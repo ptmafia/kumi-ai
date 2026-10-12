@@ -25,11 +25,13 @@
 // 本体基准问题评估（tc.ontologyEval）只出 agent-instructions（评估规则）与 ontology 两节。
 //
 // 每个 section 自己兜底：没有当前运行（currentRun）或任何一步失败都返回 undefined，不抛。
+// 子 Agent（call_agent，恢复批 V3）跑在同一个 Harness 的子 conversation 上：section 与语言钩子按 conversationId 取子运行的登记，
+// 系统提示词就是子 Agent 自己的（指令、技能、记忆、子 Agent 列表都按子 Agent）。
 // 每次请求变的东西（今天的日期、回复语言规则、技能目录框架的语言、回复语言提醒）不放 section（会打掉缓存），由 kumiLanguageHook
 // 在 beforeRequest 里改这次请求：规则与日期放系统提示词最前面、提醒追加在最后一条消息末尾（与旧运行时同一布局，不入记录）。
 import { defineExtension, hook, section, GenerationTask, type Extension, type HookRegistration, type PromptSection } from "@earendil-works/pi-durable";
 import type { Message } from "@earendil-works/pi-ai";
-import { currentRun, isNudgeText } from "./run-state.ts";
+import { awaitRun, currentRun, isNudgeText, signalOf } from "./run-state.ts";
 import type { RunRecord } from "../run-context.ts";
 import { agentMemories, systemPromptParts, type SystemPromptPartKey } from "../../runtime.ts";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "../builtin-skills.ts";
@@ -177,17 +179,20 @@ const clean = (t: string | undefined | null): string | undefined => t?.trim() ||
  * 后面各节复用这次收集的结果（同一会话同一时刻只有一次运行）。
  */
 export function kumiPromptSections(sessionId: string): PromptSection[] {
-  let cache: { rec: RunRecord; inputs: Promise<PromptInputs> } | null = null;
+  // 按运行记：父运行与子 Agent（子 conversation）可能同时在准备请求，各用各的
+  const cache = new WeakMap<RunRecord, Promise<PromptInputs>>();
   const inputsFor = (rec: RunRecord, fresh: boolean): Promise<PromptInputs> => {
-    if (fresh || !cache || cache.rec !== rec) cache = { rec, inputs: gatherPromptInputs(rec.agent, rec.ctx, rec) };
-    return cache.inputs;
+    let inputs = cache.get(rec);
+    if (fresh || !inputs) cache.set(rec, (inputs = gatherPromptInputs(rec.agent, rec.ctx, rec)));
+    return inputs;
   };
   /** 包一层：没有当前运行、出错都返回 undefined */
   const guarded = (key: string, fn: (rec: RunRecord) => Promise<string | undefined> | string | undefined): PromptSection =>
     section(
       key,
-      async () => {
-        const rec = currentRun(sessionId);
+      async (input, context) => {
+        // 子 Agent 的子 conversation 用子运行自己的登记（恢复批 V3；重启后可能要等 call_agent 重跑补登记）
+        const rec = await awaitRun(sessionId, input.conversationId, { signal: signalOf(context) });
         if (!rec) return undefined;
         try {
           return clean(await fn(rec));
@@ -285,9 +290,9 @@ export function appendRequestTail(messages: readonly Message[], text: string): M
  */
 export function kumiLanguageHook(sessionId: string, now: () => Date = () => new Date()): HookRegistration {
   return hook(GenerationTask, {
-    beforeRequest(request) {
+    beforeRequest(request, api) {
       try {
-        const rec = currentRun(sessionId);
+        const rec = currentRun(sessionId, api.conversationId);
         const lang = requestLanguage(request.messages, rec?.locale ?? null);
         const withPreamble = withSystemPreamble(request.messages, systemPreamble(lang, now(), rec?.timeZone), lang ?? "en");
         return { messages: appendRequestTail(withPreamble, LANGUAGE_REMINDERS[lang ?? "unknown"]) };

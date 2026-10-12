@@ -603,7 +603,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
 // ============================================================
 // 前置项 3：call_agent 的用量真的上卷到父运行。
 // ============================================================
-test("前置项 3：call_agent 的用量真的上卷到父运行", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话"), async () => {
+test("前置项 3：call_agent 的用量真的上卷到父运行", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeProvider(childFixtureBase + "/v1");
   const child = await makeAgent(childProvider.id, { model: "child-model-" + id("run") });
   childNameForCallAgent = child.name;
@@ -3542,7 +3542,7 @@ async function startDelegatingChatServer(childName: string): Promise<{ base: str
   return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", oldRuntimeOnly("恢复批 V3"), async () => {
+test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const child = await makeAgent("demo");
   const { openSessionStore: openStore } = await import("../server/engine/sessions");
   const chat = await startDelegatingChatServer(child.name);
@@ -3614,7 +3614,7 @@ test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并�
   }
 });
 
-test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", oldRuntimeOnly("恢复批 V3"), async () => {
+test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const child = await makeAgent("demo");
   await updateResource(ctx, child.id, "算术子 Agent", child.data);
   const chat = await startDelegatingChatServer("算术子 Agent");

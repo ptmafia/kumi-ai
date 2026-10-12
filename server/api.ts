@@ -24,6 +24,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
 import { IsNull, LessThan, Not, MoreThan } from "typeorm";
+import { subagentUsageByRoot } from "../shared/run-usage.ts";
+import { laneConversation } from "./engine/durable/lanes.ts";
 import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
 import {
   Actions,
@@ -33,6 +35,7 @@ import {
   Idempotency,
   Memberships,
   Messages,
+  Runs,
   Sessions,
   Users,
   Workspaces,
@@ -1755,8 +1758,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 限制 F：actions.result 写入时已脱敏；actions.args 列保留原文（审批重试守卫
         // 要按原参数比对），这里读出时再遮一遍，两者一并脱敏（幂等）。
         const hide = await workspaceRedactor(ctx.workspaceId);
+        // durable：子 Agent 的用量各自计量，这次运行下面全部子 Agent 运行的合计另给（shared/run-usage.ts）
+        const subagents = r.parentRunId
+          ? undefined
+          : subagentUsageByRoot(
+              (await repo(Runs).find({
+                where: { workspaceId: ctx.workspaceId, sessionId: r.sessionId, parentRunId: Not(IsNull()) },
+                select: { id: true, lane: true, parentRunId: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, cost: true, credits: true },
+              })).filter((x) => laneConversation(x.lane) !== undefined) as { id: string; parentRunId: string | null }[],
+            ).get(r.id);
         return send(res, {
           ...r,
+          ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (
             await repo(Actions).find({

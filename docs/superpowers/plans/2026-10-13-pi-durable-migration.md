@@ -215,6 +215,17 @@
 - 等审批时的新消息：照旧走 steer / followUp → inbox 排队（queue_updated），QueuePanel 在有待确认 / 提问时加一行提示。
 - 测试：tests/durable-recovery.test.ts（进程内，15 例，覆盖 engine-wiring 里 12 条「恢复批 V1」oldRuntimeOnly 用例的语义，旧用例的跳过理由改为指向它）、tests/durable-kill9.test.ts（子进程真 kill -9，3 例）；sqlite / pg 均 0 失败。
 
+**恢复批 V3 / V4 落地记录（2026-10-13）**
+- call_agent（durable 轨道，`server/engine/durable/subagent.ts`）= 任务拥有的子会话：在 call_agent 工具任务的 `api.commit` 里按所有权索引找回 / 新建子 conversation（`ownership: { kind: "task", taskId }`），同一次提交 configure 子 Agent 的模型、推理深度、工具；子运行号存任务 memo（首写者胜）；提交带 `requestId: subagent:<taskId>`；工具 `durableReplay: "safe"`（`KumiToolLike.durableReplay` 覆盖登记的 replay）。重跑（重启后）找回同一个子会话与提交，子任务只交一次。过渡做法的独立存储 `<会话>~<子运行号>` 去掉：子会话在父会话的 Storage 里，删除父会话时随正文一起清。runs.lane 记 `conv:<子 conversation 号>`（`durable/lanes.ts`），会话详情按它读子 Agent 的消息（subRuns）。
+- 子 conversation 的钩子 / section / 工具上下文：`run-state.ts` 加 `setConversationRun(sessionId, conversationId, runId)`；`currentRun / activeRunId(sessionId, conversationId?)` 按钩子的 `api.conversationId`（section 的 `input.conversationId`）取，根 conversation 取顶层运行。kumi-tools 的工具按调用所在 conversation 取 tc（`toDurableTool` 的 `contextFor`），replay 登记合并子 Agent 工具集（`marks`）。重启后子 conversation 的生成 / 工具任务可能先于 call_agent 重跑补登记被调度：`awaitRun` 等登记（最多 30 秒，任务中止或子运行已收尾时立即放开）。
+- 用量各自计量：子 conversation 有自己的 provider sessionId 与计量登记；子运行行记子 conversation 的 pi.usage；顶层运行只算根 conversation（`usageOf(s, conversationId)`），不再上卷（`DurableRunHandle.childUsage` 删除）。父运行详情另给 `subagents`（`shared/run-usage.ts`：全部 durable 子运行含孙级的 tokens / 成本 / 积分合计，会话详情 runs[] 与 GET /runs/:id），前端这次回答的积分与会话页头统计把它加进去。
+- 事件：子 conversation 一条 watchEvents（`HostedSession.watchConversation`）按子运行号写 events 表；工具开始 / 结束照旧转发到顶层运行（名字带子 Agent 前缀），审批卡发到顶层运行。
+- 后台子 Agent（`call_agent` 新参数 `background: true`，上游 example 23）：call_agent 一次提交建后台锚任务 `kumi.subagent-anchor`、它拥有的子 conversation、后台投递任务 `kumi.subagent-reporter`，记进会话文档 `kumi.subagents`（按工具任务号，重跑找回）后立即返回；投递任务 deliver 阶段按发起人身份重建子运行（编译子 Agent 工具集，钉进 kumi-tools `pinSessionTools`）、提交（requestId `subagent:<投递任务号>`）、等答完、收尾子运行行，report 阶段把结果写回会话（kumi.note，customType `kumi.subagent_report`，requestId 防重；界面显示成说明卡，模型下一轮看得到）。父运行的「停止」不停后台子 Agent（后台任务是边界）。
+- 恢复：`resumeDurableRuns` 的启动查询补 lane / parentRunId；`conv:` 子运行的顶层运行接上了就原样留着（不落 interrupted、审批卡不过期，call_agent 重跑自己收尾）；父运行已结束的（后台子 Agent）打开会话让投递任务接着跑。
+- V4（自定义任务按 1.1.0 写法）：迁移前 Kumi 没有自定义 durable 任务；会跑 Agent 的定时 / 后台任务（自动规则 rules / daily → rule-respond、变更对比 compare → 评估、评估队列）都经 runWithHarness → driveDurableRun 普通提交，不需要自定义任务；记忆整理、每日汇总、计费 tick 不跑 Agent（记忆整理经 meteredStream 一次补全，读正文走 durableMessages）。新增的自定义任务只有上面两个，投递任务读子 Agent 回答用 `runtime.context(id, context, { at })`。
+- 测试：tests/durable-subagent.test.ts（10 例：往返、三层委派、换连接、父停止、删除会话、后台、search_memory 工具上下文、深度上限、并发上限 429、子 Agent 审批卡在顶层）、tests/durable-subagent-kill9.test.ts（真 kill -9：前台子 Agent 请求中被杀；后台子 Agent 做到一半被杀，父运行早已答完）；engine-wiring / engine-tools 里 V3 的 oldRuntimeOnly 改指向它们（另有 9 条直接调 execute 的子 lane 用例同样改为旧运行时专属）。sqlite / pg 均 0 失败。
+- 限制：子 Agent 用父会话的 Harness 设置（压缩阈值、重试、请求头随父运行的连接）；后台子 Agent 不共享父运行的沙箱；子 Agent 绑定 MCP 的旧用例没有 durable 版。
+
 ### 5.4 收尾批（约 1 周）
 
 任务：

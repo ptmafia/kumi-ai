@@ -16,7 +16,9 @@ import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { displayMessage, durableEntry, durableRootEntries, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+import { laneConversation } from "./durable/lanes.ts";
+import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 
@@ -105,7 +107,7 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
 }
 
 /** 读某条 lane 分支上的消息（按时间正序），映射成 ChatMessage。分支不存在返回空。
- * durable 会话：main 读根 conversation（durableMessages）；子 Agent 的 lane 暂不支持（恢复批 V3），返回空。 */
+ * durable 会话：main 读根 conversation（durableMessages）；子 Agent 的消息在 readSessionDetail 里按 runs.lane 读子 conversation，这里返回空。 */
 export async function branchMessages(
   ctx: Context,
   sessionId: string,
@@ -242,15 +244,27 @@ export async function readSessionDetail(
   //   4. 已迁移（migratedAt 非空）——同一段历史的两份拷贝，只读 JSONL。
   // durable 会话（durable/read.ts 的 isDurableSession）：只读根 conversation，子 Agent 的 subRuns 暂为空（恢复批 V3）。
   // 迁来的老会话（durable/migrate-sessions.ts）：子 Agent 的 lane 在各自的 conversation 里，照旧以 subRuns 返回
+  // call_agent 的子 Agent（恢复批 V3）：任务拥有的子会话，runs.lane = conv:<子 conversation 号>，消息读那个 conversation
   const durable = await isDurableSession(ctx.workspaceId, s.id);
   if (durable) {
+    // 子 Agent 的用量各自计量（父运行不上卷）：顶层运行另带 subagents（全部子 Agent 运行的合计，shared/run-usage.ts）
+    // 只算 durable 的子运行（lane = conv:…）；迁来的老子运行（sub:…）当时已上卷进父运行
+    const usage = subagentUsageByRoot(allRuns.filter((r) => laneConversation(r.lane) !== undefined));
+    for (const r of runs) if (usage.has(r.id)) r.subagents = usage.get(r.id);
     const messages = await durableMessages(ctx, s.id, runs);
     const subRows = await subRunRows(ctx, s.id);
     if (!subRows.length) return { messages, runs, subRuns: [] };
-    const lanes = await legacyLaneEntries({ workspaceId: ctx.workspaceId, sessionId: s.id }, subRows.map((r) => r.lane));
-    if (!lanes) return { messages, runs, subRuns: [] };
+    const address = { workspaceId: ctx.workspaceId, sessionId: s.id };
+    const convs = await durableConversationEntries(address, subRows.map((r) => laneConversation(r.lane)).filter((c): c is number => c !== undefined));
+    const legacyRows = subRows.filter((r) => laneConversation(r.lane) === undefined);
+    const lanes = legacyRows.length ? await legacyLaneEntries(address, legacyRows.map((r) => r.lane)) : undefined;
     const subRuns: SubRun[] = [];
-    for (const r of subRows) subRuns.push(subRunOf(r, await durableMessages(ctx, s.id, [r], lanes.get(r.lane) ?? [])));
+    for (const r of subRows) {
+      const conv = laneConversation(r.lane);
+      const entries = conv !== undefined ? convs.get(conv) : lanes?.get(r.lane);
+      if (!entries) continue;
+      subRuns.push(subRunOf(r, await durableMessages(ctx, s.id, [r], entries)));
+    }
     return { messages, runs, subRuns };
   }
   const messages = s.migratedAt

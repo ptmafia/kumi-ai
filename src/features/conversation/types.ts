@@ -121,6 +121,8 @@ export type TurnItem =
   /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
   | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock }
   /** 自动规则写进 automation 会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象各有「撤回」 */
+  /** 后台子 Agent 做完后写回会话的结果（call_agent background，shared/subagent-report.ts） */
+  | { type: "subagent_report"; id: string; agent: string; status: "completed" | "failed" | "cancelled"; text: string }
   | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
 
 export type ErrorKind = "send" | "run" | "stream";

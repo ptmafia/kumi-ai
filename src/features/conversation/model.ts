@@ -26,6 +26,7 @@ import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../.
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
+import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../shared/subagent-report";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 
@@ -257,6 +258,12 @@ export function buildTurns(input: BuildInput): Turn[] {
       const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
       if (r) current().items.push({ type: "review_result", id: m.id, result: r });
       // 自动规则写进会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象可以撤回
+      // 后台子 Agent 的结果（call_agent background）：挂在当前这一轮的末尾
+      if (m.data?.customType === SUBAGENT_REPORT_TYPE) {
+        const d = (m.data?.details ?? {}) as Partial<SubagentReportDetails>;
+        const status = d.status === "failed" || d.status === "cancelled" ? d.status : "completed";
+        current().items.push({ type: "subagent_report", id: m.id, agent: String(d.agent ?? ""), status, text: String(d.text ?? "") });
+      }
       if (m.data?.customType === RULE_NOTE_TYPE) {
         const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
         const text = (m.content || textOf(m)).trim();

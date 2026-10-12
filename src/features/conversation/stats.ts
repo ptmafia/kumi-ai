@@ -2,6 +2,7 @@ import type { Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { formatTokens } from "@/lib/format";
 import { totalTokens } from "../../../shared/billing/credits.ts";
+import { withSubagentUsage } from "../../../shared/run-usage.ts";
 import { locale, t } from "@/lib/i18n";
 import { formatUsageCredits } from "@/features/billing/format";
 import { plainTitle } from "../../../shared/session-title.ts";
@@ -21,9 +22,10 @@ export function sessionStats(runs: Run[], turns: Pick<Turn, "user">[], otherBran
     // 还没有用量（运行刚开始、模型还没返回）时不显示，避免页头出现「0 tokens」
     // tokens 口径（走查 12 N14）：含缓存命中与缓存写入（totalTokens），与每条回复下面的 tokens、「用量」页一致；
     // Anthropic 的 inputTokens 不含缓存，只加输入 + 输出会把 28.7k 写成几十
-    tokens: live ? runs.reduce((a, r) => a + totalTokens(r), 0) || null : null,
+    // 子 Agent（call_agent）的用量各自记在子运行上、不上卷：顶层运行带的 subagents 合计一并算进来（shared/run-usage.ts）
+    tokens: live ? runs.reduce((a, r) => a + totalTokens(withSubagentUsage(r)), 0) || null : null,
     /** 模型费用（美元）：按连接单价累计，只算自带 Key 的运行（用 Kumi 模型的运行扣积分，不显示美元）；只有演示运行时为 null */
-    cost: live ? runs.reduce((a, r) => a + (Number(r.credits) > 0 ? 0 : r.cost || 0), 0) : null,
+    cost: live ? runs.reduce((a, r) => a + ((u) => (u.credits > 0 ? 0 : u.cost))(withSubagentUsage(r)), 0) : null,
   };
 }
 
@@ -37,7 +39,7 @@ export function runCreditsText(milli: number | null | undefined): string | null 
 export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], otherBranches = 0): string {
   const stats = sessionStats(runs, turns, otherBranches);
   // 用 Kumi 模型扣的积分（毫积分，计费 B8）；pg 的 BIGINT 可能是字符串
-  const credits = runs.reduce((a, r) => a + (Number(r.credits) || 0), 0);
+  const credits = runs.reduce((a, r) => a + withSubagentUsage(r).credits, 0);
   return (
     t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +
     // 用 Kumi 模型（扣积分）时写积分、不写 tokens（B11 通读：tokens 会让人以为按字收费）

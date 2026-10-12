@@ -752,6 +752,12 @@ const LOOKS_LIKE_DOCUMENT = /<!doctype\s+html|<html[\s>]|<body[\s>]/i;
 const callAgentParams = Type.Object({
   name: Type.String(),
   input: Type.String(),
+  background: Type.Optional(
+    Type.Boolean({
+      description:
+        "子任务要做很久（例如逐个处理很多对象、长时间的整理分析）时设为 true：子 Agent 在后台做，你先回复用户；做完后它的结果会作为一条消息写回这个会话。缺省 false：等它做完拿回答复。",
+    }),
+  ),
 });
 
 // 与 runtime.ts:1028-1032 完全相同的形状——字段名是 `arguments`，不是 `args`，
@@ -1862,7 +1868,7 @@ export async function compileTools(
       ToolContext,
       typeof callAgentParams,
       Record<string, never>
-    > = {
+    > & { durableReplay?: "safe" | "unsafe" } = {
       name: "call_agent",
       label: "调用子 Agent",
       // 描述不写具体名单：这份工具对象被父与所有子 Agent 共用（toolsets.ts 按名去重），名单
@@ -1871,6 +1877,8 @@ export async function compileTools(
         "把一个子任务交给指定的子 Agent 处理，并拿回它的最终答复。可委派的子 Agent 名单见系统提示词「可委派的子 Agent」一节；name 必须是其中之一。",
       parameters: callAgentParams,
       executionMode: "sequential",
+      // durable：重跑找回同一个子会话与同一次提交（server/engine/durable/subagent.ts），不会再委派一次
+      durableReplay: "safe",
       async execute(
         toolCallId,
         params,
@@ -1896,6 +1904,22 @@ export async function compileTools(
         // 不应再依赖它。
         const refusal = checkLineage(toolContext.chain, target.id);
         if (refusal) fail(409, refusal);
+
+        // durable 轨道（恢复批 V3）：任务拥有的子会话（server/engine/durable/subagent.ts）——同一个 Harness 里由这次调用的任务
+        // 拥有的子 conversation，重跑安全（找回同一个子会话与提交）、取消自下而上、用量各自计量；background 时交给后台锚任务。
+        if (process.env.KUMI_RUNTIME === "durable") {
+          const { callSubagent } = await import("./durable/subagent.ts");
+          const out = await callSubagent({
+            toolCallId,
+            toolContext,
+            target,
+            input: params.input,
+            ...(params.background ? { background: true } : {}),
+            subToolset: async () => toolContext.subToolsets?.get(target.id) ?? (await compileSubToolsetFor(toolContext, target)),
+            childContext: (sub, childRunId) => childToolContextFor(toolContext, sub.tc, { childRunId, targetId: target.id }),
+          });
+          return textResult(out);
+        }
 
         // 全局并发上限：这个子运行必须计入与顶层运行（server/engine/wiring.ts 的
         // runWithHarness）、旧运行时（liveRuns）共享的同一个上限——旧运行时的
@@ -1952,81 +1976,6 @@ export async function compileTools(
         let unregisterChild: (() => void) | undefined;
         let releaseHarness: (() => void) | undefined;
         let childSpan: ReturnType<typeof openRootSpan> | undefined;
-        if (process.env.KUMI_RUNTIME === "durable") {
-          // durable 轨道（运行批过渡做法，恢复批 V3 改为任务拥有的子会话）：子运行跑在一个独立的 durable 会话
-          // （`<父会话>~<子运行号>`，只有 session_meta / session_commits，没有 sessions 行），同一套扩展与钩子；
-          // 工具事件经宿主转发到顶层运行（加子 Agent 名前缀），审批卡照旧发到顶层运行。
-          try {
-            // 父运行已被停止（委派还在占位、子运行还没登记进级联表时到达的取消）：不再开始
-            if (harnessCancelReasons.has(parentRunId) || toolContext.abortSignal?.aborted) fail(409, "运行已终止，子 Agent 没有开始");
-            const { driveDurableRun } = await import("./durable/kumi-run.ts");
-            const { agentContextWindow, compactionForRun, contextFloor } = await import("./mention.ts");
-            const sub = toolContext.subToolsets?.get(target.id) ?? (await compileSubToolsetFor(toolContext, target));
-            const childTc = childToolContextFor(toolContext, sub.tc, { childRunId, targetId: target.id });
-            cascadeParent.set(childRunId, parentRunId);
-            const parentRec = runOf(parentRunId);
-            const childMeter = await runMeterFor(toolContext.ctx, target, parentSessionId, parentRec?.meter ? { parent: parentRec.meter } : {}).catch(() => undefined);
-            const level = target.data.providerId === "demo" ? "off" : (streamOptionsFor(await resource(toolContext.ctx, target.data.providerId, "provider"), target.data).reasoning ?? "off");
-            emit(toolContext.ctx, parentRunId, "subagent_started", { agent: target.name, runId: childRunId });
-            const r = await driveDurableRun({
-              ctx: toolContext.ctx,
-              runId: childRunId,
-              sessionId: `${parentSessionId}~${childRunId}`,
-              agent: target,
-              tc: childTc,
-              tools: sub.tools,
-              allTools: sub.tools,
-              content: params.input,
-              reasoningLevel: level,
-              compaction: compactionForRun(await agentContextWindow(toolContext.ctx, target), await contextFloor(toolContext.ctx, [target])),
-              parentRunId,
-              ...(childMeter ? { meter: childMeter } : {}),
-              ...(parentRec?.locale ? { locale: parentRec.locale } : {}),
-              ...(parentRec?.timeZone ? { timeZone: parentRec.timeZone } : {}),
-              ...(parentRec?.noWrapUp ? { noWrapUp: true } : {}),
-              onLane: (shim) => void cascadeLanes.set(childRunId, shim as unknown as AgentLane),
-            });
-            unregisterChild = r.cleanup;
-            // 用量上卷：子运行（及其子孙）的输入 / 输出 tokens 计入父运行（与旧运行时「同一会话统计」口径一致）；缓存 tokens、成本、计量各记各的
-            parentRec?.durable?.childUsage && addUsage(parentRec.durable.childUsage, r);
-            const finalStatus = r.status === "aborted" ? "cancelled" : r.status;
-            const finalError = redactSecrets(r.status === "aborted" ? harnessCancelReasons.get(childRunId) || r.error || "运行已停止" : r.error);
-            await eventsFlushed(childRunId);
-            const { Events: EventsTable } = await import("../db/entities.ts");
-            const toolCallCount = await repo(EventsTable).count({ where: { runId: childRunId, type: "tool_started" } });
-            await repo(Runs).update(
-              { id: childRunId },
-              {
-                status: finalStatus,
-                inputTokens: r.inputTokens,
-                outputTokens: r.outputTokens,
-                toolCalls: toolCallCount,
-                cost: r.cost,
-                cacheReadTokens: r.cacheReadTokens,
-                cacheWriteTokens: r.cacheWriteTokens,
-                credits: runOf(childRunId)?.credits ?? 0,
-                reasoningMs: Math.round(runOf(childRunId)?.reasoningMs ?? 0),
-                guard: ((g) => (g ? JSON.stringify(g) : null))(summarizeGuard(runOf(childRunId))),
-                error: finalError || null,
-                finishedAt: now(),
-              },
-            );
-            emit(toolContext.ctx, parentRunId, "subagent_finished", { agent: target.name, runId: childRunId, status: finalStatus });
-            if (finalStatus !== "completed") fail(409, "子 Agent「{name}」未能完成：{error}", { name: target.name, error: finalError || finalStatus });
-            return textResult({ agent: target.name, output: r.answer ?? "" });
-          } catch (e) {
-            const changed = await repo(Runs).update({ id: childRunId, status: "running" }, { status: "failed", error: redactSecrets(e instanceof Error ? e.message : String(e)), finishedAt: now() });
-            if (changed.affected) emit(toolContext.ctx, parentRunId, "subagent_finished", { agent: target.name, runId: childRunId, status: "failed" });
-            throw e;
-          } finally {
-            harnessRuns.delete(childRunId);
-            releaseChildSlot();
-            harnessCancelReasons.delete(childRunId);
-            cascadeLanes.delete(childRunId);
-            cascadeParent.delete(childRunId);
-            unregisterChild?.();
-          }
-        }
         try {
           try {
           // 子 Agent 的工具集：父运行开始时已预编译（server/engine/toolsets.ts）；直接驱动

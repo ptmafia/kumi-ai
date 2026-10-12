@@ -82,7 +82,8 @@ function startRun(o: { sessionId: string; tc?: Partial<ToolContext>; rec?: Parti
     unreg();
   };
 }
-const input = { conversationId: "c" as never, agent: {} as never, env: undefined, shown: {}, read: {} as never } as PromptInput;
+// 根 conversation（子 Agent 的子 conversation 按子运行的登记取，见 run-state.ts）
+const input = { conversationId: 1 as never, agent: {} as never, env: undefined, shown: {}, read: {} as never } as PromptInput;
 async function render(sections: PromptSection[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   for (const s of sections) {

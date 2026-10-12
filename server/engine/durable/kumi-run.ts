@@ -32,6 +32,9 @@ import type { ModelThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
 import type { Context as ChordContext } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createProvider, type Api, type Model, type MutableModels, type ProviderStreams } from "@earendil-works/pi-ai";
+import { UsageDoc, type Conversation, type UsageState } from "@earendil-works/pi-durable";
+import type { GenerationParamsRegistry } from "./generation-params.ts";
+import type { ReplayMarks } from "./tools.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
@@ -84,10 +87,11 @@ import {
   type TurnPrelude,
 } from "./extensions.ts";
 import type { KumiRunEvent } from "./events-map.ts";
-import { activeRunId, currentRun, isNudgeText, setActiveRun } from "./run-state.ts";
+import { activeRunId, awaitRun, currentRun, isNudgeText, setActiveRun, signalOf } from "./run-state.ts";
 export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
+import { subagentTasksExtension } from "./subagent-tasks.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -141,8 +145,10 @@ function ensureAgentModel(models: MutableModels, provider: Resource, cfg: AgentC
 
 // ---------------------------------------------------------------- 会话扩展
 
-/** 用旧 harness 的钩子（同一份实现）时合成的事件里的运行号 */
-const runIdFor = (sessionId: string) => activeRunId(sessionId) ?? "";
+/** 用旧 harness 的钩子（同一份实现）时合成的事件里的运行号；conversationId 是钩子所在的 conversation（子 Agent 的子 conversation 取子运行，恢复批 V3） */
+const runIdFor = (sessionId: string, conversationId?: unknown) => activeRunId(sessionId, conversationId) ?? "";
+/** 同 runIdFor，子 conversation 的运行还没登记时等它（重启后 call_agent 重跑补登记） */
+const runIdAwait = async (sessionId: string, conversationId: unknown, context: unknown) => (await awaitRun(sessionId, conversationId, { signal: signalOf(context) }))?.runId ?? "";
 
 /** 运行保护在审批之前：beforeTool 判重复（收尾轮直接拦下）、afterTool 记原始结果与本轮工具 */
 function guardExtension(sessionId: string): Extension {
@@ -152,15 +158,15 @@ function guardExtension(sessionId: string): Extension {
     name: "kumi-guard",
     hooks: [
       hook(ToolTask, {
-        async beforeTool(call: ToolCall) {
-          const runId = runIdFor(sessionId);
+        async beforeTool(call: ToolCall, api: HookApi, context: ChordContext) {
+          const runId = await runIdAwait(sessionId, api.conversationId, context);
           if (!runOf(runId)) return undefined;
           const r = await before({ type: "before_tool", runId, lane: "main", toolCallId: call.id, toolName: call.name, args: call.arguments } as never, cc as never);
           const block = (r as { block?: { reason: string } } | undefined)?.block;
           return block ? { block: block.reason } : undefined;
         },
-        afterTool(call: ToolCall, result: ToolExecutionResult) {
-          const runId = runIdFor(sessionId);
+        afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
+          const runId = runIdFor(sessionId, api.conversationId);
           const rec = runOf(runId);
           if (!rec) return undefined;
           try {
@@ -180,16 +186,16 @@ function guardExtension(sessionId: string): Extension {
 function approvalPort(sessionId: string): ApprovalPort {
   const handler = createApprovalHook((runId) => approvalInfoFromRegistry(runId)).handler;
   return {
-    async needsApproval(name, args) {
-      const rec = currentRun(sessionId);
+    async needsApproval(name, args, conversationId) {
+      const rec = await awaitRun(sessionId, conversationId);
       if (!rec) return true;
       // 非幂等工具即使平时不用确认，也可能命中「中断后重试」守卫（approval.ts 里判），一并交给它
       return (await toolNeedsApproval(rec.tc, name, args)) || rec.tc.idempotent?.get(name) !== true;
     },
     // 动作号按运行号内容寻址（与旧轨道同一公式），由 kumi-approval 用 api.memo 定下：首个写入者生效，重启后重跑钩子拿到同一个（恢复批 V2）
-    actionIdFor: (call) => computeActionId(runIdFor(sessionId), call.id, call.name, call.arguments),
+    actionIdFor: (call, _taskId, conversationId) => computeActionId(runIdFor(sessionId, conversationId), call.id, call.name, call.arguments),
     async decide(req, context) {
-      const runId = runIdFor(sessionId);
+      const runId = runIdFor(sessionId, req.conversationId);
       // 等人决定：本进程的唤醒（decideApproval 取走等待方）+ 轮询 actions 表（别的实例 / 重启前做的决定）；钩子被中止（Harness 关闭）时
       // 以中止结束、不落拒绝，重开后重跑钩子接着等同一张卡
       const r = await handler(
@@ -209,8 +215,8 @@ function editNoteExtension(sessionId: string): Extension {
     name: "kumi-edit-note",
     hooks: [
       hook(ToolTask, {
-        afterTool(call: ToolCall, result: ToolExecutionResult) {
-          const note = takeEditNote(runIdFor(sessionId), call.id);
+        afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
+          const note = takeEditNote(runIdFor(sessionId, api.conversationId), call.id);
           if (!note) return undefined;
           return { ...result, content: [{ type: "text" as const, text: note }, ...(result.content ?? [])] };
         },
@@ -267,7 +273,7 @@ function runExtension(sessionId: string): Extension {
           // 工具任务号：tool_finished 事件补任务的 startedAt / endedAt（deliver 里按它查任务记录）
           toolTasks.set(`${sessionId}\0${call.id}`, api.taskId);
           // 工具执行完：actions 行从 approved 推进到终态（旧 events.ts 的 tool_end 副作用，B5 遗留）
-          const runId = runIdFor(sessionId);
+          const runId = runIdFor(sessionId, api.conversationId);
           const rec = runOf(runId);
           if (!rec) return undefined;
           const hide = liveRedactor(rec.ctx.workspaceId);
@@ -277,8 +283,8 @@ function runExtension(sessionId: string): Extension {
         },
       }),
       hook(GenerationTask, {
-        async afterTools(_assistant, entries) {
-          const rec = currentRun(sessionId);
+        async afterTools(_assistant, entries, api) {
+          const rec = currentRun(sessionId, api.conversationId);
           if (!rec) return;
           rec.turns += 1;
           const results = rec.durable?.turnResults.splice(0) ?? [];
@@ -287,8 +293,8 @@ function runExtension(sessionId: string): Extension {
           const verdict = loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: results } as never, turnLimitReached(rec.turns, rec.agent.data.maxTurns));
           if (verdict.stop) requestRunCancel(rec.runId, verdict.stop);
         },
-        async beforeRequest(request) {
-          const rec = currentRun(sessionId);
+        async beforeRequest(request, api, context) {
+          const rec = await awaitRun(sessionId, api.conversationId, { signal: signalOf(context) });
           if (!rec) return undefined;
           let messages = uiContextAfterInput(request.messages);
           try {
@@ -305,8 +311,8 @@ function runExtension(sessionId: string): Extension {
           }
           return messages === request.messages ? undefined : { messages };
         },
-        onYield(answer) {
-          const rec = currentRun(sessionId);
+        onYield(answer, api) {
+          const rec = currentRun(sessionId, api.conversationId);
           if (!rec) return undefined;
           rec.turns += 1;
           loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: [], message: answer } as never, false);
@@ -332,6 +338,8 @@ export function sessionExtensions(sessionId: string, promptExtensions: Extension
     stepFirstExtension(),
     ...promptExtensions,
     runExtension(sessionId),
+    // 后台子 Agent 的锚任务与投递任务（恢复批 V3，subagent.ts）：任务定义随扩展装上，重启后没跑完的投递任务接着跑
+    subagentTasksExtension(),
   ];
 }
 
@@ -343,9 +351,10 @@ let promptFactory: PromptFactory = (sessionId) => [
   kumiSystemPromptExtension(sessionId),
   // 运行中界面又更新了的状态：每次请求追加在末尾（「关于你」由上面的 section 出，这里不给 aboutYou）
   kumiPromptExtension({
-    uiTail: async () => {
-      const rec = currentRun(sessionId);
-      return rec ? ((await uiContextFor(rec.ctx, rec.sessionId))?.text ?? null) : null;
+    uiTail: async (conversationId) => {
+      const rec = currentRun(sessionId, conversationId);
+      // 子 Agent（子 conversation）不带界面状态：界面是给顶层运行的
+      return rec && !rec.parentRunId ? ((await uiContextFor(rec.ctx, rec.sessionId))?.text ?? null) : null;
     },
   }),
 ];
@@ -553,10 +562,14 @@ export type DurableRunResult = {
 };
 
 type UsageSum = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
-async function usageOf(s: HostedSession): Promise<UsageSum> {
-  const u = await s.harness.usage(cc);
+/**
+ * 一个 conversation 的累计用量（pi.usage 的 models 桶）。顶层运行只算根 conversation：子 Agent 的子 conversation 用量记在
+ * 子运行自己的 runs 行，父运行不再上卷（恢复批 V3：各自计量，父运行详情另给子 Agent 用量汇总）。
+ */
+export async function usageOf(s: HostedSession, conversationId: unknown = s.root.id): Promise<UsageSum> {
+  const u = (await s.harness.snapshot(UsageDoc, conversationId as never, cc)) as UsageState | undefined;
   const sum: UsageSum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
-  for (const b of Object.values(u.models ?? {})) {
+  for (const b of Object.values(u?.models ?? {})) {
     const x = b as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
     sum.input += x.input || 0;
     sum.output += x.output || 0;
@@ -574,6 +587,125 @@ function hint(handler: (event: never, context: never) => unknown, runId: string)
     const c = r?.messages?.[0]?.content;
     return typeof c === "string" ? c : undefined;
   };
+}
+
+type KumiTool = DurableRunInput["allTools"][number];
+
+/** 工具的 replay 登记：本运行的 tc 加上预编译的子 Agent 工具集（子 Agent 独有的工具按它自己的登记），同名以父为准 */
+function toolMarks(tc: ToolContext): ReplayMarks {
+  const idempotent = new Map<string, boolean>();
+  const readOnly = new Map<string, "local" | "remote">();
+  for (const sub of tc.subToolsets?.values() ?? []) {
+    for (const [k, v] of sub.tc.idempotent ?? []) idempotent.set(k, v);
+    for (const [k, v] of sub.tc.readOnly ?? []) readOnly.set(k, v);
+  }
+  for (const [k, v] of tc.idempotent ?? []) idempotent.set(k, v);
+  for (const [k, v] of tc.readOnly ?? []) readOnly.set(k, v);
+  return { idempotent, readOnly };
+}
+
+/** 会话里装着的 Kumi 工具（kumi-tools 的来源）：运行中补装（addTools）在它上面追加 */
+const sessionTools = new Map<string, { tools: KumiTool[]; tc: ToolContext }>();
+
+/**
+ * 装 kumi-tools（同名替换）：工具按调用所在的 conversation 取工具上下文——根 conversation 是本运行的 tc，子 Agent 的子
+ * conversation 是子运行的 tc（恢复批 V3，子运行可能要等 call_agent 重跑补登记）；取不到时用编译时的 tc。
+ */
+export function installKumiTools(s: HostedSession, tools: KumiTool[], tc: ToolContext): Extension {
+  sessionTools.set(s.sessionId, { tools: [...tools], tc });
+  // 后台子 Agent（恢复批 V3）钉住的工具：父运行换了工具也留着，后台的子 conversation 还要用（同名以这次运行的为准）
+  const all = [...tools];
+  for (const extra of pinned.get(s.sessionId)?.values() ?? []) for (const t of extra) if (!all.some((x) => x.name === t.name)) all.push(t);
+  tools = all;
+  const ext = kumiToolsExtension(tools, tc, {
+    marks: toolMarks(tc),
+    contextFor: async (conversationId, context) => (await awaitRun(s.sessionId, conversationId, { signal: signalOf(context) }))?.tc,
+  });
+  s.registry.install(ext);
+  return ext;
+}
+
+/** 后台子 Agent 钉住的工具：sessionId → 子运行号 → 工具 */
+const pinned = new Map<string, Map<string, KumiTool[]>>();
+
+/** 钉住一批工具（后台子 Agent 的工具集），直到返回的函数被调用；钉上时立即装进 kumi-tools */
+export function pinSessionTools(s: HostedSession, key: string, tools: KumiTool[], tc: ToolContext): () => void {
+  const m = pinned.get(s.sessionId) ?? new Map<string, KumiTool[]>();
+  m.set(key, tools);
+  pinned.set(s.sessionId, m);
+  const cur = sessionTools.get(s.sessionId);
+  installKumiTools(s, cur?.tools ?? [], cur?.tc ?? tc);
+  return () => {
+    const mm = pinned.get(s.sessionId);
+    mm?.delete(key);
+    if (mm && !mm.size) pinned.delete(s.sessionId);
+  };
+}
+
+/** 运行中补装并激活工具（本体动作「打开后马上能用」）：没装过的追加进 kumi-tools，再加进这个 conversation 当前的工具集 */
+export async function addRunTools(s: HostedSession, tc: ToolContext, tools: KumiTool[], conversation: Conversation): Promise<void> {
+  const cur = sessionTools.get(s.sessionId) ?? { tools: [], tc };
+  const fresh = tools.filter((t) => !cur.tools.some((x) => x.name === t.name));
+  if (fresh.length) installKumiTools(s, [...cur.tools, ...fresh], cur.tc);
+  // 激活：在当前工具集后面追加（下一次请求生效；运行结束复位时撤掉）
+  const ext = s.registry.snapshot().extension(KUMI_TOOLS);
+  const want = new Set(tools.map((t) => t.name));
+  const add = (ext?.tools ?? []).filter((t) => want.has(t.name));
+  const agentNow = await conversation.agent(cc);
+  const have = new Set(agentNow.tools.map((t) => t.name));
+  const missing = add.filter((t) => !have.has(t.name));
+  if (missing.length) await conversation.configure({ tools: [...agentNow.tools, ...missing] }, cc);
+}
+
+/** R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）；子 Agent 的子 conversation 各有自己的 */
+export function setRunParams(params: GenerationParamsRegistry, providerSid: string, rec: RunRecord, meter: RunMeter | undefined, locale: RunRecord["locale"] | undefined): void {
+  const cfg = rec.agent.data;
+  params.set(providerSid, {
+    temperature: cfg.temperature,
+    maxTokens: cfg.maxTokens,
+    maxTurns: cfg.maxTurns,
+    ...(locale ? { locale } : {}),
+    // Anthropic：历史里有工具块、本轮没有工具时补占位工具（旧 before_payload 的 withToolHistoryGuard）
+    onPayload: (payload, m) => ((m as { api?: string })?.api === "anthropic-messages" && payload && typeof payload === "object" ? withToolHistoryGuard(payload as Record<string, unknown>) : payload),
+    ...(meter
+      ? {
+          meter: {
+            workspaceId: meter.workspaceId,
+            userId: meter.userId,
+            source: meter.source,
+            sourceRef: meter.sourceRef,
+            runId: rec.runId,
+            agentId: meter.agentId,
+            onOut: () => void (rec.creditsOut = true),
+            onMetered: (r) => {
+              rec.credits = (rec.credits ?? 0) + r.credits;
+              if (r.costMicros) rec.meterCostMicros = (rec.meterCostMicros ?? 0) + r.costMicros;
+            },
+          },
+        }
+      : {}),
+  });
+}
+
+/** 运行要用的模型：连接按发起人权限读（工作空间 Models 是系统身份注册的，B3 遗留）；演示模型由宿主自己注册 */
+export async function runModelFor(ctx: Context, cfg: AgentConfig): Promise<{ provider: Resource | null; wm: Awaited<ReturnType<typeof workspaceModels>>; model: { provider: string; modelId: string } }> {
+  const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
+  const wm = await workspaceModels(ctx.workspaceId);
+  ensureDemoProvider(wm.models);
+  const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
+  return { provider, wm, model };
+}
+
+/** 演示模式的回复：按 Agent 绑定的第一个技能与指标工具（与旧 harness 的 skills[0] 同口径）；返回清理函数 */
+export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolContext, providerSid: string): Promise<() => void> {
+  let metricsTool: string | undefined;
+  for (const tid of cfg.toolIds ?? []) {
+    const r = await resource(ctx, tid, "tool").catch(() => null);
+    if (r?.data.builtin === "metrics_demo") metricsTool = "tool_" + tid.slice(-12);
+  }
+  const firstSkill = tc.skills.find((x) => (cfg.skillIds ?? [])[0] === x.id)?.name;
+  demoConfigs.set(providerSid, demoStream(firstSkill, metricsTool) as unknown as ProviderStreams["stream"]);
+  return () => void demoConfigs.delete(providerSid);
 }
 
 const THINKING: readonly string[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -595,9 +727,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
 
   // R1：这次编译出的工具整体替换 kumi-tools；R7：首轮可用的工具（按需加载的不在内），运行结束复位到它
-  let installedTools = [...o.allTools];
-  const toolsExt = kumiToolsExtension(installedTools, tc);
-  s.registry.install(toolsExt);
+  const toolsExt = installKumiTools(s, o.allTools, tc);
   const want = new Set(initialActiveTools(o.tools, tc));
   const initial: ToolRegistration[] = initialToolSelection(toolsExt, tc).filter((t) => want.has(t.name));
   s.setInitialTools(initial);
@@ -619,17 +749,8 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
 
   // R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）
   const providerSid = await s.root.commit(async (tx) => (await tx.doc(ProviderDoc, s.root.id)).sessionId, cc);
-  if (!provider) {
-    const toolIds = cfg.toolIds ?? [];
-    let metricsTool: string | undefined;
-    for (const tid of toolIds) {
-      const r = await resource(ctx, tid, "tool").catch(() => null);
-      if (r?.data.builtin === "metrics_demo") metricsTool = "tool_" + tid.slice(-12);
-    }
-    // 演示流按 Agent 绑定的第一个技能（与旧 harness 的 skills[0] 同口径：只看 cfg.skillIds，不含内置 / 临时技能）
-    const firstSkill = tc.skills.find((x) => (cfg.skillIds ?? [])[0] === x.id)?.name;
-    demoConfigs.set(providerSid, demoStream(firstSkill, metricsTool) as unknown as ProviderStreams["stream"]);
-  }
+  // 演示流按 Agent 绑定的第一个技能（与旧 harness 的 skills[0] 同口径：只看 cfg.skillIds，不含内置 / 临时技能）
+  if (!provider) await setDemoStream(ctx, cfg, tc, providerSid);
   const rec: RunRecord = {
     runId,
     ctx,
@@ -649,49 +770,10 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
       noteSources: (refs: SourceRef[]) =>
         void s.root.commit((tx) => noteSourcesTx(tx, s.root.id, refs), cc).catch((e) => warn("记出处失败", e)),
       turnResults: [],
-      childUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
-      addTools: async (tools) => {
-        const fresh = (tools as typeof installedTools).filter((t) => !installedTools.some((x) => x.name === t.name));
-        if (fresh.length) {
-          installedTools = [...installedTools, ...fresh];
-          s.registry.install(kumiToolsExtension(installedTools, tc));
-        }
-        // 激活：在当前工具集后面追加（下一次请求生效；运行结束复位时撤掉）
-        const ext = s.registry.snapshot().extension(KUMI_TOOLS);
-        const want = new Set((tools as { name: string }[]).map((t) => t.name));
-        const add = (ext?.tools ?? []).filter((t) => want.has(t.name));
-        const agentNow = await s.root.agent(cc);
-        const have = new Set(agentNow.tools.map((t) => t.name));
-        const missing = add.filter((t) => !have.has(t.name));
-        if (missing.length) await s.root.configure({ tools: [...agentNow.tools, ...missing] }, cc);
-      },
+      addTools: (tools) => addRunTools(s, tc, tools as KumiTool[], s.root),
     },
   };
-  wm.params.set(providerSid, {
-    temperature: cfg.temperature,
-    maxTokens: cfg.maxTokens,
-    maxTurns: cfg.maxTurns,
-    ...(o.locale ? { locale: o.locale } : {}),
-    // Anthropic：历史里有工具块、本轮没有工具时补占位工具（旧 before_payload 的 withToolHistoryGuard）
-    onPayload: (payload, m) => ((m as { api?: string })?.api === "anthropic-messages" && payload && typeof payload === "object" ? withToolHistoryGuard(payload as Record<string, unknown>) : payload),
-    ...(o.meter
-      ? {
-          meter: {
-            workspaceId: o.meter.workspaceId,
-            userId: o.meter.userId,
-            source: o.meter.source,
-            sourceRef: o.meter.sourceRef,
-            runId,
-            agentId: o.meter.agentId,
-            onOut: () => void (rec.creditsOut = true),
-            onMetered: (r) => {
-              rec.credits = (rec.credits ?? 0) + r.credits;
-              if (r.costMicros) rec.meterCostMicros = (rec.meterCostMicros ?? 0) + r.costMicros;
-            },
-          },
-        }
-      : {}),
-  });
+  setRunParams(wm.params, providerSid, rec, o.meter, o.locale);
   const unregister = registerRun(rec);
   const unsetActive = setActiveRun(sessionId, runId);
   const extra: HostedSubmission[] = [];
@@ -704,13 +786,12 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   };
 
   const before = await usageOf(s).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
-  const kids = rec.durable!.childUsage;
   const result = (status: DurableRunResult["status"], error: string, after: UsageSum): DurableRunResult => ({
     status,
     error,
-    inputTokens: Math.max(0, after.input - before.input) + kids.input,
-    outputTokens: Math.max(0, after.output - before.output) + kids.output,
-    // 缓存 tokens 与成本只记本运行自己的（与旧运行时一致：子运行各记在子 run 行，父运行不重复计）
+    // 只算根 conversation（usageOf）：子 Agent 的用量各记在子运行行，不上卷（恢复批 V3）
+    inputTokens: Math.max(0, after.input - before.input),
+    outputTokens: Math.max(0, after.output - before.output),
     cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead),
     cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
     cost: Math.max(0, after.cost - before.cost),

@@ -37,7 +37,7 @@ import type { SourceRef } from "../../../shared/sources";
 import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem } from "./Notices";
+import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
@@ -169,6 +169,7 @@ export function rawTextOf(i: TurnItem): string {
     case "notice":
     case "interrupted":
     case "rule_note":
+    case "subagent_report":
       return i.text;
     case "error":
       return i.message;
@@ -438,6 +439,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         );
       case "review_result":
         return <ReviewResultCard key={i.id} result={i.result} />;
+      case "subagent_report":
+        return <SubagentReportItem key={i.id} agent={i.agent} status={i.status} text={i.text} />;
       case "rule_note":
         return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":

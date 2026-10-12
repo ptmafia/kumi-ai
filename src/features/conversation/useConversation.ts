@@ -55,6 +55,7 @@ import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
 import type { SourceRef } from "../../../shared/sources";
+import { withSubagentUsage } from "../../../shared/run-usage.ts";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -596,7 +597,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     // 出处（「用到：」）：正在跑的这次用事件里的，跑完的用会话详情里的 runs[].sources
     const live = liveSourcesFor(turn);
     const sources = live ?? (r as { sources?: SourceRef[] }).sources;
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}), ...(sources?.length ? { sources } : {}) };
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

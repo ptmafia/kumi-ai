@@ -68,6 +68,17 @@ export async function conversationEntries(storage: DurableDbStorage, conversatio
   return scanAll((cursor) => storage.scanEntries({ conversationId, order: "ascending" }, PAGE, cursor, cc));
 }
 
+/** 一批 conversation 各自的全部条目（call_agent 的子会话，恢复批 V3）；存储不存在或 conversation 不在时没有那一项 */
+export async function durableConversationEntries(address: DurableStoreAddress, conversationIds: readonly number[]): Promise<Map<number, EntryRecord[]>> {
+  const out = new Map<number, EntryRecord[]>();
+  if (!conversationIds.length) return out;
+  await withDurableReader(address, async (s) => {
+    if (!s) return;
+    for (const id of new Set(conversationIds)) out.set(id, await conversationEntries(s, id as unknown as ConversationId));
+  });
+  return out;
+}
+
 /** 根 conversation 的全部条目；存储不存在时为空 */
 export async function durableRootEntries(address: DurableStoreAddress): Promise<EntryRecord[]> {
   return withDurableReader(address, async (s) => (s ? conversationEntries(s) : []));

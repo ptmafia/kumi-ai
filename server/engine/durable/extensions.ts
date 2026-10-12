@@ -35,7 +35,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
 import type { ToolCall, UserMessage } from "@earendil-works/pi-ai";
-import { toDurableTool, type KumiToolLike, type ReplayMarks } from "./tools";
+import { toDurableTool, type DurableToolOptions, type KumiToolLike, type ReplayMarks } from "./tools";
 import { deferredToolNames } from "../deferred-tools";
 import type { DeferredGroup } from "../deferred-tools";
 import { sourcesFromTool } from "../sources";
@@ -53,9 +53,12 @@ const warn = (what: string, e: unknown) => console.warn(`[durable] ${what}：` +
 
 // ---------------------------------------------------------------- kumi-tools
 
-/** 编译出的 Kumi 工具整体转成一个扩展；tc 是编译时的工具上下文（idempotent / readOnly 登记决定 replay） */
-export function kumiToolsExtension<TC extends ReplayMarks>(tools: KumiToolLike<TC>[], tc: TC): Extension {
-  return defineExtension({ name: KUMI_TOOLS, tools: tools.map((t) => toDurableTool(t, tc)) });
+/**
+ * 编译出的 Kumi 工具整体转成一个扩展；tc 是编译时的工具上下文（idempotent / readOnly 登记决定 replay）。
+ * contextFor：按调用所在的 conversation 换工具上下文（子 Agent 的子 conversation 用子运行的 tc，恢复批 V3）。
+ */
+export function kumiToolsExtension<TC extends ReplayMarks>(tools: KumiToolLike<TC>[], tc: TC, options: Pick<DurableToolOptions<TC>, "contextFor" | "marks"> = {}): Extension {
+  return defineExtension({ name: KUMI_TOOLS, tools: tools.map((t) => toDurableTool(t, tc, options)) });
 }
 
 /**
@@ -87,9 +90,10 @@ export type ApprovalDecision = { approved: true; arguments?: JsonObject; editNot
  *   decide 等人的决定（actions 表里已有决定就直接返回；等待要随 context.abortSignal 结束）。抛错 = 拦下这次调用。
  */
 export type ApprovalPort = {
-  needsApproval(toolName: string, args: unknown): boolean | Promise<boolean>;
+  /** conversationId：调用所在的 conversation（子 Agent 的子 conversation 按子运行判，恢复批 V3） */
+  needsApproval(toolName: string, args: unknown, conversationId?: string): boolean | Promise<boolean>;
   /** 动作号的候选（api.memo 首个写入者生效）；不给时按任务号内容寻址。运行层给按运行号寻址的（与旧轨道 actions 主键同一公式） */
-  actionIdFor?(call: ToolCall, taskId: string): string;
+  actionIdFor?(call: ToolCall, taskId: string, conversationId?: string): string;
   decide(request: ApprovalRequest, context: Context): Promise<ApprovalDecision>;
 };
 
@@ -102,8 +106,8 @@ export function kumiApprovalExtension(port: ApprovalPort): Extension {
     hooks: [
       hook(ToolTask, {
         async beforeTool(call: ToolCall, api: HookApi, context: Context) {
-          if (!(await port.needsApproval(call.name, call.arguments))) return undefined;
-          const candidate = port.actionIdFor?.(call, String(api.taskId)) ?? computeActionId(String(api.taskId), call.id, call.name, call.arguments);
+          if (!(await port.needsApproval(call.name, call.arguments, String(api.conversationId)))) return undefined;
+          const candidate = port.actionIdFor?.(call, String(api.taskId), String(api.conversationId)) ?? computeActionId(String(api.taskId), call.id, call.name, call.arguments);
           const actionId = await api.memo<string>(ACTION_MEMO, candidate, context);
           const d = await port.decide({ actionId, call, conversationId: String(api.conversationId), taskId: String(api.taskId) }, context);
           if (!d.approved) return { block: d.reason };
@@ -206,7 +210,7 @@ export type PromptPort = {
   /** 个人记忆「关于你」（memory/inject.ts 的 aboutYouSection；不该带时返回空串） */
   aboutYou?: () => Promise<string>;
   /** 运行中界面又更新了的状态（ui/context.ts 的 uiContextFor）：每次请求追加在末尾，不入记录 */
-  uiTail?: () => Promise<string | null | undefined>;
+  uiTail?: (conversationId: string) => Promise<string | null | undefined>;
 };
 
 export function kumiPromptExtension(port: PromptPort): Extension {
@@ -230,8 +234,8 @@ export function kumiPromptExtension(port: PromptPort): Extension {
     hooks: port.uiTail
       ? [
           hook(GenerationTask, {
-            async beforeRequest(request) {
-              const text = (await port.uiTail!().catch((e) => (warn("界面状态读取失败", e), null)))?.trim();
+            async beforeRequest(request, api: HookApi) {
+              const text = (await port.uiTail!(String(api.conversationId)).catch((e) => (warn("界面状态读取失败", e), null)))?.trim();
               if (!text) return undefined;
               const tail: UserMessage = { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
               return { messages: [...request.messages, tail] };

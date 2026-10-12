@@ -378,6 +378,8 @@ export type Run = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   credits?: number;
+  /** durable 轨道：这次运行下面全部子 Agent 运行（call_agent，含多层委派）的用量合计；子 Agent 的用量不上卷进上面几个数（shared/run-usage.ts） */
+  subagents?: import("./run-usage.ts").SubagentUsage;
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；

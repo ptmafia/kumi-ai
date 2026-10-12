@@ -1229,7 +1229,7 @@ test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时�
   );
 });
 
-test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
+test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeRealProvider();
   const child = await makeRealAgent(childProvider.id, "小助手");
   const parentProvider = await makeRealProvider();
@@ -1359,7 +1359,7 @@ async function startCountingChildServer(
   };
 }
 
-test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
+test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProviderA = await startCountingChildServer("child-providerA");
   const childProviderB = await startCountingChildServer("child-providerB");
   try {
@@ -1471,7 +1471,7 @@ test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后
   }
 });
 
-test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C→D 因深度上限被拒绝", async () => {
+test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C→D 因深度上限被拒绝", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const providerA = await makeRealProvider();
   const providerB = await makeRealProvider();
   const providerC = await makeRealProvider();
@@ -1552,7 +1552,7 @@ function clearFakeLiveRuns(ids: string[]) {
   for (const fid of ids) harnessRuns.delete(fid);
 }
 
-test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", async () => {
+test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const child = await makeAgent();
   const parent = await makeAgent({ subAgentIds: [child.id] });
   const tc = await makeChainToolContext(parent, [parent.id], 0);
@@ -1592,7 +1592,7 @@ test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429�
   }
 });
 
-test("并发上限接近饱和时的委派链：还有余量时逐跳成功且释放槽位，恰好打满时下一跳返回 429 而不是挂起（验证不会自我死锁）", async () => {
+test("并发上限接近饱和时的委派链：还有余量时逐跳成功且释放槽位，恰好打满时下一跳返回 429 而不是挂起（验证不会自我死锁）", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const providerA = await makeRealProvider();
   const providerB = await makeRealProvider();
   const providerC = await makeRealProvider();
@@ -1698,7 +1698,7 @@ function onHarnessRunsSet(cb: (key: string) => void): () => void {
   };
 }
 
-test("两个父运行同时委派、抢最后一个槽位：恰好一个子运行成功，另一个 429，结束后槽位全部归还", async () => {
+test("两个父运行同时委派、抢最后一个槽位：恰好一个子运行成功，另一个 429，结束后槽位全部归还", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeRealProvider();
   const child = await makeRealAgent(childProvider.id, "抢槽位的子助手_" + id("run"));
   const parents = await Promise.all(
@@ -1757,7 +1757,7 @@ test("两个父运行同时委派、抢最后一个槽位：恰好一个子运�
   assert.equal(totalRunCount(), 0);
 });
 
-test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
+test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const { transaction } = await import("../server/store");
   const { repo } = await import("../server/db/data-source.ts");
   const entities = await import("../server/db/entities.ts");
@@ -1849,7 +1849,7 @@ test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被�
   assert.notEqual(childRow?.status, "running", "子运行行应已落到终态，不留孤儿运行");
 });
 
-test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {
+test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();
   const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手", {
@@ -1897,7 +1897,7 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
 // 里炸成 TypeError（见 server/engine/harness.ts 对第六参的注释），但上面那条测试
 // 依然会通过。这里额外打开子会话本身，直接检查它历史里的 toolResult 消息，而不是
 // 只看最终回复。
-test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
+test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();
   const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手2", {
@@ -1948,7 +1948,7 @@ test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，�
 // 从未专门断言过它——上面几条测试要么显式传了 lane（812 行那条），要么根本没提到
 // lane（946 行那条只是恰好没传，不是在验证这一点）。这里显式构造一个不传 lane 的
 // toolContext，确认 call_agent 依然能跑完整个调用。
-test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量", async () => {
+test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const childProvider = await makeRealProvider();
   const child = await makeRealAgent(childProvider.id, "无 lane 的子助手");
   const parentProvider = await makeRealProvider();
@@ -3457,7 +3457,7 @@ test("create_artifact 的说明必须写明什么时候不要用它", async () =
 // 不存在）；后者让孙运行的用量在子运行那一层就断了，顶层只看得到第一层的用量。
 // ============================================================
 
-test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", async () => {
+test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {
@@ -3490,7 +3490,7 @@ test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", a
   assert.equal(childRun.toolCalls, 1);
 });
 
-test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
+test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const providerC = await makeRealProvider();
   const c = await makeRealAgent(providerC.id, "孙_" + id("run"));
   const providerB = await makeRealProvider();
@@ -3545,7 +3545,7 @@ async function waitForEvent(runId: string, type: string) {
   assert.fail(`等不到 ${runId} 上的 ${type} 事件`);
 }
 
-test("子运行的审批出现在顶层运行的事件流上，批准后子 Agent 继续执行（限制 C）", async () => {
+test("子运行的审批出现在顶层运行的事件流上，批准后子 Agent 继续执行（限制 C）", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const mcp = await makeMcpResource(["fixture_echo"], { approval: true });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {
@@ -3584,7 +3584,7 @@ test("子运行的审批出现在顶层运行的事件流上，批准后子 Agen
   assert.equal(action.status, "completed", "执行完的动作应推进到终态，而不是停在 approved");
 });
 
-test("子运行的工具调用转发到顶层，文本与消息不转发（限制 C）", async () => {
+test("子运行的工具调用转发到顶层，文本与消息不转发（限制 C）", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
   const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
   const childProvider = await makeRealProvider();
   toolCallOnFirstTurn.set(childProvider.data.model, {

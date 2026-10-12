@@ -523,7 +523,7 @@ export async function settleInterruptedRunsAtStartup(
   const staleBefore = now() - INSTANCE_STALE_MS;
   const inFlight = await repo(Runs).find({
     where: { status: In(RUNNING_STATUSES) },
-    select: { id: true, workspaceId: true, sessionId: true, instanceId: true, heartbeatAt: true },
+    select: { id: true, workspaceId: true, sessionId: true, instanceId: true, heartbeatAt: true, lane: true, parentRunId: true },
   });
   const eligible = inFlight.filter(
     (r) => !r.instanceId || r.instanceId === INSTANCE_ID || r.heartbeatAt == null || Number(r.heartbeatAt) < staleBefore,
@@ -650,16 +650,25 @@ export async function resumeDurableRuns(
   const rest: InFlightRun[] = [];
   let resumed = 0;
   const { resumeKumiRun } = await import("./wiring.ts");
+  const resumedIds = new Set<string>();
+  const children: InFlightRun[] = [];
   for (const r of rows) {
     // 子运行（call_agent）跟着父运行：父运行 resume 时它所在的工具调用按 replay 规则重跑或得到 interrupted
-    if (r.lane || r.parentRunId || !(await hasDurableStore(r.workspaceId, r.sessionId))) {
+    if (r.lane || r.parentRunId) {
+      children.push(r);
+      continue;
+    }
+    if (!(await hasDurableStore(r.workspaceId, r.sessionId))) {
       rest.push(r);
       continue;
     }
     try {
       const ctx = await initiatorContext(r);
       const outcome = ctx ? await resumeKumiRun(ctx, r, why, opts) : "gone";
-      if (outcome === "resumed") resumed++;
+      if (outcome === "resumed") {
+        resumed++;
+        resumedIds.add(r.id);
+      }
       else if (outcome === "gone") {
         await abortDurableLeftover(r.workspaceId, r.sessionId);
         rest.push(r);
@@ -669,6 +678,40 @@ export async function resumeDurableRuns(
       console.warn(`[recovery] 运行 ${r.id} 恢复失败，按中断处理：` + (e instanceof Error ? e.message : String(e)));
       await abortDurableLeftover(r.workspaceId, r.sessionId);
       rest.push(r);
+    }
+  }
+  // 子运行（恢复批 V3：durable 的子运行在任务拥有的子 conversation 里，lane = conv:…）：顶层运行接上了的，原样留着——call_agent
+  // 重跑（durableReplay "safe"）会找回同一个子运行接着跑、自己收尾（不能落 interrupted，也不能让它的审批卡过期）；其余照旧落 interrupted
+  const parentOf = new Map(rows.map((r) => [r.id, r.parentRunId ?? null] as const));
+  const rootOf = (id: string) => {
+    let cur = id;
+    for (let i = 0; i < 16 && parentOf.get(cur); i++) cur = parentOf.get(cur)!;
+    return cur;
+  };
+  const reopened = new Set<string>();
+  for (const c of children) {
+    if (!c.lane?.startsWith("conv:")) {
+      rest.push(c);
+      continue;
+    }
+    const root = rootOf(c.id);
+    if (resumedIds.has(root)) continue;
+    // 父运行不在途（已经结束）：这是后台子 Agent（call_agent background）。打开会话让它的投递任务接着跑（resume），运行行原样留着；
+    // 别的实例持有会话（它在跑）也不动。父运行在途却没接上的，子运行跟着落 interrupted
+    if (parentOf.has(root) && root !== c.id) {
+      rest.push(c);
+      continue;
+    }
+    if (reopened.has(c.sessionId)) continue;
+    try {
+      const { kumiHost } = await import("./durable/kumi-run.ts");
+      await kumiHost().open({ workspaceId: c.workspaceId, sessionId: c.sessionId }, { create: false });
+      reopened.add(c.sessionId);
+    } catch (e) {
+      const { SessionBusyError } = await import("./durable/host.ts");
+      if (e instanceof SessionBusyError) continue;
+      console.warn(`[recovery] 后台子 Agent ${c.id} 所在会话打开失败，按中断处理：` + (e instanceof Error ? e.message : String(e)));
+      rest.push(c);
     }
   }
   return { rest, resumed };

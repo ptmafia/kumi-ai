@@ -424,6 +424,34 @@ export class HostedSession {
     await this.root.abort(context);
   }
 
+  /** 子 conversation 的事件流（call_agent 子 Agent，恢复批 V3），会话关闭时一并停 */
+  private readonly childStreams = new Set<AgentEventStream>();
+
+  /**
+   * 跟随一个子 conversation（call_agent 的子 Agent）的事件：映射成 Kumi 运行事件，按 runId（子运行号）交给 onEvents。
+   * 返回停止函数（先把映射器里攒着的交出去）。子 conversation 没有插话 / 排队，运行号固定，不查 resolveRunId。
+   */
+  async watchConversation(conversationId: Conversation["id"], runId: string): Promise<() => Promise<void>> {
+    this.assertOpen();
+    const o = this.host.options;
+    const redact = o.redactFor ? await o.redactFor(this.address) : o.redact;
+    const mapper = createDurableEventMapper({ runId: () => runId, labelFor: o.labelFor ? (name) => o.labelFor!(name, this.sessionId) : undefined, redact });
+    const stream = await watchEvents(this.harness, conversationId, cc);
+    this.childStreams.add(stream);
+    mapper.attach(stream.snapshot);
+    let chain: Promise<void> = Promise.resolve();
+    stream.start((events) => {
+      chain = chain.then(() => this.deliver(mapper.map(events), runId));
+      return chain;
+    });
+    return async () => {
+      if (!this.childStreams.delete(stream)) return;
+      await stream.stop().catch((e) => warn("停子 Agent 事件流失败", e));
+      await chain;
+      await this.deliver(mapper.flush(), runId);
+    };
+  }
+
   /** @internal 关闭：停事件流、关 Harness（等在途提交）、没丢所有权就释放租约 */
   shutdown(reason: HostCloseReason): Promise<void> {
     if (this.closing) return this.closing;
@@ -432,6 +460,8 @@ export class HostedSession {
       try {
         await this.stream?.stop();
         await this.sourcesWatch?.stop();
+        for (const child of this.childStreams) await child.stop().catch(() => undefined);
+        this.childStreams.clear();
       } catch (e) {
         warn("停事件流失败", e);
       }

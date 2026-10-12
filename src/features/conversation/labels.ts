@@ -15,10 +15,10 @@ import { referenceStepName } from "./references";
 
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
-  "integration-creator": () => t("集成构建"),
-  "ontology-builder": () => t("本体构建"),
-  "app-creator": () => t("应用构建"),
-  "skill-creator": () => t("技能构建"),
+  "integration-creator": () => t("skill-title::接入数据"),
+  "ontology-builder": () => t("skill-title::搭建本体"),
+  "app-creator": () => t("skill-title::做应用"),
+  "skill-creator": () => t("skill-title::创建技能"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -48,11 +48,16 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   open_app_project: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("打开应用源码") }),
   save_asset: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.name) || str(a.path) ? t("保存「{name}」到资产库", { name: str(a.name) || base(str(a.path)) }) : t("保存到资产库") }),
   create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("创建技能") }),
-  // 内置技能写业务名（「集成构建」），不写 integration-creator（M2-9 逐页阅读）
+  // 内置技能写业务名（「接入数据」「搭建本体」，与搭建模式一致），不写 integration-creator（M2-9 逐页阅读）
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) || t("加载技能")) }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
   // 工具很多时按需加载 MCP 工具（server/engine/deferred-tools.ts）
   load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
+  // 集成的动作按需加载（S2-3 load_integration）
+  load_integration: (a) => ({ kind: "tool", kindLabel: t("kind::集成"), name: str(a.name) ? t("加载「{name}」的动作", { name: str(a.name) }) : t("加载集成动作") }),
+  // 搭建模式（server/engine/build-modes.ts）
+  start_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("进入搭建模式") }),
+  end_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("结束搭建") }),
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产

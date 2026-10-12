@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { SessionBadges } from "@/app/SessionBadges";
 import { sessionBadges, sessionDisplayName } from "@/app/sessions";
+import { buildListLabel } from "@/features/conversation/buildBadge";
 import { go } from "@/app/useRoute";
 import { onSessionRead } from "@/app/unread";
 import type { SessionPageKind } from "@/app/routes";
@@ -122,6 +123,12 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
                             {sessionDisplayName(s)}
                           </span>
                         </SessionBadges>
+                        {/* 搭建过的会话（设计 §4.3）：「搭建 · 双 11 投放」，名字取搭建对象，没有时是「本体 / 应用 / 数据接入」 */}
+                        {s.build && (
+                          <span data-session-build className="max-w-48 shrink-0 truncate rounded-full bg-surface-2 px-2 py-px text-caption text-ink-3" title={buildListLabel(s.build) ?? undefined}>
+                            {buildListLabel(s.build)}
+                          </span>
+                        )}
                       </span>
                       <span className="block truncate text-caption text-ink-3" title={s.lastPreview ?? undefined}>
                         {agentName(s.agentId)}

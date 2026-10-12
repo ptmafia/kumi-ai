@@ -49,7 +49,7 @@ export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string>
   notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
-export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void }) {
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void; onBuild?: (build: Session["build"]) => void }) {
   const { sessionId } = opts;
   const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
   const cbs = useRef(opts);
@@ -132,6 +132,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
         else if (fx?.type === "reviewUpdated") cbs.current.onReviewUpdated?.();
+        // 搭建模式的标记（页头「正在搭建本体 · 第 N/5 步」）：回放时也按顺序应用，最后一条就是现在的状态
+        if (e.type === "build_mode") cbs.current.onBuild?.((e.data as { build?: Session["build"] } | null)?.build ?? null);
       } catch (err) {
         console.error(err);
       }

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, FlaskConical, ListChecks, Pencil, Share2 } from "lucide-react";
+import { Archive, FlaskConical, Pencil, Share2 } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -12,8 +12,9 @@ import { go } from "@/app/useRoute";
 import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
 import { latestBuildProgress } from "./buildProgress";
-import { locale, t } from "@/lib/i18n";
-import { buildProgressText } from "../../../shared/ontology/build/progress.ts";
+import { t } from "@/lib/i18n";
+import { BuildHeader } from "./BuildHeader";
+import { buildBadge } from "./buildBadge";
 import { TeamNoteCard } from "@/features/settings/assistant/TeamNoteCard";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、会话的 Agent（「与 X」，点开小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
@@ -30,6 +31,7 @@ export function ConversationHeader({
   onShare,
   references,
   menu,
+  onBuildChange,
 }: {
   title: string;
   session: Session;
@@ -47,16 +49,19 @@ export function ConversationHeader({
   /** 「本会话引用」按钮（没有引用时不显示） */
   references?: ReactNode;
   menu: ReactNode;
+  /** 结束搭建后：新的会话标记（就地更新页头） */
+  onBuildChange?: (b: Session["build"]) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(title);
   // Enter / Esc 之后输入框被卸载，浏览器可能还会补发一次 blur：同一次编辑只结束一次，Esc 不能被 blur 当成提交
   const settled = useRef(false);
   const statsText = sessionStatsText(runs, turns, otherBranchTurns);
-  // 本体构建会话：页头显示进度「第 6 步 · 口径 · 已决定 12 / 约 22」（离开再回来也看得到做到哪了）
-  // 工具结果里是结构化进度，按当前界面语言渲染（M2-12）
+  // 本体搭建：点开页头的标签看细的进度「第 6 步 · 口径 · 已决定 12 / 约 22」（工具结果里是结构化进度，按当前界面语言渲染，M2-12）
   const progressData = latestBuildProgress(turns);
-  const progress = progressData ? buildProgressText(progressData, locale()) : null;
+  // 搭建页头的标签替代原来「与 X」的位置（设计 §4.2）：Kumi 会话在搭建时不再显示「与 Kumi」
+  const building = !!buildBadge(session.build);
+  const showAgent = !!agent && !(building && agent.data.system === "kumi");
   const finish = async (save: boolean) => {
     if (settled.current) return;
     settled.current = true;
@@ -104,9 +109,9 @@ export function ConversationHeader({
         </button>
       )}
       {/* 手机宽度：第一行会话名 + 分享 / ⋯，Agent 名单独一行、能放多长放多长（走查 11 G9：420 宽「走查 11 · 会员积分…」被截、按钮挤到第二行） */}
-      {(agent || !!session.archived) && (
+      {(showAgent || !!session.archived) && (
         <div data-session-agent-row className="flex min-w-0 items-center gap-x-2.5 max-sm:order-2 max-sm:basis-full">
-          {agent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
+          {agent && showAgent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
           {agent && isDemoAgent(agent) && (
             <StatusPill tone="neutral" icon={FlaskConical}>
               {t("演示")}
@@ -119,29 +124,8 @@ export function ConversationHeader({
           )}
         </div>
       )}
-      {progress && (
-        // 窄的时候截断：悬停看全文，点开（触屏也行）弹出完整的进度（走查 9：1280 宽下「第 1 步 · 定范围 · 已决定 0 / …」读不全）；
-        // 手机宽度换到第二行占满一行，Agent 名和进度都看得全（走查 10：420 宽下「本…」「第 5 步 · 定指…」）
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              data-build-progress
-              title={[progress.line, progress.pending].filter(Boolean).join("\n")}
-              aria-label={t("构建进度：{line}", { line: progress.line })}
-              className="order-last flex min-w-0 shrink basis-full items-center rounded-full outline-none focus-visible:shadow-focus sm:order-none sm:basis-auto"
-            >
-              <StatusPill tone={progress.pending ? "warn" : "info"} icon={ListChecks} className="min-w-0 max-w-full">
-                <span className="truncate">{progress.line}</span>
-              </StatusPill>
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" data-build-progress-full className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1">
-            <p className="m-0 text-ui break-words text-ink">{progress.line}</p>
-            {progress.pending && <p className="m-0 text-caption break-words text-warn-fg">{progress.pending}</p>}
-          </PopoverContent>
-        </Popover>
-      )}
+      {/* 搭建模式（效果图 04 / 05）：标题旁的小标签与「结束搭建」；窄屏换到第二行，标题照常截断 */}
+      <BuildHeader sessionId={session.id} build={session.build} progress={progressData} canEdit={canEdit && !session.archived} onChange={(b) => onBuildChange?.(b)} />
       {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没；窄屏收进 ⋯ 菜单（ConversationPage） */}
       {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}
       <span className="ml-auto hidden min-w-0 truncate font-sans text-caption tabular-nums text-ink-3 sm:inline" title={statsText}>

@@ -511,5 +511,26 @@ const dict: Record<string, string> = {
   "其他技能 · 本次临时使用": "Other skills · one-time use",
   // pi-durable R4：步骤列表里模型回答这一步的耗时
   "模型回答": "Model response",
+  // 单一主助手批 2 S2-2：搭建页头与会话列表
+  "正在搭建本体 · 第 {step}/{total} 步": "Building ontology · Step {step} of {total}",
+  "正在做应用": "Building app",
+  "正在接入 {name}": "Connecting {name}",
+  "正在接入数据": "Connecting data",
+  "本体已发布 · {step}/{total}": "Ontology published · {step}/{total}",
+  "结束搭建": "Finish building",
+  "没能结束搭建，请稍后再试": "Couldn't finish building. Try again later.",
+  "加载「{name}」的动作": "Load actions for \"{name}\"",
+  "加载集成动作": "Load integration actions",
+  "kind::集成": "Integration",
+  "kind::搭建": "Build",
+  "进入搭建模式": "Start building",
+  "应用已发布": "App published",
+  "正在接入 MCP": "Connecting MCP",
+  "正在创建技能": "Creating skill",
+  "正在搭建": "Building",
+  "skill-title::接入数据": "Connect data",
+  "skill-title::搭建本体": "Build ontology",
+  "skill-title::做应用": "Build app",
+  "skill-title::创建技能": "Create skill",
 };
 export default dict;

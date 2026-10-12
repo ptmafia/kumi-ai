@@ -189,6 +189,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const stream = useRunStream({
     sessionId,
     onReviewUpdated: () => reloadReviews(),
+    // 搭建模式变了（start_build / end_build / 步数 / 发布收尾，build_mode 事件）：就地更新页头
+    onBuild: (build) => setDetail((d) => (d ? { ...d, session: { ...d.session, build } } : d)),
     onFinished: () => {
       loadScope();
       void stream
@@ -908,7 +910,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return !!page;
     },
     /** 会话菜单改名 / 归档后就地更新本页的会话（不等重新加载） */
-    patchSession: (p: Partial<Pick<Session, "name" | "archived">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
+    patchSession: (p: Partial<Pick<Session, "name" | "archived" | "build">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
     reconnect,
     /** 正在发起评审的卡片（StartReviewDialog）；发起后重拉状态条 */
     reviewing,

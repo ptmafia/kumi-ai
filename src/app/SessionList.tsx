@@ -12,6 +12,7 @@ import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
+import { buildListLabel, buildListPrefix } from "@/features/conversation/buildBadge";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 
@@ -90,6 +91,8 @@ function SessionRow({
   onAction: (a: SessionAction) => void;
 }) {
   const name = sessionDisplayName(session);
+  // 搭建过的会话（效果图 04）：行文字「搭建 · DTC 投放」，名字取搭建对象，没有时用会话名
+  const build = session.build ? (session.build.target?.name?.trim() || name) : null;
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
   return (
     <div
@@ -102,12 +105,21 @@ function SessionRow({
         type="button"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
-        title={`${agentName} · ${name}`}
+        title={build !== null ? `${agentName} · ${buildListLabel(session.build, name)} · ${name}` : `${agentName} · ${name}`}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span className="min-w-0 flex-1 truncate" data-session-build={build !== null ? "" : undefined}>
+            {build !== null ? (
+              <>
+                <span className="text-ink-3">{buildListPrefix()} </span>
+                {build}
+              </>
+            ) : (
+              name
+            )}
+          </span>
         </SessionBadges>
         {/* 放在截断的标题外面：sr-only 是绝对定位，放在长标题里面会被摆到整行文字的末尾，把侧栏撑出横向滚动 */}
         <span className="sr-only"> · {agentName}</span>

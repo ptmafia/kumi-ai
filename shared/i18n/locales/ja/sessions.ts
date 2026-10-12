@@ -19,5 +19,13 @@ const dict: Record<string, string> = {
   "全部 Agent": "すべてのエージェント",
   "sessions::应用发起": "アプリから",
   "sessions::外部系统": "外部システム",
+  // 单一主助手批 2 S2-2：搭建页头与会话列表
+  "搭建 · {name}": "作成 · {name}",
+  "build-kind::本体": "オントロジー",
+  "build-kind::应用": "アプリ",
+  "build-kind::数据接入": "データ接続",
+  "build-kind::MCP 接入": "MCP 接続",
+  "build-kind::技能": "スキル",
+  "build-kind::搭建": "作成",
 };
 export default dict;

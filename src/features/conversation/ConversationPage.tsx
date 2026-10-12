@@ -125,6 +125,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           otherBranchTurns={(c.detail.otherBranchUserMessages ?? 0) + c.history.earlier}
           canEdit={canEdit}
           onRename={c.rename}
+          onBuildChange={(b) => c.patchSession({ build: b })}
           onShare={canEdit ? () => setSharing(true) : undefined}
           references={<ReferenceScopeButton items={c.scope} onOpen={c.openReference} onRemove={c.removeFromScope} />}
           menu={

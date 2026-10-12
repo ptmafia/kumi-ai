@@ -1,15 +1,22 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import {
+  McpClient,
+  McpConnectionClosedError,
+  McpError,
+  McpHttpError,
+  McpSessionExpiredError,
+  StreamableHttpTransport,
+  type CallToolResult,
+  type Tool,
+} from "@earendil-works/pi-mcp";
+import { adaptOAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { safeFetch, safeHeaders, validateUrl } from "./network";
 import { resourceSecret, resource, type Context, fail } from "./store";
 import { oauthProviderFor, publicBaseUrl } from "./oauth";
 
-// MCP 传输的出站 fetch：流式模式（只限连接与空闲、没有总时限）。SSE / streamable-HTTP 的 GET 长连接
+// MCP 传输的出站 fetch：流式模式（只限连接与空闲、没有总时限）。streamable-HTTP 的 GET 长连接
 // 与带进度的 POST 响应流都是长寿命的，套 safeFetch 默认的 60s 总时限会被定时掐断。
 // 空闲上限默认 5 分钟（MCP_IDLE_TIMEOUT_MS），连接断了由下面的重连逻辑兜住。
-function mcpFetch(url: any, init?: any) {
+function mcpFetch(url: string | URL, init?: RequestInit) {
   const idle = Number(process.env.MCP_IDLE_TIMEOUT_MS);
   return safeFetch(url, { ...init, idleTimeoutMs: Number.isFinite(idle) && idle > 0 ? idle : 5 * 60_000 });
 }
@@ -18,62 +25,37 @@ function mcpFetch(url: any, init?: any) {
 export type ElicitHandler = (params: { mode?: string; message?: string; requestedSchema?: unknown; [k: string]: unknown }) => Promise<{ action: "accept" | "decline" | "cancel"; content?: Record<string, unknown> }>;
 export type McpConnectOptions = { onElicit?: ElicitHandler };
 
-/** 建一个已完成握手的 MCP 客户端（每次重连都重新读资源与密钥）。 */
+/** 建一个已完成握手的 MCP 客户端（每次重连都重新读资源与密钥）。传输只有 streamable-http（旧的 HTTP+SSE 已去掉）。 */
 async function openClient(ctx: Context, rid: string, signal?: AbortSignal, opts: McpConnectOptions = {}) {
   const r = await resource(ctx, rid, "mcp");
   await validateUrl(r.data.url);
   const headers = safeHeaders(r.data.headers || {});
   const mode = r.data.auth || "bearer";
-  // OAuth connections let the SDK attach and refresh the token itself.
-  const authProvider =
-    mode === "oauth"
-      ? await oauthProviderFor(
-          ctx,
-          rid,
-          publicBaseUrl(),
-        )
-      : undefined;
+  // OAuth：由传输层带上 token，401 时刷新、403 insufficient_scope 时按「已授权 + 新要的」scope 重新要授权（要人点时报需要授权）
+  const authProvider = mode === "oauth" ? adaptOAuthProvider(await oauthProviderFor(ctx, rid, publicBaseUrl(), false)) : undefined;
   if (mode === "bearer") {
     const key = await resourceSecret(ctx, rid);
     if (key) headers.Authorization = `Bearer ${key}`;
   }
   // 开了「在会话里显示它的界面」（交互卡片 §5.7）：声明 MCP Apps 扩展与 elicitation（表单模式）
   const ui = r.data.uiEnabled === true;
-  const client = new Client(
-    { name: "kumi-local", version: "1.0.0" },
-    { capabilities: ui ? ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }, elicitation: { form: {} } } as never) : {} },
-  );
-  if (ui) client.setRequestHandler(ElicitRequestSchema, async (req) => (opts.onElicit ? ((await opts.onElicit(req.params as never)) as never) : ({ action: "decline" } as never)));
-  const transport =
-    r.data.transport === "sse"
-      ? new SSEClientTransport(new URL(r.data.url), {
-          requestInit: { headers },
-          ...(authProvider ? { authProvider } : {}),
-          fetch: mcpFetch as typeof fetch,
-          eventSourceInit: {
-            fetch: ((url: any, init: any) =>
-              mcpFetch(url, {
-                ...init,
-                headers: {
-                  ...Object.fromEntries(new Headers(init?.headers)),
-                  ...headers,
-                },
-              })) as any,
-          },
-        })
-      : new StreamableHTTPClientTransport(new URL(r.data.url), {
-          requestInit: { headers },
-          fetch: mcpFetch as typeof fetch,
-          ...(authProvider ? { authProvider } : {}),
-        });
+  const client = new McpClient({
+    name: "kumi-local",
+    version: "1.0.0",
+    requestTimeoutMs: 15_000,
+    capabilities: ui ? ({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } }, elicitation: { form: {} } } as never) : {},
+  });
+  if (ui) client.setRequestHandler("elicitation/create", async (params) => (opts.onElicit ? await opts.onElicit(params as never) : { action: "decline" }));
+  const transport = new StreamableHttpTransport({ url: r.data.url, headers, fetch: mcpFetch, ...(authProvider ? { authProvider } : {}) });
   const abort = () => void client.close();
   signal?.addEventListener("abort", abort, { once: true });
   try {
     signal?.throwIfAborted();
-    await client.connect(transport, { timeout: 15_000 });
+    await client.connect(transport);
     return client;
   } catch (e) {
     await client.close().catch(() => {});
+    if (e instanceof McpOAuthAuthorizationRequiredError) fail(400, "这个 MCP 连接需要重新授权：请在连接列表里点「授权」后再试");
     throw e;
   } finally {
     signal?.removeEventListener("abort", abort);
@@ -81,17 +63,19 @@ async function openClient(ctx: Context, rid: string, signal?: AbortSignal, opts:
 }
 
 const NOT_SENT_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
-/** 请求肯定没到服务端（没连上 / 本地已知断开）：重连后重发是安全的。 */
+/** 请求肯定没被服务端处理（没连上 / 客户端已关闭 / 会话过期被 404 拒绝）：重连后重发是安全的。 */
 function notSent(e: unknown): boolean {
-  for (let x: any = e, i = 0; x && i < 5; x = x.cause, i++) {
-    if (x.message === "Not connected" || NOT_SENT_CODES.has(x.code)) return true;
-  }
+  if (e instanceof McpSessionExpiredError) return true;
+  if (e instanceof McpConnectionClosedError && e.message.startsWith("MCP client is ")) return true;
+  for (let x: any = e, i = 0; x && i < 5; x = x.cause, i++) if (NOT_SENT_CODES.has(x.code)) return true;
   return false;
 }
-/** 传输层错误（连接断开 / 网络失败）而不是服务端返回的 JSON-RPC 错误或请求超时。 */
+/** 传输层错误（连接断开 / 网络失败 / 会话过期 / 响应流中断），而不是服务端返回的 JSON-RPC 错误、HTTP 错误或请求超时。 */
 function transportError(e: unknown): boolean {
-  if (e instanceof McpError) return e.code === ErrorCode.ConnectionClosed;
-  return e instanceof Error && !(e as any).status;
+  if (e instanceof McpSessionExpiredError || e instanceof McpConnectionClosedError) return true;
+  if (e instanceof McpError) return e.message.startsWith("MCP response stream failed");
+  if (e instanceof McpHttpError) return false;
+  return e instanceof Error && !(e as any).status && e.name !== "McpTimeoutError" && e.name !== "McpAbortError";
 }
 
 /**
@@ -105,12 +89,16 @@ export async function connectMcp(
   opts: McpConnectOptions = {},
 ) {
   let client = await openClient(ctx, rid, signal, opts);
-  // 连接已知断开（onclose 或上一次调用遇到传输错误）：下一次调用前先重连
+  // 连接已知断开（关闭、会话过期或上一次调用遇到传输错误）：下一次调用前先重连
   let broken = false;
-  const watch = (c: Client) => {
-    c.onclose = () => {
+  const watch = (c: McpClient) => {
+    c.onClose(() => {
       if (c === client) broken = true;
-    };
+    });
+    // GET 长连接发现会话过期：下一次调用前重新握手
+    c.onError((e) => {
+      if (c === client && e instanceof McpSessionExpiredError) broken = true;
+    });
   };
   watch(client);
   let closed = false;
@@ -119,7 +107,7 @@ export async function connectMcp(
   // 单飞重连（终审 M15）：并行的几个调用同时发现断开时只重连一次；发现时客户端已经被别人换掉了就直接用新的，
   // 不再把别人刚建好的连接又关掉
   let reconnecting: Promise<void> | undefined;
-  const reconnect = (callSignal?: AbortSignal, seen: Client = client): Promise<void> => {
+  const reconnect = (callSignal?: AbortSignal, seen: McpClient = client): Promise<void> => {
     if (client !== seen && !broken) return Promise.resolve();
     reconnecting ??= doReconnect(callSignal).finally(() => (reconnecting = undefined));
     return reconnecting;
@@ -138,19 +126,8 @@ export async function connectMcp(
     watch(next);
   };
   try {
-    let tools: any[] = [];
-    let cursor: string | undefined;
-    for (let page = 0; page < 5; page++) {
-      const listed = await client.listTools(cursor ? { cursor } : undefined, {
-        timeout: 15_000,
-        signal,
-      });
-      tools.push(...listed.tools);
-      cursor = listed.nextCursor;
-      if (!cursor) break;
-    }
-    if (tools.length > 200 || cursor)
-      fail(400, "MCP 工具数量过多，请通过服务端限制到 200 个以内");
+    const tools: Tool[] = await client.listTools({ timeoutMs: 15_000, signal });
+    if (tools.length > 200) fail(400, "MCP 工具数量过多，请通过服务端限制到 200 个以内");
     signal?.removeEventListener("abort", abort);
     return {
       /** 当前的底层客户端（重连后会换成新的） */
@@ -161,24 +138,27 @@ export async function connectMcp(
       /**
        * 调用远端工具，带一次重连：
        *   - 连接已知断开 → 先重连再发（请求还没发出，安全）；
-       *   - 调用中遇到传输错误 → 请求没送达（连不上）或工具声明幂等时重连后重发一次；
+       *   - 会话过期（404）→ 重新握手一次再发（服务端没处理过这次请求，安全）；
+       *   - 调用中遇到其他传输错误 → 请求没送达（连不上）或工具声明幂等时重连后重发一次；
        *     否则请求可能已经到了服务端，不重发（避免重复执行），只标记断开，下一次调用前重连。
+       * 服务端发来进度通知时请求时限重新计时（长任务不被 45 秒掐断）。
        */
       async callTool(
         params: { name: string; arguments?: Record<string, unknown> },
         opts: { signal?: AbortSignal; timeout?: number },
         retry: { idempotent?: boolean } = {},
-      ): Promise<any> {
+      ): Promise<CallToolResult> {
+        const request = { signal: opts.signal, timeoutMs: opts.timeout, onProgress: () => {} };
         if (broken) await reconnect(opts.signal);
         const used = client;
         try {
-          return await used.callTool(params, undefined, opts);
+          return await used.callTool(params.name, params.arguments, request);
         } catch (e) {
           if (opts.signal?.aborted || closed || !transportError(e)) throw e;
           if (client === used) broken = true;
           if (!notSent(e) && !retry.idempotent) throw e;
           await reconnect(opts.signal, used);
-          return await client.callTool(params, undefined, opts);
+          return await client.callTool(params.name, params.arguments, request);
         }
       },
       close: async () => {

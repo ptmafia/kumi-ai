@@ -580,5 +580,7 @@ const dict: Record<string, string> = {
   "这类内容不能在这里读取：模型连接、集成、工具、MCP 的配置与记忆不对 Agent 开放（记忆用 search_memory）": "この種類は読めません。モデル接続・連携・ツール・MCP の設定と記憶は Agent に公開されません（記憶は search_memory を使ってください）",
   "cursor 无效：用上一次 search_assets 结果里的 nextCursor 原样传回": "cursor が無効です。前回の search_assets の結果にある nextCursor をそのまま渡してください",
   "kind 只能是 {kinds} 之一": "kind は {kinds} のいずれかにしてください",
+  "这个 MCP 连接需要重新授权：请在连接列表里点「授权」后再试": "この MCP 接続は再認証が必要です。接続一覧で「認証」をクリックしてから、もう一度お試しください",
+  "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。": "認証レスポンスがこの MCP サーバーの認可サーバーから返されたものではありません。Kumi に戻って、もう一度認証を始めてください。",
 };
 export default dict;

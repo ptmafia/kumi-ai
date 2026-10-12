@@ -138,9 +138,9 @@ import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
-import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, publicBaseUrl, takePendingAuth } from "./oauth";
-import { validateUrl, safeHeaders, safeFetch } from "./network";
+import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
+import { validateUrl, safeHeaders } from "./network";
+import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
 import { APPROVAL_MODES, effectiveApprovalMode } from "../shared/approval-mode.ts";
@@ -214,6 +214,12 @@ function oauthPage(res: ServerResponse, status: number, title: string, body: str
   const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
   res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
+}
+/** MCP 授权请求的中止信号：浏览器断开就不再等授权服务器，整体最多 60 秒 */
+function oauthSignal(res: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  res.on("close", () => !res.writableEnded && gone.abort());
+  return AbortSignal.any([gone.signal, AbortSignal.timeout(60_000)]);
 }
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 附件预上传的请求体：文件原始字节，文件名在 ?name=，类型在 Content-Type；超过单个上限立即 413 */
@@ -592,17 +598,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
       if (!code) fail(400, "授权服务器未返回 code");
       const authCtx = await authorize(entry.userId, entry.workspaceId);
-      const r = await resource(authCtx, entry.resourceId, "mcp");
-      const provider = (await oauthProviderFor(
-        authCtx,
-        entry.resourceId,
-        publicBaseUrl(req),
-      ));
-      await mcpAuth(provider, {
-        serverUrl: r.data.url,
-        authorizationCode: code,
-        fetchFn: safeFetch as any,
-      });
+      // iss（RFC 9207）：授权服务器声明会带、或这次带了，就必须是发起授权的那台；不符不换 token（防混淆攻击）
+      const iss = url.searchParams.get("iss") ?? undefined;
+      try {
+        await completeMcpAuthorization(authCtx, entry, { code, iss }, publicBaseUrl(req), oauthSignal(res));
+      } catch (e) {
+        if (!(e instanceof OAuthIssuerMismatchError)) throw e;
+        const lang = requestLocale(req);
+        return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。"));
+      }
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       const lang = requestLocale(req);
       return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"));
@@ -1823,21 +1827,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const provider = await oauthProviderFor(ctx, r.id, publicBaseUrl(req));
-      const outcome = await mcpAuth(provider, {
-        serverUrl: r.data.url,
-        fetchFn: safeFetch as any,
-      });
-      if (outcome === "AUTHORIZED")
-        return send(res, { authorized: true, authorizationUrl: null });
-      if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
+      const { authorizationUrl } = await startMcpAuthorization(ctx, r.id, publicBaseUrl(req), oauthSignal(res));
+      if (!authorizationUrl) return send(res, { authorized: true, authorizationUrl: null });
       await audit(ctx, "mcp.authorize.start", r.id);
-      const state = provider.authorizationUrl!.searchParams.get("state");
+      const state = authorizationUrl.searchParams.get("state");
       if (state) res.setHeader("Set-Cookie", oauthStateCookie(state));
-      return send(res, {
-        authorized: false,
-        authorizationUrl: provider.authorizationUrl.toString(),
-      });
+      return send(res, { authorized: false, authorizationUrl: authorizationUrl.toString() });
     }
     if (parts[0] === "api-keys") {
       if (method === "GET" && parts.length === 1)

@@ -24,7 +24,6 @@ export type ConnectionDraft = {
   schemaText: string;
   enabled: boolean;
   // 只有 MCP 用
-  transport: "streamable-http" | "sse";
   auth: AuthMode;
   enabledTools: string[];
   /** 在会话里显示它的界面（MCP Apps） */
@@ -78,7 +77,6 @@ export function draftFromResource(kind: ConnKind, r: Resource | null): Connectio
     schemaText: pretty(d.schema ?? (kind === "tool" ? DEFAULT_TOOL_SCHEMA : {})),
     enabled: d.enabled ?? true,
     uiEnabled: d.uiEnabled === true,
-    transport: d.transport === "sse" ? "sse" : "streamable-http",
     auth: d.auth === "oauth" || d.auth === "none" ? d.auth : "bearer",
     enabledTools: [...(d.enabledTools ?? [])],
   };
@@ -253,7 +251,6 @@ export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original
       : {
           url: d.url.trim(),
           auth: d.auth,
-          transport: d.transport,
           description: d.description.trim(),
           headers,
           approval: d.approval,

@@ -168,9 +168,13 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
     case "agent":
       // 缺的键回落到默认配置（老数据、内部建的 Agent）：运行时不会因为 timeoutSeconds / maxTokens 之类缺失而出错
       return { ...defaultAgent, ...parse(row?.config) };
+    case "mcp": {
+      // 旧的 HTTP+SSE 传输已去掉：存着 sse 的配置读取时归到 streamable-http
+      const cfg = parse(row?.config);
+      return cfg?.transport === "sse" ? { ...cfg, transport: "streamable-http" } : cfg;
+    }
     case "skill":
     case "tool":
-    case "mcp":
     case "provider":
     case "memory":
     case "integration":
@@ -308,7 +312,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
     case "tool":
       return { type: str(data?.type) };
     case "mcp":
-      return { status: str(data?.status), transport: str(data?.transport) };
+      return { status: str(data?.status), transport: "streamable-http" };
     case "provider":
       return { protocol: str(data?.protocol), model: str(data?.model) };
     case "integration":

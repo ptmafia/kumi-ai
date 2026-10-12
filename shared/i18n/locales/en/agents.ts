@@ -140,7 +140,7 @@ const dict: Record<string, string> = {
   "还没有工具。": "No tools yet.",
   "已停用": "Disabled",
   "调用前确认": "Require approval",
-  "尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。": "No MCP servers added yet. Streamable HTTP and SSE connections are supported.",
+  "尚未添加 MCP 服务。支持 Streamable HTTP 连接。": "No MCP servers added yet. Streamable HTTP connections are supported.",
   "还没有其他 Agent 可以作为子 Agent。先创建一个专职 Agent 再回来绑定。": "There are no other agents to use as sub-agents. Create a specialized agent first, then come back to attach it.",
   "没有填写描述": "No description",
   "恢复询问": "Ask again",

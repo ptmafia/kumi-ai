@@ -98,7 +98,7 @@ test("连接被关闭后，下一次调用先自动重连再发", async () => {
   try {
     await c.client.close(); // 模拟传输断开（onclose）
     const r = await c.callTool({ name: "write_thing", arguments: {} }, { timeout: 5000 });
-    assert.equal(r.content[0].text, "ok:write_thing");
+    assert.equal((r.content[0] as any).text, "ok:write_thing");
   } finally {
     await c.close();
   }
@@ -113,7 +113,7 @@ test("非幂等工具调用中途断线：不重发（服务端只收到一次�
     await assert.rejects(c.callTool({ name: "write_thing", arguments: {} }, { timeout: 5000 }));
     assert.deepEqual(calls, ["write_thing"], "请求可能已到达服务端，不能重发");
     const r = await c.callTool({ name: "write_thing", arguments: {} }, { timeout: 5000 });
-    assert.equal(r.content[0].text, "ok:write_thing");
+    assert.equal((r.content[0] as any).text, "ok:write_thing");
   } finally {
     await c.close();
   }
@@ -126,7 +126,7 @@ test("幂等（readOnly）工具调用中途断线：重连后重发一次并成
     calls.length = 0;
     dropNextCall = 1;
     const r = await c.callTool({ name: "read_thing", arguments: {} }, { timeout: 5000 }, { idempotent: true });
-    assert.equal(r.content[0].text, "ok:read_thing");
+    assert.equal((r.content[0] as any).text, "ok:read_thing");
     assert.deepEqual(calls, ["read_thing", "read_thing"]);
   } finally {
     await c.close();
@@ -140,7 +140,7 @@ test("断开后并行的多个调用只重连一次（单飞），而且都成�
     await c.client.close();
     const before = inits;
     const rs = await Promise.all([1, 2, 3].map(() => c.callTool({ name: "write_thing", arguments: {} }, { timeout: 5000 })));
-    for (const r of rs) assert.equal(r.content[0].text, "ok:write_thing");
+    for (const r of rs) assert.equal((r.content[0] as any).text, "ok:write_thing");
     assert.equal(inits - before, 1, "只重连一次");
   } finally {
     await c.close();

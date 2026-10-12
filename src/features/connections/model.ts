@@ -124,7 +124,6 @@ export function connectionPills(r: Resource): Pill[] {
     ...oauth,
     { tone: "neutral", icon: null, label: mcpToolsText(r) },
     ...approval,
-    { tone: "neutral", icon: null, label: d.transport === "sse" ? "SSE" : "Streamable HTTP" },
   ];
 }
 
@@ -254,7 +253,6 @@ const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
     ["name", t("名称")],
     ["description", t("描述")],
     ["url", t("服务地址")],
-    ["transport", t("连接方式")],
     ["auth", t("认证方式")],
     ["headers", t("额外请求头")],
     ["approval", t("调用前确认")],

@@ -196,7 +196,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "mcp" }}
         dangling={countOf(dangling, "mcpIds")}
         hidden={countOf(hidden, "mcpIds")}
-        empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。")}
+        empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 连接。")}
         items={of("mcp").map((m) => {
           const st = mcpState(m);
           return {

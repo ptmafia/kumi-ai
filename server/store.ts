@@ -600,7 +600,8 @@ export const toolSchema = z.object({
 export const mcpSchema = z.object({
   url: z.string().max(2048),
   auth: z.enum(["none", "bearer", "oauth"]).default("bearer"),
-  transport: z.enum(["streamable-http", "sse"]).default("streamable-http"),
+  // 只有 streamable-http（旧的 HTTP+SSE 传输已去掉；库里存着的 sse 读取时归到 streamable-http，见 server/assets/codecs.ts）
+  transport: z.literal("streamable-http").default("streamable-http"),
   description: z.string().max(1000).default(""),
   headers: z.record(z.string()).default({}),
   tools: z.array(z.any()).max(MAX_ENABLED_MCP_TOOLS).default([]),

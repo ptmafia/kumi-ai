@@ -67,17 +67,17 @@ test("发起过授权、还没确认：主操作是连接测试（拿这次授�
   assert.equal(actionLabel("authorize", unconfirmed, "owner"), "重新授权");
 });
 
-test("connectionPills（MCP）：状态、OAuth 三态、已选工具数、调用前确认、连接方式", () => {
+test("connectionPills（MCP）：状态、OAuth 三态、已选工具数、调用前确认（传输只有 Streamable HTTP，不再单列）", () => {
   assert.deepEqual(
     connectionPills(mcp({ status: "connected", tools: TOOLS, enabledTools: ["lookup_campaign"] })).map((p) => p.label),
-    ["已连接", "1 / 2 个工具已选", "调用前确认", "Streamable HTTP"],
+    ["已连接", "1 / 2 个工具已选", "调用前确认"],
   );
+  // 库里存着旧的 sse 也不显示 SSE
   const oauth = connectionPills(mcp({ auth: "oauth", status: "error", transport: "sse", approval: false }, { hasSecret: true }));
   assert.deepEqual(oauth.map((p) => [p.tone, p.label]), [
     ["err", "连接失败"],
     ["warn", "OAuth 待验证"],
     ["neutral", "0 / 0 个工具已选"],
-    ["neutral", "SSE"],
   ]);
   assert.equal(connectionPills(mcp({ auth: "oauth" }))[1].label, "OAuth 待授权");
   assert.equal(connectionPills(mcp({ auth: "oauth", status: "connected" }, { hasSecret: true }))[1].label, "OAuth 已授权");

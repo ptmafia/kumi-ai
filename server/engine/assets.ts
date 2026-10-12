@@ -4,12 +4,12 @@
 //     版本历史里的每一版都能下载；同样内容只存一份。
 //   - 资源 data 只记元数据（文件名 / MIME / 大小 / sha / zip 清单），资源表不膨胀。
 //   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产。
+import { type ChordContext } from "./agent-types.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { zipSync } from "fflate";
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { assetVersions } from "../assets/repo";
 import { dataDir, fail, resource, type Context } from "../store";

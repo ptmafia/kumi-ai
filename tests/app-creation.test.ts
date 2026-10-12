@@ -3,6 +3,7 @@
  * 源码快照与发布历史、open_app_project 在新会话恢复、按 appId 发布新版本（编辑者可、查看者不可、作者不变）、回滚、
  * 团队模板、前置条件、创建入口（建会话 + 发起 app-creator + 登记制作中）、构建助手复用、目录里的阶段字段。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -28,7 +29,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const sbx = await startFakeSandbox();
 after(async () => {
@@ -83,7 +83,7 @@ async function session(ctx: Context, existing?: string) {
   assert.ok("env" in setup);
   tc.env = setup.env;
   const tools = await compileTools(tc);
-  const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: tc.runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+  const inv: ToolInvocation = { invocationId: "i", operationId: tc.runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
   const call = async (name: string, params: unknown) => {
     const tool = tools.find((t) => t.name === name);
     assert.ok(tool, `应编译出 ${name}`);

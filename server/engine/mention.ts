@@ -4,6 +4,7 @@
 //   2. 会话的「参与者」：主 Agent + 会话里回答过的 Agent（runs.agentId）+ 这次的——会话级 harness 的模型目录与
 //      configHash 覆盖整个集合，X / Y 交替时不重建（§4.1）；
 //   3. compaction 阈值取参与者里最小的上下文窗口（§4.1；A0 结论见设计文档「实现记录」）。
+import { type CompactionSettings } from "./agent-types.ts";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Runs, Workspaces, type SessionRow } from "../db/entities.ts";
@@ -12,7 +13,6 @@ import { compactionSettingsFor, modelFor } from "../runtime";
 import { sessionKind } from "../../shared/session-kind";
 import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
-import type { CompactionSettings } from "@earendil-works/pi-agent-core";
 
 /** demo 模型的上下文窗口（harness.ts registerDemoProvider 同值） */
 const DEMO_CONTEXT_WINDOW = 128000;

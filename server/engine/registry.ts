@@ -9,8 +9,9 @@
 // 引用计数归零后进入空闲计时，超时才 close；会话删除/归档立即 close；停机 close all。
 // 注册表只管生命周期，不知道 harness 怎么构造——构造逻辑由调用方以 build() 传入
 // （server/engine/wiring.ts）。
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { durableRuntime } from "./durable/run-state.ts";
-import { BACKGROUND_CONTEXT, type AgentHarness } from "@earendil-works/pi-agent-core";
+import { type AgentHarness } from "@earendil-works/pi-agent-core";
 import type { Context } from "../store";
 
 export type ClosableConnection = { close(): Promise<void> | void };

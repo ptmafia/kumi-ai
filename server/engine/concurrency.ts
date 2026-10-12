@@ -12,7 +12,8 @@
 //
 // 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
 // 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
-import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
+import { type AgentLane } from "@earendil-works/pi-agent-core";
 import { releasePendingWaits, waitingOnHuman } from "./human-wait";
 import { cascadeParent } from "./run-tree";
 

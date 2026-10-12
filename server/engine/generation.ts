@@ -14,7 +14,8 @@
 //     自己的判定（anthropic-messages.js:828-834）。
 //   - turn_end 事件：按 runId 计数，达到 maxTurns 就 requestAbort。before_run_end 不能
 //     用：它在运行结束时才触发，救不了正在循环的运行。
-import type { HarnessEvent, HookHandler } from "@earendil-works/pi-agent-core";
+import { type HookHandler } from "./agent-types.ts";
+import type { HarnessEvent } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { runOf } from "./run-context";
 import { requestRunCancel } from "./concurrency";

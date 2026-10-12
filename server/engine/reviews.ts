@@ -10,9 +10,9 @@
 //     （role: custom, display: true，模型下一轮看得到）。会话正在别的实例上运行、写不进去时 deliveredAt 留空，
 //     运行结束钩子 / 保留期任务 / 读评审单时再补写。
 //   - 来源会话的状态条：review_updated 事件（会话有运行在跑时推到这次运行的事件流）+ GET /sessions/:id/reviews。
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { AssetGrants, AssetReviews, Memberships, Notifications, ReviewResponses, ReviewReviewers, Sessions, Users, type ReviewDetailRow } from "../db/entities.ts";
 import { ApiError, audit, authorize, fail, now, ownSession, requireRun, transaction, type Context } from "../store";

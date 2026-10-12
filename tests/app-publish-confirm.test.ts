@@ -3,6 +3,7 @@
  * 地址标识被别人的应用用着、或要更新的应用你不能编辑时，不发确认卡、工具直接失败并说明原因；
  * 用户起的名字（title）就是应用名：确认卡、资产名、manifest.name 一致。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -26,7 +27,6 @@ import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
 import type { PreviewView } from "../shared/cards/types";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const sbx = await startFakeSandbox();
 after(async () => {
@@ -69,7 +69,7 @@ async function session(ctx: Context, projectName = "event-signup") {
   const tools = await compileTools(tc);
   const tool = tools.find((t) => t.name === "publish_app");
   assert.ok(tool, "应编译出 publish_app");
-  const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+  const inv: ToolInvocation = { invocationId: "i", operationId: runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
   const path = `${dir}/dist`;
   return {
     path,

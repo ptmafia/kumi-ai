@@ -21,16 +21,12 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
 import { Type } from "typebox";
-import type {
-  AgentHarnessTool,
-  AgentLane,
-  AgentToolResult,
-  Context as ChordContext,
-} from "@earendil-works/pi-agent-core";
+import type { AgentLane } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { Runs, Sessions, Workspaces } from "../db/entities.ts";
 import {
@@ -341,7 +337,7 @@ export type ToolContext = {
   /** 这次运行的中止信号（可选）：compileAllTools 连接 MCP 时跟随它，运行被取消就不再等连接。 */
   abortSignal?: AbortSignal;
   /**
-   * 这次运行自身的 lane（Task 9 新增，可选）。`AgentHarnessToolInvocation` 不携带
+   * 这次运行自身的 lane（Task 9 新增，可选）。`ToolInvocation` 不携带
    * lane 引用，toolContext 是唯一能把"当前这次运行挂在哪个 AgentLane 上"传给
    * execute() 的地方。目前唯一的用途：call_agent 用它把子 Agent 的用量通过
    * `AgentLane.recordUsage()` 写回父运行自己的会话统计（`session.getStats().usage`
@@ -380,7 +376,7 @@ export type ToolContext = {
 export type SubToolset = {
   agent: Resource<AgentConfig>;
   tc: ToolContext;
-  tools: AgentHarnessTool<ToolContext>[];
+  tools: KumiTool<ToolContext>[];
 };
 
 /**
@@ -1010,12 +1006,12 @@ function messageText(m: any): string {
 /**
  * 同步编译内置工具。之所以保持同步：内置工具的编译只是构造对象，不需要任何 I/O。
  * Task 11 的 MCP 工具需要先连接远端拿工具列表（异步），会另外提供
- * `compileAllTools(tc): Promise<AgentHarnessTool<ToolContext>[]>`
+ * `compileAllTools(tc): Promise<KumiTool<ToolContext>[]>`
  * （内部调 compileTools 再并入 MCP 工具），而不是把这个函数改成异步——调用方按需
  * 选择用同步骨架还是带 MCP 的完整版本。
  *
- * 两个工具各自显式标注了 `AgentHarnessTool<ToolContext, typeof xxxParams, ...>`
- * 类型（而不是直接 push 进 `AgentHarnessTool<ToolContext>[]` 由数组元素类型
+ * 两个工具各自显式标注了 `KumiTool<ToolContext, typeof xxxParams, ...>`
+ * 类型（而不是直接 push 进 `KumiTool<ToolContext>[]` 由数组元素类型
  * 反推）：TParameters 一旦落到数组标注里默认的抽象 TSchema，TS 会对工具字面量做
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
@@ -1032,7 +1028,7 @@ const personalRememberParams = (agentWrite: boolean) =>
  * 个人记忆的三个工具（server/memory）：开关以运行时为准（execute 里再查一次）。已有同名的 Agent 记忆工具时包一层：
  * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
  */
-async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: AgentHarnessTool<ToolContext, any, any>[]): Promise<void> {
+async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: KumiTool<ToolContext, any, any>[]): Promise<void> {
   // 工具跟着 Agent 的「记忆」能力（新建 Agent 默认开）：搭建者关掉记忆的 Agent 不多出记忆工具；「关于你」照样注入（server/memory/inject.ts）
   if (cfg.memoryEnabled !== true) return;
   const { runEligibility } = await import("../memory/inject.ts");
@@ -1079,7 +1075,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       }
       return textResult([...personal, ...(shared as unknown[])]);
     },
-  } as AgentHarnessTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
 
   const rememberParamsP = personalRememberParams(agentWrite && !!oldRemember);
   tc.labels.set("remember", "保存记忆");
@@ -1103,7 +1099,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
       return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
     },
-  } as AgentHarnessTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
 
   tc.labels.set("forget_memory", "删除记忆");
   tc.approvalPolicy.set("forget_memory", () => false);
@@ -1124,13 +1120,13 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       emit(toolContext.ctx, toolContext.runId, "memory_forgotten", { id: params.id, personal: true });
       return textResult({ forgotten: true, id: params.id });
     },
-  } as AgentHarnessTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
 }
 
 export async function compileTools(
   tc: ToolContext,
-): Promise<AgentHarnessTool<ToolContext>[]> {
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+): Promise<KumiTool<ToolContext>[]> {
+  const tools: KumiTool<ToolContext>[] = [];
 
   if (tc.skills.length) {
     tc.labels.set("load_skill", "加载技能");
@@ -1138,7 +1134,7 @@ export async function compileTools(
     tc.approvalPolicy.set("load_skill", () => false);
     markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
     markReadOnly(tc, "load_skill", "local");
-    const loadSkill: AgentHarnessTool<
+    const loadSkill: KumiTool<
       ToolContext,
       typeof loadSkillParams,
       Record<string, never>
@@ -1185,7 +1181,7 @@ export async function compileTools(
     tc.approvalPolicy.set("read_skill_file", () => false);
     markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
     markReadOnly(tc, "read_skill_file", "local");
-    const readSkillFile: AgentHarnessTool<
+    const readSkillFile: KumiTool<
       ToolContext,
       typeof readSkillFileParams,
       Record<string, never>
@@ -1244,7 +1240,7 @@ export async function compileTools(
     tc.approvalPolicy.set("search_memory", () => false);
     markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
     markReadOnly(tc, "search_memory", "local");
-    const searchMemory: AgentHarnessTool<
+    const searchMemory: KumiTool<
       ToolContext,
       typeof searchMemoryParams,
       Record<string, never>
@@ -1291,7 +1287,7 @@ export async function compileTools(
     // Task 8 报告里）：remember 按标题去重做 upsert、update_memory/forget_memory
     // 都是按 id 的定向 UPDATE——三者都是"以同样的参数重放，落地状态不变"的操作，
     // 不需要额外一层"是否已经执行过"的备忘录来防重复。
-    const remember: AgentHarnessTool<
+    const remember: KumiTool<
       ToolContext,
       typeof rememberParams,
       Record<string, never>
@@ -1342,7 +1338,7 @@ export async function compileTools(
     };
     tools.push(remember);
 
-    const updateMemory: AgentHarnessTool<
+    const updateMemory: KumiTool<
       ToolContext,
       typeof updateMemoryParams,
       Record<string, never>
@@ -1377,7 +1373,7 @@ export async function compileTools(
     };
     tools.push(updateMemory);
 
-    const forgetMemory: AgentHarnessTool<
+    const forgetMemory: KumiTool<
       ToolContext,
       typeof forgetMemoryParams,
       Record<string, never>
@@ -1446,7 +1442,7 @@ export async function compileTools(
     tc.approvalPolicy.set("create_artifact", () => false);
     markIdempotent(tc, "create_artifact", staticToolIdempotency("create_artifact")!);
 
-    const createArtifact: AgentHarnessTool<
+    const createArtifact: KumiTool<
       ToolContext,
       typeof createArtifactParams,
       Record<string, never>
@@ -1585,14 +1581,14 @@ export async function compileTools(
     tc.labels.set("show_card", "展示卡片");
     tc.approvalPolicy.set("show_card", () => false);
     markIdempotent(tc, "show_card", true);
-    tools.push(showCardTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(showCardTool() as unknown as KumiTool<ToolContext>);
   }
   // ask_user（§3.3）：等人回答不经过审批钩子（它自己就是等人）；评估运行里是记录模式
   if (ui.askUser !== "off") {
     tc.labels.set("ask_user", "提问");
     tc.approvalPolicy.set("ask_user", () => false);
     markIdempotent(tc, "ask_user", true);
-    tools.push(askUserTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(askUserTool() as unknown as KumiTool<ToolContext>);
   }
   // start_review（§6.2）：会通知别人，需要确认；确认卡上评审人 / 截止时间 / 说明可改（预览的 editable）。
   // 只在有卡片、而且这次运行有人能回答时提供（评估运行、Solo、API Key、应用发起的都没有）
@@ -1602,7 +1598,7 @@ export async function compileTools(
     tc.approvalPolicy.set("start_review", async (args) => !(await reviewBlocked(tc, args)));
     markIdempotent(tc, "start_review", false);
     (tc.previews ??= new Map()).set("start_review", (args: unknown) => startReviewPreview(tc, args));
-    tools.push(startReviewTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(startReviewTool() as unknown as KumiTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {
@@ -1682,7 +1678,7 @@ export async function compileTools(
           headers,
           body,
           // 与 runtime.ts:777 的 30 秒硬超时保持一致；context.abortSignal 在
-          // AgentHarnessTool 的 execute() 里是可选字段，这里做一次判空，避免
+          // KumiTool 的 execute() 里是可选字段，这里做一次判空，避免
           // AbortSignal.any() 收到 undefined 元素直接抛错。
           signal: context.abortSignal
             ? AbortSignal.any([context.abortSignal, AbortSignal.timeout(30000)])
@@ -1864,7 +1860,7 @@ export async function compileTools(
     // 变成每次委派子 Agent 都要人工点确认——是一次实质性的行为倒退。
     tc.approvalPolicy.set("call_agent", () => false);
     markIdempotent(tc, "call_agent", staticToolIdempotency("call_agent")!);
-    const callAgent: AgentHarnessTool<
+    const callAgent: KumiTool<
       ToolContext,
       typeof callAgentParams,
       Record<string, never>
@@ -2234,7 +2230,7 @@ export async function compileTools(
     tc.labels.set("run_skill_script", "执行技能脚本");
     tc.approvalPolicy.set("run_skill_script", () => true);
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
-    const runSkillScript: AgentHarnessTool<
+    const runSkillScript: KumiTool<
       ToolContext,
       typeof runSkillScriptParams,
       Record<string, never>
@@ -2299,7 +2295,7 @@ export async function compileTools(
     tc.labels.set("create_skill", "创建技能");
     tc.approvalPolicy.set("create_skill", () => true);
     markIdempotent(tc, "create_skill", false);
-    const createSkill: AgentHarnessTool<ToolContext, typeof createSkillParams, Record<string, never>> = {
+    const createSkill: KumiTool<ToolContext, typeof createSkillParams, Record<string, never>> = {
       name: "create_skill",
       label: "创建技能",
       description:
@@ -2413,7 +2409,7 @@ export async function compileTools(
     // 确认卡：新建还是更新哪个已有集成、动作的增删改名，被删的动作谁在用（server/integrations/save-preview.ts）
     (tc.previews ??= new Map()).set("save_integration", (args: unknown) => integrationSavePreview(asUser(tc), args, (ref) => findIntegration(asUser(tc), ref)));
     markIdempotent(tc, "save_integration", false);
-    const saveIntegration: AgentHarnessTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
+    const saveIntegration: KumiTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
       name: "save_integration",
       label: "保存系统集成",
       description:
@@ -2469,7 +2465,7 @@ export async function compileTools(
     tc.approvalPolicy.set("get_integration", () => false);
     markIdempotent(tc, "get_integration", true);
     markReadOnly(tc, "get_integration", "local");
-    const getIntegration: AgentHarnessTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
+    const getIntegration: KumiTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
       description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
@@ -2506,7 +2502,7 @@ export async function compileTools(
       }
     });
     markIdempotent(tc, "test_integration", false);
-    const testIntegration: AgentHarnessTool<ToolContext, typeof testIntegrationParams, Record<string, never>> = {
+    const testIntegration: KumiTool<ToolContext, typeof testIntegrationParams, Record<string, never>> = {
       name: "test_integration",
       label: "试调用系统集成",
       description:
@@ -2577,7 +2573,7 @@ export async function compileTools(
     tc.labels.set("preview_app", "预览应用");
     tc.approvalPolicy.set("preview_app", () => false);
     markIdempotent(tc, "preview_app", true);
-    const previewApp: AgentHarnessTool<ToolContext, typeof previewAppParams, Record<string, never>> = {
+    const previewApp: KumiTool<ToolContext, typeof previewAppParams, Record<string, never>> = {
       name: "preview_app",
       label: "预览应用",
       description:
@@ -2626,7 +2622,7 @@ export async function compileTools(
         return (await readSandboxManifest(env, abs.value.replace(/\/+$/, "") || "/", context))?.manifest.name;
       }),
     );
-    const publishApp: AgentHarnessTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
+    const publishApp: KumiTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
       name: "publish_app",
       label: "发布应用",
       description:
@@ -2712,7 +2708,7 @@ export async function compileTools(
     tc.labels.set("open_app_project", "打开应用源码");
     tc.approvalPolicy.set("open_app_project", () => false);
     markIdempotent(tc, "open_app_project", false);
-    const openAppProject: AgentHarnessTool<ToolContext, typeof openAppProjectParams, Record<string, never>> = {
+    const openAppProject: KumiTool<ToolContext, typeof openAppProjectParams, Record<string, never>> = {
       name: "open_app_project",
       label: "打开应用源码",
       description:
@@ -2754,7 +2750,7 @@ export async function compileTools(
     tc.labels.set("save_asset", "保存到资产库");
     tc.approvalPolicy.set("save_asset", () => false);
     markIdempotent(tc, "save_asset", false);
-    const saveAsset: AgentHarnessTool<ToolContext, typeof saveAssetParams, Record<string, never>> = {
+    const saveAsset: KumiTool<ToolContext, typeof saveAssetParams, Record<string, never>> = {
       name: "save_asset",
       label: "保存到资产库",
       description:
@@ -2853,7 +2849,7 @@ export async function compileTools(
     markIdempotent(tc, "read_attachment", true);
     markReadOnly(tc, "read_attachment", "local");
     tc.labels.set("read_attachment", "读取附件");
-    const readAttachmentTool: AgentHarnessTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
+    const readAttachmentTool: KumiTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
       name: "read_attachment",
       label: "读取附件",
       description:
@@ -2895,7 +2891,7 @@ export async function compileTools(
     tc.labels.set("read_reference", workspace ? "读取资产" : "读取引用的内容");
     if (workspace) tc.labels.set("search_assets", "搜索资产");
     else tc.labels.set("search_references", "在引用范围里搜索");
-    const readReferenceTool: AgentHarnessTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
+    const readReferenceTool: KumiTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
       name: "read_reference",
       label: workspace ? "读取资产" : "读取引用的内容",
       description: workspace
@@ -2926,7 +2922,7 @@ export async function compileTools(
     };
     tools.push(readReferenceTool);
     if (workspace) {
-      const searchAssetsTool: AgentHarnessTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
+      const searchAssetsTool: KumiTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
         name: "search_assets",
         label: "搜索资产",
         description:
@@ -2944,7 +2940,7 @@ export async function compileTools(
       };
       tools.push(searchAssetsTool);
     } else {
-      const searchReferencesTool: AgentHarnessTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
+      const searchReferencesTool: KumiTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
         name: "search_references",
         label: "在引用范围里搜索",
         description:
@@ -2978,7 +2974,7 @@ export async function compileTools(
       // 只读：没登记时 loop-guard 把它当写操作，每次成功都清空已缓存的读结果
       markReadOnly(tc, "query_table", "local");
       tc.labels.set("query_table", "查询数据表");
-      const queryTableTool: AgentHarnessTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
+      const queryTableTool: KumiTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
         name: "query_table",
         label: "查询数据表",
         description:
@@ -3023,7 +3019,7 @@ export async function compileTools(
           }
           throw e;
         };
-        const tableInsertTool: AgentHarnessTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
+        const tableInsertTool: KumiTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
           name: "table_insert",
           label: "往数据表里加一行",
           description:
@@ -3041,7 +3037,7 @@ export async function compileTools(
             return textResult({ id: a.id, name: a.name, row });
           },
         };
-        const tableUpdateTool: AgentHarnessTool<ToolContext, typeof tableUpdateParams, Record<string, never>> = {
+        const tableUpdateTool: KumiTool<ToolContext, typeof tableUpdateParams, Record<string, never>> = {
           name: "table_update",
           label: "修改数据表的一行",
           description: "修改用户在本会话里引用的数据表里的一行（rowId 是 query_table 结果里的 _id；patch 只写要改的列，null 是清空）。每次都要用户确认。",
@@ -3148,7 +3144,7 @@ function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts:
 }
 export async function compileAllTools(
   tc: ToolContext,
-): Promise<AgentHarnessTool<ToolContext>[]> {
+): Promise<KumiTool<ToolContext>[]> {
   const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
   // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
@@ -3303,7 +3299,7 @@ export async function compileAllTools(
  * 所有工具共用的参数容错（shared/tool-args.ts）：没有自己 prepareArguments 的工具（内置、自定义、集成、应用、MCP）
  * 都套上——整份参数或对象 / 数组参数被写成 JSON 字符串时解析回来，不合法时报「<参数> 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」。
  */
-export function withJsonArgs<T extends AgentHarnessTool<ToolContext>>(tools: T[]): T[] {
+export function withJsonArgs<T extends KumiTool<ToolContext>>(tools: T[]): T[] {
   for (const t of tools) if (!t.prepareArguments) t.prepareArguments = (raw: unknown) => prepareJsonArgs(t.parameters, raw) as any;
   return tools;
 }

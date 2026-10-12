@@ -34,7 +34,8 @@
 //   status==="completed" 时才转发，declined/failed 都不转发（declined 什么也
 //   没发生，不需要通知前端；failed 会随 run 失败一起体现在 run 的失败状态里，
 //   编造一条 context_trimmed 反而会掩盖真实错误）。
-import { BACKGROUND_CONTEXT, type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
+import { type AgentLane, type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { emit, enqueueRunWrite } from "../runtime";
 import { markUsageDone, runOf } from "./run-context";
 import { now, type Context } from "../store";

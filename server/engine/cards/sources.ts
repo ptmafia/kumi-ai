@@ -1,7 +1,7 @@
 // 本会话里能当卡片出处的步骤（spec §3.5 第 1 条）：当前 lane 分支（含这次运行刚落下的工具结果）、主分支、
 // 以及这次顶层运行派生的子 Agent lane 上的工具结果。show_card 自己和出错的结果不能当出处。
 // 同时收集本会话出现过的 https 地址（工具结果、用户消息里的引用块与附件清单）：卡片里的外链图片只认这些。
-import { BACKGROUND_CONTEXT, type Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type ChordContext } from "../agent-types.ts";
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
 import { openSessionStore } from "../sessions";

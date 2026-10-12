@@ -3,6 +3,7 @@
  * 技能包同步进沙箱并由 loadSkills 加载（server/engine/sandbox.ts + tools.ts）。
  * 沙箱后端是平台执行服务的测试替身（tests/helpers/fake-sandbox.ts，进程内起，协议与 sandbox/cloudflare-executor 一致）。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { zipSync, strToU8 } from "fflate";
@@ -25,7 +26,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_sandbox_tools";
 await seedWorkspace({ workspaceId, name: "Sandbox Tools", member: false });
@@ -101,7 +101,7 @@ const tcFor = (agentId: string): ToolContext => ({
   mcpServers: [],
   mcpConnections: [],
 });
-const invocation: AgentHarnessToolInvocation = {
+const invocation: ToolInvocation = {
   invocationId: "inv",
   operationId: "run_sbx",
   turnId: "turn",

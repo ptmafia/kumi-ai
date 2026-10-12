@@ -5,6 +5,7 @@
  * 写操作试调需要确认（按这次要试的动作判定）；集成构建助手每个工作空间只建一个（并发也只建一个）。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -23,7 +24,6 @@ const { defaultAgent } = await import("../shared/types");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
 const hits: { method: string; path: string; auth: string }[] = [];
@@ -125,7 +125,7 @@ const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
     mcpServers: [],
   };
 };
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
 const run = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const json = (r: any) => JSON.parse(r.content[0].text as string);
 const toolsOf = async (tc: ToolContext) => Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));

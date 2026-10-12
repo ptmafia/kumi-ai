@@ -17,9 +17,9 @@
  * load_skill integration-creator，用 save_integration / test_integration 按标准读动作建或补，接通后回来从断点继续。
  * 草稿的 build / profiles 不进定义哈希（shared/ontology/version.ts），写它们不算改定义，不需要确认。
  */
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, transaction, type Context } from "../store";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -460,7 +460,7 @@ function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDe
 // ---------------------------------------------------------------- 编译
 
 /** 本体构建助手的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
-export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
@@ -475,7 +475,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     const now = (await agentCfgOf(t));
     if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
   };
-  const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): AgentHarnessTool<ToolContext> =>
+  const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): KumiTool<ToolContext> =>
     ({
       name,
       label: ONTOLOGY_BUILDER_LABELS[name],
@@ -488,7 +488,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
       },
     }) as never;
 
-  const tools: AgentHarnessTool<ToolContext>[] = [
+  const tools: KumiTool<ToolContext>[] = [
     tool(
       "get_ontology",
       "读本体草稿（不传 id = 公共本体）：定义、计数、结构检查（errors / warnings，含「缺业务说明」）、构建进度、已有的画像；场景另带引用得到的公共类型。" +

@@ -4,7 +4,7 @@
 //      （role: custom, display: false：会话里不显示，存进会话、重放与换模型后模型仍看得到）附在用户消息后面；
 //      之后的轮次在话题明显变了时再取一次。检索在 ChatHistoryRetriever 接口后面（现在是关键词，以后换语义检索）。
 // 只对「本人在自己的真实会话里」生效：API Key、应用发起、评估、调试会话、自动规则的会话都不带。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Runs, SessionDigests, Sessions } from "../db/entities.ts";

@@ -9,10 +9,10 @@
  * - propose_ontology_changes（绑定了本体的普通 Agent）：与 save_ontology 同一种变更集与确认卡；运行者是编辑者以上才编译；评估运行里拒绝。
  * 全部按运行者本人的权限（去掉 trusted）。
  */
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { markChangesCardShown } from "../engine/cards/show-card.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
@@ -380,7 +380,7 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
 // ── 编译 ──
 
 /** 构建助手的写入工具（save_ontology / create_scenario / show_ontology_changes）：compileOntologyBuilderTools 里接上 */
-export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   for (const [k, v] of Object.entries(ONTOLOGY_CHANGE_LABELS)) if (k !== "propose_ontology_changes") tc.labels.set(k, v);
   tc.approvalPolicy.set("save_ontology", () => true);
   tc.approvalPolicy.set("create_scenario", () => true);
@@ -424,7 +424,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         await still(t, context);
         return execChangeSet(t, p, "assistant", context);
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
     {
       name: "create_scenario",
       label: ONTOLOGY_CHANGE_LABELS.create_scenario,
@@ -449,7 +449,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
             "从文件长出的类型名会自动带上场景前缀。要用公共本体已发布的类型就写进 uses（save_ontology 的 kind: \"uses\"）。",
         });
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
     {
       name: "show_ontology_changes",
       label: ONTOLOGY_CHANGE_LABELS.show_ontology_changes,
@@ -489,7 +489,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         if (ov.items.length) markChangesCardShown(t.runId);
         return { content: [{ type: "text" as const, text: JSON.stringify(out) }], details: changesCard(data, locale, { reviewable }) };
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
   ];
 }
 
@@ -497,7 +497,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
  * 普通 Agent 的 propose_ontology_changes：绑定了本体、运行者是编辑者以上、不是构建助手（它有 save_ontology）、不是评估运行。
  * 用户纠正口径时（「ROAS 不是这么算的」）起草变更 → 确认卡 → 写进草稿 → 评审 → 人发布。
  */
-export async function compileOntologyProposeTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyProposeTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval || !tc.ontology) return [];
   if (tc.ctx.role !== "owner" && tc.ctx.role !== "editor") return [];
   const cfg = (await agentCfgOf(tc));
@@ -534,7 +534,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
         if (typeof target !== "string") throw new Error(agentRefusal(target.refusal));
         return execChangeSet(t, { ...p, target }, "agent", context);
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
   ];
 }
 

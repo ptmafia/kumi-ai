@@ -63,6 +63,7 @@
 // 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
 // 名，给表加列后导致全部工具执行中断）。
 
+import { type HookHandler, type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, InterruptedEffects, Runs } from "../db/entities.ts";
@@ -83,7 +84,6 @@ import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import { msg } from "../../shared/i18n/index.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
-import type { HookHandler, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import { changedPaths } from "../../shared/cards/preview.ts";
 import { getPointer, setPointer as setPointerValue } from "../../shared/cards/values.ts";

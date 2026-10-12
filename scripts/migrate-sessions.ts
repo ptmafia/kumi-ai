@@ -65,14 +65,11 @@
 // migrateSession()），server/api.ts 靠这个标记单独识别"已迁移、两边是同一批数据"
 // 这一种情况，只读 JSONL、不再合并，不会再翻倍。
 
+import { BACKGROUND_CONTEXT, type ChordContext } from "../server/engine/agent-types.ts";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import {
-  BACKGROUND_CONTEXT,
-  type Context as ChordContext,
-  type Entry,
-} from "@earendil-works/pi-agent-core";
+import { type Entry } from "@earendil-works/pi-agent-core";
 import { dataDir, now, initDb, type Context } from "../server/store";
 import { resolveDbConfig } from "../server/db/config.ts";
 import { openSessionStore, sessionIndexPath } from "../server/engine/sessions";

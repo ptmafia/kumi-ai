@@ -28,7 +28,8 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { BACKGROUND_CONTEXT, type AgentHarnessTool, type AgentMessage, type HarnessEvent, type HookHandler } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type KumiTool, type AgentMessage, type HookHandler } from "./agent-types.ts";
+import { type HarnessEvent } from "@earendil-works/pi-agent-core";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
 import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./language-reminder";
@@ -504,7 +505,7 @@ export { REUSED_DETAILS_KEY };
  * 工具外壳：before_tool 判定为复用的调用，不执行，直接返回之前的结果（前面加一句说明）。其余调用原样执行。
  * compileAllTools 统一套上（顶层 Agent 与子 Agent 的工具集都经过它）。
  */
-export function withReusedResults<T extends AgentHarnessTool<any>>(tools: T[]): T[] {
+export function withReusedResults<T extends KumiTool<any>>(tools: T[]): T[] {
   for (const t of tools) {
     const run = t.execute;
     t.execute = (async (toolCallId: string, params: unknown, onUpdate: unknown, toolContext: { runId?: string } | undefined, invocation: { operationId?: string } | undefined, context: unknown) => {

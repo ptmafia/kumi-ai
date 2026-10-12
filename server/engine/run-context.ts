@@ -9,13 +9,8 @@
 // lane.drive 传入的 Context（已用 spike 实测，见第一部分账本 S2）。我们把 runId 放进
 // Context 值里（RUN_KEY），harness 回调时用 runIdOf(context) 取出 runId，再 runOf()
 // 拿到整份记录——这就是 per-lane 差异的传递通道。
-import {
-  BACKGROUND_CONTEXT,
-  createContextKey,
-  withContextValue,
-  type AgentLane,
-  type Context as ChordContext,
-} from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, createContextKey, withContextValue, type ChordContext } from "./agent-types.ts";
+import { type AgentLane } from "@earendil-works/pi-agent-core";
 import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { ToolContext } from "./tools";

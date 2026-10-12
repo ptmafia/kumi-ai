@@ -1,3 +1,4 @@
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -34,7 +35,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // 与 tests/engine-approval.test.ts / tests/engine-harness.test.ts 一致：单一共享
 // 工作空间，只为满足外键/资源归属约束。
@@ -128,7 +128,7 @@ await insertRow("runs", {
   createdAt: now(),
 });
 
-const invocationStub: AgentHarnessToolInvocation = {
+const invocationStub: ToolInvocation = {
   invocationId: "inv_fixture",
   operationId: "op_fixture",
   turnId: "turn_fixture",

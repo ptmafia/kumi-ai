@@ -9,7 +9,7 @@
 // execute 一律读运行时传入的 toolContext（server/engine/tools.ts 文件头第 1 条模式），子 lane
 // 调用时拿到的是子运行自己的 tc，语义正确；差别只在描述文案（例如 call_agent 描述里列的
 // 是父 Agent 的子 Agent 名单）。
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import { type KumiTool } from "./agent-types.ts";
 import { resource, type Context } from "../store";
 import { MAX_AGENT_DEPTH } from "../runtime";
 import { compileSubToolsetFor, type ToolContext, type SubToolset } from "./tools";
@@ -63,9 +63,9 @@ export async function compileSubToolsets(
 
 /** 合并工具：按名字去重，父 Agent 的定义优先，子 Agent 独有的追加在后。 */
 export function mergeTools(
-  parent: AgentHarnessTool<ToolContext>[],
+  parent: KumiTool<ToolContext>[],
   subs: Map<string, SubToolset>,
-): AgentHarnessTool<ToolContext>[] {
+): KumiTool<ToolContext>[] {
   const out = [...parent];
   const taken = new Set(parent.map((t) => t.name));
   for (const sub of subs.values())

@@ -32,17 +32,11 @@
 // 常量，包没有导出，这里按文档固定值镜像），再统一走 `repo.open()`。分支/条目/
 // 提交格式之后全部交给 Core 处理，我们没有重新发明 JSONL 存储格式，只是跳过了
 // `create()` 这一层有缺陷的路径计算。
+import { BACKGROUND_CONTEXT, type ChordContext } from "./agent-types.ts";
 import { createAsset } from "../assets/repo";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import {
-  BACKGROUND_CONTEXT,
-  JsonlSessionRepo,
-  JSONL_STORAGE_VERSION,
-  type Context as ChordContext,
-  type JsonlSessionMetadata,
-  type Session,
-} from "@earendil-works/pi-agent-core";
+import { JsonlSessionRepo, JSONL_STORAGE_VERSION, type JsonlSessionMetadata, type Session } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
 import { dataDir, fail, id, now, ownSession, resource, transaction, type Context } from "../store";
 import type { SessionKind } from "../../shared/session-kind.ts";

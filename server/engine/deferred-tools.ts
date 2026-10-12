@@ -10,7 +10,7 @@
 //
 // 通用部分（DeferredGroup、initialActiveTools、activateDeferred）不绑定 MCP：批 2 的「集成按意图加载」
 // （load_integration）可以用同一套——把集成动作登记成 family "integration" 的分组，再给一个自己的元工具。
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { type KumiTool, type ChordContext } from "./agent-types.ts";
 import { Type } from "typebox";
 import { LOAD_MCP_TOOLS, TOOL_HARD_LIMIT, TOOL_SAFE_LIMIT } from "../../shared/mcp-tools.ts";
 import type { ToolContext } from "./tools";
@@ -58,11 +58,11 @@ export async function activateDeferred(tc: ToolContext, context: ChordContext, n
  */
 export function deferMcpTools(
   tc: ToolContext,
-  tools: AgentHarnessTool<ToolContext>[],
+  tools: KumiTool<ToolContext>[],
   meta: McpToolMeta[],
   guard: (tc: ToolContext, context: ChordContext) => Promise<void>,
   o: { limit?: number; force?: boolean } = {},
-): AgentHarnessTool<ToolContext>[] {
+): KumiTool<ToolContext>[] {
   if (!meta.length) return tools;
   if (!o.force && tools.length <= (o.limit ?? TOOL_SAFE_LIMIT)) return tools;
   if (tools.some((t) => t.name === LOAD_MCP_TOOLS)) return tools;
@@ -85,7 +85,7 @@ const loadParams = Type.Object({
   tools: Type.Optional(Type.Array(Type.String(), { description: "只加载这些工具（远端工具名）；不填加载这个服务的全部工具" })),
 });
 
-function loadMcpTool(groups: DeferredGroup[], guard: (tc: ToolContext, context: ChordContext) => Promise<void>): AgentHarnessTool<ToolContext> {
+function loadMcpTool(groups: DeferredGroup[], guard: (tc: ToolContext, context: ChordContext) => Promise<void>): KumiTool<ToolContext> {
   const catalog = groups.map((g) => `- ${g.name}（${g.tools.length} 个工具）${g.description ? "：" + oneLine(g.description, 120) : ""}`).join("\n");
   return {
     name: LOAD_MCP_TOOLS,
@@ -123,7 +123,7 @@ function loadMcpTool(groups: DeferredGroup[], guard: (tc: ToolContext, context: 
         note: `已加载「${g.name}」的 ${chosen.length} 个工具，现在可以直接调用（用 name 字段的工具名）。`,
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof loadParams, Record<string, never>> as never;
+  } as KumiTool<ToolContext, typeof loadParams, Record<string, never>> as never;
 }
 
 function text(value: unknown) {

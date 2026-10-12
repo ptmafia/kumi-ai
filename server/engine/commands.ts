@@ -3,7 +3,8 @@
 // 单实例时这些都是内存操作（harnessRunLanes 里拿 lane 直接调）。多实例部署下，收到 HTTP 请求的实例
 // 未必是驱动这次运行的实例——于是命令先落进 run_commands 表，驱动实例在运行期间每 COMMAND_POLL_MS
 // 拉一次、执行、写 handledAt / result。本实例有 lane 时仍走快路径直接执行，同时写一条已处理的行留痕。
-import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
+import { type AgentLane } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { RunCommands, type RunCommandRow } from "../db/entities.ts";

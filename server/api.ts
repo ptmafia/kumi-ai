@@ -1,3 +1,4 @@
+import { BACKGROUND_CONTEXT } from "./engine/agent-types.ts";
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
@@ -139,7 +140,6 @@ import { readSpans } from "./engine/telemetry";
 import { closeSessionHarness } from "./engine/registry";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
 import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders } from "./network";

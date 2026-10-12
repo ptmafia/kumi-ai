@@ -8,7 +8,7 @@
 //
 // 四种会话状态（老会话只在 messages 表、新会话只在 JSONL、两边都有的切换期会话、已迁移
 // 会话）的合并规则原样保留，见下方注释。
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Events, Messages, Runs, Sessions } from "../db/entities.ts";

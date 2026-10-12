@@ -1,3 +1,4 @@
+import { type KumiTool } from "../server/engine/agent-types.ts";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -33,7 +34,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 // 跟 tests/engine-harness.test.ts 一致的写法：单一共享工作空间，只是为了满足外键
@@ -777,7 +777,7 @@ test(
     const agent = await makeAgent({ providerId: provider.id, approvalTimeoutSeconds: 300 });
 
     let sideEffectCount = 0;
-    const sideEffectTool: AgentHarnessTool<any> = {
+    const sideEffectTool: KumiTool<any> = {
       name: "side_effect_tool",
       label: "有外部副作用的工具",
       description: "调用一次就会产生一个真实的外部副作用",

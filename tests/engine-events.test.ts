@@ -1,3 +1,4 @@
+import { type KumiTool } from "../server/engine/agent-types.ts";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -17,7 +18,6 @@ const { subscribeLaneEvents } = await import("../server/engine/events");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 const workspaceId = "ws_engine_events_fixture";
@@ -197,8 +197,8 @@ async function makeAgent(
 }
 
 // 一个最简单的固定工具，供工具调用场景使用；与 spike-findings.md Q3 的最小可用
-// AgentHarnessTool 写法一致。
-const fixedStringTool: AgentHarnessTool<any> = {
+// KumiTool 写法一致。
+const fixedStringTool: KumiTool<any> = {
   name: "get_fixed_string",
   description: "返回固定字符串",
   label: "固定字符串",

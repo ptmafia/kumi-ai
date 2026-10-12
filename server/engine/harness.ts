@@ -32,19 +32,13 @@
 //   [T5-C] RetryPolicy 的真实字段是 {enabled, maxRetries, baseDelayMs}，不是 spec
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
+import { BACKGROUND_CONTEXT, type ChordContext, type KumiTool } from "./agent-types.ts";
 import { createOntologyIntentHint } from "../ontology/kumi-scope.ts";
 import { createSourcesAfterTool, createSourcesBeforeRun } from "./sources.ts";
 import { gatherPromptInputs, needsNoOneToAnswer, ONTOLOGY_EVAL_PROMPT } from "./durable/prompt.ts";
 import { createLanguageReminderHook } from "./language-reminder";
 import { createAssetHintsBeforeRun, createAssetHintsTransform } from "./workspace-assets";
-import {
-  AgentHarness,
-  BACKGROUND_CONTEXT,
-  type Context as ChordContext,
-  type AgentHarnessStreamOptions,
-  type AgentHarnessTool,
-  type ModelIdentity,
-} from "@earendil-works/pi-agent-core";
+import { AgentHarness, type AgentHarnessStreamOptions, type ModelIdentity } from "@earendil-works/pi-agent-core";
 import {
   createModels,
   createProvider,
@@ -312,7 +306,7 @@ export async function createHarness(
   // （见 progress.md 对 harness.ts 尚缺 ToolContext.sessionId 真实调用点的
   // 记录）。这里先加一个可选参数，只为让 Task 12 的事件映射测试能构造出真实的
   // tool_start/tool_end 场景，不改变现有 3 参调用点的行为（默认空数组）。
-  tools: AgentHarnessTool<any>[] = [],
+  tools: KumiTool<any>[] = [],
   // Task 9 新增：call_agent 递归构造子 Agent 的 harness 时，子 Agent 自己编译出的
   // 工具（compileTools(childToolContext)）各自登记了自己的 approvalPolicy（哪些
   // 工具不需要审批，见 server/engine/tools.ts 的 toolNeedsApproval）。若这里不把
@@ -390,7 +384,7 @@ export async function createHarness(
     //     （runtime.ts:722）。Harness 下同一条自定义工具编译逻辑现在也搬到了
     //     server/engine/tools.ts 的 compileTools（"tool_" + tid.slice(-12)，
     //     与这里的命名公式完全一致）——这里独立重新计算一遍（而不是从 tools 参数
-    //     反查），因为 AgentHarnessTool 对象本身不携带"这是不是 metrics_demo"这个
+    //     反查），因为 KumiTool 对象本身不携带"这是不是 metrics_demo"这个
     //     标记，cfg.toolIds 才是唯一权威来源。若绑定的 tool 资源已失效
     //     （被删除），compileAllTools 在这之前已经会因为同样的 resource() 查找
     //     失败而抛错，不会走到这里——两处对同一份 cfg.toolIds 的假设是一致的。

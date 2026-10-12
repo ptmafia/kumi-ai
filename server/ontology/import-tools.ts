@@ -6,9 +6,9 @@
 //   个人信息的同意书；对应关系可以在卡片上改（修改后执行，执行时重新校验）。含个人信息时必须由人确认（tc.forced）。
 //   运行者是工作空间所有者：确认即同意保存（写同意记录）；不是所有者：挂起、通知所有者，所有者同意后自动导入。
 // - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的团队维护类型。
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
 import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -223,7 +223,7 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
 }
 
 /** 编译导入工具（绑定了本体、或开了本体构建的 Agent；运行者没有能导入的类型时不编译） */
-export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   const cfg = (await agentCfgOf(tc));
   if (!tc.ontology && !isBuilder(cfg)) return [];
   const types = await importableTypes(tc, cfg);
@@ -250,7 +250,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     return list;
   };
 
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+  const tools: KumiTool<ToolContext>[] = [];
   tools.push({
     name: "list_import_files",
     label: ONTOLOGY_IMPORT_LABELS.list_import_files,
@@ -278,7 +278,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         note: sent.length || library.length ? "用 preview_import 预览要导入的文件。" : "本会话还没有表格附件：请用户在输入框点附件按钮上传 CSV / Excel，上传后再调 preview_import。",
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof listParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof listParams, Record<string, never>> as never);
 
   tools.push({
     name: "preview_import",
@@ -299,7 +299,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         throw e;
       }
     },
-  } as AgentHarnessTool<ToolContext, typeof previewParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof previewParams, Record<string, never>> as never);
 
   // 确认卡：按最新的文件与定义预览一次（映射问题直接拒绝，原因交给模型）
   (tc.previews ??= new Map()).set("import_objects", async (args: unknown) => {
@@ -352,6 +352,6 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         note: importSummary(run) + (run.status === "done" ? "在回答里用一两句话说明导入了多少、有几行出错（原因）；然后接着回答用户原来的问题。" : ""),
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof importParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof importParams, Record<string, never>> as never);
   return tools;
 }

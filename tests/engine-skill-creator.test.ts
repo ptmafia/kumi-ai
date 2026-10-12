@@ -3,6 +3,7 @@
  * 开启 Agent 的 skillCreator 后，Agent 按 skill-creator 的规范写好技能包（沙箱目录或直接给文件），
  * create_skill 校验、入库、绑定到当前 Agent，本次会话立即可用。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRows } from "./helpers/db.ts";
@@ -21,7 +22,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_skill_creator";
 await seedWorkspace({ workspaceId, userId: "u_sc", name: "Skill Creator" });
@@ -39,7 +39,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
 const sessionId = "session_sc";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_sc", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_sc", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "run_sc", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 
 async function tcFor(agentId: string): Promise<ToolContext> {
   const agent = await resource(ctx, agentId, "agent");

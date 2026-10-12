@@ -10,8 +10,8 @@
 //   - Agent 开着「可以读取工作空间资产」（AgentConfig.workspaceAssets，默认开）时，read_reference / query_table 从「只限 @ 范围」
 //     放宽为「有查看权限即可」（readReference 的 access = "workspace"，访问检查见 server/engine/workspace-assets.ts）；
 //     @ 仍然是「精确指定 + 优先」：内容随消息内联，search_assets 的结果里排在最前。
+import { type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { AssetMessages, AssetPages, AssetPaths, Assets, SessionReferences, type AssetRow, type SessionReferenceRow } from "../db/entities.ts";
 import { ApiError, fail, now, type Context } from "../store";

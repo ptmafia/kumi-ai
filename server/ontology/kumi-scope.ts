@@ -10,7 +10,7 @@
 //   - 本体动作工具按需激活：编译照旧，但只有用到那一套时才 setActiveTools 加进来（与 load_mcp_tools 同一机制），首轮工具数不随本体数增长；
 //   - before_run 钩子按触发词插一行隐藏提示（createOntologyIntentHint）：一个场景命中时提示它；多个命中时提示先 ask_user 让用户选。
 // 每次用到一套本体，记进 tc.ontologyInUse 并记出处（server/engine/sources.ts）。
-import type { AgentMessage, Context as ChordContext, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type ChordContext, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Events, Runs, Sessions } from "../db/entities.ts";

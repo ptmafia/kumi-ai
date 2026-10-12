@@ -3,6 +3,7 @@
  *   1. 界面：kumi-sdk.js → 真正的宿主（src/features/ui-host/host.ts）→ 能力管线 → 数据库；kumi.tables.<表名> 的 Proxy、KumiError 的 code / details；
  *   2. 工具：Kumi 签名 → 真实分发 Worker 验签 → 包装器 → 应用的 tools.js 里用 kumi.tables 回调本地 Kumi API。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -42,7 +43,6 @@ const { parseManifest } = await import("../server/engine/apps/manifest");
 const { compileTools } = await import("../server/engine/tools");
 const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_tables_sdk";
 const { ctx } = await seedWorkspace({ workspaceId, userId: "u_sdk", name: "SDK" });
@@ -137,7 +137,7 @@ test("界面 SDK：错误是 KumiError，带 status、code、details", async () 
 await insertRow("sessions", { id: "s_tsdk", workspaceId, agentId, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_tsdk", workspaceId, sessionId: "s_tsdk", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 const tc = (): ToolContext => ({ ctx, agentId, runId: "run_tsdk", sessionId: "s_tsdk", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], mcpConnections: [] });
-const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tsdk", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const inv: ToolInvocation = { invocationId: "i", operationId: "run_tsdk", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const runTool = async (name: string, args: unknown) => {
   const t = (await compileTools(tc())).find((x) => x.name.endsWith(`__${name}`))!;
   return JSON.parse(((await t.execute("c", args, () => {}, tc(), inv, cc)).content as any[])[0].text);

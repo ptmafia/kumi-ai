@@ -3,7 +3,7 @@
 //      不改各工具自己的实现；前端、评估、来源核对读结果时剥掉（shared/step-marker.ts）。show_card 的结果文本里自带。
 //   2. 修改后执行：审批钩子登记过这次调用的改动时，在结果前加一句「用户在确认前修改了参数：……」，
 //      模型据此以修改后的为准。改动按 (runId, toolCallId) 登记在内存里（崩溃重放时审批钩子从 actions.editedArgs 重建）。
-import type { HookHandler } from "@earendil-works/pi-agent-core";
+import { type HookHandler } from "./agent-types.ts";
 import { EDIT_NOTE_PREFIX, stepMarker } from "../../shared/step-marker.ts";
 import { onRunFinished } from "./run-hooks";
 

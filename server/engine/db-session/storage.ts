@@ -9,25 +9,8 @@
 // 换来的好处是查询语义（scanBranch / readList / 统计）与 JSONL 存储逐位相同，一致性套件即是判定。
 //
 // 写穿顺序与 JsonlStorage 相同：prepareCommit（分配 seq + 校验）→ 落库 → applyValidated。落库失败内存不变。
-import {
-  type CommitResult,
-  type CommittedWrite,
-  type Context,
-  type Entry,
-  type EntryScan,
-  type EntryStructure,
-  type ListElement,
-  type ListReadOptions,
-  type SessionStats,
-  type Storage,
-  type StorageBranchScan,
-  type StoredValue,
-  type UsageRow,
-  type UsageScan,
-  type Value,
-  type ValueList,
-  type Write,
-} from "@earendil-works/pi-agent-core";
+import { type ChordContext as Context } from "../agent-types.ts";
+import { type CommitResult, type CommittedWrite, type Entry, type EntryScan, type EntryStructure, type ListElement, type ListReadOptions, type SessionStats, type Storage, type StorageBranchScan, type StoredValue, type UsageRow, type UsageScan, type Value, type ValueList, type Write } from "@earendil-works/pi-agent-core";
 import { InMemoryStorageState } from "../../../node_modules/@earendil-works/pi-agent-core/dist/harness/session/in-memory-storage-state.js";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits, SessionMeta } from "../../db/entities.ts";

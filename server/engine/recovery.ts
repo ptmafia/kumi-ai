@@ -38,7 +38,8 @@
 // 1383-1425）：effect_pending 的调用以 status:"running" 列出，带 toolName/args/
 // toolCallId。planned 的调用不在这个列表里（:1390 跳过）——它们还没开始执行，
 // 结果是确定的"没执行"，不属于"结果未知"。
-import { BACKGROUND_CONTEXT, type AgentLane } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "./agent-types.ts";
+import { type AgentLane } from "@earendil-works/pi-agent-core";
 import { In, LessThan, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, InterruptedEffects, Runs, Sessions } from "../db/entities.ts";

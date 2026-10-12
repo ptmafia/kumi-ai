@@ -3,8 +3,8 @@
 // 发 input_required，等人回答；回答经 POST /actions/:id/answer 写库后唤醒（别的实例在轮询里拿到）。
 // 跳过、超时、运行被取消都不是工具错误：模型拿到「没人回答」并按最合理的假设继续。
 // replay safe：崩溃重放时先查 actions 行，已回答 / 跳过 / 过期的直接返回，不重复问。
+import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
 import { audit, authorize, fail, now, requireRun, resource, type Context } from "../../store";
@@ -203,14 +203,14 @@ function outcomeOfRow(row: { status: string; answer?: string | null; decidedBy?:
   return undefined;
 }
 
-export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, QuestionDetails> {
+export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDetails> {
   return {
     name: ASK_USER,
     label: "提问",
     description: DESCRIPTION,
     parameters: params,
     executionMode: "sequential",
-    replay: "safe",
+    durableReplay: "safe",
     // 与 show_card 同一套：整份参数或 form 写成字符串时解析；多包了一层的拆掉。form 字符串不合法时先保守修复（修好且表单合规才用），
     // 修不好再报错（位置、附近原文、按原内容修好的建议）。保证交给 harness 校验时 form 一定是对象，不会被「must be object」拦下。
     prepareArguments: (raw: unknown) => {

@@ -8,7 +8,7 @@
 // 第一轮没有它自己先前的中文回复可以跟，系统提示词里又有英文的技能目录说明。所以提醒里点明「调用工具前的那句说明也用 X」。
 // 同一轮还查出两处判断错：点名块（<mention>…这一条由「X」回答。</mention>）与技能正文（<skill>…</skill>）都是中文，
 // 英文用户点名或用技能时被判成中文——这两种块也不算用户的话。
-import type { HookHandler } from "@earendil-works/pi-agent-core";
+import { type HookHandler } from "./agent-types.ts";
 import { localizeSkillDirectory } from "./skills-resources";
 
 export type ReplyLanguage = "zh" | "en" | "ja";

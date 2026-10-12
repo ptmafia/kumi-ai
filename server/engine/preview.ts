@@ -5,7 +5,7 @@
 //     判断怎么跑（静态 / npm build 后静态 / npm start|dev）、后台启动、等端口就绪。启动是异步任务，前端轮询状态。
 //
 // 预览页面在执行服务的预览域名上（或桥接 Worker 的 /previews/ 路径），与本站不同源。
-import { BACKGROUND_CONTEXT, type Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type ChordContext } from "./agent-types.ts";
 import { fail, resource, type Context } from "../store";
 import { readAssetFile } from "./assets";
 import { openPreviewSandbox, type SandboxEnv } from "./sandbox";

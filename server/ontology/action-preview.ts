@@ -2,7 +2,7 @@
 // data.ontologyAction 写清是哪个动作、哪个对象、加 / 去哪些关系、违反了哪些 warn 验证规则、为什么必须确认（approval.note）。
 // 可以改的只有 params 下的简单属性（JSON Pointer /params/<名字>）；改了以后执行时重新检查（actions.ts planAction）。
 // 文案：属性名、验证规则说明、动作名是本体作者写的内容，原样给；界面上的框架文字由前端翻译（src/features/cards/PreviewPanel.tsx）。
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { type ChordContext } from "../engine/agent-types.ts";
 import type { Context } from "../store";
 import { integrationPreview } from "../engine/cards/preview";
 import type { OntologyActionPreviewData, OntologyActionWarning, PreviewView } from "../../shared/cards/types.ts";

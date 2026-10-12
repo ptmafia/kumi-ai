@@ -1,7 +1,8 @@
 // 写操作的预览（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.7.2）：审批钩子在插入确认记录之前调用。
 // 按集成动作最新的 preview 声明，用运行者的凭据跑 lookups（同一集成的读操作，各 5 秒，失败不阻塞、照常审计），
 // 把这次要提交的参数映射成组件字段与影响面。预览只由参数与读操作结果生成，与实际发出去的一致。
-import { getTelemetryContext, type Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { type ChordContext } from "../agent-types.ts";
+import { getTelemetryContext } from "@earendil-works/pi-agent-core";
 import { audit, resource, type Context } from "../../store";
 import { callIntegration } from "../../integrations/engine";
 import { lookupInput, previewCard, PREVIEW_LOOKUP_TIMEOUT_MS, resolvePreview, type LookupOutcome } from "../../../shared/cards/preview.ts";

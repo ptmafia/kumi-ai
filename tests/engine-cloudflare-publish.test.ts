@@ -2,6 +2,7 @@
  * Cloudflare Workers for Platforms 发布（2026-10-06 用户需求：发布后直接嵌入自己的应用）。
  * 后端是 tests/helpers/fake-cloudflare.ts（按官方 API 格式校验）；真实账号的验证见交付说明。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { zipSync, strToU8 } from "fflate";
@@ -29,7 +30,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_cf_publish";
 await seedWorkspace({ workspaceId, userId: "u_cf", name: "CF" });
@@ -154,7 +154,7 @@ test("publish_app 工具：需审批；把沙箱里构建好的目录发布出�
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app");
     assert.ok(tool, "配置了发布且有沙箱时应编译出 publish_app");
     assert.equal(await toolNeedsApproval(tc, "publish_app"), true);
-    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_cf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const inv: ToolInvocation = { invocationId: "i", operationId: "run_cf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
     const r = await tool!.execute("c", { path: "/home/user/projects/shop/dist", name: "shop" }, () => {}, tc, inv, cc);
     const out = JSON.parse((r.content as any[])[0].text);
     assert.equal(out.published, true);
@@ -230,7 +230,7 @@ test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者
     await setup.env.writeFile("/home/user/projects/weekly/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/weekly/dist/index.html", "<h1>周报</h1>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
-    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_mf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const inv: ToolInvocation = { invocationId: "i", operationId: "run_mf", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
     const r = await tool.execute("c", { path: "/home/user/projects/weekly/dist", name: "weekly" }, () => {}, tc, inv, cc);
     const out = JSON.parse((r.content as any[])[0].text);
     assert.equal(out.published, true, JSON.stringify(out));
@@ -311,7 +311,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json �
     await setup.env.writeFile("/home/user/projects/t1/kumi-app.json", JSON.stringify(manifest), cc);
     await setup.env.writeFile("/home/user/projects/t1/dist/index.html", "<h1/>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
-    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tl", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const inv: ToolInvocation = { invocationId: "i", operationId: "run_tl", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
     await assert.rejects(tool.execute("c", { path: "/home/user/projects/t1/dist", name: "t1" }, () => {}, tc, inv, cc), /tools\.js/);
     await setup.env.writeFile("/home/user/projects/t1/tools.js", "export default { async hello() { return 'hi'; } };", cc);
     const out = JSON.parse(((await tool.execute("c2", { path: "/home/user/projects/t1/dist", name: "t1" }, () => {}, tc, inv, cc)).content as any[])[0].text);
@@ -354,7 +354,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.j
     await setup.env.writeFile("/home/user/projects/flat/tools.js", "export default { async hi() { return 'SECRET-IN-TOOLS'; } };", cc);
     await setup.env.writeFile("/home/user/projects/flat/index.html", "<h1>flat</h1>", cc);
     const tool = (await compileTools(tc)).find((t) => t.name === "publish_app")!;
-    const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_root", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+    const inv: ToolInvocation = { invocationId: "i", operationId: "run_root", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
     const out = JSON.parse(((await tool.execute("c", { path: "/home/user/projects/flat", name: "flat" }, () => {}, tc, inv, cc)).content as any[])[0].text);
     const s = fake.scripts.get((await resource(ctx, out.id, "artifact")).data.scriptName)!;
     assert.deepEqual(Object.keys(s.assets).sort(), ["/index.html"]);

@@ -5,9 +5,10 @@
 // - 每次执行：check（中断、成员资格、会话、Agent 还在）→ 重读 Agent 配置确认绑定还在 → 运行者仍看得到这个本体。
 // - 只读：describe_ontology 登记 local；其余三个 remote（数据会变）。全部免确认、幂等。结果是 JSON 文本，卡片可以 $ref。
 // - 指标暂不可算、截断、币种分行、集成缺失 / 没连接：结果或错误里写明怎么如实告诉用户、下一步做什么（缺集成 → 集成构建；没连接 → 去连接）。
+import { type KumiTool, type AgentToolResult, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
-import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { getTelemetryContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
@@ -754,10 +755,10 @@ async function describeCatalog(
 // ---------------------------------------------------------------- 编译
 
 /** 编译本体读工具（tc.ontology 已装好时）。登记步骤名、免确认、幂等、只读 */
-export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   const rt = tc.ontology;
   if (!rt) return [];
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+  const tools: KumiTool<ToolContext>[] = [];
   for (const name of ONTOLOGY_READ_TOOLS) {
     tc.labels.set(name, ONTOLOGY_TOOL_LABELS[name]);
     tc.approvalPolicy.set(name, () => false);
@@ -822,7 +823,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         throw e;
       }
     },
-  } as AgentHarnessTool<ToolContext, typeof describeParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof describeParams, Record<string, never>> as never);
 
   tools.push({
     name: "resolve_entity",
@@ -867,7 +868,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out!);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
 
   tools.push({
     name: "query_objects",
@@ -898,7 +899,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof queryParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof queryParams, Record<string, never>> as never);
 
   tools.push({
     name: "compute_metric",
@@ -939,7 +940,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out!);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof metricParams, Record<string, never>> as never);
 
   // 改进建议（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
   if (!tc.ontologyEval) {
@@ -964,7 +965,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
             .catch((e) => console.warn("[ontology] recordGap failed", e));
         return kit.textResult({ recorded: true, note: zh("已记下。照常回答用户，不用特意提这件事") });
       },
-    } as AgentHarnessTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
+    } as KumiTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
   }
 
   return tools;

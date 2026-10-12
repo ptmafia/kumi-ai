@@ -12,7 +12,7 @@
 //     作为一条隐藏消息（只有名称、类型、id，有字数上限）写在用户消息后面（server/engine/harness.ts 的 before_run 钩子，
 //     与界面状态 server/engine/ui/context.ts 同一种写法）。没有命中就不写。
 //   - 给模型看的说明是中文固定文本（与引用、附件说明一致），不随界面语言变化。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetMessages, AssetPages, AssetPaths, AssetTables, Assets, type AssetRow } from "../db/entities.ts";

@@ -11,12 +11,11 @@
 //   - 文本类文件（≤ 64 KB）内容直接内联进提示；
 //   - 提示里附一段 <attachments> 清单（名称 / 类型 / 大小 / 沙箱路径），前端据此显示附件、并从展示文本里剥掉。
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
+import { type ChordContext, BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
 import { tableFormatOf } from "./tabular";

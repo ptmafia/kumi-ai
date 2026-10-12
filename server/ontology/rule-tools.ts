@@ -5,9 +5,9 @@
 // - 谁有：绑定了本体的 Agent（运行者看得到绑定的本体）与本体构建助手；评估运行（基准问题评估 / 评估会话）一律没有或拒绝。
 // - 权限沿用 rules.ts：查看者只能建只提醒自己的；通知别人 / 请 Agent 分析 / 动作要编辑权限；自动执行还要动作标了 automatable。
 // - 确认时把卡上列出的「现在已经符合的」记成基线：不补发通知（Q12）。
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -224,7 +224,7 @@ const refuseFixable = (e: ApiError, readable: string): never => {
 /**
  * 编译自动规则工具：绑定了本体（看得到、已发布）的 Agent 与本体构建助手；评估运行没有。
  */
-export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   if (tc.ctx.apiKeyId) return [];
   const cfg = (await agentCfgOf(tc).catch(() => undefined));
@@ -300,7 +300,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
           next: "规则已建好并开始运行。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
         });
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
     {
       name: "update_rule",
       label: RULE_TOOL_LABELS.update_rule,
@@ -315,7 +315,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const r = await updateRule(asUser(t.ctx), rule.id, { title: p.title, when: prep.draft.when, check: prep.draft.check, then: prep.draft.then, ...(p.limits ? { limits: p.limits } : {}) });
         return done(r, { next: "已改好。用一句话告诉用户改了什么。" });
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
     {
       name: "pause_rule",
       label: RULE_TOOL_LABELS.pause_rule,
@@ -328,7 +328,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const r = await setRuleStatus(asUser(t.ctx), p.id, p.resume ? "active" : "paused");
         return done(r, { next: p.resume ? "已恢复运行。" : "已暂停：到点不再检查。要恢复可以在本体概览「管理 → 自动规则」里打开开关。" });
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
     {
       name: "list_rules",
       label: RULE_TOOL_LABELS.list_rules,
@@ -361,6 +361,6 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         }
         return kit.textResult({ rules: out, ...(out.length ? {} : { note: "还没有自动规则。" }) });
       },
-    } as unknown as AgentHarnessTool<ToolContext>,
+    } as unknown as KumiTool<ToolContext>,
   ];
 }

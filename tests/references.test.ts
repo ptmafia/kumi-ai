@@ -2,6 +2,7 @@
  * 会话里 @ 资产（server/engine/references.ts）：发送人权限校验、内容转成给模型看的文本（页面转 Markdown、内联上限与截断、
  * 目录清单）、引用块与前端解析、引用范围持久化、范围内读取 / 搜索（每次用当前用户权限复查）、子 Agent 继承。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import { stripReminder } from "./helpers/scripted-model.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -27,7 +28,6 @@ const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 import type { AgentConfig } from "../shared/types";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_refs";
 await seedWorkspace({ workspaceId, userId: "u_alice", name: "Refs" });
@@ -157,7 +157,7 @@ test("目录清单：名称、类型、描述摘要、大小、更新时间，�
 
 // ---------------------------------------------------------------- 引用范围与范围内读取 / 搜索
 
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", async getMemo() { return undefined; }, async setMemo() {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", async getMemo() { return undefined; }, async setMemo() {} };
 const exec = (tool: any, tc: ToolContext, params: unknown) => tool.execute("tc-1", params, () => {}, tc, invocation, BACKGROUND_CONTEXT);
 const textOf = (r: any) => r.content[0].text as string;
 async function makeAgent(ctx: Context, extra: Partial<AgentConfig> = {}, providerId = "demo") {

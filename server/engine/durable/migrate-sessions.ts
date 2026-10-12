@@ -22,6 +22,7 @@
 // 再在一个数据库事务里：把旧的 db:// 提交日志与 session_meta 改挂到 `<id>~legacy` 名下（旧数据先不删，收尾批确认后再删）、
 // 插入 storageVersion = 2 的 session_meta 与全部提交、把资产库里「存下的消息」的 entryId 换成新条目号。事务失败什么都不变，
 // 下次启动再试；两个实例同时迁同一个会话时主键冲突让后到的回滚。JSONL 文件与 messages 表原样保留。
+import { BACKGROUND_CONTEXT as CORE_CONTEXT } from "../agent-types.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { In } from "typeorm";
@@ -39,7 +40,7 @@ import {
   type StorageWrite,
 } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { BACKGROUND_CONTEXT as CORE_CONTEXT, type Entry as LegacyEntry } from "@earendil-works/pi-agent-core";
+import { type Entry as LegacyEntry } from "@earendil-works/pi-agent-core";
 import { createModels } from "@earendil-works/pi-ai";
 import { repo, tx } from "../../db/data-source.ts";
 import { AssetMessages, Messages, Runs, SessionCommits, SessionMeta, Sessions } from "../../db/entities.ts";

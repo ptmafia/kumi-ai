@@ -13,6 +13,7 @@
 //      这里的输入可能是 "a/../../escape.txt" 这种会在 normalize 后才显形的路径）
 //   2. 符号链接层面：文本合法的路径也可能经由 root 内部的符号链接指向 root 之外，
 //      通过 realpath 校验祖先目录来堵住这个口子。
+import { type ChordContext as Context } from "./agent-types.ts";
 import {
   promises as fsp,
   mkdirSync,
@@ -22,16 +23,7 @@ import {
 import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import { dirname, resolve, sep, posix as posixPath } from "node:path";
-import {
-  FileError,
-  ok,
-  err,
-  type Context,
-  type FileSystem,
-  type FileInfo,
-  type FileKind,
-  type Result,
-} from "@earendil-works/pi-agent-core";
+import { FileError, ok, err, type FileSystem, type FileInfo, type FileKind, type Result } from "@earendil-works/pi-agent-core";
 
 /** pi-agent-core 0.99 起 FileSystem 必须提供的逐行读取器（类型没有从包入口导出，按接口推出来） */
 export type TextLineReader = Extract<Awaited<ReturnType<FileSystem["openTextLineReader"]>>, { ok: true }>["value"];

@@ -7,9 +7,9 @@
  *   run_ontology_checks（免确认、只读）；save_benchmark_questions（免确认：只写这个本体的基准问题评估集，整份替换）。
  *   全部按运行者本人的权限（不用运行内部的 trusted）。M2-4 的构建工具段落好之后可以把注册挪过去。
  */
+import { type KumiTool } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { fail, resource, type Context } from "../store";
 import { translate, msg, type Locale } from "../../shared/i18n/index.ts";
 import type { ChecklistItem } from "../../shared/cards/types.ts";
@@ -197,7 +197,7 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
 }
 
 /** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
-export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];

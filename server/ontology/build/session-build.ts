@@ -5,7 +5,7 @@
  * - 本会话算出来的数（preview_metric、compute_metric、周报核对）：选项与确认卡依据里的数字要能在里面找到。
  * 只读，按运行者本人的权限。
  */
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { type ChordContext } from "../../engine/agent-types.ts";
 import { In } from "typeorm";
 import type { Context } from "../../store";
 import { repo } from "../../db/data-source.ts";

@@ -1,6 +1,7 @@
 // 数据库会话仓库（spec §4 Phase 10）：create / open / delete。fork 不实现——Kumi 的分支功能建立在
 // 同一会话内的条目树上（navigateTree / 兄弟分支），不依赖 Core 的 fork。
-import { StorageBackedSession, type Context, type JsonlSessionMetadata, type Session } from "@earendil-works/pi-agent-core";
+import { type ChordContext as Context } from "../agent-types.ts";
+import { StorageBackedSession, type JsonlSessionMetadata, type Session } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits, SessionMeta } from "../../db/entities.ts";
 import { now } from "../../store";

@@ -8,9 +8,9 @@
  *   - 集成动作：用运行者的凭据取一页样本，按 JSON Pointer 给 map，按响应字段与动作参数给分页建议，并给出映射后的值（打码）验证映射。
  * - 只写草稿的构建记录（build / profiles），不进定义哈希，不用确认（和 sample_source 一样）。
  */
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { ApiError, fail, resource, type Context } from "../store";
 import { interpolate, type Locale, type Params } from "../../shared/i18n/index.ts";
@@ -166,7 +166,7 @@ const proposeParams = Type.Object({
 
 // ---------------------------------------------------------------- 编译
 
-export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   const name = "propose_type_from_data";
   tc.labels.set(name, ONTOLOGY_SCRATCH_LABELS[name]);
   tc.approvalPolicy.set(name, () => false);

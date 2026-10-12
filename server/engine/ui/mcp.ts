@@ -1,6 +1,6 @@
 // 外部 MCP 界面（MCP Apps 宿主，交互卡片 §5.7）的服务端：工具结果拆分、界面资源预取与缓存、沙箱代理的源。
+import { type AgentToolResult } from "../agent-types.ts";
 import { createHash } from "node:crypto";
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { McpUiResources } from "../../db/entities.ts";
 import { fail, now, type Context } from "../../store";

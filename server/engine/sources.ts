@@ -5,7 +5,7 @@
 // 每次有新的出处就发一条 sources_used 事件（带这次运行到目前为止的全部出处，前端整体替换），回答上方显示「用到：…」；
 // 事件落在 events 表，会话详情按运行取最后一条（server/engine/session-read.ts），刷新后照样显示。
 // 只记顶层运行（子 Agent 的运行不单独显示）；运行结束时清掉内存里的记录。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "./agent-types.ts";
 import { emit } from "../runtime";
 import { runOf } from "./run-context";
 import { onRunFinished } from "./run-hooks";

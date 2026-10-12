@@ -7,18 +7,8 @@
 //
 // 安全边界：Kumi 主进程只发 HTTP 请求给执行服务（safeFetch），模型给出的命令从不在宿主机上执行；
 // 沙箱 key 是 `workspaceId/sessionId`，租户之间、会话之间互不可见。沙箱里拿不到任何平台或租户凭据（docs/SANDBOX.md）。
-import {
-  createBashTool,
-  createEditTool,
-  createReadTool,
-  createWriteTool,
-  loadSkills,
-  BACKGROUND_CONTEXT,
-  type AgentHarnessTool,
-  type AgentToolResult,
-  type ExecutionEnv,
-  type Skill,
-} from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type KumiTool, type AgentToolResult, type Skill } from "./agent-types.ts";
+import { createBashTool, createEditTool, createReadTool, createWriteTool, loadSkills, type ExecutionEnv } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
 import { canStart } from "../billing/credits";
 import { sandboxMeter } from "../billing/sandbox-meter";
@@ -167,7 +157,7 @@ export function mergeSkillLists(sandbox: Skill[] | undefined, fallback: Skill[])
   return [...sandbox, ...fallback.filter((s) => !seen.has(s.name))];
 }
 
-type SandboxTool = AgentHarnessTool<ToolContext>;
+type SandboxTool = KumiTool<ToolContext>;
 
 const SANDBOX_TOOL_LABELS: Record<string, string> = { bash: "执行命令", read: "读取文件", write: "写入文件", edit: "编辑文件" };
 /** 打开 Agent 的「沙箱里的操作也要确认」（sandboxConfirm）时才要确认的工具；read 始终免确认 */

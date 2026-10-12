@@ -18,19 +18,11 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { BACKGROUND_CONTEXT, type ChordContext, type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
-import {
-  BACKGROUND_CONTEXT,
-  type AgentLane,
-  type Context as ChordContext,
-  type OperationRequest,
-  type Skill,
-  formatPromptTemplateInvocation,
-  formatSkillInvocation,
-  withTelemetryContext,
-} from "@earendil-works/pi-agent-core";
+import { type AgentLane, type OperationRequest, withTelemetryContext } from "@earendil-works/pi-agent-core";
 import { In, IsNull, LessThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
@@ -1166,8 +1158,6 @@ async function driveKumiRun(
       if (durableRuntime()) {
         // ── durable 轨道（KUMI_RUNTIME=durable，迁移计划 §5.2）：建 harness / accept / drive 换成 DurableHost 的 submit / wait ──
         participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
-        if (request.kind === "prompt" && request.navigateTo !== undefined)
-          throw new Error("编辑重发 / 重新生成在新运行时下暂不可用（收尾批改用分支 fork）");
         // 消息正文：技能 / 模板在这里展开成普通消息（durable 没有技能 / 模板操作），附件、引用块已经拼好
         let text: string;
         if (request.kind === "prompt") text = request.text;
@@ -1203,6 +1193,8 @@ async function driveKumiRun(
           allTools,
           content,
           ...(resume ? { resume: true } : {}),
+          // 编辑重发 / 重新生成（收尾批 E1）：navigateTo 是 fork 点（branches.ts 的 resendFrom 算好的），在会话锁内、预检之后 fork
+          ...(request.kind === "prompt" && request.navigateTo !== undefined ? { forkAt: request.navigateTo } : {}),
           reasoningLevel: request.reasoningLevel ?? "off",
           compaction: compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants)),
           ...(meter ? { meter } : {}),

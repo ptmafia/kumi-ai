@@ -1,17 +1,7 @@
-import {
-  Agent,
-  type AgentTool,
-  type AgentMessage,
-  type StreamFn,
-  type CompactionSettings,
-  estimateTokens,
-  estimateContextTokens,
-  shouldCompact,
-  serializeConversation,
-} from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type CompactionSettings, type Skill } from "./engine/agent-types.ts";
+import { Agent, type AgentTool, type StreamFn, estimateTokens, estimateContextTokens, shouldCompact, serializeConversation } from "@earendil-works/pi-agent-core";
 import { formatSkillDirectory, skillMetadata } from "./engine/skills-resources";
 import { mergeSkillLists } from "./engine/sandbox";
-import type { Skill } from "@earendil-works/pi-agent-core";
 import { builtinModel, builtinStreamSimple } from "./engine/catalog";
 import { kumiModel, kumiStream, platformModelKeys } from "./billing/kumi-catalog.ts";
 import { rejectsSamplingParams, withSamplingGuard } from "./engine/sampling";

@@ -1,8 +1,9 @@
 // show_card：声明式卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）。
 // 卡片规格与核对结果放在工具结果的 details（只给界面、随 toolResult 持久化进会话）；模型只拿到一句摘要——
 // 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
+import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
-import { getTelemetryContext, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import { getTelemetryContext } from "@earendil-works/pi-agent-core";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
 import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
 import { SHOW_CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
@@ -90,14 +91,14 @@ const DESCRIPTION = [
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
-export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, CardDetails> {
+export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails> {
   return {
     name: SHOW_CARD,
     label: "展示卡片",
     description: DESCRIPTION,
     parameters: params,
     executionMode: "sequential",
-    replay: "safe",
+    durableReplay: "safe",
     prepareArguments: (raw: unknown) => prepareCardArgs(raw) as any,
     async execute(toolCallId, raw, _onUpdate, toolContext, _invocation, context) {
       context.abortSignal?.throwIfAborted();

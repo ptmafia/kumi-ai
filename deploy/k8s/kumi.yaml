@@ -20,7 +20,6 @@ metadata:
 data:
   NODE_ENV: "production"
   KUMI_PUBLIC_URL: "https://kumi.example.com"
-  SESSION_STORE: "db"
   MIGRATE_ON_START: "false"
   TRUST_PROXY: "1"
   DRAIN_TIMEOUT_MS: "600000"

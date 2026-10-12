@@ -62,9 +62,10 @@ test("表：积分从高到低，自带 Key 的行积分写「不扣积分」、
   const rows = [...html.matchAll(/data-usage-row="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(rows, ["conversation", "sandbox", "title", "rule"]);
   assert.match(html, /data-usage-row="sandbox"[\s\S]*?5 分钟/);
-  assert.match(html, /data-usage-row="rule"[\s\S]*?不扣积分[\s\S]*?5\.5k tokens · 3 次[\s\S]*?—/);
-  assert.match(html, /data-usage-row="conversation"[\s\S]*?2\.0k tokens · 2 次/, "tokens 含缓存命中与写入（1400 + 300 + 50 + 280）");
+  assert.match(html, /data-usage-row="rule"[\s\S]*?不扣积分[\s\S]*?5\.5k tokens<\/span>[\s\S]*?3 次[\s\S]*?—/);
+  assert.match(html, /data-usage-row="conversation"[\s\S]*?2\.0k tokens<\/span>[\s\S]*?2 次/, "tokens 含缓存命中与写入（1400 + 300 + 50 + 280）");
   assert.equal(usageAmount({ key: "x", label: "x", credits: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 0, calls: 0, byok: false }), "—");
+  assert.equal(usageAmount(report().rows[3]), "5.5k tokens · 3 次", "宽屏一行用「·」隔开，窄屏上下两行");
   assert.match(html, /合计[\s\S]*?21\.4</, "合计按实际、不取整（B11 通读：各行取整后已用、还剩、合计三个数对不上）");
   assert.doesNotMatch(html, /毫积分|目录价|微美元|internal|渠道/);
   assert.equal(usageShare({ credits: 5000, byok: false }, 20_000), "25%");
@@ -131,8 +132,8 @@ test("全部走自带 Key：按 Agent 每个 Agent 一行，积分写「不扣�
   });
   const html = render("owner", byAgent, { by: "agent" });
   assert.deepEqual([...html.matchAll(/data-usage-row="([^"]+)"/g)].map((m) => m[1]), ["sandbox", "ag_x", "ag_y"]);
-  assert.match(html, /data-usage-row="ag_x"[\s\S]*?会员分析[\s\S]*?不扣积分[\s\S]*?37\.8k tokens · 2 次/);
-  assert.match(html, /data-usage-row="ag_y"[\s\S]*?不扣积分[\s\S]*?340 tokens · 1 次/);
+  assert.match(html, /data-usage-row="ag_x"[\s\S]*?会员分析[\s\S]*?不扣积分[\s\S]*?37\.8k tokens<\/span>[\s\S]*?2 次/);
+  assert.match(html, /data-usage-row="ag_y"[\s\S]*?不扣积分[\s\S]*?340 tokens<\/span>[\s\S]*?1 次/);
   assert.match(html, /合计[\s\S]*?>54</);
   assert.doesNotMatch(html, /自带 API Key（不扣积分）/, "不再合成一行");
   assert.match(html, /积分写「不扣积分」的是用你们公司自己的模型账号/);

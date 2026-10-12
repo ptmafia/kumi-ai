@@ -408,7 +408,13 @@ export function BillingPage() {
     }
   };
 
-  const header = <SettingsHeader title={paneLabel("billing")} description={t("当前套餐、积分、编辑者席位、付款方式与账单")} />;
+  // 不计费（内部套餐）没有付款方式与账单那两块：说明行也不提
+  const header = (
+    <SettingsHeader
+      title={paneLabel("billing")}
+      description={overview?.subscription.plan === "internal" ? t("当前套餐、积分与编辑者席位") : t("当前套餐、积分、编辑者席位、付款方式与账单")}
+    />
+  );
   if (invoice)
     return (
       <>

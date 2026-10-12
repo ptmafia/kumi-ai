@@ -660,5 +660,6 @@ const dict: Record<string, string> = {
   "{n} 次": "{n} calls",
   "「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字，含重复读取的上下文，和会话里显示的一致）和调用次数；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；积分写「不扣积分」的是用你们公司自己的模型账号（自带 API Key），不扣 Kumi 的积分。积分按实际用量显示（不取整）。":
     "Usage column: for model rows it's how much text the model read and wrote (tokens; 1k is roughly 750 words, including context read again from cache, same as in conversations) and the number of calls; Execution service is the minutes the agent spent running code or processing files in the cloud, 1 credit a minute; rows marked No credits used ran on your company's own model account (your own API key), which doesn't use Kumi credits. Credits are shown as actually used (not rounded).",
+  "当前套餐、积分与编辑者席位": "Your current plan, credits, and editor seats",
 };
 export default dict;

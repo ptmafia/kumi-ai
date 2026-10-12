@@ -52,14 +52,14 @@ export function usageShare(row: Pick<UsageRowView, "credits" | "byok">, total: n
   return new Intl.NumberFormat(localeTag(), { style: "percent", maximumFractionDigits: 1 }).format(row.credits / total);
 }
 
-/** 「用量」一列：执行服务写分钟；模型行写 tokens（口径同会话页：含缓存命中与写入）+ 请求次数 */
-export function usageAmount(row: UsageRowView): string {
-  if (row.key === "sandbox") return t("{n} 分钟", { n: row.minutes });
+/** 「用量」一列的几段：执行服务写分钟；模型行写 tokens（口径同会话页：含缓存命中与写入）+ 请求次数；都没有是「—」 */
+export function usageAmountParts(row: UsageRowView): string[] {
+  if (row.key === "sandbox") return [t("{n} 分钟", { n: row.minutes })];
   const tokens = totalTokens(row);
-  if (!tokens && !row.calls) return "—";
-  const parts = [tokens ? `${formatTokens(tokens)} tokens` : null, row.calls ? t("{n} 次", { n: row.calls.toLocaleString(localeTag()) }) : null];
-  return parts.filter(Boolean).join(" · ");
+  const parts = [tokens ? `${formatTokens(tokens)} tokens` : null, row.calls ? t("{n} 次", { n: row.calls.toLocaleString(localeTag()) }) : null].filter((x): x is string => !!x);
+  return parts.length ? parts : ["—"];
 }
+export const usageAmount = (row: UsageRowView): string => usageAmountParts(row).join(" · ");
 
 export type UsageViewProps = {
   report: UsageResponse | null;
@@ -123,7 +123,7 @@ export function UsageView(p: UsageViewProps) {
       )}
       {r && r.rows.length > 0 && (
         <div className={cn("mx-4 md:mx-8 mt-3 mb-6 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface md:overflow-visible", p.loading && "opacity-60")} aria-busy={p.loading || undefined}>
-          <Table aria-label={t("用量")} className="min-w-[560px]" containerClassName="md:overflow-visible" data-usage-table={by}>
+          <Table aria-label={t("用量")} className="md:min-w-[560px]" containerClassName="md:overflow-visible" data-usage-table={by}>
             <TableHeader ref={stickyHead} className="z-10 bg-surface md:sticky md:top-(--page-header-h)">
               <TableRow>
                 <TableHead>{NAME_HEAD[by]}</TableHead>
@@ -135,13 +135,21 @@ export function UsageView(p: UsageViewProps) {
             <TableBody>
               {r.rows.map((row) => (
                 <TableRow key={row.key} data-usage-row={row.key}>
-                  <TableCell className={cn("max-w-[24rem] truncate", row.key === "sandbox" && "text-ink-2")} title={row.label}>
+                  <TableCell className={cn("max-w-[9rem] truncate sm:max-w-[16rem] md:max-w-[24rem]", row.key === "sandbox" && "text-ink-2")} title={row.label}>
                     {row.label}
                   </TableCell>
                   <TableCell className={cn("text-right whitespace-nowrap tabular-nums", row.byok && "text-ink-3")} data-usage-credits>
                     {row.byok ? t("不扣积分") : formatUsageCredits(row.credits, lang)}
                   </TableCell>
-                  <TableCell className="text-right whitespace-nowrap text-ink-2 tabular-nums">{usageAmount(row)}</TableCell>
+                  {/* 窄屏（420 宽）tokens 与次数上下两行，整张表不横向滚动；宽屏一行用「·」隔开 */}
+                  <TableCell className="text-right whitespace-nowrap text-ink-2 tabular-nums">
+                    {usageAmountParts(row).map((part, i) => (
+                      <span key={i} className="block md:inline">
+                        {i > 0 && <span className="hidden md:inline"> · </span>}
+                        {part}
+                      </span>
+                    ))}
+                  </TableCell>
                   <TableCell className="text-right text-ink-3 tabular-nums">{usageShare(row, r.total)}</TableCell>
                 </TableRow>
               ))}

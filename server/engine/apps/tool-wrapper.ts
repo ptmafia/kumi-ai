@@ -49,7 +49,7 @@ function makeKumi(s) {
     tables,
     user: { get: () => invoke("user.get", {}) },
     data: { user: data("user"), shared: data("shared") },
-    assets: { list: () => invoke("assets.list", {}), read: (id) => invoke("assets.read", { id }), save: (a) => invoke("assets.save", a) },
+    assets: { search: (query = "", o = {}) => invoke("assets.search", { query, ...o }), read: (id, o = {}) => invoke("assets.read", { id, ...o }), query: (id, q = {}) => invoke("assets.query", { id, ...q }), file: (id) => invoke("assets.file", { id }), list: () => invoke("assets.list", {}), save: (a) => invoke("assets.save", a) },
     agents: { chat: (slot, input, o = {}) => invoke("agents.chat", o.sessionId ? { slot, input, sessionId: o.sessionId } : { slot, input }) },
     integrations: { call: (integration, action, input = {}) => invoke("integrations.call", { integration, action, input }) },
     ontology: {

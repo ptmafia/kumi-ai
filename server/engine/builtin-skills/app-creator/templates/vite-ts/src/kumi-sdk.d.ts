@@ -67,6 +67,11 @@ export type ChatEvent =
   | { kind: "approval_decided"; actionId: string; approved: boolean };
 export type ChatResult = { sessionId: string; runId: string; status: "completed" | "failed" | "cancelled" | string; text: string; error?: string };
 export type AssetSummary = { id: string; name: string; format: "html" | "file" | "app"; mimeType?: string; size?: number; url?: string; updatedAt: number };
+/** kumi.assets.search 的一条结果 */
+export type AssetHit = { id: string; kind: AssetKind; name: string; folder?: string; updated: string; description?: string; snippet?: string; matched: string[] };
+export type AssetKind = "page" | "file" | "message" | "table" | "app" | "ontology" | "conversation" | "folder";
+/** kumi.assets.read 的结果：文本分段（content / nextOffset）、表格文件的行（columns / rows）、数据表（table / rows / total）、目录清单（listing） */
+export type AssetRead = { id: string; kind: AssetKind; name: string; updated: string; content?: string; length?: number; offset?: number; nextOffset?: number; listing?: string; columns?: unknown[]; rows?: Record<string, unknown>[]; total?: number; totalRows?: number; nextCursor?: string | null; note?: string; [k: string]: unknown };
 export type AssetContent =
   | { id: string; name: string; format: "html"; content: string }
   | { id: string; name: string; format: "file"; fileName: string; mimeType: string; base64: string }
@@ -182,8 +187,15 @@ export type Kumi = {
   /** 结构化数据表：kumi.tables.<表名>.insert / query / aggregate …（表在 kumi-app.json 的 tables 里声明） */
   tables: TablesApi;
   assets: {
+    /** 在使用者有权查看的资产里按名称、描述、正文检索；每页最多 20 条，nextCursor 翻页 */
+    search(query?: string, o?: { kind?: AssetKind; cursor?: string }): Promise<{ query: string; total: number; results: AssetHit[]; nextCursor: string | null }>;
+    /** 读一项（页面转成文本，长的按 offset 分段；数据表给结构与第一页；表格文件给行，sheet 选工作表） */
+    read(id: string, o?: { offset?: number; sheet?: string }): Promise<AssetRead>;
+    /** 查一张数据表（与 Agent 的 query_table 相同）：where / sort / limit / cursor，或 aggregate 统计 */
+    query(id: string, q?: { where?: Record<string, unknown>; sort?: string; limit?: number; cursor?: string; aggregate?: { groupBy?: string | { column: string; bucket?: "day" | "month" | "year" }; metrics: { op: "count" | "sum" | "avg" | "min" | "max"; column?: string; as?: string }[]; sort?: string; limit?: number } }): Promise<Record<string, unknown>>;
+    /** 原始内容：HTML 源码、应用地址、文件的 base64（10 MB 以内） */
+    file(id: string): Promise<AssetContent>;
     list(): Promise<AssetSummary[]>;
-    read(id: string): Promise<AssetContent>;
     save(asset: { name: string; description?: string; html: string } | { name: string; description?: string; file: { mimeType: string; base64: string; fileName?: string } }): Promise<{ id: string; name: string }>;
   };
   integrations: {

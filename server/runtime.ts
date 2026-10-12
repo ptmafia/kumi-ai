@@ -347,9 +347,15 @@ export function buildSystemPrompt(
       ? `\n## 被点名回答\n你是被用户点名来回答这一条的，这个会话的主 Agent 是「${mention.mainAgentName}」。历史里的回复多数是「${mention.mainAgentName}」写的；带点名块（<mention>）的用户消息之后的回复，是被点名的那个 Agent 写的。只回答点名你的这一条，用你自己的工具与技能。\n`
       : mention?.role === "main"
         ? "\n## 会话里的其他 Agent\n这个会话里用户点名过别的 Agent；带点名块（<mention>）的用户消息之后的回复不是你写的，可以引用，但不要当成你自己的承诺。\n"
-        : "")
+        : "") +
+    // 工作空间资产（server/engine/workspace-assets.ts）：按用户意图检索、读取，不要让用户去 @
+    (cfg.workspaceAssets !== false ? WORKSPACE_ASSETS_SECTION : "")
   );
 }
+/** 系统提示词里「工作空间资产」一节（Agent 开着「可以读取工作空间资产」时） */
+export const WORKSPACE_ASSETS_SECTION =
+  "\n## 工作空间资产\n用户提到工作空间里的东西（「上次那份周报」「我们的品牌手册」「那张预算表」「之前聊过的方案」）时，先用 search_assets 按名称或关键词找，再用 read_reference 读取（数据表用 query_table），回答里写明出处（资产名）。" +
+  "不要让用户去 @，也不要说你看不到工作空间的内容。用户消息后面可能附有「可能相关的资产」（<asset_hints>），那只是按字面找到的线索，需要时读取确认。用户 @ 的内容优先。只能读到用户有权查看的内容；搜不到就如实说，请用户告诉你名称。\n";
 export const OPENROUTER_BASE_URL = () =>
   process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
 const openrouterHeaders = {

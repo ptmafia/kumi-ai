@@ -92,7 +92,7 @@ function short(v: unknown, max = 40): string {
 
 export function argsSummary(toolName: string, args: Record<string, unknown>): string {
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
-  if (toolName === "read_reference" || toolName === "search_references" || toolName === "read_attachment" || toolName === "query_table") return "";
+  if (toolName === "read_reference" || toolName === "search_references" || toolName === "search_assets" || toolName === "read_attachment" || toolName === "query_table") return "";
   // 加载技能的步骤名已经是技能名；导入工具的参数只有附件 id 与类型的内部名，对人没用（M2-9 逐页阅读）
   if (toolName === "load_skill" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
   // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）

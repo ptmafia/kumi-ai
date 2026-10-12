@@ -175,6 +175,10 @@ export type AgentConfig = {
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */
   tableWrite?: boolean;
+  /** 可以读取工作空间资产（docs/ARCHITECTURE.md「工作空间资产：按意图检索与读取」）：按用户说的话检索并读取当前用户有权查看的
+   * 页面、文件、数据表、应用、本体（元信息）、对话、目录（search_assets / read_reference / query_table），每轮附上「可能相关的资产」提示。
+   * 关掉后只能读用户 @ 的内容。默认开；老数据没有这个键时按开（`!== false`）。 */
+  workspaceAssets?: boolean;
   /** Solo 模式：独立跑完整个任务，工具调用不等人确认（每次都留审计记录）。默认关；老数据按 `=== true` 判定。 */
   soloMode?: boolean;
   /** 绑定的本体（docs/superpowers/specs/2026-10-10-ontology-design.md §4.1；「资产只通过 @ 给 Agent」的唯一例外）：
@@ -451,6 +455,7 @@ export const defaultAgent: AgentConfig = {
   integrationCreator: false,
   ontologyCreator: false,
   tableWrite: false,
+  workspaceAssets: true,
   soloMode: false,
   ontology: { ids: [], actions: [] },
   interactiveUi: true,

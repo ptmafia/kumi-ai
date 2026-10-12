@@ -7,6 +7,9 @@
 //     每次调用都用当前运行用户的权限复查（scopedAsset / searchScope）：资产被移出目录、取消分享、删除后就读不到了。
 //   - 子 Agent 在同一个会话里、以同一个用户的权限运行，委派时继承同一个引用范围（工具按会话编译，见 tools.ts）。
 //   - 给模型看的说明是中文固定文本（与附件说明一致），不随界面语言变化。
+//   - Agent 开着「可以读取工作空间资产」（AgentConfig.workspaceAssets，默认开）时，read_reference / query_table 从「只限 @ 范围」
+//     放宽为「有查看权限即可」（readReference 的 access = "workspace"，访问检查见 server/engine/workspace-assets.ts）；
+//     @ 仍然是「精确指定 + 优先」：内容随消息内联，search_assets 的结果里排在最前。
 import { In, IsNull } from "typeorm";
 import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
@@ -46,7 +49,7 @@ const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp
 /** 引用一律按运行 / 发送用户本人的权限读：去掉运行内部的 trusted（它只对配置类有意义，这里写明不依赖它） */
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false, system: false });
 
-const KIND_NAME: Record<ReferenceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", folder: "目录" };
+const KIND_NAME: Record<string, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", folder: "目录", app: "应用", ontology: "本体", conversation: "对话" };
 const ymd = (t: number) => new Date(Number(t)).toISOString().slice(0, 10);
 const attr = (s: string | number) => String(s).replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 /** 内联内容里出现的块标记（页面里贴着别的会话的引用块、附件块）改写掉，免得把块提前结束或伪造引用标签 */
@@ -161,9 +164,14 @@ export function tableSchemaText(h: TableHandle, rows: number): string {
   ].join("\n");
 }
 
-/** 一个引用的内容：页面转文本、消息原文、文本类文件原文、数据表的结构；图片与其他二进制只给元数据 */
+/** 一个引用的内容：页面转文本、消息原文、文本类文件原文、数据表的结构；图片与其他二进制只给元数据。
+ * 应用、本体、对话（只在读取工作空间资产时出现）：应用的说明与数据表、本体的元信息、对话的文字记录 */
 export async function referenceContent(ctx: Context, a: LoadedAsset): Promise<ReferenceContent> {
   if (a.kind === "folder") return { type: "folder" };
+  if (a.kind === "app" || a.kind === "ontology" || a.kind === "conversation") {
+    const w = await import("./workspace-assets");
+    return { type: "text", text: a.kind === "app" ? await w.appText(asUser(ctx), a) : a.kind === "ontology" ? w.ontologyText(a) : await w.conversationText(asUser(ctx), a) };
+  }
   if (a.kind === "table") return { type: "text", text: await tableReferenceText(a) };
   if (a.kind === "page") return { type: "text", text: htmlToText(String(a.data?.content ?? "")) };
   if (a.kind === "message") return { type: "text", text: String(a.data?.content ?? "") };
@@ -212,7 +220,7 @@ export async function resolveReferences(ctx: Context, ids: string[]): Promise<Lo
 
 type Listed = Awaited<ReturnType<typeof listAssets>>[number];
 function entryLine(k: Listed, deeper: boolean): string {
-  const kind = k.kind as ReferenceKind;
+  const kind = k.kind;
   const meta = [`id: ${k.id}`];
   if (kind === "file") meta.push(String((k.summary as { mimeType?: string })?.mimeType || "application/octet-stream"));
   if (kind === "table") meta.push(`${Number((k.summary as { rows?: number })?.rows) || 0} 行`);
@@ -225,14 +233,14 @@ function entryLine(k: Listed, deeper: boolean): string {
 }
 
 /** 目录清单（名称、类型、描述摘要、大小、更新时间）：递归 FOLDER_DEPTH_MAX 层、最多 FOLDER_LIST_MAX 项；只列这个用户看得到的 */
-export async function folderListing(ctx: Context, folder: { id: string; name: string }, o: { maxItems?: number; maxDepth?: number } = {}): Promise<{ text: string; count: number; truncated: boolean }> {
+export async function folderListing(ctx: Context, folder: { id: string; name: string }, o: { maxItems?: number; maxDepth?: number; kinds?: readonly string[]; searchTool?: string } = {}): Promise<{ text: string; count: number; truncated: boolean }> {
   const maxItems = o.maxItems ?? FOLDER_LIST_MAX;
   const maxDepth = o.maxDepth ?? FOLDER_DEPTH_MAX;
   const lines: string[] = [];
   let count = 0;
   let truncated = false;
   const walk = async (parentId: string, depth: number): Promise<void> => {
-    const kids = (await listAssets(asUser(ctx), { parentId, kinds: [...REFERENCE_KINDS] })).sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
+    const kids = (await listAssets(asUser(ctx), { parentId, kinds: [...(o.kinds ?? REFERENCE_KINDS)] })).sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
     for (const k of kids) {
       if (count >= maxItems) {
         truncated = true;
@@ -246,7 +254,7 @@ export async function folderListing(ctx: Context, folder: { id: string; name: st
   };
   await walk(folder.id, 0);
   const head = count ? `目录「${oneLine(folder.name, 120)}」里的内容（共列出 ${count} 项${truncated ? `，只列出前 ${maxItems} 项` : ""}）：` : `目录「${oneLine(folder.name, 120)}」是空的（或里面没有你能查看的内容）。`;
-  const tail = truncated ? "\n（还有更多内容没有列出，可用 search_references 在引用范围里搜索。）" : "";
+  const tail = truncated ? (o.searchTool === "search_assets" ? "\n（还有更多内容没有列出，可用 search_assets 搜索。）" : "\n（还有更多内容没有列出，可用 search_references 在引用范围里搜索。）") : "";
   return { text: [head, ...lines].join("\n") + tail, count, truncated };
 }
 
@@ -376,9 +384,11 @@ export async function readReference(
   sessionId: string,
   id: string,
   offset: number | undefined,
-  o: { env?: () => Promise<SandboxEnv | undefined>; context?: ChordContext; sheet?: string } = {},
+  o: { env?: () => Promise<SandboxEnv | undefined>; context?: ChordContext; sheet?: string; access?: "scope" | "workspace" } = {},
 ): Promise<Record<string, unknown>> {
-  const a = await scopedAsset(ctx, sessionId, id);
+  // 工作空间模式：有查看权限即可（类型限 WORKSPACE_KINDS）；否则只限本会话的 @ 范围
+  const workspace = o.access === "workspace";
+  const a = workspace ? await (await import("./workspace-assets")).workspaceAsset(ctx, id) : await scopedAsset(ctx, sessionId, id);
   const base = { id: a.id, kind: a.kind, name: a.name, updated: ymd(a.updatedAt) };
   // 数据表：结构 + 第一页（与不带条件的 query_table 相同），卡片可以 $ref 到某一格
   if (a.kind === "table") {
@@ -402,7 +412,7 @@ export async function readReference(
   }
   const c = await referenceContent(ctx, a);
   if (c.type === "folder") {
-    const l = await folderListing(ctx, a);
+    const l = workspace ? await folderListing(ctx, a, { kinds: (await import("./workspace-assets")).WORKSPACE_KINDS, searchTool: "search_assets" }) : await folderListing(ctx, a);
     return { ...base, listing: l.text };
   }
   if (c.type === "text") {
@@ -570,7 +580,7 @@ export async function searchScope(ctx: Context, sessionId: string, query: string
 
 /** 给工具说明用的范围清单（模型和子 Agent 都能直接看到范围里有什么） */
 export function scopeSummary(rows: SessionReferenceRow[], max = 30): string {
-  const lines = rows.slice(0, max).map((r) => `- [${KIND_NAME[r.kind as ReferenceKind] ?? r.kind}] ${oneLine(r.name, 80)}（id: ${r.assetId}）`);
+  const lines = rows.slice(0, max).map((r) => `- [${KIND_NAME[r.kind] ?? r.kind}] ${oneLine(r.name, 80)}（id: ${r.assetId}）`);
   if (rows.length > max) lines.push(`- ……另有 ${rows.length - max} 项`);
   return lines.join("\n");
 }

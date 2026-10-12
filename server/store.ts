@@ -533,6 +533,8 @@ export const agentSchema = z.object({
   ontologyCreator: z.boolean().default(false),
   /** 允许写数据表：会话里 @ 过的数据表可以用 table_insert / table_update 写（每次确认）。默认关。 */
   tableWrite: z.boolean().default(false),
+  /** 可以读取工作空间资产：按用户意图检索、读取当前用户有权查看的资产（server/engine/workspace-assets.ts）；关掉后只能读 @ 的内容。默认开。 */
+  workspaceAssets: z.boolean().default(true),
   /** Solo 模式：Agent 独立跑完整个任务——需要审批的工具自动放行（留痕），结果未知的重调直接拒绝，系统提示词要求不中途提问。 */
   soloMode: z.boolean().default(false),
   /** 绑定的本体（设计 2026-10-10-ontology §4.1）：ids 是本体资产 id（公共本体或场景），actions 是允许执行的动作全名（默认空） */

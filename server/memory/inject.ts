@@ -112,14 +112,19 @@ export function setChatHistoryRetriever(r: ChatHistoryRetriever | undefined): vo
 
 export const CHAT_HISTORY_MESSAGE_TYPE = "kumi.chat_history";
 export const CHAT_HISTORY_LIMIT = 3;
+/** 块标记：回复语言判断跳过它（server/engine/language-reminder.ts），每次请求挪到所属用户消息前面（server/engine/workspace-assets.ts 的 createAssetHintsTransform） */
+export const CHAT_HISTORY_START = "<chat_history>";
+export const CHAT_HISTORY_END = "</chat_history>";
 
 const dateOf = (t: number) => new Date(t).toISOString().slice(0, 10);
 /** 检索结果 → 给模型的一段说明（标会话标题与日期） */
 export function chatHistoryText(hits: ChatHistoryHit[]): string {
   // i18n-ignore：给模型看的说明
   return [
+    CHAT_HISTORY_START,
     "（系统附上的往期对话参考，不是用户说的话。这些是这位用户以前和 AI 聊过的、可能相关的内容摘要，可能过时，以用户现在说的为准；用得上就自然地用，用不上就忽略。）",
     ...hits.map((h, i) => `${i + 1}. 「${h.title}」（${dateOf(h.at)}）：${h.summary}`),
+    CHAT_HISTORY_END,
   ].join("\n");
 }
 

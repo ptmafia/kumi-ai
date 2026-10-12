@@ -156,9 +156,20 @@ test("另一个 Agent 的新对话：系统提示词里有「关于你」，第�
   const all = req.messages.map((m: any) => textOf(m.content)).join("\n");
   assert.match(all, /往期对话参考/);
   assert.match(all, /「小红书抖音投放周报」（\d{4}-\d{2}-\d{2}）：用户负责小红书和抖音的投放/);
+  // 与「可能相关的资产」同样摆位：请求里挪到所属用户消息前面，最后一条用户消息仍是用户自己的话
+  const users = req.messages.filter((m: any) => m.role === "user").map((m: any) => textOf(m.content));
+  const refAt = users.findIndex((t: string) => t.startsWith("<chat_history>"));
+  const mineAt = users.findIndex((t: string) => t.startsWith("帮我写本周投放周报"));
+  assert.ok(refAt >= 0 && refAt < mineAt, JSON.stringify(users.map((t: string) => t.slice(0, 20))));
   // 隐藏消息不在会话里显示
   const detail = (await app.request(`/sessions/${(await repo(E.Sessions).findOne({ where: { agentId: writer.id }, order: { createdAt: "DESC" } }))!.id}`)).body;
   assert.ok(!JSON.stringify(detail.messages.filter((m: any) => m.role !== "custom")).includes("往期对话参考"));
+});
+
+test("回复语言判断跳过往期对话参考（内容可能是别的语言）", async () => {
+  const { messagesLanguage } = await import("../server/engine/language-reminder.ts");
+  const msgs = [{ role: "user", content: "Write this week's report please" }, { role: "user", content: "<chat_history>\n1. 「小红书周报」：用户负责小红书\n</chat_history>" }];
+  assert.equal(messagesLanguage(msgs), "en");
 });
 
 test("后续轮次：话题没变不再取；话题明显变了再取一次", async () => {

@@ -83,7 +83,7 @@ metadata:
 | `user.read` | `kumi.user.get()` | 使用者名字、所在工作空间、角色 |
 | `data.user` | `kumi.tables.<个人表>.*`、`kumi.data.user.*` | 只属于当前使用者的数据：`scope: "user"` 的表（个人记录）与键值（草稿、偏好） |
 | `data.shared` | `kumi.tables.<共享表>.*`、`kumi.data.shared.*` | 工作空间里所有使用者共享的数据：`scope: "shared"` 的表（报名、线索、名单）与键值；查看者只能读 |
-| `assets.read` | `kumi.assets.list()` / `read(id)` | 读取工作空间里的资产（HTML 页面、文件、应用） |
+| `assets.read` | `kumi.assets.search(词)` / `read(id)` / `query(表 id, 条件)` / `file(id)` | 以使用者的权限检索、读取工作空间里的资产：页面、文件、消息、数据表、应用、本体（元信息）、对话、目录（见下文「读工作空间资产」） |
 | `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
 | `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
 | `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
@@ -165,6 +165,45 @@ await kumi!.ontology.action("pause_campaign", { object: row._oid });   // 每次
 - 本体没发布 / 被删时取数报 409 `ontology_unavailable`，这时才调 `describe()` 拿 `available: false` 的原因做空状态（`describe()` 只用于这种可用性检查）；使用者看不到本体时 403 `ontology_forbidden`：都要有空状态。
 
 完整的声明、SDK、筛选、出处、动作、错误码，以及「我负责的营销活动 ROAS 周趋势」「高潜活动一键暂停」两个完整示例在 **`references/ontology.md`**——做用到本体的应用前先读它：`read_skill_file { name: "app-creator", path: "references/ontology.md" }`。
+
+## 读工作空间资产（周报、方案、预算表……）
+
+应用要用团队已有的内容（「把所有周报的要点汇总成看板」「列出我们的品牌手册」「按预算表统计」）时，用 `kumi.assets`，权限写 `assets.read`。和 Agent 的 `search_assets` / `read_reference` / `query_table` 是同一组函数、同样的返回：
+
+- **以打开应用的人的权限执行**：分享给团队的应用里，每个人只看得到自己有权查看的资产（别人的私有页面、私人对话搜不到也读不到）。界面上不要假设「大家看到的一样」，空结果要写清楚「没有找到你能查看的周报」。
+- **只读**：模型连接、集成、工具、MCP 的配置与记忆都读不到。要存结果用 `kumi.assets.save`（`assets.write`）。
+- `search(词, { kind?, cursor? })` → `{ results: [{ id, kind, name, folder, updated, description, snippet }], nextCursor }`，每页最多 20 条；`kind` 只看一种（`page` / `file` / `message` / `table` / `app` / `ontology` / `conversation` / `folder`）。
+- `read(id, { offset?, sheet? })` → 页面转成文本（`content`，长的看 `nextOffset` 接着读）、数据表给结构与第一页、表格文件给行、目录给清单；`file(id)` 取原始内容（HTML 源码、文件 base64，10 MB 以内）。
+- `query(表 id, { where, sort, limit, cursor, aggregate })`：查数据表，合计 / 平均 / 分组一律用 `aggregate` 让 Kumi 算。
+
+示例：「读取所有周报页面、汇总要点的看板」
+
+```js
+import { kumi, KumiError } from "./kumi-sdk.js";
+await kumi.ready();
+const list = document.querySelector("#reports");
+let cursor = null;
+const pages = [];
+do {
+  const r = await kumi.assets.search("周报", { kind: "page", cursor });
+  pages.push(...r.results);
+  cursor = r.nextCursor;
+} while (cursor && pages.length < 60);
+if (!pages.length) list.textContent = "没有找到你能查看的周报";
+for (const p of pages) {
+  const doc = await kumi.assets.read(p.id);
+  // 要点：取标题与列表行；也可以交给 Agent（kumi.agents.chat）写摘要
+  const points = doc.content.split("\n").filter((l) => l.startsWith("- ")).slice(0, 3);
+  const li = document.createElement("li");
+  li.innerHTML = `<strong></strong><small></small><ul></ul>`;
+  li.querySelector("strong").textContent = p.name;
+  li.querySelector("small").textContent = ` · 更新于 ${p.updated}`;
+  for (const t of points) li.querySelector("ul").append(Object.assign(document.createElement("li"), { textContent: t.slice(2) }));
+  list.append(li);
+}
+```
+
+数字来自数据表时用 `query` 统计，例如 `await kumi.assets.query(tableId, { aggregate: { groupBy: "channel", metrics: [{ op: "sum", column: "amount" }] } })`。资产名、正文是用户写的内容，用 `textContent` 显示，不要拼进 `innerHTML`。
 
 ## 调用系统集成（Google、Slack、内部系统……）
 

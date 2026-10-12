@@ -374,7 +374,6 @@ const dict: Record<string, string> = {
   "从引用范围移除 {name}": "Remove {name} from references",
   "从引用范围移除": "Remove from references",
   "引用": "Reference",
-  "读取引用的内容": "Read referenced content",
   "读取「{name}」（续）": "Read \"{name}\" (continued)",
   "列出引用范围里的内容": "List referenced content",
   "列出引用范围里的内容：{n} 项": "List referenced content: {n} items",
@@ -500,5 +499,13 @@ const dict: Record<string, string> = {
   // R11-E 走查 11 S7：运行中插话带附件
   "{text} · 附件：{files}": "{text} · Attachments: {files}",
   "附件：{files}": "Attachments: {files}",
+  // 工作空间资产（server/engine/workspace-assets.ts）
+  "打开：": "Open:",
+  "读取资产": "Read asset",
+  "列出最近的资产": "List recent assets",
+  "列出最近的资产：{n} 项": "List recent assets: {n} items",
+  "搜索资产「{q}」": "Search assets for \"{q}\"",
+  "搜索资产「{q}」：{n} 个结果": "Search assets for \"{q}\": {n} results",
+  "没有找到「{q}」": "Nothing found for \"{q}\"",
 };
 export default dict;

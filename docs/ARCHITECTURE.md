@@ -49,6 +49,12 @@ Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `dra
 7. 需要确认的工具先写操作记录（写操作声明了预览时先生成「发出去的样子」，见「会话内交互界面」），再暂停等待；Agent 用 `ask_user` 提问时同样写一条 `kind=question` 的记录、用同一套机制等人回答（默认等 30 分钟，Agent 的 `approvalTimeoutSeconds`；等待时间不算进运行时限，等了 1 分钟没人处理给发起人发站内通知）：先登记进程内 resolver，同时每 `APPROVAL_POLL_MS` 读一次自己的 `actions` 行——决策可以由任一实例写库（`decideApproval` 没有本地等待者时只写库、发 `approval_decided`），驱动实例在轮询里落定。确认后重新校验用户、Agent 绑定和连接配置，才发出实际请求。会话设置了确认方式（`sessions.approvalMode`，`server/engine/approval-mode.ts`）时以它为准（`solo` 自动放行，`ask` / `sandbox` 照常确认，整条委派链一致）；没设置时，Agent 开了 Solo 模式（或委派链顶层运行的 Agent 开了）时，需要审批的调用直接记为 `approved / decidedBy=solo` 并放行；中断后结果未知的重调记为 `rejected / decidedBy=solo` 并把原因告诉模型，不挂起等人。
 8. 完成、失败、达到限制或取消后写最终状态（含按 pi-ai 目录价格累计的 `cost`）、清除会话锁、关闭本次运行的沙箱与 MCP 客户端；harness 释放引用，空闲 10 分钟（`HARNESS_IDLE_MS`）后关闭，会话删除、归档或进程停机时立即关闭。
 
+### MCP 客户端
+
+`server/mcp.ts` 用 `@earendil-works/pi-mcp` 的 `McpClient` + `StreamableHttpTransport`（出站走 `safeFetch` 的流式模式，空闲上限 `MCP_IDLE_TIMEOUT_MS`）。只有 streamable-http：旧的 HTTP+SSE 不支持，`mcpSchema.transport` 只接受 `streamable-http`，库里存着 `sse` 的配置读取时归到 `streamable-http`（`server/assets/codecs.ts`）。`connectMcp` 对外形状是 `{ tools, client, callTool(params, { signal, timeout }, { idempotent }), close }`：连接已知断开（关闭、GET 长连接报会话过期）时下一次调用前先重连；调用遇到会话过期（`McpSessionExpiredError`，服务端没处理过）重新握手一次再发；其他传输错误只有请求肯定没送达或工具声明幂等时才重发；并行调用单飞重连。服务端发进度通知时请求时限重新计时。
+
+OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClientProvider`，凭证加密存在 MCP 资源的 secret 里（不推动 `updatedAt`）。连接页「授权」→ `startMcpAuthorization`（`authorizeMcp`，可中止；运行中留下了没批到的 scope 时跳过刷新、按 `stepUpScope(已授权, 新要的)` 重新授权）；回调 → `completeMcpAuthorization`（传 `iss` 做 RFC 9207 校验，不符显示「授权未完成」；传发起时请求的 scope，记进 token）。注册客户端带 `application_type`（https 回调 `web`，本机 http 回调 `native`）。运行中由传输层（`adaptOAuthProvider`）触发的授权不是 interactive：只记下要的 scope，不写 state / PKCE verifier，不打断用户正在进行的授权；要人点授权时报「这个 MCP 连接需要重新授权」。工具命名 `mcp_*`、`enabledTools`、按需加载、三层权限复核、审批、MCP Apps 都在 `server/engine/tools.ts` / `deferred-tools.ts` / `ui/`，与客户端库无关。
+
 ### 工具数与按需加载
 
 常量在 `shared/mcp-tools.ts`，前后端共用。

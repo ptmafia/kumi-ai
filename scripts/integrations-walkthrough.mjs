@@ -1,15 +1,19 @@
 // 系统集成界面走查（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：在临时数据目录上启动生产构建，
 // 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
-// 空状态 → 用集成构建助手新建（回首页选中集成构建助手，发第一条消息才建会话）→ 经接口建集成（模拟 AI 的 save_integration）→ 列表 →
+// 空状态 →「接入数据」（单一主助手批 2：回首页、输入框预填「帮我接入数据：」、上方一行搭建意图；发第一条消息才建会话，
+// POST /sessions 带 build: { kind: "integration" }）→ 假模型（脚本里的 OpenAI 兼容服务，认「你是 Kumi」）调 save_integration →
+// 确认卡「允许」→ 页头「正在接入 Shopify」+「结束搭建」→ 经接口再建几个集成 → 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
-// 「让集成构建助手接着完善」→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。逐步截图。
+// 「让 Kumi 完善」（回首页、搭建意图写「完善集成「Acme CRM」」）→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。
+// 每步检查界面上没有旧说法（构建助手 / 新建 Agent / 绑定到 Agent / 选一个 Agent）。逐步截图。
 // 额外请求头与 AWS SigV4（docs/superpowers/plans/2026-10-08-integration-auth.md）：Amazon SES（假 AWS 服务端用 aws4 核对签名）填 Access Key 后试调用；
 // 「Google Ads」样子的 OAuth + developer-token：授权后请求头没填时仍未连接，填了才连上、试调用带上请求头；
 // 抽屉在 1280×800、1280×640、420×800 下做几何检查（不裁字、不横向滚动）；服务端日志里没有任何密钥。
 // OAuth 客户端凭据（M2-1b）：「Shopify」样子的集成（client_credentials，令牌放 X-Shopify-Access-Token）：两步设置没有回调地址与授权按钮，
 // 所有者填 Client ID / Secret 后立即换到令牌、已连接，试调用带上 X-Shopify-Access-Token；Secret 填错时提示令牌地址拒绝。
 // 用法：npm run build && node scripts/integrations-walkthrough.mjs
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/kumi-integrations-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、INT_WALK_OUT（默认 /tmp/kumi-integrations-walkthrough/<时间戳>）、
+//   INT_WALK_SHOTS（「接入数据」搭建会话 1280 / 420 截图 int-0N-*.png 另存一份的目录，默认同 INT_WALK_OUT）
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer as createHttp } from "node:http";
@@ -18,12 +22,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
+import { bannedCopyOn } from "./walkthrough-copy-guard.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
 const out = process.env.INT_WALK_OUT || join("/tmp/kumi-integrations-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
+const shotsDir = process.env.INT_WALK_SHOTS || out;
+mkdirSync(shotsDir, { recursive: true });
 
 // ---- 假平台：/crm 要 X-Api-Key；/oauth/authorize 直接同意并带 code 跳回；/oauth/token 发令牌；/cal 要 Bearer
 const API_KEY = "walk-api-key-123";
@@ -104,6 +111,61 @@ const platform = createHttp((req, res) => {
 await new Promise((r) => platform.listen(0, "127.0.0.1", r));
 const PLATFORM = `http://127.0.0.1:${platform.address().port}`;
 
+// ---- 假模型（OpenAI 兼容）：Kumi 在「接入数据」的搭建里先调 save_integration 起草 Shopify（要确认），保存后说一句；其余直接回答
+const SHOP_DEF = {
+  slug: "shopify",
+  description: "读取 Shopify 店铺、订单、客户与商品",
+  docsUrl: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant",
+  baseUrl: "", // 假平台起好后填
+  auth: { type: "oauth2", oauth: { grantType: "client_credentials", tokenUrl: "", scopes: [], clientId: "", tokenHeader: "X-Shopify-Access-Token", tokenPrefix: "" } },
+  credentialScope: "workspace",
+  headers: {},
+  actions: [{ name: "get_shop", title: "店铺信息", description: "", method: "POST", path: "/graphql.json", input: { type: "object", properties: { query: { type: "string", const: "query KumiGetShop { shop { id name myshopifyDomain ianaTimezone currencyCode } }" } } }, effect: "read" }],
+};
+const modelLog = { kumi: 0, buildTools: 0, saveCalls: 0, notKumi: [] };
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+const model = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    const j = JSON.parse(raw || "{}");
+    const msgs = j.messages ?? [];
+    const system = msgs.filter((m) => m.role === "system" || m.role === "developer").map(textOf).join("\n");
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+    const after = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
+    const called = after.flatMap((m) => m.tool_calls ?? []).map((c) => c.function?.name);
+    const tools = (j.tools ?? []).map((t) => t.function?.name);
+    let step = { text: "收到。" };
+    if (!tools.length) step = { text: "接入 Shopify" }; // 起会话标题
+    else {
+      if (/你是 Kumi/.test(system)) modelLog.kumi++;
+      else modelLog.notKumi.push(textOf(lastUser).slice(0, 30));
+      if (tools.includes("save_integration")) modelLog.buildTools++;
+      if (tools.includes("save_integration") && /Shopify/.test(textOf(lastUser)) && !called.includes("save_integration")) {
+        modelLog.saveCalls++;
+        step = { tool: "save_integration", args: { name: "Shopify", ...SHOP_DEF }, text: "我按 Shopify 的客户端凭据方式起草了集成，请确认保存。" };
+      } else if (called.includes("save_integration")) step = { text: "集成「Shopify」已保存为草稿。下一步：在卡片上点「去连接」，填 Client ID 和 Client Secret。" };
+    }
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: "assistant" });
+    if (step.tool) {
+      if (step.text) chunk({ content: step.text });
+      chunk({ tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: step.tool, arguments: JSON.stringify(step.args) } }] });
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: step.text });
+      chunk({}, "stop");
+    }
+    res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+});
+await new Promise((r) => model.listen(0, "127.0.0.1", r));
+const modelBase = `http://127.0.0.1:${model.address().port}/v1`;
+SHOP_DEF.baseUrl = PLATFORM + "/shop/admin/api/2026-10";
+SHOP_DEF.auth.oauth.tokenUrl = PLATFORM + "/shop/admin/oauth/access_token";
+
 const probe = createServer();
 await new Promise((r) => probe.listen(0, "127.0.0.1", r));
 const port = probe.address().port;
@@ -139,6 +201,9 @@ try {
   const step = async (p, name, fn) => {
     try {
       await fn();
+      // 单一主助手批 2：构建助手已删除、不引导建 Agent——界面上不该再有这些说法
+      const banned = await bannedCopyOn(p, ["新建 Agent", "绑定到 Agent", "选一个 Agent"]);
+      if (banned.length) throw new Error("界面上出现了不该有的说法：" + banned.join("、"));
       await shot(p, name);
     } catch (e) {
       errors.push(`[${name}] ${e.message.split("\n")[0]}`);
@@ -165,13 +230,81 @@ try {
     await page.goto(base + "/#/connections/integrations");
     await page.getByText("还没有系统集成").waitFor({ timeout: 10000 });
   });
-  await step(page, "用集成构建助手新建-首页选中助手", async () => {
-    await page.getByRole("button", { name: "用集成构建助手新建" }).first().click();
-    // 不先建空会话（走查 K-17）：回首页选中助手，开场问题在输入框下面
-    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
-    // 首页没有 Agent 选择了（单一主助手 S1-3）：构建助手入口带来的会话仍建在构建助手名下（批 2 并入 Kumi 的搭建模式前）
-    const routed = new URL(page.url()).hash.split("agent=")[1]?.split("&")[0];
-    await page.locator(`[data-home-agent="${routed}"]`).waitFor({ timeout: 15000 });
+  // 假模型做 Kumi 的模型连接
+  {
+    const r = await api(page, "POST", "/resources", { kind: "provider", name: "走查模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-int-walk" }, secret: "sk-walk" });
+    if (r.status !== 201) errors.push("建模型连接失败：" + JSON.stringify(r.body));
+  }
+  /** 1280×800 与 420×800 各截一张（另存到 shotsDir，名字 int-0N-…-1280.png / -420.png），并量一下：页面不横向滚动、要看的元素整个在窗口里 */
+  const pairShots = async (name, sel) => {
+    for (const [w, h] of [
+      [1280, 800],
+      [420, 800],
+    ]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(400);
+      const bad = await page.evaluate((sel) => {
+        const out = [];
+        const se = document.scrollingElement;
+        if (se.scrollWidth > se.clientWidth + 1) out.push(`页面横向滚动 ${se.scrollWidth}>${se.clientWidth}`);
+        for (const el of document.querySelectorAll(sel)) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || r.left < -1 || r.right > window.innerWidth + 1 || r.top < -1 || r.bottom > window.innerHeight + 1) out.push(`${sel} 不在窗口里 ${Math.round(r.left)},${Math.round(r.top)}–${Math.round(r.right)},${Math.round(r.bottom)}`);
+          if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow !== "visible") out.push(`${sel} 文字被裁 ${el.scrollWidth}>${el.clientWidth}`);
+        }
+        return out;
+      }, sel);
+      for (const b of bad) errors.push(`[几何 ${name} ${w}] ${b}`);
+      await page.screenshot({ path: join(shotsDir, `${name}-${w}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(300);
+  };
+  let buildSid = "";
+  await step(page, "接入数据-首页搭建意图", async () => {
+    await page.getByRole("button", { name: "接入数据", exact: true }).first().click();
+    // 不先建空会话（走查 K-17）：回首页（不点名 Agent），输入框预填，上方一行「接入数据 · …」
+    await page.waitForURL(/#\/$/, { timeout: 15000 });
+    const intent = page.locator('[data-home-build-intent="integration"]');
+    await intent.waitFor({ timeout: 15000 });
+    const note = await intent.innerText();
+    if (!note.includes("接入数据")) throw new Error("搭建意图没写「接入数据」：" + note);
+    const box = page.locator("textarea[data-composer]");
+    const v = await box.inputValue();
+    if (v !== "帮我接入数据：") throw new Error("输入框预填不对：" + v);
+    // 新会话建在 Kumi 名下（data-home-agent 是 Kumi 的 id），输入框开头没有预先 @ 别的 Agent
+    const kumiId = (await api(page, "GET", "/bootstrap")).body?.resources?.find?.((r) => r.kind === "agent" && r.data?.system === "kumi")?.id;
+    const homeAgent = await page.locator("[data-home-agent]").getAttribute("data-home-agent");
+    if (kumiId && homeAgent !== kumiId) throw new Error(`首页新会话不在 Kumi 名下：${homeAgent}`);
+    if (await page.locator("[data-mention-token]").count()) throw new Error("输入框开头预先 @ 了别的 Agent");
+    await pairShots("int-01-接入数据-首页搭建意图", "[data-home-build-intent]");
+  });
+  await step(page, "接入数据-发出后进 Kumi 的接入搭建（建会话带 build）", async () => {
+    const box = page.locator("textarea[data-composer]");
+    await box.focus();
+    await page.keyboard.press("End");
+    await page.keyboard.type("Shopify 店铺的订单和客户");
+    const created = page.waitForRequest((r) => r.method() === "POST" && /\/api\/sessions$/.test(new URL(r.url()).pathname), { timeout: 15000 });
+    await page.keyboard.press("Enter");
+    const body = JSON.parse((await created).postData() || "{}");
+    if (body.build?.kind !== "integration") throw new Error("POST /sessions 没带 build: { kind: integration }：" + JSON.stringify(body).slice(0, 200));
+    await page.waitForURL(/#\/c\//, { timeout: 15000 });
+    buildSid = page.url().split("#/c/")[1].split(/[/?]/)[0];
+    const badge = page.locator("[data-build-badge]");
+    await badge.waitFor({ timeout: 15000 });
+    await page.locator("[data-build-end]").filter({ hasText: "结束搭建" }).waitFor();
+    // 确认卡：保存集成（Kumi 的写操作每次确认）
+    const card = page.locator("[data-approval]").filter({ hasText: "Shopify" }).last();
+    await card.waitFor({ timeout: 30000 });
+    await card.locator("[data-approval-allow]").click();
+    await page.waitForFunction(() => document.querySelector("[data-build-badge]")?.textContent?.includes("正在接入 Shopify"), null, { timeout: 30000 });
+    const s = (await api(page, "GET", `/sessions/${buildSid}`)).body;
+    const b = s?.session?.build ?? s?.build;
+    if (!b?.active || b.kind !== "integration" || b.target?.name !== "Shopify") throw new Error("会话的搭建标记不对：" + JSON.stringify(b));
+    if (!modelLog.kumi) throw new Error("模型请求里没有 Kumi 的系统提示词（「你是 Kumi」）");
+    if (!modelLog.buildTools) throw new Error("搭建会话的模型请求里没有 save_integration 工具");
+    await page.getByText("已保存为草稿", { exact: false }).first().waitFor({ timeout: 30000 });
+    await pairShots("int-02-接入数据会话-页头正在接入", "[data-build-header]");
   });
 
   // ---- 模拟 AI 的 save_integration：经接口建三个集成
@@ -436,17 +569,10 @@ try {
   await page.waitForTimeout(400);
 
   // ---- OAuth 客户端凭据（Shopify 样子）---------------------------------------------------
-  const shop = await mkInt("Shopify", {
-    slug: "shopify",
-    description: "读取 Shopify 店铺、订单、客户与商品",
-    docsUrl: "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/client-credentials-grant",
-    baseUrl: PLATFORM + "/shop/admin/api/2026-10",
-    auth: { type: "oauth2", oauth: { grantType: "client_credentials", tokenUrl: PLATFORM + "/shop/admin/oauth/access_token", scopes: [], clientId: "", tokenHeader: "X-Shopify-Access-Token", tokenPrefix: "" } },
-    credentialScope: "workspace",
-    headers: {},
-    actions: [{ name: "get_shop", title: "店铺信息", description: "", method: "POST", path: "/graphql.json", input: { type: "object", properties: { query: { type: "string", const: "query KumiGetShop { shop { id name myshopifyDomain ianaTimezone currencyCode } }" } } }, effect: "read" }],
-    status: "draft",
-  });
+  // Kumi 在「接入数据」会话里起草的那个（没建成时这里补建一个，后面的步骤照常走）
+  const shop =
+    ((await api(page, "GET", "/resources?kind=integration")).body ?? []).find?.((r) => r.kind === "integration" && r.data?.slug === "shopify") ??
+    (await mkInt("Shopify", { ...SHOP_DEF, status: "draft" }));
   await step(page, "Shopify-客户端凭据两步设置", async () => {
     await page.goto(base + `/#/connections/integrations?id=${shop.id}`);
     const dlg = page.getByRole("dialog");
@@ -485,14 +611,19 @@ try {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);
 
-  await step(page, "让集成构建助手接着完善", async () => {
+  await step(page, "让 Kumi 完善", async () => {
     await page.goto(base + `/#/connections/integrations?id=${crm.id}`);
-    await page.getByRole("dialog").getByRole("button", { name: "让集成构建助手接着完善" }).click();
-    await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
+    await page.getByRole("dialog").getByRole("button", { name: "让 Kumi 完善" }).click();
+    await page.waitForURL(/#\/$/, { timeout: 15000 });
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });
     const v = await box.inputValue();
     if (!v.includes(`接着完善集成「Acme CRM」（${crm.id}）`)) throw new Error("输入框没有预填：" + v);
+    const note = await page.locator('[data-home-build-intent="integration"]').innerText({ timeout: 10000 });
+    if (!note.includes("完善集成「Acme CRM」")) throw new Error("搭建意图没写完善哪个集成：" + note);
+    await pairShots("int-03-让Kumi完善-首页搭建意图", "[data-home-build-intent]");
+    // 不发：取消搭建意图，不留到后面
+    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
   });
 
   // 单一主助手 S1-1 / S1-4：新工作空间没有示例 Agent；Kumi 是系统 Agent（不能编辑，发布了的集成它自动可用，不用绑定）。
@@ -554,6 +685,7 @@ try {
   if (browser) await browser.close().catch(() => {});
   server.kill("SIGTERM");
   platform.close();
+  model.close();
   await new Promise((r) => setTimeout(r, 500));
   rmSync(dataDir, { recursive: true, force: true });
 }

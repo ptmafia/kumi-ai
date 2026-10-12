@@ -147,7 +147,7 @@
   `tools.js` 返回 MCP `CallToolResult` 形状（有 `content` 数组或 `structuredContent` 对象）时原样使用，否则包成一段 JSON 文本（`toCallToolResult`）。
   实现写在 `kumi-app.json` 旁的 `tools.js`（单文件 ESM）。发布时进构建产物（`/.kumi/tools.js`，不对外暴露），与 Kumi 的包装器
   （`server/engine/apps/tool-wrapper.ts`）作为同一个 Workers for Platforms 脚本的两个模块上传；商店快照同样带上。
-- 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 harness 工具
+- 用户在应用页「权限 → 给 Agent 用的工具」里勾选 Agent（`app_installs.toolAgents`，按人）。Agent 运行时按「本次运行的用户」的安装编译成 Agent 的工具
   `app_<应用名>_<哈希>__<工具名>`；写入类一律审批；API Key 触发的运行不带应用工具。
 - 调用链：Kumi 签名（`CF_DISPATCH_SECRET`，HMAC 覆盖时间戳、脚本名、白名单、正文哈希，5 分钟时间窗）→ 分发 Worker 验签、按次把白名单交给 outbound Worker
   （`kumi-dispatch-outbound`）→ 包装器只认验签后的调用 → `tools.js`。工具拿到的 `kumi` 用应用令牌（`app_…`，只能调本应用的 invoke，

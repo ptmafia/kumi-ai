@@ -379,7 +379,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | DELETE | /sessions/:id/uploads/:uploadId | 移除待发送的附件 |
 | GET | /sessions/:id/uploads/:uploadId[/preview] | 下载附件 / 图片缩略图（只内联 png、jpeg、gif、webp） |
 | POST | /sessions/:id/runs | 开始运行，返回 `runId`（见下文请求体） |
-| GET | /sessions/:id/tree | 会话树：节点（lane 归属、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
+| GET | /sessions/:id/tree | 会话树：节点（所属 conversation——主分支 / fork 出的分支 / 子 Agent、预览、标签）、主分支 tip、每条用户消息的兄弟信息 |
 | POST | /sessions/:id/navigate | `{ targetId }` 把主分支 tip 切到某个条目（null 回到起点）；运行中 409 |
 | POST | /sessions/:id/resend | `{ entryId, input?, agentId? }` 从主分支上的用户消息重发（不带 input 即重新生成），形成兄弟分支；`agentId` 见下文「会话里 @ 点名 Agent」 |
 | PATCH | /sessions/:id/entries/:entryId | `{ label }` 给条目打标签，null 清除 |
@@ -387,7 +387,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /sessions/:id/card-image?url= | 卡片与确认卡里的外链图片：服务端代取（只取这个会话里出现过的 https 地址，只收位图、≤ 5 MB），没出现过 404 |
 | GET | /runs/:id | 运行状态（含 `agentId`：实际回答的 Agent；`inputTokens` / `outputTokens` / `cacheReadTokens` / `cacheWriteTokens` / `credits`〔毫积分〕/ `cost`，含义同上）、快照、工具操作记录（每条带 `kind`、`preview`、`editedArgs`、`answer`，均已脱敏） |
 | GET | /runs/:id/events?after=… | SSE 事件流，可按事件序号或 `Last-Event-ID` 续传 |
-| GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与 harness 钩子 span；属性已脱敏 |
+| GET | /runs/:id/spans | 运行追踪：`kumi.run` 根 span（子 Agent 为 `kumi.subagent`）与模型请求、工具调用、确认等待、压缩的 span（durable 钩子与任务记录写入）；属性已脱敏 |
 | POST | /runs/:id/cancel | 停止运行 |
 | POST | /runs/:id/steer | `{ input, mode?, attachments? }` 运行中插话（`attachments` 是输入框里传好的附件 id，随插话发出：附件块拼在插话正文后、插话成功后附件不再是待发送；只有附件时可以不带 `input`）；`{ cardAction, input? }` 运行中点了卡片按钮（固定排进 `nextRun`）；`{ input, source }` 应用工具界面发来的消息（固定排进 `nextRun`） |
 | DELETE | /runs/:id/queue/:entryId | 取消排队的插话 |

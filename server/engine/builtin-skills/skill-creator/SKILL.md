@@ -34,10 +34,10 @@ metadata:
 有沙箱工具（bash / write）时：
 
 ```bash
-python3 /home/user/skills/skill-creator/scripts/init_skill.py <技能名> --path /home/user/work
+python3 /workspace/skills/skill-creator/scripts/init_skill.py <技能名> --path /workspace/work
 ```
 
-生成 `/home/user/work/<技能名>/`，带 `SKILL.md` 模板与 `scripts/`、`references/`、`assets/` 示例。用不到的示例目录和文件要删掉。
+生成 `/workspace/work/<技能名>/`，带 `SKILL.md` 模板与 `scripts/`、`references/`、`assets/` 示例。用不到的示例目录和文件要删掉。
 
 没有沙箱时跳过这一步，直接在第 7 步用 `files` 参数把文件内容交给 `create_skill`。
 
@@ -54,20 +54,20 @@ python3 /home/user/skills/skill-creator/scripts/init_skill.py <技能名> --path
 ### 5. 写脚本与参考资料
 
 - 脚本放 `scripts/`，支持 `.py` `.js` `.mjs` `.ts` `.sh`；通过命令行参数接收输入，结果打印到 stdout，出错时非零退出并把原因写到 stderr。
-- 沙箱里的文件路径：用户上传的附件在 `/home/user/uploads/`，技能包在 `/home/user/skills/<name>/`。
+- 沙箱里的文件路径：用户上传的附件在 `/home/user/uploads/`，技能包在 `/workspace/skills/<name>/`。
 - **每个脚本都要实际跑一遍**（`bash` 工具），确认在沙箱里能用。沙箱默认有 python3（标准库）和 node；需要第三方包时在脚本里写明，或在正文里说明先 `pip install`。
 
 ### 6. 校验
 
 ```bash
-python3 /home/user/skills/skill-creator/scripts/validate_skill.py /home/user/work/<技能名>
+python3 /workspace/skills/skill-creator/scripts/validate_skill.py /workspace/work/<技能名>
 ```
 
 它检查 frontmatter、命名、目录名一致、残留的 TODO、文件大小。不通过就改到通过为止。
 
 ### 7. 保存并生效：调用 create_skill
 
-- 沙箱里做的：`create_skill(source_dir="/home/user/work/<技能名>")`
+- 沙箱里做的：`create_skill(source_dir="/workspace/work/<技能名>")`
 - 没有沙箱：`create_skill(files=[{"path": "SKILL.md", "content": "..."}, {"path": "scripts/run.py", "content": "..."}])`
 - 改进已有技能：加上 `replace_existing=true`（会留版本历史，可回滚）。
 

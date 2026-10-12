@@ -13,11 +13,11 @@ await setupTestDb("app-publish-confirm");
 await import("../server/assets/hooks");
 const { startAppsPlatform, addMember } = await import("./helpers/apps.ts");
 const platform = await startAppsPlatform();
-const { addResource, resource, now, encrypt, id } = await import("../server/store");
+const { addResource, resource, now, id } = await import("../server/store");
 const { compileTools } = await import("../server/engine/tools");
 const { CallRefused, createApprovalHook } = await import("../server/engine/approval");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { shareAsset } = await import("../server/assets/repo");
 const { summarizeApproval } = await import("../src/features/conversation/approvalSummary.ts");
 const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
@@ -28,11 +28,9 @@ import type { ToolContext } from "../server/engine/tools";
 import type { PreviewView } from "../shared/cards/types";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
-const backend = fakeE2bBackend();
-_setE2bBackendForTests(() => backend);
+const sbx = await startFakeSandbox();
 after(async () => {
-  _setE2bBackendForTests(undefined);
-  await _resetE2bPoolsForTests();
+  await sbx.stop();
   await platform.close();
   await teardownTestDb();
 });
@@ -42,7 +40,7 @@ await seedWorkspace({ workspaceId: ws, userId: "u_pc_me", name: "PC" });
 const me: Context = { workspaceId: ws, userId: "u_pc_me", role: "owner" };
 const kobayashi = await addMember(ws, "u_pc_kobayashi", "editor");
 await updateRows("users", { id: kobayashi.userId }, { name: "小林" });
-await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ publish: { enabled: true }, sandboxMode: "e2b" }), secret: encrypt("e2b-key") });
+await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ publish: { enabled: true } }) });
 const cc = BACKGROUND_CONTEXT;
 
 const agentData = {

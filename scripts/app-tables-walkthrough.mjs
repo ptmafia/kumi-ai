@@ -212,6 +212,9 @@ const env = walkthroughEnv({
   CF_PUBLISH_NAMESPACE: CF.namespace,
   CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
   CF_DISPATCH_SECRET: SECRET,
+  // 平台执行服务：本机的 local-executor 当替身
+  CF_SANDBOX_URL: executorUrl,
+  CF_SANDBOX_TOKEN: EXECUTOR_TOKEN,
   APP_TOOL_URL_TEMPLATE: edge.template,
   KUMI_PUBLIC_URL: base,
   APP_INVOKE_PER_MINUTE: "1000",
@@ -219,7 +222,7 @@ const env = walkthroughEnv({
 
 const prep = await new Promise((resolve) => {
   const c = spawn(process.execPath, ["--import", "tsx", "scripts/app-tables-walk-setup.ts"], {
-    env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase, WALK_EXECUTOR_URL: executorUrl, WALK_EXECUTOR_TOKEN: EXECUTOR_TOKEN },
+    env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: modelBase },
   });
   let stdout = "";
   let stderr = "";

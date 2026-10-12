@@ -1975,9 +1975,9 @@ test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量
 
 // ---- Task 10：run_skill_script ----
 //
-// 与 call_agent 一样，真正的风险不在本地断言而在"真的打了一次到隔离执行服务的
-// HTTP 请求"；本节额外起一个独立的 fixture HTTP 服务器扮演"隔离执行服务"
-// （settings.sandboxUrl 指向它），并复用文件顶部已有的 fixture 聊天补全服务器
+// 与 call_agent 一样，真正的风险不在本地断言而在"真的打了一次到执行服务的
+// HTTP 请求"；本节起一个执行服务替身（tests/helpers/fake-sandbox.ts，协议与平台执行服务一致，
+// 平台 env CF_SANDBOX_URL 指向它），并复用文件顶部已有的 fixture 聊天补全服务器
 // 走一条真实的 harness accept/drive 驱动路径。
 
 const scriptSkillZip = zipSync({
@@ -1989,44 +1989,24 @@ const scriptSkillZip = zipSync({
 });
 const scriptSkillFixture = await importSkill(ctx, "script-skill.zip", scriptSkillZip);
 
-let sandboxFixture: Server;
-let sandboxBase = "";
-let sandboxMode: "ok" | "fail" = "ok";
-let lastSandboxBody: any = null;
-let lastSandboxAuth: string | undefined;
-// 缺口 4（见下方"run_skill_script 对不存在的脚本路径报错"测试）专用的请求计数器：
-// 用来证明文件不存在时，run_skill_script 的 skillFile() 存在性预检真的在
-// safeFetch 发起之前就短路了，而不是把请求发出去之后才在某处报错。
-let sandboxHitCount = 0;
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
+const sbx = await startFakeSandbox({ token: "k", setEnv: false });
+after(() => sbx.stop());
+const sandboxBase = sbx.url;
+/** 执行服务收到过多少个请求：证明某些失败在发请求之前就短路了 */
+const sandboxHits = () => sbx.requests.length;
+/** 最近一次 run_skill_script 用的 executionId：技能包写进沙箱的 .skill-runs/<executionId>/ */
+const lastExecutionId = () => {
+  const w = [...sbx.requests].reverse().find((r) => r.path === "/env/fs" && r.body.op === "write" && String(r.body.path).includes("/.skill-runs/"));
+  return w ? /\/\.skill-runs\/([^/]+)\//.exec(String(w.body.path))?.[1] : undefined;
+};
 
-before(async () => {
-  sandboxFixture = createServer(async (req, res) => {
-    sandboxHitCount++;
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    lastSandboxBody = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    lastSandboxAuth = req.headers.authorization as string | undefined;
-    if (sandboxMode === "fail") {
-      res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "隔离执行服务内部错误（fixture 强制）" }));
-      return;
-    }
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({ output: "脚本执行完成：" + lastSandboxBody.path }),
-    );
-  });
-  await new Promise<void>((r) => sandboxFixture.listen(0, "127.0.0.1", r));
-  sandboxBase = "http://127.0.0.1:" + (sandboxFixture.address() as any).port;
-});
-
-after(async () => {
-  await new Promise<void>((r) => sandboxFixture.close(() => r()));
-});
-
+/** 平台执行服务（服务端 env）：url 为空 = 平台没开通 */
 async function setWorkspaceSandbox(url: string, key?: string) {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: url }) });
-  await updateRows("workspaces", { id: workspaceId }, { secret: key ? encrypt(key) : null });
+  if (url) process.env.CF_SANDBOX_URL = url;
+  else delete process.env.CF_SANDBOX_URL;
+  if (key) process.env.CF_SANDBOX_TOKEN = key;
+  else delete process.env.CF_SANDBOX_TOKEN;
 }
 
 /** run_skill_script 的技能权限校验（checkSkill）要求 agent.skillIds 真的包含这个
@@ -2035,7 +2015,7 @@ async function makeScriptAgent(overrides: Partial<AgentConfig> = {}) {
   return await makeAgent({ skillIds: [scriptSkillFixture.id], ...overrides });
 }
 
-test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", async () => {
+test("compileTools 在平台没开通执行服务时不产出 run_skill_script", async () => {
   await setWorkspaceSandbox("");
   const tc: ToolContext = {
     ...baseToolContext,
@@ -2047,7 +2027,7 @@ test("compileTools 在未配置 sandboxUrl 时不产出 run_skill_script", async
   );
 });
 
-test("compileTools 配置了 sandboxUrl 但没有技能绑定时不产出 run_skill_script", async () => {
+test("compileTools 开通了执行服务但没有技能绑定时不产出 run_skill_script", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const tc: ToolContext = { ...baseToolContext, skills: [] };
   assert.equal(
@@ -2122,7 +2102,7 @@ test("run_skill_script 拒绝执行 scripts/ 之外的路径", async () => {
 
 // 缺口 4（Task 10 审查发现，见 task-13-brief.md）：run_skill_script 里
 // `skillFile(toolContext.ctx, s.id, params.path)` 这行是纯粹的存在性预检——它先于
-// checkSkill()、也先于真正打包文件/发起 safeFetch 调用；删掉它之后没有任何测试会
+// checkSkill()、也先于打开沙箱、写入技能包；删掉它之后没有任何测试会
 // 失败，因为此前没有一条测试用过不存在的脚本路径。这里显式验证：路径不存在时，
 // 既要报中文错误，也不能真的向隔离执行服务发出请求（不能先发请求、服务端 404 之后
 // 才报错——那是完全不同的失败模式，且会把不受信任的文件内容之外的东西发出去）。
@@ -2136,7 +2116,7 @@ test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
   const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
-  const hitsBefore = sandboxHitCount;
+  const hitsBefore = sandboxHits();
   await assert.rejects(
     () =>
       tool.execute(
@@ -2154,42 +2134,13 @@ test("run_skill_script 对不存在的脚本路径报错，且不向隔离执行
     /技能文件不存在/,
   );
   assert.equal(
-    sandboxHitCount,
+    sandboxHits(),
     hitsBefore,
-    "文件不存在时不应向隔离执行服务发请求",
+    "文件不存在时不应向执行服务发请求",
   );
 });
 
-test("隔离执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 状态码", async () => {
-  await setWorkspaceSandbox(sandboxBase, "k");
-  sandboxMode = "fail";
-  const agent = await makeScriptAgent();
-  const tc: ToolContext = {
-    ...baseToolContext,
-    agentId: agent.id,
-    skills: [scriptSkillFixture],
-    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
-  };
-  const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
-  try {
-    await assert.rejects(
-      () =>
-        tool.execute(
-          "tc-rss-http500",
-          { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
-          () => {},
-          tc,
-          invocationStub,
-          chordContext,
-        ),
-      /隔离执行服务返回 HTTP 500/,
-    );
-  } finally {
-    sandboxMode = "ok";
-  }
-});
-
-test("workspace 配置在运行期间发生漂移（settings 或 secret 改变）时拒绝执行", async () => {
+test("执行服务返回非 2xx 时报错，报错文案带上真实 HTTP 状态码", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
   const tc: ToolContext = {
@@ -2198,31 +2149,25 @@ test("workspace 配置在运行期间发生漂移（settings 或 secret 改变�
     skills: [scriptSkillFixture],
     activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
   };
-  // compileTools 在这里捕获"运行开始时"的 workspace 快照。
   const tool = (await compileTools(tc)).find((t) => t.name === "run_skill_script")!;
-  // 漂移：运行期间 workspace 的 sandboxUrl 被改掉了。
-  await setWorkspaceSandbox(sandboxBase + "/changed", "k");
-  try {
-    await assert.rejects(
-      () =>
-        tool.execute(
-          "tc-rss-drift",
-          { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
-          () => {},
-          tc,
-          invocationStub,
-          chordContext,
-        ),
-      /执行服务配置已变更，请重新运行/,
-    );
-  } finally {
-    await setWorkspaceSandbox(sandboxBase, "k");
-  }
+  sbx.failNextOpen = 500;
+  await assert.rejects(
+    () =>
+      tool.execute(
+        "tc-rss-http500",
+        { name: scriptSkillFixture.name, path: "scripts/run.sh", arguments: [] },
+        () => {},
+        tc,
+        invocationStub,
+        chordContext,
+      ),
+    /执行服务打开沙箱失败（HTTP 500）/,
+  );
 });
 
-test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未加白名单的私有地址会被拦截", async () => {
+test("run_skill_script 发往执行服务的请求经过 safeFetch：未加白名单的私有地址会被拦截", async () => {
   // 这条测试专门针对"是否真的用了 safeFetch"这一约束：文件顶部的
-  // PRIVATE_INTEGRATION_HOSTS 只放行了 127.0.0.1，这里故意把 sandboxUrl 指向另一个
+  // PRIVATE_INTEGRATION_HOSTS 只放行了 127.0.0.1，这里故意把执行服务地址指向另一个
   // 私有地址（10.x），safeFetch 的 validateUrl 应当在真正发起连接之前就拒绝它。如果
   // 有人把 safeFetch 换成裸的全局 fetch，这条测试会变成请求真的发出去（对
   // 10.42.42.42 大概率是连接失败或挂起，而不是这句中文错误），从而失败或超时。
@@ -2253,9 +2198,8 @@ test("run_skill_script 发往隔离执行服务的请求经过 safeFetch：未�
   }
 });
 
-test("run_skill_script 正常执行：打包全部技能文件、携带解密后的密钥，返回隔离服务结果", async () => {
-  await setWorkspaceSandbox(sandboxBase, "sandbox-secret-key");
-  sandboxMode = "ok";
+test("run_skill_script 正常执行：技能包全部文件写进本会话沙箱的一次性目录、带平台 Token，返回脚本输出", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
   const agent = await makeScriptAgent();
   const tc: ToolContext = {
     ...baseToolContext,
@@ -2269,6 +2213,7 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
     path: "scripts/run.sh",
     arguments: ["--flag", "value"],
   };
+  const before = sbx.requests.length;
   const result = await tool.execute(
     "tc-rss-ok",
     params,
@@ -2277,24 +2222,14 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
     invocationStub,
     chordContext,
   );
-  assert.match(JSON.stringify(result), /脚本执行完成/);
-
-  assert.equal(lastSandboxBody.skill, scriptSkillFixture.name);
-  assert.equal(lastSandboxBody.path, "scripts/run.sh");
-  assert.deepEqual(lastSandboxBody.args, ["--flag", "value"]);
-  assert.equal(
-    lastSandboxBody.files.length,
-    scriptSkillFixture.data.files.length,
-    "应打包技能的全部文件，不只是被执行的那一个",
-  );
-  const scriptFile = lastSandboxBody.files.find(
-    (f: any) => f.path === "scripts/run.sh",
-  );
-  assert.equal(
-    Buffer.from(scriptFile.base64, "base64").toString("utf8"),
-    "#!/bin/sh\necho hello\n",
-  );
-  assert.equal(lastSandboxAuth, "Bearer sandbox-secret-key");
+  assert.match(JSON.stringify(result), /hello/);
+  assert.match(JSON.stringify(result), /"exitCode\\": 0/);
+  const sent = sbx.requests.slice(before);
+  const writes = sent.filter((r) => r.path === "/env/fs" && r.body.op === "write").map((r) => String(r.body.path));
+  assert.equal(writes.length, scriptSkillFixture.data.files.length, "应写入技能的全部文件，不只是被执行的那一个");
+  const exec = sent.find((r) => r.path === "/env/exec")!;
+  assert.match(exec.body.command, /'bash' 'scripts\/run\.sh' '--flag' 'value'/);
+  assert.deepEqual(exec.body.env, { SKILL_NAME: scriptSkillFixture.name });
 
   // executionId 必须与 approval.ts 的 computeActionId 用同一公式、同一个
   // operationId 算出来的值完全一致——见 tools.ts 里 run_skill_script 的注释。
@@ -2304,7 +2239,7 @@ test("run_skill_script 正常执行：打包全部技能文件、携带解密后
     "run_skill_script",
     params,
   );
-  assert.equal(lastSandboxBody.executionId, expectedId);
+  assert.equal(lastExecutionId(), expectedId.replace(/[^A-Za-z0-9_-]/g, "_"));
 });
 
 // ---- 真实 harness 驱动路径：run_skill_script 真的被模型调用一次 ----
@@ -2389,8 +2324,7 @@ after(async () => {
 });
 
 test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError，executionId 与 actions 表落库一致", async () => {
-  await setWorkspaceSandbox(sandboxBase, "sandbox-secret-key-2");
-  sandboxMode = "ok";
+  await setWorkspaceSandbox(sandboxBase, "k");
 
   realProviderCounter++;
   const provider = await addResource(
@@ -2511,11 +2445,11 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   );
   assert.match(
     JSON.stringify(toolFinished!.data.result),
-    /脚本执行完成/,
-    "工具结果应包含隔离执行服务返回的真实内容",
+    /hello/,
+    "工具结果应包含脚本在沙箱里的真实输出",
   );
 
-  // executionId 一致性：隔离执行服务收到的 executionId，必须与 before_tool 审批
+  // executionId 一致性：沙箱里一次性目录用的 executionId，必须与 before_tool 审批
   // 钩子真正落库的 actions.id 完全一致——这是本任务最重要的一条断言，直接证明
   // execute() 内部用 invocation.operationId 重算的 actionId 与钩子当初算的是
   // 同一个值，而不是本文件单方面的假设。
@@ -2537,9 +2471,9 @@ test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调
   assert.equal(actionRow.status, "completed");
   assert.equal(actionRow.decidedBy, "auto");
   assert.equal(
-    lastSandboxBody.executionId,
-    actionRow.id,
-    "隔离执行服务收到的 executionId 必须与审批钩子落库的 actionId 完全一致",
+    lastExecutionId(),
+    actionRow.id.replace(/[^A-Za-z0-9_-]/g, "_"),
+    "沙箱里用的 executionId 必须与审批钩子落库的 actionId 完全一致",
   );
 });
 
@@ -2588,7 +2522,7 @@ test("run_skill_script 在真实 harness 里调用不存在的脚本：直接是
   const harness = await createHarness(ctx, agent, sessionId, tools, async (name) => await toolNeedsApproval(tc, name), tc);
   const lane = await harness.lane("main", chordContext);
   const stop = await subscribeLaneEvents(lane, ctx, runId);
-  const hitsBefore = sandboxHitCount;
+  const hitsBefore = sandboxHits();
   rssScriptPath = "scripts/nope.py";
   try {
     assert.ok((await lane.accept({ kind: "prompt", operationId: runId, prompt: "执行脚本" }, chordContext)).ok);
@@ -2603,7 +2537,7 @@ test("run_skill_script 在真实 harness 里调用不存在的脚本：直接是
   assert.match(JSON.stringify(finished?.data.result), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
   assert.deepEqual(await actionsOfRun(runId), [], "不应落确认记录（确认之前就拦下了）");
   assert.equal((await eventsOfRun(runId)).filter((e) => e.type === "approval_required").length, 0);
-  assert.equal(sandboxHitCount, hitsBefore);
+  assert.equal(sandboxHits(), hitsBefore);
 });
 
 // ---- Task 11：compileAllTools / MCP 动态工具编译 ----

@@ -17,10 +17,10 @@ const { handleApi } = await import("../server/api.ts");
 const server: Server = createServer((req, res) => void handleApi(req, res));
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = "http://127.0.0.1:" + (server.address() as any).port;
-const { addResource, resource, now, encrypt, sha } = await import("../server/store");
+const { addResource, resource, now, sha } = await import("../server/store");
 const { compileTools } = await import("../server/engine/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox, withoutPlatformSandbox } = await import("./helpers/fake-sandbox");
 const { readStoredBytes } = await import("../server/engine/assets");
 const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/engine/cloudflare-publish");
 const { projectRootOf } = await import("../server/engine/apps/project");
@@ -30,11 +30,9 @@ import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
 import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
-const backend = fakeE2bBackend();
-_setE2bBackendForTests(() => backend);
+const sbx = await startFakeSandbox();
 after(async () => {
-  _setE2bBackendForTests(undefined);
-  await _resetE2bPoolsForTests();
+  await sbx.stop();
   server.closeAllConnections();
   server.close();
   await platform.close();
@@ -52,12 +50,17 @@ const cfg = { accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-apps
 
 async function configure(o: { publish?: boolean; sandbox?: boolean } = {}) {
   const settings: Record<string, unknown> = { publish: { enabled: o.publish !== false } };
-  if (o.sandbox !== false) settings.sandboxMode = "e2b";
+  // 执行服务是平台级的（服务端 env）：sandbox:false = 平台没开通
+  if (o.sandbox === false) withoutPlatformSandbox();
+  else {
+    process.env.CF_SANDBOX_URL = sbx.url;
+    process.env.CF_SANDBOX_TOKEN = sbx.token;
+  }
   const { repo } = await import("../server/db/data-source.ts");
   const { Workspaces } = await import("../server/db/entities.ts");
   const row = await repo(Workspaces).findOneByOrFail({ id: ws });
   const keep = JSON.parse(row.settings || "{}");
-  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ ...(keep.appBuilder ? { appBuilder: keep.appBuilder } : {}), ...settings }), secret: o.sandbox !== false ? encrypt("e2b-key") : null });
+  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ ...(keep.appBuilder ? { appBuilder: keep.appBuilder } : {}), ...settings }) });
 }
 await configure();
 
@@ -302,9 +305,6 @@ test("创建入口：描述起步 → 自动建应用构建助手（只建一个
   assert.equal(builder.name, "应用构建助手");
   assert.equal(builder.data.status, "ready");
   assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId);
-  // 改执行服务设置不能丢掉构建助手的记录（否则下次又建一个）
-  assert.equal((await call(OWNER, "/settings", "PATCH", { sandboxMode: "e2b" })).status, 200);
-  assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId, "改设置后仍是同一个构建助手");
   await waitIdle(a.body.sessionId);
   await waitIdle(b.body.sessionId);
   const detail = await call(EDITOR, `/sessions/${a.body.sessionId}`);

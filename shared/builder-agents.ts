@@ -31,10 +31,3 @@ export function builderAgentIdsOf(settings: BuilderSettings | string | null | un
   }
   return out;
 }
-
-/** 改工作空间设置时要原样保留的构建助手记录（丢了下次会再建一个） */
-export function keepBuilderSettings(prev: BuilderSettings): BuilderSettings {
-  const out: BuilderSettings = {};
-  for (const k of BUILDER_SETTING_KEYS) if (prev?.[k]) out[k] = prev[k];
-  return out;
-}

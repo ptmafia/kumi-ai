@@ -1,16 +1,12 @@
 /**
  * Phase 9：开启 sandboxTools 的 Agent 拿到 harness 内置 bash / read / write / edit 工具，
  * 技能包同步进沙箱并由 loadSkills 加载（server/engine/sandbox.ts + tools.ts）。
- * 沙箱后端是 sandbox/local-executor（进程内起）。
+ * 沙箱后端是平台执行服务的测试替身（tests/helpers/fake-sandbox.ts，进程内起，协议与 sandbox/cloudflare-executor 一致）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { Server } from "node:http";
 import { zipSync, strToU8 } from "fflate";
-import { setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, updateRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow } from "./helpers/db.ts";
 
 await setupTestDb("sandbox-tools");
 after(async () => {
@@ -19,13 +15,12 @@ after(async () => {
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { addResource, encrypt, now } = await import("../server/store");
+const { addResource, now } = await import("../server/store");
 const { importSkill } = await import("../server/skills");
 const { compileTools, toolNeedsApproval, childToolContextFor } = await import("../server/engine/tools");
-const { prepareSandbox, sandboxSettingsFor, _setE2bBackendForTests, _resetE2bPoolsForTests } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox, platformSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { buildSystemPrompt } = await import("../server/runtime");
-const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -80,15 +75,16 @@ const sessionId = "session_sbx";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: sandboxAgent.id, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_sbx", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 
-const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-tools-"));
-const executor: Server = createLocalExecutor({ rootDir, authToken: "tok" });
-await new Promise<void>((r) => executor.listen(0, "127.0.0.1", r));
-const executorUrl = `http://127.0.0.1:${(executor.address() as { port: number }).port}/`;
-after(() => new Promise<void>((r) => executor.close(() => r())));
+const sbx = await startFakeSandbox({ token: "tok" });
+after(() => sbx.stop());
+const executorUrl = sbx.url;
 
+/** 平台执行服务（服务端 env）：url 为空 = 平台没开通 */
 async function setWorkspaceSandbox(url: string, key?: string) {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: url }) });
-  await updateRows("workspaces", { id: workspaceId }, { secret: key ? encrypt(key) : null });
+  if (url) process.env.CF_SANDBOX_URL = url;
+  else delete process.env.CF_SANDBOX_URL;
+  if (key) process.env.CF_SANDBOX_TOKEN = key;
+  else delete process.env.CF_SANDBOX_TOKEN;
 }
 const tcFor = (agentId: string): ToolContext => ({
   ctx,
@@ -136,7 +132,7 @@ test("K-08：Agent 打开「沙箱里的操作也要确认」（sandboxConfirm�
   assert.equal(await toolNeedsApproval(tc, "bash"), false, "按 Agent 最新配置判定");
 });
 
-test("compileTools：未开启 sandboxTools，或没配执行服务，都不产出内置工具", async () => {
+test("compileTools：未开启 sandboxTools，或平台没开通执行服务，都不产出内置工具", async () => {
   await setWorkspaceSandbox(executorUrl, "tok");
   const plain = (await compileTools(tcFor(plainAgent.id))).map((t) => t.name);
   assert.ok(!plain.some((n) => ["bash", "read", "write", "edit"].includes(n)));
@@ -147,8 +143,8 @@ test("compileTools：未开启 sandboxTools，或没配执行服务，都不产�
 
 test("prepareSandbox：打开沙箱、同步技能包、loadSkills 得到真实 filePath；系统提示词用真实位置", async () => {
   await setWorkspaceSandbox(executorUrl, "tok");
-  const settings = await sandboxSettingsFor(ctx);
-  assert.ok(settings && settings.mode === "external" && settings.url === executorUrl && settings.token === "tok");
+  const settings = platformSandbox();
+  assert.ok(settings && settings.url === executorUrl && settings.token === "tok");
   const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
   assert.ok("env" in setup, "应成功打开沙箱：" + JSON.stringify(setup));
   try {
@@ -183,7 +179,7 @@ test("内置工具在真实沙箱上执行：write → read 回读，bash 输出
     const b = await by("bash").execute("c3", { command: "echo from-bash; pwd" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
     const text = (b.content as any[]).map((c) => c.text ?? "").join("");
     assert.match(text, /from-bash/);
-    assert.match(text, /sbx/); // cwd 是 <root>/<workspaceId>/<sessionId>
+    assert.match(text, /^\/workspace$/m, "命令在沙箱工作目录 /workspace 里跑");
   } finally {
     await setup.env.close();
   }
@@ -223,96 +219,79 @@ test("终审 I4：委派给子 Agent 时，子工具上下文继承父运行打�
   }
 });
 
-// ---- 内置 E2B 模式 ----
-async function setWorkspaceE2b(apiKey = "e2b-key", template = "base") {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b", e2bTemplate: template }) });
-  await updateRows("workspaces", { id: workspaceId }, { secret: apiKey ? encrypt(apiKey) : null });
-}
+test("同一会话再准备一次复用同一个沙箱（按 workspaceId/sessionId）；技能在 /workspace/skills 下", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const before = sbx.roots.size;
+  const setup = await prepareSandbox(ctx, "session_reuse", [skill as any]);
+  assert.ok("env" in setup, JSON.stringify(setup));
+  assert.equal(setup.env.cwd, "/workspace");
+  assert.equal(setup.skills[0]?.filePath, "/workspace/skills/sbx-skill/SKILL.md");
+  const again = await prepareSandbox(ctx, "session_reuse", []);
+  assert.ok("env" in again);
+  assert.equal(sbx.roots.size, before + 1, "同一会话复用沙箱");
+  assert.ok(sbx.roots.has(`${workspaceId}/session_reuse`));
+});
 
-test("E2B 模式：sandboxSettingsFor 给出 mode=e2b + apiKey + template；prepareSandbox 用 e2b SDK 开沙箱并同步技能", async () => {
-  await setWorkspaceE2b("e2b-key", "my-template");
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+test("run_skill_script：直接在本会话的沙箱里跑脚本", async () => {
+  await setWorkspaceSandbox(executorUrl, "tok");
+  const tc = tcFor(sandboxAgent.id);
+  const tools = await compileTools(tc);
+  const names = tools.map((t) => t.name);
+  for (const n of ["bash", "read", "write", "edit", "run_skill_script"]) assert.ok(names.includes(n), `缺少 ${n}：${names.join(",")}`);
+  tc.activated.set(skill.id, "loaded");
+  const r = await tools.find((t) => t.name === "run_skill_script")!.execute("c1", { name: "sbx-skill", path: "scripts/run.sh", arguments: ["甲 乙"] }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+  const text = (r.content as any[]).map((c) => c.text ?? "").join("");
+  assert.match(text, /from-skill/, text);
+  assert.match(text, /"exitCode": 0/);
+  assert.ok(sbx.roots.has(`${workspaceId}/${sessionId}`), "用的是本会话的沙箱");
+});
+
+test("平台执行服务：地址 / Token / 预览域名来自服务端 env；没配齐（缺 Token、地址不是 http(s)）就是没开通", async () => {
+  const saved = { ...process.env };
   try {
-    const settings = await sandboxSettingsFor(ctx);
-    assert.deepEqual(settings, { mode: "e2b", apiKey: "e2b-key", template: "my-template" });
-    const setup = await prepareSandbox(ctx, sessionId, [skill as any]);
-    assert.ok("env" in setup, JSON.stringify(setup));
-    assert.equal(setup.env.cwd, "/home/user");
-    assert.equal(setup.skills[0]?.filePath, "/home/user/skills/sbx-skill/SKILL.md");
-    assert.equal(backend.created.length, 1);
-    // 同一会话再准备一次：复用同一个沙箱
-    const again = await prepareSandbox(ctx, sessionId, []);
-    assert.ok("env" in again);
-    assert.equal(backend.created.length, 1, "同一会话复用沙箱");
-    await setup.env.close();
+    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.com/", CF_SANDBOX_TOKEN: "cf-token", CF_SANDBOX_PREVIEW_DOMAIN: "Preview.Example.com" });
+    assert.deepEqual(platformSandbox(), { url: "https://sbx.example.com/", token: "cf-token", previewDomain: "preview.example.com" });
+    delete process.env.CF_SANDBOX_TOKEN;
+    assert.equal(platformSandbox(), undefined);
+    Object.assign(process.env, { CF_SANDBOX_URL: "sbx.example.com", CF_SANDBOX_TOKEN: "cf-token" });
+    assert.equal(platformSandbox(), undefined);
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
 });
 
-test("E2B 模式：没有执行服务 URL 也编译出 bash/read/write/edit 与 run_skill_script；run_skill_script 直接在沙箱里跑脚本", async () => {
-  await setWorkspaceE2b();
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+test("凭据核查：沙箱里拿不到平台与租户的凭据——执行服务收到的命令、环境变量、文件里都没有平台 Token、模型平台 Key 与集成密钥", async () => {
+  const PLATFORM_SECRETS = { CF_API_TOKEN: "cf-api-token-SECRET-1234", KUMI_MODEL_KEY_DEEPSEEK: "sk-platform-SECRET-5678", STRIPE_SECRET_KEY: "sk_live_SECRET_9012" };
+  const saved = { ...process.env };
+  Object.assign(process.env, PLATFORM_SECRETS);
+  await setWorkspaceSandbox(executorUrl, "tok");
+  // 工作空间里存一把集成 / 模型密钥（加密在库里）
+  await addResource(ctx, "provider", "模型连接", { protocol: "openai", baseUrl: "https://api.example.com/v1", model: "m" } as any, "sk-tenant-SECRET-3456");
+  await insertRow("sessions", { id: "session_creds", workspaceId, agentId: sandboxAgent.id, name: "s", createdAt: now(), updatedAt: now() });
+  sbx.requests.length = 0;
   try {
     const tc = tcFor(sandboxAgent.id);
+    const setup = await prepareSandbox(ctx, "session_creds", [skill as any]);
+    assert.ok("env" in setup, JSON.stringify(setup));
+    tc.env = setup.env;
+    tc.sessionId = "session_creds";
     const tools = await compileTools(tc);
-    const names = tools.map((t) => t.name);
-    for (const n of ["bash", "read", "write", "edit", "run_skill_script"]) assert.ok(names.includes(n), `缺少 ${n}：${names.join(",")}`);
+    const bash = await tools.find((t) => t.name === "bash")!.execute("c1", { command: "env" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
     tc.activated.set(skill.id, "loaded");
-    const r = await tools.find((t) => t.name === "run_skill_script")!.execute("c1", { name: "sbx-skill", path: "scripts/run.sh", arguments: ["甲 乙"] }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
-    const text = (r.content as any[]).map((c) => c.text ?? "").join("");
-    assert.match(text, /from-skill/, text);
-    assert.match(text, /"exitCode": 0/);
-    assert.equal(backend.created.length, 1, "run_skill_script 用的是本会话的 E2B 沙箱");
+    await tools.find((t) => t.name === "run_skill_script")!.execute("c2", { name: "sbx-skill", path: "scripts/run.sh", arguments: [] }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
+    const envOut = (bash.content as any[]).map((c) => c.text ?? "").join("");
+    const sent = JSON.stringify(sbx.requests);
+    for (const v of [...Object.values(PLATFORM_SECRETS), "sk-tenant-SECRET-3456", "tok"]) {
+      assert.ok(!sent.includes(v), `发给执行服务的请求正文里不该有 ${v}`);
+      assert.ok(!envOut.includes(v), `沙箱里的环境变量不该有 ${v}`);
+    }
+    // Kumi 发给执行服务的 env 只有空对象（bash）与 SKILL_NAME（run_skill_script）
+    const envs = sbx.requests.filter((r) => r.path === "/env/exec").map((r) => r.body.env ?? {});
+    for (const e of envs) assert.ok(Object.keys(e).every((k) => k === "SKILL_NAME"), JSON.stringify(e));
+    // 写进沙箱的文件只有技能包
+    const written = sbx.requests.filter((r) => r.path === "/env/fs" && r.body.op === "write").map((r) => r.body.path);
+    assert.ok(written.length > 0 && written.every((p: string) => p.includes("/skills/sbx-skill/") || p.includes("/.skill-runs/")), written.join(","));
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
-  }
-});
-
-test("E2B 模式：没填 API Key 时视为未配置执行服务（不编译沙箱工具）", async () => {
-  await setWorkspaceE2b("");
-  assert.equal(await sandboxSettingsFor(ctx), undefined);
-  const names = (await compileTools(tcFor(sandboxAgent.id))).map((t) => t.name);
-  assert.ok(!names.includes("bash") && !names.includes("run_skill_script"));
-});
-
-test("Cloudflare 模式（平台内置）：桥接 Worker 地址 / Token / 预览域名来自服务端 env，工作空间只选模式；平台没配时视为未配置，工作空间里存的旧地址与密钥不再使用", async () => {
-  const { parseSandboxSettings } = await import("../server/engine/sandbox");
-  const saved = { ...process.env };
-  try {
-    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.workers.dev/", CF_SANDBOX_TOKEN: "cf-token", CF_SANDBOX_PREVIEW_DOMAIN: "Preview.Example.com" });
-    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://old.example.com/" }), "old-secret"), {
-      mode: "external",
-      provider: "cloudflare",
-      url: "https://sbx.example.workers.dev/",
-      token: "cf-token",
-      previewDomain: "preview.example.com",
-    });
-    delete process.env.CF_SANDBOX_TOKEN;
-    assert.equal(parseSandboxSettings(JSON.stringify({ sandboxMode: "cloudflare", sandboxUrl: "https://old.example.com/" }), "old-secret"), undefined);
-  } finally {
-    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
-  }
-});
-
-test("K-22：平台配置了 Cloudflare 执行服务时，没设置过执行服务的工作空间默认用它（开箱即用）；自带 E2B / 自建照常优先", async () => {
-  const { parseSandboxSettings } = await import("../server/engine/sandbox");
-  const saved = { ...process.env };
-  try {
-    Object.assign(process.env, { CF_SANDBOX_URL: "https://sbx.example.workers.dev/", CF_SANDBOX_TOKEN: "cf-token" });
-    const hosted = { mode: "external", provider: "cloudflare", url: "https://sbx.example.workers.dev/", token: "cf-token" };
-    assert.deepEqual(parseSandboxSettings("{}", undefined), hosted, "新工作空间");
-    assert.deepEqual(parseSandboxSettings(null, undefined), hosted);
-    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "" }), undefined), hosted, "选过自建但没填地址：同样回落到平台托管");
-    assert.deepEqual(parseSandboxSettings(JSON.stringify({ sandboxMode: "external", sandboxUrl: "https://mine.example.com/" }), "tok"), { mode: "external", url: "https://mine.example.com/", token: "tok" });
-    assert.equal((parseSandboxSettings(JSON.stringify({ sandboxMode: "e2b" }), "e2b-key") as any).mode, "e2b");
-    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN"]) delete process.env[k];
-    assert.equal(parseSandboxSettings("{}", undefined), undefined, "平台没配置时仍是未配置");
-  } finally {
-    for (const k of ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+    for (const k of Object.keys(PLATFORM_SECRETS)) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
 });

@@ -10,7 +10,6 @@ after(async () => {
   await platform.close();
   await teardownTestDb();
 });
-const { encrypt } = await import("../server/store");
 const { BUILTIN_SKILLS, APP_CREATOR_NAME, SKILL_CREATOR_NAME, builtinSkillsFor, builtinSkillAllowed } = await import("../server/engine/builtin-skills");
 const { parseSkill, saveSkillFiles, RESERVED_SKILL_NAMES } = await import("../server/skills");
 const { parseManifest } = await import("../server/engine/apps/manifest");
@@ -20,7 +19,12 @@ const workspaceId = "ws_app_creator";
 const { ctx } = await seedWorkspace({ workspaceId, userId: "u_ac", name: "App Creator" });
 // 交互卡片的内置技能另有用例（下面「交互卡片开着时…」），这里关掉它们，只看 app-creator / skill-creator
 const cfg = (o: Partial<AgentConfig>) => ({ skillIds: [], skillCreator: false, sandboxTools: false, interactiveUi: false, ...o }) as AgentConfig;
-const setWorkspace = (settings: object) => updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify(settings), secret: encrypt("e2b-key") });
+/** 工作空间设置（应用发布开关）+ 平台开没开通执行服务（sandbox:false = 没开通；执行服务在服务端 env） */
+const setWorkspace = ({ sandbox = true, ...settings }: { sandbox?: boolean; publish?: { enabled: boolean } }) => {
+  if (sandbox) Object.assign(process.env, { CF_SANDBOX_URL: "https://sandbox.example.com/", CF_SANDBOX_TOKEN: "t" });
+  else delete process.env.CF_SANDBOX_URL;
+  return updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify(settings) });
+};
 
 test("SKILL.md 合规；模板齐全：SDK、类型、manifest（能通过发布校验）、相对路径构建", () => {
   const files = BUILTIN_SKILLS[APP_CREATOR_NAME];
@@ -41,13 +45,13 @@ test("内置技能名都是保留名：用户 / Agent 不能新建或覆盖 app-
 });
 
 test("只有「能做应用（含沙箱）+ 执行环境 + 平台与空间都开了应用发布」时才提供 app-creator；只开沙箱不再带；skill-creator 照旧按开关", async () => {
-  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
+  await setWorkspace({ publish: { enabled: true } });
   const names = async (c: AgentConfig) => (await builtinSkillsFor(ctx, c)).map((s) => s.name).sort();
   assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true })), [APP_CREATOR_NAME]);
   assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true, skillCreator: true })), [APP_CREATOR_NAME, SKILL_CREATOR_NAME]);
   assert.deepEqual(await names(cfg({ sandboxTools: true })), [], "只开沙箱（能运行代码）不带 app-creator");
   assert.deepEqual(await names(cfg({ sandboxTools: false, appCreator: true })), [], "没有沙箱的能做应用不算（保存时也会夹成关）");
-  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: false } });
+  await setWorkspace({ publish: { enabled: false } });
   assert.deepEqual(await names(cfg({ sandboxTools: true, appCreator: true })), []);
 });
 
@@ -67,7 +71,7 @@ test("交互卡片开着时（默认）带上五个内置技能，关掉就没�
 });
 
 test("builtinSkillAllowed：app-creator 在可用时允许 load_skill，不可用时拒绝", async () => {
-  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
+  await setWorkspace({ publish: { enabled: true } });
   const [skill] = await builtinSkillsFor(ctx, cfg({ sandboxTools: true, appCreator: true }));
   assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true, appCreator: true }), skill), true);
   assert.equal(await builtinSkillAllowed(ctx, cfg({ sandboxTools: true }), skill), false);
@@ -78,9 +82,9 @@ test("服务端 builtinNamesFor 与前端用的 shared/builtin-skills.ts 对同�
   const shared = await import("../shared/builtin-skills.ts");
   const { workspaceData } = await import("../server/api.ts");
   const settingsCases = [
-    { sandboxMode: "e2b", publish: { enabled: true } },
-    { sandboxMode: "e2b", publish: { enabled: false } },
-    { sandboxMode: "external", sandboxUrl: "", publish: { enabled: true } },
+    { publish: { enabled: true } },
+    { publish: { enabled: false } },
+    { sandbox: false, publish: { enabled: true } },
   ];
   const flagCases = [
     {},
@@ -109,7 +113,7 @@ test("斜杠命令运行内置技能：没绑定在 skillIds 里的 app-creator 
   const { updateResource } = await import("../server/store");
   const { createSession } = await import("../server/engine/sessions");
   const { runWithHarness } = await import("../server/engine/wiring");
-  await setWorkspace({ sandboxMode: "e2b", publish: { enabled: true } });
+  await setWorkspace({ publish: { enabled: true } });
   const agentId = await addAgent(ctx, "做应用");
   const { resource } = await import("../server/store");
   const agent = await resource(ctx, agentId, "agent");

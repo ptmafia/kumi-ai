@@ -17,7 +17,6 @@
 // 字符；这里不截断、保持 JSON 形状、只替换字符串叶子、不原地修改输入（输入常常是
 // 模型那一侧正在用的内存消息对象）。
 import { repo, outsideTx, afterTx } from "./db/data-source.ts";
-import { Workspaces } from "./db/entities.ts";
 
 export const REDACTED = "[已隐藏]";
 /** 已知密钥参与精确替换的最短长度：更短的值（"json"、"true"）替换了只会误伤。 */
@@ -262,7 +261,7 @@ function pushEnvelopeStrings(raw: string, out: string[]) {
 /**
  * 一个工作区里应用自己知道的全部密钥明文：资源密钥（provider API Key、HTTP 工具
  * bearer、MCP bearer；OAuth 连接存的是 JSON，取 access/refresh token 与 client
- * secret；系统集成的全空间与每个人凭据信封里的密钥字段）、工作区沙箱密钥、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
+ * secret；系统集成的全空间与每个人凭据信封里的密钥字段）、工具与 MCP 资源 data.headers 里名字像凭据的 header 值。
  * 异步数据库访问——不要在 tx() 体内调用。
  */
 export async function collectWorkspaceSecrets(workspaceId: string): Promise<string[]> {
@@ -273,10 +272,6 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   // 资产里的配置与密钥（server/assets/secrets.ts：模型连接、工具、MCP、系统集成）
   const { configRowsOf, integrationCredentialSecrets } = await import("./assets/secrets.ts");
   const rows = await configRowsOf(workspaceId);
-  const ws = await repo(Workspaces).findOne({
-    where: { id: workspaceId },
-    select: { id: true, secret: true },
-  });
   const decrypted = (v: string | null | undefined) => {
     if (!v) return "";
     try {
@@ -317,8 +312,6 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
   }
   // Kumi 模型的平台 Key（计费 B1，KUMI_MODEL_KEY_*）：同上，所有工作空间共用、只该出现在服务端
   for (const [k, v] of Object.entries(process.env)) if (k.startsWith("KUMI_MODEL_KEY_") && String(v ?? "").trim()) out.push(String(v).trim());
-  const sandbox = decrypted(ws?.secret);
-  if (sandbox) out.push(sandbox);
   return [...new Set(out.filter((s) => s.length >= MIN_SECRET_LENGTH))];
 }
 
@@ -326,7 +319,7 @@ export async function collectWorkspaceSecrets(workspaceId: string): Promise<stri
 //
 // 失效策略：显式失效 + 60 秒 TTL 兜底。
 // - 显式失效点：store.ts 的 addResource / updateResource（含回滚、autoApprove 更新）、
-//   工作区沙箱密钥写入（api.ts 设置接口）、oauth.ts 的 patchAuth（token 刷新、客户端
+//   oauth.ts 的 patchAuth（token 刷新、客户端
 //   注册、授权完成都走它）。失效时保留旧脱敏函数继续用，同时在事务上下文之外
 //   （outsideTx）后台重载；重载完成前的几毫秒里新密钥只靠模式兜底。
 // - 资源删除不是失效点：删掉的密钥多留在清单里只会多遮，不会漏遮；下次重载（TTL）

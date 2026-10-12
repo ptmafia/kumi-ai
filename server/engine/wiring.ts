@@ -19,7 +19,6 @@
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
-import { E2B_IDLE_MS } from "./e2b-env";
 import { fireRunFinished } from "./run-hooks";
 import {
   BACKGROUND_CONTEXT,
@@ -73,7 +72,7 @@ import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
 import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
-import { mergeSkillLists, prepareSandbox, sandboxSettingsFor } from "./sandbox";
+import { mergeSkillLists, platformSandbox, prepareSandbox } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor, isBuiltinSkill } from "./builtin-skills";
 import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
@@ -788,8 +787,6 @@ function automationCapped(a: Resource<AgentConfig>): Resource<AgentConfig> {
  * emit() 内部异常），因此单独包了一层 try/catch，出错时只 console.error，不让
  * 异常带着这个函数的 Promise 一起 reject（见该段落自己的注释）。
  */
-/** 运行期间沙箱续期的间隔：空闲回收时长的一半，最多 5 分钟 */
-const SANDBOX_KEEPALIVE_MS = Math.max(15_000, Math.min(E2B_IDLE_MS / 2, 5 * 60_000));
 
 async function driveKumiRun(
   ctx: Context,
@@ -924,12 +921,6 @@ async function driveKumiRun(
     }, ms);
   };
   armTimeout(runTimeoutMs);
-  // 长任务（默认上限 6 小时）里沙箱不能因为一段时间没调命令就被执行服务回收：运行期间定时续期（E2B 的 keepAlive；
-  // 自建执行服务与 Cloudflare 没有续期接口，见 docs/LAUNCH-CHECKLIST.md「长任务与沙箱寿命」）。等你回答时也续，文件还在。
-  const sandboxKeepalive = setInterval(() => {
-    if (tc.env?.keepAlive) void tc.env.keepAlive(E2B_IDLE_MS).catch(() => undefined);
-  }, SANDBOX_KEEPALIVE_MS);
-  sandboxKeepalive.unref?.();
   // 硬看门狗：中止只是信号——工具不理会中止（外部命令、没接信号的请求）时 drive 会一直等。
   // 超过上限再宽限 RUN_WATCHDOG_GRACE_MS 还没落定，就强制落定，释放会话锁与并发槽位。
   let watchdogTimer!: ReturnType<typeof setTimeout>;
@@ -996,14 +987,14 @@ async function driveKumiRun(
         request = { ...rest, uploads: await claimUploads(ctx, sessionId, uploadIds) };
       }
       // Phase 9：开启沙箱工具的 Agent 打开这个会话的沙箱、同步技能包并 loadSkills，再把会话附件同步进 /home/user/uploads
-      // （沙箱可能已被回收重建）。这一串放在后台做，不阻塞这一轮开始（冷启动的 E2B 要十几秒）：
+      // （沙箱可能已被回收重建）。这一串放在后台做，不阻塞这一轮开始（冷启动的容器要十几秒）：
       //   - 只等一小会儿（SANDBOX_PREP_WAIT_MS）：热沙箱来得及，系统提示词照旧用沙箱里技能的真实路径；
       //     来不及就先开始，技能按 load_skill 方式读，附件说明写明首次用沙箱工具时放好；
       //   - 沙箱工具（及 preview_app 等）执行前等它完成（tc.sandboxReady）；
       //   - 打不开不让运行失败：工具照样编译，调用时返回 isError；用户在会话里看到一条提示。
       let sandboxPlanned = false;
       let lazySandbox = false;
-      if (cfg.sandboxTools === true && !tc.ontologyEval && (await sandboxSettingsFor(ctx))) {
+      if (cfg.sandboxTools === true && !tc.ontologyEval && platformSandbox()) {
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
         const ready = (async () => {
@@ -1397,7 +1388,6 @@ async function driveKumiRun(
     } finally {
       clearTimeout(timeoutTimer);
       clearTimeout(watchdogTimer);
-      clearInterval(sandboxKeepalive);
       clearApprovalWait(runId);
       if (stopCommandPoll) await stopCommandPoll().catch(() => undefined);
       if (unsubscribe) unsubscribe();

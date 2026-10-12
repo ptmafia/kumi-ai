@@ -423,7 +423,7 @@ test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏
   assert.ok(parentNextTurn!.includes(TOOL_SECRET), "call_agent 返回给父 Agent 的文本是原文");
 });
 
-test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重载", async () => {
+test("密钥来源齐全，资源新建 / 更新后脱敏缓存重载", async () => {
   const { collectWorkspaceSecrets, workspaceRedactor, liveRedactor } = await import("../server/redact.ts");
   const { encrypt } = await import("../server/store.ts");
   const { setAssetSecret } = await import("./helpers/db.ts");
@@ -451,8 +451,6 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
       }),
     ),
   );
-  const settings = await request("/settings", "PATCH", { sandboxUrl: "", sandboxKey: "sandbox-key-DDDDDDDD" });
-  assert.equal(settings.status, 200, settings.text);
   // 平台内置 Cloudflare 的凭据在服务端 env：每个工作空间的展示路径都要遮
   process.env.CF_API_TOKEN = "platform-cf-token-EEEEEEEE";
   process.env.CF_SANDBOX_TOKEN = "platform-sandbox-token-FFFFFFFF";
@@ -467,26 +465,25 @@ test("密钥来源齐全，资源更新 / 沙箱密钥写入后脱敏缓存重�
     "oauth-access-token-AAAA",
     "oauth-refresh-token-BBBB",
     "oauth-client-secret-CCCC",
-    "sandbox-key-DDDDDDDD",
   ])
     assert.ok(secrets.includes(want), `应收集到 ${want}`);
   assert.ok(!secrets.includes("cid"), "短值与非密钥字段不收集");
   for (const plain of ["tenant-literal-header-value", "application/json", "2026-09-28T08:00:00Z"])
     assert.ok(!secrets.includes(plain), `名字不像凭据的 header 值（${plain}）不收集`);
 
-  // 缓存：沙箱密钥换新值，失效后后台重载，"活"脱敏函数随之生效
+  // 缓存：新建一个带密钥的模型连接，失效后后台重载，"活"脱敏函数随之生效
   const hide = await workspaceRedactor(workspace);
-  assert.equal(hide("k=sandbox-key-DDDDDDDD"), "k=" + REDACTED);
-  assert.equal(hide("k=sandbox-key-EEEEEEEE"), "k=sandbox-key-EEEEEEEE");
-  const changed = await request("/settings", "PATCH", { sandboxUrl: "", sandboxKey: "sandbox-key-EEEEEEEE" });
-  assert.equal(changed.status, 200, changed.text);
+  assert.equal(hide("k=fixture-provider-key-123"), "k=" + REDACTED);
+  assert.equal(hide("k=provider-key-EEEEEEEE"), "k=provider-key-EEEEEEEE");
+  const changed = await resource("provider", "Redact New Provider", { protocol: "openai", baseUrl: remote + "/v1", model: "m" }, "provider-key-EEEEEEEE");
+  assert.ok(changed.id);
   let ok = false;
   for (let n = 0; n < 100 && !ok; n++) {
-    ok = liveRedactor(workspace)("k=sandbox-key-EEEEEEEE") === "k=" + REDACTED;
+    ok = liveRedactor(workspace)("k=provider-key-EEEEEEEE") === "k=" + REDACTED;
     if (!ok) await new Promise((r) => setTimeout(r, 10));
   }
-  assert.ok(ok, "写入新沙箱密钥后，已拿到的脱敏函数应认识新值");
-  assert.equal(hide("k=sandbox-key-EEEEEEEE"), "k=" + REDACTED, "先前拿到的函数也是活的");
+  assert.ok(ok, "新建带密钥的资源后，已拿到的脱敏函数应认识新值");
+  assert.equal(hide("k=provider-key-EEEEEEEE"), "k=" + REDACTED, "先前拿到的函数也是活的");
 
   // 资源更新（updateResource）同样触发重载：header 字面值换掉
   const put = await request("/resources/" + mcp.id, "PUT", {

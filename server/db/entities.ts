@@ -103,7 +103,7 @@ const bigintToNumber = {
 
 export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
-export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
+export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string };
 /** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1 */
 export type MembershipRow = { workspaceId: string; userId: string; role: string; ruleMail?: number };
 /** 资产主表（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.1）：所有类型共用，权限只看这一张 */
@@ -446,7 +446,6 @@ export type StoreListingRow = {
   updatedAt: number;
 };
 export type AppTokenRow = { tokenHash: string; workspaceId: string; userId: string; appRef: string; scopes: string; readOnly: boolean; expiresAt: number; createdAt: number };
-export type SessionSandboxRow = { sessionId: string; workspaceId: string; provider: string; sandboxId: string; template: string; updatedAt: number };
 /** 会话的引用范围（用户在会话里 @ 的资产，server/engine/references.ts）：name / kind 是加入时的快照（资产被删或无权后仍能显示） */
 export type SessionReferenceRow = { sessionId: string; assetId: string; workspaceId: string; kind: string; name: string; addedBy: string; createdAt: number };
 export type SessionUiContextRow = { sessionId: string; viewId: string; workspaceId: string; userId: string; viewKind: string; source: string; label: string; content: string; updatedAt: number };
@@ -535,7 +534,6 @@ export let SessionCommits: EntitySchema<SessionCommitRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
-export let SessionSandboxes: EntitySchema<SessionSandboxRow>;
 export let SessionReferences: EntitySchema<SessionReferenceRow>;
 export let SessionUiContext: EntitySchema<SessionUiContextRow>;
 export let McpUiResources: EntitySchema<McpUiResourceRow>;
@@ -617,7 +615,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       name: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
       settings: text({ nullable: false, default: "{}" }),
-      secret: text({ nullable: true }),
     },
   });
 
@@ -1738,20 +1735,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_app_tokens_expires", columns: ["expiresAt"] }],
   });
 
-  // 会话的内置 E2B 沙箱 id：跨实例 / 跨重启重连同一个沙箱（迁移 1758000015000）
-  SessionSandboxes = new EntitySchema<SessionSandboxRow>({
-    name: "session_sandboxes",
-    columns: {
-      sessionId: key({ primary: true }),
-      workspaceId: key({ nullable: false }),
-      provider: key({ nullable: false }),
-      sandboxId: key({ nullable: false }),
-      template: key({ nullable: false }),
-      updatedAt: ms({ nullable: false }),
-    },
-    indices: [{ name: "idx_session_sandboxes_ws", columns: ["workspaceId"] }],
-  });
-
   // 会话的引用范围（迁移 1758000028000）
   SessionReferences = new EntitySchema<SessionReferenceRow>({
     name: "session_references",
@@ -2054,7 +2037,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

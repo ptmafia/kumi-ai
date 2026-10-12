@@ -27,7 +27,7 @@ test("initDb 幂等，重复调用返回同一实例", async () => {
 
 test("Repository 立即写入，不需要 flush", async () => {
   await repo(Workspaces).insert({
-    id: "ws_a", name: "A", createdAt: Date.now(), settings: "{}", secret: null,
+    id: "ws_a", name: "A", createdAt: Date.now(), settings: "{}",
   });
   assert.ok(await repo(Workspaces).findOneBy({ id: "ws_a" }));
 });
@@ -35,7 +35,7 @@ test("Repository 立即写入，不需要 flush", async () => {
 test("tx 成功时提交", async () => {
   await tx(async (m) => {
     await m.getRepository(Workspaces).insert({
-      id: "ws_ok", name: "OK", createdAt: Date.now(), settings: "{}", secret: null,
+      id: "ws_ok", name: "OK", createdAt: Date.now(), settings: "{}",
     });
   });
   assert.ok(await repo(Workspaces).findOneBy({ id: "ws_ok" }));
@@ -45,7 +45,7 @@ test("tx 抛错时整体回滚", async () => {
   await assert.rejects(
     tx(async (m) => {
       await m.getRepository(Workspaces).insert({
-        id: "ws_bad", name: "BAD", createdAt: Date.now(), settings: "{}", secret: null,
+        id: "ws_bad", name: "BAD", createdAt: Date.now(), settings: "{}",
       });
       throw new Error("boom");
     }),
@@ -82,9 +82,9 @@ async function violation(p: Promise<unknown>): Promise<unknown> {
 }
 
 test("isUniqueViolation：主键冲突也算唯一冲突", async () => {
-  await repo(Workspaces).insert({ id: "ws_pk", name: "PK", createdAt: Date.now(), settings: "{}", secret: null });
+  await repo(Workspaces).insert({ id: "ws_pk", name: "PK", createdAt: Date.now(), settings: "{}" });
   const e = await violation(repo(Workspaces).insert({
-    id: "ws_pk", name: "PK2", createdAt: Date.now(), settings: "{}", secret: null,
+    id: "ws_pk", name: "PK2", createdAt: Date.now(), settings: "{}",
   }));
   assert.equal(isUniqueViolation(e), true);
 });

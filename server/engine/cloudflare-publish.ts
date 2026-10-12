@@ -151,7 +151,11 @@ async function cfCall<T>(path: string, init: { method: string; token: string; bo
       });
     } catch (e) {
       if (init.signal?.aborted) throw e;
-      if (attempt >= CF_NETWORK_RETRIES) throw Object.assign(new Error(`连接 Cloudflare API 失败：${(e as Error).message}`), { status: 502 });
+      if (attempt >= CF_NETWORK_RETRIES) {
+        // 用户看到的只说「发布服务」（不提供应商名），细节进服务端日志
+        console.warn(`[publish] 连接 Cloudflare API 失败：${(e as Error).message}`);
+        throw Object.assign(new Error(`连接发布服务失败：${(e as Error).message}`), { status: 502 });
+      }
       await sleep(backoff, init.signal);
       continue;
     }
@@ -166,7 +170,9 @@ async function cfCall<T>(path: string, init: { method: string; token: string; bo
   const json = (await r.json().catch(() => ({}))) as { success?: boolean; result?: T; errors?: { code: number; message: string }[] };
   if (!r.ok || json.success === false) {
     const msg = (json.errors ?? []).map((e) => `${e.code} ${e.message}`).join("；") || `HTTP ${r.status}`;
-    throw Object.assign(new Error(`Cloudflare API 调用失败（${init.method} ${path.replace(/\/accounts\/[^/]+/, "/accounts/…")}）：${msg}`), {
+    // 用户看到的只说「发布服务」与 HTTP 状态（不提供应商名与接口路径），细节进服务端日志
+    console.warn(`[publish] Cloudflare API 调用失败（${init.method} ${path.replace(/\/accounts\/[^/]+/, "/accounts/…")}）：${msg}`);
+    throw Object.assign(new Error(`发布服务调用失败（HTTP ${r.status}）`), {
       status: r.status === 401 || r.status === 403 ? 400 : 502,
       cfStatus: r.status,
     });
@@ -211,7 +217,7 @@ export async function publishStaticSite(
     const { body, contentType } = multipart(
       bucket.map((hash) => {
         const f = byHash.get(hash);
-        if (!f) throw new Error(`Cloudflare 要求上传未知的文件 ${hash}`);
+        if (!f) throw new Error(`发布服务要求上传未知的文件 ${hash}`);
         return { name: hash, filename: hash, type: mimeOfFile(f.path), data: Buffer.from(f.bytes).toString("base64") };
       }),
     );

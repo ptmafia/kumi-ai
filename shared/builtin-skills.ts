@@ -65,8 +65,9 @@ export function setBuiltinGroup<T extends BuiltinFlags>(cfg: T, id: BuiltinGroup
 }
 
 /** 工作空间还差什么（能做应用的条件）：先执行环境，再应用发布；都有时 null。源文案，显示时 t() */
-export function appWorkspaceGap(env: BuiltinEnv): { text: string; settings: "sandbox" | "publish" } | null {
-  if (!env.sandbox) return { text: BUILTIN_LOCK_TEXT.noSandbox, settings: "sandbox" };
+export function appWorkspaceGap(env: BuiltinEnv): { text: string; settings: "data" | "publish" } | null {
+  // 执行服务由平台统一提供（工作空间只读，状态在「数据与存储」里）：没开通时只有平台管理员能处理
+  if (!env.sandbox) return { text: BUILTIN_LOCK_TEXT.noSandbox, settings: "data" };
   if (!env.publish) return { text: BUILTIN_LOCK_TEXT.noPublish, settings: "publish" };
   return null;
 }
@@ -88,7 +89,7 @@ export const BUILTIN_LOCK_TEXT = {
   integrationCreator: msg("在 Agent 设置里开启「集成构建」后可用"),
   ontologyCreator: msg("在 Agent 设置里开启「本体构建」后可用"),
   interactiveUi: msg("在 Agent 设置里开启「交互卡片」后可用"),
-  noSandbox: msg("工作空间还没配置执行环境"),
+  noSandbox: msg("平台还没有开通执行服务"),
   noPublish: msg("工作空间还没开通应用发布"),
 } as const;
 export const BUILTIN_CANNOT_TEXT: Record<BuiltinGroupId, string> = {

@@ -5,18 +5,18 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows, findRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRows } from "./helpers/db.ts";
 
 await setupTestDb("skill-creator");
 after(async () => {
   await teardownTestDb();
 });
-const { addResource, resource, resources, now, encrypt } = await import("../server/store");
+const { addResource, resource, resources, now } = await import("../server/store");
 const { parseSkill } = await import("../server/skills");
 const { BUILTIN_SKILLS, ensureBuiltinSkill, SKILL_CREATOR_NAME } = await import("../server/engine/builtin-skills");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -133,10 +133,8 @@ test("create_skill：缺 SKILL.md、frontmatter 不合规、占用内置名、�
   await assert.rejects(run(create, tc, {}), /source_dir|files/);
 });
 
-test("E2B 沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(source_dir) 从沙箱目录打包（跳过隐藏文件与 __pycache__），新技能的脚本能用 run_skill_script 执行", async () => {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b", e2bTemplate: "base" }), secret: encrypt("e2b-test-key") });
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+test("沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(source_dir) 从沙箱目录打包（跳过隐藏文件与 __pycache__），新技能的脚本能用 run_skill_script 执行", async () => {
+  const sbx = await startFakeSandbox();
   try {
     const agent = await makeAgent({ sandboxTools: true });
     const tc = await tcFor(agent.id);
@@ -151,30 +149,28 @@ test("E2B 沙箱：skill-creator 的 init / validate 脚本可跑；create_skill
       assert.ok(r.ok, JSON.stringify(r));
       return { code: r.value.exitCode, out };
     };
-    const init = await sh("python3 /home/user/skills/skill-creator/scripts/init_skill.py csv-tool --path /home/user/work");
+    const init = await sh("python3 /workspace/skills/skill-creator/scripts/init_skill.py csv-tool --path /workspace/work");
     assert.equal(init.code, 0, init.out);
-    const tpl = await sh("python3 /home/user/skills/skill-creator/scripts/validate_skill.py /home/user/work/csv-tool");
+    const tpl = await sh("python3 /workspace/skills/skill-creator/scripts/validate_skill.py /workspace/work/csv-tool");
     assert.notEqual(tpl.code, 0, "刚初始化的模板含 TODO，校验应不通过：" + tpl.out);
-    await env.writeFile("/home/user/work/csv-tool/SKILL.md", SKILL_MD("csv-tool"), cc);
-    await env.writeFile("/home/user/work/csv-tool/scripts/summarize.py", SCRIPT, cc);
-    await env.writeFile("/home/user/work/csv-tool/scripts/__pycache__/x.pyc", "junk", cc);
-    await env.writeFile("/home/user/work/csv-tool/.DS_Store", "junk", cc);
-    await sh("rm -rf /home/user/work/csv-tool/assets /home/user/work/csv-tool/references /home/user/work/csv-tool/scripts/example.py");
-    const ok = await sh("python3 /home/user/skills/skill-creator/scripts/validate_skill.py /home/user/work/csv-tool");
+    await env.writeFile("/workspace/work/csv-tool/SKILL.md", SKILL_MD("csv-tool"), cc);
+    await env.writeFile("/workspace/work/csv-tool/scripts/summarize.py", SCRIPT, cc);
+    await env.writeFile("/workspace/work/csv-tool/scripts/__pycache__/x.pyc", "junk", cc);
+    await env.writeFile("/workspace/work/csv-tool/.DS_Store", "junk", cc);
+    await sh("rm -rf /workspace/work/csv-tool/assets /workspace/work/csv-tool/references /workspace/work/csv-tool/scripts/example.py");
+    const ok = await sh("python3 /workspace/skills/skill-creator/scripts/validate_skill.py /workspace/work/csv-tool");
     assert.equal(ok.code, 0, ok.out);
-    const created = JSON.parse(textOf(await run(await tool(tc, "create_skill"), tc, { source_dir: "/home/user/work/csv-tool" })));
+    const created = JSON.parse(textOf(await run(await tool(tc, "create_skill"), tc, { source_dir: "/workspace/work/csv-tool" })));
     assert.deepEqual(created.files.sort(), ["SKILL.md", "scripts/summarize.py"]);
     // 新技能同步到沙箱 skills 目录，并能执行脚本
-    const synced = await env.readTextFile("/home/user/skills/csv-tool/SKILL.md", cc);
+    const synced = await env.readTextFile("/workspace/skills/csv-tool/SKILL.md", cc);
     assert.ok(synced.ok, "新技能应同步进沙箱 skills 目录");
     await env.writeFile("/home/user/uploads/s.csv", "城市,销量\n上海,1\n北京,2\n", cc);
     tc.activated.set(created.skillId, "loaded");
     const ran = await run(await tool(tc, "run_skill_script"), tc, { name: "csv-tool", path: "scripts/summarize.py", arguments: ["/home/user/uploads/s.csv"] });
     assert.match(textOf(ran), /rows 2/, textOf(ran));
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
-    await updateRows("workspaces", { id: workspaceId }, { settings: "{}", secret: null });
+    await sbx.stop();
   }
 });
 

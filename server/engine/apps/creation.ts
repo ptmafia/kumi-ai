@@ -14,7 +14,7 @@ import type { AgentConfig } from "../../../shared/types.ts";
 import { platformPublishConfig } from "../cloudflare-platform";
 import { publishSettingsFor, type AppAssetData } from "../cloudflare-publish";
 import { switchOn } from "../../../shared/builtin-skills.ts";
-import { sandboxSettingsFor } from "../sandbox";
+import { platformSandbox } from "../sandbox";
 import { createSession } from "../sessions";
 import { runWithHarness } from "../wiring";
 import { registerBuild, type BuildMode } from "./builds";
@@ -56,7 +56,7 @@ export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
   if (ctx.role === "member") missing.push("member");
   if (!platformPublishConfig()) missing.push("publish_unavailable");
   else if (!(await publishSettingsFor(ctx))) missing.push("publish_disabled");
-  if (!(await sandboxSettingsFor(ctx))) missing.push("sandbox_missing");
+  if (!platformSandbox()) missing.push("sandbox_missing");
   // 能做应用的 Agent：开了「能做应用」（appCreator，一并开着沙箱；shared/builtin-skills.ts switchOn）
   const agents = (await resources(ctx, "agent")).filter((a) => canBuildApps(a.data as AgentConfig));
   const builderId = builderIdOf(await workspaceSettings(ctx.workspaceId));
@@ -135,7 +135,7 @@ const READINESS_MESSAGE: Record<CreateMissing, string> = {
   member: msg("你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。"),
   publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),
   publish_disabled: msg("应用发布还没开启：在「工作空间设置 → 应用发布」里打开"),
-  sandbox_missing: msg("还没有配置执行服务：在「工作空间设置 → 执行服务」里配置后，Agent 才能在执行环境里开发应用"),
+  sandbox_missing: msg("平台还没有开通执行服务，Agent 暂时不能开发应用，请联系平台管理员"),
 };
 
 /**

@@ -89,12 +89,12 @@ test("2 + 4. 不先 load_skill 直接 read_skill_file 读 kumi-cards / campaign-
   assert.deepEqual(loaded.sort(), ["campaign-brief", "kumi-cards"]);
 });
 
-test("2. app-creator 写明模板的真实位置（E2B /home/user/skills、Cloudflare /workspace/skills），不再只写 /home/user/skills", async () => {
+test("2. app-creator 写明模板的真实位置（沙箱工作目录下的 /workspace/skills），不再写 /home/user/skills", async () => {
   const { BUILTIN_SKILL_FILES } = await import("../server/engine/builtin-skills.generated.ts");
   const skill = BUILTIN_SKILL_FILES["app-creator"]["SKILL.md"];
   assert.match(skill, /\/workspace\/skills/);
   assert.match(skill, /TEMPLATE=\$\(ls -d "\$PWD\/skills\/app-creator\/templates\/vite-ts"/);
-  assert.doesNotMatch(skill, /cp -r \/home\/user\/skills\/app-creator/);
+  assert.doesNotMatch(skill, /\/home\/user\/skills/);
   assert.match(skill, /不用先 load_skill/);
   const tables = BUILTIN_SKILL_FILES["app-creator"]["references/tables.md"];
   assert.match(tables, /"unique": \[\["email", "session"\]\]/);

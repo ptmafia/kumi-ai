@@ -14,8 +14,8 @@ after(async () => {
   await teardownTestDb();
 });
 const { validateRunFiles, saveUploads, listUploads, readUpload, syncUploadsToEnv, attachmentsBlock, stripAttachmentsBlock, deleteSessionUploads, sanitizeFileName, FILE_MAX_COUNT } = await import("../server/engine/uploads");
-const { E2bSandboxPool } = await import("../server/engine/e2b-env");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { openSandboxEnv } = await import("../server/engine/sandbox-env");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 
@@ -91,9 +91,8 @@ test("syncUploadsToEnv：把会话的全部附件写进沙箱 uploads 目录，�
     { name: "a.txt", mimeType: "text/plain", data: b64("hello") },
     { name: "b.bin", mimeType: "application/octet-stream", data: b64(new Uint8Array([0, 1, 2, 255])) },
   ]);
-  const backend = fakeE2bBackend();
-  const pool = new E2bSandboxPool(backend, { template: "base", idleMs: 60_000 });
-  const env = await pool.acquire("ws/sess_d");
+  const sbx = await startFakeSandbox();
+  const env = await openSandboxEnv({ baseUrl: sbx.url, token: sbx.token, key: "ws/sess_d" });
   const r1 = await syncUploadsToEnv(env, ctx, "sess_d");
   assert.equal(r1.dir, "/home/user/uploads");
   assert.equal(r1.written, 2);
@@ -104,5 +103,5 @@ test("syncUploadsToEnv：把会话的全部附件写进沙箱 uploads 目录，�
   const r2 = await syncUploadsToEnv(env, ctx, "sess_d");
   assert.equal(r2.written, 0, "第二次全部跳过");
   assert.equal(saved.length, 2);
-  await pool.closeAll();
+  await sbx.stop();
 });

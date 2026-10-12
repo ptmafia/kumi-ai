@@ -1,14 +1,14 @@
-// 项目预览：让沙箱里的 Web 项目真正跑起来，通过 E2B 给端口分配的公网地址在页面里预览（像复杂 artifact 一样有运行环境）。
+// 项目预览：让沙箱里的 Web 项目真正跑起来，通过执行服务给端口分配的预览地址（/env/expose）在页面里预览（像复杂 artifact 一样有运行环境）。
 //
 //   - 会话里：Agent 自己在会话沙箱里起服务（bash 后台运行），再调 preview_app 拿预览地址（tools.ts）；
 //   - 资产库里：已保存的项目 zip 单开一个预览沙箱（sandbox.ts 的 openPreviewSandbox），解压、按 planPreview
 //     判断怎么跑（静态 / npm build 后静态 / npm start|dev）、后台启动、等端口就绪。启动是异步任务，前端轮询状态。
 //
-// 只有内置 E2B 有公网端口；自建执行服务模式下不提供预览。预览页面在 E2B 的独立域名上，与本站不同源。
+// 预览页面在执行服务的预览域名上（或桥接 Worker 的 /previews/ 路径），与本站不同源。
 import { BACKGROUND_CONTEXT, type Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { fail, resource, type Context } from "../store";
 import { readAssetFile } from "./assets";
-import { openPreviewSandbox, PREVIEW_IDLE_MS, type SandboxEnv } from "./sandbox";
+import { openPreviewSandbox, type SandboxEnv } from "./sandbox";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PreviewPlan =
@@ -107,7 +107,7 @@ export async function runPreviewPlan(
 ): Promise<string> {
   if (plan.kind === "none") throw new Error(plan.reason);
   const url = await env.exposePort?.(port, context);
-  if (!url) throw new Error("当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
+  if (!url) throw new Error("执行服务暂时拿不到这个端口的预览地址，请稍后重试");
   const serveStatic = async (sub: string) => {
     log(`启动静态服务：${sub}`);
     await startBackground(env, `python3 -m http.server ${port} --bind 0.0.0.0`, sub === "." ? dir : `${dir}/${sub}`, "/tmp/preview-server.log", context);
@@ -156,11 +156,10 @@ export function _resetPreviewsForTests() {
 const publicStatus = (j: Job | undefined): AssetPreviewStatus =>
   j ? { status: j.status, ...(j.url ? { url: j.url } : {}), ...(j.error ? { error: j.error } : {}), log: j.log ?? [], startedAt: j.startedAt } : { status: "idle" };
 
-/** 当前状态；顺便给预览沙箱续期（有人在看就别回收）。 */
+/** 当前状态（预览沙箱的空闲回收由执行服务负责）。 */
 export async function assetPreviewStatus(ctx: Context, assetId: string): Promise<AssetPreviewStatus> {
   await resource(ctx, assetId, "artifact");
   const j = jobs.get(jobKey(ctx, assetId));
-  if (j?.status === "ready") await j.env?.keepAlive?.(PREVIEW_IDLE_MS);
   return publicStatus(j);
 }
 

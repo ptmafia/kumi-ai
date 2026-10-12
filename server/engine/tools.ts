@@ -71,9 +71,8 @@ import { appToolPreview, integrationPreview } from "./cards/preview";
 import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
-import { createSandboxTools, openSandboxFor, parseSandboxSettings, runSkillScriptInEnv } from "./sandbox";
+import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
-import { E2B_EXEC_DEFAULT_TIMEOUT_MS } from "./e2b-env";
 import {
   emit,
   eventsFlushed,
@@ -249,14 +248,14 @@ export type ToolContext = {
   showCard?: boolean;
   /** ask_user 的可用性（on = 有人能回答；record = 评估里只记录；off = 没有这个工具）：说要提问却没调时的提醒只在 on 时补 */
   askUser?: "on" | "record" | "off";
-  /** Phase 9：这次运行打开的沙箱（自建执行服务或内置 E2B）；没开起来就是 undefined，内置工具会返回 isError。 */
+  /** Phase 9：这次运行打开的沙箱（平台执行服务）；没开起来就是 undefined，内置工具会返回 isError。 */
   env?: import("./sandbox").SandboxEnv;
   /**
    * 沙箱在后台打开（不阻塞这一轮开始）：打开、同步技能包与附件都完成后落定（失败也落定，env 仍为空）。
    * 用到 env 的工具先 await 它（sandboxEnvOf）。
    */
   sandboxReady?: Promise<void>;
-  /** 沙箱没打开的原因要原样告诉模型时（平台托管沙箱积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
+  /** 沙箱没打开的原因要原样告诉模型时（积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
   sandboxError?: string;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
   sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
@@ -2046,18 +2045,10 @@ export async function compileTools(
   // 里，用「隔离执行服务收到的 executionId」与「actions 表里 run_skill_script 那行
   // 的 id」两者比对，端到端验证过这条断言，不是只在本文件内部自证。
   //
-  // workspace 的 settings/secret 在 compileTools 被调用（即这次运行开始）时读取一次
-  // 并闭包捕获，execute() 内部重新查一遍做漂移检测——与 runtime.ts:1019-1022
-  // 在 executeRun() 顶层读一次 workspace、perform() 的 fn 内部重新查一遍完全对应
-  // （旧架构里 executeRun() 每次运行只调用一次，效果上就是「运行开始时的快照」）。
-  const workspaceRow = (await repo(Workspaces).findOne({
-    where: { id: tc.ctx.workspaceId },
-    select: { id: true, settings: true, secret: true },
-  })) as { settings: string; secret: string | null };
-  // 两种模式（server/engine/sandbox.ts）：external 自建执行服务 / e2b 内置。没配置就没有脚本执行与沙箱工具。
-  const sandboxSettings = parseSandboxSettings(workspaceRow.settings, decrypt(workspaceRow.secret) || undefined);
+  // 执行服务由平台统一提供（server/engine/sandbox.ts）：平台没开通就没有脚本执行与沙箱工具。
+  const sandboxOn = !!platformSandbox();
 
-  if (sandboxSettings && tc.skills.length) {
+  if (sandboxOn && tc.skills.length) {
     tc.labels.set("run_skill_script", "执行技能脚本");
     tc.approvalPolicy.set("run_skill_script", () => true);
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
@@ -2094,16 +2085,6 @@ export async function compileTools(
         await skillFile(toolContext.ctx, s.id, params.path);
         await checkSkill(toolContext, context, s.id);
 
-        const currentWorkspace = (await repo(Workspaces).findOne({
-          where: { id: toolContext.ctx.workspaceId },
-          select: { id: true, settings: true, secret: true },
-        })) as { settings: string; secret: string | null };
-        if (
-          currentWorkspace.settings !== workspaceRow.settings ||
-          currentWorkspace.secret !== workspaceRow.secret
-        )
-          fail(403, "执行服务配置已变更，请重新运行");
-
         const rawFiles: { path: string; bytes: Buffer }[] = [];
         for (const f of s.data.files)
           rawFiles.push({ path: f.path, bytes: (await skillFile(toolContext.ctx, s.id, f.path)).bytes });
@@ -2113,40 +2094,15 @@ export async function compileTools(
           "run_skill_script",
           params,
         );
-        if (sandboxSettings.mode === "e2b") {
-          // 内置 E2B：直接在本会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）
-          const env = (await sandboxEnvOf(toolContext)) ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, sandboxSettings, context.abortSignal));
-          const r = await runSkillScriptInEnv(
-            env,
-            { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId },
-            context,
-          );
-          if (!toolContext.env) await env.close();
-          return textResult(r);
-        }
-        const files = rawFiles.map((f) => ({ path: f.path, base64: f.bytes.toString("base64") }));
-        const key = sandboxSettings.token;
-        const result = await safeFetch(sandboxSettings.url, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(key ? { Authorization: `Bearer ${key}` } : {}),
-          },
-          body: JSON.stringify({
-            executionId,
-            skill: s.name,
-            path: params.path,
-            args: params.arguments,
-            files,
-            // 与沙箱 exec 统一的命令超时（秒）；HTTP 等待再留 30s 余量，而不是 safeFetch 默认的 60s
-            timeout: E2B_EXEC_DEFAULT_TIMEOUT_MS / 1000,
-          }),
-          signal: context.abortSignal,
-          timeoutMs: E2B_EXEC_DEFAULT_TIMEOUT_MS + 30_000,
-        });
-        if (!result.ok)
-          throw new Error(`隔离执行服务返回 HTTP ${result.status}`);
-        return textResult(await readLimited(result, 120000));
+        // 在本会话的沙箱里跑（有沙箱工具时复用运行已打开的那一个）
+        const env = (await sandboxEnvOf(toolContext)) ?? (await openSandboxFor(toolContext.ctx, toolContext.sessionId, context.abortSignal));
+        const r = await runSkillScriptInEnv(
+          env,
+          { skill: s.name, files: rawFiles, scriptPath: params.path, args: params.arguments, executionId },
+          context,
+        );
+        if (!toolContext.env) await env.close();
+        return textResult(r);
       },
     };
     tools.push(runSkillScript);
@@ -2429,13 +2385,13 @@ export async function compileTools(
     tools.push(testIntegration);
   }
 
-  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxOn) {
     tools.push(...createSandboxTools(tc));
   }
 
-  // 项目预览：Agent 在会话沙箱里起好 Web 服务后，preview_app 等端口就绪、给出 E2B 的公网预览地址，
-  // 会话里出现预览卡片。只有内置 E2B 有公网端口。不执行任何命令（起服务走 bash，那里有确认），不需要审批。
-  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings) {
+  // 项目预览：Agent 在会话沙箱里起好 Web 服务后，preview_app 等端口就绪、给出执行服务的预览地址（/env/expose），
+  // 会话里出现预览卡片。不执行任何命令（起服务走 bash，那里有确认），不需要审批。
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxOn) {
     tc.labels.set("preview_app", "预览应用");
     tc.approvalPolicy.set("preview_app", () => false);
     markIdempotent(tc, "preview_app", true);
@@ -2457,7 +2413,7 @@ export async function compileTools(
         const ready = await waitForHttp(env, params.port, params.wait_seconds ?? 30, context);
         if (!ready) fail(400, "沙箱里端口 {port} 上没有服务在监听（等了 {seconds} 秒）。请确认服务已在后台启动、绑定 0.0.0.0，必要时看日志排查。", { port: params.port, seconds: params.wait_seconds ?? 30 });
         const base = await env.exposePort(params.port, context);
-        if (!base) fail(400, "当前执行服务不支持端口预览（需要 E2B，或实现了 /env/expose 的 Cloudflare / 自建执行服务）");
+        if (!base) fail(400, "执行服务暂时拿不到这个端口的预览地址，请稍后重试");
         const url = base!.replace(/\/?$/, "/") + String(params.path ?? "").replace(/^\/+/, "");
         const blocked = await hostBlockedHint(env, params.port, url, context);
         if (blocked) fail(400, blocked);
@@ -2472,7 +2428,7 @@ export async function compileTools(
   // 应用发布（Cloudflare Workers for Platforms）：沙箱里构建好的静态站点发布到工作空间配置的 dispatch namespace，
   // 得到可嵌入用户自家应用的地址，并记成一条 app 资产。对外发布，每次都需要确认。
   // 2026-10-09 起由「能做应用」（appCreator）决定，与内置技能 app-creator 同一个开关（shared/builtin-skills.ts）
-  const publishCfg = switchOn(memoryCfg as AgentConfig, "appCreator") && sandboxSettings ? await publishSettingsFor(tc.ctx) : undefined;
+  const publishCfg = switchOn(memoryCfg as AgentConfig, "appCreator") && sandboxOn ? await publishSettingsFor(tc.ctx) : undefined;
   if (publishCfg) {
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);
@@ -2492,7 +2448,7 @@ export async function compileTools(
       name: "publish_app",
       label: "发布应用",
       description:
-        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Kumi 应用：上线到 Cloudflare、记录到资产库、" +
+        "把沙箱里构建好的静态站点（根部有 index.html，例如 Vite / React 项目的 dist 目录）发布成 Kumi 应用：上线到 Kumi 托管的地址、记录到资产库、" +
         "为用户安装并固定到侧边栏的「应用」里（appUrl 是 Kumi 里打开它的地址）。项目根目录的 kumi-app.json 是应用的 manifest（名称、Agent 插槽、权限，见 app-creator 技能）。" +
         "需要构建的项目先在沙箱里 npm run build。同名再次发布即更新版本；改已有应用（open_app_project 恢复的）时传 appId 发布新版本。" +
         "发布时会同时保存项目源码（项目根目录 = kumi-app.json 所在目录，或 dist / build / out 的上一级，跳过 node_modules），之后可以在任何会话里用 open_app_project 恢复接着改。发布需要用户确认。",
@@ -2612,7 +2568,7 @@ export async function compileTools(
 
   // 沙箱产出进资产库：写好的项目、生成的 pdf / html / 图片 / 表格，用户在资产库预览和下载。
   // 与 create_artifact 同一个开关（artifactEnabled），只在有沙箱工具时编译。不需要审批（只写本工作空间的资产库）。
-  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxSettings && (memoryCfg as AgentConfig).artifactEnabled !== false) {
+  if ((memoryCfg as AgentConfig).sandboxTools === true && sandboxOn && (memoryCfg as AgentConfig).artifactEnabled !== false) {
     tc.labels.set("save_asset", "保存到资产库");
     tc.approvalPolicy.set("save_asset", () => false);
     markIdempotent(tc, "save_asset", false);

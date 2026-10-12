@@ -375,17 +375,13 @@ export type Bootstrap = {
   /** 每个 Agent 最近一次真实会话的活动时间（只数自己看得到的）：Agent 列表「最近使用」排序 */
   agentLastUsed: Record<string, number>;
   settings: {
-    /** 执行服务模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（API Key + 模板）；cloudflare = 平台内置的 Cloudflare 沙箱 */
-    sandboxMode: "external" | "e2b" | "cloudflare";
-    sandboxUrl: string;
-    e2bTemplate: string;
-    hasSandboxKey: boolean;
-    /** 执行服务配好没有（服务端 sandboxSettingsFor 的结果）：内置技能「应用构建」的条件（shared/builtin-skills.ts builtinEnvOf） */
-    sandboxReady?: boolean;
-    /** 应用发布（平台内置的 Cloudflare Workers for Platforms）：available = 服务端配好了；enabled = 本工作空间开启 */
+    /** 平台开通了执行服务没有（服务端 CF_SANDBOX_URL / CF_SANDBOX_TOKEN 配好；所有工作空间继承，工作空间不能改）：
+     * 设置里的只读状态，也是内置技能「应用构建」的条件（shared/builtin-skills.ts builtinEnvOf） */
+    sandboxReady: boolean;
+    /** 应用发布（平台托管）：available = 服务端配好了；enabled = 本工作空间开启 */
     publish: { available: boolean; enabled: boolean; urlTemplate: string };
-    /** 平台内置的 Cloudflare：sandbox = 能选 Cloudflare 沙箱；hosts = 预览窗口可信主机。凭据只在服务端 */
-    cloudflare: { sandbox: boolean; hosts: string[] };
+    /** 预览窗口可以嵌入的平台主机（执行服务的预览域名、发布地址的主机）。凭据只在服务端 */
+    platformHosts: string[];
     allowPrivateIntegrations: boolean;
     /** 分享设置（工作空间所有者在「设置 · 分享」里改）：是否允许公开链接 */
     sharing?: { publicLinks?: boolean };

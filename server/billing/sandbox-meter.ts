@@ -1,6 +1,6 @@
-// 平台托管沙箱的分钟计量（计划 B6；设计 1.3「1 积分 / 分钟（容器醒着的分钟，向上取整）」、4.2 第 3 条）。
+// 沙箱的分钟计量（计划 B6；设计 1.3「1 积分 / 分钟（容器醒着的分钟，向上取整）」、4.2 第 3 条）。
 //
-// 只登记平台托管（Cloudflare 桥接 Worker）的沙箱句柄；自带 E2B / 自建执行服务不经过这里。server/engine/sandbox.ts 打开句柄后
+// 执行服务只有平台托管一种（sandbox/cloudflare-executor 桥接 Worker），所有沙箱句柄都登记在这里。server/engine/sandbox.ts 打开句柄后
 // 交给 track()，拿回一个代理：句柄上的每次调用都算一次操作，close() 时记最后一段。
 //
 // 醒着怎么算（对齐执行服务：sandbox/cloudflare-executor 的容器无操作 10 分钟休眠）：

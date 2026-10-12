@@ -117,13 +117,19 @@ test("成员请所有者完成设置：所有者收到站内通知（点开去�
 });
 
 test("K-38：编辑者做应用遇到前置条件不满足，可以通知所有者（同一机制：setup_request，点开去设置）；未读时不重复", async () => {
+  // 平台没开通执行服务、也没开通应用发布：都只有平台管理员能处理，不打扰所有者
+  delete process.env.CF_SANDBOX_URL;
+  assert.equal((await call(ALICE, "/apps/create/setup-request", "POST", {})).status, 400);
+  // 平台开通了应用发布、工作空间没打开：所有者能开，通知他
+  Object.assign(process.env, { CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "tok", CF_PUBLISH_NAMESPACE: "ns", CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/" });
   const r = await call(ALICE, "/apps/create/setup-request", "POST", {});
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((await call(ALICE, "/apps/create/setup-request", "POST", {})).status, 200);
   const list = (await call(OWNER, "/notifications")).body.items.filter((n: any) => n.kind === "setup_request" && n.data.topic === "apps");
   assert.equal(list.length, 1);
   assert.equal(list[0].assetId, null);
-  assert.ok(Array.isArray(list[0].data.missing));
+  assert.deepEqual(list[0].data.missing, ["publish_disabled"]);
+  assert.equal(list[0].data.settings, "publish");
   assert.equal((await call(OWNER, "/apps/create/setup-request", "POST", {})).status, 400);
   assert.equal((await call(VIEWER, "/apps/create/setup-request", "POST", {})).status, 403, "查看者本来就不能做应用");
 });

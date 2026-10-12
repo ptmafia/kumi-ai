@@ -1,5 +1,5 @@
 /**
- * 本地开发用执行服务（sandbox/local-executor/server.mjs）的 /env/* 有状态协议（spec Phase 9）。
+ * 本地开发 / 走查用的执行服务替身（sandbox/local-executor/server.mjs）的 /env/* 协议（spec Phase 9）。
  * 直接在进程内起服务（listen 127.0.0.1:0），走真实 HTTP。
  */
 import test from "node:test";
@@ -105,19 +105,10 @@ test("/env/exec：超时返回 ok:false + timeout；输出超限时 truncated=tr
   assert.ok(big.body.value.stdout.length <= 1000);
 });
 
-test("/env：鉴权失败 401；未知 envId 404；旧的 POST / 协议继续可用（返回 exitCode/stdout/stderr）", async () => {
+test("/env：鉴权失败 401；未知 envId 404；不再有旧的无状态 POST / 协议", async () => {
   assert.equal((await call("/env/open", { key: "k" }, "")).status, 401);
   assert.equal((await call("/env/exec", { envId: "nope", command: "true" })).status, 404);
-  const legacy = await call("/", {
-    executionId: "act_1",
-    skill: "demo",
-    path: "scripts/run.sh",
-    args: ["a b"],
-    files: [{ path: "scripts/run.sh", base64: Buffer.from('echo "arg=$1"').toString("base64") }],
-  });
-  assert.equal(legacy.status, 200);
-  assert.equal(legacy.body.exitCode, 0);
-  assert.equal(legacy.body.stdout.trim(), "arg=a b");
+  assert.equal((await call("/", { executionId: "act_1", skill: "demo", path: "scripts/run.sh", args: [], files: [] })).status, 404);
 });
 
 test("/env/expose：返回沙箱端口的预览地址（本地开发实现是 http://127.0.0.1:<port>/）；端口非法 400", async () => {

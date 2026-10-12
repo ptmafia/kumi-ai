@@ -7,19 +7,18 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, updateRows, eventsOfRun } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, eventsOfRun } from "./helpers/db.ts";
 
 await setupTestDb("attachments");
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 process.env.SANDBOX_PREP_WAIT_MS = "150";
 
-const { id, now, addResource, updateResource, encrypt } = await import("../server/store");
+const { id, now, addResource, updateResource } = await import("../server/store");
 const { saveUpload, claimUploads, deletePendingUpload, listUploads, syncUploadsToEnv, attachmentsBlock } = await import("../server/engine/uploads");
 const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests } = await import("../server/engine/sandbox");
-const { E2bSandboxPool } = await import("../server/engine/e2b-env");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { openSandboxEnv } = await import("../server/engine/sandbox-env");
+const { startFakeSandbox, withoutPlatformSandbox } = await import("./helpers/fake-sandbox");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -29,20 +28,19 @@ await seedWorkspace({ workspaceId, userId: "u_att", name: "Attachments" });
 const ctx: Context = { workspaceId, userId: "u_att", role: "owner" };
 const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
-/** 慢沙箱：create 等到 open() 才返回，模拟 E2B 冷启动 */
+/** 慢沙箱：/env/open 等到 open() 才返回，模拟容器冷启动 */
 let gate: { promise: Promise<void>; open: () => void } = makeGate();
 function makeGate() {
   let open = () => {};
   const promise = new Promise<void>((r) => (open = r));
   return { promise, open };
 }
-const fast = fakeE2bBackend();
-const slow = { ...fast, async create(t: string, o: any) { await gate.promise; return fast.create(t, o); } };
-_setE2bBackendForTests(() => slow as any);
+const sbx = await startFakeSandbox();
+// 平台执行服务只在「运行不等沙箱」那条用例里开着
+withoutPlatformSandbox();
 after(async () => {
   gate.open();
-  _setE2bBackendForTests(undefined);
-  await _resetE2bPoolsForTests();
+  await sbx.stop();
   await teardownTestDb();
 });
 
@@ -51,8 +49,7 @@ test("saveUpload：单个附件先存为待发送；待发送的不同步进沙�
   const b = await saveUpload(ctx, "sess_pre", { name: "图.png", mimeType: "image/png", bytes: Buffer.from(PNG_1PX, "base64") });
   assert.equal(a.pending, true);
   assert.equal((await listUploads(ctx, "sess_pre")).length, 2);
-  const pool = new E2bSandboxPool(fast, { template: "base", idleMs: 60_000 });
-  const env = await pool.acquire("ws/sess_pre");
+  const env = await openSandboxEnv({ baseUrl: sbx.url, token: sbx.token, key: "ws/sess_pre" });
   assert.equal((await syncUploadsToEnv(env, ctx, "sess_pre")).written, 0, "待发送的附件不进沙箱");
   const claimed = await claimUploads(ctx, "sess_pre", [b.id]);
   assert.deepEqual(claimed.map((u) => u.id), [b.id]);
@@ -64,7 +61,6 @@ test("saveUpload：单个附件先存为待发送；待发送的不同步进沙�
   await assert.rejects(deletePendingUpload(ctx, "sess_pre", b.id), /附件/);
   await deletePendingUpload(ctx, "sess_pre", a.id);
   assert.deepEqual((await listUploads(ctx, "sess_pre")).map((u) => u.id), [b.id]);
-  await pool.closeAll();
 });
 
 test("attachmentsBlock：图片已直接发给模型时写明；沙箱按需打开时写明首次用沙箱工具时会放进该路径", async () => {
@@ -126,8 +122,10 @@ const until = async (cond: () => boolean, ms: number) => {
 };
 
 test("运行不等沙箱：沙箱冷启动时模型请求照常发出（图片作为图片内容），沙箱工具等沙箱就绪后读到附件", async () => {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b" }), secret: encrypt("e2b-key") });
+  process.env.CF_SANDBOX_URL = sbx.url;
+  process.env.CF_SANDBOX_TOKEN = sbx.token;
   gate = makeGate();
+  sbx.openGate = gate.promise;
   const chat = await startChat();
   try {
     const provider = await makeProvider(chat.base, true);
@@ -159,7 +157,8 @@ test("运行不等沙箱：沙箱冷启动时模型请求照常发出（图片�
   } finally {
     gate.open();
     await chat.close();
-    await updateRows("workspaces", { id: workspaceId }, { settings: "{}", secret: null });
+    sbx.openGate = undefined;
+    withoutPlatformSandbox();
   }
 });
 

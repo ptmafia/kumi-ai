@@ -5,8 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { builderAgentIdsOf, keepBuilderSettings } from "../shared/builder-agents.ts";
-import { destroySessionSandbox, effectiveSandboxMode, sandboxSettingsFor } from "./engine/sandbox";
+import { builderAgentIdsOf } from "../shared/builder-agents.ts";
+import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
 import { publishAsset, unpublishApp } from "./engine/cloudflare-publish";
@@ -18,7 +18,7 @@ import { platformAdminStatus } from "./platform-admin.ts";
 import { changeEmail, resendEmailVerification, sendEmailVerification, verifyEmailToken } from "./email-verify.ts";
 import { resolveAppToken } from "./engine/apps/tokens";
 import { createSession } from "./engine/sessions";
-import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
+import { platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
@@ -64,7 +64,6 @@ import {
   rollbackResource,
   ownRun,
   workspaces,
-  encrypt,
 
   transaction,
   type Context,
@@ -139,7 +138,7 @@ import { connectMcp } from "./mcp";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, publicBaseUrl, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders, safeFetch } from "./network";
-import { invalidateWorkspaceSecrets, workspaceRedactor } from "./redact";
+import { workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
 import { APPROVAL_MODES, effectiveApprovalMode } from "../shared/approval-mode.ts";
 
@@ -353,25 +352,20 @@ async function listConfigResources(ctx: Context) {
 export async function workspaceData(ctx: Context) {
   const w = (await repo(Workspaces).findOne({
     where: { id: ctx.workspaceId },
-    select: { id: true, settings: true, secret: true },
+    select: { id: true, settings: true },
   })) as any;
   // publish 里只取开关；previewDomain 是旧版工作空间自填的字段，平台内置后不再下发
   const { publish: storedPublish, previewDomain: _legacyPreviewDomain, ...stored } = JSON.parse(w.settings || "{}");
   const platformPublish = platformPublishConfig();
   return {
-    sandboxUrl: "",
-    e2bTemplate: "",
     ...stored,
-    // 没设置过执行服务、平台有托管的：显示为平台托管（K-22，与 parseSandboxSettings 的回落一致）
-    sandboxMode: effectiveSandboxMode(stored),
-    // 执行服务配好没有（与服务端 sandboxSettingsFor 同一判断）：内置技能「应用构建」的条件，前端按 shared/builtin-skills.ts 算
-    sandboxReady: !!(await sandboxSettingsFor(ctx)),
-    // 平台内置的 Cloudflare：只告诉前端能不能用与可信主机，凭据只在服务端 env
+    // 执行服务由平台统一提供（所有工作空间继承、只读）：开通没有。也是内置技能「应用构建」的条件，前端按 shared/builtin-skills.ts 算
+    sandboxReady: !!platformSandbox(),
+    // 平台托管的能力只告诉前端能不能用与可信主机，凭据只在服务端 env
     publish: { available: !!platformPublish, enabled: storedPublish?.enabled === true, urlTemplate: platformPublish?.urlTemplate ?? "" },
-    cloudflare: { sandbox: !!platformCloudflareSandbox(), hosts: platformTrustedHosts() },
+    platformHosts: platformTrustedHosts(),
     // 外部 MCP 界面（交互卡片 §5.7）：平台配了沙箱代理域名才能开
     mcpApps: { available: !!process.env.MCP_APPS_SANDBOX_DOMAIN?.trim() },
-    hasSandboxKey: !!w.secret,
     allowPrivateIntegrations: process.env.ALLOW_PRIVATE_INTEGRATIONS === "true",
     // 设置 · 数据与存储页的数据处理说明：用哪种数据库、运行明细保留多少天（server/engine/retention.ts）
     storage: { database: databaseKind(), retentionDays: Number(process.env.RETENTION_DAYS) || 90 },
@@ -814,51 +808,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await setDefaultProviderId(ctx.workspaceId, b.providerId);
       await audit(ctx, "settings.defaultModel", b.providerId ?? ctx.workspaceId, { providerId: b.providerId });
       return send(res, { defaultProviderId: b.providerId });
-    }
-    if (parts[0] === "settings" && !parts[1] && method === "PATCH") {
-      requireOwner(ctx);
-      // 执行服务三种模式：external = 自建执行服务（URL + Token）；e2b = 内置 E2B（只需 API Key + 可选模板）；
-      // cloudflare = 平台内置的 Cloudflare 沙箱（地址与 token 在服务端 env，工作空间只选模式）。
-      // 密钥列共用：external 下是 Bearer token，e2b 下是 E2B API Key。旧客户端不传 mode 按 external。
-      const body = parse(
-        z.object({
-          sandboxMode: z.enum(["external", "e2b", "cloudflare"]).default("external"),
-          sandboxUrl: z.string().max(2048).default(""),
-          e2bTemplate: z.string().trim().max(100).default(""),
-          sandboxKey: z.string().max(5000).optional(),
-        }),
-        await json(req, 10000),
-      );
-      if (body.sandboxMode === "cloudflare" && !platformCloudflareSandbox()) fail(400, "还没有开通 Cloudflare 沙箱，请联系平台管理员");
-      if (body.sandboxMode === "external" && body.sandboxUrl) await validateUrl(body.sandboxUrl);
-      const prevSettings = JSON.parse(((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } })) as { settings: string }).settings || "{}");
-      await repo(Workspaces).update(
-        { id: ctx.workspaceId },
-        {
-          settings: JSON.stringify({
-            ...(prevSettings.publish ? { publish: prevSettings.publish } : {}),
-            ...(prevSettings.sharing ? { sharing: prevSettings.sharing } : {}),
-            // 构建助手的记录（应用 server/engine/apps/creation.ts、集成 server/integrations/assistant.ts、本体 server/ontology/assistant.ts）：丢了下次会再建一个
-            ...keepBuilderSettings(prevSettings),
-            sandboxMode: body.sandboxMode,
-            sandboxUrl: body.sandboxMode === "external" ? body.sandboxUrl : "",
-            e2bTemplate: body.sandboxMode === "e2b" ? body.e2bTemplate : "",
-          }),
-        },
-      );
-      if (body.sandboxKey !== undefined)
-        await repo(Workspaces).update(
-          { id: ctx.workspaceId },
-          { secret: body.sandboxKey ? encrypt(body.sandboxKey) : null },
-        );
-      if (body.sandboxKey !== undefined) invalidateWorkspaceSecrets(ctx.workspaceId);
-      await audit(ctx, "settings.update", ctx.workspaceId, {
-        sandboxMode: body.sandboxMode,
-        sandboxUrl: body.sandboxUrl,
-        e2bTemplate: body.e2bTemplate,
-        keyChanged: body.sandboxKey !== undefined,
-      });
-      return send(res, (await workspaceData(ctx)));
     }
     if (parts[0] === "settings" && parts[1] === "publish" && method === "PATCH") {
       // 应用发布（平台内置的 Cloudflare Workers for Platforms）：工作空间只有开关，凭据在服务端 env

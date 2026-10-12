@@ -38,7 +38,7 @@ test("存量库里的行没有被迁移动过", sqliteOnly, async () => {
 
 test("存量库缺的表被补建出来", sqliteOnly, async () => {
   await repo(Workspaces).insert({
-    id: "ws_new", name: "N", createdAt: Date.now(), settings: "{}", secret: null,
+    id: "ws_new", name: "N", createdAt: Date.now(), settings: "{}",
   });
   assert.ok(await repo(Workspaces).findOneBy({ id: "ws_new" }));
 });

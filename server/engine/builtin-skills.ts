@@ -17,7 +17,7 @@ import { BUILTIN_SKILL_FILES } from "./builtin-skills.generated";
 import { saveSkillFiles } from "../skills";
 import { builtinNamesFor as sharedBuiltinNames, type BuiltinEnv } from "../../shared/builtin-skills.ts";
 import { resources, sha, type Context } from "../store";
-import { sandboxSettingsFor } from "./sandbox";
+import { platformSandbox } from "./sandbox";
 import { publishSettingsFor } from "./cloudflare-publish";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
@@ -71,7 +71,7 @@ type BuiltinFlags = Pick<AgentConfig, "skillCreator" | "sandboxTools"> & Partial
 
 /** 工作空间条件（执行环境、应用发布）。只有「能做应用」开着时才查——其余内置技能不看它。 */
 export async function builtinEnvFor(ctx: Context): Promise<BuiltinEnv> {
-  return { sandbox: !!(await sandboxSettingsFor(ctx)), publish: !!(await publishSettingsFor(ctx)) };
+  return { sandbox: !!platformSandbox(), publish: !!(await publishSettingsFor(ctx)) };
 }
 
 export async function builtinNamesFor(ctx: Context, cfg: BuiltinFlags): Promise<string[]> {

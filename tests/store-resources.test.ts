@@ -16,7 +16,7 @@ before(async () => {
     id: "u1", email: "u1@example.com", name: "u1", password: "x", createdAt: store.now(),
   });
   await repo(Workspaces).insert({
-    id: "ws1", name: "W", createdAt: store.now(), settings: "{}", secret: null,
+    id: "ws1", name: "W", createdAt: store.now(), settings: "{}",
   });
   await repo(Memberships).insert({ workspaceId: "ws1", userId: "u1", role: "owner" });
 });

@@ -37,7 +37,7 @@ const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
 const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
 const { closeAllHarnesses } = await import("./engine/registry");
-const { closeAllE2bSandboxes } = await import("./engine/sandbox");
+const { closeAllSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
 const { runHooksSettled } = await import("./engine/run-hooks");
 const { startPublicTunnel } = await import("./engine/public-tunnel");
@@ -270,7 +270,7 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   const streams = closeAllRunStreams();
   if (streams) log.info(`停机：通知 ${streams} 个事件流到其他实例续传`);
   await withTimeout(closeAllHarnesses(), 10_000, "关闭会话 harness");
-  await withTimeout(closeAllE2bSandboxes(), 10_000, "释放沙箱");
+  await withTimeout(closeAllSandboxes(), 10_000, "释放沙箱");
   // 运行结束钩子（自动评估、补写评审结论等）关库前跑完
   await withTimeout(runHooksSettled(), 5_000, "运行结束钩子");
   // 在途的定时任务关库前跑完；超时就中止并把认领放回，别的实例马上接手

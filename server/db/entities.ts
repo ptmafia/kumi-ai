@@ -1,96 +1,6 @@
 import { EntitySchema, type EntitySchemaColumnOptions } from "typeorm";
 import type { DbConfig } from "./config.ts";
 
-/** 这些列存放的 JSON / 正文会超过 mysql TEXT 的 64KB 上限，必须是 longtext（spec §4.3）。 */
-export const BIG_TEXT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
-  ["runs", "snapshot"],
-  ["messages", "data"],
-  ["messages", "content"],
-  ["events", "data"],
-  ["actions", "args"],
-  ["actions", "result"],
-  ["actions", "preview"],
-  ["actions", "editedArgs"],
-  ["actions", "answer"],
-  ["asset_versions", "snapshot"],
-  ["assets", "summary"],
-  ["asset_agents", "config"],
-  ["asset_skills", "config"],
-  ["asset_tools", "config"],
-  ["asset_mcps", "config"],
-  ["asset_providers", "config"],
-  ["asset_memories", "config"],
-  ["asset_integrations", "config"],
-  ["asset_pages", "content"],
-  ["asset_files", "entries"],
-  ["asset_apps", "data"],
-  ["asset_messages", "content"],
-  ["asset_messages", "card"],
-  ["asset_templates", "prompt"],
-  ["asset_templates", "iconData"],
-  ["asset_evalsets", "cases"],
-  ["asset_reviews", "snapshot"],
-  ["asset_reviews", "items"],
-  ["asset_reviews", "summary"],
-  ["eval_runs", "config"],
-  ["eval_runs", "summary"],
-  ["eval_results", "input"],
-  ["eval_results", "actualOutput"],
-  ["eval_results", "expectedOutput"],
-  ["eval_results", "data"],
-  ["eval_results", "scores"],
-  ["eval_policies", "metrics"],
-  ["table_rows", "value"],
-  ["asset_tables", "schema"],
-  ["interrupted_effects", "args"],
-  ["store_listings", "iconData"],
-  ["store_listings", "manifest"],
-  ["asset_ontologies", "draft"],
-  ["asset_ontologies", "published"],
-  ["asset_ontologies", "settings"],
-  ["onto_versions", "definition"],
-  ["onto_versions", "changes"],
-  ["onto_versions", "metricVersions"],
-  ["onto_objects", "value"],
-  ["onto_objects", "sources"],
-  ["onto_links", "evidence"],
-  ["onto_extensions", "value"],
-  ["onto_object_versions", "diff"],
-  ["onto_violations", "detail"],
-  ["onto_sync_runs", "counts"],
-  ["onto_quarantine", "fragment"],
-  ["onto_consents", "scope"],
-  ["onto_consents", "text"],
-  ["billing_subscriptions", "price"],
-  ["billing_subscriptions", "overrides"],
-  ["billing_subscriptions", "scheduled"],
-  ["billing_subscriptions", "previous"],
-  ["billing_subscriptions", "paymentMethod"],
-  ["billing_subscriptions", "billingDetails"],
-  ["credit_balances", "notified"],
-  ["billing_invoices", "lines"],
-  ["billing_invoices", "applies"],
-  ["billing_invoices", "taxInvoice"],
-  ["billing_catalog", "data"],
-  ["scheduled_jobs", "lastError"],
-  ["scheduled_jobs", "payload"],
-  ["onto_rules", "when"],
-  ["onto_rules", "then"],
-  ["onto_rules", "limits"],
-  ["onto_rules", "pausedReason"],
-  ["onto_rules", "followers"],
-  ["onto_rules", "muted"],
-  ["onto_rules", "snoozes"],
-  ["onto_rule_runs", "fired"],
-  ["onto_rule_runs", "actions"],
-  ["onto_rule_runs", "reviewIds"],
-  ["onto_rule_runs", "error"],
-  ["onto_gaps", "users"],
-  ["onto_gaps", "detail"],
-  ["onto_gaps", "proposal"],
-  ["onto_gaps", "changeIds"],
-];
-
 // bigint 在 TypeORM 里映射到 JS 时是 string，不是 number（官方文档明确）。本仓库的
 // 时间戳与自增列必须保持毫秒整数（shared/types.ts 全部声明为 number，存量数据也是
 // 整数），所以每个 bigint 列都挂这个 transformer，把读回的字符串转回数字——否则
@@ -189,6 +99,8 @@ export type EvalRunRow = {
   createdAt: number;
   finishedAt: number | null;
   error: string | null;
+  /** 评估对象是 Kumi 时的配置版本（settings.assistant.version；迁移 1758000057000） */
+  targetVersion?: number | null;
 };
 /** Agent 的自动评估策略（每个 Agent 一行；不放进 Agent 配置，免得编辑器保存时覆盖） */
 /** defaultSetId：这个 Agent 的默认评估集（起草生成的用例写在这里，质量页签一键评估） */
@@ -347,7 +259,7 @@ export type OntoRuleRunRow = { id: string; workspaceId: string; ruleId: string; 
 export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; kind: string; key: string; term: string; count: number; users: string; detail: string; status: string; firstSeenAt: number; lastSeenAt: number; processedAt: number | null; proposal: string | null; changeIds: string | null };
 /** source：gap / user */
 export type OntoAliasRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; type: string; alias: string; aliasNorm: string; source: string; gapId: string | null; by: string; at: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null; /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild；迁移 1758000057000） */ build?: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number };
 /**
@@ -557,21 +469,15 @@ export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
- * 一份实体定义，三方言共用。dialect 参数只用来给大 JSON 列选 `longtext`（spec §4.3），
+ * 一份实体定义，两种方言共用。dialect 参数只用来区分自增主键与金额列的底层类型，
  * 不是为每种方言建一套 schema。
  */
 export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
-  const bigText = dialect === "mysql" ? "longtext" : "text";
-  // 键列（主键/唯一/外键/索引）在 mysql 上不能是 TEXT，必须 varchar(n)。
+  // 键列（主键/唯一/外键/索引）。
   const key = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: String, length: 255, ...o }) as EntitySchemaColumnOptions;
   const text = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: "text", ...o }) as EntitySchemaColumnOptions;
-  const big = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
-    ({ type: bigText, ...o }) as EntitySchemaColumnOptions;
-  // 加密后可能超过 64 KB 的密钥列（系统集成的凭据信封）：mysql 的 TEXT 只有 64 KB，用 MEDIUMTEXT
-  const mediumText = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
-    ({ type: dialect === "mysql" ? "mediumtext" : "text", ...o }) as EntitySchemaColumnOptions;
   // 毫秒时间戳保持整数，不转 Date：存量数据与 shared/types.ts 都是 number。
   // bigint 在 TypeORM 里运行时读回是 string，挂 transformer 转回 number（见上方注释）。
   const ms = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
@@ -583,12 +489,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   // messages.seq / audit.seq / events.id 是自增主键，语义上同样是 bigint（同样需要
   // transformer 把读回的字符串转回 number）。但 sqlite 的 AUTOINCREMENT 要求声明类型
   // 逐字是 INTEGER（仅有 INTEGER 亲和性不够，SQLite 会拒绝 "bigint PRIMARY KEY
-  // AUTOINCREMENT"），所以底层 SQL 类型按方言区分：sqlite 用 integer，mysql/postgres
-  // 用 bigint（两者的 AUTO_INCREMENT / bigserial 对 bigint 都原生支持）。这不是又建了
-  // 一套 schema——列名、可空性、transformer 三方言完全一致，唯一差异是这一个类型字符串。
+  // AUTOINCREMENT"），所以底层 SQL 类型按方言区分：sqlite 用 integer，postgres
+  // 用 bigint（bigserial）。这不是又建了
+  // 一套 schema——列名、可空性、transformer 两种方言完全一致，唯一差异是这一个类型字符串。
   const seqType = dialect === "better-sqlite3" ? "integer" : "bigint";
-  // 金额：sqlite REAL / pg DOUBLE PRECISION / mysql DOUBLE（与 1758000004000-RunCost 一致）
-  const moneyType = dialect === "postgres" ? "double precision" : dialect === "mysql" ? "double" : "real";
+  // 金额：sqlite REAL / pg DOUBLE PRECISION（与 1758000004000-RunCost 一致）
+  const moneyType = dialect === "postgres" ? "double precision" : "real";
   const money = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
     ({ type: moneyType, default: 0, ...o }) as EntitySchemaColumnOptions;
   const seqPk = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions =>
@@ -656,7 +562,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       description: text({ nullable: false }),
       ownerId: key({ nullable: false, length: 64 }),
       visibility: key({ nullable: false, length: 16 }),
-      summary: big({ nullable: false }),
+      summary: text({ nullable: false }),
       size: ms({ nullable: false, default: 0 }),
       hasSecret: bool({ nullable: false, default: false }),
       version: int({ nullable: false, default: 0 }),
@@ -733,10 +639,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       { name: "idx_notifications_unread", columns: ["userId", "workspaceId", "readAt"] },
     ],
   });
-  const configDetail = (name: string, secret = text) =>
+  const configDetail = (name: string) =>
     new EntitySchema<ConfigDetailRow>({
       name,
-      columns: { id: key({ primary: true, length: 64 }), config: big({ nullable: false }), secret: secret({ nullable: true }) },
+      columns: { id: key({ primary: true, length: 64 }), config: text({ nullable: false }), secret: text({ nullable: true }) },
     });
   AssetAgents = configDetail("asset_agents");
   AssetSkills = configDetail("asset_skills");
@@ -744,14 +650,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   AssetMcps = configDetail("asset_mcps");
   AssetProviders = configDetail("asset_providers");
   AssetMemories = configDetail("asset_memories");
-  AssetIntegrations = configDetail("asset_integrations", mediumText);
+  AssetIntegrations = configDetail("asset_integrations");
   IntegrationCredentials = new EntitySchema<IntegrationCredentialRow>({
     name: "integration_credentials",
     columns: {
       integrationId: key({ primary: true, length: 64 }),
       userId: key({ primary: true, length: 64 }),
       workspaceId: key({ nullable: false, length: 64 }),
-      secret: mediumText({ nullable: false }),
+      secret: text({ nullable: false }),
       updatedAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_integration_credentials_ws", columns: ["workspaceId"] }],
@@ -768,7 +674,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   });
   AssetPages = new EntitySchema<PageDetailRow>({
     name: "asset_pages",
-    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
+    columns: { id: key({ primary: true, length: 64 }), content: text({ nullable: false }), agentId: key({ nullable: false, length: 64 }), sessionId: key({ nullable: false, length: 64 }) },
   });
   AssetFiles = new EntitySchema<FileDetailRow>({
     name: "asset_files",
@@ -778,7 +684,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       mimeType: key({ nullable: false, length: 200 }),
       size: ms({ nullable: false }),
       sha: key({ nullable: false, length: 64 }),
-      entries: big({ nullable: true }),
+      entries: text({ nullable: true }),
       agentId: key({ nullable: false, length: 64 }),
       sessionId: key({ nullable: false, length: 64 }),
     },
@@ -786,27 +692,27 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   });
   AssetApps = new EntitySchema<AppDetailRow>({
     name: "asset_apps",
-    columns: { id: key({ primary: true, length: 64 }), nameKey: key({ nullable: false, length: 200 }), scriptName: key({ nullable: false, length: 128 }), data: big({ nullable: false }) },
+    columns: { id: key({ primary: true, length: 64 }), nameKey: key({ nullable: false, length: 200 }), scriptName: key({ nullable: false, length: 128 }), data: text({ nullable: false }) },
     indices: [{ name: "idx_asset_apps_name", columns: ["nameKey"] }, { name: "idx_asset_apps_script", columns: ["scriptName"] }],
   });
   AssetMessages = new EntitySchema<MessageDetailRow>({
     name: "asset_messages",
-    columns: { id: key({ primary: true, length: 64 }), content: big({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }), card: big({ nullable: true }) },
+    columns: { id: key({ primary: true, length: 64 }), content: text({ nullable: false }), sessionId: key({ nullable: false, length: 64 }), entryId: key({ nullable: false, length: 64 }), agentId: key({ nullable: false, length: 64 }), card: text({ nullable: true }) },
   });
   AssetTemplates = new EntitySchema<TemplateDetailRow>({
     name: "asset_templates",
     columns: {
       id: key({ primary: true, length: 64 }),
-      prompt: big({ nullable: false }),
+      prompt: text({ nullable: false }),
       sourceSha: key({ nullable: false, length: 64 }),
       sourceAppId: key({ nullable: false, length: 64 }),
       sourceVersion: int({ nullable: false, default: 0 }),
-      iconData: big({ nullable: false }),
+      iconData: text({ nullable: false }),
     },
   });
   AssetEvalsets = new EntitySchema<EvalsetDetailRow>({
     name: "asset_evalsets",
-    columns: { id: key({ primary: true, length: 64 }), cases: big({ nullable: false }) },
+    columns: { id: key({ primary: true, length: 64 }), cases: text({ nullable: false }) },
   });
   // 评审单（迁移 1758000030000）
   AssetReviews = new EntitySchema<ReviewDetailRow>({
@@ -817,15 +723,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ nullable: false, length: 64 }),
       stepId: key({ nullable: false, length: 128 }),
       agentId: key({ nullable: false, length: 64 }),
-      snapshot: big({ nullable: false }),
-      items: big({ nullable: false }),
+      snapshot: text({ nullable: false }),
+      items: text({ nullable: false }),
       instructions: text({ nullable: false }),
       status: key({ nullable: false, length: 16, default: "open" }),
       dueAt: ms({ nullable: false }),
       continueOnClose: bool({ nullable: false, default: false }),
       closedAt: ms({ nullable: true }),
       closedBy: key({ nullable: true, length: 64 }),
-      summary: big({ nullable: true }),
+      summary: text({ nullable: true }),
       deliveredAt: ms({ nullable: true }),
       createdBy: key({ nullable: false, length: 64 }),
       createdAt: ms({ nullable: false }),
@@ -868,17 +774,19 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       agentId: key({ nullable: false, length: 64 }),
       setId: key({ nullable: true, length: 64 }),
       day: key({ nullable: true, length: 10 }),
-      config: big({ nullable: false }),
+      config: text({ nullable: false }),
       status: key({ nullable: false, length: 16 }),
       total: int({ nullable: false, default: 0 }),
       done: int({ nullable: false, default: 0 }),
       passed: int({ nullable: false, default: 0 }),
       failed: int({ nullable: false, default: 0 }),
-      summary: big({ nullable: false }),
+      summary: text({ nullable: false }),
       createdBy: key({ nullable: false, length: 64 }),
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
       error: text({ nullable: true }),
+      /** 评估对象是 Kumi 时的配置版本（settings.assistant.version） */
+      targetVersion: int({ nullable: true }),
     },
     indices: [
       { name: "idx_eval_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
@@ -896,11 +804,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       caseId: key({ nullable: true, length: 64 }),
       sourceRunId: key({ nullable: true, length: 64 }),
       sessionId: key({ nullable: true, length: 64 }),
-      input: big({ nullable: false }),
-      actualOutput: big({ nullable: false }),
-      expectedOutput: big({ nullable: false }),
-      data: big({ nullable: false }),
-      scores: big({ nullable: false }),
+      input: text({ nullable: false }),
+      actualOutput: text({ nullable: false }),
+      expectedOutput: text({ nullable: false }),
+      data: text({ nullable: false }),
+      scores: text({ nullable: false }),
       passed: bool({ nullable: true }),
       status: key({ nullable: false, length: 16 }),
       error: text({ nullable: true }),
@@ -925,7 +833,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       enabled: bool({ nullable: false, default: false }),
       samplePercent: int({ nullable: false, default: 20 }),
-      metrics: big({ nullable: false }),
+      metrics: text({ nullable: false }),
       judge: text({ nullable: false }),
       updatedBy: key({ nullable: false, length: 64 }),
       updatedAt: ms({ nullable: false }),
@@ -956,7 +864,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       scope: key({ nullable: false, length: 16 }),
       userId: key({ nullable: false, length: 64 }),
       name: key({ nullable: false, length: 64, default: "" }),
-      schema: big({ nullable: true }),
+      schema: text({ nullable: true }),
       schemaHash: key({ nullable: false, length: 64, default: "" }),
     },
     indices: [{ name: "uq_asset_tables_name", columns: ["workspaceId", "appRef", "name", "userId"], unique: true }],
@@ -966,7 +874,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     columns: {
       tableId: key({ primary: true, length: 64 }),
       key: key({ primary: true, length: 200 }),
-      value: big({ nullable: false }),
+      value: text({ nullable: false }),
       size: int({ nullable: false }),
       updatedAt: ms({ nullable: false }),
       createdAt: ms({ nullable: false, default: 0 }),
@@ -991,7 +899,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
-  // 本体（迁移 1758000039000-Ontology）。key / 文本槽 / 唯一槽 / 身份值在迁移里是二进制排序（pg COLLATE "C"、mysql utf8mb4_bin）
+  // 本体（迁移 1758000039000-Ontology）。key / 文本槽 / 唯一槽 / 身份值在迁移里是二进制排序（pg COLLATE "C"）
   const dbl = (o: Partial<EntitySchemaColumnOptions> = {}): EntitySchemaColumnOptions => ({ type: moneyType, nullable: true, ...o }) as EntitySchemaColumnOptions;
   const slot = () => key({ nullable: true, length: 255 });
   AssetOntologies = new EntitySchema<OntologyDetailRow>({
@@ -1002,12 +910,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       layer: key({ nullable: false, length: 16 }),
       slug: key({ nullable: false, length: 40 }),
       coreMarker: int({ nullable: true }),
-      draft: big({ nullable: false }),
-      published: big({ nullable: true }),
+      draft: text({ nullable: false }),
+      published: text({ nullable: true }),
       v: int({ nullable: false, default: 0 }),
       draftHash: key({ nullable: false, length: 32 }),
       publishedHash: key({ nullable: true, length: 32 }),
-      settings: big({ nullable: false }),
+      settings: text({ nullable: false }),
       publishedAt: ms({ nullable: true }),
     },
     indices: [
@@ -1022,10 +930,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       ontologyId: key({ nullable: false, length: 64 }),
       v: int({ nullable: false }),
-      definition: big({ nullable: false }),
+      definition: text({ nullable: false }),
       definitionHash: key({ nullable: false, length: 32 }),
-      changes: big({ nullable: false }),
-      metricVersions: big({ nullable: false }),
+      changes: text({ nullable: false }),
+      metricVersions: text({ nullable: false }),
       kind: key({ nullable: false, length: 16 }),
       publishedBy: key({ nullable: false, length: 64 }),
       publishedAt: ms({ nullable: false }),
@@ -1041,11 +949,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ontologyId: key({ nullable: false, length: 64 }),
       type: key({ nullable: false, length: 80 }),
       key: key({ nullable: false, length: 255 }),
-      value: big({ nullable: false }),
-      sealed: mediumText({ nullable: true }),
+      value: text({ nullable: false }),
+      sealed: text({ nullable: true }),
       valueHash: key({ nullable: false, length: 64 }),
       origin: key({ nullable: false, length: 16 }),
-      sources: big({ nullable: false }),
+      sources: text({ nullable: false }),
       version: int({ nullable: false, default: 1 }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
@@ -1091,7 +999,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       fromId: key({ nullable: false, length: 24 }),
       toId: key({ nullable: false, length: 24 }),
       basis: key({ nullable: false, length: 16 }),
-      evidence: big({ nullable: false }),
+      evidence: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
       createdBy: key({ nullable: false, length: 64 }),
       deletedAt: ms({ nullable: true }),
@@ -1108,7 +1016,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       ontologyId: key({ nullable: false, length: 64 }),
       objectId: key({ nullable: false, length: 24 }),
-      value: big({ nullable: false }),
+      value: text({ nullable: false }),
       version: int({ nullable: false, default: 1 }),
       updatedAt: ms({ nullable: false }),
       updatedBy: key({ nullable: false, length: 64 }),
@@ -1130,7 +1038,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       objectId: key({ nullable: false, length: 24 }),
       version: int({ nullable: false }),
-      diff: big({ nullable: false }),
+      diff: text({ nullable: false }),
       origin: key({ nullable: false, length: 16 }),
       by: key({ nullable: false, length: 64 }),
       at: ms({ nullable: false }),
@@ -1145,7 +1053,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ontologyId: key({ nullable: false, length: 64 }),
       constraintName: key({ nullable: false, length: 120 }),
       objectId: key({ nullable: false, length: 24 }),
-      detail: big({ nullable: false }),
+      detail: text({ nullable: false }),
       firstSeenAt: ms({ nullable: false }),
       resolvedAt: ms({ nullable: true }),
     },
@@ -1198,7 +1106,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ontologyId: key({ nullable: false, length: 64 }),
       source: key({ nullable: false, length: 120 }),
       status: key({ nullable: false, length: 16 }),
-      counts: big({ nullable: false }),
+      counts: text({ nullable: false }),
       calls: int({ nullable: false, default: 0 }),
       cursorBefore: text({ nullable: true }),
       cursorAfter: text({ nullable: true }),
@@ -1216,7 +1124,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ontologyId: key({ nullable: false, length: 64 }),
       source: key({ nullable: false, length: 120 }),
       externalId: key({ nullable: true, length: 255 }),
-      fragment: big({ nullable: false }),
+      fragment: text({ nullable: false }),
       reason: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
@@ -1228,8 +1136,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       id: key({ primary: true, length: 64 }),
       workspaceId: key({ nullable: false, length: 64 }),
       version: int({ nullable: false }),
-      scope: big({ nullable: false }),
-      text: big({ nullable: false }),
+      scope: text({ nullable: false }),
+      text: text({ nullable: false }),
       signedBy: key({ nullable: false, length: 64 }),
       signedAt: ms({ nullable: false }),
       revokedAt: ms({ nullable: true }),
@@ -1263,8 +1171,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       heartbeatAt: ms({ nullable: true }),
       attempts: int({ nullable: false, default: 0 }),
       lastRunAt: ms({ nullable: true }),
-      lastError: big({ nullable: true }),
-      payload: big({ nullable: false }),
+      lastError: text({ nullable: true }),
+      payload: text({ nullable: false }),
     },
     indices: [
       { name: "uq_scheduled_jobs_key", columns: ["workspaceId", "kind", "key"], unique: true },
@@ -1295,18 +1203,18 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       ontologyId: key({ nullable: false, length: 64 }),
       createdBy: key({ nullable: false, length: 64 }),
       title: key({ nullable: false, length: 200 }),
-      when: big({ nullable: false }),
+      when: text({ nullable: false }),
       check: key({ nullable: false, length: 32 }),
-      then: big({ nullable: false }),
-      limits: big({ nullable: false }),
+      then: text({ nullable: false }),
+      limits: text({ nullable: false }),
       status: key({ nullable: false, length: 16 }),
       snoozedUntil: ms({ nullable: true }),
       expiresAt: ms({ nullable: true }),
-      pausedReason: big({ nullable: true }),
+      pausedReason: text({ nullable: true }),
       failures: int({ nullable: false, default: 0 }),
-      followers: big({ nullable: false }),
-      muted: big({ nullable: false }),
-      snoozes: big({ nullable: false }),
+      followers: text({ nullable: false }),
+      muted: text({ nullable: false }),
+      snoozes: text({ nullable: false }),
       nextCheckAt: ms({ nullable: false }),
       lastCheckAt: ms({ nullable: true }),
       createdAt: ms({ nullable: false }),
@@ -1340,11 +1248,11 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       at: ms({ nullable: false }),
       status: key({ nullable: false, length: 16 }),
       hits: int({ nullable: false, default: 0 }),
-      fired: big({ nullable: false }),
-      actions: big({ nullable: false }),
+      fired: text({ nullable: false }),
+      actions: text({ nullable: false }),
       sessionId: key({ nullable: true, length: 64 }),
-      reviewIds: big({ nullable: true }),
-      error: big({ nullable: true }),
+      reviewIds: text({ nullable: true }),
+      error: text({ nullable: true }),
       cost: money({ nullable: true, default: undefined }),
     },
     indices: [{ name: "idx_onto_rule_runs_rule", columns: ["workspaceId", "ruleId", "at"] }],
@@ -1359,14 +1267,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       key: key({ nullable: false, length: 255 }),
       term: key({ nullable: false, length: 255 }),
       count: int({ nullable: false, default: 0 }),
-      users: big({ nullable: false }),
-      detail: big({ nullable: false }),
+      users: text({ nullable: false }),
+      detail: text({ nullable: false }),
       status: key({ nullable: false, length: 16 }),
       firstSeenAt: ms({ nullable: false }),
       lastSeenAt: ms({ nullable: false }),
       processedAt: ms({ nullable: true }),
-      proposal: big({ nullable: true }),
-      changeIds: big({ nullable: true }),
+      proposal: text({ nullable: true }),
+      changeIds: text({ nullable: true }),
     },
     indices: [
       { name: "uq_onto_gaps_key", columns: ["workspaceId", "ontologyId", "kind", "key"], unique: true },
@@ -1425,6 +1333,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       approvalMode: key({ length: 16, nullable: true }),
       /** 最近一次顶层运行结束的时间：结束在某人的已读点之后 = 对他未读（session_reads） */
       lastFinishedAt: ms({ nullable: true }),
+      /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild）：NULL = 日常问答（单一主助手设计 §3.3） */
+      build: text({ nullable: true }),
     },
     indices: [
       { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
@@ -1442,7 +1352,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ nullable: false }),
       status: key({ nullable: false }),
       mode: key({ nullable: false }),
-      snapshot: big({ nullable: false }),
+      snapshot: text({ nullable: false }),
       inputTokens: int({ nullable: false, default: 0 }),
       outputTokens: int({ nullable: false, default: 0 }),
       turns: int({ nullable: false, default: 0 }),
@@ -1479,8 +1389,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
-  // seq 当主键、id 降为唯一列：sqlite 的自增必须是 INTEGER PRIMARY KEY，
-  // mysql 的 AUTO_INCREMENT 必须被索引，seq 当主键同时满足两者（spec §5.2）。
+  // seq 当主键、id 降为唯一列：sqlite 的自增必须是 INTEGER PRIMARY KEY（spec §5.2）。
   // 没有任何外键引用 messages.id / audit.id，改主键不波及其他表。
   Messages = new EntitySchema<MessageRow>({
     name: "messages",
@@ -1491,8 +1400,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ nullable: false }),
       runId: key({ nullable: false }),
       role: key({ nullable: false }),
-      content: big({ nullable: false }),
-      data: big({ nullable: false }),
+      content: text({ nullable: false }),
+      data: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_messages_session", columns: ["sessionId", "createdAt"] }],
@@ -1505,7 +1414,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false }),
       runId: key({ nullable: false }),
       type: key({ nullable: false }),
-      data: big({ nullable: false }),
+      data: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
     indices: [{ name: "idx_events_run", columns: ["runId", "id"] }],
@@ -1519,17 +1428,17 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       runId: key({ nullable: false }),
       toolCallId: key({ nullable: false }),
       name: text({ nullable: false }),
-      args: big({ nullable: false }),
+      args: text({ nullable: false }),
       status: key({ nullable: false }),
-      result: big({ nullable: true }),
+      result: text({ nullable: true }),
       createdAt: ms({ nullable: false }),
       updatedAt: ms({ nullable: false }),
       decidedBy: text({ nullable: true }),
       reason: text({ nullable: true }),
       kind: key({ nullable: false, length: 16, default: "approval" }),
-      preview: big({ nullable: true }),
-      editedArgs: big({ nullable: true }),
-      answer: big({ nullable: true }),
+      preview: text({ nullable: true }),
+      editedArgs: text({ nullable: true }),
+      answer: text({ nullable: true }),
       detached: int({ nullable: false, default: 0 }),
       expiresAt: ms({ nullable: true }),
     },
@@ -1593,7 +1502,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false, length: 64 }),
       version: int({ nullable: false }),
       name: text({ nullable: false }),
-      snapshot: big({ nullable: false }),
+      snapshot: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
       createdBy: key({ nullable: false, length: 64 }),
     },
@@ -1624,7 +1533,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       tool: key({ nullable: false }),
       label: text({ nullable: true }),
       argsHash: key({ nullable: false }),
-      args: big({ nullable: false }),
+      args: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
       announcedRunId: key({ nullable: true }),
       acknowledgedAt: ms({ nullable: true }),
@@ -1640,7 +1549,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       runId: key({ nullable: false }),
       parentId: key({ nullable: true }),
       name: key({ nullable: false }),
-      attributes: big({ nullable: false }),
+      attributes: text({ nullable: false }),
       startedAt: ms({ nullable: false }),
       endedAt: ms({ nullable: false }),
       status: key({ nullable: false }),
@@ -1656,7 +1565,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       workspaceId: key({ nullable: false }),
       runId: key({ nullable: false }),
       kind: key({ nullable: false }),
-      payload: big({ nullable: false }),
+      payload: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
       handledAt: ms({ nullable: true }),
       result: text({ nullable: true }),
@@ -1680,7 +1589,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sessionId: key({ primary: true }),
       seq: ms({ primary: true }),
       workspaceId: key({ nullable: false }),
-      writes: big({ nullable: false }),
+      writes: text({ nullable: false }),
       timestamp: ms({ nullable: false }),
     },
   });
@@ -1718,8 +1627,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sourceVersion: int({ nullable: false }),
       name: text({ nullable: false }),
       description: text({ nullable: false }),
-      manifest: big({ nullable: false }),
-      iconData: big({ nullable: true }),
+      manifest: text({ nullable: false }),
+      iconData: text({ nullable: true }),
       bundleSha: key({ nullable: false }),
       scriptName: key({ nullable: false }),
       url: text({ nullable: false }),
@@ -1791,7 +1700,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       sha: key({ primary: true, length: 64 }),
       mcpId: key({ nullable: false, length: 64 }),
       uri: key({ nullable: false, length: 500 }),
-      html: big({ nullable: false }),
+      html: text({ nullable: false }),
       meta: text({ nullable: false }),
       createdAt: ms({ nullable: false }),
     },
@@ -1891,19 +1800,19 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       currency: vc(3),
       region: vc(8),
       seats: int({ nullable: false, default: 0 }),
-      price: big({ nullable: true }),
-      overrides: big({ nullable: true }),
+      price: text({ nullable: true }),
+      overrides: text({ nullable: true }),
       periodStart: ms({ nullable: false }),
       periodEnd: ms({ nullable: true }),
       trialEndsAt: ms({ nullable: true }),
       cancelAt: ms({ nullable: true }),
-      scheduled: big({ nullable: true }),
-      previous: big({ nullable: true }),
+      scheduled: text({ nullable: true }),
+      previous: text({ nullable: true }),
       channel: vc(16),
       customerRef: vc(64, true),
       subscriptionRef: vc(64, true),
-      paymentMethod: big({ nullable: true }),
-      billingDetails: big({ nullable: true }),
+      paymentMethod: text({ nullable: true }),
+      billingDetails: text({ nullable: true }),
       pastDueSince: ms({ nullable: true }),
       freeMailTrial: int({ nullable: false, default: 0 }),
       createdAt: ms({ nullable: false }),
@@ -1927,7 +1836,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       purchased: i64({ default: 0 }),
       overdraftLimit: i64({ default: 0 }),
       usedThisPeriod: i64({ default: 0 }),
-      notified: big({ nullable: false }),
+      notified: text({ nullable: false }),
       pausedAt: ms({ nullable: true }),
       pausedReason: vc(16, true),
       version: int({ nullable: false, default: 0 }),
@@ -2026,14 +1935,14 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       subtotal: i64(),
       tax: i64({ default: 0 }),
       total: i64(),
-      lines: big({ nullable: false }),
-      applies: big({ nullable: false }),
+      lines: text({ nullable: false }),
+      applies: text({ nullable: false }),
       reference: vc(32, true),
       dueAt: ms({ nullable: true }),
       paidAt: ms({ nullable: true }),
       channelRef: vc(120, true),
       hostedUrl: text({ nullable: true }),
-      taxInvoice: big({ nullable: true }),
+      taxInvoice: text({ nullable: true }),
       note: vc(200, true),
       createdBy: vc(64),
       createdAt: ms({ nullable: false }),
@@ -2064,7 +1973,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       key: vc(40),
       version: vc(32),
       status: vc(16),
-      data: big({ nullable: false }),
+      data: text({ nullable: false }),
       note: vc(200, true),
       createdBy: vc(64),
       createdAt: ms({ nullable: false }),

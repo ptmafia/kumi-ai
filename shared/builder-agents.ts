@@ -31,3 +31,23 @@ export function builderAgentIdsOf(settings: BuilderSettings | string | null | un
   }
   return out;
 }
+
+/**
+ * 不当普通 Agent 列出的 Agent（单一主助手计划 S1-1）：构建助手 + 主助手 Kumi（工作空间设置 assistant.agentId）。
+ * Agent 列表、@ 点名的 Agent 组、子 Agent 勾选、起草的能力目录、「绑定到 Agent」的选项都按它排除。
+ * 构建助手部分在 S2-6 删除；判断「是不是构建助手」（计量来源、改进建议）仍用 builderAgentIdsOf。
+ */
+export function hiddenAgentIdsOf(settings: (BuilderSettings & { assistant?: { agentId?: unknown } | null }) | string | null | undefined): string[] {
+  let s: unknown = settings;
+  if (typeof settings === "string") {
+    try {
+      s = JSON.parse(settings || "{}");
+    } catch {
+      return [];
+    }
+  }
+  const out = builderAgentIdsOf(s as BuilderSettings);
+  const kumi = s && typeof s === "object" ? (s as { assistant?: { agentId?: unknown } | null }).assistant?.agentId : undefined;
+  if (typeof kumi === "string" && kumi && !out.includes(kumi)) out.push(kumi);
+  return out;
+}

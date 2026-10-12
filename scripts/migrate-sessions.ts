@@ -91,7 +91,7 @@ function db(): DatabaseSync {
   if (sqlite) return sqlite;
   const cfg = resolveDbConfig();
   if (cfg.type !== "better-sqlite3")
-    throw new Error("migrate-sessions 只支持 sqlite 存量库（DATABASE_URL 指向了 pg/mysql）");
+    throw new Error("migrate-sessions 只支持 sqlite 存量库（DATABASE_URL 指向了 pg）");
   // 默认配置下 cfg.database 就是 join(dataDir, "kumi.sqlite")；DATABASE_URL=file:…
   // 时跟随它，保证与 ORM 连接打开的是同一个文件。
   sqlite = new DatabaseSync(cfg.database);

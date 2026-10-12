@@ -7,16 +7,16 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   parentRunId      发起它的父运行
  *   parentToolCallId 父运行里那次 call_agent 调用的 toolCallId，前端据此把子步骤挂回去
  *
- * 三方言写法与 1758000002000-InterruptedEffects.ts 一致。幂等：列已存在则跳过
- * （sqlite 用 PRAGMA table_info，pg/mysql 用 hasColumn）。
+ * 两种方言写法与 1758000002000-InterruptedEffects.ts 一致。幂等：列已存在则跳过
+ * （sqlite 用 PRAGMA table_info，pg 用 hasColumn）。
  */
 export class RunLanes1758000003000 implements MigrationInterface {
   name = "RunLanes1758000003000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const hasColumn = async (column: string) => {
       if (d === "better-sqlite3") {
@@ -30,18 +30,11 @@ export class RunLanes1758000003000 implements MigrationInterface {
       await q.query(`ALTER TABLE ${Q("runs")} ADD COLUMN ${Q(column)} ${KEY}`);
     }
     const on = `${Q("runs")}(${Q("parentRunId")})`;
-    await q.query(
-      d === "mysql"
-        ? `CREATE INDEX idx_runs_parent ON ${on}`
-        : `CREATE INDEX IF NOT EXISTS idx_runs_parent ON ${on}`,
-    ).catch((e: unknown) => {
-      // mysql 没有 IF NOT EXISTS：索引已存在（重复执行）时忽略
-      if (d !== "mysql" || !/Duplicate key name/i.test(String((e as Error)?.message))) throw e;
-    });
+    await q.query(`CREATE INDEX IF NOT EXISTS idx_runs_parent ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     for (const column of ["parentToolCallId", "parentRunId", "lane"])
       await q.query(`ALTER TABLE ${Q("runs")} DROP COLUMN ${Q(column)}`);

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Link2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
-import { canEdit as canEditRole, type Role } from "@/app/permissions";
+import type { Role } from "@/app/permissions";
 import { backLabelKey, parseHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { Drawer } from "@/components/Drawer";
@@ -21,7 +21,6 @@ import { HistoryPanel } from "../HistoryPanel";
 import { openIntegrationAssistant } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
-import { BindAgentsDialog } from "./BindAgentsDialog";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
 import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
@@ -45,6 +44,7 @@ export function IntegrationDrawer({
   onClose,
   onDelete,
   back,
+  scoped = [],
 }: {
   resource: Resource;
   open: boolean;
@@ -56,6 +56,8 @@ export function IntegrationDrawer({
   onDelete: (r: Resource) => void;
   /** 从哪里来（站内地址）：抽屉顶上给「回到对话 / 回到本体」，填完凭据一步回去（走查 8） */
   back?: string;
+  /** 限定使用它的专用 Agent（只读，单一主助手 S1-4）：发布后 Kumi 就能用，不再「绑定到 Agent」 */
+  scoped?: { id: string; name: string }[];
 }) {
   const [tab, setTab] = useState<IntegrationDrawerTab>("overview");
   const can = integrationAbilities(resource, role);
@@ -65,7 +67,6 @@ export function IntegrationDrawer({
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
   const [opening, setOpening] = useState(false);
-  const [binding, setBinding] = useState(false);
   const [publishMode, setPublishMode] = useState<"publish" | "unpublish" | null>(null);
   // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
   const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
@@ -131,20 +132,13 @@ export function IntegrationDrawer({
     }
   };
 
-  // 底栏（docs/ui-patterns.md）：让助手接着完善、绑定、删除都是辅助操作，靠左；「关闭」靠右
+  // 底栏（docs/ui-patterns.md）：让助手接着完善、删除都是辅助操作，靠左；「关闭」靠右
   const footerStart = (
     <>
       {can.edit && (
         <Button variant="ghost" disabled={opening} onClick={() => void refine()}>
           {opening ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
           {t("让集成构建助手接着完善")}
-        </Button>
-      )}
-      {/* 绑定改的是 Agent 配置：成员（K-23）对 Agent 只有查看，不给入口 */}
-      {canEditRole(role) && (
-        <Button variant="ghost" onClick={() => setBinding(true)}>
-          <Link2 />
-          {t("绑定到 Agent…")}
         </Button>
       )}
       {can.remove && (
@@ -227,6 +221,33 @@ export function IntegrationDrawer({
                 </h3>
                 <IntegrationCredentials resource={resource} connection={connection} redirectUri={redirectUri} owner={owner} onConnection={onConnection} refresh={refresh} />
               </section>
+              {/* 限定使用它的 Agent（只读）：发布后 Kumi 按发起人的权限就能用；专用 Agent 的范围在它的设置里改 */}
+              <section className="flex flex-col gap-1" aria-labelledby="int-scoped-title" data-integration-scoped-agents>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <h3 id="int-scoped-title" className="m-0 text-ui font-semibold text-ink">
+                    {t("限定使用它的 Agent")}
+                  </h3>
+                  <span className="text-caption text-ink-3">{t("在 Agent 的设置里改")}</span>
+                </div>
+                <p className="m-0 text-caption text-ink-3">
+                  {scoped.length ? (
+                    <>
+                      {scoped.map((a, i) => (
+                        <span key={a.id}>
+                          {i > 0 && t("、")}
+                          <button type="button" className="rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-user-content>
+                            {a.name}
+                          </button>
+                        </span>
+                      ))}
+                      {t("。")}
+                    </>
+                  ) : (
+                    t("还没有 Agent 限定使用它。")
+                  )}
+                  {t("发布后 Kumi 就能用，不需要另外设置。")}
+                </p>
+              </section>
             </div>
           </TabsContent>
           <TabsContent value="actions">
@@ -250,9 +271,6 @@ export function IntegrationDrawer({
       </Drawer>
       {guard.dialog}
       <IntegrationPublishDialog integration={resource} mode={publishMode} onClose={() => setPublishMode(null)} onDone={() => refresh().catch(() => {})} />
-      {canEditRole(role) && (
-        <BindAgentsDialog integration={resource} draft={resource.data?.status !== "ready"} perUser={configOf(resource).credentialScope === "user"} open={binding} onClose={() => setBinding(false)} onBound={() => refresh().catch(() => {})} />
-      )}
     </>
   );
 }

@@ -9,7 +9,6 @@ const dict: Record<string, string> = {
   "分析转化漏斗与流量质量，给出有依据、可验证的优化建议。": "Analyzes conversion funnels and traffic quality, and gives evidence-based, testable optimization advice.",
   "诊断本周落地页的转化漏斗": "Diagnose this week's landing page conversion funnel",
   "对比移动端和桌面端的转化率": "Compare conversion rates on mobile and desktop",
-  "你是营销分析助手。\n\n先弄清用户要什么，再选技能和工具。\n结论要有数据或明确的依据，分清事实、推测和建议。\n缺信息就直说，不编数据。要写外部系统时，先给出建议，等用户确认后再做。": "You are a marketing analytics assistant.\n\nFirst work out what the user wants, then pick skills and tools.\nBack conclusions with data or clear evidence, and separate facts, assumptions and recommendations.\nIf information is missing, say so and don't make up data. Before writing to an external system, give a recommendation and act only after the user confirms.",
   "服务出错了，请稍后重试": "Something went wrong. Try again later",
   "服务出错了，请稍后重试（请求 ID：{id}）": "Something went wrong. Try again later (request ID: {id})",
   "找不到这个应用": "App not found",

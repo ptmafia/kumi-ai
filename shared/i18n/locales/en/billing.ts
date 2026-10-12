@@ -244,7 +244,6 @@ const dict: Record<string, string> = {
   "本周期积分": "Credits this period",
   "工作空间本周期的积分": "Workspace credits this period",
   "约 {n} 积分": "About {n} credits",
-  "你是{role}：可以查看模型连接、用量和数据与存储，其他设置只有工作空间所有者可以管理。": "Your role is {role}: you can view model connections, usage, and data & storage. Only the workspace owner can manage other settings.",
   "usage::会话": "Conversations",
   "usage::应用": "Apps",
   "usage::评估": "Evals",

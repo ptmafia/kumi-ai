@@ -37,7 +37,7 @@ import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { isSingleEmoji } from "../../shared/agent-avatar.ts";
 import { setAppCreator } from "../../shared/agent-sandbox.ts";
 import { groupReady } from "../../shared/builtin-skills.ts";
-import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
 import { builtinEnvFor } from "./builtin-skills";
 import {
   CAPABILITY_FIELD,
@@ -868,7 +868,8 @@ export type DraftDeps = {
 
 async function builderIds(workspaceId: string): Promise<string[]> {
   const row = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  return builderAgentIdsOf(row?.settings);
+  // 构建助手与主助手 Kumi 不进起草的能力目录（不当子 Agent）
+  return hiddenAgentIdsOf(row?.settings);
 }
 
 export async function draftAgent(ctx: Context, req: AgentDraftRequest, uiLocale: Locale, o: { signal?: AbortSignal; timeZone?: string; now?: Date } & DraftDeps = {}): Promise<AgentDraftResult> {

@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createLabeler } from "../src/features/conversation/labels.ts";
 import { buildTurns, connectionNeeds, notConnectedKind } from "../src/features/conversation/model.ts";
 import { NeedsConnectionCard } from "../src/features/conversation/IntegrationCard.tsx";
-import { bindOptions, bindPayload, boundToast } from "../src/features/connections/integrations/bind.ts";
+import { scopedAgents } from "../src/features/connections/integrations/scoped.ts";
 import type { ChatMessage } from "../shared/types";
 
 const integ = {
@@ -84,27 +84,8 @@ test("NeedsConnectionCard：没连接时「去连接」是主按钮；连接后�
 
 const agent = (id: string, name: string, permission: string, integrationIds: string[] = []) => ({ id, kind: "agent", name, permission, data: { integrationIds } }) as any;
 
-test("bindOptions：只列 Agent；有编辑权限的才能选；已绑定的标出来；绑满 10 个的不能再选", () => {
-  const full = Array.from({ length: 10 }, (_, i) => `integration_x${i}`);
-  const opts = bindOptions(
-    [agent("a1", "周报助手", "edit"), agent("a2", "投放助手", "view"), agent("a3", "客服助手", "manage", [integ.id]), agent("a4", "满的", "manage", full), integ],
-    integ.id,
-  );
-  assert.deepEqual(
-    opts.map((o) => [o.id, o.selectable, o.bound, o.reason ?? null]),
-    [
-      ["a1", true, false, null],
-      ["a2", false, false, "没有编辑权限"],
-      ["a3", false, true, "已绑定"],
-      ["a4", false, false, "已绑定 10 个系统集成，达到上限"],
-    ],
-  );
-});
-
-test("bindPayload：在最新的配置上追加集成，其余不动；已绑定时返回 null", () => {
-  const latest = { id: "a1", kind: "agent", name: "周报助手", data: { prompt: "p", integrationIds: ["integration_other"] } } as any;
-  assert.deepEqual(bindPayload(latest, integ.id), { kind: "agent", name: "周报助手", data: { prompt: "p", integrationIds: ["integration_other", integ.id] } });
-  assert.equal(bindPayload({ ...latest, data: { integrationIds: [integ.id] } }, integ.id), null);
-  assert.equal(boundToast(["周报助手"]), "已绑定到「周报助手」");
-  assert.equal(boundToast(["周报助手", "客服助手"]), "已绑定到 2 个 Agent：周报助手、客服助手");
+test("单一主助手 S1-4：不再「绑定到 Agent」——只读列出范围里勾了这个集成的专用 Agent；Kumi 与内置构建助手不列", () => {
+  const kumi = { id: "k1", kind: "agent", name: "Kumi", permission: "view", data: { system: "kumi", integrationIds: [integ.id] } } as any;
+  const list = scopedAgents([agent("a1", "周报助手", "edit"), agent("a2", "投放助手", "view", [integ.id]), agent("b1", "集成构建助手", "manage", [integ.id]), kumi, integ], integ.id, ["b1"]);
+  assert.deepEqual(list, [{ id: "a2", name: "投放助手" }]);
 });

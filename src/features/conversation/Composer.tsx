@@ -93,13 +93,13 @@ type Props = {
    * 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时）；
    * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「重要操作时询问」）
    */
-  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean };
+  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean; noSolo?: boolean };
   /**
    * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2，2026-10-09 方案 A）：点名了就在输入框开头显示
    * 「↪ Y ×」、上方一行「这条由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
    */
   mention?: MentionProps;
-  /** `@` 选择器最上面的「请它来回答」组（只有会话里有）；不给就只列资产 */
+  /** `@` 选择器最上面的「交给 Agent 回答」组（会话里与首页）；不给就只列资产 */
   agentGroup?: AgentGroupSource;
   /** 输入框为空时按 ↑：取回上一条消息（连同它的点名）；取回了返回 true */
   onRecall?: () => boolean;
@@ -141,9 +141,12 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: 
   { value: "solo", label: t("自动运行"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
 ];
 /** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
-export function approvalChoices(value: ApprovalMode, sandbox: boolean): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
-  if (sandbox) return { options: APPROVAL_MODES, shown: value };
-  return { options: APPROVAL_MODES.filter((m) => m.value !== "sandbox"), shown: value === "sandbox" ? "ask" : value };
+export function approvalChoices(value: ApprovalMode, sandbox: boolean, noSolo = false): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
+  // noSolo：主助手 Kumi 的写操作每次确认（单一主助手设计 §3.1），只列「始终询问 / 重要操作时询问」
+  const all = noSolo ? APPROVAL_MODES.filter((m) => m.value !== "solo") : APPROVAL_MODES;
+  const v = noSolo && value === "solo" ? "ask" : value;
+  if (sandbox) return { options: all, shown: v };
+  return { options: all.filter((m) => m.value !== "sandbox"), shown: v === "sandbox" ? "ask" : v };
 }
 export const APPROVAL_MODE_LABEL = Object.fromEntries(APPROVAL_MODES.map((m) => [m.value, m.label])) as Record<ApprovalMode, string>;
 
@@ -694,8 +697,8 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
   );
 }
 
-function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
-  const { options, shown } = approvalChoices(value, sandbox);
+function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true, noSolo = false }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
+  const { options, shown } = approvalChoices(value, sandbox, noSolo);
   const current = APPROVAL_MODES.find((m) => m.value === shown) ?? APPROVAL_MODES[0];
   const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
   const heading = t("确认方式 · 作用于这个会话");
@@ -840,7 +843,7 @@ function CommandChip({ command, onEdit, onRemove }: { command: SlashCommand; onE
     <span
       data-composer-chip="command"
       data-slash-chip={command.kind}
-      title={adHoc ? t("本次临时使用：只用于这一条消息，不会绑定到 Agent") : command.description || undefined}
+      title={adHoc ? t("本次临时使用：只用于这一条消息") : command.description || undefined}
       className={cn(CHIP, "border-accent-ink/30 bg-accent-soft text-accent-ink")}
     >
       {command.kind === "skill" ? <BookOpen className="size-3.5 shrink-0" /> : <FileText className="size-3.5 shrink-0" />}

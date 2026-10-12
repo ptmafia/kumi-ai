@@ -44,7 +44,7 @@ import {
   type Session,
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
-import { dataDir, id, now, ownSession, resource, transaction, type Context } from "../store";
+import { dataDir, fail, id, now, ownSession, resource, transaction, type Context } from "../store";
 import type { SessionKind } from "../../shared/session-kind.ts";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
@@ -197,7 +197,7 @@ type SessionRow = { storagePath: string | null; createdAt: number } | undefined;
  * 导出仅供测试直接覆盖并发路径。
  *
  * 并发语义（final review batch 2, Minor 2）：查-改-插放在一个事务里，但事务本身
- * 只在 sqlite 上串行（tx() 持进程锁）。pg/mysql 的默认隔离级别下，两个并发调用
+ * 只在 sqlite 上串行（tx() 持进程锁）。pg 的默认隔离级别下，两个并发调用
  * 可以都查不到行、都去 INSERT，后插的一方撞主键——事务挡不住这种 check-then-act。
  * 这里让主键做裁决：撞了唯一冲突就在**事务之外**重跑一遍（此时行已由对方提交，
  * 走"已存在"分支）。不能在同一个事务里 catch 了接着查：pg 上失败的语句会让整个
@@ -459,6 +459,8 @@ export async function deleteSessionStorage(
 export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind; approvalMode?: string | null } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
+  // 主助手 Kumi 的会话不能全自动（单一主助手设计 §3.1：写操作每次确认）
+  if (o.approvalMode === "solo" && (a.data as { system?: unknown } | undefined)?.system === "kumi") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
   const kind: SessionKind = o.kind ?? (o.appRef ? "app" : "conversation");
   const createdBy = o.appUserId ?? ctx.userId ?? null;
   await transaction(async () => {

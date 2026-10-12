@@ -423,8 +423,27 @@ before(async () => {
   // 这里的用例测 Agent 自己的记忆（remember 写成记忆资产）：关掉工作空间的个人记忆，否则 remember 默认写进个人记忆
   // （个人记忆的行为见 tests/personal-memory.test.ts）
   assert.equal((await request("/settings/personal-memory", "PATCH", { enabled: false }, accountA, workspaceA)).status, 200);
-  // bootstrap 里是摘要（不带提示词）：拿全文来拼新 Agent
-  demoAgent = (await request(`/resources/${a.result.resources.find((r: any) => r.kind === "agent").id}`, "GET", undefined, accountA, workspaceA)).result;
+  // 演示模式的 Agent：新工作空间不再带示例 Agent（单一主助手 S1-1，只有 Kumi；Kumi 跟随工作空间默认模型，
+  // 后面的用例加了模型连接后就不再是演示模式）。这里照原示例 Agent 建一个：示例技能 + 示例工具，固定演示模型（演示模型发布不了，留草稿：所有者能用草稿发起会话）
+  const created = await request(
+    "/resources",
+    "POST",
+    {
+      kind: "agent",
+      name: "落地页诊断助手",
+      data: {
+        prompt: "你是营销分析助手。",
+        providerId: "demo",
+        skillIds: a.result.resources.filter((r: any) => r.kind === "skill").map((r: any) => r.id),
+        toolIds: a.result.resources.filter((r: any) => r.kind === "tool").map((r: any) => r.id),
+        status: "draft",
+      },
+    },
+    accountA,
+    workspaceA,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.result));
+  demoAgent = (await request(`/resources/${created.result.id}`, "GET", undefined, accountA, workspaceA)).result;
   workspaceB = (await request("/bootstrap", "GET", undefined, accountB)).result
     .workspace.id;
 });

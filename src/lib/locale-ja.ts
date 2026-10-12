@@ -21,4 +21,5 @@ import tables from "../../shared/i18n/locales/ja/tables.ts";
 import ontology from "../../shared/i18n/locales/ja/ontology.ts";
 import billing from "../../shared/i18n/locales/ja/billing.ts";
 import memory from "../../shared/i18n/locales/ja/memory.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory) as Record<string, string>;
+import assistant from "../../shared/i18n/locales/ja/assistant.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant) as Record<string, string>;

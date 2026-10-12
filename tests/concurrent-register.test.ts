@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:http";
 import { setupTestDb, teardownTestDb, seedWorkspace, countRows } from "./helpers/db.ts";
 
 process.env.ALLOW_SIGNUP = "true";
-await setupTestDb("concur");   // mkdtemp DATA_DIR；TEST_DB=pg|mysql 需 DB_SMOKE=1（Task 12A）
+await setupTestDb("concur");   // mkdtemp DATA_DIR；TEST_DB=pg 需 DB_SMOKE=1（Task 12A）
 
 const auth = await import("../server/auth.ts");
 const { repo, tx, getDataSource } = await import("../server/db/data-source.ts");
@@ -77,7 +77,7 @@ async function startApp() {
 
 // 添加成员：pg 上"捕获唯一冲突后在同一事务里继续查询"必然 25P02（F9）。
 // 这是正常业务路径（给第二个工作空间加一个已存在的用户），不是偶发竞态。
-// sqlite 上测不出来，所以这条在 TEST_DB=pg / mysql（DB_SMOKE=1）下才有意义，
+// sqlite 上测不出来，所以这条在 TEST_DB=pg（DB_SMOKE=1）下才有意义，
 // 但三方言都跑——sqlite 上它是普通的功能回归。
 test("邀请已存在的用户加入第二个工作空间：登录后接受 → 成员；再邀请已是成员的邮箱 409；新邮箱用链接建号并加入", async () => {
   const { base, call, close } = await startApp();

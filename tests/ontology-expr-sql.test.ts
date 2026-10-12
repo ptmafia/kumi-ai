@@ -17,7 +17,7 @@ class Sql implements SqlBuilder {
     return this.d === "postgres" ? `$${this.params.length}` : "?";
   }
   q(n: string) {
-    return this.d === "mysql" ? `\`${n}\`` : `"${n}"`;
+    return `"${n}"`;
   }
 }
 
@@ -72,13 +72,13 @@ before(async () => {
   const ds = getDataSource();
   query = (sql, params = []) => ds.query(sql, params);
   const t = ds.options.type;
-  d = t === "postgres" ? "postgres" : t === "mysql" ? "mysql" : "sqlite";
+  d = t === "postgres" ? "postgres" : "sqlite";
   const s = new Sql(d);
   const q = (n: string) => s.q(n);
-  const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+  const BIG = "TEXT";
   const VC = (n: number) => `VARCHAR(${n})`;
-  const BIN = d === "mysql" ? "VARCHAR(255) COLLATE utf8mb4_bin" : d === "postgres" ? 'VARCHAR(255) COLLATE "C"' : "TEXT";
-  const DBL = d === "postgres" ? "DOUBLE PRECISION" : d === "mysql" ? "DOUBLE" : "REAL";
+  const BIN = d === "postgres" ? 'VARCHAR(255) COLLATE "C"' : "TEXT";
+  const DBL = d === "postgres" ? "DOUBLE PRECISION" : "REAL";
   for (const tb of ["xexpr_links", "xexpr_objects"]) await query(`DROP TABLE IF EXISTS ${q(tb)}`);
   await query(
     `CREATE TABLE ${q("xexpr_objects")} (${q("id")} ${VC(24)} PRIMARY KEY, ${q("workspaceId")} ${VC(64)} NOT NULL, ${q("type")} ${VC(80)} NOT NULL, ${q("value")} ${BIG} NOT NULL, ${q("deletedAt")} BIGINT NULL, ${q("t1")} ${BIN} NULL, ${q("n1")} ${DBL} NULL)`,

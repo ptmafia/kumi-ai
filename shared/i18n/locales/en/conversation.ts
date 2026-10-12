@@ -315,7 +315,6 @@ const dict: Record<string, string> = {
   "查看命令（{lines}）": "View command ({lines})",
   "查看内容（{lines}）": "View content ({lines})",
   "查看修改（{lines}）": "View changes ({lines})",
-  "绑定到 Agent…": "Attach to agents…",
   "已连接「{name}」": "Connected to \"{name}\"",
   "「{name}」的授权已失效": "Authorization for \"{name}\" has expired",
   "需要连接「{name}」": "Connect \"{name}\" to continue",
@@ -413,12 +412,10 @@ const dict: Record<string, string> = {
   "确认方式 · 作用于这个会话（只有能编辑这个 Agent 的人能改）": "Approval mode · this conversation (only people who can edit this agent can change it)",
   "确认方式：{mode}": "Approval mode: {mode}",
   "确认方式：{mode}（只有能编辑这个 Agent 的人能改）": "Approval mode: {mode} (only people who can edit this agent can change it)",
-  "本次临时使用：只用于这一条消息，不会绑定到 Agent": "Used just this once: only for this message, not attached to the agent",
   "本次临时使用": "Just this once",
   "填写参数": "Fill in arguments",
   "跳到对应位置": "Jump to it",
   "已绑定的技能": "Attached skills",
-  "其他技能 · 本次临时使用，不会绑定到 Agent": "Other skills · used just this once, not attached to the agent",
   "可以使用的技能与模板": "Available skills and templates",
   "搜索技能或模板": "Search skills or templates",
   "↑↓ 选择 · Enter 使用 · Esc 关闭": "↑↓ to choose · Enter to use · Esc to close",
@@ -509,5 +506,8 @@ const dict: Record<string, string> = {
   "没有找到「{q}」": "Nothing found for \"{q}\"",
   "加载「{server}」的工具": "Load tools from \"{server}\"",
   "加载 MCP 工具": "Load MCP tools",
+  // 单一主助手 S1-4：去掉绑定（发布后 Kumi 就能用）
+  "本次临时使用：只用于这一条消息": "One-time use: only for this message",
+  "其他技能 · 本次临时使用": "Other skills · one-time use",
 };
 export default dict;

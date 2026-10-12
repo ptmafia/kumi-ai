@@ -70,6 +70,10 @@ export async function rulesOverview(ctx: Context, ontologyRef: string, locale: L
   const cat = all.length ? await catalogOf(ctx, access.ontologyId) : null;
   const runs = all.length ? await repo(OntoRuleRuns).find({ where: { workspaceId: ctx.workspaceId, ruleId: In(all.map((r) => r.id)) }, order: { at: "DESC" } }) : [];
   const agents = new Map((await boundAgents(asUser(ctx), [access.ontologyId]).catch(() => [])).map((a) => [a.id, a.name]));
+  // 「在会话里修改」交给 Kumi（单一主助手 S1-4：不依赖绑定了这个本体的 Agent）；规则请 Kumi 分析时句子里写 Kumi
+  const { kumiAgentId, KUMI_NAME } = await import("../engine/kumi.ts");
+  const kumi = await kumiAgentId(ctx).catch(() => null);
+  if (kumi) agents.set(kumi, KUMI_NAME);
   const people = await names([...all.map((r) => r.createdBy), ...all.flatMap((r) => r.then.flatMap((t) => ("notify" in t ? t.notify : [])))]);
   const today = dateInZone(now, access.tz);
   const start = monthStart(now);
@@ -120,8 +124,7 @@ export async function rulesOverview(ctx: Context, ontologyRef: string, locale: L
       lastRunAt: mineRuns[0] ? Number(mineRuns[0].at) : null,
     });
   }
-  const first = [...agents.entries()][0];
-  return { rules: out, editAgent: first ? { id: first[0], name: first[1] } : null };
+  return { rules: out, editAgent: kumi ? { id: kumi, name: KUMI_NAME } : null };
 }
 
 /** 运行记录（最近 30 次）：看得到这条规则的人 */

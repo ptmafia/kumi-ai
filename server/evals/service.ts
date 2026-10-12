@@ -479,7 +479,7 @@ export async function createEvalRun(
   return run;
 }
 
-/** 锁住评估任务行（pg / mysql 行锁；sqlite 本身串行写）。必须在事务里调用。 */
+/** 锁住评估任务行（pg 行锁；sqlite 本身串行写）。必须在事务里调用。 */
 async function lockRun(runId: string): Promise<EvalRunRow | null> {
   const qb = repo(EvalRuns).createQueryBuilder("r").where("r.id = :id", { id: runId });
   if (getDataSource().options.type !== "better-sqlite3") qb.setLock("pessimistic_write");
@@ -492,7 +492,7 @@ async function lockRun(runId: string): Promise<EvalRunRow | null> {
  * 通过率只算打完分的（done）；评判出错、运行出错的单独计数，不算 Agent 的质量问题。
  */
 /**
- * mysql 的间隙锁死锁、pg 的序列化失败：同一任务的几行并发处理完时会撞上（实测 mysql ER_LOCK_DEADLOCK）。
+ * pg 的序列化失败 / 死锁：同一任务的几行并发处理完时会撞上。
  * 语句 / 事务已整体回滚，按数据库的建议重试。
  */
 async function retryConflict<T>(fn: () => Promise<T>): Promise<T> {
@@ -1189,7 +1189,7 @@ async function tick(): Promise<void> {
   }
   if (started && !timer) timer = setTimeout(() => void tick(), active ? 1000 : 2000);
 }
-/** 列名按方言加引号（mysql 用反引号） */
+/** 列名按方言加引号 */
 function quoteCol(c: string): string {
   return getDataSource().driver.escape(c);
 }

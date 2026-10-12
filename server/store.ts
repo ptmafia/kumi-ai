@@ -714,7 +714,12 @@ export async function validateResource(ctx: Context, kind: Kind, input: any, bou
   if (kind === "agent") {
     // 保存记忆要有记忆（shared/agent-memory.ts）、能做应用要有沙箱（shared/agent-sandbox.ts）：与新建页、编辑页同一条规则
     data = clampApp<any>(clampMemory<any>(parse(agentSchema, input)));
-    for (const [key, k] of AGENT_REF_LISTS) for (const rid of data[key]) await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
+    for (const [key, k] of AGENT_REF_LISTS)
+      for (const rid of data[key]) {
+        const ref = await resource(boundRefs.has(rid) ? { ...ctx, trusted: true } : ctx, rid, k);
+        // 主助手 Kumi 不能当子 Agent（单一主助手设计 §3.4：@ 点名由会话负责，Kumi 不被委派）
+        if (k === "agent" && (ref.data as { system?: unknown } | undefined)?.system === "kumi") fail(400, "Kumi 不能当子 Agent");
+      }
     data.ontology = await validateOntologyBinding(ctx, data.ontology, boundRefs);
     if (data.providerId !== "demo") {
       const p = await resource(ctx, data.providerId, "provider");

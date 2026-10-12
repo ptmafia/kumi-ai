@@ -7,7 +7,7 @@ const dict: Record<string, string> = {
   "没有匹配「{q}」的会话": "No conversations match \"{q}\"",
   "没有已归档的会话": "No archived conversations",
   "还没有会话": "No conversations yet",
-  "在首页选一个 Agent，开始第一个会话。": "Pick an agent on the home page to start your first conversation.",
+  "在首页问 Kumi，开始第一个会话。": "Ask Kumi on the home page to start your first conversation.",
   "清空搜索": "Clear search",
   "会话操作 · {name}": "Conversation actions · {name}",
   "sessions::会话": "Conversations",

@@ -17,8 +17,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 金额与积分一律整数（BIGINT）。interval、key、number、by 是保留字或易冲突，列名一律加引号。
  * 除注明的全局索引外（订阅的 status / subscriptionRef、账单的 number / status / channelRef、model_prices），索引都以 workspaceId 开头。
  * up 同时给每个已有工作空间补一行「内部」套餐的订阅（不计费、不设限，行为与计费前一致，设计 9.8）与一行余额；已有的不重复补。
- * 三方言写法同 1758000039000-Ontology：建表前查存在，索引重复（mysql 1061）忽略，可重复执行。
- * mysql 最长的键 trial_claims.key VARCHAR(255) × 4 字节 ≈ 1 KB，在 3,072 字节上限内。
+ * 写法同 1758000039000-Ontology：建表前查存在，索引 IF NOT EXISTS，可重复执行。
  */
 export const BILLING_TABLES = [
   "billing_subscriptions", "credit_balances", "credit_grants", "credit_ledger", "usage_events", "model_prices", "billing_invoices", "trial_claims", "billing_catalog",
@@ -30,11 +29,11 @@ export class Billing1758000050000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const I64 = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
+    const VC = (_n: number) => "TEXT";
+    const BIG = "TEXT";
+    const I64 = d === "postgres" ? "BIGINT" : "INTEGER";
     const MS = I64;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists = async (t: string) =>
@@ -47,11 +46,7 @@ export class Billing1758000050000 implements MigrationInterface {
     const index = async (name: string, t: string, cols: string[], unique = false) => {
       const on = `${Q(t)}(${cols.map(Q).join(", ")})`;
       const u = unique ? "UNIQUE " : "";
-      try {
-        await q.query(d === "mysql" ? `CREATE ${u}INDEX ${name} ON ${on}` : `CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     const ID = c("id", `${VC(64)} NOT NULL PRIMARY KEY`);
     const WS = c("workspaceId", `${VC(64)} NOT NULL`);
@@ -253,7 +248,7 @@ export class Billing1758000050000 implements MigrationInterface {
 
   public async down(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     for (const t of [...BILLING_TABLES].reverse()) await q.query(`DROP TABLE IF EXISTS ${QUOTE}${t}${QUOTE}`);
     for (const [t, col] of [...RUN_COLUMNS.map((x) => ["runs", x] as const), ["users", "emailVerifiedAt"] as const]) {
       const has =

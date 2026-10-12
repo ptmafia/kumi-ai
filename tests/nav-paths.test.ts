@@ -14,15 +14,15 @@ import { TAB_LABEL } from "../src/features/connections/model.ts";
 import { searchEverything } from "../src/app/search.ts";
 
 // 源文案（中文）：侧边栏入口 → 它下面的二级导航
-const SOURCE_SETTINGS = { models: "nav::模型连接", members: "成员", billing: "套餐与账单", usage: "用量", "api-keys": "API Key", publish: "应用发布", sharing: "nav::分享", audit: "操作审计", data: "数据与存储", personalization: "个性化" };
-const SOURCE_CONNECTIONS = { tools: "工具", mcp: "MCP", skills: "技能", memory: "记忆", integrations: "系统集成" };
+const SOURCE_SETTINGS = { assistant: "Kumi 助手", models: "nav::模型连接", members: "成员", billing: "套餐与账单", usage: "用量", "api-keys": "API Key", publish: "应用发布", sharing: "nav::分享", audit: "操作审计", data: "数据与存储", personalization: "个性化" };
+const SOURCE_CONNECTIONS = { tools: "工具", mcp: "MCP", skills: "技能", memory: "记忆", integrations: "系统集成", agents: "nav::Agent" };
 const ROOTS: Record<string, string[]> = { 工作空间设置: Object.values(SOURCE_SETTINGS), 连接与能力: Object.values(SOURCE_CONNECTIONS) };
 const plain = (k: string) => k.replace(/^[a-z]+::/, "");
 
 test("源文案表与界面一致：账号菜单的「工作空间设置」、设置的二级导航、连接与能力的页签", () => {
   assert.equal(SETTINGS_ENTRY, "工作空间设置");
   assert.deepEqual(Object.values(SETTINGS_LABEL), Object.values(SOURCE_SETTINGS).map(plain));
-  assert.deepEqual(Object.values(TAB_LABEL), Object.values(SOURCE_CONNECTIONS));
+  assert.deepEqual(Object.values(TAB_LABEL), Object.values(SOURCE_CONNECTIONS).map(plain));
 });
 
 const PATH = /「([^」]*?→[^」]*?)」/g;

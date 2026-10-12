@@ -12,7 +12,8 @@ const canEditAsset = (r: Resource) => r.permission === "edit" || r.permission ==
 
 export function applyModelCandidates(resources: Resource[], providerId: string, builderIds: string[] = []): ApplyCandidate[] {
   const providers = new Set(resources.filter((r) => r.kind === "provider").map((r) => r.id));
-  return (resources.filter((r) => r.kind === "agent" && canEditAsset(r)) as Resource<AgentConfig>[])
+  // 主助手 Kumi 的模型在「工作空间设置 → Kumi 助手」里设，不在这里换
+  return (resources.filter((r) => r.kind === "agent" && canEditAsset(r) && (r.data as AgentConfig | undefined)?.system !== "kumi") as Resource<AgentConfig>[])
     .filter((a) => a.data?.providerId !== providerId)
     .map((agent) => {
       const current = agent.data?.providerId ?? "demo";

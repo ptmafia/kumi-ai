@@ -9,7 +9,7 @@
 | ≤ 8 项、固定选项（角色、有效期、排序方式） | Segmented / FilterChips / Select | `src/components/ui/segmented.tsx`、`FilterChips`、`ui/select.tsx` |
 | 单选，可能超过 8 项（Agent、成员、目录、动作、评估集、模型） | **单选搜索下拉 `Combobox`**。选 Agent 用 `AgentCombobox`，选成员用 `MemberPicker`；`Pick` 选项超过 8 个时自动换成 `Combobox` | `src/components/Combobox.tsx` |
 | 多选，可能超过 8 项（能力、子 Agent、API Key 的 Agent 范围、MCP 工具） | **多选列表 `ChoiceList`** | `src/components/ChoiceList.tsx` |
-| 页面级列表，≤ 200 项、数据已在 bootstrap 或一次取全 | 客户端全部渲染，搜索框常驻 | Agent 列表、成员页 |
+| 页面级列表，≤ 200 项、数据已在 bootstrap 或一次取全 | 客户端全部渲染，搜索框常驻 | 「连接与能力 → Agent」、成员页 |
 | 页面级列表，可能超过 200 项（会话、资产、审计、评估任务与结果、通知） | **服务端游标分页**，每页 50；无限滚动加「加载更多」按钮兜底 | 资产库 |
 | 客户端已有全量、但超过 200 条（成员、评估集用例） | 先显示一批，底部「再显示 n 个」 | 成员页（200 一批）、评估集用例（50 一批） |
 | 输入框里 `@` / `/` 唤起的选择（资产、技能与模板） | **输入框选择列表**（`PickerFrame` / `PickerOption`）：在输入框里打符号唤起时查询词就是符号后面的字、不显示搜索框，从「+」菜单打开时自带搜索框；放上方还是下方、最高多少由 `pickerPlacement` 按可用空间算 | `src/features/conversation/ComposerPicker.tsx`、`SlashPicker.tsx`、`ReferencePicker.tsx` |
@@ -40,7 +40,7 @@
   - 输入框 `/`：模板 → 已绑定的技能 → 其他技能（本次临时使用，按名称）；搜索时平铺。
 - **名称排序**用 `compareNames`（`localeCompare`，按界面语言，数字按大小）。
 - **页面级列表**默认按「最近更新」倒序，提供排序切换：名称、更新时间，加上按场景的「最近使用」「大小」。服务端分页的列表必须在服务端排序（游标带着排序方式）。
-- **范围切换**「全部 / 我的 / 共享给我」在所有带所有权的列表上统一（资产库、Agent 列表已有；会话、应用要补上）。
+- **范围切换**「全部 / 我的 / 共享给我」在所有带所有权的列表上统一（资产库已有；会话、应用要补上。Agent 列表并进「连接与能力 → Agent」后只按最近更新排、带搜索，不再分范围）。
 
 ## 4. 每一项写什么
 

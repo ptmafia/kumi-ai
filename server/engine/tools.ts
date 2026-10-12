@@ -21,6 +21,8 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { agentCfgOf } from "./agent-cfg.ts";
+export { agentCfgOf } from "./agent-cfg.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
 import { Type } from "typebox";
 import type {
@@ -352,6 +354,18 @@ export type ToolContext = {
    * MCP 工具按服务分组记在这里，模型调 load_mcp_tools 后才激活。没有超上限时是 undefined。
    */
   deferred?: import("./deferred-tools").DeferredGroup[];
+  /**
+   * 主助手 Kumi 这次运行的有效配置（server/engine/kumi.ts resolveKumiConfig，按发起人权限算出）：有它时 agentCfgOf(tc) 读它而不是 Agent 行。
+   * 只在 Kumi 的顶层运行上设；子 Agent、被 @ 的 Agent 的 ToolContext 没有。
+   */
+  effectiveCfg?: AgentConfig;
+  /**
+   * 主助手 Kumi 的本体目录模式（server/ontology/kumi-scope.ts）：看得到的场景多于一个时，系统提示词只放目录，
+   * 本体读工具按 ontology 参数 / 在用的那一套算。普通 Agent、只有公共本体 + 至多一个场景时没有。
+   */
+  ontologyCatalog?: import("../ontology/kumi-scope.ts").KumiOntologyCatalog;
+  /** 这次运行里用到（描述过、取过数）的本体 id（目录模式下决定不写 ontology 参数时用哪一套；出处也按它记） */
+  ontologyInUse?: Set<string>;
 };
 
 /** 一个子 Agent 的工具集：模板 tc（runId / chain / depth / lane 在调用时填）+ 编译好的工具。 */
@@ -590,7 +604,7 @@ async function checkSkill(
   skillId: string,
 ) {
   await check(tc, context);
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   const skill = await resource(tc.ctx, skillId, "skill");
   // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
   if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
@@ -606,7 +620,7 @@ async function checkMemoryRead(
   context: ChordContext,
 ): Promise<AgentConfig> {
   await check(tc, context);
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!cfg.memoryEnabled) fail(403, "记忆读取权限已撤销");
   return cfg;
 }
@@ -619,7 +633,7 @@ async function checkMemoryWrite(
   context: ChordContext,
 ): Promise<AgentConfig> {
   await check(tc, context);
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!cfg.memoryEnabled || !cfg.memoryWrite) fail(403, "记忆写入权限已撤销");
   return cfg;
 }
@@ -881,7 +895,7 @@ const searchAssetsParams = Type.Object({
 /** 读工具这次按哪种范围读：编译时是工作空间模式、且 Agent 现在仍开着「可以读取工作空间资产」才按工作空间读（每次调用重新读配置） */
 async function accessNow(t: ToolContext, compiled: "scope" | "workspace"): Promise<"scope" | "workspace"> {
   if (compiled !== "workspace") return "scope";
-  return workspaceAssetsOn((await resource(t.ctx, t.agentId, "agent")).data as AgentConfig) ? "workspace" : "scope";
+  return workspaceAssetsOn((await agentCfgOf(t))) ? "workspace" : "scope";
 }
 
 // 数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）
@@ -954,7 +968,7 @@ const runSkillScriptParams = Type.Object({
  * execute() 里的判定要能感知到运行期间对 subAgentIds 的修改。
  */
 async function subAgentList(tc: ToolContext): Promise<Resource<AgentConfig>[]> {
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   // 逐个 await，保持原先同步 map 的顺序与"查不到就静默丢弃"的语义
   const out: Resource<AgentConfig>[] = [];
   for (const aid of cfg.subAgentIds || []) {
@@ -1208,7 +1222,7 @@ export async function compileTools(
   // 这里对 tc 的第二次读取（tc.skills.length 是给技能工具用的门控）——两个门控各自
   // 独立判断"要不要编译出某个工具"，仍然符合文件头注释第 1 条：execute() 内部一律
   // 只读运行时传入的 toolContext，不读这里算出的 memoryCfg。
-  const memoryCfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const memoryCfg = (await agentCfgOf(tc));
 
   if (memoryCfg.memoryEnabled) {
     tc.labels.set("search_memory", "检索记忆");
@@ -1610,11 +1624,7 @@ export async function compileTools(
         await check(toolContext, context);
 
         const current = (await resource(toolContext.ctx, tid, "tool")) as Resource<ToolConfig>;
-        const agentCfg = (await resource(
-          toolContext.ctx,
-          toolContext.agentId,
-          "agent",
-        )).data as AgentConfig;
+        const agentCfg = (await agentCfgOf(toolContext));
         if (!current.data.enabled || !agentCfg.toolIds.includes(tid))
           fail(403, "工具权限已撤销");
 
@@ -1724,7 +1734,7 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext: ToolContext, _invocation, context) {
           await check(toolContext, context);
           const latest = (await resource(toolContext.ctx, iid, "integration")) as Resource<IntegrationConfig>;
-          const agentCfg = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
+          const agentCfg = (await agentCfgOf(toolContext));
           if (!(agentCfg.integrationIds || []).includes(iid) || latest.data.status !== "ready" || !latest.data.actions?.some((a) => a.name === action.name))
             fail(403, "系统集成「{name}」的权限已撤销", { name: r.name });
           if (latest.updatedAt !== r.updatedAt) fail(403, "系统集成「{name}」的配置已变更，请重新运行", { name: r.name });
@@ -1778,6 +1788,14 @@ export async function compileTools(
     } catch (e) {
       console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
       tc.ontology = null;
+    }
+  }
+  // 主助手 Kumi：场景多于一个时进入目录模式（server/ontology/kumi-scope.ts），本体动作改为按需激活
+  if (tc.ontology && !tc.ontologyEval && tc.ontologyCatalog === undefined) {
+    try {
+      await (await import("../ontology/kumi-scope.ts")).prepareKumiCatalog(tc, memoryCfg as AgentConfig);
+    } catch (e) {
+      console.warn(`[tools] 本体目录准备失败，这次运行按完整摘要：` + (e instanceof Error ? e.message : String(e)));
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));
@@ -2260,7 +2278,7 @@ export async function compileTools(
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
-        const cfgNow = (await resource(toolContext.ctx, toolContext.agentId, "agent")).data as AgentConfig;
+        const cfgNow = (await agentCfgOf(toolContext));
         if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「技能构建」");
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
@@ -2341,7 +2359,7 @@ export async function compileTools(
   if ((memoryCfg as AgentConfig).integrationCreator === true) {
     const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: ToolContext) => {
-      const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+      const cfgNow = (await agentCfgOf(t));
       if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「集成构建」");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
@@ -2951,7 +2969,7 @@ export async function compileTools(
 
       if (scopeHasTables && (memoryCfg as AgentConfig).tableWrite === true) {
         const writeOn = async (t: ToolContext) => {
-          const cfgNow = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+          const cfgNow = (await agentCfgOf(t));
           if (cfgNow.tableWrite !== true) fail(403, "当前 Agent 已关闭「数据表写入」");
         };
         for (const name of ["table_insert", "table_update"]) {
@@ -3203,11 +3221,7 @@ export async function compileAllTools(
 
           // 第二层：调用时权限复核（不比对注册时快照，只看"现在"）。
           const current = await resource(toolContext.ctx, mid, "mcp");
-          const agentCfg = (await resource(
-            toolContext.ctx,
-            toolContext.agentId,
-            "agent",
-          )).data as AgentConfig;
+          const agentCfg = (await agentCfgOf(toolContext));
           if (
             !current.data.enabledTools.includes(mt.name) ||
             !agentCfg.mcpIds.includes(mid)
@@ -3216,11 +3230,7 @@ export async function compileAllTools(
 
           // 第三层：执行前再查一次，且额外比对 updatedAt 相对注册时刻（r）的漂移。
           const latest = await resource(toolContext.ctx, mid, "mcp");
-          const latestAgentCfg = (await resource(
-            toolContext.ctx,
-            toolContext.agentId,
-            "agent",
-          )).data as AgentConfig;
+          const latestAgentCfg = (await agentCfgOf(toolContext));
           if (
             !latest.data.enabledTools.includes(mt.name) ||
             !latestAgentCfg.mcpIds.includes(mid) ||

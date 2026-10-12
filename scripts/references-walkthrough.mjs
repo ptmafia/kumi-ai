@@ -147,9 +147,10 @@ try {
   const prov = await api(owner, "POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-1" }, secret: "sk-walk" });
   if (prov.status !== 201 && prov.status !== 200) throw new Error("建模型连接失败：" + JSON.stringify(prov.body));
   const boot = await api(owner, "GET", "/bootstrap");
-  // bootstrap 里是配置摘要（_summary，不能拿去写），按 id 取完整配置再复制
-  const demo = (await api(owner, "GET", `/resources/${boot.body.resources.find((r) => r.kind === "agent").id}`)).body;
-  const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { ...demo.data, providerId: prov.body.id, model: "", status: "draft", sandboxTools: false, workspaceAssets: false } });
+  void boot;
+  // 单一主助手 S1-1：没有示例 Agent 可复制了（bootstrap 里唯一的 Agent 是 Kumi），直接给一份配置。
+  // workspaceAssets 关着：只读 @ 范围里的内容（read_reference / search_references），这是这条走查要看的
+  const agent = await api(owner, "POST", "/resources", { kind: "agent", name: "资料助手", data: { prompt: "你负责整理团队资料。", providerId: prov.body.id, model: "", status: "draft", sandboxTools: false, workspaceAssets: false } });
   if (agent.status !== 201) throw new Error("建 Agent 失败：" + JSON.stringify(agent.body));
   const mkPage = async (name, html, description = "") => {
     const r = await api(owner, "POST", "/resources", { kind: "artifact", name, data: { format: "html", content: html, description, agentId: "", sessionId: "" } });
@@ -167,10 +168,11 @@ try {
   await api(owner, "PATCH", `/assets/${detail.id}`, { parentId: folder.id });
   await mkPage("预算草案", "<p>下季度预算</p>");
 
-  // ---- 首页 @ 页面并提问
-  let sid = "";
-  await step(owner, "首页-输入@打开资产选择", async () => {
-    await owner.goto(base + `/#/?agent=${agent.body.id}`);
+  // ---- 资料助手的会话里 @ 页面并提问。单一主助手 S1-3：首页 ?agent= 只是给第一条 @ 它，会话属于 Kumi（Kumi 能读整个资产库，
+  // 用 search_assets 而不是 search_references）；这条走查看的是 Agent 只读 @ 范围的路径，所以会话直接建在资料助手名下
+  const sid = (await api(owner, "POST", "/sessions", { agentId: agent.body.id })).body.id;
+  await step(owner, "会话-输入@打开资产选择", async () => {
+    await owner.goto(base + `/#/c/${sid}`);
     await owner.reload();
     const box = owner.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });
@@ -178,7 +180,7 @@ try {
     await box.pressSequentially("总结 @Q3");
     await owner.getByRole("listbox", { name: "可以引用的资产" }).getByText("Q3 投放复盘").waitFor({ timeout: 10000 });
   });
-  await step(owner, "首页-选中后显示引用标签", async () => {
+  await step(owner, "会话-选中后显示引用标签", async () => {
     await owner.keyboard.press("Enter");
     await owner.getByRole("list", { name: "引用的资产" }).getByText("Q3 投放复盘").waitFor({ timeout: 5000 });
     const v = await owner.locator("textarea[data-composer]").inputValue();
@@ -189,8 +191,6 @@ try {
   await step(owner, "会话-模型拿到页面内容", async () => {
     const before = bodies.length;
     await owner.keyboard.press("Enter");
-    await owner.waitForURL(/#\/c\//, { timeout: 15000 });
-    sid = owner.url().split("#/c/")[1].split(/[/?]/)[0];
     await until(() => bodies.length > before);
     await idle(owner, sid);
     const req = bodies.slice(before).find((b) => b.messages?.some((m) => m.role === "user" && textOf(m).includes("<references>")));

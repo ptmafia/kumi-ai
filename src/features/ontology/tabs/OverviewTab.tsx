@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Bot, ChevronRight, ClipboardCheck, FileJson, MessageSquareText, MessagesSquare, Network, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, ClipboardCheck, FileJson, MessageSquareText, MessagesSquare, Network, PencilLine, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -7,8 +7,8 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
-import { askAgent, BusinessSummary } from "../BusinessSummary";
-import { BindAgentDialog } from "../BindAgentDialog";
+import { BusinessSummary } from "../BusinessSummary";
+import { askKumi } from "../askKumi";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
 import { loadVersions, ontologyRefinePrompt, openOntologyAssistant, scenarioBuildPrompt } from "../api";
@@ -17,18 +17,17 @@ import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
 import { askableQuestions, connectPrefill, gapItems, gapNames, heroPlan, readinessLine, withData, type HeroAction } from "../overviewModel";
 import { draftPrefill, publishWhy, reviewWhy } from "../contentModel";
-import { ManageRow, SectionHead, UserText } from "../parts";
-import { ruleStartersFor } from "../../../../shared/ontology/rules";
+import { ManageRow, SectionHead } from "../parts";
 import { settingFields } from "../settingsModel";
 import type { OntologyDetail, VersionEntry } from "../types";
-import { msg } from "../../../../shared/i18n/index.ts";
+import { AgentAvatar } from "@/components/AgentAvatar";
 
 /**
  * 概览页签（计划 M2-9 第 1 条，参考 Fivetran / Segment / dbt Cloud 的概览：状态一句话 + 一个主按钮，管理项收在下面）：
- * 1. 主行动区：这套本体讲的是什么（业务摘要）、现在能不能用（版本、在用的 Agent、基准问题能回答几道）、下一步——按状态只有一个主按钮
- *    （检查并发布 / 去接数据 / 去问问题 / 绑定到 Agent），下面是可以问的问题；
+ * 1. 主行动区：这套本体讲的是什么（业务摘要）、现在能不能用（版本、Kumi 能不能用、基准问题能回答几道）、下一步——按状态只有一个主按钮
+ *    （检查并发布 / 去接数据 / 去问问题），下面是可以问的问题。发布后 Kumi 就能用（单一主助手 S1-4），不再绑定 Agent；
  * 2. 要人处理的：待处理（本体变更清单）、数据接入清单、未发布的修改（第一次起草时默认收起，全是新增）；
- * 3. 「管理」：设置、绑定的 Agent、检查变化、分组规则、个人信息与同意、版本——每项一行现状，点开看细节；要人处理时写成提醒色并展开。
+ * 3. 「管理」：设置、限定使用它的 Agent（只读）、检查变化、分组规则、个人信息与同意、版本——每项一行现状，点开看细节；要人处理时写成提醒色并展开。
  * 还是空的时只有一个主按钮：公共本体「用营销起步模板开始」，场景「导入定义」。
  */
 export function OverviewTab({
@@ -45,10 +44,6 @@ export function OverviewTab({
   blocking = 0,
   consentPending = 0,
   manage,
-  openBind,
-  onBindClosed,
-  defaultProviderId,
-  onBound,
 }: {
   detail: OntologyDetail;
   /** 场景页：公共本体的已发布定义（摘要里引用的公共类型） */
@@ -69,15 +64,8 @@ export function OverviewTab({
   blocking?: number;
   /** 其中要工作空间所有者「同意保存」的条数：说明照按钮写（走查 11 G1） */
   consentPending?: number;
-  /** 工作空间的默认模型连接（「绑定到 Agent」里新建 Agent 用） */
-  defaultProviderId?: string | null;
-  /** 绑定到 Agent 之后：重新读详情（在用的 Agent 变了，主按钮换成「去问问题」） */
-  onBound?: () => void | Promise<void>;
   /** 「管理」里的其余几行：检查变化、分组规则、个人信息与同意（OntologyDetailPage 传入） */
   manage?: ReactNode;
-  /** 打开就弹出「绑定到 Agent」（构建助手收尾给的链接 ?open=bind） */
-  openBind?: boolean;
-  onBindClosed?: () => void;
 }) {
   const status = detailStatus(detail);
   const core = detail.data.layer === "core";
@@ -93,11 +81,6 @@ export function OverviewTab({
   const benchDraft = useBenchmarkStatus(status.key !== "empty" && unpublished ? ref : null, true, refreshKey);
   /** 数据接入清单：主行动区的「还缺」和下面的清单共用（公共本体、编辑者） */
   const access = useDataAccess(core && detail.canEdit && status.key !== "empty", refreshKey);
-  /** 「绑定到 Agent」的选择框（就地绑定，不跳 Agent 编辑页） */
-  const [binding, setBinding] = useState(false);
-  useEffect(() => {
-    if (openBind) setBinding(true);
-  }, [openBind]);
 
   if (status.key === "empty")
     return (
@@ -144,7 +127,7 @@ export function OverviewTab({
   const blocked = publishBlockedReason(detail);
   const gaps = gapItems(access);
   const agents = detail.boundAgents;
-  const plan = heroPlan({ status: status.key, canEdit: detail.canEdit, canPublish: detail.canPublish && !!onPublish, gaps: gaps.length, agents: agents.length, blocking });
+  const plan = heroPlan({ status: status.key, canEdit: detail.canEdit, canPublish: detail.canPublish && !!onPublish, gaps: gaps.length, blocking });
   // 可以问的：已发布的版本能回答的（没发布过时按草稿举例，问题不可点）
   const bench = detail.data.v > 0 ? benchNow : benchDraft;
   const questions = askableQuestions(bench ? answerableQuestions(bench) : undefined, access);
@@ -154,27 +137,26 @@ export function OverviewTab({
   };
   // 能回答几道与「数据接入」同一个口径：定义上能答、还要先接数据的题不算
   const ready = (b: typeof bench) => withData(count(b), b ? answerableQuestions(b) : undefined, access);
-  const readiness = readinessLine({ status: status.key, v: detail.data.v, agents: agents.length, now: detail.data.v > 0 ? ready(benchNow) : null, after: unpublished ? ready(benchDraft) : null });
+  const readiness = readinessLine({ status: status.key, v: detail.data.v, now: detail.data.v > 0 ? ready(benchNow) : null, after: unpublished ? ready(benchDraft) : null });
   const unlock = gaps.reduce((n, x) => n + x.questions.length, 0);
 
   const run: Record<HeroAction, () => void> = {
     publish: () => onPublish?.(),
     connect: () => void openOntologyAssistant(() => {}, connectPrefill(gaps)),
-    ask: () => agents[0] && askAgent(agents[0].id, questions?.[0] ?? ""),
-    bind: () => setBinding(true),
+    ask: () => askKumi(questions?.[0] ?? ""),
     review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    assistant: () => void openOntologyAssistant(() => {}, core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
+    // 让 Kumi 完善（单一主助手 S1-4：打开 Kumi 会话并预填意图；批 2 接上搭建模式）
+    assistant: () => askKumi(core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
   };
-  const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, bind: Bot, assistant: MessagesSquare };
+  const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, assistant: PencilLine };
   const LABEL: Record<HeroAction, string> = {
     publish: t("检查并发布"),
     connect: t("去接数据"),
     ask: t("去问问题"),
-    bind: t("绑定到 Agent"),
-    assistant: t("交给构建助手继续"),
+    assistant: t("让 Kumi 完善"),
     review: t("先处理待处理（{n} 项）", { n: blocking }),
   };
-  const DATA: Record<HeroAction, string> = { publish: "next-publish", connect: "next-connect", ask: "next-ask", bind: "next-bind", assistant: "next-assistant", review: "next-review" };
+  const DATA: Record<HeroAction, string> = { publish: "next-publish", connect: "next-connect", ask: "next-ask", assistant: "next-assistant", review: "next-review" };
   const button = (k: HeroAction, primary: boolean) => {
     const Icon = ICON[k];
     return (
@@ -186,20 +168,21 @@ export function OverviewTab({
   };
   /** 主按钮下面一句：为什么是这一步 */
   const why: Partial<Record<HeroAction, ReactNode>> = {
-    publish: status.key === "draft" ? publishWhy(detail.data.draft) : t("发布后，绑定它的 Agent 立即用新的定义回答。"),
+    publish: status.key === "draft" ? publishWhy(detail.data.draft) : t("发布后，Kumi 立即用新的定义回答。"),
     connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
-    bind: t("选一个 Agent（或新建一个）用这套本体回答，绑定后点下面的问题就能直接问。"),
     assistant: blocked ?? undefined,
     review: reviewWhy(changes, detail.data.draft, { consent: consentPending, blocking }),
-    ask: agents.length ? <UserText source={msg("用「{agent}」开新会话问；也可以点下面任何一个问题。")} params={{ agent: agents[0].name }} /> : undefined,
+    ask: t("打开 Kumi 新会话，问题已经填好"),
   };
   const actions = plan.primary ? (
     <div className="flex w-full flex-col gap-2" data-ontology-hero-actions data-ontology-hero-action={plan.primary}>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {button(plan.primary, true)}
         {plan.secondary.map((k) => button(k, false))}
+        {/* 「去问问题」的说明短，和按钮放一行（效果图 06b） */}
+        {plan.primary === "ask" && <span className="text-caption text-ink-3">{why.ask}</span>}
       </div>
-      {why[plan.primary] && <p className="m-0 text-caption text-ink-3">{why[plan.primary]}</p>}
+      {plan.primary !== "ask" && why[plan.primary] && <p className="m-0 text-caption text-ink-3">{why[plan.primary]}</p>}
     </div>
   ) : null;
 
@@ -209,12 +192,10 @@ export function OverviewTab({
         <BusinessSummary
           def={detail.data.published ?? detail.data.draft}
           core={coreDef}
-          agents={agents}
           published={detail.data.v > 0}
           benchmarks={questions}
           status={readiness}
           actions={actions}
-          bindHint={false}
         />
       </div>
 
@@ -231,30 +212,11 @@ export function OverviewTab({
         <div className="flex flex-col rounded-lg border border-border-soft bg-surface" data-ontology-manage>
           {!core && <CoreRefRow detail={detail} />}
           <SettingsRow detail={detail} onSettings={onSettings} />
-          <AgentsRow agents={agents} onBind={detail.data.v > 0 ? () => setBinding(true) : undefined} />
+          <ScopedAgentsRow agents={agents} />
           {manage}
           <VersionsRow versions={versions} onVersions={onVersions} />
         </div>
       </section>
-      {binding && (
-        <BindAgentDialog
-          ontologyId={detail.id}
-          ontologyName={detail.name}
-          scenario={detail.data.layer === "scenario"}
-          def={detail.data.published ?? detail.data.draft}
-          core={coreDef}
-          questions={questions ?? []}
-          ruleStarters={ruleStartersFor(detail.data.published).map((x) => t(x))}
-          defaultProviderId={defaultProviderId}
-          onClose={() => {
-            setBinding(false);
-            onBindClosed?.();
-          }}
-          onBound={async () => {
-            await onBound?.();
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -267,7 +229,7 @@ function UnpublishedChanges({ detail, changes, first, core = null }: { detail: O
     <section data-ontology-unpublished className="flex flex-col gap-3 rounded-lg border border-warn-border bg-surface p-4">
       <SectionHead
         title={first ? t("还没发布") : t("未发布的修改")}
-        description={first ? t("检查下面的内容；发布后，绑定它的 Agent 才会用这套定义回答。") : t("和当前生效的 v{v} 相比，发布后生效。", { v: detail.data.v })}
+        description={first ? t("检查下面的内容；发布后，Kumi 才会用这套定义回答。") : t("和当前生效的 v{v} 相比，发布后生效。", { v: detail.data.v })}
       />
       <button
         type="button"
@@ -330,30 +292,46 @@ function SettingsRow({ detail, onSettings }: { detail: OntologyDetail; onSetting
 }
 
 /**
- * 绑定的 Agent：名字写在现状里，点开逐个打开；右边「绑定 / 新建」就地选 Agent 或新建一个（和主按钮「绑定到 Agent」同一个选择框）。
- * 已经有 Agent 在用时也能再绑一个（走查 9：公共本体已有 Agent 在用，新业务没有入口另建一个）。还没发布时不给（Agent 只用已发布的定义）。
+ * 限定使用它的 Agent（单一主助手设计 §4.4，效果图 06b）：只读一行。列出范围里有这套本体的专用 Agent（点名字进它的「范围」页签），
+ * 右边写「在 Agent 的设置里改」；注明 Kumi 不受限制，所有已发布的本体都能用。
  */
-function AgentsRow({ agents, onBind }: { agents: { id: string; name: string }[]; onBind?: () => void }) {
+function ScopedAgentsRow({ agents }: { agents: { id: string; name: string }[] }) {
+  const kumi = t("Kumi 不受限制，所有已发布的本体都能用。");
   return (
     <ManageRow
-      title={t("绑定的 Agent")}
-      status={agents.length ? <span data-user-content>{agents.map((a) => a.name).join(t("、"))}</span> : onBind ? t("还没有 Agent 绑定它。选一个 Agent 或新建一个，用这里的口径回答。") : t("还没有 Agent 绑定它。在 Agent 编辑页的能力里绑定本体后，Agent 用这里的口径回答。")}
-      data-ontology-agents
-      actions={
-        onBind ? (
-          <Button variant="secondary" size="sm" onClick={onBind} data-ontology-agents-bind>
-            <Bot />
-            {t("绑定 / 新建")}
-          </Button>
-        ) : undefined
+      title={t("限定使用它的 Agent")}
+      status={
+        agents.length ? (
+          <span>
+            {agents.length === 1 ? t("1 个 Agent 只用这套本体回答：") : t("{n} 个 Agent 只用这套本体回答：", { n: agents.length })}
+            {agents.map((a, i) => (
+              <Fragment key={a.id}>
+                {i > 0 && t("、")}
+                {/* 头像和名字不拆行；顿号、句号紧跟在名字后面（420 宽不落到行首） */}
+                <span className="whitespace-nowrap text-ink-2">
+                  <AgentAvatar name={a.name} size="xs" className="mr-1 inline-flex align-[-5px]" />
+                  <span data-user-content>{a.name}</span>
+                </span>
+              </Fragment>
+            ))}
+            {t("。")}
+            {kumi}
+          </span>
+        ) : (
+          t("还没有 Agent 限定使用它。") + kumi
+        )
       }
+      data-ontology-agents
+      actions={<span className="text-caption text-ink-3">{t("在 Agent 的设置里改")}</span>}
     >
+      {/* 展开：逐个打开它的「范围」页签（状态行在折叠按钮里，不能再放按钮） */}
       {agents.length > 0 && (
         <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
           {agents.map((a) => (
             <li key={a.id}>
-              <Button variant="secondary" size="sm" data-user-content onClick={() => go({ name: "agent", agentId: a.id })}>
-                {a.name}
+              <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-ontology-scoped-agent>
+                <AgentAvatar name={a.name} size="2xs" />
+                <span data-user-content>{a.name}</span>
               </Button>
             </li>
           ))}

@@ -49,7 +49,7 @@ const oneLine = (s: string, max: number) => {
   const chars = Array.from(String(s ?? "").replace(/\s+/g, " ").trim());
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
 };
-/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，三种数据库写法一致） */
+/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，两种数据库写法一致） */
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
 export const KIND_NAME: Record<WorkspaceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", app: "应用", ontology: "本体", conversation: "对话", folder: "目录" };
@@ -430,7 +430,8 @@ export const ASSET_HINTS_END = "</asset_hints>";
 /** 只给模型看的「可能相关的资产」消息的类型（role:"custom", display:false：会话里不显示，转成用户消息给模型） */
 export const ASSET_HINTS_MESSAGE_TYPE = "kumi.asset_hints";
 /** 写在用户消息后面、每次请求挪到它前面的隐藏提示：可能相关的资产、参考聊天记录（server/memory/inject.ts） */
-const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history"]);
+// kumi.ontology_hint：主助手 Kumi 的本体意图提示（server/ontology/kumi-scope.ts），同样挪到用户消息前面
+const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history", "kumi.ontology_hint"]);
 
 /** 给模型的一段很短的提示：只有名称、类型、id；整段不超过 HINT_MAX_CHARS 字 */
 export function assetHintsText(hints: AssetHint[]): string | null {

@@ -18,9 +18,9 @@ await seedWorkspace({ workspaceId: "ws_mig", userId: "u_owner", name: "M" });
 test("旧数据搬进资产模型：类型拆分、密钥、作者与分享、版本、会话、应用数据；旧表删除", async () => {
   const ds = getDataSource();
   const d = ds.options.type;
-  const Q = (n: string) => (d === "mysql" ? `\`${n}\`` : `"${n}"`);
-  const T = d === "mysql" ? "VARCHAR(191)" : "TEXT";
-  const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+  const Q = (n: string) => `"${n}"`;
+  const T = "TEXT";
+  const BIG = "TEXT";
   const MS = d === "better-sqlite3" ? "INTEGER" : "BIGINT";
   const q = ds.createQueryRunner();
   try {

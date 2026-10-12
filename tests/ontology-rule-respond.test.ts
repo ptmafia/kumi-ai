@@ -401,3 +401,23 @@ test("带自动执行的规则到期前 7 天提醒创建者续期（只提醒�
   assert.equal(ns.length, 1);
   assert.equal(ns[0].reason, "expiring");
 });
+
+test("单一主助手 S1-4：不依赖绑定——交给 Kumi 分析不要求绑定本体；准备动作的会话没指定 Agent 时归 Kumi（不再建本体构建助手）", async () => {
+  reseed();
+  clock += DAY;
+  const { kumiAgentId } = await import("../server/engine/kumi.ts");
+  const kumi = await kumiAgentId(ctx);
+  script = () => ({ text: "看过了" });
+  const rule = await makeRule({ title: "交给 Kumi", when: WHERE, then: [{ agent: kumi, ask: "看看原因" }] });
+  const r = await fire(rule.id, ["m1"]);
+  assert.ok(r.sessionId, JSON.stringify(r.notes));
+  assert.equal((await repo(Sessions).findOneBy({ id: r.sessionId! }))!.agentId, kumi);
+  assert.equal((await runOf(r.runId)).actions.find((x) => x.analysis)?.analysis.agentId, kumi);
+  for (const run of await repo(Runs).find({ where: { workspaceId: ws, sessionId: r.sessionId! } })) await app.waitRun(run.id);
+  const prep = await makeRule({ title: "只准备", when: WHERE, then: [{ action: "pause_campaign", mode: "prepare" }] });
+  const p = await fire(prep.id, ["m2"]);
+  assert.ok(p.sessionId);
+  assert.equal((await repo(Sessions).findOneBy({ id: p.sessionId! }))!.agentId, kumi);
+  const { Workspaces } = await import("../server/db/entities.ts");
+  assert.equal(JSON.parse((await repo(Workspaces).findOneBy({ id: ws }))!.settings || "{}").ontologyBuilder, undefined, "没有建本体构建助手");
+});

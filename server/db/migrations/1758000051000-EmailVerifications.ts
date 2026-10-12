@@ -11,9 +11,9 @@ export class EmailVerifications1758000051000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(128)" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists =
@@ -24,23 +24,19 @@ export class EmailVerifications1758000051000 implements MigrationInterface {
       await q.query(`CREATE TABLE ${Q("email_verifications")}(${[
         c("id", `${KEY} PRIMARY KEY`),
         c("userId", `${KEY} NOT NULL`),
-        c("email", `${d === "mysql" ? "VARCHAR(200)" : "TEXT"} NOT NULL`),
-        c("tokenHash", `${d === "mysql" ? "VARCHAR(64)" : "TEXT"} NOT NULL`),
+        c("email", `TEXT NOT NULL`),
+        c("tokenHash", `TEXT NOT NULL`),
         c("createdAt", `${MS} NOT NULL`),
         c("expiresAt", `${MS} NOT NULL`),
         c("usedAt", `${MS}`),
         `FOREIGN KEY (${Q("userId")}) REFERENCES ${Q("users")}(${Q("id")}) ON DELETE CASCADE`,
       ].join(",")})`);
     const on = `${Q("email_verifications")}(${Q("userId")},${Q("createdAt")})`;
-    try {
-      await q.query(d === "mysql" ? `CREATE INDEX idx_email_verifications_user ON ${on}` : `CREATE INDEX IF NOT EXISTS idx_email_verifications_user ON ${on}`);
-    } catch (e: any) {
-      if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-    }
+    await q.query(`CREATE INDEX IF NOT EXISTS idx_email_verifications_user ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE IF EXISTS ${QUOTE}email_verifications${QUOTE}`);
   }
 }

@@ -170,7 +170,6 @@ const dict: Record<string, string> = {
   "search::技能包 SKILL.md 上传": "skill package skill.md upload",
   "search::记忆 记住": "memory remember",
   "search::集成 接入 Google Slack OAuth 授权": "integration connect google slack oauth authorize",
-  "search::新建 Agent 编辑": "new agent edit create",
   "search::会话 归档": "conversations archive history",
   "search::文件 页面 目录 回收站": "files pages folders trash assets",
   "search::质量 评估集 评分": "quality eval sets score evaluation",

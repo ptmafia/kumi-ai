@@ -1,6 +1,6 @@
 /**
  * 本体表达式语言（设计 §1.4；计划 §A.6、M1-2）：验证规则、度量过滤、动作前置条件、状态守卫共用的白名单子集。
- * 自写词法 / 语法分析，不用 eval / Function。同一份 AST 在 JS 里求值（evalExpr），也能编成三种数据库的 SQL
+ * 自写词法 / 语法分析，不用 eval / Function。同一份 AST 在 JS 里求值（evalExpr），也能编成两种数据库的 SQL
  * （server/ontology/expr-sql.ts）。
  *
  * 语法：字面量（数字、'字符串' / "字符串"、true、false、null）| 属性名 | this.x | old.x | params.x | object.x

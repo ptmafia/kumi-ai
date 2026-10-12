@@ -21,7 +21,7 @@ export class SessionKind1758000028500 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const P = (i: number) => (d === "postgres" ? `$${i}` : "?");
     const hasColumn = async (t: string, c: string) =>
@@ -30,7 +30,7 @@ export class SessionKind1758000028500 implements MigrationInterface {
     if (!(await hasColumn("sessions", "createdBy"))) await q.query(`ALTER TABLE ${Q("sessions")} ADD ${Q("createdBy")} VARCHAR(64) NULL`);
 
     const legacy = `${Q("createdBy")} IS NULL AND ${Q("kind")} = 'conversation'`;
-    // LIKE 转义：转义符用 !（三种数据库写法一致）
+    // LIKE 转义：转义符用 !（两种数据库写法一致）
     const prefix = (s: string) => s.replace(/[!%_]/g, (c) => "!" + c) + "%";
     await q.query(`UPDATE ${Q("sessions")} SET ${Q("kind")} = 'app' WHERE ${legacy} AND ${Q("appRef")} IS NOT NULL`);
     for (const p of LEGACY_DEBUG_PREFIXES)
@@ -48,12 +48,7 @@ export class SessionKind1758000028500 implements MigrationInterface {
         const bad = await q.query(`SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1 AND NOT i.indisvalid`, [name]);
         if (bad.length) await q.query(`DROP INDEX CONCURRENTLY IF EXISTS ${name}`);
       }
-      try {
-        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : d === "postgres" ? `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        // mysql 没有 IF NOT EXISTS，重复建索引报 1061，忽略即可
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(d === "postgres" ? `CREATE INDEX CONCURRENTLY IF NOT EXISTS ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     await index("idx_sessions_kind", ["workspaceId", "kind", "archived", "updatedAt"]);
     await index("idx_sessions_creator", ["workspaceId", "createdBy", "kind", "updatedAt"]);
@@ -61,8 +56,8 @@ export class SessionKind1758000028500 implements MigrationInterface {
 
   public async down(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
-    for (const n of ["idx_sessions_creator", "idx_sessions_kind"]) await q.query(d === "mysql" ? `DROP INDEX ${n} ON \`sessions\`` : `DROP INDEX IF EXISTS ${n}`);
+    const QUOTE = '"';
+    for (const n of ["idx_sessions_creator", "idx_sessions_kind"]) await q.query(`DROP INDEX IF EXISTS ${n}`);
     for (const c of ["createdBy", "kind"]) await q.query(`ALTER TABLE ${QUOTE}sessions${QUOTE} DROP COLUMN ${QUOTE}${c}${QUOTE}`);
   }
 }

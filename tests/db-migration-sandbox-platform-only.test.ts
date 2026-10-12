@@ -23,7 +23,7 @@ const withRunner = async <T>(fn: (q: import("typeorm").QueryRunner) => Promise<T
   }
 };
 const dialect = () => getDataSource().options.type;
-const Q = (name: string) => (dialect() === "mysql" ? `\`${name}\`` : `"${name}"`);
+const Q = (name: string) => `"${name}"`;
 const P = (i: number) => (dialect() === "postgres" ? `$${i}` : "?");
 const hasTable = () =>
   withRunner(async (q) =>

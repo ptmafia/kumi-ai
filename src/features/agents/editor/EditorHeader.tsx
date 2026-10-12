@@ -12,7 +12,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { AgentStatusPill } from "../list/AgentCard";
+import { AgentStatusPill } from "../AgentStatusPill";
 
 /**
  * 编辑器页头（spec §9.1）：返回、头像、衬线名称、状态、上次保存、开始会话、历史版本、保存（墨色）、⋯（复制、删除）。

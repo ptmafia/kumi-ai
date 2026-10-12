@@ -182,7 +182,7 @@ export async function waitForHuman<T>(
     if (registered(h as WaitHandle<unknown>)) h.settle(o.onTimeout());
   }, o.timeoutMs);
   // 「还在等人」以等待方是否仍登记为准，不看 h.settled：处理方 takeWaiter 取走等待方之后、落库
-  // 唤醒之前（pg / mysql 上这段要几次往返），h.settled 仍是 false——只看它的话，人已经点了确认，
+  // 唤醒之前（pg 上这段要几次往返），h.settled 仍是 false——只看它的话，人已经点了确认，
   // 提醒照样发出一条「还在等你确认」。与上面超时计时器的判断一致。
   const stillWaiting = () => registered(h as WaitHandle<unknown>);
   /** 在途的提醒：等待结束时等它写完，不让通知在等待（乃至运行）结束之后才落库 */

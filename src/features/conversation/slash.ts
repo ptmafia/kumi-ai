@@ -9,6 +9,8 @@ import { builtinCommandsOf, isBuiltinSkill, skillDescription } from "@/features/
 import type { BuiltinEnv } from "../../../shared/builtin-skills.ts";
 import { compareNames, searchItems } from "../../../shared/match.ts";
 import { locale } from "@/lib/i18n";
+import { assistantSettingsOf, isKumiConfig } from "../../../shared/assistant.ts";
+import { pickDefaultProvider } from "../../../shared/default-model.ts";
 
 /**
  * group：template 模板 · bound 已绑定在 Agent 上的技能（含按开关提供的内置技能）· other 我看得到、没绑定的技能（本次临时使用）·
@@ -118,10 +120,40 @@ export function commandsFor(agent: Resource<AgentConfig> | undefined, resources:
     .filter((r) => r.kind === "skill" && !bound.has(r.id) && !taken.has(r.name) && !isBuiltinSkill(r))
     .sort((a, b) => compareNames(a.name, b.name, lang))
     .map((r) => ({ kind: "skill" as const, group: "other" as const, name: r.name, description: skillDescription(r) }));
+  // Kumi 的内置技能开关不能改（单一主助手设计 §3.1）：没开启的不列「去开启」
   const locked = builtin.locked
-    .filter((b) => !taken.has(b.name))
+    .filter((b) => !taken.has(b.name) && !isKumiConfig(agent.data))
     .map(({ cannot, reason, need, ...b }) => ({ kind: "skill" as const, group: "locked" as const, ...b, lock: { cannot, reason, need } }));
   return [...templates, ...skills, ...extra, ...others, ...locked];
+}
+
+/**
+ * 主助手 Kumi 在界面上的样子（单一主助手设计 §3.1）：行上只存不随人变的部分，运行时按发起人权限算有效配置
+ * （server/engine/kumi.ts resolveKumiConfig）。界面按同一规则补上两样，/ 选择、推理深度才和实际运行一致：
+ *   - 技能：看得到的全部技能（内置技能除外，减去「Kumi 助手」设置里关掉的）——都列在「可用」里，不当「本次临时使用」；
+ *   - 模型：设置里选的连接还在就用它，否则行上的是演示模型或连接已删除时用工作空间默认模型。
+ * 不是 Kumi 时原样返回。
+ */
+export function kumiView<T extends Resource<AgentConfig> | undefined>(agent: T, resources: Resource[], settings: unknown): T {
+  if (!agent || !isKumiConfig(agent.data)) return agent;
+  const a = assistantSettingsOf(settings);
+  const off = new Set(a?.disabled.skills ?? []);
+  const skillIds = resources.filter((r) => r.kind === "skill" && !isBuiltinSkill(r) && !off.has(r.id)).map((r) => r.id);
+  const providers = resources.filter((r) => r.kind === "provider");
+  const chosen = a?.providerId ? providers.find((p) => p.id === a.providerId) : undefined;
+  let { providerId, model } = agent.data;
+  if (chosen) {
+    providerId = chosen.id;
+    model = a?.model ?? String((chosen.data as { model?: string } | undefined)?.model ?? "");
+  } else if (providerId === "demo" || !providers.some((p) => p.id === providerId)) {
+    const defaultId = (settings as { defaultProviderId?: unknown } | null | undefined)?.defaultProviderId;
+    const def = pickDefaultProvider(providers as (Resource & { hasSecret: boolean; createdAt: number })[], typeof defaultId === "string" ? defaultId : null);
+    if (def) {
+      providerId = def.id;
+      model = String((def.data as { model?: string } | undefined)?.model ?? "");
+    }
+  }
+  return { ...agent, data: { ...agent.data, skillIds, providerId, model } } as T;
 }
 
 /** 能选、能运行的命令（去掉没开启的内置技能） */

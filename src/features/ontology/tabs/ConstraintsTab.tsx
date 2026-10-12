@@ -167,7 +167,7 @@ export function ConstraintsTab({
         )}
       </section>
       <section className="flex flex-col gap-2">
-        <SectionHead title={t("AI 指令")} description={t("写给所有绑定了这个本体的 Agent 的提醒，问到相关的词时才用上，例如「退款单不算进销售额」。不做检查。")} />
+        <SectionHead title={t("AI 指令")} description={t("写给 Kumi 和 Agent 的提醒，用这个本体回答、问到相关的词时才用上，例如「退款单不算进销售额」。不做检查。")} />
         {def.guidance.length ? (
           <ul aria-label={t("AI 指令")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
             {def.guidance.map((g) => (

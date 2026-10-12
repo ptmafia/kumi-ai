@@ -12,7 +12,7 @@ import { ChoiceList } from "@/components/ChoiceList";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { t } from "@/lib/i18n";
 import { applyModelCandidates, withProvider } from "./applyModel";
-import { builderAgentIds } from "@/features/home/lastAgent";
+import { builderAgentIds } from "@/app/builderAgents";
 
 /**
  * 「让 Agent 用它」（走查 K-03、K-04）：模型连接测试成功后，选哪些 Agent 改用这个连接（默认勾上还在用演示模型的），

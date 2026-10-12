@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
+import { KumiMark } from "@/components/brand/KumiLogo";
+import { isKumiConfig } from "../../shared/assistant.ts";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
@@ -50,6 +52,7 @@ export function SessionList({
               key={s.id}
               session={s}
               agent={agents.get(s.agentId)}
+              kumi={s.agentId === data.assistant?.agentId || isKumiConfig(agents.get(s.agentId)?.data)}
               active={s.id === currentId}
               badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
@@ -64,10 +67,14 @@ export function SessionList({
   );
 }
 
-/** 会话行（feat/sidebar）：名字前是所属 Agent 的小标识（AgentAvatar 的颜色），悬停提示写「Agent 名 · 完整标题」 */
+/**
+ * 会话行（feat/sidebar）：名字前是所属 Agent 的小标识，悬停提示写「Agent 名 · 完整标题」。
+ * 单一主助手（效果图 07）：和 Kumi 的会话行首是 Kumi 标志；属于某个 Agent 的会话（应用、旧会话）是那个 Agent 的头像。
+ */
 function SessionRow({
   session,
   agent,
+  kumi,
   active,
   badges,
   role,
@@ -75,13 +82,15 @@ function SessionRow({
 }: {
   session: Session;
   agent: Resource<AgentConfig> | undefined;
+  /** 这是和 Kumi 的会话（session.agentId 是本工作空间的 Kumi） */
+  kumi: boolean;
   active: boolean;
   badges: ReturnType<typeof sessionBadges>;
   role: Role;
   onAction: (a: SessionAction) => void;
 }) {
   const name = sessionDisplayName(session);
-  const agentName = agent?.name ?? t("已删除的 Agent");
+  const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
   return (
     <div
       className={cn(
@@ -96,7 +105,7 @@ function SessionRow({
         title={`${agentName} · ${name}`}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
-        <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />
+        {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </SessionBadges>

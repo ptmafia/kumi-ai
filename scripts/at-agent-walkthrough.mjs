@@ -1,7 +1,8 @@
 // 会话里 @ 点名 Agent 走查（docs/superpowers/specs/2026-10-08-at-agent-design.md §10.3，2026-10-09 方案 A）：在临时数据目录上启动生产构建，
 // 模型是脚本里的假 OpenAI 兼容服务（按系统提示词里有没有「被点名回答」一节分辨是谁在答）。只用键盘走：
-//   首页 @ 只列资产、选 Agent 在输入框上方「开始新会话 · 和 [X ⌄] 聊」→ 会话页头「与 X」（无 ⌄，点开小卡片）、底栏没有 Agent →
-//   打 @ 分「请它来回答」「资产」两组 → 选 Y：输入框开头「↪ Y ×」、上方一行、读屏播报 → 光标在开头退格改回 → 发送（请求带 agentId=Y）→
+//   首页问 Kumi（单一主助手 S1-3）：@ 分「交给 Agent 回答」「资产」两组、选 X 后输入框开头「↪ X ×」、发出的第一条由 X 回答、会话属于 Kumi →
+//   X 的会话：页头「与 X」（无 ⌄，点开小卡片）、底栏没有 Agent →
+//   打 @ 分「交给 Agent 回答」「资产」两组 → 选 Y：输入框开头「↪ Y ×」、上方一行、读屏播报 → 光标在开头退格改回 → 发送（请求带 agentId=Y）→
 //   气泡里「↪ Y」、署名后「点名」→ 发送后改回 X → ↑ 连同点名取回 → 重新生成仍由 Y → Shift+Tab 到 × 改回 → 上方一行的「改回」→
 //   「+」菜单「请其他 Agent 回答」插入同样的标记（不列主 Agent、当前的标「当前」）→ 编辑重发换成 Z → 运行中不能点名。
 // 几何：1280×800、1280×640、420×800、390×844，会话与首页：弹出层不出窗口、点名标记在输入框开头且名字看得到、× 命中区 ≥ 24px、
@@ -189,15 +190,11 @@ try {
         const mids = [...row.children].filter(visible).map((c) => r(c).top + r(c).height / 2);
         return mids.length && Math.max(...mids) - Math.min(...mids) > 2;
       }).length;
-      // 首页「开始新会话 · 和 X 聊」
-      const start = document.querySelector("[data-home-start]");
-      const startLine = visible(start) && { right: r(start).right, scroll: start.scrollWidth - start.clientWidth };
       return {
         oldBadge: document.querySelectorAll("[data-agent-badge], [data-responder]").length,
         token,
         noteLine,
         head,
-        startLine,
         vw,
         vh,
         scrollW: document.documentElement.scrollWidth,
@@ -232,7 +229,6 @@ try {
       check(g.head.name >= 24, `${label}：页头看不到 Agent 名字（${g.head.name}px）`);
       check(!g.head.chevron, `${label}：页头的 Agent 还有 ⌄`);
     }
-    if (g.startLine) check(g.startLine.right <= g.vw && g.startLine.scroll <= 1, `${label}：首页「开始新会话」一行溢出 ${JSON.stringify(g.startLine)}`);
     check(!g.marks.length, `${label}：「↪ Y」或署名溢出正文列：${g.marks.join("、")}`);
     check(!g.bubbles, `${label}：「↪ Y」溢出气泡`);
     check(!g.wrapped, `${label}：回复下面的操作行换行了（${g.wrapped} 行）`);
@@ -316,47 +312,65 @@ try {
   await api("POST", "/resources", { kind: "artifact", name: "转化概览 KPI", data: { format: "html", content: "<h1>KPI</h1>", description: LONG_DESC, agentId: "", sessionId: "" } });
 
 
-  // ---- 首页：@ 只列资产；选 Agent 只在输入框上方「开始新会话 · 和 [X ⌄] 聊」
+  // ---- 首页问 Kumi（单一主助手 S1-3，效果图 11）：没有 Agent 选择；@ 分「交给 Agent 回答」「资产」两组，选了 Agent 这一条由它回答
   let sid = "";
-  await step("首页-@只列资产", async () => {
-    await p.goto(base + `/#/?agent=${X.id}`);
+  await step("首页-@分两组", async () => {
+    await p.goto(base + "/#/");
     await p.reload();
     await box().waitFor();
+    check((await box().getAttribute("placeholder")) === "问 Kumi…", "首页占位不是「问 Kumi…」");
+    check(!(await p.getByRole("button", { name: "选择 Agent" }).count()), "首页还有 Agent 选择");
     await box().focus();
     await p.keyboard.type("@");
     await p.locator("[data-reference-picker]").waitFor();
     await until(async () => (await p.locator("[data-reference-picker]").innerText()).includes("Q3 投放复盘"), 5000);
     const text = await p.locator("[data-reference-picker]").innerText();
-    for (const s of ["数据分析", LONG, "请它来回答", "提及"]) check(!text.includes(s), "首页 @ 选择里不该有：" + s);
-    check(text.includes("引用"), "资产行尾没有「引用」");
+    check(text.includes("交给 Agent 回答") && text.includes("资产") && text.includes("Enter 提及 / 引用"), "首页 @ 选择器没有分两组 / 页脚：" + text.slice(0, 200));
+    check(text.includes("营销助手") && !/(^|\n)Kumi(\n|$)/.test(text), "「交给 Agent 回答」应列营销助手、不列 Kumi：" + text.slice(0, 200));
     const tabs = await p.locator("[data-reference-picker] [aria-pressed]").allInnerTexts();
-    check(!tabs.includes("Agent"), "首页 @ 的类型筛选不该有 Agent");
+    check(tabs.includes("Agent"), "首页 @ 的类型筛选应有 Agent");
     await geometry("首页 @ 选择 1280×800", "[data-reference-picker]");
+    await shot("首页-@分两组-展开");
     await p.keyboard.press("Escape");
     await box().fill("");
   });
-  await step("首页-选Agent在输入框上方一行", async () => {
-    const start = p.locator("[data-home-start]");
-    check((await start.innerText()).replace(/\s+/g, " ").includes("开始新会话 · 和"), "首页没有「开始新会话 · 和 X 聊」：" + (await start.innerText()));
-    const pill = start.getByRole("button", { name: "选择 Agent" });
-    check(await pill.locator(".lucide-chevron-down").count(), "首页的 Agent 胶囊没有 ⌄（它是唯一的切换）");
-    check(!(await p.locator("[data-composer-root]").getByRole("button", { name: "选择 Agent" }).count()), "输入框底栏还有 Agent 选择");
-    // 键盘：聚焦胶囊、Enter 打开，搜索、Enter 选中
-    await pill.focus();
+  await step("首页-@营销助手后输入框开头是标记", async () => {
+    await box().focus();
+    await p.keyboard.type("@营销");
+    await p.locator("[data-reference-picker]").waitFor();
+    await until(async () => (await p.locator('[data-reference-picker] [data-picker-action="mention"]').count()) >= 1, 5000);
     await p.keyboard.press("Enter");
-    await p.getByRole("option", { name: /数据分析/ }).click();
-    await until(async () => (await pill.innerText()).includes("数据分析"), 3000);
-    await geometry("首页 换成数据分析 1280×800");
-    await p.goto(base + `/#/?agent=${X.id}`);
-    await p.reload();
-    await box().waitFor();
+    await p.locator("[data-mention-token]").waitFor();
+    check((await box().getAttribute("placeholder")) === "给 营销助手 发消息", "提示语没有换成营销助手：" + (await box().getAttribute("placeholder")));
+    const note = (await p.locator("[data-mention-note]").innerText()).replace(/\s+/g, " ");
+    check(note.includes("这条由 营销助手 回答") && note.includes("改回Kumi"), "上方一行不对：" + note);
+    await geometry("首页 @营销助手 1280×800");
   });
-  await step("首页-和主Agent开始会话", async () => {
+  await step("首页-第一条由营销助手回答、会话属于Kumi", async () => {
     const before = bodies.length;
+    await p.waitForTimeout(300);
     await box().fill("写一版十一月的投放文案");
     await box().press("Enter");
     await p.waitForURL(/#\/c\//, { timeout: 15000 });
-    sid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    const homeSid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await until(() => bodies.length > before);
+    await settled(homeSid);
+    check((await lastByline()).text === "营销助手", "首页 @ 的第一条署名不是营销助手：" + (await lastByline()).text);
+    const boot = (await api("GET", "/bootstrap")).body;
+    const detail = (await api("GET", `/sessions/${homeSid}`)).body;
+    check(detail.session.agentId === boot.assistant.agentId, "首页建的会话应属于 Kumi");
+    check((await p.locator("[data-session-agent]").innerText()).includes("Kumi"), "页头应是「与 Kumi」");
+  });
+  // 下面走会话里的点名：用营销助手自己的会话（会话的主 Agent 是 X）
+  await step("X的会话-第一轮", async () => {
+    const r = await api("POST", "/sessions", { agentId: X.id });
+    check(r.status === 201, "建营销助手的会话失败：" + JSON.stringify(r.body));
+    sid = r.body.id;
+    await p.goto(base + `/#/c/${sid}`);
+    await box().waitFor();
+    const before = bodies.length;
+    await box().fill("写一版十一月的投放文案");
+    await box().press("Enter");
     await until(() => bodies.length > before);
     await settled(sid);
     check((await lastByline()).text === "营销助手", "第一轮署名不是主 Agent");
@@ -384,7 +398,7 @@ try {
     await p.locator("[data-reference-picker]").waitFor();
     await until(async () => (await p.locator("[data-reference-picker]").innerText()).includes(LONG), 5000);
     const text = await p.locator("[data-reference-picker]").innerText();
-    check(text.includes("请它来回答") && text.includes("提及或引用") && text.includes("Enter 提及 / 引用"), "@ 选择器没有分两组 / 标题 / 页脚：" + text.slice(0, 200));
+    check(text.includes("交给 Agent 回答") && text.includes("提及或引用") && text.includes("Enter 提及 / 引用"), "@ 选择器没有分两组 / 标题 / 页脚：" + text.slice(0, 200));
     check((await p.locator('[data-reference-picker] [data-picker-action="mention"]').count()) >= 1, "Agent 行尾没有「提及」");
     await geometry("会话 @ 选择 1280×800", "[data-reference-picker]");
   });
@@ -491,7 +505,7 @@ try {
   await step("会话-+菜单请其他Agent回答插入同样的标记", async () => {
     await plusMention("pinpai", { keep: true });
     const text = await p.locator("[data-mention-picker]").innerText();
-    check(text.includes("请它来回答") && !text.includes("营销助手"), "「请其他 Agent 回答」不该列主 Agent：" + text.slice(0, 200));
+    check(text.includes("交给 Agent 回答") && !text.includes("营销助手"), "「请其他 Agent 回答」不该列主 Agent：" + text.slice(0, 200));
     await geometry("会话 +菜单点名 1280×800", "[data-mention-picker]");
     await p.keyboard.type("品牌审核员");
     await p.waitForTimeout(200);
@@ -607,6 +621,7 @@ try {
     await step(`尺寸 ${w}×${h}-首页`, async () => {
       await p.goto(base + `/#/?agent=${X.id}`);
       await box().waitFor();
+      await p.locator("[data-mention-token]").waitFor();
       await geometry(`首页 ${w}×${h}`);
       await shot(`尺寸 ${w}×${h}-首页`);
       await box().focus();

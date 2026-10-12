@@ -41,7 +41,7 @@ export function RulesDrawer({ ontologyRef, ontologyName, focus, onClose, onChang
   }, [ontologyRef]);
   const groups = data ? groupRules(data.rules) : [];
   return (
-    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t(RULES_TITLE)} description={t("条件满足时提醒你或负责人。要新建或改条件，在对话里跟绑定的 Agent 说一句。")} width={560}>
+    <Drawer open onClose={onClose} eyebrow={ontologyName} title={t(RULES_TITLE)} description={t("条件满足时提醒你或负责人。要新建或改条件，在对话里跟 Kumi 说一句。")} width={560}>
       <div data-rules-drawer className="flex flex-col gap-5">
         {error && <LoadFailed message={error} onRetry={() => (setError(""), void load())} />}
         {!data && !error && <Skeleton className="h-24 w-full" />}

@@ -17,6 +17,7 @@
  * load_skill integration-creator，用 save_integration / test_integration 按标准读动作建或补，接通后回来从断点继续。
  * 草稿的 build / profiles 不进定义哈希（shared/ontology/version.ts），写它们不算改定义，不需要确认。
  */
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, transaction, type Context } from "../store";
@@ -461,7 +462,7 @@ function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDe
 /** 本体构建助手的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
 export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_BUILDER_TOOLS) {
     tc.labels.set(name, ONTOLOGY_BUILDER_LABELS[name]);
@@ -471,7 +472,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   }
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
-    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(t));
     if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
   };
   const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): AgentHarnessTool<ToolContext> =>

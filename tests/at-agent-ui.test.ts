@@ -1,5 +1,5 @@
 // 会话里 @ 点名 Agent 的前端（docs/superpowers/specs/2026-10-08-at-agent-design.md §2、§10.1）：
-// 方案 A（2026-10-09）：选择器 Agent 组的过滤与匹配、@ 选择器「请它来回答」「资产」两组、输入框开头的「↪ Y」标记与上方一行、
+// 方案 A（2026-10-09）：选择器 Agent 组的过滤与匹配、@ 选择器「交给 Agent 回答」「资产」两组、输入框开头的「↪ Y」标记与上方一行、
 // 底栏没有 Agent、↑ 取回连同点名、转录的 ↪ 标记与「点名」、页头「与 X」、实时状态。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -49,7 +49,7 @@ test("Agent 组：没查询词时最近 @ 过的 + 团队常用，按名字补�
   assert.deepEqual(readRecentMentions("ws", io), [Y.id, Z.id]);
 });
 
-test("@ 选择器：分「请它来回答」「资产」两组（最近使用与资产库并进「资产」）；行尾「点名」/「引用」；序号跨组连续", () => {
+test("@ 选择器：分「交给 Agent 回答」「资产」两组（最近使用与资产库并进「资产」）；行尾「点名」/「引用」；序号跨组连续", () => {
   const html = renderToStaticMarkup(
     h(ReferencePickerView, {
       inline: true,
@@ -75,7 +75,7 @@ test("@ 选择器：分「请它来回答」「资产」两组（最近使用与
     }),
   );
   const order = [...html.matchAll(/role="presentation"[^>]*>([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(order, ["请它来回答", "资产"]);
+  assert.deepEqual(order, ["交给 Agent 回答", "资产"]);
   assert.match(html, />提及或引用</, "标题");
   assert.match(html, /id="reference-picker-list-0"[\s\S]*?品牌审核[\s\S]*?>当前<[\s\S]*?data-picker-action="mention"[^>]*>[\s\S]*?提及</);
   assert.match(html, /id="reference-picker-list-2"[^>]*aria-selected="true"[\s\S]*?落地页[\s\S]*?data-picker-action="reference"[^>]*>引用</, "第 3 项是资产里的第一项，行尾「引用」");
@@ -83,7 +83,7 @@ test("@ 选择器：分「请它来回答」「资产」两组（最近使用与
   assert.match(html, /Enter 提及 \/ 引用/);
   // 没有可点名的 Agent（首页、调试）：只有资产，组名照旧
   const plain = renderToStaticMarkup(h(ReferencePickerView, { inline: true, query: "", filter: "all", trail: [], recent: [{ id: "pg_1", kind: "page", name: "落地页" }], items: [], status: "ready", hasMore: false, activeIndex: 0, selectedIds: new Set<string>(), agents: [], onQuery: noop, onFilter: noop, onPick: noop, onEnter: noop, onBack: noop, onMore: noop, onHover: noop }));
-  assert.doesNotMatch(plain, /请它来回答|点名/);
+  assert.doesNotMatch(plain, /交给 Agent 回答|点名/);
   assert.match(plain, />引用资产</);
 });
 
@@ -102,7 +102,7 @@ test("「+」菜单的「请其他 Agent 回答」：只列能点名的（不含
   const html = renderToStaticMarkup(h(MentionPicker, { main: X, current: null, options: [Y, Z], recentIds: [], popularIds: [], onChange: noop, onClose: noop }));
   assert.match(html, /data-mention-picker/);
   assert.match(html, /aria-label="请其他 Agent 回答"/);
-  assert.match(html, />请它来回答</);
+  assert.match(html, />交给 Agent 回答</);
   assert.doesNotMatch(html, /投放助手/, "不列主 Agent");
   assert.match(html, /mention-picker-list-0[\s\S]*?品牌审核[\s\S]*?提及[\s\S]*?mention-picker-list-1[\s\S]*?数据分析/);
 });

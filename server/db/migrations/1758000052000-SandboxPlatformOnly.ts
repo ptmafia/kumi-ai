@@ -14,11 +14,11 @@ export class SandboxPlatformOnly1758000052000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     if (await hasTable(q, "session_sandboxes")) await q.query(`DROP TABLE ${Q("session_sandboxes")}`);
     if (await hasColumn(q, "workspaces", "secret")) await q.query(`ALTER TABLE ${Q("workspaces")} DROP COLUMN ${Q("secret")}`);
-    // settings 是 JSON 文本：逐行解析、去键、写回（三种数据库同一写法；工作空间行数不多）
+    // settings 是 JSON 文本：逐行解析、去键、写回（两种数据库同一写法；工作空间行数不多）
     const P = d === "postgres" ? (i: number) => `$${i}` : () => "?";
     const rows = (await q.query(`SELECT ${Q("id")}, ${Q("settings")} FROM ${Q("workspaces")}`)) as { id: string; settings: string | null }[];
     for (const r of rows) {
@@ -36,9 +36,9 @@ export class SandboxPlatformOnly1758000052000 implements MigrationInterface {
 
   public async down(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     if (!(await hasColumn(q, "workspaces", "secret"))) await q.query(`ALTER TABLE ${Q("workspaces")} ADD ${Q("secret")} TEXT`);
     if (!(await hasTable(q, "session_sandboxes"))) {

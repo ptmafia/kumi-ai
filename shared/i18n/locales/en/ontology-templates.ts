@@ -165,7 +165,6 @@ const dict: Record<string, string> = {
   "audit::从营销起步模板起步": "Started from a marketing starter template",
   // ── 模板对话框、数据接入、从账号里选 ──
   "检查并发布": "Check and publish",
-  "交给构建助手继续": "Continue with Ontology builder",
   "数据接入": "Data connections",
   "要回答这些问题还缺什么。按接上后能多回答的问题排序，每项点一下就能开始。": "What's still missing to answer your questions, sorted by how many more you can answer once it's connected. Each item starts with one click.",
   "上传「{type}」": "Upload {type}",

@@ -5,7 +5,7 @@
 //   email:<规范化邮箱>（小写、去掉 +后缀；gmail 去掉点）；domain:<企业邮箱域名>（免费邮箱域名不占名额）。
 //   card:<卡指纹>（首次绑卡时记，第一个绑这张卡的工作空间）、card_block:<卡指纹>（拒付黑名单）由 risk.ts 写。
 //   手机号一项等中国区上线手机号登录时加（docs/LAUNCH-CHECKLIST.md）。
-// 并发：认领用 INSERT … ON CONFLICT DO NOTHING / INSERT IGNORE / INSERT OR IGNORE，再读回这一行看是不是自己——同一个域名两个人同时注册，
+// 并发：认领用 INSERT … ON CONFLICT DO NOTHING / INSERT OR IGNORE，再读回这一行看是不是自己——同一个域名两个人同时注册，
 // 只有一个拿到试用（不靠异常，pg 的事务不会因唯一冲突中止）。
 // 免费邮箱注册的试用：freeMailTrial = 1，只能用经济、标准档，Kumi 模型每天最多 500 积分（credits.ts 的 canStart 读）。
 // 试用积分：加购批次（kind trial，expiresAt = 试用结束），每月积分记 0。
@@ -72,7 +72,7 @@ export async function trialEligibility(user: { email: string }): Promise<TrialEl
   return { eligible: true, freeMail, keys, reason: null };
 }
 
-/** 认领一个键（已有就不动），读回来看是不是这个工作空间的。三库都不靠唯一冲突异常 */
+/** 认领一个键（已有就不动），读回来看是不是这个工作空间的。两库都不靠唯一冲突异常 */
 export async function claimKey(key: string, workspaceId: string, userId: string, at: number): Promise<boolean> {
   await repo(TrialClaims).createQueryBuilder().insert().values({ key, workspaceId, userId, at }).orIgnore().execute();
   const row = await repo(TrialClaims).findOneBy({ key });

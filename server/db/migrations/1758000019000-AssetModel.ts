@@ -14,12 +14,12 @@ export class AssetModel1758000019000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const BOOL = d === "postgres" ? "BOOLEAN" : d === "mysql" ? "TINYINT(1)" : "INTEGER";
+    const VC = (_n: number) => "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const BOOL = d === "postgres" ? "BOOLEAN" : "INTEGER";
     const FALSE = d === "postgres" ? "FALSE" : "0";
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const tableExists = async (t: string) =>
@@ -31,11 +31,7 @@ export class AssetModel1758000019000 implements MigrationInterface {
     };
     const index = async (name: string, t: string, cols: string[], unique = false) => {
       const on = `${Q(t)}(${cols.map(Q).join(",")})`;
-      try {
-        await q.query(d === "mysql" ? `CREATE ${unique ? "UNIQUE " : ""}INDEX ${name} ON ${on}` : `CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
 
     // ---------- 新表 ----------

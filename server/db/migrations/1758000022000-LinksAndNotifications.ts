@@ -6,19 +6,15 @@ export class LinksAndNotifications1758000022000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
+    const VC = (_n: number) => "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
     const exists = async (t: string) =>
       d === "better-sqlite3" ? (await q.query(`SELECT name FROM sqlite_master WHERE type='table' AND name='${t}'`)).length > 0 : await q.hasTable(t);
     const index = async (name: string, t: string, cols: string[], unique = false) => {
       const on = `${Q(t)}(${cols.map(Q).join(",")})`;
-      try {
-        await q.query(d === "mysql" ? `CREATE ${unique ? "UNIQUE " : ""}INDEX ${name} ON ${on}` : `CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     if (!(await exists("asset_links")))
       await q.query(
@@ -35,7 +31,7 @@ export class LinksAndNotifications1758000022000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}notifications${QUOTE}`);
     await q.query(`DROP TABLE ${QUOTE}asset_links${QUOTE}`);
   }

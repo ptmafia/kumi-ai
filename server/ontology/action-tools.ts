@@ -9,6 +9,7 @@
 //   动作还在 → 运行者对类型所在本体有编辑权限 → 评估运行一律拒绝 → 重跑 planAction（修改后执行也会重新检查）→ executeAction。
 //   权限撤销 403。
 // - 只为运行者能编辑的动作编译工具（看得到但不能改的本体，动作不出现）。
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, audit, fail, resource, updateResource, type Context } from "../store";
@@ -55,7 +56,7 @@ function paramsSchema(a: RuntimeAction, typeTitle: string) {
 
 /** 动作在最新定义里还在、Agent 配置里还选着；返回最新运行时与动作 */
 async function freshAction(tc: ToolContext, name: string): Promise<{ rt: OntologyRuntime; action: RuntimeAction }> {
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!(cfg.ontology?.actions ?? []).includes(name)) fail(403, "这个 Agent 已经不能执行动作「{name}」，请重新运行", { name });
   const rt = await loadAgentOntology(tc.ctx, cfg);
   const action = rt?.actions.get(name);
@@ -339,7 +340,7 @@ async function canEditAgent(ctx: Context, agentId: string): Promise<boolean> {
  */
 async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext> | null> {
   if (!tc.agentId || !(await canEditAgent(tc.ctx, tc.agentId))) return null;
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   const bound = cfg.ontology?.actions ?? [];
   const candidates = await enableCandidates(tc.ctx, rt, bound);
   if (!candidates.length) return null;

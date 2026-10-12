@@ -33,7 +33,6 @@ onPurge("conversation", async (ctx, a) => {
   const lock = `deleting:${a.id}`;
   if (s) {
     // 上一次删除中途失败或进程崩溃留下的删除锁可以接手（清理步骤都是幂等的），否则会话永远删不掉（资产终审 I8）
-    // （直接判断现值：mysql 的 affected 只数真正改了值的行，「lock 改成 lock」恒为 0）
     if (s.activeRun !== lock) {
       const locked = await repo(Sessions).update({ id: a.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }, { activeRun: lock });
       if (!locked.affected) fail(409, "请先停止这个会话的运行");
@@ -59,6 +58,8 @@ onPurge("conversation", async (ctx, a) => {
  * 会话按「删除会话」的同一条路径清理（正文、附件、沙箱）。
  */
 onPurge("agent", async (ctx, a) => {
+  // 主助手 Kumi 不能删（purgeAsset 前已由 assertNotPlatformManaged 拦下；这里兜底，系统维护除外）
+  if (!ctx.system && (a.data as { system?: unknown } | undefined)?.system === "kumi") fail(403, "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整");
   if (await repo(Sessions).existsBy({ workspaceId: ctx.workspaceId, agentId: a.id, activeRun: Not(IsNull()) })) fail(409, "请先停止这个 Agent 的运行");
   // 先把 Agent 标为删除中（deletedAt）：之后不能再基于它新建会话或起跑（读取 Agent 不返回回收站里的资产），
   // 清理期间不会再冒出新会话（资产终审 M5）；任何一步失败都恢复原状，Agent 照常可用

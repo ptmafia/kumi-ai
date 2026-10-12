@@ -5,6 +5,7 @@
 // - 谁有：绑定了本体的 Agent（运行者看得到绑定的本体）与本体构建助手；评估运行（基准问题评估 / 评估会话）一律没有或拒绝。
 // - 权限沿用 rules.ts：查看者只能建只提醒自己的；通知别人 / 请 Agent 分析 / 动作要编辑权限；自动执行还要动作标了 automatable。
 // - 确认时把卡上列出的「现在已经符合的」记成基线：不补发通知（Q12）。
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
@@ -120,14 +121,20 @@ async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefine
   return id;
 }
 
-/** 「请 Agent 分析」默认找谁：自己（绑定了这个本体时），否则绑定了它的第一个 Agent */
-async function defaultAgent(t: ToolContext, cfg: AgentConfig, ontologyId: string): Promise<{ id: string; name: string } | undefined> {
-  if ((cfg.ontology?.ids ?? []).includes(ontologyId)) {
+/**
+ * 「交给 AI 分析」默认找谁：自己（绑定了这个本体的专用 Agent 时），否则绑定了它的第一个 Agent，再否则 Kumi——
+ * 不依赖绑定也能跑通（单一主助手 S1-4；批 3 改成自动生成规则 Agent，设计 §5.2）。Kumi 自己建规则时不默认请自己以外的绑定。
+ */
+export async function defaultAgent(t: Pick<ToolContext, "ctx" | "agentId">, cfg: AgentConfig, ontologyId: string): Promise<{ id: string; name: string } | undefined> {
+  if (cfg.system !== "kumi" && (cfg.ontology?.ids ?? []).includes(ontologyId)) {
     const me = await resource(t.ctx, t.agentId, "agent").catch(() => null);
     if (me) return { id: me.id, name: me.name };
   }
   const list = await boundAgents(asUser(t.ctx), [ontologyId]).catch(() => []);
-  return list[0] ? { id: list[0].id, name: list[0].name } : undefined;
+  if (list[0]) return { id: list[0].id, name: list[0].name };
+  const { kumiAgentId, KUMI_NAME } = await import("../engine/kumi.ts");
+  const id = await kumiAgentId(t.ctx).catch(() => null);
+  return id ? { id, name: KUMI_NAME } : undefined;
 }
 
 /** 模型写的响应 → 规范的 then：「me」→ creator；agent 不写 = 默认 Agent；ask 不写给默认要求；没写响应 → 通知（编辑者默认负责人） */
@@ -156,7 +163,7 @@ const agentNameOf = (t: ToolContext) => {
 
 /** 建 / 改规则的准备：检查（失败交给模型，不发卡）→ 规范化的草稿 → 确认卡要的东西 */
 async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; check?: string; limits?: RuleDraft["limits"] }, o: { existing?: RuleRecord } = {}) {
-  const cfg = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(t));
   const ontologyId = o.existing ? o.existing.ontologyId : await targetOf(t, cfg, args.ontology);
   const user = asUser(t.ctx);
   const agent = await defaultAgent(t, cfg, ontologyId);
@@ -220,7 +227,7 @@ const refuseFixable = (e: ApiError, readable: string): never => {
 export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   if (tc.ctx.apiKeyId) return [];
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent").catch(() => null))?.data as AgentConfig | undefined;
+  const cfg = (await agentCfgOf(tc).catch(() => undefined));
   if (!cfg) return [];
   if (!isBuilder(cfg) && !(tc.ontology && (cfg.ontology?.ids ?? []).length)) return [];
   for (const [k, v] of Object.entries(RULE_TOOL_LABELS)) tc.labels.set(k, v);
@@ -330,7 +337,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
       executionMode: "sequential",
       async execute(_id: string, p: Static<typeof listParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);
-        const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+        const now = (await agentCfgOf(t));
         const ids = p.ontology ? [await targetOf(t, now, p.ontology)] : isBuilder(now) ? [await resolveOntologyId(asUser(t.ctx), "core")] : (now.ontology?.ids ?? []);
         const out: Record<string, unknown>[] = [];
         for (const id of ids) {

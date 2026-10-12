@@ -7,7 +7,7 @@
 
 | 形态 | 数据库 | 会话正文 | 实例数 | 发布时 |
 |---|---|---|---|---|
-| **生产（推荐）** | PostgreSQL（或 MySQL） | `SESSION_STORE=db` | ≥ 2 | 滚动发布，**零停机**：在途运行在旧实例上跑完，新请求进新实例 |
+| **生产（推荐）** | PostgreSQL | `SESSION_STORE=db` | ≥ 2 | 滚动发布，**零停机**：在途运行在旧实例上跑完，新请求进新实例 |
 | 单机 | sqlite（默认） | JSONL（默认） | 1 | 重启期间不可用；在途运行最多等 `DRAIN_TIMEOUT_MS` 后中断，用户可点「继续」 |
 
 单机形态一个 `DATA_DIR` 只能有一个进程（进程锁），做不到零停机。启动时如果检测到生产环境不是多实例形态，会在日志里警告。
@@ -46,7 +46,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP 与系统集成）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
 | `INSTANCE_ID` | 多实例形态下拒绝启动 | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名） |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
-| `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（推荐）或 `mysql://…` |
+| `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
 | `SESSION_STORE=db` | 警告（不是多实例形态） | 会话正文存数据库（多实例必需） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
 
@@ -230,7 +230,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 1. **检查迁移**：本次的数据库迁移只能「加」（新表、新列、新索引），旧版本代码在新 schema 上要能继续工作。删除 / 改名放到下一次发布（expand / contract）。
    例外：`1758000018000-IdempotencyScope` 重建了 `idempotency` 表（上线前的一次性调整，幂等记录本身是短期数据）；从这一版往后都遵守只加不删。
 2. **备份**：对数据库打快照（PITR 标记）；`DATA_DIR` 卷在数据库快照之后打快照。
-3. **迁移**：运行一次性任务 `node dist/migrate.js`（Job）。它持有跨实例锁（pg 咨询锁 / mysql `GET_LOCK`），可以重复执行；pg 上建索引用 `CONCURRENTLY`，不锁写。实例设 `MIGRATE_ON_START=false`，发现有未执行的迁移会拒绝启动并重试，直到迁移完成。
+3. **迁移**：运行一次性任务 `node dist/migrate.js`（Job）。它持有跨实例锁（pg 咨询锁），可以重复执行；pg 上建索引用 `CONCURRENTLY`，不锁写。实例设 `MIGRATE_ON_START=false`，发现有未执行的迁移会拒绝启动并重试，直到迁移完成。
 4. **滚动更新**：一次替换一个实例。每个旧实例收到 `SIGTERM` 后：
    1. `/api/readyz` 立即 503，负载均衡摘掉它；新运行回 503 + `Retry-After`（前端 / 负载均衡换实例重试）；
    2. 等 `PRESTOP_DELAY_MS` 后停止接收新连接；已有连接上的请求照常处理，响应带 `Connection: close`；

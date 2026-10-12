@@ -1,11 +1,11 @@
-import { defaultAgent } from "../shared/types";
 import { id, now, transaction, addResource, type Context } from "./store";
 import { repo } from "./db/data-source.ts";
 import { Workspaces, Memberships, Users } from "./db/entities.ts";
 import { createInitialSubscription } from "./billing/subscriptions.ts";
 import { importSkill } from "./skills";
 import { translate, type Locale } from "../shared/i18n/index.ts";
-import { EXAMPLE_AGENT, EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
+import { EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
+import { ensureKumiAgent } from "./engine/kumi.ts";
 import { ensureKumiConnection } from "./billing/kumi-provider.ts";
 
 export const exampleSkill = `---
@@ -105,10 +105,12 @@ export async function createWorkspace(
     await createInitialSubscription(null, { id: wid, createdAt }, { id: userId, email: user?.email ?? "" }, locale, o);
   });
   // Kumi 模型（计费 B1）：平台配了托管模型时建「Kumi 模型」连接并设成默认，新工作空间不用填 Key 就能真跑；没配时照旧演示模型
-  const kumi = await ensureKumiConnection(ctx, { locale });
+  await ensureKumiConnection(ctx, { locale });
+  // 主助手 Kumi（单一主助手设计 §3.1）：每个工作空间自带一个；不再建示例 Agent，示例技能与示例工具留作工作空间能力（Kumi 直接能用）
+  await ensureKumiAgent(ctx, locale);
   if (withExample) {
-    const skill = await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
-    const metrics = await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.metrics_demo.name), {
+    await importSkill(ctx, "SKILL.md", Buffer.from(EXAMPLE_SKILL[locale]));
+    await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.metrics_demo.name), {
       description:
         tr(EXAMPLE_TOOLS.metrics_demo.description),
       type: "builtin",
@@ -124,7 +126,7 @@ export async function createWorkspace(
       approval: false,
       enabled: true,
     });
-    const calculator = await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.calculator.name), {
+    await addResource(ctx, "tool", tr(EXAMPLE_TOOLS.calculator.name), {
       description: tr(EXAMPLE_TOOLS.calculator.description),
       type: "builtin",
       builtin: "calculator",
@@ -146,19 +148,6 @@ export async function createWorkspace(
       headers: {},
       approval: false,
       enabled: true,
-    });
-    await addResource(ctx, "agent", tr(EXAMPLE_AGENT.name), {
-      ...defaultAgent,
-      // 示例 Agent 的人设；新建 Agent 用 defaultAgent 的中性模板
-      prompt: tr(
-        "你是营销分析助手。\n\n先弄清用户要什么，再选技能和工具。\n结论要有数据或明确的依据，分清事实、推测和建议。\n缺信息就直说，不编数据。要写外部系统时，先给出建议，等用户确认后再做。",
-      ),
-      description: tr(EXAMPLE_AGENT.description),
-      skillIds: [skill.id],
-      toolIds: [metrics.id, calculator.id],
-      starters: EXAMPLE_AGENT.starters.map(tr),
-      ...(kumi ? { providerId: kumi.id } : {}),
-      status: "ready",
     });
   }
   return { id: wid, name, role: "owner" };

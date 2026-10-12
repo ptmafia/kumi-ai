@@ -45,7 +45,8 @@ export const LIMITS = {
   ontologyActions: 30,
 } as const;
 
-export type AgentDraft = { name: string } & Omit<AgentConfig, NumberField> & Record<NumberField, string>;
+/** system / origin / scope 不在表单里（单一主助手：system 是 Kumi 标记、origin 是来源；scope 的表单在批 3「范围」页签再加） */
+export type AgentDraft = { name: string } & Omit<AgentConfig, NumberField | "system" | "origin" | "scope"> & Record<NumberField, string>;
 export type DraftKey = keyof AgentDraft;
 export type IdListKey = "skillIds" | "toolIds" | "mcpIds" | "integrationIds" | "subAgentIds";
 const ID_LISTS: readonly { key: IdListKey; kind: "skill" | "tool" | "mcp" | "integration" | "agent" }[] = [

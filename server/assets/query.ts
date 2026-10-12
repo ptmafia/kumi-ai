@@ -19,7 +19,7 @@ const VISIBLE = ["view", "edit"];
 /** 不检查权限的读取：系统维护全部；运行内部只对配置类 */
 const skipsAll = (ctx: Context, kinds?: string[]) => !!ctx.system || (!!ctx.trusted && !!kinds?.length && kinds.every((k) => CONFIG_LIKE.includes(k)));
 
-/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，三种数据库写法一致） */
+/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，两种数据库写法一致） */
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
 /** 看得到的资产（按 f 筛选）的查询骨架：资产库列表与 Agent 的工作空间资产检索（server/engine/workspace-assets.ts）共用同一套权限 SQL */

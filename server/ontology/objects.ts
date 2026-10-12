@@ -104,7 +104,7 @@ function constraintError(hit: RuleHit): never {
   throw new ApiError(400, hit.message, { ...(hit.params ? { params: hit.params } : {}), code: "constraint_violation", details: { constraint: hit.name, kind: hit.kind, ...(hit.property ? { property: hit.property } : {}) } });
 }
 
-/** 并发冲突重试（pg 串行化失败 / mysql 死锁）；唯一冲突交给 onUnique 翻译 */
+/** 并发冲突重试（pg 串行化失败 / 死锁）；唯一冲突交给 onUnique 翻译 */
 export async function withRetry<T>(fn: () => Promise<T>, onUnique?: (e: unknown) => never): Promise<T> {
   for (let i = 0; ; i++) {
     try {

@@ -36,7 +36,7 @@ export function runCreditsText(milli: number | null | undefined): string | null 
 /** 页头那一行统计的文字（宽屏在页头，窄屏在 ⋯ 菜单里） */
 export function sessionStatsText(runs: Run[], turns: Pick<Turn, "user">[], otherBranches = 0): string {
   const stats = sessionStats(runs, turns, otherBranches);
-  // 用 Kumi 模型扣的积分（毫积分，计费 B8）；pg / mysql 的 BIGINT 可能是字符串
+  // 用 Kumi 模型扣的积分（毫积分，计费 B8）；pg 的 BIGINT 可能是字符串
   const credits = runs.reduce((a, r) => a + (Number(r.credits) || 0), 0);
   return (
     t("{turns} 轮 · {tools} 次工具调用", { turns: stats.turns, tools: stats.toolCalls }) +

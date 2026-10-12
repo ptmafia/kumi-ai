@@ -3,8 +3,8 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, testDialect } from "./helpers/db.ts";
 
-// 方言由 TEST_DB 选；pg/mysql 会被 dropSchema，夹具要求显式 DB_SMOKE=1 才执行。
-// DATA_DIR 一律 mkdtemp：pg/mysql 下应用仍可能往 DATA_DIR 写 JSONL，不能落进真实 ./data
+// 方言由 TEST_DB 选；pg 会被 dropSchema，夹具要求显式 DB_SMOKE=1 才执行。
+// DATA_DIR 一律 mkdtemp：pg 下应用仍可能往 DATA_DIR 写 JSONL，不能落进真实 ./data
 await setupTestDb("tx");
 after(async () => { await teardownTestDb(); });
 

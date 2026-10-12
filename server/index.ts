@@ -172,6 +172,9 @@ if (settled.settled + settled.failed + settled.pending > 0)
 await (await import("./billing/meter")).syncModelPrices().catch((e) => log.error("价目表同步失败", { err: e }));
 // Kumi 模型（计费 B1，server/billing/kumi-provider.ts）：平台配了托管模型时，给还没有「Kumi 模型」连接的工作空间补建（幂等；一个都没配时什么都不做）
 await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e) => log.error("补建 Kumi 模型连接失败", { err: e }));
+// 主助手 Kumi（单一主助手设计 §3.7，server/engine/kumi-migrate.ts）：每个工作空间补建 Kumi 系统 Agent，示例 Agent 的会话改归 Kumi 后删掉（幂等）。
+// 排在 Kumi 模型连接之后：新建的 Kumi 直接用上默认模型
+await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => log.error("迁到单一主助手失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）

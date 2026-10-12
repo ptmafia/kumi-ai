@@ -13,9 +13,9 @@
 //   J9 概览「待处理」全部通过 → 检查并发布 v2；
 //   J10 会话里上传营销活动清单 CSV → 预览 → 导入确认卡（对应关系、计数）→ 导入；数据状态变成「有数据」；
 //   J10d 概览「管理 → 分组规则」：名称以「双11」开头的广告活动归进「双 11」（预览命中 8 个）→ 确认 → 发布 v3；
-//   J11 概览主按钮「绑定到 Agent」→ 选择框里勾「投放分析」、再新建一个「营销数据助手」→ 绑定（就地完成，不跳 Agent 编辑页）；
-//   J12 概览主按钮「去问问题」→ 预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片；
-//   J13 同一个会话问「这批新客的复购怎么样？」→ 用 Shopify 实时数据，卡片里邮箱打码。
+//   J11 发布后不用绑定（单一主助手 S1-4）：概览主按钮就是「去问问题」→ 打开 Kumi 新会话、预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片；
+//   J12 同一个会话问「这批新客的复购怎么样？」→ 用 Shopify 实时数据，卡片里邮箱打码。
+//   （原来的 J11「绑定到 Agent」整步去掉：14 段 → 13 段，点击 41 → 36 次，决定 9 → 8 个）
 // 补充路径：
 //   S1 关系图与数据视图（从「双 11」出发）；
 //   S2 含个人信息的上传要所有者同意（概览「管理 → 个人信息与同意」就地同意后发布，上传达人名单时勾选同意，对象里邮箱打码）；
@@ -189,13 +189,13 @@ function decide(j) {
       if (done?.status !== "done") return say("导入没完成：" + JSON.stringify(done).slice(0, 300));
       return say(
         `导入好了：「营销活动」新增 ${done.counts?.create ?? 0} 个（双 11、618 年中大促、春季上新），没有出错的行。每一列我是这样对的：活动编号 → 活动编号，活动名称 → 活动名称，开始 / 结束日期 → 开始 / 结束日期，预算 → 预算，负责人 → 负责人。\n\n` +
-          "现在营销活动的数据状态是「有数据」。还有两步就能问「双 11 各渠道 ROAS」：\n1. 在本体概览「管理 → 分组规则」里，把名称以「双11」开头的广告活动归进「双 11」；\n2. 还没有 Agent 用这套本体：在概览点「绑定到 Agent」，选上「投放分析」。",
+          "现在营销活动的数据状态是「有数据」。还差一步就能问「双 11 各渠道 ROAS」：在本体概览「管理 → 分组规则」里，把名称以「双11」开头的广告活动归进「双 11」，发布后就可以直接问我。",
       );
     }
     return say("好的。");
   }
 
-  // ======== 绑定了本体的 Agent「投放分析」 ========
+  // ======== Kumi 用已发布的本体回答（不用绑定） ========
   if (/复购/.test(user)) {
     if (!has("compute_metric")) return call("compute_metric", { metric: "repeat_rate", period: PERIOD });
     if (!has("query_objects")) return call("query_objects", { type: "customer", period: PERIOD, select: ["customer_id", "created_at", "email", "orders_count", "amount_spent"], sort: "-orders_count", limit: 20 });
@@ -621,7 +621,8 @@ try {
     notes.push(`起步后：${h.readiness}`);
     if (h.action !== "publish") errors.push(`[J3] 主按钮应是检查并发布，实际 ${h.action}`);
     if (h.primaries !== 1) errors.push(`[J3] 主行动区应只有一个主按钮，实际 ${h.primaries}`);
-    if (!/还没发布，Agent 还用不了。/.test(h.readiness)) errors.push(`[J3] 没写现在能不能用：${h.readiness}`);
+    // 单一主助手 S1-4：就绪一句写 Kumi（不再写 Agent）
+    if (!/还没发布，Kumi 还用不了。/.test(h.readiness)) errors.push(`[J3] 没写现在能不能用：${h.readiness}`);
     if (!(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[J3] 没有次要按钮「交给构建助手继续」");
     if (await page.locator("[data-ontology-assistant]").count()) errors.push("[J3] 页头的「让助手完善」和主行动区的「交给构建助手继续」重复了");
     // 第一次起草全是新增：「还没发布」默认收起成一句摘要
@@ -653,9 +654,11 @@ try {
     await page.waitForTimeout(800);
     const h = await hero();
     notes.push(`发布后：${h.readiness}`);
-    if (h.action !== "connect") errors.push(`[J5] 主按钮应是去接数据，实际 ${h.action}`);
-    if (!/v1 已发布，还没有 Agent 在用/.test(h.readiness)) errors.push(`[J5] 现在能不能用写得不对：${h.readiness}`);
-    if (!/还缺 .*Shopify.*「营销活动」/.test(h.text)) errors.push(`[J5] 没写还缺什么：${h.text.replace(/\s+/g, " ").slice(0, 300)}`);
+    // 单一主助手 S1-4（overviewModel heroPlan）：发布后 Kumi 就能用，主按钮是「去问问题」，缺的数据「去接数据」放次要（不再有「绑定到 Agent」）
+    if (h.action !== "ask") errors.push(`[J5] 主按钮应是去问问题，实际 ${h.action}`);
+    if (!(await page.locator("[data-ontology-next-connect]").count())) errors.push("[J5] 缺数据时应有次要按钮「去接数据」");
+    if (!/v1 已发布，Kumi 现在就能用它回答/.test(h.readiness)) errors.push(`[J5] 现在能不能用写得不对：${h.readiness}`);
+    // 还缺什么不再写在主按钮下（主按钮是「去问问题」）：看下面的数据接入清单（接 Shopify、上传营销活动两项，下面断言）
     if (/双 11 各渠道 ROAS/.test(await page.locator("[data-ontology-questions]").innerText().catch(() => ""))) errors.push("[J5] 营销活动还没数据，「可以这样问」里不该有双 11 的问题");
     const shop = page.locator('[data-ontology-access="platform:shopify"]');
     await shop.waitFor({ timeout: 10000 });
@@ -675,8 +678,9 @@ try {
     notes.push(`去接数据的预填：${prefill}`);
     named.push(prefill);
     if (!/接入 Shopify/.test(prefill) || !/上传「营销活动」/.test(prefill)) errors.push(`[J6] 预填没写缺什么：${prefill}`);
-    // 发给的是本体构建助手（第一次用时刚建好，首页要等它出现在列表里再选上）
-    await page.getByText("本体构建助手", { exact: true }).first().waitFor({ timeout: 10000 });
+    // 发给的是本体构建助手（批 2 并入 Kumi 的搭建模式前）：首页没有 Agent 选择了（S1-3），看新会话建在谁名下（data-home-agent）
+    const routed = new URL(page.url()).hash.split("agent=")[1]?.split("&")[0];
+    await page.locator(`[data-home-agent="${routed}"]`).waitFor({ timeout: 10000 });
     await page.keyboard.press("Enter");
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     buildSid = sessionIdFromUrl();
@@ -823,73 +827,48 @@ try {
     await page.getByText("已发布 v3").first().waitFor({ timeout: 15000 });
   });
 
-  await journey("J11 概览：主按钮「绑定到 Agent」→ 选择框里勾「投放分析」、再新建一个用这套本体回答的 Agent → 绑定，主按钮变成「去问问题」", { clicks: 4, decisions: 1 }, async () => {
+  let askSid = "";
+  await journey("J11 发布后不用绑定：概览主按钮「去问问题」→ 打开 Kumi 新会话、预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片", { clicks: 2, decisions: 0 }, async () => {
     await page.locator('[data-ontology-tab="overview"]').click();
     const h = await hero();
     notes.push(`导入后：${h.readiness} · 主按钮 ${h.action}`);
-    if (!["bind", "connect"].includes(h.action)) errors.push(`[J11] 主按钮应是绑定到 Agent 或去接数据，实际 ${h.action}`);
+    if (h.action !== "ask") errors.push(`[J11] 发布后主按钮应是去问问题（Kumi 不用绑定），实际 ${h.action}`);
+    if (!/Kumi 现在就能用它回答/.test(h.readiness)) errors.push(`[J11] 就绪一句没写 Kumi 现在就能用：${h.readiness}`);
+    if (/绑定/.test(h.text)) errors.push(`[J11] 概览主行动区还在提绑定：${h.text.slice(0, 200)}`);
+    if (!/打开 Kumi 新会话，问题已经填好/.test(h.text)) errors.push("[J11] 「去问问题」旁没写打开 Kumi 新会话");
     if (await page.locator('[data-ontology-access="upload:marketing_initiative"]').count()) errors.push("[J11] 导入后清单里还有上传营销活动");
     if (!/双 11 各渠道 ROAS/.test(await page.locator("[data-ontology-questions]").innerText().catch(() => ""))) errors.push("[J11] 导入后「可以这样问」应有双 11 的问题");
-    await allViewports("J11-概览-导入后");
-    // 就地绑定：不跳 Agent 编辑页
-    await page.locator("[data-ontology-next-bind]").click();
-    const dlg = page.locator("[data-ontology-bind-dialog]");
-    await dlg.waitFor({ timeout: 10000 });
-    await dlg.getByText("投放分析", { exact: true }).waitFor({ timeout: 10000 });
-    if (await dlg.getByText("本体构建助手", { exact: true }).count()) errors.push("[J11] 内置构建助手不该出现在绑定列表里");
-    await dlg.getByText("投放分析", { exact: true }).click();
-    await dlg.locator("[data-ontology-bind-new] [role=checkbox]").click();
-    // 勾上新建后能改名字，默认「营销数据助手」（走查 8）
-    const nameBox = dlg.locator("[data-ontology-bind-name]");
-    await nameBox.waitFor({ timeout: 10000 });
-    if ((await nameBox.inputValue()) !== "营销数据助手") errors.push(`[J11] 新建的默认名称应是营销数据助手：${await nameBox.inputValue()}`);
-    await allViewports("J11a-绑定到Agent-选择框");
-    if (!/绑定到 2 个 Agent/.test(await dlg.locator("[data-ontology-bind-confirm]").innerText())) errors.push("[J11] 确认按钮没写绑定到 2 个 Agent");
-    await dlg.locator("[data-ontology-bind-confirm]").click();
-    await dlg.waitFor({ state: "detached", timeout: 15000 });
-    if (!page.url().includes("#/ontology/core")) errors.push(`[J11] 绑定后应留在本体概览：${page.url()}`);
-    const after = await hero();
-    if (after.action !== "ask") errors.push(`[J11] 绑定后主按钮应是去问问题，实际 ${after.action}`);
-    const agents = (await ok("GET", "/bootstrap")).resources.filter((r) => r.kind === "agent");
-    const analyst = await ok("GET", `/resources/${setup.analystId}`);
-    if (!analyst.data?.ontology?.ids?.length) errors.push("[J11] 投放分析没绑上本体");
-    const fresh = agents.find((r) => r.name === "营销数据助手");
-    if (!fresh) errors.push("[J11] 没有新建「营销数据助手」");
-    else {
-      const full = await ok("GET", `/resources/${fresh.id}`);
-      if (!full.data?.ontology?.ids?.length || full.data?.avatar?.value !== "chart-column" || !(full.data?.starters ?? []).length) errors.push(`[J11] 新建的 Agent 默认值不对：${JSON.stringify({ o: full.data?.ontology, a: full.data?.avatar, s: full.data?.starters })}`);
-    }
-  });
-
-  let askSid = "";
-  await journey("J12 概览主按钮「去问问题」→ 预填「双 11 各渠道 ROAS（平台口径）」→ 带来源的卡片", { clicks: 3, decisions: 0 }, async () => {
-    await page.getByRole("button", { name: "本体", exact: true }).first().click();
-    await page.locator("[data-ontology-core-card]").click();
-    const h = await hero();
-    if (h.action !== "ask") errors.push(`[J12] 绑定后主按钮应是去问问题，实际 ${h.action}`);
-    if (!/2 个 Agent 在用/.test(h.readiness)) errors.push(`[J12] 没写有 Agent 在用：${h.readiness}`);
-    await allViewports("J12-概览-去问问题");
+    const scoped = await page.locator("[data-ontology-agents]").innerText().catch(() => "");
+    if (!/限定使用它的 Agent/.test(scoped) || !/Kumi 不受限制/.test(scoped) || !/在 Agent 的设置里改/.test(scoped)) errors.push(`[J11] 「管理」里应是只读的「限定使用它的 Agent」：${scoped.slice(0, 200)}`);
+    if (await page.getByText("绑定到 Agent", { exact: false }).count()) errors.push("[J11] 本体页还出现「绑定到 Agent」");
+    await allViewports("J11-概览-去问问题");
     await page.locator("[data-ontology-next-ask]").click();
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 15000 });
     const q = await box.inputValue();
-    if (q !== "双 11 各渠道 ROAS（平台口径）") errors.push(`[J12] 预填的问题不对：${q}`);
+    if (q !== "双 11 各渠道 ROAS（平台口径）") errors.push(`[J11] 预填的问题不对：${q}`);
     await page.keyboard.press("Enter");
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     askSid = sessionIdFromUrl();
+    const sess = await ok("GET", `/sessions/${askSid}`);
+    const boot = await ok("GET", "/bootstrap");
+    // 会话详情的 Agent 在 session 里（GET /sessions/:id 返回 { session, messages, runs }）
+    const askAgent = sess.session?.agentId ?? sess.agentId;
+    if (!boot.assistant?.agentId) errors.push("[J11] bootstrap 里没有 Kumi（assistant.agentId）");
+    else if (askAgent !== boot.assistant.agentId) errors.push(`[J11] 去问问题应开 Kumi 的会话，实际 Agent ${askAgent}`);
     await page.getByText("选的是营销活动「双 11」", { exact: false }).first().waitFor({ timeout: 60000 });
     const card = page.locator("[data-card]").first();
     await card.waitFor({ timeout: 15000 });
-    if (await card.getByText("这些数字没有找到出处").count()) errors.push("[J12] 卡片降级为文字（数字没核对上）");
+    if (await card.getByText("这些数字没有找到出处").count()) errors.push("[J11] 卡片降级为文字（数字没核对上）");
     const src = await card.locator("[data-card-source]").first().innerText();
     notes.push(`ROAS 卡片来源：${src}`);
-    if (!/ROAS（平台口径） · 平台口径 v\d · 实时 · 只含 Meta/.test(src)) errors.push(`[J12] 来源没写口径：${src}`);
+    if (!/ROAS（平台口径） · 平台口径 v\d · 实时 · 只含 Meta/.test(src)) errors.push(`[J11] 来源没写口径：${src}`);
     // 只接了 Meta、双 11 按分组规则归进了 8 个 Meta 广告活动：11,880 ÷ 3,960 = 3
-    if (!/Meta 3[。，]/.test(modelTexts.at(-1) ?? "")) errors.push(`[J12] ROAS 不对：${modelTexts.at(-1)}`);
-    await convoViewports("J12b-会话-ROAS卡片", async () => card.scrollIntoViewIfNeeded());
+    if (!/Meta 3[。，]/.test(modelTexts.at(-1) ?? "")) errors.push(`[J11] ROAS 不对：${modelTexts.at(-1)}`);
+    await convoViewports("J11b-会话-ROAS卡片", async () => card.scrollIntoViewIfNeeded());
   });
 
-  await journey("J13 同一个会话问「这批新客的复购怎么样？」→ Shopify 实时数据，邮箱打码", { clicks: 1, decisions: 0 }, async () => {
+  await journey("J12 同一个会话问「这批新客的复购怎么样？」→ Shopify 实时数据，邮箱打码", { clicks: 1, decisions: 0 }, async () => {
     await send("这批新客的复购怎么样？");
     await page.getByText("新客复购率", { exact: false }).last().waitFor({ timeout: 60000 });
     await page.getByText("没有存副本", { exact: false }).last().waitFor({ timeout: 60000 });
@@ -897,16 +876,16 @@ try {
     const n = await cards.count();
     const kpi = cards.nth(n - 2);
     const table = cards.nth(n - 1);
-    if (!/新客复购率/.test(await kpi.innerText())) errors.push("[J13] 没有复购的指标卡片");
-    if (await kpi.getByText("这些数字没有找到出处").count()) errors.push("[J13] 复购卡片降级为文字");
-    if (/个失败/.test(await page.locator("[data-transcript]").innerText())) errors.push("[J13] 有步骤失败");
+    if (!/新客复购率/.test(await kpi.innerText())) errors.push("[J12] 没有复购的指标卡片");
+    if (await kpi.getByText("这些数字没有找到出处").count()) errors.push("[J12] 复购卡片降级为文字");
+    if (/个失败/.test(await page.locator("[data-transcript]").innerText())) errors.push("[J12] 有步骤失败");
     const tt = await table.innerText();
     notes.push(`复购表格：${tt.replace(/\s+/g, " ").slice(0, 160)}`);
-    if (/buyer\d@example\.com/.test(tt)) errors.push("[J13] 卡片里出现了邮箱原值");
-    if (!/\*\*\*/.test(tt)) errors.push(`[J13] 卡片里的邮箱没打码：${tt.slice(0, 200)}`);
+    if (/buyer\d@example\.com/.test(tt)) errors.push("[J12] 卡片里出现了邮箱原值");
+    if (!/\*\*\*/.test(tt)) errors.push(`[J12] 卡片里的邮箱没打码：${tt.slice(0, 200)}`);
     const reply = modelTexts.at(-1) ?? "";
-    if (!/33\.3%/.test(reply) || !/客户 900、901/.test(reply)) errors.push(`[J13] 复购率应是 33.3%：${reply.slice(0, 160)}`);
-    await convoViewports("J13-会话-新客复购", async () => table.scrollIntoViewIfNeeded());
+    if (!/33\.3%/.test(reply) || !/客户 900、901/.test(reply)) errors.push(`[J12] 复购率应是 33.3%：${reply.slice(0, 160)}`);
+    await convoViewports("J12-会话-新客复购", async () => table.scrollIntoViewIfNeeded());
   });
 
   // =========================== 补充路径 ===========================

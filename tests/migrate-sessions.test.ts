@@ -7,7 +7,7 @@ import { setupTestDb, teardownTestDb, testDialect, seedWorkspace, insertRow, fin
 
 await setupTestDb("migrate");
 // sqlite 专属：scripts/migrate-sessions.ts 只面向存量 sqlite 库（直连 node:sqlite、
-// 复制 kumi.sqlite 做备份），pg/mysql 下直接拒绝执行。夹具仍按当前方言建库，
+// 复制 kumi.sqlite 做备份），pg 下直接拒绝执行。夹具仍按当前方言建库，
 // 但用例在非 sqlite 方言下一律跳过。
 const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 after(async () => { await teardownTestDb(); });

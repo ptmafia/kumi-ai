@@ -211,6 +211,45 @@ export type AgentConfig = {
    * 老数据没有这个键，读取时写 `promptTemplates ?? []`。 */
   promptTemplates: PromptTemplateConfig[];
   status: "draft" | "ready";
+  /** 系统 Agent（docs/superpowers/specs/2026-10-12-single-assistant-design.md §3.1）：kumi = 工作空间自带的主助手 Kumi。
+   * 一个工作空间一行，id 记在工作空间设置 assistant.agentId；不能删、改名、改权限、改配置。
+   * 行上只存不随用户变化的部分，运行时的工具与范围由 server/engine/kumi.ts resolveKumiConfig 按发起人权限算出。 */
+  system?: "kumi";
+  /** Agent 的来源（设计 §6.1）：自动规则 / 应用 / 对话里存成 / 迁移；ref 是规则 id、应用 id 或会话 id */
+  origin?: AgentOrigin;
+  /** 「范围」页签（设计 §6.2，批 3）：assets 是资产或文件夹 id；reviewLines 是评审线（只能比本体的更严） */
+  scope?: AgentScope;
+};
+/** Agent 的来源（AgentConfig.origin） */
+export type AgentOrigin = { kind: "rule" | "app" | "conversation" | "migrated"; ref?: string };
+/** Agent 范围里的一条评审线：调用 action 时 field op value 成立就先请 reviewer 评审 */
+export type AgentReviewLine = { action: string; field: string; op: ">" | ">=" | "<" | "<=" | "=" | "!="; value: number | string; reviewer: string };
+export type AgentScope = { assets?: string[]; reviewLines?: AgentReviewLine[] };
+/** 搭建模式（设计 §3.3）：会话级标记 sessions.build（JSON）。active=false 后保留，会话列表显示「搭建 · X」 */
+export type SessionBuildKind = "ontology" | "app" | "integration";
+export type SessionBuild = {
+  kind: SessionBuildKind;
+  /** 搭建的对象（本体、应用、集成）；layer 只对本体有意义（新建场景本体时是 scenario） */
+  target?: { id?: string; name?: string; layer?: "core" | "scenario" };
+  step?: number;
+  total?: number;
+  active: boolean;
+  startedAt?: number;
+};
+/**
+ * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。
+ * version 每次保存 +1（评估记录写这个版本号）。disabled 里是设置里关掉的技能 / MCP / 集成 / 工具 id（默认全开）。
+ */
+export type AssistantSettings = {
+  agentId: string;
+  /** 团队说明：每次对话 Kumi 都先读（≤ ASSISTANT_TEAM_NOTE_MAX 字） */
+  teamNote: string;
+  /** 默认模型；不填跟工作空间默认模型 */
+  providerId?: string;
+  model?: string;
+  /** tools：自定义工具（S1-5「工具 · 逐个设置」） */
+  disabled: { skills: string[]; mcps: string[]; integrations: string[]; tools: string[] };
+  version: number;
 };
 export type SkillConfig = {
   description: string;
@@ -283,6 +322,8 @@ export type Session = {
   /** 确认方式（shared/approval-mode.ts）：会话自己的设置（null = 跟随 Agent）与实际生效的；只在会话详情、新建与修改的响应里有 */
   approvalMode?: "ask" | "sandbox" | "solo" | null;
   effectiveApprovalMode?: "ask" | "sandbox" | "solo";
+  /** 搭建模式标记（sessions.build，设计 §3.3）：没有 = 日常问答 */
+  build?: SessionBuild | null;
 };
 /** GET /sessions 的一页 */
 export type SessionPage = { items: Session[]; nextCursor: string | null; total?: number };
@@ -391,11 +432,14 @@ export type Bootstrap = {
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
     defaultProviderId?: string | null;
-    /** 应用构建助手、集成构建助手、本体构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们，
+    /** @deprecated 单一主助手 S2-6 删除（搭建能力并入 Kumi）。
+     * 应用构建助手、集成构建助手、本体构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们，
      * 名单见 shared/builder-agents.ts builderAgentIdsOf） */
     appBuilder?: { agentId?: string };
+    /** @deprecated 单一主助手 S2-6 删除 */
     integrationBuilder?: { agentId?: string };
-    /** starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
+    /** @deprecated 单一主助手 S2-6 删除。
+     * starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
     ontologyBuilder?: { agentId?: string; starters?: string[] };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
@@ -410,12 +454,11 @@ export type Bootstrap = {
   unreadSessions?: number;
   /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */
   ruleMail?: boolean;
-  /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
-  recommendedAgentId?: string | null;
-  /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */
+  /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
+   * version 是 Kumi 配置的当前版本（settings.assistant.version） */
+  assistant?: { agentId: string; canEdit: boolean; version: number };
+  /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
-  /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
-  recentAgentIds?: string[];
 };
 /**
  * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——

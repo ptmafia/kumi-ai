@@ -1,5 +1,5 @@
 // 内置构建助手（应用构建助手、集成构建助手，按工作空间设置里记的 id 识别，与首页 builderAgentIds 同一个判断）：
-// 不进「绑定到 Agent」和子 Agent 勾选；「让 Agent 用它」里单独分组为「内置助手」放最后。
+// 不进「限定使用它的 Agent」和子 Agent 勾选；「让 Agent 用它」里单独分组为「内置助手」放最后。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -9,10 +9,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const agent = (id: string, name: string, extra: any = {}) => ({ id, kind: "agent", name, permission: "manage", data: { integrationIds: [], ...extra } }) as any;
 
-test("「绑定到 Agent」不列内置构建助手", async () => {
-  const { bindOptions } = await import("../src/features/connections/integrations/bind.ts");
-  const opts = bindOptions([agent("a1", "写手"), agent("b1", "集成构建助手"), agent("b2", "应用构建助手")], "integration_1", ["b1", "b2"]);
-  assert.deepEqual(opts.map((o) => o.id), ["a1"]);
+test("「限定使用它的 Agent」不列内置构建助手", async () => {
+  const { scopedAgents } = await import("../src/features/connections/integrations/scoped.ts");
+  const all = [agent("a1", "写手", { integrationIds: ["integration_1"] }), agent("b1", "集成构建助手", { integrationIds: ["integration_1"] }), agent("b2", "应用构建助手")];
+  assert.deepEqual(scopedAgents(all, "integration_1", ["b1", "b2"]).map((o) => o.id), ["a1"]);
 });
 
 test("「让 Agent 用它」：内置构建助手标为 builtin（单独分组放最后），默认是否勾选照旧", async () => {

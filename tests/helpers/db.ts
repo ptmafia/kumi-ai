@@ -4,22 +4,21 @@ import { join } from "node:path";
 import type { Context } from "../../server/store.ts";
 
 /**
- * 三方言共用的测试夹具。TEST_DB 选方言，默认 sqlite（本地与 CI 零依赖）。
- * pg / mysql 下所有测试文件共用同一个库、每个文件 dropSchema 重建，因此
- * test:pg / test:mysql 必须 --test-concurrency=1 串行跑（Task 12 Step 2）。
+ * 两种方言共用的测试夹具。TEST_DB 选方言，默认 sqlite（本地与 CI 零依赖）。
+ * pg 下所有测试文件共用同一个库、每个文件 dropSchema 重建，因此
+ * test:pg 必须 --test-concurrency=1 串行跑（Task 12 Step 2）。
  * 夹具一律用 repo()：在调用方的 tx() 里自动落进那个事务（Task 4B）。
  */
-export function testDialect(): "sqlite" | "pg" | "mysql" {
+export function testDialect(): "sqlite" | "pg" {
   const kind = process.env.TEST_DB || "sqlite";
-  if (kind === "sqlite" || kind === "pg" || kind === "mysql") return kind;
-  throw new Error(`TEST_DB 只支持 sqlite | pg | mysql，收到 ${kind}`);
+  if (kind === "sqlite" || kind === "pg") return kind;
+  throw new Error(`TEST_DB 只支持 sqlite | pg，收到 ${kind}`);
 }
 
 /** DATABASE_URL 的 scheme 对应的测试方言；file: / 未设置 → sqlite；认不出返回 null。 */
-function dialectOfUrl(url: string | undefined): "sqlite" | "pg" | "mysql" | null {
+function dialectOfUrl(url: string | undefined): "sqlite" | "pg" | null {
   if (!url || url.startsWith("file:")) return "sqlite";
   if (/^postgres(ql)?:/.test(url)) return "pg";
-  if (url.startsWith("mysql:")) return "mysql";
   return null;
 }
 
@@ -35,23 +34,21 @@ export function testDbUrl(): string | undefined {
     throw new Error(
       `测试方言由 TEST_DB 选择（当前 ${process.env.TEST_DB ? `TEST_DB=${process.env.TEST_DB}` : "未设置，即 sqlite"}），` +
         `但环境里的 DATABASE_URL 指向 ${envKind ?? "无法识别的数据库"}（${envUrl}）。为避免把 sqlite 的结果误当成 ` +
-        `pg/mysql 冒烟，拒绝执行。跑 pg/mysql 请改用：TEST_DB=pg DB_SMOKE=1 …（或 TEST_DB=mysql），` +
-        `目标库用 TEST_PG_URL / TEST_MYSQL_URL 覆盖；只跑 sqlite 请 unset DATABASE_URL。`,
+        `pg 冒烟，拒绝执行。跑 pg 请改用：TEST_DB=pg DB_SMOKE=1 …，` +
+        `目标库用 TEST_PG_URL 覆盖；只跑 sqlite 请 unset DATABASE_URL。`,
     );
   if (kind === "sqlite") return undefined;
   // 与 tests/db-data-source.test.ts 同一道闸：共享库会被 dropSchema，必须显式确认
   if (process.env.DB_SMOKE !== "1")
     throw new Error(`TEST_DB=${kind} 会对目标库执行 dropSchema，请显式传 DB_SMOKE=1`);
-  if (kind === "pg")
-    // 5433 是本项目自己的 kumi-pg 容器（Task 4B Step 5）；5432 属于别的项目，禁止连接
-    return process.env.TEST_PG_URL || "postgres://postgres:postgres@127.0.0.1:5433/kumi";
-  return process.env.TEST_MYSQL_URL || "mysql://root:kumi@127.0.0.1:3307/kumi";
+  // 5433 是本项目自己的 kumi-pg 容器（Task 4B Step 5）；5432 属于别的项目，禁止连接
+  return process.env.TEST_PG_URL || "postgres://postgres:postgres@127.0.0.1:5433/kumi";
 }
 
 let createdDataDir: string | null = null;
 
 export async function setupTestDb(label: string): Promise<void> {
-  // DATA_DIR 一律 mkdtemp：pg/mysql 下 JSONL 会话文件等仍写 DATA_DIR，不能落进真实 ./data
+  // DATA_DIR 一律 mkdtemp：pg 下 JSONL 会话文件等仍写 DATA_DIR，不能落进真实 ./data
   process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `kumi-${label}-`));
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
@@ -95,7 +92,7 @@ export async function teardownTestDb(): Promise<void> {
   // / 「用例结束后的异步活动」就是这么来的。没有在途运行时这一步立即返回。
   const { total, settled } = await stopInflightRuns();
   if (total) console.warn(`[teardownTestDb] 文件结束时仍有 ${total} 个运行在途，已停止${settled ? "" : "（15 秒内未全部落定）"}`);
-  // 再等所有已排队的事件写入落库，再关库：否则 pg/mysql 连接池关掉后队列里的
+  // 再等所有已排队的事件写入落库，再关库：否则 pg 连接池关掉后队列里的
   // INSERT 会报 "Connection is not established" 之类的噪音（与 server/index.ts 停机顺序一致）
   // 运行结束钩子（自动评估、补写评审结论等）也要在关库前跑完
   const { runHooksSettled } = await import("../../server/engine/run-hooks.ts");

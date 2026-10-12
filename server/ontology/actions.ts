@@ -481,7 +481,7 @@ const shortValue = (v: unknown) => {
 
 /**
  * 执行一次计划好的动作（调用方先 planAction，errors 为空才调）。一个事务里写对象、关系与版本；
- * 并发冲突（pg 串行化失败、mysql 死锁）整体重试。审计 ontology.action。
+ * 并发冲突（pg 串行化失败 / 死锁）整体重试。审计 ontology.action。
  */
 export async function executeAction(ctx: Context, rt: OntologyRuntime, a: RuntimeAction, plan: ActionPlan, args: ActionArgs, o: ExecuteOptions): Promise<ActionOutcome> {
   if (plan.errors.length) throw new ApiError(400, plan.errors[0].message, { params: plan.errors[0].params, code: "action_check" });

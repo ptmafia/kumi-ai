@@ -1,0 +1,231 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { BookOpen, Brain, Cable, ChevronRight, Lock, Server, Wrench, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { api, patch, put } from "@/api";
+import { isOwner } from "@/app/permissions";
+import { Pick } from "@/components/Field";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import type { Bootstrap } from "../../../../shared/types";
+import { ASSISTANT_TEAM_NOTE_MAX, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../../../shared/assistant.ts";
+import { personalMemoryEnabled } from "../DataPage";
+import { LoadError, SettingsHeader } from "../SettingsHeader";
+import { assistantModelOptions, draftChanged, draftOf, groupSummary, savePayload, toggleOff, type AssistantDraft } from "./model";
+
+/**
+ * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、写操作每次确认。
+ * 所有者、编辑者能看能改（成员、查看者没有这个分区，团队说明在会话页头 Kumi 的小卡片里只读）。保存一次 version + 1，下一次运行就生效。
+ * 「记忆」一行是工作空间个人记忆的总开关（PATCH /settings/personal-memory，只有所有者能改），和其他设置一起保存。
+ */
+export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+  const [view, setView] = useState<AssistantSettingsView | null>(null);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState<AssistantDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const memoryNow = personalMemoryEnabled(data.settings);
+  const load = () =>
+    api<AssistantSettingsView>("/settings/assistant")
+      .then((v) => {
+        setView(v);
+        setDraft(draftOf(data.resources, v.settings, memoryNow));
+        setError("");
+      })
+      .catch((e) => setError((e as Error).message));
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const save = async () => {
+    if (!view || !draft) return;
+    setSaving(true);
+    try {
+      const next = await put<AssistantSettingsView>("/settings/assistant", savePayload(draft, view.settings.version));
+      if (draft.memory !== memoryNow && isOwner(data.workspace.role)) await patch("/settings/personal-memory", { enabled: draft.memory });
+      setView(next);
+      setDraft(draftOf(data.resources, next.settings, draft.memory));
+      toast.success(t("已保存，下一次对话起生效"));
+      await refresh();
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <>
+      <SettingsHeader title={t("Kumi 助手")} description={t("工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。")} />
+      {error && <LoadError what={t("Kumi 助手")} message={error} onRetry={() => void load()} />}
+      {!view && !error && (
+        <div className="mx-4 md:mx-8 flex items-center gap-2 text-ui text-ink-3">
+          <Spinner className="size-3.5" />
+          {t("加载中…")}
+        </div>
+      )}
+      {view && draft && (
+        <AssistantSettingsForm
+          data={data}
+          view={view}
+          draft={draft}
+          onChange={setDraft}
+          saving={saving}
+          dirty={draftChanged(draft, draftOf(data.resources, view.settings, memoryNow))}
+          onSave={() => void save()}
+        />
+      )}
+    </>
+  );
+}
+
+/** 一节：标题、一句说明、内容；节与节之间一条分隔线（效果图 10） */
+function Section({ id, title, description, children }: { id: string; title: string; description?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3 border-t border-divider pt-5">
+      <div className="flex flex-col gap-0.5">
+        <h2 id={id} className="m-0 text-ui font-semibold text-ink">
+          {title}
+        </h2>
+        {description && <p className="m-0 text-caption text-ink-3">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** 列表里的一行：图标、名字、一行说明，右侧放开关或「逐个设置 ›」 */
+function Row({ icon: Icon, title, detail, children, inset }: { icon?: LucideIcon; title: string; detail?: string; children?: ReactNode; inset?: boolean }) {
+  return (
+    <div data-assistant-row className={cn("flex min-h-12 items-center gap-3 px-3 py-2.5 sm:px-4", inset && "pl-12 sm:pl-14")}>
+      {Icon && (
+        <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border-soft bg-surface-2 text-ink-2">
+          <Icon className="size-4" />
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="m-0 truncate text-ui font-medium text-ink">{title}</p>
+        {detail && (
+          <p className="m-0 truncate text-caption text-ink-3" title={detail}>
+            {detail}
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** 技能 / 工具：一组一行（摘要 +「逐个设置 ›」），展开后逐个开关 */
+function GroupRow({ kind, icon, title, items, off, onToggle }: { kind: AssistantDisabledKind; icon: LucideIcon; title: string; items: AssistantCatalogItem[]; off: string[]; onToggle: (id: string, on: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const listId = `assistant-${kind}-list`;
+  return (
+    <li className="flex flex-col">
+      <Row icon={icon} title={title} detail={groupSummary(items, off)}>
+        {items.length > 0 && (
+          <Button variant="ghost" size="sm" className="shrink-0 text-ink-2" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
+            {t("逐个设置")}
+            <ChevronRight className={cn("transition-transform duration-fast", open && "rotate-90")} />
+          </Button>
+        )}
+      </Row>
+      {open && (
+        <ul id={listId} aria-label={title} className="m-0 list-none border-t border-divider bg-surface-2/50 p-0">
+          {items.map((x) => (
+            <li key={x.id}>
+              <Row title={x.name} detail={x.description} inset>
+                <Switch checked={!off.includes(x.id)} onCheckedChange={(v) => onToggle(x.id, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
+              </Row>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** 表单本体（纯展示，可静态渲染测试） */
+export function AssistantSettingsForm({
+  data,
+  view,
+  draft,
+  onChange,
+  saving,
+  dirty,
+  onSave,
+}: {
+  data: Bootstrap;
+  view: AssistantSettingsView;
+  draft: AssistantDraft;
+  onChange: (d: AssistantDraft) => void;
+  saving: boolean;
+  dirty: boolean;
+  onSave: () => void;
+}) {
+  const { catalog } = view;
+  const owner = isOwner(data.workspace.role);
+  const setOff = (kind: AssistantDisabledKind, id: string, on: boolean) => onChange({ ...draft, disabled: { ...draft.disabled, [kind]: toggleOff(draft.disabled[kind], id, on) } });
+  const options = assistantModelOptions(data.resources, data.settings.defaultProviderId, view.settings);
+  const over = draft.teamNote.length > ASSISTANT_TEAM_NOTE_MAX;
+  const single = (kind: "integrations" | "mcps", x: AssistantCatalogItem, icon: LucideIcon, label: string) => (
+    <li key={x.id}>
+      <Row icon={icon} title={x.name} detail={x.description ? `${label} · ${x.description}` : label}>
+        <Switch checked={!draft.disabled[kind].includes(x.id)} onCheckedChange={(v) => setOff(kind, x.id, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
+      </Row>
+    </li>
+  );
+  return (
+    <div data-assistant-settings className="mx-4 md:mx-8 mb-8 flex max-w-2xl flex-col gap-5">
+      <Section id="assistant-note" title={t("团队说明")} description={t("Kumi 每次回答前都会读这段话：团队是谁、常用口径、回答习惯。相当于团队的自定义指令。")}>
+        <div className="flex flex-col gap-1">
+          <Textarea
+            value={draft.teamNote}
+            rows={5}
+            aria-label={t("团队说明")}
+            aria-invalid={over || undefined}
+            placeholder={t("例如：我们是 DTC 护肤品牌的增长团队，主要渠道是 Meta、抖音、小红书。说 ROAS 时默认用平台口径；金额用人民币、保留整数。先给结论，再给数据。")}
+            onChange={(e) => onChange({ ...draft, teamNote: e.target.value })}
+          />
+          <p className={cn("m-0 self-end text-caption tabular-nums", over ? "text-err-fg" : "text-ink-3")} aria-live="polite">
+            {over ? t("超出 {n} 字，请删减", { n: draft.teamNote.length - ASSISTANT_TEAM_NOTE_MAX }) : `${draft.teamNote.length} / ${ASSISTANT_TEAM_NOTE_MAX}`}
+          </p>
+        </div>
+      </Section>
+      <Section id="assistant-model" title={t("默认模型")} description={t("Kumi 默认用它回答。选「工作空间默认」时跟着「工作空间设置 → 模型连接」里的默认模型走。")}>
+        <div className="max-w-sm">
+          <Pick label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} />
+        </div>
+      </Section>
+      <Section id="assistant-sources" title={t("可用的连接与技能")} description={t("默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。")}>
+        <ul aria-labelledby="assistant-sources" className="m-0 list-none divide-y divide-divider overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+          {catalog.integrations.map((x) => single("integrations", x, Cable, t("系统集成")))}
+          <GroupRow kind="skills" icon={BookOpen} title={t("技能")} items={catalog.skills} off={draft.disabled.skills} onToggle={(id, on) => setOff("skills", id, on)} />
+          <GroupRow kind="tools" icon={Wrench} title={t("工具")} items={catalog.tools} off={draft.disabled.tools} onToggle={(id, on) => setOff("tools", id, on)} />
+          {catalog.mcps.map((x) => single("mcps", x, Server, t("MCP 服务")))}
+          <li>
+            <Row icon={Brain} title={t("记忆")} detail={owner ? t("记下每个人的偏好，只对本人生效") : t("记下每个人的偏好，只对本人生效 · 只有所有者可以改")}>
+              <Switch checked={draft.memory} disabled={!owner} onCheckedChange={(v) => onChange({ ...draft, memory: v })} aria-label={t("记忆")} />
+            </Row>
+          </li>
+        </ul>
+      </Section>
+      <Section id="assistant-writes" title={t("写操作")}>
+        <div role="note" data-assistant-writes className="flex items-start gap-2.5 rounded-md bg-surface-2 px-3.5 py-3">
+          <Lock aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-2" />
+          <div className="min-w-0">
+            <p className="m-0 text-ui font-medium text-ink">{t("Kumi 的写操作每次都要你确认")}</p>
+            <p className="m-0 text-caption text-ink-3">{t("改数据、发消息、改本体这类操作，Kumi 每次都先停下来问你。这一项不能关。")}</p>
+          </div>
+        </div>
+      </Section>
+      <div className="flex justify-end">
+        <Button onClick={onSave} disabled={!dirty || saving || over}>
+          {saving && <Spinner className="size-3.5" />}
+          {t("保存")}
+        </Button>
+      </div>
+    </div>
+  );
+}

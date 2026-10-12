@@ -3,17 +3,18 @@
  * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
  * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
  */
-export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations"] as const;
+/** agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签） */
+export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations", "agents"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
-// 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面）
-export const SETTINGS_TABS = ["models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
+// 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面；单一主助手效果图 10：Kumi 助手在最前）
+export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
 export type EvalTab = (typeof EVAL_TABS)[number];
 export type AppTab = (typeof APP_TABS)[number];
-/** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
-export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
+/** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致；scope「范围」是单一主助手批 3 的页签，先占位）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
+export const AGENT_TABS = ["basic", "scope", "capabilities", "advanced", "quality"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 /** 本体公共本体页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
 export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metrics", "actions", "objects"] as const;
@@ -22,8 +23,8 @@ export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
-/** 本体页打开就做的事（?open=）：bind 打开「绑定到 Agent」选择框，publish 打开发布，pending 滚到「待处理」 */
-export const ONTOLOGY_OPEN = ["bind", "publish", "pending"] as const;
+/** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
+export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
 
 export type Route =
@@ -31,8 +32,9 @@ export type Route =
   | { name: "chat"; sessionId: string }
   /** q：搜索词；kind：类型筛选（⌘K「查看全部」带过来） */
   | { name: "sessions"; q?: string; kind?: SessionPageKind }
-  | { name: "agents"; q?: string }
-  /** agentId = "new" 是新建页；tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05） */
+  /** Agent 编辑页。agentId = "new" 不是页面：打开 Kumi 新会话、预填「帮我新建一个 Agent，用来」（单一主助手设计 §4.5）；
+   * tab：打开这个页签；focus：首页「去选择模型」→ 「基本」页签并聚焦模型（走查 K-05）。
+   * Agent 列表不再是单独的页面：#/agents（含旧书签 #agents）解析成「连接与能力 → Agent」页签 */
   | { name: "agent"; agentId: string; tab?: AgentTab; focus?: "model" }
   /** id：打开页签里的某一项（系统集成详情）；q：搜索词（⌘K「查看全部」带过来） */
   /** back：从哪里来（站内地址，例如会话 #/c/xxx、模板对话框 #/ontology/core?start=1），集成抽屉里给「回到对话」 */
@@ -51,7 +53,7 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
@@ -93,8 +95,6 @@ export function toHash(r: Route): string {
       const qs = p.toString().replace(/\+/g, "%20");
       return qs ? `#/sessions?${qs}` : "#/sessions";
     }
-    case "agents":
-      return r.q ? `#/agents?q=${e(r.q)}` : "#/agents";
     case "agent":
       return `#/agents/${e(r.agentId)}${r.tab || r.focus ? `?${[r.tab && `tab=${r.tab}`, r.focus && `focus=${r.focus}`].filter(Boolean).join("&")}` : ""}`;
     case "connections":
@@ -144,7 +144,7 @@ export function fromLegacy(view: string, id = ""): Route {
     case "sessions":
       return id ? { name: "chat", sessionId: id } : HOME;
     case "agents":
-      return { name: "agents" };
+      return { name: "connections", tab: "agents" };
     case "agent":
       return { name: "agent", agentId: id || "new" };
     case "tools":
@@ -193,7 +193,7 @@ function parse(raw: string): Route {
     case "agents": {
       if (!seg[1]) {
         const q = new URLSearchParams(query).get("q") || "";
-        return q ? { name: "agents", q } : { name: "agents" };
+        return { name: "connections", tab: "agents", ...(q ? { q } : {}) };
       }
       const qs = new URLSearchParams(query);
       const tab = qs.get("tab") ?? undefined;

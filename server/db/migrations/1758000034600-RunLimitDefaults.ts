@@ -14,7 +14,7 @@ export class RunLimitDefaults1758000034600 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const P = (i: number) => (d === "postgres" ? `$${i}` : "?");
     const rows = (await q.query(`SELECT ${Q("id")}, ${Q("config")} FROM ${Q("asset_agents")}`)) as { id: string; config: string }[];

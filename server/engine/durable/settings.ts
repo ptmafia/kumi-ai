@@ -1,0 +1,70 @@
+// pi-durable 的 Harness 设置（迁移计划 §5.1 B2）。
+//
+// HarnessSettings 是 Harness 级的，pi-durable 每次解析都现读、不拷贝（getter 可用）。Kumi 一个会话一个 Harness（host.ts），
+// 所以这里的设置就是「这个会话的」：wiring 每次运行前按当前 Agent 写入 compaction / retry / stream，下一次解析立即生效，
+// 不用重开 Harness。
+//
+// Kumi 的缺省值（与 pi-durable 内置缺省不同的两项）：
+//   - progress 250ms：部分输出 / 工具输出每次提交是一条 session_commits 行，带 fencing 时 pg 下还要多一条 UPDATE；
+//     缺省 100ms 对远端库太密（计划 §5.1 风险）。
+//   - contextRetentionMs 2 分钟：空闲会话的上下文读缓存保留多久（缺省 10 分钟）。宿主一个进程开很多会话，留短一点省内存；
+//     2 分钟够接住「答完马上追问」。
+import type { CompactionPolicy, ConversationRetryPolicy, ConversationStreamOptions, HarnessSettings, ProgressPolicy } from "@earendil-works/pi-durable";
+
+export const KUMI_PROGRESS_POLICY: ProgressPolicy = { partialIntervalMs: 250, outputIntervalMs: 250 };
+export const KUMI_CONTEXT_RETENTION_MS = 120_000;
+
+/** 会话设置里 Kumi 会改的部分；不填的字段用上面的缺省或 pi-durable 内置缺省 */
+export type KumiSettingsState = {
+  compaction?: Partial<CompactionPolicy>;
+  retry?: Partial<ConversationRetryPolicy>;
+  stream?: ConversationStreamOptions;
+  progress?: Partial<ProgressPolicy>;
+  contextRetentionMs?: number;
+};
+
+/** 按 source() 现读的 HarnessSettings（全部是 getter，同步） */
+export function kumiHarnessSettings(source: () => KumiSettingsState = () => ({})): HarnessSettings {
+  return {
+    get compaction() {
+      return source().compaction;
+    },
+    get retry() {
+      return source().retry;
+    },
+    get stream() {
+      return source().stream;
+    },
+    get progress() {
+      return { ...KUMI_PROGRESS_POLICY, ...source().progress };
+    },
+    get contextRetentionMs() {
+      return source().contextRetentionMs ?? KUMI_CONTEXT_RETENTION_MS;
+    },
+  };
+}
+
+/** 一个会话的可变设置：settings 交给 Harness.open，之后 set 的改动在下一次解析时生效 */
+export class SessionSettings {
+  private state: KumiSettingsState;
+  readonly settings: HarnessSettings;
+
+  constructor(initial: KumiSettingsState = {}) {
+    this.state = { ...initial };
+    this.settings = kumiHarnessSettings(() => this.state);
+  }
+
+  /** 合并改动：给出的字段整体替换，undefined 的字段清掉（回到缺省） */
+  set(patch: KumiSettingsState): void {
+    const next: KumiSettingsState = { ...this.state };
+    for (const [k, v] of Object.entries(patch) as [keyof KumiSettingsState, unknown][]) {
+      if (v === undefined) delete next[k];
+      else (next as Record<string, unknown>)[k] = v;
+    }
+    this.state = next;
+  }
+
+  get current(): Readonly<KumiSettingsState> {
+    return this.state;
+  }
+}

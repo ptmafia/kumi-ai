@@ -1,0 +1,628 @@
+// pi-durable 的 Harness 宿主（迁移计划 docs/superpowers/plans/2026-10-13-pi-durable-migration.md §5.1 B2）。
+// 本批只提供宿主，不接 wiring、不改现有运行路径；运行批从这里接（交接见文件尾的「给运行批」）。
+//
+// 一个 Kumi 会话 = 一个 durable Storage = 一个 Harness（计划 §0 第 5 条）。宿主按会话打开 / 复用 / 关闭它们：
+//   - 所有权：先 acquireSession（ownership.ts）拿到租约，再以租约为 fence 打开 DurableDbStorage。别人的租约还有效就拿不到
+//     （SessionBusyError），保证同一会话同一时刻只有一个实例在跑。
+//   - 失去所有权：心跳续租发现被接管（onLost），或任何一次提交被 fencing 拒绝（SessionFencedError，从存储的 commit 上
+//     截获，也看 onReport），就关闭这个会话的 Harness——它的内存态已经落后，不能再写。
+//   - 复用：同一会话的 open 返回同一个已开着的宿主会话；并发 open 合成一次。超过 maxOpen 时按最近使用顺序关掉空闲的；
+//     closeIdle 关掉空闲超过 idleMs 的（有运行、有排队的不关）。重开时 harness.resume() 接着跑没跑完的（恢复）。
+//   - 按需加载的工具只在本次运行有效：运行结束（run_end）、等待结束时会话空闲就 configure 回 initialTools（B4 的
+//     initialToolSelection）；工具集没变就不写。运行中途排上的 followUp 会接着用已加载的工具，到它结束再复位。
+//   - 事件：每个会话一条 watchEvents 流，经 B5 的映射器转成 Kumi 运行事件交给 onEvents（带运行号）；运行号按 run_start
+//     的 inputs 找 submit 时登记的。出处文档 kumi.sources 不在这条流里（B5 D-3），另 watchDoc，变化时发 sources_used。
+//     插话正文（B5 D-5）在 submit 时登记；映射一批事件前先等在途的 submit 落定，正文与运行号一定先于事件到位。
+import { Harness, createRegistry, watchEvents } from "@earendil-works/pi-durable";
+import type {
+  AgentChange,
+  AgentEvent,
+  AgentEventStream,
+  Conversation,
+  DocumentWatch,
+  Extension,
+  SettledSubmissionRecord,
+  Submission,
+  SubmissionId,
+  ToolRegistration,
+} from "@earendil-works/pi-durable";
+import type { Models } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { repo } from "../../db/data-source.ts";
+import { SessionMeta } from "../../db/entities.ts";
+import type { Redactor } from "../../redact.ts";
+import type { SourceRef } from "../../../shared/sources.ts";
+import { acquireSession, releaseSession, takeoverSession, type LeaseOptions, type SessionLease } from "./ownership.ts";
+import { DurableDbStorage, SessionFencedError, type DurableStoreAddress } from "./storage.ts";
+import { createDurableEventMapper, sourcesUsedEvent, type DurableEventMapper, type KumiRunEvent } from "./events-map.ts";
+import { KumiSourcesDoc, submitKumiTurn, type TurnInput, type TurnPrelude } from "./extensions.ts";
+import { SessionSettings, type KumiSettingsState } from "./settings.ts";
+
+const cc = BACKGROUND_CONTEXT;
+const warn = (what: string, e: unknown) => console.warn(`[durable-host] ${what}：` + (e instanceof Error ? e.message : String(e)));
+
+/** 打开一个会话要的东西（运行批由工作空间 Models（B3）与 compileTools → kumiExtensions（B4）组装） */
+export type SessionSetup = {
+  models: Models;
+  /** 装进这个会话注册表的扩展，按安装顺序 */
+  extensions: Extension[];
+  /** 每次运行开始时可用的工具（initialToolSelection）；不给 = 不限定、也不复位 */
+  initialTools?: readonly ToolRegistration[];
+  /** 新建会话时的 Agent（model、instructions、thinkingLevel…）；已有会话不改 */
+  agent?: Omit<AgentChange, "tools">;
+  /** 初始的会话设置（compaction / retry / stream…），之后经 session.settings.set 改 */
+  settings?: KumiSettingsState;
+};
+
+export type HostCloseReason = "closed" | "idle" | "evicted" | "lost";
+
+/** 映射出的事件与它所属的运行 */
+export type HostRunEvents = { sessionId: string; runId: string; events: KumiRunEvent[] };
+export type HostRunBoundary = { sessionId: string; runId: string; type: "run_start" | "run_end"; inputs: readonly SubmissionId[] };
+
+export type DurableHostOptions = {
+  setup: (address: DurableStoreAddress) => SessionSetup | Promise<SessionSetup>;
+  /** 取所有权的选项（instance / leaseMs / onLost）；缺省 instance.ts 的 sessionLeaseOptions（本进程 INSTANCE_ID） */
+  lease?: (onLost: (lease: SessionLease) => void) => LeaseOptions;
+  /** 同时开着的会话上限（超出时关最久没用的空闲会话），缺省 200 */
+  maxOpen?: number;
+  /** 空闲多久由 closeIdle 关掉，缺省 10 分钟 */
+  idleMs?: number;
+  /** 映射出的运行事件（按到达顺序串行调用；抛错只记日志） */
+  onEvents?: (batch: HostRunEvents) => void | Promise<void>;
+  /** 运行开始 / 结束（wiring 据此发 run_started / run_finished）；run_end 在本运行的事件都交出之后 */
+  onRunBoundary?: (boundary: HostRunBoundary) => void | Promise<void>;
+  /** 会话被关闭（含失去所有权） */
+  onClosed?: (sessionId: string, reason: HostCloseReason) => void;
+  /** 扩展钩子的失败（pi-durable 吞掉的） */
+  onReport?: (sessionId: string, error: unknown) => void;
+  /** 不是本进程 submit 的输入（重开后 resume 的）的运行号，运行批按 runs 表查；不给则沿用上一个运行号 */
+  resolveRunId?: (sessionId: string, submissionId: SubmissionId) => string | undefined | Promise<string | undefined>;
+  labelFor?: (toolName: string) => string;
+  redact?: Redactor;
+  now?: () => number;
+};
+
+export type OpenOptions = {
+  /** 会话不存在时新建（写 session_meta），缺省 true */
+  create?: boolean;
+  /** 不论现任租约是否到期都强行接管（运维 / 明确的「接管」操作） */
+  takeover?: boolean;
+};
+
+/** 别的实例持有这个会话、租约仍有效 */
+export class SessionBusyError extends Error {
+  readonly code = "session_busy";
+  constructor(
+    readonly sessionId: string,
+    readonly heldBy: { ownerInstance: string; epoch: number; leaseUntil: number },
+  ) {
+    super(`会话 ${sessionId} 正由另一个服务实例处理，请稍后再试`);
+    this.name = "SessionBusyError";
+  }
+}
+
+/** 会话已被关闭（含被接管）后还在用它 */
+export class SessionClosedError extends Error {
+  readonly code = "session_closed";
+  constructor(
+    readonly sessionId: string,
+    readonly reason: HostCloseReason,
+  ) {
+    super(reason === "lost" ? `会话 ${sessionId} 已由另一个服务实例接管` : `会话 ${sessionId} 已关闭`);
+    this.name = "SessionClosedError";
+  }
+}
+
+/** 一次提交（一条用户消息）：wait 等它落定，abort 撤回排队中的 / 中止已开始的 */
+export interface HostedSubmission {
+  readonly id: SubmissionId;
+  readonly runId: string;
+  /** 等提交落定；会话空闲时顺带把按需加载的工具复位后再返回 */
+  wait(context?: Context): Promise<SettledSubmissionRecord>;
+  /** 还在排队 → 撤回（"aborted"）；已进入运行 → 中止这次运行（"run_aborted"）；已落定 → "settled" */
+  abort(context?: Context): Promise<"aborted" | "run_aborted" | "settled">;
+}
+
+const isFenced = (e: unknown): e is SessionFencedError =>
+  e instanceof SessionFencedError || (!!e && typeof e === "object" && (e as { code?: unknown }).code === "session_fenced");
+
+const inputText = (content: TurnInput["content"]) =>
+  typeof content === "string" ? content : content.map((b) => (b.type === "text" ? b.text : "")).join("\n");
+
+const sameNames = (a: readonly { name: string }[], b: readonly { name: string }[]) =>
+  a.length === b.length && a.every((t, i) => t.name === b[i].name);
+
+export class HostedSession {
+  readonly sessionId: string;
+  readonly settings: SessionSettings;
+  private closedReason: HostCloseReason | null = null;
+  private closing: Promise<void> | null = null;
+  lastUsedAt: number;
+
+  private stream: AgentEventStream | null = null;
+  private sourcesWatch: DocumentWatch<{ items: SourceRef[] }> | null = null;
+  private mapper: DurableEventMapper | null = null;
+  private currentRunId = "";
+  private mappingRunId: string | null = null;
+  private readonly runIds = new Map<SubmissionId, string>();
+  private readonly texts = new Map<SubmissionId, string>();
+  private readonly inflight = new Set<Promise<unknown>>();
+  /** 工具复位串行执行；wait 等它 */
+  private resetChain: Promise<void> = Promise.resolve();
+
+  /** @internal 由 DurableHost.open 构造 */
+  constructor(
+    private readonly host: DurableHost,
+    readonly address: DurableStoreAddress,
+    readonly lease: SessionLease,
+    readonly harness: Harness,
+    readonly root: Conversation,
+    readonly storage: DurableDbStorage,
+    private readonly setup: SessionSetup,
+    settings: SessionSettings,
+  ) {
+    this.sessionId = address.sessionId;
+    this.settings = settings;
+    this.lastUsedAt = host.now();
+  }
+
+  get closed(): HostCloseReason | null {
+    return this.closedReason;
+  }
+
+  /** @internal 接上事件流与出处文档 */
+  async attach(): Promise<void> {
+    const o = this.host.options;
+    this.mapper = createDurableEventMapper({
+      runId: () => this.mappingRunId ?? this.currentRunId,
+      labelFor: o.labelFor,
+      redact: o.redact,
+      queuedText: (id) => this.texts.get(id),
+    });
+    const stream = await watchEvents(this.harness, this.root.id, cc);
+    this.stream = stream;
+    this.mapper.attach(stream.snapshot);
+    const running = stream.snapshot.run?.inputs;
+    if (running?.length) {
+      // 重开时有没跑完的运行（resume 会接着跑）：它的运行号
+      await this.resolveMissing([{ type: "run_start", inputs: running }]);
+      this.currentRunId = this.runIds.get(running[0]) ?? "";
+    }
+    stream.start((events) => this.onEvents(events));
+
+    // 出处文档：确保存在（不存在时 watchDoc 返回 undefined），以当前值为基线，之后有内容的变化发 sources_used
+    await this.root.commit(async (tx) => void (await tx.doc(KumiSourcesDoc, this.root.id)), cc);
+    const watch = await this.harness.watchDoc(KumiSourcesDoc, this.root.id, cc);
+    if (watch) {
+      this.sourcesWatch = watch;
+      let last = JSON.stringify(watch.value?.items ?? []);
+      watch.start(async (value) => {
+        const items = (value?.items ?? []) as SourceRef[];
+        const key = JSON.stringify(items);
+        if (key === last) return;
+        last = key;
+        if (items.length) await this.deliver([sourcesUsedEvent(items)]);
+      });
+    }
+  }
+
+  private async deliver(events: KumiRunEvent[], runId = this.currentRunId): Promise<void> {
+    if (!events.length || !this.host.options.onEvents) return;
+    try {
+      await this.host.options.onEvents({ sessionId: this.sessionId, runId, events });
+    } catch (e) {
+      warn("onEvents 出错", e);
+    }
+  }
+
+  private async boundary(type: HostRunBoundary["type"], inputs: readonly SubmissionId[]): Promise<void> {
+    if (!this.host.options.onRunBoundary) return;
+    try {
+      await this.host.options.onRunBoundary({ sessionId: this.sessionId, runId: this.currentRunId, type, inputs });
+    } catch (e) {
+      warn("onRunBoundary 出错", e);
+    }
+  }
+
+  /** 等在途的 submit 落定（运行号、插话正文登记完） */
+  private async settleInflight(): Promise<void> {
+    while (this.inflight.size) await Promise.allSettled([...this.inflight]);
+  }
+
+  /** 不是本进程 submit 的输入（重开后 resume 接着跑的）：向 resolveRunId 要运行号 */
+  private async resolveMissing(events: readonly AgentEvent[]): Promise<void> {
+    const resolve = this.host.options.resolveRunId;
+    if (!resolve) return;
+    const ids = new Set<SubmissionId>();
+    for (const e of events) {
+      if (e.type === "run_start") e.inputs.forEach((id) => ids.add(id));
+      if (e.type === "submission" && e.record.type === "input") ids.add(e.record.id);
+    }
+    for (const id of ids) {
+      if (this.runIds.has(id)) continue;
+      try {
+        const runId = await resolve(this.sessionId, id);
+        if (runId) this.runIds.set(id, runId);
+      } catch (e) {
+        warn("查运行号失败", e);
+      }
+    }
+  }
+
+  private needsLookup(e: AgentEvent): boolean {
+    if (e.type === "run_start") return e.inputs.some((id) => !this.runIds.has(id));
+    if (e.type === "submission") return e.record.type === "input" && !this.runIds.has(e.record.id);
+    if (e.type === "inbox_update") return e.items.some((q) => !this.texts.has(q.id));
+    if (e.type === "snapshot") return e.inbox.some((q) => !this.texts.has(q.id));
+    return false;
+  }
+
+  /**
+   * 一批事件逐个映射，按发生时的运行号归属（一批里可能跨运行边界）。
+   * 用户消息按放置它的提交（同批的 submission placed，record.entry = 条目号）归到那次提交的运行号：开启新运行的输入
+   * 条目排在上一次的 run_end / 这一次的 run_start 前面（followUp 甚至排在上一次运行的最后一个 turn_end 前面），
+   * 这些事件先压住，等那次运行的 run_start 边界发出之后再交出；同批里没有 run_start（steer 并进当前运行）就在批末交出。
+   */
+  private async onEvents(events: readonly AgentEvent[]): Promise<void> {
+    const mapper = this.mapper!;
+    if (events.some((e) => this.needsLookup(e))) {
+      await this.settleInflight();
+      await this.resolveMissing(events);
+    }
+    const placedBy = new Map<unknown, SubmissionId>();
+    for (const e of events) if (e.type === "submission" && e.record.type === "input" && e.record.entry !== undefined) placedBy.set(e.record.entry, e.record.id);
+    const held = new Map<string, KumiRunEvent[]>();
+    let pending: KumiRunEvent[] = [];
+    const flush = async () => {
+      const out = pending;
+      pending = [];
+      await this.deliver(out);
+    };
+    for (const e of events) {
+      if (e.type === "run_start") {
+        await flush();
+        this.currentRunId = this.runIds.get(e.inputs[0]) ?? this.currentRunId;
+        await this.boundary("run_start", e.inputs);
+        const early = held.get(this.currentRunId);
+        held.delete(this.currentRunId);
+        if (early) pending.push(...early);
+      }
+      const owner = e.type === "message_end" && e.entry.kind === "pi.user" ? placedBy.get(e.entry.id) : undefined;
+      const ownerRun = owner !== undefined ? this.runIds.get(owner) : undefined;
+      this.mappingRunId = ownerRun ?? null; // message_saved.runId 也按归属的运行号
+      const out = mapper.map([e]);
+      this.mappingRunId = null;
+      if (ownerRun !== undefined && ownerRun !== this.currentRunId) held.set(ownerRun, [...(held.get(ownerRun) ?? []), ...out]);
+      else pending.push(...out);
+      if (e.type === "run_end") {
+        pending.push(...mapper.flush());
+        await flush();
+        await this.boundary("run_end", e.inputs);
+        void this.resetTools();
+      }
+      if (e.type === "snapshot" && !e.run) void this.resetTools(); // 溢出时 run_end 可能被快照替换
+    }
+    await flush();
+    for (const [runId, out] of held) await this.deliver(out, runId);
+  }
+
+  /** 会话没有在跑、没有排队的输入时，把工具集复位到 initialTools（按需加载只在本次运行有效）；串行、没变就不写 */
+  resetTools(): Promise<void> {
+    const initial = this.setup.initialTools;
+    if (!initial) return this.resetChain;
+    const run = async () => {
+      if (this.closedReason) return;
+      try {
+        if (await this.busy(false)) return;
+        const agent = await this.root.agent(cc);
+        if (sameNames(agent.tools, initial)) return;
+        await this.root.configure({ tools: [...initial] }, cc);
+      } catch (e) {
+        if (isFenced(e)) void this.host.lost(this, e);
+        else if (!this.closedReason) warn("按需工具复位失败", e);
+      }
+    };
+    this.resetChain = this.resetChain.then(run);
+    return this.resetChain;
+  }
+
+  /** 有没有活：anyTask = false 时只看本会话的输入（排队 / 运行中），否则任何任务、任何未落定的提交都算 */
+  async busy(anyTask = true): Promise<boolean> {
+    const ins = await this.harness.inspect(cc);
+    if (anyTask) return ins.tasks.length > 0 || ins.submissions.length > 0;
+    return ins.submissions.some((s) => s.conversationId === this.root.id && s.type === "input");
+  }
+
+  private assertOpen(): void {
+    if (this.closedReason) throw new SessionClosedError(this.sessionId, this.closedReason);
+  }
+
+  /**
+   * 提交一条用户消息（B4 submitKumiTurn：隐藏提示 → 输入）。runId 是 wiring 为这条消息建的运行号：
+   * 映射出的事件按 run_start.inputs 找到它。空闲时先把工具复位，保证这次运行从初始工具集开始。
+   */
+  async submit(input: TurnInput & { runId: string }, prelude: TurnPrelude = {}, context: Context = cc): Promise<HostedSubmission> {
+    this.assertOpen();
+    this.lastUsedAt = this.host.now();
+    await this.resetTools();
+    const text = inputText(input.content);
+    const { runId, ...turn } = input;
+    const p = submitKumiTurn(this.root, turn, prelude, context).then((sub) => {
+      this.runIds.set(sub.id, runId);
+      this.texts.set(sub.id, text);
+      return sub;
+    });
+    this.inflight.add(p);
+    try {
+      return this.wrap(await p, runId);
+    } catch (e) {
+      if (isFenced(e)) await this.host.lost(this, e);
+      throw e;
+    } finally {
+      this.inflight.delete(p);
+    }
+  }
+
+  /** 重新拿到一个提交（例如重开后）；给 runId 时顺带登记，缺省取已登记的 */
+  async submission(id: SubmissionId, runId?: string, context: Context = cc): Promise<HostedSubmission | undefined> {
+    this.assertOpen();
+    if (runId) this.runIds.set(id, runId);
+    const sub = await this.harness.submission(id, context);
+    return sub && this.wrap(sub, this.runIds.get(id) ?? "");
+  }
+
+  private wrap(sub: Submission, runId: string): HostedSubmission {
+    return {
+      id: sub.id,
+      runId,
+      wait: async (context = cc) => {
+        const rec = await sub.wait(context);
+        this.lastUsedAt = this.host.now();
+        await this.resetTools();
+        return rec;
+      },
+      abort: async (context = cc) => {
+        this.assertOpen();
+        const r = await sub.abort(context);
+        if (r !== "already_placed") return r;
+        await this.root.abort(context);
+        return "run_aborted";
+      },
+    };
+  }
+
+  /** 中止这个会话正在跑的运行、撤回排队的输入（子 Agent 一并中止） */
+  async abort(context: Context = cc): Promise<void> {
+    this.assertOpen();
+    await this.root.abort(context);
+  }
+
+  /** @internal 关闭：停事件流、关 Harness（等在途提交）、没丢所有权就释放租约 */
+  shutdown(reason: HostCloseReason): Promise<void> {
+    if (this.closing) return this.closing;
+    this.closedReason = reason;
+    this.closing = (async () => {
+      try {
+        await this.stream?.stop();
+        await this.sourcesWatch?.stop();
+      } catch (e) {
+        warn("停事件流失败", e);
+      }
+      try {
+        await this.harness.close(cc);
+      } catch (e) {
+        if (!isFenced(e)) warn("关闭 Harness 失败", e);
+      }
+      if (reason !== "lost")
+        await releaseSession(this.lease).catch((e) => warn("释放会话所有权失败", e));
+    })();
+    return this.closing;
+  }
+}
+
+export class DurableHost {
+  readonly options: DurableHostOptions;
+  /** 开着的会话，按最近使用排序（Map 插入序，用一次挪到最后） */
+  private readonly sessions = new Map<string, HostedSession>();
+  private readonly opening = new Map<string, Promise<HostedSession>>();
+  private sweeper: ReturnType<typeof setInterval> | null = null;
+
+  constructor(options: DurableHostOptions) {
+    this.options = options;
+  }
+
+  now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  get size(): number {
+    return this.sessions.size;
+  }
+
+  /** 已开着的会话（不打开） */
+  get(sessionId: string): HostedSession | undefined {
+    return this.sessions.get(sessionId);
+  }
+
+  /** 打开（或复用已开着的）会话：取所有权 → 带 fence 打开存储 → Harness → resume → 接事件流 */
+  async open(address: DurableStoreAddress, options: OpenOptions = {}): Promise<HostedSession> {
+    const existing = this.sessions.get(address.sessionId);
+    if (existing && !existing.closed) {
+      this.touch(existing);
+      return existing;
+    }
+    const inFlight = this.opening.get(address.sessionId);
+    if (inFlight) return inFlight;
+    const p = this.doOpen(address, options).finally(() => this.opening.delete(address.sessionId));
+    this.opening.set(address.sessionId, p);
+    return p;
+  }
+
+  private touch(s: HostedSession): void {
+    s.lastUsedAt = this.now();
+    this.sessions.delete(s.sessionId);
+    this.sessions.set(s.sessionId, s);
+  }
+
+  private async leaseOptions(onLost: (lease: SessionLease) => void): Promise<LeaseOptions> {
+    if (this.options.lease) return this.options.lease(onLost);
+    const { sessionLeaseOptions } = await import("../instance.ts");
+    return sessionLeaseOptions(onLost);
+  }
+
+  private async doOpen(address: DurableStoreAddress, options: OpenOptions): Promise<HostedSession> {
+    const { sessionId } = address;
+    let session: HostedSession | null = null;
+    const onLost = (lease: SessionLease) => {
+      if (session && session.lease.epoch === lease.epoch) void this.lost(session, null);
+    };
+    const leaseOpts = await this.leaseOptions(onLost);
+    let lease: SessionLease;
+    if (options.takeover) lease = (await takeoverSession(sessionId, leaseOpts)).lease;
+    else {
+      const r = await acquireSession(sessionId, leaseOpts);
+      if (!r.ok) throw new SessionBusyError(sessionId, r.heldBy);
+      lease = r.lease;
+    }
+    let harness: Harness | null = null;
+    try {
+      const setup = await this.options.setup(address);
+      const exists = await repo(SessionMeta).exists({ where: { sessionId, workspaceId: address.workspaceId } });
+      if (!exists && options.create === false) throw new Error(`会话 ${sessionId} 不存在`);
+      const fence = { ownerInstance: lease.ownerInstance, epoch: lease.epoch };
+      const storage = exists ? await DurableDbStorage.open(address, { fence }) : await DurableDbStorage.create(address, { fence });
+      const registry = createRegistry();
+      for (const ext of setup.extensions) registry.install(ext);
+      const settings = new SessionSettings(setup.settings);
+      harness = await Harness.open(
+        this.watchFencing(storage, () => session),
+        {
+          models: setup.models,
+          registry,
+          settings: settings.settings,
+          onReport: (e: unknown) => {
+            if (isFenced(e)) {
+              if (session) void this.lost(session, e);
+              return;
+            }
+            try {
+              this.options.onReport?.(sessionId, e);
+            } catch {
+              /* onReport 不许抛 */
+            }
+          },
+        },
+        cc,
+      );
+      const root = await harness.root(cc, {
+        agent: { ...(setup.agent ?? {}), ...(setup.initialTools ? { tools: [...setup.initialTools] } : {}) },
+      });
+      session = new HostedSession(this, address, lease, harness, root, storage, setup, settings);
+      await session.attach();
+      harness.resume();
+      this.sessions.set(sessionId, session);
+      void session.resetTools();
+      await this.evict();
+      return session;
+    } catch (e) {
+      if (session) await session.shutdown("closed");
+      else {
+        if (harness) await harness.close(cc).catch(() => undefined);
+        await releaseSession(lease).catch(() => undefined);
+      }
+      throw e;
+    }
+  }
+
+  /** 截获存储提交上的 fencing 拒绝：会话已被接管，关掉它 */
+  private watchFencing(storage: DurableDbStorage, current: () => HostedSession | null): DurableDbStorage {
+    return new Proxy(storage, {
+      get: (target, prop) => {
+        const v = Reflect.get(target, prop, target);
+        if (prop === "commit")
+          return (...args: Parameters<DurableDbStorage["commit"]>) =>
+            target.commit(...args).catch((e: unknown) => {
+              const s = current();
+              if (isFenced(e) && s) void this.lost(s, e);
+              throw e;
+            });
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+  }
+
+  /** @internal 失去所有权：关掉 */
+  async lost(session: HostedSession, _error: SessionFencedError | null): Promise<void> {
+    await this.closeSession(session, "lost");
+  }
+
+  private async closeSession(session: HostedSession, reason: HostCloseReason): Promise<void> {
+    if (this.sessions.get(session.sessionId) === session) this.sessions.delete(session.sessionId);
+    const first = !session.closed;
+    await session.shutdown(reason);
+    if (first) {
+      try {
+        this.options.onClosed?.(session.sessionId, reason);
+      } catch (e) {
+        warn("onClosed 出错", e);
+      }
+    }
+  }
+
+  /** 关闭一个会话（释放所有权） */
+  async close(sessionId: string): Promise<void> {
+    const s = this.sessions.get(sessionId);
+    if (s) await this.closeSession(s, "closed");
+  }
+
+  /** 超过 maxOpen 时，从最久没用的开始关空闲会话 */
+  private async evict(): Promise<void> {
+    const max = this.options.maxOpen ?? 200;
+    if (this.sessions.size <= max) return;
+    for (const s of [...this.sessions.values()]) {
+      if (this.sessions.size <= max) break;
+      if (await s.busy().catch(() => true)) continue;
+      await this.closeSession(s, "evicted");
+    }
+  }
+
+  /** 关掉空闲超过 idleMs 的会话（有运行 / 排队的不关）；返回关掉的个数 */
+  async closeIdle(): Promise<number> {
+    const idleMs = this.options.idleMs ?? 10 * 60_000;
+    const cutoff = this.now() - idleMs;
+    let n = 0;
+    for (const s of [...this.sessions.values()]) {
+      if (s.lastUsedAt > cutoff) continue;
+      if (await s.busy().catch(() => true)) continue;
+      await this.closeSession(s, "idle");
+      n++;
+    }
+    return n;
+  }
+
+  /** 定时 closeIdle（不阻止进程退出） */
+  startSweeper(intervalMs = 60_000): void {
+    if (this.sweeper) return;
+    this.sweeper = setInterval(() => void this.closeIdle().catch((e) => warn("空闲回收失败", e)), intervalMs);
+    this.sweeper.unref?.();
+  }
+
+  /** 停止定时回收并关闭全部会话（进程退出时） */
+  async closeAll(): Promise<void> {
+    if (this.sweeper) clearInterval(this.sweeper);
+    this.sweeper = null;
+    await Promise.all([...this.sessions.values()].map((s) => this.closeSession(s, "closed")));
+  }
+}
+
+// ───────────────────────── 给运行批 ─────────────────────────
+// const host = new DurableHost({ setup: (addr) => ({ models: workspaceModels(addr.workspaceId), extensions, initialTools, agent }),
+//                                onEvents: ({ runId, events }) => 写 events 表（toEventRows）+ SSE,
+//                                onRunBoundary: ({ type, runId }) => run_started / run_finished });
+// const s = await host.open({ workspaceId, sessionId });            // SessionBusyError = 别的实例在跑
+// s.settings.set({ compaction: compactionForRun(...) });             // 每次运行前按 Agent
+// const sub = await s.submit({ content, runId, whenBusy }, prelude);  // steer 并进当前运行：runId 传当前运行号
+// 重开后 resume 的运行：resolveRunId(sessionId, submissionId) 按 runs 表给运行号；s.submission(id, runId) 重新拿到提交
+// await sub.wait();  await sub.abort();  await s.abort();

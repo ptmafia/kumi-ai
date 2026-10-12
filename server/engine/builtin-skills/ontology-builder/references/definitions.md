@@ -15,7 +15,7 @@
 - `time`：按哪个日期属性切「上个月」；不写时用类型的时间属性。
 - `filter`（可选）：只算一部分，例如排除测试单 `"!(influencer_name in ['路人甲', '小白测试号'])"`、只算获得记录 `"kind == '获得'"`。**排除哪些、分母算哪些记录是业务决定，先用选择题问用户**，不要自己定。filter 只能用这个类型的属性；写了不存在的属性、把关系名当属性（`member_po != null`）会报错。
 - **排除对不上名单的记录**（流水里的会员号在会员表里找不到）：写成按关系筛 `"exists(link.<关系名>)"`（只算关联到了会员的记录），只看对不上的写 `"!exists(link.<关系名>)"`。**不要把现在对不上的编号写死**成 `!(member_no in ['M3050', 'M0999'])`——以后新来的对不上的记录不会被排除，会被退回。
-- 按人数算用 `count_distinct`（同一类型上按人去重）：`{ "on": "member_points.points_record", "agg": "count_distinct", "property": "member_no", "title": "会员人数" }`，算的是「有记录的人数」。
+- 按人数算用 `count_distinct`（同一类型上按人去重）：`{ "on": "member_points.points_record", "agg": "count_distinct", "property": "member_no", "title": "会员人数" }`，算的是「有记录的人数」。只算有某种记录的人（「有订单的会员」）要加上同样的 `filter`（`"order_amount > 0"`），否则只有兑换记录、没下单的人也会算进分母。
 - **分母是另一个类型的数**（「订单金额 ÷ 该等级在会员表里的全部人数」）：两个类型之间有关系（积分流水 → 会员）就能算——分子 `{ "on": "member_points.points_record", "agg": "sum", "property": "order_amount" }`，分母 `{ "on": "member_points.member", "agg": "count" }`，维度写两边都对得齐的 `member_points.member.level`。分母一侧的度量不写 `time` 时不按期间切（是「现在有多少」）。两个类型之间没有关系时算不出来，这个选项不能推荐。
 - 只能写上面这些字段（外加 `description`）；不认识的字段会被退回。
 

@@ -7,6 +7,8 @@
  */
 import { workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
+import { creatorOffReason } from "@/app/kumiCreators";
+import { toast } from "sonner";
 import { saveDraft } from "@/features/conversation/drafts";
 import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -26,6 +28,9 @@ function land(text: string, build: BuildRequest | null): void {
 
 /** 打开 Kumi 的搭建：kind = ontology（本体，target.layer = scenario 时是场景本体）/ app / integration */
 export function openKumiBuild(kind: SessionBuildKind, o: { prefill?: string; target?: BuildTarget } = {}): void {
+  // 「权限与执行」里关掉的创建能力：只提示，不跳转（入口按钮本该已置灰）
+  const off = creatorOffReason(kind);
+  if (off) return void toast.info(off);
   land(o.prefill ?? "", { kind, ...(o.target ? { target: o.target } : {}) });
 }
 

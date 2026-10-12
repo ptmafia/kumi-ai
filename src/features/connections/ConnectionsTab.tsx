@@ -1,4 +1,5 @@
 import { createElement, useEffect, useRef, useState } from "react";
+import { creatorOffReason } from "@/app/kumiCreators";
 import { Plus, Sparkles } from "lucide-react";
 import { openKumiBuild } from "@/features/home/openKumi";
 import { KIND_ICON } from "@/features/assets/assetIcon";
@@ -120,7 +121,7 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
           <Plus />
           {t("手动添加")}
         </Button>
-        <Button onClick={() => openKumiBuild("mcp")} data-mcp-connect>
+        <Button disabled={!!creatorOffReason("mcp")} title={creatorOffReason("mcp")} onClick={() => openKumiBuild("mcp")} data-mcp-connect>
           <Sparkles />
           {t("接入 MCP")}
         </Button>

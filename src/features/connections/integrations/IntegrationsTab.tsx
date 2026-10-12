@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { creatorOffReason } from "@/app/kumiCreators";
 import { ArrowLeftRight, Cable } from "lucide-react";
 import { toast } from "sonner";
 import { del } from "@/api";
@@ -77,7 +78,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   const target = deleting ?? shownDelete.current;
 
   const add = editor ? (
-    <Button onClick={() => buildIntegration()} data-integration-connect-data>
+    <Button disabled={!!creatorOffReason("integration")} title={creatorOffReason("integration")} onClick={() => buildIntegration()} data-integration-connect-data>
       <ArrowLeftRight />
       {t("接入数据")}
     </Button>

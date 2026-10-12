@@ -62,10 +62,9 @@ test("buildIntentNote：首页输入框上方那一行——动作 · 说明（�
   assert.equal(buildIntentNote({ kind: "integration", target: { id: "i1", name: "Shopify" }, at: NOW }), "完善集成「Shopify」 · 告诉 Kumi 你要改什么，它会一步步问你");
 });
 
-test("还没配文案的搭建类型（以后加的 mcp / skill 等）：照样记下意图，说明行用通用文案，不预填", () => {
-  const kind = "mcp" as never;
-  assert.equal(buildIntentNote({ kind, at: NOW }), "搭建 · 告诉 Kumi 你要做什么，它会一步步问你");
-  const l = kumiLanding("w", "", { kind }, NOW);
-  assert.equal(l.draft, null);
-  assert.deepEqual(l.intent, { kind, at: NOW });
+test("接入 MCP / 创建技能：有自己的预填与说明行", () => {
+  assert.equal(buildIntentNote({ kind: "mcp", at: NOW }), "接入 MCP · 告诉 Kumi 你要接哪个 MCP 服务，它会一步步问你");
+  const l = kumiLanding("w", "", { kind: "skill" }, NOW);
+  assert.deepEqual(l.draft, { key: "kumi-draft:w:home", text: "帮我把这套做法写成技能：" });
+  assert.deepEqual(l.intent, { kind: "skill", at: NOW });
 });

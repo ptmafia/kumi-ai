@@ -62,7 +62,7 @@ test("口径的结构化展示：比率写分子、分母（聚合、作用的�
   );
   const orders = metricMeasures(core, null, metric("orders"));
   assert.equal(orders.length, 1);
-  assert.equal(orders[0].role, "度量");
+  assert.equal(orders[0].role, "计算方式");
   assert.equal(orders[0].filter, "is_test == false");
   assert.equal(orders[0].agg, "计数");
 });

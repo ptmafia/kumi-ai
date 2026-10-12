@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import type { ChangeOp, OntologyDef } from "../../../shared/ontology/types.ts";
 import { changeSummary, groupChanges } from "./model";
 import { MarkPill } from "./parts";
@@ -28,7 +29,7 @@ export function DraftDiff({ changes, def, before, core = null, emptyText, hideSu
             </h3>
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {shown.map((x) => (
-                <li key={x.id} data-mark={x.mark} className="flex min-w-0 items-center gap-2 text-ui text-ink">
+                <li key={x.id} data-mark={x.mark} data-diff-under={x.under || undefined} className={cn("flex min-w-0 items-center gap-2 text-ui text-ink", x.under && "pl-6 text-ink-2")}>
                   <MarkPill mark={x.mark} />
                   <span data-user-content className="min-w-0 truncate" title={x.label}>
                     {x.label}

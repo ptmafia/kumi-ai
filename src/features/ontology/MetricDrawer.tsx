@@ -215,7 +215,7 @@ export function MetricDrawer({
                 const ms = measureOf(def, core, r.name);
                 return (
                   <li key={r.role + r.name}>
-                    {ms ? <Say p={{ source: msg("{title}：{how}"), params: { title: r.title, how: measureSentence(ms, def, core) } }} /> : <span className="text-err-fg">{t("引用的度量不存在")}</span>}
+                    {ms ? <Say p={{ source: msg("{title}：{how}"), params: { title: r.title, how: measureSentence(ms, def, core) } }} /> : <span className="text-err-fg">{t("找不到这个指标用的计算方式")}</span>}
                   </li>
                 );
               })}

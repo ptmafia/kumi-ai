@@ -7,6 +7,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { searchItems } from "../../../shared/match.ts";
 import { diffDefs, parseOwner } from "../../../shared/ontology/diff.ts";
 import { triggersPhrase } from "../../../shared/ontology/guidance-sentence.ts";
+import { metricFormula, say } from "../../../shared/ontology/readable.ts";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import { parseDef } from "../../../shared/ontology/schema.ts";
 import { SCENARIO_SLUG, isMetricReuse, metricKey, type ChangeKind, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../../shared/ontology/types.ts";
@@ -193,7 +194,8 @@ const KIND_NOUN: Record<ChangeKind, (n: number) => string> = {
   link: (n) => countOf(n, msg("1 条关系"), msg("{n} 条关系")),
   constraint: (n) => countOf(n, msg("1 条验证规则"), msg("{n} 条验证规则")),
   guidance: (n) => countOf(n, msg("1 条 AI 指令"), msg("{n} 条 AI 指令")),
-  measure: (n) => countOf(n, msg("1 个度量"), msg("{n} 个度量")),
+  // 「度量」不作为一类东西给营销人员看（走查 12）：叫「计算方式」；和指标一起改时并进指标，不另计
+  measure: (n) => countOf(n, msg("1 处计算方式"), msg("{n} 处计算方式")),
   metric: (n) => countOf(n, msg("1 个指标"), msg("{n} 个指标")),
   action: (n) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
   groupingRule: (n) => countOf(n, msg("1 条分组规则"), msg("{n} 条分组规则")),
@@ -216,6 +218,8 @@ const KIND_ORDER: ChangeKind[] = ["type", "property", "owner", "source", "link",
  */
 export function changeSummary(changes: Pick<ChangeOp, "op" | "kind">[]): string {
   const parts: string[] = [];
+  // 同一批里有指标的改动：计算方式（度量）是给这些指标用的，并进指标，不单独计数
+  const withMetrics = changes.some((c) => c.kind === "metric");
   const verbs: [ChangeOp["op"], (items: string) => string][] = [
     ["add", (items) => t("新增 {items}", { items })],
     ["update", (items) => t("修改 {items}", { items })],
@@ -223,7 +227,7 @@ export function changeSummary(changes: Pick<ChangeOp, "op" | "kind">[]): string 
   ];
   for (const [op, verb] of verbs) {
     const counts = new Map<ChangeKind, number>();
-    for (const c of changes) if (c.op === op) counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
+    for (const c of changes) if (c.op === op && !(c.kind === "measure" && withMetrics)) counts.set(c.kind, (counts.get(c.kind) ?? 0) + 1);
     const items = KIND_ORDER.filter((k) => counts.get(k)).map((k) => KIND_NOUN[k](counts.get(k)!));
     if (items.length) parts.push(verb(joinList(items)));
   }
@@ -294,10 +298,13 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
       const l = def?.links.find((x) => x.name === c.name) ?? before?.links.find((x) => x.name === c.name);
       return l ? `${typeTitle(l.from)} ${l.title} → ${typeTitle(l.to)}` : c.name;
     }
-    case "metric":
-      return metricTitle(c.name);
+    case "metric": {
+      // 指标写一句口径（「积分兑换率 = 兑换积分 ÷ 获得积分」），不把度量单列（走查 12）
+      const m = c.op !== "remove" ? def?.metrics.find((x) => metricKey(x) === c.name) : undefined;
+      return m && !isMetricReuse(m) && def ? say(metricFormula(m, def, core)) : metricTitle(c.name);
+    }
     case "measure":
-      return t("度量：{title}", { title: titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name) });
+      return t("计算方式：{title}", { title: titled([...(def?.measures ?? []), ...(before?.measures ?? [])], c.name) });
     case "constraint":
       return (def?.constraints.find((x) => x.name === c.name) ?? before?.constraints.find((x) => x.name === c.name))?.message || c.name;
     case "guidance": {
@@ -327,15 +334,32 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
   }
 }
 
-export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): { section: DiffSection; label: string; items: { id: string; mark: Mark; label: string }[] }[] {
+export type DiffItem = { id: string; mark: Mark; label: string; /** 计算方式（度量）排在用它的指标下面，缩进显示 */ under?: true };
+export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): { section: DiffSection; label: string; items: DiffItem[] }[] {
   const order: DiffSection[] = ["types", "links", "metrics", "constraints", "actions", "other"];
-  const by = new Map<DiffSection, { id: string; mark: Mark; label: string }[]>();
+  const by = new Map<DiffSection, DiffItem[]>();
+  // 计算方式（度量）归到同一批里用它的指标下面（走查 12：发布对话框「指标 9：度量：获得积分…」）
+  const local = (n: string) => (n.includes(".") ? n.slice(n.indexOf(".") + 1) : n);
+  const uses = (m: MetricDef, name: string) => [m.numerator, m.denominator, m.measure].some((x) => !!x && (x === name || local(x) === local(name)));
+  const changedMetrics = changes.filter((c) => c.kind === "metric").map((c) => c.name);
+  const parentOf = (c: ChangeOp): string | undefined => {
+    if (c.kind !== "measure") return undefined;
+    const m = (def?.metrics ?? []).find((x) => !isMetricReuse(x) && changedMetrics.includes(metricKey(x)) && uses(x as MetricDef, c.name));
+    return m ? metricKey(m) : undefined;
+  };
+  const children = new Map<string, DiffItem[]>();
   for (const c of changes) {
+    const item: DiffItem = { id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before, core) };
+    const p = parentOf(c);
+    if (p) {
+      children.set(p, [...(children.get(p) ?? []), { ...item, under: true }]);
+      continue;
+    }
     const s = SECTION_OF[c.kind] ?? "other";
-    const list = by.get(s) ?? [];
-    list.push({ id: c.id, mark: opMark(c.op), label: changeLabel(c, def, before, core) });
-    by.set(s, list);
+    by.set(s, [...(by.get(s) ?? []), item]);
   }
+  const metricItem = new Map(changes.filter((c) => c.kind === "metric").map((c) => [c.id, c.name]));
+  for (const [s, list] of by) by.set(s, list.flatMap((i) => [i, ...(metricItem.has(i.id) ? (children.get(metricItem.get(i.id)!) ?? []) : [])]));
   return order.filter((s) => by.get(s)?.length).map((s) => ({ section: s, label: DIFF_SECTION_LABEL[s], items: by.get(s)! }));
 }
 

@@ -9,7 +9,7 @@
  * 文案：标题、对象名是用户内容；字段名、分组名是源文案（msg），界面 t() 翻译。
  */
 import { msg } from "../i18n/index.ts";
-import type { TextMsg } from "./readable.ts";
+import { metricFormula, toMsg, type TextMsg } from "./readable.ts";
 import { canonicalJson, sha256Hex } from "./hash.ts";
 import { classifyChange, mustReview, touchesPii, type ClassifyOptions } from "./classify.ts";
 import { diffDefs, parseOwner } from "./diff.ts";
@@ -153,7 +153,8 @@ export const CHANGE_KIND_NOUN: Record<ChangeKind, string> = {
   link: msg("changes::关系"),
   constraint: msg("changes::验证规则"),
   guidance: msg("changes::AI 指令"),
-  measure: msg("changes::度量"),
+  // 「度量」不作为一类东西给营销人员看：卡片、对话框里叫「计算方式」，归在用它的指标下面（走查 12；docs/copy-style.md 第 4 节）
+  measure: msg("changes::计算方式"),
   metric: msg("changes::指标"),
   action: msg("changes::动作"),
   groupingRule: msg("changes::分组规则"),
@@ -197,7 +198,7 @@ export const CHANGE_FIELD_LABEL: Record<string, string> = {
   agg: msg("field::汇总方式"),
   property: msg("field::属性"),
   filter: msg("field::筛选"),
-  measure: msg("field::度量"),
+  measure: msg("field::计算方式"),
   numerator: msg("field::分子"),
   denominator: msg("field::分母"),
   expr: msg("field::公式"),
@@ -260,6 +261,11 @@ export function valueWords(field: string, v: unknown, titleOf?: TitleOf): string
       return [titleOf?.(ty) ?? ty, titleOf?.(name) ?? rest.join(".")].join(" · ");
     });
   }
+  // 分子、分母、简单指标的度量：写度量的显示名（走查 12 G6：卡上露 points_earned → points_earned_matched）
+  if ((field === "numerator" || field === "denominator" || field === "measure") && typeof v === "string") {
+    const title = titleOf?.(v);
+    return title ? [title] : undefined;
+  }
   const table = VALUE_WORDS[field];
   if (!table) return undefined;
   const list = Array.isArray(v) ? v : [v];
@@ -269,7 +275,9 @@ export function valueWords(field: string, v: unknown, titleOf?: TitleOf): string
 
 /** 前后对比：逐个顶层字段，只列变了的（类型 / 属性的新增、删除只给说明这一行） */
 export function changeRows(c: Pick<ChangeOp, "op" | "kind" | "value" | "before">, titleOf?: TitleOf): ChangeRow[] {
-  if (c.kind === "description" || c.kind === "synonym" || c.kind === "uses" || c.kind === "setting")
+  // 引用公共类型：标题就是类型的显示名，不再列「值 store」这一行（走查 12 G6）
+  if (c.kind === "uses") return [];
+  if (c.kind === "description" || c.kind === "synonym" || c.kind === "setting")
     return [{ field: c.kind === "synonym" ? "synonyms" : c.kind === "description" ? "description" : "value", before: valueText(c.before, 300), after: valueText(c.value, 300) }].map(label);
   const a = isObj(c.before) ? c.before : {};
   const b = isObj(c.value) ? c.value : {};
@@ -442,6 +450,10 @@ export type ChangeItem = {
   arg?: number;
   /** 确认卡：可以改的文字在参数里的位置（JSON Pointer） */
   edit?: { title?: string; description?: string };
+  /** 计算方式（度量）：用到它的指标（改后的定义里），卡片上写「用于「积分兑换率」」 */
+  usedBy?: { name: string; title: string }[];
+  /** 计算方式（度量）：同一组里用它的指标那一条的 id（groupItems 排在那条下面，缩进显示） */
+  under?: string;
   /** 指标：服务端自动加上的「按单个对象拆」维度（off = 用户在确认卡上取消了，参数 noAutoDimensions） */
   autoDimensions?: { name: string; title: string; off?: true }[];
 };
@@ -456,9 +468,11 @@ export type ChangeDetail = {
   properties?: { title: string; type: string; key?: true; pii?: true }[];
   link?: { from: string; to: string; title: string; cardinality: string };
   measure?: { before?: MeasureText; after?: MeasureText };
+  /** 指标的口径句（「积分兑换率 = 兑换积分 ÷ 获得积分」）：卡片上指标用一句口径说明，不把度量单列 */
+  formula?: TextMsg;
 };
 
-function changeDetail(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">, defs: OntologyDef[]): ChangeDetail | undefined {
+function changeDetail(c: Pick<ChangeOp, "kind" | "op" | "name" | "value" | "before">, defs: OntologyDef[]): ChangeDetail | undefined {
   const typeOf = (name: string) => {
     for (const d of defs) {
       const t = d.types.find((x) => x.name === name);
@@ -478,6 +492,11 @@ function changeDetail(c: Pick<ChangeOp, "kind" | "op" | "value" | "before">, def
     const l = (isObj(c.value) ? c.value : c.before) as Partial<LinkDef> | undefined;
     if (!l?.from || !l.to) return undefined;
     return { link: { from: typeTitle(l.from), to: typeTitle(l.to), title: l.title || "", cardinality: l.cardinality ?? "many_to_one" } };
+  }
+  if (c.kind === "metric" && c.op !== "remove" && defs[0]) {
+    const m = defs[0].metrics.find((x) => !isMetricReuse(x) && x.name === c.name);
+    if (m && !isMetricReuse(m)) return { formula: toMsg(metricFormula(m, defs[0], null)) };
+    return undefined;
   }
   if (c.kind === "measure") {
     const text = (v: unknown): MeasureText | undefined => {
@@ -504,6 +523,9 @@ function titleResolver(defs: OntologyDef[]): TitleOf {
         const [ty, p] = [name.slice(0, name.indexOf(".")), name.slice(name.indexOf(".") + 1)];
         const hit = d.types.find((x) => x.name === ty)?.properties.find((x) => x.name === p)?.title;
         if (hit) return hit;
+        // 场景里的度量、指标是全名（member_points.points_earned）：按全名或场景里的短名找
+        const named = d.measures.find((x) => x.name === name || x.name === p)?.title ?? (d.metrics.find((x) => !isMetricReuse(x) && (x.name === name || x.name === p)) as { title?: string } | undefined)?.title;
+        if (named) return named;
         continue;
       }
       const hit = d.types.find((x) => x.name === name)?.title ?? (d.metrics.find((x) => !isMetricReuse(x) && x.name === name) as { title?: string } | undefined)?.title ?? d.measures.find((x) => x.name === name)?.title;
@@ -564,13 +586,39 @@ export function changeItem(c: ChangeOp, o: ItemContext): ChangeItem {
     ...((d) => (d ? { detail: d } : {}))(changeDetail(c, [o.after, o.before, o.published].filter(Boolean) as OntologyDef[])),
     ...(c.reason ? { reason: c.reason } : {}),
     ...(ev ? { evidence: ev } : {}),
+    ...((u) => (u.length ? { usedBy: u } : {}))(c.kind === "measure" ? measureUsers(c.name, o.after ?? o.published) : []),
   };
+}
+
+/** 用到这个度量的指标（分子、分母或简单指标的度量；名字按全名或场景短名都认） */
+function measureUsers(name: string, d: OntologyDef | null): { name: string; title: string }[] {
+  if (!d) return [];
+  const local = (n: string) => (n.includes(".") ? n.slice(n.indexOf(".") + 1) : n);
+  const same = (n: string | undefined) => !!n && (n === name || local(n) === local(name));
+  return d.metrics.flatMap((m) => (!isMetricReuse(m) && (same(m.numerator) || same(m.denominator) || same(m.measure)) ? [{ name: m.name, title: m.title || m.name }] : []));
 }
 
 export type ChangeGroupView = { section: ChangeSection; items: ChangeItem[] };
 
 export function groupItems(items: ChangeItem[]): ChangeGroupView[] {
-  return CHANGE_SECTIONS.map((section) => ({ section, items: items.filter((i) => i.section === section) })).filter((g) => g.items.length);
+  return CHANGE_SECTIONS.map((section) => ({ section, items: nestMeasures(items.filter((i) => i.section === section)) })).filter((g) => g.items.length);
+}
+
+/**
+ * 计算方式（度量）排在同一组里用它的第一个指标下面，标上 under（卡片缩进显示）；组里没有用它的指标就留在原处（走查 12「度量」）
+ */
+export function nestMeasures(items: ChangeItem[]): ChangeItem[] {
+  const metricIds = new Map(items.filter((i) => i.kind === "metric").map((i) => [i.name, i.id]));
+  const parentOf = (i: ChangeItem) => (i.kind === "measure" ? i.usedBy?.map((u) => metricIds.get(u.name)).find(Boolean) : undefined);
+  const children = new Map<string, ChangeItem[]>();
+  const rest: ChangeItem[] = [];
+  for (const i of items) {
+    const p = parentOf(i);
+    if (p) children.set(p, [...(children.get(p) ?? []), { ...i, under: p }]);
+    else rest.push(i);
+  }
+  if (!children.size) return items;
+  return rest.flatMap((i) => [i, ...(children.get(i.id) ?? [])]);
 }
 
 export type ChangeCounts = { total: number; mustReview: number; autoApply: number; owner: number; blocking: number; reviewed: number; rejected: number };

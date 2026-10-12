@@ -187,6 +187,18 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **出处 `sources_used`**（`server/engine/sources.ts`，类型与折叠规则 `shared/sources.ts`）：本体读工具成功后记实际用到的那一套（带发布版本、公共 / 场景、用到的指标与对象；场景复用的公共指标两套都记）；`afterTool` 记 `read_reference / query_table` 读过的资产与 `search_memory` 命中的个人记忆（`search_assets` 的命中只是候选，不算）；运行开始时记这条消息 @ 的资产与注入的「关于你」条目。出处存在会话文档 `kumi.sources` 里，与工具结果同一次提交，重启后不丢。每次有新出处就对顶层运行发 `sources_used { items }`（全量），会话详情的 `runs[].sources` 取每次运行最后一条。前端 `SourcesLine` 在署名下、正文上方显示「用到：本体·X　资产·Y　记忆·Z」（同类多于 2 个折叠成「本体·N 个」），点开是来源面板（版本、用到了什么、打开 / 管理）。对所有 Agent 生效，不只 Kumi。
 - **一次性隐藏提示的顺序**（`server/engine/durable/extensions.ts` 的 `submitKumiTurn`，与用户输入同一次提交）：资产提示 → 参考聊天记录 → 本体意图提示 → 出处（不加条目）→ 界面状态。提示写成 `kumi.hidden` 条目（给模型是用户消息，前端不渲染），排在用户输入前面，请求里也是这个先后；界面状态在每次请求时挪回用户消息之后（`beforeRequest`）。
 
+### 搭建模式
+
+[设计 §3.3](superpowers/specs/2026-10-12-single-assistant-design.md)。本体搭建、应用制作、数据接入不再是三个构建助手，而是 Kumi 的三种搭建模式（`server/engine/build-modes.ts`）：
+
+- **会话标记**：沿用 `sessions.build` 列（JSON，`shared/assistant.ts` `parseSessionBuild`）——`{ kind: ontology | app | integration, target?: { id?, name?, layer? }, step?, total?, active, startedAt?, outcome? }`。没有另开 durable 会话文档 `kumi.build`：会话列表的「搭建 · X」、页头、定时退出都按 SQL 读它，放在会话行上最直接。退出后 `active = false`、记 `outcome`（`published` 发布收尾 / `ended` 结束搭建 / `idle` 空闲 24 小时），标记保留。
+- **进入**：入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）建会话时 `POST /sessions` 带 `build`；对话里说「帮我搭」时模型调 `start_build(kind, name?, id?, layer?)`（免确认，只给 Kumi 自己回答的顶层运行）。要编辑者以上，做应用还要执行环境与应用发布都开通。审计 `build.start / build.end`。
+- **工具（configure 切换）**：Kumi 运行开始时会话在搭建里，有效配置按模式打开原构建助手的开关（`withBuildFlags`：本体 = `ontologyCreator + integrationCreator`，接入 = `integrationCreator`，应用 = `appCreator`），原来按这些开关编译的工具照旧编译、首轮就在；日常问答里这些开关全关，模型调不到搭建工具。运行中 `start_build / end_build` 改 `tc.effectiveCfg` 与 `tc.build`，`applyBuildTools`（`server/engine/tools.ts`）重编译一遍：同名工具替换进会话的 kumi-tools（规则、导入工具按开关编译出不同行为），当前工具集撤掉上一次有、这次没有的，加上新出现的（按需加载的除外），用 durable 的 `configure({ tools })` 下一次请求生效（`server/engine/durable/kumi-run.ts` `swapRunTools`，与 `load_mcp_tools` 同一机制，缓存前缀不动）。运行结束照旧复位到首轮工具集，下一次运行按会话标记重新编译。运行之外改了标记（页头「结束搭建」、本体发布收尾）用 `syncRunBuild` 让正在跑的运行跟着换。
+- **系统提示词**：section `build-mode`（`server/engine/durable/prompt.ts`），只在切换模式时变：搭建中是「## 搭建模式：本体」+ 这种搭建的做法（迁自原三个构建助手的指令）+ 要按的内置技能；日常问答只有一行「需要搭建时先调 start_build」。`start_build` 的结果直接带上内置技能的 SKILL.md（记进 `tc.activated`、发 `skill_loaded`），省一轮 `load_skill`。
+- **其余跟着模式走的**：`ask_user` 的本体搭建规则（选择题、数字出自试算）读 `agentCfgOf(tc).ontologyCreator`；计量来源 `sourceOfRun` 在会话 `build.active` 时记 `builder`；事件 `build_mode { build }`（进入、步数、退出）驱动页头「正在搭建本体 · 第 2/5 步」与会话列表。
+- **退出**：发布成功后的收尾、页头「结束搭建」（`POST /sessions/:id/build/end`）、模型调 `end_build`、会话空闲 24 小时（下次发言前 `expireIdleBuild`，以及每小时一次的 `startBuildIdleSweep`）。
+- **旧构建助手**：启动时 `ensureKumiAgents` → `retireBuilderAgents`（`server/engine/kumi-migrate.ts`）先把它们的会话改归 Kumi 并标成已结束的搭建，自动规则改指 Kumi、应用插槽绑定清掉、评估记录删除，再删行与工作空间设置键 `appBuilder / integrationBuilder / ontologyBuilder`。
+
 ## 会话里 @ 点名 Agent
 
 [设计](superpowers/specs/2026-10-08-at-agent-design.md)。被 @ 的 Agent（下称 Y）回答这一条：它在会话的**主分支**上以自己的配置跑一次**顶层运行**，读得到整段会话（超过阈值时是压缩摘要 + 近期原文），回答直接进主转录；下一条没 @ 的消息仍由主 Agent（X，`sessions.agentId`）回答，看得到 Y 的回答。会话归属、页头、会话列表都不变。没有第二套机制，全是每次运行本来就做的「按运行登记解析 + 会话配置对齐」：

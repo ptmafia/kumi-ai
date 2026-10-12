@@ -94,3 +94,18 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 | `/env/close {envId, destroy?}` | 释放本次运行的句柄；`destroy: true` 立即销毁容器。 |
 
 鉴权失败 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx；Kumi 侧把它们映射成工具结果里的错误，不让运行崩掉。单次响应体上限 `SANDBOX_RESPONSE_MAX_BYTES`。
+
+### 新协议需要重新部署；没部署时自动降级
+
+上表里的 `argv`、`spill`、`omitted`、`truncate`、`flush`、`scan` 是 pi-durable 迁移时（R11）加的。**要用上它们，需要重新部署 `sandbox/cloudflare-executor`**（步骤见 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「重新部署执行服务 Worker」）。还没重新部署时，Kumi（`server/engine/sandbox-env.ts`）自动降级、不报错：旧服务对新请求回 HTTP 400（「未知的 fs 操作」「command 缺失」），或者 exec 结果里没有 `omitted`，Kumi 就记下「这个沙箱不支持」（按沙箱缓存，之后不再试），改用旧请求完成同一件事，并在服务端日志记一条 warn「执行服务是旧协议，已自动降级」（每个执行服务每种能力一次）。
+
+| 新能力 | 降级做法 | 降级的影响 |
+|---|---|---|
+| `omitted`（exec 回报截掉的量） | 请旧服务每个流保留 `SANDBOX_RESPONSE_MAX_BYTES / 8`（默认 512KB）尾部，由 Kumi 按输出窗口自己统计 | 单个流超过 512KB 时，最前面被旧服务丢掉的部分只知道「丢过」、不知道丢了多少（「省略了多少行」的提示不准）；每条命令回传的数据比新协议多 |
+| `spill`（完整输出落盘） | 退回到只截断 | 输出超过 2000 行 / 50KB 时，模型只看到尾部，没有「完整输出在 /tmp/…」这一条，想看全量只能让它自己把输出重定向到文件 |
+| `argv`（不经 shell 直接启动程序） | 参数逐个加单引号拼成 `exec '程序' '参数' …` 交给 shell；`exec` 找不到程序（127 / 126）报 `spawn_error` | 无功能影响（参数仍原样传入）。Kumi 自己的工具目前都用命令字符串，用不到 argv |
+| `truncate` | 先用 `absolute` 解析路径（越界照样拒绝），再跑 `truncate -s`（没有这个命令时用 `dd`） | 无功能影响，多一次请求 |
+| `flush` | `sync` | 无功能影响 |
+| `scan`（`watch` 的轮询快照） | 用一条 `find` 命令取快照（GNU `-printf`，BSD 用 `stat -f`） | 输出超过 512KB（约几千个条目）时按「监视的条目太多」结束监视。Kumi 的日常路径不用 `watch` |
+
+日常路径（模型的 `bash` / `read` / `write` / `edit`、运行代码、读写文件、项目预览、技能脚本）只用到旧协议就有的请求加 `omitted` / `spill`，降级后照常工作。测试：本地执行器的旧协议模式（`createLocalExecutor({legacyProtocol: true})` 或环境变量 `LOCAL_EXECUTOR_LEGACY_PROTOCOL=1`）与旧版桥接逻辑的副本（`tests/fixtures/legacy-cloudflare-bridge.js`）都跑完整的上游一致性套件（`tests/engine-sandbox-env-conformance.test.ts`）；`tests/engine-sandbox-env-legacy.test.ts` 跑降级细节与一次完整的用户路径。

@@ -24,6 +24,8 @@
 4. 验证：在一个会话里让 Agent 执行一条命令、读写一个文件、打开一次项目预览。
 5. 验证通过后删除旧 Worker `pi-studio-sandbox`（只删这一个，不碰账号里其他资源）。
 
+**重新部署执行服务 Worker（2026-10-13，pi-durable 迁移）**：`sandbox/cloudflare-executor` 的 `/env` 协议加了 `argv`、`spill`、`omitted`、`truncate`、`flush`、`scan`（[SANDBOX.md](SANDBOX.md)「新协议需要重新部署；没部署时自动降级」）。线上 Worker 还是旧版时 Kumi 自动降级、照常工作，服务端日志会有 warn「执行服务是旧协议，已自动降级」。按上面第 2 步重新部署后：在一个会话里跑一条输出很长的命令（例如 `seq 1 100000`），bash 工具的诊断（运行追踪）里应出现 `Full output: /tmp/output-….log`，服务端日志不再出现那条 warn。
+
 **执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
 - **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
 

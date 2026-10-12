@@ -226,7 +226,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 标准读动作（给本体用）：Meta 广告、Google Ads、Shopify、GA4 的集成由集成构建助手按固定的动作名、路径和参数建（`list_ad_accounts` / `list_campaigns` / `get_insights`；`list_accessible_customers` / `search`；`get_shop` / `list_orders` / `list_customers` / `list_products` / `count_orders`；`run_report`），本体的数据包（`server/ontology/packs/`，[ARCHITECTURE.md](ARCHITECTURE.md)「平台数据包」）只引用这些名字，按地址与动作指纹认出集成属于哪个平台（不看集成名）。约定的唯一出处是 `shared/ontology/standard-actions.ts`，写法见内置技能 integration-creator 的 `references/`（meta.md、google.md、shopify.md、ga4.md）。
 
-不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填（客户端凭据：Client Secret 没填或被令牌地址拒绝）；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以绑定到 Agent，但不产生工具；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
+不能发布的情况：没有动作；OAuth 没登记 Client ID；工作空间凭据还没填（客户端凭据：Client Secret 没填或被令牌地址拒绝）；每人连接的集成还没有人连接过；必填的额外请求头还没填（共享的头看工作空间凭据）。从没试调用成功过只给警告。草稿集成可以放进专用 Agent 的范围，但不产生工具（Kumi 只用已发布的）；应用调用草稿集成返回 409。没连接时调用返回 409 `integration_not_connected`。
 
 ## 本体
 
@@ -236,7 +236,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 |---|---|---|
 | GET | /ontology | 总览：`{ core, coreTrashed, scenarios }`。`core` 没有时自动建一个空的；公共本体在回收站里时 `core: null`、`coreTrashed: { id, name, deletedAt }`，不另建。每项是摘要 `{ id, name, description, ownerId, layer, slug, v, dirty, types, metrics, actions, uses, publishedAt, updatedAt, permission }` |
 | POST | /ontology/scenarios | `{ name, slug, description?, uses? }` 新建场景（编辑者以上）。`slug` 小写字母开头、2–24 个字、不能是 `core`，工作空间内唯一（回收站里的也算，重复 409）；`uses` 只能是公共本体已发布的类型（否则 400）。记审计 `ontology.scenario.create` |
-| GET | /ontology/:id | `{ id, name, description, ownerId, updatedAt, permission, data, canEdit, canPublish, counts, boundAgents, core }`。`data` 是 `OntologyAssetData`（`layer, slug, draft, published, v, draftHash, publishedHash, settings, publishedAt`）；`counts` 是草稿里的类型 / 关系 / 验证规则 / 指标 / 动作数和对象数；`boundAgents` 是绑定了它、你看得到的 Agent；场景的 `core` 是引用的公共本体与它的已发布版本 |
+| GET | /ontology/:id | `{ id, name, description, ownerId, updatedAt, permission, data, canEdit, canPublish, counts, boundAgents, core }`（`boundAgents` = 范围里有这套本体的专用 Agent，界面上叫「限定使用它的 Agent」，只读；Kumi 不在其中）。`data` 是 `OntologyAssetData`（`layer, slug, draft, published, v, draftHash, publishedHash, settings, publishedAt`）；`counts` 是草稿里的类型 / 关系 / 验证规则 / 指标 / 动作数和对象数；`boundAgents` 是绑定了它、你看得到的 Agent；场景的 `core` 是引用的公共本体与它的已发布版本 |
 | PATCH | /ontology/:id | `{ name?, description?, settings?, ownerId? }`。名称、说明、设置要编辑权限；`settings` 与现有设置合并（时区要认识，币种三位大写字母；`values` 是来源参数 `setting.*`，给了就整组替换，没给的项清掉），保存后立即生效：不改草稿、不改发布状态与版本、不进版本历史，场景用公共本体的设置（界面的本体设置抽屉走这里）；改 `piiAccess`（能查看个人信息的人）只有工作空间所有者能做，记审计 `ontology.pii_access`；`ownerId` 转移场景所有者（负责人或工作空间所有者，原负责人保留编辑权限），公共本体不能转移（400） |
 | DELETE | /ontology/:id | 删除进回收站（30 天，要能管理）：场景的对象、关系立即进入删除，扩展值删除；公共本体要先删掉全部场景（否则 409）。记审计 `ontology.scenario.delete` / `ontology.delete`。恢复、彻底删除走资产库（`POST /assets/:id/restore`、`DELETE /assets/:id?purge=1`） |
 | PUT | /ontology/:id/draft | `{ definition? \| changes?, expectedDraftHash }` 保存草稿（编辑权限）：整份定义，或一组变更（`ChangeOp`，`id` / `group` 可以不带；`kind: "setting"` 的改设置）。草稿可以暂时不合法（发布时检查），只要求形状对：不对 400 `invalid_definition`（`details.issues`）；变更对不上定义 400 `change_conflict`；最大 2 MB。`expectedDraftHash` 不是当前值 409 `conflict`，`details.draftHash` 是当前值。返回同 `GET /ontology/:id`，另带 `changes`（相对原草稿的差异） |
@@ -452,7 +452,9 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 提问：`ask_user` 的操作记录 `kind: "question"`，`args` 是问题（`{ title, description?, form, submitLabel?, allowSkip }`），状态 `awaiting_input` → `answered` / `skipped` / `expired`，`answer` 是回答的值；等待时运行状态是 `awaiting_approval`（含义扩成「等人处理」，前端按待处理项的 `kind` 显示「等你确认」或「等你回答」）。工具结果的 `details` 是 `{ kind: "question", v: 1, actionId, title, description, form, submitLabel, allowSkip, status, values?, answeredBy?, answeredAt? }`。
 
-主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_wait、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+主要 SSE 事件：run_started（带 `agentId`、`agentName`、`mentioned`、`mode`、`reasoningLevel`）、run_phase、turn_started、assistant_started、reasoning_started、reasoning_finished、text_delta、message_saved、tool_started、tool_finished、approval_required、approval_decided、skill_loaded、memory_saved、memory_forgotten、subagent_finished、steered、queue_updated、context_compacted、context_trimmed、run_notice、run_wait、sources_used、run_finished。事件 id 单调递增并存在数据库里，任何实例都能续传。
+
+- `sources_used`（`{ items: [{ kind: "ontology" | "asset" | "memory", id, name, version?, layer?, assetKind?, detail? }] }`）：这次运行到目前为止用到的出处（全量，每次覆盖）；本体带发布版本，`detail` 写用到的方式（`metric:<标题>`、`type:<标题>`、`describe`；资产 `read` / `query` / `mention`；记忆 `profile` / `search`）。`GET /sessions/:id` 的 `runs[].sources` 是每次运行最后一条的 `items`（没有出处时没有这个键）。
 
 - `reasoning_started`（`{}`）：模型开始推理（推理块开始）。`reasoning_finished`（`{ ms, totalMs }`）：推理结束——推理块结束或正文 / 工具调用开始，取先到的（OpenAI 兼容流要等整条消息流完才报推理块结束）；`ms` 是这一段的毫秒数，`totalMs` 是这次运行到目前的累计，运行收尾写进 `runs[].reasoningMs`。子 Agent 的推理只记在子运行上，不转发到顶层运行。
 - `approval_required` 带 `actionId`、`name`（展示名）、`tool`（内部工具名，用于加免确认名单）、`agentId` 和 `args`；写操作声明了预览时带 `preview`（`{ component, data, impact, editable, schema, fields, warnings, lookupErrors? }`，已脱敏）。`approval_decided` 带 `edited`（是否修改后执行）。`run_finished` 之前的运行状态 `awaiting_approval` 表示「等人处理」。单次确认默认等 30 分钟（Agent 的 `approvalTimeoutSeconds`，30 秒到 1 小时），等待时间不算进运行时限（`timeoutSeconds`：15 秒到 6 小时，默认 6 小时；`maxTurns`：1–200，默认 200）；`run_wait`（`{ waitedMs, waitingSince }`）在等待开始与结束时发给顶层运行：`waitingSince` 是正在等时开始等的时刻（没在等是 null），`waitedMs` 是已经结束的等待累计——前端「运行中 · N」等你时停住；等了 1 分钟还没处理，给发起人发站内通知。

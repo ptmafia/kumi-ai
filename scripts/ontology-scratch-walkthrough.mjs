@@ -9,11 +9,11 @@
 //   W5 上传「合作记录.xlsx」→ 用原来的文件导入达人（不用重新上传）→ 长出「合作」与「合作属于达人」→ 确认 → 发布；
 //   W6 「接着定指标」→ 导入合作记录 → 指标选择题（选项带上个月的数）→ 保存指标 → 基准问题 → 检查 → 发布；
 //   W6c 走查 9 界面：页头构建进度点开弹出完整进度、提问卡长选项标题换行不截断；草稿加带标题的验证规则与旧写法说明（legacy）→ 验证规则页签句子用标题、
-//       说明标「旧写法，待处理」；本体页 ?open=bind / pending / publish 打开就做、做完从地址里去掉（三种视口都截图）；
+//       说明标「旧写法，待处理」；本体页 ?open=pending / publish 打开就做、做完从地址里去掉（三种视口都截图；?open=bind 已去掉，旧链接按普通本体页打开）；
 //   W6d 关系图：按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片；
-//   W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」：卡片带来源；
+//   W7 发布后不用绑定（单一主助手 S1-4）：概览「去问问题」打开 Kumi 新会话，回答「上个月各平台达人的单次互动成本」：卡片带来源；
 //   W8 新建场景对话框、总览的场景区也有「从零搭建」入口；
-//   W9 没有数据包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Agent 实时查询。
+//   W9 没有数据包的平台：假「小红书」在同一个对话里建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → Kumi 实时查询。
 // 三语：zh 全流程；en / ja 看空状态（另一个空工作空间）、模板对话框、新建场景、构建会话、问答卡片（en 里不能有汉字，用户内容除外）。
 // 用法：npm run build && node --import tsx scripts/ontology-scratch-walkthrough.mjs（环境变量：CHROME_PATH、SCRATCH_WALK_OUT；
 // 调试用 WALK_FAIL_FAST=1 第一个失败就停）
@@ -253,7 +253,7 @@ function decide(j) {
         return call("update_build_progress", { step: 9, decisions: ["这套本体主要回答什么", "数据在哪", "达人名单怎么建", "合作记录怎么建", "合作怎么对到达人", "单次互动成本按什么算", "基准问题"].map((title, i) => ({ id: `d${i}`, title, choice: "按推荐" })) });
       const imp = resultOf("import_objects");
       const rows = (a.rows ?? []).map((r) => `${r.group["influencer.platform"]?.title ?? r.group["influencer.platform"] ?? "未关联"} ¥${Number(r.value).toFixed(2)}`).join("、");
-      return say(`合作记录导好了（${imp?.counts?.create ?? 0} 条）。按你选的口径，上个月的单次互动成本：${rows}。\n\n指标「单次互动成本」和 3 道基准问题都写进了草稿，检查都过了。请在「待处理」里通过并发布；发布后绑定到一个 Agent，就能问「上个月各平台达人的单次互动成本」。`);
+      return say(`合作记录导好了（${imp?.counts?.create ?? 0} 条）。按你选的口径，上个月的单次互动成本：${rows}。\n\n指标「单次互动成本」和 3 道基准问题都写进了草稿，检查都过了。请在「待处理」里通过并发布；发布后就可以直接问我「上个月各平台达人的单次互动成本」。`);
     }
     if (/小红书/.test(user) && /数据包/.test(user)) {
       if (!has("load_skill")) return call("load_skill", { name: "integration-creator" });
@@ -289,7 +289,7 @@ function decide(j) {
     return say("好的。");
   }
 
-  // 绑定了本体的 Agent
+  // Kumi 用已发布的本体回答（不用绑定）
   if (/单次互动成本/.test(user)) {
     if (!has("compute_metric")) return call("compute_metric", { metric: "cost_per_engagement", groupBy: ["influencer.platform"], period: "last_month" });
     const m = resultOf("compute_metric");
@@ -411,7 +411,7 @@ try {
     }
   };
   /** 用户内容（本体里的名字、模型写的回答、上传的文件名）：英文界面照样显示，不算漏翻 */
-  const named = ["所有者", "达人名单.csv", "合作记录.xlsx", "本体构建助手", "达人分析", "空工作空间", "所有者的工作空间", "从零搭建达人营销本体", "各平台单次互动成本"];
+  const named = ["所有者", "达人名单.csv", "合作记录.xlsx", "本体构建助手", "空工作空间", "所有者的工作空间", "从零搭建达人营销本体", "各平台单次互动成本"];
   const userText = () => [...modelTexts, ...named].filter(Boolean).sort((a, b) => b.length - a.length);
   const langCheck = async (label) => {
     if (LANG === "en") {
@@ -679,23 +679,16 @@ try {
     const all = await page.locator("[data-ontology-overview]").innerText();
     for (const w of ["广告活动", "ROAS", "双 11", "和平台对账", "指标算法"]) if (all.includes(w)) errors.push(`[W6b] 概览里出现了 DTC 文案「${w}」`);
     await allViewports("W14a-公共本体概览-从零搭建", async () => access.scrollIntoViewIfNeeded());
-    const bind = page.locator("[data-ontology-next-bind]");
-    if (await bind.count()) {
-      await bind.click();
-      const dlg = page.locator("[data-ontology-bind-dialog]");
-      await dlg.waitFor({ timeout: 10000 });
-      const name = dlg.locator("[data-ontology-bind-name]");
-      await dlg.locator("[data-ontology-bind-new] [role=checkbox]").waitFor({ timeout: 10000 });
-      if (!(await name.count())) await dlg.locator("[data-ontology-bind-new] [role=checkbox]").click();
-      await name.waitFor({ timeout: 10000 });
-      if (!(await name.inputValue())) errors.push("[W6b] 新建 Agent 的名称没有默认值");
-      await name.fill("达人投放助手");
-      await allViewports("W14b-绑定到Agent-改名");
-      await page.keyboard.press("Escape");
-    } else errors.push("[W6b] 已发布、还没有 Agent 时主按钮应是「绑定到 Agent」");
+    // 发布后不用绑定：主按钮直接是「去问问题」，「管理」里只读「限定使用它的 Agent」
+    const action = await page.locator("[data-ontology-hero-action]").getAttribute("data-ontology-hero-action").catch(() => null);
+    if (action !== "ask") errors.push(`[W6b] 已发布后主按钮应是「去问问题」，实际 ${action}`);
+    if (await page.getByText("绑定到 Agent", { exact: false }).count()) errors.push("[W6b] 本体页还出现「绑定到 Agent」");
+    const scoped = await page.locator("[data-ontology-agents]").innerText().catch(() => "");
+    if (!/限定使用它的 Agent/.test(scoped) || !/Kumi 不受限制/.test(scoped)) errors.push(`[W6b] 「管理」里应是只读的「限定使用它的 Agent」：${scoped.slice(0, 160)}`);
+    await allViewports("W14b-概览-限定使用它的Agent", async () => page.locator("[data-ontology-agents]").scrollIntoViewIfNeeded());
   });
 
-  await step("W6c 走查 9 界面：页头构建进度弹出层、提问卡选项标题换行；本体页 ?open=bind / pending / publish；验证规则标题与旧写法说明", null, async () => {
+  await step("W6c 走查 9 界面：页头构建进度弹出层、提问卡选项标题换行；本体页 ?open=pending / publish（旧链接 ?open=bind 不弹框）；验证规则标题与旧写法说明", null, async () => {
     // ---- 页头构建进度：截断时悬停看全文（title），点开弹出完整进度，弹出层在视口里、文字不被裁 ----
     await page.goto(base + `/#/c/${buildSid}`);
     await page.reload();
@@ -795,13 +788,12 @@ try {
       for (let i = 0; i < 30 && page.url().includes("open="); i++) await page.waitForTimeout(100);
       if (page.url().includes("open=")) errors.push(`[W6c ${v.name}] ?open=${open} 做完没从地址里去掉：${page.url()}`);
     };
-    await allViewports("W14g-本体页-open=bind", async (v) => {
-      await openAt("bind", v);
-      const dlg = page.locator("[data-ontology-bind-dialog]");
-      await dlg.waitFor({ timeout: 10000 }).catch(() => errors.push(`[W6c ${v.name}] ?open=bind 没打开「绑定到 Agent」`));
-      await page.waitForTimeout(400); // 等对话框动画结束再截图
+    await allViewports("W14g-本体页-旧链接open=bind", async (v) => {
+      await page.goto(base + "/#/ontology/core?open=bind");
+      await page.locator("[data-ontology-hero]").waitFor({ timeout: 15000 });
+      if (await page.locator('[role="dialog"]').count()) errors.push(`[W6c ${v.name}] 旧链接 ?open=bind 不该再弹框`);
+      void v;
     });
-    await page.keyboard.press("Escape");
     await allViewports("W14h-本体页-open=pending", async (v) => {
       await openAt("pending", v);
       const sec = page.locator("[data-ontology-changes-pending]");
@@ -858,15 +850,18 @@ try {
   });
 
   let askSid = "";
-  await step("W7 绑定的 Agent「达人分析」回答「上个月各平台达人的单次互动成本」，卡片带来源", { clicks: 3, decisions: 0 }, async () => {
-    const core = await ok("GET", "/ontology/core");
-    const agent = await ok("POST", "/resources", { kind: "agent", name: "达人分析", data: { prompt: "你回答达人营销的数据问题。", providerId: provider.id, model: "", status: "draft", memoryEnabled: false, interactiveUi: true, ontology: { ids: [core.id], actions: [] } } });
-    await page.goto(base + `/#/?agent=${agent.id}`);
-    await page.reload();
-    await page.getByText("达人分析", { exact: true }).first().waitFor({ timeout: 15000 });
-    await send("上个月各平台达人的单次互动成本");
+  await step("W7 发布后不用绑定：概览「去问问题」打开 Kumi 新会话，问「上个月各平台达人的单次互动成本」，卡片带来源", { clicks: 3, decisions: 0 }, async () => {
+    await page.goto(base + "/#/ontology/core");
+    await page.locator("[data-ontology-next-ask]").click();
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 15000 });
+    await box.fill("上个月各平台达人的单次互动成本");
+    await page.keyboard.press("Enter");
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     askSid = sessionIdFromUrl();
+    const boot = await ok("GET", "/bootstrap");
+    const sess = await ok("GET", `/sessions/${askSid}`);
+    if (boot.assistant?.agentId && sess.agentId !== boot.assistant.agentId) errors.push(`[W7] 去问问题应开 Kumi 的会话，实际 Agent ${sess.agentId}`);
     const card = page.locator("[data-card]").first();
     await card.waitFor({ timeout: 60000 });
     await page.getByText("口径：合作费用 ÷ 互动数", { exact: false }).first().waitFor({ timeout: 60000 });
@@ -898,7 +893,7 @@ try {
   });
 
   let xhsSid = "";
-  await step("W9 没有数据包的平台：假「小红书」→ 同一个对话里建非标准读动作 → 从样本长出「小红书笔记」→ 发布 → Agent 实时查询", null, async () => {
+  await step("W9 没有数据包的平台：假「小红书」→ 同一个对话里建非标准读动作 → 从样本长出「小红书笔记」→ 发布 → Kumi 实时查询", null, async () => {
     await page.goto(base + `/#/c/${buildSid}`);
     await send("我们还在小红书上发笔记，没有现成的数据包，也想放进本体");
     const integ = await approve("小红书");
@@ -918,11 +913,9 @@ try {
     await page.getByText("「小红书笔记」长出来了", { exact: false }).first().waitFor({ timeout: 60000 });
     if (!/游标/.test(modelTexts.at(-1) ?? "")) errors.push(`[W9] 没给分页建议：${modelTexts.at(-1)}`);
     await ownerPublish();
-    const core = await ok("GET", "/ontology/core");
-    const agent = await ok("POST", "/resources", { kind: "agent", name: "笔记分析", data: { prompt: "你回答小红书笔记的问题。", providerId: provider.id, model: "", status: "draft", memoryEnabled: false, interactiveUi: true, ontology: { ids: [core.id], actions: [] } } });
-    await page.goto(base + `/#/?agent=${agent.id}`);
+    // 发布后直接在首页问 Kumi（不用建 Agent、不用绑定）
+    await page.goto(base + "/#/");
     await page.reload();
-    await page.getByText("笔记分析", { exact: true }).first().waitFor({ timeout: 15000 });
     xhsCalls = 0;
     await send("我们发过哪些小红书笔记？");
     await page.waitForURL(/#\/c\//, { timeout: 15000 });

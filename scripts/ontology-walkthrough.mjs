@@ -591,15 +591,16 @@ try {
     await page.locator("[data-ontology-publish-confirm]").click();
     await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
-    // 概览开头的业务摘要与可以问的问题（还没有 Agent 绑定：写怎么绑定）
+    // 概览开头的业务摘要与可以问的问题（点一下问 Kumi）
     const summary = await page.locator("[data-ontology-summary-text]").innerText();
     notes.push(`业务摘要：${summary.slice(0, 120)}`);
     for (const want of ["这套本体覆盖 8 类业务对象", "广告数据来自 Meta、Google Ads", "店铺数据来自 Shopify", "营销活动由团队在 Kumi 里维护"]) if (!summary.includes(want)) errors.push(`[04] 业务摘要里没有「${want}」：${summary.slice(0, 200)}`);
     const qs = await page.locator("[data-ontology-question]").allInnerTexts();
     notes.push(`可以问的问题：${qs.join(" | ")}`);
     if (qs.length < 3 || qs.length > 5) errors.push(`[04] 可以问的问题应 3–5 个，实际 ${qs.length}`);
-    // 没有 Agent 绑定：主行动区给「绑定到 Agent」（缺数据时是次要按钮）
-    if (!(await page.locator("[data-ontology-next-bind]").count())) errors.push("[04] 没有 Agent 绑定时没给「绑定到 Agent」");
+    // 发布后不用绑定（单一主助手 S1-4）：主行动区就是「去问问题」，页面上不再有「绑定到 Agent」
+    if (!(await page.locator("[data-ontology-next-ask]").count())) errors.push("[04] 发布后主行动区应有「去问问题」");
+    if (await page.getByText("绑定到 Agent", { exact: false }).count()) errors.push("[04] 本体页还出现「绑定到 Agent」");
     await allViewports("07-公共本体-已发布v1");
   });
 

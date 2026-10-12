@@ -4,6 +4,7 @@
  */
 import { REFERENCE_KINDS, REFERENCE_MAX_COUNT, type ReferenceKind, type ReferenceRef } from "../../../shared/references";
 import { joinList, t } from "@/lib/i18n";
+import { toHash } from "@/app/routes";
 
 export { REFERENCE_KINDS, REFERENCE_MAX_COUNT, type ReferenceKind, type ReferenceRef };
 
@@ -124,7 +125,7 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
   }
   if (toolName === "read_reference") {
     const name = (typeof parsed?.name === "string" && parsed.name) || names?.get(String(args?.id ?? ""));
-    if (!name) return t("读取引用的内容");
+    if (!name) return t("读取资产");
     const offset = Number(args?.offset) || 0;
     return offset > 0 ? t("读取「{name}」（续）", { name }) : t("读取「{name}」", { name });
   }
@@ -141,6 +142,12 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
     if (!name) return agg ? t("统计数据表") : t("查询数据表");
     return agg ? t("统计「{name}」", { name }) : t("查询「{name}」", { name });
   }
+  if (toolName === "search_assets") {
+    const q = typeof args?.query === "string" ? args.query.trim() : "";
+    const total = typeof parsed?.total === "number" ? parsed.total : null;
+    if (!q) return total === null ? t("列出最近的资产") : t("列出最近的资产：{n} 项", { n: total });
+    return total === null ? t("搜索资产「{q}」", { q }) : t("搜索资产「{q}」：{n} 个结果", { q, n: total });
+  }
   if (toolName === "search_references") {
     const q = typeof args?.query === "string" ? args.query.trim() : "";
     const total = typeof parsed?.total === "number" ? parsed.total : null;
@@ -155,7 +162,7 @@ export function referenceStepName(toolName: string, args: Record<string, unknown
  * 认不出结果时返回 null，走通用的「名字：成功」。
  */
 export function referenceStepSummary(toolName: string, result: string | undefined): string | null {
-  if (toolName !== "read_reference" && toolName !== "search_references" && toolName !== "read_attachment" && toolName !== "query_table") return null;
+  if (toolName !== "read_reference" && toolName !== "search_references" && toolName !== "search_assets" && toolName !== "read_attachment" && toolName !== "query_table") return null;
   let r: Record<string, any>;
   try {
     r = JSON.parse(result ?? "");
@@ -163,9 +170,9 @@ export function referenceStepSummary(toolName: string, result: string | undefine
     return null;
   }
   if (!r || typeof r !== "object") return null;
-  if (toolName === "search_references") {
+  if (toolName === "search_references" || toolName === "search_assets") {
     if (typeof r.total !== "number") return null;
-    if (!r.total) return t("在引用范围里没有找到「{q}」", { q: String(r.query ?? "") });
+    if (!r.total) return toolName === "search_assets" ? t("没有找到「{q}」", { q: String(r.query ?? "") }) : t("在引用范围里没有找到「{q}」", { q: String(r.query ?? "") });
     const names = (Array.isArray(r.results) ? r.results : []).slice(0, 5).map((x: any) => String(x?.name ?? "")).filter(Boolean);
     return t("找到 {n} 个结果：{names}", { n: r.total, names: joinList(names) + (r.total > names.length ? "…" : "") });
   }
@@ -194,3 +201,20 @@ export function referenceStepSummary(toolName: string, result: string | undefine
   }
   return null;
 }
+
+/** 步骤里能点开的资产：读取 / 查询的那一项，或搜索结果的前 5 项（结果 JSON 里的 id、kind、name） */
+export type StepAsset = { id: string; kind: string; name: string };
+export function stepAssets(toolName: string, result: string | undefined): StepAsset[] {
+  if (toolName !== "read_reference" && toolName !== "query_table" && toolName !== "search_assets" && toolName !== "search_references") return [];
+  let r: Record<string, any>;
+  try {
+    r = JSON.parse(result ?? "");
+  } catch {
+    return [];
+  }
+  const ok = (x: any): x is StepAsset => !!x && typeof x.id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(x.id) && typeof x.name === "string" && !!x.name;
+  if (toolName === "search_assets" || toolName === "search_references") return (Array.isArray(r?.results) ? r.results : []).filter(ok).slice(0, 5).map((x: any) => ({ id: x.id, kind: String(x.kind ?? ""), name: x.name }));
+  return ok(r) ? [{ id: r.id, kind: String(r.kind ?? (toolName === "query_table" ? "table" : "")), name: r.name }] : [];
+}
+/** 资产的站内地址：对话打开会话，其余打开资产详情 */
+export const stepAssetHref = (a: StepAsset) => toHash(a.kind === "conversation" ? { name: "chat", sessionId: a.id } : { name: "asset", assetId: a.id });

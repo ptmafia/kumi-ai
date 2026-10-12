@@ -163,9 +163,25 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 应用的结构化数据表（`server/engine/tables/`，[设计](superpowers/specs/2026-10-09-app-tables-design.md)）：manifest 里声明表结构（`schema.ts` 校验、规范化值、分配索引槽位、算结构变更计划），应用经能力 `tables.*`、资产库经 `/assets/:id/table/*`、Agent 经 `query_table` / `table_insert` / `table_update` 读写，三个入口共用 `store.ts`（建表、写入事务与查重、配额、首访迁移）与 `query.ts`（where / sort / 游标 / 聚合 → 三种数据库的 SQL）。权限由入口检查：应用按 `data.user` / `data.shared`，资产库与 Agent 按资产权限。发布时 `checkTablesForPublish` 拒绝会让已有数据不合法的结构变更；表在下一次被访问时按新结构改写（锁住这张表的明细行，并发访问只迁移一次）。
 
-资产给 Agent 用的方式是用户在会话里 @（**唯一例外是本体：可以直接绑定在 Agent 配置上**，见「本体 → Agent 消费」）：不在 Agent 构建时圈定访问范围，也不给 Agent 开放整个资产库的搜索（`server/engine/references.ts`）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
+用户在会话里 @ 资产是「精确指定 + 优先」：被 @ 的内容随消息内联、在检索结果里排在最前（`server/engine/references.ts`）。Agent 开着「读取工作空间资产」（默认开）时，不 @ 也能按用户的意图检索、读取他有权查看的资产，见下一节；关掉后只能读 @ 的内容（下面说的就是关掉时的行为）。本体另外可以直接绑定在 Agent 配置上（见「本体 → Agent 消费」）。发送时用发送人的权限校验每个引用，内容写进用户消息的 `<references>` 块（与附件的 `<attachments>` 同一种写法，附件块在最后，前端先剥附件块再剥引用块，`shared/references.ts`），引用写进 `session_references`（会话的引用范围，持久化）。会话有引用范围时编译出两个只读、免确认的工具：`read_reference(id, offset?)` 读范围内的资产（直接被引用的、或在被引用目录下的；数据表返回结构与第一页），`search_references(query)` 只在范围里按名称、描述、正文搜；范围里有数据表或目录时再多一个只读的 `query_table`（筛选、排序、翻页、统计），Agent 开了「允许写数据表」时还有需要确认的 `table_insert` / `table_update`；每次调用都用当前运行用户的权限复查（资产被移出目录、取消分享、删除后读不到；会话分享给别人继续时按那个人的权限）。二进制文件不内联，`read_reference` 在开了沙箱工具时把它放进 `/home/user/references/` 返回路径（按需进沙箱，与附件一致）。子 Agent 跑在同一会话、同一用户的权限下，工具按会话编译，委派时继承同一个引用范围。
 
 前端（`src/features/conversation/`）：输入框里 `@` 或「引用资产」打开资产选择（`ReferencePicker.tsx`，复用 `GET /assets` 的分页与搜索，只列能查看的；「最近使用」存在本机并按 `GET /assets?ids=` 校验）；发送时请求带 `references`（资产 id），首页经 outbox 随第一条输入带过去，「重试」重发同样的引用。历史消息从引用块解析出引用标签，看不到的显示为灰色；页头「本会话引用」读写引用范围（`ReferenceScope.tsx`）。引用工具的步骤名与展开后的摘要（`references.ts` 的 `referenceStepName` / `referenceStepSummary`，接在 `stepSummary.ts` 里）写读了哪一段、搜到了哪些。
+
+## 工作空间资产：按意图检索与读取
+
+用户说「上次那份双 11 复盘」「我们的品牌手册」「那张预算表」时，Agent 自己去找、去读，不需要用户 @（`server/engine/workspace-assets.ts`）。开关是 Agent 配置的 `workspaceAssets`（编辑器「高级 → 权限 → 读取工作空间资产」，默认开，老数据没有这个键时按开）。
+
+- **范围**：当前运行用户有查看权限的页面、文件、消息、数据表（含应用的数据）、应用（说明、地址、版本与它的数据表）、本体（只给元信息：层级、版本、对象类型清单；对象与指标仍走本体工具）、对话（文字记录，只有用户自己能看的）、目录（清单）。模型连接、集成、工具、MCP、技能、Agent 的配置与密钥、记忆（有 `search_memory`）、模板、评估集、评审单都不在范围里。
+- **权限**：和资产库列表同一套（`server/assets/query.ts` 的 `scopedBase` 在数据库里筛，结果页再用 `permissionsOf` 精确确认）；一律按运行用户本人的权限（去掉运行内部的 `trusted` / `system`），所以所有者角色同样看不到成员的私有页面与私人对话。每次调用都重新查权限，也重新读 Agent 配置（运行中关掉开关后，已编译的工具退回只读 @ 的范围）。子 Agent 跑在同一会话、同一用户下，委派时继承发起者的权限。
+- **工具**（都只读、免确认、幂等，登记为 `local` 只读）：
+  - `search_assets(query, kind?, cursor?)`：名称、描述在数据库里 `LIKE`（多个词用空格分开，名称命中 3 分、描述 2 分），正文复用 `search_references` 的做法——只扫最近更新的 2000 篇页面、消息（`BODY_SCAN_MAX`），按词 `LIKE`，命中 1 分；名称 / 描述候选最多 500 个。两路合并后按「@ 过的（含 @ 的目录里的）→ 得分 → 更新时间」排序，按偏移分页，单页最多 20 条（`nextCursor`）。每条返回 id、类型、名称、所在目录（用户看得到时）、更新日期、描述、正文片段。`query` 为空时按更新时间列出；当前这个对话本身不出现。
+  - `read_reference(id, offset?, sheet?)`：复用 @ 引用的读取逻辑（`readReference` 的 `access: "workspace"`），从「只限 @ 范围」放宽为「有查看权限即可」；应用、本体、对话转成给模型看的文本，目录清单列工作空间范围里的类型。
+  - `query_table`：同样放宽到有查看权限的数据表。写工具 `table_insert` / `table_update` 的规则不变（只写 @ 范围里、有编辑权限的表，每次确认）。
+  - 开关打开时 `search_references` 不再单独提供：`search_assets` 覆盖它（同样按名称、描述、正文，@ 的排在最前），模型面对的工具少一个、说法不重复。关掉时和以前一样：有 @ 才有 `read_reference` / `search_references`，范围外读不到。
+- **按意图提示**：每次顶层运行开始时（`before_run` 钩子，与界面状态 `server/engine/ui/context.ts` 同一种写法），用这条用户消息的原文（去掉引用、附件等块）做一次轻量检索：消息与名称归一化（转小写、去空白）后按二字组匹配——名称整个出现在消息里，或名称的二字组至少 70% 出现在消息里；描述和消息有两个以上相同的四字组也算。限权限，排除当前对话与已 @ 的内容，取前 5 条，写成一条隐藏消息（`role: custom`、`display: false`、`customType: kumi.asset_hints`，存进会话、界面不显示）跟在用户消息后面：`<asset_hints>` 块里只有类型、名称、id，整段最多 600 字。没有命中不写；子 Agent 的运行、关了开关的 Agent 不做。数据库里先用二字组 `LIKE` 筛出候选（最多 100 个，按命中个数排序），覆盖率在内存里算。回复语言判断跳过这条提示（`server/engine/language-reminder.ts`）。
+- **系统提示词**：开关打开时 `buildSystemPrompt` 末尾追加一节「工作空间资产」：用户提到工作空间里的东西时先 `search_assets` 再读取，回答写明出处，不让用户去 @。
+- **规模**：检索全部走数据库查询，不把空间读进内存。`tests/workspace-assets.test.ts` 用 1 万个资产（sqlite）测单次检索与提示都在 300ms 内（本机实测 20–50ms）。
+- **界面**：步骤名「搜索资产「词」：n 个结果」「读取「名字」」（类型标签「资产」，三语），展开后列出能点开的资产链接（对话打开会话，其余打开资产详情；`src/features/conversation/references.ts` 的 `stepAssets`）。
 
 ## 幂等、失败和恢复
 

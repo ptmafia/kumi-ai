@@ -22,7 +22,8 @@ const skipsAll = (ctx: Context, kinds?: string[]) => !!ctx.system || (!!ctx.trus
 /** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，三种数据库写法一致） */
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
-function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
+/** 看得到的资产（按 f 筛选）的查询骨架：资产库列表与 Agent 的工作空间资产检索（server/engine/workspace-assets.ts）共用同一套权限 SQL */
+export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<AssetRow> {
   const scope = f.scope ?? "all";
   const qb = repo(Assets).createQueryBuilder("a").where("a.workspaceId = :ws", { ws: ctx.workspaceId });
   qb.andWhere(scope === "trash" ? "a.deletedAt IS NOT NULL" : "a.deletedAt IS NULL");

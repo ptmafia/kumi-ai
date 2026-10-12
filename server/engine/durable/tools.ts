@@ -130,7 +130,7 @@ export function toDurableTool<TToolContext>(
   options: DurableToolOptions<TToolContext> = {},
 ): ToolRegistration {
   const replay = options.replay ?? tool.durableReplay ?? replayFor(options.marks ?? (toolContext as ReplayMarks), tool.name);
-  if (tool.durable) return nativeTool(tool.name, tool.durable, toolContext, replay, options);
+  if (tool.durable) return nativeTool(tool, tool.durable, toolContext, replay, options);
   return defineTool({
     name: tool.name,
     description: tool.description,
@@ -185,7 +185,7 @@ function withEnv(api: ToolExecutionApi<any>, env: ExecutionEnv): ToolExecutionAp
 
 /** 原生工具的同名包装注册：先按这次调用的工具上下文取执行环境，再调原生 execute */
 function nativeTool<TToolContext>(
-  name: string,
+  tool: KumiToolLike<TToolContext>,
   native: NonNullable<KumiToolLike<TToolContext>["durable"]>,
   toolContext: TToolContext,
   replay: "safe" | "unsafe",
@@ -194,8 +194,10 @@ function nativeTool<TToolContext>(
   const reg = native.registration;
   return {
     ...reg,
-    name,
+    name: tool.name,
     replay,
+    // 参数容错（withJsonArgs）照旧：原生注册没有自己的才用 Kumi 的
+    ...(!reg.prepareArguments && tool.prepareArguments ? { prepareArguments: tool.prepareArguments as (args: unknown) => any } : {}),
     async execute(args, api, context) {
       const tc = (options.contextFor ? await options.contextFor(String(api.conversationId), context) : undefined) ?? toolContext;
       const env = await native.env(tc);

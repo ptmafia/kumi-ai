@@ -330,6 +330,9 @@ test("toDurableTool 包原生工具：同名注册保留原生 outputLimits，re
   assert.equal(reg.replay, "unsafe");
   assert.deepEqual(reg.outputLimits, bash.outputLimits);
   assert.equal(toDurableTool({ ...kumiTool, name: "bash" }, { env, idempotent: new Map([["bash", true]]) }).replay, "safe");
+  // withJsonArgs 的参数容错照旧挂上
+  const repair = (a: unknown) => a as any;
+  assert.equal(toDurableTool({ ...kumiTool, prepareArguments: repair }, withEnv).prepareArguments, repair);
 
   let out = "";
   const api = {

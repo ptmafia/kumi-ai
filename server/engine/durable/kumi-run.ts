@@ -23,6 +23,8 @@ import {
   ProviderDoc,
   ToolTask,
   type Extension,
+  type HookApi,
+  type TaskId,
   type ToolExecutionResult,
   type ToolRegistration,
 } from "@earendil-works/pi-durable";
@@ -253,7 +255,9 @@ function runExtension(sessionId: string): Extension {
     name: "kumi-run",
     hooks: [
       hook(ToolTask, {
-        afterTool(call: ToolCall, result: ToolExecutionResult) {
+        afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
+          // 工具任务号：tool_finished 事件补任务的 startedAt / endedAt（deliver 里按它查任务记录）
+          toolTasks.set(`${sessionId}\0${call.id}`, api.taskId);
           // 工具执行完：actions 行从 approved 推进到终态（旧 events.ts 的 tool_end 副作用，B5 遗留）
           const runId = runIdFor(sessionId);
           const rec = runOf(runId);
@@ -345,6 +349,8 @@ export function setPromptExtensions(f: PromptFactory): void {
 // ---------------------------------------------------------------- 宿主
 
 const workspaceOf = new Map<string, string>();
+/** `${sessionId}\0${callId}` → 工具任务号（afterTool 记、tool_finished 发出时取走） */
+const toolTasks = new Map<string, TaskId>();
 /** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
 const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
 /** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
@@ -364,6 +370,15 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
       if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);
+    }
+    if (ev.type === "tool_finished") {
+      // 任务的 startedAt / endedAt（pi 1.1.0 任务记录）：运行详情与卡住的任务排查用；查不到就不带
+      const key = `${sessionId}\0${String(ev.data.callId ?? "")}`;
+      const taskId = toolTasks.get(key);
+      toolTasks.delete(key);
+      const task = taskId ? await host?.get(sessionId)?.harness.getTask(taskId, cc).catch(() => undefined) : undefined;
+      if (task?.startedAt !== undefined) ev.data.startedAt = task.startedAt;
+      if (task?.endedAt !== undefined) ev.data.endedAt = task.endedAt;
     }
     if (ev.type === "queue_updated") {
       lastInbox.set(runId, (ev.data.items as { entryId: string; kind: string; text: string }[]) ?? []);

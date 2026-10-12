@@ -378,11 +378,11 @@ test("不可见条目：pi.system、pi.reset、kumi.hidden、旧式 display:fals
     ev({ type: "message_end", entry: entry(4, "pi.user", { role: "custom", display: false, content: "x" }) }),
     ev({ type: "message_end", entry: entry(5, "pi.user", { role: "user", content: "看得见", timestamp: 9 }) }),
   ]);
-  assert.deepEqual(out.map((e) => [e.type, (e.data as any).id]), [["message_saved", 5]]);
+  assert.deepEqual(out.map((e) => [e.type, (e.data as any).id]), [["message_saved", "5"]]);
   const m2 = createDurableEventMapper({ runId: () => "r2", visibleKinds: ["kumi.note"] });
   m2.attach(snapshot());
   const out2 = m2.map([ev({ type: "message_end", entry: entry(6, "kumi.note", { role: "user", content: "笔记", timestamp: 3 }) })]);
-  assert.deepEqual(out2[0].data, { id: 6, role: "user", content: "笔记", data: { role: "user", content: "笔记", timestamp: 3 }, runId: "r2", createdAt: 3 });
+  assert.deepEqual(out2[0].data, { id: "6", role: "user", content: "笔记", data: { role: "user", content: "笔记", timestamp: 3 }, runId: "r2", createdAt: 3 });
 });
 
 test("工具故障 / 孤儿（tool_execution_end 没有结果条目）：tool_finished isError=true、content 为空", () => {
@@ -417,7 +417,7 @@ test("attach 基线不产出事件；溢出快照补齐缺失的工具与消息�
     "message_saved:toolResult",
   ]);
   // 不会重复落已经发过的用户消息
-  assert.ok(!b.some((e) => e.type === "message_saved" && (e.data as any).id === 1));
+  assert.ok(!b.some((e) => e.type === "message_saved" && (e.data as any).id === "1"));
 });
 
 test("inbox_update：write 模式不展示、重复列表不重发；toEventRows / sourcesUsedEvent 的形状", () => {

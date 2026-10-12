@@ -239,7 +239,8 @@ export function createDurableEventMapper(o: DurableEventMapperOptions): DurableE
     // 只给模型看的说明（旧格式 role:"custom", display:false）不推给前端
     if (m.role === "custom" && m.display === false) return;
     push("message_saved", {
-      id: entry.id,
+      // 条目号转成字符串：与会话详情（session-read.ts）的消息 id 同一类型，前端按字符串用（存消息、编辑重发 / 重新生成的 entryId）
+      id: String(entry.id),
       role: m.role,
       content: hide(messageText(m)),
       data: hide(m),

@@ -216,24 +216,27 @@ test("OAuth 服务：save_mcp / list_mcp_tools 返回 needsAuthorization；授�
   assert.equal(parseMcpAccessNeed(JSON.stringify({ saved: true, mcp: { id: "x", name: "y" } })), undefined);
 });
 
-test("运行中 start_build(mcp) 后下一轮就有接入工具；非所有者调用时直接说明只有所有者能接入，不弹确认", async () => {
+test("运行中 start_build(mcp) 后下一轮就有接入工具；非所有者进不了接入 MCP 的搭建（start_build 直接说明只有所有者能接入）", async () => {
   const turns: ScriptInput[] = [];
   model.setScript("kumi-n2", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     turns.push(i);
     const n = i.toolResults.length;
     if (n === 0) return { calls: [{ id: "b1", name: "start_build", args: { kind: "mcp", name: "图表" } }] };
-    if (n === 1) return { calls: [{ id: "b2", name: "save_mcp", args: { name: "编辑者的服务", url: ui.url + "?e=1", auth: "none" } }] };
     return { text: "好" };
   });
-  const editor = await app.addMember("editor");
-  const sid = (await app.request("/sessions", "POST", {}, editor)).body.id as string;
-  await send(sid, "帮我接一个 MCP", editor);
+  // 所有者：同一次运行里 start_build 之后下一轮就有接入工具
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  await send(sid, "帮我接一个 MCP");
   for (const t of MCP_TOOLS) assert.ok(!turns[0].tools.includes(t), `进入前不该有 ${t}`);
   for (const t of MCP_TOOLS) assert.ok(turns[1].tools.includes(t), `start_build 后该有 ${t}：${turns[1].tools.join(",")}`);
-  assert.match(turns[2].toolResults[1].content, /只有工作空间所有者能接入 MCP 服务/);
-  const mine = (await app.request("/resources")).body.filter((x: any) => x.kind === "mcp" && x.name === "编辑者的服务");
-  assert.equal(mine.length, 0);
+  // 编辑者：start_build 被拒，说明只有所有者能接入，没有接入工具
+  turns.length = 0;
+  const editor = await app.addMember("editor");
+  const esid = (await app.request("/sessions", "POST", {}, editor)).body.id as string;
+  await send(esid, "帮我接一个 MCP", editor);
+  assert.match(turns[1].toolResults[0].content, /只有工作空间所有者能接入 MCP 服务/);
+  for (const t of MCP_TOOLS) assert.ok(!turns[1].tools.includes(t), `编辑者不该有 ${t}`);
 });
 
 test("推荐（纯函数）：只读优先；没有目标时推荐全部只读；与目标相关的写操作放进 optional", async () => {

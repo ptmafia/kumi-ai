@@ -72,7 +72,7 @@ import { USER_TEXT_MAX } from "../ontology/notes.ts";
 const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
 import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
-import { closeDurableSession, drainDurableNextRun, driveDurableRun, type DurableRunResult } from "./durable/kumi-run.ts";
+import { closeDurableSession, drainDurableNextRun, driveDurableRun, releaseAfterRun, type DurableRunResult } from "./durable/kumi-run.ts";
 import {
   harnessRuns,
   totalRunCount,
@@ -1195,6 +1195,9 @@ async function driveKumiRun(
   //   finally 里单独释放（无条件释放的硬约束不变）。
   // 停机交接 / 所有权被接管（durable）：运行没有结束——不落库、不释放会话锁、不发 run_finished，下次启动或接管的实例 resume 接着跑
   if (finalStatus === "suspended") {
+    // 进程内排着的 nextRun 消息跟着进程走：还给用户，提示重新发送
+    const lost = durableRun ? drainDurableNextRun(runId) : [];
+    if (lost.length) emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${lost.map((q) => q.text).join("\n\n")}` });
     await eventsFlushed(runId).catch(() => undefined);
     return;
   }
@@ -1297,6 +1300,8 @@ async function driveKumiRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 多实例：会话空闲就释放所有权，用户的下一条消息分到别的实例也能马上接着跑
+  await releaseAfterRun(sessionId);
   // 运行保护留痕（操作审计）：平台替用户干预了这次运行——复用了结果、提醒收尾或进了收尾轮
   if (settledHere && runGuard) await audit(ctx, "run.guard", runId, { sessionId, agentId: agent.id, status: finalStatus, ...runGuard });
   // 运行结束钩子（自动评估等）：只通知顶层运行、只由真正收尾了它的实例通知一次；订阅者出错不影响这里

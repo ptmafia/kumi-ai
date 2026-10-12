@@ -238,6 +238,22 @@ test("两个宿主抢同一会话：只有一个拿到并能运行，另一个�
   await loser.host.closeAll();
 });
 
+test("答完就交出：closeIfIdle 只关空闲的会话（运行中不关），关掉后另一个实例立即拿到", async () => {
+  const A = makeHost("inst-idle-a");
+  const B = makeHost("inst-idle-b");
+  const address = newAddress();
+  const s = await A.host.open(address);
+  A.faux.setResponses([DONE()]);
+  const sub = await s.submit({ content: "你好", runId: "run_idle" });
+  assert.equal(await A.host.closeIfIdle(address.sessionId), false, "运行中不关");
+  assert.equal((await sub.wait()).status, "done");
+  assert.equal(await A.host.closeIfIdle(address.sessionId), true, "答完空闲就关");
+  assert.equal(A.host.size, 0);
+  const s2 = await B.host.open(address);
+  assert.deepEqual(visibleKinds(await allEntries(s2)), ["pi.user", "pi.assistant"]);
+  await B.host.closeAll();
+});
+
 // ---------- 被接管 ----------
 test("被接管：续租发现所有权丢失（onLost）→ 旧宿主自动关闭该会话", async () => {
   const A = makeHost("inst-a", { leaseMs: 150 });

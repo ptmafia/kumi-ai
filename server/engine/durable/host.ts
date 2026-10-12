@@ -705,6 +705,14 @@ export class DurableHost {
     if (s) await this.closeSession(s, "closed");
   }
 
+  /** 会话开着且空闲（没有运行、没有排队）就关掉、释放所有权；返回关没关 */
+  async closeIfIdle(sessionId: string): Promise<boolean> {
+    const s = this.sessions.get(sessionId);
+    if (!s || (await s.busy().catch(() => true))) return false;
+    await this.closeSession(s, "idle");
+    return true;
+  }
+
   /** 超过 maxOpen 时，从最久没用的开始关空闲会话 */
   private async evict(): Promise<void> {
     const max = this.options.maxOpen ?? 200;

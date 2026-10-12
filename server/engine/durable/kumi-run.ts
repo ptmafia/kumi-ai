@@ -455,6 +455,19 @@ export function kumiHost(): DurableHost {
   return host;
 }
 
+/** 会话被别的实例占着时，开会话的重试次数（合计约 2.5 秒） */
+const OPEN_BUSY_RETRIES = 4;
+
+/**
+ * 一次顶层运行结束后：多实例部署（设了 INSTANCE_ID）下，会话空闲就立即关掉、释放所有权租约——用户的下一条消息可能被分到
+ * 别的实例，租约留在这里会让那边打不开会话（要等 SESSION_IDLE_MS）。单实例保留缓存，下一轮不用重放提交日志。
+ * 还有后台任务（后台子 Agent）在跑的会话不关，等空闲回收。
+ */
+export async function releaseAfterRun(sessionId: string): Promise<void> {
+  if (!process.env.INSTANCE_ID) return;
+  await host?.closeIfIdle(sessionId).catch((e) => warn("运行结束后释放会话失败", e));
+}
+
 /** 关掉这个会话的 Harness（会话删除 / 归档 / 强制收尾）；没开着时什么也不做 */
 export async function closeDurableSession(sessionId: string): Promise<void> {
   await host?.close(sessionId);
@@ -741,11 +754,16 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   // 选模型按发起人权限（与旧路径同一个 ctx 读连接；工作空间 Models 是系统身份注册的，B3 遗留）
   const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
   let s: HostedSession;
-  try {
-    s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
-  } catch (e) {
-    if (e instanceof SessionBusyError) throw new Error("这个会话正由另一个服务实例处理，请稍后重试");
-    throw e;
+  // 别的实例刚跑完这个会话、正在交出所有权（多实例下运行结束就释放，见 releaseAfterRun）：短暂重试，不直接失败
+  for (let attempt = 0; ; attempt++) {
+    try {
+      s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
+      break;
+    } catch (e) {
+      if (!(e instanceof SessionBusyError)) throw e;
+      if (attempt >= OPEN_BUSY_RETRIES) throw new Error("这个会话正由另一个服务实例处理，请稍后重试");
+      await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+    }
   }
   const wm = await workspaceModels(ctx.workspaceId);
   ensureDemoProvider(wm.models);

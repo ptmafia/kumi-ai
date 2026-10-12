@@ -2,6 +2,8 @@
  * SandboxExecutionEnv 对 pi 1.1.0 ExecutionEnv 的一致性（上游 registerEnvConformance）。
  * 后端两种：本地执行器替身（进程内起、真实 HTTP、经 safeFetch），以及平台执行服务的桥接逻辑
  * （Docker 里的 Linux 容器模拟沙箱，没有 Docker 时跳过）。每个用例开一个新 key 的沙箱，cwd 是空目录。
+ * 两种后端各再跑一遍「旧协议」：本地执行器的 legacyProtocol 模式，与旧版桥接逻辑的原样副本（tests/fixtures/legacy-cloudflare-bridge.js）——
+ * 线上 Worker 没重新部署时，SandboxExecutionEnv 自动降级后同样要过整套一致性用例。
  */
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +22,7 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { registerEnvConformance } = await import("@earendil-works/pi-durable/testing");
 const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
 const { handleEnvRequest, HOME } = await import("../sandbox/cloudflare-executor/src/bridge.js");
+const { handleEnvRequest: handleLegacyEnvRequest } = await import("./fixtures/legacy-cloudflare-bridge.js");
 const { openSandboxEnv } = await import("../server/engine/sandbox-env");
 
 /** 上游套件用 Vitest/Jest 风格的 expect；这里用 node:assert 实现它用到的匹配器 */
@@ -62,16 +65,25 @@ const local: Server = createLocalExecutor({ rootDir, authToken: "secret" });
 await new Promise<void>((r) => local.listen(0, "127.0.0.1", r));
 const localBase = `http://127.0.0.1:${(local.address() as { port: number }).port}/`;
 after(() => new Promise<void>((r) => local.close(() => r())));
+const legacyLocal: Server = createLocalExecutor({ rootDir, authToken: "secret", legacyProtocol: true });
+await new Promise<void>((r) => legacyLocal.listen(0, "127.0.0.1", r));
+const legacyLocalBase = `http://127.0.0.1:${(legacyLocal.address() as { port: number }).port}/`;
+after(() => new Promise<void>((r) => legacyLocal.close(() => r())));
 
-registerEnvConformance(runner, "SandboxExecutionEnv 一致性（本地执行器）", async (use) => {
-  const env = await openSandboxEnv({ baseUrl: localBase, token: "secret", key: `ws/conf-${randomUUID()}` });
-  try {
-    await use(env);
-  } finally {
-    await env.cleanup(BACKGROUND);
-    await env.close();
-  }
-});
+for (const [name, base] of [
+  ["SandboxExecutionEnv 一致性（本地执行器）", localBase],
+  ["SandboxExecutionEnv 一致性（本地执行器 · 旧协议自动降级）", legacyLocalBase],
+] as const) {
+  registerEnvConformance(runner, name, async (use) => {
+    const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: `ws/conf-${randomUUID()}` });
+    try {
+      await use(env);
+    } finally {
+      await env.cleanup(BACKGROUND);
+      await env.close();
+    }
+  });
+}
 
 // ---------- 平台执行服务的桥接逻辑（Docker 容器模拟沙箱） ----------
 const dockerOk = spawnSync("docker", ["image", "inspect", "python:3.12-slim"], { stdio: "ignore" }).status === 0;
@@ -119,26 +131,32 @@ if (dockerOk) {
     },
     async destroy() {},
   });
-  const bridge = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    const request = new Request(`http://127.0.0.1${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: Buffer.concat(chunks) });
-    const r = (await handleEnvRequest(request, { token: "secret", getSandbox: adapter })) ?? new Response("not found", { status: 404 });
-    res.writeHead(r.status, { "content-type": "application/json" });
-    res.end(Buffer.from(await r.arrayBuffer()));
-  });
-  await new Promise<void>((r) => bridge.listen(0, "127.0.0.1", r));
-  const bridgeBase = `http://127.0.0.1:${(bridge.address() as { port: number }).port}/`;
-  after(() => new Promise<void>((r) => bridge.close(() => r())));
-
-  registerEnvConformance(runner, "SandboxExecutionEnv 一致性（平台执行服务桥接）", async (use) => {
-    const env = await openSandboxEnv({ baseUrl: bridgeBase, token: "secret", key: `ws/c${randomUUID().slice(0, 12)}` });
-    try {
-      await use(env);
-    } finally {
-      await env.cleanup(BACKGROUND);
-    }
-  });
+  const bridgeOf = async (handle: typeof handleEnvRequest) => {
+    const bridge = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const c of req) chunks.push(c as Buffer);
+      const request = new Request(`http://127.0.0.1${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: Buffer.concat(chunks) });
+      const r = (await handle(request, { token: "secret", getSandbox: adapter })) ?? new Response("not found", { status: 404 });
+      res.writeHead(r.status, { "content-type": "application/json" });
+      res.end(Buffer.from(await r.arrayBuffer()));
+    });
+    await new Promise<void>((r) => bridge.listen(0, "127.0.0.1", r));
+    after(() => new Promise<void>((r) => bridge.close(() => r())));
+    return `http://127.0.0.1:${(bridge.address() as { port: number }).port}/`;
+  };
+  for (const [name, base] of [
+    ["SandboxExecutionEnv 一致性（平台执行服务桥接）", await bridgeOf(handleEnvRequest)],
+    ["SandboxExecutionEnv 一致性（旧版平台执行服务桥接 · 自动降级）", await bridgeOf(handleLegacyEnvRequest)],
+  ] as const) {
+    registerEnvConformance(runner, name, async (use) => {
+      const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: `ws/c${randomUUID().slice(0, 12)}` });
+      try {
+        await use(env);
+      } finally {
+        await env.cleanup(BACKGROUND);
+      }
+    });
+  }
 } else {
   it("SandboxExecutionEnv 一致性（平台执行服务桥接）", { skip: "需要 Docker 与 python:3.12-slim 镜像" }, () => {});
 }

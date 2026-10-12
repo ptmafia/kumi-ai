@@ -342,11 +342,17 @@ function makeEnv(root) {
   };
 }
 
+/** 旧协议（R11 之前）没有的 fs 操作 */
+const LEGACY_UNKNOWN_FS_OPS = new Set(["truncate", "flush", "scan"]);
+
 /**
  * 建服务（不 listen）。tests/sandbox-local-executor.test.ts 在进程内用它。
- * @param {{ rootDir: string; authToken?: string; idleMs?: number; maxOutputBytes?: number }} o
+ * legacyProtocol（或环境变量 LOCAL_EXECUTOR_LEGACY_PROTOCOL=1）：模拟还没重新部署的旧版执行服务——不认识 argv 与
+ * truncate / flush / scan（HTTP 400），exec 忽略 spill、不回报 omitted / spillPath。测试与走查用它验证 Kumi 的旧协议降级。
+ * @param {{ rootDir: string; authToken?: string; idleMs?: number; maxOutputBytes?: number; legacyProtocol?: boolean }} o
  */
 export function createLocalExecutor(o) {
+  const legacy = o.legacyProtocol ?? process.env.LOCAL_EXECUTOR_LEGACY_PROTOCOL === "1";
   const rootDir = resolve(o.rootDir);
   const authToken = o.authToken || "";
   const idleMs = o.idleMs ?? 10 * 60_000;
@@ -410,6 +416,7 @@ export function createLocalExecutor(o) {
         }
         case "/env/fs": {
           const env = envOf(body);
+          if (legacy && LEGACY_UNKNOWN_FS_OPS.has(body.op)) throw badRequest(`未知的 fs 操作：${body.op}`);
           const r = await env.fs(body);
           return send(res, 200, body.op === "readBinary" ? binaryJson(r) : resultJson(r));
         }
@@ -427,6 +434,16 @@ export function createLocalExecutor(o) {
           res.on("close", () => {
             if (!res.writableFinished) ac.abort();
           });
+          if (legacy) {
+            // 旧协议：只认 command 字符串；spill 不认识（忽略）；结果里没有 omitted / spillPath
+            if (typeof body.command !== "string" || !body.command) throw badRequest("command 缺失");
+            const r = await env.exec({ command: body.command, cwd: body.cwd, env: body.env, timeout: body.timeout, maxOutputBytes: body.maxOutputBytes ?? maxOutputBytes }, ac.signal);
+            if (r.ok) {
+              delete r.value.omitted;
+              delete r.value.spillPath;
+            }
+            return send(res, 200, resultJson(r));
+          }
           return send(res, 200, resultJson(await env.exec({ ...body, maxOutputBytes: body.maxOutputBytes ?? maxOutputBytes }, ac.signal)));
         }
         default:

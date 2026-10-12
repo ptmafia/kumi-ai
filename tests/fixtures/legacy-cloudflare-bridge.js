@@ -1,0 +1,258 @@
+// 旧版（R11 之前）平台执行服务桥接逻辑的原样副本（main 上的 sandbox/cloudflare-executor/src/bridge.js），只给测试用：
+// 模拟线上还没重新部署的 Worker，验证 server/engine/sandbox-env.ts 的旧协议降级（tests/engine-sandbox-env-conformance.test.ts）。
+/**
+ * Cloudflare Sandbox → Kumi /env 协议的桥接逻辑（与 Workers 运行时无关，可在 Node 里测试）。
+ *
+ * deps.getSandbox(id) 返回一个适配对象（index.js 用 Durable Object + Container API 实现）：
+ *   exec(cmd, {cwd, env, timeout}) → {exitCode, stdout, stderr}；readFile(path, {encoding:"base64"}) → {content}；
+ *   writeFile(path, base64, {encoding:"base64"})；destroy()。
+ * deps.token 是 Kumi 调用时带的 Bearer；deps.previewUrl(id, port) 给出预览地址（index.js 按有无自定义域名决定形式）。
+ *
+ * 协议与 sandbox/local-executor、sandbox/e2b-executor 相同（docs/SANDBOX.md）：
+ *   POST /env/open {key} → {envId, cwd}      envId 就是规范化后的 key（Durable Object 自己保持状态）
+ *   POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}
+ *   POST /env/fs   {envId, op, path, …}       fs 失败用 200 + {ok:false, error:{code,message,path}}
+ *   POST /env/expose {envId, port} → {url}
+ *   POST /env/close {envId}                   不销毁（SDK 的 sleepAfter 负责休眠回收）；destroy:true 才销毁
+ */
+export const HOME = "/workspace";
+const MAX_OUT = 120 * 1024;
+
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8" } });
+const sq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+const okv = (value) => ({ ok: true, value: value === undefined ? null : value });
+const ferr = (code, message, path) => ({ ok: false, error: { code, message, ...(path ? { path } : {}) } });
+
+/** Kumi 的 key（workspaceId/sessionId）→ Sandbox id：小写字母数字连字符、≤ 63（会出现在预览域名里） */
+export function sandboxIdOf(key) {
+  const id = String(key || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63);
+  return id || null;
+}
+
+function absIn(p) {
+  const raw = String(p ?? "").startsWith("/") ? String(p) : `${HOME}/${String(p ?? "").replace(/^\.\//, "")}`;
+  const parts = [];
+  for (const seg of raw.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return "/" + parts.join("/");
+}
+
+const tail = (s, max) => {
+  const b = new TextEncoder().encode(s ?? "");
+  if (b.length <= max) return { text: s ?? "", truncated: false };
+  return { text: new TextDecoder().decode(b.slice(b.length - max)), truncated: true };
+};
+
+async function sh(sb, cmd, opts = {}) {
+  const r = await sb.exec(cmd, { cwd: opts.cwd ?? HOME, ...(opts.env ? { env: opts.env } : {}), ...(opts.timeout ? { timeout: opts.timeout } : {}) });
+  return { exitCode: r.exitCode ?? (r.success ? 0 : 1), stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+}
+
+const fileErrFrom = (stderr, path) => {
+  const m = String(stderr || "");
+  if (/No such file|not found|does not exist/i.test(m)) return ferr("not_found", m.trim() || "不存在", path);
+  if (/Permission denied/i.test(m)) return ferr("permission_denied", m.trim(), path);
+  if (/Not a directory/i.test(m)) return ferr("not_directory", m.trim(), path);
+  if (/Is a directory/i.test(m)) return ferr("is_directory", m.trim(), path);
+  if (/Directory not empty/i.test(m)) return ferr("invalid", m.trim(), path);
+  return ferr("unknown", m.trim() || "操作失败", path);
+};
+
+// stat 输出：类型|大小|修改时间(秒)|名字
+const STAT = `stat -c '%F|%s|%Y|%n'`;
+const kindOf = (t) => (t.includes("directory") ? "directory" : t.includes("symbolic") ? "symlink" : "file");
+const infoFromLine = (line) => {
+  const [t, size, mtime, ...rest] = line.split("|");
+  const path = rest.join("|");
+  return { name: path.split("/").pop(), path, kind: kindOf(t), size: Number(size), mtimeMs: Number(mtime) * 1000 };
+};
+
+async function fsOp(sb, body) {
+  const path = absIn(body.path);
+  switch (body.op) {
+    case "read": {
+      const r = await sb.readFile(path, { encoding: "base64" }).catch((e) => ({ error: e }));
+      if (r.error) return fileErrFrom(r.error.message, path);
+      const content = r.encoding === "base64" || body.forceBase64 !== false ? atobUtf8(r.content) : r.content;
+      return okv(content);
+    }
+    case "readLines": {
+      const r = await sb.readFile(path, { encoding: "base64" }).catch((e) => ({ error: e }));
+      if (r.error) return fileErrFrom(r.error.message, path);
+      const lines = atobUtf8(r.content).split("\n");
+      if (lines.at(-1) === "") lines.pop();
+      return okv(typeof body.maxLines === "number" ? lines.slice(0, body.maxLines) : lines);
+    }
+    case "readBinary": {
+      const r = await sb.readFile(path, { encoding: "base64" }).catch((e) => ({ error: e }));
+      if (r.error) return fileErrFrom(r.error.message, path);
+      return okv(r.content);
+    }
+    case "write":
+    case "append": {
+      const b64 = body.base64 !== undefined ? String(body.base64) : btoaUtf8(String(body.content ?? ""));
+      const dir = path.slice(0, path.lastIndexOf("/")) || "/";
+      const mk = await sh(sb, `mkdir -p ${sq(dir)}`);
+      if (mk.exitCode !== 0) return fileErrFrom(mk.stderr, path);
+      if (body.op === "write") {
+        await sb.writeFile(path, b64, { encoding: "base64" });
+        return okv(undefined);
+      }
+      const r = await sh(sb, `printf %s ${sq(b64)} | base64 -d >> ${sq(path)}`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "rename": {
+      const to = absIn(body.to);
+      const r = await sh(sb, `mkdir -p "$(dirname ${sq(to)})" && mv -f ${sq(path)} ${sq(to)}`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "info": {
+      const r = await sh(sb, `${STAT} ${sq(path)}`);
+      return r.exitCode === 0 ? okv(infoFromLine(r.stdout.trim())) : fileErrFrom(r.stderr, path);
+    }
+    case "list": {
+      const t = await sh(sb, `test -d ${sq(path)} || { test -e ${sq(path)} && echo 'Not a directory' >&2 || echo 'No such file' >&2; exit 1; }; find ${sq(path)} -mindepth 1 -maxdepth 1 -exec ${STAT} {} +`);
+      if (t.exitCode !== 0) return fileErrFrom(t.stderr, path);
+      return okv(t.stdout.split("\n").filter(Boolean).map(infoFromLine));
+    }
+    case "exists": {
+      const r = await sh(sb, `test -e ${sq(path)} -o -L ${sq(path)} && echo yes || echo no`);
+      return okv(r.stdout.trim() === "yes");
+    }
+    case "mkdir": {
+      const r = await sh(sb, `mkdir ${body.recursive === false ? "" : "-p"} ${sq(path)}`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "remove": {
+      const flags = body.recursive ? "-r" : "";
+      const r = await sh(sb, `if [ -d ${sq(path)} ] && [ -z ${sq(flags)} ]; then rmdir ${sq(path)}; else rm ${flags} ${body.force ? "-f" : ""} ${sq(path)}; fi`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "canonical": {
+      const r = await sh(sb, `readlink -e ${sq(path)}`);
+      return r.exitCode === 0 && r.stdout.trim() ? okv(r.stdout.trim()) : fileErrFrom(r.stderr || "No such file", path);
+    }
+    case "absolute":
+      return okv(path);
+    case "join":
+      return okv(absIn((Array.isArray(body.parts) ? body.parts : []).map(String).join("/")));
+    case "tempDir": {
+      const r = await sh(sb, `mktemp -d ${sq(`/tmp/${body.prefix ?? "tmp-"}XXXXXX`)}`);
+      return r.exitCode === 0 ? okv(r.stdout.trim()) : fileErrFrom(r.stderr);
+    }
+    case "tempFile": {
+      const r = await sh(sb, `mktemp ${sq(`/tmp/${body.prefix ?? ""}XXXXXX${body.suffix ?? ""}`)}`);
+      return r.exitCode === 0 ? okv(r.stdout.trim()) : fileErrFrom(r.stderr);
+    }
+    default:
+      throw Object.assign(new Error(`未知的 fs 操作：${body.op}`), { status: 400 });
+  }
+}
+
+function btoaUtf8(s) {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function atobUtf8(b64) {
+  const bin = atob(String(b64 ?? ""));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+async function execOp(sb, body) {
+  if (typeof body.command !== "string" || !body.command) throw Object.assign(new Error("command 缺失"), { status: 400 });
+  const maxOut = Math.max(1, Number(body.maxOutputBytes) || MAX_OUT);
+  const timeoutMs = body.timeout ? Number(body.timeout) * 1000 : 600_000;
+  let r;
+  try {
+    r = await sh(sb, body.command, { cwd: body.cwd ? absIn(body.cwd) : HOME, env: body.env && typeof body.env === "object" ? body.env : undefined, timeout: timeoutMs });
+  } catch (e) {
+    const m = String(e?.message || e);
+    return { ok: false, error: { code: /time ?out/i.test(m) ? "timeout" : "unknown", message: m } };
+  }
+  const so = tail(r.stdout, maxOut);
+  const se = tail(r.stderr, maxOut);
+  return okv({ exitCode: r.exitCode, stdout: so.text, stderr: se.text, truncated: so.truncated || se.truncated });
+}
+
+/** 处理一个 /env 请求；不是 /env/* 的路径返回 null（交给 Worker 的其他逻辑，例如预览代理）。 */
+const PREVIEW_PATH = /^\/previews\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(\d{4,5})(\/.*)?$/;
+
+/**
+ * 路径形式的预览路由：/previews/<沙箱>/<端口>/x → {id, port, path:"/x"}（path 为 null 表示要补斜杠重定向）。
+ * 页面里以 / 开头的绝对路径（Vite 开发服务器的 /@vite/client、/src/main.ts，构建产物的 /assets/…）丢了前缀，
+ * 按同源 Referer 回到所属沙箱；/env 协议请求从不按 Referer 路由。不是预览请求返回 undefined。
+ */
+export function previewTargetOf(url, referer) {
+  const m = PREVIEW_PATH.exec(url.pathname);
+  if (m) return { id: m[1], port: Number(m[2]), path: m[3] ?? null };
+  if (!referer || url.pathname === "/env" || url.pathname.startsWith("/env/")) return undefined;
+  let ref;
+  try {
+    ref = new URL(referer);
+  } catch {
+    return undefined;
+  }
+  if (ref.origin !== url.origin) return undefined;
+  const r = PREVIEW_PATH.exec(ref.pathname);
+  return r ? { id: r[1], port: Number(r[2]), path: url.pathname } : undefined;
+}
+
+export async function handleEnvRequest(request, deps) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/env/")) return null;
+  if (request.method !== "POST") return json(405, { error: "只接受 POST" });
+  if (deps.token) {
+    const got = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
+    if (got.length !== deps.token.length || got !== deps.token) return json(401, { error: "认证失败" });
+  }
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json(400, { error: "请求正文非法" });
+  }
+  try {
+    if (url.pathname === "/env/open") {
+      const id = sandboxIdOf(body.key);
+      if (!id) return json(400, { error: "key 非法" });
+      const sb = deps.getSandbox(id);
+      // 工作目录可能还不存在（镜像没建）：在 / 下创建，不能以它自己为 cwd
+      const mk = await sh(sb, `mkdir -p ${HOME}`, { cwd: "/" });
+      if (mk.exitCode !== 0) return json(500, { error: `创建工作目录失败：${mk.stderr}` });
+      return json(200, { envId: id, cwd: HOME });
+    }
+    const id = sandboxIdOf(body.envId);
+    if (!id || id !== String(body.envId)) return json(404, { error: "envId 不存在" });
+    const sb = deps.getSandbox(id);
+    switch (url.pathname) {
+      case "/env/close":
+        if (body.destroy === true && typeof sb.destroy === "function") await sb.destroy();
+        return json(200, { ok: true });
+      case "/env/fs":
+        return json(200, await fsOp(sb, body));
+      case "/env/exec":
+        return json(200, await execOp(sb, body));
+      case "/env/expose": {
+        const port = Number(body.port);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535) return json(400, { error: "port 需为 1024–65535 的整数" });
+        if (typeof deps.previewUrl !== "function") return json(501, { error: "这个执行服务不支持端口预览" });
+        return json(200, { url: String(deps.previewUrl(id, port)).replace(/\/?$/, "/") });
+      }
+      default:
+        return json(404, { error: `未知路径 ${url.pathname}` });
+    }
+  } catch (e) {
+    return json(e?.status || 500, { error: String(e?.message || e) });
+  }
+}

@@ -12,6 +12,9 @@
 //     captureExec（项目预览、技能脚本）。
 //   - openBinaryReader 打开时把整个文件读进内存（之后改名 / 覆盖都不影响已打开的读取器）；openDirReader 第一次
 //     next 时列目录；watch 是轮询（mode: "polling"），每轮一次 scan 请求比对快照。
+//   - 旧协议兼容：执行服务还没重新部署（不认识 argv、truncate / flush / scan，exec 不回报 omitted、不支持 spill）时
+//     自动降级——argv 转成逐个加引号的命令字符串、truncate / flush / scan 用 shell 命令实现（watch 随之用 find 轮询）、
+//     spill 退回到只截断；按沙箱记住探测结果，降级记一条 warn 日志（每个执行服务每种能力一次），不报错。
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import type { Context } from "@earendil-works/chord";
 import {
@@ -36,6 +39,7 @@ import {
   type WatchChange,
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
+import { log } from "../log";
 import { readLimited, safeFetch } from "../network";
 
 /** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
@@ -59,6 +63,67 @@ export const SANDBOX_WATCH_POLL_MS = Math.max(100, Number(process.env.SANDBOX_WA
 export const SANDBOX_WATCH_MAX_ENTRIES = 10_000;
 /** 连续这么多轮 scan 失败（执行服务不可达、沙箱已关闭）就停止监视并报 error */
 const WATCH_MAX_FAILURES = 10;
+
+/**
+ * 旧协议执行服务不回报 omitted：每个流请它保留这么多尾部（大多数命令的完整输出都在里面，由这里按窗口精确统计省略量）。
+ * 两个流加 JSON 转义要落在单次响应体上限内。
+ */
+const LEGACY_EXEC_OUTPUT_BYTES = Math.floor(SANDBOX_RESPONSE_MAX_BYTES / 8);
+
+/** 新协议能力：argv、fs 的 truncate / flush / scan、exec 的 omitted + spill。undefined = 还没探测到 */
+type Capability = "argv" | "truncate" | "flush" | "scan" | "execExtras";
+type Capabilities = Partial<Record<Capability, boolean>>;
+/** 探测结果按沙箱缓存（键是 SandboxExecutionEnv.id）；有上限，最早的先丢 */
+const capabilityCache = new Map<string, Capabilities>();
+const CAPABILITY_CACHE_MAX = 5000;
+function capabilitiesOf(id: string): Capabilities {
+  let c = capabilityCache.get(id);
+  if (!c) {
+    c = {};
+    capabilityCache.set(id, c);
+    if (capabilityCache.size > CAPABILITY_CACHE_MAX) capabilityCache.delete(capabilityCache.keys().next().value!);
+  }
+  return c;
+}
+/** 降级日志：每个执行服务（host）每种能力只记一次 */
+const loggedDowngrades = new Set<string>();
+const DOWNGRADE_NOTE: Record<Capability, string> = {
+  argv: "argv 转成加引号的命令字符串",
+  truncate: "truncate 改用 shell 命令",
+  flush: "flush 改用 shell 命令（sync）",
+  scan: "scan（watch 轮询）改用 find",
+  execExtras: "命令输出不回报省略量、不落盘完整输出（spill 退回到只截断）",
+};
+/** 测试用：清掉探测缓存与日志去重 */
+export function resetSandboxCapabilityCache(): void {
+  capabilityCache.clear();
+  loggedDowngrades.clear();
+}
+
+/** 服务端不认识这个请求（旧协议）：HTTP 400，正文是「未知的 fs 操作」或「command 缺失」 */
+function isUnsupported(e: unknown, pattern: RegExp): boolean {
+  const s = e as { httpStatus?: number; serviceError?: string } | undefined;
+  return s?.httpStatus === 400 && pattern.test(String(s.serviceError ?? ""));
+}
+const UNKNOWN_FS_OP = /未知的 fs 操作|unknown fs op/i;
+const COMMAND_MISSING = /command/i;
+
+/** shell 单引号转义 */
+const shq = (s: string) => `'${String(s).replaceAll("'", `'\\''`)}'`;
+/** 旧协议下用 shell 跑的 fs 操作：把 stderr 映射成 FileError 的 code */
+function shellFileError(stderr: string, path: string): FileError {
+  const m = stderr.trim();
+  const code: FileErrorCode = /No such file|not found/i.test(m)
+    ? "not_found"
+    : /Permission denied|Operation not permitted|Read-only/i.test(m)
+      ? "permission_denied"
+      : /Is a directory/i.test(m)
+        ? "is_directory"
+        : /Not a directory/i.test(m)
+          ? "not_directory"
+          : "unknown";
+  return new FileError(code, m || "操作失败", path);
+}
 
 async function readJsonLimited(r: Response): Promise<any> {
   const text = await readLimited(r, SANDBOX_RESPONSE_MAX_BYTES);
@@ -146,7 +211,11 @@ export class SandboxExecutionEnv implements ExecutionEnv {
       if (context.abortSignal?.aborted) throw abortedError();
       throw new FileError("unknown", `执行服务响应无法读取：${(e as Error)?.message ?? e}`);
     }
-    if (!r.ok) throw new FileError("unknown", `执行服务返回 HTTP ${r.status}${json?.error ? `：${json.error}` : ""}`);
+    if (!r.ok)
+      throw Object.assign(new FileError("unknown", `执行服务返回 HTTP ${r.status}${json?.error ? `：${json.error}` : ""}`), {
+        httpStatus: r.status,
+        serviceError: typeof json?.error === "string" ? json.error : "",
+      });
     if (!json || typeof json.ok !== "boolean") throw new FileError("unknown", "执行服务返回了无法识别的结果");
     return json as ProtocolResult<T>;
   }
@@ -158,6 +227,97 @@ export class SandboxExecutionEnv implements ExecutionEnv {
       return ok(map(r.value));
     } catch (e) {
       return err(e instanceof FileError ? e : new FileError("unknown", String((e as Error)?.message ?? e), path));
+    }
+  }
+
+  /** 这个沙箱的执行服务支持哪些新协议能力（探测结果按沙箱缓存） */
+  private get caps(): Capabilities {
+    return capabilitiesOf(this.id);
+  }
+
+  /** 记下「执行服务不支持 cap」，并记一条降级日志（每个执行服务每种能力一次） */
+  private downgrade(cap: Capability): void {
+    this.caps[cap] = false;
+    let host = this.baseUrl;
+    try {
+      host = new URL(this.baseUrl).host;
+    } catch {
+      /* 只用于日志去重 */
+    }
+    const key = `${host}|${cap}`;
+    if (loggedDowngrades.has(key)) return;
+    loggedDowngrades.add(key);
+    log.warn("执行服务是旧协议，已自动降级（重新部署 sandbox/cloudflare-executor 后恢复）", { capability: cap, fallback: DOWNGRADE_NOTE[cap], host, sandbox: this.id });
+  }
+
+  /**
+   * 新协议的 fs 操作：执行服务不认识（旧协议，HTTP 400「未知的 fs 操作」）时记下来、改走 fallback；之后这个沙箱直接走 fallback。
+   */
+  private async fsWithFallback<T>(cap: "truncate" | "flush" | "scan", path: string | undefined, extra: Record<string, unknown>, context: Context, map: (v: any) => T, fallback: () => Promise<Result<T, FileError>>): Promise<Result<T, FileError>> {
+    if (this.caps[cap] === false) return fallback();
+    const r = await this.fs<T>(cap, path, extra, context, map);
+    if (r.ok) {
+      this.caps[cap] = true;
+      return r;
+    }
+    if (isUnsupported(r.error, UNKNOWN_FS_OP)) {
+      this.downgrade(cap);
+      return fallback();
+    }
+    return r;
+  }
+
+  /** 旧协议下跑一条 Kumi 自己的 shell 命令（fs 降级用），拿完整 stdout / stderr；协议失败抛 FileError */
+  private async shell(command: string, context: Context, path?: string): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
+    const r = await this.post<ExecValue>("/env/exec", { command, timeout: 120, maxOutputBytes: LEGACY_EXEC_OUTPUT_BYTES }, context, 150_000);
+    if (!r.ok) throw new FileError(r.error?.code === "aborted" ? "aborted" : "unknown", r.error?.message ?? "命令执行失败", path);
+    return { exitCode: Number(r.value.exitCode ?? 1), stdout: String(r.value.stdout ?? ""), stderr: String(r.value.stderr ?? ""), truncated: r.value.truncated === true };
+  }
+
+  /** 解析成绝对路径（走执行服务的越界检查），再用 shell 做一件事；失败映射成 FileError */
+  private async shellFileOp(path: string, script: (abs: string) => string, context: Context): Promise<Result<void, FileError>> {
+    const abs = await this.absolutePath(path, context);
+    if (!abs.ok) return err(abs.error);
+    try {
+      const r = await this.shell(script(shq(abs.value)), context, abs.value);
+      return r.exitCode === 0 ? ok(undefined) : err(shellFileError(r.stderr, abs.value));
+    } catch (e) {
+      return err(e instanceof FileError ? e : new FileError("unknown", String((e as Error)?.message ?? e), path));
+    }
+  }
+
+  /** 旧协议的 scan：每个目标解析成绝对路径后，用 find（GNU 用 -printf，BSD 用 stat -f）一条命令列出快照 */
+  private async legacyScan(body: { targets: { path: string; recursive: boolean; exclude?: { hidden: boolean; names: string[] } }[]; maxEntries: number }, context: Context): Promise<Result<{ entries: ScanEntry[]; truncated: boolean }, FileError>> {
+    const parts: string[] = [];
+    for (const t of body.targets) {
+      const abs = await this.absolutePath(t.path, context);
+      if (!abs.ok) return err(abs.error);
+      const p = shq(abs.value);
+      const names = [...(t.exclude?.hidden ? [".*"] : []), ...(t.exclude?.names ?? []).map((n) => String(n).replace(/[\\*?[\]]/g, (c) => `\\${c}`))];
+      const prune = names.length ? `\\( ${names.map((n) => `-name ${shq(n)}`).join(" -o ")} \\) -prune -o` : "";
+      const depth = t.recursive ? "" : "-maxdepth 1";
+      parts.push(
+        `{ if [ "$gnu" = 1 ]; then find -H ${p} -maxdepth 0 -printf "$F"; else find -H ${p} -maxdepth 0 -exec stat -L -f "$B" {} +; fi; ` +
+          `if [ -d ${p} ]; then if [ "$gnu" = 1 ]; then find -H ${p} -mindepth 1 ${depth} ${prune} -printf "$F"; else find -H ${p} -mindepth 1 ${depth} ${prune} -exec stat -f "$B" {} +; fi; fi; } 2>/dev/null`,
+      );
+    }
+    if (!parts.length) return ok({ entries: [], truncated: false });
+    const script =
+      `gnu=0; find / -maxdepth 0 -printf '' >/dev/null 2>&1 && gnu=1; F='%y|%s|%T@|%i|%p\\n'; B='%HT|%z|%Fm|%i|%N'; ` +
+      `{ ${parts.join("; ")}; } | head -n ${body.maxEntries + 1}`;
+    try {
+      const r = await this.shell(script, context);
+      // 输出被执行服务截掉了头部：条目太多，按超出上限处理
+      if (r.truncated) return ok({ entries: [], truncated: true });
+      const lines = r.stdout.split("\n").filter(Boolean);
+      const entries = lines.slice(0, body.maxEntries).map((line): ScanEntry => {
+        const [y, size, mtime, ino, ...rest] = line.split("|");
+        const kind = y === "d" || /^Directory/i.test(y) ? "directory" : y === "l" || /^Symbolic/i.test(y) ? "symlink" : "file";
+        return { path: rest.join("|"), kind, size: Number(size), mtimeMs: Math.round(Number(mtime) * 1000), ino: Number(ino) };
+      });
+      return ok({ entries, truncated: lines.length > body.maxEntries });
+    } catch (e) {
+      return err(e instanceof FileError ? e : new FileError("unknown", String((e as Error)?.message ?? e)));
     }
   }
 
@@ -219,10 +379,20 @@ export class SandboxExecutionEnv implements ExecutionEnv {
   }
   async truncateFile(path: string, size: number, context: Context): Promise<Result<void, FileError>> {
     if (!isCount(size)) return err(new FileError("invalid", "size 需为非负整数", path));
-    return this.fs<void>("truncate", path, { size }, context, () => undefined);
+    const exists = (p: string) => `if [ ! -e ${p} ]; then echo 'No such file' >&2; exit 1; fi; if [ -d ${p} ]; then echo 'Is a directory' >&2; exit 1; fi; `;
+    return this.fsWithFallback("truncate", path, { size }, context, () => undefined, () =>
+      // 没有 truncate 命令时用 dd：从 /dev/null 拷 0 字节、seek 到 size，输出文件在 size 处截断（或补零延长）
+      this.shellFileOp(
+        path,
+        (p) => `${exists(p)}if command -v truncate >/dev/null 2>&1; then truncate -s ${size} -- ${p}; else dd if=/dev/null of=${p} bs=1 seek=${size} 2>/dev/null || { echo 'Permission denied' >&2; exit 1; }; fi`,
+        context,
+      ),
+    );
   }
   flushFile(path: string, context: Context) {
-    return this.fs<void>("flush", path, {}, context, () => undefined);
+    return this.fsWithFallback("flush", path, {}, context, () => undefined, () =>
+      this.shellFileOp(path, (p) => `if [ ! -e ${p} ]; then echo 'No such file' >&2; exit 1; fi; sync -- ${p} 2>/dev/null || sync`, context),
+    );
   }
   renameFile(sourcePath: string, destinationPath: string, context: Context) {
     return this.fs<void>("rename", sourcePath, { to: destinationPath }, context, () => undefined);
@@ -275,7 +445,15 @@ export class SandboxExecutionEnv implements ExecutionEnv {
       targets: targets.map((t) => ({ path: t.path, recursive: !!t.recursive, ...(t.exclude ? { exclude: { hidden: !!t.exclude.hidden, names: [...(t.exclude.names ?? [])] } } : {}) })),
       maxEntries: SANDBOX_WATCH_MAX_ENTRIES,
     };
-    const scan = (ctx: Context) => this.fs<{ entries: ScanEntry[]; truncated: boolean }>("scan", undefined, body, ctx, (v) => ({ entries: Array.isArray(v?.entries) ? v.entries : [], truncated: v?.truncated === true }));
+    const scan = (ctx: Context) =>
+      this.fsWithFallback<{ entries: ScanEntry[]; truncated: boolean }>(
+        "scan",
+        undefined,
+        body,
+        ctx,
+        (v) => ({ entries: Array.isArray(v?.entries) ? v.entries : [], truncated: v?.truncated === true }),
+        () => this.legacyScan(body, ctx),
+      );
     const first = await scan(context);
     if (!first.ok) return err(first.error);
     if (first.value.truncated) return err(new FileError("invalid", `监视的条目超过 ${SANDBOX_WATCH_MAX_ENTRIES} 个`));
@@ -313,26 +491,35 @@ export class SandboxExecutionEnv implements ExecutionEnv {
     if (typeof command !== "string" && command.length === 0) return err(new ExecutionError("spawn_error", "没有要运行的程序"));
     if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "操作已中止"));
     const window = options?.window;
-    const maxOutputBytes = Math.max(DEFAULT_EXEC_OUTPUT_BYTES, (window?.maxBytes ?? 0) * 2);
+    // 还不知道 / 已知执行服务是旧协议（不回报 omitted）时请它多留尾部，省略量由这里按窗口精确统计
+    const maxOutputBytes = this.caps.execExtras === true ? Math.max(DEFAULT_EXEC_OUTPUT_BYTES, (window?.maxBytes ?? 0) * 2) : LEGACY_EXEC_OUTPUT_BYTES;
     const timeoutMs = execTimeoutMs(options?.timeout);
     const own = new AbortController();
     this.running.add(own);
     const ctx = withAbortSignal(own.signal, context);
+    // 旧协议不认识 argv：参数逐个加引号后 exec（程序拿到原样参数、不经 shell 解析）
+    let argvAsCommand = typeof command !== "string" && this.caps.argv === false;
+    const payload = () => ({
+      ...(typeof command === "string" ? { command } : argvAsCommand ? { command: `exec ${command.map(shq).join(" ")}` } : { argv: [...command] }),
+      ...(options?.cwd ? { cwd: options.cwd } : {}),
+      ...(options?.env ? { env: options.env } : {}),
+      timeout: timeoutMs / 1000,
+      maxOutputBytes,
+      ...(options?.spill ? { spill: { afterBytes: options.spill.afterBytes, afterLines: options.spill.afterLines } } : {}),
+    });
+    // 命令允许跑多久，HTTP 就等多久（再加 30s 余量）
+    const send = () => this.post<ExecValue>("/env/exec", payload(), ctx, timeoutMs + 30_000);
     try {
-      const r = await this.post<ExecValue>(
-        "/env/exec",
-        {
-          ...(typeof command === "string" ? { command } : { argv: [...command] }),
-          ...(options?.cwd ? { cwd: options.cwd } : {}),
-          ...(options?.env ? { env: options.env } : {}),
-          timeout: timeoutMs / 1000,
-          maxOutputBytes,
-          ...(options?.spill ? { spill: { afterBytes: options.spill.afterBytes, afterLines: options.spill.afterLines } } : {}),
-        },
-        ctx,
-        // 命令允许跑多久，HTTP 就等多久（再加 30s 余量）
-        timeoutMs + 30_000,
-      );
+      let r: ProtocolResult<ExecValue>;
+      try {
+        r = await send();
+        if (typeof command !== "string" && !argvAsCommand) this.caps.argv = true;
+      } catch (e) {
+        if (typeof command === "string" || argvAsCommand || !isUnsupported(e, COMMAND_MISSING)) throw e;
+        this.downgrade("argv");
+        argvAsCommand = true;
+        r = await send();
+      }
       if (!r.ok) {
         const code = r.error?.code;
         const e = new ExecutionError(code === "timeout" || code === "aborted" || code === "spawn_error" ? code : "unknown", r.error?.message ?? "命令执行失败");
@@ -341,12 +528,23 @@ export class SandboxExecutionEnv implements ExecutionEnv {
       }
       const stdout = String(r.value.stdout ?? "");
       const stderr = String(r.value.stderr ?? "");
+      // 降级的 argv：exec 找不到 / 不能运行程序时 shell 以 127 / 126 退出——按接口报 spawn_error
+      if (argvAsCommand && (r.value.exitCode === 127 || r.value.exitCode === 126) && /exec: .*(not found|No such file|Permission denied|cannot execute)/i.test(stderr)) {
+        return err(new ExecutionError("spawn_error", stderr.trim()));
+      }
+      // 旧协议：没有 omitted（也不会有 spillPath）。被截断的流只知道「丢过」，不知道丢了多少
+      let omitted = r.value.omitted;
+      if (omitted === undefined) {
+        if (this.caps.execExtras !== false) this.downgrade("execExtras");
+        const lost = (text: string): Omitted | undefined => (r.value.truncated && utf8Bytes(text) >= maxOutputBytes - 3 ? { bytes: 1, newlines: 0, endsWithNewline: false } : undefined);
+        omitted = { stdout: lost(stdout), stderr: lost(stderr) };
+      } else this.caps.execExtras = true;
       if (options?.onOutput) {
         try {
           deliverOutput(
             [
-              { stream: "stdout", text: stdout, omitted: r.value.omitted?.stdout },
-              { stream: "stderr", text: stderr, omitted: r.value.omitted?.stderr },
+              { stream: "stdout", text: stdout, omitted: omitted.stdout },
+              { stream: "stderr", text: stderr, omitted: omitted.stderr },
             ],
             window,
             (text, info) => options.onOutput!(text, context, info),

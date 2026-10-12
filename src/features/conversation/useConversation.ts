@@ -675,7 +675,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           }
         : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
-    // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
+    // 切换分支 = navigate 到兄弟信息给的目标分支后重新拉取；标签用浏览器的 prompt 收一行文本。
     // 重新生成沿用原来的回答者（点名块里的 Agent，服务端判定）；它不能用了 → 409 agent_unavailable，给「改由主 Agent 回答」
     onRegenerate: (turn) => {
       if (!turn.user || sending) return;

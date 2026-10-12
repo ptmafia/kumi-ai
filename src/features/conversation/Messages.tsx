@@ -40,7 +40,7 @@ export type UserMessageProps = {
   label?: string;
   /** 应用工具界面发来的消息：标「来自「应用名」」 */
   fromApp?: string;
-  /** 切换到某个兄弟分支（参数是那条分支的叶子条目 id） */
+  /** 切换到某个兄弟分支（参数是 siblings.targets 里的目标，`branch:<n>`） */
   onSwitch?: (targetId: string) => void;
   /** 编辑这条消息并重发（形成新分支） */
   onEdit?: () => void;

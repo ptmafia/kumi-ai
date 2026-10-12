@@ -300,7 +300,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     },
     [sessionId],
   );
-  /** 切换到某个分支（目标是那条分支的叶子条目），成功后重新拉取消息。 */
+  /** 切换到某个分支（目标是兄弟信息里给的 `branch:<n>`，服务端换主分支 conversation），成功后重新拉取消息。 */
   const navigate = useCallback(
     async (targetId: string | null) => {
       await post(`/sessions/${sessionId}/navigate`, { targetId });

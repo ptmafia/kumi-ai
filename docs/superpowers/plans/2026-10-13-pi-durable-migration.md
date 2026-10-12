@@ -237,6 +237,14 @@
 退出标准：仓库里 `grep pi-agent-core` 为 0；全量与走查通过；界面走查（分支、运行详情耗时、审批卡跨重启）通过。
 风险：分支改 fork 是用户可见变化，走查重点看兄弟分支切换。
 
+**收尾批 E1 落地记录（2026-10-13）**
+- 分支 = conversation：根 conversation 加上编辑重发 / 重新生成 / 切到某条消息时 fork 出的 ownerless conversation（迁来的老会话再并上 `kumi.legacy.forks`）。session 文档 `kumi.branch`（`durable/branch-doc.ts`）记主分支（当前显示、新消息提交到的那条）、fork 清单、标签；fork 与登记同一次提交。`HostedSession.root` 改为「主分支」，`forkMain(at)` / `switchMain(id)` 换主分支时重接事件流与出处文档；重开时按 `kumi.branch` 取主分支。读路径 `durableRootEntries` / `durableEntry` 读主分支。
+- 编辑重发 / 重新生成：分叉点 = 这条用户消息前面紧挨着的隐藏提示（kumi.hidden）之前的条目（没有就新建空分支）；`resendPreview` 先用 `Conversation.context({ at })` 预览新分支起点，fork 放进运行请求（`forkAt`），在会话锁内、预检之后做，预检失败分支不动。主分支不是根时运行另用 `setConversationRun` 登记，钩子 / section / 工具上下文照常取到。
+- 兄弟按 fork 关系读（`durable/branch.ts`）：每条分支在分叉点之后的那条用户消息是一个兄弟，按消息时间排序；切换目标 `branch:<n>`；迁来的兄弟分支各带一份分叉点之后的副本，按「时间 + 正文」认成同一条。页头「当前分支之外的提问数」同旧口径。子 Agent 的 conversation 标 sub，不参与兄弟。
+- 顺带修：`message_saved.id` 改字符串（数字 id 让会话页在 `id.replace` 处崩溃）。
+- 测试：tests/engine-branches.test.ts（8 例）、tests/durable-branches-legacy.test.ts（3 例，手写带兄弟分支与标签的旧格式 JSONL 迁移后读）、integration「分支 API」、at-agent「重新生成 / 编辑重发」；sqlite / pg 均通过。走查 scripts/branches-walkthrough.mjs（1280 / 420：编辑重发 2/2 → 重新生成 3/3 → 切到 2/3、1/3 → 在切到的分支上接着聊 → 刷新仍在 → 切回 3/3）与 at-agent 走查通过。
+- 限制：迁来的老会话里「分支上再分支」（嵌套的备选分支）迁移时各自展开成从主分支分叉的副本，内层的兄弟切换不再出现；新建的分支没有这个问题。
+
 ---
 
 ## 6. 终态删除清单（收尾批 E3 完成后不应存在）

@@ -1,7 +1,9 @@
 // 运行级保护：重复调用检测与到上限时的收尾轮（docs/ARCHITECTURE.md「运行保护」）。
 //
 // 背景（第四轮真实模型走查，deepseek-flash）：Agent 连续 8 轮发出同一批 6 个计算器调用（参数完全相同、结果全对），
-// 直到「已达到最大轮数」被停下，用户一个字都没拿到。两件事都用 harness 自己的挂点做，不另起一套循环：
+// 直到「已达到最大轮数」被停下，用户一个字都没拿到。两件事都挂在 durable 的钩子上（server/engine/durable/kumi-run.ts 的 kumi-guard / kumi-run 扩展：beforeTool / afterTool /
+// afterTools / beforeRequest / onYield 构造这里的事件），不另起一套循环；下文的 before_tool / after_tool / turn_end / transform_context
+// 是这些钩子对应的 Kumi 内部事件名（server/engine/agent-types.ts 的 KumiHookMap）：
 //
 //   1. 重复检测（before_tool / after_tool / turn_end / transform_context）
 //      - 键 = 工具名 + 规范化参数（键排序、字符串去首尾空白）。after_tool 记下这次运行里每个**成功**的调用。
@@ -20,7 +22,7 @@
 //        或同一个工具连续失败 FAIL_STREAK_THRESHOLD 次（中间没成功过、没有人做决定），提醒换做法；提醒后这个工具又失败 → 收尾轮。
 //        参数每次都改、键对不上「重复」的退回循环也拦得住（走查 10：一个校验错误退回 147 次）。人拒绝的不算失败。
 //   2. 收尾轮（turn_end 计数 / 运行时间计时器 → 这里的 enterFinal）
-//      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（before_payload 写 tool_choice none、
+//      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（provider 层的生成参数登记 wrapUp → toolChoice none，server/engine/durable/generation-params.ts；
 //      transform_context 追加「已达到运行上限……」），这一轮有自己的时间上限（finalTurnTimeoutMs，按运行时间上限算）与输出上限
 //      （FINAL_TURN_MAX_TOKENS）。模型仍调工具（before_tool 一律拦下）或超时，就按原来的停止文案结束。
 //      不适用：评估运行（rec.noWrapUp——评估照原上限打分）、用户停止的运行（取消原因已记下，不进收尾）。

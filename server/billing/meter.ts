@@ -1,8 +1,8 @@
 // 计量（计划 §A.7、B2；设计第 4 节）：每次模型请求 / 每段平台托管沙箱分钟写一行 usage_events。
 //
 // 两条埋点路径：
-//   1. harness 运行：server/engine/events.ts 的 usage 事件（已按 lane 去重）→ meterModelUsage；运行登记上的 meter（runMeterFor）
-//      给出记在谁名下、来源、模型。写库走 enqueueRunWrite，不阻塞事件循环。
+//   1. 运行里的模型请求：provider 层（server/engine/durable/generation-params.ts 按 provider sessionId 登记的 meter）每次尝试
+//      记一次 → meterModelUsage；运行登记上的 meter（runMeterFor）给出记在谁名下、来源、模型。子 Agent 的 conversation 各自计量。
 //   2. 运行外的调用（会话标题、Agent 起草、评估评判、记忆整理）：meteredStream，底层是工作空间的 1.1 Models，provider 层记一行（见下）。
 //      连接测试（testProvider*）不计量。
 //
@@ -230,7 +230,7 @@ export function sourceOfRun(kind: string | null | undefined, agentId: string, bu
   return "conversation";
 }
 
-/** 运行登记上的计量信息（server/engine/run-context.ts 的 RunRecord.meter）；events.ts 的 usage 事件按它记 */
+/** 运行登记上的计量信息（server/engine/run-context.ts 的 RunRecord.meter）；provider 层按它记 */
 export type RunMeter = { workspaceId: string; userId: string; source: UsageSource; sourceRef: string | null; agentId: string; providerId: string; model: string; managed: boolean };
 
 /**

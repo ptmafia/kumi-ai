@@ -24,7 +24,12 @@ const provider = (data: any = {}, extra: any = {}) =>
 
 test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接、用量、数据与存储和个性化，访问其他子页回到模型连接（spec §12.1；计费设计 7.2；个人记忆）", () => {
   assert.deepEqual(visibleSettingsTabs("owner"), ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"]);
-  assert.deepEqual(visibleSettingsTabs("editor"), ["models", "usage", "data", "personalization"]);
+  // 单一主助手 S1-5：编辑者多一个「Kumi 助手」（能改）；成员、查看者没有
+  assert.deepEqual(visibleSettingsTabs("editor"), ["assistant", "models", "usage", "data", "personalization"]);
+  assert.deepEqual(visibleSettingsTabs("member"), ["models", "usage", "data", "personalization"]);
+  assert.equal(resolveSettingsTab("assistant", "editor"), "assistant");
+  assert.equal(resolveSettingsTab("assistant", "member"), "models");
+  assert.equal(resolveSettingsTab("assistant", "viewer"), "models");
   assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "usage", "data", "personalization"]);
   assert.equal(resolveSettingsTab("personalization", "viewer"), "personalization");
   assert.equal(resolveSettingsTab("billing", "editor"), "models");

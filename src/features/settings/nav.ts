@@ -24,7 +24,7 @@ export function settingsSections(role: Role, isPlatformAdmin: boolean): Settings
 
 /** 工作空间设置的子页（spec §12.1）。 */
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {
-  // 单一主助手（设计 §4.7）：页面在 S1-5 落地，非所有者是否可见也由 S1-5 定
+  // 单一主助手（设计 §4.7；S1-5）：所有者、编辑者能看能改
   assistant: t("Kumi 助手"),
   models: t("nav::模型连接"),
   members: t("成员"),
@@ -38,8 +38,14 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   personalization: t("个性化"),
 };
 
-/** 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）、"数据与存储"和"个性化"（自己的记忆，所有人都有）。 */
+/**
+ * 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）、"数据与存储"和"个性化"（自己的记忆，所有人都有）；
+ * 编辑者另有"Kumi 助手"（能看能改，单一主助手 S1-5）。成员、查看者不显示这个分区（billing-ux-count：成员分区数不增加），
+ * 团队说明在会话页头 Kumi 的小卡片里只读可见。
+ * 下面的 return 一行保持「isOwner(role) ? [...SETTINGS_TABS] : [成员的分区]」的写法：scripts/billing-ux-count.mjs 按这个形状数成员分区。
+ */
 export function visibleSettingsTabs(role: Role): SettingsTab[] {
+  if (role === "editor") return ["assistant", "models", "usage", "data", "personalization"];
   return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "data", "personalization"];
 }
 

@@ -14,6 +14,7 @@ import { sessionStatsText } from "./stats";
 import { latestBuildProgress } from "./buildProgress";
 import { locale, t } from "@/lib/i18n";
 import { buildProgressText } from "../../../shared/ontology/build/progress.ts";
+import { TeamNoteCard } from "@/features/settings/assistant/TeamNoteCard";
 
 /** 会话页头（spec §7.1）：标题点击就地改名、会话的 Agent（「与 X」，点开小卡片）、演示与归档标签、累计统计、⋯ 菜单。 */
 export function ConversationHeader({
@@ -195,7 +196,9 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
           {agentModelLabel(agent, data.resources)} · {t("{skills} 个技能 · {tools} 个工具 · {mcps} 个 MCP", { skills: caps.skills, tools: caps.tools + caps.integrations, mcps: caps.mcps })}
         </p>
         {ontologyLine && <p className="m-0 text-caption text-ink-3" data-agent-ontology>{ontologyLine}</p>}
-        {canEdit && (
+        {/* Kumi：团队说明只读（S1-5）；Kumi 不能在 Agent 编辑页改，改设置去「工作空间设置 → Kumi 助手」 */}
+        {agent.data.system === "kumi" && <TeamNoteCard data={data} />}
+        {canEdit && agent.data.system !== "kumi" && (
           <Button variant="secondary" size="sm" className="self-start" onClick={() => go({ name: "agent", agentId: agent.id })}>
             <Pencil />
             {t("编辑 Agent")}

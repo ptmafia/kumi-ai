@@ -742,7 +742,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  // Kumi 会话（单一主助手设计 §3.1）：能发消息的人都能在「始终询问 / 重要操作时询问」之间换，没有「自动运行」
+  // Kumi 会话：能编辑这个会话的人就能换确认方式（三种都可以；2026-10-13 更正撤销了「不能自动运行」）
   const kumiSession = isKumiConfig(agent?.data);
   const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
@@ -808,7 +808,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(kumiSession ? { noSolo: true } : {}), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {

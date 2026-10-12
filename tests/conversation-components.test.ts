@@ -304,7 +304,7 @@ test("/ 选择列表：列出命令（名字、说明），按模板与技能分
   assert.match(html, /\/weekly/);
   assert.match(html, /周报/);
   assert.match(html, />模板</);
-  assert.match(html, /已绑定的技能/);
+  assert.match(html, />技能</);
   assert.match(html, /campaign-analysis/);
   assert.match(html, /aria-selected="true"/);
 });

@@ -129,7 +129,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     return route ? () => go(route) : undefined;
   };
   const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
-  // 确认方式作用于新会话：Kumi 会话谁发起谁选，只有「始终询问 / 重要操作时询问」
+  // 确认方式作用于新会话：Kumi 会话谁发起谁选（三种都可以，选「自动运行」时二次确认）
   const hasProvider = data.resources.some((r) => r.kind === "provider");
 
   /** 把光标放进输入框末尾 */
@@ -279,11 +279,11 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             approval={
               main
                 ? {
-                    value: approval ?? "ask",
+                    // 没选时跟「Kumi 助手 → 权限与执行」里的默认确认方式
+                    value: approval ?? data.assistant?.approval ?? "ask",
                     canChange: true,
                     onChange: setApproval,
                     sandbox: env.sandbox,
-                    noSolo: true,
                   }
                 : undefined
             }

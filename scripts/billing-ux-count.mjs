@@ -121,6 +121,8 @@ const rows = [
   ["平台管理分区", before.platform, after.platform, (b, a) => a <= b + 1],
   ["新对话框组件", "—", newDialogs.map((f) => f.split("/").pop()).join("、") || "0", () => newDialogs.length <= 1 && newDialogs.every((f) => /UpgradeDialog\.tsx$/.test(f))],
   ["功能页里的「升级」按钮", 0, ui.upgradeButtons.length, (b, a) => a === 0],
+  // 量的是新工作空间（专业版试用）：五块都有。不计费的（内部套餐）只有前三块（没有「付款方式与开票信息」，没有账单时也没有「账单」，
+  // 走查 12 R12-B），只会更少，上限仍是 5，这里不用改
   ["「套餐与账单」页的区块", "—", ui.billingSections, (b, a) => a === 5],
 ];
 let bad = 0;

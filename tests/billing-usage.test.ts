@@ -1,6 +1,7 @@
 /**
  * 计费 B8「用量」（计划 B8；设计 7.2）：GET /api/usage 按来源 / 成员 / Agent / 模型汇总，GET /api/usage/export.csv 导出明细。
- *   - 四种分组的合计相等；自带 Key 合成一行（不扣积分、排最后）、平台托管沙箱一行「执行服务（分钟）」；
+ *   - 四种分组的合计相等；自带 Key 按所选维度拆开（不扣积分，走查 12 N3）、平台托管沙箱一行「执行服务（分钟）」；
+ *   - 内部套餐（权益 monthlyCredits = null）不限额度，与余额行的透支额度无关（走查 12 N2）；
  *   - 成员 / 查看者只看到自己、by=member 被拒；编辑者、所有者看整个工作空间；
  *   - 时间范围按积分周期切（左闭右开）；近 30 天；
  *   - runOutAt 按近 7 天的日均速度估算（够用到周期结束为 null，不限额为 null，已用完 = now）；
@@ -89,7 +90,7 @@ async function typical(w: Awaited<ReturnType<typeof ws>>) {
   await event(id, { userId: w.member.userId, kind: "sandbox", minutes: 5, credits: 5 * M });
 }
 
-test("四种分组的合计相等；自带 Key 一行（不扣积分、排最后）、沙箱一行「执行服务（分钟）」；按积分从高到低", async () => {
+test("四种分组的合计相等；自带 Key 按所选维度拆开（不扣积分）、沙箱一行「执行服务（分钟）」；按积分从高到低", async () => {
   const w = await ws();
   await typical(w);
   const totals: number[] = [];
@@ -99,32 +100,94 @@ test("四种分组的合计相等；自带 Key 一行（不扣积分、排最后
     assert.equal(r.by, by);
     assert.equal(r.total, r.rows.reduce((s, x) => s + x.credits, 0), by);
     totals.push(r.total);
-    const last = r.rows.at(-1)!;
-    assert.equal(last.key, "byok");
-    assert.equal(last.byok, true);
-    assert.equal(last.label, "自带 API Key（不扣积分）");
-    assert.equal(last.credits, 0);
-    assert.equal(last.inputTokens, 5000);
+    assert.ok(!r.rows.some((x) => x.key === "byok"), `${by}：自带 Key 不再合成一行`);
+    // 每种分组的 tokens 合计相等（自带 Key 的 5,500 tokens 也拆进去了）
+    assert.equal(r.rows.reduce((s, x) => s + x.inputTokens + x.cacheReadTokens + x.cacheWriteTokens + x.outputTokens, 0), 1550 + 480 + 34 + 5500, by);
+    assert.equal(r.rows.reduce((s, x) => s + x.calls, 0), 4, `${by}：模型请求 4 次`);
     const sandbox = r.rows.find((x) => x.key === "sandbox")!;
     assert.equal(sandbox.label, "执行服务（分钟）");
     assert.equal(sandbox.minutes, 5);
     assert.equal(sandbox.credits, 5 * M);
-    const charged = r.rows.filter((x) => !x.byok).map((x) => x.credits);
-    assert.deepEqual(charged, [...charged].sort((a, b) => b - a), `${by} 按积分降序`);
+    assert.equal(sandbox.byok, false);
+    const credits = r.rows.map((x) => x.credits);
+    assert.deepEqual(credits, [...credits].sort((a, b) => b - a), `${by} 按积分降序`);
   }
   assert.deepEqual(totals, [21_445, 21_445, 21_445, 21_445]);
   const bySource = await report(w.owner, "source");
-  assert.deepEqual(bySource.rows.map((x) => [x.key, x.label, x.credits]), [["conversation", "会话", 16_346], ["sandbox", "执行服务（分钟）", 5000], ["title", "会话标题", 99], ["byok", "自带 API Key（不扣积分）", 0]]);
-  // 缓存写入算进输入；缓存命中单列
+  assert.deepEqual(bySource.rows.map((x) => [x.key, x.label, x.credits, x.byok]), [["conversation", "会话", 16_346, false], ["sandbox", "执行服务（分钟）", 5000, false], ["title", "会话标题", 99, false]]);
+  // tokens 口径同 runs / CSV：输入不含缓存，缓存命中、写入单列
   const conv = bySource.rows[0];
-  assert.equal(conv.inputTokens, 1050 + 400);
+  assert.equal(conv.inputTokens, 1000 + 400 + 5000);
+  assert.equal(conv.cacheWriteTokens, 50);
   assert.equal(conv.cacheReadTokens, 300);
+  assert.equal(conv.calls, 3);
   const byAgent = await report(w.owner, "agent");
-  assert.deepEqual(byAgent.rows.map((x) => x.label), ["投放分析", "执行服务（分钟）", "周报", "不属于某个 Agent", "自带 API Key（不扣积分）"]);
+  assert.deepEqual(byAgent.rows.map((x) => x.label), ["投放分析", "执行服务（分钟）", "周报", "不属于某个 Agent"]);
+  assert.equal(byAgent.rows[0].credits, 12_345, "混用时积分只算 Kumi 模型的");
+  assert.equal(byAgent.rows[0].inputTokens, 6000, "混用时 tokens 两种都算");
   const byModel = await report(w.owner, "model");
   assert.ok(byModel.rows.some((x) => x.key === "deepseek-flash" && x.label !== "deepseek-flash"), "Kumi 模型显示目录里的名字");
+  const own = byModel.rows.at(-1)!;
+  assert.deepEqual([own.key, own.label, own.credits, own.byok, own.inputTokens, own.outputTokens, own.calls], ["gpt-own", "gpt-own", 0, true, 5000, 500, 1]);
   const byMember = await report(w.owner, "member");
-  assert.deepEqual(byMember.rows.map((x) => x.key), [w.owner.userId, "sandbox", w.member.userId, "byok"]);
+  assert.deepEqual(byMember.rows.map((x) => [x.key, x.byok]), [[w.owner.userId, false], ["sandbox", false], [w.member.userId, false], [w.editor.userId, true]]);
+});
+
+test("走查 12 N3：全部走自带 Key 的工作空间——四种分组各自拆开，「按来源」看得到自动规则、改前改后对比、改进建议；积分 0、合计不变", async () => {
+  const w = await ws();
+  const id = w.owner.workspaceId;
+  await agent(id, `ag_x_${id}`, "会员分析", w.owner.userId);
+  await agent(id, `ag_y_${id}`, "活动复盘", w.owner.userId);
+  const own = { managed: false, model: "claude-sonnet-4-5", credits: 0 } as const;
+  await event(id, { ...own, userId: w.owner.userId, agentId: `ag_x_${id}`, input: 14, cacheRead: 28_000, cacheWrite: 600, output: 120 });
+  await event(id, { ...own, userId: w.owner.userId, agentId: `ag_x_${id}`, source: "rule", input: 20, cacheRead: 9000, output: 80 });
+  await event(id, { ...own, userId: w.editor.userId, agentId: `ag_y_${id}`, source: "compare", input: 300, output: 40 });
+  await event(id, { ...own, userId: w.editor.userId, agentId: null, source: "gap", model: "gpt-4.1", input: 500, output: 60 });
+  await event(id, { userId: w.owner.userId, kind: "sandbox", minutes: 54, credits: 54 * M });
+  const sets: string[][] = [];
+  for (const by of ["source", "member", "agent", "model"] as const) {
+    const r = await report(w.owner, by);
+    assert.equal(r.total, 54 * M, `${by}：合计积分只有执行服务`);
+    assert.ok(r.rows.length >= 3, `${by}：不止「执行服务」「自带 Key」两行：${JSON.stringify(r.rows.map((x) => x.label))}`);
+    for (const x of r.rows) if (x.key !== "sandbox") assert.equal(x.byok, true, `${by}/${x.label}`);
+    sets.push(r.rows.map((x) => x.label));
+  }
+  assert.equal(new Set(sets.map((x) => JSON.stringify(x))).size, 4, "四种分组内容各不相同");
+  const bySource = await report(w.owner, "source");
+  assert.deepEqual(new Set(bySource.rows.map((x) => x.label)), new Set(["执行服务（分钟）", "会话", "自动规则", "变更前后对比", "整理没对上的叫法"]));
+  const conv = bySource.rows.find((x) => x.key === "conversation")!;
+  assert.deepEqual([conv.inputTokens, conv.cacheReadTokens, conv.cacheWriteTokens, conv.outputTokens, conv.calls], [14, 28_000, 600, 120, 1]);
+  const byAgent = await report(w.owner, "agent");
+  assert.deepEqual(byAgent.rows.map((x) => [x.label, x.calls]), [["执行服务（分钟）", 0], ["会员分析", 2], ["不属于某个 Agent", 1], ["活动复盘", 1]], "积分相同按 tokens 从多到少");
+  // CSV 与页面一致：明细按来源加起来等于「按来源」每一行的 tokens 与积分
+  const lines = (await csvOf(w.owner)).slice(1).trimEnd().split("\r\n").slice(1).map((l) => l.split(","));
+  const agg = new Map<string, { tokens: number; credits: number; n: number }>();
+  for (const c of lines) {
+    const a = agg.get(c[2]) ?? { tokens: 0, credits: 0, n: 0 };
+    a.tokens += Number(c[6]) + Number(c[7]) + Number(c[8]) + Number(c[9]);
+    a.credits += Math.round(Number(c[11]) * M);
+    a.n += c[2] === "执行服务（分钟）" ? 0 : 1;
+    agg.set(c[2], a);
+  }
+  for (const x of bySource.rows) assert.deepEqual(agg.get(x.label), { tokens: x.inputTokens + x.cacheReadTokens + x.cacheWriteTokens + x.outputTokens, credits: x.credits, n: x.calls }, x.label);
+});
+
+test("走查 12 N2：内部套餐（新建时余额行的透支额度记 0）——用量页不限额度、不估用完；balanceView 也标不限", async () => {
+  const w = await ws("internal");
+  const id = w.owner.workspaceId;
+  // 与 createInitialSubscription 建的内部工作空间一样：monthly / included / overdraftLimit 都是 0
+  await insertRow("credit_balances", { workspaceId: id, periodStart: T0, periodEnd: NEXT, monthly: 0, included: 0, purchased: 0, overdraftLimit: 0, usedThisPeriod: 54 * M, notified: "{}", pausedAt: null, pausedReason: null, version: 1, updatedAt: T0 });
+  await event(id, { userId: w.owner.userId, kind: "sandbox", minutes: 54, credits: 54 * M });
+  const r = await report(w.owner, "source");
+  assert.equal(r.balance.unlimited, true);
+  assert.equal(r.balance.used, 54 * M);
+  assert.equal(r.runOutAt, null);
+  assert.equal(await U.estimateRunOut(id, NOW), null);
+  assert.equal((await C.balanceView(id, NOW)).unlimited, true);
+  // 付费套餐：unlimited = false
+  const paid = await ws();
+  assert.equal((await report(paid.owner, "source")).balance.unlimited, false);
+  assert.equal((await C.balanceView(paid.owner.workspaceId, NOW)).unlimited, false);
 });
 
 test("成员、查看者只看到自己，按成员查看被拒；编辑者看整个工作空间", async () => {
@@ -134,6 +197,7 @@ test("成员、查看者只看到自己，按成员查看被拒；编辑者看�
   assert.equal(mine.scope, "self");
   assert.equal(mine.total, 4_001 + 99 + 5 * M);
   assert.ok(!mine.rows.some((x) => x.byok), "自带 Key 那次是编辑者的");
+  assert.equal(mine.rows.reduce((s, x) => s + x.inputTokens, 0), 400 + 30, "自带 Key 那次的 tokens 也不算进成员自己的");
   await assert.rejects(report(w.member, "member"), (e: any) => e.status === 403);
   await assert.rejects(report(w.viewer, "member"), (e: any) => e.status === 403);
   const viewer = await report(w.viewer, "agent");

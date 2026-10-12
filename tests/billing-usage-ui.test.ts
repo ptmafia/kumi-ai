@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { canEdit, type Role } from "../src/app/permissions.ts";
-import { UsageView, usageForecast, usageGroupings, usageShare } from "../src/features/billing/UsagePage.tsx";
+import { UsageView, usageAmount, usageForecast, usageGroupings, usageShare } from "../src/features/billing/UsagePage.tsx";
 import type { UsageResponse } from "../src/features/billing/api.ts";
 import { runCreditsText } from "../src/features/conversation/stats.ts";
 
@@ -17,10 +17,10 @@ const report = (o: Partial<UsageResponse> = {}): UsageResponse => ({
   by: "source",
   total: 21_445,
   rows: [
-    { key: "conversation", label: "会话", credits: 16_346, inputTokens: 1450, outputTokens: 280, cacheReadTokens: 300, minutes: 0, byok: false },
-    { key: "sandbox", label: "执行服务（分钟）", credits: 5000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, minutes: 5, byok: false },
-    { key: "title", label: "会话标题", credits: 99, inputTokens: 30, outputTokens: 4, cacheReadTokens: 0, minutes: 0, byok: false },
-    { key: "byok", label: "自带 API Key（不扣积分）", credits: 0, inputTokens: 5000, outputTokens: 500, cacheReadTokens: 0, minutes: 0, byok: true },
+    { key: "conversation", label: "会话", credits: 16_346, inputTokens: 1400, outputTokens: 280, cacheReadTokens: 300, cacheWriteTokens: 50, minutes: 0, calls: 2, byok: false },
+    { key: "sandbox", label: "执行服务（分钟）", credits: 5000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 5, calls: 0, byok: false },
+    { key: "title", label: "会话标题", credits: 99, inputTokens: 30, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 0, calls: 1, byok: false },
+    { key: "rule", label: "自动规则", credits: 0, inputTokens: 5000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 0, calls: 3, byok: true },
   ],
   runOutAt: null,
   scope: "workspace",
@@ -57,12 +57,14 @@ test("成员、查看者：没有「按成员」，说明写「你自己」，�
   assert.match(html, /role="radio" aria-checked="true"[^>]*>按来源</);
 });
 
-test("表：积分从高到低，自带 Key 一行积分与占比是「—」，执行服务一行显示分钟；合计；不出现实现词", () => {
+test("表：积分从高到低，自带 Key 的行积分写「不扣积分」、占比「—」，执行服务一行显示分钟，模型行写 tokens 与次数；合计；不出现实现词", () => {
   const html = render("owner");
   const rows = [...html.matchAll(/data-usage-row="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(rows, ["conversation", "sandbox", "title", "byok"]);
+  assert.deepEqual(rows, ["conversation", "sandbox", "title", "rule"]);
   assert.match(html, /data-usage-row="sandbox"[\s\S]*?5 分钟/);
-  assert.match(html, /data-usage-row="byok"[\s\S]*?—[\s\S]*?—/);
+  assert.match(html, /data-usage-row="rule"[\s\S]*?不扣积分[\s\S]*?5\.5k tokens · 3 次[\s\S]*?—/);
+  assert.match(html, /data-usage-row="conversation"[\s\S]*?2\.0k tokens · 2 次/, "tokens 含缓存命中与写入（1400 + 300 + 50 + 280）");
+  assert.equal(usageAmount({ key: "x", label: "x", credits: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 0, calls: 0, byok: false }), "—");
   assert.match(html, /合计[\s\S]*?21\.4</, "合计按实际、不取整（B11 通读：各行取整后已用、还剩、合计三个数对不上）");
   assert.doesNotMatch(html, /毫积分|目录价|微美元|internal|渠道/);
   assert.equal(usageShare({ credits: 5000, byok: false }, 20_000), "25%");
@@ -78,7 +80,7 @@ test("进度条：已用 · 还剩；预计用完日期（够用时写周期结�
   assert.match(usageForecast(report({ runOutAt: T0 + 17 * DAY })), /^按近 7 天的速度，约 .+ 用完$/);
   assert.equal(usageForecast(report({ balance: { used: 10_100_000, total: 10_000_000, unlimited: false, periodStart: T0, periodEnd: T0 + 31 * DAY } })), "本月积分已用完");
   const unlimited = render("owner", report({ balance: { used: 21_445, total: 21_445, unlimited: true, periodStart: T0, periodEnd: T0 + 31 * DAY } }));
-  assert.match(unlimited, /已用 21\.4（不限额）/);
+  assert.match(unlimited, /本周期已用 21\.4 积分 · 不限额度/);
   assert.doesNotMatch(unlimited, /role="progressbar"/);
 });
 
@@ -93,4 +95,45 @@ test("运行详情：用 Kumi 模型（runs.credits > 0）时写「约 X 积分�
   assert.equal(runCreditsText(0), null);
   assert.equal(runCreditsText(undefined), null);
   assert.equal(runCreditsText("5000" as unknown as number), "约 5 积分", "pg / mysql 的 BIGINT 可能是字符串");
+});
+
+// 走查 12 N2 / N3：三种工作空间——内部套餐（不限额度）、付费套餐、全部走自带 Key
+test("内部套餐：进度条那一块写「本周期已用 X 积分 · 不限额度」，不出现「还剩」「用完」；预计只写周期结束", () => {
+  // 走查里的样子：已用 54、余额行是 0（以前写成「已用 54 · 还剩 0 · 本月积分已用完」）
+  const bal = { used: 54_000, total: 54_000, unlimited: true, periodStart: T0, periodEnd: T0 + 31 * DAY };
+  const html = render("owner", report({ balance: bal, total: 54_000 }));
+  assert.match(html, /data-usage-meter="unlimited"[\s\S]*本周期已用 54 积分 · 不限额度/);
+  assert.doesNotMatch(html, /还剩|用完|role="progressbar"/);
+  assert.doesNotMatch(usageForecast({ balance: bal, runOutAt: null }), /用完/);
+  const self = render("member", report({ balance: bal, scope: "self" }));
+  assert.match(self, /工作空间本周期的积分[\s\S]*不限额度/);
+  assert.doesNotMatch(self, /还剩|用完/);
+});
+
+test("付费套餐：已用 · 还剩 + 进度条；用完时写「本月积分已用完」", () => {
+  const html = render("owner");
+  assert.match(html, /data-usage-meter="limited"[\s\S]*已用 21\.4 · 还剩/);
+  assert.match(html, /role="progressbar"/);
+  assert.doesNotMatch(html, /不限额度/);
+  const out = render("owner", report({ balance: { used: 10_000_000, total: 10_000_000, unlimited: false, periodStart: T0, periodEnd: T0 + 31 * DAY } }));
+  assert.match(out, /本月积分已用完/);
+});
+
+test("全部走自带 Key：按 Agent 每个 Agent 一行，积分写「不扣积分」，写 tokens 与次数；合计只有执行服务", () => {
+  const byAgent = report({
+    by: "agent",
+    total: 54_000,
+    rows: [
+      { key: "sandbox", label: "执行服务（分钟）", credits: 54_000, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 54, calls: 0, byok: false },
+      { key: "ag_x", label: "会员分析", credits: 0, inputTokens: 34, outputTokens: 200, cacheReadTokens: 37_000, cacheWriteTokens: 600, minutes: 0, calls: 2, byok: true },
+      { key: "ag_y", label: "活动复盘", credits: 0, inputTokens: 300, outputTokens: 40, cacheReadTokens: 0, cacheWriteTokens: 0, minutes: 0, calls: 1, byok: true },
+    ],
+  });
+  const html = render("owner", byAgent, { by: "agent" });
+  assert.deepEqual([...html.matchAll(/data-usage-row="([^"]+)"/g)].map((m) => m[1]), ["sandbox", "ag_x", "ag_y"]);
+  assert.match(html, /data-usage-row="ag_x"[\s\S]*?会员分析[\s\S]*?不扣积分[\s\S]*?37\.8k tokens · 2 次/);
+  assert.match(html, /data-usage-row="ag_y"[\s\S]*?不扣积分[\s\S]*?340 tokens · 1 次/);
+  assert.match(html, /合计[\s\S]*?>54</);
+  assert.doesNotMatch(html, /自带 API Key（不扣积分）/, "不再合成一行");
+  assert.match(html, /积分写「不扣积分」的是用你们公司自己的模型账号/);
 });

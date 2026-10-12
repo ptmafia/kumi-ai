@@ -3,7 +3,12 @@
 // 谁看什么：所有者、编辑者看整个工作空间；成员、查看者只看自己（强制 userId = 自己），也不能按成员分组。
 // 时间范围：本周期（积分周期，与余额一致）/ 上周期 / 近 30 天；按 (workspaceId, at) 索引查，[from, to) 左闭右开。
 // 积分一律毫积分整数（行与合计都是精确值，四种分组的合计相等）；界面显示时向上取整到 1 积分。
-// 特殊行：自带 API Key 的调用合成一行「自带 API Key（不扣积分）」（byok），平台托管沙箱合成一行「执行服务（分钟）」——四种分组都一样。
+// 自带 API Key 的调用（usage_events.managed = 0，积分 0）和 Kumi 模型一样按所选维度拆开（走查 12 N3：以前合成一行，全部走自带 Key
+// 的工作空间四种分组看起来一模一样）：一行里全是自带 Key 的调用时 byok = true（界面积分列写「不扣积分」），混用时积分只算 Kumi 模型的。
+// 平台托管沙箱合成一行「执行服务（分钟）」——四种分组都一样。
+// tokens 口径（走查 12 N14，与 runs、CSV、会话页同一套）：inputTokens = 没命中缓存的输入（Anthropic 的 input_tokens），缓存命中、
+// 缓存写入单列；合计 tokens = 输入 + 缓存命中 + 缓存写入 + 输出（= 会话里每条回复的 totalTokens）。calls = 模型请求次数。
+// 不限额度（内部套餐）以权益的 monthlyCredits === null 为准（credits.ts creditsUnlimited；余额行的 overdraftLimit 不一定是极大值）。
 // 分组很多时（40+ 个 Agent、很多成员）：按积分从高到低排、tokens 次之，界面里表格内部滚动、表头吸顶；超过 MAX_ROWS 行时尾部合成
 // 「其余 N 项」一行（保护，正常用不到）。
 // 预计用完（runOutAt）：工作空间的积分池按近 7 天的日均速度（工作空间不满 7 天按实际天数，至少 1 天）估算；
@@ -11,12 +16,13 @@
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { managedModel } from "../../shared/billing/models.ts";
 import { CREDIT_MILLI, type UsageReport, type UsageRow, type UsageSource } from "../../shared/billing/types.ts";
+import { totalTokens } from "../../shared/billing/credits.ts";
 import { repo } from "../db/data-source.ts";
 import { Assets, Memberships, UsageEvents, Users, Workspaces } from "../db/entities.ts";
 import { fail, type Context } from "../store.ts";
 import { csvCell, auditTimeFormatter } from "../audit-view.ts";
 import { billingNow } from "./clock.ts";
-import { addMonths, ensurePeriod, periodAt, UNLIMITED_MILLI } from "./credits.ts";
+import { addMonths, creditsUnlimited, ensurePeriod, periodAt } from "./credits.ts";
 import { subscriptionOf } from "./subscriptions.ts";
 import { In } from "typeorm";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -41,7 +47,6 @@ export const MAX_ROWS = 200;
 const DAY_MS = 86_400_000;
 const CSV_BATCH = 2000;
 
-export const BYOK_KEY = "byok";
 export const SANDBOX_KEY = "sandbox";
 export const REST_KEY = "rest";
 
@@ -58,7 +63,6 @@ const SOURCE_LABEL: Record<UsageSource, string> = {
   compare: msg("usage::变更前后对比"),
   gap: msg("usage::整理没对上的叫法"),
 };
-const BYOK_LABEL = msg("自带 API Key（不扣积分）");
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");
 const GONE_MEMBER_LABEL = msg("usage::已移出的成员");
@@ -82,8 +86,8 @@ export async function usageRange(workspaceId: string, range: UsageRange, at: num
   return { from: prev.start, to: start };
 }
 
-type Agg = { credits: number; input: number; output: number; cacheRead: number; minutes: number };
-const zero = (): Agg => ({ credits: 0, input: 0, output: 0, cacheRead: 0, minutes: 0 });
+type Agg = { credits: number; input: number; output: number; cacheRead: number; cacheWrite: number; minutes: number; calls: number; managedCalls: number };
+const zero = (): Agg => ({ credits: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, minutes: 0, calls: 0, managedCalls: 0 });
 const n = (v: unknown) => Number(v) || 0;
 
 const GROUP_COL: Record<UsageBy, string> = { source: "e.source", member: "e.userId", agent: "e.agentId", model: "e.model" };
@@ -113,7 +117,7 @@ async function labelsFor(workspaceId: string, by: UsageBy, keys: string[], local
 /** 近 7 天的速度估算积分池什么时候用完（见文件头） */
 export async function estimateRunOut(workspaceId: string, at: number = billingNow()): Promise<number | null> {
   const b = await ensurePeriod(workspaceId, at);
-  if (Number(b.overdraftLimit) >= UNLIMITED_MILLI) return null;
+  if (await creditsUnlimited(workspaceId)) return null;
   const left = Number(b.included) + Number(b.purchased);
   if (left <= 0) return at;
   const ws = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, createdAt: true } });
@@ -148,6 +152,7 @@ export async function usageReport(ctx: Context, o: { range: UsageRange; by: Usag
     .addSelect("COALESCE(SUM(e.cacheWriteTokens), 0)", "cachewrite")
     .addSelect("COALESCE(SUM(e.cacheReadTokens), 0)", "cacheread")
     .addSelect("COALESCE(SUM(e.outputTokens), 0)", "output")
+    .addSelect("COUNT(*)", "calls")
     .addSelect("COALESCE(SUM(e.minutes), 0)", "minutes")
     .where("e.workspaceId = :ws AND e.at >= :from AND e.at < :to", { ws: ctx.workspaceId, from: range.from, to: range.to });
   if (self) qb.andWhere("e.userId = :uid", { uid: ctx.userId });
@@ -155,35 +160,49 @@ export async function usageReport(ctx: Context, o: { range: UsageRange; by: Usag
 
   const groups = new Map<string, Agg>();
   for (const r of raws) {
-    const key = r.kind === "sandbox" ? SANDBOX_KEY : n(r.managed) ? `k:${r.k ?? ""}` : BYOK_KEY;
+    const sandbox = r.kind === "sandbox";
+    const key = sandbox ? SANDBOX_KEY : `k:${r.k ?? ""}`;
     const g = groups.get(key) ?? zero();
     g.credits += n(r.credits);
-    // inputTokens 不含缓存命中；缓存写入按输入算进来（都是这次新送进模型的输入）
-    g.input += n(r.input) + n(r.cachewrite);
+    g.input += n(r.input);
+    g.cacheWrite += n(r.cachewrite);
     g.cacheRead += n(r.cacheread);
     g.output += n(r.output);
     g.minutes += n(r.minutes);
+    if (!sandbox) {
+      g.calls += n(r.calls);
+      if (n(r.managed)) g.managedCalls += n(r.calls);
+    }
     groups.set(key, g);
   }
   const keys = [...groups.keys()].filter((k) => k.startsWith("k:")).map((k) => k.slice(2));
   const labels = await labelsFor(ctx.workspaceId, o.by, keys, o.locale);
-  const row = (key: string, label: string, g: Agg, byok = false): UsageRow => ({ key, label, credits: g.credits, inputTokens: g.input, outputTokens: g.output, cacheReadTokens: g.cacheRead, minutes: g.minutes, byok });
-  const tokensOf = (r: UsageRow) => r.inputTokens + r.cacheReadTokens + r.outputTokens;
+  const row = (key: string, label: string, g: Agg): UsageRow => ({
+    key,
+    label,
+    credits: g.credits,
+    inputTokens: g.input,
+    cacheReadTokens: g.cacheRead,
+    cacheWriteTokens: g.cacheWrite,
+    outputTokens: g.output,
+    minutes: g.minutes,
+    calls: g.calls,
+    byok: g.calls > 0 && g.managedCalls === 0 && g.credits === 0,
+  });
   let rows: UsageRow[] = [];
   for (const [key, g] of groups) {
-    if (key === BYOK_KEY) continue;
     if (key === SANDBOX_KEY) rows.push(row(SANDBOX_KEY, translate(o.locale, SANDBOX_LABEL), g));
     else rows.push(row(key.slice(2), labels.get(key.slice(2)) ?? key.slice(2), g));
   }
-  rows.sort((a, b) => b.credits - a.credits || tokensOf(b) - tokensOf(a) || b.minutes - a.minutes || a.label.localeCompare(b.label));
+  rows.sort((a, b) => b.credits - a.credits || totalTokens(b) - totalTokens(a) || b.minutes - a.minutes || a.label.localeCompare(b.label));
   if (rows.length > MAX_ROWS) {
     const rest = rows.slice(MAX_ROWS - 1);
-    const sum = rest.reduce((s, r) => ({ credits: s.credits + r.credits, input: s.input + r.inputTokens, output: s.output + r.outputTokens, cacheRead: s.cacheRead + r.cacheReadTokens, minutes: s.minutes + r.minutes }), zero());
+    const sum = rest.reduce(
+      (s, r) => ({ credits: s.credits + r.credits, input: s.input + r.inputTokens, output: s.output + r.outputTokens, cacheRead: s.cacheRead + r.cacheReadTokens, cacheWrite: s.cacheWrite + r.cacheWriteTokens, minutes: s.minutes + r.minutes, calls: s.calls + r.calls, managedCalls: s.managedCalls + (r.byok ? 0 : r.calls) }),
+      zero(),
+    );
     rows = [...rows.slice(0, MAX_ROWS - 1), row(REST_KEY, translate(o.locale, REST_LABEL, { n: rest.length }), sum)];
   }
-  // 自带 Key 一行放最后（不扣积分）
-  const byok = groups.get(BYOK_KEY);
-  if (byok) rows.push(row(BYOK_KEY, translate(o.locale, BYOK_LABEL), byok, true));
 
   const b = await ensurePeriod(ctx.workspaceId, at);
   const used = Number(b.usedThisPeriod);
@@ -197,7 +216,7 @@ export async function usageReport(ctx: Context, o: { range: UsageRange; by: Usag
     balance: {
       used,
       total: used + Number(b.included) + Number(b.purchased),
-      unlimited: Number(b.overdraftLimit) >= UNLIMITED_MILLI,
+      unlimited: await creditsUnlimited(ctx.workspaceId),
       periodStart: Number(b.periodStart),
       periodEnd: Number(b.periodEnd),
     },

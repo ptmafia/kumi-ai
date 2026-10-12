@@ -111,6 +111,20 @@ test("「套餐与账单」五块：当前套餐 · 积分 · 编辑者席位 ·
   assert.doesNotMatch(trialHtml, /套餐包含 0 \/ 0|加购 2,000/);
 });
 
+test("不计费（内部套餐，走查 12 建议）：只有当前套餐 · 积分 · 编辑者席位，不显示「付款方式与开票信息」与「编辑」；有过账单才列账单", () => {
+  const internal = sub({ plan: "internal", interval: "none", channel: "none", paymentMethod: null, price: null });
+  const html = renderToStaticMarkup(h(BillingSections, { overview: overview(internal, { balance: null as never }), now: NOW, h: handlers }));
+  assert.deepEqual([...html.matchAll(/data-billing-section="(\w+)"/g)].map((m) => m[1]), ["plan", "credits", "seats"]);
+  assert.match(html, /不限额度/);
+  assert.doesNotMatch(html, /开票信息|付款方式|>编辑<|还没有账单|购买积分/);
+  const withOld = renderToStaticMarkup(h(BillingSections, { overview: overview(internal, { invoices: [invoice({ status: "paid", channel: "stripe", hostedUrl: "https://pay.example/inv" })] }), now: NOW, h: handlers }));
+  assert.deepEqual([...withOld.matchAll(/data-billing-section="(\w+)"/g)].map((m) => m[1]), ["plan", "credits", "seats", "invoices"]);
+  assert.doesNotMatch(withOld, /开票信息/);
+  // 付费套餐照旧五块、有开票信息「编辑」
+  const paid = renderToStaticMarkup(h(BillingSections, { overview: overview(sub()), now: NOW, h: handlers }));
+  assert.match(paid, /data-billing-section="payment"[\s\S]*开票信息[\s\S]*>编辑</);
+});
+
 test("升级对话框：月付 / 年付价格（年付写折合每月与全年总价）；当前套餐那一列不可点；企业版联系我们", () => {
   const o = overview(sub({ plan: "starter", price: { currency: "CNY", base: 79_900, extraSeat: 19_900 } }));
   const month = renderToStaticMarkup(h(UpgradePlansPanel, { overview: o, interval: "month", busy: null, onSelect: noop }));

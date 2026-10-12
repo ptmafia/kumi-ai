@@ -2854,5 +2854,6 @@ const dict: Record<string, string> = {
   "引用的类型上的公共本体指标，口径和公共本体一致": "A shared ontology metric on a referenced type. It uses the shared ontology's definition.",
   "「{ref}」对上了不止一个本体：{list}。用 id 指定": "\"{ref}\" matches more than one ontology: {list}. Use the id instead.",
   "找不到本体「{ref}」。现有本体：{list}（可以写 id、名字或标识）": "Couldn't find the ontology \"{ref}\". Existing ontologies: {list} (use the id, name, or identifier).",
+  "分母「{den}」按「{key}」去重的 {total} 个里，有 {n} 个这段时间「{num}」为空或 0（只有别的记录），也算进了分母。要只算有「{num}」的，给分母的度量写上 filter（例如 {filter}）再算": "Of the {total} distinct \"{key}\" values in the denominator \"{den}\", {n} have no \"{num}\" (empty or 0) in this period because they only have other records, yet they are counted in the denominator. To count only those with \"{num}\", add a filter to the denominator measure (for example {filter}) and calculate again",
 };
 export default dict;

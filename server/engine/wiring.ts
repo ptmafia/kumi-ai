@@ -1009,7 +1009,7 @@ async function driveKumiRun(
       if (cfg.sandboxTools === true && !tc.ontologyEval && platformSandbox()) {
         sandboxPlanned = true;
         let loadedSkills: Skill[] | undefined;
-        const ready = (async () => {
+        const openSandbox = () => (async () => {
           // 平台托管沙箱的分钟记在运行的发起者名下（与模型用量同一个人；运行登记晚于这里，记账时再取）
           const setup = await prepareSandbox(ctx, sessionId, tc.skills, runAbort.signal, { runId, userId: () => runOf(runId)?.meter?.userId });
           if (!("env" in setup)) {
@@ -1028,17 +1028,28 @@ async function driveKumiRun(
             console.warn(`[wiring] 运行 ${runId} 同步附件到沙箱失败：` + (e instanceof Error ? e.message : String(e)));
           }
         })().catch((e) => console.warn(`[wiring] 运行 ${runId} 准备沙箱失败：` + (e instanceof Error ? e.message : String(e))));
-        tc.sandboxReady = ready;
-        emit(ctx, runId, "run_phase", { phase: "sandbox" });
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const inTime = await Promise.race([
-          ready.then(() => true),
-          new Promise<false>((r) => (timer = setTimeout(() => r(false), sandboxPrepWaitMs()))),
-        ]);
-        clearTimeout(timer);
-        emit(ctx, runId, "run_phase", { phase: null });
-        if (inTime) tc.sandboxSkills = loadedSkills;
-        else lazySandbox = true;
+        if (cfg.system === "kumi") {
+          // 主助手 Kumi：第一次用到沙箱工具（或 preview_app 等）时才打开（批 1 回归 S1-7）。Kumi 是每个人默认的助手，
+          // 大多数问题用不到文件和命令；沙箱按醒着的分钟计费，运行开始就打开 = 每问一句多记 1 分钟、还要等冷启动。
+          // 技能按 load_skill 方式读，附件说明写明首次用沙箱工具时放好（与「来不及」同一条路）。
+          let started: Promise<void> | undefined;
+          const start = () => (started ??= openSandbox());
+          tc.sandboxReady = { then: (ok, bad) => start().then(ok, bad), catch: (bad) => start().catch(bad), finally: (f) => start().finally(f), [Symbol.toStringTag]: "Promise" } as Promise<void>;
+          lazySandbox = true;
+        } else {
+          const ready = openSandbox();
+          tc.sandboxReady = ready;
+          emit(ctx, runId, "run_phase", { phase: "sandbox" });
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const inTime = await Promise.race([
+            ready.then(() => true),
+            new Promise<false>((r) => (timer = setTimeout(() => r(false), sandboxPrepWaitMs()))),
+          ]);
+          clearTimeout(timer);
+          emit(ctx, runId, "run_phase", { phase: null });
+          if (inTime) tc.sandboxSkills = loadedSkills;
+          else lazySandbox = true;
+        }
       }
       // 本条消息 @ 的资产：写进会话的引用范围（在编译工具之前，这一轮就有 read_reference / search_references），
       // 内容拼到用户正文后面（在附件块之前：附件块仍在最后，前端先剥附件块再剥引用块）

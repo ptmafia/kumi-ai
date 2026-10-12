@@ -581,7 +581,10 @@ try {
     await templateDialog.locator("[data-ontology-scratch]").click();
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 15000 });
-    await page.getByText("本体构建助手", { exact: true }).first().waitFor({ timeout: 10000 });
+    // 首页没有 Agent 选择了（单一主助手 S1-3）：看新会话建在谁名下（data-home-agent，批 2 前是本体构建助手）
+    await page.waitForURL(/agent=/, { timeout: 10000 });
+    const routed = new URL(page.url()).hash.split("agent=")[1]?.split("&")[0];
+    await page.locator(`[data-home-agent="${routed}"]`).waitFor({ timeout: 10000 });
     for (let i = 0; i < 30 && !(await box.inputValue()); i++) await page.waitForTimeout(200);
     const prefill = await box.inputValue();
     if (prefill !== "我的场景没有合适的模板，带我从零搭建本体") errors.push(`[W2] 预填不对：${prefill}`);
@@ -851,7 +854,12 @@ try {
 
   let askSid = "";
   await step("W7 发布后不用绑定：概览「去问问题」打开 Kumi 新会话，问「上个月各平台达人的单次互动成本」，卡片带来源", { clicks: 3, decisions: 0 }, async () => {
+    // W6c 往草稿里写了一条旧写法说明（有修改还没发布时主按钮是「检查并发布」）：先发布，回到「已发布」再看「去问问题」
+    await ownerPublish();
     await page.goto(base + "/#/ontology/core");
+    await page.reload();
+    const action = await page.locator("[data-ontology-hero-action]").getAttribute("data-ontology-hero-action", { timeout: 15000 }).catch(() => null);
+    if (action !== "ask") errors.push(`[W7] 已发布后主按钮应是「去问问题」，实际 ${action}`);
     await page.locator("[data-ontology-next-ask]").click();
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 15000 });
@@ -861,7 +869,10 @@ try {
     askSid = sessionIdFromUrl();
     const boot = await ok("GET", "/bootstrap");
     const sess = await ok("GET", `/sessions/${askSid}`);
-    if (boot.assistant?.agentId && sess.agentId !== boot.assistant.agentId) errors.push(`[W7] 去问问题应开 Kumi 的会话，实际 Agent ${sess.agentId}`);
+    // 会话详情的 Agent 在 session 里（GET /sessions/:id 返回 { session, messages, runs }）
+    const askAgent = sess.session?.agentId ?? sess.agentId;
+    if (!boot.assistant?.agentId) errors.push("[W7] bootstrap 里没有 Kumi（assistant.agentId）");
+    else if (askAgent !== boot.assistant.agentId) errors.push(`[W7] 去问问题应开 Kumi 的会话，实际 Agent ${askAgent}`);
     const card = page.locator("[data-card]").first();
     await card.waitFor({ timeout: 60000 });
     await page.getByText("口径：合作费用 ÷ 互动数", { exact: false }).first().waitFor({ timeout: 60000 });

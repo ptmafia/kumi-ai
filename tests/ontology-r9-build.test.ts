@@ -56,13 +56,12 @@ test("验证规则的 check 恒为真 / 恒为假被拒，改法指向说明或�
   assert.match(p[0].fix, /写进关系或类型的说明/);
 });
 
-test("收尾链接：本体页、待处理、发布、绑定到 Agent（就地选择框）；公共本体里别的业务", () => {
+test("收尾链接：本体页、待处理、发布（不再有绑定到 Agent）；公共本体里别的业务", () => {
   const core = ontologyLinks({ id: "ontology_x", layer: "core" });
   assert.equal(core.ontology, "#/ontology/core");
-  assert.equal(core.bind, "#/ontology/core?open=bind");
   assert.equal(ontologyLinks({ id: "ontology_s", layer: "scenario" }).publish, "#/ontology/ontology_s?open=publish");
-  assert.match(core.markdown, /^\[打开本体\]\(#\/ontology\/core\) · \[去待处理\]\(#\/ontology\/core\?open=pending\) · \[去发布\]\(#\/ontology\/core\?open=publish\) · \[绑定到 Agent\]\(#\/ontology\/core\?open=bind\)$/);
-  assert.match(wrapUpText({ id: "ontology_x", layer: "core" }), /不要说「我不能替你创建 Agent」/);
+  assert.match(core.markdown, /^\[打开本体\]\(#\/ontology\/core\) · \[去待处理\]\(#\/ontology\/core\?open=pending\) · \[去发布\]\(#\/ontology\/core\?open=publish\)$/);
+  assert.match(wrapUpText({ id: "ontology_x", layer: "core" }), /已发布，现在就可以问/);
   const def = {
     ...emptyDef(),
     types: [

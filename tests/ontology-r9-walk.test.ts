@@ -2,8 +2,8 @@
 // 前提：公共本体里已经有别的业务（达人，已发布、绑了一个 Agent、有 3 道基准问题）。
 // A 门店活动：公共本体有别的业务 → 第 1 步先建场景（不建场景时从表格长类型被拒）；进度、基准问题按场景存（追加，不覆盖公共本体的题；
 //   整套替换要确认、确认卡写「会删掉 N 道」）；门店还没保存就长门店活动，linkTo 写刚上传的文件也算得出覆盖率；
-//   选项里的数字要出自 preview_metric（自编的被退回）；只有自己能发布时不发起评审；收尾给本体页 / 待处理 / 发布 / 绑定到 Agent 的链接；
-//   「去问问题」用绑定了这个场景的 Agent。
+//   选项里的数字要出自 preview_metric（自编的被退回）；只有自己能发布时不发起评审；收尾给本体页 / 待处理 / 发布的链接，
+//   「已发布，现在就可以问」+ 建议问题（单一主助手 S1-4：不再绑定 Agent）；概览「限定使用它的 Agent」只列范围里有这个场景的。
 // B B2B 线索：另一个会话、另一个场景，进度互不覆盖；联系人标个人信息、列名没有 field_N；商机对线索的覆盖率（线索没保存也算）；
 //   用户选了「排除」后只写验证规则被退回、check 恒真被拒，带 filter 的度量才通过；确认卡依据里自编的数标「未核对」。
 // C 私域社群：「本周」列没有日期 → 提示加周期日期；数据没导入不出带数字的口径题；试算漏写分母、按类型自己拆给出正确写法。
@@ -158,7 +158,7 @@ const scope = (extra: Record<string, unknown> = {}) => ({
 let sA = "";
 let scenarioA = "";
 
-test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项数字要有出处；基准问题追加、整套替换要确认；只有自己能发布不发起评审；收尾给绑定链接", async () => {
+test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项数字要有出处；基准问题追加、整套替换要确认；只有自己能发布不发起评审；收尾「现在就可以问」", async () => {
   sA = (await app.request("/sessions", "POST", { agentId })).body.id;
   const stores = await upload(sA, "走查9-门店.csv", csv("stores.csv"));
   const events = await upload(sA, "走查9-门店活动.csv", csv("store-events.csv"));
@@ -185,7 +185,8 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   assert.deepEqual(d.asked, ["a_scope"], "第 1 步的题一次问出去（缺 type、缺说明、步骤写在题上都自动补上）");
   scenarioA = seen.a_scn.id;
   assert.ok(scenarioA, JSON.stringify(seen.a_scn));
-  assert.equal(seen.a_scn.links.bind, `#/ontology/${scenarioA}?open=bind`);
+  assert.equal(seen.a_scn.links.publish, `#/ontology/${scenarioA}?open=publish`);
+  assert.equal(seen.a_scn.links.bind, undefined);
   // 进度记在场景上，公共本体的进度不动
   assert.equal((await draftOf(scenarioA)).build.step, 1);
   assert.equal((await draftOf("core")).build?.step, undefined);
@@ -241,7 +242,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
     () => call("a_chk", "run_ontology_checks", {}),
     () => call("a_rev", "start_review", { stepId: "a_save1" }),
     () => call("a_prog7", "update_build_progress", { step: 7, path: "scratch" }),
-    () => ({ text: "都做完了：[打开本体](#/) · [绑定到 Agent](#/)" }),
+    () => ({ text: "都做完了：[打开本体](#/)" }),
   ];
   runId = await send(sA, "发布好了，接着来");
   d = await drive(runId, { a_ask: { basis: "roi" } });
@@ -262,17 +263,20 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
   assert.equal(rep.preview.data.removed.length, 2);
   assert.ok(!d.approved.some((a) => a.toolCallId === "a_b1" || a.toolCallId === "a_b2"), "追加不用确认");
   assert.equal(seen.a_b3.count, 1);
-  // 检查：收尾链接（绑定到 Agent 打开就地选择框）
+  // 检查：收尾链接（不再有绑定到 Agent），收尾说「已发布，现在就可以问」
   assert.equal(seen.a_chk.ontology.id, scenarioA);
-  assert.equal(seen.a_chk.links.bind, `#/ontology/${scenarioA}?open=bind`);
-  assert.match(seen.a_chk.links.markdown, /\[绑定到 Agent\]\(#\/ontology\/.+\?open=bind\)/);
-  if (seen.a_chk.ok) assert.match(seen.a_chk.next, /不要说「我不能替你创建 Agent」/);
+  assert.equal(seen.a_chk.links.bind, undefined);
+  assert.doesNotMatch(seen.a_chk.links.markdown, /绑定|open=bind/);
+  assert.equal(seen.a_chk.boundAgents, undefined);
+  assert.ok(Array.isArray(seen.a_chk.questions));
+  if (seen.a_chk.ok) assert.match(seen.a_chk.next, /已发布，现在就可以问/);
+  assert.doesNotMatch(seen.a_chk.next, /绑定/);
   // 只有自己能发布：不发起评审（不弹确认卡），告诉模型请用户在待处理里直接通过
   assert.match(errors.a_rev, /能发布「门店活动」的只有用户自己.*待处理/);
   assert.ok(!d.approved.some((a) => a.toolCallId === "a_rev"));
   assert.equal((await draftOf(scenarioA)).build.step, 7);
 
-  // 「去问问题」用绑定了这个场景的 Agent：概览只列绑了场景的
+  // 「限定使用它的 Agent」：概览只列范围里有这个场景的
   const storeAgent = await created("agent", "门店活动助手", { prompt: "回答门店活动", providerId: provider.id, model: "r9-model", memoryEnabled: false, status: "draft", ontology: { ids: [scenarioA], actions: [] } });
   const sc = (await app.request(`/ontology/${scenarioA}`)).body;
   assert.deepEqual(sc.boundAgents.map((x: any) => x.id), [storeAgent.id]);

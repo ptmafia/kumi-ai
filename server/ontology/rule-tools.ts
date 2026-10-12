@@ -121,15 +121,20 @@ async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefine
   return id;
 }
 
-/** 「请 Agent 分析」默认找谁：自己（绑定了这个本体时），否则绑定了它的第一个 Agent */
-async function defaultAgent(t: ToolContext, cfg: AgentConfig, ontologyId: string): Promise<{ id: string; name: string } | undefined> {
-  // 主助手 Kumi 不当规则的分析者（单一主助手设计 §3.6：规则用规则 Agent，批 3 自动生成）
+/**
+ * 「交给 AI 分析」默认找谁：自己（绑定了这个本体的专用 Agent 时），否则绑定了它的第一个 Agent，再否则 Kumi——
+ * 不依赖绑定也能跑通（单一主助手 S1-4；批 3 改成自动生成规则 Agent，设计 §5.2）。Kumi 自己建规则时不默认请自己以外的绑定。
+ */
+export async function defaultAgent(t: Pick<ToolContext, "ctx" | "agentId">, cfg: AgentConfig, ontologyId: string): Promise<{ id: string; name: string } | undefined> {
   if (cfg.system !== "kumi" && (cfg.ontology?.ids ?? []).includes(ontologyId)) {
     const me = await resource(t.ctx, t.agentId, "agent").catch(() => null);
     if (me) return { id: me.id, name: me.name };
   }
   const list = await boundAgents(asUser(t.ctx), [ontologyId]).catch(() => []);
-  return list[0] ? { id: list[0].id, name: list[0].name } : undefined;
+  if (list[0]) return { id: list[0].id, name: list[0].name };
+  const { kumiAgentId, KUMI_NAME } = await import("../engine/kumi.ts");
+  const id = await kumiAgentId(t.ctx).catch(() => null);
+  return id ? { id, name: KUMI_NAME } : undefined;
 }
 
 /** 模型写的响应 → 规范的 then：「me」→ creator；agent 不写 = 默认 Agent；ask 不写给默认要求；没写响应 → 通知（编辑者默认负责人） */

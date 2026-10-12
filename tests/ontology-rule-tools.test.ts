@@ -158,7 +158,7 @@ test("一句话建规则：确认卡带一句话、试跑「过去 30 天会提�
   assert.equal(ov.body.rules[0].group, "mine");
   assert.equal(ov.body.rules[0].todayFired, 1);
   assert.equal(ov.body.rules[0].canManage, true);
-  assert.equal(ov.body.editAgent.id, agent.id);
+  assert.equal(ov.body.editAgent.name, "Kumi", "在会话里修改交给 Kumi（S1-4）");
   const runs = await app.request(`/ontology/rules/${rule.id}/runs`, "GET");
   assert.equal(runs.body.runs[0].count, 1);
   assert.deepEqual(runs.body.runs[0].objects, [{ oid: oid("C"), title: NAME.C }]);
@@ -247,4 +247,13 @@ test("automation 会话的页头：哪条规则、这次为什么触发；看不
   const info = await automationInfo(ctx, "sess_auto");
   assert.deepEqual(info, { ruleId: rule.id, ontologyId: coreId, title: "大促提醒", status: "active", canManage: true, why: { count: 2, titles: [NAME.A, NAME.B] } });
   assert.equal(await automationInfo(ctx, "sess_none"), null);
+});
+
+test("单一主助手 S1-4：「交给 AI 分析」不依赖绑定——没有 Agent 绑定这个本体时默认请 Kumi；有绑定的专用 Agent 时照旧请它", async () => {
+  const { defaultAgent } = await import("../server/ontology/rule-tools.ts");
+  const { kumiAgentId } = await import("../server/engine/kumi.ts");
+  const kumi = await kumiAgentId(ctx);
+  const kumiCfg = { system: "kumi", ontology: { ids: [coreId], actions: [] } } as never;
+  assert.deepEqual(await defaultAgent({ ctx, agentId: kumi } as never, kumiCfg, "ontology_unbound"), { id: kumi, name: "Kumi" });
+  assert.equal((await defaultAgent({ ctx, agentId: kumi } as never, kumiCfg, coreId))?.id, agent.id);
 });

@@ -495,11 +495,15 @@ try {
     if (!v.includes(`接着完善集成「Acme CRM」（${crm.id}）`)) throw new Error("输入框没有预填：" + v);
   });
 
-  const boot = await api(page, "GET", "/bootstrap");
-  const agent = boot.body.resources.find((r) => r.kind === "agent" && !/集成构建助手/.test(r.name));
+  // 单一主助手 S1-1 / S1-4：新工作空间没有示例 Agent；Kumi 是系统 Agent（不能编辑，发布了的集成它自动可用，不用绑定）。
+  // 这里建一个专用 Agent，在它的编辑页「能力」里勾集成——专用 Agent 自己选用哪些集成的路径还在
+  const made = await api(page, "POST", "/resources", { kind: "agent", name: "CRM 跟进助手", data: { prompt: "你负责跟进 CRM 里的客户。", description: "跟进 CRM 客户" } });
+  if (made.status !== 201) errors.push("建走查用的 Agent 失败：" + JSON.stringify(made.body));
+  const agent = made.body;
   await step(page, "Agent编辑页-勾选集成", async () => {
     // 编辑页的「能力」页签 →「添加能力」对话框里勾（2026-10-09 起编辑页分 4 个页签）
     await page.goto(base + `/#/agents/${agent.id}?tab=capabilities`);
+    await page.reload(); // Agent 是用 API 建的：重新载入，前端的资源清单才有它
     await page.getByRole("button", { name: "添加能力" }).click({ timeout: 15000 });
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("heading", { name: "系统集成", exact: true }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
@@ -513,11 +517,11 @@ try {
     await page.locator("[data-capability-list]").getByText("Acme CRM").waitFor();
     await page.locator("[data-capability-list]").getByText("草稿，运行时不提供").waitFor();
   });
-  await step(page, "Agent编辑页-保存绑定", async () => {
+  await step(page, "Agent编辑页-保存选用的集成", async () => {
     await page.getByRole("button", { name: "保存", exact: true }).first().click();
     await page.waitForTimeout(1200);
     const r = await api(page, "GET", `/resources/${agent.id}`);
-    if (!(r.body.data.integrationIds ?? []).includes(crm.id)) throw new Error("保存后没有绑定集成");
+    if (!(r.body.data.integrationIds ?? []).includes(crm.id)) throw new Error("保存后集成没有记进 Agent 的配置");
   });
   await step(page, "资产库点开集成", async () => {
     await page.goto(base + "/#/assets");

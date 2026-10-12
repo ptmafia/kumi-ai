@@ -93,11 +93,19 @@ try {
 
   const composer = () => page.getByLabel("发送给 Agent 的消息");
 
-  await step("开场问题", async () => {
-    await page.getByRole("button", { name: /诊断本周落地页的转化漏斗/ }).click();
+  // 单一主助手 S1-3：首页直接问 Kumi——没有 Agent 选择器；新用户「试试」四条（每条写来源）+「先让 Kumi 认识你的业务」卡
+  await step("试试", async () => {
+    if ((await composer().getAttribute("placeholder")) !== "问 Kumi…") throw new Error("输入框占位不是「问 Kumi…」：" + (await composer().getAttribute("placeholder")));
+    const body = await page.locator("main").innerText();
+    for (const s of ["选一个 Agent", "开始新会话 · 和", "先创建一个 Agent", "新建 Agent"]) if (body.includes(s)) throw new Error("首页不该再有：" + s);
+    const cards = page.locator("[data-home-suggestions] button");
+    await cards.first().waitFor({ timeout: 10000 });
+    const texts = await cards.allInnerTexts();
+    for (const src of ["新建本体", "上传文件", "接入数据", "了解 Kumi"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
+    await page.locator("[data-home-onboarding]").getByText("先让 Kumi 认识你的业务").waitFor();
+    await page.getByRole("button", { name: /Kumi 能帮我做什么/ }).click();
     const val = await composer().inputValue();
-    if (val !== "诊断本周落地页的转化漏斗")
-      throw new Error(`点开场问题卡片后输入框内容应为"诊断本周落地页的转化漏斗"，实测"${val}"`);
+    if (val !== "Kumi 能帮我做什么？") throw new Error(`点「试试」后输入框内容应为"Kumi 能帮我做什么？"，实测"${val}"`);
   });
 
   await step("会话-完成", async () => {

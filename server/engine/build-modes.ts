@@ -163,6 +163,18 @@ export async function setBuildStep(ctx: Context, sessionId: string, kind: Sessio
   return next;
 }
 
+/** 补上进行中搭建的目标（接入了哪个平台、做的是哪个应用、在搭哪套本体）；不在这种搭建里时不动 */
+export async function setBuildTarget(ctx: Context, sessionId: string, kind: SessionBuildKind, target: BuildTarget, runId?: string): Promise<SessionBuild | null> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur?.active || cur.kind !== kind) return null;
+  const t = { ...cur.target, ...newBuild(kind, target).target };
+  if (JSON.stringify(t) === JSON.stringify(cur.target ?? {})) return cur;
+  const next: SessionBuild = { ...cur, target: t };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (runId) emit(ctx, runId, "build_mode", { build: next });
+  return next;
+}
+
 /**
  * 运行之外改了搭建标记（页头「结束搭建」、本体发布收尾）：正在跑的这次运行跟着换——有效配置的开关、tc.build（系统提示词那一节）、
  * 工具集（下一次请求生效）。运行不在本进程时什么也不做（下一次运行开始时按会话标记编译）。

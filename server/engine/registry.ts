@@ -183,6 +183,9 @@ async function acquireOnce(
 
 /** 会话删除 / 归档时调用：立刻关闭并移除。不存在则 no-op。 */
 export async function closeSessionHarness(workspaceId: string, sessionId: string): Promise<void> {
+  // durable 轨道：同一处关掉宿主里开着的会话（归档、进回收站、彻底删除前；释放所有权租约，删除时不再有提交）
+  const { durableRuntime } = await import("./durable/run-state.ts");
+  if (durableRuntime()) await (await import("./durable/kumi-run.ts")).closeDurableSession(sessionId);
   const key = keyOf(workspaceId, sessionId);
   const prior = closeRequests.get(key);
   const request = (async () => {

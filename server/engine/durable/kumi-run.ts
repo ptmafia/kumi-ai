@@ -38,7 +38,6 @@ import { workspaceRedactor, liveRedactor } from "../../redact.ts";
 import { id, now, resource, type Context } from "../../store.ts";
 import type { AgentConfig, Resource } from "../../../shared/types.ts";
 import type { SourceRef } from "../../../shared/sources.ts";
-import { ASK_REMINDERS, TOOL_REMINDERS } from "../../../shared/run-guard.ts";
 import { workspaceModels } from "../models.ts";
 import { modelFor } from "../../runtime.ts";
 import { demoStream } from "../../demo.ts";
@@ -80,25 +79,13 @@ import {
   type TurnPrelude,
 } from "./extensions.ts";
 import type { KumiRunEvent } from "./events-map.ts";
-import { activeRunId, currentRun, setActiveRun } from "./run-state.ts";
+import { activeRunId, currentRun, isNudgeText, setActiveRun } from "./run-state.ts";
+export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
-
-// ---------------------------------------------------------------- 隐藏的跟进提醒（onYield continue）
-
-/** onYield 续一轮写进记录的是一条普通用户消息；正文是固定的提醒文字，读路径 / 事件按它隐藏 */
-const NUDGE_TEXTS = new Set<string>([
-  ...Object.values(ASK_REMINDERS),
-  ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)),
-].map((t) => String(t).trim()));
-
-/** 这条用户消息是不是运行保护补的隐藏提醒（会话里不显示） */
-export function isNudgeText(text: string | undefined | null): boolean {
-  return !!text && NUDGE_TEXTS.has(text.trim());
-}
 
 // ---------------------------------------------------------------- 演示模型
 

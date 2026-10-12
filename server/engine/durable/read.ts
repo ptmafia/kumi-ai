@@ -11,6 +11,7 @@
 //      → 按 durable 处理（还没跑过运行，读出来是空）；否则旧格式。
 //      第 3 条的意义：durable 轨道下新会话还没开始跑时，其它读路径不能去调 openSessionStore——它会为会话建出旧格式正文
 //      （JSONL 头或 storageVersion=1 的 session_meta），之后宿主建 durable 存储就会撞主键。
+import { isNudgeText } from "./run-state.ts";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { repo } from "../../db/data-source.ts";
@@ -89,7 +90,10 @@ export function isVisibleEntry(entry: EntryRecord): boolean {
   if (!VISIBLE.has(entry.kind)) return false;
   const m = entryMessage(entry);
   if (!m) return false;
-  return !(m.role === "custom" && m.display === false);
+  if (m.role === "custom" && m.display === false) return false;
+  // 运行保护补的隐藏提醒（onYield 续一轮写成普通用户消息）不显示
+  if (entry.kind === "pi.user" && isNudgeText(typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("") : "")) return false;
+  return true;
 }
 
 export type DurableUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };

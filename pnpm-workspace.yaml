@@ -1,5 +1,5 @@
 # Explicit project-local dependency installation policy.
-minimumReleaseAge: 10080
+minimumReleaseAge: 7200  # 5 天（用户 2026-10-13 从 7 天改为 5 天）
 minimumReleaseAgeIgnoreMissingTime: false
 trustLockfile: false
 strictDepBuilds: true

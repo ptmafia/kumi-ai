@@ -32,11 +32,9 @@
 //   [T5-C] RetryPolicy 的真实字段是 {enabled, maxRetries, baseDelayMs}，不是 spec
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
-import { ontologyCatalog, ontologySummary } from "../ontology/summary.ts";
 import { createOntologyIntentHint } from "../ontology/kumi-scope.ts";
 import { createSourcesAfterTool, createSourcesBeforeRun } from "./sources.ts";
-// i18n-ignore：给模型看的固定指令（基准问题评估，计划 M2-6）
-const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。问题要你改东西（暂停、调预算等）时，先找到对象，再调对应的本体动作工具（onto_…）：评估只记录计划、不执行；被拦下就说明原因。";
+import { gatherPromptInputs, needsNoOneToAnswer, ONTOLOGY_EVAL_PROMPT } from "./durable/prompt.ts";
 import { createLanguageReminderHook } from "./language-reminder";
 import { createAssetHintsBeforeRun, createAssetHintsTransform } from "./workspace-assets";
 import {
@@ -60,21 +58,18 @@ import { openSessionStore } from "./sessions";
 import { createKumiModels } from "./models";
 import { createApprovalHook, type ApprovalPolicy, type ApprovalRunInfo } from "./approval";
 import { runOf, runIdOf } from "./run-context";
-import { sessionApprovalMode } from "./approval-mode";
 import { toolNeedsApproval } from "./tools";
 import { createPayloadHook, createTurnGuard } from "./generation";
 import { createUiContextBeforeRun, createUiContextTransform } from "./ui/context";
 import { createAfterToolHook } from "./tool-hooks";
 import { createAskNudgeHook, createLoopGuardAfterTool, createLoopGuardBeforeTool, createLoopGuardPayload, createLoopGuardTransform } from "./loop-guard";
 import { NO_ONE_TO_ANSWER_PROMPT } from "./interactive";
-import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "./builtin-skills";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import {
   modelFor,
   streamOptionsFor,
   compactionSettingsFor,
   buildSystemPrompt,
-  agentMemories,
 } from "../runtime";
 import { demoStream } from "../demo";
 import { createChatHistoryBeforeRun, personalMemoryPrompt } from "../memory/inject";
@@ -460,62 +455,16 @@ export async function createHarness(
       systemPrompt: async (_tc: unknown, context: ChordContext) => {
         const rec = runOf(runIdOf(context) ?? "");
         const a = rec?.agent ?? agent;
-        const c = rec?.ctx ?? ctx;
-        const sk: Resource[] = [];
-        for (const sid of a.data.skillIds || []) {
-          try {
-            sk.push(await resource(c, sid, "skill"));
-          } catch (e) {
-            console.warn(`[harness] 技能 ${sid} 读取失败，系统提示词跳过它：` + (e instanceof Error ? e.message : String(e)));
-          }
-        }
-        try {
-          // 没有卡片的运行（API Key、应用 / 外部发起）不列交互卡片的技能：它们教的工具这次用不了
-          const noCards = rec?.tc.showCard === false;
-          for (const builtin of await builtinSkillsFor(c, a.data))
-            if (!sk.some((s) => s.name === builtin.name) && !(noCards && (INTERACTIVE_SKILL_NAMES as readonly string[]).includes(builtin.name))) sk.push(builtin);
-        } catch {
-          /* 读不到就不列，不让系统提示词拼接失败 */
-        }
-        // 这次运行临时使用的技能（输入框 `/` 选的、没绑定在 Agent 上的）也列进技能目录
-        for (const s of rec?.tc.skills ?? []) if (rec?.tc.adHocSkillIds?.has(s.id) && !sk.some((x) => x.name === s.name)) sk.push(s);
-        // 会话的确认方式（server/engine/approval-mode.ts）决定要不要 Solo 一节；没设置时跟随 Agent
-        const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId) : null;
-        const promptCfg = mode ? { ...a.data, soloMode: mode === "solo" } : a.data;
-        let mem: { name: string; content: string }[] = [];
-        if (a.data.memoryEnabled) {
-          try {
-            mem = (await agentMemories(c, a.id)).slice(0, 20).map((m) => ({ name: m.name, content: m.data.content }));
-          } catch (e) {
-            console.warn("[harness] 记忆读取失败，本轮不注入记忆：" + (e instanceof Error ? e.message : String(e)));
-          }
-        }
-        const subs: { name: string; description: string }[] = [];
-        for (const aid of a.data.subAgentIds || []) {
-          try {
-            const child = (await resource(c, aid, "agent")) as Resource<AgentConfig>;
-            subs.push({ name: child.name, description: child.data.description ?? "" });
-          } catch {
-            /* 失效绑定跳过 */
-          }
-        }
-        // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
-        let ontologySection = "";
-        try {
-          // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：场景多于一个时只放目录，细节用 describe_ontology 按需取
-          if (rec?.tc.ontologyCatalog) ontologySection = ontologyCatalog(rec.tc.ontologyCatalog.entries, rec.locale ?? "zh", { rt: rec.tc.ontology, reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
-          else if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh", { reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
-        } catch (e) {
-          console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
-        }
+        // 数据收集与 durable 轨道共用一份（server/engine/durable/prompt.ts 的 gatherPromptInputs）
+        const inputs = await gatherPromptInputs(a, rec?.ctx ?? ctx, rec);
         // 本体的基准问题评估（计划 M2-6）：只有 <ontology> 和一句规则，不带 Agent 自己的指令、技能、记忆
-        if (rec?.tc.ontologyEval) return ONTOLOGY_EVAL_PROMPT + (ontologySection ? "\n\n" + ontologySection : "");
+        if (inputs.ontologyEval) return ONTOLOGY_EVAL_PROMPT + (inputs.ontologySection ? "\n\n" + inputs.ontologySection : "");
         // 个人记忆「关于你」（server/memory/inject.ts）：本人在自己的真实会话里才有，独立追加在最后；读不到就不加
         const aboutYou = await personalMemoryPrompt(runIdOf(context));
         try {
-          const prompt = buildSystemPrompt(promptCfg, sk, mem, subs, rec?.tc.sandboxSkills, rec?.mention, ontologySection || undefined) + aboutYou;
+          const prompt = buildSystemPrompt(inputs.cfg, inputs.skills, inputs.memories, inputs.subAgents, inputs.sandboxSkills, inputs.mention, inputs.ontologySection || undefined) + aboutYou;
           // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
-          return rec?.tc.noOneToAnswer && promptCfg.soloMode !== true ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
+          return needsNoOneToAnswer(inputs) ? prompt + NO_ONE_TO_ANSWER_PROMPT : prompt;
         } catch (e) {
           console.warn("[harness] 系统提示词拼接失败，退回纯指令：" + (e instanceof Error ? e.message : String(e)));
           return a.data.prompt;

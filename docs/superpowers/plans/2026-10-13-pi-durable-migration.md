@@ -204,6 +204,8 @@
 退出标准：kill -9 测试——运行中被杀，重启后续完；审批卡等待中被杀，重启后批准仍生效且工具只执行一次；非幂等工具执行中被杀，模型得到 interrupted、不重复执行；子 Agent 运行中被杀，父子都续完、用量不重复。
 风险：等审批期间会话一直 busy（inbox 排队用户新消息，这是期望行为，但要在界面提示）；后台任务的取消语义与现有「停止」按钮对齐。
 
+**V5 老会话迁移（2026-10-13 新增，`server/engine/durable/migrate-sessions.ts`）**：3008 上有真实会话，§6「旧格式会话不迁移」改为一次性迁移。durable 轨道启动时（`server/index.ts`，排在启动收尾前）幂等执行：有旧正文（JSONL / db:// 旧提交日志 / messages 表）且没有 storageVersion = 2 的会话，主分支进根 conversation（user / assistant / toolResult → pi.*；显示的 custom → kumi.note；不显示的 → kumi.hidden；compaction → pi.compaction，head = retainedTail 首条；顺序同旧读法给人看的顺序，工具结果由 durable 的 orderToolResults 挪回调用后），子 Agent lane 与兄弟分支各成 ownerless conversation（兄弟分支是从分叉点 fork 的），映射与标签记 session 文档 `kumi.legacy`；先在内存建好全部提交，再一个事务落库（db:// 旧日志改挂 `<id>~legacy`），资产库「存下的消息」的 entryId 换新号。旧数据不删（JSONL、messages 表、~legacy），删除会话时一并清；`DurableDbStorage.create` 前先补迁，失败就报错、不从空白开始。3008 库副本演练：201 个会话、6104 条，1 秒，0 失败；会话列表 / 详情 / 运行详情 / 子 Agent 逐项一致，只有带兄弟分支的 2 个会话页头轮数少算备选分支、不显示分支切换（E1 前 durable 没有树）。收尾批确认后删迁移代码与旧数据。
+
 **恢复批 V1 / V2 落地记录（2026-10-13）**
 - 恢复入口：启动 `settleInterruptedRunsAtStartup`（server/index.ts）与活实例回收 `reclaimStaleRuns → takeOverStaleRuns` 在 durable 轨道下先走 `resumeDurableRuns`（recovery.ts）：durable 存储已建的顶层运行 → `resumeKumiRun`（wiring.ts）：宿主 `open(..., { resume: false })` 拿所有权（别的实例租约有效 = busy，不动）→ 条件认领 runs 行（instanceId / heartbeat）→ `driveKumiRun(..., { notice })` → `driveDurableRun({ resume: true })`：登记运行后按 requestId `run:<runId>` 找回那条提交、`HostedSession.resume()`、等它落定，收尾与普通运行同一段。会话里一条 run_notice（重启 / 接管两种文案）。接不上的（发起人不是成员、Key 吊销、会话已删、恢复抛错）`abortDurableLeftover` 中止会话剩下的任务后按旧语义落 interrupted；旧格式会话、子运行仍走旧路径。
 - 发起人身份：run_started 事件新增 `startedBy` / `apiKeyId`，恢复时按它重建 ctx（老运行退回会话 createdBy）。
@@ -232,7 +234,7 @@
 - 文件：`server/engine/db-session/storage.ts`、`server/engine/db-session/repo.ts`（旧格式提交日志与 `InMemoryStorageState` 深引用）、`server/engine/registry.ts`（AgentHarness 注册）、`server/engine/run-context.ts` 中按 runId 查旧 harness 的部分、`server/engine/generation.ts` 的 before_payload 钩子（`patchPayload` 迁到 provider 层 `onPayload`）、`server/engine/harness.ts`（由 `server/engine/durable/host.ts` + `extensions.ts` 取代）、`server/engine/telemetry.ts` 的 pi TelemetryContext 实现、`server/engine/filesystem.ts` 里只为旧 JSONL 会话服务的 `openTextLineReader` 等、`server/engine/sessions.ts` 的 JSONL / DbSessionRepo 分支、`server/demo.ts` 的 `StreamFn`（改 1.x 流函数）。
 - 代码段：`recovery.ts` 的标 interrupted 主流程、`wiring.ts` 的 accept / drive / steer / 排队实现与 `lane.setActiveTools` 初始化、`events.ts` 的 `lane.watch` 映射、`branches.ts` 的 `navigateTree`、`tools.ts` call_agent 的子 lane、`concurrency.ts` 的 `AgentLane` 中止、`process-lock.ts` 的 DATA_DIR 单进程锁（租约取代）、`SESSION_STORE` 配置与 JSONL 会话目录。
 - 测试：`tests/engine-db-storage.test.ts`（旧 Storage 一致性）及所有直接 import `pi-agent-core` 的测试（37 个文件，改写或删除）。
-- 数据：旧格式会话（storageVersion = 1）不迁移；上线前库是空的（不做兼容）。
+- 数据：旧格式会话由 V5 一次性迁入 durable（见 5.3）；收尾批确认后删旧数据（JSONL 会话目录、messages 表、`<id>~legacy` 提交日志）与 `migrate-sessions.ts`。
 
 ---
 

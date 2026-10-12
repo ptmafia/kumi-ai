@@ -102,7 +102,8 @@ import {
 } from "./concurrency";
 import { registerRun, runContext, runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
-import { msg } from "../../shared/i18n/index.ts";
+import { msg, stripContext } from "../../shared/i18n/index.ts";
+import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
 import { integrationSavePreview } from "../integrations/save-preview";
@@ -991,6 +992,113 @@ function messageText(m: any): string {
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
  */
+const personalRememberParams = (agentWrite: boolean) =>
+  Type.Object({
+    content: Type.String({ maxLength: 4000, description: "要记住的事，一句话，第三人称（「用户……」）" }),
+    category: Type.Optional(Type.Union(MEMORY_CATEGORIES.map((c) => Type.Literal(c)), { description: "role 角色 / project 项目 / preference 偏好 / routine 常做的事 / other 其他" })),
+    title: Type.Optional(Type.String({ maxLength: 80 })),
+    ...(agentWrite ? { scope: Type.Optional(Type.Union([Type.Literal("personal"), Type.Literal("agent")], { description: "personal（默认）：记到这位用户的个人记忆，他用的所有 Agent 都知道；agent：记到这个 Agent 的记忆" })) } : {}),
+  });
+
+/**
+ * 个人记忆的三个工具（server/memory）：开关以运行时为准（execute 里再查一次）。已有同名的 Agent 记忆工具时包一层：
+ * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
+ */
+async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: AgentHarnessTool<ToolContext, any, any>[]): Promise<void> {
+  // 工具跟着 Agent 的「记忆」能力（新建 Agent 默认开）：搭建者关掉记忆的 Agent 不多出记忆工具；「关于你」照样注入（server/memory/inject.ts）
+  if (cfg.memoryEnabled !== true) return;
+  const { runEligibility } = await import("../memory/inject.ts");
+  const active = async () => (await runEligibility({ runId: tc.runId, ctx: tc.ctx, sessionId: tc.sessionId, tc })).memory;
+  if (!(await active())) return;
+  const owner = { workspaceId: tc.ctx.workspaceId, userId: tc.ctx.userId };
+  const store = await import("../memory/store.ts");
+  const take = (name: string) => {
+    const i = tools.findIndex((t) => t.name === name);
+    return i < 0 ? undefined : tools.splice(i, 1)[0];
+  };
+  const agentWrite = cfg.memoryEnabled === true && cfg.memoryWrite === true;
+  const oldSearch = take("search_memory");
+  const oldRemember = take("remember");
+  const oldForget = take("forget_memory");
+  const recheck = async (context: ChordContext) => {
+    await check(tc, context);
+    if (!(await active())) fail(403, "个人记忆已关闭");
+  };
+
+  tc.labels.set("search_memory", "检索记忆");
+  tc.approvalPolicy.set("search_memory", () => false);
+  markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
+  markReadOnly(tc, "search_memory", "local");
+  tools.push({
+    name: "search_memory",
+    label: "检索记忆",
+    description: "按关键词检索记忆：这位用户的个人记忆（关于他的角色、项目、偏好）" + (oldSearch ? "，以及当前工作空间和 Agent 的有效记忆" : "") + "。可以一次给多个关键词，用空格分隔；query 留空则列出全部。",
+    parameters: searchMemoryParams,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      await recheck(context);
+      const mine = (await store.ownMemories(owner)).map((m) => ({ id: m.id, name: stripContext(MEMORY_CATEGORY_LABEL[normalizeCategory(m.category)]), data: { content: m.content }, scope: "personal" as const }));
+      const personal = searchMemories(mine, params.query).map((m) => ({ id: m.id, scope: m.scope, category: m.name, content: m.data.content }));
+      let shared: unknown[] = [];
+      if (oldSearch) {
+        try {
+          const r = await oldSearch.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
+          const text = (r.content[0] as { text?: string } | undefined)?.text ?? "[]";
+          shared = JSON.parse(text);
+        } catch {
+          shared = [];
+        }
+      }
+      return textResult([...personal, ...(shared as unknown[])]);
+    },
+  } as AgentHarnessTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
+
+  const rememberParamsP = personalRememberParams(agentWrite && !!oldRemember);
+  tc.labels.set("remember", "保存记忆");
+  tc.approvalPolicy.set("remember", () => false);
+  markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
+  tools.push({
+    name: "remember",
+    label: "保存记忆",
+    description:
+      "用户要你记住关于他自己的长期信息（角色、在做的项目、偏好、常做的事）时保存到他的个人记忆；以后他用任何 Agent 都会知道。相似的旧记忆会被新的覆盖。" +
+      "不要保存密钥、密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字或一次性的请求；不要把推测当成事实。" +
+      (agentWrite && oldRemember ? "只和这个 Agent 的工作有关、不属于用户本人的事实，传 scope = agent（需要 title）。" : ""),
+    parameters: rememberParamsP,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      const p = params as { content: string; category?: string; title?: string; scope?: "personal" | "agent" };
+      if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
+      await recheck(context);
+      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90 }, Date.now());
+      if (!w.ok) return { ...textResult({ saved: false, reason: w.reason, message: store.rejectMessage(w.reason) }), isError: true };
+      emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
+      return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
+    },
+  } as AgentHarnessTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
+
+  tc.labels.set("forget_memory", "删除记忆");
+  tc.approvalPolicy.set("forget_memory", () => false);
+  markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
+  tools.push({
+    name: "forget_memory",
+    label: "删除记忆",
+    description: "用户要你忘掉某条记忆时用：先用 search_memory 找到它的 id。个人记忆（id 以 um_ 开头）会被删除" + (oldForget ? "；工作空间或 Agent 的记忆会被停用" : "") + "。",
+    parameters: forgetMemoryParams,
+    executionMode: "sequential",
+    async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
+      if (!params.id.startsWith("um_")) {
+        if (oldForget) return oldForget.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
+        fail(404, "这条记忆不存在");
+      }
+      await recheck(context);
+      if (!(await store.deleteMemory(owner, params.id))) fail(404, "这条记忆不存在");
+      emit(toolContext.ctx, toolContext.runId, "memory_forgotten", { id: params.id, personal: true });
+      return textResult({ forgotten: true, id: params.id });
+    },
+  } as AgentHarnessTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
+}
+
 export async function compileTools(
   tc: ToolContext,
 ): Promise<AgentHarnessTool<ToolContext>[]> {
@@ -1274,6 +1382,10 @@ export async function compileTools(
     };
     tools.push(forgetMemory);
   }
+
+  // 个人记忆「关于你」（docs/superpowers/specs/2026-10-12-personal-memory-design.md §5）：本人在自己的真实会话里、开关开着、Agent 有记忆能力时，
+  // remember 默认写进个人记忆（不需要「保存记忆」）、forget_memory 能删个人记忆、search_memory 一并检索个人记忆
+  await addPersonalMemoryTools(tc, memoryCfg, tools);
 
   // 自定义工具（kind:"tool"，cfg.toolIds 绑定）——业务逻辑照搬 runtime.ts:718-793
   // 的 `for (const tid of cfg.toolIds)` 循环。三层权限检查沿用与 MCP 工具

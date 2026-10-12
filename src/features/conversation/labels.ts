@@ -64,9 +64,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   query_table: (a) => ({ kind: "reference", kindLabel: t("数据表"), name: referenceStepName("query_table", a, undefined)! }),
   table_insert: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("加一行") }),
   table_update: () => ({ kind: "tool", kindLabel: t("数据表"), name: t("修改一行") }),
-  remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存记忆") }),
+  // 个人记忆的 remember 没有标题：用内容开头（server/engine/tools.ts addPersonalMemoryTools）
+  remember: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) || str(a.title) ? t("保存「{name}」", { name: str(a.name) || str(a.title) }) : str(a.content) ? t("记住「{name}」", { name: str(a.content).slice(0, 24) }) : t("保存记忆") }),
   update_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.name) ? t("更新「{name}」", { name: str(a.name) }) : t("更新记忆") }),
-  forget_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("停用记忆") }),
+  // 个人记忆（id 以 um_ 开头）是删除；工作空间 / Agent 的记忆是停用
+  forget_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.id).startsWith("um_") ? t("删除记忆") : t("停用记忆") }),
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),

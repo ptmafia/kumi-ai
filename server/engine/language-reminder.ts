@@ -22,7 +22,7 @@ export const LANGUAGE_REMINDERS: Record<ReplyLanguage | "unknown", string> = {
 };
 
 /** 给模型的块：引用、附件、卡片动作、点名、技能正文（它们的语言不代表用户的语言） */
-const MODEL_BLOCKS = /<(references|attachments|card_action|file|ref|mention|skill|asset_hints)\b[\s\S]*?<\/\1>/g;
+const MODEL_BLOCKS = /<(references|attachments|card_action|file|ref|mention|skill|asset_hints|chat_history)\b[\s\S]*?<\/\1>/g;
 
 export function detectLanguage(text: string): ReplyLanguage | null {
   const t = text.replace(MODEL_BLOCKS, " ");
@@ -45,8 +45,8 @@ const textOf = (m: Msg): string =>
 
 /** 这次请求的回复语言：按最后一条用户消息判断，判断不出时用 fallback（运行收尾提醒也按它选语言，server/engine/loop-guard.ts） */
 export function messagesLanguage(messages: Msg[], fallback?: ReplyLanguage | null): ReplyLanguage | null {
-  // 「可能相关的资产」提示（server/engine/workspace-assets.ts）是写在用户消息后面的隐藏消息，不是用户的话：跳过它
-  const user = [...messages].reverse().find((m) => m.role === "user" && !textOf(m).startsWith("<asset_hints>"));
+  // 「可能相关的资产」提示（server/engine/workspace-assets.ts）、参考聊天记录（server/memory/inject.ts）是写在用户消息后面的隐藏消息，不是用户的话：跳过它们
+  const user = [...messages].reverse().find((m) => m.role === "user" && !/^<(asset_hints|chat_history)>/.test(textOf(m)));
   return replyLanguage(user ? textOf(user) : "", fallback);
 }
 

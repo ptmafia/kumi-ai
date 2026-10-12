@@ -21,6 +21,10 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "settings.sharing": msg("audit::修改分享设置"),
   "settings.publish": msg("audit::修改应用发布设置"),
   "settings.defaultModel": msg("audit::修改默认模型"),
+  // 个人记忆（server/memory/store.ts）：只记开关与条数，不记内容
+  "settings.personalMemory": msg("audit::修改个人记忆设置"),
+  "memory.settings": msg("audit::修改自己的记忆开关"),
+  "memory.clear": msg("audit::清空自己的个人记忆"),
   "agent.publish": msg("audit::发布 Agent"),
   "agent.unpublish": msg("audit::把 Agent 改回草稿"),
   "agent.draft": msg("audit::起草 Agent"),
@@ -176,6 +180,7 @@ export function auditActionSource(action: string, detail: Record<string, unknown
   if (action === "asset.link.create") return d.audience === "public" ? msg("audit::创建公开链接") : msg("audit::创建工作空间链接");
   if (action === "settings.sharing" && typeof d.publicLinks === "boolean") return d.publicLinks ? msg("audit::开启公开链接") : msg("audit::关闭公开链接");
   if (action === "settings.publish" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启应用发布") : msg("audit::关闭应用发布");
+  if (action === "settings.personalMemory" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启个人记忆") : msg("audit::关闭个人记忆");
   if (action === "mcp.ui_enable" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启 MCP 界面") : msg("audit::关闭 MCP 界面");
   return AUDIT_ACTIONS[action] ?? null;
 }

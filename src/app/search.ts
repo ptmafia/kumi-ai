@@ -27,6 +27,7 @@ const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
   sharing: () => t("search::公开链接 分享链接"),
   audit: () => t("search::日志 记录 导出"),
   data: () => t("search::数据 保留 加密 存储 执行服务 执行环境 沙箱"),
+  personalization: () => t("search::记忆 记住 忘掉 关于你 聊天记录 偏好"),
 };
 const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string> = {
   tools: () => t("search::HTTP 接口 内置工具"),

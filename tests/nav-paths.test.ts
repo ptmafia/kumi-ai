@@ -14,7 +14,7 @@ import { TAB_LABEL } from "../src/features/connections/model.ts";
 import { searchEverything } from "../src/app/search.ts";
 
 // 源文案（中文）：侧边栏入口 → 它下面的二级导航
-const SOURCE_SETTINGS = { models: "nav::模型连接", members: "成员", billing: "套餐与账单", usage: "用量", "api-keys": "API Key", publish: "应用发布", sharing: "nav::分享", audit: "操作审计", data: "数据与存储" };
+const SOURCE_SETTINGS = { models: "nav::模型连接", members: "成员", billing: "套餐与账单", usage: "用量", "api-keys": "API Key", publish: "应用发布", sharing: "nav::分享", audit: "操作审计", data: "数据与存储", personalization: "个性化" };
 const SOURCE_CONNECTIONS = { tools: "工具", mcp: "MCP", skills: "技能", memory: "记忆", integrations: "系统集成" };
 const ROOTS: Record<string, string[]> = { 工作空间设置: Object.values(SOURCE_SETTINGS), 连接与能力: Object.values(SOURCE_CONNECTIONS) };
 const plain = (k: string) => k.replace(/^[a-z]+::/, "");

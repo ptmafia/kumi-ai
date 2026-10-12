@@ -113,6 +113,8 @@ import { registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
+// 个人记忆：整理任务、运行结束排整理、删会话时删摘要（server/memory/index.ts）
+import "./memory/index.ts";
 import { handoverSummary, removeMember } from "./assets/ownership";
 import { unreadCount } from "./assets/notifications";
 import { openPublicLink, openWorkspaceLink } from "./assets/links";
@@ -723,6 +725,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         ...(await (await import("./ontology/rules.ts")).ruleMailSetting(ctx).then((v) => (v === null ? {} : { ruleMail: v }))),
       });
     }
+    // 个性化：个人记忆「关于你」与开关（server/memory/routes.ts）；工作空间整体开关 PATCH /settings/personal-memory
+    if ((parts[0] === "me" && parts[1] === "memory") || (parts[0] === "settings" && parts[1] === "personal-memory")) {
+      const { handleMemoryApi } = await import("./memory/routes.ts");
+      if (await handleMemoryApi(req, res, ctx, parts, method!, url, { send, json })) return;
+    }
     // 自己在这个工作空间的偏好：自动规则的每日汇总邮件开关（本体 P1 N5）
     if (parts[0] === "me" && parts[1] === "membership" && parts.length === 2 && method === "PATCH") {
       const b = parse(z.object({ ruleMail: z.boolean() }), await json(req, 1000));
@@ -780,6 +787,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const r = await removeMember(ctx, parts[1], transferTo);
         // 本体（P1 N2）：负责人保留原值、显示「（已离开）」；自动规则那一半由登记的钩子做
         await (await import("./ontology/owners.ts")).onMemberRemoved(ctx, parts[1]);
+        // 个人记忆：他在这个工作空间里的「关于你」与对话摘要一起删掉
+        await (await import("./memory/store.ts")).forgetMember(ctx.workspaceId, parts[1]);
         await audit(ctx, "member.remove", parts[1], { transferTo, transferred: r.transferred, revokedKeys: r.revokedKeys, archivedConversations: r.archivedConversations });
         return send(res, { ok: true, ...r });
       }

@@ -33,6 +33,14 @@
 | POST | /auth/signup | 仅 `ALLOW_SIGNUP=true` 时开放 |
 | POST | /auth/logout | 退出 |
 | PATCH | /auth/locale | `{ locale: "zh" \| "en" \| "ja" }` 保存界面语言 |
+| GET | /me/memory | 个性化：`{ settings: { workspaceEnabled, memory, chatHistory }, items }`。`items` 是自己在这个工作空间的「关于你」（新确认的在前）：`{ id, content, category: role \| project \| preference \| routine \| other, origin: auto \| agent \| user, confidence, createdAt, confirmedAt, source: { sessionId, title } \| { deleted: true } \| null }`。只给登录的本人（API Key 403），别人（包括所有者）的看不到 |
+| PATCH | /me/memory/settings | `{ memory?, chatHistory? }` 自己的「参考已保存的记忆」「参考聊天记录」开关；审计 `memory.settings`（只记开关） |
+| PATCH | /me/memory/:id | `{ content?, category? }` 改自己的一条（内容过同样的规则：密钥、个人信息、业务数字、一次性请求 400）；改完 `origin = user` |
+| DELETE | /me/memory/:id | 删自己的一条；不是自己的 404 |
+| DELETE | /me/memory?confirm=1 | 清空全部：删条目、清空对话摘要正文（整理进度保留，旧对话不再被整理）；不带 `confirm=1` 400。返回 `{ memories, summaries }`；审计 `memory.clear`（只记条数） |
+| GET | /me/memory/export | 导出自己的条目与对话摘要（JSON 附件 `kumi-memory.json`） |
+| GET | /me/memory/notice?sessionId= | 这段对话有没有「已更新记忆」的提示：`{ notice: { count, at } \| null }`（只给对话的主人） |
+| POST | /me/memory/notice/dismiss | `{ sessionId }` 看过了，清掉提示 |
 | PATCH | /me/membership | `{ ruleMail: boolean }` 自己在当前工作空间收不收自动规则的每日汇总邮件（`memberships.ruleMail`）；API Key 403。返回 `{ ruleMail }` |
 | PATCH | /auth/profile | 改显示名 |
 | POST | /auth/password | 改密码；其他设备上的登录失效，当前这个保留 |
@@ -119,6 +127,7 @@
 | PATCH | /settings/default-model | `{ providerId \| null }` 工作空间默认模型；null 时回到「最早建的、有密钥的连接」，都没有就是演示模型 |
 | PATCH | /settings/publish | `{ enabled }` 应用发布开关（需要平台配置了发布） |
 | GET / PATCH | /settings/sharing | `{ publicLinks }` 是否允许公开链接；关闭后已有公开链接立即失效 |
+| PATCH | /settings/personal-memory | `{ enabled }` 工作空间整体打开 / 关闭个人记忆（默认开；存在 `settings.personalMemory`，bootstrap 的 `settings` 里能读到）；关掉后不整理、不注入，已有条目保留。审计 `settings.personalMemory` |
 | GET | /audit?limit=&before=&… | 操作审计（默认 100 条、最多 500），可按动作、操作人等筛选 |
 | GET | /audit/export.csv?…&tz= | 审计导出 CSV（最多 5 万行） |
 | GET / POST | /api-keys | 列出 / 创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`。`role` 为 `editor`（默认）/ `member` / `viewer`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |

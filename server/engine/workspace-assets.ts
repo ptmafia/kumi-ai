@@ -429,6 +429,8 @@ export const ASSET_HINTS_START = "<asset_hints>";
 export const ASSET_HINTS_END = "</asset_hints>";
 /** 只给模型看的「可能相关的资产」消息的类型（role:"custom", display:false：会话里不显示，转成用户消息给模型） */
 export const ASSET_HINTS_MESSAGE_TYPE = "kumi.asset_hints";
+/** 写在用户消息后面、每次请求挪到它前面的隐藏提示：可能相关的资产、参考聊天记录（server/memory/inject.ts） */
+const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history"]);
 
 /** 给模型的一段很短的提示：只有名称、类型、id；整段不超过 HINT_MAX_CHARS 字 */
 export function assetHintsText(hints: AssetHint[]): string | null {
@@ -482,7 +484,8 @@ export function createAssetHintsBeforeRun(): HookHandler<"before_run"> {
 export function createAssetHintsTransform(): HookHandler<"transform_context"> {
   return (event) => {
     const msgs = event.messages as AgentMessage[];
-    const isHint = (m: AgentMessage | undefined) => (m as { role?: string; customType?: string } | undefined)?.role === "custom" && (m as { customType?: string }).customType === ASSET_HINTS_MESSAGE_TYPE;
+    // 参考聊天记录（server/memory/inject.ts 的 kumi.chat_history）也是 before_run 写在用户消息后面的隐藏提示，同样挪到前面
+    const isHint = (m: AgentMessage | undefined) => (m as { role?: string; customType?: string } | undefined)?.role === "custom" && HINT_TYPES.has(String((m as { customType?: string }).customType));
     if (!msgs.some(isHint)) return undefined;
     const out = [...msgs];
     for (let i = 1; i < out.length; i++) {

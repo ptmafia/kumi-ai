@@ -40,17 +40,12 @@ afterEach(async () => {
   assert.ok(settled, "遗留运行在 15 秒内没有停下：" + leftover.join(", "));
   assert.fail("用例结束时仍有运行在途（应在用例内等它落定）：" + leftover.join(", "));
 });
-const { sessionIndexPath, openSessionStore } = await import(
-  "../server/engine/sessions"
-);
-const { createHarness } = await import("../server/engine/harness");
 const { compileAllTools, toolNeedsApproval } = await import(
   "../server/engine/tools"
 );
-const { subscribeLaneEvents } = await import("../server/engine/events");
 const { readFileSync, writeFileSync } = await import("node:fs");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
-const { peekHarness } = await import("../server/engine/registry");
+const { kumiHost } = await import("../server/engine/durable/kumi-run");
+const { durableRootEntries, displayMessage } = await import("../server/engine/durable/read");
 const { cancelQueuedKumiRun } = await import("../server/engine/wiring");
 const { importSkill: importSkillForWiring } = await import("../server/skills");
 const { zipSync: zipSyncForWiring, strToU8: strToU8ForWiring } = await import("fflate");
@@ -577,7 +572,7 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
   assert.equal(acts[0].status, "completed");
   assert.equal(acts[0].decidedBy, "auto");
 
-  // 前置项 2：工具真的跑成功了，不是被 pi-agent-core 包成 isError 吞掉。
+  // 前置项 2：工具真的跑成功了，不是被运行时包成 isError 吞掉。
   const events = await eventsOfRun(r.runId);
   const toolEvents = events
     .filter((e) => e.type === "tool_finished")
@@ -603,29 +598,6 @@ test("一次完整运行：工具能执行、消息落 JSONL、SSE 事件齐全"
 // ============================================================
 // 前置项 3：call_agent 的用量真的上卷到父运行。
 // ============================================================
-test("前置项 3：call_agent 的用量真的上卷到父运行", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
-  const childProvider = await makeProvider(childFixtureBase + "/v1");
-  const child = await makeAgent(childProvider.id, { model: "child-model-" + id("run") });
-  childNameForCallAgent = child.name;
-
-  const parentProvider = await makeProvider(parentFixtureBase + "/v1");
-  const parent = await makeAgent(parentProvider.id, { subAgentIds: [child.id] });
-  const sessionId = await makeSession(parent.id, "w2");
-
-  const r = await runWithHarness(ctx, parent.id, sessionId, "请委派给子 Agent");
-  const finalRow = await waitForRunSettled(r.runId);
-  assert.equal(finalRow.status, "completed", JSON.stringify(finalRow));
-
-  assert.ok(
-    finalRow.inputTokens > 0 && finalRow.outputTokens > 0,
-    "父运行的用量必须包含子运行的部分，否则是 lane 没接上导致的静默 no-op",
-  );
-  // 父运行自己的两轮生成故意不带 usage（见 parentFixture 注释），所以这里可以
-  // 断言精确相等，而不只是 ">0"——不相等就说明上卷的不是子运行真实的用量。
-  assert.equal(finalRow.inputTokens, 7, JSON.stringify(finalRow));
-  assert.equal(finalRow.outputTokens, 3, JSON.stringify(finalRow));
-});
-
 // ============================================================
 // 前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄漏。
 // ============================================================
@@ -650,17 +622,9 @@ test("前置项 4：运行结束后 MCP 连接被关闭，异常路径也不泄�
       "打开的连接必须全部被关闭",
     );
 
-    // 异常路径：此前这里用 providerId="demo" 触发 createHarness 在
-    // compileAllTools 已经建立 MCP 连接之后抛出——Task 15b 修复 P0-2 后，demo
-    // 是 Harness 下的合法运行模式（种子 Agent 默认就是 demo provider，切换后
-    // 新用户第一次进来就得能用），不会再无条件失败，这个触发手法失效了。
-    // 换一个不依赖 demo 特判、触发失败位置完全等价的手法：用
-    // onMcpConnectionLifecycle 的 "opened" 回调——它在 wiring.ts 里恰好卡在
-    // compileAllTools() 已经建立连接之后、createHarness() 调用之前那一刻同步
-    // 触发——在这个时间点把 createHarness 马上要查的 provider 资源删掉，让
-    // createHarness 里 `resource(ctx, cfg.providerId, "provider")` 抛出
-    // 404。触发原因变了（缺失的 provider vs. demo 特判），但抛出的代码位置、
-    // "MCP 已连接、随后 createHarness 抛出"这条时序断言，与改动前完全一致。
+    // 异常路径：用 onMcpConnectionLifecycle 的 "opened" 回调——它在 wiring.ts 里恰好卡在
+    // compileAllTools() 已经建立连接之后、运行开始查 provider 资源之前那一刻同步触发——
+    // 在这个时间点把 provider 资源删掉，让运行抛出 404：验证「MCP 已连接、随后运行失败」时连接照样关闭。
     const mcp2 = await makeMcpResource(false);
     const provider2 = await makeProvider(chatFixtureBase + "/v1");
     const agent2 = await makeAgent(provider2.id, { mcpIds: [mcp2.id] });
@@ -937,23 +901,9 @@ test("修复 1-6 正常结束后释放会话互斥锁：同一会话可以再次
 });
 
 test("修复 1-7 异常失败后释放会话互斥锁：失败路径不释放会永久锁死会话，这条最重要", async () => {
-  // 此前这里用 demo provider 触发 harness 层的失败（createHarness 对
-  // providerId==="demo" 无条件 fail(400)）；Task 15b 修复 P0-2 后 demo 是
-  // Harness 下的合法运行模式，不会再失败，这个触发手法失效了。
-  //
-  // 改用与"前置项 4"同一个触发手法（onMcpConnectionLifecycle 的 "opened"
-  // 回调，在 createHarness 即将查 provider 资源前把它删掉，让 createHarness
-  // 抛出 404）——不是随手选的替代方案：这里特意*不*用"指向一个连不上的地址
-  // 触发真实网络失败"这种看起来更直接的手法，是因为已经用一次性脚本实测确认
-  // 那条路径会撞上一个独立于本任务范围的真实问题（写进了任务报告的"新发现的
-  // 差异"部分）：同一个会话上，一次真正把请求发到了坏地址、导致模型生成本身
-  // 失败（而不是在 createHarness 建立连接之前就失败）的运行，会让*同一个会话*
-  // 后续调用不同 provider 的运行也立刻用同样的坏地址失败——怀疑是 Harness 的
-  // lane 级重试/续接状态跨了不同 operationId 泄漏，不是这里要验证的"activeRun
-  // 释放"逻辑本身的问题，但会让这条测试的第二部分（"证明会话还能用"）变得不可靠、
-  // 且掩盖真正要测的东西。onMcpConnectionLifecycle 的触发点在 createHarness
-  // 连 lane.accept() 都还没调用之前就抛出，不会让 lane 进入任何生成/重试状态，
-  // 干净地只测"try 块失败 -> activeRun 被释放"这一条因果链。
+  // 与"前置项 4"同一个触发手法（onMcpConnectionLifecycle 的 "opened" 回调，在运行查 provider 资源前把它删掉，
+  // 让运行抛出 404）：失败发生在提交给模型之前，干净地只测"try 块失败 -> activeRun 被释放"这一条因果链。
+  // （"换到坏地址的连接再换回来"见下面「问题 1」的几个场景。）
   const mcp1 = await makeMcpResource(false);
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id, { mcpIds: [mcp1.id] });
@@ -1063,10 +1013,8 @@ test("Task 15 修复 3(a)：收尾阶段落库失败时，activeRun 仍必须被
 });
 
 // ============================================================
-// 切换前最后一批修复·问题 1：lane 配置固化——AgentHarness.lane("main", ctx) 只在
-// 会话第一次建 lane 时把当前 model/provider 写进持久化的 pi.lane.config，之后
-// 每次调用只读这份持久化配置，完全忽略这次 createHarness() 新传入的 model。
-// 三个场景逐条对应审查报告实测复现的三个脚本。
+// 切换前最后一批修复·问题 1：会话的模型配置固化——会话第一次运行时把当前 model/provider 写进持久化配置，
+// 之后的运行若只读这份持久化配置，就会忽略 Agent 换过的连接。下面的场景逐条对应审查报告实测复现的脚本。
 // ============================================================
 
 test("问题 1 场景 1：provider1 连不上失败后切到 provider2 重试，第二次必须真的打 provider2（不是仍打 provider1 的坏地址）", async () => {
@@ -1147,58 +1095,6 @@ test("问题 1 场景 2（最日常的路径）：没有任何失败，只是把
       1,
       "provider A 不应该再收到第二轮的请求——旧 bug 下这里会变成 2" +
         "（lane 仍然沿用 provider A 的持久化配置）",
-    );
-  } finally {
-    await fixtureA.close();
-    await fixtureB.close();
-  }
-});
-
-test("问题 1 场景 3：场景 2 的坏状态是持久化进会话 JSONL 文件本身的，不是内存态——直接读磁盘字节验证", oldRuntimeOnly("收尾批 E3：JSONL 会话格式删除"), async () => {
-  const fixtureA = await startCountingChatServer("providerA-restart");
-  const fixtureB = await startCountingChatServer("providerB-restart");
-  try {
-    const providerA = await makeProvider(fixtureA.base + "/v1");
-    const agent = await makeAgent(providerA.id);
-    const sessionId = await makeSession(agent.id, "p1s3");
-
-    const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一轮");
-    const row1 = await waitForRunSettled(r1.runId);
-    assert.equal(row1.status, "completed", JSON.stringify(row1));
-
-    // 直接读会话正文 JSONL 文件的原始字节（不经过任何进程内 Session/Harness 对象），
-    // 证明 provider A 的标识确实被写进了磁盘上的持久化存储，不只是活在某个
-    // in-memory 对象里。
-    const filePath = join(dataDir, "sessions", sessionIndexPath(workspaceId, sessionId));
-    const rawAfterRun1 = readFileSync(filePath, "utf8");
-    assert.ok(
-      rawAfterRun1.includes(providerA.id),
-      "第一轮结束后，磁盘上的会话文件必须已经包含 provider A 的标识（持久化的" +
-        " lane 配置），不然后面无法证明这是个持久化 bug 而不是内存态 bug",
-    );
-
-    const providerB = await makeProvider(fixtureB.base + "/v1");
-    (await updateResource(ctx, agent.id, agent.name, {
-      ...(agent.data as AgentConfig),
-      providerId: providerB.id,
-    }));
-
-    const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二轮");
-    const row2 = await waitForRunSettled(r2.runId);
-    assert.equal(row2.status, "completed", JSON.stringify(row2));
-    assert.equal(
-      fixtureB.count(),
-      1,
-      "即便坏状态已经落进磁盘上的 JSONL 文件，修复后第二轮仍必须打 provider B",
-    );
-
-    // 修复生效后，磁盘上的持久化配置也必须被真正更新成 provider B——这是
-    // lane.setModel() 真的把新配置提交进了持久化存储的直接证据，不是只在这次
-    // 调用的内存对象里生效。
-    const rawAfterRun2 = readFileSync(filePath, "utf8");
-    assert.ok(
-      rawAfterRun2.includes(providerB.id),
-      "第二轮结束后，磁盘上的会话文件必须已经更新为 provider B 的标识",
     );
   } finally {
     await fixtureA.close();
@@ -1335,7 +1231,7 @@ test("所有权 fencing：运行已被别的实例回收（interrupted）后，�
       if (Date.now() - start > 5000) throw new Error("等待 fixture 收到请求超时");
       await new Promise((res) => setTimeout(res, 5));
     }
-    await interruptRuns([r.runId], [sessionId], "别的实例回收了它");
+    await interruptRuns([r.runId], "别的实例回收了它");
     await heartbeatOnce(); // 发现所有权丢失 → 本地中止
     const row = await waitForRunSettled(r.runId, 5000);
     assert.equal(row.status, "interrupted");
@@ -1447,10 +1343,8 @@ test("问题 3：steerKumiRun 对已经结束的 harness 运行返回 409（镜�
 });
 
 // ============================================================
-// 切换前最后一批修复（第四轮）·问题 1：运行卡在"等待人工审批"状态时，问题 2/3
-// 的修复完全失效——lane.requestAbort() 经 drive.gate.signal 传导，但
-// gate.admit() 只在调用发起那一刻做同步检查，不会把已经在途的 Promise 去 race
-// 一个后来才触发的 abort；createApprovalHook 内部的审批等待是一个裸 Promise，
+// 切换前最后一批修复（第四轮）·问题 1：运行卡在"等待人工审批"状态时，停止运行的中止信号
+// 不会去 race 已经在途的审批等待；createApprovalHook 内部的审批等待是一个裸 Promise，
 // 只被 decideApproval() 或它自己的 approvalTimeoutSeconds（默认 300s）resolve，
 // 从不读 context.abortSignal。approvalTimeoutSeconds 在下面两个测试里都调得
 // 远大于观察窗口，确保观察到的终止确实是问题 1 的修复触发的，不是审批自己的
@@ -1514,11 +1408,9 @@ test("问题1(第四轮)：卡在审批等待时调用 cancelKumiRun 能真正�
 
 // ============================================================
 // 切换前最后一批修复（第四轮）·问题 2：父运行终止时，call_agent 派生的子运行
-// 变成孤儿——requestAbort 只作用于它自己所属的 lane，子运行用的是
-// server/engine/tools.ts 里 call_agent 自建的另一个独立 AgentLane，父运行的
-// 中止完全不触达它。子运行早已登记进 harnessRuns（并发表，上限 12），释放动作
-// 在 tools.ts 的 finally 里——只有子运行自己的 lane.drive() 落定后才会跑，父运行
-// 终止不会让它落定，于是并发槽位泄漏。
+// 变成孤儿——停止只作用于父运行自己，子 Agent 在自己的子会话里跑，父运行的
+// 中止若不级联就触达不到它。子运行早已登记进 harnessRuns（并发表，上限 12），释放动作
+// 在子运行自己落定后才会跑，父运行终止不会让它落定，于是并发槽位泄漏。
 // ============================================================
 
 test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带中止，不再是并发槽位孤儿", async () => {
@@ -1564,7 +1456,7 @@ test("问题2(第四轮)：父运行被 cancel 时，卡住的子运行被连带
     const row = await waitForRunSettled(r.runId, 8000);
     assert.equal(row.status, "cancelled", JSON.stringify(row));
 
-    // 父运行的 lane.drive() 在这次工具调用自己也被 abort 时可能提前"放弃等待"
+    // 父运行在这次工具调用自己也被 abort 时可能提前"放弃等待"
     // 落定（与旧运行时 awaitRun 靠 signal.throwIfAborted() 提前放弃等待、但不
     // 直接等价于子运行本身已经落定是同一类时序特征），子运行自己settling(真正
     // 中止网络请求、finally 释放槽位)是另一条独立的异步链，不一定与父运行同时
@@ -1696,26 +1588,8 @@ test("Task 17a P1：provider 错误体回显的 API Key 不会未脱敏地进 ru
 });
 
 // ============================================================
-// Task 17b：工具执行中途崩溃 -> lane.accept() 永久 LaneBusy -> 会话永久不可用。
-//
-// 机制（见 server/engine/wiring.ts 顶部 acceptPromptWithLaneBusyRecovery 的详细
-// 注释）：LaneBusy 的触发条件 `state.operation !== null` 是持久化进会话 JSONL 的
-// 状态，server/index.ts 启动时的清理只是纯 SQL，完全不碰这份状态——所以进程一旦
-// 在"工具已经开始执行、还没有 toolResult"这个窗口内被杀死/重启（`npm run dev` 用
-// `node --watch`，工具执行期间改一行代码就会撞上这个窗口），这个会话之后的每一条
-// 新消息都会在 accept() 这一步直接失败，且重启服务也救不了（这与内存态的旧运行时
-// 相反）。
-//
-// 下面两个测试真实构造这个状态（不是靠猜测/mock），且全程用生产代码真正会走的
-// 编译路径（compileAllTools + 真实 MCP 连接），不是一个绕开 compileAllTools 的
-// 手搓工具——第一版曾经用一个不挂在任何资源上的手搓工具模拟"陈旧操作"，结果在
-// 修复接上后暴露了一个更真实的问题（见下方 startHangOnceMcpServer 的注释）：
-// resume() 要求这次进程里重新编译出的工具集里得有同名工具可用，手搓工具在
-// driveKumiRun 真正走 compileAllTools(cfg.mcpIds) 时根本不存在，会直接报
-// "One or more configured tools are unavailable in this process"——这本身就是
-// Task 17a P2 分析时没有覆盖到的一个真实边界，倒逼这里改用真实的 MCP 资源
-// （cfg.mcpIds 是持久化配置，"进程重启后重新编译"天然能找到同名工具），才是与
-// 生产场景对齐的构造方式。
+// 崩溃 / 重启恢复：durable 下的用例在 tests/durable-recovery.test.ts（进程内）与 tests/durable-kill9.test.ts（真 kill -9）。
+// 这里只留工具幂等性分类（中断后重调守卫的判定依据）。
 // ============================================================
 
 let lanebusyMcpCounter = 0;
@@ -1732,1047 +1606,6 @@ async function makeMcpResourceAt(baseUrl: string, toolName: string, approval: bo
     status: "unverified" as const,
   }));
 }
-
-/** 一个"第一次调用永不返回、第二次开始正常返回"的 MCP 服务器：模拟"进程本身没
- * 问题，只是重启了"这种最常见的场景——resume() 让框架给那次中断的调用合成一条
- * "工具被中断"的 toolResult 后，通常会再发起一轮真实的模型请求，模型这次即便
- * 又选择调用同一个工具，这次也应当能正常返回。 */
-async function startHangOnceMcpServer(
-  toolName: string,
-  // 限制 A（A-2）新增：annotations 用来构造"声明为只读/幂等"的 MCP 工具；args
-  // 记录每次 tools/call 收到的参数，供"不同参数不触发守卫"的用例核对。
-  opts: { annotations?: Record<string, unknown> } = {},
-): Promise<{
-  base: string;
-  callCount: () => number;
-  callArgs: () => unknown[];
-  close: () => Promise<void>;
-}> {
-  let callCount = 0;
-  const callArgs: unknown[] = [];
-  const sockets = new Set<import("node:net").Socket>();
-  const server = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (b.id == null) {
-      res.writeHead(202);
-      res.end();
-      return;
-    }
-    if (b.method === "initialize") {
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: b.id,
-          result: {
-            protocolVersion: b.params?.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: "lanebusy-hang-once-mcp", version: "1.0" },
-          },
-        }),
-      );
-      return;
-    }
-    if (b.method === "tools/list") {
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: b.id,
-          result: {
-            tools: [
-              {
-                name: toolName,
-                description: "崩溃恢复测试专用工具",
-                inputSchema: {
-                  type: "object",
-                  properties: { q: { type: "string" } },
-                  required: [],
-                },
-                ...(opts.annotations ? { annotations: opts.annotations } : {}),
-              },
-            ],
-          },
-        }),
-      );
-      return;
-    }
-    if (b.method === "tools/call") {
-      callCount++;
-      callArgs.push(b.params?.arguments);
-      if (callCount === 1) {
-        // 故意不响应、不 end()：模拟"这次调用永久卡住"。
-        return;
-      }
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: b.id,
-          result: {
-            content: [{ type: "text", text: "崩溃恢复后的调用结果:" + callCount }],
-          },
-        }),
-      );
-      return;
-    }
-    res.writeHead(202);
-    res.end();
-  });
-  server.on("connection", (socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + (server.address() as any).port;
-  return {
-    base,
-    callCount: () => callCount,
-    callArgs: () => [...callArgs],
-    close: () =>
-      new Promise<void>((r) => {
-        for (const s of sockets) s.destroy();
-        server.close(() => r());
-      }),
-  };
-}
-
-/** 无论第几次调用，永远不响应——模拟"这个工具/MCP 端点本身就是永久性地不返回"
- * 这种病态场景。A-1 之前用它验证 resume() 的 20 秒等待预算；改用 abort 之后，
- * 用它验证收尾根本不等工具（限制 A(a') 用例）。 */
-async function startAlwaysHangMcpServer(toolName: string): Promise<{
-  base: string;
-  callCount: () => number;
-  close: () => Promise<void>;
-}> {
-  let callCount = 0;
-  const sockets = new Set<import("node:net").Socket>();
-  const server = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const b = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (b.id == null) {
-      res.writeHead(202);
-      res.end();
-      return;
-    }
-    if (b.method === "initialize") {
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: b.id,
-          result: {
-            protocolVersion: b.params?.protocolVersion,
-            capabilities: { tools: {} },
-            serverInfo: { name: "lanebusy-always-hang-mcp", version: "1.0" },
-          },
-        }),
-      );
-      return;
-    }
-    if (b.method === "tools/list") {
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          id: b.id,
-          result: {
-            tools: [
-              {
-                name: toolName,
-                description: "永久卡死测试专用工具",
-                inputSchema: { type: "object", properties: {}, required: [] },
-              },
-            ],
-          },
-        }),
-      );
-      return;
-    }
-    if (b.method === "tools/call") {
-      callCount++;
-      // 故意永远不响应。
-      return;
-    }
-    res.writeHead(202);
-    res.end();
-  });
-  server.on("connection", (socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + (server.address() as any).port;
-  return {
-    base,
-    callCount: () => callCount,
-    close: () =>
-      new Promise<void>((r) => {
-        for (const s of sockets) s.destroy();
-        server.close(() => r());
-      }),
-  };
-}
-
-/** 真实构造"工具执行中途崩溃"这个具体状态：绕开 runWithHarness（那正是要被测试的
- * 恢复路径本身，不能既用来搭场景又用来验证结果），直接走生产代码真正会用的编译
- * 路径（compileAllTools，基于这个 agent 持久化的 cfg.mcpIds——不是一个绕开编译
- * 路径的手搓工具，见本节文件头的说明），手动 accept 一个 prompt、等工具真的开始
- * 执行、再强制关闭这次用到的 session——此后不会再有任何写入，对应"进程崩溃，
- * in-flight 的 drive() Promise 被直接抛弃"。返回这个陈旧操作的 operationId，供
- * 调用方之后用 lane.getResult() 核实它确实被落定，而不只是"新消息碰巧绕过了它"。 */
-async function crashMidToolExecution(
-  agent: { id: string; name: string; data: AgentConfig },
-  sessionId: string,
-  mcpResource: any,
-  toolCallStarted: () => boolean | Promise<boolean>,
-  // 限制 A 修复（A-1）新增：生产环境里陈旧 operationId 就是 runs.id，并且
-  // driveKumiRun 在 accept 之前已经订阅了事件（tool_started 带人类可读标签）。
-  // 需要验证 runs.error / 审批 / 事件归属的用例打开它，搭出与生产一致的现场；
-  // 不打开时保持原先"没有 runs 行、没有事件订阅"的最小现场。
-  opts: { productionLike?: boolean; steerBeforeCrash?: string } = {},
-): Promise<string> {
-  const tc: any = {
-    ctx,
-    agentId: agent.id,
-    runId: id("run"),
-    sessionId,
-    skills: [],
-    activated: new Map(),
-    labels: new Map(),
-    approvalPolicy: new Map(),
-    depth: 0,
-    chain: [agent.id],
-    mcpServers: [mcpResource],
-    mcpConnections: [],
-  };
-  const tools = await compileAllTools(tc);
-  const harness = await createHarness(
-    ctx,
-    agent as any,
-    sessionId,
-    tools,
-    async (name: string) => (await toolNeedsApproval(tc, name)),
-    tc,
-  );
-  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-  const staleRunId = id("run");
-  if (opts.productionLike) {
-    await insertRow("runs", {
-      id: staleRunId,
-      workspaceId,
-      sessionId,
-      status: "running",
-      mode: "live",
-      snapshot: JSON.stringify(agent),
-      inputTokens: 0,
-      outputTokens: 0,
-      turns: 0,
-      toolCalls: 0,
-      error: null,
-      createdAt: now(),
-      finishedAt: null,
-    });
-    tc.runId = staleRunId;
-    await subscribeLaneEvents(lane, ctx, staleRunId, (name: string) =>
-      tc.labels.get(name) ?? name,
-    );
-  }
-  const admission = await lane.accept(
-    { kind: "prompt", operationId: staleRunId, prompt: "请调用一次工具" },
-    BACKGROUND_CONTEXT,
-  );
-  assert.equal(
-    admission.ok,
-    true,
-    "崩溃场景搭建失败：这一步的 accept 本身应当成功：" + JSON.stringify(admission),
-  );
-  // 不 await：崩溃场景下没有人会再等它落定。加 .catch 只是防止测试进程报
-  // unhandled rejection 警告，不代表我们关心它的结果。
-  lane
-    .drive({ operationId: staleRunId, waitForRetry: true }, BACKGROUND_CONTEXT)
-    .catch(() => {});
-
-  const start = Date.now();
-  while (!(await toolCallStarted())) {
-    if (Date.now() - start > 5000) throw new Error("等待工具开始执行超时");
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  if (opts.steerBeforeCrash) {
-    const q = await lane.steer(opts.steerBeforeCrash, undefined, BACKGROUND_CONTEXT);
-    assert.equal(q.ok, true, "搭场景：崩溃前的插话应当入队：" + JSON.stringify(q));
-  }
-
-  // 模拟进程崩溃：强制关闭这次用到的 session。下一次 openSessionStore(同一个
-  // sessionId) 会构造一个全新的 Session 实例，从磁盘重新读取——对应"进程重启后
-  // 重新打开会话"。
-  const session = await openSessionStore(ctx, sessionId);
-  await session.close(BACKGROUND_CONTEXT);
-  for (const conn of tc.mcpConnections || []) {
-    try {
-      await conn.close();
-    } catch {
-      // 崩溃场景下没有人会等它优雅关闭；这里只是为了不让测试自己的 MCP 客户端
-      // 连接泄漏，失败也无所谓。
-    }
-  }
-  return staleRunId;
-}
-
-test("Task 17b：工具执行中途崩溃后，陈旧操作被落定（A-1 起改用 lane.abort()），会话不再永久不可用（正常恢复路径）", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「运行中服务重启」「非幂等工具执行中服务重启」"), async () => {
-  const toolName = "lanebusy_recovery_tool";
-  const mcp = await startHangOnceMcpServer(toolName);
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = (await makeAgent(provider.id, {
-      mcpIds: [mcpResource.id],
-      timeoutSeconds: 60,
-    }));
-    const sessionId = await makeSession(agent.id, "lanebusy-recover");
-
-    const staleRunId = await crashMidToolExecution(
-      agent,
-      sessionId,
-      mcpResource,
-      () => mcp.callCount() >= 1,
-    );
-
-    // 第 1/2 步：先核实问题真实存在——崩溃后，不做任何兜底的话，这个会话此刻确实
-    // 处于 LaneBusy 状态，不是靠猜测。
-    const probeHarness = await createHarness(ctx, agent, sessionId, []);
-    const probeLane = await probeHarness.lane("main", BACKGROUND_CONTEXT);
-    const probeAdmission = await probeLane.accept(
-      { kind: "prompt", operationId: id("run"), prompt: "探测" },
-      BACKGROUND_CONTEXT,
-    );
-    assert.equal(
-      probeAdmission.ok,
-      false,
-      "核实前提：崩溃后不做任何处理，accept 应当失败",
-    );
-    assert.equal(
-      (probeAdmission as any).error?._tag,
-      "LaneBusy",
-      "核实前提：失败原因应当是 LaneBusy，不是别的：" +
-        JSON.stringify(probeAdmission),
-    );
-
-    // 第 3/4 步：生产入口 runWithHarness（内部走 acceptPromptWithLaneBusyRecovery）
-    // 应当能自愈——这里不再手搓第二个探针，直接验证真正的生产路径。
-    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(
-      row.status,
-      "completed",
-      "崩溃后会话应当能恢复可用，不能永久卡在 LaneBusy：" + JSON.stringify(row),
-    );
-    // 工具调用次数必须保持 1：abort 落定时框架只合成中断的 toolResult、不重跑工具
-    // 也不联系模型；新运行的模型请求里历史已带上这条工具结果，共享的
-    // chatFixtureBase 看到 role==="tool" 就给纯文本收尾。模型"爱重试"时次数是否仍
-    // 为 1 由下面"限制 A(a)"用例单独验证。
-    assert.equal(
-      mcp.callCount(),
-      1,
-      "这次运行不应该真的再调用一次工具（框架合成中断标记即可，不需要重新执行）：" +
-        mcp.callCount(),
-    );
-
-    // 更精确的核实：陈旧操作本身确实被落定了（不是这次新消息碰巧绕过了它），且
-    // 落定路径上确实出现了框架合成的"工具被中断"标记。
-    const inspectHarness = await createHarness(ctx, agent, sessionId, []);
-    const inspectLane = await inspectHarness.lane("main", BACKGROUND_CONTEXT);
-    const staleResult = await inspectLane.getResult(
-      staleRunId,
-      BACKGROUND_CONTEXT,
-    );
-    assert.ok(staleResult, "陈旧操作应当有一条落定的结果记录：" + staleRunId);
-    assert.notEqual(
-      (staleResult as any).status,
-      "running",
-      "陈旧操作不应该还停留在 running：" + JSON.stringify(staleResult),
-    );
-    const entries = await inspectLane.findEntries(undefined, BACKGROUND_CONTEXT);
-    const hasInterruptionMarker = entries.some((e: any) => {
-      if (e.type !== "message") return false;
-      const content = e.message?.content;
-      const text = Array.isArray(content)
-        ? content.map((c: any) => c.text || "").join("")
-        : String(content ?? "");
-      return text.includes("Tool execution was interrupted");
-    });
-    assert.ok(
-      hasInterruptionMarker,
-      "应当能在会话里找到框架为这次中断合成的 toolResult 标记，证明陈旧操作确实" +
-        "被落定",
-    );
-  } finally {
-    await mcp.close();
-  }
-});
-
-// ============================================================
-// 限制 A 修复（任务 A-1）：崩溃后的陈旧操作改用 lane.abort() 落定，不再 resume()。
-//
-// resume() 的问题不在"恢复本身重跑工具"（Core 对非 replay:"safe" 的工具只合成
-// "结果未知"的中断结果，不会重跑），而在它会**继续驱动**这个陈旧操作：合成结果
-// 之后再发一轮模型请求，模型可能再次调用同一个工具——对非幂等工具就是重复执行。
-// abort() 走 Core 的 reconcile 路径：不需要工具定义、不联系模型，effect_pending
-// 的调用落为中断结果，planned（还在等审批）的调用落为 cancelled 结果。
-//
-// 下面几条用例用一个"爱重试"的聊天 fixture 把差别放大：只要历史最后一条是工具
-// 结果，它就再调用一次工具——resume() 路径下这必然触发第二次真实调用。
-// ============================================================
-
-/** 爱重试的聊天 fixture：最后一条消息是工具结果 → 再调用一次工具（最多 4 次，防止
- * 旧代码下无限循环）；最后一条是包含「请调用一次工具」的用户消息 → 调用工具；
- * 其它用户消息 → 纯文本收尾。记录每次请求的最后一条消息，供断言"收尾阶段没有
- * 替陈旧操作发过请求"。 */
-async function startRetryHappyChatServer(): Promise<{
-  base: string;
-  count: () => number;
-  lastMessages: () => { role: string; text: string }[];
-  close: () => Promise<void>;
-}> {
-  let n = 0;
-  const last: { role: string; text: string }[] = [];
-  const textOf = (m: any) =>
-    typeof m?.content === "string"
-      ? m.content
-      : Array.isArray(m?.content)
-        ? m.content.map((c: any) => c.text || "").join("")
-        : "";
-  const server = createServer(async (req, res) => {
-    n++;
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    const messages = body.messages || [];
-    const tail = messages[messages.length - 1];
-    last.push({ role: tail?.role, text: textOf(tail) });
-    const toolResults = messages.filter((m: any) => m.role === "tool").length;
-    const callTool =
-      (tail?.role === "tool" && toolResults < 4) ||
-      (tail?.role === "user" && textOf(tail).includes("请调用一次工具"));
-    const mcpTool = (body.tools || [])
-      .map((t: any) => t.function)
-      .find((f: any) => f?.name?.startsWith("mcp_"));
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const chunk = (delta: any, finish: any = null) =>
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "chatcmpl-retry-happy",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          }) +
-          "\n\n",
-      );
-    chunk({ role: "assistant" });
-    if (callTool && mcpTool) {
-      chunk({
-        tool_calls: [
-          {
-            index: 0,
-            id: "call_retry_" + n,
-            type: "function",
-            function: { name: mcpTool.name, arguments: "{}" },
-          },
-        ],
-      });
-      chunk({}, "tool_calls");
-    } else {
-      chunk({ content: "收到" });
-      chunk({}, "stop");
-    }
-    res.end("data: [DONE]\n\n");
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + (server.address() as any).port;
-  return {
-    base,
-    count: () => n,
-    lastMessages: () => [...last],
-    close: () => new Promise<void>((r) => server.close(() => r())),
-  };
-}
-
-async function laneEntriesText(agent: any, sessionId: string): Promise<string[]> {
-  const h = await createHarness(ctx, agent, sessionId, []);
-  const lane = await h.lane("main", BACKGROUND_CONTEXT);
-  const entries = await lane.findEntries(undefined, BACKGROUND_CONTEXT);
-  return entries
-    .filter((e: any) => e.type === "message")
-    .map((e: any) => {
-      const content = e.message?.content;
-      return Array.isArray(content)
-        ? content.map((c: any) => c.text || "").join("")
-        : String(content ?? "");
-    });
-}
-
-test("限制 A(a)：崩溃后下一条消息不会让陈旧操作再发模型请求，工具调用次数保持 1", async () => {
-  const toolName = "a1_retry_tool";
-  const mcp = await startHangOnceMcpServer(toolName);
-  const chat = await startRetryHappyChatServer();
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chat.base + "/v1");
-    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
-    const sessionId = await makeSession(agent.id, "a1-retry");
-    await crashMidToolExecution(agent, sessionId, mcpResource, () => mcp.callCount() >= 1, {
-      productionLike: true,
-    });
-    const chatBefore = chat.count();
-    assert.equal(chatBefore, 1, "搭场景：崩溃前只有触发工具调用的那一次模型请求");
-
-    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(mcp.callCount(), 1, "工具不得被再次执行：" + mcp.callCount());
-    const after = chat.lastMessages().slice(chatBefore);
-    assert.equal(
-      after.length,
-      1,
-      "崩溃之后只应有新运行自己的一次模型请求，收尾阶段不得联系模型：" + JSON.stringify(after),
-    );
-    assert.equal(after[0].role, "user");
-    assert.match(after[0].text, /崩溃后的新消息/);
-  } finally {
-    await mcp.close();
-    await chat.close();
-  }
-});
-
-test("限制 A(a')：陈旧操作挂在永久不响应的工具上时，收尾不等工具、不联系模型，新消息立即可用", async () => {
-  // 替换原"Task 17b：……resume() 有限等待后放弃"用例：abort 路径不驱动工具也不驱动
-  // 模型，陈旧操作能否落定与工具是否永久挂起无关，那条"等满 20 秒预算后报错"的
-  // 语义随 LANE_RESUME_TIMEOUT_MS 一起消失。
-  const toolName = "a1_stuck_tool";
-  const mcp = await startAlwaysHangMcpServer(toolName);
-  const chat = await startRetryHappyChatServer();
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chat.base + "/v1");
-    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 60 });
-    const sessionId = await makeSession(agent.id, "a1-stuck");
-    await crashMidToolExecution(agent, sessionId, mcpResource, () => mcp.callCount() >= 1);
-
-    const startedAt = Date.now();
-    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息（工具本身也是坏的）");
-    const row = await waitForRunSettled(r.runId, 15000);
-    const elapsed = Date.now() - startedAt;
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(String(row.error || "").includes("LaneBusy"), false, String(row.error));
-    assert.ok(elapsed < 5000, "收尾不应等待挂起的工具：耗时 " + elapsed + "ms");
-    assert.equal(mcp.callCount(), 1, "永久挂起的工具不得被再次调用：" + mcp.callCount());
-    const session = (await findRow("sessions", { id: sessionId })) as any;
-    assert.equal(session.activeRun, null);
-  } finally {
-    await mcp.close();
-    await chat.close();
-  }
-});
-
-test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没有挂起的审批，旧调用落为 cancelled", oldRuntimeOnly("恢复批 V1/V2 已在 durable 轨道改写：tests/durable-recovery.test.ts「等审批时服务重启」（durable 下审批卡跨重启有效，不再落 expired）"), async () => {
-  const { onApprovalRequired } = await import("../server/engine/approval");
-  let asked = 0;
-  const off = onApprovalRequired(() => {
-    asked++;
-  });
-  try {
-    const mcpResource = await makeMcpResource(true);
-    const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = await makeAgent(provider.id, {
-      mcpIds: [mcpResource.id],
-      timeoutSeconds: 30,
-      approvalTimeoutSeconds: 5,
-    });
-    const sessionId = await makeSession(agent.id, "a1-planned");
-    const staleRunId = await crashMidToolExecution(agent, sessionId, mcpResource, () => asked >= 1, {
-      productionLike: true,
-    });
-    assert.equal(asked, 1);
-
-    const startedAt = Date.now();
-    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    const elapsed = Date.now() - startedAt;
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.ok(elapsed < 4000, "不应卡在看不见的审批上等超时：耗时 " + elapsed + "ms");
-    assert.equal(asked, 1, "收尾不得再向人发起审批：" + asked);
-    assert.equal((await eventsOfRun(staleRunId, "approval_required")).length, 1);
-    assert.equal((await eventsOfRun(r.runId, "approval_required")).length, 0);
-    const pending = [
-      ...(await actionsOfRun(staleRunId)),
-      ...(await actionsOfRun(r.runId)),
-    ].filter((a: any) => a.status === "awaiting_approval");
-    assert.deepEqual(pending, [], "不得留下挂起的审批");
-    const texts = await laneEntriesText(agent, sessionId);
-    assert.ok(
-      texts.some((t) => t.includes("Tool execution was cancelled before completion")),
-      "还在等审批的调用应落为 cancelled：" + JSON.stringify(texts),
-    );
-    const stale = (await findRow("runs", { id: staleRunId })) as any;
-    assert.equal(stale.status, "interrupted");
-  } finally {
-    off();
-  }
-});
-
-test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const toolName = "a1_events_tool";
-  const mcp = await startHangOnceMcpServer(toolName);
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
-    const sessionId = await makeSession(agent.id, "a1-events");
-    const staleRunId = await crashMidToolExecution(
-      agent,
-      sessionId,
-      mcpResource,
-      () => mcp.callCount() >= 1,
-      { productionLike: true },
-    );
-    const r = await runWithHarness(ctx, agent.id, sessionId, "崩溃后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    const events = await eventsOfRun(r.runId);
-    const leaked = events.filter((e: any) => {
-      const d = JSON.parse(e.data || "{}");
-      return (
-        d.callId === "call_wiring_1" ||
-        (e.type === "message_saved" && String(d.content || "").includes("Tool execution was interrupted"))
-      );
-    });
-    assert.deepEqual(
-      leaked.map((e: any) => e.type),
-      [],
-      "旧运行的工具事件/中断结果不得出现在新运行的事件流里",
-    );
-    // 事件改记在陈旧运行名下
-    const notes = await eventsOfRun(staleRunId, "interrupted_effects");
-    assert.equal(notes.length, 1, "陈旧运行应有一条 interrupted_effects 事件");
-    const note = JSON.parse(notes[0].data);
-    assert.equal(note.interrupted[0].toolCallId, "call_wiring_1");
-  } finally {
-    await mcp.close();
-  }
-});
-
-test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空闲、needsResume 清零、runs.error 点名工具；坏 JSONL 不挡启动", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
-  const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
-  const toolName = "a1_boot_tool";
-  const mcp = await startHangOnceMcpServer(toolName);
-  const chat = await startRetryHappyChatServer();
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chat.base + "/v1");
-    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
-    const sessionId = await makeSession(agent.id, "a1-boot");
-    const staleRunId = await crashMidToolExecution(
-      agent,
-      sessionId,
-      mcpResource,
-      () => mcp.callCount() >= 1,
-      { productionLike: true },
-    );
-
-    // 一个 JSONL 已损坏的会话，同样挂着一条 running 的运行
-    const badSession = await makeSession(agent.id, "a1-boot-bad");
-    writeFileSync(join(dataDir, "sessions", sessionIndexPath(workspaceId, badSession)), "{not json\n");
-    const badRunId = id("run");
-    await insertRow("runs", {
-      id: badRunId, workspaceId, sessionId: badSession, status: "running", mode: "live",
-      snapshot: "{}", inputTokens: 0, outputTokens: 0, turns: 0, toolCalls: 0,
-      error: null, createdAt: now(), finishedAt: null,
-    });
-
-    const chatBefore = chat.count();
-    const summary = await settleInterruptedRunsAtStartup({ budgetMs: 10_000 });
-    assert.ok(summary.settled >= 1, JSON.stringify(summary));
-    assert.ok(summary.failed >= 1, "坏 JSONL 应计为失败而不是抛出：" + JSON.stringify(summary));
-    assert.equal(chat.count(), chatBefore, "启动收尾不得联系模型");
-    assert.equal(mcp.callCount(), 1, "启动收尾不得重跑工具");
-
-    const h = await createHarness(ctx, agent, sessionId, []);
-    const lane = await h.lane("main", BACKGROUND_CONTEXT);
-    const info = await lane.inspectExecution(BACKGROUND_CONTEXT);
-    assert.equal(info.current, null, "启动收尾后 lane 应当空闲");
-    const s = (await findRow("sessions", { id: sessionId })) as any;
-    assert.equal(!!s.needsResume, false, "收尾成功后 needsResume 应清零");
-    const run = (await findRow("runs", { id: staleRunId })) as any;
-    assert.equal(run.status, "interrupted");
-    assert.ok(String(run.error).includes(toolName), "runs.error 应点名中断的工具：" + run.error);
-    assert.match(String(run.error), /结果未知/);
-
-    const bad = (await findRow("sessions", { id: badSession })) as any;
-    assert.equal(!!bad.needsResume, true, "没能收尾的会话保留 needsResume，留给下次发消息时懒收尾");
-    const badRun = (await findRow("runs", { id: badRunId })) as any;
-    assert.equal(badRun.status, "interrupted", "即使收尾失败，运行行仍按原语义标记为 interrupted");
-
-    // 收尾后的会话照常可用，模型只收到新消息那一次请求
-    const r = await runWithHarness(ctx, agent.id, sessionId, "重启后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(chat.count(), chatBefore + 1);
-    assert.equal(mcp.callCount(), 1);
-  } finally {
-    await mcp.close();
-    await chat.close();
-  }
-});
-
-test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它落定后再建 harness，不能拿旧快照的 lane 去 accept/abort", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
-  // 复现审查发现的问题：超出启动预算的收尾（harness H1）还在跑，driveKumiRun 自己
-  // 建的 harness H2 的 lane 快照仍以为陈旧操作在跑 → LaneBusy → 对 H2 的 lane
-  // abort 撞 SessionInvariantError（"missing persisted arguments"）→ 运行失败。
-  const { settleStaleOperation } = await import("../server/engine/recovery");
-  for (let i = 0; i < 3; i++) {
-    const toolName = "a1_inflight_tool_" + i;
-    const mcp = await startHangOnceMcpServer(toolName);
-    try {
-      const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-      const provider = await makeProvider(chatFixtureBase + "/v1");
-      const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
-      const sessionId = await makeSession(agent.id, "a1-inflight-" + i);
-      const staleRunId = await crashMidToolExecution(
-        agent,
-        sessionId,
-        mcpResource,
-        () => mcp.callCount() >= 1,
-        { productionLike: true },
-      );
-      const bg = settleStaleOperation(ctx, sessionId, agent);
-      const r = await runWithHarness(ctx, agent.id, sessionId, "并发的新消息");
-      const row = await waitForRunSettled(r.runId, 15000);
-      assert.equal(row.status, "completed", `第 ${i} 轮：` + JSON.stringify(row.error));
-      const settled = await bg;
-      assert.equal(settled.staleRunId, staleRunId);
-      const r2 = await runWithHarness(ctx, agent.id, sessionId, "之后的消息");
-      const row2 = await waitForRunSettled(r2.runId, 15000);
-      assert.equal(row2.status, "completed", `第 ${i} 轮后续消息：` + JSON.stringify(row2.error));
-      assert.equal(mcp.callCount(), 1);
-    } finally {
-      await mcp.close();
-    }
-  }
-});
-
-test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", oldRuntimeOnly("恢复批 V1/V2 已在 durable 轨道改写：tests/durable-recovery.test.ts「等审批时服务重启」（durable 下审批卡跨重启有效，不再落 expired）"), async () => {
-  const { onApprovalRequired } = await import("../server/engine/approval");
-  const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
-  let asked = 0;
-  const off = onApprovalRequired(() => {
-    asked++;
-  });
-  try {
-    const mcpResource = await makeMcpResource(true);
-    const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = await makeAgent(provider.id, {
-      mcpIds: [mcpResource.id],
-      timeoutSeconds: 30,
-      approvalTimeoutSeconds: 5,
-    });
-    const sessionId = await makeSession(agent.id, "a1-planned-boot");
-    const staleRunId = await crashMidToolExecution(agent, sessionId, mcpResource, () => asked >= 1, {
-      productionLike: true,
-    });
-    const summary = await settleInterruptedRunsAtStartup({ budgetMs: 10_000 });
-    assert.ok(summary.settled >= 1, JSON.stringify(summary));
-
-    const actions = await actionsOfRun(staleRunId);
-    assert.equal(actions.length, 1);
-    assert.equal(actions[0].status, "expired", "只在等审批的调用一定没执行，不应落为 unknown");
-    assert.match(String(actions[0].reason), /未执行/);
-    const run = (await findRow("runs", { id: staleRunId })) as any;
-    assert.equal(run.status, "interrupted");
-    assert.match(String(run.error), /等待审批/);
-    assert.ok(String(run.error).includes("fixture_echo"), "应点名等审批的工具：" + run.error);
-    assert.equal(String(run.error).includes("结果未知"), false, "没执行的调用不应说成结果未知：" + run.error);
-    const texts = await laneEntriesText(agent, sessionId);
-    assert.ok(texts.some((t) => t.includes("Tool execution was cancelled before completion")));
-
-    const r = await runWithHarness(ctx, agent.id, sessionId, "重启后的新消息");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(asked, 1, "不得再发起审批");
-  } finally {
-    off();
-  }
-});
-
-test("限制 A(f)：陈旧运行里排队未送达的插话不被静默丢弃——runs.error 写明条数、提示重发", async () => {
-  const { settleStaleOperation } = await import("../server/engine/recovery");
-  const toolName = "a1_steer_tool";
-  const mcp = await startHangOnceMcpServer(toolName);
-  try {
-    const mcpResource = await makeMcpResourceAt(mcp.base, toolName, false);
-    const provider = await makeProvider(chatFixtureBase + "/v1");
-    const agent = await makeAgent(provider.id, { mcpIds: [mcpResource.id], timeoutSeconds: 30 });
-    const sessionId = await makeSession(agent.id, "a1-steer");
-    const staleRunId = await crashMidToolExecution(
-      agent,
-      sessionId,
-      mcpResource,
-      () => mcp.callCount() >= 1,
-      { productionLike: true, steerBeforeCrash: "顺便也查一下昨天的数据" },
-    );
-    const result = await settleStaleOperation(ctx, sessionId, agent);
-    assert.equal(result.droppedQueued, 1, JSON.stringify(result));
-    const run = (await findRow("runs", { id: staleRunId })) as any;
-    assert.match(String(run.error), /1 条插话消息没有送达/);
-    const [note] = await eventsOfRun(staleRunId, "interrupted_effects");
-    assert.equal(JSON.parse(note.data).droppedQueued, 1);
-  } finally {
-    await mcp.close();
-  }
-});
-
-// ============================================================
-// 限制 A 修复（任务 A-2）：中断工具的"结果未知"守卫。
-//
-// A-1 之后收尾不再发模型请求、不重跑工具，剩下的风险是：用户发下一条消息后，模型
-// 看到"结果未知"的合成结果，在新运行里用同样的参数再调一次同一个非幂等工具。新
-// 运行的 runId 不同，幂等键也不同，远端无法去重。A-2：收尾时把中断的调用记进
-// interrupted_effects；before_tool 遇到同一会话、同一工具、同样参数且尚未确认的
-// 记录时强制走人工审批（哪怕工具本不需要审批、哪怕在 autoApprove 白名单里）。
-// ============================================================
-
-/** 崩溃后重试的聊天 fixture：最后一条是包含「请调用一次工具」的用户消息 → 调用
- * MCP 工具，参数依次取 argsSeq（取完后沿用最后一个）；其它情况 → 纯文本收尾。
- * 记录每次请求的完整消息列表，供断言"模型看到了中断说明"。 */
-async function startRetryAfterCrashChatServer(argsSeq: Record<string, unknown>[]): Promise<{
-  base: string;
-  requests: () => { role: string; text: string }[][];
-  close: () => Promise<void>;
-}> {
-  let n = 0;
-  let k = 0;
-  const reqs: { role: string; text: string }[][] = [];
-  const textOf = (m: any) =>
-    typeof m?.content === "string"
-      ? m.content
-      : Array.isArray(m?.content)
-        ? m.content.map((c: any) => c.text || "").join("")
-        : "";
-  const server = createServer(async (req, res) => {
-    n++;
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    const messages = body.messages || [];
-    reqs.push(messages.map((m: any) => ({ role: m.role, text: textOf(m) })));
-    const tail = messages[messages.length - 1];
-    const callTool = tail?.role === "user" && textOf(tail).includes("请调用一次工具");
-    const mcpTool = (body.tools || [])
-      .map((t: any) => t.function)
-      .find((f: any) => f?.name?.startsWith("mcp_"));
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const chunk = (delta: any, finish: any = null) =>
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "chatcmpl-retry-after-crash",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          }) +
-          "\n\n",
-      );
-    chunk({ role: "assistant" });
-    if (callTool && mcpTool) {
-      const args = argsSeq[Math.min(k++, argsSeq.length - 1)];
-      chunk({
-        tool_calls: [
-          {
-            index: 0,
-            id: "call_after_crash_" + n,
-            type: "function",
-            function: { name: mcpTool.name, arguments: JSON.stringify(args) },
-          },
-        ],
-      });
-      chunk({}, "tool_calls");
-    } else {
-      chunk({ content: "收到" });
-      chunk({}, "stop");
-    }
-    res.end("data: [DONE]\n\n");
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + (server.address() as any).port;
-  return {
-    base,
-    requests: () => reqs.map((r) => [...r]),
-    close: () => new Promise<void>((r) => server.close(() => r())),
-  };
-}
-
-/** 搭好"非幂等工具执行中崩溃"的现场：返回 agent/会话/陈旧 runId 与两个 fixture。 */
-async function crashedRetryScene(
-  label: string,
-  opts: {
-    argsSeq?: Record<string, unknown>[];
-    approval?: boolean;
-    annotations?: Record<string, unknown>;
-    autoApproveTool?: boolean;
-    approvalTimeoutSeconds?: number;
-  } = {},
-) {
-  const toolName = "a2_" + label.replace(/-/g, "_");
-  const mcp = await startHangOnceMcpServer(toolName, { annotations: opts.annotations });
-  const chat = await startRetryAfterCrashChatServer(opts.argsSeq ?? [{ q: "same" }]);
-  const mcpResource = await makeMcpResourceAt(mcp.base, toolName, opts.approval ?? false);
-  const compiledName = "mcp_" + mcpResource.id.slice(-8) + "_" + sha(toolName).slice(0, 8);
-  const provider = await makeProvider(chat.base + "/v1");
-  const agent = await makeAgent(provider.id, {
-    mcpIds: [mcpResource.id],
-    timeoutSeconds: 30,
-    approvalTimeoutSeconds: opts.approvalTimeoutSeconds ?? 10,
-    autoApprove: opts.autoApproveTool ? [compiledName] : [],
-  });
-  const sessionId = await makeSession(agent.id, label);
-  const staleRunId = await crashMidToolExecution(
-    agent,
-    sessionId,
-    mcpResource,
-    () => mcp.callCount() >= 1,
-    { productionLike: true },
-  );
-  return { toolName, compiledName, mcp, chat, agent, sessionId, staleRunId };
-}
-
-async function retryApprovalOf(runId: string): Promise<any> {
-  const [e] = await eventsOfRun(runId, "approval_required");
-  return e ? JSON.parse(e.data) : undefined;
-}
-
-test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「中断后模型用同样参数重调非幂等工具」"), async () => {
-  const s = await crashedRetryScene("a2-reject");
-  try {
-    assert.equal(s.mcp.callCount(), 1);
-
-    // 没有启动收尾：新消息进来时 driveKumiRun 懒收尾，收尾时写下中断记录
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
-    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.ok(effect, "收尾应为中断的非幂等调用写一条 interrupted_effects 记录");
-    assert.equal(effect.tool, s.compiledName);
-    assert.equal(effect.staleRunId, s.staleRunId);
-    assert.equal(effect.acknowledgedAt, null, "人做决定之前不算确认");
-    const required = await retryApprovalOf(r.runId);
-    assert.equal(required?.reason, "retry_after_interrupt", JSON.stringify(required));
-    assert.equal(required?.interruptedAt, effect.createdAt);
-    assert.equal(s.mcp.callCount(), 1, "批准前不得执行");
-
-    // 模型可见的说明：新运行的模型请求里、用户新消息之前有一条"结果未知"的说明
-    const firstReq = s.chat.requests().at(-1)!;
-    const noteIdx = firstReq.findIndex((m) => m.role === "user" && /结果未知/.test(m.text));
-    assert.ok(noteIdx >= 0, "模型应当看到中断说明：" + JSON.stringify(firstReq));
-    assert.ok(noteIdx < firstReq.length - 1, "说明应排在用户新消息之前");
-    // 前端可见：新运行上补发一条 interrupted_effects
-    const notes = await eventsOfRun(r.runId, "interrupted_effects");
-    assert.equal(notes.length, 1, "新运行应收到一条 interrupted_effects 提示");
-    assert.equal(JSON.parse(notes[0].data).interrupted[0].toolName, s.compiledName);
-
-    await decideKumiAction(ctx, pendingAction.id, false, "先别重试");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 1, "拒绝后不得执行：" + s.mcp.callCount());
-    const [after] = await findRows("interrupted_effects", { id: effect.id });
-    assert.ok(after.acknowledgedAt, "拒绝也算确认过");
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const s = await crashedRetryScene("a2-approve");
-  try {
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
-    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
-    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
-    assert.equal(s.mcp.callCount(), 1);
-    await decideKumiAction(ctx, pendingAction.id, true, "");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 2);
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.ok(effect.acknowledgedAt, "批准后记录应标记为已确认");
-
-    const r2 = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（第三次）");
-    const row2 = await waitForRunSettled(r2.runId, 15000);
-    assert.equal(row2.status, "completed", JSON.stringify(row2));
-    assert.equal(await retryApprovalOf(r2.runId), undefined, "已确认的记录不再触发守卫");
-    assert.equal(s.mcp.callCount(), 3);
-    assert.equal(
-      (await eventsOfRun(r2.runId, "interrupted_effects")).length,
-      0,
-      "中断提示只在崩溃后的第一次运行上补发一次",
-    );
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const s = await crashedRetryScene("a2-diffargs", { argsSeq: [{ q: "first" }, { q: "second" }] });
-  try {
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（换个参数）");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(await retryApprovalOf(r.runId), undefined);
-    assert.equal(s.mcp.callCount(), 2);
-    assert.deepEqual(s.mcp.callArgs(), [{ q: "first" }, { q: "second" }]);
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.equal(effect.acknowledgedAt, null, "不同参数的调用不确认原记录");
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(c)：声明只读/幂等的工具（MCP annotations.readOnlyHint）中断后重调 → 不触发守卫", async () => {
-  const s = await crashedRetryScene("a2-readonly", { annotations: { readOnlyHint: true } });
-  try {
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（只读）");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(await retryApprovalOf(r.runId), undefined);
-    assert.equal(s.mcp.callCount(), 2);
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const s = await crashedRetryScene("a2-auto", { approval: true, autoApproveTool: true });
-  try {
-    assert.equal(s.mcp.callCount(), 1, "搭场景：白名单工具自动批准后开始执行");
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（白名单）");
-    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
-    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
-    assert.equal(s.mcp.callCount(), 1);
-    await decideKumiAction(ctx, pendingAction.id, false, "");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 1);
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
 
 test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，create_artifact / call_agent 非幂等，未登记默认非幂等", async () => {
   const { toolIsIdempotent } = await import("../server/engine/tools");
@@ -2799,76 +1632,6 @@ test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，cre
     assert.equal(toolIsIdempotent(tc, n), false, n);
   }
   assert.equal(toolIsIdempotent(tc, "tool_never_compiled"), false, "未登记的工具按非幂等处理");
-});
-
-test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录不丢，同参数重调仍被守卫拦下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
-  const { settleStaleOperation, recoveryTestHooks } = await import("../server/engine/recovery");
-  const s = await crashedRetryScene("a2-die-after-abort");
-  try {
-    recoveryTestHooks.afterAbort = () => {
-      throw new Error("模拟进程在 abort 之后、写库之前死掉");
-    };
-    await assert.rejects(settleStaleOperation(ctx, s.sessionId, s.agent), /模拟进程/);
-    recoveryTestHooks.afterAbort = undefined;
-
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.ok(effect, "中断记录必须在 abort 之前落库");
-    assert.equal(effect.tool, s.compiledName);
-
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
-    const pendingAction = await waitForAwaitingApproval(r.runId, 8000);
-    assert.equal((await retryApprovalOf(r.runId))?.reason, "retry_after_interrupt");
-    assert.equal(s.mcp.callCount(), 1);
-    await decideKumiAction(ctx, pendingAction.id, false, "");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 1);
-    assert.equal((await findRows("interrupted_effects", { sessionId: s.sessionId })).length, 1);
-  } finally {
-    recoveryTestHooks.afterAbort = undefined;
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const s = await crashedRetryScene("a2-timeout", { approvalTimeoutSeconds: 1 });
-  try {
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（超时）");
-    await waitForAwaitingApproval(r.runId, 8000);
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 1, "超时按拒绝处理，不执行");
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.equal(effect.acknowledgedAt, null, "超时不是人的决定，不确认记录");
-
-    const r2 = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再来）");
-    const pendingAction = await waitForAwaitingApproval(r2.runId, 8000);
-    assert.equal((await retryApprovalOf(r2.runId))?.reason, "retry_after_interrupt");
-    await decideKumiAction(ctx, pendingAction.id, false, "");
-    await waitForRunSettled(r2.runId, 15000);
-    assert.equal(s.mcp.callCount(), 1);
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
-});
-
-test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const { releasePendingWaits } = await import("../server/engine/approval");
-  const s = await crashedRetryScene("a2-forcereject");
-  try {
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（被终止）");
-    await waitForAwaitingApproval(r.runId, 8000);
-    assert.equal(releasePendingWaits(r.runId, "运行已终止"), 1);
-    await waitForRunSettled(r.runId, 15000);
-    assert.equal(s.mcp.callCount(), 1);
-    const [effect] = await findRows("interrupted_effects", { sessionId: s.sessionId });
-    assert.equal(effect.acknowledgedAt, null, "强制拒绝不是人的决定，不确认记录");
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
 });
 
 // ============================================================
@@ -3026,7 +1789,7 @@ test("轮数守卫：maxTurns=1 且第一轮就调用工具——第 1 轮的工
 // 会话级 harness 注册表（第一部分计划 Task 6，spec §4 Phase 2）
 // ============================================================
 
-test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行结束后实例仍缓存", oldRuntimeOnly("收尾批 E3：会话级 harness 注册表由 DurableHost 取代"), async () => {
+test("同一会话连续两次运行复用宿主里同一个会话 Harness，运行结束后会话仍开着", async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3034,12 +1797,11 @@ test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行
     const sessionId = await makeSession(agent.id, "reuse-harness");
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一句");
     await whenRunSettles(r1.runId);
-    const first = peekHarness(workspaceId, sessionId);
-    assert.ok(first, "运行结束后 harness 应仍在注册表里");
+    const first = kumiHost().get(sessionId);
+    assert.ok(first, "运行结束后会话应仍在宿主里开着");
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二句");
     await whenRunSettles(r2.runId);
-    const second = peekHarness(workspaceId, sessionId);
-    assert.equal(second?.harness, first.harness, "第二次运行必须复用同一实例");
+    assert.equal(kumiHost().get(sessionId), first, "第二次运行必须复用同一个会话 Harness");
     assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
     // 两次运行的模型请求都到了 provider，且第二次带着第一轮历史
     assert.equal(chat.bodies.length, 2);
@@ -3049,7 +1811,7 @@ test("同一会话连续两次运行复用同一个 AgentHarness 实例，运行
   }
 });
 
-test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿到新工具", async () => {
+test("运行之间 Agent 改绑工具，第二次运行（同一个会话 Harness）拿到新工具", async () => {
   const chat = await startRecordingChatServer("tool");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3058,14 +1820,14 @@ test("运行之间 Agent 改绑工具，第二次运行（同一 harness）拿�
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "先没有工具");
     await whenRunSettles(r1.runId);
     assert.equal((await eventsOfRun(r1.runId, "tool_started")).length, 0);
-    const before = peekHarness(workspaceId, sessionId)?.harness;
+    const before = kumiHost().get(sessionId);
     const tool = await makeBuiltinTool("current_time");
     await updateResource(ctx, agent.id, agent.name, { ...agent.data, maxTurns: 1, toolIds: [tool.id] });
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "现在有工具了");
     await whenRunSettles(r2.runId);
     // 新绑定的工具被调用并执行了一次（之后达到 maxTurns=1，收尾轮里假模型仍调工具，被拦下）
     assert.equal((await eventsOfRun(r2.runId, "tool_finished")).filter((e) => !JSON.parse(e.data).isError).length, 1, "新绑定的工具应被调用");
-    assert.equal(peekHarness(workspaceId, sessionId)?.harness, before, "仍是同一个实例");
+    assert.equal(kumiHost().get(sessionId), before, "仍是同一个会话 Harness");
   } finally {
     await chat.close();
   }
@@ -3177,7 +1939,7 @@ test("同一 harness 的第二次运行里，工具事件归属到第二次运�
   }
 });
 
-test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟着更新", oldRuntimeOnly("收尾批 E3：harness resources 不再存在，技能目录在 section"), async () => {
+test("运行之间 Agent 改绑技能 / 模板，第二次运行的系统提示词技能目录跟着变，新模板可用", async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3185,8 +1947,8 @@ test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟
     const sessionId = await makeSession(agent.id, "resources-refresh");
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
     await whenRunSettles(r1.runId);
-    const h = peekHarness(workspaceId, sessionId)!.harness;
-    assert.deepEqual((await h.getResources(BACKGROUND_CONTEXT)).skills ?? [], []);
+    const systemOf = (body: any) => String(body.messages.find((m: any) => m.role === "system" || m.role === "developer")?.content ?? "");
+    assert.doesNotMatch(systemOf(chat.bodies.at(-1)), /late-skill/);
     const skill = await importSkillForWiring(
       ctx,
       "late-skill.zip",
@@ -3195,9 +1957,12 @@ test("运行之间 Agent 改绑技能，第二次运行前 harness resources 跟
     await updateResource(ctx, agent.id, agent.name, { ...agent.data, skillIds: [skill.id], promptTemplates: [{ name: "t1", content: "模板 $1" }] });
     const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
     await whenRunSettles(r2.runId);
-    const res = await h.getResources(BACKGROUND_CONTEXT);
-    assert.deepEqual(res.skills?.map((s) => s.name), ["late-skill"]);
-    assert.deepEqual(res.promptTemplates?.map((t) => t.name), ["t1"]);
+    assert.equal((await findRow("runs", { id: r2.runId })).status, "completed");
+    assert.match(systemOf(chat.bodies.at(-1)), /<name>late-skill<\/name>/, "技能目录里有新绑定的技能");
+    const r3 = await runWithHarness(ctx, agent.id, sessionId, { kind: "template", name: "t1", args: ["周报"] });
+    await whenRunSettles(r3.runId);
+    assert.equal((await findRow("runs", { id: r3.runId })).status, "completed");
+    assert.equal(await firstUserMessage(r3.runId), "模板 周报", "新加的模板在同一个会话里马上能用");
   } finally {
     await chat.close();
   }
@@ -3257,7 +2022,7 @@ test("运行请求 template：完成 $1 / $ARGUMENTS 替换", async () => {
   }
 });
 
-test("推理深度：每次运行把 lane 的 thinkingLevel 对齐到这次实际生效的值（消息指定的只覆盖这一次；Agent 改了已有会话也跟上）", oldRuntimeOnly("收尾批 E3：lane 设置由 configure 取代"), async () => {
+test("推理深度：每次运行的请求按这次实际生效的值（消息指定的只覆盖这一次；Agent 改了已有会话也跟上）", async () => {
   const chat = await startRecordingChatServer("text");
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3269,8 +2034,7 @@ test("推理深度：每次运行把 lane 的 thinkingLevel 对齐到这次实�
       await whenRunSettles(runId);
       assert.equal((await findRow("runs", { id: runId })).status, "completed");
       const started = JSON.parse((await eventsOfRun(runId, "run_started"))[0].data);
-      const lane = await peekHarness(workspaceId, sessionId)!.harness.lane("main", BACKGROUND_CONTEXT);
-      return [started.reasoningLevel, await lane.getThinkingLevel(BACKGROUND_CONTEXT)];
+      return [started.reasoningLevel, chat.bodies.at(-1).reasoning_effort];
     };
     assert.deepEqual(await levelAfter("第一次"), ["low", "low"]);
     assert.deepEqual(await levelAfter({ kind: "prompt", text: "想深一点", reasoningLevel: "high" }), ["high", "high"]);
@@ -3452,7 +2216,7 @@ test("I2：用户停止运行时，排着的 nextRun 被丢弃，不会自动开
   }
 });
 
-/** 最后一条是用户消息时调用一次 tool_ 开头的工具，之后作答：直接 lane.prompt() 驱动的
+/** 最后一条是用户消息时调用一次 tool_ 开头的工具，之后作答：绕过 wiring 直接提交的
  * 场景没有轮数守卫（未登记运行），必须用会自己收敛的假模型，否则无限循环直到 OOM。 */
 async function startOnceToolChatServer(): Promise<{ base: string; close: () => Promise<void> }> {
   const server = createServer(async (req, res) => {
@@ -3479,7 +2243,7 @@ async function startOnceToolChatServer(): Promise<{ base: string; close: () => P
   return { base: "http://127.0.0.1:" + (server.address() as any).port, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("I4：注册表构造的 harness 不带构造期回退——未登记的 operationId 上需要审批的工具一律被拒，actions 表不写以首次运行为准的记录", oldRuntimeOnly("收尾批 E3"), async () => {
+test("I4：绕过 wiring 直接往会话提交（没有登记运行）——需要审批的工具一律被拒，actions 表不写以上一次运行为准的记录", async () => {
   const chat = await startOnceToolChatServer();
   try {
     const provider = await makeProvider(chat.base + "/v1");
@@ -3487,25 +2251,26 @@ test("I4：注册表构造的 harness 不带构造期回退——未登记的 op
     await updateResource(ctx, tool.id, tool.name, { ...tool.data, approval: true });
     const agent = await makeAgent(provider.id, { toolIds: [tool.id], maxTurns: 1, approvalTimeoutSeconds: 30 });
     const sessionId = await makeSession(agent.id, "i4-strict");
-    // 先跑一次，让注册表里有这个会话的 harness（带首次运行的 ctx/agent）
+    // 先跑一次，让宿主里开着这个会话（工具装在会话上，带首次运行的 ctx / Agent）
     const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
-    // 第一次会卡在审批：直接批准
     await waitUntil(async () => (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" })).length > 0, 5000, "首次审批");
     const pending = (await findRows("actions", { runId: r1.runId, status: "awaiting_approval" }))[0];
     await decideKumiAction(ctx, pending.id, true);
     await whenRunSettles(r1.runId);
-    const harness = peekHarness(workspaceId, sessionId)!.harness;
-    const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+    const s = kumiHost().get(sessionId);
+    assert.ok(s, "前置：会话开着");
     const before = await countRows("actions", {});
-    // 绕过 wiring 直接驱动：operationId 没有登记
-    const result = await lane.prompt("再调一次工具", undefined, BACKGROUND_CONTEXT);
-    assert.equal(result.ok, true);
-    const entries = await lane.findEntries(undefined, BACKGROUND_CONTEXT);
-    const lastToolResult = entries.find((e: any) => e.type === "message" && e.message.role === "toolResult") as any;
-    assert.ok(lastToolResult, "应有一条工具结果");
-    assert.equal(lastToolResult.message.isError, true, "未登记的运行上下文必须导致工具被拒");
-    assert.match(JSON.stringify(lastToolResult.message.content), /运行上下文/);
-    assert.equal(await countRows("actions", {}), before, "不应以首次运行的身份写审批记录");
+    // 绕过 wiring 直接提交：这个运行号没有登记（events 外键要有 runs 行，但运行登记里没有它）
+    const strayRunId = id("run");
+    await insertRow("runs", { id: strayRunId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
+    const sub = await s!.submit({ content: "再调一次工具", runId: strayRunId });
+    await sub.wait();
+    const results = (await durableRootEntries({ workspaceId, sessionId })).map((e) => displayMessage(e)).filter((m: any) => m?.role === "toolResult");
+    const last = results.at(-1) as any;
+    assert.ok(last, "应有一条工具结果");
+    assert.equal(last.isError, true, "没有登记的运行上下文必须导致工具被拒");
+    assert.match(JSON.stringify(last.content), /运行上下文/);
+    assert.equal(await countRows("actions", {}), before, "不应以上一次运行的身份写审批记录");
   } finally {
     await chat.close();
   }
@@ -3542,50 +2307,6 @@ async function startDelegatingChatServer(childName: string): Promise<{ base: str
   return { base: "http://127.0.0.1:" + (server.address() as any).port, bodies, close: () => new Promise<void>((r) => server.close(() => r())) };
 }
 
-test("子 Agent 走 lane：不新建会话；子运行行挂在父会话下并记 lane/parentRunId/parentToolCallId；子条目在父会话的 sub 分支上；主分支不含子条目", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
-  const child = await makeAgent("demo");
-  const { openSessionStore: openStore } = await import("../server/engine/sessions");
-  const chat = await startDelegatingChatServer(child.name);
-  try {
-    const provider = await makeProvider(chat.base + "/v1");
-    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
-    const sessionId = await makeSession(parent.id, "sub-lane");
-    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
-    await whenRunSettles(runId);
-    const run = await findRow("runs", { id: runId });
-    assert.equal(run.status, "completed", run.error ?? "");
-    assert.equal(await countRows("sessions", { agentId: child.id }), 0, "子运行不应新建会话");
-    const childRuns = await findRows("runs", { parentRunId: runId });
-    assert.equal(childRuns.length, 1);
-    const childRun = childRuns[0];
-    assert.equal(childRun.sessionId, sessionId);
-    assert.equal(childRun.lane, "sub:" + childRun.id);
-    assert.equal(childRun.parentToolCallId, "call_deleg_1");
-    assert.equal(childRun.status, "completed", childRun.error ?? "");
-    assert.equal(childRun.mode, "demo");
-    const session = await openStore(ctx, sessionId);
-    const sub = await session.branch(childRun.lane, BACKGROUND_CONTEXT);
-    assert.ok(sub, "父会话里应有子 lane 分支");
-    const subEntries = await sub!.findEntries(undefined, BACKGROUND_CONTEXT);
-    assert.ok(subEntries.some((e: any) => e.type === "message" && e.message.role === "assistant"), "子分支上应有子 Agent 的回复");
-    const main = await session.branch("main", BACKGROUND_CONTEXT);
-    const mainEntries = await main!.findEntries(undefined, BACKGROUND_CONTEXT);
-    const mainUserTexts = mainEntries.filter((e: any) => e.type === "message" && e.message.role === "user").map((e: any) => JSON.stringify(e.message.content));
-    assert.ok(!mainUserTexts.some((t) => t.includes("帮我算一下")), "子 Agent 的输入不应出现在主分支上：" + mainUserTexts.join(" | "));
-    // 子 lane 从根建：子 Agent 的模型上下文不含父会话历史（否则会带着悬空的 call_agent 工具调用）
-    const mainIds = new Set(mainEntries.map((e: any) => e.id));
-    assert.ok(subEntries.every((e: any) => !mainIds.has(e.id)), "子分支不应包含主分支的条目");
-    const subFirstUser = [...subEntries].reverse().find((e: any) => e.type === "message" && e.message.role === "user") as any;
-    assert.equal(subFirstUser?.parentId, null, "子分支的第一条用户消息是根条目");
-    assert.ok(!JSON.stringify(chat.bodies.find((b) => !b.tools?.some((t: any) => t.function?.name === "call_agent"))?.messages ?? []).includes("去问问子 Agent"), "子 Agent 的请求里不应有父会话的用户消息");
-    // 父运行的 subagent_started/finished 事件
-    assert.equal((await eventsOfRun(runId, "subagent_started")).length, 1);
-    assert.equal(JSON.parse((await eventsOfRun(runId, "subagent_finished"))[0].data).status, "completed");
-  } finally {
-    await chat.close();
-  }
-});
-
 test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并发槽位释放", async () => {
   const hang = await startHangingChatServer();
   const chat = await startDelegatingChatServer("挂住的子");
@@ -3610,36 +2331,6 @@ test("子 Agent 走 lane：父运行被停止时，子运行行落终态、并�
     assert.equal(totalRunCount(), 0, "槽位全部释放");
   } finally {
     await hang.close();
-    await chat.close();
-  }
-});
-
-test("会话详情读主分支并附 subRuns：主消息不含子 Agent 的对话，subRuns 里有子 Agent 的回复且 runId 归属正确", oldRuntimeOnly("收尾批 E3：旧运行时的子 lane 写法；durable 下已由恢复批 V3 重做：tests/durable-subagent.test.ts / durable-subagent-kill9.test.ts"), async () => {
-  const child = await makeAgent("demo");
-  await updateResource(ctx, child.id, "算术子 Agent", child.data);
-  const chat = await startDelegatingChatServer("算术子 Agent");
-  try {
-    const provider = await makeProvider(chat.base + "/v1");
-    const parent = await makeAgent(provider.id, { subAgentIds: [child.id], maxTurns: 4 });
-    const sessionId = await makeSession(parent.id, "detail-subruns");
-    const { runId } = await runWithHarness(ctx, parent.id, sessionId, "去问问子 Agent");
-    await whenRunSettles(runId);
-    const { readSessionDetail } = await import("../server/engine/session-read");
-    const detail = await readSessionDetail(ctx, sessionId);
-    assert.deepEqual(detail.runs.map((r: any) => r.id), [runId], "runs 只含顶层运行");
-    assert.ok(detail.messages.every((m: any) => !String(m.content).includes("帮我算一下")), "主消息不含子 Agent 的输入");
-    assert.ok(detail.messages.every((m: any) => m.runId === runId), "主消息全部归属顶层运行");
-    assert.equal(detail.subRuns.length, 1);
-    const sub = detail.subRuns[0];
-    assert.equal(sub.parentRunId, runId);
-    assert.equal(sub.parentToolCallId, "call_deleg_1");
-    assert.equal(sub.agentId, child.id);
-    assert.equal(sub.agentName, "算术子 Agent");
-    assert.equal(sub.status, "completed");
-    assert.ok(sub.messages.some((m: any) => m.role === "user" && m.content === "帮我算一下"));
-    assert.ok(sub.messages.some((m: any) => m.role === "assistant"));
-    assert.ok(sub.messages.every((m: any) => m.runId === sub.runId));
-  } finally {
     await chat.close();
   }
 });
@@ -4012,31 +2703,6 @@ test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", as
   assert.ok(Number(row.heartbeatAt) > 0);
 });
 
-test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「失联实例的运行」「别的实例持有会话所有权」"), async () => {
-  const { peekHarness } = await import("../server/engine/registry");
-  const provider = await makeProvider(chatFixtureBase + "/v1");
-  const agent = await makeAgent(provider.id);
-  const sessionId = await makeSession(agent.id, "evict-foreign");
-  const r1 = await runWithHarness(ctx, agent.id, sessionId, "第一次");
-  await waitForRunSettled(r1.runId);
-  const first = peekHarness(workspaceId, sessionId);
-  assert.ok(first, "第一次运行后实例应缓存");
-  // 模拟另一个实例在这个会话上跑过一次
-  // 时间顺序必须是 r1 < 别的实例的运行 < r2：createdAt 是毫秒精度，写当前时间后等几毫秒再发 r2
-  await insertRow("runs", { id: id("run"), workspaceId, sessionId, status: "completed", mode: "live", snapshot: "{}", createdAt: now(), finishedAt: now(), instanceId: "other-instance", heartbeatAt: now() });
-  await new Promise((r) => setTimeout(r, 5));
-  const r2 = await runWithHarness(ctx, agent.id, sessionId, "第二次");
-  const row = await waitForRunSettled(r2.runId);
-  assert.equal(row.status, "completed", JSON.stringify(row));
-  const second = peekHarness(workspaceId, sessionId);
-  assert.ok(second, "第二次运行后实例应缓存");
-  assert.notEqual(second!.harness, first!.harness, "别的实例跑过之后必须重建，不能复用旧实例");
-  // 没有别的实例介入时照常复用
-  const r3 = await runWithHarness(ctx, agent.id, sessionId, "第三次");
-  await waitForRunSettled(r3.runId);
-  assert.equal(peekHarness(workspaceId, sessionId)!.harness, second!.harness);
-});
-
 test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行仍 completed，并发出 run_notice 提示", async () => {
   Object.assign(process.env, { CF_SANDBOX_URL: "http://127.0.0.1:9/", CF_SANDBOX_TOKEN: "t" });
   try {
@@ -4121,26 +2787,6 @@ test("附件：超出数量 / 大小在发起前 400，不留 run 行", async ()
     /最多/,
   );
   assert.equal(await countRows("runs", { sessionId }), 0);
-});
-
-test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
-  const s = await crashedRetryScene("solo-retry");
-  try {
-    assert.equal(s.mcp.callCount(), 1, "搭场景：第一次调用已发出");
-    await updateResource(ctx, s.agent.id, s.agent.name, { ...(s.agent.data as AgentConfig), soloMode: true });
-    const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
-    const row = await waitForRunSettled(r.runId, 15000);
-    assert.equal(row.status, "completed", JSON.stringify(row));
-    assert.equal(s.mcp.callCount(), 1, "结果未知的调用不能被 Solo 自动重复执行");
-    const all = await actionsOfRun(r.runId);
-    const rejected = all.find((a: any) => a.status === "rejected") as any;
-    assert.ok(rejected, "应留下一条被拒绝的记录：" + JSON.stringify(all) + " 事件：" + JSON.stringify((await eventsOfRun(r.runId)).map((e: any) => e.type)));
-    assert.equal(rejected.decidedBy, "solo");
-    assert.match(String(rejected.reason), /结果未知/);
-  } finally {
-    await s.mcp.close();
-    await s.chat.close();
-  }
 });
 
 test("Solo：系统提示词带上 Solo 运行约定（不中途提问、自行假设、做完汇报）", async () => {

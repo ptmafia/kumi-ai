@@ -51,6 +51,7 @@ import type { HostedSession } from "./host.ts";
 import { conversationLane } from "./lanes.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { ReportCheckpoint, ReporterInput } from "./subagent-tasks.ts";
+import { subagentSpan } from "./telemetry.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[subagent] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -244,6 +245,8 @@ async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationI
     },
   );
   if (done.affected) emit(o.ctx, o.parentRunId, "subagent_finished", { agent: o.target.name, runId: childRunId, status: o.result.status });
+  // 运行追踪：子运行的根 span（挂在父运行那次 call_agent 的 span 下；收尾批 E2）
+  if (done.affected) subagentSpan({ workspaceId: o.ctx.workspaceId, childRunId, parentRunId: o.parentRunId, agent: o.target, status: o.result.status, error: o.result.error });
 }
 
 // ---------------------------------------------------------------- 前台：任务拥有的子会话

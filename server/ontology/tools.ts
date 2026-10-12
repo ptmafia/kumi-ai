@@ -8,7 +8,7 @@
 import { type KumiTool, type AgentToolResult, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
-import { getTelemetryContext } from "@earendil-works/pi-agent-core";
+import { childSpan } from "../engine/telemetry.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
@@ -786,7 +786,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     if (picked && picked.entry.id !== ownerId) noteOntologyUse(t, r, picked.entry.id, detail);
   };
   const span = <T>(context: ChordContext, attrs: Record<string, string | number>, fn: (s: { setAttributes(a: Record<string, string | number | boolean>): void }) => Promise<T>) =>
-    getTelemetryContext(context).startSpan({ name: "kumi.ontology.query", attributes: attrs }, fn as never) as Promise<T>;
+    childSpan(context, { name: "kumi.ontology.query", attributes: attrs }, fn);
 
   tools.push({
     name: "describe_ontology",

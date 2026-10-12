@@ -3,7 +3,7 @@
 // 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
 import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
-import { getTelemetryContext } from "@earendil-works/pi-agent-core";
+import { childSpan } from "../telemetry";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
 import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
 import { SHOW_CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
@@ -110,7 +110,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
       const spec = parsed.spec;
-      const { card, verification } = await getTelemetryContext(context).startSpan(
+      const { card, verification } = await childSpan(
+        context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
         async (span) => {
           const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);

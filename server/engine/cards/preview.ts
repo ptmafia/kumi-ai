@@ -2,7 +2,7 @@
 // 按集成动作最新的 preview 声明，用运行者的凭据跑 lookups（同一集成的读操作，各 5 秒，失败不阻塞、照常审计），
 // 把这次要提交的参数映射成组件字段与影响面。预览只由参数与读操作结果生成，与实际发出去的一致。
 import { type ChordContext } from "../agent-types.ts";
-import { getTelemetryContext } from "@earendil-works/pi-agent-core";
+import { childSpan } from "../telemetry";
 import { audit, resource, type Context } from "../../store";
 import { callIntegration } from "../../integrations/engine";
 import { lookupInput, previewCard, PREVIEW_LOOKUP_TIMEOUT_MS, resolvePreview, type LookupOutcome } from "../../../shared/cards/preview.ts";
@@ -24,14 +24,12 @@ async function buildPreview(
   const errors: string[] = [];
   for (const l of spec.lookups ?? []) {
     const run = () => runLookup(l.action, lookupInput(l.input, args) as Record<string, unknown>);
-    const tel = context ? getTelemetryContext(context) : null;
-    outcomes[l.id] = tel
-      ? await tel.startSpan({ name: span.name, attributes: { ...span.attributes, action: l.action } }, async (sp) => {
-          const o = await run();
-          sp.setAttributes({ ok: o.ok });
-          return o;
-        })
-      : await run();
+    // 运行追踪：挂在 Context 带的父 span（确认等待）下；不在运行里时照跑、不记
+    outcomes[l.id] = await childSpan(context, { name: span.name, attributes: { ...span.attributes, action: l.action } }, async (sp) => {
+      const o = await run();
+      sp.setAttributes({ ok: o.ok });
+      return o;
+    });
     if (!outcomes[l.id].ok) errors.push(`${l.id}: ${outcomes[l.id].error ?? ""}`.slice(0, 300));
   }
   const { data, impact, fields } = resolvePreview(spec, args, outcomes);

@@ -86,6 +86,7 @@ import {
   kumiSourcesExtension,
   kumiToolsExtension,
   noteSourcesTx,
+  type ApprovalDecision,
   type ApprovalPort,
   type TurnPrelude,
 } from "./extensions.ts";
@@ -95,6 +96,7 @@ export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
+import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -201,13 +203,16 @@ function approvalPort(sessionId: string): ApprovalPort {
       const runId = runIdFor(sessionId, req.conversationId);
       // 等人决定：本进程的唤醒（decideApproval 取走等待方）+ 轮询 actions 表（别的实例 / 重启前做的决定）；钩子被中止（Harness 关闭）时
       // 以中止结束、不落拒绝，重开后重跑钩子接着等同一张卡
-      const r = await handler(
-        { type: "before_tool", runId, lane: "main", toolCallId: req.call.id, toolName: req.call.name, args: req.call.arguments, actionId: req.actionId, abortSignal: (context as { abortSignal?: AbortSignal }).abortSignal } as never,
-        context as never,
-      );
-      const out = r as { block?: { reason: string }; args?: Record<string, unknown> } | undefined;
-      if (out?.block) return { approved: false, reason: out.block.reason };
-      return out?.args ? { approved: true, arguments: out.args as never } : { approved: true };
+      // 运行追踪：确认等待挂在这次工具调用的 span 下，确认卡查数挂在它下面（收尾批 E2）
+      return traceApproval(runId, req.call, context, async (traced): Promise<ApprovalDecision> => {
+        const r = await handler(
+          { type: "before_tool", runId, lane: "main", toolCallId: req.call.id, toolName: req.call.name, args: req.call.arguments, actionId: req.actionId, abortSignal: (context as { abortSignal?: AbortSignal }).abortSignal } as never,
+          traced as never,
+        );
+        const out = r as { block?: { reason: string }; args?: Record<string, unknown> } | undefined;
+        if (out?.block) return { approved: false, reason: out.block.reason };
+        return out?.args ? { approved: true, arguments: out.args as never } : { approved: true };
+      });
     },
   };
 }
@@ -334,6 +339,8 @@ function runExtension(sessionId: string): Extension {
 export function sessionExtensions(sessionId: string, promptExtensions: Extension[]): Extension[] {
   return [
     defineExtension({ name: KUMI_TOOLS, tools: [] }),
+    // 运行追踪：模型请求、工具任务号、压缩（只记、不改；排在审批之前，被拦下的调用也记到任务号；收尾批 E2）
+    kumiTelemetryExtension(sessionId),
     guardExtension(sessionId),
     kumiApprovalExtension(approvalPort(sessionId)),
     editNoteExtension(sessionId),
@@ -399,7 +406,10 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
       const task = taskId ? await host?.get(sessionId)?.harness.getTask(taskId, cc).catch(() => undefined) : undefined;
       if (task?.startedAt !== undefined) ev.data.startedAt = task.startedAt;
       if (task?.endedAt !== undefined) ev.data.endedAt = task.endedAt;
+      // 运行追踪：工具调用的 span（起止取任务记录，执行耗时取工具结果的 durationMs；收尾批 E2）
+      void toolSpan({ workspaceId, runId }, ev.data, sessionId, taskLookup).catch((e) => warn("记工具调用失败", e));
     }
+    if (ev.type === "context_compacted") void compactionSpan(sessionId, taskLookup).catch((e) => warn("记压缩失败", e));
     if (ev.type === "queue_updated") {
       lastInbox.set(runId, (ev.data.items as { entryId: string; kind: string; text: string }[]) ?? []);
       emitQueue(workspaceId, runId);
@@ -414,6 +424,9 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
 }
 
 let host: DurableHost | undefined;
+
+/** 任务记录（startedAt / endedAt、结果）：运行追踪按它写压缩的起止 */
+const taskLookup: TaskLookup = async (sessionId, taskId) => (await host?.get(sessionId)?.harness.getTask(taskId, cc)) as never;
 
 export function kumiHost(): DurableHost {
   if (host) return host;

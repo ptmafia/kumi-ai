@@ -16,6 +16,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { configure, defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
+import { toolSpanContext } from "../telemetry.ts";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
@@ -152,7 +153,8 @@ export function toDurableTool<TToolContext>(
             if (value !== undefined) await api.memo<JsonValue>(name, value, context);
           },
         },
-        context,
+        // 运行追踪：工具内部的子 span（卡片核对、本体查询…）挂在这次调用的 span 下（收尾批 E2）
+        toolSpanContext(context, tc, api.callId),
       )));
       return {
         content: result.content as any,

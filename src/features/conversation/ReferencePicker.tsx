@@ -6,6 +6,7 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { formatBytes } from "../../../shared/attachments";
+import { withLocalNames } from "@/features/assets/library";
 import { pickerPath, readRecentRefs, REFERENCE_FILTERS, visibleRefsPath, type ReferenceFilter, type ReferenceKind, type ReferenceRef } from "./references";
 
 import { ReferenceIcon, REFERENCE_KIND_LABEL } from "./ReferenceIcon";
@@ -275,7 +276,7 @@ export function ReferencePicker(p: {
         api<Page>(pickerPath({ q: query, filter: filter as Exclude<ReferenceFilter, "agent">, folderId: searching ? null : folderId }))
           .then((r) => {
             if (gen.current !== g) return;
-            setPage({ items: r.items, nextCursor: r.nextCursor });
+            setPage({ items: withLocalNames(r.items), nextCursor: r.nextCursor });
             setStatus("ready");
             setActive(0);
           })
@@ -299,7 +300,7 @@ export function ReferencePicker(p: {
         if (gen.current !== g) return;
         setPage((cur) => {
           const seen = new Set(cur.items.map((i) => i.id));
-          return { items: [...cur.items, ...r.items.filter((i) => !seen.has(i.id))], nextCursor: r.nextCursor };
+          return { items: [...cur.items, ...withLocalNames(r.items).filter((i) => !seen.has(i.id))], nextCursor: r.nextCursor };
         });
       })
       .catch(() => undefined)

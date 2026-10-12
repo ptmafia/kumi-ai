@@ -7,7 +7,7 @@ import { go } from "@/app/useRoute";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { LibraryItem } from "@/features/assets/library";
+import { withLocalNames, type LibraryItem } from "@/features/assets/library";
 import { AssetTypeIcon } from "@/features/assets/assetIcon";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -49,7 +49,7 @@ export function SharedHome({ name }: { name: string }) {
   const [error, setError] = useState("");
   useEffect(() => {
     api<{ items: LibraryItem[] }>("/assets?scope=shared&flat=1&limit=60")
-      .then((p) => setItems(sharedContent(p.items)))
+      .then((p) => setItems(sharedContent(withLocalNames(p.items))))
       .catch((e) => setError((e as Error).message));
   }, []);
   return (

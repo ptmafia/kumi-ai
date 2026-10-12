@@ -7,7 +7,8 @@
 import type { AgentConfig, AgentOntologyBinding, Resource } from "../../../shared/types";
 import type { ActionDef, Layer, OntologyAssetData } from "../../../shared/ontology/types";
 import { scopedName } from "../../../shared/ontology/names";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { LIMITS } from "./model";
 
 export type OntologyOption = { id: string; name: string; description: string; layer: Layer; slug: string; v: number };
@@ -24,7 +25,8 @@ export function ontologyOptions(resources: Resource[]): OntologyOption[] {
     .filter((r) => r.kind === "ontology")
     .map((r) => {
       const d = (r.data ?? {}) as SummaryData;
-      return { id: r.id, name: r.name, description: d.description ?? "", layer: d.layer === "core" ? "core" : "scenario", slug: d.slug ?? "", v: Number(d.v) || 0 } as OntologyOption;
+      // 公共本体的默认名按界面语言（走查 12 N13）
+      return { id: r.id, name: d.layer === "core" ? coreDisplayName(r.name, locale()) : r.name, description: d.description ?? "", layer: d.layer === "core" ? "core" : "scenario", slug: d.slug ?? "", v: Number(d.v) || 0 } as OntologyOption;
     })
     .sort((a, b) => (a.layer === b.layer ? a.name.localeCompare(b.name) : a.layer === "core" ? -1 : 1));
 }

@@ -62,6 +62,7 @@ import {
   type LibraryScope,
   trashWithoutConfirm,
   FOLDERABLE,
+  withLocalNames,
 } from "./library";
 import { AssetTypeIcon } from "./assetIcon";
 import { t } from "@/lib/i18n";
@@ -113,7 +114,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     const mine = ++seq.current;
     try {
       const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, sort }));
-      if (mine === seq.current) setListing({ status: "ready", items: r.items, ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" }, total: r.total ?? null });
+      if (mine === seq.current) setListing({ status: "ready", items: withLocalNames(r.items), ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" }, total: r.total ?? null });
     } catch (e) {
       if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
     }
@@ -128,7 +129,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
     try {
       const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, cursor, sort }));
       if (mine !== seq.current) return;
-      setListing((l) => (l.status === "ready" && l.nextCursor === cursor ? { ...l, items: appendPage(l.items, r.items), nextCursor: r.nextCursor, append: { status: "idle" } } : l));
+      setListing((l) => (l.status === "ready" && l.nextCursor === cursor ? { ...l, items: appendPage(l.items, withLocalNames(r.items)), nextCursor: r.nextCursor, append: { status: "idle" } } : l));
     } catch (e) {
       if (mine === seq.current) setAppend({ status: "error", message: (e as Error).message });
     }

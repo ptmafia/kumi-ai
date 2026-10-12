@@ -24,6 +24,8 @@ export function settingsSections(role: Role, isPlatformAdmin: boolean): Settings
 
 /** 工作空间设置的子页（spec §12.1）。 */
 export const SETTINGS_LABEL: Record<SettingsTab, string> = {
+  // 单一主助手（设计 §4.7）：页面在 S1-5 落地，非所有者是否可见也由 S1-5 定
+  assistant: t("Kumi 助手"),
   models: t("nav::模型连接"),
   members: t("成员"),
   billing: t("套餐与账单"),

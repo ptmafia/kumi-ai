@@ -3,17 +3,18 @@
  * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
  * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
  */
-export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations"] as const;
+/** agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签） */
+export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations", "agents"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
-// 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面）
-export const SETTINGS_TABS = ["models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
+// 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面；单一主助手效果图 10：Kumi 助手在最前）
+export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
 export type EvalTab = (typeof EVAL_TABS)[number];
 export type AppTab = (typeof APP_TABS)[number];
-/** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
-export const AGENT_TABS = ["basic", "capabilities", "advanced", "quality"] as const;
+/** Agent 编辑页的页签（与 src/features/agents/sections.ts 一致；scope「范围」是单一主助手批 3 的页签，先占位）：?tab= 打开这个页签；focus=model 再聚焦模型选择器 */
+export const AGENT_TABS = ["basic", "scope", "capabilities", "advanced", "quality"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 /** 本体公共本体页 / 场景页的页签（docs/superpowers/specs/2026-10-10-ontology-design.md §5.1） */
 export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metrics", "actions", "objects"] as const;

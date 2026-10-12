@@ -189,6 +189,8 @@ export type EvalRunRow = {
   createdAt: number;
   finishedAt: number | null;
   error: string | null;
+  /** 评估对象是 Kumi 时的配置版本（settings.assistant.version；迁移 1758000057000） */
+  targetVersion?: number | null;
 };
 /** Agent 的自动评估策略（每个 Agent 一行；不放进 Agent 配置，免得编辑器保存时覆盖） */
 /** defaultSetId：这个 Agent 的默认评估集（起草生成的用例写在这里，质量页签一键评估） */
@@ -347,7 +349,7 @@ export type OntoRuleRunRow = { id: string; workspaceId: string; ruleId: string; 
 export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; kind: string; key: string; term: string; count: number; users: string; detail: string; status: string; firstSeenAt: number; lastSeenAt: number; processedAt: number | null; proposal: string | null; changeIds: string | null };
 /** source：gap / user */
 export type OntoAliasRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; type: string; alias: string; aliasNorm: string; source: string; gapId: string | null; by: string; at: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null; /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild；迁移 1758000057000） */ build?: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number };
 /**
@@ -879,6 +881,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       createdAt: ms({ nullable: false }),
       finishedAt: ms({ nullable: true }),
       error: text({ nullable: true }),
+      /** 评估对象是 Kumi 时的配置版本（settings.assistant.version） */
+      targetVersion: int({ nullable: true }),
     },
     indices: [
       { name: "idx_eval_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
@@ -1425,6 +1429,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       approvalMode: key({ length: 16, nullable: true }),
       /** 最近一次顶层运行结束的时间：结束在某人的已读点之后 = 对他未读（session_reads） */
       lastFinishedAt: ms({ nullable: true }),
+      /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild）：NULL = 日常问答（单一主助手设计 §3.3） */
+      build: text({ nullable: true }),
     },
     indices: [
       { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },

@@ -18,6 +18,7 @@ export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5
 
 /** 设置项的同义词：用户会按「要做的事」搜（邀请同事、改密钥），不一定知道页面叫什么 */
 const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
+  assistant: () => t("search::Kumi 助手 团队说明 自定义指令 默认模型"),
   models: () => t("search::模型 服务商 OpenAI Anthropic 默认模型"),
   members: () => t("search::邀请 同事 角色 移除"),
   billing: () => t("search::套餐 升级 付款 发票 账单 积分 席位"),
@@ -35,6 +36,7 @@ const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string
   skills: () => t("search::技能包 SKILL.md 上传"),
   memory: () => t("search::记忆 记住"),
   integrations: () => t("search::集成 接入 Google Slack OAuth 授权"),
+  agents: () => t("search::Agent 专用 自动规则 应用"),
 };
 
 /** 能去的页面与设置项（设置只给这个角色看得到的那几页） */

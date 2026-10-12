@@ -28,6 +28,11 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "agent.publish": msg("audit::发布 Agent"),
   "agent.unpublish": msg("audit::把 Agent 改回草稿"),
   "agent.draft": msg("audit::起草 Agent"),
+  // 单一主助手（docs/superpowers/specs/2026-10-12-single-assistant-design.md §3.6）
+  "assistant.settings.update": msg("audit::修改 Kumi 助手设置"),
+  "build.start": msg("audit::开始搭建"),
+  "build.end": msg("audit::结束搭建"),
+  "agent.generate": msg("audit::自动生成 Agent"),
   "apikey.create": msg("audit::创建 API Key"),
   "apikey.revoke": msg("audit::吊销 API Key"),
   "mcp.authorize.start": msg("audit::发起 MCP 授权"),

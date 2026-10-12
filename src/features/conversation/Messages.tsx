@@ -15,6 +15,7 @@ import { formatDuration, formatFullTime, formatTime, formatTokens } from "@/lib/
 import { waitedText } from "./runActivity";
 import { runCreditsText } from "./stats";
 import { commitChunk, newChunkState, rehypeChunks } from "./chunkFade";
+import { fixCjkEmphasis, rehypeStripZwsp } from "./cjkEmphasis";
 import { cn } from "@/lib/utils";
 import { currentHash, inAppCodeHref, withBack } from "./inAppLink";
 import { t } from "@/lib/i18n";
@@ -302,6 +303,8 @@ const hostOf = (url: string) => {
 };
 
 const REMARK_PLUGINS = [remarkGfm];
+/** 中文全角标点挨着 ** 时的粗体（走查 12 N10）：渲染前插零宽空格，渲染后删掉 */
+const BASE_REHYPE = [rehypeStripZwsp];
 
 const markdownComponents: Components = {
   img: ({ node: _node, src, alt, ...rest }) => {
@@ -344,8 +347,8 @@ const markdownComponents: Components = {
 export function MarkdownBody({ markdown }: { markdown: string }) {
   return (
     <div className="prose-chat">
-      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={markdownComponents} urlTransform={urlTransform}>
-        {markdown}
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={BASE_REHYPE} components={markdownComponents} urlTransform={urlTransform}>
+        {fixCjkEmphasis(markdown)}
       </ReactMarkdown>
     </div>
   );
@@ -406,12 +409,13 @@ export const AssistantText = memo(function AssistantText({
     const id = setTimeout(() => setStalled(true), 1000);
     return () => clearTimeout(id);
   }, [markdown, streaming]);
-  const rehype = streaming ? [rehypeChunks(chunks.current)] : NO_PLUGINS;
+  // 零宽空格先删（中文粗体预处理插的，cjkEmphasis.ts），分块淡入再按删后的文字切
+  const rehype = streaming ? [rehypeStripZwsp, rehypeChunks(chunks.current)] : BASE_REHYPE;
   return (
     <div className="group @container/reply" data-streaming={streaming ? "" : undefined}>
       <div className="prose-chat">
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={rehype} components={markdownComponents} urlTransform={urlTransform}>
-          {markdown}
+          {fixCjkEmphasis(markdown)}
         </ReactMarkdown>
       </div>
       {/* 操作行常驻（60% 不透明度，悬停或聚焦时完全显示）：存到资产库是常用操作，不该藏起来（日文评审 #13）。
@@ -487,4 +491,3 @@ export const AssistantText = memo(function AssistantText({
   );
 });
 
-const NO_PLUGINS: never[] = [];

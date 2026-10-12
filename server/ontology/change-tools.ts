@@ -9,6 +9,7 @@
  * - propose_ontology_changes（绑定了本体的普通 Agent）：与 save_ontology 同一种变更集与确认卡；运行者是编辑者以上才编译；评估运行里拒绝。
  * 全部按运行者本人的权限（去掉 trusted）。
  */
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { markChangesCardShown } from "../engine/cards/show-card.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
@@ -403,7 +404,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
   });
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
-    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(t));
     if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
   };
   return [
@@ -499,7 +500,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
 export async function compileOntologyProposeTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   if (tc.ontologyEval || !tc.ontology) return [];
   if (tc.ctx.role !== "owner" && tc.ctx.role !== "editor") return [];
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (isBuilder(cfg) || !cfg.ontology?.ids?.length) return [];
   const name = "propose_ontology_changes";
   tc.labels.set(name, ONTOLOGY_CHANGE_LABELS.propose_ontology_changes);
@@ -507,7 +508,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
   kit.markIdempotent(tc, name, false);
   (tc.previews ??= new Map()).set(name, async (args: unknown) => {
     const a = (args ?? {}) as ChangeSetArgs;
-    const now = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(tc));
     const target = await targetOf(tc, now, a.target);
     if (typeof target !== "string") throw new CallRefused(target.refusal);
     return changesPreview(tc, { ...a, target }, "agent");
@@ -527,7 +528,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
       async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);
         if (await isEvalSession(t)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
-        const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+        const now = (await agentCfgOf(t));
         const target = await targetOf(t, now, p.target);
         // i18n-ignore：给模型看的工具错误
         if (typeof target !== "string") throw new Error(agentRefusal(target.refusal));

@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { isKumi, resolveKumiConfig } from "./kumi.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
 import {
@@ -556,8 +557,16 @@ export async function runWithHarness(
   // 运行者要能看到这个 Agent（资产权限）；之后按 Agent 的配置加载它引用的技能、工具、模型连接、子 Agent、记忆，
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const loadedAgent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
+  // 主助手 Kumi（单一主助手设计 §3.1）：按发起人的权限算出这次运行的有效配置，作为 agent.data 传下去（runs.snapshot 存的就是它）。
+  // API Key 默认不含 Kumi：要在 Key 的 Agent 范围里显式勾选（设计 §3.6）；Kumi 会话不能是 Solo（写操作每次确认）
+  let resolved = loadedAgent;
+  if (!mentioned && isKumi(loadedAgent)) {
+    if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
+    if ((session as { approvalMode?: string | null }).approvalMode === "solo") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
+    resolved = { ...loadedAgent, data: await resolveKumiConfig(ctx, loadedAgent) };
+  }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
-  const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(loadedAgent) : loadedAgent;
+  const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
   /** 发送人本人的权限（临时技能是否看得到、审计记谁） */
   const senderCtx = ctx;
   ctx = { ...ctx, trusted: true };
@@ -827,6 +836,8 @@ async function driveKumiRun(
     mcpConnections: [],
     // 本体工具匹配触发词用（P1 E3）：这次运行的用户输入，去掉 @ 点名块，截到 2,000 字
     userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
+    // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
+    ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
   };
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();

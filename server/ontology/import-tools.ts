@@ -6,6 +6,7 @@
 //   个人信息的同意书；对应关系可以在卡片上改（修改后执行，执行时重新校验）。含个人信息时必须由人确认（tc.forced）。
 //   运行者是工作空间所有者：确认即同意保存（写同意记录）；不是所有者：挂起、通知所有者，所有者同意后自动导入。
 // - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的团队维护类型。
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
@@ -223,7 +224,7 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
 
 /** 编译导入工具（绑定了本体、或开了本体构建的 Agent；运行者没有能导入的类型时不编译） */
 export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!tc.ontology && !isBuilder(cfg)) return [];
   const types = await importableTypes(tc, cfg);
   // 构建助手没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
@@ -241,7 +242,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   /** 每次执行：中断 / 成员资格；Agent 还绑定着本体或开着本体构建；类型还能导入 */
   const still = async (t: ToolContext, context: ChordContext, type?: string) => {
     await kit.check(t, context);
-    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(t));
     if (!(now.ontology?.ids?.length) && !isBuilder(now)) fail(403, "这个 Agent 已经不再绑定本体，请重新运行");
     const list = await importableTypes(t, now);
     if (type && !list.some((x) => x.name === type) && isBuilder(now)) await explainUnpublished(t, type);

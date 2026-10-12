@@ -1,5 +1,5 @@
 import type { Resource } from "../../../shared/types";
-import { builderAgentIdsOf, type BuilderSettings } from "../../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf, type BuilderSettings } from "../../../shared/builder-agents.ts";
 import { readStorage, writeStorage } from "@/lib/storage";
 
 const key = (ws: string) => `kumi-last-agent:${ws}`;
@@ -31,5 +31,5 @@ export function pickAgent(
   );
 }
 
-/** 内置构建助手（应用 / 集成 / 本体）的 Agent id（工作空间设置里记着；同一份名单见 shared/builder-agents.ts） */
-export const builderAgentIds = (settings: BuilderSettings): string[] => builderAgentIdsOf(settings);
+/** 不当普通 Agent 的 Agent id：内置构建助手（应用 / 集成 / 本体）+ 主助手 Kumi（工作空间设置里记着；同一份名单见 shared/builder-agents.ts hiddenAgentIdsOf） */
+export const builderAgentIds = (settings: BuilderSettings & { assistant?: { agentId?: unknown } | null }): string[] => hiddenAgentIdsOf(settings);

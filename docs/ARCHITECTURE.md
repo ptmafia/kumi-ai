@@ -150,6 +150,19 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 技能目录用 agentskills.io 的 `<available_skills>` 格式注入系统提示词（框架文字是 Kumi 自己的、按用户语言换，不用 harness `formatSkillsForSystemPrompt` 的英文框架——见 CARDS.md「回复语言」）；每次请求系统提示词最前面是用户语言写的「回复语言」规则与今天的日期（服务器时钟 + 浏览器 `x-time-zone` 时区，`server/engine/language-reminder.ts`）。技能与提示词模板作为 harness `resources` 随每次运行刷新；`POST /sessions/:id/runs` 可以直接调用技能（`skill`）或模板（`template`），输入框里用 `/名字 参数` 触发。
 
+## Kumi 主助手
+
+[设计](superpowers/specs/2026-10-12-single-assistant-design.md)。每个工作空间自带一个主助手 Kumi：首页、新会话直接和它说话。数据层上它是一行**系统 Agent**（资产 kind 仍是 `agent`，`AgentConfig.system = "kumi"`），所以会话、运行、评估、计量、点名、审计照旧以 `agentId` 为键，不另造模型。
+
+- **哪一行**：id 记在工作空间设置的 `assistant` 键（`{ agentId, teamNote, providerId?, model?, disabled: { skills, mcps, integrations }, version }`，读取用 `shared/assistant.ts` `assistantSettingsOf`）。新工作空间在 `server/seed.ts` `createWorkspace` 里建（不再建示例 Agent，示例技能与工具保留）；服务启动时 `ensureKumiAgents()`（`server/engine/kumi-migrate.ts`，幂等）给缺的工作空间补建；bootstrap 与 `POST /sessions` 也会兜底补建（`kumiAgentId`）。建法照构建助手：锁工作空间行，并发只建一个；行由系统身份建、归工作空间所有者，全体成员可查看、可用（visibility `view`）。
+- **行上存什么**：只存不随用户变化的部分——名字「Kumi」、头像、产品指令 `KUMI_PROMPT`、默认模型、运行上限、`status: ready`、`sandboxConfirm: true`（默认确认方式「每次确认」）。技能、集成、本体等列表在行上是空的。
+- **保护**：`server/assets/repo.ts` `assertNotPlatformManaged` 按资产摘要里的 `system` 拦下删除、改配置、改名、移动、分享（与「Kumi 模型」连接同一处），发布 / 下线、回滚走的 `updateAsset` 同样被拦；`onPurge("agent")` 兜底。系统维护（`ctx.system`）不受限。`agentSchema` 会丢掉请求里的 `system`，用户建的 Agent 冒充不了它；Kumi 不能当子 Agent（400），不能被 @ 点名（与构建助手同一份名单 `shared/builder-agents.ts` `hiddenAgentIdsOf`：构建助手 + Kumi；Agent 列表、@ 的 Agent 组、子 Agent 勾选、起草能力目录、「绑定到 Agent」选项都按它排除）。
+- **有效配置**：`runWithHarness` 加载 Agent 之后、`driveKumiRun` 之前，`resolveKumiConfig(发起人 ctx, 行)`（`server/engine/kumi.ts`）按**发起人本人**的权限（去掉 `trusted`）算出这次运行的配置：看得到的技能（内置技能除外）、启用的工具、选了工具的 MCP、已发布的系统集成，减去设置里关掉的；`ontology.ids` = 看得到的已发布本体，`actions` = 其中发起人能编辑的本体里的全部动作（成员、查看者为空；执行时照常确认）；模型取设置里选的 → 工作空间默认模型 → 行上的；`prompt` = 产品指令 + 「## 团队说明」一节。固定：记忆读写、交互卡片、读取工作空间资产、保存到资产库开，Solo 关、`autoApprove = []`、没有子 Agent、构建开关全关，沙箱跟平台执行服务。结果作为这次运行的 `agent.data`（也是 `runs.snapshot`、运行注册表里的 agent——系统提示词回调、资产提示钩子读的就是它），并放进 `ToolContext.effectiveCfg`。
+- **复核点**：工具的编译期门控与执行时复核一律读 `agentCfgOf(tc)`（`server/engine/agent-cfg.ts`，`server/engine/tools.ts` 再导出）：有 `effectiveCfg` 用它，否则照旧每次重读 Agent 行（运行期间撤销即生效）。`compileTools` 的 `memoryCfg`、技能 / 记忆 / 子 Agent 复核、集成与 MCP 每次调用的复核、工作空间资产的 `accessNow()`、本体各类工具的开关复核都改成了它。个人记忆不需要额外配置：有效配置 `memoryEnabled / memoryWrite` 恒为真，`personalMemoryPrompt` 照旧拼在 `buildSystemPrompt` 之后，`runEligibility` 按会话类型与所有者判断。
+- **写操作每次确认**：Kumi 会话的 `approvalMode` 只能是 `ask` / `sandbox`（不传 = 跟随行上的设置 = `ask`），发起会话的人自己就能在两者之间切换（不需要能编辑 Agent）；`solo` 在新建、修改、起跑时都拒绝（400）。
+- **API Key**：Agent 范围为空的 Key 默认不含 Kumi，要在范围里显式勾选它，否则对 Kumi 起运行 403。
+- **before_run 钩子顺序**：资产提示 → 参考聊天记录 →（本体意图提示，S1-2）→ 界面状态；前两种由 `createAssetHintsTransform` 挪到用户消息前面，请求里也是这个先后。
+
 ## 会话里 @ 点名 Agent
 
 [设计](superpowers/specs/2026-10-08-at-agent-design.md)。被 @ 的 Agent（下称 Y）回答这一条：它在会话的 **main lane** 上以自己的配置跑一次**顶层运行**，读得到整段会话（超过阈值时是 compaction 摘要 + 近期原文），回答直接进主转录；下一条没 @ 的消息仍由主 Agent（X，`sessions.agentId`）回答，看得到 Y 的回答。会话归属、页头、会话列表都不变。没有第二套机制，全是 harness 每次运行本来就做的「按 runId 解析 + lane 配置对齐」：

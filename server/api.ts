@@ -5,7 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { builderAgentIdsOf } from "../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../shared/builder-agents.ts";
+import { assistantSettingsOf, isKumiApprovalMode, isKumiConfig } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -695,12 +696,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const { listSessions, activeSessions, agentRunCounts, agentLastUsedAt, unreadSessionCount } = await import("./engine/session-list");
       // 侧栏「最近」：真实会话 + 自动规则建的会话（带「自动规则」标记，本体 P1 N7）
       const recent = await listSessions(ctx, { kinds: ["conversation", "automation"], archived: false }, { limit: 30, withTotal: false });
+      // 主助手 Kumi（单一主助手设计 §3.1）：没有就补建（启动时 ensureKumiAgents 已补过，这里兜住之后新建的工作空间）
+      const { kumiAgentId } = await import("./engine/kumi.ts");
+      const kumiId = await kumiAgentId(ctx, requestLocale(req)).catch((e) => {
+        console.warn("[bootstrap] 补建 Kumi 失败：" + (e instanceof Error ? e.message : String(e)));
+        return null;
+      });
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
-      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手不推荐
-      const builders = new Set(builderAgentIdsOf(settings));
+      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手与 Kumi 不推荐
+      const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
       return send(res, {
         user,
@@ -709,6 +716,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources,
         // 默认推荐、首页选择器的「团队常用」「最近用过」（只数 kind = conversation 的会话）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
+        ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
         recentSessions: recent.items,
         activeSessions: await activeSessions(ctx),
         agentRuns7d: await agentRunCounts(ctx, 7),
@@ -1346,7 +1354,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         requireRun(ctx);
         const b = parse(
           z.object({
-            agentId: z.string(),
+            // 不传 = 主助手 Kumi（单一主助手设计 §7）
+            agentId: z.string().optional(),
             name: z.string().max(120).optional(),
             // 会话类型：只有真实会话与调试会话能从这里建（评估、应用、外部调用由各自的流程建）
             kind: z.enum(["conversation", "debug"]).optional(),
@@ -1357,21 +1366,25 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           }),
           await json(req, 5000),
         );
-        requireAgentScope(ctx, b.agentId);
+        const agentId = b.agentId ?? (await (await import("./engine/kumi.ts")).kumiAgentId(ctx, requestLocale(req)));
+        requireAgentScope(ctx, agentId);
         // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
-        const agent = await resource(ctx, b.agentId, "agent");
+        const agent = await resource(ctx, agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
-        if (b.approvalMode) await requireAgentEditable(ctx, b.agentId);
+        // Kumi 的写操作每次确认（设计 §3.1）：确认方式只能是「每次确认」或「沙箱内自动」，谁发起谁选；不能全自动
+        if (isKumiConfig(agent.data)) {
+          if (b.approvalMode && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
+        } else if (b.approvalMode) await requireAgentEditable(ctx, agentId);
         // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
         if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
-        const created = await createSession(ctx, b.agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
+        const created = await createSession(ctx, agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
         if (b.attachments?.length)
           await claimHomeUploads(ctx, created.id, b.attachments).catch(async (e) => {
             // 认领失败（并发移除、磁盘错误）：删掉刚建的会话，不留空会话；首页那份附件还在
             await purgeAsset(ctx, created.id).catch(() => {});
             throw e;
           });
-        if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId: b.agentId });
+        if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
@@ -1535,7 +1548,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
         if (b.approvalMode !== undefined && b.approvalMode !== (s.approvalMode ?? null)) {
-          await requireAgentEditable(ctx, s.agentId);
+          // Kumi 会话：发起会话的人能在「每次确认 / 沙箱内自动」之间切换，不能全自动（设计 §3.1）
+          const kumiSession = isKumiConfig((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data);
+          if (kumiSession) {
+            if (b.approvalMode !== null && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
+          } else await requireAgentEditable(ctx, s.agentId);
           await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { approvalMode: b.approvalMode });
           await audit(ctx, "session.approvalMode", s.id, { from: s.approvalMode ?? null, to: b.approvalMode, agentId: s.agentId });
         }

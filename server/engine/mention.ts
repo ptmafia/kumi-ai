@@ -10,7 +10,7 @@ import { Runs, Workspaces, type SessionRow } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { compactionSettingsFor, modelFor } from "../runtime";
 import { sessionKind } from "../../shared/session-kind";
-import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { CompactionSettings } from "@earendil-works/pi-agent-core";
 
@@ -20,7 +20,8 @@ const DEMO_CONTEXT_WINDOW = 128000;
 /** 工作空间的构建助手（应用 / 集成 / 本体构建助手）：不能被点名 */
 export async function builderAgentIds(workspaceId: string): Promise<Set<string>> {
   const w = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  return new Set(builderAgentIdsOf(w?.settings));
+  // 构建助手与主助手 Kumi 都不能被点名（Kumi 是会话的主 Agent，不是被点名的那一个）
+  return new Set(hiddenAgentIdsOf(w?.settings));
 }
 
 /**

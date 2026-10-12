@@ -301,7 +301,8 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
         sessionId: str(data?.sessionId),
       };
     case "agent":
-      return { color: str(data?.color), status: str(data?.status), providerId: str(data?.providerId), model: str(data?.model) };
+      // system：主助手 Kumi 的系统 Agent 行（单一主助手设计 §3.1）；保护判断只读摘要（server/assets/repo.ts assertNotPlatformManaged）
+      return { color: str(data?.color), status: str(data?.status), providerId: str(data?.providerId), model: str(data?.model), ...(data?.system === "kumi" ? { system: "kumi" } : {}) };
     case "skill":
       return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: data?.frontmatter?.metadata?.builtin === "true" };
     case "tool":

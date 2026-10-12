@@ -10,5 +10,9 @@ const dict: Record<string, string> = {
   "audit::开始搭建": "作成を開始",
   "audit::结束搭建": "作成を終了",
   "audit::自动生成 Agent": "エージェントを自動生成",
+  "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整": "Kumi はワークスペースに標準で備わっています。「ワークスペース設定 → Kumi アシスタント」で調整してください",
+  "这个 API Key 没有勾选 Kumi": "この API キーでは Kumi が選択されていません",
+  "Kumi 的写操作每次都要确认，不能用全自动": "Kumi は変更の前に毎回確認するため、全自動にはできません",
+  "Kumi 不能当子 Agent": "Kumi はサブエージェントにできません",
 };
 export default dict;

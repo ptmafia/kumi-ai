@@ -44,7 +44,7 @@ import {
   type Session,
 } from "@earendil-works/pi-agent-core";
 import { createLocalFileSystem } from "./filesystem";
-import { dataDir, id, now, ownSession, resource, transaction, type Context } from "../store";
+import { dataDir, fail, id, now, ownSession, resource, transaction, type Context } from "../store";
 import type { SessionKind } from "../../shared/session-kind.ts";
 // 本文件已有局部变量 repo（JsonlSessionRepo），ORM 的 repo() 换个名字避免遮蔽
 import { repo as dbRepo, tx, isUniqueViolation } from "../db/data-source.ts";
@@ -459,6 +459,8 @@ export async function deleteSessionStorage(
 export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind; approvalMode?: string | null } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
+  // 主助手 Kumi 的会话不能全自动（单一主助手设计 §3.1：写操作每次确认）
+  if (o.approvalMode === "solo" && (a.data as { system?: unknown } | undefined)?.system === "kumi") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
   const kind: SessionKind = o.kind ?? (o.appRef ? "app" : "conversation");
   const createdBy = o.appUserId ?? ctx.userId ?? null;
   await transaction(async () => {

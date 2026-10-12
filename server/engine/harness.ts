@@ -595,13 +595,15 @@ export async function createHarness(
   harness.hooks.on("before_payload", createPayloadHook());
   // 收尾轮：不让调工具、输出上限收紧（排在生成参数之后，覆盖它写的 max_tokens）
   harness.hooks.on("before_payload", createLoopGuardPayload());
-  // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
-  harness.hooks.on("before_run", createUiContextBeforeRun());
-  // 参考聊天记录（server/memory/inject.ts）：新会话第一条消息、或话题明显变了时，把往期对话里最相关的摘要作为隐藏消息附上
-  harness.hooks.on("before_run", createChatHistoryBeforeRun());
-  harness.hooks.on("transform_context", createUiContextTransform());
+  // before_run 的顺序（单一主助手计划 §0.3-3）：资产提示 → 参考聊天记录 → 本体意图提示（S1-2）→ 界面状态；语言提醒在 transform_context。
+  // 前两种由 createAssetHintsTransform 挪到用户消息前面（请求里也是这个先后），界面状态留在用户消息后面
   // 按意图提示（server/engine/workspace-assets.ts）：用户消息进来时按名称、描述找可能相关的资产，作为隐藏消息写在用户消息后面
   harness.hooks.on("before_run", createAssetHintsBeforeRun());
+  // 参考聊天记录（server/memory/inject.ts）：新会话第一条消息、或话题明显变了时，把往期对话里最相关的摘要作为隐藏消息附上
+  harness.hooks.on("before_run", createChatHistoryBeforeRun());
+  // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
+  harness.hooks.on("before_run", createUiContextBeforeRun());
+  harness.hooks.on("transform_context", createUiContextTransform());
   // 提醒收尾 / 收尾轮的说明追加在上下文最后（排在其它追加之后，离模型的下一句最近）
   harness.hooks.on("transform_context", createLoopGuardTransform());
   harness.events.on("turn_end", createTurnGuard());

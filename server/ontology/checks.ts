@@ -7,6 +7,7 @@
  *   run_ontology_checks（免确认、只读）；save_benchmark_questions（免确认：只写这个本体的基准问题评估集，整份替换）。
  *   全部按运行者本人的权限（不用运行内部的 trusted）。M2-4 的构建工具段落好之后可以把注册挪过去。
  */
+import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { fail, resource, type Context } from "../store";
@@ -195,7 +196,7 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
 /** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
 export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
-  const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+  const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_CHECK_TOOLS) tc.labels.set(name, ONTOLOGY_CHECK_LABELS[name]);
   tc.approvalPolicy.set("run_ontology_checks", () => false);
@@ -218,7 +219,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
   kit.markReadOnly(tc, "run_ontology_checks", "remote");
   const still = async (t: ToolContext, context: Parameters<OntologyToolKit["check"]>[1]) => {
     await kit.check(t, context);
-    const now = (await resource(t.ctx, t.agentId, "agent")).data as AgentConfig;
+    const now = (await agentCfgOf(t));
     if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
   };
   const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";

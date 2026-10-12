@@ -4,9 +4,8 @@
 // suspended、不收尾），再调启动接管 settleInterruptedRunsAtStartup()（server/index.ts 启动时调的同一个函数）。真正的 kill -9
 // 见 tests/durable-kill9.test.ts（子进程）。
 //
-// 这里同时是 tests/engine-wiring.test.ts 里只验证旧运行时的「恢复批 V1」用例（oldRuntimeOnly）在 durable 轨道下的改写：
+// 这里同时是 tests/engine-wiring.test.ts 里原「恢复批 V1」旧运行时用例（收尾批 E3 已删）在 durable 下的改写：
 // 每条用例名后面的括号写明对应的旧用例。
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after, afterEach } from "node:test";
@@ -365,6 +364,88 @@ test("接不上的运行（发起人已不是成员）：落 interrupted、会�
     const next = await runWithHarness(other.ctx, s.agentId, s.sessionId, "新消息");
     assert.equal((await settled(next.runId)).status, "completed");
     assert.equal(s.tool.calls(), 0);
+  } finally {
+    await s.close();
+  }
+});
+
+test("同一次启动接管里有一个会话接不上：不挡别的会话，接得上的照常跑完，接不上的落 interrupted（旧：限制 A(d) 坏会话不挡启动）", async () => {
+  const gone = await seedWorkspace({ workspaceId: "ws_durable_recovery_gone2", userId: "u_recovery_gone2" });
+  let hang = true;
+  const reply = (r: ChatRequest): ChatReply => (hang ? { type: "hang" } : { type: "text", text: "续跑完成" });
+  const good = await scenario("boot-good", { approval: false, reply });
+  const badChat = await startScriptedChat(reply);
+  const badTool = await startCountingTool();
+  const bad = await seedCrashScenario(gone.ctx, { chatBase: badChat.base, toolUrl: badTool.url, approval: false, label: "boot-bad" });
+  try {
+    const g = await runWithHarness(ctx, good.agentId, good.sessionId, "你好");
+    const b = await runWithHarness(gone.ctx, bad.agentId, bad.sessionId, "你好");
+    await good.chat.waitFor(1);
+    await badChat.waitFor(1);
+    hang = false;
+    await suspendDurableHost();
+    await whenRunSettles(g.runId);
+    await whenRunSettles(b.runId);
+    await deleteRows("memberships", { workspaceId: gone.workspaceId, userId: gone.userId });
+    const r = await settleInterruptedRunsAtStartup({ budgetMs: 5000 });
+    assert.equal(r.resumed, 1, "接得上的那个照常接上：" + JSON.stringify(r));
+    assert.equal((await settled(g.runId)).status, "completed");
+    assert.equal((await findRow("runs", { id: b.runId })).status, "interrupted", "接不上的落 interrupted，不挂着");
+    assert.equal((await findRow("sessions", { id: bad.sessionId })).activeRun, null, "接不上的会话锁也释放");
+  } finally {
+    await good.close();
+    await badChat.close();
+    await badTool.close();
+  }
+});
+
+test("只读工具（HTTP GET）执行中服务重启：重启后安全地再取一次，不问人、不记中断（旧：限制 A-2(c) 只读工具不触发守卫）", async () => {
+  const s = await scenario("mid-readonly", { approval: false, reply: (r) => (toolResultText(r) ? { type: "text", text: "查到了" } : { type: "tool" }) });
+  try {
+    const { resource, updateResource } = await import("../server/store.ts");
+    const tool = await resource(ctx, s.toolId, "tool");
+    await updateResource(ctx, tool.id, tool.name, { ...(tool.data as object), method: "GET" } as never);
+    s.tool.setHang(true);
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "查一下");
+    await s.tool.waitFor(1);
+    s.tool.setHang(false);
+    await restart(runId);
+    const row = await settled(runId);
+    assert.equal(row.status, "completed", row.error ?? "");
+    assert.equal(s.tool.calls(), 2, "只读工具重启后重跑");
+    assert.equal((await findRows("actions", { runId })).filter((a: any) => a.status === "awaiting_approval" || a.status === "rejected").length, 0, "不问人");
+    assert.equal((await findRows("interrupted_effects", { sessionId: s.sessionId })).length, 0, "只读调用不记中断");
+    assert.equal(s.chat.requests.at(-1)!.lastRole, "tool");
+    assert.doesNotMatch(s.chat.requests.at(-1)!.lastText, /interrupted/, "模型拿到的是真实结果");
+  } finally {
+    await s.close();
+  }
+});
+
+test("工具执行中用户插话、随后服务重启：插话不丢，接着跑之后模型读到它（旧：限制 A(f) 排队未送达的插话）", async () => {
+  const s = await scenario("steer-restart", {
+    approval: false,
+    reply: (r) => {
+      if (r.lastRole === "user" && r.lastText.includes("顺便")) return { type: "text", text: "收到补充" };
+      if (r.lastRole === "tool") return { type: "text", text: "订单已记录" };
+      return { type: "tool" };
+    },
+  });
+  try {
+    s.tool.setHang(true);
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "帮我记一单");
+    await s.tool.waitFor(1);
+    const q = await steerKumiRun(ctx, runId, "顺便查一下昨天的数据", "followUp");
+    assert.equal(q.ok, true);
+    await waitRow("events", { runId, type: "queue_updated" }, (e) => JSON.parse(e.data).items?.some((i: any) => i.text === "顺便查一下昨天的数据"));
+    s.tool.setHang(false);
+    await restart(runId);
+    const row = await settled(runId);
+    assert.equal(row.status, "completed", row.error ?? "");
+    assert.ok(s.chat.requests.some((r) => r.lastRole === "user" && r.lastText.includes("顺便查一下昨天的数据")), "重启后模型读到了排队的插话");
+    const transcript = await readDurableTranscript(ctx.workspaceId, s.sessionId);
+    assert.ok(transcript.some((m) => m.role === "user" && m.text.includes("顺便查一下昨天的数据")), "插话进了会话记录");
+    assert.equal(s.tool.calls(), 1, "非幂等工具不重跑");
   } finally {
     await s.close();
   }

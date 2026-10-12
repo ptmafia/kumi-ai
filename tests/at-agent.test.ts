@@ -3,12 +3,11 @@
  * X 走 OpenAI 兼容协议（带工具）、Y 走 Anthropic 协议（一个工具都没有、上下文窗口小），记录每次请求体。
  *   - @Y：系统提示词、工具、模型都是 Y 的，读得到前面 X 的问答；回答进主分支、runs.agentId = Y；事件、审计、span；
  *   - 下一条不 @：回到 X，看得到 Y 的回答与点名块，系统提示词有「会话里的其他 Agent」一节；
- *   - harness：第一次 @Y 重建一次，之后交替不重建；compaction 阈值取最小窗口；
+ *   - 会话宿主：X / Y 交替始终是同一个会话 Harness（不重建）；compaction 阈值取最小窗口；
  *   - 权限与校验；确认方式；记忆；统计口径；重新生成 / 编辑重发；nextRun 接力归主 Agent；外部调用 C2 不变。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
-import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, eventsOfRun, findRows, findRow, updateRows, stopInflightRuns } from "./helpers/db.ts";
@@ -18,8 +17,7 @@ await setupTestDb("at-agent");
 const model = await startScriptedModel();
 const app = await startApp();
 const { harnessRuns, abortRunCascade } = await import("../server/engine/concurrency");
-const { peekHarness } = await import("../server/engine/registry");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { kumiHost } = await import("../server/engine/durable/kumi-run");
 const { compactionForRun } = await import("../server/engine/mention");
 const { caseFromMessages } = await import("../server/evals/records");
 after(async () => {
@@ -150,23 +148,24 @@ test("被点名的 Agent 一个工具都没有：历史里有工具调用时补�
   assert.deepEqual(body.tool_choice, { type: "none" });
 });
 
-test("harness：第一次 @Y 重建一次，之后 X / Y 交替不重建；compaction 设置按最小窗口", oldRuntimeOnly("收尾批 E3"), async () => {
+test("会话宿主：X / Y 交替始终是同一个会话 Harness，不重建；compaction 设置按最小窗口", async () => {
   xScript = () => ({ text: "X 答" });
   yScript = () => ({ text: "Y 答" });
   const sid = await newSession();
   await ask(sid, { input: "一" });
-  const h1 = peekHarness(app.workspace, sid)!.harness;
+  const h = kumiHost().get(sid);
+  assert.ok(h, "运行后会话开着");
   await ask(sid, { input: "二", agentId: Y.id });
-  const h2 = peekHarness(app.workspace, sid)!.harness;
-  assert.notEqual(h1, h2, "第一次 @Y：模型目录要加 Y 的模型，重建一次");
+  assert.equal(kumiHost().get(sid), h, "@Y 不重建：模型目录是工作空间级的，Y 的模型已在里面");
   await ask(sid, { input: "三" });
   await ask(sid, { input: "四", agentId: Y.id });
   await ask(sid, { input: "五" });
-  assert.equal(peekHarness(app.workspace, sid)!.harness, h2, "之后交替不重建");
+  assert.equal(kumiHost().get(sid), h, "之后交替也不重建");
   // X 的运行（16000 窗口）也按 Y（4096 窗口、1000 输出上限）的阈值压缩：参与者里最小的
-  const settings = await h2.getCompactionSettings(BACKGROUND_CONTEXT);
-  assert.deepEqual(settings, compactionForRun(16000, { window: 4096, maxTokens: 1000 }));
-  assert.equal(16000 - settings.reserveTokens, 4096 - 2048, "阈值 = 最小窗口 − 按它算的预留");
+  const want = compactionForRun(16000, { window: 4096, maxTokens: 1000 });
+  const got = h!.settings.current.compaction!;
+  assert.deepEqual({ enabled: got.enabled, reserveTokens: got.reserveTokens, keepRecentTokens: got.keepRecentTokens }, want);
+  assert.equal(16000 - got.reserveTokens!, 4096 - 2048, "阈值 = 最小窗口 − 按它算的预留");
 });
 
 test("compaction：长历史交给小窗口的 Y 时先压缩，Y 的请求里是摘要而不是原文", async () => {

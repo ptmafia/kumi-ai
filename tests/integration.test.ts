@@ -1,4 +1,3 @@
-import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -1827,74 +1826,42 @@ test("OAuth 凭证不会被资源更新覆盖，切换认证方式才清空", as
 });
 
 /**
- * 迁移回归：删会话必须连带删掉 jsonl 正文。
+ * 删会话必须连带删掉会话正文（durable 存储：session_meta / session_commits）。
  *
- * 迁移前 `messages.sessionId REFERENCES sessions(id) ON DELETE CASCADE` 让 SQLite
- * 自动清掉正文；迁移到 `data/sessions/<ws>/<sid>.jsonl` 之后这条级联失效，而删除
- * 端点没有补上文件删除，用户删掉的会话正文会永久留在磁盘上。
- *
- * 这条测试必须走真实的 HTTP DELETE 端点，不能只测 deleteSessionStorage 本身——
+ * 这条测试必须走真实的 HTTP DELETE 端点，不能只测删存储的函数本身——
  * 缺陷的形态正是"函数存在但端点没调用它"，单测那个函数永远抓不到。
  */
-test("删除会话时 jsonl 正文一并删除", async () => {
-  const { openSessionStore } = await import("../server/engine/sessions");
-  const { dataDir } = await import("../server/store");
-  const { existsSync } = await import("node:fs");
+test("删除会话时会话正文一并删除", async () => {
+  const s = (await request("/sessions", "POST", { agentId: demoAgent.id, name: "待删除会话" }, accountA, workspaceA)).result;
+  const r = (await request("/sessions/" + s.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
+  await waitRun(r.runId);
+  assert.ok((await countRows("session_commits", { sessionId: s.id })) > 0, "前置：运行过的会话有正文");
+  assert.equal((await countRows("session_meta", { sessionId: s.id })), 1);
 
-  const s = (
-    await request(
-      "/sessions",
-      "POST",
-      { agentId: demoAgent.id, name: "待删除会话" },
-      accountA,
-      workspaceA,
-    )
-  ).result;
+  assert.equal((await request("/sessions/" + s.id + "?purge=1", "DELETE", undefined, accountA, workspaceA)).status, 200);
 
-  // 让正文文件真实存在：openSessionStore 会创建 jsonl 并回填 storagePath。
-  await openSessionStore(
-    { workspaceId: workspaceA, userId: accountA.id, role: "owner" } as any,
-    s.id,
-  );
-  const file = join(dataDir, "sessions", workspaceA, s.id + ".jsonl");
-  assert.equal(existsSync(file), true, "前置：正文文件应已被创建");
-
-  assert.equal(
-    (await request("/sessions/" + s.id + "?purge=1", "DELETE", undefined, accountA, workspaceA))
-      .status,
-    200,
-  );
-
-  assert.equal(
-    await findRow("sessions", { id: s.id }),
-    null,
-    "会话行应已删除",
-  );
-  assert.equal(
-    existsSync(file),
-    false,
-    "会话正文 jsonl 必须一并删除——留在磁盘上等于用户以为删掉了、实际没删",
-  );
+  assert.equal(await findRow("sessions", { id: s.id }), null, "会话行应已删除");
+  assert.equal(await countRows("session_commits", { sessionId: s.id }), 0, "会话正文必须一并删除——留着等于用户以为删掉了、实际没删");
+  assert.equal(await countRows("session_meta", { sessionId: s.id }), 0);
 });
 
-test("删除会话与归档会话都会关闭它的会话级 harness（注册表里不再有该会话）", oldRuntimeOnly("收尾批 E3：注册表由 DurableHost 取代"), async () => {
-  const { peekHarness } = await import("../server/engine/registry");
-  const mk = async (name: string) =>
-    (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
+test("删除会话与归档会话都会关掉它在宿主里开着的会话（之后不再占内存与所有权）", async () => {
+  const { kumiHost } = await import("../server/engine/durable/kumi-run");
+  const mk = async (name: string) => (await request("/sessions", "POST", { agentId: demoAgent.id, name }, accountA, workspaceA)).result;
 
-  const toDelete = await mk("待删除·harness");
+  const toDelete = await mk("待删除·宿主");
   const r1 = (await request("/sessions/" + toDelete.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
   await waitRun(r1.runId);
-  assert.ok(peekHarness(workspaceA, toDelete.id), "前置：运行过的会话应缓存了 harness");
+  assert.ok(kumiHost().get(toDelete.id), "前置：运行过的会话在宿主里开着");
   assert.equal((await request("/sessions/" + toDelete.id, "DELETE", undefined, accountA, workspaceA)).status, 200);
-  assert.equal(peekHarness(workspaceA, toDelete.id), undefined, "删除后 harness 必须被关闭移除");
+  assert.equal(kumiHost().get(toDelete.id), undefined, "删除后会话必须从宿主关掉");
 
-  const toArchive = await mk("待归档·harness");
+  const toArchive = await mk("待归档·宿主");
   const r2 = (await request("/sessions/" + toArchive.id + "/runs", "POST", { input: "你好" }, accountA, workspaceA)).result;
   await waitRun(r2.runId);
-  assert.ok(peekHarness(workspaceA, toArchive.id));
+  assert.ok(kumiHost().get(toArchive.id));
   assert.equal((await request("/sessions/" + toArchive.id, "PATCH", { archived: true }, accountA, workspaceA)).status, 200);
-  assert.equal(peekHarness(workspaceA, toArchive.id), undefined, "归档后 harness 必须被关闭移除");
+  assert.equal(kumiHost().get(toArchive.id), undefined, "归档后会话必须从宿主关掉");
 });
 
 test("POST /sessions/:id/runs 接受 skill / template 形态；未知模板 404 且不发起运行；input 与 template 同时给 400", async () => {

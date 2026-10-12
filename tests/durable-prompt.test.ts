@@ -131,6 +131,27 @@ test("各 section 拼起来与旧整段拼接等价；顺序按 KUMI_SECTION_KEY
   }
 });
 
+test("section key 不与同会话装的其他扩展重名（pi-durable 按 key 合并，后装的同名 section 会吞掉前面的）", async () => {
+  const { kumiPromptExtension } = await import("../server/engine/durable/extensions.ts");
+  const mine = new Set(P.kumiSystemPromptExtension("ses_prompt_keys").sections!.map((s) => s.key));
+  const others = (kumiPromptExtension({ uiTail: async () => null }).sections ?? []).map((s) => s.key);
+  assert.deepEqual(others.filter((k) => mine.has(k)), []);
+});
+
+test("appendRequestTail：末尾是系统 section 更新时追加在它前面的工具结果上，不另起一条用户消息", () => {
+  const tr = { role: "toolResult", toolCallId: "c1", toolName: "x", content: [{ type: "text", text: "ok" }], isError: false, timestamp: 1 } as unknown as Message;
+  const sys = { role: "system", sections: { "personal-memory": null }, timestamp: 2 } as unknown as Message;
+  const out = P.appendRequestTail([tr, sys], "TAIL");
+  assert.equal(out.length, 2);
+  assert.equal(out[1], sys);
+  assert.deepEqual((out[0] as { content: { text: string }[] }).content.map((b) => b.text), ["ok", "TAIL"]);
+  // 最后一条非系统消息是助手消息：追加一条用户消息
+  const asst = { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 3 } as unknown as Message;
+  const out2 = P.appendRequestTail([asst, sys], "TAIL");
+  assert.equal(out2.length, 3);
+  assert.equal(out2[2].role, "user");
+});
+
 test("Solo：有 Solo 一节、没有「没有人能回答问题」；技能目录框架按发送人的界面语言", async () => {
   const sessionId = "ses_prompt_solo";
   const soloAgent = (await addResource(ctx, "agent", "Solo", { ...baseCfg(), soloMode: true, skillIds: [skill.id] })) as Resource<AgentConfig>;

@@ -17,7 +17,9 @@
 //   sub-agents          可委派的子 Agent
 //   mention             @ 点名（被点名 / 主 Agent）
 //   workspace-assets    工作空间资产
-//   about-you           个人记忆「关于你」（取代 extensions.ts 的 kumiPromptExtension 里那一节）
+//   personal-memory     个人记忆「关于你」（取代 extensions.ts 的 kumiPromptExtension 里那一节）。key 不能叫 about-you：pi-durable
+//                       按 key 把所有扩展的 section 合成一张表（agent.js），后装的同名 section 覆盖先装的，kumi-prompt 的
+//                       about-you（没给 aboutYou 时恒为空）装在后面，会把这一节整个吞掉
 //   no-one-to-answer    没有人能回答问题（API Key、应用 / 外部发起；Solo 时不加）
 //   build-mode          搭建模式（预留：现在没有搭建模式数据，恒为 undefined；接上后由 buildModeSection 给出文字）
 // 本体基准问题评估（tc.ontologyEval）只出 agent-instructions（评估规则）与 ontology 两节。
@@ -158,7 +160,7 @@ const PART_SECTIONS: [string, SystemPromptPartKey][] = [
 ];
 
 /** section 的 key，按渲染顺序 */
-export const KUMI_SECTION_KEYS = [...PART_SECTIONS.map(([k]) => k), "about-you", "no-one-to-answer", "build-mode"] as const;
+export const KUMI_SECTION_KEYS = [...PART_SECTIONS.map(([k]) => k), "personal-memory", "no-one-to-answer", "build-mode"] as const;
 
 /**
  * 搭建模式一节（预留接口）：将来搭建模式有了数据，在这里按 rec 返回那一节的文字；不在搭建模式时返回 undefined。
@@ -215,7 +217,7 @@ export function kumiPromptSections(sessionId: string): PromptSection[] {
   return [
     ...parts,
     // 个人记忆「关于你」（server/memory/inject.ts）：本人在自己的真实会话里才有；读不到就不加
-    guarded("about-you", async (rec) => ((await inputsFor(rec, false)).ontologyEval ? undefined : personalMemoryPrompt(rec.runId))),
+    guarded("personal-memory", async (rec) => ((await inputsFor(rec, false)).ontologyEval ? undefined : personalMemoryPrompt(rec.runId))),
     // 没有人能回答问题（API Key、应用 / 外部发起；Solo 已有自己的一节）：按合理假设继续并写明假设（交互卡片 §3.1）
     guarded("no-one-to-answer", async (rec) => {
       const inputs = await inputsFor(rec, false);
@@ -232,10 +234,17 @@ export function requestTail(lang: ReplyLanguage | null, now: Date, timeZone?: st
   return `${LANGUAGE_RULES[lang ?? "unknown"]}\n\n${todaySection(lang, now, timeZone)}\n\n${LANGUAGE_REMINDERS[lang ?? "unknown"]}`;
 }
 
-/** 在消息末尾追加一段：最后一条是用户消息 / 工具结果就追加在它的内容后面，否则（系统 section 更新、助手消息）追加一条用户消息 */
+/**
+ * 在消息末尾追加一段：最后一条用户消息 / 工具结果就追加在它的内容后面；末尾的系统 section 更新（pi.system，比如工具调用后
+ * 「关于你」变了）跳过去，追加在它前面那条上——不能另起一条用户消息，否则工具结果后面多出一轮「用户说话」，模型会当作新问题
+ * 重来一遍（personal-memory「forget_memory」那例就是这样一直重复调用）。最后一条非系统消息是助手消息时才追加一条用户消息。
+ */
 export function appendRequestTail(messages: readonly Message[], text: string): Message[] {
-  const last = messages.at(-1);
-  if (last && (last.role === "user" || last.role === "toolResult")) return appendToLastMessage(messages as Message[], text);
+  let i = messages.length - 1;
+  while (i >= 0 && (messages[i] as { role: string }).role === "system") i--;
+  const at = messages[i];
+  if (at && (at.role === "user" || at.role === "toolResult"))
+    return [...appendToLastMessage(messages.slice(0, i + 1) as Message[], text), ...messages.slice(i + 1)];
   return [...messages, { role: "user", content: [{ type: "text", text }], timestamp: Date.now() }];
 }
 

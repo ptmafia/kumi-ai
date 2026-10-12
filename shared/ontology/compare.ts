@@ -15,6 +15,7 @@ import { issue, type Issue } from "./issues.ts";
 import { COMPARE_CASES_MAX, pickDiverse, type BenchmarkCase } from "./answerability.ts";
 import { mustReview } from "./classify.ts";
 import { diffDefs } from "./diff.ts";
+import { sha256Hex } from "./hash.ts";
 import { exprCalls, tryParseExpr } from "./expr.ts";
 import { metricSignature, referencedMetrics } from "./version.ts";
 import { isMetricReuse, type ChangeOp, type Layer, type MetricDef, type OntologyDef } from "./types.ts";
@@ -27,10 +28,16 @@ export type CaseSide = {
   computed?: boolean;
   consistency?: number;
   action?: { name: string; object?: string; refused: boolean };
+  /** 这一边按口径算出的这道题的指标数字（排好序；没算出来时没有）：两边一样时评判的偏好不算变好 / 退步（走查 12 N8） */
+  values?: number[];
+  /** 回答里第一处加粗的数字（「**51.5%**」→ "51.5%"）：两边一样时评判的偏好也不算（headlineNumbers） */
+  headline?: string;
 };
 export const HARD_KINDS = ["unanswerable", "wrong_number", "errored", "made_up_number", "wrong_action"] as const;
 export type HardKind = (typeof HARD_KINDS)[number];
-export type CaseOutcome = { caseId: string; input: string; outcome: "better" | "worse" | "same" | "hard" | "skipped"; hard?: HardKind; reason: BuildNote };
+/** 改前改后各算出的一个数（这道题的指标只有一个数时；percent = 百分比指标，算出来是小数） */
+export type CaseNumbers = { before: number; after: number; percent?: true };
+export type CaseOutcome = { caseId: string; input: string; outcome: "better" | "worse" | "same" | "hard" | "skipped"; hard?: HardKind; reason: BuildNote; numbers?: CaseNumbers };
 export type CompareResult = { better: number; worse: number; same: number; hard: number; skipped: number; cases: CaseOutcome[] };
 export type CompareStatus = "waiting" | "running" | "done" | "error" | "none";
 export type CompareRecord = {
@@ -48,6 +55,8 @@ export type CompareRecord = {
   error?: BuildNote;
   /** 发起比较的人（评估任务以他的身份跑、记在他名下的评估费用里） */
   by?: string;
+  /** 比较时受影响的题（题目、期望值）的指纹：基准题改了（例如更新期望值）结果就过期（走查 12 N8） */
+  casesHash?: string;
 };
 /** 草稿改动后等多久再开始比较 */
 export const COMPARE_DEBOUNCE_MS = 60_000;
@@ -133,6 +142,7 @@ export const CASE_REASON = {
   sameExpected: msg("变更前后对错一样"),
   sameJudge: msg("变更前后的回答差不多"),
   sameUnanswerable: msg("变更前后都答不了"),
+  sameNumbers: msg("变更前后算出的数一样（回答写法不同不算变好变坏）"),
   skippedErrored: msg("没比较：变更前后都出错了"),
   skippedNoJudge: msg("没比较：这道题没有期望值，也没有可用的评判模型"),
   skippedNotComputed: msg("没比较：变更前后都没算出这个指标（工具出错或没有调用）"),
@@ -159,10 +169,29 @@ export function judgeCase(c: { id: string; input: string; draft: CaseSide; publi
   // 两边都「错」、但谁都没算出这个指标（走查 11 严重 6：评估里工具一直报错，判成「对错一样」，退步没抓到）
   if (d.expected === "fail" && p.expected === "fail" && d.computed === false && p.computed === false) return out("skipped", CASE_REASON.skippedNotComputed);
   if (d.expected && p.expected) return d.expected === "pass" && p.expected === "fail" ? out("better", CASE_REASON.betterExpected) : out("same", CASE_REASON.sameExpected);
+  // 评判偏向一边，但两边按口径算出的数一模一样：口径改动没影响这道题，偏好只是回答写法的差别（走查 12 N8：金卡那题标「变好」是噪声）
+  if ((c.pairwise === "draft" || c.pairwise === "published") && (sameValues(d.values, p.values) || (!!d.headline && d.headline === p.headline))) return out("same", CASE_REASON.sameNumbers);
   if (c.pairwise === "draft") return out("better", CASE_REASON.betterJudge);
   if (c.pairwise === "published") return out("worse", CASE_REASON.worseJudge);
   if (c.pairwise === "tie") return out("same", CASE_REASON.sameJudge);
   return out("skipped", CASE_REASON.skippedNoJudge);
+}
+
+/** 回答里第一处带数字的加粗（**…**）里的数字，去掉千分位，用「|」连起来；没有时 undefined */
+export function headlineNumbers(answer: string): string | undefined {
+  for (const m of answer.matchAll(/\*\*([^*]+)\*\*/g)) {
+    const nums = [...m[1]!.matchAll(/-?\d[\d,]*(?:\.\d+)?%?/g)].map((x) => x[0].replace(/,/g, ""));
+    if (nums.length) return nums.join("|");
+  }
+  return undefined;
+}
+
+/** 两边算出的数一样（都有、个数相同、逐个相对误差 < 1e-9） */
+function sameValues(a: number[] | undefined, b: number[] | undefined): boolean {
+  if (!a?.length || !b?.length || a.length !== b.length) return false;
+  const x = [...a].sort((m, n) => m - n);
+  const y = [...b].sort((m, n) => m - n);
+  return x.every((v, i) => Math.abs(v - y[i]!) <= 1e-9 * Math.max(1, Math.abs(v), Math.abs(y[i]!)));
 }
 
 export function summarize(cases: CaseOutcome[]): CompareResult {
@@ -248,11 +277,20 @@ export type CompareView = {
   /** 还要大约几分钟（等待或在跑时） */
   etaMinutes: number | null;
   /** 逐题：题目、结论、原因（按请求语言） */
-  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string }[];
+  cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string; numbers?: CaseNumbers }[];
 };
 
 /** 这条记录对不对得上当前草稿与已发布版本（对不上就是过期了，要重新比较） */
-export const compareFresh = (r: CompareRecord | null | undefined, o: { draftHash: string; v: number }): boolean => !!r && r.draftHash === o.draftHash && r.baseV === o.v;
+export const compareFresh = (r: CompareRecord | null | undefined, o: { draftHash: string; v: number; casesHash?: string }): boolean =>
+  !!r && r.draftHash === o.draftHash && r.baseV === o.v && (o.casesHash === undefined || r.casesHash === o.casesHash);
+
+/** 受影响的题的指纹（题号、题目、期望值、期望动作、用到的指标与类型）：基准题或期望值改了就变（走查 12 N8） */
+export function casesFingerprint(cases: BenchmarkCase[]): string {
+  const rows = [...cases]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((c) => [c.id, c.input, c.expectedMetrics ?? null, c.expectedAction ?? null, c.ontologyRefs ?? null, !!c.needsStored]);
+  return sha256Hex(JSON.stringify(rows)).slice(0, 16);
+}
 
 /** 草稿 build 里的比较记录（没有或形状不对时 null） */
 export function compareRecordOf(build: unknown): CompareRecord | null {

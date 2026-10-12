@@ -192,5 +192,22 @@ const dict: Record<string, string> = {
   "已生效，发布成了 v{v}，Agent 马上能用": "Applied and published as v{v}; agents can use it right away",
   "approval::修改": "Edit",
   "alias::撤销": "Undo",
+  // Kumi 的「接入 MCP」/「创建技能」搭建（授权卡、工具报错、内置技能组）
+  "「{name}」已经授权过了": "\"{name}\" is already authorized",
+  "「{name}」需要密钥": "\"{name}\" needs a key",
+  "「{name}」需要授权": "\"{name}\" needs authorization",
+  "回到对话里说「好了」，继续接入。": "Say \"done\" in the conversation to continue.",
+  "密钥只在 MCP 连接页面里填，不要发在对话里。填好后回到这里说「好了」。": "Enter the key on the MCP connections page, not in the conversation. Then come back and say \"done\".",
+  "在新打开的窗口里登录并同意，完成后回到这里说「好了」。": "Sign in and approve in the new window, then come back and say \"done\".",
+  "点「去授权」，在新窗口里登录并同意，完成后回到这里说「好了」。": "Choose \"Authorize\", sign in and approve in the new window, then come back and say \"done\".",
+  "没有弹出窗口？点这里打开授权页面": "No window? Open the authorization page",
+  "重新打开授权": "Open again",
+  "去授权": "Authorize",
+  "只有工作空间所有者能接入 MCP 服务，请联系所有者来接入": "Only the workspace owner can connect MCP servers. Ask the owner to connect it",
+  "这个对话不在接入 MCP 的搭建里": "This conversation isn't connecting an MCP server",
+  "还没有列出这个 MCP 服务的工具，请先连上服务看看有哪些工具": "This MCP server's tools haven't been listed yet. Connect to the server first to see its tools",
+  "这个 MCP 服务没有这些工具：{names}": "This MCP server doesn't have these tools: {names}",
+  "一个 MCP 服务最多启用 {n} 个工具": "You can turn on up to {n} tools per MCP server",
+  "这个对话不在创建技能的搭建里": "This conversation isn't creating a skill",
 };
 export default dict;

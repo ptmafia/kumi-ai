@@ -97,6 +97,7 @@ import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
+import { compileMcpBuildTools } from "./mcp-build-tools.ts";
 
 
 /**
@@ -1959,6 +1960,8 @@ export async function compileTools(
   // 而不是"工具凭空消失"让模型摸不着头脑（spec Phase 9 的测试要求）。
   // 自建技能（skill-creator）：Agent 按内置 skill-creator 的规范写好技能包，create_skill 校验、入库、
   // 绑定到当前 Agent，本次运行立即可用。写工作空间资源，每次都需要人确认。
+  // 主助手 Kumi（创建技能的搭建模式）：Kumi 行是系统 Agent、受保护，不绑定——只建成工作空间技能，
+  // 下一次运行 resolveKumiConfig 按发起人看得到的技能自动带上；本次运行直接加进可用技能。
   if ((memoryCfg as AgentConfig).skillCreator === true) {
     tc.labels.set("create_skill", "创建技能");
     tc.approvalPolicy.set("create_skill", () => true);
@@ -1967,7 +1970,8 @@ export async function compileTools(
       name: "create_skill",
       label: "创建技能",
       description:
-        "把做好的技能包保存到工作空间并绑定到当前 Agent，保存后本次会话立即可用。先按 skill-creator 技能的说明写好并校验。" +
+        (kumiRun ? "把做好的技能包保存到工作空间，保存后本次会话立即可用、团队里的人也能用。" : "把做好的技能包保存到工作空间并绑定到当前 Agent，保存后本次会话立即可用。") +
+        "先按 skill-creator 技能的说明写好并校验。" +
         "有沙箱时给 source_dir（沙箱里的技能目录），没有沙箱时用 files 直接给出全部文件。同名技能已存在时需要 replace_existing=true。",
       parameters: createSkillParams,
       executionMode: "sequential",
@@ -1975,7 +1979,10 @@ export async function compileTools(
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
         const cfgNow = (await agentCfgOf(toolContext));
-        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「技能构建」");
+        if (cfgNow.skillCreator !== true) {
+          if (kumiRun) fail(403, "这个对话不在创建技能的搭建里");
+          fail(403, "当前 Agent 已关闭「技能构建」");
+        }
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
           const env = await sandboxEnvOf(toolContext);
@@ -2008,11 +2015,11 @@ export async function compileTools(
           fail(400, "需要 source_dir（沙箱里的技能目录）或 files（技能包文件列表）之一");
         }
         const { resource: skill, replaced } = await saveSkillFiles(toolContext.ctx, files, { replace: params.replace_existing === true });
-        // 绑定到当前 Agent（已绑定就不重复）
-        const agentRes = await resource(toolContext.ctx, toolContext.agentId, "agent");
-        const agentCfg = agentRes.data as AgentConfig;
-        let bound = agentCfg.skillIds.includes(skill.id);
-        if (!bound) {
+        // 绑定到当前 Agent（已绑定就不重复）；Kumi 不绑定（系统 Agent 受保护，有效配置按发起人看得到的技能自动包含它）
+        const agentRes = kumiRun ? null : await resource(toolContext.ctx, toolContext.agentId, "agent");
+        const agentCfg = agentRes?.data as AgentConfig | undefined;
+        let bound = !agentCfg || agentCfg.skillIds.includes(skill.id);
+        if (agentRes && agentCfg && !bound) {
           if (agentCfg.skillIds.length >= 30) fail(400, "这个 Agent 已绑定 30 个技能（上限），技能已保存但未绑定");
           await updateResource(toolContext.ctx, agentRes.id, agentRes.name, { ...agentCfg, skillIds: [...agentCfg.skillIds, skill.id] });
           bound = true;
@@ -2023,6 +2030,9 @@ export async function compileTools(
         if (i >= 0) toolContext.skills[i] = fresh;
         else toolContext.skills.push(fresh);
         toolContext.activated.delete(fresh.id);
+        // Kumi：有效配置是运行开始时算的，把新技能加进去（load_skill 的授权复核读它）
+        const eff = toolContext.effectiveCfg;
+        if (kumiRun && eff && !eff.skillIds.includes(fresh.id)) toolContext.effectiveCfg = { ...eff, skillIds: [...eff.skillIds, fresh.id] };
         const rec = runOf(toolContext.runId);
         if (rec && !rec.agent.data.skillIds.includes(fresh.id))
           rec.agent = { ...rec.agent, data: { ...rec.agent.data, skillIds: [...rec.agent.data.skillIds, fresh.id] } };
@@ -2041,13 +2051,18 @@ export async function compileTools(
           description: fresh.data.description,
           files: fresh.data.files.map((f) => f.path),
           replaced,
-          bound,
-          note: "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",
+          ...(kumiRun ? {} : { bound }),
+          note: kumiRun
+            ? "技能已保存到工作空间，本次会话即可用 load_skill 加载，之后 Kumi 会按需使用它；在「连接与能力 → 技能」里可以查看、下载或回滚。"
+            : "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",
         });
       },
     };
     tools.push(createSkill);
   }
+
+  // 接入 MCP（mcp-creator，单一主助手批 2 N2）：开了 mcpCreator 时提供（Kumi 在接入 MCP 的搭建里由有效配置打开）
+  if ((memoryCfg as AgentConfig).mcpCreator === true) tools.push(...compileMcpBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
 
   // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
   // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。

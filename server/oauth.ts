@@ -322,6 +322,11 @@ export function hasOauthStateCookie(cookieHeader: string | undefined, state: str
     .some((part) => part.trim() === `${name}=1`);
 }
 
+/** 这个 OAuth MCP 连接拿到过令牌没有（授权卡、Kumi 的「接入 MCP」判断要不要请用户去授权；过期由传输层刷新） */
+export async function mcpHasOAuthTokens(resourceId: string): Promise<boolean> {
+  return !!(await readAuth(resourceId)).tokens;
+}
+
 export async function oauthProviderFor(
   ctx: Context,
   resourceId: string,

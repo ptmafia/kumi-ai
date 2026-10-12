@@ -13,6 +13,7 @@ import { ArtifactCard, FileArtifactCard, PreviewCard } from "../conversation/Art
 import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { IntegrationCard, NeedsConnectionCard } from "../conversation/IntegrationCard";
 import { PublishFailedCard } from "../conversation/Notices";
+import { McpAuthorizeCard, parseMcpAccessNeed } from "./McpAuthorizeCard";
 import { firstSentence } from "../conversation/stepSummary";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import { go } from "@/app/useRoute";
@@ -83,6 +84,12 @@ function integrationCard(s: Step, env: StepCardEnv): ReactNode {
   return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canPublish={env.canEdit && env.canConfigure} /> : null;
 }
 
+function mcpAccessCard(s: Step): ReactNode {
+  if (s.status !== "done") return null;
+  const need = parseMcpAccessNeed(s.result);
+  return need ? <McpAuthorizeCard key={`${s.id}-mcp-auth`} need={need} /> : null;
+}
+
 /** 工具名 → 卡片 */
 export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode> = {
   create_artifact: artifactCard,
@@ -105,6 +112,9 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
     ) : null,
   save_integration: integrationCard,
   test_integration: integrationCard,
+  // Kumi 的「接入 MCP」：要授权 / 要密钥时挂授权卡
+  save_mcp: mcpAccessCard,
+  list_mcp_tools: mcpAccessCard,
 };
 
 /** 不按工具名、按步骤状态挂的卡片：系统集成动作因为没连接 / 授权失效而失败 */

@@ -10,7 +10,8 @@ import {
 } from "@earendil-works/pi-mcp";
 import { adaptOAuthProvider, McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { safeFetch, safeHeaders, validateUrl } from "./network";
-import { resourceSecret, resource, type Context, fail } from "./store";
+import { resourceSecret, resource, type Context, fail, addResource, updateResource, validateResource, requireOwner, audit, now } from "./store";
+import type { Resource } from "../shared/types";
 import { oauthProviderFor, publicBaseUrl } from "./oauth";
 
 // MCP 传输的出站 fetch：流式模式（只限连接与空闲、没有总时限）。streamable-HTTP 的 GET 长连接
@@ -169,6 +170,66 @@ export async function connectMcp(
   } catch (e) {
     signal?.removeEventListener("abort", abort);
     await client.close().catch(() => {});
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------- 建 / 改连接、发现工具（连接页的接口与 Kumi 的「接入 MCP」共用）
+
+/**
+ * 建或改一个 MCP 连接：与 POST / PUT /resources（kind=mcp）同一套规则——只有工作空间所有者能做；地址要过出站检查；
+ * 自定义请求头里不能放认证信息；工具清单只由「发现」写（保留原来的），勾选的工具只能是清单里有的；地址变了状态回到「未验证」；
+ * OAuth 连接的密钥归授权流程管（改成 OAuth 时清空，一直是 OAuth 时不动）。写审计 resource.create / resource.update。
+ */
+export async function saveMcpConnection(ctx: Context, input: { id?: string; name: string; data: unknown; secret?: string }): Promise<Resource> {
+  requireOwner(ctx);
+  const old = input.id ? await resource(ctx, input.id, "mcp") : null;
+  const data = await validateResource(ctx, "mcp", input.data);
+  await validateUrl(data.url);
+  safeHeaders(data.headers);
+  if (Object.keys(data.headers).some((k) => /authorization|token|secret|api.?key|password/i.test(k))) fail(400, "敏感认证信息请填写到单独的密钥栏，不要放入自定义请求头");
+  // 外部界面要沙箱代理域名（交互卡片 §5.7）：平台没配时不能开
+  if (data.uiEnabled && !old?.data.uiEnabled && !process.env.MCP_APPS_SANDBOX_DOMAIN?.trim()) fail(400, "平台没有配置 MCP 界面的沙箱域名，暂时不能开启，请联系平台管理员");
+  data.tools = old?.data.tools || [];
+  data.status = old?.data.url === data.url ? old?.data.status || "unverified" : "unverified";
+  const names = new Set(data.tools.map((x: any) => x.name));
+  data.enabledTools = data.enabledTools.filter((x: string) => names.has(x));
+  let secret = input.secret;
+  const wasOauth = old?.data.auth === "oauth";
+  const isOauth = data.auth === "oauth";
+  if (isOauth && wasOauth) secret = undefined;
+  else if (isOauth && !wasOauth) secret = "";
+  else if (!isOauth && wasOauth && secret === undefined) secret = "";
+  const saved = old ? await updateResource(ctx, old.id, input.name, data, secret) : await addResource(ctx, "mcp", input.name, data, secret);
+  await audit(ctx, old ? "resource.update" : "resource.create", saved.id, { kind: "mcp", name: input.name });
+  if (!!data.uiEnabled !== !!old?.data.uiEnabled) await audit(ctx, "mcp.ui_enable", saved.id, { enabled: !!data.uiEnabled });
+  return saved;
+}
+
+/**
+ * 连接测试 / 发现工具（POST /mcp/:id/discover）：连上服务、列出工具写进连接（只保留还在的已勾选工具），状态记成已连接；
+ * 连不上时状态记成出错，错误照旧抛出。只有工作空间所有者能做。
+ */
+export async function discoverMcp(ctx: Context, rid: string): Promise<Resource> {
+  requireOwner(ctx);
+  const r = await resource(ctx, rid, "mcp");
+  try {
+    const c = await connectMcp(ctx, r.id);
+    const tools = c.tools.map((t) => ({
+      name: t.name,
+      // 会话里的步骤标题用它（「服务名 · 工具标题」）；没有就由前端按工具名排成可读的样子
+      ...(t.title ? { title: t.title } : {}),
+      description: t.description || "",
+      inputSchema: t.inputSchema,
+      annotations: t.annotations,
+      // 界面元数据（MCP Apps）：资源 URI 与可见范围，详情页标出「带界面」「只给界面用」
+      ...(t._meta?.ui ? { _meta: { ui: t._meta.ui } } : {}),
+    }));
+    await c.close();
+    const kept = (r.data.enabledTools || []).filter((n: string) => tools.some((t) => t.name === n));
+    return await updateResource(ctx, r.id, r.name, { ...r.data, tools, enabledTools: kept, status: "connected", lastChecked: now() });
+  } catch (e) {
+    await updateResource(ctx, r.id, r.name, { ...r.data, status: "error", lastChecked: now() });
     throw e;
   }
 }

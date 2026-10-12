@@ -235,7 +235,7 @@ export function IntegrationDrawer({
                       {scoped.map((a, i) => (
                         <span key={a.id}>
                           {i > 0 && t("、")}
-                          <button type="button" className="rounded-sm text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-user-content>
+                          <button type="button" className="rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-user-content>
                             {a.name}
                           </button>
                         </span>

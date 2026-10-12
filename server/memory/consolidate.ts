@@ -27,6 +27,7 @@ import { log } from "../log";
 import { MEMORY_CATEGORIES, memoryRejectReason, normalizeCategory, type MemoryCategory } from "../../shared/personal-memory.ts";
 import { memoryActive, ownMemories, writeMemory, type MemoryOwner } from "./store";
 import type { Resource } from "../../shared/types";
+import { splitUserContent } from "../../shared/references.ts";
 
 export const MEMORY_JOB = "memory";
 /** 会话最后一条消息过去多久才整理 */
@@ -174,7 +175,11 @@ export function buildConsolidationInput(o: { memories: { ref: string; category: 
 
 // ---------------------------------------------------------------- 处理一段会话
 
-const textOfMessage = (m: { content: string }) => String(m.content ?? "").trim();
+/** 一条消息给整理看的文字：用户消息去掉附件、引用、卡片动作、点名这些结构化块，只留用户自己说的话 */
+export function memoryLineText(role: string, content: string): string {
+  const raw = String(content ?? "");
+  return (role === "user" ? splitUserContent(raw).text : raw).trim();
+}
 
 export type ConsolidateOutcome =
   | { status: "done"; added: number; updated: number; retired: number; rejected: number }
@@ -209,7 +214,7 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   // 只读用户与助手的文字：工具结果（含本体里标了个人信息的数据）、隐藏的系统说明一律不读
   const lines: Line[] = all
     .filter((m) => (m.role === "user" || m.role === "assistant") && Number(m.createdAt) > upTo)
-    .map((m) => ({ role: m.role, text: textOfMessage(m), at: Number(m.createdAt) }))
+    .map((m) => ({ role: m.role, text: memoryLineText(m.role, m.content), at: Number(m.createdAt) }))
     .filter((l) => l.text);
   if (!lines.some((l) => l.role === "user")) return { status: "skipped", reason: "nothing_new" };
   const newUpTo = Math.max(upTo, ...lines.map((l) => l.at));

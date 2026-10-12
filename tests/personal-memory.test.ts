@@ -173,6 +173,12 @@ test("后续轮次：话题没变不再取；话题明显变了再取一次", as
   assert.equal(refs(chatBodies()[n1]), 2, "话题变了再取一次");
 });
 
+test("整理只读用户自己说的话：附件、引用、点名这些结构化块去掉", () => {
+  const content = '我负责抖音投放\n\n<references>\n<ref id="page_1" kind="page" name="客户名单"/>\n</references>\n\n<attachments>\n<file id="up_0123456789abcdef0123" name="名单.xlsx" type="application/vnd.ms-excel" size="10"/>\n</attachments>';
+  assert.equal(C.memoryLineText("user", content), "我负责抖音投放");
+  assert.equal(C.memoryLineText("assistant", "好的"), "好的");
+});
+
 test("规则：密钥、个人信息、业务数字、一次性请求、别人的个人信息被拦下；相似的合并成一条（新的为准）", async () => {
   consolidation = () =>
     JSON.stringify({

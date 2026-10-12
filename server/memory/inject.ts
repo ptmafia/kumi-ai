@@ -14,6 +14,7 @@ import { branchMessages } from "../engine/session-read";
 import { MEMORY_CATEGORY_LABEL, pickForPrompt, queryTokens, scoreText, topicShifted, normalizeCategory } from "../../shared/personal-memory.ts";
 import { memoryActive, ownMemories } from "./store";
 import { stripContext } from "../../shared/i18n/index.ts";
+import { splitUserContent } from "../../shared/references.ts";
 
 // ---------------------------------------------------------------- 资格
 
@@ -129,9 +130,9 @@ const promptText = (prompt: AgentMessage[]): string =>
       const c = (m as { content?: unknown }).content;
       return typeof c === "string" ? c : Array.isArray(c) ? c.map((b: any) => (b?.type === "text" ? b.text : "")).join("") : "";
     })
+    // 附件、引用、点名这些结构化块不参与检索
+    .map((t) => splitUserContent(t).text)
     .join("\n")
-    // 点名块、引用块这类结构化前缀不参与检索
-    .replace(/<[a-z_-]+>[\s\S]*?<\/[a-z_-]+>/gi, " ")
     .trim();
 
 /** 这次是会话里的第一条消息吗（顶层运行只有这一个） */
@@ -147,7 +148,7 @@ export async function chatHistoryFor(rec: Pick<RunRecord, "runId" | "ctx" | "ses
   if (!(await isFirstTurn(rec.ctx, rec.sessionId))) {
     // 后续轮次：话题明显变了才再取（与之前几句用户消息几乎没有共同关键词）
     const runs = (await repo(Runs).find({ where: { workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId, lane: IsNull() }, select: { id: true, createdAt: true, finishedAt: true }, order: { createdAt: "ASC" } })) as { id: string; createdAt: number; finishedAt: number | null }[];
-    const users = (await branchMessages(rec.ctx, rec.sessionId, "main", runs)).filter((m) => m.role === "user").map((m) => String(m.content ?? ""));
+    const users = (await branchMessages(rec.ctx, rec.sessionId, "main", runs)).filter((m) => m.role === "user").map((m) => splitUserContent(String(m.content ?? "")).text);
     // 这次的消息在 before_run 之前已经写进会话：比较的是它之前的几句
     if (users.length && users.at(-1)!.includes(text.slice(0, 200))) users.pop();
     const earlier = users.slice(-6);

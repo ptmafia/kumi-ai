@@ -8,13 +8,14 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = process.argv[2] || "/tmp/kumi-landing/shots";
+const OUT = process.argv[2] || "/tmp/kumi-landing-v3/shots";
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".png": "image/png" };
 const RUNS = [
   ["index.html", "zh", [1440, 1024, 420]],
   ["en.html", "en", [1440, 420]],
   ["ja.html", "ja", [1440, 420]],
+  ["how.html", "how-zh", [1440, 420]],
 ];
 
 const server = createServer(async (req, res) => {
@@ -36,7 +37,8 @@ const report = [];
 let failed = false;
 for (const [file, lang, widths] of RUNS) {
   for (const width of widths) {
-    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1 });
+    // 静态截图用「减少动态」：动画停在最后一帧（录屏见 record.mjs）
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
     await page.goto(`${base}/${file}`, { waitUntil: "networkidle" });
     // 懒加载的图片：自查时改成立即加载，等全部解码完
     await page.evaluate(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode().catch(() => {}); })));
@@ -50,11 +52,11 @@ for (const [file, lang, widths] of RUNS) {
         if (r.width && (r.right > vw + 0.5 || r.left < -0.5) && !el.closest(".skip")) outside.push(`${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.left)}–${Math.round(r.right)}`);
       }
       const brokenImages = [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).map((i) => i.src);
-      const clipped = [...document.querySelectorAll("h1,h2,h3,.btn,.langs a,.price-num,.badge")]
+      const clipped = [...document.querySelectorAll("h1,h2,h3,.btn,.langs a,.price-num,.badge,.tk-btn,.chip,.opt,.pp")]
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
         .map((el) => el.textContent.trim().slice(0, 40));
       // 相邻的图文块不能重叠
-      const blocks = [...document.querySelectorAll(".feature-text, .shot, .card, .plan, .loop-figure, .loop-list, .trust-list")].map((el) => el.getBoundingClientRect());
+      const blocks = [...document.querySelectorAll(".feature-text, .shot, .card, .plan, .case, .vs-col, .demo, .hero-text, .tk")].map((el) => el.getBoundingClientRect());
       let overlaps = 0;
       for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
         const a = blocks[i], b = blocks[j];

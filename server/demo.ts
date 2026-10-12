@@ -1,7 +1,9 @@
 import { detectTextLocale, type Locale } from "../shared/i18n/index.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
-import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { getCurrentTools, type AssistantMessage } from "@earendil-works/pi-ai";
+import { getCurrentTools, type ProviderStreams, type AssistantMessage } from "@earendil-works/pi-ai";
+
+/** 演示模型的流函数：装进工作空间 Models 的 demo provider（server/engine/durable/kumi-run.ts） */
+export type DemoStreamFn = ProviderStreams["stream"];
 import { randomUUID } from "node:crypto";
 
 type Lang = Locale;
@@ -29,7 +31,7 @@ const DEMO_INTRO: Record<Lang, (hasSkill: boolean) => string> = {
     `現在は**デモモード**です。これは固定の流れを説明するもので、実際のモデルは呼び出していません。\n\n${hasSkill ? "このエージェントに紐付けたスキルを読み込みました。" : "スキルを紐付けてからもう一度試すと、エージェントが必要なときにだけ読み込む様子を確認できます。"}\n\n実際のタスクに取り組むには、「ワークスペース設定 → モデル接続」で OpenAI、Anthropic または互換サービスを追加し、テストに成功したら「エージェントで使う」を選んでください。実行には、設定したプロンプト、スキル、ツール、メモリが使われます。`,
 };
 
-export function demoStream(skillName?: string, metricsTool?: string): StreamFn {
+export function demoStream(skillName?: string, metricsTool?: string): DemoStreamFn {
   return (model, context, options) => {
     const stream = new AssistantMessageEventStream();
     void (async () => {
@@ -142,8 +144,6 @@ export function demoStream(skillName?: string, metricsTool?: string): StreamFn {
         stream.end(m);
       }
     })();
-    // 过渡期：根 pi-ai 是 1.1.0，pi-agent-core 0.99.2 的 StreamFn 指向它自带的 pi-ai 0.99.2。
-    // 两版 AssistantMessageEventStream 运行时鸭子类型兼容（pi-ai 内部无 instanceof），只是 TS 按私有字段区分。
-    return stream as unknown as ReturnType<StreamFn>;
+    return stream;
   };
 }

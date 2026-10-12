@@ -429,9 +429,6 @@ export const ASSET_HINTS_START = "<asset_hints>";
 export const ASSET_HINTS_END = "</asset_hints>";
 /** 只给模型看的「可能相关的资产」消息的类型（role:"custom", display:false：会话里不显示，转成用户消息给模型） */
 export const ASSET_HINTS_MESSAGE_TYPE = "kumi.asset_hints";
-/** 写在用户消息后面、每次请求挪到它前面的隐藏提示：可能相关的资产、参考聊天记录（server/memory/inject.ts） */
-// kumi.ontology_hint：主助手 Kumi 的本体意图提示（server/ontology/kumi-scope.ts），同样挪到用户消息前面
-const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history", "kumi.ontology_hint"]);
 
 /** 给模型的一段很短的提示：只有名称、类型、id；整段不超过 HINT_MAX_CHARS 字 */
 export function assetHintsText(hints: AssetHint[]): string | null {
@@ -477,30 +474,6 @@ export function createAssetHintsBeforeRun(): HookHandler<"before_run"> {
   };
 }
 
-/**
- * transform_context：把「可能相关的资产」提示挪到它所属的用户消息前面（只改这次请求，会话里的顺序不变）。
- * 提示在会话里跟在用户消息后面（before_run 只能往后加）；请求里放在前面，模型看到的最后一条用户消息仍是用户自己的话。
- * 每次请求挪法相同，前缀稳定，不影响提示缓存。
- */
-export function createAssetHintsTransform(): HookHandler<"transform_context"> {
-  return (event) => {
-    const msgs = event.messages as AgentMessage[];
-    // 参考聊天记录（server/memory/inject.ts 的 kumi.chat_history）也是 before_run 写在用户消息后面的隐藏提示，同样挪到前面
-    const isHint = (m: AgentMessage | undefined) => (m as { role?: string; customType?: string } | undefined)?.role === "custom" && HINT_TYPES.has(String((m as { customType?: string }).customType));
-    if (!msgs.some(isHint)) return undefined;
-    const out = [...msgs];
-    for (let i = 1; i < out.length; i++) {
-      if (!isHint(out[i])) continue;
-      // 往前跳过同一轮里写在用户消息后面的其他隐藏消息（界面状态），找到用户消息
-      let j = i - 1;
-      while (j > 0 && (out[j] as { role?: string }).role === "custom") j--;
-      if ((out[j] as { role?: string }).role !== "user") continue;
-      const [hint] = out.splice(i, 1);
-      out.splice(j, 0, hint);
-    }
-    return { messages: out as typeof event.messages };
-  };
-}
 
 
 // ---------------------------------------------------------------- 数据表查询（Agent 的 query_table 与应用的 kumi.assets.query 共用）

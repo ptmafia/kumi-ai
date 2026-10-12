@@ -22,7 +22,7 @@ const { whenRunSettles, effectiveReasoningLevel } = await import("../server/engi
 const { effectiveApprovalMode } = await import("../shared/approval-mode.ts");
 const { createApprovalHook, decideApproval } = await import("../server/engine/approval");
 const { sandboxNeedsApproval } = await import("../server/engine/sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 
 const server: Server = createServer((req, res) => void handleApi(req, res));

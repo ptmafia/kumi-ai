@@ -52,7 +52,7 @@ import { demoStream } from "../../demo.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
-import { approvalInfoFromRegistry, harnessStreamConfig } from "../harness.ts";
+import { approvalInfoFromRegistry, runStreamConfig } from "../run-config.ts";
 import { computeActionId, createApprovalHook } from "../approval.ts";
 import { takeEditNote } from "../tool-hooks.ts";
 import { harnessCancelReasons, requestRunCancel } from "../concurrency.ts";
@@ -431,6 +431,9 @@ const taskLookup: TaskLookup = async (sessionId, taskId) => (await host?.get(ses
 export function kumiHost(): DurableHost {
   if (host) return host;
   host = new DurableHost({
+    // 同时开着的会话上限 / 空闲多久关掉（释放所有权租约，别的实例可以接手）
+    maxOpen: Math.max(1, Number(process.env.SESSION_MAX_OPEN) || 200),
+    idleMs: Math.max(60_000, Number(process.env.SESSION_IDLE_MS) || 10 * 60_000),
     setup: async (addr) => {
       workspaceOf.set(addr.sessionId, addr.workspaceId);
       suspended.delete(addr.sessionId);
@@ -764,7 +767,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     await s.root.configure({ model, thinkingLevel: level }, cc);
 
   // R8：压缩按这次运行的 Agent（getter 现读），后台压缩打开；请求选项 / 重试跟连接走
-  const stream = harnessStreamConfig(provider, cfg);
+  const stream = runStreamConfig(provider, cfg);
   s.settings.set({
     compaction: { ...o.compaction, backgroundTokens: Math.max(1024, Math.round(o.compaction.keepRecentTokens / 2)) },
     retry: stream.retry,

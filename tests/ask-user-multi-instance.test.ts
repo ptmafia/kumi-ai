@@ -1,5 +1,5 @@
 /**
- * ask_user 多实例（spec §13.2，沿用审批跨实例的做法，真实进程 + PostgreSQL）：两个实例共用一个库（SESSION_STORE=db）。
+ * ask_user 多实例（spec §13.2，沿用审批跨实例的做法，真实进程 + PostgreSQL）：两个实例共用一个库。
  * 实例 A 驱动运行、模型提问；回答经实例 B 的接口写进库（B 没有等待方）；A 在轮询里拿到回答、模型照常继续、运行完成。
  * 只在 TEST_DB=pg 时运行（sqlite / JSONL 是单实例形态）。
  */
@@ -58,7 +58,7 @@ test("多实例：A 驱动的运行在等回答，经 B 回答后 A 继续跑完
     const port = await freePort();
     const p = spawn(process.execPath, ["--import", "tsx", "server/index.ts", "--production"], {
       cwd: process.cwd(),
-      env: { PATH: process.env.PATH, DATABASE_URL: url, SESSION_STORE: "db", INSTANCE_ID: "ask-" + name, DATA_DIR: shared, PORT: String(port), HOST: "127.0.0.1", KUMI_CLIENT_DIR: client, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", APPROVAL_POLL_MS: "200", LOG_FORMAT: "json", KUMI_SKIP_DOTENV: "1" },
+      env: { PATH: process.env.PATH, DATABASE_URL: url, INSTANCE_ID: "ask-" + name, DATA_DIR: shared, PORT: String(port), HOST: "127.0.0.1", KUMI_CLIENT_DIR: client, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", APPROVAL_POLL_MS: "200", LOG_FORMAT: "json", KUMI_SKIP_DOTENV: "1" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     p.stdout!.on("data", (d) => (logs[name] += d));

@@ -174,7 +174,7 @@ test("服务中断回收：释放会话时写 lastFinishedAt，看过的人看�
   await insertRow("runs", { id: runId, workspaceId: app.workspace, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: Date.now() });
   await updateRows("sessions", { id: sid }, { activeRun: runId });
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(await interruptRuns([runId], [sid], "服务重启"), 1);
+  assert.equal(await interruptRuns([runId], "服务重启"), 1);
   const s = await findRow("sessions", { id: sid });
   assert.equal(s.activeRun, null);
   assert.ok(Number(s.lastFinishedAt) > 0);

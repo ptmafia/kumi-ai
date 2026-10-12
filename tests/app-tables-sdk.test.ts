@@ -41,7 +41,7 @@ const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish"
 const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
 const { parseManifest } = await import("../server/engine/apps/manifest");
 const { compileTools } = await import("../server/engine/tools");
-const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT: cc } = await import("../server/engine/agent-types.ts");
 import type { ToolContext } from "../server/engine/tools";
 
 const workspaceId = "ws_tables_sdk";

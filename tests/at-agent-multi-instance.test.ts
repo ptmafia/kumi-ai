@@ -1,5 +1,5 @@
 /**
- * 会话里 @ 点名 Agent × 多实例（at-agent 设计 §10.2 最后一条，真实进程 + PostgreSQL，SESSION_STORE=db）：
+ * 会话里 @ 点名 Agent × 多实例（at-agent 设计 §10.2 最后一条，真实进程 + PostgreSQL）：
  * 实例 A 跑主 Agent X 的运行 → 实例 B 跑 @Y 的运行 → 实例 A 再跑 X。每次换实例时 harness 按「上一次运行是别的实例驱动的」
  * 淘汰重建、从数据库重新读会话：B 上的 Y 读得到 A 上 X 的回答，A 上的 X 读得到 B 上 Y 的回答；runs.agentId 各自正确。
  * 只在 TEST_DB=pg 时运行。
@@ -56,7 +56,7 @@ test("多实例：A 跑 X、B 跑 @Y、A 再跑 X，历史在实例之间接得�
     const port = await freePort();
     const p = spawn(process.execPath, ["--import", "tsx", "server/index.ts", "--production"], {
       cwd: process.cwd(),
-      env: { PATH: process.env.PATH, DATABASE_URL: url, SESSION_STORE: "db", INSTANCE_ID: "atmi-" + name, DATA_DIR: shared, PORT: String(port), HOST: "127.0.0.1", KUMI_CLIENT_DIR: client, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", LOG_FORMAT: "json" },
+      env: { PATH: process.env.PATH, DATABASE_URL: url, INSTANCE_ID: "atmi-" + name, DATA_DIR: shared, PORT: String(port), HOST: "127.0.0.1", KUMI_CLIENT_DIR: client, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", LOG_FORMAT: "json" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     p.stdout!.on("data", (d) => (logs[name] += d));

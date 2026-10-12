@@ -17,19 +17,18 @@ after(async () => {
   await teardownTestDb();
 });
 const { createApiKey, dataDir } = await import("../server/store");
-const { createSession, openSessionStore, closeSessionStore } = await import("../server/engine/sessions");
+const { createSession } = await import("../server/engine/sessions");
+const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
 const { addAgent } = await import("./helpers/apps.ts");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_del", userId: "u_del", name: "D" });
 
 test("删除 Agent 时清掉它所有会话的正文与会话行", async () => {
   const agentId = await addAgent(ctx, "要删的");
   const s = await createSession(ctx, agentId, "s");
-  await openSessionStore(ctx, s.id);
-  const row = await findRow("sessions", { id: s.id });
-  const path = String(row.storagePath || "");
-  const file = path && !path.startsWith("db://") ? join(dataDir, "sessions", path) : "";
-  if (file) assert.ok(existsSync(file), "正文文件存在：" + file);
-  await closeSessionStore(ctx, s.id);
+  // 跑一轮：建出 durable 正文（session_meta + session_commits）
+  const r = await runWithHarness(ctx, agentId, s.id, "你好");
+  await whenRunSettles(r.runId);
+  assert.ok((await countRows("session_commits", { sessionId: s.id })) > 0, "正文已落库");
   // 删除需要 manage：工作空间所有者（编辑者角色的 API Key 删不了别人建的 Agent）
   const key = (await createApiKey(ctx, "k", "editor", [], null)).key;
   const denied = await fetch(`${base}/api/resources/${agentId}`, { method: "DELETE", headers: { authorization: `Bearer ${key}` } });
@@ -37,6 +36,6 @@ test("删除 Agent 时清掉它所有会话的正文与会话行", async () => {
   const { purgeAsset } = await import("../server/assets/repo");
   await purgeAsset(ctx, agentId);
   assert.equal(await countRows("sessions", { agentId }), 0);
-  if (file) assert.equal(existsSync(file), false, "正文文件被删");
   assert.equal(await countRows("session_meta", { sessionId: s.id }), 0);
+  assert.equal(await countRows("session_commits", { sessionId: s.id }), 0, "正文被删");
 });

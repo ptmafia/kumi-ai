@@ -17,7 +17,7 @@ const { readAssetFile, ASSET_FILE_MAX_BYTES, mimeOfFile } = await import("../ser
 const { compileTools } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";

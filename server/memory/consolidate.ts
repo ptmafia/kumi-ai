@@ -15,7 +15,7 @@ import { z } from "zod";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { Memberships, Runs, SessionDigests, Sessions, UserMemories, type SessionDigestRow } from "../db/entities.ts";
 import { now, resource, resourceSecret, resources, transaction, type Context } from "../store";
-import { branchMessages } from "../engine/session-read";
+import { durableMessages } from "../engine/session-read";
 import { ensureJob, type JobResult } from "../engine/scheduler";
 import { modelFor, streamOptionsFor } from "../runtime";
 import { meteredStream } from "../billing/meter.ts";
@@ -210,7 +210,7 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   const upTo = Number(digest.upTo ?? 0);
 
   const runs = (await repo(Runs).find({ where: { workspaceId: owner.workspaceId, sessionId, lane: IsNull() }, select: { id: true, createdAt: true, finishedAt: true }, order: { createdAt: "ASC" } })) as { id: string; createdAt: number; finishedAt: number | null }[];
-  const all = await branchMessages(ctx, sessionId, "main", runs);
+  const all = await durableMessages(ctx, sessionId, runs);
   // 只读用户与助手的文字：工具结果（含本体里标了个人信息的数据）、隐藏的系统说明一律不读
   const lines: Line[] = all
     .filter((m) => (m.role === "user" || m.role === "assistant") && Number(m.createdAt) > upTo)

@@ -1,16 +1,16 @@
-// 本会话里能当卡片出处的步骤（spec §3.5 第 1 条）：当前 lane 分支（含这次运行刚落下的工具结果）、主分支、
-// 以及这次顶层运行派生的子 Agent lane 上的工具结果。show_card 自己和出错的结果不能当出处。
+// 本会话里能当卡片出处的步骤（spec §3.5 第 1 条）：主分支（含这次运行刚落下的工具结果）、
+// 以及这次顶层运行派生的子 Agent（任务拥有的子 conversation）上的工具结果。show_card 自己和出错的结果不能当出处。
 // 同时收集本会话出现过的 https 地址（工具结果、用户消息里的引用块与附件清单）：卡片里的外链图片只认这些。
-import { BACKGROUND_CONTEXT, type ChordContext } from "../agent-types.ts";
+import { type ChordContext } from "../agent-types.ts";
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
-import { openSessionStore } from "../sessions";
 import { rootRunOf } from "../run-tree";
 import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
 import type { CardSourceMetric } from "../../../shared/cards/types.ts";
 import { resultText } from "../../../shared/step-marker.ts";
-import { durableRootEntries, entryMessage, isDurableSession } from "../durable/read.ts";
+import { durableConversationEntries, durableRootEntries, entryMessage } from "../durable/read.ts";
+import { laneConversation } from "../durable/lanes.ts";
 
 export const SHOW_CARD = "show_card";
 
@@ -27,15 +27,6 @@ function parse(text: string): unknown {
     return JSON.parse(t);
   } catch {
     return undefined;
-  }
-}
-
-async function entriesOf(scan: { findEntries: (q: any, c: ChordContext) => Promise<any[]> } | undefined | null, context: ChordContext): Promise<any[]> {
-  if (!scan) return [];
-  try {
-    return await scan.findEntries({ type: "message", order: "oldestFirst" }, context);
-  } catch {
-    return [];
   }
 }
 
@@ -90,7 +81,7 @@ export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
 ): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string> }> {
-  const { results, knownUrls } = await gather(tc, context);
+  const { results, knownUrls } = await gather(tc);
   // 子 Agent 的工具名只登记在它自己的工具集里
   const labelOf = (name: string) => tc.labels.get(name) ?? [...(tc.subToolsets?.values() ?? [])].map((s) => s.tc.labels.get(name)).find(Boolean) ?? name;
   const lookup = (stepId: string): StepSource | undefined => {
@@ -121,11 +112,11 @@ export async function stepSourcesFor(
  * 确认卡预览时没有运行的 context，用后台 context 读。
  */
 export async function sessionToolResults(tc: ToolContext, tools: string[], context?: ChordContext): Promise<{ toolCallId: string; tool: string; value: unknown }[]> {
-  const { results } = await gather(tc, context ?? BACKGROUND_CONTEXT);
+  const { results } = await gather(tc);
   return [...results.values()].filter((r) => !r.isError && tools.includes(r.toolName)).map((r) => ({ toolCallId: r.toolCallId, tool: r.toolName, value: parse(resultText(r.content)) }));
 }
 
-async function gather(tc: ToolContext, context: ChordContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string> }> {
+async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResultEntry>; knownUrls: Set<string> }> {
   const results = new Map<string, ToolResultEntry>();
   const knownUrls = new Set<string>();
   const take = (entries: any[]) => {
@@ -141,18 +132,14 @@ async function gather(tc: ToolContext, context: ChordContext): Promise<{ results
       }
     }
   };
-  if (await isDurableSession(tc.ctx.workspaceId, tc.sessionId)) {
-    // durable 会话：根 conversation 的条目（工具结果在提交后即落库）；子 Agent 的 conversation 暂不纳入（恢复批 V3）
-    const entries = await durableRootEntries({ workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId }).catch(() => []);
-    take(entries.filter((e) => e.kind === "pi.user" || e.kind === "pi.tool-result").map((e) => ({ message: entryMessage(e) })));
-    return { results, knownUrls };
-  }
-  take(await entriesOf(tc.lane, context));
-  const session = await openSessionStore(tc.ctx, tc.sessionId);
-  if (!tc.lane || tc.lane.name !== "main") take(await entriesOf(await session.branch("main", BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
+  const address = { workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId };
+  const pick = (entries: { kind: string }[]) =>
+    entries.filter((e) => e.kind === "pi.user" || e.kind === "pi.tool-result").map((e) => ({ message: entryMessage(e as never) }));
+  take(pick(await durableRootEntries(address).catch(() => [])));
+  // 子 Agent（call_agent）：这次顶层运行派生的子运行所在的 conversation（runs.lane = conv:<号>）
   if (tc.runId) {
-    const lanes = (await descendantLanes(tc)).filter((l) => l !== tc.lane?.name);
-    for (const l of lanes) take(await entriesOf(await session.branch(l, BACKGROUND_CONTEXT), BACKGROUND_CONTEXT));
+    const convs = (await descendantLanes(tc)).map(laneConversation).filter((c): c is number => c !== undefined);
+    for (const entries of (await durableConversationEntries(address, convs).catch(() => new Map())).values()) take(pick(entries));
   }
   return { results, knownUrls };
 }

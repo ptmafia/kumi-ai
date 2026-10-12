@@ -17,7 +17,7 @@
 // - 撤回（undoRuleAction）：为自动执行过的对象准备一张反向动作（inverse）的确认卡，参数取执行前的值（改回原预算），不直接执行。
 import { randomUUID } from "node:crypto";
 import { In, LessThanOrEqual } from "typeorm";
-import { ApiError, audit, authorize, fail, id as newId, resource, type Context } from "../store";
+import { ApiError, audit, fail, id as newId, resource, type Context } from "../store";
 import { repo } from "../db/data-source.ts";
 import { Actions, Assets, Notifications, OntoRuleRuns, OntoRules, Runs, Sessions, Users, type ActionRow } from "../db/entities.ts";
 import { log } from "../log";
@@ -183,37 +183,10 @@ async function appendNote(ctx: Ctx, sessionId: string, note: Phrase, locale: Loc
   const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true, createdBy: true } });
   if (!s) return;
   const message = { role: "custom" as const, customType: RULE_NOTE_TYPE, content: text, display: true, details, timestamp: Date.now() };
-  const owner = s.createdBy && s.createdBy !== ctx.userId ? await authorize(s.createdBy, ctx.workspaceId).catch(() => ctx) : ctx;
-  // durable 会话：经宿主 write 提交（空闲时立即落进记录，运行中排到下一个边界）
+  // 经 durable 宿主提交（空闲时立即落进记录，运行中排到下一个边界）
   try {
-    const { isDurableSession } = await import("../engine/durable/read.ts");
-    if (await isDurableSession(ctx.workspaceId, s.id)) {
-      const { appendDurableNote } = await import("../engine/durable/write.ts");
-      await appendDurableNote(ctx.workspaceId, s.id, message);
-      return;
-    }
-  } catch (e) {
-    log.warn("自动规则的说明写进会话失败", { sessionId, err: e });
-    return;
-  }
-  try {
-    if (!s.activeRun) {
-      const { appendToIdleSession } = await import("../engine/branches.ts");
-      await appendToIdleSession(owner, s.id, s.agentId, message as never);
-      return;
-    }
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === 409)) {
-      log.warn("自动规则的说明写进会话失败", { sessionId, err: e });
-      return;
-    }
-  }
-  try {
-    const { cascadeLanes } = await import("../engine/concurrency.ts");
-    const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
-    const active = (await repo(Sessions).findOne({ where: { id: sessionId }, select: { id: true, activeRun: true } }))?.activeRun;
-    const lane = active ? cascadeLanes.get(active) : undefined;
-    if (lane) await lane.appendMessage(message as never, BACKGROUND_CONTEXT);
+    const { appendDurableNote } = await import("../engine/durable/write.ts");
+    await appendDurableNote(ctx.workspaceId, s.id, message);
   } catch (e) {
     log.warn("自动规则的说明写进会话失败", { sessionId, err: e });
   }

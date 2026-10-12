@@ -252,7 +252,7 @@ test("只读登记：全部免确认、幂等、只读；没开本体构建不�
 
   const cur = (await app.request(`/resources/${agentId}`)).body;
   await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: cur.name, data: { ...cur.data, ontologyCreator: false } });
-  const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+  const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
   const inv = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
   await assert.rejects((tools.get_ontology as any).execute("x", {}, () => {}, tc, inv, BACKGROUND_CONTEXT), /关了本体构建/);
   const off = (await compileTools(await tcOf(agentId))).map((t) => t.name);

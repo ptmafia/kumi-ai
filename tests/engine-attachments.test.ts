@@ -19,7 +19,7 @@ const { saveUpload, claimUploads, deletePendingUpload, listUploads, syncUploadsT
 const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
 const { openSandboxEnv } = await import("../server/engine/sandbox-env");
 const { startFakeSandbox, withoutPlatformSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 

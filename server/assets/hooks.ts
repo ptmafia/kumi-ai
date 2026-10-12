@@ -7,7 +7,7 @@ import { fail, now, type Context } from "../store";
 import { removeSkillFiles } from "../skills";
 import { unpublishApp } from "../engine/cloudflare-publish";
 import { refOf, removeAppEverywhere } from "../engine/apps/installs";
-import { closeSessionHarness } from "../engine/registry";
+import { closeDurableSession } from "../engine/durable/kumi-run.ts";
 import { deleteSessionStorage } from "../engine/sessions";
 import { deleteSessionUploads } from "../engine/uploads";
 import { deleteSessionReferences } from "../engine/references";
@@ -18,14 +18,14 @@ import { onPurgeOntology, onTrashOntology } from "../ontology/defs.ts";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });
 
-/** 会话进回收站：在运行就不能删（直接删或随目录删都一样）；进回收站后释放 harness */
+/** 会话进回收站：在运行就不能删（直接删或随目录删都一样）；进回收站后关掉会话 */
 onTrash("conversation", async (ctx, a) => {
   const s = await repo(Sessions).findOne({ where: { id: a.id, workspaceId: ctx.workspaceId }, select: { id: true, activeRun: true } });
   if (s?.activeRun) fail(409, "「{name}」正在运行，请先停止", { name: a.name });
-  await closeSessionHarness(ctx.workspaceId, a.id);
+  await closeDurableSession(a.id);
 });
 
-/** 会话：harness、正文、附件、沙箱，最后删会话行（运行、事件随外键级联） */
+/** 会话：开着的会话、正文、附件、沙箱，最后删会话行（运行、事件随外键级联） */
 onPurge("conversation", async (ctx, a) => {
   // 原子地占住会话锁再清理：与起跑同一条互斥语句（UPDATE … WHERE activeRun IS NULL）——
   // 先检查再删会在两步之间插进一次起跑，把正在运行的会话删掉
@@ -39,7 +39,7 @@ onPurge("conversation", async (ctx, a) => {
     }
   }
   try {
-    await closeSessionHarness(ctx.workspaceId, a.id);
+    await closeDurableSession(a.id);
     await deleteSessionStorage(ctx, a.id);
     await deleteSessionUploads(ctx, a.id);
     await deleteSessionReferences(ctx, a.id);

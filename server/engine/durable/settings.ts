@@ -11,7 +11,9 @@
 //     2 分钟够接住「答完马上追问」。
 import type { CompactionPolicy, ConversationRetryPolicy, ConversationStreamOptions, HarnessSettings, ProgressPolicy } from "@earendil-works/pi-durable";
 
-export const KUMI_PROGRESS_POLICY: ProgressPolicy = { partialIntervalMs: 250, outputIntervalMs: 250 };
+/** 部分输出（流式文字、工具输出）合并提交的间隔：SESSION_PROGRESS_MS，缺省 250ms（pg 下每次提交多一条租约 UPDATE，不宜太密） */
+const PROGRESS_MS = Math.max(50, Number(process.env.SESSION_PROGRESS_MS) || 250);
+export const KUMI_PROGRESS_POLICY: ProgressPolicy = { partialIntervalMs: PROGRESS_MS, outputIntervalMs: PROGRESS_MS };
 export const KUMI_CONTEXT_RETENTION_MS = 120_000;
 
 /** 会话设置里 Kumi 会改的部分；不填的字段用上面的缺省或 pi-durable 内置缺省 */

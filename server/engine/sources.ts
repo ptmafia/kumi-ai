@@ -5,7 +5,7 @@
 // 每次有新的出处就发一条 sources_used 事件（带这次运行到目前为止的全部出处，前端整体替换），回答上方显示「用到：…」；
 // 事件落在 events 表，会话详情按运行取最后一条（server/engine/session-read.ts），刷新后照样显示。
 // 只记顶层运行（子 Agent 的运行不单独显示）；运行结束时清掉内存里的记录。
-import { type AgentMessage, type HookHandler } from "./agent-types.ts";
+import { type AgentMessage } from "./agent-types.ts";
 import { emit } from "../runtime";
 import { runOf } from "./run-context";
 import { onRunFinished } from "./run-hooks";
@@ -100,18 +100,6 @@ export function sourcesFromTool(toolName: string, args: Record<string, unknown>,
   return [];
 }
 
-/** after_tool：成功的读取 / 检索记下出处（不改结果） */
-export function createSourcesAfterTool(): HookHandler<"after_tool"> {
-  return (event) => {
-    if (event.isError) return undefined;
-    const runId = (event as { runId?: string }).runId ?? "";
-    const rec = runOf(runId);
-    if (!rec) return undefined;
-    const refs = sourcesFromTool(event.toolName, (event.args ?? {}) as Record<string, unknown>, event.content);
-    if (refs.length) noteSources({ ctx: rec.ctx, runId }, refs);
-    return undefined;
-  };
-}
 
 /** 用户消息里 @ 的资产（引用块） */
 function referencedAssets(prompt: AgentMessage[] | undefined): SourceRef[] {
@@ -140,17 +128,3 @@ export async function turnSources(rec: NonNullable<ReturnType<typeof runOf>>, te
   return [...referencedAssets([{ role: "user", content: text } as AgentMessage]), ...(await injectedMemories(rec).catch(() => []))];
 }
 
-export function createSourcesBeforeRun(): HookHandler<"before_run"> {
-  return async (event) => {
-    try {
-      const runId = (event as { runId?: string }).runId ?? "";
-      const rec = runOf(runId);
-      if (!rec || rec.parentRunId) return undefined;
-      const refs = [...referencedAssets(event.prompt), ...(await injectedMemories(rec).catch(() => []))];
-      if (refs.length) noteSources({ ctx: rec.ctx, runId }, refs);
-    } catch (e) {
-      console.warn("[sources] 记出处失败：" + (e instanceof Error ? e.message : String(e)));
-    }
-    return undefined;
-  };
-}

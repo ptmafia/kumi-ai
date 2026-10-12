@@ -16,7 +16,6 @@ import { startApp } from "./helpers/scripted-model.ts";
 await setupTestDb("model-sampling");
 const { rejectsSamplingParams, isSamplingParamError, stripSamplingParams, withSamplingGuard, _resetLearnedSamplingForTests, forbidsDisabledThinking, forbidsForcedToolChoice, isDisabledThinkingError, isForcedToolChoiceError } = await import("../server/engine/sampling");
 const { modelFor, streamFor } = await import("../server/runtime");
-const { patchPayload } = await import("../server/engine/generation");
 const { TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title");
 const { AssistantMessageEventStream } = await import("@earendil-works/pi-ai/utils/event-stream");
 
@@ -124,16 +123,6 @@ test("isSamplingParamError：认得 Anthropic / OpenAI 的采样参数报错，�
   assert.ok(!isSamplingParamError("400 prompt is too long"));
   assert.ok(!isSamplingParamError("Requests which include `tool_use` or `tool_result` blocks must define tools."));
   assert.ok(!isSamplingParamError(undefined));
-});
-
-test("patchPayload：不设温度时不写；模型不支持温度时两种协议都不写；其他模型照写", () => {
-  const openai = (compat: Record<string, unknown> = {}) => ({ api: "openai-completions", compat }) as any;
-  const anthropic = (compat: Record<string, unknown> = {}) => ({ api: "anthropic-messages", compat }) as any;
-  assert.equal((patchPayload({}, openai(), { temperature: null, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, anthropic(), { temperature: null, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, openai({ supportsTemperature: false }), { temperature: 0.3, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, openai(), { temperature: 0.3, maxTokens: 100 }) as any).temperature, 0.3);
-  assert.equal((patchPayload({}, anthropic(), { temperature: 0.3, maxTokens: 100 }) as any).temperature, 0.3);
 });
 
 test("stripSamplingParams：删 temperature / top_p / top_k，别的字段不动", () => {

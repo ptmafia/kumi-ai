@@ -25,7 +25,7 @@ const { startFakeSandbox, withoutPlatformSandbox } = await import("./helpers/fak
 const { readStoredBytes } = await import("../server/engine/assets");
 const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/engine/cloudflare-publish");
 const { projectRootOf } = await import("../server/engine/apps/project");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";

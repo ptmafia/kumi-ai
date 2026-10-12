@@ -106,13 +106,3 @@ export function createUiContextBeforeRun(): HookHandler<"before_run"> {
   };
 }
 
-/** transform_context：运行中界面又更新了状态时，附在这次模型请求末尾（不落会话） */
-export function createUiContextTransform(): HookHandler<"transform_context"> {
-  return async (event) => {
-    const rec = runOf(event.runId);
-    if (!rec) return undefined;
-    const got = await uiContextFor(rec.ctx, rec.sessionId);
-    if (!got) return undefined;
-    return { messages: [...event.messages, { role: "user", content: [{ type: "text", text: got.text.trim() }], timestamp: Date.now() } as AgentMessage] };
-  };
-}

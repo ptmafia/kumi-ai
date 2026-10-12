@@ -41,7 +41,7 @@ test("启动收尾：本实例的、遗留无 instanceId 的、别的实例但�
   const stale = await seedRun("stale", { instanceId: "other-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
   const alive = await seedRun("alive", { instanceId: "other-instance", heartbeatAt: now() });
 
-  await settleInterruptedRunsAtStartup({ budgetMs: 0 });
+  await settleInterruptedRunsAtStartup();
 
   for (const r of [mine, legacy, stale]) {
     const run = await findRow("runs", { id: r.runId });
@@ -95,7 +95,7 @@ test("终审 I1：启动收尾只释放被收尾运行占着的会话锁，导�
   await insertRow("sessions", { id: "s_navlock", workspaceId, agentId: "agent_x", name: "nav", createdAt: now(), updatedAt: now(), activeRun: "nav:abc" });
   const alive = await seedRun("lock_alive", { instanceId: "other-instance", heartbeatAt: now() });
   const mine = await seedRun("lock_mine", { instanceId: INSTANCE_ID, heartbeatAt: now() });
-  await settleInterruptedRunsAtStartup({ budgetMs: 0 });
+  await settleInterruptedRunsAtStartup();
   assert.equal((await findRow("sessions", { id: "s_navlock" })).activeRun, "nav:abc", "导航锁不该被启动收尾清掉");
   assert.equal((await findRow("sessions", { id: alive.sessionId })).activeRun, alive.runId);
   assert.equal((await findRow("sessions", { id: mine.sessionId })).activeRun, null);
@@ -114,7 +114,7 @@ test("所有权：心跳只续本进程内存里真在跑的运行；本实例�
 test("所有权：本进程还在跑、但运行行已被别的实例回收（心跳中断期间被判失联）→ 本地立即中止，不再双写会话", async () => {
   const lost = await seedRun("lost", { instanceId: INSTANCE_ID, heartbeatAt: now() });
   harnessRuns.set(lost.runId, new Promise<void>(() => {}));
-  await interruptRuns([lost.runId], [lost.sessionId], "别的实例回收");
+  await interruptRuns([lost.runId], "别的实例回收");
   await heartbeatOnce();
   assert.match(String(harnessCancelReasons.get(lost.runId)), /服务切换时这次运行被中断/);
   harnessRuns.delete(lost.runId);
@@ -172,7 +172,7 @@ test("运行硬看门狗连带处理卡住的子运行（call_agent）：子运�
 
 test("回收时驱动实例刚好续上心跳：这一行不改，审批与会话锁都不动（终审 M9）", async () => {
   const live = await seedRun("just_beat", { instanceId: "peer-live", heartbeatAt: now() });
-  const n = await interruptRuns([live.runId], [live.sessionId], "失联", { staleBefore: now() - INSTANCE_STALE_MS });
+  const n = await interruptRuns([live.runId], "失联", { staleBefore: now() - INSTANCE_STALE_MS });
   assert.equal(n, 0);
   assert.equal((await findRow("runs", { id: live.runId })).status, "running");
   assert.equal((await findRow("sessions", { id: live.sessionId })).activeRun, live.runId);

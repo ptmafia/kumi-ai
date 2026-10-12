@@ -28,8 +28,7 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { BACKGROUND_CONTEXT, type KumiTool, type AgentMessage, type HookHandler } from "./agent-types.ts";
-import { type HarnessEvent } from "@earendil-works/pi-agent-core";
+import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
 import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./language-reminder";
@@ -397,16 +396,6 @@ export function finalTurnPayload(payload: unknown, api: string, maxTokens: numbe
   }
 }
 
-export function createLoopGuardPayload(): HookHandler<"before_payload"> {
-  return (event) => {
-    const rec = runOf(event.runId);
-    const st = rec?.guard;
-    if (!rec || !st || st.phase !== "final") return undefined;
-    const limit = rec.agent.data.maxTokens > 0 ? Math.min(rec.agent.data.maxTokens, FINAL_TURN_MAX_TOKENS) : FINAL_TURN_MAX_TOKENS;
-    return { payload: finalTurnPayload(event.payload, String(event.model.api), limit) };
-  };
-}
-
 function assistantText(m: { content?: unknown } | undefined): string {
   if (!m || !Array.isArray(m.content)) return typeof m?.content === "string" ? m.content : "";
   return (m.content as { type?: string; text?: string }[])
@@ -422,7 +411,8 @@ function assistantText(m: { content?: unknown } | undefined): string {
  */
 export function loopGuardTurnEnd(
   rec: RunRecord,
-  event: Extract<HarnessEvent, { type: "turn_end" }>,
+  /** 这一轮的工具结果与助手消息（durable 的 afterTools / onYield 给出） */
+  event: { toolResults: { toolCallId?: string; toolName?: string; isError?: boolean; content?: unknown }[]; message?: unknown },
   limitReached: boolean,
 ): { stop?: string } {
   const st = guardOf(rec);
@@ -671,24 +661,3 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 
-/**
- * before_run_end：最后一条助手消息没有工具调用，而且
- *   - 生成的工具调用没有送达（swallowedToolCall）→ 请它重发；
- *   - 说要提问却没调 ask_user（有人能回答时）→ 请它现在提问；
- *   - 说要出卡片 / 调某个可用的工具却没调 → 请它现在调用；
- * 排一条隐藏的提醒让运行再走一轮。每次运行合计最多一次；用户停止的、收尾轮里的不补。
- * 「说了要做」的两种判断要求能续一轮（canWrapUp：评估运行照原样打分）；「没送达」是服务商的问题，评估运行也补。
- */
-export function createAskNudgeHook(): HookHandler<"before_run_end"> {
-  return async (event) => {
-    const rec = runOf(event.runId);
-    if (!rec?.lane) return undefined;
-    const nudge = askNudgeFor(rec, event.messages as Msg[]);
-    if (!nudge) return undefined;
-    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content: nudge.content, display: false, timestamp: Date.now() } as AgentMessage;
-    const queued = await rec.lane.followUp(message, undefined, BACKGROUND_CONTEXT).catch(() => null);
-    if (!queued?.ok) return undefined;
-    markNudged(rec, nudge.kind);
-    return undefined;
-  };
-}

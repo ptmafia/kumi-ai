@@ -22,7 +22,7 @@ if (mode === "start") {
   setInterval(() => undefined, 60_000);
 } else if (mode === "restart") {
   const { settleInterruptedRunsAtStartup } = await import("../../server/engine/recovery.ts");
-  const r = await settleInterruptedRunsAtStartup({ budgetMs: 10_000 });
+  const r = await settleInterruptedRunsAtStartup();
   say({ resumed: r.resumed });
   const { whenRunSettles } = await import("../../server/engine/wiring.ts");
   await whenRunSettles(cfg.runId!);

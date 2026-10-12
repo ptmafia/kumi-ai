@@ -1,4 +1,3 @@
-import { BACKGROUND_CONTEXT } from "./engine/agent-types.ts";
 import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
@@ -110,7 +109,6 @@ import {
   runRequestSummary,
   type RunRequest,
 } from "./engine/wiring";
-import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { cardActionInput } from "./engine/cards/actions";
 import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
@@ -137,7 +135,7 @@ import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, rev
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
 import { readSpans } from "./engine/telemetry";
-import { closeSessionHarness } from "./engine/registry";
+import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
 import { connectMcp } from "./mcp";
@@ -1597,15 +1595,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         // 资产名跟着会话名走（资产库、搜索用）
         if (b.name) await patchAsset(ctx, s.id, { name: b.name });
-        // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
-        if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
+        // 归档的会话不会再运行，立刻关掉它的会话（释放所有权租约）（空闲淘汰要等 10 分钟）。
+        if (b.archived === true) await closeDurableSession(s.id);
         return send(res, await wireSessionWithMode(ctx, await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
         // 删除会话 = 移到回收站（资产库里可以恢复）；30 天后由保留期清理彻底删除——正文、附件、沙箱的清理在
         // server/assets/hooks.ts 的 conversation 钩子里。?purge=1 直接彻底删除。
-        await closeSessionHarness(ctx.workspaceId, s.id);
+        await closeDurableSession(s.id);
         if (url.searchParams.get("purge") === "1") await purgeAsset(ctx, s.id);
         else await trashAsset(ctx, s.id);
         return send(res, { ok: true });

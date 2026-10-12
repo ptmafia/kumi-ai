@@ -34,7 +34,7 @@ const { integrationPreview } = await import("../server/engine/cards/preview.ts")
 const apps = await import("../server/engine/apps/installs");
 const { invokeCapability } = await import("../server/engine/apps/capabilities");
 const { defaultAgent } = await import("../shared/types");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 

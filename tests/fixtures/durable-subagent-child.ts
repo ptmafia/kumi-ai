@@ -19,7 +19,7 @@ if (mode === "start") {
   setInterval(() => undefined, 60_000);
 } else if (mode === "restart") {
   const { settleInterruptedRunsAtStartup } = await import("../../server/engine/recovery.ts");
-  const r = await settleInterruptedRunsAtStartup({ budgetMs: 10_000 });
+  const r = await settleInterruptedRunsAtStartup();
   say({ resumed: r.resumed });
   const { kumiHost, closeKumiHost } = await import("../../server/engine/durable/kumi-run.ts");
   const deadline = Date.now() + 60_000;

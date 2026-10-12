@@ -1,5 +1,4 @@
-import { type AgentMessage, type CompactionSettings, type Skill } from "./engine/agent-types.ts";
-import { Agent, type AgentTool, type StreamFn, estimateTokens, estimateContextTokens, shouldCompact, serializeConversation } from "@earendil-works/pi-agent-core";
+import { type CompactionSettings, type Skill } from "./engine/agent-types.ts";
 import { formatSkillDirectory, skillMetadata } from "./engine/skills-resources";
 import { mergeSkillLists } from "./engine/sandbox";
 import { builtinModel, builtinStreamSimple } from "./engine/catalog";
@@ -13,39 +12,23 @@ import type {
   SimpleStreamOptions,
   ThinkingLevel,
 } from "@earendil-works/pi-ai";
-import { Type } from "typebox";
 import { repo, outsideTx } from "./db/data-source.ts";
-import { Events, Runs, Messages } from "./db/entities.ts";
+import { Events } from "./db/entities.ts";
 import {
   resource,
   resources,
   resourceSecret,
-  ownSession,
-  ownRun,
-  authorize,
-  requireEdit,
   requireOwner,
-  addResource,
-  updateResource,
-  encrypt,
-  decrypt,
-  id,
   now,
-  sha,
-  transaction,
   fail,
   type Context,
 } from "./store";
-import { skillFile } from "./skills";
-import { safeFetch, safeHeaders, readLimited } from "./network";
-import { demoStream } from "./demo";
+import { safeFetch, readLimited } from "./network";
 import { withMandatoryReasoningRetry } from "./engine/model-retry";
 import type { AgentConfig, OpenRouterModel, Resource, SkillConfig } from "../shared/types";
 
 export type ApprovalVerdict = { approved: boolean; reason: string };
 export const MAX_AGENT_DEPTH = 3;
-/** agentId chain of the current call stack, keyed by runId. */
-export const runLineage = new Map<string, string[]>();
 /** Returns "" when the call is allowed, otherwise the refusal reason. */
 export function checkLineage(chain: string[], targetAgentId: string) {
   if (chain.includes(targetAgentId)) return "检测到 Agent 调用环，已阻止";
@@ -53,15 +36,6 @@ export function checkLineage(chain: string[], targetAgentId: string) {
     return `Agent 调用深度已达上限 ${MAX_AGENT_DEPTH}`;
   return "";
 }
-const textResult = (value: any) => ({
-  content: [
-    {
-      type: "text" as const,
-      text: typeof value === "string" ? value : JSON.stringify(value, null, 2),
-    },
-  ],
-  details: {},
-});
 // pg 连接池下，fire-and-forget 的并发 INSERT 提交顺序不等于 id 顺序，
 // api.ts 的 `id > ?` 游标会永久跳过晚提交的小 id。同一 runId 的事件排成一条
 // 链串行写入，保证提交顺序与 id 顺序一致。跨 runId 仍并行。
@@ -451,32 +425,6 @@ export function compactionSettingsFor(
     keepRecentTokens: Math.max(1500, Math.round(contextWindow * 0.25)),
   };
 }
-/**
- * Index of the first message to keep. Walks back from the end until the recent
- * budget is spent, then aligns to the start of a user turn so a turn is never
- * cut in half. Returns 0 when nothing should be dropped.
- */
-export function findCompactionCut(
-  messages: AgentMessage[],
-  keepRecentTokens: number,
-): number {
-  let spent = 0;
-  let cut = messages.length;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    spent += estimateTokens(messages[i]);
-    if (spent > keepRecentTokens) break;
-    cut = i;
-  }
-  if (cut <= 0) return 0;
-  while (cut < messages.length && (messages[cut] as any).role !== "user") cut++;
-  // Never drop everything: keep the final turn even when it alone busts the budget.
-  if (cut >= messages.length) {
-    for (let i = messages.length - 1; i >= 0; i--)
-      if ((messages[i] as any).role === "user") return i;
-    return 0;
-  }
-  return cut;
-}
 export function streamOptionsFor(
   provider: Resource,
   cfg: Partial<AgentConfig>,
@@ -563,54 +511,6 @@ async function testProviderConfig(p: Resource, apiKey: string) {
     fail(400, "模型连接失败");
   }
   return { ok: true, message: messageText(result), usage: result.usage };
-}
-type ChildResult = {
-  status: string;
-  error: string;
-  output: string;
-  inputTokens: number;
-  outputTokens: number;
-  toolCalls: number;
-};
-async function awaitRun(
-  runId: string,
-  signal: AbortSignal,
-): Promise<ChildResult> {
-  while (true) {
-    signal.throwIfAborted();
-    const row = await repo(Runs).findOne({
-      where: { id: runId },
-      select: { id: true, status: true, error: true, inputTokens: true,
-        outputTokens: true, toolCalls: true, sessionId: true },
-    });
-    if (!row)
-      return {
-        status: "failed",
-        error: "子运行不存在",
-        output: "",
-        inputTokens: 0,
-        outputTokens: 0,
-        toolCalls: 0,
-      };
-    if (!["running", "awaiting_approval"].includes(row.status)) {
-      // 原先按 sqlite 专有的 rowid 排序，换成 messages.seq（spec §5.2）
-      const last = await repo(Messages).findOne({
-        where: { runId, role: "assistant" },
-        select: { seq: true, content: true },
-        order: { seq: "DESC" },
-      });
-      runLineage.delete(runId);
-      return {
-        status: row.status,
-        error: row.error || "",
-        output: last?.content || "",
-        inputTokens: row.inputTokens || 0,
-        outputTokens: row.outputTokens || 0,
-        toolCalls: row.toolCalls || 0,
-      };
-    }
-    await new Promise((r) => setTimeout(r, 120));
-  }
 }
 /**
  * Task 17a（P1 修复）：脱敏正则本身从 safeError() 里拆出来单独导出——safeError()

@@ -12,7 +12,7 @@ const { modelFor } = await import("../server/runtime");
 const { checkRateLimit, resetRateLimits, RATE_LIMIT_PER_MINUTE } = await import("../server/auth");
 const { checkLineage, MAX_AGENT_DEPTH } = await import("../server/runtime");
 const { streamOptionsFor } = await import("../server/runtime");
-const { findCompactionCut, compactionSettingsFor } = await import("../server/runtime");
+const { compactionSettingsFor } = await import("../server/runtime");
 const { searchMemories } = await import("../server/runtime");
 
 const memory = (name: string, size: number) => ({
@@ -171,34 +171,6 @@ test("streamOptionsFor 对缺省配置给出安全默认值", () => {
   );
   assert.equal(o.cacheRetention, "short");
   assert.equal(o.maxRetries, 2);
-});
-
-const msg = (role: string, text: string) =>
-  ({ role, content: text, timestamp: Date.now() }) as any;
-
-test("findCompactionCut 保留最近的消息，并在用户回合边界切开", () => {
-  const messages = [
-    msg("user", "第一问".repeat(400)),
-    msg("assistant", "第一答".repeat(400)),
-    msg("user", "第二问".repeat(400)),
-    msg("assistant", "第二答".repeat(400)),
-    msg("user", "第三问"),
-    msg("assistant", "第三答"),
-  ];
-  const cut = findCompactionCut(messages, 200);
-  assert.ok(cut > 0, "应该切掉一部分历史");
-  assert.ok(cut < messages.length, "不能把所有消息都切掉");
-  assert.equal(messages[cut].role, "user", "切点必须落在用户回合的开头");
-});
-
-test("findCompactionCut 在预算充足时不切", () => {
-  const messages = [msg("user", "短问"), msg("assistant", "短答")];
-  assert.equal(findCompactionCut(messages, 100000), 0);
-});
-
-test("findCompactionCut 永远保留至少一个完整回合", () => {
-  const messages = [msg("user", "唯一一问".repeat(5000))];
-  assert.equal(findCompactionCut(messages, 10), 0);
 });
 
 test("compactionSettingsFor 依据模型输出预算调整保留窗口", () => {

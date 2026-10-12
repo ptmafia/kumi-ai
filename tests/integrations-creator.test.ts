@@ -21,7 +21,7 @@ const { compileTools, toolNeedsApproval, toolIsIdempotent, INTEGRATION_SAMPLE_CH
 const { BUILTIN_SKILLS, INTEGRATION_CREATOR_NAME, builtinNamesFor, builtinSkillsFor, builtinSkillAllowed } = await import("../server/engine/builtin-skills");
 const { parseSkill, saveSkillFiles } = await import("../server/skills");
 const { defaultAgent } = await import("../shared/types");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 

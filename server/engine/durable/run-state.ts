@@ -1,4 +1,4 @@
-// durable 轨道（KUMI_RUNTIME=durable）下「这个会话当前的 Kumi 运行」登记（迁移计划 §5.2 R3 / R6）。
+//「这个会话当前的 Kumi 运行」登记（迁移计划 §5.2 R3 / R6）。
 //
 // 一个 Kumi 会话 = 一个 Harness（host.ts），扩展（钩子、section）按会话构造一次、被多次运行复用。钩子拿到的只有
 // HookApi（conversationId / taskId），没有 Kumi 的运行号；会话级互斥（sessions.activeRun）保证同一会话同一时刻只有一次
@@ -96,10 +96,6 @@ export function currentRun(sessionId: string, conversationId?: unknown): RunReco
   return id ? runOf(id) : undefined;
 }
 
-/** 是否走 durable 运行时（本批的双轨开关，收尾批删除） */
-export function durableRuntime(): boolean {
-  return process.env.KUMI_RUNTIME === "durable";
-}
 
 /** onYield 续一轮写进记录的是一条普通用户消息；正文是运行保护固定的提醒文字，读路径 / 事件按它隐藏 */
 const NUDGE_TEXTS = new Set<string>(

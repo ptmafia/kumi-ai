@@ -1,22 +1,15 @@
 // 会话详情读取（GET /sessions/:id 的数据层，spec §4 Phase 4/5）。
 //
-// 从 server/api.ts 搬出来，两个变化：
-//   1. 消息按 lane 分支读：主转录只读 "main" 分支（Session.branch("main")），子 Agent 的条目
-//      在各自的 "sub:<runId>" 分支上，另行以 subRuns 返回——刷新页面后仍能看到子 Agent 的步骤。
-//      之前用 session.findEntries() 读全部条目，子 lane 上线后会把子 Agent 的对话混进主转录。
-//   2. runs 只返回顶层运行（lane 为空）；子运行的用量已经计入所属会话的统计，不再单列。
-//
-// 四种会话状态（老会话只在 messages 表、新会话只在 JSONL、两边都有的切换期会话、已迁移
-// 会话）的合并规则原样保留，见下方注释。
-import { BACKGROUND_CONTEXT } from "./agent-types.ts";
+// 正文是 durable 会话存储（server/engine/durable/read.ts）：主转录读主分支的 conversation，子 Agent（call_agent 的任务拥有的
+// 子 conversation，runs.lane = conv:<号>；迁来的老会话的子 Agent lane 记在 kumi.legacy 文档里）另行以 subRuns 返回。
+// runs 只返回顶层运行（lane 为空）；子 Agent 的用量各自计量，顶层运行另带 subagents 合计。
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Events, Messages, Runs, Sessions } from "../db/entities.ts";
+import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
-import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isDurableSession, isVisibleEntry } from "./durable/read.ts";
+import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry } from "./durable/read.ts";
 import { laneConversation } from "./durable/lanes.ts";
 import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
@@ -106,37 +99,6 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   });
 }
 
-/** 读某条 lane 分支上的消息（按时间正序），映射成 ChatMessage。分支不存在返回空。
- * durable 会话：main 读根 conversation（durableMessages）；子 Agent 的消息在 readSessionDetail 里按 runs.lane 读子 conversation，这里返回空。 */
-export async function branchMessages(
-  ctx: Context,
-  sessionId: string,
-  branchName: string,
-  runs: RunSpan[],
-): Promise<ChatMessage[]> {
-  if (await isDurableSession(ctx.workspaceId, sessionId)) return branchName === "main" ? durableMessages(ctx, sessionId, runs) : [];
-  const session = await openSessionStore(ctx, sessionId);
-  const branch = await session.branch(branchName, BACKGROUND_CONTEXT);
-  if (!branch) return [];
-  const entries = await branch.findEntries({ type: "message", order: "oldestFirst" }, BACKGROUND_CONTEXT);
-  return entries
-    .filter((e: any) => e.type === "message")
-    // 只给模型看的说明消息（限制 A-2 的 display:false）不展示
-    .filter((e: any) => !(e.message?.role === "custom" && e.message?.display === false))
-    .map((e: any) => {
-      // 消息真实发生的时间在 e.message.timestamp（迁移写入的条目 e.timestamp 是迁移时刻）
-      const ts = e.message?.timestamp ?? e.timestamp;
-      return {
-        id: e.id,
-        role: e.message.role,
-        content: messageText(e.message),
-        data: stripImageData(e.message),
-        runId: runIdForTimestamp(runs, ts),
-        createdAt: ts,
-      };
-    });
-}
-
 /** 详情里不回传 base64 原图：image 块换成 { type, mimeType, size, index }，原图另走
  * GET /sessions/:id/entries/:entryId/images/:index（spec Phase 8）。 */
 export function stripImageData(message: any): any {
@@ -157,15 +119,8 @@ export async function readEntryImage(
   entryId: string,
   index: number,
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
-  let block: any;
-  if (await isDurableSession(ctx.workspaceId, sessionId)) {
-    const entry = await durableEntry({ workspaceId: ctx.workspaceId, sessionId }, entryId);
-    block = entry && isVisibleEntry(entry) ? displayMessage(entry)?.content?.[index] : undefined;
-  } else {
-    const session = await openSessionStore(ctx, sessionId);
-    const entry = await session.getEntry(entryId, BACKGROUND_CONTEXT);
-    block = entry && entry.type === "message" ? (entry as any).message?.content?.[index] : undefined;
-  }
+  const entry = await durableEntry({ workspaceId: ctx.workspaceId, sessionId }, entryId);
+  const block: any = entry && isVisibleEntry(entry) ? displayMessage(entry)?.content?.[index] : undefined;
   if (!block || block.type !== "image" || typeof block.data !== "string") {
     throw Object.assign(new Error("图片不存在"), { status: 404 });
   }
@@ -228,56 +183,26 @@ export async function readSessionDetail(
     for (const r of runs) if (r.agentId) r.agentName = names.get(r.agentId) ?? "";
   }
 
-  // 查 messages 表这一步做成惰性函数：已迁移的会话不需要它。
-  const legacyMessages = async (): Promise<ChatMessage[]> =>
-    (
-      await repo(Messages).find({
-        where: { workspaceId: ctx.workspaceId, sessionId: s.id },
-        select: { seq: true, id: true, role: true, content: true, data: true, runId: true, createdAt: true },
-        order: { seq: "ASC" },
-      })
-    ).map(({ seq: _seq, ...m }) => ({ ...m, data: JSON.parse(m.data) }));
-  // 四种状态：
-  //   1. 老会话只在 messages 表（storagePath 为空）——只读 messages 表。
-  //   2. 新会话只在 JSONL（storagePath 非空、messages 表没有它）——只读 JSONL 主分支。
-  //   3. 两边都有且是不同轮次（运行时切换期）——合并后按 createdAt 排序。
-  //   4. 已迁移（migratedAt 非空）——同一段历史的两份拷贝，只读 JSONL。
-  // durable 会话（durable/read.ts 的 isDurableSession）：只读根 conversation，子 Agent 的 subRuns 暂为空（恢复批 V3）。
-  // 迁来的老会话（durable/migrate-sessions.ts）：子 Agent 的 lane 在各自的 conversation 里，照旧以 subRuns 返回
-  // call_agent 的子 Agent（恢复批 V3）：任务拥有的子会话，runs.lane = conv:<子 conversation 号>，消息读那个 conversation
-  const durable = await isDurableSession(ctx.workspaceId, s.id);
-  if (durable) {
-    // 子 Agent 的用量各自计量（父运行不上卷）：顶层运行另带 subagents（全部子 Agent 运行的合计，shared/run-usage.ts）
-    // 只算 durable 的子运行（lane = conv:…）；迁来的老子运行（sub:…）当时已上卷进父运行
-    const usage = subagentUsageByRoot(allRuns.filter((r) => laneConversation(r.lane) !== undefined));
-    for (const r of runs) if (usage.has(r.id)) r.subagents = usage.get(r.id);
-    const messages = await durableMessages(ctx, s.id, runs);
-    const subRows = await subRunRows(ctx, s.id);
-    if (!subRows.length) return { messages, runs, subRuns: [] };
-    const address = { workspaceId: ctx.workspaceId, sessionId: s.id };
-    const convs = await durableConversationEntries(address, subRows.map((r) => laneConversation(r.lane)).filter((c): c is number => c !== undefined));
-    const legacyRows = subRows.filter((r) => laneConversation(r.lane) === undefined);
-    const lanes = legacyRows.length ? await legacyLaneEntries(address, legacyRows.map((r) => r.lane)) : undefined;
-    const subRuns: SubRun[] = [];
-    for (const r of subRows) {
-      const conv = laneConversation(r.lane);
-      const entries = conv !== undefined ? convs.get(conv) : lanes?.get(r.lane);
-      if (!entries) continue;
-      subRuns.push(subRunOf(r, await durableMessages(ctx, s.id, [r], entries)));
-    }
-    return { messages, runs, subRuns };
-  }
-  const messages = s.migratedAt
-    ? await branchMessages(ctx, s.id, "main", runs)
-    : s.storagePath
-      ? [...(await legacyMessages()), ...(await branchMessages(ctx, s.id, "main", runs))].sort(
-          (a, b) => a.createdAt - b.createdAt,
-        )
-      : await legacyMessages();
-
-  // 子 Agent 运行：runs 里带 lane 的行，各自的条目在同名分支上。
+  // call_agent 的子 Agent（恢复批 V3）：任务拥有的子会话，runs.lane = conv:<子 conversation 号>，消息读那个 conversation；
+  // 迁来的老会话（durable/migrate-sessions.ts）：子 Agent 的 lane 在各自的 conversation 里（kumi.legacy 文档记着对应关系）
+  // 子 Agent 的用量各自计量（父运行不上卷）：顶层运行另带 subagents（全部子 Agent 运行的合计，shared/run-usage.ts）
+  // 只算 durable 的子运行（lane = conv:…）；迁来的老子运行（sub:…）当时已上卷进父运行
+  const usage = subagentUsageByRoot(allRuns.filter((r) => laneConversation(r.lane) !== undefined));
+  for (const r of runs) if (usage.has(r.id)) r.subagents = usage.get(r.id);
+  const messages = await durableMessages(ctx, s.id, runs);
+  const subRows = await subRunRows(ctx, s.id);
+  if (!subRows.length) return { messages, runs, subRuns: [] };
+  const address = { workspaceId: ctx.workspaceId, sessionId: s.id };
+  const convs = await durableConversationEntries(address, subRows.map((r) => laneConversation(r.lane)).filter((c): c is number => c !== undefined));
+  const legacyRows = subRows.filter((r) => laneConversation(r.lane) === undefined);
+  const lanes = legacyRows.length ? await legacyLaneEntries(address, legacyRows.map((r) => r.lane)) : undefined;
   const subRuns: SubRun[] = [];
-  for (const r of await subRunRows(ctx, s.id)) subRuns.push(subRunOf(r, await branchMessages(ctx, s.id, r.lane, [r])));
+  for (const r of subRows) {
+    const conv = laneConversation(r.lane);
+    const entries = conv !== undefined ? convs.get(conv) : lanes?.get(r.lane);
+    if (!entries) continue;
+    subRuns.push(subRunOf(r, await durableMessages(ctx, s.id, [r], entries)));
+  }
   return { messages, runs, subRuns };
 }
 

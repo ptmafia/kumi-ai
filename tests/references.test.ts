@@ -24,7 +24,7 @@ const { stripReferencesBlock, splitUserContent } = await import("../shared/refer
 const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
 const { compileAllTools, compileSubToolsetFor, childToolContextFor } = await import("../server/engine/tools");
 const { mergeTools } = await import("../server/engine/toolsets");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 import type { AgentConfig } from "../shared/types";

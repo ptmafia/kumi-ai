@@ -23,7 +23,7 @@ const { compileTools, compileAllTools, compileSubToolsetFor, childToolContextFor
 );
 const { mergeTools } = await import("../server/engine/toolsets");
 const { defaultAgent } = await import("../shared/types");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 

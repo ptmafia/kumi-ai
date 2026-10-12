@@ -12,8 +12,6 @@
 //
 // 这一条在旧运行时下是天然成立的（它的 call_agent 调的是真正的 createRun，子运行
 // 自动进 liveRuns），迁移到 harness 后必须手动维护，否则就是一次静默的行为倒退。
-import { BACKGROUND_CONTEXT } from "./agent-types.ts";
-import { type AgentLane } from "@earendil-works/pi-agent-core";
 import { releasePendingWaits, waitingOnHuman } from "./human-wait";
 import { cascadeParent } from "./run-tree";
 
@@ -52,7 +50,7 @@ export function totalRunCount(): number {
 //
 // 根因：wiring.ts 的 cancelKumiRun/超时计时器只对它自己登记的顶层 lane 调用
 // requestAbort——server/engine/tools.ts 的 call_agent 自建了另一个独立的
-// AgentLane 驱动子运行，父运行的中止完全不触达它。子运行早已登记进上面的
+// 把手驱动子运行，父运行的中止完全不触达它。子运行早已登记进上面的
 // harnessRuns（并发计数表），释放动作在 tools.ts 的 finally 里——只有子运行自己的
 // lane.drive() 落定后才会跑，父运行的中止不会让它落定，于是并发槽位泄漏：反复
 // 触发（不稳定的子 provider + 用户频繁点停止或命中整体超时）会逐步耗尽 12 个槽
@@ -66,10 +64,25 @@ export function totalRunCount(): number {
 // 用同一份逻辑从任意一个 runId 出发，顺着父子关系把还在飞行中的每一层都摁停。
 // ============================================================
 
-/** runId -> 该次运行正在使用的 AgentLane，顶层运行与 call_agent 子运行都要登记
+/** runId -> 该次运行的把手（RunLane），顶层运行与 call_agent 子运行都要登记
  * （分别由 wiring.ts 的 driveKumiRun 与 tools.ts 的 call_agent 负责 set/delete，
  * 生命周期与各自的 lane 完全对应）。 */
-export const cascadeLanes = new Map<string, AgentLane>();
+export const cascadeLanes = new Map<string, Pick<RunLane, "requestAbort">>();
+
+/** 插话 / 排队的结果：成功给出排队项的号（撤回用），失败给出原因 */
+export type QueueResult = { ok: true; value: { entryId: string } } | { ok: false; error: { _tag: string } };
+
+/**
+ * 一次运行的把手（durable 宿主给的：server/engine/durable/kumi-run.ts 的 laneShim；call_agent 子运行只有 requestAbort）。
+ * 取消、插话（steer / followUp 进 inbox）、下一轮排队与撤回都经它；cancelKumiRun / steerKumiRun、命令轮询、abortRunCascade 按 runId 找它。
+ */
+export type RunLane = {
+  requestAbort(): Promise<void>;
+  steer(input: string): Promise<QueueResult>;
+  followUp(input: string): Promise<QueueResult>;
+  nextRun(input: string): Promise<QueueResult>;
+  cancelQueued(entryId: string): Promise<{ ok: true; value: { kind: "cancelled" | "already_consumed" | "not_found" } } | { ok: false; error: { _tag: string } }>;
+};
 
 // cascadeParent（子运行 -> 父运行）定义在 ./run-tree，理由见该文件头部。
 export { cascadeParent };
@@ -108,7 +121,7 @@ export function requestRunCancel(runId: string, reason: string): void {
 export function abortRunCascade(runId: string): void {
   runAbortControllers.get(runId)?.abort();
   const lane = cascadeLanes.get(runId);
-  if (lane) void lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
+  if (lane) void lane.requestAbort().catch(() => {});
   releasePendingWaits(runId, "运行已终止");
   for (const [childId, parentId] of cascadeParent) {
     if (parentId === runId) abortRunCascade(childId);

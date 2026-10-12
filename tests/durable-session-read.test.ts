@@ -2,7 +2,7 @@
  * pi-durable 运行批：durable 会话的读取路径（server/engine/durable/read.ts、session-read.ts、cards/sources.ts、sessions.ts）。
  * DurableHost + faux provider 跑一轮带工具调用的对话（含一条 kumi.hidden 隐藏提示），宿主仍开着（持有租约）时只读读出：
  *   - 会话详情只有可见消息（user / assistant / toolResult），kumi.hidden、pi.system 不在；runId 按 message_saved 对上；assistant 带 durationMs；
- *   - readEntryImage / branchMessages / sessionToolResults 也走 durable；durableUsage 与 Harness.usage 一致；
+ *   - readEntryImage / durableMessages / sessionToolResults 也走 durable；durableUsage 与 Harness.usage 一致；
  *   - 读不抢所有权；删除会话后 session_owners / session_commits / session_meta 清掉。
  * TEST_DB 选 sqlite / pg。
  */
@@ -136,9 +136,8 @@ test("durable 会话：详情只读出可见消息（无隐藏提示）、runId 
   assert.deepEqual(detail.runs.map((r: any) => r.id), [runId]);
   assert.deepEqual(await own.sessionOwner(sessionId), lease, "只读不动所有权");
 
-  // memory 用的 branchMessages、卡片出处
-  assert.deepEqual((await SR.branchMessages(ctx, sessionId, "main", [{ id: runId, createdAt: startedAt, finishedAt: null }])).map((m) => m.id), ids);
-  assert.deepEqual(await SR.branchMessages(ctx, sessionId, "sub:x", []), []);
+  // memory 用的 durableMessages、卡片出处
+  assert.deepEqual((await SR.durableMessages(ctx, sessionId, [{ id: runId, createdAt: startedAt, finishedAt: null }])).map((m) => m.id), ids);
   const results = await sessionToolResults({ ctx, sessionId } as ToolContext, ["read_reference"]);
   assert.deepEqual(results, [{ toolCallId: "c1", tool: "read_reference", value: { id: "as_1", total: 42, url: "https://example.com/r" } }]);
   assert.equal((await R.durableEntry({ workspaceId, sessionId }, ids[1]))?.kind, "pi.assistant");

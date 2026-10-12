@@ -25,7 +25,7 @@ const { planPreview, startAssetPreview, assetPreviewStatus, _resetPreviewsForTes
 const { storeAssetBytes } = await import("../server/engine/assets");
 const { compileTools } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";

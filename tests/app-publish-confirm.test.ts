@@ -22,7 +22,7 @@ const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { shareAsset } = await import("../server/assets/repo");
 const { summarizeApproval } = await import("../src/features/conversation/approvalSummary.ts");
 const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";

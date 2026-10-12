@@ -1,30 +1,19 @@
-// 运行上下文注册表：runId → 这次运行的 ctx / agent / toolContext / lane。
+// 运行登记：runId → 这次运行的 ctx / agent / toolContext / 计量与运行保护状态。
 //
-// 为什么需要它：AgentHarness 现在按会话缓存、被多次运行与多条 lane 复用
-// （server/engine/registry.ts），hooks 只在构造时注册一次。钩子拿到的只有
-// `event.runId`（= drive 的 operationId = 我们的 runId），必须能从 runId 反查出
-// "这次运行是谁发起的、用哪份 Agent 配置、工具上下文是什么"。
-//
-// harness 的 toolContext / systemPrompt 都支持函数形式，函数入参是 lane.accept /
-// lane.drive 传入的 Context（已用 spike 实测，见第一部分账本 S2）。我们把 runId 放进
-// Context 值里（RUN_KEY），harness 回调时用 runIdOf(context) 取出 runId，再 runOf()
-// 拿到整份记录——这就是 per-lane 差异的传递通道。
-import { BACKGROUND_CONTEXT, createContextKey, withContextValue, type ChordContext } from "./agent-types.ts";
-import { type AgentLane } from "@earendil-works/pi-agent-core";
+// durable 扩展（server/engine/durable/kumi-run.ts 的钩子、prompt.ts 的 section）拿到的只有会话与 conversation，
+// 由 run-state.ts 按会话 / conversation 找到运行号，再 runOf() 拿到整份记录；审批钩子（run-config.ts 的
+// approvalInfoFromRegistry）、计量、运行保护都从这里读。
 import type { Context } from "../store";
 import type { AgentConfig, Resource } from "../../shared/types";
 import type { ToolContext } from "./tools";
 import type { MentionPrompt } from "./mention";
 import type { Locale } from "../../shared/i18n/index.ts";
 
-export const RUN_KEY = createContextKey<string>("kumi.runId");
-
 export type RunRecord = {
   runId: string;
   ctx: Context;
   agent: Resource<AgentConfig>;
   tc: ToolContext;
-  lane?: AgentLane;
   sessionId: string;
   parentRunId?: string;
   /** turn_end 计数，供 maxTurns 守卫使用（server/engine/generation.ts）。 */
@@ -53,7 +42,7 @@ export type RunRecord = {
   creditsOut?: boolean;
   /**
    * 计费 B3：这次运行收到的 usage 事件数 / 已处理完（扣减落库或不用记）的个数、第一次模型请求前上下文里已有的回复条数。
-   * 下一次请求前（loop-guard 的 transform_context）等上一次回复的扣减落库，再判积分是否用完（usage 事件经 lane.watch 异步送达）
+   * 下一次请求前（loop-guard 的 transform_context）等上一次回复的扣减落库，再判积分是否用完（计量在 provider 层异步落库）
    */
   usageSeen?: number;
   usageDone?: number;
@@ -61,11 +50,11 @@ export type RunRecord = {
   assistantBase?: number;
   /** durable 轨道：provider 层计量按价目表算出的参考成本（微美元）累计；连接上没填单价时 runs.cost 用它 */
   meterCostMicros?: number;
-  /** durable 轨道（KUMI_RUNTIME=durable，server/engine/durable/kumi-run.ts）的运行把手；旧 harness 的运行没有 */
+  /** 这次运行在 durable 宿主里的把手（server/engine/durable/kumi-run.ts）；只登记不跑的运行（单测手搓）没有 */
   durable?: DurableRunHandle;
 };
 
-/** durable 轨道下钩子 / 工具要用到的这次运行的东西 */
+/** 钩子 / 工具要用到的这次运行的东西 */
 export type DurableRunHandle = {
   /** 这次运行所在 conversation 的 provider sessionId（生成参数登记的键；子 Agent 是它的子 conversation 的） */
   providerSid: string;
@@ -99,13 +88,4 @@ export function registerRun(rec: RunRecord): () => void {
 
 export function runOf(runId: string): RunRecord | undefined {
   return runs.get(runId);
-}
-
-/** 派生一个带 runId 值的 Context，传给 lane.accept / lane.drive / lane.prompt。 */
-export function runContext(runId: string, base: ChordContext = BACKGROUND_CONTEXT): ChordContext {
-  return withContextValue(RUN_KEY, runId, base);
-}
-
-export function runIdOf(context: ChordContext): string | undefined {
-  return context.value(RUN_KEY);
 }

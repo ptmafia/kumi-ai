@@ -33,7 +33,7 @@ const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring
 const { ensureAppTable, insertRows } = await import("../server/engine/tables/store");
 const { messagesLanguage } = await import("../server/engine/language-reminder");
 const { addMember } = await import("./helpers/apps.ts");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 import type { AgentConfig } from "../shared/types";

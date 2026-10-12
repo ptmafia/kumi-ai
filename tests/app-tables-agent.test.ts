@@ -31,7 +31,7 @@ const { resolveReferences, referencesBlock, addToScope, readReference } = await 
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { resolveCard } = await import("../shared/cards/resolve.ts");
 const { parseCardSpec } = await import("../shared/cards/schema.ts");
-const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT: cc } = await import("../server/engine/agent-types.ts");
 import type { ToolContext } from "../server/engine/tools";
 
 const ws = "ws_tables_agent";

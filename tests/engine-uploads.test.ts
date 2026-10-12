@@ -16,7 +16,7 @@ after(async () => {
 const { validateRunFiles, saveUploads, listUploads, readUpload, syncUploadsToEnv, attachmentsBlock, stripAttachmentsBlock, deleteSessionUploads, sanitizeFileName, FILE_MAX_COUNT } = await import("../server/engine/uploads");
 const { openSandboxEnv } = await import("../server/engine/sandbox-env");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 
 const workspaceId = "ws_uploads";

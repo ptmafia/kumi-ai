@@ -3,15 +3,13 @@
 // 单实例时这些都是内存操作（harnessRunLanes 里拿 lane 直接调）。多实例部署下，收到 HTTP 请求的实例
 // 未必是驱动这次运行的实例——于是命令先落进 run_commands 表，驱动实例在运行期间每 COMMAND_POLL_MS
 // 拉一次、执行、写 handledAt / result。本实例有 lane 时仍走快路径直接执行，同时写一条已处理的行留痕。
-import { BACKGROUND_CONTEXT } from "./agent-types.ts";
-import { type AgentLane } from "@earendil-works/pi-agent-core";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { RunCommands, type RunCommandRow } from "../db/entities.ts";
 import { ApiError, id as newId, now, type Context } from "../store";
 import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import { emit } from "../runtime";
-import { abortRunCascade, harnessCancelReasons } from "./concurrency";
+import { abortRunCascade, harnessCancelReasons, type RunLane } from "./concurrency";
 
 export type SteerMode = "steer" | "followUp" | "nextRun";
 export type RunCommand =
@@ -91,7 +89,7 @@ export async function waitForCommandResult(commandId: string, timeoutMs = COMMAN
  */
 export const nextRunQueuers = new Map<string, string>();
 
-export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLane, cmd: RunCommand): Promise<CommandResult> {
+export async function applyRunCommand(ctx: Context, runId: string, lane: RunLane, cmd: RunCommand): Promise<CommandResult> {
   try {
     switch (cmd.kind) {
       case "cancel":
@@ -102,17 +100,17 @@ export async function applyRunCommand(ctx: Context, runId: string, lane: AgentLa
       case "steer": {
         const result =
           cmd.mode === "followUp"
-            ? await lane.followUp(cmd.input, undefined, BACKGROUND_CONTEXT)
+            ? await lane.followUp(cmd.input)
             : cmd.mode === "nextRun"
-              ? await lane.nextRun(cmd.input, undefined, BACKGROUND_CONTEXT)
-              : await lane.steer(cmd.input, undefined, BACKGROUND_CONTEXT);
+              ? await lane.nextRun(cmd.input)
+              : await lane.steer(cmd.input);
         if (!result.ok) return failed(msg("插话失败：{error}"), { error: result.error._tag });
         if (cmd.mode === "nextRun") nextRunQueuers.set(result.value.entryId, cmd.by ?? ctx.userId);
         emit(ctx, runId, "steered", { mode: cmd.mode, input: cmd.input, entryId: result.value.entryId });
         return { ok: true, entryId: result.value.entryId };
       }
       case "cancelQueued": {
-        const result = await lane.cancelQueued(cmd.entryId, BACKGROUND_CONTEXT);
+        const result = await lane.cancelQueued(cmd.entryId);
         if (!result.ok) return failed(msg("取消排队项失败：{error}"), { error: result.error._tag });
         return { ok: true, kind: result.value.kind };
       }
@@ -142,7 +140,7 @@ function parseCommand(row: RunCommandRow): RunCommand | undefined {
  * 每一批按 createdAt 顺序执行；行先被"认领"（条件更新 handledAt IS NULL → 现在），两个实例同时
  * 驱动同一运行的异常情况下也不会重复执行。
  */
-export function pollRunCommands(ctx: Context, runId: string, lane: AgentLane): () => Promise<void> {
+export function pollRunCommands(ctx: Context, runId: string, lane: RunLane): () => Promise<void> {
   let stopped = false;
   let inFlight: Promise<void> = Promise.resolve();
   const tick = async () => {

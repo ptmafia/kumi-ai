@@ -7,10 +7,9 @@
 // 判断一个会话是不是 durable 格式（isDurableSession）：
 //   1. session_meta 有这个会话且 storageVersion = 2 → durable；
 //   2. session_meta 有这个会话但版本不是 2（旧 db 存储）→ 旧格式；
-//   3. 没有 session_meta：durableRuntime()（KUMI_RUNTIME=durable）且 sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）
-//      且 messages 表没有它的行（不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则旧格式。
-//      第 3 条的意义：durable 轨道下新会话还没开始跑时，其它读路径不能去调 openSessionStore——它会为会话建出旧格式正文
-//      （JSONL 头或 storageVersion=1 的 session_meta），之后宿主建 durable 存储就会撞主键。
+//   3. 没有 session_meta：sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）且 messages 表没有它的行
+//      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
+//      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
 import { isNudgeText } from "./run-state.ts";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -20,7 +19,6 @@ import { KumiNoteEntry } from "./write.ts";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
 import { mainConversationId } from "./branch-doc.ts";
 import { DEFAULT_VISIBLE_KINDS } from "./events-map.ts";
-import { durableRuntime } from "./run-state.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const PAGE = 500;
@@ -29,7 +27,6 @@ const PAGE = 500;
 export async function isDurableSession(workspaceId: string, sessionId: string): Promise<boolean> {
   const meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
   if (meta) return Number(meta.storageVersion) === DURABLE_STORAGE_VERSION;
-  if (!durableRuntime()) return false;
   const row = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
   if (row?.storagePath) return false;
   return !(await repo(Messages).exists({ where: { sessionId, workspaceId } }));

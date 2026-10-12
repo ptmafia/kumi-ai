@@ -53,7 +53,7 @@ afterEach(async () => {
 async function restart(runId: string): Promise<{ resumed: number }> {
   await suspendDurableHost();
   await whenRunSettles(runId);
-  const r = await settleInterruptedRunsAtStartup({ budgetMs: 5000 });
+  const r = await settleInterruptedRunsAtStartup();
   return { resumed: r.resumed };
 }
 
@@ -148,7 +148,7 @@ test("服务停着时有人批准了：重启后直接放行，不再等、不�
     // 停机期间别的实例上有人点了批准：决定只落进 actions 表
     await decideKumiAction(ctx, card.id, true);
     const before = (await eventsOfRun(runId, "approval_required")).length;
-    assert.equal((await settleInterruptedRunsAtStartup({ budgetMs: 5000 })).resumed, 1);
+    assert.equal((await settleInterruptedRunsAtStartup()).resumed, 1);
     const row = await settled(runId);
     assert.equal(row.status, "completed", row.error ?? "");
     assert.equal(s.tool.calls(), 1);
@@ -327,13 +327,13 @@ test("别的实例持有会话所有权（租约有效）：启动接管不碰�
     await whenRunSettles(runId);
     await updateRows("runs", { id: runId }, { instanceId: "live-peer", heartbeatAt: now() - INSTANCE_STALE_MS - 5000 });
     await updateRows("session_owners", { sessionId: s.sessionId }, { ownerInstance: "live-peer", leaseUntil: now() + 60_000 });
-    assert.equal((await settleInterruptedRunsAtStartup({ budgetMs: 2000 })).resumed, 0);
+    assert.equal((await settleInterruptedRunsAtStartup()).resumed, 0);
     assert.equal((await findRow("runs", { id: runId })).status, "running", "不落 interrupted");
     assert.equal(harnessRuns.has(runId), false);
     // 租约到期后才接得上
     hang = false;
     await updateRows("session_owners", { sessionId: s.sessionId }, { leaseUntil: now() - 1 });
-    assert.equal((await settleInterruptedRunsAtStartup({ budgetMs: 2000 })).resumed, 1);
+    assert.equal((await settleInterruptedRunsAtStartup()).resumed, 1);
     assert.equal((await settled(runId)).status, "completed");
   } finally {
     await s.close();
@@ -354,7 +354,7 @@ test("接不上的运行（发起人已不是成员）：落 interrupted、会�
     await suspendDurableHost();
     await whenRunSettles(runId);
     await deleteRows("memberships", { workspaceId: other.workspaceId, userId: other.userId });
-    assert.equal((await settleInterruptedRunsAtStartup({ budgetMs: 2000 })).resumed, 0);
+    assert.equal((await settleInterruptedRunsAtStartup()).resumed, 0);
     const row = await findRow("runs", { id: runId });
     assert.equal(row.status, "interrupted");
     assert.equal((await findRows("actions", { runId }))[0].status, "expired", "审批卡失效（没有执行）");
@@ -387,7 +387,7 @@ test("同一次启动接管里有一个会话接不上：不挡别的会话，�
     await whenRunSettles(g.runId);
     await whenRunSettles(b.runId);
     await deleteRows("memberships", { workspaceId: gone.workspaceId, userId: gone.userId });
-    const r = await settleInterruptedRunsAtStartup({ budgetMs: 5000 });
+    const r = await settleInterruptedRunsAtStartup();
     assert.equal(r.resumed, 1, "接得上的那个照常接上：" + JSON.stringify(r));
     assert.equal((await settled(g.runId)).status, "completed");
     assert.equal((await findRow("runs", { id: b.runId })).status, "interrupted", "接不上的落 interrupted，不挂着");

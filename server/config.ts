@@ -8,15 +8,14 @@ type Env = Record<string, string | undefined>;
 /** 只接受正整数 / 非负整数的配置（毫秒、字节、个数） */
 const POSITIVE = [
   "PORT", "HEARTBEAT_MS", "INSTANCE_STALE_MS", "APPROVAL_POLL_MS", "COMMAND_POLL_MS", "COMMAND_WAIT_MS", "SSE_HEARTBEAT_MS",
-  "SHUTDOWN_GRACE_MS", "STARTUP_SETTLE_BUDGET_MS", "SETTLE_WAIT_MS", "HARNESS_IDLE_MS", "MAX_CONCURRENT_RUNS", "MAX_RUNS_PER_WORKSPACE",
+  "SHUTDOWN_GRACE_MS", "SESSION_LEASE_MS", "SESSION_IDLE_MS", "SESSION_MAX_OPEN", "SESSION_PROGRESS_MS", "MAX_CONCURRENT_RUNS", "MAX_RUNS_PER_WORKSPACE",
   "SANDBOX_RESPONSE_MAX_BYTES", "APP_TOOL_TIMEOUT_MS", "APP_INVOKE_PER_MINUTE", "AGENT_DRAFT_PER_MINUTE", "AGENT_DRAFT_PER_DAY",
   "APP_DATA_MAX_BYTES", "ASSET_FILE_MAX_BYTES", "KEEP_ALIVE_TIMEOUT_MS", "DB_POOL_MAX", "DB_CONNECT_TIMEOUT_MS", "DB_STATEMENT_TIMEOUT_MS",
   "DB_LOCK_WARN_MS", "RETENTION_DAYS", "LLM_IDLE_TIMEOUT_MS", "RUN_WATCHDOG_GRACE_MS", "LLM_CONNECT_TIMEOUT_MS",
-  "DNS_LOOKUP_TIMEOUT_MS", "SESSION_CACHE_IDLE_MS", "SANDBOX_EXEC_DEFAULT_TIMEOUT_MS", "MCP_CONNECT_DEADLINE_MS", "MCP_IDLE_TIMEOUT_MS", "PUBLISH_LOCK_WAIT_MS", "SANDBOX_EXEC_MAX_TIMEOUT_MS",
+  "DNS_LOOKUP_TIMEOUT_MS", "SANDBOX_EXEC_DEFAULT_TIMEOUT_MS", "MCP_CONNECT_DEADLINE_MS", "MCP_IDLE_TIMEOUT_MS", "PUBLISH_LOCK_WAIT_MS", "SANDBOX_EXEC_MAX_TIMEOUT_MS",
 ];
 const NON_NEGATIVE = ["PRESTOP_DELAY_MS", "DRAIN_TIMEOUT_MS", "TRUST_PROXY"];
 const ENUMS: Record<string, string[]> = {
-  SESSION_STORE: ["jsonl", "db"],
   LOG_FORMAT: ["json", "pretty"],
   LOG_LEVEL: ["debug", "info", "warn", "error"],
   NODE_ENV: ["production", "development", "test"],
@@ -38,7 +37,7 @@ export function validateConfig(env: Env = process.env): ConfigReport {
   const production = env.NODE_ENV === "production";
   const publicUrl = String(env.KUMI_PUBLIC_URL ?? "").trim();
   const https = /^https:\/\/[^\s/]+/i.test(publicUrl);
-  const multiInstance = has("DATABASE_URL") && env.SESSION_STORE === "db";
+  const multiInstance = has("DATABASE_URL");
 
   if (production) {
     if (!publicUrl) errors.push("生产环境必须设置 KUMI_PUBLIC_URL（用户访问 Kumi 的 https 地址，OAuth 回调、应用工具回调、Cookie 都依赖它）");
@@ -50,10 +49,10 @@ export function validateConfig(env: Env = process.env): ConfigReport {
     if (has("APP_TOOL_URL_TEMPLATE"))
       errors.push("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查用（把应用工具调用改发到本机地址），生产环境不能设置：应用工具调用必须发往应用的发布地址");
     if (!multiInstance)
-      warnings.push("当前不是多实例形态（需要 DATABASE_URL + SESSION_STORE=db + INSTANCE_ID）：只能单实例运行，发布更新时服务会中断，无法零停机");
+      warnings.push("当前不是多实例形态（需要 DATABASE_URL 指向 PostgreSQL + 每个实例设 INSTANCE_ID）：只能单实例运行，发布时在途运行挂起、新进程起来后接着跑，但新进程起来之前服务不可用，无法零停机");
   }
   if (multiInstance && !has("INSTANCE_ID")) {
-    const msg = "多实例部署（DATABASE_URL + SESSION_STORE=db）必须给每个实例设置稳定的 INSTANCE_ID：缺省值存在共享的 DATA_DIR 里，所有实例会共用一个 id，启动时互相把对方的运行当成自己的遗留来中断";
+    const msg = "多实例部署（DATABASE_URL）必须给每个实例设置稳定的 INSTANCE_ID：缺省值存在共享的 DATA_DIR 里，所有实例会共用一个 id，启动时互相把对方的运行当成自己的遗留来中断";
     if (production) errors.push(msg);
     else warnings.push(msg);
   }

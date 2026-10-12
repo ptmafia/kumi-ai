@@ -83,13 +83,12 @@ test("回收站：页面删除进回收站、可恢复、彻底删除；被 Agen
 });
 
 test("会话消息存成资产；数据表的行可以查看", async () => {
-  const { createSession, openSessionStore } = await import("../server/engine/sessions");
+  const { createSession } = await import("../server/engine/sessions");
   const agent = await addResource(alice, "agent", "写手", { description: "", prompt: "p", providerId: "demo", skillIds: [], toolIds: [], mcpIds: [], subAgentIds: [] } as any);
   const s = await createSession(alice, agent.id, "存消息");
   const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
   const r = await runWithHarness(alice, agent.id, s.id, "帮我看看最近转化率");
   await whenRunSettles(r.runId);
-  void openSessionStore;
   const detail = await call(ALICE, `/sessions/${s.id}`);
   const reply = detail.body.messages?.find((m: any) => m.role === "assistant" && m.content);
   assert.ok(reply, "要有一条带文字的回复：" + JSON.stringify(detail.body.runs));

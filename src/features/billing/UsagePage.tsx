@@ -130,7 +130,7 @@ export function UsageView(p: UsageViewProps) {
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{row.byok ? "—" : formatCredits(row.credits, lang)}</TableCell>
                   <TableCell className="text-right whitespace-nowrap text-ink-2 tabular-nums">
-                    {row.key === "sandbox" ? t("{n} 分钟", { n: row.minutes }) : tokensOf(row) ? formatTokens(tokensOf(row)) : "—"}
+                    {row.key === "sandbox" ? t("{n} 分钟", { n: row.minutes }) : tokensOf(row) ? `${formatTokens(tokensOf(row))} tokens` : "—"}
                   </TableCell>
                   <TableCell className="text-right text-ink-3 tabular-nums">{usageShare(row, r.total)}</TableCell>
                 </TableRow>
@@ -139,7 +139,8 @@ export function UsageView(p: UsageViewProps) {
             <TableFooter>
               <TableRow className="hover:bg-transparent">
                 <TableCell>{t("合计")}</TableCell>
-                <TableCell className="text-right tabular-nums">{formatCredits(r.total, lang)}</TableCell>
+                {/* 合计 = 各行显示值相加（B11 通读：各行向上取整，合计按实际时对不上） */}
+                <TableCell className="text-right tabular-nums">{formatCredits(r.rows.reduce((n, x) => n + (x.byok ? 0 : Math.ceil(x.credits / 1000) * 1000), 0), lang)}</TableCell>
                 <TableCell />
                 <TableCell />
               </TableRow>
@@ -149,7 +150,7 @@ export function UsageView(p: UsageViewProps) {
       )}
       {r && r.rows.length > 0 && (
         <p className="mx-4 md:mx-8 mt-0 mb-6 max-w-2xl text-caption text-ink-3" data-usage-note>
-          {t("「用量」一列：模型调用写 tokens（模型读写的文字量），执行服务写分钟数（Agent 在云端运行代码、处理文件的时间）。自带 API Key 的调用不扣积分。每一行的积分向上取整显示，合计按实际用量算，可能比各行相加略少。")}
+          {t("「用量」一列：模型调用写 tokens（模型读写的文字量），执行服务写分钟数（Agent 在云端运行代码、处理文件的时间）。自带 API Key 的调用不扣积分。每一行的积分向上取整显示，扣费按实际用量算，可能比显示的略少。")}
         </p>
       )}
     </>
@@ -167,7 +168,7 @@ function UsageMeter({ report: r, self }: { report: UsageResponse; self: boolean 
       <div className="flex items-baseline justify-between gap-3 text-ui">
         <span className="text-ink-2">{self ? t("工作空间本周期的积分") : t("本周期积分")}</span>
         <span className="font-medium text-ink tabular-nums">
-          {unlimited ? t("已用 {used}（不限额）", { used: formatCredits(used, lang) }) : t("已用 {used} / {total}", { used: formatCredits(used, lang), total: formatCredits(total, lang) })}
+          {unlimited ? t("已用 {used}（不限额）", { used: formatCredits(used, lang) }) : t("已用 {used} · 还剩 {left}", { used: formatCredits(used, lang), left: formatCredits(Math.max(0, total - used), lang) })}
         </span>
       </div>
       {!unlimited && (

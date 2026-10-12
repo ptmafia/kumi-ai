@@ -210,3 +210,23 @@ test("「套餐与账单」积分一块：试用积分与加购分开写、写�
   assert.match(html, /试用积分 1,995（2026-10-26 失效）/);
   assert.ok(html.includes(CREDITS_REFERENCE.slice(0, 12)));
 });
+
+// ---------------------------------------------------------------- §M.3 通读第 2 轮
+test("换套餐的金额连额外编辑者席位一起算：入门版 $159 + 1 个额外席位 $35", async () => {
+  const { planTotal } = await import("../src/features/billing/billingCopy.ts");
+  const starter: any = { id: "starter", prices: { month: { base: 15_900, extraSeat: 3_500 }, year: { base: 154_800, extraSeat: 42_000 } } };
+  assert.deepEqual(planTotal(starter, "month", 1), { total: 19_400, base: 15_900, seat: 3_500 });
+  assert.deepEqual(planTotal(starter, "year", 0), { total: 154_800, base: 154_800, seat: null });
+  assert.equal(planTotal({ ...starter, prices: {} }, "month", 0), null);
+});
+
+test("「套餐与账单」积分一块：用超的部分写出来，可用数和各档对得上", async () => {
+  const { BillingSections } = await import("../src/features/billing/BillingPage.tsx");
+  const now = Date.UTC(2026, 9, 12);
+  const sub: any = { plan: "pro", planVersion: "2026-10", status: "active", interval: "month", currency: "USD", region: "global", seats: 5, editors: 1, periodStart: now, periodEnd: now + 31 * 86_400_000, trialEndsAt: null, cancelAt: null, scheduled: null, channel: "stripe", paymentMethod: null, billingDetails: null, pastDueSince: null, overQuota: [], price: { currency: "USD", base: 49_900, extraSeat: 3_500 }, entitlements: { editorSeatsIncluded: 5, monthlyCredits: 40_000, extraEditors: true } };
+  const overview: any = { subscription: sub, balance: { periodStart: now, periodEnd: now + 31 * 86_400_000, monthly: 40_000, included: -258, purchased: 9995, trial: 0, available: 9737, overdraftLimit: 4000, usedThisPeriod: 40_258, paused: null }, invoices: [], plans: [], packs: [], currency: "USD", currencies: ["USD"], payment: "card", salesEmail: null };
+  const noop = () => {};
+  const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
+  assert.match(html, /9,737/);
+  assert.match(html, /上次用超了 258，已从可用积分里扣回/);
+});

@@ -14,7 +14,7 @@ import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { msg } from "../../../shared/i18n/index";
 import type { BillingDetails, Currency, PlanId, SubscriptionView } from "../../../shared/billing/types";
 import { billingApi, type BillingOverview, type OfflineInvoice, type PackOffer, type PlanOffer } from "./api";
-import { CREDITS_REFERENCE, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
+import { CREDITS_REFERENCE, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
 import { formatMoney } from "./format";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 
@@ -74,14 +74,6 @@ export function UpgradePlansPanel({
                 {[price.sub, saving ? t("比按月付省 {n}%", { n: saving }) : null].filter(Boolean).join(" · ")}
               </p>
             </div>
-            <ul className="m-0 flex flex-1 list-none flex-col gap-1.5 p-0 text-caption text-ink-2">
-              {offerFeatures(p.entitlements).map((f) => (
-                <li key={f} className="flex items-start gap-1.5">
-                  <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
-                  <span className="min-w-0">{f}</span>
-                </li>
-              ))}
-            </ul>
             {action === "current" ? (
               <Button variant="secondary" disabled data-plan-current>
                 {t(BILLING_TERMS.currentPlan)}
@@ -104,6 +96,14 @@ export function UpgradePlansPanel({
                 {t("选择")}
               </Button>
             )}
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-caption text-ink-2">
+              {offerFeatures(p.entitlements).map((f) => (
+                <li key={f} className="flex items-start gap-1.5">
+                  <Check aria-hidden className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+                  <span className="min-w-0">{f}</span>
+                </li>
+              ))}
+            </ul>
           </section>
         );
       })}
@@ -264,16 +264,32 @@ export function UpgradeDialog({
     const when = changeTiming({ plan: sub.plan, interval: sub.interval }, { plan: offer.id, interval });
     if (when === "same") return;
     const target = t("{plan}（{interval}）", { plan: planName(offer.id), interval: interval === "year" ? t("按年付") : t("按月付") });
+    // 金额连额外编辑者席位一起算（B11 通读第 2 轮：只写基础价，看不出要不要为多出的席位付钱）
+    const l = locale();
+    const cur = overview.currency;
+    const extra = Math.max(0, sub.seats - (sub.entitlements.editorSeatsIncluded ?? sub.seats));
+    const next = planTotal(offer, interval, extra);
+    const money = (n: number) => withTax(formatMoney(n, cur, l), cur);
+    const nextText = next
+      ? next.seat
+        ? t("{total}（{plan} {base} + {n} 个额外编辑者席位）", { total: money(next.total), plan: planName(offer.id), base: formatMoney(next.base, cur, l), n: extra })
+        : money(next.total)
+      : "—";
+    // 今天大概扣多少：与 Stripe 按比例的规则一致（换周期：新价全额减旧价没用完的部分；同周期：差价 × 剩余比例）
+    const curTotal = sub.price ? sub.price.base + extra * (sub.price.extraSeat ?? 0) : 0;
+    const frac = sub.periodEnd && sub.periodEnd > sub.periodStart ? Math.max(0, Math.min(1, (sub.periodEnd - Date.now()) / (sub.periodEnd - sub.periodStart))) : 0;
+    const today = next ? Math.max(0, Math.round(interval !== sub.interval ? next.total - curTotal * frac : (next.total - curTotal) * frac)) : null;
     ask({
       title: when === "now" ? t("改为{plan}？", { plan: target }) : t("到期后改为{plan}？", { plan: target }),
       description:
         when === "now"
-          ? t("立即生效：今天扣{plan}的价格减去现在套餐本期没用完的部分（用当前的付款方式），积分按剩余天数补发；之后{every} {amount}。", {
+          ? t("立即生效：今天约扣 {today}（{plan}的价格减去现在套餐本期没用完的部分，用当前的付款方式），积分按剩余天数补发；之后{every} {amount}。", {
+              today: today === null ? "—" : money(today),
               plan: target,
               every: interval === "year" ? t("billing::每年") : t("billing::每月"),
-              amount: offer.prices[interval] ? withTax(formatMoney(offer.prices[interval]!.base, overview.currency, locale()), overview.currency) : "—",
+              amount: nextText,
             })
-          : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, ...(offer.prices[interval] ? { price: withTax(formatMoney(offer.prices[interval]!.base, overview.currency, locale()), overview.currency) } : {}) }),
+          : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, ...(next ? { price: nextText } : {}) }),
       confirmLabel: t("确认更改"),
       tone: "primary",
       errorPrefix: t("更改套餐失败："),
@@ -323,9 +339,13 @@ export function UpgradeDialog({
         ? t("功能已经开通。请按通知书完成对公转账，到账后发放本期积分。")
         : reason ||
           (tab === "credits"
-            ? t("买的积分 12 个月内有效，先用套餐包含的，再用买的。")
+            ? sub?.plan === "free"
+              ? t("免费版不能购买积分：先升级套餐，之后可以随时买。")
+              : t("买的积分 12 个月内有效，先用套餐包含的，再用买的。")
             : sub?.status === "trialing"
-              ? t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分。")
+              ? overview?.payment === "bank_transfer"
+                ? t("生成付款通知书后套餐立即开通、试用结束；试用剩下的积分用到原来的试用结束日，套餐的积分在确认到账后发放。")
+                : t("选择后试用立即结束、从今天开始计费，试用剩下的积分作废、按新套餐发放本月积分。")
               : t("选择适合团队的套餐，之后随时可以更改。"));
 
   return (

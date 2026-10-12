@@ -29,7 +29,7 @@ export type PlanCard = { title: string; line: string; tone: "ok" | "warn" | "err
 /** 金额后面注明含不含税（人民币价含税，美元、日元不含；B11 通读：「下次付款 $499」实际扣款更高） */
 export const withTax = (amount: string, currency: Currency) => (currency === "CNY" ? amount : t("{amount}（不含税）", { amount }));
 
-export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?: InvoiceView | null; offers?: PlanOffer[]; currency?: Currency } = {}): PlanCard {
+export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?: InvoiceView | null; offers?: PlanOffer[]; currency?: Currency; salesEmail?: string | null } = {}): PlanCard {
   const now = o.now ?? Date.now();
   const name = planName(sub.plan);
   const price = sub.price ? withTax(formatMoney(sub.price.base, sub.price.currency, locale()), sub.price.currency) : null;
@@ -63,7 +63,7 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
     return { title: name, line: at ? t("已取消，{date} 后转为免费版；到期前可以恢复订阅", { date: formatBillingDate(at) }) : t("已取消，到期后转为免费版"), tone: "warn" };
   }
   // active
-  if (sub.plan === "free") return { title: name, line: t("1 位编辑者、每月 500 积分、只能用经济档模型（DeepSeek Flash 这一类）、最多 2 个应用和 1 个场景本体；升级后可以邀请更多编辑者、使用全部模型"), tone: "neutral" };
+  if (sub.plan === "free") return { title: name, line: t("1 位编辑者、每月 500 积分（用完要等下个月或升级，免费版不能买积分）、只能用经济档模型（便宜，适合日常问答）、最多 2 个应用和 1 个业务指标库；升级后可以邀请更多编辑者、使用全部模型"), tone: "neutral" };
   const parts = [intervalName(sub.interval)].filter(Boolean);
   if (sub.channel === "offline") parts.push(t("对公转账"));
   if (end && price) parts.push(sub.channel === "offline" ? t("到期 {date} · {amount}", { date: end, amount: price }) : t("下次付款 {date} · {amount}", { date: end, amount: price }));
@@ -86,7 +86,14 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
       tone: "neutral",
     };
   }
-  if (sub.channel === "offline" && end) return { title: name, line: t("{line}。到期前 7 天会在这里生成下一期付款通知书；要更改套餐请联系 Kumi", { line }), tone: "ok" };
+  if (sub.channel === "offline" && end)
+    return {
+      title: name,
+      line: o.salesEmail
+        ? t("{line}。到期前 7 天会在这里生成下一期付款通知书；要更改套餐请发邮件到 {email}", { line, email: o.salesEmail })
+        : t("{line}。到期前 7 天会在这里生成下一期付款通知书；要更改套餐请联系你的 Kumi 对接人", { line }),
+      tone: "ok",
+    };
   return { title: name, line: line || t("合同套餐，由 Kumi 为你设置"), tone: "ok" };
 }
 
@@ -114,7 +121,7 @@ export const canCancel = (sub: SubscriptionView) => sub.status === "active" && (
 
 /** 取消订阅的确认句（写清到期时间与之后的变化） */
 export const cancelCopy = (sub: SubscriptionView) =>
-  t("{date} 前照常使用{plan}；之后改为免费版：1 位编辑者、每月 500 积分、只能用经济档模型，数据都会保留，超出免费版的内容不能再新建。已经买的积分 12 个月内仍可使用。到期前可以恢复订阅。不退款。", {
+  t("{date} 前照常使用{plan}；之后改为免费版：1 位编辑者、每月 500 积分、只能用经济档模型。现有的编辑者、应用和数据都保留、照常使用，但超出免费版的不能再新增（例如不能再加编辑者、应用超过 2 个时不能再建）。已经买的积分 12 个月内仍可使用。到期前可以恢复订阅。不退款。", {
     date: sub.periodEnd ? formatBillingDate(sub.periodEnd) : "—",
     plan: planName(sub.plan),
   });
@@ -174,20 +181,27 @@ export function offerFeatures(e: Entitlements): string[] {
     count(e.editorSeatsIncluded, msg("{n} 位编辑者（含所有者）"), msg("编辑者不限")),
     count(e.monthlyCredits, msg("每月 {n} 积分"), msg("积分不限")),
     count(e.apps, msg("{n} 个应用（Agent 做的小工具网页）"), msg("应用不限")),
-    count(e.ontologyScenarios, msg("{n} 个场景本体（每个业务场景一套指标口径）"), msg("场景本体不限")),
+    count(e.ontologyScenarios, msg("{n} 个业务指标库（每个业务场景一套统一的指标算法）"), msg("业务指标库不限")),
   ];
   if (e.membersMax === null) out.push(t("成员和查看者不限，不占席位"));
   if (e.evals) out.push(t("评估（给 Agent 的回答打分、对比改动前后）"));
-  if (e.apiKeys) out.push(t("API Key（让你们自己的系统调用 Agent）"));
+  if (e.apiKeys) out.push(t("开放接口（你们自己的系统可以直接调用 Agent）"));
   return out;
 }
 
 /** 积分大概够用多少（B11 通读：只看积分数估不出一次花多少，还以为按次收费）：与模型选择框「一次分析约 X 积分」同一组参考值（tierEstimate） */
-export const CREDITS_REFERENCE = msg("参考：一次分析约 6 积分（经济档模型）到 110 积分（旗舰档），要调很多次工具的长任务会更多；积分按实际用量扣，不是按次收费。");
+export const CREDITS_REFERENCE = msg("参考：一次分析约 6 积分（经济档：便宜，适合日常问答）到 110 积分（旗舰档：最强，最耗积分）；要查很多数据、跑很多步的复杂任务，一次可能几百积分。积分按实际用量扣，不是按次收费。");
 
 /** 价格含不含税（M.3 通读要求写清楚） */
 export const taxNote = (currency: Currency) =>
   currency === "JPY" ? t("价格不含消费税，付款时另加 10%") : currency === "USD" ? t("价格不含税") : t("价格含税；增值税发票在确认到账后开具");
+
+/** 某个套餐在这个周期的总价（基础价 + 额外编辑者席位）：额外席位数 = 订阅的席位数超出现在套餐包含的那部分，换套餐后照常收（与 Stripe 打桩 / 真实订阅保持额外席位一致） */
+export function planTotal(offer: PlanOffer, interval: "month" | "year", extraSeats: number): { total: number; base: number; seat: number | null } | null {
+  const p = offer.prices[interval];
+  if (!p) return null;
+  return { total: p.base + Math.max(0, extraSeats) * (p.extraSeat ?? 0), base: p.base, seat: extraSeats > 0 ? p.extraSeat : null };
+}
 
 /** 降级确认框：到哪天生效、之后超出的不能再新建 */
 export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: number; price?: string } = {}): string {
@@ -200,10 +214,10 @@ export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: n
   if (e.monthlyCredits !== null) after.push(t("每月 {n} 积分", { n: e.monthlyCredits.toLocaleString(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US") }));
   if (e.editorSeatsIncluded !== null) after.push(t("含 {n} 位编辑者", { n: e.editorSeatsIncluded }));
   if (after.length) out.push(t("之后：{list}。", { list: after.join(t("、")) }));
-  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) out.push(t("现在的 {n} 位编辑者都保留，但不能再把成员改成编辑者。", { n: o.editors }));
+  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) out.push(t("现在的 {n} 位编辑者都保留、不另收费，但不能再把成员改成编辑者。", { n: o.editors }));
   const limits: string[] = [];
   if (e.apps !== null) limits.push(t("应用超过 {n} 个", { n: e.apps }));
-  if (e.ontologyScenarios !== null) limits.push(t("场景本体超过 {n} 个", { n: e.ontologyScenarios }));
+  if (e.ontologyScenarios !== null) limits.push(t("业务指标库超过 {n} 个", { n: e.ontologyScenarios }));
   if (limits.length) out.push(t("{list}时不能再新建，现有的照常使用。", { list: limits.join(t("、")) }));
   return out.join(locale() === "en" ? " " : "");
 }

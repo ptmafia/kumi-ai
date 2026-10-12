@@ -112,7 +112,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 积分（B3）：用到 80%、用完、透支也用完
       if (n.data.event === "credits_80") return t("本月积分已用了 80%");
       if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
-      if (n.data.event === "credits_out") return t("积分已用完（用完后允许先多用的一小部分也用完了），正在运行的会话已请 Agent 先写出总结；补充积分或升级后才能发新的问题");
+      if (n.data.event === "credits_out") return t("积分已用完，用完后多给的少量额度也用完了。正在进行的会话已请 Agent 先写出总结；购买积分或升级后可以继续提问");
       // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付 / 通知书过期、已到账、降为免费版
       if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
       if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");

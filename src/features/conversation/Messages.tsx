@@ -444,7 +444,7 @@ export const AssistantText = memo(function AssistantText({
               <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden" data-run-credits>
                 · {runCreditsText(credits)}
               </span>
-            ) : showTokens && tokens ? (
+            ) : showTokens && tokens && durationMs !== undefined ? (
               <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span>
             ) : null}
             <CopyButton text={markdown} labelClassName={narrowLabel} />

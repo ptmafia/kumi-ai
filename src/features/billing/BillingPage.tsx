@@ -76,7 +76,7 @@ export type BillingHandlers = {
 export function BillingSections({ overview, now = Date.now(), h, detailsEditor }: { overview: BillingOverview; now?: number; h: BillingHandlers; detailsEditor?: ReactNode }) {
   const sub = overview.subscription;
   const open = openOfflineInvoice(overview);
-  const card = planCard(sub, { now, openInvoice: open, offers: overview.plans, currency: overview.currency });
+  const card = planCard(sub, { now, openInvoice: open, offers: overview.plans, currency: overview.currency, salesEmail: overview.salesEmail });
   const primary = primaryAction(sub, { openInvoice: open });
   const bal = overview.balance;
   const l = locale();
@@ -193,6 +193,10 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                   <span aria-hidden className="mr-1 inline-block size-2 rounded-full bg-ink-3 align-middle" />
                   {sub.trialEndsAt ? t("试用积分 {n}（{date} 失效）", { n: fmtCredits(trial), date: formatBillingDate(sub.trialEndsAt) }) : t("试用积分 {n}", { n: fmtCredits(trial) })}
                 </span>
+              )}
+              {/* 用超的部分（透支，记在套餐包含那一档的负数）：之后有了积分先补上它（B11 通读：可用数和各档加起来对不上） */}
+              {bal.included < 0 && (
+                <span>{t("上次用超了 {n}，已从可用积分里扣回", { n: fmtCredits(-bal.included) })}</span>
               )}
               {sub.status === "trialing" ? (
                 <span>{t("试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效")}</span>

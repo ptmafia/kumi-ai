@@ -70,7 +70,8 @@ function startUpstream() {
       const called = after.flatMap((m) => m.tool_calls ?? []).map((c) => c.function?.name);
       const tools = (j.tools ?? []).map((t) => t.function?.name);
       let step;
-      let usage = { prompt_tokens: 30_000, completion_tokens: 2_000 };
+      // 输出 tokens 要与回答的字数相称：报得太多，harness 会以为工具调用被服务商吞了、请模型重发（loop-guard 的 swallowed）
+      let usage = { prompt_tokens: 30_000, completion_tokens: 60 };
       if (/给对话起标题|write titles|タイトルを付け/.test(sys)) usage = { prompt_tokens: 300, completion_tokens: 10 };
       if (/给对话起标题|write titles|タイトルを付け/.test(sys)) step = { text: /复盘/.test(user) ? "上月投放复盘" : /脚本/.test(user) ? "跑一下脚本" : "第一次提问" };
       else if (/积分已用完，这一轮不再提供工具|run out of credits|クレジットを使い切った/.test(everything))
@@ -89,7 +90,7 @@ function startUpstream() {
           held.waiting = false;
         }
       }
-      else step = { text: `这是 Kumi 模型的回答（走查的假上游，模型 ${j.model}）：上周 ROAS 最高的是 Meta，3.2。` };
+      else step = { text: "上周 ROAS 最高的是 Meta，3.2；其次是 Google Ads，2.7。" };
       res.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
       chunk({ role: "assistant" });
@@ -354,6 +355,8 @@ async function runRegion(region) {
         await u.page.setViewportSize({ width: v.width, height: v.height });
         await u.page.waitForTimeout(350);
         if (prepare) await prepare(v);
+        // 鼠标挪到右下角：点过的导航项不会因为悬停高亮被看成「两项同时选中」
+        await u.page.mouse.move(v.width - 2, v.height - 2);
         if (o.convo) {
           checks++;
           for (const b of await u.page.evaluate(geometry)) errors.push(`[会话几何 ${u.lang} ${name} ${v.name}] ${b}`);
@@ -504,7 +507,7 @@ async function runRegion(region) {
       await send(owner, "上周哪个渠道的 ROAS 最高？");
       await owner.page.waitForURL(/#\/c\//, { timeout: 15000 });
       await waitIdle(owner, sidOf(owner));
-      await owner.page.getByText("这是 Kumi 模型的回答", { exact: false }).first().waitFor({ timeout: 15000 });
+      await owner.page.getByText("上周 ROAS 最高的是 Meta", { exact: false }).first().waitFor({ timeout: 15000 });
       if (!upstream.calls.some((c) => c.auth === `Bearer ${keys.KUMI_MODEL_KEY_DEEPSEEK}`)) errors.push(`[${region} M2-1] 假上游没收到平台 Key（${upstream.calls.map((c) => c.auth).join(",")}）`);
       const ev = await q("SELECT COUNT(*) AS n, SUM(credits) AS c FROM usage_events WHERE workspaceId = ? AND managed = 1", [ws]);
       if (!(Number(ev[0].n) > 0)) errors.push(`[${region} M2-1] usage_events 没有记录`);

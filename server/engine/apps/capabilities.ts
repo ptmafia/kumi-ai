@@ -7,8 +7,8 @@
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Users, Workspaces } from "../../db/entities.ts";
-import { addResource, ApiError, audit, fail, requireRun, resource, resources, validateResource, type Context } from "../../store";
-import { readAssetFile, storeAssetBytes } from "../assets";
+import { addResource, ApiError, audit, fail, requireRun, resources, validateResource, type Context } from "../../store";
+import { storeAssetBytes } from "../assets";
 import { dataDelete, dataGet, dataList, dataSet, APP_DATA_KEY_MAX } from "./app-data";
 import { effectiveScopes, getInstall, loadApp, type AppInstallState, type AppRef, type LoadedApp } from "./installs";
 import { scopeLabel } from "./manifest";
@@ -192,8 +192,6 @@ registerCapability({
   },
 });
 
-const READ_MAX = 10 * 1024 * 1024;
-
 registerCapability({
   name: "assets.list",
   scope: () => "assets.read",
@@ -211,21 +209,6 @@ registerCapability({
         updatedAt: r.updatedAt,
       };
     });
-  },
-});
-
-registerCapability({
-  name: "assets.read",
-  scope: () => "assets.read",
-  schema: z.object({ id: z.string().min(1).max(100) }).strict(),
-  async handler({ ctx }, a) {
-    const r = (await resource(ctx, a.id, "artifact")) as Resource<ArtifactConfig>;
-    const d = r.data;
-    if (d.format === "html") return { id: r.id, name: r.name, format: "html", content: d.content };
-    if (d.format === "app") return { id: r.id, name: r.name, format: "app", url: d.url };
-    if ((d.size ?? 0) > READ_MAX) fail(413, "文件超过 10 MB，应用里不能直接读取");
-    const f = await readAssetFile(ctx, r.id);
-    return { id: r.id, name: r.name, format: "file", fileName: f.fileName, mimeType: f.mimeType, base64: f.bytes.toString("base64") };
   },
 });
 
@@ -329,3 +312,7 @@ for (const c of tableCapabilities) registerCapability(c);
 // 应用读本体（P1 N8，server/engine/apps/ontology-capability.ts）：ontology.describe / query / metric / resolve / action
 import { ontologyCapabilities } from "./ontology-capability";
 for (const c of ontologyCapabilities) registerCapability(c);
+
+// 按使用者的权限检索、读取工作空间资产（server/engine/apps/assets-capability.ts）：assets.search / read / query / file，与 Agent 同一组函数
+import { assetsCapabilities } from "./assets-capability";
+for (const c of assetsCapabilities) registerCapability(c);

@@ -33,7 +33,8 @@
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
-  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / read / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
+  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
+  - 工作空间资产：`assets.search(query, { kind?, cursor? })`、`assets.read(id, { offset?, sheet? })`、`assets.query(表 id, { where, sort, limit, cursor, aggregate })`、`assets.file(id)`（原始内容）；`tools.js` 里的 `kumi` 同样有。见下文「读工作空间资产」。
   - 数据表：`tables.<表名>`（或 `tables.table(名字)`）的 `insert / insertMany / get / update / delete / query / count / aggregate`，`tables.list()`；`tools.js` 里的 `kumi` 同样有。见下文「数据表」。
   - 本体（P1 N8）：`ontology.describe(q?)`、`ontology.query(type, q)`、`ontology.metric(name, q)`、`ontology.resolve(text, q?)`、`ontology.action(name, { object?, toIds?, params? })`、`ontology.sourceLabel(result)`；`tools.js` 里的 `kumi` 同样有。见下文「读本体」。
   - v2 新增（工具界面与会话用）：`host`（`displayMode` 协议模式、`view`：`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页、`theme`、`locale`）与 `onHostContextChanged`；`toolInput()`、`onToolResult(cb)`、`onToolCancelled(cb)`；`callTool(name, args)`（本应用的工具，写工具由用户在 Kumi 里确认后才执行，拒绝时 `KumiError.code === "rejected"`）；`sendMessage(text)`（只在会话里）；`updateModelContext(文字或对象)`；`requestDisplayMode("inline" | "side")`；`openLink(url)`（Kumi 先确认）；`onTeardown(cb)`（被收起 / 卸载前最多等 0.5 秒，用来把草稿存进 `kumi.data.user`）。
@@ -54,7 +55,8 @@
 | `data.get/set/list/delete`（scope user / shared） | `data.user` / `data.shared`（共享数据写入需编辑权限） |
 | `tables.insert/insertMany/get/update/delete/query/count/aggregate` | 表的 scope：个人表 `data.user`，共享表 `data.shared`（共享表写入需成员以上） |
 | `tables.list` | 不需要（只返回 manifest 里的声明，按已生效的权限过滤） |
-| `assets.list/read/save` | `assets.read` / `assets.write` |
+| `assets.list`、`assets.search/read/query/file` | `assets.read`（只读，以使用者本人的权限） |
+| `assets.save` | `assets.write` |
 | `agents.chat`（流式，SSE） | `agents.chat:<插槽>` |
 | `integrations.call` | `integrations.call:<集成标识>` |
 | `ontology.describe/query/metric/resolve` | 已授权的 `ontology.read:<本体标识>`（在处理函数里按授权检查，至少一个） |
@@ -64,6 +66,21 @@
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+
+## 读工作空间资产
+
+应用用 `kumi.assets` 按使用者的权限检索、读取工作空间里的资产（`server/engine/apps/assets-capability.ts`），和 Agent 的「读取工作空间资产」是**同一组函数**（`server/engine/workspace-assets.ts` 的 `searchAssets` / `queryTableOf`、`server/engine/references.ts` 的 `readReference`，`access: "workspace"`），范围、权限、返回形状都一样，见 [ARCHITECTURE.md](ARCHITECTURE.md)「工作空间资产：按意图检索与读取」。
+
+- **权限**：`assets.read`（授权页「搜索、读取你有权查看的资产（页面、文件、数据表、对话等）」）。四个能力都只读。
+- **身份**：当前打开应用的用户（`InvokeContext.ctx`，与读本体同一套身份与鉴权，去掉 `trusted`）。分享给工作空间的应用里，访问者只看得到访问者自己有权查看的资产；作者的私有页面、别人的私人对话搜不到也读不到（404，不透露名字）。模型连接、集成、工具、MCP、记忆不在范围里（403）。
+- **能力**：
+  - `assets.search { query?, kind?, cursor? }` → `{ query, total, results: [{ id, kind, name, folder?, updated, description?, snippet?, matched }], nextCursor }`，每页最多 20 条。
+  - `assets.read { id, offset?, sheet? }` → 页面转成文本（`content`、`nextOffset`）、数据表的结构与第一页、表格文件的行、目录清单、应用的说明与数据表、本体的元信息、对话的文字记录；二进制文件只给元信息（应用里没有沙箱），原始内容用 `assets.file`。
+  - `assets.query { id, where?, sort?, limit?, cursor?, aggregate? }`：查有查看权限的数据表，与 Agent 的 `query_table` 同一个函数（`queryTableOf`）。
+  - `assets.file { id }`：原始内容（HTML 源码、应用地址、文件 base64，10 MB 以内）——原来的 `assets.read`。`assets.list` 不变。
+- **匿名访问**：应用的公开地址可以直接打开，但 `kumi` 只在 Kumi 里嵌入时可用；`POST /api/apps/:ref/invoke` 只接受登录用户与绑定了用户的应用令牌，没登录、令牌无效一律 401（`tests/apps-assets.test.ts`）。
+- **应用里调 Agent**：`kumi.agents.chat` 以使用者身份运行 Agent，Agent 开着「读取工作空间资产」时同样能 `search_assets` / `read_reference`，权限是访问者的。
+- **应用构建助手**：`app-creator` 技能的「读工作空间资产」一节写了用法与「读取所有周报页面、汇总要点的看板」示例。
 
 ## 读本体（P1 N8）
 

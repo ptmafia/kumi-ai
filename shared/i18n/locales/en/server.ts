@@ -194,7 +194,7 @@ const dict: Record<string, string> = {
   "读取你的名字与所在工作空间": "Read your name and workspace",
   "保存只属于你的应用数据": "Save app data that only you can access",
   "保存这个工作空间所有使用者共享的应用数据": "Save app data shared by everyone using it in this workspace",
-  "读取这个工作空间的资产": "Read this workspace's assets",
+  "搜索、读取你有权查看的资产（页面、文件、数据表、对话等）": "Search and read the assets you can view (pages, files, tables, conversations and more)",
   "把结果保存成新资产": "Save results as new assets",
   "以你的身份调用 Agent（{agent}）": "Call an agent as you ({agent})",
   "只能上架工作空间里的应用": "Only workspace apps can be listed",
@@ -575,5 +575,11 @@ const dict: Record<string, string> = {
   "验证链接已过期，请在账号设置里重新发送": "This verification link has expired. Resend it from Account settings.",
   "邮箱已经改过，这个验证链接已失效": "Your email has changed since this link was sent, so it no longer works",
   "新邮箱和当前邮箱相同": "The new email is the same as your current one",
+  // 工作空间资产（server/engine/workspace-assets.ts）
+  "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容": "This agent has \"Read workspace assets\" turned off: it can only read what the user @-mentions",
+  "找不到这项内容：它不存在、已被删除，或当前用户没有查看权限": "Item not found: it doesn't exist, was deleted, or the current user can't view it",
+  "这类内容不能在这里读取：模型连接、集成、工具、MCP 的配置与记忆不对 Agent 开放（记忆用 search_memory）": "This kind of item can't be read here: model connections, integrations, tools, MCP settings and memories aren't open to agents (use search_memory for memories)",
+  "cursor 无效：用上一次 search_assets 结果里的 nextCursor 原样传回": "Invalid cursor: pass back the nextCursor from the previous search_assets result as is",
+  "kind 只能是 {kinds} 之一": "kind must be one of {kinds}",
 };
 export default dict;

@@ -31,7 +31,7 @@ async function sharedApp(name: string, permissions = ALL) {
 const call = (ctx: any, ref: string, cap: string, args: unknown = {}) => invokeCapability(ctx, ref as any, cap, args, () => {});
 
 test("注册了 v1 能力", () => {
-  for (const n of ["user.get", "data.get", "data.set", "data.list", "data.delete", "assets.list", "assets.read", "assets.save"]) assert.ok(capabilityNames().includes(n), n);
+  for (const n of ["user.get", "data.get", "data.set", "data.list", "data.delete", "assets.list", "assets.search", "assets.read", "assets.query", "assets.file", "assets.save"]) assert.ok(capabilityNames().includes(n), n);
 });
 
 test("未知能力 400；未安装 403；缺权限 403（说明缺哪个）", async () => {
@@ -84,12 +84,14 @@ test("assets：list / read 只看得到可见资产；save 存成新资产；查
   const list: any[] = (await call(b, ref, "assets.list")) as any[];
   assert.ok(list.some((x) => x.id === page.id && x.format === "html"));
   assert.ok(!list.some((x) => x.id === privateApp.id));
-  assert.deepEqual(await call(b, ref, "assets.read", { id: page.id }), { id: page.id, name: "周报", format: "html", content: "<h1>周报</h1>" });
+  assert.deepEqual(await call(b, ref, "assets.file", { id: page.id }), { id: page.id, name: "周报", format: "html", content: "<h1>周报</h1>" });
+  assert.equal(((await call(b, ref, "assets.read", { id: page.id })) as any).content, "# 周报", "assets.read 与 Agent 的 read_reference 一样，页面转成文本");
+  await assert.rejects(call(b, ref, "assets.file", { id: privateApp.id }), (e: any) => e.status === 404);
   await assert.rejects(call(b, ref, "assets.read", { id: privateApp.id }), (e: any) => e.status === 404);
   const saved: any = await call(b, ref, "assets.save", { name: "结果", html: "<p>ok</p>" });
   assert.ok(saved.id);
   const file: any = await call(b, ref, "assets.save", { name: "数据.csv", file: { mimeType: "text/csv", base64: Buffer.from("a,b").toString("base64") } });
-  assert.equal(((await call(b, ref, "assets.read", { id: file.id })) as any).base64, Buffer.from("a,b").toString("base64"));
+  assert.equal(((await call(b, ref, "assets.file", { id: file.id })) as any).base64, Buffer.from("a,b").toString("base64"));
   await assert.rejects(call(viewer, ref, "assets.save", { name: "x", html: "<p/>" }), (e: any) => e.status === 403 && /查看/.test(e.message));
 });
 

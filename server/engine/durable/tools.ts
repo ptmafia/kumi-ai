@@ -1,4 +1,4 @@
-// 适配层：把 Kumi 现有工具（pi-agent-core 0.x 的 AgentHarnessTool 形状：
+// 适配层：把 Kumi 工具（KumiTool，server/engine/agent-types.ts：
 // execute(toolCallId, params, onUpdate, toolContext, invocation, context)）包成 pi-durable 的 defineTool。
 // 迁移计划 docs/superpowers/plans/2026-10-13-pi-durable-migration.md §4、§5.1 B4。业务代码只经 server/engine/durable/ 接触 pi-durable。
 //
@@ -25,7 +25,7 @@ type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string
 
 type KumiToolResult = { content: unknown[]; details?: unknown; isError?: boolean };
 
-/** Kumi 工具的最小形状（与 pi-agent-core 0.x 的 AgentHarnessTool 一致，不 import 旧包的类型，避免两套 pi-ai 类型纠缠）。 */
+/** Kumi 工具的最小形状（KumiTool 的结构子集，这里不 import 它，免得 durable 适配层反过来依赖业务类型）。 */
 export type KumiToolLike<TToolContext> = {
   name: string;
   /**
@@ -84,7 +84,7 @@ export function currentToolApi(): { api: ToolExecutionApi; context: Context } | 
   return currentApi.getStore();
 }
 
-/** 「激活名单」的 durable 实现：Kumi 工具通过 toolContext.lane 调用（形状与 pi-agent-core 的 AgentLane 这两个方法一致） */
+/** 「激活名单」的 durable 实现：Kumi 工具通过 toolContext.lane 调用（getActiveTools / setActiveTools） */
 export type DurableLane = {
   getActiveTools(context: Context): Promise<string[]>;
   setActiveTools(names: string[], context: Context): Promise<void>;

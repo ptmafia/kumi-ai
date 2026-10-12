@@ -2334,7 +2334,14 @@ export async function compileTools(
           ...(context.abortSignal ? { signal: context.abortSignal } : {}),
         });
         const ref = refOf(app.id);
-        const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
+        // Agent 插槽默认绑发布它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3）：Kumi 发布时只绑模型明确指定的、不是 Kumi 的，
+        // 其余留空，授权页提示选择（批 3 S3-3 改为自动生成应用专属 Agent）
+        const kumiPublisher = isKumiConfig(toolContext.effectiveCfg);
+        const bindings = Object.fromEntries(
+          Object.keys(app.data.manifest.agents)
+            .map((slot) => [slot, params.agents?.[slot] ?? (kumiPublisher ? "" : toolContext.agentId)] as const)
+            .filter(([, id]) => !!id && !(kumiPublisher && id === toolContext.agentId)),
+        );
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
         // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
         await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>

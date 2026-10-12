@@ -175,7 +175,7 @@ test("分群（N1）：where 的检查——用到的指标存在且能按分群
   assert.deepEqual(check([{ ...segment, where: "daysInRow('platform_roas', '<', 1.5) >= 3 && !exists(link.initiative_campaigns)" }]), []);
   // 指标不存在 / 期间不认识 / 属性不存在
   assert.ok(check([{ ...segment, where: "metric('nope') > 1" }]).includes("expr@segments.high_potential.where"));
-  assert.ok(check([{ ...segment, where: "metric('platform_roas', 'last_3_days') > 1" }]).includes("expr@segments.high_potential.where"));
+  assert.ok(check([{ ...segment, where: "metric('platform_roas', 'last_three_days') > 1" }]).includes("expr@segments.high_potential.where"));
   // 指标的维度里没有分群的类型：spend_total 只能按 platform、date 分
   assert.ok(check([{ ...segment, where: "metric('spend_total') > 1" }]).includes("segment_metric_dimension@segments.high_potential.where"));
   // 引用别的分群

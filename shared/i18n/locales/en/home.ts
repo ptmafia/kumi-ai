@@ -93,5 +93,6 @@ const dict: Record<string, string> = {
   "我的场景没有合适的模板 → 让 Kumi 从零搭建": "No template fits my scenario → let Kumi build from scratch",
   "修改应用「{name}」": "Change app “{name}”",
   "在公共本体之上，加某个业务场景自己的对象、口径和动作。点「新建场景本体」，告诉 Kumi 你要分析什么，它会一步步问你。": "On top of the shared ontology, add the objects, definitions and actions of a specific business scenario. Click “New scenario ontology” and tell Kumi what you want to analyze — it will walk you through it.",
+  "MCP 构建": "MCP builder",
 };
 export default dict;

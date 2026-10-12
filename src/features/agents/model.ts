@@ -132,6 +132,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   skillCreator: t("技能构建"),
   appCreator: t("应用构建"),
   integrationCreator: t("集成构建"),
+  mcpCreator: t("MCP 构建"),
   ontologyCreator: t("本体构建"),
   workspaceAssets: t("读取工作空间资产"),
   tableWrite: t("数据表写入"),

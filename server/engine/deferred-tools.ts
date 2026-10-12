@@ -8,11 +8,12 @@
 //
 // 没超上限时什么都不做：不加元工具，激活名单与以前完全一样。
 //
-// 通用部分（DeferredGroup、initialActiveTools、activateDeferred）不绑定 MCP：批 2 的「集成按意图加载」
-// （load_integration）可以用同一套——把集成动作登记成 family "integration" 的分组，再给一个自己的元工具。
+// 通用部分（DeferredGroup、initialActiveTools、activateDeferred）不绑定 MCP。主助手 Kumi 能用工作空间里全部已发布的集成与 MCP，
+// 所以对 Kumi 一律按需加载（单一主助手设计 §3.5）：MCP 用 deferMcpTools(…, { force: true })；集成动作登记成 family "integration"
+// 的分组（key 集成 id、name 集成名），首轮只给 load_integration 元工具（deferIntegrationTools），描述里是集成目录。普通 Agent 不变。
 import { type KumiTool, type ChordContext } from "./agent-types.ts";
 import { Type } from "typebox";
-import { LOAD_MCP_TOOLS, TOOL_HARD_LIMIT, TOOL_SAFE_LIMIT } from "../../shared/mcp-tools.ts";
+import { LOAD_INTEGRATION, LOAD_MCP_TOOLS, TOOL_HARD_LIMIT, TOOL_SAFE_LIMIT } from "../../shared/mcp-tools.ts";
 import type { ToolContext } from "./tools";
 
 /** 一个按需加载的工具 */
@@ -124,6 +125,72 @@ function loadMcpTool(groups: DeferredGroup[], guard: (tc: ToolContext, context: 
       });
     },
   } as KumiTool<ToolContext, typeof loadParams, Record<string, never>> as never;
+}
+
+/**
+ * 主助手 Kumi：系统集成的动作照常编译、照常进工具表，但改为按需加载——按集成分组写进 tc.deferred（family "integration"），
+ * 追加 load_integration 元工具（描述里是可加载的集成目录：名称、一句说明、动作数）。groups 为空时不加元工具。
+ * 每次编译都整体替换 integration 分组（搭建模式切换后重编译时，集成可能多了或少了）。
+ */
+export function deferIntegrationTools(
+  tc: ToolContext,
+  tools: KumiTool<ToolContext>[],
+  groups: DeferredGroup[],
+  guard: (tc: ToolContext, context: ChordContext) => Promise<void>,
+): KumiTool<ToolContext>[] {
+  tc.deferred = [...(tc.deferred ?? []).filter((g) => g.family !== "integration"), ...groups];
+  if (!groups.length || tools.some((t) => t.name === LOAD_INTEGRATION)) return tools;
+  tc.labels.set(LOAD_INTEGRATION, "加载系统集成");
+  tc.approvalPolicy.set(LOAD_INTEGRATION, () => false);
+  (tc.idempotent ??= new Map()).set(LOAD_INTEGRATION, true);
+  (tc.readOnly ??= new Map()).set(LOAD_INTEGRATION, "local");
+  return [...tools, loadIntegrationTool(groups, guard)];
+}
+
+const loadIntegrationParams = Type.Object({
+  name: Type.String({ description: "系统集成的名称（照抄列表里的名称）" }),
+  actions: Type.Optional(Type.Array(Type.String(), { description: "只加载这些动作（动作名）；不填加载这个集成的全部动作" })),
+});
+
+function loadIntegrationTool(groups: DeferredGroup[], guard: (tc: ToolContext, context: ChordContext) => Promise<void>): KumiTool<ToolContext> {
+  const catalog = groups.map((g) => `- ${g.name}（${g.tools.length} 个动作）${g.description ? "：" + oneLine(g.description, 120) : ""}`).join("\n");
+  return {
+    name: LOAD_INTEGRATION,
+    label: "加载系统集成",
+    description:
+      "工作空间里已发布的系统集成（接通的外部平台）没有一开始就给你。用户要做的事需要某个集成时，先用它的名称调用本工具加载，" +
+      "加载后这次运行里就能直接调用它的动作（结果里有工具名）。只加载要用的集成；动作很多时用 actions 只挑要用的。\n" +
+      "可以加载的系统集成：\n" +
+      catalog,
+    parameters: loadIntegrationParams,
+    executionMode: "sequential",
+    async execute(_id, params, _u, toolContext: ToolContext, _inv, context: ChordContext) {
+      await guard(toolContext, context);
+      const own = (toolContext.deferred ?? []).filter((g) => g.family === "integration");
+      const p = params as { name?: unknown; actions?: unknown };
+      const want = String(p.name ?? "").trim();
+      const g = own.find((x) => x.name === want || x.key === want) ?? own.find((x) => x.name.toLowerCase() === want.toLowerCase());
+      if (!g) return text({ ok: false, error: `没有可加载的系统集成「${want}」`, integrations: own.map((x) => ({ name: x.name, actions: x.tools.length })) });
+      const picks = Array.isArray(p.actions) && p.actions.length ? new Set(p.actions.map(String)) : null;
+      const chosen = picks ? g.tools.filter((t) => picks.has(t.title) || picks.has(t.name)) : g.tools;
+      const list = () => g.tools.map((t) => ({ action: t.title, description: oneLine(t.description, 100) }));
+      if (picks && !chosen.length) return text({ ok: false, error: `「${g.name}」里没有这些动作`, actions: list() });
+      const r = await activateDeferred(toolContext, context, chosen.map((t) => t.name));
+      if (!r) return text({ ok: false, error: "这次运行不能加载工具" });
+      if ("over" in r)
+        return text({
+          ok: false,
+          error: `「${g.name}」要加载 ${chosen.length} 个动作，加上已有的 ${r.active} 个工具会超过一次最多 ${TOOL_HARD_LIMIT} 个的上限。从下面挑这次要用的（最多 ${Math.max(0, TOOL_HARD_LIMIT - r.active)} 个），用 actions 再调一次。`,
+          actions: list(),
+        });
+      return text({
+        ok: true,
+        integration: g.name,
+        loaded: chosen.map((t) => ({ name: t.name, action: t.title })),
+        note: `已加载「${g.name}」的 ${chosen.length} 个动作，现在可以直接调用（用 name 字段的工具名）。`,
+      });
+    },
+  } as KumiTool<ToolContext, typeof loadIntegrationParams, Record<string, never>> as never;
 }
 
 function text(value: unknown) {

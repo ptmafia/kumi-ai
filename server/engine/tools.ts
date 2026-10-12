@@ -66,8 +66,8 @@ import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
-import { deferMcpTools, deferredToolNames, type McpToolMeta } from "./deferred-tools";
-import { compileBuildModeTools } from "./build-modes.ts";
+import { deferIntegrationTools, deferMcpTools, deferredToolNames, type DeferredGroup, type McpToolMeta } from "./deferred-tools";
+import { compileBuildModeTools, setBuildTarget } from "./build-modes.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
@@ -1655,6 +1655,10 @@ export async function compileTools(
   // 没变（编辑过定义就要求重新发起任务；凭据写入 / token 刷新不改 updatedAt，见 server/integrations/credentials.ts）。
   // 凭据按运行的用户取（toolContext.ctx.userId）：credentialScope=user 时每个人只用自己的，没连接就把可读的说明
   // 作为工具错误还给模型，让它请用户去连接，运行本身照常继续。
+  // 主助手 Kumi（按发起人权限算出的 integrationIds 是全部已发布的集成）：动作照常编译，但按集成分组改为按需加载
+  // （load_integration，server/engine/deferred-tools.ts deferIntegrationTools），首轮工具数不随集成数增长。普通 Agent 不变。
+  const kumiRun = isKumiConfig(tc.effectiveCfg);
+  const integrationGroups: DeferredGroup[] = [];
   const takenNames = new Set(tools.map((t) => t.name));
   for (const iid of memoryCfg.integrationIds || []) {
     let r: Resource<IntegrationConfig>;
@@ -1665,9 +1669,12 @@ export async function compileTools(
       continue;
     }
     if (r.data.status !== "ready") continue;
+    const group: DeferredGroup = { family: "integration", key: iid, name: r.name, description: r.data.description || "", tools: [] };
+    if (kumiRun && r.data.actions?.length) integrationGroups.push(group);
     for (const action of r.data.actions || []) {
       const name = uniqueIntegrationToolName(takenNames, iid, action.name);
       takenNames.add(name);
+      group.tools.push({ name, title: action.name, description: [action.title, action.description].filter(Boolean).join("：") });
       const label = `${r.name} · ${action.title || action.name}`;
       tc.labels.set(name, label);
       // 需不需要确认按集成最新的定义实时判定（与自定义工具的 approval 同一模式）；读不到或动作没了一律要确认
@@ -1794,7 +1801,7 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
   }
-  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与本体构建助手；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
+  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与搭建本体的 Kumi；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
   try {
     const { compileOntologyRuleTools } = await import("../ontology/rule-tools.ts");
     tools.push(...(await compileOntologyRuleTools(tc, { check, markReadOnly, markIdempotent, textResult })));
@@ -2042,14 +2049,15 @@ export async function compileTools(
     tools.push(createSkill);
   }
 
-  // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供。
+  // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
+  // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。
   // 一律以运行用户本人的权限操作（去掉运行内部的 trusted：看不到的集成读不到，改集成要对它有 edit），凭据按运行用户取。
   // 返回值不带任何凭据；集成卡片（会话里「去连接」「打开集成」）由前端按返回值里的 id / name / status 渲染。
   if ((memoryCfg as AgentConfig).integrationCreator === true) {
     const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: ToolContext) => {
       const cfgNow = (await agentCfgOf(t));
-      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「集成构建」");
+      if (cfgNow.integrationCreator !== true) fail(403, "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
@@ -2096,6 +2104,14 @@ export async function compileTools(
         const data = (await validateResource(ctx, "integration", definition)) as IntegrationConfig;
         const saved = (old ? await updateResource(ctx, old.id, name, data) : await addResource(ctx, "integration", name, data)) as Resource<IntegrationConfig>;
         const version = Number((await getAsset({ ...ctx, system: true }, saved.id, { withData: false })).version ?? 0) + 1;
+        // 接入数据的搭建里：页头显示正在接入哪个平台（只在 integration 模式里写，其他模式里什么也不做）
+        if (toolContext.sessionId) {
+          const next = await setBuildTarget(ctx, toolContext.sessionId, "integration", { id: saved.id, name: saved.name }, toolContext.runId || undefined).catch((e) => {
+            console.warn("[tools] 写搭建目标失败：" + (e instanceof Error ? e.message : String(e)));
+            return null;
+          });
+          if (next) toolContext.build = next;
+        }
         const conn = await connectionOf(ctx, saved);
         const publicUrl = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
         return textResult({
@@ -2726,7 +2742,8 @@ export async function compileTools(
     }
   }
 
-  return tools;
+  // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
+  return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;
 }
 
 /**
@@ -2958,8 +2975,9 @@ export async function compileAllTools(
       });
     }
   }
-  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活
-  const out = deferMcpTools(tc, tools, mcpMeta, check);
+  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活。
+  // 主助手 Kumi 一律按需加载 MCP 工具与集成动作（单一主助手设计 §3.5）
+  const out = deferMcpTools(tc, tools, mcpMeta, check, isKumiConfig(tc.effectiveCfg) ? { force: true } : {});
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
   return withReusedResults(withJsonArgs(out));
 }

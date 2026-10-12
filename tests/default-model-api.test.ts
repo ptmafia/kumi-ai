@@ -1,4 +1,4 @@
-/** 走查 K-03：工作空间默认模型（PATCH /settings/default-model），bootstrap 带出；构建助手也用它。 */
+/** 走查 K-03：工作空间默认模型（PATCH /settings/default-model），bootstrap 带出；Kumi（含搭建）也用它。 */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -45,15 +45,18 @@ test("默认模型：所有者可以设、可以清空；编辑者不能设；�
   void p1;
 });
 
-test("构建助手：新建时用工作空间默认模型（不是第一个连接）", async () => {
-  // 选「服务端列表里排第一的」以外的那一条：之前的实现直接取第一条，这样才测得出区别
-  const { resources } = await import("../server/store");
-  const list = await resources(owner, "provider");
-  const second = list[list.length - 1];
-  assert.notEqual(second.id, list[0].id);
-  await call(OWNER, "/settings/default-model", "PATCH", { providerId: second.id });
-  const { ensureIntegrationAssistant } = await import("../server/integrations/assistant.ts");
-  const id = await ensureIntegrationAssistant(owner, "zh");
-  const agent = (await call(OWNER, "/bootstrap")).body.resources.find((r: any) => r.id === id);
-  assert.equal(agent.data.providerId, second.id);
+test("Kumi（含搭建）：新建时用工作空间默认模型（不是第一个连接）", async () => {
+  // 新工作空间：先有两个连接、默认选第二个，再第一次用 Kumi（之前的实现直接取第一条，这样才测得出区别）
+  const ws2 = "ws_default_model_2";
+  const { ctx: owner2 } = await seedWorkspace({ workspaceId: ws2, userId: "u_dm_owner2", name: "DM2" });
+  await addResource(owner2, "provider", "主力模型", providerData("gpt-a"), "sk-1");
+  const second = await addResource(owner2, "provider", "备用模型", providerData("gpt-b"), "sk-2");
+  const cookie = await cookieOf("u_dm_owner2");
+  const r = await fetch(base + "/api/settings/default-model", { method: "PATCH", headers: { cookie, "x-workspace-id": ws2, "content-type": "application/json", origin: base }, body: JSON.stringify({ providerId: second.id }) });
+  assert.equal(r.status, 200);
+  const { resource } = await import("../server/store");
+  const { kumiAgentId, resolveKumiConfig } = await import("../server/engine/kumi.ts");
+  const row = await resource({ ...owner2, system: true }, await kumiAgentId(owner2), "agent");
+  assert.equal((row.data as any).providerId, second.id);
+  assert.equal((await resolveKumiConfig(owner2, row)).providerId, second.id);
 });

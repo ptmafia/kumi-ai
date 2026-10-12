@@ -2,7 +2,7 @@
  * 内置技能 integration-creator 与创建工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）：
  * 没开「允许创建系统集成」不提供工具与技能；save_integration 拒绝带密钥的定义、新建与更新（版本历史、改别人的要有 edit）；
  * get_integration（id 或 slug，不含凭据）；test_integration 未连接返回 needsConnection、连接后返回状态与截断的样本；
- * 写操作试调需要确认（按这次要试的动作判定）；集成构建助手每个工作空间只建一个（并发也只建一个）。
+ * 写操作试调需要确认（按这次要试的动作判定）；Kumi 在接入数据的搭建里有创建工具，保存后页头写上正在接入的集成。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 import { type ToolInvocation } from "../server/engine/agent-types.ts";
@@ -354,36 +354,58 @@ test("运行中关掉开关：创建工具拒绝执行", async () => {
   const { save_integration } = await toolsOf(tc);
   const r = await call(ALICE, `/resources/${agent.id}`, "PUT", { kind: "agent", name: agent.name, data: { ...agent.data, integrationCreator: false } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  await assert.rejects(run(save_integration, tc, { name: "关掉之后", ...def() }), /已关闭「集成构建」/);
+  await assert.rejects(run(save_integration, tc, { name: "关掉之后", ...def() }), /这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统/);
 });
 
-test("集成构建助手：POST /integrations/assistant 返回开了 integrationCreator 的 Agent；并发也只建一个，之后复用；查看者不能建", async () => {
-  const [a, b] = await Promise.all([call(ALICE, "/integrations/assistant", "POST", {}), call(OWNER, "/integrations/assistant", "POST", {})]);
-  assert.equal(a.status, 200, JSON.stringify(a.body));
-  assert.equal(b.status, 200, JSON.stringify(b.body));
-  assert.equal(a.body.agentId, b.body.agentId);
-  const again = await call(ALICE, "/integrations/assistant", "POST", {});
-  assert.equal(again.body.agentId, a.body.agentId);
-  const agent = await resource(owner, a.body.agentId, "agent");
-  assert.equal(agent.data.integrationCreator, true);
-  assert.equal(agent.data.status, "ready");
-  assert.ok(agent.data.starters.length > 0);
-  assert.match(agent.data.prompt, /integration-creator/);
-  const names = (await findRows("assets", { workspaceId: ws, kind: "agent" })).filter((r: any) => r.id === a.body.agentId || /集成构建助手|Integration/.test(r.name));
-  assert.equal(names.length, 1);
+test("Kumi 接入数据：POST /sessions 带 build 进接入模式，有效配置打开创建工具；save_integration 写页头目标；不在搭建里没有创建工具；查看者不能进", async () => {
+  const { kumiAgentId, resolveKumiConfig } = await import("../server/engine/kumi.ts");
+  const { withBuildFlags } = await import("../server/engine/build-modes.ts");
+  const r = await call(ALICE, "/sessions", "POST", { build: { kind: "integration" } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.build.kind, "integration");
+  const kumiId = await kumiAgentId(alice);
+  const row = await resource({ ...owner, system: true }, kumiId, "agent");
+  const base = await resolveKumiConfig(alice, row);
+  const kumiTc = (cfg: any, sessionId: string): ToolContext => ({
+    ctx: { ...alice, trusted: true },
+    agentId: kumiId,
+    runId: "",
+    sessionId,
+    skills: [],
+    activated: new Map(),
+    labels: new Map(),
+    approvalPolicy: new Map(),
+    idempotent: new Map(),
+    depth: 0,
+    chain: [kumiId],
+    mcpServers: [],
+    effectiveCfg: cfg,
+  });
+  // 日常问答（不在搭建里）：没有创建工具
+  const daily = Object.keys(await toolsOf(kumiTc(withBuildFlags(base, null), r.body.id)));
+  for (const n of CREATOR_TOOLS) assert.ok(!daily.includes(n), n);
+  // 接入模式：有创建工具，保存后页头写上正在接入的集成
+  const tc = kumiTc(withBuildFlags(base, "integration"), r.body.id);
+  const tools = await toolsOf(tc);
+  for (const n of CREATOR_TOOLS) assert.ok(tools[n], n);
+  const saved = json(await run(tools.save_integration, tc, { name: "Kumi 接入的平台", ...def() }));
+  assert.equal(saved.saved, true);
+  const build = (await call(ALICE, `/sessions/${r.body.id}`)).body.session.build;
+  assert.deepEqual({ kind: build.kind, active: build.active, id: build.target?.id, name: build.target?.name }, { kind: "integration", active: true, id: saved.id, name: "Kumi 接入的平台" });
+  assert.equal(tc.build?.target?.name, "Kumi 接入的平台", "这次运行的标记跟着更新");
 
-  const denied = await call(VIEWER, "/integrations/assistant", "POST", {});
+  // 本体搭建里也能建集成，但不改本体搭建的目标
+  const o = await call(ALICE, "/sessions", "POST", { build: { kind: "ontology", target: { name: "投放分析" } } });
+  assert.equal(o.status, 201, JSON.stringify(o.body));
+  const otc = kumiTc(withBuildFlags(base, "ontology"), o.body.id);
+  const otools = await toolsOf(otc);
+  json(await run(otools.save_integration, otc, { name: "本体里接的平台", ...def() }));
+  assert.equal((await call(ALICE, `/sessions/${o.body.id}`)).body.session.build.target?.name, "投放分析");
+
+  // 构建助手的入口已删除；查看者不能进搭建
+  assert.equal((await call(ALICE, "/integrations/assistant", "POST", {})).status, 404);
+  const denied = await call(VIEWER, "/sessions", "POST", { build: { kind: "integration" } });
   assert.equal(denied.status, 403, JSON.stringify(denied.body));
-
-  // 助手被删了：下次再建一个，按发起人的语言起名
-  const del = await call(OWNER, `/resources/${a.body.agentId}`, "DELETE");
-  assert.ok(del.status === 200 || del.status === 204, JSON.stringify(del.body));
-  const fresh = await call(ALICE, "/integrations/assistant", "POST", {}, "en");
-  assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
-  assert.notEqual(fresh.body.agentId, a.body.agentId);
-  const en = await resource(owner, fresh.body.agentId, "agent");
-  assert.equal(en.name, "Integration builder");
-  assert.doesNotMatch(en.data.prompt, /[㐀-鿿]/);
 });
 
 test("技能说明：应用授权按集成标识（slug）记录（删后同名新建，已授权的应用可以调用新的）；DELETE / PUT / PATCH 必须是写操作", () => {

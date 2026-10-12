@@ -540,7 +540,7 @@ test("批量连接状态 GET /integrations/connections：只含调用者看得�
   assert.equal((await call(VIEWER, "/integrations/connections")).status, 200);
 });
 
-test("API Key：设置 / 清除凭据、发起 OAuth、集成构建助手只接受登录使用（403）；限定 Agent 的 Key 不能试调用；连接状态照常可读", async () => {
+test("API Key：设置 / 清除凭据、发起 OAuth 只接受登录使用（403）；限定 Agent 的 Key 不能试调用；连接状态照常可读", async () => {
   const id = await make({}, { token: "ws-key-token-123" });
   const keyOf = async (agentIds: string[]) => {
     const token = "kumi_test_" + Math.random().toString(36).slice(2);
@@ -557,7 +557,6 @@ test("API Key：设置 / 清除凭据、发起 OAuth、集成构建助手只接�
     assert.equal((await viaKey(key, `/integrations/${id}/credentials`, "PUT", { scope: "workspace", credentials: { token: "key-set-token-999" } })).status, 403);
     assert.equal((await viaKey(key, `/integrations/${id}/credentials?scope=workspace`, "DELETE")).status, 403);
     assert.equal((await viaKey(key, `/integrations/${id}/oauth/start`, "POST", { scope: "workspace" })).status, 403);
-    assert.equal((await viaKey(key, `/integrations/assistant`, "POST", {})).status, 403);
     assert.equal((await viaKey(key, `/integrations/${id}/connection`)).status, 200);
     assert.equal((await viaKey(key, `/integrations/connections`)).status, 200);
   }

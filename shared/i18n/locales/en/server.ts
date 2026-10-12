@@ -581,5 +581,7 @@ const dict: Record<string, string> = {
   "这个 MCP 连接需要重新授权：请在连接列表里点「授权」后再试": "This MCP connection needs to be authorized again: click Authorize in the connection list, then try again",
   "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。": "The authorization response didn't come from this MCP server's authorization server. Go back to Kumi and start authorization again.",
   "运行已终止，子 Agent 没有开始": "The run was stopped, so the sub-agent didn't start",
+  "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统": "This conversation isn't setting up a data connection, or this agent can't connect new systems",
+  "只有 Kumi 的会话能进搭建模式": "Only Kumi conversations can enter build mode",
 };
 export default dict;

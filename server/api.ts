@@ -846,7 +846,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
     }
-    // 工作空间默认模型（走查 K-03）：新建 Agent、构建助手默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
+    // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
     if (parts[0] === "settings" && parts[1] === "default-model" && parts.length === 2 && method === "PATCH") {
       requireOwner(ctx);
       const b = parse(z.object({ providerId: z.string().min(1).max(100).nullable() }), await json(req, 1000));
@@ -1116,12 +1116,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "integrations" && parts[1] === "connections" && parts.length === 2 && method === "GET") {
       const { connectionsOf } = await import("./integrations/credentials");
       return send(res, await connectionsOf(ctx, (await resources(ctx, "integration")) as Resource<IntegrationConfig>[]));
-    }
-    // 集成构建助手（「用 AI 新建集成」）：返回开了「允许创建系统集成」的 Agent，没有就建一个（每个工作空间一个）
-    if (parts[0] === "integrations" && parts[1] === "assistant" && parts.length === 2 && method === "POST") {
-      requireInteractive(ctx);
-      const { ensureIntegrationAssistant } = await import("./integrations/assistant");
-      return send(res, { agentId: await ensureIntegrationAssistant(ctx, requestLocale(req)) });
     }
     // 额外密钥请求头（逐个合并，空串清除）：只能由登录用户在界面里设；审计只记头名，不记值
     if (parts[0] === "integrations" && parts[1] && parts[2] === "credentials" && parts[3] === "headers" && parts.length === 4 && method === "PUT") {

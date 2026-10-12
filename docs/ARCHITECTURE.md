@@ -76,7 +76,8 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 - **超过时 MCP 工具按需加载**（`server/engine/deferred-tools.ts`）：`compileAllTools` 编译完后数一下，超过 100 个时 MCP 工具照常编译、照常装进 kumi-tools 扩展，只是按服务分组记在 `ToolContext.deferred`、首轮不激活；另加一个只读元工具 `load_mcp_tools(server, tools?)`，描述里列出每个 MCP 服务的名称、工具数和说明。模型按意图调用后，在工具执行里用 `configure({ tools })` 把这个服务的工具加进会话的可用工具（与「打开本体动作」后这次运行里马上能用是同一个机制），下一次请求就带上它们（工具变化以位置条目写进记录，Anthropic 协议走 inline 工具，提示缓存不断）。运行结束、会话空闲时宿主把可用工具复位成 `initialActiveTools`（去掉按需加载的；运行中途排上的 followUp 接着用已加载的），所以加载只在这次运行内有效。一次激活总数不超过 128 个（`TOOL_HARD_LIMIT`）：会超过时不加载，结果列出这个服务的全部工具，模型用 `tools` 只挑要用的再调一次。子 Agent 的工具集各自判断，子 Agent 的 conversation 同样只选 `initialActiveTools`；元工具父子同名、按这次运行自己的分组查。
 - **没超上限时行为不变**：不加元工具，激活名单就是编译出的全部工具。
 - 编辑页「能力」页签按绑定估算工具数（`estimateAgentToolCount`：已勾选的 MCP 工具 + 自定义工具 + 集成动作 + 内置工具约 12 个），超过 100 时写一行「工具较多，Kumi 会在需要时再加载 MCP 工具」。运行时以编译出的真实数量为准。
-- 复用：分组（`DeferredGroup`，family `mcp` / `integration`）、`initialActiveTools`、`activateDeferred` 不绑定 MCP；`deferMcpTools(tc, tools, meta, guard, { force: true })` 可以让某个 Agent 不论数量一律按需加载。
+- 复用：分组（`DeferredGroup`，family `mcp` / `integration` / `ontology`）、`initialActiveTools`、`activateDeferred` 不绑定 MCP；`deferMcpTools(tc, tools, meta, guard, { force: true })` 可以让某个 Agent 不论数量一律按需加载。
+- **主助手 Kumi 一律按需加载**（能用工作空间里全部已发布的集成与 MCP）：MCP 走 `deferMcpTools(…, { force: true })`；系统集成的动作照常编译，但按集成分组（family `integration`，key 集成 id）首轮不激活，另加只读元工具 `load_integration(name, actions?)`（`deferIntegrationTools`，在 `compileTools` 末尾做，搭建模式切换重编译时一并更新），描述里是集成目录（名称、动作数、一句说明）；加载机制、128 个上限、只在这次运行内有效都与 `load_mcp_tools` 相同。普通 Agent 不变（绑定的集成动作全部编译）。10 个集成的工作空间里 Kumi 首轮约 18 个工具（`tests/kumi-load-integration.test.ts`）。
 
 ### 运行保护（重复调用与到上限时的收尾）
 
@@ -115,7 +116,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - OAuth（`server/integrations/oauth.ts`）：授权码 + PKCE，state 一次性、10 分钟有效，与 MCP 共用 `oauth_states`；回调地址 `/api/integrations/oauth/callback`。常见平台的 OAuth 应用由客户自己在向导里登记（Client ID / Secret）；非所有者可以「通知所有者」完成设置。另一种 `grantType: "client_credentials"`（客户端凭据，例如 Shopify 开发者后台的应用）没有授权页：所有者登记 Client ID / Secret 时引擎（`clientCredentialsToken`）立即换一次令牌，之后按需换、过期前 60 秒续期、401 重换一次，与刷新 token 同一把凭据锁、同一个进程内合并；只能全空间凭据。令牌默认放 `Authorization: Bearer`，定义的 `tokenHeader` / `tokenPrefix` 可以换（Shopify 用 `X-Shopify-Access-Token`、不带前缀）。
 - 凭据（`server/integrations/credentials.ts`）：信封里除了主认证的字段，还有 `aws`（Access Key ID / Secret Access Key / Session Token）与 `headers`（额外请求头的值）。额外请求头逐个设置（`PUT /integrations/:id/credentials/headers`），重填主凭据不丢；每个人凭据的集成里标了 `shared` 的头属于集成本身，与 OAuth 的 Client Secret 一样存在工作空间凭据里。连接状态只给「已配置 / 未配置」，这些值与 AWS 密钥都进工作空间脱敏清单。
 - 使用方：Agent 绑定（`integrationIds`，最多 10 个）后每个动作是一个工具，写操作默认要确认，执行时以运行者的凭据调用；应用经 `kumi.integrations.call` 调用，写动作同样要使用者在 Kumi 的确认卡上允许（[APPS.md](APPS.md)）；集成页的「试调用」。Agent、应用与本体集成动作调写动作都记审计 `integration.call`（`server/integrations/engine.ts` 的 `callIntegrationAudited`：动作、结果、来源、经工作空间脱敏器的参数），读动作不记。
-- 创建：集成构建助手（每个工作空间一个，`server/integrations/assistant.ts`）带内置技能 `integration-creator`，读文档、起草定义、用 `save_integration`（需确认；确认卡分清「新建集成」与「更新已有集成」，列出动作的新增 / 删除 / 改名 / 修改，被删或改名的动作还有 Agent、应用、本体数据来源在用时显示警示框，`server/integrations/save-preview.ts` + `shared/integration-diff.ts`）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
+- 创建：Kumi 的接入数据搭建（会话 `build.kind = "integration"`，`server/engine/build-modes.ts`；搭建本体时也能接）打开 `integrationCreator`，带内置技能 `integration-creator`，`save_integration` 成功后把集成写进页头目标（「正在接入 Shopify」）；读文档、起草定义、用 `save_integration`（需确认；确认卡分清「新建集成」与「更新已有集成」，列出动作的新增 / 删除 / 改名 / 修改，被删或改名的动作还有 Agent、应用、本体数据来源在用时显示警示框，`server/integrations/save-preview.ts` + `shared/integration-diff.ts`）保存为草稿、用 `test_integration` 试读；凭据由用户在界面里填，不在会话里要；发布由人来做。
 
 ## 新建 Agent 与起草
 

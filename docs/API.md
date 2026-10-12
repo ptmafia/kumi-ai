@@ -205,7 +205,6 @@
 | GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |
 | POST | /integrations/:id/publish | 草稿 → 已发布；有 `problems` 时 409。记审计 `integration.publish` |
 | POST | /integrations/:id/unpublish | 改回草稿 |
-| POST | /integrations/assistant | 取得（没有就建）工作空间的集成构建助手，返回 `{ agentId }`（仅登录，编辑者以上） |
 
 额外请求头与 AWS 签名：
 
@@ -221,7 +220,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 确认与审计（三条调用路径一致）：
 
 - **确认**：Agent 工具按 `approval ?? effect === "write"`；应用的 `kumi.integrations.call` 对写动作按 `approval ?? true`（读动作在应用里不确认）——第一次 `POST /apps/:ref/invoke` 返回 `{ confirm }`，Kumi 页面弹确认卡（与 Agent 同一套预览），使用者允许后带 `confirmed: true` 再发才执行；工具后端（可写应用令牌）的调用不再确认（那次工具调用已经确认过）；试调用的写操作要带 `confirm: true`。
-- **审计 `integration.call`**：Agent 工具（含集成构建助手的 `test_integration`）与应用调**写动作**时，成功、平台非 2xx、抛错都记一条：操作人、集成（target）、`action`、`status`（抛错时 `null`）、`ok`、失败时的 `code` / `error`、`input`（经工作空间脱敏器，与操作记录同一套；JSON 超过 4000 字时存截断后的文本并带 `inputTruncated: true`）、来源 `via: "agent"`（`agentId`、`sessionId`、`runId`）、`via: "app"`（`app`）或 `via: "ontology"`（本体集成动作：`ontologyAction` 动作全名、`origin` 发起方式 `agent` / `automation:<id>` / `app:<ref>` / `review:<id>`）。读动作在这两条路上都不记，免得淹没审计表；集成页的试调用每次都记（`{ action, status }`），预览查数记 `preview: true`。
+- **审计 `integration.call`**：Agent 工具（含 Kumi 接入数据时的 `test_integration`）与应用调**写动作**时，成功、平台非 2xx、抛错都记一条：操作人、集成（target）、`action`、`status`（抛错时 `null`）、`ok`、失败时的 `code` / `error`、`input`（经工作空间脱敏器，与操作记录同一套；JSON 超过 4000 字时存截断后的文本并带 `inputTruncated: true`）、来源 `via: "agent"`（`agentId`、`sessionId`、`runId`）、`via: "app"`（`app`）或 `via: "ontology"`（本体集成动作：`ontologyAction` 动作全名、`origin` 发起方式 `agent` / `automation:<id>` / `app:<ref>` / `review:<id>`）。读动作在这两条路上都不记，免得淹没审计表；集成页的试调用每次都记（`{ action, status }`），预览查数记 `preview: true`。
 
 固定参数：动作参数 schema 里写了 `const` 的参数（含嵌套对象里的），每次调用一律按 `const` 发出——不论调用方是 Agent 工具、应用、试调用还是预览查数，传了别的值或没传都会被覆盖（`server/integrations/schema.ts` 的 `applyConstInputs`）。Shopify 的读动作靠它把 GraphQL 查询固定住，不能借读动作发 mutation。
 

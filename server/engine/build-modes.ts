@@ -120,6 +120,8 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<v
   const { assistantSettings } = await import("./kumi.ts");
   const perms = kumiPermissionsOf((await assistantSettings(ctx.workspaceId))?.permissions);
   if (!perms.creators[kind]) fail(403, "「Kumi 助手」设置里关掉了这项创建能力，请工作空间所有者在「权限与执行」里打开", {}, { code: "creator_disabled" });
+  // 接入 MCP 与连接页同一条规则：只有工作空间所有者能建 MCP 连接
+  if (kind === "mcp" && ctx.role !== "owner") fail(403, "只有工作空间所有者能接入 MCP 服务，请联系所有者来接入");
   if (kind === "app") {
     const { createReadiness } = await import("./apps/creation.ts");
     const r = await createReadiness(ctx);

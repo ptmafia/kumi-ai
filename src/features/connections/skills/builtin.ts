@@ -26,6 +26,10 @@ export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: str
     name: msg("集成构建"),
     description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。"),
   },
+  "mcp-creator": {
+    name: msg("MCP 构建"),
+    description: msg("找到 MCP 服务地址、建连接、授权并选好启用的工具。Kumi 接入 MCP 时自动带上。"),
+  },
   "ontology-builder": {
     name: msg("本体构建"),
     description: msg("按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。Agent 开启「本体构建」后自动带上。"),

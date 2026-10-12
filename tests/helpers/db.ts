@@ -99,6 +99,10 @@ export async function teardownTestDb(): Promise<void> {
   await runHooksSettled();
   const { allEventsFlushed } = await import("../../server/runtime.ts");
   await allEventsFlushed();
+  // durable 轨道：关掉进程内宿主开着的会话（停事件流、关 Harness、释放租约），再关库
+  const { closeKumiHost } = await import("../../server/engine/durable/kumi-run.ts");
+  await closeKumiHost();
+  await allEventsFlushed();
   const { closeDb } = await import("../../server/db/data-source.ts");
   await closeDb();
   // setupTestDb 建的临时 DATA_DIR 一并清掉，不在 $TMPDIR 里越积越多

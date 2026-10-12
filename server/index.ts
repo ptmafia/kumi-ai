@@ -279,6 +279,8 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   // 在途的定时任务关库前跑完；超时就中止并把认领放回，别的实例马上接手
   await withTimeout(schedulerSettled(5_000), 10_000, "定时任务");
   // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
+  // durable 轨道：关掉开着的会话（Harness 落盘、释放所有权租约，别的实例马上能接手）
+  await withTimeout(import("./engine/durable/kumi-run.ts").then((m) => m.closeKumiHost()), 10_000, "关闭会话");
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
   await withTimeout(closeDb(), 5_000, "关闭数据库");
   server.closeAllConnections();

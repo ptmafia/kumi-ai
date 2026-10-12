@@ -255,6 +255,8 @@ export type TurnPrelude = {
   /** 这条消息 @ 的资产（mentionedAssetSources）、注入的个人记忆等 */
   sources?: (text: string) => SourceRef[] | Promise<SourceRef[]>;
   uiContext?: Hint;
+  /** 插话（steer / followUp 并进当前运行）：不清零本次运行的出处 */
+  keepSources?: boolean;
 };
 
 /** 用户消息里 @ 的资产 → 出处 */
@@ -299,8 +301,8 @@ export async function submitKumiTurn(conversation: Conversation, input: TurnInpu
       warn(`${what} 失败，本轮不带`, e);
     }
   }
-  // 出处按消息算：新消息开始时清零，再记下 @ 的资产与注入的记忆
-  try {
+  // 出处按消息算：新消息开始时清零，再记下 @ 的资产与注入的记忆（插话并进当前运行时不清零）
+  if (!prelude.keepSources) try {
     const refs: SourceRef[] = sources ?? [];
     await conversation.commit(async (tx) => {
       const doc = await tx.doc(KumiSourcesDoc, conversation.id);

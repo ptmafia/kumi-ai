@@ -29,6 +29,14 @@ export function recordEditNote(runId: string, toolCallId: string, changes: { pat
   if (changes.length) editNotes.set(key(runId, toolCallId), editNoteText(changes));
 }
 
+/** 取出（并清掉）这次调用登记的改动说明（durable 轨道的 afterTool 用；[step] 由 kumi-sources 加） */
+export function takeEditNote(runId: string, toolCallId: string): string | undefined {
+  const k = key(runId, toolCallId);
+  const note = editNotes.get(k);
+  if (note) editNotes.delete(k);
+  return note;
+}
+
 export function createAfterToolHook(): HookHandler<"after_tool"> {
   return (event) => {
     const k = key(event.runId, event.toolCallId);

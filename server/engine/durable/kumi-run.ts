@@ -1,0 +1,689 @@
+// durable 轨道（KUMI_RUNTIME=durable）的运行主流程（迁移计划 §5.2 R1 / R3 / R4 / R5 / R6 / R7 / R8）。
+//
+// wiring.ts 的 driveKumiRun 在编译完工具之后把「建 harness → accept → drive」这一段交给这里的 driveDurableRun；
+// 运行前的校验 / 占位、运行后的落库 / run_finished / nextRun 接力仍在 wiring（两条轨道共用）。
+//
+// 一个进程一个 DurableHost（kumiHost()），一个会话一个 Harness。扩展按会话构造一次（sessionExtensions），被多次运行复用；
+// 钩子按 run-state.ts 的 currentRun(sessionId) 拿这次运行的登记（ctx / agent / tc / guard / meter）。安装顺序：
+//   kumi-tools      compileAllTools 的结果（toDurableTool）；每次运行 registry.install 同名替换（R1），工具集按会话 configure（R7）
+//   kumi-guard      beforeTool：运行保护的重复调用判定（排在审批之前）；afterTool：记下工具的原始结果（排在加 [step] 之前）
+//   kumi-approval   审批 port → approval.ts 的审批钩子（actions 表、human-wait 等人决定）
+//   kumi-edit-note  修改后执行的说明（tool-hooks.ts 登记的），排在 [step] 之后、原内容之前
+//   kumi-sources    出处文档 kumi.sources 与 [step:<id>]
+//   kumi-prompt     系统提示词 section（prompt.ts）、回复语言 / 日期（beforeRequest）、运行中界面状态的尾巴
+//   kumi-run        afterTool：actions 终态；afterTools：轮数与运行保护；beforeRequest：提醒 / 收尾轮；onYield：提问提醒
+//
+// 运行之间与 cancel / steer / 排队撤回：给 wiring 一个「lane 外形」的把手（DurableLaneShim），登记进 harnessRunLanes /
+// cascadeLanes——cancelKumiRun、steerKumiRun、cancelQueuedKumiRun、命令轮询、abortRunCascade、运行保护的 requestRunCancel
+// 都不用改就作用在 durable 上（requestAbort → 会话 abort；steer / followUp → inbox；nextRun → 本进程队列，运行结束接力）。
+import {
+  defineExtension,
+  hook,
+  GenerationTask,
+  ProviderDoc,
+  ToolTask,
+  type Extension,
+  type ToolExecutionResult,
+  type ToolRegistration,
+} from "@earendil-works/pi-durable";
+import type { ModelThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
+import type { Context as ChordContext } from "@earendil-works/chord";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createProvider, type Api, type Model, type MutableModels, type ProviderStreams } from "@earendil-works/pi-ai";
+import { In, IsNull } from "typeorm";
+import { repo } from "../../db/data-source.ts";
+import { Actions, Runs } from "../../db/entities.ts";
+import { emit, enqueueRunWrite } from "../../runtime.ts";
+import { workspaceRedactor, liveRedactor } from "../../redact.ts";
+import { id, now, resource, type Context } from "../../store.ts";
+import type { AgentConfig, Resource } from "../../../shared/types.ts";
+import type { SourceRef } from "../../../shared/sources.ts";
+import { ASK_REMINDERS, TOOL_REMINDERS } from "../../../shared/run-guard.ts";
+import { workspaceModels } from "../models.ts";
+import { modelFor } from "../../runtime.ts";
+import { demoStream } from "../../demo.ts";
+import { registerRun, runOf, type RunRecord } from "../run-context.ts";
+import { toolNeedsApproval, type ToolContext } from "../tools.ts";
+import { approvalInfoFromRegistry, harnessStreamConfig } from "../harness.ts";
+import { createApprovalHook } from "../approval.ts";
+import { takeEditNote } from "../tool-hooks.ts";
+import { harnessCancelReasons, requestRunCancel } from "../concurrency.ts";
+import { initialActiveTools } from "../deferred-tools.ts";
+import { nextRunQueuers } from "../commands.ts";
+import {
+  askNudgeFor,
+  createLoopGuardAfterTool,
+  createLoopGuardBeforeTool,
+  createLoopGuardTransform,
+  FINAL_TURN_MAX_TOKENS,
+  guardOf,
+  loopGuardTurnEnd,
+  markNudged,
+} from "../loop-guard.ts";
+import { turnLimitReached } from "../generation.ts";
+import { withToolHistoryGuard } from "../generation.ts";
+import { createAssetHintsBeforeRun } from "../workspace-assets.ts";
+import { createChatHistoryBeforeRun } from "../../memory/inject.ts";
+import { createOntologyIntentHint } from "../../ontology/kumi-scope.ts";
+import { createSourcesBeforeRun } from "../sources.ts";
+import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
+import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission } from "./host.ts";
+import {
+  KUMI_TOOLS,
+  initialToolSelection,
+  kumiApprovalExtension,
+  kumiPromptExtension,
+  kumiSourcesExtension,
+  kumiToolsExtension,
+  noteSourcesTx,
+  type ApprovalPort,
+  type TurnPrelude,
+} from "./extensions.ts";
+import type { KumiRunEvent } from "./events-map.ts";
+import { activeRunId, currentRun, setActiveRun } from "./run-state.ts";
+import type { RunMeter } from "../../billing/meter.ts";
+import { kumiSystemPromptExtension } from "./prompt.ts";
+
+const cc = BACKGROUND_CONTEXT;
+const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
+
+// ---------------------------------------------------------------- 隐藏的跟进提醒（onYield continue）
+
+/** onYield 续一轮写进记录的是一条普通用户消息；正文是固定的提醒文字，读路径 / 事件按它隐藏 */
+const NUDGE_TEXTS = new Set<string>([
+  ...Object.values(ASK_REMINDERS),
+  ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)),
+].map((t) => String(t).trim()));
+
+/** 这条用户消息是不是运行保护补的隐藏提醒（会话里不显示） */
+export function isNudgeText(text: string | undefined | null): boolean {
+  return !!text && NUDGE_TEXTS.has(text.trim());
+}
+
+// ---------------------------------------------------------------- 演示模型
+
+const DEMO_PROVIDER_ID = "kumi-demo";
+/** provider sessionId → 演示流（演示模式的回复按 Agent 绑定的技能 / 指标工具定） */
+const demoConfigs = new Map<string, ProviderStreams["stream"]>();
+const defaultDemo = demoStream() as unknown as ProviderStreams["stream"];
+
+/** 演示模型由宿主自己注册进工作空间 Models（B3 遗留）：按请求的 provider sessionId 找这个会话的演示流 */
+function ensureDemoProvider(models: MutableModels): void {
+  if (models.getProvider(DEMO_PROVIDER_ID)) return;
+  const stream: ProviderStreams["stream"] = (model, context, options) =>
+    (demoConfigs.get(String((options as { sessionId?: string } | undefined)?.sessionId ?? "")) ?? defaultDemo)(model, context, options);
+  const demoModel: Model<Api> = {
+    id: DEMO_PROVIDER_ID,
+    name: "演示模型",
+    api: DEMO_PROVIDER_ID,
+    provider: DEMO_PROVIDER_ID,
+    baseUrl: "",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: 4096,
+  };
+  models.setProvider(
+    createProvider({
+      id: DEMO_PROVIDER_ID,
+      name: "演示模式",
+      auth: { apiKey: { name: "演示模式", async resolve() { return { auth: { apiKey: "demo" }, source: "resource-secret" }; } } },
+      models: [demoModel],
+      api: { [DEMO_PROVIDER_ID]: { stream, streamSimple: stream } },
+    }),
+  );
+}
+
+/** Agent 的模型不在工作空间目录里（连接只注册了默认模型）时补一个同连接的 Model */
+function ensureAgentModel(models: MutableModels, provider: Resource, cfg: AgentConfig): { provider: string; modelId: string } {
+  const modelId = cfg.model || provider.data.model;
+  const p = models.getProvider(provider.id);
+  if (p && !p.getModels().some((m) => m.id === modelId)) {
+    const extra: Model<Api> = { ...(modelFor(provider, modelId, cfg.maxTokens) as Model<Api>), provider: provider.id };
+    const base = p.getModels();
+    models.setProvider({ ...p, getModels: () => [...base, extra] });
+  }
+  return { provider: provider.id, modelId };
+}
+
+// ---------------------------------------------------------------- 会话扩展
+
+/** 用旧 harness 的钩子（同一份实现）时合成的事件里的运行号 */
+const runIdFor = (sessionId: string) => activeRunId(sessionId) ?? "";
+
+/** 运行保护在审批之前：beforeTool 判重复（收尾轮直接拦下）、afterTool 记原始结果与本轮工具 */
+function guardExtension(sessionId: string): Extension {
+  const before = createLoopGuardBeforeTool((rec, name, args) => toolNeedsApproval(rec.tc, name, args));
+  const after = createLoopGuardAfterTool();
+  return defineExtension({
+    name: "kumi-guard",
+    hooks: [
+      hook(ToolTask, {
+        async beforeTool(call: ToolCall) {
+          const runId = runIdFor(sessionId);
+          if (!runOf(runId)) return undefined;
+          const r = await before({ type: "before_tool", runId, lane: "main", toolCallId: call.id, toolName: call.name, args: call.arguments } as never, cc as never);
+          const block = (r as { block?: { reason: string } } | undefined)?.block;
+          return block ? { block: block.reason } : undefined;
+        },
+        afterTool(call: ToolCall, result: ToolExecutionResult) {
+          const runId = runIdFor(sessionId);
+          const rec = runOf(runId);
+          if (!rec) return undefined;
+          try {
+            after({ type: "after_tool", runId, lane: "main", toolCallId: call.id, toolName: call.name, args: call.arguments, isError: !!result.isError, content: result.content ?? [], details: result.details } as never, cc as never);
+          } catch (e) {
+            warn("运行保护记录失败", e);
+          }
+          rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: result.content ?? [] });
+          return undefined;
+        },
+      }),
+    ],
+  });
+}
+
+/** 审批 port（B4 遗留）：交给 approval.ts 的审批钩子——actions 表、强制确认、Solo / 免确认、等人（human-wait）、超时 */
+function approvalPort(sessionId: string): ApprovalPort {
+  const handler = createApprovalHook((runId) => approvalInfoFromRegistry(runId)).handler;
+  return {
+    async needsApproval(name, args) {
+      const rec = currentRun(sessionId);
+      if (!rec) return true;
+      // 非幂等工具即使平时不用确认，也可能命中「中断后重试」守卫（approval.ts 里判），一并交给它
+      return (await toolNeedsApproval(rec.tc, name, args)) || rec.tc.idempotent?.get(name) !== true;
+    },
+    async decide(req, context) {
+      const runId = runIdFor(sessionId);
+      const r = await handler({ type: "before_tool", runId, lane: "main", toolCallId: req.call.id, toolName: req.call.name, args: req.call.arguments } as never, context as never);
+      const out = r as { block?: { reason: string }; args?: Record<string, unknown> } | undefined;
+      if (out?.block) return { approved: false, reason: out.block.reason };
+      return out?.args ? { approved: true, arguments: out.args as never } : { approved: true };
+    },
+  };
+}
+
+/** 修改后执行的说明：排在 [step] 之后（kumi-sources 先加 [step]，这里插在它后面） */
+function editNoteExtension(sessionId: string): Extension {
+  return defineExtension({
+    name: "kumi-edit-note",
+    hooks: [
+      hook(ToolTask, {
+        afterTool(call: ToolCall, result: ToolExecutionResult) {
+          const note = takeEditNote(runIdFor(sessionId), call.id);
+          if (!note) return undefined;
+          return { ...result, content: [{ type: "text" as const, text: note }, ...(result.content ?? [])] };
+        },
+      }),
+    ],
+  });
+}
+
+/** 结果前的 [step] 标记与改动说明的顺序：[step] → 说明 → 原内容。kumi-sources 的 [step] 在说明之后加，这里把它挪到最前 */
+function stepFirstExtension(): Extension {
+  return defineExtension({
+    name: "kumi-step-order",
+    hooks: [
+      hook(ToolTask, {
+        afterTool(_call: ToolCall, result: ToolExecutionResult) {
+          const c = result.content ?? [];
+          const isStep = (b: unknown) => (b as { type?: string; text?: string })?.type === "text" && /^\[step:[^\]]+\]$/.test(String((b as { text?: string }).text ?? "").trim());
+          const i = c.findIndex(isStep);
+          if (i <= 0) return undefined;
+          return { ...result, content: [c[i], ...c.slice(0, i), ...c.slice(i + 1)] };
+        },
+      }),
+    ],
+  });
+}
+
+/** kumi-run：actions 终态、轮数与运行保护、提醒 / 收尾轮、提问提醒 */
+function runExtension(sessionId: string): Extension {
+  const transform = createLoopGuardTransform();
+  return defineExtension({
+    name: "kumi-run",
+    hooks: [
+      hook(ToolTask, {
+        afterTool(call: ToolCall, result: ToolExecutionResult) {
+          // 工具执行完：actions 行从 approved 推进到终态（旧 events.ts 的 tool_end 副作用，B5 遗留）
+          const runId = runIdFor(sessionId);
+          const rec = runOf(runId);
+          if (!rec) return undefined;
+          const hide = liveRedactor(rec.ctx.workspaceId);
+          const values = { status: result.isError ? "failed" : "completed", result: JSON.stringify(hide({ content: result.content, details: result.details })), updatedAt: now() };
+          enqueueRunWrite(runId, "actions.tool_end", () => repo(Actions).update({ runId, toolCallId: call.id, status: "approved" }, values));
+          return undefined;
+        },
+      }),
+      hook(GenerationTask, {
+        async afterTools(_assistant, entries) {
+          const rec = currentRun(sessionId);
+          if (!rec) return;
+          rec.turns += 1;
+          const results = rec.durable?.turnResults.splice(0) ?? [];
+          // 被 beforeTool 拦下的调用（收尾轮、审批拒绝）不经过 afterTool，但同样是本轮的结果：补位，「这一轮还要继续」按结果条目数算
+          while (results.length < entries.length) results.push({ toolCallId: "", toolName: "", isError: false, content: [] });
+          const verdict = loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: results } as never, turnLimitReached(rec.turns, rec.agent.data.maxTurns));
+          if (verdict.stop) requestRunCancel(rec.runId, verdict.stop);
+        },
+        async beforeRequest(request) {
+          const rec = currentRun(sessionId);
+          if (!rec) return undefined;
+          let messages = request.messages;
+          try {
+            const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
+            if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;
+          } catch (e) {
+            warn("运行保护提醒失败", e);
+          }
+          // 收尾轮（轮数 / 时间 / 重复 / 积分）：provider 层不让调工具、输出上限收紧、不过积分闸（照常记账）
+          const d = rec.durable;
+          if (d && guardOf(rec).phase === "final" && !d.params.get(d.providerSid)?.wrapUp) {
+            const limit = rec.agent.data.maxTokens > 0 ? Math.min(rec.agent.data.maxTokens, FINAL_TURN_MAX_TOKENS) : FINAL_TURN_MAX_TOKENS;
+            d.params.patch(d.providerSid, { wrapUp: true, maxTokens: limit });
+          }
+          return messages === request.messages ? undefined : { messages };
+        },
+        onYield(answer) {
+          const rec = currentRun(sessionId);
+          if (!rec) return undefined;
+          rec.turns += 1;
+          loopGuardTurnEnd(rec, { type: "turn_end", runId: rec.runId, toolResults: [], message: answer } as never, false);
+          // 说要提问 / 出卡片 / 调工具却没调，或调用没送达：续一轮隐藏提醒（每次运行最多一次）
+          const nudge = askNudgeFor(rec, [answer as never]);
+          if (!nudge) return undefined;
+          markNudged(rec, nudge.kind);
+          return { continue: nudge.content };
+        },
+      }),
+    ],
+  });
+}
+
+/** 一个会话的扩展（按安装顺序）；kumi-tools 先放空的，每次运行 install 同名替换 */
+export function sessionExtensions(sessionId: string, promptExtensions: Extension[]): Extension[] {
+  return [
+    defineExtension({ name: KUMI_TOOLS, tools: [] }),
+    guardExtension(sessionId),
+    kumiApprovalExtension(approvalPort(sessionId)),
+    editNoteExtension(sessionId),
+    kumiSourcesExtension(),
+    stepFirstExtension(),
+    ...promptExtensions,
+    runExtension(sessionId),
+  ];
+}
+
+// ---------------------------------------------------------------- 系统提示词扩展（R2）
+
+type PromptFactory = (sessionId: string) => Extension[];
+let promptFactory: PromptFactory = (sessionId) => [
+  // R2：系统提示词按 section（只重发变了的）+ 回复语言 / 日期 / 提醒在 beforeRequest（prompt.ts）
+  kumiSystemPromptExtension(sessionId),
+  // 运行中界面又更新了的状态：每次请求追加在末尾（「关于你」由上面的 section 出，这里不给 aboutYou）
+  kumiPromptExtension({
+    uiTail: async () => {
+      const rec = currentRun(sessionId);
+      return rec ? ((await uiContextFor(rec.ctx, rec.sessionId))?.text ?? null) : null;
+    },
+  }),
+];
+/** prompt.ts 装上自己的 section 与语言钩子 */
+export function setPromptExtensions(f: PromptFactory): void {
+  promptFactory = f;
+}
+
+// ---------------------------------------------------------------- 宿主
+
+const workspaceOf = new Map<string, string>();
+/** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
+const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
+/** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
+const nextRunQueues = new Map<string, { entryId: string; text: string; by: string }[]>();
+
+function emitQueue(workspaceId: string, runId: string): void {
+  const items = [...(lastInbox.get(runId) ?? []), ...(nextRunQueues.get(runId) ?? []).map((q) => ({ entryId: q.entryId, kind: "nextRun", text: liveRedactor(workspaceId)(q.text) as string }))];
+  emit({ workspaceId } as Context, runId, "queue_updated", { items });
+}
+
+async function deliver(sessionId: string, runId: string, events: KumiRunEvent[]): Promise<void> {
+  const workspaceId = workspaceOf.get(sessionId);
+  if (!workspaceId || !runId) return;
+  const ctx = { workspaceId } as Context;
+  for (const ev of events) {
+    if (ev.type === "message_saved" && ev.data.role === "user" && isNudgeText(String(ev.data.content ?? ""))) continue;
+    if (ev.type === "reasoning_finished") {
+      const rec = runOf(runId);
+      if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);
+    }
+    if (ev.type === "queue_updated") {
+      lastInbox.set(runId, (ev.data.items as { entryId: string; kind: string; text: string }[]) ?? []);
+      emitQueue(workspaceId, runId);
+      continue;
+    }
+    emit(ctx, runId, ev.type, ev.data);
+  }
+}
+
+let host: DurableHost | undefined;
+
+export function kumiHost(): DurableHost {
+  if (host) return host;
+  host = new DurableHost({
+    setup: async (addr) => {
+      workspaceOf.set(addr.sessionId, addr.workspaceId);
+      const wm = await workspaceModels(addr.workspaceId);
+      ensureDemoProvider(wm.models);
+      return { models: wm.models, extensions: sessionExtensions(addr.sessionId, promptFactory(addr.sessionId)) };
+    },
+    onEvents: ({ sessionId, runId, events }) => deliver(sessionId, runId, events),
+    // 重开后 resume 接着跑的输入：运行号取这个会话还在途的顶层运行（runs 表，B2 遗留）
+    resolveRunId: async (sessionId) =>
+      (await repo(Runs).findOne({ where: { sessionId, status: In(["running", "awaiting_approval"]), lane: IsNull() }, order: { createdAt: "DESC" }, select: { id: true } }))?.id,
+    labelFor: (name, sessionId) => currentRun(sessionId)?.tc.labels.get(name) ?? name,
+    redactFor: (addr) => workspaceRedactor(addr.workspaceId),
+    onReport: (sessionId, e) => warn(`会话 ${sessionId} 扩展出错`, e),
+    onClosed: (sessionId) => void workspaceOf.delete(sessionId),
+  });
+  host.startSweeper();
+  return host;
+}
+
+/** 关掉这个会话的 Harness（会话删除 / 归档 / 强制收尾）；没开着时什么也不做 */
+export async function closeDurableSession(sessionId: string): Promise<void> {
+  await host?.close(sessionId);
+}
+
+/** 进程退出 / 测试清理 */
+export async function closeKumiHost(): Promise<void> {
+  const h = host;
+  host = undefined;
+  await h?.closeAll();
+}
+
+// ---------------------------------------------------------------- lane 外形的把手
+
+/** wiring / commands / concurrency 用到的 AgentLane 方法子集 */
+export type DurableLaneShim = {
+  readonly durable: true;
+  requestAbort(runId?: unknown, context?: unknown): Promise<void>;
+  steer(input: string, _?: unknown, __?: unknown): Promise<{ ok: true; value: { entryId: string } } | { ok: false; error: { _tag: string } }>;
+  followUp(input: string, _?: unknown, __?: unknown): Promise<{ ok: true; value: { entryId: string } } | { ok: false; error: { _tag: string } }>;
+  nextRun(input: string, _?: unknown, __?: unknown): Promise<{ ok: true; value: { entryId: string } } | { ok: false; error: { _tag: string } }>;
+  cancelQueued(entryId: string, _?: unknown): Promise<{ ok: true; value: { kind: "cancelled" | "already_consumed" | "not_found" } }>;
+};
+
+function laneShim(s: HostedSession, runId: string, workspaceId: string, by: string, extra: HostedSubmission[]): DurableLaneShim {
+  const queue = async (input: string, whenBusy: "steer" | "followUp") => {
+    try {
+      const sub = await s.submit({ content: input, runId, whenBusy }, { keepSources: true });
+      extra.push(sub);
+      return { ok: true as const, value: { entryId: String(sub.id) } };
+    } catch (e) {
+      return { ok: false as const, error: { _tag: e instanceof Error ? e.message : String(e) } };
+    }
+  };
+  return {
+    durable: true,
+    async requestAbort() {
+      await s.abort().catch((e) => warn("中止运行失败", e));
+    },
+    steer: (input) => queue(input, "steer"),
+    followUp: (input) => queue(input, "followUp"),
+    async nextRun(input) {
+      const entryId = id("q");
+      const list = nextRunQueues.get(runId) ?? [];
+      list.push({ entryId, text: input, by });
+      nextRunQueues.set(runId, list);
+      emitQueue(workspaceId, runId);
+      return { ok: true, value: { entryId } };
+    },
+    async cancelQueued(entryId) {
+      const list = nextRunQueues.get(runId);
+      const i = list?.findIndex((q) => q.entryId === entryId) ?? -1;
+      if (list && i >= 0) {
+        list.splice(i, 1);
+        emitQueue(workspaceId, runId);
+        return { ok: true, value: { kind: "cancelled" } };
+      }
+      const sub = await s.submission(entryId as never).catch(() => undefined);
+      if (!sub) return { ok: true, value: { kind: "not_found" } };
+      const r = await sub.abort().catch(() => "settled" as const);
+      return { ok: true, value: { kind: r === "aborted" ? "cancelled" : "already_consumed" } };
+    },
+  };
+}
+
+/** 运行收尾：取出并清掉排着的 nextRun（wiring 接力） */
+export function drainDurableNextRun(runId: string): { text: string; by: string }[] {
+  const list = nextRunQueues.get(runId) ?? [];
+  nextRunQueues.delete(runId);
+  lastInbox.delete(runId);
+  // 排这条的人：命令路径（steerKumiRun → applyRunCommand）把他登记在 nextRunQueuers
+  return list.map((q) => {
+    const by = nextRunQueuers.get(q.entryId) ?? q.by;
+    nextRunQueuers.delete(q.entryId);
+    return { text: q.text, by };
+  });
+}
+
+// ---------------------------------------------------------------- 一次运行
+
+export type DurableRunInput = {
+  ctx: Context;
+  runId: string;
+  sessionId: string;
+  agent: Resource<AgentConfig>;
+  tc: ToolContext;
+  /** 本 Agent 自己的工具（不含子 Agent 工具集），决定首轮可用的工具 */
+  tools: { name: string }[];
+  /** 装进 kumi-tools 的全部工具（含子 Agent 工具集） */
+  allTools: Parameters<typeof kumiToolsExtension>[0];
+  /** 发给模型的这条消息（附件 / 引用块已拼好） */
+  content: string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  reasoningLevel: string;
+  compaction: { enabled: boolean; reserveTokens: number; keepRecentTokens: number };
+  meter?: RunMeter;
+  mention?: RunRecord["mention"];
+  locale?: RunRecord["locale"];
+  timeZone?: string;
+  noWrapUp?: boolean;
+  requestId?: string;
+  /** 登记 lane 外形的把手（harnessRunLanes / cascadeLanes / 命令轮询） */
+  onLane: (lane: DurableLaneShim) => void;
+};
+
+export type DurableRunResult = {
+  status: "completed" | "failed" | "aborted";
+  error: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cost: number;
+  /** 收尾时调用（wiring 读完运行登记之后）：注销运行登记、当前运行、生成参数 */
+  cleanup: () => void;
+};
+
+type UsageSum = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+async function usageOf(s: HostedSession): Promise<UsageSum> {
+  const u = await s.harness.usage(cc);
+  const sum: UsageSum = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+  for (const b of Object.values(u.models ?? {})) {
+    const x = b as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: { total?: number } };
+    sum.input += x.input || 0;
+    sum.output += x.output || 0;
+    sum.cacheRead += x.cacheRead || 0;
+    sum.cacheWrite += x.cacheWrite || 0;
+    sum.cost += x.cost?.total || 0;
+  }
+  return sum;
+}
+
+/** 旧 before_run 钩子（同一份实现）→ 一次性隐藏提示的文字 */
+function hint(handler: (event: never, context: never) => unknown, runId: string): (text: string) => Promise<string | undefined> {
+  return async (text) => {
+    const r = (await handler({ type: "before_run", runId, prompt: [{ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }] } as never, cc as never)) as { messages?: { content?: unknown }[] } | undefined;
+    const c = r?.messages?.[0]?.content;
+    return typeof c === "string" ? c : undefined;
+  };
+}
+
+const THINKING: readonly string[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunResult> {
+  const { ctx, runId, sessionId, agent, tc } = o;
+  const cfg = agent.data;
+  // 选模型按发起人权限（与旧路径同一个 ctx 读连接；工作空间 Models 是系统身份注册的，B3 遗留）
+  const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
+  let s: HostedSession;
+  try {
+    s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId });
+  } catch (e) {
+    if (e instanceof SessionBusyError) throw new Error("这个会话正由另一个服务实例处理，请稍后重试");
+    throw e;
+  }
+  const wm = await workspaceModels(ctx.workspaceId);
+  ensureDemoProvider(wm.models);
+  const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
+
+  // R1：这次编译出的工具整体替换 kumi-tools；R7：首轮可用的工具（按需加载的不在内），运行结束复位到它
+  const toolsExt = kumiToolsExtension(o.allTools, tc);
+  s.registry.install(toolsExt);
+  const want = new Set(initialActiveTools(o.tools, tc));
+  const initial: ToolRegistration[] = initialToolSelection(toolsExt, tc).filter((t) => want.has(t.name));
+  s.setInitialTools(initial);
+
+  // Agent：模型、推理深度（只在变了时写）
+  const level = (THINKING.includes(o.reasoningLevel) ? o.reasoningLevel : "off") as ModelThinkingLevel;
+  const cur = await s.root.agent(cc);
+  if (cur.model?.provider !== model.provider || cur.model?.modelId !== model.modelId || cur.thinkingLevel !== level)
+    await s.root.configure({ model, thinkingLevel: level }, cc);
+
+  // R8：压缩按这次运行的 Agent（getter 现读），后台压缩打开；请求选项 / 重试跟连接走
+  const stream = harnessStreamConfig(provider, cfg);
+  s.settings.set({
+    compaction: { ...o.compaction, backgroundTokens: Math.max(1024, Math.round(o.compaction.keepRecentTokens / 2)) },
+    retry: stream.retry,
+    stream: stream.streamOptions as never,
+  });
+
+  // R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）
+  const providerSid = await s.root.commit(async (tx) => (await tx.doc(ProviderDoc, s.root.id)).sessionId, cc);
+  if (!provider) {
+    const toolIds = cfg.toolIds ?? [];
+    let metricsTool: string | undefined;
+    for (const tid of toolIds) {
+      const r = await resource(ctx, tid, "tool").catch(() => null);
+      if (r?.data.builtin === "metrics_demo") metricsTool = "tool_" + tid.slice(-12);
+    }
+    demoConfigs.set(providerSid, demoStream(tc.skills[0]?.name, metricsTool) as unknown as ProviderStreams["stream"]);
+  }
+  const rec: RunRecord = {
+    runId,
+    ctx,
+    agent,
+    tc,
+    sessionId,
+    turns: 0,
+    ...(o.meter ? { meter: o.meter } : {}),
+    ...(o.mention ? { mention: o.mention } : {}),
+    ...(o.locale ? { locale: o.locale } : {}),
+    ...(o.timeZone ? { timeZone: o.timeZone } : {}),
+    ...(o.noWrapUp ? { noWrapUp: true } : {}),
+    durable: {
+      providerSid,
+      params: wm.params,
+      noteSources: (refs: SourceRef[]) =>
+        void s.root.commit((tx) => noteSourcesTx(tx, s.root.id, refs), cc).catch((e) => warn("记出处失败", e)),
+      turnResults: [],
+    },
+  };
+  wm.params.set(providerSid, {
+    temperature: cfg.temperature,
+    maxTokens: cfg.maxTokens,
+    maxTurns: cfg.maxTurns,
+    ...(o.locale ? { locale: o.locale } : {}),
+    // Anthropic：历史里有工具块、本轮没有工具时补占位工具（旧 before_payload 的 withToolHistoryGuard）
+    onPayload: (payload, m) => ((m as { api?: string })?.api === "anthropic-messages" && payload && typeof payload === "object" ? withToolHistoryGuard(payload as Record<string, unknown>) : payload),
+    ...(o.meter
+      ? {
+          meter: {
+            workspaceId: o.meter.workspaceId,
+            userId: o.meter.userId,
+            source: o.meter.source,
+            sourceRef: o.meter.sourceRef,
+            runId,
+            agentId: o.meter.agentId,
+            onOut: () => void (rec.creditsOut = true),
+            onMetered: (r) => {
+              rec.credits = (rec.credits ?? 0) + r.credits;
+              if (r.costMicros) rec.meterCostMicros = (rec.meterCostMicros ?? 0) + r.costMicros;
+            },
+          },
+        }
+      : {}),
+  });
+  const unregister = registerRun(rec);
+  const unsetActive = setActiveRun(sessionId, runId);
+  const extra: HostedSubmission[] = [];
+  o.onLane(laneShim(s, runId, ctx.workspaceId, ctx.userId, extra));
+  const cleanup = () => {
+    unregister();
+    unsetActive();
+    wm.params.delete(providerSid);
+    demoConfigs.delete(providerSid);
+  };
+
+  const before = await usageOf(s).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
+  const result = (status: DurableRunResult["status"], error: string, after: UsageSum): DurableRunResult => ({
+    status,
+    error,
+    inputTokens: Math.max(0, after.input - before.input),
+    outputTokens: Math.max(0, after.output - before.output),
+    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead),
+    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
+    cost: Math.max(0, after.cost - before.cost),
+    cleanup,
+  });
+  // 停止 / 超时发生在提交之前：不提交（与旧路径「拿到 lane 之前就有取消原因」一致）
+  if (harnessCancelReasons.has(runId)) return result("aborted", "", before);
+
+  // 一次性隐藏提示（第一类，进记录、前端不显示）：资产提示 → 参考聊天记录 → 本体意图 → 出处 → 界面状态
+  const prelude: TurnPrelude = {
+    assetHints: hint(createAssetHintsBeforeRun() as never, runId),
+    chatHistory: hint(createChatHistoryBeforeRun() as never, runId),
+    ontologyHint: hint(createOntologyIntentHint() as never, runId),
+    sources: async (text) => {
+      await (createSourcesBeforeRun() as (e: never, c: never) => Promise<unknown>)({ type: "before_run", runId, prompt: [{ role: "user", content: [{ type: "text", text }] }] } as never, cc as never);
+      return [];
+    },
+    uiContext: hint(createUiContextBeforeRun() as never, runId),
+  };
+  let status: DurableRunResult["status"] = "failed";
+  let error = "";
+  try {
+    const sub = await s.submit({ content: o.content as never, runId, ...(o.requestId ? { requestId: o.requestId } : {}) }, prelude);
+    let rec2 = await sub.wait();
+    // 运行中插话（steer / followUp）各自是一次提交：等它们都落定，最后一个的结果就是这次运行的结果
+    for (let i = 0; i < extra.length; i++) {
+      const r = await extra[i].wait().catch(() => undefined);
+      if (r && r.status === "done") rec2 = r;
+      else if (r && r.reason !== "aborted") rec2 = r;
+    }
+    if (rec2.status === "done") status = "completed";
+    else if (rec2.reason === "aborted" || harnessCancelReasons.has(runId)) status = "aborted";
+    else {
+      status = "failed";
+      error = rec2.reason === "model_error" && typeof rec2.detail === "string" ? rec2.detail : rec2.reason === "no_model" ? "这个模型连接不可用，请检查配置后重试" : `运行未完成：${rec2.reason}`;
+    }
+  } catch (e) {
+    status = harnessCancelReasons.has(runId) ? "aborted" : "failed";
+    error = e instanceof Error ? e.message : String(e);
+  }
+  const after = await usageOf(s).catch(() => before);
+  return result(status, error, after);
+}
+
+export type { ChordContext };

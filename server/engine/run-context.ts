@@ -64,6 +64,22 @@ export type RunRecord = {
   usageDone?: number;
   usageWaiters?: (() => void)[];
   assistantBase?: number;
+  /** durable 轨道：provider 层计量按价目表算出的参考成本（微美元）累计；连接上没填单价时 runs.cost 用它 */
+  meterCostMicros?: number;
+  /** durable 轨道（KUMI_RUNTIME=durable，server/engine/durable/kumi-run.ts）的运行把手；旧 harness 的运行没有 */
+  durable?: DurableRunHandle;
+};
+
+/** durable 轨道下钩子 / 工具要用到的这次运行的东西 */
+export type DurableRunHandle = {
+  /** 这个会话根 conversation 的 provider sessionId（生成参数登记的键） */
+  providerSid: string;
+  /** 工作空间 Models 的生成参数登记表（收尾轮 wrapUp、积分 deny） */
+  params: import("./durable/generation-params.ts").GenerationParamsRegistry;
+  /** 记出处：提交进会话文档 kumi.sources（宿主 watch 到变化发 sources_used） */
+  noteSources: (refs: import("../../shared/sources.ts").SourceRef[]) => void;
+  /** 本轮已结束的工具（afterTool 记下、afterTools 交给运行保护判本轮） */
+  turnResults: { toolCallId: string; toolName: string; isError: boolean; content: unknown }[];
 };
 
 /** 一次 usage 事件处理完了（扣减落库，或不用记）：叫醒在等的下一次请求（计费 B3） */

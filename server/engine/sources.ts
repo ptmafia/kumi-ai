@@ -41,6 +41,8 @@ export function noteSources(t: { ctx: Context; runId: string }, refs: SourceRef[
     if (!t.runId || !refs.length) return;
     const rec = runOf(t.runId);
     if (!rec || rec.parentRunId) return;
+    // durable 轨道：出处在会话文档 kumi.sources 里（与工具结果同一会话，崩溃恢复后不丢），宿主 watch 到变化再发 sources_used
+    if (rec.durable) return rec.durable.noteSources(refs);
     const cur = byRun.get(t.runId) ?? new Map<string, SourceRef>();
     let changed = false;
     for (const r of refs) {

@@ -348,7 +348,9 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
     const st = guardOf(rec);
     // Kumi 模型：先等上一次回复的扣减落库（usage 事件经 lane.watch 异步送达 events.ts），再判积分是否用完，
     // 这样「第 N 轮扣到透支用光 → 第 N + 1 轮就是收尾轮」是确定的，不看事件送达与写库快慢
-    if (rec.meter?.managed && !rec.creditsOut && st.phase !== "final") await usageSettled(rec, event.messages as { role?: string }[]);
+    if (rec.meter?.managed && !rec.creditsOut && st.phase !== "final")
+      // durable 轨道：计量在 provider 层，等这个会话在途的扣减落库（generation-params 的 settled）
+      await (rec.durable ? rec.durable.params.settled(rec.durable.providerSid) : usageSettled(rec, event.messages as { role?: string }[]));
     creditsOutReached(rec);
     st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
     if (st.phase === "normal") return undefined;
@@ -632,6 +634,41 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
+export type AskNudge = { kind: "ask" | "intent" | "swallowed"; content: string };
+
+/**
+ * 运行就要结束（最后一条助手消息没有工具调用）时要不要补一轮隐藏提醒；要的话返回提醒的种类与正文（不记状态，见 markNudged）。
+ * 旧 harness 的 before_run_end 与 durable 的 onYield 共用。
+ */
+export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
+  if (harnessCancelReasons.has(rec.runId)) return null;
+  const st = guardOf(rec);
+  if (st.askNudged || st.toolNudged || st.phase === "final") return null;
+  const last = messages.at(-1);
+  if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return null;
+  if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return null;
+  const tools = availableTools(rec);
+  if (!tools.size) return null;
+  const text = assistantText(last);
+  let kind: AskNudge["kind"] | null = null;
+  if (swallowedToolCall(last)) kind = "swallowed";
+  else if (!canWrapUp(rec)) kind = null;
+  else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
+  else if (saysWillUseTool(text, tools)) kind = "intent";
+  if (!kind) return null;
+  const lang = messagesLanguage(messages, rec.locale ?? null) ?? st.lang;
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang] };
+}
+
+/** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
+export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
+  const st = guardOf(rec);
+  if (kind === "ask") st.askNudged = true;
+  else st.toolNudged = kind;
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+}
+
 /**
  * before_run_end：最后一条助手消息没有工具调用，而且
  *   - 生成的工具调用没有送达（swallowedToolCall）→ 请它重发；
@@ -643,30 +680,13 @@ type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: Usag
 export function createAskNudgeHook(): HookHandler<"before_run_end"> {
   return async (event) => {
     const rec = runOf(event.runId);
-    if (!rec?.lane || harnessCancelReasons.has(rec.runId)) return undefined;
-    const st = guardOf(rec);
-    if (st.askNudged || st.toolNudged || st.phase === "final") return undefined;
-    const last = (event.messages as Msg[]).at(-1);
-    if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return undefined;
-    if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return undefined;
-    const tools = availableTools(rec);
-    if (!tools.size) return undefined;
-    const text = assistantText(last);
-    let kind: "ask" | "intent" | "swallowed" | null = null;
-    if (swallowedToolCall(last)) kind = "swallowed";
-    else if (!canWrapUp(rec)) kind = null;
-    else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
-    else if (saysWillUseTool(text, tools)) kind = "intent";
-    if (!kind) return undefined;
-    const lang = messagesLanguage(event.messages as Msg[], rec.locale ?? null) ?? st.lang;
-    const content = kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang];
-    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content, display: false, timestamp: Date.now() } as AgentMessage;
+    if (!rec?.lane) return undefined;
+    const nudge = askNudgeFor(rec, event.messages as Msg[]);
+    if (!nudge) return undefined;
+    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content: nudge.content, display: false, timestamp: Date.now() } as AgentMessage;
     const queued = await rec.lane.followUp(message, undefined, BACKGROUND_CONTEXT).catch(() => null);
     if (!queued?.ok) return undefined;
-    if (kind === "ask") st.askNudged = true;
-    else st.toolNudged = kind;
-    inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" ? "tool_nudge" : "swallowed_nudge" });
-    notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+    markNudged(rec, nudge.kind);
     return undefined;
   };
 }

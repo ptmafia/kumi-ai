@@ -89,6 +89,8 @@ const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card"
 import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
 import { initialActiveTools } from "./deferred-tools";
 import { openRootSpan } from "./telemetry";
+import { durableRuntime } from "./durable/run-state.ts";
+import { closeDurableSession, drainDurableNextRun, driveDurableRun, type DurableRunResult } from "./durable/kumi-run.ts";
 import { openSessionStore, closeSessionStore } from "./sessions";
 import {
   awaitInflightSettle,
@@ -868,6 +870,8 @@ async function driveKumiRun(
   let stopCommandPoll: (() => Promise<void>) | undefined;
   /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
   let participants: Resource<AgentConfig>[] = [agent];
+  /** durable 轨道这次运行的结果（旧轨道为空） */
+  let durableRun: DurableRunResult | undefined;
   /** 运行收尾了：后台还没打开完的沙箱打开后自己关掉 */
   let runEnded = false;
 
@@ -907,7 +911,8 @@ async function driveKumiRun(
   }
   // 运行开始时会话的累计用量：收尾时 getStats 是整场会话的累计，减掉它才是这次运行的增量（runs.inputTokens / outputTokens）。
   // 真实模型走查 8：以前记的是累计值，页头又把各次运行加起来，显示成 5,271.8k
-  const usageAtStart = await openSessionStore(ctx, sessionId)
+  // durable 轨道不碰旧会话存储（openSessionStore 会建出旧格式正文，撞 durable 的 session_meta）；用量由 driveDurableRun 前后对比
+  const usageAtStart = durableRuntime() ? { input: 0, output: 0 } : await openSessionStore(ctx, sessionId)
     .then((s) => s.getStats(BACKGROUND_CONTEXT))
     .then((st) => ({ input: st.usage.input || 0, output: st.usage.output || 0 }))
     .catch(() => ({ input: 0, output: 0 }));
@@ -1091,6 +1096,71 @@ async function driveKumiRun(
       const subAgents = [...tc.subToolsets.values()].map((s) => s.agent);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
+      if (durableRuntime()) {
+        // ── durable 轨道（KUMI_RUNTIME=durable，迁移计划 §5.2）：建 harness / accept / drive 换成 DurableHost 的 submit / wait ──
+        participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
+        if (request.kind === "prompt" && request.navigateTo !== undefined)
+          throw new Error("编辑重发 / 重新生成在新运行时下暂不可用（收尾批改用分支 fork）");
+        // 消息正文：技能 / 模板在这里展开成普通消息（durable 没有技能 / 模板操作），附件、引用块已经拼好
+        let text: string;
+        if (request.kind === "prompt") text = request.text;
+        else if (request.kind === "skill") {
+          const { name: skName, additionalInstructions } = request;
+          const runSkills = mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills));
+          const sk = runSkills.find((x) => x.name === skName);
+          if (!sk) throw new Error(`没有这个技能：${skName}`);
+          text = formatSkillInvocation(sk, additionalInstructions);
+        } else {
+          const { name: tplName, args } = request;
+          const tpl = promptTemplatesFor(cfg).find((t) => t.name === tplName);
+          if (!tpl) throw new Error(`没有这个模板「${tplName}」`);
+          text = formatPromptTemplateInvocation(tpl, args ?? []);
+        }
+        const images = request.kind !== "template" ? (request.images ?? []) : [];
+        const content = images.length ? [{ type: "text" as const, text }, ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))] : text;
+        let mention: MentionPrompt | undefined;
+        if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
+        else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
+        const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
+        rootSpan = openRootSpan(
+          { workspaceId: ctx.workspaceId, runId },
+          { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind, mainAgentId, mentioned } },
+        );
+        const r = await driveDurableRun({
+          ctx,
+          runId,
+          sessionId,
+          agent,
+          tc,
+          tools,
+          allTools,
+          content,
+          reasoningLevel: request.reasoningLevel ?? "off",
+          compaction: compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants)),
+          ...(meter ? { meter } : {}),
+          ...(mention ? { mention } : {}),
+          ...(request.locale ? { locale: request.locale } : {}),
+          ...(request.timeZone ? { timeZone: request.timeZone } : {}),
+          ...(isEval ? { noWrapUp: true } : {}),
+          onLane: (shim) => {
+            const lane = shim as unknown as AgentLane;
+            harnessRunLanes.set(runId, lane);
+            cascadeLanes.set(runId, lane);
+            stopCommandPoll = pollRunCommands(ctx, runId, lane);
+          },
+        });
+        durableRun = r;
+        unregisterRun = r.cleanup;
+        inputTokens = r.inputTokens;
+        outputTokens = r.outputTokens;
+        if (r.status === "aborted") {
+          finalStatus = cancelledStatus(runId);
+          finalError = harnessCancelReasons.get(runId) || r.error || "运行已停止";
+        } else {
+          finalStatus = r.status;
+          finalError = r.error;
+        }
+      } else {
       // 会话级 harness（server/engine/registry.ts）：同一会话复用同一个实例。
       // configHash 只覆盖"模型目录"这一层——createHarness 构造的 Models 注册表是
       // 按当时工作空间里的 provider 资源建的，之后新增/修改 provider 就要重建；
@@ -1409,6 +1479,7 @@ async function driveKumiRun(
         inputTokens = Math.max(0, (stats.usage.input || 0) - usageAtStart.input);
         outputTokens = Math.max(0, (stats.usage.output || 0) - usageAtStart.output);
       }
+      }
     } finally {
       clearTimeout(timeoutTimer);
       clearTimeout(watchdogTimer);
@@ -1460,6 +1531,12 @@ async function driveKumiRun(
       runCredits = meterRec?.credits ?? 0;
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
+      if (durableRun) {
+        // durable：缓存 tokens 与成本按会话 pi.usage 前后对比；连接上没填单价时用计量的参考成本
+        cacheReadTokens = durableRun.cacheReadTokens;
+        cacheWriteTokens = durableRun.cacheWriteTokens;
+        runCost = durableRun.cost > 0 ? durableRun.cost : (runOf(runId)?.meterCostMicros ?? 0) / 1_000_000;
+      }
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
       runGuard = summarizeGuard(runOf(runId));
       if (rootSpan) {
@@ -1517,7 +1594,8 @@ async function driveKumiRun(
   // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
   // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
   let queuedNext: { text: string; by: string }[] = [];
-  if (mainLane) {
+  if (durableRun) queuedNext = drainDurableNextRun(runId);
+  else if (mainLane) {
     try {
       queuedNext = await drainNextRunQueue(mainLane, ctx.userId);
     } catch (e) {
@@ -1662,6 +1740,7 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
     console.warn("[wiring] 强制结束运行写库失败：" + (e instanceof Error ? e.message : String(e)));
   }
   await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
+  if (durableRuntime()) await closeDurableSession(sessionId).catch(() => undefined);
   for (const id of tree) {
     harnessRuns.delete(id);
     runAbortControllers.delete(id);

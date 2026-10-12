@@ -13,7 +13,7 @@
 //   - 事件：每个会话一条 watchEvents 流，经 B5 的映射器转成 Kumi 运行事件交给 onEvents（带运行号）；运行号按 run_start
 //     的 inputs 找 submit 时登记的。出处文档 kumi.sources 不在这条流里（B5 D-3），另 watchDoc，变化时发 sources_used。
 //     插话正文（B5 D-5）在 submit 时登记；映射一批事件前先等在途的 submit 落定，正文与运行号一定先于事件到位。
-import { Harness, createRegistry, watchEvents } from "@earendil-works/pi-durable";
+import { Harness, createRegistry, watchEvents, type Registry } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
   AgentEvent,
@@ -79,8 +79,11 @@ export type DurableHostOptions = {
   onReport?: (sessionId: string, error: unknown) => void;
   /** 不是本进程 submit 的输入（重开后 resume 的）的运行号，运行批按 runs 表查；不给则沿用上一个运行号 */
   resolveRunId?: (sessionId: string, submissionId: SubmissionId) => string | undefined | Promise<string | undefined>;
-  labelFor?: (toolName: string) => string;
+  /** 工具名 → 可读标签；第二个参数是会话号（运行批：按会话当前运行的 tc.labels 取） */
+  labelFor?: (toolName: string, sessionId: string) => string;
   redact?: Redactor;
+  /** 按会话取脱敏函数（工作空间的密钥）；给了就优先于 redact */
+  redactFor?: (address: DurableStoreAddress) => Redactor | Promise<Redactor>;
   now?: () => number;
 };
 
@@ -161,11 +164,14 @@ export class HostedSession {
     readonly root: Conversation,
     readonly storage: DurableDbStorage,
     private readonly setup: SessionSetup,
+    /** 这个会话的扩展注册表：配置变化时 install 同名扩展就地替换（计划 §3「扩展注册表热替换」） */
+    readonly registry: Registry,
     settings: SessionSettings,
   ) {
     this.sessionId = address.sessionId;
     this.settings = settings;
     this.lastUsedAt = host.now();
+    this.initialTools = setup.initialTools;
   }
 
   get closed(): HostCloseReason | null {
@@ -175,10 +181,11 @@ export class HostedSession {
   /** @internal 接上事件流与出处文档 */
   async attach(): Promise<void> {
     const o = this.host.options;
+    const redact = o.redactFor ? await o.redactFor(this.address) : o.redact;
     this.mapper = createDurableEventMapper({
       runId: () => this.mappingRunId ?? this.currentRunId,
-      labelFor: o.labelFor,
-      redact: o.redact,
+      labelFor: o.labelFor ? (name) => o.labelFor!(name, this.sessionId) : undefined,
+      redact,
       queuedText: (id) => this.texts.get(id),
     });
     const stream = await watchEvents(this.harness, this.root.id, cc);
@@ -308,9 +315,16 @@ export class HostedSession {
     for (const [runId, out] of held) await this.deliver(out, runId);
   }
 
+  private initialTools: readonly ToolRegistration[] | undefined;
+
+  /** 换掉「每次运行开始时可用的工具」（运行批：每次运行按这次编译出的工具重算）；下一次复位生效 */
+  setInitialTools(tools: readonly ToolRegistration[] | undefined): void {
+    this.initialTools = tools;
+  }
+
   /** 会话没有在跑、没有排队的输入时，把工具集复位到 initialTools（按需加载只在本次运行有效）；串行、没变就不写 */
   resetTools(): Promise<void> {
-    const initial = this.setup.initialTools;
+    const initial = this.initialTools;
     if (!initial) return this.resetChain;
     const run = async () => {
       if (this.closedReason) return;
@@ -519,7 +533,7 @@ export class DurableHost {
       const root = await harness.root(cc, {
         agent: { ...(setup.agent ?? {}), ...(setup.initialTools ? { tools: [...setup.initialTools] } : {}) },
       });
-      session = new HostedSession(this, address, lease, harness, root, storage, setup, settings);
+      session = new HostedSession(this, address, lease, harness, root, storage, setup, registry, settings);
       await session.attach();
       harness.resume();
       this.sessions.set(sessionId, session);

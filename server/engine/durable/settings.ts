@@ -41,6 +41,8 @@ export function kumiHarnessSettings(source: () => KumiSettingsState = () => ({})
     get contextRetentionMs() {
       return source().contextRetentionMs ?? KUMI_CONTEXT_RETENTION_MS;
     },
+    // 与旧 harness 一致：一轮里的工具按顺序执行（审批卡一张一张出、写操作不并发）；单个工具可用 executionMode 另说
+    toolExecution: "sequential",
   };
 }
 

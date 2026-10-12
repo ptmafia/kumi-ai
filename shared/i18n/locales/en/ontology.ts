@@ -387,7 +387,7 @@ const dict: Record<string, string> = {
   "删除公共本体？": "Delete shared ontology?",
   "删除场景？": "Delete scenario?",
   "还没有本体": "No ontology yet",
-  "团队业务的统一定义：有哪些对象、怎么关联、指标怎么算、能做哪些动作。Agent 按它取数、回答和操作。": "Your team's shared business definitions: objects, relationships, metrics and actions. Agents use it to fetch data, answer and take actions.",
+  "团队业务的统一定义：有哪些对象、怎么关联、指标怎么算、能做哪些动作。Kumi 按它取数、回答和操作。": "Your team's shared business definitions: objects, relationships, metrics and actions. Kumi uses it to fetch data, answer and take actions.",
   "请编辑者搭建本体。": "Ask an editor to set up the ontology.",
   "用营销起步模板开始": "Start with a marketing starter template",
   "场景": "Scenarios",

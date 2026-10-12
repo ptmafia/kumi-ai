@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { ChevronRight, ClipboardCheck, FileJson, MessageSquareText, MessagesSquare, Network, PencilLine, PlugZap, Rocket, Settings2, Sparkles } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { EmptyState } from "@/components/EmptyState";
@@ -302,16 +302,17 @@ function ScopedAgentsRow({ agents }: { agents: { id: string; name: string }[] })
       title={t("限定使用它的 Agent")}
       status={
         agents.length ? (
-          <span className="inline-flex flex-wrap items-center gap-x-1 gap-y-1">
+          <span>
             {agents.length === 1 ? t("1 个 Agent 只用这套本体回答：") : t("{n} 个 Agent 只用这套本体回答：", { n: agents.length })}
             {agents.map((a, i) => (
-              <span key={a.id} className="inline-flex items-center gap-1">
+              <Fragment key={a.id}>
                 {i > 0 && t("、")}
-                <AgentAvatar name={a.name} size="xs" />
-                <span data-user-content className="text-ink-2">
-                  {a.name}
+                {/* 头像和名字不拆行；顿号、句号紧跟在名字后面（420 宽不落到行首） */}
+                <span className="whitespace-nowrap text-ink-2">
+                  <AgentAvatar name={a.name} size="xs" className="mr-1 inline-flex align-[-5px]" />
+                  <span data-user-content>{a.name}</span>
                 </span>
-              </span>
+              </Fragment>
             ))}
             {t("。")}
             {kumi}

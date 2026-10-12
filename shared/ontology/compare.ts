@@ -280,9 +280,13 @@ export type CompareView = {
   cases: { caseId: string; input: string; outcome: CaseOutcome["outcome"]; reason: string; numbers?: CaseNumbers }[];
 };
 
-/** 这条记录对不对得上当前草稿与已发布版本（对不上就是过期了，要重新比较） */
+/**
+ * 这条记录对不对得上当前草稿与已发布版本（对不上就是过期了，要重新比较）。
+ * casesHash 只管已经比较完的结果（done）：结论是按旧的题和期望值判的，题变了就过期（走查 12 N8）；
+ * 没有受影响的题（none）、出错、还在等 / 在跑的不因为题变了作废——否则「从零搭建」时先存口径、后存基准题就会被拦在 compare_pending。
+ */
 export const compareFresh = (r: CompareRecord | null | undefined, o: { draftHash: string; v: number; casesHash?: string }): boolean =>
-  !!r && r.draftHash === o.draftHash && r.baseV === o.v && (o.casesHash === undefined || r.casesHash === o.casesHash);
+  !!r && r.draftHash === o.draftHash && r.baseV === o.v && (o.casesHash === undefined || r.status !== "done" || r.casesHash === o.casesHash);
 
 /** 受影响的题的指纹（题号、题目、期望值、期望动作、用到的指标与类型）：基准题或期望值改了就变（走查 12 N8） */
 export function casesFingerprint(cases: BenchmarkCase[]): string {

@@ -18,9 +18,11 @@ test("指纹：期望值改了就变；顺序不算", () => {
   const a2 = { id: "q1", input: "上个月积分兑换率是多少", expectedMetrics: [{ metric: "积分兑换率", value: 0.401 }] } as never;
   assert.equal(casesFingerprint([a, b]), casesFingerprint([b, a]));
   assert.notEqual(casesFingerprint([a, b]), casesFingerprint([a2, b]));
-  const rec = { draftHash: "d", baseV: 3, casesHash: casesFingerprint([a, b]) } as never;
+  const rec = { draftHash: "d", baseV: 3, status: "done", casesHash: casesFingerprint([a, b]) } as never;
   assert.equal(compareFresh(rec, { draftHash: "d", v: 3, casesHash: casesFingerprint([a, b]) }), true);
   assert.equal(compareFresh(rec, { draftHash: "d", v: 3, casesHash: casesFingerprint([a2, b]) }), false);
+  // 没有受影响的题 / 还在等的记录不因为题变了作废（从零搭建：先存口径、后存基准题，发布不能被 compare_pending 拦住）
+  for (const status of ["none", "waiting", "running", "error"]) assert.equal(compareFresh({ ...(rec as object), status } as never, { draftHash: "d", v: 3, casesHash: casesFingerprint([a2, b]) }), true, status);
 });
 
 test("两边算出的数一样：裁判偏好写法不算变好；数不一样照旧", () => {
@@ -62,6 +64,7 @@ const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
 const { publish } = await import("../server/ontology/publish.ts");
 const bench = await import("../server/ontology/benchmark.ts");
 const { scheduleCompare, compareStatus } = await import("../server/ontology/compare.ts");
+const { writeBuildMeta } = await import("../server/ontology/builder-tools.ts");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_r12_compare", userId: "u_r12_cmp", name: "S" });
 const core0 = await getOntology(ctx, "core");
 await saveDraft(ctx, "core", { definition: baseDef(), expectedDraftHash: core0.data.draftHash });
@@ -76,10 +79,12 @@ await bench.saveBenchmarkQuestions(ctx, "core", q(100));
   await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
 }
 
-test("基准题的期望值改了：原来的比较记录过期，重新排一次（记录换成新的指纹）", async () => {
+test("基准题的期望值改了：比较完的结果过期，重新排一次（记录换成新的指纹）", async () => {
   const first = await scheduleCompare(ctx, "core");
   assert.ok(first && first.status === "waiting", JSON.stringify(first));
   assert.ok(first!.casesHash);
+  // 当作已经比较完
+  await writeBuildMeta(ctx, "core", (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), compare: { ...first!, status: "done", finishedAt: 1, result: { better: 0, worse: 0, same: 1, hard: 0, skipped: 0, cases: [] } } } }));
   assert.equal((await compareStatus(ctx, "core", "zh")).fresh, true);
   await bench.saveBenchmarkQuestions(ctx, "core", q(80));
   assert.equal((await compareStatus(ctx, "core", "zh")).fresh, false, "期望值改了：结果过期");

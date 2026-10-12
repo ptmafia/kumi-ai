@@ -318,7 +318,8 @@ export function OntologyDetailPage({
           }
           className="border-b-0 pb-0"
         >
-          <TabsList aria-label={t("本体页签")} className="-mx-4 px-6 md:-mx-8">
+          {/* 放不下时换行，不横向滚动（走查 12：420 宽时「动作」被截掉半个字，淡出也看不出还能滑） */}
+          <TabsList aria-label={t("本体页签")} data-ontology-tabs className="-mx-4 flex-wrap overflow-x-visible px-6 [animation:none] [mask-image:none] md:-mx-8">
             {ONTOLOGY_TABS.map((k) => (
               <TabsTrigger key={k} value={k} data-ontology-tab={k}>
                 {t(ONTOLOGY_TAB_SOURCE[k])}

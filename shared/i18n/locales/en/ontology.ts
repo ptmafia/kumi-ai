@@ -231,6 +231,7 @@ const dict: Record<string, string> = {
   "要先把数据同步存储下来才能算，这项功能还没开放": "The data has to be synced and stored first, and that isn't available yet",
   "引用的度量不存在": "A referenced measure doesn't exist",
   "找不到这个指标用的计算方式": "The calculation this metric uses can't be found",
+  "虚线框：引用的公共类型": "Dashed box: shared type used here",
   "没标成个人信息的属性按原样保存，界面和 Agent 都能看到原值；要打码，先在类型里把它标成个人信息。": "Properties not marked as personal info are saved as is, and both the app and agents can see the original values. To mask them, mark the property as personal info in the type first.",
   "（个人信息，打码显示）": "(personal info, masked)",
   "（像个人信息，不导入，打码显示）": "(looks like personal info; not imported, masked)",

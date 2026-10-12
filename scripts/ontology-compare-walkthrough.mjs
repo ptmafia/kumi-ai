@@ -330,8 +330,9 @@ try {
     // 「下一步：让助手看看」旁边就有「交给构建助手处理」（N9a-2，复用「还不能发布」里的按钮）
     if (!(await page.locator("[data-ontology-publish-fix]").isVisible())) errors.push("[04] 拦下时没有「交给构建助手处理」按钮");
     await allViewports("04-发布对话框-有严重退步");
-    await page.locator("[data-ontology-compare] button").first().click();
-    await page.locator("[data-ontology-compare-cases]").waitFor();
+    // 有退步时发布对话框里逐题直接展开（走查 12 N8），不用再点
+    if (!(await page.locator("[data-ontology-compare-cases]").isVisible())) errors.push("[04] 有严重退步时发布对话框没有直接展开逐题");
+    await page.locator("[data-ontology-compare-cases]").waitFor({ timeout: 5000 });
     await allViewports("05-发布对话框-逐题");
     await page.keyboard.press("Escape");
   });

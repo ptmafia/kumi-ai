@@ -2,6 +2,8 @@
 
 Kumi 取自中日文的「组 / 組」：组建团队。这是一个多租户 B2B SaaS 的 Agent 工作空间，基于 **Pi Core Agent SDK** 构建：团队在一个工作空间里搭 Agent、接业务系统、沉淀资产、评估质量，再把做好的东西做成应用给大家用。包含中文 / English / 日本語界面、Node.js API 服务和持久层（默认本地 SQLite，通过 `DATABASE_URL` 可切换到 PostgreSQL 或 MySQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。
 
+产品落地页（营销官网首页，中文 / English / 日本語三个静态页面）在 [site/](site/)，本地预览、改文案和换截图见 [site/README.md](site/README.md)。
+
 ## 1. 本地启动
 
 需要 **Node.js 22.19 或更高版本**（推荐 Node.js 24）。首次安装依赖需要联网；本地运行不需要部署平台、云数据库或 Docker。

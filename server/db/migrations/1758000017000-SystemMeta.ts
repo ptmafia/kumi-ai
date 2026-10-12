@@ -6,8 +6,8 @@ export class SystemMeta1758000017000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const exists =
       d === "better-sqlite3"
@@ -15,12 +15,12 @@ export class SystemMeta1758000017000 implements MigrationInterface {
         : await q.hasTable("system_meta");
     if (exists) return;
     await q.query(
-      `CREATE TABLE ${Q("system_meta")}(${Q("key")} ${d === "mysql" ? "VARCHAR(128)" : "TEXT"} PRIMARY KEY, ${Q("value")} TEXT NOT NULL, ${Q("updatedAt")} ${MS} NOT NULL)`,
+      `CREATE TABLE ${Q("system_meta")}(${Q("key")} TEXT PRIMARY KEY, ${Q("value")} TEXT NOT NULL, ${Q("updatedAt")} ${MS} NOT NULL)`,
     );
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}system_meta${QUOTE}`);
   }
 }

@@ -111,7 +111,7 @@ test("onto_rule_states：同一规则同一对象一行；onto_rule_runs 的 cos
   assert.equal(run.hits, 2);
 });
 
-test("onto_gaps：key 能读写，同一 (ws, 本体, kind, key) 唯一；长 key 在 mysql 索引里放得下", async () => {
+test("onto_gaps：key 能读写，同一 (ws, 本体, kind, key) 唯一；长 key 能存", async () => {
   const r = repo(E.OntoGaps);
   const g = { workspaceId: ws, ontologyId: "ontology_core", term: "复购", count: 1, users: JSON.stringify(["u_p1"]), detail: "{}", status: "open", firstSeenAt: t0, lastSeenAt: t0, processedAt: null, proposal: null, changeIds: null };
   await r.insert({ ...g, id: "gap_1", kind: "resolve_none", key: "复购" });
@@ -139,7 +139,7 @@ test("迁移幂等：再执行一次 up 不报错，数据不动", async () => {
 });
 
 test("down 删表删列；旧库（没有新列）up 之后旧行取到默认值；能再插入", async () => {
-  const QUOTE = getDataSource().options.type === "mysql" ? "`" : '"';
+  const QUOTE = '"';
   const Q = (s: string) => `${QUOTE}${s}${QUOTE}`;
   await withRunner((q) => new OntologyP11758000040000().down(q));
   await withRunner(async (q) => {

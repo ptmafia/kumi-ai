@@ -1,4 +1,4 @@
-/** 热路径索引：心跳 / 回收 / 启动收尾 / 会话读取 / 会话锁释放 / 过期清理的查询不能全表扫描（mysql 下无索引的 UPDATE 还会锁住扫过的每一行）。 */
+/** 热路径索引：心跳 / 回收 / 启动收尾 / 会话读取 / 会话锁释放 / 过期清理的查询不能全表扫描。 */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
@@ -13,8 +13,7 @@ async function indexNames(table: string): Promise<string[]> {
   const ds = getDataSource();
   const d = ds.options.type;
   if (d === "better-sqlite3") return ((await ds.query(`PRAGMA index_list(${table})`)) as any[]).map((r) => r.name);
-  if (d === "postgres") return ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, [table])) as any[]).map((r) => r.indexname);
-  return ((await ds.query(`SHOW INDEX FROM \`${table}\``)) as any[]).map((r) => r.Key_name);
+  return ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, [table])) as any[]).map((r) => r.indexname);
 }
 
 test("runs / sessions / auth_sessions / oauth_states 上的热路径索引都在", async () => {

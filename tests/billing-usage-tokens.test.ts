@@ -80,7 +80,7 @@ test("Anthropic 上游带缓存命中：runs / usage_events 分列记；会话�
   assert.equal(byAgent.byok, true);
 });
 
-test("totalTokens：四列相加，缺的列按 0，字符串（pg / mysql）也能加", () => {
+test("totalTokens：四列相加，缺的列按 0，字符串（pg）也能加", () => {
   assert.equal(totalTokens({ inputTokens: 14, cacheReadTokens: 28_000, cacheWriteTokens: 600, outputTokens: 120 }), 28_734);
   assert.equal(totalTokens({ inputTokens: 5, outputTokens: 3 }), 8);
   assert.equal(totalTokens({ inputTokens: "10" as unknown as number, cacheReadTokens: null, outputTokens: "2" as unknown as number }), 12);

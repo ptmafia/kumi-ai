@@ -10,9 +10,9 @@ export class Invites1758000016000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(128)" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists =
@@ -23,9 +23,9 @@ export class Invites1758000016000 implements MigrationInterface {
     await q.query(`CREATE TABLE ${Q("invites")}(${[
       c("id", `${KEY} PRIMARY KEY`),
       c("workspaceId", `${KEY} NOT NULL`),
-      c("email", `${d === "mysql" ? "VARCHAR(200)" : "TEXT"} NOT NULL`),
+      c("email", `TEXT NOT NULL`),
       c("role", `${KEY} NOT NULL`),
-      c("tokenHash", `${d === "mysql" ? "VARCHAR(64)" : "TEXT"} NOT NULL UNIQUE`),
+      c("tokenHash", `TEXT NOT NULL UNIQUE`),
       c("invitedBy", `${KEY} NOT NULL`),
       c("createdAt", `${MS} NOT NULL`),
       c("expiresAt", `${MS} NOT NULL`),
@@ -35,11 +35,11 @@ export class Invites1758000016000 implements MigrationInterface {
       `FOREIGN KEY (${Q("workspaceId")}) REFERENCES ${Q("workspaces")}(${Q("id")}) ON DELETE CASCADE`,
     ].join(",")})`);
     const on = `${Q("invites")}(${Q("workspaceId")},${Q("email")})`;
-    await q.query(d === "mysql" ? `CREATE INDEX idx_invites_workspace_email ON ${on}` : `CREATE INDEX IF NOT EXISTS idx_invites_workspace_email ON ${on}`);
+    await q.query(`CREATE INDEX IF NOT EXISTS idx_invites_workspace_email ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}invites${QUOTE}`);
   }
 }

@@ -84,8 +84,6 @@ test("索引：评估任务按工作空间 + 时间倒序翻页（不限定 Agen
   const names: string[] =
     d === "better-sqlite3"
       ? ((await ds.query(`PRAGMA index_list(eval_runs)`)) as any[]).map((r) => r.name)
-      : d === "postgres"
-        ? ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, ["eval_runs"])) as any[]).map((r) => r.indexname)
-        : ((await ds.query("SHOW INDEX FROM `eval_runs`")) as any[]).map((r) => r.Key_name);
+      : ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, ["eval_runs"])) as any[]).map((r) => r.indexname);
   assert.ok(names.includes("idx_eval_runs_ws_created"), String(names));
 });

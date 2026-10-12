@@ -1,9 +1,9 @@
-// 本体表达式 → 三种数据库的 SQL 条件（设计 §1.4「同一份 AST……也能编成三种数据库的 SQL 做全量检查」；计划 M1-2）。
+// 本体表达式 → 两种数据库的 SQL 条件（设计 §1.4「同一份 AST……也能编成两种数据库的 SQL 做全量检查」；计划 M1-2）。
 // 结果是一个永远不为 NULL 的条件（WHERE 里直接用），与 shared/ontology/expr.ts 的 evalExpr 取值规则一致：
 //   == / != 对 null 安全；< <= > >= 遇 null 为假；null 参与运算为 null；除数为 0 为 null；只有真算真。
 // 一跳聚合编成相关子查询：onto_links 左连 onto_objects（都排除软删；对端没有存储行的 live 对象只有 _oid，照样计数）。
 // 值一律走参数；列名、属性名由 SqlTarget 提供（只拼合法名字）。参数按最终 SQL 里出现的顺序登记，
-// 所以 mysql / sqlite 的「?」占位也不会错位；SqlTarget 返回的片段里不能自带参数。
+// 所以 sqlite 的「?」占位也不会错位；SqlTarget 返回的片段里不能自带参数。
 import { msg } from "../../shared/i18n/index.ts";
 import { dateInZone, ExprError, type Expr } from "../../shared/ontology/expr.ts";
 import type { Dialect } from "../engine/tables/query.ts";
@@ -87,7 +87,7 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
     if (c.t === "list" || c.t === "json") bad(n, msg("第 {pos} 个字符：多选和 JSON 只能和 null 比较；判断是否包含用 contains"));
     return val(c);
   };
-  const nullSafeEq = (a: string, b: string) => (d === "sqlite" ? `(${a} IS ${b})` : d === "postgres" ? `(${a} IS NOT DISTINCT FROM ${b})` : `(${a} <=> ${b})`);
+  const nullSafeEq = (a: string, b: string) => (d === "sqlite" ? `(${a} IS ${b})` : `(${a} IS NOT DISTINCT FROM ${b})`);
   const numLit = (n: number) => (n < 0 ? `(${n})` : String(n));
 
   const comp = (n: Expr, cur: SqlTarget, inAgg: boolean): C => {
@@ -163,7 +163,7 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
     const a0 = args[0];
     switch (n.fn) {
       case "len":
-        if (a0.t === "list") return { sql: d === "sqlite" ? `json_array_length(${a0.sql})` : d === "postgres" ? `jsonb_array_length(${a0.sql})` : `JSON_LENGTH(${a0.sql})`, t: "num" };
+        if (a0.t === "list") return { sql: d === "sqlite" ? `json_array_length(${a0.sql})` : `jsonb_array_length(${a0.sql})`, t: "num" };
         return { sql: `${d === "sqlite" ? "LENGTH" : "CHAR_LENGTH"}(${text(a0, n.args[0])})`, t: "num" };
       case "lower":
         return { sql: `LOWER(${text(a0, n.args[0])})`, t: "text" };
@@ -174,13 +174,11 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
             const je = `je${++aliasN}`;
             return { sql: `EXISTS (SELECT 1 FROM json_each(${a0.sql}) ${je} WHERE ${je}.value = ${b})`, t: "pred" };
           }
-          if (d === "postgres") return { sql: `COALESCE(${a0.sql} @> jsonb_build_array(${b}), FALSE)`, t: "pred" };
-          return { sql: `COALESCE(JSON_CONTAINS(${a0.sql}, JSON_QUOTE(${b})), FALSE)`, t: "pred" };
+          return { sql: `COALESCE(${a0.sql} @> jsonb_build_array(${b}), FALSE)`, t: "pred" };
         }
         const a = text(a0, n.args[0]);
         if (d === "sqlite") return { sql: `COALESCE(INSTR(${a}, ${b}) > 0, FALSE)`, t: "pred" };
-        if (d === "postgres") return { sql: `COALESCE(STRPOS(${a}, ${b}) > 0, FALSE)`, t: "pred" };
-        return { sql: `COALESCE(LOCATE(${b}, ${a}) > 0, FALSE)`, t: "pred" };
+        return { sql: `COALESCE(STRPOS(${a}, ${b}) > 0, FALSE)`, t: "pred" };
       }
       case "startsWith": {
         const a = text(a0, n.args[0]);
@@ -196,8 +194,7 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
         const a = `SUBSTR(${text(a0, n.args[0])}, 1, 10)`;
         const b = `SUBSTR(${text(args[1], n.args[1])}, 1, 10)`;
         if (d === "sqlite") return { sql: `CAST(julianday(${b}) - julianday(${a}) AS INTEGER)`, t: "num" };
-        if (d === "postgres") return { sql: `(CAST(${b} AS DATE) - CAST(${a} AS DATE))`, t: "num" };
-        return { sql: `DATEDIFF(${b}, ${a})`, t: "num" };
+        return { sql: `(CAST(${b} AS DATE) - CAST(${a} AS DATE))`, t: "num" };
       }
       case "abs":
         return { sql: `ABS(${num(a0, n.args[0])})`, t: "num" };
@@ -281,17 +278,10 @@ export function jsonProp(s: Pick<SqlBuilder, "d" | "q">, alias: string, name: st
   const v = `${alias}.${s.q(valueColumn)}`;
   const path = `'$."${name}"'`;
   if (s.d === "sqlite") return `json_extract(${v}, ${path})`;
-  if (s.d === "postgres") {
-    if (kind === "num") return `((${v}::jsonb ->> '${name}')::double precision)`;
-    if (kind === "bool") return `(CASE (${v}::jsonb ->> '${name}') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
-    if (kind === "text") return `((${v}::jsonb ->> '${name}') COLLATE "C")`;
-    return `NULLIF(${v}::jsonb -> '${name}', 'null'::jsonb)`;
-  }
-  if (kind === "num") return `JSON_VALUE(${v}, ${path} RETURNING DOUBLE)`;
-  if (kind === "bool") return `(CASE JSON_VALUE(${v}, ${path}) WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
-  const raw = `NULLIF(JSON_EXTRACT(${v}, ${path}), CAST('null' AS JSON))`;
-  if (kind === "text") return `(JSON_UNQUOTE(${raw}) COLLATE utf8mb4_bin)`;
-  return raw;
+  if (kind === "num") return `((${v}::jsonb ->> '${name}')::double precision)`;
+  if (kind === "bool") return `(CASE (${v}::jsonb ->> '${name}') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
+  if (kind === "text") return `((${v}::jsonb ->> '${name}') COLLATE "C")`;
+  return `NULLIF(${v}::jsonb -> '${name}', 'null'::jsonb)`;
 }
 
 /**
@@ -330,7 +320,7 @@ export function objectSqlTarget(
         const p = o.owner!.property ? byName.get(o.owner!.property) : undefined;
         const fallback = p ? ownerPropSql(s, o.alias, p) : "NULL";
         const manual = `(SELECT oo.${s.q("userId")} FROM ${s.q("onto_owners")} oo WHERE oo.${s.q("workspaceId")} = ${o.alias}.${s.q("workspaceId")} AND oo.${s.q("objectId")} = ${o.alias}.${s.q("id")})`;
-        return { sql: s.d === "mysql" ? `(COALESCE(${manual}, ${fallback}) COLLATE utf8mb4_bin)` : s.d === "postgres" ? `(COALESCE(${manual}, ${fallback}) COLLATE "C")` : `COALESCE(${manual}, ${fallback})`, kind: "text" };
+        return { sql: s.d === "postgres" ? `(COALESCE(${manual}, ${fallback}) COLLATE "C")` : `COALESCE(${manual}, ${fallback})`, kind: "text" };
       }
       const sys = Object.hasOwn(SYSTEM_COLUMNS, name) ? SYSTEM_COLUMNS[name] : undefined;
       if (sys) return { sql: `${o.alias}.${s.q(sys.column)}`, kind: sys.kind };

@@ -132,20 +132,18 @@ async function writeAuth(rid: string, value: StoredAuth) {
 /**
  * 读-改-写放进同一事务：原先同步执行天然原子，异步化后不能让两次写入交错丢字段。
  *
- * 光有事务只在 sqlite 上够用（tx() 持进程锁串行）。pg/mysql 的默认隔离级别
- * （READ COMMITTED / REPEATABLE READ）不串行：并发的两次 patch 都先读到旧 JSON，
- * 后提交的一方把先提交一方合并进去的字段整份覆盖掉（丢失更新，三方言测试实测
+ * 光有事务只在 sqlite 上够用（tx() 持进程锁串行）。pg 的默认隔离级别
+ * （READ COMMITTED）不串行：并发的两次 patch 都先读到旧 JSON，
+ * 后提交的一方把先提交一方合并进去的字段整份覆盖掉（丢失更新，两种方言测试实测
  * 稳定复现）。所以先对资源行 SELECT … FOR UPDATE，同一资源的并发 patch 在这里
- * 排队，之后的 readAuth 读到的是前一个事务已提交的结果（mysql 的一致性快照在
- * 第一条普通 SELECT 才建立，晚于拿到锁）。与 store.ts 的 updateResource 同一做法；
+ * 排队，之后的 readAuth 读到的是前一个事务已提交的结果。与 store.ts 的 updateResource 同一做法；
  * sqlite 已串行、TypeORM 的 sqlite 驱动也不支持悲观锁，跳过。
  */
 async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   await tx(async () => {
     let current: StoredAuth;
     if (getDataSource().options.type !== "better-sqlite3") {
-      // 加锁读出的就是最新提交的值，直接用它：mysql 的可重复读下，事务里之前的普通查询已经定下了快照，
-      // 锁之后再用普通查询读到的仍是旧快照（并发 patch 丢字段）
+      // 加锁读出的就是最新提交的值，直接用它
       const loc = await mcpLocator(rid);
       const locked = loc ? await mcpDetailRepo().createQueryBuilder("m").setLock("pessimistic_write").where("m.id = :loc", { loc }).getOne() : null;
       current = parseAuth(locked?.secret ?? null);

@@ -112,7 +112,7 @@ test("续期后凭证可以正常读回（没有为了不动 updatedAt 而写坏
 
 test("并发写入不同凭证字段互不覆盖（patchAuth 读-改-写不丢字段）", async () => {
   // final review batch 2, Minor 1：patchAuth 是"读出整份 JSON → 合并一个字段 →
-  // 整份写回"。sqlite 下 tx() 持进程锁串行；pg/mysql 的默认隔离级别不串行，两个
+  // 整份写回"。sqlite 下 tx() 持进程锁串行；pg 的默认隔离级别不串行，两个
   // 事务都先读到旧值，后提交的一方把先提交一方写的字段覆盖掉（丢失更新）。
   // 多轮放大竞态窗口：每轮三个字段同时写，最终三个字段都必须在。
   for (let round = 0; round < 8; round++) {

@@ -268,7 +268,7 @@ test("deleteSessionStorage 对不存在的会话是安全的空操作", async ()
 });
 
 // final review batch 2, Minor 2：openSessionStore 在同一进程内按 key 去重，但会话行的
-// "查不到就插"本身是 check-then-act。pg/mysql 的默认隔离级别不串行：两个并发调用都
+// "查不到就插"本身是 check-then-act。pg 的默认隔离级别不串行：两个并发调用都
 // 查不到行，后插的一方撞主键报错。这里直接并发调用 upsertSessionRow 覆盖这条路径。
 test("并发 upsertSessionRow 同一个新会话：都成功，只落一行", async () => {
   for (let round = 0; round < 5; round++) {

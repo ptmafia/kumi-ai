@@ -309,7 +309,7 @@ export async function boundAgents(ctx: Context, ontologyIds: string[]): Promise<
 
 // ── 写 ──
 
-/** 写之前锁住资产行（pg / mysql；sqlite 的事务本身串行），之后的读拿到的是最新值 */
+/** 写之前锁住资产行（pg；sqlite 的事务本身串行），之后的读拿到的是最新值 */
 export async function lockOntology(ctx: Context, id: string): Promise<void> {
   if (getDataSource().options.type !== "better-sqlite3")
     await repo(Assets).createQueryBuilder("a").setLock("pessimistic_write").where("a.id = :id AND a.workspaceId = :ws", { id, ws: ctx.workspaceId }).getOne();

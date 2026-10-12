@@ -11,9 +11,9 @@ export class AppsHardening1758000013000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
+    const KEY = "TEXT";
     const has = async (table: string, col: string) =>
       d === "better-sqlite3" ? ((await q.query(`PRAGMA table_info(${table})`)) as any[]).some((c) => c.name === col) : await q.hasColumn(table, col);
     if (!(await has("app_installs", "revokedScopes"))) await q.query(`ALTER TABLE ${Q("app_installs")} ADD COLUMN ${Q("revokedScopes")} TEXT`);
@@ -35,17 +35,11 @@ export class AppsHardening1758000013000 implements MigrationInterface {
         console.warn(`[migration] store_listings 去重：${r.id} 与另一条上架项指向同一个应用 ${src}，sourceAppId 改为 ${src}#dup-${r.id}`);
       }
     }
-    // mysql 早期建表时 manifest 是 TEXT（64 KB）：改成 LONGTEXT（幂等）
-    if (d === "mysql") await q.query("ALTER TABLE `store_listings` MODIFY `manifest` LONGTEXT NOT NULL");
     const on = `${Q("store_listings")}(${Q("sourceAppId")})`;
-    if (d === "mysql") {
-      const idx = (await q.query("SHOW INDEX FROM `store_listings` WHERE Key_name = 'uq_store_listings_source'")) as unknown[];
-      if (!idx.length) await q.query(`CREATE UNIQUE INDEX uq_store_listings_source ON ${on}`);
-    } else await q.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_store_listings_source ON ${on}`);
+    await q.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_store_listings_source ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const d = q.connection.options.type;
-    await q.query(d === "mysql" ? "DROP INDEX uq_store_listings_source ON `store_listings`" : 'DROP INDEX IF EXISTS "uq_store_listings_source"');
+    await q.query('DROP INDEX IF EXISTS "uq_store_listings_source"');
   }
 }

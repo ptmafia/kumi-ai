@@ -78,7 +78,7 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
   const limit = q.limit;
   if (size > Math.min(VALUE_MAX, limit)) fail(413, "单个值不能超过 {kb} KB", { kb: Math.round(Math.min(VALUE_MAX, limit) / 1024) });
   const tableId = await ensureTable(w);
-  // 配额用 SUM 在库里算（不把全部行读进来）；整段放进事务：sqlite 下串行，pg/mysql 下并发最多超出「并发数 × 单值上限」。
+  // 配额用 SUM 在库里算（不把全部行读进来）；整段放进事务：sqlite 下串行，pg 下并发最多超出「并发数 × 单值上限」。
   // 同一个 key 并发首写会撞主键：pg 的事务里一条语句失败整个事务就作废，所以撞了就整段重来（再来一次走更新）。
   const write = () =>
     transaction(async () => {
@@ -95,7 +95,7 @@ export async function dataSet(w: Where, key: string, value: unknown): Promise<vo
       const updated = await repo(TableRows).update({ tableId, key }, { value: text, size, updatedAt: now(), updatedBy: w.ctx?.userId ?? "" });
       if (!updated.affected) await repo(TableRows).insert({ tableId, key, value: text, size, updatedAt: now(), createdAt: now(), createdBy: w.ctx?.userId ?? "", updatedBy: w.ctx?.userId ?? "" });
     });
-  // mysql 下并发首写还会因间隙锁死锁（实测 ER_LOCK_DEADLOCK），pg 可能序列化失败：都按数据库的建议重试事务
+  // pg 并发首写可能序列化失败 / 死锁：按数据库的建议重试事务
   for (let attempt = 0; ; attempt++) {
     try {
       await write();

@@ -11,8 +11,8 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   onto_aliases      对象别名：同一本体里规范化后的别名唯一。
  *   actions           加 detached（INT，默认 0：脱离会话等人处理的动作，例如规则准备好的动作）与 expiresAt（毫秒，可空）；索引 (ws, detached, expiresAt)。
  *   memberships       加 ruleMail（INT，默认 1：每日汇总邮件开关）。
- * when / check / key 在 mysql / pg 里是保留字或容易冲突：一律用引号转义。写法同 1758000039000-Ontology：建表前查存在，索引重复（mysql 1061）忽略，
- * 加列前查列，可重复执行。mysql 最长的索引 onto_gaps (workspaceId 64 + ontologyId 64 + kind 24 + key 255) × 4 字节 ≈ 1.6 KB，在 3,072 字节上限内。
+ * when / check / key 在 pg 里是保留字或容易冲突：一律用引号转义。写法同 1758000039000-Ontology：建表前查存在，索引 IF NOT EXISTS，
+ * 加列前查列，可重复执行。
  */
 export const ONTOLOGY_P1_TABLES = ["scheduled_jobs", "onto_owners", "onto_rules", "onto_rule_states", "onto_rule_runs", "onto_gaps", "onto_aliases"] as const;
 
@@ -24,12 +24,12 @@ export class OntologyP11758000040000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const DOUBLE = d === "postgres" ? "DOUBLE PRECISION" : d === "mysql" ? "DOUBLE" : "REAL";
+    const VC = (_n: number) => "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const DOUBLE = d === "postgres" ? "DOUBLE PRECISION" : "REAL";
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists = async (t: string) =>
       d === "better-sqlite3" ? (await q.query(`SELECT name FROM sqlite_master WHERE type='table' AND name='${t}'`)).length > 0 : await q.hasTable(t);
@@ -39,11 +39,7 @@ export class OntologyP11758000040000 implements MigrationInterface {
     const index = async (name: string, t: string, cols: string[], unique = false) => {
       const on = `${Q(t)}(${cols.map(Q).join(", ")})`;
       const u = unique ? "UNIQUE " : "";
-      try {
-        await q.query(d === "mysql" ? `CREATE ${u}INDEX ${name} ON ${on}` : `CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE ${u}INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     const addColumn = async (t: string, col: string, rest: string) => {
       if (!(await hasColumnOf(q, t, col))) await q.query(`ALTER TABLE ${Q(t)} ADD ${Q(col)} ${rest}`);
@@ -185,14 +181,10 @@ export class OntologyP11758000040000 implements MigrationInterface {
 
   public async down(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    // 先删索引再删列（sqlite 不能删带索引的列）；mysql 没有 DROP INDEX IF EXISTS，索引不在时（1091）忽略
-    try {
-      await q.query(d === "mysql" ? `DROP INDEX idx_actions_detached ON ${Q("actions")}` : "DROP INDEX IF EXISTS idx_actions_detached");
-    } catch (e: any) {
-      if (!/1091|check that (column\/key|it) exists/i.test(String(e?.message))) throw e;
-    }
+    // 先删索引再删列（sqlite 不能删带索引的列）
+    await q.query("DROP INDEX IF EXISTS idx_actions_detached");
     for (const [t, col] of [["actions", "detached"], ["actions", "expiresAt"], ["memberships", "ruleMail"]] as const)
       if (await hasColumnOf(q, t, col)) await q.query(`ALTER TABLE ${Q(t)} DROP COLUMN ${Q(col)}`);
     for (const t of [...ONTOLOGY_P1_TABLES].reverse()) await q.query(`DROP TABLE IF EXISTS ${Q(t)}`);

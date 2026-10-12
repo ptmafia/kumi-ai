@@ -9,9 +9,9 @@ export class AssetPaths1758000021000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
+    const VC = (_n: number) => "TEXT";
     const exists =
       d === "better-sqlite3"
         ? (await q.query("SELECT name FROM sqlite_master WHERE type='table' AND name='asset_paths'")).length > 0
@@ -22,11 +22,7 @@ export class AssetPaths1758000021000 implements MigrationInterface {
       );
     const index = async (name: string, t: string, cols: string[]) => {
       const on = `${Q(t)}(${cols.map(Q).join(",")})`;
-      try {
-        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     await index("idx_asset_paths_asset", "asset_paths", ["assetId"]);
     await index("idx_assets_browse", "assets", ["workspaceId", "deletedAt", "parentId", "updatedAt"]);
@@ -54,7 +50,7 @@ export class AssetPaths1758000021000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}asset_paths${QUOTE}`);
   }
 }

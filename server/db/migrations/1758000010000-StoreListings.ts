@@ -9,10 +9,10 @@ export class StoreListings1758000010000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists =
@@ -40,11 +40,11 @@ export class StoreListings1758000010000 implements MigrationInterface {
       c("updatedAt", `${MS} NOT NULL`),
     ].join(",")})`);
     const on = `${Q("store_listings")}(${Q("status")})`;
-    await q.query(d === "mysql" ? `CREATE INDEX idx_store_listings_status ON ${on}` : `CREATE INDEX IF NOT EXISTS idx_store_listings_status ON ${on}`);
+    await q.query(`CREATE INDEX IF NOT EXISTS idx_store_listings_status ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}store_listings${QUOTE}`);
   }
 }

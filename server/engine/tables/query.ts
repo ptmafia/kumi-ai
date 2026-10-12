@@ -1,4 +1,4 @@
-// 数据表的查询（docs/superpowers/specs/2026-10-09-app-tables-design.md §3.2、§3.3、§4.1）：where / sort / 游标 / count / 聚合 → 三种数据库的 SQL。
+// 数据表的查询（docs/superpowers/specs/2026-10-09-app-tables-design.md §3.2、§3.3、§4.1）：where / sort / 游标 / count / 聚合 → 两种数据库的 SQL。
 // 索引列走槽位（t / n / u；本体对象还有存毫秒的 d），其余列用各数据库的 JSON 函数在本表范围内取值；文本按二进制排序，空值永远排最后，同值按 key 兜底。
 // 列名都过了 NAME_RE（小写字母、数字、_），可以安全地拼进 JSON 路径；值一律走参数。
 // 查哪张表、按哪些列限定范围、系统字段与槽位对应哪一列由 QueryTarget 给出（数据表：tableTarget；本体对象：server/ontology/target.ts）。
@@ -9,10 +9,10 @@ import { TableRows } from "../../db/entities.ts";
 import { FILTER_OPS, NUMERIC_TYPES, UNINDEXABLE_TYPES, activeColumns, opsFor, type ColumnType, type FilterOp, type GroupBy, type Metric, type Sort, type StoredSchema } from "../../../shared/tables.ts";
 import { isoDate, isoDatetime } from "./schema";
 
-export type Dialect = "sqlite" | "postgres" | "mysql";
+export type Dialect = "sqlite" | "postgres";
 export const dialect = (): Dialect => {
   const t = getDataSource().options.type;
-  return t === "postgres" ? "postgres" : t === "mysql" ? "mysql" : "sqlite";
+  return t === "postgres" ? "postgres" : "sqlite";
 };
 
 export const MAX_CONDITIONS = 20;
@@ -34,7 +34,7 @@ export class Sql {
     return this.d === "postgres" ? `$${this.params.length}` : "?";
   }
   q(name: string): string {
-    return this.d === "mysql" ? `\`${name}\`` : `"${name}"`;
+    return `"${name}"`;
   }
   /** r.<列> */
   r(name: string): string {
@@ -155,8 +155,7 @@ const isDateSlot = (f: Field) => slotKind(f) === "d" && (f.type === "date" || f.
 function rawExpr(s: Sql, f: Field): string {
   const v = col(s, f, f.valueColumn);
   if (s.d === "sqlite") return `json_type(${v}, '$."${f.json}"')`;
-  if (s.d === "postgres") return `(${v}::jsonb -> '${f.json}')`;
-  return `JSON_EXTRACT(${v}, '$."${f.json}"')`;
+  return `(${v}::jsonb -> '${f.json}')`;
 }
 
 /** 文本表达式（二进制排序） */
@@ -167,8 +166,7 @@ function textExpr(s: Sql, f: Field): string {
   if (k === "t" || k === "u") return col(s, f, f.slot!);
   const v = col(s, f, f.valueColumn);
   if (s.d === "sqlite") return `json_extract(${v}, '$."${f.json}"')`;
-  if (s.d === "postgres") return `((${v}::jsonb ->> '${f.json}') COLLATE "C")`;
-  return `(JSON_UNQUOTE(JSON_EXTRACT(${v}, '$."${f.json}"')) COLLATE utf8mb4_bin)`;
+  return `((${v}::jsonb ->> '${f.json}') COLLATE "C")`;
 }
 
 /** 数值表达式 */
@@ -177,8 +175,7 @@ function numExpr(s: Sql, f: Field): string {
   if (slotKind(f) === "n") return col(s, f, f.slot!);
   const v = col(s, f, f.valueColumn);
   if (s.d === "sqlite") return `json_extract(${v}, '$."${f.json}"')`;
-  if (s.d === "postgres") return `((${v}::jsonb ->> '${f.json}')::double precision)`;
-  return `CAST(JSON_EXTRACT(${v}, '$."${f.json}"') AS DOUBLE)`;
+  return `((${v}::jsonb ->> '${f.json}')::double precision)`;
 }
 
 /** 布尔 → 1 / 0 / NULL */
@@ -186,8 +183,7 @@ function boolExpr(s: Sql, f: Field): string {
   if (slotKind(f) === "n") return col(s, f, f.slot!);
   const v = col(s, f, f.valueColumn);
   if (s.d === "sqlite") return `json_extract(${v}, '$."${f.json}"')`;
-  if (s.d === "postgres") return `(CASE (${v}::jsonb ->> '${f.json}') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
-  return `(CASE JSON_UNQUOTE(JSON_EXTRACT(${v}, '$."${f.json}"')) WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
+  return `(CASE (${v}::jsonb ->> '${f.json}') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
 }
 
 /** 比较 / 排序用的表达式；ordered = 时间槽走毫秒列（比较值也换成毫秒，见 filterValue）。聚合与分组取 ISO 文本（ordered = false） */
@@ -203,8 +199,7 @@ const orderedNumeric = (f: Field) => f.kind === "number" || f.kind === "boolean"
 function multiHas(s: Sql, f: Field, value: string): string {
   const v = col(s, f, f.valueColumn);
   if (s.d === "sqlite") return `EXISTS (SELECT 1 FROM json_each(${v}, '$."${f.json}"') j WHERE j.value = ${s.p(value)})`;
-  if (s.d === "postgres") return `((${v}::jsonb -> '${f.json}') @> ${s.p(JSON.stringify([value]))}::jsonb)`;
-  return `JSON_CONTAINS(JSON_EXTRACT(${v}, '$."${f.json}"'), JSON_QUOTE(${s.p(value)}))`;
+  return `((${v}::jsonb -> '${f.json}') @> ${s.p(JSON.stringify([value]))}::jsonb)`;
 }
 
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
@@ -463,7 +458,7 @@ export async function aggregateRaw(t: AnyTarget, a: AggregateInput): Promise<{ g
   const fromSql = from(s, t);
   const where = whereSql(s, t, a.where);
   const select = [...(groupSql ? [`${groupSql} AS g`] : []), ...sel.map((m, i) => `${m.sql} AS m${i}`)].join(", ");
-  // 排序放在外层（mysql 的 only_full_group_by 不认 ORDER BY 里与 GROUP BY 不同写法的表达式）
+  // 排序放在外层
   let order = "";
   if (groupSql) {
     const bySortMetric = a.sort ? sel.findIndex((m) => m.alias === a.sort!.replace(/^-/, "")) : -1;

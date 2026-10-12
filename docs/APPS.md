@@ -99,7 +99,7 @@
 
 ## 数据表
 
-设计：[2026-10-09-app-tables-design.md](superpowers/specs/2026-10-09-app-tables-design.md)；代码 `server/engine/tables/`（`schema.ts` 结构与校验、`query.ts` 三库查询、`store.ts` 建表 / 读写 / 迁移、`api.ts` 资产库接口），能力在 `server/engine/apps/tables-capability.ts`。
+设计：[2026-10-09-app-tables-design.md](superpowers/specs/2026-10-09-app-tables-design.md)；代码 `server/engine/tables/`（`schema.ts` 结构与校验、`query.ts` 两库查询、`store.ts` 建表 / 读写 / 迁移、`api.ts` 资产库接口），能力在 `server/engine/apps/tables-capability.ts`。
 
 - **声明**：`tables: [{ name, title?, description?, scope: "user" | "shared", primaryKey?, rowPolicy?: "anyone" | "creator", unique?: string[][], columns: [{ name, title?, type, required?, default?, options?, index?, unique?, maxLength?, currency?, renamedFrom? }] }]`。表上的 `unique` 是组合唯一（每组 2–4 列，例如 `[["email", "session"]]`：同一邮箱同一场次只能有一行）。
   列类型：text、long_text、number、currency、percentage（存比例）、date（`YYYY-MM-DD`）、datetime（规范成 UTC ISO）、boolean、single_select / multi_select（要 options）、link、email（转小写）、user（本空间成员）、json（≤ 32 KB）。

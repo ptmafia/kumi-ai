@@ -10,7 +10,7 @@ const render = (isPlatformAdmin: boolean) =>
 
 test("所有者看到的是面向客户的数据说明：没有数据库类型、加密算法、哈希", () => {
   const html = render(false);
-  assert.doesNotMatch(html, /SQLite|PostgreSQL|MySQL|AES|GCM|哈希|数据目录/);
+  assert.doesNotMatch(html, /SQLite|PostgreSQL|AES|GCM|哈希|数据目录/);
   assert.match(html, /加密/);
   assert.match(html, /90 天/);
 });

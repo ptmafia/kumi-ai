@@ -6,17 +6,17 @@ export class UserLocale1758000020000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const has =
       d === "better-sqlite3"
         ? ((await q.query(`PRAGMA table_info("users")`)) as { name: string }[]).some((c) => c.name === "locale")
         : await q.hasColumn("users", "locale");
     if (has) return;
-    await q.query(`ALTER TABLE ${QUOTE}users${QUOTE} ADD ${QUOTE}locale${QUOTE} ${d === "mysql" ? "VARCHAR(16)" : "TEXT"} NULL`);
+    await q.query(`ALTER TABLE ${QUOTE}users${QUOTE} ADD ${QUOTE}locale${QUOTE} TEXT NULL`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`ALTER TABLE ${QUOTE}users${QUOTE} DROP COLUMN ${QUOTE}locale${QUOTE}`);
   }
 }

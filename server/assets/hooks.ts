@@ -33,7 +33,6 @@ onPurge("conversation", async (ctx, a) => {
   const lock = `deleting:${a.id}`;
   if (s) {
     // 上一次删除中途失败或进程崩溃留下的删除锁可以接手（清理步骤都是幂等的），否则会话永远删不掉（资产终审 I8）
-    // （直接判断现值：mysql 的 affected 只数真正改了值的行，「lock 改成 lock」恒为 0）
     if (s.activeRun !== lock) {
       const locked = await repo(Sessions).update({ id: a.id, workspaceId: ctx.workspaceId, activeRun: IsNull() }, { activeRun: lock });
       if (!locked.affected) fail(409, "请先停止这个会话的运行");

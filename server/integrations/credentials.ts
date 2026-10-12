@@ -120,13 +120,11 @@ const isSqlite = () => getDataSource().options.type === "better-sqlite3";
 type Locked = { env: CredentialEnvelope | null; loc: string | null; hasSecret: boolean };
 
 /**
- * 读-改-写里的「读」：必须在事务里调用。pg / mysql 的加锁顺序与 updateAsset 一致——先 SELECT … FOR UPDATE 集成的 assets 行，
+ * 读-改-写里的「读」：必须在事务里调用。pg 的加锁顺序与 updateAsset 一致——先 SELECT … FOR UPDATE 集成的 assets 行，
  * 再锁凭据所在的行（全空间：集成的明细行；每个人：integration_credentials 的那一行）。顺序反过来的话，
  * 刷新持明细行等 assets 行、保存集成持 assets 行等明细行，就会死锁。每个人的凭据也先锁 assets 行：
  * 换主机清空凭据（updateAsset 里删 integration_credentials）同样是先 assets 后凭据；同一集成的读-改-写因此全部串行，
- * 也避开了 mysql 对还不存在的行加间隙锁、两边各自插入时的死锁。
- * 直接用加锁读出的值——mysql 可重复读下，事务里之前的普通查询已经定下快照，锁之后再用普通查询读到的仍可能是旧值
- * （与 server/oauth.ts 的 patchAuth 同一做法）。sqlite 事务本身串行，普通读即可。
+ * 直接用加锁读出的值（与 server/oauth.ts 的 patchAuth 同一做法）。sqlite 事务本身串行，普通读即可。
  */
 async function readScopeLocked(ctx: Context, integrationId: string, scope: CredentialScope): Promise<Locked> {
   const assets = repo(Assets).createQueryBuilder("a").select(["a.id", "a.locatorId", "a.hasSecret"]);
@@ -426,7 +424,7 @@ async function localQueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
 /**
  * 跨实例串行化一份凭据的读-改-写（OAuth 刷新）：多实例部署时两个实例可能同时发现 token 快过期，
  * 平台若每次刷新都轮换 refresh token，后到的一方会被拒、还会误标需要重新授权。
- * - pg / mysql：在事务里先锁集成的 assets 行、再锁凭据所在的行（readScopeLocked，与 updateAsset 同一顺序），
+ * - pg：在事务里先锁集成的 assets 行、再锁凭据所在的行（readScopeLocked，与 updateAsset 同一顺序），
  *   fn 拿到锁内读出的最新信封；fn 里的 saveOAuthTokens / markNeedsReauth 加入同一事务，提交时一并写回、放锁。
  *   fn 会在持锁时等 token 端点（有超时）——别在里面做别的慢事。持锁请求是有意的：refresh token 会轮换的平台，
  *   同一个 refresh token 被两个实例各用一次，后到的会被拒，有的平台还会因此吊销整组 token，所以「只刷新一次」必须靠锁住整个请求。

@@ -60,7 +60,7 @@ test("asset_ontologies：slug 在工作空间内唯一；公共本体每个工�
   const big = "x".repeat(70_000);
   await r.update({ id: "ontology_core" }, { draft: JSON.stringify({ pad: big }), published: JSON.stringify({ pad: big }) });
   const row = await r.findOneByOrFail({ id: "ontology_core" });
-  assert.equal(JSON.parse(row.draft).pad.length, 70_000, "draft 能存超过 64 KB（mysql 是 LONGTEXT）");
+  assert.equal(JSON.parse(row.draft).pad.length, 70_000, "draft 能存超过 64 KB");
   assert.equal(typeof row.v, "number");
 });
 

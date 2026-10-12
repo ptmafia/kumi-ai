@@ -656,7 +656,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";
   if (!kind) return null;
-  const lang = messagesLanguage(messages, rec.locale ?? null) ?? st.lang;
+  // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
+  const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
   return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang] };
 }
 

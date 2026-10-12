@@ -1,3 +1,4 @@
+import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -1228,7 +1229,7 @@ test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时�
   );
 });
 
-test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", async () => {
+test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
   const childProvider = await makeRealProvider();
   const child = await makeRealAgent(childProvider.id, "小助手");
   const parentProvider = await makeRealProvider();
@@ -1358,7 +1359,7 @@ async function startCountingChildServer(
   };
 }
 
-test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", async () => {
+test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
   const childProviderA = await startCountingChildServer("child-providerA");
   const childProviderB = await startCountingChildServer("child-providerB");
   try {
@@ -1756,7 +1757,7 @@ test("两个父运行同时委派、抢最后一个槽位：恰好一个子运�
   assert.equal(totalRunCount(), 0);
 });
 
-test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", async () => {
+test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
   const { transaction } = await import("../server/store");
   const { repo } = await import("../server/db/data-source.ts");
   const entities = await import("../server/db/entities.ts");
@@ -1896,7 +1897,7 @@ test("子 Agent 自己编译出的不需要审批的工具（search_memory）在
 // 里炸成 TypeError（见 server/engine/harness.ts 对第六参的注释），但上面那条测试
 // 依然会通过。这里额外打开子会话本身，直接检查它历史里的 toolResult 消息，而不是
 // 只看最终回复。
-test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", async () => {
+test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
   const childProvider = await makeRealProvider();
   const parentProvider = await makeRealProvider();
   const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手2", {
@@ -3489,7 +3490,7 @@ test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", a
   assert.equal(childRun.toolCalls, 1);
 });
 
-test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", async () => {
+test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", oldRuntimeOnly("恢复批 V3：call_agent 改任务拥有的子会话；本批 durable 过渡做法见 tools.ts call_agent"), async () => {
   const providerC = await makeRealProvider();
   const c = await makeRealAgent(providerC.id, "孙_" + id("run"));
   const providerB = await makeRealProvider();

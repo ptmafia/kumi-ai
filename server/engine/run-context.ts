@@ -80,6 +80,8 @@ export type DurableRunHandle = {
   noteSources: (refs: import("../../shared/sources.ts").SourceRef[]) => void;
   /** 运行中补装并激活工具（本体动作「打开后这次运行马上能用」）：kumi-tools 同名替换成带上它们的版本，再 configure 进当前工具集 */
   addTools: (tools: unknown[]) => Promise<void>;
+  /** call_agent 子运行（含子孙）上卷来的用量：并进本运行的 inputTokens / outputTokens / 成本 */
+  childUsage: { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
   /** 本轮已结束的工具（afterTool 记下、afterTools 交给运行保护判本轮） */
   turnResults: { toolCallId: string; toolName: string; isError: boolean; content: unknown }[];
 };

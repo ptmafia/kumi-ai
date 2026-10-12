@@ -352,11 +352,14 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   assert.ok(nextTurn, "应有一轮带工具结果的模型请求");
   assert.ok(nextTurn!.includes(TOOL_SECRET), "模型下一轮收到的工具结果仍是原文");
   assert.ok(nextTurn!.includes(ARG_TOKEN), "模型下一轮收到的自己的工具调用参数仍是原文");
-  const jsonl = jsonlFiles(join(process.env.DATA_DIR!, "sessions"))
+// 会话正文原文不变：旧运行时在 JSONL 里查；durable 轨道正文在 session_commits（读路径另有测试）
+  if (process.env.KUMI_RUNTIME !== "durable") {
+    const jsonl = jsonlFiles(join(process.env.DATA_DIR!, "sessions"))
     .map((f) => readFileSync(f, "utf8"))
     .join("\n");
   const toolResultLine = jsonl.split("\n").find((l) => l.includes('"role":"toolResult"'));
   assert.ok(toolResultLine?.includes(TOOL_SECRET), "JSONL 里的 toolResult 仍是原文");
+  }
 });
 
 test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏，父 Agent 拿到的仍是原文", async () => {

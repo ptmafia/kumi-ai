@@ -42,6 +42,7 @@ import { workspaceModels } from "../models.ts";
 import { modelFor } from "../../runtime.ts";
 import { demoStream } from "../../demo.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
+import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
 import { approvalInfoFromRegistry, harnessStreamConfig } from "../harness.ts";
 import { createApprovalHook } from "../approval.ts";
@@ -370,6 +371,10 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
       continue;
     }
     emit(ctx, runId, ev.type, ev.data);
+    // 子运行（call_agent）：工具开始 / 结束转发到顶层运行（前端只跟随那一条流），名字前缀子 Agent 名
+    const rec = runOf(runId);
+    if (rec?.parentRunId && (ev.type === "tool_started" || ev.type === "tool_finished"))
+      emit(ctx, rootRunOf(runId), ev.type, { ...ev.data, name: `${rec.agent.name} · ${String(ev.data.name ?? "")}` });
   }
 }
 
@@ -497,6 +502,8 @@ export type DurableRunInput = {
   timeZone?: string;
   noWrapUp?: boolean;
   requestId?: string;
+  /** call_agent 的子运行：父运行号（运行保护的提示、审批卡、工具事件转发到顶层运行） */
+  parentRunId?: string;
   /** 登记 lane 外形的把手（harnessRunLanes / cascadeLanes / 命令轮询） */
   onLane: (lane: DurableLaneShim) => void;
 };
@@ -509,6 +516,8 @@ export type DurableRunResult = {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   cost: number;
+  /** 最后一条助手回答的文字（call_agent 交回给父 Agent） */
+  answer?: string;
   /** 收尾时调用（wiring 读完运行登记之后）：注销运行登记、当前运行、生成参数 */
   cleanup: () => void;
 };
@@ -602,12 +611,14 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     ...(o.locale ? { locale: o.locale } : {}),
     ...(o.timeZone ? { timeZone: o.timeZone } : {}),
     ...(o.noWrapUp ? { noWrapUp: true } : {}),
+    ...(o.parentRunId ? { parentRunId: o.parentRunId } : {}),
     durable: {
       providerSid,
       params: wm.params,
       noteSources: (refs: SourceRef[]) =>
         void s.root.commit((tx) => noteSourcesTx(tx, s.root.id, refs), cc).catch((e) => warn("记出处失败", e)),
       turnResults: [],
+      childUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
       addTools: async (tools) => {
         const fresh = (tools as typeof installedTools).filter((t) => !installedTools.some((x) => x.name === t.name));
         if (fresh.length) {
@@ -662,14 +673,15 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   };
 
   const before = await usageOf(s).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
+  const kids = rec.durable!.childUsage;
   const result = (status: DurableRunResult["status"], error: string, after: UsageSum): DurableRunResult => ({
     status,
     error,
-    inputTokens: Math.max(0, after.input - before.input),
-    outputTokens: Math.max(0, after.output - before.output),
-    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead),
-    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
-    cost: Math.max(0, after.cost - before.cost),
+    inputTokens: Math.max(0, after.input - before.input) + kids.input,
+    outputTokens: Math.max(0, after.output - before.output) + kids.output,
+    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead) + kids.cacheRead,
+    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite) + kids.cacheWrite,
+    cost: Math.max(0, after.cost - before.cost) + kids.cost,
     cleanup,
   });
   // 停止 / 超时发生在提交之前：不提交（与旧路径「拿到 lane 之前就有取消原因」一致）
@@ -705,7 +717,16 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     error = e instanceof Error ? e.message : String(e);
   }
   const after = await usageOf(s).catch(() => before);
-  return result(status, error, after);
+  const out = result(status, error, after);
+  try {
+    const view = await s.root.context(cc);
+    const last = [...view.messages].reverse().find((m) => m.role === "assistant") as { content?: unknown } | undefined;
+    const blocks = Array.isArray(last?.content) ? (last!.content as { type?: string; text?: string }[]) : [];
+    out.answer = blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n").trim();
+  } catch (e) {
+    warn("读最后的回答失败", e);
+  }
+  return out;
 }
 
 export type { ChordContext };

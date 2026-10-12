@@ -209,7 +209,8 @@ export type PromptPort = {
 export function kumiPromptExtension(port: PromptPort): Extension {
   return defineExtension({
     name: KUMI_PROMPT,
-    sections: [
+    // 只在给了 aboutYou 时才声明这一节：pi-durable 按 section key 合并，空的同名节会吞掉别的扩展的同名节
+    sections: !port.aboutYou ? [] : [
       section(
         "about-you",
         async () => {

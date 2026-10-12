@@ -235,9 +235,18 @@ export function modelFor(
       maxTokensField: "max_tokens",
       // 能力表（server/engine/sampling.ts）：新一代 Claude 不接受自定义温度，标出来，请求里就不带
       ...(rejectsSamplingParams(id) ? { supportsTemperature: false } : {}),
+      // 直连 Anthropic 官方端点的 Claude：沿用目录里的中途改工具 / 中途 system 能力（inline-tools），
+      // 按需加载工具（configure tools）时用 tool_addition，提示缓存保住（迁移计划 §5.2 R7）。代理端点不保证支持，不开
+      ...(provider.data.protocol === "anthropic" ? inlineToolsCompat(id, String(provider.data.baseUrl ?? "")) : {}),
     },
   };
 }
+function inlineToolsCompat(modelId: string, baseUrl: string): Record<string, boolean> {
+  if (!/^https:\/\/api\.anthropic\.com(\/|$)/.test(baseUrl)) return {};
+  const c = (builtinModel("anthropic", modelId) as { compat?: { supportsMidConvoSystemMessages?: boolean; supportsMidConvoToolChanges?: boolean } } | undefined)?.compat;
+  return c?.supportsMidConvoToolChanges && c.supportsMidConvoSystemMessages ? { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true } : {};
+}
+
 export type PackedMemories = { json: string; omitted: number };
 export function packMemories(
   memories: { name: string; content: string }[],

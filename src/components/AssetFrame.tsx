@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
  * 绝不能再加同源权限——两者同时给，iframe 里的脚本可以自己摘掉沙箱。
  * withCsp 把 CSP 插在文档最前面：来自外部的 fetch/脚本/样式/图片一律被挡住，内联脚本正常跑。
  * 资产 iframe 自己发起的页面跳转（用 location.href 把内容带去外部地址）不归资产文档的 CSP 管，
- * 而是由嵌入它的文档的 frame-src 检查。主应用 index.html 的 frame-src 放行了 E2B 预览域名（项目预览内嵌用），
+ * 而是由嵌入它的文档的 frame-src 检查。主应用 index.html 的 frame-src 放行了 https:（执行环境里的项目预览要内嵌），
  * 所以资产不直接挂在主应用下：内联预览与"新窗口打开"都用 assetWindowHtml 外壳（自带 frame-src 'none'、零脚本），
- * 资产在外壳里那层 iframe，自我导航按外壳的 frame-src 检查，任何外部地址（含 E2B）都去不了。
+ * 资产在外壳里那层 iframe，自我导航按外壳的 frame-src 检查，任何外部地址（含预览域名）都去不了。
  * 两处都由 tests/artifact-sandbox.test.ts 在真实 Chrome 里守着。
  */
 export function AssetFrame({ title, content, className, scripts = true }: { title: string; content: string; className?: string; scripts?: boolean }) {
@@ -18,7 +18,7 @@ export function AssetFrame({ title, content, className, scripts = true }: { titl
   // 邮件里的脚本不执行、表单不能提交、不能导航顶层；CSP 只放行内联样式与 data: 图片（外部图片由调用方换成 data: 后才显示）。
   if (!scripts) return <iframe title={title} sandbox="" srcDoc={staticDocHtml(content)} className={cn("block size-full border-0 bg-surface", className)} />;
   // 外壳：srcdoc 是 assetWindowHtml（自带 frame-src 'none'、零脚本），资产在它里面那层 iframe。
-  // 主应用的 frame-src 放行了 E2B 预览域名（项目预览要内嵌），资产的自我导航因此改由外壳的 frame-src 挡；
+  // 主应用的 frame-src 放行了 https:（项目预览要内嵌），资产的自我导航因此改由外壳的 frame-src 挡；
   // 外层也只给 allow-scripts（沙箱标志会传给内层，不给的话内层脚本也跑不了）。
   return <iframe title={title} sandbox="allow-scripts" srcDoc={assetWindowHtml(title, content)} className={cn("block size-full border-0 bg-surface", className)} />;
 }

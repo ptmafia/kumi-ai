@@ -10,7 +10,6 @@ import { AuditPage } from "./audit/AuditPage";
 import { DataPage } from "./DataPage";
 import { MembersPage } from "./members/MembersPage";
 import { ProvidersPage } from "./providers/ProvidersPage";
-import { SandboxPage } from "./SandboxPage";
 import { PublishPage } from "./PublishPage";
 import { SharingPage } from "./SharingPage";
 import { StorePage } from "@/features/apps/StorePage";
@@ -88,8 +87,6 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
           <UsagePage data={data} />
         ) : shown === "api-keys" ? (
           <ApiKeysPage data={data} />
-        ) : shown === "sandbox" ? (
-          <SandboxPage data={data} refresh={refresh} />
         ) : shown === "publish" ? (
           <PublishPage data={data} refresh={refresh} />
         ) : shown === "sharing" ? (

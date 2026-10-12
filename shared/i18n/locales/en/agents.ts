@@ -1,5 +1,8 @@
 // 英文：agents 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
+  "平台还没有开通执行服务，现在打开也不生效。请联系平台管理员。": "The platform hasn't enabled the execution service yet, so this has no effect for now. Contact your platform admin.",
+  "{reason}。请联系平台管理员。": "{reason}. Contact your platform admin.",
+  "能执行命令、读写文件，在隔离的执行环境里运行；平台没有开通执行服务时不生效。": "Can run commands and read and write files in an isolated execution environment. Has no effect if the platform hasn't enabled the execution service.",
   "1 技能": "1 skill",
   "{n} 技能": "{n} skills",
   "1 工具": "1 tool",
@@ -284,7 +287,6 @@ const dict: Record<string, string> = {
   "模型每一步最多写多长（按 token 计，1 个 token 约 1 个汉字）。长报告被截断时调大。范围 {min}–{max}。": "The most the model can write in one step, in tokens (one token is roughly ¾ of an English word). Raise it if long reports get cut off. Range {min}–{max}.",
   "正文。$1 会换成第 1 个参数、$2 换成第 2 个，$ARGUMENTS 换成全部参数。例如：写一份 $1 部门的周报。": "Body. $1 is replaced by the 1st parameter, $2 by the 2nd, and $ARGUMENTS by all of them. Example: Write a weekly report for the $1 team.",
   // 内置技能与「能做应用」（2026-10-09）
-  "能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。": "Runs commands and reads or writes files in an isolated environment. Has no effect until the workspace sets up an execution environment.",
   "让它按你的需求做成应用并发布，发布前都要你确认。": "Lets it build what you describe into an app and publish it. Asks you before every publish.",
   "「{field}」需要它，关掉会一并关掉": "\"{field}\" needs this; turning it off turns that off too",
   "内置技能": "Built-in skills",
@@ -299,13 +301,12 @@ const dict: Record<string, string> = {
   "去开启": "Turn on",
   "未开启的内置技能": "Built-in skills not turned on",
   "在 Agent 设置里开启「交互卡片」后可用": "Available after turning on \"Interactive cards\" in the agent's settings",
-  "工作空间还没配置执行环境": "The workspace hasn't set up an execution environment yet",
+  "平台还没有开通执行服务": "The platform hasn't enabled the execution service yet",
   "工作空间还没开通应用发布": "The workspace hasn't turned on app publishing yet",
   "这个 Agent 还不能创建技能": "This agent can't create skills yet",
   "这个 Agent 还不能做应用": "This agent can't build apps yet",
   "这个 Agent 还不能接入新系统": "This agent can't connect new systems yet",
   "这个 Agent 没有开启交互卡片": "This agent has interactive cards turned off",
-  "工作空间还没配置执行环境，现在打开也不生效": "The workspace hasn't set up an execution environment yet, so this has no effect for now",
   "打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。": "When on, asks you before every command, file write, or edit. When off, these only happen in the isolated execution environment and never touch outside systems.",
   "不停下来问你，所有工具调用（包括写入外部系统）都直接执行，每一步记在操作审计里。对所有使用这个 Agent 的人生效。": "Never stops to ask: every tool call (including writes to external systems) runs directly, and each step is recorded in the audit log. Applies to everyone who uses this agent.",
   "会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。没 @ 数据表时不起作用。": "When you @ a table in a conversation, it can add and edit rows, asking you each time. Has no effect if no table is @-mentioned.",

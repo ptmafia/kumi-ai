@@ -6,18 +6,15 @@ import { t } from "@/lib/i18n";
 import { SettingsHeader } from "./SettingsHeader";
 import { PublishToggle } from "./PublishFields";
 import { useConfirm } from "@/components/useConfirm";
-import { Button } from "@/components/ui/button";
-import { go } from "@/app/useRoute";
 
-/** 设置 · 应用发布（平台内置的 Cloudflare Workers for Platforms）。只有一个开关，切换即保存。只有所有者进得来。 */
+/** 设置 · 应用发布（平台内置的托管发布，后端是 Cloudflare Workers for Platforms，界面不提供应商）。只有一个开关，切换即保存。只有所有者进得来。 */
 export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const p = data.settings.publish;
   const [enabled, setEnabled] = useState(!!p?.enabled);
   const [busy, setBusy] = useState(false);
   const [confirmEl, ask] = useConfirm();
-  // Agent 做应用还要执行服务（在执行环境里构建）：没配好时写明，并给去设置的入口（这页只有所有者进得来）
-  const s = data.settings;
-  const sandboxReady = s.sandboxMode === "cloudflare" ? !!s.cloudflare?.sandbox : s.sandboxMode === "e2b" ? s.hasSandboxKey : !!s.sandboxUrl;
+  // Agent 做应用还要执行服务（在执行环境里构建）：平台统一开通，工作空间改不了，没开通时写明去找平台管理员
+  const sandboxReady = data.settings.sandboxReady === true;
   const toggle = async (v: boolean) => {
     if (busy) return;
     setBusy(true);
@@ -59,12 +56,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           urlTemplate={p?.urlTemplate ?? ""}
         />
         {p?.available && enabled && !sandboxReady && (
-          <p className="m-0 flex flex-wrap items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">
-            {t("Agent 做应用还需要执行服务，现在还没有配置。")}
-            <Button variant="link" size="sm" onClick={() => go({ name: "settings", tab: "sandbox" })}>
-              {t("去设置")}
-            </Button>
-          </p>
+          <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">{t("Agent 做应用还需要执行服务，平台还没有开通。请联系平台管理员。")}</p>
         )}
       </div>
     </>

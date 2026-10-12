@@ -29,7 +29,6 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   billing: t("套餐与账单"),
   usage: t("用量"),
   "api-keys": t("API Key"),
-  sandbox: t("执行服务"),
   publish: t("应用发布"),
   sharing: t("nav::分享"),
   audit: t("操作审计"),

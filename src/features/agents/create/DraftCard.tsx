@@ -328,7 +328,7 @@ function CapabilityAdder({ card, options, onChange }: { card: CardState; options
 /** 权限开关的说明（与编辑页「高级 · 权限」一致） */
 const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string> = {
   memoryWrite: t("跨会话记住你的偏好和背景；打开时会一并打开「记忆」。"),
-  sandboxTools: t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。"),
+  sandboxTools: t("能执行命令、读写文件，在隔离的执行环境里运行；平台没有开通执行服务时不生效。"),
   sandboxConfirm: t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。"),
   skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
   appCreator: t("让它按你的需求做成应用并发布，发布前都要你确认。"),

@@ -18,7 +18,6 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   // 邮箱验证（server/email-verify.ts）：每个所在的工作空间各记一条，目标是这个用户
   "user.email.verified": msg("audit::验证邮箱"),
   "user.email.change": msg("audit::修改邮箱"),
-  "settings.update": msg("audit::修改执行服务设置"),
   "settings.sharing": msg("audit::修改分享设置"),
   "settings.publish": msg("audit::修改应用发布设置"),
   "settings.defaultModel": msg("audit::修改默认模型"),

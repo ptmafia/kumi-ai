@@ -1,4 +1,6 @@
+import { CircleAlert } from "lucide-react";
 import type { Bootstrap } from "../../../shared/types";
+import { StatusPill } from "@/components/StatusPill";
 import { ROLE_LABEL } from "@/app/permissions";
 import { PI_CORE_VERSION } from "@/lib/buildInfo";
 import { t } from "@/lib/i18n";
@@ -19,10 +21,42 @@ const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", 
 export function dataHandlingStatements(storage: Storage): string[] {
   return [
     t("工作空间的 Agent、会话、资产、上传的文件与设置都保存在 Kumi 的服务端，只有有权限的成员能看到。"),
-    t("模型连接、执行服务、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。"),
+    t("模型连接、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。"),
     t("运行的事件与追踪明细在运行结束 {n} 天后删除（运行记录本身保留）；回收站里的内容 30 天后彻底删除；操作审计不会自动删除。", { n: storage.retentionDays }),
     t("运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；服务商是否保存或用于训练，以服务商的条款为准。"),
   ];
+}
+
+/**
+ * 执行服务（只读）：平台统一开通，所有工作空间继承，工作空间这边不能改，所以不单独占一个设置分区，放在「数据与存储」里
+ * （它也回答「Agent 处理的文件在哪里」）。不露供应商名；没开通时只有平台管理员能处理，写明去找谁。
+ */
+export function SandboxSection({ ready }: { ready: boolean }) {
+  return (
+    <section id="sandbox" aria-labelledby="data-sandbox" className="mx-4 md:mx-8 mb-6 flex max-w-2xl flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="data-sandbox" className="m-0 text-ui font-semibold text-ink">
+          {t("执行服务")}
+        </h2>
+        {ready ? (
+          <StatusPill tone="ok">{t("由 Kumi 提供 · 已就绪")}</StatusPill>
+        ) : (
+          <StatusPill tone="warn" icon={CircleAlert}>
+            {t("未开通")}
+          </StatusPill>
+        )}
+      </div>
+      <p className="m-0 text-ui text-ink-2">{t("Agent 跑命令、处理文件、运行技能里的脚本、做应用，都在一个隔离的执行环境里进行；同一个会话里的这些操作共用一个环境。")}</p>
+      {ready ? (
+        <>
+          <p className="m-0 text-ui text-ink-2">{t("会话空闲一段时间后，环境里的临时文件会被清掉；要保留的请存到资产库。")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("Agent 的代码执行默认不用逐次确认（在 Agent 的「代码执行前确认」里改），运行技能里的脚本每次都要确认。")}</p>
+        </>
+      ) : (
+        <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("平台还没有开通执行服务，这些能力暂时用不了。请联系平台管理员。")}</p>
+      )}
+    </section>
+  );
 }
 
 /** 设置 · 数据与存储（所有人能看）。自建部署的运维说明只给平台管理员看；其他人看到的是数据处理说明。 */
@@ -40,7 +74,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
   ];
   return (
     <>
-      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久。")} />
+      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久，以及 Agent 在哪里运行代码。")} />
       <dl className="mx-4 md:mx-8 mt-0 mb-4 grid max-w-2xl grid-cols-[200px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
@@ -49,6 +83,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
           </div>
         ))}
       </dl>
+      <SandboxSection ready={data.settings.sandboxReady === true} />
       <section aria-labelledby="data-handling" className="mx-4 md:mx-8 mb-6 flex max-w-2xl flex-col gap-2">
         <h2 id="data-handling" className="m-0 text-ui font-semibold text-ink">
           {t("数据处理说明")}

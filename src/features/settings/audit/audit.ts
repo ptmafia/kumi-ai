@@ -124,7 +124,6 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
     const name = l.resources.find((x) => x.id === e.target)?.name ?? e.targetName;
     if (name) return { text: t("Agent「{name}」", { name }), mono: false };
   }
-  if (e.action === "settings.update") return { text: t("执行服务设置"), mono: false };
   // 评估：任务本身不是资产，没有名字可显示，不露出 evrun_ 这样的 ID；评估集、报告、Agent 的自动评估由服务端按资产补名字（上面那条分支）
   if (e.action.startsWith("eval.run.")) return { text: t("audit::评估任务"), mono: false };
   if (e.action === "eval.settings") return { text: t("评判模型"), mono: false };

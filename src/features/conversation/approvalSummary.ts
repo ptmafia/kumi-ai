@@ -11,6 +11,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
+import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
 export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
@@ -295,6 +296,19 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
   // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」
   if (d && Array.isArray((d as OntologyChangesData).groups) && appliesOnConfirm(d as OntologyChangesData, args))
     return { title: name ? t("保存进本体「{name}」并直接生效（可以在概览里撤销）", { name }) : t("保存本体变更并直接生效"), facts: [], code: [], confirm: t("保存并生效"), confirmEdited: t("按修改保存并生效") };
+  // 场景里改到公共本体的条目拆进公共本体（走查 12 N4）：卡尾和卡头「这些改的是公共本体」说法一致
+  const split = d ? (d as OntologyChangesData).split : undefined;
+  if (split?.groups.some((g) => g.items.length)) {
+    const core = isDefaultCoreName(split.coreName) ? t("公共本体") : t("公共本体「{name}」", { name: split.coreName });
+    const own = ((d as OntologyChangesData).groups ?? []).some((g) => g.items.length);
+    if (own && name)
+      return kind === "propose"
+        ? { title: t("提议修改本体「{name}」和{core}（写进各自的草稿，评审后由人发布）", { name, core }), facts: [], code: [] }
+        : { title: t("把这些变更分别写进本体「{name}」和{core}的草稿", { name, core }), facts: [], code: [] };
+    return kind === "propose"
+      ? { title: t("提议修改{core}（写进{core}的草稿，由{core}的管理者评审和发布）", { core }), facts: [], code: [] }
+      : { title: t("把这些变更写进{core}的草稿（由{core}的管理者评审和发布）", { core }), facts: [], code: [] };
+  }
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }

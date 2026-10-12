@@ -28,8 +28,10 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
-import { coreTwinOf } from "../../shared/ontology/scope.ts";
+import { emptyDef, type ChangeOp, type ConstraintDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { coreMetricsInScope, coreTwinOf } from "../../shared/ontology/scope.ts";
+import { coreEntryOf, mergeCoreEntries, type CoreMergeConflict } from "../../shared/ontology/core-merge.ts";
+import { unbackedExclusionClaim } from "../../shared/ontology/constraint-claims.ts";
 import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
 import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
 import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
@@ -114,6 +116,32 @@ function applyOrRefuse(def: OntologyDef, cs: ChangeOp[], name: string): Ontology
     if (e instanceof ChangeApplyError) return `「${name}」的草稿套不上这些变更：${zh(e.message, e.params)}。先 get_ontology 读最新的草稿，按里面的名字改。`;
     throw e;
   }
+}
+
+/** 退回里字段的叫法 */
+// i18n-ignore：给模型看的词
+const FIELD_WORDS: Record<string, string> = { title: "名称", description: "业务说明", synonyms: "同义词", measure: "度量", numerator: "分子", denominator: "分母", expr: "公式", dimensions: "维度", filter: "筛选", format: "显示格式", currency: "币种" };
+
+/** op: add 撞上公共本体已有、内容又不同（走查 12 N4）：给模型的退回 */
+function coreConflictText(conflicts: CoreMergeConflict[]): string {
+  const lines = conflicts.map((c) => `- 「${c.title}」（${c.name}）：和公共本体不同的是 ${c.fields.map((f) => FIELD_WORDS[f] ?? f).join("、")}`);
+  // i18n-ignore：给模型看的工具错误
+  return [
+    "这批里有公共本体已经有的条目，写成了新增（op: \"add\"）——保存的话会改公共本体，影响所有场景：",
+    ...lines,
+    "场景直接能用公共本体里的这些条目，不用再存：从这批里去掉它们再提交。",
+    "只有用户明确要改公共本体里的定义时，才写 { \"op\": \"update\", ... }，value 只写要改的字段（没写的字段保持原样），并在 reason 里写用户为什么要改。",
+  ].join("\n");
+}
+
+/** 验证规则说「不算进统计」、度量却没有筛选（走查 12 N15）：给模型的退回 */
+function exclusionClaimText(cs: ConstraintDef[]): string {
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `验证规则 ${cs.map((c) => `「${c.title || c.name}」`).join("、")} 的说明或提示写着这些数据「不算进统计」，但验证规则只在录入、导入数据时检查（拦下或提醒），不会把数据排除出统计——这些数据现在仍算进指标，这么写会误导用户。`,
+    "二选一：① 用户要的是统计时排除：给要用到的度量写 filter（例如 \"!(display_name in ['路人甲', '小白测试号'])\"），和这条一起提交，先用 preview_metric 对比排除前后的数字；",
+    "② 只是录入时提醒：把说明和提示改成实际行为，例如「录入时提醒你这是测试单；它仍算进统计，需要排除时请让助手给度量加筛选」。",
+  ].join("\n");
 }
 
 const hasFilter = (c: ChangeOp) => c.kind === "measure" && c.op !== "remove" && !!c.value && typeof (c.value as { filter?: unknown }).filter === "string" && !!(c.value as { filter: string }).filter.trim();
@@ -235,6 +263,28 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     if (named.problems.length) return { ok: false, refusal: ["这批变更里有名字对不上草稿（没写进草稿，也没给用户出确认卡）。按下面改好再整批重新提交：", ...named.problems.map((p, i) => `${i + 1}. ${p}`)].join("\n") };
     submitted.forEach((x, i) => (x.c = named.changes[i]));
   }
+  // 场景里夹带的公共本体条目（走查 12 N4）：按字段合并（没写 = 不改），和公共本体一样的丢掉，add 撞上不一样的退回
+  if (layer === "scenario" && coreAsset) {
+    const coreDraft = ontologyData(coreAsset).draft ?? emptyDef();
+    const coreIds = new Set(splitCoreChanges(submitted.map((x) => x.c), coreDraft).core);
+    const merged = mergeCoreEntries(submitted.map((x) => x.c), coreDraft, (c) => coreIds.has(c));
+    if (merged.conflicts.length) return { ok: false, refusal: coreConflictText(merged.conflicts) };
+    if (merged.dropped.length) {
+      const dropped = new Set(merged.dropped);
+      const titles = merged.dropped.map((k) => `「${String(coreEntryOf(coreDraft, submitted[k].c)?.title || submitted[k].c.name)}」`).join("、");
+      // 场景还看不到的公共指标（度量不在场景引用的类型上）：换成复用（{ reuse }），场景里才查得到
+      const inScope = coreMetricsInScope(draft, corePublished);
+      const reuse = merged.dropped
+        .map((k) => submitted[k])
+        .filter((x) => x.c.kind === "metric" && !inScope.has(x.c.name) && (corePublished?.metrics ?? []).some((m) => "name" in m && m.name === x.c.name))
+        .map((x) => ({ c: normalizeChange({ op: "add", kind: "metric", name: x.c.name, value: { reuse: x.c.name } } as never), i: x.i }));
+      const kept = submitted.map((x, k) => ({ ...x, c: merged.changes[k] })).filter((_, k) => !dropped.has(k));
+      submitted.splice(0, submitted.length, ...kept, ...reuse);
+      // i18n-ignore：给模型看的话
+      if (!submitted.length) return { ok: false, refusal: `公共本体里已经有${titles}，和这批写的一样：场景直接能用（compute_metric / preview_metric 写这些名字），不用再存，也不会改公共本体。这批没有要保存的，继续下一步。` };
+      filled.push(`${titles}和公共本体里的一样，场景直接能用，没有重复保存`);
+    } else merged.changes.forEach((c, k) => (submitted[k].c = c));
+  }
   // 场景的时区、币种跟公共本体（场景建的时候抄过来，公共本体改了会同步）
   const cs = layer === "scenario" ? await coreSettings(ctx) : null;
   const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
@@ -332,6 +382,15 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     ...(core ? [...shapeProblems(core.before, core.after), ...newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })] : []),
   ];
   if (structure.length) return { ok: false, refusal: structureRefusalText(structure, filled) };
+
+  // 验证规则说「不算进统计」而度量没有筛选（走查 12 N15）：验证规则只在录入时检查，说法做不到
+  const claimed = (part: { c: ChangeOp }[], def: OntologyDef, coreDef: OntologyDef | null) =>
+    part
+      .filter((x) => x.c.kind === "constraint" && x.c.op !== "remove")
+      .map((x) => def.constraints.find((k) => k.name === x.c.name))
+      .filter((k): k is ConstraintDef => !!k && unbackedExclusionClaim(k, def, coreDef));
+  const claims = [...claimed(ownPart, after, layer === "scenario" ? corePublished : null), ...(core ? claimed(corePart, core.after, null) : [])];
+  if (claims.length) return { ok: false, refusal: exclusionClaimText(claims) };
 
   // 用户在选择题里选了「排除 X」：这批改口径的变更里要有带 filter 的度量，决定才真的生效（真实模型走查 9 严重 2）
   if (o.sessionId) {

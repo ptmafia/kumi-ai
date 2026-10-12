@@ -75,5 +75,46 @@ const dict: Record<string, string> = {
   "{n} 个全部关闭": "All {n} off",
   "{n} 个全部开启 · {names}": "All {n} on · {names}",
   "{n} 个里开启 {on} 个 · {names}": "{on} of {n} on · {names}",
+  // Sources line above an answer (src/features/conversation/SourcesLine.tsx, shared/sources.ts)
+  "用到：": "Used:",
+  "来源": "Sources",
+  "收起来源": "Hide sources",
+  "sources::本体": "Ontology",
+  "sources::资产": "Asset",
+  "sources::记忆": "Memory",
+  "{kind}·{n} 个": "{kind} · {n}",
+  "{kind}·{name}": "{kind} · {name}",
+  "{kind} · {name}": "{kind} · {name}",
+  "指标：{list}": "Metrics: {list}",
+  "对象：{list}": "Objects: {list}",
+  "sources::；": "; ",
+  "查看了定义": "Read the definition",
+  "sources::场景本体": "Scenario ontology",
+  "你在消息里引用了它": "You referenced it in your message",
+  "查询了数据": "Queried the data",
+  "读取了内容": "Read the content",
+  "按你的问题检索到的记忆": "Found by searching your memories for this question",
+  "关于你的记忆，每次对话都会带上": "Something Kumi knows about you, included in every conversation",
+  "从你的会话里记下，只对你生效": "Saved from your conversations, only applies to you",
+  "对话": "Conversation",
+  // Ontology catalog in Kumi's system prompt (server/ontology/summary.ts ontologyCatalog) and scope errors (server/ontology/kumi-scope.ts)
+  "ontology-catalog::场景": "Scenario",
+  "{n} 个类型": "{n} types",
+  "触发词：{list}": "Triggers: {list}",
+  "可以用的本体（已发布、你有权限的；公共本体总在范围内）：": "Ontologies you can use (published and visible to you; the shared ontology is always in scope):",
+  "……另有 {n} 个，用 describe_ontology 带 query 按关键词查": "…and {n} more; use describe_ontology with query to search by keyword",
+  "这里只有目录。回答业务数据前，先用 describe_ontology 带 ontology（写上面的标识）取那一套的摘要（类型、指标、口径），再取数；目录里没列出的用 describe_ontology 带 query 找。":
+    "This is only a catalog. Before answering business-data questions, call describe_ontology with ontology (an id from above) to get that ontology's summary (types, metrics, definitions), then fetch data. For ontologies not listed, use describe_ontology with query.",
+  "多个场景本体都可能相关、用户又没说用哪个时，先用 ask_user 让用户选（单选，每个选项写场景名和一句说明），不要自己猜。":
+    "When several scenario ontologies could apply and the user hasn't said which, ask with ask_user first (single choice; each option gives the scenario name and one line of description). Don't guess.",
+  "同一次对话里用过不止一套本体时，query_objects、compute_metric、resolve_entity 都要写 ontology 参数。":
+    "Once more than one ontology has been used in this conversation, always pass the ontology parameter to query_objects, compute_metric and resolve_entity.",
+  "回答里写明用的是哪个本体和版本（例如「场景·双 11 投放 v3」）。": 'State which ontology and version you used (for example "Scenario · Singles\' Day ads v3").',
+  "没有本体「{name}」。ontology 参数写目录里的标识，可以用的有：{list}；目录里没有的用 describe_ontology 带 query 找":
+    'There is no ontology "{name}". Use an id from the catalog for ontology. Available: {list}. For ones not in the catalog, use describe_ontology with query',
+  "这次对话用过不止一套本体（{list}）：请在 ontology 参数里指明用哪个本体":
+    "More than one ontology has been used in this conversation ({list}): specify which one in the ontology parameter",
+  "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
+    "Specify which ontology to use: call describe_ontology with ontology (an id from the catalog) to see its summary, then pass it in the ontology parameter. Available: {list}",
 };
 export default dict;

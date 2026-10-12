@@ -359,6 +359,13 @@ export type ToolContext = {
    * 只在 Kumi 的顶层运行上设；子 Agent、被 @ 的 Agent 的 ToolContext 没有。
    */
   effectiveCfg?: AgentConfig;
+  /**
+   * 主助手 Kumi 的本体目录模式（server/ontology/kumi-scope.ts）：看得到的场景多于一个时，系统提示词只放目录，
+   * 本体读工具按 ontology 参数 / 在用的那一套算。普通 Agent、只有公共本体 + 至多一个场景时没有。
+   */
+  ontologyCatalog?: import("../ontology/kumi-scope.ts").KumiOntologyCatalog;
+  /** 这次运行里用到（描述过、取过数）的本体 id（目录模式下决定不写 ontology 参数时用哪一套；出处也按它记） */
+  ontologyInUse?: Set<string>;
 };
 
 /** 一个子 Agent 的工具集：模板 tc（runId / chain / depth / lane 在调用时填）+ 编译好的工具。 */
@@ -1781,6 +1788,14 @@ export async function compileTools(
     } catch (e) {
       console.warn(`[tools] 本体加载失败，这次运行不带本体工具：` + (e instanceof Error ? e.message : String(e)));
       tc.ontology = null;
+    }
+  }
+  // 主助手 Kumi：场景多于一个时进入目录模式（server/ontology/kumi-scope.ts），本体动作改为按需激活
+  if (tc.ontology && !tc.ontologyEval && tc.ontologyCatalog === undefined) {
+    try {
+      await (await import("../ontology/kumi-scope.ts")).prepareKumiCatalog(tc, memoryCfg as AgentConfig);
+    } catch (e) {
+      console.warn(`[tools] 本体目录准备失败，这次运行按完整摘要：` + (e instanceof Error ? e.message : String(e)));
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));

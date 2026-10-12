@@ -32,7 +32,9 @@
 //   [T5-C] RetryPolicy 的真实字段是 {enabled, maxRetries, baseDelayMs}，不是 spec
 //   最初写的 {maxAttempts}——spike 实测过传错字段名会导致 AgentHarness.create() 直接
 //   抛 RangeError（RetryPolicy 校验读到 undefined）。
-import { ontologySummary } from "../ontology/summary.ts";
+import { ontologyCatalog, ontologySummary } from "../ontology/summary.ts";
+import { createOntologyIntentHint } from "../ontology/kumi-scope.ts";
+import { createSourcesAfterTool, createSourcesBeforeRun } from "./sources.ts";
 // i18n-ignore：给模型看的固定指令（基准问题评估，计划 M2-6）
 const ONTOLOGY_EVAL_PROMPT = "你在回答本体的基准问题。只用本体工具（describe_ontology、resolve_entity、query_objects、compute_metric）回答；数字要来自工具结果。答不了时直接说缺什么（哪个指标、哪类数据、哪个集成），不要编。问题要你改东西（暂停、调预算等）时，先找到对象，再调对应的本体动作工具（onto_…）：评估只记录计划、不执行；被拦下就说明原因。";
 import { createLanguageReminderHook } from "./language-reminder";
@@ -498,7 +500,9 @@ export async function createHarness(
         // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
         let ontologySection = "";
         try {
-          if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh", { reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
+          // 主助手 Kumi 的目录模式（server/ontology/kumi-scope.ts）：场景多于一个时只放目录，细节用 describe_ontology 按需取
+          if (rec?.tc.ontologyCatalog) ontologySection = ontologyCatalog(rec.tc.ontologyCatalog.entries, rec.locale ?? "zh", { rt: rec.tc.ontology, reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
+          else if (rec?.tc.ontology) ontologySection = ontologySummary(rec.tc.ontology, rec.locale ?? "zh", { reportGaps: rec.tc.labels.has("report_ontology_gap"), rules: rec.tc.labels.has("create_rule") });
         } catch (e) {
           console.warn("[harness] 本体摘要生成失败，本轮不加：" + (e instanceof Error ? e.message : String(e)));
         }
@@ -586,6 +590,8 @@ export async function createHarness(
   // 运行保护记下成功的调用：排在加 [step:id] 标记之前，留的是工具的原始结果
   harness.hooks.on("after_tool", createLoopGuardAfterTool());
   harness.hooks.on("after_tool", createAfterToolHook());
+  // 回答的出处（server/engine/sources.ts）：读过的资产、检索命中的记忆记下来，发 sources_used（不改结果）
+  harness.hooks.on("after_tool", createSourcesAfterTool());
   // 「可能相关的资产」提示挪到用户消息前面（server/engine/workspace-assets.ts）：排在回复语言提醒之前，提醒仍追加在用户消息末尾
   harness.hooks.on("transform_context", createAssetHintsTransform());
   // 每次请求模型前在上下文最后加一句回复语言的提醒（server/engine/language-reminder.ts；只改这次请求，不进会话记录）
@@ -601,6 +607,10 @@ export async function createHarness(
   harness.hooks.on("before_run", createAssetHintsBeforeRun());
   // 参考聊天记录（server/memory/inject.ts）：新会话第一条消息、或话题明显变了时，把往期对话里最相关的摘要作为隐藏消息附上
   harness.hooks.on("before_run", createChatHistoryBeforeRun());
+  // 本体意图提示（server/ontology/kumi-scope.ts，S1-2）：Kumi 的目录模式下，用户的话命中场景的触发词时插一行隐藏提示
+  harness.hooks.on("before_run", createOntologyIntentHint());
+  // 出处（server/engine/sources.ts）：这条消息 @ 的资产、注入的个人记忆（不加消息）
+  harness.hooks.on("before_run", createSourcesBeforeRun());
   // 界面告诉 Agent 的状态（交互卡片 §5.6）：运行开始时附在用户消息后、运行中附在每次模型请求末尾（server/engine/ui/context.ts）
   harness.hooks.on("before_run", createUiContextBeforeRun());
   harness.hooks.on("transform_context", createUiContextTransform());

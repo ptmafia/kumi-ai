@@ -11,7 +11,8 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { In, IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Messages, Runs, Sessions } from "../db/entities.ts";
+import { Events, Messages, Runs, Sessions } from "../db/entities.ts";
+import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import { openSessionStore } from "./sessions";
 import type { ChatMessage, SubRun } from "../../shared/types";
@@ -136,6 +137,22 @@ export async function readSessionDetail(
       const g = parseRunGuard(guard);
       return g ? { ...rest, guard: g } : rest;
     });
+  // 回答的出处（server/engine/sources.ts）：每次运行取最后一条 sources_used 事件（带这次运行的全部出处）
+  if (runs.length) {
+    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "sources_used" }, select: { id: true, runId: true, data: true } });
+    const last = new Map<string, string>();
+    for (const e of ev.sort((a, b) => a.id - b.id)) last.set(e.runId, e.data);
+    for (const r of runs) {
+      const raw = last.get(r.id);
+      if (!raw) continue;
+      try {
+        const items = parseSources(JSON.parse(raw));
+        if (items.length) r.sources = items;
+      } catch {
+        /* 坏数据：不带出处 */
+      }
+    }
+  }
   // 每次运行由谁回答（会话里 @ 点名时不是主 Agent）：名字取运行快照里的，Agent 删了也能显示。每个 Agent 只读一份快照
   const firstRunOf = new Map<string, string>();
   for (const r of runs) if (r.agentId && !firstRunOf.has(r.agentId)) firstRunOf.set(r.agentId, r.id);

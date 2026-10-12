@@ -430,7 +430,8 @@ export const ASSET_HINTS_END = "</asset_hints>";
 /** 只给模型看的「可能相关的资产」消息的类型（role:"custom", display:false：会话里不显示，转成用户消息给模型） */
 export const ASSET_HINTS_MESSAGE_TYPE = "kumi.asset_hints";
 /** 写在用户消息后面、每次请求挪到它前面的隐藏提示：可能相关的资产、参考聊天记录（server/memory/inject.ts） */
-const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history"]);
+// kumi.ontology_hint：主助手 Kumi 的本体意图提示（server/ontology/kumi-scope.ts），同样挪到用户消息前面
+const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history", "kumi.ontology_hint"]);
 
 /** 给模型的一段很短的提示：只有名称、类型、id；整段不超过 HINT_MAX_CHARS 字 */
 export function assetHintsText(hints: AssetHint[]): string | null {

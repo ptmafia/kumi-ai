@@ -9,6 +9,7 @@ import type { AttachmentRef } from "../../../shared/attachments";
 import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage } from "../../../shared/types";
+import { parseSources, type SourceRef } from "../../../shared/sources";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 
@@ -83,6 +84,8 @@ export type LiveState = {
   interrupted: string | null;
   /** 这一代订阅是从头回放（reset：打开页面时运行已经在跑）还是本页面刚发起的（sent）；判断一次性副作用是否新鲜用 */
   replay: boolean;
+  /** 正在跑（或刚跑完）的这次运行用到的出处（sources_used 事件，每次整体覆盖）：回答上方的「用到：」一行；没有时 null */
+  liveSources: { runId: string | null; items: SourceRef[] } | null;
 };
 
 export type LiveAction =
@@ -134,6 +137,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   reconnecting: false,
   interrupted: null,
   replay: !!runId,
+  liveSources: null,
 });
 
 const COMPACTED = t("较早的对话已压缩为摘要");
@@ -161,7 +165,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
     case "sending":
       // 上一次的错误与提示要清掉，否则发送期间它们会被 buildTurns 挪到 pending 轮里再显示一次；
       // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
-      return { ...s, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
+      return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
     case "sent":
       return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
@@ -257,6 +261,9 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       const total = typeof d.totalMs === "number" ? d.totalMs : s.reasoningMs + (typeof d.ms === "number" ? d.ms : 0);
       return { ...s, reasoning: null, reasoningMs: Math.max(s.reasoningMs, total) };
     }
+    case "sources_used":
+      // 出处（server/engine/sources.ts）：事件带这次运行到目前为止的全部出处
+      return { ...s, liveSources: { runId: s.runId, items: parseSources(d) } };
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":

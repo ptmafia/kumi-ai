@@ -54,6 +54,7 @@ import { isKumiConfig } from "../../../shared/assistant.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
+import type { SourceRef } from "../../../shared/sources";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -576,11 +577,24 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 每一轮由谁回答（会话里 @ 点名）：运行行里的 agentId → 正在跑的这次（run_started）→ 消息里的点名块 → 主 Agent
   const runAgents = useMemo(() => new Map((detail?.runs ?? []).map((r) => [r.id, r] as const)), [detail?.runs]);
   const findAgent = useCallback((id: string) => data.resources.find((r) => r.kind === "agent" && r.id === id) as Resource<AgentConfig> | undefined, [data.resources]);
+  /** 这一轮是不是事件流里正在跑（或刚跑完、详情还没刷新）的那次运行：是就返回事件里的出处 */
+  const liveSourcesFor = (turn: TurnT): SourceRef[] | undefined => {
+    const ls = live.liveSources;
+    if (!ls?.items.length) return undefined;
+    return (turn.runId ? turn.runId === ls.runId : turn === turns.at(-1)) ? ls.items : undefined;
+  };
   const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
-    if (!r) return undefined;
+    // 运行行还没回来（刚发出）：只带出处
+    if (!r) {
+      const sources = liveSourcesFor(turn);
+      return sources ? { status: "running", durationMs: null, reasoningMs: 0, sources } : undefined;
+    }
     // 用时不算等你确认 / 回答的时间（runs.waitedMs，server/engine/human-wait.ts）
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}) };
+    // 出处（「用到：」）：正在跑的这次用事件里的，跑完的用会话详情里的 runs[].sources
+    const live = liveSourcesFor(turn);
+    const sources = live ?? (r as { sources?: SourceRef[] }).sources;
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

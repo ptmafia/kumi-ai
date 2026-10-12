@@ -70,5 +70,46 @@ const dict: Record<string, string> = {
   "{n} 个全部关闭": "{n} 件すべてオフ",
   "{n} 个全部开启 · {names}": "{n} 件すべてオン · {names}",
   "{n} 个里开启 {on} 个 · {names}": "{n} 件中 {on} 件オン · {names}",
+  // 回答の上の「使用：」行（src/features/conversation/SourcesLine.tsx、shared/sources.ts）
+  "用到：": "使用：",
+  "来源": "出典",
+  "收起来源": "出典を閉じる",
+  "sources::本体": "オントロジー",
+  "sources::资产": "アセット",
+  "sources::记忆": "メモリ",
+  "{kind}·{n} 个": "{kind}・{n} 件",
+  "{kind}·{name}": "{kind}・{name}",
+  "{kind} · {name}": "{kind} · {name}",
+  "指标：{list}": "指標：{list}",
+  "对象：{list}": "オブジェクト：{list}",
+  "sources::；": "；",
+  "查看了定义": "定義を参照しました",
+  "sources::场景本体": "シナリオ別オントロジー",
+  "你在消息里引用了它": "メッセージで参照しました",
+  "查询了数据": "データを照会しました",
+  "读取了内容": "内容を読み取りました",
+  "按你的问题检索到的记忆": "この質問で検索して見つかったメモリ",
+  "关于你的记忆，每次对话都会带上": "ユーザーについてのメモリ。毎回の会話で使われます",
+  "从你的会话里记下，只对你生效": "自分の会話から記録したもので、自分にだけ適用されます",
+  "对话": "会話",
+  // Kumi のシステムプロンプト内のオントロジー目録（server/ontology/summary.ts ontologyCatalog）と範囲のエラー（server/ontology/kumi-scope.ts）
+  "ontology-catalog::场景": "シナリオ",
+  "{n} 个类型": "タイプ {n} 件",
+  "触发词：{list}": "トリガー語：{list}",
+  "可以用的本体（已发布、你有权限的；公共本体总在范围内）：": "使えるオントロジー（公開済みで閲覧権限があるもの。共通オントロジーは常に範囲内）：",
+  "……另有 {n} 个，用 describe_ontology 带 query 按关键词查": "……ほか {n} 件。describe_ontology に query を付けてキーワードで検索",
+  "这里只有目录。回答业务数据前，先用 describe_ontology 带 ontology（写上面的标识）取那一套的摘要（类型、指标、口径），再取数；目录里没列出的用 describe_ontology 带 query 找。":
+    "ここは目録だけです。業務データに答える前に、describe_ontology に ontology（上の識別子）を付けてそのオントロジーの要約（タイプ・指標・定義）を取得してから、データを取得してください。目録にないものは describe_ontology に query を付けて探します。",
+  "多个场景本体都可能相关、用户又没说用哪个时，先用 ask_user 让用户选（单选，每个选项写场景名和一句说明），不要自己猜。":
+    "複数のシナリオ別オントロジーが関係しそうで、ユーザーがどれかを言っていないときは、まず ask_user で選んでもらいます（単一選択。各選択肢にシナリオ名と一言の説明）。推測しないでください。",
+  "同一次对话里用过不止一套本体时，query_objects、compute_metric、resolve_entity 都要写 ontology 参数。":
+    "この会話で複数のオントロジーを使ったら、query_objects・compute_metric・resolve_entity には必ず ontology を指定します。",
+  "回答里写明用的是哪个本体和版本（例如「场景·双 11 投放 v3」）。": "回答には使ったオントロジーとバージョンを書きます（例：「シナリオ・独身の日広告 v3」）。",
+  "没有本体「{name}」。ontology 参数写目录里的标识，可以用的有：{list}；目录里没有的用 describe_ontology 带 query 找":
+    "オントロジー「{name}」はありません。ontology には目録の識別子を指定してください。使えるもの：{list}。目録にないものは describe_ontology に query を付けて探します",
+  "这次对话用过不止一套本体（{list}）：请在 ontology 参数里指明用哪个本体":
+    "この会話では複数のオントロジーを使っています（{list}）。ontology でどれを使うか指定してください",
+  "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
+    "どのオントロジーを使うか指定してください。まず describe_ontology に ontology（目録の識別子）を付けて要約を確認し、ontology に指定します。使えるもの：{list}",
 };
 export default dict;

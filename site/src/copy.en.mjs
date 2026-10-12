@@ -123,7 +123,7 @@ export default {
       { t: "Cards and tables", d: "11 kinds of interactive cards, including KPIs, tables, charts, before/after, timelines, options to pick from and ad previews. Every number must trace back to this run's calculations." },
       { t: "Apps read the same ontology", d: "Build a dashboard or small tool with the app builder. Its numbers and source lines match the agent's cards, and a button like Pause opens the same confirmation card." },
       { t: "Large ontologies, fast conversations", d: "Agents carry a capped summary of the ontology and fetch details only when needed. Many object types won't crowd the conversation." },
-      { t: "Reports and files", d: "With code execution on, agents write code to run analyses and produce PDFs, spreadsheets or web pages, saved to the Library for your team. Code runs on the execution service hosted by Kumi, or on your own." },
+      { t: "Reports and files", d: "With code execution on, agents write code to run analyses and produce PDFs, spreadsheets or web pages, saved to the Library for your team. Code runs on the execution service hosted by Kumi." },
     ],
   },
   loop: {

@@ -1,8 +1,7 @@
-import { type KumiTool } from "../server/engine/agent-types.ts";
-import test, { before, after } from "node:test";
+import { BACKGROUND_CONTEXT } from "../server/engine/agent-types.ts";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { createServer, type Server } from "node:http";
 import {
   setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRow, findRows, deleteRows, updateRows,
   actionsOfRun, eventsOfRun, lastEventOfType,
@@ -10,11 +9,6 @@ import {
 
 await setupTestDb("approval");
 after(async () => { await teardownTestDb(); });
-// P2-2 崩溃恢复验证需要一台真实的 fixture 聊天补全服务器（跑在 127.0.0.1），
-// 与 tests/engine-harness.test.ts / engine-events.test.ts 一致：显式放行
-// safeFetch 的私有地址守卫。
-process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
-process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { now, id, addResource } = await import("../server/store");
 const {
@@ -29,12 +23,9 @@ const {
 const { compileTools, toolNeedsApproval } = await import(
   "../server/engine/tools"
 );
-const { createHarness } = await import("../server/engine/harness");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import { Type } from "typebox";
 
 // 跟 tests/engine-harness.test.ts 一致的写法：单一共享工作空间，只是为了满足外键
 // 约束（actions.runId -> runs.id -> runs.sessionId -> sessions.id -> workspaceId）。
@@ -672,230 +663,8 @@ test("不传 labelFor（第四参）时默认恒等函数：actions.name 仍是�
   assert.equal(row.name, "safe_tool", "省略 labelFor 时应保持加入前的行为：原样使用工具名");
 });
 
-// ---- P2-2：验证"actions 表不再兼任幂等账本"这个设计决定，在崩溃恢复场景下确实
-// 成立——审批通过、工具执行到一半进程重启，不会重复执行外部副作用。----
-//
-// 结论（已用下面这条测试实测确认，不是只读 dist 源码推断）：pi-agent-core 的
-// runTools()/recoverToolInvocation()（dist/harness/runtime/drive/tools.js）在
-// 恢复一个状态停在 "effect_pending" 的工具调用时，只有 `call.replay==="safe" &&
-// tool.replay==="safe"` 才会重新调用 execute()；否则（我们编译的全部工具都没有
-// 声明 replay:"safe"，publishToolIntent 会把未声明的工具按 "never" 持久化）会
-// 直接合成一条 "Tool execution was interrupted..." 的 toolResult 消息收尾，
-// **不会**再调用一次 execute()。approval.ts 删除"old.status==='completed' 就
-// 返回缓存结果"这条分支是安全的——真正防止副作用重复执行的是 Harness 自己的
-// replay 语义，不是 actions 表。
-//
-// 测试手法：不是真的杀掉进程重启，而是在同一个会话（同一份 JSONL 存储）上构造
-// 两个独立的 AgentHarness/AgentLane 实例——第一个的 drive() 在工具 execute()
-// 执行到一半（卡在一个永不 resolve 的 Promise 上，模拟"外部副作用可能已经真实
-// 发起、但结果未知"）时被晾在一边、永远不 await 它到底；第二个全新构造的
-// harness/lane 对着同一个 runId 再发起一次 drive()，模拟"进程重启后重新打开同一
-// 份会话继续跑"。这个手法只依赖 Harness 自己的持久化状态（不依赖任何进程内存），
-// 是这条断言在单进程测试里能验证到的最接近真实崩溃重启的方式。
-const p22ChatFixture = { server: undefined as Server | undefined, base: "" };
-before(async () => {
-  const server = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    const messages = body.messages || [];
-    const hasToolResult = messages.some((m: any) => m.role === "tool");
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const chunk = (delta: any, finish: any = null) =>
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "p22",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          }) +
-          "\n\n",
-      );
-    chunk({ role: "assistant" });
-    if (!hasToolResult) {
-      chunk({
-        tool_calls: [
-          {
-            index: 0,
-            id: "call_p22",
-            type: "function",
-            function: { name: "side_effect_tool", arguments: "{}" },
-          },
-        ],
-      });
-      chunk({}, "tool_calls");
-    } else {
-      chunk({ content: "已完成" });
-      chunk({}, "stop");
-    }
-    res.write(
-      "data: " +
-        JSON.stringify({
-          id: "p22",
-          object: "chat.completion.chunk",
-          created: 1,
-          model: body.model,
-          choices: [],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }) +
-        "\n\n",
-    );
-    res.end("data: [DONE]\n\n");
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  p22ChatFixture.server = server;
-  p22ChatFixture.base = "http://127.0.0.1:" + (server.address() as any).port;
-});
-after(async () => {
-  await new Promise<void>((r) => p22ChatFixture.server!.close(() => r()));
-});
-
-test(
-  "P2-2：审批通过后工具执行到一半模拟进程重启，恢复时不会重新调用 execute()（不会重复执行外部副作用），最终以一条 interrupted 消息收尾",
-  { timeout: 10000 },
-  async () => {
-    const provider = (await addResource(
-      ctx,
-      "provider",
-      "P2-2 fixture provider",
-      {
-        protocol: "openai" as const,
-        baseUrl: p22ChatFixture.base + "/v1",
-        model: "p22-fixture-model",
-        contextWindow: 16000,
-        inputCost: 0,
-        outputCost: 0,
-        cacheRetention: "short" as const,
-        supportsReasoning: false,
-        supportsImages: false,
-        maxRetries: 0,
-      },
-      "fixture-only-key",
-    ));
-    const agent = await makeAgent({ providerId: provider.id, approvalTimeoutSeconds: 300 });
-
-    let sideEffectCount = 0;
-    const sideEffectTool: KumiTool<any> = {
-      name: "side_effect_tool",
-      label: "有外部副作用的工具",
-      description: "调用一次就会产生一个真实的外部副作用",
-      parameters: Type.Object({}),
-      async execute(_toolCallId, _params, _onUpdate, _toolContext, _invocation, _context) {
-        sideEffectCount++;
-        // 模拟一个耗时的外部副作用：真实崩溃时，这类请求会被晾在半空中，永远
-        // 等不到响应——这里用一个永不 resolve 的 Promise 模拟"结果未知"的状态。
-        await new Promise<never>(() => {});
-        throw new Error("不会到达这里");
-      },
-    };
-
-    const sessionId = "session_p22_" + id("run");
-    const runId = id("run");
-    await insertRow("sessions", {
-      id: sessionId,
-      workspaceId,
-      agentId: agent.id,
-      name: "p22 fixture session",
-      createdAt: now(),
-      updatedAt: now(),
-    });
-    await insertRow("runs", {
-      id: runId,
-      workspaceId,
-      sessionId,
-      status: "running",
-      mode: "live",
-      snapshot: "{}",
-      createdAt: now(),
-    });
-
-    // ---- 第一个 harness：审批通过后工具开始执行，永远卡住（模拟外部副作用发起
-    // 但结果未知），我们不等它到底，直接晾在一边。----
-    const harness1 = await createHarness(ctx, agent, sessionId, [sideEffectTool]);
-    const lane1 = await harness1.lane("main", BACKGROUND_CONTEXT);
-    const admission = await lane1.accept(
-      { kind: "prompt", operationId: runId, prompt: "调用一次工具" },
-      BACKGROUND_CONTEXT,
-    );
-    assert.ok(admission.ok, "accept 应成功：" + JSON.stringify(admission));
-
-    // 特意不 await：这就是"晾在一边、模拟进程崩溃"的核心——drive1 的 Promise
-    // 永远不会落定（sideEffectTool.execute() 内部的 Promise 永不 resolve），
-    // 真实崩溃时也不会有任何代码在等它。
-    // 「崩溃前」的这次驱动没人再等它落定（execute() 永不返回）。挂上 catch：用例中途失败时 harness2
-    // 接管同一会话，它会以 HarnessFault 拒绝——不接住就是「用例结束后的异步活动」（unhandledRejection）
-    void lane1.drive({ operationId: runId, waitForRetry: true }, BACKGROUND_CONTEXT).catch(() => {});
-
-    const pending = await waitForAwaitingApproval(runId);
-    await decideApproval(ctx, pending.id, true, "");
-
-    // 等到 execute() 真的被调用过一次、且卡在里面没有返回——这是 effect_pending
-    // 状态在测试里唯一可观察的信号。
-    const start = Date.now();
-    while (sideEffectCount !== 1) {
-      if (Date.now() - start > 5000) throw new Error("等待 execute() 首次调用超时");
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    // 再多等一点，确保 execute() 真的已经进入了它自己永不 resolve 的那个
-    // await，而不是恰好卡在别的同步代码上——sideEffectCount 已经是 1，且
-    // 5ms 之内不可能再变化（execute() 只会被调用这一次，除非 Harness 自己
-    // 悄悄重跑了它，这正是本测试要否定的事）。
-    await new Promise((r) => setTimeout(r, 20));
-    assert.equal(sideEffectCount, 1, "前提：execute() 应当已经被调用过恰好一次");
-
-    // ---- 模拟进程重启：构造一个全新的 AgentHarness/AgentLane，对着同一个
-    // session/runId 再发起一次 drive()。真实重启后，Harness 会从同一份
-    // JSONL 里恢复出这次运行的状态（这里同进程复用同一个 Session 对象，见
-        // openSessionStore 的缓存注释——它只是"同一份持久化状态"的另一个视图，
-    // 不代表 harness1 遗留了任何内存态帮 harness2 作弊）。----
-    const harness2 = await createHarness(ctx, agent, sessionId, [sideEffectTool]);
-    const lane2 = await harness2.lane("main", BACKGROUND_CONTEXT);
-    const driven2 = await lane2.drive(
-      { operationId: runId, waitForRetry: true },
-      BACKGROUND_CONTEXT,
-    );
-    assert.ok(driven2.ok, "恢复后的 drive() 应当成功落定：" + JSON.stringify(driven2));
-    if (driven2.ok)
-      assert.equal(
-        driven2.value.kind,
-        "settled",
-        "应当在同步等待窗口内完成（收尾成一条 interrupted 消息，不是继续悬挂）：" +
-          JSON.stringify(driven2.value),
-      );
-
-    // ---- 核心断言：execute() 不应该被再调用一次。----
-    assert.equal(
-      sideEffectCount,
-      1,
-      "恢复运行不应该重新调用 execute()——工具没有声明 replay:'safe'，" +
-        "重复调用意味着外部副作用可能被真实执行两次",
-    );
-
-    // ---- 恢复产生的 toolResult 应该是"已中断"的合成消息，isError:true，前端/
-    // 模型能看到"这个结果未知"，而不是被静默伪造成一个成功结果。----
-    const entries = await lane2.findEntries(undefined, BACKGROUND_CONTEXT);
-    const toolResultEntry = entries.find(
-      (e: any) => e.type === "message" && e.message?.role === "toolResult",
-    ) as any;
-    assert.ok(toolResultEntry, "应有一条 toolResult 消息收尾这次工具调用");
-    assert.equal(toolResultEntry.message.isError, true);
-    assert.match(
-      JSON.stringify(toolResultEntry.message.content),
-      /interrupted/i,
-      "恢复产生的 toolResult 应说明这次调用被中断、结果未知：" +
-        JSON.stringify(toolResultEntry.message),
-    );
-
-    // ---- actions 表的既有设计（Task 15b 文档化的差异）：永远停在 approved，
-    // 从不被工具的执行结果回填——这是刻意的（幂等由 Harness 自己的操作模型承担），
-    // 上面的断言已经证明这个设计在崩溃恢复场景下确实成立，不产生重复副作用。----
-    const actionRow = (await actionsOfRun(runId))[0] as any;
-    assert.equal(actionRow.status, "approved");
-    assert.equal(actionRow.result, null);
-  },
-);
+// P2-2（审批通过后工具执行到一半进程重启、恢复时不重复执行副作用、模型拿到 interrupted）：durable 下由
+// tests/durable-recovery.test.ts「非幂等工具执行中服务重启」与 tests/durable-kill9.test.ts 覆盖（真的重启 / kill -9）。
 
 // Ruling AA / Minor 4（ORM 迁移 Task 9）：resolver 必须在 actions 行变得可见之前
 // 就登记好。用 afterInsert 订阅者在 INSERT 语句执行完的那一刻（钩子还没从
@@ -1049,7 +818,7 @@ test("Solo：子 Agent 自己没开 Solo，但顶层运行的 Agent 开了——
   const unregister = registerRun({ runId: parentRun, ctx, agent: parentAgent as any, tc: {} as any, sessionId: "s", turns: 0 });
   cascadeParent.set(childRun, parentRun);
   try {
-    const r = await hookWith(ctx, childAgent).handler({ lane: "sub:x", runId: childRun, toolCallId: "tc_child", toolName: "danger_tool", args: { y: 2 } }, chordContext);
+    const r = await hookWith(ctx, childAgent).handler({ lane: "conv:2", runId: childRun, toolCallId: "tc_child", toolName: "danger_tool", args: { y: 2 } }, chordContext);
     assert.equal(r, undefined);
     assert.equal(((await actionsOfRun(childRun))[0] as any).decidedBy, "solo");
   } finally {

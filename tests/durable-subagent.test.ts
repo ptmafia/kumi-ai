@@ -1,5 +1,5 @@
 /**
- * pi-durable 迁移恢复批 V3（durable 轨道，本文件自己打开 KUMI_RUNTIME=durable）：call_agent 的子 Agent 跑在任务拥有的子会话里。
+ * pi-durable 迁移恢复批 V3：call_agent 的子 Agent 跑在任务拥有的子会话里。
  *   - 子 Agent 真实往返：同一个 durable 存储里多一个子 conversation（由 call_agent 的任务拥有），不新建会话；子运行行 lane = conv:<号>；
  *   - 子 Agent 用自己的系统提示词、工具与工具上下文；工具事件转发到顶层运行（名字带子 Agent 前缀）；
  *   - 用量各自计量：父运行行只有父自己的 tokens，子运行行是子 conversation 的；会话详情 / 运行详情的父运行带 subagents 合计；
@@ -7,8 +7,9 @@
  *   - 子 Agent 换了连接后再委派，打的是新连接；
  *   - 父运行停止：子 conversation 一并中止，子运行行落 cancelled，并发槽位释放；
  *   - 删除父会话：子 conversation 的存储随会话一起清掉。
+ *   - 收尾批 E3 从旧运行时的 call_agent 用例迁来：子 Agent 用自己绑定的 MCP 工具；两个父运行抢最后一个并发槽位；
+ *     接近饱和的委派链不自锁；子运行刚占槽位时父运行被停止；真实父 + 演示子。
  */
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
@@ -283,6 +284,10 @@ test("子 Agent 里的 search_memory 用子运行自己的工具上下文：这�
   const results = sub.messages.filter((m: any) => m.role === "toolResult");
   assert.equal(results.length, 1, JSON.stringify(sub.messages.map((m: any) => m.role)));
   assert.notEqual(results[0].data?.isError, true, JSON.stringify(results[0]).slice(0, 400));
+  // search_memory 不需要确认：完全不经过确认流程（不是自动批准），不留确认记录
+  const [row] = await findRows<any>("runs", { parentRunId: runId });
+  assert.equal((await findRows("actions", { runId: row.id })).length, 0);
+  assert.equal((await findRows("actions", { runId })).length, 0);
 });
 
 test("委派深度上限：A→B→C 成功，C 再委派 D 被拒（工具错误交回 C），D 不会被调用；每层运行照常完成", async () => {
@@ -374,6 +379,9 @@ test("子 Agent 要确认的工具：确认卡出现在顶层运行的事件流�
     const done = await app.waitRun(runId);
     assert.equal(done.status, "completed", done.error);
     assert.equal(calls, 1, "工具只执行一次");
+    // 确认记录推进到终态（不停在 approved），顶层运行上也有 approval_decided
+    assert.equal((await findRow<any>("actions", { id: actionId })).status, "completed");
+    assert.ok((await eventsOfRun(runId, "approval_decided")).length > 0);
     const [row] = await findRows<any>("runs", { parentRunId: runId });
     assert.equal(row.status, "completed");
     // 顶层运行的事件里没有子 Agent 的文字 / 消息（只转发工具开始 / 结束）
@@ -383,4 +391,218 @@ test("子 Agent 要确认的工具：确认卡出现在顶层运行的事件流�
   } finally {
     srv.close();
   }
+});
+
+// ---------------------------------------------------------------- 收尾批 E3：从旧运行时的 call_agent 用例迁过来的语义
+
+test("子 Agent 能用自己绑定的 MCP 工具（父 Agent 没有绑这个 MCP）：子 conversation 里真的调到远端工具，结果不是错误", async () => {
+  const { startMcpUiServer } = await import("./helpers/mcp-ui-server.ts");
+  const srv = await startMcpUiServer();
+  try {
+    const mcp = await created("mcp", "子的图表服务", { url: srv.url, auth: "none", transport: "streamable-http", approval: false });
+    const discovered = await app.request(`/mcp/${mcp.id}/discover`, "POST", {});
+    assert.equal(discovered.status, 200, discovered.text);
+    const cur = (await app.request(`/resources/${mcp.id}`)).body;
+    const saved = await app.request(`/resources/${mcp.id}`, "PUT", { kind: "mcp", name: cur.name, data: { ...cur.data, enabledTools: ["show_chart"] } });
+    assert.equal(saved.status, 200, saved.text);
+    model.setScript("mcp-parent", (i) => (i.toolResults.length ? { text: "父:" + i.toolResults[0].content } : { calls: [{ id: "mcp_call", name: "call_agent", args: { name: "画图子", input: "画一下转化率" } }] }));
+    model.setScript("mcp-child", (i) =>
+      i.toolResults.length ? { text: "子:" + i.toolResults[0].content } : { calls: [{ id: "mcp_chart", name: (tools) => tools.find((t) => t.startsWith("mcp_")), args: { metric: "转化率" } }] },
+    );
+    const pp = await provider("mcp-parent");
+    const cp = await provider("mcp-child");
+    const child = await agent("画图子", cp.id, "mcp-child", { mcpIds: [mcp.id] });
+    const parent = await agent("画图父", pp.id, "mcp-parent", { subAgentIds: [child.id] });
+    const { sessionId, runId } = await startRun(parent.id, "开始");
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "completed", done.error);
+    // 父 Agent 的工具里没有这个 MCP 工具，子 Agent 的有
+    const parentTools = (model.bodies.find((b) => b.model === "mcp-parent")?.tools ?? []).map((t: any) => t.function?.name as string);
+    assert.ok(!parentTools.some((n: string) => n.startsWith("mcp_")), JSON.stringify(parentTools));
+    const childTools = (model.bodies.find((b) => b.model === "mcp-child")?.tools ?? []).map((t: any) => t.function?.name as string);
+    assert.ok(childTools.some((n: string) => n.startsWith("mcp_")), JSON.stringify(childTools));
+    // 远端真的被调了一次，参数是子 Agent 给的
+    assert.deepEqual(srv.calls.map((c) => [c.name, (c.args as any).metric]), [["show_chart", "转化率"]]);
+    const [row] = await findRows<any>("runs", { parentRunId: runId });
+    assert.equal(row.status, "completed");
+    assert.equal(Number(row.toolCalls), 1);
+    // 子 conversation 里这次工具调用本身成功（不只看最终回复）
+    const detail = await app.request(`/sessions/${sessionId}`);
+    const sub = detail.body.subRuns.find((x: any) => x.runId === row.id);
+    const results = sub.messages.filter((m: any) => m.role === "toolResult");
+    assert.equal(results.length, 1, JSON.stringify(sub.messages.map((m: any) => m.role)));
+    assert.notEqual(results[0].data?.isError, true, JSON.stringify(results[0]).slice(0, 400));
+    assert.match(JSON.stringify(results[0]), /已画出 转化率 的折线图/);
+    // 父 Agent 拿到的是子 Agent 用 MCP 结果写的回答
+    const parentLast = [...model.bodies].reverse().find((b) => b.model === "mcp-parent");
+    assert.match(JSON.stringify(parentLast.messages), /子:[^"]*已画出 转化率 的折线图/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("两个父运行同时委派、抢最后一个并发槽位：恰好一个子运行成功，另一个拿到 429；结束后槽位全部归还", async () => {
+  const { harnessRuns, MAX_CONCURRENT_RUNS, totalRunCount } = await import("../server/engine/concurrency.ts");
+  const baseline = totalRunCount();
+  // 两个父运行各占一个，剩一个空位给子运行抢
+  const fillers: string[] = [];
+  while (totalRunCount() < MAX_CONCURRENT_RUNS - 3) {
+    const k = "run_race_filler_" + fillers.length;
+    fillers.push(k);
+    harnessRuns.set(k, new Promise<void>(() => {}));
+  }
+  const reserved: string[] = [];
+  const orig = harnessRuns.set;
+  try {
+    for (const p of ["race-p1", "race-p2"])
+      model.setScript(p, (i) => (i.toolResults.length ? { text: "父收到:" + i.toolResults[0].content } : { calls: [{ id: p + "_call", name: "call_agent", args: { name: "抢槽位的子", input: "抢" } }], delayMs: 50 }));
+    // 子 Agent 慢慢答：赢的一方在输的一方委派时仍占着最后一个槽位
+    model.setScript("race-child", () => ({ text: "抢到了", delayMs: 800 }));
+    const cp = await provider("race-child");
+    const child = await agent("抢槽位的子", cp.id, "race-child");
+    const parents = await Promise.all(["race-p1", "race-p2"].map(async (m, n) => agent("抢槽位的父" + n, (await provider(m)).id, m, { subAgentIds: [child.id] })));
+    harnessRuns.set = function (k: string, v: Promise<void>) {
+      reserved.push(k);
+      return orig.call(this, k, v);
+    };
+    const runs = await Promise.all(parents.map((p) => startRun(p.id, "开始")));
+    const done = await Promise.all(runs.map((r) => app.waitRun(r.runId)));
+    assert.deepEqual(done.map((d) => d.status), ["completed", "completed"], JSON.stringify(done));
+    // 子 Agent 只被调了一次；只有一个子运行行（429 的一方不留行）
+    assert.equal(model.bodies.filter((b) => b.model === "race-child").length, 1);
+    const rows = (await Promise.all(runs.map((r) => findRows<any>("runs", { parentRunId: r.runId })))).flat();
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    assert.equal(rows[0].status, "completed");
+    // 输的一方拿到的是并发上限的工具错误
+    const lastOf = (m: string) => JSON.stringify([...model.bodies].reverse().find((b) => b.model === m).messages);
+    const tails = ["race-p1", "race-p2"].map(lastOf);
+    assert.equal(tails.filter((t) => /抢到了/.test(t)).length, 1, tails.join("\n"));
+    assert.equal(tails.filter((t) => /当前运行数量已达上限/.test(t)).length, 1, tails.join("\n"));
+    // 槽位全部归还：两个父运行与赢的子运行都释放了，回到只剩占位
+    for (let n = 0; n < 200 && totalRunCount() !== fillers.length + baseline; n++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(totalRunCount(), fillers.length + baseline);
+    for (const k of reserved) assert.ok(!harnessRuns.has(k), "槽位 " + k + " 没有归还");
+  } finally {
+    harnessRuns.set = orig;
+    for (const k of fillers) harnessRuns.delete(k);
+  }
+  assert.equal(totalRunCount(), baseline);
+});
+
+test("接近饱和时的委派链：A→B→C 恰好用完余量时逐跳成功、全部归还；余量少一个时 C 那一跳立即 429（B 收到工具错误照常收尾，不挂起）", async () => {
+  const { harnessRuns, MAX_CONCURRENT_RUNS, totalRunCount } = await import("../server/engine/concurrency.ts");
+  const baseline = totalRunCount();
+  const mk = (m: string, next: string | null) =>
+    model.setScript(m, (i) => (i.toolResults.length || !next ? { text: m + " 完" + (i.toolResults[0] ? ":" + i.toolResults[0].content : "") } : { calls: [{ id: m + "_c", name: "call_agent", args: { name: next, input: "往下" } }] }));
+  mk("sat-a", "饱和 B");
+  mk("sat-b", "饱和 C");
+  mk("sat-c", null);
+  const [pa, pb, pc] = await Promise.all(["sat-a", "sat-b", "sat-c"].map(provider));
+  const c = await agent("饱和 C", pc.id, "sat-c");
+  const b = await agent("饱和 B", pb.id, "sat-b", { subAgentIds: [c.id] });
+  const a = await agent("饱和 A", pa.id, "sat-a", { subAgentIds: [b.id] });
+  const fill = (n: number) => {
+    const ks: string[] = [];
+    while (totalRunCount() < n) {
+      const k = "run_sat_filler_" + Math.random().toString(36).slice(2);
+      ks.push(k);
+      harnessRuns.set(k, new Promise<void>(() => {}));
+    }
+    return ks;
+  };
+  const settle = async (want: number) => {
+    for (let n = 0; n < 200 && totalRunCount() !== want; n++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(totalRunCount(), want);
+  };
+  // 余量正好 3（A、B、C 各一个）：逐跳成功
+  let fillers = fill(MAX_CONCURRENT_RUNS - 3);
+  try {
+    const { runId } = await startRun(a.id, "开始");
+    assert.equal((await app.waitRun(runId)).status, "completed");
+    assert.equal(model.bodies.filter((x) => x.model === "sat-c").length, 1, "C 被调用了一次");
+    const [bRow] = await findRows<any>("runs", { parentRunId: runId });
+    const [cRow] = await findRows<any>("runs", { parentRunId: bRow.id });
+    assert.deepEqual([bRow.status, cRow.status], ["completed", "completed"]);
+    await settle(fillers.length + baseline);
+  } finally {
+    for (const k of fillers) harnessRuns.delete(k);
+  }
+  // 余量只有 2（A、B）：C 那一跳立即 429，B 拿到工具错误照常答完，A 也照常完成
+  fillers = fill(MAX_CONCURRENT_RUNS - 2);
+  try {
+    const cCalls = model.bodies.filter((x) => x.model === "sat-c").length;
+    const { runId } = await startRun(a.id, "再来");
+    assert.equal((await app.waitRun(runId)).status, "completed");
+    assert.equal(model.bodies.filter((x) => x.model === "sat-c").length, cCalls, "C 没有被调用");
+    const [bRow] = await findRows<any>("runs", { parentRunId: runId });
+    assert.equal(bRow.status, "completed");
+    assert.equal((await findRows<any>("runs", { parentRunId: bRow.id })).length, 0, "C 没有子运行行");
+    const bLast = [...model.bodies].reverse().find((x) => x.model === "sat-b");
+    assert.match(JSON.stringify(bLast.messages), /当前运行数量已达上限/);
+    await settle(fillers.length + baseline);
+  } finally {
+    for (const k of fillers) harnessRuns.delete(k);
+  }
+  assert.equal(totalRunCount(), baseline);
+});
+
+test("子运行刚占上槽位（子 conversation 还没建好）的同一 tick 发出停止：父运行落 cancelled，子运行的槽位释放，不留 running 的子运行行", async () => {
+  const { harnessRuns, totalRunCount } = await import("../server/engine/concurrency.ts");
+  const baseline = totalRunCount();
+  model.setScript("rsv-parent", (i) => (i.toolResults.length ? { text: "不该走到这里" } : { calls: [{ id: "rsv_call", name: "call_agent", args: { name: "占位子", input: "做" } }] }));
+  model.setScript("rsv-child", () => ({ text: "慢", delayMs: 2000 }));
+  const pp = await provider("rsv-parent");
+  const cp = await provider("rsv-child");
+  const child = await agent("占位子", cp.id, "rsv-child");
+  const parent = await agent("占位父", pp.id, "rsv-parent", { subAgentIds: [child.id] });
+  const s = await app.request("/sessions", "POST", { agentId: parent.id });
+  assert.equal(s.status, 201, s.text);
+  let parentRunId: string | undefined;
+  let childRunId: string | undefined;
+  let cancel: Promise<unknown> | undefined;
+  const orig = harnessRuns.set;
+  harnessRuns.set = function (k: string, v: Promise<void>) {
+    const r = orig.call(this, k, v);
+    // 子运行占位的同一 tick 发出停止：此刻子运行行与子 conversation 都还没有
+    if (parentRunId && k !== parentRunId && !childRunId) {
+      childRunId = k;
+      cancel = app.request(`/runs/${parentRunId}/cancel`, "POST", {});
+    }
+    return r;
+  };
+  try {
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "开始" });
+    assert.equal(r.status, 201, r.text);
+    parentRunId = r.body.runId;
+    // 父运行的槽位在 POST 返回前就登记了；之后第一个登记的就是子运行
+    const done = await app.waitRun(parentRunId!);
+    assert.equal(done.status, "cancelled", JSON.stringify(done));
+  } finally {
+    harnessRuns.set = orig;
+  }
+  assert.ok(childRunId, "子运行应当占过槽位");
+  assert.equal(((await cancel) as any).status, 200);
+  for (let n = 0; n < 200 && totalRunCount() !== baseline; n++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(totalRunCount(), baseline, "槽位全部归还");
+  assert.ok(!harnessRuns.has(childRunId!));
+  const row = await findRow<any>("runs", { id: childRunId! });
+  // 停止是经接口异步到达的：子 Agent 可能已经发出了模型请求，但不会答完——子运行行（建了的话）落终态
+  assert.ok(!row || ["cancelled", "failed"].includes(row.status), JSON.stringify(row));
+});
+
+test("真实连接的父 Agent 委派给演示子 Agent：子 conversation 用演示模型答完，子运行行 mode = demo", async () => {
+  model.setScript("demo-parent", (i) => (i.toolResults.length ? { text: "父:" + i.toolResults[0].content } : { calls: [{ id: "demo_call", name: "call_agent", args: { name: "演示子", input: "随便说点" } }] }));
+  const pp = await provider("demo-parent");
+  const child = await created("agent", "演示子", { prompt: "你是演示子", description: "演示子的说明", providerId: "demo", model: "", memoryEnabled: false, status: "draft" });
+  const parent = await agent("真实父", pp.id, "demo-parent", { subAgentIds: [child.id] });
+  const { runId } = await startRun(parent.id, "开始");
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const [row] = await findRows<any>("runs", { parentRunId: runId });
+  assert.equal(row.status, "completed", row.error ?? "");
+  assert.equal(row.mode, "demo");
+  const last = [...model.bodies].reverse().find((b) => b.model === "demo-parent");
+  const toolMsg = last.messages.find((m: any) => m.role === "tool");
+  assert.ok(toolMsg && textOf(toolMsg.content).length > 0, JSON.stringify(last.messages));
+  assert.doesNotMatch(textOf(toolMsg.content), /未能完成|unavailable/i);
 });

@@ -104,8 +104,9 @@ const bigintToNumber = {
 export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string };
-/** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1 */
-export type MembershipRow = { workspaceId: string; userId: string; role: string; ruleMail?: number };
+/** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1；
+ * memoryOn / chatRefOn：个性化里的「记忆」「参考聊天记录」开关（1 = 开，默认），迁移 1758000056000-PersonalMemory */
+export type MembershipRow = { workspaceId: string; userId: string; role: string; ruleMail?: number; memoryOn?: number; chatRefOn?: number };
 /** 资产主表（docs/superpowers/specs/2026-10-07-asset-model-design.md §2.1）：所有类型共用，权限只看这一张 */
 export type AssetRow = {
   id: string;
@@ -395,6 +396,17 @@ export type AssetVersionRow = { id: string; assetId: string; workspaceId: string
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
 /** 邮箱验证链接（迁移 1758000051000-EmailVerifications，server/email-verify.ts）：id 是链接里的查找键，tokenHash 是密文部分的 sha256；绑定发出时的邮箱，24 小时过期，用过即作废 */
 export type EmailVerificationRow = { id: string; userId: string; email: string; tokenHash: string; createdAt: number; expiresAt: number; usedAt: number | null };
+/**
+ * 个人记忆「关于你」（迁移 1758000056000-PersonalMemory，设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md）：
+ * 一人一个工作空间一组，只给本人看。category：shared/personal-memory.ts MEMORY_CATEGORIES；origin：auto（后台整理）/ user（自己在设置里改的）/ agent（对话里说「记住」）；
+ * sourceSessionId：来自哪段对话（对话删了保留记忆，界面显示「已删除的对话」）；confidence 0–100；confirmedAt：最后一次被对话确认的时间。
+ */
+export type UserMemoryRow = { id: string; workspaceId: string; userId: string; content: string; category: string; sourceSessionId: string | null; origin: string; confidence: number; createdAt: number; confirmedAt: number; updatedAt: number };
+/**
+ * 对话摘要（同一迁移）：一段对话一行。upTo：整理到哪条消息（消息时间，毫秒）；version：条件更新的版本号（多实例只处理一次）；
+ * noticeCount / noticeAt：这次整理改了几条记忆、还没在会话里提示过（用户下次打开这段对话时显示「已更新记忆」，看过清零）。
+ */
+export type SessionDigestRow = { sessionId: string; workspaceId: string; userId: string; agentId: string; summary: string; keywords: string; upTo: number; version: number; noticeCount: number; noticeAt: number | null; updatedAt: number };
 export type SystemMetaRow = { key: string; value: string; updatedAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
@@ -540,6 +552,8 @@ export let McpUiResources: EntitySchema<McpUiResourceRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
 export let EmailVerifications: EntitySchema<EmailVerificationRow>;
+export let UserMemories: EntitySchema<UserMemoryRow>;
+export let SessionDigests: EntitySchema<SessionDigestRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -625,6 +639,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       userId: key({ primary: true }),
       role: key({ nullable: false }),
       ruleMail: int({ nullable: false, default: 1 }),
+      memoryOn: int({ nullable: false, default: 1 }),
+      chatRefOn: int({ nullable: false, default: 1 }),
     },
   });
 
@@ -1824,6 +1840,42 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_email_verifications_user", columns: ["userId", "createdAt"] }],
   });
 
+  // 个人记忆（迁移 1758000056000-PersonalMemory）
+  UserMemories = new EntitySchema<UserMemoryRow>({
+    name: "user_memories",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      content: text({ nullable: false }),
+      category: key({ nullable: false, length: 16 }),
+      sourceSessionId: key({ nullable: true, length: 64 }),
+      origin: key({ nullable: false, length: 16 }),
+      confidence: int({ nullable: false, default: 70 }),
+      createdAt: ms({ nullable: false }),
+      confirmedAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_user_memories_owner", columns: ["workspaceId", "userId", "confirmedAt"] }],
+  });
+  SessionDigests = new EntitySchema<SessionDigestRow>({
+    name: "session_digests",
+    columns: {
+      sessionId: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      agentId: key({ nullable: false, length: 64 }),
+      summary: text({ nullable: false }),
+      keywords: text({ nullable: false }),
+      upTo: ms({ nullable: false, default: 0 }),
+      version: int({ nullable: false, default: 0 }),
+      noticeCount: int({ nullable: false, default: 0 }),
+      noticeAt: ms({ nullable: true }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_session_digests_owner", columns: ["workspaceId", "userId", "updatedAt"] }],
+  });
+
   // 计费（迁移 1758000050000-Billing）。I64 = ms()（bigint + 转回 number 的 transformer）：毫积分、微美元、最小货币单位与毫秒时间戳都是整数
   const vc = (length: number, nullable = false) => key({ nullable, length });
   const i64 = (o: Partial<EntitySchemaColumnOptions> = {}) => ms({ nullable: false, ...o });
@@ -2037,7 +2089,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

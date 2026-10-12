@@ -532,5 +532,17 @@ const dict: Record<string, string> = {
   "skill-title::搭建本体": "Build ontology",
   "skill-title::做应用": "Build app",
   "skill-title::创建技能": "Create skill",
+  "OAuth 登录授权": "OAuth sign-in",
+  "密钥（之后在 MCP 连接页面填）": "Secret key (enter it later on the MCP connection page)",
+  "不需要": "Not needed",
+  "更新 MCP 连接「{name}」": "Update MCP connection “{name}”",
+  "新建 MCP 连接「{name}」": "New MCP connection “{name}”",
+  "地址：{url}": "Address: {url}",
+  "授权方式：{auth}": "Authorization: {auth}",
+  "在「{name}」里启用 {n} 个工具": "Enable {n} tools in “{name}”",
+  "保存 MCP 连接「{name}」": "Save MCP connection “{name}”",
+  "保存 MCP 连接": "Save MCP connection",
+  "查看 MCP 服务的工具": "List the MCP server's tools",
+  "启用 {n} 个 MCP 工具": "Enable {n} MCP tools",
 };
 export default dict;

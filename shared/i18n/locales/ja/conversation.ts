@@ -532,5 +532,17 @@ const dict: Record<string, string> = {
   "skill-title::搭建本体": "オントロジーを作成",
   "skill-title::做应用": "アプリを作成",
   "skill-title::创建技能": "スキルを作成",
+  "OAuth 登录授权": "OAuth ログインで認可",
+  "密钥（之后在 MCP 连接页面填）": "シークレットキー（あとで MCP 接続ページで入力）",
+  "不需要": "不要",
+  "更新 MCP 连接「{name}」": "MCP 接続「{name}」を更新",
+  "新建 MCP 连接「{name}」": "MCP 接続「{name}」を新規作成",
+  "地址：{url}": "アドレス：{url}",
+  "授权方式：{auth}": "認可方法：{auth}",
+  "在「{name}」里启用 {n} 个工具": "「{name}」で {n} 個のツールを有効にする",
+  "保存 MCP 连接「{name}」": "MCP 接続「{name}」を保存",
+  "保存 MCP 连接": "MCP 接続を保存",
+  "查看 MCP 服务的工具": "MCP サーバーのツールを確認",
+  "启用 {n} 个 MCP 工具": "MCP ツールを {n} 個有効にする",
 };
 export default dict;

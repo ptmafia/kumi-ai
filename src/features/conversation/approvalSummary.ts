@@ -179,6 +179,20 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
     return { title: name ? t("创建技能「{name}」", { name }) : t("创建技能"), facts, code: [] };
   },
+  // 接入 MCP（server/engine/mcp-build-tools.ts）：地址与授权方式；启用哪些工具
+  save_mcp: (a, resources) => {
+    const name = str(a.name);
+    const id = str(a.id);
+    const update = !!id && resources.some((r) => r.kind === "mcp" && r.id === id);
+    const auth = str(a.auth);
+    const authText = auth === "oauth" ? t("OAuth 登录授权") : auth === "bearer" ? t("密钥（之后在 MCP 连接页面填）") : t("不需要");
+    return { title: update ? t("更新 MCP 连接「{name}」", { name }) : t("新建 MCP 连接「{name}」", { name }), facts: [t("地址：{url}", { url: str(a.url) }), t("授权方式：{auth}", { auth: authText }), str(a.description)].filter(Boolean), code: [] };
+  },
+  enable_mcp_tools: (a, resources) => {
+    const tools = Array.isArray(a.tools) ? (a.tools as unknown[]).map(String) : [];
+    const name = resources.find((r) => r.kind === "mcp" && r.id === str(a.id))?.name ?? "MCP";
+    return { title: t("在「{name}」里启用 {n} 个工具", { name, n: tools.length }), facts: tools.length ? [joinList(tools)] : [], code: [] };
+  },
   save_integration: (a, _resources, preview) => {
     const actions = Array.isArray(a.actions) ? (a.actions as unknown[]).filter(isObj) : [];
     const name = str(a.name) || str(a.slug);

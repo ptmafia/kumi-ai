@@ -55,6 +55,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
   // 集成的动作按需加载（S2-3 load_integration）
   load_integration: (a) => ({ kind: "tool", kindLabel: t("kind::集成"), name: str(a.name) ? t("加载「{name}」的动作", { name: str(a.name) }) : t("加载集成动作") }),
+  // 接入 MCP（server/engine/mcp-build-tools.ts）
+  save_mcp: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.name) ? t("保存 MCP 连接「{name}」", { name: str(a.name) }) : t("保存 MCP 连接") }),
+  list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
+  enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
   // 搭建模式（server/engine/build-modes.ts）
   start_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("进入搭建模式") }),
   end_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("结束搭建") }),

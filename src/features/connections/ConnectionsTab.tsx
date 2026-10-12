@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
+import { openKumiBuild } from "@/features/home/openKumi";
 import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
 import { del } from "@/api";
@@ -111,11 +112,25 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   };
 
   const target = deleting ?? shown.current;
+  // MCP：主按钮「接入 MCP」让 Kumi 一步步接（找地址 → 建连接 → 授权 → 选工具）；手动填表退为次要
   const add = owner ? (
-    <Button onClick={() => openDrawer(null, "config")}>
-      <Plus />
-      {kind === "mcp" ? t("添加 MCP 服务") : t("添加工具")}
-    </Button>
+    kind === "mcp" ? (
+      <>
+        <Button variant="secondary" onClick={() => openDrawer(null, "config")}>
+          <Plus />
+          {t("手动添加")}
+        </Button>
+        <Button onClick={() => openKumiBuild("mcp")} data-mcp-connect>
+          <Sparkles />
+          {t("接入 MCP")}
+        </Button>
+      </>
+    ) : (
+      <Button onClick={() => openDrawer(null, "config")}>
+        <Plus />
+        {t("添加工具")}
+      </Button>
+    )
   ) : null;
 
   return (

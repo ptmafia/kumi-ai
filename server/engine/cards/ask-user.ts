@@ -345,8 +345,8 @@ export async function askHuman(tc: ToolContext, aid: string, toolCallId: string,
     });
     // 等回答的提醒处理过了（回答、跳过、超时）：标已读（走查 11 G7）
     // 结果写进提醒（走查 12 G7）：铃铛里改成「已回答 / 已跳过 / 已过期」
-    const settled = outcome.kind === "answered" ? "answered" : outcome.kind === "skipped" ? "skipped" : "expired";
-    await import("../../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "question_pending", ref: aid, outcome: settled }));
+    const noticeOutcome = outcome.kind === "answered" ? "answered" : outcome.kind === "skipped" ? "skipped" : "expired";
+    await import("../../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "question_pending", ref: aid, outcome: noticeOutcome }));
     if (outcome.kind === "timeout" || outcome.kind === "cancelled") {
       // 超时不是拒绝：落 expired，模型按假设继续
       const changed = await repo(Actions).update({ id: aid, status: "awaiting_input" }, { status: "expired", updatedAt: now() });

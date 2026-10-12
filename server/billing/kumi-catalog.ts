@@ -93,8 +93,14 @@ function piModel(u: Upstream, upstreamModel: string): Model<Api> | undefined {
     for (const p of builtinProviders()) if (wanted.has(p.id)) for (const m of p.getModels()) piModels.set(`${p.id}/${m.id}`, m as Model<Api>);
   }
   const pid = PI_PROVIDER[u];
-  return pid ? piModels.get(`${pid}/${upstreamModel}`) : undefined;
+  if (!pid) return undefined;
+  return piModels.get(`${pid}/${upstreamModel}`) ?? piModels.get(`${pid}/${PI_MODEL_ALIAS[`${pid}/${upstreamModel}`] ?? ""}`);
 }
+/**
+ * pi-ai 目录改过名、但上游 API 仍接受旧名的模型：请求照旧发旧名，compat / 推理字段从目录的新条目取。
+ * pi-ai 0.86 把 DeepSeek 目录里的 deepseek-v4-flash 换成了 deepseek-flash（同一个 V4.1 Flash，compat 与思考档位一致）。
+ */
+const PI_MODEL_ALIAS: Record<string, string> = { "deepseek/deepseek-v4-flash": "deepseek-flash" };
 
 /**
  * 托管模型 → pi-ai Model（查找与计价用的元数据）。id 是 Kumi 的模型 id（agent.model、runs.model、计量都用它），

@@ -33,6 +33,37 @@ import {
   type Result,
 } from "@earendil-works/pi-agent-core";
 
+/** pi-agent-core 0.99 起 FileSystem 必须提供的逐行读取器（类型没有从包入口导出，按接口推出来） */
+export type TextLineReader = Extract<Awaited<ReturnType<FileSystem["openTextLineReader"]>>, { ok: true }>["value"];
+
+/**
+ * 从一段已读出的文本按行读取（与 pi 的 NodeTextLineReader 同一语义：按 \n 切分、不去 \r，
+ * 最后一行没有换行符时 terminated=false，JSONL 读取方据此丢弃写了一半的记录）。
+ */
+export function textLineReaderFromText(text: string, path?: string): TextLineReader {
+  let pos = 0;
+  let closed = false;
+  return {
+    async readLine(context: Context) {
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "操作已中止", path));
+      if (closed) return err(new FileError("invalid", "Text line reader is closed", path));
+      if (pos >= text.length) return ok(undefined);
+      const nl = text.indexOf("\n", pos);
+      if (nl === -1) {
+        const line = text.slice(pos);
+        pos = text.length;
+        return ok({ text: line, terminated: false });
+      }
+      const line = text.slice(pos, nl);
+      pos = nl + 1;
+      return ok({ text: line, terminated: true });
+    },
+    async close() {
+      closed = true;
+    },
+  };
+}
+
 /** 把 Node 的 errno 异常映射成 Core 定义的 FileErrorCode。 */
 function toFileError(e: unknown, path: string): FileError {
   const cause = e instanceof Error ? e : undefined;
@@ -242,6 +273,17 @@ export function createLocalFileSystem(root: string): FileSystem {
       try {
         const text = await fsp.readFile(resolved.value, "utf8");
         return ok(text);
+      } catch (e) {
+        return err(toFileError(e, resolved.value));
+      }
+    },
+
+    async openTextLineReader(path, context) {
+      const resolved = await resolveGuarded(path, context);
+      if (!resolved.ok) return resolved;
+      try {
+        const text = await fsp.readFile(resolved.value, "utf8");
+        return ok(textLineReaderFromText(text, resolved.value));
       } catch (e) {
         return err(toFileError(e, resolved.value));
       }

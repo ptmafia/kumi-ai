@@ -17,6 +17,7 @@ import { kumiModel, kumiStream, platformModelKeys } from "./billing/kumi-catalog
 import { rejectsSamplingParams, withSamplingGuard } from "./engine/sampling";
 import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
 import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { normalizeContext, type Context as LlmContext } from "@earendil-works/pi-ai";
 import type {
   Model,
   SimpleStreamOptions,
@@ -368,17 +369,23 @@ const openrouterHeaders = {
  * 时的下一步清理才不会连带删掉它们。这里只保留 streamFor（旧运行时自己的用法），
  * 从新位置 import 复用同一份自愈实现。
  */
-export const streamFor = (provider: Resource) =>
+export const streamFor = (provider: Resource) => {
   // 计费 B1：Kumi 模型按模型找上游、现取平台 Key（调用方传的 apiKey 不用），出站固定 llmFetch
-  provider.data.protocol === "kumi"
-    ? kumiStream("streamSimple")
-    : provider.data.protocol === "builtin"
-    ? builtinStreamSimple(provider.data.builtinProvider)
-    : withSamplingGuard(
-        withMandatoryReasoningRetry(
-          provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
-        ),
-      );
+  const inner =
+    provider.data.protocol === "kumi"
+      ? kumiStream("streamSimple")
+      : provider.data.protocol === "builtin"
+      ? builtinStreamSimple(provider.data.builtinProvider)
+      : withSamplingGuard(
+          withMandatoryReasoningRetry(
+            provider.data.protocol === "anthropic" ? anthropicStream : openaiStream,
+          ),
+        );
+  // pi-ai 0.86 起各 API 的 stream 只认规范化后的上下文（系统提示词与工具放在开头的 system 消息里），
+  // 直接传 { systemPrompt, tools } 会被忽略。这里的调用方（标题、起草、评判、记忆整理、连接测试）不经 Models，
+  // 自己先规范化一次；已经规范化过的上下文再规范化一次结果不变。
+  return ((model: any, context: LlmContext, options?: any) => inner(model, normalizeContext(context) as any, options)) as typeof inner;
+};
 /**
  * Per-request options derived from the provider and agent configuration.
  * Uses pi-ai's provider-neutral `reasoning` level so one agent setting works

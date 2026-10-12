@@ -85,6 +85,9 @@ test("能力表没覆盖的上游回温度 400：去掉重试一次成功；被�
   seen.length = 0;
   const before = await countRows("usage_events", {});
   const model = kumiModel("deepseek-flash", 256)!;
+  // pi-ai 目录把 deepseek-v4-flash 改名成 deepseek-flash：compat（DeepSeek 推理字段回放）仍要从目录取到
+  assert.equal((model as any).compat?.thinkingFormat, "deepseek");
+  assert.equal((model as any).compat?.requiresReasoningContentOnAssistantMessages, true);
   const r = await meter.meteredStream(kumi, meta)(model, context as any, { temperature: 0.3, apiKey: "ignored" } as any).result();
   assert.equal(r.stopReason, "stop", r.errorMessage);
   assert.equal(seen.length, 2, "第一次带温度被拒，第二次去掉");

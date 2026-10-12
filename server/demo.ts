@@ -1,7 +1,7 @@
 import { detectTextLocale, type Locale } from "../shared/i18n/index.ts";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { getCurrentTools, type AssistantMessage } from "@earendil-works/pi-ai";
 import { randomUUID } from "node:crypto";
 
 type Lang = Locale;
@@ -64,7 +64,7 @@ export function demoStream(skillName?: string, metricsTool?: string): StreamFn {
         if (
           skillName &&
           !used("load_skill") &&
-          context.tools?.some((x) => x.name === "load_skill")
+          getCurrentTools(context.messages).some((x) => x.name === "load_skill")
         )
           call = {
             type: "toolCall",

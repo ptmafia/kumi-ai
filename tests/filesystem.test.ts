@@ -45,6 +45,26 @@ test("readTextLines 支持 maxLines，用于大文件只读头部", async () => 
   assert.deepEqual(r.value, ["1", "2"]);
 });
 
+test("openTextLineReader 逐行读、标出最后一行有没有换行（pi 0.99 的 JSONL 存储靠它丢弃写了一半的记录）", async () => {
+  await fs.writeFile("torn.jsonl", '{"a":1}\n{"a":2}\n{"a":', BACKGROUND_CONTEXT);
+  const opened = await fs.openTextLineReader("torn.jsonl", BACKGROUND_CONTEXT);
+  assert.ok(opened.ok, "打开应成功");
+  const lines = [];
+  for (;;) {
+    const r = await opened.value.readLine(BACKGROUND_CONTEXT);
+    assert.ok(r.ok);
+    if (!r.value) break;
+    lines.push(r.value);
+  }
+  await opened.value.close(BACKGROUND_CONTEXT);
+  assert.deepEqual(lines, [
+    { text: '{"a":1}', terminated: true },
+    { text: '{"a":2}', terminated: true },
+    { text: '{"a":', terminated: false },
+  ]);
+  assert.equal((await fs.openTextLineReader("../escape.txt", BACKGROUND_CONTEXT)).ok, false, "路径穿越同样被拒绝");
+});
+
 test("renameFile 原子替换目标（fork 快照依赖这个语义）", async () => {
   await fs.writeFile("src.txt", "new", BACKGROUND_CONTEXT);
   await fs.writeFile("dst.txt", "old", BACKGROUND_CONTEXT);

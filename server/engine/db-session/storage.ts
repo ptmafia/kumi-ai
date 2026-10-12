@@ -5,7 +5,7 @@
 // 换成"插入一行"。打开会话时按 seq 顺序回放。
 //
 // 内存态直接用 Core 的 InMemoryStorageState（JsonlStorage / MemoryStorage 共用的那份实现）。它没有出现在包的
-// exports 里，只能按文件路径从 node_modules 引入——版本锁定在 0.85.1，升级 Core 时这里是第一个要看的地方。
+// exports 里，只能按文件路径从 node_modules 引入——版本锁定在 0.99.2（1.0 起 Core 不再有这个文件），升级 Core 时这里是第一个要看的地方。
 // 换来的好处是查询语义（scanBranch / readList / 统计）与 JSONL 存储逐位相同，一致性套件即是判定。
 //
 // 写穿顺序与 JsonlStorage 相同：prepareCommit（分配 seq + 校验）→ 落库 → applyValidated。落库失败内存不变。

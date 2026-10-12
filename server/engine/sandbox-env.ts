@@ -22,6 +22,7 @@ import {
   type ShellExecResult,
 } from "@earendil-works/pi-agent-core";
 import { readLimited, safeFetch } from "../network";
+import { textLineReaderFromText, type TextLineReader } from "./filesystem";
 
 /** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
 export const SANDBOX_EXEC_DEFAULT_TIMEOUT_MS = Math.max(60_000, Number(process.env.SANDBOX_EXEC_DEFAULT_TIMEOUT_MS) || 600_000);
@@ -127,6 +128,11 @@ export class SandboxExecutionEnv implements ExecutionEnv {
   }
   readTextFile(path: string, context: Context) {
     return this.fs<string>("read", path, {}, context, String);
+  }
+  /** 逐行读取（pi 0.99 起的接口要求）：沙箱里不放会话 JSONL，读整个文件后按行交付即可 */
+  async openTextLineReader(path: string, context: Context): Promise<Result<TextLineReader, FileError>> {
+    const r = await this.readTextFile(path, context);
+    return r.ok ? ok(textLineReaderFromText(r.value, path)) : err(r.error);
   }
   readTextLines(path: string, options: { maxLines?: number } | undefined, context: Context) {
     return this.fs<string[]>("readLines", path, { maxLines: options?.maxLines }, context, (v) => (Array.isArray(v) ? v.map(String) : []));

@@ -402,7 +402,7 @@ Pi Core 负责模型与工具循环；Kumi 补上了工作空间、身份、角�
 
 ## 10. 版本与参考
 
-Pi Agent Core 与 Pi AI 固定为 `0.85.1`，评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。升级 SDK 前请运行协议和工具回归测试。
+Pi Agent Core 与 Pi AI 固定为 `0.99.2`（1.0 起 pi-agent-core 删除了 AgentHarness，迁移评估见 docs/research/2026-10-12-pi-1.1-upgrade.md），评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。升级 SDK 前请运行协议和工具回归测试。
 
 搜索的拼音匹配用 `pinyin-pro`（MIT，固定 `3.29.4`）：只在第一次输入英文字母时按需加载，打成单独的分包，不进首屏。匹配规则见 [docs/API.md](docs/API.md)「搜索与匹配」，列表与选择器的规范见 [docs/ui-lists.md](docs/ui-lists.md)。
 

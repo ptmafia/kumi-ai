@@ -218,7 +218,7 @@ test("迁移：示例 Agent 的会话先改归 Kumi 再删行，会话与消息�
   const s = await app.request("/sessions", "POST", { agentId: ex.body.id, kind: "debug" });
   assert.equal(s.status, 201, s.text);
   const r1 = await migrateWorkspaceToKumi(ws);
-  assert.deepEqual(r1, { kumiId, removed: 1 });
+  assert.deepEqual(r1, { kumiId, removed: 1, builders: 0 });
   const moved = await repo(Sessions).findOneByOrFail({ id: s.body.id });
   assert.equal(moved.agentId, kumiId, "会话改归 Kumi");
   const asset = await repo(Assets).findOneByOrFail({ id: s.body.id });
@@ -226,7 +226,7 @@ test("迁移：示例 Agent 的会话先改归 Kumi 再删行，会话与消息�
   assert.equal((await app.request(`/sessions/${s.body.id}`)).status, 200, "会话还能打开");
   assert.equal(await repo(Assets).countBy({ id: ex.body.id }), 0, "示例 Agent 删掉了");
   assert.ok(await repo(Assets).countBy({ id: skill.id }), "示例技能保留");
-  assert.deepEqual(await migrateWorkspaceToKumi(ws), { kumiId, removed: 0 }, "幂等");
+  assert.deepEqual(await migrateWorkspaceToKumi(ws), { kumiId, removed: 0, builders: 0 }, "幂等");
   // 名字一样但没引用示例技能的（用户自己建的）不删
   const mine = await app.request("/resources", "POST", { kind: "agent", name: "落地页诊断助手", data: { prompt: "我自己的" } });
   assert.equal((await migrateWorkspaceToKumi(ws)).removed, 0);

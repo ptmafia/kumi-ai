@@ -208,7 +208,8 @@ test("旧运行时造几种典型老会话", async () => {
   assert.ok(before.card.detail.messages.some((m: any) => m.data?.details?.kind === "card"), "有卡片");
   assert.ok(before.image.detail.messages.some((m: any) => Array.isArray(m.data?.content) && m.data.content.some((b: any) => b.type === "image")), "有图片");
   assert.equal(before.table.detail.messages.length, 2);
-  assert.equal(before.compact.detail.messages.length, 6);
+  assert.equal(before.compact.detail.messages.length, 10);
+  assert.deepEqual(before.compact.detail.messages.slice(6, 9).map((m: any) => m.role), ["assistant", "user", "toolResult"], "旧读法按时间：插话在工具结果前");
   assert.ok(before.note.detail.messages.some((m: any) => m.role === "custom" && m.content === "评审通过"));
 });
 
@@ -251,6 +252,11 @@ function writeCompactedJsonl(workspaceId: string, sessionId: string) {
   parent = "e_c1";
   msg("e_u3", user("压缩后的问题", t + 6));
   msg("e_a3", assistant("压缩后的回答", t + 7));
+  // 工具运行中用户插了一句（时间早于工具结果，路径上排在工具结果后面）：旧读法按时间显示在工具结果前面
+  msg("e_a4", { ...assistant("", t + 8), content: [{ type: "toolCall", id: "c_old", name: "lookup", arguments: {} }], stopReason: "toolUse" });
+  msg("e_t4", { role: "toolResult", toolCallId: "c_old", toolName: "lookup", content: [{ type: "text", text: "工具结果：42" }], isError: false, timestamp: t + 10 });
+  msg("e_u4", user("工具跑着时插的一句", t + 9));
+  msg("e_a5", assistant("收到插话", t + 11));
   writeFileSync(join(dir, `${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
 }
 
@@ -337,6 +343,11 @@ test("迁移后继续对话：模型看得到之前的历史，运行正常", as
   assert.match(compact, /用户在问转化率/, "看到摘要");
   assert.match(compact, /保留的问题[\s\S]*保留的回答[\s\S]*压缩后的问题/, "摘要之后是保留的尾巴和之后的对话");
   assert.doesNotMatch(compact, /最早的问题/, "压缩掉的不再发给模型");
+  // 给模型的顺序：工具结果紧跟它的调用，插话在后
+  const req = seen.filter((i) => i.lastUser.includes("[continue] 压缩") && !i.system.includes("起标题")).at(-1)!;
+  const roles = req.messages.map((m: any) => `${m.role}:${textOfMsg(m).slice(0, 6)}`);
+  const ti = roles.findIndex((r: string) => r.startsWith("tool:"));
+  assert.ok(ti > 0 && roles[ti - 1].startsWith("assistant") && roles[ti + 1] === "user:工具跑着时插", roles.join(" | "));
   // 会话详情：迁移前的消息原样在前，新的一问一答接在后面
   for (const k of ["plain", "table", "compact"]) {
     const msgs = (await app.request(`/sessions/${sessions[k]}`)).body.messages;

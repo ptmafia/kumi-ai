@@ -165,8 +165,9 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
     try {
       const entries = await session.findEntries({ order: "asc" } as never, CORE_CONTEXT);
       const byId = new Map(entries.map((e) => [e.id, e] as const));
+      // 与旧读法 branch.findEntries oldestFirst 同序（主分支路径）
       const main = await session.branch("main", CORE_CONTEXT);
-      const mainPath = ancestors(byId, main ? await main.getTipId(CORE_CONTEXT) : null);
+      const mainPath = main ? (await main.findEntries({ order: "oldestFirst" } as never, CORE_CONTEXT)).map((e) => e.id) : [];
       const onMain = new Set(mainPath);
       const covered = new Set(mainPath);
       mainItems = mainPath.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
@@ -175,7 +176,7 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
       for (const lane of [...new Set(laneRows.map((r) => r.lane).filter((l): l is string => !!l))]) {
         const branch = await session.branch(lane, CORE_CONTEXT);
         if (!branch) continue;
-        const path = ancestors(byId, await branch.getTipId(CORE_CONTEXT)).filter((id) => !onMain.has(id));
+        const path = (await branch.findEntries({ order: "oldestFirst" } as never, CORE_CONTEXT)).map((e) => e.id).filter((id) => !onMain.has(id));
         for (const id of path) covered.add(id);
         const items = path.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
         if (items.length) out.subLanes.push({ lane, items });
@@ -191,7 +192,7 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
             cut = i;
             break;
           }
-        const own = path.slice(cut + 1);
+        const own = path.slice(cut + 1).sort((a, b) => byId.get(a)!.seq - byId.get(b)!.seq);
         const items = own.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
         if (items.length) out.forks.push({ at: cut >= 0 ? path[cut] : null, items });
       }
@@ -203,8 +204,14 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
       await closeSessionStore(ctx, sessionId);
     }
   }
-  // 两边都有（切换期）：与 readSessionDetail 一样按时间稳定排序，messages 表在前
-  out.root = tableItems.length && mainItems.length ? [...tableItems, ...mainItems].sort((a, b) => a.at - b.at) : tableItems.length ? tableItems : mainItems;
+  // 顺序与旧读法（readSessionDetail）给人看的一致：有正文且没标 migratedAt 时，messages 表与正文合在一起按消息时间稳定排序
+  // （工具运行中用户插进来的话，时间早于工具结果，排在它前面）；摘要等不显示的条目跟着路径上的前一条走。
+  // 给模型的上下文：durable 把每个工具结果挪回它的调用后面（orderToolResults），与旧的按路径顺序相同。
+  if (row.storagePath && !row.migratedAt) {
+    let key = 0;
+    const keyed = [...tableItems.map((item) => ({ item, key: item.at })), ...mainItems.map((item) => ({ item, key: item.kind === "message" ? (key = item.at) : key }))];
+    out.root = keyed.sort((a, b) => a.key - b.key).map((x) => x.item);
+  } else out.root = tableItems.length ? tableItems : mainItems;
   out.source = sources.join("+") || "empty";
   return out;
 }

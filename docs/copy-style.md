@@ -170,6 +170,7 @@
 | 自带 API Key | 自带 API Key（行业通称 BYOK；用量表里一行「自带 API Key（不扣积分）」） | Your own API key | 独自の API キー |
 | 模型档位 | 经济 / 标准 / 高级 / 旗舰（参照 Copilot Studio basic / standard / premium） | Economy / Standard / Premium / Flagship | エコノミー / スタンダード / プレミアム / フラッグシップ |
 | 执行服务（分钟） | 执行服务（分钟）（沿用现有「执行服务」） | Execution service (minutes) | 実行サービス（分） |
+| 个性化 / 个人记忆 | 个性化（工作空间设置的分区，管自己的记忆；参照常见 AI 助手的「个性化 → 记忆」）；开关「参考已保存的记忆」「参考聊天记录」（不叫「历史记录」「长期记忆」）；列表「关于你」，条目的类别 角色 / 项目 / 偏好 / 常做的事 / 其他，来源写「来自「{对话名}」」「来自已删除的对话」「你修改过」；「清空全部记忆」；会话里的提示「已更新记忆（n 条）· 管理记忆」；数据与存储里工作空间的开关叫「个人记忆」，用量来源叫「记忆整理」。和 Agent 的「记忆」（团队配置）是两回事：说到用户自己的写「个人记忆」或「关于你」 | Personalization；Reference saved memories / Reference conversation history（不用 chat）；About you；Role / Project / Preference / Routine / Other；Clear all memories；Memory updated ({n})；Personal memory；用量 Memory updates | パーソナライズ；保存されたメモリを参照 / 会話履歴を参照；保存されたメモリ（「あなたについて」は主语规则不用）；役割 / プロジェクト / 好み / よくすること / その他；メモリをすべて消去；メモリを更新しました（{n} 件）；パーソナルメモリ；使用量 メモリの整理 |
 | 积分用完 | 本月积分已用完（提示条、通知；其他角色多一句「已通知所有者」） | You've used all credits for this month | 今月のクレジットを使い切りました |
 
 ## 5. 给模型看的文本（技能、助手提示词、工具说明）

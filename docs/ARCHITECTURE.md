@@ -167,6 +167,15 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 前端（`src/features/conversation/`）：输入框里 `@` 或「引用资产」打开资产选择（`ReferencePicker.tsx`，复用 `GET /assets` 的分页与搜索，只列能查看的；「最近使用」存在本机并按 `GET /assets?ids=` 校验）；发送时请求带 `references`（资产 id），首页经 outbox 随第一条输入带过去，「重试」重发同样的引用。历史消息从引用块解析出引用标签，看不到的显示为灰色；页头「本会话引用」读写引用范围（`ReferenceScope.tsx`）。引用工具的步骤名与展开后的摘要（`references.ts` 的 `referenceStepName` / `referenceStepSummary`，接在 `stepSummary.ts` 里）写读了哪一段、搜到了哪些。
 
+## 个人记忆（「关于你」与参考聊天记录）
+
+[设计](superpowers/specs/2026-10-12-personal-memory-design.md)。和记忆资产（团队配置，挂在 Agent 上）是两回事：个人记忆属于这个人，对他在这个工作空间里用的所有 Agent 生效，只有本人看得到（所有者也看不到内容），存在单独的两张表 `user_memories`（「关于你」）、`session_digests`（对话摘要与整理进度），所有读写按 `(workspaceId, userId = 本人)` 过滤（`server/memory/store.ts`）。开关：工作空间 `settings.personalMemory.enabled`（所有者，默认开）× 每人的 `memberships.memoryOn` / `chatRefOn`。
+
+- **后台整理**（`server/memory/consolidate.ts`）：顶层运行结束（`onRunFinished`，只看本人发起的 `kind = conversation` 会话）→ 定时任务 `memory`（键 = 会话 id，`server/engine/scheduler.ts`）在最后一条消息 + 30 分钟到点；处理时期间又聊了就推迟。只读主分支上 `upTo` 之后**用户与助手的文字**（不读工具结果）；模型取 Kumi 经济档或工作空间默认模型，积分用完跳过；一次调用产出摘要、关键词与记忆变更（add / update / retire，过 `shared/personal-memory.ts` 的规则，同类相似 ≥ 0.6 合并，新的为准、来源换成这次）。提交以 `session_digests.version` 为条件（多实例只有一个能提交），和记忆变更同一事务；改了记忆记 `noticeCount`。计量 `usage_events.source = memory`。失败按调度器退避（1 分钟，连续 3 次推迟 1 小时）。
+- **注入**（`server/memory/inject.ts`）：系统提示词回调（`server/engine/harness.ts`）在 `buildSystemPrompt` 之后独立追加「## 关于用户（个人记忆）」一节（约 600 tokens 上限，按类别与新近度裁剪，写明可能过时、以用户现在说的为准）；`before_run` 钩子在新会话第一条消息（或话题明显变了）时用 `ChatHistoryRetriever`（现在是关键词匹配摘要）取最相关的 3 段往期摘要，作为一条隐藏消息（`customType: "kumi.chat_history"`，`display: false`）附在用户消息后。只在本人自己的真实会话里：API Key、应用、评估、试用、自动规则的会话，以及别人发起的会话都不带。
+- **工具**：Agent 有记忆能力时，`remember` 默认写个人记忆（`scope: "agent"` 才写 Agent 记忆）、`forget_memory` 删 `um_` 开头的个人记忆、`search_memory` 一并检索（`server/engine/tools.ts` 的 `addPersonalMemoryTools`）。
+- **生命周期**：彻底删除会话时删摘要与整理任务（记忆保留，来源显示「已删除的对话」）；移出成员时删他在这里的个人记忆；删用户时外键级联。审计只记开关与清空的条数。
+
 ## 幂等、失败和恢复
 
 操作 ID 来自运行 ID、工具名称和规范化参数的摘要；同一次运行中的相同调用不会重复发出，已完成结果可复用。HTTP 工具将 ID 传为 X-Idempotency-Key，但远端仍需实现真正的幂等处理。MCP 无法统一保证外部系统幂等。
@@ -498,6 +507,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | asset_ontologies / onto_* | 本体：定义（草稿 / 已发布）与发布快照 `onto_versions`；对象 `onto_objects`（槽位 t / n / d / u）、关系 `onto_links`、场景扩展值 `onto_extensions`、对象历史、验证规则违反；ID 映射、同步、同意等 6 张表 P1 才用，见 [DATABASE.md](DATABASE.md) §5「本体的表」 |
 | billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims / billing_catalog | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键、平台管理员配置的价目版本；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
 | sessions / messages      | 会话及完整 Pi 消息结构                     |
+| user_memories / session_digests | 个人记忆「关于你」（一人一个工作空间一组，只给本人）与对话摘要、整理进度（一段对话一行）；memberships 上的 `memoryOn` / `chatRefOn` 是个人的两个开关，见「个人记忆」 |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |
 | asset_reviews / review_reviewers / review_responses | 评审单：来源会话与卡片快照、状态与截止时间、结论汇总、写回会话的时间；评审人；每人每项的意见 |

@@ -309,13 +309,25 @@ pg/mysql。
 | `credit_balances` | 每个工作空间一行余额（毫积分）：本周期起止、`monthly` / `included` / `purchased` / `overdraftLimit` / `usedThisPeriod`、已发的阈值通知 `notified`、暂停 `pausedAt` / `pausedReason`、乐观锁 `version` | 主键 `workspaceId` | — |
 | `credit_grants` | 每次发放一批积分（`kind`：period / purchase / trial / grant），`amount` / `remaining`、`expiresAt`、来源账单、原因、操作人 `by` | — | `idx_credit_grants_kind (workspaceId, kind, expiresAt)` |
 | `credit_ledger` | 余额的每一次变化（只追加）：`delta`、`bucket`（included / purchased）、`reason`、关联的发放 / 用量、`balanceAfter` | — | `idx_credit_ledger_at (workspaceId, at)` |
-| `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁（`userId`，记在谁名下见 ARCHITECTURE「计费 · 计量」）、来源（`source`：conversation / app / api / eval / builder / draft / title / sandbox / rule（自动规则）/ compare（变更前后对比）/ gap（整理没对上的叫法））与 `sourceRef`（应用引用 / API Key id / 评估任务 id / 会话 id / 一次起草）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens（`inputTokens` 是未命中缓存的输入）、分钟、成本（微美元，自带 Key 也算作参考）、毫积分（自带 Key 为 0） | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
+| `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁（`userId`，记在谁名下见 ARCHITECTURE「计费 · 计量」）、来源（`source`：conversation / app / api / eval / builder / draft / title / sandbox / rule（自动规则）/ compare（变更前后对比）/ gap（整理没对上的叫法）/ memory（个人记忆的后台整理））与 `sourceRef`（应用引用 / API Key id / 评估任务 id / 会话 id / 一次起草）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens（`inputTokens` 是未命中缓存的输入）、分钟、成本（微美元，自带 Key 也算作参考）、毫积分（自带 Key 为 0） | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
 | `model_prices` | 计费用的模型目录价（全局表，微美元 / 百万 tokens，带生效时间）：启动时从 `shared/billing/models.ts` 同步，目录 id 与上游模型名各一行，单价变了插新行、不改旧行；用量按发生时的生效价算 | `uq_model_prices_effective (model, effectiveFrom)`（全局，例外） | — |
 | `billing_invoices` | Kumi 侧的每一笔应收（Stripe 账单的镜像 + 线下付款通知书）：编号 `number`（`KM-<yyMM>-<4 位>`）、种类、渠道、状态、金额、明细 `lines`、到账后生效的内容 `applies`、线下识别码 `reference`、到期 / 到账时间、渠道 id、托管页 `hostedUrl`（`TEXT`）、发票登记 `taxInvoice` | `uq_billing_invoices_number (number)`（全局，例外） | `idx_billing_invoices_created (workspaceId, createdAt)`；全局（例外）：`idx_billing_invoices_due (status, dueAt)`、`idx_billing_invoices_channel_ref (channelRef)` |
 | `trial_claims` | 试用一次的判定键（`email:…`、`domain:…`、`card:…`），插入撞主键 = 已经试用过 | 主键 `key`（`VARCHAR(255)`，utf8mb4 约 1 KB，在 3,072 字节内） | — |
 | `billing_catalog` | 价目表（全局）：平台管理员建的套餐 / 积分包版本（`kind` plan / pack、`key` 套餐 id / 积分包 id、`version`、`status` draft / active / retired、版本数据 `data`），覆盖代码默认目录；每个键同一时间只有一个上架版本（上架时条件更新把旧的改成 retired） | `uq_billing_catalog_version (kind, key, version)`（全局，例外） | `idx_billing_catalog_status (kind, status)` |
 | `runs`（加列） | `cacheReadTokens` / `cacheWriteTokens`：这次运行（不含子运行，子运行在自己那一行）缓存命中 / 缓存写入的输入 tokens，`inputTokens` 不含这两项；`credits`：这次运行扣的毫积分（自带 Key、演示模型为 0）。三列等于这次运行 `usage_events` 之和，运行收尾时写；默认 0，旧运行不回填 | — | — |
 | `users`（加列） | `emailVerifiedAt`（毫秒，可空）：`PLATFORM_ADMIN_EMAILS` 只认已验证邮箱的账号 | — | — |
+
+### 个人记忆的表（迁移 `1758000056000-PersonalMemory`）
+
+[设计](superpowers/specs/2026-10-12-personal-memory-design.md) §3。两张新表的 `userId` 外键到 `users(id)`（删用户级联），mysql 上与 `users.id` 同为 `VARCHAR(255)`；时间是毫秒 BIGINT（sqlite `INTEGER`）。
+
+| 表 | 用途 | 主键 | 普通索引 |
+|---|---|---|---|
+| `user_memories` | 「关于你」：一句话的 `content`（≤ 300 字）、`category`（role / project / preference / routine / other）、来源会话 `sourceSessionId`（对话删了保留）、`origin`（auto / agent / user）、`confidence`（0–100）、`createdAt` / `confirmedAt` / `updatedAt`；每人每个工作空间最多 200 条 | `id` | `idx_user_memories_owner (workspaceId, userId, confirmedAt)` |
+| `session_digests` | 对话摘要与整理进度，一段对话一行：`summary`、`keywords`、整理到的消息时间 `upTo`、条件更新的 `version`、「已更新记忆」提示 `noticeCount` / `noticeAt`；删会话时由清理钩子删 | `sessionId` | `idx_session_digests_owner (workspaceId, userId, updatedAt)` |
+| `memberships`（加列） | `memoryOn` / `chatRefOn`（INT，默认 1）：个性化里的两个开关 | — | — |
+
+多实例只处理一次：`UPDATE session_digests SET version = version + 1, … WHERE sessionId = ? AND version = ?`，影响 0 行就放弃（三种数据库都按「改了的行数」判断；version 每次都变，不受 mysql「值没变不算 affected」的影响）。
 
 ### 其他差异
 

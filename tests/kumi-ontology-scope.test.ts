@@ -88,7 +88,7 @@ const sourcesOf = async (runId: string) => {
 };
 
 test("公共本体 + 一个场景：照旧放完整摘要，没有目录；问数后出处写本体名与版本", async () => {
-  let seen: ScriptInput | null = null;
+  let seen = null as ScriptInput | null;
   let step = 0;
   model.setScript("kumi-scope", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -122,7 +122,7 @@ test("40 个本体：系统提示词只放目录（≤ 40 行），触发词命�
   // 40 个本体：公共本体 + 大促复盘 + 双 11 投放 + 37 个
   d11Id = await publishScenario("双 11 投放", "d11", ["双11", "双十一"], "双 11 期间各渠道投放的复盘口径。");
   for (let n = 1; n <= 37; n++) await publishScenario(`渠道场景 ${String(n).padStart(2, "0")}`, `ch${String(n).padStart(2, "0")}`, [`渠道${n}号`], `第 ${n} 个渠道的投放分析，看花费与转化。`);
-  let seen: ScriptInput | null = null;
+  let seen = null as ScriptInput | null;
   model.setScript("kumi-scope", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     seen ??= i;
@@ -228,7 +228,7 @@ test("两套场景都在用、取数没写 ontology：工具错误「请指明�
 });
 
 test("多个场景都命中触发词：隐藏提示要先 ask_user 让用户选；describe_ontology(query) 找本体", async () => {
-  let seen: ScriptInput | null = null;
+  let seen = null as ScriptInput | null;
   const results: string[] = [];
   let step = 0;
   model.setScript("kumi-scope", (i) => {

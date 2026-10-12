@@ -188,7 +188,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 演示模式：只在工作空间还没有模型连接时提示（有连接时 Kumi 每次运行用工作空间默认模型）
   const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider, agentId: main?.id ?? "" }) : null;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
+    // data-home-agent：新会话建在谁名下（Kumi，或批 2 前构建助手入口带来的构建助手），走查用
+    <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
       {/* 标志（40px + mb-4）加在问候语上方，顶部留白减去同样的 56px，输入框位置不变——窄屏 @ 选择列表向上弹出时不钻到顶栏下面 */}
       <div className="mt-[calc(18vh_-_56px)] flex w-full max-w-[640px] flex-col gap-4">
         <div className="flex flex-col items-center text-center">

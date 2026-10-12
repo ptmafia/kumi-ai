@@ -99,7 +99,6 @@ const dict: Record<string, string> = {
   "开始会话": "Start a conversation",
   "编辑": "Edit",
   "查看配置": "View configuration",
-  "新建 Agent": "New agent",
   "搜索 Agent": "Search agents",
   "全部 {n}": "All {n}",
   "还没有 Agent": "No agents yet",

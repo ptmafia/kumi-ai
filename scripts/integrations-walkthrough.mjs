@@ -169,7 +169,9 @@ try {
     await page.getByRole("button", { name: "用集成构建助手新建" }).first().click();
     // 不先建空会话（走查 K-17）：回首页选中助手，开场问题在输入框下面
     await page.waitForURL(/#\/\?agent=/, { timeout: 15000 });
-    await page.getByRole("button", { name: "选择 Agent" }).filter({ hasText: "集成构建助手" }).waitFor({ timeout: 15000 });
+    // 首页没有 Agent 选择了（单一主助手 S1-3）：构建助手入口带来的会话仍建在构建助手名下（批 2 并入 Kumi 的搭建模式前）
+    const routed = new URL(page.url()).hash.split("agent=")[1]?.split("&")[0];
+    await page.locator(`[data-home-agent="${routed}"]`).waitFor({ timeout: 15000 });
   });
 
   // ---- 模拟 AI 的 save_integration：经接口建三个集成

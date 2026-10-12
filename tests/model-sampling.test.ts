@@ -215,11 +215,17 @@ test("能力表外的模型：上游回 400 后去掉温度自动重试，运行
   const a = await agent(p.id, "acme-strict-model", { temperature: 0.3 });
   const run = await ask(a.id, "积分兑换率是多少-B");
   assert.equal(run.status, "completed", run.error ?? "");
+  // 第一次带温度的请求回 400、去掉温度重试成功；之后（会话标题与运行共用同一个模型的能力记录）都不再带温度。
+  // 会话标题请求（运行外，经工作空间 Models 的同一套采样守卫）可能先到上游，先学会的是它
+  const all = reqs.filter((r) => r.body.model === "acme-strict-model");
+  // 两个请求可能同时带着温度出发（各自回 400、各自去掉重试）；学会之后的请求都不带
+  const shape = JSON.stringify(all.map((r) => [r.status, r.body.temperature]));
+  assert.equal(all[0].status, 400, shape);
+  assert.ok(all.filter((r) => r.status === 400).every((r) => typeof r.body.temperature === "number"), shape);
+  const firstOk = all.findIndex((r) => r.status === 200);
+  assert.ok(firstOk > 0 && all.slice(firstOk).every((r) => r.status === 200 && !("temperature" in r.body)), shape);
   const rs = runReqs("acme-strict-model", "积分兑换率是多少-B");
-  assert.equal(rs[0].status, 400);
-  assert.equal(rs[0].body.temperature, 0.3);
-  assert.equal(rs[1].status, 200);
-  assert.equal("temperature" in rs[1].body, false);
+  assert.ok(rs.some((r) => r.status === 200 && !("temperature" in r.body)), "运行的请求成功且不带温度");
   const run2 = await ask(a.id, "积分兑换率是多少-C");
   assert.equal(run2.status, "completed", run2.error ?? "");
   for (const r of runReqs("acme-strict-model", "积分兑换率是多少-C")) assert.equal(r.status, 200);

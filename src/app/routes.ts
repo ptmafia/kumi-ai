@@ -23,8 +23,8 @@ export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
-/** 本体页打开就做的事（?open=）：bind 打开「绑定到 Agent」选择框，publish 打开发布，pending 滚到「待处理」 */
-export const ONTOLOGY_OPEN = ["bind", "publish", "pending"] as const;
+/** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
+export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
 
 export type Route =
@@ -53,7 +53,7 @@ export type Route =
   | { name: "evalSet"; setId: string }
   /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
   | { name: "ontology" }
-  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（构建助手收尾给的链接）：绑定到 Agent / 发布 / 看待处理 */ open?: OntologyOpen }
+  | { name: "ontologyCore"; tab?: OntologyTab; /** 对象页签：选中的类型与打开的对象；segment：只看这个分群（P1 N1） */ type?: string; oid?: string; segment?: string; /** 打开本体设置（值是要定位的设置项，空 = 只打开） */ settings?: string; /** 概览：打开「自动规则」抽屉并定位到这条规则（通知点开；P1 N5，抽屉由 N7 处理） */ rules?: string; /** 打开「用营销起步模板开始」（从集成抽屉回来时） */ start?: true; /** 打开就做的事（搭本体收尾给的链接）：发布 / 看待处理 */ open?: OntologyOpen }
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }

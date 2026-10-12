@@ -52,6 +52,8 @@ const cases: [string, Route][] = [
   ["#/l/tok_abc", { name: "link", token: "tok_abc" }],
   ["#/l", { name: "home" }],
   ["#/s/tok_xyz", { name: "publicLink", token: "tok_xyz" }],
+  ["#/verify-email/ev_abc.secret-1", { name: "verifyEmail", token: "ev_abc.secret-1" }],
+  ["#/verify-email", { name: "home" }],
   ["#/s", { name: "home" }],
 ];
 

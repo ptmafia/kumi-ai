@@ -68,7 +68,7 @@ A-1 之后剩下的是上面第 4 条的最后一种：用户发下一条消息�
 工具的 `X-Idempotency-Key`、技能脚本的 `executionId`）也不同，远端去不了重。
 
 - **中断记录落库**：新表 `interrupted_effects`（迁移
-  `server/db/migrations/1758000002000-InterruptedEffects.ts`，三方言）。
+  `server/db/migrations/1758000002000-InterruptedEffects.ts`，两种方言）。
   `settleStaleOperation` 在 **`lane.abort` 之前**用单独的 `tx()` 为每个执行中被打断的调用写一行
   （工具名、参数的稳定哈希 `argsHashOf`、陈旧 runId、toolCallId）。明确幂等的内置
   工具不记；`tool_*` / `mcp_*` 收尾时不知道配置与 annotations，一律记下，由调用时判断
@@ -278,7 +278,7 @@ token 等常见格式，且不截断。两者都不是万能防护：不在应�
   遮得面目全非。
 - 缓存：按工作区缓存，显式失效（`addResource` / `updateResource`、沙箱密钥写入、
   `oauth.ts` 的 `patchAuth`，失效后在事务上下文之外后台重载；在事务体里失效时重载推迟到
-  事务落定之后（`data-source.ts` 的 `afterTx`），pg/mysql 不会读到提交前的旧值）+ 60 秒 TTL 兜底（多实例
+  事务落定之后（`data-source.ts` 的 `afterTx`），pg 不会读到提交前的旧值）+ 60 秒 TTL 兜底（多实例
   部署时别的进程改了密钥收不到通知）。重载时不在新清单里的旧值（轮换掉的 OAuth token、
   删掉的资源的密钥）再保留 10 分钟。资源删除本身不触发重载——多遮不会漏遮。事件回调是
   同步的，拿到的是"活"函数，每次调用都读缓存里的最新条目。

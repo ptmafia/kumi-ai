@@ -1,11 +1,11 @@
 # 数据库
 
 持久层基于 TypeORM，实体一律用 `EntitySchema` 纯对象声明（仓库禁止装饰器：`tsconfig.json`
-未开 `experimentalDecorators` / `emitDecoratorMetadata`，esbuild 也不支持后者）。支持三种方言：
-sqlite（默认）、PostgreSQL、MySQL。相关代码在 `server/db/`：`config.ts`（方言判定）、
+未开 `experimentalDecorators` / `emitDecoratorMetadata`，esbuild 也不支持后者）。支持两种方言：
+sqlite（默认）、PostgreSQL。MySQL 支持已于 2026-10-12 移除。相关代码在 `server/db/`：`config.ts`（方言判定）、
 `data-source.ts`（初始化、事务、锁）、`entities.ts`（实体定义）、`migrations/`（迁移）。
 
-## 1. 三种配置形态
+## 1. 配置形态
 
 方言的唯一判定来源是环境变量 `DATABASE_URL` 的协议（scheme），不引入 `DB_DIALECT` 或分离的
 host/port/user 变量：
@@ -15,21 +15,20 @@ host/port/user 变量：
 | 不设置 `DATABASE_URL` | sqlite | 默认行为，库文件在 `${DATA_DIR}/kumi.sqlite` |
 | `DATABASE_URL=file:./data/kumi.sqlite` | sqlite | 显式指定路径 |
 | `DATABASE_URL=postgres://user:password@host:5432/db`（或 `postgresql://`） | PostgreSQL | |
-| `DATABASE_URL=mysql://user:password@host:3306/db` | MySQL | |
 
-三选一，互斥。协议认不出会直接抛错退出（`server/db/config.ts` 的 `resolveDbConfig`），
-**不会**静默回退到 sqlite——生产环境如果协议写错，启动失败远比悄悄用错数据库更安全。
+二选一，互斥。协议认不出会直接抛错退出（`server/db/config.ts` 的 `resolveDbConfig`），
+**不会**静默回退到 sqlite——生产环境如果协议写错，启动失败远比悄悄用错数据库更安全。配成 `mysql://`（或 `mariadb://`）
+时启动报错「只支持 sqlite 与 postgres」。
 
-为什么用单变量而不是分离的 host/port/user 参数：分离变量配得出"声明 mysql 却填了 pg
-端口"这类自相矛盾的状态；单个 URL 的协议本身就是唯一真相来源，不存在这种组合。
+为什么用单变量而不是分离的 host/port/user 参数：分离变量配得出自相矛盾的状态；单个 URL 的协议
+本身就是唯一真相来源，不存在这种组合。
 
 本地开发默认零依赖：不配置 `DATABASE_URL` 时用 sqlite（`better-sqlite3`），不需要额外启动
 任何数据库服务。
 
-连接池（pg / mysql）：`DB_POOL_MAX`（默认 10）、`DB_CONNECT_TIMEOUT_MS`（默认 10 秒）、
+连接池（pg）：`DB_POOL_MAX`（默认 10）、`DB_CONNECT_TIMEOUT_MS`（默认 10 秒）、
 `DB_STATEMENT_TIMEOUT_MS`（pg 的语句超时，默认 60 秒；pg 另有 2 分钟的事务空闲超时）。
-postgres 的 TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解析连接串）；
-mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参数被丢弃，目前无法开启 TLS。
+postgres 的 TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，由 `pg` 解析连接串）。
 
 ### `DATA_DIR` 在所有方言下都必须是持久存储
 
@@ -47,7 +46,7 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 
 此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
 
-- 用 pg / mysql 时，`DATA_DIR` 同样必须挂在持久卷上（容器部署尤其注意：不能留在容器的可写层）。
+- 用 pg 时，`DATA_DIR` 同样必须挂在持久卷上（容器部署尤其注意：不能留在容器的可写层）。
 - 备份要**同时**覆盖数据库和整个 `DATA_DIR`（含 `.encryption-key`），并在同一个停机窗口里
   做，保证两边一致；恢复时两边一起恢复。
 
@@ -56,17 +55,17 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 启动时（`initDb()`，`server/db/data-source.ts`）自动执行 `source.runMigrations()`。
 多实例部署设 `MIGRATE_ON_START=false`，由发布流程单独执行 `npm run migrate`（生产镜像：
 `node dist/migrate.js`，持有跨实例锁、可重复执行）；这时实例发现有待执行的迁移会拒绝启动，见
-[DEPLOY.md](DEPLOY.md) 第 5 节。三种方言共用同一份迁移类列表（显式 `import` 而非 glob，因为生产构建用
+[DEPLOY.md](DEPLOY.md) 第 5 节。两种方言共用同一份迁移类列表（显式 `import` 而非 glob，因为生产构建用
 esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）。`synchronize` 在所有环境下都是
 `false`，不依赖它做表结构同步或重建。
 
 当前迁移：
 
-- `1758000000000-Baseline`：建立全部基线表结构，三方言通用。
+- `1758000000000-Baseline`：建立全部基线表结构，两种方言通用。
 - `1758000001000-MessageAuditSeq`：只在 sqlite 上执行，给存量库的 `messages` / `audit` 补
   自增 `seq` 主键（继承原 `rowid`），并补齐历史版本缺失的若干列（`actions.decidedBy` /
   `reason`、`sessions.storagePath` / `activeBranch` / `lastPreview` / `needsResume` /
-  `migratedAt`）。新建的库（含 pg / mysql）基线里已是新结构，这个迁移直接跳过。
+  `migratedAt`）。新建的库（含 pg）基线里已是新结构，这个迁移直接跳过。
 - `1758000002000-InterruptedEffects`：中断的外部效应记录（限制 A-2）。
 - `1758000003000-RunLanes`：`runs.lane / parentRunId / parentToolCallId`（子 Agent 走 lane）。
 - `1758000004000-RunCost`：`runs.cost`（按 pi-ai 目录价格累计的费用）。
@@ -93,7 +92,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000024000-AppCreation`：`asset_templates`（团队模板）、`app_builds`（应用制作中的记录）。
 - `1758000025000-AgentEval`：`asset_evalsets`（评估集）、`eval_runs`（评估任务）、`eval_results`（逐条结果，兼作队列）、`eval_policies`（Agent 的自动评估设置）。
 - 额外密钥请求头与 AWS SigV4（2026-10-08）没有改表：定义的 `secretHeaders`、`auth.aws` 在资产 config 里，值在原来的加密凭据信封里（`headers`、`aws` 两个字段），不需要迁移。
-- `1758000026000-Integrations`：`asset_integrations`（系统集成定义与工作空间凭据）、`integration_credentials`（每个人的凭据，一人一份）、`oauth_states.data`（PKCE verifier 与发起类型）。mysql 上这两张表的凭据列是 `MEDIUMTEXT`。
+- `1758000026000-Integrations`：`asset_integrations`（系统集成定义与工作空间凭据）、`integration_credentials`（每个人的凭据，一人一份）、`oauth_states.data`（PKCE verifier 与发起类型）。
 - `1758000028500-SessionKind`：`sessions.kind`（`conversation` / `debug` / `eval` / `app` / `api`，默认 `conversation`）与发起人
   `sessions.createdBy`。存量会话按旧规则回填（带 `appRef` → `app`；名称以三种语言的「调试 · 」开头 → `debug`；以「[评估]」开头 → `eval`），
   发起人取会话资产的所有者（应用会话是使用者）；只动 `createdBy` 为空的旧行，重复执行不会把新会话按名字改类型。
@@ -102,18 +101,18 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000028600-EvalRunsList`：索引 `idx_eval_runs_ws_created (workspaceId, createdAt)`（pg 上 `CONCURRENTLY`），评估任务列表不限定 Agent 时按时间倒序翻页。
 - `1758000028700-SessionApprovalMode`：`sessions.approvalMode`（`ask` / `sandbox` / `solo`，可空；空 = 跟随 Agent 的 Solo 与沙箱确认设置），会话的确认方式。只加列，存量会话为空、行为不变；列已存在时跳过。
 - `1758000031000-EvalUiStats`：交互界面的评估。`eval_results.uiStats`（可空小文本）：这次运行实际出的界面 `{ signals, cards, verified, degraded }`（卡片类型、提问、预览，带数字的卡片核对通过 / 降级的张数）。结果里展示「实际界面」，质量页按天算「卡片数字有出处的比例」时只读这一列、不读 `data`。旧行为空，不参与统计。只加列，加之前查存在，可重复执行。用例的 `expectedUi` 在 `asset_evalsets` 的用例 JSON 里，不改结构。
-- `1758000029000-InteractiveUi`：交互卡片 P0。`actions.kind`（`approval` 工具确认 / `question` 提问，默认 `approval`，旧行由默认值回填）、`actions.preview`（写操作的预览快照，含参数 schema，脱敏后存）、`actions.editedArgs`（修改后执行的参数；原参数仍在 `args`）、`actions.answer`（提问的回答）、`asset_messages.card`（存成资产的卡片：卡片与核对结果的 JSON），都是可空的大文本（mysql `LONGTEXT`）。新状态值 `awaiting_input` / `answered` / `skipped` 不改结构。只加列，加之前查存在，可重复执行。
-- `1758000029100-RunAgent`：会话里 @ 点名 Agent。`runs.agentId`（这次运行实际回答的 Agent；被点名时不是 `sessions.agentId`；mysql `VARCHAR(64)`，sqlite / pg `TEXT`，`NOT NULL DEFAULT ''`）与索引 `idx_runs_agent (workspaceId, agentId, createdAt)`。回填：顶层运行取 `sessions.agentId`，子运行（`call_agent`）逐行从 `snapshot` 的 `id` 取（分批），取不到的留 `''`。所有插入点（顶层运行、子运行）都写；按 Agent 的统计（近 7 天运行、评估的「运行记录」）按这一列算。不新增表：会话的主 Agent 仍是 `sessions.agentId`，「被点名」= `runs.agentId ≠ sessions.agentId`。加列、建索引前查存在，可重复执行。
+- `1758000029000-InteractiveUi`：交互卡片 P0。`actions.kind`（`approval` 工具确认 / `question` 提问，默认 `approval`，旧行由默认值回填）、`actions.preview`（写操作的预览快照，含参数 schema，脱敏后存）、`actions.editedArgs`（修改后执行的参数；原参数仍在 `args`）、`actions.answer`（提问的回答）、`asset_messages.card`（存成资产的卡片：卡片与核对结果的 JSON），都是可空的大文本。新状态值 `awaiting_input` / `answered` / `skipped` 不改结构。只加列，加之前查存在，可重复执行。
+- `1758000029100-RunAgent`：会话里 @ 点名 Agent。`runs.agentId`（这次运行实际回答的 Agent；被点名时不是 `sessions.agentId`；`TEXT`，`NOT NULL DEFAULT ''`）与索引 `idx_runs_agent (workspaceId, agentId, createdAt)`。回填：顶层运行取 `sessions.agentId`，子运行（`call_agent`）逐行从 `snapshot` 的 `id` 取（分批），取不到的留 `''`。所有插入点（顶层运行、子运行）都写；按 Agent 的统计（近 7 天运行、评估的「运行记录」）按这一列算。不新增表：会话的主 Agent 仍是 `sessions.agentId`，「被点名」= `runs.agentId ≠ sessions.agentId`。加列、建索引前查存在，可重复执行。
 - `1758000030000-Reviews`：评审单（交互卡片 P1.4）。`asset_reviews`（id = 资产 id；`sessionId`、`stepId`、`agentId`、`snapshot` 卡片快照（大文本）、`items`、`instructions`、`status` 默认 `open`、`dueAt`、`continueOnClose`、`closedAt`、`closedBy`、`summary`（大文本）、`deliveredAt`（结论写回会话的时间，写不进去时留空待补写）、`createdBy`、`createdAt`、`updatedAt`；索引 `(sessionId)`、`(status, dueAt)`）、`review_reviewers`（主键 `(reviewId, userId)`，`required`、`respondedAt`、`reviewerKind` 默认 `member`，`link` 预留给以后的外部评审人；索引 `(userId, reviewId)`）、`review_responses`（主键 `(reviewId, userId, itemId)`，`itemId` 空串是整体意见；`verdict`、`score`、`comment`、`updatedAt`）。`assets.kind` 新值 `review` 不改结构。建表前查存在，索引重复忽略，可重复执行。
-- `1758000032000-UiHost`：MCP Apps 宿主（交互卡片 §5.6、§5.7）。`session_ui_context`（主键 `sessionId + viewId`：界面经 `ui/update-model-context` 告诉 Agent 的最新状态，`viewKind` app / mcp、`source`（appRef 或 MCP 资源 id）、`label`、`content` ≤ 4 KB、`updatedAt`；一个会话最多 4 行）、`mcp_ui_resources`（主键 `workspaceId + sha`：外部 MCP 界面的 HTML（mysql `LONGTEXT`）与资源元数据 `meta`（csp / domain / prefersBorder），索引 `workspaceId + mcpId + uri`）。建表前查存在，可重复执行。
-- `1758000033000-RunStatus`：运行状态。新表 `session_reads`（每人每个会话的已读点：`userId`、`sessionId`、`workspaceId`、`readAt` 毫秒；主键 `(userId, sessionId)`，索引 `idx_session_reads_ws (workspaceId, userId)`）；`sessions.lastFinishedAt`（最近一次顶层运行结束的时间，可空；运行收尾释放会话时与 `run_finished` 同一事务写入，服务中断回收时也写）；`runs.reasoningMs`（模型推理累计毫秒，`INTEGER NOT NULL DEFAULT 0`，顶层与子运行收尾时写）。未读 = 有已读记录且 `lastFinishedAt > readAt`；不回填（没有已读记录不算未读）。已读点由 `POST /sessions/:id/read` 与开始运行（发起人）推进，只往后推；三种数据库都用「先查后插、撞主键改条件更新」。彻底删除会话（回收站清理、删除 Agent 连带、外部调用建会话失败回滚）时一起删。建表、加列前查存在，可重复执行；`down` 删两列与表。
+- `1758000032000-UiHost`：MCP Apps 宿主（交互卡片 §5.6、§5.7）。`session_ui_context`（主键 `sessionId + viewId`：界面经 `ui/update-model-context` 告诉 Agent 的最新状态，`viewKind` app / mcp、`source`（appRef 或 MCP 资源 id）、`label`、`content` ≤ 4 KB、`updatedAt`；一个会话最多 4 行）、`mcp_ui_resources`（主键 `workspaceId + sha`：外部 MCP 界面的 HTML与资源元数据 `meta`（csp / domain / prefersBorder），索引 `workspaceId + mcpId + uri`）。建表前查存在，可重复执行。
+- `1758000033000-RunStatus`：运行状态。新表 `session_reads`（每人每个会话的已读点：`userId`、`sessionId`、`workspaceId`、`readAt` 毫秒；主键 `(userId, sessionId)`，索引 `idx_session_reads_ws (workspaceId, userId)`）；`sessions.lastFinishedAt`（最近一次顶层运行结束的时间，可空；运行收尾释放会话时与 `run_finished` 同一事务写入，服务中断回收时也写）；`runs.reasoningMs`（模型推理累计毫秒，`INTEGER NOT NULL DEFAULT 0`，顶层与子运行收尾时写）。未读 = 有已读记录且 `lastFinishedAt > readAt`；不回填（没有已读记录不算未读）。已读点由 `POST /sessions/:id/read` 与开始运行（发起人）推进，只往后推；两种数据库都用「先查后插、撞主键改条件更新」。彻底删除会话（回收站清理、删除 Agent 连带、外部调用建会话失败回滚）时一起删。建表、加列前查存在，可重复执行；`down` 删两列与表。
 
 - `1758000034500-RunWait`：`runs.waitedMs`（`INTEGER NOT NULL DEFAULT 0`）——这次运行里等人确认 / 回答的累计毫秒，重叠的等待只算一次；`server/engine/human-wait.ts` 每次等待结束时写（子运行的等待同时记在顶层运行上）。前端「用时」= `finishedAt − createdAt − waitedMs`。不回填（旧运行按 0）。可重复执行；`down` 删列。
 - `1758000034600-RunLimitDefaults`：运行限制的新默认值（2026-10-09 用户裁定：200 轮、6 小时）。只改 `asset_agents.config`：`maxTurns` 恰好是旧默认值 12 的改成 200、`timeoutSeconds` 恰好是旧默认值 180 的改成 21600，两个字段各自判断；其他值是用户设的，不动（代价：特意填了 12 / 180 的也会被改）；坏 JSON 跳过；历史版本快照不改。可重复执行；`down` 不回退。
 - `1758000034700-RunGuard`：`runs.guard`（`TEXT NULL`）——运行保护的摘要 JSON（`repeats` / `reused` / `reminded` / `wrapUp` / `summarized`，`shared/types.ts` 的 `RunGuard`；`server/engine/loop-guard.ts` 收尾时写，顶层与子运行都写，什么都没发生时为空）。界面重新打开会话时据此补「已提醒收尾」等提示与「已达到上限 · 已给出总结」。不回填。可重复执行；`down` 删列。
-- Agent 头像（2026-10-09，[新建 Agent 设计](superpowers/specs/2026-10-09-agent-create-design.md) §5）**没有迁移**：`AgentConfig.avatar` 就在 `asset_agents.config` 里（三种库都是大文本列，mysql `LONGTEXT`），图片是浏览器裁好的 256px 与 64px 两份 data URL；版本快照 `asset_versions.snapshot` 同样是大文本，回滚恢复头像。bootstrap / `GET /resources` 的摘要去掉 256px 的 `data`、只带 64px 的 `thumb`。起草（`POST /agents/draft`）不落库，只写审计。
+- Agent 头像（2026-10-09，[新建 Agent 设计](superpowers/specs/2026-10-09-agent-create-design.md) §5）**没有迁移**：`AgentConfig.avatar` 就在 `asset_agents.config` 里（两种库都是大文本列），图片是浏览器裁好的 256px 与 64px 两份 data URL；版本快照 `asset_versions.snapshot` 同样是大文本，回滚恢复头像。bootstrap / `GET /resources` 的摘要去掉 256px 的 `data`、只带 64px 的 `thumb`。起草（`POST /agents/draft`）不落库，只写审计。
 
-- `1758000036000-AppTables`：应用的结构化数据表（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §3）。`asset_tables` 加 `name`（manifest 里的表名，`''` 是应用的键值存储；mysql `VARCHAR(64)`）、`schema`（当前生效的表结构 JSON，大文本、可空）、`schemaHash`；唯一索引从 `(workspaceId, appRef, userId)` 改为 `uq_asset_tables_name (workspaceId, appRef, name, userId)`。`table_rows` 加 `createdAt`（旧行取 `updatedAt`）、`createdBy`、`updatedBy`，与索引槽位 `t1..t4`（文本）、`n1..n4`（`DOUBLE` / `DOUBLE PRECISION` / `REAL`）、`u1`、`u2`（唯一），索引 `idx_table_rows_t1..n4 (tableId, 槽位)`、`idx_table_rows_created (tableId, createdAt)`、唯一 `uq_table_rows_u1/u2 (tableId, 槽位)`。文本槽位与 `key` 改成二进制排序：pg `COLLATE "C"`、mysql `utf8mb4_bin`（sqlite 本来就是 BINARY），三种数据库的比较与排序因此一致（区分大小写、按码点）——mysql 默认的 `utf8mb4_0900_ai_ci` 不区分大小写，主键 `A@x.com` 与 `a@x.com` 会撞。加列、建索引前查存在，可重复执行。
+- `1758000036000-AppTables`：应用的结构化数据表（[设计](superpowers/specs/2026-10-09-app-tables-design.md) §3）。`asset_tables` 加 `name`（manifest 里的表名，`''` 是应用的键值存储）、`schema`（当前生效的表结构 JSON，大文本、可空）、`schemaHash`；唯一索引从 `(workspaceId, appRef, userId)` 改为 `uq_asset_tables_name (workspaceId, appRef, name, userId)`。`table_rows` 加 `createdAt`（旧行取 `updatedAt`）、`createdBy`、`updatedBy`，与索引槽位 `t1..t4`（文本）、`n1..n4`（`DOUBLE` / `DOUBLE PRECISION` / `REAL`）、`u1`、`u2`（唯一），索引 `idx_table_rows_t1..n4 (tableId, 槽位)`、`idx_table_rows_created (tableId, createdAt)`、唯一 `uq_table_rows_u1/u2 (tableId, 槽位)`。文本槽位与 `key` 改成二进制排序：pg `COLLATE "C"`（sqlite 本来就是 BINARY），两种数据库的比较与排序因此一致（区分大小写、按码点）。加列、建索引前查存在，可重复执行。
 
 - `1758000039000-Ontology`：本体（[设计](superpowers/specs/2026-10-10-ontology-design.md) §1.7.1，[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md) §A.8），新建 13 张表，见 §5「本体的表」。P0 读写前 7 张，`onto_identities` / `onto_sync_states` / `onto_sync_runs` / `onto_quarantine` / `onto_consents` / `onto_suppressions` 先建好、P1 才用。建表前查存在，索引重复忽略，可重复执行；`down` 删掉 13 张表。
 - `1758000040000-OntologyP1`：本体 P1（[设计](superpowers/specs/2026-10-11-ontology-p1-design.md)，[P1 计划](superpowers/plans/2026-10-11-ontology-p1.md) §A.9），新建 7 张表（`scheduled_jobs`、`onto_owners`、`onto_rules`、`onto_rule_states`、`onto_rule_runs`、`onto_gaps`、`onto_aliases`，见 §5「本体 P1 的表」），旧表加列：`actions.detached`（INT NOT NULL DEFAULT 0，脱离会话、等人处理的动作，例如自动规则准备好的动作）与 `actions.expiresAt`（毫秒，可空），索引 `idx_actions_detached (workspaceId, detached, expiresAt)`；`memberships.ruleMail`（INT NOT NULL DEFAULT 1，自动规则每日汇总邮件的个人开关）。旧行由默认值回填。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 先删索引再删列（sqlite 不能删带索引的列），再删 7 张表。
@@ -164,16 +163,16 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   `{ transaction: false }`。
 - **`tx()` 回调里只允许数据库调用**，不能 `await` 网络请求、文件读写、定时器等任何非
   数据库的异步操作。sqlite 下事务体内多等一毫秒，全站所有数据库访问就多排队一毫秒；
-  pg/mysql 下同样会长时间占住连接与行锁。需要外部调用的，放到事务之前算好、或提交之后
+  pg 下同样会长时间占住连接与行锁。需要外部调用的，放到事务之前算好、或提交之后
   再做。
-- **pg / mysql** 没有这把进程内锁，并发由数据库自身的连接池与隔离级别兜底；`tx()` 支持
+- **pg** 没有这把进程内锁，并发由数据库自身的连接池与隔离级别兜底；`tx()` 支持
   `{ serializable: true }` 用 `SERIALIZABLE` 隔离级别开事务，供少数"先查后写、且没有唯一
   约束可以裁决冲突"的场景使用，冲突方以 `isSerializationFailure()` 识别错误后由调用方
   重试。
 
-### 多实例的前提（pg / mysql）
+### 多实例的前提（pg）
 
-sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应用实例连同一个数据库，前提与机制见
+sqlite 仍然只能一个进程（单连接）。pg 下可以多个应用实例连同一个数据库，前提与机制见
 [ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：`SESSION_STORE=db`、每个实例设 `INSTANCE_ID`、
 共享 `DATA_DIR` 卷。数据库层面涉及的几点：
 
@@ -189,26 +188,25 @@ sqlite 仍然只能一个进程（单连接）。pg / mysql 下可以多个应�
 
 ## 4. 测试
 
-四条命令，脚本已内置各自需要的环境变量：
+三条命令，脚本已内置各自需要的环境变量：
 
 ```bash
 npm test          # sqlite，全量
 npm run test:pg   # postgres，全量（DB_SMOKE=1 + --test-concurrency=1，脚本内置）
-npm run test:mysql # mysql，全量（同上）
-npm run test:all  # 依次跑完上面三条
+npm run test:all  # 依次跑完上面两条
 ```
 
-`test:pg` / `test:mysql` 连接的是本项目专用的测试容器：`kumi-pg`（映射到本机 5433）、
-`kumi-mysql`（映射到本机 3307），不是系统默认端口，**不会**碰 5432。sqlite-only 的用
-例（比如验证 `VACUUM INTO` 备份、进程内锁看门狗）在 pg/mysql 套件下会被跳过而不是失败。
+`test:pg` 连接的是本项目专用的测试容器 `kumi-pg`（映射到本机 5433），不是系统默认端口，
+**不会**碰 5432；`TEST_PG_URL` 可改目标库。sqlite-only 的用例（比如验证 `VACUUM INTO` 备份、
+进程内锁看门狗）在 pg 套件下会被跳过而不是失败。
 
 旧的手工调用形式 `DB_SMOKE=1 DATABASE_URL=… npx tsx --test …` 已被测试夹具主动拒绝，
-现在只支持上面这四条 `npm run` 命令。
+现在只支持上面这三条 `npm run` 命令。
 
-写跨方言稳定的用例（pg / mysql 下测试的读和被测代码的写走不同连接，sqlite 上碰巧成立的先后顺序不再成立）：
+写跨方言稳定的用例（pg 下测试的读和被测代码的写走不同连接，sqlite 上碰巧成立的先后顺序不再成立）：
 
 - **等你真正要读的那个东西**，不等它的前一步。审批钩子先 INSERT `actions`、await 返回后才发
-  `approval_required`，事件再排队异步落库——看到 `awaiting_approval` 的行就去读事件，mysql 上时有时无。
+  `approval_required`，事件再排队异步落库——看到 `awaiting_approval` 的行就去读事件，多连接数据库上时有时无。
   `tests/engine-wiring.test.ts` / `engine-approval.test.ts` 的 `waitForAwaitingApproval` 等的是「行 + 它的事件」。
 - **不用固定睡眠代替条件**：`setTimeout(r, 80)` 之后断言「某件事已经发生」，负载一高就失败。改成轮询条件、
   带一个只在真卡住时才触发的上限；「到点之后不应发生某事」才需要让时间流逝（计时器只会晚到不会早到）。
@@ -220,26 +218,26 @@ npm run test:all  # 依次跑完上面三条
   TypeORM 会等它），见上述两个文件里的「审批窗口」「确认得快就不发」用例。
 
 `scripts/migrate-sessions.ts` 是 sqlite-only 脚本（历史 JSONL 会话迁移工具），不支持
-pg/mysql。
+pg。
 
 ## 5. 已知的方言差异
 
-### 数据表（应用的结构化数据）怎么在三种数据库上一致
+### 数据表（应用的结构化数据）怎么在两种数据库上一致
 
-不按表动态建表、不在运行时做 DDL：每行一条 `table_rows`，`value` 是这一行的 JSON；声明为索引 / 唯一的列另外写进固定的槽位列（见上面的迁移），复合索引 `(tableId, 槽位)` 让等值、范围、排序走索引，唯一由数据库的唯一索引判定（三种数据库的唯一索引都允许多个 NULL）。组合唯一（manifest 表上的 `unique: [["email", "session"]]`）不加列、不加迁移：和单列唯一共用 `u1` / `u2` 两个槽位，槽位里存「规范化后的各列值按列名排序」的 sha256 十六进制（64 字符），任何一列为空时存 NULL（不参与）；并发的重复写入由 `uq_table_rows_u1/u2` 拒绝，错误按索引名对回是哪个约束（`unique_violation` 带 `details.columns`）。没有索引的列用各自的 JSON 函数在这张表的行里过滤（`server/engine/tables/query.ts`）：
+不按表动态建表、不在运行时做 DDL：每行一条 `table_rows`，`value` 是这一行的 JSON；声明为索引 / 唯一的列另外写进固定的槽位列（见上面的迁移），复合索引 `(tableId, 槽位)` 让等值、范围、排序走索引，唯一由数据库的唯一索引判定（两种数据库的唯一索引都允许多个 NULL）。组合唯一（manifest 表上的 `unique: [["email", "session"]]`）不加列、不加迁移：和单列唯一共用 `u1` / `u2` 两个槽位，槽位里存「规范化后的各列值按列名排序」的 sha256 十六进制（64 字符），任何一列为空时存 NULL（不参与）；并发的重复写入由 `uq_table_rows_u1/u2` 拒绝，错误按索引名对回是哪个约束（`unique_violation` 带 `details.columns`）。没有索引的列用各自的 JSON 函数在这张表的行里过滤（`server/engine/tables/query.ts`）：
 
-| | sqlite | postgres | mysql |
-|---|---|---|---|
-| 文本 | `json_extract(value, '$."c"')` | `(value::jsonb ->> 'c') COLLATE "C"` | `JSON_UNQUOTE(JSON_EXTRACT(value, '$."c"')) COLLATE utf8mb4_bin` |
-| 数值 | `json_extract(…)` | `(value::jsonb ->> 'c')::double precision` | `CAST(JSON_EXTRACT(…) AS DOUBLE)` |
-| 多选含某项 | `EXISTS (SELECT 1 FROM json_each(value, '$."c"') …)` | `(value::jsonb -> 'c') @> '["x"]'::jsonb` | `JSON_CONTAINS(JSON_EXTRACT(…), JSON_QUOTE(?))` |
-| 空 | `json_type(…) IS NULL` | `(value::jsonb -> 'c') IS NULL` | `JSON_EXTRACT(…) IS NULL` |
+| | sqlite | postgres |
+|---|---|---|
+| 文本 | `json_extract(value, '$."c"')` | `(value::jsonb ->> 'c') COLLATE "C"` |
+| 数值 | `json_extract(…)` | `(value::jsonb ->> 'c')::double precision` |
+| 多选含某项 | `EXISTS (SELECT 1 FROM json_each(value, '$."c"') …)` | `(value::jsonb -> 'c') @> '["x"]'::jsonb` |
+| 空 | `json_type(…) IS NULL` | `(value::jsonb -> 'c') IS NULL` |
 
-- 空值不写进 JSON（没有 JSON null），所以「空」在三种数据库上都是 SQL NULL；排序时空值一律排最后（`CASE WHEN e IS NULL THEN 1 ELSE 0 END` 作第一排序键），同值按 `key` 兜底，游标翻页稳定。
-- `contains` 是 `LOWER(e) LIKE '%…%' ESCAPE '!'`：拉丁字母不区分大小写；sqlite 与 pg（`COLLATE "C"`）的 `LOWER` 只处理 ASCII，mysql 处理全部 Unicode——带重音的字母、西里尔字母等在 mysql 上不区分大小写、另两种区分。中日文没有大小写，不受影响。
-- 聚合放在子查询里再排序（mysql 的 `only_full_group_by` 不认 ORDER BY 里与 GROUP BY 写法不同的表达式）。
+- 空值不写进 JSON（没有 JSON null），所以「空」在两种数据库上都是 SQL NULL；排序时空值一律排最后（`CASE WHEN e IS NULL THEN 1 ELSE 0 END` 作第一排序键），同值按 `key` 兜底，游标翻页稳定。
+- `contains` 是 `LOWER(e) LIKE '%…%' ESCAPE '!'`：拉丁字母不区分大小写；sqlite 与 pg（`COLLATE "C"`）的 `LOWER` 只处理 ASCII——带重音的字母、西里尔字母等区分大小写。中日文没有大小写，不受影响。
+- 聚合放在子查询里再排序。
 - 日期、时间按规范字符串存（`YYYY-MM-DD`、UTC 的 `…T…Z`），字符串顺序就是时间顺序；按月分桶是 `SUBSTR(…, 1, 7)`（UTC）。
-- 规模：每表默认 5 万行、每应用每空间默认 20 MB，没有索引的过滤在这个量级内是本表扫描。首访迁移在一个事务里改写整张表（5 万行在 pg / mysql 上约几秒，期间这张表的写入等待）。
+- 规模：每表默认 5 万行、每应用每空间默认 20 MB，没有索引的过滤在这个量级内是本表扫描。首访迁移在一个事务里改写整张表（5 万行在 pg 上约几秒，期间这张表的写入等待）。
 
 ### 本体的表（迁移 `1758000039000-Ontology`）
 
@@ -249,7 +247,7 @@ pg/mysql。
 |---|---|---|---|
 | `asset_ontologies` | 本体资产明细（id = 资产 locator）：`layer`（core / scenario）、`slug`、`draft` / `published`（定义 JSON）、`v`（0 = 没发布过）、`draftHash` / `publishedHash`、`settings`、`publishedAt` | `uq_asset_ontologies_slug (workspaceId, slug)`；`uq_asset_ontologies_core (workspaceId, coreMarker)`——公共本体行 `coreMarker = 1`、场景为 NULL，每个工作空间只有一个公共本体 | — |
 | `onto_versions` | 每次发布 / 自动应用 / 回滚（`kind`）的不可变快照：定义、哈希、变更清单、各指标口径版本 | `uq_onto_versions_v (workspaceId, ontologyId, v)` | — |
-| `onto_objects` | 对象。`id` 是确定性的 `_oid`（`VARCHAR(24)`）；`value` 非个人信息属性 JSON、`sealed` 加密原值（mysql `MEDIUMTEXT`）、`sources` 出处；槽位 `t1..t6`（文本）、`n1..n4`（DOUBLE）、`d1` / `d2`（毫秒）、`u1` / `u2`（唯一） | `uq_onto_objects_key (workspaceId, type, key)`、`uq_onto_objects_u1` / `u2 (workspaceId, type, u1 / u2)` | `idx_onto_objects_t1..d2 (workspaceId, type, 槽位)` 共 12 个、`idx_onto_objects_updated (workspaceId, type, updatedAt)`、`idx_onto_objects_expires (workspaceId, expiresAt)`、`idx_onto_objects_ontology (workspaceId, ontologyId)` |
+| `onto_objects` | 对象。`id` 是确定性的 `_oid`（`VARCHAR(24)`）；`value` 非个人信息属性 JSON、`sealed` 加密原值、`sources` 出处；槽位 `t1..t6`（文本）、`n1..n4`（DOUBLE）、`d1` / `d2`（毫秒）、`u1` / `u2`（唯一） | `uq_onto_objects_key (workspaceId, type, key)`、`uq_onto_objects_u1` / `u2 (workspaceId, type, u1 / u2)` | `idx_onto_objects_t1..d2 (workspaceId, type, 槽位)` 共 12 个、`idx_onto_objects_updated (workspaceId, type, updatedAt)`、`idx_onto_objects_expires (workspaceId, expiresAt)`、`idx_onto_objects_ontology (workspaceId, ontologyId)` |
 | `onto_links` | 关系对象：`link`、`fromId`、`toId`、`basis`、`evidence`、软删 `deletedAt` | `uq_onto_links_pair (workspaceId, link, fromId, toId)` | `idx_onto_links_to (workspaceId, link, toId)` |
 | `onto_extensions` | 场景对公共本体对象的扩展值，槽位 `t1..t3`、`n1..n2` | `uq_onto_extensions_object (workspaceId, ontologyId, objectId)` | `idx_onto_extensions_t1..n2 (workspaceId, ontologyId, 槽位)` |
 | `onto_object_versions` | 对象的变更历史，自增主键（同 `messages.seq`） | — | `idx_onto_object_versions_object (workspaceId, objectId, version)` |
@@ -263,7 +261,7 @@ pg/mysql。
 
 ### 本体 P1 的表（迁移 `1758000040000-OntologyP1`）
 
-自动规则、负责人、改进建议与别名、通用定时任务。JSON 列在 mysql 上是 `LONGTEXT`（`BIG_TEXT_COLUMNS`）；除 `scheduled_jobs` 的认领索引外，索引都以 `workspaceId` 开头。`when`、`check`、`key` 是保留字或容易冲突的列名：迁移里一律加引号（mysql 反引号，pg / sqlite 双引号），实体照写列名（TypeORM 生成的 SQL 自带转义）。
+自动规则、负责人、改进建议与别名、通用定时任务。除 `scheduled_jobs` 的认领索引外，索引都以 `workspaceId` 开头。`when`、`check`、`key` 是保留字或容易冲突的列名：迁移里一律加双引号，实体照写列名（TypeORM 生成的 SQL 自带转义）。
 
 | 表 | 内容 | 唯一索引 | 其他索引 |
 |---|---|---|---|
@@ -275,16 +273,13 @@ pg/mysql。
 | `onto_gaps` | 改进建议：`kind`（resolve_none / resolve_partial / metric_missing / correction / asked）、`key`（`asked` 是整句提问的 sha256，其余是规范化后的词）、叫法 `term`（≤ 80 字；`asked` 为空，不存原话）、次数、提问人（JSON 数组，最多 20 个）、`detail`（JSON：`expected` ≤ 200 字 / `metric` / `candidates`；`asked` 是 `{ runIds（最近 3 个）, metrics（规范名） }`）、`status`（open / proposed / applied / dismissed）、首次 / 最近出现、`processedAt`（处理 / 撤销时间；dismissed 后 30 天冷却按它算）、`proposal`（评判模型的提议 JSON）与 `changeIds`（生成的变更 id） | `uq_onto_gaps_key (workspaceId, ontologyId, kind, key)` | `idx_onto_gaps_status (workspaceId, ontologyId, status, lastSeenAt)` |
 | `onto_aliases` | 对象别名：原文 `alias`、规范化后的 `aliasNorm`、`source`（gap / user） | `uq_onto_aliases_norm (workspaceId, ontologyId, aliasNorm)` | `idx_onto_aliases_object (workspaceId, objectId)` |
 
-- mysql 最长的索引 `onto_gaps (workspaceId 64, ontologyId 64, kind 24, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 3,072 字节上限内。
 - 保留期（`runRetention` 的 `pruneOntology`，由各任务补上）：`onto_rule_runs` 每条规则只留最近 30 条；`onto_gaps` 中 `open` / `dismissed` 且 90 天没再出现的删掉，`asked` 的 `open` 行 30 天没再出现的删掉、补成题的（`applied`）补题 30 天后删掉（`pruneGaps`，已实现）；`actions` 中 `detached` 且过期的标 `expired`（`expirePreparedActions`，已实现；挂起的确认挂在一个已经结束的运行上，`result` 在处理前暂存规则上下文）。
 
 方言说明：
 
-- `onto_objects.key`、文本槽 `t*`、唯一槽 `u*`、`onto_extensions.t*`、`onto_identities.value`、`onto_suppressions.value` 是二进制排序（pg `COLLATE "C"`、mysql `VARCHAR(255) COLLATE utf8mb4_bin`、sqlite 本来就是 BINARY）：三种数据库都区分大小写、按码点排序，`A@x.com` 与 `a@x.com` 是两个键。
-- 数值槽 sqlite `REAL` / pg `DOUBLE PRECISION` / mysql `DOUBLE`；时间槽与所有时间列是 BIGINT 毫秒（sqlite `INTEGER`），按天 / 周 / 月分桶用整数运算，不用各库的日期函数。
-- 定义、快照、对象值等 JSON 列在 mysql 上是 `LONGTEXT`（见 `BIG_TEXT_COLUMNS`）；`sealed` 是 `MEDIUMTEXT`。
-- mysql 最长的索引 `(workspaceId 64, type 80, key 255)` 按 utf8mb4 4 字节算约 1.6 KB，在 InnoDB 3,072 字节上限内。
-- 三种数据库的唯一索引都允许多个 NULL，所以 `u1` / `u2` 为空、场景的 `coreMarker` 为空的行互不冲突。
+- `onto_objects.key`、文本槽 `t*`、唯一槽 `u*`、`onto_extensions.t*`、`onto_identities.value`、`onto_suppressions.value` 是二进制排序（pg `COLLATE "C"`、sqlite 本来就是 BINARY）：两种数据库都区分大小写、按码点排序，`A@x.com` 与 `a@x.com` 是两个键。
+- 数值槽 sqlite `REAL` / pg `DOUBLE PRECISION`；时间槽与所有时间列是 BIGINT 毫秒（sqlite `INTEGER`），按天 / 周 / 月分桶用整数运算，不用各库的日期函数。
+- 两种数据库的唯一索引都允许多个 NULL，所以 `u1` / `u2` 为空、场景的 `coreMarker` 为空的行互不冲突。
 - 唯一冲突用 `isUniqueViolation`（`server/db/data-source.ts`）识别。软删的关系再建时撤销软删、不插新行（唯一索引不看 `deletedAt`）。
 
 **查询引擎参数化（计划 M1-5）**：数据表与本体对象共用 `server/engine/tables/query.ts` 的 where / sort / 游标 / count / 聚合。查哪张表由 `QueryTarget` 给出——主表（别名 `r`）、范围列（数据表 `tableId`；本体 `workspaceId` + `type`）、软删列（本体 `deletedAt IS NULL`）、系统字段到列的映射（数据表 `_id → key`；本体 `_oid → id`、`_key`、`_type`、`_version`、`_createdAt` 等）、属性到槽位列的映射、兜底排序与游标用的唯一列（数据表 `key`、本体 `id`），以及可选的左连（本体按场景左连 `onto_extensions`，扩展属性的 JSON 取自 `x.value`）。数据表经 `tableTarget(tableId, schema)`，本体经 `objectTarget(workspaceId, type, scenario?)`（`server/ontology/target.ts`），SQL 与原来一致。
@@ -293,15 +288,15 @@ pg/mysql。
 
 - 槽位在发布时按 `assignSlots`（`shared/ontology/slots.ts`）分配、已分配的不变：唯一属性与组合唯一占 `u1` / `u2`，index、主键分量、标题属性依次占 `t*`（文本、phone、identifier）、`n*`（数字、布尔存 1 / 0）、`d*`（日期按 UTC 零点、时间按时刻，存毫秒；event 的时间属性固定 `d1`）。组合唯一与数据表一样存「各列规范化后的值按列名排序」的 sha256，任一列为空存 NULL。
 - 查询时时间槽的比较与排序走毫秒列（条件值 `YYYY-MM-DD` / ISO 时间先换成毫秒），聚合、按天 / 月分桶仍取 JSON 里的 ISO 文本；没有槽位的属性同数据表走 JSON 函数。
-- 写入（`server/ontology/objects.ts`）在事务里：`valueHash`（规范化 JSON 的 sha256）没变就不写；每次真实变更 `version + 1` 并写一条 `onto_object_versions`（`diff` 记 `{ op, changes: { 属性: [旧, 新] } }`）。唯一先查一次给友好错误，并发时由 `uq_onto_objects_u1/u2`、主键冲突由 `uq_onto_objects_key` / 主键兜底，错误按索引名对回属性（409 `unique_violation`，`details.properties`）；pg 串行化失败、mysql 死锁自动重试。
+- 写入（`server/ontology/objects.ts`）在事务里：`valueHash`（规范化 JSON 的 sha256）没变就不写；每次真实变更 `version + 1` 并写一条 `onto_object_versions`（`diff` 记 `{ op, changes: { 属性: [旧, 新] } }`）。唯一先查一次给友好错误，并发时由 `uq_onto_objects_u1/u2`、主键冲突由 `uq_onto_objects_key` / 主键兜底，错误按索引名对回属性（409 `unique_violation`，`details.properties`）；pg 串行化失败 / 死锁自动重试。
 - 软删写 `deletedAt` / `deletedReason`，同时清掉 `u1` / `u2`（不挡后来的同值），关系一并软删；同一主键再建时撤销软删、复用这一行，版本接着加。
-- 关系（`server/ontology/links.ts`）的基数检查与建关系在 SERIALIZABLE 事务里（pg / mysql；sqlite 本来串行），并发冲突重试。
+- 关系（`server/ontology/links.ts`）的基数检查与建关系在 SERIALIZABLE 事务里（pg；sqlite 本来串行），并发冲突重试。
 - 配额按工作空间：`ONTOLOGY_MAX_OBJECTS`（默认 2,000,000）、`ONTOLOGY_MAX_LINKS`（默认 4,000,000），软删的行在彻底删除前仍占配额；单个对象 `value` ≤ 16 KB（`server/ontology/quota.ts`）。
 - 保留期（`server/ontology/retention.ts`，`runRetention` 调用）：软删 30 天或 `expiresAt` 到期的对象连同关系、扩展值、历史、违反记录彻底删除；软删 30 天的关系、关闭 30 天的违反记录、7 天的隔离区记录删除；每批 500 个。
 
 ### 计费的表（迁移 `1758000050000-Billing`）
 
-单位一律整数（BIGINT，sqlite `INTEGER`）：积分是**毫积分**（1 积分 = 1000），成本是**微美元**（$1 = 1,000,000），账单金额是**最小货币单位**（分 / 円 / cent）。禁止浮点累加。JSON 列（`price`、`overrides`、`scheduled`、`previous`、`paymentMethod`、`billingDetails`、`notified`、`lines`、`applies`、`taxInvoice`、`billing_catalog.data`）在 mysql 上是 `LONGTEXT`。`interval`、`key`、`number`、`by` 是保留字或易冲突，迁移里一律加引号，实体照常用（TypeORM 自己加引号）。
+单位一律整数（BIGINT，sqlite `INTEGER`）：积分是**毫积分**（1 积分 = 1000），成本是**微美元**（$1 = 1,000,000），账单金额是**最小货币单位**（分 / 円 / cent）。禁止浮点累加。JSON 列（`price`、`overrides`、`scheduled`、`previous`、`paymentMethod`、`billingDetails`、`notified`、`lines`、`applies`、`taxInvoice`、`billing_catalog.data`）是大文本。`interval`、`key`、`number`、`by` 是保留字或易冲突，迁移里一律加引号，实体照常用（TypeORM 自己加引号）。
 
 | 表 | 用途 | 唯一索引 / 主键 | 普通索引 |
 |---|---|---|---|
@@ -312,14 +307,14 @@ pg/mysql。
 | `usage_events` | 每次模型请求 / 每段沙箱分钟（只追加）：谁（`userId`，记在谁名下见 ARCHITECTURE「计费 · 计量」）、来源（`source`：conversation / app / api / eval / builder / draft / title / sandbox / rule（自动规则）/ compare（变更前后对比）/ gap（整理没对上的叫法）/ memory（个人记忆的后台整理））与 `sourceRef`（应用引用 / API Key id / 评估任务 id / 会话 id / 一次起草）、运行、Agent、连接与模型、是否 Kumi 模型（`managed`）、四类 tokens（`inputTokens` 是未命中缓存的输入）、分钟、成本（微美元，自带 Key 也算作参考）、毫积分（自带 Key 为 0） | — | `(workspaceId, at)`、`(workspaceId, userId, at)`、`(workspaceId, source, at)`、`(workspaceId, runId)` |
 | `model_prices` | 计费用的模型目录价（全局表，微美元 / 百万 tokens，带生效时间）：启动时从 `shared/billing/models.ts` 同步，目录 id 与上游模型名各一行，单价变了插新行、不改旧行；用量按发生时的生效价算 | `uq_model_prices_effective (model, effectiveFrom)`（全局，例外） | — |
 | `billing_invoices` | Kumi 侧的每一笔应收（Stripe 账单的镜像 + 线下付款通知书）：编号 `number`（`KM-<yyMM>-<4 位>`）、种类、渠道、状态、金额、明细 `lines`、到账后生效的内容 `applies`、线下识别码 `reference`、到期 / 到账时间、渠道 id、托管页 `hostedUrl`（`TEXT`）、发票登记 `taxInvoice` | `uq_billing_invoices_number (number)`（全局，例外） | `idx_billing_invoices_created (workspaceId, createdAt)`；全局（例外）：`idx_billing_invoices_due (status, dueAt)`、`idx_billing_invoices_channel_ref (channelRef)` |
-| `trial_claims` | 试用一次的判定键（`email:…`、`domain:…`、`card:…`），插入撞主键 = 已经试用过 | 主键 `key`（`VARCHAR(255)`，utf8mb4 约 1 KB，在 3,072 字节内） | — |
+| `trial_claims` | 试用一次的判定键（`email:…`、`domain:…`、`card:…`），插入撞主键 = 已经试用过 | 主键 `key` | — |
 | `billing_catalog` | 价目表（全局）：平台管理员建的套餐 / 积分包版本（`kind` plan / pack、`key` 套餐 id / 积分包 id、`version`、`status` draft / active / retired、版本数据 `data`），覆盖代码默认目录；每个键同一时间只有一个上架版本（上架时条件更新把旧的改成 retired） | `uq_billing_catalog_version (kind, key, version)`（全局，例外） | `idx_billing_catalog_status (kind, status)` |
 | `runs`（加列） | `cacheReadTokens` / `cacheWriteTokens`：这次运行（不含子运行，子运行在自己那一行）缓存命中 / 缓存写入的输入 tokens，`inputTokens` 不含这两项；`credits`：这次运行扣的毫积分（自带 Key、演示模型为 0）。三列等于这次运行 `usage_events` 之和，运行收尾时写；默认 0，旧运行不回填 | — | — |
 | `users`（加列） | `emailVerifiedAt`（毫秒，可空）：`PLATFORM_ADMIN_EMAILS` 只认已验证邮箱的账号 | — | — |
 
 ### 个人记忆的表（迁移 `1758000056000-PersonalMemory`）
 
-[设计](superpowers/specs/2026-10-12-personal-memory-design.md) §3。两张新表的 `userId` 外键到 `users(id)`（删用户级联），mysql 上与 `users.id` 同为 `VARCHAR(255)`；时间是毫秒 BIGINT（sqlite `INTEGER`）。
+[设计](superpowers/specs/2026-10-12-personal-memory-design.md) §3。两张新表的 `userId` 外键到 `users(id)`（删用户级联），与 `users.id` 同类型；时间是毫秒 BIGINT（sqlite `INTEGER`）。
 
 | 表 | 用途 | 主键 | 普通索引 |
 |---|---|---|---|
@@ -327,25 +322,16 @@ pg/mysql。
 | `session_digests` | 对话摘要与整理进度，一段对话一行：`summary`、`keywords`、整理到的消息时间 `upTo`、条件更新的 `version`、「已更新记忆」提示 `noticeCount` / `noticeAt`；删会话时由清理钩子删 | `sessionId` | `idx_session_digests_owner (workspaceId, userId, updatedAt)` |
 | `memberships`（加列） | `memoryOn` / `chatRefOn`（INT，默认 1）：个性化里的两个开关 | — | — |
 
-多实例只处理一次：`UPDATE session_digests SET version = version + 1, … WHERE sessionId = ? AND version = ?`，影响 0 行就放弃（三种数据库都按「改了的行数」判断；version 每次都变，不受 mysql「值没变不算 affected」的影响）。
+多实例只处理一次：`UPDATE session_digests SET version = version + 1, … WHERE sessionId = ? AND version = ?`，影响 0 行就放弃（两种数据库都按「改了的行数」判断；version 每次都变）。
 
 ### 其他差异
 
-- **大 JSON / 正文列在 mysql 上是 `longtext`**：运行快照、消息、事件、工具参数与结果、
-  资产摘要与版本快照、各类资产明细（配置、页面正文、文件清单、应用数据、存下来的消息）、
-  数据表的行值等，完整清单见 `server/db/entities.ts` 的 `BIG_TEXT_COLUMNS`。mysql 的 `TEXT` 只有 64KB 上限，
-  这些列的内容（完整消息结构、运行快照等）可能超过，所以 mysql 下一律用 `longtext`；
-  sqlite / postgres 下是普通 `text`，没有这个上限问题。
-- **key 列（主键 / 唯一 / 外键 / 索引列）只在 mysql 上是 `VARCHAR(255)`**：mysql 的 `TEXT`
-  不能做主键或唯一索引，必须是定长 `varchar(n)`。sqlite / postgres 下基线迁移建的是
-  `TEXT`（`1758000000000-Baseline.ts` 的 `KEY`），实体定义里的 `length: 255` 只是元数据，
-  不改变这两个方言的实际列类型，数据库本身不限长。
-- **`Idempotency-Key` 请求头限长 255 个字符**（`server/api.ts`）：直接对应上面 mysql 的 key 列
-  长度上限，幂等表的 `key` 列存不下更长的值，超过会在应用层直接返回 400，而不是等数据库
-  报错（三方言统一按这个上限校验）。
-- **mysql 的字符集与排序规则取数据库默认值**：基线迁移建表时不指定 `CHARSET` / `COLLATE`，
-  表继承所在数据库的默认值。数据库必须是 `utf8mb4`（`utf8mb3` / `latin1` 存不下 emoji 等
-  4 字节字符，写入会报错或截断）。MySQL 8 的默认排序规则 `utf8mb4_0900_ai_ci` 对大小写和
-  重音不敏感，所以在 mysql 上所有 key 列的比较与唯一约束都不区分大小写：`Idempotency-Key`
-  `abc` 与 `ABC` 被当成同一个键，`users.email` 的唯一约束也不区分大小写；sqlite / postgres
-  上区分大小写。需要一致行为的，建库时自行指定 `utf8mb4_bin` 之类的排序规则。
+- **大 JSON / 正文列在两种方言下都是普通 `text`**：运行快照、消息、事件、工具参数与结果、
+  资产摘要与版本快照、各类资产明细、数据表的行值等，sqlite / postgres 的 `text` 没有长度上限。
+- **key 列（主键 / 唯一 / 外键 / 索引列）是 `TEXT`**：基线迁移建的是 `TEXT`
+  （`1758000000000-Baseline.ts` 的 `KEY`），实体定义里的 `length: 255` 只是元数据，
+  不改变实际列类型，数据库本身不限长。
+- **`Idempotency-Key` 请求头限长 255 个字符**（`server/api.ts`）：超过会在应用层直接返回 400，
+  而不是写进幂等表（两种方言统一按这个上限校验）。
+- **key 列区分大小写**：sqlite / postgres 上 `Idempotency-Key` 的 `abc` 与 `ABC` 是两个键，
+  `users.email` 的唯一约束也区分大小写。

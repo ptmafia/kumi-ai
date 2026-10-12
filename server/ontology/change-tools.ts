@@ -32,6 +32,9 @@ import { consentCoverage } from "./consents.ts";
 import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
 import { changesCard } from "./change-review.ts";
 import { markUnverifiedPreviews, sessionScenario } from "./build/session-build.ts";
+import { sessionToolResults } from "../engine/cards/sources.ts";
+import { collectNumbers } from "../../shared/ontology/build/number-provenance.ts";
+import { foreignPreviews, resultMetricName } from "../../shared/ontology/build/preview-owner.ts";
 import { ontologyLinks } from "./build/links.ts";
 import { soleReviewerText } from "./review-guard.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
@@ -278,8 +281,36 @@ async function withCheckedPreviews<T extends { changes?: unknown[]; target?: str
     }
   }
   if (!Array.isArray(args.changes)) return args;
-  const r = await markUnverifiedPreviews(tc, args.changes, { context, locale: localeOf(tc) });
-  return { ...args, changes: r.changes, ...(r.notes.length ? { previewNotes: r.notes } : {}) };
+  const own = await dropForeignPreviews(tc, args.changes, context);
+  const r = await markUnverifiedPreviews(tc, own.changes, { context, locale: localeOf(tc) });
+  const notes = [...own.notes, ...r.notes];
+  return { ...args, changes: r.changes, ...(notes.length ? { previewNotes: notes } : {}) };
+}
+
+/**
+ * 指标的预览数字其实是这批里另一个指标的试算结果（走查 12：「获得积分合计」贴的是兑换率的预览）：从确认卡上去掉这条预览，告诉模型。
+ */
+async function dropForeignPreviews(tc: ToolContext, changes: unknown[], context?: ChordContext): Promise<{ changes: unknown[]; notes: string[] }> {
+  const hasPreview = changes.some((c) => !!c && typeof c === "object" && (c as Obj).kind === "metric" && !!(c as Obj).evidence && typeof ((c as Obj).evidence as Obj).preview === "string");
+  if (!hasPreview) return { changes, notes: [] };
+  const byMetric = new Map<string, number[]>();
+  for (const r of await sessionToolResults(tc, ["preview_metric", "compute_metric"], context).catch(() => [])) {
+    const name = resultMetricName(r.value);
+    if (!name) continue;
+    const key = name.slice(name.lastIndexOf(".") + 1);
+    byMetric.set(key, collectNumbers(r.value, byMetric.get(key) ?? []));
+  }
+  const bad = foreignPreviews(changes, byMetric);
+  if (!bad.length) return { changes, notes: [] };
+  const at = new Set(bad.map((b) => b.index));
+  const out = changes.map((c, i) => {
+    if (!at.has(i)) return c;
+    const { preview: _p, ...evidence } = (c as Obj).evidence as Obj;
+    return { ...(c as Obj), evidence };
+  });
+  // i18n-ignore：给模型看的话
+  const notes = bad.map((b) => `「${b.name}」的预览数字是「${b.from}」的试算结果，不是它自己的，已从确认卡上去掉：用 preview_metric 算「${b.name}」自己的数再写进它的 evidence.preview，不要把一条预览抄给几个指标`);
+  return { changes: out, notes };
 }
 
 /** 结果里给模型看的话 */

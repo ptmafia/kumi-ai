@@ -230,3 +230,17 @@ test("第三方身份提供方：email_verified 明确为 true 且邮箱一致�
   assert.equal(await ev.acceptProviderVerifiedEmail(userId, { email: "Grace@Example.com", email_verified: "true" }), true, "部分提供方返回字符串 \"true\"");
   assert.ok(await verified(userId));
 });
+
+test("接受邀请时新建的账号同样发验证邮件（邀请链接是所有者转发的，不能证明邮箱归属）", async () => {
+  const owner = await signup("owner-inv@example.com");
+  const inv = await call(owner.cookie, "/members", "POST", { email: "newbie@example.com", role: "editor" });
+  assert.equal(inv.status, 200, inv.text);
+  const token = String(inv.body.inviteUrl).split("#/invite/")[1];
+  _resetLoginLimitsForTests();
+  const r = await call(null, `/invites/${token}/accept`, "POST", { name: "新人", password: "password-123456" });
+  assert.equal(r.status, 200, r.text);
+  const u = await repo(Users).findOneByOrFail({ email: "newbie@example.com" });
+  assert.equal(u.emailVerifiedAt ?? null, null);
+  assert.ok(tokenOf(linkFor("newbie@example.com")));
+  assert.equal(await repo(EmailVerifications).count({ where: { userId: u.id } }), 1);
+});

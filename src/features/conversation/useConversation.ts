@@ -27,7 +27,7 @@ import type { ScopeItem } from "./ReferenceScope";
 import { assetRoute } from "@/app/assetRoute";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { sessionTitle } from "./stats";
-import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands, type SlashCommand } from "./slash";
+import { commandRequest, commandsFor, kumiView, lockedCommandOf, looksLikeCommand, usableCommands, type SlashCommand } from "./slash";
 import { enableRouteFor } from "./enableBuiltin";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
@@ -445,7 +445,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 名字与归档状态以 bootstrap 为准（侧栏改名、归档后会话页跟着变）
   const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), name: title } : null;
   const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
-  const agent = detail ? agentOf(detail.session.agentId) : undefined;
+  const rawAgent = detail ? agentOf(detail.session.agentId) : undefined;
+  // Kumi 会话：技能与模型按运行时同一规则补上（kumiView），/ 选择与推理深度才和实际运行一致
+  const agent = useMemo(() => kumiView(rawAgent, data.resources, data.settings), [rawAgent, data.resources, data.settings]);
   // 能点名的 Agent：普通会话、能发消息的人；规则与服务端一致（server/engine/mention.ts）
   const builders = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
   const mentionable = useMemo(

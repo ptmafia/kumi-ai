@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
@@ -16,7 +16,7 @@ import { useComposerAttachments } from "@/features/conversation/useComposerAttac
 import { isPreviewImage } from "../../../shared/attachments";
 import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
-import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
+import { commandRequest, commandsFor, kumiView, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
 import { enableRouteFor } from "@/features/conversation/enableBuiltin";
 import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } from "@/features/conversation/mentionAgents";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
@@ -41,7 +41,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
   const kumiId = data.assistant?.agentId;
-  const kumi = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
+  const kumiRow = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
+  // 技能与模型按运行时同一规则补上（kumiView）：/ 选择、推理深度与实际运行一致
+  const kumi = useMemo(() => kumiView(kumiRow, data.resources, data.settings), [kumiRow, data.resources, data.settings]);
   const hidden = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
   // 能 @ 的 Agent：与会话里同一份规则（server/engine/mention.ts）——已发布或我能编辑、不是构建助手、不是 Kumi
   const mentionable = useMemo(() => (canEdit ? mentionableAgents(data.resources, { mainAgentId: kumiId, builderIds: hidden }) : []), [canEdit, data.resources, kumiId, hidden]);
@@ -127,7 +129,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const canChangeApproval = onKumi || (canEditRole(data.workspace.role) && !!builder && (builder.permission === undefined || builder.permission === "edit" || builder.permission === "manage"));
   const hasProvider = data.resources.some((r) => r.kind === "provider");
 
-  const fileInput = useRef<HTMLInputElement>(null);
   /** 预填一句话并把光标放进输入框（「试试」、新用户卡的按钮） */
   const prefill = (text: string) => {
     setDraft(text);
@@ -141,7 +142,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const pick = (s: SuggestionView) => {
     if (s.action.kind === "session") return go({ name: "chat", sessionId: s.action.sessionId });
     prefill(s.action.text);
-    if (s.action.kind === "upload") fileInput.current?.click();
+    // 「上传文件」：同时打开输入框自己的选文件（与「+ → 上传附件」同一个）
+    if (s.action.kind === "upload") document.querySelector<HTMLInputElement>('[data-composer-root] input[type="file"]')?.click();
   };
 
   const send = async () => {
@@ -272,20 +274,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             {!home.hasPublishedOntology && <OnboardingCard onOntology={() => prefill(onboardingPrefill().ontology)} onConnect={() => prefill(onboardingPrefill().connect)} />}
           </div>
         )}
-        {/* 「上传文件」建议：选好文件就和点「+ → 上传附件」一样加进输入框 */}
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          hidden
-          aria-hidden
-          tabIndex={-1}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            e.target.value = "";
-            if (files.length) attach(files);
-          }}
-        />
       </div>
       {notice && <DemoNotice {...notice} />}
     </div>

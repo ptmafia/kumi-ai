@@ -77,3 +77,19 @@ test("demoNotice：没有模型连接时只有所有者有「去添加模型」�
   for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?tab=basic&focus=model" });
   for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" }, `${role} 不能改 Agent 配置，不给「去选择模型」`);
 });
+
+test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减去设置里关掉的、内置技能除外），不列「去开启」；不是 Kumi 时原样", async () => {
+  const { kumiView, commandsFor } = await import("../src/features/conversation/slash.ts");
+  const skill = (id: string, name: string, builtin = false) => ({ id, kind: "skill", name, data: { description: name, ...(builtin ? { frontmatter: { metadata: { builtin: "true" } } } : {}) } }) as any;
+  const resources = [skill("s1", "team-weekly"), skill("s2", "secret"), skill("b1", "skill-creator", true)];
+  const kumi = { id: "k", kind: "agent", name: "Kumi", data: { system: "kumi", skillIds: [], promptTemplates: [] } } as any;
+  const settings = { assistant: { agentId: "k", disabled: { skills: ["s2"], mcps: [], integrations: [] } } };
+  const env = { sandbox: false, publish: false } as any;
+  const view = kumiView(kumi, resources, settings);
+  assert.deepEqual(view.data.skillIds, ["s1"]);
+  const cmds = commandsFor(view, resources, env);
+  assert.deepEqual(cmds.filter((c: any) => c.group === "bound" && c.kind === "skill" && c.name === "team-weekly").length, 1, "team-weekly 是可用的");
+  assert.ok(!cmds.some((c: any) => c.lock), "Kumi 不列没开启的内置技能");
+  const other = { id: "a", kind: "agent", name: "A", data: { skillIds: [] } } as any;
+  assert.equal(kumiView(other, resources, settings), other);
+});

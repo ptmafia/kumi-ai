@@ -101,7 +101,7 @@ const bigintToNumber = {
     v === null || v === undefined ? null : Number(v),
 };
 
-export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing）：PLATFORM_ADMIN_EMAILS 只认已验证的；验证流程另做 */ emailVerifiedAt?: number | null };
+export type UserRow = { id: string; email: string; name: string; password: string; createdAt: number; locale?: string | null; /** 邮箱验证时间（迁移 1758000050000-Billing；写入见 server/email-verify.ts）：PLATFORM_ADMIN_EMAILS 只认已验证的；改邮箱后清空 */ emailVerifiedAt?: number | null };
 export type AuthSessionRow = { token: string; userId: string; expiresAt: number };
 export type WorkspaceRow = { id: string; name: string; createdAt: number; settings: string; secret: string | null };
 /** ruleMail：自动规则的每日汇总邮件开关（1 = 收，默认），迁移 1758000040000-OntologyP1 */
@@ -393,6 +393,8 @@ export type IntegrationCredentialRow = { integrationId: string; userId: string; 
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
+/** 邮箱验证链接（迁移 1758000051000-EmailVerifications，server/email-verify.ts）：id 是链接里的查找键，tokenHash 是密文部分的 sha256；绑定发出时的邮箱，24 小时过期，用过即作废 */
+export type EmailVerificationRow = { id: string; userId: string; email: string; tokenHash: string; createdAt: number; expiresAt: number; usedAt: number | null };
 export type SystemMetaRow = { key: string; value: string; updatedAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
@@ -539,6 +541,7 @@ export let SessionUiContext: EntitySchema<SessionUiContextRow>;
 export let McpUiResources: EntitySchema<McpUiResourceRow>;
 export let PublishLocks: EntitySchema<PublishLockRow>;
 export let Invites: EntitySchema<InviteRow>;
+export let EmailVerifications: EntitySchema<EmailVerificationRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -1824,6 +1827,20 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     indices: [{ name: "idx_invites_workspace_email", columns: ["workspaceId", "email"] }],
   });
 
+  EmailVerifications = new EntitySchema<EmailVerificationRow>({
+    name: "email_verifications",
+    columns: {
+      id: key({ primary: true }),
+      userId: key({ nullable: false }),
+      email: key({ nullable: false }),
+      tokenHash: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      usedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_email_verifications_user", columns: ["userId", "createdAt"] }],
+  });
+
   // 计费（迁移 1758000050000-Billing）。I64 = ms()（bigint + 转回 number 的 transformer）：毫积分、微美元、最小货币单位与毫秒时间戳都是整数
   const vc = (length: number, nullable = false) => key({ nullable, length });
   const i64 = (o: Partial<EntitySchemaColumnOptions> = {}) => ms({ nullable: false, ...o });
@@ -2037,7 +2054,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, SystemMeta,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionSandboxes, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

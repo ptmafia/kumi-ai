@@ -14,6 +14,8 @@ import { followRunEvents, sseHeartbeatMs } from "./engine/run-follow";
 import { handleAppsApi } from "./engine/apps/routes";
 import { pinnedApps, refOf, removeAppEverywhere } from "./engine/apps/installs";
 import { isPlatformAdmin } from "./engine/apps/store";
+import { platformAdminStatus } from "./platform-admin.ts";
+import { changeEmail, resendEmailVerification, sendEmailVerification, verifyEmailToken } from "./email-verify.ts";
 import { resolveAppToken } from "./engine/apps/tokens";
 import { createSession } from "./engine/sessions";
 import { platformCloudflareSandbox, platformPublishConfig, platformTrustedHosts } from "./engine/cloudflare-platform";
@@ -472,6 +474,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (parts[1] !== "login") await repo(Users).update({ id: user.id }, { locale: lang });
         if (!(await workspaces(user.id)).length)
           await createWorkspace(user.id, translate(lang, "{name}的工作空间", { name: user.name }), lang);
+        // 新账号：发验证邮件（没配发信时链接写进服务端日志）。不阻止使用、不加步骤（server/email-verify.ts）
+        if (parts[1] !== "login") await sendEmailVerification(user.id, publicBaseUrl(req));
         await setLogin(res, user.id);
         return send(res, { user });
       }
@@ -491,6 +495,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         limitLogin(req);
         const me = await requireUser(req);
         return send(res, { ok: true, ...(await changePassword(req, me.id, await json(req, 2000))) });
+      }
+      // 邮箱验证：点开链接（不需要登录，令牌即凭据；按 IP 限流）、账号设置里重新发送（限频）、改邮箱（核对当前密码，改后变回未验证）
+      if (method === "POST" && parts[1] === "verify-email" && parts.length === 2) {
+        limitLogin(req);
+        return send(res, { ok: true, ...(await verifyEmailToken(((await json(req, 2000)) as { token?: unknown })?.token)) });
+      }
+      if (method === "POST" && parts[1] === "verify-email" && parts[2] === "resend" && parts.length === 3) {
+        const me = await requireUser(req);
+        return send(res, { ok: true, ...(await resendEmailVerification(me.id, publicBaseUrl(req))) });
+      }
+      if (method === "POST" && parts[1] === "email" && parts.length === 2) {
+        limitLogin(req);
+        const me = await requireUser(req);
+        return send(res, { ok: true, ...(await changeEmail(me.id, await json(req, 2000), publicBaseUrl(req))) });
       }
       if (method === "POST" && parts[1] === "logout") {
         await logout(req, res);
@@ -552,7 +570,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const me = await getUser(req);
         const body = me ? {} : ((await json(req, 10000)) as { name?: string; password?: string });
         const r = await acceptInvite(parts[1], me ? { userId: me.id } : { name: body?.name, password: body?.password, locale: requestLocale(req) });
-        if (r.created) await setLogin(res, r.userId);
+        if (r.created) {
+          // 邀请链接是所有者转发的，不能证明邮箱归属：新建的账号同样发验证邮件
+          await sendEmailVerification(r.userId, publicBaseUrl(req));
+          await setLogin(res, r.userId);
+        }
         return send(res, { workspaceId: r.workspaceId });
       }
       fail(404, "接口不存在");
@@ -698,6 +720,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         settings,
         apps: { pinned: await pinnedApps(ctx) },
         isPlatformAdmin: await isPlatformAdmin(user.id),
+        // 账号设置里平台管理员身份的来源（按用户 ID / 按已验证的邮箱），或「验证邮箱后成为平台管理员」；不相干的人没有这个字段
+        ...(await platformAdminStatus(user.id).then((p) => (p ? { platformAdmin: p } : {}))),
         unreadNotifications: await unreadCount(ctx),
         // 未读会话数（最近一次运行在我上次打开之后才结束），侧栏「最近」的提示
         unreadSessions: await unreadSessionCount(ctx),

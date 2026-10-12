@@ -565,5 +565,15 @@ const dict: Record<string, string> = {
   "「{title}」已经关联了别的对象（关系「{name}」只能关联一个），先解除再关联": "\"{title}\" is already linked to another object (\"{name}\" allows only one). Unlink it first.",
   "「{title}」没有关联，跳过": "\"{title}\" isn't linked; skipped.",
   "audit::执行本体动作": "Ran ontology action",
+  "验证你的 Kumi 邮箱": "Verify your Kumi email",
+  "你好 {name}：\n\n请打开下面的链接，确认 {email} 是你的邮箱：\n{url}\n\n链接 24 小时内有效，只能用一次。如果不是你本人操作，忽略这封邮件即可。\n\n— Kumi": "Hi {name},\n\nOpen the link below to confirm that {email} is your email address:\n{url}\n\nThe link works once and expires in 24 hours. If you didn't request this, you can ignore this email.\n\n— Kumi",
+  "邮箱已经验证过了": "Your email is already verified",
+  "验证邮件刚发过，请 1 分钟后再试": "A verification email was just sent. Try again in a minute.",
+  "今天发送验证邮件的次数已达上限，请明天再试": "You've reached today's limit for verification emails. Try again tomorrow.",
+  "验证链接无效": "This verification link is invalid",
+  "这个验证链接已经用过了": "This verification link has already been used",
+  "验证链接已过期，请在账号设置里重新发送": "This verification link has expired. Resend it from Account settings.",
+  "邮箱已经改过，这个验证链接已失效": "Your email has changed since this link was sent, so it no longer works",
+  "新邮箱和当前邮箱相同": "The new email is the same as your current one",
 };
 export default dict;

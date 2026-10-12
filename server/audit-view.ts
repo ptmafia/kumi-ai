@@ -32,7 +32,7 @@ const assetIdOf = (e: Entry): string | null => {
  * 其他人连名称也不给（targetHidden）；已彻底删除的资产只有操作者本人与所有者能看到当时记下的名字。
  */
 /** 对象是成员（用户 id）的动作 */
-const MEMBER_TARGET = new Set(["member.remove", "member.join", "member.role", "member.owner.transfer"]);
+const MEMBER_TARGET = new Set(["member.remove", "member.join", "member.role", "member.owner.transfer", "user.email.verified", "user.email.change"]);
 
 export async function describeAuditEntries(ctx: Context, entries: Entry[]): Promise<DescribedEntry[]> {
   const workspaceId = ctx.workspaceId;

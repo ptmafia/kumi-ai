@@ -15,18 +15,16 @@ export const SINGLE_ASSISTANT_COLUMNS = [
 const hasColumnOf = async (q: QueryRunner, t: string, c: string) =>
   q.connection.options.type === "better-sqlite3" ? ((await q.query(`PRAGMA table_info("${t}")`)) as { name: string }[]).some((x) => x.name === c) : await q.hasColumn(t, c);
 
-const quote = (q: QueryRunner) => (q.connection.options.type === "mysql" ? "`" : '"');
-
 export class SingleAssistant1758000057000 implements MigrationInterface {
   name = "SingleAssistant1758000057000";
 
   public async up(q: QueryRunner): Promise<void> {
-    const Q = (n: string) => `${quote(q)}${n}${quote(q)}`;
+    const Q = (n: string) => `"${n}"`;
     for (const [t, c, type] of SINGLE_ASSISTANT_COLUMNS) if (!(await hasColumnOf(q, t, c))) await q.query(`ALTER TABLE ${Q(t)} ADD ${Q(c)} ${type}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const Q = (n: string) => `${quote(q)}${n}${quote(q)}`;
+    const Q = (n: string) => `"${n}"`;
     for (const [t, c] of [...SINGLE_ASSISTANT_COLUMNS].reverse()) if (await hasColumnOf(q, t, c)) await q.query(`ALTER TABLE ${Q(t)} DROP COLUMN ${Q(c)}`);
   }
 }

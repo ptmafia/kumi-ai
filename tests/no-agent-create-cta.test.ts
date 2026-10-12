@@ -19,14 +19,8 @@ const walk = (dir: string, out: string[] = []): string[] => {
 /** 新建 Agent 的入口：按钮文案、引导说明、新建页的链接（注释里提到地址不算） */
 const CTA = [/t\("新建 Agent"\)/, /t\("先新建一个 Agent/, /t\("先创建一个 Agent/, /t\("去 Agent 页新建/, /agentId: "new"/, /href="#\/agents\/new"/];
 
-/**
- * 还没改完的地方：并行任务会删掉，删掉后从这里去掉（批 1 回归 S1-7 时清空）。
- * 首页的 Agent 选择器与「先创建一个 Agent」空状态 → S1-3（首页：问 Kumi）。
- */
-const PENDING: Record<string, string> = {
-  "src/features/home/AgentPicker.tsx": "S1-3",
-  "src/features/home/HomePage.tsx": "S1-3",
-};
+/** 放行名单：批 1 回归（S1-7）时已清空——首页 Agent 选择器、集成「绑定到 Agent」对话框都已删除，不再有例外。 */
+const PENDING: Record<string, string> = {};
 
 const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 

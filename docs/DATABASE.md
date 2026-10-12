@@ -38,13 +38,13 @@ postgres 的 TLS 只能写在 URL 的查询参数里（如 `?sslmode=require`，
 | 路径 | 内容 | 代码位置 |
 | --- | --- | --- |
 | `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`（每个人的集成凭据）都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
-| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 默认（`SESSION_STORE=jsonl`）的会话正文。数据库的 `sessions` 行只记元数据和 `storagePath`；`SESSION_STORE=db` 时新会话的正文写进 `session_meta` / `session_commits` | `server/engine/sessions.ts` |
+| `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 迁移前旧格式的会话正文，只供启动时迁移老会话读取（`server/engine/durable/legacy-read.ts`），新会话不再写；上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 23 节）。会话正文现在都在数据库的 `session_meta` / `session_commits` 里 | `server/engine/durable/migrate-sessions.ts` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
 | `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | 文件资产正文（按内容寻址，历史版本不覆盖）；`artifacts/__store__/` 是应用商店的快照 | `server/engine/assets.ts` |
 | `${DATA_DIR}/uploads/<workspaceId>/<sessionId>/` | 会话附件与 `index.json` 元数据 | `server/engine/uploads.ts` |
 | `${DATA_DIR}/uploads/<workspaceId>/.pending/<userId>/` | 首页附件（还没有会话时上传、只属于上传人），建会话时搬进会话目录；24 小时没认领由保留期任务删除 | `server/engine/uploads.ts`、`server/engine/retention.ts` |
 
-此外还有进程锁文件 `${DATA_DIR}/.server-lock`（见 §3「多实例的前提」）。因此：
+此外还有缺省实例 id 文件 `${DATA_DIR}/.instance-id`（没设 `INSTANCE_ID` 时用，见 §3「多实例的前提」）。因此：
 
 - 用 pg 时，`DATA_DIR` 同样必须挂在持久卷上（容器部署尤其注意：不能留在容器的可写层）。
 - 备份要**同时**覆盖数据库和整个 `DATA_DIR`（含 `.encryption-key`），并在同一个停机窗口里
@@ -67,11 +67,11 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
   `reason`、`sessions.storagePath` / `activeBranch` / `lastPreview` / `needsResume` /
   `migratedAt`）。新建的库（含 pg）基线里已是新结构，这个迁移直接跳过。
 - `1758000002000-InterruptedEffects`：中断的外部效应记录（限制 A-2）。
-- `1758000003000-RunLanes`：`runs.lane / parentRunId / parentToolCallId`（子 Agent 走 lane）。
+- `1758000003000-RunLanes`：`runs.lane / parentRunId / parentToolCallId`（子运行标识；现在子 Agent 的 `lane` 记 `conv:<子 conversation 号>`）。
 - `1758000004000-RunCost`：`runs.cost`（按 pi-ai 目录价格累计的费用）。
 - `1758000005000-Spans`：`spans` 表（运行 telemetry）。
 - `1758000006000-RunCommands`：`run_commands` 表（跨实例命令）。
-- `1758000007000-SessionStore`：`session_meta` / `session_commits`（`SESSION_STORE=db` 的会话正文）。
+- `1758000007000-SessionStore`：`session_meta` / `session_commits`（会话正文的提交日志；现在每个会话是一个 pi-durable Storage，`session_meta.storageVersion = 2`）。
 - `1758000008000-RunInstance`：`runs.instanceId / heartbeatAt`（实例标识与心跳）。
 - `1758000009000-Apps`：`app_installs`（谁在哪个工作空间装了哪个应用：固定、已授权的权限、Agent 插槽）、`app_data`（后来并入资产模型）、`sessions.appRef / appUserId`（应用发起的会话）。
 - `1758000010000-StoreListings`：`store_listings`（平台级的应用商店上架快照）。
@@ -118,6 +118,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000040000-OntologyP1`：本体 P1（[设计](superpowers/specs/2026-10-11-ontology-p1-design.md)，[P1 计划](superpowers/plans/2026-10-11-ontology-p1.md) §A.9），新建 7 张表（`scheduled_jobs`、`onto_owners`、`onto_rules`、`onto_rule_states`、`onto_rule_runs`、`onto_gaps`、`onto_aliases`，见 §5「本体 P1 的表」），旧表加列：`actions.detached`（INT NOT NULL DEFAULT 0，脱离会话、等人处理的动作，例如自动规则准备好的动作）与 `actions.expiresAt`（毫秒，可空），索引 `idx_actions_detached (workspaceId, detached, expiresAt)`；`memberships.ruleMail`（INT NOT NULL DEFAULT 1，自动规则每日汇总邮件的个人开关）。旧行由默认值回填。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 先删索引再删列（sqlite 不能删带索引的列），再删 7 张表。
 - `1758000050000-Billing`：计费（[设计](superpowers/specs/2026-10-11-billing-design.md) 第 10 节，[计划](superpowers/plans/2026-10-11-billing.md) §A.4），新建 9 张表（含价目表 `billing_catalog`），见 §5「计费的表」；`users` 加 `emailVerifiedAt`（可空，平台管理员按邮箱识别时只认已验证的）；`runs` 加 `cacheReadTokens`、`cacheWriteTokens`（`INT NOT NULL DEFAULT 0`）与 `credits`（`BIGINT NOT NULL DEFAULT 0`，这次运行扣的毫积分）。同时给每个已有工作空间补一行「内部」套餐的订阅（`plan = internal`、`status = active`、`interval = none`、`channel = none`、`seats = 0`、`periodStart` = 迁移时间；`KUMI_REGION=cn` 时币种 CNY，否则 USD）与一行余额（一个月周期、全 0）——不计费、不设限，行为与计费前一致；已有的不重复补。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 删掉 9 张表与 `runs` 的 3 列、`users.emailVerifiedAt`。时间戳 `1758000050000` 与本体 P1 的 `1758000040000` 错开。
 - `1758000052000-SandboxPlatformOnly`：执行服务只留平台托管（[SANDBOX.md](SANDBOX.md)）。删表 `session_sandboxes`（只给内置 E2B 记会话沙箱 id）、删列 `workspaces.secret`（只存过自建执行服务的 Token / E2B API Key），并从 `workspaces.settings` 的 JSON 里去掉 `sandboxMode` / `sandboxUrl` / `e2bTemplate`（其余设置原样保留，读不懂的 JSON 不动）。表 / 列不存在时跳过，可重复执行；`down` 只把空表和空列建回来，删掉的值不恢复。实体数 88 → 87。
+- `1758000058000-SessionOwners`：`session_owners`（会话所有权租约：`sessionId` 主键、`ownerInstance`、单调递增的 `epoch`、`leaseUntil`、`updatedAt`）。每次往会话写提交时在同一个事务里按 `(sessionId, ownerInstance, epoch)` 条件更新这一行，影响 0 行就拒绝（fencing）；释放只把 `leaseUntil` 清零、不删行，`epoch` 永不回退。删除会话时一起删。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
@@ -173,18 +174,19 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 ### 多实例的前提（pg）
 
 sqlite 仍然只能一个进程（单连接）。pg 下可以多个应用实例连同一个数据库，前提与机制见
-[ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：`SESSION_STORE=db`、每个实例设 `INSTANCE_ID`、
-共享 `DATA_DIR` 卷。数据库层面涉及的几点：
+[ARCHITECTURE.md](ARCHITECTURE.md)「多实例部署」：每个实例设 `INSTANCE_ID`、共享 `DATA_DIR` 卷。
+数据库层面涉及的几点：
 
-- **启动收尾按实例范围**（`server/engine/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
-  为空的（升级前遗留）、或 `heartbeatAt` 超过 `INSTANCE_STALE_MS` 的运行；别的实例心跳新鲜的
-  运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
+- **启动接管按实例范围**（`server/engine/recovery.ts`）：只处理 `runs.instanceId` 是本实例的、
+  为空的、或 `heartbeatAt` 超过 `INSTANCE_STALE_MS` 的运行，先拿会话所有权（`session_owners`）再接着跑；
+  别的实例租约有效的会话、心跳新鲜的运行、它们占的会话锁与待批审批一律不动。滚动发布可行。
 - **跨实例协调靠表**：审批决策写 `actions` 行由驱动实例轮询；插话 / 停止写 `run_commands`；
-  会话正文在 `session_meta` / `session_commits`（每次 commit 一行，`(sessionId, seq)` 主键——两个
-  对象若违反会话锁同时写同一会话，第二个写入会撞主键失败，不会破坏日志）。
+  会话正文在 `session_meta` / `session_commits`（每次提交一行，`(sessionId, seq)` 主键）。谁能写由
+  `session_owners` 的租约决定，提交在同一个事务里校验 `epoch`（fencing）：被接管的旧所有者的提交一律被拒；
+  主键本身也是一道闸，落后的写入撞主键失败、不会破坏日志。
 - **仍按实例计的**：并发上限 `harnessRuns`、按 API Key 限流与登录失败计数（`server/auth.ts`）。
-- **进程锁**：不设 `INSTANCE_ID` 时仍是 `DATA_DIR/.server-lock`，一个目录一个进程；设了则为
-  `.server-lock-<INSTANCE_ID>`，允许多个实例共享同一个 `DATA_DIR` 卷。
+- **没有目录锁**：不再用 `DATA_DIR/.server-lock` 拦第二个进程。sqlite 不要在同一个 `DATA_DIR` 上起两个进程；
+  pg 多实例靠 `INSTANCE_ID` 区分实例（不设时缺省值存在 `DATA_DIR/.instance-id`，共享卷时会撞，生产多实例必须设）。
 
 ## 4. 测试
 
@@ -213,12 +215,13 @@ npm run test:all  # 依次跑完上面两条
 - **用例里启动的运行要在用例里等它落定**。`engine-wiring` 的 `afterEach` 会停掉遗留运行并让那条用例失败；
   `teardownTestDb` 关库前同样先排空在途运行，避免断言失败后运行继续写已关闭的库、连坐后面的用例。
   文件的 `after` 钩子要停运行时用 `stopInflightRuns()`（requestRunCancel，先记原因），不要用裸的 `abortRunCascade`：
-  运行还没拿到 lane、审批等待还没登记时裸中止什么也拦不住，运行随后进入审批一等 30 分钟，文件挂住。
+  运行还没登记好、审批等待还没登记时裸中止什么也拦不住，运行随后进入审批一等 30 分钟，文件挂住。
 - 要把竞态窗口确定性地打开，可以挂 TypeORM 订阅者（`afterInsert` / `beforeUpdate` 返回一个闸门 Promise，
   TypeORM 会等它），见上述两个文件里的「审批窗口」「确认得快就不发」用例。
 
-`scripts/migrate-sessions.ts` 是 sqlite-only 脚本（历史 JSONL 会话迁移工具），不支持
-pg。
+老会话（JSONL、旧 `db://` 提交日志、`messages` 表）在每次启动时由 `server/engine/durable/migrate-sessions.ts`
+迁成 durable 格式（幂等，sqlite 与 pg 都支持；测试见 `tests/durable-migrate-sessions.test.ts`）。原来的
+`scripts/migrate-sessions.ts` 已删除。
 
 ## 5. 已知的方言差异
 

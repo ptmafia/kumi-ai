@@ -1,3 +1,5 @@
+> 已过时：旧运行时已于 pi-durable 迁移收尾批删除，现状见 [ARCHITECTURE.md](ARCHITECTURE.md)（已知限制见 [known-limitations.md](known-limitations.md)）。
+
 # 切到 Harness 运行时之后的已知限制
 
 本文列出把默认运行时从自建的 `server/runtime.ts` 切换到 Pi Core `AgentHarness`

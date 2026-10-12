@@ -1,6 +1,6 @@
 # Kumi · 组建你的 Agent 团队
 
-Kumi 取自中日文的「组 / 組」：组建团队。这是一个多租户 B2B SaaS 的 Agent 工作空间，基于 **Pi Core Agent SDK** 构建：团队在一个工作空间里搭 Agent、接业务系统、沉淀资产、评估质量，再把做好的东西做成应用给大家用。包含中文 / English / 日本語界面、Node.js API 服务和持久层（默认本地 SQLite，通过 `DATABASE_URL` 可切换到 PostgreSQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。
+Kumi 取自中日文的「组 / 組」：组建团队。这是一个多租户 B2B SaaS 的 Agent 工作空间，基于 **Pi SDK**（运行时 pi-durable）构建：团队在一个工作空间里搭 Agent、接业务系统、沉淀资产、评估质量，再把做好的东西做成应用给大家用。包含中文 / English / 日本語界面、Node.js API 服务和持久层（默认本地 SQLite，通过 `DATABASE_URL` 可切换到 PostgreSQL，见 [docs/DATABASE.md](docs/DATABASE.md)）。
 
 产品落地页（营销官网首页，中文 / English / 日本語三个静态页面）在 [site/](site/)，本地预览、改文案和换截图见 [site/README.md](site/README.md)。
 
@@ -30,7 +30,7 @@ npm start
 
 1. 创建账号后自动进入「<你的名字>的工作空间」，首页直接问 **Kumi**——工作空间自带的主助手，不用先选或建 Agent；示例技能和工具已经装好。
 2. 新工作空间已经接好 **Kumi 模型**（由 Kumi 提供，用积分计费，不用填 API Key），它就是默认模型，Kumi 也用它——直接开始会话；也可以在「工作空间设置 → 模型连接」添加自己的 API Key（选服务商与模型、填 Key，点「测试并保存」——先测表单里的配置，失败不保存），再把它设为工作空间的**默认模型**。Agent 的「基本 → 模型」里，Kumi 模型每个模型一项，右边写档位（经济 / 标准 / 高级 / 旗舰）和「一次分析约 X 积分」。内置构建助手都用默认模型。
-   - 平台没有配托管模型（本地开发、自己部署没配 `KUMI_MODEL_KEY_*`）时没有 Kumi 模型：Agent 用**演示模型**——真的经过 Pi Core 的多轮执行和工具调用，但回复与指标是固定示例，不调用大模型，首页会提示「添加模型」；添加自己的模型连接后即可真实运行（没设默认时用最早建的、有密钥的连接）。
+   - 平台没有配托管模型（本地开发、自己部署没配 `KUMI_MODEL_KEY_*`）时没有 Kumi 模型：Agent 用**演示模型**——真的经过 pi-durable 的多轮执行和工具调用，但回复与指标是固定示例，不调用大模型，首页会提示「添加模型」；添加自己的模型连接后即可真实运行（没设默认时用最早建的、有密钥的连接）。
 3. 在首页「问 Kumi…」里发一条消息。新工作空间的「试试」是四条起步建议（新建本体 / 上传文件 / 接入数据 / 了解 Kumi，每条第二行写来源），下面是「先让 Kumi 认识你的业务」卡（「新建本体」「接入数据」把一句意图填进输入框，告诉 Kumi 你要分析什么，它会一步步问你）。发布了本体以后，「试试」换成本体的基准问题（「本体 · X」）、最近 7 天自己的会话（「接着最近的会话」，点了打开原会话）和自己建的自动规则（「你建的自动规则」），纯规则生成、不调模型；输入框下一行写 Kumi 按哪些本体回答、能用多少系统集成 / 技能 / 工具（按你的权限算，与运行时一致）。要某个专用 Agent 回答这一条，就在输入框里 @ 它（选择器「交给 Agent 回答」组，另一组是资产）：会话仍属于 Kumi，下一条不 @ 就回到 Kumi。
 
 模型支持这几种接入：内置模型列表（pi-ai 目录里只需 API Key 的服务商，上下文窗口与价格自动带出）、OpenAI Chat Completions 兼容协议、Anthropic Messages 协议、OpenRouter（会加载它的模型列表供选择）。网关需同时支持流式输出和工具调用。「思考等级」的档位由 SDK 映射成各家的具体参数。尚未实现 Responses 专属模型或模型的 OAuth 登录。
@@ -249,7 +249,7 @@ API Key（只有所有者能建；明文只显示一次；可限定 Agent、角�
 
 ### 多实例与运维
 
-审批、插话、停止可从任一实例发出；会话正文可存数据库（`SESSION_STORE=db`）；滚动发布零停机——停机时先等在途运行跑完，只在等人确认或回答的运行不等，它们以「服务升级」中止，用户点「继续」接着跑；健康检查、Prometheus 指标、JSON 日志与密钥脱敏。自动规则的检查、本体的每日任务（检查变化、整理使用中发现的问题、补基准题）、变更前后的比较、每日汇总邮件跑在通用定时任务上：每个对象都跑，同一个任务同一时刻只有一个对象认领，对象挂了别的实例接手，不用指定主对象。见 [docs/DEPLOY.md](docs/DEPLOY.md)。
+审批、插话、停止可从任一实例发出；会话正文存在数据库里，同一会话同一时刻只有一个实例能写（所有权租约）；服务重启（含进程被杀）不打断运行，起来后接着跑，等确认的卡片仍然有效；滚动发布零停机——停机时先等在途运行跑完，只在等人确认或回答的运行不等，没跑完的挂起、由下一个实例接着跑；健康检查、Prometheus 指标、JSON 日志与密钥脱敏。自动规则的检查、本体的每日任务（检查变化、整理使用中发现的问题、补基准题）、变更前后的比较、每日汇总邮件跑在通用定时任务上：每个对象都跑，同一个任务同一时刻只有一个对象认领，对象挂了别的实例接手，不用指定主对象。见 [docs/DEPLOY.md](docs/DEPLOY.md)。
 
 ## 4. 使用标准 Agent Skills
 
@@ -351,12 +351,13 @@ PRIVATE_INTEGRATION_HOSTS=localhost,127.0.0.1
 
 - `kumi.sqlite` 及其 WAL 文件：默认数据库（配了 `DATABASE_URL` 后表数据改存 PostgreSQL）。
 - `.encryption-key`：主密钥，用 AES-256-GCM 加密模型连接、工具、MCP、系统集成的密钥；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量。
-- `sessions/`：会话正文（`.jsonl`；`SESSION_STORE=db` 时新会话存数据库）。
+- `sessions/`：迁移前旧格式的会话正文（`.jsonl`），只供启动时迁移老会话读取，新会话不再写、正文都在数据库里；上线前删除。
+- `.instance-id`：没设 `INSTANCE_ID` 时的缺省实例 id。
 - `skills/`：技能包文件。`artifacts/`：文件资产正文。`uploads/`：会话附件（`uploads/<空间>/.pending/<用户>/` 是首页还没发出的附件，24 小时后清理）。
 
 不论用哪种数据库，`DATA_DIR` 都要放在持久存储上，备份要同时覆盖数据库与整个 `DATA_DIR`（含主密钥），详见 [docs/DATABASE.md](docs/DATABASE.md)。**主密钥丢失后，已保存的密钥无法解密。** 启动时自动执行数据库迁移；sqlite 下有待执行的迁移时先做一份完整备份。
 
-本地使用保持 `HOST=127.0.0.1`。同一个数据目录只运行一个服务实例；服务异常退出后出现陈旧锁提示时，确认没有实例在用这个目录，再删除其中的 `.server-lock`。服务重启会把未完成的运行标为中断，不会自动重放外部动作（新运行时 `KUMI_RUNTIME=durable` 下改为接着跑完：等确认的卡片重启后仍有效，执行到一半的写操作不重放、标为结果未知）。
+本地使用保持 `HOST=127.0.0.1`。sqlite 下同一个数据目录只运行一个服务实例（没有目录锁拦着，请自己注意）。服务重启（含进程被杀）后未完成的运行接着跑完：等确认的卡片重启后仍有效，执行到一半的写操作不重放、标为结果未知，同样的调用再发先问人；接不上的（发起人已不是成员、会话已删等）才标为中断。
 
 ## 8. 验证与开发
 
@@ -378,7 +379,7 @@ npm run smoke
 | `shared/` | 前后端共用的类型、规则与三语文案（`shared/i18n/`） |
 | `server/api.ts` | API 路由与权限检查 |
 | `server/store.ts` | 数据模型、租户查询、角色判定、加密 |
-| `server/engine/` | 运行（Pi Core harness 接线、工具、确认、沙箱、会话、应用） |
+| `server/engine/` | 运行（pi-durable 适配层 `server/engine/durable/`、工具、确认、沙箱、会话、应用） |
 | `server/assets/` | 资产库：权限、目录、分享、链接、通知、所有权 |
 | `server/integrations/` | 系统集成：定义校验、凭据、OAuth、调用引擎、发布检查、构建助手 |
 | `server/evals/` | 评估：指标、deepeval 评判、运行记录、队列、报告 |
@@ -392,17 +393,17 @@ npm run smoke
 
 ## 9. 用于正式多租户 SaaS 时
 
-Pi Core 负责模型与工具循环；Kumi 补上了工作空间、身份、角色、持久化、运行管理、资产治理、系统集成与评估。
+pi-durable 负责模型与工具循环、会话持久化与崩溃后接着跑；Kumi 补上了工作空间、身份、角色、持久化、运行管理、资产治理、系统集成与评估。
 
 已经具备的：四种角色与资产级授权、API Key 与作用域、请求幂等、按 Key 限流、操作审计与导出、资源版本与回滚、工具执行幂等账本、提示词缓存与重试、上下文摘要压缩、多实例与滚动发布、Agent 评估与回归。
 
-多实例要同时满足：`DATABASE_URL` 指向 PostgreSQL、`SESSION_STORE=db`、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」）。内置模型列表只列只需 API Key 的服务商；其他请用手填的 OpenAI / Anthropic 协议连接。
+多实例要同时满足：`DATABASE_URL` 指向 PostgreSQL、每个实例设稳定的 `INSTANCE_ID` 并共享 `DATA_DIR` 卷（见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「多实例部署」）。内置模型列表只列只需 API Key 的服务商；其他请用手填的 OpenAI / Anthropic 协议连接。
 
 上线前待办见 [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md)（执行服务切换、发信、品牌、应用重新发布）。正式 SaaS 仍需要按业务补齐：SSO / 租户身份映射、密钥托管、每租户 token 配额与熔断（并发上限与限流目前按实例计）、审计保留策略、数据保留策略、真实发信。工作空间是应用层隔离，不是进程或容器隔离。记忆用文本和关键词检索，没有向量库。⌘K 只搜名称与标题，跨会话的全文搜索尚未接入。
 
 ## 10. 版本与参考
 
-Pi Agent Core 与 Pi AI 固定为 `0.99.2`（1.0 起 pi-agent-core 删除了 AgentHarness，迁移评估见 docs/research/2026-10-12-pi-1.1-upgrade.md），评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。升级 SDK 前请运行协议和工具回归测试。
+Pi SDK 固定为 `1.1.0`：`@earendil-works/pi-durable`（运行时）、`pi-ai`（模型适配）、`chord`、`pi-mcp`（MCP 客户端），都是精确版本。pi-durable 标为 Experimental，接触点都收在 `server/engine/durable/`；升级前先读上游 CHANGELOG，再跑 `tests/durable-*.test.ts`、协议和工具回归测试（迁移记录见 [docs/superpowers/plans/2026-10-13-pi-durable-migration.md](docs/superpowers/plans/2026-10-13-pi-durable-migration.md)）。评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。
 
 搜索的拼音匹配用 `pinyin-pro`（MIT，固定 `3.29.4`）：只在第一次输入英文字母时按需加载，打成单独的分包，不进首屏。匹配规则见 [docs/API.md](docs/API.md)「搜索与匹配」，列表与选择器的规范见 [docs/ui-lists.md](docs/ui-lists.md)。
 

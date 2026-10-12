@@ -310,7 +310,8 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
       return kit.textResult({ ok: true, build: b, note: "已结束搭建模式，回到日常问答。" });
     },
   };
-  return [start as never, end as never];
+  // 首轮工具数（≤ 40 的验收）：end_build 只在搭建里才给；start_build 进入后 applyBuildTools 重编译时补上它
+  return activeBuild(tc.build) ? [start as never, end as never] : [start as never];
 }
 
 let sweepTimer: NodeJS.Timeout | undefined;

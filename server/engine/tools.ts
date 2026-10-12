@@ -2364,6 +2364,17 @@ export async function compileTools(
           console.warn("[apps] 登记发布失败：" + (e instanceof Error ? e.message : String(e))),
         );
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
+        // Kumi 的应用搭建（server/engine/build-modes.ts）：发布成功即收尾——记下做的是哪个应用，退出搭建模式（outcome published）。
+        // 这次运行的工具不撤（收尾说完再结束），下一条消息起回到日常问答；要再改时模型重新 start_build
+        if (toolContext.build?.active && toolContext.build.kind === "app") {
+          try {
+            const { endBuild, setBuildTarget } = await import("./build-modes.ts");
+            await setBuildTarget(toolContext.ctx, toolContext.sessionId, "app", { id: app.id, name: app.name });
+            toolContext.build = await endBuild(toolContext.ctx, toolContext.sessionId, "published", toolContext.runId);
+          } catch (e) {
+            console.warn("[apps] 结束搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
+          }
+        }
         return textResult({
           published: true,
           created: app.data.version === 1,

@@ -20,6 +20,7 @@ import { keepNumberWithUnit, LOCALE_TAG, msg, translate, type Locale, type Param
 import { tryParseExpr, type Expr } from "./expr.ts";
 import { PLATFORM_LABELS } from "./labels.ts";
 import { sourcePlatform } from "./standard-actions.ts";
+import { lastNDays } from "./time.ts";
 import { isMetricReuse, metricKey, OWNER_FROM, SEGMENT_DEFAULT_WINDOW, type ConstraintDef, type GuidanceDef, type LinkDef, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef, type OwnerRuleDef, type Platform, type PropertyDef, type SegmentDef } from "./types.ts";
 
 // ── 语言 ──
@@ -831,8 +832,14 @@ const PERIOD_INLINE: Record<string, string> = {
   this_month: msg("period-inline::本月"),
   last_month: msg("period-inline::上月"),
 };
-/** 期间的叫法（预设名之外的原样：已经写好的期间文字） */
-const periodArg = (p: string): PhraseArg => (PERIOD_INLINE[p] ? P(PERIOD_INLINE[p]) : p);
+/** 最近 N 天（last_N_days，走查 12 N5） */
+const PERIOD_LAST_N = msg("period-inline::最近 {n} 天");
+/** 期间的叫法（预设名、last_N_days 之外的原样：已经写好的期间文字） */
+const periodArg = (p: string): PhraseArg => {
+  if (PERIOD_INLINE[p]) return P(PERIOD_INLINE[p]);
+  const n = lastNDays(p);
+  return n !== null ? P(PERIOD_LAST_N, { n }) : p;
+};
 
 const METRIC_CMP: Record<string, string> = {
   ">": msg("segment::{period}{metric}高于 {value}"),

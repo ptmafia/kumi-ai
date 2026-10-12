@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { Locale } from "../../shared/i18n/index.ts";
 import { msg, translate } from "../../shared/i18n/index.ts";
-import { dateInZone, exprCalls, tryParseExpr } from "../../shared/ontology/expr.ts";
+import { dateInZone, exprCalls, ExprError, tryParseExpr } from "../../shared/ontology/expr.ts";
 import { metricTypes, segmentKnobsPhrase, toMsg, typePlatforms, type TextMsg } from "../../shared/ontology/readable.ts";
 import {
   parseRuleCheck,
@@ -262,8 +262,10 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
         })),
       };
       backtest = result;
-    } catch (e) {
-      log.warn("自动规则试跑失败", { err: e });
+    } catch (raw) {
+      log.warn("自动规则试跑失败", { err: raw });
+      // 表达式 / 期间写错（ExprError，例如不认识的期间）：也是改得了的接口错误，参数要带上（走查 12 N5：原因里露出「{period}」占位符）
+      const e = raw instanceof ExprError ? new ApiError(400, raw.message, { params: raw.params as Record<string, string | number> }) : raw;
       // 接口错误：原因也是结构（按界面语言翻），参数里的标识名换成显示名；其余是原始报错，原样
       const params = e instanceof ApiError && e.params ? readableParams(p.rt, Object.fromEntries(Object.entries(e.params).filter((x): x is [string, string | number] => x[1] !== null && x[1] !== undefined))) : undefined;
       if (e instanceof ApiError && e.status < 500 && p.onFixable) p.onFixable(e, translate("zh", e.source, params));

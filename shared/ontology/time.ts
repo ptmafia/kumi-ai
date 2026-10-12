@@ -11,7 +11,21 @@ export type DateRange = { from: string; to: string };
 
 export const PERIOD_PRESETS = ["today", "yesterday", "last_7_days", "last_14_days", "last_30_days", "last_90_days", "this_week", "last_week", "this_month", "last_month"] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
-export type Period = DateRange | PeriodPreset;
+/** 最近 N 天（不含今天），N 是 1 到 MAX_PERIOD_DAYS（走查 12 N5：自动规则写 last_3_days） */
+export type LastNDays = `last_${number}_days`;
+export type Period = DateRange | PeriodPreset | LastNDays;
+
+const LAST_N_DAYS = /^last_(\d{1,3})_days$/;
+/** last_N_days 的 N（不是这种写法、或 N 超出 1–MAX_PERIOD_DAYS 时 null） */
+export function lastNDays(p: unknown): number | null {
+  const m = typeof p === "string" ? LAST_N_DAYS.exec(p) : null;
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= MAX_PERIOD_DAYS ? n : null;
+}
+/** 认得的期间名：预设或 last_N_days */
+export const isPeriodName = (p: unknown): p is PeriodPreset | LastNDays => (typeof p === "string" && (PERIOD_PRESETS as readonly string[]).includes(p)) || lastNDays(p) !== null;
+/** 退回、报错里列的期间写法 */
+export const PERIOD_NAMES_HINT = `${PERIOD_PRESETS.join(", ")}, last_N_days`;
 
 /** 一次查询最多覆盖这么多天 */
 export const MAX_PERIOD_DAYS = 400;
@@ -100,12 +114,15 @@ export function resolvePeriod(p: Period, tz: string, now = Date.now()): DateRang
         const end = addDays(today.slice(0, 8) + "01", -1);
         return { from: end.slice(0, 8) + "01", to: end };
       }
-      default:
-        throw new ExprError(msg("不认识的期间「{period}」（可以用：{presets}，或 { from, to }）"), { period: String(p).slice(0, 40), presets: PERIOD_PRESETS.join(", ") });
+      default: {
+        const n = lastNDays(p);
+        if (n !== null) return last(n);
+        throw new ExprError(msg("不认识的期间「{period}」（可以用：{presets}，或 { from, to }）"), { period: String(p).slice(0, 40), presets: PERIOD_NAMES_HINT });
+      }
     }
   }
   if (!p || typeof p !== "object" || !isYmd(p.from) || !isYmd(p.to))
-    throw new ExprError(msg("期间要写成 { from, to }（YYYY-MM-DD 日期），或预设：{presets}"), { presets: PERIOD_PRESETS.join(", ") });
+    throw new ExprError(msg("期间要写成 { from, to }（YYYY-MM-DD 日期），或预设：{presets}"), { presets: PERIOD_NAMES_HINT });
   if (p.from > p.to) throw new ExprError(msg("开始日期 {from} 晚于结束日期 {to}"), { from: p.from, to: p.to });
   if (rangeDays(p) > MAX_PERIOD_DAYS) throw new ExprError(msg("一次最多查 {n} 天"), { n: MAX_PERIOD_DAYS });
   return { from: p.from, to: p.to };

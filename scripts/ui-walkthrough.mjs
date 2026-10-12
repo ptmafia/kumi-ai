@@ -219,6 +219,17 @@ try {
   });
 
   // ---- M2：Agent 列表与编辑器（spec §18.3 第 6 步）
+  // 单一主助手 S1-1：新工作空间不再带示例 Agent（只有 Kumi，不在列表里）。这里用 API 建一个专用 Agent 来走编辑器，
+  // 配置照原示例 Agent：示例技能 + 两个示例工具，没有模型连接（调试发送走演示模式）
+  const m2pre = await apiCall("GET", "/bootstrap");
+  const m2skill = m2pre.resources.find((r) => r.kind === "skill" && /landing-page|落地页/.test(r.name));
+  const m2tools = m2pre.resources.filter((r) => r.kind === "tool").map((r) => r.id);
+  const m2created = await apiCall("POST", "/resources", {
+    kind: "agent",
+    name: "落地页诊断助手",
+    data: { prompt: "你是营销分析助手。", description: "定位转化下降的页面和环节", skillIds: m2skill ? [m2skill.id] : [], toolIds: m2tools },
+  });
+  if (m2created.error) errors.push("建走查用的 Agent 失败：" + m2created.error);
   const m2boot = await apiCall("GET", "/bootstrap");
   const m2seed = m2boot.resources.find((r) => r.kind === "agent" && r.name === "落地页诊断助手");
   // 查看者成员先以 owner 身份建好，最后两步用它登录
@@ -237,6 +248,7 @@ try {
   const m2bar = () => page.getByRole("status", { name: "未保存的更改" });
   await step("连接与能力 → Agent 的行", async () => {
     await page.goto(base + "/#/connections/agents");
+    await page.reload(); // Agent 是用 API 建的：重新载入，前端的资源清单才有它
     await page.getByRole("heading", { name: "连接与能力", exact: true }).waitFor();
     await m2card().waitFor();
   });

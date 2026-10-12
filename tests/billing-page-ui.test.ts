@@ -201,7 +201,7 @@ test("改套餐什么时候生效与降级确认句；付款回来的提示", ()
   assert.equal(changeTiming({ plan: "pro", interval: "year" }, { plan: "pro", interval: "month" }), "period_end");
   assert.equal(downgradeCopy(NOV11, offer("starter")), "到 2026-11-11 生效，在那之前照常使用现在的套餐。之后：每月 10,000 积分、含 2 位编辑者。应用超过 5 个、业务指标库超过 3 个时不能再新建，现有的照常使用。");
   // 编辑者比新套餐多：写清保留、不能再新增（B11 通读）
-  assert.match(downgradeCopy(NOV11, offer("starter"), { editors: 6, price: "$159（不含税）" }), /之后：每月扣 \$159（不含税）、每月 10,000 积分、含 2 位编辑者。现在的 6 位编辑者都保留、不另收费，但不能再把成员改成编辑者。/);
+  assert.match(downgradeCopy(NOV11, offer("starter"), { editors: 6, price: "$159（不含税）" }), /之后：每月扣 \$159（不含税）、每月 10,000 积分、含 2 位编辑者。现在的 6 位编辑者都保留，不会因为超出席位多收钱，但不能再把成员改成编辑者。/);
   assert.equal(checkoutResultFrom("#/settings/billing?checkout=success"), "success");
   assert.equal(checkoutResultFrom("#/settings/billing?checkout=cancel"), "cancel");
   assert.equal(checkoutResultFrom("#/settings/billing"), null);

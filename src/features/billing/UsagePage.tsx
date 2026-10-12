@@ -150,7 +150,7 @@ export function UsageView(p: UsageViewProps) {
       )}
       {r && r.rows.length > 0 && (
         <p className="mx-4 md:mx-8 mt-0 mb-6 max-w-2xl text-caption text-ink-3" data-usage-note>
-          {t("「用量」一列：模型调用写 tokens（模型读写的文字量），执行服务写分钟数（Agent 在云端运行代码、处理文件的时间）。自带 API Key 的调用不扣积分。每一行的积分向上取整显示，扣费按实际用量算，可能比显示的略少。")}
+          {t("「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字）；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；「自带 API Key」是用你们公司自己的模型账号，不扣 Kumi 的积分。每一行的积分向上取整显示，扣费按实际用量算，可能比显示的略少。")}
         </p>
       )}
     </>

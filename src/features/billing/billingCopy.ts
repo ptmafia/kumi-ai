@@ -74,7 +74,10 @@ export function planCard(sub: SubscriptionView, o: { now?: number; openInvoice?:
     const s = sub.scheduled;
     const offer = o.offers?.find((x) => x.id === s.plan);
     const cur = o.currency ?? sub.price?.currency;
-    const p = offer && cur && s.interval !== "none" ? offer.prices[s.interval] : undefined;
+    // 连已买的额外编辑者席位一起算，与降级确认框同一个数（B11 通读第 3 轮）
+    const extra = Math.max(0, sub.seats - (sub.entitlements.editorSeatsIncluded ?? sub.seats));
+    const tot = offer && s.interval !== "none" ? planTotal(offer, s.interval, extra) : null;
+    const p = tot ? { base: tot.total } : undefined;
     const vars = { name, date: formatBillingDate(s.at), plan: planName(s.plan), interval: intervalName(s.interval) };
     return {
       title: name,
@@ -190,7 +193,9 @@ export function offerFeatures(e: Entitlements): string[] {
 }
 
 /** 积分大概够用多少（B11 通读：只看积分数估不出一次花多少，还以为按次收费）：与模型选择框「一次分析约 X 积分」同一组参考值（tierEstimate） */
-export const CREDITS_REFERENCE = msg("参考：一次分析约 6 积分（经济档：便宜，适合日常问答）到 110 积分（旗舰档：最强，最耗积分）；要查很多数据、跑很多步的复杂任务，一次可能几百积分。积分按实际用量扣，不是按次收费。");
+export const CREDITS_REFERENCE = msg("参考：一次分析约 6 积分（经济档：便宜，适合日常问答）到 110 积分（旗舰档：最强，最耗积分），档位在 Agent 设置的「模型」里选；要查很多数据、跑很多步的复杂任务，一次可能几百积分；执行服务每分钟 1 积分。积分按实际用量扣，不是按次收费。");
+/** 免费版只有经济档：参考只写经济档（B11 通读第 3 轮：免费版看到旗舰档会以为能用） */
+export const CREDITS_REFERENCE_FREE = msg("参考：免费版用经济档模型，一次分析约 6 积分，每月 500 积分大约够 80 次；积分按实际用量扣，不是按次收费。");
 
 /** 价格含不含税（M.3 通读要求写清楚） */
 export const taxNote = (currency: Currency) =>
@@ -214,7 +219,7 @@ export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: n
   if (e.monthlyCredits !== null) after.push(t("每月 {n} 积分", { n: e.monthlyCredits.toLocaleString(locale() === "zh" ? "zh-CN" : locale() === "ja" ? "ja-JP" : "en-US") }));
   if (e.editorSeatsIncluded !== null) after.push(t("含 {n} 位编辑者", { n: e.editorSeatsIncluded }));
   if (after.length) out.push(t("之后：{list}。", { list: after.join(t("、")) }));
-  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) out.push(t("现在的 {n} 位编辑者都保留、不另收费，但不能再把成员改成编辑者。", { n: o.editors }));
+  if (o.editors !== undefined && e.editorSeatsIncluded !== null && o.editors > e.editorSeatsIncluded) out.push(t("现在的 {n} 位编辑者都保留，不会因为超出席位多收钱，但不能再把成员改成编辑者。", { n: o.editors }));
   const limits: string[] = [];
   if (e.apps !== null) limits.push(t("应用超过 {n} 个", { n: e.apps }));
   if (e.ontologyScenarios !== null) limits.push(t("业务指标库超过 {n} 个", { n: e.ontologyScenarios }));

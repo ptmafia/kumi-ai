@@ -29,7 +29,7 @@ import {
 } from "./billingCopy";
 import { onBillingChanged } from "./billingEvents";
 import { formatMoney } from "./format";
-import { CREDITS_REFERENCE } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE } from "./billingCopy";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 import { BillingDetailsForm, UpgradeDialog, type UpgradeTab } from "./UpgradeDialog";
 
@@ -196,7 +196,7 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
               )}
               {/* 用超的部分（透支，记在套餐包含那一档的负数）：之后有了积分先补上它（B11 通读：可用数和各档加起来对不上） */}
               {bal.included < 0 && (
-                <span>{t("上次用超了 {n}，已从可用积分里扣回", { n: fmtCredits(-bal.included) })}</span>
+                <span>{t("上次积分不够时先借用了 {n} 积分（让正在进行的回答写完），已从现在的积分里补上", { n: fmtCredits(-bal.included) })}</span>
               )}
               {sub.status === "trialing" ? (
                 <span>{t("试用期间用的是试用积分和加购的积分；升级后按套餐每月发放积分（不结转），加购的 12 个月内有效")}</span>
@@ -204,7 +204,7 @@ export function BillingSections({ overview, now = Date.now(), h, detailsEditor }
                 <span>{t("本周期到 {date}，之后套餐包含的积分重新发放（不结转）", { date: formatBillingDate(bal.periodEnd) })}</span>
               )}
             </p>
-            <p className="m-0 text-caption text-ink-3">{t(CREDITS_REFERENCE)}</p>
+            <p className="m-0 text-caption text-ink-3">{t(sub.plan === "free" ? CREDITS_REFERENCE_FREE : CREDITS_REFERENCE)}</p>
             {sub.plan === "free" && <p className="m-0 text-caption text-ink-3">{t("免费版不能购买积分：升级后可以购买")}</p>}
           </div>
         )}

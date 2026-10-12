@@ -14,7 +14,7 @@ import { BILLING_TERMS } from "../../../shared/billing/terms";
 import { msg } from "../../../shared/i18n/index";
 import type { BillingDetails, Currency, PlanId, SubscriptionView } from "../../../shared/billing/types";
 import { billingApi, type BillingOverview, type OfflineInvoice, type PackOffer, type PlanOffer } from "./api";
-import { CREDITS_REFERENCE, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
+import { CREDITS_REFERENCE, CREDITS_REFERENCE_FREE, planTotal, withTax, changeTiming, downgradeCopy, formatBillingDate, offerFeatures, offerPrice, packName, planName, taxNote, yearlySaving } from "./billingCopy";
 import { formatMoney } from "./format";
 import { OfflineInvoiceView } from "./OfflineInvoiceView";
 
@@ -138,7 +138,7 @@ export function CreditPacksPanel({ overview, busy, onBuy, onShowPlans }: { overv
         ))}
       </div>
       <p className="m-0 text-caption text-ink-3">{t("积分用于 Kumi 模型和平台提供的执行服务；自带 API Key 的模型不扣积分。")}</p>
-      <p className="m-0 text-caption text-ink-3">{t(CREDITS_REFERENCE)}</p>
+      <p className="m-0 text-caption text-ink-3">{t(free ? CREDITS_REFERENCE_FREE : CREDITS_REFERENCE)}</p>
     </div>
   );
 }
@@ -278,7 +278,9 @@ export function UpgradeDialog({
     // 今天大概扣多少：与 Stripe 按比例的规则一致（换周期：新价全额减旧价没用完的部分；同周期：差价 × 剩余比例）
     const curTotal = sub.price ? sub.price.base + extra * (sub.price.extraSeat ?? 0) : 0;
     const frac = sub.periodEnd && sub.periodEnd > sub.periodStart ? Math.max(0, Math.min(1, (sub.periodEnd - Date.now()) / (sub.periodEnd - sub.periodStart))) : 0;
-    const today = next ? Math.max(0, Math.round(interval !== sub.interval ? next.total - curTotal * frac : (next.total - curTotal) * frac)) : null;
+    // 按比例算出的金额取整到元 / 円 / 美元（「约 $4,914.01」带到分又加「约」让人不确定，B11 通读第 3 轮）
+    const unit = cur === "JPY" ? 1 : 100;
+    const today = next ? Math.max(0, Math.round((interval !== sub.interval ? next.total - curTotal * frac : (next.total - curTotal) * frac) / unit) * unit) : null;
     ask({
       title: when === "now" ? t("改为{plan}？", { plan: target }) : t("到期后改为{plan}？", { plan: target }),
       description:

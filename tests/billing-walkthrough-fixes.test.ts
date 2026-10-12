@@ -228,5 +228,5 @@ test("「套餐与账单」积分一块：用超的部分写出来，可用数�
   const noop = () => {};
   const html = renderToStaticMarkup(h(BillingSections, { overview, now, h: { primary: noop, cancel: noop, buyCredits: noop, manageMembers: noop, openPortal: noop, editDetails: noop, viewInvoice: noop } }));
   assert.match(html, /9,737/);
-  assert.match(html, /上次用超了 258，已从可用积分里扣回/);
+  assert.match(html, /上次积分不够时先借用了 258 积分（让正在进行的回答写完），已从现在的积分里补上/);
 });

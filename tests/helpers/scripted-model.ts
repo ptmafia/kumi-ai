@@ -1,7 +1,7 @@
 // 脚本化的假模型（OpenAI 兼容的流式 /v1/chat/completions）：按模型名挂一段脚本，脚本看到这一轮的请求
 // （最后一条用户消息、之后的工具结果、可用的工具名）决定回文字还是调工具。交互卡片、预览、提问的集成测试共用。
 import { createServer, type Server } from "node:http";
-import { LANGUAGE_REMINDERS, LANGUAGE_RULES } from "../../server/engine/language-reminder.ts";
+import { LANGUAGE_REMINDERS } from "../../server/engine/language-reminder.ts";
 import { ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
@@ -38,7 +38,6 @@ export type Script = (input: ScriptInput) => ScriptedReply;
  */
 const ALL_REMINDERS = [...Object.values(LANGUAGE_REMINDERS), ...Object.values(LOOP_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(FAIL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x)), ...Object.values(CREDITS_REMINDERS)];
 export const stripReminder = (text: string): string => {
-  text = text.replace(DURABLE_TAIL, "");
   for (const r of ALL_REMINDERS) text = text.split("\n" + r).join("").split(r).join("");
   return text;
 };
@@ -269,10 +268,3 @@ export async function startApp() {
       }),
   };
 }
-
-/**
- * durable 轨道每次请求追加在末尾的那段（server/engine/durable/prompt.ts 的 requestTail）：回复语言规则 + 今天的日期 + 提醒。
- * 规则与日期在这里剥掉（日期每天变，按标题行匹配），提醒由上面的 ALL_REMINDERS 剥掉。
- */
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const DURABLE_TAIL = new RegExp(`\\n*(?:${Object.values(LANGUAGE_RULES).map(escapeRe).join("|")})\\n\\n## (?:今天|今日|Today)\\n[^\\n]*\\n\\n`, "g");

@@ -15,17 +15,21 @@ export function takeVerifyEmailFlash(): { ok: boolean; text: string } | null {
   flash = null;
   return f;
 }
-// StrictMode 下 effect 会跑两次：同一个令牌只提交一次（令牌是一次性的，第二次会报「已经用过」）
-const submitted = new Set<string>();
+// 同一个令牌在途时只提交一次（StrictMode 下 effect 跑两次；令牌是一次性的，第二次会报「已经用过」）。
+// 提交完就从表里拿掉：同一个标签页里再点一次同一链接会重新提交，如实提示「已经用过」，不会停在加载页
+const inflight = new Map<string, Promise<void>>();
 
 export function VerifyEmailLanding({ token }: { token: string }) {
   useEffect(() => {
-    if (submitted.has(token)) return;
-    submitted.add(token);
-    post("/auth/verify-email", { token })
-      .then(() => (flash = { ok: true, text: t("邮箱已验证") }))
-      .catch((e) => (flash = { ok: false, text: (e as Error).message }))
-      .finally(() => replaceRoute({ name: "home" }));
+    let p = inflight.get(token);
+    if (!p) {
+      p = post("/auth/verify-email", { token })
+        .then(() => void (flash = { ok: true, text: t("邮箱已验证") }))
+        .catch((e) => void (flash = { ok: false, text: (e as Error).message }))
+        .finally(() => inflight.delete(token));
+      inflight.set(token, p);
+    }
+    void p.then(() => replaceRoute({ name: "home" }));
   }, [token]);
   return <BootScreen />;
 }

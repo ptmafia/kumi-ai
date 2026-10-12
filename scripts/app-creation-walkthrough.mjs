@@ -1,28 +1,122 @@
-// 应用创建与持续迭代的端到端走查（docs/superpowers/specs/2026-10-07-app-creation-design.md）：在临时数据目录上启动生产构建，
-// 发布走假 Cloudflare（tests/helpers/fake-cloudflare.ts）。前置条件引导 → 描述起步进会话 → 制作中 → 从资产发布 → 阶段与接着改 →
-// 版本历史与回滚（确认）→ 存为团队模板 → 从模板起步 → 日文界面 → 查看者看不到入口。逐步截图。
+// 应用创建与持续迭代的端到端走查（docs/superpowers/specs/2026-10-07-app-creation-design.md；单一主助手批 2：
+// docs/superpowers/specs/2026-10-12-single-assistant-design.md §4.6）。生产构建 + 假 Cloudflare（发布）+ 本地「边缘」+
+// 本机执行服务（sandbox/local-executor）+ 脚本化的假模型（Kumi 的请求系统提示词里有「你是 Kumi」）。
+//   前置条件引导（「新建应用」→ 缺什么、所有者「去设置」）→ 应用页「新建应用」回首页：搭建意图一行 + 预填「帮我新建一个应用」→
+//   发出第一条：会话在 Kumi 的应用搭建里，页头「正在做应用」+「结束搭建」→ Kumi 按 app-creator：复制模板、写 kumi-app.json 与
+//   dist/index.html、起服务 preview_app、publish_app → 会话里确认发布 → 页头「应用已发布」→ 从资产发布 → 阶段与接着改 →
+//   版本历史与回滚（确认）→ 存为团队模板 → 模板详情起步（Kumi 做，进制作中）→ 日文界面 → 查看者没有入口。
+//   不再自动建「应用构建助手」；可见文字里没有「构建助手」「新建 Agent」「绑定到 Agent」「选一个 Agent」。
 // 用法：npm run build && node --import tsx scripts/app-creation-walkthrough.mjs
-// 环境变量：CHROME_PATH（默认 macOS Chrome）、APP_WALK_OUT（默认 /tmp/kumi-app-walkthrough/<时间戳>）
+// 环境变量：CHROME_PATH（默认 macOS Chrome）、APP_WALK_OUT（默认 /tmp/kumi-app-walkthrough/<时间戳>）、
+//   APP_WALK_SHOTS（关键画面的副本，默认 /tmp/kumi-single/s2）
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttp } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { startFakeCloudflare } from "../tests/helpers/fake-cloudflare.ts";
-import { walkthroughEnv } from "./walkthrough-env.mjs";
+import { startFakeEdge } from "../tests/helpers/fake-edge.ts";
+import { createLocalExecutor } from "../sandbox/local-executor/server.mjs";
+import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
 const out = process.env.APP_WALK_OUT || join("/tmp/kumi-app-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
+const keyShots = process.env.APP_WALK_SHOTS || "/tmp/kumi-single/s2";
 mkdirSync(out, { recursive: true });
+mkdirSync(keyShots, { recursive: true });
 
+const freePort = async () => {
+  const s = createServer();
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  const p = s.address().port;
+  await new Promise((r) => s.close(r));
+  return p;
+};
+
+// ---- Kumi 在沙箱里写出来的应用 ----
+const PROJECT = "projects/weekly-report";
+const MANIFEST = { manifestVersion: 2, name: "weekly-report", description: "销售周报看板", icon: "icon.svg", entry: "/", agents: {}, permissions: ["user.read"], tools: [], network: [], backend: null };
+const APP_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="./kumi-theme.css"><title>销售周报</title></head>
+<body><main class="page page-narrow stack"><header class="page-header"><h1 class="title">销售周报</h1></header>
+<section class="card stack"><p>本周新签 12 单，环比 +20%。</p></section></main></body></html>`;
+const previewPort = await freePort();
+
+// ---- 假模型：Kumi 的请求（系统提示词里有「你是 Kumi」）按 app-creator 一步步做；标题请求（不带工具）给标题 ----
+const bodies = [];
+const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
+const STEPS = ["c_skill", "c_copy", "c_manifest", "c_html", "c_serve", "c_preview", "c_publish"];
+function decide(j) {
+  const msgs = j.messages ?? [];
+  const lastUser = [...msgs].reverse().find((m) => m.role === "user");
+  const user = textOf(lastUser);
+  if (!(j.tools ?? []).length) return { text: user.includes("销售周报") ? "做销售周报应用" : "做应用" };
+  const isKumi = msgs.some((m) => (m.role === "system" || m.role === "developer") && textOf(m).includes("你是 Kumi"));
+  if (!isKumi || !user.includes("帮我新建一个应用")) return { text: "好的，我先看看。" };
+  const after = msgs.slice(msgs.lastIndexOf(lastUser) + 1);
+  const done = new Set(after.flatMap((m) => m.tool_calls ?? []).map((c) => c.id));
+  const tools = new Set((j.tools ?? []).map((t) => t.function?.name));
+  const next = STEPS.find((id) => !done.has(id) && !(id === "c_skill" && !tools.has("load_skill")));
+  const call = (name, args) => ({ calls: [{ id: next, name, args }] });
+  switch (next) {
+    case "c_skill":
+      return call("load_skill", { name: "app-creator" });
+    case "c_copy":
+      return call("bash", {
+        command: `mkdir -p projects && rm -rf ${PROJECT} && cp -r skills/app-creator/templates/vite-ts ${PROJECT} && mkdir -p ${PROJECT}/dist && cp ${PROJECT}/src/kumi-sdk.js ${PROJECT}/src/kumi-theme.css ${PROJECT}/public/icon.svg ${PROJECT}/dist/ && ls ${PROJECT}/dist`,
+      });
+    case "c_manifest":
+      return call("write", { path: `${PROJECT}/kumi-app.json`, content: JSON.stringify(MANIFEST, null, 2) });
+    case "c_html":
+      return call("write", { path: `${PROJECT}/dist/index.html`, content: APP_HTML });
+    case "c_serve":
+      return call("bash", { command: `cd ${PROJECT}/dist && (nohup python3 -m http.server ${previewPort} --bind 0.0.0.0 > ../../pv.log 2>&1 < /dev/null & echo $! > ../../pv.pid)` });
+    case "c_preview":
+      return call("preview_app", { port: previewPort, title: "销售周报", wait_seconds: 15, project: PROJECT });
+    case "c_publish":
+      return call("publish_app", { path: `${PROJECT}/dist`, name: "weekly-report", title: "销售周报", changes: "首个版本：本周签单与环比" });
+    default:
+      return { text: "「销售周报」已发布并固定到侧边栏，之后随时可以在这里接着改。" };
+  }
+}
+const model = createHttp((req, res) => {
+  let raw = "";
+  req.on("data", (d) => (raw += d));
+  req.on("end", () => {
+    const j = JSON.parse(raw || "{}");
+    bodies.push(j);
+    const step = decide(j);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    const chunk = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+    chunk({ role: "assistant" });
+    if (step.calls) {
+      step.calls.forEach((c, index) => chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } }] }));
+      chunk({}, "tool_calls");
+    } else {
+      chunk({ content: step.text });
+      chunk({}, "stop");
+    }
+    res.write(`data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", created: 1, model: j.model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } })}\n\n`);
+    res.end("data: [DONE]\n\n");
+  });
+});
+await new Promise((r) => model.listen(0, "127.0.0.1", r));
+const modelBase = `http://127.0.0.1:${model.address().port}/v1`;
+
+// ---- 假 Cloudflare + 本地边缘 + 本机执行服务 ----
+const SECRET = "app-walk-secret";
 const CF = { token: "cf-walk-token", accountId: "0123456789abcdef0123456789abcdef", namespace: "ns-walk" };
 const fake = await startFakeCloudflare(CF);
-const probe = createServer();
-await new Promise((r) => probe.listen(0, "127.0.0.1", r));
-const port = probe.address().port;
-await new Promise((r) => probe.close(r));
+const edge = await startFakeEdge(fake, SECRET);
+const sandboxRoot = mkdtempSync(join(tmpdir(), "kumi-appwalk-sbx-"));
+const EXECUTOR_TOKEN = "app-walk-executor";
+const executor = createLocalExecutor({ rootDir: sandboxRoot, authToken: EXECUTOR_TOKEN });
+await new Promise((r) => executor.listen(0, "127.0.0.1", r));
+const executorUrl = `http://127.0.0.1:${executor.address().port}/`;
+const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const dataDir = mkdtempSync(join(tmpdir(), "kumi-appwalk-"));
 const server = spawn(process.execPath, ["dist/server.js", "--production"], {
@@ -33,14 +127,18 @@ const server = spawn(process.execPath, ["dist/server.js", "--production"], {
     COOKIE_SECURE: "false",
     KUMI_PUBLIC_TUNNEL: "0",
     ALLOW_PRIVATE_INTEGRATIONS: "true",
+    PRIVATE_INTEGRATION_HOSTS: "127.0.0.1",
     CF_API_BASE: fake.base,
     CF_ACCOUNT_ID: CF.accountId,
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
-    // 执行服务由平台开通（工作空间改不了）：走查里给一个假地址，表示平台已开通
-    CF_SANDBOX_URL: "http://127.0.0.1:9/",
-    CF_SANDBOX_TOKEN: "walk",
+    CF_DISPATCH_SECRET: SECRET,
+    // 平台执行服务：本机的 local-executor 当替身
+    CF_SANDBOX_URL: executorUrl,
+    CF_SANDBOX_TOKEN: EXECUTOR_TOKEN,
+    APP_TOOL_URL_TEMPLATE: edge.template,
+    KUMI_PUBLIC_URL: base,
   }),
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -49,16 +147,25 @@ server.stdout.on("data", (d) => (logs += d));
 server.stderr.on("data", (d) => (logs += d));
 for (let i = 0; i < 150 && !logs.includes(base); i++) await new Promise((r) => setTimeout(r, 100));
 
+const FORBIDDEN = ["构建助手", "新建 Agent", "绑定到 Agent", "选一个 Agent"];
 const errors = [];
+const pids = [];
 let browser;
 let n = 0;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const mk = async (label, locale = "zh-CN", storageState) => {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale, ...(storageState ? { storageState } : {}) });
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale, ...(storageState ? { storageState } : {}) });
+    // 应用的子域名转到本地边缘（https://<脚本名>.apps.example.com/路径 → 边缘的 /<脚本名>/路径）
+    await ctx.route(/^https:\/\/[a-z0-9-]+\.apps\.example\.com\//, async (route) => {
+      const u = new URL(route.request().url());
+      const r = await fetch(`${edge.base}/${u.hostname.split(".")[0]}${u.pathname}${u.search}`, { method: route.request().method() });
+      const p = u.pathname;
+      const type = p.endsWith(".js") ? "text/javascript" : p.endsWith(".css") ? "text/css" : p.endsWith(".svg") ? "image/svg+xml" : p.endsWith(".html") || p.endsWith("/") ? "text/html; charset=utf-8" : (r.headers.get("content-type") ?? "application/octet-stream");
+      await route.fulfill({ status: r.status, headers: { "content-type": type, "access-control-allow-origin": "*" }, body: Buffer.from(await r.arrayBuffer()) });
+    });
     const page = await ctx.newPage();
     page.on("pageerror", (e) => errors.push(`[${label}] ${e}`));
-    // 走查里应用发布在假域名上：应用页探测地址（K-40）会得到 ERR_NAME_NOT_RESOLVED，属于环境原因
     page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_NAME_NOT_RESOLVED/.test(m.text()) && errors.push(`[${label}] ${m.text()}`));
     return page;
   };
@@ -67,13 +174,31 @@ try {
     await page.waitForTimeout(500);
     await page.screenshot({ path: join(out, `${String(++n).padStart(2, "0")}-${name}.png`) });
   };
+  /** 关键画面：1280 与 420 各一张，副本放到 keyShots（app-NN-名字-宽度.png）；ready 在换宽度后等画面就绪 */
+  const keyShot = async (page, id, name, ready = async () => {}) => {
+    for (const width of [1280, 420]) {
+      await page.setViewportSize({ width, height: 860 });
+      await ready();
+      await page.waitForTimeout(500);
+      const file = join(out, `app-${id}-${name}-${width}.png`);
+      await page.screenshot({ path: file });
+      copyFileSync(file, join(keyShots, `app-${id}-${name}-${width}.png`));
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+  };
+  /** 可见文字里不能有「构建助手」「新建 Agent」「绑定到 Agent」「选一个 Agent」 */
+  const noBuilderCopy = async (page, where) => {
+    const text = await page.evaluate(() => document.body.innerText);
+    for (const w of FORBIDDEN) if (text.includes(w)) errors.push(`[${where}] 可见文字里出现「${w}」`);
+  };
   const step = async (page, name, fn) => {
     try {
       await fn();
+      await noBuilderCopy(page, name);
       await shot(page, name);
     } catch (e) {
       errors.push(`[${name}] ${e.message.split("\n")[0]}`);
-      await shot(page, name + "-失败");
+      await shot(page, name + "-失败").catch(() => {});
     }
   };
   const api = (page, method, path, body) =>
@@ -85,23 +210,29 @@ try {
       { method, path, body },
     );
 
-  // ---- 所有者建号
+  // ---- 所有者建号；模型连接给 Kumi 用
   await owner.goto(base);
   await owner.locator("input").first().fill("所有者");
   await owner.locator('input[type="email"]').fill("owner@example.com");
   await owner.locator('input[type="password"]').fill("app-walk-pass-1");
   await owner.locator('button[type="submit"]').click();
   await owner.getByText("好，所有者", { exact: false }).first().waitFor({ timeout: 15000 });
+  const provider = await api(owner, "POST", "/resources", { kind: "provider", name: "假模型", data: { protocol: "openai", baseUrl: modelBase, model: "fake-app", contextWindow: 32000, maxRetries: 0 }, secret: "sk-walk" });
+  if (provider.status >= 300) throw new Error("建模型连接失败：" + JSON.stringify(provider.body));
+  const assistant = await api(owner, "PUT", "/settings/assistant", { providerId: provider.body.id });
+  if (assistant.status >= 300) throw new Error("Kumi 用假模型失败：" + JSON.stringify(assistant.body));
+  const ws = await owner.evaluate(() => localStorage.getItem("kumi-workspace"));
 
-  // ---- 前置条件：没开发布 → 逐条说明，所有者有「去设置」（执行服务由平台开通，这里已开通，不在清单里）
-  await step(owner, "创建入口-前置条件引导", async () => {
+  // ---- 前置条件：没开发布 → 点「新建应用」逐条说明，所有者有「去设置」（执行服务由平台开通，这里已开通，不在清单里）
+  await step(owner, "新建应用-前置条件引导", async () => {
     await owner.goto(base + "/#/apps/mine");
-    await owner.getByRole("button", { name: "创建应用" }).first().click();
+    await owner.getByRole("button", { name: "新建应用" }).first().click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByText("做应用之前还差这些").waitFor({ timeout: 10000 });
     await dlg.getByText("工作空间还没有开启应用发布").waitFor();
     if (await dlg.getByText("执行服务", { exact: false }).count()) throw new Error("平台已开通执行服务，不应列为缺项");
     if ((await dlg.getByRole("button", { name: "去设置" }).count()) !== 1) throw new Error("所有者应有一个「去设置」");
+    if (!/#\/apps/.test(owner.url())) throw new Error("前置条件没满足时不该离开应用页");
   });
   await step(owner, "去设置-跳到应用发布", async () => {
     await owner.getByRole("dialog").getByRole("button", { name: "去设置" }).first().click();
@@ -109,48 +240,101 @@ try {
   });
   await api(owner, "PATCH", "/settings/publish", { enabled: true });
 
-  // ---- 描述起步：例子填进描述，发起后进会话；制作中出现
-  await step(owner, "创建对话框-描述与例子", async () => {
+  // ---- 新建应用：回首页，搭建意图一行 + 预填；发出后进 Kumi 的应用搭建会话
+  const composer = owner.locator("[data-composer-root] textarea");
+  await step(owner, "新建应用-首页搭建意图", async () => {
     await owner.goto(base + "/#/apps/mine");
-    await owner.getByRole("button", { name: "创建第一个应用" }).click();
-    const dlg = owner.getByRole("dialog");
-    await dlg.getByRole("radio", { name: "描述" }).waitFor({ timeout: 10000 });
-    await dlg.getByRole("button", { name: "审批流" }).click();
-    const v = await dlg.locator("textarea").inputValue();
-    if (!v.includes("审批应用")) throw new Error("例子没有填进描述");
-    await dlg.getByText("会话标题：", { exact: false }).waitFor();
+    await owner.getByRole("button", { name: "新建应用" }).first().click();
+    const intent = owner.locator('[data-home-build-intent="app"]');
+    await intent.waitFor({ timeout: 10000 });
+    if (/#\/apps/.test(owner.url())) throw new Error("没有回到首页：" + owner.url());
+    const line = await intent.innerText();
+    if (!line.includes("新建应用") || !line.includes("告诉 Kumi 你要做什么，它会一步步问你")) throw new Error("搭建意图那一行不对：" + line);
+    await composer.waitFor();
+    const v = await composer.inputValue();
+    if (v !== "帮我新建一个应用") throw new Error("输入框没有预填「帮我新建一个应用」：" + v);
+    await keyShot(owner, "01", "新建应用-首页搭建意图", () => intent.waitFor());
   });
-  await step(owner, "开始制作-进入会话", async () => {
-    await owner.getByRole("dialog").getByRole("button", { name: "开始制作" }).click();
+  let sid = "";
+  let publishUrl = "";
+  await step(owner, "应用搭建会话-正在做应用", async () => {
+    await composer.click();
+    await composer.press("End");
+    await composer.pressSequentially("：做一个销售周报看板");
+    await composer.press("Enter");
     await owner.waitForURL(/#\/c\//, { timeout: 15000 });
-    await owner.getByText("审批应用", { exact: false }).first().waitFor({ timeout: 15000 });
+    sid = owner.url().split("#/c/")[1].split(/[/?]/)[0];
+    const s = (await api(owner, "GET", `/sessions/${sid}`)).body?.session;
+    const kumi = (await api(owner, "GET", "/bootstrap")).body.resources.find((r) => r.kind === "agent" && r.id === s?.agentId);
+    if (!s?.build || s.build.kind !== "app" || !s.build.active) throw new Error("会话不在应用搭建里：" + JSON.stringify(s?.build));
+    if (!kumi || kumi.name !== "Kumi") throw new Error("会话不是 Kumi 的：" + s?.agentId);
+    await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 15000 });
+    await owner.locator("[data-build-end]").filter({ hasText: "结束搭建" }).waitFor();
   });
-  await step(owner, "我的-制作中", async () => {
-    await owner.goto(base + "/#/apps/mine");
-    const list = owner.getByRole("list", { name: "制作中" });
-    await list.getByRole("listitem").first().waitFor({ timeout: 10000 });
-    await list.getByRole("button", { name: "回到会话" }).first().waitFor();
-  });
-  const boot = await api(owner, "GET", "/bootstrap");
-  if (!boot.body.resources.some((r) => r.kind === "agent" && r.name === "应用构建助手")) errors.push("[构建助手] 没有自动建出「应用构建助手」");
 
-  // ---- 从资产发布：HTML 页面 → 应用
+  // ---- Kumi 按 app-creator 做：bash / 写文件 / 预览 / 发布（发布要确认；其余要确认的一并允许）
+  // 发布确认卡：摘要写明「新建应用「销售周报」」（approvalSummary.ts publish_app）
+  const publishCard = owner.locator("[data-approval]").filter({ hasText: "新建应用「销售周报」" });
+  await step(owner, "发布确认卡", async () => {
+    const pending = owner.locator("[data-approval]").filter({ has: owner.locator("[data-approval-allow]") });
+    for (let i = 0; i < 40; i++) {
+      await pending.first().waitFor({ timeout: 30000 });
+      if (await publishCard.count()) break;
+      await pending.first().locator("[data-approval-allow]").click();
+      await owner.waitForTimeout(400);
+    }
+    await publishCard.waitFor({ timeout: 5000 });
+    // 发布前：页头仍是「正在做应用」
+    await keyShot(owner, "02", "应用搭建会话-正在做应用", async () => {
+      await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 10000 });
+      await publishCard.scrollIntoViewIfNeeded();
+    });
+    // 模型按顺序做完了复制模板、写 manifest 与页面、起服务、预览
+    const ids = bodies.flatMap((b) => b.messages ?? []).flatMap((m) => m.tool_calls ?? []).map((c) => c.id);
+    for (const id of ["c_copy", "c_manifest", "c_html", "c_serve", "c_preview"]) if (!ids.includes(id)) throw new Error("发布前没走到 " + id);
+    const last = bodies.filter((b) => (b.tools ?? []).length).at(-1);
+    const results = last.messages.filter((m) => m.role === "tool").map(textOf);
+    const preview = results.find((t) => /"preview":\s*true/.test(t));
+    if (!preview) throw new Error("preview_app 没有成功：" + results.slice(-2).join(" | ").slice(0, 400));
+    if (!/"kumiApp"/.test(preview)) throw new Error("preview_app 没认出 kumi-app.json：" + preview.slice(0, 300));
+  });
+  const pidFile = join(sandboxRoot, ws ?? "", sid, "projects", "pv.pid");
+  if (existsSync(pidFile)) pids.push(Number(readFileSync(pidFile, "utf8").trim()));
+  await step(owner, "应用已发布", async () => {
+    await publishCard.locator("[data-approval-allow]").click();
+    await owner.getByText("已发布并固定到侧边栏", { exact: false }).first().waitFor({ timeout: 30000 });
+    await owner.locator("[data-build-badge]").filter({ hasText: "应用已发布" }).waitFor({ timeout: 15000 });
+    if (await owner.locator("[data-build-end]").count()) throw new Error("发布后不该再有「结束搭建」");
+    const s = (await api(owner, "GET", `/sessions/${sid}`)).body?.session;
+    if (s.build?.active || s.build?.outcome !== "published") throw new Error("发布后会话的搭建标记不对：" + JSON.stringify(s.build));
+    const list = (await api(owner, "GET", "/apps")).body;
+    const made = list.find((a) => a.name === "销售周报" || a.name === "weekly-report");
+    if (!made) throw new Error("应用没有出现在应用列表：" + JSON.stringify(list).slice(0, 300));
+    publishUrl = made.url ?? "";
+    await keyShot(owner, "03", "应用已发布", () => owner.locator("[data-build-badge]").filter({ hasText: "应用已发布" }).waitFor());
+  });
+  if (publishUrl && !fake.scripts.get(publishUrl.match(/https:\/\/([^.]+)\./)?.[1] ?? "")) errors.push("[应用已发布] 假 Cloudflare 上没有这个应用的脚本：" + publishUrl);
+  const boot = await api(owner, "GET", "/bootstrap");
+  if (boot.body.resources.some((r) => r.kind === "agent" && /构建助手/.test(r.name))) errors.push("[构建助手] 不应再自动建出「应用构建助手」");
+
+  // ---- 从资产发布：HTML 页面 → 应用（「从模板或资产创建」）
   await api(owner, "POST", "/resources", { kind: "artifact", name: "销售看板", data: { format: "html", content: "<!doctype html><h1>销售看板 v1</h1>", description: "", agentId: "", sessionId: "" } });
   await step(owner, "从资产发布", async () => {
-    await owner.getByRole("button", { name: "创建应用" }).first().click();
+    await owner.goto(base + "/#/apps/mine");
+    await owner.getByRole("button", { name: "从模板或资产创建" }).click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByRole("radio", { name: "从资产发布" }).click();
     await dlg.getByRole("radiogroup", { name: "选择资产" }).getByRole("radio", { name: /销售看板/ }).click();
     await dlg.locator("input").last().fill("sales-board");
     await dlg.getByRole("button", { name: "发布" }).click();
     await dlg.waitFor({ state: "detached", timeout: 15000 });
-    await owner.getByRole("list", { name: "已发布" }).getByText("sales-board").waitFor({ timeout: 10000 });
+    await owner.getByRole("listitem").filter({ hasText: "sales-board" }).first().waitFor({ timeout: 10000 });
   });
   const apps = (await api(owner, "GET", "/apps")).body;
   const app = apps.find((a) => a.name === "sales-board");
   if (!app?.hasSource) errors.push("[从资产发布] 应该保存了源码");
   await step(owner, "我的-阶段与接着改", async () => {
-    const card = owner.getByRole("list", { name: "已发布" }).getByRole("listitem").filter({ hasText: "sales-board" });
+    const card = owner.getByRole("listitem").filter({ hasText: "sales-board" });
     await card.getByText("仅自己可见").waitFor();
     await card.getByRole("button", { name: "接着改" }).click();
     const dlg = owner.getByRole("dialog");
@@ -187,7 +371,7 @@ try {
     if (script && !body.includes("v1")) throw new Error("线上内容没有回到 v1");
   });
 
-  // ---- 存为团队模板 → 资产库里能看到 → 从模板起步
+  // ---- 存为团队模板 → 资产库里能看到 → 从模板起步（Kumi 在应用搭建里做，进「制作中」）
   await step(owner, "存为团队模板", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
     await owner.getByRole("button", { name: "应用操作", exact: true }).click({ timeout: 15000 });
@@ -208,28 +392,49 @@ try {
     await radio.waitFor({ timeout: 10000 });
     if ((await radio.getAttribute("aria-checked")) !== "true") throw new Error("模板没有预选");
   });
-  await owner.keyboard.press("Escape");
+  await step(owner, "从模板开始制作-Kumi 应用搭建", async () => {
+    await owner.getByRole("dialog").getByRole("button", { name: "开始制作" }).click();
+    await owner.waitForURL(/#\/c\//, { timeout: 15000 });
+    const tsid = owner.url().split("#/c/")[1].split(/[/?]/)[0];
+    const s = (await api(owner, "GET", `/sessions/${tsid}`)).body?.session;
+    if (s.build?.kind !== "app" || !s.build.active) throw new Error("从模板开始的会话不在应用搭建里：" + JSON.stringify(s.build));
+    await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 15000 });
+  });
+  await step(owner, "我的-制作中", async () => {
+    await owner.goto(base + "/#/apps/mine");
+    const list = owner.getByRole("list", { name: "制作中" });
+    await list.getByRole("listitem").first().waitFor({ timeout: 10000 });
+    await list.getByRole("button", { name: "回到会话" }).first().waitFor();
+  });
 
   // ---- 日文界面
   const state = await owner.context().storageState();
   const ja = await mk("ja", "ja-JP", state);
-  await step(ja, "日文-创建对话框", async () => {
+  await step(ja, "日文-从模板或资产创建", async () => {
     await ja.goto(base + "/#/apps/mine");
     // 首次打开会按浏览器语言对齐账号语言并刷新一次：等页面稳定再改
     await ja.waitForLoadState("networkidle");
     await ja.waitForTimeout(1000);
     await api(ja, "PATCH", "/auth/locale", { locale: "ja" });
     await ja.reload();
-    await ja.getByRole("button", { name: "アプリを作成" }).first().click({ timeout: 15000 });
+    await ja.getByRole("heading", { name: "作成中" }).waitFor({ timeout: 15000 });
+    await ja.getByRole("button", { name: "テンプレートやアセットから作成" }).click({ timeout: 15000 });
     const dlg = ja.getByRole("dialog");
     await dlg.getByRole("radio", { name: "既存のアプリを修正" }).waitFor({ timeout: 10000 });
-    await dlg.getByText("どんなアプリを作りますか？").waitFor();
+    await dlg.getByRole("radio", { name: "テンプレートから" }).waitFor();
   });
-  await step(ja, "日文-我的", async () => {
+  await step(ja, "日文-新建应用-首页搭建意图", async () => {
     await ja.keyboard.press("Escape");
-    await ja.getByRole("heading", { name: "作成中" }).waitFor({ timeout: 10000 });
-    await api(ja, "PATCH", "/auth/locale", { locale: "zh" });
+    await ja.getByRole("button", { name: "新しいアプリ" }).first().click();
+    const intent = ja.locator('[data-home-build-intent="app"]');
+    await intent.waitFor({ timeout: 10000 });
+    const line = await intent.innerText();
+    if (!line.includes("新しいアプリ") || !line.includes("作りたいものを Kumi に伝えると")) throw new Error("日文的搭建意图不对：" + line);
+    const v = await ja.locator("[data-composer-root] textarea").inputValue();
+    if (v !== "新しいアプリを作成したい") throw new Error("日文预填不对：" + v);
   });
+  await ja.getByRole("button", { name: "作成を取り消す" }).click().catch(() => {});
+  await api(ja, "PATCH", "/auth/locale", { locale: "zh" });
 
   // ---- 查看者：没有创建入口
   const invite = await api(owner, "POST", "/members", { email: "viewer@example.com", role: "viewer" });
@@ -242,19 +447,31 @@ try {
     await viewer.waitForTimeout(1500);
     await viewer.goto(base + "/#/apps/mine");
     await viewer.getByRole("heading", { name: "探索应用" }).waitFor({ timeout: 10000 });
-    if (await viewer.getByRole("button", { name: "创建应用" }).count()) throw new Error("查看者不应看到「创建应用」");
+    for (const name of ["新建应用", "从模板或资产创建"]) if (await viewer.getByRole("button", { name }).count()) throw new Error(`查看者不应看到「${name}」`);
   });
 } catch (e) {
   errors.push("走查中断：" + e.message);
 } finally {
+  for (const p of pids) {
+    try {
+      process.kill(p);
+    } catch {
+      /* 已退出 */
+    }
+  }
   if (browser) await browser.close().catch(() => {});
   server.kill("SIGTERM");
+  model.close();
+  executor.close();
+  await edge.close();
   await fake.close();
   await new Promise((r) => setTimeout(r, 500));
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(sandboxRoot, { recursive: true, force: true });
 }
-console.log("截图：" + out);
+console.log("截图：" + out + "；关键画面：" + keyShots);
 if (errors.length) {
   console.log("问题：\n" + errors.map((e) => " - " + e).join("\n"));
+  if (/Error|error/.test(logs)) console.log(logs.split("\n").filter((l) => /error|Error/.test(l)).slice(-20).join("\n"));
   process.exitCode = 1;
 } else console.log("应用创建走查通过");

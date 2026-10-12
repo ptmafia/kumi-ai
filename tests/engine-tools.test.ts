@@ -2708,11 +2708,11 @@ test("MCP 连接失败时其它工具仍可用（不整体失败），且记一�
 // 与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志，而不是 runs.error/SSE）
 // 上的表现：MCP 资源配置了 bearer 密钥时（server/mcp.ts:26-28 的
 // `headers.Authorization = \`Bearer ${key}\``），若远端认证失败并在响应体里把
-// 收到的 Authorization 头原样回显（真实场景：@modelcontextprotocol/sdk 的
-// StreamableHTTPClientTransport 在没有 authProvider 的 401/非 2xx 响应上，会把
-// 响应体原文拼进 `Streamable HTTP error: Error POSTing to endpoint: ${text}` 这个
-// 异常 message——见 node_modules/@modelcontextprotocol/sdk 的
-// dist/esm/client/streamableHttp.js:364——不是臆造场景），compileAllTools 的
+// 收到的 Authorization 头原样回显（真实场景：pi-mcp 的 StreamableHttpTransport
+// 在 401 以外的非 2xx 响应上，会把响应体前 500 字拼进
+// `MCP HTTP request failed with status ${status}: ${body}` 这个异常 message——见
+// node_modules/@earendil-works/pi-mcp 的 dist/transports/streamable-http.js
+// describeHttpFailure；401 只报「MCP server requires authentication」不带响应体），compileAllTools 的
 // catch 块此前直接 `(e instanceof Error ? e.message : String(e))` 塞进
 // console.warn，未脱敏地进服务器日志。
 //
@@ -2727,7 +2727,8 @@ async function startLeakyMcpAuthServer(
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
-    res.writeHead(401, { "Content-Type": "application/json" });
+    // 403（不是 insufficient_scope）：响应体会进异常 message
+    res.writeHead(403, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: { message: errorBodyMessage } }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));

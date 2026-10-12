@@ -251,6 +251,80 @@
 
 ---
 
+## R9 结论：pi-ai 分类器能不能用在意图路由（2026-10-13）
+
+**一句话**：搭建模式触发**不用**；资产提示重排**不用**；本体选择**条件用**，但要先用真实模型测过准确率和延迟、达标了才接（R9 不调用真实模型，这两项测不了）。所以本批不接入运行路径，只留下一个独立实验和一组标注样例。
+
+### 上游能力（pi-ai 1.1.0 README「Classification」与 `dist/api/*`）
+
+- 接口：`models.classify(model, { state, images?, questions })`。一次请求可以问多个问题，题型有三种：`choice`（返回选中项、每项概率、confidence）、`score`、`bool`（返回概率）。分类器不生成文字，只按**输入 tokens** 计价。这个调用永远不会抛错：出错时 `stopReason` 为 `"error"`，被中止时为 `"aborted"`。可以传 `signal / timeoutMs / maxRetries`（默认重试 2 次）和 `fetch`（能接 `llmFetch` 出口）。durable 的 `HookApi.models` / `ToolExecutionApi.models` 和对话用的是同一个 Models，钩子里可以直接调。
+- 模型与目录价（美元 / 百万输入 tokens）：
+  - OpenAI 直连：`gpt-6-luna`（`openai-decisions`）0.1，只能用 API Key，用 ChatGPT 登录不行。
+  - 经 OpenRouter（`typesafe-system-one`）：Jev 1.13 0.042，Clef Flash 0.09，Luna Decisions 0.1，pplx-decider 0.02，等等。
+  - 另外还有 Cloudflare Workers AI（Clef / Clef Flash）和本地 llama.cpp。
+- **准确率和延迟上游都没给数字**，只写了输入超过约 60 万 tokens 时会撞 5 秒网关超时。`temperature` 对 Decisions / System One 无效。
+- 走哪条路：Kumi 模型已经有平台托管的 `openai`、`openrouter` 上游 Key（global 区），所以分类器可以平台托管，不需要租户自己建连接。但 **cn 区不能用 openai / openrouter，目录里也没有国产分类器**，cn 区只能用关键词。结论是关键词路径一定要保留，分类器最多是 global 区上的一层增强。
+
+### 成本估算（`estimateCredits`：输入 tokens × 目录价 × 1.3 ÷ $0.005；门槛是 0.05 积分）
+
+| 用途 | 请求内容 | Luna | Jev 1.13 |
+|---|---|---|---|
+| 搭建模式 | 一句话 + 1 个四选一的 choice | 0.0046 | 0.0019 |
+| 本体选择，8 个候选 | 一句话 + 1 个 choice（每项写名称、说明、触发词） | 0.0115 | 0.0048 |
+| 本体选择，40 个候选 | 同上 | **0.0506（超门槛）** | 0.0213 |
+| 资产重排，10 个候选 | 一句话 + 10 个 bool | 0.0168 | 0.0071 |
+
+经济档一次分析大约 6 积分，分类器一次不到它的 0.3%。成本不是障碍；真正的问题是首字时间（延迟）和准确率能不能比现有做法好。
+
+### 三个用途
+
+1. **判断要不要进入搭建模式，以及是本体、应用还是接入：不用。**
+   - 入口按钮建会话时已经带上搭建模式，不用判断。对话里说「帮我搭」，由主模型调 `start_build` 决定：这一步在同一轮里完成，不多发请求；durable 下 `configure({ tools })` 保住缓存，下一次请求就有搭建工具。主模型看得到整段上下文，判断应该比只看一句话的分类器准。
+   - 对话里要搭建的情况本来就少。用分类器就得每条消息都跑一次，只为抓住这一小部分。误判进入搭建模式的代价用户看得见：页头会变，工具也会换。分类器最多只能省下 `start_build` 那一次工具调用。
+   - 什么时候再议：批 2 上线后如果统计到明显漏判（例如超过 5% 的搭建对话靠用户事后点按钮补救），再考虑。即使用，也只在置信度 ≥ 0.9 时给一条隐藏提示，不自动进入搭建模式。
+2. **多个场景本体都可能相关时选哪一个：条件用。**
+   - 这是关键词最弱的地方。在实验的标注样例里关键词只答对 6 / 9：同义说法（老客回购 → 会员复购）和隐含说法（十一月那波活动）都接不住，「年中大促」还被选成了双 11，选错比不选更糟。选错本体就会用错口径。
+   - 接入要同时满足这些条件：
+     - (a) 只在目录模式（场景多于一个）下调用，而且关键词结果不是「唯一命中且名称说中（得分 ≥ 3）」；
+     - (b) 候选最多 12 个，按「最近用过 → 关键词命中 → 名称」取。40 个全量在 Luna 上超门槛；如果要全量，只能用 Jev 一档的模型；
+     - (c) 只在 global 区用；
+     - (d) 预算 300ms：超时、出错、拿不准一律退回关键词（`classifyWithBudget` + `readOntologyPick`）。分类结果只写进 `ontology_hint` 隐藏提示：有一个明显相关的就提示它，几个都可能相关就让模型先 `ask_user`，不替模型做决定；
+     - (e) **接之前**：先把标注集从现在 9 条扩到至少 100 条真实问法（从会话里抽），然后在真实模型上跑同一个 `accuracy()`。要求准确率比关键词高至少 10 个百分点，「选错」的条数不多于关键词，p95 延迟 < 300ms。
+   - 延迟怎么放：`before_run` / 第一次 `beforeRequest` 是串行的，分类器的耗时会直接加到首字时间上。应该在 `submit` 前和 `resolveKumiConfig`、目录加载一起并行发起。计量要新增一个来源 `intent`（界面名「意图判断」）。
+   - 达标后接入约 1 天：平台托管分类器 provider（复用 `kumi-catalog` 的上游 Key 和 `llmFetch`，不进租户连接）、计量来源、在 `kumi-scope` 算 `relevant` 的地方调用、计量来源名称的 i18n。
+3. **资产提示的相关性重排：不用。**
+   - 重排只能给 `assetHints` 按名称二字组已经找出来的候选排顺序。它的真正问题是漏召回，重排补不上。
+   - 提示本身不超过 600 字，只供参考，多提示一条的代价是几十个 tokens。每条消息都带资产提示，重排就等于每条消息多一次请求、多一段延迟，换来的好处很小。
+   - 要改进应该在召回这一侧（比如 `search_assets` 做语义检索），不在这次迁移范围内。
+
+### 和现在关键词做法的对比
+
+| | 关键词（现状） | 分类器 |
+|---|---|---|
+| 成本 | 0 | 每次 0.002–0.05 积分 |
+| 延迟 | 本地或一次 SQL，毫秒级 | 一次外部请求，上游没给数字，要实测；预算 300ms |
+| 同义和隐含说法 | 接不住（标注样例里 3 / 9 错） | 可能接得住，**未测** |
+| cn 区 | 能用 | 没有可用模型 |
+| 能不能解释 | 能（命中了哪个触发词） | 只有概率 |
+| 失败时 | 不会失败 | 退回关键词 |
+
+### 实验代码（不接入运行路径）
+
+- `server/engine/durable/classifier.ts`：
+  - 三个用途的问题构造和答案读取：`buildIntentContext / readBuildIntent`、`ontologyPickContext / readOntologyPick / keywordOntologyPick`、`assetRerankContext / readAssetRerank`；
+  - 预算内调用：`classifyWithBudget(classify, model, context, { budgetMs, signal, options })`，不重试，超时、出错时 `result = null`；
+  - 成本：`classifierCredits(usage)`、`estimateCredits(model, context)`；
+  - 评估：`accuracy(cases, decide, same)`。
+- `tests/durable-classifier.test.ts`（8 项）：
+  - 脚本化 provider 走 `Models.classify`；
+  - 脚本化 `fetch` 走真实的 `openai-decisions` 适配器，核对请求形状（choice / predicate）和用量折算出的积分；
+  - 300ms 超时后放弃；
+  - 关键词基线 6 / 9；分类器拿不准时退回关键词，组合结果 8 / 9（这是脚本化的结果，只用来证明组合逻辑，不代表真实准确率）；
+  - 成本估算（上表的数字就是这项测试打印出来的）。
+- 命令：`node --import tsx --test tests/durable-classifier.test.ts`（纯函数，不碰数据库，sqlite / pg 结果相同）。
+
+---
+
 ## 附：原型批验证记录（2026-10-13）
 
 - 安装：`pnpm install`（策略 2 天，无例外）新增 `@earendil-works/pi-durable 1.1.0`、`@earendil-works/chord 1.1.0`、`pi-ai-next → @earendil-works/pi-ai 1.1.0`。

@@ -517,7 +517,9 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     });
 
     // 等确认的提醒处理过了（确认、拒绝、超时、运行终止）：标已读（走查 11 G7）
-    await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid }));
+    // 结果写进提醒（走查 12 G7）：铃铛里改成「已同意 / 已拒绝 / 已过期」
+    const settled = verdict.approved ? "approved" : verdict.human ? "rejected" : verdict.reason === "审批超时未处理" ? "expired" : "cancelled";
+    await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid, outcome: settled }));
 
     // 人做过决定（批准或拒绝）才算确认过这条中断记录；超时、运行终止的强制拒绝
     // 不算，下次同样的重调仍要问。

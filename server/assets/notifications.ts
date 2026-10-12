@@ -33,13 +33,21 @@ export async function notify(n: { workspaceId: string; userId: string; actorId: 
 }
 
 /**
- * 等人处理的提醒（approval_pending / question_pending）处理过了就标已读（真实模型走查 11 G7：铃铛里已经确认 / 回答过的还是未读）。
- * 提醒的 data.ref 是那次确认 / 提问的 action id；只标这一条，同一会话里别的还在等的不动。失败只记日志。
+ * 等人处理的提醒（approval_pending / question_pending）处理过了就标已读（真实模型走查 11 G7：铃铛里已经确认 / 回答过的还是未读），
+ * 并记下结果 data.outcome（走查 12 G7：铃铛里的文字改成「已同意 / 已拒绝 / 已回答」，不再写「在等你确认」）。
+ * 提醒的 data.ref 是那次确认 / 提问的 action id；只改这一条，同一会话里别的还在等的不动；已经手动标过已读的，已读时间不动、结果照样补上。失败只记日志。
  */
-export async function settlePendingNotice(n: { workspaceId: string; userId: string; kind: "approval_pending" | "question_pending"; ref: string }): Promise<void> {
+export type PendingOutcome = "approved" | "rejected" | "expired" | "cancelled" | "answered" | "skipped";
+export async function settlePendingNotice(n: { workspaceId: string; userId: string; kind: "approval_pending" | "question_pending"; ref: string; outcome?: PendingOutcome }): Promise<void> {
   if (!n.userId || !n.ref) return;
   try {
-    await repo(Notifications).update({ workspaceId: n.workspaceId, userId: n.userId, kind: n.kind, readAt: IsNull(), data: Like(`%"ref":${JSON.stringify(n.ref)}%`) }, { readAt: now() });
+    const rows = await repo(Notifications).find({ where: { workspaceId: n.workspaceId, userId: n.userId, kind: n.kind, data: Like(`%"ref":${JSON.stringify(n.ref)}%`) }, select: { id: true, data: true, readAt: true } });
+    const at = now();
+    for (const r of rows) {
+      const data = safeJson(r.data);
+      if (data.ref !== n.ref) continue;
+      await repo(Notifications).update({ id: r.id }, { readAt: r.readAt ?? at, ...(n.outcome ? { data: JSON.stringify({ ...data, outcome: n.outcome }) } : {}) });
+    }
   } catch (e) {
     log.warn("提醒标已读失败", { kind: n.kind, err: e });
   }

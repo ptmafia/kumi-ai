@@ -49,12 +49,15 @@ export function ImportDataDialog({
   initialType,
   onClose,
   onImported,
+  canBuild = true,
 }: {
   /** 能导入的类型（团队维护、已发布、你能编辑的）：全名与标题 */
   types: { name: string; title: string }[];
   initialType?: string;
   onClose: () => void;
   onImported: (run: ImportRun) => void;
+  /** 能不能让 Kumi 搭建（工作空间编辑者以上；成员进不了搭建模式，不给这个按钮） */
+  canBuild?: boolean;
 }) {
   const [type, setType] = useState(initialType ?? types[0]?.name ?? "");
   const typeTitle = types.find((x) => x.name === type)?.title ?? type;
@@ -292,10 +295,12 @@ export function ImportDataDialog({
                 <Button variant="link" size="sm" disabled={busy} onClick={reset}>
                   {t("换一个文件")}
                 </Button>
-                <Button variant="ghost" size="sm" className="sm:ml-auto" onClick={askAgent} data-ontology-import-agent>
-                  <Sparkles aria-hidden />
-                  {t("让 Kumi 帮我对字段")}
-                </Button>
+                {canBuild && (
+                  <Button variant="ghost" size="sm" className="sm:ml-auto" onClick={askAgent} data-ontology-import-agent>
+                    <Sparkles aria-hidden />
+                    {t("让 Kumi 帮我对字段")}
+                  </Button>
+                )}
               </div>
               {!preview ? (
                 loading ? <Spinner label={t("正在读取文件…")} /> : null

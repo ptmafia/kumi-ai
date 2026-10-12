@@ -42,6 +42,7 @@ import { listUploads, readUpload } from "../engine/uploads";
 import { tableFormatOf } from "../engine/tabular";
 import { runOf } from "../engine/run-context";
 import { getOntology, lockOntology, ontologyData, publishedOf, coreRow, writeOntology } from "./defs.ts";
+import { setBuildStep } from "../engine/build-modes.ts";
 import { loadRuntime } from "./runtime.ts";
 import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
@@ -870,7 +871,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     tool(
       "update_build_progress",
       "记录构建进度：现在第几步，以及要人定的决定项（题目用业务话；choice = 用户选的；pending = 用户选了「先按推荐，之后再看」）。每步开始时调一次，每批问题答完后再调一次。" +
-        "构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」，检查卡写「还有 N 项按推荐暂定」。只写草稿的构建进度，不改定义。",
+        "页头按它显示「正在搭建本体 · 第 N/5 步」（结果里的 phase 是归并后的大步），检查卡写「还有 N 项按推荐暂定」。只写草稿的构建进度，不改定义。",
       progressParams,
       async (p: Static<typeof progressParams>, t) => {
         const locale = localeOf(t);
@@ -892,6 +893,13 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           noteBuildStep(t.sessionId, next.step);
           return { build };
         });
+        // 页头「正在搭建本体 · 第 N/5 步」：会话在本体搭建模式里时，按归并后的大步更新会话标记（带上在搭的是哪套本体）
+        const phase = (progress as BuildProgressData | null)?.phase;
+        if (phase) {
+          const o = await getOntology(asUser(t.ctx), target).catch(() => null);
+          const buildTarget = o ? { id: o.id, name: o.name, layer: ontologyData(o).layer } : undefined;
+          await setBuildStep(t.ctx, t.sessionId, "ontology", phase, t.runId || undefined, buildTarget).catch((e) => console.warn("[ontology] 更新搭建步数失败：" + (e instanceof Error ? e.message : String(e))));
+        }
         return {
           ...(progress ? { progress, pendingTitles } : {}),
           line,

@@ -259,7 +259,7 @@ export function agentRefusal(text: string): string {
   // i18n-ignore：给模型看的工具错误
   return (
     text.replace(/save_ontology/g, "propose_ontology_changes").replace(/get_ontology/g, "describe_ontology") +
-    "\n（你是绑定了本体的 Agent：只能提议改动，生效要由能发布的人发布。同一个问题改了两次还退回，就别再试：告诉用户卡在哪，请他在本体页打开「本体构建助手」来改，或请有编辑权限的同事改。本体里已经有的指标直接用 compute_metric 算，不用新建。）"
+    "\n（你现在不在本体搭建里：只能提议改动，生效要由能发布的人发布。同一个问题改了两次还退回，就别再试：告诉用户卡在哪，请他让 Kumi 进入本体搭建来改（本体页「让 Kumi 完善」），或请有编辑权限的同事改。本体里已经有的指标直接用 compute_metric 算，不用新建。）"
   );
 }
 

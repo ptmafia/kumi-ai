@@ -62,7 +62,7 @@ export type SampleResult = {
 async function findIntegration(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
   const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
   const hit = all.find((r) => r.id === ref) ?? all.find((r) => r.data?.slug === ref);
-  if (!hit) fail(404, "还没有集成「{integration}」：先让集成构建助手建好并连接", { integration: ref }, { code: "integration_missing" });
+  if (!hit) fail(404, "还没有集成「{integration}」：先让 Kumi 接入并连接", { integration: ref }, { code: "integration_missing" });
   return hit!;
 }
 
@@ -90,7 +90,7 @@ function maskFlat(rec: Record<string, unknown>): Record<string, unknown> {
 
 export async function sampleSource(ctx: Context, o: SampleInput): Promise<SampleResult> {
   const integ = await findIntegration(ctx, o.integration);
-  if (!integ.data.actions?.some((a) => a.name === o.action)) fail(400, "集成「{name}」没有读动作「{action}」：让集成构建助手补上", { name: integ.name, action: o.action }, { code: "action_missing" });
+  if (!integ.data.actions?.some((a) => a.name === o.action)) fail(400, "集成「{name}」没有读动作「{action}」：让 Kumi 补上", { name: integ.name, action: o.action }, { code: "action_missing" });
   let range = o.range;
   if (!range && templateVars(o.input ?? {}).some((v) => v.startsWith("range."))) {
     const today = dateInZone(Date.now(), o.timezone || "UTC");

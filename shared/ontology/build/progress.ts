@@ -1,6 +1,6 @@
 /**
  * 构建进度（计划 M2-4 §0.1「update_build_progress」；设计 §3.4 的第 0–10 步）：存在草稿的 build 字段里（不进定义哈希），
- * 构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」（工具结果带结构化进度，页头按界面语言渲染），检查卡写「还有 N 项按推荐暂定」。
+ * 搭建会话页头显示「正在搭建本体 · 第 N/5 步」（phaseOf 归并），点开看「第 6 步 · 口径 · 已决定 12 / 约 22」（工具结果带结构化进度，页头按界面语言渲染），检查卡写「还有 N 项按推荐暂定」。
  * 以及「人能看懂」的硬规则（计划 §F.1）：构建出来的类型、属性、关系、指标、验证规则都要有业务说明——undescribed 列出还缺的。
  * 前后端共用、纯函数。
  */
@@ -44,6 +44,33 @@ const SCRATCH_FROM_TEMPLATE: Record<number, number> = { 8: 6, 9: 7, 10: 7 };
 const stepsOf = (path: BuildPath | undefined) => (path === "scratch" ? SCRATCH_STEPS : BUILD_STEPS);
 /** 模板流程的「回到第 N 步」（4 套模板、6 口径、8 基准问题、9 校验）在从零搭建里是第几步 */
 export const scratchStepOf = (templateStep: number): number => ({ 4: 3, 5: 4, 6: 5, 8: 6, 9: 7, 10: 7 })[templateStep] ?? templateStep;
+
+/**
+ * 页头的 5 大步（单一主助手设计 §3.3、效果图 04「正在搭建本体 · 第 2/5 步」）：把模板路的 11 步、从零路的 8 步归并成用户看得懂的 5 步。
+ * 名字与 Kumi 开场白一致：① 定范围 ② 看数据在哪 ③ 定对象和关系 ④ 定指标口径 ⑤ 检查并发布。
+ */
+export const BUILD_PHASES: readonly string[] = [
+  msg("build-phase::定范围"),
+  msg("build-phase::看数据在哪"),
+  msg("build-phase::定对象和关系"),
+  msg("build-phase::定指标口径"),
+  msg("build-phase::检查并发布"),
+];
+export const BUILD_PHASE_TOTAL = BUILD_PHASES.length;
+/**
+ * 模板路（BUILD_STEPS 0–10）→ 大步：复用公共本体、定范围 → ①；盘点、取样（看数据在哪、长什么样）→ ②；
+ * 套模板、关系（对象与关系成形）→ ③；口径、划分（指标怎么算、按什么拆）→ ④；基准问题、校验、评审（发布前的检查）→ ⑤。
+ */
+const TEMPLATE_PHASE = [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5] as const;
+/** 从零路（SCRATCH_STEPS 0–7）→ 大步：复用、定范围 → ①；数据从哪来 → ②；长出类型、找关系 → ③；定指标 → ④；基准问题、检查与发布 → ⑤ */
+const SCRATCH_PHASE = [1, 1, 2, 3, 3, 4, 5, 5] as const;
+
+/** 第几步（按路）→ 页头的第几大步（1–5）；越界时取最近的一端 */
+export function phaseOf(step: number, path?: BuildPath): number {
+  const table: readonly number[] = path === "scratch" ? SCRATCH_PHASE : TEMPLATE_PHASE;
+  const i = Math.max(0, Math.min(table.length - 1, Math.round(Number.isFinite(step) ? step : 0)));
+  return table[i];
+}
 
 /** 一项要人定的决定：choice 是已经选的（没有 = 还没问）；pending = 用户选了「先按推荐，之后再看」 */
 export type BuildDecision = { id: string; title: string; choice?: string; recommended?: string; pending?: boolean; step?: number };
@@ -152,10 +179,10 @@ export const PENDING_LINE_TITLES = msg("{line}：{titles}");
  * 工具结果里的结构化进度（M2-12）：页头按界面语言渲染，不用运行时语言写好的句子。
  * stepKey 是步骤名的源文案键（BUILD_STEPS），只含数字和键——结果被截断时页头也能从开头读出来。
  */
-export type BuildProgressData = { step: number; stepKey: string; decided: number; total: number; pending: number };
+export type BuildProgressData = { step: number; stepKey: string; decided: number; total: number; pending: number; /** 页头的第几大步（1–5，phaseOf） */ phase?: number };
 
 export function buildProgressData(s: BuildState): BuildProgressData {
-  return { step: s.step, stepKey: stepsOf(s.path)[s.step], decided: s.decisions.filter((d) => d.choice).length, total: s.decisions.length, pending: s.decisions.filter((d) => d.pending).length };
+  return { step: s.step, phase: phaseOf(s.step, s.path), stepKey: stepsOf(s.path)[s.step], decided: s.decisions.filter((d) => d.choice).length, total: s.decisions.length, pending: s.decisions.filter((d) => d.pending).length };
 }
 
 /** 暂定项的题目（用户写的，原样显示） */

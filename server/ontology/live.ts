@@ -191,7 +191,7 @@ function errorOfStatus(status: number, integ: Resource<IntegrationConfig>): Live
   if (status === 401 || status === 403)
     return { code: "auth_failed", message: msg("「{name}」拒绝了这次查询（HTTP {status}）：凭据可能已失效或缺少权限，重新连接后再试"), params: { name, status }, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
   if (status === 429) return { code: "rate_limited", message: msg("「{name}」限流了（HTTP 429），稍后再试"), params: { name }, status, next: { kind: "retry" } };
-  return { code: "platform_error", message: msg("「{name}」返回了错误（HTTP {status}），稍后再试；一直这样就让集成构建助手检查这个动作"), params: { name, status }, status, next: { kind: "retry" } };
+  return { code: "platform_error", message: msg("「{name}」返回了错误（HTTP {status}），稍后再试；一直这样就让 Kumi 检查这个动作"), params: { name, status }, status, next: { kind: "retry" } };
 }
 
 /** 一个来源要不要日期：调用参数里用了 {{range.x}} */
@@ -246,7 +246,7 @@ async function runSource(
   if (!integ.data.actions?.some((a) => a.name === s.action)) {
     report.error = {
       code: "action_missing",
-      message: msg("集成「{name}」没有标准读动作「{action}」：让集成构建助手补上"),
+      message: msg("集成「{name}」没有标准读动作「{action}」：让 Kumi 补上"),
       params: { name: integ.name, action: s.action },
       // 集成已有、只是少了这个标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
       next: { kind: "add_actions", integrationId: integ.id, integration: s.integration, name: integ.name, platform, actions: [s.action] },

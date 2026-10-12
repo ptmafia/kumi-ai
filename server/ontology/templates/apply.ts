@@ -108,7 +108,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   const wanted = t.platforms.map((p) => p.platform);
   const sources = await platformSources(ctx, { settings: values, locale, platforms: wanted });
   const usable = sources.filter(platformUsable);
-  if (!usable.length) fail(400, "还没有能用的平台：先用集成构建助手接入至少一个平台，再从模板起步", undefined, { code: "no_platform" });
+  if (!usable.length) fail(400, "还没有能用的平台：先让 Kumi 接入至少一个平台，再从模板起步", undefined, { code: "no_platform" });
   // 平台的默认设置（例如 Meta 的购买转化口径）；用户已经填过的不动
   for (const s of usable) for (const [k, v] of Object.entries(packSettingDefaults(s.platform))) if (!values[k]) values[k] = v;
   const build: TemplateBuild = { platforms: Object.fromEntries(usable.map((s) => [s.platform, s.integration!.slug])), settings: values, locale, timezone, currency };
@@ -208,7 +208,7 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   const { byPlatform, integrations } = await platformCandidates(ctx);
   const cand = byPlatform[pack!.platform].find((c) => c.ready && !c.missing.includes(from.action)) ?? null;
   if (!cand)
-    fail(409, "还没有能用的 {platform} 集成：先用集成构建助手接入，再回来选", { platform: platformLabel(pack!.platform, pack!.platform) }, {
+    fail(409, "还没有能用的 {platform} 集成：先让 Kumi 接入，再回来选", { platform: platformLabel(pack!.platform, pack!.platform) }, {
       code: "integration_missing",
       details: { next: { kind: "build_integration", integration: STANDARD_PLATFORMS[pack!.platform].slug, platform: pack!.platform, actions: [...pack!.requiredActions] } satisfies StepNext },
     });

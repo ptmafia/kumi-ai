@@ -158,7 +158,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
   if (!integration) {
     problems.push({
       code: "integration_missing",
-      message: msg("还没有接入 {platform}：用集成构建助手接入（按标准读动作 {actions} 建），连接账号后就能用"),
+      message: msg("还没有接入 {platform}：让 Kumi 接入（按标准读动作 {actions} 建），连接账号后就能用"),
       params: { platform: label, actions: actionsText(pack.requiredActions) },
       next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions] },
     });
@@ -178,7 +178,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
     if (missing.length)
       problems.push({
         code: "actions_missing",
-        message: msg("集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让集成构建助手给这个集成补上，不用另建"),
+        message: msg("集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让 Kumi 给这个集成补上，不用另建"),
         params: { name, platform: label, actions: actionsText(missing) },
         next: fixActions(missing),
       });
@@ -186,7 +186,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
       const names = mismatched.map((m) => m.name);
       problems.push({
         code: "actions_mismatch",
-        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让集成构建助手按标准改好"),
+        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让 Kumi 按标准改好"),
         params: { name, actions: actionsText(names) },
         next: fixActions(names),
       });

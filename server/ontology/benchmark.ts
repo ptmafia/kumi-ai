@@ -359,7 +359,7 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
   const draft = o.draft !== false;
   const l = await load(ctx, ref, draft);
   const cases = await casesOf(ctx, l.setId);
-  if (!l.setId || !cases?.length) fail(400, "还没有基准问题：先让本体构建助手写 10–20 道");
+  if (!l.setId || !cases?.length) fail(400, "还没有基准问题：先让 Kumi 写 10–20 道");
   const agentId = o.agentId ?? (await benchmarkAgent(ctx, o.locale ?? "zh"));
   const { createEvalRun } = await import("../evals/service.ts");
   const full = await getAsset(ctx, l.setId!, { kinds: ["evalset"] });
@@ -379,13 +379,13 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
 
 // ── 发布门槛 ──
 
-export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），公共本体要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
+export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），公共本体要至少 {gate} 才能发布。下一步：让 Kumi 补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
 export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了");
 export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const GATE_PLATFORM = msg("另有 {n} 道接入 {platform} 后可答，不算在内");
-export const GATE_NONE = msg("还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
+export const GATE_NONE = msg("还没有基准问题。下一步：让 Kumi 写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
 
-export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让本体构建助手找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
+export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让 Kumi 找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
 export const RECONCILE_WARN = msg("和平台对账超出容差：{items}。可以照样发布，但这些数和平台后台对不上");
 
 /**

@@ -12,7 +12,6 @@ import { handleOntologyObjectsApi } from "./object-routes.ts";
 import { benchmarkStatus, runBenchmark, saveBenchmarkQuestions } from "./benchmark.ts";
 import { handleOntologyUiApi } from "./ui-routes.ts";
 import { handleOntologyImportApi } from "./import-routes.ts";
-import { ensureOntologyAssistant } from "./assistant.ts";
 import { applyTemplate, dataAccess, settingOptions, templatesOverview } from "./templates/apply.ts";
 import { isTemplateId } from "./templates/index.ts";
 import { handleDriftApi } from "./drift-routes.ts";
@@ -64,13 +63,6 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
 
   // ── P1 N7：自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
   if ((parts[1] === "rules" || parts[2] === "rules") && (await (await import("./rule-routes.ts")).handleRulesApi(req, res, ctx, parts, method, locale, h))) return true;
-
-  // ── M2-4：本体构建助手（没有就建一个；编辑者以上、要登录使用） ──
-  if (parts[1] === "assistant" && parts.length === 2 && method === "POST") {
-    requireInteractive(ctx);
-    h.send(res, { agentId: await ensureOntologyAssistant(ctx, locale) });
-    return true;
-  }
 
   // ── M2-8：营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
   if (parts[1] === "templates" && parts.length === 2 && method === "GET") {

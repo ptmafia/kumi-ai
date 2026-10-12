@@ -117,7 +117,7 @@ export async function planIntegration(
   if (!integ) {
     errors.push({
       code: "integration_missing",
-      message: msg("还没有 {platform} 的集成：先用集成构建助手接入（带上写动作 {action}），再改"),
+      message: msg("还没有 {platform} 的集成：先让 Kumi 接入（带上写动作 {action}），再改"),
       params: { platform: label, action: spec.name },
       next: { kind: "build_integration", integration: slug, platform: spec.platform, actions: [spec.name], write: true },
     });
@@ -130,7 +130,7 @@ export async function planIntegration(
   if (!hasStandardWriteAction(spec, integ.data.actions ?? [])) {
     errors.push({
       code: "write_action_missing",
-      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让集成构建助手在这个集成上补上（同一个对话里就能补），再改"),
+      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让 Kumi 在这个集成上补上（同一个对话里就能补），再改"),
       params: { name: integ.name, action: spec.name },
       next: { kind: "add_actions", integrationId: integ.id, integration: integ.data.slug, name: integ.name, platform: spec.platform, actions: [spec.name], write: true },
     });

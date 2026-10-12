@@ -185,13 +185,13 @@ export function nextText(next: LiveNext | undefined): string {
   if (!next) return "";
   switch (next.kind) {
     case "build_integration":
-      return zh("请用户用集成构建助手接入「{platform}」（在「连接与能力 → 系统集成」里新建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
+      return zh("请用户让 Kumi 接入「{platform}」（说「帮我接入 {platform}」即可进入接入数据的搭建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
     case "connect":
       return zh("把这个 Markdown 链接原样写给用户：[去连接账号]({url})（不要放进反引号），请用户连接自己的账号后再问", { url: next.connectUrl });
     case "add_actions":
-      return zh("请用户让集成构建助手给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
+      return zh("请用户让 Kumi 给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
     case "fix_integration":
-      return zh("请用户让集成构建助手检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
+      return zh("请用户让 Kumi 检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
     case "settings":
       return zh("请有编辑权限的人在本体设置里填上「{setting}」", { setting: next.setting });
     case "retry":
@@ -953,7 +953,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
         "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
-        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人在构建助手里配。",
+        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人让 Kumi 在搭建本体时配。",
       parameters: reportGapParams,
       executionMode: "sequential",
       async execute(_id, params, _u, toolContext, _inv, context) {

@@ -92,7 +92,7 @@ const ruleFields = {
   limits: Type.Optional(Type.Object({ agentRunsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 3 })), actionsPerRun: Type.Optional(Type.Integer({ minimum: 0, maximum: 5 })), actionsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })) })),
 };
 const createParams = Type.Object({
-  ontology: Type.Optional(Type.String({ description: "规则挂在哪个本体：本体 id、core 或场景标识。不写 = 绑定的第一个（构建助手默认公共本体）" })),
+  ontology: Type.Optional(Type.String({ description: "规则挂在哪个本体：本体 id、core 或场景标识。不写 = 能用的第一个（搭建本体时默认公共本体）" })),
   when: whenSchema,
   then: Type.Optional(thenSchema),
   ...ruleFields,

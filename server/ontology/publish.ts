@@ -76,7 +76,7 @@ export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
-export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布");
+export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就请 Kumi 改成度量的筛选，不需要就删掉。不影响发布");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
 const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
@@ -477,7 +477,15 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
 /** 发布草稿。kind = auto_apply 由自动应用调用（M2-7） */
 export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind } = {}) {
   const id = await resolveOntologyId(ctx, ref);
-  return transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布
+  try {
+    const { finishOntologyBuilds } = await import("./build/finish-builds.ts");
+    await finishOntologyBuilds(ctx, id, ontologyData(r.asset).draft?.build);
+  } catch (e) {
+    console.warn("[ontology] 发布后退出搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
+  }
+  return r;
 }
 
 /** 回滚：把版本 v 复制成草稿再发布（版本号继续递增，不倒退）；当前未发布的草稿被替换 */

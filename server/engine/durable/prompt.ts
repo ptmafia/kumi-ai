@@ -42,7 +42,7 @@ import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
 import { localizeSkillDirectory } from "../skills-resources.ts";
 import { appendToLastMessage, LANGUAGE_REMINDERS, messagesLanguage, systemPreamble, type ReplyLanguage } from "../language-reminder.ts";
 import { resource, type Context } from "../../store.ts";
-import { isKumiConfig } from "../../../shared/assistant.ts";
+import { isKumiConfig, kumiDelegateDirectory } from "../../../shared/assistant.ts";
 import { buildModeSectionText } from "../build-modes.ts";
 import type { AgentConfig, Resource } from "../../../shared/types.ts";
 
@@ -117,6 +117,8 @@ export async function gatherPromptInputs(agent: Resource<AgentConfig>, ctx: Cont
       /* 失效绑定跳过 */
     }
   }
+  // Kumi 委派全部已发布 Agent 时名单可能很长：压成有字数预算的目录（shared/assistant.ts kumiDelegateDirectory）
+  const subAgentList = isKumiConfig(a.data) ? kumiDelegateDirectory(subAgents) : subAgents;
   // 绑定的本体摘要（运行开始时固定的版本，内容确定）：任何一步失败都不加这一节，不影响运行
   let ontologySection = "";
   try {
@@ -130,7 +132,7 @@ export async function gatherPromptInputs(agent: Resource<AgentConfig>, ctx: Cont
     cfg,
     skills: sk,
     memories,
-    subAgents,
+    subAgents: subAgentList,
     sandboxSkills: rec?.tc.sandboxSkills,
     mention: rec?.mention,
     ontologySection,

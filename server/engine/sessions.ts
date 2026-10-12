@@ -5,7 +5,7 @@
 // （server/engine/durable/host.ts）建出存储；sessions 行只记元数据。旧格式正文（JSONL / db:// 旧提交日志 / messages 表）
 // 由启动时的一次性迁移（durable/migrate-sessions.ts）迁成 durable 条目，旧数据保留到上线前（docs/LAUNCH-CHECKLIST.md）。
 import { createAsset } from "../assets/repo";
-import { fail, id, now, ownSession, resource, transaction, type Context } from "../store";
+import { id, now, ownSession, resource, transaction, type Context } from "../store";
 import type { SessionKind } from "../../shared/session-kind.ts";
 import { repo as dbRepo } from "../db/data-source.ts";
 import { SessionCommits, SessionMeta, SessionOwners, Sessions } from "../db/entities.ts";
@@ -32,8 +32,6 @@ export async function deleteSessionStorage(ctx: Context, sessionId: string): Pro
 export async function createSession(ctx: Context, agentId: string, name: string, o: { appRef?: string; appUserId?: string; kind?: SessionKind; approvalMode?: string | null } = {}) {
   const a = await resource(ctx, agentId, "agent"),
     sid = id("session");
-  // 主助手 Kumi 的会话不能全自动（单一主助手设计 §3.1：写操作每次确认）
-  if (o.approvalMode === "solo" && (a.data as { system?: unknown } | undefined)?.system === "kumi") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
   const kind: SessionKind = o.kind ?? (o.appRef ? "app" : "conversation");
   const createdBy = o.appUserId ?? ctx.userId ?? null;
   await transaction(async () => {

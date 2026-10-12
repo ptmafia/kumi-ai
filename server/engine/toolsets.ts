@@ -54,7 +54,9 @@ export async function reachableSubAgents(
 export async function compileSubToolsets(
   rootTc: ToolContext,
 ): Promise<Map<string, SubToolset>> {
-  const root = (await resource(rootTc.ctx, rootTc.agentId, "agent")) as Resource<AgentConfig>;
+  const row = (await resource(rootTc.ctx, rootTc.agentId, "agent")) as Resource<AgentConfig>;
+  // 主助手 Kumi：子 Agent 名单在这次运行的有效配置里（委派设置，server/engine/kumi.ts），行上是空的
+  const root = rootTc.effectiveCfg ? { ...row, data: rootTc.effectiveCfg } : row;
   const out = new Map<string, SubToolset>();
   for (const agent of await reachableSubAgents(rootTc.ctx, root))
     out.set(agent.id, await compileSubToolsetFor(rootTc, agent));

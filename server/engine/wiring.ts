@@ -449,11 +449,10 @@ export async function runWithHarness(
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const loadedAgent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
   // 主助手 Kumi（单一主助手设计 §3.1）：按发起人的权限算出这次运行的有效配置，作为 agent.data 传下去（runs.snapshot 存的就是它）。
-  // API Key 默认不含 Kumi：要在 Key 的 Agent 范围里显式勾选（设计 §3.6）；Kumi 会话不能是 Solo（写操作每次确认）
+  // API Key 默认不含 Kumi：要在 Key 的 Agent 范围里显式勾选（设计 §3.6）。确认方式照常：会话设了就按会话，没设跟「权限与执行」的默认
   let resolved = loadedAgent;
   if (!mentioned && isKumi(loadedAgent)) {
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
-    if ((session as { approvalMode?: string | null }).approvalMode === "solo") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
     resolved = { ...loadedAgent, data: await resolveKumiConfig(ctx, loadedAgent) };
     // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
     let build = parseSessionBuild((session as { build?: string | null }).build ?? null);

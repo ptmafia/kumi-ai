@@ -4,9 +4,10 @@
 //   - 行上只存不随用户变化的部分：名字、头像、产品指令、默认模型、运行上限、status = ready。行不能删、改名、改权限、改配置
 //     （server/assets/repo.ts assertNotPlatformManaged），会话、运行、评估、计量、点名、审计照旧以 agentId 为键。
 //   - 每次运行开始时按**发起人**的权限算出有效配置（resolveKumiConfig）：发起人看得到的技能 / 工具 / MCP / 系统集成 / 已发布本体
-//     减去设置里关掉的；记忆、交互卡片、读取工作空间资产、保存到资产库固定开；Solo 关、免确认名单为空、没有子 Agent。
+//     减去设置里关掉的；确认方式、免确认的工具、运行代码、写数据表 / 产出文件 / 交互卡片 / 读取工作空间资产 / 记忆写入、委派、运行上限
+//     读「Kumi 助手 → 权限与执行」（settings.assistant.permissions，2026-10-13 更正）。
 //     结果作为这次运行的 agent.data 传下去（runs.snapshot 存的就是它），工具里的复核点读 agentCfgOf(tc)（server/engine/agent-cfg.ts）。
-//   - 写操作每次确认：Kumi 会话的确认方式只能是 ask / sandbox（shared/assistant.ts KUMI_APPROVAL_MODES），solo 拒绝。
+//   - 确认方式：permissions.approval 是 Kumi 会话的默认（会话没设时跟它）；会话里 ask / sandbox / solo 都能换，solo 每步审计。
 import { repo } from "../db/data-source.ts";
 import { Users, Workspaces } from "../db/entities.ts";
 import { audit, fail, requireEdit, requireInteractive, resource, resources, transaction, type Context } from "../store";
@@ -14,15 +15,16 @@ import { createAsset, getAsset, listAssets, updateAsset, workspaceOwner } from "
 import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
-import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, type AssistantCatalog, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
-import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type Resource } from "../../shared/types.ts";
+import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, KUMI_CREATOR_KINDS, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
+import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
+import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
 
 /** 产品名即助手名（设计 §8：三语都写 Kumi） */
 export const KUMI_NAME = "Kumi";
 
 // i18n-ignore：给模型看的产品指令（正文中文；回复语言由 server/engine/language-reminder.ts 按用户的语言提醒）
-export const KUMI_PROMPT = "你是 Kumi，这个工作空间的 AI 助手。团队里的每个人都直接和你对话：问业务数据、分析问题、整理资料、搭建本体和应用、接入数据。\n\n- 先弄清用户要什么，再选用本体、资产、技能、系统集成和记忆；只用用户本人有权限的内容。\n- 问业务数据时先看已发布的本体：用其中的类型、指标和口径回答，写明用的是哪个本体；本体里没有的不要编，直说缺什么，并建议怎么补（接入数据或搭建本体）。\n- 结论要有依据，分清事实、推测和建议；缺信息就直说或用 ask_user 问，不编数据。\n- 改数据、发消息、改本体、写外部系统这类写操作，每次都会先请用户确认；调用前说清楚影响。\n- 用户可能会在消息里 @ 某个专用 Agent，那一条由它回答；其余由你回答。\n- 用用户的语言回复，简洁，先给结论。";
+export const KUMI_PROMPT = "你是 Kumi，这个工作空间的 AI 助手。团队里的每个人都直接和你对话：问业务数据、分析问题、整理资料、搭建本体和应用、接入数据。\n\n- 先弄清用户要什么，再选用本体、资产、技能、系统集成和记忆；只用用户本人有权限的内容。\n- 问业务数据时先看已发布的本体：用其中的类型、指标和口径回答，写明用的是哪个本体；本体里没有的不要编，直说缺什么，并建议怎么补（接入数据或搭建本体）。\n- 结论要有依据，分清事实、推测和建议；缺信息就直说或用 ask_user 问，不编数据。\n- 改数据、发消息、改本体、写外部系统这类写操作，调用前说清楚影响；需要确认的会先请用户确认。\n- 用户可能会在消息里 @ 某个专用 Agent，那一条由它回答；其余由你回答。\n- 用用户的语言回复，简洁，先给结论。";
 
 /** 团队说明那一节的标题（给模型看） */
 // i18n-ignore：给模型看的小节标题
@@ -146,6 +148,25 @@ async function kumiCandidates(me: Context): Promise<Record<AssistantDisabledKind
   };
 }
 
+/** 发起人（或查看者）看得到的已发布普通 Agent：排除 Kumi、构建助手与草稿（委派「全部已发布 Agent」的范围） */
+async function delegableAgents(me: Context): Promise<Resource<AgentConfig>[]> {
+  const row = await repo(Workspaces).findOne({ where: { id: me.workspaceId }, select: { id: true, settings: true } });
+  const hidden = new Set(hiddenAgentIdsOf(row?.settings ?? null));
+  return ((await resources(me, "agent")) as Resource<AgentConfig>[]).filter((a) => !hidden.has(a.id) && !isKumi(a) && a.data?.status === "ready");
+}
+
+/** 委派：all = 看得到的全部已发布 Agent；some = 设置里指定的、且看得到的；none = 不委派 */
+async function delegateIds(me: Context, p: KumiPermissions): Promise<string[]> {
+  if (p.delegate.mode === "none") return [];
+  const visible = (await delegableAgents(me)).map((a) => a.id);
+  return p.delegate.mode === "all" ? visible : visible.filter((id) => p.delegate.agentIds.includes(id));
+}
+
+/** 这个工作空间「权限与执行」的设置（规范化过的；没设过 = 默认） */
+export async function kumiPermissions(workspaceId: string): Promise<KumiPermissions> {
+  return kumiPermissionsOf((await assistantSettings(workspaceId))?.permissions);
+}
+
 /**
  * 这次运行 Kumi 的有效配置：按**发起人**（sender，不是运行内部的 trusted）的权限算。
  *   skillIds        发起人看得到的技能（内置技能除外）− 设置里关掉的
@@ -155,12 +176,16 @@ async function kumiCandidates(me: Context): Promise<Record<AssistantDisabledKind
  *   ontology.ids    发起人看得到的已发布本体；actions = 其中发起人能编辑的本体里的全部动作（执行时每次确认）
  *   模型            设置里的默认模型 → 工作空间默认模型 → 行上的
  *   prompt          产品指令 + 「团队说明」一节
- *   固定            记忆读写、交互卡片、读取工作空间资产、保存到资产库开；Solo 关、autoApprove 空、没有子 Agent；沙箱跟平台执行服务
+ *   权限与执行      permissions（kumiPermissionsOf）：approval → soloMode / sandboxConfirm（会话没设确认方式时生效）、autoApprove、
+ *                   sandboxTools（且平台有执行服务）、tableWrite / artifactEnabled / interactiveUi / workspaceAssets / memoryWrite、
+ *                   subAgentIds（delegableAgents ∩ 委派设置）、maxTurns / timeoutSeconds / approvalTimeoutSeconds / reasoningLevel
+ *   搭建开关        一律关（创建能力只决定能不能进搭建模式，开关由 build-modes.ts withBuildFlags 在搭建里打开）；记忆读取固定开
  */
 export async function resolveKumiConfig(sender: Context, row: Resource): Promise<AgentConfig> {
   const me: Context = { ...sender, trusted: false, system: false };
   const base = row.data as AgentConfig;
   const settings = (await assistantSettings(sender.workspaceId)) ?? defaultAssistantSettings(row.id);
+  const perm = kumiPermissionsOf(settings.permissions);
   const off = settings.disabled;
   const can = await kumiCandidates(me);
   const skills = can.skills.filter((r) => !off.skills.includes(r.id));
@@ -205,27 +230,32 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
     integrationIds: integrations.map((r) => r.id),
     ontology: { ids: ontologies.map((a) => a.id), actions },
     memoryEnabled: true,
-    memoryWrite: true,
-    workspaceAssets: true,
-    interactiveUi: true,
-    artifactEnabled: true,
-    sandboxTools: !!platformSandbox(),
-    sandboxConfirm: true,
-    soloMode: false,
-    autoApprove: [],
-    subAgentIds: [],
+    memoryWrite: perm.memoryWrite,
+    workspaceAssets: perm.workspaceAssets,
+    interactiveUi: perm.interactiveUi,
+    artifactEnabled: perm.artifactEnabled,
+    sandboxTools: perm.sandboxTools && !!platformSandbox(),
+    ...kumiApprovalFlags(perm.approval),
+    autoApprove: perm.autoApprove,
+    subAgentIds: await delegateIds(me, perm),
     skillCreator: false,
     appCreator: false,
     integrationCreator: false,
     ontologyCreator: false,
-    tableWrite: false,
+    mcpCreator: false,
+    tableWrite: perm.tableWrite,
+    maxTurns: perm.limits.maxTurns,
+    timeoutSeconds: perm.limits.timeoutSeconds,
+    approvalTimeoutSeconds: perm.limits.approvalTimeoutSeconds,
+    reasoningLevel: perm.limits.reasoningLevel as AgentConfig["reasoningLevel"],
     status: "ready",
     system: "kumi",
   };
 }
 
 // ---------------------------------------------------------------- 「工作空间设置 → Kumi 助手」（设计 §4.7；计划 S1-5）
-// GET / PUT /api/settings/assistant：编辑者及以上能看能改（成员在会话页头的小卡片里只读团队说明，bootstrap.settings.assistant 带着）。
+// GET / PUT /api/settings/assistant：编辑者及以上能看能改（成员在会话页头的小卡片里只读团队说明，bootstrap.settings.assistant 带着）；
+// 「权限与执行」（permissions）只有所有者能改，编辑者只能看。
 // 保存 version + 1、写审计 assistant.settings.update；下一次运行 resolveKumiConfig 现读，不用重启也不用改 Kumi 行。
 
 /** 设置页上能逐个开关的清单：按查看者自己的权限列出（看得到的才列），和 resolveKumiConfig 用同一套筛选 */
@@ -235,13 +265,44 @@ async function assistantCatalog(ctx: Context): Promise<AssistantCatalog> {
   return { integrations: can.integrations.map(item), mcps: can.mcps.map(item), skills: can.skills.map(item), tools: can.tools.map(item) };
 }
 
+/** 「委派 → 指定 Agent」的选项：查看者看得到的已发布普通 Agent */
+async function agentChoices(ctx: Context): Promise<AssistantCatalogItem[]> {
+  return (await delegableAgents({ ...ctx, trusted: false, system: false })).map((a) => ({ id: a.id, name: a.name, description: String(a.data?.description ?? "") }));
+}
+
+/** 设置页的返回：permissions 总带着（规范化过的） */
+const viewOf = async (ctx: Context, settings: AssistantSettings, catalog: AssistantCatalog): Promise<AssistantSettingsView> => ({
+  settings: { ...settings, permissions: kumiPermissionsOf(settings.permissions) },
+  catalog,
+  agents: await agentChoices(ctx),
+  canEdit: true,
+  canEditPermissions: ctx.role === "owner",
+});
+
 /** 设置页：当前设置 + 能开关的清单（编辑者及以上） */
 export async function assistantSettingsView(ctx: Context): Promise<AssistantSettingsView> {
   requireInteractive(ctx);
   requireEdit(ctx);
   const agentId = await kumiAgentId(ctx);
   const settings = (await assistantSettings(ctx.workspaceId)) ?? defaultAssistantSettings(agentId);
-  return { settings, catalog: await assistantCatalog(ctx), canEdit: true };
+  return viewOf(ctx, settings, await assistantCatalog(ctx));
+}
+
+/** 两份权限之间改了哪些（审计用）：顶层键，creators / delegate / limits 细到子键（creators.app、limits.maxTurns…） */
+function permissionChanges(a: KumiPermissions, b: KumiPermissions): string[] {
+  const out: string[] = [];
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  for (const k of Object.keys(b) as (keyof KumiPermissions)[]) {
+    if (k === "creators") for (const c of KUMI_CREATOR_KINDS) a.creators[c] !== b.creators[c] && out.push(`creators.${c}`);
+    else if (k === "limits") for (const l of Object.keys(b.limits) as (keyof KumiPermissions["limits"])[]) a.limits[l] !== b.limits[l] && out.push(`limits.${l}`);
+    else if (k === "delegate") {
+      if (a.delegate.mode !== b.delegate.mode) out.push("delegate.mode");
+      if (!same([...a.delegate.agentIds].sort(), [...b.delegate.agentIds].sort())) out.push("delegate.agentIds");
+    } else if (k === "autoApprove") {
+      if (!same([...a.autoApprove].sort(), [...b.autoApprove].sort())) out.push(k);
+    } else if (!same(a[k], b[k])) out.push(k);
+  }
+  return out;
 }
 
 export type AssistantSettingsPatch = {
@@ -251,6 +312,8 @@ export type AssistantSettingsPatch = {
   model?: string | null;
   /** 每一类给的是查看者看得到的项里关掉的那些；他看不到的项保留原来的开关 */
   disabled?: Partial<Record<AssistantDisabledKind, string[]>>;
+  /** 「权限与执行」（只有所有者能改）：给出的部分覆盖原来的，再规范化（kumiPermissionsOf） */
+  permissions?: Partial<Omit<KumiPermissions, "creators" | "delegate" | "limits">> & { creators?: Partial<KumiPermissions["creators"]>; delegate?: Partial<KumiPermissions["delegate"]>; limits?: Partial<KumiPermissions["limits"]> };
   /** 打开页面时的版本号：别人在这之后保存过就 409，免得互相覆盖 */
   baseVersion?: number;
 };
@@ -267,6 +330,8 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
     if (!p) fail(400, "这个模型连接不存在，请重新选择");
   }
   const catalog = await assistantCatalog(ctx);
+  // 委派「指定 Agent」只收保存的人看得到的已发布普通 Agent
+  const visibleAgents = patch.permissions?.delegate?.agentIds ? new Set((await agentChoices(ctx)).map((a) => a.id)) : null;
   const saved = await transaction(async () => {
     await lockTree(ctx.workspaceId);
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
@@ -302,10 +367,33 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
         }
       }
     }
-    if (!changed.length) return { settings: prev, changed };
+    let permChanged: string[] = [];
+    if (patch.permissions) {
+      const was = kumiPermissionsOf(prev.permissions);
+      const pp = patch.permissions;
+      const want = kumiPermissionsOf({
+        ...was,
+        ...pp,
+        creators: { ...was.creators, ...pp.creators },
+        limits: { ...was.limits, ...pp.limits },
+        delegate: {
+          ...was.delegate,
+          ...pp.delegate,
+          // 看不到的（别人的私有 Agent、已删除的）保留原来的；看得到的按这次说的
+          ...(pp.delegate?.agentIds && visibleAgents ? { agentIds: [...was.delegate.agentIds.filter((id) => !visibleAgents.has(id)), ...pp.delegate.agentIds.filter((id) => visibleAgents.has(id))] } : {}),
+        },
+      });
+      permChanged = permissionChanges(was, want);
+      if (permChanged.length) {
+        if (ctx.role !== "owner") fail(403, "只有工作空间所有者能改 Kumi 的权限与执行");
+        next.permissions = want;
+        changed.push("permissions");
+      }
+    }
+    if (!changed.length) return { settings: prev, changed, permChanged };
     next.version = prev.version + 1;
     await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row?.settings), assistant: next }) });
-    return { settings: next, changed };
+    return { settings: next, changed, permChanged };
   });
   if (saved.changed.length) {
     const d = saved.settings.disabled;
@@ -315,7 +403,26 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
       teamNoteLength: saved.settings.teamNote.length,
       ...(saved.changed.includes("model") ? { providerId: saved.settings.providerId ?? null, model: saved.settings.model ?? null } : {}),
       disabled: { skills: d.skills.length, tools: d.tools.length, mcps: d.mcps.length, integrations: d.integrations.length },
+      ...(saved.permChanged.length
+        ? {
+            permissions: saved.permChanged,
+            approval: saved.settings.permissions?.approval,
+            // 默认确认方式改成「自动运行」：单独标明（Kumi 会话默认不再等人确认，每步记审计）
+            ...(saved.permChanged.includes("approval") && saved.settings.permissions?.approval === "solo" ? { soloEnabled: true } : {}),
+          }
+        : {}),
     });
   }
-  return { settings: saved.settings, catalog, canEdit: true };
+  return viewOf(ctx, saved.settings, catalog);
+}
+
+/**
+ * 会话确认卡上「以后自动允许」（POST /agents/:kumiId/auto-approve）：Kumi 行不能改，写进「权限与执行」的免确认名单。
+ * 和设置页改权限同一条规则：只有所有者；有改动 version + 1、写审计。
+ */
+export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: boolean): Promise<void> {
+  if (ctx.role !== "owner") fail(403, "只有工作空间所有者能改 Kumi 的权限与执行");
+  const now = await kumiPermissions(ctx.workspaceId);
+  const next = enabled ? [...new Set([...now.autoApprove, tool])].slice(0, 40) : now.autoApprove.filter((x) => x !== tool);
+  await updateAssistantSettings(ctx, { permissions: { autoApprove: next } });
 }

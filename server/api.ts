@@ -6,7 +6,7 @@ import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUpload
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
 import { hiddenAgentIdsOf } from "../shared/builder-agents.ts";
-import { assistantSettingsOf, isKumiApprovalMode, isKumiConfig, parseSessionBuild } from "../shared/assistant.ts";
+import { assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -310,7 +310,9 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
 /** 会话对外形状 + 确认方式：approvalMode（会话自己的设置，null = 跟随 Agent）与 effectiveApprovalMode（实际生效的） */
 async function wireSessionWithMode<T extends Partial<SessionRow> & { agentId: string }>(ctx: Context, s: T, agentCfg?: Partial<AgentConfig>) {
   // 只读 Solo / 沙箱确认两个开关：用运行内部的只读免检读取（看得到会话但看不到 Agent 的人也要知道实际怎么确认）
-  const cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
+  let cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
+  // Kumi：行上的开关不算数，没设确认方式的会话跟「权限与执行」的默认确认方式（server/engine/kumi.ts resolveKumiConfig 同一条）
+  if (isKumiConfig(cfg) && !s.approvalMode) cfg = { ...cfg, ...kumiApprovalFlags((await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval) };
   return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: effectiveApprovalMode(s.approvalMode, cfg) };
 }
 /** 改会话的确认方式要能编辑这个会话的 Agent（工作空间角色编辑者以上，且对这个 Agent 有编辑权限） */
@@ -727,7 +729,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources,
         // @ 选择器的「团队常用」（server/recommend.ts）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
-        ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
+        // creators：创建能力（入口按钮按它置灰）；approval：Kumi 会话的默认确认方式（「权限与执行」）
+        ...(kumiId
+          ? (() => {
+              const a = assistantSettingsOf(settings);
+              const p = kumiPermissionsOf(a?.permissions);
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: a?.version ?? 1, creators: p.creators, approval: p.approval } };
+            })()
+          : {}),
         recentSessions: recent.items,
         activeSessions: await activeSessions(ctx),
         agentRuns7d: await agentRunCounts(ctx, 7),
@@ -756,6 +765,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             providerId: z.string().max(120).nullable().optional(),
             model: z.string().max(200).nullable().optional(),
             disabled: z.object({ skills: z.array(z.string().max(120)).max(2000), tools: z.array(z.string().max(120)).max(2000), mcps: z.array(z.string().max(120)).max(2000), integrations: z.array(z.string().max(120)).max(2000) }).partial().optional(),
+            // 「权限与执行」（只有所有者能改）：给出的部分覆盖原来的，数字由 kumiPermissionsOf 夹到允许范围
+            permissions: z
+              .object({
+                approval: z.enum(["ask", "sandbox", "solo"]),
+                autoApprove: z.array(z.string().min(1).max(80)).max(40),
+                sandboxTools: z.boolean(),
+                creators: z.object({ app: z.boolean(), integration: z.boolean(), ontology: z.boolean(), skill: z.boolean(), mcp: z.boolean() }).partial(),
+                tableWrite: z.boolean(),
+                artifactEnabled: z.boolean(),
+                interactiveUi: z.boolean(),
+                workspaceAssets: z.boolean(),
+                memoryWrite: z.boolean(),
+                delegate: z.object({ mode: z.enum(["all", "some", "none"]), agentIds: z.array(z.string().max(120)).max(200) }).partial(),
+                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]) }).partial(),
+              })
+              .partial()
+              .optional(),
             baseVersion: z.number().int().optional(),
           }),
           await json(req, 200000),
@@ -1402,10 +1428,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
         const agent = await resource(ctx, agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
-        // Kumi 的写操作每次确认（设计 §3.1）：确认方式只能是「每次确认」或「沙箱内自动」，谁发起谁选；不能全自动
-        if (isKumiConfig(agent.data)) {
-          if (b.approvalMode && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
-        } else if (b.approvalMode) await requireAgentEditable(ctx, agentId);
+        // Kumi 会话的确认方式谁发起谁选（三种都行，2026-10-13 更正；自动运行由前端二次确认、每步审计）；普通 Agent 要能编辑它
+        if (b.approvalMode && !isKumiConfig(agent.data)) await requireAgentEditable(ctx, agentId);
         if (b.build && !isKumiConfig(agent.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
         if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
@@ -1601,11 +1625,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
         if (b.approvalMode !== undefined && b.approvalMode !== (s.approvalMode ?? null)) {
-          // Kumi 会话：发起会话的人能在「每次确认 / 沙箱内自动」之间切换，不能全自动（设计 §3.1）
+          // Kumi 会话：能编辑这个会话的人就能换（三种都行，含自动运行，2026-10-13 更正）；普通 Agent 的会话要能编辑那个 Agent
           const kumiSession = isKumiConfig((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data);
-          if (kumiSession) {
-            if (b.approvalMode !== null && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
-          } else await requireAgentEditable(ctx, s.agentId);
+          if (!kumiSession) await requireAgentEditable(ctx, s.agentId);
           await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { approvalMode: b.approvalMode });
           await audit(ctx, "session.approvalMode", s.id, { from: s.approvalMode ?? null, to: b.approvalMode, agentId: s.agentId });
         }
@@ -1998,6 +2020,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 5000),
       );
       const a = await resource(ctx, parts[1], "agent");
+      // Kumi 的行不能改：「以后自动允许」写进「Kumi 助手 → 权限与执行」的免确认名单（只有所有者）
+      if (isKumiConfig(a.data)) {
+        await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
+        return send(res, await resource(ctx, a.id, "agent"));
+      }
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

@@ -1,7 +1,7 @@
 /**
  * 平台数据包（设计 §2.5；计划 M2-2）：Kumi 预置并长期维护的确定性规格——平台对象 → 公共本体的对象类型。
  * 数据包只引用标准读动作名（shared/ontology/standard-actions.ts），用 JSON Pointer + map（含 find）把平台原始响应映射到公共属性；
- * 不建集成、不碰凭据（集成一律由集成构建助手建）。不调用 LLM。
+ * 不建集成、不碰凭据（集成一律由接入数据（Kumi）建）。不调用 LLM。
  * 维护：每个包标 apiVersion 与 verifiedAt，至少每季度按官方文档核一次（docs/ARCHITECTURE.md「平台数据包」）。
  */
 import type { Locale } from "../../../shared/i18n/index.ts";

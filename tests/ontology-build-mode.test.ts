@@ -175,6 +175,11 @@ test("发布收尾：在搭这套本体的会话退出（published、5/5）；ta
   const { writeBuildMeta } = await import("../server/ontology/builder-tools.ts");
   const { mergeSessionBuild } = await import("../shared/ontology/build/progress.ts");
   await writeBuildMeta(owner, "core", (d: any) => ({ build: mergeSessionBuild(d.build as Record<string, unknown> | undefined, { step: 8 }, { at: Date.now(), sessionId: s2 }).build }));
+  // 本体搭建打到第 5 大步（检查并发布）
+  for (const [id, step] of [[sid, 9], [s2, 8]] as const) await writeBuildMeta(owner, "core", (d: any) => ({ build: mergeSessionBuild(d.build, { step }, { at: Date.now(), sessionId: id }).build }));
+  // 搭建中途发布（还在第 3 大步，例如从零搭建先发布长出来的类型再导入数据）：不退出
+  const mid = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { id: core.id } } })).body.id as string;
+  await writeBuildMeta(owner, "core", (d: any) => ({ build: mergeSessionBuild(d.build, { step: 4 }, { at: Date.now(), sessionId: mid }).build }));
   // 在搭别的本体的会话、接入数据的会话：不动
   const other = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { id: "onto_other", name: "别的" } } })).body.id as string;
   const integ = (await app.request("/sessions", "POST", { build: { kind: "integration", target: { name: "Shopify" } } })).body.id as string;
@@ -190,6 +195,7 @@ test("发布收尾：在搭这套本体的会话退出（published、5/5）；ta
     assert.deepEqual(buildBadge(b), { text: "本体已发布 · 5/5", tone: "ok", canEnd: false });
   }
   assert.equal((await buildOf(other)).active, true, "在搭别的本体");
+  assert.equal((await buildOf(mid)).active, true, "搭建中途发布不算收尾");
   assert.equal((await buildOf(integ)).active, true, "接入数据");
   // 会话列表照旧带标记（「搭建 · X」）
   const list = (await app.request("/sessions")).body;
@@ -198,7 +204,7 @@ test("发布收尾：在搭这套本体的会话退出（published、5/5）；ta
 });
 
 test("finishOntologyBuilds 纯函数：按 target.id 匹配；没有 id 时按草稿进度里记过的会话", async () => {
-  const { isBuildingOntology, buildSessionsOf } = await import("../server/ontology/build/finish-builds.ts");
+  const { isBuildingOntology, buildSessionsOf, midBuild } = await import("../server/ontology/build/finish-builds.ts");
   const built = buildSessionsOf({ step: 3, sessionId: "s_a", sessions: { s_b: {} }, createdInSession: "s_c" });
   assert.deepEqual([...built].sort(), ["s_a", "s_b", "s_c"]);
   assert.equal(isBuildingOntology({ kind: "ontology", active: true, target: { id: "o1" } }, "x", "o1", built), true);
@@ -207,5 +213,11 @@ test("finishOntologyBuilds 纯函数：按 target.id 匹配；没有 id 时按�
   assert.equal(isBuildingOntology({ kind: "ontology", active: true }, "s_z", "o1", built), false);
   assert.equal(isBuildingOntology({ kind: "ontology", active: false, target: { id: "o1" } }, "x", "o1", built), false);
   assert.equal(isBuildingOntology({ kind: "app", active: true, target: { id: "o1" } }, "x", "o1", built), false);
+  assert.equal(midBuild({ sessions: { a: { step: 4, decisions: [] }, b: { step: 9, decisions: [] }, c: { step: 6, path: "scratch", decisions: [] } } }, "a"), true);
+  assert.equal(midBuild({ sessions: { b: { step: 9, decisions: [] } } }, "b"), false);
+  assert.equal(midBuild({ sessions: { c: { step: 6, path: "scratch", decisions: [] } } }, "c"), false, "从零路第 6 步 = 第 5 大步");
+  assert.equal(midBuild({}, "z"), false, "没有记录：当作收尾");
+  assert.equal(midBuild({ scratch: { imports: [{ sessionId: "z", type: "x" }] } }, "z"), true, "从文件长出的类型还没导入：发布是为了导入");
+  assert.equal(midBuild({ scratch: { imports: [{ sessionId: "z", type: "x", importedAt: 1 }] } }, "z"), false);
   void BM;
 });

@@ -1,5 +1,5 @@
 // 本体构建会话的页头进度（计划 M2-4 / M2-12）：从最近一次 update_build_progress / get_ontology 的结果读出结构化进度（步骤号、步骤键、已决定、预计、暂定），
-// 按界面语言渲染「第 6 步 · 口径 · 已决定 12 / 约 22」，暂定项另写一句；页头渲染进度标签。纯函数 + 静态渲染。
+// 按界面语言渲染「第 6 步 · 口径 · 已决定 12 / 约 22」，暂定项另写一句；页头的搭建标签（S2-2：「正在搭建本体 · 第 N/5 步」，点开看细的进度）。纯函数 + 静态渲染。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
@@ -39,16 +39,29 @@ test("进度句子按界面语言渲染（三语）；用户写的暂定题目�
   assert.equal(buildProgressText({ ...p, pending: 0, pendingTitles: [] }, "en").pending, undefined);
 });
 
-test("页头：有进度时显示进度标签，暂定时用提醒色、悬停看暂定一句", async () => {
+test("页头：本体搭建中显示「正在搭建本体 · 第 N/5 步」，点开看细的进度（暂定一句）与「结束搭建」；不在搭建里不显示", async () => {
   const { ConversationHeader } = await import("../src/features/conversation/ConversationHeader.tsx");
-  const base = { title: "搭本体", session: { id: "s1" } as any, data: { resources: [], settings: {} } as any, runs: [], canEdit: true, onRename: async () => {}, menu: null };
-  const html = renderToStaticMarkup(h(ConversationHeader, { ...base, turns: [turn([step("update_build_progress", { progress: { step: 6, stepKey: "build-step::口径", decided: 12, total: 22, pending: 2 }, pendingTitles: ["退款算不算 GMV"] })])] }));
-  assert.match(html, /data-build-progress/);
-  assert.match(html, /第 6 步 · 口径 · 已决定 12 \/ 约 22/);
-  assert.match(html, /还有 2 项按推荐暂定/);
-  assert.match(html, /退款算不算 GMV/);
-  const none = renderToStaticMarkup(h(ConversationHeader, { ...base, turns: [] }));
-  assert.doesNotMatch(none, /data-build-progress/);
+  const base = { title: "搭本体", data: { resources: [], settings: {} } as any, runs: [], canEdit: true, onRename: async () => {}, menu: null };
+  const turns = [turn([step("update_build_progress", { progress: { step: 6, phase: 4, stepKey: "build-step::口径", decided: 12, total: 22, pending: 2 }, pendingTitles: ["退款算不算 GMV"] })])];
+  const html = renderToStaticMarkup(h(ConversationHeader, { ...base, session: { id: "s1", build: { kind: "ontology", active: true, step: 4, total: 5 } } as any, turns }));
+  assert.match(html, /data-build-header/);
+  assert.match(html, /正在搭建本体 · 第 4\/5 步/);
+  assert.match(html, /title="第 6 步 · 口径 · 已决定 12 \/ 约 22\n还有 2 项按推荐暂定，之后再看：退款算不算 GMV"/);
+  assert.match(html, /data-build-end/);
+  assert.match(html, /结束搭建/);
+  // 发布后：绿色「本体已发布 · 5/5」，没有「结束搭建」
+  const done = renderToStaticMarkup(h(ConversationHeader, { ...base, session: { id: "s1", build: { kind: "ontology", active: false, outcome: "published", step: 5, total: 5 } } as any, turns }));
+  assert.match(done, /本体已发布 · 5\/5/);
+  assert.doesNotMatch(done, /data-build-end/);
+  // 查看者（不能编辑）看得到标签，没有「结束搭建」
+  const viewer = renderToStaticMarkup(h(ConversationHeader, { ...base, canEdit: false, session: { id: "s1", build: { kind: "ontology", active: true, step: 2, total: 5 } } as any, turns }));
+  assert.match(viewer, /第 2\/5 步/);
+  assert.doesNotMatch(viewer, /data-build-end/);
+  // 不在搭建里（日常问答、结束搭建后）：页头只有会话名
+  const none = renderToStaticMarkup(h(ConversationHeader, { ...base, session: { id: "s1" } as any, turns }));
+  assert.doesNotMatch(none, /data-build-header/);
+  const ended = renderToStaticMarkup(h(ConversationHeader, { ...base, session: { id: "s1", build: { kind: "ontology", active: false, outcome: "ended", step: 3, total: 5 } } as any, turns }));
+  assert.doesNotMatch(ended, /data-build-header/);
 });
 
 test("「让助手完善」的预填写本体名，不带「（core）」这类内部标识（走查 8）", async () => {

@@ -79,7 +79,7 @@ function optionTexts(form: Obj, kind: "metric" | "scope"): string[] {
 }
 
 /**
- * 构建助手的口径题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）。结构题、处理方式题、范围题不核：
+ * 搭建模式的口径题（第 1 步定范围以外）里的数字核对（给模型的退回说明；没问题时 null）。结构题、处理方式题、范围题不核：
  * 两条规则（口径题要数字、数据没导入不能出带数字的题）只对口径题，不会互相把出路堵死。
  * - 这个会话从文件长出的类型还没导入数据：不能出带数字的口径题，先请用户发布、导入；
  * - 选项说明里的数字在本会话的试算结果里找不到：退回，写明是哪几个数、怎么改。
@@ -166,7 +166,7 @@ export const isExcludeChoice = (text: string): boolean => EXCLUDE.test(text) && 
 export type ExcludeChoice = { question: string; option: string; at: number };
 
 /**
- * 这个会话里用户在构建助手的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的验证规则，
+ * 这个会话里用户在搭建模式的选择题里选了「排除 X」的（真实模型走查 9 严重 2：用户选「不算进效果统计」，模型却写成录入时提醒的验证规则，
  * 度量没加 filter，决定没生效）。按回答时间先后。
  */
 export async function sessionExcludeChoices(ctx: Context, sessionId: string): Promise<ExcludeChoice[]> {
@@ -214,7 +214,7 @@ export async function sessionPreviewShapes(ctx: Context, sessionId: string): Pro
 }
 
 /**
- * 这个会话里用户在构建助手的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
+ * 这个会话里用户在搭建模式的口径题（x-kumi-kind: metric，或按题目内容认出的）里选的项（真实模型走查 10 严重 3：
  * 用户选了「按会员人数算」，保存的指标仍按笔数，理由栏写「用户选的口径：订单金额 ÷ 流水笔数」）。同一题答过多次只留最后一次。
  */
 export async function sessionMetricChoices(ctx: Context, sessionId: string): Promise<MetricChoice[]> {

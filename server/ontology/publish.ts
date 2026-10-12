@@ -399,7 +399,7 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
     next,
     check: {
       ok: finalProblems.length === 0,
-      // 显示用：参数里的英文名换成标题（路径里仍是名字，给构建助手改）
+      // 显示用：参数里的英文名换成标题（路径里仍是名字，给搭建模式改）
       problems: titledIssues(finalProblems, l.draft, coreDef),
       warnings: titledIssues(dedupe(warnings), l.draft, coreDef),
       v: (data.v ?? 0) + 1,

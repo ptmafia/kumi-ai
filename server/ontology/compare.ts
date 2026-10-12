@@ -5,13 +5,13 @@
  *   在草稿 build.compare 记一条 waiting（startAt = 现在 + 60 秒，期间再改就重新计时），并把定时任务 ontology_compare（键 = 本体 id）挪到 startAt；
  *   没有受影响的题记 none；已经在跑就不动（跑完发现草稿变了会再来一次）；结果对得上当前草稿就不重来。now = 现在就开始（发布对话框发现过期时）。
  * - 定时任务（server/engine/scheduler.ts registerJobKind）：
- *     waiting 到点 → 以发起人身份跑两次 runBenchmark（草稿 / 已发布，同一组 caseIds、同一个构建助手 Agent）→ running；
+ *     waiting 到点 → 以发起人身份跑两次 runBenchmark（草稿 / 已发布，同一组 caseIds、同一个搭建模式 Agent）→ running；
  *     running → 每 15 秒看两个评估任务结束没有，最长 20 分钟算失败；都结束 → 草稿在此期间变了就作废重排，否则逐题判定写 done，审计 ontology.compare。
  *     逐题：评估结果的分数（期望数值 / 期望动作、指标口径一致）、可答性、记录模式的动作；没有期望值的题用匿名 A/B 裁判（server/evals/pairwise.ts）。
  * - 发布检查 compareCheck：只读数据库（事务里不调网络）。需要比较而记录对不上当前草稿或还在跑 → compare_pending；其余按 compareGate。
  *   要比较但没有受影响的题、或没有可用的评判模型（评估跑不起来）：只提醒，不拦。
  * - 接口 GET / POST /api/ontology/:id/compare（POST = 现在开始）。
- * 调用点：自动应用把变更写进草稿后（auto-apply.ts）、保存变更集后（change-set.ts，覆盖构建助手与 Agent 的提交）、PUT 草稿（routes.ts）。
+ * 调用点：自动应用把变更写进草稿后（auto-apply.ts）、保存变更集后（change-set.ts，覆盖搭建模式与 Agent 的提交）、PUT 草稿（routes.ts）。
  */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";

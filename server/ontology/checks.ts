@@ -3,7 +3,7 @@
  *
  * - ontologyChecks：发布前检查（结构、lint、数据、门槛——就是 publishCheck）+ 基准问题的可答性 → 一组检查条目与一张 checklist 卡片。
  *   没过的条目写缺什么，并给「回到第 N 步」（设计 §3.4：4 套模板与映射、6 口径、8 基准问题）。文字按运行者的界面语言。
- * - 工具（本体构建助手，Agent 开了 ontologyCreator）：
+ * - 工具（本体搭建（Kumi），Agent 开了 ontologyCreator）：
  *   run_ontology_checks（免确认、只读）；save_benchmark_questions（免确认：只写这个本体的基准问题评估集，整份替换）。
  *   全部按运行者本人的权限（不用运行内部的 trusted）。M2-4 的构建工具段落好之后可以把注册挪过去。
  */
@@ -196,7 +196,7 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
   return { ref: stored.id, name: stored.name, incoming, ...mergeBenchmarkCases(stored.cases, incoming, { replace: p?.replace === true, remove: p?.remove }) };
 }
 
-/** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
+/** 本体搭建（Kumi）的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
 export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
@@ -223,7 +223,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
   const still = async (t: ToolContext, context: Parameters<OntologyToolKit["check"]>[1]) => {
     await kit.check(t, context);
     const now = (await agentCfgOf(t));
-    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+    if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
   };
   const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
   return [
@@ -244,7 +244,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const o = { id: a.id, layer: ontologyData(a).layer };
         const d = ontologyData(a);
         const upToDate = d.v > 0 && d.draftHash === d.publishedHash;
-        // 收尾（设计 §4.4）：发布后 Kumi 马上能用，「已发布，现在就可以问」+ 3 个建议问题；不再引导绑定 Agent
+        // 收尾（设计 §4.4）：发布后 Kumi 马上能用，「已发布，现在就可以问」+ 3 个建议问题；不再引导限定使用的 Agent
         // i18n-ignore：给模型看的话
         const next = r.ok
           ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o, { upToDate, questions: r.questions })}`
@@ -278,7 +278,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         // 按引用改好的题再合并一次（追加；replace / remove 已经在确认卡上让用户看过要删掉的）
         const merged = mergeBenchmarkCases((await storedBenchmarkCases(asUser(t.ctx), plan.ref)).cases, norm.cases as never, { replace: p.replace === true, remove: p.remove });
         const locale = localeOf(t);
-        // 写入时再去重、超过上限按话题挑（P1 E5）；构建助手写的题记来源 generated
+        // 写入时再去重、超过上限按话题挑（P1 E5）；搭建模式写的题记来源 generated
         const saved = await saveBenchmarkQuestions(asUser(t.ctx), plan.ref, merged.cases, locale, { origin: "generated" });
         const st = await benchmarkStatus(asUser(t.ctx), plan.ref, { draft: true });
         const note = [

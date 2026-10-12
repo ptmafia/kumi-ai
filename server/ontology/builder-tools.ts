@@ -1,5 +1,5 @@
 /**
- * 本体构建助手的只读分析工具（计划 M2-4，设计 §3.3）：Agent 开了「本体构建」（ontologyCreator）才编译。
+ * 本体搭建（Kumi）的只读分析工具（计划 M2-4，设计 §3.3）：Agent 开了「本体构建」（ontologyCreator）才编译。
  * 全部免确认、幂等、markReadOnly（取样、试算、对账要调平台，记 remote），有步骤名；全部按运行者本人的权限（去掉 trusted），
  * 每次执行再查一遍开关。结果里写明下一步该做什么（next）。
  *
@@ -460,7 +460,7 @@ function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDe
 
 // ---------------------------------------------------------------- 编译
 
-/** 本体构建助手的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
+/** 本体搭建（Kumi）的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
 export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
@@ -474,7 +474,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
     const now = (await agentCfgOf(t));
-    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+    if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
   };
   const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): KumiTool<ToolContext> =>
     ({

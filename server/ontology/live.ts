@@ -248,7 +248,7 @@ async function runSource(
       code: "action_missing",
       message: msg("集成「{name}」没有标准读动作「{action}」：让 Kumi 补上"),
       params: { name: integ.name, action: s.action },
-      // 集成已有、只是少了这个标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
+      // 集成已有、只是少了这个标准读动作：让接入数据（Kumi）给这个集成补上，不另建（M2-2）
       next: { kind: "add_actions", integrationId: integ.id, integration: s.integration, name: integ.name, platform, actions: [s.action] },
     };
     return { report, rows };

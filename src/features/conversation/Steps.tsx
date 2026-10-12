@@ -53,7 +53,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
   const http = step.status === "error" ? parseHttpFailure(step.result) : null;
-  // 本体步骤的下一步（缺设置 →「去填写」，没连接 →「去连接」，缺集成 →「用集成构建助手接入」）：读工具结果里结构化的 next.kind，不匹配句子
+  // 本体步骤的下一步（缺设置 →「去填写」，没连接 →「去连接」，缺集成 →「让 Kumi 接入」）：读工具结果里结构化的 next.kind，不匹配句子
   const nexts = step.kind === "ontology" && step.result !== undefined ? nextsInResult(step.result).filter((n) => n.kind !== "retry") : [];
   const gaps = nexts.flatMap((n) => (n.kind === "settings" ? [n.setting] : []));
   // 读了哪一项、搜到了哪些：能点开的资产链接（读取资产、搜索资产、查询数据表）

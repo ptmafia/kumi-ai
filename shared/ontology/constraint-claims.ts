@@ -4,7 +4,7 @@
  *
  * - claimsExclusion(text)：文字声称「不算进 / 不计入 / 排除出统计」（「不会把…排除」「仍算进去」这类否定不算）；
  * - unbackedExclusionClaim(c, def, core)：验证规则的说明 / 提示这么说，而作用类型上没有带筛选的度量（说法没有落地）。
- * 界面（规则与指令页签）在这样的规则下写明实际行为；保存时（change-set）退回新写的这类规则，让构建助手改成度量筛选。纯函数。
+ * 界面（规则与指令页签）在这样的规则下写明实际行为；保存时（change-set）退回新写的这类规则，让搭建模式改成度量筛选。纯函数。
  */
 import type { ConstraintDef, OntologyDef } from "./types.ts";
 

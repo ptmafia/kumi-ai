@@ -2872,5 +2872,6 @@ const dict: Record<string, string> = {
   "build-phase::定对象和关系": "Objects and links",
   "build-phase::定指标口径": "Metric definitions",
   "build-phase::检查并发布": "Check and publish",
+  "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建": "This conversation is no longer building the ontology. To keep editing it, start building again.",
 };
 export default dict;

@@ -242,7 +242,7 @@ export { readableNumber };
 
 // ---------------------------------------------------------------- N5：检查、运行记录、通知的数据形状
 
-/** 暂停原因：句子（三语按 message 翻译）+ 一步就能完成的下一步（沿用 P0 数据状态的 next：去连接 / 去填写 / 重新授权 / 让集成构建助手补上） */
+/** 暂停原因：句子（三语按 message 翻译）+ 一步就能完成的下一步（沿用 P0 数据状态的 next：去连接 / 去填写 / 重新授权 / 让接入数据（Kumi）补上） */
 export type RulePausedReason = BuildNote & {
   /** failed：连续 3 次检查失败；unavailable：用到的分群 / 指标被删或暂不可算；member_left：创建者离开了工作空间；expired：到期 */
   code: "failed" | "unavailable" | "member_left" | "expired";

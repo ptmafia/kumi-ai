@@ -1,11 +1,11 @@
 /**
  * 变更集写入工具（计划 M2-5，设计 §3.3）：
- * - save_ontology（本体构建助手）：把变更集写进草稿（定义变更与 kind: "setting" 的设置）。要确认、不幂等；
+ * - save_ontology（本体搭建（Kumi））：把变更集写进草稿（定义变更与 kind: "setting" 的设置）。要确认、不幂等；
  *   确认卡是「本体变更清单」（ontology_changes）：按组列出增 / 改 / 删，每条前后对比、依据、预览数字，标「必须评审」「会自动应用」「需要所有者同意」；
  *   可以逐条取消勾选（参数 skip）、改名称和业务说明（修改后执行）。缺业务说明的直接拒绝，原因与改法交给模型。
  *   结果是同一张清单卡片（工具结果的 details），卡片上能「发起评审」（或模型调 start_review，stepId 用这一步）。
- * - create_scenario（本体构建助手）：新建场景，要确认；负责人 = 运行者。
- * - show_ontology_changes（本体构建助手）：把草稿里待处理的变更（必须评审没通过、要所有者同意、检查变化放进来的）整理成清单卡片，免确认。
+ * - create_scenario（本体搭建（Kumi））：新建场景，要确认；负责人 = 运行者。
+ * - show_ontology_changes（本体搭建（Kumi））：把草稿里待处理的变更（必须评审没通过、要所有者同意、检查变化放进来的）整理成清单卡片，免确认。
  * - propose_ontology_changes（绑定了本体的普通 Agent）：与 save_ontology 同一种变更集与确认卡；运行者是编辑者以上才编译；评估运行里拒绝。
  * 全部按运行者本人的权限（去掉 trusted）。
  */
@@ -379,7 +379,7 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
 
 // ── 编译 ──
 
-/** 构建助手的写入工具（save_ontology / create_scenario / show_ontology_changes）：compileOntologyBuilderTools 里接上 */
+/** 搭建模式的写入工具（save_ontology / create_scenario / show_ontology_changes）：compileOntologyBuilderTools 里接上 */
 export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   for (const [k, v] of Object.entries(ONTOLOGY_CHANGE_LABELS)) if (k !== "propose_ontology_changes") tc.labels.set(k, v);
   tc.approvalPolicy.set("save_ontology", () => true);
@@ -405,7 +405,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
     const now = (await agentCfgOf(t));
-    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+    if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
   };
   return [
     {
@@ -494,7 +494,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
 }
 
 /**
- * 普通 Agent 的 propose_ontology_changes：绑定了本体、运行者是编辑者以上、不是构建助手（它有 save_ontology）、不是评估运行。
+ * 普通 Agent 的 propose_ontology_changes：绑定了本体、运行者是编辑者以上、不是搭建模式（它有 save_ontology）、不是评估运行。
  * 用户纠正口径时（「ROAS 不是这么算的」）起草变更 → 确认卡 → 写进草稿 → 评审 → 人发布。
  */
 export async function compileOntologyProposeTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {

@@ -1,4 +1,4 @@
-// Agent 的上传导入工具（计划 §F.2「缺什么传什么」，M2-10）：给绑定了本体的 Agent，和本体构建助手（Agent 配置 ontologyCreator，M2-4）。
+// Agent 的上传导入工具（计划 §F.2「缺什么传什么」，M2-10）：给绑定了本体的 Agent，和本体搭建（Kumi）（Agent 配置 ontologyCreator，M2-4）。
 // 流程：缺内部数据 → list_import_files 看会话里有哪些附件、资产库里有哪些表格、能导入哪些类型 → 请用户上传（输入框里的附件）
 //   或用 ask_user 从资产库的表格里选 → preview_import 读文件、提出「列 → 属性」的映射、预览前几行与校验 → import_objects 确认后导入。
 // - list_import_files / preview_import：只读、免确认；preview_import 的结果里个人信息打码、只有前几行。
@@ -42,10 +42,10 @@ const zh = (message: string, params?: Params) => interpolate(message, params);
 const note = (n: BuildNote) => noteText(n, "zh");
 const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`;
 
-/** 构建助手（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
+/** 搭建模式（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 
-/** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部团队维护类型；绑定本体的 Agent = 绑定范围里的 */
+/** 这次运行能导入的类型（全名）：搭建模式 = 运行者能编辑的全部团队维护类型；绑定本体的 Agent = 绑定范围里的 */
 async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ name: string; title: string; ontologyId: string; def: import("../../shared/ontology/types.ts").ObjectTypeDef }[]> {
   const bound = tc.ontology ? new Set([...tc.ontology.types.keys()]) : null;
   if (!bound && !isBuilder(cfg)) return [];
@@ -69,7 +69,7 @@ async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ nam
 }
 
 /**
- * 构建助手要导入的类型还在草稿里（M2-11：刚从文件长出来、还没发布）：说清楚要先发布，文件已经记下、不用重新上传。
+ * 搭建模式要导入的类型还在草稿里（M2-11：刚从文件长出来、还没发布）：说清楚要先发布，文件已经记下、不用重新上传。
  */
 async function explainUnpublished(tc: ToolContext, type: string): Promise<void> {
   for (const ref of ["core", ...(await scenarioIds(tc))]) {
@@ -227,7 +227,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
   const cfg = (await agentCfgOf(tc));
   if (!tc.ontology && !isBuilder(cfg)) return [];
   const types = await importableTypes(tc, cfg);
-  // 构建助手没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
+  // 搭建模式没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
   if (!types.length && !isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_IMPORT_TOOLS) tc.labels.set(name, ONTOLOGY_IMPORT_LABELS[name]);
   tc.approvalPolicy.set("list_import_files", () => false);

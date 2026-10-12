@@ -98,7 +98,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 本体构建：检查与基准问题（计划 M2-6）
   run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
   save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),
-  // 本体构建助手的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
+  // 本体搭建（Kumi）的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
   get_ontology: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看本体草稿") }),
   list_sources: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("盘点数据来源") }),
   // 动作名（list_orders）是技术标识：createLabeler 按资源换成集成名

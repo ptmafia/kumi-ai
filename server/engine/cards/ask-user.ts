@@ -141,11 +141,11 @@ const problemText = (e: FormError) => `${translate("zh", e.message, e.params)}${
 
 /**
  * 同一次运行里表单被退回的记录（ToolContext 随运行释放）：上一次退回是哪一类（key）、连续几次。
- * 通用的 ask_user 按错误类别记（同一类错误连续第二次）；本体构建助手按题目标题记（同一题第 2 次被退回，不论这次是哪种错）。
+ * 通用的 ask_user 按错误类别记（同一类错误连续第二次）；本体搭建（Kumi）按题目标题记（同一题第 2 次被退回，不论这次是哪种错）。
  * 连续第二次起附上按模型自己的内容改好的完整 form；问出去了就清掉。
  */
 const rejections = new WeakMap<object, { key: string; n: number }>();
-/** 构建助手上一次被退回的表单的题序（重交时按它排） */
+/** 搭建模式上一次被退回的表单的题序（重交时按它排） */
 const lastOrders = new WeakMap<object, string[]>();
 function noteRejection(tc: object, key: string): number {
   const last = rejections.get(tc);
@@ -164,7 +164,7 @@ function fixedFormText(form: unknown, n: number): string {
 }
 
 /**
- * 表单定义不合规时给模型的说法：问题与改法；连续第二次起附上改好的完整 form（suggest 给出，本体构建助手换成按选择题规则改好的）。
+ * 表单定义不合规时给模型的说法：问题与改法；连续第二次起附上改好的完整 form（suggest 给出，本体搭建（Kumi）换成按选择题规则改好的）。
  */
 function formProblemText(e: FormError, n: number, suggest: () => string): string {
   // i18n-ignore：给模型看的修改说明
@@ -233,9 +233,9 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
-      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
+      // 本体搭建（Kumi）：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
       // 不合规退回并写清改法。退回记录与「连续第二次附改好的 form」和通用的 ask_user 是同一套（noteRejection），
-      // 构建助手按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
+      // 搭建模式按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
       // 本体搭建：开了「本体构建」的 Agent，或 Kumi 在本体搭建模式里（有效配置的开关由 build-modes.ts withBuildFlags 打开）
       const cfg = await agentCfgOf(tc);
       const builder = cfg.ontologyCreator === true;

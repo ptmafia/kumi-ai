@@ -6,7 +6,7 @@
  * - settingOptions：「从标准动作结果里选设置」——用调用者自己的凭据调一次集成的标准读动作（例如 Meta 的 list_ad_accounts），
  *   列出可选的账户，不用手填 ID（模板对话框与本体设置抽屉共用）；
  * - dataAccess：概览「数据接入」——按「接通后能多回答哪些基准问题」排序的清单，每项带一步就能完成的下一步。
- * 集成一律由集成构建助手建（下一步 build_integration / add_actions），这里不建集成、不存凭据。
+ * 集成一律由接入数据（Kumi）建（下一步 build_integration / add_actions），这里不建集成、不存凭据。
  */
 import { IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
@@ -256,7 +256,7 @@ export type DataAccessItem = {
   label: string;
   /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 / 能读不能改（P1 N3：本体动作要的写动作或授权缺了） */
   status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty" | "read_only";
-  /** 一步就能完成的下一步：集成构建助手 / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
+  /** 一步就能完成的下一步：接入数据（Kumi） / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
   next: StepNext | { kind: "template"; template: string } | { kind: "upload"; type: string } | null;
   /** 接通后能多回答的基准问题；later = 还要先同意存储数据（之后提供） */
   questions: string[];
@@ -303,7 +303,7 @@ export async function enabledOntologyActions(ctx: Context): Promise<Set<string>>
 }
 
 /**
- * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
+ * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让接入数据（Kumi）补上），
  * 或建了但授权范围不够（→ 去连接重新授权）。没有集成动作、或都齐了：null。
  */
 function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, enabled: Set<string>): { next: StepNext; titles: string[] } | null {

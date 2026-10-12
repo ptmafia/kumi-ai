@@ -145,7 +145,7 @@ type Ctx = Context;
 
 /**
  * 规则的会话里用哪个 Agent（单一主助手 S1-4）：规则指定的 Agent（创建者看得到的）；否则 Kumi。
- * 不再回落到「绑定了这个本体的 Agent」或本体构建助手（批 3 由规则 Agent 接手分析）。
+ * 不再回落到「绑定了这个本体的 Agent」或本体搭建（Kumi）（批 3 由规则 Agent 接手分析）。
  */
 async function sessionAgent(ctx: Ctx, rule: RuleRecord, locale: Locale): Promise<string> {
   const named = rule.then.find((x): x is Extract<RuleThen, { agent: string }> => "agent" in x)?.agent;

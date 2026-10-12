@@ -92,7 +92,7 @@ test("ensureBenchmarkSet：建「公共本体 · 基准问题」评估集并记�
 
 test("发布门槛：没有基准问题时提醒下一步；公共本体 75% 时拦住并列出没过的题；补上后可以发布", async () => {
   const empty = await publishCheck(ctx, "core");
-  assert.ok(empty.warnings.some((w) => w.code === "benchmark_none" && /让本体构建助手写 10–20 道/.test(w.message)));
+  assert.ok(empty.warnings.some((w) => w.code === "benchmark_none" && /让 Kumi 写 10–20 道/.test(w.message)));
   const put = await app.request("/ontology/core/benchmark", "PUT", { cases: SEVENTY_FIVE });
   assert.equal(put.status, 200, put.text);
   assert.equal(put.body.count, 6);

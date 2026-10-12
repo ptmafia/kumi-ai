@@ -1,7 +1,7 @@
-// 本体构建助手的只读工具（计划 M2-4）：脚本化模型端到端，三库都跑。
+// 本体搭建的只读工具（计划 M2-4；单一主助手 S2-2 起在 Kumi 的本体搭建模式里）：脚本化模型端到端。
 // 构建会话：记进度 → 盘点（缺 Meta：交接给集成构建）→ load_skill integration-creator → save_integration 按标准读动作建（确认）
 // → 用户连接、发布（这里用 API 代替）→ 回到本体：盘点确认已就绪 → 取样画像（画像写进草稿、只有统计）→ 试算 → 对账 → 读草稿看进度。
-// 另外：开关关掉后不再编译、运行中关掉拒绝执行；只读 / 免确认 / 幂等的登记；暂定项与对账进检查卡和发布门槛。
+// 另外：不在本体搭建里不编译、运行中退出搭建拒绝执行；只读 / 免确认 / 幂等的登记；暂定项与对账进检查卡和发布门槛。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
@@ -48,10 +48,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "build-model", contextWindow: 64000, maxRetries: 0 }, "k");
-// 本体构建助手（ensureOntologyAssistant 建的那个），换成脚本模型
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "build-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("build-model", (i) => script(i));
@@ -129,7 +128,7 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
     seen.get = jsonOf(last);
     return { text: "Meta 已接通，花费和平台对得上。" };
   };
-  const s = await app.request("/sessions", "POST", { agentId });
+  const s = await app.request("/sessions", "POST", { build: { kind: "ontology" } });
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "我们投 Meta 广告，帮我搭本体" });
   assert.equal(r.status, 201, r.text);
   const runId = r.body.runId as string;
@@ -143,7 +142,7 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   // 进度：第 2 步 · 盘点 · 已决定 1 / 约 2
   assert.equal(seen.progress.line, "第 2 步 · 盘点 · 已决定 1 / 约 2");
   // 页头按界面语言渲染：工具结果带结构化进度（步骤号、步骤键、已决定、预计、暂定）
-  assert.deepEqual(seen.progress.progress, { step: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
+  assert.deepEqual(seen.progress.progress, { step: 2, phase: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
   assert.deepEqual(seen.progress.pendingTitles, []);
   // 盘点：Meta 缺集成，交接做法是 load_skill integration-creator、按标准读动作建
   const meta1 = seen.list1.platforms.find((p: any) => p.platform === "meta");
@@ -193,7 +192,7 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   assert.equal(seen.get.build.step, 2);
   assert.equal(seen.get.build.line, "第 2 步 · 盘点 · 已决定 1 / 约 2");
   assert.deepEqual(Object.keys(seen.get.build)[0], "progress", "结构化进度放在 build 最前面（结果太长被截断时页头也读得到）");
-  assert.deepEqual(seen.get.build.progress, { step: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
+  assert.deepEqual(seen.get.build.progress, { step: 2, phase: 2, stepKey: "build-step::盘点", decided: 1, total: 2, pending: 0 });
   assert.ok(seen.get.reconcile);
   assert.ok(Array.isArray(seen.get.needsDescription));
   assert.ok(seen.get.definition.types.length > 0);
@@ -228,16 +227,20 @@ test("暂定项与对账进检查卡；对账超出容差时公共本体发布�
   assert.ok(pc.problems.some((p: any) => p.code === "reconcile_out"), JSON.stringify(pc.problems.map((p: any) => p.code)));
 });
 
-test("只读登记：全部免确认、幂等、只读；没开本体构建不编译；运行中关掉开关拒绝执行", async () => {
+test("只读登记：全部免确认、幂等、只读；不在本体搭建里不编译；运行中退出搭建拒绝执行", async () => {
   const { compileTools, toolNeedsApproval, toolIsIdempotent } = await import("../server/engine/tools.ts");
+  const { withBuildFlags } = await import("../server/engine/build-modes.ts");
+  const { resource } = await import("../server/store");
   const { insertRow } = await import("./helpers/db.ts");
   const { now } = await import("../server/store");
-  const tcOf = async (agent: string) => {
+  const kumiCfg = (await resource(owner, agentId, "agent")).data as any;
+  // Kumi 的有效配置：本体搭建模式打开 ontologyCreator / integrationCreator（build-modes.ts withBuildFlags）
+  const tcOf = async (kind: "ontology" | null) => {
     const sessionId = "sess_bt_" + Math.random().toString(36).slice(2, 8);
-    await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId: agent, name: "s", createdAt: now(), updatedAt: now() });
-    return { ctx: { ...owner, trusted: true }, agentId: agent, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [] } as any;
+    await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
+    return { ctx: { ...owner, trusted: true }, agentId, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], effectiveCfg: withBuildFlags(kumiCfg, kind) } as any;
   };
-  const tc = await tcOf(agentId);
+  const tc = await tcOf("ontology");
   const tools = Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));
   for (const name of ONTOLOGY_BUILDER_TOOLS) {
     assert.ok(tools[name], name);
@@ -246,20 +249,14 @@ test("只读登记：全部免确认、幂等、只读；没开本体构建不�
     assert.ok(tc.readOnly?.has(name), `${name} 只读`);
     assert.ok(tc.labels.get(name), `${name} 有步骤名`);
   }
-  const plain = await created("agent", "普通", { prompt: "p", providerId: provider.id, model: "build-model", memoryEnabled: false, status: "draft" });
-  const plainTools = (await compileTools(await tcOf(plain.id))).map((t) => t.name);
-  for (const name of ONTOLOGY_BUILDER_TOOLS) assert.ok(!plainTools.includes(name), `普通 Agent 没有 ${name}`);
+  const daily = (await compileTools(await tcOf(null))).map((t) => t.name);
+  for (const name of ONTOLOGY_BUILDER_TOOLS) assert.ok(!daily.includes(name), `日常问答没有 ${name}`);
 
-  const cur = (await app.request(`/resources/${agentId}`)).body;
-  await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: cur.name, data: { ...cur.data, ontologyCreator: false } });
+  // 运行中退出了搭建（页头「结束搭建」、发布收尾）：已经编译的工具再调也拒绝
+  tc.effectiveCfg = withBuildFlags(kumiCfg, null);
   const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
   const inv = { invocationId: "inv", operationId: "op", turnId: "turn", getMemo: async () => undefined, setMemo: async () => {} };
-  await assert.rejects((tools.get_ontology as any).execute("x", {}, () => {}, tc, inv, BACKGROUND_CONTEXT), /关了本体构建/);
-  const off = (await compileTools(await tcOf(agentId))).map((t) => t.name);
-  assert.ok(!off.includes("get_ontology"), "关掉后不再编译");
-  // 再打开：ensureOntologyAssistant 补回来
-  await app.request("/ontology/assistant", "POST", {});
-  assert.equal((await app.request(`/resources/${agentId}`)).body.data.ontologyCreator, true);
+  await assert.rejects((tools.get_ontology as any).execute("x", {}, () => {}, tc, inv, BACKGROUND_CONTEXT), /不在本体搭建里/);
 });
 
 test("纯函数：进度一句话、合并决定、暂定项；缺业务说明的条目（含属性）", async () => {
@@ -280,46 +277,4 @@ test("纯函数：进度一句话、合并决定、暂定项；缺业务说明�
   assert.ok(items.some((x) => x.kind === "property"), "属性也要有说明");
   const described = undescribed({ types: [{ name: "x", title: "X", description: "一个东西", properties: [{ name: "a", title: "A", type: "text", description: "说明" }] } as any], links: [], metrics: [], constraints: [] });
   assert.deepEqual(described, []);
-});
-
-test("已有的构建助手补上新的内置开场问题：只补缺的内置那几条，用户改过、加过、删过的不动（M2-12）", async () => {
-  const { Workspaces } = await import("../server/db/entities.ts");
-  const { SCRATCH_STARTER } = await import("../server/ontology/assistant.ts");
-  const { translate } = await import("../shared/i18n/index.ts");
-  const starters = async () => (await app.request(`/resources/${agentId}`)).body.data.starters as string[];
-  const setStarters = async (list: string[]) => {
-    const cur = (await app.request(`/resources/${agentId}`)).body;
-    assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: cur.name, data: { ...cur.data, starters: list } })).status, 200);
-  };
-  // 模拟 M2-11 之前建的助手：只有三条开场问题，工作空间设置里也没有「给过哪些内置开场问题」的记录
-  const wsRow = await repo(Workspaces).findOneBy({ id: ws });
-  const settings = JSON.parse(wsRow!.settings || "{}");
-  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
-  const old = ["用营销起步模板（DTC 电商）搭建本体", "我们投 Meta 和 Google 广告，店铺在 Shopify，帮我搭本体", "检查本体还缺什么，能不能发布"];
-  await setStarters(old);
-  assert.equal((await app.request("/ontology/assistant", "POST", {})).body.agentId, agentId);
-  assert.deepEqual(await starters(), [old[0], old[1], SCRATCH_STARTER, old[2]], "补在内置顺序里该在的位置");
-  // 再调一次不重复
-  await app.request("/ontology/assistant", "POST", {});
-  assert.deepEqual(await starters(), [old[0], old[1], SCRATCH_STARTER, old[2]]);
-
-  // 用户删掉一条内置的、改了一条、加了一条自己的：都不动，删掉的不补回来
-  const mine = ["用营销起步模板搭本体（我们是 DTC）", SCRATCH_STARTER, "帮我看看达人数据"];
-  await setStarters(mine);
-  await app.request("/ontology/assistant", "POST", {});
-  assert.deepEqual(await starters(), mine);
-
-  // 英文界面建的助手：已有英文的那条就算有，不再补中文的
-  const en = [translate("en", old[0]), translate("en", old[1]), translate("en", SCRATCH_STARTER)];
-  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
-  await setStarters(en);
-  await app.request("/ontology/assistant", "POST", {});
-  assert.deepEqual(await starters(), [...en, "检查本体还缺什么，能不能发布"], "缺的按调用者的语言补（测试请求是中文）");
-
-  // 已满 4 条（用户自己的）：不挤掉用户的
-  const full = ["a 问题", "b 问题", "c 问题", "d 问题"];
-  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...settings, ontologyBuilder: { agentId } }) });
-  await setStarters(full);
-  await app.request("/ontology/assistant", "POST", {});
-  assert.deepEqual(await starters(), full);
 });

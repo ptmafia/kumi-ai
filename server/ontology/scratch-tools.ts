@@ -1,5 +1,5 @@
 /**
- * 没有模板的场景，由构建助手从零搭建本体（计划 M2-11）：
+ * 没有模板的场景，由搭建模式从零搭建本体（计划 M2-11）：
  * - propose_type_from_data：一份上传的表格、资产库里的表格，或某个集成读动作（含非标准动作）的样本 → 新类型的变更集草案
  *   （属性、类型、主键候选、个人信息、业务说明初稿、关系的覆盖率，每个判断带依据）。不写定义：changes 原样交给 save_ontology（要确认）。
  *   打分全在 shared/ontology/build/grow-type.ts（复用 M2-3 的画像、映射检查、覆盖率）。
@@ -69,7 +69,7 @@ export async function pendingImportsOf(ontologyId: string, build: unknown): Prom
     });
 }
 
-/** 导入完成后标记（构建助手导入的、对得上的文件）：get_ontology 不再列为待导入 */
+/** 导入完成后标记（搭建模式导入的、对得上的文件）：get_ontology 不再列为待导入 */
 export async function markScratchImported(ctx: Context, ontologyId: string, type: string, file: string): Promise<void> {
   const a = await getOntology(asUser(ctx), ontologyId, { need: "edit" }).catch(() => null);
   if (!a) return;
@@ -186,7 +186,7 @@ export function compileOntologyScratchTools(tc: ToolContext, kit: OntologyToolKi
     async execute(_id: string, params: unknown, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
       await kit.check(t, context);
       const now = (await agentCfgOf(t));
-      if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+      if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
       return kit.textResult(await propose(params as Static<typeof proposeParams>, t, context));
     },
   };

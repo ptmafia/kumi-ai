@@ -141,7 +141,7 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
   const rt = scoped ?? tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");
   const cfg = (await agentCfgOf(tc));
-  // 基准题评估（变更前后对比）用构建助手跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
+  // 基准题评估（变更前后对比）用搭建模式跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
   const bound = new Set([...(cfg.ontology?.ids ?? []), ...(tc.ontologyEval ? [tc.ontologyEval.id] : [])]);
   const units = grantingUnits(rt!, ontologyId);
   const stillBound = units.filter((u) => bound.has(u.id));
@@ -444,7 +444,7 @@ export const OVERVIEW_MAX_CHARS = 16_000;
 type OverviewItem = { kind: "types" | "links" | "metrics" | "segments" | "actions"; name: string; title: string; hay: string[]; full: () => Promise<Record<string, unknown>> | Record<string, unknown> };
 
 /**
- * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用构建助手、kumi.ontology.describe() 共用）。
+ * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用搭建（Kumi）、kumi.ontology.describe() 共用）。
  * 按需加载（用户 2026-10-11）：像 skill 一样目录常驻、细节按需——
  * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与对象数，指标带版本、能不能算）；
  * - 更多：只列名字与标题，counts 是每类数量，按 OVERVIEW_PAGE_SIZE 翻页（page），note 写明怎么筛、怎么看细节；

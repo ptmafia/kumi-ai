@@ -49,9 +49,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "r12a-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "r12a-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 type Step = (r: Record<string, any>, i: ScriptInput) => any;
 let steps: Step[] = [];
@@ -120,7 +120,7 @@ const propOf = (grow: any, column: string) => grow.properties.find((p: any) => p
 const titleOf = (v: any) => (v && typeof v === "object" ? v.title : v);
 const round = (v: number | null, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
-const sA = (await app.request("/sessions", "POST", { agentId })).body.id;
+const sA = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
 const membersFile = await upload(sA, "走查12-会员.csv", csv("members.csv"));
 const pointsFile = await upload(sA, "走查12-积分流水.csv", csv("points.csv"));
 steps = [
@@ -257,7 +257,7 @@ test("N1 / N11：选「会员名单里的全部人数」、保存跨对象比率
       }),
     () => ({ text: "好了" }),
   ];
-  const s = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const r = await drive(await send(s, "人均订单金额怎么算你问我"), { n1_ask: { avg_order_basis: "all_members", low_roi: "all" } });
   assert.equal(r.run.status, "completed", r.run.error);
   assert.equal(round(byGroup(seen.n1_pv_all.rows, level)["普通"].value), 515.38, errors.n1_pv_all);
@@ -273,7 +273,7 @@ test("N1 / N11：选「会员名单里的全部人数」、保存跨对象比率
 });
 
 test("N12：第 1 步写「16 场」这类没读过文件的条数被退回、写明用 read_attachment；读过附件、按 totalRows 写就通过", async () => {
-  const s = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const file = await upload(s, "走查12-积分流水.csv", csv("points.csv"));
   const scope = (n: number) => ({
     title: "先定一下这次的范围",

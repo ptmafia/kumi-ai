@@ -45,9 +45,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "r9-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "r9-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 // ---- 脚本：每次运行一串步骤，第 n 步看前面的工具结果 ----
 type Step = (r: Record<string, any>, i: ScriptInput) => any;
@@ -159,7 +159,7 @@ let sA = "";
 let scenarioA = "";
 
 test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项数字要有出处；基准问题追加、整套替换要确认；只有自己能发布不发起评审；收尾「现在就可以问」", async () => {
-  sA = (await app.request("/sessions", "POST", { agentId })).body.id;
+  sA = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const stores = await upload(sA, "走查9-门店.csv", csv("stores.csv"));
   const events = await upload(sA, "走查9-门店活动.csv", csv("store-events.csv"));
 
@@ -284,7 +284,7 @@ test("A 门店活动：先建场景；门店没保存也能算覆盖率；选项
 });
 
 test("B B2B 线索：另一个会话、另一个场景，进度互不覆盖；商机对线索的覆盖率；选了「排除」必须有 filter；依据里自编的数标「未核对」", async () => {
-  const sB = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sB = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const leads = await upload(sB, "走查9-线索.csv", csv("leads.csv"));
   const opps = await upload(sB, "走查9-商机.csv", csv("opportunities.csv"));
   steps = [
@@ -364,7 +364,7 @@ test("B B2B 线索：另一个会话、另一个场景，进度互不覆盖；�
 });
 
 test("C 私域社群：「本周」列没有日期要提示；数据没导入不出带数字的口径题；试算漏写分母、按类型自己拆都给出正确写法", async () => {
-  const sC = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sC = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const groups = await upload(sC, "走查9-社群.csv", csv("communities.csv"));
   steps = [
     () => call("c_scn", "create_scenario", { name: "私域社群", slug: "community", description: "哪个群的下单转化最好" }),

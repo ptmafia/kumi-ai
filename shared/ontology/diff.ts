@@ -44,7 +44,7 @@ export function groupOf(kind: ChangeKind): ChangeGroup {
   }
 }
 
-/** 补 id 与 group（构建助手提交的变更可以不带） */
+/** 补 id 与 group（搭建模式提交的变更可以不带） */
 export function normalizeChange(c: Omit<ChangeOp, "id" | "group"> & { id?: string; group?: ChangeGroup }): ChangeOp {
   return { ...c, id: c.id || changeId(c.kind, c.type, c.name, c.op), group: c.group ?? groupOf(c.kind) } as ChangeOp;
 }

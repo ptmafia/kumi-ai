@@ -356,7 +356,7 @@ test("集成缺失：结果写明如实告诉用户，下一步用集成构建�
   const { messages } = await run(agent.id, "双 11 的订单");
   const o = resultOf(messages, "call_o");
   assert.equal(o.isError, true);
-  assert.match(textOf(o), /告诉用户这份数据的来源还没有接入，现在查不了。下一步：请用户用集成构建助手接入「Shopify」/);
+  assert.match(textOf(o), /告诉用户这份数据的来源还没有接入，现在查不了。下一步：请用户让 Kumi 接入「Shopify」/);
   // 界面读结构化的下一步（不匹配句子）：失败结果末尾一行 [next] [...]
   const { nextsInResult } = await import("../shared/ontology/step-next.ts");
   assert.deepEqual(nextsInResult(textOf(o)), [{ kind: "build_integration", integration: "shopify", platform: "shopify" }]);

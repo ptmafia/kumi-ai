@@ -44,16 +44,17 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "chg-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "chg-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("chg-model", (i) => script(i));
 const jsonOf = (content: string) => JSON.parse(content.replace(/^\s*\[step:[^\]]+\]\s*/, "").replace(/^[^{]*/, ""));
 
 async function start(agent: string, input: string, as?: { cookie: string }) {
-  const s = await app.request("/sessions", "POST", { agentId: agent }, as);
+  // Kumi：进入本体搭建；其他 Agent：普通会话
+  const s = await app.request("/sessions", "POST", agent === agentId ? { build: { kind: "ontology" } } : { agentId: agent }, as);
   assert.equal(s.status, 201, s.text);
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input }, as);
   assert.equal(r.status, 201, r.text);

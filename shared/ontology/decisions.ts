@@ -1,5 +1,5 @@
 /**
- * 本体构建的选择题规则（计划 M2-6，设计 §3.5，构建调研 §4.4）。本体构建助手（Agent 开了 ontologyCreator）用 ask_user 提问时，
+ * 本体构建的选择题规则（计划 M2-6，设计 §3.5，构建调研 §4.4）。本体搭建（Kumi）（Agent 开了 ontologyCreator）用 ask_user 提问时，
  * server/engine/cards/ask-user.ts 先用 decisionFormProblems 检查表单，不合规就作为工具错误退回，并写清改法。
  *
  * 规则：
@@ -283,7 +283,7 @@ const firstSentence = (s: unknown, max: number) => {
 };
 
 /**
- * 构建助手的提问表单先做机械修补（对原始参数、在 normalizeFormSchema 之前；不改传入的对象）。能确定的都补上，不退回：
+ * 搭建模式的提问表单先做机械修补（对原始参数、在 normalizeFormSchema 之前；不改传入的对象）。能确定的都补上，不退回：
  * （选项上的 "x-kumi-recommended": false 由 normalizeFormSchema 统一当作没写，这里不另做；推荐标记只认 true。）
  * - 没开「全部按推荐」→ 打开；没写步骤时用构建进度里的当前步骤（o.step，1–11）；步骤写在了每一题上（"x-kumi-step": 1）→ 提到表单顶层；
  * - 有 oneOf / enum 却没写 type → "string"；有 items 没写 type → "array"（真实模型走查 9：C 连退 3 次都是缺 type）；

@@ -5,7 +5,7 @@
  * - 类型：画像出来的类型和属性类型合得上加一点，合不上大幅扣分并写进 typeConflicts；
  * - 取值：单选属性看有多少值能对上选项（平台名认 Facebook / FB / Meta 这类别名）；唯一 / 主键属性要求列里没有重复；
  * - 一列只对一个属性、一个属性只对一列：按得分从高到低分配，低于 0.5 的不建议。
- * 构建助手在这个基础上补充判断（受限词表里选），用户在映射预览里确认后才导入。
+ * 搭建模式在这个基础上补充判断（受限词表里选），用户在映射预览里确认后才导入。
  * 理由与问题都是 msg() 源文案 + 参数，三语字典在 shared/i18n/locales/{en,ja}/ontology.ts。
  */
 import { msg } from "../../i18n/index.ts";
@@ -319,7 +319,7 @@ const FORMAT_TYPE: Record<MetricDef["format"], PropertyType> = { currency: "curr
 
 /**
  * 周报核对用的受限词表：指标（名字 / 标题 / 同义词）+ 指标的分组方式（日期、渠道、广告活动、营销活动……）。
- * 构建助手提出的「周报列 → 候选」只能在这里面选。
+ * 搭建模式提出的「周报列 → 候选」只能在这里面选。
  */
 export function reportVocabulary(def: Pick<OntologyDef, "metrics" | "types" | "links" | "measures">): MappingCandidate[] {
   const out: MappingCandidate[] = [];
@@ -452,7 +452,7 @@ export function suggestColumnMapping(
 }
 
 /**
- * 检查一份给定的映射（构建助手或用户改过之后）：列和属性存在吗、类型合不合、必填齐不齐、个人信息。
+ * 检查一份给定的映射（搭建模式或用户改过之后）：列和属性存在吗、类型合不合、必填齐不齐、个人信息。
  * 和 suggestColumnMapping 同一套判断，给「改完再预览」用。
  */
 export function checkMapping(

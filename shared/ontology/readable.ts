@@ -4,7 +4,7 @@
  * - 关系：「一个营销活动包含多个广告活动」「按广告活动的平台、活动 ID 自动对应」；连线上的短句「包含多个」；
  * - 指标：公式句「ROAS（平台口径）= 转化价值（平台自报）÷ 花费」、数据来自哪些平台、可以按什么分组；
  * - 验证规则：写了标题用标题；否则先认常见形态（比较、count(link…)、日期先后、非空、取值范围、取值列表），认不出来回退到定义里的说明；违反会怎样另起一句；
- *   写法不完整的（旧形状）降级：constraintProblem 写缺什么，constraintFixPrefill / legacyGuidanceFixPrefill 交给构建助手修正；
+ *   写法不完整的（旧形状）降级：constraintProblem 写缺什么，constraintFixPrefill / legacyGuidanceFixPrefill 交给搭建模式修正；
  * - 类型：一句话说明、属于哪一组数据来源（广告平台 / 店铺 / 分析工具 / 团队维护）；
  * - 概览：几句业务摘要、3–5 个「可以问的问题」。
  * 关系名（title）的约定：是动词短语，读作「{起点} {title} {终点}」（包含、属于）。
@@ -593,7 +593,7 @@ export const CONSEQUENCE: Record<ConstraintDef["severity"], string> = {
 
 // ── 写法不完整的验证规则 ──
 // 定义是从库里原样读出来的 JSON：写入前结构检查（structure-check）上线前，模型写进过 { condition, type: "exclusion" }、{ type: "note" }、
-// 缺 on 的验证规则，发布、回滚都能把它们带回来。界面不能假设字段都在，缺了就降级成「这条验证规则写法不完整：缺少…」，并交给构建助手修正。
+// 缺 on 的验证规则，发布、回滚都能把它们带回来。界面不能假设字段都在，缺了就降级成「这条验证规则写法不完整：缺少…」，并交给搭建模式修正。
 
 const CONSTRAINT_FIELDS = ["on", "check", "severity", "message"] as const;
 export type ConstraintField = (typeof CONSTRAINT_FIELDS)[number];
@@ -624,18 +624,18 @@ export function constraintProblem(c: unknown): ConstraintProblem | null {
   return { missing, text: t("这条验证规则写法不完整：缺少{fields}", { fields: joinList(missing.map((k) => t(CONSTRAINT_FIELD_LABEL[k]))) }) };
 }
 
-/** 交给构建助手修正一条写法不完整的验证规则（预填到助手输入框） */
+/** 交给搭建模式修正一条写法不完整的验证规则（预填到助手输入框） */
 export function constraintFixPrefill(ontologyName: string, ontologyId: string, c: Pick<ConstraintDef, "name" | "title">): string {
   return t("修正本体「{name}」（{id}）里写法不完整的验证规则「{constraint}」：{problem}。验证规则只能写保存数据时必须成立的条件；如果本意是统计时排除某些数据，改成度量的筛选条件，并删掉这条验证规则。", {
     name: ontologyName,
     id: ontologyId,
-    // 标题和标识都写上：标题给人看，标识让构建助手找得到是哪一条
+    // 标题和标识都写上：标题给人看，标识让搭建模式找得到是哪一条
     constraint: filledText(c.name) && constraintLabel(c) !== c.name.trim() ? t("{name}（{id}）", { name: constraintLabel(c), id: c.name.trim() }) : constraintLabel(c),
     problem: constraintProblem(c)?.text ?? "",
   });
 }
 
-/** 交给构建助手处理一条旧写法转来的 AI 指令（guidance.legacy，shared/ontology/upgrade.ts：读取时补不全的旧验证规则先当 AI 指令保留） */
+/** 交给搭建模式处理一条旧写法转来的 AI 指令（guidance.legacy，shared/ontology/upgrade.ts：读取时补不全的旧验证规则先当 AI 指令保留） */
 export function legacyGuidanceFixPrefill(ontologyName: string, ontologyId: string, g: Pick<GuidanceDef, "name" | "text">): string {
   return t("处理本体「{name}」（{id}）里旧写法的规则「{text}」（AI 指令 {guidance}）：如果本意是统计时排除某些数据，改成度量的筛选条件并删掉这条 AI 指令；如果只是给 Agent 的口径提示，保留成普通 AI 指令（去掉旧写法标记）；不需要就删掉。", {
     name: ontologyName,

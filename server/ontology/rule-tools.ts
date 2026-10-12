@@ -2,7 +2,7 @@
 // - create_rule / update_rule（要确认，确认卡 ontology_rule：一句话、试跑、现在符合的、可改的数字 / 收件人 / 请 Agent 分析、费用与来源）；
 //   这两个工具一律要人确认（tc.forced：Solo 与免确认名单都不放行——规则会一直在后台跑）。
 // - pause_rule（要确认，卡上只有一句话）、list_rules（只读）。
-// - 谁有：绑定了本体的 Agent（运行者看得到绑定的本体）与本体构建助手；评估运行（基准问题评估 / 评估会话）一律没有或拒绝。
+// - 谁有：绑定了本体的 Agent（运行者看得到绑定的本体）与本体搭建（Kumi）；评估运行（基准问题评估 / 评估会话）一律没有或拒绝。
 // - 权限沿用 rules.ts：查看者只能建只提醒自己的；通知别人 / 请 Agent 分析 / 动作要编辑权限；自动执行还要动作标了 automatable。
 // - 确认时把卡上列出的「现在已经符合的」记成基线：不补发通知（Q12）。
 import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
@@ -111,7 +111,7 @@ type UpdateArgs = Static<typeof updateParams>;
 
 // ---------------------------------------------------------------- 目标与默认值
 
-/** 规则挂的本体：绑定的 Agent 只能是它绑定的；构建助手任意看得到的（默认公共本体） */
+/** 规则挂的本体：绑定的 Agent 只能是它绑定的；搭建模式任意看得到的（默认公共本体） */
 async function targetOf(t: ToolContext, cfg: AgentConfig, raw: string | undefined): Promise<string> {
   const ids = cfg.ontology?.ids ?? [];
   if (isBuilder(cfg)) return resolveOntologyId(asUser(t.ctx), raw || "core");
@@ -222,7 +222,7 @@ const refuseFixable = (e: ApiError, readable: string): never => {
 // ---------------------------------------------------------------- 工具
 
 /**
- * 编译自动规则工具：绑定了本体（看得到、已发布）的 Agent 与本体构建助手；评估运行没有。
+ * 编译自动规则工具：绑定了本体（看得到、已发布）的 Agent 与本体搭建（Kumi）；评估运行没有。
  */
 export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];

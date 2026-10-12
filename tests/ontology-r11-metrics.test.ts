@@ -41,9 +41,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "r11-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "r11-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 type Step = (r: Record<string, any>, i: ScriptInput) => any;
 let steps: Step[] = [];
@@ -117,7 +117,7 @@ const titleOf = (v: any) => (v && typeof v === "object" ? v.title : v);
 const round = (v: number | null, d = 2) => (v === null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
 // ---- 搭好 A：会员、积分流水（按会员号关联），发布、导入 ----
-const sA = (await app.request("/sessions", "POST", { agentId })).body.id;
+const sA = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
 const members = await upload(sA, "走查11-会员.csv", csv("members.csv"));
 const points = await upload(sA, "走查11-积分流水.csv", csv("points.csv"));
 steps = [
@@ -197,7 +197,7 @@ test("严重 1：保存成指标、发布后，compute 同一个口径；只按�
       }),
     () => ({ text: "好了" }),
   ];
-  const s2 = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const s2 = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const r = await drive(await send(s2, "人均订单金额按该等级在会员表里的全部人数算"));
   assert.equal(r.run.status, "completed", r.run.error);
   assert.ok(!seen.c_save.raw, errors.c_save);
@@ -290,7 +290,7 @@ test("严重 6：「排除对不上会员名单的流水」写死编号被退回
     () => call("h_ok", "save_ontology", { target: scenario, changes: [measure("redeemed_points", `${kind} == '兑换' && exists(link.${linkShort})`)] }),
     () => ({ text: "好了" }),
   ];
-  const s3 = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const s3 = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const r = await drive(await send(s3, "兑换率不算对不上会员名单的流水"));
   assert.equal(r.run.status, "completed", r.run.error);
   assert.match(errors.h_bad, /写死了/);
@@ -308,7 +308,7 @@ test("严重 4：分群说法写「上个月」、条件却是累计被退回；
     () => call("g_ok", "save_ontology", { target: scenario, changes: [seg("累计订单金额超过 1000 元的会员，做重点维护")] }),
     () => ({ text: "好了" }),
   ];
-  const s4 = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const s4 = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const r = await drive(await send(s4, "把订单金额超过 1000 的会员定义为高价值会员"));
   assert.equal(r.run.status, "completed", r.run.error);
   assert.ok(seen.g_pv?.rows?.length, errors.g_pv);

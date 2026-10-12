@@ -1,5 +1,5 @@
 /**
- * 周报列映射的校验（计划 M2-3 checkColumnMapping；设计 §3.4 第 4 步、§3.5）：构建助手用 propose_mapping 提出「周报列 → 指标 / 分组方式」，
+ * 周报列映射的校验（计划 M2-3 checkColumnMapping；设计 §3.4 第 4 步、§3.5）：搭建模式用 propose_mapping 提出「周报列 → 指标 / 分组方式」，
  * 这里确定性地检查：
  * - 候选必须在受限词表里（reportVocabulary：模板里的指标名和分组方式），不在的拒绝；
  * - 列的值类型要合得上；
@@ -95,7 +95,7 @@ const whereText = (w: Record<string, string | number>) =>
     .join("，");
 
 /**
- * 校验构建助手提出的周报列映射。vocabulary 用 reportVocabulary(def)；previews 是 previewMetric 算出来的数字。
+ * 校验搭建模式提出的周报列映射。vocabulary 用 reportVocabulary(def)；previews 是 previewMetric 算出来的数字。
  */
 export function checkColumnMapping(report: Report, proposals: ReportProposal[], o: { vocabulary: MappingCandidate[]; previews?: PreviewValue[]; tolerance?: number; /** 按列名对词表的建议（readWeeklyReport 的 suggestion.mapping）：和它一致算有佐证 */ suggested?: Record<string, string> }): ColumnMappingCheck {
   const tol = o.tolerance ?? REPORT_TOLERANCE;

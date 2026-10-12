@@ -111,7 +111,7 @@ test("超出容差：平台报 1.5% 更多 → 花费 ±1% 不过、写明差多
 
 test("算不了的写明原因：度量不存在、没接平台、集成缺动作", async () => {
   const r = await reconcile(ctx, rt, [{ ...META, measure: "nope" }, { ...META, platform: "hubspot" as const }, { ...META, action: "get_account_totals" }], { period: NOV });
-  assert.deepEqual(r.results.map((x) => x.error?.message), ["没有度量「{name}」，这一项没法对账", "还没接入{platform}，接入后才能对账", "集成「{name}」没有对账要用的读动作「{action}」：让集成构建助手补上"]);
+  assert.deepEqual(r.results.map((x) => x.error?.message), ["没有度量「{name}」，这一项没法对账", "还没接入{platform}，接入后才能对账", "集成「{name}」没有对账要用的读动作「{action}」：让 Kumi 补上"]);
   assert.equal(r.allWithin, false);
 });
 

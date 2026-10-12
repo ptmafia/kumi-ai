@@ -81,9 +81,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "scratch-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "scratch-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 // ---- 脚本：每次运行一串步骤，第 n 步看前面的工具结果 ----
 type Step = (r: Record<string, any>, i: ScriptInput) => any;
@@ -244,7 +244,7 @@ const CPE = {
 let sessionId = "";
 
 test("达人营销（没有模板）：两份表格长出「达人」「合作」与关系 → 导入 → 指标与基准问题 → 发布 → Agent 回答上个月各平台的单次互动成本", async () => {
-  sessionId = (await app.request("/sessions", "POST", { agentId })).body.id;
+  sessionId = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const kols = await upload(sessionId, "达人名单.csv", "text/csv", KOLS);
 
   // ── 第 1 段：定范围 → 达人名单长出「达人」→ 保存 ──
@@ -447,7 +447,7 @@ test("没有数据包的平台（假「小红书」）：同一个对话里用�
       },
     ],
   };
-  const sid = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sid = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   steps = [
     () => call("x_skill", "load_skill", { name: "integration-creator" }),
     () => call("x_save", "save_integration", { name: "小红书", ...def }),
@@ -512,7 +512,7 @@ test("变更条目原样交给 save_ontology：apply_platform_pack 与 propose_t
     (r) => call("p_save", "save_ontology", { summary: "原样提交", changes: [...r.p_pack.changes, ...kols.changes, metricWithFakeGroup] }),
     () => ({ text: "好了" }),
   ];
-  const sid = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sid = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const runId = await send(sid, "把 Meta 套上");
   const run = await app.waitRun(runId, pausedOrDone);
   assert.equal(run.status, "awaiting_approval", run.error ?? JSON.stringify(seen.p_save ?? seen.p_pack).slice(0, 400));

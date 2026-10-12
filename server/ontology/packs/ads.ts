@@ -142,7 +142,7 @@ export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts:
 }
 
 /**
- * 广告活动的三个集成动作（P1 设计 §3.1；计划 N3）：暂停、恢复、调整日预算。集成本身由集成构建助手按标准写动作建，
+ * 广告活动的三个集成动作（P1 设计 §3.1；计划 N3）：暂停、恢复、调整日预算。集成本身由接入数据（Kumi）按标准写动作建，
  * 这里只绑定标准写动作名（shared/ontology/standard-actions.ts）；两个包各绑自己的平台，合并时绑定取并集。
  * 默认不能在自动规则里自动执行（automatable: false）；调整日预算超过 20% 时一定先请人确认。
  */

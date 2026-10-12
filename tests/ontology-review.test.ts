@@ -54,15 +54,15 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "rev-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "rev-model" } });
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("rev-model", (i) => script(i));
 
 async function run(input: string, calls: { id: string; name: string; args: unknown }[], approve = true) {
   script = (i) => (i.toolResults.length < calls.length ? { calls: [calls[i.toolResults.length]] } : { text: "好" });
-  const s = (await app.request("/sessions", "POST", { agentId })).body.id as string;
+  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id as string;
   const r = await app.request(`/sessions/${s}/runs`, "POST", { input });
   assert.equal(r.status, 201, r.text);
   const decided = new Set<string>();

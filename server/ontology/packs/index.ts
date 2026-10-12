@@ -4,7 +4,7 @@
  *
  * 下一步（shared/ontology/step-next.ts，界面按 kind 出按钮，Agent 按 kind 引导）：
  * - 没有这个平台的集成 → build_integration（预填平台标识与要建的标准读动作，界面走 openIntegrationAssistant + integrationPrefill）；
- * - 集成已有、少了或写错了标准读动作 → add_actions（让集成构建助手给这个集成补上，不另建）；
+ * - 集成已有、少了或写错了标准读动作 → add_actions（让接入数据（Kumi）给这个集成补上，不另建）；
  * - 集成还是草稿 → fix_integration（去集成页发布）；没连接 → connect；缺设置 → settings。
  */
 import { msg, translate, type Locale, type Params } from "../../../shared/i18n/index.ts";

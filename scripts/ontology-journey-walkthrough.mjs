@@ -621,7 +621,8 @@ try {
     notes.push(`起步后：${h.readiness}`);
     if (h.action !== "publish") errors.push(`[J3] 主按钮应是检查并发布，实际 ${h.action}`);
     if (h.primaries !== 1) errors.push(`[J3] 主行动区应只有一个主按钮，实际 ${h.primaries}`);
-    if (!/还没发布，Agent 还用不了。/.test(h.readiness)) errors.push(`[J3] 没写现在能不能用：${h.readiness}`);
+    // 单一主助手 S1-4：就绪一句写 Kumi（不再写 Agent）
+    if (!/还没发布，Kumi 还用不了。/.test(h.readiness)) errors.push(`[J3] 没写现在能不能用：${h.readiness}`);
     if (!(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[J3] 没有次要按钮「交给构建助手继续」");
     if (await page.locator("[data-ontology-assistant]").count()) errors.push("[J3] 页头的「让助手完善」和主行动区的「交给构建助手继续」重复了");
     // 第一次起草全是新增：「还没发布」默认收起成一句摘要
@@ -653,9 +654,11 @@ try {
     await page.waitForTimeout(800);
     const h = await hero();
     notes.push(`发布后：${h.readiness}`);
-    if (h.action !== "connect") errors.push(`[J5] 主按钮应是去接数据，实际 ${h.action}`);
-    if (!/v1 已发布，还没有 Agent 在用/.test(h.readiness)) errors.push(`[J5] 现在能不能用写得不对：${h.readiness}`);
-    if (!/还缺 .*Shopify.*「营销活动」/.test(h.text)) errors.push(`[J5] 没写还缺什么：${h.text.replace(/\s+/g, " ").slice(0, 300)}`);
+    // 单一主助手 S1-4（overviewModel heroPlan）：发布后 Kumi 就能用，主按钮是「去问问题」，缺的数据「去接数据」放次要（不再有「绑定到 Agent」）
+    if (h.action !== "ask") errors.push(`[J5] 主按钮应是去问问题，实际 ${h.action}`);
+    if (!(await page.locator("[data-ontology-next-connect]").count())) errors.push("[J5] 缺数据时应有次要按钮「去接数据」");
+    if (!/v1 已发布，Kumi 现在就能用它回答/.test(h.readiness)) errors.push(`[J5] 现在能不能用写得不对：${h.readiness}`);
+    // 还缺什么不再写在主按钮下（主按钮是「去问问题」）：看下面的数据接入清单（接 Shopify、上传营销活动两项，下面断言）
     if (/双 11 各渠道 ROAS/.test(await page.locator("[data-ontology-questions]").innerText().catch(() => ""))) errors.push("[J5] 营销活动还没数据，「可以这样问」里不该有双 11 的问题");
     const shop = page.locator('[data-ontology-access="platform:shopify"]');
     await shop.waitFor({ timeout: 10000 });
@@ -675,8 +678,9 @@ try {
     notes.push(`去接数据的预填：${prefill}`);
     named.push(prefill);
     if (!/接入 Shopify/.test(prefill) || !/上传「营销活动」/.test(prefill)) errors.push(`[J6] 预填没写缺什么：${prefill}`);
-    // 发给的是本体构建助手（第一次用时刚建好，首页要等它出现在列表里再选上）
-    await page.getByText("本体构建助手", { exact: true }).first().waitFor({ timeout: 10000 });
+    // 发给的是本体构建助手（批 2 并入 Kumi 的搭建模式前）：首页没有 Agent 选择了（S1-3），看新会话建在谁名下（data-home-agent）
+    const routed = new URL(page.url()).hash.split("agent=")[1]?.split("&")[0];
+    await page.locator(`[data-home-agent="${routed}"]`).waitFor({ timeout: 10000 });
     await page.keyboard.press("Enter");
     await page.waitForURL(/#\/c\//, { timeout: 15000 });
     buildSid = sessionIdFromUrl();
@@ -848,7 +852,10 @@ try {
     askSid = sessionIdFromUrl();
     const sess = await ok("GET", `/sessions/${askSid}`);
     const boot = await ok("GET", "/bootstrap");
-    if (boot.assistant?.agentId && sess.agentId !== boot.assistant.agentId) errors.push(`[J11] 去问问题应开 Kumi 的会话，实际 Agent ${sess.agentId}`);
+    // 会话详情的 Agent 在 session 里（GET /sessions/:id 返回 { session, messages, runs }）
+    const askAgent = sess.session?.agentId ?? sess.agentId;
+    if (!boot.assistant?.agentId) errors.push("[J11] bootstrap 里没有 Kumi（assistant.agentId）");
+    else if (askAgent !== boot.assistant.agentId) errors.push(`[J11] 去问问题应开 Kumi 的会话，实际 Agent ${askAgent}`);
     await page.getByText("选的是营销活动「双 11」", { exact: false }).first().waitFor({ timeout: 60000 });
     const card = page.locator("[data-card]").first();
     await card.waitFor({ timeout: 15000 });

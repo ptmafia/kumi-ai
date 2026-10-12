@@ -74,8 +74,8 @@ metadata:
 ```
 
 - `icon`：构建产物里的相对路径（模板放在 `public/icon.svg`，构建后在 dist 根目录）。模板里的 `icon.svg` 是中性占位（根元素带 `data-kumi-placeholder`）：不换的话，Kumi 在侧栏、探索应用、商店里显示应用名字的首字 + 底色；要自己的图标就整个替换这个文件（SVG / PNG / WebP，不超过 64 KB，替换时去掉那个属性）。
-- `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者把插槽绑定到自己的 Agent。
-  发布时你自己（作者）的插槽默认绑定当前这个 Agent；要绑定别的 Agent，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`。
+- `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者在授权页里给插槽选一个自己的 Agent。
+  Kumi 不能当应用的回答者：你是 Kumi 时，发布后作者的插槽留空，作者打开应用时在授权页里选；要预先指定，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`（必须是专用 Agent，不能是 Kumi）。你是专用 Agent 时，插槽默认用你自己，也可以用 `agents` 参数换成别的 Agent。
 - `permissions` 只能取下面这些；多申请会让用户不敢装：
 
 | 权限 | SDK | 用途 |
@@ -85,7 +85,7 @@ metadata:
 | `data.shared` | `kumi.tables.<共享表>.*`、`kumi.data.shared.*` | 工作空间里所有使用者共享的数据：`scope: "shared"` 的表（报名、线索、名单）与键值；查看者只能读 |
 | `assets.read` | `kumi.assets.search(词)` / `read(id)` / `query(表 id, 条件)` / `file(id)` | 以使用者的权限检索、读取工作空间里的资产：页面、文件、消息、数据表、应用、本体（元信息）、对话、目录（见下文「读工作空间资产」） |
 | `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
-| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
+| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让插槽选定的 Agent 干活，流式返回 |
 | `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
 | `ontology.read:<本体标识>`、`ontology.action:<动作>` | `kumi.ontology.*` | 不手写：在 `ontology` 里声明后自动加上（见下文「用本体取数」） |
 
@@ -209,7 +209,7 @@ for (const p of pages) {
 
 要读写外部平台，不要在应用里放密钥，用工作空间里的系统集成：集成定义了平台地址、认证方式和一组动作，凭据由使用者在「连接与能力 → 系统集成」里填写或授权，应用只说「调哪个集成的哪个动作」。
 
-1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「集成构建」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
+1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，在接入数据时 Kumi 也能用 `get_integration` 读出来。没有合适的集成，请用户先告诉 Kumi 要接哪个平台（接入数据），接好后再回来做应用。
 2. `kumi-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识记录（规则见 integration-creator 技能第 4 步）。
 3. 调用：
 

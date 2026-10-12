@@ -1,4 +1,4 @@
-// agents.chat（spec 2026-10-06 §4.2 / §4.4）：应用按插槽调用安装者绑定的 Agent，流式返回回复。
+// agents.chat（spec 2026-10-06 §4.2 / §4.4）：应用按插槽调用安装者选定的 Agent，流式返回回复。
 //
 // 会话：新建的会话记下 appRef（会话列表里能看出来自哪个应用）；续聊只能续本应用建的会话。
 // 审批：需审批的工具调用照常走 Kumi 的审批（approval_required），应用只收到 approval_pending——
@@ -30,7 +30,7 @@ export const agentsChatCapability: Capability<ChatArgs> = {
   async handler({ ctx, app, install, signal }, a, emit) {
     requireRun(ctx);
     const agentId = install.agentBindings[a.slot];
-    if (!agentId) fail(409, "插槽「{slot}」还没有绑定 Agent，请在应用的授权页里选择", { slot: a.slot });
+    if (!agentId) fail(409, "插槽「{slot}」还没有选 Agent，请在应用的授权页里选择", { slot: a.slot });
     requireAgentScope(ctx, agentId);
     let sessionId: string;
     if (a.sessionId) {

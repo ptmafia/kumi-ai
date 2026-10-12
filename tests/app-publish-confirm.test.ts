@@ -49,7 +49,7 @@ const agentData = {
   timeoutSeconds: 180, approvalTimeoutSeconds: 300, autoApprove: [], subAgentIds: [], reasoningLevel: "off",
   temperature: 0.3, starters: [], promptTemplates: [], status: "ready",
 } as unknown as AgentConfig;
-const agent = await addResource(me, "agent", "应用构建助手", agentData);
+const agent = await addResource(me, "agent", "做应用的 Agent", agentData);
 
 let n = 0;
 /** 一个会话（沙箱里放好一个构建好的项目）：preview = 确认卡的预览，publish = 执行 publish_app，hook = 审批钩子 */

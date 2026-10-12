@@ -344,7 +344,7 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
 
 export const ontologyCapabilities: Cap<any>[] = [describeCap, queryCap, metricCap, resolveCap, actionCap];
 
-// ---------------------------------------------------------------- 应用构建助手的 describe_ontology
+// ---------------------------------------------------------------- 做应用时（Kumi 应用搭建 / 能做应用的 Agent）的 describe_ontology
 
 const builderDescribeParams = Type.Object({
   type: Type.Optional(Type.String({ description: "对象类型名（看属性、关系、负责人、说明）" })),

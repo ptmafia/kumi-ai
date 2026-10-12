@@ -295,5 +295,8 @@ const dict: Record<string, string> = {
   "只对你自己生效：你和这些 Agent 会话时它们能用这些工具。别人用同一个 Agent 时，要对方在自己的「权限」里也勾上。勾选后立即保存。": "Applies only to you: these agents can use the tools in your conversations with them. When others use the same agent, they need to tick it in their own \"Permissions\" too. Changes save right away.",
   "应用要执行这个操作（会改动数据或发出内容），你确认后才会执行。": "The app wants to run this action (it changes data or sends something out). It runs only after you approve.",
   "目前只有你自己看得到，点「分享…」给工作空间成员": "Only you can see it for now. Click \"Share…\" to give it to workspace members",
+  "插槽「{slot}」还没有选 Agent，请在应用的授权页里选择": "Slot \"{slot}\" doesn't have an agent yet. Choose one on the app's authorization page",
+  "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或不选 Agent，让 Kumi 来做": "This agent can't build apps yet: turn on \"App builder\" in its settings, or don't choose an agent and let Kumi build it",
+  "Kumi 不能当应用的回答者，请选一个 Agent": "Kumi can't answer inside apps. Choose an agent",
 };
 export default dict;

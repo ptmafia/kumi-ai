@@ -15,6 +15,7 @@ import { ensureDeclaredTables } from "../tables/store";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { Resource } from "../../../shared/types";
 import { msg } from "../../../shared/i18n/index.ts";
+import { isKumi } from "../kumi.ts";
 
 /** res:<空间里的应用资产 id> 或 store:<商店上架 id> */
 export type AppRef = `res:${string}` | `store:${string}`;
@@ -187,13 +188,15 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
   return fromAsset(ctx, { ...r, permission }, visible);
 }
 
-/** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent 也算未绑定。 */
+/** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent、或指向 Kumi（不能当应用的回答者，单一主助手设计 §5.3）也算未绑定。 */
 async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null): Promise<AppInstallState> {
   const granted = row ? json<string[]>(row.grantedScopes, []) : [];
   const revoked = row ? json<string[]>(row.revokedScopes, []) : [];
   const bindings = row ? json<Record<string, string>>(row.agentBindings, {}) : {};
-  const agentIds = new Set((await resources(ctx, "agent")).map((a) => a.id));
-  const liveBindings = Object.fromEntries(Object.entries(bindings).filter(([slot, aid]) => app.manifest.agents[slot] && agentIds.has(aid)));
+  const agents = await resources(ctx, "agent");
+  const agentIds = new Set(agents.map((a) => a.id));
+  const slotAgentIds = new Set(agents.filter((a) => !isKumi(a)).map((a) => a.id));
+  const liveBindings = Object.fromEntries(Object.entries(bindings).filter(([slot, aid]) => app.manifest.agents[slot] && slotAgentIds.has(aid)));
   return {
     installed: !!row,
     pinned: !!row?.pinned,
@@ -240,7 +243,8 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   const bindings = { ...(row ? json<Record<string, string>>(row.agentBindings, {}) : {}) };
   for (const [slot, agentId] of Object.entries(o.agentBindings ?? {})) {
     if (!app.manifest.agents[slot]) fail(400, "应用没有声明插槽「{slot}」", { slot });
-    await resource(ctx, agentId, "agent");
+    // Kumi 不能当应用的回答者（单一主助手设计 §5.3）：应用里的 AI 由专用 Agent 回答
+    if (isKumi(await resource(ctx, agentId, "agent"))) fail(400, "Kumi 不能当应用的回答者，请选一个 Agent");
     bindings[slot] = agentId;
   }
   const t = now();
@@ -280,9 +284,14 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
 
-/** 作者发布后自动安装并固定，插槽绑定到创建时的 Agent。 */
+/** 作者发布后自动安装并固定，插槽绑定到创建时的 Agent；指向 Kumi 的跳过（留空，授权页再选），不让发布因此失败。 */
 export async function autoInstallForCreator(ctx: Context, ref: AppRef, agentBindings: Record<string, string>): Promise<AppInstallState> {
-  return install(ctx, ref, { agentBindings, pinned: true });
+  const kept: Record<string, string> = {};
+  for (const [slot, agentId] of Object.entries(agentBindings)) {
+    const a = await resource(ctx, agentId, "agent").catch(() => null);
+    if (!isKumi(a)) kept[slot] = agentId;
+  }
+  return install(ctx, ref, { agentBindings: kept, pinned: true });
 }
 
 export async function uninstall(ctx: Context, ref: AppRef): Promise<void> {

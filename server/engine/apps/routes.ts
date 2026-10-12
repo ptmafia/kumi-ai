@@ -14,6 +14,7 @@ import { ontologyScopeNames } from "./ontology-capability";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
 import { msg, type Locale } from "../../../shared/i18n/index.ts";
+import { isKumi } from "../kumi.ts";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -24,6 +25,7 @@ export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "
   const ref = parseAppRef(refRaw);
   const app = await loadApp(ctx, ref);
   const summary = await summaryOf(ctx, app);
+  const agents = await resources(ctx, "agent");
   // 本体权限的标签写本体名与动作标题（P1 N8）
   const names = app.manifest.ontology ? await ontologyScopeNames(ctx.workspaceId, app.manifest) : {};
   return {
@@ -31,7 +33,10 @@ export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "
     manifest: app.manifest,
     permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale, names) })),
     install: await getInstall(ctx, ref),
-    agents: (await resources(ctx, "agent")).map((a) => ({ id: a.id, name: a.name })),
+    // 授权页给插槽选 Agent 的列表：Kumi 不能当应用的回答者，不列（单一主助手设计 §5.3）
+    agents: agents.filter((a) => !isKumi(a)).map((a) => ({ id: a.id, name: a.name })),
+    // 「可以调用这个应用的工具的 Agent」的可选项：Kumi 也能用应用的工具，列在最前
+    toolAgentChoices: [...agents.filter((a) => isKumi(a)), ...agents.filter((a) => !isKumi(a))].map((a) => ({ id: a.id, name: a.name })),
   };
 }
 

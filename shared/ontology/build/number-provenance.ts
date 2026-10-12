@@ -79,3 +79,44 @@ export function unbackedNumbers(texts: (string | undefined)[], values: number[])
   for (const t of texts) for (const n of shownNumbers(t ?? "")) if (!isBacked(n, values) && !out.includes(n.text)) out.push(n.text);
   return out;
 }
+
+// ---------------------------------------------------------------- 阈值、条数
+
+/**
+ * 用户可调的阈值 / 参数（「投入产出比低于 1.5 的活动」「订单金额超过 1000 的会员」「满 200 减 30」）不是算出来的数，
+ * 不要求能在试算结果里找到（真实模型走查 12 N11：选项里的 1.5 被当成试算数退回 5 次，助手停下等用户）。去掉后再核其余的数。
+ */
+// i18n-ignore：用来匹配的词表，不是界面文案
+const NUM = String.raw`[¥$€£￥]?\s*-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[¥$€£￥]?\s*-?\d+(?:\.\d+)?`;
+// i18n-ignore：用来匹配的词表
+const THRESHOLD_BEFORE = new RegExp(String.raw`(不低于|不少于|不高于|不超过|不小于|不大于|不足|高于|低于|超过|大于|小于|多于|少于|至少|至多|最少|最多|达到|门槛|阈值|满|>=|<=|≥|≤|>|<|＞|＜|above|below|over|under|at least|at most|more than|less than)\s*(?:${NUM})\s*(?:%|％|万|萬|亿|億|元|块|倍|k|K)?`, "gi");
+// i18n-ignore：用来匹配的词表
+const THRESHOLD_AFTER = new RegExp(String.raw`(?:${NUM})\s*(?:%|％|万|萬|亿|億|元|块|倍)?\s*(及以上|及以下|以上|以下|以内|起|封顶|或以上|或以下|or more|or less|以上の|以下の)`, "gi");
+
+export function stripThresholds(text: string): string {
+  return String(text ?? "").replace(THRESHOLD_BEFORE, " ").replace(THRESHOLD_AFTER, " ");
+}
+
+/**
+ * 一段话里的条数（「20 场活动」「8 家门店」「40 条流水」「20 位会员」）：小整数平时不核，但写在第 1 步定范围的选项里时
+ * 多半是模型自己数的附件行数（真实模型走查 12 N12：「16 场活动」实际 20 场）。返回原文与值。
+ */
+// i18n-ignore：用来匹配的词表
+const COUNT_UNIT = /(\d{1,3}(?:,\d{3})*|\d+)\s*(场|条|行|家|位|名|笔|篇|人)(?![均次])/g;
+export function shownCounts(text: string): ShownNumber[] {
+  let t = String(text ?? "");
+  for (const re of SKIP) t = t.replace(re, " ");
+  const out: ShownNumber[] = [];
+  for (const m of t.matchAll(COUNT_UNIT)) {
+    const n = Number(m[1].replace(/,/g, ""));
+    if (Number.isFinite(n) && n > 1) out.push({ text: m[0].trim(), value: n, tolerance: 1e-9, percent: false });
+  }
+  return out;
+}
+
+/** 几段话里找不到出处的条数（原文，去重） */
+export function unbackedCounts(texts: (string | undefined)[], values: number[]): string[] {
+  const out: string[] = [];
+  for (const t of texts) for (const n of shownCounts(t ?? "")) if (!isBacked(n, values) && !out.includes(n.text)) out.push(n.text);
+  return out;
+}

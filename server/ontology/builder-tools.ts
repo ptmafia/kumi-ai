@@ -47,6 +47,7 @@ import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformSources } from "./packs/sources.ts";
 import { sampleSource } from "./build/sample.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
+import { metricFormula } from "../../shared/ontology/build/choice-check.ts";
 import { CROSS_TYPE_REASON } from "./publish.ts";
 import { reconcile, type ReconcileSpec } from "./build/reconcile.ts";
 import { checkColumnMapping, readWeeklyReport, type PreviewValue } from "./build/weekly-report.ts";
@@ -827,9 +828,12 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           };
         }
         const m = pv.result!;
+        // 算法（分子、分母各在哪个类型上、怎么汇总、筛选）：保存时和用户所选选项的试算比（真实模型走查 12 N1）
+        const formula = metricFormula(withOption(o.draft, temp.metric, temp.measures), temp.metric);
         return fit(
           {
             metric: pv.metric,
+            ...(formula ? { formula } : {}),
             period: m.period,
             total: m.total,
             ...(m.totals ? { totals: m.totals } : {}),

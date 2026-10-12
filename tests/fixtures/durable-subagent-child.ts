@@ -3,7 +3,6 @@
 //   restart ：连上同一个库，做启动接管（settleInterruptedRunsAtStartup），等这个会话里的后台任务都做完（宿主里没有活着的任务），正常退出。
 // 与父进程通信：stdout 每行一个 JSON。配置从环境变量 CRASH_CHILD（JSON）读。
 export {};
-process.env.KUMI_RUNTIME = "durable";
 const mode = process.argv[2];
 const cfg = JSON.parse(process.env.CRASH_CHILD ?? "{}") as { workspaceId: string; userId: string; agentId: string; sessionId: string; text?: string };
 const say = (o: Record<string, unknown>) => process.stdout.write(JSON.stringify(o) + "\n");

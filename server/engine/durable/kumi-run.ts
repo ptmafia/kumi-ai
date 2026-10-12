@@ -1,4 +1,4 @@
-// durable 轨道（KUMI_RUNTIME=durable）的运行主流程（迁移计划 §5.2 R1 / R3 / R4 / R5 / R6 / R7 / R8）。
+// 一次 Kumi 运行在 durable 宿主上的主流程（迁移计划 §5.2 R1 / R3 / R4 / R5 / R6 / R7 / R8）。
 //
 // wiring.ts 的 driveKumiRun 在编译完工具之后把「建 harness → accept → drive」这一段交给这里的 driveDurableRun；
 // 运行前的校验 / 占位、运行后的落库 / run_finished / nextRun 接力仍在 wiring（两条轨道共用）。

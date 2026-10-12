@@ -3,7 +3,6 @@
 //   restart ：连上同一个库，做 server/index.ts 启动时的接管（settleInterruptedRunsAtStartup），等这次运行落定后正常退出。
 // 与父进程通信：stdout 每行一个 JSON。配置从环境变量 CRASH_CHILD（JSON）读。
 export {};
-process.env.KUMI_RUNTIME = "durable";
 const mode = process.argv[2];
 const cfg = JSON.parse(process.env.CRASH_CHILD ?? "{}") as { workspaceId: string; userId: string; agentId: string; sessionId: string; text?: string; runId?: string };
 const say = (o: Record<string, unknown>) => process.stdout.write(JSON.stringify(o) + "\n");

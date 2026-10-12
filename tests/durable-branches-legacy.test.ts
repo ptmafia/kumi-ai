@@ -2,7 +2,6 @@
 // 手写一份带兄弟分支与标签的旧格式 JSONL（与旧运行时写的同一格式：entry + pi.branch.tip / pi.entry.label），迁移后：
 // 分支切换（n/m）与标签照旧显示、页头轮数口径与旧版一致；切到旧分支接着聊，模型只看到旧分支；切回来新分支还在；
 // 迁来的标签能改、能清。TEST_DB 选 sqlite / pg。
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";

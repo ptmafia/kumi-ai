@@ -1,5 +1,5 @@
 /**
- * pi-durable 迁移收尾批 E2（durable 轨道，本文件自己打开 KUMI_RUNTIME=durable）：自建运行追踪。
+ * pi-durable 迁移收尾批 E2：自建运行追踪。
  *   - 一次运行：kumi.run 根 → kumi.model.request（每次请求）/ kumi.tool（每次调用）→ kumi.approval.wait（等人确认）；
  *     起止用 pi 1.1.0 自带的数据（回答的 timestamp + durationMs、工具任务的 startedAt / endedAt、工具结果的 durationMs），
  *     层级与耗时一致（子 span 落在父 span 的时间范围里，确认等待算在工具调用里）；属性里没有 API Key；
@@ -7,7 +7,6 @@
  *   - call_agent：子运行的根 kumi.subagent 挂在父运行那次 call_agent 的 span 下，子运行的模型请求 / 工具挂在它下面，父运行的追踪里看得到整棵树；
  *   - 上下文压缩：kumi.compaction（起止取压缩任务记录）。
  */
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";

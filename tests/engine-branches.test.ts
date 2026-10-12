@@ -1,7 +1,6 @@
 // 会话分支（收尾批 E1：分支改 pi-durable 的 fork）：编辑重发、重新生成、多次分支后切换、分支上继续对话、标签、
 // 运行中 409、预检失败分支不动、子 Agent 不算兄弟、fork 出的主分支上钩子 / 工具上下文按运行登记取、重开后主分支还在。
 // 迁来的老会话的分支见 tests/durable-migrate-sessions.test.ts。TEST_DB 选 sqlite / pg。
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";

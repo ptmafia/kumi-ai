@@ -1,7 +1,7 @@
 // 老会话迁入 durable 存储（迁移计划 §5.3 恢复批 V5；§6「旧格式会话不迁移」因 3008 上有真实会话改为一次性迁移）。
 //
 // 迁谁：sessions 行里 storagePath 非空（JSONL 文件或 db:// 旧提交日志，session_meta.storageVersion = 1）或 messages 表
-// 有行的会话，且还没有 durable 存储（session_meta.storageVersion = 2）。启动时（KUMI_RUNTIME=durable）幂等执行一遍：
+// 有行的会话，且还没有 durable 存储（session_meta.storageVersion = 2）。启动时幂等执行一遍：
 // 迁过的会话有了 storageVersion = 2，下一次直接跳过。
 //
 // 怎么迁（映射规则）：

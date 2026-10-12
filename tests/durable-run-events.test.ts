@@ -1,10 +1,9 @@
 /**
- * pi-durable 迁移运行批 R4（durable 轨道，本文件自己打开 KUMI_RUNTIME=durable）：一次带工具的运行经 HTTP 发起，
+ * pi-durable 迁移运行批 R4：一次带工具的运行经 HTTP 发起，
  *   - events 表里 tool_finished 带 durationMs 与任务的 startedAt / endedAt，assistant 的 message_saved 带 durationMs；
  *   - 会话详情读出的 assistant 消息带 durationMs；隐藏提示不出现；
  *   - runs 行落了 tokens、turns、toolCalls。
  */
-process.env.KUMI_RUNTIME = "durable";
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";

@@ -89,7 +89,7 @@ async function startChat(reply: (r: Req, n: { parent: number; child: number }) =
 type Child = { proc: ChildProcess; next: (pred: (m: any) => boolean, timeoutMs?: number) => Promise<any>; exited: Promise<number | null>; stderr: () => string };
 
 function startChild(mode: "start" | "restart", cfg: Record<string, unknown>, script = CHILD): Child {
-  const env: NodeJS.ProcessEnv = { ...process.env, CRASH_CHILD: JSON.stringify(cfg), INSTANCE_ID: "sub-kill9-instance", KUMI_RUNTIME: "durable" };
+  const env: NodeJS.ProcessEnv = { ...process.env, CRASH_CHILD: JSON.stringify(cfg), INSTANCE_ID: "sub-kill9-instance" };
   delete env.NODE_TEST_CONTEXT;
   const proc = spawn(process.execPath, ["--import", "tsx", script, mode], { env, stdio: ["ignore", "pipe", "pipe"] });
   children.push(proc);

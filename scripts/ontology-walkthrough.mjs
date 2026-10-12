@@ -1,8 +1,8 @@
 // 本体走查（计划 M1-11，设计 2026-10-10-ontology）：生产构建 + 假广告 / 电商平台（tests/helpers/fake-ad-platforms.ts）+ 脚本化的假模型，
 // 按「营销团队第一次使用」的旅程在真实界面上一步步走、截图、断言：
 //   1. 侧栏「本体」进入：空状态，只有一个主按钮；
-//   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「用集成构建助手接入」带预填；
-//   3. 建好 4 个集成（POST /resources，代替集成构建助手的 save_integration），发布 v1；试算缺设置 →「去填写」打开本体设置抽屉、定位到缺的那一项，
+//   2. 导入 dtc-core 定义：看到差异（8 个对象类型、9 个指标全部「新增」）；发布检查发现缺集成 → 「接入数据」交给 Kumi（首页搭建意图）带预填；
+//   3. 建好 4 个集成（POST /resources，代替 Kumi 接入数据时的 save_integration），发布 v1；试算缺设置 →「去填写」打开本体设置抽屉、定位到缺的那一项，
 //      在界面上填好来源参数、时区、币种（计划 M1-12）；
 //   4. 关系图（按关系排：「一」在上、「多」在下，块按宽度换行；来源是色条与图例；指标收进卡片，只有跨类型的 ROAS 是胶囊、细虚线默认就画；
 //      指向 ROAS 只亮它用到的订单与每日广告花费；点一下在右侧栏列出公式与用到的类型，「查看详情」打开抽屉；进地图前保存设置的提示已自己收掉）；试算「ROAS（平台口径）」11-01 ~ 11-11 按平台；「暂不可算」（ROAS 自有口径）与「缺集成」（删掉 Shopify 后的订单数）的提示；
@@ -25,6 +25,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
 import { geometry } from "./walkthrough-geometry.mjs";
+import { bannedCopyOn } from "./walkthrough-copy-guard.mjs";
 import { startFakePlatforms, seedDouble11, FAKE_IDS } from "../tests/helpers/fake-ad-platforms.ts";
 import { objectId } from "../shared/ontology/ids.ts";
 
@@ -209,6 +210,8 @@ try {
     current = `${LANG} ${name}`;
     try {
       await fn();
+      const banned = await bannedCopyOn(page);
+      if (banned.length) throw new Error("界面上出现了不该有的说法：" + banned.join("、"));
     } catch (e) {
       errors.push(`[${LANG} ${name}] ${e.message.split("\n")[0]}（${page.url().split("#")[1] ?? ""}）`);
       await shot(name + "-失败").catch(() => {});
@@ -385,16 +388,16 @@ try {
   const platformRow = (p) => templateDialog.locator(`[data-ontology-template-platform="${p}"]`);
   await useWorkspace(setup.templateWorkspaceId);
 
-  await journey("T1 侧栏进入本体：空状态，主按钮「用营销起步模板开始」、次要按钮「让本体构建助手搭建」", async () => {
+  await journey("T1 侧栏进入本体：空状态，主按钮「新建本体」（交给 Kumi 搭建）、次要按钮「用营销起步模板开始」", async () => {
     await page.getByRole("button", { name: "本体", exact: true }).first().click();
     await page.waitForURL(/#\/ontology$/, { timeout: 10000 });
     await page.getByText("还没有本体").first().waitFor({ timeout: 10000 });
     const names = (await page.locator("main button:visible").allInnerTexts()).map((x) => x.trim());
-    if (names.join("|") !== "用营销起步模板开始|让本体构建助手搭建") errors.push(`[T1] 空状态的按钮不对：${names.join(" | ")}`);
+    if (names.join("|") !== "新建本体|用营销起步模板开始") errors.push(`[T1] 空状态的按钮不对：${names.join(" | ")}`);
     await allViewports("T01-总览-空状态");
   });
 
-  await journey("T2 选 DTC：四个平台都「没有集成」，每行「用集成构建助手接入」带预填", async () => {
+  await journey("T2 选 DTC：四个平台都「没有集成」，每行「接入」交给 Kumi（首页搭建意图「接入数据」）带预填", async () => {
     await page.locator("[data-ontology-start]").click();
     await templateDialog.waitFor({ timeout: 10000 });
     await platformRow("meta").waitFor({ timeout: 10000 });
@@ -402,11 +405,11 @@ try {
     for (const p of ["meta", "google_ads", "shopify", "ga4"]) {
       const st = await platformRow(p).getAttribute("data-ontology-template-status");
       if (st !== "missing_integration") errors.push(`[T2] ${p} 应是没有集成，实际 ${st}`);
-      if (!(await platformRow(p).locator('[data-ontology-next="build_integration"]').count())) errors.push(`[T2] ${p} 没有「用集成构建助手接入」`);
+      if (!(await platformRow(p).locator('[data-ontology-next="build_integration"]').count())) errors.push(`[T2] ${p} 没有「接入」`);
     }
-    // 一个平台都没接：主按钮不是灰着的「用这个模板起步」，而是能点的「交给构建助手帮我接数据」，焦点落在它上面（走查 8）
+    // 一个平台都没接：主按钮不是灰着的「用这个模板起步」，而是能点的「交给 Kumi 帮我接数据」，焦点落在它上面（走查 8）
     const connectFirst = templateDialog.locator("[data-ontology-template-connect-first]");
-    if (!(await connectFirst.isVisible().catch(() => false)) || (await connectFirst.isDisabled())) errors.push("[T2] 一个平台都没接时主按钮应是能点的「交给构建助手帮我接数据」");
+    if (!(await connectFirst.isVisible().catch(() => false)) || (await connectFirst.isDisabled())) errors.push("[T2] 一个平台都没接时主按钮应是能点的「交给 Kumi 帮我接数据」");
     if (await templateDialog.locator("[data-ontology-template-start]").count()) errors.push("[T2] 一个平台都没接时不该再显示灰着的「用这个模板起步」");
     await page.waitForTimeout(300);
     if (!(await connectFirst.evaluate((el) => el === document.activeElement).catch(() => false))) errors.push("[T2] 打开对话框时焦点应落在主按钮上");
@@ -417,12 +420,17 @@ try {
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 15000 });
     const prefill = await box.inputValue();
-    notes.push(`模板对话框 → 集成构建助手预填：${prefill.split("\n")[0]}`);
+    notes.push(`模板对话框 → Kumi 接入数据预填：${prefill.split("\n")[0]}`);
     if (!/meta-ads/.test(prefill) || !/get_insights/.test(prefill) || !/list_ad_accounts/.test(prefill)) errors.push(`[T2] 预填里没有平台和标准读动作：${prefill.slice(0, 160)}`);
-    await shot("T03-集成构建助手-预填-Meta");
+    // 单一主助手批 2：入口回到首页（不点名 Agent），输入框上方一行「接入数据 · …」，第一条消息发出时会话进搭建模式
+    if (!/#\/$/.test(page.url())) errors.push(`[T2] 「接入」应回首页（不带 ?agent=）：${page.url()}`);
+    if (!(await page.locator('[data-home-build-intent="integration"]').isVisible().catch(() => false))) errors.push("[T2] 首页输入框上方没有「接入数据」搭建意图");
+    await shot("T03-Kumi接入数据-预填-Meta");
+    // 走查用 API 代替 Kumi 接入（T3）：这里点 × 取消搭建意图，免得它留到后面不相干的提问上
+    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
   });
 
-  await journey("T3 接通 Meta + Shopify（代替集成构建助手保存）后回来：两个已接通、Meta 广告账户从账号里选；起步", async () => {
+  await journey("T3 接通 Meta + Shopify（代替 Kumi 接入保存）后回来：两个已接通、Meta 广告账户从账号里选；起步", async () => {
     await addIntegration("meta");
     await addIntegration("shopify");
     await page.goto(base + "/#/ontology");
@@ -454,15 +462,15 @@ try {
     if (types.includes("session_daily")) errors.push("[T3] 没接 GA4 不该有每日访问");
   });
 
-  await journey("T4 概览：主行动区主按钮「检查并发布」、次要「交给构建助手继续」 + 「数据接入」按能多回答的问题排序（接入 GA4 在前）", async () => {
+  await journey("T4 概览：主行动区主按钮「检查并发布」、次要「交给 Kumi 继续」 + 「数据接入」按能多回答的问题排序（接入 GA4 在前）", async () => {
     const access = page.locator("[data-ontology-data-access]");
     await access.waitFor({ timeout: 15000 });
     const first = access.locator("[data-ontology-access]").first();
     if ((await first.getAttribute("data-ontology-access")) !== "platform:ga4") errors.push(`[T4] 第一项应是接入 GA4，实际 ${await first.getAttribute("data-ontology-access")}`);
     const ft = await first.innerText();
     if (!/接入 GA4 后可以回答/.test(ft) || !/落地页/.test(ft)) errors.push(`[T4] GA4 一项没写能多回答哪些问题：${ft.replace(/\s+/g, " ").slice(0, 160)}`);
-    if (!(await first.locator('[data-ontology-next="build_integration"]').count())) errors.push("[T4] GA4 一项没有「用集成构建助手接入」");
-    if (!(await page.locator("[data-ontology-next-publish]").count()) || !(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[T4] 下一步没有「检查并发布」和「交给构建助手继续」");
+    if (!(await first.locator('[data-ontology-next="build_integration"]').count())) errors.push("[T4] GA4 一项没有「接入」");
+    if (!(await page.locator("[data-ontology-next-publish]").count()) || !(await page.locator("[data-ontology-next-assistant]").count())) errors.push("[T4] 下一步没有「检查并发布」和「交给 Kumi 继续」");
     await allViewports("T05-公共本体-起步后-概览");
   });
 
@@ -541,7 +549,7 @@ try {
     await allViewports("03-公共本体-草稿");
   });
 
-  await journey("03 发布检查：缺集成，给集成构建助手入口并带预填", async () => {
+  await journey("03 发布检查：缺集成，给「接入数据」入口（Kumi 搭建）并带预填", async () => {
     await page.locator("[data-ontology-publish]").click();
     await page.locator("[data-ontology-issues]").first().waitFor({ timeout: 15000 });
     const issues = await page.locator("[data-ontology-issues]").first().innerText();
@@ -554,13 +562,16 @@ try {
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 10000 });
     const prefill = await box.inputValue();
-    notes.push(`集成构建助手预填：${prefill.split("\n")[0]}`);
+    notes.push(`Kumi 接入数据预填：${prefill.split("\n")[0]}`);
     for (const slug of ["meta-ads", "google-ads", "shopify", "ga4"]) if (!prefill.includes(slug)) errors.push(`[03] 预填里没有 ${slug}：${prefill.slice(0, 120)}`);
     if (!/list_campaigns|get_insights/.test(prefill)) errors.push(`[03] 预填里没有标准读动作名`);
-    await shot("05-集成构建助手-预填");
+    if (!(await page.locator('[data-home-build-intent="integration"]').isVisible().catch(() => false))) errors.push("[03] 首页输入框上方没有「接入数据」搭建意图");
+    await shot("05-Kumi接入数据-预填");
+    // 走查用 API 代替 Kumi 接入（04）：点 × 取消搭建意图，免得它留到 12 的提问上（那条会话会被当成「正在接入数据」）
+    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
   });
 
-  await journey("04 建好集成（代替集成构建助手保存），发布 v1", async () => {
+  await journey("04 建好集成（代替 Kumi 接入保存），发布 v1", async () => {
     for (const p of ["meta", "google_ads", "shopify", "ga4"]) await addIntegration(p);
     await page.goto(base + "/#/ontology/core");
     await page.locator("[data-ontology-publish]").click();
@@ -1213,10 +1224,19 @@ try {
       await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
       await noOld("总览");
       await allViewports("TERM1-本体总览");
+      // 单一主助手批 2：「新建场景本体」交给 Kumi（回首页、输入框上方「新建场景本体 · …」）；填名称的对话框改由「手动新建」打开
       await page.getByRole("button", { name: T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成") }).first().click();
+      const intent = page.locator('[data-home-build-intent="ontology"]');
+      await intent.waitFor({ timeout: 5000 });
+      const note = await intent.innerText();
+      if (!note.includes(T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成"))) errors.push(`[${LANG} 术语] 首页搭建意图没写新建场景本体：${note}`);
+      await allViewports("TERM2-新建场景本体-首页搭建意图");
+      await intent.locator("button").click();
+      await page.goto(base + "/#/ontology");
+      await page.locator("[data-ontology-scenario-manual]").click();
       await page.locator('[role="dialog"]').waitFor({ timeout: 5000 });
-      await noOld("新建场景本体");
-      await allViewports("TERM2-新建场景本体");
+      await noOld("手动新建场景本体");
+      await allViewports("TERM2-手动新建场景本体");
       await page.keyboard.press("Escape");
     });
     await step("术语：类型、关系、规则与指令", async () => {

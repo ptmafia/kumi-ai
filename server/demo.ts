@@ -142,6 +142,8 @@ export function demoStream(skillName?: string, metricsTool?: string): StreamFn {
         stream.end(m);
       }
     })();
-    return stream;
+    // 过渡期：根 pi-ai 是 1.1.0，pi-agent-core 0.99.2 的 StreamFn 指向它自带的 pi-ai 0.99.2。
+    // 两版 AssistantMessageEventStream 运行时鸭子类型兼容（pi-ai 内部无 instanceof），只是 TS 按私有字段区分。
+    return stream as unknown as ReturnType<StreamFn>;
   };
 }

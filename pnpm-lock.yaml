@@ -21,11 +21,14 @@ importers:
         specifier: 0.99.2
         version: 0.99.2(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76))(@smithy/signature-v4@5.7.3)(undici@8.10.1)(ws@8.21.3)(zod@3.25.76)
       '@earendil-works/pi-ai':
-        specifier: 0.99.2
-        version: 0.99.2(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76))(@smithy/signature-v4@5.7.3)(undici@8.10.1)(ws@8.21.3)(zod@3.25.76)
+        specifier: 1.1.0
+        version: 1.1.0(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76))(@smithy/signature-v4@5.7.3)(undici@8.10.1)(ws@8.21.3)(zod@3.25.76)
       '@earendil-works/pi-durable':
         specifier: 1.1.0
         version: 1.1.0(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76))(@smithy/signature-v4@5.7.3)(undici@8.10.1)(ws@8.21.3)(zod@3.25.76)
+      '@earendil-works/pi-mcp':
+        specifier: 1.1.0
+        version: 1.1.0
       '@modelcontextprotocol/sdk':
         specifier: 1.27.1
         version: 1.27.1(zod@3.25.76)
@@ -53,9 +56,6 @@ importers:
       pg:
         specifier: ^8.23.0
         version: 8.23.0
-      pi-ai-next:
-        specifier: npm:@earendil-works/pi-ai@1.1.0
-        version: '@earendil-works/pi-ai@1.1.0(@aws-sdk/credential-provider-node@3.972.83)(@modelcontextprotocol/sdk@1.27.1(zod@3.25.76))(@smithy/signature-v4@5.7.3)(undici@8.10.1)(ws@8.21.3)(zod@3.25.76)'
       pinyin-pro:
         specifier: 3.29.4
         version: 3.29.4
@@ -280,6 +280,10 @@ packages:
 
   '@earendil-works/pi-durable@1.1.0':
     resolution: {integrity: sha512-NtuB3RY24vQ+0/rWYpeHupyFWBfXuKq17to3VMYUYqfD/uuGnz6F6UTPBEm51VSxxA6LZwRcDwLX2LtRehnIgQ==}
+    engines: {node: '>=22.19.0'}
+
+  '@earendil-works/pi-mcp@1.1.0':
+    resolution: {integrity: sha512-xGKwvu3SvVTeoIx8Z7UGoJprB4VK20wKORMhufcWGx61fIauhu3J+UqfB5eeoF1oE/geYBA598K6nh1SdABQkg==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-telemetry@0.99.2':
@@ -4135,6 +4139,10 @@ snapshots:
       - utf-8-validate
       - ws
       - zod
+
+  '@earendil-works/pi-mcp@1.1.0':
+    dependencies:
+      cross-spawn: 7.0.6
 
   '@earendil-works/pi-telemetry@0.99.2': {}
 

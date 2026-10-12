@@ -35,7 +35,7 @@ type StreamOptionsLike = {
   onPayload?: (payload: unknown, model: any) => unknown;
 };
 
-import { createAssistantMessageEventStream } from "pi-ai-next";
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 
 export type GenerationParamsLookup = (sessionId: string | undefined) => GenerationParams | undefined;
 

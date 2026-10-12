@@ -443,7 +443,9 @@ export async function createHarness(
   const { harness } = await AgentHarness.create(
     {
       session,
-      models,
+      // 过渡期：models 由根 pi-ai 1.1.0 构造，pi-agent-core 0.99.2 的类型指向它自带的 pi-ai 0.99.2。
+      // 差异只在类型层（TranscriptContext 的 unique symbol 品牌、事件流私有字段），运行时兼容。
+      models: models as unknown as Parameters<typeof AgentHarness.create>[0]["models"],
       model,
       // Task 17a（P0 修复）：四段拼接（cfg.prompt + 运行约束 + 技能目录 + 记忆
       // 注入），公式与旧运行时逐字符一致——buildSystemPrompt() 现在是两条运行时

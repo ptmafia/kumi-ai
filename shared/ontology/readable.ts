@@ -1082,7 +1082,7 @@ export function ownerRuleSentence(rule: Pick<OwnerRuleDef, "match">, o: { type: 
   const n = o.count === undefined ? 0 : 1;
   // 简单的正则写成业务话（走查 12 G6：负责人卡上露「^王丽$」）
   const words = !m.prefix && m.regex ? regexWords(m.regex) : null;
-  if (words?.kind === "is") return P(OWNER_RULE.is[n], { ...params, values: words.values.map((v) => P(msg("owner::「{v}」"), { v })).reduce<PhraseArg>((a, b) => P(msg("owner::{a}或{b}"), { a, b })) });
+  if (words?.kind === "is") return P(OWNER_RULE.is[n], { ...params, values: words.values.map((v): PhraseArg => P(msg("owner::「{v}」"), { v })).reduce((a, b) => P(msg("owner::{a}或{b}"), { a, b })) });
   if (words?.kind === "prefix") return P(OWNER_RULE.prefix[n], { ...params, prefix: words.text });
   if (words?.kind === "suffix") return P(OWNER_RULE.suffix[n], { ...params, suffix: words.text });
   if (words?.kind === "contains") return P(OWNER_RULE.contains[n], { ...params, text: words.text });

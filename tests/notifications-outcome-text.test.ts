@@ -9,7 +9,7 @@ test("确认：等你确认 → 已同意 / 已拒绝 / 已过期", () => {
   assert.equal(notificationText(n("approval_pending")), "有一个操作在等你确认：建自动规则");
   assert.equal(notificationText(n("approval_pending", "approved")), "已同意：建自动规则");
   assert.equal(notificationText(n("approval_pending", "rejected")), "已拒绝：建自动规则");
-  assert.equal(notificationText(n("approval_pending", "expired")), "没有确认，已过期：建自动规则");
+  assert.equal(notificationText(n("approval_pending", "expired")), "超时没有确认，已自动拒绝：建自动规则");
   assert.equal(notificationText(n("approval_pending", "cancelled")), "运行已停止，没有执行：建自动规则");
 });
 

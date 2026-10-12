@@ -198,7 +198,11 @@ try {
   const prov = await api(page, "POST", "/resources", { kind: "provider", name: "评判模型", data: { protocol: "openai", baseUrl: judgeBase, model: "judge-1" }, secret: "sk-walk" });
   if (prov.status !== 200 && prov.status !== 201) errors.push("[建模型连接] " + JSON.stringify(prov.body));
   const boot = await api(page, "GET", "/bootstrap");
-  const agent = boot.body.resources.find((r) => r.kind === "agent");
+  // 单一主助手：新工作空间里只有 Kumi（系统 Agent，不进质量概览的 Agent 列表），这里建一个专用 Agent 来评估
+  void boot;
+  const made = await api(page, "POST", "/resources", { kind: "agent", name: "客服助手", data: { prompt: "你回答顾客关于退货、收货地址的问题。", description: "回答售后问题", providerId: prov.body.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
+  if (made.status !== 201) errors.push("[建 Agent] " + JSON.stringify(made.body));
+  const agent = made.body;
   await chat(agent.id, "退货多久能到账？");
   const sid2 = await chat(agent.id, "怎么修改收货地址？");
 

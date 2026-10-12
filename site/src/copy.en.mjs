@@ -2,14 +2,14 @@
 export default {
   lang: "en",
   file: "en.html",
-  title: "Kumi · Say what you want to improve. AI does the work and calls you when it needs a decision.",
+  title: "Kumi · Say what you want to find out or change. AI does the work and calls you when it needs a decision.",
   description:
     "Kumi is an agent workspace for marketing teams. Say what you want to improve, and AI builds the business model, connects the data, calculates and monitors by your definitions, and checks its own changes. You make only the calls AI can't.",
   skip: "Skip to content",
   nav: { scenarios: "Three scenarios", why: "Why AI does it", pricing: "Pricing", cta: "Start free trial", menu: "Page sections", lang: "Language" },
   hero: {
-    title: "<span class=\"h-line\">Say what you want to improve.</span> <span class=\"h-line\">AI does the work and calls you for the decisions.</span>",
-    lead: "Building the business model, connecting data, calculating and monitoring by your definitions, checking whether a change broke anything: AI does all of it. It stops to ask you only for what it can't decide, like which formula to use or whether to approve an ad change.",
+    title: "<span class=\"h-line\">Say what you want to find out or change.</span> <span class=\"h-line\">AI does the work and calls you for the decisions.</span>",
+    lead: "Building the business model, connecting data, calculating and monitoring by your definitions, checking whether a change broke anything: AI does all of it. It stops to ask you only for the calls that should be yours, like which formula to use or whether to approve an ad change.",
     primary: "Start 14-day free trial",
     secondary: "See three real scenarios",
     note: "14-day Pro trial with 2,000 credits. No payment method needed.",
@@ -32,11 +32,11 @@ export default {
   },
   intro: {
     title: "Three real scenarios",
-    lead: "Each scenario below was run end to end in the product, and the screenshots come from those runs. Each has five steps: build the model, connect data, calculate and monitor, check, fill the gaps.",
+    lead: "Each scenario below was run end to end in the product, and the screenshots come from those runs. Each has five steps: build the model, connect data, calculate and monitor, check, fill in (add the new terms and missing metrics found along the way).",
     modelNote: "In Kumi, this business model is called an ontology: the things you work with (campaigns, orders, stores…), how they connect, how each number is calculated and which actions can be taken.",
   },
   cols: { stage: "Step", ai: "What AI did", you: "What you did" },
-  stages: ["Build the model", "Connect data", "Calculate and monitor", "Check", "Fill the gaps"],
+  stages: ["Build the model", "Connect data", "Calculate and monitor", "Check", "Fill in"],
   scenarios: [
     {
       id: "s-dtc",
@@ -46,13 +46,13 @@ export default {
       rows: [
         ["Starts from the marketing starter template (DTC ecommerce) with campaigns, daily spend, initiatives and common metrics, then reads Shopify data and adds orders, customers and new-customer repeat rate.", "Pick the template and choose an ad account from your Meta account."],
         ["Notices Shopify and the campaign list are missing, builds the Shopify connection in the same conversation, and maps each column of the list you drop in.", "Authorize Shopify once and drop the list into the conversation."],
-        ["Finds the Singles' Day initiative and calculates ROAS by channel from the conversion value each platform reports; the card names the formula and version used. When you say \"pause Spring acquisition A\", it prepares the change.", "Read the result; click Allow before an ad changes. Daily budgets above the review threshold go to a manager."],
+        ["Finds the Singles' Day initiative and calculates ROAS by channel from the conversion value each platform reports; the card names the formula and version used. Platform-reported numbers are a reference only; once Shopify is connected, ROAS can also be calculated from the store's actual orders. When you say \"pause Spring acquisition A\", it prepares the change.", "Read the result; click Allow before an ad changes. You said earlier that daily budgets above 1,000 need the manager's review, so this one goes to the manager."],
         ["When someone changes a budget action, AI has the versions before and after the change answer the team's usual questions, finds the one about clearing the Singles' Day budget is now wrong, and blocks publishing.", "Decide whether AI fixes it or you do."],
         ["Two colleagues used \"Double Eleven sale\" three times without a match; the next day it's added as a synonym for Singles' Day. Gross margin doesn't exist yet, so it goes to Pending.", "Undo if it's wrong; confirm how gross margin should be calculated."],
       ],
       shots: [
         { name: "a-answer", caption: "Every number shows its definition, version and platforms.", alt: "In a conversation, a question about ROAS by channel for Singles' Day gets a card showing Google Ads 2 and Meta 3, with a source line naming the platform-reported definition v1, live data, Meta and Google Ads." },
-        { name: "a-review", caption: "A daily budget going from 500 to 1,500 is over the review threshold, so a manager approves it first.", alt: "A manager's review: adjust a daily budget from 500 to 1,500 (+200%), which changes settings in Meta; below are Approve and Reject options and a box for the reason." },
+        { name: "a-review", caption: "A daily budget going from 500 to 1,500 is above the amount your team set, so a manager approves it first.", alt: "A manager's review: adjust a daily budget from 500 to 1,500 (+200%), which changes settings in Meta; below are Approve and Reject options and a box for the reason." },
         { name: "a-changes", caption: "Unmatched terms are added the next day, and you can undo them.", alt: "Check for changes: pending items for a gross margin metric people asked about 3 times in the last 30 days; one change applied automatically so a new name now finds the Singles' Day initiative, with an Undo link." },
       ],
     },
@@ -94,8 +94,8 @@ export default {
     },
   ],
   why: {
-    title: "Compared with traditional software: no need to learn modeling, integrations, formulas or testing first",
-    lead: "Building a model, connecting data, defining metrics, checking changes: in traditional software you learn each one and configure it field by field. In Kumi, AI takes them on first, and only what AI can't do goes to a person.",
+    title: "Compared with traditional software: modeling, connecting data, formulas and checks start with AI",
+    lead: "Building a model, connecting data, defining metrics, checking changes: in traditional software you learn each one and configure it field by field. In Kumi, AI takes them on first, and only stops to ask you about the calls that should be yours.",
     head: ["", "Traditional SaaS", "Kumi"],
     rows: [
       ["Business model", "Learn data modeling, then fill in fields and relationships form by form", "AI reads your spreadsheets and platform data, asks a few questions, and builds the model"],
@@ -104,10 +104,10 @@ export default {
       ["Checking changes", "Write tests and verify by hand", "AI has old and new versions answer the same questions and judges which is better"],
       ["Everyday use", "Read reports and look for problems", "Ask and get an answer with its source; get alerted when something's off"],
     ],
-    humanTitle: "Four things AI doesn't do for you",
+    humanTitle: "Four calls that are yours to make",
     human: [
       { t: "Choosing a formula", d: "It's a business trade-off. AI recommends one and shows each result, but doesn't decide for you." },
-      { t: "Approving ad changes", d: "Your ad account isn't touched without your consent. Each change shows before and after and runs only when you click Allow; changes above the review threshold need a manager. Only actions that passed review, on rules where you turned on auto-run, run by themselves: at most 5 at a time, and they can be undone." },
+      { t: "Approving ad changes", d: "Your ad account isn't touched without your consent. Each change shows before and after and runs only when you click Allow; changes above the amount your team set need a manager (you set it yourselves: tell an agent \"daily budgets above 1,000 after a change need the manager's review\", and it takes effect once reviewed and published). Only actions that passed review, on rules where you turned on auto-run, run by themselves: at most 5 at a time, and they can be undone." },
       { t: "Consenting to personal information", d: "Customer names, emails and phone numbers are stored only with the workspace owner's consent. The interface and AI only see masked values." },
       { t: "Reviewing and publishing", d: "A new version changes the numbers your whole team sees. AI can only propose; people publish." },
     ],
@@ -118,20 +118,20 @@ export default {
   },
   pricing: {
     title: "Pricing",
-    lead: "You pay only for owners and editors; members and viewers are free and unlimited. Credits cover models and the execution service hosted by Kumi. With your own model API key, model calls don't use credits.",
+    lead: "You pay only for owners and editors; members and viewers are free and unlimited. Credits are used as AI works. Every reply shows roughly how many it used, so during the trial you can see what a month will take.",
     tax: "Prices in USD and exclude tax.",
     perMonth: "/ mo",
     recommended: "Free trial",
     plans: [
-      { name: "Starter", price: "$159", yearly: "$129 / mo billed yearly", cta: "Get started", features: ["2 editors included", "10,000 credits / month", "3 scenario ontologies, 10 automated rules"] },
-      { name: "Pro", price: "$499", yearly: "$419 / mo billed yearly", cta: "Start 14-day free trial", featured: true, features: ["5 editors included", "40,000 credits / month", "Unlimited scenario ontologies, 50 automated rules"] },
+      { name: "Starter", price: "$159", yearly: "$129 / mo billed yearly", cta: "Get started", features: ["2 editors included", "10,000 credits / month", "3 business scenarios, 10 automated rules"] },
+      { name: "Pro", price: "$499", yearly: "$419 / mo billed yearly", cta: "Start 14-day free trial", featured: true, features: ["5 editors included", "40,000 credits / month", "Unlimited business scenarios, 50 automated rules"] },
       { name: "Enterprise", price: "Contact us", yearly: "Annual contract", cta: "Contact us", features: ["15 editors included", "200,000 credits / month", "Unlimited apps and automated rules"] },
     ],
     free: "If you don't subscribe when the trial ends, the workspace moves to the Free plan: 1 editor, 500 credits a month.",
   },
   final: {
-    title: "Try it for 14 days with one question you have right now",
-    lead: "Pick a template or upload a spreadsheet. AI asks you step by step, and you can get numbers with sources on day one.",
+    title: "Bring one real question. Use Kumi free for 14 days.",
+    lead: "Pick a template or upload a spreadsheet, and AI asks you step by step. Each of the three scenarios above started that way.",
     primary: "Start 14-day free trial",
   },
   footer: { tagline: "Kumi comes from the Chinese and Japanese word for \"team\" (组 / 組).", rights: "© 2026 Kumi" },

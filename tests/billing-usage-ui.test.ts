@@ -89,7 +89,7 @@ test("空状态：本周期还没有用量；上周期 / 近 30 天写「这段�
 });
 
 test("运行详情：用 Kumi 模型（runs.credits > 0）时写「约 X 积分」，自带 Key 不写", () => {
-  assert.equal(runCreditsText(1234), "约 2 积分");
+  assert.equal(runCreditsText(1234), "约 1.2 积分", "与「用量」页同一种显示（B11 通读：会话里 3、用量页 2.4）");
   assert.equal(runCreditsText(0), null);
   assert.equal(runCreditsText(undefined), null);
   assert.equal(runCreditsText("5000" as unknown as number), "约 5 积分", "pg / mysql 的 BIGINT 可能是字符串");

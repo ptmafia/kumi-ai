@@ -2,7 +2,7 @@ import type { Run, Session } from "../../../shared/types";
 import type { Turn } from "./types";
 import { formatTokens } from "@/lib/format";
 import { locale, t } from "@/lib/i18n";
-import { formatCredits } from "@/features/billing/format";
+import { formatUsageCredits } from "@/features/billing/format";
 import { plainTitle } from "../../../shared/session-title.ts";
 
 /**
@@ -27,7 +27,7 @@ export function sessionStats(runs: Run[], turns: Pick<Turn, "user">[], otherBran
 /** 运行详情的「约 X 积分」（计费 B8，设计 7.3）：只在用 Kumi 模型（runs.credits > 0，毫积分）时有，自带 Key 与演示模型是 null */
 export function runCreditsText(milli: number | null | undefined): string | null {
   const m = Number(milli) || 0;
-  return m > 0 ? t("约 {n} 积分", { n: formatCredits(m, locale()) }) : null;
+  return m > 0 ? t("约 {n} 积分", { n: formatUsageCredits(m, locale()) }) : null;
 }
 
 /** 页头那一行统计的文字（宽屏在页头，窄屏在 ⋯ 菜单里） */

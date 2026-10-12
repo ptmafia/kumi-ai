@@ -285,13 +285,19 @@ export function UpgradeDialog({
       title: when === "now" ? t("改为{plan}？", { plan: target }) : t("到期后改为{plan}？", { plan: target }),
       description:
         when === "now"
-          ? t("立即生效：今天约扣 {today}（{plan} {amount} 减去现在套餐本期还没用的 {unused}，用当前的付款方式）；积分照旧每月发放，本月按剩余天数补发差额；之后{every} {amount}。", {
-              today: today === null ? "—" : money(today),
-              unused: money(Math.round((interval !== sub.interval ? curTotal * frac : 0) / unit) * unit),
-              plan: target,
-              every: interval === "year" ? t("billing::每年") : t("billing::每月"),
-              amount: nextText,
-            })
+          ? [
+              // 拆成三句：今天扣多少（怎么算）、积分怎样、之后每期多少（B11 通读第 6 轮：一整句套三层括号读不出今天扣多少）
+              interval !== sub.interval
+                ? t("今天约扣 {today} = {plan} {amount} − 现在套餐本期还没用的 {unused}（用当前的付款方式）。", {
+                    today: today === null ? "—" : money(today),
+                    plan: target,
+                    amount: nextText,
+                    unused: money(Math.round((curTotal * frac) / unit) * unit),
+                  })
+                : t("今天约扣 {today}：新旧套餐的差价按本期剩余天数算（用当前的付款方式）。", { today: today === null ? "—" : money(today) }),
+              offer.id === sub.plan ? t("积分不变，照旧每月发放。") : t("积分按新套餐每月发放，本月按剩余天数补发新旧套餐的差额。"),
+              t("之后{every} {amount}。", { every: interval === "year" ? t("billing::每年") : t("billing::每月"), amount: nextText }),
+            ].join(l === "en" ? " " : "")
           : downgradeCopy(sub.periodEnd, offer, { editors: sub.editors, extraSeats: extra, ...(next?.seat ? { seatPrice: money(next.seat) } : {}), ...(next ? { price: nextText } : {}) }),
       confirmLabel: t("确认更改"),
       tone: "primary",

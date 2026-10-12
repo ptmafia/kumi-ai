@@ -114,12 +114,12 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
           />
         ) : (
           <>
-            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} agents={coreDetail.boundAgents} published={coreDetail.data.v > 0} benchmarks={benchmarks} />}
+            {coreDetail && <BusinessSummary def={coreDetail.data.published ?? coreDetail.data.draft} published={coreDetail.data.v > 0} benchmarks={benchmarks} questionsOnly />}
             <CoreCard core={core} />
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead
                 title={t("场景本体")}
-                description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。单独发布，可以绑定到不同的 Agent。")}
+                description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。单独发布，发布后 Kumi 就能用。")}
                 actions={
                   editable ? (
                     <Button size="sm" variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
@@ -193,7 +193,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   );
 }
 
-/** 公共本体卡：状态、计数、在用的 Agent；有未发布的修改时写明下一步 */
+/** 公共本体卡：状态、计数、限定使用它的 Agent（有的话）；有未发布的修改时写明下一步 */
 function CoreCard({ core }: { core: OntologySummary }) {
   const s = summaryStatus(core);
   return (
@@ -214,7 +214,7 @@ function CoreCard({ core }: { core: OntologySummary }) {
           </span>
           <span className="text-caption text-ink-3">{t("全团队共用的一份。所有来自集成的对象类型、指标和来源都在这里，各场景本体直接引用。")}</span>
           <span className="text-caption text-ink-2">
-            {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), COUNT.agentsUsing(core.agents)].join(" · ")}
+            {[COUNT.types(core.types), COUNT.metrics(core.metrics), COUNT.actions(core.actions), ...(core.agents ? [COUNT.agentsScoped(core.agents)] : [])].join(" · ")}
           </span>
           {s.key === "draft" || s.key === "dirty" ? <span className="text-caption font-medium text-warn-fg">{t("有修改还没发布：打开公共本体，检查后发布")}</span> : null}
           {(core.pending ?? 0) > 0 && (

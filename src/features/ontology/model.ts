@@ -28,7 +28,8 @@ export const COUNT = {
   metrics: (n: number) => countOf(n, msg("1 个指标"), msg("{n} 个指标")),
   actions: (n: number) => countOf(n, msg("1 个动作"), msg("{n} 个动作")),
   properties: (n: number) => countOf(n, msg("1 个属性"), msg("{n} 个属性")),
-  agentsUsing: (n: number) => countOf(n, msg("1 个 Agent 在用"), msg("{n} 个 Agent 在用")),
+  /** 范围里有这套本体的专用 Agent（单一主助手 S1-4：Kumi 不受限制，不算在内） */
+  agentsScoped: (n: number) => countOf(n, msg("1 个 Agent 限定使用"), msg("{n} 个 Agent 限定使用")),
   usesCore: (n: number) => countOf(n, msg("引用 1 个公共类型"), msg("引用 {n} 个公共类型")),
   changes: (n: number) => countOf(n, msg("1 处变更"), msg("{n} 处变更")),
   moreIssues: (n: number) => countOf(n, msg("还有 1 个问题"), msg("还有 {n} 个问题")),
@@ -78,15 +79,9 @@ export function filterScenarios(list: OntologySummary[], o: { q: string; mine: b
   return searchItems(own, o.q, (s) => ({ name: s.name, description: s.description, keywords: [s.slug] }));
 }
 
-/** 场景一行的计数：引用公共本体 N 个类型 · 类型 / 指标 / 动作 · 绑定 Agent */
+/** 场景一行的计数：引用公共本体 N 个类型 · 类型 / 指标 / 动作 ·（有的话）N 个 Agent 限定使用 */
 export function scenarioCounts(s: Pick<OntologySummary, "uses" | "types" | "metrics" | "actions" | "agents">): string[] {
-  return [
-    COUNT.usesCore(s.uses),
-    COUNT.types(s.types),
-    COUNT.metrics(s.metrics),
-    COUNT.actions(s.actions),
-    COUNT.agentsUsing(s.agents),
-  ];
+  return [COUNT.usesCore(s.uses), COUNT.types(s.types), COUNT.metrics(s.metrics), COUNT.actions(s.actions), ...(s.agents ? [COUNT.agentsScoped(s.agents)] : [])];
 }
 
 // ── 场景标识 ──

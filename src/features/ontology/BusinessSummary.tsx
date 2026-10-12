@@ -12,6 +12,7 @@ import { ontologySummary, sampleQuestions } from "./readable";
  * 下面 3–5 个「可以问的问题」，点了打开 Kumi 新会话并预填（单一主助手 S1-4：发布后 Kumi 就能用，不用绑定 Agent）。
  * def 用已发布的定义（问题只问能算的指标）；还没发布时用草稿，问题不可点。
  * 公共本体页 / 场景页的概览把它当主行动区（计划 M2-9）：status 写现在能不能用，actions 是按状态给的主按钮与次要按钮，放在摘要和问题之间。
+ * questionsOnly（本体总览页）：只有「可以这样问（点一下问 Kumi）」一张卡；还没发布或没有问题时不显示。
  */
 export function BusinessSummary({
   def,
@@ -20,6 +21,7 @@ export function BusinessSummary({
   benchmarks,
   status,
   actions,
+  questionsOnly = false,
 }: {
   def: OntologyDef;
   core?: OntologyDef | null;
@@ -27,12 +29,41 @@ export function BusinessSummary({
   benchmarks?: string[];
   status?: ReactNode;
   actions?: ReactNode;
+  questionsOnly?: boolean;
 }) {
   const lines = ontologySummary(def, core);
   const availability = new Map(def.metrics.flatMap((m) => (isMetricReuse(m) ? [] : [[m.name, m.availability] as const])));
   const questions = sampleQuestions(def, { benchmarks, core, available: (n) => availability.get(n)?.live !== false });
-  if (!lines.length && !actions) return null;
   const canAsk = published;
+  const chips = (
+    <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+      {questions.map((q) => (
+        <li key={q} className="min-w-0">
+          {canAsk ? (
+            <Button variant="secondary" size="sm" className="h-auto max-w-full py-1.5 text-left whitespace-normal" onClick={() => askKumi(q)} data-ontology-question>
+              <MessageSquareText />
+              <span data-user-content>{q}</span>
+            </Button>
+          ) : (
+            <span data-ontology-question className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-ui text-ink-2">
+              <MessageSquareText aria-hidden className="size-3.5 shrink-0 text-ink-3" />
+              <span data-user-content>{q}</span>
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  if (questionsOnly)
+    return canAsk && questions.length ? (
+      <section className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-ontology-summary data-ontology-questions aria-labelledby="ontology-ask-kumi">
+        <h2 id="ontology-ask-kumi" className="m-0 text-ui font-semibold text-ink">
+          {t("可以这样问（点一下问 Kumi）")}
+        </h2>
+        {chips}
+      </section>
+    ) : null;
+  if (!lines.length && !actions) return null;
   return (
     <section className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4" data-ontology-summary aria-label={t("这套本体讲的是什么")}>
       <div className="flex flex-col gap-1">
@@ -57,23 +88,7 @@ export function BusinessSummary({
           <h3 className="m-0 text-caption font-medium text-ink-3">
             {canAsk && !actions ? t("可以这样问（点一下问 Kumi）") : t("可以这样问")}
           </h3>
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {questions.map((q) => (
-              <li key={q} className="min-w-0">
-                {canAsk ? (
-                  <Button variant="secondary" size="sm" className="h-auto max-w-full py-1.5 text-left whitespace-normal" onClick={() => askKumi(q)} data-ontology-question>
-                    <MessageSquareText />
-                    <span data-user-content>{q}</span>
-                  </Button>
-                ) : (
-                  <span data-ontology-question className="inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-2.5 py-1.5 text-ui text-ink-2">
-                    <MessageSquareText aria-hidden className="size-3.5 shrink-0 text-ink-3" />
-                    <span data-user-content>{q}</span>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+          {chips}
           {!published && <p className="m-0 text-caption text-ink-3">{t("发布后，Kumi 就能回答这些问题。")}</p>}
         </div>
       )}

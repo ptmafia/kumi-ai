@@ -154,6 +154,12 @@ try {
   lock.release();
   process.exit(1);
 }
+// 老会话迁入 durable 存储（迁移计划 §5.3 恢复批 V5，server/engine/durable/migrate-sessions.ts）：durable 轨道下，把还只有旧格式正文
+// （JSONL / db:// 旧提交日志 / messages 表）的会话一次性迁成 durable 条目（幂等，迁过的跳过；旧数据原样保留）。排在启动收尾之前
+await (async () => {
+  if (!(await import("./engine/durable/run-state.ts")).durableRuntime()) return;
+  await (await import("./engine/durable/migrate-sessions.ts")).migrateLegacySessions().catch((e) => log.error("老会话迁移失败", { err: e }));
+})();
 // 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
 // 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
 const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");

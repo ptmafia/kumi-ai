@@ -169,6 +169,8 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
+  /** 允许接入 MCP 服务：带上内置 mcp-creator 技能与建 MCP 连接的工具（找地址 → 建连接 → 授权 → 选工具 → 确认保存）。默认关。 */
+  mcpCreator?: boolean;
   /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
    * 对字段、覆盖率、试算、对账、读周报、构建进度）。本体构建助手默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
@@ -226,7 +228,7 @@ export type AgentOrigin = { kind: "rule" | "app" | "conversation" | "migrated"; 
 export type AgentReviewLine = { action: string; field: string; op: ">" | ">=" | "<" | "<=" | "=" | "!="; value: number | string; reviewer: string };
 export type AgentScope = { assets?: string[]; reviewLines?: AgentReviewLine[] };
 /** 搭建模式（设计 §3.3）：会话级标记 sessions.build（JSON）。active=false 后保留，会话列表显示「搭建 · X」 */
-export type SessionBuildKind = "ontology" | "app" | "integration";
+export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill";
 export type SessionBuild = {
   kind: SessionBuildKind;
   /** 搭建的对象（本体、应用、集成）；layer 只对本体有意义（新建场景本体时是 scenario） */
@@ -252,6 +254,32 @@ export type AssistantSettings = {
   /** tools：自定义工具（S1-5「工具 · 逐个设置」） */
   disabled: { skills: string[]; mcps: string[]; integrations: string[]; tools: string[] };
   version: number;
+  /** 权限与执行（2026-10-13 更正：Kumi 的权限与能力可设置）；没有 = 默认（shared/assistant.ts DEFAULT_KUMI_PERMISSIONS） */
+  permissions?: KumiPermissions;
+};
+/** Kumi 能进的搭建（创建能力）：做应用 / 接入数据 / 搭建本体 / 创建技能 / 接入 MCP，默认全开 */
+export type KumiCreators = { app: boolean; integration: boolean; ontology: boolean; skill: boolean; mcp: boolean };
+/**
+ * 「Kumi 助手 → 权限与执行」（与 Agent 编辑器「高级」同一套字段与文案）：
+ *   approval     默认确认方式：ask 始终询问 / sandbox 重要操作时询问（沙箱内自动）/ solo 自动运行（自动放行、每步审计）
+ *   autoApprove  免确认的工具名
+ *   sandboxTools 运行代码（平台没有执行服务时不起作用）；sandboxConfirm 由 approval 推出（ask = 执行前确认）
+ *   creators     创建能力；关掉的搭建模式进不去，入口按钮不可用
+ *   delegate     委派：all = 全部已发布 Agent，some = 只给 agentIds，none = 不委派
+ *   limits       最大轮数 / 超时（秒）/ 等待确认超时（秒）/ 默认思考深度
+ */
+export type KumiPermissions = {
+  approval: "ask" | "sandbox" | "solo";
+  autoApprove: string[];
+  sandboxTools: boolean;
+  creators: KumiCreators;
+  tableWrite: boolean;
+  artifactEnabled: boolean;
+  interactiveUi: boolean;
+  workspaceAssets: boolean;
+  memoryWrite: boolean;
+  delegate: { mode: "all" | "some" | "none"; agentIds: string[] };
+  limits: { maxTurns: number; timeoutSeconds: number; approvalTimeoutSeconds: number; reasoningLevel: string };
 };
 export type SkillConfig = {
   description: string;
@@ -611,7 +639,6 @@ export type AppCreateReadiness = {
   missing: ("viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
   isOwner: boolean;
   agents: { id: string; name: string }[];
-  builderAgentId: string | null;
   noProvider: boolean;
 };
 /** 制作中（GET /apps/builds）：还没发布的「做应用 / 迭代应用」会话 */
@@ -636,7 +663,10 @@ export type AppDetail = AppSummary & {
   manifest: AppManifest;
   permissions: { scope: string; label: string }[];
   install: AppInstallState;
+  /** 授权页给插槽选 Agent 的列表（不含 Kumi：Kumi 不能当应用的回答者） */
   agents: { id: string; name: string }[];
+  /** 「可以调用这个应用的工具的 Agent」的可选项：Kumi 在首位 */
+  toolAgentChoices?: { id: string; name: string }[];
 };
 /** 应用商店的上架项（spec 2026-10-06 §7） */
 export type StoreListing = {

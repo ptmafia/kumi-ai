@@ -16,7 +16,7 @@ import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { audit, fail, type Context } from "../store";
 import { emit } from "../runtime.ts";
-import { parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.ts";
+import { kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.ts";
 import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/types.ts";
 import type { KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
@@ -64,7 +64,20 @@ const APP_PROMPT =
   "- 改已有应用时，先用 open_app_project 恢复它的源码，在它的基础上改，再用 publish_app 传 appId 发布新版本。不要从头重写，也不要换个名字另建一个应用。\n" +
   "- 需求不清楚时，先用一两句话确认关键点（给谁用、要哪些字段或页面），然后直接动手。做完说明怎么打开、申请了哪些权限；有没做完的就说明。";
 
+// i18n-ignore：同上
+const MCP_PROMPT =
+  "帮团队把外部的 MCP 服务接进来，做成 MCP 连接，之后在对话里就能用它的工具。\n" +
+  "- 按内置技能 mcp-creator 做：先弄清要接什么（服务名或地址），找到 MCP 服务地址 → 建连接（save_mcp，要用户确认）→ 需要授权时给授权卡，等用户授权完 → 列出它的工具，推荐启用哪些并说明理由 → 用户确认后保存启用的工具。\n" +
+  "- 不在对话里要密钥：需要密钥的请用户在 MCP 连接页面里填。";
+// i18n-ignore：同上
+const SKILL_PROMPT =
+  "帮团队把一套做法写成技能（SKILL.md），之后 Kumi 和 Agent 都能按它做。\n" +
+  "- 按内置技能 skill-creator 做：先问清这套做法用在什么场合、步骤与注意事项，再起草技能，用 create_skill 保存（要用户确认）。\n" +
+  "- 技能里写清楚什么时候用、怎么做、输出什么；不要写密钥。";
+
 export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
+  mcp: { skill: "mcp-creator", title: "接入 MCP", prompt: MCP_PROMPT, flags: { mcpCreator: true } },
+  skill: { skill: "skill-creator", title: "创建技能", prompt: SKILL_PROMPT, flags: { skillCreator: true } },
   // 本体搭建同时开着集成构建：缺平台数据在同一个对话里接（原本体构建助手的做法）
   ontology: { skill: "ontology-builder", title: "本体", prompt: ONTOLOGY_PROMPT, flags: { ontologyCreator: true, integrationCreator: true }, total: ONTOLOGY_BUILD_TOTAL },
   integration: { skill: "integration-creator", title: "接入数据", prompt: INTEGRATION_PROMPT, flags: { integrationCreator: true } },
@@ -72,7 +85,7 @@ export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
   app: { skill: "app-creator", title: "应用", prompt: APP_PROMPT, flags: { appCreator: true } },
 };
 
-const ALL_FLAGS = { ontologyCreator: false, integrationCreator: false, appCreator: false } as const;
+const ALL_FLAGS = { ontologyCreator: false, integrationCreator: false, appCreator: false, mcpCreator: false, skillCreator: false } as const;
 
 /** 有效配置按搭建模式开关：kind 为空 = 日常问答（三个开关都关） */
 export function withBuildFlags(cfg: AgentConfig, kind: SessionBuildKind | null | undefined): AgentConfig {
@@ -102,6 +115,10 @@ export async function writeSessionBuild(workspaceId: string, sessionId: string, 
 /** 搭建要编辑者以上（原来构建助手的门槛）；做应用还要工作空间配好执行环境与应用发布 */
 async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<void> {
   if (ctx.role === "viewer" || ctx.role === "member") fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
+  // 「Kumi 助手 → 权限与执行」里关掉的创建能力进不去
+  const { assistantSettings } = await import("./kumi.ts");
+  const perms = kumiPermissionsOf((await assistantSettings(ctx.workspaceId))?.permissions);
+  if (!perms.creators[kind]) fail(403, "「Kumi 助手」设置里关掉了这项创建能力，请工作空间所有者在「权限与执行」里打开", {}, { code: "creator_disabled" });
   if (kind === "app") {
     const { createReadiness } = await import("./apps/creation.ts");
     const r = await createReadiness(ctx);
@@ -216,6 +233,8 @@ const targetText = (b: SessionBuild): string => {
   const name = b.target?.name ? `「${b.target.name}」` : "";
   if (b.kind === "ontology") return b.target?.layer === "scenario" ? `场景本体${name}` : `本体${name}`;
   if (b.kind === "app") return `应用${name}`;
+  if (b.kind === "mcp") return `MCP 服务${name}`;
+  if (b.kind === "skill") return `技能${name}`;
   return name ? `${name}的数据` : "数据";
 };
 
@@ -228,7 +247,7 @@ export function buildModeSectionText(b: SessionBuild | null | undefined, o: { ku
   if (!active) {
     if (!o.kumi) return undefined;
     // i18n-ignore：给模型看的固定说明
-    return "## 搭建\n用户要新建或完善本体、做应用、接入外部平台的数据时，先调用 start_build 进入对应的搭建模式（本体 ontology / 应用 app / 接入数据 integration），再按搭建模式的做法一步步来。日常问答里不要改本体草稿、不要建集成或发布应用。";
+    return "## 搭建\n用户要新建或完善本体、做应用、接入外部平台的数据、接入 MCP 服务、把做法写成技能时，先调用 start_build 进入对应的搭建模式（本体 ontology / 应用 app / 接入数据 integration / 接入 MCP mcp / 创建技能 skill），再按搭建模式的做法一步步来。日常问答里不要改本体草稿、不要建集成或 MCP 连接、不要发布应用。";
   }
   const m = BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明
@@ -238,7 +257,9 @@ export function buildModeSectionText(b: SessionBuild | null | undefined, o: { ku
 // ---------------------------------------------------------------- 工具（只给 Kumi）
 
 const startParams = Type.Object({
-  kind: Type.Union([Type.Literal("ontology"), Type.Literal("app"), Type.Literal("integration")], { description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据" }),
+  kind: Type.Union([Type.Literal("ontology"), Type.Literal("app"), Type.Literal("integration"), Type.Literal("mcp"), Type.Literal("skill")], {
+    description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能",
+  }),
   name: Type.Optional(Type.String({ description: "搭建对象的名称（本体名、应用名、平台名），知道就写，页头会显示" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成时，它的 id" })),
   layer: Type.Optional(Type.Union([Type.Literal("core"), Type.Literal("scenario")], { description: "本体：core = 公共本体，scenario = 场景本体" })),

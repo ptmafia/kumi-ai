@@ -144,6 +144,8 @@
 
 ### S2-3 数据接入迁移 + 集成按意图加载（DB slot `kumi_on11`）
 
+> 已提前完成（main 5319a97f，feat/mcp-tools-limit 589bdc32）：MCP 按意图加载已实现为 `load_mcp_tools(server, tools?)`（server/engine/deferred-tools.ts，预编译 + `setActiveTools`，本次运行内有效，激活总数 ≤128）。Kumi 直接用 `deferMcpTools(tc, tools, meta, check, { force: true })` 一律按需加载；`load_integration` 复用 `DeferredGroup`（family "integration"）/ `initialActiveTools` / `activateDeferred`。
+
 - 集成创建工具（`tools.ts:2209`）门控：`integrationCreator` 或接入模式；页头「正在接入 Shopify」（`target.name`）。
 - Kumi 的集成动作改为「## 可用的系统集成」目录 + `load_integration(name)`（预编译、`setActiveTools`）；MCP 同理 `load_mcp`。普通 Agent 不变。
 - 测试 `tests/kumi-load-integration.test.ts`：未加载时动作不在工具列表；加载后可调；10 个集成时首轮工具数 ≤ 40。

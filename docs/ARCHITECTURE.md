@@ -26,7 +26,7 @@ flowchart TD
 
 登录产生随机会话令牌。浏览器通过 HttpOnly / SameSite=Strict cookie 发送令牌，数据库只保存令牌摘要。每次 API 请求将当前用户与工作空间成员关系绑定为可信 Context，查询同时限定资源 ID 和 workspaceId。
 
-工作空间角色有四个：所有者管理模型连接、工具、MCP、执行服务、成员、API Key、审计和工作空间设置；编辑者建和改 Agent、技能、记忆、系统集成、评估集，发布与改回草稿；成员使用已发布的 Agent 与应用（开会话、运行、处理自己会话里的确认、整理自己的产出），不能改配置；查看者只能查看。服务端判定见 `server/store.ts` 的 `requireOwner` / `requireEdit` / `requireRun`，角色与转让所有者见 `server/members.ts`。所有者身份只能转让（`transfer-owner`，自己改为编辑者），工作空间至少保留一位所有者。
+工作空间角色有四个：所有者管理模型连接、工具、MCP、成员、API Key、审计和工作空间设置；编辑者建和改 Agent、技能、记忆、系统集成、评估集，发布与改回草稿；成员使用已发布的 Agent 与应用（开会话、运行、处理自己会话里的确认、整理自己的产出），不能改配置；查看者只能查看。服务端判定见 `server/store.ts` 的 `requireOwner` / `requireEdit` / `requireRun`，角色与转让所有者见 `server/members.ts`。所有者身份只能转让（`transfer-owner`，自己改为编辑者），工作空间至少保留一位所有者。
 
 Agent 与系统集成有「草稿 / 已发布」两种状态（数据里是 `draft` / `ready`）。新建是草稿；「保存」只保存内容，状态只能经明确的发布 / 改回草稿操作切换（`/agents/:id/publish|unpublish`、`/integrations/:id/publish|unpublish`），发布前检查缺项，切换写审计。草稿 Agent 只有能编辑它的人能开会话调试；草稿集成可以绑定但不产生工具。
 
@@ -76,7 +76,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 `allowed-tools` 是保留的元数据，不会触发自动授予权限。脚本只有在配置隔离服务后才能通过专用工具请求执行；始终需要人工确认。
 
-沙箱有三种来源（`server/engine/sandbox.ts` 按工作空间设置选择）：平台托管（服务端配了 `CF_SANDBOX_URL` 时，没设置过执行服务的工作空间默认用它；Cloudflare 桥接 Worker，走 HTTP `/env/*` 协议）、E2B（`E2bExecutionEnv`，主进程直接用 e2b SDK，按会话复用、空闲回收）、自建执行服务（`SandboxExecutionEnv`，HTTP `/env/*` 协议）。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。沙箱只作用于隔离环境，`bash / write / edit` 默认免确认，Agent 打开「沙箱里的操作也要确认」（`sandboxConfirm`）后才逐次确认（会话的确认方式设为 `ask` 时也逐次确认，设为 `sandbox` / `solo` 时免确认）；`read` 始终免确认。Kumi 主进程只向执行服务（或 E2B）发请求，不在宿主机上执行模型给出的命令；协议见 [SANDBOX.md](SANDBOX.md)。
+执行服务只有一种：平台托管（服务端 `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN`，所有工作空间继承、工作空间里只读；`sandbox/cloudflare-executor` 桥接 Worker，`server/engine/sandbox-env.ts` 的 `SandboxExecutionEnv` 走 HTTP `/env/*` 接口，按 `workspaceId/sessionId` 复用沙箱）。平台没配时没有沙箱工具与 `run_skill_script`。开启「沙箱工具」的 Agent 走另一条路：技能包被同步到沙箱的 `skills/<name>/`，系统提示词里的技能位置是沙箱里的真实路径，模型用内置 `read` 直接读 SKILL.md 与引用文件（`load_skill / read_skill_file` 仍可用）。沙箱只作用于隔离环境，`bash / write / edit` 默认免确认，Agent 打开「沙箱里的操作也要确认」（`sandboxConfirm`）后才逐次确认（会话的确认方式设为 `ask` 时也逐次确认，设为 `sandbox` / `solo` 时免确认）；`read` 始终免确认。Kumi 主进程只向执行服务发请求，不在宿主机上执行模型给出的命令；沙箱能访问外网（没有出站白名单），里面没有平台或租户的凭据，见 [SANDBOX.md](SANDBOX.md)。
 
 ## 系统集成
 
@@ -433,7 +433,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 ## 计费
 
-计费（[设计](superpowers/specs/2026-10-11-billing-design.md)、[计划](superpowers/plans/2026-10-11-billing.md)）：工作空间套餐 + 编辑者席位 + 每月积分池 + 加购积分；Kumi 模型（平台托管）的调用与平台托管沙箱的分钟扣积分，自带 Key 的模型调用只记用量不扣。
+计费（[设计](superpowers/specs/2026-10-11-billing-design.md)、[计划](superpowers/plans/2026-10-11-billing.md)）：工作空间套餐 + 编辑者席位 + 每月积分池 + 加购积分；Kumi 模型（平台托管）的调用与沙箱分钟扣积分，自带 Key 的模型调用只记用量不扣。
 
 - **共享契约**（`shared/billing/`，前后端共用、不引用 `server/`）：`types.ts`（类型与常量：`CREDIT_MILLI`、透支比例、试用天数、免费邮箱域名……）、`plans.ts`（默认套餐目录 `PLANS`，键 `id@版本`，代码默认版本 `2026-10`，与默认积分包 `CREDIT_PACKS`；价格是最小货币单位；权益 `Entitlements`，`internal` 的配额为 null = 用环境变量现值）、`models.ts`（Kumi 模型目录：区域、档位、上游、四类单价〔微美元 / 百万 tokens〕；上游 Key 的环境变量名）、`credits.ts`（成本 → 毫积分的整数折算、显示取整、透支上限）、`errors.ts`（402 错误码）、`terms.ts`（三语术语）。
 - **单位**：积分在库里与计算里一律是毫积分整数，界面向上取整到 1 积分；成本是微美元；金额是分 / 円 / cent。显示只走 `src/features/billing/format.ts`。
@@ -452,7 +452,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **积分池**（`server/billing/credits.ts`，设计第 3 节）：每个工作空间一行 `credit_balances`（毫积分）：`included` 本周期套餐包含的剩余（可以为负 = 透支）、`purchased` 未过期加购批次之和（每批剩余在 `credit_grants.remaining`）、`overdraftLimit` = max(200 积分, 每月积分 × 10%)（「内部」套餐记一个极大值，不拦）。可用 = `included + purchased`；能开始新运行要 > 0，透支用光 = ≤ −`overdraftLimit`。每次变动在 `credit_ledger` 记一笔（`usage` / `period_reset` / `purchase` / `grant` / `expire` / `upgrade` / `clawback` / `adjust`），Σ 流水 = 余额（新余额行第一次被读到时补一笔 `period_reset`「open」）。
   - **扣减**（`deduct`，在 `meterModelUsage` / `meterSandboxMinutes` 插 `usage_events` 的同一事务里）：顺序是套餐包含（正的部分）→ 加购（先到期先扣，用到哪批就在那批记一笔流水）→ 透支（`included` 往负扣）。多实例：pg / mysql 先 `SELECT … FOR UPDATE` 锁余额行（mysql 可重复读下也读到最新值），再按 `version` 条件更新，`affected = 0` 重读重算（最多 5 次；仍不行记告警、用量照记、这次不扣，由对账发现）；sqlite 单写者。返回 `out`（透支用光）→ 运行登记 `creditsOut`。
   - **结转**（`ensurePeriod`，不依赖定时任务）：开始前检查、扣减、读余额时顺带——过了 `periodEnd` 就推进到包含现在的那个周期（起点是订阅 `periodStart` 的每月同日，31 日在小月取月末），`included` 设为新周期的每月积分（上期剩余或透支一笔清零，不从下月扣），`notified` 重置；到期的加购批次清零（`expire`）。月积分按 `entitlements(ws).monthlyCredits`；线下付款的订阅在 `pending_payment` / `past_due` 时新周期记 0，到账后 `grantCredits({ kind: "period" })` 补进本周期。同一个条件更新保证多实例同时结转只结转一次。
-  - **开始前检查**（`canStart` / `canStartWithProvider`）：不是 Kumi 模型、也不用平台托管沙箱 → 放行；套餐不含这个档位 → 402 `plan_required`（`feature: "model_tier"`）；风控暂停 → `models_paused`；逾期超过 14 天 → `payment_overdue`；可用 ≤ 0 → `credits_exhausted`（「内部」套餐不拦）。`sandbox: true` 只看暂停与余额。调用处：`runWithHarness` 写 `runs` 行之前（会话发送、API Key、应用调 Agent 都原样拿到 402）、会话标题（402 静默保留临时标题）、Agent 起草（402）、评估评判 `providerCompleter`（402）；平台托管沙箱见 SANDBOX.md。
+  - **开始前检查**（`canStart` / `canStartWithProvider`）：不是 Kumi 模型、也不用沙箱 → 放行；套餐不含这个档位 → 402 `plan_required`（`feature: "model_tier"`）；风控暂停 → `models_paused`；逾期超过 14 天 → `payment_overdue`；可用 ≤ 0 → `credits_exhausted`（「内部」套餐不拦）。`sandbox: true` 只看暂停与余额。调用处：`runWithHarness` 写 `runs` 行之前（会话发送、API Key、应用调 Agent 都原样拿到 402）、会话标题（402 静默保留临时标题）、Agent 起草（402）、评估评判 `providerCompleter`（402）；平台托管沙箱见 SANDBOX.md。
   - **运行中用完 → 收尾轮**（`server/engine/loop-guard.ts` 的 `creditsOutReached`）：扣减报告透支用光后，下一次模型请求前（`transform_context`，先等上一次回复的扣减落库——usage 事件经 `lane.watch` 异步送达，运行登记上数 `usageSeen` / `usageDone`，最多等 5 秒）或 `turn_end` 时进收尾轮，原因 `credits`：不给工具、提醒「这个工作空间的积分已用完……写出总结」、提示「积分已用完，这一轮请 Agent 先写出总结」，收尾轮照常记账；收尾也失败 → 「积分已用完，运行已停止」。评估运行不进收尾轮，直接按这句停，评估结果记「积分已用完」并跳过这次评估任务剩下的用例。在跑的运行跑完、等人确认时没有模型调用不扣。
   - **提醒**：扣减后跨过 80%（本周期已用 ÷（已用 + 剩余）≥ 0.8）、100%（可用 ≤ 0）、透支用光时，在同一次条件更新里写 `notified`（只发最高的一档，低的几档一并记为已发），写成功的那次在事务提交后给所有者发 `billing` 通知（`credits_80` / `credits_100` / `credits_out`），后两档另发邮件。发了积分（加购、发放、升级补差额）后不再成立的标记清掉，再用完会再提醒。
   - **发放 / 扣回 / 换套餐**：`grantCredits`（`period` 进套餐包含、本周期结束清零；`purchase` / `grant` / `trial` 进加购批次，到期作废，有效期由调用方给）、`clawbackCredits`（先扣加购、后到期的先扣，不够扣套餐包含，可以扣成负数）、`applyPlanChangeCredits`（升级立即补「新旧月积分之差 × 本周期剩余比例」，降级本周期不动，换成「内部」不设限）、`balanceView`（界面用，积分向上取整）。
@@ -509,7 +509,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | spans                    | 每次运行的 telemetry span（脱敏属性）      |
 | run_commands             | 跨实例的插话 / 停止 / 取消排队命令与处理结果 |
 | session_meta / session_commits | `SESSION_STORE=db` 时的会话正文（提交日志，按 seq 回放） |
-| workspaces.settings      | 执行服务、应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、构建助手的 Agent id。发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），Cloudflare 凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
+| workspaces.settings      | 应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、构建助手的 Agent id。发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），执行服务与发布的平台凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
 | data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据；`.pending/<用户>/` 是首页还没发出的附件） |
 | data/sessions            | 默认（`SESSION_STORE=jsonl`）的会话正文 JSONL |

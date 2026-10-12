@@ -16,7 +16,7 @@
 
 | 角色 | 能做的事 |
 |---|---|
-| 所有者 | 全部，包括模型连接、工具、MCP、执行服务、成员、API Key、审计、分享设置、默认模型、评判模型 |
+| 所有者 | 全部，包括模型连接、工具、MCP、成员、API Key、审计、分享设置、默认模型、评判模型 |
 | 编辑者 | 建和改 Agent、技能、记忆、系统集成、评估集，发起评估，发布 / 改回草稿 |
 | 成员 | 使用已发布的 Agent 与应用：开会话、运行、处理自己会话里的确认、整理自己的产出；不能改配置 |
 | 查看者 | 只能查看自己看得到的内容，不能运行 Agent |
@@ -116,7 +116,6 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| PATCH | /settings | 执行服务：`{ sandboxMode: "external" \| "e2b" \| "cloudflare", sandboxUrl?, e2bTemplate?, sandboxKey? }`。`cloudflare` 是平台托管，服务端没配时 400；`sandboxKey` 传空字符串清除。见 [SANDBOX.md](SANDBOX.md) |
 | PATCH | /settings/default-model | `{ providerId \| null }` 工作空间默认模型；null 时回到「最早建的、有密钥的连接」，都没有就是演示模型 |
 | PATCH | /settings/publish | `{ enabled }` 应用发布开关（需要平台配置了发布） |
 | GET / PATCH | /settings/sharing | `{ publicLinks }` 是否允许公开链接；关闭后已有公开链接立即失效 |
@@ -153,10 +152,10 @@
 - Agent 的 `data.status` 由服务端决定：新建是 `draft`，**新建时传 `status: "ready"` 返回 400 `use_publish`**（提示先创建、再调 `POST /agents/:id/publish`，发布要经过发布前检查；2026-10-09 起，以前是静默改成草稿）；`PUT` 保留原状态（传什么都不改，编辑器里可能是过期的状态），只能经 `/agents/:id/publish|unpublish` 切换。
 - 省略 `secret` 表示保持原密钥，传空字符串表示清除。读取只返回 `hasSecret`。
 - Agent 的 `data.memoryWrite`（允许保存记忆）要有 `data.memoryEnabled`（记忆，默认开）：两个同时给、`memoryEnabled: false` 时 `memoryWrite` 存成 `false`（`shared/agent-memory.ts`，与编辑页同一条规则）。
-- Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要工作空间配好执行环境、开通应用发布）；只开沙箱不再带它们。
+- Agent 的 `data.appCreator`（能做应用，默认关）要有 `data.sandboxTools`（能运行代码、处理文件）：`sandboxTools` 不是 `true` 时 `appCreator` 存成 `false`（`shared/agent-sandbox.ts`，与编辑页同一条规则）。能做应用决定内置技能 `app-creator` 与 `publish_app` 工具（还要平台开通执行服务、工作空间开通应用发布）；只开沙箱不再带它们。
 - bootstrap 的 `ruleMail`（可选）：账户菜单「自动规则的提醒同时发邮件（每天一封）」的开关值；只在部署配了邮件服务（`KUMI_MAIL_PROVIDER` 不是 none）、且工作空间里至少有一条通知别人（负责人、本体所有者或指定成员）的自动规则时才有，没有这个字段就不显示开关。邮件底部的关闭链接是 `#/?account=mail`，打开账户菜单。
 - bootstrap 的 `user.emailVerified`（`GET /auth/status` 的 `user` 同样带）：邮箱是否已验证；账号设置据此在邮箱旁显示「未验证 · 重新发送」或「已验证」。`platformAdmin`（可选）：`{ via: "userId" | "email" | null, pendingEmail }`——平台管理员身份来源（按 `PLATFORM_ADMIN_USER_IDS` / 按已验证的 `PLATFORM_ADMIN_EMAILS`），或邮箱在名单里但还没验证（`via: null, pendingEmail: true`）；与平台管理员无关的人没有这个字段。
-- bootstrap 的 `settings.sandboxReady`：工作空间的执行环境配好没有（与服务端 `sandboxSettingsFor` 同一判断）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。
+- bootstrap 的 `settings.sandboxReady`：平台开通了执行服务没有（服务端 `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 配齐，与 `platformSandbox()` 同一判断；所有工作空间相同，没有修改接口，见 [SANDBOX.md](SANDBOX.md)）；和 `settings.publish.available / enabled` 一起是前端算内置技能条件的依据（`shared/builtin-skills.ts` `builtinEnvOf`）。`settings.platformHosts`：预览窗口可以嵌入的平台主机（执行服务与发布地址的主机），不含凭据。bootstrap 不再有 `sandboxMode` / `sandboxUrl` / `e2bTemplate` / `hasSandboxKey` / `cloudflare`。
 - Agent 的 `data.avatar`（可选）：`{ type: "image", data, thumb }`（256px 与 64px 的 `data:image/(png|jpeg|webp);base64,` 内联图，服务端按文件头核对类型与宽高，data ≤ 200 KB、thumb ≤ 24 KB，不收 SVG）、`{ type: "emoji", value }`（一个表情）或 `{ type: "icon", value }`（`shared/agent-avatar.ts` 名单里的图标）；不带就是默认（底色 `color` + 名称首字）。`POST / PUT /resources` 的请求体上限 400 KB。
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（公共本体或场景，最多 5 个；写 `"core"` 时换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
@@ -537,7 +536,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 |---|---|---|
 | GET | /apps | 能用的应用：工作空间里的、商店里的、已安装但不可用的 |
 | GET | /apps/create/readiness | 能不能做应用、缺什么（角色、应用发布、执行服务、模型） |
-| POST | /apps/create/setup-request | 编辑者请所有者开启前置条件 |
+| POST | /apps/create/setup-request | 编辑者请所有者开启应用发布（只缺执行服务时 400：执行服务由平台管理员开通，所有者改不了） |
 | POST | /apps/create | `{ mode: "describe" \| "template" \| "iterate", description, agentId?, appId?, templateId?, continueSession? }` 开始做应用（打开应用构建助手的会话）。新应用（describe / template）到了套餐的应用数上限时 402 `plan_required`（`feature: "apps"`），开工前就拦 |
 | GET / DELETE | /apps/builds、/apps/builds/:sessionId | 制作中的应用 / 移除 |
 | PUT | /apps/pinned-order | `{ refs }` 侧边栏固定应用的顺序 |

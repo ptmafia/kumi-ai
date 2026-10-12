@@ -48,7 +48,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（推荐）或 `mysql://…` |
 | `SESSION_STORE=db` | 警告（不是多实例形态） | 会话正文存数据库（多实例必需） |
-| `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、系统集成、执行服务的密钥都解不开** |
+| `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
 
 另外 `KUMI_MAIL_PROVIDER` 配错、`KUMI_PUBLIC_TUNNEL` 或 `APP_TOOL_URL_TEMPLATE` 出现在生产环境也会拒绝启动。
 
@@ -66,7 +66,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
 | `MCP_UI_RESOURCE_MAX_BYTES` | 2097152 | 外部 MCP 界面 HTML 的大小上限 |
-| `E2B_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限（所有执行后端一致） |
+| `SANDBOX_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限 |
 
 ### 容量与防护
 
@@ -105,7 +105,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 
 | 变量 | 说明 |
 |---|---|
-| `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 平台托管的执行环境（部署 `sandbox/cloudflare-executor` 后填）。配了以后，没设置过执行服务的工作空间默认就用它，见 [SANDBOX.md](SANDBOX.md) |
+| `CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` / `CF_SANDBOX_PREVIEW_DOMAIN` | 执行服务（沙箱），部署 `sandbox/cloudflare-executor` 后填。这是唯一的执行服务：配了以后所有工作空间都用它（工作空间里只读），不配时 Agent 不能执行命令、运行技能脚本、做应用。沙箱能访问外网、没有出站白名单，里面没有平台或租户的凭据，见 [SANDBOX.md](SANDBOX.md) |
 | `CF_ACCOUNT_ID` / `CF_API_TOKEN` / `CF_PUBLISH_NAMESPACE` / `CF_PUBLISH_URL_TEMPLATE` / `CF_DISPATCH_SECRET` | 应用发布（Workers for Platforms）与应用工具验签，见 [APPS.md](APPS.md) |
 | `PLATFORM_ADMIN_USER_IDS` | 平台管理员（超级管理员）的用户 ID，逗号分隔（用户 ID 在「账号菜单 → 账号设置」里能看到）。重启后立即生效 |
 | `PLATFORM_ADMIN_EMAILS` | 平台管理员的邮箱，逗号分隔、不区分大小写；与上一项取并集。**只对邮箱已验证的账号生效**（按未验证邮箱认人会被抢注冒充）：名单里的人点开验证邮件后立即成为平台管理员，不用再重启 |
@@ -157,7 +157,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 2. **建价格目录**：以平台管理员身份调 `POST /api/admin/billing/stripe/catalog`（幂等）：按 lookup_key 给当前上架的套餐（每个币种 × 月付 / 年付一个基础价、一个额外编辑者席位价）与积分包建 Stripe 产品与价格。lookup_key 的格式：`kumi_<套餐>_<版本>_<币种>_<month|year>`、席位价再加 `_seat`、积分包 `kumi_<pack_…>_<版本>_<币种>`。在「订阅 → 价目」上架新版本时会自动建这一版的价格（同一个函数 `ensureStripePrices`）。日元的消费税 10% 用一个固定税率（第一次用到时自动建，metadata `kumi=jp_consumption_10`），单列在发票上。
 3. **webhook**：Stripe 后台「开发者 → Webhooks」添加端点 `https://<KUMI_PUBLIC_URL 的主机>/api/billing/stripe/webhook`，订阅这几个事件：`checkout.session.completed`、`customer.subscription.created`、`customer.subscription.updated`、`customer.subscription.deleted`、`invoice.paid`、`invoice.payment_failed`、`charge.dispute.created`。把端点的签名密钥（`whsec_…`）设为 `STRIPE_WEBHOOK_SECRET`。本机调试用 `stripe listen --forward-to localhost:<端口>/api/billing/stripe/webhook`，它打印的 `whsec_…` 填进去。验签失败返回 400；同一个事件重复推送只处理一次（`idempotency` 表的 `stripe:<事件 id>`）；处理出错返回 500，Stripe 会自动重试。收到事件后会回读一次订阅对象，以最新状态为准（乱序到达不会把状态改回旧的）。
 4. **Customer Portal**：Stripe 后台「设置 → Billing → Customer portal」只打开「更新付款方式」与「发票历史」，关掉「取消订阅」「更改套餐」「更改数量」（这些在 Kumi 里做，金额与积分才对得上）。有多套配置时把要用的 `bpc_…` 设为 `STRIPE_PORTAL_CONFIGURATION`。
-5. **扣款失败**：Stripe 后台「设置 → Billing → 订阅与邮件」的重试规则里，「所有重试失败后」选「取消订阅」或「标为未付」都可以：Kumi 在逾期 14 天时暂停 Kumi 模型与平台托管沙箱，30 天时自己把订阅降为免费版并立即取消 Stripe 订阅。
+5. **扣款失败**：Stripe 后台「设置 → Billing → 订阅与邮件」的重试规则里，「所有重试失败后」选「取消订阅」或「标为未付」都可以：Kumi 在逾期 14 天时暂停 Kumi 模型与沙箱，30 天时自己把订阅降为免费版并立即取消 Stripe 订阅。
 6. **切到 live**：确认上面各步在 test mode 跑通后，换成 live 的 `sk_live_…` 与 live 端点的 `whsec_…`，并设 `BILLING_LIVE=1`（只在 `NODE_ENV=production` 时有效，其他环境启动直接报错）。live 下要重新调一次「建价格目录」。
 
 改套餐与席位：升级立即生效（Stripe 按剩余天数补差价，Kumi 按本周期剩余比例补积分）；降级与年付改月付在本期结束时生效（Stripe Subscription Schedule）；加编辑者席位先给所有者看按比例的金额，确认后立即收；取消在本期结束时生效，到期前可以恢复。付过一次款后币种固定（Stripe 客户的币种不能改）。
@@ -201,7 +201,6 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `SETTLE_WAIT_MS` / `STARTUP_SETTLE_BUDGET_MS` | 30000 / 10000 | 一次运行收尾的等待上限 / 启动收尾的时间预算 |
 | `SANDBOX_PREP_WAIT_MS` | 1500 | 运行开始时等沙箱的时间；没就绪就先开始这一轮，沙箱在后台继续打开 |
 | `SANDBOX_RESPONSE_MAX_BYTES` | 4194304 | 执行服务单次响应体上限 |
-| `E2B_IDLE_MS` / `PREVIEW_IDLE_MS` | 600000 / 1800000 | 内置 E2B 会话沙箱 / 资产库预览沙箱的空闲回收时间 |
 | `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
 | `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
@@ -237,7 +236,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
    2. 等 `PRESTOP_DELAY_MS` 后停止接收新连接；已有连接上的请求照常处理，响应带 `Connection: close`；
    3. **在途运行自然跑完**（最多 `DRAIN_TIMEOUT_MS`）：心跳照常，别的实例不会回收它们；审批可以在任何实例上做出。只在等人确认 / 回答的运行不等（人什么时候点没法预期）：剩下的全在等人时立即进入下一步，它们以「服务升级」原因中止、落成 `interrupted`，用户可点「继续」；
    4. 还没跑完的，以「服务升级」原因中止并落成 `interrupted`，用户在会话里点「继续」即可接着做；
-   5. 通知打开着的事件流去别的实例续传，释放沙箱句柄（沙箱本身保留，下一次运行在任意实例上重连），刷完事件、关库、退出。
+   5. 通知打开着的事件流去别的实例续传，把沙箱分钟记到当下（沙箱在执行服务那边按会话保留到空闲休眠，下一次运行在任意实例上按同一个 key 打开），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
    - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
    - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来中断。
@@ -256,7 +255,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 
 ## 7. 密钥与备份
 
-- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）和执行服务的密钥。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
+- 主密钥：生产用 `KUMI_ENCRYPTION_KEY`。它加密模型连接、工具、MCP、系统集成（工作空间凭据与每个人的凭据）的密钥。库里记着主密钥指纹，启动时核对；对不上（卷没挂、换了卷、只恢复了数据库）直接拒绝启动并说明原因。**不要**删掉 `system_meta` 里的指纹来绕过——那只会让密钥再也解不开。
 - 备份：数据库用 PITR；`DATA_DIR`（技能包文件、资产与上传、未使用环境变量时的 `.encryption-key`）在数据库快照之后打快照。资产按内容寻址、不会被覆盖，所以这个顺序是安全的。
 - 恢复演练：在独立环境用同一个 `KUMI_ENCRYPTION_KEY` 恢复数据库与卷，`/api/readyz` 为 200 且能读出模型连接的密钥即为成功。
 

@@ -15,11 +15,11 @@ beforeEach(() => {
   cascadeParent.clear();
 });
 
-/** 造一条假 lane，只记录 requestAbort 被谁调过——真 lane 需要完整的 harness 装配，
+/** 造一个假的运行把手，只记录 requestAbort 被谁调过——真把手需要完整的 durable 宿主，
  * 而这里要验证的只是"停机有没有给每个在途运行发中止信号"。 */
-function fakeLane(seen: string[]) {
+function fakeLane(seen: string[], runId: string) {
   return {
-    requestAbort: async (runId: string) => {
+    requestAbort: async () => {
       seen.push(runId);
     },
   } as any;
@@ -74,7 +74,7 @@ test("对每个在途运行都发出中止信号", async () => {
   const seen: string[] = [];
   for (const rid of ["run_1", "run_2", "run_3"]) {
     harnessRuns.set(rid, Promise.resolve());
-    cascadeLanes.set(rid, fakeLane(seen));
+    cascadeLanes.set(rid, fakeLane(seen, rid));
   }
 
   const r = await drainHarnessRuns(1_000);
@@ -86,9 +86,9 @@ test("对每个在途运行都发出中止信号", async () => {
 test("中止信号级联到 call_agent 派生的子运行", async () => {
   const seen: string[] = [];
   harnessRuns.set("parent", Promise.resolve());
-  cascadeLanes.set("parent", fakeLane(seen));
+  cascadeLanes.set("parent", fakeLane(seen, "parent"));
   // 子运行有自己的 lane，但不在 harnessRuns 里时也必须被级联摁停
-  cascadeLanes.set("child", fakeLane(seen));
+  cascadeLanes.set("child", fakeLane(seen, "child"));
   cascadeParent.set("child", "parent");
 
   await drainHarnessRuns(1_000);
@@ -102,7 +102,7 @@ test("排空第一阶段 finishHarnessRuns：不发中止信号，等在途运�
   const seen: string[] = [];
   let releaseA!: () => void;
   harnessRuns.set("run_a", new Promise<void>((res) => (releaseA = res)).then(() => void harnessRuns.delete("run_a")));
-  cascadeLanes.set("run_a", fakeLane(seen));
+  cascadeLanes.set("run_a", fakeLane(seen, "run_a"));
   let releaseB!: () => void;
   setTimeout(() => {
     // 第一个运行还没完时又登记了一个（子运行），排空必须把它也等完
@@ -121,7 +121,7 @@ test("排空第一阶段到期仍有运行：返回 finished:false，不中止�
   const { finishHarnessRuns, harnessCancelReasons, SERVER_RESTART_REASON } = await import("../server/engine/concurrency");
   const seen: string[] = [];
   harnessRuns.set("run_long", new Promise<void>(() => {}));
-  cascadeLanes.set("run_long", fakeLane(seen));
+  cascadeLanes.set("run_long", fakeLane(seen, "run_long"));
   const r = await finishHarnessRuns(100);
   assert.equal(r.finished, false);
   assert.deepEqual(seen, []);
@@ -148,7 +148,7 @@ test("排空第一阶段不等「只在等人确认」的运行：别的运行�
   let released: string | undefined;
   harnessRuns.set("run_waiting", h.promise.then((v) => void (released = v)).then(() => void harnessRuns.delete("run_waiting")));
   const seen: string[] = [];
-  cascadeLanes.set("run_waiting", fakeLane(seen));
+  cascadeLanes.set("run_waiting", fakeLane(seen, "run_waiting"));
   // 另一个运行正常在跑，150ms 后跑完：第一阶段要等它
   let releaseBusy!: () => void;
   harnessRuns.set("run_busy", new Promise<void>((res) => (releaseBusy = res)).then(() => void harnessRuns.delete("run_busy")));

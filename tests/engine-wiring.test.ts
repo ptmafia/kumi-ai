@@ -1,7 +1,5 @@
-import { oldRuntimeOnly } from "./helpers/runtime.ts";
 import test, { before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
   setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows, deleteRows,
@@ -15,7 +13,7 @@ after(async () => { await teardownTestDb(); });
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
-const { id, now, sha, addResource, updateResource, dataDir } = await import("../server/store");
+const { id, now, sha, addResource, updateResource } = await import("../server/store");
 const {
   runWithHarness,
   whenRunSettles,
@@ -40,10 +38,9 @@ afterEach(async () => {
   assert.ok(settled, "遗留运行在 15 秒内没有停下：" + leftover.join(", "));
   assert.fail("用例结束时仍有运行在途（应在用例内等它落定）：" + leftover.join(", "));
 });
-const { compileAllTools, toolNeedsApproval } = await import(
+const { compileAllTools } = await import(
   "../server/engine/tools"
 );
-const { readFileSync, writeFileSync } = await import("node:fs");
 const { kumiHost } = await import("../server/engine/durable/kumi-run");
 const { durableRootEntries, displayMessage } = await import("../server/engine/durable/read");
 const { cancelQueuedKumiRun } = await import("../server/engine/wiring");
@@ -2365,38 +2362,6 @@ test("成本：按连接单价（每百万 token）与 usage 累计到 runs.cost
 // ============================================================
 // 可观测性：harness / AI span 落库（第三部分计划 Task 4，spec §4 Phase 7）
 // ============================================================
-test("telemetry：一次运行后 spans 表有 kumi.run 根 span 与挂在其下的 harness 钩子 span，属性里没有 API Key", oldRuntimeOnly("收尾批 E2：自建 telemetry"), async () => {
-  const chat = await startOnceToolChatServer();
-  try {
-    const provider = await makeProvider(chat.base + "/v1");
-    const tool = await makeBuiltinTool("current_time");
-    const agent = await makeAgent(provider.id, { toolIds: [tool.id], maxTurns: 2 });
-    const sessionId = await makeSession(agent.id, "telemetry");
-    const { runId } = await runWithHarness(ctx, agent.id, sessionId, "记录追踪");
-    await whenRunSettles(runId);
-    const spans = await findRows("spans", { runId }, { startedAt: "ASC" });
-    assert.ok(spans.length >= 2, "至少有运行根 span 与一次钩子 span：" + spans.length);
-    const names = spans.map((s: any) => s.name);
-    assert.ok(names.includes("kumi.run"), names.join(","));
-    assert.ok(names.includes("pi.harness.hook"), names.join(","));
-    const root = spans.find((s: any) => s.name === "kumi.run");
-    assert.equal(root.parentId, null);
-    assert.ok(spans.filter((s: any) => s.name === "pi.harness.hook").every((s: any) => s.parentId === root.id), "钩子 span 应挂在运行根 span 下");
-    assert.equal(JSON.parse(root.attributes).status, "completed");
-    for (const s of spans) {
-      assert.equal(s.workspaceId, workspaceId);
-      assert.ok(s.endedAt >= s.startedAt);
-      assert.doesNotMatch(String(s.attributes), /fixture-only-key/, "属性里不能有 API Key");
-      assert.ok(["ok", "error"].includes(s.status));
-    }
-    const { readSpans } = await import("../server/engine/telemetry");
-    const listed = await readSpans(ctx, runId);
-    assert.equal(listed.length, spans.length);
-  } finally {
-    await chat.close();
-  }
-});
-
 // ============================================================
 // 第二部分终审修复 I3 / I4：多层委派的名单与预编译复用
 // ============================================================

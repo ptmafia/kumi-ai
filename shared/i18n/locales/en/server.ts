@@ -246,7 +246,6 @@ const dict: Record<string, string> = {
   "插话失败：{error}": "Couldn't send your message to the running agent: {error}",
   "取消排队项失败：{error}": "Couldn't cancel the queued item: {error}",
   "无法识别的命令：{kind}": "Unrecognized command: {kind}",
-  "演示模型不可用": "The demo model is unavailable",
   "这个模型连接不可用，请检查配置后重试": "This model connection is unavailable. Check its settings and try again",
   "只有项目包（zip）可以预览；HTML 资产直接在详情页里看": "Only project packages (zip) can be previewed; view HTML assets directly on their detail page",
   "技能权限已撤销": "Skill permission has been revoked",

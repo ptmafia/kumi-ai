@@ -78,14 +78,13 @@ test("终审 C2：缺省 INSTANCE_ID 持久化在 DATA_DIR/.instance-id，重启
   assert.ok(existsSync(join(dir, ".instance-id")));
 });
 
-test("终审 C2：活着的实例周期性回收心跳过期的运行（interrupted、释放会话锁、审批过期、会话标 needsResume），新鲜的不动", async () => {
+test("终审 C2：活着的实例周期性回收心跳过期的运行（interrupted、释放会话锁、审批过期），新鲜的不动", async () => {
   const stale = await seedRun("reclaim_stale", { instanceId: "dead-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
   const fresh = await seedRun("reclaim_fresh", { instanceId: "other-instance", heartbeatAt: now() });
   const r = await reclaimStaleRuns();
   assert.ok(r.reclaimed >= 1);
   assert.equal((await findRow("runs", { id: stale.runId })).status, "interrupted");
   assert.equal((await findRow("sessions", { id: stale.sessionId })).activeRun, null);
-  assert.ok((await findRow("sessions", { id: stale.sessionId })).needsResume);
   assert.equal((await findRow("actions", { runId: stale.runId })).status, "expired");
   assert.equal((await findRow("runs", { id: fresh.runId })).status, "running");
   assert.equal((await findRow("sessions", { id: fresh.sessionId })).activeRun, fresh.runId);

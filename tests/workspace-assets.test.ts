@@ -53,6 +53,8 @@ async function conversation(ctx: Context, name: string, lines: [string, string][
   await repo(Assets).update({ id: sid }, { ownerId: ctx.userId, visibility: "private", createdBy: ctx.userId });
   let t = now();
   for (const [role, content] of lines) await insertRow("messages", { id: id("m"), workspaceId, sessionId: sid, runId: "", role, content, data: JSON.stringify({ role, content }), createdAt: t++ });
+  // 正文是 durable 会话存储：按旧格式（messages 表）造好，走启动时的一次性迁移迁进来
+  if (lines.length) await (await import("../server/engine/durable/migrate-sessions.ts")).migrateLegacySessions();
   return sid;
 }
 let sessionN = 0;

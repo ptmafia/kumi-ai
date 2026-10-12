@@ -188,11 +188,13 @@ test("装入旧格式样本（数据库行、JSONL 文件）", async () => {
 let savedAsset: { assetId: string; content: string } | undefined;
 
 test("迁移：每个会话读出来与迁移前逐项一致；幂等；旧数据保留", async () => {
-  // 迁移前存一条消息到资产库（旧条目号）
+  // 迁移前存过的一条消息（资产库里记的是旧条目号）。新版本启动时先迁移、再接请求，所以这里直接按旧条目号建资产
   const reply = before.plain.detail.messages.find((m: any) => m.role === "assistant");
-  const saved = await app.request("/assets/messages", "POST", { sessionId: sessions.plain, entryId: reply.id });
-  assert.equal(saved.status, 201, saved.text);
-  savedAsset = { assetId: saved.body.id, content: reply.content };
+  const owner = await findRow<any>("memberships", { workspaceId: app.workspace });
+  const { createAsset } = await import("../server/assets/repo");
+  const ownerCtx = { workspaceId: app.workspace, userId: owner.userId, role: "owner" } as any;
+  const saved = await createAsset(ownerCtx, "message", "迁移前存的消息", { content: reply.content, sessionId: sessions.plain, entryId: reply.id, agentId: "" });
+  savedAsset = { assetId: saved.id, content: reply.content };
 
   const report = await M.migrateLegacySessions();
   assert.equal(report.failed, 0, JSON.stringify(report.failures));

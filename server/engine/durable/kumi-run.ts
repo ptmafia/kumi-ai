@@ -31,6 +31,7 @@ import {
 import type { ModelThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
 import type { Context as ChordContext } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { msg } from "../../../shared/i18n/index.ts";
 import { createProvider, type Api, type Model, type MutableModels, type ProviderStreams } from "@earendil-works/pi-ai";
 import { ROOT_CONVERSATION_ID, UsageDoc, type Conversation, type EntryId, type UsageState } from "@earendil-works/pi-durable";
 
@@ -880,7 +881,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     else if (rec2.reason === "aborted" || harnessCancelReasons.has(runId)) status = "aborted";
     else {
       status = "failed";
-      error = rec2.reason === "model_error" && typeof rec2.detail === "string" ? rec2.detail : rec2.reason === "no_model" ? "这个模型连接不可用，请检查配置后重试" : `运行未完成：${rec2.reason}`;
+      error = rec2.reason === "model_error" && typeof rec2.detail === "string" ? rec2.detail : rec2.reason === "no_model" ? msg("这个模型连接不可用，请检查配置后重试") : `运行未完成：${rec2.reason}`;
     }
   } catch (e) {
     status = harnessCancelReasons.has(runId) ? "aborted" : "failed";

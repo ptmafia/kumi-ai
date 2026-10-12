@@ -1,6 +1,6 @@
 /**
  * 真实进程的生命周期（零停机发布）：起服务 → readyz 200 → SIGTERM → readyz 立即 503（draining）而普通请求照常
- * → 退出码 0、进程锁删除；锁文件是自己 pid 的残留（容器 PID 复用）也能启动。
+ * → 退出码 0。没有 DATA_DIR 进程锁（会话由所有权租约保护）。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -29,7 +29,7 @@ async function until<T>(fn: () => Promise<T | undefined>, ms: number, what: stri
   }
 }
 
-test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随后干净退出并释放进程锁", { timeout: 90_000 }, async () => {
+test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随后干净退出", { timeout: 90_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "srv-life-"));
   const client = join(dir, "client");
   mkdirSync(client);
@@ -73,7 +73,7 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     assert.doesNotMatch(csp, /script-src|default-src/);
     assert.equal(page.headers.get("x-frame-options"), "SAMEORIGIN");
     assert.equal(api.headers.get("x-frame-options"), "SAMEORIGIN");
-    assert.ok(existsSync(join(dir, "data", ".server-lock")));
+    assert.equal(existsSync(join(dir, "data", ".server-lock")), false, "不再有 DATA_DIR 进程锁");
 
     child.kill("SIGTERM");
     const draining = await until(async () => {
@@ -84,13 +84,12 @@ test("SIGTERM 排空：readyz 立即 503，排空期间普通请求照常；随�
     const during = await fetch(`${base}/api/auth/status`);
     assert.equal(during.status, 200, "排空期间普通请求照常");
     assert.equal(await exited, 0, out);
-    assert.equal(existsSync(join(dir, "data", ".server-lock")), false, "退出后释放进程锁");
   } finally {
     child.kill("SIGKILL");
   }
 });
 
-test("启动中（数据库还连不上、正在重试）收到 SIGTERM：立即退出（不等编排系统 SIGKILL），并释放进程锁", { timeout: 60_000 }, async () => {
+test("启动中（数据库还连不上、正在重试）收到 SIGTERM：立即退出（不等编排系统 SIGKILL）", { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "srv-early-"));
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", "server/index.ts", "--production"], {
@@ -110,7 +109,6 @@ test("启动中（数据库还连不上、正在重试）收到 SIGTERM：立即
     child.kill("SIGTERM");
     assert.equal(await exited, 0, out);
     assert.ok(Date.now() - t0 < 3000, "立即退出");
-    assert.equal(existsSync(join(dir, "data", ".server-lock")), false);
   } finally {
     child.kill("SIGKILL");
   }

@@ -689,6 +689,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型
+    if (parts[0] === "home" && parts[1] === "suggestions" && parts.length === 2 && method === "GET") {
+      const { homeSuggestions } = await import("./home-suggestions");
+      return send(res, await homeSuggestions(ctx));
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；
@@ -706,7 +711,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
-      // 首页默认 Agent 的团队推荐（走查 K-20）：构建助手与 Kumi 不推荐
+      // @ 选择器「交给 Agent 回答」组的团队常用：构建助手与 Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
       return send(res, {
@@ -714,7 +719,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         workspaces: list,
         workspace: list.find((w) => w.id === ctx.workspaceId),
         resources,
-        // 默认推荐、首页选择器的「团队常用」「最近用过」（只数 kind = conversation 的会话）
+        // @ 选择器的「团队常用」（server/recommend.ts）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
         ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
         recentSessions: recent.items,

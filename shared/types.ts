@@ -457,12 +457,8 @@ export type Bootstrap = {
   /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
    * version 是 Kumi 配置的当前版本（settings.assistant.version） */
   assistant?: { agentId: string; canEdit: boolean; version: number };
-  /** 团队推荐的 Agent（最近 30 天用的人最多的，server/recommend.ts）：首页没有「上次用的」时默认选它 */
-  recommendedAgentId?: string | null;
-  /** 首页 Agent 选择器「团队常用」：最近 30 天用的人最多的已发布 Agent（≤5） */
+  /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
-  /** 首页 Agent 选择器「最近用过」：本人最近 30 天发起会话的 Agent，新的在前（≤5） */
-  recentAgentIds?: string[];
 };
 /**
  * 运行限制的范围（服务端 agentSchema、编辑器数字框、起草共用）。2026-10-09 用户裁定：长任务多，新建 Agent 默认取上限——

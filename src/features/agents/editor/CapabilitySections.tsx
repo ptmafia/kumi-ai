@@ -20,7 +20,7 @@ import { BUILTIN_GROUP_TEXT, bindableSkills, skillDescription, skillDisplayName 
 import { BUILTIN_GROUPS, builtinEnvOf, groupActive, groupReady, setBuiltinGroup } from "../../../../shared/builtin-skills.ts";
 import { AppGapNote } from "../appReadiness";
 import type { AgentForm, SectionProps } from "./useAgentForm";
-import { builderAgentIds } from "@/features/home/lastAgent";
+import { builderAgentIds } from "@/app/builderAgents";
 
 type Item = { id: string; title: string; searchText?: string; leading?: ReactNode; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
 

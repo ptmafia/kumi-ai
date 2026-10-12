@@ -1,15 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { Bot } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
-import { EmptyState } from "@/components/EmptyState";
+import type { HomeSuggestions } from "../../../shared/home-suggestions.ts";
+import { builderAgentIdsOf } from "../../../shared/builder-agents.ts";
 import { Button } from "@/components/ui/button";
-import { agentCapabilities, agentModelLabel, isDemoAgent } from "@/app/agentInfo";
-import { canEdit as canConfigure, canRun as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole } from "@/app/permissions";
+import { builderAgentIds } from "@/app/builderAgents";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
+import { readStorage, writeStorage } from "@/lib/storage";
 import { Composer, attachmentsBlocker, type ComposerAttachment } from "@/features/conversation/Composer";
 import { useComposerAttachments } from "@/features/conversation/useComposerAttachments";
 import { isPreviewImage } from "../../../shared/attachments";
@@ -17,36 +18,53 @@ import { setOutbox } from "@/features/conversation/outbox";
 import { addReference, type ReferenceRef } from "@/features/conversation/references";
 import { commandRequest, commandsFor, lockedCommandOf, looksLikeCommand, usableCommands } from "@/features/conversation/slash";
 import { enableRouteFor } from "@/features/conversation/enableBuiltin";
+import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } from "@/features/conversation/mentionAgents";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
-import { COMPOSER_PLACEHOLDER } from "@/features/conversation/composerMode";
 import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
-import { AgentPicker } from "./AgentPicker";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
-import { builderAgentIds, pickAgent, readLastAgent, writeLastAgent } from "./lastAgent";
-import { canStartWith } from "@/features/agents/publish";
+import { onboardingPrefill, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
+import { OnboardingCard, Suggestions } from "./Suggestions";
 import { KumiMark } from "@/components/brand/KumiLogo";
 
+const storageIO = { read: readStorage, write: writeStorage };
+
 /**
- * 首页 / 新对话（spec §6）。发送 = 先建会话 → 输入放进 outbox → 跳到会话页，由会话页真正发起运行；
- * 第一次运行失败时错误与重试在会话页原地显示，输入不丢。
+ * 首页 / 新对话：问 Kumi（单一主助手计划 S1-3，设计 §4.1，效果图 01 / 02 / 11）。没有 Agent 选择器：会话都建在 Kumi 名下；
+ * 要某个专用 Agent 回答就 @ 它（输入框开头「↪ Y ×」），第一条由它回答，会话仍属于 Kumi（复用会话里的点名，at-agent 设计）。
+ * 发送 = 先建会话 → 输入放进 outbox（连同点名、引用、命令）→ 跳到会话页，由会话页真正发起运行；第一次运行失败时错误与重试在会话页原地显示。
  * 附件：选好 / 粘贴 / 拖入就传到 /uploads（只属于自己、24 小时有效）；建会话时一起认领进新会话，随第一条输入发出。
- * 没发出去就离开首页的，回来时还在输入框里（与草稿一样），直到移除或过期。
+ * 「试试」与输入框下的一行来自 GET /home/suggestions（按已有本体、最近的会话、自建的自动规则拼，不调模型）。
  */
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
   const canEdit = canEditRole(data.workspace.role);
-  // 草稿只有能编辑它的人能用它开始会话（发布规范）：首页只列我能用的
-  const agents = data.resources.filter((r) => r.kind === "agent" && canStartWith(r as Resource<AgentConfig>)) as Resource<AgentConfig>[];
-  // 没有「上次用的」时选团队推荐，构建助手不当默认（走查 K-20）
-  const defaults = { recommendedAgentId: data.recommendedAgentId, builderIds: builderAgentIds(data.settings) };
-  const [chosen, setChosen] = useState<string | undefined>(() => pickAgent(agents, { routeAgentId: agentId, lastAgentId: readLastAgent(ws), ...defaults })?.id);
+  const kumiId = data.assistant?.agentId;
+  const kumi = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
+  const hidden = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
+  // 能 @ 的 Agent：与会话里同一份规则（server/engine/mention.ts）——已发布或我能编辑、不是构建助手、不是 Kumi
+  const mentionable = useMemo(() => (canEdit ? mentionableAgents(data.resources, { mainAgentId: kumiId, builderIds: hidden }) : []), [canEdit, data.resources, kumiId, hidden]);
+  // 路由 ?agent=：能 @ 的预先 @ 它；内置构建助手（批 2 前它们的入口还在用）会话直接建在它名下
+  const target = routeTarget(agentId, { kumiId, builderIds: builderAgentIdsOf(data.settings ?? {}), mentionable });
+  const builder = target.kind === "builder" ? (data.resources.find((r) => r.kind === "agent" && r.id === target.agentId) as Resource<AgentConfig> | undefined) : undefined;
+  /** 会话的主 Agent：Kumi（或批 2 前的构建助手入口） */
+  const main = builder ?? kumi;
+  const [mentionId, setMentionId] = useState<string | null>(null);
+  const routedMention = target.kind === "mention" ? target.agentId : null;
+  useEffect(() => {
+    if (routedMention) setMentionId(routedMention);
+  }, [routedMention]);
+  const mentioned = mentionId ? (mentionable.find((a) => a.id === mentionId) ?? null) : null;
+  /** 这一条由谁回答：@ 的 Agent，或会话的主 Agent */
+  const answering = mentioned ?? main;
+  const recentMentions = useMemo(() => readRecentMentions(ws, storageIO), [ws, mentionId]);
+
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
   const { attachments, attach, remove: removeAttachment, retry: retryAttachment, seed: seedAttachments, handOff: handOffAttachments } = useComposerAttachments("/uploads");
-  // 上次没发出去的附件（离开首页、刷新、换了 Agent）：放回输入框；图片取一份预览
+  // 上次没发出去的附件（离开首页、刷新）：放回输入框；图片取一份预览
   useEffect(() => {
     if (!canEdit) return;
     let alive = true;
@@ -71,6 +89,20 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开首页时恢复一次
   }, []);
+
+  // 「试试」与输入框下的一行：查看者没有输入框，不取
+  const [home, setHome] = useState<HomeSuggestions | null>(null);
+  useEffect(() => {
+    if (!canEdit) return;
+    let alive = true;
+    void api<HomeSuggestions>("/home/suggestions")
+      .then((v) => alive && setHome(v))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [ws, canEdit]);
+
   /** 首页也能 @ 资产：建好会话后随第一条输入一起发出 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
   const addRef = (r: ReferenceRef) =>
@@ -79,37 +111,42 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       if (out.error) toast.error(out.error);
       return out.list;
     });
-  // 路由点名的 Agent 可能刚建好（第一次打开本体 / 集成构建助手）、还不在已加载的列表里：等列表刷新进来再选上，
-  // 不能先落到默认 Agent（M2-9 走查：「去接数据」的第一条消息发给了别的 Agent）
-  const routedAgentLoaded = !!agentId && agents.some((a) => a.id === agentId);
-  useEffect(() => {
-    if (routedAgentLoaded) setChosen(agentId!);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只响应路由参数变化与它出现在列表里
-  }, [agentId, routedAgentLoaded]);
-  const agent = (agents.find((a) => a.id === chosen) ?? pickAgent(agents, { lastAgentId: readLastAgent(ws), ...defaults })) as Resource<AgentConfig> | undefined;
-
-  const choose = (id: string) => {
-    setChosen(id);
-    writeLastAgent(ws, id);
-    setApproval(null);
-  };
-  /** 这一条的推理深度（null = 跟随 Agent）与新会话的确认方式（null = 跟随 Agent） */
+  /** 这一条的推理深度（null = 跟随回答的 Agent）与新会话的确认方式（null = 跟随 Kumi：每次确认） */
   const [reasoning, setReasoning] = useState<AgentConfig["reasoningLevel"] | null>(null);
   const [approval, setApproval] = useState<ApprovalMode | null>(null);
-  // 首页的 / 与会话页同一份：模板、已绑定的技能、按开关提供的内置技能（shared/builtin-skills.ts，与服务端一致）、
-  // 我看得到的其他技能，没开启的内置技能灰着放最后
+  // 首页的 / 与会话页同一份：模板、技能、按开关提供的内置技能（shared/builtin-skills.ts），没开启的内置技能灰着放最后
   const env = useMemo(() => builtinEnvOf(data.settings), [data.settings]);
-  const commands = useMemo(() => commandsFor(agent, data.resources, env), [agent, data.resources, env]);
+  const commands = useMemo(() => commandsFor(answering, data.resources, env), [answering, data.resources, env]);
   const enableCommand = (c: Parameters<typeof enableRouteFor>[0]) => {
-    const route = enableRouteFor(c, { agent, role: data.workspace.role, env });
+    const route = enableRouteFor(c, { agent: answering, role: data.workspace.role, env });
     return route ? () => go(route) : undefined;
   };
-  const reasoningSupported = !!agent && agent.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === agent.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
-  const canChangeApproval = canConfigure(data.workspace.role) && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
-  const hasModel = (a: NonNullable<typeof agent>) => data.resources.some((r) => r.kind === "provider" && r.id === a.data.providerId);
+  const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
+  // 确认方式作用于新会话：Kumi 会话谁发起谁选，只有「始终询问 / 重要操作时询问」；构建助手照旧要能编辑它
+  const onKumi = !builder;
+  const canChangeApproval = onKumi || (canEditRole(data.workspace.role) && !!builder && (builder.permission === undefined || builder.permission === "edit" || builder.permission === "manage"));
+  const hasProvider = data.resources.some((r) => r.kind === "provider");
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  /** 预填一句话并把光标放进输入框（「试试」、新用户卡的按钮） */
+  const prefill = (text: string) => {
+    setDraft(text);
+    requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLTextAreaElement>("[data-composer-root] textarea");
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+    });
+  };
+  const pick = (s: SuggestionView) => {
+    if (s.action.kind === "session") return go({ name: "chat", sessionId: s.action.sessionId });
+    prefill(s.action.text);
+    if (s.action.kind === "upload") fileInput.current?.click();
+  };
+
   const send = async () => {
     const input = draft.trim();
-    if (!input || !agent || busy) return;
+    if (!input || busy) return;
     // 没开启的内置技能：输入框里已经写明原因、发送键不可用；键盘等路径再兜一次，不当普通消息发出去
     if (lockedCommandOf(input, commands)) return;
     const command = commandRequest(input, commands);
@@ -120,15 +157,18 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     const sent = attachments.filter((a) => a.uploadId);
     setBusy(true);
     try {
-      // 附件在建会话时认领进新会话（服务端先校验：别人的、过期的、超限的直接拒绝，不建会话）
-      const s = await post<Session>("/sessions", { agentId: agent.id, ...(approval ? { approvalMode: approval } : {}), ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}) });
-      writeLastAgent(ws, agent.id);
-      setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(sent.length ? { attachments: sent } : {}) });
+      // 不带 agentId = Kumi（POST /sessions）；附件在建会话时认领进新会话（服务端先校验：别人的、过期的、超限的直接拒绝，不建会话）
+      const s = await post<Session>("/sessions", { ...(builder ? { agentId: builder.id } : kumiId ? { agentId: kumiId } : {}), ...(approval ? { approvalMode: approval } : {}), ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}) });
+      // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
+      const mention = mentioned ? { id: mentioned.id, name: mentioned.name } : null;
+      setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(mention ? { mention } : {}), ...(sent.length ? { attachments: sent } : {}) });
+      if (mention) rememberMention(ws, mention.id, storageIO);
       // 交给会话页：从首页输入框拿掉，本地预览由会话页继续用
       handOffAttachments(new Set(sent.map((a) => a.id)));
       setReasoning(null);
       setDraft("");
       setReferences([]);
+      setMentionId(null);
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {
@@ -139,20 +179,12 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   // 查看者不能发起会话：首页换成「共享给我的」（K-24）
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
-  if (!agents.length)
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center">
-        {canConfigure(data.workspace.role) ? (
-          <EmptyState icon={Bot} title={t("先创建一个 Agent")} description={t("Agent 决定了由谁来完成对话：它的职责、能用的技能和工具。")} action={<Button onClick={() => go({ name: "agent", agentId: "new" })}>{t("新建 Agent")}</Button>} />
-        ) : (
-          <EmptyState icon={Bot} title={t("这个工作空间还没有 Agent")} description={t("请联系工作空间所有者创建。")} />
-        )}
-      </div>
-    );
 
-  const caps = agent ? agentCapabilities(agent) : null;
-  const [startBefore, startAfter = ""] = t("开始新会话 · 和 {agent} 聊").split("{agent}");
-  const starters = (agent?.data.starters ?? []).slice(0, 4);
+  const scope = scopeLine(home?.scope);
+  const suggestions = (home?.suggestions ?? []).map(suggestionView);
+  const starters = (builder?.data.starters ?? []).slice(0, 4);
+  // 演示模式：只在工作空间还没有模型连接时提示（有连接时 Kumi 每次运行用工作空间默认模型）
+  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider, agentId: main?.id ?? "" }) : null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
       {/* 标志（40px + mb-4）加在问候语上方，顶部留白减去同样的 56px，输入框位置不变——窄屏 @ 选择列表向上弹出时不钻到顶栏下面 */}
@@ -162,74 +194,100 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <h1 className="m-0 font-serif text-display font-medium text-ink">
             {t("{greeting}，{name}", { greeting: greeting(new Date()), name: data.user.name })}
           </h1>
-          <p className="mt-2 mb-0 text-body text-ink-3">{t("选一个 Agent，告诉它你想完成什么。")}</p>
+          <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
         </div>
-        {/* 选 Agent 只在这一处（2026-10-09 方案 A）：「开始新会话 · 和 [X ⌄] 聊」——这里有 ⌄，是唯一真正的切换；首页的 @ 只列资产 */}
         <div className="flex flex-col gap-2">
-        <p data-home-start className="m-0 flex min-w-0 items-center gap-2 pl-1 text-caption text-ink-3">
-          {startBefore.trim() && <span className="shrink-0">{startBefore.trim()}</span>}
-          <AgentPicker
-            agents={agents}
-            value={agent}
-            resources={data.resources}
-            onChange={choose}
-            recentIds={data.recentAgentIds?.length ? data.recentAgentIds : [readLastAgent(ws)].filter((x): x is string => !!x)}
-            popularIds={data.popularAgentIds ?? []}
-            builderIds={defaults.builderIds}
-            canCreate={canConfigure(data.workspace.role)}
+          <Composer
+            value={draft}
+            onChange={setDraft}
+            mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
+            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : t("问 Kumi…")}
+            commands={commands}
+            enableCommand={enableCommand}
+            readonlyText={t("你是查看者，无法发起会话")}
+            onSend={() => void send()}
+            onSteer={() => {}}
+            onStop={() => {}}
+            hint={null}
+            autoFocus
+            attachments={attachments}
+            onAttach={canEdit ? attach : undefined}
+            onRemoveAttachment={removeAttachment}
+            onRetryAttachment={retryAttachment}
+            references={references}
+            onAddReference={canEdit ? addRef : undefined}
+            onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
+            // @ 选择器：「交给 Agent 回答」+「资产」两组（效果图 11）；选了 Agent，这一条由它回答，不选就是 Kumi 回答
+            mention={
+              main && mentionable.length
+                ? { main, current: mentioned, options: mentionable, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], onChange: (id) => setMentionId(id), locked: null }
+                : undefined
+            }
+            agentGroup={
+              mentionable.length
+                ? {
+                    forQuery: (q: string, limit?: number) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale(), limit }),
+                    onPick: (a) => setMentionId(a.id),
+                    currentId: mentionId,
+                  }
+                : undefined
+            }
+            reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
+            approval={
+              main
+                ? {
+                    value: approval ?? (onKumi ? "ask" : effectiveApprovalMode(null, main.data)),
+                    canChange: canChangeApproval,
+                    onChange: setApproval,
+                    sandbox: env.sandbox && (onKumi || main.data.sandboxTools === true),
+                    ...(onKumi ? { noSolo: true } : {}),
+                  }
+                : undefined
+            }
           />
-          {startAfter.trim() && <span className="shrink-0">{startAfter.trim()}</span>}
-        </p>
-        <Composer
-          value={draft}
-          onChange={setDraft}
-          mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
-          placeholder={COMPOSER_PLACEHOLDER}
-          commands={commands}
-          enableCommand={enableCommand}
-          readonlyText={t("你是查看者，无法发起会话")}
-          onSend={() => void send()}
-          onSteer={() => {}}
-          onStop={() => {}}
-          hint={null}
-          autoFocus
-          attachments={attachments}
-          onAttach={canEdit ? attach : undefined}
-          onRemoveAttachment={removeAttachment}
-          onRetryAttachment={retryAttachment}
-          references={references}
-          onAddReference={canEdit ? addRef : undefined}
-          onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
-          reasoning={reasoningSupported && agent ? { value: reasoning, agentLevel: agent.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
-          approval={agent ? { value: approval ?? effectiveApprovalMode(null, agent.data), canChange: canChangeApproval, onChange: setApproval, sandbox: env.sandbox && agent.data.sandboxTools === true } : undefined}
-        />
+          {/* 输入框下的一行（效果图 01 / 02）：按哪些本体回答 · 可用多少系统集成 / 技能 / 工具 */}
+          {scope && !builder && (
+            <p data-home-scope className="m-0 truncate px-1 text-caption text-ink-3" title={scope}>
+              {scope}
+            </p>
+          )}
         </div>
-        {agent && caps && (isDemoAgent(agent) || !hasModel(agent) || caps.skills + caps.tools + caps.mcps + caps.integrations > 0) && (
-          // 模型 ID（~deepseek/deepseek-flash-latest 这类）对业务用户没意义，放进悬停；演示模型、没配模型这种要知道的才写出来（设置清晰度走查 K-04）。
-          // 一个技能、工具都没配时不写「可用 0 个技能、0 个工具」：内置的本体 / 集成构建助手的工具是开关带的，写 0 像是坏了（M2-9 走查）
-          <p className="m-0 -mt-2 truncate px-1 text-caption text-ink-3" title={t("模型：{model}", { model: agentModelLabel(agent, data.resources) })}>
-            {(isDemoAgent(agent) || !hasModel(agent)) && agentModelLabel(agent, data.resources)}
-            {(isDemoAgent(agent) || !hasModel(agent)) && caps.skills + caps.tools + caps.mcps + caps.integrations > 0 && " · "}
-            {caps.skills + caps.tools + caps.mcps + caps.integrations > 0 && t("可用 {skills} 个技能、{tools} 个工具", { skills: caps.skills, tools: caps.tools + caps.mcps + caps.integrations })}
-          </p>
-        )}
-        {canEdit && starters.length > 0 && agent && (
+        {canEdit && builder && starters.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             {starters.map((s) => (
               <button
                 key={s}
                 type="button"
-                onClick={() => setDraft(s)}
+                onClick={() => prefill(s)}
                 className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
               >
-                {/* 不再重复 Agent 名（日文评审 #30）：输入框上方的胶囊已经写明是谁 */}
                 <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
               </button>
             ))}
           </div>
         )}
+        {canEdit && !builder && home && (
+          <div className="mt-4 flex flex-col gap-4">
+            <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
+            {!home.hasPublishedOntology && <OnboardingCard onOntology={() => prefill(onboardingPrefill().ontology)} onConnect={() => prefill(onboardingPrefill().connect)} />}
+          </div>
+        )}
+        {/* 「上传文件」建议：选好文件就和点「+ → 上传附件」一样加进输入框 */}
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          aria-hidden
+          tabIndex={-1}
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) attach(files);
+          }}
+        />
       </div>
-      {agent && isDemoAgent(agent) && <DemoNotice {...demoNotice({ role: data.workspace.role, hasProvider: data.resources.some((r) => r.kind === "provider"), agentId: agent.id })} />}
+      {notice && <DemoNotice {...notice} />}
     </div>
   );
 }

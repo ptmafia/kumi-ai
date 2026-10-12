@@ -49,7 +49,8 @@ import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
-import { builderAgentIds } from "@/features/home/lastAgent";
+import { builderAgentIds } from "@/app/builderAgents";
+import { isKumiConfig } from "../../../shared/assistant.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
@@ -722,7 +723,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  const canChangeApproval = canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage");
+  // Kumi 会话（单一主助手设计 §3.1）：能发消息的人都能在「始终询问 / 重要操作时询问」之间换，没有「自动运行」
+  const kumiSession = isKumiConfig(agent?.data);
+  const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
     const prev = detail?.session;
     setDetail((d) => (d ? { ...d, session: { ...d.session, approvalMode: mode, effectiveApprovalMode: mode } } : d));
@@ -786,7 +789,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true, ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(kumiSession ? { noSolo: true } : {}), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {

@@ -231,7 +231,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 
 操作 ID 来自运行 ID、工具名称和规范化参数的摘要；同一次运行中的相同调用不会重复发出，已完成结果可复用。HTTP 工具将 ID 传为 X-Idempotency-Key，但远端仍需实现真正的幂等处理。MCP 无法统一保证外部系统幂等。
 
-网络异常可能发生在外部服务已经执行之后，因此记录为 unknown，不会自动重试。服务重启将未完成运行标记为 interrupted，并填补缺失工具结果为错误提示。新运行具有新的操作 ID；人或模型在后续运行中再次请求同一业务动作仍可能重复，业务层必须校验。
+网络异常可能发生在外部服务已经执行之后，因此记录为 unknown，不会自动重试。服务重启将未完成运行标记为 interrupted，并填补缺失工具结果为错误提示（新运行时 `KUMI_RUNTIME=durable` 下改为接着跑：先拿到会话所有权再 `harness.resume()`，模型请求重发、等审批的确认卡继续有效；执行到一半的非幂等工具不重跑，模型拿到 interrupted 结果，审批记录记为 unknown，同参数重调先问人。见 `server/engine/recovery.ts` 文件头）。新运行具有新的操作 ID；人或模型在后续运行中再次请求同一业务动作仍可能重复，业务层必须校验。
 
 运行队列、全局业务幂等、不可篡改审计及租户计费不在此版本中。并发上限（12）按实例计。多实例下的运行归属与恢复见下节。
 
@@ -592,8 +592,8 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | 关切 | 机制 |
 |---|---|
 | 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/engine/instance.ts`） |
-| 启动收尾 | 只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；只释放这些运行占着的会话锁；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/engine/recovery.ts`） |
-| 失联实例的运行 | 活着的实例在每次心跳后回收心跳过期的运行（`reclaimStaleRuns`）：落 `interrupted`、释放会话锁、审批过期、会话标 `needsResume`（lane 上的陈旧操作在下一次发消息时懒收尾）。一个实例死掉后，它的运行最长 `INSTANCE_STALE_MS + HEARTBEAT_MS` 内被接管 |
+| 启动收尾 | durable 轨道（`KUMI_RUNTIME=durable`）：这些运行先拿到会话所有权（租约，`session_owners`）再 resume 接着跑，会话里提示一句；发起人已不是成员等接不上的才按下面处理。旧轨道：只把本实例的、没有 `instanceId` 的（升级前遗留）、以及心跳超过 `INSTANCE_STALE_MS`（默认 60s）的运行标成 `interrupted`；只释放这些运行占着的会话锁；活着的实例正在驱动的运行、它们的会话锁与待批审批一律不动（`server/engine/recovery.ts`） |
+| 失联实例的运行 | durable 轨道：活着的实例等失联实例的会话租约过期后接管所有权，resume 接着跑（`takeOverStaleRuns`），会话里提示「已由当前实例接着运行」。旧轨道：活着的实例在每次心跳后回收心跳过期的运行（`reclaimStaleRuns`）：落 `interrupted`、释放会话锁、审批过期、会话标 `needsResume`（lane 上的陈旧操作在下一次发消息时懒收尾）。一个实例死掉后，它的运行最长 `INSTANCE_STALE_MS + HEARTBEAT_MS` 内被接管 |
 | 审批 | 决策写 `actions` 行；驱动实例的 `before_tool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，不再有"运行不在当前进程"的 expired 分支（`server/engine/approval.ts`） |
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/engine/commands.ts`） |
 | 会话内存态 | 会话锁（`sessions.activeRun`）保证同一会话同时只有一个实例在跑；`SESSION_STORE=db` 下每次取缓存的会话都比对 `session_commits` 的 max(seq)，别的实例写过（运行、导航、标签）就关掉重开；实例发现上一次运行由别的实例驱动时，还会先淘汰自己缓存的 harness（`driveKumiRun`）。JSONL 存储没有这个校验，**不支持多实例** |
@@ -601,4 +601,4 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 
 仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、harness 空闲淘汰。这些是容量与防护参数，多实例时按实例数折算即可。
 
-发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行，**让在途运行自然跑完**（`finishHarnessRuns`，最多 `DRAIN_TIMEOUT_MS`；只在等人确认 / 回答的运行不等——`human-wait.ts` 的 `waitingOnHuman`，剩下的全在等人时立即进入第二阶段），到期仍没跑完的才以「服务升级」原因中止并落成 `interrupted`（`drainHarnessRuns`），最后通知事件流去别的实例续传。心跳只续本进程内存里真在跑的运行；被别的实例回收的运行会在下一次心跳时本地停止，收尾写库带状态条件，不会覆盖回收结果。升级前已有 JSONL 正文的会话在切到 `SESSION_STORE=db` 后继续用 JSONL（历史不迁移），这些老会话同样只能由单实例访问。
+发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行，**让在途运行自然跑完**（`finishHarnessRuns`，最多 `DRAIN_TIMEOUT_MS`；只在等人确认 / 回答的运行不等——`human-wait.ts` 的 `waitingOnHuman`，剩下的全在等人时立即进入第二阶段），到期仍没跑完的才以「服务升级」原因中止并落成 `interrupted`（`drainHarnessRuns`；durable 轨道不中止，改为交接 `suspendHarnessRuns`：关掉会话、运行与确认卡原样留着，新实例接着跑），最后通知事件流去别的实例续传。心跳只续本进程内存里真在跑的运行；被别的实例回收的运行会在下一次心跳时本地停止，收尾写库带状态条件，不会覆盖回收结果。升级前已有 JSONL 正文的会话在切到 `SESSION_STORE=db` 后继续用 JSONL（历史不迁移），这些老会话同样只能由单实例访问。

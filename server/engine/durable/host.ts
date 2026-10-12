@@ -92,6 +92,11 @@ export type OpenOptions = {
   create?: boolean;
   /** 不论现任租约是否到期都强行接管（运维 / 明确的「接管」操作） */
   takeover?: boolean;
+  /**
+   * 打开后立即 harness.resume()（接着跑上次没跑完的），缺省 true。恢复批 V1：重启 / 接管时先拿到所有权、登记好这次运行
+   * （钩子要按它取审批、计量、运行保护），再由调用方 HostedSession.resume()——否则钩子在运行登记之前就跑起来了。
+   */
+  resume?: boolean;
 };
 
 /** 别的实例持有这个会话、租约仍有效 */
@@ -407,6 +412,12 @@ export class HostedSession {
     };
   }
 
+  /** 开始调度：接着跑上次没跑完的任务（open 时 resume: false 的会话由调用方在登记好运行后调用；重复调用无害） */
+  resume(): void {
+    this.assertOpen();
+    this.harness.resume();
+  }
+
   /** 中止这个会话正在跑的运行、撤回排队的输入（子 Agent 一并中止） */
   async abort(context: Context = cc): Promise<void> {
     this.assertOpen();
@@ -453,6 +464,11 @@ export class DurableHost {
 
   get size(): number {
     return this.sessions.size;
+  }
+
+  /** 开着的会话号 */
+  sessionIds(): string[] {
+    return [...this.sessions.keys()];
   }
 
   /** 已开着的会话（不打开） */
@@ -535,7 +551,7 @@ export class DurableHost {
       });
       session = new HostedSession(this, address, lease, harness, root, storage, setup, registry, settings);
       await session.attach();
-      harness.resume();
+      if (options.resume !== false) harness.resume();
       this.sessions.set(sessionId, session);
       void session.resetTools();
       await this.evict();

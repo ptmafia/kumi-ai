@@ -204,6 +204,15 @@
 退出标准：kill -9 测试——运行中被杀，重启后续完；审批卡等待中被杀，重启后批准仍生效且工具只执行一次；非幂等工具执行中被杀，模型得到 interrupted、不重复执行；子 Agent 运行中被杀，父子都续完、用量不重复。
 风险：等审批期间会话一直 busy（inbox 排队用户新消息，这是期望行为，但要在界面提示）；后台任务的取消语义与现有「停止」按钮对齐。
 
+**恢复批 V1 / V2 落地记录（2026-10-13）**
+- 恢复入口：启动 `settleInterruptedRunsAtStartup`（server/index.ts）与活实例回收 `reclaimStaleRuns → takeOverStaleRuns` 在 durable 轨道下先走 `resumeDurableRuns`（recovery.ts）：durable 存储已建的顶层运行 → `resumeKumiRun`（wiring.ts）：宿主 `open(..., { resume: false })` 拿所有权（别的实例租约有效 = busy，不动）→ 条件认领 runs 行（instanceId / heartbeat）→ `driveKumiRun(..., { notice })` → `driveDurableRun({ resume: true })`：登记运行后按 requestId `run:<runId>` 找回那条提交、`HostedSession.resume()`、等它落定，收尾与普通运行同一段。会话里一条 run_notice（重启 / 接管两种文案）。接不上的（发起人不是成员、Key 吊销、会话已删、恢复抛错）`abortDurableLeftover` 中止会话剩下的任务后按旧语义落 interrupted；旧格式会话、子运行仍走旧路径。
+- 发起人身份：run_started 事件新增 `startedBy` / `apiKeyId`，恢复时按它重建 ctx（老运行退回会话 createdBy）。
+- 审批跨重启：kumi-approval 的动作号候选改为运行号寻址（`ApprovalPort.actionIdFor`，与旧轨道同一公式），`api.memo` 首个写入者生效；审批钩子收 `actionId` / `abortSignal`，`waitForHuman` 的 `signal` 中止时抛 `WaitAbortedError`、不落拒绝、不改 runs 状态——ToolTask 看到 signal 已中止就把错误抛出，任务留着，重开后钩子重跑、接着等同一张卡（重新发 approval_required）。停着时做的决定由轮询 actions 表直接放行。
+- 被打断的工具：resume 前 `noteInterruptedCalls` 从任务检查点找出停在 execute、不能重跑的调用：审批记录改 unknown、非幂等的写 interrupted_effects（announcedRunId = 本运行，重试守卫照旧生效）、发 interrupted_effects 提示。
+- 停机交接：durable 轨道的排空第二阶段不再中止运行，`suspendHarnessRuns → suspendDurableHost`：关宿主，运行落成 suspended（wiring 不收尾、不放会话锁、不发 run_finished），新进程接着跑。所有权被接管（宿主 lost）同样按 suspended 处理。
+- 等审批时的新消息：照旧走 steer / followUp → inbox 排队（queue_updated），QueuePanel 在有待确认 / 提问时加一行提示。
+- 测试：tests/durable-recovery.test.ts（进程内，15 例，覆盖 engine-wiring 里 12 条「恢复批 V1」oldRuntimeOnly 用例的语义，旧用例的跳过理由改为指向它）、tests/durable-kill9.test.ts（子进程真 kill -9，3 例）；sqlite / pg 均 0 失败。
+
 ### 5.4 收尾批（约 1 周）
 
 任务：

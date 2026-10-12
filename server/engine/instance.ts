@@ -93,23 +93,28 @@ export async function heartbeatOnce(): Promise<void> {
  * 审批过期、会话标 needsResume（lane 上的陈旧操作由下一次发消息时懒收尾）、补发 run_finished。
  * 多个活实例同时回收也安全——落定用条件更新。本实例自己的心跳在最近一个过期窗口内失败过就先不回收。
  */
-export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
+export async function reclaimStaleRuns(): Promise<{ reclaimed: number; resumed?: number }> {
   if (lastHeartbeatFailAt && now() - lastHeartbeatFailAt < INSTANCE_STALE_MS) return { reclaimed: 0 };
   const staleBefore = now() - INSTANCE_STALE_MS;
   const rows = (
     await repo(Runs).find({
       where: { status: In(RUNNING_STATUSES), heartbeatAt: LessThan(staleBefore) },
-      select: { id: true, sessionId: true },
+      select: { id: true, sessionId: true, workspaceId: true, lane: true, parentRunId: true },
     })
   ).filter((r) => !harnessRuns.has(r.id));
   if (!rows.length) return { reclaimed: 0 };
-  const { interruptRuns } = await import("./recovery");
-  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", { staleBefore });
+  // durable 轨道（恢复批 V1）：durable 会话的顶层运行由本实例拿到所有权后接着跑（会话里提示已交接）；其余照旧落 interrupted
+  const { takeOverStaleRuns } = await import("./recovery");
+  const { resumed, interrupted: n } = await takeOverStaleRuns(rows, "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", staleBefore);
+  if (resumed) {
+    inc("runs_taken_over_total", {}, resumed);
+    console.warn(`[instance] 接管了 ${resumed} 个失联实例的运行`);
+  }
   if (n) {
     inc("runs_reclaimed_total", {}, n);
     console.warn(`[instance] 回收了 ${n} 个失联的运行`);
   }
-  return { reclaimed: n };
+  return { reclaimed: n, resumed };
 }
 
 /** 续本实例持有的全部会话租约；写库失败记为心跳失败（期间不回收别人），不当作所有权丢失。 */

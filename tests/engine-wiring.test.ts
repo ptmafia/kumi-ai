@@ -2022,7 +2022,7 @@ async function crashMidToolExecution(
   return staleRunId;
 }
 
-test("Task 17b：工具执行中途崩溃后，陈旧操作被落定（A-1 起改用 lane.abort()），会话不再永久不可用（正常恢复路径）", oldRuntimeOnly("恢复批 V1：崩溃后 resume"), async () => {
+test("Task 17b：工具执行中途崩溃后，陈旧操作被落定（A-1 起改用 lane.abort()），会话不再永久不可用（正常恢复路径）", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「运行中服务重启」「非幂等工具执行中服务重启」"), async () => {
   const toolName = "lanebusy_recovery_tool";
   const mcp = await startHangOnceMcpServer(toolName);
   try {
@@ -2279,7 +2279,7 @@ test("限制 A(a')：陈旧操作挂在永久不响应的工具上时，收尾�
   }
 });
 
-test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没有挂起的审批，旧调用落为 cancelled", oldRuntimeOnly("恢复批 V1/V2"), async () => {
+test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没有挂起的审批，旧调用落为 cancelled", oldRuntimeOnly("恢复批 V1/V2 已在 durable 轨道改写：tests/durable-recovery.test.ts「等审批时服务重启」（durable 下审批卡跨重启有效，不再落 expired）"), async () => {
   const { onApprovalRequired } = await import("../server/engine/approval");
   let asked = 0;
   const off = onApprovalRequired(() => {
@@ -2325,7 +2325,7 @@ test("限制 A(b)：崩溃发生在等待审批时（planned），收尾后没�
   }
 });
 
-test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const toolName = "a1_events_tool";
   const mcp = await startHangOnceMcpServer(toolName);
   try {
@@ -2366,7 +2366,7 @@ test("限制 A(c)：旧运行的工具事件不出现在新运行的 runId 下",
   }
 });
 
-test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空闲、needsResume 清零、runs.error 点名工具；坏 JSONL 不挡启动", async () => {
+test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空闲、needsResume 清零、runs.error 点名工具；坏 JSONL 不挡启动", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
   const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
   const toolName = "a1_boot_tool";
   const mcp = await startHangOnceMcpServer(toolName);
@@ -2429,7 +2429,7 @@ test("限制 A(d)：启动收尾——崩溃会话在启动时落定，lane 空�
   }
 });
 
-test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它落定后再建 harness，不能拿旧快照的 lane 去 accept/abort", async () => {
+test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它落定后再建 harness，不能拿旧快照的 lane 去 accept/abort", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
   // 复现审查发现的问题：超出启动预算的收尾（harness H1）还在跑，driveKumiRun 自己
   // 建的 harness H2 的 lane 快照仍以为陈旧操作在跑 → LaneBusy → 对 H2 的 lane
   // abort 撞 SessionInvariantError（"missing persisted arguments"）→ 运行失败。
@@ -2465,7 +2465,7 @@ test("限制 A(e)：后台收尾仍在进行时发来新消息——必须等它
   }
 });
 
-test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", oldRuntimeOnly("恢复批 V1/V2"), async () => {
+test("限制 A(b')：等审批时崩溃，经启动收尾——动作落为 expired（未执行），runs.error 点名等审批的工具", oldRuntimeOnly("恢复批 V1/V2 已在 durable 轨道改写：tests/durable-recovery.test.ts「等审批时服务重启」（durable 下审批卡跨重启有效，不再落 expired）"), async () => {
   const { onApprovalRequired } = await import("../server/engine/approval");
   const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
   let asked = 0;
@@ -2655,7 +2655,7 @@ async function retryApprovalOf(runId: string): Promise<any> {
   return e ? JSON.parse(e.data) : undefined;
 }
 
-test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", oldRuntimeOnly("恢复批 V1：中断重试守卫的崩溃场景"), async () => {
+test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 → 强制审批；拒绝后调用次数仍为 1、记录已确认", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「中断后模型用同样参数重调非幂等工具」"), async () => {
   const s = await crashedRetryScene("a2-reject");
   try {
     assert.equal(s.mcp.callCount(), 1);
@@ -2695,7 +2695,7 @@ test("限制 A-2(a)：不需审批的非幂等工具中断后被同参数重调 
   }
 });
 
-test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认，之后同参数调用不再被拦", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const s = await crashedRetryScene("a2-approve");
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（再试一次）");
@@ -2725,7 +2725,7 @@ test("限制 A-2(a')：批准后才执行（次数 1 → 2），记录已确认�
   }
 });
 
-test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A-2(b)：同一工具、不同参数 → 不触发守卫", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const s = await crashedRetryScene("a2-diffargs", { argsSeq: [{ q: "first" }, { q: "second" }] });
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（换个参数）");
@@ -2756,7 +2756,7 @@ test("限制 A-2(c)：声明只读/幂等的工具（MCP annotations.readOnlyHin
   }
 });
 
-test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A-2(d)：autoApprove 白名单里的工具中断后重调，也会被守卫拦下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const s = await crashedRetryScene("a2-auto", { approval: true, autoApproveTool: true });
   try {
     assert.equal(s.mcp.callCount(), 1, "搭场景：白名单工具自动批准后开始执行");
@@ -2801,7 +2801,7 @@ test("限制 A-2：工具幂等性分类——内置读/记忆工具幂等，cre
   assert.equal(toolIsIdempotent(tc, "tool_never_compiled"), false, "未登记的工具按非幂等处理");
 });
 
-test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录不丢，同参数重调仍被守卫拦下", async () => {
+test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录不丢，同参数重调仍被守卫拦下", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts / durable-kill9.test.ts（durable 下启动接着跑，不再用旧 lane 落定）"), async () => {
   const { settleStaleOperation, recoveryTestHooks } = await import("../server/engine/recovery");
   const s = await crashedRetryScene("a2-die-after-abort");
   try {
@@ -2831,7 +2831,7 @@ test("限制 A-2(e)：abort 已提交、写库前进程死掉——中断记录�
   }
 });
 
-test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同参数调用仍被拦", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const s = await crashedRetryScene("a2-timeout", { approvalTimeoutSeconds: 1 });
   try {
     const r = await runWithHarness(ctx, s.agent.id, s.sessionId, "请调用一次工具（超时）");
@@ -2854,7 +2854,7 @@ test("限制 A-2(f)：审批超时不算确认——记录保留，下一次同�
   }
 });
 
-test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", oldRuntimeOnly("恢复批 V1"), async () => {
+test("限制 A-2(g)：运行被终止时的强制拒绝（releasePendingWaits）不算确认——记录保留", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const { releasePendingWaits } = await import("../server/engine/approval");
   const s = await crashedRetryScene("a2-forcereject");
   try {
@@ -4012,7 +4012,7 @@ test("实例标识：运行行写入本实例的 instanceId 与 heartbeatAt", as
   assert.ok(Number(row.heartbeatAt) > 0);
 });
 
-test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", oldRuntimeOnly("恢复批 V1：所有权租约取代 harness 缓存淘汰"), async () => {
+test("多实例：上一次运行由别的实例驱动时，本实例缓存的会话级 harness 先淘汰再重建（不复用陈旧内存态）", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts「失联实例的运行」「别的实例持有会话所有权」"), async () => {
   const { peekHarness } = await import("../server/engine/registry");
   const provider = await makeProvider(chatFixtureBase + "/v1");
   const agent = await makeAgent(provider.id);
@@ -4123,7 +4123,7 @@ test("附件：超出数量 / 大小在发起前 400，不留 run 行", async ()
   assert.equal(await countRows("runs", { sessionId }), 0);
 });
 
-test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", oldRuntimeOnly("恢复批 V1"), async () => {
+test("Solo：上次中断、结果未知的非幂等调用被同参数重调时直接拒绝（不重复执行、不挂起等人），运行照常完成", oldRuntimeOnly("恢复批 V1 已在 durable 轨道改写：tests/durable-recovery.test.ts（括号里注明对应的旧用例）"), async () => {
   const s = await crashedRetryScene("solo-retry");
   try {
     assert.equal(s.mcp.callCount(), 1, "搭场景：第一次调用已发出");

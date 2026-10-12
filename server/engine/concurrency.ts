@@ -155,6 +155,19 @@ export async function drainHarnessRuns(
 }
 
 /**
+ * durable 轨道的停机排空第二阶段（恢复批 V1 / V2）：不中止运行，关掉进程内宿主——每个会话的 Harness 落盘、释放所有权，
+ * 等审批的钩子随关闭中止（确认卡不落拒绝）。在途运行落成 suspended（不收尾、会话锁保留），下次启动或别的实例接管时 resume
+ * 接着跑。最多等 graceMs 让各运行的驱动收完尾（关 MCP 连接、沙箱等）。
+ */
+export async function suspendHarnessRuns(graceMs: number): Promise<{ total: number; settled: boolean }> {
+  const total = harnessRuns.size;
+  const { suspendDurableHost } = await import("./durable/kumi-run.ts");
+  await suspendDurableHost();
+  if (!total) return { total: 0, settled: true };
+  return { total, settled: await waitUntilEmpty(graceMs) };
+}
+
+/**
  * 停机排空第一阶段（零停机发布）：**不发任何中止信号**，等在途运行自然跑完，最多 `finishMs`。
  * 每一轮重新读 harnessRuns——排空期间才登记的子运行（call_agent）、审批通过后继续的运行都要等到。
  * 这期间实例已不接新运行（server/lifecycle.ts 的 draining），心跳照常续，别的实例不会回收这些运行；

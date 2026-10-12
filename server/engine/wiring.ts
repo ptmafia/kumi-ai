@@ -31,7 +31,7 @@ import {
   formatSkillInvocation,
   withTelemetryContext,
 } from "@earendil-works/pi-agent-core";
-import { In, IsNull, Not } from "typeorm";
+import { In, IsNull, LessThan, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
@@ -777,6 +777,67 @@ export async function runWithHarness(
   return { runId, status: "running" };
 }
 
+/**
+ * 恢复批 V1（durable 轨道）：接着跑一次重启 / 实例失联前没跑完的运行（server/engine/recovery.ts resumeDurableRuns 调用）。
+ * 顺序：先拿到会话所有权（宿主 open，暂不调度）→ 条件认领运行行（还在途；接管时要求心跳仍过期）→ 占并发槽位 → driveKumiRun
+ * 以 resume 方式驱动（登记好运行之后才 harness.resume()）。不检查并发上限：这些运行早就被接受过。
+ *   resumed：已接着跑；busy：别的实例持有这个会话 / 已认领这次运行（不动它）；gone：会话或运行已不在，接不上。
+ */
+export async function resumeKumiRun(
+  ctx: Context,
+  row: { id: string; sessionId: string },
+  why: "restart" | "takeover",
+  opts: { staleBefore?: number } = {},
+): Promise<"resumed" | "busy" | "gone"> {
+  const runId = row.id;
+  if (harnessRuns.has(runId)) return "busy";
+  const run = await repo(Runs).findOne({ where: { id: runId, workspaceId: ctx.workspaceId }, select: { id: true, sessionId: true, status: true, snapshot: true } });
+  const session = await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true } });
+  if (!run || !session || !RUNNING_STATUSES.includes(run.status)) return "gone";
+  // 会话锁：这次运行仍占着（或已被释放、没人占）才接着跑；被别的运行占了说明会话已经往下走了
+  if (session.activeRun && session.activeRun !== runId) return "gone";
+  const { kumiHost } = await import("./durable/kumi-run.ts");
+  const { SessionBusyError } = await import("./durable/host.ts");
+  try {
+    await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId: row.sessionId }, { resume: false });
+  } catch (e) {
+    if (e instanceof SessionBusyError) return "busy";
+    throw e;
+  }
+  const claimed = await repo(Runs).update(
+    { id: runId, status: In(RUNNING_STATUSES), ...(opts.staleBefore ? { heartbeatAt: LessThan(opts.staleBefore) } : {}) },
+    { instanceId: INSTANCE_ID, heartbeatAt: now() },
+  );
+  if (!claimed.affected) {
+    await closeDurableSession(row.sessionId).catch(() => undefined);
+    return "busy";
+  }
+  if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
+  let agent: Resource<AgentConfig>;
+  try {
+    agent = JSON.parse(run.snapshot) as Resource<AgentConfig>;
+  } catch {
+    agent = (await resource(ctx, session.agentId, "agent")) as Resource<AgentConfig>;
+  }
+  let resolveReserved: () => void = () => {};
+  harnessRuns.set(runId, new Promise<void>((r) => (resolveReserved = r)));
+  harnessTopLevelRuns.add(runId);
+  runWorkspaces.set(runId, ctx.workspaceId);
+  const release = () => {
+    harnessRuns.delete(runId);
+    runAbortControllers.delete(runId);
+    runWorkspaces.delete(runId);
+    harnessTopLevelRuns.delete(runId);
+    harnessCancelReasons.delete(runId);
+    resolveReserved();
+  };
+  const { RESUMED_NOTICE, TAKEOVER_NOTICE } = await import("./recovery");
+  const notice = why === "takeover" ? TAKEOVER_NOTICE : RESUMED_NOTICE;
+  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice }).finally(release);
+  harnessRuns.set(runId, driving);
+  return "resumed";
+}
+
 /** 自动规则会话里的运行上限（设计 §4.5）：轮数 ≤ RULE_AGENT_MAX_TURNS、超时 ≤ RULE_AGENT_TIMEOUT_MS；Agent 自己的更小就用 Agent 的 */
 function automationCapped(a: Resource<AgentConfig>): Resource<AgentConfig> {
   const turns = Number(a.data.maxTurns) > 0 ? Math.min(Number(a.data.maxTurns), RULE_AGENT_MAX_TURNS) : RULE_AGENT_MAX_TURNS;
@@ -808,10 +869,16 @@ async function driveKumiRun(
   request: RunRequest,
   /** 会话的主 Agent（sessions.agentId）；与 agent 不同 = 这次是被 @ 点名的 */
   mainAgentId: string = agent.id,
+  /** 恢复批 V1（durable 轨道）：接着跑重启 / 接管前没跑完的这次运行（不提交新消息）；notice 是会话里的提示 */
+  resume?: { notice: string },
 ): Promise<void> {
   const cfg = agent.data;
   const mentioned = agent.id !== mainAgentId;
-  emit(ctx, runId, "run_started", {
+  if (resume) emit(ctx, runId, "run_notice", { tone: "info", text: resume.notice });
+  else emit(ctx, runId, "run_started", {
+    // 发起人（恢复时按它重建权限上下文，server/engine/recovery.ts initiatorContext）
+    startedBy: ctx.userId,
+    ...(ctx.apiKeyId ? { apiKeyId: ctx.apiKeyId } : {}),
     runId,
     mode: cfg.providerId === "demo" ? "demo" : "live",
     agentId: agent.id,
@@ -1135,6 +1202,7 @@ async function driveKumiRun(
           tools,
           allTools,
           content,
+          ...(resume ? { resume: true } : {}),
           reasoningLevel: request.reasoningLevel ?? "off",
           compaction: compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants)),
           ...(meter ? { meter } : {}),
@@ -1153,7 +1221,8 @@ async function driveKumiRun(
         unregisterRun = r.cleanup;
         inputTokens = r.inputTokens;
         outputTokens = r.outputTokens;
-        if (r.status === "aborted") {
+        if (r.status === "suspended") finalStatus = "suspended";
+        else if (r.status === "aborted") {
           finalStatus = cancelledStatus(runId);
           finalError = harnessCancelReasons.get(runId) || r.error || "运行已停止";
         } else {
@@ -1589,6 +1658,11 @@ async function driveKumiRun(
   //   finally 里单独释放（无条件释放的硬约束不变）。
   // C2 兜底：驱动过程抛出 HarnessFault / Closed 之类的实例级错误时，事件回调可能没来得及
   // 触发淘汰；这里按错误文案再淘汰一次，保证下一次运行拿到新实例。
+  // 停机交接 / 所有权被接管（durable）：运行没有结束——不落库、不释放会话锁、不发 run_finished，下次启动或接管的实例 resume 接着跑
+  if (finalStatus === "suspended") {
+    await eventsFlushed(runId).catch(() => undefined);
+    return;
+  }
   if (/harness.*fault|HarnessFault|HarnessClosed|invariant fault/i.test(finalError))
     await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
   // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，

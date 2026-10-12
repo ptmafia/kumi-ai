@@ -183,7 +183,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         <div className="relative shrink-0 px-6 pb-4">
           <div className="mx-auto w-full max-w-[720px]">
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
-            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
+            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={live.approvals.length + live.questions.length > 0} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}

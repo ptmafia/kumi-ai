@@ -35,7 +35,7 @@ const lifecycle = await import("./lifecycle");
 const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
-const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
+const { finishHarnessRuns, drainHarnessRuns, suspendHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
 const { closeAllHarnesses } = await import("./engine/registry");
 const { closeAllSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
@@ -160,13 +160,15 @@ await (async () => {
   if (!(await import("./engine/durable/run-state.ts")).durableRuntime()) return;
   await (await import("./engine/durable/migrate-sessions.ts")).migrateLegacySessions().catch((e) => log.error("老会话迁移失败", { err: e }));
 })();
-// 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
-// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
+// 启动接管（恢复批 V1）：durable 轨道下，上次退出时还在跑的本实例运行（以及心跳过期的失联实例的运行）先拿到会话所有权，
+// 再 resume 接着跑——等审批的确认卡继续有效。接不上的（旧格式会话、发起人已不是成员等）与旧轨道一样：→ interrupted、清 activeRun；
+// 动作 expired / unknown；在时间预算内把旧会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
 const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");
 const settled = await settleInterruptedRunsAtStartup();
 // 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
 const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
+if (settled.resumed) log.info(`启动接管：${settled.resumed} 个运行已接着进行`);
 if (settled.settled + settled.failed + settled.pending > 0)
   log.info(
     `启动收尾：${settled.settled} 个会话已落定` +
@@ -244,6 +246,7 @@ const forced = new Promise<void>((r) => (forceNow = r));
  *   3. 第一阶段：在途运行自然跑完，最多 DRAIN_TIMEOUT_MS（心跳照常，别的实例不会回收；审批可在任何实例做出）；
  *      只在等人确认 / 回答的运行不等，剩下的全在等人时立即进入第二阶段（finishHarnessRuns）；
  *   4. 第二阶段：剩下的以「服务升级」原因中止（落成 interrupted，前端可「继续」），最多等 SHUTDOWN_GRACE_MS；
+ *      durable 轨道不中止：关掉会话（Harness 落盘、释放所有权），运行与确认卡原样留着，下次启动 / 别的实例接着跑（恢复批 V1 / V2）；
  *   5. 通知打开着的事件流去别的实例续传；关 harness / 释放沙箱（各自限时）；刷完事件再关库；退出。
  * 整体有硬截止：超过就直接退出，不让编排系统 SIGKILL 时留下更糟的状态。再收到一次信号 = 跳过第一阶段。
  */
@@ -268,7 +271,14 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   tunnel?.stop();
   void vite?.close();
   const finished = await Promise.race([finishHarnessRuns(drainMs), forced.then(() => ({ total: -1, finished: false }))]);
-  if (!finished.finished) {
+  if (!finished.finished && (await import("./engine/durable/run-state.ts")).durableRuntime()) {
+    const handed = await suspendHarnessRuns(SHUTDOWN_GRACE_MS);
+    log.warn(
+      handed.settled
+        ? `停机：${handed.total} 个运行没能在排空期内跑完，已交接（下次启动或其他实例接着跑，确认卡继续有效）`
+        : `停机：${handed.total} 个运行交接后未能在 ${SHUTDOWN_GRACE_MS}ms 内停下，强制退出——下次启动或其他实例会接着跑`,
+    );
+  } else if (!finished.finished) {
     const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS, SERVER_RESTART_REASON);
     log.warn(
       drained.settled

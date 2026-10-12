@@ -88,6 +88,8 @@ export type ApprovalDecision = { approved: true; arguments?: JsonObject; editNot
  */
 export type ApprovalPort = {
   needsApproval(toolName: string, args: unknown): boolean | Promise<boolean>;
+  /** 动作号的候选（api.memo 首个写入者生效）；不给时按任务号内容寻址。运行层给按运行号寻址的（与旧轨道 actions 主键同一公式） */
+  actionIdFor?(call: ToolCall, taskId: string): string;
   decide(request: ApprovalRequest, context: Context): Promise<ApprovalDecision>;
 };
 
@@ -101,7 +103,8 @@ export function kumiApprovalExtension(port: ApprovalPort): Extension {
       hook(ToolTask, {
         async beforeTool(call: ToolCall, api: HookApi, context: Context) {
           if (!(await port.needsApproval(call.name, call.arguments))) return undefined;
-          const actionId = await api.memo<string>(ACTION_MEMO, computeActionId(String(api.taskId), call.id, call.name, call.arguments), context);
+          const candidate = port.actionIdFor?.(call, String(api.taskId)) ?? computeActionId(String(api.taskId), call.id, call.name, call.arguments);
+          const actionId = await api.memo<string>(ACTION_MEMO, candidate, context);
           const d = await port.decide({ actionId, call, conversationId: String(api.conversationId), taskId: String(api.taskId) }, context);
           if (!d.approved) return { block: d.reason };
           if (d.editNote) await api.memo<string>(EDIT_NOTE_MEMO, d.editNote, context);

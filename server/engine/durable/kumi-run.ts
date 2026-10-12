@@ -47,7 +47,7 @@ import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { rootRunOf } from "../run-tree.ts";
 import { toolNeedsApproval, type ToolContext } from "../tools.ts";
 import { approvalInfoFromRegistry, harnessStreamConfig } from "../harness.ts";
-import { createApprovalHook } from "../approval.ts";
+import { computeActionId, createApprovalHook } from "../approval.ts";
 import { takeEditNote } from "../tool-hooks.ts";
 import { harnessCancelReasons, requestRunCancel } from "../concurrency.ts";
 import { initialActiveTools } from "../deferred-tools.ts";
@@ -71,6 +71,7 @@ import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
 import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission } from "./host.ts";
+import type { SettledSubmissionRecord } from "@earendil-works/pi-durable";
 import {
   KUMI_TOOLS,
   initialToolSelection,
@@ -185,9 +186,16 @@ function approvalPort(sessionId: string): ApprovalPort {
       // 非幂等工具即使平时不用确认，也可能命中「中断后重试」守卫（approval.ts 里判），一并交给它
       return (await toolNeedsApproval(rec.tc, name, args)) || rec.tc.idempotent?.get(name) !== true;
     },
+    // 动作号按运行号内容寻址（与旧轨道同一公式），由 kumi-approval 用 api.memo 定下：首个写入者生效，重启后重跑钩子拿到同一个（恢复批 V2）
+    actionIdFor: (call) => computeActionId(runIdFor(sessionId), call.id, call.name, call.arguments),
     async decide(req, context) {
       const runId = runIdFor(sessionId);
-      const r = await handler({ type: "before_tool", runId, lane: "main", toolCallId: req.call.id, toolName: req.call.name, args: req.call.arguments } as never, context as never);
+      // 等人决定：本进程的唤醒（decideApproval 取走等待方）+ 轮询 actions 表（别的实例 / 重启前做的决定）；钩子被中止（Harness 关闭）时
+      // 以中止结束、不落拒绝，重开后重跑钩子接着等同一张卡
+      const r = await handler(
+        { type: "before_tool", runId, lane: "main", toolCallId: req.call.id, toolName: req.call.name, args: req.call.arguments, actionId: req.actionId, abortSignal: (context as { abortSignal?: AbortSignal }).abortSignal } as never,
+        context as never,
+      );
       const out = r as { block?: { reason: string }; args?: Record<string, unknown> } | undefined;
       if (out?.block) return { approved: false, reason: out.block.reason };
       return out?.args ? { approved: true, arguments: out.args as never } : { approved: true };
@@ -400,6 +408,7 @@ export function kumiHost(): DurableHost {
   host = new DurableHost({
     setup: async (addr) => {
       workspaceOf.set(addr.sessionId, addr.workspaceId);
+      suspended.delete(addr.sessionId);
       const wm = await workspaceModels(addr.workspaceId);
       ensureDemoProvider(wm.models);
       return { models: wm.models, extensions: sessionExtensions(addr.sessionId, promptFactory(addr.sessionId)) };
@@ -519,12 +528,18 @@ export type DurableRunInput = {
   requestId?: string;
   /** call_agent 的子运行：父运行号（运行保护的提示、审批卡、工具事件转发到顶层运行） */
   parentRunId?: string;
+  /**
+   * 恢复批 V1：不提交新消息，接着跑这次运行上次没跑完的部分（重启 / 接管失联实例）。会话先以 resume: false 打开（所有权已拿到），
+   * 登记好运行（钩子要用）后再 resume；按 requestId（缺省 run:<runId>）找到这次运行的那条提交，等它落定。content 不用。
+   */
+  resume?: boolean;
   /** 登记 lane 外形的把手（harnessRunLanes / cascadeLanes / 命令轮询） */
   onLane: (lane: DurableLaneShim) => void;
 };
 
 export type DurableRunResult = {
-  status: "completed" | "failed" | "aborted";
+  /** suspended：会话在运行中途被关闭以便之后接着跑（停机交接、所有权被别的实例接管）——运行没有结束，wiring 不收尾 */
+  status: "completed" | "failed" | "aborted" | "suspended";
   error: string;
   inputTokens: number;
   outputTokens: number;
@@ -570,7 +585,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
   let s: HostedSession;
   try {
-    s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId });
+    s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
   } catch (e) {
     if (e instanceof SessionBusyError) throw new Error("这个会话正由另一个服务实例处理，请稍后重试");
     throw e;
@@ -590,7 +605,8 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   // Agent：模型、推理深度（只在变了时写）
   const level = (THINKING.includes(o.reasoningLevel) ? o.reasoningLevel : "off") as ModelThinkingLevel;
   const cur = await s.root.agent(cc);
-  if (cur.model?.provider !== model.provider || cur.model?.modelId !== model.modelId || cur.thinkingLevel !== level)
+  // 恢复时沿用上次运行写下的模型与推理深度（这条消息当时指定的深度只有记录里有）
+  if (!o.resume && (cur.model?.provider !== model.provider || cur.model?.modelId !== model.modelId || cur.thinkingLevel !== level))
     await s.root.configure({ model, thinkingLevel: level }, cc);
 
   // R8：压缩按这次运行的 Agent（getter 现读），后台压缩打开；请求选项 / 重试跟连接走
@@ -713,9 +729,36 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   };
   let status: DurableRunResult["status"] = "failed";
   let error = "";
+  // 这次运行的提交用 requestId 标记（缺省 run:<runId>）：重启 / 接管后按它找回同一条提交接着等（恢复批 V1）
+  const requestId = o.requestId ?? runRequestId(runId);
   try {
-    const sub = await s.submit({ content: o.content as never, runId, ...(o.requestId ? { requestId: o.requestId } : {}) }, prelude);
-    let rec2 = await sub.wait();
+    let rec2: SettledSubmissionRecord;
+    if (o.resume) {
+      const found = await s.storage.submissionByRequest(s.root.id, requestId, cc);
+      if (!found) {
+        // 运行行建好了、消息还没提交进会话就退出了：没有可接着跑的，如实告诉用户
+        s.resume();
+        return result("failed", "服务在这条消息开始处理之前退出，消息没有发出，请重新发送。", before);
+      }
+      // 执行中被打断、不能重跑的工具调用：resume 后模型会拿到 interrupted 结果。先记下（审批记录改「结果未知」、中断记录给重试守卫）
+      await noteInterruptedCalls(s, rec).catch((e) => warn("记录被打断的工具调用失败", e));
+      // 运行中排着的插话（steer / followUp）各自是一次提交，与这次运行一起等它们落定
+      const live = (await s.harness.inspect(cc)).submissions.filter((x) => x.type === "input" && x.conversationId === s.root.id && x.id !== found.id);
+      s.resume();
+      for (const x of live) {
+        const h = await s.submission(x.id, runId).catch(() => undefined);
+        if (h) extra.push(h);
+      }
+      if (found.status === "done" || found.status === "unanswered") rec2 = found as SettledSubmissionRecord;
+      else {
+        const h = await s.submission(found.id, runId);
+        if (!h) throw new Error("找不到这次运行的提交");
+        rec2 = await h.wait();
+      }
+    } else {
+      const sub = await s.submit({ content: o.content as never, runId, requestId }, prelude);
+      rec2 = await sub.wait();
+    }
     // 运行中插话（steer / followUp）各自是一次提交：等它们都落定，最后一个的结果就是这次运行的结果
     for (let i = 0; i < extra.length; i++) {
       const r = await extra[i].wait().catch(() => undefined);
@@ -732,6 +775,11 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     status = harnessCancelReasons.has(runId) ? "aborted" : "failed";
     error = e instanceof Error ? e.message : String(e);
   }
+  // 会话在运行中途被关闭以便之后接着跑（停机交接 suspendDurableHost、所有权被别的实例接管）：运行没有结束，不收尾
+  if (s.closed === "lost" || (s.closed && suspended.has(sessionId))) {
+    suspended.delete(sessionId);
+    return result("suspended", "", before);
+  }
   const after = await usageOf(s).catch(() => before);
   const out = result(status, error, after);
   try {
@@ -746,3 +794,50 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
 }
 
 export type { ChordContext };
+
+// ---------------------------------------------------------------- 恢复（恢复批 V1）
+
+/** 这次运行那条提交的 requestId：重启后按它找回同一条提交 */
+export const runRequestId = (runId: string): string => `run:${runId}`;
+
+/** 停机交接时关掉的会话：它们正在等的运行落成 suspended（不收尾），重启后接着跑 */
+const suspended = new Set<string>();
+
+/**
+ * 停机交接（durable 轨道的排空第二阶段）：不中止运行，关掉进程内宿主——每个会话的 Harness 落盘、释放所有权；等审批的钩子
+ * 随关闭中止（不落拒绝）。在途的运行落成 suspended（wiring 不收尾、会话锁保留），下次启动（或别的实例接管）时 resume 接着跑。
+ */
+export async function suspendDurableHost(): Promise<void> {
+  const h = host;
+  if (!h) return;
+  for (const sid of h.sessionIds()) suspended.add(sid);
+  await closeKumiHost();
+}
+
+/**
+ * 恢复前记下会被打断的工具调用：执行到一半（任务停在 execute 阶段）、不能重跑（登记的 replay 或现在的工具不是 safe）的调用，
+ * resume 后 pi-durable 直接给模型 interrupted 结果、不再执行，也不经过 afterTool。这里补上旧轨道收尾做的那几件事：
+ * 审批记录改「结果未知」、非幂等调用记进中断记录（同参数重调先问人）、在这次运行上提示一次。
+ */
+async function noteInterruptedCalls(s: HostedSession, rec: RunRecord): Promise<void> {
+  const tasks = (await s.harness.inspect(cc)).tasks.filter((t) => t.record.kind === "pi.tool" && t.record.conversationId === s.root.id);
+  const pending = tasks
+    .map((t) => ({ input: t.record.input as { callId?: string }, cp: (t.record.state as { checkpoint?: { phase?: string; replay?: string; arguments?: unknown } }).checkpoint }))
+    .filter((t) => t.cp?.phase === "execute" && t.input.callId);
+  if (!pending.length) return;
+  const tools = s.registry.snapshot().extension(KUMI_TOOLS)?.tools ?? [];
+  const calls = new Map<string, ToolCall>();
+  for (const m of (await s.root.context(cc)).messages)
+    if (m.role === "assistant") for (const b of m.content) if (b.type === "toolCall") calls.set(b.id, b);
+  const interrupted = pending
+    .filter((t) => !(t.cp!.replay === "safe" && tools.find((x) => x.name === calls.get(t.input.callId!)?.name)?.replay === "safe"))
+    .map((t) => {
+      const call = calls.get(t.input.callId!);
+      const toolName = call?.name ?? "";
+      return { toolName, label: rec.tc.labels.get(toolName) ?? toolName, args: t.cp!.arguments ?? call?.arguments ?? {}, toolCallId: t.input.callId! };
+    })
+    .filter((t) => t.toolName);
+  if (!interrupted.length) return;
+  const { recordResumedInterruptions } = await import("../recovery.ts");
+  await recordResumedInterruptions(rec.ctx, rec.sessionId, rec.runId, interrupted, (name) => rec.tc.idempotent?.get(name) === true);
+}

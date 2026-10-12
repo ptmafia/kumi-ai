@@ -2837,5 +2837,11 @@ const dict: Record<string, string> = {
   "还没有 Agent 限定使用它。": "No agents are scoped to it yet. ",
   "在 Agent 的设置里改": "Change in the agent's settings",
   "验证规则在录入或导入数据时检查是否合规，可以设成拦下或只提醒，不会把数据排除出统计。AI 指令是写给 Kumi 和 Agent 的提醒，用这个本体回答、问到相关的词时才用上。": "Validation rules check data when it's entered or imported. They can block or only warn, and never exclude data from metrics. AI instructions are reminders for Kumi and agents, used only when answering with this ontology and a related word comes up.",
+  // 恢复批 V1 / V2（server/engine/recovery.ts、src/features/conversation/QueuePanel.tsx）
+  "服务重启后，这次运行已自动接着进行。": "The service restarted. This run picked up where it left off.",
+  "原来处理这次运行的服务实例失联，已由当前实例接着运行。": "The server handling this run stopped responding. Another server picked it up and is continuing.",
+  "服务在这条消息开始处理之前退出，消息没有发出，请重新发送。": "The service stopped before this message was processed, so it wasn't sent. Send it again.",
+  "服务在执行{tools}时退出，结果未知，系统不会自动重试；如再次以同样的参数调用其中有副作用的工具，会先请你确认。": "The service stopped while running {tools}. The result is unknown, and it won't be retried automatically. If a tool with side effects is called again with the same arguments, you'll be asked to confirm first.",
+  "处理完上面的确认或提问后，才会读到排队的消息": "Queued messages will be read after you handle the confirmation or question above",
 };
 export default dict;

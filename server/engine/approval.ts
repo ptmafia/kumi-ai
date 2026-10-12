@@ -331,7 +331,10 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // runtime.ts 里 perform 内部 `resource(ctx, definition.id, "agent").data` 的
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
     const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
-    const aid = computeActionId(rid, event.toolCallId, name, args);
+    // durable 轨道（恢复批 V2）：动作号由 kumi-approval 扩展用 api.memo 定下（首个写入者生效），重启后重跑钩子拿到的是同一个；
+    // 等待随钩子的中止信号结束（Harness 关闭 / 进程退出时不落「拒绝」，重开后钩子重跑、接着等同一张审批卡）
+    const durable = event as { actionId?: string; abortSignal?: AbortSignal };
+    const aid = durable.actionId ?? computeActionId(rid, event.toolCallId, name, args);
     // 自动规则建的会话（本体 P1 N6）：确认方式固定「始终询问」——Solo、免确认名单都不放行，这类运行永远不会自己写平台
     const strict = await runIsAutomation(ctx.workspaceId, rid);
     const solo = !strict && (await soloModeFor(ctx, cfg, rid));
@@ -504,6 +507,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 轮询可能先一步看到 approved——settle 幂等，无害）
     const verdict: ApprovalVerdict = await waitForHuman<ApprovalVerdict>(wait!, {
       runId: rid,
+      ...(durable.abortSignal ? { signal: durable.abortSignal } : {}),
       timeoutMs: windowMs,
       onTimeout: () => ({ approved: false, reason: "审批超时未处理" }),
       remind,

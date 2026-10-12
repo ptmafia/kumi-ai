@@ -83,7 +83,7 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
 /** 一节：标题、一句说明、内容；节与节之间一条分隔线（效果图 10） */
 function Section({ id, title, description, children }: { id: string; title: string; description?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3 border-t border-divider pt-5 first:border-t-0 first:pt-0">
+    <section aria-labelledby={id} className="flex flex-col gap-3 border-t border-divider pt-5">
       <div className="flex flex-col gap-0.5">
         <h2 id={id} className="m-0 text-ui font-semibold text-ink">
           {title}

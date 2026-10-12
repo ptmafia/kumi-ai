@@ -1,6 +1,6 @@
 /**
  * Phase 9：开启 sandboxTools 的 Agent 拿到 harness 内置 bash / read / write / edit 工具，
- * 技能包同步进沙箱并由 loadSkills 加载（server/engine/sandbox.ts + tools.ts）。
+ * 技能包同步进沙箱、技能表按同步的资源拼出（filePath 是沙箱里的真实路径）（server/engine/sandbox.ts + tools.ts）。
  * 沙箱后端是平台执行服务的测试替身（tests/helpers/fake-sandbox.ts，进程内起，协议与 sandbox/cloudflare-executor 一致）。
  */
 import { type ToolInvocation } from "../server/engine/agent-types.ts";
@@ -22,7 +22,7 @@ const { compileTools, toolNeedsApproval, childToolContextFor } = await import(".
 const { prepareSandbox, platformSandbox } = await import("../server/engine/sandbox");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { buildSystemPrompt } = await import("../server/runtime");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
@@ -141,7 +141,7 @@ test("compileTools：未开启 sandboxTools，或平台没开通执行服务，�
   assert.ok(!noUrl.some((n) => ["bash", "read", "write", "edit"].includes(n)));
 });
 
-test("prepareSandbox：打开沙箱、同步技能包、loadSkills 得到真实 filePath；系统提示词用真实位置", async () => {
+test("prepareSandbox：打开沙箱、同步技能包、技能表的 filePath 是沙箱里的真实路径；系统提示词用真实位置", async () => {
   await setWorkspaceSandbox(executorUrl, "tok");
   const settings = platformSandbox();
   assert.ok(settings && settings.url === executorUrl && settings.token === "tok");

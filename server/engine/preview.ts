@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT, type ChordContext } from "./agent-types.ts";
 import { fail, resource, type Context } from "../store";
 import { readAssetFile } from "./assets";
 import { openPreviewSandbox, type SandboxEnv } from "./sandbox";
+import { captureExec } from "./sandbox-env";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 
 export type PreviewPlan =
@@ -37,20 +38,9 @@ export function planPreview(files: string[], pkg?: { scripts?: Record<string, st
 const sq = (s: string) => `'${String(s).replaceAll("'", `'\\''`)}'`;
 
 async function sh(env: SandboxEnv, cmd: string, timeout: number, context: ChordContext): Promise<{ code: number; out: string }> {
-  let out = "";
-  const r = await env.exec(
-    cmd,
-    {
-      timeout,
-      capture: { limits: { maxBytes: 20_000, maxLines: 200, retain: "tail" } },
-      onUpdate: (u) => {
-        if (u.kind === "replace") out = u.output.text;
-      },
-    },
-    context,
-  );
+  const r = await captureExec(env, cmd, { timeout, maxBytes: 20_000, maxLines: 200 }, context);
   if (!r.ok) return { code: -1, out: r.error.message };
-  return { code: r.value.exitCode, out };
+  return { code: r.value.exitCode, out: r.value.output };
 }
 
 /** 后台启动一个长期运行的命令（输出写到 logFile），立即返回。 */

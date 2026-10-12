@@ -8,8 +8,8 @@
 //   - 绝不 throw：网络错误、非 2xx、协议错误统统映射成 FileError / ExecutionError 返回（接口的硬性要求）。
 //   - 路径越界由执行服务拒绝（permission_denied）；单次响应体上限 SANDBOX_RESPONSE_MAX_BYTES；命令超时见 execTimeoutMs。
 //   - exec：字符串经沙箱的 shell，数组（argv）直接启动程序。输出由服务端按 maxOutputBytes 截尾后回传，并报告丢掉的
-//     字节 / 换行数；这里按调用方的输出窗口（window）一次性交付给 onOutput。旧 harness（pi-agent-core 0.99）传
-//     capture / onUpdate 时走旧形状，直到旧运行时删除。
+//     字节 / 换行数；这里按调用方的输出窗口（window）一次性交付给 onOutput。Kumi 自己要「跑一条命令拿输出尾部」时用
+//     captureExec（项目预览、技能脚本）。
 //   - openBinaryReader 打开时把整个文件读进内存（之后改名 / 覆盖都不影响已打开的读取器）；openDirReader 第一次
 //     next 时列目录；watch 是轮询（mode: "polling"），每轮一次 scan 请求比对快照。
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
@@ -36,7 +36,6 @@ import {
   type WatchChange,
   type WatchTarget,
 } from "@earendil-works/pi-durable/env";
-import { truncateTail, type ShellExecOptions as LegacyShellExecOptions, type ShellOutputTruncation } from "@earendil-works/pi-agent-core";
 import { readLimited, safeFetch } from "../network";
 
 /** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
@@ -79,10 +78,6 @@ type ProtocolResult<T> = { ok: true; value: T } | { ok: false; error: FsErrorJso
 type Omitted = { bytes: number; newlines: number; endsWithNewline?: boolean };
 type ExecValue = { exitCode: number; stdout: string; stderr: string; truncated: boolean; omitted?: { stdout?: Omitted; stderr?: Omitted }; spillPath?: string };
 type ScanEntry = { path: string; kind: string; size: number; mtimeMs: number; ino?: number };
-
-/** exec 同时接受 1.1 的选项与旧 harness 的 capture / onUpdate */
-export type SandboxExecOptions = ShellExecOptions & Pick<LegacyShellExecOptions, "capture" | "onUpdate">;
-export type SandboxExecResult = ShellExecResult & { truncation: ShellOutputTruncation };
 
 const FILE_CODES = new Set<FileErrorCode>(["aborted", "not_found", "permission_denied", "not_directory", "is_directory", "invalid", "not_supported", "unknown"]);
 const fileCode = (c: string | undefined): FileErrorCode => (FILE_CODES.has(c as FileErrorCode) ? (c as FileErrorCode) : "unknown");
@@ -314,15 +309,11 @@ export class SandboxExecutionEnv implements ExecutionEnv {
    * 执行服务随之杀掉这条命令。输出：每个流由执行服务保留尾部，这里按 window 交付给 onOutput（超出窗口的头部计入
    * skipped）；spill 交给执行服务，完整输出超过阈值时落到沙箱里的临时文件（spillPath）。
    */
-  async exec(command: string | readonly string[], options: SandboxExecOptions | undefined, context: Context): Promise<Result<SandboxExecResult, ExecutionError>> {
+  async exec(command: string | readonly string[], options: ShellExecOptions | undefined, context: Context): Promise<Result<ShellExecResult, ExecutionError>> {
     if (typeof command !== "string" && command.length === 0) return err(new ExecutionError("spawn_error", "没有要运行的程序"));
     if (context.abortSignal?.aborted) return err(new ExecutionError("aborted", "操作已中止"));
-    const legacy = typeof command === "string" && (options?.onUpdate !== undefined || options?.capture !== undefined);
-    const limits = options?.capture?.limits;
-    const maxBytes = limits?.maxBytes ?? 50 * 1024;
-    const maxLines = limits?.maxLines ?? 2000;
     const window = options?.window;
-    const maxOutputBytes = legacy ? maxBytes * 2 : Math.max(DEFAULT_EXEC_OUTPUT_BYTES, (window?.maxBytes ?? 0) * 2);
+    const maxOutputBytes = Math.max(DEFAULT_EXEC_OUTPUT_BYTES, (window?.maxBytes ?? 0) * 2);
     const timeoutMs = execTimeoutMs(options?.timeout);
     const own = new AbortController();
     this.running.add(own);
@@ -336,7 +327,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
           ...(options?.env ? { env: options.env } : {}),
           timeout: timeoutMs / 1000,
           maxOutputBytes,
-          ...(!legacy && options?.spill ? { spill: { afterBytes: options.spill.afterBytes, afterLines: options.spill.afterLines } } : {}),
+          ...(options?.spill ? { spill: { afterBytes: options.spill.afterBytes, afterLines: options.spill.afterLines } } : {}),
         },
         ctx,
         // 命令允许跑多久，HTTP 就等多久（再加 30s 余量）
@@ -350,11 +341,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
       }
       const stdout = String(r.value.stdout ?? "");
       const stderr = String(r.value.stderr ?? "");
-      const t = truncateTail(stdout + stderr, { maxBytes, maxLines });
-      const { content, ...truncation } = t;
-      if (r.value.truncated) truncation.truncated = true;
-      if (legacy) options?.onUpdate?.({ kind: "replace", output: { text: content, truncation } }, context as never);
-      else if (options?.onOutput) {
+      if (options?.onOutput) {
         try {
           deliverOutput(
             [
@@ -368,7 +355,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
           return err(new ExecutionError("callback_error", `输出回调出错：${(e as Error)?.message ?? e}`));
         }
       }
-      return ok({ exitCode: Number(r.value.exitCode ?? 1), truncation, ...(r.value.spillPath ? { spillPath: String(r.value.spillPath) } : {}) });
+      return ok({ exitCode: Number(r.value.exitCode ?? 1), ...(r.value.spillPath ? { spillPath: String(r.value.spillPath) } : {}) });
     } catch (e) {
       const fe = e instanceof FileError ? e : undefined;
       const aborted = fe?.code === "aborted" || ctx.abortSignal?.aborted;
@@ -536,6 +523,73 @@ class PollingWatcher implements FileWatcher {
     await this.inflight?.catch(() => undefined);
     this.onClosed();
   }
+}
+
+/** captureExec 的结果：退出码 + 合并输出的尾部（truncated = 头部被丢掉过） */
+export type CapturedExec = { exitCode: number; output: string; truncated: boolean; spillPath?: string };
+
+/**
+ * 跑一条命令，拿 stdout + stderr 合并后的尾部（最多 maxLines 行、maxBytes 字节，按整行截）。项目预览、技能脚本这类
+ * Kumi 自己发起的命令用它；模型的 bash 由 pi-durable 的原生工具经 api.output 收输出。
+ */
+export async function captureExec(
+  env: Pick<ExecutionEnv, "exec">,
+  command: string | readonly string[],
+  o: { cwd?: string; env?: Record<string, string>; timeout?: number; maxBytes: number; maxLines: number },
+  context: Context,
+): Promise<Result<CapturedExec, ExecutionError>> {
+  let out = "";
+  let skipped = false;
+  const r = await env.exec(
+    command,
+    {
+      ...(o.cwd ? { cwd: o.cwd } : {}),
+      ...(o.env ? { env: o.env } : {}),
+      ...(o.timeout ? { timeout: o.timeout } : {}),
+      window: { maxBytes: o.maxBytes, maxLines: o.maxLines, minIntervalMs: 0, bytesPerSecond: Number.MAX_SAFE_INTEGER },
+      onOutput: (text, _ctx, info) => {
+        // skipped：之前的输出（含已收到的块）都在窗口外，块里是省略之后的全部
+        if (info.skipped) {
+          out = "";
+          skipped = true;
+        }
+        out += text;
+        if (out.length > o.maxBytes * 4) {
+          const t = tailOf(out, o.maxBytes, o.maxLines);
+          out = t.text;
+          skipped ||= t.truncated;
+        }
+      },
+    },
+    context,
+  );
+  if (!r.ok) return r;
+  const t = tailOf(out, o.maxBytes, o.maxLines);
+  return ok({ exitCode: r.value.exitCode, output: t.text, truncated: skipped || t.truncated, ...(r.value.spillPath ? { spillPath: r.value.spillPath } : {}) });
+}
+
+/** 文本的尾部：最多 maxLines 行（末尾换行不算新的一行）、maxBytes 字节；按字节截时从下一个整行开始 */
+export function tailOf(text: string, maxBytes: number, maxLines: number): { text: string; truncated: boolean } {
+  let cut = 0;
+  const body = text.endsWith("\n") ? text.slice(0, -1) : text;
+  let seen = 0;
+  for (let i = body.lastIndexOf("\n"); i !== -1; i = i > 0 ? body.lastIndexOf("\n", i - 1) : -1) {
+    if (++seen === maxLines) {
+      cut = i + 1;
+      break;
+    }
+  }
+  // cutForBytes 停在让尾部刚好超出的那个字符上；跳过它，尾部就不超过 maxBytes
+  let byBytes = cutForBytes(text, maxBytes);
+  if (byBytes > 0 || utf8Bytes(text) > maxBytes) {
+    const c = text.charCodeAt(byBytes);
+    byBytes += c >= 0xd800 && c <= 0xdbff ? 2 : 1;
+  }
+  if (byBytes > cut) {
+    const nl = text[byBytes - 1] === "\n" ? byBytes - 1 : text.indexOf("\n", byBytes);
+    cut = nl === -1 || nl + 1 >= text.length ? byBytes : nl + 1;
+  }
+  return { text: text.slice(cut), truncated: cut > 0 };
 }
 
 type OutputPiece = { stream: "stdout" | "stderr"; text: string; omitted?: Omitted };

@@ -13,9 +13,12 @@
 //     deferred-tools 的 activateDeferred、本体动作「打开后马上能用」不用改就能在 durable 下工作：
 //     setActiveTools = api.commit(configure(tx, conversationId, { tools }))，下一次请求生效，变化以位置 system 条目进记录，
 //     首条 system 在最前（1.1.0），前缀不变、提示缓存保住。
+//   - 原生工具（KumiTool.durable，沙箱 bash / read / write / edit）：直接用 pi-durable 的注册（outputLimits、api.output 流式输出、
+//     诊断都是原生的），只把 api.env 换成工具上下文给的沙箱；replay 仍按登记（read safe，其余 unsafe）。
 import { AsyncLocalStorage } from "node:async_hooks";
 import { configure, defineTool, type ToolExecutionApi, type ToolRegistration } from "@earendil-works/pi-durable";
 import type { Context } from "@earendil-works/chord";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { toolSpanContext } from "../telemetry.ts";
 
 type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -30,6 +33,8 @@ export type KumiToolLike<TToolContext> = {
    * 但重跑会按任务拥有的子会话与 requestId 找回同一个子运行（恢复批 V3），不会再委派一次。
    */
   durableReplay?: "safe" | "unsafe";
+  /** pi-durable 原生工具：用 registration，api.env 换成 env(toolContext)（{ error } 时返回 isError 结果） */
+  durable?: { registration: ToolRegistration<any, any>; env(toolContext: TToolContext): Promise<ExecutionEnv | { error: string }> };
   label?: string;
   description: string;
   parameters: unknown;
@@ -124,11 +129,13 @@ export function toDurableTool<TToolContext>(
   toolContext: TToolContext,
   options: DurableToolOptions<TToolContext> = {},
 ): ToolRegistration {
+  const replay = options.replay ?? tool.durableReplay ?? replayFor(options.marks ?? (toolContext as ReplayMarks), tool.name);
+  if (tool.durable) return nativeTool(tool.name, tool.durable, toolContext, replay, options);
   return defineTool({
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters as any,
-    replay: options.replay ?? tool.durableReplay ?? replayFor(options.marks ?? (toolContext as ReplayMarks), tool.name),
+    replay,
     ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
     ...(tool.prepareArguments ? { prepareArguments: tool.prepareArguments as (args: unknown) => any } : {}),
     async execute(args, api, context) {
@@ -163,4 +170,73 @@ export function toDurableTool<TToolContext>(
       };
     },
   });
+}
+
+/** api 的代理：只换 env，其余成员落到原 api（方法 bind 回原对象） */
+function withEnv(api: ToolExecutionApi<any>, env: ExecutionEnv): ToolExecutionApi<any> {
+  return new Proxy(api, {
+    get(target, prop) {
+      if (prop === "env") return env;
+      const v = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
+
+/** 原生工具的同名包装注册：先按这次调用的工具上下文取执行环境，再调原生 execute */
+function nativeTool<TToolContext>(
+  name: string,
+  native: NonNullable<KumiToolLike<TToolContext>["durable"]>,
+  toolContext: TToolContext,
+  replay: "safe" | "unsafe",
+  options: DurableToolOptions<TToolContext>,
+): ToolRegistration {
+  const reg = native.registration;
+  return {
+    ...reg,
+    name,
+    replay,
+    async execute(args, api, context) {
+      const tc = (options.contextFor ? await options.contextFor(String(api.conversationId), context) : undefined) ?? toolContext;
+      const env = await native.env(tc);
+      if ("error" in env) return { content: [{ type: "text", text: env.error }], isError: true };
+      return reg.execute(args, withEnv(api, env), toolSpanContext(context, tc, api.callId));
+    },
+  };
+}
+
+type Diagnostic = { severity: string; message: string; code?: string };
+
+/**
+ * 不经 Harness 直接跑一个原生工具（单测、非 durable 调用方）：api 只给 env / output / diagnostic / details，
+ * 结果形状与 Harness 落盘的一致——没给 content 时用收集到的输出，诊断渲染成末尾的 <harness> 段，抛错转成 isError。
+ */
+export async function executeNativeTool(
+  reg: ToolRegistration<any, any>,
+  args: unknown,
+  env: ExecutionEnv,
+  context: Context,
+): Promise<{ content: { type: "text"; text: string }[] | any[]; details: any; isError?: boolean }> {
+  let output = "";
+  let details: unknown;
+  const diagnostics: Diagnostic[] = [];
+  const decoder = new TextDecoder();
+  const api = {
+    env,
+    callId: "direct",
+    outputWindow: undefined,
+    output: (chunk: string | Uint8Array) => void (output += typeof chunk === "string" ? chunk : decoder.decode(chunk)),
+    diagnostic: (d: Diagnostic) => void diagnostics.push(d),
+    details: async (v: unknown) => void (details = v),
+  } as unknown as ToolExecutionApi<any>;
+  let result: { content?: unknown[]; details?: unknown; isError?: boolean; diagnostics?: readonly Diagnostic[] };
+  try {
+    result = await reg.execute(args as never, api, context);
+  } catch (e) {
+    result = { isError: true, diagnostics: [{ severity: "error", code: "tool_error", message: e instanceof Error ? e.message : String(e) }] };
+  }
+  const content: any[] = [...(result.content ?? (output ? [{ type: "text", text: output }] : []))];
+  const all = [...diagnostics, ...(result.diagnostics ?? [])];
+  if (all.length) content.push({ type: "text", text: `<harness>\n${all.map((d) => `[${d.severity}] ${d.message}`).join("\n")}\n</harness>` });
+  return { content, details: result.details ?? details, ...(result.isError ? { isError: true } : {}) };
 }

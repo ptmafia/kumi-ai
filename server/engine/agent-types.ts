@@ -9,6 +9,8 @@
 // chord 的 Context 与 BACKGROUND_CONTEXT 也从这里转出，业务代码不用分别记 chord 的两个入口。
 import type { Static, TSchema } from "typebox";
 import type { Context } from "@earendil-works/chord";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Api, ImageContent, JsonValue, Message, Model, TextContent, Usage } from "@earendil-works/pi-ai";
 
 export type { Context as ChordContext } from "@earendil-works/chord";
@@ -50,6 +52,11 @@ export type KumiTool<TContext = unknown, TParameters extends TSchema = TSchema, 
   executionMode?: "parallel" | "sequential";
   /** 覆盖按 idempotent / readOnly 登记得出的 replay（call_agent 用 "safe"） */
   durableReplay?: "safe" | "unsafe";
+  /**
+   * pi-durable 原生工具（沙箱 bash / read / write / edit）：toDurableTool 直接用 registration，只把 api.env 换成
+   * env(toolContext) 给的执行环境；给出 { error } 时返回 isError 结果。execute 仍是不经 Harness 的直接执行。
+   */
+  durable?: { registration: ToolRegistration<any, any>; env(toolContext: TContext): Promise<ExecutionEnv | { error: string }> };
   execute(
     toolCallId: string,
     params: Static<TParameters>,

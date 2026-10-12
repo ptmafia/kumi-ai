@@ -1,20 +1,23 @@
-// 沙箱工具接线（spec §4 Phase 9）：按会话打开平台执行服务的沙箱、把绑定的技能包同步进去、
-// 用 harness 的 loadSkills 从沙箱目录加载技能（filePath 是沙箱里的真实路径），并把 harness 内置的
-// bash / read / write / edit 包装成 Kumi 工具（审批策略见 sandboxNeedsApproval）。
+// 沙箱工具接线（spec §4 Phase 9）：按会话打开平台执行服务的沙箱、把绑定的技能包同步进去（技能表按同步进去的
+// 资源直接拼，filePath 是沙箱里的真实路径），并把 pi-durable 原生的 bash / read / write / edit
+// （@earendil-works/pi-durable/tools）登记成 Kumi 工具（审批策略见 sandboxNeedsApproval）。
+// durable 运行里 toDurableTool 直接用原生注册、只把 api.env 换成本会话的沙箱（server/engine/durable/tools.ts）。
 //
 // 执行服务只有一种：平台托管（sandbox/cloudflare-executor 桥接 Worker，地址与 token 在服务端 env，
 // server/engine/cloudflare-platform.ts）。所有工作空间继承，工作空间没有任何执行服务设置。
 //
 // 安全边界：Kumi 主进程只发 HTTP 请求给执行服务（safeFetch），模型给出的命令从不在宿主机上执行；
 // 沙箱 key 是 `workspaceId/sessionId`，租户之间、会话之间互不可见。沙箱里拿不到任何平台或租户凭据（docs/SANDBOX.md）。
-import { BACKGROUND_CONTEXT, type KumiTool, type AgentToolResult, type Skill } from "./agent-types.ts";
-import { createBashTool, createEditTool, createReadTool, createWriteTool, loadSkills, type ExecutionEnv } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT, type ChordContext, type KumiTool, type AgentToolResult, type Skill } from "./agent-types.ts";
+import { createBashTool, createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { executeNativeTool } from "./durable/tools";
 import { ApiError, fail, resource, type Context } from "../store";
 import { canStart } from "../billing/credits";
 import { sandboxMeter } from "../billing/sandbox-meter";
 import { skillFile } from "../skills";
-import { SANDBOX_SKILL_HINTS } from "./skills-resources";
-import { openSandboxEnv } from "./sandbox-env";
+import { SANDBOX_SKILL_HINTS, skillMetadata } from "./skills-resources";
+import { captureExec, openSandboxEnv } from "./sandbox-env";
 import { sessionApprovalMode } from "./approval-mode";
 import { platformCloudflareSandbox, type PlatformSandbox } from "./cloudflare-platform";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
@@ -64,7 +67,7 @@ export type SandboxEnv = ExecutionEnv & {
   cwd: string;
   close(): Promise<void>;
   /** 沙箱端口的预览地址（执行服务的 /env/expose）；不支持时 undefined */
-  exposePort?(port: number, context?: import("@earendil-works/pi-agent-core").Context): Promise<string | undefined>;
+  exposePort?(port: number, context?: ChordContext): Promise<string | undefined>;
 };
 
 /** 停机时（server/index.ts）：沙箱分钟记到当下（同一会话换到别的实例继续时由那边接着记，按自然分钟去重）。沙箱本身由执行服务按空闲回收。 */
@@ -101,8 +104,9 @@ export async function openSandboxFor(ctx: Context, sessionId: string, signal?: A
 export type SandboxSetup = { env: SandboxEnv; skills: Skill[]; skillsDir: string };
 
 /**
- * 打开这个会话的沙箱、同步技能包、loadSkills。任何一步失败都返回 { error }（运行照常进行，
- * 只是沙箱工具会以 isError 结果告诉模型沙箱不可用）。
+ * 打开这个会话的沙箱、同步技能包，按同步进去的技能拼技能表（filePath = 沙箱里的 SKILL.md）。任何一步失败都返回
+ * { error }（运行照常进行，只是沙箱工具会以 isError 结果告诉模型沙箱不可用）。SKILL.md 没写进去的技能不进技能表，
+ * 由 mergeSkillLists 退回资源里的虚拟位置。
  */
 export async function prepareSandbox(
   ctx: Context,
@@ -127,7 +131,9 @@ export async function prepareSandbox(
     return { error: `沙箱路径解析失败：${dirR.error.message}` };
   }
   const skillsDir = dirR.value;
+  const loaded: Skill[] = [];
   for (const s of skills) {
+    let skillMd = false;
     for (const f of s.data.files ?? []) {
       let bytes: Uint8Array;
       try {
@@ -139,15 +145,22 @@ export async function prepareSandbox(
       const target = `${skillsDir}/${s.name}/${f.path}`;
       const w = await env.writeFile(target, bytes, ctxChord);
       if (!w.ok) console.warn(`[sandbox] 同步技能文件 ${target} 失败：${w.error.message}`);
+      else if (f.path === "SKILL.md") skillMd = true;
     }
-  }
-  let loaded: Skill[] = [];
-  if (skills.length) {
-    const r = await loadSkills(env, skillsDir, ctxChord);
-    for (const d of r.diagnostics) console.warn(`[sandbox] loadSkills ${d.code} @ ${d.path}: ${d.message}`);
-    loaded = r.skills;
+    if (skillMd) loaded.push(sandboxSkill(s, skillsDir));
   }
   return { env, skills: loaded, skillsDir };
+}
+
+/** 同步进沙箱的技能：元数据与正文取资源（导入时已解析好），位置是沙箱里的 SKILL.md */
+function sandboxSkill(s: Resource<SkillConfig>, skillsDir: string): Skill {
+  const fm = s.data.frontmatter ?? {};
+  return {
+    ...skillMetadata(s),
+    content: s.data.body ?? "",
+    filePath: `${skillsDir}/${s.name}/SKILL.md`,
+    ...(fm["disable-model-invocation"] === true ? { disableModelInvocation: true } : {}),
+  };
 }
 
 /** 两份技能表按名字合并：沙箱里加载到的（真实 filePath）优先，其余沿用资源里的。 */
@@ -181,42 +194,55 @@ export async function sandboxNeedsApproval(tc: Pick<ToolContext, "ctx" | "agentI
   }
 }
 
+/** 沙箱没开起来时给模型的话（工具结果 isError） */
+function sandboxUnavailable(tc: Pick<ToolContext, "sandboxError">, name: string): string {
+  return tc.sandboxError ?? "沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + name + " 工具。";
+}
+
+/** 这次调用要用的沙箱：后台打开的沙箱先等它就绪（含附件同步）；没开起来返回给模型的错误文字 */
+async function sandboxFor(tc: ToolContext, name: string): Promise<ExecutionEnv | { error: string }> {
+  if (tc.sandboxReady) await tc.sandboxReady;
+  return tc.env ?? { error: sandboxUnavailable(tc, name) };
+}
+
 /**
- * harness 内置四件套 → Kumi 工具：toolContext.env 缺失（沙箱没开起来）时返回 isError 结果而不是抛错；
- * 内置实现自己抛出的错误（文件不存在等）也转成 isError 结果，让模型能读到原因并改正。
+ * pi-durable 原生四件套 → Kumi 工具：durable 运行里 toDurableTool 用原生注册（durable.registration），只把 api.env
+ * 换成 durable.env(tc) 给的沙箱；沙箱缺失时返回 isError 结果而不是抛错。execute 是不经 Harness 的直接执行
+ * （单测、非 durable 调用方），结果形状与 Harness 落盘的一致：输出 + <harness> 诊断，工具抛错转成 isError。
  */
 export function createSandboxTools(tc: ToolContext): SandboxTool[] {
-  const builtins = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()] as unknown as SandboxTool[];
-  return builtins.map((t) => {
-    tc.labels.set(t.name, SANDBOX_TOOL_LABELS[t.name] ?? t.name);
-    tc.approvalPolicy.set(t.name, () => sandboxNeedsApproval(tc, t.name));
-    (tc.idempotent ??= new Map()).set(t.name, t.name === "read");
-    const wrapped: SandboxTool = {
-      ...t,
-      async execute(toolCallId, params, onUpdate, toolContext, invocation, context) {
-        // 沙箱在后台打开：第一次用到时等它就绪（含附件同步）
-        if (toolContext.sandboxReady) await toolContext.sandboxReady;
-        if (!toolContext.env) return errorResult(toolContext.sandboxError ?? "沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + t.name + " 工具。");
-        try {
-          return await t.execute(toolCallId, params, onUpdate, toolContext, invocation, context);
-        } catch (e) {
-          return errorResult(e instanceof Error ? e.message : String(e));
-        }
+  const natives = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()];
+  return natives.map((native) => {
+    const name = native.name;
+    tc.labels.set(name, SANDBOX_TOOL_LABELS[name] ?? name);
+    tc.approvalPolicy.set(name, () => sandboxNeedsApproval(tc, name));
+    (tc.idempotent ??= new Map()).set(name, name === "read");
+    const tool: SandboxTool = {
+      name,
+      label: SANDBOX_TOOL_LABELS[name] ?? name,
+      description: native.description,
+      parameters: native.parameters,
+      ...(native.executionMode ? { executionMode: native.executionMode } : {}),
+      durable: { registration: native, env: (toolContext) => sandboxFor(toolContext as ToolContext, name) },
+      async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        const env = await sandboxFor(toolContext, name);
+        if ("error" in env) return errorResult(env.error);
+        return executeNativeTool(native, params, env, context);
       },
     };
-    return wrapped;
+    return tool;
   });
 }
 
 function errorResult(message: string): AgentToolResult<any> {
-  return { content: [{ type: "text", text: message }], details: undefined, isError: true } as AgentToolResult<any>;
+  return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
 /** run_skill_script 的沙箱实现：技能包写进沙箱一次性目录，按扩展名选解释器执行。返回给模型的是 JSON 文本。 */
 export async function runSkillScriptInEnv(
   env: SandboxEnv,
   o: { skill: string; files: { path: string; bytes: Uint8Array }[]; scriptPath: string; args: string[]; executionId: string; timeoutSeconds?: number },
-  context: import("@earendil-works/pi-agent-core").Context,
+  context: ChordContext,
 ): Promise<{ exitCode: number; output: string; truncated: boolean }> {
   const interpreter = interpreterFor(o.scriptPath);
   if (!interpreter) throw Object.assign(new Error(`不支持的脚本类型：${o.scriptPath}（支持 .py .js .mjs .ts .sh）`), { status: 400 });
@@ -229,27 +255,15 @@ export async function runSkillScriptInEnv(
   }
   const sq = (x: string) => `'${String(x).replaceAll("'", `'\\''`)}'`;
   const cmd = [...interpreter, o.scriptPath, ...o.args].map(sq).join(" ");
-  let text = "";
-  let truncated = false;
-  const r = await env.exec(
+  const r = await captureExec(
+    env,
     cmd,
-    {
-      cwd: dir,
-      env: { SKILL_NAME: o.skill },
-      // 没给就用沙箱 exec 统一的默认超时（env.exec 内部换算并夹到上限）
-      ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}),
-      capture: { limits: { maxBytes: 120_000, maxLines: 4000, retain: "tail" } },
-      onUpdate: (u) => {
-        if (u.kind === "replace") {
-          text = u.output.text;
-          truncated = u.output.truncation.truncated;
-        }
-      },
-    },
+    // 没给就用沙箱 exec 统一的默认超时（env.exec 内部换算并夹到上限）
+    { cwd: dir, env: { SKILL_NAME: o.skill }, ...(o.timeoutSeconds ? { timeout: o.timeoutSeconds } : {}), maxBytes: 120_000, maxLines: 4000 },
     context,
   );
   if (!r.ok) throw new Error(`脚本执行失败：${r.error.message}`);
-  return { exitCode: r.value.exitCode, output: text, truncated };
+  return { exitCode: r.value.exitCode, output: r.value.output, truncated: r.value.truncated };
 }
 
 function interpreterFor(path: string): string[] | undefined {

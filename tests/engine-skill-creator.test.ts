@@ -17,8 +17,9 @@ const { parseSkill } = await import("../server/skills");
 const { BUILTIN_SKILLS, ensureBuiltinSkill, SKILL_CREATOR_NAME } = await import("../server/engine/builtin-skills");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
+const { captureExec } = await import("../server/engine/sandbox-env");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
@@ -144,10 +145,9 @@ test("沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(sou
     tc.sandboxSkills = setup.skills;
     const env = setup.env;
     const sh = async (cmd: string) => {
-      let out = "";
-      const r = await env.exec(cmd, { capture: { limits: { maxBytes: 20000, maxLines: 500 } }, onUpdate: (u: any) => { if (u.kind === "replace") out = u.output.text; } }, cc);
+      const r = await captureExec(env, cmd, { maxBytes: 20000, maxLines: 500 }, cc);
       assert.ok(r.ok, JSON.stringify(r));
-      return { code: r.value.exitCode, out };
+      return { code: r.value.exitCode, out: r.value.output };
     };
     const init = await sh("python3 /workspace/skills/skill-creator/scripts/init_skill.py csv-tool --path /workspace/work");
     assert.equal(init.code, 0, init.out);

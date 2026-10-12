@@ -1,6 +1,6 @@
 /**
  * SandboxExecutionEnv（server/engine/sandbox-env.ts，spec Phase 9）：用 /env/* 协议实现 pi 1.1 的 ExecutionEnv
- * （旧 harness 的 capture / onUpdate 形状仍可用）。后端是本地执行器（进程内起、真实 HTTP、经 safeFetch）。
+ * （Kumi 自己跑命令拿输出尾部用 captureExec）。后端是本地执行器（进程内起、真实 HTTP、经 safeFetch）。
  * 上游一致性套件见 tests/engine-sandbox-env-conformance.test.ts；这里测 Kumi 自己的约定（越界、超时、输出上限）。
  */
 import test from "node:test";
@@ -15,11 +15,13 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { createLocalExecutor } = await import("../sandbox/local-executor/server.mjs");
-const { openSandboxEnv, SandboxExecutionEnv } = await import("../server/engine/sandbox-env");
-const { BACKGROUND_CONTEXT, loadSkills, applyShellOutputUpdate, withAbortSignal } = await import("@earendil-works/pi-agent-core");
+const { openSandboxEnv, SandboxExecutionEnv, captureExec, tailOf } = await import("../server/engine/sandbox-env");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
+const { withAbortSignal } = await import("@earendil-works/chord/context");
+const { createBashTool, createReadTool, createWriteTool, createEditTool } = await import("@earendil-works/pi-durable/tools");
+const { executeNativeTool } = await import("../server/engine/durable/tools");
 // 错误类型取 pi 1.1 的（SandboxExecutionEnv 实现的是 @earendil-works/pi-durable/env 的 ExecutionEnv）
 const { FileError, ExecutionError } = await import("@earendil-works/pi-durable/env");
-type ShellOutputView = import("@earendil-works/pi-agent-core").ShellOutputView;
 
 const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-env-root-"));
 const server: Server = createLocalExecutor({ rootDir, authToken: "secret" });
@@ -101,34 +103,26 @@ test("错误映射：不存在 → FileError not_found；越界 → permission_d
   assert.match(closed.error.message, /404|不存在|已关闭/);
 });
 
-test("exec：合并 stdout/stderr 经 onUpdate 交付，返回 exitCode 与 truncation；超时 → ExecutionError timeout；已中止 → aborted", async () => {
+test("exec / captureExec：合并 stdout/stderr 的尾部与 exitCode；超时 → ExecutionError timeout；已中止 → aborted", async () => {
   const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessC" });
-  let view: ShellOutputView | undefined;
-  const r = await env.exec(
-    "echo out; echo err 1>&2; exit 2",
-    { capture: { limits: { maxBytes: 50_000, maxLines: 2000, retain: "tail" } }, onUpdate: (u) => void (view = applyShellOutputUpdate(view, u)) },
-    ctx,
-  );
+  const r = await captureExec(env, "echo out; echo err 1>&2; exit 2", { maxBytes: 50_000, maxLines: 2000 }, ctx);
   assert.ok(r.ok);
   assert.equal(r.value.exitCode, 2);
-  assert.equal(r.value.truncation.truncated, false);
-  assert.match(view!.text, /out/);
-  assert.match(view!.text, /err/);
+  assert.equal(r.value.truncated, false);
+  assert.match(r.value.output, /out/);
+  assert.match(r.value.output, /err/);
 
-  // 尾部截断：只留最后几行，truncation 标记为 lines
-  let v2: ShellOutputView | undefined;
-  const big = await env.exec("seq 1 500", { capture: { limits: { maxBytes: 50_000, maxLines: 5, retain: "tail" } }, onUpdate: (u) => void (v2 = applyShellOutputUpdate(v2, u)) }, ctx);
+  // 尾部截断：只留最后几行
+  const big = await captureExec(env, "seq 1 500", { maxBytes: 50_000, maxLines: 5 }, ctx);
   assert.ok(big.ok);
-  assert.equal(big.value.truncation.truncated, true);
-  assert.equal(big.value.truncation.truncatedBy, "lines");
-  assert.match(v2!.text.trim(), /500$/);
+  assert.equal(big.value.truncated, true);
+  assert.equal(big.value.output, "496\n497\n498\n499\n500\n");
 
   // cwd 与 env 透传
   await env.createDir("sub", undefined, ctx);
-  let v3: ShellOutputView | undefined;
-  const cwd = await env.exec("basename \"$PWD\"; echo $FOO", { cwd: "sub", env: { FOO: "bar" }, capture: { limits: { maxBytes: 1000, maxLines: 10 } }, onUpdate: (u) => void (v3 = applyShellOutputUpdate(v3, u)) }, ctx);
+  const cwd = await captureExec(env, "basename \"$PWD\"; echo $FOO", { cwd: "sub", env: { FOO: "bar" }, maxBytes: 1000, maxLines: 10 }, ctx);
   assert.ok(cwd.ok);
-  assert.equal(v3!.text.trim(), "sub\nbar");
+  assert.equal(cwd.value.output.trim(), "sub\nbar");
 
   const t = await env.exec("sleep 5", { timeout: 0.3 }, ctx);
   assert.ok(!t.ok);
@@ -153,25 +147,36 @@ test("服务不可达 / 鉴权失败：openSandboxEnv 抛错（带 status），�
   await dead.close(); // 不抛
 });
 
-test("loadSkills 能从沙箱目录加载技能（filePath 是沙箱里的真实路径）", async () => {
+test("pi-durable 原生 bash / read / write / edit 跑在沙箱 env 上（不经 Harness 的直接执行）：输出、诊断、非零退出转 isError", async () => {
   const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessE" });
-  await env.writeFile("skills/hello/SKILL.md", "---\nname: hello\ndescription: 打招呼\n---\n\n说你好。\n", ctx);
-  await env.writeFile("skills/hello/scripts/run.sh", "echo hi\n", ctx);
-  const joined = await env.joinPath([env.cwd, "skills"], ctx);
-  assert.ok(joined.ok);
-  const { skills, diagnostics } = await loadSkills(env, joined.value, ctx);
-  assert.deepEqual(diagnostics, []);
-  assert.equal(skills.length, 1);
-  assert.equal(skills[0].name, "hello");
-  assert.equal(skills[0].description, "打招呼");
-  assert.ok(skills[0].filePath.endsWith("skills/hello/SKILL.md"));
-  assert.match(skills[0].content, /说你好/);
+  const w = await executeNativeTool(createWriteTool(), { path: "notes/a.txt", content: "第一行\n第二行\n" }, env, ctx);
+  assert.ok(!w.isError, JSON.stringify(w));
+  const e = await executeNativeTool(createEditTool(), { path: "notes/a.txt", edits: [{ oldText: "第二行", newText: "改过的第二行" }] }, env, ctx);
+  assert.ok(!e.isError, JSON.stringify(e));
+  const r = await executeNativeTool(createReadTool(), { path: "notes/a.txt" }, env, ctx);
+  assert.match(JSON.stringify(r.content), /改过的第二行/);
+  const b = await executeNativeTool(createBashTool(), { command: "cat notes/a.txt; pwd" }, env, ctx);
+  const text = b.content.map((c: any) => c.text ?? "").join("");
+  assert.ok(!b.isError, text);
+  assert.match(text, /第一行\n改过的第二行/);
+  const fail = await executeNativeTool(createBashTool(), { command: "echo partial; exit 4" }, env, ctx);
+  assert.equal(fail.isError, true);
+  assert.match(fail.content.map((c: any) => c.text ?? "").join(""), /partial[\s\S]*code 4/);
+  const missing = await executeNativeTool(createReadTool(), { path: "notes/nope.txt" }, env, ctx);
+  assert.equal(missing.isError, true);
   await env.close();
+});
+
+test("tailOf：按行与字节取尾部，按字节截时从整行开始", () => {
+  assert.deepEqual(tailOf("a\nb\nc\n", 100, 2), { text: "b\nc\n", truncated: true });
+  assert.deepEqual(tailOf("a\nb\nc", 100, 5), { text: "a\nb\nc", truncated: false });
+  assert.deepEqual(tailOf("aaaa\nbb\ncc\n", 6, 100), { text: "bb\ncc\n", truncated: true });
+  assert.equal(tailOf("x".repeat(20), 5, 10).text, "xxxxx");
 });
 
 test("终审 I2：执行服务返回体超过上限时返回 FileError（不抛、不吃光内存）", async () => {
   const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessBig" });
-  const made = await env.exec("head -c 5000000 /dev/zero | tr '\\0' a > big.txt", { capture: { limits: { maxBytes: 1000, maxLines: 10 } } }, ctx);
+  const made = await env.exec("head -c 5000000 /dev/zero | tr '\\0' a > big.txt", undefined, ctx);
   assert.ok(made.ok && made.value.exitCode === 0, JSON.stringify(made));
   const r = await env.readTextFile("big.txt", ctx);
   assert.ok(!r.ok, "5MB 的响应应被拒绝");
@@ -305,4 +310,45 @@ test("deliverOutput：没有窗口时按流交付；窗口跨两个流时块的 
   got.length = 0;
   deliverOutput([{ stream: "stdout", text: "x\n" }], window, emit);
   assert.deepEqual(got, [["stdout", "x\n", undefined]]);
+});
+
+test("toDurableTool 包原生工具：同名注册保留原生 outputLimits，replay 按登记；api.env 换成工具上下文给的沙箱，输出走 api.output；沙箱缺失返回 isError", async () => {
+  const { toDurableTool } = await import("../server/engine/durable/tools");
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessNative" });
+  const bash = createBashTool();
+  type Tc = { env?: typeof env; idempotent: Map<string, boolean> };
+  const kumiTool = {
+    name: "bash",
+    description: bash.description,
+    parameters: bash.parameters,
+    durable: { registration: bash, env: async (tc: Tc) => tc.env ?? { error: "沙箱不可用" } },
+    execute: async () => ({ content: [] }),
+  };
+  const withEnv: Tc = { env, idempotent: new Map([["bash", false]]) };
+  const reg = toDurableTool(kumiTool, withEnv);
+  assert.equal(reg.name, "bash");
+  assert.equal(reg.replay, "unsafe");
+  assert.deepEqual(reg.outputLimits, bash.outputLimits);
+  assert.equal(toDurableTool({ ...kumiTool, name: "bash" }, { env, idempotent: new Map([["bash", true]]) }).replay, "safe");
+
+  let out = "";
+  const api = {
+    env: undefined,
+    conversationId: "c1",
+    callId: "call1",
+    outputWindow: undefined,
+    output(chunk: string) {
+      out += chunk;
+    },
+    diagnostic() {},
+  } as any;
+  const r = await reg.execute({ command: "echo native-ok; pwd" } as any, api, ctx);
+  assert.ok(!r.isError, JSON.stringify(r));
+  assert.match(out, /native-ok/);
+  assert.ok(out.includes(env.cwd), out);
+
+  const none = await toDurableTool(kumiTool, { idempotent: new Map() } as Tc).execute({ command: "echo hi" } as any, api, ctx);
+  assert.equal(none.isError, true);
+  assert.match(JSON.stringify(none.content), /沙箱不可用/);
+  await env.close();
 });

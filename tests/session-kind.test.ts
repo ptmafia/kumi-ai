@@ -40,8 +40,7 @@ async function indexNames(table: string): Promise<string[]> {
   const ds = getDataSource();
   const d = ds.options.type;
   if (d === "better-sqlite3") return ((await ds.query(`PRAGMA index_list(${table})`)) as any[]).map((r) => r.name);
-  if (d === "postgres") return ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, [table])) as any[]).map((r) => r.indexname);
-  return ((await ds.query(`SHOW INDEX FROM \`${table}\``)) as any[]).map((r) => r.Key_name);
+  return ((await ds.query(`SELECT indexname FROM pg_indexes WHERE tablename = $1`, [table])) as any[]).map((r) => r.indexname);
 }
 
 test("迁移：存量会话按名称前缀与 appRef 回填类型，发起人取会话资产的所有者；只动没回填过的行，可重复执行", async () => {

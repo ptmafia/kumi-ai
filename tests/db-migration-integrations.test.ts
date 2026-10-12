@@ -18,7 +18,7 @@ await seedWorkspace({ workspaceId, userId: "u_im", name: "Int Mig" });
 test("asset_integrations 与其他配置明细同形：config 大文本 + 可空的密钥列", async () => {
   await insertRow("asset_integrations", { id: "integrationd_1", config: JSON.stringify({ slug: "x", pad: "y".repeat(70_000) }), secret: null });
   const r = await findRow("asset_integrations", { id: "integrationd_1" });
-  assert.equal(JSON.parse(r.config).pad.length, 70_000, "config 能存超过 64KB（mysql 是 LONGTEXT）");
+  assert.equal(JSON.parse(r.config).pad.length, 70_000, "config 能存超过 64KB");
   assert.equal(r.secret, null);
 });
 
@@ -48,7 +48,7 @@ test("迁移幂等：对已迁移的库再执行一次 up 不报错，数据不�
   assert.equal(await countRows("integration_credentials", { integrationId: "integration_1" }), 2);
 });
 
-test("凭据列存得下上限内最大的信封（mysql 是 MEDIUMTEXT，TEXT 只有 64 KB）：全空间密钥列与每个人凭据都能写能读", async () => {
+test("凭据列存得下上限内最大的信封：全空间密钥列与每个人凭据都能写能读", async () => {
   const { encrypt, decrypt } = await import("../server/store");
   const { credentialEnvelopeSchema } = await import("../server/integrations/schema.ts");
   // 每个字段都到上限，且全是三字节字符：加密后远超 64 KB

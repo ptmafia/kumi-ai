@@ -49,7 +49,7 @@ const oneLine = (s: string, max: number) => {
   const chars = Array.from(String(s ?? "").replace(/\s+/g, " ").trim());
   return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
 };
-/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，三种数据库写法一致） */
+/** 搜索词转 LIKE 模式：转义 ! % _（转义符用 !，两种数据库写法一致） */
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
 export const KIND_NAME: Record<WorkspaceKind, string> = { page: "页面", file: "文件", message: "消息", table: "数据表", app: "应用", ontology: "本体", conversation: "对话", folder: "目录" };

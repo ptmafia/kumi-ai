@@ -56,7 +56,7 @@ function base(ctx: Context, f: SessionListFilter): SelectQueryBuilder<SessionRow
     .andWhere("a.deletedAt IS NULL")
     .andWhere("a.kind = 'conversation'");
   if (f.kinds.length < SESSION_KINDS.length) qb.andWhere("s.kind IN (:...kinds)", { kinds: f.kinds.length ? [...f.kinds] : ["-"] });
-  // 布尔字面量三种数据库都认（better-sqlite3 不能绑定布尔参数，pg 的布尔列不能和整数比较）
+  // 布尔字面量两种数据库都认（better-sqlite3 不能绑定布尔参数，pg 的布尔列不能和整数比较）
   if (f.archived !== null) qb.andWhere(`s.archived = ${f.archived ? "TRUE" : "FALSE"}`);
   if (f.agentId) qb.andWhere("s.agentId = :agentId", { agentId: f.agentId });
   if (f.ids) qb.andWhere("s.id IN (:...ids)", { ids: f.ids.length ? f.ids : ["-"] });

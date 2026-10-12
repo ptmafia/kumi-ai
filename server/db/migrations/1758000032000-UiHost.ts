@@ -6,28 +6,24 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *                       一个会话最多保留 4 个视图；运行中经 transform_context 附在下一次模型请求末尾，下一次运行开始时写成隐藏消息并清空。
  *   mcp_ui_resources    外部 MCP 界面的 HTML：按工作空间 × sha256 存（同一 URI 内容变了就是新 sha，审计能查到当时展示的是哪一版），
  *                       meta 是资源元数据里的 csp / domain / prefersBorder。
- * 三方言写法与 1758000028000-SessionReferences.ts 一致，幂等。
+ * 两种方言写法与 1758000028000-SessionReferences.ts 一致，幂等。
  */
 export class UiHost1758000032000 implements MigrationInterface {
   name = "UiHost1758000032000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+    const VC = (_n: number) => "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const BIG = "TEXT";
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const exists = async (t: string) =>
       d === "better-sqlite3" ? (await q.query(`SELECT name FROM sqlite_master WHERE type='table' AND name='${t}'`)).length > 0 : await q.hasTable(t);
     const index = async (name: string, table: string, cols: string[]) => {
       const on = `${Q(table)}(${cols.map(Q).join(", ")})`;
-      try {
-        await q.query(d === "mysql" ? `CREATE INDEX ${name} ON ${on}` : `CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
-      } catch (e: any) {
-        if (!/1061|Duplicate key name/i.test(String(e?.message))) throw e;
-      }
+      await q.query(`CREATE INDEX IF NOT EXISTS ${name} ON ${on}`);
     };
     if (!(await exists("session_ui_context")))
       await q.query(
@@ -62,7 +58,7 @@ export class UiHost1758000032000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}mcp_ui_resources${QUOTE}`);
     await q.query(`DROP TABLE ${QUOTE}session_ui_context${QUOTE}`);
   }

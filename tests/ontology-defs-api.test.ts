@@ -1,6 +1,6 @@
 /**
  * 本体定义接口（计划 M1-4，设计 §1.1 / §6.1 / §6.4）：公共本体自动建且唯一、场景建 / 改名 / 转移 / 删除进回收站、
- * 成员只读、草稿乐观锁 409、导入导出往返、通用 /resources 接口拒绝本体。三库都跑（TEST_DB=pg|mysql）。
+ * 成员只读、草稿乐观锁 409、导入导出往返、通用 /resources 接口拒绝本体。三库都跑（TEST_DB=pg）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

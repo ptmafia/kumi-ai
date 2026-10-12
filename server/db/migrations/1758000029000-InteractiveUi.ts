@@ -7,16 +7,16 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   actions.editedArgs  修改后执行的参数（原参数仍在 args），可空；
  *   actions.answer      问题的回答，可空；
  *   asset_messages.card 存成资产的卡片（ResolvedCard + 核对结果的 JSON），可空——普通消息没有。
- * 新状态值 awaiting_input / answered / skipped 不改结构（status 是字符串列）。三方言写法，加列前先查存在，可重复执行。
+ * 新状态值 awaiting_input / answered / skipped 不改结构（status 是字符串列）。两种方言写法，加列前先查存在，可重复执行。
  */
 export class InteractiveUi1758000029000 implements MigrationInterface {
   name = "InteractiveUi1758000029000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
+    const BIG = "TEXT";
     const hasColumn = async (t: string, c: string) =>
       d === "better-sqlite3" ? ((await q.query(`PRAGMA table_info("${t}")`)) as { name: string }[]).some((x) => x.name === c) : await q.hasColumn(t, c);
     const add = async (t: string, c: string, def: string) => {
@@ -30,7 +30,7 @@ export class InteractiveUi1758000029000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     for (const c of ["answer", "editedArgs", "preview", "kind"]) await q.query(`ALTER TABLE ${QUOTE}actions${QUOTE} DROP COLUMN ${QUOTE}${c}${QUOTE}`);
     await q.query(`ALTER TABLE ${QUOTE}asset_messages${QUOTE} DROP COLUMN ${QUOTE}card${QUOTE}`);
   }

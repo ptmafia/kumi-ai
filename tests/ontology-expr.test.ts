@@ -204,7 +204,7 @@ class FakeSql implements SqlBuilder {
     return this.d === "postgres" ? `$${this.params.length}` : "?";
   }
   q(n: string) {
-    return this.d === "mysql" ? `\`${n}\`` : `"${n}"`;
+    return `"${n}"`;
   }
 }
 
@@ -230,7 +230,7 @@ function compile(d: Dialect, src: string) {
   return { sql: compileExprSql(parseExpr(src), s, target), params: s.params };
 }
 
-test("SQL 快照：日期验证规则（三种数据库）", () => {
+test("SQL 快照：日期验证规则（两种数据库）", () => {
   const src = "end_date == null || end_date >= start_date";
   assert.deepEqual(compile("sqlite", src), {
     sql: `((json_extract(o."value", '$."end_date"') IS NULL) OR COALESCE(json_extract(o."value", '$."end_date"') >= json_extract(o."value", '$."start_date"'), FALSE))`,
@@ -238,10 +238,6 @@ test("SQL 快照：日期验证规则（三种数据库）", () => {
   });
   assert.deepEqual(compile("postgres", src), {
     sql: `((((o."value"::jsonb ->> 'end_date') COLLATE "C") IS NULL) OR COALESCE(((o."value"::jsonb ->> 'end_date') COLLATE "C") >= ((o."value"::jsonb ->> 'start_date') COLLATE "C"), FALSE))`,
-    params: [],
-  });
-  assert.deepEqual(compile("mysql", src), {
-    sql: "(((JSON_UNQUOTE(NULLIF(JSON_EXTRACT(o.`value`, '$.\"end_date\"'), CAST('null' AS JSON))) COLLATE utf8mb4_bin) IS NULL) OR COALESCE((JSON_UNQUOTE(NULLIF(JSON_EXTRACT(o.`value`, '$.\"end_date\"'), CAST('null' AS JSON))) COLLATE utf8mb4_bin) >= (JSON_UNQUOTE(NULLIF(JSON_EXTRACT(o.`value`, '$.\"start_date\"'), CAST('null' AS JSON))) COLLATE utf8mb4_bin), FALSE))",
     params: [],
   });
 });
@@ -259,15 +255,6 @@ test("SQL 快照：过滤、槽位、参数顺序", () => {
     pg.sql,
     `((((NOT (((o."value"::jsonb ->> 'status') COLLATE "C") IS NOT DISTINCT FROM CAST($1 AS TEXT))) AND ((CASE (o."value"::jsonb ->> 'test') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END) IS NOT DISTINCT FROM 0)) AND COALESCE((o."n1" * 1.0 / NULLIF(((o."value"::jsonb ->> 'spend')::double precision), 0)) > 0.5, FALSE)) AND COALESCE(o."t1" IN (CAST($2 AS TEXT), CAST($3 AS TEXT)), FALSE))`,
   );
-  const my = compile("mysql", src);
-  assert.equal(
-    my.sql,
-    "((((NOT ((JSON_UNQUOTE(NULLIF(JSON_EXTRACT(o.`value`, '$.\"status\"'), CAST('null' AS JSON))) COLLATE utf8mb4_bin) <=> ?)) AND ((CASE JSON_VALUE(o.`value`, '$.\"test\"') WHEN 'true' THEN 1 WHEN 'false' THEN 0 END) <=> 0)) AND COALESCE((o.`n1` * 1.0 / NULLIF(JSON_VALUE(o.`value`, '$.\"spend\"' RETURNING DOUBLE), 0)) > 0.5, FALSE)) AND COALESCE(o.`t1` IN (?, ?), FALSE))",
-  );
-  // mysql 的 LOCATE 把第二个参数放前面：参数按 SQL 里出现的顺序登记
-  const loc = compile("mysql", "contains(name, 'x') && status == 'y'");
-  assert.equal(loc.sql, "(COALESCE(LOCATE(?, o.`t1`) > 0, FALSE) AND ((JSON_UNQUOTE(NULLIF(JSON_EXTRACT(o.`value`, '$.\"status\"'), CAST('null' AS JSON))) COLLATE utf8mb4_bin) <=> ?))");
-  assert.deepEqual(loc.params, ["x", "y"]);
 });
 
 test("SQL 快照：一跳聚合编成相关子查询", () => {

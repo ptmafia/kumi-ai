@@ -72,7 +72,7 @@ const textResult = (value: any) => ({
   ],
   details: {},
 });
-// pg/mysql 连接池下，fire-and-forget 的并发 INSERT 提交顺序不等于 id 顺序，
+// pg 连接池下，fire-and-forget 的并发 INSERT 提交顺序不等于 id 顺序，
 // api.ts 的 `id > ?` 游标会永久跳过晚提交的小 id。同一 runId 的事件排成一条
 // 链串行写入，保证提交顺序与 id 顺序一致。跨 runId 仍并行。
 // 同步签名不变：多数调用方在同步的事件订阅回调里，没法 await。
@@ -90,7 +90,7 @@ export function enqueueRunWrite(
   const prev = emitChains.get(runId) ?? Promise.resolve();
   // then 回调继承的是"登记那一刻"的 AsyncLocalStorage 上下文。在 outsideTx 里登记，
   // 写入就不会经 repo() 并进调用方恰好所在的 tx()——否则事务回滚时事件跟着消失，
-  // pg/mysql 下事务提交后还可能落到已释放的 queryRunner 上（Ruling AA / Minor 3）。
+  // pg 下事务提交后还可能落到已释放的 queryRunner 上（Ruling AA / Minor 3）。
   const next = outsideTx(() => prev.then(write).then(
     () => undefined,
     (e) => {

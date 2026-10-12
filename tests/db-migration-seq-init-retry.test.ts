@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { testDialect } from "./helpers/db.ts";
 
 // sqlite 专属：本文件直接造旧版 sqlite 库文件、验证 sqlite 存量库的迁移/备份行为，
-// pg/mysql 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg / test:mysql）。
+// pg 没有对应的存量形态，非 sqlite 方言下整文件跳过（test:pg）。
 const sqliteOnly = { skip: testDialect() !== "sqlite" && "sqlite 专属" };
 
 // review round 1, finding 2：initDb() 失败后不能污染进程。修复前，`initializing`

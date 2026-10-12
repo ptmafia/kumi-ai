@@ -254,7 +254,7 @@ export function tokensFrom(j: any, previous: { refreshToken?: string; scope?: st
 }
 
 /**
- * 刷新 access token，跨实例串行（withCredentialLock：pg / mysql 锁住凭据所在的行，sqlite 进程内排队）：
+ * 刷新 access token，跨实例串行（withCredentialLock：pg 锁住凭据所在的行，sqlite 进程内排队）：
  * 锁内重新读信封——别处（别的实例）已经刷新过、新 token 又没快过期，直接用它；否则才去令牌端点刷新，并在同一个锁里写回。
  * 不做进程内合并（refreshAccessToken 在它外面合并同一进程的并发调用）；测试直接调用它来模拟两个实例。
  * 返回新的 access token；刷新被拒标记需要重新授权并 409，平台临时出错 502（不算授权失效）。

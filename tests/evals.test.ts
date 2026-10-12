@@ -387,10 +387,10 @@ test("续跑：心跳过期的「处理中」放回队列重新处理；多次�
   assert.match(gave.body.results[0].error, /多次中断/);
 });
 
-test("数据库并发冲突（mysql 死锁 / pg 序列化失败）：这一行放回队列重新处理，不记成出错、不算一次尝试", async () => {
+test("数据库并发冲突（pg 序列化失败 / 死锁）：这一行放回队列重新处理，不记成出错、不算一次尝试", async () => {
   let thrown = 0;
   evals._setCompleterForTests(async () => {
-    if (thrown++ === 0) throw Object.assign(new Error("Deadlock found when trying to get lock; try restarting transaction"), { code: "ER_LOCK_DEADLOCK", errno: 1213 });
+    if (thrown++ === 0) throw Object.assign(new Error("could not serialize access due to concurrent update"), { code: "40001" });
     return async (p, s) => fakeCompleter(p, s);
   });
   try {

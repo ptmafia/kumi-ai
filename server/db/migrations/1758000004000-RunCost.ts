@@ -5,16 +5,16 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * （spec §4 Phase 6）。pi-ai 已经按 model.cost（每百万 token）算好每条 usage 行的
  * cost.total，Kumi 只做累加。子运行的成本记在子 run 行，不重复计入父运行。
  *
- * 三方言：sqlite REAL / postgres DOUBLE PRECISION / mysql DOUBLE，默认 0。幂等。
+ * sqlite REAL / postgres DOUBLE PRECISION，默认 0。幂等。
  */
 export class RunCost1758000004000 implements MigrationInterface {
   name = "RunCost1758000004000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const TYPE = d === "postgres" ? "DOUBLE PRECISION" : d === "mysql" ? "DOUBLE" : "REAL";
+    const TYPE = d === "postgres" ? "DOUBLE PRECISION" : "REAL";
     const has =
       d === "better-sqlite3"
         ? ((await q.query(`PRAGMA table_info(runs)`)) as any[]).some((c) => c.name === "cost")
@@ -24,7 +24,7 @@ export class RunCost1758000004000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`ALTER TABLE ${QUOTE}runs${QUOTE} DROP COLUMN ${QUOTE}cost${QUOTE}`);
   }
 }

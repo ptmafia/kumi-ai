@@ -16,7 +16,7 @@ export class AppCreatorSwitch1758000037000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const P = (i: number) => (d === "postgres" ? `$${i}` : "?");
     const publishOn = new Set<string>();

@@ -14,12 +14,12 @@ import { t } from "@/lib/i18n";
 import { SettingsHeader } from "./SettingsHeader";
 
 /** 服务端在 settings 里带的存储信息（server/api.ts workspaceData）；旧服务端没有时按默认值说 */
-type Storage = { database: "sqlite" | "postgres" | "mysql"; retentionDays: number };
+type Storage = { database: "sqlite" | "postgres"; retentionDays: number };
 const storageOf = (settings: Bootstrap["settings"]): Storage => {
   const s = (settings as { storage?: Partial<Storage> } | undefined)?.storage ?? {};
   return { database: s.database ?? "sqlite", retentionDays: Number(s.retentionDays) || 90 };
 };
-const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", postgres: "PostgreSQL", mysql: "MySQL" };
+const DATABASE_LABEL: Record<Storage["database"], string> = { sqlite: "SQLite", postgres: "PostgreSQL" };
 
 /**
  * 数据处理说明（日文评审第 34 条；走查 K-48 改成面向客户的写法）：存在哪、哪些加密、保留多久、模型服务商收到什么。

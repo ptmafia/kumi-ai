@@ -11,9 +11,9 @@ export class AppToolGuards1758000012000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
-    const BOOL = d === "postgres" ? "BOOLEAN NOT NULL DEFAULT FALSE" : d === "mysql" ? "TINYINT(1) NOT NULL DEFAULT 0" : "INTEGER NOT NULL DEFAULT 0";
+    const BOOL = d === "postgres" ? "BOOLEAN NOT NULL DEFAULT FALSE" : "INTEGER NOT NULL DEFAULT 0";
     const has = async (table: string, col: string) =>
       d === "better-sqlite3" ? ((await q.query(`PRAGMA table_info(${table})`)) as any[]).some((c) => c.name === col) : await q.hasColumn(table, col);
     if (!(await has("app_installs", "toolsDigest"))) await q.query(`ALTER TABLE ${Q("app_installs")} ADD COLUMN ${Q("toolsDigest")} TEXT`);
@@ -21,7 +21,7 @@ export class AppToolGuards1758000012000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`ALTER TABLE ${QUOTE}app_tokens${QUOTE} DROP COLUMN ${QUOTE}readOnly${QUOTE}`);
     await q.query(`ALTER TABLE ${QUOTE}app_installs${QUOTE} DROP COLUMN ${QUOTE}toolsDigest${QUOTE}`);
   }

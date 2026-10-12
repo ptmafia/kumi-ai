@@ -3,7 +3,7 @@
  *   - 数据库侧过滤与内存权限规则逐条等价（随机目录树、随机可见性与授权、各种身份与范围）；
  *   - 闭包表在随机移动后与 parentId 一致；
  *   - 游标分页不重不漏、目录在前；
- *   - 规模：一个空间 2 万个资产时，资产库一页在预算内（pg / mysql 下用较小的规模）。
+ *   - 规模：一个空间 2 万个资产时，资产库一页在预算内（pg 下用较小的规模）。
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

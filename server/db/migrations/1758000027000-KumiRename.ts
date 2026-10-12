@@ -10,7 +10,7 @@ export class KumiRename1758000027000 implements MigrationInterface {
   name = "KumiRename1758000027000";
 
   public async up(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     await q.query(`DELETE FROM ${Q("system_meta")} WHERE ${Q("key")} = 'encryption_key_fingerprint'`);
   }

@@ -7,9 +7,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * before_tool 钩子据此对"同一会话、同一工具、同样参数"的重调强制人工审批。
  *
  * 方言写法与基线（1758000000000-Baseline.ts）一致：标识符一律加引号（postgres 不加
- * 引号会折叠成小写）；键列在 mysql 上是 VARCHAR(255)；大 JSON 列在 mysql 上是
- * LONGTEXT；毫秒时间戳 pg/mysql 用 BIGINT；外键写成表级约束（mysql 不认列内联
- * REFERENCES）。列定义与 server/db/entities.ts 的 InterruptedEffects 必须一致。
+ * 引号会折叠成小写）；毫秒时间戳 pg 用 BIGINT；外键写成表级约束。列定义与 server/db/entities.ts 的 InterruptedEffects 必须一致。
  *
  * 幂等：表已存在就跳过（sqlite 存量库、重复启动都不会重建）。
  */
@@ -18,10 +16,10 @@ export class InterruptedEffects1758000002000 implements MigrationInterface {
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const fk = (col: string, refTable: string) =>
@@ -53,16 +51,12 @@ export class InterruptedEffects1758000002000 implements MigrationInterface {
       fk("sessionId", "sessions"),
     ].join(",")})`);
     const on = `${Q("interrupted_effects")}(${Q("sessionId")})`;
-    await q.query(
-      d === "mysql"
-        ? `CREATE INDEX idx_interrupted_effects_session ON ${on}`
-        : `CREATE INDEX IF NOT EXISTS idx_interrupted_effects_session ON ${on}`,
-    );
+    await q.query(`CREATE INDEX IF NOT EXISTS idx_interrupted_effects_session ON ${on}`);
   }
 
   public async down(q: QueryRunner): Promise<void> {
     // 只是一张新表、不改存量数据，可以安全回滚。
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`DROP TABLE ${QUOTE}interrupted_effects${QUOTE}`);
   }
 }

@@ -5,20 +5,19 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  *   - app_installs：谁在哪个空间装了哪个应用（菜单固定、已授权权限、Agent 插槽绑定）；
  *   - app_data：应用自己的键值数据，按 (应用, 安装空间, 用户) 隔离，userId 为空串表示空间共享；
  *   - sessions.appRef / appUserId：由应用发起的会话记下来源应用与发起人（续聊只能续自己的）。
- * 三方言写法与 1758000006000-RunCommands.ts 一致，幂等。
+ * 两种方言写法与 1758000006000-RunCommands.ts 一致，幂等。
  */
 export class Apps1758000009000 implements MigrationInterface {
   name = "Apps1758000009000";
 
   public async up(q: QueryRunner): Promise<void> {
     const d = q.connection.options.type;
-    const KEY = d === "mysql" ? "VARCHAR(255)" : "TEXT";
-    // 复合键列在 mysql 下要短：utf8mb4 每字符 4 字节，InnoDB 索引上限 3072 字节（实测 4×VARCHAR(255) 建表失败）
-    const VC = (n: number) => (d === "mysql" ? `VARCHAR(${n})` : "TEXT");
-    const BIG = d === "mysql" ? "LONGTEXT" : "TEXT";
-    const MS = d === "postgres" || d === "mysql" ? "BIGINT" : "INTEGER";
-    const BOOL = d === "postgres" ? "BOOLEAN" : d === "mysql" ? "TINYINT(1)" : "INTEGER";
-    const QUOTE = d === "mysql" ? "`" : '"';
+    const KEY = "TEXT";
+    const VC = (_n: number) => "TEXT";
+    const BIG = "TEXT";
+    const MS = d === "postgres" ? "BIGINT" : "INTEGER";
+    const BOOL = d === "postgres" ? "BOOLEAN" : "INTEGER";
+    const QUOTE = '"';
     const Q = (name: string) => `${QUOTE}${name}${QUOTE}`;
     const c = (name: string, rest: string) => `${Q(name)} ${rest}`;
     const tableExists = async (t: string) =>
@@ -26,7 +25,7 @@ export class Apps1758000009000 implements MigrationInterface {
         ? (await q.query(`SELECT name FROM sqlite_master WHERE type='table' AND name='${t}'`)).length > 0
         : await q.hasTable(t);
     const index = async (name: string, on: string, unique = false) =>
-      q.query(d === "mysql" ? `CREATE ${unique ? "UNIQUE " : ""}INDEX ${name} ON ${on}` : `CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
+      q.query(`CREATE ${unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS ${name} ON ${on}`);
 
     if (!(await tableExists("app_installs"))) {
       await q.query(`CREATE TABLE ${Q("app_installs")}(${[
@@ -69,7 +68,7 @@ export class Apps1758000009000 implements MigrationInterface {
   }
 
   public async down(q: QueryRunner): Promise<void> {
-    const QUOTE = q.connection.options.type === "mysql" ? "`" : '"';
+    const QUOTE = '"';
     await q.query(`ALTER TABLE ${QUOTE}sessions${QUOTE} DROP COLUMN ${QUOTE}appUserId${QUOTE}`);
     await q.query(`ALTER TABLE ${QUOTE}sessions${QUOTE} DROP COLUMN ${QUOTE}appRef${QUOTE}`);
     await q.query(`DROP TABLE ${QUOTE}app_data${QUOTE}`);

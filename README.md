@@ -80,7 +80,7 @@ npm start
 「连接与能力」有五个页签，绑定到 Agent 后生效：
 
 - **工具**：内置工具（计算器、当前时间、示例指标）与 HTTP API 工具（JSON Schema 参数、Bearer 认证、调用前确认）。
-- **MCP**：远程 Streamable HTTP / SSE；无认证、Bearer 或 OAuth 2.1；测试连接、发现工具、选择允许的工具；可以打开「在会话里显示它的界面」（MCP Apps，需要平台配置 `MCP_APPS_SANDBOX_DOMAIN`）。
+- **MCP**：远程 Streamable HTTP / SSE；无认证、Bearer 或 OAuth 2.1；测试连接、发现工具、选择允许的工具（每个服务最多 200 个，可以对搜索结果全选 / 全不选）；可以打开「在会话里显示它的界面」（MCP Apps，需要平台配置 `MCP_APPS_SANDBOX_DOMAIN`）。
 - **技能**：上传 `SKILL.md` 或 ZIP（见第 4 节）；开了「技能构建」的 Agent 能在会话里写好技能并保存。内置技能用本地化的名字与说明。
 - **记忆**：工作空间记忆与 Agent 记忆；Agent 记忆按人隔离，只读写运行者自己的；Agent 可以写入、更新、停用。
 - **系统集成**：把外部系统的 HTTP API 接进来——地址、认证方式（API Key、Bearer、Basic、OAuth 2.0、AWS SigV4）、可选的额外密钥请求头（例如 Google Ads 的 developer token，值加密保存，界面上只显示已配置 / 未配置）和一组动作（读 / 写）。可以让集成构建助手读文档帮你起草，也可以自己填。凭据由工作空间共用一份，或每人连接自己的账号；OAuth 有分步设置向导，非所有者可以「通知所有者」完成设置；支持客户端凭据（client credentials，例如 Shopify 开发者后台的应用）——所有者填一次 Client ID 与 Client Secret，访问令牌由 Kumi 自动获取、过期前续期；令牌可以放进平台要求的请求头（例如 `X-Shopify-Access-Token`）。「试调用」验证动作；**草稿 / 已发布**同 Agent，发布前检查凭据与动作。已发布的集成绑定到 Agent 后，每个动作是一个工具（写操作默认要确认，用运行者自己的凭据）；应用用 `kumi.integrations.call` 调用，写操作同样先弹确认卡、使用者允许后才执行。Agent 与应用调写操作都记进审计日志（参数已脱敏）。会话里需要连接时出现「需要连接」卡片。本体里「暂停广告活动」「调整日预算」这类写平台的动作，用集成构建按约定的标准写动作（Meta、Google Ads 各两个）建在集成里，本体只引用它；没建或授权不够时，本体那边写「能读，不能改」并给「让集成构建助手补上」。
@@ -283,7 +283,7 @@ ZIP 根目录名需与 `name` 一致。每包只包含一个 `SKILL.md`；上限
 
 HTTP 工具适合简单的单个接口：支持 GET、POST、PUT、PATCH、DELETE，GET 把参数放进查询字符串，其余方法发 JSON；参数必须是根类型为 `object` 的 JSON Schema；凭据填在独立的 Bearer Token 字段，额外请求头只用于非敏感字段。HTTP 工具携带 `X-Idempotency-Key`；是否真正去重取决于你的接口。
 
-MCP 支持远程 HTTP / SSE 服务：保存连接、测试并发现工具，选择允许的工具，再绑定到 Agent。OAuth 2.1 支持动态客户端注册与 PKCE，回调地址是 `/api/mcp/oauth/callback`。未实现 stdio 进程启动与 resources / prompts；stdio MCP 需要你提供 HTTP 桥接。
+MCP 支持远程 HTTP / SSE 服务：保存连接、测试并发现工具，选择允许的工具（每个服务最多 200 个；工具列表的「全选 / 全不选」作用于当前搜索结果，新发现的工具默认不勾），再绑定到 Agent。一个 Agent 的工具加起来超过 100 个时，MCP 工具不在一开始全部给模型：Agent 先看到每个 MCP 服务的名称和工具数，按需要加载某个服务后，这次运行里就能用它的工具（编辑页「能力」里会写一行说明）。原因与细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)「工具数与按需加载」。OAuth 2.1 支持动态客户端注册与 PKCE，回调地址是 `/api/mcp/oauth/callback`。未实现 stdio 进程启动与 resources / prompts；stdio MCP 需要你提供 HTTP 桥接。
 
 外部写入建议保留「调用前确认」：会话会显示要做什么和参数，确认后才执行。
 

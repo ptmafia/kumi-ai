@@ -507,5 +507,7 @@ const dict: Record<string, string> = {
   "搜索资产「{q}」": "アセットを検索「{q}」",
   "搜索资产「{q}」：{n} 个结果": "アセットを検索「{q}」：{n} 件",
   "没有找到「{q}」": "「{q}」は見つかりませんでした",
+  "加载「{server}」的工具": "「{server}」のツールを読み込み",
+  "加载 MCP 工具": "MCP ツールを読み込み",
 };
 export default dict;

@@ -73,6 +73,7 @@ import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { INSTANCE_ID } from "./instance";
+import { deferMcpTools, initialActiveTools, type McpToolMeta } from "./deferred-tools";
 import {
   emit,
   eventsFlushed,
@@ -142,6 +143,7 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+  description?: string;
   /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
   uiEnabled?: boolean;
 };
@@ -344,6 +346,11 @@ export type ToolContext = {
   /** 父运行开始时预编译的可达子 Agent 工具集（server/engine/toolsets.ts），call_agent 按
    * 目标 agentId 取用；没有时就地编译。 */
   subToolsets?: Map<string, SubToolset>;
+  /**
+   * 按需加载、这次运行开始时不激活的工具分组（server/engine/deferred-tools.ts）：编译出的工具超过安全上限时，
+   * MCP 工具按服务分组记在这里，模型调 load_mcp_tools 后才激活。没有超上限时是 undefined。
+   */
+  deferred?: import("./deferred-tools").DeferredGroup[];
 };
 
 /** 一个子 Agent 的工具集：模板 tc（runId / chain / depth / lane 在调用时填）+ 编译好的工具。 */
@@ -1864,7 +1871,8 @@ export async function compileTools(
           // 同一个会话文件里，会话树读取时按 lane 归属区分（Phase 5 的 branches.ts）。
           const lane = await harness.lane(laneName, { createAt: null }, context);
           childTc.lane = lane;
-          await lane.setActiveTools(sub.tools.map((t) => t.name), context);
+          // 子 Agent 的 MCP 工具也可能是按需加载的（server/engine/deferred-tools.ts）：首轮不激活
+          await lane.setActiveTools(initialActiveTools(sub.tools, childTc), context);
           const wantModel = await resolveModelIdentity(toolContext.ctx, target);
           const laneInfo = await lane.inspectExecution(context);
           if (
@@ -2981,6 +2989,8 @@ export async function compileAllTools(
 ): Promise<AgentHarnessTool<ToolContext>[]> {
   const tools = await compileTools(tc);
   const taken = new Set(tools.map((t) => t.name));
+  // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
+  const mcpMeta: McpToolMeta[] = [];
 
   // B3：多个 MCP 服务器并行连接，整体有一个截止时间（MCP_CONNECT_DEADLINE_MS，默认 30s），并跟随
   // 运行的中止信号——一个挂住的服务器不能把整次运行的启动拖到运行超时。结果仍按绑定顺序处理，
@@ -3046,6 +3056,7 @@ export async function compileAllTools(
       }
       taken.add(name);
       tc.labels.set(name, label);
+      mcpMeta.push({ serverId: mid, serverName: r.name, serverDescription: r.data.description ?? "", tool: { name, title: mt.name, description: mt.description ?? "" } });
       // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
       // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
       // MCP 资源的 approval，下一次调用就该立即生效。
@@ -3128,8 +3139,10 @@ export async function compileAllTools(
       });
     }
   }
+  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活
+  const out = deferMcpTools(tc, tools, mcpMeta, check);
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
-  return withReusedResults(withJsonArgs(tools));
+  return withReusedResults(withJsonArgs(out));
 }
 
 /**

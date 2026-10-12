@@ -40,6 +40,7 @@ import {
 import { assetSecret, assetVersion, assetVersions, createAsset, getAsset, listAssets, updateAsset, type AssetMeta, type LoadedAsset } from "./assets/repo";
 import { assetKindFor, type AssetKind, type WireKind } from "./assets/codecs";
 import { lockTree } from "./assets/paths";
+import { MAX_ENABLED_MCP_TOOLS } from "../shared/mcp-tools.ts";
 
 export { initDb };
 
@@ -602,8 +603,9 @@ export const mcpSchema = z.object({
   transport: z.enum(["streamable-http", "sse"]).default("streamable-http"),
   description: z.string().max(1000).default(""),
   headers: z.record(z.string()).default({}),
-  tools: z.array(z.any()).max(200).default([]),
-  enabledTools: z.array(z.string()).max(60).default([]),
+  tools: z.array(z.any()).max(MAX_ENABLED_MCP_TOOLS).default([]),
+  // 单个服务可勾选的上限与前端共用（shared/mcp-tools.ts）；运行时工具太多时 MCP 工具改为按需加载（server/engine/deferred-tools.ts）
+  enabledTools: z.array(z.string()).max(MAX_ENABLED_MCP_TOOLS).default([]),
   approval: z.boolean().default(true),
   /** 在会话里显示这个 MCP 服务自带的界面（MCP Apps，交互卡片 §5.7）；平台要配了 MCP_APPS_SANDBOX_DOMAIN 才能开 */
   uiEnabled: z.boolean().default(false),

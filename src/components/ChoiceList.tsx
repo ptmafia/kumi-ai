@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/SearchInput";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -44,6 +45,11 @@ export function visibleChoices(items: ChoiceItem[], query: string, pinned: Set<s
   return [...hit.filter((it) => pinned.has(it.id)), ...hit.filter((it) => !pinned.has(it.id))];
 }
 
+/** 「全选 / 全不选」作用的条目：当前列出的（搜索结果），跳过不可选的；全选只取还没勾的，全不选只取勾着的 */
+export function bulkTargets(shown: ChoiceItem[], next: boolean): string[] {
+  return shown.filter((it) => !it.disabled && it.checked !== next).map((it) => it.id);
+}
+
 /** 键盘移动焦点：返回新位置，不是导航键时 null */
 export function moveFocusIndex(current: number, key: string, count: number): number | null {
   if (!count) return null;
@@ -64,6 +70,7 @@ export function ChoiceList({
   checkboxProps,
   className,
   defaultQuery = "",
+  onSetMany,
 }: {
   items: ChoiceItem[];
   onToggle: (id: string, next: boolean) => void;
@@ -79,6 +86,8 @@ export function ChoiceList({
   className?: string;
   /** 测试与截图用：打开时就带着的查询 */
   defaultQuery?: string;
+  /** 给了就在标题行显示「全选 / 全不选」，作用于当前列出的条目（有搜索时就是搜索结果）；只读时不要给 */
+  onSetMany?: (ids: string[], next: boolean) => void;
 }) {
   const [query, setQuery] = useState(defaultQuery);
   const [pinned] = useState(() => new Set(items.filter((it) => it.checked).map((it) => it.id)));
@@ -105,6 +114,16 @@ export function ChoiceList({
       <div className="flex flex-wrap items-center gap-2">
         {title}
         <span className="text-micro tabular-nums text-ink-3">{t("已选 {n} / 共 {total}", { n: selected, total: items.length })}</span>
+        {onSetMany && (
+          <span className="flex items-center gap-2" data-bulk-select>
+            <Button variant="link" size="sm" className="text-caption" disabled={!bulkTargets(shown, true).length} title={query.trim() ? t("勾选搜索结果里的全部项") : undefined} onClick={() => onSetMany(bulkTargets(shown, true), true)}>
+              {t("全选")}
+            </Button>
+            <Button variant="link" size="sm" className="text-caption" disabled={!bulkTargets(shown, false).length} title={query.trim() ? t("取消勾选搜索结果里的全部项") : undefined} onClick={() => onSetMany(bulkTargets(shown, false), false)}>
+              {t("全不选")}
+            </Button>
+          </span>
+        )}
         {aside}
       </div>
       {searchable && <SearchInput value={query} onChange={setQuery} placeholder={t("按名称、拼音或描述搜索")} aria-label={t("搜索 · {name}", { name: label })} />}

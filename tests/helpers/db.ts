@@ -133,7 +133,7 @@ export async function seedWorkspace(
     if (opts.member !== false) await seedUser(userId);
     await repo(Workspaces).insert({
       id: workspaceId, name: opts.name ?? "Fixture",
-      createdAt: opts.createdAt ?? Date.now(), settings: "{}", secret: null,
+      createdAt: opts.createdAt ?? Date.now(), settings: "{}",
     });
     if (opts.member !== false) await repo(Memberships).insert({ workspaceId, userId, role: "owner" });
   });
@@ -163,7 +163,6 @@ const TABLE_ENTITY = {
   app_installs: "AppInstalls",
   store_listings: "StoreListings",
   app_tokens: "AppTokens",
-  session_sandboxes: "SessionSandboxes",
   session_references: "SessionReferences",
   session_ui_context: "SessionUiContext",
   mcp_ui_resources: "McpUiResources",

@@ -88,7 +88,7 @@ export type ProjectPreviewState = { status: "idle" | "starting" | "ready" | "fai
 
 /**
  * 项目包的运行预览面板（纯展示）：未启动 → 「启动预览」；启动中 → 阶段日志；就绪 → 嵌入预览；失败 → 原因与重试。
- * 预览在 E2B 沙箱里真正跑起来（静态服务 / npm build / npm start），约 30 分钟没人看会自动关闭。
+ * 预览在执行环境里真正跑起来（静态服务 / npm build / npm start），约 30 分钟没人看会自动关闭。
  */
 export function ProjectPreviewPanel({ state, canStart, onStart }: { state: ProjectPreviewState; canStart: boolean; onStart: (restart?: boolean) => void }) {
   if (state.status === "ready" && state.url)

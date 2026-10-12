@@ -5,17 +5,17 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, updateRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
 
 await setupTestDb("assets");
 after(async () => {
   await teardownTestDb();
 });
-const { addResource, resource, now, encrypt, updateResource } = await import("../server/store");
+const { addResource, resource, now, updateResource } = await import("../server/store");
 const { readAssetFile, ASSET_FILE_MAX_BYTES, mimeOfFile } = await import("../server/engine/assets");
 const { compileTools } = await import("../server/engine/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -35,14 +35,12 @@ const agent = await addResource(ctx, "agent", "写代码的 Agent", {
 const sessionId = "session_assets";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_as", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b" }), secret: encrypt("k") });
 const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_as", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const tcBase = (): ToolContext => ({ ctx, agentId: agent.id, runId: "run_as", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] });
 const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
 
 async function withSandbox(fn: (tc: ToolContext, env: any) => Promise<void>) {
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+  const sbx = await startFakeSandbox();
   try {
     const tc = tcBase();
     const setup = await prepareSandbox(ctx, sessionId, []);
@@ -50,8 +48,7 @@ async function withSandbox(fn: (tc: ToolContext, env: any) => Promise<void>) {
     tc.env = setup.env;
     await fn(tc, setup.env);
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    await sbx.stop();
   }
 }
 const saveAsset = async (tc: ToolContext, params: any) => {
@@ -101,12 +98,12 @@ test("save_asset：.html 文件 → 可在资产库直接预览的 HTML 资产",
 
 test("save_asset：目录 → zip 项目包（跳过 node_modules / .git / __pycache__），附文件清单", async () => {
   await withSandbox(async (tc, env) => {
-    await env.writeFile("projects/todo-app/package.json", '{"name":"todo"}', cc);
-    await env.writeFile("projects/todo-app/src/index.ts", "console.log(1)", cc);
-    await env.writeFile("projects/todo-app/node_modules/x/index.js", "junk", cc);
-    await env.writeFile("projects/todo-app/.git/HEAD", "junk", cc);
-    await env.writeFile("projects/todo-app/src/__pycache__/a.pyc", "junk", cc);
-    await env.writeFile("projects/todo-app/.gitignore", "node_modules\n", cc);
+    await env.writeFile("/home/user/projects/todo-app/package.json", '{"name":"todo"}', cc);
+    await env.writeFile("/home/user/projects/todo-app/src/index.ts", "console.log(1)", cc);
+    await env.writeFile("/home/user/projects/todo-app/node_modules/x/index.js", "junk", cc);
+    await env.writeFile("/home/user/projects/todo-app/.git/HEAD", "junk", cc);
+    await env.writeFile("/home/user/projects/todo-app/src/__pycache__/a.pyc", "junk", cc);
+    await env.writeFile("/home/user/projects/todo-app/.gitignore", "node_modules\n", cc);
     const out = await saveAsset(tc, { path: "/home/user/projects/todo-app" });
     const a = await resource(ctx, out.id, "artifact");
     assert.equal(a.name, "todo-app.zip");

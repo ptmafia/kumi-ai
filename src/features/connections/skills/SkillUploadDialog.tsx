@@ -95,7 +95,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
               <li key={l}>{l}</li>
             ))}
           </ul>
-          <p className="m-0 text-caption text-ink-3">{t("技能不会自动获得工具权限。技能里的脚本在「执行服务」的隔离环境里运行；工作空间还没配置执行服务时，脚本不会执行。")}</p>
+          <p className="m-0 text-caption text-ink-3">{t("技能不会自动获得工具权限。技能里的脚本在「执行服务」的隔离环境里运行；平台还没有开通执行服务时，脚本不会执行。")}</p>
         </DialogBody>
         <DialogFooter>
           <Button

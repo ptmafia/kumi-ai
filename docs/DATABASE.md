@@ -38,7 +38,7 @@ mysql 的 URL 被 TypeORM 拆成主机/端口/用户/密码/库名，查询参�
 
 | 路径 | 内容 | 代码位置 |
 | --- | --- | --- |
-| `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`（每个人的集成凭据）、`workspaces.secret`（执行服务密钥）都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
+| `${DATA_DIR}/.encryption-key` | 32 字节主密钥，首次启动自动生成；设了 `KUMI_ENCRYPTION_KEY` 时用环境变量、不读这个文件。配置类资产明细表的 `secret` 列（模型连接、工具、MCP、系统集成的凭据与 OAuth 令牌）、`integration_credentials`（每个人的集成凭据）都用它做 AES-256-GCM 加密——数据库备份里只有密文，没有这把密钥就解不开。库里记着密钥指纹（`system_meta`），启动时核对 | `server/store.ts`、`server/key-check.ts` |
 | `${DATA_DIR}/sessions/<workspaceId>/<sessionId>.jsonl` | 默认（`SESSION_STORE=jsonl`）的会话正文。数据库的 `sessions` 行只记元数据和 `storagePath`；`SESSION_STORE=db` 时新会话的正文写进 `session_meta` / `session_commits` | `server/engine/sessions.ts` |
 | `${DATA_DIR}/skills/<workspaceId>/<skillId>/…` | 上传的技能包文件。数据库里只有技能的元数据 | `server/skills.ts` |
 | `${DATA_DIR}/artifacts/<workspaceId>/<sha256>` | 文件资产正文（按内容寻址，历史版本不覆盖）；`artifacts/__store__/` 是应用商店的快照 | `server/engine/assets.ts` |
@@ -80,7 +80,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000012000-AppToolGuards`：`app_installs.toolsDigest`（工具与出网主机变了就暂停、等重新确认）、`app_tokens.readOnly`。
 - `1758000013000-AppsHardening`：`store_listings.sourceAppId` 唯一，补齐早期版本漏掉的列。
 - `1758000014000-HotIndexes`：运行回收、启动收尾、会话详情、过期清理等热路径索引（pg 上 `CONCURRENTLY`）。
-- `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id，跨实例 / 跨重启重连同一个沙箱）。
+- `1758000015000-SessionSandboxes`：`session_sandboxes` 表（会话的内置 E2B 沙箱 id）。已由 `1758000052000-SandboxPlatformOnly` 删除。
 - `1758000015100-PublishLocks`：`publish_locks` 表（应用发布的跨实例互斥锁，带过期时间）。
 - `1758000016000-Invites`：`invites`（一次性邀请链接，只存令牌摘要，绑定邮箱与角色，7 天过期）。
 - `1758000017000-SystemMeta`：`system_meta`（系统级键值，目前存主密钥指纹）。
@@ -118,6 +118,7 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 - `1758000039000-Ontology`：本体（[设计](superpowers/specs/2026-10-10-ontology-design.md) §1.7.1，[P0 计划](superpowers/plans/2026-10-10-ontology-p0.md) §A.8），新建 13 张表，见 §5「本体的表」。P0 读写前 7 张，`onto_identities` / `onto_sync_states` / `onto_sync_runs` / `onto_quarantine` / `onto_consents` / `onto_suppressions` 先建好、P1 才用。建表前查存在，索引重复忽略，可重复执行；`down` 删掉 13 张表。
 - `1758000040000-OntologyP1`：本体 P1（[设计](superpowers/specs/2026-10-11-ontology-p1-design.md)，[P1 计划](superpowers/plans/2026-10-11-ontology-p1.md) §A.9），新建 7 张表（`scheduled_jobs`、`onto_owners`、`onto_rules`、`onto_rule_states`、`onto_rule_runs`、`onto_gaps`、`onto_aliases`，见 §5「本体 P1 的表」），旧表加列：`actions.detached`（INT NOT NULL DEFAULT 0，脱离会话、等人处理的动作，例如自动规则准备好的动作）与 `actions.expiresAt`（毫秒，可空），索引 `idx_actions_detached (workspaceId, detached, expiresAt)`；`memberships.ruleMail`（INT NOT NULL DEFAULT 1，自动规则每日汇总邮件的个人开关）。旧行由默认值回填。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 先删索引再删列（sqlite 不能删带索引的列），再删 7 张表。
 - `1758000050000-Billing`：计费（[设计](superpowers/specs/2026-10-11-billing-design.md) 第 10 节，[计划](superpowers/plans/2026-10-11-billing.md) §A.4），新建 9 张表（含价目表 `billing_catalog`），见 §5「计费的表」；`users` 加 `emailVerifiedAt`（可空，平台管理员按邮箱识别时只认已验证的）；`runs` 加 `cacheReadTokens`、`cacheWriteTokens`（`INT NOT NULL DEFAULT 0`）与 `credits`（`BIGINT NOT NULL DEFAULT 0`，这次运行扣的毫积分）。同时给每个已有工作空间补一行「内部」套餐的订阅（`plan = internal`、`status = active`、`interval = none`、`channel = none`、`seats = 0`、`periodStart` = 迁移时间；`KUMI_REGION=cn` 时币种 CNY，否则 USD）与一行余额（一个月周期、全 0）——不计费、不设限，行为与计费前一致；已有的不重复补。建表 / 加列前查存在，索引重复忽略，可重复执行；`down` 删掉 9 张表与 `runs` 的 3 列、`users.emailVerifiedAt`。时间戳 `1758000050000` 与本体 P1 的 `1758000040000` 错开。
+- `1758000052000-SandboxPlatformOnly`：执行服务只留平台托管（[SANDBOX.md](SANDBOX.md)）。删表 `session_sandboxes`（只给内置 E2B 记会话沙箱 id）、删列 `workspaces.secret`（只存过自建执行服务的 Token / E2B API Key），并从 `workspaces.settings` 的 JSON 里去掉 `sandboxMode` / `sandboxUrl` / `e2bTemplate`（其余设置原样保留，读不懂的 JSON 不动）。表 / 列不存在时跳过，可重复执行；`down` 只把空表和空列建回来，删掉的值不恢复。实体数 88 → 87。
 
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`

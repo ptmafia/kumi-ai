@@ -1,11 +1,11 @@
 /**
- * 计费 B6「沙箱分钟」（计划 B6，设计 1.3 / 4.2 第 3 条）：平台托管沙箱（Cloudflare）按醒着的分钟扣积分。
+ * 计费 B6「沙箱分钟」（计划 B6，设计 1.3 / 4.2 第 3 条）：沙箱（执行服务只有平台托管一种）按醒着的分钟扣积分。
  *   - 从打开起算，期间每 SANDBOX_METER_INTERVAL_MS 记一笔、关闭 / 删除会话时记最后一段；每段不足 1 分钟按 1 分钟；
  *   - 空闲上限：最后一次操作后 SANDBOX_METER_IDLE_MS（与执行服务的休眠时间一致）就不再计，再有操作时续算；命令在跑时算醒着；
  *   - 多实例 / 同一沙箱多个句柄：同一沙箱同一段时间只记一次（数据库水位线，条件更新）；
- *   - 自带 E2B / 自建执行服务不记；
+ *   - 所有沙箱分钟都记（模型用不用自带 Key 都一样）；内部套餐照记、不限额；
  *   - 积分用完时拦沙箱不拦对话：打开平台托管沙箱前 canStart，402 时执行类工具返回「本月积分已用完，执行服务暂停」，运行照常结束。
- * 后端是进程内的本地执行器（sandbox/local-executor），当作平台托管的 Cloudflare 桥接 Worker 用（CF_SANDBOX_URL 指向它）；时钟可注入。
+ * 后端是进程内的本地执行器（sandbox/local-executor），当作平台执行服务用（CF_SANDBOX_URL 指向它）；时钟可注入。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -25,7 +25,7 @@ const rootDir = mkdtempSync(join(tmpdir(), "kumi-sbx-meter-"));
 const executor: Server = createLocalExecutor({ rootDir, authToken: "tok" });
 await new Promise<void>((r) => executor.listen(0, "127.0.0.1", r));
 const executorUrl = `http://127.0.0.1:${(executor.address() as { port: number }).port}/`;
-// 平台托管执行服务：没设置过执行服务的工作空间直接用它（K-22）
+// 平台执行服务：所有工作空间继承
 process.env.CF_SANDBOX_URL = executorUrl;
 process.env.CF_SANDBOX_TOKEN = "tok";
 
@@ -39,11 +39,10 @@ after(async () => {
   await teardownTestDb();
 });
 
-const { encrypt, fail } = await import("../server/store.ts");
+const { fail } = await import("../server/store.ts");
 const sandbox = await import("../server/engine/sandbox.ts");
 const sm = await import("../server/billing/sandbox-meter.ts");
 const { SANDBOX_COST_MICROS_PER_MINUTE, SANDBOX_MILLI_PER_MINUTE, SANDBOX_METER_INTERVAL_MS } = await import("../shared/billing/types.ts");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b.ts");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store.ts";
 
@@ -74,7 +73,7 @@ test("常量：平台托管沙箱 1 积分 / 分钟，成本按设计约 $0.0012
 
 test("起止时间：开 12 分钟后关 → 共记 12 分钟（中途两笔 + 最后一笔）；记在发起者名下、带运行、积分与成本按分钟", async () => {
   T = T0;
-  const env = await sandbox.openSandboxFor(ctx, "sess_a", undefined, undefined, { runId: "run_a", userId: () => "u_owner_of_run" });
+  const env = await sandbox.openSandboxFor(ctx, "sess_a", undefined, { runId: "run_a", userId: () => "u_owner_of_run" });
   T = T0 + 4 * MIN;
   await touch(env);
   T = T0 + 5 * MIN;
@@ -208,30 +207,21 @@ test("资产预览沙箱同样计：从打开起算，记在打开预览的人�
   assert.equal((await eventsOf("preview-asset_x"))[0].userId, "u_sbx_meter");
 });
 
-test("自带 E2B Key、自建执行服务：不记沙箱分钟", async () => {
-  try {
-    sandbox._setE2bBackendForTests(() => fakeE2bBackend());
-    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxMode: "e2b", e2bTemplate: "base" }), secret: encrypt("e2b-key") });
-    T = T0 + 800 * MIN;
-    const e = await sandbox.openSandboxFor(ctx, "sess_e2b");
-    T += 7 * MIN;
-    await e.close();
-    await sandbox._resetE2bPoolsForTests();
-    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: executorUrl }), secret: encrypt("tok") });
-    const own = await sandbox.openSandboxFor(ctx, "sess_own");
-    T += 7 * MIN;
-    await own.close();
-    await sm._flushSandboxMeterForTests();
-    assert.equal((await eventsOf("sess_e2b")).length, 0);
-    assert.equal((await eventsOf("sess_own")).length, 0);
-  } finally {
-    sandbox._setE2bBackendForTests(undefined);
-    await updateRows("workspaces", { id: workspaceId }, { settings: "{}", secret: null });
-  }
+test("内部套餐：沙箱分钟照记（用于成本分析），但不拦", async () => {
+  const C = await import("../server/billing/credits.ts");
+  const owner: Context = { workspaceId: app.workspace, userId: (await app.request("/bootstrap")).body.user.id, role: "owner" };
+  assert.equal((await findRows<any>("billing_subscriptions", { workspaceId: app.workspace }))[0].plan, "internal");
+  await C.canStart(owner, { managed: false, sandbox: true });
+  T = T0 + 800 * MIN;
+  const e = await sandbox.openSandboxFor(owner, "sess_internal");
+  T += 7 * MIN;
+  await e.close();
+  await sm._flushSandboxMeterForTests();
+  assert.equal(await total("sess_internal", app.workspace), 7);
 });
 
 let providerId = "";
-test("积分用完：打开平台托管沙箱被拦（预览 402；运行里执行类工具返回「本月积分已用完，执行服务暂停」），对话照常结束；自建执行服务不受影响", async () => {
+test("积分用完：打开沙箱被拦（预览 402；运行里执行类工具返回「本月积分已用完，执行服务暂停」），对话照常结束", async () => {
   const out = () => fail(402, "本月积分已用完", undefined, { code: "credits_exhausted" });
   sandbox._setSandboxGateForTests(async (c) => {
     if (c.workspaceId) out();
@@ -244,12 +234,6 @@ test("积分用完：打开平台托管沙箱被拦（预览 402；运行里执�
     assert.ok("error" in setup);
     assert.equal(setup.error, sandbox.SANDBOX_CREDITS_OUT);
     assert.equal(sandbox.SANDBOX_CREDITS_OUT, "本月积分已用完，执行服务暂停");
-    // 自建执行服务不走积分检查
-    await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: executorUrl }), secret: encrypt("tok") });
-    const own = await sandbox.prepareSandbox(ctx, "sess_out_own", []);
-    assert.ok("env" in own, JSON.stringify(own));
-    await own.env.close();
-    await updateRows("workspaces", { id: workspaceId }, { settings: "{}", secret: null });
 
     // 整条运行：模型调 bash，拿到工具错误后照常回答，运行 completed
     const p = await app.request("/resources", "POST", { kind: "provider", name: "自带 Key", data: { protocol: "openai", baseUrl: model.base, model: "sbx-model", contextWindow: 32000, maxRetries: 0 }, secret: "k" });
@@ -265,13 +249,14 @@ test("积分用完：打开平台托管沙箱被拦（预览 402；运行里执�
       }
       return { calls: [{ id: "b1", name: "bash", args: { command: "echo hi" } }] };
     });
+    const sandboxRowsBefore = (await findRows<any>("usage_events", { workspaceId: app.workspace, kind: "sandbox" })).length;
     const s = await app.request("/sessions", "POST", { agentId: ag.body.id });
     const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "跑一下 echo" });
     assert.equal(r.status, 201, r.text);
     const done = await app.waitRun(r.body.runId);
     assert.equal(done.status, "completed", done.error);
     assert.match(toolResult, /本月积分已用完，执行服务暂停/);
-    assert.equal((await findRows<any>("usage_events", { workspaceId: app.workspace, kind: "sandbox" })).length, 0);
+    assert.equal((await findRows<any>("usage_events", { workspaceId: app.workspace, kind: "sandbox" })).length, sandboxRowsBefore);
   } finally {
     sandbox._setSandboxGateForTests(undefined);
   }

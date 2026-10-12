@@ -1958,27 +1958,13 @@ test("图片输入 API：POST /sessions/:id/runs 带 images（demo Agent 接受�
   assert.equal(bad.status, 400);
 });
 
-test("执行服务设置：sandboxMode=e2b 只需 API Key（存工作空间密钥）；external 需要合法 URL；bootstrap 带回 mode / template / hasSandboxKey", async () => {
-  const e2b = await request("/settings", "PATCH", { sandboxMode: "e2b", e2bTemplate: "code-interpreter-v1", sandboxKey: "e2b_xxx" }, accountA, workspaceA);
-  assert.equal(e2b.status, 200, JSON.stringify(e2b.result));
-  assert.equal(e2b.result.sandboxMode, "e2b");
-  assert.equal(e2b.result.e2bTemplate, "code-interpreter-v1");
-  assert.equal(e2b.result.hasSandboxKey, true);
-  assert.equal(e2b.result.sandboxUrl, "");
-  const badUrl = await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "ftp://x" }, accountA, workspaceA);
-  assert.equal(badUrl.status, 400);
-  const badMode = await request("/settings", "PATCH", { sandboxMode: "docker" }, accountA, workspaceA);
-  assert.equal(badMode.status, 400);
-  const external = await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "https://example.com/execute" }, accountA, workspaceA);
-  assert.equal(external.status, 200, JSON.stringify(external.result));
-  assert.equal(external.result.sandboxMode, "external");
-  assert.equal(external.result.sandboxUrl, "https://example.com/execute");
-  assert.equal(external.result.hasSandboxKey, true, "换模式不清密钥");
-  // 旧客户端不传 mode：按 external 处理，行为不变
-  const legacy = await request("/settings", "PATCH", { sandboxUrl: "" }, accountA, workspaceA);
-  assert.equal(legacy.status, 200);
-  assert.equal(legacy.result.sandboxMode, "external");
-  assert.equal(legacy.result.sandboxUrl, "");
+test("执行服务没有工作空间设置：PATCH /settings 不存在；bootstrap 只带「平台开通没有」与可信主机，没有模式、地址、模板、密钥字段", async () => {
+  const patch = await request("/settings", "PATCH", { sandboxMode: "e2b", sandboxKey: "e2b_xxx" }, accountA, workspaceA);
+  assert.equal(patch.status, 404);
+  const s = (await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings;
+  for (const k of ["sandboxMode", "sandboxUrl", "e2bTemplate", "hasSandboxKey", "cloudflare"]) assert.ok(!(k in s), `不该再有 ${k}`);
+  assert.equal(typeof s.sandboxReady, "boolean");
+  assert.ok(Array.isArray(s.platformHosts));
 });
 
 test("附件 API：POST runs 带 files（任意类型）→ 201；GET /sessions/:id/uploads/:uploadId 下载原文件；跨工作空间 404；删除会话清掉附件", async () => {
@@ -2059,25 +2045,19 @@ test("资产文件 API：GET /assets/:id/file 下载 file 资产（attachment + 
   assert.equal((await fetch(`${base}/api/assets/${html.id}/file`, { headers: { cookie: accountA.cookie, "x-workspace-id": workspaceA } })).status, 404);
 });
 
-test("执行服务设置：Cloudflare 是平台内置模式——平台没配时不能选；配了后工作空间只选模式，不填地址与密钥；bootstrap 只带可信主机，不带任何凭据", async () => {
+test("执行服务（平台托管）：服务端 env 配齐时所有工作空间都是已开通；没配时是未开通；bootstrap 只带可信主机，不带任何凭据", async () => {
   const keys = ["CF_SANDBOX_URL", "CF_SANDBOX_TOKEN", "CF_SANDBOX_PREVIEW_DOMAIN"];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
     for (const k of keys) delete process.env[k];
-    const off = await request("/settings", "PATCH", { sandboxMode: "cloudflare" }, accountA, workspaceA);
-    assert.equal(off.status, 400);
-    assert.match(off.result.error, /Cloudflare/);
-    assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings.cloudflare.sandbox, false);
+    assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings.sandboxReady, false);
     Object.assign(process.env, { CF_SANDBOX_URL: "https://kumi-sandbox.acme.workers.dev", CF_SANDBOX_TOKEN: "cf-platform-secret", CF_SANDBOX_PREVIEW_DOMAIN: "preview.acme.com" });
-    const ok = await request("/settings", "PATCH", { sandboxMode: "cloudflare" }, accountA, workspaceA);
-    assert.equal(ok.status, 200, JSON.stringify(ok.result));
-    assert.equal(ok.result.sandboxMode, "cloudflare");
-    assert.equal(ok.result.cloudflare.sandbox, true);
-    assert.deepEqual(ok.result.cloudflare.hosts.sort(), ["kumi-sandbox.acme.workers.dev", "preview.acme.com"]);
-    assert.ok(!JSON.stringify(ok.result).includes("cf-platform-secret"));
-    const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
-    assert.ok(!JSON.stringify(boot.result).includes("cf-platform-secret"));
-    await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "" }, accountA, workspaceA);
+    for (const [account, ws] of [[accountA, workspaceA], [accountB, workspaceB]] as const) {
+      const boot = await request("/bootstrap", "GET", undefined, account, ws);
+      assert.equal(boot.result.settings.sandboxReady, true, "所有工作空间默认继承");
+      assert.deepEqual([...boot.result.settings.platformHosts].sort(), ["kumi-sandbox.acme.workers.dev", "preview.acme.com"]);
+      assert.ok(!JSON.stringify(boot.result).includes("cf-platform-secret"));
+    }
   } finally {
     for (const k of keys) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   }
@@ -2105,7 +2085,7 @@ test("应用发布 API（平台内置）：平台没配时不能开启；PATCH /
     const on = await request("/settings/publish", "PATCH", { enabled: true }, accountA, workspaceA);
     assert.equal(on.status, 200, JSON.stringify(on.result));
     assert.deepEqual(on.result.publish, { available: true, enabled: true, urlTemplate: "https://{name}.apps.example.com/" });
-    assert.ok(on.result.cloudflare.hosts.includes("apps.example.com"));
+    assert.ok(on.result.platformHosts.includes("apps.example.com"));
     assert.ok(!JSON.stringify(on.result).includes("cf-int-token"));
     const boot = await request("/bootstrap", "GET", undefined, accountA, workspaceA);
     assert.ok(!JSON.stringify(boot.result).includes("cf-int-token"));
@@ -2115,8 +2095,6 @@ test("应用发布 API（平台内置）：平台没配时不能开启；PATCH /
     assert.equal(pub.result.data.format, "app");
     const script = pub.result.data.scriptName;
     assert.equal(fake.fetchApp(script, "/")!.status, 200);
-    // 改执行服务设置不影响发布开关
-    await request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "" }, accountA, workspaceA);
     assert.equal((await request("/bootstrap", "GET", undefined, accountA, workspaceA)).result.settings.publish.enabled, true);
     await request("/settings/publish", "PATCH", { enabled: false }, accountA, workspaceA);
     const del = await request(`/resources/${pub.result.id}`, "DELETE", undefined, accountA, workspaceA);

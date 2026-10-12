@@ -38,6 +38,9 @@ const server = spawn(process.execPath, ["dist/server.js", "--production"], {
     CF_API_TOKEN: CF.token,
     CF_PUBLISH_NAMESPACE: CF.namespace,
     CF_PUBLISH_URL_TEMPLATE: "https://{name}.apps.example.com/",
+    // 执行服务由平台开通（工作空间改不了）：走查里给一个假地址，表示平台已开通
+    CF_SANDBOX_URL: "http://127.0.0.1:9/",
+    CF_SANDBOX_TOKEN: "walk",
   }),
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -90,22 +93,21 @@ try {
   await owner.locator('button[type="submit"]').click();
   await owner.getByText("好，所有者", { exact: false }).first().waitFor({ timeout: 15000 });
 
-  // ---- 前置条件：没开发布、没配执行服务 → 逐条说明，所有者有「去设置」
+  // ---- 前置条件：没开发布 → 逐条说明，所有者有「去设置」（执行服务由平台开通，这里已开通，不在清单里）
   await step(owner, "创建入口-前置条件引导", async () => {
     await owner.goto(base + "/#/apps/mine");
     await owner.getByRole("button", { name: "创建应用" }).first().click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByText("做应用之前还差这些").waitFor({ timeout: 10000 });
     await dlg.getByText("工作空间还没有开启应用发布").waitFor();
-    await dlg.getByText("工作空间还没有配置执行服务", { exact: false }).waitFor();
-    if ((await dlg.getByRole("button", { name: "去设置" }).count()) !== 2) throw new Error("所有者应有两个「去设置」");
+    if (await dlg.getByText("执行服务", { exact: false }).count()) throw new Error("平台已开通执行服务，不应列为缺项");
+    if ((await dlg.getByRole("button", { name: "去设置" }).count()) !== 1) throw new Error("所有者应有一个「去设置」");
   });
   await step(owner, "去设置-跳到应用发布", async () => {
     await owner.getByRole("dialog").getByRole("button", { name: "去设置" }).first().click();
     await owner.waitForURL(/#\/settings\/publish/, { timeout: 10000 });
   });
   await api(owner, "PATCH", "/settings/publish", { enabled: true });
-  await api(owner, "PATCH", "/settings", { sandboxMode: "external", sandboxUrl: "http://127.0.0.1:9", sandboxKey: "walk" });
 
   // ---- 描述起步：例子填进描述，发起后进会话；制作中出现
   await step(owner, "创建对话框-描述与例子", async () => {

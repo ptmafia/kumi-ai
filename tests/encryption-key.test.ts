@@ -4,7 +4,7 @@
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, findRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, findRow, seedWorkspace } from "./helpers/db.ts";
 
 await setupTestDb("encryption-key");
 after(async () => {
@@ -12,8 +12,19 @@ after(async () => {
 });
 const { verifyEncryptionKey, keyFingerprint } = await import("../server/key-check.ts");
 const { repo } = await import("../server/db/data-source.ts");
-const { SystemMeta, Workspaces } = await import("../server/db/entities.ts");
-const { encrypt } = await import("../server/store");
+const { SystemMeta, AssetProviders } = await import("../server/db/entities.ts");
+const store = await import("../server/store");
+const { encrypt } = store;
+/** 库里一条已加密的数据（模型连接的密钥）；setSample 直接改它的密文 */
+let sampleId = "";
+const setSample = async (secret: string) => {
+  if (!sampleId) {
+    const { ctx } = await seedWorkspace({ workspaceId: "ws_key_a", userId: "u_key_a" });
+    await store.addResource(ctx, "provider" as any, "P", { protocol: "openai", baseUrl: "https://api.example.com", model: "m" }, "hello");
+    sampleId = (await repo(AssetProviders).find({ select: { id: true, secret: true } })).find((r: any) => r.secret)!.id;
+  }
+  await repo(AssetProviders).update({ id: sampleId }, { secret });
+};
 
 test("首次启动记下指纹；同一把密钥再启动通过", async () => {
   await verifyEncryptionKey();
@@ -30,10 +41,10 @@ test("库里的指纹与当前密钥不符：拒绝启动，并说明可能的�
 
 test("还没有指纹的老库：用已有的加密数据试解密，解得开才记指纹，解不开拒绝启动", async () => {
   await repo(SystemMeta).delete({ key: "encryption_key_fingerprint" });
-  await repo(Workspaces).insert({ id: "ws_key_a", name: "a", createdAt: 1, settings: "{}", secret: encrypt("hello") });
+  await setSample(encrypt("hello"));
   await verifyEncryptionKey();
   await repo(SystemMeta).delete({ key: "encryption_key_fingerprint" });
-  await repo(Workspaces).update({ id: "ws_key_a" }, { secret: Buffer.alloc(40, 7).toString("base64") });
+  await setSample(Buffer.alloc(40, 7).toString("base64"));
   await assert.rejects(verifyEncryptionKey(), /主密钥/);
 });
 
@@ -57,7 +68,7 @@ test("改名迁移 KumiRename：删掉按旧标签记下的指纹，启动时试
     }
   };
   // 旧版本记下的指纹（旧标签）：新代码直接比对会判成换了密钥
-  await repo(Workspaces).update({ id: "ws_key_a" }, { secret: encrypt("hello") });
+  await setSample(encrypt("hello"));
   await repo(SystemMeta).delete({ key: "encryption_key_fingerprint" });
   await repo(SystemMeta).insert({ key: "encryption_key_fingerprint", value: createHmac("sha256", "x").update("old").digest("hex"), updatedAt: 1 });
   await assert.rejects(verifyEncryptionKey(), /主密钥.*不一致/);
@@ -68,7 +79,7 @@ test("改名迁移 KumiRename：删掉按旧标签记下的指纹，启动时试
   await runUp(); // 再执行一次不报错
   await verifyEncryptionKey();
   // 迁移时密钥已经不对（已存数据用当前密钥解不开）：删掉旧指纹后照样拒绝启动
-  await repo(Workspaces).update({ id: "ws_key_a" }, { secret: Buffer.alloc(40, 7).toString("base64") });
+  await setSample(Buffer.alloc(40, 7).toString("base64"));
   await runUp();
   await assert.rejects(verifyEncryptionKey(), /主密钥/);
 });

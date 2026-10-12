@@ -1,5 +1,7 @@
 # Kumi 执行服务 · Cloudflare Sandbox 实现
 
+容器启动时开着外网（`enableInternet: true`），目前没有出站白名单；Worker 的 `EXECUTOR_TOKEN` 不进容器，容器里也没有 Kumi 的任何凭据（见 [`docs/SANDBOX.md`](../../docs/SANDBOX.md)「网络」「沙箱里没有哪些凭据」）。
+
 在你自己的 Cloudflare 账号里运行 Kumi 的沙箱：每个会话一个 Durable Object + Container（Linux，Node 22 + Python 3.12），
 实现 [`docs/SANDBOX.md`](../../docs/SANDBOX.md) 的 `/env/*` 协议，并支持端口预览。基于 `@cloudflare/sandbox` **1.x**
 （1.x 由你自己的 Durable Object 启动容器、用 `container.exec` 执行命令，SDK 只提供 `Files` 文件读写）。
@@ -18,7 +20,7 @@ npx wrangler deploy
 openssl rand -hex 32 | tee /dev/stderr | npx wrangler secret put EXECUTOR_TOKEN   # 随机串，下面 .env 里填同一个
 ```
 
-然后把地址与 Token 写进 Kumi 服务端的 `.env`（平台内置，工作空间只需在「设置 → 执行服务（沙箱）」里选 **Cloudflare（内置）**）：
+然后把地址与 Token 写进 Kumi 服务端的 `.env`。这是 Kumi 唯一的执行服务，配好后所有工作空间直接使用，工作空间里没有任何设置（「工作空间设置 → 数据与存储」里显示已就绪）：
 
 ```
 CF_SANDBOX_URL=https://kumi-sandbox.<子域>.workers.dev

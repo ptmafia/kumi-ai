@@ -240,8 +240,11 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   assert.match(idle, /在执行环境里运行这个项目/);
   const starting = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "starting", log: ["解压", "安装依赖：npm install"] }, canStart: true, onStart: () => {} }));
   assert.match(starting, /安装依赖：npm install/);
-  const ready = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "ready", url: "https://8000-x.e2b.app/" }, canStart: true, onStart: () => {} }));
-  assert.match(ready, /<object[^>]*data="https:\/\/8000-x\.e2b\.app\/"/);
+  const { setPreviewHosts } = await import("../src/components/PreviewFrame.tsx");
+  setPreviewHosts(["preview.kumi.example"]);
+  const ready = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "ready", url: "https://8000-x.preview.kumi.example/" }, canStart: true, onStart: () => {} }));
+  setPreviewHosts([]);
+  assert.match(ready, /<object[^>]*data="https:\/\/8000-x\.preview\.kumi\.example\/"/);
   assert.match(ready, />重新启动</);
   const failed = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "npm install 失败" }, canStart: true, onStart: () => {} }));
   assert.match(failed, /npm install 失败/);

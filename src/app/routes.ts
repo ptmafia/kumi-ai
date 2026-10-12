@@ -6,7 +6,7 @@
 export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 // 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面）
-export const SETTINGS_TABS = ["models", "members", "billing", "usage", "api-keys", "sandbox", "publish", "sharing", "audit", "data"] as const;
+export const SETTINGS_TABS = ["models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;

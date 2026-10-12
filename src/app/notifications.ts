@@ -159,7 +159,7 @@ function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
 
 /** 点开去哪：有资产且还在的去资产；离职交接没有单个资产，去资产库「我的」；成为所有者去成员页，其余角色变化没有去处 */
 export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" | "assetAvailable" | "data">): Route | null {
-  if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "sandbox" ? "sandbox" : "publish" };
+  if (n.kind === "setup_request" && n.data.topic === "apps") return { name: "settings", tab: n.data.settings === "data" ? "data" : "publish" };
   if (n.kind === "handover") return { name: "assets" };
   // 发给平台管理员的（Kumi 模型被暂停、对账不一致）：去平台管理「订阅」并打开那个工作空间的抽屉
   if (n.kind === "billing" && n.data.admin && n.data.workspaceId) return { name: "subscriptions", ws: n.data.workspaceId };

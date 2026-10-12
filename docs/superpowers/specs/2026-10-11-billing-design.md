@@ -16,7 +16,7 @@
 | 模型调用路径 | harness 运行：`server/engine/models.ts` 的 `createKumiModels` → `buildProvider`（内置目录走 `server/engine/catalog.ts` 的 `buildBuiltinProvider`）。不经 harness 的三处：会话标题（`server/engine/session-title.ts`）、Agent 起草（`server/engine/agent-draft.ts` 的 `callModel`）、评估评判（`server/evals/deepeval.ts` 的 `providerCompleter`），都用 `server/runtime.ts` 的 `modelFor` + `streamFor` | 托管模型要同时接进两条路径；计量也要两条路径都埋 |
 | 用量记录 | `runs.inputTokens / outputTokens / cost`（`server/engine/wiring.ts` 收尾写，`server/engine/events.ts` 的 `usage` 事件按 lane 去重后累加 `cost`） | `inputTokens` 不含缓存命中；`cacheRead / cacheWrite` 没落库；`cost` 依赖连接上手填的单价，库里全是 0。计费不能直接用 |
 | 额度 | Agent 起草每人每分钟 6 次 / 每空间每天 300 次（**进程内存计数**）。自动规则的 `consumeDailyQuota` 在 `feat/ontology-p1` 的 `server/engine/scheduler.ts` 里，**main 上还没有** | 计费不依赖 `scheduler.ts`（第 3.3 节「用到时结转」、第 6.6 节每小时检查）；起草每天次数改成从 `usage_events` 数（多实例一致） |
-| 沙箱 | 默认平台托管（Cloudflare Containers）；可改用自带 E2B 或自建执行服务（`effectiveSandboxMode`） | 平台托管时沙箱分钟是 Kumi 的成本，要计量；自带时不计 |
+| 沙箱 | 只有平台托管一种（Cloudflare Containers，2026-10-12 删除自带 E2B 与自建执行服务） | 沙箱分钟是 Kumi 的成本，全部计量 |
 | 数据配额 | 本体 200 万实例 / 400 万关系（`server/ontology/quota.ts`），应用数据 20 MB / 5 万行（`server/engine/tables/store.ts`），全部是进程级环境变量 | 改成按工作空间从「套餐权益」读 |
 | 角色 | 所有者 / 编辑者 / 成员 / 查看者（`memberships.role`；`server/members.ts` 改角色，`server/invites.ts` 邀请） | 席位按角色算 |
 | 平台管理 | 设置页「平台管理」只有「商店管理」，`isPlatformAdmin` 由环境变量里的管理员名单决定 | 新增「订阅」分区 |
@@ -78,7 +78,7 @@
 |---|---|---|
 | Kumi 模型 tokens | `成本（微美元）= Σ(未命中输入、缓存读、缓存写、输出 tokens × 各自目录单价)`；`积分 = 成本 × 1.3 ÷ 5,000 微美元` | 即 1 积分 ≈ $0.005 目录价（含 1.3 倍系数）。**内部以 0.001 积分（「毫积分」，整数）记账**，界面显示时向上取整到 1 积分。**取消初稿的「每次运行最少 1 积分」**：一次运行有几十个小请求时逐次取整会多收 |
 | 模型分档（界面表达） | 经济 / 标准 / 高级 / 旗舰 | 后台按实际单价算；模型选择框给「一次分析约 X 积分」参考值 |
-| 平台托管沙箱 | **1 积分 / 分钟**（容器醒着的分钟，向上取整） | 成本约 $0.0012 / 分钟，约 4 倍余量；自带 E2B / 自建执行服务时不扣 |
+| 沙箱 | **1 积分 / 分钟**（容器醒着的分钟，向上取整） | 成本约 $0.0012 / 分钟，约 4 倍余量；所有沙箱分钟都扣（「内部」套餐照记、不限额） |
 | 集成调用、本体实时查询、应用请求、存储 | **不扣积分**，按套餐限额 | 不让人不敢用数据 |
 | 自带 Key 的模型调用 | **不扣积分**，只记 tokens 与参考成本 | 平台费 = 套餐费，不打折 |
 

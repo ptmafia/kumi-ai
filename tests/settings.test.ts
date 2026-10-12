@@ -18,14 +18,12 @@ import {
 } from "../src/features/settings/providers/providerForm.ts";
 import * as providerFormModule from "../src/features/settings/providers/providerForm.ts";
 import { ProviderFields } from "../src/features/settings/providers/ProviderFields.tsx";
-import { sandboxPayload, validateSandboxForm } from "../src/features/settings/sandboxForm.ts";
-import { SandboxFields } from "../src/features/settings/SandboxFields.tsx";
 
 const provider = (data: any = {}, extra: any = {}) =>
   ({ id: "provider_1", kind: "provider", name: "团队默认模型", workspaceId: "w", hasSecret: true, createdAt: 1, updatedAt: 1, data: { protocol: "openai", baseUrl: "https://api.openai.com/v1", model: "gpt-5", contextWindow: 128000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: true, supportsImages: false, maxRetries: 2, ...data }, ...extra }) as any;
 
 test("visibleSettingsTabs / resolveSettingsTab：非所有者只看得到模型连接、用量和数据与存储，访问其他子页回到模型连接（spec §12.1；计费设计 7.2）", () => {
-  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "billing", "usage", "api-keys", "sandbox", "publish", "sharing", "audit", "data"]);
+  assert.deepEqual(visibleSettingsTabs("owner"), ["models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data"]);
   assert.deepEqual(visibleSettingsTabs("editor"), ["models", "usage", "data"]);
   assert.deepEqual(visibleSettingsTabs("viewer"), ["models", "usage", "data"]);
   assert.equal(resolveSettingsTab("billing", "editor"), "models");
@@ -196,53 +194,6 @@ test("providerPills（builtin）：协议标签写明内置目录里的 provider
   assert.ok(pills.some((p) => /内置服务商.*anthropic/.test(p.label)));
 });
 
-test("sandboxForm：E2B 模式只要 API Key（已存密钥时可留空）；外部模式 URL 必须是 http(s)；payload 只带本模式的字段", () => {
-  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: false }), "请填写 E2B API Key");
-  assert.equal(validateSandboxForm({ mode: "e2b", key: "", url: "", template: "" }, { hasKey: true }), null);
-  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "ftp://x", template: "" }, { hasKey: false }), "URL 要以 http:// 或 https:// 开头；留空表示不使用执行服务");
-  assert.equal(validateSandboxForm({ mode: "external", key: "", url: "", template: "" }, { hasKey: false }), null);
-  assert.deepEqual(sandboxPayload({ mode: "e2b", key: "k", url: "http://ignored", template: " base " }), { sandboxMode: "e2b", e2bTemplate: "base", sandboxKey: "k" });
-  assert.deepEqual(sandboxPayload({ mode: "external", key: "", url: " https://s.example/execute ", template: "x" }), { sandboxMode: "external", sandboxUrl: "https://s.example/execute" });
-});
-
-test("SandboxFields：E2B 模式显示 API Key 与模板输入；外部模式显示 URL 与 Token；两个模式都在切换控件里", () => {
-  const e2b = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: false, error: null, onChange: () => {} }));
-  assert.match(e2b, /E2B API Key/);
-  assert.match(e2b, /E2B 模板/);
-  assert.doesNotMatch(e2b, /执行服务地址/);
-  const external = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/execute", template: "" }, hasKey: true, cloudflareAvailable: false, error: null, onChange: () => {} }));
-  assert.match(external, /执行服务地址/);
-  assert.match(external, /访问令牌/);
-  assert.match(external, /密钥已保存/);
-  assert.match(external, /E2B（自带 API Key）/);
-  assert.match(external, /自建执行服务/);
-});
-
-// ---- Cloudflare 执行服务与应用发布：平台内置，工作空间只选 / 只开关 ----
-test("sandboxForm：Cloudflare 模式（平台内置）不需要填写任何字段；payload 只有模式", () => {
-  const f = { mode: "cloudflare" as const, key: "", url: "", template: "" };
-  assert.equal(validateSandboxForm(f, { hasKey: false }), null);
-  assert.deepEqual(sandboxPayload({ ...f, url: "https://ignored/", key: "ignored" }), { sandboxMode: "cloudflare" });
-});
-
-test("SandboxFields（K-22）：平台开通了托管执行服务时默认就是它——显示「已开启 · 平台托管」，自带 E2B / 自建收进「高级」；平台没开通时不提托管", () => {
-  const off = renderToStaticMarkup(h(SandboxFields, { form: { mode: "e2b", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: false, error: null, onChange: () => {} }));
-  assert.doesNotMatch(off, /Cloudflare|平台托管/);
-  const html = renderToStaticMarkup(h(SandboxFields, { form: { mode: "cloudflare", key: "", url: "", template: "" }, hasKey: false, cloudflareAvailable: true, error: null, onChange: () => {} }));
-  assert.match(html, /已开启 · 平台托管的执行环境/);
-  assert.match(html, /不用配置/);
-  assert.doesNotMatch(html, /容器|Node 22|Python 3/, "不写实现细节");
-  assert.match(html, /高级：使用自己的执行服务/);
-  assert.doesNotMatch(html, /E2B（自带 API Key）|自建执行服务/, "高级选项默认收起");
-  assert.doesNotMatch(html, /桥接 Worker 地址|Token|预览域名|<input|docs\/SANDBOX\.md/);
-  // 已经在用自带 E2B / 自建的：高级展开，并能改回平台托管
-  const own = renderToStaticMarkup(h(SandboxFields, { form: { mode: "external", key: "", url: "https://s.example/x", template: "" }, hasKey: true, cloudflareAvailable: true, error: null, onChange: () => {} }));
-  assert.match(own, /改用平台托管/);
-  assert.match(own, /E2B（自带 API Key）/);
-  assert.match(own, /自建执行服务/);
-  assert.match(own, /执行服务地址/);
-});
-
 test("PublishToggle：平台已开通时是一个开关；没开通时说明需要服务端配置，不给开关；不出现任何凭据输入", async () => {
   const { PublishToggle } = await import("../src/features/settings/PublishFields.tsx");
   const on = renderToStaticMarkup(h(PublishToggle, { available: true, enabled: true, busy: false, onChange: () => {} }));
@@ -255,10 +206,10 @@ test("PublishToggle：平台已开通时是一个开关；没开通时说明需�
   assert.match(off, /还没有开通/);
 });
 
-test("设置导航：所有者多了「应用发布」，执行服务页改名", () => {
+test("设置导航：所有者多了「应用发布」；执行服务由平台统一提供，没有单独的分区（只读状态在「数据与存储」里）", () => {
   assert.ok(visibleSettingsTabs("owner").includes("publish"));
   assert.equal(SETTINGS_LABEL.publish, "应用发布");
-  assert.equal(SETTINGS_LABEL.sandbox, "执行服务");
+  assert.ok(!(visibleSettingsTabs("owner") as string[]).includes("sandbox"));
   assert.ok(!visibleSettingsTabs("editor").includes("publish"));
 });
 

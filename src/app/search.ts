@@ -23,11 +23,10 @@ const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
   billing: () => t("search::套餐 升级 付款 发票 账单 积分 席位"),
   usage: () => t("search::用量 积分 消耗 tokens"),
   "api-keys": () => t("search::密钥 令牌 外部系统 调用"),
-  sandbox: () => t("search::沙箱 E2B Cloudflare 执行环境"),
   publish: () => t("search::应用 发布"),
   sharing: () => t("search::公开链接 分享链接"),
   audit: () => t("search::日志 记录 导出"),
-  data: () => t("search::数据 保留 加密 存储"),
+  data: () => t("search::数据 保留 加密 存储 执行服务 执行环境 沙箱"),
 };
 const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string> = {
   tools: () => t("search::HTTP 接口 内置工具"),

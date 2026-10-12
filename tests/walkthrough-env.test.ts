@@ -34,7 +34,6 @@ test("走查环境：只留系统变量与脚本给的值，真实凭据一个�
     CF_SANDBOX_TOKEN: "t",
     CF_DISPATCH_SECRET: "s",
     CF_API_TOKEN: "cf",
-    E2B_API_KEY: "e2b",
     KUMI_DISPATCH_SECRET: "k",
     KUMI_ENCRYPTION_KEY: "key",
     OPENAI_API_KEY: "sk-real",

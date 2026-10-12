@@ -4037,7 +4037,7 @@ test("多实例：上一次运行由别的实例驱动时，本实例缓存的�
 });
 
 test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行仍 completed，并发出 run_notice 提示", async () => {
-  await updateRows("workspaces", { id: workspaceId }, { settings: JSON.stringify({ sandboxUrl: "http://127.0.0.1:9/" }) });
+  Object.assign(process.env, { CF_SANDBOX_URL: "http://127.0.0.1:9/", CF_SANDBOX_TOKEN: "t" });
   try {
     const provider = await makeProvider(chatFixtureBase + "/v1");
     const agent = await makeAgent(provider.id, { sandboxTools: true });
@@ -4049,7 +4049,8 @@ test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行�
     assert.ok(notice, "应有 run_notice");
     assert.match(JSON.parse(notice!.data).text, /沙箱暂时不可用/);
   } finally {
-    await updateRows("workspaces", { id: workspaceId }, { settings: "{}" });
+    delete process.env.CF_SANDBOX_URL;
+    delete process.env.CF_SANDBOX_TOKEN;
   }
 });
 

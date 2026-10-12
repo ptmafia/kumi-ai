@@ -12,7 +12,7 @@ const { repo, tx } = await import("../server/db/data-source.ts");
 // initDb() 之后才解构实体（Global Constraints 的 ESM 那条）
 const { Workspaces } = await import("../server/db/entities.ts");
 
-const ws = (id: string) => ({ id, name: id, createdAt: Date.now(), settings: "{}", secret: null });
+const ws = (id: string) => ({ id, name: id, createdAt: Date.now(), settings: "{}" });
 const exists = async (id: string) => !!(await repo(Workspaces).findOneBy({ id }));
 /** 可由测试手动放行的闸门。只用于在测试里制造交错；生产代码的事务体禁止这样 await
  * 非数据库操作（Global Constraints「事务体内只允许数据库调用」）。 */

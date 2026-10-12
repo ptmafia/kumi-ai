@@ -24,6 +24,9 @@
 4. 验证：在一个会话里让 Agent 执行一条命令、读写一个文件、打开一次项目预览。
 5. 验证通过后删除旧 Worker `pi-studio-sandbox`（只删这一个，不碰账号里其他资源）。
 
+**执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
+- **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
+
 ## 2. 邀请与通知邮件
 
 - 现状：`server/mail.ts` 只有占位，`KUMI_MAIL_PROVIDER=none` 不发信，邀请靠复制链接；邮箱验证链接写进服务端日志。
@@ -95,9 +98,7 @@
 | 运行计时器 | `server/engine/wiring.ts` 的 `armTimeout` / 看门狗用 `setTimeout`，21600000 ms 在 2³¹ 以内；到点先扣掉等你的时间再判断 | 够，不用改 |
 | 实例心跳与租约 | `server/engine/instance.ts` 每 15 秒刷新 `heartbeatAt`，失联 60 秒才被别的实例回收，与运行长短无关 | 够 |
 | SSE / 长连接 | `server/api.ts` 定时发 `: ping`；`keepAliveTimeout` 65 秒；断线后前端按游标续上 | 够；**负载均衡 / 反向代理的空闲超时要 ≥ 心跳间隔**（Nginx `proxy_read_timeout`、ALB idle timeout 默认 60 秒，保持默认即可，别调低） |
-| E2B 沙箱 | 空闲 `E2B_IDLE_MS`（默认 10 分钟）没人用就到期；以前只有调命令 / 读写文件时续期，Agent 长时间思考或等你回答时可能被回收、文件丢失 | **已处理**：运行期间每 `min(E2B_IDLE_MS/2, 5 分钟)` 调一次 `keepAlive` 续期。**另外 E2B 单个沙箱有最长寿命（Hobby 1 小时、Pro 24 小时）**：上线必须用 Pro 及以上，否则超过 1 小时的运行中途沙箱会被强制销毁 |
-| Cloudflare 沙箱 | 容器按 SDK 的 `sleepAfter` 休眠，休眠后磁盘不保留；执行器没有续期接口 | **待做**：执行器 Worker 加 `POST /env/keepalive`（调用 `sandbox.setKeepAlive` 或把 `sleepAfter` 设到 ≥ 30 分钟），服务端在上面的续期定时器里调它；做之前，用 Cloudflare 沙箱的长任务若中途 10 分钟以上不碰沙箱，文件可能丢 |
-| 自建执行服务 | 由服务方自己管理寿命 | 写进自建执行服务的接入说明：会话沙箱至少保留 6 小时或支持续期 |
+| 沙箱（平台托管，唯一的执行服务） | 容器无操作 10 分钟（`INACTIVITY_MS`）休眠，休眠后磁盘不保留；执行器没有续期接口（原来给 E2B 用的运行期续期定时器已随 E2B 删除） | **待做**：执行器 Worker 加 `POST /env/keepalive`（调用 `setInactivityTimeout` 延长或保持容器），服务端在运行期间定时调它（间隔取休眠时间的一半）；做之前，长任务若中途 10 分钟以上不碰沙箱（长时间思考、等你回答），沙箱里的文件可能丢。续期期间沙箱分钟照计（`SANDBOX_METER_IDLE_MS` 要同步看） |
 | 单条命令 | `bash` 工具单条命令上限 15 分钟（`SANDBOX_EXEC_MAX_TIMEOUT_MS`），与运行上限无关 | 够；长处理拆成多条命令 |
 | API Key 运行 | 与界面同一条运行链路，异步：`POST /sessions/:id/runs` 立即返回 runId，调用方轮询或订阅事件；没有同步等待的接口 | 够；调用方的 HTTP 客户端不需要长超时 |
 | 评估运行 | `server/evals/service.ts` 每条用例等到 Agent 的运行时间上限 + 30 秒 | 一批用例最长可能等很久：**上线前考虑给评估单独的上限**（例如每条 15 分钟），或评估时覆盖运行限制 |
@@ -168,7 +169,7 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
   - 上游地址：Moonshot 用中国站 `api.moonshot.cn`、DashScope 用北京地域；境外部署要换国际站时改 `UPSTREAM_BASE_URL`。
   - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
   - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。
-- **平台托管沙箱计费**：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
+- **沙箱计费**（所有沙箱分钟都计，执行服务只剩平台托管）：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
 
 ## 19. 计费上线：收款（B5）
 

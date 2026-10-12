@@ -23,8 +23,8 @@ const { addResource, resource, now, encrypt } = await import("../server/store");
 const { publishStaticSite, deletePublishedScript, unpublishScript, unpublishApp, publishScriptName, assetHashOf, publishSettingsFor, publishAsset } = await import("../server/engine/cloudflare-publish");
 const { storeAssetBytes } = await import("../server/engine/assets");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
-const { _setE2bBackendForTests, _resetE2bPoolsForTests, prepareSandbox } = await import("../server/engine/sandbox");
-const { fakeE2bBackend } = await import("./helpers/fake-e2b");
+const { prepareSandbox } = await import("../server/engine/sandbox");
+const { startFakeSandbox } = await import("./helpers/fake-sandbox");
 const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
@@ -38,8 +38,7 @@ const cc = BACKGROUND_CONTEXT;
 const cfg = { accountId: CF.accountId, namespace: CF.namespace, apiToken: CF.token, urlTemplate };
 async function configurePublish(enabled = true) {
   await updateRows("workspaces", { id: workspaceId }, {
-    settings: JSON.stringify({ sandboxMode: "e2b", publish: { enabled } }),
-    secret: encrypt("e2b-key"),
+    settings: JSON.stringify({ publish: { enabled } }),
   });
 }
 
@@ -136,8 +135,7 @@ test("publishAsset：HTML 资产直接发布；项目 zip 取 dist/build/out/根
 
 test("publish_app 工具：需审批；把沙箱里构建好的目录发布出去，产出 app 资产并发 artifact_created", async () => {
   await configurePublish();
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+  const sbx = await startFakeSandbox();
   try {
     const agent = await addResource(ctx, "agent", "发布 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
@@ -166,8 +164,7 @@ test("publish_app 工具：需审批；把沙箱里构建好的目录发布出�
     assert.equal(app.data.format, "app");
     assert.ok((await eventsOfRun("run_cf")).some((e: any) => e.type === "artifact_created"));
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    await sbx.stop();
   }
 });
 
@@ -206,17 +203,16 @@ test("网络层断开会重试（实测本机到 api.cloudflare.com 偶发 fetch
   const r = await publishStaticSite(cfg, publishScriptName(workspaceId, "u_cf", "retry-site"), site, { spa: false });
   assert.equal(fake.fetchApp(r.scriptName, "/")!.status, 200);
   fake.dropNext(50);
-  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_cf", "retry-site-2"), site, { spa: false }), /连接 Cloudflare API 失败/);
+  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_cf", "retry-site-2"), site, { spa: false }), /连接发布服务失败/);
   fake.dropNext(0);
   const before = fake.calls.length;
-  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "u_cf", "retry-site-3"), site, { spa: false }), /Cloudflare API 调用失败/);
+  await assert.rejects(publishStaticSite({ ...cfg, apiToken: "wrong" }, publishScriptName(workspaceId, "u_cf", "retry-site-3"), site, { spa: false }), /发布服务调用失败/);
   assert.equal(fake.calls.length - before, 1, "HTTP 错误只调用一次");
 });
 
 test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者自动安装并固定、插槽默认绑定当前 Agent；manifest 不合法时不发布", async () => {
   await configurePublish();
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+  const sbx = await startFakeSandbox();
   try {
     const agent = await addResource(ctx, "agent", "做应用的 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
@@ -255,8 +251,7 @@ test("publish_app 读项目里的 kumi-app.json：manifest 存进应用、作者
     await assert.rejects(tool.execute("c2", { path: "/home/user/projects/bad/dist", name: "bad-app" }, () => {}, tc, inv, cc), /暂不支持应用后端/);
     assert.equal(fake.scripts.size, before);
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    await sbx.stop();
   }
 });
 
@@ -298,8 +293,7 @@ test("带工具的应用：/.kumi/tools.js 作为模块与包装器一起上传�
 
 test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json 旁），否则不发布", async () => {
   await configurePublish();
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+  const sbx = await startFakeSandbox();
   try {
     const agent = await addResource(ctx, "agent", "工具 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
@@ -323,8 +317,7 @@ test("publish_app：manifest 声明了工具就要有 tools.js（kumi-app.json �
     const out = JSON.parse(((await tool.execute("c2", { path: "/home/user/projects/t1/dist", name: "t1" }, () => {}, tc, inv, cc)).content as any[])[0].text);
     assert.equal(fake.scripts.get((await resource(ctx, out.id, "artifact")).data.scriptName)!.modules["tools.js"], "export default { async hello() { return 'hi'; } };");
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    await sbx.stop();
   }
 });
 
@@ -342,8 +335,7 @@ test("审查 I3：沿用旧 manifest 重新发布时，从旧构建产物带上 
 
 test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.json 不作为公开静态文件上传", async () => {
   await configurePublish();
-  const backend = fakeE2bBackend();
-  _setE2bBackendForTests(() => backend);
+  const sbx = await startFakeSandbox();
   try {
     const agent = await addResource(ctx, "agent", "根目录 Agent", {
       description: "", prompt: "p", color: "blue", providerId: "demo", model: "", skillIds: [], toolIds: [], mcpIds: [], integrationIds: [],
@@ -368,8 +360,7 @@ test("审查 I6：发布目录就是项目根目录时，tools.js 与 kumi-app.j
     assert.deepEqual(Object.keys(s.assets).sort(), ["/index.html"]);
     assert.match(s.modules["tools.js"], /SECRET-IN-TOOLS/);
   } finally {
-    _setE2bBackendForTests(undefined);
-    await _resetE2bPoolsForTests();
+    await sbx.stop();
   }
 });
 

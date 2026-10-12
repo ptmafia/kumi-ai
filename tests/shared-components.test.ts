@@ -65,27 +65,32 @@ test("AgentAvatar 未知颜色回落到 blue", () => {
   assert.match(renderToStaticMarkup(h(AgentAvatar, { color: "teal" })), /bg-agent-teal-bg/);
 });
 
-test("PreviewFrame：只嵌 E2B 的 https 预览地址（object，不用 iframe）；其他地址不嵌入、给出原因", async () => {
-  const { PreviewFrame, isPreviewUrl } = await import("../src/components/PreviewFrame.tsx");
-  assert.equal(isPreviewUrl("https://8000-abc123.e2b.app/"), true);
-  assert.equal(isPreviewUrl("https://5173-abc.e2b.dev/path?q=1"), true);
-  assert.equal(isPreviewUrl("http://8000-abc.e2b.app/"), false);
-  assert.equal(isPreviewUrl("https://evil.com/?x=.e2b.app"), false);
-  assert.equal(isPreviewUrl("https://e2b.app.evil.com/"), false);
+test("PreviewFrame：只嵌平台可信主机的 https 预览地址（object，不用 iframe）；其他地址不嵌入、给出原因", async () => {
+  const { PreviewFrame, isPreviewUrl, setPreviewHosts } = await import("../src/components/PreviewFrame.tsx");
+  setPreviewHosts(["preview.kumi.example"]);
+  assert.equal(isPreviewUrl("https://8000-abc123.preview.kumi.example/"), true);
+  assert.equal(isPreviewUrl("https://5173-abc.preview.kumi.example/path?q=1"), true);
+  assert.equal(isPreviewUrl("http://8000-abc.preview.kumi.example/"), false);
+  assert.equal(isPreviewUrl("https://evil.com/?x=.preview.kumi.example"), false);
+  assert.equal(isPreviewUrl("https://preview.kumi.example.evil.com/"), false);
+  assert.equal(isPreviewUrl("https://user:pw@8000-abc.preview.kumi.example/"), false);
   assert.equal(isPreviewUrl("javascript:alert(1)"), false);
-  const ok = renderToStaticMarkup(h(PreviewFrame, { url: "https://8000-abc.e2b.app/", title: "站点" }));
-  assert.match(ok, /<object[^>]*data="https:\/\/8000-abc\.e2b\.app\/"[^>]*type="text\/html"/);
+  // 不再有写死的第三方预览域名：只认服务端下发的主机
+  assert.equal(isPreviewUrl("https://8000-abc.e2b.app/"), false);
+  const ok = renderToStaticMarkup(h(PreviewFrame, { url: "https://8000-abc.preview.kumi.example/", title: "站点" }));
+  assert.match(ok, /<object[^>]*data="https:\/\/8000-abc\.preview\.kumi\.example\/"[^>]*type="text\/html"/);
   assert.doesNotMatch(ok, /<iframe/);
   const bad = renderToStaticMarkup(h(PreviewFrame, { url: "https://evil.com/", title: "x" }));
   assert.doesNotMatch(bad, /<object/);
   assert.match(bad, /不是可信的预览地址/);
+  setPreviewHosts([]);
 });
 
-test("预览放行名单：用服务端下发的平台可信主机（Cloudflare 预览域名、桥接 Worker 主机、发布域名）；子域与本域都放行，其他不放行", async () => {
+test("预览放行名单：用服务端下发的平台可信主机 settings.platformHosts（预览域名、执行服务主机、发布域名）；子域与本域都放行，其他不放行", async () => {
   const { isPreviewUrl, setPreviewHosts, previewHostsFrom } = await import("../src/components/PreviewFrame.tsx");
-  const hosts = previewHostsFrom({ cloudflare: { sandbox: true, hosts: ["Preview.acme.com", "kumi-sandbox.acme.workers.dev", "apps.acme.com"] } } as any);
+  const hosts = previewHostsFrom({ platformHosts: ["Preview.acme.com", "kumi-sandbox.acme.workers.dev", "apps.acme.com", "apps.acme.com", ""] });
   assert.deepEqual(hosts.sort(), ["apps.acme.com", "kumi-sandbox.acme.workers.dev", "preview.acme.com"]);
-  assert.deepEqual(previewHostsFrom({} as any), []);
+  assert.deepEqual(previewHostsFrom({}), []);
   setPreviewHosts(hosts);
   assert.equal(isPreviewUrl("https://8000-ws1-s1.preview.acme.com/"), true);
   assert.equal(isPreviewUrl("https://a-12345678-shop.apps.acme.com/"), true);
@@ -93,7 +98,7 @@ test("预览放行名单：用服务端下发的平台可信主机（Cloudflare 
   assert.equal(isPreviewUrl("https://acme.workers.dev/"), false);
   assert.equal(isPreviewUrl("https://evilpreview.acme.com/"), false);
   assert.equal(isPreviewUrl("http://8000-x.preview.acme.com/"), false);
-  assert.equal(isPreviewUrl("https://8000-x.e2b.app/"), true, "E2B 始终放行");
+  assert.equal(isPreviewUrl("https://8000-x.e2b.app/"), false, "没有写死的第三方预览域名");
   setPreviewHosts([]);
   assert.equal(isPreviewUrl("https://a-1-shop.apps.acme.com/"), false);
 });

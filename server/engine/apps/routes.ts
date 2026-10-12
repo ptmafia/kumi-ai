@@ -84,9 +84,11 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       requireEdit(ctx);
       if (ctx.role === "owner") fail(400, "你就是工作空间所有者，可以直接完成设置");
       const r = await createReadiness(ctx);
-      const missing = r.missing.filter((m) => m === "publish_disabled" || m === "sandbox_missing");
+      // 只有应用发布是所有者能开的；执行服务由平台统一提供（没开通时只有平台管理员能处理，不打扰所有者）
+      const missing = r.missing.filter((m) => m === "publish_disabled");
+      if (!missing.length) fail(400, "这些需要平台管理员来开通");
       const { requestOwnerSetup } = await import("../../assets/notifications");
-      const sent = await requestOwnerSetup(ctx, { assetId: null, data: { topic: "apps", missing, settings: missing[0] === "sandbox_missing" ? "sandbox" : "publish" } });
+      const sent = await requestOwnerSetup(ctx, { assetId: null, data: { topic: "apps", missing, settings: "publish" } });
       h.send(res, { sent });
       return true;
     }

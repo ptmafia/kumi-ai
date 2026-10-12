@@ -262,7 +262,7 @@ try {
   await check("探索应用", "#/apps");
   await check("探索应用-我的", "#/apps/mine");
   await check("全部会话", "#/sessions");
-  for (const tab of ["models", "members", "api-keys", "sandbox", "publish", "sharing", "audit", "data"]) await check(`设置-${tab}`, `#/settings/${tab}`);
+  for (const tab of ["models", "members", "api-keys", "publish", "sharing", "audit", "data"]) await check(`设置-${tab}`, `#/settings/${tab}`);
   await check("Agent编辑页", `#/agents/${demoAgent.id}`);
   await check("新建Agent", "#/agents/new");
 

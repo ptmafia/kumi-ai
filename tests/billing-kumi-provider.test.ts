@@ -202,7 +202,7 @@ test("已有默认模型的不改；启动补建幂等（缺的补上、已有�
   await setDefaultProviderId(ctx.workspaceId, own.id);
   const { seedUser } = await import("./helpers/db.ts");
   await seedUser("u_bare");
-  await repo(Workspaces).insert({ id: "ws_kumi_bare", name: "没有默认", createdAt: Date.now(), settings: "{}", secret: null });
+  await repo(Workspaces).insert({ id: "ws_kumi_bare", name: "没有默认", createdAt: Date.now(), settings: "{}" });
   const { Memberships } = await import("../server/db/entities.ts");
   await repo(Memberships).insert({ workspaceId: "ws_kumi_bare", userId: "u_bare", role: "owner" });
   const created = await kp.ensureKumiConnections();

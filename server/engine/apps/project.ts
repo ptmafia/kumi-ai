@@ -188,7 +188,7 @@ export async function openProject(
     .filter(([p]) => !p.endsWith("/"))
     .map(([p, b]) => [safeRel(p), b] as const)
     .filter((e): e is readonly [string, Uint8Array] => !!e[0]);
-  // 小并发写入：E2B 每个文件一次请求
+  // 小并发写入：执行服务每个文件一次请求
   for (let i = 0; i < entries.length; i += 8) {
     await Promise.all(
       entries.slice(i, i + 8).map(async ([rel, bytes]) => {

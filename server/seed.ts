@@ -98,7 +98,6 @@ export async function createWorkspace(
       name,
       createdAt,
       settings: "{}",
-      secret: null,
     });
     await repo(Memberships).insert({ workspaceId: wid, userId, role: "owner" });
     // 订阅与余额（计费 B4）：按 KUMI_BILLING_DEFAULT_PLAN（非生产默认「内部」）

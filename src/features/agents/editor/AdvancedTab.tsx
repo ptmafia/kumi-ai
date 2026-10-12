@@ -139,7 +139,7 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
         <SwitchRow
           id={fieldDomId("sandboxTools")}
           title={FIELD_LABEL.sandboxTools}
-          description={t("能执行命令、读写文件，在隔离的执行环境里运行；工作空间没配置执行环境时不生效。")}
+          description={t("能执行命令、读写文件，在隔离的执行环境里运行；平台没有开通执行服务时不生效。")}
           // 能做应用要它（shared/agent-sandbox.ts）：关掉时能做应用跟着关
           note={
             d.sandboxTools && !builtinEnvOf(data.settings).sandbox ? (

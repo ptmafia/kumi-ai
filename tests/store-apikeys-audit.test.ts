@@ -11,7 +11,7 @@ const store = await import("../server/store.ts");
 const ctx = { workspaceId: "ws1", userId: "u1", role: "owner" as const };
 before(async () => {
   await repo(Users).insert({ id: "u1", email: "a@b.c", name: "n", password: "p", createdAt: store.now() });
-  await repo(Workspaces).insert({ id: "ws1", name: "W", createdAt: store.now(), settings: "{}", secret: null });
+  await repo(Workspaces).insert({ id: "ws1", name: "W", createdAt: store.now(), settings: "{}" });
   await repo(Memberships).insert({ workspaceId: "ws1", userId: "u1", role: "owner" });
 });
 after(async () => { await teardownTestDb(); });

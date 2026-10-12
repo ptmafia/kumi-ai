@@ -298,7 +298,8 @@ test("创建应用：阶段（仅自己可见 → 已分享 → 已上架）；�
   assert.equal(stageOf({ listed: false, visibility: "workspace" }), "shared");
   assert.equal(stageOf({ listed: true, visibility: "private" }), "listed");
   assert.equal(missingInfo("publish_disabled").settings, "publish");
-  assert.equal(missingInfo("sandbox_missing").settings, "sandbox");
+  assert.equal(missingInfo("sandbox_missing").settings, undefined, "执行服务由平台开通，工作空间设置里改不了");
+  assert.match(missingInfo("sandbox_missing").label, /平台管理员/);
   assert.equal(missingInfo("viewer").settings, undefined);
   assert.equal(missingInfo("publish_unavailable").settings, undefined, "平台没开通，工作空间设置里也改不了");
   assert.equal(BUILTIN_TEMPLATES.length, 8);

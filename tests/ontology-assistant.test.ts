@@ -122,8 +122,8 @@ test("服务端：推荐 / 最近 / 团队常用不算它；不能被 @ 点名�
   assert.ok(ids.includes(normal.body.id));
   assert.ok(!ids.includes(builderId), "质量概览");
 
-  // 工作空间设置（执行服务）保存时保留构建助手的记录
-  const patch = await app.request("/settings", "PATCH", { sandboxMode: "external", sandboxUrl: "" });
+  // 工作空间设置（分享）保存时保留构建助手的记录
+  const patch = await app.request("/settings/sharing", "PATCH", { publicLinks: true });
   assert.equal(patch.status, 200, patch.text);
   assert.equal((await settingsOf()).ontologyBuilder?.agentId, builderId, "设置保存");
 });

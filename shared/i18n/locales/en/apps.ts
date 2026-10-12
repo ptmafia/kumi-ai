@@ -1,5 +1,6 @@
 // 英文：apps 模块的译文（键 = 简体中文源文案；同一句在不同位置意思不同时用「语境::原文」区分）。
 const dict: Record<string, string> = {
+  "平台还没有开通执行服务，Agent 要用它来开发和构建应用。请联系平台管理员。": "The platform hasn't enabled the execution service yet. Agents need it to develop and build apps. Contact your platform admin.",
   "可选，例如「活动报名表」；不填由 Agent 起名": "Optional, e.g. \"Event signup\"; leave blank to let the agent name it",
   "应用名：{name}（用户起的名字，发布时 publish_app 的 title 原样用它）\n\n{request}": "App name: {name} (named by the user; use it as-is for publish_app's title)\n\n{request}",
   "权限": "Permissions",
@@ -292,7 +293,6 @@ const dict: Record<string, string> = {
   "撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。": "Revoking takes effect right away: numbers or buttons in the app that use this permission stop working. App updates won't get it back automatically; you can restore it here.",
   "未授权": "Not allowed",
   "只对你自己生效：你和这些 Agent 会话时它们能用这些工具。别人用同一个 Agent 时，要对方在自己的「权限」里也勾上。勾选后立即保存。": "Applies only to you: these agents can use the tools in your conversations with them. When others use the same agent, they need to tick it in their own \"Permissions\" too. Changes save right away.",
-  "工作空间还没有配置执行服务，Agent 要用它来开发和构建应用。": "The workspace has no execution service yet. Agents need it to develop and build apps.",
   "应用要执行这个操作（会改动数据或发出内容），你确认后才会执行。": "The app wants to run this action (it changes data or sends something out). It runs only after you approve.",
   "目前只有你自己看得到，点「分享…」给工作空间成员": "Only you can see it for now. Click \"Share…\" to give it to workspace members",
 };

@@ -116,7 +116,7 @@ test("没开启的内置技能：灰着列在最后、写明怎么开启；不�
   const lock = (n: string) => list.find((c) => c.name === n)!.lock!;
   assert.equal(lock("integration-creator").reason, "在 Agent 设置里开启「集成构建」后可用");
   assert.equal(lock("integration-creator").need, "agent");
-  assert.equal(lock("app-creator").reason, "工作空间还没配置执行环境");
+  assert.equal(lock("app-creator").reason, "平台还没有开通执行服务");
   assert.equal(lock("app-creator").need, "workspace");
   assert.equal(lock("kumi-cards").reason, "在 Agent 设置里开启「交互卡片」后可用");
   // 工作空间准备好了、只差 Agent 的开关
@@ -139,7 +139,7 @@ test("没开启的内置技能：灰着列在最后、写明怎么开启；不�
   assert.ok(asEditor.indexOf("未开启的内置技能") > asEditor.indexOf("/ad-copy"), "列在最后");
   const asMember = view(() => undefined);
   assert.doesNotMatch(asMember, /去开启|去设置/);
-  assert.match(asMember, /工作空间还没配置执行环境/);
+  assert.match(asMember, /平台还没有开通执行服务/);
 });
 
 test("回归：直接输入「/app-creator 做一个报名表」与从菜单选一样——可用时运行技能；没开启时说明原因、不发出去，也不当普通消息", () => {
@@ -170,7 +170,7 @@ test("回归：直接输入「/app-creator 做一个报名表」与从菜单选�
   assert.doesNotMatch(render(on), /data-composer-locked/);
 });
 
-test("「去开启 / 去设置」：改 Agent 开关要有这个 Agent 的编辑权限；配执行环境、应用发布只有所有者", () => {
+test("「去开启 / 去设置」：改 Agent 开关要有这个 Agent 的编辑权限；开应用发布只有所有者；执行服务没开通时谁都不给按钮", () => {
   const off = commandsFor(agentOf({ interactiveUi: false }), [], { sandbox: true, publish: false });
   const skill = off.find((c) => c.name === "skill-creator")!;
   const app = off.find((c) => c.name === "app-creator")!;
@@ -179,12 +179,12 @@ test("「去开启 / 去设置」：改 Agent 开关要有这个 Agent 的编辑
   assert.equal(enableRouteFor(skill, { agent, role: "member", env: NONE }), undefined);
   assert.equal(enableRouteFor(skill, { agent: agentOf({}, { permission: "use" }), role: "editor", env: NONE }), undefined, "只有使用权限的 Agent");
   assert.deepEqual(enableRouteFor(app, { agent, role: "owner", env: { sandbox: true, publish: false } }), { name: "settings", tab: "publish" });
-  assert.deepEqual(enableRouteFor(app, { agent, role: "owner", env: NONE }), { name: "settings", tab: "sandbox" });
+  assert.equal(enableRouteFor(app, { agent, role: "owner", env: NONE }), undefined, "执行服务没开通：所有者也改不了（找平台管理员），不给按钮");
   assert.equal(enableRouteFor(app, { agent, role: "editor", env: NONE }), undefined);
 });
 
 test("工作空间差什么：先执行环境，再应用发布，用大白话写", () => {
-  assert.deepEqual(appWorkspaceGap(NONE), { text: "工作空间还没配置执行环境", settings: "sandbox" });
+  assert.deepEqual(appWorkspaceGap(NONE), { text: "平台还没有开通执行服务", settings: "data" });
   assert.deepEqual(appWorkspaceGap({ sandbox: true, publish: false }), { text: "工作空间还没开通应用发布", settings: "publish" });
   assert.equal(appWorkspaceGap(READY), null);
   assert.equal(builtinLockReason({ appCreator: true, sandboxTools: true }, "appCreator", READY), null);
@@ -195,7 +195,7 @@ test("工作空间差什么：先执行环境，再应用发布，用大白话�
 test("用户可见文案：开关按结果命名，不再出现「沙箱工具」「允许创建技能」「允许创建系统集成」", () => {
   const keys = Object.keys(DICTS.en);
   for (const old of ["沙箱工具", "允许创建技能", "允许创建系统集成", "需要沙箱"]) assert.deepEqual(keys.filter((k) => k.includes(old)), [], old);
-  for (const k of ["应用构建", "技能构建", "集成构建", "代码执行", "工作空间还没配置执行环境", "工作空间还没开通应用发布", "这个 Agent 还不能做应用"]) {
+  for (const k of ["应用构建", "技能构建", "集成构建", "代码执行", "平台还没有开通执行服务", "工作空间还没开通应用发布", "这个 Agent 还不能做应用"]) {
     assert.ok(DICTS.en[k] && DICTS.ja[k], k);
   }
   for (const v of Object.values(DICTS.en)) assert.doesNotMatch(v, /Sandbox tools|Allow creating (skills|integrations)/);

@@ -37,11 +37,11 @@ test("429 / 5xx 会退避重试（Retry-After 生效），之后成功", async (
 
 test("一直 5xx 才报错；4xx（非 429）不重试", async () => {
   fake.failNext(50, 502);
-  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_res", "down"), site("x"), { spa: false }), /Cloudflare API 调用失败/);
+  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_res", "down"), site("x"), { spa: false }), /发布服务调用失败/);
   fake.failNext(0, 500);
   const before = fake.calls.length;
   fake.failNext(1, 400);
-  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_res", "bad"), site("x"), { spa: false }), /Cloudflare API 调用失败/);
+  await assert.rejects(publishStaticSite(cfg, publishScriptName(workspaceId, "u_res", "bad"), site("x"), { spa: false }), /发布服务调用失败/);
   assert.equal(fake.calls.length - before, 1, "400 只调用一次");
 });
 

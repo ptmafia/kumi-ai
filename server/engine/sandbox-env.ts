@@ -1,5 +1,5 @@
-// 沙箱即 ExecutionEnv（spec §4 Phase 9）：用执行服务的 /env/* 协议（docs/SANDBOX.md）实现 pi-agent-core
-// 的 ExecutionEnv。harness 内置的 bash / read / write / edit 工具与 loadSkills 只认这个接口——实现了它，
+// 沙箱即 ExecutionEnv（spec §4 Phase 9）：用平台执行服务（sandbox/cloudflare-executor 桥接 Worker）的 /env/* 协议
+// （docs/SANDBOX.md）实现 pi-agent-core 的 ExecutionEnv。harness 内置的 bash / read / write / edit 工具与 loadSkills 只认这个接口——实现了它，
 // 模型的每一次文件读写与命令都落在租户自己的沙箱里，Kumi 主进程永远不执行模型给出的命令。
 //
 // 约定：
@@ -22,9 +22,19 @@ import {
   type ShellExecResult,
 } from "@earendil-works/pi-agent-core";
 import { readLimited, safeFetch } from "../network";
-import { execTimeoutMs } from "./e2b-env";
 
-/** 执行服务单次响应体上限（终审 I2：URL 是租户配置的，不能让一个租户把共享进程的内存吃光） */
+/** bash 工具没给 timeout 时的默认上限：写代码要装依赖、编译、跑测试，60 秒不够 */
+export const SANDBOX_EXEC_DEFAULT_TIMEOUT_MS = Math.max(60_000, Number(process.env.SANDBOX_EXEC_DEFAULT_TIMEOUT_MS) || 600_000);
+/** 模型给的 timeout 上限（默认 15 分钟）：防止一个离谱的 timeout 把沙箱续命几个小时 */
+export const EXEC_MAX_TIMEOUT_MS = Math.max(SANDBOX_EXEC_DEFAULT_TIMEOUT_MS, Number(process.env.SANDBOX_EXEC_MAX_TIMEOUT_MS) || 15 * 60_000);
+/** 命令超时（毫秒）：没给（或非法）用默认值，给了按秒换算并夹到 [1s, 上限] */
+export function execTimeoutMs(seconds: number | undefined): number {
+  const n = Number(seconds);
+  if (!Number.isFinite(n) || n <= 0) return SANDBOX_EXEC_DEFAULT_TIMEOUT_MS;
+  return Math.min(Math.max(Math.round(n * 1000), 1000), EXEC_MAX_TIMEOUT_MS);
+}
+
+/** 执行服务单次响应体上限（不让一次异常响应把共享进程的内存吃光） */
 export const SANDBOX_RESPONSE_MAX_BYTES = Math.max(64 * 1024, Number(process.env.SANDBOX_RESPONSE_MAX_BYTES) || 4 * 1024 * 1024);
 
 async function readJsonLimited(r: Response): Promise<any> {
@@ -33,7 +43,7 @@ async function readJsonLimited(r: Response): Promise<any> {
 }
 
 export type SandboxEnvOptions = {
-  /** 执行服务地址（工作空间设置里的 sandboxUrl）；/env/* 按根路径解析 */
+  /** 执行服务地址（服务端 CF_SANDBOX_URL）；/env/* 按根路径解析 */
   baseUrl: string;
   token?: string;
   envId: string;
@@ -162,7 +172,7 @@ export class SandboxExecutionEnv implements ExecutionEnv {
     const limits = options?.capture?.limits;
     const maxBytes = limits?.maxBytes ?? 50 * 1024;
     const maxLines = limits?.maxLines ?? 2000;
-    // 与内置 E2B 统一：没给 timeout 用默认 600s，模型给的夹到上限；执行服务与 HTTP 两头都按它来
+    // 没给 timeout 用默认 600s，模型给的夹到上限；执行服务与 HTTP 两头都按它来
     const timeoutMs = execTimeoutMs(options?.timeout);
     try {
       const r = await this.post<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }>(

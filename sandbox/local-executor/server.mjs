@@ -1,15 +1,14 @@
 /**
- * Kumi 执行服务 —— 本地开发实现（**仅限开发机**）
+ * Kumi 执行服务 —— 本地开发 / 走查用的替身（**仅限开发机**）
  *
- * 实现 docs/SANDBOX.md 的两套协议：
- *   - 旧的无状态 `POST /`（技能脚本一次性执行）
- *   - 新的有状态 `POST /env/open|exec|fs|close`（spec Phase 9：沙箱即 ExecutionEnv）
+ * 实现与平台执行服务（sandbox/cloudflare-executor 桥接 Worker）相同的 `POST /env/open|exec|fs|expose|close` 协议
+ * （docs/SANDBOX.md），本机开发与走查时把 CF_SANDBOX_URL / CF_SANDBOX_TOKEN 指向它。
  *
  * 它直接用宿主机的 node fs / bash 跑命令，没有任何隔离，只做了两件事兜底：
  *   1. 只监听 127.0.0.1（不可配置）；
  *   2. 每个 env 的所有路径都限制在 `<rootDir>/<key>/` 下（绝对路径、`..` 越界一律 permission_denied；
  *      不追踪符号链接的越界）。
- * 生产环境请用 sandbox/e2b-executor 或自己实现协议的隔离服务。
+ * 生产环境用 sandbox/cloudflare-executor。
  */
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
@@ -183,50 +182,6 @@ function makeEnv(root) {
   };
 }
 
-/** 旧协议：把技能包写进一次性目录后按扩展名跑脚本。 */
-const interpreterFor = (path) => {
-  if (path.endsWith(".py")) return ["python3"];
-  if (path.endsWith(".mjs") || path.endsWith(".js")) return ["node"];
-  if (path.endsWith(".ts")) return ["npx", "-y", "tsx"];
-  if (path.endsWith(".sh")) return ["bash"];
-  return null;
-};
-const safeRelPath = (p) => {
-  if (typeof p !== "string" || !p || p.startsWith("/") || p.includes("\\") || p.includes("\0")) return null;
-  const parts = p.split("/");
-  if (parts.some((s) => s === "." || s === ".." || s === "")) return null;
-  return parts.join("/");
-};
-const shellQuote = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
-
-async function legacyExecute(rootDir, body, maxOutputBytes) {
-  const { skill, path: scriptPath, args, files, executionId } = body;
-  if (typeof executionId !== "string" || !executionId) throw badRequest("executionId 缺失");
-  if (typeof skill !== "string" || !skill) throw badRequest("skill 缺失");
-  const rel = safeRelPath(scriptPath);
-  if (!rel) throw badRequest("path 非法");
-  if (!rel.startsWith("scripts/")) throw badRequest("只允许执行 scripts/ 下的文件");
-  if (!Array.isArray(files) || !files.length) throw badRequest("files 缺失");
-  const interpreter = interpreterFor(rel);
-  if (!interpreter) throw badRequest(`不支持的脚本类型：${rel}（支持 .py .js .mjs .ts .sh）`);
-  if (!files.some((f) => f.path === scriptPath)) throw badRequest("files 里没有 path 指向的脚本");
-  await mkdir(join(rootDir, ".legacy"), { recursive: true });
-  const work = await mkdtemp(join(rootDir, ".legacy", "run-"));
-  for (const f of files) {
-    const p = safeRelPath(f?.path);
-    if (!p) throw badRequest(`文件路径非法：${f?.path}`);
-    if (typeof f.base64 !== "string") throw badRequest(`${p} 缺少 base64`);
-    await mkdir(resolve(work, p, ".."), { recursive: true });
-    await writeFile(join(work, p), Buffer.from(f.base64, "base64"));
-  }
-  const env = makeEnv(work);
-  const argv = Array.isArray(args) ? args.map(String) : [];
-  const cmd = [...interpreter, rel, ...argv].map(shellQuote).join(" ");
-  const r = await env.exec({ command: cmd, env: { SKILL_NAME: skill }, maxOutputBytes, ...(body.timeout ? { timeout: body.timeout } : {}) });
-  if (!r.ok) return { exitCode: 124, stdout: "", stderr: r.error.message, artifacts: [] };
-  return { exitCode: r.value.exitCode, stdout: r.value.stdout, stderr: r.value.stderr, artifacts: [] };
-}
-
 /**
  * 建服务（不 listen）。tests/sandbox-local-executor.test.ts 在进程内用它。
  * @param {{ rootDir: string; authToken?: string; idleMs?: number; maxOutputBytes?: number }} o
@@ -309,9 +264,6 @@ export function createLocalExecutor(o) {
           const env = envOf(body);
           return send(res, 200, resultJson(await env.exec({ ...body, maxOutputBytes: body.maxOutputBytes ?? maxOutputBytes })));
         }
-        case "/":
-        case "/execute":
-          return send(res, 200, await legacyExecute(rootDir, body, maxOutputBytes));
         default:
           return send(res, 404, { error: `未知路径 ${url}` });
       }

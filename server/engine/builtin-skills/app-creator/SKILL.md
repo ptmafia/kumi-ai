@@ -8,7 +8,7 @@ metadata:
 
 # 应用构建
 
-应用是一套静态前端（HTML / JS / CSS），发布到 Cloudflare 后在 Kumi 的应用页里运行，
+应用是一套静态前端（HTML / JS / CSS），发布到 Kumi 托管的地址后在 Kumi 的应用页里运行，
 通过 `kumi-sdk.js` 以当前使用者的身份调用 Kumi 的能力。应用拿不到任何密钥：所有调用都经 Kumi 转发、按权限检查并审计。
 
 下文的「用户」指和你对话的人，「使用者」指打开应用的人。
@@ -24,13 +24,13 @@ metadata:
 1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个工作空间共享的；是一条条记录，还是几个设置值）。不清楚就先问用户。要存记录时先按下文「存数据」设计好表结构再写代码。
 2. **从模板开始**：把模板整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）。项目一定要放在这个目录下，发布时才能保存源码：
    ```bash
-   # 模板在本技能目录的 templates/vite-ts。技能目录在沙箱工作目录下的 skills/：E2B 沙箱是 /home/user/skills，Cloudflare 沙箱是 /workspace/skills
+   # 模板在本技能目录的 templates/vite-ts。技能目录是沙箱工作目录下的 skills/，即 /workspace/skills
    # （技能列表里 app-creator 的 location 就是它的 SKILL.md）。不要猜，用下面这行找：
-   TEMPLATE=$(ls -d "$PWD/skills/app-creator/templates/vite-ts" /home/user/skills/app-creator/templates/vite-ts /workspace/skills/app-creator/templates/vite-ts 2>/dev/null | head -1)
+   TEMPLATE=$(ls -d "$PWD/skills/app-creator/templates/vite-ts" /workspace/skills/app-creator/templates/vite-ts 2>/dev/null | head -1)
    mkdir -p /home/user/projects && cp -r "$TEMPLATE" /home/user/projects/<应用名>
    cd /home/user/projects/<应用名> && npm install
    ```
-   项目目录在所有沙箱里都是 `/home/user/projects/<应用名>/`（Cloudflare 沙箱的工作目录虽然是 /workspace，项目也放这里，发布和恢复源码只认这个目录）。
+   项目目录是 `/home/user/projects/<应用名>/`（沙箱的工作目录虽然是 /workspace，项目也放这里，发布和恢复源码只认这个目录）。
    模板已经接好 SDK、manifest、Kumi 主题（`src/kumi-theme.css`）和相对路径构建（`base: "./"`）。也可以换成 React / Vue 等框架，但要保留 `src/kumi-sdk.js`、`src/kumi-theme.css`、`kumi-app.json`，并保持相对路径构建；Vite 项目还要保留 `vite.config.ts` 里的 `allowedHosts: true`（否则预览打不开）。
 3. **写 `kumi-app.json`**（见下文），只申请真正用到的权限。同时填好项目根目录的 `APP_NOTES.md`（模板里有骨架）——这是给之后接着改的人（包括换了会话的你、团队里的其他人）看的项目说明：
    ```markdown
@@ -206,7 +206,7 @@ try {
 ## 应用工具（让 Agent 也能用你的应用）
 
 应用可以声明工具：用户装好应用后，在「权限 → 给 Agent 用的工具」里勾选 Agent，那个 Agent 在任何对话里都能调用它们。
-工具代码跑在 Cloudflare 上（不在用户浏览器里），只接受 Kumi 的签名调用。
+工具代码跑在 Kumi 托管的服务端（不在用户浏览器里），只接受 Kumi 的签名调用。
 
 1. 在 `kumi-app.json` 里声明：
 

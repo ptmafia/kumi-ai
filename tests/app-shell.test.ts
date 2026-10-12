@@ -141,7 +141,9 @@ test("「等你确认」通知（N9a-2）：带工具名时，认得的工具按
 
 test("K-38：「请你开启做应用需要的设置」通知去设置页", async () => {
   const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
-  const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "sandbox" }, assetId: null, assetAvailable: false };
+  const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "publish" }, assetId: null, assetAvailable: false };
   assert.equal(notificationText(n as any), "佐藤 健 想做应用，请你开启需要的设置");
-  assert.deepEqual(notificationTarget(n as any), { name: "settings", tab: "sandbox" });
+  assert.deepEqual(notificationTarget(n as any), { name: "settings", tab: "publish" });
+  // 执行服务没有独立的设置页了：只读状态在「数据与存储」
+  assert.deepEqual(notificationTarget({ ...n, data: { topic: "apps", settings: "data" } } as any), { name: "settings", tab: "data" });
 });

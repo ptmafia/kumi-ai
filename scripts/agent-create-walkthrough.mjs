@@ -796,8 +796,11 @@ try {
     if (!appReady) {
       check(await appBox.isDisabled(), "工作空间没准备好时应用构建不能勾");
       await group.locator("[data-app-gap]").first().waitFor();
-      check(/工作空间还没(配置执行环境|开通应用发布)/.test(await group.locator("[data-app-gap]").first().innerText()), "应写明工作空间缺什么");
-      await group.getByRole("button", { name: /去设置/ }).first().waitFor();
+      const gap = await group.locator("[data-app-gap]").first().innerText();
+      check(/平台还没有开通执行服务|工作空间还没开通应用发布/.test(gap), "应写明工作空间缺什么");
+      // 执行服务由平台开通（所有者也改不了）：写明找平台管理员、不给去设置；缺应用发布时才给去设置
+      if (/平台还没有开通执行服务/.test(gap)) check(/平台管理员/.test(gap) && !(await group.getByRole("button", { name: /去设置/ }).count()), "执行服务没开通时应提示找平台管理员、不给去设置");
+      else await group.getByRole("button", { name: /去设置/ }).first().waitFor();
     }
     await group.scrollIntoViewIfNeeded();
     await shot("编辑页-添加能力-内置技能");

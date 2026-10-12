@@ -1,14 +1,10 @@
 /**
  * 上传导入与个人信息同意的接口（/api/ontology/imports、/api/ontology/consents，server/ontology/import-routes.ts），
- * 以及「让 Agent 帮我对字段」：打开本体构建助手（POST /ontology/assistant，计划 M2-4），文件留在首页附件里一起带过去。
+ * 以及「让 Kumi 帮我对字段」：打开 Kumi 的本体搭建，文件留在首页附件里一起带过去。
  */
-import { toast } from "sonner";
-import { api, del, post, workspaceId } from "@/api";
-import { go } from "@/app/useRoute";
-import { saveDraft } from "@/features/conversation/drafts";
-import { assistantLanding } from "@/features/connections/integrations/assistantEntry";
+import { api, del, post } from "@/api";
+import { openKumiBuild } from "@/features/home/openKumi";
 import { uploadAttachment, type UploadHandle } from "@/features/conversation/uploads";
-import { t } from "@/lib/i18n";
 import type { ConsentRecord, ImportFileRef, ImportMapping, ImportPreview, ImportRun, ImportStatus } from "./importModel";
 
 const enc = encodeURIComponent;
@@ -46,16 +42,7 @@ export async function libraryTables(q = ""): Promise<{ id: string; name: string;
 }
 
 /**
- * 「让 Agent 帮我对字段」：打开本体构建助手的新对话（首页，输入框预填一句话）。上传的文件就在首页附件里，会一起带上；
- * 资产库里的表格在预填里写名字，助手用 list_import_files 找到它。
+ * 「让 Kumi 帮我对字段」：打开 Kumi 的本体搭建（首页，输入框预填一句话）。上传的文件就在首页附件里，会一起带上；
+ * 资产库里的表格在预填里写名字，Kumi 用 list_import_files 找到它。
  */
-export async function openImportAssistant(prefill: string): Promise<void> {
-  try {
-    const { agentId } = await post<{ agentId: string }>("/ontology/assistant", {});
-    const landing = assistantLanding(workspaceId, agentId, prefill);
-    if (landing.draft) saveDraft(landing.draft.key, landing.draft.text);
-    go(landing.route);
-  } catch (e) {
-    toast.error(t("没能打开本体构建助手：{error}", { error: (e as Error).message }));
-  }
-}
+export const openImportAssistant = (prefill: string) => openKumiBuild("ontology", { prefill });

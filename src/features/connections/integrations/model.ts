@@ -295,7 +295,7 @@ export function integrationAbilities(r: Pick<Resource, "permission">, role: "own
   return { edit, remove };
 }
 
-/** 「让 AI 接着完善」预填到输入框的话 */
+/** 「让 Kumi 完善」预填到输入框的话 */
 export const refinePrompt = (r: Pick<Resource, "id" | "name">) => t("接着完善集成「{name}」（{id}）：", { name: r.name, id: r.id });
 
 /** 凭据那一块写「这个账号拿来做什么」：按动作的读写范围（走查 8：只读集成也写「读写数据」） */

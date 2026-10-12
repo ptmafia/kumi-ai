@@ -26,7 +26,7 @@ export const gapItems = (items: DataAccessItem[] | null | undefined): DataAccess
 
 const gapPhrase = (x: DataAccessItem) => (x.kind === "upload" ? t("上传「{type}」", { type: x.label }) : t("接入 {platform}", { platform: x.label }));
 
-/** 「去接数据」交给本体构建助手的预填：缺什么、各能多回答几道题，请它在这个对话里接好 */
+/** 「去接数据」交给 Kumi 的预填：缺什么、各能多回答几道题，请它在这个对话里接好 */
 export function connectPrefill(gaps: DataAccessItem[]): string {
   return t("帮我把本体还缺的数据接上：{list}。缺平台就在这个对话里接，缺表格就请我上传。", { list: gaps.map(gapPhrase).join(t("、")) });
 }

@@ -223,7 +223,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "integrations" }}
         dangling={countOf(dangling, "integrationIds")}
         hidden={countOf(hidden, "integrationIds")}
-        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让集成构建助手帮你新建。")}
+        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里点「接入数据」，让 Kumi 帮你接上。")}
         items={of("integration").map((i) => {
           const tag = integrationTags(i);
           const conn = connectionState(conns.map[i.id]);
@@ -314,7 +314,7 @@ export function BuiltinSkillChoices({ form, readOnly, data }: Omit<SectionProps,
 /** 表单草稿里决定内置技能的几个开关（form.update 只改这几项） */
 const builtinFlagsOf = (d: AgentForm["draft"]) => ({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, ontologyCreator: d.ontologyCreator === true, interactiveUi: d.interactiveUi !== false });
 
-/** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
+/** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置的 Agent 不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentChoices({ form, readOnly, data, agentId }: SectionProps) {
   const builders = builderAgentIds(data.settings ?? {});
   const others = data.resources.filter(

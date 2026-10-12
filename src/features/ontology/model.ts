@@ -492,7 +492,7 @@ export function sourceFieldsOf(ty: Pick<ObjectTypeDef, "sources">, prop: string)
 }
 
 /**
- * 发布检查里和集成有关的问题（设计 D.3）：还没建的集成 → 用集成构建助手接入（预填平台标识与要建的标准读动作）；
+ * 发布检查里和集成有关的问题（设计 D.3）：还没建的集成 → 交给 Kumi 接入（预填平台标识与要建的标准读动作）；
  * 建了但没发布、少动作的 → 去「连接与能力 → 系统集成」处理。
  */
 export function integrationIssues(problems: Pick<Issue, "code" | "params">[], def: OntologyDef): { missing: { slug: string; actions: string[] }[]; unready: string[] } {
@@ -507,16 +507,16 @@ export function integrationIssues(problems: Pick<Issue, "code" | "params">[], de
 export function missingIntegrationsLine(missing: { slug: string }[]): string | null {
   if (!missing.length) return null;
   return missing.length === 1
-    ? t("还没有接入系统集成 {slug}。点左下角「用集成构建助手接入」建好后再发布。", { slug: missing[0].slug })
-    : t("还没有接入 {n} 个系统集成：{slugs}。点左下角「用集成构建助手接入」建好后再发布。", { n: missing.length, slugs: joinList(missing.map((m) => m.slug)) });
+    ? t("还没有接入系统集成 {slug}。点左下角「接入数据」建好后再发布。", { slug: missing[0].slug })
+    : t("还没有接入 {n} 个系统集成：{slugs}。点左下角「接入数据」建好后再发布。", { n: missing.length, slugs: joinList(missing.map((m) => m.slug)) });
 }
 
-/** 集成构建助手的预填：「接入 meta-ads，给本体用：按标准读动作 get_insights、list_campaigns 建」 */
+/** 交给 Kumi 接入集成的预填：「接入 meta-ads，给本体用：按标准读动作 get_insights、list_campaigns 建」 */
 export const integrationPrefill = (missing: { slug: string; actions: string[] }[]) =>
   missing.map((m) => t("接入 {slug}，给本体用：按标准读动作 {actions} 建", { slug: m.slug, actions: joinList(m.actions) })).join("\n");
 
 /**
- * 集成已有、只是少了标准读动作时给集成构建助手的预填（M2-2）：在这个集成上补，不另建。
+ * 集成已有、只是少了标准读动作时交给 Kumi 的预填（M2-2）：在这个集成上补，不另建。
  * 开头和「让 AI 接着完善」一样（集成名 + id），助手据此找到要改的集成。
  */
 export const addActionsPrefill = (n: { integrationId: string; integration: string; name?: string; actions: string[]; write?: boolean }) =>

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { openOntologyAssistant } from "./api";
+import { buildOntology, ontologyTarget } from "./api";
 import { loadDrift, removeAlias, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
 import { assistantPrefill, driftSections, notePhrase, notifyPendingChanged, type DriftLine } from "./driftModel";
 import { ManageRow, Say } from "./parts";
@@ -103,7 +103,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           {s.pending.length > 0 && (
             <DriftGroup tone="warn" title={t("待处理 {n} 条", { n: s.pending.length })} lines={s.pending} data="pending" onSettings={onSettings} onGrouping={onGrouping}>
               {detail.canEdit && (
-                <Button size="sm" variant="secondary" className="self-start" onClick={() => void openOntologyAssistant(() => {}, assistantPrefill(detail.name, detail.id, s.pending))} data-ontology-drift-assistant>
+                <Button size="sm" variant="secondary" className="self-start" onClick={() => buildOntology(assistantPrefill(detail.name, detail.id, s.pending), ontologyTarget(detail))} data-ontology-drift-assistant>
                   <Sparkles />
                   {t("让助手处理")}
                 </Button>

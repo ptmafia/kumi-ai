@@ -26,7 +26,7 @@ export const TAB_DESCRIPTION: Record<ConnectionTab, string> = {
 };
 
 /**
- * Tab 上显示的是未过滤的总数（基线 §4）。Agent 页签不数 Kumi 与构建助手（hiddenAgents = agents/model.ts hiddenAgentIds，
+ * Tab 上显示的是未过滤的总数（基线 §4）。Agent 页签不数 Kumi 与内置的 Agent（hiddenAgents = agents/model.ts hiddenAgentIds，
  * 与页签里列出的是同一个判断）。
  */
 export function tabCounts(resources: Resource[], hiddenAgents: ReadonlySet<string> = new Set()): Record<ConnectionTab, number> {

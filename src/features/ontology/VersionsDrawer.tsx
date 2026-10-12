@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { buildIntegration } from "@/features/connections/integrations/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -56,9 +56,9 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
               ))}
             </ul>
             {ints && ints.missing.length > 0 && (
-              <Button size="sm" variant="secondary" className="self-start" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))}>
+              <Button size="sm" variant="secondary" className="self-start" onClick={() => buildIntegration(integrationPrefill(ints.missing))}>
                 <Sparkles />
-                {t("用集成构建助手接入缺的集成")}
+                {t("接入缺的集成")}
               </Button>
             )}
             <Button size="sm" variant="ghost" className="self-start" onClick={() => setBlocked(null)}>

@@ -16,7 +16,7 @@
 
 ## 创建
 
-入口是「探索应用」里的「创建应用」：描述想要什么、从团队模板开始，或接着改已有的应用（`POST /api/apps/create`），都会打开应用构建助手的会话。前置条件（`GET /api/apps/create/readiness`）：编辑者以上、平台配置了应用发布且工作空间已开启、有执行服务（平台托管的执行环境配了就满足）；不满足时编辑者可以「通知所有者」。
+入口是「探索应用」里的「新建应用」：先查前置条件，满足时打开 Kumi 的应用搭建（回首页、预填「帮我新建一个应用」，发出第一条时会话带 `build: { kind: "app" }`）；「从模板或资产创建」对话框里从团队模板开始、从资产发布，或接着改已有的应用（`POST /api/apps/create`，不选专用 Agent 时由 Kumi 做）。前置条件（`GET /api/apps/create/readiness`）：编辑者以上、平台配置了应用发布且工作空间已开启、有执行服务（平台托管的执行环境配了就满足）；不满足时编辑者可以「通知所有者」。
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 开了「能做应用」（`appCreator`，一并开着沙箱，`shared/agent-sandbox.ts`）、工作空间配好执行环境、平台与工作空间都开了应用发布时自动提供；`publish_app` 工具同一个条件。规则在 `shared/builtin-skills.ts`，前端编辑页与输入框 `/` 用同一份。2026-10-09 之前只看沙箱，迁移 `1758000037000-AppCreatorSwitch` 给开了沙箱、所在工作空间开了应用发布的已有 Agent 补上 `appCreator`。
 模板 `templates/vite-ts/` 带 `kumi-sdk.js`（及类型 `kumi-sdk.d.ts`）、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { greeting } from "../src/features/home/greeting.ts";
-import { routeTarget, scopeLine, suggestionView, onboardingPrefill } from "../src/features/home/homeModel.ts";
+import { routeTarget, scopeLine, suggestionView } from "../src/features/home/homeModel.ts";
+import { buildPrefill } from "../src/features/home/kumiBuild.ts";
 import { composeSuggestions } from "../shared/home-suggestions.ts";
 
 const at = (h: number) => new Date(2026, 8, 29, h, 0, 0);
@@ -17,12 +18,12 @@ test("greeting：上午 / 下午 / 晚上", () => {
 
 // 单一主助手 S1-3：首页不再选 Agent（pickAgent / 上次用的 Agent 删除），会话都建在 Kumi 名下；?agent= 只决定预先 @ 谁
 
-test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它；构建助手 → 会话建在它名下（批 2 前）；其余 → 问 Kumi", () => {
-  const o = { kumiId: "kumi", builderIds: ["b1"], mentionable: [{ id: "a1" }] };
+test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它；其余（含原来的构建助手）→ 问 Kumi", () => {
+  const o = { kumiId: "kumi", mentionable: [{ id: "a1" }] };
   assert.deepEqual(routeTarget(undefined, o), { kind: "kumi" });
   assert.deepEqual(routeTarget("kumi", o), { kind: "kumi" });
   assert.deepEqual(routeTarget("a1", o), { kind: "mention", agentId: "a1" });
-  assert.deepEqual(routeTarget("b1", o), { kind: "builder", agentId: "b1" });
+  assert.deepEqual(routeTarget("b1", o), { kind: "kumi" }, "搭建都在 Kumi 的搭建模式里，不再把会话建在构建助手名下");
   assert.deepEqual(routeTarget("draft_or_gone", o), { kind: "kumi" }, "草稿、看不到、删了的不预选，也不当会话的 Agent");
 });
 
@@ -66,7 +67,8 @@ test("suggestionView：每条写来源；会话打开原会话，上传文件同
   assert.equal(r.text, "「单客成本高于 50」最近有没有触发？");
   assert.equal(suggestionView({ kind: "starter", starter: "upload" }).action.kind, "upload");
   assert.deepEqual(["ontology", "upload", "connect", "about"].map((k) => suggestionView({ kind: "starter", starter: k as any }).source), ["新建本体", "上传文件", "接入数据", "了解 Kumi"]);
-  assert.deepEqual(onboardingPrefill(), { ontology: "帮我新建一个本体", connect: "帮我接入数据：" });
+  // 新用户卡的两个按钮（批 2 S2-5 接上搭建模式：openKumiBuild 用这两句默认预填）
+  assert.deepEqual([buildPrefill("ontology"), buildPrefill("integration")], ["帮我新建一个本体", "帮我接入数据："]);
 });
 
 test("demoNotice：没有模型连接时只有所有者有「去添加模型」；已有连接时能编辑的人去 Agent 里选模型，查看者不给链接", async () => {

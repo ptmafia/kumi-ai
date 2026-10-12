@@ -6,7 +6,7 @@
  * - 团队维护的类型：有没有对象（查一条）。
  * 状态：已接通 / 缺集成 / 未连接 / 缺设置 / 有数据 / 空；指标取它用到的类型里最差的，另有「暂不可算」。
  * P1 N3：来源类型上有正在用的集成动作（暂停、调预算…，被 Agent 选中或被没过期的自动规则用到）、集成里却没有对应的标准写动作
- * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让集成构建助手补上」（预填标准写动作）或「去连接」重新授权。
+ * 或授权不够时是「能读，不能改」——读数照常（指标不受影响），按钮是「让 Kumi 补上」（预填标准写动作）或「去连接」重新授权。
  */
 import { joinList, t } from "@/lib/i18n";
 import type { Tone } from "@/components/StatusPill";
@@ -74,12 +74,12 @@ function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: Sta
   const integ = env.integrations!.find((x) => x.slug === s.integration);
   if (!integ) return status("missing_integration", t("还没有接入 {platform}", { platform: name }), { kind: "build_integration", integration: s.integration, platform: sourcePlatform(s) });
   if (!integ.ready) return status("missing_integration", t("{platform} 的集成还是草稿，发布后才能用", { platform: name }), { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action });
-  // 集成已有、只是少了标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
+  // 集成已有、只是少了标准读动作：让 Kumi 给这个集成补上，不另建（M2-2）
   if (!integ.actions.includes(s.action)) return status("missing_integration", t("{platform} 的集成里还没有这份数据要用的动作", { platform: name }), { kind: "add_actions", integrationId: integ.id, integration: s.integration, platform: sourcePlatform(s), actions: [s.action] });
   if (env.connections[integ.id]?.connected === false) return status("not_connected", t("你还没有连接 {platform} 的账号", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) });
   const missing = settingKeysOfSource(s).filter((k) => !env.settings[k]?.trim());
   if (missing.length) return status("missing_settings", t("{platform} 要用的本体设置还没填：{keys}", { platform: name, keys: joinList(missing) }), { kind: "settings", setting: missing[0] });
-  // 能读，不能改：这个平台的集成动作要的写动作没建（让集成构建助手补上），或建了但授权范围不够（重新授权）
+  // 能读，不能改：这个平台的集成动作要的写动作没建（让 Kumi 补上），或建了但授权范围不够（重新授权）
   const platform = sourcePlatform(s);
   const need = writes.filter((w) => w.startsWith(`${platform}.`));
   const lacking = integ.writes ? need.filter((w) => !integ.writes!.includes(w)) : [];

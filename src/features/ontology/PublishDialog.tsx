@@ -8,12 +8,12 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Spinner } from "@/components/ui/spinner";
 import { joinList, t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
-import { errorCode, loadPublishCheck, openOntologyAssistant, publishOntology } from "./api";
+import { buildOntology, errorCode, loadPublishCheck, ontologyTarget, publishOntology } from "./api";
 import { fixPrefill } from "./overviewModel";
 import { DraftDiff } from "./DraftDiff";
 import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
-import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { buildIntegration } from "@/features/connections/integrations/api";
 import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
 import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
@@ -208,9 +208,9 @@ export function PublishDialog({
         <DialogFooter
           start={
             ints.missing.length ? (
-              <Button variant="ghost" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))} data-ontology-open-integration-assistant>
+              <Button variant="ghost" onClick={() => buildIntegration(integrationPrefill(ints.missing))} data-ontology-open-integration-assistant>
                 <Cable />
-                {t("用集成构建助手接入")}
+                {t("接入数据")}
               </Button>
             ) : ints.unready.length ? (
               <Button variant="ghost" onClick={() => go({ name: "connections", tab: "integrations" })}>
@@ -223,17 +223,17 @@ export function PublishDialog({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {problems.length ? t("关闭") : t("取消")}
           </Button>
-          {/* 还不能发布：除了关闭，交给构建助手逐条处理（打开构建会话，预填问题清单；走查 8） */}
+          {/* 还不能发布：除了关闭，交给 Kumi 逐条处理（打开 Kumi 的搭建模式，预填问题清单；走查 8） */}
           {problems.length > 0 && current.canEdit && (
             <Button
               onClick={() => {
                 onClose();
-                void openOntologyAssistant(() => {}, fixPrefill(detail.data.layer === "core" ? t("公共本体") : t("场景「{name}」", { name: detail.name }), problems.map(issueText)));
+                buildOntology(fixPrefill(detail.data.layer === "core" ? t("公共本体") : t("场景「{name}」", { name: detail.name }), problems.map(issueText)), ontologyTarget(detail));
               }}
               data-ontology-publish-fix
             >
               <MessagesSquare />
-              {t("交给构建助手处理")}
+              {t("交给 Kumi 处理")}
             </Button>
           )}
           {!problems.length && !upToDate && (

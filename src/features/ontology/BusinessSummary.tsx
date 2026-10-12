@@ -3,13 +3,13 @@ import { MessageSquareText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { locale, t } from "@/lib/i18n";
 import { isMetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
-import { askKumi } from "./askKumi";
+import { askKumi } from "@/features/home/openKumi";
 import { Say } from "./parts";
 import { ontologySummary, sampleQuestions } from "./readable";
 
 /**
  * 总览与公共本体页概览开头的业务摘要（计划 §F.1）：几句话讲清覆盖哪些业务对象、数据从哪来、团队维护哪些、有哪些指标；
- * 下面 3–5 个「可以问的问题」，点了打开 Kumi 新会话并预填（单一主助手 S1-4：发布后 Kumi 就能用，不用绑定 Agent）。
+ * 下面 3–5 个「可以问的问题」，点了打开 Kumi 新会话并预填（单一主助手 S1-4：发布后 Kumi 就能用）。
  * def 用已发布的定义（问题只问能算的指标）；还没发布时用草稿，问题不可点。
  * 公共本体页 / 场景页的概览把它当主行动区（计划 M2-9）：status 写现在能不能用，actions 是按状态给的主按钮与次要按钮，放在摘要和问题之间。
  * questionsOnly（本体总览页）：只有「可以这样问（点一下问 Kumi）」一张卡；还没发布或没有问题时不显示。

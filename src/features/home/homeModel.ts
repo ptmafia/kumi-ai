@@ -12,12 +12,10 @@ type Agent = Resource<AgentConfig>;
  * 路由里的 ?agent=（Agent 编辑页「开始会话」、⌘K 搜到的 Agent、各处「问它」）落到首页时怎么用：
  *   - 是 Kumi 或没给：问 Kumi；
  *   - 是能 @ 的 Agent：预先 @ 它（第一条由它回答）；
- *   - 是内置构建助手（本体 / 集成 / 应用构建助手的入口还在用，批 2 并入 Kumi 的搭建模式后删掉）：会话直接建在它名下；
- *   - 其余（不存在、草稿、看不到）：问 Kumi。
+ *   - 其余（不存在、草稿、看不到、内置的）：问 Kumi。搭建（本体 / 应用 / 集成）都在 Kumi 的搭建模式里，见 ./kumiBuild.ts。
  */
-export function routeTarget(agentId: string | undefined, o: { kumiId?: string; builderIds: readonly string[]; mentionable: readonly Pick<Agent, "id">[] }): { kind: "kumi" } | { kind: "mention"; agentId: string } | { kind: "builder"; agentId: string } {
+export function routeTarget(agentId: string | undefined, o: { kumiId?: string; mentionable: readonly Pick<Agent, "id">[] }): { kind: "kumi" } | { kind: "mention"; agentId: string } {
   if (!agentId || agentId === o.kumiId) return { kind: "kumi" };
-  if (o.builderIds.includes(agentId)) return { kind: "builder", agentId };
   if (o.mentionable.some((a) => a.id === agentId)) return { kind: "mention", agentId };
   return { kind: "kumi" };
 }
@@ -84,5 +82,3 @@ export function suggestionView(s: HomeSuggestion): SuggestionView {
   }
 }
 
-/** 「先让 Kumi 认识你的业务」卡的两个按钮预填的话（设计 §4.6；批 2 接上搭建模式） */
-export const onboardingPrefill = () => ({ ontology: t("帮我新建一个本体"), connect: t("帮我接入数据：") });

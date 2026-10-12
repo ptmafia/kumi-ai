@@ -18,9 +18,9 @@ test("add_actions：字段齐全才认；空动作列表、没有集成 id 的�
   assert.deepEqual(nextsInResult("出错了" + nextTrailer([n])), [n]);
 });
 
-test("按钮文字：缺集成「用集成构建助手接入」，只缺动作「让集成构建助手补上」", () => {
-  assert.equal(nextLabel({ kind: "build_integration", integration: "shopify" }), "用集成构建助手接入");
-  assert.equal(nextLabel({ kind: "add_actions", integrationId: "i1", integration: "meta-ads", actions: ["get_insights"] }), "让集成构建助手补上");
+test("按钮文字：缺集成「接入数据」，只缺动作「让 Kumi 补上」（批 2 S2-5：都打开 Kumi 的接入数据搭建）", () => {
+  assert.equal(nextLabel({ kind: "build_integration", integration: "shopify" }), "接入数据");
+  assert.equal(nextLabel({ kind: "add_actions", integrationId: "i1", integration: "meta-ads", actions: ["get_insights"] }), "让 Kumi 补上");
 });
 
 test("预填：缺集成时就是 integrationPrefill（数据包给的动作）；只缺动作时开头同「让 AI 接着完善」、写明在这个集成上补", () => {

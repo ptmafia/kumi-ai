@@ -1,7 +1,7 @@
 /**
  * 上传文件导入（计划 §F.2，M2-10）的界面模型：纯函数，node 测试直接加载。
  * 接口返回的预览（server/ontology/import.ts 的 ImportPreview）、导入记录、同意记录在这里有前端的类型；
- * 文案、计数句子、能不能提交、给构建助手的预填都在这里算，组件只负责画。
+ * 文案、计数句子、能不能提交、给 Kumi 的预填都在这里算，组件只负责画。
  */
 import { joinList, locale, t } from "@/lib/i18n";
 import type { ColumnSuggestion, MappingProblem } from "../../../shared/ontology/build/column-map.ts";
@@ -129,7 +129,7 @@ export const consentLineText = (l: ConsentLine) => t(l.key, l.params);
 export const waitingNote = (ownerName: string) =>
   ownerName ? t("这份文件含个人信息，要工作空间所有者（{owner}）同意后才能保存。提交后会通知 TA，同意后自动导入。", { owner: ownerName }) : t("这份文件含个人信息，要工作空间所有者同意后才能保存。提交后会通知所有者，同意后自动导入。");
 
-/** 「让 Agent 帮我对字段」：打开本体构建助手时预填的话（文件已经在首页附件里） */
+/** 「让 Kumi 帮我对字段」：打开 Kumi 时预填的话（文件已经在首页附件里） */
 export const assistantPrefill = (typeTitle: string, fileName: string) => t("帮我把附件「{file}」导入「{type}」：先预览，提出列和属性的对应关系，我确认后再导入。", { file: fileName, type: typeTitle });
 
 /** 导入记录的状态 */

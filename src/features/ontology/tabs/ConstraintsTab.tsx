@@ -6,7 +6,7 @@ import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { locale, t } from "@/lib/i18n";
 import type { OntologyDef } from "../../../../shared/ontology/types.ts";
-import { loadViolations, openOntologyAssistant } from "../api";
+import { buildOntology, loadViolations } from "../api";
 import { SEVERITY_LABEL, countOf, type DiffMarks } from "../model";
 import { MarkPill, SectionHead, TechDetails } from "../parts";
 import { constraintConsequence, constraintFixPrefill, constraintText, legacyGuidanceFixPrefill } from "../readable";
@@ -23,7 +23,7 @@ const violatorCount = (n: number) => countOf(n, msg("1 条数据不符合"), msg
  * 验证规则页签（设计 §5.1 第 4 条）：分「验证规则」与「说明」两组。验证规则行：作用对象、一句话（违反时给用户看的话）、表达式（等宽）、
  * 严重程度（拒绝 / 提醒）、当前违反数（按已发布定义对已存对象全量检查；点开看是哪些对象，计划 M1-10）。
  * 说明是写给 Agent 的口径提示（例如「日本市场金额是 JPY，不换算」），不做检查。
- * 写法不完整的验证规则（旧形状、缺 on / check / severity / message）不崩：写「这条验证规则写法不完整：缺少…」，能编辑的人可以交给构建助手修正。
+ * 写法不完整的验证规则（旧形状、缺 on / check / severity / message）不崩：写「这条验证规则写法不完整：缺少…」，能编辑的人可以交给 Kumi 修正。
  * 服务端读取时会先补全旧验证规则（shared/ontology/upgrade.ts），补不全的转成标了 legacy 的说明：说明组里标「旧写法，待处理」，同样给修正入口；
  * 这里的降级显示兜底没经过补全的定义（例如直接传进来的草稿）。验证规则写了标题（title）时句子用标题，翻出来的规则写在下面。
  */
@@ -44,15 +44,17 @@ export function ConstraintsTab({
   marks: DiffMarks;
   typeTitle: (name: string) => string;
   ontologyRef: string;
-  /** 本体名（交给构建助手修正时写进预填） */
+  /** 本体名（交给 Kumi 修正时写进预填） */
   ontologyName: string;
-  /** 能编辑：写法不完整的验证规则给「交给构建助手修正」 */
+  /** 能编辑：写法不完整的验证规则给「交给 Kumi 修正」 */
   canEdit: boolean;
   /** 发布过（违反数按已发布定义算） */
   published: boolean;
   onOpenObject: (type: string, oid: string) => void;
 }) {
   const [counts, setCounts] = useState<Map<string, ConstraintViolations> | null>(null);
+  /** 交给 Kumi 修正：打开 Kumi 的本体搭建，预填要改的那条 */
+  const fixWithKumi = (prefill: string) => buildOntology(prefill, { id: ontologyRef, name: ontologyName, layer: ontologyRef === "core" ? "core" : "scenario" });
   const metricTitle = (name: string) => {
     const m = [...def.metrics, ...(core?.metrics ?? [])].find((x) => !isMetricReuse(x) && x.name === name);
     return m && !isMetricReuse(m) ? m.title || name : name;
@@ -109,9 +111,9 @@ export function ConstraintsTab({
                       <span className="text-caption text-warn-fg">{problem.text}</span>
                       <span className="text-caption text-ink-3">{t("这条验证规则现在不会检查数据。")}</span>
                       {canEdit && (
-                        <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, constraintFixPrefill(ontologyName, ontologyRef, c))} data-ontology-constraint-fix={c.name}>
+                        <Button size="sm" variant="secondary" onClick={() => fixWithKumi(constraintFixPrefill(ontologyName, ontologyRef, c))} data-ontology-constraint-fix={c.name}>
                           <Sparkles />
-                          {t("交给构建助手修正")}
+                          {t("交给 Kumi 修正")}
                         </Button>
                       )}
                     </div>
@@ -134,9 +136,9 @@ export function ConstraintsTab({
                         <div role="note" data-ontology-constraint-claim={c.name} className="flex flex-col items-start gap-1.5">
                           <span className="text-caption text-warn-fg">{t("说明里写着「不算进统计」，但验证规则只在录入、导入时检查：这些数据现在仍算进指标。")}</span>
                           {canEdit && (
-                            <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, t("修正本体「{name}」（{id}）里的验证规则「{constraint}」：说明写着这些数据不算进统计，但用到的度量没有筛选，数据仍算进指标。如果本意是统计时排除，给用到的度量加筛选条件，并把说明改成实际行为；如果只是录入时提醒，把说明和提示改成「仍算进统计」。", { name: ontologyName, id: ontologyRef, constraint: x.sentence }))} data-ontology-constraint-claim-fix={c.name}>
+                            <Button size="sm" variant="secondary" onClick={() => fixWithKumi(t("修正本体「{name}」（{id}）里的验证规则「{constraint}」：说明写着这些数据不算进统计，但用到的度量没有筛选，数据仍算进指标。如果本意是统计时排除，给用到的度量加筛选条件，并把说明改成实际行为；如果只是录入时提醒，把说明和提示改成「仍算进统计」。", { name: ontologyName, id: ontologyRef, constraint: x.sentence }))} data-ontology-constraint-claim-fix={c.name}>
                               <Sparkles />
-                              {t("交给构建助手修正")}
+                              {t("交给 Kumi 修正")}
                             </Button>
                           )}
                         </div>
@@ -184,13 +186,13 @@ export function ConstraintsTab({
                   <MarkPill mark={marks.guidance.get(g.name)} />
                 </span>
                 {g.legacy && (
-                  // 读取时补不全的旧验证规则：先当 AI 指令保留（发布检查提示待处理，不挡发布），能编辑的人交给构建助手改成度量筛选 / 普通说明 / 删掉
+                  // 读取时补不全的旧验证规则：先当 AI 指令保留（发布检查提示待处理，不挡发布），能编辑的人交给 Kumi 改成度量筛选 / 普通说明 / 删掉
                   <div role="note" data-ontology-guidance-legacy={g.name} className="flex flex-col items-start gap-1.5">
                     <span className="text-caption text-warn-fg">{t("从旧写法的验证规则转来，先当 AI 指令保留：现在不会检查数据，也不会把数据排除在统计外。")}</span>
                     {canEdit && (
-                      <Button size="sm" variant="secondary" onClick={() => void openOntologyAssistant(() => {}, legacyGuidanceFixPrefill(ontologyName, ontologyRef, g))} data-ontology-guidance-fix={g.name}>
+                      <Button size="sm" variant="secondary" onClick={() => fixWithKumi(legacyGuidanceFixPrefill(ontologyName, ontologyRef, g))} data-ontology-guidance-fix={g.name}>
                         <Sparkles />
-                        {t("交给构建助手修正")}
+                        {t("交给 Kumi 修正")}
                       </Button>
                     )}
                   </div>

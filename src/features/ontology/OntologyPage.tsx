@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bot, ChevronRight, Network, Plus, RotateCcw, Sparkles, Wand2 } from "lucide-react";
+import { ChevronRight, Network, PencilLine, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { locale, t } from "@/lib/i18n";
 import type { Bootstrap } from "../../../shared/types";
-import { loadOntology, loadOverview, openOntologyAssistant, openScratchAssistant } from "./api";
+import { buildOntology, loadOntology, loadOverview } from "./api";
 import { BusinessSummary } from "./BusinessSummary";
 import { useBenchmarkQuestions } from "./benchmark";
 import { COUNT, filterScenarios, scenarioCounts, summaryStatus } from "./model";
@@ -26,7 +26,8 @@ import type { OntologyDetail, OntologyOverview, OntologySummary, Person } from "
 
 /**
  * 本体总览 #/ontology（设计 §5.0，计划 M1-9）：上面是公共本体卡，下面是场景列表（搜索、「我的」）。
- * 公共本体还是空的时只有一个主按钮「用营销起步模板开始」；成员看到「请编辑者搭建本体」。公共本体在回收站里时说明情况并给恢复入口。
+ * 还没有本体时主按钮「新建本体」（打开 Kumi 的搭建模式，设计 §4.6），次要入口「用营销起步模板开始」；成员看到「请编辑者搭建本体」。
+ * 有场景后页头是「新建场景本体」（同样交给 Kumi，效果图 06a；还没有场景时这个按钮在场景区的空状态里）；场景区另有「手动新建」（填名称和标识）。公共本体在回收站里时说明情况并给恢复入口。
  */
 export function OntologyPage({ data }: { data: Bootstrap }) {
   const role = data.workspace.role;
@@ -38,6 +39,8 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [creating, setCreating] = useState(false);
   const [starting, setStarting] = useState(false);
+  /** 新建场景本体：交给 Kumi 一步步问（搭建模式，target.layer = scenario） */
+  const newScenario = () => buildOntology(t("帮我新建一个场景本体，用来分析"), { layer: "scenario" });
   /** 公共本体的定义：开头的业务摘要与可以问的问题 */
   const [coreDetail, setCoreDetail] = useState<OntologyDetail | null>(null);
   const load = useCallback(() => {
@@ -69,7 +72,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         description={t(ONTOLOGY_TAB_HELP.overview)}
         actions={
           editable && core && hasScenarios ? (
-            <Button onClick={() => setCreating(true)}>
+            <Button onClick={newScenario} data-ontology-new-scenario>
               <Plus />
               {t("新建场景本体")}
             </Button>
@@ -95,18 +98,18 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
               // 页头已经写了本体是什么，这里只写怎么开始（走查 8：说明写了两遍）。中文第一次出现多一句类比（术语改名 §4.2）：
               // 营销人熟悉「指标体系」「语义层」；英日文 Ontology / オントロジー 已是通行叫法，不需要
               (locale() === "zh" ? t("本体（Ontology）和指标体系、语义层类似，但除了指标口径，还包括业务对象、关系和 Agent 能做的动作。") : "") +
-              (editable ? t("营销投放从模板开始最快。业务没有合适的模板（达人营销、私域社群、线下门店……）也可以，让本体构建助手从零搭建。") : t("请编辑者搭建本体。"))
+              (editable ? t("点「新建本体」，告诉 Kumi 你要分析什么，它会一步步问你。营销投放也可以直接从模板开始。") : t("请编辑者搭建本体。"))
             }
             action={
               editable ? (
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button onClick={() => setStarting(true)} data-ontology-start>
+                  <Button onClick={() => buildOntology(t("帮我新建一个本体"))} data-ontology-assistant>
+                    <Plus />
+                    {t("新建本体")}
+                  </Button>
+                  <Button variant="secondary" onClick={() => setStarting(true)} data-ontology-start>
                     <Sparkles />
                     {t("用营销起步模板开始")}
-                  </Button>
-                  <Button variant="secondary" onClick={() => void openOntologyAssistant(load)} data-ontology-assistant>
-                    <Bot />
-                    {t("让本体构建助手搭建")}
                   </Button>
                 </div>
               ) : undefined
@@ -119,12 +122,12 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             <section aria-labelledby="ontology-scenarios" className="flex flex-col gap-3">
               <SectionHead
                 title={t("场景本体")}
-                description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。单独发布，发布后 Kumi 就能用。")}
+                description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作。点「新建场景本体」，告诉 Kumi 你要分析什么，它会一步步问你。")}
                 actions={
                   editable ? (
-                    <Button size="sm" variant="ghost" onClick={() => void openScratchAssistant(load)} data-ontology-scratch>
-                      <Wand2 />
-                      {t("没有合适的模板？从零搭建")}
+                    <Button size="sm" variant="ghost" onClick={() => setCreating(true)} data-ontology-scenario-manual>
+                      <PencilLine />
+                      {t("手动新建")}
                     </Button>
                   ) : undefined
                 }
@@ -151,7 +154,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
                   description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。")}
                   action={
                     editable ? (
-                      <Button variant="secondary" onClick={() => setCreating(true)}>
+                      <Button variant="secondary" onClick={newScenario} data-ontology-scratch>
                         <Plus />
                         {t("新建场景本体")}
                       </Button>

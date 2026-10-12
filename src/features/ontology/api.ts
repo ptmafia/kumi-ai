@@ -1,11 +1,9 @@
 /**
  * 本体接口（/api/ontology，server/ontology/routes.ts）。ref 是本体资产 id 或别名 core。
  */
-import { toast } from "sonner";
-import { api, del, patch, post, put, workspaceId } from "@/api";
-import { go } from "@/app/useRoute";
-import { saveDraft as saveInputDraft } from "@/features/conversation/drafts";
-import { assistantLanding, refreshAgentList } from "@/features/connections/integrations/assistantEntry";
+import { api, del, patch, post, put } from "@/api";
+import { askKumi, openKumiBuild } from "@/features/home/openKumi";
+import type { BuildTarget } from "@/features/home/kumiBuild";
 import { locale, t } from "@/lib/i18n";
 import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import type { ApiError } from "@/lib/apiClient";
@@ -111,36 +109,20 @@ export const createLink = (link: string, fromId: string, toId: string) => post<{
 export const deleteLink = (id: string) => del(`/ontology/links/${enc(id)}`);
 export const loadViolations = (ref: string) => api<{ constraints: ConstraintViolations[] }>(`/ontology/${enc(ref)}/violations`);
 
-// ── 本体构建助手（计划 M2-4） ──
+// ── 交给 Kumi 搭建（单一主助手批 2 S2-5：入口按钮打开 Kumi 的搭建模式，见 src/features/home/openKumi.ts） ──
 
-/** 「让 Kumi 完善」的预填：「接着完善公共本体：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），助手按名字找场景 */
+/** 「让 Kumi 完善」的预填：「接着完善公共本体：」「接着完善场景「{name}」：」——不带 core、资产 id 这类内部标识（走查 8），Kumi 按名字找场景 */
 export const ontologyRefinePrompt = (name: string, id: string) => (id === "core" ? t("接着完善公共本体：") : t("接着完善场景「{name}」：", { name }));
 
-/**
- * 没有合适的模板时（M2-11）：打开本体构建助手，预填「从零搭建」。助手第一句话会说明怎么一步步建起来。
- * 新建场景时带上场景名：助手先建场景，再往里长出类型。
- */
-export const scratchPrompt = (scenario?: string) => (scenario?.trim() ? t("新建场景「{name}」：我的场景没有合适的模板，带我从零搭建", { name: scenario.trim() }) : t("我的场景没有合适的模板，带我从零搭建本体"));
-/** 已经建好、还是空的场景：交给构建助手搭建它（没有合适的模板就从零搭建） */
+/** 已经建好、还是空的场景：交给 Kumi 搭建它（没有合适的模板就从零搭建） */
 export const scenarioBuildPrompt = (name: string) => t("场景「{name}」还是空的，带我把它搭起来：有合适的模板就用模板，没有就从零搭建", { name });
-export const openScratchAssistant = (refresh: () => Promise<void> | void = () => {}, scenario?: string) => openOntologyAssistant(refresh, scratchPrompt(scenario));
 
-/**
- * 打开本体构建助手（照 openIntegrationAssistant）：POST /ontology/assistant 拿（必要时新建）助手，回首页选中它，
- * 有 prefill 时放进首页输入框；第一条消息发出时才建会话。缺平台数据、缺上传的数据都在这个对话里接，不用再跳页面。
- */
-export async function openOntologyAssistant(refresh: () => Promise<void> | void = () => {}, prefill?: string): Promise<void> {
-  try {
-    const { agentId } = await post<{ agentId: string }>("/ontology/assistant", {});
-    const landing = assistantLanding(workspaceId, agentId, prefill);
-    if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
-    refreshAgentList();
-    await Promise.resolve(refresh()).catch(() => {});
-    go(landing.route);
-  } catch (e) {
-    toast.error(t("没能打开本体构建助手：{error}", { error: (e as Error).message }));
-  }
-}
+/** 搭建目标：这套本体（公共本体是 core） */
+export const ontologyTarget = (d: { id: string; name: string; data: { layer: "core" | "scenario" } }): BuildTarget =>
+  d.data.layer === "core" ? { id: "core", name: d.name, layer: "core" } : { id: d.id, name: d.name, layer: "scenario" };
+
+/** 交给 Kumi 搭建本体（缺平台数据、缺上传的数据都在这个对话里接，不用再跳页面） */
+export const buildOntology = (prefill?: string, target?: BuildTarget) => openKumiBuild("ontology", { ...(prefill ? { prefill } : {}), ...(target ? { target } : {}) });
 
 // ── 变更前后（P1 E2，server/ontology/compare.ts） ──
 /** 当前的比较（评审卡、发布对话框） */
@@ -156,10 +138,6 @@ export type RulePatch = { status?: "active" | "paused"; snooze?: { days: number;
 export const patchRule = (ruleId: string, b: RulePatch) => patch<{ id: string; status: string; snoozedUntil: number | null }>(`/ontology/rules/${enc(ruleId)}`, b);
 export const deleteRule = (ruleId: string) => del(`/ontology/rules/${enc(ruleId)}`);
 export const ruleCommand = (ruleId: string, cmd: "copy" | "takeover" | "renew") => post<{ id: string; status: string }>(`/ontology/rules/${enc(ruleId)}/${cmd}`, {});
-/** 「在会话里修改」：打开 Kumi（rulesOverview 的 editAgent），输入框预填「修改自动规则『…』：」 */
+/** 「在会话里修改」：打开 Kumi（rulesOverview 的 editAgent），输入框预填「修改自动规则『…』：」（不是搭建，日常对话里就能改） */
 export const ruleEditPrompt = (title: string) => t("修改自动规则「{title}」：", { title });
-export function openRuleEditor(agentId: string, title: string): void {
-  const landing = assistantLanding(workspaceId, agentId, ruleEditPrompt(title));
-  if (landing.draft) saveInputDraft(landing.draft.key, landing.draft.text);
-  go(landing.route);
-}
+export const openRuleEditor = (title: string) => askKumi(ruleEditPrompt(title));

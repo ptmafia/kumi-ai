@@ -26,7 +26,7 @@ export function actionOptions(actions: { name: string; title?: string; method: s
 
 export function IntegrationActionList({ resource }: { resource: Resource }) {
   const actions = configOf(resource).actions ?? [];
-  if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("让集成构建助手接着完善这个集成，加上需要的动作。")} />;
+  if (!actions.length) return <EmptyState compact title={t("还没有动作")} description={t("点「让 Kumi 完善」，让 Kumi 给这个集成加上需要的动作。")} />;
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label={t("动作")}>
       {actions.map((a) => {

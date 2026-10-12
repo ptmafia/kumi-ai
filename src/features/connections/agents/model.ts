@@ -14,7 +14,7 @@ import { locale, t } from "@/lib/i18n";
 export type AgentResource = Resource<AgentConfig>;
 
 /**
- * 不在页签里列出、也不计数的 Agent：主助手 Kumi 与内置构建助手——与 @ 点名、子 Agent 勾选同一份名单（shared/builder-agents.ts hiddenAgentIdsOf）。
+ * 不在页签里列出、也不计数的 Agent：主助手 Kumi 与内置的 Agent——与 @ 点名、子 Agent 勾选同一份名单（shared/builder-agents.ts hiddenAgentIdsOf）。
  * Kumi 的 id 取 bootstrap.assistant（工作空间设置里的 assistant 键不一定带到前端）。
  */
 export function hiddenAgentIds(data: { settings?: BuilderSettings | null; assistant?: { agentId: string } | null }): Set<string> {

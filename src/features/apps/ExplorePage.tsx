@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useConfirm } from "@/components/useConfirm";
-import { Compass, Hammer, Loader2, Plus, X } from "lucide-react";
+import { Compass, Hammer, LayoutTemplate, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del } from "@/api";
+import type { AppCreateReadiness } from "../../../shared/types";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { openKumiBuild } from "@/features/home/openKumi";
 import type { AppBuild, AppSummary, Workspace } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import type { AppTab } from "@/app/routes";
@@ -16,14 +19,14 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { ShareDialog } from "../assets/ShareDialog";
 import { AppCard } from "./AppCard";
 import { AppPreviewDialog } from "./AppPreviewDialog";
-import { CreateAppDialog } from "./CreateAppDialog";
+import { CreateAppDialog, Readiness } from "./CreateAppDialog";
 import { BUILTIN_TEMPLATES, type CreateMode } from "./creation";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
 import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
   discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及工作空间成员分享的应用，都会出现在这里。") },
-  mine: { title: t("你还没有做过应用"), description: t("用一句话描述想要的应用，Agent 会在会话里把它做出来，发布后自动固定到侧边栏，之后随时可以接着改。") },
+  mine: { title: t("你还没有做过应用"), description: t("点「新建应用」，告诉 Kumi 你要做什么，它会一步步问你，在会话里把应用做出来；发布后自动固定到侧边栏，之后随时可以接着改。") },
   installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到侧边栏。") },
 };
 
@@ -31,12 +34,26 @@ const BUILD_MODE_LABEL: Record<AppBuild["mode"], string> = { describe: t("新应
 
 type Creating = { mode?: CreateMode; appId?: string; description?: string } | null;
 
-/** 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的（制作中 + 我做的）/ 已安装；右上角「创建应用」。 */
+/**
+ * 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的（制作中 + 我做的）/ 已安装。
+ * 右上角「新建应用」打开 Kumi 的应用搭建（设计 §4.6）：先查创建前置条件，不满足时照旧说明缺什么；「从模板或资产创建」打开创建对话框。
+ */
 export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () => Promise<void>; role: Workspace["role"] }) {
   const [list, setList] = useState<AppSummary[] | null>(null);
   const [builds, setBuilds] = useState<AppBuild[]>([]);
   const [creating, setCreating] = useState<Creating>(null);
   const editable = canEdit(role);
+  /** 新建应用前查到的前置条件没满足：说明缺什么 */
+  const [notReady, setNotReady] = useState<AppCreateReadiness | null>(null);
+  const newApp = async (prefill?: string) => {
+    try {
+      const r = await api<AppCreateReadiness>("/apps/create/readiness");
+      if (!r.canCreate) return setNotReady(r);
+      openKumiBuild("app", prefill ? { prefill } : {});
+    } catch (e) {
+      toast.error(t("加载失败：{error}", { error: (e as Error).message }));
+    }
+  };
   const load = useCallback(async () => {
     try {
       setList(await api<AppSummary[]>("/apps"));
@@ -89,10 +106,16 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
         description={t("应用是 Kumi 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
         actions={
           editable ? (
-            <Button onClick={() => setCreating({})}>
-              <Plus />
-              {t("创建应用")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" onClick={() => setCreating({})} data-apps-from-template>
+                <LayoutTemplate />
+                {t("从模板或资产创建")}
+              </Button>
+              <Button onClick={() => void newApp()} data-apps-new>
+                <Plus />
+                {t("entry::新建应用")}
+              </Button>
+            </div>
           ) : undefined
         }
       >
@@ -144,13 +167,13 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
             action={
               tab === "mine" && editable ? (
                 <div className="flex max-w-xl flex-col items-center gap-3">
-                  <Button onClick={() => setCreating({})}>
+                  <Button onClick={() => void newApp()}>
                     <Plus />
-                    {t("创建第一个应用")}
+                    {t("entry::新建应用")}
                   </Button>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {BUILTIN_TEMPLATES.slice(0, 4).map((tpl) => (
-                      <Button key={tpl.id} size="sm" variant="ghost" title={tpl.summary} onClick={() => setCreating({ mode: "describe", description: tpl.prompt })}>
+                      <Button key={tpl.id} size="sm" variant="ghost" title={tpl.summary} onClick={() => void newApp(tpl.prompt)}>
                         {tpl.title}
                       </Button>
                     ))}
@@ -197,6 +220,23 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           onClose={() => setCreating(null)}
           onPublished={() => void Promise.all([load(), refresh().catch(() => {})])}
         />
+      )}
+      {notReady && (
+        <Dialog open onOpenChange={(o) => !o && setNotReady(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>{t("entry::新建应用")}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <Readiness ready={notReady} onClose={() => setNotReady(null)} />
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setNotReady(null)}>
+                {t("关闭")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
       {confirmEl}
     </div>

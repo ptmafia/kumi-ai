@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Wand2 } from "lucide-react";
+import { MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/Field";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import { t } from "@/lib/i18n";
-import { createScenario, openScratchAssistant } from "./api";
+import { buildOntology, createScenario } from "./api";
 import { slugProblem, suggestSlug } from "./model";
 
 /**
- * 新建场景（计划 M1-9：名称、标识、说明；M2 改为打开本体构建助手）。标识是场景里名字的前缀（promo.target），建好后不能改；
- * 英文名自动给建议，中文名让人自己填。
+ * 手动新建场景（计划 M1-9：名称、标识、说明）。标识是场景里名字的前缀（promo.target），建好后不能改；
+ * 英文名自动给建议，中文名让人自己填。左下角「让 Kumi 搭建」打开 Kumi 的搭建模式（target.layer = scenario，带上已填的名称）。
  */
 export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState("");
@@ -51,7 +51,7 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
             <DialogTitle>{t("新建场景本体")}</DialogTitle>
             <DialogDescription>
               {t("场景本体在公共本体之上，加某个业务场景自己的对象、口径和动作。单独发布，发布后 Kumi 就能用。")}
-              <span className="mt-1 block">{t("没有合适的模板（例如达人营销、私域社群）？让构建助手从零搭建：它会问几个选择题，再从你的表格或平台数据里长出对象和指标。")}</span>
+              <span className="mt-1 block">{t("不知道怎么定？点「让 Kumi 搭建」，告诉 Kumi 你要分析什么，它会一步步问你，再从你的表格或平台数据里长出对象和指标。")}</span>
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
@@ -89,11 +89,12 @@ export function NewScenarioDialog({ onClose, onCreated }: { onClose: () => void;
                 data-ontology-scratch
                 onClick={() => {
                   onClose();
-                  void openScratchAssistant(undefined, name);
+                  const n = name.trim();
+                  buildOntology(n ? t("帮我新建一个场景本体「{name}」，用来分析", { name: n }) : t("帮我新建一个场景本体，用来分析"), { layer: "scenario", ...(n ? { name: n } : {}) });
                 }}
               >
-                <Wand2 />
-                {t("让构建助手从零搭建")}
+                <MessagesSquare />
+                {t("让 Kumi 搭建")}
               </Button>
             }
           >

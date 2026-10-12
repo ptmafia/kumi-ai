@@ -30,7 +30,8 @@ import { cn } from "@/lib/utils";
 import type { AppCreateReadiness, AppSummary } from "../../../shared/types";
 import type { LibraryItem } from "../assets/library";
 import { AppIcon } from "./AppIcon";
-import { BUILTIN_TEMPLATES, materialsPath, missingInfo, titleOf, type CreateMode } from "./creation";
+import { BUILTIN_TEMPLATES, materialsPath, missingInfo, type CreateMode } from "./creation";
+import { openKumiBuild } from "@/features/home/openKumi";
 import { SearchInput } from "@/components/SearchInput";
 import { Spinner } from "@/components/ui/spinner";
 import { pageFooter } from "@/lib/pagedList";
@@ -38,13 +39,15 @@ import { usePagedList } from "@/lib/usePagedList";
 import { t } from "@/lib/i18n";
 
 const ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
-const BUILDER = "__builder__";
+/** 「由谁来做」不选专用 Agent：Kumi 来做（应用搭建模式，服务端 startAppBuild） */
+const KUMI = "__kumi__";
 
 type Page = { items: LibraryItem[] };
 
 /**
- * 创建应用（docs/superpowers/specs/2026-10-07-app-creation-design.md §3–§5）：描述 / 模板 / 从资产发布 / 迭代已有应用。
- * 先查前置条件：缺什么逐条说明，所有者直接去设置，成员请联系所有者。发起后跳到新会话，Agent 在那里做。
+ * 创建应用（docs/superpowers/specs/2026-10-07-app-creation-design.md §3–§5）：从模板 / 从资产发布 / 修改已有应用。
+ * 从一句描述新建应用不在这里：「新建应用」直接打开 Kumi 的应用搭建（openKumiBuild("app")，单一主助手批 2 S2-5）；常用例子同样交给 Kumi。
+ * 先查前置条件：缺什么逐条说明，所有者直接去设置，成员请联系所有者。发起后跳到会话，Kumi（或选的 Agent）在那里做。
  */
 export function CreateAppDialog({
   initial,
@@ -58,15 +61,13 @@ export function CreateAppDialog({
 }) {
   const [ready, setReady] = useState<AppCreateReadiness | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [mode, setMode] = useState<CreateMode>(initial?.mode ?? "describe");
+  const [mode, setMode] = useState<CreateMode>(initial?.mode && initial.mode !== "describe" ? initial.mode : "template");
   const [description, setDescription] = useState(initial?.description ?? "");
-  const [agentId, setAgentId] = useState(BUILDER);
+  const [agentId, setAgentId] = useState(KUMI);
   const [templateId, setTemplateId] = useState(initial?.templateId ?? "");
   const [appId, setAppId] = useState(initial?.appId ?? "");
   const [assetId, setAssetId] = useState("");
   const [appName, setAppName] = useState("");
-  /** 描述模式的应用名（可选）：会话名用它，也告诉 Agent */
-  const [buildName, setBuildName] = useState("");
   const [busy, setBusy] = useState(false);
   // 迭代：默认回到最近一次发布所在的会话（完整对话上下文还在）；也可以开新会话（Agent 先读项目说明和改动记录）
   const [continueSession, setContinueSession] = useState(true);
@@ -77,15 +78,12 @@ export function CreateAppDialog({
 
   useEffect(() => {
     api<AppCreateReadiness>("/apps/create/readiness")
-      .then((r) => {
-        setReady(r);
-        if (r.builderAgentId) setAgentId(BUILDER);
-      })
+      .then(setReady)
       .catch((e) => setLoadError((e as Error).message));
   }, []);
   // 各模式的数据按需加载一次
   useEffect(() => {
-    if ((mode === "template" || mode === "describe") && !teamTemplates)
+    if (mode === "template" && !teamTemplates)
       api<Page>("/assets?kind=template&flat=1&limit=100")
         .then((p) => setTeamTemplates(p.items))
         .catch(() => setTeamTemplates([]));
@@ -99,7 +97,6 @@ export function CreateAppDialog({
   const continuing = mode === "iterate" && !!selectedApp?.buildSessionId && continueSession;
   const canSubmit = useMemo(() => {
     if (!ready?.canCreate || busy) return false;
-    if (mode === "describe") return description.trim().length > 0;
     if (mode === "template") return !!templateId;
     if (mode === "iterate") return !!appId && description.trim().length > 0;
     return !!assetId;
@@ -120,8 +117,7 @@ export function CreateAppDialog({
       const r = await post<{ sessionId: string; continued: boolean }>("/apps/create", {
         mode,
         description: description.trim(),
-        ...(mode === "describe" && buildName.trim() ? { name: buildName.trim() } : {}),
-        ...(agentId !== BUILDER && !continuing ? { agentId } : {}),
+        ...(agentId !== KUMI && !continuing ? { agentId } : {}),
         ...(mode === "iterate" ? { appId, continueSession: continuing } : {}),
         ...(mode === "template" ? { templateId } : {}),
       });
@@ -144,7 +140,6 @@ export function CreateAppDialog({
   };
 
   const modes: { value: CreateMode; label: string }[] = [
-    { value: "describe", label: t("描述") },
     { value: "template", label: t("从模板") },
     { value: "asset", label: t("从资产发布") },
     { value: "iterate", label: t("修改已有应用") },
@@ -156,8 +151,8 @@ export function CreateAppDialog({
       {guard.dialog}
       <DialogContent size="xl">
         <DialogHeader>
-          <DialogTitle>{t("创建应用")}</DialogTitle>
-          <DialogDescription>{t("说清楚要做什么，Agent 会在会话里开发、构建并发布；之后随时可以接着改。")}</DialogDescription>
+          <DialogTitle>{t("从模板或资产创建应用")}</DialogTitle>
+          <DialogDescription>{t("从团队模板开始、把做好的页面发布成应用，或接着改已有应用；Kumi 在会话里开发、构建并发布。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           {loadError ? (
@@ -174,48 +169,15 @@ export function CreateAppDialog({
           ) : (
             <div className="flex min-w-0 flex-col gap-4">
               <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />
-              {mode === "describe" && (
-                <div className="flex flex-col gap-3">
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-caption font-medium text-ink-2">{t("要做一个什么样的应用？")}</span>
-                    <Textarea
-                      autoFocus
-                      rows={5}
-                      maxLength={8000}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      onKeyDown={onKeyDown}
-                      placeholder={t("例如：做一个报销申请表单，填写金额、事由和日期，提交后汇总到共享表格，负责人可以批准或驳回。")}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-caption font-medium text-ink-2">{t("应用名")}</span>
-                    <Input value={buildName} maxLength={80} onChange={(e) => setBuildName(e.target.value)} placeholder={t("可选，例如「活动报名表」；不填由 Agent 起名")} />
-                  </label>
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-caption text-ink-3">{t("或者从一个例子开始（会填进上面，可以再改）：")}</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {BUILTIN_TEMPLATES.map((tpl) => {
-                        const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
-                        return (
-                          <Button key={tpl.id} type="button" size="sm" variant="secondary" title={tpl.summary} onClick={() => setDescription(tpl.prompt)}>
-                            <Icon />
-                            {tpl.title}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
               {mode === "template" && (
                 <TemplatePicker
                   teamTemplates={teamTemplates}
                   selected={templateId}
                   onTeam={(id) => setTemplateId(id)}
                   onBuiltin={(prompt) => {
-                    setDescription(prompt);
-                    setMode("describe");
+                    // 常用例子是从一句描述新建：交给 Kumi 的应用搭建，输入框预填这句描述
+                    onClose();
+                    openKumiBuild("app", { prefill: prompt });
                   }}
                   description={description}
                   setDescription={setDescription}
@@ -304,19 +266,16 @@ export function CreateAppDialog({
                     value={agentId}
                     onChange={setAgentId}
                     className="block w-full sm:w-80"
-                    leading={[{ value: BUILDER, label: t("应用构建助手（推荐）") }]}
-                    agents={ready.agents.filter((a) => a.id !== ready.builderAgentId)}
+                    leading={[{ value: KUMI, label: t("Kumi（推荐）") }]}
+                    agents={ready.agents}
                   />
-                  {ready.noProvider && agentId === BUILDER && (
+                  {ready.noProvider && agentId === KUMI && (
                     <p className="m-0 flex items-start gap-1.5 text-caption text-warn-fg">
                       <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-                      {ready.isOwner ? t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请先在「工作空间设置 → 模型连接」里添加。") : t("还没有模型连接：构建助手会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
+                      {ready.isOwner ? t("还没有模型连接：Kumi 会先用演示模型，做不出真正的应用。请先在「工作空间设置 → 模型连接」里添加。") : t("还没有模型连接：Kumi 会先用演示模型，做不出真正的应用。请联系工作空间所有者添加模型。")}
                     </p>
                   )}
                 </div>
-              )}
-              {mode === "describe" && description.trim() && (
-                <p className="m-0 truncate text-caption text-ink-3">{t("会话标题：{title}", { title: titleOf(description, buildName) })}</p>
               )}
             </div>
           )}
@@ -362,8 +321,8 @@ function NotifyOwnerButton() {
   );
 }
 
-/** 前置条件没满足：逐条说明；所有者给「去设置」，成员可以一键通知所有者 */
-function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () => void }) {
+/** 前置条件没满足：逐条说明；所有者给「去设置」，成员可以一键通知所有者（「新建应用」不满足时也用它，见 ExplorePage） */
+export function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="m-0 text-ui text-ink-2">{t("做应用之前还差这些：")}</p>

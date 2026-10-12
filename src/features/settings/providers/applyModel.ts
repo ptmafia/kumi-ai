@@ -5,7 +5,7 @@
  */
 import type { AgentConfig, Resource } from "../../../../shared/types";
 
-/** builtin：内置构建助手（应用构建助手、集成构建助手）——对话框里单独分组为「内置助手」放最后，仍可勾选 */
+/** builtin：内置的 Agent（批 2 前的搭建用 Agent）——对话框里单独分组为「内置助手」放最后，仍可勾选 */
 export type ApplyCandidate = { agent: Resource<AgentConfig>; checked: boolean; builtin?: boolean };
 
 const canEditAsset = (r: Resource) => r.permission === "edit" || r.permission === "manage";

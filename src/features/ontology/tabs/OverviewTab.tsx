@@ -8,10 +8,10 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ChangeOp, OntologyDef } from "../../../../shared/ontology/types.ts";
 import { BusinessSummary } from "../BusinessSummary";
-import { askKumi } from "../askKumi";
+import { askKumi } from "@/features/home/openKumi";
 import { answerableQuestions, useBenchmarkStatus } from "../benchmark";
 import { sourceName } from "../readable";
-import { loadVersions, ontologyRefinePrompt, openOntologyAssistant, scenarioBuildPrompt } from "../api";
+import { buildOntology, loadVersions, ontologyRefinePrompt, ontologyTarget, scenarioBuildPrompt } from "../api";
 import { DraftDiff } from "../DraftDiff";
 import { DataAccessSection, useDataAccess } from "../DataAccessSection";
 import { COUNT, VERSION_KIND_LABEL, changeSummary, detailStatus, publishBlockedReason } from "../model";
@@ -25,7 +25,7 @@ import { AgentAvatar } from "@/components/AgentAvatar";
 /**
  * 概览页签（计划 M2-9 第 1 条，参考 Fivetran / Segment / dbt Cloud 的概览：状态一句话 + 一个主按钮，管理项收在下面）：
  * 1. 主行动区：这套本体讲的是什么（业务摘要）、现在能不能用（版本、Kumi 能不能用、基准问题能回答几道）、下一步——按状态只有一个主按钮
- *    （检查并发布 / 去接数据 / 去问问题），下面是可以问的问题。发布后 Kumi 就能用（单一主助手 S1-4），不再绑定 Agent；
+ *    （检查并发布 / 去接数据 / 去问问题），下面是可以问的问题。发布后 Kumi 就能用（单一主助手 S1-4）；「去接数据」「让 Kumi 完善」打开 Kumi 的搭建模式（批 2 S2-5）；
  * 2. 要人处理的：待处理（本体变更清单）、数据接入清单、未发布的修改（第一次起草时默认收起，全是新增）；
  * 3. 「管理」：设置、限定使用它的 Agent（只读）、检查变化、分组规则、个人信息与同意、版本——每项一行现状，点开看细节；要人处理时写成提醒色并展开。
  * 还是空的时只有一个主按钮：公共本体「用营销起步模板开始」，场景「导入定义」。
@@ -92,7 +92,7 @@ export function OverviewTab({
           <>
             {core
               ? t("公共本体放跨场景共用的对象类型、指标和来源。从模板开始最快：选好平台，对象类型、关系和指标都预先放好。")
-              : t("场景本体引用公共本体的类型，再加上自己的对象、口径和动作。可以让构建助手带你搭建，也可以用营销起步模板，或者导入一份定义。")}
+              : t("场景本体引用公共本体的类型，再加上自己的对象、口径和动作。点「让 Kumi 完善」，告诉 Kumi 你要分析什么，它会一步步问你；也可以用营销起步模板，或者导入一份定义。")}
             {!detail.canEdit && <span className="mt-2 block">{t("请编辑者搭建本体。")}</span>}
           </>
         }
@@ -105,9 +105,9 @@ export function OverviewTab({
               </Button>
             ) : (
               <div className="flex flex-wrap justify-center gap-2" data-ontology-scenario-empty-actions>
-                <Button onClick={() => void openOntologyAssistant(() => {}, scenarioBuildPrompt(detail.name))} data-ontology-scenario-build>
+                <Button onClick={() => buildOntology(scenarioBuildPrompt(detail.name), ontologyTarget(detail))} data-ontology-scenario-build>
                   <MessagesSquare />
-                  {t("让构建助手搭建")}
+                  {t("让 Kumi 完善")}
                 </Button>
                 <Button variant="secondary" onClick={onStart} data-ontology-scenario-template>
                   <Sparkles />
@@ -142,11 +142,11 @@ export function OverviewTab({
 
   const run: Record<HeroAction, () => void> = {
     publish: () => onPublish?.(),
-    connect: () => void openOntologyAssistant(() => {}, connectPrefill(gaps)),
+    connect: () => buildOntology(connectPrefill(gaps), ontologyTarget(detail)),
     ask: () => askKumi(questions?.[0] ?? ""),
     review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
-    // 让 Kumi 完善（单一主助手 S1-4：打开 Kumi 会话并预填意图；批 2 接上搭建模式）
-    assistant: () => askKumi(core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id)),
+    // 让 Kumi 完善：打开 Kumi 的搭建模式并预填意图（批 2 S2-5）
+    assistant: () => buildOntology(core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id), ontologyTarget(detail)),
   };
   const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, assistant: PencilLine };
   const LABEL: Record<HeroAction, string> = {
@@ -169,7 +169,7 @@ export function OverviewTab({
   /** 主按钮下面一句：为什么是这一步 */
   const why: Partial<Record<HeroAction, ReactNode>> = {
     publish: status.key === "draft" ? publishWhy(detail.data.draft) : t("发布后，Kumi 立即用新的定义回答。"),
-    connect: t("还缺 {names}：接上后还能多回答 {n} 道题。构建助手在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
+    connect: t("还缺 {names}：接上后还能多回答 {n} 道题。Kumi 在一个对话里帮你接好——缺平台就接平台，缺表格就请你上传。", { names: gapNames(gaps), n: unlock }),
     assistant: blocked ?? undefined,
     review: reviewWhy(changes, detail.data.draft, { consent: consentPending, blocking }),
     ask: t("打开 Kumi 新会话，问题已经填好"),

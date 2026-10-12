@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Bot, Copy, History, LayoutGrid, MessageSquareText, MessagesSquare, MoreHorizontal, Trash2, Zap, type LucideIcon } from "lucide-react";
-import { workspaceId } from "@/api";
 import type { Bootstrap } from "../../../../shared/types";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { go } from "@/app/useRoute";
@@ -12,26 +11,24 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { saveDraft } from "@/features/conversation/drafts";
+import { askKumi } from "@/features/home/openKumi";
 import { useAgentActions } from "@/features/agents/agentActions";
 import { AgentStatusPill } from "@/features/agents/AgentStatusPill";
 import { deleteBlockedReason, filterAgents, recentRunCount, recentRunsText } from "@/features/agents/listModel";
 import { t } from "@/lib/i18n";
 import { usePinyin } from "@/lib/search";
-import { askKumiCreateLanding, listedAgents, originText, scopeText, type AgentResource, type OriginKind } from "./model";
+import { askKumiCreatePrompt, listedAgents, originText, scopeText, type AgentResource, type OriginKind } from "./model";
 
 const ORIGIN_ICON: Record<OriginKind, LucideIcon> = { rule: Zap, app: LayoutGrid, conversation: MessagesSquare, migrated: History };
 
 /** 「让 Kumi 新建」：回首页选中 Kumi，输入框预填「帮我新建一个 Agent，用来」（#/agents/new 也走这里） */
-export function askKumiToCreate(kumiAgentId?: string) {
-  const landing = askKumiCreateLanding(workspaceId, kumiAgentId);
-  saveDraft(landing.draft.key, landing.draft.text);
-  go(landing.route);
+export function askKumiToCreate(_kumiAgentId?: string) {
+  askKumi(askKumiCreatePrompt());
 }
 
 /**
  * 「连接与能力 → Agent」（单一主助手设计 §4.5，效果图 08a / 08b）：有固定范围、权限和指令的专用 Agent。
- * 不列 Kumi 与构建助手；每行写来源（自动规则 / 应用 / 对话 / 迁移）与范围；右上只有一个次级按钮「让 Kumi 新建」（编辑者以上），
+ * 不列 Kumi 与内置的 Agent；每行写来源（自动规则 / 应用 / 对话 / 迁移）与范围；右上只有一个次级按钮「让 Kumi 新建」（编辑者以上），
  * 没有表单式新建。成员、查看者能看、能进编辑页查看配置。
  */
 export function AgentsTab({ data, refresh, initialQuery = "" }: { data: Bootstrap; refresh: () => Promise<void>; initialQuery?: string }) {

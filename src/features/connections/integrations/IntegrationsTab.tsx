@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Cable, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Cable } from "lucide-react";
 import { toast } from "sonner";
 import { del } from "@/api";
 import type { Bootstrap, Resource } from "../../../../shared/types";
@@ -13,9 +13,8 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { StickyBar } from "@/components/PageHeader";
 import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
-import { openIntegrationAssistant, useIntegrationConnections } from "./api";
+import { buildIntegration, useIntegrationConnections } from "./api";
 import { IntegrationDrawer } from "./IntegrationDrawer";
 import { scopedAgents } from "./scoped";
 import { useBuilderAgentIds } from "@/app/builderAgents";
@@ -27,7 +26,7 @@ const DRAWER_EXIT_MS = 180;
 
 /**
  * 「连接与能力 → 系统集成」页签（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：
- * 列表（名称、slug、状态、我的连接状态、认证方式、动作数）、「用 AI 新建集成」、详情抽屉。
+ * 列表（名称、slug、状态、我的连接状态、认证方式、动作数）、「接入数据」（打开 Kumi 的搭建模式，设计 §4.6）、详情抽屉。
  * 抽屉由路由的 id 决定（#/connections/integrations?id=…）：资产库、会话卡片、通知都能直接打开某一个；关掉时换回不带 id 的地址。
  */
 export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", back }: { data: Bootstrap; refresh: () => Promise<void>; routeId?: string; initialQuery?: string; /** 从哪里来（会话、模板对话框）：抽屉里给「回到…」 */ back?: string }) {
@@ -36,7 +35,6 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   const editor = canEditRole(role);
   const hidden = useBuilderAgentIds();
   const [query, setQuery] = useState(initialQuery);
-  const [creating, setCreating] = useState(false);
   const all = data.resources.filter((r) => r.kind === "integration");
   const list = filterIntegrations(all, query);
   const conns = useIntegrationConnections(all.map((r) => r.id));
@@ -78,18 +76,10 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   if (deleting) shownDelete.current = deleting;
   const target = deleting ?? shownDelete.current;
 
-  const create = async () => {
-    setCreating(true);
-    try {
-      await openIntegrationAssistant(refresh);
-    } finally {
-      setCreating(false);
-    }
-  };
   const add = editor ? (
-    <Button onClick={() => void create()} disabled={creating}>
-      {creating ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
-      {t("用集成构建助手新建")}
+    <Button onClick={() => buildIntegration()} data-integration-connect-data>
+      <ArrowLeftRight />
+      {t("接入数据")}
     </Button>
   ) : null;
 
@@ -109,7 +99,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
           icon={Cable}
           title={t("还没有系统集成")}
           description={
-            t("把 Google、Meta、Slack 等平台的接口做成动作，Agent 和应用都能调用。告诉集成构建助手要连哪个平台、做什么，它会查文档、起草，并请你填凭据（工作空间共用的凭据由所有者填）、试调用。") +
+            t("把 Google、Meta、Slack 等平台的接口做成动作，Kumi、Agent 和应用都能调用。点「接入数据」，告诉 Kumi 你要接哪个平台，它会一步步问你：查文档、起草，并请你填凭据（工作空间共用的凭据由所有者填）、试调用。") +
             (editor ? "" : t("请联系所有者或编辑者新建。"))
           }
           action={add ?? undefined}

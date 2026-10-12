@@ -18,8 +18,7 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt } from "./api";
-import { askKumi } from "./askKumi";
+import { buildOntology, deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, ontologyTarget } from "./api";
 import { isPiiProperty } from "../../../shared/ontology/pii.ts";
 import { ImportDialog } from "./ImportDialog";
 import { ImportDataDialog } from "./ImportDataDialog";
@@ -252,7 +251,7 @@ export function OntologyDetailPage({
             <>
               {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复 */}
               {detail.canEdit && !(tab === "overview" && publishable) && (
-                <Button variant="secondary" onClick={() => askKumi(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
+                <Button variant="secondary" onClick={() => buildOntology(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id), ontologyTarget(detail))} data-ontology-assistant>
                   <PencilLine />
                   {t("让 Kumi 完善")}
                 </Button>

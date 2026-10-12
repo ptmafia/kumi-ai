@@ -4,7 +4,7 @@
  * （tests/ontology-content-copy.test.ts：模板起步、从零搭建、两者混合）。
  * - dataModeOf：数据怎么存——只实时查询 / 导入到 Kumi / 实时查询 + 导入；
  * - groupingPhrase：定义里有「团队维护的类型 ← 别的类型」的手动关联时才有「把广告活动归到营销活动」这类说法；
- * - publishWhy / draftPrefill / reviewWhy：主行动区的说明与交给构建助手的预填；
+ * - publishWhy / draftPrefill / reviewWhy：主行动区的说明与交给 Kumi 的预填；
  * - dataOriginLine：没有平台来源时「这套本体的数据来自你上传的文件」；
  * - agentDefaults：新建 Agent 的说明、指令、开场问题，从类型、指标和基准问题生成。
  */

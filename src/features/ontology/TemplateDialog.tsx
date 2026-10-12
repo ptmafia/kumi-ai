@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { joinList, locale, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { openOntologyAssistant, openScratchAssistant } from "./api";
+import { buildOntology } from "./api";
 import { ImportDialog } from "./ImportDialog";
 import { NextButton } from "./ProblemNote";
 import { SettingPicker } from "./SettingPicker";
@@ -29,12 +29,12 @@ const ICON = { dtc: ShoppingBag, b2b: Building2 } as const;
 /**
  * 「用营销起步模板开始」（计划 M2-8，设计 §3.1）：一个对话框里完成起步。
  * 1. 选模板（DTC 电商 / B2B）；
- * 2. 逐个平台看接入情况（已接通 / 接入不完整 / 没有集成 / 未连接 / 缺设置），旁边一步就能完成的按钮——用集成构建助手接入或补动作（带预填）、去连接；
+ * 2. 逐个平台看接入情况（已接通 / 接入不完整 / 没有集成 / 未连接 / 缺设置），旁边一步就能完成的按钮——交给 Kumi 接入或补动作（带预填）、去连接；
  *    不另做集成流程。已接通平台要填的设置就地填：能从账号里选的（Meta 广告账户、Google Ads 客户账号）点选；
  * 3. 报表时区与币种（预填浏览器时区、按语言猜的币种）；
  * 4. 「用这个模板起步」：已就绪平台的数据包 + 模板进公共本体草稿（不发布），没接全也能起步，缺的部分之后在概览「数据接入」里补。
- * 从别的页面（集成构建助手、连接页）回来时，窗口回到前台就重新读接入情况。次要路径：导入定义（JSON）。
- * 一个平台都没接时主按钮换成「交给构建助手帮我接数据」（不只是灰着）；「去连接 / 去检查集成」带上回来的地址，
+ * 从别的页面（Kumi 会话、连接页）回来时，窗口回到前台就重新读接入情况。次要路径：导入定义（JSON）。
+ * 一个平台都没接时主按钮换成「交给 Kumi 帮我接数据」（不只是灰着）；「去连接 / 去检查集成」带上回来的地址，
  * 集成详情顶上「回到本体」直接回到这个对话框（地址 #/ontology/core?start=1）。打开时焦点落在主按钮上（走查 8）。
  */
 const BACK_HERE = "#/ontology/core?start=1";
@@ -91,7 +91,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
   const connectFirst = () => {
     if (!tpl) return;
     onClose();
-    void openOntologyAssistant(() => {}, connectFirstPrefill(tpl.title, rows.map((r) => r.s.label)));
+    buildOntology(connectFirstPrefill(tpl.title, rows.map((r) => r.s.label)), { id: "core", layer: "core" });
   };
 
   if (importing) return <ImportDialog ontologyRef="core" onClose={onClose} onImported={(d) => onStarted({ detail: d })} />;
@@ -197,7 +197,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
                 {t("导入定义")}
               </Button>
               <span className="min-w-0 text-caption text-ink-3" data-ontology-template-summary>
-                {!data ? null : startable ? t("起步时放进本体：{platforms}", { platforms: joinList(usable) }) : t("还没有接入平台：构建助手在对话里带你接上，再按模板起步")}
+                {!data ? null : startable ? t("起步时放进本体：{platforms}", { platforms: joinList(usable) }) : t("还没有接入平台：Kumi 在对话里带你接上，再按模板起步")}
               </span>
             </>
           }
@@ -213,7 +213,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
           ) : (
             <Button ref={primary} onClick={connectFirst} data-ontology-template-connect-first>
               <MessagesSquare />
-              {t("交给构建助手帮我接数据")}
+              {t("交给 Kumi 帮我接数据")}
             </Button>
           )}
         </DialogFooter>
@@ -256,7 +256,7 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
   );
 }
 
-/** 没有合适的模板（M2-11）：和模板卡一样显眼的入口，交给本体构建助手从零搭建 */
+/** 没有合适的模板（M2-11）：和模板卡一样显眼的入口，交给 Kumi 从零搭建（搭建模式） */
 function ScratchOption({ onPick }: { onPick: () => void }) {
   return (
     <button
@@ -264,7 +264,7 @@ function ScratchOption({ onPick }: { onPick: () => void }) {
       data-ontology-scratch
       onClick={() => {
         onPick();
-        void openScratchAssistant();
+        buildOntology(t("我的场景没有合适的模板，带我从零搭建本体"));
       }}
       className="flex items-start gap-3 rounded-lg border border-dashed border-border-soft bg-surface p-3 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
     >
@@ -272,9 +272,9 @@ function ScratchOption({ onPick }: { onPick: () => void }) {
         <Wand2 className="size-4" />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-ui font-medium text-ink">{t("我的场景没有合适的模板 → 让构建助手从零搭建")}</span>
+        <span className="text-ui font-medium text-ink">{t("我的场景没有合适的模板 → 让 Kumi 从零搭建")}</span>
         <span className="text-caption text-ink-2">{t("达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……都可以")}</span>
-        <span className="text-caption text-ink-3">{t("助手先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。")}</span>
+        <span className="text-caption text-ink-3">{t("Kumi 先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。")}</span>
       </span>
     </button>
   );

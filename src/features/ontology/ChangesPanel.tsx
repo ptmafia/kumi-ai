@@ -12,7 +12,7 @@ import type { ChangeCounts, ChangeGroupView, ChangeItem } from "../../../shared/
 import { OntologyChangesView } from "../cards/bodies/OntologyChanges";
 import { itemTitle } from "../cards/bodies/ontologyChangesModel";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
-import { openOntologyAssistant } from "./api";
+import { buildOntology, ontologyTarget } from "./api";
 import { SectionHead } from "./parts";
 import { typeConsentLines } from "./ConsentsPanel";
 import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
@@ -157,7 +157,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   };
   const requestConsent = (i: ChangeItem) => done(`rq:${i.id}`, () => post("/ontology/consents/request", { ontology: ref, type: typeOf(i) }), t("已通知工作空间所有者"));
   const fixWithAssistant = (i: ChangeItem) =>
-    void openOntologyAssistant(undefined, t("按评审意见修改本体「{name}」（{id}）里的「{item}」：{comment}", { name: detail.name, id: detail.id, item: itemTitle(i), comment: i.review?.comment ?? "" }));
+    buildOntology(t("按评审意见修改本体「{name}」（{id}）里的「{item}」：{comment}", { name: detail.name, id: detail.id, item: itemTitle(i), comment: i.review?.comment ?? "" }), ontologyTarget(detail));
 
   const actions = (i: ChangeItem) => (
     <span className="ml-auto flex flex-wrap items-center gap-1">
@@ -236,7 +236,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
             ))}
           </ul>
           {detail.canEdit && (
-            <Button size="sm" variant="secondary" className="self-start" onClick={() => void openOntologyAssistant(undefined, findingsPrefill(detail.name, detail.id, view.findings))} data-ontology-findings-assistant>
+            <Button size="sm" variant="secondary" className="self-start" onClick={() => buildOntology(findingsPrefill(detail.name, detail.id, view.findings), ontologyTarget(detail))} data-ontology-findings-assistant>
               <Sparkles />
               {t("让助手处理")}
             </Button>
@@ -249,7 +249,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
   );
 }
 
-/** 场景「待处理」里不带变更的条目交给本体构建助手的预填（缺指标的条目用它自己的预填） */
+/** 场景「待处理」里不带变更的条目交给 Kumi 的预填（缺指标的条目用它自己的预填） */
 export function findingsPrefill(name: string, id: string, findings: ChangeListView["findings"]): string {
   const list = findings.slice(0, 20).map((f, i) => `${i + 1}. ${f.next?.prefill ? noteText(f.next.prefill, locale()) : f.text}`).join("\n");
   return t("处理「{name}」（{id}）待处理里的 {n} 项：需要改本体的整理成本体变更清单，需要评审的发起评审。\n{list}", { name, id, n: findings.length, list });

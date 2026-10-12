@@ -1,0 +1,3793 @@
+{
+ "plain": {
+  "detail": {
+   "session": {
+    "id": "session_54cece1adc6846cd8538bfd0cf4fb1fe",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "回答：第一个问题",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695009,
+    "updatedAt": 1791836695130,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_54cece1adc6846cd8538bfd0cf4fb1fe.jsonl",
+    "activeBranch": null,
+    "lastPreview": "第二个问题",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695130,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2a20-7138-8895-fc1d902a78c4",
+     "role": "user",
+     "content": "第一个问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "第一个问题"
+       }
+      ],
+      "timestamp": 1791836695072
+     },
+     "runId": "run_f722c32ab0354d9c9ff443a4007b66b5",
+     "createdAt": 1791836695072,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2a55-7138-8895-fc29193ea8dd"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2a26-7138-8895-fc20e5255ca5",
+     "role": "assistant",
+     "content": "回答：第一个问题",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：第一个问题"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695087,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 2
+     },
+     "runId": "run_f722c32ab0354d9c9ff443a4007b66b5",
+     "createdAt": 1791836695087
+    },
+    {
+     "id": "01a131ca-2a51-7138-8895-fc255ad761e7",
+     "role": "user",
+     "content": "第二个问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "第二个问题"
+       }
+      ],
+      "timestamp": 1791836695121
+     },
+     "runId": "run_847e09c729864084aa71a4165a568d76",
+     "createdAt": 1791836695121,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2a55-7138-8895-fc29193ea8dd"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2a55-7138-8895-fc29193ea8dd",
+     "role": "assistant",
+     "content": "回答：第二个问题",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：第二个问题"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695126,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 2
+     },
+     "runId": "run_847e09c729864084aa71a4165a568d76",
+     "createdAt": 1791836695126
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_f722c32ab0354d9c9ff443a4007b66b5",
+     "sessionId": "session_54cece1adc6846cd8538bfd0cf4fb1fe",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695012,
+     "finishedAt": 1791836695094,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    },
+    {
+     "id": "run_847e09c729864084aa71a4165a568d76",
+     "sessionId": "session_54cece1adc6846cd8538bfd0cf4fb1fe",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695115,
+     "finishedAt": 1791836695130,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_f722c32ab0354d9c9ff443a4007b66b5": {
+    "id": "run_f722c32ab0354d9c9ff443a4007b66b5",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_54cece1adc6846cd8538bfd0cf4fb1fe",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695012,
+    "finishedAt": 1791836695094,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695012,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   },
+   "run_847e09c729864084aa71a4165a568d76": {
+    "id": "run_847e09c729864084aa71a4165a568d76",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_54cece1adc6846cd8538bfd0cf4fb1fe",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695115,
+    "finishedAt": 1791836695130,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695115,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "db": {
+  "detail": {
+   "session": {
+    "id": "session_acc83f4a77304a90aaf1ff826dc812d0",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "回答：数据库里的问题",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695145,
+    "updatedAt": 1791836695246,
+    "storagePath": "db://session_acc83f4a77304a90aaf1ff826dc812d0",
+    "activeBranch": null,
+    "lastPreview": "[tool] 数据库会话几点了",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695246,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2a77-7138-8895-fc2cc57dfb69",
+     "role": "user",
+     "content": "数据库里的问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "数据库里的问题"
+       }
+      ],
+      "timestamp": 1791836695159
+     },
+     "runId": "run_53337297e3fd4a72a1d1da7218a4925f",
+     "createdAt": 1791836695159,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2aca-7138-8895-fc4076efecaf"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2a7a-7138-8895-fc30b74e5693",
+     "role": "assistant",
+     "content": "回答：数据库里的问题",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：数据库里的问题"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695163,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 9
+     },
+     "runId": "run_53337297e3fd4a72a1d1da7218a4925f",
+     "createdAt": 1791836695163
+    },
+    {
+     "id": "01a131ca-2aa3-7138-8895-fc35963560b9",
+     "role": "user",
+     "content": "[tool] 数据库会话几点了",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "[tool] 数据库会话几点了"
+       }
+      ],
+      "timestamp": 1791836695203
+     },
+     "runId": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+     "createdAt": 1791836695203,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2aca-7138-8895-fc4076efecaf"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2aa7-7138-8895-fc380650b232",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_time",
+        "name": "tool_5e17661f84f3",
+        "arguments": {}
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836695207,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "tool_calls",
+      "durationMs": 2
+     },
+     "runId": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+     "createdAt": 1791836695207
+    },
+    {
+     "id": "01a131ca-2aa7-7138-8895-fc3d16a4cffb",
+     "role": "toolResult",
+     "content": "[step:c_time]\n{\n  \"iso\": \"2026-10-12T20:24:55.239Z\"\n}",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_time",
+      "toolName": "tool_5e17661f84f3",
+      "content": [
+       {
+        "type": "text",
+        "text": "[step:c_time]"
+       },
+       {
+        "type": "text",
+        "text": "{\n  \"iso\": \"2026-10-12T20:24:55.239Z\"\n}"
+       }
+      ],
+      "details": {},
+      "isError": false,
+      "timestamp": 1791836695240
+     },
+     "runId": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+     "createdAt": 1791836695240
+    },
+    {
+     "id": "01a131ca-2aca-7138-8895-fc4076efecaf",
+     "role": "assistant",
+     "content": "现在是下午",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "现在是下午"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695242,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 2
+     },
+     "runId": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+     "createdAt": 1791836695242
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_53337297e3fd4a72a1d1da7218a4925f",
+     "sessionId": "session_acc83f4a77304a90aaf1ff826dc812d0",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695149,
+     "finishedAt": 1791836695172,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    },
+    {
+     "id": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+     "sessionId": "session_acc83f4a77304a90aaf1ff826dc812d0",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 10,
+     "outputTokens": 6,
+     "turns": 2,
+     "toolCalls": 1,
+     "error": null,
+     "createdAt": 1791836695198,
+     "finishedAt": 1791836695245,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 26,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_53337297e3fd4a72a1d1da7218a4925f": {
+    "id": "run_53337297e3fd4a72a1d1da7218a4925f",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_acc83f4a77304a90aaf1ff826dc812d0",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695149,
+    "finishedAt": 1791836695172,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695149,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   },
+   "run_69ef3b4a08f14307afe8f3bdcd66eda8": {
+    "id": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_acc83f4a77304a90aaf1ff826dc812d0",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 10,
+    "outputTokens": 6,
+    "turns": 2,
+    "toolCalls": 1,
+    "error": null,
+    "createdAt": 1791836695198,
+    "finishedAt": 1791836695245,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695198,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 26,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": [
+     {
+      "id": "act_6f2dce0f6a2bbd7c571f60841531eacb6384d634",
+      "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+      "runId": "run_69ef3b4a08f14307afe8f3bdcd66eda8",
+      "toolCallId": "c_time",
+      "name": "当前时间",
+      "args": {},
+      "status": "completed",
+      "result": {
+       "content": [
+        {
+         "type": "text",
+         "text": "[step:c_time]"
+        },
+        {
+         "type": "text",
+         "text": "{\n  \"iso\": \"2026-10-12T20:24:55.239Z\"\n}"
+        }
+       ],
+       "details": {}
+      },
+      "createdAt": 1791836695212,
+      "updatedAt": 1791836695240,
+      "decidedBy": "usr_16b37a662af843f68b4f8a9c16282270",
+      "reason": null,
+      "kind": "approval",
+      "preview": null,
+      "editedArgs": null,
+      "answer": null,
+      "detached": 0,
+      "expiresAt": null
+     }
+    ]
+   }
+  }
+ },
+ "tool": {
+  "detail": {
+   "session": {
+    "id": "session_61c2cf5d1ad146888f231dcef1c3d914",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "[tool] 几点了",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695271,
+    "updatedAt": 1791836695309,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_61c2cf5d1ad146888f231dcef1c3d914.jsonl",
+    "activeBranch": null,
+    "lastPreview": "[tool] 几点了",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695309,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2af3-7138-8895-fc448657b9cc",
+     "role": "user",
+     "content": "[tool] 几点了",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "[tool] 几点了"
+       }
+      ],
+      "timestamp": 1791836695283
+     },
+     "runId": "run_c858935b0f3a4bd1a7f591036abff973",
+     "createdAt": 1791836695283,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2b09-7138-8895-fc50bd269f88"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2af6-7138-8895-fc4931968e13",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_time",
+        "name": "tool_5e17661f84f3",
+        "arguments": {}
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836695287,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "tool_calls",
+      "durationMs": 2
+     },
+     "runId": "run_c858935b0f3a4bd1a7f591036abff973",
+     "createdAt": 1791836695287
+    },
+    {
+     "id": "01a131ca-2af6-7138-8895-fc4c606c5486",
+     "role": "toolResult",
+     "content": "[step:c_time]\n{\n  \"iso\": \"2026-10-12T20:24:55.302Z\"\n}",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_time",
+      "toolName": "tool_5e17661f84f3",
+      "content": [
+       {
+        "type": "text",
+        "text": "[step:c_time]"
+       },
+       {
+        "type": "text",
+        "text": "{\n  \"iso\": \"2026-10-12T20:24:55.302Z\"\n}"
+       }
+      ],
+      "details": {},
+      "isError": false,
+      "timestamp": 1791836695303
+     },
+     "runId": "run_c858935b0f3a4bd1a7f591036abff973",
+     "createdAt": 1791836695303
+    },
+    {
+     "id": "01a131ca-2b09-7138-8895-fc50bd269f88",
+     "role": "assistant",
+     "content": "现在是下午",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "现在是下午"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695306,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_c858935b0f3a4bd1a7f591036abff973",
+     "createdAt": 1791836695306
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_c858935b0f3a4bd1a7f591036abff973",
+     "sessionId": "session_61c2cf5d1ad146888f231dcef1c3d914",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 10,
+     "outputTokens": 6,
+     "turns": 2,
+     "toolCalls": 1,
+     "error": null,
+     "createdAt": 1791836695273,
+     "finishedAt": 1791836695309,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 11,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_c858935b0f3a4bd1a7f591036abff973": {
+    "id": "run_c858935b0f3a4bd1a7f591036abff973",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_61c2cf5d1ad146888f231dcef1c3d914",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 10,
+    "outputTokens": 6,
+    "turns": 2,
+    "toolCalls": 1,
+    "error": null,
+    "createdAt": 1791836695273,
+    "finishedAt": 1791836695309,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695273,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 11,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": [
+     {
+      "id": "act_a66c5d8d7e5900b3fbd429d354fef02212048e5f",
+      "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+      "runId": "run_c858935b0f3a4bd1a7f591036abff973",
+      "toolCallId": "c_time",
+      "name": "当前时间",
+      "args": {},
+      "status": "completed",
+      "result": {
+       "content": [
+        {
+         "type": "text",
+         "text": "[step:c_time]"
+        },
+        {
+         "type": "text",
+         "text": "{\n  \"iso\": \"2026-10-12T20:24:55.302Z\"\n}"
+        }
+       ],
+       "details": {}
+      },
+      "createdAt": 1791836695290,
+      "updatedAt": 1791836695303,
+      "decidedBy": "usr_16b37a662af843f68b4f8a9c16282270",
+      "reason": null,
+      "kind": "approval",
+      "preview": null,
+      "editedArgs": null,
+      "answer": null,
+      "detached": 0,
+      "expiresAt": null
+     }
+    ]
+   }
+  }
+ },
+ "card": {
+  "detail": {
+   "session": {
+    "id": "session_a1b5e9e89bad473ebdf92505d6d53ad4",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "[card] 上周投放怎么样",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695327,
+    "updatedAt": 1791836695364,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_a1b5e9e89bad473ebdf92505d6d53ad4.jsonl",
+    "activeBranch": null,
+    "lastPreview": "[card] 上周投放怎么样",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695364,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2b2f-7138-8895-fc556ff2f20a",
+     "role": "user",
+     "content": "[card] 上周投放怎么样",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "[card] 上周投放怎么样"
+       }
+      ],
+      "timestamp": 1791836695343
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695343,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2b41-7138-8895-fc68b29f4736"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2b32-7138-8895-fc597d2da459",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_m1",
+        "name": "tool_1d525a9b5c8f",
+        "arguments": {
+         "period": "7d"
+        }
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836695346,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "tool_calls",
+      "durationMs": 1
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695346
+    },
+    {
+     "id": "01a131ca-2b32-7138-8895-fc5c7f773579",
+     "role": "toolResult",
+     "content": "[step:c_m1]\n{\n  \"source\": \"DEMO_ONLY\",\n  \"period\": \"7d\",\n  \"timezone\": \"Asia/Tokyo\",\n  \"conversionEvent\": \"purchase\",\n  \"previous\": {\n    \"sessions\": 10000,\n    \"conversions\": 320,\n    \"rate\": 0.032\n  },\n  \"current\": {\n    \"sessions\": 12000,\n    \"conversions\": 300,\n    \"rate\": 0.025\n  },\n  \"devices\": [\n    {\n      \"device\": \"mobile\",\n      \"previousRate\": 0.028,\n      \"currentRate\": 0.02\n    },\n    {\n      \"device\": \"desktop\",\n      \"previousRate\": 0.04,\n      \"currentRate\": 0.039\n    }\n  ],\n  \"note\": \"固定示例数据，不代表任何真实客户。\"\n}",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_m1",
+      "toolName": "tool_1d525a9b5c8f",
+      "content": [
+       {
+        "type": "text",
+        "text": "[step:c_m1]"
+       },
+       {
+        "type": "text",
+        "text": "{\n  \"source\": \"DEMO_ONLY\",\n  \"period\": \"7d\",\n  \"timezone\": \"Asia/Tokyo\",\n  \"conversionEvent\": \"purchase\",\n  \"previous\": {\n    \"sessions\": 10000,\n    \"conversions\": 320,\n    \"rate\": 0.032\n  },\n  \"current\": {\n    \"sessions\": 12000,\n    \"conversions\": 300,\n    \"rate\": 0.025\n  },\n  \"devices\": [\n    {\n      \"device\": \"mobile\",\n      \"previousRate\": 0.028,\n      \"currentRate\": 0.02\n    },\n    {\n      \"device\": \"desktop\",\n      \"previousRate\": 0.04,\n      \"currentRate\": 0.039\n    }\n  ],\n  \"note\": \"固定示例数据，不代表任何真实客户。\"\n}"
+       }
+      ],
+      "details": {},
+      "isError": false,
+      "timestamp": 1791836695350
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695350
+    },
+    {
+     "id": "01a131ca-2b38-7138-8895-fc61a6834d20",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_card",
+        "name": "show_card",
+        "arguments": {
+         "type": "kpi",
+         "title": "近 7 天",
+         "data": {
+          "items": [
+           {
+            "label": "访问",
+            "value": {
+             "$ref": "c_m1#/current/sessions"
+            }
+           }
+          ]
+         },
+         "actions": [
+          {
+           "id": "deep",
+           "label": "按设备拆开看",
+           "kind": "reply"
+          }
+         ]
+        }
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836695352,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "tool_calls",
+      "durationMs": 1
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695352
+    },
+    {
+     "id": "01a131ca-2b38-7138-8895-fc6436e2d98c",
+     "role": "toolResult",
+     "content": "已展示卡片「近 7 天」（kpi）[step:c_card]；数字核对：1 个全部有出处",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_card",
+      "toolName": "show_card",
+      "content": [
+       {
+        "type": "text",
+        "text": "已展示卡片「近 7 天」（kpi）[step:c_card]；数字核对：1 个全部有出处"
+       }
+      ],
+      "details": {
+       "kind": "card",
+       "v": 1,
+       "card": {
+        "type": "kpi",
+        "title": "近 7 天",
+        "data": {
+         "items": [
+          {
+           "label": "访问",
+           "value": 12000
+          }
+         ]
+        },
+        "sources": [
+         {
+          "stepId": "c_m1",
+          "label": "示例营销指标"
+         }
+        ],
+        "actions": [
+         {
+          "id": "deep",
+          "label": "按设备拆开看",
+          "kind": "reply"
+         }
+        ],
+        "warnings": []
+       },
+       "verification": {
+        "status": "verified",
+        "checked": 1,
+        "unverified": [],
+        "invalidSources": []
+       }
+      },
+      "isError": false,
+      "timestamp": 1791836695358
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695358
+    },
+    {
+     "id": "01a131ca-2b41-7138-8895-fc68b29f4736",
+     "role": "assistant",
+     "content": "卡片放好了",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "卡片放好了"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695362,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "createdAt": 1791836695362
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+     "sessionId": "session_a1b5e9e89bad473ebdf92505d6d53ad4",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 15,
+     "outputTokens": 9,
+     "turns": 3,
+     "toolCalls": 2,
+     "error": null,
+     "createdAt": 1791836695328,
+     "finishedAt": 1791836695364,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_9f3d9a18f1544bb386a598d1fea1bc29": {
+    "id": "run_9f3d9a18f1544bb386a598d1fea1bc29",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_a1b5e9e89bad473ebdf92505d6d53ad4",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 15,
+    "outputTokens": 9,
+    "turns": 3,
+    "toolCalls": 2,
+    "error": null,
+    "createdAt": 1791836695328,
+    "finishedAt": 1791836695364,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695328,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "image": {
+  "detail": {
+   "session": {
+    "id": "session_165b00725cf044aa82d62d1673ce6533",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "回答：看看这张图",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695381,
+    "updatedAt": 1791836695398,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_165b00725cf044aa82d62d1673ce6533.jsonl",
+    "activeBranch": null,
+    "lastPreview": "看看这张图",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695398,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2b60-7138-8895-fc6d8c72a1db",
+     "role": "user",
+     "content": "看看这张图",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "看看这张图"
+       },
+       {
+        "type": "image",
+        "mimeType": "image/png",
+        "size": 68,
+        "index": 1
+       }
+      ],
+      "timestamp": 1791836695392
+     },
+     "runId": "run_580df4bbfd01440c8ec88f185da19e42",
+     "createdAt": 1791836695392,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2b62-7138-8895-fc70e207f3d0"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2b62-7138-8895-fc70e207f3d0",
+     "role": "assistant",
+     "content": "回答：看看这张图",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：看看这张图"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695395,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_580df4bbfd01440c8ec88f185da19e42",
+     "createdAt": 1791836695395
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_580df4bbfd01440c8ec88f185da19e42",
+     "sessionId": "session_165b00725cf044aa82d62d1673ce6533",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695383,
+     "finishedAt": 1791836695397,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_580df4bbfd01440c8ec88f185da19e42": {
+    "id": "run_580df4bbfd01440c8ec88f185da19e42",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_165b00725cf044aa82d62d1673ce6533",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695383,
+    "finishedAt": 1791836695397,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695383,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "branch": {
+  "detail": {
+   "session": {
+    "id": "session_609befa179834480807ee52dcdc2cdc8",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "回答：分支第一问",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695408,
+    "updatedAt": 1791836695481,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_609befa179834480807ee52dcdc2cdc8.jsonl",
+    "activeBranch": null,
+    "lastPreview": "分支第二问（新）",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695481,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2b7b-7138-8895-fc75d7dc4b88",
+     "role": "user",
+     "content": "分支第一问",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "分支第一问"
+       }
+      ],
+      "timestamp": 1791836695419
+     },
+     "runId": "run_430e851021a247f289401816b53a890f",
+     "createdAt": 1791836695419,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2bb6-7138-8895-fc8f1f40847e"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2b83-7138-8895-fc78266bf89b",
+     "role": "assistant",
+     "content": "回答：分支第一问",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：分支第一问"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695427,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_430e851021a247f289401816b53a890f",
+     "createdAt": 1791836695427
+    },
+    {
+     "id": "01a131ca-2bb3-7138-8895-fc8a7c782d1e",
+     "role": "user",
+     "content": "分支第二问（新）",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "分支第二问（新）"
+       }
+      ],
+      "timestamp": 1791836695475
+     },
+     "runId": "run_d27755ac4fed45f0bc04adecf899dba8",
+     "createdAt": 1791836695475,
+     "siblings": {
+      "index": 1,
+      "total": 2,
+      "targets": [
+       "01a131ca-2b94-7138-8895-fc81ffb9d3aa",
+       "01a131ca-2bb6-7138-8895-fc8f1f40847e"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2bb6-7138-8895-fc8f1f40847e",
+     "role": "assistant",
+     "content": "回答：分支第二问（新）",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：分支第二问（新）"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695479,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_d27755ac4fed45f0bc04adecf899dba8",
+     "createdAt": 1791836695479
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_430e851021a247f289401816b53a890f",
+     "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695410,
+     "finishedAt": 1791836695430,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    },
+    {
+     "id": "run_9f8becea6ee3452ba2a0fe4cb0d9b683",
+     "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695436,
+     "finishedAt": 1791836695448,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    },
+    {
+     "id": "run_d27755ac4fed45f0bc04adecf899dba8",
+     "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695469,
+     "finishedAt": 1791836695481,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 1,
+   "reviews": []
+  },
+  "runs": {
+   "run_430e851021a247f289401816b53a890f": {
+    "id": "run_430e851021a247f289401816b53a890f",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695410,
+    "finishedAt": 1791836695430,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695410,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   },
+   "run_9f8becea6ee3452ba2a0fe4cb0d9b683": {
+    "id": "run_9f8becea6ee3452ba2a0fe4cb0d9b683",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695436,
+    "finishedAt": 1791836695448,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695436,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   },
+   "run_d27755ac4fed45f0bc04adecf899dba8": {
+    "id": "run_d27755ac4fed45f0bc04adecf899dba8",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_609befa179834480807ee52dcdc2cdc8",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695469,
+    "finishedAt": 1791836695481,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695469,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "sub": {
+  "detail": {
+   "session": {
+    "id": "session_efeab5ec51c340e99c9e51666c0c0740",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "[sub] 让子 Agent 下结论",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695500,
+    "updatedAt": 1791836695536,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_efeab5ec51c340e99c9e51666c0c0740.jsonl",
+    "activeBranch": null,
+    "lastPreview": "[sub] 让子 Agent 下结论",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695536,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2bd7-7138-8895-fc9239d258ab",
+     "role": "user",
+     "content": "[sub] 让子 Agent 下结论",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "[sub] 让子 Agent 下结论"
+       }
+      ],
+      "timestamp": 1791836695511
+     },
+     "runId": "run_4f022269c9e441cf99aa53e982974f3e",
+     "createdAt": 1791836695511,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2bed-7138-8895-fca77f751ac5"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2bd9-7138-8895-fc96b226b3f6",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_sub",
+        "name": "call_agent",
+        "arguments": {
+         "name": "结论子 Agent",
+         "input": "请给出结论"
+        }
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836695514,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "tool_calls",
+      "durationMs": 1
+     },
+     "runId": "run_4f022269c9e441cf99aa53e982974f3e",
+     "createdAt": 1791836695514
+    },
+    {
+     "id": "01a131ca-2bd9-7138-8895-fc9ae714d8de",
+     "role": "toolResult",
+     "content": "[step:c_sub]\n{\n  \"agent\": \"结论子 Agent\",\n  \"output\": \"结论：可以上线\"\n}",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_sub",
+      "toolName": "call_agent",
+      "content": [
+       {
+        "type": "text",
+        "text": "[step:c_sub]"
+       },
+       {
+        "type": "text",
+        "text": "{\n  \"agent\": \"结论子 Agent\",\n  \"output\": \"结论：可以上线\"\n}"
+       }
+      ],
+      "details": {},
+      "isError": false,
+      "timestamp": 1791836695531
+     },
+     "runId": "run_4f022269c9e441cf99aa53e982974f3e",
+     "createdAt": 1791836695531
+    },
+    {
+     "id": "01a131ca-2bed-7138-8895-fca77f751ac5",
+     "role": "assistant",
+     "content": "子 Agent 说完了",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "子 Agent 说完了"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695533,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_4f022269c9e441cf99aa53e982974f3e",
+     "createdAt": 1791836695533
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_4f022269c9e441cf99aa53e982974f3e",
+     "sessionId": "session_efeab5ec51c340e99c9e51666c0c0740",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 15,
+     "outputTokens": 9,
+     "turns": 2,
+     "toolCalls": 1,
+     "error": null,
+     "createdAt": 1791836695501,
+     "finishedAt": 1791836695536,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [
+    {
+     "runId": "run_fe27a650b1af4c90a08e6f54058ed3dd",
+     "lane": "sub:run_fe27a650b1af4c90a08e6f54058ed3dd",
+     "parentRunId": "run_4f022269c9e441cf99aa53e982974f3e",
+     "parentToolCallId": "c_sub",
+     "agentId": "agent_186d3a7968274c06b4257a24d2ad2319",
+     "agentName": "结论子 Agent",
+     "status": "completed",
+     "error": null,
+     "messages": [
+      {
+       "id": "01a131ca-2bdf-7138-8895-fc9c9b4c0c8b",
+       "role": "user",
+       "content": "请给出结论",
+       "data": {
+        "role": "user",
+        "content": [
+         {
+          "type": "text",
+          "text": "请给出结论"
+         }
+        ],
+        "timestamp": 1791836695519
+       },
+       "runId": "run_fe27a650b1af4c90a08e6f54058ed3dd",
+       "createdAt": 1791836695519
+      },
+      {
+       "id": "01a131ca-2be1-7138-8895-fca1d1e851dd",
+       "role": "assistant",
+       "content": "结论：可以上线",
+       "data": {
+        "role": "assistant",
+        "content": [
+         {
+          "type": "text",
+          "text": "结论：可以上线"
+         }
+        ],
+        "api": "openai-completions",
+        "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+        "model": "mig-model",
+        "usage": {
+         "input": 5,
+         "output": 3,
+         "cacheRead": 0,
+         "cacheWrite": 0,
+         "reasoning": 0,
+         "totalTokens": 8,
+         "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+         }
+        },
+        "stopReason": "stop",
+        "timestamp": 1791836695527,
+        "responseId": "chatcmpl-scripted",
+        "rawStopReason": "stop",
+        "durationMs": 2
+       },
+       "runId": "run_fe27a650b1af4c90a08e6f54058ed3dd",
+       "createdAt": 1791836695527
+      }
+     ]
+    }
+   ],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_4f022269c9e441cf99aa53e982974f3e": {
+    "id": "run_4f022269c9e441cf99aa53e982974f3e",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_efeab5ec51c340e99c9e51666c0c0740",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 15,
+    "outputTokens": 9,
+    "turns": 2,
+    "toolCalls": 1,
+    "error": null,
+    "createdAt": 1791836695501,
+    "finishedAt": 1791836695536,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695501,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "note": {
+  "detail": {
+   "session": {
+    "id": "session_1f46469fdf7646bd8a093b25eb0886de",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "回答：要评审的问题",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695549,
+    "updatedAt": 1791836695565,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_1f46469fdf7646bd8a093b25eb0886de.jsonl",
+    "activeBranch": null,
+    "lastPreview": "要评审的问题",
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": 1791836695565,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2c07-7138-8895-fcaa26b9aace",
+     "role": "user",
+     "content": "要评审的问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "要评审的问题"
+       }
+      ],
+      "timestamp": 1791836695559
+     },
+     "runId": "run_528034502b724e3fae9a27d9f04ca286",
+     "createdAt": 1791836695559,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c19-7138-8895-fcb2960d7b8e"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2c0a-7138-8895-fcae036e3765",
+     "role": "assistant",
+     "content": "回答：要评审的问题",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "回答：要评审的问题"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "usage": {
+       "input": 5,
+       "output": 3,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "reasoning": 0,
+       "totalTokens": 8,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695563,
+      "responseId": "chatcmpl-scripted",
+      "rawStopReason": "stop",
+      "durationMs": 1
+     },
+     "runId": "run_528034502b724e3fae9a27d9f04ca286",
+     "createdAt": 1791836695563
+    },
+    {
+     "id": "01a131ca-2c19-7138-8895-fcb2960d7b8e",
+     "role": "custom",
+     "content": "评审通过",
+     "data": {
+      "role": "custom",
+      "customType": "kumi.review_result",
+      "content": "评审通过",
+      "display": true,
+      "details": {
+       "verdict": "pass"
+      },
+      "timestamp": 1791836695576
+     },
+     "runId": "run_528034502b724e3fae9a27d9f04ca286",
+     "createdAt": 1791836695576
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_528034502b724e3fae9a27d9f04ca286",
+     "sessionId": "session_1f46469fdf7646bd8a093b25eb0886de",
+     "status": "completed",
+     "mode": "live",
+     "inputTokens": 5,
+     "outputTokens": 3,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836695550,
+     "finishedAt": 1791836695565,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_528034502b724e3fae9a27d9f04ca286": {
+    "id": "run_528034502b724e3fae9a27d9f04ca286",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_1f46469fdf7646bd8a093b25eb0886de",
+    "status": "completed",
+    "mode": "live",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+     "kind": "agent",
+     "name": "迁移测试",
+     "data": {
+      "description": "",
+      "prompt": "p",
+      "color": "blue",
+      "providerId": "provider_b88a9f24c3c44e6b82758706fcc9536f",
+      "model": "mig-model",
+      "skillIds": [],
+      "toolIds": [
+       "tool_1fdfb35daa4c42e0ab0b5e17661f84f3",
+       "tool_e9ae9fc1028a491790f31d525a9b5c8f"
+      ],
+      "mcpIds": [],
+      "integrationIds": [],
+      "memoryEnabled": false,
+      "memoryWrite": false,
+      "artifactEnabled": true,
+      "sandboxTools": false,
+      "sandboxConfirm": false,
+      "skillCreator": false,
+      "appCreator": false,
+      "integrationCreator": false,
+      "ontologyCreator": false,
+      "tableWrite": false,
+      "workspaceAssets": true,
+      "soloMode": false,
+      "ontology": {
+       "ids": [],
+       "actions": []
+      },
+      "interactiveUi": true,
+      "maxTurns": 200,
+      "maxTokens": 4096,
+      "timeoutSeconds": 21600,
+      "approvalTimeoutSeconds": 1800,
+      "autoApprove": [],
+      "subAgentIds": [
+       "agent_186d3a7968274c06b4257a24d2ad2319"
+      ],
+      "reasoningLevel": "off",
+      "temperature": null,
+      "starters": [],
+      "promptTemplates": [],
+      "status": "draft"
+     },
+     "hasSecret": false,
+     "createdAt": 1791836695006,
+     "updatedAt": 1791836695006,
+     "assetKind": "agent",
+     "ownerId": "usr_16b37a662af843f68b4f8a9c16282270",
+     "visibility": "edit",
+     "parentId": null,
+     "permission": "manage"
+    },
+    "inputTokens": 5,
+    "outputTokens": 3,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836695550,
+    "finishedAt": 1791836695565,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": "NathandeMacBook-Pro.local-577fbe4b",
+    "heartbeatAt": 1791836695550,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "table": {
+  "detail": {
+   "session": {
+    "id": "session_405f435d3b0e44f9926ea7902fb911fb",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "新会话",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695578,
+    "updatedAt": 1791836695578,
+    "storagePath": null,
+    "activeBranch": null,
+    "lastPreview": null,
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": null,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "m_old_1",
+     "runId": "run_legacy_table",
+     "role": "user",
+     "content": "老问题：转化率",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "老问题：转化率"
+       }
+      ],
+      "timestamp": 1791836635580
+     },
+     "createdAt": 1791836635579
+    },
+    {
+     "id": "m_old_2",
+     "runId": "run_legacy_table",
+     "role": "assistant",
+     "content": "老回答：下降了",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "老回答：下降了"
+       }
+      ],
+      "timestamp": 1791836635585,
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop"
+     },
+     "createdAt": 1791836635584
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_legacy_table",
+     "sessionId": "session_405f435d3b0e44f9926ea7902fb911fb",
+     "status": "completed",
+     "mode": "chat",
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836635579,
+     "finishedAt": 1791836635589,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_legacy_table": {
+    "id": "run_legacy_table",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_405f435d3b0e44f9926ea7902fb911fb",
+    "status": "completed",
+    "mode": "chat",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "name": "迁移测试"
+    },
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836635579,
+    "finishedAt": 1791836635589,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": null,
+    "heartbeatAt": null,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "compact": {
+  "detail": {
+   "session": {
+    "id": "session_99c37f5b282e4a67b82f400357b2837a",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "新会话",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695580,
+    "updatedAt": 1791836695580,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_99c37f5b282e4a67b82f400357b2837a.jsonl",
+    "activeBranch": null,
+    "lastPreview": null,
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": null,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "e_u1",
+     "role": "user",
+     "content": "最早的问题（压缩掉）",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "最早的问题（压缩掉）"
+       }
+      ],
+      "timestamp": 1791836665582
+     },
+     "runId": "",
+     "createdAt": 1791836665582,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "e_a5"
+      ]
+     }
+    },
+    {
+     "id": "e_a1",
+     "role": "assistant",
+     "content": "最早的回答（压缩掉）",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "最早的回答（压缩掉）"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836665583
+     },
+     "runId": "",
+     "createdAt": 1791836665583
+    },
+    {
+     "id": "e_u2",
+     "role": "user",
+     "content": "保留的问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "保留的问题"
+       }
+      ],
+      "timestamp": 1791836665584
+     },
+     "runId": "",
+     "createdAt": 1791836665584,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "e_a5"
+      ]
+     },
+     "label": "重点"
+    },
+    {
+     "id": "e_a2",
+     "role": "assistant",
+     "content": "保留的回答",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "保留的回答"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836665585
+     },
+     "runId": "",
+     "createdAt": 1791836665585
+    },
+    {
+     "id": "e_u3",
+     "role": "user",
+     "content": "压缩后的问题",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "压缩后的问题"
+       }
+      ],
+      "timestamp": 1791836665587
+     },
+     "runId": "",
+     "createdAt": 1791836665587,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "e_a5"
+      ]
+     }
+    },
+    {
+     "id": "e_a3",
+     "role": "assistant",
+     "content": "压缩后的回答",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "压缩后的回答"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836665588
+     },
+     "runId": "",
+     "createdAt": 1791836665588
+    },
+    {
+     "id": "e_a4",
+     "role": "assistant",
+     "content": "",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "toolCall",
+        "id": "c_old",
+        "name": "lookup",
+        "arguments": {}
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1791836665589
+     },
+     "runId": "",
+     "createdAt": 1791836665589
+    },
+    {
+     "id": "e_u4",
+     "role": "user",
+     "content": "工具跑着时插的一句",
+     "data": {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "工具跑着时插的一句"
+       }
+      ],
+      "timestamp": 1791836665590
+     },
+     "runId": "",
+     "createdAt": 1791836665590,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "e_a5"
+      ]
+     }
+    },
+    {
+     "id": "e_t4",
+     "role": "toolResult",
+     "content": "工具结果：42",
+     "data": {
+      "role": "toolResult",
+      "toolCallId": "c_old",
+      "toolName": "lookup",
+      "content": [
+       {
+        "type": "text",
+        "text": "工具结果：42"
+       }
+      ],
+      "isError": false,
+      "timestamp": 1791836665591
+     },
+     "runId": "",
+     "createdAt": 1791836665591
+    },
+    {
+     "id": "e_a5",
+     "role": "assistant",
+     "content": "收到插话",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "收到插话"
+       }
+      ],
+      "api": "openai-completions",
+      "provider": "p",
+      "model": "m",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836665592
+     },
+     "runId": "",
+     "createdAt": 1791836665592
+    }
+   ],
+   "runs": [],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {}
+ },
+ "migrated": {
+  "detail": {
+   "session": {
+    "id": "session_5be461aac36044d8ac2ffe4f9ebe48ce",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "新会话",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695616,
+    "updatedAt": 1791836695619,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_5be461aac36044d8ac2ffe4f9ebe48ce.jsonl",
+    "activeBranch": null,
+    "lastPreview": null,
+    "needsResume": 0,
+    "migratedAt": 1791836695621,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": null,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2c44-7138-8895-fcb43c4d293b",
+     "role": "user",
+     "content": "老会话消息一",
+     "data": {
+      "role": "user",
+      "content": "老会话消息一",
+      "timestamp": 1791836195716
+     },
+     "runId": "run_mig_1",
+     "createdAt": 1791836195716,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c44-7138-8895-fcbb76343034"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2c44-7138-8895-fcb6b4711251",
+     "role": "assistant",
+     "content": "老会话回复一",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "老会话回复一"
+       }
+      ],
+      "api": "messages",
+      "provider": "demo",
+      "model": "demo-model",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836195816
+     },
+     "runId": "run_mig_1",
+     "createdAt": 1791836195816
+    },
+    {
+     "id": "01a131ca-2c44-7138-8895-fcb9ce87340d",
+     "role": "user",
+     "content": "老会话消息二",
+     "data": {
+      "role": "user",
+      "content": "老会话消息二",
+      "timestamp": 1791836195916
+     },
+     "runId": "run_mig_1",
+     "createdAt": 1791836195916,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c44-7138-8895-fcbb76343034"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2c44-7138-8895-fcbb76343034",
+     "role": "assistant",
+     "content": "老会话回复二",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "老会话回复二"
+       }
+      ],
+      "api": "messages",
+      "provider": "demo",
+      "model": "demo-model",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836196016
+     },
+     "runId": "run_mig_1",
+     "createdAt": 1791836196016
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_mig_1",
+     "sessionId": "session_5be461aac36044d8ac2ffe4f9ebe48ce",
+     "status": "completed",
+     "mode": "chat",
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836195616,
+     "finishedAt": 1791836196616,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    },
+    {
+     "id": "run_mig_2",
+     "sessionId": "session_5be461aac36044d8ac2ffe4f9ebe48ce",
+     "status": "completed",
+     "mode": "chat",
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791836245616,
+     "finishedAt": 1791836246616,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_mig_1": {
+    "id": "run_mig_1",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_5be461aac36044d8ac2ffe4f9ebe48ce",
+    "status": "completed",
+    "mode": "chat",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "name": "迁移测试"
+    },
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836195616,
+    "finishedAt": 1791836196616,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": null,
+    "heartbeatAt": null,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   },
+   "run_mig_2": {
+    "id": "run_mig_2",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_5be461aac36044d8ac2ffe4f9ebe48ce",
+    "status": "completed",
+    "mode": "chat",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "name": "迁移测试"
+    },
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791836245616,
+    "finishedAt": 1791836246616,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": null,
+    "heartbeatAt": null,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "switched": {
+  "detail": {
+   "session": {
+    "id": "session_08a8a7ac3f714992a071a068e3bd91b2",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "新会话",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695622,
+    "updatedAt": 1791836695623,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_08a8a7ac3f714992a071a068e3bd91b2.jsonl",
+    "activeBranch": null,
+    "lastPreview": null,
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": null,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "m_sw_0",
+     "runId": "run_sw_1",
+     "role": "user",
+     "content": "旧运行时消息一",
+     "data": {
+      "role": "user",
+      "content": "旧运行时消息一",
+      "timestamp": 1791835695632
+     },
+     "createdAt": 1791835695632
+    },
+    {
+     "id": "m_sw_1",
+     "runId": "run_sw_1",
+     "role": "assistant",
+     "content": "旧运行时回复一",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "旧运行时回复一"
+       }
+      ],
+      "api": "messages",
+      "provider": "demo",
+      "model": "demo-model",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791835695642
+     },
+     "createdAt": 1791835695642
+    },
+    {
+     "id": "01a131ca-2c48-7138-8895-fcbc1a17ab5b",
+     "role": "user",
+     "content": "切换到新运行时后的消息",
+     "data": {
+      "role": "user",
+      "content": "切换到新运行时后的消息",
+      "timestamp": 1791836695574
+     },
+     "runId": "run_sw_1",
+     "createdAt": 1791836695574,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c49-7138-8895-fcbfb6d0e7e0"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2c49-7138-8895-fcbfb6d0e7e0",
+     "role": "assistant",
+     "content": "新运行时的回复",
+     "data": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "新运行时的回复"
+       }
+      ],
+      "api": "messages",
+      "provider": "demo",
+      "model": "demo-model",
+      "usage": {
+       "input": 1,
+       "output": 1,
+       "cacheRead": 0,
+       "cacheWrite": 0,
+       "totalTokens": 2,
+       "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "total": 0
+       }
+      },
+      "stopReason": "stop",
+      "timestamp": 1791836695585
+     },
+     "runId": "run_sw_1",
+     "createdAt": 1791836695585
+    }
+   ],
+   "runs": [
+    {
+     "id": "run_sw_1",
+     "sessionId": "session_08a8a7ac3f714992a071a068e3bd91b2",
+     "status": "completed",
+     "mode": "chat",
+     "inputTokens": 0,
+     "outputTokens": 0,
+     "turns": 1,
+     "toolCalls": 0,
+     "error": null,
+     "createdAt": 1791835695622,
+     "finishedAt": 1791835696622,
+     "cost": 0,
+     "agentId": "agent_07967be012194e0495553833bbc0dc58",
+     "reasoningMs": 0,
+     "waitedMs": 0,
+     "cacheReadTokens": 0,
+     "cacheWriteTokens": 0,
+     "credits": 0,
+     "agentName": "迁移测试"
+    }
+   ],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {
+   "run_sw_1": {
+    "id": "run_sw_1",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "sessionId": "session_08a8a7ac3f714992a071a068e3bd91b2",
+    "status": "completed",
+    "mode": "chat",
+    "snapshot": {
+     "id": "agent_07967be012194e0495553833bbc0dc58",
+     "name": "迁移测试"
+    },
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "turns": 1,
+    "toolCalls": 0,
+    "error": null,
+    "createdAt": 1791835695622,
+    "finishedAt": 1791835696622,
+    "lane": null,
+    "parentRunId": null,
+    "parentToolCallId": null,
+    "cost": 0,
+    "instanceId": null,
+    "heartbeatAt": null,
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "reasoningMs": 0,
+    "waitedMs": 0,
+    "guard": null,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0,
+    "credits": 0,
+    "actions": []
+   }
+  }
+ },
+ "hidden": {
+  "detail": {
+   "session": {
+    "id": "session_0618cbc245f14694bbb7ce0b538b432a",
+    "workspaceId": "ws_72a7a648cc164796948cdb2726f074be",
+    "agentId": "agent_07967be012194e0495553833bbc0dc58",
+    "name": "新会话",
+    "archived": 0,
+    "activeRun": null,
+    "createdAt": 1791836695625,
+    "updatedAt": 1791836695626,
+    "storagePath": "ws_72a7a648cc164796948cdb2726f074be/session_0618cbc245f14694bbb7ce0b538b432a.jsonl",
+    "activeBranch": null,
+    "lastPreview": null,
+    "needsResume": 0,
+    "migratedAt": null,
+    "appRef": null,
+    "appUserId": null,
+    "kind": "conversation",
+    "createdBy": "usr_16b37a662af843f68b4f8a9c16282270",
+    "approvalMode": null,
+    "lastFinishedAt": null,
+    "build": null,
+    "effectiveApprovalMode": "sandbox"
+   },
+   "messages": [
+    {
+     "id": "01a131ca-2c4b-7138-8895-fcc03f4914da",
+     "role": "user",
+     "content": "崩溃前的问题",
+     "data": {
+      "role": "user",
+      "content": "崩溃前的问题",
+      "timestamp": 1791836695597
+     },
+     "runId": "",
+     "createdAt": 1791836695597,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c4b-7138-8895-fcc5954af465"
+      ]
+     }
+    },
+    {
+     "id": "01a131ca-2c4b-7138-8895-fcc5954af465",
+     "role": "user",
+     "content": "崩溃后的问题",
+     "data": {
+      "role": "user",
+      "content": "崩溃后的问题",
+      "timestamp": 1791836695617
+     },
+     "runId": "",
+     "createdAt": 1791836695617,
+     "siblings": {
+      "index": 0,
+      "total": 1,
+      "targets": [
+       "01a131ca-2c4b-7138-8895-fcc5954af465"
+      ]
+     }
+    }
+   ],
+   "runs": [],
+   "subRuns": [],
+   "otherBranchUserMessages": 0,
+   "reviews": []
+  },
+  "runs": {}
+ }
+}

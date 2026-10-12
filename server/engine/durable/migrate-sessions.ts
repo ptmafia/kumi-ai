@@ -5,8 +5,9 @@
 // 迁过的会话有了 storageVersion = 2，下一次直接跳过。
 //
 // 怎么迁（映射规则）：
-//   - 读：旧会话照旧经 openSessionStore（pi-agent-core 的 Session）读全部条目，messages 表按 readSessionDetail 的四种状态规则
-//     合并（migratedAt 非空只取 JSONL；有 storagePath 又有 messages 行时两边按时间排序；只有 messages 行时只取它）。
+//   - 读：旧正文（JSONL 文件 / db:// 旧提交日志）由 legacy-read.ts 的最小解析器回放出全部条目、各分支 tip 与标签（不依赖旧 Core 包），
+//     messages 表按旧读法 readSessionDetail 的四种状态规则合并（migratedAt 非空只取正文；有 storagePath 又有 messages 行时两边按时间
+//     排序；只有 messages 行时只取它）。
 //   - 主分支（main lane tip 的祖先链）→ 根 conversation，按原顺序逐条：
 //       message user → pi.user；assistant → pi.assistant；toolResult → pi.tool-result（data.diagnostics 空）——model 都是原消息；
 //       custom 且显示 → kumi.note（write.ts noteEntry，读路径按 data.message 原样还原）；custom 不显示 → kumi.hidden（model 为 user 文字）；
@@ -22,8 +23,6 @@
 // 再在一个数据库事务里：把旧的 db:// 提交日志与 session_meta 改挂到 `<id>~legacy` 名下（旧数据先不删，收尾批确认后再删）、
 // 插入 storageVersion = 2 的 session_meta 与全部提交、把资产库里「存下的消息」的 entryId 换成新条目号。事务失败什么都不变，
 // 下次启动再试；两个实例同时迁同一个会话时主键冲突让后到的回滚。JSONL 文件与 messages 表原样保留。
-import { BACKGROUND_CONTEXT as CORE_CONTEXT } from "../agent-types.ts";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { In } from "typeorm";
 import {
@@ -40,15 +39,15 @@ import {
   type StorageWrite,
 } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { type Entry as LegacyEntry } from "@earendil-works/pi-agent-core";
 import { createModels } from "@earendil-works/pi-ai";
 import { repo, tx } from "../../db/data-source.ts";
 import { AssetMessages, Messages, Runs, SessionCommits, SessionMeta, Sessions } from "../../db/entities.ts";
-import { dataDir, now, type Context } from "../../store";
+import { dataDir, now } from "../../store";
 import { log } from "../../log";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
 import { noteEntry, type KumiNoteMessage } from "./write.ts";
 import { conversationEntries, withDurableReader } from "./read.ts";
+import { branchPath, legacyJsonlPath, readDbLog, readJsonlLog, type LegacyEntry, type LegacyLog } from "./legacy-read.ts";
 
 const cc = BACKGROUND_CONTEXT;
 
@@ -103,7 +102,7 @@ function itemOf(e: LegacyEntry): Item | null {
     if (!m || typeof m !== "object") return null;
     return { kind: "message", oldId: e.id, message: m, at: typeof m.timestamp === "number" ? m.timestamp : at };
   }
-  if (e.type === "compaction") return { kind: "compaction", oldId: e.id, summary: e.summary, retainedTail: (e.retainedTail ?? []) as AnyMessage[], at };
+  if (e.type === "compaction") return { kind: "compaction", oldId: e.id, summary: e.summary ?? "", retainedTail: (e.retainedTail ?? []) as AnyMessage[], at };
   if (e.type === "branch_summary") return e.summary ? { kind: "branch_summary", oldId: e.id, summary: e.summary, at } : null;
   return null;
 }
@@ -120,16 +119,17 @@ function ancestors(byId: Map<string, LegacyEntry>, start: string | null | undefi
   return out.reverse();
 }
 
-const systemCtx = (workspaceId: string) => ({ workspaceId, userId: "system", role: "owner" }) as unknown as Context;
+/** 旧 JSONL 会话文件的绝对路径 */
+const jsonlFile = (workspaceId: string, sessionId: string) => join(dataDir, "sessions", legacyJsonlPath(workspaceId, sessionId));
 
-/** 旧正文还在不在（不在就别去 openSessionStore——它会建出空的旧格式正文） */
-async function legacyBodyExists(workspaceId: string, sessionId: string, storagePath: string): Promise<boolean> {
+/** 读旧正文（JSONL 或 db:// 旧提交日志）；不在了返回 undefined */
+async function readBody(workspaceId: string, sessionId: string, storagePath: string): Promise<LegacyLog | undefined> {
   if (storagePath.startsWith("db://")) {
     const meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
-    return !!meta && Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION;
+    if (!meta || Number(meta.storageVersion) === DURABLE_STORAGE_VERSION) return undefined;
+    return readDbLog(workspaceId, sessionId, Number(meta.storageVersion));
   }
-  const { sessionIndexPath } = await import("../sessions.ts");
-  return existsSync(join(dataDir, "sessions", sessionIndexPath(workspaceId, sessionId)));
+  return readJsonlLog(jsonlFile(workspaceId, sessionId));
 }
 
 async function readLegacy(row: { id: string; workspaceId: string; storagePath: string | null; migratedAt: number | null }): Promise<LegacySession> {
@@ -158,51 +158,43 @@ async function readLegacy(row: { id: string; workspaceId: string; storagePath: s
   if (tableItems.length) sources.push("messages");
 
   let mainItems: Item[] = [];
-  if (row.storagePath && (await legacyBodyExists(workspaceId, sessionId, row.storagePath))) {
+  const log = row.storagePath ? await readBody(workspaceId, sessionId, row.storagePath) : undefined;
+  if (row.storagePath && log) {
     sources.push(row.storagePath.startsWith("db://") ? "db" : "jsonl");
-    const { openSessionStore, closeSessionStore } = await import("../sessions.ts");
-    const ctx = systemCtx(workspaceId);
-    const session = await openSessionStore(ctx, sessionId);
-    try {
-      const entries = await session.findEntries({ order: "asc" } as never, CORE_CONTEXT);
-      const byId = new Map(entries.map((e) => [e.id, e] as const));
-      // 与旧读法 branch.findEntries oldestFirst 同序（主分支路径）
-      const main = await session.branch("main", CORE_CONTEXT);
-      const mainPath = main ? (await main.findEntries({ order: "oldestFirst" } as never, CORE_CONTEXT)).map((e) => e.id) : [];
-      const onMain = new Set(mainPath);
-      const covered = new Set(mainPath);
-      mainItems = mainPath.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
-      // 子 Agent 的 lane（从根建，与主分支不相交）
-      const laneRows = (await repo(Runs).find({ where: { workspaceId, sessionId }, select: { id: true, lane: true }, order: { createdAt: "ASC" } })) as { lane: string | null }[];
-      for (const lane of [...new Set(laneRows.map((r) => r.lane).filter((l): l is string => !!l))]) {
-        const branch = await session.branch(lane, CORE_CONTEXT);
-        if (!branch) continue;
-        const path = (await branch.findEntries({ order: "oldestFirst" } as never, CORE_CONTEXT)).map((e) => e.id).filter((id) => !onMain.has(id));
-        for (const id of path) covered.add(id);
-        const items = path.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
-        if (items.length) out.subLanes.push({ lane, items });
-      }
-      // 兄弟分支：没被主分支 / 子 lane 盖住的叶子，各自从分叉点往下
-      const hasChild = new Set(entries.map((e) => e.parentId).filter((p): p is string => !!p));
-      for (const e of entries) {
-        if (covered.has(e.id) || hasChild.has(e.id)) continue;
-        const path = ancestors(byId, e.id);
-        let cut = -1;
-        for (let i = path.length - 1; i >= 0; i--)
-          if (onMain.has(path[i])) {
-            cut = i;
-            break;
-          }
-        const own = path.slice(cut + 1).sort((a, b) => byId.get(a)!.seq - byId.get(b)!.seq);
-        const items = own.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
-        if (items.length) out.forks.push({ at: cut >= 0 ? path[cut] : null, items });
-      }
-      for (const e of entries) {
-        const label = await session.getLabel(e.id, CORE_CONTEXT);
-        if (label) out.labels.set(e.id, label);
-      }
-    } finally {
-      await closeSessionStore(ctx, sessionId);
+    const { entries, byId } = log;
+    // 与旧读法 branch.findEntries oldestFirst 同序（主分支路径）
+    const mainPath = branchPath(log, "main") ?? [];
+    const onMain = new Set(mainPath);
+    const covered = new Set(mainPath);
+    mainItems = mainPath.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
+    // 子 Agent 的 lane（从根建，与主分支不相交）
+    const laneRows = (await repo(Runs).find({ where: { workspaceId, sessionId }, select: { id: true, lane: true }, order: { createdAt: "ASC" } })) as { lane: string | null }[];
+    for (const lane of [...new Set(laneRows.map((r) => r.lane).filter((l): l is string => !!l))]) {
+      const lanePath = branchPath(log, lane);
+      if (!lanePath) continue;
+      const path = lanePath.filter((id) => !onMain.has(id));
+      for (const id of path) covered.add(id);
+      const items = path.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
+      if (items.length) out.subLanes.push({ lane, items });
+    }
+    // 兄弟分支：没被主分支 / 子 lane 盖住的叶子，各自从分叉点往下
+    const hasChild = new Set(entries.map((e) => e.parentId).filter((p): p is string => !!p));
+    for (const e of entries) {
+      if (covered.has(e.id) || hasChild.has(e.id)) continue;
+      const path = ancestors(byId, e.id);
+      let cut = -1;
+      for (let i = path.length - 1; i >= 0; i--)
+        if (onMain.has(path[i])) {
+          cut = i;
+          break;
+        }
+      const own = path.slice(cut + 1).sort((a, b) => byId.get(a)!.seq - byId.get(b)!.seq);
+      const items = own.map((id) => itemOf(byId.get(id)!)).filter((x): x is Item => !!x);
+      if (items.length) out.forks.push({ at: cut >= 0 ? path[cut] : null, items });
+    }
+    for (const e of entries) {
+      const label = log.labels.get(e.id);
+      if (label) out.labels.set(e.id, label);
     }
   }
   // 顺序与旧读法（readSessionDetail）给人看的一致：有正文且没标 migratedAt 时，messages 表与正文合在一起按消息时间稳定排序
@@ -467,8 +459,7 @@ export async function deleteLegacySessionData(workspaceId: string, sessionId: st
   await repo(SessionMeta).delete({ sessionId: backup, workspaceId });
   if (storagePath && !storagePath.startsWith("db://")) {
     const { rm } = await import("node:fs/promises");
-    const { sessionIndexPath } = await import("../sessions.ts");
-    await rm(join(dataDir, "sessions", sessionIndexPath(workspaceId, sessionId)), { force: true });
+    await rm(jsonlFile(workspaceId, sessionId), { force: true });
   }
 }
 

@@ -1,20 +1,28 @@
 /**
- * pi-durable 恢复批 V5：老会话迁入 durable 存储（server/engine/durable/migrate-sessions.ts）。
- * 先在旧运行时（不设 KUMI_RUNTIME）经 HTTP 造几种典型老会话，记下会话详情 / 运行详情；再切到 durable 轨道迁移，逐项比对，
- * 然后每个会话继续发一条消息：模型看得到之前的历史（压缩过的会话看到摘要 + 保留的尾巴），运行正常结束。
- *   纯文本（JSONL / db:// 两种旧存储）、带工具与审批、带卡片、带图片附件、有兄弟分支（编辑重发）、带子 Agent、服务端追加的可见消息、
- *   只在 messages 表的会话、带压缩与标签的 JSONL。另测：幂等、资产库「存下的消息」的 entryId 换新、删除会话连旧数据一起删、
- *   迁移失败时 durable 不从空白存储开始。
+ * pi-durable 恢复批 V5：老会话迁入 durable 存储（server/engine/durable/migrate-sessions.ts，旧格式由 legacy-read.ts 的最小解析器读）。
+ *
+ * 旧运行时已经删除，老会话用固定样本 tests/fixtures/legacy-sessions/ 造：样本是删除前用旧运行时（0.99 的 Core 包）经 HTTP 真实跑出来的
+ * ——rows.json 是那次的数据库行（会话、运行、事件、审批、messages 表、db:// 旧提交日志 session_meta / session_commits、会话资产），
+ * jsonl/ 是 DATA_DIR/sessions 下的 JSONL 会话文件原文，expected.json 是旧读法当时给出的会话详情 / 运行详情。装进新库时把工作空间、
+ * 用户、Agent / 工具 / 服务商的编号换成本次新建的。迁移后逐项比对 expected.json，然后每个会话继续发一条消息：模型看得到之前的历史
+ * （压缩过的会话看到摘要 + 保留的尾巴），运行正常结束。
+ *   样本里的会话：纯文本（JSONL / db:// 两种旧存储）、带工具与审批、带卡片、带图片附件、有兄弟分支（编辑重发）、带子 Agent（lane）、
+ *   服务端追加的可见消息（custom display）、只在 messages 表、带压缩与标签的 JSONL（手写）、已迁移（migratedAt，messages 表与 JSONL
+ *   同一批，只取一份）、历经运行时切换（messages 表与 JSONL 不同轮次，按时间合并）、只给模型看的说明（custom 不显示）。
+ * 另测：幂等、资产库「存下的消息」的 entryId 换新、删除会话连旧数据一起删、迁移失败时 durable 不从空白存储开始、
+ * 解析器不依赖旧 Core 包（子进程里禁掉它照样能解析）。
  * TEST_DB 选 sqlite / pg。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
-delete process.env.KUMI_RUNTIME;
+process.env.KUMI_RUNTIME = "durable";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { setupTestDb, teardownTestDb, stopInflightRuns, insertRow, updateRows, countRows, findRow } from "./helpers/db.ts";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setupTestDb, teardownTestDb, stopInflightRuns, updateRows, countRows, findRow } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 
 await setupTestDb("durable-migrate-sessions");
@@ -29,8 +37,6 @@ after(async () => {
 
 const M = await import("../server/engine/durable/migrate-sessions.ts");
 const { dataDir, now } = await import("../server/store");
-
-const PNG_1PX = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 const created = async (kind: string, name: string, data: unknown, secret?: string) => {
   const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
@@ -47,24 +53,7 @@ const seen: ScriptInput[] = [];
 model.setScript("mig-model", (i) => {
   seen.push(i);
   const u = i.lastUser;
-  if (u.includes("请给出结论")) return { text: "结论：可以上线" };
   if (u.includes("[continue]")) return { text: "接着聊：" + u.slice(0, 12) };
-  if (u.includes("[tool]")) return i.toolResults.length ? { text: "现在是下午" } : { calls: [{ id: "c_time", name: "tool_" + timeTool.id.slice(-12), args: {} }] };
-  if (u.includes("[sub]")) return i.toolResults.length ? { text: "子 Agent 说完了" } : { calls: [{ id: "c_sub", name: "call_agent", args: { name: child.name, input: "请给出结论" } }] };
-  if (u.includes("[card]")) {
-    if (!i.toolResults.length) return { calls: [{ id: "c_m1", name: "tool_" + metrics.id.slice(-12), args: { period: "7d" } }] };
-    if (i.toolResults.length === 1)
-      return {
-        calls: [
-          {
-            id: "c_card",
-            name: "show_card",
-            args: { type: "kpi", title: "近 7 天", data: { items: [{ label: "访问", value: { $ref: "c_m1#/current/sessions" } }] }, actions: [{ id: "deep", label: "按设备拆开看", kind: "reply" }] },
-          },
-        ],
-      };
-    return { text: "卡片放好了" };
-  }
   return { text: "回答：" + u.slice(0, 16) };
 });
 
@@ -78,14 +67,6 @@ async function ask(sessionId: string, input: string, extra: Record<string, unkno
   assert.equal(r.status, 201, r.text);
   const done = await app.waitRun(r.body.runId);
   return done;
-}
-async function askWithApproval(sessionId: string, input: string) {
-  const r = await app.request(`/sessions/${sessionId}/runs`, "POST", { input });
-  assert.equal(r.status, 201, r.text);
-  const w = await app.waitRun(r.body.runId, (x) => x.status === "awaiting_approval" || !["running"].includes(x.status));
-  assert.equal(w.status, "awaiting_approval", JSON.stringify(w));
-  assert.equal((await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true })).status, 200);
-  return app.waitRun(r.body.runId);
 }
 
 type Snapshot = { detail: any; runs: Record<string, any> };
@@ -134,74 +115,64 @@ async function continueDurable(sessionId: string, tag: string): Promise<string> 
   return req!.messages.map(textOfMsg).join("\n");
 }
 
-// ---------- 造老会话（旧运行时） ----------
+// ---------- 装入旧格式样本 ----------
 
-const sessions: Record<string, string> = {};
-const before: Record<string, Snapshot> = {};
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "legacy-sessions");
+const fixture = JSON.parse(readFileSync(join(FIXTURE, "rows.json"), "utf8"));
+const me = (await app.request("/bootstrap")).body.user;
+/** 样本里的编号 → 本次新建的（工作空间、用户、Agent / 工具 / 服务商；工具在模型那边的名字是 tool_<编号后 12 位>） */
+const idMap: [string, string][] = [
+  [fixture.workspace, app.workspace],
+  [fixture.user.id, me.id],
+  [fixture.user.email, me.email],
+  [fixture.ids.provider, provider.id],
+  [fixture.ids.agent, agent.id],
+  [fixture.ids.child, child.id],
+  [fixture.ids.timeTool, timeTool.id],
+  [fixture.ids.metrics, metrics.id],
+  ["tool_" + fixture.ids.timeTool.slice(-12), "tool_" + timeTool.id.slice(-12)],
+  ["tool_" + fixture.ids.metrics.slice(-12), "tool_" + metrics.id.slice(-12)],
+];
+const remap = (text: string) => idMap.reduce((t, [a, b]) => t.split(a).join(b), text);
 
-test("旧运行时造几种典型老会话", async () => {
-  // 纯文本（JSONL）
-  sessions.plain = await newSession();
-  assert.equal((await ask(sessions.plain, "第一个问题")).status, "completed");
-  assert.equal((await ask(sessions.plain, "第二个问题")).status, "completed");
-  // 纯文本（db:// 旧提交日志）
-  process.env.SESSION_STORE = "db";
-  try {
-    sessions.db = await newSession();
-    assert.equal((await ask(sessions.db, "数据库里的问题")).status, "completed");
-    assert.equal((await askWithApproval(sessions.db, "[tool] 数据库会话几点了")).status, "completed");
-  } finally {
-    delete process.env.SESSION_STORE;
+const sessions: Record<string, string> = fixture.sessions;
+const before: Record<string, Snapshot> = JSON.parse(remap(readFileSync(join(FIXTURE, "expected.json"), "utf8")));
+
+test("装入旧格式样本（数据库行、JSONL 文件）", async () => {
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const ds = getDataSource();
+  const rows: Record<string, any[]> = JSON.parse(remap(JSON.stringify(fixture.rows)));
+  for (const [table, list] of Object.entries(rows)) {
+    const meta = ds.entityMetadatas.find((m) => m.tableName === table);
+    assert.ok(meta, `表 ${table}`);
+    for (let i = 0; i < list.length; i += 50) await ds.getRepository(meta!.target).insert(list.slice(i, i + 50));
   }
-  // 带工具与审批
-  sessions.tool = await newSession();
-  assert.equal((await askWithApproval(sessions.tool, "[tool] 几点了")).status, "completed");
-  // 带卡片
-  sessions.card = await newSession();
-  assert.equal((await ask(sessions.card, "[card] 上周投放怎么样")).status, "completed");
-  // 带图片附件
-  sessions.image = await newSession();
-  assert.equal((await ask(sessions.image, "看看这张图", { images: [{ data: PNG_1PX, mimeType: "image/png" }] })).status, "completed");
-  // 有兄弟分支：第二问编辑重发
-  sessions.branch = await newSession();
-  await ask(sessions.branch, "分支第一问");
-  await ask(sessions.branch, "分支第二问（旧）");
-  const u = (await app.request(`/sessions/${sessions.branch}`)).body.messages.filter((m: any) => m.role === "user").at(-1);
-  const rs = await app.request(`/sessions/${sessions.branch}/resend`, "POST", { entryId: u.id, input: "分支第二问（新）" });
-  assert.equal(rs.status, 201, rs.text);
-  await app.waitRun(rs.body.runId);
-  // 带子 Agent
-  sessions.sub = await newSession();
-  assert.equal((await ask(sessions.sub, "[sub] 让子 Agent 下结论")).status, "completed");
-  // 服务端追加的可见消息（评审结论这类 custom 消息）
-  sessions.note = await newSession();
-  await ask(sessions.note, "要评审的问题");
-  const row = await findRow<any>("sessions", { id: sessions.note });
-  const { appendToIdleSession } = await import("../server/engine/branches.ts");
-  const ctx = { workspaceId: app.workspace, userId: row.createdBy, role: "owner" } as any;
-  await appendToIdleSession(ctx, sessions.note, agent.id, { role: "custom", customType: "kumi.review_result", content: "评审通过", display: true, details: { verdict: "pass" }, timestamp: now() } as any);
-  // 只在 messages 表的会话（最早的正文格式）
-  sessions.table = await newSession();
-  const runId = "run_legacy_table";
-  const t0 = now() - 60_000;
-  await insertRow("runs", { id: runId, workspaceId: app.workspace, sessionId: sessions.table, agentId: agent.id, status: "completed", mode: "chat", createdAt: t0, finishedAt: t0 + 10, inputTokens: 0, outputTokens: 0, turns: 1, toolCalls: 0, snapshot: JSON.stringify({ id: agent.id, name: agent.name }) });
-  const tm = (role: string, content: string, at: number, extra: Record<string, unknown> = {}) => ({ role, content: [{ type: "text", text: content }], timestamp: at + 1, ...extra });
-  const rows = [
-    { id: "m_old_1", role: "user", content: "老问题：转化率", data: tm("user", "老问题：转化率", t0) },
-    { id: "m_old_2", role: "assistant", content: "老回答：下降了", data: tm("assistant", "老回答：下降了", t0 + 5, { api: "openai-completions", provider: "p", model: "m", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop" }) },
-  ];
-  for (const [n, r] of rows.entries())
-    await insertRow("messages", { id: r.id, workspaceId: app.workspace, sessionId: sessions.table, runId, role: r.role, content: r.content, data: JSON.stringify(r.data), createdAt: t0 + n * 5 });
-  // 带压缩与标签的 JSONL（手写旧格式提交日志：摘要保留最后一问一答）
-  sessions.compact = await newSession();
-  writeCompactedJsonl(app.workspace, sessions.compact);
-  await updateRows("sessions", { id: sessions.compact }, { storagePath: `${app.workspace}/${sessions.compact}.jsonl` });
-  const { openSessionStore } = await import("../server/engine/sessions.ts");
-  const old = await openSessionStore({ workspaceId: app.workspace } as any, sessions.compact);
-  await old.setLabel("e_u2", "重点", (await import("@earendil-works/pi-agent-core")).BACKGROUND_CONTEXT);
-
-  for (const [k, id] of Object.entries(sessions)) before[k] = await snapshot(id);
-  // 分支会话旧读法有兄弟信息
+  const dir = join(dataDir, "sessions", app.workspace);
+  mkdirSync(dir, { recursive: true });
+  const raw: Record<string, string> = {};
+  for (const f of readdirSync(join(FIXTURE, "jsonl"))) {
+    const key = f.replace(/\.jsonl$/, "");
+    raw[key] = remap(readFileSync(join(FIXTURE, "jsonl", f), "utf8"));
+    writeFileSync(join(dir, `${sessions[key]}.jsonl`), raw[key]);
+  }
+  // 样本是旧格式的真实形状（逐行看提交日志，不经被测解析器）
+  const writes = (key: string) => raw[key].trim().split("\n").slice(1).flatMap((l) => [JSON.parse(l)].flat());
+  const entries = (key: string) => writes(key).filter((w: any) => w.kind === "entry");
+  const tips = (key: string) => new Set(writes(key).filter((w: any) => w.namespace === "pi.branch.tip").map((w: any) => w.key));
+  assert.deepEqual(JSON.parse(raw.plain.split("\n")[0]).kind, "header");
+  const branchParents = entries("branch").map((e: any) => e.parentId);
+  assert.ok(branchParents.length > new Set(branchParents).size, "兄弟分支：同一个父条目下有两个子条目");
+  assert.ok([...tips("sub")].some((k) => k.startsWith("sub:")), "子 Agent lane");
+  assert.ok(entries("compact").some((e: any) => e.type === "compaction"), "压缩");
+  assert.ok(writes("compact").some((w: any) => w.namespace === "pi.entry.label"), "标签");
+  assert.ok(entries("note").some((e: any) => e.message?.role === "custom" && e.message.display === true), "显示的 custom");
+  assert.ok(entries("hidden").some((e: any) => e.message?.role === "custom" && e.message.display === false), "不显示的 custom");
+  assert.ok((await countRows("session_commits", { sessionId: sessions.db })) > 0, "db:// 旧提交日志");
+  assert.equal(Number((await findRow<any>("session_meta", { sessionId: sessions.db })).storageVersion), 1);
+  assert.equal(await countRows("messages", { sessionId: sessions.table }), 2);
+  assert.equal(await countRows("messages", { sessionId: sessions.migrated }), 4);
+  assert.ok((await findRow<any>("sessions", { id: sessions.migrated })).migratedAt, "已迁移标记");
+  // 旧读法当时的结果
   assert.ok(before.branch.detail.messages.some((m: any) => m.siblings?.total === 2), "旧读法有兄弟分支");
   assert.equal(before.sub.detail.subRuns.length, 1);
   assert.ok(before.sub.detail.subRuns[0].messages.length >= 2);
@@ -212,53 +183,6 @@ test("旧运行时造几种典型老会话", async () => {
   assert.deepEqual(before.compact.detail.messages.slice(6, 9).map((m: any) => m.role), ["assistant", "user", "toolResult"], "旧读法按时间：插话在工具结果前");
   assert.ok(before.note.detail.messages.some((m: any) => m.role === "custom" && m.content === "评审通过"));
 });
-
-function writeCompactedJsonl(workspaceId: string, sessionId: string) {
-  const dir = join(dataDir, "sessions", workspaceId);
-  mkdirSync(dir, { recursive: true });
-  const t = now() - 30_000;
-  let seq = 0;
-  const lines: unknown[] = [{ v: 4, kind: "header", id: sessionId, storageVersion: 1, createdAt: t, cwd: workspaceId }];
-  let parent: string | null = null;
-  const msg = (id: string, message: any) => {
-    const ts = message.timestamp;
-    lines.push([
-      { kind: "entry", id, parentId: parent, type: "message", message, seq: ++seq, timestamp: ts },
-      { kind: "value", op: "set", seq: ++seq, namespace: "pi.branch.tip", key: "main", value: id },
-    ]);
-    parent = id;
-  };
-  const user = (text: string, at: number) => ({ role: "user", content: [{ type: "text", text }], timestamp: at });
-  const assistant = (text: string, at: number) => ({
-    role: "assistant",
-    content: [{ type: "text", text }],
-    api: "openai-completions",
-    provider: "p",
-    model: "m",
-    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-    stopReason: "stop",
-    timestamp: at,
-  });
-  msg("e_u1", user("最早的问题（压缩掉）", t + 1));
-  msg("e_a1", assistant("最早的回答（压缩掉）", t + 2));
-  const u2 = user("保留的问题", t + 3);
-  const a2 = assistant("保留的回答", t + 4);
-  msg("e_u2", u2);
-  msg("e_a2", a2);
-  lines.push([
-    { kind: "entry", id: "e_c1", parentId: parent, type: "compaction", summary: "## Goal\n用户在问转化率", retainedTail: [u2, a2], tokensBefore: 1000, details: { readFiles: [], modifiedFiles: [] }, fromHook: false, seq: ++seq, timestamp: t + 5 },
-    { kind: "value", op: "set", seq: ++seq, namespace: "pi.branch.tip", key: "main", value: "e_c1" },
-  ]);
-  parent = "e_c1";
-  msg("e_u3", user("压缩后的问题", t + 6));
-  msg("e_a3", assistant("压缩后的回答", t + 7));
-  // 工具运行中用户插了一句（时间早于工具结果，路径上排在工具结果后面）：旧读法按时间显示在工具结果前面
-  msg("e_a4", { ...assistant("", t + 8), content: [{ type: "toolCall", id: "c_old", name: "lookup", arguments: {} }], stopReason: "toolUse" });
-  msg("e_t4", { role: "toolResult", toolCallId: "c_old", toolName: "lookup", content: [{ type: "text", text: "工具结果：42" }], isError: false, timestamp: t + 10 });
-  msg("e_u4", user("工具跑着时插的一句", t + 9));
-  msg("e_a5", assistant("收到插话", t + 11));
-  writeFileSync(join(dir, `${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-}
 
 // ---------- 迁移 ----------
 
@@ -271,7 +195,6 @@ test("迁移：每个会话读出来与迁移前逐项一致；幂等；旧数�
   assert.equal(saved.status, 201, saved.text);
   savedAsset = { assetId: saved.body.id, content: reply.content };
 
-  process.env.KUMI_RUNTIME = "durable";
   const report = await M.migrateLegacySessions();
   assert.equal(report.failed, 0, JSON.stringify(report.failures));
   assert.equal(report.migrated, Object.keys(sessions).length, JSON.stringify(report));
@@ -291,6 +214,15 @@ test("迁移：每个会话读出来与迁移前逐项一致；幂等；旧数�
   assert.ok((await countRows("session_commits", { sessionId: M.legacyKey(sessions.db) })) > 0);
   assert.equal(Number((await findRow<any>("session_meta", { sessionId: M.legacyKey(sessions.db) })).storageVersion), 1);
   assert.equal(await countRows("messages", { sessionId: sessions.table }), 2);
+  // messages 表的另外两种状态（旧 readSessionDetail 的规则）：已迁移的只取一份、原始时间与运行号；运行时切换的两边按时间合并
+  const mig = (await snapshot(sessions.migrated)).detail.messages;
+  assert.deepEqual(mig.map((m: any) => m.content), ["老会话消息一", "老会话回复一", "老会话消息二", "老会话回复二"], "已迁移：不翻倍");
+  assert.ok(mig.every((m: any) => m.runId === "run_mig_1"), "运行号按原始消息时间对回 run_mig_1");
+  assert.deepEqual(mig.map((m: any) => m.createdAt), before.migrated.detail.messages.map((m: any) => m.createdAt));
+  assert.ok(mig[0].createdAt < now() - 100_000, "createdAt 是原始消息时间");
+  const sw = (await snapshot(sessions.switched)).detail.messages;
+  assert.deepEqual(sw.map((m: any) => m.content), ["旧运行时消息一", "旧运行时回复一", "切换到新运行时后的消息", "新运行时的回复"], "运行时切换：按时间合并");
+  assert.deepEqual((await snapshot(sessions.hidden)).detail.messages.map((m: any) => m.content), ["崩溃前的问题", "崩溃后的问题"], "不显示的 custom 不出现在会话详情");
   // 兄弟分支映射成 fork、子 Agent lane 映射成独立 conversation、标签按新条目号
   const doc = await M.readLegacyDoc({ workspaceId: app.workspace, sessionId: sessions.branch });
   assert.equal(doc?.forks.length, 1);
@@ -305,9 +237,18 @@ test("迁移：每个会话读出来与迁移前逐项一致；幂等；旧数�
   const compactDoc = await M.readLegacyDoc({ workspaceId: app.workspace, sessionId: sessions.compact });
   const u2 = (await snapshot(sessions.compact)).detail.messages.find((m: any) => m.content === "保留的问题");
   assert.deepEqual(compactDoc?.labels, { [u2.id]: "重点" });
-  // 分支树：durable 会话（含迁来的）在收尾批 E1 之前没有树
+  // 分支（收尾批 E1）：迁来的兄弟分支（分支切换 n/m）与标签照旧显示，页头轮数口径与旧版一致。
+  // 界面只在兄弟数 > 1 时显示切换（旧版只在 messages 表的会话没有树，兄弟数 1 的不比）
+  const shape = (ms: any[]) => ms.map((m) => [m.role, m.siblings?.total > 1 ? `${m.siblings.index}/${m.siblings.total}` : null, m.label ?? null]);
+  for (const [k, id] of Object.entries(sessions)) {
+    const d = (await app.request(`/sessions/${id}`)).body;
+    assert.deepEqual(shape(d.messages), shape(before[k].detail.messages), `${k}：分支切换与标签`);
+    assert.equal(d.otherBranchUserMessages, before[k].detail.otherBranchUserMessages, `${k}：页头轮数口径`);
+  }
+  assert.ok(before.branch.detail.otherBranchUserMessages > 0);
   const tree = await app.request(`/sessions/${sessions.branch}/tree`);
-  assert.deepEqual(tree.body, { tipId: null, nodes: [], siblings: {} });
+  assert.equal(tree.status, 200, tree.text);
+  assert.ok(tree.body.nodes.some((n: any) => n.lane === "alt" && n.preview === "分支第二问（旧）"), "旧分支在树里是备选分支");
 });
 
 test("迁移后：资产库里存下的消息指向新条目号", async () => {
@@ -339,6 +280,10 @@ test("迁移后继续对话：模型看得到之前的历史，运行正常", as
   const table = await continueDurable(sessions.table, "老表");
   assert.match(table, /老问题：转化率/);
   assert.match(table, /老回答：下降了/);
+  const migrated = await continueDurable(sessions.migrated, "已迁移");
+  assert.equal(migrated.split("老会话消息二").length, 2, "已迁移会话的历史只有一份");
+  assert.match(await continueDurable(sessions.switched, "切换"), /旧运行时消息一[\s\S]*新运行时的回复/);
+  assert.match(await continueDurable(sessions.hidden, "说明"), /崩溃前的问题[\s\S]*上一次运行在执行工具时服务中断[\s\S]*崩溃后的问题/, "不显示的说明照样给模型");
   const compact = await continueDurable(sessions.compact, "压缩");
   assert.match(compact, /用户在问转化率/, "看到摘要");
   assert.match(compact, /保留的问题[\s\S]*保留的回答[\s\S]*压缩后的问题/, "摘要之后是保留的尾巴和之后的对话");
@@ -355,6 +300,29 @@ test("迁移后继续对话：模型看得到之前的历史，运行正常", as
     assert.equal(msgs.at(-1).role, "assistant");
     assert.match(msgs.at(-1).content, /接着聊/);
   }
+});
+
+test("迁来的兄弟分支：切到旧分支后接着聊，模型只看到旧分支；再切回来新分支的内容都在（收尾批 E1）", async () => {
+  const id = sessions.branch;
+  let d = (await app.request(`/sessions/${id}`)).body;
+  const cur = d.messages.find((m: any) => m.role === "user" && m.content === "分支第二问（新）");
+  assert.deepEqual({ index: cur.siblings.index, total: cur.siblings.total }, { index: 1, total: 2 });
+  const nav = await app.request(`/sessions/${id}/navigate`, "POST", { targetId: cur.siblings.targets[0] });
+  assert.equal(nav.status, 200, nav.text);
+  d = (await app.request(`/sessions/${id}`)).body;
+  assert.deepEqual(d.messages.filter((m: any) => m.role === "user").map((m: any) => m.content), ["分支第一问", "分支第二问（旧）"]);
+  const old = d.messages.find((m: any) => m.content === "分支第二问（旧）");
+  assert.deepEqual({ index: old.siblings.index, total: old.siblings.total }, { index: 0, total: 2 });
+  const seenText = await continueDurable(id, "旧分支");
+  assert.match(seenText, /分支第一问[\s\S]*分支第二问（旧）/);
+  assert.doesNotMatch(seenText, /分支第二问（新）/, "只延续切到的旧分支");
+  // 切回新分支：之前在新分支上接着聊的内容还在
+  d = (await app.request(`/sessions/${id}`)).body;
+  const back = d.messages.find((m: any) => m.content === "分支第二问（旧）").siblings.targets[1];
+  assert.equal((await app.request(`/sessions/${id}/navigate`, "POST", { targetId: back })).status, 200);
+  d = (await app.request(`/sessions/${id}`)).body;
+  assert.deepEqual(d.messages.filter((m: any) => m.role === "user").map((m: any) => m.content), ["分支第一问", "分支第二问（新）", "[continue] 分支"]);
+  assert.equal(d.otherBranchUserMessages, 2, "旧分支上现在有两条提问");
 });
 
 test("删除迁来的会话：durable 存储与旧正文（JSONL、~legacy 提交日志）一起删", async () => {
@@ -392,4 +360,39 @@ test("迁移失败的会话：durable 不从空白存储开始（先补迁，再
   const done = await ask(id, "[continue] 修好了");
   assert.equal(done.status, "completed", done.error);
   assert.equal(await countRows("session_meta", { sessionId: id, storageVersion: 2 }), 1);
+});
+
+test("解析器不依赖旧 Core 包：子进程里禁掉它，照样解析样本（JSONL 与 db:// 提交日志同一种写入）", () => {
+  const core = "@earendil-works/pi-agent" + "-core";
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  // 被测代码与本测试都不 import 它
+  for (const f of ["server/engine/durable/legacy-read.ts", "server/engine/durable/migrate-sessions.ts", "tests/durable-migrate-sessions.test.ts"])
+    assert.ok(!readFileSync(join(root, f), "utf8").includes("pi-agent" + "-core"), f);
+  const hook = `export async function resolve(s, c, next) { if (s === ${JSON.stringify(core)} || s.startsWith(${JSON.stringify(core + "/")})) throw new Error("blocked: " + s); return next(s, c); }`;
+  const register = `import { register } from "node:module"; register(${JSON.stringify("data:text/javascript," + encodeURIComponent(hook))});`;
+  const script = `
+    const L = await import(${JSON.stringify(join(root, "server/engine/durable/legacy-read.ts"))});
+    const { readFileSync } = await import("node:fs");
+    const fx = ${JSON.stringify(join(FIXTURE, "jsonl"))};
+    const out = {};
+    for (const k of ["branch", "sub", "compact"]) {
+      const log = L.parseJsonlLog(readFileSync(fx + "/" + k + ".jsonl", "utf8"));
+      out[k] = { entries: log.entries.length, tips: [...log.tips.keys()], main: L.branchPath(log, "main").length, labels: [...log.labels.values()], types: [...new Set(log.entries.map((e) => e.type))] };
+    }
+    let blocked = "";
+    try { await import(${JSON.stringify(core)}); } catch (e) { blocked = String(e.message); }
+    out.blocked = blocked;
+    console.log(JSON.stringify(out));`;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--import", "data:text/javascript," + encodeURIComponent(register), "--input-type=module", "-e", script], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, DATA_DIR: join(dataDir, "no-core") },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim().split("\n").at(-1)!);
+  assert.match(out.blocked, /blocked/, "子进程里确实禁掉了");
+  assert.ok(out.branch.entries > out.branch.main, "兄弟分支：有不在主分支上的条目");
+  assert.ok(out.sub.tips.some((t: string) => t.startsWith("sub:")), "子 Agent lane 的 tip");
+  assert.ok(out.compact.types.includes("compaction"));
+  assert.deepEqual(out.compact.labels, ["重点"]);
 });

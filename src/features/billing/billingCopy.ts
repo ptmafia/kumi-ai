@@ -224,7 +224,16 @@ export function downgradeCopy(at: number | null, to: PlanOffer, o: { editors?: n
     const extra = o.extraSeats ?? 0;
     const over = Math.max(0, o.editors - e.editorSeatsIncluded - extra);
     if (extra > 0 && o.seatPrice)
-      out.push(t("{plan}含 {inc} 位编辑者；你之前加的 {extra} 个席位会带过去（每个 {price}/月）；另外 {over} 位超出的编辑者照常使用、不收费，但不能再把成员改成编辑者。", { plan: planName(to.id), inc: e.editorSeatsIncluded, extra, price: o.seatPrice, over }));
+      out.push(
+        t("{plan}含 {inc} 位编辑者，加上你之前买的 {extra} 个额外席位（每个 {price}/月，要减少请联系 Kumi）共 {seats} 席。超出的 {over} 位编辑者不会被移除、也不另收费，但人数降到 {seats} 位以内之前不能再新增编辑者。", {
+          plan: planName(to.id),
+          inc: e.editorSeatsIncluded,
+          extra,
+          price: o.seatPrice,
+          seats: e.editorSeatsIncluded + extra,
+          over,
+        }),
+      );
     else out.push(t("现在的 {n} 位编辑者都保留，不会因为超出席位多收钱，但不能再把成员改成编辑者。", { n: o.editors }));
   }
   const limits: string[] = [];

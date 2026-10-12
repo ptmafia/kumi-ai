@@ -22,6 +22,15 @@ export function formatMoney(amount: number, currency: Currency, locale: Locale):
   }).format(amount / minor);
 }
 
+/**
+ * 「用量」页的积分：不取整，按实际（100 以下保留一位小数，以上四舍五入），已用、还剩、各行与合计才对得上
+ * （B11 通读：各行向上取整后「已用 3 · 还剩 1,998 · 合计 4」三个数对不上）
+ */
+export function formatUsageCredits(milli: number, locale: Locale): string {
+  const n = milli / 1000;
+  return new Intl.NumberFormat(TAG[locale], { maximumFractionDigits: Math.abs(n) < 100 ? 1 : 0 }).format(Math.abs(n) < 100 ? Math.round(n * 10) / 10 : Math.round(n));
+}
+
 /** 毫积分 → 「40,000」：向上取整到 1 积分，带千分位 */
 export function formatCredits(milli: number, locale: Locale): string {
   return new Intl.NumberFormat(TAG[locale], { maximumFractionDigits: 0 }).format(displayCredits(milli));

@@ -17,7 +17,7 @@ import { locale, localeTag, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { LoadError, SettingsHeader } from "@/features/settings/SettingsHeader";
 import { usageApi, type UsageBy, type UsageRange, type UsageResponse, type UsageRowView } from "./api";
-import { formatCredits } from "./format";
+import { formatUsageCredits } from "./format";
 
 /**
  * 设置 · 用量（计费 B8；设计 7.2）：所有角色都有。所有者、编辑者看整个工作空间，成员与查看者只看自己（没有「按成员」）。
@@ -128,7 +128,7 @@ export function UsageView(p: UsageViewProps) {
                   <TableCell className={cn("max-w-[24rem] truncate", (row.byok || row.key === "sandbox") && "text-ink-2")} title={row.label}>
                     {row.label}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{row.byok ? "—" : formatCredits(row.credits, lang)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.byok ? "—" : formatUsageCredits(row.credits, lang)}</TableCell>
                   <TableCell className="text-right whitespace-nowrap text-ink-2 tabular-nums">
                     {row.key === "sandbox" ? t("{n} 分钟", { n: row.minutes }) : tokensOf(row) ? `${formatTokens(tokensOf(row))} tokens` : "—"}
                   </TableCell>
@@ -139,8 +139,7 @@ export function UsageView(p: UsageViewProps) {
             <TableFooter>
               <TableRow className="hover:bg-transparent">
                 <TableCell>{t("合计")}</TableCell>
-                {/* 合计 = 各行显示值相加（B11 通读：各行向上取整，合计按实际时对不上） */}
-                <TableCell className="text-right tabular-nums">{formatCredits(r.rows.reduce((n, x) => n + (x.byok ? 0 : Math.ceil(x.credits / 1000) * 1000), 0), lang)}</TableCell>
+                <TableCell className="text-right tabular-nums">{formatUsageCredits(r.total, lang)}</TableCell>
                 <TableCell />
                 <TableCell />
               </TableRow>
@@ -150,7 +149,7 @@ export function UsageView(p: UsageViewProps) {
       )}
       {r && r.rows.length > 0 && (
         <p className="mx-4 md:mx-8 mt-0 mb-6 max-w-2xl text-caption text-ink-3" data-usage-note>
-          {t("「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字）；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；「自带 API Key」是用你们公司自己的模型账号，不扣 Kumi 的积分。每一行的积分向上取整显示，扣费按实际用量算，可能比显示的略少。")}
+          {t("「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字）；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；「自带 API Key」是用你们公司自己的模型账号，不扣 Kumi 的积分。积分按实际用量显示（不取整）。")}
         </p>
       )}
     </>
@@ -168,7 +167,7 @@ function UsageMeter({ report: r, self }: { report: UsageResponse; self: boolean 
       <div className="flex items-baseline justify-between gap-3 text-ui">
         <span className="text-ink-2">{self ? t("工作空间本周期的积分") : t("本周期积分")}</span>
         <span className="font-medium text-ink tabular-nums">
-          {unlimited ? t("已用 {used}（不限额）", { used: formatCredits(used, lang) }) : t("已用 {used} · 还剩 {left}", { used: formatCredits(used, lang), left: formatCredits(Math.max(0, total - used), lang) })}
+          {unlimited ? t("已用 {used}（不限额）", { used: formatUsageCredits(used, lang) }) : t("已用 {used} · 还剩 {left}", { used: formatUsageCredits(used, lang), left: formatUsageCredits(Math.max(0, total - used), lang) })}
         </span>
       </div>
       {!unlimited && (

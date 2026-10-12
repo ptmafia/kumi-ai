@@ -285,8 +285,9 @@ export function UpgradeDialog({
       title: when === "now" ? t("改为{plan}？", { plan: target }) : t("到期后改为{plan}？", { plan: target }),
       description:
         when === "now"
-          ? t("立即生效：今天约扣 {today}（{plan}的价格减去现在套餐本期没用完的部分，用当前的付款方式），积分按剩余天数补发；之后{every} {amount}。", {
+          ? t("立即生效：今天约扣 {today}（{plan} {amount} 减去现在套餐本期还没用的 {unused}，用当前的付款方式）；积分照旧每月发放，本月按剩余天数补发差额；之后{every} {amount}。", {
               today: today === null ? "—" : money(today),
+              unused: money(Math.round((interval !== sub.interval ? curTotal * frac : 0) / unit) * unit),
               plan: target,
               every: interval === "year" ? t("billing::每年") : t("billing::每月"),
               amount: nextText,

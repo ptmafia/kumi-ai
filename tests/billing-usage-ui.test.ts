@@ -63,7 +63,7 @@ test("表：积分从高到低，自带 Key 一行积分与占比是「—」，
   assert.deepEqual(rows, ["conversation", "sandbox", "title", "byok"]);
   assert.match(html, /data-usage-row="sandbox"[\s\S]*?5 分钟/);
   assert.match(html, /data-usage-row="byok"[\s\S]*?—[\s\S]*?—/);
-  assert.match(html, /合计[\s\S]*?23</, "合计 = 各行显示值相加（17 + 5 + 1；B11 通读：各行向上取整、合计按实际时对不上）");
+  assert.match(html, /合计[\s\S]*?21\.4</, "合计按实际、不取整（B11 通读：各行取整后已用、还剩、合计三个数对不上）");
   assert.doesNotMatch(html, /毫积分|目录价|微美元|internal|渠道/);
   assert.equal(usageShare({ credits: 5000, byok: false }, 20_000), "25%");
   assert.equal(usageShare({ credits: 0, byok: true }, 20_000), "—");
@@ -72,13 +72,13 @@ test("表：积分从高到低，自带 Key 一行积分与占比是「—」，
 
 test("进度条：已用 · 还剩；预计用完日期（够用时写周期结束日）；用完了写「本月积分已用完」；不限额没有进度条", () => {
   const html = render("owner");
-  assert.match(html, /已用 22 · 还剩 9,979/, "右边写还剩多少（B11 通读：「已用 / 总额」的总额是余额不是月额度，看不懂）");
+  assert.match(html, /已用 21\.4 · 还剩 9,979/, "右边写还剩多少（B11 通读：「已用 / 总额」的总额是余额不是月额度，看不懂）");
   assert.match(html, /role="progressbar"[^>]*aria-valuenow="0"/);
   assert.match(usageForecast(report()), /^本周期到 .+ 结束$/);
   assert.match(usageForecast(report({ runOutAt: T0 + 17 * DAY })), /^按近 7 天的速度，约 .+ 用完$/);
   assert.equal(usageForecast(report({ balance: { used: 10_100_000, total: 10_000_000, unlimited: false, periodStart: T0, periodEnd: T0 + 31 * DAY } })), "本月积分已用完");
   const unlimited = render("owner", report({ balance: { used: 21_445, total: 21_445, unlimited: true, periodStart: T0, periodEnd: T0 + 31 * DAY } }));
-  assert.match(unlimited, /已用 22（不限额）/);
+  assert.match(unlimited, /已用 21\.4（不限额）/);
   assert.doesNotMatch(unlimited, /role="progressbar"/);
 });
 

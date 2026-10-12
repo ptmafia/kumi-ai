@@ -557,7 +557,7 @@ async function runRegion(region) {
       const meter = await owner.page.locator("[data-usage-meter]").innerText();
       const used = Number(((await q("SELECT SUM(credits) AS c FROM usage_events WHERE workspaceId = ?", [ws]))[0].c ?? 0)) / 1000;
       notes.push(`M2-2 ${region}：进度条「${meter.replace(/\s+/g, " ")}」；usage_events 合计 ${used} 积分`);
-      if (!meter.includes(String(Math.ceil(used)))) errors.push(`[${region} M2-2] 进度条（${meter.replace(/\s+/g, " ")}）与消耗 ${used} 不一致`);
+      if (!meter.includes(String(Math.round(used * 10) / 10))) errors.push(`[${region} M2-2] 进度条（${meter.replace(/\s+/g, " ")}）与消耗 ${used} 不一致`);
       const row = await owner.page.locator('[data-usage-row="conversation"]').innerText();
       if (!row.includes("会话")) errors.push(`[${region} M2-2] 「按来源」里没有「会话」一行：${row}`);
     });

@@ -72,8 +72,8 @@ const dict: Record<string, string> = {
   "{n} 个里开启 {on} 个 · {names}": "{n} 件中 {on} 件オン · {names}",
   // 回答の上の「使用：」行（src/features/conversation/SourcesLine.tsx、shared/sources.ts）
   "用到：": "使用：",
-  "来源": "出典",
-  "收起来源": "出典を閉じる",
+  "来源": "ソース",
+  "收起来源": "ソースを閉じる",
   "sources::本体": "オントロジー",
   "sources::资产": "アセット",
   "sources::记忆": "メモリ",

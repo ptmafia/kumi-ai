@@ -94,5 +94,12 @@ const dict: Record<string, string> = {
   "修改应用「{name}」": "Change app “{name}”",
   "在公共本体之上，加某个业务场景自己的对象、口径和动作。点「新建场景本体」，告诉 Kumi 你要分析什么，它会一步步问你。": "On top of the shared ontology, add the objects, definitions and actions of a specific business scenario. Click “New scenario ontology” and tell Kumi what you want to analyze — it will walk you through it.",
   "MCP 构建": "MCP builder",
+  "帮我接入 MCP 服务：": "Help me connect an MCP server: ",
+  "接入 MCP": "Connect MCP",
+  "完善 MCP 连接「{name}」": "Improve MCP connection “{name}”",
+  "告诉 Kumi 你要接哪个 MCP 服务，它会一步步问你": "Tell Kumi which MCP server you want to connect — it will walk you through it",
+  "帮我把这套做法写成技能：": "Help me turn this practice into a skill: ",
+  "完善技能「{name}」": "Improve skill “{name}”",
+  "告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你": "Tell Kumi when and how this practice is used — it will walk you through it",
 };
 export default dict;

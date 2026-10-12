@@ -52,6 +52,18 @@ const COPY: Partial<Record<SessionBuildKind, KindCopy>> = {
     existing: (name) => t("完善集成「{name}」", { name }),
     hint: () => t("告诉 Kumi 你要接哪个平台，它会一步步问你"),
   },
+  mcp: {
+    prefill: () => t("帮我接入 MCP 服务："),
+    action: () => t("接入 MCP"),
+    existing: (name) => t("完善 MCP 连接「{name}」", { name }),
+    hint: () => t("告诉 Kumi 你要接哪个 MCP 服务，它会一步步问你"),
+  },
+  skill: {
+    prefill: () => t("帮我把这套做法写成技能："),
+    action: () => t("创建技能"),
+    existing: (name) => t("完善技能「{name}」", { name }),
+    hint: () => t("告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你"),
+  },
 };
 const copyOf = (kind: SessionBuildKind) => COPY[kind] ?? GENERIC;
 

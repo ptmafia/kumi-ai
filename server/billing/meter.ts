@@ -3,13 +3,14 @@
 // 两条埋点路径：
 //   1. harness 运行：server/engine/events.ts 的 usage 事件（已按 lane 去重）→ meterModelUsage；运行登记上的 meter（runMeterFor）
 //      给出记在谁名下、来源、模型。写库走 enqueueRunWrite，不阻塞事件循环。
-//   2. 不经 harness 的三处（会话标题、Agent 起草、评估评判）：meteredStream 包住 streamFor，result() 拿到 usage 后记一行。
+//   2. 运行外的调用（会话标题、Agent 起草、评估评判、记忆整理）：meteredStream，底层是工作空间的 1.1 Models，provider 层记一行（见下）。
 //      连接测试（testProvider*）不计量。
 //
 // 单价：shared/billing/models.ts 的 Kumi 模型目录，启动时 syncModelPrices 同步进 model_prices（价格变了插新行、带生效时间，
 // 不改旧行）；costMicros 按用量发生时的生效价算。自带 Key 的模型按同名找参考价，找不到成本 0。
 // Kumi 模型（managed）按 creditsMilliFromCost 记毫积分；自带 Key、演示模型 0。扣减由 B3 经 setDeductor 挂进同一事务。
-import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context as LlmContext, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import { lazyStream } from "@earendil-works/pi-ai/api/lazy";
 import { SANDBOX_COST_MICROS_PER_MINUTE, SANDBOX_MILLI_PER_MINUTE, type UsageSource } from "../../shared/billing/types.ts";
 import { MANAGED_MODELS, type ManagedModel } from "../../shared/billing/models.ts";
 import { creditsMilliFromCost } from "../../shared/billing/credits.ts";
@@ -269,7 +270,7 @@ export function meterSourceOfEvalRun(config: string | null | undefined): "compar
   }
 }
 
-// ---------------- 不经 harness 的三处 ----------------
+// ---------------- 运行外的模型调用 ----------------
 
 /** 在途的计量写入（meteredStream） */
 const pending = new Set<Promise<unknown>>();
@@ -278,33 +279,68 @@ export async function meterIdle(): Promise<void> {
   while (pending.size) await Promise.allSettled([...pending]);
 }
 
+type MeteredMeta = Omit<MeterInput, "usage" | "providerId" | "model" | "managed">;
+
 /**
- * 不经 harness 的三处（会话标题、Agent 起草、评估评判）用：包住 streamFor，流结束拿到 usage 后记一行。
- * 调用方 await result() 时计量已经写完（失败只记日志，不影响调用方）。用量全是 0（连不上、没有响应）时不记。
- * 模型名取调用时传入的 model.id（modelFor 已把 Agent / 连接的默认模型填好）。
+ * 运行外的模型调用（会话标题、Agent 起草、评估评判、记忆整理）用。调用方 await result() 时计量已经写完（失败只记日志，不影响调用方）。
+ *
+ * pi-durable（计划 §4「计量 meteredStream」、§5.2 R5）：底层是这个工作空间的 1.1 Models（server/engine/models.ts 的 workspaceModels），
+ * 与运行内同一套 provider 包装——safeFetch、采样守卫、强制推理重试、密钥现取、Kumi 模型的积分闸与计量都在 provider 层：
+ *   - 每次调用登记一个一次性的 provider sessionId（params.set(sid, { meter })，options.sessionId = sid），结束且计量落库后 delete；
+ *     计量只由 provider 层记（每次尝试一行，采样守卫 / 强制推理吃掉的 400 不计；用量全 0 不记；模型名取 model.id），这里不再记。
+ *   - 找 Model：Models 只按 model.provider 找 provider、不要求模型已注册，所以直接用调用方传入的 Model（modelFor 已按连接 / Agent 的模型
+ *     与 maxTokens 算好，可能不是连接的默认模型），只把 provider 换成连接的资源 id（硬约束 1）。apiKey / fetch 不往下传：密钥由 provider
+ *     的 auth 现取、出站由 provider 闭包里的 safeFetch 负责。
+ *   - 积分闸：调用方照旧在请求前 canStartWithProvider（402 原样抛给调用方）；Kumi 模型在 provider 层没登记 runId，每次请求还会再问一次
+ *     canStart（同一工作空间级判断），不许时这次调用以 stopReason error 结束、不发请求。
+ *   - 回退：连接不在这个工作空间的 Models 里（注册失败、测试里没落库的连接）时走旧路径：streamFor + 这里自己记一行。
  */
-export function meteredStream(provider: Resource, meta: Omit<MeterInput, "usage" | "providerId" | "model" | "managed">): ReturnType<typeof streamFor> {
-  const inner = streamFor(provider) as (...args: any[]) => any;
-  const managed = provider.data.protocol === "kumi";
-  const wrapped = (model: { id?: string }, context: unknown, options: unknown) => {
-    const stream = inner(model, context, options);
-    const original = stream.result.bind(stream) as () => Promise<AssistantMessage>;
-    const metered = original()
-      .then(async (msg) => {
-        const u = msg?.usage;
-        if (!u || !(u.input || u.output || u.cacheRead || u.cacheWrite)) return;
-        const name = model?.id || String(provider.data.model || "");
-        await meterModelUsage({ ...meta, providerId: provider.id, model: name || null, managed, usage: { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite } });
-      })
+export function meteredStream(provider: Resource, meta: MeteredMeta): ReturnType<typeof streamFor> {
+  const wrapped = (model: Model<any>, context: LlmContext, options?: SimpleStreamOptions) => {
+    let done: (() => Promise<void>) | undefined;
+    const stream = lazyStream(model, async () => {
+      const { workspaceModels } = await import("../engine/models.ts");
+      const ws = await workspaceModels(meta.workspaceId);
+      if (!ws.models.getProvider(provider.id)) {
+        const legacy = legacyMetered(provider, meta, model, context, options);
+        done = legacy.metered;
+        return legacy.stream;
+      }
+      const sid = id("mst");
+      ws.params.set(sid, { meter: { ...meta } });
+      done = async () => {
+        await ws.params.settled(sid);
+        ws.params.delete(sid);
+      };
+      const { apiKey: _apiKey, fetch: _fetch, ...rest } = (options ?? {}) as SimpleStreamOptions & { fetch?: unknown };
+      return ws.models.streamSimple({ ...model, provider: provider.id }, context, { ...rest, sessionId: sid });
+    });
+    const original = stream.result.bind(stream);
+    const finished = original()
+      .then(() => done?.())
       .catch((e) => log.warn("计量写入失败", { source: meta.source, err: e }));
-    pending.add(metered);
-    void metered.finally(() => pending.delete(metered));
+    pending.add(finished);
+    void finished.finally(() => pending.delete(finished));
     stream.result = async () => {
       const r = await original();
-      await metered;
+      await finished;
       return r;
     };
     return stream;
   };
   return wrapped as unknown as ReturnType<typeof streamFor>;
+}
+
+/** 旧路径（连接不在工作空间 Models 里）：streamFor 发请求，result() 拿到 usage 后这里记一行 */
+function legacyMetered(provider: Resource, meta: MeteredMeta, model: Model<any>, context: LlmContext, options?: SimpleStreamOptions) {
+  const stream = streamFor(provider)(model, context, options);
+  const managed = provider.data.protocol === "kumi";
+  const metered = async () => {
+    const msg: AssistantMessage = await stream.result();
+    const u = msg?.usage;
+    if (!u || !(u.input || u.output || u.cacheRead || u.cacheWrite)) return;
+    const name = model?.id || String(provider.data.model || "");
+    await meterModelUsage({ ...meta, providerId: provider.id, model: name || null, managed, usage: { input: u.input, output: u.output, cacheRead: u.cacheRead, cacheWrite: u.cacheWrite } });
+  };
+  return { stream, metered };
 }

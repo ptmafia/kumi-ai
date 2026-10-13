@@ -88,8 +88,8 @@ async function pool(items, n, fn) {
 export function parseTap(out) {
   const tests = [];
   for (const line of out.split("\n")) {
-    const m = /^(\s*)(not ok|ok) \d+ - (.*?)(?:\s+#\s*(SKIP|TODO)\b.*)?$/.exec(line);
-    if (m) tests.push({ name: m[3].trim(), ok: m[2] === "ok", skipped: !!m[4], depth: m[1].length / 4 });
+    const m = /^(\s*)(not ok|ok) \d+ - (.*?)(?:\s+#\s*(SKIP|TODO)\b\s*(.*))?$/.exec(line);
+    if (m) tests.push({ name: m[3].trim(), ok: m[2] === "ok", skipped: m[4] === "SKIP", todo: m[4] === "TODO" ? m[5] || "todo" : undefined, depth: m[1].length / 4 });
   }
   return tests;
 }
@@ -171,6 +171,8 @@ async function main() {
         for (const n of s.names) {
           const hits = t.tests.filter((x) => x.name === n || x.name.includes(n));
           if (!hits.length) verdicts.push({ db, pass: false, detail: `找不到测试「${n}」` });
+          // 用例标了 todo：按达标线写好了、产品还没达到（门槛红，原因写在 todo 里）
+          else if (hits.some((x) => x.todo)) verdicts.push({ db, pass: false, detail: `「${n}」未达标：${hits.find((x) => x.todo).todo}` });
           else if (hits.every((x) => x.skipped)) verdicts.push({ db, pass: false, detail: `测试「${n}」被跳过` });
           else verdicts.push({ db, pass: hits.every((x) => x.ok), detail: hits.every((x) => x.ok) ? `「${n}」通过` : `「${n}」失败` });
         }
@@ -204,9 +206,17 @@ async function main() {
     }
     for (const { row, s } of walks) {
       const r = outOf.get(keyOf(s));
+      const repro = `npm run build && ${s.env ? Object.entries(s.env).map(([k, v]) => `${k}=${v} `).join("") : ""}GATE_ROWS=${row.id} node --import tsx ${s.script}`;
+      // 门槛走查的逐行结果：输出里 `GATE <行号> PASS|FAIL <说明>`；有这一行的结果就按它判（不受同一脚本里别的行影响）
+      const lines = [...r.out.matchAll(new RegExp(`^GATE ${row.id} (PASS|FAIL) ?(.*)$`, "gm"))].map((m) => ({ ok: m[1] === "PASS", text: m[2] }));
+      if (lines.length) {
+        const bad = lines.filter((l) => !l.ok);
+        part(row.id, { kind: "walk", pass: !bad.length, actual: bad.length ? `${s.script}：${bad.map((l) => l.text).join("；").slice(0, 600)}` : `${s.script}：${lines.length} 项检查通过`, evidence: r.file, repro });
+        continue;
+      }
       const pass = r.code === 0;
       const tail = r.out.trim().split("\n").filter(Boolean).slice(-4).join(" / ").slice(0, 400);
-      part(row.id, { kind: "walk", pass, actual: pass ? `${keyOf(s)} 通过${s.check ? `（含断言「${s.check}」）` : ""}` : `${keyOf(s)} 失败：${tail}`, evidence: r.file, repro: `npm run build && ${s.env ? Object.entries(s.env).map(([k, v]) => `${k}=${v} `).join("") : ""}node --import tsx ${s.script}` });
+      part(row.id, { kind: "walk", pass, actual: pass ? `${keyOf(s)} 通过${s.check ? `（含断言「${s.check}」）` : ""}` : `${keyOf(s)} 失败：${tail}`, evidence: r.file, repro });
     }
   }
 

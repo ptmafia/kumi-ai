@@ -46,6 +46,7 @@ import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { RulesRow } from "./RulesDrawer";
 import { useDataStatus } from "./useDataStatus";
+import { scrollMotion } from "@/lib/motion";
 
 type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
 
@@ -116,7 +117,7 @@ export function OntologyDetailPage({
     if (open === "publish") {
       if (detail?.canPublish) setPending("publish");
     }
-    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }), 300);
+    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }), 300);
     replaceRoute(ontologyRef === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: ontologyRef });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
   }, [open, loaded, ontologyRef]);
@@ -351,7 +352,7 @@ export function OntologyDetailPage({
                         onChanged={load}
                         onSettings={() => settingsRoute(true)}
                         onGrouping={() => {
-                          document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                          document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: scrollMotion() });
                           if (detail.canEdit) setGrouping(true);
                         }}
                       />

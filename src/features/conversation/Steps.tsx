@@ -157,8 +157,8 @@ function ModelRow({ ms }: { ms: number }) {
 }
 
 /**
- * 折叠区（grid-template-rows 0fr ↔ 1fr，panel 时长）：高度连续变化，下面的内容跟着平滑移动，不跳。
- * 收起时 inert：键盘与读屏都进不去；减少动态效果时直接切换（base.css）。
+ * 折叠区（grid-template-rows 0fr ↔ 1fr）：高度直接切换，内容淡入淡出（panel 时长）——门槛 M09 只许动 transform / opacity，
+ * 不过渡 grid-template-rows（逐帧重排）。收起时 inert：键盘与读屏都进不去；减少动态效果时直接切换（base.css）。
  */
 function Collapse({ open, children, className }: { open: boolean; children: ReactNode; className?: string }) {
   return (
@@ -166,7 +166,7 @@ function Collapse({ open, children, className }: { open: boolean; children: Reac
       data-collapse={open ? "open" : "closed"}
       inert={!open}
       className={cn(
-        "grid min-w-0 transition-[grid-template-rows,opacity] duration-panel ease-standard",
+        "grid min-w-0 transition-opacity duration-panel ease-standard",
         open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         className,
       )}
@@ -178,7 +178,7 @@ function Collapse({ open, children, className }: { open: boolean; children: Reac
 
 /**
  * 同一轮里连续的工具调用（spec §7.3）：这一轮还在进行、后面还没有内容时展开；后面开始出文字（或运行结束）时
- * 平滑折叠成一行摘要（摘要与列表一起做高度过渡，不跳），点开能看每一步。
+ * 折叠成一行摘要（摘要淡入、列表淡出，高度直接切换），点开能看每一步。
  * settled：后面已经有内容了，或这一轮已经结束。F6：steps 来自 stabilizeTurns，没变时是同一个数组，memo 跳过重渲染。
  */
 export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: Step[]; settled: boolean }) {

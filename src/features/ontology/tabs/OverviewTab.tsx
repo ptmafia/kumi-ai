@@ -21,6 +21,7 @@ import { ManageRow, SectionHead } from "../parts";
 import { settingFields } from "../settingsModel";
 import type { OntologyDetail, VersionEntry } from "../types";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { scrollMotion } from "@/lib/motion";
 
 /**
  * 概览页签（计划 M2-9 第 1 条，参考 Fivetran / Segment / dbt Cloud 的概览：状态一句话 + 一个主按钮，管理项收在下面）：
@@ -144,7 +145,7 @@ export function OverviewTab({
     publish: () => onPublish?.(),
     connect: () => buildOntology(connectPrefill(gaps), ontologyTarget(detail)),
     ask: () => askKumi(questions?.[0] ?? ""),
-    review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }),
+    review: () => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }),
     // 让 Kumi 完善：打开 Kumi 的搭建模式并预填意图（批 2 S2-5）
     assistant: () => buildOntology(core && status.key === "draft" ? draftPrefill(detail.data.draft) : ontologyRefinePrompt(detail.name, core ? "core" : detail.id), ontologyTarget(detail)),
   };

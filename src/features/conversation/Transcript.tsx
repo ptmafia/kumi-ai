@@ -46,6 +46,7 @@ import { MessageBoundary } from "@/components/Boundary";
 import { t as tr } from "@/lib/i18n";
 import { guardNotices as noticesOfGuard, limitedSummary } from "../../../shared/run-guard";
 import type { RunGuard } from "../../../shared/types";
+import { scrollMotion } from "@/lib/motion";
 
 // 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
 const noticeCache = new WeakMap<RunGuard, readonly string[]>();
@@ -666,5 +667,5 @@ export function Transcript(p: TranscriptProps) {
 /** 卡片底部的出处：滚到会话里那一步（步骤在折叠的步骤组里时滚到这一组） */
 function openStep(stepId: string) {
   const el = document.querySelector(`[data-step-id="${CSS.escape(stepId)}"]`) ?? document.querySelector(`[data-step-group-ids~="${CSS.escape(stepId)}"]`);
-  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  el?.scrollIntoView({ behavior: scrollMotion(), block: "center" });
 }

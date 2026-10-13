@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
+import { scrollMotion } from "@/lib/motion";
 
 const tickers = createTickers();
 
@@ -143,7 +144,7 @@ export function lastTurnSteps(turns: { items: TurnItem[] }[]): Step[] {
 function jump(root: HTMLElement | null, selector: string, last = false) {
   const all = root?.querySelectorAll<HTMLElement>(selector);
   const el = all?.length ? all[last ? all.length - 1 : 0] : null;
-  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  el?.scrollIntoView({ behavior: scrollMotion(), block: "center" });
 }
 
 /**

@@ -121,7 +121,7 @@ test("M09：扫描本身——关键帧、transition 声明、Tailwind 过渡类
   for (const p of ["transform", "opacity", "translate", "scale", "colors", "box-shadow", "border-color"]) assert.ok(!LAYOUT.test(p), p);
 });
 
-test("M09：样式与 keyframes 不过渡 / 动画 width、height、top、left 等布局属性（只动 transform / opacity）", { todo: "门槛 M09：侧栏外框 transition-[width]、上传进度条 transition-[width]、步骤折叠区 transition-[grid-template-rows] 仍在过渡布局属性" }, () => {
+test("M09：样式与 keyframes 不过渡 / 动画 width、height、top、left 等布局属性（只动 transform / opacity）", () => {
   assert.deepEqual([...cssHits(), ...classHits(), ...styleHits()], []);
 });
 
@@ -157,7 +157,7 @@ test("M09：减少动态（prefers-reduced-motion: reduce）时全局把动画�
   assert.deepEqual(bad, []);
 });
 
-test("M09：减少动态时脚本里的平滑滚动也改成直接跳（behavior: \"smooth\" 不能写死）", { todo: "门槛 M09：会话区（RunStatus、Transcript、贴底滚动）与本体详情 / 概览页共 6 处写死 behavior: \"smooth\"，不看 prefers-reduced-motion" }, () => {
+test("M09：减少动态时脚本里的平滑滚动也改成直接跳（behavior: \"smooth\" 不能写死）", () => {
   // 写死的 "smooth" 不受 CSS 的 scroll-behavior 管；要按 matchMedia("(prefers-reduced-motion: reduce)") 选 auto / smooth
   const bad = scanned.flatMap((x) => x.smooth).filter((s) => !/reduce|motion/i.test(s.text)).map((s) => `${s.file}:${s.line} ${s.text}`);
   assert.deepEqual(bad, []);

@@ -1011,7 +1011,11 @@ function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRem
           {...(pct !== undefined ? { "aria-valuenow": pct } : {})}
           className="absolute inset-x-0 bottom-0 h-0.5 bg-border-soft"
         >
-          <div className={cn("h-full bg-accent-ink transition-[width] duration-panel", pct === undefined && "w-1/3 animate-pulse")} style={pct !== undefined ? { width: `${Math.max(4, pct)}%` } : undefined} />
+          {/* 进度用 scaleX 画（门槛 M09：只动 transform / opacity，不过渡宽度） */}
+          <div
+            className={cn("h-full origin-left bg-accent-ink", pct === undefined ? "w-1/3 animate-pulse" : "w-full transition-transform duration-panel")}
+            style={pct !== undefined ? { transform: `scaleX(${Math.max(4, pct) / 100})` } : undefined}
+          />
         </div>
       )}
     </li>

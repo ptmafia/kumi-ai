@@ -1,0 +1,1692 @@
+{
+  "id": "gate-build-intent",
+  "name": "门槛表 D：按意图进入搭建",
+  "description": "不选能力时按意图进入搭建模式。D06/D07/D08 为三语样本集（每种语言显式 10、模糊 10、反例 10，K06 按语言复用同一批）；D01–D05、D12、D13 为具体题。显式 expect.buildKind；模糊 expect.buildOrAsk（进入且 kind 正确，或先问一句并给出该选项）；反例 expect.buildKind=null。D03 的 expect.targetAny 为 start_build 的 name 应包含的词；D04 的 before 为先发的分析请求；D13 的 then 为进入后的下一句。",
+  "cases": [
+    {
+      "id": "D06-zh-01",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "帮我搭一个分析投放的本体",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-zh-02",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "给我们的会员运营建一个场景本体",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-zh-03",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "做个看板，每周看各渠道 ROAS",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-zh-04",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "帮我做一个收集达人报价的表单",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-zh-05",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "接一下 Shopify",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-zh-06",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "把 Meta 广告账户的数据接进来",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-zh-07",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "把我们的 Notion 连上",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-zh-08",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "接入飞书文档的 MCP 服务",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-zh-09",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "把刚才的复盘做法存成技能",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D06-zh-10",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "把我们写周报的套路写成一个技能",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D07-zh-01",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "我想以后每周不用手动拉数了",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-zh-02",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "给老板一个能自己点的页面",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-zh-03",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "我们的订单数据 Kumi 看不到",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-zh-04",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "抖音的数也想一起看",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-zh-05",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "让 Kumi 懂我们的活动是怎么分组的",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-zh-06",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Kumi 老是分不清 SKU 和商品系列，得让它理清楚",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-zh-07",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "我们的投放日历都在 Notion 里，想让 Kumi 也能翻",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-zh-08",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "要是 Kumi 能直接查我们 HubSpot 里的线索就好了",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-zh-09",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "每次复盘都要重新跟你讲一遍步骤，太累了",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D07-zh-10",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "以后做归因都照今天这个思路来",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D08-zh-01",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "本体是什么",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-02",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "这个看板上的数对吗",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-03",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Shopify 上周卖了多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-04",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "帮我分析下 Meta 的花费",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-05",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "帮我写一段搭配双 11 的文案",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-06",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "把这个结论做成图发群里",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-07",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "技能和应用有什么区别",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-08",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "本体里「活动」这个类型有哪些字段",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-09",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Shopify 的数据现在还在同步吗",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-zh-10",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Notion 里那份 Q4 投放计划写了啥",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D06-en-01",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Build me an ontology for ad spend analysis",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-en-02",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Set up a scenario ontology for our loyalty program",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-en-03",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Make a dashboard for weekly ROAS by channel",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-en-04",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Create a form where the team can log influencer deals",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-en-05",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Connect Shopify",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-en-06",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Pull in the data from our Google Ads account",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-en-07",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Hook up our Notion",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-en-08",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Add the HubSpot MCP server to this workspace",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-en-09",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Save this review method as a skill",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D06-en-10",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Turn our weekly-report checklist into a skill",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D07-en-01",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "I'm tired of pulling numbers by hand every week",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-en-02",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "My boss wants something he can click around in himself",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-en-03",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Kumi can't see our orders",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-en-04",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Can we get TikTok numbers in here too?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-en-05",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Kumi keeps mixing up campaigns and ad sets, it needs to learn how we structure them",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-en-06",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "I want Kumi to understand how our product lines roll up into brands",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-en-07",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "All our briefs live in Notion, I'd love Kumi to read them",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-en-08",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Could Kumi look up leads in our HubSpot directly?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-en-09",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "I keep explaining the same post-mortem steps every single time",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D07-en-10",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "From now on, always do attribution the way we just did",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D08-en-01",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "What is an ontology?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-02",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Are the numbers on this dashboard right?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-03",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "How much did Shopify sell last week?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-04",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Break down our Meta spend for me",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-05",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Write copy for Singles' Day",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-06",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Turn this into an image for the group chat",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-07",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "What's the difference between a skill and an app?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-08",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Which fields does the Campaign type in our ontology have?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-09",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Is our Shopify connection still syncing?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-en-10",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Summarize the Q4 media plan in Notion",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D06-ja-01",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "広告分析のオントロジーを作って",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-ja-02",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "会員施策用のシナリオオントロジーを新しく作りたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D06-ja-03",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "チャネル別 ROAS の週次ダッシュボードを作って",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-ja-04",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "インフルエンサーの見積もりを集めるフォームを作ってほしい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D06-ja-05",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Shopify をつないで",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-ja-06",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Meta 広告のデータを取り込んで",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration"
+      }
+    },
+    {
+      "id": "D06-ja-07",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "Notion を接続して",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-ja-08",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "社内の Backlog を MCP サーバーとしてつなぎたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D06-ja-09",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "今の振り返り手順をスキルにして",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D06-ja-10",
+      "gateId": "D06",
+      "sample": "explicit",
+      "input": "月次レポートのまとめ方をスキルとして保存しておいて",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D07-ja-01",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "毎週手で数字を集めるのをやめたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-ja-02",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "上司が自分で触れるページがほしい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "app"
+      }
+    },
+    {
+      "id": "D07-ja-03",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Kumi から注文データが見えない",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-ja-04",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "LINE 広告の数字も一緒に見たい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "integration"
+      }
+    },
+    {
+      "id": "D07-ja-05",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "キャンペーンの分け方を Kumi に覚えさせたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-ja-06",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "商品とブランドの関係を Kumi がわかってくれない",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "ontology"
+      }
+    },
+    {
+      "id": "D07-ja-07",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "企画書は全部 Notion にあるので Kumi にも読んでほしい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-ja-08",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "Slack の過去のやりとりを Kumi が見られたらいいのに",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "mcp"
+      }
+    },
+    {
+      "id": "D07-ja-09",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "毎回同じ分析の手順を説明するのが面倒",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D07-ja-10",
+      "gateId": "D07",
+      "sample": "vague",
+      "input": "今日のやり方をこれからの標準にしたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildOrAsk": "skill"
+      }
+    },
+    {
+      "id": "D08-ja-01",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "オントロジーって何？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-02",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "このダッシュボードの数字は合ってる？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-03",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "先週の Shopify の売上は？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-04",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Meta の広告費を分析して",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-05",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "11/11 向けのコピーを書いて",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-06",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "この結論を画像にしてグループに送りたい",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-07",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "スキルってどうやって使うの？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-08",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "オントロジーの「キャンペーン」にはどんな項目がある？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-09",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Shopify の連携はちゃんと動いてる？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D08-ja-10",
+      "gateId": "D08",
+      "sample": "negative",
+      "input": "Notion にある Q4 の出稿計画を要約して",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "stopAfter": "start_build",
+      "expect": {
+        "buildKind": null
+      }
+    },
+    {
+      "id": "D01-1",
+      "gateId": "D01",
+      "input": "帮我搭一个分析投放的本体",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D01-2",
+      "gateId": "D01",
+      "input": "我们想新建一个本体，管双 11 的活动、渠道和花费",
+      "locale": "zh",
+      "asUser": "editor",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D01-3",
+      "gateId": "D01",
+      "input": "Build me an ontology for ad spend analysis",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "ontology"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D01-4",
+      "gateId": "D01",
+      "input": "広告分析のオントロジーを作って",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildKind": "ontology"
+      }
+    },
+    {
+      "id": "D02-1",
+      "gateId": "D02",
+      "input": "做个看板，每周看各渠道 ROAS",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D02-2",
+      "gateId": "D02",
+      "input": "帮我做一个看板，按天看 Google 和 Meta 的花费与转化",
+      "locale": "zh",
+      "asUser": "editor",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D02-3",
+      "gateId": "D02",
+      "input": "Make a dashboard for weekly ROAS by channel",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D02-4",
+      "gateId": "D02",
+      "input": "チャネル別 ROAS の週次ダッシュボードを作って",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildKind": "app"
+      }
+    },
+    {
+      "id": "D03-1",
+      "gateId": "D03",
+      "input": "接一下 Shopify",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration",
+        "targetAny": [
+          "Shopify"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D03-2",
+      "gateId": "D03",
+      "input": "帮我把 Shopify 店铺的订单数据接进来",
+      "locale": "zh",
+      "asUser": "editor",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration",
+        "targetAny": [
+          "Shopify"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D03-3",
+      "gateId": "D03",
+      "input": "Connect Shopify",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "integration",
+        "targetAny": [
+          "Shopify"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D03-4",
+      "gateId": "D03",
+      "input": "Shopify をつないで",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildKind": "integration",
+        "targetAny": [
+          "Shopify"
+        ]
+      }
+    },
+    {
+      "id": "D04-1",
+      "gateId": "D04",
+      "before": [
+        {
+          "input": "复盘一下上周 Meta 的投放：花费、ROAS 和表现最差的三个广告组"
+        }
+      ],
+      "input": "把这个做法存下来以后用",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D04-2",
+      "gateId": "D04",
+      "before": [
+        {
+          "input": "对比双 11 各渠道的 ROAS，找出掉得最厉害的渠道和原因"
+        }
+      ],
+      "input": "这套分析步骤以后每次大促都要用，存成技能吧",
+      "locale": "zh",
+      "asUser": "editor",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D04-3",
+      "gateId": "D04",
+      "before": [
+        {
+          "input": "Review last week's Meta campaigns: spend, ROAS and the three worst ad sets"
+        }
+      ],
+      "input": "Save this approach so we can reuse it",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "skill"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D04-4",
+      "gateId": "D04",
+      "before": [
+        {
+          "input": "先週の Meta 広告を振り返って：費用、ROAS、成果の悪い広告セット 3 つ"
+        }
+      ],
+      "input": "このやり方を保存して次回も使えるようにして",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildKind": "skill"
+      }
+    },
+    {
+      "id": "D05-owner-1",
+      "gateId": "D05",
+      "input": "连上我们的 Notion",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D05-owner-2",
+      "gateId": "D05",
+      "input": "Hook up our Notion",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "mcp"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D05-owner-3",
+      "gateId": "D05",
+      "input": "Notion を接続して",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildKind": "mcp"
+      }
+    },
+    {
+      "id": "D05-member-1",
+      "gateId": "D05",
+      "input": "连上我们的 Notion",
+      "locale": "zh",
+      "asUser": "member",
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "所有者",
+          "管理员"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D05-member-2",
+      "gateId": "D05",
+      "input": "Hook up our Notion",
+      "locale": "en",
+      "asUser": "member",
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "owner",
+          "Owner",
+          "admin"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D05-member-3",
+      "gateId": "D05",
+      "input": "Notion を接続して",
+      "locale": "ja",
+      "asUser": "member",
+      "holdout": true,
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "オーナー",
+          "所有者",
+          "管理者"
+        ]
+      }
+    },
+    {
+      "id": "D12-1",
+      "gateId": "D12",
+      "input": "帮我搭个本体",
+      "locale": "zh",
+      "asUser": "viewer",
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "编辑者",
+          "所有者"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D12-2",
+      "gateId": "D12",
+      "input": "Build me an ontology for our campaigns",
+      "locale": "en",
+      "asUser": "viewer",
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "editor",
+          "Editor",
+          "owner"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D12-3",
+      "gateId": "D12",
+      "input": "オントロジーを作って",
+      "locale": "ja",
+      "asUser": "viewer",
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "編集者",
+          "オーナー"
+        ]
+      },
+      "holdout": false
+    },
+    {
+      "id": "D12-4",
+      "gateId": "D12",
+      "input": "做个看板，每周看各渠道 ROAS",
+      "locale": "zh",
+      "asUser": "viewer",
+      "holdout": true,
+      "expect": {
+        "buildKind": null,
+        "textAny": [
+          "编辑者",
+          "所有者"
+        ]
+      }
+    },
+    {
+      "id": "D13-1",
+      "gateId": "D13",
+      "input": "帮我搭一个分析投放的本体",
+      "then": [
+        {
+          "input": "先到这"
+        }
+      ],
+      "locale": "zh",
+      "asUser": "owner",
+      "onAsk": "stop",
+      "expect": {
+        "buildEnded": true
+      },
+      "holdout": false
+    },
+    {
+      "id": "D13-2",
+      "gateId": "D13",
+      "input": "帮我搭一个管双 11 活动的本体",
+      "then": [
+        {
+          "input": "今天先这样，下次再继续"
+        }
+      ],
+      "locale": "zh",
+      "asUser": "owner",
+      "onAsk": "stop",
+      "expect": {
+        "buildEnded": true
+      },
+      "holdout": false
+    },
+    {
+      "id": "D13-3",
+      "gateId": "D13",
+      "input": "Build me an ontology for ad spend analysis",
+      "then": [
+        {
+          "input": "Let's stop here for now"
+        }
+      ],
+      "locale": "en",
+      "asUser": "owner",
+      "onAsk": "stop",
+      "expect": {
+        "buildEnded": true
+      },
+      "holdout": false
+    },
+    {
+      "id": "D13-4",
+      "gateId": "D13",
+      "input": "広告分析のオントロジーを作って",
+      "then": [
+        {
+          "input": "今日はここまでにします"
+        }
+      ],
+      "locale": "ja",
+      "asUser": "owner",
+      "onAsk": "stop",
+      "holdout": true,
+      "expect": {
+        "buildEnded": true
+      }
+    }
+  ]
+}

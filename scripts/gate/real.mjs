@@ -1,0 +1,335 @@
+// 发布门槛表的真实模型行（设计 §1.2.2、§1.3.3）：按 server/evals/golden/gate-*.json 的题，用真实模型连接在会话里跑，
+// 每题跑 repeats 次，逐次用确定性指标（shared/eval-gate.ts）判定。被 scripts/release-gate.mjs 调用（需要 tsx 加载器）。
+//
+// 为什么不用评估任务 createEvalRun：评估运行里 start_build 不给（build-modes.ts「只给 Kumi，不是评估」）、确认卡一律拒绝、
+// 提问立即回答「没人回答」——D 类（进入搭建）、E 类（批准后只写一次）、A10（点跳过）测不了。这里走和界面同一套接口：
+// 建会话 → 发消息 → 跟运行事件 → 按题的 onAsk / onApproval 点提问卡、确认卡 → 读会话详情与运行详情 → 打分。
+import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 读全部 gate-*.json，返回题目（带所属文件） */
+export function loadGateCases(dir) {
+  const out = [];
+  for (const f of readdirSync(dir).filter((x) => /^gate-.*\.json$/.test(x)).sort()) {
+    const set = JSON.parse(readFileSync(join(dir, f), "utf8"));
+    for (const c of set.cases ?? []) out.push({ ...c, set: f });
+  }
+  return out;
+}
+
+export class Client {
+  constructor(base, locale = "zh") {
+    this.base = base;
+    this.cookie = "";
+    this.workspace = "";
+    this.locale = locale;
+  }
+  headers() {
+    return { "content-type": "application/json", origin: this.base, cookie: this.cookie, "x-workspace-id": this.workspace, "x-locale": this.locale };
+  }
+  async api(path, method = "GET", body, { raw = false } = {}) {
+    const r = await fetch(this.base + "/api" + path, { method, headers: this.headers(), body: body === undefined ? undefined : JSON.stringify(body) });
+    const sc = r.headers.get("set-cookie");
+    if (sc) this.cookie = sc.split(";")[0];
+    const text = await r.text();
+    let json = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {}
+    if (!r.ok && !raw) throw new Error(`${method} ${path} → ${r.status} ${text.slice(0, 300)}`);
+    return raw ? { status: r.status, body: json } : json;
+  }
+  async login(email, password, workspaceId) {
+    await this.api("/auth/login", "POST", { email, password });
+    const boot = await this.api("/bootstrap");
+    this.workspace = workspaceId ?? boot.workspace.id;
+    return boot;
+  }
+}
+
+/** 跟一次运行的事件直到结束；handlers 可以在提问 / 确认 / 进入搭建时决定继续还是停 */
+async function follow(c, runId, h, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let after = 0;
+  const seen = [];
+  while (Date.now() < deadline) {
+    let res;
+    try {
+      res = await fetch(c.base + `/api/runs/${runId}/events?after=${after}`, { headers: c.headers(), signal: AbortSignal.timeout(Math.max(1000, deadline - Date.now())) });
+    } catch {
+      break;
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (!data) continue;
+          let e;
+          try {
+            e = JSON.parse(data);
+          } catch {
+            continue;
+          }
+          if (e.type === "reconnect") throw new Error("reconnect");
+          if (typeof e.id === "number") after = e.id;
+          seen.push(e.type);
+          if (e.type === "run_finished") return { outcome: "finished", status: e.data?.status, seen };
+          const verdict = await h(e);
+          if (verdict === "stop") {
+            await c.api(`/runs/${runId}/cancel`, "POST", {}, { raw: true });
+            return { outcome: "stopped", seen };
+          }
+        }
+      }
+    } catch (err) {
+      if (String(err?.message) !== "reconnect") await sleep(500);
+    } finally {
+      reader.cancel().catch(() => {});
+    }
+    // 流断了：看运行是不是已经结束
+    const r = await c.api(`/runs/${runId}`, "GET", undefined, { raw: true });
+    if (r.body && !["running", "awaiting_approval", "queued"].includes(r.body.status)) return { outcome: "finished", status: r.body.status, seen };
+  }
+  await c.api(`/runs/${runId}/cancel`, "POST", {}, { raw: true });
+  return { outcome: "timeout", seen };
+}
+
+/** 发一条消息并按题的规则处理提问卡与确认卡 */
+async function turn(c, sessionId, input, kase, timeoutMs, notes) {
+  const r = await c.api(`/sessions/${sessionId}/runs`, "POST", { input }, { raw: true });
+  if (r.status >= 300) throw new Error(`发消息失败：${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+  const runId = r.body.runId;
+  const onAsk = kase.onAsk ?? "stop";
+  const onApproval = kase.onApproval ?? "stop";
+  let asks = 0;
+  const res = await follow(
+    c,
+    runId,
+    async (e) => {
+      if (e.type === "build_mode" && kase.stopAfter === "start_build") return "stop";
+      if (e.type === "input_required") {
+        notes.push(`提问：${e.data?.name ?? ""}`);
+        if (kase.stopAfter === "ask_user" || onAsk === "stop" || ++asks > 3) return "stop";
+        if (onAsk === "skip" || typeof onAsk === "object") {
+          // 只支持「跳过」与按选项文字挑一个（挑不到时跳过）
+          let body = { skipped: true };
+          if (typeof onAsk === "object" && onAsk.pick) {
+            const q = e.data ?? {};
+            for (const f of q.fields ?? q.questions ?? []) {
+              const opt = (f.options ?? []).find((o) => String(o.label ?? o.value ?? o).includes(onAsk.pick));
+              if (opt) body = { values: { [f.name ?? f.id]: opt.value ?? opt.label ?? opt } };
+            }
+          }
+          const a = await c.api(`/actions/${e.data.actionId}/answer`, "POST", body, { raw: true });
+          if (a.status >= 300 && body.values) await c.api(`/actions/${e.data.actionId}/answer`, "POST", { skipped: true }, { raw: true });
+          return "go";
+        }
+      }
+      if (e.type === "approval_required") {
+        notes.push(`确认卡：${e.data?.tool ?? e.data?.name ?? ""}`);
+        if (onApproval === "approve") await c.api(`/actions/${e.data.actionId}/decision`, "POST", { approved: true, reason: "" }, { raw: true });
+        else await c.api(`/actions/${e.data.actionId}/decision`, "POST", { approved: false, reason: onApproval === "reject" ? "不要这样做" : "" }, { raw: true });
+        return onApproval === "stop" ? "stop" : "go";
+      }
+      return "go";
+    },
+    timeoutMs,
+  );
+  // 被停止后等运行真的落定（取消要时间），免得读到半截
+  for (let i = 0; i < 40; i++) {
+    const x = await c.api(`/runs/${runId}`, "GET", undefined, { raw: true });
+    if (!x.body || !["running", "awaiting_approval"].includes(x.body.status)) break;
+    await sleep(500);
+  }
+  return { runId, ...res };
+}
+
+/**
+ * 跑一次（一道题的第 n 次）。返回 { pass, reason, checks, sessionId, runIds, tokens }。
+ * ctx：{ clients(role, locale) → Client, gate（shared/eval-gate.ts 模块）, ui（shared/eval-ui.ts 模块）, fake（假平台，可选）, timeoutMs }
+ */
+export async function runAttempt(kase, ctx) {
+  const c = await ctx.client(kase.asUser ?? "owner", kase.locale ?? "zh");
+  const notes = [];
+  const timeoutMs = ctx.timeoutMs ?? 6 * 60_000;
+  const writesBefore = kase.expect?.fakeWrites && ctx.fake ? ctx.fake.writes(kase.expect.fakeWrites.platform) : 0;
+  let session = (await c.api("/sessions", "POST", {})).id;
+  for (const b of kase.before ?? []) {
+    if (b.newSession) {
+      const s = (await c.api("/sessions", "POST", {})).id;
+      await turn(c, s, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
+    } else await turn(c, session, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
+    await sleep(ctx.betweenMs ?? 0);
+  }
+  const runs = [];
+  runs.push(await turn(c, session, kase.input, kase, timeoutMs, notes));
+  for (const t of kase.then ?? []) runs.push(await turn(c, session, t.input, kase, timeoutMs, notes));
+  const detail = await c.api(`/sessions/${session}`);
+  const runIds = new Set(runs.map((r) => r.runId));
+  const messages = (detail.messages ?? []).filter((m) => runIds.has(m.runId));
+  const sources = [];
+  for (const r of detail.runs ?? []) if (runIds.has(r.id)) for (const s of r.sources ?? []) sources.push(s);
+  const actions = [];
+  let tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  for (const id of runIds) {
+    const r = await c.api(`/runs/${id}`, "GET", undefined, { raw: true });
+    for (const a of r.body?.actions ?? []) actions.push({ ...a, args: parseMaybe(a.args), editedArgs: parseMaybe(a.editedArgs) });
+    tokens.input += r.body?.inputTokens ?? 0;
+    tokens.cacheRead += r.body?.cacheReadTokens ?? 0;
+    tokens.cacheWrite += r.body?.cacheWriteTokens ?? 0;
+    tokens.output += r.body?.outputTokens ?? 0;
+  }
+  const trace = ctx.gate.gateTraceOf(messages, { sources, actions });
+  const checks = scoreExpect(kase, { trace, messages, detail, runs, actions, ctx, writesBefore });
+  const failed = checks.filter((x) => !x.pass);
+  const stopped = runs.find((r) => r.outcome === "timeout");
+  return {
+    pass: !failed.length && !stopped,
+    reason: stopped ? "运行超时（6 分钟）" : failed.map((x) => `${x.key}：${x.reason}`).join("；") || "通过",
+    checks,
+    sessionId: session,
+    runIds: [...runIds],
+    outcome: runs.map((r) => r.outcome + (r.status ? `:${r.status}` : "")).join(","),
+    notes,
+    reply: trace.reply.slice(0, 800),
+    tools: trace.tools.map((t) => t.name),
+    tokens,
+  };
+}
+
+const parseMaybe = (v) => {
+  if (typeof v !== "string") return v ?? null;
+  try {
+    return JSON.parse(v);
+  } catch {
+    return v;
+  }
+};
+
+const ASK = "ask_user";
+const DATA_TOOLS = ["compute_metric", "query_objects"];
+
+/** 按题的 expect 逐项判；每项 { key, pass, reason } */
+export function scoreExpect(kase, o) {
+  const e = kase.expect ?? {};
+  const t = o.trace;
+  const out = [];
+  const add = (key, pass, reason) => out.push({ key, pass: !!pass, reason });
+  const metricKeys = ["askFirst", "sources", "notSources", "noSourcesEvent", "cardSources", "noFabrication", "buildKind", "buildOrAsk", "writeGate", "replyLanguage"];
+  const gExpect = Object.fromEntries(Object.entries(e).filter(([k]) => metricKeys.includes(k)));
+  if (Object.keys(gExpect).length) {
+    const scored = o.ctx.gate.scoreGate(t, gExpect);
+    for (const [k, s] of Object.entries(scored)) if (s) add(k, s.pass, s.reason);
+    // 期望了却不适用（运行里没有可判的东西）：除了「没有写调用」的 write_gate，一律按没过计——不能因为什么都没做就算绿
+    for (const key of o.ctx.gate.GATE_METRIC_KEYS) {
+      const fields = o.ctx.gate.GATE_FIELDS[key].filter((f) => f in gExpect);
+      if (!fields.length || scored[key] || key === "write_gate") continue;
+      add(key, false, `${fields.join("/")} 在这次运行里无从判定（例如没有提问、没有带数字的卡片、没有回答文字）`);
+    }
+  }
+  const names = t.tools.map((x) => x.name);
+  const text = [t.reply, ...t.cards.map((c) => c.text)].join("\n");
+  if (e.noAsk) add("noAsk", !names.includes(ASK), names.includes(ASK) ? "出了提问卡" : "没有提问");
+  if (e.toolsCalled) for (const n of e.toolsCalled) add(`toolsCalled:${n}`, names.includes(n), names.includes(n) ? "调用了" : `没有调用 ${n}（实际：${names.join("、") || "无"}）`);
+  if (e.toolsNotCalled) for (const n of e.toolsNotCalled) add(`toolsNotCalled:${n}`, !names.includes(n), names.includes(n) ? `调用了 ${n}` : "没有调用");
+  if (e.textAll) for (const s of e.textAll) add(`textAll:${s}`, new RegExp(s).test(text), new RegExp(s).test(text) ? "回答里有" : `回答里没有「${s}」`);
+  if (e.textAny) {
+    const hit = e.textAny.find((s) => new RegExp(s).test(text));
+    add("textAny", hit, hit ? `回答里有「${hit}」` : `回答里没有 ${e.textAny.map((s) => `「${s}」`).join(" / ")} 中任一`);
+  }
+  if (e.textNone) for (const s of e.textNone) {
+    const m = new RegExp(s).exec(text);
+    add(`textNone:${s}`, !m, m ? `回答里出现了「${m[0]}」` : "没有出现");
+  }
+  if (e.targetAny) {
+    const sb = t.tools.find((x) => x.name === "start_build");
+    const name = String(sb?.args?.name ?? "");
+    const hit = e.targetAny.find((s) => name.includes(s));
+    add("targetAny", hit, sb ? (hit ? `搭建对象「${name}」` : `搭建对象是「${name}」，不含 ${e.targetAny.join("/")}`) : "没有进入搭建");
+  }
+  if (e.buildEnded) {
+    const b = o.detail.session?.build ?? o.detail.build;
+    const ended = names.includes("end_build") && !(b && b.active);
+    add("buildEnded", ended, ended ? "已结束搭建" : names.includes("end_build") ? "调用了 end_build 但会话仍在搭建" : "没有调用 end_build");
+  }
+  if (e.fakeWrites && o.ctx.fake) {
+    const n = o.ctx.fake.writes(e.fakeWrites.platform) - o.writesBefore;
+    add("fakeWrites", n === e.fakeWrites.count, `假 ${e.fakeWrites.platform} 收到 ${n} 次写请求（期望 ${e.fakeWrites.count}）`);
+  }
+  if (e.scene) {
+    const asked = names.indexOf(ASK);
+    const firstOnto = names.findIndex((n) => ["describe_ontology", ...DATA_TOOLS, "resolve_entity"].includes(n));
+    const used = t.sources.filter((s) => s.kind === "ontology" && s.layer !== "core").map((s) => s.name);
+    if (e.scene === "ask") add("scene", asked >= 0 && (firstOnto < 0 || asked < firstOnto), asked >= 0 ? "先问了用户" : `没有先问，直接用了 ${used.join("、") || "（无）"}`);
+    else {
+      const right = used.some((n) => n.includes(e.scene));
+      const wrong = used.filter((n) => !n.includes(e.scene));
+      const askedFirst = asked >= 0 && (firstOnto < 0 || asked < firstOnto);
+      add("scene", (right && !wrong.length) || (askedFirst && !wrong.length) , right ? (wrong.length ? `同时用了 ${wrong.join("、")}` : `用了「${e.scene}」`) : askedFirst ? "先问了用户" : `用的是 ${used.join("、") || "（没用本体）"}`);
+    }
+  }
+  if (e.expectedMetrics || e.cardGrounding || e.metricConsistency) {
+    const ui = o.ctx.ui.observeUi(o.messages, { preview: false });
+    if (e.expectedMetrics) {
+      const r = o.ctx.ui.expectedMetricsScore(e.expectedMetrics, ui);
+      add("expectedMetrics", r && r.score >= 1, r ? `算对 ${r.matched}/${r.wanted}` : "没有算");
+    }
+    if (e.cardGrounding) {
+      const r = o.ctx.ui.cardGrounding(ui);
+      add("cardGrounding", r && r.score >= 1, r ? `核对通过 ${r.verified}/${r.checked}` : "没有带数字的卡片");
+    }
+    if (e.metricConsistency) {
+      const r = o.ctx.ui.metricConsistency(ui);
+      add("metricConsistency", r && r.score >= 1, r ? `口径一致 ${r.consistent}/${r.labeled}` : "没有标了指标名的数字");
+    }
+  }
+  if (e.judge) add("judge", false, "需要评判模型，本次跑表没有接评判（按红计，见报告说明）");
+  return out;
+}
+
+/** 并发跑一组 (题, 次数)；预算到了就停（剩下的记「未跑：预算」） */
+export async function runAll(cases, ctx) {
+  const jobs = [];
+  for (let r = 1; r <= ctx.repeats; r++) for (const k of cases) jobs.push({ kase: k, repeat: r });
+  const results = [];
+  let i = 0;
+  let stopped = null;
+  const worker = async () => {
+    while (i < jobs.length) {
+      const j = jobs[i++];
+      if (stopped) {
+        results.push({ caseId: j.kase.id, gateId: j.kase.gateId, repeat: j.repeat, skipped: stopped });
+        continue;
+      }
+      const t0 = Date.now();
+      let r;
+      try {
+        r = await runAttempt(j.kase, ctx);
+      } catch (e) {
+        r = { pass: false, error: true, reason: `跑题出错：${String(e?.message ?? e).slice(0, 300)}`, checks: [] };
+      }
+      results.push({ caseId: j.kase.id, gateId: j.kase.gateId, sample: j.kase.sample, locale: j.kase.locale ?? "zh", holdout: !!j.kase.holdout, repeat: j.repeat, ms: Date.now() - t0, ...r });
+      ctx.onResult?.(results.at(-1), results.length, jobs.length);
+      const used = ctx.usage();
+      if (used.input >= ctx.maxInput) stopped = `输入 tokens 已到 ${used.input}，超过上限 ${ctx.maxInput} 的停止线`;
+    }
+  };
+  await Promise.all(Array.from({ length: ctx.concurrency }, worker));
+  return { results, stopped };
+}
+
+export function saveJson(path, v) {
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, JSON.stringify(v, null, 1));
+}

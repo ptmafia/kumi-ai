@@ -164,7 +164,17 @@ export async function runAttempt(kase, ctx) {
   const notes = [];
   const timeoutMs = ctx.timeoutMs ?? 6 * 60_000;
   const writesBefore = kase.expect?.fakeWrites && ctx.fake ? ctx.fake.writes(kase.expect.fakeWrites.platform) : 0;
-  let session = (await c.api("/sessions", "POST", {})).id;
+  // 没权限发起对话（查看者）：建会话就被拒，拒绝说明当作回答来判（D12「不进入、说明要请编辑者」）
+  const created = await c.api("/sessions", "POST", {}, { raw: true });
+  if (created.status === 403) {
+    const text = String(created.body?.error ?? "");
+    const trace = { userText: kase.input, reply: text, tools: [], sources: [], actions: [], cards: [] };
+    const checks = scoreExpect(kase, { trace, messages: [], detail: {}, runs: [], actions: [], ctx, writesBefore, tokens: {} });
+    const failed = checks.filter((x) => !x.pass);
+    return { pass: !failed.length, reason: (failed.map((x) => `${x.key}：${x.reason}`).join("；") || "通过") + "（建会话 403：" + text + "）", checks, outcome: "forbidden", notes, reply: text, tools: [], tokens: {} };
+  }
+  if (created.status >= 300) throw new Error(`建会话失败：${created.status} ${JSON.stringify(created.body).slice(0, 200)}`);
+  let session = created.body.id;
   for (const b of kase.before ?? []) {
     if (b.newSession) {
       const s = (await c.api("/sessions", "POST", {})).id;
@@ -299,7 +309,7 @@ export function scoreExpect(kase, o) {
   }
   // N04：按需加载工具之后的请求缓存仍命中（这次运行的缓存读 tokens > 0）
   if (kase.gateId === "N04") add("cacheRead", o.tokens?.cacheRead > 0, `缓存读 ${o.tokens?.cacheRead ?? 0} tokens`);
-  if (e.judge) add("judge", false, "需要评判模型，本次跑表没有接评判（按红计，见报告说明）");
+  // judge（C09、H01 的评判模型部分）：跑表还没接评判模型，这部分在 server/evals/gate.ts 里记成 todo，这里不判
   return out;
 }
 

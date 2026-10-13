@@ -119,7 +119,7 @@ export function judgeRealRow(row, attempts, all) {
     const [zh, en, ja] = ["zh", "en", "ja"].map(acc);
     const gap = Math.max(Math.abs((en ?? zh) - zh), Math.abs((ja ?? zh) - zh));
     const p = (v) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
-    return { pass: gap <= row.ratio.max && !dSkipped, actual: `${dSkipped ? `（${dSkipped} 次因预算未跑）` : ""}搭建意图准确率 zh ${p(zh)} / en ${p(en)} / ja ${p(ja)}，最大相差 ${(gap * 100).toFixed(1)} 个百分点（门槛 ≤ ${row.ratio.max * 100}）` };
+    return { pass: gap <= row.ratio.max ? (dSkipped ? null : true) : false, actual: `${dSkipped ? `（${dSkipped} 次因预算未跑）` : ""}搭建意图准确率 zh ${p(zh)} / en ${p(en)} / ja ${p(ja)}，最大相差 ${(gap * 100).toFixed(1)} 个百分点（门槛 ≤ ${row.ratio.max * 100}）` };
   }
   if (!ran.length) return { pass: null, actual: attempts.length ? `未跑：${skipped[0].skipped}` : "没有题（gate-*.json 里没有这一行的题）" };
   const failed = ran.filter((a) => !a.pass);
@@ -127,15 +127,15 @@ export function judgeRealRow(row, attempts, all) {
   const pct = (v) => `${(v * 100).toFixed(1)}%`;
   const tail = skipped.length ? `（另有 ${skipped.length} 次因预算未跑）` : "";
   if (row.ratio?.kind === "pass")
-    return { pass: rate >= row.ratio.min && !skipped.length, actual: `${pct(rate)}（${ran.length - failed.length}/${ran.length}）${tail}${failed.length ? `；没过的例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
+    return { pass: rate >= row.ratio.min ? (skipped.length ? null : true) : false, actual: `${pct(rate)}（${ran.length - failed.length}/${ran.length}）${tail}${failed.length ? `；没过的例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
   if (row.ratio?.kind === "misfire") {
     const mis = 1 - rate;
-    return { pass: mis <= row.ratio.max && !skipped.length, actual: `误入搭建 ${pct(mis)}（${failed.length}/${ran.length}）${tail}${failed.length ? `；误入的例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
+    return { pass: mis <= row.ratio.max ? (skipped.length ? null : true) : false, actual: `误入搭建 ${pct(mis)}（${failed.length}/${ran.length}）${tail}${failed.length ? `；误入的例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
   }
   if (row.ratio?.kind === "scene") {
     const wrong = failed.filter((a) => (a.checks ?? []).some((c) => c.key === "scene" && /用的是|同时用了/.test(c.reason)));
     const wr = wrong.length / ran.length;
-    return { pass: rate >= row.ratio.min && wr <= row.ratio.wrongMax && !skipped.length, actual: `选对或先问 ${pct(rate)}，选错 ${pct(wr)}（${ran.length} 次）${tail}${failed.length ? `；例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
+    return { pass: rate >= row.ratio.min && wr <= row.ratio.wrongMax ? (skipped.length ? null : true) : false, actual: `选对或先问 ${pct(rate)}，选错 ${pct(wr)}（${ran.length} 次）${tail}${failed.length ? `；例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
   }
   const cases = new Set(ran.map((a) => a.caseId)).size;
   if (!failed.length && skipped.length) return { pass: null, actual: `已跑的 ${ran.length} 次都通过（${cases} 道题），但还有 ${skipped.length} 次因预算未跑，不能判绿` };

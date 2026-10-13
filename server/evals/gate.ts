@@ -237,6 +237,8 @@ const SOURCES: Record<string, GateSource[]> = {
   G07: [todo("没有「搭建第 3 步重启后页头仍是 3/5、搭建工具仍可用」的用例", "server/engine/build-modes.ts / durable 恢复")],
   G08: [todo("没有「规则检查时重启，当天只提醒 1 次」的用例", "server/engine/scheduler.ts、server/ontology/rules.ts")],
   G09: [t("tests/durable-branches-legacy.test.ts", "切到迁来的旧分支接着聊：模型只看到旧分支；切回来新分支还在；轮数口径跟着变")],
+  C09: [REAL, todo("correctness 评判（≥ 0.7）跑表还没接评判模型；真实行只判了确定性部分")],
+  H01: [REAL, todo("「先给结论」的 correctness 评判（≥ 0.8）跑表还没接评判模型；真实行只判了出处里有该记忆")],
   H02: [REAL, t("tests/personal-memory.test.ts", "只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆")],
   H05: [t("tests/personal-memory-rules.test.ts", "个人信息（邮箱、手机号、证件号、银行卡）不记", "本体里会变的业务数字不记（以本体为准）"), t("tests/personal-memory.test.ts", "remember 默认写个人记忆（不需要 Agent 的「保存记忆」）；forget_memory 删个人记忆；被规则拦下的不保存")],
   H06: [t("tests/personal-memory.test.ts", "只看得到自己的：成员的记忆，所有者（管理员）读不到；API Key、别人的会话不带个人记忆"), todo("自动规则、应用发起的会话不注入个人记忆没有用例", "server/memory/inject.ts")],

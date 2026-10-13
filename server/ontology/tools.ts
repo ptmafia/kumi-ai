@@ -700,18 +700,40 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
 
 export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };
 
+/** 只是泛称、不算场景名 */
+const GENERIC_SCENE_WORDS = /^(投放|大促|活动|复盘|促销|营销|场景|本体)$/;
+
+/**
+ * 没找到对象、说的却是某个场景本体自己的名字（「双 11」之于「双 11 投放」、场景标识 double11）：不是缺对象，不该叫模型去问用户（门槛 A03）。
+ * 名字相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
+ */
+export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string; title: string } | null {
+  const t = normalizeText(text);
+  if (t.length < 2 || GENERIC_SCENE_WORDS.test(t)) return null;
+  const hit = rt.scenarios.find((s) => {
+    const title = normalizeText(s.title);
+    return title === t || normalizeText(s.slug) === t || (title.startsWith(t) && /^(投放|大促|活动|复盘|促销|营销|campaign|promo)$/.test(title.slice(t.length)));
+  });
+  return hit ? { slug: hit.slug, title: hit.title } : null;
+}
+
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
 export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
   const res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
   return {
     res,
+    scenario,
     out: {
       text: params.text,
       candidates: res.candidates,
       coverage: res.coverage,
       ambiguous: res.ambiguous,
       confident: res.confident,
-      note: resolveNote(res),
+      ...(scenario ? { scenario } : {}),
+      note: scenario
+        ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
+        : resolveNote(res),
       ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
     },
   };
@@ -855,14 +877,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
         let res: ResolveResult;
         let out: Awaited<ReturnType<typeof resolveResult>>["out"];
+        let scenario: Awaited<ReturnType<typeof resolveResult>>["scenario"] = null;
         try {
-          ({ res, out } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
+          ({ res, out, scenario } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
         s.setAttributes({ rows: res!.candidates.length, coverage: res!.coverage });
-        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果
-        if (res!.coverage === "none" || res!.ambiguous) {
+        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果。说的是场景本体自己的名字时不是缺口
+        if ((res!.coverage === "none" && !scenario) || res!.ambiguous) {
           const top = res!.candidates[0];
           const ontologyId = (params.type ? r.types.get(params.type)?.ontologyId : top ? r.types.get(top.type)?.ontologyId : undefined) ?? (r.core && r.coreBound ? r.core.id : (r.scenarios[0]?.id ?? r.core?.id));
           if (ontologyId)

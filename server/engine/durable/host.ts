@@ -39,7 +39,8 @@ import { acquireSession, releaseSession, takeoverSession, type LeaseOptions, typ
 import { DurableDbStorage, SessionFencedError, type DurableStoreAddress } from "./storage.ts";
 import { createDurableEventMapper, sourcesUsedEvent, type DurableEventMapper, type KumiRunEvent } from "./events-map.ts";
 import { KumiSourcesDoc, submitKumiTurn, type TurnInput, type TurnPrelude } from "./extensions.ts";
-import { SessionSettings, type KumiSettingsState } from "./settings.ts";
+import { PROGRESS_MS, SessionSettings, type KumiSettingsState } from "./settings.ts";
+import { pacedModels } from "./stream-pace.ts";
 import { KumiBranchDoc } from "./branch-doc.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -624,7 +625,8 @@ export class DurableHost {
       harness = await Harness.open(
         this.watchFencing(storage, () => session),
         {
-          models: setup.models,
+          // 流式文字第一段立即提交、之后按间隔合批（stream-pace.ts；partialIntervalMs 是 0，节拍在这里）
+          models: pacedModels(setup.models, PROGRESS_MS),
           registry,
           settings: settings.settings,
           onReport: (e: unknown) => {

@@ -161,9 +161,9 @@ function normalize(batches: HostRunEvents[], runId?: string): string[] {
 const DONE = (text = "好的") => fauxAssistantMessage([fauxText(text)]);
 
 // ---------- 设置 ----------
-test("settings：Kumi 缺省（progress 250ms、上下文保留 2 分钟）与 getter 现读", () => {
+test("settings：Kumi 缺省（流式文字第一段立即提交、节拍在 pacedModels；工具输出 250ms；上下文保留 2 分钟）与 getter 现读", () => {
   const s = new SessionSettings({ compaction: { reserveTokens: 1000 } });
-  assert.deepEqual(s.settings.progress, { partialIntervalMs: 250, outputIntervalMs: 250 });
+  assert.deepEqual(s.settings.progress, { partialIntervalMs: 0, outputIntervalMs: 250 });
   assert.equal(s.settings.contextRetentionMs, KUMI_CONTEXT_RETENTION_MS);
   assert.equal(KUMI_CONTEXT_RETENTION_MS, 120_000);
   assert.deepEqual(s.settings.compaction, { reserveTokens: 1000 });

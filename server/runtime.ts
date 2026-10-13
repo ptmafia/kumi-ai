@@ -1,4 +1,5 @@
 import { type CompactionSettings, type Skill } from "./engine/agent-types.ts";
+import { signalRun } from "./engine/run-signal.ts";
 import { formatSkillDirectory, skillMetadata } from "./engine/skills-resources";
 import { mergeSkillLists } from "./engine/sandbox";
 import { builtinModel, builtinStreamSimple } from "./engine/catalog";
@@ -85,7 +86,8 @@ export function emit(ctx: Context, runId: string, type: string, data: any): void
     data: JSON.stringify(data),
     createdAt: now(),
   };
-  enqueueRunWrite(runId, type, () => repo(Events).insert(row));
+  // 落库后唤醒本进程里跟随这次运行的 SSE（engine/run-signal.ts），不等下一次轮询
+  enqueueRunWrite(runId, type, () => repo(Events).insert(row).then(() => signalRun(runId)));
 }
 /** 等某个 runId 当前已提交的事件全部落库。测试在 emit 之后立即读 events 表时用。 */
 export function eventsFlushed(runId: string): Promise<void> {

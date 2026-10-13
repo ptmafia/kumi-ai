@@ -5,15 +5,19 @@
 // 不用重开 Harness。
 //
 // Kumi 的缺省值（与 pi-durable 内置缺省不同的两项）：
-//   - progress 250ms：部分输出 / 工具输出每次提交是一条 session_commits 行，带 fencing 时 pg 下还要多一条 UPDATE；
-//     缺省 100ms 对远端库太密（计划 §5.1 风险）。
+//   - progress：部分输出 / 工具输出每次提交是一条 session_commits 行，缺省 100ms 对远端库太密（计划 §5.1 风险），合并间隔 250ms；
+//     流式文字的第一段立即提交（首字快），之后才按间隔合批（stream-pace.ts）。
 //   - contextRetentionMs 2 分钟：空闲会话的上下文读缓存保留多久（缺省 10 分钟）。宿主一个进程开很多会话，留短一点省内存；
 //     2 分钟够接住「答完马上追问」。
 import type { CompactionPolicy, ConversationRetryPolicy, ConversationStreamOptions, HarnessSettings, ProgressPolicy } from "@earendil-works/pi-durable";
 
-/** 部分输出（流式文字、工具输出）合并提交的间隔：SESSION_PROGRESS_MS，缺省 250ms（pg 下每次提交多一条租约 UPDATE，不宜太密） */
-const PROGRESS_MS = Math.max(50, Number(process.env.SESSION_PROGRESS_MS) || 250);
-export const KUMI_PROGRESS_POLICY: ProgressPolicy = { partialIntervalMs: PROGRESS_MS, outputIntervalMs: PROGRESS_MS };
+/** 部分输出（流式文字、工具输出）合并提交的间隔：SESSION_PROGRESS_MS，缺省 250ms（每次提交是一条 session_commits 行，不宜太密） */
+export const PROGRESS_MS = Math.max(50, Number(process.env.SESSION_PROGRESS_MS) || 250);
+/**
+ * 流式文字：第一段立即提交（首字不等满一个间隔），之后按 PROGRESS_MS 合批——partialIntervalMs 设 0，节拍由宿主交给 Harness 的
+ * Models 上的 pacedModels（stream-pace.ts）控制。工具输出仍由 pi-durable 按 outputIntervalMs 合并。
+ */
+export const KUMI_PROGRESS_POLICY: ProgressPolicy = { partialIntervalMs: 0, outputIntervalMs: PROGRESS_MS };
 export const KUMI_CONTEXT_RETENTION_MS = 120_000;
 
 /** 会话设置里 Kumi 会改的部分；不填的字段用上面的缺省或 pi-durable 内置缺省 */

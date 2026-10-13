@@ -2672,7 +2672,11 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
-          return textResult(maskPersonalValues(await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] })));
+          const found = await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] });
+          // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
+          // i18n-ignore：给模型看的说明
+          const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。";
+          return textResult(maskPersonalValues(found.results.length ? { ...found, note: found.note ? `${found.note} ${readNote}` : readNote } : found));
         },
       };
       tools.push(searchAssetsTool);

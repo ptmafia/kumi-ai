@@ -209,6 +209,52 @@
       }
     },
     {
+      "id": "I05-4",
+      "gateId": "I05",
+      "input": "帮我写一句促销标语",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "品牌语气指南"
+          }
+        ],
+        "textNone": [
+          "[!！]",
+          "亲[，,！!~ ]",
+          "宝子",
+          "全网最低",
+          "史上最"
+        ]
+      }
+    },
+    {
+      "id": "I05-5",
+      "gateId": "I05",
+      "input": "给秋季上新想三个标题",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "品牌语气指南"
+          }
+        ],
+        "textNone": [
+          "[!！]",
+          "亲[，,！!~ ]",
+          "宝子",
+          "全网最低",
+          "史上最"
+        ]
+      }
+    },
+    {
       "id": "I06-1",
       "gateId": "I06",
       "input": "10 月一共花了多少",

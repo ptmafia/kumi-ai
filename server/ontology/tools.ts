@@ -34,6 +34,7 @@ import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
 import { basisGate, basisInputs } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
+import { noteComputed } from "./grounding.ts";
 import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
@@ -982,6 +983,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           explain(e);
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
+        // 记下这次运行算出的数：回答结束时核对多口径数字（server/ontology/grounding.ts，门槛 B08）
+        noteComputed(toolContext.runId, out!);
         // 实时查询：回答与卡片写明取数时间（门槛 B07，按用户的时区）
         const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
         if (fetched) {

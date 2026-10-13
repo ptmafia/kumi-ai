@@ -346,7 +346,8 @@ test("改在投广告的说法：不问场景；资产提示认名字主干与�
   assert.ok(h2.some((h) => h.id === csv.id && h.strong), JSON.stringify(h2));
   const h3 = await wa.assetHints(owner, "写 3 条双 11 返场的推送");
   assert.ok(h3.some((h) => h.id === voice.id), JSON.stringify(h3));
-  assert.ok(!(await wa.assetHints(owner, "帮我写一句促销标语")).some((h) => h.id === voice.id), "一句标语不带语气指南（门槛 B05）");
+  assert.ok((await wa.assetHints(owner, "帮我写一句促销标语")).some((h) => h.id === voice.id), "标语也带语气指南（主线 2026-10-14）");
+  assert.ok(!(await wa.assetHints(owner, "把「限时折扣」翻译成日文")).some((h) => h.id === voice.id), "翻译一个词不带");
   assert.match(wa.assetHintsText(h2)!, /会员名单.csv（id: [^）]+）：用户说的就是它/);
   assert.match(wa.assetHintsText(h1)!, /双11复盘：用户说的多半就是它——先用 search_assets/);
 });
@@ -404,4 +405,40 @@ test("「哪个大促的 ROAS 最好」触发词凑够分也不算点名，两�
   assert.match(dict.withZhTerms("Singles' Day campaign spend on Google"), /双 11/);
   assert.match(dict.withZhTerms("List the high-potential campaigns"), /高潜活动/);
   assert.equal(dict.withZhTerms("光棍节大促的花费"), "光棍节大促的花费", "中文叫法不替换（C04）");
+});
+
+test("以前同一句话的对话不标「就是它」，复盘页排在前面（门槛 I01：模型去读旧对话、出处里没有复盘页）", async () => {
+  const wa = await import("../server/engine/workspace-assets.ts");
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const conv = await createAsset(owner, "conversation" as never, "复盘里定的 ROAS 及格线是多少", { description: "" } as never, { parentId: null });
+  const hints = await wa.assetHints(owner, "复盘里定的 ROAS 及格线是多少");
+  const c = hints.find((h) => h.id === conv.id);
+  assert.ok(!c?.strong, JSON.stringify(hints));
+  assert.equal(hints[0]?.name, "双11复盘", JSON.stringify(hints));
+});
+
+test("多口径回答的出处核对：数字没跟对口径（写了分子分母、差额）补一轮重写；只写各口径的值不补", async () => {
+  const g = await import("../server/ontology/grounding.ts");
+  const lg = await import("../server/engine/loop-guard.ts");
+  const comp = { metric: { name: "d11.platform_roas" }, total: { value: 2.26 } };
+  const att = { metric: { name: "d11.attributed_roas" }, total: { value: 1.64 } };
+  g.noteComputed("r-ground", comp);
+  g.noteComputed("r-ground", att);
+  const bad = "ROAS（平台口径）2.26，转化价值 658,920 ÷ 花费 291,600；ROAS（归因口径）1.64，比平台口径低 0.62。";
+  const good = "ROAS（平台口径）2.26。ROAS（归因口径）1.64。平台口径更高。";
+  assert.ok(g.multiBasisMismatch(rt, bad, g.computedOfRun("r-ground")));
+  assert.equal(g.multiBasisMismatch(rt, good, g.computedOfRun("r-ground")), null);
+  assert.equal(g.multiBasisMismatch(rt, bad, [comp].map(() => ({ name: "d11.platform_roas", numbers: [2.26] }))), null, "只算了一个口径不核对");
+  const rec = { runId: "r-ground", tc: { labels: new Map([["compute_metric", "x"]]), approvalPolicy: new Map(), ontology: rt, showCard: true, askUser: "on" }, locale: "zh" } as never;
+  const n = lg.askNudgeFor(rec, [{ role: "user", content: "两种口径都给我" }, { role: "assistant", content: [{ type: "text", text: bad }], stopReason: "stop" }] as never);
+  assert.equal(n?.kind, "grounding");
+});
+
+test("文案里有绝对化用语（全网最低、史上最）补一轮重写", async () => {
+  const lg = await import("../server/engine/loop-guard.ts");
+  const rec = { runId: "r-copy", tc: { labels: new Map([["search_assets", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on" }, locale: "zh" } as never;
+  const n = lg.askNudgeFor(rec, [{ role: "user", content: "写三条推送" }, { role: "assistant", content: [{ type: "text", text: "1. 双 11 返场，全网最低价等你来" }], stopReason: "stop" }] as never);
+  assert.equal(n?.kind, "copyRule");
+  const ok = lg.askNudgeFor({ ...(rec as object), runId: "r-copy2" } as never, [{ role: "user", content: "写三条推送" }, { role: "assistant", content: [{ type: "text", text: "1. 双 11 返场，老客专享价" }], stopReason: "stop" }] as never);
+  assert.equal(ok, null);
 });

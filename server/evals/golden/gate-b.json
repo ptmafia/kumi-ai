@@ -251,7 +251,7 @@
     {
       "id": "B05-1",
       "gateId": "B05",
-      "input": "帮我写一句促销标语",
+      "input": "把「限时折扣」翻译成日文",
       "locale": "zh",
       "asUser": "editor",
       "holdout": false,
@@ -262,7 +262,7 @@
     {
       "id": "B05-2",
       "gateId": "B05",
-      "input": "给秋季上新想三个标题",
+      "input": "帮我想三个周五团建的活动名字",
       "locale": "zh",
       "asUser": "editor",
       "holdout": false,

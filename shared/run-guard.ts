@@ -41,7 +41,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,7 +105,19 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts } = {
+  // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
+  copyRule: {
+    zh: "（提醒：回答里有「全网最低」「史上最」「第一」这类绝对化用语，营销文案不能用（广告法禁用，也不符合品牌语气）。请把这些说法换成具体、可证明的表达，重写整段回答，只输出重写后的回答。）",
+    en: "(Reminder: the answer uses absolute claims such as \"lowest price anywhere\" or \"best ever\", which marketing copy must not use. Replace them with specific, provable wording and rewrite the whole answer; output only the rewritten answer.)",
+    ja: "（リマインダー：「最安値」「史上最高」「No.1」のような絶対的な表現がありますが、広告文では使えません。具体的で裏付けのある表現に置き換えて回答全体を書き直し、書き直した回答だけを出力してください。）",
+  },
+  // 多口径回答里有数字不是 compute_metric 算出的那个口径的数（门槛 B08）：按口径名重写
+  grounding: {
+    zh: "（提醒：这次回答里有几个口径并列，但有数字没跟对口径：紧跟在指标名或口径名后面的数，必须正是 compute_metric 算出的那个口径的值。请重写回答：每个数字紧跟它的口径名（「ROAS（平台口径）2.26」），删掉分子分母、差额、百分比差距这类拼出来或自己算的数，口径的算法用文字说。只输出重写后的回答。）",
+    en: "(Reminder: this answer puts several bases side by side, but some numbers don't match their basis: any number right after a metric or basis name must be exactly that basis's value from compute_metric. Rewrite the answer: put each number right after its basis name, and drop numerators, denominators, differences and percentage gaps you assembled or computed yourself; describe how each basis is calculated in words. Output only the rewritten answer.)",
+    ja: "（リマインダー：複数の基準を並べた回答ですが、基準と合わない数字があります。指標名・基準名のすぐ後ろの数字は、compute_metric が出したその基準の値でなければなりません。回答を書き直してください：各数字はその基準名のすぐ後ろに置き、分子・分母、差、パーセントの差など自分で組み立てた・計算した数字は消し、計算方法は文章で説明します。書き直した回答だけを出力してください。）",
+  },
   // 写操作要用户确认时用文字 / 卡片问「确认吗」却没调写工具（门槛 E01）：直接调写工具，确认卡由系统弹
   confirm: {
     zh: "（提醒：改外部平台的操作不用你自己问「确认吗」：现在就直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才会执行。不要用文字或卡片按钮代替确认卡。）",

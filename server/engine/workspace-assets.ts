@@ -372,9 +372,9 @@ const asciiOnly = (s: string) => /^[\x00-\x7f]*$/.test(s);
 
 export type AssetHint = { id: string; kind: string; name: string; /** exact：名字或去掉扩展名的名字出现在话里，提示写明先读它；fuzzy：只对上名字末尾的词（「复盘里」），提示先 search_assets 核对 */ strong?: "exact" | "fuzzy" };
 
-/** 写对外文案（推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05）。标语、标题这类一句话的不算（门槛 B05） */
+/** 写对外文案（标语、标题、推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05；主线 2026-10-14 定：标语、标题也算） */
 // i18n-ignore：按用户的话认意图（三语）
-const COPY_INTENT = /推送|短信|邮件文案|营销邮件|\bpush (notification|message)s?\b|\bsms\b|\bemail copy\b|プッシュ|ショートメッセージ|メール文/i;
+const COPY_INTENT = /推送|短信|文案|标语|口号|标题|邮件文案|营销邮件|\bpush (notification|message)s?\b|\bsms\b|\b(email |ad )?copy\b|\bslogan|\bheadlines?\b|\btaglines?\b|プッシュ|ショートメッセージ|メール文|コピー|キャッチ|見出し/i;
 // i18n-ignore：按资产名认语气指南
 const VOICE_NAME = /语气|品牌调性|风格指南|写作规范|tone|voice|トーン|ボイス/i;
 /** 去掉文件扩展名（「会员名单.csv」→「会员名单」） */
@@ -440,7 +440,12 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
     for (const a of await vq.orderBy("a.updatedAt", "DESC").take(200).getMany()) if (VOICE_NAME.test(a.name) && !scored.some((x) => x.a.id === a.id)) scored.push({ a, s: 1.8 });
   }
   scored.sort((x, y) => y.s - x.s || Number(y.a.updatedAt) - Number(x.a.updatedAt));
-  const strong = new Map(scored.map((x) => [x.a.id, x.s >= 2 ? ("exact" as const) : x.s >= 1.6 ? ("fuzzy" as const) : undefined]));
+  // 只有页面、文件、数据表、消息这类「文档」标强提示：以前的对话标题就是当时的那句话，同一句话再问时会「完全对上」，
+  // 模型就去读旧对话而不是复盘页（门槛 I01）；本体不是拿来读的文档
+  const DOC_KINDS = new Set(["page", "file", "table", "message"]);
+  const strong = new Map(scored.map((x) => [x.a.id, !DOC_KINDS.has(x.a.kind) ? undefined : x.s >= 2 ? ("exact" as const) : x.s >= 1.6 ? ("fuzzy" as const) : undefined]));
+  // 标了强提示的文档排在最前，其余照分数
+  scored.sort((x, y) => Number(!!strong.get(y.a.id)) - Number(!!strong.get(x.a.id)) || y.s - x.s || Number(DOC_KINDS.has(y.a.kind)) - Number(DOC_KINDS.has(x.a.kind)));
   const top = await confirmVisible(user, scored.slice(0, HINT_MAX * 2).map((x) => x.a));
   return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name, ...(strong.get(a.id) ? { strong: strong.get(a.id) } : {}) }));
 }

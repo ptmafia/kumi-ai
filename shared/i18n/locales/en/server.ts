@@ -568,7 +568,6 @@ const dict: Record<string, string> = {
   "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统": "This conversation isn't setting up a data connection, or this agent can't connect new systems",
   "只有 Kumi 的会话能进搭建模式": "Only Kumi conversations can enter build mode",
   "搭建要编辑者及以上权限，请联系工作空间所有者": "Building requires editor access or higher. Ask the workspace owner.",
-  "这个工作空间还不能做应用：{missing}": "This workspace can't build apps yet: {missing}",
   "不支持的搭建类型": "Unsupported build type",
 };
 export default dict;

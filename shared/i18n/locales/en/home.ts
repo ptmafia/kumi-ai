@@ -110,5 +110,6 @@ const dict: Record<string, string> = {
   "build-chip::场景本体": "Scenario ontology",
   "添加附件、引用资产、使用技能，或让 Kumi 搭": "Add attachments, reference assets, use skills, or have Kumi build",
   "正在新建会话…": "Starting the conversation…",
+  "应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。": "Apps extend Kumi: tell Kumi what you need and it builds the app. Installed apps are pinned to your sidebar and use data, assets and agents as you.",
 };
 export default dict;

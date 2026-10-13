@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Bootstrap } from "../../../../shared/types";
@@ -57,8 +58,13 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
       setSaving(false);
     }
   };
+  // 有没保存的改动时离开（切页、切工作空间、关标签页）先问，与其他设置页同一个拦截
+  const base = view && draft ? draftOf(data.resources, view.settings, memoryNow) : null;
+  const dirty = !!(view && draft && base && draftChanged(draft, base));
+  const guard = useDiscardGuard({ active: dirty && !saving, onDiscard: () => base && setDraft(base) });
   return (
     <>
+      {guard.dialog}
       <SettingsHeader title={t("Kumi 助手")} description={t("工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。")} />
       {error && <LoadError what={t("Kumi 助手")} message={error} onRetry={() => void load()} />}
       {!view && !error && (
@@ -74,8 +80,9 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
           draft={draft}
           onChange={setDraft}
           saving={saving}
-          dirty={draftChanged(draft, draftOf(data.resources, view.settings, memoryNow))}
+          dirty={dirty}
           onSave={() => void save()}
+          onDiscard={() => base && setDraft(base)}
         />
       )}
     </>
@@ -157,6 +164,7 @@ export function AssistantSettingsForm({
   saving,
   dirty,
   onSave,
+  onDiscard,
 }: {
   data: Bootstrap;
   view: AssistantSettingsView;
@@ -165,6 +173,8 @@ export function AssistantSettingsForm({
   saving: boolean;
   dirty: boolean;
   onSave: () => void;
+  /** 放弃更改：回到上次保存的设置 */
+  onDiscard?: () => void;
 }) {
   const { catalog } = view;
   const owner = isOwner(data.workspace.role);
@@ -216,7 +226,14 @@ export function AssistantSettingsForm({
       <Section id="assistant-permissions" title={t("权限与执行")} description={t("Kumi 在每个人的会话里怎么执行：确认方式、能做什么、能交给哪些 Agent、最多跑多久。")}>
         <PermissionsSection data={data} view={view} draft={draft} onChange={onChange} />
       </Section>
-      <div className="flex justify-end">
+      {/* 吸底操作栏：页面再长，改完随时能保存；有改动时写明还没保存，可以放弃 */}
+      <div data-assistant-savebar className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
+        {dirty && <span className="mr-auto text-caption text-ink-2" aria-live="polite">{t("有未保存的更改")}</span>}
+        {dirty && onDiscard && (
+          <Button variant="ghost" onClick={onDiscard} disabled={saving}>
+            {t("放弃更改")}
+          </Button>
+        )}
         <Button onClick={onSave} disabled={!dirty || saving || over || !permissionsValid(draft.permissions)}>
           {saving && <Spinner className="size-3.5" />}
           {saving ? t("保存中…") : t("保存")}

@@ -559,7 +559,7 @@ try {
     await chip.getByRole("button", { name: `「${label}」を外す` }).waitFor();
     const box = ja.locator("[data-composer-root] textarea");
     const ph = await box.getAttribute("placeholder");
-    if (!ph?.includes("作りたいものを Kumi に伝えると")) throw new Error("日文占位说明不对：" + ph);
+    if (!ph?.includes("作りたいものを伝えてください")) throw new Error("日文占位说明不对：" + ph);
     const v = await box.inputValue();
     if (v !== "新しいアプリを作成したい") throw new Error("日文预填不对：" + v);
     // 移除标签：回到普通提问

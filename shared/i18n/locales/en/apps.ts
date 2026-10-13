@@ -73,7 +73,6 @@ const dict: Record<string, string> = {
   "还没有安装应用": "No apps installed yet",
   "在「推荐」里挑一个装上，它会固定到侧边栏。": "Pick one from \"Featured\" to install it. It'll be pinned to the sidebar.",
   "应用列表加载失败：{error}": "Couldn't load apps: {error}",
-  "应用是 Kumi 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。": "Apps extend Kumi. They're built by agents, pinned to your sidebar once installed, and use agents, data, and assets on your behalf.",
   "应用分类": "App categories",
   "作者 {name}": "By {name}",
   "未知": "Unknown",

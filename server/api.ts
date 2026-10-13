@@ -1470,8 +1470,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
         const owner = await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null);
         if (!isKumiConfig(owner?.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
-        const { startBuild } = await import("./engine/build-modes.ts");
-        return send(res, { build: await startBuild(ctx, s.id, b.kind, b.target ?? null) });
+        const { startBuild, syncRunBuild } = await import("./engine/build-modes.ts");
+        const build = await startBuild(ctx, s.id, b.kind, b.target ?? null, s.activeRun ?? undefined);
+        // 正在跑的运行：搭建工具与提示下一次请求就换上（与结束搭建同一做法）
+        if (s.activeRun) await syncRunBuild(s.activeRun, build);
+        return send(res, { build });
       }
       // 结束搭建（页头「结束搭建」，server/engine/build-modes.ts）：标记留着（会话列表照旧「搭建 · X」），下一条消息起回到日常问答
       if (method === "POST" && parts[2] === "build" && parts[3] === "end" && parts.length === 4) {

@@ -59,7 +59,7 @@ export async function createReadiness(ctx: Context): Promise<CreateReadiness> {
 /** 创建入口的返回：Kumi 做的带会话的搭建标记 build（{ kind: "app", active: true, target }）；专用 Agent 做的不带 */
 export type AppBuildStart = { sessionId: string; runId: string; agentId: string; continued: boolean; build?: SessionBuild };
 
-const READINESS_MESSAGE: Record<CreateMissing, string> = {
+export const READINESS_MESSAGE: Record<CreateMissing, string> = {
   viewer: msg("你是查看者，不能这样做；需要编辑权限请联系所有者。"),
   member: msg("你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。"),
   publish_unavailable: msg("还没有开通应用发布，请联系平台管理员"),

@@ -190,7 +190,7 @@ test("Transcript：variant 控制宽度与留白——page 居中限宽 720px，
 });
 
 test("Transcript：没有轮次也不在运行时显示空状态；运行中的最后一轮立刻有署名与状态行（没有第一个字也有）", () => {
-  assert.match(transcript(), /和落地页诊断助手开始会话/);
+  assert.match(transcript(), /和 落地页诊断助手 开始会话/);
   const think = { kind: "think", text: "正在思考…", key: "think", since: null, waiting: false };
   const live = transcript({ turns: [{ ...turnWith(), running: true }], running: true, liveRun: { activity: think, reasoningMs: 0 } });
   assert.match(live, /data-agent-byline="main" data-live=""[\s\S]*落地页诊断助手[\s\S]*run-shimmer[^>]*>正在思考…/);

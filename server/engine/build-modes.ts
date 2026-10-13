@@ -119,10 +119,11 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<v
   // 接入 MCP 与连接页同一条规则：只有工作空间所有者能建 MCP 连接
   if (kind === "mcp" && ctx.role !== "owner") fail(403, "只有工作空间所有者能接入 MCP 服务，请联系所有者来接入");
   if (kind === "app") {
-    const { createReadiness } = await import("./apps/creation.ts");
+    // 与「新建应用」同一份说明（还没开通应用发布 / 执行服务……），不露出内部键
+    const { createReadiness, READINESS_MESSAGE } = await import("./apps/creation.ts");
     const r = await createReadiness(ctx);
     const blocking = r.missing.filter((m) => m !== "viewer" && m !== "member");
-    if (blocking.length) fail(400, "这个工作空间还不能做应用：{missing}", { missing: blocking.join(", ") });
+    if (blocking.length) fail(400, READINESS_MESSAGE[blocking[0]], {}, { code: "app_not_ready", details: { missing: blocking } });
   }
 }
 

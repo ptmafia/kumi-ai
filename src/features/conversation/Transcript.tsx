@@ -620,7 +620,7 @@ export function Transcript(p: TranscriptProps) {
       {p.running && p.reconnecting && <ReconnectingLine />}
       {!turns.length && !p.running && (
         <div className="flex flex-col gap-4">
-          <EmptyState compact title={agent ? tr("和{name}开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
+          <EmptyState compact title={agent ? tr("和 {name} 开始会话", { name: agent.name }) : tr("开始会话")} description={agent?.data.description || undefined} />
           {p.onStarter && !!p.starters?.length && (
             <ul aria-label={tr("开场问题")} className="mx-auto my-0 grid w-full max-w-[640px] list-none grid-cols-2 gap-2 p-0">
               {p.starters.map((s) => (

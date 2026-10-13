@@ -191,3 +191,11 @@ test("POST /sessions/:id/build/start（输入框「+ → 让 Kumi 搭」）：�
   assert.equal((await app.request(`/sessions/${msid}/build/start`, "POST", { kind: "ontology" }, member)).status, 403);
   assert.equal((await app.request(`/sessions/${sid}/build/start`, "POST", { kind: "nope" })).status, 400);
 });
+
+test("做应用的前置条件没满足：报错是能看懂的说明（与「新建应用」同一份），不露出内部键", async () => {
+  const r = await app.request("/sessions", "POST", { build: { kind: "app" } });
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.body.code, "app_not_ready");
+  assert.doesNotMatch(r.body.error, /sandbox_missing|publish_unavailable|publish_disabled|missing/);
+  assert.match(r.body.error, /应用发布|执行服务/);
+});

@@ -1231,7 +1231,7 @@ try {
       const label = (await chip.innerText()).trim();
       if (label !== T("搭本体", "Build an ontology", "オントロジーを作る")) errors.push(`[${LANG} 术语] 搭建标签不对：${label}`);
       const ph = await page.locator("textarea[data-composer]").getAttribute("placeholder");
-      if (ph !== T("告诉 Kumi 你要分析什么，它会一步步问你", "Tell Kumi what you want to analyze — it will walk you through it", "分析したいことを Kumi に伝えると、順を追って質問します")) errors.push(`[${LANG} 术语] 选了搭本体时占位不对：${ph}`);
+      if (ph !== T("告诉 Kumi 你要分析什么，它会一步步问你", "Tell Kumi what you want to analyze — it will walk you through it", "分析したいことを伝えてください")) errors.push(`[${LANG} 术语] 选了搭本体时占位不对：${ph}`);
       await allViewports("TERM2-新建场景本体-首页搭建标签");
       await chip.locator("button").click();
       await page.goto(base + "/#/ontology");

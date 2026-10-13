@@ -99,11 +99,12 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
   };
   const shown = list ? appsForTab(list, tab) : [];
   const showBuilds = tab === "mine" && builds.length > 0;
+  const emptyMine = tab === "mine" && !!list && shown.length === 0 && !showBuilds;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("探索应用")}
-        description={t("应用是 Kumi 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
+        description={t("应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。")}
         actions={
           editable ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -111,10 +112,13 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
                 <LayoutTemplate />
                 {t("从模板或资产创建")}
               </Button>
-              <Button onClick={() => void newApp()} data-apps-new>
-                <Plus />
-                {t("entry::新建应用")}
-              </Button>
+              {/* 「我的」还空着时空状态里已经有「新建应用」主按钮：页头不再放第二个黑色主按钮 */}
+              {!emptyMine && (
+                <Button onClick={() => void newApp()} data-apps-new>
+                  <Plus />
+                  {t("entry::新建应用")}
+                </Button>
+              )}
             </div>
           ) : undefined
         }
@@ -167,7 +171,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
             action={
               tab === "mine" && editable ? (
                 <div className="flex max-w-xl flex-col items-center gap-3">
-                  <Button onClick={() => void newApp()}>
+                  <Button onClick={() => void newApp()} data-apps-new>
                     <Plus />
                     {t("entry::新建应用")}
                   </Button>

@@ -81,3 +81,11 @@ test("提示按出现时间到点就收（M1-14）：换位置会让 sonner 重�
   overdueToasts([{ id: "b" }], seen, 1e9, false);
   assert.ok(!seen.has("a"), "不在了的忘掉");
 });
+
+test("窄屏没有对话框时避开输入框：提示放在输入框上面，不盖住「+」和发送", () => {
+  const vw = 420, vh = 860;
+  const composer = { left: 16, top: 720, right: 404, bottom: 840 };
+  const p = placeToasts({ vw, vh, height: 56, layers: [composer], controls: [composer] });
+  const box = toastBox(p, { vw, vh, height: 56 });
+  assert.ok(box.bottom <= composer.top, JSON.stringify({ box, composer }));
+});

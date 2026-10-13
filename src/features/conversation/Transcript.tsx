@@ -16,6 +16,7 @@ import { connectionNeeds, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
 import { stepCards, type StepCardEnv } from "../cards/registry";
+import { OntologyPublishedCard } from "../ontology/PublishInChat";
 import { InlineAppView } from "../ui-host/InlineAppView";
 import { appUiOf } from "../ui-host/inline";
 import { CardView } from "../cards/CardView";
@@ -111,6 +112,10 @@ export type TranscriptData = {
   onRetryConnected?: (integrationName: string) => void;
   /** 发布应用失败卡片的「重试」（K-37）：让 Agent 检查原因、修正后重新发布 */
   onRetryPublish?: () => void;
+  /** 把一句话作为下一条消息发出（「已发布，现在就可以问」卡上的建议问题）；undefined：现在不能发 */
+  onAsk?: (text: string) => void;
+  /** 建议问题现在不能点的原因（正在运行时「这一轮做完后就能点」） */
+  askBlocked?: string;
   /** 事件连接正在自动重连（F1）：显示一行安静的"重新连接中…" */
   reconnecting?: boolean;
   /** 已归档的会话不能发起运行，也就不显示分支操作（评审 I1） */
@@ -187,6 +192,8 @@ export function rawTextOf(i: TurnItem): string {
       return i.step.result ?? i.step.name;
     case "review_result":
       return i.result.card;
+    case "ontology_published":
+      return [i.data.name, ...i.data.questions].join("\n");
   }
 }
 
@@ -221,6 +228,7 @@ type TurnCallbacks = {
   continueRun: () => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
+  ask: (text: string) => void;
   undoRule?: (ruleId: string, runId: string, objectId: string) => Promise<void>;
   saveMessage?: (entryId: string, name?: string) => void;
   evalRun?: (runId: string, answer: string, mode: "evaluate" | "addToSet") => void;
@@ -264,6 +272,9 @@ type TurnViewProps = {
   canDownloadFile: boolean;
   canContinue: boolean;
   canRetryConnected: boolean;
+  /** 能把建议问题作为下一条消息发出；不能时的原因 */
+  canAsk: boolean;
+  askBlocked?: string;
   savedMessages?: ReadonlyMap<string, string>;
   /** 最后一轮正在进行的运行的当前阶段（其余轮次不给，保持 memo） */
   activity?: RunActivity | null;
@@ -327,6 +338,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
     downloadAsset: cb.downloadAsset,
     retryConnected: cb.retryConnected,
     retryPublish: cb.retryPublish,
+    ...(v.canAsk ? { ask: cb.ask } : {}),
+    ...(v.askBlocked ? { askBlocked: v.askBlocked } : {}),
   };
   // 步骤组在这一轮结束、或者后面已经有内容（开始出文字、卡片）时收起
   const settledAt = (id: string) => !t.running || t.items.findIndex((x) => x.id === id) < t.items.length - 1;
@@ -386,7 +399,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
         return (
           <div key={i.id} {...(i.step ? { "data-step-id": i.step.id } : {})}>
-            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} />
+            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} answerer={q.source ? undefined : (v.bylineName ?? v.agent?.name)} />
           </div>
         );
       }
@@ -441,6 +454,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         return <ReviewResultCard key={i.id} result={i.result} />;
       case "subagent_report":
         return <SubagentReportItem key={i.id} agent={i.agent} status={i.status} text={i.text} />;
+      case "ontology_published":
+        return <OntologyPublishedCard key={i.id} data={i.data} onAsk={v.canAsk ? cb.ask : undefined} askBlocked={v.askBlocked} />;
       case "rule_note":
         return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":
@@ -537,6 +552,7 @@ export function Transcript(p: TranscriptProps) {
       continueRun: () => latest.current.onContinue?.(),
       retryConnected: (name) => latest.current.onRetryConnected?.(name),
       retryPublish: () => latest.current.onRetryPublish?.(),
+      ask: (text) => latest.current.onAsk?.(text),
       undoRule: p.onUndoRule ? (ruleId, runId, oid) => latest.current.onUndoRule?.(ruleId, runId, oid) ?? Promise.resolve() : undefined,
       saveMessage: p.onSaveMessage ? (id, name) => latest.current.onSaveMessage?.(id, name) : undefined,
       evalRun: p.onEvalRun ? (runId, answer, mode) => latest.current.onEvalRun?.(runId, answer, mode) : undefined,
@@ -601,6 +617,8 @@ export function Transcript(p: TranscriptProps) {
           canDownloadFile={!!p.onDownloadFile}
           canContinue={!!p.onContinue}
           canRetryConnected={!!p.onRetryConnected}
+          canAsk={!!p.onAsk}
+          askBlocked={p.askBlocked}
           savedMessages={p.savedMessages}
           reviews={p.reviews}
           cb={cb}

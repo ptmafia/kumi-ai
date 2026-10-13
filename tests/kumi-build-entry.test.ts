@@ -2,7 +2,7 @@
 // 回首页、输入框预填意图、记下「搭建意图」；第一条消息发出时 POST /sessions 带 build。没发消息就离开不建会话。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BUILD_INTENT_TTL_MS, buildIntentKey, buildIntentNote, buildPrefill, kumiLanding, parseBuildIntent, sessionBuildBody } from "../src/features/home/kumiBuild.ts";
+import { buildIntentNote, buildPrefill, kumiLanding, postBuildIntent, takeBuildIntent, sessionBuildBody } from "../src/features/home/kumiBuild.ts";
 
 const NOW = 1_760_000_000_000;
 
@@ -11,7 +11,6 @@ test("kumiLanding：回首页（不点名 Agent），预填放进首页草稿；
   assert.deepEqual(l.route, { name: "home" });
   assert.deepEqual(l.draft, { key: "kumi-draft:ws_1:home", text: "帮我新建一个本体" });
   assert.deepEqual(l.intent, { kind: "ontology", at: NOW, prefill: "帮我新建一个本体" });
-  assert.equal(buildIntentKey("ws_1"), "kumi-build-intent:ws_1");
 });
 
 test("kumiLanding：没给预填时用这种搭建的默认预填；场景本体带 layer", () => {
@@ -36,14 +35,17 @@ test("target 里的空字段不带上", () => {
   assert.deepEqual(l.intent?.target, { id: "core", layer: "core" });
 });
 
-test("parseBuildIntent：认得的才用；过期（24 小时）、坏数据都当没有", () => {
-  const raw = JSON.stringify({ kind: "app", at: NOW });
-  assert.deepEqual(parseBuildIntent(raw, NOW + 1000), { kind: "app", at: NOW });
-  assert.equal(parseBuildIntent(raw, NOW + BUILD_INTENT_TTL_MS + 1), null);
-  assert.equal(parseBuildIntent(JSON.stringify({ kind: "rocket", at: NOW }), NOW), null);
-  assert.equal(parseBuildIntent("{oops", NOW), null);
-  assert.equal(parseBuildIntent(null, NOW), null);
-  assert.deepEqual(parseBuildIntent(JSON.stringify({ kind: "ontology", target: { layer: "scenario", id: 3 }, at: NOW }), NOW), { kind: "ontology", target: { layer: "scenario" }, at: NOW });
+test("搭建意图不跨页面持久化：只交给下一次打开的首页一次，取走就没了（走查 walk-final3：点了入口没发就离开，之后无关的提问也进了搭建）", () => {
+  assert.equal(takeBuildIntent("w"), null);
+  postBuildIntent("w", { kind: "app", at: NOW, prefill: "帮我新建一个应用" });
+  postBuildIntent("w2", { kind: "ontology", at: NOW });
+  assert.deepEqual(takeBuildIntent("w"), { kind: "app", at: NOW, prefill: "帮我新建一个应用" });
+  assert.equal(takeBuildIntent("w"), null, "只生效一次");
+  assert.equal(takeBuildIntent("w2")?.kind, "ontology", "按工作空间分开");
+  postBuildIntent("w", { kind: "app", at: NOW });
+  postBuildIntent("w", null);
+  assert.equal(takeBuildIntent("w"), null, "只是提问（askKumi）时清掉没用掉的意图");
+  assert.equal(globalThis.localStorage?.getItem?.("kumi-build-intent:w") ?? null, null, "不写本地存储");
 });
 
 test("sessionBuildBody：有意图时 POST /sessions 带 build（不带 at）；没有时什么都不带", () => {

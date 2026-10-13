@@ -7,18 +7,30 @@
 import type { Route } from "@/app/routes";
 import { draftKey } from "@/features/conversation/drafts";
 import { t } from "@/lib/i18n";
-import { SESSION_BUILD_KINDS } from "../../../shared/assistant.ts";
 import type { SessionBuild, SessionBuildKind } from "../../../shared/types";
 
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 /** 要搭什么（入口按钮给的） */
 export type BuildRequest = { kind: SessionBuildKind; target?: BuildTarget };
-/** 首页记下的搭建意图：at = 记下的时间（过期不用）；prefill = 入口按钮放进输入框的那句（取消标签时没改过就一起清掉） */
+/** 首页记下的搭建意图：at = 记下的时间；prefill = 入口按钮放进输入框的那句（取消标签时没改过就一起清掉） */
 export type BuildIntent = BuildRequest & { at: number; prefill?: string };
 
-/** 搭建意图放多久：超过就当没有（草稿还在，只是不再自动进搭建模式） */
-export const BUILD_INTENT_TTL_MS = 24 * 60 * 60 * 1000;
-export const buildIntentKey = (ws: string) => `kumi-build-intent:${ws}`;
+/**
+ * 入口按钮交给首页的搭建意图：只在内存里，交给下一次打开的首页一次，取走就清掉——不跨页面持久化
+ * （走查 walk-final3：意图在本地存了 24 小时，点了入口没发送就离开，之后无关的提问也进了搭建模式）。
+ */
+const handoff = new Map<string, BuildIntent>();
+/** 记下（null = 清掉没用掉的） */
+export function postBuildIntent(ws: string, intent: BuildIntent | null): void {
+  if (intent) handoff.set(ws, intent);
+  else handoff.delete(ws);
+}
+/** 取走（只生效一次） */
+export function takeBuildIntent(ws: string): BuildIntent | null {
+  const v = handoff.get(ws) ?? null;
+  handoff.delete(ws);
+  return v;
+}
 /** 首页已经开着时，通知它重新读草稿与搭建意图 */
 export const KUMI_LANDING_EVENT = "kumi:home-landing";
 
@@ -93,23 +105,6 @@ export function kumiLanding(ws: string, text: string, build: BuildRequest | null
     draft: v ? { key: draftKey(ws, "home"), text: v } : null,
     intent: build ? { kind: build.kind, ...(target ? { target } : {}), at: now, ...(v ? { prefill: v } : {}) } : null,
   };
-}
-
-/** 读存储里的搭建意图：认得的类型、没过期才用 */
-export function parseBuildIntent(raw: string | null, now = Date.now()): BuildIntent | null {
-  if (!raw) return null;
-  let v: unknown;
-  try {
-    v = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (!v || typeof v !== "object") return null;
-  const r = v as Record<string, unknown>;
-  if (!SESSION_BUILD_KINDS.includes(r.kind as SessionBuildKind) || typeof r.at !== "number" || now - r.at > BUILD_INTENT_TTL_MS) return null;
-  const target = cleanTarget(r.target);
-  const prefill = typeof r.prefill === "string" && r.prefill.trim() ? r.prefill : undefined;
-  return { kind: r.kind as SessionBuildKind, ...(target ? { target } : {}), at: r.at, ...(prefill ? { prefill } : {}) };
 }
 
 /** 取消搭建标签后输入框里留什么：还是入口放进来的那句（没改过）就清掉，改过就原样留下 */

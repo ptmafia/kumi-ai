@@ -112,7 +112,7 @@ type Props = {
     value: string | null;
     onChange: (id: string | null) => void;
     /** 标签上显示的（入口按钮带来的对象名，例如「接数据 · Shopify」「搭本体 · 场景本体」）与悬停说明；不给就用选项名 */
-    chip?: { label: string; title?: string };
+    chip?: { label: string; title?: string; /** 入口带来的搭建对象（写进 data- 属性，走查与测试读它；意图不再存本地存储） */ target?: { id?: string; name?: string; layer?: string } };
   };
 };
 /** 「让 Kumi 搭」每种搭建的图标：与侧栏、首页「试试」、连接与能力里同一个对象的图标一致（本体 / 接入数据 / 应用 / 技能 / MCP） */
@@ -470,6 +470,9 @@ export function Composer(p: Props) {
             <span
               data-composer-chip="build"
               data-build-capability={buildChosen.id}
+              data-build-target-id={p.build?.chip?.target?.id}
+              data-build-target-name={p.build?.chip?.target?.name}
+              data-build-target-layer={p.build?.chip?.target?.layer}
               title={p.build?.chip?.title ?? t("这条消息发出后，Kumi 进入「{name}」一步步带你做", { name: buildChosen.label })}
               className={cn(CHIP, "border-border-strong bg-surface-2 text-ink")}
             >

@@ -565,13 +565,10 @@ try {
     const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
     await chip.waitFor({ timeout: 10000 });
     for (let i = 0; i < 30 && !(await box.inputValue()); i++) await page.waitForTimeout(200);
-    const stored = await page.evaluate(() => {
-      const ws = localStorage.getItem("kumi-workspace") || "";
-      try {
-        return JSON.parse(localStorage.getItem(`kumi-build-intent:${ws}`) || "null");
-      } catch {
-        return null;
-      }
+    // 搭建意图不再存本地存储（只交给首页一次）：读输入框标签上的搭建种类与对象
+    const stored = await chip.evaluate((el) => {
+      const target = Object.fromEntries([["id", el.dataset.buildTargetId], ["name", el.dataset.buildTargetName], ["layer", el.dataset.buildTargetLayer]].filter(([, v]) => v));
+      return { kind: el.dataset.buildCapability, ...(Object.keys(target).length ? { target } : {}) };
     });
     return {
       url: page.url(),
@@ -587,8 +584,10 @@ try {
     await page.locator('[data-composer-chip="build"] button').first().click();
     await page.locator('[data-composer-chip="build"]').waitFor({ state: "detached", timeout: 5000 });
     await page.locator("textarea[data-composer]").fill("");
-    const left = await page.evaluate(() => localStorage.getItem(`kumi-build-intent:${localStorage.getItem("kumi-workspace") || ""}`));
-    if (left) errors.push(`[${LANG}] 取消搭建标签后搭建意图还在：${left}`);
+    // 搭建意图不跨页面持久化：取消后刷新首页也不该再有标签
+    await page.reload();
+    await page.locator("textarea[data-composer]").waitFor({ timeout: 15000 });
+    if (await page.locator('[data-composer-chip="build"]').count()) errors.push(`[${LANG}] 取消搭建标签后刷新首页，搭建标签又回来了`);
   };
   const useWorkspace = async (id) => {
     await page.evaluate((w) => localStorage.setItem("kumi-workspace", w), id);

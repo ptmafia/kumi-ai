@@ -209,5 +209,15 @@ const dict: Record<string, string> = {
   "这个 MCP 服务没有这些工具：{names}": "This MCP server doesn't have these tools: {names}",
   "一个 MCP 服务最多启用 {n} 个工具": "You can turn on up to {n} tools per MCP server",
   "这个对话不在创建技能的搭建里": "This conversation isn't creating a skill",
+  "已跳过，{name} 按自己的判断继续": "Skipped. {name} continued with its own judgment",
+  "没人回答，{name} 按自己的判断继续": "No one answered. {name} continued with its own judgment",
+  "跳过，让 {name} 自己判断": "Skip and let {name} decide",
+  "已发布，现在就可以问": "Published. You can ask now",
+  "数据来自 {sources}": "Data from {sources}",
+  "试着问": "Try asking",
+  "直接在下面输入你想问的，Kumi 按这套本体回答。": "Type your question below. Kumi answers with this ontology.",
+  "查看本体": "View ontology",
+  "之后在任何会话里问，Kumi 都按这套本体回答。": "From now on, Kumi answers with this ontology in any conversation.",
+  "正在做变更前后的对比（约 {n} 分钟）：点「发布」后做完就发": "Comparing before and after the changes (about {n} min). Click Publish and it publishes when that's done",
 };
 export default dict;

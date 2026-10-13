@@ -27,6 +27,7 @@ import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
 import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../shared/subagent-report";
+import { isOntologyPublishedData, ONTOLOGY_PUBLISHED_TYPE } from "../../../shared/ontology/build/published";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 
@@ -266,6 +267,8 @@ export function buildTurns(input: BuildInput): Turn[] {
         const status = d.status === "failed" || d.status === "cancelled" ? d.status : "completed";
         current().items.push({ type: "subagent_report", id: m.id, agent: String(d.agent ?? ""), status, text: String(d.text ?? "") });
       }
+      // 从本体页发布后写进搭建会话的「已发布，现在就可以问」卡（server/ontology/build/published.ts）
+      if (m.data?.customType === ONTOLOGY_PUBLISHED_TYPE && isOntologyPublishedData(m.data?.details)) current().items.push({ type: "ontology_published", id: m.id, data: m.data.details });
       if (m.data?.customType === RULE_NOTE_TYPE) {
         const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
         const text = (m.content || textOf(m)).trim();

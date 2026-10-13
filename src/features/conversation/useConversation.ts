@@ -192,7 +192,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     sessionId,
     onReviewUpdated: () => reloadReviews(),
     // 搭建模式变了（start_build / end_build / 步数 / 发布收尾，build_mode 事件）：就地更新页头
-    onBuild: (build) => setDetail((d) => (d ? { ...d, session: { ...d.session, build } } : d)),
+    // 会话名跟着搭建对象的名字走（服务端 build-modes nameBuildSession 同一条规则：用户自己改过名就不动）
+    onBuild: (build) => setDetail((d) => (d ? { ...d, session: { ...d.session, build, ...(build?.target?.name && !build.keepName ? { name: build.target.name } : {}) } } : d)),
     onFinished: () => {
       loadScope();
       void stream
@@ -639,6 +640,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onContinue: continueRun,
     onRetryConnected: retryConnected,
     onRetryPublish: retryConnected ? () => void doSend(t("刚才发布应用没有成功，请检查原因、修正后重新发布。")) : undefined,
+    // 「已发布，现在就可以问」卡上的建议问题：点了直接作为下一条消息发出（效果图 05）；正在运行时等这一轮做完
+    onAsk: retryConnected ? (text: string) => void doSend(text) : undefined,
+    askBlocked: canEdit && !session?.archived && (live.running || sending) ? t("这一轮做完后就能点") : undefined,
     imageSrc,
     fileSrc,
     onDownloadFile: downloadFile,
@@ -770,6 +774,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
     placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
         ? t("给 {name} 发消息", { name: responderAgent.name })
+        : kumiSession
+          // Kumi 会话一律「给 Kumi 发消息…」（走查 walk-final3；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）
+          ? t("给 Kumi 发消息…")
         : buildChoice
           ? buildIntentHint({ kind: buildChoice })
         : agent && mentionable.length

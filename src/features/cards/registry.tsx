@@ -14,6 +14,8 @@ import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { IntegrationCard, NeedsConnectionCard } from "../conversation/IntegrationCard";
 import { PublishFailedCard } from "../conversation/Notices";
 import { McpAuthorizeCard, parseMcpAccessNeed } from "./McpAuthorizeCard";
+import { OntologyPublishedCard } from "../ontology/PublishInChat";
+import { isOntologyPublishedData } from "../../../shared/ontology/build/published";
 import { firstSentence } from "../conversation/stepSummary";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import { go } from "@/app/useRoute";
@@ -40,6 +42,10 @@ export type StepCardEnv = {
   downloadAsset: (assetId: string, name: string) => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
+  /** 把一句话作为下一条消息发出（「已发布，现在就可以问」的建议问题）；undefined：现在不能发（查看者、正在运行、已归档） */
+  ask?: (text: string) => void;
+  /** 不能发时写在问题下面的原因 */
+  askBlocked?: string;
 };
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
@@ -111,6 +117,9 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
         onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url, ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}) })}
       />
     ) : null,
+  // 在会话里发布本体（效果图 05）：「已发布，现在就可以问」+ 3 个能直接点的建议问题
+  publish_ontology: (s, env) =>
+    s.status === "done" && isOntologyPublishedData(s.details) ? <OntologyPublishedCard key={`${s.id}-published`} data={s.details} onAsk={env.ask} askBlocked={env.askBlocked} /> : null,
   save_integration: integrationCard,
   test_integration: integrationCard,
   // Kumi 的「接入 MCP」：要授权 / 要密钥时挂授权卡

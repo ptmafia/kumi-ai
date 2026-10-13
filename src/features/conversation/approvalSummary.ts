@@ -267,6 +267,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     ].filter(Boolean);
     return { title: t("保存「{name}」的基准问题", { name: p.ontologyName }), facts, code: [], ...(p.removed.length ? { warnings: [t("会删掉 {n} 道已有的基准问题", { n: p.removed.length })] } : {}) };
   },
+  // 在会话里发布本体（server/ontology/checks.ts publish_ontology，效果图 05）：正文是发布检查（OntologyPublishPreview），主按钮「发布」
+  publish_ontology: (_a, _resources, preview) => {
+    const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number }) : null;
+    const name = str(p?.name);
+    return { title: name ? t("发布「{name}」v{v}", { name, v: p?.v ?? 1 }) : t("发布本体"), facts: [], code: [], confirm: t("发布") };
+  },
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });
     // 服务端的预览（server/engine/apps/publish-preview.ts）说清这次是新建还是更新哪个已有应用
@@ -324,6 +330,9 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
       : { title: t("把这些变更写进{core}的草稿（由公共本体的管理者评审和发布）", { core }), facts: [], code: [] };
   }
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
+  // 你能发布这个本体：确认就是评审（单一主助手 §3.3「同一张卡，不叠加」），必须评审的条目确认后记为评审通过
+  if (d && (d as OntologyChangesData).confirmApproves)
+    return { title: name ? t("把这些变更写进本体「{name}」的草稿；你能发布它，确认即评审通过", { name }) : t("保存本体变更；确认即评审通过"), facts: [], code: [], confirm: t("保存并通过"), confirmEdited: t("按修改保存并通过") };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }
 

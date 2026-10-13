@@ -38,7 +38,20 @@ export function answerText(form: FormSchema, values: FormValues, pending: string
  * 提问卡（spec §3.3.2）：Agent 用表单问你。等回答时显示表单与「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住
  * （卡片比视口高时仍可点）；查看者只读。回答后收起成一行「你的回答：……」。
  */
-export function QuestionCard({ question, result, canAnswer, onAnswer }: { question: Question; result?: QuestionResult; canAnswer: boolean; onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome> }) {
+export function QuestionCard({
+  question,
+  result,
+  canAnswer,
+  onAnswer,
+  answerer,
+}: {
+  question: Question;
+  result?: QuestionResult;
+  canAnswer: boolean;
+  onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome>;
+  /** 这一轮由谁回答（Kumi，或 @ 的 Agent 的名字）：「跳过，让 Kumi 自己判断」按它写；不给时写 Agent */
+  answerer?: string;
+}) {
   const [values, setValues] = useState<FormValues>(() => defaultsOf(question.form));
   const [pendingKeys, setPendingKeys] = useState<string[]>([]);
   const acceptRecommended = question.form["x-kumi-accept-recommended"] === true;
@@ -60,9 +73,13 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
             {result?.status === "answered"
               ? t("你的回答：{answer}", { answer: summary })
               : result?.status === "skipped"
-                ? t("已跳过，Agent 按自己的判断继续")
+                ? answerer
+                  ? t("已跳过，{name} 按自己的判断继续", { name: answerer })
+                  : t("已跳过，Agent 按自己的判断继续")
                 : result?.status === "expired"
-                  ? t("没人回答，Agent 按自己的判断继续")
+                  ? answerer
+                    ? t("没人回答，{name} 按自己的判断继续", { name: answerer })
+                    : t("没人回答，Agent 按自己的判断继续")
                   : result?.status === "unavailable"
                     ? t("这次运行没有人能回答，Agent 按假设继续")
                     : t("等待中…")}
@@ -142,7 +159,7 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
             {question.allowSkip && (
               <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void submit(true)}>
                 {busy === "skip" && <Spinner aria-hidden />}
-                {t("跳过，让 Agent 自己判断")}
+                {answerer ? t("跳过，让 {name} 自己判断", { name: answerer }) : t("跳过，让 Agent 自己判断")}
               </Button>
             )}
             {acceptRecommended && (

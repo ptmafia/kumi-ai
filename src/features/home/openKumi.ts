@@ -8,17 +8,16 @@
 import { workspaceId } from "@/api";
 import { go } from "@/app/useRoute";
 import { saveDraft } from "@/features/conversation/drafts";
-import { readStorage, removeStorage, writeStorage } from "@/lib/storage";
 import type { SessionBuildKind } from "../../../shared/types";
-import { buildIntentKey, kumiLanding, KUMI_LANDING_EVENT, parseBuildIntent, type BuildIntent, type BuildRequest, type BuildTarget } from "./kumiBuild";
+import { kumiLanding, KUMI_LANDING_EVENT, postBuildIntent, type BuildRequest, type BuildTarget } from "./kumiBuild";
 
 function land(text: string, build: BuildRequest | null): void {
   const l = kumiLanding(workspaceId, text, build);
   // 只是回首页（没文字也不搭建）：草稿和搭建意图都不动
   if (!l.draft && !l.intent) return go(l.route);
   if (l.draft) saveDraft(l.draft.key, l.draft.text);
-  if (l.intent) writeStorage(buildIntentKey(workspaceId), JSON.stringify(l.intent));
-  else removeStorage(buildIntentKey(workspaceId));
+  // 搭建意图只交给下一次打开的首页一次（内存里，不跨页面持久化）
+  postBuildIntent(workspaceId, l.intent);
   // 首页已经开着（新用户卡的按钮）：请它重新读草稿与意图
   window.dispatchEvent(new Event(KUMI_LANDING_EVENT));
   go(l.route);
@@ -34,5 +33,3 @@ export function askKumi(text: string): void {
   land(text, null);
 }
 
-export const readBuildIntent = (ws: string): BuildIntent | null => parseBuildIntent(readStorage(buildIntentKey(ws)));
-export const clearBuildIntent = (ws: string) => removeStorage(buildIntentKey(ws));

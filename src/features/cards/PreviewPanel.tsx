@@ -10,6 +10,7 @@ import type { BodyProps } from "./bodies/props";
 import { formatDateText, formatNumber } from "./format";
 import { warningText } from "./warnings";
 import { Input } from "@/components/ui/input";
+import { OntologyPublishPreview, type OntologyPublishPreviewData } from "@/features/ontology/PublishInChat";
 import { Textarea } from "@/components/ui/textarea";
 import { joinList, locale, t } from "@/lib/i18n";
 import { interpolate } from "../../../shared/i18n/index.ts";
@@ -56,6 +57,8 @@ export function PreviewPanel(p: { preview: PreviewView; args: Record<string, unk
   // 自动规则（create_rule / update_rule / pause_rule，P1 N7）：一句话、试跑、现在符合的；修改时阈值、检查时间、收件人、请 Agent 分析可改
   if (p.preview.component === "ontology_rule") return <OntologyRuleView data={p.preview.data as unknown as RulePreviewData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
   if (p.preview.component === "ontology_changes") return <OntologyChangesView data={p.preview.data as unknown as OntologyChangesData} args={p.args} editing={p.editing} onArgs={p.onArgs} />;
+  // 在会话里发布本体（publish_ontology，效果图 05）：和本体页的发布对话框同一套检查（现取）
+  if (p.preview.component === "ontology_publish") return <OntologyPublishPreview data={p.preview.data as unknown as OntologyPublishPreviewData} />;
   return <ChannelPreview {...p} preview={p.preview as PreviewView & { component: PreviewComponent }} />;
 }
 

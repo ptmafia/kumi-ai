@@ -123,7 +123,9 @@ export type TurnItem =
   /** 自动规则写进 automation 会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象各有「撤回」 */
   /** 后台子 Agent 做完后写回会话的结果（call_agent background，shared/subagent-report.ts） */
   | { type: "subagent_report"; id: string; agent: string; status: "completed" | "failed" | "cancelled"; text: string }
-  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
+  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] }
+  /** 从本体页发布后写进搭建会话的「已发布，现在就可以问」卡（shared/ontology/build/published.ts，效果图 05） */
+  | { type: "ontology_published"; id: string; data: import("../../../shared/ontology/build/published").OntologyPublishedData };
 
 export type ErrorKind = "send" | "run" | "stream";
 

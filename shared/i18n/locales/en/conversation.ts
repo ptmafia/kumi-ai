@@ -550,5 +550,13 @@ const dict: Record<string, string> = {
   "结束中…": "Finishing…",
   "退出搭建，回到日常问答；之后在输入框「+」里还能再选": "Leave building and go back to answering questions. You can pick it again from + in the message box.",
   "给 {name} 发消息，@ 引用资产，/ 使用技能或模板": "Message {name}. @ to reference assets, / to use a skill or template",
+  "发布「{name}」v{v}": "Publish \"{name}\" v{v}",
+  "发布本体": "Publish ontology",
+  "把这些变更写进本体「{name}」的草稿；你能发布它，确认即评审通过": "Write these changes into the draft of \"{name}\". You can publish it, so confirming counts as the review",
+  "保存本体变更；确认即评审通过": "Save ontology changes. Confirming counts as the review",
+  "保存并通过": "Save and approve",
+  "按修改保存并通过": "Save edits and approve",
+  "这一轮做完后就能点": "Available when this turn finishes",
+  "给 Kumi 发消息…": "Message Kumi…",
 };
 export default dict;

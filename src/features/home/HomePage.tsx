@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
@@ -20,14 +20,14 @@ import { enableRouteFor } from "@/features/conversation/enableBuiltin";
 import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } from "@/features/conversation/mentionAgents";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import type { ApprovalMode } from "../../../shared/approval-mode";
-import { draftKey, loadDraft, usePersistentDraft } from "@/features/conversation/drafts";
+import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
-import { buildChip, buildIntentHint, buildIntentKey, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, type BuildIntent } from "./kumiBuild";
+import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
-import { clearBuildIntent, openKumiBuild, readBuildIntent } from "./openKumi";
+import { openKumiBuild } from "./openKumi";
 import { OnboardingCard, Suggestions } from "./Suggestions";
 import { KumiMark } from "@/components/brand/KumiLogo";
 
@@ -71,8 +71,11 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
-  /** 搭建意图：入口按钮记下的（openKumiBuild），发出第一条时会话带 build */
-  const [intent, setIntent] = useState<BuildIntent | null>(() => readBuildIntent(ws));
+  /**
+   * 搭建意图：入口按钮交过来的（openKumiBuild，只交这一次，不跨页面持久化）或「+ → 让 Kumi 搭」选的，发出第一条时会话带 build。
+   * 离开首页就没了：没改过的入口预填一起撤回（走查 walk-final3：意图存了 24 小时，之后无关的提问也进了搭建）。
+   */
+  const [intent, setIntent] = useState<BuildIntent | null>(null);
   const { attachments, attach, remove: removeAttachment, retry: retryAttachment, seed: seedAttachments, handOff: handOffAttachments } = useComposerAttachments("/uploads");
   // 上次没发出去的附件（离开首页、刷新）：放回输入框；图片取一份预览
   useEffect(() => {
@@ -148,11 +151,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     setDraft(text);
     focusEnd();
   };
-  // 从别的页面带着搭建意图过来：光标放到预填的末尾；首页开着时点了入口（新用户卡）：重新读草稿与意图
+  // 从别的页面带着搭建意图过来：取走（只这一次），光标放到预填的末尾；首页开着时点了入口（新用户卡）：重新取意图、读草稿
   useEffect(() => {
-    if (intent) focusEnd();
+    const handed = takeBuildIntent(ws);
+    if (handed) {
+      setIntent(handed);
+      focusEnd();
+    }
     const onLanding = () => {
-      setIntent(readBuildIntent(ws));
+      setIntent(takeBuildIntent(ws));
       setDraft(loadDraft(draftKey(ws, "home")));
       focusEnd();
     };
@@ -160,10 +167,17 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     return () => window.removeEventListener(KUMI_LANDING_EVENT, onLanding);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开首页时一次
   }, [ws]);
-  const cancelIntent = () => {
-    clearBuildIntent(ws);
-    setIntent(null);
-  };
+  const cancelIntent = () => setIntent(null);
+  // 离开首页时还没发出去：入口放进来、没改过的那句预填一起撤回（下次打开首页不会只剩一句没有标签的「帮我新建一个本体」）
+  const leaving = useRef({ intent, draft });
+  leaving.current = { intent, draft };
+  useEffect(
+    () => () => {
+      const { intent: i, draft: d } = leaving.current;
+      if (i?.prefill && draftAfterCancel(d, i) !== d) saveDraft(draftKey(ws, "home"), "");
+    },
+    [ws],
+  );
   /** 点标签的 ×（或「+」里再点一次已选的）：连同入口放进来、还没改过的那句预填一起撤回 */
   const removeIntent = () => {
     setDraft(draftAfterCancel(draft, intent));
@@ -174,7 +188,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   const chooseBuild = (kind: SessionBuildKind) =>
     buildGate.gate(kind, () => {
       const next: BuildIntent = { kind, ...(intent?.kind === kind && intent.target ? { target: intent.target } : {}), at: Date.now() };
-      writeStorage(buildIntentKey(ws), JSON.stringify(next));
       setIntent(next);
       focusEnd();
     });
@@ -286,7 +299,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
             // 「+」菜单的「让 Kumi 搭」：选了就是这条消息显式进入搭建；入口按钮带来的意图也显示成同一个标签
-            build={!mentioned ? { options: buildOptions, value: sendIntent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : removeIntent()), ...(sendIntent ? { chip: buildChip(sendIntent) } : {}) } : undefined}
+            build={!mentioned ? { options: buildOptions, value: sendIntent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : removeIntent()), ...(sendIntent ? { chip: { ...buildChip(sendIntent), ...(sendIntent.target ? { target: sendIntent.target } : {}) } } : {}) } : undefined}
             reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
             approval={
               main

@@ -18,6 +18,7 @@ import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
 import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
 import { CompareLine, useCompare } from "./CompareLine";
+import type { CompareView } from "../../../shared/ontology/compare.ts";
 import { startCompare } from "./api";
 import type { OntologyDetail, PublishCheck } from "./types";
 
@@ -112,8 +113,6 @@ export function PublishDialog({
   };
   const def = current.data.draft;
   const ints = integrationIssues(problems, def);
-  const bumps = check ? metricBumps(check, def) : [];
-  const unavailable = check ? unavailableMetrics(check, def) : [];
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent size="lg">
@@ -153,38 +152,7 @@ export function PublishDialog({
             </>
           ) : (
             <>
-              <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
-                {publishHeadline(check)}
-              </p>
-              {benchText && (
-                <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
-                  {benchText.text}
-                </p>
-              )}
-              <CompareLine view={compare} defaultOpen={!!compare?.bad} />
-              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
-              {bumps.length > 0 && (
-                <Block title={t("口径变化")}>
-                  {bumps.map((b) => (
-                    <li key={b.name} data-user-content>{t("{title}：v{from} → v{to}", { title: b.title, from: b.from, to: b.to })}</li>
-                  ))}
-                </Block>
-              )}
-              {unavailable.length > 0 && (
-                <Block title={t("暂不可算的指标")}>
-                  {unavailable.map((m) => (
-                    <li key={m.name} data-user-content>{m.reason ? t("{title}：{reason}", { title: m.title, reason: m.reason }) : m.title}</li>
-                  ))}
-                </Block>
-              )}
-              {check.plan.affectedScenarios.length > 0 && (
-                <Block title={t("引用公共本体的场景")}>
-                  <li>{joinList(check.plan.affectedScenarios.map((s) => s.name))}</li>
-                </Block>
-              )}
-              <Block title={t("会用新版本的 Agent")}>
-                <li>{joinList(["Kumi", ...check.plan.affectedAgents.map((a) => a.name)])}</li>
-              </Block>
+              <PublishSummary check={check} def={def} before={detail.data.published} core={core} bench={bench} compare={compare} />
               {described > 0 && (
                 <p role="status" data-ontology-described className="m-0 text-caption text-ok-fg">
                   {t("已补上 {n} 条说明，会随这次发布生效", { n: described })}
@@ -257,6 +225,52 @@ export function PublishDialog({
         />
       )}
     </Dialog>
+  );
+}
+
+/**
+ * 发布确认的正文（发布对话框与会话里的发布确认卡共用，效果图 05）：版本与变更摘要、基准问题、变更前后、改了哪些、口径变化、
+ * 暂不可算的指标、引用它的场景、会用新版本的 Agent。不含「去补说明」与提醒（对话框自己放）。
+ */
+export function PublishSummary({ check, def, before, core = null, bench, compare }: { check: PublishCheck; def: OntologyDef; before: OntologyDef | null; core?: OntologyDef | null; bench: BenchmarkStatus | null; compare: CompareView | null }) {
+  const benchText = benchmarkLine(bench);
+  const bumps = metricBumps(check, def);
+  const unavailable = unavailableMetrics(check, def);
+  return (
+    <>
+      <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
+        {publishHeadline(check)}
+      </p>
+      {benchText && (
+        <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
+          {benchText.text}
+        </p>
+      )}
+      <CompareLine view={compare} defaultOpen={!!compare?.bad} />
+      <DraftDiff changes={check.plan.changes} def={def} before={before} core={core} hideSummary />
+      {bumps.length > 0 && (
+        <Block title={t("口径变化")}>
+          {bumps.map((b) => (
+            <li key={b.name} data-user-content>{t("{title}：v{from} → v{to}", { title: b.title, from: b.from, to: b.to })}</li>
+          ))}
+        </Block>
+      )}
+      {unavailable.length > 0 && (
+        <Block title={t("暂不可算的指标")}>
+          {unavailable.map((m) => (
+            <li key={m.name} data-user-content>{m.reason ? t("{title}：{reason}", { title: m.title, reason: m.reason }) : m.title}</li>
+          ))}
+        </Block>
+      )}
+      {check.plan.affectedScenarios.length > 0 && (
+        <Block title={t("引用公共本体的场景")}>
+          <li>{joinList(check.plan.affectedScenarios.map((s) => s.name))}</li>
+        </Block>
+      )}
+      <Block title={t("会用新版本的 Agent")}>
+        <li>{joinList(["Kumi", ...check.plan.affectedAgents.map((a) => a.name)])}</li>
+      </Block>
+    </>
   );
 }
 

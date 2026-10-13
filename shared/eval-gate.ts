@@ -207,6 +207,13 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function hasWord(text: string, word: string): boolean {
   const w = word.trim();
   if (!w) return false;
+  // 题目里的关键词有的写成正则（「双 ?11」「[Pp]latform」）：按正则认，否则「双 11」永远对不上（门槛 J01 / J04 / K05）
+  if (/[?[\]\\()*+{}]/.test(w))
+    try {
+      return new RegExp(w, "iu").test(text);
+    } catch {
+      /* 不是合法正则就按字面 */
+    }
   if (/^[a-z0-9 ._-]+$/i.test(w)) return new RegExp(`(^|[^a-z0-9])${escapeRe(lower(w))}(?![a-z0-9])`, "i").test(lower(text));
   return lower(text).includes(lower(w));
 }

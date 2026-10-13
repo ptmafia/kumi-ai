@@ -45,11 +45,15 @@ export function sceneAsked(relevant: RankedEntry[], questions: AskedQuestion[]):
 // i18n-ignore：按用户的话认意图（三语）
 const WRITE_INTENT = /暂停|停掉|停了|停一下|先停|关掉|恢复投放|开启投放|改预算|调预算|加预算|降预算|\b(pause|resume|turn off|switch off)\b|\b(raise|lower|change|increase|decrease)\b[^.?!]{0,20}\bbudgets?\b|一時停止|停止して|再開して|予算を(変更|上げ|下げ)/i;
 export const writeIntent = (text: string | undefined): boolean => WRITE_INTENT.test(text ?? "");
+/** 问的是当下（今天、昨天、本周、最近、现在）：场景本体是某次大促的复盘，当下的数在公共本体的实时数据里，不用问场景（门槛 B07） */
+// i18n-ignore：按用户的话认意图（三语）
+const NOW_INTENT = /今天|今日|昨天|本周|这周|这个月|本月|最近|当前|现在|实时|到现在|\b(today|yesterday|this week|this month|right now|so far today|recent|lately|currently)\b|本日|昨日|今週|今月|現在|リアルタイム/i;
+export const nowIntent = (text: string | undefined): boolean => NOW_INTENT.test(text ?? "");
 
 /** 要不要先问场景：相关的多于一个、这次对话还没用过其中哪一个、本会话没问过、有人能回答、不是改在投广告的写操作 */
 export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontologyInUse" | "askUser" | "noOneToAnswer"> & { userText?: string }, questions: AskedQuestion[]): RankedEntry[] | null {
   const relevant = tc.ontologyCatalog?.relevant ?? [];
-  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer || writeIntent(tc.userText)) return null;
+  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer || writeIntent(tc.userText) || nowIntent(tc.userText)) return null;
   if (relevant.some((e) => tc.ontologyInUse?.has(e.id))) return null;
   if (sceneAsked(relevant, questions)) return null;
   return relevant;

@@ -8,7 +8,7 @@ import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, unresolvedFamilies } from "../ontology/basis.ts";
-import { needsSceneAsk, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import type { TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -28,13 +28,24 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const refs = splitUserContent(text).refs.filter((r) => r.kind === "table" || r.kind === "file" || r.kind === "page");
   // i18n-ignore：给模型看的提示
   if (refs.length) parts.push(`用户 @ 了${refs.map((r) => `「${r.name}」`).join("、")}：就用它回答（数据表用 query_table，文件、页面用 read_reference），不要再用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
-  if (tc.ontology && !tc.ontologyEval && !refs.some((r) => r.kind !== "page")) {
+  // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
+  const missing = await missingPlatforms(tc, userText);
+  // i18n-ignore：给模型看的提示
+  if (missing.length)
+    parts.push(
+      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。`,
+    );
+  if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page")) {
     const inputs = await basisInputs(tc);
     const lang = inputs.lang;
     const relevant = tc.ontologyCatalog?.relevant ?? [];
     const sceneAsk = needsSceneAsk(tc, inputs.questions);
+    // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
+    if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+      // i18n-ignore：给模型看的提示
+      parts.push("这一条问的是当下的数（今天、本周、最近）：用公共本体（core，实时数据）取数，不用问哪个大促场景；回答写明取数时间。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
-    if (!sceneAsk && relevant.length) {
+    else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
       const t = one ? ontologyHintText([one]) : null;
       if (t) parts.push(t.replace(ONTOLOGY_HINT_START, "").replace(ONTOLOGY_HINT_END, "").replace("（系统附上的提示，不是用户说的话。）", "").trim());
@@ -85,4 +96,28 @@ export function kumiTurnHint(runId: string): (text: string) => Promise<string | 
       return undefined;
     }
   };
+}
+
+/** 常见广告 / 电商平台的叫法（三语）：用户提到、工作空间里却没有它的系统集成时算「没接」 */
+// i18n-ignore：平台名
+const PLATFORMS: [string, RegExp][] = [
+  ["抖音", /抖音|douyin|tiktok|ティックトック/i],
+  ["小红书", /小红书|xiaohongshu|rednote/i],
+  ["快手", /快手|kuaishou/i],
+  ["LINE 広告", /line ?広告|line ?广告|line ads/i],
+  ["微博", /微博|weibo/i],
+  ["B 站", /b ?站|bilibili/i],
+  ["Pinterest", /pinterest/i],
+  ["Snapchat", /snapchat/i],
+  ["LinkedIn", /linkedin/i],
+  ["Amazon Ads", /amazon ads|亚马逊广告/i],
+];
+
+/** 这句话提到、但工作空间里没有系统集成的平台 */
+export async function missingPlatforms(tc: { ctx: import("../store").Context }, text: string): Promise<string[]> {
+  const hits = PLATFORMS.filter(([, re]) => re.test(text));
+  if (!hits.length) return [];
+  const { resources } = await import("../store.ts");
+  const have = (await resources(tc.ctx, "integration").catch(() => [])).map((r) => `${r.name} ${(r.data as { slug?: string; description?: string })?.slug ?? ""} ${(r.data as { description?: string })?.description ?? ""}`).join(" ");
+  return hits.filter(([, re]) => !re.test(have)).map(([n]) => n);
 }

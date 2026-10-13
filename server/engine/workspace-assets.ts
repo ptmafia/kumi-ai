@@ -458,7 +458,7 @@ export function assetHintsText(hints: AssetHint[]): string | null {
   let used = head.length + ASSET_HINTS_END.length + 2;
   for (const h of hints) {
     // i18n-ignore：给模型看的提示
-    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong ? "：用户说的就是它，先用 read_reference 读它再回答" : ""}`;
+    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong ? "：用户说的多半就是它——用 search_assets 按用户的说法核对一下，再用 read_reference 读它回答" : ""}`;
     if (used + line.length + 1 > HINT_MAX_CHARS) break;
     lines.push(line);
     used += line.length + 1;

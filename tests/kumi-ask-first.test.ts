@@ -330,6 +330,8 @@ test("改在投广告的说法：不问场景；资产提示认名字主干与�
   assert.ok(scene.writeIntent("再营销 C 先停一下"));
   assert.ok(scene.writeIntent("Pause the campaigns with ROAS below 1"));
   assert.ok(!scene.writeIntent("双 11 的 ROAS 是多少"));
+  assert.ok(scene.nowIntent("Meta 今日消耗多少") && scene.nowIntent("How much did Meta spend today?") && !scene.nowIntent("双 11 的 ROAS 是多少"));
+  assert.equal(scene.needsSceneAsk({ ontologyCatalog: { relevant: [{ id: "a", slug: "x", title: "X" }, { id: "b", slug: "y", title: "Y" }] }, ontologyInUse: new Set(), askUser: "on", userText: "Meta 今日消耗多少" } as never, []), null, "问当下不问场景");
   const rel = [{ id: "a", slug: "x", title: "X", layer: "scenario" }, { id: "b", slug: "y", title: "Y", layer: "scenario" }] as never[];
   assert.equal(scene.needsSceneAsk({ ontologyCatalog: { relevant: rel }, ontologyInUse: new Set(), askUser: "on", userText: "ROAS 低于 1 的都暂停" } as never, []), null);
   const wa = await import("../server/engine/workspace-assets.ts");
@@ -345,7 +347,7 @@ test("改在投广告的说法：不问场景；资产提示认名字主干与�
   const h3 = await wa.assetHints(owner, "写 3 条双 11 返场的推送");
   assert.ok(h3.some((h) => h.id === voice.id), JSON.stringify(h3));
   assert.ok(!(await wa.assetHints(owner, "帮我写一句促销标语")).some((h) => h.id === voice.id), "一句标语不带语气指南（门槛 B05）");
-  assert.match(wa.assetHintsText(h2)!, /用户说的就是它，先用 read_reference 读它/);
+  assert.match(wa.assetHintsText(h2)!, /用户说的多半就是它——用 search_assets/);
 });
 
 test("说「请确认是否暂停」却没调写工具：补一轮提醒直接调写工具", async () => {
@@ -369,4 +371,14 @@ test("模糊说法：给现成的提问（五种搭建、推荐按关键词猜�
   assert.equal(build.wishQuestion("我想以后每周不用手动拉数了", "zh", []), null, "成员不给");
   assert.match(JSON.stringify(build.wishQuestion("I'm tired of pulling numbers by hand every week", "en", [...all])), /Connect an MCP server/);
   assert.match(build.buildIntentHint("要是 Kumi 能直接查我们 HubSpot 里的线索就好了", { role: "owner" })!, /第一步用 ask_user 问一次/);
+});
+
+test("没接的平台：问到抖音时提示先说缺什么、怎么补（接了就不提示）；人均类叫法认「平均每人…」", async () => {
+  const { missingPlatforms } = await import("../server/engine/intent-hints.ts");
+  assert.deepEqual(await missingPlatforms({ ctx: owner }, "抖音和 Meta 哪个 ROAS 高"), ["抖音"]);
+  assert.deepEqual(await missingPlatforms({ ctx: owner }, "Meta 上周花了多少"), []);
+  assert.equal(basis.unresolvedFamilies(rt, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 0, "合成运行时里没有兑换族");
+  const pts = { metrics: new Map<string, any>([metric("p.a", "人均兑换积分（÷ 有兑换的会员人数）", { synonyms: ["人均兑换积分"] }), metric("p.b", "人均兑换积分（÷ 全部会员人数）", { synonyms: ["人均兑换积分"] })]) } as unknown as Rt;
+  assert.equal(basis.unresolvedFamilies(pts, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 1);
+  assert.equal(JSON.stringify(basis.basisQuestion(basis.basisFamilies(rt), "en")).match(/[一-鿿]/), null, "英文表单没有中文残留");
 });

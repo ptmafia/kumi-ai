@@ -103,6 +103,16 @@ export function familyTerms(rt: OntologyRuntime, f: BasisFamily): string[] {
   return [...out].filter((x) => x.length >= 2);
 }
 
+/** 「人均兑换积分」也认「平均每人兑换了多少积分」「每人平均…」：人均类叫法拆成「人均」+ 头两个字 + 末两个字（门槛 A04） */
+function perCapitaHit(terms: string[], hay: string): boolean {
+  if (!/人均|平均每人|每人平均|每人/.test(hay)) return false;
+  return terms.some((t) => {
+    if (!t.startsWith("人均") || t.length < 6) return false;
+    const rest = t.slice(2);
+    return hay.includes(rest.slice(0, 2)) && hay.includes(rest.slice(-2));
+  });
+}
+
 /** 一个口径自己的叫法（规范化）：口径名、全名、标题、只属于它的同义词，加上口径名的英日写法与常见说法 */
 function variantForms(rt: OntologyRuntime, f: BasisFamily, v: BasisVariant): string[] {
   const others = f.variants.filter((x) => x.name !== v.name).map((x) => rt.metrics.get(x.name));
@@ -240,7 +250,8 @@ export function basisField(f: BasisFamily, lang: TermLang): Record<string, unkno
     "x-kumi-widget": "choice",
     oneOf: f.variants.map((v) => {
       const d = first(v.description);
-      return { const: v.name, title: displayName(v.label, lang), ...(d ? { description: lang === "zh" ? d : translateTerms(d, lang) } : {}) };
+      // 英日：业务说明多半只有中文，翻不全会在卡片上留下中文残句（门槛 K05），不带说明
+      return { const: v.name, title: displayName(v.label, lang), ...(d && lang === "zh" ? { description: d } : {}) };
     }),
   };
 }
@@ -271,7 +282,7 @@ export function resolvedNote(f: BasisFamily, r: BasisResolution, metric: string,
   switch (r.kind) {
     case "said":
       return r.metrics.length > 1
-        ? `用户要几个口径并列：每个数字旁边都写它的口径名（${r.metrics.map((n) => label(f, n, lang)).join(" / ")}），表格每列、卡片每项各写各的口径，不要混着写`
+        ? `用户要几个口径并列：用一张卡片（两列或两项，每个数字用 $ref 引用各自口径的 compute_metric 结果），每个数字旁边写它的口径名（${r.metrics.map((n) => label(f, n, lang)).join(" / ")}）。回答文字里只写各口径的值和谁高谁低；不要写分子分母（转化价值、花费）、差额、百分比差距这类拼出来或自己算的数，口径的算法用文字说`
         : `用户指明了口径：回答里写明用的是「${l}」`;
     case "answered":
       return `用户在提问卡上选了「${l}」：回答里写明用的是这个口径${remembered ? `；已记成用户的偏好（个人记忆「${remembered}」），回答末尾用一句话告诉用户以后默认用它、不对可以在个性化里改` : ""}`;
@@ -366,5 +377,9 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
 export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Omit<BasisInputs, "lang">, ontologyIds?: Set<string>): BasisFamily[] {
   const hay = norm(text);
   if (!hay) return [];
-  return basisFamilies(rt).filter((f) => (!ontologyIds || ontologyIds.has(f.ontologyId)) && familyTerms(rt, f).some((t) => hay.includes(t)) && !resolveBasis(rt, f, { text, ...inputs }));
+  return basisFamilies(rt).filter((f) => {
+    if (ontologyIds && !ontologyIds.has(f.ontologyId)) return false;
+    const terms = familyTerms(rt, f);
+    return (terms.some((t) => hay.includes(t)) || perCapitaHit(terms, hay)) && !resolveBasis(rt, f, { text, ...inputs });
+  });
 }

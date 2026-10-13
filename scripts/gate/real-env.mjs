@@ -33,6 +33,9 @@ function baseEnv(extra) {
 async function startServer(SRC, env, logFile) {
   const port = await freePort();
   const child = spawn(process.execPath, [join(SRC, "dist/server.js"), "--production"], { cwd: SRC, env: { ...env, PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"] });
+  // 跑表进程意外退出时别把服务留在后台
+  const kill = () => child.exitCode === null && child.kill("SIGKILL");
+  process.once("exit", kill);
   let logs = "";
   const onData = (d) => {
     logs += d;

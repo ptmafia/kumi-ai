@@ -197,7 +197,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
         : state.google.campaigns.filter((c) => !ids || ids.includes(c.campaign.id));
       // customer 级（对账用）：整段时间合成一行
       if (/FROM\s+customer\b/i.test(q)) {
-        const micros = (list as GoogleRow[]).reduce((a, r) => a + Number(r.metrics.costMicros), 0);
+        const micros = (list as GoogleRow[]).reduce((a, r) => a + Number(r.metrics?.costMicros ?? 0), 0);
         return json(200, { results: list.length ? [{ customer: { id: FAKE_IDS.googleCustomer }, metrics: { costMicros: String(micros) } }] : [], fieldMask: "metrics.costMicros" });
       }
       const start = offsetOf(body?.pageToken);

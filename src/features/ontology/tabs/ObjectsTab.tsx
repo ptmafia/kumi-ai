@@ -137,7 +137,7 @@ export function ObjectsTab({
       </nav>
       <div className="md:hidden">
         <Select value={selected.name} onValueChange={(v) => onRoute({ type: v })}>
-          <SelectTrigger aria-label={t("对象类型")} className="w-full">
+          <SelectTrigger aria-label={t("对象类型")} title={selected.title} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

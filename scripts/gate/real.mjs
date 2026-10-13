@@ -334,6 +334,12 @@ export async function runAll(cases, ctx) {
     await runJobs(go.filter((j) => !isSerial(j.kase)), ctx.concurrency, false);
     await runJobs(go.filter((j) => isSerial(j.kase)), 1, true);
   };
+  // 补跑（--repeat-only N）：只跑第 N 次，不按「行已红」跳过（例如上次因预算没跑完的第 3 轮）
+  if (ctx.repeatOnly) {
+    await runJobs(cases.filter((k) => !isSerial(k)).map((kase) => ({ kase, repeat: ctx.repeatOnly })), ctx.concurrency, false);
+    await runJobs(cases.filter((k) => isSerial(k)).map((kase) => ({ kase, repeat: ctx.repeatOnly })), 1, true);
+    return { results, stopped };
+  }
   await phase(cases, 1);
   for (let r = 2; r <= ctx.repeats; r++) await phase(cases.filter((k) => !ratio.has(k.gateId)), r);
   for (let r = 2; r <= ctx.repeats; r++) await phase(cases.filter((k) => ratio.has(k.gateId)), r);

@@ -211,7 +211,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     let lastLog = 0;
     let passed = 0;
     const { results, stopped } = await runAll(cases, {
-      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * A.repeats, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
+      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * (A.repeatOnly ? 1 : A.repeats), repeatOnly: A.repeatOnly, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });

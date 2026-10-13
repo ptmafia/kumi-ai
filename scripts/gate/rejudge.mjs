@@ -17,8 +17,15 @@ const report = JSON.parse(readFileSync(file, "utf8"));
 let attempts = report.real ?? [];
 for (const f of multi("--replace")) {
   const fresh = readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
-  const ids = new Set(fresh.map((a) => a.gateId));
-  attempts = [...attempts.filter((a) => !ids.has(a.gateId)), ...fresh];
+  // 同题同次以新的为准（补跑的第 3 轮替换上次「预算未跑」的占位）；--replace-rows 时整行替换
+  if (argv.includes("--replace-rows")) {
+    const ids = new Set(fresh.map((a) => a.gateId));
+    attempts = [...attempts.filter((a) => !ids.has(a.gateId)), ...fresh];
+  } else {
+    const key = (a) => `${a.caseId}#${a.repeat}`;
+    const keys = new Set(fresh.map(key));
+    attempts = [...attempts.filter((a) => !keys.has(key(a))), ...fresh];
+  }
 }
 attempts = attempts.map((a) => {
   if (a.skipped || !a.checks?.length || !drop.size) return a;

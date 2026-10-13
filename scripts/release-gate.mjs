@@ -3,7 +3,7 @@
 //
 //   node scripts/release-gate.mjs [--only A03,B05] [--category D] [--repeats 3] [--locale zh,en,ja]
 //                                  [--skip-real] [--skip-auto] [--skip-walk] [--skip-perf] [--no-pg] [--no-build]
-//                                  [--src <已有快照目录>] [--out <输出目录>] [--max-input 9000000] [--concurrency 4] [--record]
+//                                  [--repeat-only 3] [--src <已有快照目录>] [--out <输出目录>] [--max-input 9000000] [--concurrency 4] [--record]
 //
 // 1. 快照：把 HEAD 导出到 <out>/src（git archive），node_modules 软链到仓库的——门槛跑的是提交，不受工作区里别人未提交的改动影响；
 //    然后在快照里 npm run build（生产构建）。
@@ -47,6 +47,7 @@ function args() {
     concurrency: Number(get("--concurrency") ?? 4),
     record: has("--record"),
     merge: get("--merge"),
+    repeatOnly: get("--repeat-only") ? Number(get("--repeat-only")) : undefined,
     pgUrl: get("--pg") ?? process.env.GATE_PG_URL ?? "postgres://postgres:postgres@127.0.0.1:5433/kumi_gate1",
     dataSource: process.env.GATE_DATA_SOURCE ?? "/Users/nathan/Downloads/pi-agent-studio-local/data",
   };

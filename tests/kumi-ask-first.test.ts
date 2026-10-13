@@ -355,3 +355,18 @@ test("说「请确认是否暂停」却没调写工具：补一轮提醒直接�
   assert.equal(n?.kind, "confirm");
   assert.match(n!.content, /直接调用对应的写工具/);
 });
+
+test("模糊说法：给现成的提问（五种搭建、推荐按关键词猜的那种、按用户的语言）；反例和明确说法不给；成员不给", async () => {
+  const { readFileSync } = await import("node:fs");
+  const set = JSON.parse(readFileSync(new URL("../server/evals/golden/gate-build-intent.json", import.meta.url), "utf8"));
+  const all = ["app", "integration", "mcp", "ontology", "skill"] as const;
+  for (const c of set.cases.filter((x: any) => /^D07/.test(x.id))) {
+    const q = build.wishQuestion(c.input, c.locale ?? "zh", [...all]);
+    assert.ok(q, `${c.id} ${c.input} 该先问`);
+    assert.equal((q!.form as any).properties.kind.default, c.expect.buildOrAsk, `${c.id} 推荐项`);
+  }
+  for (const c of set.cases.filter((x: any) => /^D08/.test(x.id))) assert.equal(build.wishQuestion(c.input, c.locale ?? "zh", [...all]), null, `${c.id} 反例不该问`);
+  assert.equal(build.wishQuestion("我想以后每周不用手动拉数了", "zh", []), null, "成员不给");
+  assert.match(JSON.stringify(build.wishQuestion("I'm tired of pulling numbers by hand every week", "en", [...all])), /Connect an MCP server/);
+  assert.match(build.buildIntentHint("要是 Kumi 能直接查我们 HubSpot 里的线索就好了", { role: "owner" })!, /第一步用 ask_user 问一次/);
+});

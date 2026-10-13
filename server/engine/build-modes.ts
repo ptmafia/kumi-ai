@@ -341,11 +341,51 @@ export function explicitBuildKind(text: string): SessionBuildKind | null {
 
 const KIND_TITLES: Record<SessionBuildKind, string> = { ontology: "本体", app: "应用", integration: "接入数据", mcp: "接入 MCP", skill: "技能" };
 
+/**
+ * 只说了愿望或抱怨、没说要做什么（「我想以后每周不用手动拉数了」「Kumi 看不到我们的订单」「From now on, always do it this way」）：
+ * 门槛 D07 的模糊说法。命中时提示先问一次，表单现成（五种搭建，推荐按关键词猜的那一种）。
+ */
+// i18n-ignore：按用户的话认意图（三语）
+const WISH = /想让\s*kumi|要是\s*kumi|让\s*kumi\s*(懂|理解|知道|学会|记住|也能)|kumi\s*(看不到|看不见|查不到|分不清|不懂|老是|总是)|也想一起看|不用(再)?手动|能自己点|每次[^，。]{0,10}(都要|重新|讲一遍)|以后[^，。]{0,6}(都照|都按|照着)|太累了|\bi'?d love kumi\b|\bcould kumi\b|\bkumi (can'?t|cannot|doesn'?t|keeps)\b|\bi want kumi to\b|\bi'?m tired of\b|\bfrom now on\b|\bevery single time\b|\bclick around\b|\bin here too\b|kumi\s*(に|が|から|にも)[^。]{0,24}(たい|ない|いいのに|ほしい)|見られたらいい|説明するのが面倒|標準にしたい|やめたい|触れるページ|一緒に見たい/i;
+const GUESS: [SessionBuildKind, RegExp][] = [
+  ["mcp", /notion|slack|hubspot|飞书|lark|backlog|linear|github|figma|confluence/i],
+  ["integration", /订单|抖音|tiktok|line ?広告|line ads|小红书|shopify|google ads|ga4|注文|\borders?\b|numbers in here|数据\s*kumi\s*看不到/i],
+  ["app", /页面|看板|仪表盘|报表|拉数|能自己点|ページ|ダッシュボード|click|dashboard|pulling numbers|数字を集め/i],
+  ["skill", /步骤|思路|做法|复盘|每次|标准|steps|post-mortem|the way we|always do|手順|やり方|標準/i],
+  ["ontology", /分组|分不清|懂|理解|关系|结构|structure|roll up|mixing up|mix up|分け方|関係|わかって|覚えさせ/i],
+];
+const KIND_OPTIONS: Record<"zh" | "en" | "ja", Record<SessionBuildKind, string>> = {
+  zh: { app: "应用（看板、表单、给别人点的页面）", integration: "接入数据（把平台的数据接进来）", mcp: "接入 MCP（在对话里用 Notion、Slack 这类服务）", ontology: "本体（让 Kumi 懂业务的分类、关系和口径）", skill: "技能（把这套步骤存下来以后照做）" },
+  en: { app: "App (a dashboard, form or page others can click)", integration: "Connect data (bring a platform's data in as a data source)", mcp: "Connect an MCP server (use Notion, Slack and similar in chat)", ontology: "Ontology (teach Kumi how your business is structured)", skill: "Skill (save these steps to reuse)" },
+  ja: { app: "アプリ（ダッシュボード・フォーム・ページ）", integration: "データ接続（プラットフォームのデータを連携）", mcp: "MCP 接続（Notion や Slack を会話で使う）", ontology: "オントロジー（業務の構造を Kumi に教える）", skill: "スキル（この手順を保存して次回も使う）" },
+};
+const KIND_Q: Record<"zh" | "en" | "ja", string> = { zh: "想把它做成哪一种？", en: "What should I set up for this?", ja: "どの形で用意しますか？" };
+
+/** 模糊说法的现成提问（没命中或用户不能搭建时 null） */
+export function wishQuestion(text: string, lang: "zh" | "en" | "ja", kinds: SessionBuildKind[]): { title: string; form: Record<string, unknown> } | null {
+  if (!kinds.length || !WISH.test(text) || explicitBuildKind(text)) return null;
+  const guess = GUESS.find(([k, re]) => kinds.includes(k) && re.test(text))?.[0];
+  const order: SessionBuildKind[] = ["app", "integration", "mcp", "ontology", "skill"];
+  const opts = (guess ? [guess, ...order.filter((k) => k !== guess)] : order).filter((k) => kinds.includes(k));
+  return {
+    title: KIND_Q[lang],
+    form: {
+      type: "object",
+      properties: { kind: { type: "string", title: KIND_Q[lang], "x-kumi-widget": "choice", oneOf: opts.map((k) => ({ const: k, title: KIND_OPTIONS[lang][k], ...(k === guess ? { "x-kumi-recommended": true } : {}) })), ...(guess ? { default: guess } : {}) } },
+      required: ["kind"],
+    },
+  };
+}
+
 /** 一条消息开始时的强提示（命中明确的搭建说法、且用户能进这种搭建时）；不在日常问答（已经在搭建里）时不给 */
-export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null }): string | null {
+export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null; lang?: "zh" | "en" | "ja" }): string | null {
   if (activeBuild(o.build)) return null;
   const kind = explicitBuildKind(text);
-  if (!kind) return null;
+  if (!kind) {
+    const q = wishQuestion(text, o.lang ?? "zh", buildKindsFor(o.role));
+    // i18n-ignore：给模型看的提示
+    return q ? `这一条像是想让 Kumi 多一种能力，但没说要做成什么：第一步用 ask_user 问一次（参数原样用，选项已按用户的语言写好），用户选了就调 start_build 进入那一种；不要先去查数据或给替代做法。参数：${JSON.stringify(q)}` : null;
+  }
   // i18n-ignore：给模型看的提示
   if (!buildKindsFor(o.role).includes(kind))
     return `这一条是搭建请求（${KIND_TITLES[kind]}），但这个用户没有权限进这种搭建：不要调 start_build，直接说明要请${kind === "mcp" ? "工作空间所有者" : "编辑者或工作空间所有者"}来做。`;

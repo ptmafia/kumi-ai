@@ -66,7 +66,8 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
     );
   if (kumi) {
-    const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build });
+    const { basisLang } = await import("../ontology/basis.ts");
+    const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
     if (b) parts.push(b);
   }
   return parts.length ? parts.join("\n") : null;

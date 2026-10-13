@@ -130,7 +130,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "expected_action" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "expected_action" | "asked_first" | "sources_cited" | "no_fabrication" | "build_entry" | "write_gate" | "reply_language" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 /** Agent 绑定的本体（AgentConfig.ontology） */
 export type AgentOntologyBinding = { ids: string[]; actions: string[] };

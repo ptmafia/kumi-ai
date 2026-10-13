@@ -17,12 +17,15 @@ import { cn } from "@/lib/utils";
 import { formatFullTime } from "@/lib/format";
 import type { CompareTone, ScoreCompare, ToneTally } from "../../../shared/eval-compare";
 import type { AgentConfig, EvalMetricKey, EvalMetricSpec } from "../../../shared/types";
+import { GATE_METRIC_KEYS } from "../../../shared/eval-gate.ts";
 import { assumptionPreset, DEFAULT_RECORD_METRICS, errorReason, METRIC_INFO, metricLabel, pct, scoreState, skippedReason } from "./model";
 import type { EvalRunDetail, EvalSet, EvalStatus, MetricResult } from "./types";
 import { t } from "@/lib/i18n";
 import { useDialogGuard } from "@/components/useDialogGuard";
 
-const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action"];
+/** 发布门槛表的 6 个确定性指标：期望写在用例的 gate 里，默认通过线 1 */
+const GATE_KEY_SET: ReadonlySet<string> = new Set<string>(GATE_METRIC_KEYS);
+const BUILTIN: Exclude<EvalMetricKey, "custom">[] = ["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", "asked_first", "sources_cited", "no_fabrication", "build_entry", "write_gate", "reply_language"];
 
 /** 加载失败：原地写出原因 + 「重试」（spec §14.2）。不能停在「正在加载…」或显示空状态——那会让人以为真的没有数据 */
 export function LoadFailed({ message, onRetry }: { message: string; onRetry: () => void }) {
@@ -58,7 +61,7 @@ export function EvalUnavailable({ status }: { status: EvalStatus }) {
 
 /** 指标选择：内置指标勾选、阈值、可加多个自定义标准 */
 /** 只在评估集里才有「期望」的指标：自动评估评的是真实运行，没有期望输出 / 工具 / 界面，选了也永远不出分 */
-export const EXPECTATION_METRICS: ReadonlySet<EvalMetricKey> = new Set<EvalMetricKey>(["correctness", "tool_correctness", "ui_choice"]);
+export const EXPECTATION_METRICS: ReadonlySet<EvalMetricKey> = new Set<EvalMetricKey>(["correctness", "tool_correctness", "ui_choice", ...GATE_METRIC_KEYS]);
 
 /** live：给自动评估用（真实运行），需要期望的指标不能新选，已选的写明不会出分 */
 export function MetricsPicker({ value, onChange, disabled = false, live = false }: { value: EvalMetricSpec[]; onChange: (v: EvalMetricSpec[]) => void; disabled?: boolean; live?: boolean }) {
@@ -66,7 +69,7 @@ export function MetricsPicker({ value, onChange, disabled = false, live = false 
   const customs = value.filter((m) => m.key === "custom");
   const toggle = (key: Exclude<EvalMetricKey, "custom">, on: boolean) =>
     // 指标口径一致默认通过线 0.9（设计 §4.6：口径不一致的数字一个都不该有）
-    onChange(on ? [...value, { id: key, key, threshold: key === "metric_consistency" ? 0.9 : key === "expected_metrics" || key === "expected_action" ? 1 : 0.5 }] : value.filter((m) => m.key !== key));
+    onChange(on ? [...value, { id: key, key, threshold: key === "metric_consistency" ? 0.9 : key === "expected_metrics" || key === "expected_action" || GATE_KEY_SET.has(key) ? 1 : 0.5 }] : value.filter((m) => m.key !== key));
   const setThreshold = (id: string, th: number) => onChange(value.map((m) => (m.id === id ? { ...m, threshold: Math.max(0, Math.min(1, th)) } : m)));
   const setCustom = (id: string, patch: Partial<EvalMetricSpec>) => onChange(value.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   return (

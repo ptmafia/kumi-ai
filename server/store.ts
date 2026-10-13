@@ -485,7 +485,7 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 /** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
 export const evalMetricSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", "custom"]),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", "asked_first", "sources_cited", "no_fabrication", "build_entry", "write_gate", "reply_language", "custom"]),
   threshold: z.number().min(0).max(1).default(0.5),
   name: z.string().trim().max(80).optional(),
   criteria: z.string().trim().max(4000).optional(),

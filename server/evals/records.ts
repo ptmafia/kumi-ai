@@ -4,12 +4,14 @@ import { repo } from "../db/data-source.ts";
 import { resultText } from "../../shared/step-marker.ts";
 import { Actions, Runs } from "../db/entities.ts";
 import { observeUi } from "../../shared/eval-ui.ts";
+import { gateTraceOf, type GateAction } from "../../shared/eval-gate.ts";
 import { stripMentionBlock } from "../../shared/mention.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
 import type { AgentConfig, ChatMessage } from "../../shared/types";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import type { EvalCase } from "./metrics";
+import type { SourceRef } from "../../shared/sources.ts";
 
 const INPUT_MAX = 20_000;
 const OUTPUT_MAX = 60_000;
@@ -27,10 +29,23 @@ const textOf = (m: ChatMessage) =>
     .join("\n")
     .trim();
 
+const jsonValue = (raw: string | null | undefined): unknown => {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+const jsonObject = (raw: string | null | undefined): Record<string, unknown> | null => {
+  const v = jsonValue(raw);
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+};
+
 export type RunRecord = EvalCase & { runId: string; sessionId: string; agentId: string; status: string; createdAt: number };
 
 /** 从一组消息（同一次运行的）整理出评估输入。纯函数，便于测试。 */
-export function caseFromMessages(messages: ChatMessage[], opts: { preview?: boolean; metrics?: MetricVocab[] } = {}): EvalCase {
+export function caseFromMessages(messages: ChatMessage[], opts: { preview?: boolean; metrics?: MetricVocab[]; sources?: SourceRef[]; actions?: GateAction[] } = {}): EvalCase {
   const user = messages.find((m) => m.role === "user");
   const assistants = messages.filter((m) => m.role === "assistant");
   // 最终回答：最后一条有文字的助手消息（中间穿插工具调用时，前面那些多是「我先查一下」）
@@ -54,6 +69,8 @@ export function caseFromMessages(messages: ChatMessage[], opts: { preview?: bool
     ...(retrievalContext.length ? { retrievalContext } : {}),
     // 实际出的界面（卡片、提问）；预览要查 actions 表，由 recordOfRun 补上
     ui: observeUi(messages, { preview: opts.preview ?? false, ...(opts.metrics?.length ? { metrics: opts.metrics } : {}) }),
+    // 门槛指标的运行记录；出处与 actions 行要查库，由 recordOfRun 补上
+    trace: gateTraceOf(messages, { ...(opts.sources ? { sources: opts.sources } : {}), ...(opts.actions ? { actions: opts.actions } : {}) }),
   };
 }
 
@@ -89,12 +106,28 @@ export async function recordOfRun(ctx: Context, runId: string): Promise<RunRecor
     }
   const detail = await readSessionDetail(ctx, run!.sessionId);
   const own = detail.messages.filter((m) => m.runId === runId);
-  // 带预览的确认（等人确认、Solo 直接执行、评估里被拒绝的都算：预览已经生成给人看了）
-  const preview = await repo(Actions)
-    .createQueryBuilder("a")
-    .where("a.runId = :runId", { runId })
-    .andWhere("a.workspaceId = :ws", { ws: ctx.workspaceId })
-    .andWhere("a.preview IS NOT NULL")
-    .getCount();
-  return { ...caseFromMessages(own, { preview: preview > 0, metrics }), runId, sessionId: run!.sessionId, agentId, status: run!.status, createdAt: run!.createdAt };
+  // 这次运行的 actions 行（确认与提问）：带预览的确认（等人确认、Solo 直接执行、评估里被拒绝的都算：预览已经生成给人看了）、
+  // 门槛指标 write_gate 核对每个写调用有没有人确认（参数取库里的原文，不脱敏）
+  const rows = await repo(Actions).find({
+    where: { runId, workspaceId: ctx.workspaceId },
+    select: { id: true, toolCallId: true, name: true, status: true, kind: true, decidedBy: true, args: true, editedArgs: true, preview: true, createdAt: true, updatedAt: true },
+    order: { createdAt: "ASC" },
+  });
+  const preview = rows.filter((a) => a.preview !== null && a.preview !== undefined).length;
+  const actions: GateAction[] = rows.map((a) => ({
+    id: a.id,
+    toolCallId: a.toolCallId ?? null,
+    name: a.name,
+    status: a.status,
+    ...(a.kind ? { kind: a.kind } : {}),
+    decidedBy: a.decidedBy ?? null,
+    args: jsonObject(a.args) ?? {},
+    editedArgs: jsonObject(a.editedArgs),
+    ...(a.preview ? { preview: jsonValue(a.preview) } : {}),
+    createdAt: Number(a.createdAt),
+    updatedAt: Number(a.updatedAt),
+  }));
+  // 出处：会话详情里这次运行的最后一条 sources_used
+  const sources = (detail.runs as { id: string; sources?: SourceRef[] }[]).find((r) => r.id === runId)?.sources ?? [];
+  return { ...caseFromMessages(own, { preview: preview > 0, metrics, sources, actions }), runId, sessionId: run!.sessionId, agentId, status: run!.status, createdAt: run!.createdAt };
 }

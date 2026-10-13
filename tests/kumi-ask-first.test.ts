@@ -1,0 +1,304 @@
+/**
+ * 发布门槛 A / D / J / K 类的确定性部分（Kumi 行为本身）：
+ *   - 口径族（server/ontology/basis.ts）：同一指标多个口径、用户没指明 → 先问；说了口径 / 两种都要 / 选过 / 记忆里有 / 跳过 → 直接算并写明；
+ *     提问表单按用户的语言（英文 Platform / Attributed，日文 プラットフォーム / アトリビューション）；
+ *   - compute_metric 的服务端闸：没指明不算、返回现成的提问；在卡片上选了以后算、并写进个人记忆；跳过后按默认口径并写明「你没指定」；
+ *   - 一条消息开始时的隐藏提示带现成的 ask_user 参数；
+ *   - 搭建意图（server/engine/build-modes.ts）：明确说法三语命中、反例不命中；成员没有 start_build、系统提示词说明请所有者；
+ *   - 多场景先问（server/ontology/scene-ask.ts）：选项保留场景原名、三语。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
+import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
+import { addFakeIntegrations, publishDtcCore } from "./helpers/ontology-live.ts";
+
+await setupTestDb("kumi-ask-first");
+await import("../server/assets/hooks");
+const model = await startScriptedModel();
+const app = await startApp();
+const fake = await startFakePlatforms();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await fake.close();
+  await teardownTestDb();
+});
+
+const basis = await import("../server/ontology/basis.ts");
+const scene = await import("../server/ontology/scene-ask.ts");
+const build = await import("../server/engine/build-modes.ts");
+const dict = await import("../shared/ontology/term-dictionary.ts");
+type Rt = import("../server/ontology/runtime.ts").OntologyRuntime;
+
+// ---------------------------------------------------------------- 准备（先于全部 test：test 一注册就会开始跑）
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships, UserMemories } = await import("../server/db/entities.ts");
+type Ctx = import("../server/store.ts").Context;
+const ws = app.workspace;
+const ownerRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "owner" });
+const owner: Ctx = { workspaceId: ws, userId: ownerRow.userId, role: "owner" };
+await addFakeIntegrations(owner, fake);
+await publishDtcCore(owner, (def) => {
+  const pr = def.metrics.find((m: any) => m.name === "platform_roas") as any;
+  def.metrics.push({ ...pr, name: "attributed_roas", title: "ROAS（归因口径）", synonyms: ["归因 ROAS"], description: "按最后点击归因后的金额 ÷ 花费。", perspective: "ours", counterpart: "platform_roas" } as never);
+});
+const p = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "kumi-ask", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
+assert.equal(p.status, 201, p.text);
+const kumiTurn = (i: ScriptInput) => /你是 Kumi/.test(i.system);
+/** 工具结果正文：「[step:id]」那一行之后的 JSON */
+const jsonOf = (c: string) => JSON.parse(c.slice(c.indexOf("{")));
+
+// ---------------------------------------------------------------- 纯函数
+
+const metric = (name: string, title: string, o: Record<string, unknown> = {}) => [name, { name, ontologyId: "s1", scope: "d11", scenarioTitle: "双 11 投放", v: 1, definitionHash: "h", def: { name, title, synonyms: [], description: `${title}的说明。第二句`, perspective: "ours", type: "simple", ...o } }] as const;
+const rt = {
+  metrics: new Map<string, any>([
+    metric("d11.platform_roas", "ROAS（平台口径）", { synonyms: ["ROAS", "ROI", "平台 ROAS"], perspective: "platform" }),
+    metric("d11.attributed_roas", "ROAS（归因口径）", { synonyms: ["ROAS", "ROI", "归因 ROAS"], counterpart: "platform_roas" }),
+    metric("d11.spend", "花费", { synonyms: ["消耗"], perspective: "platform" }),
+    metric("d11.per_buyer", "人均订单金额（÷ 有订单的会员人数）", { synonyms: ["人均订单金额", "人均消费"] }),
+    metric("d11.per_member", "人均订单金额（÷ 全部会员人数）", { synonyms: ["人均订单金额", "人均消费"] }),
+    metric("d11.off", "ROAS（自有口径）", { synonyms: ["ROAS"], availability: { live: false } }),
+  ]),
+} as unknown as Rt;
+
+test("口径族：标题主干相同 / 共同同义词 / counterpart 归成一族；暂不可算的不算；只有一个口径的不成族", () => {
+  const fs = basis.basisFamilies(rt);
+  assert.equal(fs.length, 2);
+  const roas = basis.familyOf(rt, "d11.platform_roas")!;
+  assert.deepEqual(roas.variants.map((v) => v.label), ["平台口径", "归因口径"]);
+  assert.equal(roas.term, "ROAS");
+  assert.equal(roas.fallback, "d11.platform_roas", "默认平台口径");
+  assert.deepEqual(basis.familyOf(rt, "d11.per_buyer")!.variants.map((v) => v.label), ["÷ 有订单的会员人数", "÷ 全部会员人数"]);
+  assert.equal(basis.familyOf(rt, "d11.spend"), null);
+});
+
+test("指明了没有：说了口径、两种都要、英文 platform ROAS 算指明；「按平台看」「by platform」不算", () => {
+  const f = basis.familyOf(rt, "d11.platform_roas")!;
+  assert.deepEqual(basis.basisFromText(rt, f, "双 11 各渠道 ROAS（平台口径）"), ["d11.platform_roas"]);
+  assert.deepEqual(basis.basisFromText(rt, f, "双 11 平台口径和归因口径的 ROAS 都给我").sort(), ["d11.attributed_roas", "d11.platform_roas"]);
+  assert.equal(basis.basisFromText(rt, f, "把双 11 两种口径的 ROAS 对比一下").length, 2);
+  assert.deepEqual(basis.basisFromText(rt, f, "Platform ROAS for November 1–11"), ["d11.platform_roas"]);
+  assert.deepEqual(basis.basisFromText(rt, f, "双 11 的 ROAS 是多少"), []);
+  assert.deepEqual(basis.basisFromText(rt, f, "按平台看双 11 的 ROAS"), []);
+  assert.deepEqual(basis.basisFromText(rt, f, "Double 11 ROAS by platform"), []);
+  const p = basis.familyOf(rt, "d11.per_buyer")!;
+  assert.deepEqual(basis.basisFromText(rt, p, "9 月普通会员人均订单金额是多少"), []);
+});
+
+test("会话偏好与个人记忆：选过的卡、跳过的卡、记忆里的偏好都算；记忆删了就回到先问", () => {
+  const f = basis.familyOf(rt, "d11.platform_roas")!;
+  const form = basis.basisQuestion([f], "zh").form;
+  const answered = [{ status: "answered" as const, form, values: { basis: "d11.attributed_roas" }, at: 1 }];
+  assert.deepEqual(basis.resolveBasis(rt, f, { text: "那 Google 呢", questions: answered, memories: [] }), { kind: "answered", metric: "d11.attributed_roas" });
+  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [{ status: "skipped", form, at: 1 }], memories: [] }), { kind: "skipped", metric: "d11.platform_roas" });
+  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: ["先给结论再给数据", "说 ROAS 默认用平台口径"] }), { kind: "memory", metric: "d11.platform_roas", memory: "说 ROAS 默认用平台口径" });
+  assert.equal(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: ["先给结论再给数据"] }), null);
+  assert.deepEqual(basis.resolveBasis(rt, f, { text: "ROAS", questions: [], memories: [], nobody: true }), { kind: "nobody", metric: "d11.platform_roas" });
+  // 别的题（不是问口径的卡）不算
+  assert.equal(basis.resolveBasis(rt, f, { text: "ROAS", questions: [{ status: "answered", form: { type: "object", properties: { goal: { type: "string", enum: ["拉新"] } } }, values: { goal: "拉新" }, at: 1 }], memories: [] }), null);
+});
+
+test("提问表单按用户的语言：英文 Platform / Attributed，日文 プラットフォーム / アトリビューション，没有中文口径名", () => {
+  const f = basis.familyOf(rt, "d11.platform_roas")!;
+  const zh = JSON.stringify(basis.basisQuestion([f], "zh"));
+  assert.match(zh, /平台口径/);
+  assert.match(zh, /归因口径/);
+  const en = JSON.stringify(basis.basisQuestion([f], "en"));
+  assert.match(en, /[Pp]latform/);
+  assert.match(en, /[Aa]ttribut/);
+  assert.doesNotMatch(en, /平台口径|归因口径/);
+  const ja = JSON.stringify(basis.basisQuestion([f], "ja"));
+  assert.match(ja, /プラットフォーム/);
+  assert.match(ja, /アトリビューション/);
+  assert.doesNotMatch(ja, /平台口径|归因口径/);
+  assert.equal(dict.translateTerms("ROAS（平台口径） · 平台口径 v1 · 团队维护", "en"), "ROAS (platform-reported basis) · platform-reported basis v1 · team-maintained");
+  assert.equal(dict.displayName("某个自定义口径", "en"), "某个自定义口径", "翻不了原样");
+  assert.equal(dict.displayName("双 11 投放", "ja"), "双11（独身の日）キャンペーン");
+  assert.equal(basis.basisMemoryText(f, "d11.platform_roas", "zh"), "说 ROAS 默认用平台口径");
+});
+
+test("搭建意图：门槛样本的显式说法三语命中对的种类；反例一个都不命中", async () => {
+  const { readFileSync } = await import("node:fs");
+  const set = JSON.parse(readFileSync(new URL("../server/evals/golden/gate-build-intent.json", import.meta.url), "utf8"));
+  const explicit = set.cases.filter((c: any) => /^(D06|D01|D02|D03|D05-owner)/.test(c.id));
+  const miss = explicit.filter((c: any) => build.explicitBuildKind(c.input) !== c.expect.buildKind).map((c: any) => `${c.id} ${c.input} → ${build.explicitBuildKind(c.input)}`);
+  // 显式说法的强提示命中率 ≥ 90%（剩下的靠提示词判断）
+  assert.ok(miss.length <= Math.floor(explicit.length * 0.1), `没命中：\n${miss.join("\n")}`);
+  const negatives = set.cases.filter((c: any) => /^D08/.test(c.id));
+  const wrong = negatives.filter((c: any) => build.explicitBuildKind(c.input)).map((c: any) => `${c.id} ${c.input} → ${build.explicitBuildKind(c.input)}`);
+  assert.deepEqual(wrong, [], "反例不该有强提示");
+  // 模糊说法不给强提示（先问一句由提示词决定）
+  const vague = set.cases.filter((c: any) => /^D07/.test(c.id) && build.explicitBuildKind(c.input) && build.explicitBuildKind(c.input) !== c.expect.buildOrAsk);
+  assert.deepEqual(vague.map((c: any) => c.id), [], "模糊说法命中时种类也要对");
+});
+
+test("按角色：成员 / 查看者没有搭建、编辑者不能接 MCP；系统提示词写明请所有者；强提示也按角色", () => {
+  assert.deepEqual(build.buildKindsFor("member"), []);
+  assert.ok(!build.buildKindsFor("editor").includes("mcp"));
+  assert.ok(build.buildKindsFor("owner").includes("mcp"));
+  const member = build.buildModeSectionText(null, { kumi: true, role: "member" })!;
+  assert.match(member, /^## 搭建\n用户要新建或完善本体/);
+  assert.match(member, /没有搭建权限[\s\S]*所有者/);
+  assert.match(build.buildModeSectionText(null, { kumi: true, role: "editor" })!, /接入 MCP 只有工作空间所有者能做/);
+  assert.match(build.buildIntentHint("连上我们的 Notion", { role: "member" })!, /没有权限[\s\S]*所有者/);
+  assert.match(build.buildIntentHint("做个看板，每周看各渠道 ROAS", { role: "owner" })!, /start_build（kind: "app"）/);
+  assert.equal(build.buildIntentHint("做个看板", { role: "owner", build: { kind: "app", active: true, startedAt: 1 } as never }), null, "已经在搭建里不再提示");
+});
+
+test("多场景先问：选项保留场景原名（英日加译名）、有「都看」；本会话问过就不再问", () => {
+  const rel = [
+    { id: "a", slug: "double11", title: "双 11 投放", description: "2025 年双 11 大促的广告投放复盘。", layer: "scenario", v: 3, types: 2, triggers: [], terms: [], score: 1 },
+    { id: "b", slug: "promo618", title: "618 投放", description: "2026 年 618 大促的广告投放复盘。", layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score: 1 },
+  ] as never[];
+  const en = JSON.stringify(scene.sceneQuestionField(rel, "en"));
+  assert.match(en, /Double 11/);
+  assert.match(en, /618/);
+  assert.match(en, /Both/);
+  const ja = JSON.stringify(scene.sceneQuestionField(rel, "ja"));
+  assert.match(ja, /双11/);
+  const tc = { ontologyCatalog: { relevant: rel }, ontologyInUse: new Set<string>(), askUser: "on" } as never;
+  assert.ok(scene.needsSceneAsk(tc, []));
+  const form = { type: "object", properties: { scene: scene.sceneQuestionField(rel, "zh") } };
+  assert.equal(scene.needsSceneAsk(tc, [{ status: "answered", form, values: { scene: "double11" }, at: 1 }]), null);
+  assert.equal(scene.needsSceneAsk({ ...(tc as object), askUser: "off" } as never, []), null, "没人能回答时不问");
+});
+
+async function start(input: string, as?: { cookie: string }, sessionId?: string) {
+  const sid = sessionId ?? (await app.request("/sessions", "POST", {}, as)).body.id;
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input }, as);
+  assert.equal(r.status, 201, r.text);
+  return { sessionId: sid as string, runId: r.body.runId as string };
+}
+
+test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐藏提示带同一张表单；选了 → 算，并写进个人记忆；下一句同会话不再问", async () => {
+  const seen: ScriptInput[] = [];
+  let step = 0;
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    if (!i.toolResults.length) step = 0;
+    switch (step++) {
+      case 0:
+        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+      case 1: {
+        const q = jsonOf(i.toolResults.at(-1)!.content).question;
+        return { calls: [{ id: "q1", name: "ask_user", args: q }] };
+      }
+      case 2:
+        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+      default:
+        return { text: "好" };
+    }
+  });
+  const { runId, sessionId } = await start("上周的 ROAS 是多少");
+  const run = await app.waitRun(runId, (r) => r.status === "awaiting_approval");
+  const hint = JSON.stringify(seen[0].messages);
+  assert.match(hint, /ontology_hint[\s\S]*第一步就调用 ask_user[\s\S]*平台口径[\s\S]*归因口径/, "隐藏提示带现成的表单");
+  const blocked = jsonOf(seen[1].toolResults.at(-1)!.content);
+  assert.equal(blocked.needsBasis, true);
+  assert.deepEqual(blocked.question.form.properties.basis.oneOf.map((o: any) => o.title), ["平台口径", "归因口径"]);
+  const act = run.actions.find((a: any) => a.kind === "question");
+  assert.equal((await app.request(`/actions/${act.id}/answer`, "POST", { values: { basis: "attributed_roas" } })).status, 200);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  const computed = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
+  assert.ok(computed.metric?.name === "attributed_roas", JSON.stringify(computed).slice(0, 300));
+  assert.match(computed.answerNotes.join("\n"), /用户在提问卡上选了「归因口径」[\s\S]*个人记忆/);
+  const mems = await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } });
+  assert.ok(mems.some((m) => m.content === "说 ROAS 默认用归因口径"), mems.map((m) => m.content).join("|"));
+  // 同一会话再问：记忆 + 会话里选过 → 直接算
+  seen.length = 0;
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m2", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+  });
+  const again = await start("那 Google 的 ROAS 呢", undefined, sessionId);
+  await app.waitRun(again.runId);
+  assert.equal(JSON.stringify(seen[0].messages).split("第一步就调用 ask_user").length - 1, 1, "这一句没有新的先问提示（只有上一句的）");
+  assert.ok(jsonOf(seen.at(-1)!.toolResults.at(-1)!.content).metric, "直接算了");
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+});
+
+test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说了「两种都要」不问；英文提问的表单是英文", async () => {
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+  const seen: ScriptInput[] = [];
+  let step = 0;
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    if (!i.toolResults.length) step = 0;
+    switch (step++) {
+      case 0:
+        return { calls: [{ id: "m0", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+      case 1:
+        return { calls: [{ id: "q0", name: "ask_user", args: jsonOf(i.toolResults.at(-1)!.content).question }] };
+      case 2:
+        return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+      default:
+        return { text: "好" };
+    }
+  });
+  const { runId } = await start("上周 ROAS 多少");
+  const run = await app.waitRun(runId, (r) => r.status === "awaiting_approval");
+  const act = run.actions.find((a: any) => a.kind === "question");
+  await app.request(`/actions/${act.id}/answer`, "POST", { skipped: true });
+  await app.waitRun(runId);
+  const out = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
+  assert.match(out.answerNotes.join("\n"), /按平台口径（你没指定）/);
+
+  seen.length = 0;
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args: { metric: "platform_roas", period: "last_7_days" } }] };
+  });
+  const both = await start("上周平台口径和归因口径的 ROAS 都给我");
+  await app.waitRun(both.runId);
+  assert.ok(jsonOf(seen.at(-1)!.toolResults.at(-1)!.content).metric, "说了两种都要：直接算");
+  assert.doesNotMatch(JSON.stringify(seen[0].messages), /第一步就调用 ask_user/);
+
+  seen.length = 0;
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "title" };
+    seen.push(i);
+    return { text: "ok" };
+  });
+  const en = await start("What was our ROAS last week?");
+  await app.waitRun(en.runId);
+  const hint = JSON.stringify(seen[0].messages);
+  assert.match(hint, /platform-reported basis/);
+  assert.match(hint, /attributed basis/);
+});
+
+test("成员：没有 start_build，系统提示词写明请所有者；所有者「做个看板」有强提示", async () => {
+  const seen: ScriptInput[] = [];
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return { text: "好" };
+  });
+  const member = await app.addMember("member");
+  const m = await start("连上我们的 Notion", member);
+  for (let n = 0; n < 500 && !seen.length; n++) await new Promise((r) => setTimeout(r, 20));
+  for (let n = 0; n < 500; n++) {
+    const r = await app.request(`/runs/${m.runId}`, "GET", undefined, member);
+    if (!["running", "awaiting_approval"].includes(r.body?.status)) break;
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  assert.ok(!seen[0].tools.includes("start_build"), seen[0].tools.join(","));
+  assert.match(seen[0].system, /没有搭建权限/);
+  assert.match(JSON.stringify(seen[0].messages), /没有权限进这种搭建/);
+  seen.length = 0;
+  const o = await start("做个看板，每周看各渠道 ROAS");
+  await app.waitRun(o.runId);
+  assert.ok(seen[0].tools.includes("start_build"));
+  assert.match(JSON.stringify(seen[0].messages), /明确的搭建请求（应用）/);
+});

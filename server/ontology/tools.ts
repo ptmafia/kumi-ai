@@ -32,6 +32,9 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
+import { basisGate, basisInputs } from "./basis.ts";
+import { sceneGate } from "./scene-ask.ts";
+import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
@@ -886,6 +889,12 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       const base = scoped ?? toolContext.ontology;
       const t = base ? typeOrFail(base, params.type) : null;
       const r = await guard(kit, toolContext, context, t?.ontologyId, scoped);
+      // 多个场景都相关、用户没选：先问场景（发布门槛 J 类）；查的是公共本体的类型时不拦
+      if (picked && !toolContext.ontologyEval && t?.ontologyId !== toolContext.ontology?.core?.id) {
+        const inputs = await basisInputs(toolContext);
+        const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang);
+        if (scene) return kit.textResult(scene);
+      }
       return span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
         const started = Date.now();
         let out;
@@ -923,14 +932,53 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         ontologyId = undefined;
       }
       const r = await guard(kit, toolContext, context, ontologyId, scoped);
+      // 期间写成了 JSON 字符串（"{\"from\": …}"）：解析后再用（门槛 A03：deepseek 常这样写，整轮取数失败）
+      if (typeof params.period === "string" && params.period.trim().startsWith("{")) {
+        try {
+          params.period = JSON.parse(params.period) as never;
+        } catch {
+          /* 原样交给期间解析报错 */
+        }
+      }
+      // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
+      let basisNote = "";
+      let lang: TermLang = "zh";
+      if (!toolContext.ontologyEval) {
+        const inputs = await basisInputs(toolContext);
+        lang = inputs.lang;
+        // 多个场景都相关、用户没选：先问场景（server/ontology/scene-ask.ts，发布门槛 J 类）
+        const scene = picked && ontologyId !== toolContext.ontology?.core?.id ? sceneGate(toolContext, picked.entry.id, inputs.questions, lang) : null;
+        if (scene) return kit.textResult(scene);
+        let full: string | undefined;
+        try {
+          full = findMetric(r, params.metric).name;
+        } catch {
+          full = undefined;
+        }
+        if (full) {
+          const gate = await basisGate(toolContext, r, full, inputs).catch((e) => {
+            console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
+            return null;
+          });
+          if (gate && "blocked" in gate) return kit.textResult(gate.blocked);
+          basisNote = gate?.note ?? "";
+        }
+      }
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
         try {
-          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText });
+          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}) });
         } catch (e) {
           await recordMissingMetric(toolContext, r, e, params.metric);
           explain(e);
+        }
+        if (basisNote) out!.answerNotes.unshift(basisNote);
+        // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
+        if (lang !== "zh") {
+          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang) };
+          out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
+          out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
         }
         s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
         // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标

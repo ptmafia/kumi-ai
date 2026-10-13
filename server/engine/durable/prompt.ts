@@ -175,7 +175,7 @@ export const KUMI_SECTION_KEYS = [...PART_SECTIONS.map(([k]) => k), "personal-me
 export function buildModeSection(rec: RunRecord): string | undefined {
   const kumi = isKumiConfig(rec.tc.effectiveCfg) && !rec.parentRunId && rec.mention?.role !== "mentioned";
   if (!kumi) return undefined;
-  return buildModeSectionText(rec.tc.build, { kumi });
+  return buildModeSectionText(rec.tc.build, { kumi, role: rec.ctx.role });
 }
 
 const clean = (t: string | undefined | null): string | undefined => t?.trim() || undefined;

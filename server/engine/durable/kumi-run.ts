@@ -73,7 +73,7 @@ import { turnLimitReached } from "../generation.ts";
 import { withToolHistoryGuard } from "../generation.ts";
 import { createAssetHintsBeforeRun } from "../workspace-assets.ts";
 import { createChatHistoryBeforeRun } from "../../memory/inject.ts";
-import { createOntologyIntentHint } from "../../ontology/kumi-scope.ts";
+import { kumiTurnHint } from "../intent-hints.ts";
 import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
@@ -876,7 +876,8 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const prelude: TurnPrelude = {
     assetHints: hint(createAssetHintsBeforeRun() as never, runId),
     chatHistory: hint(createChatHistoryBeforeRun() as never, runId),
-    ontologyHint: hint(createOntologyIntentHint() as never, runId),
+    // 本体意图 + 先问（场景 / 口径）+ 搭建意图（server/engine/intent-hints.ts，发布门槛 A / D / J 类）
+    ontologyHint: kumiTurnHint(runId),
     sources: async (text) => turnSources(rec, text),
     uiContext: hint(createUiContextBeforeRun() as never, runId),
   };

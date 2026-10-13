@@ -15,6 +15,7 @@ import { identifiersIn } from "../../shared/ontology/version.ts";
 import { bucketOf, localDate, inRange, previousPeriod, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../../shared/ontology/labels.ts";
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
@@ -892,7 +893,17 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const base = baseMeasures(rt, m)[0]!;
   // 分组名按统一规则认（全名、短名、自己的属性都行），换成指标声明里的写法（走查 12 N6）
   const declaredDims = [...(def.dimensions ?? []), "date"];
-  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? g))];
+  // 也认维度的标题（「双 11 广告活动 · 平台」「平台」）：模型照工具结果里的 dimensionTitles 写标题时不再整轮报错（门槛 A03 / B01）
+  const titleKey = (s: string) => normalizeText(s);
+  const byTitle = (g: string) => {
+    const n = titleKey(g);
+    const hits = declaredDims.filter((d) => {
+      const t = dimensionTitle(rt, base.onType, d);
+      return titleKey(t) === n || titleKey(t.split(" · ").pop() ?? "") === n;
+    });
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? byTitle(g) ?? g))];
   if (input.grain && !groupBy.includes("date")) groupBy.push("date");
   const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });

@@ -682,6 +682,11 @@ export type OntologyChangesData = {
   segments?: SegmentPreview[];
   /** 确认卡：变更里的负责人（P1 N2）——负责人怎么定、新规则会归给谁、哪些对象的负责人会变 */
   owners?: OwnerPreview[];
+  /**
+   * 确认卡：确认的人能发布这个本体（拆进公共本体的那部分要能发布公共本体）——确认就是评审，必须评审的条目确认后直接记为评审通过
+   * （单一主助手设计 §3.3「同一张卡，不叠加」）。只在搭建模式的 save_ontology 上出现。
+   */
+  confirmApproves?: boolean;
 };
 
 /**

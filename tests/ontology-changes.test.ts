@@ -78,7 +78,7 @@ const channelProp = { op: "add", kind: "property", type: "initiative", name: "ch
 const noteProp = { op: "add", kind: "property", type: "initiative", name: "note", value: { name: "note", title: "备注", type: "text", description: "团队写的补充说明" } };
 const tzSetting = { op: "update", kind: "setting", name: "timezone", value: "Asia/Tokyo" };
 
-test("构建助手：缺说明被拒 → 确认卡 → 修改一条、取消一条 → 写进草稿（设置、自动应用）→ 结果卡 → 发布检查拦必须评审的", async () => {
+test("搭建模式：缺说明被拒 → 确认卡 → 修改一条、取消一条 → 写进草稿（设置、自动应用）→ 结果卡；能发布的人确认即评审通过", async () => {
   let refused = "";
   let tools: string[] = [];
   let saved: any = null;
@@ -151,26 +151,56 @@ test("构建助手：缺说明被拒 → 确认卡 → 修改一条、取消一�
   // 结果：给模型的话 + 清单卡片
   assert.equal(saved.saved, true);
   assert.deepEqual(saved.autoApplied, { v: 2, count: 1 });
-  assert.match(saved.next, /必须评审/);
-  // 工作空间里能发布的只有所有者自己：不发起评审，请用户在「待处理」里直接通过（真实模型走查 9 严重 5；有别人能发布时见 ontology-review）
-  assert.match(saved.next, /只有用户自己.*「待处理」里直接点「通过」/);
+  // 能发布的人（所有者）在确认卡上点了允许：确认就是评审，必须评审的口径直接记为评审通过（单一主助手设计 §3.3「同一张卡，不叠加」）
+  assert.equal(p.data.confirmApproves, true, "确认卡写明确认即评审通过");
+  assert.match(saved.next, /已经记为评审通过/);
+  assert.doesNotMatch(saved.next, /「待处理」里直接点「通过」/);
   assert.doesNotMatch(saved.next, /start_review/);
+  assert.match(saved.next, /publish_ontology/);
   const res = resultOf(await messagesOf(sessionId), "c_save");
   assert.equal(res.details.kind, "card");
   assert.equal(res.details.card.type, "ontology_changes");
   assert.ok(!res.details.card.actions.some((a: any) => a.kind === "review"), "不给「发起评审」");
   assert.equal(res.details.card.data.saved.autoApplied.v, 2);
-  // 发布检查：助手提出、必须评审的口径没通过 → 拦
+  const card = res.details.card.data.groups.flatMap((g: any) => g.items).find((x: any) => x.name === "budget_total");
+  assert.equal(card.review?.verdict, "approve", "结果卡上写评审通过");
+  assert.equal(res.details.card.data.counts.reviewed, 1);
+  // 草稿里记下评审结论；发布检查不再拦这条，待处理里也没有
+  assert.ok(Object.values(ontologyData(await getOntology(owner, "core")).draft.reviewed ?? {}).some((r: any) => r.verdict === "approve" && r.by === owner.userId));
   const chk = await publishCheck(owner, "core");
-  assert.ok(chk.problems.some((x) => x.code === "needs_review" && /预算合计（含税）/.test(String(x.params?.names))), JSON.stringify(chk.problems));
-  // 待处理清单：同一条
+  assert.ok(!chk.problems.some((x) => x.code === "needs_review"), JSON.stringify(chk.problems));
   const list = (await app.request("/ontology/core/changes")).body;
-  assert.equal(list.pending, 1);
-  assert.equal(list.groups[0].items[0].blocking, true);
-  assert.equal(list.can.decide, true);
-  // 总览公共本体卡同一个数
+  assert.equal(list.pending, 0);
   const ov = (await app.request("/ontology")).body;
-  assert.equal(ov.core.pending, 1);
+  assert.equal(ov.core.pending, 0);
+});
+
+test("不能发布公共本体的编辑者在确认卡上允许：照常走评审（发布检查拦、待处理里有）", async () => {
+  const editor = await app.addMember("editor");
+  let saved: any = null;
+  const change = { ...metricChange(), value: { ...metricChange().value, title: "预算合计（编辑者改）" } };
+  script = (i) => {
+    const n = i.toolResults.length;
+    if (n === 0) return { calls: [{ id: "c_ed", name: "save_ontology", args: { changes: [change] } }] };
+    if (n === 1) {
+      saved = jsonOf(i.toolResults[0].content);
+      return { text: "写进草稿了" };
+    }
+    return { text: "好" };
+  };
+  const { runId } = await start(agentId, "预算口径再改一下", editor);
+  const w = await waiting(runId, editor);
+  assert.equal(w.status, "awaiting_approval", w.error);
+  assert.equal(w.actions[0].preview.data.confirmApproves, undefined, "编辑者确认不算评审");
+  assert.equal((await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true }, editor)).status, 200);
+  assert.equal((await pollRun(runId, (r) => !["running", "awaiting_approval"].includes(r.status), editor)).status, "completed");
+  assert.match(saved.next, /必须评审/);
+  const chk = await publishCheck(owner, "core");
+  assert.ok(chk.problems.some((x) => x.code === "needs_review" && /编辑者改/.test(String(x.params?.names))), JSON.stringify(chk.problems));
+  assert.equal((await app.request("/ontology/core/changes")).body.pending, 1);
+  // 收拾：撤回这条，后面的用例从干净的草稿开始
+  const item = (await app.request("/ontology/core/changes")).body.groups[0].items[0];
+  assert.equal((await app.request("/ontology/core/changes/revert", "POST", { ids: [item.id] })).status, 200);
 });
 
 test("拒绝确认：不写入", async () => {

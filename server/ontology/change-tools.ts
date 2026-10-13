@@ -14,8 +14,8 @@ import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { markChangesCardShown } from "../engine/cards/show-card.ts";
 import { Type, type Static } from "typebox";
 import { repo } from "../db/data-source.ts";
-import { Sessions } from "../db/entities.ts";
-import { ApiError, fail, resource, type Context } from "../store";
+import { Actions, Sessions } from "../db/entities.ts";
+import { ApiError, authorize, fail, resource, type Context } from "../store";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { NO_OWNER, ownerLeft, ownerRuleSentence, ownerSentences, P, segmentKnobsPhrase, segmentPhrase, segmentUsesWindow, toMsg, type PhraseArg, type TextMsg } from "../../shared/ontology/readable.ts";
 import { memberNames, previewOwnerChange } from "./owners.ts";
@@ -31,7 +31,7 @@ import { CallRefused } from "../engine/approval";
 import { checkScenarioInput, createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
-import { changesCard } from "./change-review.ts";
+import { approveConfirmedChanges, canPublishOntology, changeKey, changesCard } from "./change-review.ts";
 import { markUnverifiedPreviews, sessionScenario } from "./build/session-build.ts";
 import { sessionToolResults } from "../engine/cards/sources.ts";
 import { collectNumbers } from "../../shared/ontology/build/number-provenance.ts";
@@ -129,7 +129,9 @@ export async function changesPreview(tc: ToolContext, raw: unknown, via: "assist
   // 新增分群的阈值、期间可以在卡上改（修改后执行）
   const segEdit = segments.filter((x) => x.op === "add" && x.arg !== undefined).flatMap((x) => [`/changes/${x.arg}/value/where`, `/changes/${x.arg}/value/window`]);
   const editable = ["/skip", "/noAutoDimensions", ...new Set([...items.flatMap((i) => [i.edit?.title, i.edit?.description].filter((x): x is string => !!x)), ...segEdit])];
-  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}), ...(owners.length ? { owners } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+  // 搭建模式：运行者能发布这个本体（拆进公共本体的部分要能发布公共本体）时，确认就是评审（§3.3「同一张卡，不叠加」）
+  const confirmApproves = via === "assistant" && items.some((i) => i.mustReview && i.classification !== "owner") && (await canPublishOntology(asUser(tc.ctx), plan.target.a.id)) && (!plan.core || (await canPublishOntology(asUser(tc.ctx), plan.core.a.id)));
+  return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}), ...(owners.length ? { owners } : {}), ...(confirmApproves ? { confirmApproves: true } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
 }
 
 /**
@@ -320,17 +322,20 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
   // 拆进公共本体的条目在公共本体的「待处理」里处理（下面单独写），这里只说本体自己的
   const ownItems = d.groups.flatMap((g) => g.items);
-  const must = ownItems.filter((i) => i.mustReview);
+  const must = ownItems.filter((i) => i.mustReview && i.review?.verdict !== "approve");
+  // 能发布的人在确认卡上点了允许：这批必须评审的已经记为评审通过（§3.3「同一张卡，不叠加」）
+  const approved = all.filter((i) => i.mustReview && i.review?.verdict === "approve");
   const owner = all.filter((i) => i.classification === "owner");
   const next: string[] = [];
   if (extra.autoApplied) next.push(`只新增的 ${extra.autoApplied.count} 条已自动应用（v${extra.autoApplied.v}），Agent 马上能用。`);
   // 这批自己的条目全都自动应用了：已经生效，不用待处理也不用发布（走查 11 严重 4：先说「已自动生效（第 3 版）」又叫用户去待处理通过再发布）
   const allApplied = !!extra.autoApplied && ownItems.length > 0 && ownItems.every((i) => i.autoApply);
   if (allApplied) next.push(`这批已经全部生效（v${extra.autoApplied!.v}）：不用去「待处理」，也不用发布，不要叫用户去点通过或发布。`);
-  if (extra.sole && !allApplied && (must.length || !d.split)) next.push(must.length ? `${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}` : extra.sole);
+  if (approved.length) next.push(`用户能发布这个本体，确认这张卡就是评审：${approved.length} 条必须评审的（${approved.map(line).join("、")}）已经记为评审通过，不用再去「待处理」里通过，也不要发起评审。`);
+  if (extra.sole && !allApplied && must.length) next.push(`${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}`);
   else if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：先问用户要不要请同事评审；要的话请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
-  if (d.split) {
+  if (d.split && d.split.groups.some((g) => g.items.some((i) => !(i.mustReview && i.review?.verdict === "approve")))) {
     const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
     const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
     // 公共本体的名字是默认名时不拼成「公共本体「公共本体」」（走查 11 G6）
@@ -344,7 +349,7 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
-  next.push(`用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。${allApplied ? "" : "你不能发布：发布由用户在本体页点「发布」。"}`);
+  next.push(`用一两句业务话告诉用户改了什么。这张清单卡片就是给用户看的，不要再用 show_card 把这些变更做成「采纳 / 忽略」清单。${allApplied ? "" : "发布要用户确认：检查都过了以后调 publish_ontology，用户在发布确认卡上点「发布」（用户说「发布吧」时也这样做）。"}`);
   return {
     saved: true,
     ontology: { id: d.ontologyId, name: d.ontologyName, layer: d.layer },
@@ -358,18 +363,54 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   };
 }
 
+/**
+ * 这次调用是谁在确认卡上点的允许（actions 行的 decidedBy）：自动运行、免确认名单放行的不算人确认（返回 null）。
+ * 点的人不是运行者时按他自己的权限算。
+ */
+async function confirmer(t: ToolContext, toolCallId: string | undefined): Promise<Context | null> {
+  if (!toolCallId) return null;
+  const rows = await repo(Actions).find({ where: { workspaceId: t.ctx.workspaceId, toolCallId }, select: { id: true, runId: true, status: true, decidedBy: true, createdAt: true }, order: { createdAt: "DESC" }, take: 5 });
+  const row = rows.find((r) => r.runId === t.runId) ?? rows[0];
+  const by = row?.status === "approved" || row?.status === "running" || row?.status === "completed" ? row.decidedBy : null;
+  if (!by || by === "auto" || by === "solo") return null;
+  if (by === t.ctx.userId) return asUser(t.ctx);
+  return authorize(by, t.ctx.workspaceId).then((c) => ({ ...c, trusted: false }), () => null);
+}
+
+/** 记为评审通过的条目：卡片上写「评审通过」，计数跟着变 */
+function withApproved(groups: OntologyChangesData["groups"], keys: Set<string>, by: string): OntologyChangesData["groups"] {
+  if (!keys.size) return groups;
+  const at = Date.now();
+  return groups.map((g) => ({ ...g, items: g.items.map((i) => (keys.has(changeKey(i)) && i.mustReview ? { ...i, review: { verdict: "approve" as const, by, at } } : i)) }));
+}
+
 /** 执行：写进草稿，结果卡是同一张清单 */
-async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant" | "agent", context?: ChordContext) {
+async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant" | "agent", context?: ChordContext, toolCallId?: string) {
   const locale = localeOf(t);
   const checked = await withCheckedPreviews(t, p, context);
   const { previewNotes, ...args } = checked;
-  const r = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale }).catch((e: unknown) => {
+  const saved = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale }).catch((e: unknown) => {
     // i18n-ignore：给模型看的工具错误
     throw via === "agent" && e instanceof Error && !(e instanceof ApiError) ? new Error(agentRefusal(e.message)) : e;
   });
+  // 搭建模式里能发布的人点了允许：这批必须评审的条目直接记为评审通过（确认卡就是评审，§3.3「同一张卡，不叠加」）
+  let r = saved;
+  const who = via === "assistant" ? await confirmer(t, toolCallId) : null;
+  if (who) {
+    const keysOf = (gs: OntologyChangesData["groups"]) => new Set(gs.flatMap((g) => g.items).filter((i) => i.mustReview).map(changeKey));
+    const own = await approveConfirmedChanges(who, saved.data.ontologyId, keysOf(saved.data.groups)).catch(() => new Set<string>());
+    const core = saved.data.split ? await approveConfirmedChanges(who, saved.data.split.coreId, keysOf(saved.data.split.groups)).catch(() => new Set<string>()) : new Set<string>();
+    if (own.size || core.size) {
+      const groups = withApproved(saved.data.groups, own, who.userId);
+      const split = saved.data.split ? { ...saved.data.split, groups: withApproved(saved.data.split.groups, core, who.userId) } : undefined;
+      const all = [...groups, ...(split?.groups ?? [])].flatMap((g) => g.items);
+      r = { ...saved, data: { ...saved.data, groups, ...(split ? { split } : {}), counts: changeCounts(all) } };
+    }
+  }
+  const open = (i: ChangeItem) => i.mustReview && i.review?.verdict !== "approve";
   // 能发布的只有用户自己：不给「发起评审」，请用户在「待处理」里直接通过（走查 9 严重 5）
   const sole = await soleReviewerText(t.ctx, r.data.ontologyId, r.data.ontologyName, r.data.layer, r.data.groups.flatMap((g) => g.items)).catch(() => null);
-  const reviewable = !sole && [...r.data.groups, ...(r.data.split?.groups ?? [])].some((g) => g.items.some((i) => i.mustReview));
+  const reviewable = !sole && [...r.data.groups, ...(r.data.split?.groups ?? [])].some((g) => g.items.some(open));
   const card = changesCard(r.data, locale, { reviewable });
   markChangesCardShown(t.runId);
   const out = resultForModel(r.data, { ...r, sole });
@@ -420,9 +461,9 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         OWNER_HINT,
       parameters: changeSetParams,
       executionMode: "sequential",
-      async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+      async execute(id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await still(t, context);
-        return execChangeSet(t, p, "assistant", context);
+        return execChangeSet(t, p, "assistant", context, id);
       },
     } as unknown as KumiTool<ToolContext>,
     {

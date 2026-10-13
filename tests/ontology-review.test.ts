@@ -60,19 +60,29 @@ const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ w
 let script: (i: ScriptInput) => any = () => ({ text: "好" });
 model.setScript("rev-model", (i) => script(i));
 
-async function run(input: string, calls: { id: string; name: string; args: unknown }[], approve = true) {
+// 会话里的评审路径：由不能发布公共本体的编辑者在搭建模式里提交（能发布的人确认即评审通过，见 ontology-changes）
+async function run(input: string, calls: { id: string; name: string; args: unknown }[], approve = true, as: { cookie: string } = editor) {
   script = (i) => (i.toolResults.length < calls.length ? { calls: [calls[i.toolResults.length]] } : { text: "好" });
-  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id as string;
-  const r = await app.request(`/sessions/${s}/runs`, "POST", { input });
+  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } }, as)).body.id as string;
+  const r = await app.request(`/sessions/${s}/runs`, "POST", { input }, as);
   assert.equal(r.status, 201, r.text);
   const decided = new Set<string>();
+  const poll = async (done: (x: any) => boolean) => {
+    for (let n = 0; n < 600; n++) {
+      const x = await app.request("/runs/" + r.body.runId, "GET", undefined, as);
+      if (x.status !== 200) throw new Error(x.text);
+      if (done(x.body)) return x.body;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    throw new Error("运行没有到达预期状态");
+  };
   for (let n = 0; n < 20; n++) {
     // 刚确认过的那条还挂着时（状态还没更新）接着等，不重复确认
-    const w = await app.waitRun(r.body.runId, (x: any) => x.status !== "running" && !(x.status === "awaiting_approval" && (x.actions ?? []).every((a: any) => decided.has(a.id))));
+    const w = await poll((x: any) => x.status !== "running" && !(x.status === "awaiting_approval" && (x.actions ?? []).every((a: any) => decided.has(a.id))));
     if (w.status !== "awaiting_approval") return { sessionId: s, run: w };
     for (const a of w.actions) {
       decided.add(a.id);
-      assert.equal((await app.request(`/actions/${a.id}/decision`, "POST", { approved: approve })).status, 200);
+      assert.equal((await app.request(`/actions/${a.id}/decision`, "POST", { approved: approve }, as)).status, 200);
     }
   }
   throw new Error("没结束");
@@ -84,7 +94,7 @@ test("会话里的清单卡片发起评审 → 两人逐组通过 → 草稿条�
   const { sessionId, run: r } = await run("改预算口径", [{ id: "c_save", name: "save_ontology", args: { changes: [metricChange()] } }]);
   assert.equal(r.status, "completed", r.error);
   assert.ok((await publishCheck(owner, "core")).problems.some((x) => x.code === "needs_review"));
-  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_save", reviewers: [{ userId: "u_onto_boss" }, { userId: "u_onto_analyst" }], continueOnClose: false });
+  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_save", reviewers: [{ userId: "u_onto_boss" }, { userId: "u_onto_analyst" }], continueOnClose: false }, editor);
   assert.equal(rv.status, 201, rv.text);
   assert.deepEqual(rv.body.items, [{ id: "metric", title: "changes::口径" }]);
   // 通知了评审人
@@ -109,7 +119,7 @@ test("会话里的清单卡片发起评审 → 两人逐组通过 → 草稿条�
 test("退回带批注：草稿记退回与批注，结论写回会话，仍然拦发布", async () => {
   const change = { ...metricChange(), value: { ...(metricChange().value as object), title: "预算合计（含运费）" } };
   const { sessionId } = await run("再改", [{ id: "c_save2", name: "save_ontology", args: { changes: [change] } }]);
-  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_save2", reviewers: [{ userId: "u_onto_boss" }], continueOnClose: false });
+  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_save2", reviewers: [{ userId: "u_onto_boss" }], continueOnClose: false }, editor);
   assert.equal(rv.status, 201, rv.text);
   await respond(rv.body.id, boss, [{ itemId: "metric", verdict: "reject", comment: "运费不该算进预算" }]);
   const rec = Object.values((await draftOf()).draft.reviewed ?? {});
@@ -119,7 +129,7 @@ test("退回带批注：草稿记退回与批注，结论写回会话，仍然�
   const list = (await app.request("/ontology/core/changes")).body;
   assert.equal(list.groups[0].items[0].review.verdict, "reject");
   // 结论写回会话（「评审结论」消息）
-  const msgs = (await app.request(`/sessions/${sessionId}`)).body.messages as any[];
+  const msgs = (await app.request(`/sessions/${sessionId}`, "GET", undefined, editor)).body.messages as any[];
   assert.ok(msgs.some((m) => JSON.stringify(m).includes("review_result") && JSON.stringify(m).includes("运费不该算进预算")));
 });
 
@@ -182,10 +192,10 @@ test("show_ontology_changes：把待处理整理成清单卡片，接着能发�
     { id: "c_show", name: "show_ontology_changes", args: {} },
   ]);
   assert.equal(r.status, "completed", r.error);
-  const msgs = (await app.request(`/sessions/${sessionId}`)).body.messages as any[];
+  const msgs = (await app.request(`/sessions/${sessionId}`, "GET", undefined, editor)).body.messages as any[];
   const res = msgs.find((m) => m.role === "toolResult" && m.data.toolCallId === "c_show").data;
   assert.equal(res.details.card.type, "ontology_changes");
   assert.ok(res.details.card.data.groups.flatMap((g: any) => g.items).some((x: any) => x.kind === "metric"));
-  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_show", reviewers: [{ userId: "u_onto_boss" }], continueOnClose: false });
+  const rv = await app.request("/reviews", "POST", { sessionId, stepId: "c_show", reviewers: [{ userId: "u_onto_boss" }], continueOnClose: false }, editor);
   assert.equal(rv.status, 201, rv.text);
 });

@@ -2,7 +2,7 @@
 // 从「没有合适的模板」入口走到 Kumi 回答。每一步截图（1280×800 / 1280×640 / 420 宽）、做几何断言和关键文字断言。
 //
 //   W1 侧栏「本体」空状态：按钮「新建本体 | 用营销起步模板开始」；模板对话框里有同样显眼的「我的场景没有合适的模板 → 让 Kumi 从零搭建」；
-//   W2 点它 → 回首页（不点名 Agent）、输入框上方显示搭建意图（新建本体）、预填「从零搭建」；上传「达人名单.csv」发出去 →
+//   W2 点它 → 回首页（不点名 Agent）、输入框预选「搭本体」标签（占位提示是搭建说明）、预填「从零搭建」；上传「达人名单.csv」发出去 →
 //      会话一建好就在本体搭建模式里（session.build；系统提示有「你是 Kumi」「## 搭建模式：本体」，搭建工具都在）；
 //      页头「正在搭建本体 · 第 N/5 步」+「结束搭建」，会话列表「搭建 · X」；Kumi 第一句话说清怎么一步步建（7 步），出第 1 步选择题 →「全部按推荐」；
 //   W3 从达人名单长出「达人」→ 本体变更确认卡（联系人微信是个人信息）→ 允许执行；
@@ -14,7 +14,7 @@
 //       验证规则页签句子用标题、说明标「旧写法，待处理」；本体页 ?open=pending / publish 打开就做、做完从地址里去掉（?open=bind 旧链接按普通本体页打开）；
 //   W6d 关系图：按关系排（达人在上、合作在下），数据都由团队维护时不上色、只写一句话，指标收进卡片；
 //   W7 发布后不用绑定（单一主助手 S1-4）：概览「去问问题」打开 Kumi 新会话（日常问答，不在搭建模式），回答「上个月各平台达人的单次互动成本」：卡片带来源；
-//   W8 总览场景区「新建场景本体」→ 首页搭建意图（新建场景本体）+ 预填；「手动新建」对话框里的「让 Kumi 搭建」带上名字；
+//   W8 总览场景区「新建场景本体」→ 首页预选「搭本体」（意图带 layer=scenario）+ 预填；「手动新建」里的「让 Kumi 搭建」带上名字；「+」→「让 Kumi 搭」→「搭本体」；
 //   W9 没有数据包的平台：假「小红书」在同一个对话里（回到搭建模式）建非标准读动作 → 从样本长出「小红书笔记」（游标翻页）→ 发布 → 首页问 Kumi 实时查询。
 // 任何界面上都不能出现「构建助手」「新建 Agent」「绑定到 Agent」「选一个 Agent」。
 // 三语：zh 全流程；en / ja 看空状态（另一个空工作空间）、模板对话框、新建场景、首页搭建意图、搭建会话、问答卡片（en 里不能有汉字，用户内容除外）。
@@ -558,6 +558,38 @@ try {
     const cur = await ok("GET", "/ontology/core");
     return ok("POST", "/ontology/core/publish", { expectedDraftHash: cur.data.draftHash });
   };
+  /** 首页预选的搭建标签（输入框里的「搭本体」）：等到它出来，读出标签、占位提示、预填与记下的搭建意图（含 target） */
+  const landed = async () => {
+    const box = page.locator("textarea[data-composer]");
+    await box.waitFor({ timeout: 15000 });
+    const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
+    await chip.waitFor({ timeout: 10000 });
+    for (let i = 0; i < 30 && !(await box.inputValue()); i++) await page.waitForTimeout(200);
+    const stored = await page.evaluate(() => {
+      const ws = localStorage.getItem("kumi-workspace") || "";
+      try {
+        return JSON.parse(localStorage.getItem(`kumi-build-intent:${ws}`) || "null");
+      } catch {
+        return null;
+      }
+    });
+    return {
+      url: page.url(),
+      chip: (await chip.innerText()).trim(),
+      remove: (await chip.locator("button").first().getAttribute("aria-label").catch(() => null)) ?? "",
+      placeholder: (await box.getAttribute("placeholder")) ?? "",
+      prefill: await box.inputValue(),
+      stored,
+    };
+  };
+  /** 不发、取消：点标签上的 × 清掉搭建，输入框清空（不然后面首页的提问会进搭建模式） */
+  const cancelIntent = async () => {
+    await page.locator('[data-composer-chip="build"] button').first().click();
+    await page.locator('[data-composer-chip="build"]').waitFor({ state: "detached", timeout: 5000 });
+    await page.locator("textarea[data-composer]").fill("");
+    const left = await page.evaluate(() => localStorage.getItem(`kumi-build-intent:${localStorage.getItem("kumi-workspace") || ""}`));
+    if (left) errors.push(`[${LANG}] 取消搭建标签后搭建意图还在：${left}`);
+  };
   const useWorkspace = async (id) => {
     await page.evaluate((w) => localStorage.setItem("kumi-workspace", w), id);
     await page.goto(base + "/#/ontology");
@@ -615,12 +647,11 @@ try {
     const kumiId = (await ok("GET", "/bootstrap")).assistant?.agentId;
     const homeAgent = await page.locator("[data-home-agent]").first().getAttribute("data-home-agent");
     if (!kumiId || homeAgent !== kumiId) errors.push(`[W2] 首页新会话应建在 Kumi 名下：${homeAgent} / ${kumiId}`);
-    const intent = page.locator('[data-home-build-intent="ontology"]');
-    await intent.waitFor({ timeout: 10000 });
-    const it = (await intent.innerText()).trim();
-    if (!/^新建本体 · 告诉 Kumi 你要分析什么/.test(it)) errors.push(`[W2] 首页搭建意图不对：${it}`);
-    for (let i = 0; i < 30 && !(await box.inputValue()); i++) await page.waitForTimeout(200);
-    const prefill = await box.inputValue();
+    const l0 = await landed();
+    if (l0.chip !== "搭本体" || l0.remove !== "取消「搭本体」") errors.push(`[W2] 输入框里应预选「搭本体」标签（× 取消「搭本体」）：${JSON.stringify(l0)}`);
+    if (l0.placeholder !== "告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[W2] 选了搭本体时占位提示应是搭建说明：${l0.placeholder}`);
+    if (l0.stored?.kind !== "ontology" || l0.stored?.target) errors.push(`[W2] 记下的搭建意图不对：${JSON.stringify(l0.stored)}`);
+    const prefill = l0.prefill;
     if (prefill !== "我的场景没有合适的模板，带我从零搭建本体") errors.push(`[W2] 预填不对：${prefill}`);
     named.push(prefill);
     await attach(KOLS);
@@ -640,7 +671,11 @@ try {
     if (startBuilds.length) errors.push(`[W2] 第一条消息不该再靠 start_build 进搭建：${startBuilds.join(" / ")}`);
     const p0 = buildPrompts[0];
     if (!p0 || !p0.kumi || !p0.mode || p0.tools.length) errors.push(`[W2] 搭建请求的系统提示 / 工具不对：${JSON.stringify(p0)}`);
-    if (await intent.count()) errors.push("[W2] 发出后首页搭建意图应该清掉");
+    await page.goto(base + "/#/");
+    await page.locator("textarea[data-composer]").waitFor({ timeout: 15000 });
+    if (await page.locator('[data-composer-chip="build"]').count()) errors.push("[W2] 发出后首页不该还预选着「搭本体」");
+    await page.goto(base + `/#/c/${buildSid}`);
+    await page.locator("[data-transcript]").waitFor({ timeout: 15000 });
     // 页头：「正在搭建本体 · 第 N/5 步」+「结束搭建」；会话列表「搭建 · X」
     const badge = (await page.locator("[data-build-badge]").first().innerText({ timeout: 10000 })).trim();
     if (!/^正在搭建本体 · 第 [1-5]\/5 步$/.test(badge)) errors.push(`[W2] 页头搭建标签不对：${badge}`);
@@ -947,21 +982,6 @@ try {
     await convoViewports("W14-会话-单次互动成本卡片", async () => card.scrollIntoViewIfNeeded());
   });
 
-  /** 首页搭建意图：等到它出来、读出意图与预填 */
-  const landed = async () => {
-    const box = page.locator("textarea[data-composer]");
-    await box.waitFor({ timeout: 15000 });
-    const intent = page.locator('[data-home-build-intent="ontology"]');
-    await intent.waitFor({ timeout: 10000 });
-    for (let i = 0; i < 30 && !(await box.inputValue()); i++) await page.waitForTimeout(200);
-    return { url: page.url(), intent: (await intent.innerText()).trim(), prefill: await box.inputValue() };
-  };
-  /** 不发、取消：× 清掉搭建意图，输入框清空（不然后面首页的提问会进搭建模式） */
-  const cancelIntent = async () => {
-    await page.locator("[data-home-build-intent] button").first().click();
-    await page.locator("[data-home-build-intent]").waitFor({ state: "detached", timeout: 5000 });
-    await page.locator("textarea[data-composer]").fill("");
-  };
   await step("W8 总览场景区「新建场景本体」→ 首页搭建意图 + 预填；「手动新建」对话框里的「让 Kumi 搭建」带上名字", null, async () => {
     await page.goto(base + "/#/ontology");
     await page.reload();
@@ -973,7 +993,8 @@ try {
     await entry.click();
     const a = await landed();
     if (/agent=/.test(a.url) || !/^#\/(\?|$)/.test(new URL(a.url).hash || "#/")) errors.push(`[W8] 应回首页、不点名 Agent：${a.url}`);
-    if (!/^新建场景本体 · 告诉 Kumi 你要分析什么/.test(a.intent)) errors.push(`[W8] 首页搭建意图不对：${a.intent}`);
+    if (a.chip !== "搭本体" || a.placeholder !== "告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[W8] 输入框应预选「搭本体」、占位提示是搭建说明：${JSON.stringify(a)}`);
+    if (a.stored?.kind !== "ontology" || a.stored?.target?.layer !== "scenario") errors.push(`[W8] 新建场景本体的搭建意图应带 target.layer=scenario：${JSON.stringify(a.stored)}`);
     if (a.prefill !== "帮我新建一个场景本体，用来分析") errors.push(`[W8] 新建场景本体的预填不对：${a.prefill}`);
     // 交付截图：1280 与 420 宽的首页搭建意图 + 预填
     const entryOut = process.env.SCRATCH_ENTRY_OUT || "/tmp/kumi-single/s2";
@@ -982,8 +1003,8 @@ try {
       await page.setViewportSize({ width: v.w, height: v.h });
       await page.waitForTimeout(300);
       await geom(`W15b 首页搭建意图 ${v.n}`);
-      const ib = await page.locator("[data-home-build-intent]").boundingBox();
-      if (!ib || ib.x < -1 || ib.x + ib.width > v.w + 1) errors.push(`[W8 ${v.n}] 搭建意图出了视口：${JSON.stringify(ib)}`);
+      const ib = await page.locator('[data-composer-chip="build"]').boundingBox();
+      if (!ib || ib.x < -1 || ib.x + ib.width > v.w + 1) errors.push(`[W8 ${v.n}] 「搭本体」标签出了视口：${JSON.stringify(ib)}`);
       await page.screenshot({ path: join(entryOut, `scratch-01-新建场景本体-首页搭建意图-${v.n}.png`) });
       await shot(`W15b-首页-新建场景本体意图-${v.n}`);
     }
@@ -999,7 +1020,27 @@ try {
     await dlg.locator("[data-ontology-scratch]").click();
     const b = await landed();
     if (b.prefill !== "帮我新建一个场景本体「达人营销复盘」，用来分析") errors.push(`[W8] 手动新建里「让 Kumi 搭建」的预填不对：${b.prefill}`);
-    if (!/^新建场景本体「达人营销复盘」 · /.test(b.intent)) errors.push(`[W8] 手动新建里「让 Kumi 搭建」的意图不对：${b.intent}`);
+    if (b.chip !== "搭本体" || b.stored?.target?.layer !== "scenario" || b.stored?.target?.name !== "达人营销复盘") errors.push(`[W8] 手动新建里「让 Kumi 搭建」的搭建意图应带名字：${JSON.stringify(b)}`);
+    await cancelIntent();
+    // 输入框「+」→「让 Kumi 搭」→「搭本体」：同一个标签，也能用 × 取消
+    await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    const opt = page.locator('[data-build-option="ontology"]');
+    await opt.waitFor({ timeout: 5000 });
+    if (!(await page.getByRole("menu").getByText("让 Kumi 搭", { exact: true }).count())) errors.push("[W8] 「+」菜单里没有「让 Kumi 搭」分组");
+    await allViewports("W16b-首页加号-让Kumi搭", async () => {
+      if (!(await opt.isVisible())) {
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+        await opt.waitFor({ timeout: 5000 });
+      }
+    });
+    if (!(await opt.isVisible())) {
+      await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+      await opt.waitFor({ timeout: 5000 });
+    }
+    await opt.click();
+    const c = await landed();
+    if (c.chip !== "搭本体" || c.placeholder !== "告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[W8] 「+」里选「搭本体」后标签 / 占位提示不对：${JSON.stringify(c)}`);
     await cancelIntent();
   });
 
@@ -1075,8 +1116,9 @@ try {
       // 场景区「新建场景本体」→ 首页搭建意图跟随界面语言
       await page.locator("main [data-ontology-scratch]").first().click();
       const l = await landed();
-      const wantIntent = lang === "en" ? "New scenario ontology · Tell Kumi what you want to analyze" : "シナリオ別オントロジーを作成 · 分析したいことを Kumi に伝えると";
-      if (!l.intent.startsWith(wantIntent)) errors.push(`[${lang}] 首页搭建意图：${JSON.stringify(l.intent)}，应以 ${JSON.stringify(wantIntent)} 开头`);
+      const want = lang === "en" ? { chip: "Build an ontology", remove: "Remove “Build an ontology”" } : { chip: "オントロジーを作る", remove: "「オントロジーを作る」を外す" };
+      if (l.chip !== want.chip || l.remove !== want.remove) errors.push(`[${lang}] 首页搭建标签：${JSON.stringify({ chip: l.chip, remove: l.remove })}，应为 ${JSON.stringify(want)}`);
+      if (/[一-鿿]/.test(l.placeholder) && lang === "en") errors.push(`[${lang}] 搭建占位提示没翻译：${l.placeholder}`);
       named.push(l.prefill);
       await allViewports("L03b-首页搭建意图");
       await cancelIntent();

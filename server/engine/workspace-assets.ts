@@ -370,7 +370,7 @@ function gramsOf(s: string, n: number): string[] {
 }
 const asciiOnly = (s: string) => /^[\x00-\x7f]*$/.test(s);
 
-export type AssetHint = { id: string; kind: string; name: string; /** 用户说的就是它（名字或名字主干出现在话里）：提示里写明先读它 */ strong?: boolean };
+export type AssetHint = { id: string; kind: string; name: string; /** exact：名字或去掉扩展名的名字出现在话里，提示写明先读它；fuzzy：只对上名字末尾的词（「复盘里」），提示先 search_assets 核对 */ strong?: "exact" | "fuzzy" };
 
 /** 写对外文案（推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05）。标语、标题这类一句话的不算（门槛 B05） */
 // i18n-ignore：按用户的话认意图（三语）
@@ -440,9 +440,9 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
     for (const a of await vq.orderBy("a.updatedAt", "DESC").take(200).getMany()) if (VOICE_NAME.test(a.name) && !scored.some((x) => x.a.id === a.id)) scored.push({ a, s: 1.8 });
   }
   scored.sort((x, y) => y.s - x.s || Number(y.a.updatedAt) - Number(x.a.updatedAt));
-  const strong = new Map(scored.map((x) => [x.a.id, x.s >= 1.6]));
+  const strong = new Map(scored.map((x) => [x.a.id, x.s >= 2 ? ("exact" as const) : x.s >= 1.6 ? ("fuzzy" as const) : undefined]));
   const top = await confirmVisible(user, scored.slice(0, HINT_MAX * 2).map((x) => x.a));
-  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name, ...(strong.get(a.id) ? { strong: true } : {}) }));
+  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name, ...(strong.get(a.id) ? { strong: strong.get(a.id) } : {}) }));
 }
 
 export const ASSET_HINTS_START = "<asset_hints>";
@@ -458,7 +458,11 @@ export function assetHintsText(hints: AssetHint[]): string | null {
   let used = head.length + ASSET_HINTS_END.length + 2;
   for (const h of hints) {
     // i18n-ignore：给模型看的提示
-    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong ? "：用户说的多半就是它——用 search_assets 按用户的说法核对一下，再用 read_reference 读它回答" : ""}`;
+    // 名字只是字面上像：不给 id，先用 search_assets 按名字核对（正文、更新时间、有没有同名的），再读（门槛 I01）
+    const line =
+      h.strong === "fuzzy"
+        ? `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}：用户说的多半就是它——先用 search_assets 搜「${oneLine(h.name, 60)}」核对，再用 read_reference 读它回答`
+        : `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong === "exact" ? "：用户说的就是它，先读它再回答" : ""}`;
     if (used + line.length + 1 > HINT_MAX_CHARS) break;
     lines.push(line);
     used += line.length + 1;

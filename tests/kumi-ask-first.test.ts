@@ -347,7 +347,8 @@ test("改在投广告的说法：不问场景；资产提示认名字主干与�
   const h3 = await wa.assetHints(owner, "写 3 条双 11 返场的推送");
   assert.ok(h3.some((h) => h.id === voice.id), JSON.stringify(h3));
   assert.ok(!(await wa.assetHints(owner, "帮我写一句促销标语")).some((h) => h.id === voice.id), "一句标语不带语气指南（门槛 B05）");
-  assert.match(wa.assetHintsText(h2)!, /用户说的多半就是它——用 search_assets/);
+  assert.match(wa.assetHintsText(h2)!, /会员名单.csv（id: [^）]+）：用户说的就是它/);
+  assert.match(wa.assetHintsText(h1)!, /双11复盘：用户说的多半就是它——先用 search_assets/);
 });
 
 test("说「请确认是否暂停」却没调写工具：补一轮提醒直接调写工具", async () => {

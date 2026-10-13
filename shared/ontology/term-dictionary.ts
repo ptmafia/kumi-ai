@@ -83,3 +83,12 @@ export function displayName(zh: string, lang: TermLang): string {
 
 /** 文字里还有没有中文（日文的汉字也算，只给英文判断用） */
 export const hasHan = (s: string): boolean => HAN.test(s);
+
+/** 一段文字里出现的、词典认得的中文叫法 → 译名（给模型的对照表；长词优先、去重） */
+export function glossaryFor(texts: string[], lang: TermLang): [string, string][] {
+  if (lang === "zh") return [];
+  const hay = texts.join("\n");
+  const out: [string, string][] = [];
+  for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
+  return out;
+}

@@ -935,12 +935,14 @@ async function runRegion(region) {
         await views(bUser, "S103-套餐与账单-免费版");
         // 第 3 个应用：新建被拦，弹升级对话框（开工前就拦，不等做完发布时）
         await bUser.page.goto(base + "/#/apps/mine");
-        await bUser.page.getByRole("button", { name: "创建应用" }).first().click();
-        const dlg = bUser.page.getByRole("dialog").first();
-        await dlg.getByRole("radio", { name: "描述" }).waitFor({ timeout: 10000 });
-        await dlg.locator("textarea").fill("做一个团队周报收集页");
-        await dlg.getByRole("button", { name: "开始制作" }).click();
-        await upgradeDialog(bUser).waitFor({ timeout: 10000 });
+        // 单一主助手批 2：「新建应用」回首页带搭建意图，发出第一条时建 Kumi 应用搭建会话（POST /sessions { build: app }）——这时就该拦
+        await bUser.page.getByRole("button", { name: "新建应用" }).first().click();
+        const box = bUser.page.locator("textarea[data-composer]");
+        await bUser.page.locator('[data-home-build-intent="app"]').waitFor({ timeout: 10000 });
+        await box.fill("帮我新建一个应用：团队周报收集页");
+        await bUser.page.keyboard.press("Enter");
+        const blocked = await upgradeDialog(bUser).waitFor({ timeout: 10000 }).then(() => true, () => false);
+        if (!blocked) throw new Error(`第 3 个应用没被拦：免费版应用数已满，「新建应用」发出第一条仍建了 Kumi 应用搭建会话（${bUser.page.url().split("#")[1] ?? ""}），没有升级对话框——POST /sessions { build: app } / start_build("app") 没查应用数`);
         const reason = await upgradeDialog(bUser).innerText();
         notes.push(`M2-10：第 3 个应用 → 升级对话框「${reason.replace(/\s+/g, " ").slice(0, 120)}」`);
         if (!/应用/.test(reason)) errors.push(`[M2-10] 升级对话框没写为什么被拦：${reason.slice(0, 200)}`);

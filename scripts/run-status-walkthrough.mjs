@@ -536,8 +536,13 @@ try {
       await idle(sid);
       const dur = p.locator("[data-run-duration]").last();
       await dur.waitFor({ timeout: 8000 });
-      check(/另等你/.test((await dur.getAttribute("title")) ?? ""), "结束行「用时」的悬停提示没有写另等你");
+      let durTitle = "";
+      for (let i = 0; i < 30 && !/另等你/.test(durTitle); i++) {
+        durTitle = (await dur.getAttribute("title")) ?? "";
+        if (!/另等你/.test(durTitle)) await sleep(100);
+      }
       const run = (await api("GET", `/sessions/${sid}`)).body.runs.at(-1);
+      check(/另等你/.test(durTitle), `结束行「用时」的悬停提示没有写另等你（title=${JSON.stringify(durTitle)}，用时「${(await dur.innerText()).trim()}」，runs.waitedMs=${run.waitedMs}，结束行 ${await p.locator("[data-run-duration]").count()} 个）`);
       check(run.waitedMs >= 2000, "runs.waitedMs 没有记下等你的时间：" + run.waitedMs);
     });
 

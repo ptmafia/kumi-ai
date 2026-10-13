@@ -194,6 +194,11 @@ test("还没迁的旧格式（db:// 旧提交日志）会话直接发消息：�
 
 test("后台迁移：不等它，并发读每个会话的详情（按需迁）与迁移前一致；后台跑完 0 失败、幂等", async () => {
   M._resetLegacyMigrationForTests();
+  // 启动早期只标记（服务就绪后才开始后台迁移）：这期间读到的旧会话按需迁
+  M.markLegacyMigrationPending();
+  assert.equal(M.legacyMigrationPending(), true);
+  const early = Object.keys(sessions).find((k) => sessions[k] !== continued)!;
+  assertSame(before[early], await snapshot(sessions[early]), `${early}（后台迁移开始前按需迁）`);
   const bg = M.startLegacyMigration();
   assert.equal(M.legacyMigrationPending(), true, "后台迁移进行中");
   assert.equal(M.startLegacyMigration(), bg, "重复调用返回同一次");
@@ -203,7 +208,7 @@ test("后台迁移：不等它，并发读每个会话的详情（按需迁）�
   keys.forEach((k, i) => assertSame(before[k], snaps[i], k));
   const report = await bg;
   assert.equal(report.failed, 0, JSON.stringify(report.failures));
-  assert.equal(report.candidates, Object.keys(sessions).length - 1, "已经按需迁过的不再是候选");
+  assert.equal(report.candidates, Object.keys(sessions).length - 2, "已经按需迁过的不再是候选");
   assert.equal(report.migrated + report.skipped, report.candidates, JSON.stringify(report));
   assert.equal(M.legacyMigrationPending(), false);
   for (const [k, id] of Object.entries(sessions)) {

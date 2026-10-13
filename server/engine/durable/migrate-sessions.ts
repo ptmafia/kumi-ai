@@ -477,6 +477,11 @@ export function legacyMigrationPending(): boolean {
   return pending;
 }
 
+/** 启动早期调用：后台迁移还没开始，但从现在起读写路径遇到旧格式会话就按需迁 */
+export function markLegacyMigrationPending(): void {
+  if (!running) pending = true;
+}
+
 /**
  * 启动后在后台迁移老会话：不等它、服务立即可用；每迁一个会话让出一次事件循环。还没轮到的会话被访问时由读写路径按需迁
  * （DurableDbStorage.open / create、withDurableReader 调 assertMigrated），与后台迁移在进程内去重。

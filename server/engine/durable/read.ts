@@ -51,7 +51,7 @@ export type DurableReader = Pick<
 >;
 
 /** 同一个异步调用链里已打开的读视图（shareDurableReader）：嵌套的 withDurableReader 直接复用，一次请求只打开一次 */
-const scoped = new AsyncLocalStorage<{ key: string; reader: Promise<DurableReader | null> }>();
+const scoped = new AsyncLocalStorage<{ key: string; reader: Promise<DurableReader | null>; value?: DurableReader | null; entries: Map<string, Promise<EntryRecord[]>> }>();
 const keyOf = (a: DurableStoreAddress) => `${a.workspaceId}\u0000${a.sessionId}`;
 
 /** 打开只读视图；存储还没建出来时 null。见 replay-cache.ts：宿主开着时读它的内存态，否则读进程内回放缓存（只追平新提交） */
@@ -94,10 +94,14 @@ export async function withDurableReader<T>(address: DurableStoreAddress, fn: (st
 /** fn 里对同一会话的 withDurableReader 共用一次打开（会话详情：消息、分支树、子 Agent 一起读） */
 export async function shareDurableReader<T>(address: DurableStoreAddress, fn: () => Promise<T>): Promise<T> {
   const opened = openReader(address);
-  const reader = opened.then((o) => o.reader);
-  reader.catch(() => undefined);
+  const store: { key: string; reader: Promise<DurableReader | null>; value?: DurableReader | null; entries: Map<string, Promise<EntryRecord[]>> } = {
+    key: keyOf(address),
+    reader: opened.then((o) => (store.value = o.reader)),
+    entries: new Map(),
+  };
+  store.reader.catch(() => undefined);
   try {
-    return await scoped.run({ key: keyOf(address), reader }, fn);
+    return await scoped.run(store, fn);
   } finally {
     await (await opened.catch(() => ({ close: undefined }))).close?.();
   }
@@ -116,8 +120,17 @@ async function scanAll<T>(scan: (cursor: Cursor | undefined) => Promise<Page<T, 
 
 /** 某个 conversation 的全部条目（含继承的 fork 历史），按先后 */
 export async function conversationEntries(storage: DurableReader, conversationId: ConversationId = ROOT_CONVERSATION_ID as ConversationId): Promise<EntryRecord[]> {
-  if (!(await storage.conversation(conversationId, cc))) return [];
-  return scanAll((cursor) => storage.scanEntries({ conversationId, order: "ascending" }, PAGE, cursor, cc));
+  // shareDurableReader 里同一个 conversation 只读一次（会话详情的消息与分支树都要主分支的全部条目）；结果只读，不要改
+  const store = scoped.getStore();
+  const memo = store && store.value === storage ? store.entries : undefined;
+  const hit = memo?.get(String(conversationId));
+  if (hit) return hit;
+  const p = (async () => {
+    if (!(await storage.conversation(conversationId, cc))) return [];
+    return scanAll((cursor) => storage.scanEntries({ conversationId, order: "ascending" }, PAGE, cursor, cc));
+  })();
+  memo?.set(String(conversationId), p);
+  return p;
 }
 
 /** 一批 conversation 各自的全部条目（call_agent 的子会话，恢复批 V3）；存储不存在或 conversation 不在时没有那一项 */

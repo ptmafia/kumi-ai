@@ -28,7 +28,7 @@ const workspaceId = "ws_replay_cache";
 await seedWorkspace({ workspaceId, userId: "u_replay_cache", name: "Replay Cache" });
 
 const conv = (n: number) => ({ type: "conversation", value: { id: n } }) as never;
-const has = async (s: R.DurableReader | null, n: number) => !!(await s?.conversation(n as never, cc));
+const has = async (s: import("../server/engine/durable/read").DurableReader | null, n: number) => !!(await s?.conversation(n as never, cc));
 
 test("重开只回放 lastSeq 之后的提交：早先的行坏了也不影响，新追加的行追得上", async () => {
   const address = { workspaceId, sessionId: id("rc") };

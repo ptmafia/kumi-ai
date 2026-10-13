@@ -25,7 +25,8 @@ import { parseSessionBuild } from "../../shared/assistant.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
 import { In, IsNull, LessThan } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { afterTx, repo } from "../db/data-source.ts";
+import { signalRun } from "./run-signal.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
   resource,
@@ -1294,6 +1295,8 @@ async function driveKumiRun(
           }),
           createdAt: now(),
         });
+      // 事务落定后唤醒本进程里跟随这次运行的 SSE（engine/run-signal.ts），不等下一次轮询
+      afterTx(() => signalRun(runId));
       });
       released = true;
     } finally {

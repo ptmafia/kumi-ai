@@ -4,7 +4,7 @@
 // 子 conversation，runs.lane = conv:<号>；迁来的老会话的子 Agent lane 记在 kumi.legacy 文档里）另行以 subRuns 返回。
 // runs 只返回顶层运行（lane 为空）；子 Agent 的用量各自计量，顶层运行另带 subagents 合计。
 import { In, IsNull, Not } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { getDataSource, repo } from "../db/data-source.ts";
 import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
@@ -66,18 +66,17 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   if (!entries.length) return [];
   const runOfEntry = new Map<string, string>();
   if (runs.length) {
-    const ev = await repo(Events).find({
-      where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "message_saved" },
-      select: { id: true, runId: true, data: true },
-    });
-    for (const e of ev) {
-      try {
-        const id = JSON.parse(e.data)?.id;
-        if (id !== undefined && id !== null) runOfEntry.set(String(id), e.runId);
-      } catch {
-        /* 坏数据：退回按时间对 */
-      }
-    }
+    // 只取条目号（数据库里抽 data.id），不把每条 message_saved 的整段消息读出来再解析——长会话上千条，这是详情接口的大头
+    const pg = getDataSource().options.type === "postgres";
+    const ev = (await repo(Events)
+      .createQueryBuilder("e")
+      .select('"e"."runId"', "runId")
+      .addSelect(pg ? `("e"."data"::json->>'id')` : `json_extract("e"."data", '$.id')`, "entryId")
+      .where('"e"."workspaceId" = :w', { w: ctx.workspaceId })
+      .andWhere('"e"."runId" IN (:...ids)', { ids: runs.map((r) => r.id) })
+      .andWhere('"e"."type" = :t', { t: "message_saved" })
+      .getRawMany()) as { runId: string; entryId: string | number | null }[];
+    for (const e of ev) if (e.entryId !== undefined && e.entryId !== null) runOfEntry.set(String(e.entryId), e.runId);
   }
   let lastTs = 0;
   return entries.map((e) => {

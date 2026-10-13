@@ -12,7 +12,8 @@
 // 并中止 durable 会话里剩下的任务（不执行、不再发请求）。
 //
 import { In, LessThan } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { afterTx, repo } from "../db/data-source.ts";
+import { signalRun } from "./run-signal.ts";
 import { Actions, Events, InterruptedEffects, Runs, Sessions } from "../db/entities.ts";
 import { transaction, now, sha, type Context } from "../store";
 import { emit } from "../runtime";
@@ -104,6 +105,8 @@ export async function interruptRuns(runIds: string[], error: string, opts: { sta
         data: JSON.stringify({ status: "interrupted", error, inputTokens: 0, outputTokens: 0, toolCalls: 0 }),
         createdAt: now(),
       });
+      // 事务落定后唤醒本进程里跟随这次运行的 SSE（engine/run-signal.ts），不等下一次轮询
+      afterTx(() => signalRun(x.id));
     }
     // 回收（带 staleBefore）只处理真正被改成 interrupted 的运行：驱动实例刚续上心跳的那些，审批、会话锁、会话状态都不能动
     const ids = opts.staleBefore ? done.map((d) => d.id) : runIds;

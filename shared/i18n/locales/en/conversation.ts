@@ -556,5 +556,6 @@ const dict: Record<string, string> = {
   "保存并通过": "Save and approve",
   "按修改保存并通过": "Save edits and approve",
   "这一轮做完后就能点": "Available when this turn finishes",
+  "Kumi · 查看团队说明": "Kumi · View team instructions",
 };
 export default dict;

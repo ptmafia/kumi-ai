@@ -1,4 +1,5 @@
 import { useState, type ComponentType } from "react";
+import { KumiMark } from "@/components/brand/KumiLogo";
 import {
   Bot,
   Calendar,
@@ -75,15 +76,18 @@ export type AgentAvatarProps = {
   avatar?: AvatarValue | null;
   /** 已删除 / 看不到：中性灰底 + 首字 */
   gone?: boolean;
+  /** 主助手 Kumi：一律画品牌标志（一致性审查附录 A-16：首页、会话、资产库、选择器同一个标志） */
+  kumi?: boolean;
   size?: AgentAvatarSize;
   className?: string;
 };
 
 /** 从 Agent 资源（全文或摘要）取头像的三项 */
-export const agentAvatarProps = (a: { name?: string; data?: { color?: string; avatar?: AvatarValue | null } | null } | null | undefined): Pick<AgentAvatarProps, "name" | "color" | "avatar"> => ({
+export const agentAvatarProps = (a: { name?: string; data?: { color?: string; avatar?: AvatarValue | null; system?: string } | null } | null | undefined): Pick<AgentAvatarProps, "name" | "color" | "avatar" | "kumi"> => ({
   name: a?.name,
   color: a?.data?.color,
   avatar: a?.data?.avatar ?? undefined,
+  ...(a?.data?.system === "kumi" ? { kumi: true } : {}),
 });
 
 /** 这一档实际画什么（纯函数，测试用）：图片在 2xs 回落到首字（照片在 16px 只剩一团颜色），加载失败也回落 */
@@ -98,9 +102,15 @@ export function avatarKind(avatar: AvatarValue | null | undefined, size: AgentAv
  * Agent 头像（docs/superpowers/specs/2026-10-09-agent-create-design.md §5.3）：图片 / 表情 / 图标 / 默认（底色 + 名称首字）。
  * 装饰性（aria-hidden），名字由旁边的文字给。图片优先用 256px 全图，摘要里只有 64px 缩略图；加载失败回落到首字。
  */
-export function AgentAvatar({ name, color, avatar, gone, size = "sm", className }: AgentAvatarProps) {
+export function AgentAvatar({ name, color, avatar, gone, kumi, size = "sm", className }: AgentAvatarProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const s = SIZE[size];
+  if (kumi && !gone)
+    return (
+      <span aria-hidden data-avatar="kumi" className={cn("inline-flex shrink-0 select-none items-center justify-center", s.box, className)}>
+        <KumiMark size={s.px} />
+      </span>
+    );
   const src = avatar?.type === "image" ? (avatar.data ?? avatar.thumb) : undefined;
   const kind = gone ? "initial" : avatarKind(avatar, size, !!src && failed === src);
   const tone = gone ? GONE : (TONE[color ?? ""] ?? TONE.blue);

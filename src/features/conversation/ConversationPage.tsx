@@ -150,11 +150,11 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
               </DropdownMenuTrigger>
               {/* 顺序（日文评审 #17）：分享 / 运行追踪 / 导出 / 归档 / 分隔线 / 删除——破坏性操作在最后 */}
               <DropdownMenuContent align="end" className="min-w-[200px] whitespace-nowrap">
-                {/* 窄屏页头放不下统计：放在菜单顶上 */}
-                <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3 sm:hidden">
+                {/* 统计（N 轮 · N 次工具调用）放在菜单顶上，不占页头（一致性审查附录 A-2 / A-9） */}
+                <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3">
                   {sessionStatsText(c.detail.runs, c.transcript.turns, (c.detail.otherBranchUserMessages ?? 0) + c.history.earlier)}
                 </DropdownMenuLabel>
-                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuSeparator />
                 {canEdit && (
                   <DropdownMenuItem onSelect={() => setSharing(true)}>
                     <Share2 />

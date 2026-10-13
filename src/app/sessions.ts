@@ -78,9 +78,10 @@ export function activityChanged(
 
 export type SessionAction = "rename" | "export" | "archive" | "unarchive" | "delete";
 
+/** 「导出 JSON」只给编辑者以上（一致性审查附录 A-23：面向开发者的原始数据，不常驻在每个人的菜单里） */
 export function sessionMenuActions(s: Session, role: Role): SessionAction[] {
-  if (role === "viewer") return ["export"];
-  return ["rename", "export", s.archived ? "unarchive" : "archive", "delete"];
+  if (role === "viewer") return [];
+  return ["rename", ...(role === "owner" || role === "editor" ? (["export"] as const) : []), s.archived ? "unarchive" : "archive", "delete"];
 }
 
 /** 服务端对运行中的会话，归档和删除都会返回 409；前端提前禁用，并说明原因（spec §14.1 规则 2）。 */

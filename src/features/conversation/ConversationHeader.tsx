@@ -126,11 +126,8 @@ export function ConversationHeader({
       )}
       {/* 搭建模式（效果图 04 / 05）：标题旁的小标签与「结束搭建」；窄屏换到第二行，标题照常截断 */}
       <BuildHeader sessionId={session.id} build={session.build} progress={progressData} canEdit={canEdit && !session.archived} onChange={(b) => onBuildChange?.(b)} />
-      {/* 英文 / 日文更长：统计可以截断（悬停看全文），不把会话名挤没；窄屏收进 ⋯ 菜单（ConversationPage） */}
-      {/* 含日文的文字不用等宽字体，数字用等宽数字（日文评审 #11） */}
-      <span className="ml-auto hidden min-w-0 truncate font-sans text-caption tabular-nums text-ink-3 sm:inline" title={statsText}>
-        {statsText}
-      </span>
+      {/* 「N 轮 · N 次工具调用」不在页头（一致性审查附录 A-2 / A-9：实现细节），收进 ⋯ 菜单顶上（ConversationPage） */}
+      <span className="ml-auto" data-session-stats={statsText} />
       <span className="flex shrink-0 items-center gap-x-2.5 max-sm:order-1">
         {references}
         {onShare && (
@@ -154,21 +151,35 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
   const ontologyLine = agentOntologyLine(agent, data.resources);
   // 「与 {name}」：中英日语序不同（日文「{name} と」），按占位符切开，名字单独加粗截断
   const [before, after = ""] = t("与 {name}").split("{name}");
+  const kumi = agent.data.system === "kumi";
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          data-session-agent
-          title={[agent.name, t("这个会话的 Agent · 建好后不能更换")].join("\n")}
-          aria-label={t("这个会话的 Agent：{name}，查看详情", { name: agent.name })}
-          className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md pr-2 pl-1 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
-        >
-          <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
-          {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}
-          <span className="min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
-          {after.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{after.trim()}</span>}
-        </button>
+        {kumi ? (
+          // Kumi 会话：页头只有会话名（单一主助手设计 §4.2、一致性审查附录 A-2），旁边一个 Kumi 标志，点开看团队说明
+          <button
+            type="button"
+            data-session-agent
+            title="Kumi"
+            aria-label={t("Kumi · 查看团队说明")}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+          >
+            <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            data-session-agent
+            title={[agent.name, t("这个会话的 Agent · 建好后不能更换")].join("\n")}
+            aria-label={t("这个会话的 Agent：{name}，查看详情", { name: agent.name })}
+            className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md pr-2 pl-1 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+          >
+            <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
+            {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}
+            <span className="min-w-0 truncate font-medium text-ink sm:max-w-48">{agent.name}</span>
+            {after.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{after.trim()}</span>}
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent className="flex flex-col gap-2">
         <div className="flex items-center gap-2">

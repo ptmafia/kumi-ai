@@ -359,7 +359,8 @@ try {
     const boot = (await api("GET", "/bootstrap")).body;
     const detail = (await api("GET", `/sessions/${homeSid}`)).body;
     check(detail.session.agentId === boot.assistant.agentId, "首页建的会话应属于 Kumi");
-    check((await p.locator("[data-session-agent]").innerText()).includes("Kumi"), "页头应是「与 Kumi」");
+    // Kumi 会话页头只有会话名 + Kumi 标志（一致性审查附录 A-2），名字在 title 里
+    check(((await p.locator("[data-session-agent]").getAttribute("title")) ?? "").includes("Kumi"), "页头应有 Kumi 标志");
   });
   // 下面走会话里的点名：用营销助手自己的会话（会话的主 Agent 是 X）
   await step("X的会话-第一轮", async () => {

@@ -36,7 +36,9 @@ const label = createLabeler(resources as any, new Map([[mcpKey, "ads / update_bi
 const empty = { running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label };
 
 test("labels：内置工具、业务工具、MCP、未知名", () => {
-  assert.deepEqual(label("load_skill", { name: "landing-page-diagnosis" }), { kind: "skill", kindLabel: "技能", name: "landing-page-diagnosis" });
+  // 技能不露标识（一致性审查附录 A-9）：有资源时用 SKILL.md 标题，没有时把标识变得可读
+  assert.deepEqual(label("load_skill", { name: "landing-page-diagnosis" }), { kind: "skill", kindLabel: "技能", name: "Landing page diagnosis" });
+  assert.equal(createLabeler([{ id: "s1", kind: "skill", name: "landing-page-diagnosis", data: { title: "落地页诊断" } } as any])("load_skill", { name: "landing-page-diagnosis" }).name, "落地页诊断");
   assert.deepEqual(label("tool_" + "xyz123456789", {}), { kind: "tool", kindLabel: "工具", name: "示例营销指标" });
   assert.deepEqual(label(mcpKey, {}), { kind: "mcp", kindLabel: "MCP", name: "ads / update_bid" });
   assert.deepEqual(label("call_agent", { name: "投放执行员", input: "x" }), { kind: "subagent", kindLabel: "子 Agent", name: "投放执行员" });
@@ -90,7 +92,7 @@ test("buildTurns：一轮 = 一条用户消息 + 之后的回复；工具调用�
   assert.equal(steps.type, "steps");
   if (steps.type !== "steps") return;
   assert.deepEqual(steps.steps.map((s) => [s.kind, s.name, s.status, s.durationMs]), [
-    ["skill", "landing-page-diagnosis", "done", 200],
+    ["skill", "Landing page diagnosis", "done", 200],
     ["tool", "示例营销指标", "done", 800],
   ]);
   assert.equal(steps.steps[1].result, '{"cvr":0.02}');

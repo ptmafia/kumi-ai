@@ -1055,7 +1055,9 @@ try {
   // 单一主助手 S1-3 / S1-2：首页 ?agent= 是预先 @ 它，会话属于 Kumi（页头是 Kumi，行上没有本体列表）；
   // 用了哪套本体、哪个版本写在回答上方的「用到：」一行
   await journey("14 会话属于 Kumi；回答上方「用到：」写本体与版本", async () => {
-    const who = await page.locator("[data-session-agent]").first().innerText();
+    // Kumi 会话的页头只有一个 Kumi 标志（一致性审查附录 A-2），名字在 title 里
+    const whoEl = page.locator("[data-session-agent]").first();
+    const who = (await whoEl.getAttribute("title")) || (await whoEl.innerText());
     if (!/Kumi/.test(who)) errors.push(`[14] 首页 @ 投放分析发起的会话应属于 Kumi：${who}`);
     const line = page.locator("[data-sources-line]").first();
     await line.waitFor({ timeout: 10000 });

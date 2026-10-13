@@ -16,7 +16,7 @@ import { found } from "./helpers/i18n-scan.ts";
 import { BY_MODULE } from "../shared/i18n/locales/index.ts";
 // 走查脚本是没有类型声明的 .mjs：按变量路径动态导入（不让 tsc 去找声明）
 const GUARD = "../scripts/walkthrough-copy-guard.mjs";
-const { BANNED_COPY } = (await import(GUARD)) as { BANNED_COPY: string[] };
+const { BANNED_COPY, UNIFIED_TERMS_BANNED } = (await import(GUARD)) as { BANNED_COPY: string[]; UNIFIED_TERMS_BANNED: string[] };
 
 
 /** 附录 A.3「不用」列：子串禁用 */
@@ -77,7 +77,7 @@ test("M10：扫描本身——收集到中文源文案与 en / ja 译文；子�
 });
 
 test("M10：走查文案守卫（walkthrough-copy-guard）的禁用词包含统一叫法表「不用」列的全部子串词", () => {
-  const missing = TERM_SUBSTR.map((t) => t.word).filter((w) => !BANNED_COPY.includes(w));
+  const missing = TERM_SUBSTR.map((t) => t.word).filter((w) => !BANNED_COPY.includes(w) && !UNIFIED_TERMS_BANNED.includes(w));
   assert.deepEqual(missing, []);
 });
 

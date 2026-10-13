@@ -899,7 +899,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       const sent = attachments.filter((a) => a.uploadId);
-      if (!(await steer(draft.trim(), m, sent.map((a) => a.uploadId!)))) return;
+      const steered = await steer(draft.trim(), m, sent.map((a) => a.uploadId!));
+      // 插话的瞬间这一轮刚结束：照常作为新消息发出（不然这句话被吞掉，草稿留在输入框里）
+      if (steered === "ended") return void doSend(draft.trim(), sent.length ? sent : undefined, references.length ? references : undefined, { reasoningLevel: reasoning, mention: mentionOf(responderAgent) });
+      if (!steered) return;
       setDraft("");
       if (sent.length) {
         setLocalPreviews((cur) => {

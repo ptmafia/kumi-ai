@@ -331,11 +331,13 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           toast.success(mode === "steer" ? t("已插入本轮") : mode === "followUp" ? t("已排队，本次任务收尾后执行") : t("已排队，本次运行结束后作为新一轮开始"));
           return true;
         } catch (e) {
+          // 这一轮刚好结束（409：运行已经不在跑了，事件流还没送到）：交给调用方当成新消息发，不报错、不丢这句话
+          if ((e as { status?: number }).status === 409) return "ended" as const;
           toast.error((e as Error).message);
           return false;
         }
       });
-      return !r.skipped && r.value;
+      return r.skipped ? false : r.value;
     },
     [runId, running, guard],
   );

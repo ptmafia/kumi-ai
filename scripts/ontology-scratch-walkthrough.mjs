@@ -540,8 +540,19 @@ try {
   const send = async (text) => {
     const box = page.locator("textarea[data-composer]");
     await box.waitFor({ timeout: 15000 });
+    // 上一轮还没收尾（回答已经出来、运行还在结束）时等它结束，免得这条在收尾的间隙被吞掉
+    const sid = page.url().split("#/c/")[1]?.split(/[/?]/)[0];
+    if (sid) for (let i = 0; i < 100; i++) {
+      const r = await api("GET", `/sessions/${sid}`).catch(() => null);
+      if (!r?.body?.session?.activeRun) break;
+      await page.waitForTimeout(200);
+    }
     if (text !== undefined) await box.fill(text);
     await page.keyboard.press("Enter");
+    // 发送失败（例如上一轮还占着会话）会弹提示、草稿留在输入框：记下来
+    await page.waitForTimeout(300);
+    const toast = await page.locator("[data-sonner-toast]").last().innerText({ timeout: 500 }).catch(() => "");
+    if (toast && /失败|没能/.test(toast)) errors.push(`[发送「${String(text).slice(0, 12)}」] ${toast.replace(/\s+/g, " ").slice(0, 160)}`);
   };
   const lastApproval = () => page.locator("[data-approval]").last();
   const approve = async (hasText) => {
@@ -693,7 +704,7 @@ try {
     notes.push(`达人的确认卡：${text.replace(/\s+/g, " ").slice(0, 200)}`);
     if (!/个人信息|所有者/.test(text)) errors.push(`[W3] 确认卡没标个人信息：${text.slice(0, 200)}`);
     await convoViewports("W05-构建会话-达人确认卡", async () => a.scrollIntoViewIfNeeded());
-    await a.getByRole("button", { name: "允许执行" }).click();
+    await a.locator("[data-approval-allow]").click();
     await page.getByText("我从达人名单长出了「达人」", { exact: false }).first().waitFor({ timeout: 60000 });
     const transcript = await page.locator("[data-transcript]").innerText();
     if (!/从数据长出「达人」/.test(transcript)) errors.push("[W3] 会话步骤里没有「从数据长出「达人」」");
@@ -717,10 +728,10 @@ try {
     const it = await imp.innerText();
     if (!/6/.test(it)) errors.push(`[W5] 导入确认卡没写 6 行：${it.slice(0, 200)}`);
     await convoViewports("W08-构建会话-导入达人确认卡", async () => imp.scrollIntoViewIfNeeded());
-    await imp.getByRole("button", { name: "允许执行" }).click();
+    await imp.locator("[data-approval-allow]").click();
     const a = await approve("合作");
     await convoViewports("W09-构建会话-合作确认卡", async () => a.scrollIntoViewIfNeeded());
-    await a.getByRole("button", { name: "允许执行" }).click();
+    await a.locator("[data-approval-allow]").click();
     await page.getByText("合作记录长出了「合作」", { exact: false }).first().waitFor({ timeout: 60000 });
     const reply = modelTexts.at(-1) ?? "";
     if (!/新增 6 位/.test(reply) || !/用的是你之前传的那份文件/.test(reply)) errors.push(`[W5] 达人没用原来的文件导入：${reply.slice(0, 120)}`);
@@ -732,7 +743,7 @@ try {
   await step("W6 接着定指标：导入合作记录 → 指标选择题（选项带上个月的数）→ 保存 → 基准问题 → 检查 → 发布 v3", { clicks: 4, decisions: 3 }, async () => {
     await send("发布了，接着定指标");
     const imp = await approve("合作记录");
-    await imp.getByRole("button", { name: "允许执行" }).click();
+    await imp.locator("[data-approval-allow]").click();
     const q = page.locator("[data-question]").last();
     await page.locator("[data-question]").filter({ hasText: "一次「效果」按什么算" }).last().waitFor({ timeout: 60000 });
     const qt = await q.innerText();
@@ -742,7 +753,7 @@ try {
     await q.locator("[data-accept-recommended]").click();
     const a = await approve("单次互动成本");
     await convoViewports("W12-构建会话-指标确认卡", async () => a.scrollIntoViewIfNeeded());
-    await a.getByRole("button", { name: "允许执行" }).click();
+    await a.locator("[data-approval-allow]").click();
     await page.getByText("合作记录导好了", { exact: false }).first().waitFor({ timeout: 60000 });
     const reply = modelTexts.at(-1) ?? "";
     if (!/小红书 ¥2\.73/.test(reply) || !/B站 ¥3\.75/.test(reply)) errors.push(`[W6] 各平台的数不对：${reply.slice(0, 200)}`);
@@ -848,7 +859,7 @@ try {
     // ---- 草稿里加一条带标题的验证规则、一条旧写法转来的说明（legacy）：验证规则页签句子用标题、规则写在下面；说明标「旧写法，待处理」 ----
     await send("再加上曝光数和费用规则");
     const add = await approve("曝光数");
-    await add.getByRole("button", { name: "允许执行" }).click();
+    await add.locator("[data-approval-allow]").click();
     await page.getByText("曝光数和「费用不能是负数」写进草稿了", { exact: false }).first().waitFor({ timeout: 60000 });
     // 旧写法转来的说明（legacy）：真实数据由读取时补全产生，这里直接写进草稿
     const cur = await ok("GET", "/ontology/core");
@@ -1050,7 +1061,7 @@ try {
     const integ = await approve("小红书");
     if (!startBuilds.some((x) => /数据包/.test(x))) errors.push(`[W9] 发布后接平台应先 start_build 回到本体搭建：${JSON.stringify(startBuilds)}`);
     await convoViewports("W17-构建会话-建小红书集成", async () => integ.scrollIntoViewIfNeeded());
-    await integ.getByRole("button", { name: "允许执行" }).click();
+    await integ.locator("[data-approval-allow]").click();
     await page.getByText("好了回我「连好了」", { exact: false }).first().waitFor({ timeout: 60000 });
     // 用户在集成页面填令牌、发布（集成走查覆盖，这里用接口）
     const list = (await ok("GET", "/bootstrap")).resources.filter((r) => r.kind === "integration");
@@ -1061,7 +1072,7 @@ try {
     await send("连好了，也发布了");
     const a = await approve("小红书笔记");
     await convoViewports("W18-构建会话-小红书笔记确认卡", async () => a.scrollIntoViewIfNeeded());
-    await a.getByRole("button", { name: "允许执行" }).click();
+    await a.locator("[data-approval-allow]").click();
     await page.getByText("「小红书笔记」长出来了", { exact: false }).first().waitFor({ timeout: 60000 });
     if (!/游标/.test(modelTexts.at(-1) ?? "")) errors.push(`[W9] 没给分页建议：${modelTexts.at(-1)}`);
     await ownerPublish();
@@ -1145,6 +1156,7 @@ if (/wx_mei01|wx_qiang/.test(logs)) errors.push("服务器日志里有未打码�
 const clicks = journeyLog.reduce((n, x) => n + x.clicks, 0);
 const decisions = journeyLog.reduce((n, x) => n + x.decisions, 0);
 writeFileSync(join(out, "result.json"), JSON.stringify({ shots, checks, errors, notes, journey: journeyLog, clicks, decisions }, null, 2));
+writeFileSync(join(out, "server.log"), logs);
 console.log(`从零搭建 ${journeyLog.length} 步（点击约 ${clicks} 次、决定 ${decisions} 个）；截图 ${shots} 张，几何检查 ${checks} 组：${out}`);
 for (const n of notes) console.log("  · " + n);
 if (errors.length) {

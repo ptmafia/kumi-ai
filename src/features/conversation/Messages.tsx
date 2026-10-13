@@ -255,7 +255,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
  * 发送的瞬间就画出来（不等第一个字）；运行中头像缓慢呼吸（live），名字后面是 status（正在思考… · 17 秒），
  * 下面一行是 below（15 / 60 秒的说明）。docs/ui-patterns.md「运行中与等待」。
  */
-export function AgentByline({ name, color, avatar, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
+export function AgentByline({ name, color, avatar, kumi, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; /** 主助手 Kumi：画品牌标志 */ kumi?: boolean; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div
@@ -263,7 +263,7 @@ export function AgentByline({ name, color, avatar, mentioned, live, status, belo
         data-live={live ? "" : undefined}
         className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
       >
-        <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
+        <AgentAvatar name={name} color={color} avatar={avatar} kumi={kumi} size="xs" className={cn(live && "run-breathe")} />
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
         {mentioned && (
           <span data-mention-tag title={t("由你提及回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">

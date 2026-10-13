@@ -80,7 +80,7 @@ export type TranscriptData = {
   turns: Turn[];
   agent?: Resource<AgentConfig>;
   /** 每一轮由谁回答（会话里 @ 点名时按运行的 Agent，见 mentionAgents.ts 的 responderOf）；不给时用 agent */
-  bylineOf?: (turn: Turn) => { name: string; color?: string; avatar?: AvatarValue; mentioned: boolean } | null;
+  bylineOf?: (turn: Turn) => { name: string; color?: string; avatar?: AvatarValue; kumi?: boolean; mentioned: boolean } | null;
   /** 用户气泡上「@ Y」的显示：Agent 现在的名字与颜色、是否已经看不到 */
   mentionView?: (m: { id: string; name: string }) => { name: string; color?: string; avatar?: AvatarValue; gone?: boolean };
   canEdit: boolean;
@@ -246,6 +246,7 @@ type TurnViewProps = {
   bylineColor?: string;
   /** 头像对象来自资源表，资源不变时引用不变，不破坏 memo */
   bylineAvatar?: AvatarValue;
+  bylineKumi?: boolean;
   bylineMentioned?: boolean;
   /** 用户气泡上「@ Y」 */
   mentionName?: string;
@@ -502,6 +503,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           name={v.bylineName ?? agent!.name}
           color={v.bylineName ? v.bylineColor : agent!.data.color}
           avatar={v.bylineName ? v.bylineAvatar : agent!.data.avatar}
+          kumi={v.bylineName ? v.bylineKumi : agent!.data.system === "kumi"}
           mentioned={v.bylineName ? v.bylineMentioned : undefined}
           live={!!v.activity && !v.activity.waiting && v.activity.kind !== "answer"}
           status={v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} waitedMs={v.waitedMs} /> : undefined}
@@ -592,6 +594,7 @@ export function Transcript(p: TranscriptProps) {
           bylineName={by?.name}
           bylineColor={by?.color}
           bylineAvatar={by?.avatar}
+          bylineKumi={by?.kumi}
           bylineMentioned={by?.mentioned}
           mentionName={mv?.name}
           mentionColor={mv?.color}

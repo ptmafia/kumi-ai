@@ -126,8 +126,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
     <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
   ) : null;
   return (
-    <div className="relative flex min-h-0 flex-1">
-      <section className="flex min-w-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ConversationHeader
           title={c.title}
           session={session}
@@ -209,8 +209,9 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         </div>
       </section>
       {open && (
-        // 窄屏（< md）右侧分栏会把会话挤到一百多像素（预览卡的按钮被挤掉）：改成盖住整个会话区，关掉回到会话
-        <div className="absolute inset-0 z-30 w-full shrink-0 md:static md:z-auto md:w-[56%] md:max-w-[960px] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
+        // 窄屏（< md）右侧分栏会把会话挤到一百多像素，整个盖住又会挡住待确认的卡（门槛 F03）：改成上下分栏——
+        // 预览在上（占 45%，至少 240px），会话在下照常滚动、确认、输入；md 以上仍是右侧分栏
+        <div className="order-first h-[45%] min-h-[240px] w-full shrink-0 md:order-none md:h-auto md:min-h-0 md:w-[56%] md:max-w-[960px] motion-safe:animate-in motion-safe:fade-in-0 md:motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
           <AppViewEnvContext.Provider value={appEnv}>
             <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url && !open.app ? () => setSaving(true) : undefined} />
           </AppViewEnvContext.Provider>

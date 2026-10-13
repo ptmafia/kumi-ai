@@ -13,7 +13,7 @@ import type { SideAppView } from "../ui-host/AppViewEnv";
 /** 右侧分栏打开的东西：HTML 资产（content）、沙箱里运行的应用预览（url，content 为空）、或应用工具的界面（app，交互卡片 §5.5） */
 export type OpenArtifact = { title: string; content: string; url?: string; app?: SideAppView; /** Kumi 应用预览的凭据（有就起宿主，预览里能调 Kumi） */ appPreview?: string };
 
-/** 资产分栏（spec §7.5）：右侧打开，对话区收窄但仍可滚动和输入。Esc 关闭。 */
+/** 资产分栏（spec §7.5）：右侧打开（窄屏在会话上方），对话区收窄但仍可滚动、确认和输入。Esc 关闭。 */
 export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArtifact; onClose: () => void; onSave?: () => void }) {
   const [view, setView] = useState<"preview" | "code">("preview");
   useEffect(() => {
@@ -27,7 +27,7 @@ export function ArtifactSplit({ artifact, onClose, onSave }: { artifact: OpenArt
   }, [onClose]);
   if (artifact.app) return <SideAppPanel view={artifact.app} onClose={onClose} />;
   return (
-    <aside aria-label={t("资产：{title}", { title: artifact.title })} className="flex h-full min-w-0 flex-col border-l border-border-soft bg-surface">
+    <aside aria-label={t("资产：{title}", { title: artifact.title })} className="flex h-full min-w-0 flex-col border-b border-border-soft bg-surface md:border-b-0 md:border-l">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-divider px-3">
         <h2 className="m-0 min-w-0 truncate text-ui font-semibold text-ink">{artifact.title}</h2>
         {artifact.url ? (

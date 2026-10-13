@@ -333,7 +333,7 @@ try {
   const pidFile = join(sandboxRoot, ws ?? "", sid, "projects", "pv.pid");
   if (existsSync(pidFile)) pids.push(Number(readFileSync(pidFile, "utf8").trim()));
 
-  // ---- 发布前的预览：预览卡「打开预览」在 420 下完整可见；打开后窄屏盖住整个会话区；预览里的应用连上 Kumi 并调 kumi.user.get()
+  // ---- 发布前的预览：预览卡「打开预览」在 420 下完整可见；打开后窄屏上下分栏（预览在上、会话在下，确认卡点得到）；预览里的应用连上 Kumi 并调 kumi.user.get()
   const previewCard = owner.locator("[data-preview-card]").filter({ hasText: "销售周报" }).first();
   const previewOpen = previewCard.locator("[data-preview-open]");
   const previewFrame = owner.frameLocator("iframe[title='销售周报']");
@@ -377,10 +377,11 @@ try {
     await owner.screenshot({ path: file });
     copyFileSync(file, join(keyShots, "app-04-预览卡-打开预览-420.png"));
   });
-  await step(owner, "预览-窄屏盖住会话区-已连接Kumi-420", async () => {
+  await step(owner, "预览-窄屏上下分栏-已连接Kumi-420", async () => {
     await previewOpen.click();
     await closePreview.waitFor({ timeout: 10000 });
     await owner.waitForTimeout(500);
+    // 门槛 F03：窄屏预览在上、会话在下——「关闭预览」可见可点；会话区还在，发布确认卡滚到可见时「拒绝」「允许」没被预览盖住
     const geo = await closePreview.evaluate((btn) => {
       const aside = btn.closest("aside");
       const panel = aside.parentElement;
@@ -389,21 +390,32 @@ try {
       const a = area.getBoundingClientRect();
       const b = btn.getBoundingClientRect();
       const out = [];
-      if (Math.abs(p.left - a.left) > 1 || Math.abs(p.top - a.top) > 1 || Math.abs(p.right - a.right) > 1 || Math.abs(p.bottom - a.bottom) > 1)
-        out.push(`预览面板没盖住会话区：面板 ${Math.round(p.left)},${Math.round(p.top)}–${Math.round(p.right)},${Math.round(p.bottom)}，会话区 ${Math.round(a.left)},${Math.round(a.top)}–${Math.round(a.right)},${Math.round(a.bottom)}`);
       if (p.width < window.innerWidth - 1) out.push(`窄屏预览面板没占满宽度 ${Math.round(p.width)} / ${window.innerWidth}`);
+      if (Math.abs(p.top - a.top) > 1) out.push(`预览面板不在会话区顶上：面板顶 ${Math.round(p.top)}，会话区顶 ${Math.round(a.top)}`);
+      if (p.height < 200) out.push(`预览面板太矮 ${Math.round(p.height)}px`);
+      if (a.bottom - p.bottom < 240) out.push(`预览下面留给会话的高度只有 ${Math.round(a.bottom - p.bottom)}px`);
       if (b.left < 0 || b.right > window.innerWidth || b.top < 0 || b.bottom > window.innerHeight) out.push("「关闭预览」不在视口里");
       const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
       if (!hit || !btn.contains(hit)) out.push("「关闭预览」被盖住");
-      // 会话区的发布确认卡不应露在面板外面（被面板盖住）
-      const card = document.querySelector("[data-approval]");
-      if (card) {
-        const r = card.getBoundingClientRect();
-        const h = document.elementFromPoint(Math.min(window.innerWidth - 2, Math.max(1, (r.left + r.right) / 2)), Math.min(window.innerHeight - 2, Math.max(1, (r.top + r.bottom) / 2)));
-        if (h && card.contains(h)) out.push("预览打开后会话里的确认卡还露在外面");
-      }
       return out;
     });
+    for (const [label, loc] of [
+      ["拒绝", publishCard.getByRole("button", { name: "拒绝" }).first()],
+      ["允许", publishCard.locator("[data-approval-allow]").first()],
+    ]) {
+      if (!(await loc.count())) {
+        geo.push(`发布确认卡上找不到「${label}」`);
+        continue;
+      }
+      await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+      const h = await loc.evaluate((btn) => {
+        const r = btn.getBoundingClientRect();
+        if (r.bottom <= 0 || r.top >= window.innerHeight) return "不在视口里";
+        const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        return hit && btn.contains(hit) ? "" : `被 ${hit?.tagName.toLowerCase()} 盖住`;
+      });
+      if (h) geo.push(`发布确认卡「${label}」${h}`);
+    }
     if (geo.length) throw new Error(geo.join("；"));
     await checkConnected();
     const file = join(out, "app-05-预览-已连接Kumi-420.png");

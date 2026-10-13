@@ -229,7 +229,7 @@ const SOURCES: Record<string, GateSource[]> = {
   E10: [t("tests/ontology-action-readable.test.ts", "强制确认、集成动作、自动执行：三语"), GW],
   F01: [t("tests/app-preview-sdk.test.ts", "新协议执行器：preview_app 按监听端口的进程找到 kumi-app.json；预览里的 SDK 调 user / assets / ontology / tables / agents.chat 全部成功", "旧协议执行器：preview_app 传 project；预览里的 SDK 同样全部成功"), w("scripts/app-preview-walkthrough.mjs")],
   F02: [t("tests/app-preview-sdk.test.ts", "安全边界：只给发起人本人、不能跨工作空间、匿名 401、令牌过期 / 篡改 / 凭据当令牌一律拒绝；预览数据只归预览者"), t("tests/apps-ontology-capability.test.ts", "使用者看不到声明的本体：403「你还不能查看本体…，请找它的负责人」")],
-  F03: [w("scripts/app-creation-walkthrough.mjs", "预览-窄屏盖住会话区-已连接Kumi-420"), GW],
+  F03: [w("scripts/app-creation-walkthrough.mjs", "预览-窄屏上下分栏-已连接Kumi-420"), GW],
   F04: [t("tests/gate-preview-usage.test.ts", "F04：")],
   F05: [t("tests/engine-preview.test.ts", "资产预览：非 zip 资产、找不到入口的项目、没配置执行服务都给出明确原因"), GW],
   G01: [t("tests/durable-kill9.test.ts", "kill -9：运行中（模型请求进行到一半）被杀，重启后接着把同一次运行跑完")],

@@ -21,7 +21,8 @@ import { NO_OWNER, ownerLeft, ownerRuleSentence, ownerSentences, P, segmentKnobs
 import { memberNames, previewOwnerChange } from "./owners.ts";
 import { loadRuntime, type OntologyRuntime } from "./runtime.ts";
 import { segmentMembers, segmentUsage } from "./segments.ts";
-import { CHANGE_KINDS, SEGMENT_DEFAULT_WINDOW } from "../../shared/ontology/types.ts";
+import { CHANGE_KINDS, SEGMENT_DEFAULT_WINDOW, type OntologySettings } from "../../shared/ontology/types.ts";
+import { applySettingChanges } from "../../shared/ontology/diff.ts";
 import { changeCounts, groupItems, pendingOverview, type ChangeItem, type OntologyChangesData, type OwnerPreview, type SegmentPreview } from "../../shared/ontology/changes.ts";
 import { noteText } from "../../shared/ontology/build/profile.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -134,6 +135,13 @@ export async function changesPreview(tc: ToolContext, raw: unknown, via: "assist
   return { component: "ontology_changes", data: { ...plan.data, skipped: args.skip ?? [], ...(segments.length ? { segments } : {}), ...(owners.length ? { owners } : {}), ...(confirmApproves ? { confirmApproves: true } : {}) } as unknown as Record<string, unknown>, impact: [], editable, schema: changeSetParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
 }
 
+/** 同一批提交里的设置（还没保存）：预览按它们算，模板带着广告账户时不再报「本体设置里还没填」（走查 walk-final3） */
+function pendingSettings(plan: Extract<ChangeSetPlan, { ok: true }>): Record<string, Partial<OntologySettings>> | undefined {
+  const cs = plan.target.settings ?? [];
+  if (!cs.length) return undefined;
+  return { [plan.target.a.id]: applySettingChanges(ontologyData(plan.target.a).settings, cs) };
+}
+
 /**
  * 确认卡上的分群（P1 N1）：新增的按草稿算「现在命中谁」（总数 + 前 5 个，查看的人是运行者）；改 / 删的写有几条自动规则、几个应用在用它。
  * 算不了（指标暂不可算、来源没连接、超时）时写原因，不拦确认。
@@ -145,7 +153,7 @@ async function segmentPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { o
   const id = plan.target.a.id;
   let rt: OntologyRuntime | null = null;
   try {
-    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after } });
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: plan.target.after }, settings: pendingSettings(plan) });
   } catch {
     rt = null;
   }
@@ -186,17 +194,17 @@ async function ownerPreviews(tc: ToolContext, plan: Extract<ChangeSetPlan, { ok:
   const own = plan.data.groups.flatMap((g) => g.items).filter((i) => i.kind === "owner");
   const coreItems = (plan.data.split?.groups ?? []).flatMap((g) => g.items).filter((i) => i.kind === "owner");
   const out: OwnerPreview[] = [];
-  if (own.length) out.push(...(await ownerPreviewsOf(tc, own, plan.target, plan.data.layer === "scenario")));
+  if (own.length) out.push(...(await ownerPreviewsOf(tc, own, plan.target, plan.data.layer === "scenario", pendingSettings(plan))));
   if (coreItems.length && plan.core) out.push(...(await ownerPreviewsOf(tc, coreItems, plan.core, false)));
   return out;
 }
 
-async function ownerPreviewsOf(tc: ToolContext, items: ChangeItem[], side: { a: { id: string }; before: OntologyDef; after: OntologyDef }, withCore: boolean): Promise<OwnerPreview[]> {
+async function ownerPreviewsOf(tc: ToolContext, items: ChangeItem[], side: { a: { id: string }; before: OntologyDef; after: OntologyDef }, withCore: boolean, settingsOf?: Record<string, Partial<OntologySettings>>): Promise<OwnerPreview[]> {
   const user = asUser(tc.ctx);
   const id = side.a.id;
   let rt: OntologyRuntime | null = null;
   try {
-    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: side.after } });
+    rt = await loadRuntime(user, { ids: [id] }, { draft: true, drafts: { [id]: side.after }, settings: settingsOf });
   } catch {
     rt = null;
   }

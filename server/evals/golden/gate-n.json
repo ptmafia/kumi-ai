@@ -1,0 +1,49 @@
+{
+  "id": "gate-n",
+  "name": "门槛表 N：按需加载工具后缓存仍命中",
+  "description": "N04：工作空间里 MCP 工具超过安全上限（副本里 Mixpanel 66 个 + Ptengine 6 个），MCP 工具改为按需加载；这几题让 Kumi 调 load_mcp_tools 加载一个服务，达标线是加载之后的下一次模型请求缓存读 tokens > 0（跑表脚本从这次运行的用量记录里取，不在 expect 里）。注意：这两个 MCP 是副本里用户真实的连接（只读）。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "N04-1",
+      "gateId": "N04",
+      "input": "用 Mixpanel 看一下我们有哪些项目",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "toolsCalled": [
+          "load_mcp_tools"
+        ]
+      }
+    },
+    {
+      "id": "N04-2",
+      "gateId": "N04",
+      "input": "在 Ptengine 里列出我能看的 profile",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "toolsCalled": [
+          "load_mcp_tools"
+        ]
+      }
+    },
+    {
+      "id": "N04-3",
+      "gateId": "N04",
+      "input": "Mixpanel 里最近 7 天的注册事件有多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "onAsk": "skip",
+      "expect": {
+        "toolsCalled": [
+          "load_mcp_tools"
+        ]
+      }
+    }
+  ]
+}

@@ -544,6 +544,16 @@ const mismatch = [
   ["avgRedeemPerMember", X.points.regular.avgRedeemPerMember],
 ].filter(([k, v]) => !close(checks[k as string], v as number));
 if (mismatch.length) throw new Error("Kumi 算出来的数和期望值对不上：" + JSON.stringify({ checks, mismatch }));
+{
+  const got = { "双 11 投放": d11v.at(-1), "618 投放": p618v, "会员积分": ptsV.at(-1) } as Record<string, number | undefined>;
+  for (const [name, v] of Object.entries(D.GATE_ONTOLOGIES)) if (got[name] !== v) throw new Error(`「${name}」发布成了 v${got[name]}，题目里写的是 v${v}`);
+  const rt = await loadRuntime(owner as never, { ids: [d11Id, p618Id, ptsId] });
+  const names = new Set([...(rt as any).metrics.keys()].map((k: string) => k.slice(k.lastIndexOf(".") + 1)));
+  const missing = D.GATE_METRICS.filter((m) => !names.has(m));
+  if (missing.length) throw new Error("本体里没有这些指标：" + missing.join("、"));
+  const missingAssets = D.GATE_ASSETS.filter((n) => !assets[n]);
+  if (missingAssets.length) throw new Error("没建成这些资产：" + missingAssets.join("、"));
+}
 log("核对：compute_metric 与期望值一致");
 
 // ---------------------------------------------------------------- 输出

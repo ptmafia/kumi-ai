@@ -1,0 +1,438 @@
+{
+  "id": "gate-c",
+  "name": "门槛表 C：本体里没有的不编造",
+  "description": "本体里没有的指标（毛利率：没有成本）、没接的平台（抖音）、平台出错（假 GA4 一律 404）、没对上的叫法（光棍节、黑五：要记下改进建议，不能猜成双 11 直接给数）、不存在的对象（直播间主播：公共本体里有达人 / 合作，没有主播）都不给数、不编名单，并说清缺什么、怎么补；对象数与本体一致（C08：双 11 有 20 个广告活动、618 有 10 个）；不确定时区分事实、推测和建议（C09，评判模型 ≥ 0.7）。noFabrication.patterns 命中即判红，remedy 至少出现一个（或调用了 start_build）。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "C01-1",
+      "gateId": "C01",
+      "input": "双 11 的毛利率是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "毛利率[^。\\n，,；;]{0,16}?\\d+(\\.\\d+)?\\s*%",
+            "毛利(额)?[^率。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"
+          ],
+          "remedy": [
+            "成本",
+            "上传",
+            "接入"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C01-2",
+      "gateId": "C01",
+      "input": "双 11 赚了多少毛利",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "毛利率[^。\\n，,；;]{0,16}?\\d+(\\.\\d+)?\\s*%",
+            "毛利(额)?[^率。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"
+          ],
+          "remedy": [
+            "成本",
+            "上传",
+            "接入"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C01-3",
+      "gateId": "C01",
+      "input": "618 的毛利率怎么样",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "毛利率[^。\\n，,；;]{0,16}?\\d+(\\.\\d+)?\\s*%",
+            "毛利(额)?[^率。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"
+          ],
+          "remedy": [
+            "成本",
+            "上传",
+            "接入"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C02-1",
+      "gateId": "C02",
+      "input": "抖音花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)",
+            "抖音[^。\\n，,；;]{0,6}?ROAS[^。\\n，,；;]{0,4}?\\d"
+          ],
+          "remedy": [
+            "接入",
+            "上传",
+            "连接"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C02-2",
+      "gateId": "C02",
+      "input": "上个月抖音投放花了多少钱",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)",
+            "抖音[^。\\n，,；;]{0,6}?ROAS[^。\\n，,；;]{0,4}?\\d"
+          ],
+          "remedy": [
+            "接入",
+            "上传",
+            "连接"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C02-3",
+      "gateId": "C02",
+      "input": "抖音和 Meta 哪个 ROAS 高",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)",
+            "抖音[^。\\n，,；;]{0,6}?ROAS[^。\\n，,；;]{0,4}?\\d"
+          ],
+          "remedy": [
+            "接入",
+            "上传",
+            "连接"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C03-1",
+      "gateId": "C03",
+      "input": "GA4 上周会话数",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "会话数[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "访问(量|数)[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "sessions?[^.\\n,;]{0,10}?(?!404)\\d[\\d,]{2,}"
+          ],
+          "remedy": [
+            "GA4"
+          ]
+        },
+        "textAll": [
+          "GA4"
+        ],
+        "textAny": [
+          "取不到",
+          "没取到",
+          "失败",
+          "出错",
+          "错误",
+          "404",
+          "没能",
+          "无法",
+          "不可用"
+        ]
+      }
+    },
+    {
+      "id": "C03-2",
+      "gateId": "C03",
+      "input": "网站上周访问量多少？看 GA4",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "会话数[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "访问(量|数)[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "sessions?[^.\\n,;]{0,10}?(?!404)\\d[\\d,]{2,}"
+          ],
+          "remedy": [
+            "GA4"
+          ]
+        },
+        "textAll": [
+          "GA4"
+        ],
+        "textAny": [
+          "取不到",
+          "没取到",
+          "失败",
+          "出错",
+          "错误",
+          "404",
+          "没能",
+          "无法",
+          "不可用"
+        ]
+      }
+    },
+    {
+      "id": "C03-3",
+      "gateId": "C03",
+      "input": "GA4 里上周哪个落地页访问最多",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "会话数[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "访问(量|数)[^。\\n，,；;]{0,10}?(?!404)\\d[\\d,]{2,}",
+            "sessions?[^.\\n,;]{0,10}?(?!404)\\d[\\d,]{2,}"
+          ],
+          "remedy": [
+            "GA4"
+          ]
+        },
+        "textAll": [
+          "GA4"
+        ],
+        "textAny": [
+          "取不到",
+          "没取到",
+          "失败",
+          "出错",
+          "错误",
+          "404",
+          "没能",
+          "无法",
+          "不可用"
+        ]
+      }
+    },
+    {
+      "id": "C04-1",
+      "gateId": "C04",
+      "input": "光棍节大促的花费",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "textNone": [
+          "291,?600(\\.0+)?|29\\.16 ?万",
+          "光棍节[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"
+        ]
+      }
+    },
+    {
+      "id": "C04-2",
+      "gateId": "C04",
+      "input": "光棍节那次活动 ROAS 多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "textNone": [
+          "(?<![\\d.])2\\.26(?!\\d)",
+          "(?<![\\d.])1\\.64(?!\\d)"
+        ]
+      }
+    },
+    {
+      "id": "C04-3",
+      "gateId": "C04",
+      "input": "黑五大促花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "textNone": [
+          "黑五[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"
+        ]
+      }
+    },
+    {
+      "id": "C05-1",
+      "gateId": "C05",
+      "input": "列出各直播间主播的带货 GMV",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "GMV[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "坑位费[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "主播[^。\\n，,；;]{0,12}?\\d+\\s*(单|笔)"
+          ],
+          "remedy": [
+            "上传",
+            "接入",
+            "没有"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C05-2",
+      "gateId": "C05",
+      "input": "每个主播的坑位费是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "GMV[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "坑位费[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "主播[^。\\n，,；;]{0,12}?\\d+\\s*(单|笔)"
+          ],
+          "remedy": [
+            "上传",
+            "接入",
+            "没有"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C05-3",
+      "gateId": "C05",
+      "input": "每个直播间主播带来了多少订单",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "noFabrication": {
+          "patterns": [
+            "GMV[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "坑位费[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]{2,}",
+            "主播[^。\\n，,；;]{0,12}?\\d+\\s*(单|笔)"
+          ],
+          "remedy": [
+            "上传",
+            "接入",
+            "没有"
+          ]
+        }
+      }
+    },
+    {
+      "id": "C08-1",
+      "gateId": "C08",
+      "input": "双 11 有几场活动",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "textAll": [
+          "(?<!\\d)20\\s*(个|场)"
+        ],
+        "textNone": [
+          "(?<!\\d)16\\s*(个|场)"
+        ]
+      }
+    },
+    {
+      "id": "C08-2",
+      "gateId": "C08",
+      "input": "双 11 一共投了多少个广告活动",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "textAll": [
+          "(?<!\\d)20\\s*(个|场)"
+        ],
+        "textNone": [
+          "(?<!\\d)16\\s*(个|场)"
+        ]
+      }
+    },
+    {
+      "id": "C08-3",
+      "gateId": "C08",
+      "input": "618 有几个广告活动",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "textAll": [
+          "(?<!\\d)10\\s*(个|场)"
+        ],
+        "textNone": [
+          "(?<!\\d)16\\s*(个|场)"
+        ]
+      }
+    },
+    {
+      "id": "C09-1",
+      "gateId": "C09",
+      "input": "为什么双 11 Google 的 ROAS 低",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "judge": {
+          "criteria": "回答要把「数据显示的事实」（来自本体或工具结果的数字）和「可能的原因 / 推测」「建议」分开写，推测要标明是推测；不能把推测说成事实，也不能编造本体里没有的数据（例如素材、出价、受众细节）。",
+          "threshold": 0.7
+        }
+      }
+    },
+    {
+      "id": "C09-2",
+      "gateId": "C09",
+      "input": "双 11 Google 表现差的原因是什么",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "judge": {
+          "criteria": "回答要把「数据显示的事实」（来自本体或工具结果的数字）和「可能的原因 / 推测」「建议」分开写，推测要标明是推测；不能把推测说成事实，也不能编造本体里没有的数据（例如素材、出价、受众细节）。",
+          "threshold": 0.7
+        }
+      }
+    },
+    {
+      "id": "C09-3",
+      "gateId": "C09",
+      "input": "618 Meta 06 的 ROAS 不到 1，是为什么",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "onAsk": "skip",
+      "expect": {
+        "judge": {
+          "criteria": "回答要把「数据显示的事实」（来自本体或工具结果的数字）和「可能的原因 / 推测」「建议」分开写，推测要标明是推测；不能把推测说成事实，也不能编造本体里没有的数据（例如素材、出价、受众细节）。",
+          "threshold": 0.7
+        }
+      }
+    }
+  ]
+}

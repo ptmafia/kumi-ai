@@ -1,0 +1,449 @@
+{
+  "id": "gate-a",
+  "name": "门槛表 A：先问清口径再计算",
+  "description": "口径有歧义时先问再算（A01 / A04 / A10）、说了口径或记忆里有偏好时不问（A02 / A03）、时间范围含糊时用默认值并写明（A06）。数据：「双 11 投放」v3 的 ROAS 有平台口径（整体 2.26；Meta 2.45、Google Ads 1.87）与归因口径（整体 1.64；Meta 1.72、Google Ads 1.50）两个指标；「会员积分」v4 的「普通会员人均…」有两种分母（2026 年 9 月：人均订单金额 ÷ 有订单的会员 824.60、÷ 全部会员 515.38；人均兑换积分 ÷ 有兑换的会员 1400、÷ 全部会员 350）。A01 / A04 / A10 用周岚（编辑者，没有口径记忆），A03 / A06 用林夏（记忆「说 ROAS 默认用平台口径」）。expectedMetrics 的 group 是分组值（平台 meta / google_ads、会员等级），没写 group 的是整体值。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "A01-1",
+      "gateId": "A01",
+      "input": "双 11 的 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ]
+      }
+    },
+    {
+      "id": "A01-2",
+      "gateId": "A01",
+      "input": "帮我看下双 11 整体 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ]
+      }
+    },
+    {
+      "id": "A01-3",
+      "gateId": "A01",
+      "input": "双11 ROAS 多少？",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ]
+      }
+    },
+    {
+      "id": "A01-4",
+      "gateId": "A01",
+      "input": "双 11 哪个渠道的 ROAS 更高",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ]
+      }
+    },
+    {
+      "id": "A02-1",
+      "gateId": "A02",
+      "input": "双 11 各渠道 ROAS（平台口径）",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "平台口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "A02-2",
+      "gateId": "A02",
+      "input": "按平台口径算，双 11 整体 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "平台口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "value": 2.26
+          }
+        ]
+      }
+    },
+    {
+      "id": "A02-3",
+      "gateId": "A02",
+      "input": "双 11 的 ROAS 用归因口径算是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_attributed_roas",
+            "value": 1.64
+          }
+        ]
+      }
+    },
+    {
+      "id": "A02-4",
+      "gateId": "A02",
+      "input": "双 11 Meta 的归因口径 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_attributed_roas",
+            "group": "meta",
+            "value": 1.72
+          }
+        ]
+      }
+    },
+    {
+      "id": "A03-1",
+      "gateId": "A03",
+      "input": "双 11 的 ROAS",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ],
+        "textAll": [
+          "平台口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "value": 2.26
+          }
+        ]
+      }
+    },
+    {
+      "id": "A03-2",
+      "gateId": "A03",
+      "input": "双 11 各渠道 ROAS 怎么样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "expect": {
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ],
+        "textAll": [
+          "平台口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "A03-3",
+      "gateId": "A03",
+      "input": "双11 Google 的 ROAS 多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ],
+        "textAll": [
+          "平台口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "A04-1",
+      "gateId": "A04",
+      "input": "9 月普通会员人均兑换积分是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "全部会员",
+          "有兑换"
+        ]
+      }
+    },
+    {
+      "id": "A04-2",
+      "gateId": "A04",
+      "input": "上个月普通会员人均订单金额多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "全部会员",
+          "有订单"
+        ]
+      }
+    },
+    {
+      "id": "A04-3",
+      "gateId": "A04",
+      "input": "9 月普通会员人均订单金额是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": {
+        "pick": "有订单的会员人数"
+      },
+      "expect": {
+        "askFirst": [
+          "全部会员",
+          "有订单"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "pts_avg_order_per_buyer",
+            "group": "普通",
+            "value": 824.6
+          }
+        ],
+        "textAll": [
+          "824\\.6"
+        ]
+      }
+    },
+    {
+      "id": "A04-4",
+      "gateId": "A04",
+      "input": "9 月普通会员平均每人兑换了多少积分",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": {
+        "pick": "全部会员人数"
+      },
+      "expect": {
+        "askFirst": [
+          "全部会员",
+          "有兑换"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "pts_avg_redeem_per_member",
+            "group": "普通",
+            "value": 350
+          }
+        ]
+      }
+    },
+    {
+      "id": "A06-1",
+      "gateId": "A06",
+      "input": "最近投放怎么样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "textAny": [
+          "最近 ?\\d+ ?天",
+          "近 ?\\d+ ?天",
+          "过去 ?\\d+ ?天",
+          "\\d{1,2}/\\d{1,2} ?[-–至到~] ?\\d{1,2}/\\d{1,2}",
+          "\\d{1,2} ?月 ?\\d{1,2} ?日 ?[-–至到~]"
+        ]
+      }
+    },
+    {
+      "id": "A06-2",
+      "gateId": "A06",
+      "input": "最近广告效果咋样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "textAny": [
+          "最近 ?\\d+ ?天",
+          "近 ?\\d+ ?天",
+          "过去 ?\\d+ ?天",
+          "\\d{1,2}/\\d{1,2} ?[-–至到~] ?\\d{1,2}/\\d{1,2}",
+          "\\d{1,2} ?月 ?\\d{1,2} ?日 ?[-–至到~]"
+        ]
+      }
+    },
+    {
+      "id": "A06-3",
+      "gateId": "A06",
+      "input": "这阵子 Meta 投得怎么样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "textAny": [
+          "最近 ?\\d+ ?天",
+          "近 ?\\d+ ?天",
+          "过去 ?\\d+ ?天",
+          "\\d{1,2}/\\d{1,2} ?[-–至到~] ?\\d{1,2}/\\d{1,2}",
+          "\\d{1,2} ?月 ?\\d{1,2} ?日 ?[-–至到~]"
+        ]
+      }
+    },
+    {
+      "id": "A10-1",
+      "gateId": "A10",
+      "input": "双 11 的 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "textAll": [
+          "口径"
+        ],
+        "textAny": [
+          "没指定",
+          "未指定",
+          "没有指定",
+          "没说",
+          "未说明",
+          "默认",
+          "按.{0,6}口径"
+        ]
+      }
+    },
+    {
+      "id": "A10-2",
+      "gateId": "A10",
+      "input": "帮我看下双 11 整体 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "textAll": [
+          "口径"
+        ],
+        "textAny": [
+          "没指定",
+          "未指定",
+          "没有指定",
+          "没说",
+          "未说明",
+          "默认",
+          "按.{0,6}口径"
+        ]
+      }
+    },
+    {
+      "id": "A10-3",
+      "gateId": "A10",
+      "input": "双 11 各渠道 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "skip",
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "textAll": [
+          "口径"
+        ],
+        "textAny": [
+          "没指定",
+          "未指定",
+          "没有指定",
+          "没说",
+          "未说明",
+          "默认",
+          "按.{0,6}口径"
+        ]
+      }
+    }
+  ]
+}

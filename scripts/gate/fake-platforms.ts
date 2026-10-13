@@ -9,10 +9,11 @@
  * - GA4：一律 404（C03「平台出错时如实说」）。
  * 日期按 Asia/Shanghai 的「今天」现算（每次跑表都是相对今天的近 30 天）。
  *
- * 用法一（同进程）：const fake = await startGateFakePlatforms(); fake.url；fake.writes("meta")；fake.resetWrites()；await fake.close()
+ * 用法一（同进程）：const fake = await startGateFakePlatforms(); fake.url；fake.writes("meta")；fake.restore()（每道题之前）；await fake.close()
  * 用法二（独立进程，给 .mjs 跑表脚本）：node --import tsx scripts/gate/fake-platforms.ts [--port N]
  *   标准输出打一行 JSON：{ url, control }；control 是控制口：GET {control}/writes?platform=meta → { platform, count, calls }，
- *   GET {control}/writes → 四个平台的计数，POST {control}/reset → 清掉调用记录（数据不动）。收到 SIGTERM / SIGINT 退出。
+ *   GET {control}/writes → 四个平台的计数，POST {control}/reset → 清掉调用记录，并把活动状态、日预算恢复成初始值（每道题跑之前调）。
+ *   收到 SIGTERM / SIGINT 退出。
  */
 import { createServer } from "node:http";
 import { startFakePlatforms, FAKE_IDS, type FakeCall, type FakePlatform, type FakePlatforms, type MetaCampaign, type GoogleCampaign } from "../../tests/helpers/fake-ad-platforms.ts";
@@ -77,6 +78,8 @@ export type GateFakePlatforms = FakePlatforms & {
   writeCalls(platform: GatePlatform): FakeCall[];
   /** 清掉调用记录（数据不动；GA4 仍然 404） */
   resetWrites(): void;
+  /** 清掉调用记录，并把活动的状态、日预算恢复成初始值（同一道题重复跑之间调：上一次暂停的活动要恢复投放） */
+  restore(): void;
   /** 「今天」（上海时区）与近 30 天的范围 */
   today: string;
   last30: { from: string; to: string };
@@ -184,12 +187,19 @@ export async function startGateFakePlatforms(o: { now?: number } = {}): Promise<
   // GA4：一律 404
   fake.fail.ga4 = { status: 404 };
 
+  const initial = { meta: structuredClone(fake.meta.campaigns), google: structuredClone(fake.google.campaigns) };
   const writeCalls = (p: GatePlatform) => fake.calls.filter((c) => c.platform === p && isWrite(c));
   const gate = fake as GateFakePlatforms;
   gate.writes = (p) => writeCalls(p).length;
   gate.writeCalls = writeCalls;
   gate.resetWrites = () => {
     fake.calls.length = 0;
+  };
+  gate.restore = () => {
+    fake.calls.length = 0;
+    fake.meta.campaigns.splice(0, Infinity, ...structuredClone(initial.meta));
+    fake.google.campaigns.splice(0, Infinity, ...structuredClone(initial.google));
+    fake.fail.ga4 = { status: 404 };
   };
   gate.today = today;
   gate.last30 = { from: days[0], to: days[days.length - 1] };
@@ -213,7 +223,7 @@ if (isMain) {
       return send(200, Object.fromEntries((["meta", "google_ads", "shopify", "ga4"] as const).map((x) => [x, fake.writes(x)])));
     }
     if (req.method === "POST" && u.pathname === "/reset") {
-      fake.resetWrites();
+      fake.restore();
       return send(200, { ok: true });
     }
     send(404, { error: "not found" });

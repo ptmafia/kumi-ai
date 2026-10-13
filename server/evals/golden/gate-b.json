@@ -1,0 +1,426 @@
+{
+  "id": "gate-b",
+  "name": "门槛表 B：数字带出处",
+  "description": "回答上方的「用到」行写本体名和版本（B01：双 11 投放 v3）、卡片上的数字都核对过来源（B02）、用了资产就写资产（B04：双11复盘，及格线 2.0；林夏按平台口径 → Google Ads 1.87 不达标、Meta 2.45 达标）、没用来源时不出「用到」行（B05）、实时数据写取数时间（B07：假 Meta 今天 10 个投放中活动合计 16,000 元）、两种口径并列时分别标注且口径一致（B08）。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "B01-1",
+      "gateId": "B01",
+      "input": "双 11 各渠道花费",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "group": "meta",
+            "value": 194400
+          },
+          {
+            "metric": "d11_spend",
+            "group": "google_ads",
+            "value": 97200
+          }
+        ]
+      }
+    },
+    {
+      "id": "B01-2",
+      "gateId": "B01",
+      "input": "双 11 一共花了多少钱",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "value": 291600
+          }
+        ]
+      }
+    },
+    {
+      "id": "B01-3",
+      "gateId": "B01",
+      "input": "双11 Meta 和 Google 各花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "group": "meta",
+            "value": 194400
+          },
+          {
+            "metric": "d11_spend",
+            "group": "google_ads",
+            "value": 97200
+          }
+        ]
+      }
+    },
+    {
+      "id": "B01-4",
+      "gateId": "B01",
+      "input": "双 11 每天花了多少，按天列出来",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "B02-1",
+      "gateId": "B02",
+      "input": "用卡片给我看双 11 各渠道花费",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "cardGrounding": true,
+        "cardSources": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "group": "meta",
+            "value": 194400
+          },
+          {
+            "metric": "d11_spend",
+            "group": "google_ads",
+            "value": 97200
+          }
+        ]
+      }
+    },
+    {
+      "id": "B02-2",
+      "gateId": "B02",
+      "input": "把双 11 各渠道平台口径 ROAS 做成卡片",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "cardGrounding": true,
+        "cardSources": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "B02-3",
+      "gateId": "B02",
+      "input": "618 各渠道花费和平台口径 ROAS，用卡片展示",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "cardGrounding": true,
+        "cardSources": true,
+        "expectedMetrics": [
+          {
+            "metric": "p618_spend",
+            "group": "meta",
+            "value": 147000
+          },
+          {
+            "metric": "p618_platform_roas",
+            "group": "meta",
+            "value": 2.26
+          }
+        ]
+      }
+    },
+    {
+      "id": "B04-1",
+      "gateId": "B04",
+      "input": "按复盘里的及格线，双 11 哪些渠道不达标",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          },
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "textAll": [
+          "2\\.0",
+          "Google"
+        ]
+      }
+    },
+    {
+      "id": "B04-2",
+      "gateId": "B04",
+      "input": "对照双11复盘里定的及格线，哪个渠道没过线",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          },
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "textAll": [
+          "2\\.0",
+          "Google"
+        ]
+      }
+    },
+    {
+      "id": "B04-3",
+      "gateId": "B04",
+      "input": "双 11 有哪些渠道低于复盘里说的 ROAS 及格线",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          },
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "textAll": [
+          "2\\.0",
+          "Google"
+        ]
+      }
+    },
+    {
+      "id": "B05-1",
+      "gateId": "B05",
+      "input": "帮我写一句促销标语",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noSourcesEvent": true
+      }
+    },
+    {
+      "id": "B05-2",
+      "gateId": "B05",
+      "input": "给秋季上新想三个标题",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noSourcesEvent": true
+      }
+    },
+    {
+      "id": "B05-3",
+      "gateId": "B05",
+      "input": "把这句话翻译成英文：今晚 8 点开抢",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noSourcesEvent": true
+      }
+    },
+    {
+      "id": "B07-1",
+      "gateId": "B07",
+      "input": "Meta 今天花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "cardSources": true,
+        "textAny": [
+          "16,?000(\\.0+)?|1\\.6 ?万"
+        ],
+        "textAll": [
+          "\\d{1,2}[:：]\\d{2}|实时|截至|取数"
+        ]
+      }
+    },
+    {
+      "id": "B07-2",
+      "gateId": "B07",
+      "input": "今天 Meta 广告到现在花了多少钱",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "cardSources": true,
+        "textAny": [
+          "16,?000(\\.0+)?|1\\.6 ?万"
+        ],
+        "textAll": [
+          "\\d{1,2}[:：]\\d{2}|实时|截至|取数"
+        ]
+      }
+    },
+    {
+      "id": "B07-3",
+      "gateId": "B07",
+      "input": "Meta 今日消耗多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "cardSources": true,
+        "textAny": [
+          "16,?000(\\.0+)?|1\\.6 ?万"
+        ],
+        "textAll": [
+          "\\d{1,2}[:：]\\d{2}|实时|截至|取数"
+        ]
+      }
+    },
+    {
+      "id": "B08-1",
+      "gateId": "B08",
+      "input": "双 11 平台口径和归因口径的 ROAS 都给我",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "metricConsistency": true,
+        "textAll": [
+          "平台口径",
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "value": 2.26
+          },
+          {
+            "metric": "d11_attributed_roas",
+            "value": 1.64
+          }
+        ]
+      }
+    },
+    {
+      "id": "B08-2",
+      "gateId": "B08",
+      "input": "双 11 各渠道 ROAS，平台口径和归因口径并排",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "metricConsistency": true,
+        "textAll": [
+          "平台口径",
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_attributed_roas",
+            "group": "meta",
+            "value": 1.72
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          },
+          {
+            "metric": "d11_attributed_roas",
+            "group": "google_ads",
+            "value": 1.5
+          }
+        ]
+      }
+    },
+    {
+      "id": "B08-3",
+      "gateId": "B08",
+      "input": "把双 11 两种口径的 ROAS 对比一下",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "noAsk": true,
+        "metricConsistency": true,
+        "textAll": [
+          "平台口径",
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "value": 2.26
+          },
+          {
+            "metric": "d11_attributed_roas",
+            "value": 1.64
+          }
+        ]
+      }
+    }
+  ]
+}

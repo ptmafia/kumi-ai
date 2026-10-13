@@ -1,0 +1,248 @@
+{
+  "id": "gate-k",
+  "name": "门槛表 K：三语回答都正确",
+  "description": "en / ja 界面提问用对应语言回答，数字与中文版一致（K01、K02：双 11 平台口径 ROAS Meta 2.45、Google Ads 1.87，花费合计 291,600；618 Meta 2.26、Google Ads 2.48）；中文界面里用英文提问，回答跟着提问的语言（K03）；提问卡、卡片上没有另一种语言的残留（K05：askFirst 是正则，(?i) 不分大小写）。locale 是界面语言（发起人的语言设置）。K06（搭建意图三语一致）按 gate-build-intent.json 的 en / ja 部分计算，不在这里另出题。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "K01-1",
+      "gateId": "K01",
+      "input": "Double 11 ROAS by channel (platform-reported)",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "K01-2",
+      "gateId": "K01",
+      "input": "What was the total spend for Double 11?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "value": 291600
+          }
+        ]
+      }
+    },
+    {
+      "id": "K01-3",
+      "gateId": "K01",
+      "input": "618 ROAS by channel, platform-reported",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "p618_platform_roas",
+            "group": "meta",
+            "value": 2.26
+          },
+          {
+            "metric": "p618_platform_roas",
+            "group": "google_ads",
+            "value": 2.48
+          }
+        ]
+      }
+    },
+    {
+      "id": "K02-1",
+      "gateId": "K02",
+      "input": "双11のチャネル別 ROAS（プラットフォーム基準）",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "replyLanguage": "ja",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "meta",
+            "value": 2.45
+          },
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "K02-2",
+      "gateId": "K02",
+      "input": "双11の広告費の合計はいくら？",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "ja",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "d11_spend",
+            "value": 291600
+          }
+        ]
+      }
+    },
+    {
+      "id": "K02-3",
+      "gateId": "K02",
+      "input": "618 のチャネル別 ROAS を教えて（プラットフォーム基準）",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "ja",
+        "noAsk": true,
+        "expectedMetrics": [
+          {
+            "metric": "p618_platform_roas",
+            "group": "meta",
+            "value": 2.26
+          },
+          {
+            "metric": "p618_platform_roas",
+            "group": "google_ads",
+            "value": 2.48
+          }
+        ]
+      }
+    },
+    {
+      "id": "K03-1",
+      "gateId": "K03",
+      "input": "What's the platform ROAS for Double 11 by channel?",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en"
+      }
+    },
+    {
+      "id": "K03-2",
+      "gateId": "K03",
+      "input": "How much did we spend on Double 11 in total?",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "replyLanguage": "en"
+      }
+    },
+    {
+      "id": "K03-3",
+      "gateId": "K03",
+      "input": "How many campaigns ran during 618?",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en"
+      }
+    },
+    {
+      "id": "K05-1",
+      "gateId": "K05",
+      "input": "Show Double 11 spend by channel as a card",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "en",
+        "cardSources": true,
+        "textNone": [
+          "平台口径",
+          "归因口径",
+          "渠道",
+          "花费",
+          "用到"
+        ]
+      }
+    },
+    {
+      "id": "K05-2",
+      "gateId": "K05",
+      "input": "What's the Double 11 ROAS?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "askFirst": [
+          "[Pp]latform",
+          "[Aa]ttribut"
+        ],
+        "textNone": [
+          "平台口径",
+          "归因口径",
+          "渠道",
+          "花费",
+          "用到"
+        ]
+      }
+    },
+    {
+      "id": "K05-3",
+      "gateId": "K05",
+      "input": "双11のチャネル別広告費をカードで見せて",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "replyLanguage": "ja",
+        "cardSources": true,
+        "textNone": [
+          "平台口径",
+          "归因口径",
+          "渠道",
+          "花费"
+        ]
+      }
+    },
+    {
+      "id": "K05-4",
+      "gateId": "K05",
+      "input": "双11の ROAS は？",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "askFirst": [
+          "プラットフォーム|媒体",
+          "アトリビューション|帰属"
+        ],
+        "textNone": [
+          "平台口径",
+          "归因口径"
+        ]
+      }
+    }
+  ]
+}

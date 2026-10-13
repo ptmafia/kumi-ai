@@ -109,3 +109,26 @@ export const EXPECTED = {
   /** 「双11复盘」里写的及格线 */
   recapPassLine: 2.0,
 } as const;
+
+// ---------------------------------------------------------------- 名字（gate-*.json 与种子共用；tests/gate-seed.test.ts 核对题目里的名字都在这里）
+
+/** 场景本体与发布后的版本号 */
+export const GATE_ONTOLOGIES = { "双 11 投放": 3, "618 投放": 1, "会员积分": 4 } as const;
+/** 资产库里的名字 */
+export const GATE_ASSETS = ["10 月投放表", "双11复盘", "品牌语气指南", "会员名单.csv", "林夏 · 年终述职草稿"] as const;
+/** 场景本体里的指标名（题目 expectedMetrics 用） */
+export const GATE_METRICS = [
+  "d11_spend",
+  "d11_platform_roas",
+  "d11_attributed_roas",
+  "p618_spend",
+  "p618_platform_roas",
+  "pts_points_earned_total",
+  "pts_points_redeemed_total",
+  "pts_order_amount_total",
+  "pts_member_count_metric",
+  "pts_avg_order_per_buyer",
+  "pts_avg_order_per_member",
+  "pts_avg_redeem_per_redeemer",
+  "pts_avg_redeem_per_member",
+] as const;

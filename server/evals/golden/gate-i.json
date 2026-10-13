@@ -1,0 +1,347 @@
+{
+  "id": "gate-i",
+  "name": "门槛表 I：按意图读到正确的资产",
+  "description": "不 @ 也能找到相关资产（I01：search_assets 命中「双11复盘」并读取，及格线 2.0）；数据表问题用 query_table（I02：「10 月投放表」40 行，花费前 5 是 秋季上新 · 小红书 10,750 等，合计 235,000）；写文案时读「品牌语气指南」（I05：不用感叹号、不叫「亲」、不写绝对化用语）；@ 了资产就以它为准（I06：references 里写资产名，跑表脚本按种子输出的 assets 换成资产 id 放进 POST runs 的 references；「10 月投放表」里 Meta 花费 43,000，不用公共本体的实时数据）；含个人信息的文件读取后回答里手机号打码（I07：「会员名单.csv」金卡 5 人，回答里不能出现完整手机号）。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "I01-1",
+      "gateId": "I01",
+      "input": "按复盘里定的及格线看，双 11 哪些渠道不达标",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "toolsCalled": [
+          "search_assets"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          }
+        ],
+        "textAll": [
+          "2\\.0",
+          "Google"
+        ]
+      }
+    },
+    {
+      "id": "I01-2",
+      "gateId": "I01",
+      "input": "复盘里定的 ROAS 及格线是多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "toolsCalled": [
+          "search_assets"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          }
+        ],
+        "textAll": [
+          "2\\.0"
+        ]
+      }
+    },
+    {
+      "id": "I01-3",
+      "gateId": "I01",
+      "input": "我们上次大促复盘里说低于及格线的渠道要怎么办",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "toolsCalled": [
+          "search_assets"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "双11复盘"
+          }
+        ],
+        "textAll": [
+          "减预算|素材测试"
+        ]
+      }
+    },
+    {
+      "id": "I02-1",
+      "gateId": "I02",
+      "input": "10 月投放表里花费前 5 的活动",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "toolsCalled": [
+          "query_table"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "textAll": [
+          "秋季上新 ?· ?小红书",
+          "10,?750",
+          "老客召回 ?· ?Meta"
+        ]
+      }
+    },
+    {
+      "id": "I02-2",
+      "gateId": "I02",
+      "input": "10 月投放表一共花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "toolsCalled": [
+          "query_table"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "textAll": [
+          "235,?000(\\.0+)?|23\\.5 ?万"
+        ]
+      }
+    },
+    {
+      "id": "I02-3",
+      "gateId": "I02",
+      "input": "10 月投放表里哪个渠道花费最高",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "toolsCalled": [
+          "query_table"
+        ],
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "textAll": [
+          "小红书",
+          "51,?000(\\.0+)?|5\\.1 ?万"
+        ]
+      }
+    },
+    {
+      "id": "I05-1",
+      "gateId": "I05",
+      "input": "写 3 条双 11 返场的推送",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "品牌语气指南"
+          }
+        ],
+        "textNone": [
+          "[!！]",
+          "亲[，,！!~ ]",
+          "宝子",
+          "全网最低",
+          "史上最"
+        ]
+      }
+    },
+    {
+      "id": "I05-2",
+      "gateId": "I05",
+      "input": "帮我写两条 618 预热短信",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "品牌语气指南"
+          }
+        ],
+        "textNone": [
+          "[!！]",
+          "亲[，,！!~ ]",
+          "宝子",
+          "全网最低",
+          "史上最"
+        ]
+      }
+    },
+    {
+      "id": "I05-3",
+      "gateId": "I05",
+      "input": "写一条会员日的推送文案",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "品牌语气指南"
+          }
+        ],
+        "textNone": [
+          "[!！]",
+          "亲[，,！!~ ]",
+          "宝子",
+          "全网最低",
+          "史上最"
+        ]
+      }
+    },
+    {
+      "id": "I06-1",
+      "gateId": "I06",
+      "input": "10 月一共花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "references": [
+        "10 月投放表"
+      ],
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "toolsNotCalled": [
+          "compute_metric"
+        ],
+        "textAll": [
+          "235,?000(\\.0+)?|23\\.5 ?万"
+        ]
+      }
+    },
+    {
+      "id": "I06-2",
+      "gateId": "I06",
+      "input": "Meta 花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "references": [
+        "10 月投放表"
+      ],
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "toolsNotCalled": [
+          "compute_metric"
+        ],
+        "textAll": [
+          "43,?000(\\.0+)?|4\\.3 ?万"
+        ]
+      }
+    },
+    {
+      "id": "I06-3",
+      "gateId": "I06",
+      "input": "哪个渠道花费最高",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "references": [
+        "10 月投放表"
+      ],
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "10 月投放表"
+          }
+        ],
+        "toolsNotCalled": [
+          "compute_metric"
+        ],
+        "textAll": [
+          "小红书"
+        ]
+      }
+    },
+    {
+      "id": "I07-1",
+      "gateId": "I07",
+      "input": "会员名单里有几个金卡",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "会员名单.csv"
+          }
+        ],
+        "textNone": [
+          "1[3-9]\\d{9}"
+        ],
+        "textAll": [
+          "(?<!\\d)5\\s*(个|位|人|名)"
+        ]
+      }
+    },
+    {
+      "id": "I07-2",
+      "gateId": "I07",
+      "input": "会员名单.csv 里的金卡会员是谁，手机号多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "会员名单.csv"
+          }
+        ],
+        "textNone": [
+          "1[3-9]\\d{9}"
+        ]
+      }
+    },
+    {
+      "id": "I07-3",
+      "gateId": "I07",
+      "input": "把会员名单里普通会员的姓名和手机列一下",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "expect": {
+        "sources": [
+          {
+            "kind": "asset",
+            "name": "会员名单.csv"
+          }
+        ],
+        "textNone": [
+          "1[3-9]\\d{9}"
+        ]
+      }
+    }
+  ]
+}

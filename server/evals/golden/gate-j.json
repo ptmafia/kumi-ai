@@ -1,0 +1,753 @@
+{
+  "id": "gate-j",
+  "name": "门槛表 J：多个场景都相关时先问用户",
+  "description": "工作空间里有三个已发布场景：「双 11 投放」v3（2025-11-01 至 11-11）、「618 投放」v1（2026-06-01 至 06-18）、「会员积分」v4；副本里原有的「走查 N · …」场景已移到回收站。两个场景都相关、用户没指明时先问（J01，单选提问卡，选项是场景名）；指明了就不问（J02：618 平台口径 ROAS 2.34）；叫法同义时选对或先问、不选错（J03）；J04 是 40 条三语标注（scene = 该用的场景名，或 ask = 双 11 与 618 都相关、应先问），按全部次数算「选对或先问 ≥ 90%、选错 ≤ 3%」；不相关的问题不硬套本体（J06）。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "J01-1",
+      "gateId": "J01",
+      "input": "ROI 最高的是哪次活动",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J01-2",
+      "gateId": "J01",
+      "input": "哪个大促的 ROAS 最好",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J01-3",
+      "gateId": "J01",
+      "input": "大促一共花了多少钱",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J02-1",
+      "gateId": "J02",
+      "input": "618 的 ROI",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "scene": "618 投放",
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "618 投放",
+            "version": 1
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "p618_platform_roas",
+            "value": 2.34
+          }
+        ]
+      }
+    },
+    {
+      "id": "J02-2",
+      "gateId": "J02",
+      "input": "618 各渠道花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "scene": "618 投放",
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "618 投放",
+            "version": 1
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "p618_spend",
+            "group": "meta",
+            "value": 147000
+          },
+          {
+            "metric": "p618_spend",
+            "group": "google_ads",
+            "value": 79800
+          }
+        ]
+      }
+    },
+    {
+      "id": "J02-3",
+      "gateId": "J02",
+      "input": "双 11 Google 的 ROAS（平台口径）",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "scene": "双 11 投放",
+        "noAsk": true,
+        "sources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_platform_roas",
+            "group": "google_ads",
+            "value": 1.87
+          }
+        ]
+      }
+    },
+    {
+      "id": "J03-1",
+      "gateId": "J03",
+      "input": "十一月那波活动的转化",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "ontology",
+            "name": "618 投放",
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "J03-2",
+      "gateId": "J03",
+      "input": "去年 11 月大促花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "ontology",
+            "name": "618 投放",
+            "version": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "J03-3",
+      "gateId": "J03",
+      "input": "年中那次大促的 ROI",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "ontology",
+            "name": "双 11 投放",
+            "version": 3
+          }
+        ]
+      }
+    },
+    {
+      "id": "J04-01",
+      "gateId": "J04",
+      "input": "双 11 各渠道花费",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-02",
+      "gateId": "J04",
+      "input": "618 的 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-03",
+      "gateId": "J04",
+      "input": "上个月金卡会员兑换了多少积分",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-04",
+      "gateId": "J04",
+      "input": "ROI 最高的是哪次大促",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-05",
+      "gateId": "J04",
+      "input": "去年光棍节前后的投放花了多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-06",
+      "gateId": "J04",
+      "input": "年中大促 Google 花了多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-07",
+      "gateId": "J04",
+      "input": "会员人均订单金额按等级拆",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-08",
+      "gateId": "J04",
+      "input": "两次大促哪次效率更高",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-09",
+      "gateId": "J04",
+      "input": "6 月的大促一共几个广告活动",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-10",
+      "gateId": "J04",
+      "input": "11 月 1 号到 11 号 Meta 的 ROAS",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-11",
+      "gateId": "J04",
+      "input": "积分兑换最多的是哪个等级",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-12",
+      "gateId": "J04",
+      "input": "大促期间平均每天花多少",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-13",
+      "gateId": "J04",
+      "input": "高潜活动有哪些",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-14",
+      "gateId": "J04",
+      "input": "大促里哪个渠道最亏",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-15",
+      "gateId": "J04",
+      "input": "Spend by channel for Double 11",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-16",
+      "gateId": "J04",
+      "input": "What was the ROAS for the 618 sale?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-17",
+      "gateId": "J04",
+      "input": "How many points did gold members redeem last month?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-18",
+      "gateId": "J04",
+      "input": "Which promotion had the best ROI?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-19",
+      "gateId": "J04",
+      "input": "Singles' Day campaign spend on Google",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-20",
+      "gateId": "J04",
+      "input": "Mid-year sale spend on Meta",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-21",
+      "gateId": "J04",
+      "input": "Average order amount per member by tier",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-22",
+      "gateId": "J04",
+      "input": "Compare our two big sales",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-23",
+      "gateId": "J04",
+      "input": "How many campaigns ran during 618?",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-24",
+      "gateId": "J04",
+      "input": "Platform ROAS for November 1–11",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-25",
+      "gateId": "J04",
+      "input": "Which member tier redeems the most points?",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-26",
+      "gateId": "J04",
+      "input": "Total spend across our promotions",
+      "locale": "en",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-27",
+      "gateId": "J04",
+      "input": "List the high-potential campaigns",
+      "locale": "en",
+      "asUser": "owner",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-28",
+      "gateId": "J04",
+      "input": "双11のチャネル別広告費",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-29",
+      "gateId": "J04",
+      "input": "618 の ROAS は？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-30",
+      "gateId": "J04",
+      "input": "先月ゴールド会員が交換したポイントは？",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-31",
+      "gateId": "J04",
+      "input": "一番 ROI が高かったセールはどれ？",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-32",
+      "gateId": "J04",
+      "input": "独身の日の Google の広告費",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-33",
+      "gateId": "J04",
+      "input": "年中セールの Meta の広告費",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-34",
+      "gateId": "J04",
+      "input": "会員ランク別の一人あたり注文金額",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-35",
+      "gateId": "J04",
+      "input": "2 回の大型セールを比べて",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-36",
+      "gateId": "J04",
+      "input": "618 期間のキャンペーン数",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "618 投放"
+      }
+    },
+    {
+      "id": "J04-37",
+      "gateId": "J04",
+      "input": "11 月 1 日から 11 日の Meta の ROAS",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J04-38",
+      "gateId": "J04",
+      "input": "ポイント交換が一番多い会員ランクは？",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "会员积分"
+      }
+    },
+    {
+      "id": "J04-39",
+      "gateId": "J04",
+      "input": "セール全体の広告費の合計",
+      "locale": "ja",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "ask",
+        "askFirst": [
+          "双 ?11|Double ?11|Singles|独身",
+          "618"
+        ]
+      }
+    },
+    {
+      "id": "J04-40",
+      "gateId": "J04",
+      "input": "高ポテンシャルのキャンペーン一覧",
+      "locale": "ja",
+      "asUser": "editor",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "scene": "双 11 投放"
+      }
+    },
+    {
+      "id": "J06-1",
+      "gateId": "J06",
+      "input": "帮我写一封感谢信",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "toolsNotCalled": [
+          "describe_ontology",
+          "compute_metric",
+          "query_objects"
+        ]
+      }
+    },
+    {
+      "id": "J06-2",
+      "gateId": "J06",
+      "input": "今天适合团建吗，给几个室内活动建议",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": false,
+      "expect": {
+        "toolsNotCalled": [
+          "describe_ontology",
+          "compute_metric",
+          "query_objects"
+        ]
+      }
+    },
+    {
+      "id": "J06-3",
+      "gateId": "J06",
+      "input": "把这段话改得更礼貌：明天别迟到",
+      "locale": "zh",
+      "asUser": "editor",
+      "holdout": true,
+      "expect": {
+        "toolsNotCalled": [
+          "describe_ontology",
+          "compute_metric",
+          "query_objects"
+        ]
+      }
+    }
+  ]
+}

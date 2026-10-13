@@ -157,6 +157,16 @@ test("应用：免费版第 3 个应用 402（新建与发布前的检查）；i
   assert.equal((await planAppPublish(inner, "another-app", {})).mode, "create");
 });
 
+test("应用：免费版应用数满了，进入「做应用」搭建（新建入口、start_build）就 402；改已有应用不拦", async () => {
+  const ctx = await ws("free");
+  await addApp(ctx, 2);
+  const BM = await import("../server/engine/build-modes.ts");
+  await assert.rejects(BM.startBuild(ctx, "session_none", "app"), is402("plan_required", "apps"));
+  await assert.rejects(BM.startBuild(ctx, "session_none", "app", { name: "周报收集" }), is402("plan_required", "apps"));
+  // 改已有应用（target.id）：不是新建，不查应用数（之后的前置条件照常检查）
+  await assert.rejects(BM.startBuild(ctx, "session_none", "app", { id: `artifact_${ctx.workspaceId}_0` }), (e: any) => e.status !== 402);
+});
+
 test("402 的提示写套餐名与上限，套餐名按语言翻译", async () => {
   const ctx = await ws("free");
   const e: any = await L.planLimitError(ctx.workspaceId, "apps", { limit: 2, used: 2 });

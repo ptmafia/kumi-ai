@@ -113,11 +113,18 @@ export async function writeSessionBuild(workspaceId: string, sessionId: string, 
   await repo(Sessions).update({ id: sessionId, workspaceId }, { build: b ? JSON.stringify(b) : null } as never);
 }
 
-/** 搭建要编辑者以上（原来原搭建 Agent的门槛）；做应用还要工作空间配好执行环境与应用发布 */
-async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<void> {
+/**
+ * 搭建要编辑者以上（原来原搭建 Agent的门槛）；做应用还要工作空间配好执行环境与应用发布。
+ * 新做一个应用（不是改已有的，target 没有 id）先查套餐的应用数：满了 402 plan_required，前端统一弹升级对话框，会话不建出来（计费 B4）。
+ */
+async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: BuildTarget | null): Promise<void> {
   if (ctx.role === "viewer" || ctx.role === "member") fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
   // 接入 MCP 与连接页同一条规则：只有工作空间所有者能建 MCP 连接
   if (kind === "mcp" && ctx.role !== "owner") fail(403, "只有工作空间所有者能接入 MCP 服务，请联系所有者来接入");
+  if (kind === "app" && !target?.id) {
+    const { requireAppSlot } = await import("../store");
+    await requireAppSlot(ctx);
+  }
   if (kind === "app") {
     // 与「新建应用」同一份说明（还没开通应用发布 / 执行服务……），不露出内部键
     const { createReadiness, READINESS_MESSAGE } = await import("./apps/creation.ts");
@@ -142,8 +149,9 @@ export function newBuild(kind: SessionBuildKind, target?: BuildTarget | null, at
  */
 export async function startBuild(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null, runId?: string): Promise<SessionBuild> {
   if (!SESSION_BUILD_KINDS.includes(kind)) fail(400, "不支持的搭建类型");
-  await requireBuildable(ctx, kind);
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  // 已经在改某个应用（会话标记带着应用 id）时再进一次，不算新建
+  await requireBuildable(ctx, kind, target?.id ? target : cur?.active && cur.kind === kind && cur.target?.id ? cur.target : target);
   const next: SessionBuild =
     cur?.active && cur.kind === kind
       ? { ...cur, ...(target && (target.id || target.name || target.layer) ? { target: { ...cur.target, ...newBuild(kind, target).target } } : {}) }

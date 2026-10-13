@@ -575,16 +575,10 @@ try {
     await page.getByPlaceholder("你的名字").fill("只读者");
     await page.locator('input[type="password"]').fill("viewer-pass-123");
     await page.locator('button[type="submit"]').click();
-    await page.getByText("新会话").first().waitFor({ timeout: 15000 });
-    // 查看者不能发起会话：侧栏「新会话」保留可见，但标成不可用、说明原因，点了不跳走
-    const newBtn = page.getByRole("button", { name: "新会话", exact: true }).first();
-    if ((await newBtn.getAttribute("aria-disabled")) !== "true") throw new Error("查看者的「新会话」应不可用（aria-disabled）");
-    const why = await newBtn.evaluate((el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent);
-    if (why !== "你是查看者，无法发起会话") throw new Error(`查看者的「新会话」应说明原因，实测 ${why}`);
+    // 门槛 M11：查看者不能发起会话——侧栏不显示「新会话」，首页写明能做什么
+    await page.getByText("你是查看者，可以浏览会话和本体").first().waitFor({ timeout: 15000 });
+    if (await page.getByRole("button", { name: "新会话", exact: true }).count()) throw new Error("查看者不应看到「新会话」");
     await page.goto(base + "/#/connections/agents");
-    await newBtn.click({ force: true });
-    await page.waitForTimeout(300);
-    if (!page.url().includes("#/connections/agents")) throw new Error("查看者点「新会话」不应跳走");
     await page.getByText(/^你是查看者：可以查看 Agent 的配置/).waitFor();
     if (await page.getByRole("button", { name: "让 Kumi 新建" }).count()) throw new Error("查看者不应看到「让 Kumi 新建」");
     // 权限说明各页同一种写法（PermissionNote：纸色底 + 图标），不是一行灰字（M3 验收）

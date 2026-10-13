@@ -110,11 +110,10 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
   assert.match(owner, /<button[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>[\s\S]*?搜索[\s\S]*?<kbd aria-hidden="true"[^>]*>(⌘K|Ctrl K)<\/kbd>/);
   const ownerNew = owner.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
   assert.doesNotMatch(ownerNew, /aria-disabled/);
+  // 门槛 M11：没权限的不显示、不置灰——查看者没有「新会话」（首页写「你是查看者，可以浏览会话和本体」）
   const viewer = render("viewer");
-  const viewerNew = viewer.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
-  assert.match(viewerNew, /aria-disabled="true"/);
-  const describedBy = viewerNew.match(/aria-describedby="([^"]+)"/)![1];
-  assert.match(viewer, new RegExp(`<span id="${describedBy}" hidden="">你是查看者，无法发起会话</span>`));
+  assert.doesNotMatch(viewer, />新会话</);
+  assert.doesNotMatch(viewer, /aria-disabled/);
 });
 
 test("K-31：有等你处理的确认或提问时，浏览器标签标题前面写「（N 项等你处理）」", async () => {

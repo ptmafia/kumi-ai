@@ -101,7 +101,7 @@ test("窄屏抽屉里的侧栏不再放铃铛（顶部栏已经有一个）", as
   assert.doesNotMatch(html, /aria-label="通知/);
 });
 
-test("侧栏「团队」所有角色一样（「连接与能力」对成员、查看者也可见，编辑按钮在页签里按角色显示）；查看者的「新会话」保留并说明为什么不能用", async () => {
+test("侧栏「团队」所有角色一样（「连接与能力」对成员、查看者也可见，编辑按钮在页签里按角色显示）；查看者不显示「新会话」（门槛 M11）", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const render = (role: string) =>
     renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
@@ -110,7 +110,8 @@ test("侧栏「团队」所有角色一样（「连接与能力」对成员、�
     order(html, [">团队<", "本体", "资产库", "连接与能力"]);
     assert.doesNotMatch(html, /data-nav="agents"/, role);
   }
-  assert.match(render("viewer"), /你是查看者，无法发起会话/);
+  // 门槛 M11：查看者不显示「新会话」（不再置灰 + 悬停说明）
+  assert.doesNotMatch(render("viewer"), />新会话</);
 });
 
 test("收起的侧栏（图标栏）与展开时同一套分组：团队的三个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {

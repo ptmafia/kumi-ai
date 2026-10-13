@@ -11,10 +11,11 @@ import { withLocalNames, type LibraryItem } from "@/features/assets/library";
 import { AssetTypeIcon } from "@/features/assets/assetIcon";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { greeting } from "./greeting";
 import type { AssetKind } from "../../../shared/types";
 
 /** 会话页的空状态：查看者不能发起会话，告诉对方能做什么（K-24） */
-export const sessionsEmptyText = (role: Role) => (role === "viewer" ? t("你是查看者，可以查看共享给你的会话和资产。") : t("在首页问 Kumi，开始第一个会话。"));
+export const sessionsEmptyText = (role: Role) => (role === "viewer" ? t("你是查看者，可以浏览会话和本体") : t("在首页问 Kumi，开始第一个会话。"));
 
 /** 配置类（Agent、技能、工具、连接…）对全员可见，不算「共享给我的」内容：只列产出与会话 */
 const CONFIG_KINDS = new Set(["agent", "skill", "tool", "mcp", "provider", "memory", "integration"]);
@@ -43,7 +44,10 @@ export function SharedList({ items }: { items: LibraryItem[] }) {
   );
 }
 
-/** 查看者的首页（K-24）：不能发起会话，首页列出最近共享给对方的资产与会话，并给去资产库的入口 */
+/**
+ * 查看者的首页（K-24；门槛 M11）：不能发起会话（侧栏也不显示「新会话」），首页写明能做什么——「你是查看者，可以浏览会话和本体」，
+ * 列出最近共享给对方的资产与会话，并给去本体、资产库的入口。
+ */
 export function SharedHome({ name }: { name: string }) {
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [error, setError] = useState("");
@@ -54,15 +58,19 @@ export function SharedHome({ name }: { name: string }) {
   }, []);
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-10 md:px-8">
-      <div className="flex items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{t("共享给我的")}</h1>
-          <p className="m-0 text-caption text-ink-3">{t("{name}，你是查看者：可以查看同事共享给你的资产和会话。", { name })}</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-48 flex-1">
+          <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{t("{greeting}，{name}", { greeting: greeting(new Date()), name })}</h1>
+          <p className="m-0 text-caption text-ink-3">{t("你是查看者，可以浏览会话和本体")}</p>
         </div>
+        <Button variant="secondary" size="sm" onClick={() => go({ name: "ontology" })}>
+          {t("看本体")}
+        </Button>
         <Button variant="secondary" size="sm" onClick={() => go({ name: "assets" })}>
           {t("打开资产库")}
         </Button>
       </div>
+      <h2 className="m-0 text-ui font-semibold text-ink-2">{t("共享给我的")}</h2>
       {error ? <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error })}</p> : !items ? <Skeleton className="h-40" /> : <SharedList items={items} />}
     </div>
   );

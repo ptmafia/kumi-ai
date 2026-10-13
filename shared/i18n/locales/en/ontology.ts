@@ -2794,7 +2794,7 @@ const dict: Record<string, string> = {
   "原来处理这次运行的服务实例失联，已由当前实例接着运行。": "The server handling this run stopped responding. Another server picked it up and is continuing.",
   "服务在这条消息开始处理之前退出，消息没有发出，请重新发送。": "The service stopped before this message was processed, so it wasn't sent. Send it again.",
   "服务在执行{tools}时退出，结果未知，系统不会自动重试；如再次以同样的参数调用其中有副作用的工具，会先请你确认。": "The service stopped while running {tools}. The result is unknown, and it won't be retried automatically. If a tool with side effects is called again with the same arguments, you'll be asked to confirm first.",
-  "处理完上面的确认或提问后，才会读到排队的消息": "Queued messages will be read after you handle the confirmation or question above",
+  "等你处理完上面的确认，再接着处理排队的消息": "Once you handle the confirmation above, the queued messages will be picked up.",
   "子 Agent「{name}」在后台完成了": "{name} finished in the background",
   "子 Agent「{name}」的后台任务已停止": "{name}'s background task was stopped",
   "子 Agent「{name}」没能完成后台任务": "{name} couldn't finish its background task",

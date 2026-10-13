@@ -14,11 +14,9 @@ const dict: Record<string, string> = {
   "去选择模型": "Choose a model",
   "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型连接后就能处理真实任务。": "You're in demo mode: answers follow a fixed script and no real model is called. Add a model connection to work on real tasks.",
   "添加模型连接": "Add model connection",
-  "你是查看者，可以查看共享给你的会话和资产。": "You're a viewer: you can view conversations and assets shared with you.",
   "还没有共享给你的内容": "Nothing has been shared with you yet",
   "同事把资产或会话分享给你、或分享给工作空间成员后，会出现在这里。": "Assets and conversations your teammates share with you or with the whole workspace show up here.",
   "共享给我的": "Shared with me",
-  "{name}，你是查看者：可以查看同事共享给你的资产和会话。": "{name}, you're a viewer: you can view assets and conversations your teammates share with you.",
   "打开资产库": "Open Library",
   "搜索 Agent（名称、描述、拼音）": "Search agents (name, description, pinyin)",
   "没有匹配「{q}」的 Agent": "No agents match \"{q}\"",
@@ -106,5 +104,7 @@ const dict: Record<string, string> = {
   "添加附件、引用资产、使用技能，或让 Kumi 搭": "Add attachments, reference assets, use skills, or have Kumi build",
   "正在新建会话…": "Starting the conversation…",
   "应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。": "Apps extend Kumi: tell Kumi what you need and it builds the app. Installed apps are pinned to your sidebar and use data, assets and agents as you.",
+  "你是查看者，可以浏览会话和本体": "You're a viewer: you can browse conversations and ontologies",
+  "看本体": "View ontologies",
 };
 export default dict;

@@ -19,7 +19,7 @@ test("共享给我的：类型、名称、谁共享的；会话也在里面；�
 });
 
 test("会话空状态：查看者写能做的事，其他人写去首页开始会话", () => {
-  assert.equal(sessionsEmptyText("viewer"), "你是查看者，可以查看共享给你的会话和资产。");
+  assert.equal(sessionsEmptyText("viewer"), "你是查看者，可以浏览会话和本体");
   assert.equal(sessionsEmptyText("member"), "在首页问 Kumi，开始第一个会话。");
 });
 

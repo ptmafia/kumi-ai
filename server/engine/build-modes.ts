@@ -20,6 +20,7 @@ import { parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.t
 import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/types.ts";
 import type { KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
+import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 
 /** 空闲多久自动退出搭建模式 */
 export const BUILD_IDLE_MS = 24 * 60 * 60 * 1000;
@@ -136,9 +137,21 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: B
 
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 
+/**
+ * 能当搭建对象名字的（会话名、侧栏「搭建 · X」用它）：去掉空白；公共本体的默认名（「公共本体」）这类泛称不算——
+ * 本体搭建的名字是业务名（「DTC 投放」），由 start_build / update_build_progress 的 name 给（走查 walk-final3）。
+ */
+export function buildTargetName(kind: SessionBuildKind, name: string | undefined | null): string | undefined {
+  const n = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!n) return undefined;
+  if (kind === "ontology" && isDefaultCoreName(n)) return undefined;
+  return n;
+}
+
 /** 新的进行中标记（本体从第 1 步开始，新建场景从第 0 步也记成 1） */
 export function newBuild(kind: SessionBuildKind, target?: BuildTarget | null, at = Date.now()): SessionBuild {
-  const t = target && (target.id || target.name || target.layer) ? { target: { ...(target.id ? { id: target.id } : {}), ...(target.name ? { name: target.name.slice(0, 120) } : {}), ...(target.layer ? { layer: target.layer } : {}) } } : {};
+  const name = buildTargetName(kind, target?.name);
+  const t = target && (target.id || name || target.layer) ? { target: { ...(target.id ? { id: target.id } : {}), ...(name ? { name } : {}), ...(target.layer ? { layer: target.layer } : {}) } } : {};
   const total = BUILD_MODES[kind].total;
   return { kind, ...t, ...(total ? { step: 1, total } : {}), active: true, startedAt: at };
 }
@@ -158,8 +171,28 @@ export async function startBuild(ctx: Context, sessionId: string, kind: SessionB
       : newBuild(kind, target);
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (!(cur?.active && cur.kind === kind)) await audit(ctx, "build.start", sessionId, { kind, ...(next.target ? { target: next.target } : {}) });
+  await nameBuildSession(ctx, sessionId, next);
   if (runId) emit(ctx, runId, "build_mode", { build: next });
   return next;
+}
+
+/**
+ * 搭建会话的名字跟着搭建对象走（效果图 04：页头「DTC 投放」，不是第一句话，也不是「公共本体」）：
+ * 标记里有搭建对象的名字、会话名还不是它、用户没自己改过会话名（keepName）时改会话名（资产名跟着改）。
+ * 页头跟着 build_mode 事件里的名字改（前端 onBuild），侧栏在运行结束刷新时跟上。失败只记日志。
+ */
+export async function nameBuildSession(ctx: Context, sessionId: string, b: SessionBuild | null): Promise<void> {
+  const name = b?.target?.name;
+  if (!b || b.keepName || !name) return;
+  try {
+    const row = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, name: true } });
+    if (!row || row.name === name) return;
+    await repo(Sessions).update({ id: sessionId, workspaceId: ctx.workspaceId }, { name });
+    const { Assets } = await import("../db/entities.ts");
+    await repo(Assets).update({ id: sessionId, workspaceId: ctx.workspaceId }, { name });
+  } catch (e) {
+    console.warn("[build-modes] 搭建会话改名失败：" + (e instanceof Error ? e.message : String(e)));
+  }
 }
 
 export type BuildOutcome = NonNullable<SessionBuild["outcome"]>;
@@ -184,6 +217,7 @@ export async function setBuildStep(ctx: Context, sessionId: string, kind: Sessio
   if (cur.step === s && JSON.stringify(t ?? null) === JSON.stringify(cur.target ?? null)) return cur;
   const next: SessionBuild = { ...cur, step: s, ...(t ? { target: t } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (next.target?.name !== cur.target?.name) await nameBuildSession(ctx, sessionId, next);
   if (runId) emit(ctx, runId, "build_mode", { build: next });
   return next;
 }
@@ -196,6 +230,7 @@ export async function setBuildTarget(ctx: Context, sessionId: string, kind: Sess
   if (JSON.stringify(t) === JSON.stringify(cur.target ?? {})) return cur;
   const next: SessionBuild = { ...cur, target: t };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (next.target?.name !== cur.target?.name) await nameBuildSession(ctx, sessionId, next);
   if (runId) emit(ctx, runId, "build_mode", { build: next });
   return next;
 }
@@ -268,7 +303,7 @@ const startParams = Type.Object({
   kind: Type.Union([Type.Literal("ontology"), Type.Literal("app"), Type.Literal("integration"), Type.Literal("mcp"), Type.Literal("skill")], {
     description: "搭建什么：ontology = 本体，app = 应用，integration = 接入外部平台的数据（系统集成），mcp = 接入 MCP 服务，skill = 把一套做法写成技能",
   }),
-  name: Type.Optional(Type.String({ description: "搭建对象的名称（本体名、应用名、平台名），知道就写，页头会显示" })),
+  name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名。知道就写，页头、会话名和会话列表显示它" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成时，它的 id" })),
   layer: Type.Optional(Type.Union([Type.Literal("core"), Type.Literal("scenario")], { description: "本体：core = 公共本体，scenario = 场景本体" })),
 });
@@ -302,7 +337,14 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
       await kit.check(t, context as never);
       const kind = params.kind as SessionBuildKind;
-      const b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
+      let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
+      // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
+      if (kind === "app") {
+        const row = await repo(Sessions).findOne({ where: { id: t.sessionId, workspaceId: t.ctx.workspaceId }, select: { id: true, name: true } });
+        const { registerAppBuildOnSend } = await import("./apps/builds.ts");
+        await registerAppBuildOnSend(t.ctx, t.sessionId, row?.name ?? "", params.name ?? "").catch((e) => console.warn("[build-modes] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
+        b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
+      }
       const base = t.effectiveCfg;
       if (base) t.effectiveCfg = withBuildFlags(base, kind);
       t.build = b;

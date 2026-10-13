@@ -348,6 +348,7 @@ const reconcileParams = Type.Object({
 const progressParams = Type.Object({
   step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用公共本体 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
   path: Type.Optional(Type.Union([Type.Literal("template"), Type.Literal("scratch")], { description: "哪条路：template 按模板（默认）/ scratch 从零搭建。第 1 步时一定写上；换路时进度清零，不沿用上一条路的决定" })),
+  name: Type.Optional(Type.String({ maxLength: 60, description: "这次搭建的业务名（定了范围后写，例如「DTC 投放」「双 11 复盘」）：页头、会话名和会话列表「搭建 · X」显示它。不要写「公共本体」这种泛称" })),
   decisions: Type.Optional(
     Type.Array(
       Type.Object({
@@ -897,7 +898,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const phase = (progress as BuildProgressData | null)?.phase;
         if (phase) {
           const o = await getOntology(asUser(t.ctx), target).catch(() => null);
-          const buildTarget = o ? { id: o.id, name: o.name, layer: ontologyData(o).layer } : undefined;
+          // 名字：模型给的业务名；没给时用本体名（公共本体的默认名「公共本体」不算名字，build-modes buildTargetName 会去掉）
+          const buildTarget = o ? { id: o.id, name: p.name?.trim() || o.name, layer: ontologyData(o).layer } : undefined;
           await setBuildStep(t.ctx, t.sessionId, "ontology", phase, t.runId || undefined, buildTarget).catch((e) => console.warn("[ontology] 更新搭建步数失败：" + (e instanceof Error ? e.message : String(e))));
         }
         return {

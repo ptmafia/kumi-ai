@@ -49,3 +49,19 @@ export async function listBuilds(ctx: Context): Promise<AppBuild[]> {
 export async function dismissBuild(ctx: Context, sessionId: string): Promise<void> {
   await repo(AppBuilds).delete({ sessionId, workspaceId: ctx.workspaceId, userId: ctx.userId });
 }
+
+/**
+ * 应用搭建里的会话发出消息（首页「新建应用」建的会话、会话页「+ → 做应用」、模型 start_build("app")）：登记「制作中」。
+ * 名字是要做的应用：标记里已有名字就用它，否则取这条消息去掉入口预填后的短标题（「帮我新建一个应用：团队周报收集页」→「团队周报收集页」），
+ * 并写回标记（页头、会话名、侧栏「搭建 · X」跟着用它）。不在应用搭建里时什么也不做。
+ */
+export async function registerAppBuildOnSend(ctx: Context, sessionId: string, sessionName: string, input: string): Promise<void> {
+  const { readSessionBuild, setBuildTarget } = await import("../build-modes.ts");
+  const b = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!b?.active || b.kind !== "app") return;
+  const { appBuildTitle, buildRequestTitle } = await import("../../../shared/session-title.ts");
+  const asked = buildRequestTitle(input);
+  const title = b.target?.name || (asked ? appBuildTitle(asked) : "") || sessionName;
+  if (!b.target?.name && title) await setBuildTarget(ctx, sessionId, "app", { name: title });
+  await registerBuild(ctx, { sessionId, title, mode: b.target?.id ? "iterate" : "describe", appId: b.target?.id ?? null });
+}

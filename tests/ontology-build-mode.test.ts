@@ -150,7 +150,7 @@ test("Kumi 本体搭建会话：update_build_progress 驱动页头步数（第 N
   assert.equal(b.total, 5);
   assert.equal(b.target.id, core.id);
   assert.equal(b.target.layer, "core");
-  assert.ok(b.target.name);
+  assert.equal(b.target.name, undefined, "公共本体的默认名不当搭建对象的名字（业务名由 update_build_progress 的 name 给，见 kumi-build-naming）");
   const ev = (await eventsOfRun(runId)).filter((e: any) => e.type === "build_mode");
   assert.ok(ev.length >= 1, "发 build_mode 事件（页头实时更新）");
   assert.equal(JSON.parse((ev.at(-1) as any).data).build.step, 4);

@@ -85,3 +85,32 @@ export function appBuildTitle(description: string, name?: string | null): string
   const first = (description || "").split("\n").find((l) => l.trim()) ?? "";
   return clipTitle(plainTitle(first), APP_BUILD_TITLE_MAX);
 }
+
+/**
+ * 入口按钮放进输入框的那句预填（src/features/home/kumiBuild.ts 的 prefill，三语，与 shared/i18n/locales/{en,ja}/home.ts 一致）。
+ * 搭建会话取名时去掉它：「帮我新建一个应用：团队周报收集页」→「团队周报收集页」。
+ */
+const BUILD_PREFILLS = [
+  "帮我新建一个场景本体，用来分析",
+  "帮我新建一个本体",
+  "帮我新建一个应用",
+  "帮我接入数据：",
+  "帮我接入 MCP 服务：",
+  "帮我把这套做法写成技能：",
+  "Help me create a new scenario ontology to analyze",
+  "Help me create a new ontology",
+  "Help me create a new app",
+  "Help me connect data:",
+  "シナリオ別オントロジーを作成したい。分析したいのは：",
+  "新しいオントロジーを作成したい",
+  "新しいアプリを作成したい",
+  "データを接続したい：",
+];
+
+/** 搭建请求里要做的东西：去掉入口预填与它后面的标点、空白（只有预填时为空串） */
+export function buildRequestTitle(input: string): string {
+  let t = (input || "").replace(/\s+/g, " ").trim();
+  const hit = BUILD_PREFILLS.find((p) => t.toLowerCase().startsWith(p.toLowerCase()));
+  if (hit) t = t.slice(hit.length);
+  return t.replace(/^[\s:：,，。.、;；]+/u, "").trim();
+}

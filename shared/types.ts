@@ -239,6 +239,8 @@ export type SessionBuild = {
   startedAt?: number;
   /** 怎么退出的（active=false 时）：published = 发布收尾，ended = 结束搭建（用户点或模型调 end_build），idle = 空闲 24 小时 */
   outcome?: "published" | "ended" | "idle";
+  /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
+  keepName?: boolean;
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。

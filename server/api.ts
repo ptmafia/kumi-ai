@@ -111,7 +111,7 @@ import {
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
 import { cardActionInput } from "./engine/cards/actions";
 import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
-import { registerBuild } from "./engine/apps/builds";
+import { registerAppBuildOnSend, registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
@@ -1652,6 +1652,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         // 资产名跟着会话名走（资产库、搜索用）
         if (b.name) await patchAsset(ctx, s.id, { name: b.name });
+        // 搭建会话：用户自己改了名，之后不再跟着搭建对象的名字改（build-modes nameBuildSession）
+        if (b.name && b.name !== s.name) {
+          const { readSessionBuild, writeSessionBuild } = await import("./engine/build-modes.ts");
+          const cur = await readSessionBuild(ctx.workspaceId, s.id);
+          if (cur && !cur.keepName) await writeSessionBuild(ctx.workspaceId, s.id, { ...cur, keepName: true });
+        }
         // 归档的会话不会再运行，立刻关掉它的会话（释放所有权租约）（空闲淘汰要等 10 分钟）。
         if (b.archived === true) await closeDurableSession(s.id);
         return send(res, await wireSessionWithMode(ctx, await ownSession(ctx, s.id)));
@@ -1744,6 +1750,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, b.agentId ?? s.agentId, s.id, request);
+        // 应用搭建里的会话（首页「新建应用」、会话页「+ → 做应用」）：第一条消息发出时登记「制作中」，名字是要做的应用（去掉入口预填）；
+        // 登记失败不影响运行（参考 server/engine/apps/creation.ts 的创建入口）
+        if (!b.skill && b.input) await registerAppBuildOnSend(ctx, s.id, s.name, b.input).catch((e) => console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
         if (b.skill === "app-creator")
           await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? appBuildTitle(b.input ?? "") || s.name : s.name, mode: "describe", reopen: true }).catch((e) =>

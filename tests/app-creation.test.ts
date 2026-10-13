@@ -426,6 +426,24 @@ test("在会话里显式调用 app-creator 也登记制作中", async () => {
   assert.ok((await call(EDITOR, "/apps/builds")).body.some((b: any) => b.sessionId === sid && b.title === "做一个打卡应用"));
 });
 
+test("首页「新建应用」（POST /sessions 带 build: app）发出第一条：登记制作中，标题用要做的应用", async () => {
+  const s = await call(EDITOR, "/sessions", "POST", { build: { kind: "app" } });
+  assert.equal(s.status, 201, JSON.stringify(s.body));
+  const sid = s.body.id;
+  const r = await call(EDITOR, `/sessions/${sid}/runs`, "POST", { input: "帮我新建一个应用：团队周报收集页" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  await waitIdle(sid);
+  const b = (await call(EDITOR, "/apps/builds")).body.find((x: any) => x.sessionId === sid);
+  assert.ok(b, "出现在「我的 → 制作中」");
+  assert.equal(b.title, "团队周报收集页");
+  // 会话页「+ → 做应用」先进入搭建再发：同样登记
+  const s2 = (await call(EDITOR, "/sessions", "POST", {})).body.id;
+  assert.equal((await call(EDITOR, `/sessions/${s2}/build/start`, "POST", { kind: "app" })).status, 200);
+  assert.equal((await call(EDITOR, `/sessions/${s2}/runs`, "POST", { input: "做一个客户回访表" })).status, 201);
+  await waitIdle(s2);
+  assert.ok((await call(EDITOR, "/apps/builds")).body.some((x: any) => x.sessionId === s2 && x.title === "做一个客户回访表"));
+});
+
 test("上下文延续：迭代默认回到最近一次发布所在的会话（同一个 harness 会话接着跑）；看不到那个会话的人在新会话里继续，靠项目说明与改动记录", async () => {
   const created = await call(EDITOR, "/sessions", "POST", { agentId: agent.id });
   const sid = created.body.id ?? created.body.session?.id;

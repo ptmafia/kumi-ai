@@ -368,7 +368,13 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
   const i = inputs ?? (await basisInputs(tc));
   if (!f) return { note: m ? singleBasisNote(m, i.lang) : "" };
   const r = resolveBasis(rt, f, { text: tc.userText, questions: i.questions, memories: i.memories, nobody: i.nobody });
-  if (!r) return { blocked: { needsBasis: true, term: f.term, question: basisQuestion([f], i.lang), note: blockedNote(f) } };
+  if (!r) {
+    // 问的是资产里写的标准（「按复盘里的及格线」）：资产里一般写明了口径，照资产的口径算，不再问（门槛 B04 / I01）
+    const { docIntent } = await import("./scene-ask.ts");
+    // i18n-ignore：给模型看的说明
+    if (docIntent(tc.userText)) return { note: `用户问的是资产里写的标准：按资产里写明的口径算（资产没写就按「${f.variants.find((v) => v.name === f.fallback)?.label}」并写明）` };
+    return { blocked: { needsBasis: true, term: f.term, question: basisQuestion([f], i.lang), note: blockedNote(f) } };
+  }
   const remembered = r.kind === "answered" && r.metric === metricName ? await rememberBasis(tc, rt, f, metricName, i.lang, i.memories) : null;
   return { note: resolvedNote(f, r, metricName, i.lang, remembered) };
 }

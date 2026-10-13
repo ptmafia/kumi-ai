@@ -8,7 +8,7 @@ import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, unresolvedFamilies } from "../ontology/basis.ts";
-import { needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import type { TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -50,8 +50,10 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       const t = one ? ontologyHintText([one]) : null;
       if (t) parts.push(t.replace(ONTOLOGY_HINT_START, "").replace(ONTOLOGY_HINT_END, "").replace("（系统附上的提示，不是用户说的话。）", "").trim());
     }
-    const ids = relevant.length ? new Set([...relevant.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
-    const families = unresolvedFamilies(tc.ontology, userText, inputs, ids);
+    const cands = candidateScenes(tc);
+    const ids = cands.length ? new Set([...cands.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
+    // 问的是资产里写的东西：先读资产（资产里多半写明了口径），不问口径
+    const families = docIntent(userText) ? [] : unresolvedFamilies(tc.ontology, userText, inputs, ids);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
       if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);

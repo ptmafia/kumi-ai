@@ -382,3 +382,14 @@ test("没接的平台：问到抖音时提示先说缺什么、怎么补（接�
   assert.equal(basis.unresolvedFamilies(pts, "9 月普通会员平均每人兑换了多少积分", { questions: [], memories: [], nobody: false }).length, 1);
   assert.equal(JSON.stringify(basis.basisQuestion(basis.basisFamilies(rt), "en")).match(/[一-鿿]/), null, "英文表单没有中文残留");
 });
+
+test("泛指「大促」时把说明里同样是大促的场景都算上；问资产里写的标准不问场景和口径", () => {
+  const e = (id: string, title: string, description: string, score: number) => ({ id, slug: id, title, description, layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score });
+  const entries = [e("d11", "双 11 投放", "2025 年双 11 大促的广告投放复盘。", 2), e("p618", "618 投放", "2026 年 618 大促的广告投放复盘。", 0), e("pts", "会员积分", "会员积分的发放与兑换。", 0)];
+  const tc = (userText: string) => ({ ontologyCatalog: { entries, relevant: [entries[0]], scopes: new Map() }, ontologyInUse: new Set(), askUser: "on", userText }) as never;
+  assert.deepEqual(scene.candidateScenes(tc("大促一共花了多少钱")).map((x) => x.id), ["d11", "p618"]);
+  assert.ok(scene.needsSceneAsk(tc("哪个大促的 ROAS 最好"), []));
+  assert.deepEqual(scene.candidateScenes(tc("双 11 一共花了多少")).map((x) => x.id), ["d11"], "没有泛指词照旧");
+  assert.ok(scene.docIntent("复盘里定的 ROAS 及格线是多少"));
+  assert.equal(scene.needsSceneAsk(tc("按复盘里定的及格线看，大促哪些渠道不达标"), []), null);
+});

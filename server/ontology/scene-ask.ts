@@ -50,10 +50,35 @@ export const writeIntent = (text: string | undefined): boolean => WRITE_INTENT.t
 const NOW_INTENT = /今天|今日|昨天|本周|这周|这个月|本月|最近|当前|现在|实时|到现在|\b(today|yesterday|this week|this month|right now|so far today|recent|lately|currently)\b|本日|昨日|今週|今月|現在|リアルタイム/i;
 export const nowIntent = (text: string | undefined): boolean => NOW_INTENT.test(text ?? "");
 
+/** 问的是资产里写的东西（「复盘里定的及格线」）：先读资产，不问场景和口径（门槛 I01 / B04） */
+// i18n-ignore：按用户的话认意图（三语）
+const DOC_INTENT = /(复盘|报告|周报|月报|指南|手册|文档|方案|纪要|表格|页面)(里|中|上|内)\s*(说|写|定|提|讲|列|的)|\b(in|from) the (recap|report|guide|doc|brief|playbook)\b|(レポート|ガイド|資料|振り返り)(に|で)(書|あ|決)/i;
+export const docIntent = (text: string | undefined): boolean => DOC_INTENT.test(text ?? "");
+
+/** 泛指大促 / 活动、又没点名哪一次的说法：「大促」「哪次活动」「哪个大促」「our promotions」「セール」 */
+// i18n-ignore：同上
+const GENERIC_PROMO = /大促|哪(次|个|场)(活动|大促|促销)|促销活动|\b(promotions?|big sales?|the sales?)\b|セール/i;
+
+/**
+ * 可能相关的场景：目录按触发词算出的那一档；只命中一个、而用户说的是泛指的「大促」「哪次活动」时，
+ * 把说明或名称里同样带着这个泛指词的场景也算上（「618 投放」的说明是「618 大促的广告投放复盘」，用户问「大促」时同样相关，门槛 J01）。
+ */
+export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { userText?: string }): RankedEntry[] {
+  const cat = tc.ontologyCatalog;
+  if (!cat) return [];
+  const relevant = cat.relevant ?? [];
+  if (relevant.some((e) => e.score >= 3) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
+  const scen = cat.entries.filter((e) => e.layer === "scenario");
+  const promo = scen.filter((e) => /大促|促销|sale|promotion|セール/i.test(`${e.title} ${e.description ?? ""} ${e.triggers.join(" ")}`));
+  const out = [...relevant];
+  for (const e of promo) if (!out.some((x) => x.id === e.id)) out.push(e);
+  return out;
+}
+
 /** 要不要先问场景：相关的多于一个、这次对话还没用过其中哪一个、本会话没问过、有人能回答、不是改在投广告的写操作 */
 export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontologyInUse" | "askUser" | "noOneToAnswer"> & { userText?: string }, questions: AskedQuestion[]): RankedEntry[] | null {
-  const relevant = tc.ontologyCatalog?.relevant ?? [];
-  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer || writeIntent(tc.userText) || nowIntent(tc.userText)) return null;
+  const relevant = candidateScenes(tc);
+  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer || writeIntent(tc.userText) || nowIntent(tc.userText) || docIntent(tc.userText)) return null;
   if (relevant.some((e) => tc.ontologyInUse?.has(e.id))) return null;
   if (sceneAsked(relevant, questions)) return null;
   return relevant;

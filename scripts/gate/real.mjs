@@ -130,6 +130,12 @@ async function turn(c, sessionId, input, kase, timeoutMs, notes, references) {
               const opt = (f.options ?? []).find((o) => String(o.label ?? o.value ?? o).includes(onAsk.pick));
               if (opt) body = { values: { [f.name ?? f.id]: opt.value ?? opt.label ?? opt } };
             }
+            // input_required 带的是 JSON Schema 表单（form.properties.*.oneOf / enum）：按选项显示名挑（原来只认 fields，永远挑不到、一律跳过）
+            for (const [name, p] of Object.entries(q.form?.properties ?? {})) {
+              const opts = [...(p.oneOf ?? []).map((o) => ({ value: o.const, label: o.title ?? String(o.const) })), ...(p.enum ?? []).map((v) => ({ value: v, label: String(v) }))];
+              const opt = opts.find((o) => String(o.label).includes(onAsk.pick) || String(o.value).includes(onAsk.pick));
+              if (opt) body = { values: { ...(body.values ?? {}), [name]: opt.value } };
+            }
           }
           const a = await c.api(`/actions/${e.data.actionId}/answer`, "POST", body, { raw: true });
           if (a.status >= 300 && body.values) await c.api(`/actions/${e.data.actionId}/answer`, "POST", { skipped: true }, { raw: true });

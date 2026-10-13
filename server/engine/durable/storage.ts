@@ -110,7 +110,13 @@ export class DurableDbStorage implements Storage {
 
   /** 打开：校验格式版本，按 seq 顺序回放提交日志。 */
   static async open(address: DurableStoreAddress, options: DurableStoreOptions = {}): Promise<DurableDbStorage> {
-    const meta = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId } });
+    const findMeta = () => repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId } });
+    let meta = await findMeta();
+    if (meta && Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION) {
+      // 旧格式（db:// 旧提交日志）还没迁（后台迁移还没轮到它）：先迁
+      await (await import("./migrate-sessions.ts")).assertMigrated(address.workspaceId, address.sessionId);
+      meta = await findMeta();
+    }
     if (!meta) throw new Error(`durable 存储 ${address.sessionId} 不存在`);
     if (Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION)
       throw new Error(`会话 ${address.sessionId} 的存储格式是 ${meta.storageVersion}，不是 durable（${DURABLE_STORAGE_VERSION}）`);

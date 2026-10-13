@@ -414,18 +414,31 @@ async function candidates(): Promise<Row[]> {
   return [...withBody, ...rest.filter((r) => fromTable.has(r.id))].sort((a, b) => a.createdAt - b.createdAt);
 }
 
+/** 同一会话在本进程里同时只迁一次（后台迁移与按需迁移撞上时后到的等前一个） */
+const inflight = new Map<string, Promise<SessionMigrationResult>>();
+function migrateOnce(row: Row): Promise<SessionMigrationResult> {
+  const running = inflight.get(row.id);
+  if (running) return running;
+  const p = migrateLegacySession(row).finally(() => inflight.delete(row.id));
+  inflight.set(row.id, p);
+  return p;
+}
+
 /**
- * 启动时迁移全部老会话（幂等）。一个会话失败不影响其它，失败的会话下次启动再试；它在 durable 轨道下的读写由
- * assertMigrated 拦住，不会建出一份空的新存储把旧历史盖掉。
+ * 迁移全部老会话（幂等）。一个会话失败不影响其它，失败的会话下次启动再试；它在 durable 轨道下的读写由
+ * assertMigrated 拦住，不会建出一份空的新存储把旧历史盖掉。yieldEvery：每迁这么多个会话让出一次事件循环（后台迁移用，
+ * 期间请求照常处理）。
  */
-export async function migrateLegacySessions(): Promise<MigrationReport> {
+export async function migrateLegacySessions(o: { yieldEvery?: number } = {}): Promise<MigrationReport> {
   const started = Date.now();
   const report: MigrationReport = { candidates: 0, migrated: 0, skipped: 0, failed: 0, entries: 0, ms: 0, failures: [] };
   const rows = await candidates();
   report.candidates = rows.length;
+  let n = 0;
   for (const row of rows) {
+    if (o.yieldEvery && ++n % o.yieldEvery === 0) await new Promise((r) => setImmediate(r));
     try {
-      const r = await migrateLegacySession(row);
+      const r = await migrateOnce(row);
       if (r.status === "migrated") {
         report.migrated++;
         report.entries += r.entries;
@@ -442,7 +455,7 @@ export async function migrateLegacySessions(): Promise<MigrationReport> {
 }
 
 /**
- * durable 轨道要给一个会话建新存储之前调用：有旧正文却还没迁（启动迁移失败过）就先迁一次，再失败就抛错——
+ * durable 轨道要给一个会话建新存储之前调用：有旧正文却还没迁（后台迁移还没轮到，或迁移失败过）就先迁一次，再失败就抛错——
  * 不让 durable 存储从空白开始，把旧历史盖掉。
  */
 export async function assertMigrated(workspaceId: string, sessionId: string): Promise<void> {
@@ -451,7 +464,42 @@ export async function assertMigrated(workspaceId: string, sessionId: string): Pr
   const row = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, workspaceId: true, storagePath: true, migratedAt: true, createdAt: true } })) as Row | null;
   if (!row) return;
   if (!row.storagePath && !(await repo(Messages).exists({ where: { sessionId, workspaceId } }))) return;
-  await migrateLegacySession(row);
+  await migrateOnce(row);
+}
+
+// ---------- 后台迁移（性能报告 2026-10-13 §3.5：不阻塞启动与请求） ----------
+
+/** 后台迁移还没跑完（或跑完仍有失败的会话）：读路径遇到旧格式会话时按需迁（assertMigrated） */
+let pending = false;
+let running: Promise<MigrationReport> | null = null;
+
+export function legacyMigrationPending(): boolean {
+  return pending;
+}
+
+/**
+ * 启动后在后台迁移老会话：不等它、服务立即可用；每迁一个会话让出一次事件循环。还没轮到的会话被访问时由读写路径按需迁
+ * （DurableDbStorage.open / create、withDurableReader 调 assertMigrated），与后台迁移在进程内去重。
+ */
+export function startLegacyMigration(): Promise<MigrationReport> {
+  if (running) return running;
+  pending = true;
+  running = migrateLegacySessions({ yieldEvery: 1 })
+    .then((r) => {
+      pending = r.failed > 0;
+      return r;
+    })
+    .catch((e) => {
+      log.error("老会话迁移失败", { err: e });
+      return { candidates: 0, migrated: 0, skipped: 0, failed: 1, entries: 0, ms: 0, failures: [{ sessionId: "", error: e instanceof Error ? e.message : String(e) }] };
+    });
+  return running;
+}
+
+/** 测试用 */
+export function _resetLegacyMigrationForTests(): void {
+  pending = false;
+  running = null;
 }
 
 /** 删除会话时顺带清掉迁移前的旧数据（<id>~legacy 提交日志、JSONL 文件）；messages 行随 sessions 行级联删除 */

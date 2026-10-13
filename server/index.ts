@@ -147,8 +147,9 @@ try {
   process.exit(1);
 }
 // 老会话迁入 durable 存储（迁移计划 §5.3 恢复批 V5，server/engine/durable/migrate-sessions.ts）：把还只有旧格式正文
-// （JSONL / db:// 旧提交日志 / messages 表）的会话一次性迁成 durable 条目（幂等，迁过的跳过；旧数据原样保留）。排在启动收尾之前
-await (await import("./engine/durable/migrate-sessions.ts")).migrateLegacySessions().catch((e) => log.error("老会话迁移失败", { err: e }));
+// （JSONL / db:// 旧提交日志 / messages 表）的会话迁成 durable 条目（幂等，迁过的跳过；旧数据原样保留）。在后台逐个迁、不等它
+// （性能报告 2026-10-13 §3.5）；还没轮到的会话被访问（启动接管、读详情、发消息）时由读写路径按需先迁
+void (await import("./engine/durable/migrate-sessions.ts")).startLegacyMigration();
 // 启动接管（恢复批 V1）：上次退出时还在跑的本实例运行（以及心跳过期的失联实例的运行）先拿到会话所有权，
 // 再 resume 接着跑——等审批的确认卡继续有效。接不上的（发起人已不是成员、Key 吊销、会话已删等）→ interrupted、清 activeRun。
 // 见 server/engine/recovery.ts。

@@ -25,9 +25,19 @@ import { DEFAULT_VISIBLE_KINDS } from "./events-map.ts";
 const cc = BACKGROUND_CONTEXT;
 const PAGE = 500;
 
+/** 后台迁移老会话还没跑完时，读到旧格式（或还没有 session_meta）的会话先按需迁一次（migrate-sessions.ts assertMigrated） */
+async function migrateIfPending(address: DurableStoreAddress): Promise<boolean> {
+  const m = await import("./migrate-sessions.ts");
+  if (!m.legacyMigrationPending()) return false;
+  await m.assertMigrated(address.workspaceId, address.sessionId);
+  return true;
+}
+
 /** 见文件头的三条规则 */
 export async function isDurableSession(workspaceId: string, sessionId: string): Promise<boolean> {
-  const meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
+  let meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
+  if ((!meta || Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION) && (await migrateIfPending({ workspaceId, sessionId })))
+    meta = await repo(SessionMeta).findOne({ where: { sessionId, workspaceId }, select: { sessionId: true, storageVersion: true } });
   if (meta) return Number(meta.storageVersion) === DURABLE_STORAGE_VERSION;
   const row = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
   if (row?.storagePath) return false;
@@ -49,7 +59,9 @@ async function openReader(address: DurableStoreAddress): Promise<{ reader: Durab
   const st = peekSessionState(address);
   // 本进程宿主持有这个会话（唯一写者、没被 fencing 拒绝过）：它的内存态就是最新的已提交前缀，不查库
   if (st?.writer && !st.writer.fencedError && !st.privateWriters) return { reader: st.memory };
-  const meta = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId }, select: { sessionId: true, storageVersion: true, createdAt: true } });
+  const findMeta = () => repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId }, select: { sessionId: true, storageVersion: true, createdAt: true } });
+  let meta = await findMeta();
+  if ((!meta || Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION) && (await migrateIfPending(address))) meta = await findMeta();
   if (!meta || Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION) return { reader: null };
   const state = sessionState(address, Number(meta.createdAt));
   const reader = await state.locked(async () => {

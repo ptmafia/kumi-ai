@@ -1141,7 +1141,6 @@ const dict: Record<string, string> = {
   "这个活动属于哪个广告账户。": "Which ad account this campaign belongs to.",
   "活动名称": "Campaign name",
   "在广告平台后台看到的活动名称。": "The campaign name you see in the ad platform.",
-  "活动现在是否在投放：active / enabled 是投放中，paused 是已暂停。": "Whether the campaign is running: active / enabled means running, paused means paused.",
   "日预算": "Daily budget",
   "活动每天最多花多少钱，按账户币种；按总预算投放的活动这里是空的。": "The most the campaign can spend per day, in the account currency; empty for campaigns on a lifetime budget.",
   "每日广告花费": "Daily ad spend",
@@ -2825,5 +2824,8 @@ const dict: Record<string, string> = {
   "build-phase::检查并发布": "Check and publish",
   "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建": "This conversation is no longer building the ontology. To keep editing it, start building again.",
   "这套本体里没有动作「{name}」。可以用的动作：{list}": "This ontology has no action \"{name}\". Available actions: {list}",
+  "活动现在是否在投放。": "Whether the campaign is running.",
+  "投放中": "Active",
+  "已被删除": "Deleted",
 };
 export default dict;

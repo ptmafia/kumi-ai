@@ -15,6 +15,20 @@ const platformProp = (tx: Tx, p: AdPlatform): PropertyDef =>
     synonyms: PLATFORM_SYNONYMS,
   });
 
+/** 活动状态的选项：各平台自己的取值（合并时取并集），名字按语言写 */
+const statusOptions = (tx: Tx, p: AdPlatform): { value: string; label: string }[] =>
+  p === "meta"
+    ? [
+        { value: "active", label: tx(msg("投放中")) },
+        { value: "paused", label: tx(msg("已暂停")) },
+        { value: "archived", label: tx(msg("已归档")) },
+        { value: "deleted", label: tx(msg("已被删除")) },
+      ]
+    : [
+        { value: "enabled", label: tx(msg("投放中")) },
+        { value: "paused", label: tx(msg("已暂停")) },
+      ];
+
 export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts: SourceBinding; campaigns: SourceBinding; spend: SourceBinding }): OntologyDef {
   const tx = txOf(o.locale);
   const dims = ["platform", "campaign", "date"];
@@ -54,7 +68,8 @@ export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts:
           prop(tx, "external_id", "identifier", msg("活动编号"), msg("广告平台给活动的编号，每天的花费按它对到活动。")),
           prop(tx, "account_id", "identifier", msg("所属账户编号"), msg("这个活动属于哪个广告账户。")),
           prop(tx, "name", "text", msg("活动名称"), msg("在广告平台后台看到的活动名称。")),
-          prop(tx, "status", "text", msg("状态"), msg("活动现在是否在投放：active / enabled 是投放中，paused 是已暂停。")),
+          // 单选带选项（门槛 E10）：确认卡的前后值、前置条件写「投放中 / 已暂停」，不写平台原始取值；取值已在取数时转成小写
+          prop(tx, "status", "single_select", msg("状态"), msg("活动现在是否在投放。"), { options: statusOptions(tx, p) }),
           prop(tx, "daily_budget", "currency", msg("日预算"), msg("活动每天最多花多少钱，按账户币种；按总预算投放的活动这里是空的。")),
           prop(tx, "budget_id", "identifier", msg("预算编号"), msg("Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。")),
         ],

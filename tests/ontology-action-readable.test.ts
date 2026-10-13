@@ -38,3 +38,24 @@ test("交给主管评审的卡片（ontology_action）不显示「这次必须�
   assert.equal((preview as unknown as { data: { ontologyAction: Record<string, unknown> } }).data.ontologyAction.forcedNote, "调整超过 20% 时先请你确认", "不改原对象");
   assert.equal(reviewPreview(undefined as never), undefined);
 });
+
+test("E10：广告活动的状态是带选项的单选——确认卡的前后值与前置条件写「投放中 / 已暂停」，不写平台原始取值（三语）", async () => {
+  const { packOf, packSettingDefaults } = await import("../server/ontology/packs/index.ts");
+  const RAW = /\b(?:active|paused|enabled|archived|deleted|removed)\b/; // 平台原始取值（小写）；英文界面的「Active」「Paused」是选项名
+  const expect = { zh: ["投放中", "已暂停"], en: ["Active", "Paused"], ja: ["配信中", "停止中"] } as const;
+  for (const lang of ["zh", "en", "ja"] as const) {
+    for (const p of ["meta", "google_ads"] as const) {
+      const def = packOf(p).fragment({ integration: p, settings: packSettingDefaults(p), locale: lang, timezone: "Asia/Shanghai", currency: "CNY" } as never);
+      const status = def.types.find((t) => t.name === "campaign")!.properties.find((x) => x.name === "status")!;
+      assert.equal(status.type, "single_select", `${p} ${lang}`);
+      const label = (v: string) => status.options!.find((o) => o.value === v)?.label;
+      assert.equal(label("paused"), expect[lang][1], `${p} ${lang} paused`);
+      assert.equal(label(p === "meta" ? "active" : "enabled"), expect[lang][0], `${p} ${lang}`);
+      for (const o of status.options!) assert.doesNotMatch(o.label ?? "", RAW, `${p} ${lang} 选项 ${o.value} 有人能读懂的名字`);
+      const pause = def.actions!.find((a) => a.name === "pause_campaign")!;
+      const s = preconditionSentence(pause.preconditions![0], [status as PropLite], lang)!;
+      assert.ok(s.includes(expect[lang][1]), s);
+      assert.doesNotMatch(s, RAW, s);
+    }
+  }
+});

@@ -76,7 +76,8 @@ test("第 1 步：时区 / 币种选项不要求说明；步骤写在每题上�
   assert.equal(f["x-kumi-step"], 1);
   assert.equal(f.properties.scope["x-kumi-step"], undefined);
   assert.deepEqual(Object.keys(f.properties), ["scope", "data_source", "currency", "timezone"]);
-  assert.deepEqual(problemsOf(raw), []);
+  // 门槛 A07：一张提问卡 ≤ 3 题——这张 4 题的只剩「题太多」这一条（时区、币种选项不要求说明）
+  assert.deepEqual(problemsOf(raw), ["一次问了 4 题，超过 3 题"]);
   assert.ok(isTimezoneOrCurrencyField("tz", { title: "Reporting time zone" }, []));
   assert.ok(isTimezoneOrCurrencyField("x", {}, ["Asia/Shanghai", "UTC", "America/Los_Angeles"]));
   assert.ok(!isTimezoneOrCurrencyField("scope", { title: "这套本体主要回答什么" }, ["a", "b"]));
@@ -131,10 +132,12 @@ test("回放走查 9 被退回的 15 张表单：修补后都能问出去，剩�
     const form = typeof c.form === "string" ? parseFormString(c.form) : c.form;
     for (const p of problemsOf(form, step1.test(c.title) ? 1 : 5)) remaining.push(p);
   }
-  for (const p of remaining) assert.match(p, /没有数字依据|不是选择题/, p);
+  // 门槛 A07 以后一张卡 ≤ 3 题：题多的表单多一条「超过 3 题」（改法是按影响排序分几张卡问），不算内容问题
+  const content = remaining.filter((p) => !/^一次问了 \d+ 题，超过 3 题$/.test(p));
+  for (const p of content) assert.match(p, /没有数字依据|不是选择题/, p);
   // 缺 type、多选 enum、第 1 步时区 / 币种、组合选项、推荐理由的问题都不再出现
-  assert.ok(!remaining.some((p) => /推荐项|推荐理由|没写依据|类型不支持|表单不对/.test(p)), remaining.join("\n"));
-  assert.ok(remaining.length <= 10, `还剩 ${remaining.length} 条：${remaining.join("；")}`);
+  assert.ok(!content.some((p) => /推荐项|推荐理由|没写依据|类型不支持|表单不对/.test(p)), content.join("\n"));
+  assert.ok(content.length <= 10, `还剩 ${content.length} 条：${content.join("；")}`);
 });
 
 test("form 字符串漏了最外层的 \"properties\"：补上后能解析", () => {

@@ -34,6 +34,16 @@ async function ontologies(ctx: Context): Promise<Row[]> {
     });
 }
 
+/**
+ * 公共本体的时区、币种已经定了（门槛 A09）：公共本体里已经有类型（用模板起步、或之前搭过）。这时再问时区、币种是重复问——
+ * 起步对话框已经定了，改要去公共本体的设置；只有从零搭、公共本体还是空的时候才在第 1 步问。
+ */
+export async function coreSettingsSettled(ctx: Context): Promise<boolean> {
+  const list = await listAssets(asUser(ctx), { kinds: ["ontology"], withData: true }).catch(() => []);
+  const core = list.map((a) => (a.data ? ontologyData(a as never) : null)).find((d) => d?.layer === "core");
+  return !!core && ((core.draft?.types?.length ?? 0) > 0 || (core.published?.types?.length ?? 0) > 0);
+}
+
 /** 这个会话建的场景（最近的那个）；没有时 null */
 export async function sessionScenario(ctx: Context, sessionId: string): Promise<{ id: string; name: string; slug: string } | null> {
   const hit = (await ontologies(ctx)).filter((o) => o.layer === "scenario" && o.build.createdInSession === sessionId).sort((a, b) => b.updatedAt - a.updatedAt)[0];

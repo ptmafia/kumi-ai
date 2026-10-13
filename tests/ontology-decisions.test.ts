@@ -1,5 +1,5 @@
 // 本体构建的选择题规则（计划 M2-6，设计 §3.5）：
-// - decisionFormProblems：开放式填空被拒、超过 10 题被拒、没有推荐项 / 理由 / 数字依据被拒、建模术语被拒；第 1 步可以有一个可选的开放题；
+// - decisionFormProblems：开放式填空被拒、超过 3 题被拒、没有推荐项 / 理由 / 数字依据被拒、建模术语被拒；第 1 步可以有一个可选的开放题；
 // - 端到端（脚本化模型）：开了本体构建的 Agent 用 ask_user 问不合规的表单 → 工具错误写清改法；合规的表单照常提问；
 //   回答里「先按推荐，之后再看」的题值换成推荐值、模型拿到 pending；没开本体构建的 Agent 不受规则限制。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -40,9 +40,11 @@ test("开放式填空被拒（「请定义 ROAS」），改法写清要改成选
   assert.match(problems({ ...good, properties: { n: { type: "number", title: "退款率" } } }).join(), /不是选择题/);
 });
 
-test("超过 10 题被拒；没开「全部按推荐」被拒", () => {
-  const many = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`q${i}`, revenueField]));
-  assert.match(problems({ ...good, properties: many }).join(), /一次问了 11 题，超过 10 题/);
+test("超过 3 题被拒（门槛 A07：一张提问卡 ≤ 3 题）；没开「全部按推荐」被拒", () => {
+  const many = Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`q${i}`, revenueField]));
+  assert.match(problems({ ...good, properties: many }).join(), /一次问了 4 题，超过 3 题/);
+  const three = Object.fromEntries(Array.from({ length: 3 }, (_, i) => [`q${i}`, revenueField]));
+  assert.ok(!problems({ ...good, properties: three }).some((x) => /超过/.test(x)), "3 题不拦");
   assert.match(problems({ ...good, "x-kumi-accept-recommended": undefined }).join(), /全部按推荐/);
 });
 

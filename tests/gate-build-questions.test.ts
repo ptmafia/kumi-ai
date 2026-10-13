@@ -102,7 +102,7 @@ async function askOnce(f: unknown): Promise<{ shown: { title: string; form: { pr
 
 // ---------------------------------------------------------------- A07
 
-test("A07：搭建 SKILL 规定每张提问卡最多 3 个问题", { todo: "门槛 A07：ontology-builder SKILL 写的是「每批 ≤ 10 题」，没有 ≤ 3 的规则" }, () => {
+test("A07：搭建 SKILL 规定每张提问卡最多 3 个问题", () => {
   const m = SKILL.match(/每批\s*≤\s*(\d+)\s*题/);
   assert.ok(m, "SKILL 里要写每批最多几题");
   assert.ok(Number(m![1]) <= 3, `SKILL 写的是每批 ≤ ${m![1]} 题`);
@@ -114,7 +114,7 @@ test("A07：搭建模式里 3 个都有选项的问题能问出去（对照）",
   assert.deepEqual(Object.keys(r.shown!.form.properties).sort(), ["business", "focus", "report"]);
 });
 
-test("A07：搭建模式里一张提问卡问 4 个问题被退回（ask_user 参数校验），用户看不到这张卡", { todo: "门槛 A07：搭建模式的选择题上限 DECISION_MAX_FIELDS = 10，4 题照样出卡" }, async () => {
+test("A07：搭建模式里一张提问卡问 4 个问题被退回（ask_user 参数校验），用户看不到这张卡", async () => {
   const r = await askOnce(form({ business: BUSINESS, focus: FOCUS, report: REPORT, cadence: CADENCE }));
   assert.equal(r.shown, null, `4 题不该出卡，实际出了：${JSON.stringify(r.shown && Object.keys(r.shown.form.properties))}`);
   assert.match(r.rejection ?? "", /3/, "退回说明要写最多 3 题");
@@ -132,13 +132,13 @@ await addFakeIntegrations(ctx, fake, ["meta", "shopify"]);
 const applied = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
 assert.ok(applied.included.includes("meta"));
 
-test("A09：搭建 SKILL 里模板这条路的第 1 步不问时区、币种（起步时已定）", { todo: "门槛 A09：SKILL 模板路第 1 步写着「报表币种与时区（只在建公共本体时问）」，公共本体照样问" }, () => {
+test("A09：搭建 SKILL 里模板这条路的第 1 步不问时区、币种（起步时已定）", () => {
   const row = SKILL.split("\n").find((l) => /^\|\s*1\s*\|\s*\*\*定范围\*\*/.test(l));
   assert.ok(row, "SKILL 里要有模板路第 1 步（定范围）那一行");
   assert.doesNotMatch(row!, /币种与时区|时区、币种|时区与币种/, row);
 });
 
-test("A09：用模板起步（已定时区、币种）后搭公共本体第 1 步，提问卡里没有时区、币种", { todo: "门槛 A09：repairDecisionForm 只在搭场景时去掉时区、币种；公共本体第 1 步照样出这两题" }, async () => {
+test("A09：用模板起步（已定时区、币种）后搭公共本体第 1 步，提问卡里没有时区、币种", async () => {
   const r = await askOnce(form({ business: BUSINESS, timezone: TIMEZONE, currency: CURRENCY }));
   const keys = Object.keys(r.shown?.form.properties ?? {});
   assert.ok(!keys.includes("timezone") && !keys.includes("currency"), `提问卡里还有：${keys.join("、")}`);

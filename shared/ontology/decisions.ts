@@ -3,7 +3,7 @@
  * server/engine/cards/ask-user.ts 先用 decisionFormProblems 检查表单，不合规就作为工具错误退回，并写清改法。
  *
  * 规则：
- * - 一批最多 10 题（按影响排序，低影响的放后面一批）；表单要开「全部按推荐」（x-kumi-accept-recommended）；
+ * - 一批最多 3 题（门槛 A07：一张提问卡 ≤ 3 题；按影响排序，低影响的放后面一批）；表单要开「全部按推荐」（x-kumi-accept-recommended）；
  * - 每题都是选择题（单选 oneOf / enum，或多选），单选 2–6 个选项；多选是「勾选清单」（保留哪些基准问题、在用哪些平台），2–20 个选项；
  *   例外：第 1 步「定范围」（x-kumi-step: 1）可以有可选的多行开放题（例如「你们最常问的 3 个问题」），但不能是必填；
  * - 每题有推荐项（x-kumi-recommended，同时是 default），并写推荐理由（x-kumi-reason）；
@@ -21,7 +21,7 @@
 import { DECISION_KINDS, fillMissingTypes, fixFormSchema, formFieldKeys, normalizeFormSchema, optionsOf, recommendedOf, REASON_MAX, type DecisionKind, type FormField, type FormSchema } from "../schema-form.ts";
 import { translate } from "../i18n/index.ts";
 
-export const DECISION_MAX_FIELDS = 10;
+export const DECISION_MAX_FIELDS = 3;
 export const DECISION_MAX_OPTIONS = 6;
 export const DECISION_MIN_OPTIONS = 2;
 /** 多选（勾选清单）最多几项：基准问题一批 10–20 道整批勾选 */
@@ -294,7 +294,16 @@ const firstSentence = (s: unknown, max: number) => {
  * - 第 1 步：报表时区、币种这类题挪到最后（走查 9：题序被打乱，币种排第一）。
  * 返回修补后的表单与改了什么（给模型的话）。
  */
-export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个对话在搭场景（场景跟公共本体的时区、币种，不问） */ scenario?: boolean } = {}): { form: unknown; changes: string[] } {
+export function repairDecisionForm(
+  raw: unknown,
+  o: {
+    step?: number;
+    /** 这个对话在搭场景（场景跟公共本体的时区、币种，不问） */
+    scenario?: boolean;
+    /** 公共本体的时区、币种已经定了（用模板起步或公共本体已有内容；门槛 A09），不再问 */
+    settingsKnown?: boolean;
+  } = {},
+): { form: unknown; changes: string[] } {
   if (!isObj(raw) || !isObj(raw.properties)) return { form: raw, changes: [] };
   const form = clone(fillMissingTypes(raw) as Obj);
   const changes: string[] = [];
@@ -397,12 +406,17 @@ export function repairDecisionForm(raw: unknown, o: { step?: number; /** 这个�
   }
   // 搭场景时不问时区、币种：场景跟公共本体的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
   const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(k, p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
-  if (o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f))) {
+  const asksScenario = o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f));
+  if (asksScenario || o.settingsKnown) {
     const drop = tzKeys(props);
     if (drop.length && drop.length < Object.keys(props).length) {
       for (const k of drop) delete props[k];
       if (Array.isArray(form.required)) form.required = (form.required as unknown[]).filter((k) => !drop.includes(String(k)));
-      changes.push(`搭场景不问时区、币种（场景跟公共本体的设置）：去掉了「${drop.join("」「")}」`);
+      changes.push(
+        asksScenario
+          ? `搭场景不问时区、币种（场景跟公共本体的设置）：去掉了「${drop.join("」「")}」`
+          : `公共本体的时区、币种已经定了（起步时选的），不再问：去掉了「${drop.join("」「")}」`,
+      );
     }
   }
   // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）
@@ -435,12 +449,12 @@ export type DecisionExample = { form: Obj; changes: string[]; remaining: Decisio
 /**
  * 按模型当前的内容改出一份能通过的完整表单（同一题第 2 次被退回起附在错误后面）。格式问题（选项写法、多余的键、说明长度、
  * 推荐项与 default 对齐……）交给通用的 fixFormSchema（普通 ask_user 连续出错时给的也是它），这里先 repairDecisionForm，再叠加选择题规则：
- * - 超出的题（最多 10 题）、超出的选项（单选留推荐项和前几个，最多 6 个；多选最多 20 个）、不是选择题的题（第 1 步的可选开放题保留）去掉；
+ * - 超出的题（最多 3 题）、超出的选项（单选留推荐项和前几个，最多 6 个；多选最多 20 个）、不是选择题的题（第 1 步的可选开放题保留）去掉；
  * - enum 换成 oneOf（才能写说明和推荐项）；还没有推荐项的题：标第一个选项（并写明「换成你真正推荐的那个」）；没写推荐理由的：用推荐项的说明写一句；
  * - 选项没写说明的：第 1 步与多选用选项标题，其余要模型补数字（remaining）。
  * remaining 是还要模型补内容的地方（数字依据、建模术语）；为空时照抄就能通过。
  */
-export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?: boolean } = {}): DecisionExample | null {
+export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?: boolean; settingsKnown?: boolean } = {}): DecisionExample | null {
   const r = repairDecisionForm(raw, o);
   if (!isObj(r.form) || !isObj(r.form.properties)) return null;
   // 先按通用规则改对格式；改不对（例如题太多、有嵌套题）就从修补后的原样开始，叠加完选择题规则后再改一次

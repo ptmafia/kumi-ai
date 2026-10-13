@@ -19,7 +19,7 @@ import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normal
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
 import { DECISION_FALLBACK, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
 import { buildStepOf } from "../../ontology/build/session-step.ts";
-import { decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
+import { coreSettingsSettled, decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -242,12 +242,14 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
       // 这个对话在搭场景：不问时区、币种（场景跟公共本体；真实模型走查 11 一般 8）
       const scenario = builder ? !!(await sessionScenario(tc.ctx, tc.sessionId).catch(() => null)) : false;
+      // 公共本体已有内容（用模板起步时起步对话框已定了时区、币种）：不再问（门槛 A09）
+      const settingsKnown = builder && !scenario ? await coreSettingsSettled(tc.ctx).catch(() => false) : false;
       // 同一题重交时按上一次的题序排（deepseek 重交时会把键按字母重排，见 keepFieldOrder）
-      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
+      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario, settingsKnown }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
       const remember = () => {
         if (builder && isPlainObject(form) && isPlainObject((form as { properties?: unknown }).properties)) lastOrders.set(tc, Object.keys((form as { properties: object }).properties));
       };
-      const decisionExample = () => exampleDecisionForm(p.form, { step, scenario });
+      const decisionExample = () => exampleDecisionForm(p.form, { step, scenario, settingsKnown });
       const norm = normalizeFormSchema(form);
       if (!norm.ok) {
         remember();

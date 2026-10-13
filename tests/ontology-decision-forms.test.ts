@@ -137,8 +137,13 @@ test("同一题又被退回：改好的完整表单照抄就能通过；还要�
 test("回放走查 8 第 1 轮模型实际提交的表单：每一种都能问出去，或者拿到可以照做的改法", () => {
   assert.ok(recorded.length >= 3);
   for (const [i, call] of recorded.entries()) {
-    // 第 1 步（update_build_progress 记的步骤）：修补后直接能问
-    assert.equal(builderCheck(call.form, 1), null, `第 ${i + 1} 份（第 1 步）：${builderCheck(call.form, 1)}`);
+    // 第 1 步（update_build_progress 记的步骤）：修补后直接能问；题多于 3 道的（门槛 A07）只剩「超过 3 题」，按示例留前 3 题照抄能过
+    const first = builderCheck(call.form, 1);
+    if (first) {
+      assert.match(first, /一次问了 \d+ 题，超过 3 题/, `第 ${i + 1} 份（第 1 步）：${first}`);
+      assert.doesNotMatch(first, /\n2\. /, `第 ${i + 1} 份（第 1 步）只该有题数这一条：${first}`);
+      assert.equal(builderCheck(exampleDecisionForm(call.form, { step: 1 })!.form, 1), null, `第 ${i + 1} 份（第 1 步）示例`);
+    }
     // 没有构建进度时：要么能问，要么改法里写清怎么改，且改好的示例照抄能过
     const res = builderCheck(call.form);
     if (res) {

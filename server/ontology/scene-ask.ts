@@ -5,7 +5,7 @@
 // 保留原名）加一句说明，另有「都看（对比）」。两处落实：一条消息开始时的隐藏提示带上现成的表单（sceneQuestionField）；
 // compute_metric / query_objects 的服务端闸（sceneGate）：没选就不在这几个场景上取数，返回同一张表单。
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
-import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { displayName, translateTerms, withZhTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { AskedQuestion } from "./basis.ts";
 import type { RankedEntry } from "./kumi-scope.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -67,7 +67,9 @@ export function candidateScenes(tc: Pick<ToolContext, "ontologyCatalog"> & { use
   const cat = tc.ontologyCatalog;
   if (!cat) return [];
   const relevant = cat.relevant ?? [];
-  if (relevant.some((e) => e.score >= 3) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
+  // 用户点名了某个场景（名称或标识出现在话里）才只认它；「大促」这类泛指词凑够的分不算点名（门槛 J01）
+  const said = normalizeText(withZhTerms(tc.userText));
+  if (relevant.some((e) => said.includes(normalizeText(e.title)) || said.includes(normalizeText(e.slug)) || (e.triggers ?? []).some((t) => !GENERIC_PROMO.test(t) && t.length >= 2 && said.includes(normalizeText(t)))) || !GENERIC_PROMO.test(tc.userText ?? "")) return relevant;
   const scen = cat.entries.filter((e) => e.layer === "scenario");
   const promo = scen.filter((e) => /大促|促销|sale|promotion|セール/i.test(`${e.title} ${e.description ?? ""} ${e.triggers.join(" ")}`));
   const out = [...relevant];

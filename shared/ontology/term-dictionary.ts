@@ -92,3 +92,19 @@ export function glossaryFor(texts: string[], lang: TermLang): [string, string][]
   for (const [zh, en, ja] of SORTED) if (hay.includes(zh) && !out.some(([z]) => z.includes(zh))) out.push([zh, lang === "en" ? en : ja]);
   return out;
 }
+
+/** 英日说法 → 本体里常见的中文叫法（只用来给目录排序、判断哪个场景相关；门槛 J04 的英日题）。中文的「光棍节」不在这里：中文叫法对不上要先问（门槛 C04） */
+const TO_ZH: [RegExp, string][] = [
+  [/double ?11|singles'? ?day|独身の日|双11/i, "双 11"],
+  [/\b618\b/i, "618"],
+  [/mid-?year sale|年中セール|年中の(大型)?セール/i, "年中大促"],
+  [/high-?potential|高ポテンシャル/i, "高潜活动"],
+  [/\bpoints?\b|ポイント/i, "积分"],
+  [/\b(member|tier)s?\b|会員/i, "会员"],
+];
+/** 一段英日文字里认得的说法换成的中文叫法（追加在后面给目录打分用；中文原样返回） */
+export function withZhTerms(text: string | undefined): string {
+  const t = text ?? "";
+  const extra = TO_ZH.filter(([re]) => re.test(t)).map(([, zh]) => zh);
+  return extra.length ? `${t} ${extra.join(" ")}` : t;
+}

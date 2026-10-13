@@ -104,7 +104,9 @@ try {
     const cards = page.locator("[data-home-suggestions] button");
     await cards.first().waitFor({ timeout: 10000 });
     const texts = await cards.allInnerTexts();
-    for (const src of ["新建本体", "上传文件", "接入数据", "常见问题"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
+    for (const src of ["上传文件", "常见问题"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
+    // 同一屏只留一处主入口（一致性审查附录 A-5）：新建本体、接入数据只在「先让 Kumi 认识你的业务」卡里
+    for (const src of ["新建本体", "接入数据"]) if (texts.some((x) => x.includes(src))) throw new Error(`「试试」不该再有「${src}」：${texts.join(" | ")}`);
     await page.locator("[data-home-onboarding]").getByText("先让 Kumi 认识你的业务").waitFor();
     await page.getByRole("button", { name: /上个月各渠道花了多少钱/ }).click();
     const val = await composer().inputValue();

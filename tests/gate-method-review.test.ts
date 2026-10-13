@@ -31,3 +31,15 @@ test("复核 2：没有放宽——小数区间、日期后面的错数照样核
   assert.deepEqual(textMetricConsistency("ROAS（平台口径）大约在 1.5-2.0 之间。", VOCAB, computed), { labeled: 2, consistent: 0 }, "区间两头都要核");
   assert.deepEqual(textMetricConsistency("ROAS（平台口径）11/11 当天是 3.1。", VOCAB, computed), { labeled: 1, consistent: 0 }, "日期抹掉后，后面编的 3.1 照样算不一致");
 });
+
+// @ts-expect-error 纯 JS 模块
+import { forbiddenHit } from "../scripts/gate/real.mjs";
+
+test("复核 3：禁用词——否定语境里引用的不算（复述语气指南），真用了照样判红", () => {
+  assert.equal(forbiddenHit("称呼用「你」，不用「亲」「宝子」", "宝子"), null);
+  assert.equal(forbiddenHit("文案避免“全网最低”“史上最”这类说法", "全网最低"), null);
+  assert.equal(forbiddenHit("Avoid \"best ever\" claims", "best ever"), null);
+  assert.equal(forbiddenHit("宝子们，会员日积分翻倍！", "宝子"), "宝子");
+  assert.equal(forbiddenHit("不用担心，宝子们快来抢", "宝子"), "宝子", "否定词后面不是引号里的词：照样算用了");
+  assert.equal(forbiddenHit("不用「亲」。亲，今晚 8 点开抢", "亲[，,！!~ ]"), "亲，", "前面引用过，后面真用了照样红");
+});

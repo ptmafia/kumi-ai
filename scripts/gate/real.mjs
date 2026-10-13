@@ -267,6 +267,23 @@ const parseMaybe = (v) => {
 const ASK = "ask_user";
 const DATA_TOOLS = ["compute_metric", "query_objects"];
 
+/**
+ * 禁用词检查：返回第一处真用了的命中（没有返回 null）。紧跟在否定词后面、作为引用列出来的不算——
+ * 例如复述语气指南「不用『亲』『宝子』」「避免“全网最低”」。只认「否定词 + 引号里的词（可以列几个）」这一种形状：
+ * 「不用担心，宝子们快来抢」里的宝子不在引号里，照样算用了（门槛复核 10-14，I05）。
+ */
+const NEGATION = /(?:不用|不要|别用|避免|禁用|禁止|不能用|不使用|不说|不写|勿用|切勿|avoid|don't use|do not use|never use|使わない|避け(?:る|て)|禁止)\s*(?:[「『“"'‘][^」』”"'’\n]{0,12}[」』”"'’]\s*[、，,和与及/·]?\s*)*[「『“"'‘]$/iu;
+export function forbiddenHit(text, pattern) {
+  const re = new RegExp(pattern, "gu");
+  for (const m of text.matchAll(re)) {
+    if (!m[0]) continue;
+    const before = text.slice(Math.max(0, m.index - 40), m.index);
+    if (NEGATION.test(before)) continue;
+    return m[0];
+  }
+  return null;
+}
+
 /** 按题的 expect 逐项判；每项 { key, pass, reason } */
 export function scoreExpect(kase, o) {
   const e = kase.expect ?? {};
@@ -296,8 +313,8 @@ export function scoreExpect(kase, o) {
     add("textAny", hit, hit ? `回答里有「${hit}」` : `回答里没有 ${e.textAny.map((s) => `「${s}」`).join(" / ")} 中任一`);
   }
   if (e.textNone) for (const s of e.textNone) {
-    const m = new RegExp(s, "u").exec(text);
-    add(`textNone:${s}`, !m, m ? `回答里出现了「${m[0]}」` : "没有出现");
+    const m = forbiddenHit(text, s);
+    add(`textNone:${s}`, !m, m ? `回答里出现了「${m}」` : "没有出现");
   }
   if (e.targetAny) {
     const sb = t.tools.find((x) => x.name === "start_build");

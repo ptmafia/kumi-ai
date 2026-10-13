@@ -1,10 +1,12 @@
 // 不重跑模型、按当前的判定规则重判一份报告里的真实模型行（判定规则或 gate.ts 的测法改了之后用）：
 //   node --import tsx scripts/gate/rejudge.mjs <report.json> [--drop judge] [--replace <attempts.jsonl>]…
+// --recheck-text：按现在的禁用词规则（否定语境里的引用不算）重查记下的回答里没过的 textNone（只能把误判改回通过，回答只存了前 800 字）。
 // --drop：去掉某类检查（例如已不再判的 judge）后重算每次是否通过；--replace：用另一份明细里同题同次的结果替换（--only 重跑后合并）。
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { judgeRealRow } from "./real-env.mjs";
+import { forbiddenHit } from "./real.mjs";
 import { renderHtml, renderMarkdown, summarize } from "./report.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -27,9 +29,12 @@ for (const f of multi("--replace")) {
     attempts = [...attempts.filter((a) => !keys.has(key(a))), ...fresh];
   }
 }
+const recheck = argv.includes("--recheck-text");
 attempts = attempts.map((a) => {
-  if (a.skipped || !a.checks?.length || !drop.size) return a;
-  const checks = a.checks.filter((c) => !drop.has(c.key));
+  if (a.skipped || !a.checks?.length || (!drop.size && !recheck)) return a;
+  const checks = a.checks
+    .filter((c) => !drop.has(c.key))
+    .map((c) => (recheck && !c.pass && c.key.startsWith("textNone:") && a.reply && forbiddenHit(a.reply, c.key.slice("textNone:".length)) === null ? { ...c, pass: true, reason: "只在否定语境里引用（复述规则），不算用了" } : c));
   const failed = checks.filter((c) => !c.pass);
   const timeout = /运行超时/.test(a.reason ?? "");
   return { ...a, checks, pass: !failed.length && !timeout && !a.error, reason: timeout ? a.reason : failed.map((c) => `${c.key}：${c.reason}`).join("；") || "通过" };

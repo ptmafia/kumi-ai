@@ -295,6 +295,13 @@ try {
     if (!kumi || kumi.name !== "Kumi") throw new Error("会话不是 Kumi 的：" + s?.agentId);
     await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 15000 });
     await owner.locator("[data-build-end]").filter({ hasText: "结束搭建" }).waitFor();
+    // 首页「新建应用」开始的会话也进「我的 → 制作中」，名字是要做的应用（去掉入口预填；走查 walk-final3）
+    const builds = (await api(owner, "GET", "/apps/builds")).body ?? [];
+    const mine = builds.find((b) => b.sessionId === sid);
+    if (!mine) throw new Error("首页「新建应用」开始的会话没进「制作中」：" + JSON.stringify(builds).slice(0, 300));
+    if (mine.title !== "做一个销售周报看板") throw new Error("「制作中」的名字应是要做的应用：" + mine.title);
+    const named = (await api(owner, "GET", `/sessions/${sid}`)).body?.session;
+    if (named?.name !== "做一个销售周报看板" || named?.build?.target?.name !== "做一个销售周报看板") throw new Error("应用搭建会话的名字应是要做的应用：" + JSON.stringify({ name: named?.name, target: named?.build?.target }));
   });
 
   // ---- Kumi 按 app-creator 做：bash / 写文件 / 预览 / 发布（发布要确认；其余要确认的一并允许）

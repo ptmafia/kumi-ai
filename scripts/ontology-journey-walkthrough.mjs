@@ -9,12 +9,12 @@
 //   N5 卡片「去连接」→ 填 Client ID / Secret →「回到对话」→ 卡片上「发布…」→ 发布；
 //   N6 「连好了」→ 试调、套 Shopify 数据包 → 变更确认（页头第 4/5 步）；
 //   N7 上传营销活动清单 → Kumi 读表、在对话里提出分组规则（名称以「双11」开头的广告活动归进「双 11」）→ 确认 → 基准问题、检查（第 5/5 步）；
-//   N8 会话里的「去发布」→ 发布确认 → 发布 → 回到会话：页头「本体已发布 · 5/5」，没有「结束搭建」；
-//   N9 「发布好了」→ 预览 → 导入确认卡 → 导入营销活动；「已发布，现在就可以问」+ 3 个建议问题；
-//   N10 点一道 → 带「用到」出处的回答（双 11 各渠道 ROAS）；
-//   N11 同一会话追问复购 → Shopify 实时数据，邮箱打码。
-// 与计划 §V.2 表的差别（产品现状决定，见交回）：导入要求类型已发布，所以「导入」放到发布之后（N9），分组规则在导入前按上传的表提出（N7）；
-// 发布在本体页的发布对话框里做（会话里给「去发布」链接），回来后要说一句「发布好了」Kumi 才接着做。
+//   N8 「没问题，发布吧」→ 会话里的发布确认卡（发布对话框的检查）→ 点「发布」→ 「已发布，现在就可以问」卡 + 3 个建议问题，
+//      页头「本体已发布 · 5/5」；Kumi 接着导入营销活动（导入确认卡）——发布即按分组规则归类，导入后再归一次（效果图 05）；
+//   N9 点卡上的建议问题 → 带「用到」出处的回答（双 11 各渠道 ROAS）；
+//   N10 同一会话追问复购 → Shopify 实时数据，邮箱打码。
+// 与计划 §V.2 表的差别（产品现状决定，见交回）：导入要求类型已发布，所以「导入」放到发布之后（N8），分组规则在导入前按上传的表提出（N7）。
+// 会话里确认过的变更不再到本体页「待处理」里再通过（能发布的人确认即评审通过，设计 §3.3「同一张卡，不叠加」）。
 // 断言：段数 ≤ 11、点击 ≤ 25、决定 ≤ 8（实测数打印出来）；每一步可见文字里没有「新建 Agent」「绑定到 Agent」「选一个 Agent」「构建助手」；
 // 页头步数随进度变化；420 / 1280 宽页头标签与「结束搭建」不被遮挡（scripts/walkthrough-geometry.mjs 之外另量页头）。
 // 补充路径：S1 关系图与数据视图（从「双 11」出发）；S2 含个人信息的上传要所有者同意；S3 检查变化自动应用一条。
@@ -188,8 +188,9 @@ function decide(j) {
     if (!has("ask_user")) return call("ask_user", SCOPE(FAKE_IDS.metaAccount), "盘点了一下：Meta 已经接通，Shopify、Google Ads、GA4 还没接。先回答两个选择题：");
     const answer = resultOf("ask_user")?.values;
     if (!answer) return say("提问没问出去：" + JSON.stringify(resultOf("ask_user")).slice(0, 400));
+    // 定了范围：搭建对象的业务名（页头、会话名、侧栏「搭建 · DTC 投放」）
     if (count("update_build_progress") === 1)
-      return call("update_build_progress", { step: 4, decisions: [{ id: "business", title: "业务类型", choice: answer.business ?? "dtc" }, { id: "account", title: "用哪个广告账户", choice: answer.account ?? FAKE_IDS.metaAccount }] });
+      return call("update_build_progress", { step: 4, name: "DTC 投放", decisions: [{ id: "business", title: "业务类型", choice: answer.business ?? "dtc" }, { id: "account", title: "用哪个广告账户", choice: answer.account ?? FAKE_IDS.metaAccount }] });
     if (!has("save_ontology")) {
       const meta = resultOf("list_sources")?.platforms?.find((p) => p.platform === "meta");
       const slug = meta?.integration?.slug;
@@ -263,7 +264,7 @@ function decide(j) {
               op: "add",
               kind: "groupingRule",
               name: "double11_campaigns",
-              value: { name: "double11_campaigns", link: "initiative_campaigns", target: { type: "marketing_initiative", key: "2611" }, match: { property: "name", prefix: "双11" } },
+              value: { name: "double11_campaigns", title: "双 11 的广告活动", link: "initiative_campaigns", target: { type: "marketing_initiative", key: "2611" }, match: { property: "name", prefix: "双11" } },
               reason: "你的清单里「双 11」的活动编号是 2611；Meta 上这次大促的广告活动名称都以「双11」开头",
             },
           ],
@@ -286,14 +287,22 @@ function decide(j) {
       return call("show_card", checks.card);
     }
     suggested = checks?.questions ?? [];
+    const b = checks?.benchmark ?? {};
     return say(
-      `检查都做完了。还差你来点发布：${checks?.links?.markdown ?? "（没有链接）"}\n\n` +
-        "营销活动要发布后才能导入：发布好了回我一句「发布好了」，我把这份清单导进去，你就可以直接问「双 11 各渠道 ROAS」。",
+      `检查都过了：基准问题 ${b.answerable ?? "?"} / ${b.total ?? "?"} 道现在能回答。\n\n` +
+        "可以发布了：说「发布吧」，我就在这里发布（发布前给你看要发布的内容）。营销活动清单发布后我接着导进去，你就可以直接问「双 11 各渠道 ROAS」。",
     );
   }
 
-  // ======== N9：发布好了 → 导入营销活动 → 已发布，现在就可以问 + 3 个建议问题；N10 点一道 → 回答 ========
-  if (/发布好了/.test(user)) {
+  // ======== N8：发布吧 → publish_ontology（会话里的发布确认卡）→ 「已发布，现在就可以问」卡 → 接着导入营销活动 ========
+  if (/发布吧/.test(user)) {
+    if (!has("publish_ontology")) {
+      if (!tools.includes("publish_ontology")) return say("发布工具不在：" + tools.join(",").slice(0, 300));
+      return call("publish_ontology", {}, "好，我先把要发布的内容给你看一下：");
+    }
+    const pub = resultOf("publish_ontology");
+    if (!pub?.published) return say("没能发布：" + JSON.stringify(pub).slice(0, 300));
+    suggested = pub.questions ?? suggested;
     if (!tools.includes("list_import_files")) return say("导入工具不在：" + tools.join(",").slice(0, 300));
     if (!has("list_import_files")) return call("list_import_files", {});
     const list = resultOf("list_import_files");
@@ -304,21 +313,14 @@ function decide(j) {
     if (!has("import_objects")) {
       const pv = resultOf("preview_import");
       if (!pv?.importArgs) return say("预览没成功：" + JSON.stringify(pv).slice(0, 300));
-      return call("import_objects", pv.importArgs);
+      return call("import_objects", pv.importArgs, "发布好了。接着把营销活动清单导进去：");
     }
     const done = resultOf("import_objects");
     if (done?.status !== "done") return say("导入没完成：" + JSON.stringify(done).slice(0, 300));
-    if (!has("ask_user")) {
-      const qs = [...new Set(["双 11 各渠道 ROAS（平台口径）", ...suggested])].slice(0, 3);
-      return call(
-        "ask_user",
-        { title: "现在就可以问", form: { type: "object", properties: { q: { type: "string", title: "先问哪一道？", oneOf: qs.map((q) => ({ const: q, title: q })) } }, required: ["q"] } },
-        `已发布，现在就可以问。营销活动导好了：新增 ${done.counts?.create ?? 0} 个（双 11、618 年中大促、春季上新）。之后在任何会话里问，我都按这套本体回答，不需要再做任何设置。`,
-      );
-    }
-    const picked = String(resultOf("ask_user")?.values?.q ?? "");
-    if (!/ROAS/.test(picked)) return say("你选的是：" + picked);
-    return roas(has, resultOf, idOf, call, say);
+    return say(
+      `营销活动导好了：新增 ${done.counts?.create ?? 0} 个（双 11、618 年中大促、春季上新），名称以「双11」开头的广告活动已经按分组规则归进了「双 11」。` +
+        "上面卡片里的问题点一下就能问；之后在任何会话里问，我都按这套本体回答，不需要再做任何设置。",
+    );
   }
 
   // ======== N11：Kumi 用已发布的本体回答 ========
@@ -662,7 +664,7 @@ try {
     for (const m of core.metrics) if (m.description) named.push(m.description);
     for (const ty of core.types) if (ty.description) named.push(ty.description);
     named.push("双 11 期间的新客复购（Shopify 实时）", "这批新客（邮箱已打码）", "双 11 各渠道 ROAS（平台口径）", "搭一个分析投放的本体", "帮我搭一个分析投放的本体");
-    named.push("连好了，也发布了", "营销活动清单在这里", "发布好了", "这批新客的复购怎么样？", "先定范围", "你们的业务是哪一种？", "用哪个已接通的 Meta 广告账户？", "电商卖货（DTC）", "现在就可以问", "先问哪一道？");
+    named.push("连好了，也发布了", "营销活动清单在这里", "没问题，发布吧", "DTC 投放", "双 11 的广告活动", "这批新客的复购怎么样？", "先定范围", "你们的业务是哪一种？", "用哪个已接通的 Meta 广告账户？", "电商卖货（DTC）", "现在就可以问", "先问哪一道？");
     named.push(...suggested);
   };
   const userText = () =>
@@ -810,6 +812,11 @@ try {
     if (!b?.active || b.kind !== "ontology") errors.push(`[N2] 会话没进本体搭建模式：${JSON.stringify(b)}`);
     const transcript = await page.locator("[data-transcript]").innerText();
     if (!/盘点数据来源|盘点了/.test(transcript)) errors.push("[N2] 没有盘点数据来源的步骤");
+    // 提问卡的跳过按回答者写名字；Kumi 会话的输入框占位一律「给 Kumi 发消息…」（走查 walk-final3）
+    const qt0 = await q.innerText();
+    if (!/跳过，让 Kumi 自己判断/.test(qt0) || /让 Agent 自己判断/.test(qt0)) errors.push(`[N2] 提问卡的跳过应写「让 Kumi 自己判断」：${qt0.replace(/\s+/g, " ").slice(-80)}`);
+    const ph2 = await page.locator("textarea[data-composer]").getAttribute("placeholder").catch(() => "");
+    if (ph2 !== "给 Kumi 发消息…") errors.push(`[N2] Kumi 会话的输入框占位应是「给 Kumi 发消息…」：${ph2}`);
     await convoViewports("N02-搭建会话-第1步-提问卡", async () => q.scrollIntoViewIfNeeded(), { needEnd: true });
     await uclick(q.getByRole("button", { name: "提交" }));
   });
@@ -822,6 +829,10 @@ try {
     const text = await a.innerText();
     notes.push(`模板变更确认卡：${text.replace(/\s+/g, " ").slice(0, 160)}`);
     for (const want of ["广告活动", "营销活动"]) if (!text.includes(want)) errors.push(`[N3] 确认卡里没有「${want}」`);
+    // 同一批提交里带着广告账户：预览不该再写「本体设置里还没填」（走查 walk-final3）
+    if (/还没填/.test(text)) errors.push(`[N3] 模板确认卡误报设置还没填：${text.replace(/\s+/g, " ").match(/.{0,40}还没填.{0,10}/)?.[0]}`);
+    // 能发布的人确认即评审通过：确认卡写明（§3.3「同一张卡，不叠加」）
+    if (!/确认即评审通过/.test(text)) errors.push("[N3] 确认卡没写「确认即评审通过」");
     await convoViewports("N03-搭建会话-第3步-模板变更确认卡", async () => a.scrollIntoViewIfNeeded(), { needEnd: true });
     await allow(a);
   });
@@ -889,116 +900,114 @@ try {
     await a.waitFor({ timeout: 60000 });
     const text = await a.innerText();
     notes.push(`分组规则确认卡：${text.replace(/\s+/g, " ").slice(0, 160)}`);
+    if (/double11_campaigns/.test(text) || !/双 11 的广告活动/.test(text)) errors.push(`[N7] 分组规则确认卡应显示标题「双 11 的广告活动」，不露出标识：${text.replace(/\s+/g, " ").slice(0, 160)}`);
     await convoViewports("N07-搭建会话-分组规则确认卡", async () => a.scrollIntoViewIfNeeded(), { needEnd: true });
     await allow(a);
-    await page.getByText("发布好了回我一句", { exact: false }).first().waitFor({ timeout: 60000 });
+    await page.getByText("说「发布吧」", { exact: false }).first().waitFor({ timeout: 60000 });
     const t = await waitBadge(/第 5\/5 步/);
     if (t !== "正在搭建本体 · 第 5/5 步") errors.push(`[N7] 页头应随进度变成第 5/5 步：${t}`);
     const groups = (await ok("GET", "/ontology/core")).data.draft.groupingRules ?? [];
     if (!groups.some((g) => g.match?.prefix === "双11")) errors.push(`[N7] 草稿里没有双 11 的分组规则：${JSON.stringify(groups).slice(0, 200)}`);
-    await convoViewports("N07b-搭建会话-第5步-检查与发布链接", async () => page.getByRole("link", { name: "去发布" }).last().scrollIntoViewIfNeeded(), { needEnd: true });
+    // 会话里确认过的变更已经记为评审通过：本体页「待处理」里没有要再通过的
+    const pend = await ok("GET", "/ontology/core/changes");
+    if (pend.pending) errors.push(`[N7] 会话里确认过的变更在「待处理」里还有 ${pend.pending} 条要通过（确认卡与评审叠加了）`);
+    await convoViewports("N07b-搭建会话-第5步-检查都过了", async () => page.getByText("说「发布吧」", { exact: false }).last().scrollIntoViewIfNeeded(), { needEnd: true });
   });
 
-  await journey("N8 会话里「去发布」→ 发布确认 → 发布 → 回到会话：「本体已发布 · 5/5」", 1, async () => {
-    await uclick(page.getByRole("link", { name: "去发布" }).last());
-    const dialog = page.getByRole("dialog").last();
-    await dialog.waitFor({ timeout: 15000 });
-    await page.waitForTimeout(600);
-    // 会话里确认过的变更在本体页还要再「通过」一次（设计 §3.3「同一张卡，不叠加」没做到）：如实走一遍并计点击
-    if (await dialog.getByText("还不能发布").count()) {
-      const why = (await dialog.innerText()).replace(/\s+/g, " ");
-      notes.push(`去发布打开的是「还不能发布」：${why.slice(0, 220)}`);
-      const pendingN = ((await page.locator("[data-ontology-approve-all]").first().innerText().catch(() => "")).match(/\d+/) ?? ["?"])[0];
-      errors.push(`[N8] 会话里已确认过的变更在本体页还要再评审才能发布（${pendingN} 条必须评审，多点 4 下）：确认卡与评审叠加了`);
-      await allViewports("N08-去发布-还不能发布");
-      await uclick(dialog.getByRole("button", { name: "关闭", exact: true }).last());
-      await uclick(page.locator("[data-ontology-approve-all]").first());
-      await uclick(page.getByRole("alertdialog").getByRole("button", { name: /通过/ }).last());
-      await page.locator("[data-ontology-changes-pending]").waitFor({ state: "detached", timeout: 15000 });
-      await uclick(page.locator("[data-ontology-next-publish], [data-ontology-publish]").first());
-    }
-    await page.locator("[data-ontology-publish-headline]").waitFor({ timeout: 15000 });
-    const dlg = await page.locator('[role="dialog"]').innerText();
-    notes.push(`发布确认：${dlg.replace(/\s+/g, " ").slice(0, 200)}`);
-    await allViewports("N08-发布确认");
-    const confirm = page.locator("[data-ontology-publish-confirm]");
-    if (await confirm.isDisabled()) await page.locator("[data-ontology-publish-confirm]:not([disabled])").waitFor({ timeout: 300_000 });
-    await uclick(confirm);
-    await page.getByText("已发布 v1").first().waitFor({ timeout: 15000 });
-    await backToChat();
+  await journey("N8 「没问题，发布吧」→ 会话里的发布确认卡 → 发布 →「已发布，现在就可以问」卡；接着导入营销活动", 2, async () => {
+    await send("没问题，发布吧");
+    // 发布确认卡：和本体页的发布对话框同一套检查（版本、要发布的内容、基准问题），主按钮「发布」
+    const a = page.locator("[data-approval]").filter({ has: page.locator("[data-ontology-publish-preview]") }).last();
+    await a.waitFor({ timeout: 60000 });
+    await a.locator("[data-ontology-publish-headline]").waitFor({ timeout: 30000 });
+    const pt = (await a.innerText()).replace(/\s+/g, " ");
+    notes.push(`发布确认卡：${pt.slice(0, 220)}`);
+    if (!/将发布 v1/.test(pt)) errors.push(`[N8] 发布确认卡没写要发布的版本：${pt.slice(0, 200)}`);
+    if (/还不能发布/.test(pt)) errors.push(`[N8] 会话里确认过的变更还拦发布：${pt.slice(0, 300)}`);
+    const allowBtn = a.locator("[data-approval-allow]");
+    if ((await allowBtn.innerText()).trim() !== "发布") errors.push(`[N8] 发布确认卡的主按钮应是「发布」：${await allowBtn.innerText()}`);
+    await convoViewports("N08-会话-发布确认卡", async () => a.scrollIntoViewIfNeeded(), { needEnd: true });
+    await allow(a);
+    // 「已发布，现在就可以问」卡（效果图 05）
+    const card = page.locator("[data-ontology-published]").last();
+    await card.waitFor({ timeout: 60000 });
+    const ct = (await card.innerText()).replace(/\s+/g, " ");
+    notes.push(`已发布卡：${ct.slice(0, 220)}`);
+    if (!/已发布，现在就可以问/.test(ct)) errors.push(`[N8] 发布后的卡片不对：${ct.slice(0, 200)}`);
+    if (!/DTC 投放 v1/.test(ct)) errors.push(`[N8] 卡片应写搭建对象的名字与版本「DTC 投放 v1」：${ct.slice(0, 120)}`);
+    const qs = await card.locator("[data-published-question]").count();
+    if (qs !== 3) errors.push(`[N8] 卡片上应有 3 个建议问题，实际 ${qs}`);
+    if (!(await card.locator('[data-published-question="双 11 各渠道 ROAS（平台口径）"]').count())) errors.push(`[N8] 建议问题里没有双 11 的 ROAS：${ct.slice(0, 200)}`);
     const t = await waitBadge(/本体已发布/);
     if (t !== "本体已发布 · 5/5") errors.push(`[N8] 发布后页头应是「本体已发布 · 5/5」：${t}`);
     const b = (await ok("GET", `/sessions/${buildSid}`)).session.build;
     if (b?.active !== false || b?.outcome !== "published") errors.push(`[N8] 发布后应退出搭建（published）：${JSON.stringify(b)}`);
-    await convoViewports("N08b-搭建会话-本体已发布", async () => page.locator("[data-transcript]").evaluate((el) => el.lastElementChild?.scrollIntoView()), { needEnd: false });
-    // 会话列表「搭建 · X」
+    if (b?.target?.name !== "DTC 投放") errors.push(`[N8] 搭建对象的名字应是「DTC 投放」：${JSON.stringify(b?.target)}`);
+    // 接着导入营销活动
+    const imp = approval("营销活动");
+    await imp.waitFor({ timeout: 60000 });
+    const it = await imp.innerText();
+    notes.push(`导入确认卡：${it.replace(/\s+/g, " ").slice(0, 200)}`);
+    if (!/新增 3|3 行|3 个/.test(it)) errors.push(`[N8] 导入确认卡没写计数：${it.slice(0, 300)}`);
+    if (!/活动名称/.test(it)) errors.push("[N8] 导入确认卡没写列和属性的对应关系");
+    await convoViewports("N08b-会话-导入确认卡", async () => imp.scrollIntoViewIfNeeded());
+    await allow(imp);
+    await page.getByText("上面卡片里的问题点一下就能问", { exact: false }).last().waitFor({ timeout: 60000 });
+    const rows = await ok("GET", "/ontology/objects/marketing_initiative?limit=10");
+    const n = (rows.rows ?? rows.objects ?? []).length;
+    if (n !== 3) errors.push(`[N8] 营销活动应有 3 个，实际 ${n}`);
+    await convoViewports("N08c-会话-已发布现在就可以问", async () => card.scrollIntoViewIfNeeded(), { needEnd: false });
+    // 会话标题与侧栏「搭建 · X」用搭建对象的名字（效果图 04）
+    const title = (await ok("GET", `/sessions/${buildSid}`)).session.name;
+    notes.push(`会话名：${title}`);
+    if (title !== "DTC 投放") errors.push(`[N8] 搭建会话的名字应是「DTC 投放」：${title}`);
+    await page.reload();
     const row = page.locator("[data-session-build]").first();
     await row.waitFor({ timeout: 10000 });
     const rt = (await row.innerText()).trim();
     notes.push(`会话列表：${rt}`);
-    if (!/^搭建 · /.test(rt)) errors.push(`[N8] 会话列表应写「搭建 · X」：${rt}`);
+    if (rt !== "搭建 · DTC 投放") errors.push(`[N8] 会话列表应写「搭建 · DTC 投放」：${rt}`);
   });
 
-  await journey("N9 「发布好了」→ 预览 → 导入确认卡 → 导入；「已发布，现在就可以问」+ 3 个建议问题", 1, async () => {
-    await send("发布好了");
-    const a = approval("营销活动");
-    await a.waitFor({ timeout: 60000 });
-    const text = await a.innerText();
-    notes.push(`导入确认卡：${text.replace(/\s+/g, " ").slice(0, 200)}`);
-    if (!/新增 3|3 行|3 个/.test(text)) errors.push(`[N9] 导入确认卡没写计数：${text.slice(0, 300)}`);
-    if (!/活动名称/.test(text)) errors.push("[N9] 导入确认卡没写列和属性的对应关系");
-    await convoViewports("N09-会话-导入确认卡", async () => a.scrollIntoViewIfNeeded());
-    await allow(a);
-    const q = page.locator("[data-question]").last();
-    await q.waitFor({ timeout: 60000 });
-    if (!(await page.getByText("已发布，现在就可以问", { exact: false }).count())) errors.push("[N9] 没有「已发布，现在就可以问」");
-    const qt = await q.innerText();
-    notes.push(`建议问题：${qt.replace(/\s+/g, " ").slice(0, 200)}`);
-    if (!/双 11 各渠道 ROAS/.test(qt)) errors.push(`[N9] 建议问题里没有双 11 的 ROAS：${qt.slice(0, 200)}`);
-    const rows = await ok("GET", "/ontology/objects/marketing_initiative?limit=10");
-    const n = (rows.rows ?? rows.objects ?? []).length;
-    if (n !== 3) errors.push(`[N9] 营销活动应有 3 个，实际 ${n}`);
-    await convoViewports("N09b-会话-已发布现在就可以问", async () => q.scrollIntoViewIfNeeded());
-  });
-
-  await journey("N10 点一道建议问题 → 带「用到」出处的回答（双 11 各渠道 ROAS）", 0, async () => {
-    const q = page.locator("[data-question]").last();
-    await uclick(q.getByText("双 11 各渠道 ROAS（平台口径）", { exact: true }).first());
-    await uclick(q.getByRole("button", { name: "提交" }));
-    await page.getByText("选的是营销活动「双 11」", { exact: false }).first().waitFor({ timeout: 60000 });
-    const card = page.locator("[data-card]").last();
+  await journey("N9 点卡上的建议问题 → 带「用到」出处的回答（双 11 各渠道 ROAS）", 0, async () => {
+    const card = page.locator("[data-ontology-published]").last();
     await card.waitFor({ timeout: 15000 });
-    if (await card.getByText("这些数字没有找到出处").count()) errors.push("[N10] 卡片降级为文字（数字没核对上）");
-    const src = await card.locator("[data-card-source]").first().innerText().catch(() => "");
+    await card.scrollIntoViewIfNeeded();
+    await uclick(card.locator('[data-published-question="双 11 各渠道 ROAS（平台口径）"]'));
+    await page.getByText("选的是营销活动「双 11」", { exact: false }).first().waitFor({ timeout: 60000 });
+    const roasCard = page.locator("[data-card]").last();
+    await roasCard.waitFor({ timeout: 15000 });
+    if (await roasCard.getByText("这些数字没有找到出处").count()) errors.push("[N9] 卡片降级为文字（数字没核对上）");
+    const src = await roasCard.locator("[data-card-source]").first().innerText().catch(() => "");
     notes.push(`ROAS 卡片来源：${src}`);
-    if (!/ROAS（平台口径） · 平台口径 v\d · 实时 · 只含 Meta/.test(src)) errors.push(`[N10] 来源没写口径：${src}`);
-    if (!/Meta 3[。，]/.test(modelTexts.at(-1) ?? "")) errors.push(`[N10] ROAS 不对：${modelTexts.at(-1)}`);
+    if (!/ROAS（平台口径） · 平台口径 v\d · 实时 · 只含 Meta/.test(src)) errors.push(`[N9] 来源没写口径：${src}`);
+    if (!/Meta 3[。，]/.test(modelTexts.at(-1) ?? "")) errors.push(`[N9] ROAS 不对：${modelTexts.at(-1)}`);
     const used = page.locator("[data-sources-line]").last();
     await used.waitFor({ timeout: 15000 });
     const ut = (await used.innerText()).replace(/\s+/g, " ");
     notes.push(`「用到」一行：${ut}`);
-    if (!/用到：/.test(ut) || !/本体/.test(ut)) errors.push(`[N10] 回答上方没写用到的本体：${ut}`);
+    if (!/用到：/.test(ut) || !/本体/.test(ut)) errors.push(`[N9] 回答上方没写用到的本体：${ut}`);
     const b = (await ok("GET", `/sessions/${buildSid}`)).session.build;
-    if (b?.active) errors.push("[N10] 回答时还在搭建模式");
-    await convoViewports("N10-会话-ROAS回答-用到", async () => used.scrollIntoViewIfNeeded());
+    if (b?.active) errors.push("[N9] 回答时还在搭建模式");
+    await convoViewports("N09-会话-ROAS回答-用到", async () => used.scrollIntoViewIfNeeded());
   });
 
-  await journey("N11 同一个会话追问「这批新客的复购怎么样？」→ Shopify 实时数据，邮箱打码", 0, async () => {
+  await journey("N10 同一个会话追问「这批新客的复购怎么样？」→ Shopify 实时数据，邮箱打码", 0, async () => {
     await send("这批新客的复购怎么样？");
     await page.getByText("没有存副本", { exact: false }).last().waitFor({ timeout: 60000 });
     const cards = page.locator("[data-card]");
     const n = await cards.count();
     const kpi = cards.nth(n - 2);
     const table = cards.nth(n - 1);
-    if (!/新客复购率/.test(await kpi.innerText())) errors.push("[N11] 没有复购的指标卡片");
-    if (await kpi.getByText("这些数字没有找到出处").count()) errors.push("[N11] 复购卡片降级为文字");
+    if (!/新客复购率/.test(await kpi.innerText())) errors.push("[N10] 没有复购的指标卡片");
+    if (await kpi.getByText("这些数字没有找到出处").count()) errors.push("[N10] 复购卡片降级为文字");
     const tt = await table.innerText();
     notes.push(`复购表格：${tt.replace(/\s+/g, " ").slice(0, 160)}`);
-    if (/buyer\d@example\.com/.test(tt)) errors.push("[N11] 卡片里出现了邮箱原值");
-    if (!/\*\*\*/.test(tt)) errors.push(`[N11] 卡片里的邮箱没打码：${tt.slice(0, 200)}`);
+    if (/buyer\d@example\.com/.test(tt)) errors.push("[N10] 卡片里出现了邮箱原值");
+    if (!/\*\*\*/.test(tt)) errors.push(`[N10] 卡片里的邮箱没打码：${tt.slice(0, 200)}`);
     const reply = modelTexts.at(-1) ?? "";
-    if (!/33\.3%/.test(reply) || !/客户 900、901/.test(reply)) errors.push(`[N11] 复购率应是 33.3%：${reply.slice(0, 160)}`);
-    await convoViewports("N11-会话-新客复购", async () => table.scrollIntoViewIfNeeded());
+    if (!/33\.3%/.test(reply) || !/客户 900、901/.test(reply)) errors.push(`[N10] 复购率应是 33.3%：${reply.slice(0, 160)}`);
+    await convoViewports("N10-会话-新客复购", async () => table.scrollIntoViewIfNeeded());
   });
 
   // =========================== 补充路径 ===========================

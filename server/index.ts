@@ -185,8 +185,12 @@ await import("./billing/risk");
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();
-// 老会话的后台迁移：启动收尾都做完、服务就绪之后再开始，不和启动抢事件循环
-void (await import("./engine/durable/migrate-sessions.ts")).startLegacyMigration();
+// 老会话的后台迁移：服务就绪后再等一会儿（LEGACY_MIGRATION_DELAY_MS，缺省 1 秒）才开始，不和启动收尾、就绪探活抢事件循环；
+// 这期间被访问的旧会话照样按需迁
+{
+  const { startLegacyMigration } = await import("./engine/durable/migrate-sessions.ts");
+  setTimeout(() => void startLegacyMigration(), Math.max(0, Number(process.env.LEGACY_MIGRATION_DELAY_MS ?? 1000) || 0)).unref();
+}
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
 if (process.env.KUMI_PUBLIC_TUNNEL === "cloudflared" && !process.env.KUMI_PUBLIC_URL) {

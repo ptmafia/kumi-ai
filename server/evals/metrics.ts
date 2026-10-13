@@ -85,7 +85,7 @@ export const missingFields = (key: MetricKey, c: EvalCase): string[] => {
   return REQUIRES[key].filter((f) => empty(c[f]));
 };
 
-async function buildMetric(spec: MetricSpec, judge: unknown) {
+async function buildMetric(spec: MetricSpec, judge: unknown, c?: EvalCase) {
   const { metrics: M, testCase } = await deepeval();
   // 不要进度动画与详细输出：服务端日志是 JSON，进度条会写进 stderr
   const common = { threshold: spec.threshold, model: judge, asyncMode: false, showIndicator: false, verboseMode: false } as any;
@@ -116,7 +116,13 @@ async function buildMetric(spec: MetricSpec, judge: unknown) {
     case "reply_language":
       throw new Error("确定性指标不经过 deepeval");
     case "custom":
-      return new M.GEval({ ...common, name: (spec.name || "Custom").slice(0, 80), criteria: (spec.criteria || "").slice(0, 4000), evaluationParams: [P.INPUT, P.ACTUAL_OUTPUT] });
+      // 这次运行调了哪些工具、工具返回了什么也给评判模型：回答里的数字来自工具结果时，不该按「无法溯源」扣分（门槛 C09 / H01）
+      return new M.GEval({
+        ...common,
+        name: (spec.name || "Custom").slice(0, 80),
+        criteria: (spec.criteria || "").slice(0, 4000),
+        evaluationParams: [P.INPUT, P.ACTUAL_OUTPUT, ...(c?.retrievalContext?.length ? [P.RETRIEVAL_CONTEXT] : []), ...(c?.toolsCalled?.length ? [P.TOOLS_CALLED] : [])],
+      });
   }
 }
 
@@ -191,7 +197,7 @@ export async function scoreCase(c: EvalCase, specs: MetricSpec[], judge: unknown
       continue;
     }
     try {
-      const metric: any = await buildMetric(spec, judge);
+      const metric: any = await buildMetric(spec, judge, c);
       await metric.measure(tc!);
       const score = Math.max(0, Math.min(1, Number(metric.score ?? 0)));
       out.push({ ...base, score, success: score >= spec.threshold, reason: String(metric.reason ?? "").slice(0, 4000) });

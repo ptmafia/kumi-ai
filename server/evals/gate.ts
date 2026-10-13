@@ -244,7 +244,8 @@ const SOURCES: Record<string, GateSource[]> = {
   I04: [t("tests/workspace-assets.test.ts", "assetHints：按名称（不管有没有空格）与描述匹配，限权限，最多 5 条；没有命中返回空；提示有字数上限")],
   J05: [t("tests/kumi-ontology-scope.test.ts", "40 个本体：系统提示词只放目录（≤ 40 行），触发词命中的排前面并有隐藏提示；系统提示词 ≤ 8,000 tokens、首轮工具数 ≤ 40")],
   K04: [w(JOURNEY), todo("走查只在 en 查汉字残留；ja 没有检查「公共本体」未翻译、「用到」行没有检查")],
-  K05: [REAL, todo("确认卡、提问卡的文案守卫（另一种语言残留）没有写")],
+  // K05：真实×3 的题里同时跑文案守卫（scripts/gate/real.mjs 的 residue：提问卡问题与选项、卡片标题没有另一种语言的残留）
+  K05: [REAL],
   K07: [t("tests/i18n.test.ts")],
   K08: [t("tests/nav-paths.test.ts")],
   K09: [t("tests/i18n.test.ts", "日文译文守 docs/copy-style.md 日文节：半角英数与假名・汉字之间有半角空格（第 9 条）；不用主语「あなた」（第 10 条）", "日文界面：数字与后面的单位之间用不换行空格（窄处不断成「最新の 20 / 件」），其余空格不动")],

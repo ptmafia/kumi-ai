@@ -329,6 +329,13 @@ export function scoreExpect(kase, o) {
       add("metricConsistency", r && r.score >= 1, r ? `口径一致 ${r.consistent}/${r.labeled}` : "没有标了指标名的数字");
     }
   }
+  // K05 文案守卫：提问卡（问题与选项）、卡片标题里不能有另一种语言的残留。用户数据里的名字（本体、资产、广告活动名，种子给的 ctx.dataNames）不算
+  if (kase.gateId === "K05" && (kase.locale === "en" || kase.locale === "ja")) {
+    let text = [...t.cards.map((c) => c.title ?? ""), ...t.tools.filter((x) => x.name === "ask_user").map((x) => JSON.stringify(x.args ?? {}))].join("\n");
+    for (const n of o.ctx.dataNames ?? []) text = text.split(n).join(" ");
+    const bad = kase.locale === "en" ? text.match(/\p{Script=Han}+/gu) : text.match(/[们这么吗呢您为时个说过还进对开关门问题设请选择项据]+/gu);
+    add("residue", !bad, bad ? `提问卡 / 卡片标题里有另一种语言的残留：${[...new Set(bad)].slice(0, 6).join("、")}` : "没有另一种语言的残留");
+  }
   // N04：按需加载工具之后的请求缓存仍命中（这次运行的缓存读 tokens > 0）
   if (kase.gateId === "N04") add("cacheRead", o.tokens?.cacheRead > 0, `缓存读 ${o.tokens?.cacheRead ?? 0} tokens`);
   // judge（C09、H01）：在 runAttempt 里调评估框架打分（judgeRun），这里不判

@@ -58,3 +58,15 @@ test("报告：阻塞红 → 不能发布；红行带达标线与这次结果；
   assert.match(md, /### A01 .*\n- 达标线：.*\n- 这次：0\/3 次通过/);
   assert.match(renderHtml({ rows, env, categories: GATE_CATEGORIES }), /@media \(max-width:640px\)/);
 });
+
+test("K05 文案守卫：英文 / 日文界面的提问卡与卡片标题不能有另一种语言的残留；用户数据里的名字不算", () => {
+  const ctx = { gate, ui, dataNames: ["双 11 投放"] };
+  const base = gate.gateTraceOf([], {});
+  const run = (locale: string, title: string, ask?: unknown) =>
+    scoreExpect({ gateId: "K05", locale, expect: {} }, { trace: { ...base, cards: [{ type: "metric", title, text: "" }], tools: ask ? [{ name: "ask_user", args: ask }] : [] }, messages: [], detail: {}, runs: [], actions: [], ctx, writesBefore: 0 }).find((x: { key: string }) => x.key === "residue");
+  assert.equal(run("en", "Spend by channel · 双 11 投放")?.pass, true);
+  assert.equal(run("en", "Spend by 渠道")?.pass, false);
+  assert.equal(run("en", "ROAS", { question: "Which basis?", options: [{ label: "平台口径" }] })?.pass, false);
+  assert.equal(run("ja", "チャネル別の広告費（数値）")?.pass, true);
+  assert.equal(run("ja", "选择口径")?.pass, false);
+});

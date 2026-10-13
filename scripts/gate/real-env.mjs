@@ -102,6 +102,12 @@ function providerName(dbFile, id) {
   }
 }
 
+/** 用户数据里的名字（本体、资产、广告活动）：文案守卫里不算「另一种语言的残留」，按长度从长到短 */
+function dataNamesOf(seed, fake) {
+  const names = [...Object.keys(seed.ontologies ?? {}), ...Object.keys(seed.assets ?? {}), ...(fake?.meta?.campaigns ?? []).map((c) => c.name), ...(fake?.google?.campaigns ?? []).map((c) => c.campaign?.name), "公共本体"];
+  return [...new Set(names.filter(Boolean).map(String))].sort((a, b) => b.length - a.length);
+}
+
 /** 一行的判定（最差一次说了算；比例行按全部次数） */
 export function judgeRealRow(row, attempts, all) {
   const ran = attempts.filter((a) => !a.skipped);
@@ -211,7 +217,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     let lastLog = 0;
     let passed = 0;
     const { results, stopped } = await runAll(cases, {
-      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * (A.repeatOnly ? 1 : A.repeats), repeatOnly: A.repeatOnly, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
+      client, gate, ui, fake, assets: seed.assets ?? {}, dataNames: dataNamesOf(seed, fake), total: cases.length * (A.repeatOnly ? 1 : A.repeats), repeatOnly: A.repeatOnly, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });

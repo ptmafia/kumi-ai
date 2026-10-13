@@ -1,7 +1,7 @@
 // 应用创建与持续迭代的端到端走查（docs/superpowers/specs/2026-10-07-app-creation-design.md；单一主助手批 2：
 // docs/superpowers/specs/2026-10-12-single-assistant-design.md §4.6）。生产构建 + 假 Cloudflare（发布）+ 本地「边缘」+
 // 本机执行服务（sandbox/local-executor）+ 脚本化的假模型（Kumi 的请求系统提示词里有「你是 Kumi」）。
-//   前置条件引导（「新建应用」→ 缺什么、所有者「去设置」）→ 应用页「新建应用」回首页：搭建意图一行 + 预填「帮我新建一个应用」→
+//   前置条件引导（「新建应用」→ 缺什么、所有者「去设置」）→ 应用页「新建应用」回首页：输入框预选「做应用」标签 + 预填「帮我新建一个应用」→
 //   发出第一条：会话在 Kumi 的应用搭建里，页头「正在做应用」+「结束搭建」→ Kumi 按 app-creator：复制模板、写 kumi-app.json 与
 //   dist/index.html、起服务 preview_app、publish_app → 会话里确认发布 → 页头「应用已发布」→ 从资产发布 → 阶段与接着改 →
 //   版本历史与回滚（确认）→ 存为团队模板 → 模板详情起步（Kumi 做，进制作中）→ 日文界面 → 查看者没有入口。
@@ -252,20 +252,33 @@ try {
   });
   await api(owner, "PATCH", "/settings/publish", { enabled: true });
 
-  // ---- 新建应用：回首页，搭建意图一行 + 预填；发出后进 Kumi 的应用搭建会话
+  // ---- 新建应用：回首页，输入框上方预选「做应用」标签（可移除）、占位说明换成应用搭建的说明、预填；发出后进 Kumi 的应用搭建会话
   const composer = owner.locator("[data-composer-root] textarea");
-  await step(owner, "新建应用-首页搭建意图", async () => {
+  const appChip = (page) => page.locator('[data-composer-chip="build"][data-build-capability="app"]');
+  await step(owner, "新建应用-首页做应用标签", async () => {
     await owner.goto(base + "/#/apps/mine");
     await owner.getByRole("button", { name: "新建应用" }).first().click();
-    const intent = owner.locator('[data-home-build-intent="app"]');
-    await intent.waitFor({ timeout: 10000 });
+    const chip = appChip(owner);
+    await chip.waitFor({ timeout: 10000 });
     if (/#\/apps/.test(owner.url())) throw new Error("没有回到首页：" + owner.url());
-    const line = await intent.innerText();
-    if (!line.includes("新建应用") || !line.includes("告诉 Kumi 你要做什么，它会一步步问你")) throw new Error("搭建意图那一行不对：" + line);
+    if (await owner.locator("[data-home-build-intent]").count()) throw new Error("首页不该再有搭建意图那一行");
+    const label = (await chip.innerText()).trim();
+    if (label !== "做应用") throw new Error("标签文字不对：" + label);
+    await chip.getByRole("button", { name: "取消「做应用」" }).waitFor();
     await composer.waitFor();
+    const ph = await composer.getAttribute("placeholder");
+    if (!ph?.includes("告诉 Kumi 你要做什么，它会一步步问你")) throw new Error("占位说明不对：" + ph);
     const v = await composer.inputValue();
     if (v !== "帮我新建一个应用") throw new Error("输入框没有预填「帮我新建一个应用」：" + v);
-    await keyShot(owner, "01", "新建应用-首页搭建意图", () => intent.waitFor());
+    await keyShot(owner, "01", "新建应用-首页做应用标签", () => chip.waitFor());
+    // 「+」菜单里「让 Kumi 搭」一组，「做应用」在里面
+    await owner.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    await owner.getByText("让 Kumi 搭", { exact: true }).waitFor({ timeout: 5000 });
+    const opt = owner.locator('[data-build-option="app"]');
+    await opt.waitFor();
+    if (!(await opt.innerText()).includes("做应用")) throw new Error("「+」菜单里没有「做应用」");
+    await owner.keyboard.press("Escape");
+    await chip.waitFor();
   });
   let sid = "";
   let publishUrl = "";
@@ -536,17 +549,23 @@ try {
     await dlg.getByRole("radio", { name: "既存のアプリを修正" }).waitFor({ timeout: 10000 });
     await dlg.getByRole("radio", { name: "テンプレートから" }).waitFor();
   });
-  await step(ja, "日文-新建应用-首页搭建意图", async () => {
+  await step(ja, "日文-新建应用-做应用标签", async () => {
     await ja.keyboard.press("Escape");
     await ja.getByRole("button", { name: "新しいアプリ" }).first().click();
-    const intent = ja.locator('[data-home-build-intent="app"]');
-    await intent.waitFor({ timeout: 10000 });
-    const line = await intent.innerText();
-    if (!line.includes("新しいアプリ") || !line.includes("作りたいものを Kumi に伝えると")) throw new Error("日文的搭建意图不对：" + line);
-    const v = await ja.locator("[data-composer-root] textarea").inputValue();
+    const chip = appChip(ja);
+    await chip.waitFor({ timeout: 10000 });
+    const label = (await chip.innerText()).trim();
+    if (!label || /做应用/.test(label)) throw new Error("日文标签没翻译：" + label);
+    await chip.getByRole("button", { name: `「${label}」を外す` }).waitFor();
+    const box = ja.locator("[data-composer-root] textarea");
+    const ph = await box.getAttribute("placeholder");
+    if (!ph?.includes("作りたいものを Kumi に伝えると")) throw new Error("日文占位说明不对：" + ph);
+    const v = await box.inputValue();
     if (v !== "新しいアプリを作成したい") throw new Error("日文预填不对：" + v);
+    // 移除标签：回到普通提问
+    await chip.getByRole("button", { name: `「${label}」を外す` }).click();
+    await chip.waitFor({ state: "detached", timeout: 5000 });
   });
-  await ja.getByRole("button", { name: "作成を取り消す" }).click().catch(() => {});
   await api(ja, "PATCH", "/auth/locale", { locale: "zh" });
 
   // ---- 查看者：没有创建入口

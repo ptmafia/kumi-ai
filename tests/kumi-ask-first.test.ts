@@ -227,6 +227,25 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
 });
 
+test("口径：个人记忆里有偏好时，隐藏提示直接点明按记忆的口径算、不要问（门槛 A03：模型看到两个口径就自己出提问卡）", async () => {
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+  const { writeMemory } = await import("../server/memory/store.ts");
+  const w = await writeMemory({ workspaceId: ws, userId: owner.userId! }, { content: "说 ROAS 默认用平台口径", category: "preference", origin: "user", confidence: 100 }, Date.now());
+  assert.ok(w.ok, JSON.stringify(w));
+  const seen: ScriptInput[] = [];
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return { text: "好" };
+  });
+  const { runId } = await start("上周的 ROAS 是多少");
+  await app.waitRun(runId);
+  const hint = JSON.stringify(seen[0].messages);
+  assert.doesNotMatch(hint, /第一步就调用 ask_user/, "记忆里有偏好：不给先问的表单");
+  assert.match(hint, /ontology_hint[\s\S]*说 ROAS 默认用平台口径[\s\S]*不要再问/, "隐藏提示点明按记忆的口径算、不要问");
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+});
+
 test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说了「两种都要」不问；英文提问的表单是英文", async () => {
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
   const seen: ScriptInput[] = [];

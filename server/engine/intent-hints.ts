@@ -7,7 +7,7 @@
 import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
-import { basisField, basisInputs, unresolvedFamilies } from "../ontology/basis.ts";
+import { basisField, basisInputs, memoryResolvedFamilies, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
@@ -54,6 +54,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const ids = cands.length ? new Set([...cands.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
     // 问的是资产里写的东西：先读资产（资产里多半写明了口径），不问口径
     const families = docIntent(userText) ? [] : unresolvedFamilies(tc.ontology, userText, inputs, ids);
+    // 个人记忆里有口径偏好：点明按它算、不要再问（门槛 A03；只靠系统提示词里的记忆一行时，模型查到两个口径会自己出提问卡）
+    const remembered = docIntent(userText) ? [] : memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
+    for (const r of remembered)
+      // i18n-ignore：给模型看的提示
+      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；回答第一句写明「按${r.label}（你之前说过默认用它）」。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
       if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);

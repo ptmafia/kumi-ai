@@ -379,6 +379,22 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
   return { note: resolvedNote(f, r, metricName, i.lang, remembered) };
 }
 
+/**
+ * 这句话提到、按个人记忆里的偏好就能定口径的族（门槛 A03）：隐藏提示点明「按记忆里的口径算、不要再问」。
+ * 只靠系统提示词里的记忆一行时，模型查到「有两个口径」会自己出提问卡。
+ */
+export function memoryResolvedFamilies(rt: OntologyRuntime, text: string, inputs: Omit<BasisInputs, "lang">, ontologyIds?: Set<string>): { family: BasisFamily; label: string; memory: string }[] {
+  const hay = norm(text);
+  if (!hay) return [];
+  return basisFamilies(rt).flatMap((f) => {
+    if (ontologyIds && !ontologyIds.has(f.ontologyId)) return [];
+    const terms = familyTerms(rt, f);
+    if (!terms.some((t) => hay.includes(t)) && !perCapitaHit(terms, hay)) return [];
+    const r = resolveBasis(rt, f, { text, ...inputs });
+    return r?.kind === "memory" ? [{ family: f, label: f.variants.find((v) => v.name === r.metric)?.label ?? r.metric, memory: r.memory }] : [];
+  });
+}
+
 /** 这句话提到、但没指明口径的族（用户的话里出现了族的叫法） */
 export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Omit<BasisInputs, "lang">, ontologyIds?: Set<string>): BasisFamily[] {
   const hay = norm(text);

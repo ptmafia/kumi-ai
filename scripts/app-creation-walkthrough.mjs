@@ -450,11 +450,12 @@ try {
   const boot = await api(owner, "GET", "/bootstrap");
   if (boot.body.resources.some((r) => r.kind === "agent" && /构建助手/.test(r.name))) errors.push("[构建助手] 不应再自动建出「应用构建助手」");
 
-  // ---- 从资产发布：HTML 页面 → 应用（「从模板或资产创建」）
+  // ---- 从资产发布：HTML 页面 → 应用（「⋯ → 从模板或资产创建…」，一致性审查附录 A-12 收进菜单）
   await api(owner, "POST", "/resources", { kind: "artifact", name: "销售看板", data: { format: "html", content: "<!doctype html><h1>销售看板 v1</h1>", description: "", agentId: "", sessionId: "" } });
   await step(owner, "从资产发布", async () => {
     await owner.goto(base + "/#/apps/mine");
-    await owner.getByRole("button", { name: "从模板或资产创建" }).click();
+    await owner.locator("[data-apps-more]").click();
+    await owner.getByRole("menuitem", { name: "从模板或资产创建…" }).click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByRole("radio", { name: "从资产发布" }).click();
     await dlg.getByRole("radiogroup", { name: "选择资产" }).getByRole("radio", { name: /销售看板/ }).click();
@@ -551,14 +552,15 @@ try {
     await api(ja, "PATCH", "/auth/locale", { locale: "ja" });
     await ja.reload();
     await ja.getByRole("heading", { name: "作成中" }).waitFor({ timeout: 15000 });
-    await ja.getByRole("button", { name: "テンプレートやアセットから作成" }).click({ timeout: 15000 });
+    await ja.locator("[data-apps-more]").click({ timeout: 15000 });
+    await ja.getByRole("menuitem", { name: "テンプレートやアセットから作成…" }).click();
     const dlg = ja.getByRole("dialog");
     await dlg.getByRole("radio", { name: "既存のアプリを修正" }).waitFor({ timeout: 10000 });
     await dlg.getByRole("radio", { name: "テンプレートから" }).waitFor();
   });
   await step(ja, "日文-新建应用-做应用标签", async () => {
     await ja.keyboard.press("Escape");
-    await ja.getByRole("button", { name: "新しいアプリ" }).first().click();
+    await ja.getByRole("button", { name: "アプリを作成" }).first().click();
     const chip = appChip(ja);
     await chip.waitFor({ timeout: 10000 });
     const label = (await chip.innerText()).trim();
@@ -586,7 +588,7 @@ try {
     await viewer.waitForTimeout(1500);
     await viewer.goto(base + "/#/apps/mine");
     await viewer.getByRole("heading", { name: "探索应用" }).waitFor({ timeout: 10000 });
-    for (const name of ["新建应用", "从模板或资产创建"]) if (await viewer.getByRole("button", { name }).count()) throw new Error(`查看者不应看到「${name}」`);
+    for (const name of ["新建应用", "更多新建方式"]) if (await viewer.getByRole("button", { name }).count()) throw new Error(`查看者不应看到「${name}」`);
   });
 } catch (e) {
   errors.push("走查中断：" + e.message);

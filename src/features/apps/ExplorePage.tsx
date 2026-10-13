@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useConfirm } from "@/components/useConfirm";
-import { Compass, Hammer, LayoutTemplate, Loader2, Plus, X } from "lucide-react";
+import { Compass, Hammer, LayoutTemplate, MoreHorizontal, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del } from "@/api";
 import type { AppCreateReadiness } from "../../../shared/types";
@@ -36,7 +37,9 @@ type Creating = { mode?: CreateMode; appId?: string; description?: string } | nu
 
 /**
  * 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的（制作中 + 我做的）/ 已安装。
- * 右上角「新建应用」打开 Kumi 的应用搭建（设计 §4.6）：先查创建前置条件，不满足时照旧说明缺什么；「从模板或资产创建」打开创建对话框。
+ * 右上角「新建应用」打开 Kumi 的应用搭建（设计 §4.6）：先查创建前置条件，不满足时照旧说明缺什么。
+ * 一致性审查附录 A-12：只留「新建应用」一个主入口；模板是「我的」空状态里的示例（点了预填一句）；
+ * 把资产库里现成的页面发布成应用这类少用的做法收进旁边的「⋯ → 从模板或资产创建…」，不再和主按钮并列。
  */
 export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () => Promise<void>; role: Workspace["role"] }) {
   const [list, setList] = useState<AppSummary[] | null>(null);
@@ -107,18 +110,27 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
         description={t("应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。")}
         actions={
           editable ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="ghost" onClick={() => setCreating({})} data-apps-from-template>
-                <LayoutTemplate />
-                {t("从模板或资产创建")}
-              </Button>
-              {/* 「我的」还空着时空状态里已经有「新建应用」主按钮：页头不再放第二个黑色主按钮 */}
+            <div className="flex items-center gap-1">
+              {/* 「我的」还空着时空状态里已经有「新建应用」主按钮：页头不再放第二个 */}
               {!emptyMine && (
                 <Button onClick={() => void newApp()} data-apps-new>
                   <Plus />
                   {t("entry::新建应用")}
                 </Button>
               )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("更多新建方式")} data-apps-more>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setCreating({})} data-apps-from-template>
+                    <LayoutTemplate />
+                    {t("从模板或资产创建…")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ) : undefined
         }

@@ -51,7 +51,7 @@ const dict: Record<string, string> = {
   "帮我新建一个应用": "Help me create a new app",
   "不知道怎么定？点「让 Kumi 搭建」，告诉 Kumi 你要分析什么，它会一步步问你，再从你的表格或平台数据里长出对象和指标。": "Not sure what to fill in? Click “Let Kumi build it” and tell Kumi what you want to analyze — it will walk you through it, then build object types and metrics from your spreadsheets or platform data.",
   "场景本体引用公共本体的类型，再加上自己的对象、口径和动作。点「让 Kumi 完善」，告诉 Kumi 你要分析什么，它会一步步问你；也可以用营销起步模板，或者导入一份定义。": "A scenario ontology references the shared ontology's types and adds its own objects, definitions and actions. Click “Ask Kumi to refine” and tell Kumi what you want to analyze — it will walk you through it. You can also use the marketing starter template or import a definition.",
-  "从模板或资产创建": "Create from template or asset",
+  "从模板或资产创建…": "Create from template or asset…",
   "从模板或资产创建应用": "Create an app from a template or asset",
   "从团队模板开始、把做好的页面发布成应用，或接着改已有应用；Kumi 在会话里开发、构建并发布。": "Start from a team template, publish a finished page as an app, or keep changing an existing app. Kumi develops, builds and publishes it in a conversation.",
   "搭建": "Build",

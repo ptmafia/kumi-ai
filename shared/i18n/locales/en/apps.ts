@@ -296,5 +296,6 @@ const dict: Record<string, string> = {
   "预览令牌无效": "Invalid preview token",
   "预览令牌已过期": "The preview token has expired",
   "{dir} 及其上两级目录里没有 kumi-app.json": "No kumi-app.json in {dir} or the two folders above it",
+  "更多新建方式": "More ways to create",
 };
 export default dict;

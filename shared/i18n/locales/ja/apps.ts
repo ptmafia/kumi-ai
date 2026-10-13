@@ -296,5 +296,6 @@ const dict: Record<string, string> = {
   "预览令牌无效": "プレビューのトークンが無効です",
   "预览令牌已过期": "プレビューのトークンの有効期限が切れました",
   "{dir} 及其上两级目录里没有 kumi-app.json": "{dir} とその 2 つ上までのフォルダに kumi-app.json がありません",
+  "更多新建方式": "その他の作成方法",
 };
 export default dict;

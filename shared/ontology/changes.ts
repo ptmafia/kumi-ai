@@ -382,7 +382,14 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
       return { title: (typeof v.text === "string" && v.text.slice(0, 80)) || c.name };
     case "action":
       return { title: own || find((d) => d.actions) || c.name };
-    case "groupingRule":
+    case "groupingRule": {
+      // 写了标题用标题；没写时用「目标类型「编号」」（营销活动「2611」），不露出规则标识（走查：确认卡写「分组规则 · double11_campaigns」）
+      if (own) return { title: own };
+      const found = find((d) => d.groupingRules);
+      if (found) return { title: found };
+      const target = isObj(v.target) ? (v.target as { type?: unknown; key?: unknown }) : null;
+      return { title: target && typeof target.key === "string" ? `${typeTitle(typeof target.type === "string" ? target.type : undefined)}「${target.key}」` : c.name };
+    }
     case "identityRule":
       return { title: c.name };
     case "synonym":

@@ -456,7 +456,8 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         "把变更集写进本体草稿（要用户确认，确认卡是「本体变更清单」：按组列增 / 改 / 删、前后对比、依据与预览数字，标必须评审 / 会自动应用 / 需要所有者同意；用户可以逐条取消、改名称和说明）。" +
         "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
         "每个类型、属性、关系、指标、验证规则都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
-        "target 是场景时，改公共本体的条目会自动拆成公共本体变更。不发布：发布由用户做。" +
+        "分组规则（kind: groupingRule）的 value 要写 title：营销人员看得懂的名字（例如「双 11 的广告活动」），确认卡和待处理显示它。" +
+        "target 是场景时，改公共本体的条目会自动拆成公共本体变更。这个工具不发布：检查都过了以后用 publish_ontology 请用户确认发布。" +
         SEGMENT_HINT +
         OWNER_HINT,
       parameters: changeSetParams,

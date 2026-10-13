@@ -191,7 +191,7 @@ export async function checkDrift(ctx: Context, o: { locale?: Locale; usage?: Pro
         items.push({ id: itemId("grouped", String(Date.now())), kind: "grouped", status: "applied", class: "auto", text: note(GROUPING_TEXT.grouped, { n: g.linked.length, member, target, summary }) });
       }
       for (const c of g.conflicts.slice(0, 20)) items.push({ id: itemId("grouping_conflict", c.member), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.conflict, { member, name: c.member, targets: c.targets.join("、") }), next: { kind: "grouping" } });
-      for (const m of g.missingTargets) items.push({ id: itemId("grouping_target", m.rule), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.missingTarget, { rule: m.rule, key: m.key }), next: { kind: "grouping" } });
+      for (const m of g.missingTargets) items.push({ id: itemId("grouping_target", m.rule), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.missingTarget, { rule: pub.groupingRules.find((r) => r.name === m.rule)?.title || m.rule, key: m.key }), next: { kind: "grouping" } });
       if (g.unmatched.length) items.push({ id: itemId("ungrouped"), kind: "ungrouped", status: "info", text: note(GROUPING_TEXT.ungrouped, { n: g.unmatched.length, member, target, names: g.unmatched.slice(0, 5).join("、") + (g.unmatched.length > 5 ? "…" : "") }), next: { kind: "grouping" } });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

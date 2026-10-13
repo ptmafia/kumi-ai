@@ -138,7 +138,7 @@ export async function applyGroupingRules(ctx: Context): Promise<GroupingRun> {
   return out;
 }
 
-export type RuleInput = { link?: string; target: { type?: string; key: string }; match: GroupingRuleDef["match"]; name?: string };
+export type RuleInput = { link?: string; target: { type?: string; key: string }; match: GroupingRuleDef["match"]; name?: string; title?: string };
 
 export type GroupingPreview = {
   rule: GroupingRuleDef;
@@ -162,7 +162,7 @@ function resolveRule(def: OntologyDef, input: RuleInput): { rule: GroupingRuleDe
   const linkDef = def.links.find((x) => x.name === linkName);
   const targetType = input.target.type ?? (linkDef ? [linkDef.from, linkDef.to].find((n) => def.types.find((t) => t.name === n)?.origin === "native") : undefined);
   const name = input.name ?? ruleNameFor(input.target.key, (def.groupingRules ?? []).map((r) => r.name));
-  const candidate = { name, link: linkName ?? "", target: { type: targetType ?? "", key: input.target.key }, match: input.match };
+  const candidate = { name, ...(input.title?.trim() ? { title: input.title.trim() } : {}), link: linkName ?? "", target: { type: targetType ?? "", key: input.target.key }, match: input.match };
   const parsed = groupingRuleSchema.safeParse(candidate);
   if (!parsed.success) fail(400, "分组规则的格式不对", undefined, { code: "invalid_rule" });
   const rule = parsed.data as GroupingRuleDef;
@@ -200,9 +200,12 @@ export async function previewGroupingRule(ctx: Context, input: RuleInput): Promi
 /** 确认：关联勾选的命中项（不给 oids = 全部命中项），规则写进公共本体草稿 */
 export async function confirmGroupingRule(ctx: Context, input: RuleInput, oids?: string[]): Promise<{ rule: GroupingRuleDef; linked: number; failed: { title: string; reason: string }[]; ruleSaved: boolean }> {
   const l = await loadCore(ctx);
-  const { rule, ends } = resolveRule(l.def, input);
-  const others = (l.def.groupingRules ?? []).filter((r) => r.name !== rule.name && r.link === rule.link && r.target.type === rule.target.type);
-  const p = await plan(ctx, l, ends, [rule, ...others]);
+  const resolved = resolveRule(l.def, input);
+  const { ends } = resolved;
+  const others = (l.def.groupingRules ?? []).filter((r) => r.name !== resolved.rule.name && r.link === resolved.rule.link && r.target.type === resolved.rule.target.type);
+  const p = await plan(ctx, l, ends, [resolved.rule, ...others]);
+  // 没写标题：用目标的名字（「双 11」），列表和待处理里不露出规则标识
+  const rule: GroupingRuleDef = resolved.rule.title ? resolved.rule : { ...resolved.rule, title: p.targets.get(resolved.rule.target.key)?.title ?? resolved.rule.target.key };
   const pick = oids ? new Set(oids) : null;
   const items = p.plan.link.filter((x) => x.rule === rule.name && (!pick || pick.has(x.member.oid)));
   const r = await linkAll(ctx, ends, items);

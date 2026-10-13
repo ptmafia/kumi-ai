@@ -135,6 +135,7 @@ export const constraintSchema = z.object({ name: nonEmpty, title: str.optional()
 export const guidanceSchema = z.object({ name: nonEmpty, text: nonEmpty, on: str.optional(), metric: str.optional(), triggers: triggersSchema.optional(), legacy: z.boolean().optional() });
 export const groupingRuleSchema = z.object({
   name: nonEmpty,
+  title: z.string().trim().max(120).optional(),
   link: nonEmpty,
   target: z.object({ type: nonEmpty, key: nonEmpty }),
   match: groupingMatchSchema,

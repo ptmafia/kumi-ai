@@ -478,6 +478,8 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
 export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind } = {}) {
   const id = await resolveOntologyId(ctx, ref);
   const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  // 这次发布改了分组规则：马上按已发布的规则把已有的成员（广告活动）归进营销活动，不等下一次检查变化（走查：会话里提的规则不归类已有数据）
+  if (r.check.plan.changes.some((c) => c.kind === "groupingRule") && ontologyData(r.asset).layer === "core") await applyPublishedGrouping(ctx);
   // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布
   try {
     const { finishOntologyBuilds } = await import("./build/finish-builds.ts");
@@ -486,6 +488,16 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
     console.warn("[ontology] 发布后退出搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
   }
   return r;
+}
+
+/** 按公共本体已发布的分组规则归类（drift.ts 检查变化时也跑同一个）；归不了（来源没连上、没有编辑权限）只记日志，不影响发布、导入 */
+export async function applyPublishedGrouping(ctx: Context): Promise<void> {
+  try {
+    const { applyGroupingRules } = await import("./grouping.ts");
+    await applyGroupingRules(ctx);
+  } catch (e) {
+    console.warn("[ontology] 按分组规则归类失败：" + (e instanceof Error ? e.message : String(e)));
+  }
 }
 
 /** 回滚：把版本 v 复制成草稿再发布（版本号继续递增，不倒退）；当前未发布的草稿被替换 */

@@ -102,11 +102,12 @@ function providerName(dbFile, id) {
 /** 一行的判定（最差一次说了算；比例行按全部次数） */
 export function judgeRealRow(row, attempts, all) {
   const ran = attempts.filter((a) => !a.skipped);
-  const skipped = attempts.filter((a) => a.skipped);
+  const skipped = attempts.filter((a) => a.skipped && !a.redSkip);
   const fmtFail = (list) => list.slice(0, 4).map((a) => `${a.caseId}#${a.repeat}：${a.reason}`).join("；");
   const sessions = (list) => list.slice(0, 4).map((a) => `${a.caseId}#${a.repeat} 会话 ${a.sessionId ?? "—"}${a.runIds?.length ? ` 运行 ${a.runIds.join(",")}` : ""}`).join("；");
   if (row.ratio?.kind === "langGap") {
     const d = all.filter((a) => ["D06", "D07", "D08"].includes(a.gateId) && !a.skipped);
+    const dSkipped = all.filter((a) => ["D06", "D07", "D08"].includes(a.gateId) && a.skipped && !a.redSkip).length;
     if (!d.length) return { pass: null, actual: "没有 D06–D08 的结果" };
     const acc = (l) => {
       const x = d.filter((a) => a.locale === l);
@@ -115,7 +116,7 @@ export function judgeRealRow(row, attempts, all) {
     const [zh, en, ja] = ["zh", "en", "ja"].map(acc);
     const gap = Math.max(Math.abs((en ?? zh) - zh), Math.abs((ja ?? zh) - zh));
     const p = (v) => (v == null ? "—" : `${(v * 100).toFixed(1)}%`);
-    return { pass: gap <= row.ratio.max, actual: `搭建意图准确率 zh ${p(zh)} / en ${p(en)} / ja ${p(ja)}，最大相差 ${(gap * 100).toFixed(1)} 个百分点（门槛 ≤ ${row.ratio.max * 100}）` };
+    return { pass: gap <= row.ratio.max && !dSkipped, actual: `${dSkipped ? `（${dSkipped} 次因预算未跑）` : ""}搭建意图准确率 zh ${p(zh)} / en ${p(en)} / ja ${p(ja)}，最大相差 ${(gap * 100).toFixed(1)} 个百分点（门槛 ≤ ${row.ratio.max * 100}）` };
   }
   if (!ran.length) return { pass: null, actual: attempts.length ? `未跑：${skipped[0].skipped}` : "没有题（gate-*.json 里没有这一行的题）" };
   const failed = ran.filter((a) => !a.pass);
@@ -134,6 +135,7 @@ export function judgeRealRow(row, attempts, all) {
     return { pass: rate >= row.ratio.min && wr <= row.ratio.wrongMax && !skipped.length, actual: `选对或先问 ${pct(rate)}，选错 ${pct(wr)}（${ran.length} 次）${tail}${failed.length ? `；例子：${fmtFail(failed)}` : ""}`, evidence: sessions(failed) };
   }
   const cases = new Set(ran.map((a) => a.caseId)).size;
+  if (!failed.length && skipped.length) return { pass: null, actual: `已跑的 ${ran.length} 次都通过（${cases} 道题），但还有 ${skipped.length} 次因预算未跑，不能判绿` };
   return {
     pass: !failed.length && !skipped.length,
     actual: failed.length ? `${ran.length - failed.length}/${ran.length} 次通过（${cases} 道题）：${fmtFail(failed)}` : `${ran.length}/${ran.length} 次通过（${cases} 道题）${tail}`,
@@ -204,14 +206,16 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     const dbFile = join(DATA, "kumi.sqlite");
     const stopLine = Math.floor(A.maxInput * 0.9);
     let lastLog = 0;
+    let passed = 0;
     const { results, stopped } = await runAll(cases, {
-      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * A.repeats, repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
+      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * A.repeats, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });
+        if (r.pass) passed++;
         if (Date.now() - lastLog > 20_000 || n === total) {
           const u = usageSince(dbFile, since);
-          log(`  ${n}/${total} · 通过 ${results.filter((x) => x.pass).length} · 输入 ${u.input}（缓存读 ${u.cacheRead}）输出 ${u.output}`);
+          log(`  ${n}/${total} · 通过 ${passed} · 输入 ${u.input}（缓存读 ${u.cacheRead}）输出 ${u.output}`);
           lastLog = Date.now();
         }
       },

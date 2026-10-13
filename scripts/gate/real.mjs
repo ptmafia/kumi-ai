@@ -310,11 +310,23 @@ export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrite
 export async function runAll(cases, ctx) {
   const results = [];
   let stopped = null;
-  const par = [];
-  const ser = [];
-  for (let r = 1; r <= ctx.repeats; r++) for (const k of cases) (isSerial(k) ? ser : par).push({ kase: k, repeat: r });
-  await runJobs(par, ctx.concurrency, false);
-  await runJobs(ser, 1, true);
+  // 预算有限时的顺序（最差一次说了算）：先把每道题各跑 1 次；第 2、3 次只给还没红的行（已经红的行再跑也变不绿，记「行已红，不再重复」）；
+  // 比例行（ctx.ratioIds：D06–D08、J04，按全部次数求比例）的第 2、3 次排在最后。到停止线后剩下的记「未跑：预算」。
+  const ratio = new Set(ctx.ratioIds ?? []);
+  const redRows = () => new Set(results.filter((x) => !x.skipped && !x.pass).map((x) => x.gateId));
+  const phase = async (list, r) => {
+    const red = r > 1 ? redRows() : new Set();
+    const go = [];
+    for (const k of list) {
+      if (red.has(k.gateId) && !ratio.has(k.gateId)) results.push({ caseId: k.id, gateId: k.gateId, repeat: r, skipped: "行已红，不再重复", redSkip: true });
+      else go.push({ kase: k, repeat: r });
+    }
+    await runJobs(go.filter((j) => !isSerial(j.kase)), ctx.concurrency, false);
+    await runJobs(go.filter((j) => isSerial(j.kase)), 1, true);
+  };
+  await phase(cases, 1);
+  for (let r = 2; r <= ctx.repeats; r++) await phase(cases.filter((k) => !ratio.has(k.gateId)), r);
+  for (let r = 2; r <= ctx.repeats; r++) await phase(cases.filter((k) => ratio.has(k.gateId)), r);
   return { results, stopped };
 
   async function runJobs(jobs, n, restore) {

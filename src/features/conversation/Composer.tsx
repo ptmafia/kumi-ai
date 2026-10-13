@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, BookOpen, Bot, Brain, Check, ChevronDown, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, Compass, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, Square, X, type LucideIcon } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -107,8 +107,17 @@ type Props = {
    * 「+」菜单里的「让 Kumi 搭」（Kumi 的搭建模式，2026-10-13 二）：选中后输入框上方是可移除的标签，发送时显式进入这种搭建；
    * 不选时 Kumi 按意图进入。没权限的项由调用方不放进 options（不置灰）。
    */
-  build?: { options: { id: string; label: string }[]; value: string | null; onChange: (id: string | null) => void };
+  build?: {
+    options: { id: string; label: string }[];
+    value: string | null;
+    onChange: (id: string | null) => void;
+    /** 标签上显示的（入口按钮带来的对象名，例如「接数据 · Shopify」「搭本体 · 场景本体」）与悬停说明；不给就用选项名 */
+    chip?: { label: string; title?: string };
+  };
 };
+/** 「让 Kumi 搭」每种搭建的图标：与侧栏、首页「试试」、连接与能力里同一个对象的图标一致（本体 / 接入数据 / 应用 / 技能 / MCP） */
+const BUILD_ICON: Record<string, LucideIcon> = { ontology: Network, integration: ArrowLeftRight, app: Compass, skill: BookPlus, mcp: Plug };
+const buildIcon = (id: string): LucideIcon => BUILD_ICON[id] ?? Hammer;
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
   id: string;
@@ -333,8 +342,17 @@ export function Composer(p: Props) {
   const hasTemplates = commands.some((c) => c.kind === "template");
   const buildOptions = p.build?.options ?? [];
   const buildChosen = p.build?.value ? (buildOptions.find((o) => o.id === p.build!.value) ?? null) : null;
+  // 「+」的名字写全里面有什么：有「让 Kumi 搭」时也写上（读屏与悬停）
+  const plusLabel = buildOptions.length ? t("添加附件、引用资产、使用技能，或让 Kumi 搭") : t("添加附件、引用资产、使用技能或模板");
   const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0;
   const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen;
+  const BuildChipIcon = buildChosen ? buildIcon(buildChosen.id) : Hammer;
+  const buildChipLabel = buildChosen ? (p.build?.chip?.label ?? buildChosen.label) : "";
+  /** 取消「让 Kumi 搭」：标签的 × 卸载了，焦点回到输入框（不落到 <body>） */
+  const clearBuild = () => {
+    p.build?.onChange(null);
+    focusText();
+  };
   const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
   // 会话页刚打开时技能与模板还没到（commands 为空，canCommand 是 false）：这时打的「/week」不会弹出选择，等列表到了也不会再弹
   // （composer 走查 en「会话 模板表单」一步的根因）。列表到了以后，如果光标前正好是「/查询词」，补开一次
@@ -449,11 +467,16 @@ export function Composer(p: Props) {
       {chips && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5" data-composer-chips>
           {buildChosen && (
-            <span data-composer-chip="build" data-build-capability={buildChosen.id} title={t("这条消息发出后，Kumi 进入「{name}」一步步带你做", { name: buildChosen.label })} className={cn(CHIP, "border-border-strong bg-surface-2 text-ink")}>
-              <Hammer className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-              <span className="min-w-0 truncate">{buildChosen.label}</span>
+            <span
+              data-composer-chip="build"
+              data-build-capability={buildChosen.id}
+              title={p.build?.chip?.title ?? t("这条消息发出后，Kumi 进入「{name}」一步步带你做", { name: buildChosen.label })}
+              className={cn(CHIP, "border-border-strong bg-surface-2 text-ink")}
+            >
+              <BuildChipIcon className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+              <span className="min-w-0 truncate">{buildChipLabel}</span>
               {!readonly && (
-                <button type="button" aria-label={t("取消「{name}」", { name: buildChosen.label })} title={t("移除")} className={CHIP_X} onClick={() => p.build!.onChange(null)}>
+                <button type="button" aria-label={t("取消「{name}」", { name: buildChosen.label })} title={t("移除")} className={CHIP_X} onClick={clearBuild}>
                   <X className="size-3" />
                 </button>
               )}
@@ -571,7 +594,7 @@ export function Composer(p: Props) {
         {plusMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly}>
+              <Button variant="ghost" size="icon-sm" aria-label={plusLabel} title={plusLabel} disabled={readonly}>
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
@@ -624,13 +647,18 @@ export function Composer(p: Props) {
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("让 Kumi 搭")}</DropdownMenuLabel>
-                  {buildOptions.map((o) => (
-                    <DropdownMenuItem key={o.id} data-build-option={o.id} onSelect={() => p.build!.onChange(o.id)}>
-                      <Hammer />
-                      <span className="flex-1">{o.label}</span>
-                      {p.build!.value === o.id && <Check className="size-3.5 text-ink-3" aria-hidden />}
-                    </DropdownMenuItem>
-                  ))}
+                  {buildOptions.map((o) => {
+                    const on = p.build!.value === o.id;
+                    const Icon = buildIcon(o.id);
+                    // 已选的再点一次 = 取消（与标签的 × 一样）；读屏按勾选项读出「已选」
+                    return (
+                      <DropdownMenuItem key={o.id} data-build-option={o.id} role="menuitemcheckbox" aria-checked={on} onSelect={() => p.build!.onChange(on ? null : o.id)}>
+                        <Icon />
+                        <span className="flex-1">{o.label}</span>
+                        {on && <Check className="size-3.5 text-ink-3" aria-hidden />}
+                      </DropdownMenuItem>
+                    );
+                  })}
                 </>
               )}
             </DropdownMenuContent>

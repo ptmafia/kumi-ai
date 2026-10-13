@@ -189,6 +189,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}
             {canEdit && <MemoryNotice sessionId={sessionId} />}
+            {c.buildGateDialog}
             <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>

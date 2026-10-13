@@ -35,3 +35,34 @@ test("占位：选了搭建时写这种搭建该怎么开口；在已有的上�
   assert.equal(buildIntentHint({ kind: "ontology" }), "告诉 Kumi 你要分析什么，它会一步步问你");
   assert.equal(buildIntentHint({ kind: "integration", target: { id: "i1", name: "Shopify" } }), "告诉 Kumi 你要改什么，它会一步步问你");
 });
+
+// ---- 设计走查（批 2）：标签带入口的对象、取消时撤回没改过的预填、菜单勾选态、每种搭建自己的图标
+import { buildChip, draftAfterCancel, kumiLanding, parseBuildIntent } from "../src/features/home/kumiBuild.ts";
+
+test("buildChip：名字与「+」里同名，入口带来的对象跟在后面；悬停写清这次做什么", () => {
+  assert.deepEqual(buildChip({ kind: "ontology" }), { label: "搭本体", title: "新建本体 · 告诉 Kumi 你要分析什么，它会一步步问你" });
+  assert.equal(buildChip({ kind: "ontology", target: { layer: "scenario" } }).label, "搭本体 · 场景本体");
+  const c = buildChip({ kind: "integration", target: { id: "i1", name: "Shopify" } });
+  assert.equal(c.label, "接数据 · Shopify");
+  assert.equal(c.title, "完善集成「Shopify」 · 告诉 Kumi 你要改什么，它会一步步问你");
+});
+
+test("draftAfterCancel：入口放进来的预填没改过就一起清掉，改过就留下；意图里记着预填并能读回", () => {
+  const l = kumiLanding("w1", "", { kind: "ontology" }, 1000);
+  assert.equal(l.intent?.prefill, "帮我新建一个本体");
+  const back = parseBuildIntent(JSON.stringify(l.intent), 2000);
+  assert.equal(back?.prefill, "帮我新建一个本体");
+  assert.equal(draftAfterCancel("帮我新建一个本体 ", back), "");
+  assert.equal(draftAfterCancel("帮我新建一个本体，分析投放", back), "帮我新建一个本体，分析投放");
+  assert.equal(draftAfterCancel("随便问问", null), "随便问问");
+});
+
+test("Composer：标签显示调用方给的名字与说明；× 的名字仍按选项名", () => {
+  const options = buildOptionsFor("owner");
+  const html = render({ build: { options, value: "integration", onChange: noop, chip: { label: "接数据 · Shopify", title: "完善集成「Shopify」" } } });
+  assert.match(html, /title="完善集成「Shopify」"/);
+  assert.match(html, /接数据 · Shopify/);
+  assert.match(html, /aria-label="取消「接数据」"/);
+  // 「+」的名字写上「让 Kumi 搭」
+  assert.match(html, /aria-label="添加附件、引用资产、使用技能，或让 Kumi 搭"/);
+});

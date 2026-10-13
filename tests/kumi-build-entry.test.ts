@@ -10,7 +10,7 @@ test("kumiLanding：回首页（不点名 Agent），预填放进首页草稿；
   const l = kumiLanding("ws_1", "  帮我新建一个本体 ", { kind: "ontology" }, NOW);
   assert.deepEqual(l.route, { name: "home" });
   assert.deepEqual(l.draft, { key: "kumi-draft:ws_1:home", text: "帮我新建一个本体" });
-  assert.deepEqual(l.intent, { kind: "ontology", at: NOW });
+  assert.deepEqual(l.intent, { kind: "ontology", at: NOW, prefill: "帮我新建一个本体" });
   assert.equal(buildIntentKey("ws_1"), "kumi-build-intent:ws_1");
 });
 
@@ -18,7 +18,7 @@ test("kumiLanding：没给预填时用这种搭建的默认预填；场景本体
   assert.equal(kumiLanding("w", "", { kind: "ontology" }, NOW).draft?.text, "帮我新建一个本体");
   const s = kumiLanding("w", "", { kind: "ontology", target: { layer: "scenario" } }, NOW);
   assert.equal(s.draft?.text, "帮我新建一个场景本体，用来分析");
-  assert.deepEqual(s.intent, { kind: "ontology", target: { layer: "scenario" }, at: NOW });
+  assert.deepEqual(s.intent, { kind: "ontology", target: { layer: "scenario" }, at: NOW, prefill: "帮我新建一个场景本体，用来分析" });
   assert.equal(kumiLanding("w", "", { kind: "app" }, NOW).draft?.text, "帮我新建一个应用");
   assert.equal(kumiLanding("w", "", { kind: "integration" }, NOW).draft?.text, "帮我接入数据：");
   assert.deepEqual(buildPrefill("integration"), "帮我接入数据：");
@@ -66,5 +66,5 @@ test("接入 MCP / 创建技能：有自己的预填与说明行", () => {
   assert.equal(buildIntentNote({ kind: "mcp", at: NOW }), "接入 MCP · 告诉 Kumi 你要接哪个 MCP 服务，它会一步步问你");
   const l = kumiLanding("w", "", { kind: "skill" }, NOW);
   assert.deepEqual(l.draft, { key: "kumi-draft:w:home", text: "帮我把这套做法写成技能：" });
-  assert.deepEqual(l.intent, { kind: "skill", at: NOW });
+  assert.deepEqual(l.intent, { kind: "skill", at: NOW, prefill: "帮我把这套做法写成技能：" });
 });

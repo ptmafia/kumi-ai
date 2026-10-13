@@ -107,5 +107,8 @@ const dict: Record<string, string> = {
   "搭本体": "Build an ontology",
   "接数据": "Connect data",
   "存成技能": "Save as a skill",
+  "build-chip::场景本体": "Scenario ontology",
+  "添加附件、引用资产、使用技能，或让 Kumi 搭": "Add attachments, reference assets, use skills, or have Kumi build",
+  "正在新建会话…": "Starting the conversation…",
 };
 export default dict;

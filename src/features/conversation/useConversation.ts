@@ -10,7 +10,8 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
-import { buildOptionsFor } from "@/features/home/kumiBuild";
+import { buildChip, buildIntentHint, buildOptionsFor } from "@/features/home/kumiBuild";
+import { useBuildGate } from "@/features/home/useBuildGate";
 import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session, SessionBuild, SessionBuildKind } from "../../../shared/types";
@@ -220,6 +221,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, []);
   /** 「+ → 让 Kumi 搭」选中的搭建（发送时先进入它；发出去就清掉） */
   const [buildChoice, setBuildChoice] = useState<SessionBuildKind | null>(null);
+  /** 选「做应用」先查前置条件（与应用页「新建应用」同一个说明对话框） */
+  const buildGate = useBuildGate();
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
   const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
@@ -767,9 +770,13 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
     placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
         ? t("给 {name} 发消息", { name: responderAgent.name })
+        : buildChoice
+          ? buildIntentHint({ kind: buildChoice })
         : agent && mentionable.length
           ? t("给 {name} 发消息，@ 提及其他 Agent 或引用资产，/ 使用技能或模板", { name: agent.name })
-          : COMPOSER_PLACEHOLDER,
+          : agent
+            ? t("给 {name} 发消息，@ 引用资产，/ 使用技能或模板", { name: agent.name })
+            : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     enableCommand,
@@ -795,9 +802,15 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         }
       : undefined,
     // 「+」菜单的「让 Kumi 搭」：Kumi 自己回答的会话、能编辑的人（没权限的项不放）；@ 了别的 Agent 时不给
+    // 已经在某种搭建里时不再列它（选了也不会变）；选别的就换成那种搭建
     build:
       kumiSession && !responderAgent && canEdit
-        ? { options: buildOptionsFor(data.workspace.role), value: buildChoice, onChange: (id: string | null) => setBuildChoice(id as SessionBuildKind | null) }
+        ? {
+            options: buildOptionsFor(data.workspace.role).filter((o) => !(detail?.session.build?.active && detail.session.build.kind === o.id)),
+            value: buildChoice,
+            onChange: (id: string | null) => (id ? buildGate.gate(id as SessionBuildKind, () => setBuildChoice(id as SessionBuildKind)) : setBuildChoice(null)),
+            ...(buildChoice ? { chip: buildChip({ kind: buildChoice }) } : {}),
+          }
         : undefined,
     agentGroup: mentionable.length
       ? {
@@ -860,7 +873,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
             setBuildChoice(null);
             go();
           })
-          .catch((e) => toast.error((e as Error).message))
+          .catch((e) => toast.error(t("没能进入搭建：{message}", { message: (e as Error).message })))
           .finally(() => setSending(false));
         return;
       }
@@ -906,6 +919,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     finishedAnnouncement,
     /** 展开给 <Composer>（value / onChange / mode / placeholder / readonlyText / onSend / onSteer / onStop） */
     composer,
+    /** 「+ → 做应用」前置条件没满足时的说明对话框（页面渲染它） */
+    buildGateDialog: buildGate.dialog,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
     /** 刚才的发送因积分用完被拒绝（计费 B3：输入框上方的提示条） */

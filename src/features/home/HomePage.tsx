@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Hammer, X } from "lucide-react";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import type { HomeSuggestions } from "../../../shared/home-suggestions.ts";
@@ -25,7 +24,8 @@ import { draftKey, loadDraft, usePersistentDraft } from "@/features/conversation
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
-import { buildIntentHint, buildIntentKey, buildOptionsFor, KUMI_LANDING_EVENT, sessionBuildBody, type BuildIntent } from "./kumiBuild";
+import { buildChip, buildIntentHint, buildIntentKey, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, type BuildIntent } from "./kumiBuild";
+import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
 import { clearBuildIntent, openKumiBuild, readBuildIntent } from "./openKumi";
 import { OnboardingCard, Suggestions } from "./Suggestions";
@@ -162,13 +162,23 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     clearBuildIntent(ws);
     setIntent(null);
   };
-  /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build */
-  const chooseBuild = (kind: SessionBuildKind) => {
-    const next: BuildIntent = { kind, ...(intent?.kind === kind && intent.target ? { target: intent.target } : {}), at: Date.now() };
-    writeStorage(buildIntentKey(ws), JSON.stringify(next));
-    setIntent(next);
-    focusEnd();
+  /** 点标签的 ×（或「+」里再点一次已选的）：连同入口放进来、还没改过的那句预填一起撤回 */
+  const removeIntent = () => {
+    setDraft(draftAfterCancel(draft, intent));
+    cancelIntent();
   };
+  const buildGate = useBuildGate();
+  /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build；做应用先查前置条件 */
+  const chooseBuild = (kind: SessionBuildKind) =>
+    buildGate.gate(kind, () => {
+      const next: BuildIntent = { kind, ...(intent?.kind === kind && intent.target ? { target: intent.target } : {}), at: Date.now() };
+      writeStorage(buildIntentKey(ws), JSON.stringify(next));
+      setIntent(next);
+      focusEnd();
+    });
+  const buildOptions = buildOptionsFor(data.workspace.role);
+  // 发送时真正带上的搭建：标签看得见才算（@ 了别的 Agent 时标签收起；没有这个权限的人不带，免得服务端拒绝、会话建不成）
+  const sendIntent = intent && !mentioned && buildOptions.some((o) => o.id === intent.kind) ? intent : null;
   const pick = (s: SuggestionView) => {
     if (s.action.kind === "session") return go({ name: "chat", sessionId: s.action.sessionId });
     prefill(s.action.text);
@@ -195,7 +205,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         ...(kumiId ? { agentId: kumiId } : {}),
         ...(approval ? { approvalMode: approval } : {}),
         ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}),
-        ...sessionBuildBody(intent),
+        ...sessionBuildBody(sendIntent),
       });
       if (intent) cancelIntent();
       // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
@@ -241,14 +251,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             onChange={setDraft}
             mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
             // 选了「让 Kumi 搭」：占位写这种搭建该怎么开口（「告诉 Kumi 你要分析什么，它会一步步问你」）
-            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : intent ? buildIntentHint(intent) : t("问 Kumi…")}
+            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : sendIntent ? buildIntentHint(sendIntent) : t("问 Kumi…")}
             commands={commands}
             enableCommand={enableCommand}
             readonlyText={t("你是查看者，无法发起会话")}
             onSend={() => void send()}
             onSteer={() => {}}
             onStop={() => {}}
-            hint={null}
+            // 建会话要等服务端（带搭建时还要进搭建模式）：底栏写一句在做什么，不只是发送键变灰
+            hint={busy ? t("正在新建会话…") : null}
             autoFocus
             attachments={attachments}
             onAttach={canEdit ? attach : undefined}
@@ -273,7 +284,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
             // 「+」菜单的「让 Kumi 搭」：选了就是这条消息显式进入搭建；入口按钮带来的意图也显示成同一个标签
-            build={!mentioned ? { options: buildOptionsFor(data.workspace.role), value: intent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : cancelIntent()) } : undefined}
+            build={!mentioned ? { options: buildOptions, value: sendIntent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : removeIntent()), ...(sendIntent ? { chip: buildChip(sendIntent) } : {}) } : undefined}
             reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
             approval={
               main
@@ -302,6 +313,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         )}
       </div>
       {notice && <DemoNotice {...notice} />}
+      {buildGate.dialog}
     </div>
   );
 }

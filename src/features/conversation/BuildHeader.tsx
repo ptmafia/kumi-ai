@@ -36,17 +36,27 @@ export function BuildHeader({
   if (!badge) return null;
   const detail = build?.active && build.kind === "ontology" && progress ? buildProgressText(progress, locale()) : null;
   const pill = (
-    <StatusPill tone={badge.tone} icon={badge.tone === "ok" ? CircleCheck : ListChecks} className="whitespace-nowrap">
-      {badge.text}
+    // 名字长（「正在接入 Shopify 海外旗舰店（日本站…）」）时标签自己省略、悬停看全文，不把「结束搭建」挤出窗口（420 宽走查）
+    <StatusPill tone={badge.tone} icon={badge.tone === "ok" ? CircleCheck : ListChecks} title={badge.text} className="max-w-full min-w-0 shrink whitespace-nowrap sm:max-w-80">
+      <span className="min-w-0 truncate">{badge.text}</span>
     </StatusPill>
   );
+  /** 结束后提示里给「接着搭」：回到同一种搭建、同一个对象（步数由 Kumi 接着记），选错了点一下就撤回 */
+  const resume = (b: SessionBuild) => {
+    post<{ build: SessionBuild }>(`/sessions/${sessionId}/build/start`, { kind: b.kind, ...(b.target ? { target: b.target } : {}) })
+      .then((r) => onChange(r.build))
+      .catch((e) => toast.error(t("没能回到搭建：{message}", { message: (e as Error).message })));
+  };
   const end = async () => {
+    if (!build) return;
+    const was = build;
     setEnding(true);
     try {
       const r = await post<{ build: SessionBuild | null }>(`/sessions/${sessionId}/build/end`, {});
       onChange(r.build);
+      toast.success(t("已结束搭建，接下来是日常问答"), { action: { label: t("接着搭"), onClick: () => resume(was) } });
     } catch (e) {
-      toast.error((e as Error).message || t("没能结束搭建，请稍后再试"));
+      toast.error(t("没能结束搭建：{message}", { message: (e as Error).message }));
     } finally {
       setEnding(false);
     }
@@ -56,7 +66,7 @@ export function BuildHeader({
       {detail ? (
         <Popover>
           <PopoverTrigger asChild>
-            <button type="button" data-build-badge title={[detail.line, detail.pending].filter(Boolean).join("\n")} className="flex shrink-0 items-center rounded-full outline-none focus-visible:shadow-focus">
+            <button type="button" data-build-badge title={[detail.line, detail.pending].filter(Boolean).join("\n")} className="flex min-w-0 items-center rounded-full outline-none focus-visible:shadow-focus">
               {pill}
             </button>
           </PopoverTrigger>
@@ -66,13 +76,13 @@ export function BuildHeader({
           </PopoverContent>
         </Popover>
       ) : (
-        <span data-build-badge className="flex shrink-0">
+        <span data-build-badge className="flex min-w-0">
           {pill}
         </span>
       )}
       {badge.canEnd && canEdit && (
-        <Button variant="secondary" size="sm" data-build-end className="h-6 shrink-0 px-2" disabled={ending} onClick={() => void end()}>
-          {t("结束搭建")}
+        <Button variant="secondary" size="sm" data-build-end className="h-6 shrink-0 px-2" disabled={ending} title={t("退出搭建，回到日常问答；之后在输入框「+」里还能再选")} onClick={() => void end()}>
+          {ending ? t("结束中…") : t("结束搭建")}
         </Button>
       )}
     </div>

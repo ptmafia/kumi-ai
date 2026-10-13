@@ -13,8 +13,8 @@ import type { SessionBuild, SessionBuildKind } from "../../../shared/types";
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 /** 要搭什么（入口按钮给的） */
 export type BuildRequest = { kind: SessionBuildKind; target?: BuildTarget };
-/** 首页记下的搭建意图：at = 记下的时间（过期不用） */
-export type BuildIntent = BuildRequest & { at: number };
+/** 首页记下的搭建意图：at = 记下的时间（过期不用）；prefill = 入口按钮放进输入框的那句（取消标签时没改过就一起清掉） */
+export type BuildIntent = BuildRequest & { at: number; prefill?: string };
 
 /** 搭建意图放多久：超过就当没有（草稿还在，只是不再自动进搭建模式） */
 export const BUILD_INTENT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -91,7 +91,7 @@ export function kumiLanding(ws: string, text: string, build: BuildRequest | null
   return {
     route: { name: "home" },
     draft: v ? { key: draftKey(ws, "home"), text: v } : null,
-    intent: build ? { kind: build.kind, ...(target ? { target } : {}), at: now } : null,
+    intent: build ? { kind: build.kind, ...(target ? { target } : {}), at: now, ...(v ? { prefill: v } : {}) } : null,
   };
 }
 
@@ -108,8 +108,12 @@ export function parseBuildIntent(raw: string | null, now = Date.now()): BuildInt
   const r = v as Record<string, unknown>;
   if (!SESSION_BUILD_KINDS.includes(r.kind as SessionBuildKind) || typeof r.at !== "number" || now - r.at > BUILD_INTENT_TTL_MS) return null;
   const target = cleanTarget(r.target);
-  return { kind: r.kind as SessionBuildKind, ...(target ? { target } : {}), at: r.at };
+  const prefill = typeof r.prefill === "string" && r.prefill.trim() ? r.prefill : undefined;
+  return { kind: r.kind as SessionBuildKind, ...(target ? { target } : {}), at: r.at, ...(prefill ? { prefill } : {}) };
 }
+
+/** 取消搭建标签后输入框里留什么：还是入口放进来的那句（没改过）就清掉，改过就原样留下 */
+export const draftAfterCancel = (draft: string, intent: Pick<BuildIntent, "prefill"> | null): string => (intent?.prefill && draft.trim() === intent.prefill.trim() ? "" : draft);
 
 /** POST /sessions 的 build 部分（服务端只认 kind + target） */
 export function sessionBuildBody(intent: BuildIntent | null): { build?: BuildRequest } {
@@ -155,3 +159,13 @@ export function buildOptionsFor(role: Role): { id: SessionBuildKind; label: stri
 
 /** 「+」标签与入口按钮共用的搭建名（标签上显示的） */
 export const buildLabel = (kind: SessionBuildKind): string => BUILD_LABEL[kind]();
+
+/**
+ * 输入框上方的搭建标签：名字与「+」里的同名（入口按钮「新建本体」带来的也是「搭本体」，图标一样，一看就知道是同一件事），
+ * 入口带来了对象时跟在后面（「接数据 · Shopify」「搭本体 · 场景本体」）；悬停写清这次要做什么（「完善集成「Shopify」 · 告诉 Kumi 你要改什么…」）。
+ */
+export function buildChip(intent: BuildRequest): { label: string; title: string } {
+  const tg = intent.target;
+  const what = tg?.name || (tg?.layer === "scenario" ? t("build-chip::场景本体") : "");
+  return { label: what ? `${buildLabel(intent.kind)} · ${what}` : buildLabel(intent.kind), title: buildIntentNote(intent) };
+}

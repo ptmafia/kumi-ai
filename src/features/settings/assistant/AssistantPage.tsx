@@ -219,7 +219,7 @@ export function AssistantSettingsForm({
       <div className="flex justify-end">
         <Button onClick={onSave} disabled={!dirty || saving || over || !permissionsValid(draft.permissions)}>
           {saving && <Spinner className="size-3.5" />}
-          {t("保存")}
+          {saving ? t("保存中…") : t("保存")}
         </Button>
       </div>
     </div>

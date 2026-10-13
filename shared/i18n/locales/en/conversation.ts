@@ -543,5 +543,13 @@ const dict: Record<string, string> = {
   "保存 MCP 连接": "Save MCP connection",
   "查看 MCP 服务的工具": "List the MCP server's tools",
   "启用 {n} 个 MCP 工具": "Enable {n} MCP tools",
+  "没能进入搭建：{message}": "Couldn't start building: {message}",
+  "没能回到搭建：{message}": "Couldn't resume building: {message}",
+  "没能结束搭建：{message}": "Couldn't finish building: {message}",
+  "已结束搭建，接下来是日常问答": "Finished building. Kumi is back to answering questions.",
+  "接着搭": "Resume",
+  "结束中…": "Finishing…",
+  "退出搭建，回到日常问答；之后在输入框「+」里还能再选": "Leave building and go back to answering questions. You can pick it again from + in the message box.",
+  "给 {name} 发消息，@ 引用资产，/ 使用技能或模板": "Message {name}. @ to reference assets, / to use a skill or template",
 };
 export default dict;

@@ -106,5 +106,6 @@ const dict: Record<string, string> = {
   "应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。": "Apps extend Kumi: tell Kumi what you need and it builds the app. Installed apps are pinned to your sidebar and use data, assets and agents as you.",
   "你是查看者，可以浏览会话和本体": "You're a viewer: you can browse conversations and ontologies",
   "看本体": "View ontologies",
+  "「试试」没能加载：{error}": "Couldn't load suggestions: {error}",
 };
 export default dict;

@@ -224,12 +224,15 @@ export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false,
   const [showSettings, setShowSettings] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<{ resultId: string; answer: string; passed: boolean | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setError("");
     api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
       .then(setQ)
       .catch((e) => setError((e as Error).message));
-  }, [agentId]);
-  if (error) return <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error })}</p>;
+  }, [agentId, attempt]);
+  // 出错时原地写原因 + 「重试」（门槛 M01）
+  if (error) return <LoadFailed message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!q) return <Skeleton className="h-40" />;
   const days = q.daily ?? [];
   return (

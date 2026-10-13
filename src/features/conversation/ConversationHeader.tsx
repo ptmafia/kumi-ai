@@ -97,7 +97,8 @@ export function ConversationHeader({
         <button
           type="button"
           disabled={!canEdit}
-          title={canEdit ? t("点击改名") : undefined}
+          // 长会话名截断：悬停看全文（门槛 M03）
+          title={canEdit ? `${title}\n${t("点击改名")}` : title}
           onClick={() => {
             settled.current = false;
             setValue(title);

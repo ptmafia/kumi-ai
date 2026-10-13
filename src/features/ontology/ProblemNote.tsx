@@ -9,6 +9,7 @@ import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { buildPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
 import { addActionsPrefill } from "./model";
 import { currentHash } from "@/features/conversation/inAppLink";
+import { t } from "@/lib/i18n";
 
 /** 下一步：缺集成 → 交给 Kumi 接入（预填平台与标准读动作）；集成已有但少标准读动作 → Kumi 给这个集成补上（不另建）；没连接 / 凭据失效 → 去连接；动作有问题 → 去检查集成；缺设置 → 去填写（打开本体设置并定位到这一项）；临时错误 → 重试 */
 export function NextButton({ next, def, core, onRetry, back }: { next: LiveNext; def: OntologyDef | null; core: OntologyDef | null; onRetry?: () => void; /** 去集成页后回到哪里（缺省是当前页面）：抽屉里给「回到本体」 */ back?: string }) {
@@ -93,6 +94,12 @@ export function ProblemNote({
             {p.next && <NextButton next={p.next} def={def} core={core} onRetry={onRetry} />}
           </div>
         ))}
+        {/* 没有更具体的下一步（多半是服务出错）时也给「重试」（门槛 M01） */}
+        {onRetry && !problems.some((p) => p.next) && (
+          <Button variant="secondary" size="sm" className="self-start" onClick={onRetry}>
+            {t("重试")}
+          </Button>
+        )}
         {extra}
       </AlertDescription>
     </Alert>

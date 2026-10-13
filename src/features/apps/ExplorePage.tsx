@@ -57,12 +57,15 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
       toast.error(t("加载失败：{error}", { error: (e as Error).message }));
     }
   };
+  // 加载失败：就地说明原因 + 「重试」（门槛 M01），不当成「还没有应用」
+  const [loadError, setLoadError] = useState("");
   const load = useCallback(async () => {
     try {
+      setLoadError("");
       setList(await api<AppSummary[]>("/apps"));
     } catch (e) {
-      toast.error(t("应用列表加载失败：{error}", { error: (e as Error).message }));
-      setList([]);
+      setLoadError((e as Error).message);
+      setList(null);
     }
   }, []);
   const loadBuilds = useCallback(async () => {
@@ -167,7 +170,14 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           </ul>
         </section>
       )}
-      {!list ? (
+      {loadError ? (
+        <div role="alert" className="mx-4 md:mx-8 flex flex-wrap items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+          <span className="min-w-0 flex-1">{t("应用列表加载失败：{error}", { error: loadError })}</span>
+          <Button size="sm" variant="secondary" onClick={() => void load()}>
+            {t("重试")}
+          </Button>
+        </div>
+      ) : !list ? (
         <div className="mx-4 md:mx-8 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-36" />

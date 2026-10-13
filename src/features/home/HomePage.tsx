@@ -106,16 +106,20 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   // 「试试」与输入框下的一行：查看者没有输入框，不取
   const [home, setHome] = useState<HomeSuggestions | null>(null);
+  // 取不到时就地说明原因并给「重试」（门槛 M01：错误 / 无权限两态不能只是少了一块）
+  const [homeError, setHomeError] = useState("");
+  const [homeTry, setHomeTry] = useState(0);
   useEffect(() => {
     if (!canEdit) return;
     let alive = true;
+    setHomeError("");
     void api<HomeSuggestions>("/home/suggestions")
       .then((v) => alive && setHome(v))
-      .catch(() => {});
+      .catch((e) => alive && setHomeError((e as Error).message));
     return () => {
       alive = false;
     };
-  }, [ws, canEdit]);
+  }, [ws, canEdit, homeTry]);
 
   /** 首页也能 @ 资产：建好会话后随第一条输入一起发出 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
@@ -325,6 +329,14 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             </p>
           )}
         </div>
+        {canEdit && homeError && !home && (
+          <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
+            {t("「试试」没能加载：{error}", { error: homeError })}
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setHomeTry((n) => n + 1)}>
+              {t("重试")}
+            </Button>
+          </p>
+        )}
         {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">
             <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />

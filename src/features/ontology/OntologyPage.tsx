@@ -242,7 +242,7 @@ function ScenarioRow({ s, owner }: { s: OntologySummary; owner: string }) {
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink">{s.name}</span>
+            <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink" title={s.name}>{s.name}</span>
             <StatusLine v={s.v} dirty={s.dirty} empty={st.key === "empty"} className="hidden sm:flex" />
           </span>
           <span data-user-content className="truncate text-caption text-ink-3" title={s.description || undefined}>

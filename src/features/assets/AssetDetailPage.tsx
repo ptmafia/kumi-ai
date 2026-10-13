@@ -41,17 +41,28 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
 export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   // 页面、文件、应用不在 bootstrap 里（资产多时 bootstrap 会很大）：打开时按需读取这一份；
   // 读不到或不是这三类（存下来的消息、数据表、目录……）交给 OtherAssetPage（它负责 404 与跳转）
-  const [state, setState] = useState<{ status: "loading" } | { status: "artifact"; asset: Asset } | { status: "other" }>({ status: "loading" });
+  const [state, setState] = useState<{ status: "loading" } | { status: "artifact"; asset: Asset } | { status: "other" } | { status: "error"; message: string }>({ status: "loading" });
   const reload = useCallback(async () => {
     try {
       const r = await api<Asset>(`/resources/${encodeURIComponent(props.assetId)}`);
       setState(r.kind === "artifact" ? { status: "artifact", asset: r } : { status: "other" });
-    } catch {
-      setState({ status: "other" });
+    } catch (e) {
+      // 服务出错（不是 404 / 403）：不当成「资产不存在」，原地写原因 + 重试（门槛 M01）
+      const status = (e as { status?: number }).status ?? 0;
+      setState(status >= 500 || status === 0 ? { status: "error", message: (e as Error).message } : { status: "other" });
     }
   }, [props.assetId]);
   useEffect(() => void reload(), [reload]);
   if (state.status === "loading") return <p className="m-8 text-ui text-ink-3">{t("正在加载…")}</p>;
+  if (state.status === "error")
+    return (
+      <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg md:m-8">
+        <span className="min-w-0 flex-1">{t("加载失败：{error}", { error: state.message })}</span>
+        <Button size="sm" variant="secondary" onClick={() => (setState({ status: "loading" }), void reload())}>
+          {t("重试")}
+        </Button>
+      </div>
+    );
   if (state.status === "other") return <OtherAssetPage assetId={props.assetId} data={props.data} refresh={props.refresh} />;
   return (
     <ArtifactDetail

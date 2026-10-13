@@ -157,7 +157,7 @@ function TypeList({ types, marks, statusOf, onOpen }: { types: ObjectTypeDef[]; 
           <button type="button" data-ontology-type={ty.name} onClick={() => onOpen(ty)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink">{ty.title || ty.name}</span>
+                <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink" title={ty.title || ty.name}>{ty.title || ty.name}</span>
                 <StatusBadge s={statusOf(ty)} />
                 <MarkPill mark={marks.types.get(ty.name)} />
               </span>

@@ -253,7 +253,7 @@ try {
     await shot(page, `13-会话-正在搭建本体-长会话名-${width}`);
     await check(page, tag, ["[data-build-header]", "header"]);
     {
-      const tb = await page.locator('button[title="点击改名"]').first().boundingBox().catch(() => null);
+      const tb = await page.locator('button[title$="点击改名"]').first().boundingBox().catch(() => null);
       if (tb && tb.width < 48) errors.push(`[${tag}] 会话名被挤成 ${Math.round(tb.width)}px`);
     }
     await page.goto(base + `/#/c/${s2.id}`);

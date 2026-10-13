@@ -100,7 +100,7 @@ export function AssetHeader({
         </Button>
         {/* 窄屏：名称独占一行，元信息换到下面；版本下拉缩窄，下载、新窗口、来自会话收进 ⋯，名称保留可读的宽度 */}
         <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
-          <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
+          <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink" title={name}>{name}</h1>
           <span className="flex min-w-0 items-center gap-1 text-caption text-ink-3">
             <span className="min-w-0 truncate" title={meta}>
               {meta}

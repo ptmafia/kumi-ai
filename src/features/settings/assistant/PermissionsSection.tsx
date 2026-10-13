@@ -73,7 +73,7 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
       </Block>
       <Block id="assistant-abilities" title={t("执行能力")}>
         {/* 运行代码是 Kumi 的内置能力、默认开启，不单独开关；执行前要不要确认跟着上面的确认方式。执行服务没开通时说明 */}
-        {!sandboxReady && <SandboxGapNote data={data} />}
+        {!sandboxReady && <SandboxGapNote data={data} kumi />}
         <div className={box}>
           <PermissionSwitch title={FIELD_LABEL.tableWrite} description={permissionDescription.tableWrite()} checked={p.tableWrite} onChange={(v) => set({ tableWrite: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.artifactEnabled} description={permissionDescription.artifactEnabled()} checked={p.artifactEnabled} onChange={(v) => set({ artifactEnabled: v })} readOnly={readOnly} />

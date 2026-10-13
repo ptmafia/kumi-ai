@@ -27,5 +27,9 @@ const dict: Record<string, string> = {
   "build-kind::MCP 接入": "MCP connection",
   "build-kind::技能": "Skill",
   "build-kind::搭建": "Build",
+  "筛选 · 已设置": "Filter · On",
+  "回答者": "Answered by",
+  "按回答者筛选": "Filter by who answered",
+  "全部回答者": "Anyone",
 };
 export default dict;

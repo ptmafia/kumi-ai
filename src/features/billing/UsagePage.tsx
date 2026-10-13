@@ -29,7 +29,7 @@ import { formatUsageCredits } from "./format";
  */
 
 const RANGE_LABEL: Record<UsageRange, string> = { period: t("本周期"), last_period: t("上周期"), "30d": t("近 30 天") };
-const BY_LABEL: Record<UsageBy, string> = { source: t("按来源"), member: t("按成员"), agent: t("按 Agent"), model: t("按模型") };
+const BY_LABEL: Record<UsageBy, string> = { source: t("按来源"), member: t("按成员"), agent: t("按助手"), model: t("按模型") };
 const NAME_HEAD: Record<UsageBy, string> = { source: t("usage::来源"), member: t("usage::成员"), agent: t("Agent"), model: t("usage::模型") };
 
 /** 能选的分组：成员、查看者没有「按成员」 */
@@ -167,7 +167,7 @@ export function UsageView(p: UsageViewProps) {
       )}
       {r && r.rows.length > 0 && (
         <p className="mx-4 md:mx-8 mt-0 mb-6 max-w-2xl text-caption text-ink-3" data-usage-note>
-          {t("「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字，含重复读取的上下文，和会话里显示的一致）和调用次数；「执行服务」是 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；积分写「不扣积分」的是用你们公司自己的模型账号（自带 API Key），不扣 Kumi 的积分。积分按实际用量显示（不取整）。")}
+          {t("「用量」一列：模型那几行是模型读写的文字量（tokens，1k 约等于几百个汉字，含重复读取的上下文，和会话里显示的一致）和调用次数；「执行服务」是 Kumi 和 Agent 在云端运行代码、处理文件的分钟数，每分钟 1 积分；积分写「不扣积分」的是用你们公司自己的模型账号（自带 API Key），不扣 Kumi 的积分。积分按实际用量显示（不取整）。")}
         </p>
       )}
     </>

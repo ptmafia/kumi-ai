@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { ListFilter, MoreHorizontal } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { listedAgents } from "@/features/connections/agents/model";
 import type { Bootstrap, Session } from "../../../shared/types";
 import { EmptyState } from "@/components/EmptyState";
 import { AgentCombobox } from "@/components/AgentCombobox";
@@ -52,7 +54,10 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
     // 改名 / 归档：就地改这一行（归档后不再属于当前的进行中 / 已归档筛选，拿掉）
     onChanged: (id, p) => list.update(id, (s) => (p.archived !== undefined && !!p.archived !== archived ? null : { ...s, ...p })),
   });
-  const agents = data.resources.filter((r) => r.kind === "agent");
+  // 按回答者筛：Kumi 在最前，再是列出的 Agent（不列内置的）
+  const agents = [...(data.assistant?.agentId ? [{ id: data.assistant.agentId, name: "Kumi" }] : []), ...listedAgents(data).map((a) => ({ id: a.id, name: a.name, data: a.data }))];
+  // 来源与回答者筛选收进「筛选」（一致性审查附录 A-18：默认只看我的真实会话，按内部来源分类不常驻）
+  const filtered = kind !== "conversation" || !!agentId;
   const agentName = (id: string) => data.resources.find((r) => r.id === id)?.name ?? t("已删除的 Agent");
   // 运行状态以运行中的会话（轮询更新）为准
   const live = new Map(data.activeSessions.map((s) => [s.id, s]));
@@ -70,7 +75,6 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
       <PageHeader title={t("全部会话")} description={t("搜索会话，或查看已归档的会话。")}>
         <FilterRow>
           <SearchInput value={query} onChange={setQuery} placeholder={t("搜索会话名称或提问")} className="w-72" />
-          <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={SESSION_KIND_FILTERS.map((k) => ({ value: k, label: sessionKindLabel(k) }))} />
           <Segmented
             aria-label={t("会话范围")}
             value={archived ? "archived" : "active"}
@@ -80,7 +84,31 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
               { value: "archived", label: t("sessions::已归档") },
             ]}
           />
-          <AgentCombobox className="block w-56" label={t("按 Agent 筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部 Agent") }]} />
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant={filtered ? "secondary" : "ghost"} size="sm" data-sessions-filter>
+                <ListFilter />
+                {filtered ? t("筛选 · 已设置") : t("筛选")}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-caption font-medium text-ink-2">{t("来源")}</span>
+                <Segmented aria-label={t("会话类型")} value={kind} onChange={setKind} options={SESSION_KIND_FILTERS.map((k) => ({ value: k, label: sessionKindLabel(k) }))} />
+              </div>
+              {agents.length > 1 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-ink-2">{t("回答者")}</span>
+                  <AgentCombobox className="block w-full" label={t("按回答者筛选")} value={agentId} onChange={setAgentId} agents={agents} leading={[{ value: "", label: t("全部回答者") }]} />
+                </div>
+              )}
+              {filtered && (
+                <Button variant="ghost" size="sm" className="self-start" onClick={() => (setKind("conversation"), setAgentId(""))}>
+                  {t("清空筛选")}
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
         </FilterRow>
       </PageHeader>
       <div className="mx-4 md:mx-8 mb-4 shrink-0 overflow-hidden rounded-lg border border-border-soft bg-surface">

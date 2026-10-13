@@ -237,7 +237,7 @@ try {
     await page.route("**/api/sessions", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       await new Promise((r) => setTimeout(r, 1200));
-      await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "这个工作空间还不能做应用：执行服务" }) });
+      await route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "平台还没有开通执行服务，Agent 暂时不能开发应用，请联系平台管理员", code: "app_not_ready" }) });
     });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(300);

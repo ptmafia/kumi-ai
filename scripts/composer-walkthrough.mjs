@@ -226,7 +226,7 @@ try {
     // 单一主助手 S1-3：首页没有 Agent 选择；?agent= 是能 @ 的 Agent 时预先 @ 它（输入框开头「↪ 营销助手 ×」），这一条由它回答
     check((await box().getAttribute("placeholder")) === "给 营销助手 发消息", "提示语不对：" + (await box().getAttribute("placeholder")));
     check((await p.locator("[data-mention-token]").innerText()).includes("营销助手"), "输入框开头没有预先 @ 营销助手");
-    for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
+    for (const sel of ['[aria-label^="添加附件、引用资产"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
     check(!(await p.locator('[aria-label="选择 Agent"]').count()), "首页还有 Agent 选择");
     await geometry("首页 1280×800");
   });
@@ -495,7 +495,7 @@ try {
   await step("会话-加号菜单键盘打开引用资产", async () => {
     // 会话页加载完会把焦点放进输入框，等它放完再开菜单（焦点被抢走菜单会关）
     await p.waitForTimeout(1000);
-    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').focus();
+    await p.locator('[aria-label^="添加附件、引用资产"]').focus();
     await p.keyboard.press("Enter");
     await p.getByRole("menuitem", { name: /引用资产/ }).waitFor();
     await shot("会话-加号菜单");
@@ -554,7 +554,7 @@ try {
     await p.setViewportSize({ width: 1280, height: 800 });
     await p.waitForTimeout(300);
   };
-  const plus = () => p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]');
+  const plus = () => p.locator('[aria-label^="添加附件、引用资产"]');
   const openBuildMenu = async () => {
     if (!(await p.locator("[data-build-option]").count())) await plus().click();
     await p.locator("[data-build-option]").first().waitFor();
@@ -627,7 +627,7 @@ try {
     await p.reload();
     await box().waitFor();
     check((await p.locator('input[type="file"]').count()) === 1, "首页没有文件选择框");
-    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').click();
+    await p.locator('[aria-label^="添加附件、引用资产"]').click();
     await p.getByRole("menuitem", { name: /上传附件/ }).waitFor();
     check(!(await p.getByRole("menuitem", { name: /上传附件/ }).isDisabled()), "首页「上传附件」不可用");
     await shot("附件-首页加号菜单-展开");

@@ -751,7 +751,7 @@ try {
   const allow = async (a) => uclick(a.locator("[data-approval-allow]"));
   /** 「+ → 上传附件」选文件（两下点击） */
   const attach = async (file) => {
-    await uclick(page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first());
+    await uclick(page.getByRole("button", { name: /^添加附件、引用资产/ }).first());
     const chooser = page.waitForEvent("filechooser", { timeout: 10000 });
     await uclick(page.getByRole("menuitem", { name: /上传附件/ }).first());
     await (await chooser).setFiles(file);
@@ -1115,7 +1115,7 @@ try {
     await chip.getByRole("button", { name: "取消「搭本体」" }).click();
     await chip.waitFor({ state: "detached", timeout: 5000 });
     // 「+」菜单里「让 Kumi 搭」：所有者能看到全部五种
-    await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    await page.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();
     const opts = await page.locator("[data-build-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-build-option")));
     if (!["ontology", "integration", "app", "skill", "mcp"].every((k) => opts.includes(k))) errors.push(`[S4] 「+ → 让 Kumi 搭」应有五种：${opts.join(",")}`);
     if (!(await page.getByText("让 Kumi 搭", { exact: true }).count())) errors.push("[S4] 「+」菜单里没有「让 Kumi 搭」分组");

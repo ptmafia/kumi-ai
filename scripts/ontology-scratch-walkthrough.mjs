@@ -993,7 +993,7 @@ try {
     await entry.click();
     const a = await landed();
     if (/agent=/.test(a.url) || !/^#\/(\?|$)/.test(new URL(a.url).hash || "#/")) errors.push(`[W8] 应回首页、不点名 Agent：${a.url}`);
-    if (a.chip !== "搭本体" || a.placeholder !== "告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[W8] 输入框应预选「搭本体」、占位提示是搭建说明：${JSON.stringify(a)}`);
+    if (a.chip !== "搭本体 · 场景本体" || a.placeholder !== "告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[W8] 输入框应预选「搭本体」、占位提示是搭建说明：${JSON.stringify(a)}`);
     if (a.stored?.kind !== "ontology" || a.stored?.target?.layer !== "scenario") errors.push(`[W8] 新建场景本体的搭建意图应带 target.layer=scenario：${JSON.stringify(a.stored)}`);
     if (a.prefill !== "帮我新建一个场景本体，用来分析") errors.push(`[W8] 新建场景本体的预填不对：${a.prefill}`);
     // 交付截图：1280 与 420 宽的首页搭建意图 + 预填
@@ -1020,22 +1020,22 @@ try {
     await dlg.locator("[data-ontology-scratch]").click();
     const b = await landed();
     if (b.prefill !== "帮我新建一个场景本体「达人营销复盘」，用来分析") errors.push(`[W8] 手动新建里「让 Kumi 搭建」的预填不对：${b.prefill}`);
-    if (b.chip !== "搭本体" || b.stored?.target?.layer !== "scenario" || b.stored?.target?.name !== "达人营销复盘") errors.push(`[W8] 手动新建里「让 Kumi 搭建」的搭建意图应带名字：${JSON.stringify(b)}`);
+    if (b.chip !== "搭本体 · 达人营销复盘" || b.stored?.target?.layer !== "scenario" || b.stored?.target?.name !== "达人营销复盘") errors.push(`[W8] 手动新建里「让 Kumi 搭建」的搭建意图应带名字：${JSON.stringify(b)}`);
     await cancelIntent();
     // 输入框「+」→「让 Kumi 搭」→「搭本体」：同一个标签，也能用 × 取消
-    await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    await page.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();
     const opt = page.locator('[data-build-option="ontology"]');
     await opt.waitFor({ timeout: 5000 });
     if (!(await page.getByRole("menu").getByText("让 Kumi 搭", { exact: true }).count())) errors.push("[W8] 「+」菜单里没有「让 Kumi 搭」分组");
     await allViewports("W16b-首页加号-让Kumi搭", async () => {
       if (!(await opt.isVisible())) {
         await page.keyboard.press("Escape");
-        await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+        await page.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();
         await opt.waitFor({ timeout: 5000 });
       }
     });
     if (!(await opt.isVisible())) {
-      await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+      await page.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();
       await opt.waitFor({ timeout: 5000 });
     }
     await opt.click();
@@ -1116,7 +1116,7 @@ try {
       // 场景区「新建场景本体」→ 首页搭建意图跟随界面语言
       await page.locator("main [data-ontology-scratch]").first().click();
       const l = await landed();
-      const want = lang === "en" ? { chip: "Build an ontology", remove: "Remove “Build an ontology”" } : { chip: "オントロジーを作る", remove: "「オントロジーを作る」を外す" };
+      const want = lang === "en" ? { chip: "Build an ontology · Scenario ontology", remove: "Remove “Build an ontology”" } : { chip: "オントロジーを作る · シナリオ別オントロジー", remove: "「オントロジーを作る」を外す" };
       if (l.chip !== want.chip || l.remove !== want.remove) errors.push(`[${lang}] 首页搭建标签：${JSON.stringify({ chip: l.chip, remove: l.remove })}，应为 ${JSON.stringify(want)}`);
       if (/[一-鿿]/.test(l.placeholder) && lang === "en") errors.push(`[${lang}] 搭建占位提示没翻译：${l.placeholder}`);
       named.push(l.prefill);

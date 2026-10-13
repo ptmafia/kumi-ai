@@ -272,7 +272,7 @@ try {
     if (v !== "帮我新建一个应用") throw new Error("输入框没有预填「帮我新建一个应用」：" + v);
     await keyShot(owner, "01", "新建应用-首页做应用标签", () => chip.waitFor());
     // 「+」菜单里「让 Kumi 搭」一组，「做应用」在里面
-    await owner.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    await owner.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();
     await owner.getByText("让 Kumi 搭", { exact: true }).waitFor({ timeout: 5000 });
     const opt = owner.locator('[data-build-option="app"]');
     await opt.waitFor();

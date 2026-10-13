@@ -205,7 +205,7 @@ try {
 
   // ---- 「+」菜单的「引用资产」 → 只看目录 → 选「市场资料」再问
   await step(owner, "会话-引用资产按钮-按目录筛选", async () => {
-    await owner.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).click();
+    await owner.getByRole("button", { name: /^添加附件、引用资产/ }).click();
     await owner.getByRole("menuitem", { name: /引用资产/ }).click();
     await owner.getByRole("group", { name: "按类型筛选" }).getByRole("button", { name: "目录" }).click();
     await owner.getByRole("listbox", { name: "可以引用的资产" }).getByText("市场资料").waitFor({ timeout: 10000 });

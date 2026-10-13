@@ -125,3 +125,21 @@ test("全部会话 / Agent 列表带搜索词与类型（⌘K「查看全部」�
   assert.deepEqual(parseHash("#/sessions?kind=eval"), { name: "sessions" }, "评估会话从评估页进入，不在全部会话里");
   assert.deepEqual(parseHash("#/sessions?q="), { name: "sessions" });
 });
+
+test("评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）：#/settings/assistant/quality 往返；旧地址 #/evals… 解析过去，详情页地址不变", () => {
+  const q = (tab: "overview" | "runs" | "sets", agentId?: string): Route => ({ name: "settings", tab: "assistant", quality: { tab, ...(agentId ? { agentId } : {}) } });
+  for (const [hash, route] of [
+    ["#/settings/assistant/quality", q("overview")],
+    ["#/settings/assistant/quality/runs", q("runs")],
+    ["#/settings/assistant/quality/sets?agent=a%201", q("sets", "a 1")],
+  ] as [string, Route][]) {
+    assert.deepEqual(parseHash(hash), route, hash);
+    assert.equal(toHash(route), hash);
+  }
+  assert.deepEqual(parseHash("#/evals"), q("overview"));
+  assert.deepEqual(parseHash("#/evals/sets"), q("sets"));
+  assert.deepEqual(parseHash("#/evals?agent=a1"), q("overview", "a1"));
+  assert.deepEqual(parseHash("#/evals/runs/r1"), { name: "evalRun", runId: "r1" });
+  assert.deepEqual(parseHash("#/evals/sets/s1"), { name: "evalSet", setId: "s1" });
+  assert.deepEqual(parseHash("#/settings/assistant"), { name: "settings", tab: "assistant" });
+});

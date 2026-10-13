@@ -61,7 +61,6 @@ test("列表页与长页面都用吸顶页头；搜索、筛选、页签在页�
     ["src/features/connections/integrations/IntegrationsTab.tsx", /<StickyBar/],
     ["src/features/connections/agents/AgentsTab.tsx", /<StickyBar/],
     ["src/features/assets/AssetsPage.tsx", /<PageHeader/],
-    ["src/features/evals/EvalsPage.tsx", /<PageHeader/],
     ["src/features/evals/EvalSetPage.tsx", /<StickyPageBar/],
     ["src/features/evals/EvalRunPage.tsx", /<StickyPageBar/],
     ["src/features/apps/ExplorePage.tsx", /<PageHeader/],

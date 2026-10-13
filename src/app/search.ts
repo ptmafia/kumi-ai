@@ -46,7 +46,6 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "sessions", label: t("全部会话"), route: { name: "sessions" }, kind: "page", keywords: t("search::会话 归档") },
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
-    { key: "evals", label: t("nav::评估"), route: { name: "evals", tab: "overview" }, kind: "page", keywords: t("search::质量 评估集 评分") },
     { key: "apps", label: t("探索应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装") },
     { key: "connections", label: connections, route: { name: "connections", tab: "tools" }, kind: "page", keywords: "" },
     ...CONNECTION_TABS.map((tab) => ({
@@ -64,7 +63,12 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     kind: "setting" as const,
     keywords: SETTING_KEYWORDS[tab](),
   }));
-  return [...pages, ...settings];
+  // 评估收进「Kumi 助手 → 质量」后（一致性审查附录 A-6），⌘K 仍能按「评估」直达
+  const qualityTab = t("tab::质量");
+  const quality = visibleSettingsTabs(role).includes("assistant")
+    ? [{ key: "settings:assistant:quality", label: `${SETTINGS_ENTRY} → ${SETTINGS_LABEL.assistant} → ${qualityTab}`, route: { name: "settings" as const, tab: "assistant" as const, quality: { tab: "overview" as const } }, kind: "setting" as const, keywords: t("search::评估 评估集 评分 通过率") }]
+    : [];
+  return [...pages, ...settings, ...quality];
 }
 
 /**

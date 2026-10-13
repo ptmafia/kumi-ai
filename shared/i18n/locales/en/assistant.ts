@@ -111,5 +111,6 @@ const dict: Record<string, string> = {
     "More than one ontology has been used in this conversation ({list}): specify which one in the ontology parameter",
   "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
     "Specify which ontology to use: call describe_ontology with ontology (an id from the catalog) to see its summary, then pass it in the ontology parameter. Available: {list}",
+  "tab::设置": "Settings",
 };
 export default dict;

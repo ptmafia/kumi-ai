@@ -172,7 +172,6 @@ const dict: Record<string, string> = {
   "search::集成 接入 Google Slack OAuth 授权": "integration connect google slack oauth authorize",
   "search::会话 归档": "conversations archive history",
   "search::文件 页面 目录 回收站": "files pages folders trash assets",
-  "search::质量 评估集 评分": "quality eval sets score evaluation",
   "search::应用 安装": "apps install explore",
   "{actor} 把工作空间所有者身份转让给了你": "{actor} transferred workspace ownership to you",
   "工作空间所有者身份已转让给你": "Workspace ownership was transferred to you",
@@ -223,5 +222,6 @@ const dict: Record<string, string> = {
   "改后需要验证新邮箱，验证前照常使用。": "You'll need to verify the new email. You can keep using Kumi in the meantime.",
   "修改邮箱": "Change email",
   "邮箱已验证": "Email verified",
+  "search::评估 评估集 评分 通过率": "evaluation eval set score pass rate quality",
 };
 export default dict;

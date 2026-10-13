@@ -32,7 +32,6 @@ const SessionsPage = page(() => import("@/features/sessions/SessionsPage"), "Ses
 const SettingsPage = page(() => import("@/features/settings/SettingsPage"), "SettingsPage");
 const AppPage = page(() => import("@/features/apps/AppPage"), "AppPage");
 const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePage");
-const EvalsPage = page(() => import("@/features/evals/EvalsPage"), "EvalsPage");
 const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
 const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
 const OntologyPage = page(() => import("@/features/ontology/OntologyPage"), "OntologyPage");
@@ -91,7 +90,7 @@ function RouteSwitch({
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
-      return <SettingsPage key={ws} tab={route.tab} add={route.add} data={data} refresh={refresh} />;
+      return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} data={data} refresh={refresh} />;
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
@@ -101,8 +100,6 @@ function RouteSwitch({
       return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;
     case "subscriptions":
       return <SettingsPage key={`${ws}/${route.ws ?? ""}`} tab="subscriptions" focusWorkspace={route.ws} data={data} refresh={refresh} />;
-    case "evals":
-      return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":

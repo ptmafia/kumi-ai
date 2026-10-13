@@ -9,6 +9,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { go } from "@/app/useRoute";
+import type { EvalTab } from "@/app/routes";
+import { QualityTab } from "@/features/evals/EvalsPage";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Bootstrap } from "../../../../shared/types";
@@ -24,7 +28,7 @@ import { PermissionsSection } from "./PermissionsSection";
  * 保存一次 version + 1，下一次运行就生效。
  * 「记忆」一行是工作空间个人记忆的总开关（PATCH /settings/personal-memory，只有所有者能改），和其他设置一起保存。
  */
-export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
+export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; refresh: () => Promise<void>; /** 「质量」页签（评估，附录 A-6）；不给 = 「设置」页签 */ quality?: { tab: EvalTab; agentId?: string } }) {
   const [view, setView] = useState<AssistantSettingsView | null>(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<AssistantDraft | null>(null);
@@ -65,7 +69,29 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
   return (
     <>
       {guard.dialog}
-      <SettingsHeader title={t("Kumi 助手")} description={t("工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。")} />
+      {/* 两个页签：设置（团队说明、模型、连接与技能、权限与执行）与质量（评估，附录 A-6）；Kumi 只在这里配置（附录 A-1） */}
+      <Tabs value={quality ? "quality" : "settings"} onValueChange={(v) => go(v === "quality" ? { name: "settings", tab: "assistant", quality: { tab: "overview" } } : { name: "settings", tab: "assistant" })}>
+        <SettingsHeader title={t("Kumi 助手")} description={t("工作空间里每个人默认都和 Kumi 对话。这里的设置对整个工作空间生效。")}>
+          <TabsList aria-label={t("Kumi 助手")} className="-mx-4 px-4 md:-mx-8 md:px-8">
+            <TabsTrigger value="settings">{t("tab::设置")}</TabsTrigger>
+            <TabsTrigger value="quality">{t("tab::质量")}</TabsTrigger>
+          </TabsList>
+        </SettingsHeader>
+      </Tabs>
+      {quality ? (
+        <div className="pt-4">
+          <QualityTab tab={quality.tab} agentId={quality.agentId} data={data} />
+        </div>
+      ) : (
+        settingsBody()
+      )}
+    </>
+  );
+
+  // 普通函数（不是组件）：每次渲染不换组件类型，表单不会被重新挂载、丢焦点
+  function settingsBody() {
+    return (
+      <div className="pt-4">
       {error && <LoadError what={t("Kumi 助手")} message={error} onRetry={() => void load()} />}
       {!view && !error && (
         <div className="mx-4 md:mx-8 flex items-center gap-2 text-ui text-ink-3">
@@ -85,8 +111,9 @@ export function AssistantPage({ data, refresh }: { data: Bootstrap; refresh: () 
           onDiscard={() => base && setDraft(base)}
         />
       )}
-    </>
-  );
+      </div>
+    );
+  }
 }
 
 /** 一节：标题、一句说明、内容；节与节之间一条分隔线（效果图 10） */

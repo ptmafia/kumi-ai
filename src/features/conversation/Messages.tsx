@@ -1,12 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, Gauge, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
 import type { ReferenceRef } from "./references";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -371,7 +370,6 @@ export const AssistantText = memo(function AssistantText({
   onSave,
   saved = false,
   onRegenerate,
-  onEvaluate,
   onAddToEvalSet,
 }: {
   markdown: string;
@@ -391,8 +389,7 @@ export const AssistantText = memo(function AssistantText({
   saved?: boolean;
   /** 最后一段回复：「重新生成」放在同一行 */
   onRegenerate?: () => void;
-  /** 每轮的最终回答：评估这次回答、加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6） */
-  onEvaluate?: () => void;
+  /** 每轮的最终回答：加入评估集（只给编辑者，一致性审查附录 A-6） */
   onAddToEvalSet?: () => void;
 }) {
   const chunks = useRef(newChunkState());
@@ -470,19 +467,12 @@ export const AssistantText = memo(function AssistantText({
                 <span className={narrowLabel}>{t("重新生成")}</span>
               </button>
             )}
-            {(onEvaluate || onAddToEvalSet) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className={actionButton}>
-                    <Gauge className="size-3.5" />
-                    <span className={narrowLabel}>{t("评估…")}</span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-44">
-                  {onEvaluate && <DropdownMenuItem onSelect={onEvaluate}>{t("评估这次回答")}</DropdownMenuItem>}
-                  {onAddToEvalSet && <DropdownMenuItem onSelect={onAddToEvalSet}>{t("加入评估集…")}</DropdownMenuItem>}
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {/* 一致性审查附录 A-6：只对编辑者显示，直接写要做的事「加入评估集」（不再是「评估…」菜单；给回答打分在「Kumi 助手 → 质量」里） */}
+            {onAddToEvalSet && (
+              <button type="button" onClick={onAddToEvalSet} className={actionButton}>
+                <ListPlus className="size-3.5" />
+                <span className={narrowLabel}>{t("加入评估集")}</span>
+              </button>
             )}
           </>
         )}

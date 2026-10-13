@@ -81,7 +81,7 @@ test("M10：走查文案守卫（walkthrough-copy-guard）的禁用词包含统�
   assert.deepEqual(missing, []);
 });
 
-test("M10：统一叫法表（附录 A.3）里「不用」的词不出现在中文界面文案（t / msg / fail 的源文案）里", { todo: "门槛 M10：中文文案仍有「搭本体」「接数据」「做应用」「存成技能」「创建技能」「以后自动允许」「免确认的工具」「模型服务商」「给 Agent 发消息」「规则与指令」与侧栏「评估」（清单见断言）" }, () => {
+test("M10：统一叫法表（附录 A.3）里「不用」的词不出现在中文界面文案（t / msg / fail 的源文案）里", () => {
   assert.deepEqual(hits(zhCopy()), []);
 });
 

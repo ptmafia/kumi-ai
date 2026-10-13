@@ -39,15 +39,16 @@ export function LoadFailed({ message, onRetry }: { message: string; onRetry: () 
   );
 }
 
-/** 评估不可用（没有模型连接）：说明原因；所有者直接去添加模型，成员请所有者添加 */
+/** 评估不可用（没有模型连接）：说明原因；所有者直接去添加模型连接，其他人请所有者添加 */
 export function EvalUnavailable({ status }: { status: EvalStatus }) {
   return (
     <div role="alert" className="flex items-start gap-3 rounded-lg border border-warn-border bg-warn-surface px-4 py-3">
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-warn-fg" />
       <div className="min-w-0 flex-1">
-        <p className="m-0 text-ui font-medium text-ink">{t("评估暂不可用：还没有模型连接")}</p>
+        <p className="m-0 text-ui font-medium text-ink">{t("还不能检查质量：还没有模型连接")}</p>
+        {/* 一致性审查附录 A-26：只说能做什么、差什么，不解释「评判模型」这个概念 */}
         <p className="m-0 text-caption text-ink-2">
-          {status.isOwner ? t("评估用一个模型来当评判，给 Agent 的回答打分。先添加一个模型连接。") : t("评估用一个模型来当评判，给 Agent 的回答打分。请联系工作空间所有者添加模型连接。")}
+          {status.isOwner ? t("添加模型连接后，就能给回答打分、看质量趋势。") : t("请工作空间所有者添加模型连接后再来看。")}
         </p>
       </div>
       {status.isOwner && (

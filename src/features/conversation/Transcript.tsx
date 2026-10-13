@@ -421,7 +421,6 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
               onRegenerate={canRegen && i.id === lastTextId ? () => cb.regenerate(t) : undefined}
               // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
-              onEvaluate={cb.evalRun && i.runId && i.id === lastTextId && !(t.running) ? () => cb.evalRun!(i.runId!, i.markdown, "evaluate") : undefined}
               onAddToEvalSet={cb.evalRun && i.runId && i.id === lastTextId && !(t.running) ? () => cb.evalRun!(i.runId!, i.markdown, "addToSet") : undefined}
             />
             {art && card(art.title, art.content, `${i.id}-art`)}

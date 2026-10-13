@@ -90,7 +90,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
         icon={CircleAlert}
         title={error.status === 404 ? t("评估集不存在") : t("加载失败")}
         description={error.status === 404 ? t("它可能已被删除，或没有分享给你。") : error.message}
-        action={<Button onClick={() => go({ name: "evals", tab: "sets" })}>{t("返回评估集")}</Button>}
+        action={<Button onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "sets" } })}>{t("返回评估集")}</Button>}
       />
     );
   if (!set)
@@ -115,7 +115,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，用例很多时返回、开始评估、添加用例仍可用 */}
       <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
-        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "evals", tab: "sets" })}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估集")} onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "sets" } })}>
           <ArrowLeft />
         </Button>
         {/* 名称至少留 12rem：放不下时按钮换到下一行，而不是把名称挤成「客服…」（设计走查 C-05） */}
@@ -160,7 +160,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
                   successMessage: t("已删除"),
                   onConfirm: async () => {
                     await del(`/assets/${encodeURIComponent(set.id)}`);
-                    go({ name: "evals", tab: "sets" });
+                    go({ name: "settings", tab: "assistant", quality: { tab: "sets" } });
                   },
                 })
               }

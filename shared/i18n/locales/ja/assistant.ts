@@ -106,5 +106,6 @@ const dict: Record<string, string> = {
     "この会話では複数のオントロジーを使っています（{list}）。ontology でどれを使うか指定してください",
   "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
     "どのオントロジーを使うか指定してください。まず describe_ontology に ontology（目録の識別子）を付けて要約を確認し、ontology に指定します。使えるもの：{list}",
+  "tab::设置": "設定",
 };
 export default dict;

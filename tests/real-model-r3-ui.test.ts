@@ -81,7 +81,7 @@ test("7. @ 选择器：有能点名的 Agent 时类型筛选有「Agent」；选
 });
 
 test("8. 回复下面的操作行：不换行、横向滚动、边缘淡出", () => {
-  const html = renderToStaticMarkup(h(AssistantText, { markdown: "好", streaming: false, tokens: 4700, createdAt: 1, showTokens: true, onSave: noop, onRegenerate: noop, onEvaluate: noop }));
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: "好", streaming: false, tokens: 4700, createdAt: 1, showTokens: true, onSave: noop, onRegenerate: noop, onAddToEvalSet: noop }));
   const row = /<div data-message-actions="true" class="([^"]*)"/.exec(html);
   assert.ok(row, html);
   for (const c of ["flex-nowrap", "overflow-x-auto", "scroll-fade-x"]) assert.ok(row[1].split(" ").includes(c), c);

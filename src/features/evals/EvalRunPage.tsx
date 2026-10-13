@@ -76,7 +76,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
         icon={CircleAlert}
         title={error.status === 404 ? t("评估任务不存在") : t("加载失败")}
         description={error.status === 404 ? t("它可能已被删除。") : error.message}
-        action={<Button onClick={() => go({ name: "evals", tab: "runs" })}>{t("返回评估任务")}</Button>}
+        action={<Button onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "runs" } })}>{t("返回评估任务")}</Button>}
       />
     );
   if (!run)
@@ -96,7 +96,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 详情页的页头本来就是紧凑的一行（StickyPageBar）：吸顶，结果很多时返回与操作仍可用 */}
       <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-8">
-        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估任务")} onClick={() => go({ name: "evals", tab: "runs" })}>
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回评估任务")} onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "runs" } })}>
           <ArrowLeft />
         </Button>
         <div className="min-w-48 flex-1">
@@ -146,7 +146,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
                 errorPrefix: t("删除失败："),
                 onConfirm: async () => {
                   await del(`/evals/runs/${encodeURIComponent(run.id)}`);
-                  go({ name: "evals", tab: "runs" });
+                  go({ name: "settings", tab: "assistant", quality: { tab: "runs" } });
                 },
               })
             }

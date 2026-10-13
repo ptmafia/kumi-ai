@@ -70,10 +70,11 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "本体", "资产库", "连接与能力", "评估", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "本体", "资产库", "连接与能力", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
-  // 单一主助手（设计 §4.5、效果图 07）：「团队」恰为本体、资产库、连接与能力、评估，没有 Agent 入口
-  assert.deepEqual([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]), ["ontology", "assets", "connections", "evals"]);
+  // 单一主助手（设计 §4.5、效果图 07）：「团队」恰为本体、资产库、连接与能力，没有 Agent 入口；评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）
+  assert.deepEqual([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]), ["ontology", "assets", "connections"]);
+  assert.doesNotMatch(html, /truncate">评估</);
   assert.doesNotMatch(html, /truncate">Agent</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
   assert.doesNotMatch(html, /truncate">通知</);
@@ -106,17 +107,17 @@ test("侧栏「团队」所有角色一样（「连接与能力」对成员、�
     renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   for (const role of ["owner", "editor", "member", "viewer"]) {
     const html = render(role);
-    order(html, [">团队<", "本体", "资产库", "连接与能力", "评估"]);
+    order(html, [">团队<", "本体", "资产库", "连接与能力"]);
     assert.doesNotMatch(html, /data-nav="agents"/, role);
   }
   assert.match(render("viewer"), /你是查看者，无法发起会话/);
 });
 
-test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的三个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const rail = (role: string, route: any = { name: "agent", agentId: "a1" }) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="连接与能力"', 'aria-label="评估"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="连接与能力"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(owner, /aria-label="设置"/);
   assert.doesNotMatch(owner, /aria-label="Agent"/);
   const current = /aria-current="page"[^>]*aria-label="连接与能力"|aria-label="连接与能力"[^>]*aria-current="page"/;

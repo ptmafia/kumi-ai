@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { canEdit as canEditRole } from "@/app/permissions";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { JumpToLatest } from "./JumpToLatest";
 import { Activity, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
@@ -187,7 +188,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {...c.transcript}
             activeArtifact={open?.url ?? open?.content}
             onOpenArtifact={openArtifact}
-            onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+            // 加入评估集只给编辑者以上（一致性审查附录 A-6：评估是改设置的人用的，成员、查看者不显示）
+            onEvalRun={canEdit && canEditRole(data.workspace.role) && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />

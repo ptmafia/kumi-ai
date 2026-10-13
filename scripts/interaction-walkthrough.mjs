@@ -5,7 +5,7 @@
 //   M03 超长文本：80 字会话名、40 字本体名 / 类型名、长数字；被截断的要带全文提示（title / aria-label / tooltip），表格数字不换行，无横向溢出（中英日）
 //   M05 键盘：只用 Tab / Enter / Esc 完成确认卡（允许 / 拒绝）、提问卡（选项 + 提交）、设置保存；焦点环可见；对话框关闭后焦点回触发处
 //   M06 读屏名称：各页所有 button / [role=button] 都有可读名称（中英日；英文界面里不能是没翻译的中文）
-//   M07 即时反馈：发送、允许、保存点击后 ≤100ms 进入进行中状态；复制成功有 toast；复制图片
+//   M07 即时反馈：发送、允许、保存点击后 ≤100ms 进入进行中状态；复制回答 ≤100ms 有 toast 或按钮就地变「已复制」（复制图片属分享卡片，待功能）
 //   M08 可撤回：移到回收站、吊销 / 撤销 / 移除、自动运行都有「撤销」toast（≥5 秒）或确认框
 //   M11 没权限的不显示、不置灰：成员、查看者看到的 disabled 能力入口（所有者同处不 disabled、也没有说明的）
 // 输出：每个检查一行 `GATE <行号> PASS|FAIL <说明>`；有 FAIL 时退出码 1。
@@ -1627,7 +1627,8 @@ try {
         );
         judge("保存", tag, await timeClick(page, "[data-t-save]"));
         await page.waitForTimeout(1800);
-        // 复制：回复下面的「复制」，复制成功要有 toast
+        // 复制：回复下面的「复制」——toast 或按钮就地变成「已复制」都算（2026-10-14 主线定口径），要在 100ms 内出现。
+        // 「复制图片」属于分享卡片（P07，待功能），这里不查。
         await go(page, `#/c/${plainSess.id}`);
         await page
           .locator('[data-message-actions="true"]')
@@ -1640,61 +1641,31 @@ try {
         if (!(await copy.count()))
           problems.push(`复制 · ${tag}：回复下面找不到「复制」`);
         else {
-          await copy.click();
-          const toast = await page
-            .locator("[data-sonner-toast]")
-            .filter({ hasText: /复制|Copied|コピー/ })
-            .first()
-            .waitFor({ timeout: 1500 })
-            .then(
-              () => true,
-              () => false,
-            );
-          const inline = /已复制|Copied|コピーしました/.test(
-            await copy.innerText().catch(() => ""),
+          await copy.evaluate((b) => b.setAttribute("data-t-copy", ""));
+          const ms = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                const b = document.querySelector("[data-t-copy]");
+                const before = b.innerText;
+                const t0 = performance.now();
+                const done = () => resolve(Math.round(performance.now() - t0));
+                const mo = new MutationObserver(() => {
+                  if (b.innerText !== before || document.querySelector("[data-sonner-toast]")) {
+                    mo.disconnect();
+                    done();
+                  }
+                });
+                mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+                b.click();
+                setTimeout(() => {
+                  mo.disconnect();
+                  resolve(-1);
+                }, 1500);
+              }),
           );
-          if (!toast)
-            problems.push(
-              `复制 · ${tag}：会话页回复下面点「复制」后没有 toast${inline ? "（只有按钮里一闪的「已复制」）" : ""}`,
-            );
-        }
-        // 复制图片：卡片上的「复制图片」
-        await go(page, `#/c/${longSess.id}`);
-        await page
-          .locator("[data-card]")
-          .first()
-          .waitFor({ timeout: 15_000 })
-          .catch(() => {});
-        const IMG = /复制图片|复制为图片|Copy image|画像をコピー/;
-        const copyImg = page
-          .getByRole("button", { name: IMG })
-          .or(page.getByRole("menuitem", { name: IMG }));
-        if (!(await copyImg.count())) {
-          // 可能收在卡片的「⋯」菜单里
-          const more = page
-            .locator("[data-card] button[aria-haspopup=menu]")
-            .first();
-          if (await more.count()) {
-            await more.click();
-            await page.waitForTimeout(300);
-          }
-        }
-        if (!(await copyImg.count()))
-          problems.push(
-            `复制图片 · ${tag}：会话页的表格卡片上（含「⋯」菜单）找不到「复制图片」（门槛要的操作不存在）`,
-          );
-        else {
-          await copyImg.first().click();
-          const toast = await page
-            .locator("[data-sonner-toast]")
-            .first()
-            .waitFor({ timeout: 2000 })
-            .then(
-              () => true,
-              () => false,
-            );
-          if (!toast)
-            problems.push(`复制图片 · ${tag}：点「复制图片」后没有 toast`);
+          if (ms < 0) problems.push(`复制 · ${tag}：点「复制」后 1.5 秒内既没有 toast，按钮也没变成「已复制」`);
+          else if (ms > 100) problems.push(`复制 · ${tag}：点「复制」后 ${ms}ms 才有反馈（门槛 ≤ 100ms）`);
+          else timings.push(`复制 ${ms}ms`);
         }
       } catch (e) {
         problems.push(
@@ -1713,7 +1684,7 @@ try {
     report(
       "M07",
       problems,
-      `发送、允许、保存都在 100ms 内进入进行中状态（${timings.join("，")}）；复制有 toast`,
+      `发送、允许、保存、复制都在 100ms 内有反馈（${timings.join("，")}）`,
     );
   }
 

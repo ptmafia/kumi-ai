@@ -6,6 +6,7 @@
 //   dist/index.html、起服务 preview_app、publish_app → 会话里确认发布 → 页头「应用已发布」→ 从资产发布 → 阶段与接着改 →
 //   版本历史与回滚（确认）→ 存为团队模板 → 模板详情起步（Kumi 做，进制作中）→ 日文界面 → 查看者没有入口。
 //   不再自动建「应用构建助手」；可见文字里没有「构建助手」「新建 Agent」「绑定到 Agent」「选一个 Agent」。
+//   发布前打开预览：420 下预览卡「打开预览」完整可见（几何）、窄屏预览盖住整个会话区；预览里的应用「已连接 Kumi」并显示 kumi.user.get() 的结果。
 // 用法：npm run build && node --import tsx scripts/app-creation-walkthrough.mjs
 // 环境变量：CHROME_PATH（默认 macOS Chrome）、APP_WALK_OUT（默认 /tmp/kumi-app-walkthrough/<时间戳>）、
 //   APP_WALK_SHOTS（关键画面的副本，默认 /tmp/kumi-single/s2）
@@ -42,7 +43,18 @@ const MANIFEST = { manifestVersion: 2, name: "weekly-report", description: "销�
 const APP_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="./kumi-theme.css"><title>销售周报</title></head>
 <body><main class="page page-narrow stack"><header class="page-header"><h1 class="title">销售周报</h1></header>
-<section class="card stack"><p>本周新签 12 单，环比 +20%。</p></section></main></body></html>`;
+<p id="status" class="muted">正在连接 Kumi…</p><p id="user" class="muted"></p>
+<section class="card stack"><p>本周新签 12 单，环比 +20%。</p></section></main>
+<script type="module">
+import { kumi } from "./kumi-sdk.js";
+const $ = (id) => document.getElementById(id);
+try {
+  await kumi.ready();
+  $("status").textContent = "已连接 Kumi";
+  const me = await kumi.user.get();
+  $("user").textContent = "当前用户：" + me.user.name;
+} catch (e) { $("status").textContent = "无法连接 Kumi：" + e.message; }
+</script></body></html>`;
 const previewPort = await freePort();
 
 // ---- 假模型：Kumi 的请求（系统提示词里有「你是 Kumi」）按 app-creator 一步步做；标题请求（不带工具）给标题 ----
@@ -300,6 +312,107 @@ try {
   });
   const pidFile = join(sandboxRoot, ws ?? "", sid, "projects", "pv.pid");
   if (existsSync(pidFile)) pids.push(Number(readFileSync(pidFile, "utf8").trim()));
+
+  // ---- 发布前的预览：预览卡「打开预览」在 420 下完整可见；打开后窄屏盖住整个会话区；预览里的应用连上 Kumi 并调 kumi.user.get()
+  const previewCard = owner.locator("[data-preview-card]").filter({ hasText: "销售周报" }).first();
+  const previewOpen = previewCard.locator("[data-preview-open]");
+  const previewFrame = owner.frameLocator("iframe[title='销售周报']");
+  const closePreview = owner.getByRole("button", { name: "关闭预览" });
+  const checkConnected = async () => {
+    await previewFrame.locator("#status").filter({ hasText: /已连接 Kumi|无法连接 Kumi/ }).waitFor({ timeout: 30000 });
+    const status = await previewFrame.locator("#status").textContent();
+    if (!/已连接 Kumi/.test(status ?? "")) throw new Error("预览里没有连上 Kumi：" + status);
+    await previewFrame.locator("#user").filter({ hasText: "当前用户：所有者" }).waitFor({ timeout: 15000 });
+  };
+  await step(owner, "预览卡-打开预览-420", async () => {
+    await owner.setViewportSize({ width: 420, height: 860 });
+    await previewOpen.scrollIntoViewIfNeeded();
+    await owner.waitForTimeout(400);
+    const bad = await previewOpen.evaluate((btn) => {
+      const out = [];
+      const b = btn.getBoundingClientRect();
+      const c = btn.closest("[data-preview-card]").getBoundingClientRect();
+      if (b.width < 8 || b.height < 8) out.push(`按钮太小 ${Math.round(b.width)}×${Math.round(b.height)}`);
+      if (b.left < 0 || b.right > window.innerWidth + 0.5 || b.top < 0 || b.bottom > window.innerHeight + 0.5) out.push(`按钮超出视口 ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
+      if (b.left < c.left - 0.5 || b.right > c.right + 0.5 || b.top < c.top - 0.5 || b.bottom > c.bottom + 0.5) out.push("按钮超出预览卡");
+      // 没被裁掉：沿途有 overflow 裁剪的祖先时，按钮要完整落在它里面
+      for (let el = btn.parentElement; el; el = el.parentElement) {
+        const s = getComputedStyle(el);
+        if (!/(hidden|auto|scroll|clip)/.test(s.overflow + s.overflowX + s.overflowY)) continue;
+        const r = el.getBoundingClientRect();
+        if (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5) out.push(`按钮被裁掉（${el.tagName.toLowerCase()}.${String(el.className).split(" ")[0]}）`);
+      }
+      // 没被盖住：左右两端、上下两边与中心点到的都是按钮本身（避开圆角：圆角外的点命中的是父元素）
+      const mx = (b.left + b.right) / 2;
+      const my = (b.top + b.bottom) / 2;
+      const pts = [[b.left + 3, my], [b.right - 3, my], [mx, b.top + 2], [mx, b.bottom - 2], [mx, my]];
+      for (const [x, y] of pts) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !btn.contains(hit)) out.push(`按钮在 (${Math.round(x)},${Math.round(y)}) 被 ${hit?.tagName.toLowerCase()}.${String(hit?.className ?? "").split(" ")[0]} 盖住`);
+      }
+      return out;
+    });
+    if (bad.length) throw new Error("「打开预览」显示不全：" + bad.join("；"));
+    const file = join(out, "app-04-预览卡-打开预览-420.png");
+    await owner.screenshot({ path: file });
+    copyFileSync(file, join(keyShots, "app-04-预览卡-打开预览-420.png"));
+  });
+  await step(owner, "预览-窄屏盖住会话区-已连接Kumi-420", async () => {
+    await previewOpen.click();
+    await closePreview.waitFor({ timeout: 10000 });
+    await owner.waitForTimeout(500);
+    const geo = await closePreview.evaluate((btn) => {
+      const aside = btn.closest("aside");
+      const panel = aside.parentElement;
+      const area = panel.parentElement;
+      const p = panel.getBoundingClientRect();
+      const a = area.getBoundingClientRect();
+      const b = btn.getBoundingClientRect();
+      const out = [];
+      if (Math.abs(p.left - a.left) > 1 || Math.abs(p.top - a.top) > 1 || Math.abs(p.right - a.right) > 1 || Math.abs(p.bottom - a.bottom) > 1)
+        out.push(`预览面板没盖住会话区：面板 ${Math.round(p.left)},${Math.round(p.top)}–${Math.round(p.right)},${Math.round(p.bottom)}，会话区 ${Math.round(a.left)},${Math.round(a.top)}–${Math.round(a.right)},${Math.round(a.bottom)}`);
+      if (p.width < window.innerWidth - 1) out.push(`窄屏预览面板没占满宽度 ${Math.round(p.width)} / ${window.innerWidth}`);
+      if (b.left < 0 || b.right > window.innerWidth || b.top < 0 || b.bottom > window.innerHeight) out.push("「关闭预览」不在视口里");
+      const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      if (!hit || !btn.contains(hit)) out.push("「关闭预览」被盖住");
+      // 会话区的发布确认卡不应露在面板外面（被面板盖住）
+      const card = document.querySelector("[data-approval]");
+      if (card) {
+        const r = card.getBoundingClientRect();
+        const h = document.elementFromPoint(Math.min(window.innerWidth - 2, Math.max(1, (r.left + r.right) / 2)), Math.min(window.innerHeight - 2, Math.max(1, (r.top + r.bottom) / 2)));
+        if (h && card.contains(h)) out.push("预览打开后会话里的确认卡还露在外面");
+      }
+      return out;
+    });
+    if (geo.length) throw new Error(geo.join("；"));
+    await checkConnected();
+    const file = join(out, "app-05-预览-已连接Kumi-420.png");
+    await owner.screenshot({ path: file });
+    copyFileSync(file, join(keyShots, "app-05-预览-已连接Kumi-420.png"));
+    await closePreview.click();
+    await closePreview.waitFor({ state: "detached", timeout: 5000 });
+    // 关掉回到会话：发布确认卡与「打开预览」都还在
+    await publishCard.waitFor({ timeout: 5000 });
+    await publishCard.scrollIntoViewIfNeeded();
+    await previewOpen.waitFor();
+  });
+  await step(owner, "预览-已连接Kumi-1280", async () => {
+    await owner.setViewportSize({ width: 1280, height: 860 });
+    await previewOpen.scrollIntoViewIfNeeded();
+    await previewOpen.click();
+    await closePreview.waitFor({ timeout: 10000 });
+    await checkConnected();
+    // 宽屏是右侧分栏：会话区还在左边
+    const left = await publishCard.boundingBox();
+    if (!left || left.width < 200) throw new Error("宽屏打开预览后会话区被挤没了");
+    const file = join(out, "app-05-预览-已连接Kumi-1280.png");
+    await owner.waitForTimeout(400);
+    await owner.screenshot({ path: file });
+    copyFileSync(file, join(keyShots, "app-05-预览-已连接Kumi-1280.png"));
+    await closePreview.click();
+    await closePreview.waitFor({ state: "detached", timeout: 5000 });
+  });
+
   await step(owner, "应用已发布", async () => {
     await publishCard.locator("[data-approval-allow]").click();
     await owner.getByText("已发布并固定到侧边栏", { exact: false }).first().waitFor({ timeout: 30000 });

@@ -127,3 +127,31 @@ export function buildIntentNote(intent: BuildRequest & { at?: number }): string 
   const hint = existing ? t("告诉 Kumi 你要改什么，它会一步步问你") : c.hint();
   return `${action} · ${hint}`;
 }
+
+/** 选了搭建时输入框的占位：这种搭建该怎么开口（在已有的东西上接着做时写「告诉 Kumi 你要改什么」） */
+export const buildIntentHint = (intent: BuildRequest): string => (intent.target?.id ? t("告诉 Kumi 你要改什么，它会一步步问你") : copyOf(intent.kind).hint());
+
+// ---------------------------------------------------------------- 输入框「+」菜单（2026-10-13 二：能力放进输入框，显式选或按意图）
+//
+// 「让 Kumi 搭」：选了在输入框上方出现标签，发送时显式进入这种搭建（首页建会话时带 build，会话页先进入搭建再发）；不选时 Kumi 按意图进。
+// 只放有权限的（不置灰）：搭建要编辑者以上；接入 MCP 只给所有者（与连接页同一条规则）。顺序按营销人最常用的排。
+// 例子问题不放这里：首页「试试」按已有本体、最近会话、自建规则生成（server/home-suggestions.ts）。
+
+type Role = "owner" | "editor" | "member" | "viewer";
+const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
+  ontology: () => t("搭本体"),
+  integration: () => t("接数据"),
+  app: () => t("做应用"),
+  skill: () => t("存成技能"),
+  mcp: () => t("接入 MCP"),
+};
+const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "mcp"];
+
+/** 这个角色在「+」里能选的搭建（没权限的不放） */
+export function buildOptionsFor(role: Role): { id: SessionBuildKind; label: string }[] {
+  if (role !== "owner" && role !== "editor") return [];
+  return BUILD_ORDER.filter((k) => k !== "mcp" || role === "owner").map((k) => ({ id: k, label: BUILD_LABEL[k]() }));
+}
+
+/** 「+」标签与入口按钮共用的搭建名（标签上显示的） */
+export const buildLabel = (kind: SessionBuildKind): string => BUILD_LABEL[kind]();

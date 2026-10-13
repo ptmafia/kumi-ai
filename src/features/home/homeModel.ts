@@ -50,18 +50,19 @@ export function scopeLine(scope: HomeScope | null | undefined): string | null {
 export type SuggestionView = {
   key: string;
   text: string;
-  /** 第二行的来源：本体 · X / 接着最近的会话 / 你建的自动规则 / 新建本体 / 上传文件 / 接入数据 / 了解 Kumi */
+  /** 第二行的来源：本体 · X / 接着最近的会话 / 你建的自动规则 / 新建本体 / 上传文件 / 接入数据 / 常见问题 */
   source: string;
   icon: "ontology" | "session" | "rule" | "upload" | "connect" | "about";
   /** prompt：填进输入框；session：打开那个会话；upload：填进输入框并打开选文件 */
   action: { kind: "prompt"; text: string } | { kind: "session"; sessionId: string } | { kind: "upload"; text: string };
 };
 
+// 还没有已发布本体时的起步建议：营销人最常问的几件事，说法平实（不写通用聊天的例子）
 const STARTER_TEXT: Record<HomeStarter, () => { text: string; source: string }> = {
   ontology: () => ({ text: t("帮我建一套投放分析的本体，看各渠道花了多少、回报多少"), source: t("新建本体") }),
-  upload: () => ({ text: t("我有一份销售表，看看能分析什么"), source: t("上传文件") }),
-  connect: () => ({ text: t("接入广告平台的数据"), source: t("接入数据") }),
-  about: () => ({ text: t("Kumi 能帮我做什么？"), source: t("了解 Kumi") }),
+  upload: () => ({ text: t("我有一份活动花费表，看看哪些活动不划算"), source: t("上传文件") }),
+  connect: () => ({ text: t("把广告平台和店铺的数据接进来"), source: t("接入数据") }),
+  about: () => ({ text: t("上个月各渠道花了多少钱、带来多少订单？"), source: t("常见问题") }),
 };
 
 export function suggestionView(s: HomeSuggestion): SuggestionView {

@@ -1,6 +1,6 @@
 /**
  * GET /home/suggestions（单一主助手计划 S1-3，设计 §4.1，效果图 01 / 02）：首页「试试」与输入框下的一行，用现有数据就地拼、不调模型。
- *   - 新用户（没有已发布本体）：新建本体 / 上传文件 / 接入数据 / 了解 Kumi；
+ *   - 新用户（没有已发布本体）：新建本体 / 上传文件 / 接入数据 / 常见问题；
  *   - 有已发布本体：基准问题（本体 · X）→ 自己最近 7 天的会话（接着做）→ 自己建的自动规则；别人的会话 / 规则、太早的会话不出现；
  *   - scope 与运行时同一份 resolveKumiConfig（按调用者权限）：本体名、系统集成 / 技能 / 工具数。
  */
@@ -37,7 +37,7 @@ const owner: Ctx = { workspaceId: ws, userId: ownerRow.userId, role: "owner" };
 const member = await addMember(ws, "u_hs_member", "editor");
 const kumiId: string = (await app.request("/bootstrap")).body.assistant.agentId;
 
-test("新用户：没有已发布的本体——新建本体 / 上传文件 / 接入数据 / 了解 Kumi；scope 与 Kumi 运行时的有效配置一致", async () => {
+test("新用户：没有已发布的本体——新建本体 / 上传文件 / 接入数据 / 常见问题；scope 与 Kumi 运行时的有效配置一致", async () => {
   const r = await app.request("/home/suggestions");
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.hasPublishedOntology, false);

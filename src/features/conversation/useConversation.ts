@@ -10,9 +10,10 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
+import { buildOptionsFor } from "@/features/home/kumiBuild";
 import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
-import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
+import type { AgentConfig, Bootstrap, Resource, Session, SessionBuild, SessionBuildKind } from "../../../shared/types";
 import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
@@ -217,6 +218,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     else return;
     setResponderId(null);
   }, []);
+  /** 「+ → 让 Kumi 搭」选中的搭建（发送时先进入它；发出去就清掉） */
+  const [buildChoice, setBuildChoice] = useState<SessionBuildKind | null>(null);
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
   const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
@@ -791,6 +794,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           locked: live.running ? t("当前运行结束后再请其他 Agent 回答") : null,
         }
       : undefined,
+    // 「+」菜单的「让 Kumi 搭」：Kumi 自己回答的会话、能编辑的人（没权限的项不放）；@ 了别的 Agent 时不给
+    build:
+      kumiSession && !responderAgent && canEdit
+        ? { options: buildOptionsFor(data.workspace.role), value: buildChoice, onChange: (id: string | null) => setBuildChoice(id as SessionBuildKind | null) }
+        : undefined,
     agentGroup: mentionable.length
       ? {
           forQuery: (q: string, limit?: number) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale(), limit }),
@@ -836,11 +844,28 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       // / 技能或模板可以和 @ 引用、附件同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
-      void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
-        ...(cmd ? { command: cmd } : {}),
-        reasoningLevel: reasoning,
-        mention: mentionOf(responderAgent),
-      });
+      const go = () =>
+        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
+          ...(cmd ? { command: cmd } : {}),
+          reasoningLevel: reasoning,
+          mention: mentionOf(responderAgent),
+        });
+      // 「+ → 让 Kumi 搭」选了一种：先进入搭建（下一条消息起是搭建模式，页头跟着变），再发这条
+      const kind = buildChoice;
+      if (kind && !(detail?.session.build?.active && detail.session.build.kind === kind)) {
+        setSending(true);
+        void post<{ build: SessionBuild }>(`/sessions/${sessionId}/build/start`, { kind })
+          .then((r) => {
+            setDetail((d) => (d ? { ...d, session: { ...d.session, build: r.build } } : d));
+            setBuildChoice(null);
+            go();
+          })
+          .catch((e) => toast.error((e as Error).message))
+          .finally(() => setSending(false));
+        return;
+      }
+      setBuildChoice(null);
+      go();
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {
       // 运行中加的附件随插话一起发出（走查 11 S7：附件留在输入框，Agent 说 attachments 是空的）

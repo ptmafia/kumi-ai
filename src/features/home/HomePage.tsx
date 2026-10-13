@@ -25,7 +25,8 @@ import { draftKey, loadDraft, usePersistentDraft } from "@/features/conversation
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
 import { routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
-import { buildIntentNote, KUMI_LANDING_EVENT, sessionBuildBody, type BuildIntent } from "./kumiBuild";
+import { buildIntentHint, buildIntentKey, buildOptionsFor, KUMI_LANDING_EVENT, sessionBuildBody, type BuildIntent } from "./kumiBuild";
+import type { SessionBuildKind } from "../../../shared/types";
 import { clearBuildIntent, openKumiBuild, readBuildIntent } from "./openKumi";
 import { OnboardingCard, Suggestions } from "./Suggestions";
 import { KumiMark } from "@/components/brand/KumiLogo";
@@ -161,6 +162,13 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     clearBuildIntent(ws);
     setIntent(null);
   };
+  /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build */
+  const chooseBuild = (kind: SessionBuildKind) => {
+    const next: BuildIntent = { kind, ...(intent?.kind === kind && intent.target ? { target: intent.target } : {}), at: Date.now() };
+    writeStorage(buildIntentKey(ws), JSON.stringify(next));
+    setIntent(next);
+    focusEnd();
+  };
   const pick = (s: SuggestionView) => {
     if (s.action.kind === "session") return go({ name: "chat", sessionId: s.action.sessionId });
     prefill(s.action.text);
@@ -228,23 +236,12 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
         </div>
         <div className="flex flex-col gap-2">
-          {/* 搭建意图（入口按钮带来的）：发出第一条时直接进搭建模式；× 取消就当普通提问 */}
-          {intent && (
-            <p data-home-build-intent={intent.kind} className="m-0 flex min-w-0 items-center gap-1.5 px-1 text-caption text-ink-2">
-              <Hammer className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-              <span className="min-w-0 flex-1 truncate" title={buildIntentNote(intent)}>
-                {buildIntentNote(intent)}
-              </span>
-              <Button variant="ghost" size="icon-sm" className="size-6 shrink-0" aria-label={t("取消搭建")} title={t("取消搭建")} onClick={cancelIntent}>
-                <X />
-              </Button>
-            </p>
-          )}
           <Composer
             value={draft}
             onChange={setDraft}
             mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
-            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : t("问 Kumi…")}
+            // 选了「让 Kumi 搭」：占位写这种搭建该怎么开口（「告诉 Kumi 你要分析什么，它会一步步问你」）
+            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : intent ? buildIntentHint(intent) : t("问 Kumi…")}
             commands={commands}
             enableCommand={enableCommand}
             readonlyText={t("你是查看者，无法发起会话")}
@@ -275,6 +272,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                   }
                 : undefined
             }
+            // 「+」菜单的「让 Kumi 搭」：选了就是这条消息显式进入搭建；入口按钮带来的意图也显示成同一个标签
+            build={!mentioned ? { options: buildOptionsFor(data.workspace.role), value: intent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : cancelIntent()) } : undefined}
             reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
             approval={
               main

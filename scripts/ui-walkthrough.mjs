@@ -104,11 +104,11 @@ try {
     const cards = page.locator("[data-home-suggestions] button");
     await cards.first().waitFor({ timeout: 10000 });
     const texts = await cards.allInnerTexts();
-    for (const src of ["新建本体", "上传文件", "接入数据", "了解 Kumi"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
+    for (const src of ["新建本体", "上传文件", "接入数据", "常见问题"]) if (!texts.some((x) => x.includes(src))) throw new Error(`「试试」缺来源「${src}」：${texts.join(" | ")}`);
     await page.locator("[data-home-onboarding]").getByText("先让 Kumi 认识你的业务").waitFor();
-    await page.getByRole("button", { name: /Kumi 能帮我做什么/ }).click();
+    await page.getByRole("button", { name: /上个月各渠道花了多少钱/ }).click();
     const val = await composer().inputValue();
-    if (val !== "Kumi 能帮我做什么？") throw new Error(`点「试试」后输入框内容应为"Kumi 能帮我做什么？"，实测"${val}"`);
+    if (val !== "上个月各渠道花了多少钱、带来多少订单？") throw new Error(`点「试试」后输入框内容应为"上个月各渠道花了多少钱、带来多少订单？"，实测"${val}"`);
   });
 
   await step("会话-完成", async () => {

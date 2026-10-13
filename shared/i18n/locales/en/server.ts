@@ -570,6 +570,5 @@ const dict: Record<string, string> = {
   "搭建要编辑者及以上权限，请联系工作空间所有者": "Building requires editor access or higher. Ask the workspace owner.",
   "这个工作空间还不能做应用：{missing}": "This workspace can't build apps yet: {missing}",
   "不支持的搭建类型": "Unsupported build type",
-  "「Kumi 助手」设置里关掉了这项创建能力，请工作空间所有者在「权限与执行」里打开": "This creation capability is turned off in Kumi assistant settings. Ask the workspace owner to turn it on under Permissions and execution.",
 };
 export default dict;

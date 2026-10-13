@@ -173,3 +173,21 @@ test("空闲 24 小时退出：纯函数、定时任务、下次发言前", asyn
   assert.ok(!turns[0].tools.includes("update_build_progress"));
   assert.equal((await buildOf(s2)).active, false);
 });
+
+test("POST /sessions/:id/build/start（输入框「+ → 让 Kumi 搭」）：进入搭建，下一条消息就是搭建模式；成员 403", async () => {
+  const turns: ScriptInput[] = [];
+  model.setScript("kumi-build", (i) => {
+    if (kumiTurn(i)) turns.push(i);
+    return { text: "好" };
+  });
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const r = await app.request(`/sessions/${sid}/build/start`, "POST", { kind: "integration" });
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual({ kind: r.body.build.kind, active: r.body.build.active }, { kind: "integration", active: true });
+  await send(sid, "接 Shopify");
+  assert.ok(turns[0].tools.includes("save_integration"), "这条消息就在接入模式里");
+  const member = await app.addMember("member");
+  const msid = (await app.request("/sessions", "POST", {}, member)).body.id as string;
+  assert.equal((await app.request(`/sessions/${msid}/build/start`, "POST", { kind: "ontology" }, member)).status, 403);
+  assert.equal((await app.request(`/sessions/${sid}/build/start`, "POST", { kind: "nope" })).status, 400);
+});

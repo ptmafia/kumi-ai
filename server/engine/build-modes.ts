@@ -16,7 +16,7 @@ import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
 import { audit, fail, type Context } from "../store";
 import { emit } from "../runtime.ts";
-import { kumiPermissionsOf, parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.ts";
+import { parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.ts";
 import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/types.ts";
 import type { KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
@@ -116,10 +116,6 @@ export async function writeSessionBuild(workspaceId: string, sessionId: string, 
 /** 搭建要编辑者以上（原来原搭建 Agent的门槛）；做应用还要工作空间配好执行环境与应用发布 */
 async function requireBuildable(ctx: Context, kind: SessionBuildKind): Promise<void> {
   if (ctx.role === "viewer" || ctx.role === "member") fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
-  // 「Kumi 助手 → 权限与执行」里关掉的创建能力进不去
-  const { assistantSettings } = await import("./kumi.ts");
-  const perms = kumiPermissionsOf((await assistantSettings(ctx.workspaceId))?.permissions);
-  if (!perms.creators[kind]) fail(403, "「Kumi 助手」设置里关掉了这项创建能力，请工作空间所有者在「权限与执行」里打开", {}, { code: "creator_disabled" });
   // 接入 MCP 与连接页同一条规则：只有工作空间所有者能建 MCP 连接
   if (kind === "mcp" && ctx.role !== "owner") fail(403, "只有工作空间所有者能接入 MCP 服务，请联系所有者来接入");
   if (kind === "app") {

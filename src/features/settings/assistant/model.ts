@@ -77,7 +77,6 @@ export function permissionsDraftOf(raw: unknown): PermissionsDraft {
   return {
     ...p,
     autoApprove: [...p.autoApprove],
-    creators: { ...p.creators },
     delegate: { mode: p.delegate.mode, agentIds: [...p.delegate.agentIds] },
     limits: { maxTurns: String(p.limits.maxTurns), timeoutSeconds: String(p.limits.timeoutSeconds), approvalTimeoutSeconds: String(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel },
   };

@@ -5,7 +5,7 @@
  * - 「权限与执行」（permissions，2026-10-13 更正）：approval 是 Kumi 会话的默认确认方式（ask / sandbox / solo 都可以），
  *   会话里能再换（三种都允许，换成 solo 前端二次确认、每步审计）。
  */
-import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiCreators, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
+import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
 
 /** 团队说明的字数上限 */
 export const ASSISTANT_TEAM_NOTE_MAX = 4000;
@@ -41,13 +41,11 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
   };
 }
 
-/** 「权限与执行」的默认值（2026-10-13 更正）：每次确认、运行代码跟平台、创建能力全开、委派全部已发布 Agent、运行上限取最大；
+/** 「权限与执行」的默认值（2026-10-13 更正）：每次确认、运行代码跟平台、委派全部已发布 Agent、运行上限取最大；
  * 等待确认超时与 Agent 的 approvalTimeoutSeconds 同一字段、同一范围（30 秒～1 小时，默认 30 分钟） */
 export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   approval: "ask",
   autoApprove: [],
-  sandboxTools: true,
-  creators: { app: true, integration: true, ontology: true, skill: true, mcp: true },
   tableWrite: false,
   artifactEnabled: true,
   interactiveUi: true,
@@ -60,7 +58,6 @@ export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
 export const KUMI_APPROVAL_TIMEOUT = { min: 30, max: 3600 } as const;
 /** 默认确认方式 → 有效配置里的 Solo / 代码执行前确认两个开关（shared/approval-mode.ts effectiveApprovalMode 反推回同一个值） */
 export const kumiApprovalFlags = (approval: KumiPermissions["approval"]): { soloMode: boolean; sandboxConfirm: boolean } => ({ soloMode: approval === "solo", sandboxConfirm: approval === "ask" });
-export const KUMI_CREATOR_KINDS: readonly (keyof KumiCreators)[] = ["app", "integration", "ontology", "skill", "mcp"];
 const REASONING = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** 设置里的权限（任意输入）→ 规范化的 KumiPermissions：缺的、坏的用默认值，数字夹到允许范围 */
@@ -69,14 +66,11 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
   const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const bool = (v: unknown, def: boolean) => (typeof v === "boolean" ? v : def);
   const int = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : def);
-  const c = r.creators && typeof r.creators === "object" ? (r.creators as Record<string, unknown>) : {};
   const del = r.delegate && typeof r.delegate === "object" ? (r.delegate as Record<string, unknown>) : {};
   const lim = r.limits && typeof r.limits === "object" ? (r.limits as Record<string, unknown>) : {};
   return {
     approval: r.approval === "ask" || r.approval === "sandbox" || r.approval === "solo" ? r.approval : d.approval,
     autoApprove: strList(r.autoApprove),
-    sandboxTools: bool(r.sandboxTools, d.sandboxTools),
-    creators: Object.fromEntries(KUMI_CREATOR_KINDS.map((k) => [k, bool(c[k], d.creators[k])])) as KumiCreators,
     tableWrite: bool(r.tableWrite, d.tableWrite),
     artifactEnabled: bool(r.artifactEnabled, d.artifactEnabled),
     interactiveUi: bool(r.interactiveUi, d.interactiveUi),

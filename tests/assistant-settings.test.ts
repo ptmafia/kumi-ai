@@ -7,8 +7,8 @@
  *   - 下一次运行就生效：系统提示词带新的团队说明，关掉的工具不在这次运行的有效配置里；
  *   - bootstrap：assistant.canEdit 编辑者及以上为真；成员也读得到团队说明（会话页头的只读卡片）。三库都跑。
  *   - 「权限与执行」（2026-10-13 更正）：只有所有者能改（编辑者能看）；规范化（数字夹到范围、委派只收看得到的已发布 Agent）；
- *     有改动 version + 1、审计写改了哪些权限、改成自动运行单独标明；bootstrap 带 creators / approval；
- *     关掉的创建能力进不了搭建（POST /sessions build 403 creator_disabled）；确认卡「以后自动允许」写进免确认名单。
+ *     有改动 version + 1、审计写改了哪些权限、改成自动运行单独标明；bootstrap 带 approval；
+ *     运行代码是内置能力（不在权限里）；确认卡「以后自动允许」写进免确认名单。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -154,7 +154,8 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   assert.deepEqual(o.body.agents.map((x: any) => x.id), [ag.body.id], "委派的选项：已发布的普通 Agent（不含 Kumi、草稿）");
   const e = await app.request("/settings/assistant", "GET", undefined, editor);
   assert.equal(e.body.canEditPermissions, false, "编辑者能看不能改");
-  assert.equal(e.body.settings.permissions.creators.app, true);
+  assert.equal("creators" in e.body.settings.permissions, false, "没有创建能力开关（2026-10-13 二）");
+  assert.equal("sandboxTools" in e.body.settings.permissions, false, "运行代码是内置能力，不单独开关");
   const denied = await app.request("/settings/assistant", "PUT", { permissions: { approval: "solo" } }, editor);
   assert.equal(denied.status, 403, denied.text);
   // 原样提交（没改权限）不算改权限：编辑者照样能保存团队说明
@@ -164,13 +165,12 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   const before = (await app.request("/settings/assistant")).body.settings.version;
   const auditsBefore = await repo(Audit).countBy({ workspaceId: ws, action: "assistant.settings.update" });
   const r = await app.request("/settings/assistant", "PUT", {
-    permissions: { approval: "solo", creators: { ontology: false }, limits: { maxTurns: 0, approvalTimeoutSeconds: 99999 }, delegate: { mode: "some", agentIds: [ag.body.id, draft.body.id, "agent_nope"] } },
+    permissions: { approval: "solo", limits: { maxTurns: 0, approvalTimeoutSeconds: 99999 }, delegate: { mode: "some", agentIds: [ag.body.id, draft.body.id, "agent_nope"] } },
   });
   assert.equal(r.status, 200, r.text);
   const perm = r.body.settings.permissions;
   assert.equal(r.body.settings.version, before + 1);
   assert.equal(perm.approval, "solo");
-  assert.deepEqual(perm.creators, { app: true, integration: true, ontology: false, skill: true, mcp: true });
   assert.equal(perm.limits.maxTurns, 1, "夹到下限");
   assert.equal(perm.limits.approvalTimeoutSeconds, 3600, "夹到上限（与 Agent 的确认超时同一范围）");
   assert.deepEqual(perm.delegate, { mode: "some", agentIds: [ag.body.id] }, "只收看得到的已发布 Agent");
@@ -178,25 +178,21 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   const rows = await repo(Audit).findBy({ workspaceId: ws, action: "assistant.settings.update" });
   const detail = JSON.parse(rows.map((x) => x.detail).find((d) => JSON.parse(d).version === before + 1)!);
   assert.deepEqual(detail.changed, ["permissions"]);
-  assert.deepEqual(new Set(detail.permissions), new Set(["approval", "creators.ontology", "limits.maxTurns", "limits.approvalTimeoutSeconds", "delegate.mode", "delegate.agentIds"]));
+  assert.deepEqual(new Set(detail.permissions), new Set(["approval", "limits.maxTurns", "limits.approvalTimeoutSeconds", "delegate.mode", "delegate.agentIds"]));
   assert.equal(detail.soloEnabled, true, "改成自动运行单独标明");
   // 再交一次同样的：不算改动
-  const again = await app.request("/settings/assistant", "PUT", { permissions: { approval: "solo", creators: { ontology: false } } });
+  const again = await app.request("/settings/assistant", "PUT", { permissions: { approval: "solo" } });
   assert.equal(again.body.settings.version, before + 1);
 
   const b = (await app.request("/bootstrap", "GET", undefined, member)).body.assistant;
   assert.equal(b.approval, "solo");
-  assert.equal(b.creators.ontology, false);
   // 默认确认方式跟设置：新建的 Kumi 会话是自动运行
   const s = await app.request("/sessions", "POST", {}, member);
   assert.equal(s.body.effectiveApprovalMode, "solo");
 
-  // 关掉的创建能力进不了搭建：403 creator_disabled，不留空会话
-  const sessionsBefore = (await app.request("/sessions?limit=200", "GET", undefined, editor)).body.items?.length;
+  // 搭建没有开关：编辑者照常能进搭建模式
   const build = await app.request("/sessions", "POST", { build: { kind: "ontology" } }, editor);
-  assert.equal(build.status, 403, build.text);
-  assert.equal(build.body.code, "creator_disabled");
-  assert.equal((await app.request("/sessions?limit=200", "GET", undefined, editor)).body.items?.length, sessionsBefore);
+  assert.equal(build.status, 201, build.text);
 
   // 确认卡上「以后自动允许」：Kumi 写进免确认名单（只有所有者）
   assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, editor)).status, 403);

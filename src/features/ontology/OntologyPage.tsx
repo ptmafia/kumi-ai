@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { creatorOffReason } from "@/app/kumiCreators";
 import { ChevronRight, Network, PencilLine, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
@@ -73,7 +72,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
         description={t(ONTOLOGY_TAB_HELP.overview)}
         actions={
           editable && core && hasScenarios ? (
-            <Button disabled={!!creatorOffReason("ontology")} title={creatorOffReason("ontology")} onClick={newScenario} data-ontology-new-scenario>
+            <Button onClick={newScenario} data-ontology-new-scenario>
               <Plus />
               {t("新建场景本体")}
             </Button>
@@ -104,7 +103,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
             action={
               editable ? (
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button disabled={!!creatorOffReason("ontology")} title={creatorOffReason("ontology")} onClick={() => buildOntology(t("帮我新建一个本体"))} data-ontology-assistant>
+                  <Button onClick={() => buildOntology(t("帮我新建一个本体"))} data-ontology-assistant>
                     <Plus />
                     {t("新建本体")}
                   </Button>
@@ -155,7 +154,7 @@ export function OntologyPage({ data }: { data: Bootstrap }) {
                   description={t("在公共本体之上，加某个业务场景自己的对象、口径和动作，例如「大促复盘」。")}
                   action={
                     editable ? (
-                      <Button variant="secondary" disabled={!!creatorOffReason("ontology")} title={creatorOffReason("ontology")} onClick={newScenario} data-ontology-scratch>
+                      <Button variant="secondary" onClick={newScenario} data-ontology-scratch>
                         <Plus />
                         {t("新建场景本体")}
                       </Button>

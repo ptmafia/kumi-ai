@@ -728,12 +728,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources,
         // @ 选择器的「团队常用」（server/recommend.ts）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
-        // creators：创建能力（入口按钮按它置灰）；approval：Kumi 会话的默认确认方式（「权限与执行」）
+        // approval：Kumi 会话的默认确认方式（「权限与执行」）
         ...(kumiId
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: a?.version ?? 1, creators: p.creators, approval: p.approval } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: a?.version ?? 1, approval: p.approval } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -769,8 +769,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               .object({
                 approval: z.enum(["ask", "sandbox", "solo"]),
                 autoApprove: z.array(z.string().min(1).max(80)).max(40),
-                sandboxTools: z.boolean(),
-                creators: z.object({ app: z.boolean(), integration: z.boolean(), ontology: z.boolean(), skill: z.boolean(), mcp: z.boolean() }).partial(),
                 tableWrite: z.boolean(),
                 artifactEnabled: z.boolean(),
                 interactiveUi: z.boolean(),

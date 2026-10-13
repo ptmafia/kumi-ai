@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { creatorOffReason } from "@/app/kumiCreators";
 import { useFullResource } from "@/lib/useFullResource";
 import { BookOpen, Download, Sparkles, Upload } from "lucide-react";
 import { openKumiBuild } from "@/features/home/openKumi";
@@ -98,7 +97,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         </Button>
         {upload}
         {canEdit && (
-          <Button disabled={!!creatorOffReason("skill")} title={creatorOffReason("skill")} onClick={() => openKumiBuild("skill")} data-skill-create>
+          <Button onClick={() => openKumiBuild("skill")} data-skill-create>
             <Sparkles />
             {t("创建技能")}
           </Button>

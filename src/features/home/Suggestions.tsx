@@ -1,5 +1,4 @@
 import { ArrowLeftRight, CircleHelp, MessageSquareText, Network, Plus, Upload, Zap } from "lucide-react";
-import { creatorOffReason } from "@/app/kumiCreators";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import type { SuggestionView } from "./homeModel";
@@ -63,11 +62,11 @@ export function OnboardingCard({ onOntology, onConnect }: { onOntology: () => vo
         </h2>
         <p className="m-0 text-caption text-ink-2">{t("建一套本体：有哪些对象、指标怎么算。建好后 Kumi 按你的口径回答，每个数字都写明出处。")}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" disabled={!!creatorOffReason("ontology")} title={creatorOffReason("ontology")} onClick={onOntology}>
+          <Button variant="secondary" size="sm" onClick={onOntology}>
             <Plus />
             {t("新建本体")}
           </Button>
-          <Button variant="ghost" size="sm" disabled={!!creatorOffReason("integration")} title={creatorOffReason("integration")} onClick={onConnect}>
+          <Button variant="ghost" size="sm" onClick={onConnect}>
             <ArrowLeftRight />
             {t("接入数据")}
           </Button>

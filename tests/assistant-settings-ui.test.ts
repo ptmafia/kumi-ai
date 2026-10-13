@@ -66,7 +66,7 @@ test("草稿：改没改、保存内容带版本号；开关一项", () => {
   // 权限：所有者保存时才带；数字换回数；改了算改动
   assert.deepEqual(savePayload(d, 7, true).permissions, DEFAULT_KUMI_PERMISSIONS);
   assert.equal(draftChanged({ ...d, permissions: { ...d.permissions, approval: "solo" } }, d), true);
-  assert.equal(draftChanged({ ...d, permissions: { ...d.permissions, creators: { ...d.permissions.creators, app: false } } }, d), true);
+  assert.equal(draftChanged({ ...d, permissions: { ...d.permissions, tableWrite: !d.permissions.tableWrite } }, d), true);
   assert.equal(limitError("maxTurns", "0"), "请填写 1–200 之间的整数");
   assert.equal(limitError("approvalTimeoutSeconds", "1800"), undefined);
   assert.match(limitError("timeoutSeconds", "")!, /分钟数/);
@@ -106,8 +106,8 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.equal(html.match(/逐个设置/g)?.length, 2);
   assert.doesNotMatch(html, /这一项不能关|每次都要你确认<\/p>/, "不再有「写操作每次确认（不能改）」的说明块");
   const perm = html.slice(html.indexOf("data-assistant-permissions"));
-  for (const s of ["确认方式", "代码执行", "数据表写入", "保存到资产库", "交互卡片", "读取工作空间资产", "保存记忆", "免确认的工具", "创建能力", "做应用", "接入数据", "搭建本体", "创建技能", "接入 MCP", "委派", "运行上限", "最大轮数", "运行超时（分钟）", "确认超时（分钟）", "思考等级"]) assert.ok(perm.includes(s), `权限与执行里有「${s}」`);
-  assert.match(perm, /关掉后对应的入口按钮不可用，Kumi 也不会进这种搭建/);
+  for (const s of ["确认方式", "数据表写入", "保存到资产库", "交互卡片", "读取工作空间资产", "保存记忆", "免确认的工具", "委派", "运行上限", "最大轮数", "运行超时（分钟）", "确认超时（分钟）", "思考等级"]) assert.ok(perm.includes(s), `权限与执行里有「${s}」`);
+  for (const s of ["创建能力", "代码执行"]) assert.ok(!perm.includes(s), `权限与执行里没有「${s}」（搭建在输入框「+」里选；运行代码是内置能力）`);
   assert.match(perm, /只有工作空间所有者可以改这一节/, "编辑者：只读说明");
   assert.match(perm, /role="switch"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*role="switch"/, "编辑者：开关只读");
   // 指定 Agent：列出看得到的已发布 Agent

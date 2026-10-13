@@ -15,7 +15,7 @@ import { createAsset, getAsset, listAssets, updateAsset, workspaceOwner } from "
 import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
-import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, KUMI_CREATOR_KINDS, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
+import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
@@ -177,9 +177,10 @@ export async function kumiPermissions(workspaceId: string): Promise<KumiPermissi
  *   模型            设置里的默认模型 → 工作空间默认模型 → 行上的
  *   prompt          产品指令 + 「团队说明」一节
  *   权限与执行      permissions（kumiPermissionsOf）：approval → soloMode / sandboxConfirm（会话没设确认方式时生效）、autoApprove、
- *                   sandboxTools（且平台有执行服务）、tableWrite / artifactEnabled / interactiveUi / workspaceAssets / memoryWrite、
+ *                   tableWrite / artifactEnabled / interactiveUi / workspaceAssets / memoryWrite、
  *                   subAgentIds（delegableAgents ∩ 委派设置）、maxTurns / timeoutSeconds / approvalTimeoutSeconds / reasoningLevel
- *   搭建开关        一律关（创建能力只决定能不能进搭建模式，开关由 build-modes.ts withBuildFlags 在搭建里打开）；记忆读取固定开
+ *   运行代码        内置：平台开通了执行服务就开
+ *   搭建开关        一律关（由 build-modes.ts withBuildFlags 在搭建里打开）；记忆读取固定开
  */
 export async function resolveKumiConfig(sender: Context, row: Resource): Promise<AgentConfig> {
   const me: Context = { ...sender, trusted: false, system: false };
@@ -234,7 +235,8 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
     workspaceAssets: perm.workspaceAssets,
     interactiveUi: perm.interactiveUi,
     artifactEnabled: perm.artifactEnabled,
-    sandboxTools: perm.sandboxTools && !!platformSandbox(),
+    // 运行代码是 Kumi 的内置能力：平台开通了执行服务就开（2026-10-13 用户决定，不单独开关）
+    sandboxTools: !!platformSandbox(),
     ...kumiApprovalFlags(perm.approval),
     autoApprove: perm.autoApprove,
     subAgentIds: await delegateIds(me, perm),
@@ -288,13 +290,12 @@ export async function assistantSettingsView(ctx: Context): Promise<AssistantSett
   return viewOf(ctx, settings, await assistantCatalog(ctx));
 }
 
-/** 两份权限之间改了哪些（审计用）：顶层键，creators / delegate / limits 细到子键（creators.app、limits.maxTurns…） */
+/** 两份权限之间改了哪些（审计用）：顶层键，delegate / limits 细到子键（limits.maxTurns…） */
 function permissionChanges(a: KumiPermissions, b: KumiPermissions): string[] {
   const out: string[] = [];
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   for (const k of Object.keys(b) as (keyof KumiPermissions)[]) {
-    if (k === "creators") for (const c of KUMI_CREATOR_KINDS) a.creators[c] !== b.creators[c] && out.push(`creators.${c}`);
-    else if (k === "limits") for (const l of Object.keys(b.limits) as (keyof KumiPermissions["limits"])[]) a.limits[l] !== b.limits[l] && out.push(`limits.${l}`);
+    if (k === "limits") for (const l of Object.keys(b.limits) as (keyof KumiPermissions["limits"])[]) a.limits[l] !== b.limits[l] && out.push(`limits.${l}`);
     else if (k === "delegate") {
       if (a.delegate.mode !== b.delegate.mode) out.push("delegate.mode");
       if (!same([...a.delegate.agentIds].sort(), [...b.delegate.agentIds].sort())) out.push("delegate.agentIds");
@@ -313,7 +314,7 @@ export type AssistantSettingsPatch = {
   /** 每一类给的是查看者看得到的项里关掉的那些；他看不到的项保留原来的开关 */
   disabled?: Partial<Record<AssistantDisabledKind, string[]>>;
   /** 「权限与执行」（只有所有者能改）：给出的部分覆盖原来的，再规范化（kumiPermissionsOf） */
-  permissions?: Partial<Omit<KumiPermissions, "creators" | "delegate" | "limits">> & { creators?: Partial<KumiPermissions["creators"]>; delegate?: Partial<KumiPermissions["delegate"]>; limits?: Partial<KumiPermissions["limits"]> };
+  permissions?: Partial<Omit<KumiPermissions, "delegate" | "limits">> & { delegate?: Partial<KumiPermissions["delegate"]>; limits?: Partial<KumiPermissions["limits"]> };
   /** 打开页面时的版本号：别人在这之后保存过就 409，免得互相覆盖 */
   baseVersion?: number;
 };
@@ -374,7 +375,6 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
       const want = kumiPermissionsOf({
         ...was,
         ...pp,
-        creators: { ...was.creators, ...pp.creators },
         limits: { ...was.limits, ...pp.limits },
         delegate: {
           ...was.delegate,

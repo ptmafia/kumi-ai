@@ -257,22 +257,17 @@ export type AssistantSettings = {
   /** 权限与执行（2026-10-13 更正：Kumi 的权限与能力可设置）；没有 = 默认（shared/assistant.ts DEFAULT_KUMI_PERMISSIONS） */
   permissions?: KumiPermissions;
 };
-/** Kumi 能进的搭建（创建能力）：做应用 / 接入数据 / 搭建本体 / 创建技能 / 接入 MCP，默认全开 */
-export type KumiCreators = { app: boolean; integration: boolean; ontology: boolean; skill: boolean; mcp: boolean };
 /**
  * 「Kumi 助手 → 权限与执行」（与 Agent 编辑器「高级」同一套字段与文案）：
  *   approval     默认确认方式：ask 始终询问 / sandbox 重要操作时询问（沙箱内自动）/ solo 自动运行（自动放行、每步审计）
  *   autoApprove  免确认的工具名
- *   sandboxTools 运行代码（平台没有执行服务时不起作用）；sandboxConfirm 由 approval 推出（ask = 执行前确认）
- *   creators     创建能力；关掉的搭建模式进不去，入口按钮不可用
+ *   运行代码是内置能力（平台开通了执行服务就开），不在这里；执行前确认由 approval 推出（ask = 执行前确认）
  *   delegate     委派：all = 全部已发布 Agent，some = 只给 agentIds，none = 不委派
  *   limits       最大轮数 / 超时（秒）/ 等待确认超时（秒）/ 默认思考深度
  */
 export type KumiPermissions = {
   approval: "ask" | "sandbox" | "solo";
   autoApprove: string[];
-  sandboxTools: boolean;
-  creators: KumiCreators;
   tableWrite: boolean;
   artifactEnabled: boolean;
   interactiveUi: boolean;
@@ -478,9 +473,9 @@ export type Bootstrap = {
   /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */
   ruleMail?: boolean;
   /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
-   * version 是 Kumi 配置的当前版本（settings.assistant.version）；creators 是创建能力（入口按钮按它置灰，没有 = 全开）；
+   * version 是 Kumi 配置的当前版本（settings.assistant.version）；
    * approval 是 Kumi 会话的默认确认方式（「Kumi 助手 → 权限与执行」，没有 = ask） */
-  assistant?: { agentId: string; canEdit: boolean; version: number; creators?: KumiCreators; approval?: KumiPermissions["approval"] };
+  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"] };
   /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
 };

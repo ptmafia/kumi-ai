@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Bootstrap, KumiCreators } from "../../../../shared/types";
+import type { Bootstrap } from "../../../../shared/types";
 import { builtinEnvOf } from "../../../../shared/builtin-skills.ts";
 import type { AssistantSettingsView } from "../../../../shared/assistant.ts";
 import { Pick } from "@/components/Field";
@@ -18,15 +18,6 @@ const approvalOptions = () => [
   { value: "ask", label: t("始终询问"), description: t("要确认的操作都先问你，代码执行也问") },
   { value: "sandbox", label: t("重要操作时询问"), description: t("在隔离的执行环境里执行代码、改文件直接做；写入外部系统、发出去的操作仍先问你") },
   { value: "solo", label: t("自动运行"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
-];
-
-/** 创建能力：做应用 / 接入数据 / 搭建本体 / 创建技能 / 接入 MCP（Kumi 的五种搭建） */
-const creatorRows = (): { key: keyof KumiCreators; title: string; description: string }[] => [
-  { key: "app", title: t("做应用"), description: permissionDescription.appCreator() },
-  { key: "integration", title: t("接入数据"), description: permissionDescription.integrationCreator() },
-  { key: "ontology", title: t("搭建本体"), description: permissionDescription.ontologyCreator() },
-  { key: "skill", title: t("创建技能"), description: t("让它把一套做法存成工作空间的技能，每次保存都要你确认。") },
-  { key: "mcp", title: t("接入 MCP"), description: t("让它找到 MCP 服务的地址、建好连接并选好要用的工具，保存前要你确认。") },
 ];
 
 /** 一小组：小标题 + 一句说明 + 内容 */
@@ -81,15 +72,9 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
         </div>
       </Block>
       <Block id="assistant-abilities" title={t("执行能力")}>
+        {/* 运行代码是 Kumi 的内置能力、默认开启，不单独开关；执行前要不要确认跟着上面的确认方式。执行服务没开通时说明 */}
+        {!sandboxReady && <SandboxGapNote data={data} />}
         <div className={box}>
-          <PermissionSwitch
-            title={FIELD_LABEL.sandboxTools}
-            description={permissionDescription.sandboxTools()}
-            note={p.sandboxTools && !sandboxReady ? <SandboxGapNote data={data} /> : p.sandboxTools ? t("执行前要不要确认跟着上面的确认方式：「始终询问」时每次都问。") : undefined}
-            checked={p.sandboxTools}
-            onChange={(v) => set({ sandboxTools: v })}
-            readOnly={readOnly}
-          />
           <PermissionSwitch title={FIELD_LABEL.tableWrite} description={permissionDescription.tableWrite()} checked={p.tableWrite} onChange={(v) => set({ tableWrite: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.artifactEnabled} description={permissionDescription.artifactEnabled()} checked={p.artifactEnabled} onChange={(v) => set({ artifactEnabled: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.interactiveUi} description={permissionDescription.interactiveUi()} checked={p.interactiveUi} onChange={(v) => set({ interactiveUi: v })} readOnly={readOnly} />
@@ -103,21 +88,6 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
           resources={data.resources}
           description={t("在会话的确认卡上勾「以后自动允许」后出现在这里，对工作空间里所有人和 Kumi 的会话生效；这里只能移除。")}
         />
-      </Block>
-      <Block id="assistant-creators" title={t("创建能力")} description={t("默认全开。关掉后对应的入口按钮不可用，Kumi 也不会进这种搭建。")}>
-        <div className={box}>
-          {creatorRows().map((c) => (
-            <PermissionSwitch
-              key={c.key}
-              title={c.title}
-              description={c.description}
-              note={c.key === "app" && appGapOf(data) ? <AppGapNote data={data} /> : undefined}
-              checked={p.creators[c.key]}
-              onChange={(v) => set({ creators: { ...p.creators, [c.key]: v } })}
-              readOnly={readOnly}
-            />
-          ))}
-        </div>
       </Block>
       <Block id="assistant-delegate" title={t("委派")} description={t("Kumi 遇到合适的任务时交给这些 Agent 处理。每个人只能委派给自己看得到的 Agent。")}>
         <div className="max-w-sm">

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { creatorOffReason } from "@/app/kumiCreators";
 import { useConfirm } from "@/components/useConfirm";
 import { Compass, Hammer, LayoutTemplate, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -112,7 +111,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
                 <LayoutTemplate />
                 {t("从模板或资产创建")}
               </Button>
-              <Button disabled={!!creatorOffReason("app")} title={creatorOffReason("app")} onClick={() => void newApp()} data-apps-new>
+              <Button onClick={() => void newApp()} data-apps-new>
                 <Plus />
                 {t("entry::新建应用")}
               </Button>
@@ -168,7 +167,7 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
             action={
               tab === "mine" && editable ? (
                 <div className="flex max-w-xl flex-col items-center gap-3">
-                  <Button disabled={!!creatorOffReason("app")} title={creatorOffReason("app")} onClick={() => void newApp()}>
+                  <Button onClick={() => void newApp()}>
                     <Plus />
                     {t("entry::新建应用")}
                   </Button>

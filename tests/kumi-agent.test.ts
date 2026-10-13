@@ -92,7 +92,7 @@ test("新工作空间：有且只有一个 Kumi，记在设置与 bootstrap 里�
   assert.equal(agents[0].name, "Kumi");
   assert.equal(agents[0].data.system, "kumi");
   assert.equal(agents[0].data.status, "ready");
-  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, creators: { app: true, integration: true, ontology: true, skill: true, mcp: true }, approval: "ask" });
+  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, approval: "ask" });
   const s = await settingsNow();
   assert.deepEqual(s, { agentId: kumiId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
   assert.ok(boot.resources.some((r: any) => r.kind === "skill" && r.name === EXAMPLE_SKILL_NAME), "示例技能还在");

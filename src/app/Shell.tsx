@@ -21,7 +21,6 @@ import { NotificationBell } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
-import { setKumiCreators } from "./kumiCreators";
 
 const KEY = "kumi-sidebar-collapsed";
 
@@ -29,7 +28,6 @@ const KEY = "kumi-sidebar-collapsed";
 export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
   const settings = props.data.settings;
   const builders = useMemo(() => hiddenAgentIds(settings ?? {}), [settings]);
-  setKumiCreators(props.data.assistant?.creators);
   return (
     <HiddenAgentsProvider value={builders}>
       <ShellLayout {...props} />

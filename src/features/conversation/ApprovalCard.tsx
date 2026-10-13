@@ -215,13 +215,13 @@ export function ApprovalCard({
               value={reason}
               autoFocus
               aria-label={t("审批理由")}
-              placeholder={t("说明允许或拒绝的理由，Agent 会看到")}
+              placeholder={t("说明允许或拒绝的理由，会一并告诉回答者")}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReasonOpen(true)}>
               <Plus />
-              {t("附上理由（Agent 会看到）")}
+              {t("附上理由（会一并告诉回答者）")}
             </Button>
           )}
           <div className="sticky bottom-0 -mx-4 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">

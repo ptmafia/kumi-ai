@@ -61,6 +61,7 @@ export function ConversationHeader({
   const progressData = latestBuildProgress(turns);
   // 搭建页头的标签替代原来「与 X」的位置（设计 §4.2）：Kumi 会话在搭建时不再显示「与 Kumi」
   const building = !!buildBadge(session.build);
+  const renameHint = t("点击改名");
   const showAgent = !!agent && !(building && agent.data.system === "kumi");
   const finish = async (save: boolean) => {
     if (settled.current) return;
@@ -98,7 +99,7 @@ export function ConversationHeader({
           type="button"
           disabled={!canEdit}
           // 长会话名截断：悬停看全文（门槛 M03）
-          title={canEdit ? `${title}\n${t("点击改名")}` : title}
+          title={canEdit ? [title, renameHint].join("\n") : title}
           onClick={() => {
             settled.current = false;
             setValue(title);

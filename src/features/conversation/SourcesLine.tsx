@@ -9,7 +9,8 @@ import { useId, useState } from "react";
 import { Brain, ChevronDown, ChevronUp, FileText, Network, type LucideIcon } from "lucide-react";
 import { go } from "@/app/useRoute";
 import { cn } from "@/lib/utils";
-import { joinList, t } from "@/lib/i18n";
+import { joinList, locale, t } from "@/lib/i18n";
+import { coreDisplayName } from "../../../shared/ontology/core-titles.ts";
 import { msg } from "../../../shared/i18n/index.ts";
 import { sourceChips, type SourceChip, type SourceKind, type SourceRef } from "../../../shared/sources";
 
@@ -92,10 +93,12 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
 }
 
 /** 「用到：」一行 + 来源面板；没有来源时不显示 */
-export function SourcesLine({ sources, defaultOpen = false }: { sources: SourceRef[] | undefined; defaultOpen?: boolean }) {
+export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: SourceRef[] | undefined; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
-  if (!sources?.length) return null;
+  if (!raw?.length) return null;
+  // 公共本体的默认名按界面语言显示（门槛 K04、一致性审查附录 A-34）：英日界面不出现「公共本体」
+  const sources = raw.map((s) => (s.kind === "ontology" && s.layer === "core" ? { ...s, name: coreDisplayName(s.name, locale()) } : s));
   const chips = sourceChips(sources);
   return (
     <div data-sources-line className="flex min-w-0 flex-col gap-2">

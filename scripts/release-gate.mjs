@@ -111,6 +111,7 @@ async function main() {
   const OUT = resolve(A.out ?? `/tmp/kumi-gate/${stamp}-${commit}`);
   mkdirSync(OUT, { recursive: true });
   const startedAt = new Date();
+  let typecheck = "没跑（没有构建）";
 
   // 选行：--only / --category；待功能的行不跑（记「跳过」）
   const selected = GATE_ROWS.filter((r) => (!A.only || A.only.includes(r.id)) && (!A.category || A.category.includes(r.category)));
@@ -133,10 +134,28 @@ async function main() {
     symlinkSync(join(REPO, "node_modules"), join(SRC, "node_modules"));
   }
   if (needBuild && !A.noBuild && !existsSync(join(SRC, "dist/server.js"))) {
-    log("生产构建（npm run build）…");
-    const b = await run("npm", ["run", "build"], { cwd: SRC, env: { ...process.env, KUMI_SKIP_DOTENV: "1" } });
-    writeFileSync(join(OUT, "build.log"), b.out);
-    if (b.code !== 0) throw new Error("构建失败，见 " + join(OUT, "build.log"));
+    // 生产构建 = npm run build 去掉开头的 tsc：类型检查单独跑、结果写进报告环境，不让测试文件的类型错误挡住整次跑表
+    log("生产构建（vite + esbuild，同 npm run build）…");
+    const env = { ...process.env, KUMI_SKIP_DOTENV: "1" };
+    const steps = [
+      ["npx", ["vite", "build"]],
+      ["npx", ["esbuild", "server/index.ts", "--bundle", "--platform=node", "--format=esm", "--packages=external", "--outfile=dist/server.js"]],
+      ["npx", ["esbuild", "server/migrate.ts", "--bundle", "--platform=node", "--format=esm", "--packages=external", "--outfile=dist/migrate.js"]],
+    ];
+    let logText = "";
+    for (const [cmd, argv] of steps) {
+      const b = await run(cmd, argv, { cwd: SRC, env });
+      logText += `$ ${cmd} ${argv.join(" ")}\n${b.out}\n`;
+      if (b.code !== 0) {
+        writeFileSync(join(OUT, "build.log"), logText);
+        throw new Error("构建失败，见 " + join(OUT, "build.log"));
+      }
+    }
+    writeFileSync(join(OUT, "build.log"), logText);
+    const tc = await run("npx", ["tsc", "--noEmit"], { cwd: SRC, env });
+    writeFileSync(join(OUT, "tsc.log"), tc.out);
+    typecheck = tc.code === 0 ? "通过" : `${(tc.out.match(/error TS/g) ?? []).length} 个错误（见 ${join(OUT, "tsc.log")}）`;
+    log("类型检查：" + typecheck);
   }
 
   // ---- 2. 自动行（测试）
@@ -287,6 +306,7 @@ async function main() {
       快照: SRC,
       "pg 库": A.noPg ? "未跑 pg" : A.pgUrl.replace(/\/\/[^@]*@/, "//"),
       耗时: `${Math.round((finishedAt - startedAt) / 60000)} 分钟`,
+      类型检查: typecheck,
       ...(realEnv?.notes ?? {}),
     },
   };

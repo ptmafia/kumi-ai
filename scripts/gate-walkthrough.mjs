@@ -1,5 +1,5 @@
 // 发布门槛表（server/evals/gate.ts；设计 docs/superpowers/specs/2026-10-13-reliability-coherence-share-trust-design.md §1.5）的门槛走查：
-// 覆盖 B06、D09、E10、F03、F05、G06、K04、K10、N05 的界面部分。生产构建 + 脚本模型（tests/helpers/scripted-model.ts，不调真实模型）+
+// 覆盖 B06、D09、E10、F03、F05、G06、K04、K10、N05、M02、M04 的界面部分。生产构建 + 脚本模型（tests/helpers/scripted-model.ts，不调真实模型）+
 // 门槛假平台（scripts/gate/fake-platforms.ts）+ 本地执行器（sandbox/local-executor）；随机端口、临时数据目录，不碰 3008、不读 .env。
 //
 // 数据：scripts/gate-walk-setup.ts 建所有者「林夏」、模型连接、「规模 40」工作空间（40 个本体），再由 scripts/gate/seed.ts 种门槛数据
@@ -63,6 +63,8 @@ const ALL_ROWS = [
   "K04",
   "K10",
   "N05",
+  "M02",
+  "M04",
 ];
 const ROWS = (process.env.GATE_ROWS || "")
   .split(/[,\s]+/)
@@ -198,6 +200,94 @@ const hitCheck = (el) => {
     }
   }
   return "";
+};
+
+/**
+ * M02 / M04：页面与对话框的几何——无横向溢出；首屏里的按钮不被截在屏幕外、不被别的元素盖住（主按钮可见）；
+ * 放不下的页签栏能横向滚动且有渐隐提示（scroll-fade-x 或 mask-image）。root 是对话框时只量对话框里面。
+ */
+const geometryCheck = (rootSel) => {
+  const bad = [];
+  const root = rootSel ? document.querySelector(rootSel) : document.body;
+  if (!root) return ["找不到要量的区域 " + rootSel];
+  const se = document.scrollingElement;
+  if (se.scrollWidth > se.clientWidth + 1) bad.push(`页面横向溢出 ${se.scrollWidth}>${se.clientWidth}`);
+  if (rootSel) {
+    const r = root.getBoundingClientRect();
+    if (r.left < -1 || r.right > innerWidth + 1) bad.push(`对话框超出屏幕宽度（${Math.round(r.left)}–${Math.round(r.right)} / ${innerWidth}）`);
+    if (root.scrollWidth > root.clientWidth + 1 && getComputedStyle(root).overflowX !== "hidden") bad.push(`对话框内横向溢出 ${root.scrollWidth}>${root.clientWidth}`);
+  } else {
+    const main = document.querySelector("main");
+    if (main && main.scrollWidth > main.clientWidth + 1 && getComputedStyle(main).overflowX !== "visible") bad.push(`主区域横向溢出 ${main.scrollWidth}>${main.clientWidth}`);
+  }
+  for (const tl of root.querySelectorAll('[role="tablist"]')) {
+    if (tl.scrollWidth <= tl.clientWidth + 1) continue;
+    const cs = getComputedStyle(tl);
+    const scrolls = cs.overflowX === "auto" || cs.overflowX === "scroll";
+    const fade = /scroll-fade/.test(tl.className) || (cs.maskImage && cs.maskImage !== "none") || (cs.webkitMaskImage && cs.webkitMaskImage !== "none");
+    if (!scrolls) bad.push(`页签栏放不下且不能横向滚动（${tl.textContent.trim().slice(0, 30)}）`);
+    else if (!fade) bad.push(`页签栏可以滚动但没有渐隐提示（${tl.textContent.trim().slice(0, 30)}）`);
+  }
+  const seen = new Set();
+  for (const el of root.querySelectorAll('button, [role="button"]')) {
+    if (el.closest("[data-user-content], .sr-only, [data-sonner-toaster]")) continue;
+    if (!rootSel && el.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.top >= innerHeight || r.bottom <= 0) continue;
+    // 在横向滚动容器里的按钮（页签栏、横滑列表）滚到别处是正常的
+    let scroller = false;
+    for (let p = el.parentElement; p && p !== root.parentElement; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if ((o === "auto" || o === "scroll") && p.scrollWidth > p.clientWidth + 1) scroller = true;
+    }
+    if (scroller) continue;
+    const name = (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 24) || el.tagName;
+    if (r.left < -1 || r.right > innerWidth + 1) {
+      if (!seen.has("x" + name)) bad.push(`按钮「${name}」被截在屏幕外（${Math.round(r.left)}–${Math.round(r.right)}）`);
+      seen.add("x" + name);
+      continue;
+    }
+    const cx = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2));
+    const cy = Math.min(innerHeight - 1, Math.max(0, r.top + Math.min(r.height / 2, (innerHeight - r.top) / 2)));
+    const hit = document.elementFromPoint(cx, cy);
+    // 吸底 / 吸顶的栏（输入框、保存栏）盖住的是能滚上来的内容：正常，不算遮挡
+    const pinned = (() => {
+      for (let p = hit; p && p !== document.body; p = p.parentElement) {
+        const pos = getComputedStyle(p).position;
+        // 只认「栏」：高度不到视口 40%（盖住大半屏的面板不算，例如窄屏下的预览分栏）
+        if (pos === "fixed" || pos === "sticky") return p.getBoundingClientRect().height < innerHeight * 0.4;
+      }
+      return false;
+    })();
+    const canScroll = (() => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const o = getComputedStyle(p).overflowY;
+        if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight + 1) return true;
+      }
+      return document.scrollingElement.scrollHeight > innerHeight + 1;
+    })();
+    if (hit && pinned && canScroll && !el.closest("[data-composer]")) continue;
+    // 在滚动容器里、中心点已经滚出容器可见范围的（被容器裁掉，滚一下就看得到）：不算遮挡
+    const clipped = (() => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const o = getComputedStyle(p).overflowY;
+        if (o === "auto" || o === "scroll" || o === "hidden") {
+          const pr = p.getBoundingClientRect();
+          if (cy < pr.top || cy > pr.bottom) return true;
+        }
+      }
+      return false;
+    })();
+    if (clipped) continue;
+    if (hit && hit !== el && !el.contains(hit) && !hit.contains(el)) {
+      const who = (hit.getAttribute("aria-label") || hit.getAttribute("data-slot") || hit.tagName).toString().slice(0, 30);
+      if (!seen.has("c" + name)) bad.push(`按钮「${name}」被「${who}」盖住`);
+      seen.add("c" + name);
+    }
+  }
+  return bad;
 };
 
 /** K10：按钮 / 链接 / 页签 / 分段控件文字截断与页面横向溢出（用户内容除外） */
@@ -457,7 +547,7 @@ try {
 
   // ================================================================ B06 / K04：「用到」行与出处面板
   let b06Session = null;
-  if (main && (want("B06") || want("K04") || want("K10"))) {
+  if (main && (want("B06") || want("K04") || want("K10") || want("M02") || want("M04"))) {
     scripts.set("〔B06〕", (i) => {
       const n = i.toolResults.length;
       const hasOnto = !!i.toolDefs.find(
@@ -1156,6 +1246,74 @@ try {
           }
         }
         await ctx.close();
+      }
+    }
+    await setLocale(main, "zh");
+  }
+
+  // ================================================================ M02 / M04：全部页面与对话框在 1280 / 420 完整、无遮挡、无截断
+  // M02 中文，M04 en / ja。页面同 K10；每页再打开最多 3 个对话框（「新建 / 邀请 / 添加」类按钮或 aria-haspopup=dialog）量一遍，Esc 关掉，不提交。
+  if (main && (want("M02") || want("M04"))) {
+    const PAGES = [
+      ["首页", "/#/", "[data-composer]"],
+      ["会话", `/#/c/${b06Session}`, "[data-transcript]"],
+      ["本体总览", "/#/ontology", "main h1"],
+      ["公共本体", "/#/ontology/core", "[data-ontology-tabs], main h1"],
+      ...SETTINGS_TABS.map((tab) => [`设置-${tab}`, `/#/settings/${tab}`, "main h1, main h2"]),
+      ["资产", "/#/assets", "main h1"],
+      ["评估-概览", "/#/evals", "main h1"],
+      ["评估-运行", "/#/evals/runs", "main h1"],
+      ["评估-评估集", "/#/evals/sets", "main h1"],
+    ];
+    const OPENERS = /^(新建|邀请|添加|上传|New|Invite|Add|Upload|新規|招待|追加|アップロード)/;
+    for (const [row, langs] of [["M02", ["zh"]], ["M04", ["en", "ja"]]]) {
+      if (!want(row)) continue;
+      for (const lang of langs) {
+        await setLocale(main, lang);
+        for (const width of [1280, 420]) {
+          const { ctx, page } = await open(main, { width, height: 860, lang });
+          for (const [name, path, sel] of PAGES) {
+            try {
+              await page.goto(main.base + path);
+              await page.locator(sel).first().waitFor({ timeout: 15000 }).catch(() => {});
+              await page.waitForTimeout(600);
+              const bad = await page.evaluate(geometryCheck, null);
+              const p = bad.length ? await shot(page, `${row}-${lang}-${width}-${name}`) : "";
+              gate(row, !bad.length, bad.length ? `[${lang} ${width}] ${name}（${path}）：${bad.slice(0, 4).join("；")}${bad.length > 4 ? `；等 ${bad.length} 处` : ""}（${p}）` : `[${lang} ${width}] ${name} 完整、无遮挡`);
+              // 对话框
+              const triggers = await page.evaluate((src) => {
+                const re = new RegExp(src);
+                const out = [];
+                for (const b of document.querySelectorAll("main button, header button")) {
+                  const t = (b.textContent || b.getAttribute("aria-label") || "").trim();
+                  if (b.disabled || !b.getBoundingClientRect().width) continue;
+                  if (b.getAttribute("aria-haspopup") === "dialog" || re.test(t)) out.push(t);
+                }
+                return [...new Set(out)].slice(0, 3);
+              }, OPENERS.source);
+              for (const t of triggers) {
+                const btn = page.locator("main button, header button").filter({ hasText: t }).first();
+                if (!(await btn.count())) continue;
+                await btn.click({ timeout: 3000 }).catch(() => {});
+                const dlg = page.locator('[role="dialog"], [role="alertdialog"]').last();
+                const opened = await dlg.waitFor({ state: "visible", timeout: 2500 }).then(() => true).catch(() => false);
+                if (opened) {
+                  await page.waitForTimeout(300);
+                  const dbad = await page.evaluate(geometryCheck, '[role="dialog"]:last-of-type, [role="alertdialog"]:last-of-type');
+                  const dp = dbad.length ? await shot(page, `${row}-${lang}-${width}-${name}-dialog-${t.slice(0, 8)}`) : "";
+                  gate(row, !dbad.length, dbad.length ? `[${lang} ${width}] ${name} 的对话框「${t}」：${dbad.slice(0, 3).join("；")}（${dp}）` : `[${lang} ${width}] ${name} 的对话框「${t}」完整、无遮挡`);
+                }
+                await page.keyboard.press("Escape").catch(() => {});
+                await page.waitForTimeout(250);
+                // 菜单（不是对话框）也关掉；回到原页面
+                if (!page.url().endsWith(path.replace(/^\//, ""))) await page.goto(main.base + path).catch(() => {});
+              }
+            } catch (e) {
+              gate(row, false, `[${lang} ${width}] ${name} 走查异常：` + (e?.message ?? e));
+            }
+          }
+          await ctx.close();
+        }
       }
     }
     await setLocale(main, "zh");

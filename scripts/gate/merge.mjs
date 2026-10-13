@@ -17,7 +17,9 @@ const reports = files.map((f) => JSON.parse(readFileSync(f, "utf8")));
 const rank = { red: 3, green: 2, skip: 1, notrun: 0 };
 const rows = reports[0].rows.map((r0) => {
   const all = reports.map((rep) => rep.rows.find((x) => x.id === r0.id)).filter(Boolean);
-  const ran = all.filter((x) => x.verdict !== "notrun");
+  let ran = all.filter((x) => x.verdict !== "notrun");
+  // 「无测法」是写那份报告时的状态：别的报告里这一行已经按测法跑过了，就以跑过的为准
+  if (ran.some((x) => !x.noMethod)) ran = ran.filter((x) => !x.noMethod);
   if (!ran.length) return all.find((x) => !/这次没(选|跑)/.test(String(x.actual))) ?? r0;
   const reds = ran.filter((x) => x.verdict === "red");
   if (reds.length) {

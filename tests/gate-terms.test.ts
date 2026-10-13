@@ -13,9 +13,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { found } from "./helpers/i18n-scan.ts";
-import { BANNED_COPY } from "../scripts/walkthrough-copy-guard.mjs";
-
 import { BY_MODULE } from "../shared/i18n/locales/index.ts";
+// 走查脚本是没有类型声明的 .mjs：按变量路径动态导入（不让 tsc 去找声明）
+const GUARD = "../scripts/walkthrough-copy-guard.mjs";
+const { BANNED_COPY } = (await import(GUARD)) as { BANNED_COPY: string[] };
+
 
 /** 附录 A.3「不用」列：子串禁用 */
 const TERM_SUBSTR: { word: string; use: string }[] = [

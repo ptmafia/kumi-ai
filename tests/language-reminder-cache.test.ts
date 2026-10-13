@@ -12,7 +12,7 @@ const R = LANGUAGE_REMINDERS.zh;
 const cc = { type: "ephemeral" };
 
 test("工具结果（文字拼成字符串）末尾的提醒：挪成与 tool_result 平级的末尾 text 块，断点留在 tool_result 上", () => {
-  const payload = {
+  const payload: any = {
     model: "m",
     messages: [
       { role: "user", content: [{ type: "text", text: "查一下" }] },
@@ -30,7 +30,7 @@ test("工具结果（文字拼成字符串）末尾的提醒：挪成与 tool_re
 });
 
 test("inline-tools：最后是加载工具的系统消息时，提醒放到它的末尾（tool_addition 之后），tool_result 不带提醒", () => {
-  const payload = {
+  const payload: any = {
     messages: [
       { role: "user", content: [{ type: "text", text: "加载" }] },
       { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "load_mcp_tools", input: {} }] },

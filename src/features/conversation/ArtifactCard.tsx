@@ -85,8 +85,12 @@ export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开�
         <AppWindow className="size-4 text-ink-3" />
       </span>
       <div className="min-w-[10rem] flex-1">
-        <p className="m-0 truncate text-ui font-medium text-ink">{title}</p>
-        <p className="m-0 truncate font-mono text-caption text-ink-3">{url.replace(/^https:\/\//, "")}</p>
+        <p className="m-0 truncate text-ui font-medium text-ink" title={title}>
+          {title}
+        </p>
+        <p className="m-0 truncate font-mono text-caption text-ink-3" title={url}>
+          {url.replace(/^https:\/\//, "")}
+        </p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <Button variant="ghost" size="sm" asChild>

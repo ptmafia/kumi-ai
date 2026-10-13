@@ -51,7 +51,19 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
-  const closeArtifact = useCallback(() => setOpen(null), []);
+  // 关掉分栏后焦点回到打开它的那个按钮（「打开预览」、资产卡片），不落到 <body>（docs/ui-patterns.md「焦点」）
+  const opener = useRef<HTMLElement | null>(null);
+  const openArtifact = useCallback((a: OpenArtifact) => {
+    opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    setOpen(a);
+  }, []);
+  const closeArtifact = useCallback(() => {
+    setOpen(null);
+    requestAnimationFrame(() => {
+      const el = opener.current;
+      if (el?.isConnected) el.focus();
+    });
+  }, []);
   // 应用工具界面的环境（交互卡片 §5.5、§5.6）：发消息、展开到右侧分栏
   const appEnv = useMemo<AppViewEnv>(
     () => ({
@@ -174,7 +186,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             variant="page"
             {...c.transcript}
             activeArtifact={open?.url ?? open?.content}
-            onOpenArtifact={setOpen}
+            onOpenArtifact={openArtifact}
             onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}

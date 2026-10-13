@@ -66,3 +66,10 @@ test("Composer：标签显示调用方给的名字与说明；× 的名字仍按
   // 「+」的名字写上「让 Kumi 搭」
   assert.match(html, /aria-label="添加附件、引用资产、使用技能，或让 Kumi 搭"/);
 });
+
+test("首页：成员也能发起会话（只读只给查看者），搭建入口卡只给编辑者以上", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
+  assert.match(src, /const canEdit = canRun\(data\.workspace\.role\)/);
+  assert.match(src, /canBuild && <OnboardingCard/);
+});

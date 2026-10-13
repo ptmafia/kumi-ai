@@ -4,7 +4,7 @@ import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import type { HomeSuggestions } from "../../../shared/home-suggestions.ts";
 import { Button } from "@/components/ui/button";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole, canRun } from "@/app/permissions";
 import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
@@ -44,7 +44,9 @@ const storageIO = { read: readStorage, write: writeStorage };
  */
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
-  const canEdit = canEditRole(data.workspace.role);
+  // 能不能在首页发起会话：除了查看者都能（成员也能问 Kumi；查看者在下面换成「共享给我的」）。搭建入口另按编辑者以上
+  const canEdit = canRun(data.workspace.role);
+  const canBuild = canEditRole(data.workspace.role);
   const kumiId = data.assistant?.agentId;
   const kumiRow = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
   // 技能与模型按运行时同一规则补上（kumiView）：/ 选择、推理深度与实际运行一致
@@ -308,7 +310,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">
             <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
-            {!home.hasPublishedOntology && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
+            {!home.hasPublishedOntology && canBuild && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>

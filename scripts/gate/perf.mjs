@@ -213,7 +213,7 @@ export async function runPerf(o) {
   const fresh = async () => {
     const dir = mkdtempSync(join(tmpdir(), "kumi-gate-perf-"));
     const srv = await startServer(resolve(o.serverJs), dir);
-    const w = await setup(srv, fake.fake);
+    const w = await setup(srv, fake);
     return { dir, srv, ...w };
   };
   const done = async (env) => {

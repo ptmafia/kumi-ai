@@ -20,6 +20,9 @@ const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Conte
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
 const out = process.env.COMPOSER_WALK_OUT || join("/tmp/kumi-composer-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
+// 「+ → 让 Kumi 搭」的 1280 / 420 截图（chip-0N-*.png）另存一份的目录，默认同 out
+const shotsDir = process.env.COMPOSER_WALK_SHOTS || out;
+mkdirSync(shotsDir, { recursive: true });
 
 // ---- 假模型：「慢慢来」先等 4 秒再回答；「调用工具」先调确认类工具（等人确认）；其余直接回答
 const bodies = [];
@@ -532,6 +535,92 @@ try {
     );
   const chipNames = () => p.locator('[data-composer-chip="attachment"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("title")}:${e.getAttribute("data-attachment-status")}`));
   const allDone = (n) => until(async () => { const c = await chipNames(); return c.length === n && c.every((x) => x.endsWith(":done")); });
+  // ---- 「+」菜单的「让 Kumi 搭」（2026-10-13 二）：只放有权限的项（所有者：五项都有，接入 MCP 只给所有者）；选了是输入框里可移除的标签，
+  //      占位写这种搭建怎么开口；会话页选了再发送 = 先 POST /sessions/:id/build/start，页头变成搭建标签
+  const BUILD_OPTIONS = ["ontology", "integration", "app", "skill", "mcp"];
+  const BUILD_LABELS = ["搭本体", "接数据", "做应用", "存成技能", "接入 MCP"];
+  /** 1280×800 与 420×800 各截一张到 shotsDir（prepare 在每个尺寸下把界面摆好） */
+  const pairShots = async (name, prepare) => {
+    for (const [w, h] of [
+      [1280, 800],
+      [420, 800],
+    ]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(300);
+      await prepare(w);
+      await p.waitForTimeout(300);
+      await p.screenshot({ path: join(shotsDir, `${name}-${w}.png`) });
+    }
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.waitForTimeout(300);
+  };
+  const plus = () => p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]');
+  const openBuildMenu = async () => {
+    if (!(await p.locator("[data-build-option]").count())) await plus().click();
+    await p.locator("[data-build-option]").first().waitFor();
+  };
+  const buildChip = (kind) => p.locator(`[data-composer-chip="build"][data-build-capability="${kind}"]`);
+  await step("首页-加号菜单有「让 Kumi 搭」（有权限的搭建都在）", async () => {
+    await p.goto(base + "/#/");
+    await p.reload();
+    await box().waitFor();
+    await p.waitForTimeout(800);
+    await openBuildMenu();
+    const menu = p.getByRole("menu");
+    check((await menu.innerText()).includes("让 Kumi 搭"), "「+」菜单里没有「让 Kumi 搭」分组");
+    const ids = await p.locator("[data-build-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-build-option")));
+    check(JSON.stringify(ids) === JSON.stringify(BUILD_OPTIONS), "「让 Kumi 搭」的项不对（所有者应有五项）：" + JSON.stringify(ids));
+    const labels = (await p.locator("[data-build-option]").allInnerTexts()).map((x) => x.trim());
+    check(JSON.stringify(labels) === JSON.stringify(BUILD_LABELS), "「让 Kumi 搭」的名字不对：" + JSON.stringify(labels));
+    await geometry("首页 + 菜单 1280×800", '[role="menu"]');
+    await pairShots("chip-01-首页加号菜单-让Kumi搭", async (w) => {
+      await openBuildMenu();
+      if (w === 420) await geometry("首页 + 菜单 420×800", '[role="menu"]');
+    });
+    await p.keyboard.press("Escape");
+  });
+  await step("首页-选「搭本体」出现标签、占位写怎么开口，× 去掉", async () => {
+    await openBuildMenu();
+    await p.locator('[data-build-option="ontology"]').click();
+    await buildChip("ontology").waitFor();
+    check((await buildChip("ontology").innerText()).trim() === "搭本体", "标签文字不对：" + (await buildChip("ontology").innerText()));
+    check((await box().getAttribute("placeholder")) === "告诉 Kumi 你要分析什么，它会一步步问你", "选了搭本体时占位不对：" + (await box().getAttribute("placeholder")));
+    await pairShots("chip-02-首页选中搭本体标签", async () => {
+      await buildChip("ontology").waitFor();
+    });
+    await buildChip("ontology").getByRole("button", { name: "取消「搭本体」" }).click();
+    await buildChip("ontology").waitFor({ state: "detached", timeout: 5000 });
+    check((await box().getAttribute("placeholder")) === "问 Kumi…", "去掉标签后占位没回到「问 Kumi…」：" + (await box().getAttribute("placeholder")));
+  });
+  await step("会话页-「+ → 搭本体」后发送：先进入搭建，页头「正在搭建本体 · 第 1/5 步」", async () => {
+    await box().fill("先随便聊聊 CHIP-WALK");
+    await box().press("Enter");
+    await p.waitForURL(/#\/c\//, { timeout: 15000 });
+    const kumiSid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await settled(kumiSid);
+    check(!(await p.locator("[data-build-badge]").count()), "普通提问的会话不该有搭建标签");
+    await p.waitForTimeout(800);
+    await openBuildMenu();
+    await p.locator('[data-build-option="ontology"]').click();
+    await buildChip("ontology").waitFor();
+    await box().fill("帮我搭一个投放分析的本体");
+    const started = p.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/api/sessions/${kumiSid}/build/start`, { timeout: 15000 });
+    const before = bodies.length;
+    await box().press("Enter");
+    const req = await started;
+    check(JSON.parse(req.postData() || "{}").kind === "ontology", "build/start 没带 kind: ontology：" + req.postData());
+    await p.locator("[data-build-badge]").filter({ hasText: "正在搭建本体 · 第 1/5 步" }).waitFor({ timeout: 15000 });
+    await p.locator("[data-build-end]").waitFor();
+    await until(() => bodies.length > before);
+    await settled(kumiSid);
+    check(!(await buildChip("ontology").count()), "发出后输入框里还留着搭建标签");
+    await pairShots("chip-03-会话页选中后发送-页头搭建", async () => {
+      await p.locator("[data-build-badge]").waitFor();
+      const r = await p.locator("[data-build-header]").boundingBox();
+      check(r && r.x >= 0 && r.x + r.width <= p.viewportSize().width + 1, "页头搭建标签超出窗口：" + JSON.stringify(r));
+    });
+  });
+
   let homeSid = "";
   await step("附件-首页加号菜单有上传附件", async () => {
     await p.goto(base + `/#/?agent=${agent.id}`);

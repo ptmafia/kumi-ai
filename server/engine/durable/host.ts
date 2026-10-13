@@ -8,12 +8,13 @@
 //     截获，也看 onReport），就关闭这个会话的 Harness——它的内存态已经落后，不能再写。
 //   - 复用：同一会话的 open 返回同一个已开着的宿主会话；并发 open 合成一次。超过 maxOpen 时按最近使用顺序关掉空闲的；
 //     closeIdle 关掉空闲超过 idleMs 的（有运行、有排队的不关）。重开时 harness.resume() 接着跑没跑完的（恢复）。
-//   - 按需加载的工具只在本次运行有效：运行结束（run_end）、等待结束时会话空闲就 configure 回 initialTools（B4 的
-//     initialToolSelection）；工具集没变就不写。运行中途排上的 followUp 会接着用已加载的工具，到它结束再复位。
+//   - 按需加载的工具：运行结束（run_end）、等待结束时会话空闲就 configure 回 initialTools（B4 的 initialToolSelection）；工具集没变
+//     就不写。运行中途排上的 followUp 会接着用已加载的工具，到它结束再复位。运行批给了 keepLoaded 时，已加载、这次运行仍可用的
+//     留着不撤（见 resetTools）。
 //   - 事件：每个会话一条 watchEvents 流，经 B5 的映射器转成 Kumi 运行事件交给 onEvents（带运行号）；运行号按 run_start
 //     的 inputs 找 submit 时登记的。出处文档 kumi.sources 不在这条流里（B5 D-3），另 watchDoc，变化时发 sources_used。
 //     插话正文（B5 D-5）在 submit 时登记；映射一批事件前先等在途的 submit 落定，正文与运行号一定先于事件到位。
-import { Harness, ROOT_CONVERSATION_ID, createRegistry, watchEvents, type Registry } from "@earendil-works/pi-durable";
+import { AgentDoc, Harness, ROOT_CONVERSATION_ID, createRegistry, watchEvents, type Registry } from "@earendil-works/pi-durable";
 import type {
   AgentChange,
   AgentEvent,
@@ -60,6 +61,9 @@ export type SessionSetup = {
 };
 
 export type HostCloseReason = "closed" | "idle" | "evicted" | "lost";
+
+/** 运行之间可以留着的按需加载工具：名字 → 这次运行编译出的注册；留下后与 initialTools 合计不超过 limit */
+export type KeepLoadedTools = { tools: ReadonlyMap<string, ToolRegistration>; limit: number };
 
 /** 映射出的事件与它所属的运行 */
 export type HostRunEvents = { sessionId: string; runId: string; events: KumiRunEvent[] };
@@ -387,23 +391,41 @@ export class HostedSession {
   }
 
   private initialTools: readonly ToolRegistration[] | undefined;
+  private keepLoaded: KeepLoadedTools | undefined;
 
-  /** 换掉「每次运行开始时可用的工具」（运行批：每次运行按这次编译出的工具重算）；下一次复位生效 */
-  setInitialTools(tools: readonly ToolRegistration[] | undefined): void {
+  /**
+   * 换掉「每次运行开始时可用的工具」（运行批：每次运行按这次编译出的工具重算）；下一次复位生效。
+   * keep：已按需加载、这次运行仍然可用的工具可以留着（不复位），见 resetTools。
+   */
+  setInitialTools(tools: readonly ToolRegistration[] | undefined, keep?: KeepLoadedTools): void {
     this.initialTools = tools;
+    this.keepLoaded = keep;
   }
 
-  /** 会话没有在跑、没有排队的输入时，把工具集复位到 initialTools（按需加载只在本次运行有效）；串行、没变就不写 */
+  /**
+   * 会话没有在跑、没有排队的输入时，把工具集复位到 initialTools；串行、没变就不写。
+   * 给了 keepLoaded 时，之前按需加载的工具只要还在这次运行可用的名单里、总数不超过上限，就留着（排在 initialTools 后面、
+   * 保持原顺序）：运行结束不再撤掉它们，下次运行开始只撤掉已不可用的——Anthropic inline-tools 下不再每次运行写一批
+   * tool_removal、下次又写一批 tool_addition，历史前缀与缓存保住（性能报告 2026-10-13 §2）。
+   */
   resetTools(): Promise<void> {
     const initial = this.initialTools;
     if (!initial) return this.resetChain;
+    const keep = this.keepLoaded;
     const run = async () => {
       if (this.closedReason) return;
       try {
         if (await this.busy(false)) return;
         const agent = await this.root.agent(cc);
-        if (sameNames(agent.tools, initial)) return;
-        await this.root.configure({ tools: [...initial] }, cc);
+        let target: readonly ToolRegistration[] = initial;
+        // 只有已经是明确的工具名单（复位过）时才有「之前加载的」可留；没配置过（不限定 = 全部工具）的照常复位
+        if (keep?.tools.size && Array.isArray(((await this.harness.snapshot(AgentDoc, this.root.id, cc)) as { tools?: unknown } | undefined)?.tools)) {
+          const base = new Set(initial.map((t) => t.name));
+          const kept = agent.tools.flatMap((t) => (!base.has(t.name) && keep.tools.has(t.name) ? [keep.tools.get(t.name)!] : []));
+          if (kept.length && initial.length + kept.length <= keep.limit) target = [...initial, ...kept];
+        }
+        if (sameNames(agent.tools, target)) return;
+        await this.root.configure({ tools: [...target] }, cc);
       } catch (e) {
         if (isFenced(e)) void this.host.lost(this, e);
         else if (!this.closedReason) warn("按需工具复位失败", e);

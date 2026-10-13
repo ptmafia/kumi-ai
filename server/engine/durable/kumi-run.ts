@@ -57,7 +57,8 @@ import { approvalInfoFromRegistry, runStreamConfig } from "../run-config.ts";
 import { computeActionId, createApprovalHook } from "../approval.ts";
 import { takeEditNote } from "../tool-hooks.ts";
 import { harnessCancelReasons, requestRunCancel } from "../concurrency.ts";
-import { initialActiveTools } from "../deferred-tools.ts";
+import { deferredToolNames, initialActiveTools } from "../deferred-tools.ts";
+import { TOOL_HARD_LIMIT } from "../../../shared/mcp-tools.ts";
 import { nextRunQueuers } from "../commands.ts";
 import {
   askNudgeFor,
@@ -71,13 +72,14 @@ import {
 } from "../loop-guard.ts";
 import { turnLimitReached } from "../generation.ts";
 import { withToolHistoryGuard } from "../generation.ts";
+import { moveReminderToTail } from "../language-reminder.ts";
 import { createAssetHintsBeforeRun } from "../workspace-assets.ts";
 import { createChatHistoryBeforeRun } from "../../memory/inject.ts";
 import { kumiTurnHint } from "../intent-hints.ts";
 import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
-import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission } from "./host.ts";
+import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission, type KeepLoadedTools } from "./host.ts";
 import type { SettledSubmissionRecord } from "@earendil-works/pi-durable";
 import {
   KUMI_TOOLS,
@@ -716,6 +718,18 @@ export async function swapRunTools(s: HostedSession, tc: ToolContext, tools: Kum
   await conversation.configure({ tools: [...keep, ...add] }, cc);
 }
 
+/**
+ * 运行之间留着的按需加载工具（host.ts resetTools）：这次运行编译出的、属于按需加载分组的工具（发起人这次可用的）；
+ * 留下后还要给任何一组按需加载留出位置——合计不超过 TOOL_HARD_LIMIT 减最大一组的工具数，否则这次运行加载不进新的一组。
+ */
+export function keepLoadedTools(toolsExt: Extension, tc: Pick<ToolContext, "deferred">): KeepLoadedTools | undefined {
+  const deferred = deferredToolNames(tc);
+  if (!deferred.size) return undefined;
+  const largest = Math.max(0, ...(tc.deferred ?? []).map((g) => g.tools.length));
+  const tools = new Map((toolsExt.tools ?? []).filter((t) => deferred.has(t.name)).map((t) => [t.name, t as ToolRegistration] as const));
+  return { tools, limit: TOOL_HARD_LIMIT - largest };
+}
+
 /** R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）；子 Agent 的子 conversation 各有自己的 */
 export function setRunParams(params: GenerationParamsRegistry, providerSid: string, rec: RunRecord, meter: RunMeter | undefined, locale: RunRecord["locale"] | undefined): void {
   const cfg = rec.agent.data;
@@ -724,8 +738,10 @@ export function setRunParams(params: GenerationParamsRegistry, providerSid: stri
     maxTokens: cfg.maxTokens,
     maxTurns: cfg.maxTurns,
     ...(locale ? { locale } : {}),
-    // Anthropic：历史里有工具块、本轮没有工具时补占位工具（旧 before_payload 的 withToolHistoryGuard）
-    onPayload: (payload, m) => ((m as { api?: string })?.api === "anthropic-messages" && payload && typeof payload === "object" ? withToolHistoryGuard(payload as Record<string, unknown>) : payload),
+    // Anthropic：历史里有工具块、本轮没有工具时补占位工具（旧 before_payload 的 withToolHistoryGuard）；回复语言提醒挪出工具结果、
+    // 单独成块放到请求末尾，缓存断点留在它前面（language-reminder.ts moveReminderToTail）
+    onPayload: (payload, m) =>
+      (m as { api?: string })?.api === "anthropic-messages" && payload && typeof payload === "object" ? moveReminderToTail(withToolHistoryGuard(payload as Record<string, unknown>)) : payload,
     ...(meter
       ? {
           meter: {
@@ -797,7 +813,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const toolsExt = installKumiTools(s, o.allTools, tc);
   const want = new Set(initialActiveTools(o.tools, tc));
   const initial: ToolRegistration[] = initialToolSelection(toolsExt, tc).filter((t) => want.has(t.name));
-  s.setInitialTools(initial);
+  s.setInitialTools(initial, keepLoadedTools(toolsExt, tc));
 
   // Agent：模型、推理深度（只在变了时写）
   const level = (THINKING.includes(o.reasoningLevel) ? o.reasoningLevel : "off") as ModelThinkingLevel;

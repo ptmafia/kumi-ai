@@ -4,7 +4,7 @@
 // 只是不激活：lane 的 activeTools 里先只有 load_mcp_tools 元工具，它的描述列出每个 MCP 服务的名称和工具数。
 // 模型按意图调用 load_mcp_tools(server) 后，用 lane.setActiveTools 把这个服务的工具加进这次运行的激活名单——
 // 与本体动作「打开后这次运行里马上能用」（server/ontology/action-tools.ts）是同一个 harness 机制，下一轮请求里模型就能看到。
-// 每次运行开始时 wiring 都会把激活名单重置为 initialActiveTools 的结果，所以加载只在这次运行内有效。
+// 每次运行开始时宿主把激活名单重置为 initialActiveTools 的结果，再留下之前加载过、这次运行仍可用的（durable/host.ts resetTools）。
 //
 // 没超上限时什么都不做：不加元工具，激活名单与以前完全一样。
 //

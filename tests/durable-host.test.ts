@@ -125,7 +125,7 @@ function makeHost(instance: string, o: { leaseMs?: number; maxOpen?: number; idl
     onReport: (_sid, e) => void reports.push(e),
     resolveRunId: (_sid, submissionId) => `resolved:${submissionId}`,
   });
-  return { host, faux, counters, gate, events, boundaries, closed, reports, initialTools, setups: () => setups };
+  return { host, faux, counters, gate, events, boundaries, closed, reports, initialTools, toolsExt, tc, setups: () => setups };
 }
 type TestHost = ReturnType<typeof makeHost>;
 
@@ -402,6 +402,62 @@ test("按需加载的工具只在本次运行有效：load_mcp_tools 加载后�
   await s.submit({ content: "只加载", runId: "run_3" });
   await until(() => t.boundaries.some((b) => b.type === "run_end"), "run_end");
   await until(async () => names((await s.root.agent(cc)).tools).join() === names(t.initialTools).join(), "run_end 后复位");
+  await t.host.closeAll();
+  assert.deepEqual(t.reports, []);
+});
+
+test("运行之间留着已加载的按需工具（keepLoaded）：运行结束不撤、下次运行不重新加载；这次运行不可用或超上限时撤掉", async () => {
+  const t = makeHost("inst-a");
+  const s = await t.host.open(newAddress());
+  const names = (ts: readonly { name: string }[]) => ts.map((x) => x.name);
+  const { keepLoadedTools } = await import("../server/engine/durable/kumi-run");
+  const keep = keepLoadedTools(t.toolsExt, t.tc)!;
+  assert.deepEqual([...keep.tools.keys()], ["mcp_srv00001_tool0001"], "只留按需加载分组里的工具");
+  s.setInitialTools(t.initialTools, keep);
+  const removals = (messages: Message[]) => (messages as { role: string; toolsRemoved?: unknown[] }[]).filter((m) => m.role === "system" && m.toolsRemoved?.length).length;
+  const offered = (messages: Message[]) => {
+    const set = new Set<string>();
+    for (const m of messages as { role: string; toolsAdded?: { name: string }[]; toolsRemoved?: { name: string }[] }[]) {
+      if (m.role !== "system") continue;
+      for (const x of m.toolsAdded ?? []) set.add(x.name);
+      for (const x of m.toolsRemoved ?? []) set.delete(x.name);
+    }
+    return [...set];
+  };
+  t.faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("load_mcp_tools", { server: "Srv" }, { id: "l1" })], { stopReason: "toolUse" }),
+    DONE("加载好了"),
+  ]);
+  assert.equal((await (await s.submit({ content: "加载 Srv", runId: "run_k1" })).wait()).status, "done");
+  assert.deepEqual(names((await s.root.agent(cc)).tools), [...names(t.initialTools), "mcp_srv00001_tool0001"], "运行结束不撤");
+
+  // 下一次运行：直接能调，请求里没有撤工具的系统消息
+  const seen: Message[][] = [];
+  t.faux.setResponses([
+    (context: { messages: Message[] }) => (seen.push(context.messages), fauxAssistantMessage([fauxToolCall("mcp_srv00001_tool0001", {}, { id: "m1" })], { stopReason: "toolUse" })),
+    DONE("查到了"),
+  ]);
+  assert.equal((await (await s.submit({ content: "查一下", runId: "run_k2" })).wait()).status, "done");
+  assert.equal(t.counters.mcpRuns, 1);
+  assert.ok(offered(seen[0]).includes("mcp_srv00001_tool0001"));
+  assert.equal(removals(seen[0]), 0, "没有 tool_removal");
+
+  // 这次运行发起人不能用它（不在可留名单里）：开始时撤掉
+  s.setInitialTools(t.initialTools, { tools: new Map(), limit: 128 });
+  const seen2: Message[][] = [];
+  t.faux.setResponses([(context: { messages: Message[] }) => (seen2.push(context.messages), DONE("好"))]);
+  assert.equal((await (await s.submit({ content: "再来", runId: "run_k3" })).wait()).status, "done");
+  assert.ok(!offered(seen2[0]).includes("mcp_srv00001_tool0001"));
+  assert.deepEqual(names((await s.root.agent(cc)).tools), names(t.initialTools));
+
+  // 超上限：不留
+  s.setInitialTools(t.initialTools, keep);
+  t.faux.setResponses([fauxAssistantMessage([fauxToolCall("load_mcp_tools", { server: "Srv" }, { id: "l2" })], { stopReason: "toolUse" }), DONE("加载好了")]);
+  assert.equal((await (await s.submit({ content: "加载 Srv", runId: "run_k4" })).wait()).status, "done");
+  assert.ok(names((await s.root.agent(cc)).tools).includes("mcp_srv00001_tool0001"));
+  s.setInitialTools(t.initialTools, { tools: keep.tools, limit: t.initialTools.length });
+  await s.resetTools();
+  assert.deepEqual(names((await s.root.agent(cc)).tools), names(t.initialTools));
   await t.host.closeAll();
   assert.deepEqual(t.reports, []);
 });

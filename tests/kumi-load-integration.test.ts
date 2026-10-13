@@ -2,7 +2,7 @@
  * 主助手 Kumi 的集成动作与 MCP 工具按意图加载（单一主助手设计 §3.5；计划 S2-3；server/engine/deferred-tools.ts）。脚本化模型、Kumi 会话：
  *   - 10 个已就绪集成的工作空间：Kumi 首轮没有任何集成动作，只有 load_integration（描述里是集成目录：名称、说明、动作数），首轮工具数 ≤ 40；
  *   - load_integration(name) 之后下一轮就有这个集成的动作（别的集成仍不在），调用能成功执行到平台；名称写错时列出可加载的集成；
- *     actions 只挑几个动作；下一次运行重新从目录开始；
+ *     actions 只挑几个动作；下一次运行留着上次加载的（这次仍可用的），目录照旧在；
  *   - 普通 Agent 不变：绑定的集成动作首轮全部在，没有 load_integration；
  *   - Kumi 的 MCP 工具一律按需加载：首轮只有 load_mcp_tools，加载后能用。
  */
@@ -118,7 +118,7 @@ const lastResult = (i: ScriptInput) => {
   return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
 };
 
-test("Kumi：10 个集成时首轮没有集成动作、工具数 ≤ 40；load_integration 后下一轮能调并执行成功；下一次运行重新从目录开始", async (t) => {
+test("Kumi：10 个集成时首轮没有集成动作、工具数 ≤ 40；load_integration 后下一轮能调并执行成功；下一次运行留着上次加载的", async (t) => {
   const turns: ScriptInput[] = [];
   script = (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -151,7 +151,8 @@ test("Kumi：10 个集成时首轮没有集成动作、工具数 ≤ 40；load_i
   assert.deepEqual(used, { ok: true, method: "GET", path: "/p3/report" });
   assert.deepEqual(hits.slice(before).map((h) => [h.path, h.auth]), [["/p3/report", "Bearer tok-3"]], "真的调到了平台");
 
-  // 同一个会话的下一次运行：加载只在那次运行内有效；actions 只挑一个动作
+  // 同一个会话的下一次运行：上次加载的、这次仍可用的留着（运行之间不撤，缓存前缀不断，host.ts resetTools 的 keepLoaded）；
+  // actions 只挑一个动作
   turns.length = 0;
   script = (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -160,9 +161,12 @@ test("Kumi：10 个集成时首轮没有集成动作、工具数 ≤ 40；load_i
     return { text: "好" };
   };
   await run("平台 7 有多少条目", {}, sid);
-  assert.equal(intTools(turns[0]).length, 0, "下一次运行重新从目录开始");
+  assert.deepEqual(intTools(turns[0]).sort(), intTools(turns[0], "平台 3").sort(), "下一次运行：只留着上次加载的平台 3");
+  assert.equal(intTools(turns[0]).length, 5);
+  assert.ok(turns[0].tools.includes(LOAD_INTEGRATION), "目录照旧在");
   assert.equal(lastResult(turns[1]).ok, true);
-  assert.deepEqual(intTools(turns[1]), [toolOf(turns[1], "平台 7", "count_items")], "只加了挑的那一个");
+  assert.deepEqual(intTools(turns[1], "平台 7"), [toolOf(turns[1], "平台 7", "count_items")], "只加了挑的那一个");
+  assert.equal(intTools(turns[1]).length, 6);
 });
 
 test("普通 Agent 不变：绑定的集成动作首轮全部在，没有 load_integration", async () => {

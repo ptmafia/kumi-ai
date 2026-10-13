@@ -64,6 +64,71 @@ export function withLanguageReminder<T extends Msg>(messages: T[], fallback?: Re
   return appendToLastMessage(messages, LANGUAGE_REMINDERS[messagesLanguage(messages, fallback) ?? "unknown"]);
 }
 
+// ---------------------------------------------------------------- Anthropic 请求体：提醒单独成块放到最后（性能报告 2026-10-13 §2 提示缓存）
+//
+// 提醒是逐次请求加的：这次在末尾，下一次请求里那条消息已不是最后一条、提醒被拿掉。pi-ai 把它拼进最后一条工具结果的正文
+// （tool_result.content），并把缓存断点（cache_control）打在最后一个块上——下一次请求里这条 tool_result 变了，它以及后面
+// 按需加载写进来的工具定义（inline-tools 的 tool_addition）全部不再命中缓存。Anthropic 的请求体里把提醒挪出来：
+// 作为一个单独的 text 块放到请求的最末尾（最后是 inline-tools 的系统消息时放进它的末尾，否则放在最后一条用户消息的末尾，
+// 与 tool_result 平级），缓存断点留在它前面那个块上。这样每次请求在提醒之前的部分与下一次请求逐块相同，缓存前缀保住。
+// OpenAI 协议的工具结果是单独的 tool 消息，没有可以平级追加的位置；另起一条用户消息会被模型当成新问题（prompt.ts
+// appendRequestTail 的说明），所以不动。
+
+const REMINDER_TEXTS = new Set(Object.values(LANGUAGE_REMINDERS));
+type Block = { type?: string; text?: string; content?: unknown; cache_control?: unknown };
+type PayloadMsg = { role?: string; content?: unknown };
+
+/** 从块的末尾摘掉提醒：返回摘掉后的块与提醒原文；末尾不是提醒时 null */
+function takeReminder(block: Block): { block: Block | null; text: string } | null {
+  if (block.type === "text" && typeof block.text === "string") {
+    if (REMINDER_TEXTS.has(block.text)) return { block: null, text: block.text };
+    // pi-ai 把用户消息里的提醒单独成块；兼容拼在同一段文字末尾的写法
+    for (const r of REMINDER_TEXTS) if (block.text.endsWith("\n" + r)) return { block: { ...block, text: block.text.slice(0, -(r.length + 1)) }, text: r };
+    return null;
+  }
+  if (block.type === "tool_result") {
+    const c = block.content;
+    if (typeof c === "string") {
+      for (const r of REMINDER_TEXTS) if (c.endsWith("\n" + r)) return { block: { ...block, content: c.slice(0, -(r.length + 1)) }, text: r };
+      return null;
+    }
+    if (Array.isArray(c) && c.length > 1) {
+      const last = c.at(-1) as Block;
+      if (last?.type === "text" && typeof last.text === "string" && REMINDER_TEXTS.has(last.text)) return { block: { ...block, content: c.slice(0, -1) }, text: last.text };
+    }
+  }
+  return null;
+}
+
+/**
+ * Anthropic 请求体（onPayload）：把回复语言提醒从最后一条用户消息里挪出来，单独成块放到请求末尾，缓存断点留在它前面的块上。
+ * 不是 Anthropic 形状、或末尾没有提醒时原样返回。
+ */
+export function moveReminderToTail<P>(payload: P): P {
+  const msgs = (payload as { messages?: PayloadMsg[] } | null)?.messages;
+  if (!Array.isArray(msgs) || !msgs.length) return payload;
+  let ui = msgs.length - 1;
+  while (ui >= 0 && msgs[ui].role === "system") ui--;
+  const user = msgs[ui];
+  if (!user || user.role !== "user" || !Array.isArray(user.content) || !user.content.length) return payload;
+  const blocks = user.content as Block[];
+  const taken = takeReminder(blocks.at(-1)!);
+  if (!taken) return payload;
+  const cache = blocks.at(-1)!.cache_control;
+  const rest = taken.block ? [...blocks.slice(0, -1), taken.block] : blocks.slice(0, -1);
+  if (!rest.length) return payload;
+  // 断点：原来在提醒（或带提醒的块）上的，挪到它前面那个稳定的块上
+  if (cache !== undefined) rest[rest.length - 1] = { ...rest[rest.length - 1], cache_control: cache };
+  const reminder: Block = { type: "text", text: taken.text };
+  const out = msgs.slice();
+  const tail = msgs.length - 1 > ui ? msgs.at(-1)! : undefined;
+  if (tail && Array.isArray(tail.content) && tail.content.length) {
+    out[ui] = { ...user, content: rest };
+    out[out.length - 1] = { ...tail, content: [...(tail.content as Block[]), reminder] };
+  } else out[ui] = { ...user, content: [...rest, reminder] };
+  return { ...(payload as object), messages: out } as P;
+}
+
 // ---------------------------------------------------------------- 系统提示词开头的回复语言与今天的日期
 //
 // 第五轮真实模型走查（2026-10-09）：第一条回复的第一句又是英文（「I'll load the campaign brief skill first…」）。第一次请求的末尾

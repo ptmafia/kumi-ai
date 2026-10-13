@@ -63,7 +63,7 @@ export function kumiToolsExtension<TC extends ReplayMarks>(tools: KumiToolLike<T
 
 /**
  * 会话首轮可用的工具：扩展里的全部工具去掉按需加载的（与 deferred-tools 的 initialActiveTools 同一挑法）。
- * 宿主在建会话 / 每次运行开始时 configure({ tools: initialToolSelection(...) })；运行结束回到它即「加载只在这次运行有效」。
+ * 宿主在每次运行开始时 configure({ tools: initialToolSelection(...) + 之前加载过、这次仍可用的 })（host.ts resetTools）。
  */
 export function initialToolSelection(ext: Extension, tc: { deferred?: DeferredGroup[] }): ToolRegistration[] {
   const deferred = deferredToolNames(tc);

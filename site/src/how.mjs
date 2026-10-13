@@ -44,15 +44,6 @@ function shot(name, code, caption, alt) {
   return `<figure class="shot"><a class="shot-frame" href="${rel}" target="_blank" rel="noopener"><img src="${rel}" width="${w}" height="${h}" alt="${esc(alt)}" loading="lazy" decoding="async"></a><figcaption>${caption}</figcaption></figure>`;
 }
 
-function vsTable(t) {
-  return `<div class="table-wrap">
-          <table class="vs">
-            <thead><tr><td></td><th scope="col">${t.head[1]}</th><th scope="col" class="col-kumi">${t.head[2]}</th></tr></thead>
-            <tbody>${t.rows.map((r) => `<tr><th scope="row">${r[0]}</th><td data-label="${esc(t.head[1])}">${r[1]}</td><td class="col-kumi" data-label="${esc(t.head[2])}">${r[2]}</td></tr>`).join("")}</tbody>
-          </table>
-        </div>`;
-}
-
 function page(L) {
   const c = L.copy;
   const code = L.code;
@@ -129,13 +120,6 @@ function page(L) {
       </div>
     </section>
 
-    <section class="chat" aria-labelledby="chat-title">
-      <div class="wrap">
-        <h2 id="chat-title">${c.chat.title}</h2>
-        ${vsTable(c.chat)}
-      </div>
-    </section>
-
     <section class="intro" id="scenarios" aria-labelledby="intro-title">
       <div class="wrap">
         <h2 id="intro-title">${c.intro.title}</h2>
@@ -150,7 +134,7 @@ function page(L) {
       <div class="wrap">
         <h2 id="why-title">${c.why.title}</h2>
         <p class="section-lead">${c.why.lead}</p>
-        ${vsTable(c.why)}
+        <ul class="aido">${c.why.items.map((x) => `<li><h3>${x.t}</h3><p>${x.d}</p></li>`).join("")}</ul>
         <h3 class="human-title">${c.why.humanTitle}</h3>
         <ol class="human">${c.why.human.map((x) => `<li><h4>${x.t}</h4><p>${x.d}</p></li>`).join("")}</ol>
       </div>

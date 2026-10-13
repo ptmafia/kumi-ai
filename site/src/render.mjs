@@ -172,23 +172,6 @@ function caseVisual(it) {
       <p class="state"><span class="bad">${it.bad}</span><span class="good">${it.good}</span></p></div>`;
 }
 
-function vs(v) {
-  return `<div class="vs">
-    <figure class="vs-col vs-other done" data-seq="3" data-gap="1200" data-hold="2600">
-      <figcaption>${v.other}</figcaption>
-      ${v.days.map((d, i) => `<div class="vs-msg m${i + 1}"><span class="day">${d}</span><span class="b">${v.rule}…</span></div>`).join("")}
-      <p class="vs-ans">${v.otherAns}</p>
-      <ul>${v.otherPts.map((p) => `<li>${p}</li>`).join("")}</ul>
-    </figure>
-    <figure class="vs-col vs-kumi done" data-seq="3" data-gap="1200" data-hold="2600">
-      <figcaption>${v.kumi}</figcaption>
-      <div class="vs-msg vs-mem"><span class="b">${v.rule}</span><span class="mem">${v.remembered}</span></div>
-      ${v.days.map((d, i) => `<div class="vs-hit h${i + 1}"><span class="day">${d}</span><b>${v.kumiAns}</b><span class="srcchip">${v.src}</span></div>`).join("")}
-      <ul>${v.kumiPts.map((p) => `<li>${p}</li>`).join("")}</ul>
-    </figure>
-  </div>`;
-}
-
 function page(L) {
   const c = L.copy;
   const code = L.code;
@@ -228,13 +211,6 @@ function page(L) {
           <p class="hero-cta"><a class="btn btn-dark" href="${APP_URL}">${c.hero.cta}</a><span>${c.hero.note}</span></p>
         </div>
         ${heroDemo(c.demo)}
-      </div>
-    </section>
-
-    <section class="vs-sec" aria-labelledby="vs-t">
-      <div class="wrap">
-        <h2 id="vs-t">${c.vs.title}</h2>
-        ${vs(c.vs)}
       </div>
     </section>
 

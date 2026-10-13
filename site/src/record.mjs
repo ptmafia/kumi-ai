@@ -28,7 +28,6 @@ const BLOCKS = [
   ["duty", ".track", 10000],
   ["loop", ".loopfig", 12500],
   ["cases", ".case-list", 6000],
-  ["vs", ".vs", 5000],
 ];
 const RUNS = [
   ["index.html", "zh", [1440, 420]],

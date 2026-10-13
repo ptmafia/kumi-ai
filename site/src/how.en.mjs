@@ -6,7 +6,7 @@ export default {
   description:
     "Kumi is an agent workspace for marketing teams. Say what you want to improve, and AI builds the business model, connects the data, calculates and monitors by your definitions, and checks its own changes. You make only the calls AI can't.",
   skip: "Skip to content",
-  nav: { home: "← Home", scenarios: "Three scenarios", why: "Why AI does it", pricing: "Pricing", cta: "Start free trial", menu: "Page sections", lang: "Language" },
+  nav: { home: "← Home", scenarios: "Three scenarios", why: "What AI does", pricing: "Pricing", cta: "Start free trial", menu: "Page sections", lang: "Language" },
   hero: {
     title: "<span class=\"h-line\">Say what you want to find out or change.</span> <span class=\"h-line\">AI does the work and calls you for the decisions.</span>",
     lead: "Building the business model, connecting data, calculating and monitoring by your definitions, checking whether a change broke anything: AI does all of it. It stops to ask you only for the calls that should be yours, like which formula to use or whether to approve an ad change.",
@@ -18,17 +18,6 @@ export default {
     youLabel: "You decide",
     you: ["Which formula to use", "Whether to store customers' phone numbers", "Whether to approve an ad change", "Whether to publish this version"],
     modelNote: "",
-  },
-  chat: {
-    title: "How it differs from pasting spreadsheets into a general AI chat tool",
-    head: ["", "General AI chat tool", "Kumi"],
-    rows: [
-      ["Business rules", "Explained again in every new conversation", "Explained once and remembered; the whole team calculates the same way"],
-      ["Data", "Exported from each platform and pasted in", "Connected to Meta, Google Ads and Shopify, queried when you ask"],
-      ["Numbers", "No way to see how they were calculated; two asks may differ", "Every number opens to show its formula and data source"],
-      ["Changing ads", "Suggestions only", "Prepares the change; it runs only when you click Allow, and large ones go to a manager"],
-      ["Monitoring", "Only when you remember to ask", "Checks daily and alerts the owner when something's off"],
-    ],
   },
   intro: {
     title: "Three real scenarios",
@@ -88,20 +77,19 @@ export default {
       shots: [
         { name: "c-metric", caption: "Two formulas for the same rate differ by 10 points. AI shows the numbers and lets you choose.", alt: "A question card (in Chinese) on how to calculate the redemption rate: the recommended formula, points redeemed ÷ points earned, gives 45.4% overall (67.9%, 51.5% and 10.3% by tier); the other, members who redeemed ÷ members with points activity, gives 35.3%." },
         { name: "c-compare", caption: "After the change, both versions answer the same questions: 2 better, 2 no longer match the recorded answer.", alt: "The publish dialog (in Chinese): 11 of 11 benchmark questions can be answered; the before/after comparison shows 2 better, 0 worse and 2 regressed, listing each question and noting the new numbers don't match the expected values." },
-        { name: "c-diagnose", caption: "AI finds the expected answers were out of date, not the calculation. You decide what to do.", alt: "A question card from the builder (in Chinese): the two questions now calculate 40.1%, while their expected value is still the old 45.4%; options are to update the expected values (recommended), revert the formula, or remove the two questions." },
+        { name: "c-diagnose", caption: "AI finds the expected answers were out of date, not the calculation. You decide what to do.", alt: "A question card from Kumi (in Chinese): the two questions now calculate 40.1%, while their expected value is still the old 45.4%; options are to update the expected values (recommended), revert the formula, or remove the two questions." },
       ],
     },
   ],
   why: {
-    title: "Compared with traditional software: modeling, connecting data, formulas and checks start with AI",
-    lead: "Building a model, connecting data, defining metrics, checking changes: in traditional software you learn each one and configure it field by field. In Kumi, AI takes them on first, and only stops to ask you about the calls that should be yours.",
-    head: ["", "Traditional SaaS", "Kumi"],
-    rows: [
-      ["Business model", "Learn data modeling, then fill in fields and relationships form by form", "AI reads your spreadsheets and platform data, asks a few questions, and builds the model"],
-      ["Data", "Find a connector on the integrations page and map fields yourself", "AI connects what's missing in the same conversation, or asks you to upload it"],
-      ["Metrics", "Write the formula, then find out whether it's right", "AI offers several formulas, each with the result calculated from your data"],
-      ["Checking changes", "Write tests and verify by hand", "AI has old and new versions answer the same questions and judges which is better"],
-      ["Everyday use", "Read reports and look for problems", "Ask and get an answer with its source; get alerted when something's off"],
+    title: "Modeling, connecting data, formulas and checks start with AI",
+    lead: "AI stops to ask you only about the calls that should be yours.",
+    items: [
+      { t: "Business model", d: "Reads your spreadsheets and ad platform data, asks a few questions, and builds the model" },
+      { t: "Data", d: "Connects what's missing in the same conversation, or asks you to upload it" },
+      { t: "Metrics", d: "Offers several formulas, each with the result calculated from your data" },
+      { t: "Checking changes", d: "Has old and new versions answer the same questions and judges which is better" },
+      { t: "Everyday use", d: "Ask and get an answer with its source; the owner gets alerted when something's off" },
     ],
     humanTitle: "Four calls that are yours to make",
     human: [

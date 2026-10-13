@@ -16,6 +16,8 @@ const RUNS = [
   ["en.html", "en", [1440, 420]],
   ["ja.html", "ja", [1440, 420]],
   ["how.html", "how-zh", [1440, 420]],
+  ["how-en.html", "how-en", [1440, 420]],
+  ["how-ja.html", "how-ja", [1440, 420]],
 ];
 
 const server = createServer(async (req, res) => {
@@ -56,7 +58,7 @@ for (const [file, lang, widths] of RUNS) {
         .filter((el) => el.scrollWidth > el.clientWidth + 1)
         .map((el) => el.textContent.trim().slice(0, 40));
       // 相邻的图文块不能重叠
-      const blocks = [...document.querySelectorAll(".feature-text, .shot, .card, .plan, .case, .vs-col, .demo, .hero-text, .tk")].map((el) => el.getBoundingClientRect());
+      const blocks = [...document.querySelectorAll(".feature-text, .shot, .card, .plan, .case, .aido li, .human li, .demo, .hero-text, .tk")].map((el) => el.getBoundingClientRect());
       let overlaps = 0;
       for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
         const a = blocks[i], b = blocks[j];

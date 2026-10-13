@@ -72,7 +72,7 @@ const COPY: Partial<Record<SessionBuildKind, KindCopy>> = {
   },
   skill: {
     prefill: () => t("帮我把这套做法写成技能："),
-    action: () => t("创建技能"),
+    action: () => t("新建技能"),
     existing: (name) => t("完善技能「{name}」", { name }),
     hint: () => t("告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你"),
   },
@@ -138,10 +138,10 @@ export const buildIntentHint = (intent: BuildRequest): string => (intent.target?
 
 type Role = "owner" | "editor" | "member" | "viewer";
 const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
-  ontology: () => t("搭本体"),
-  integration: () => t("接数据"),
-  app: () => t("做应用"),
-  skill: () => t("存成技能"),
+  ontology: () => t("新建本体"),
+  integration: () => t("接入数据"),
+  app: () => t("entry::新建应用"),
+  skill: () => t("新建技能"),
   mcp: () => t("接入 MCP"),
 };
 const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "mcp"];
@@ -156,11 +156,12 @@ export function buildOptionsFor(role: Role): { id: SessionBuildKind; label: stri
 export const buildLabel = (kind: SessionBuildKind): string => BUILD_LABEL[kind]();
 
 /**
- * 输入框上方的搭建标签：名字与「+」里的同名（入口按钮「新建本体」带来的也是「搭本体」，图标一样，一看就知道是同一件事），
- * 入口带来了对象时跟在后面（「接数据 · Shopify」「搭本体 · 场景本体」）；悬停写清这次要做什么（「完善集成「Shopify」 · 告诉 Kumi 你要改什么…」）。
+ * 输入框上方的搭建标签：名字与「+」里、页面按钮上的同名（一致性审查附录 A-4：页面按钮「新建本体」带来的标签也是「新建本体」，
+ * 场景本体是「新建场景本体」，图标一样，一看就知道是同一件事）；入口带来了对象时跟在后面（「接入数据 · Shopify」）；
+ * 悬停写清这次要做什么（「完善集成「Shopify」 · 告诉 Kumi 你要改什么…」）。
  */
 export function buildChip(intent: BuildRequest): { label: string; title: string } {
   const tg = intent.target;
-  const what = tg?.name || (tg?.layer === "scenario" ? t("build-chip::场景本体") : "");
-  return { label: what ? `${buildLabel(intent.kind)} · ${what}` : buildLabel(intent.kind), title: buildIntentNote(intent) };
+  const head = intent.kind === "ontology" && tg?.layer === "scenario" && !tg.id ? t("新建场景本体") : buildLabel(intent.kind);
+  return { label: tg?.name ? `${head} · ${tg.name}` : head, title: buildIntentNote(intent) };
 }

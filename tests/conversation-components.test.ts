@@ -111,12 +111,12 @@ test("approvalOrigin：找不到对应的 Agent（例如已被删除）时才退
   assert.deepEqual(approvalOrigin(gone, "main", nameOf), { source: "旧助手", label: "查询" });
 });
 
-test("ApprovalCard：标题、来源标签、参数键值表、以后自动允许、允许执行按钮", () => {
+test("ApprovalCard：标题、来源标签、参数键值表、以后自动执行、允许执行按钮", () => {
   const html = renderToStaticMarkup(h(ApprovalCard, { approval, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：ads \/ update_bid/);
   assert.match(html, /来自子 Agent · 投放执行员/);
   assert.match(html, /campaign_id/);
-  assert.match(html, /以后自动允许/);
+  assert.match(html, /以后自动执行/);
   assert.match(html, /允许执行/);
   assert.match(html, /5 分钟内未处理将自动拒绝/);
 });
@@ -125,7 +125,7 @@ test("ApprovalCard（I1）：来源由调用方给出——顶层工具名字里
   const top = { ...approval, name: "Ptengine · 查询指标", agentId: "main" };
   const html = renderToStaticMarkup(h(ApprovalCard, { approval: top, source: null, label: "Ptengine · 查询指标", timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：Ptengine · 查询指标/);
-  assert.match(html, /以后自动允许「Ptengine · 查询指标」/);
+  assert.match(html, /以后自动执行「Ptengine · 查询指标」/);
   assert.doesNotMatch(html, /来自子 Agent/);
 });
 
@@ -133,7 +133,7 @@ test("ApprovalCard retry_after_interrupt 变体：红色提示、换一个标题
   const html = renderToStaticMarkup(h(ApprovalCard, { approval: { ...approval, reason: "retry_after_interrupt" }, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /上次执行结果未知，确认再执行一次？/);
   assert.match(html, /可能已经生效/);
-  assert.doesNotMatch(html, /以后自动允许/);
+  assert.doesNotMatch(html, /以后自动执行/);
   assert.match(html, /确认再执行一次/);
 });
 

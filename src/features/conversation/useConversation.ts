@@ -773,13 +773,13 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
-    // Kumi 会话一律「给 Kumi 发消息…」（走查 walk-final3，运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
+    // Kumi 会话一律「问 Kumi…」，与首页同一句（一致性审查附录 A-2；运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
     // @ 了别的 Agent 时写给它
     placeholder: responderAgent && !live.running
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : kumiSession
-          ? t("给 Kumi 发消息…")
-        : live.running ? t("Agent 运行中，可以补充要求…")
+          ? t("问 Kumi…")
+        : live.running ? t("运行中，可以补充要求…")
         : buildChoice
           ? buildIntentHint({ kind: buildChoice })
         : agent && mentionable.length

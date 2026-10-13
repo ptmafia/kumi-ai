@@ -50,7 +50,7 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   const html = advanced(form({ soloMode: true, autoApprove: ["tool_x"], sandboxTools: true, skillCreator: true }), false, new Set());
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
-  assert.match(html, /自动运行：开 · 1 个免确认工具 · 代码执行、技能构建/);
+  assert.match(html, /自动运行：开 · 1 个自动执行的操作 · 代码执行、技能构建/);
   assert.doesNotMatch(html, /项已开启|Solo/);
   assert.match(html, /最多 200 轮 · 6 小时 · 思考：关闭/);
   assert.match(html, /0 条/);
@@ -66,7 +66,7 @@ test("AdvancedTab 权限：记忆关闭时「保存记忆」不禁用、说明�
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
-  for (const label of ["自动运行", "代码执行", "技能构建", "应用构建", "集成构建", "免确认的工具"]) assert.match(editor, new RegExp(label));
+  for (const label of ["自动运行", "代码执行", "技能构建", "应用构建", "集成构建", "自动执行的操作"]) assert.match(editor, new RegExp(label));
 });
 
 test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {

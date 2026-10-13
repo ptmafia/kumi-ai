@@ -1,6 +1,6 @@
 /**
  * 搭建页头的小标签（单一主助手设计 §4.2、效果图 04 / 05）：会话标记 session.build → 标签文案、色调、要不要「结束搭建」。
- *   - 进行中：「正在搭建本体 · 第 2/5 步」「正在做应用」「正在接入 Shopify」（没有名字时「正在接入数据」），右侧「结束搭建」；
+ *   - 进行中：「正在搭建本体 · 第 2/5 步」「正在新建应用」「正在接入 Shopify」（没有名字时「正在接入数据」），右侧「结束搭建」；
  *   - 发布收尾退出：「本体已发布 · 5/5」「应用已发布」（绿色），不再有「结束搭建」；
  *   - 其他已退出的（用户结束、空闲退出；接入不显示步数）：页头回到只有会话名（日常问答）。
  * 按搭建种类表驱动（KINDS），未知种类按通用说法，不报错。
@@ -29,10 +29,10 @@ const KINDS: Record<string, KindView> = {
     published: (b) => t("本体已发布 · {step}/{total}", { step: totalOf(b), total: totalOf(b) }),
     word: () => t("build-kind::本体"),
   },
-  app: { active: () => t("正在做应用"), published: () => t("应用已发布"), word: () => t("build-kind::应用") },
+  app: { active: () => t("正在新建应用"), published: () => t("应用已发布"), word: () => t("build-kind::应用") },
   integration: { active: (_b, name) => (name ? t("正在接入 {name}", { name }) : t("正在接入数据")), word: () => t("build-kind::数据接入") },
   mcp: { active: (_b, name) => (name ? t("正在接入 {name}", { name }) : t("正在接入 MCP")), word: () => t("build-kind::MCP 接入") },
-  skill: { active: () => t("正在创建技能"), word: () => t("build-kind::技能") },
+  skill: { active: () => t("正在新建技能"), word: () => t("build-kind::技能") },
 };
 const GENERIC: KindView = { active: () => t("正在搭建"), word: () => t("build-kind::搭建") };
 const viewOf = (kind: string): KindView => KINDS[kind] ?? GENERIC;

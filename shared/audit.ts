@@ -61,7 +61,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "asset.unpublish": msg("audit::下线应用"),
   "app.install": msg("audit::安装应用"),
   "app.uninstall": msg("audit::卸载应用"),
-  "app.build.start": msg("audit::开始做应用"),
+  "app.build.start": msg("audit::开始新建应用"),
   "app.rollback": msg("audit::回滚应用版本"),
   "app.address": msg("audit::修改应用地址"),
   "app.publish": msg("audit::发布别人应用的新版本"),

@@ -99,7 +99,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         {canEdit && (
           <Button onClick={() => openKumiBuild("skill")} data-skill-create>
             <Sparkles />
-            {t("创建技能")}
+            {t("新建技能")}
           </Button>
         )}
       </StickyBar>

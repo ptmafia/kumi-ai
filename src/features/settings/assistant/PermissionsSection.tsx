@@ -86,7 +86,7 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
           onRemove={(name) => set({ autoApprove: p.autoApprove.filter((x) => x !== name) })}
           readOnly={readOnly}
           resources={data.resources}
-          description={t("在会话的确认卡上勾「以后自动允许」后出现在这里，对工作空间里所有人和 Kumi 的会话生效；这里只能移除。")}
+          description={t("在会话的确认卡上勾「以后自动执行」后出现在这里，对工作空间里所有人和 Kumi 的会话生效；这里只能移除。")}
         />
       </Block>
       <Block id="assistant-delegate" title={t("委派")} description={t("Kumi 遇到合适的任务时交给这些 Agent 处理。每个人只能委派给自己看得到的 Agent。")}>

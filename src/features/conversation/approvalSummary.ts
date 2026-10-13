@@ -177,7 +177,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const facts: string[] = [];
     if (files.length) facts.push(files.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: files.length }));
     if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
-    return { title: name ? t("创建技能「{name}」", { name }) : t("创建技能"), facts, code: [] };
+    return { title: name ? t("新建技能「{name}」", { name }) : t("新建技能"), facts, code: [] };
   },
   // 接入 MCP（server/engine/mcp-build-tools.ts）：地址与授权方式；启用哪些工具
   save_mcp: (a, resources) => {

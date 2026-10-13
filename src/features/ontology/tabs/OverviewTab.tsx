@@ -151,7 +151,7 @@ export function OverviewTab({
   const ICON: Record<HeroAction, typeof Rocket> = { review: ClipboardCheck, publish: Rocket, connect: PlugZap, ask: MessageSquareText, assistant: PencilLine };
   const LABEL: Record<HeroAction, string> = {
     publish: t("检查并发布"),
-    connect: t("去接数据"),
+    connect: t("去接入数据"),
     ask: t("去问问题"),
     assistant: t("让 Kumi 完善"),
     review: t("先处理待处理（{n} 项）", { n: blocking }),

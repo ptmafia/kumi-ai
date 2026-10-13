@@ -1242,7 +1242,7 @@ try {
       await allViewports("TERM2-手动新建场景本体");
       await page.keyboard.press("Escape");
     });
-    await step("术语：类型、关系、规则与指令", async () => {
+    await step("术语：类型、关系、约束与说明", async () => {
       await page.goto(base + "/#/ontology/core");
       await page.locator("[data-ontology-menu]").waitFor({ timeout: 10000 });
       await page.locator('[data-ontology-tab="types"]').click();
@@ -1260,10 +1260,10 @@ try {
       await noOld("关系");
       await allViewports("TERM5-关系");
       const tab = await page.locator('[data-ontology-tab="constraints"]').innerText();
-      if (!tab.trim().startsWith(T("规则与指令", "Rules & instructions", "ルールと指示"))) errors.push(`[${LANG} 术语] 页签名不对：${tab}`);
+      if (!tab.trim().startsWith(T("约束与说明", "Constraints & guidance", "制約と指示"))) errors.push(`[${LANG} 术语] 页签名不对：${tab}`);
       await page.locator('[data-ontology-tab="constraints"]').click();
       await page.locator('[aria-label="' + T("验证规则", "Validation rules", "入力規則") + '"]').first().waitFor({ timeout: 10000 });
-      await noOld("规则与指令");
+      await noOld("约束与说明");
       await allViewports("TERM6-验证规则");
       await allViewports("TERM7-AI指令", async () => page.getByRole("heading", { name: T("AI 指令", "AI instructions", "AI 指示") }).first().scrollIntoViewIfNeeded().catch(() => {}));
     });

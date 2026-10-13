@@ -38,7 +38,7 @@ test("BUILD_PHASES：5 大步；模板路 0–10、从零路 0–7 归并到 1�
 test("页头标签：进行中 / 发布后 / 退出后；只有进行中才有「结束搭建」；会话列表「搭建 · X」", () => {
   assert.deepEqual(buildBadge({ kind: "ontology", active: true, step: 2, total: 5 }), { text: "正在搭建本体 · 第 2/5 步", tone: "info", canEnd: true });
   assert.equal(buildBadge({ kind: "ontology", active: true })!.text, "正在搭建本体 · 第 1/5 步", "没有步数时从第 1 步");
-  assert.equal(buildBadge({ kind: "app", active: true })!.text, "正在做应用");
+  assert.equal(buildBadge({ kind: "app", active: true })!.text, "正在新建应用");
   assert.equal(buildBadge({ kind: "integration", active: true, target: { name: "Shopify" } })!.text, "正在接入 Shopify");
   assert.equal(buildBadge({ kind: "integration", active: true })!.text, "正在接入数据");
   assert.deepEqual(buildBadge({ kind: "ontology", active: false, outcome: "published", step: 5, total: 5 }), { text: "本体已发布 · 5/5", tone: "ok", canEnd: false });
@@ -48,7 +48,7 @@ test("页头标签：进行中 / 发布后 / 退出后；只有进行中才有�
   assert.equal(buildBadge({ kind: "integration", active: false, outcome: "published", step: 5, total: 5 }), null, "接入不显示步数");
   assert.equal(buildBadge({ kind: "mcp", active: true } as any)!.text, "正在接入 MCP");
   assert.equal(buildBadge({ kind: "mcp", active: true, target: { name: "Notion" } } as any)!.text, "正在接入 Notion");
-  assert.equal(buildBadge({ kind: "skill", active: true } as any)!.text, "正在创建技能");
+  assert.equal(buildBadge({ kind: "skill", active: true } as any)!.text, "正在新建技能");
   assert.equal(buildBadge({ kind: "whatever", active: true } as any)!.text, "正在搭建", "未知种类不报错");
   assert.equal(buildBadge(null), null);
 

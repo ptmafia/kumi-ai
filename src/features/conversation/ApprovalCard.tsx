@@ -242,7 +242,7 @@ export function ApprovalCard({
             {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
-                {t("以后自动允许「{name}」", { name })}
+                {t("以后自动执行「{name}」", { name })}
               </label>
             )}
             {summary?.blocked ? (

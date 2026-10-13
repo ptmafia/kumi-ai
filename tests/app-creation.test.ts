@@ -352,7 +352,7 @@ test("创建入口：选了没开「能做应用」的 Agent 拒绝（只开沙�
   const sandboxOnly = await addResource(owner, "agent", "只能运行代码", { ...agentData, sandboxTools: true, appCreator: false } as AgentConfig);
   const refused = await call(OWNER, "/apps/create", "POST", { mode: "describe", description: "x", agentId: sandboxOnly.id });
   assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /还不能做应用/);
+  assert.match(refused.body.error, /还不能新建应用/);
   assert.doesNotMatch(refused.body.error, /沙箱工具/);
   assert.equal((await call(OTHER, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId })).status, 403, "只有查看权限");
   const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId, agentId: agent.id });

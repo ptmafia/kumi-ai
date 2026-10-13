@@ -90,7 +90,7 @@ export async function startAppBuild(
   if (b.agentId) {
     const a = await resource(ctx, b.agentId, "agent");
     if (!isKumi(a)) {
-      if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」，或不选 Agent，让 Kumi 来做");
+      if (!canBuildApps(a.data as AgentConfig)) fail(400, "这个 Agent 还不能新建应用：在 Agent 设置里开启「应用构建」，或不选 Agent，让 Kumi 来做");
       chosen = a.id;
     }
   }

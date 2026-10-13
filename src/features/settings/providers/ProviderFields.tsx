@@ -51,12 +51,12 @@ export function ProviderFields({
       </FormRow>
       {d.protocol === "builtin" ? (
         <>
-          <FormRow id="provider-builtin-provider" label={t("模型服务商")} help={t("选好服务商，接口地址和价格会自动填好。")} error={errors.builtinProvider}>
+          <FormRow id="provider-builtin-provider" label={t("模型服务")} help={t("选好服务商，接口地址和价格会自动填好。")} error={errors.builtinProvider}>
             {(a) => (
               <Pick
                 {...a}
                 {...guard}
-                label={t("模型服务商")}
+                label={t("模型服务")}
                 placeholder={t("选择服务商…")}
                 value={d.builtinProvider}
                 onChange={(v) => onChange(withBuiltinModel(d, v, "", builtinCatalog))}

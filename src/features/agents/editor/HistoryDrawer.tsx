@@ -75,7 +75,7 @@ export function HistoryDrawer({
         onClose={onClose}
         eyebrow={t("历史版本")}
         title={agent.name}
-        description={t("每次保存（包括回滚和勾选「以后自动允许」）都会留一个版本，最多保留 20 个。")}
+        description={t("每次保存（包括回滚和勾选「以后自动执行」）都会留一个版本，最多保留 20 个。")}
       >
         <p className="mt-0 mb-3 text-caption text-ink-3">{t("当前 · 保存于 {time}", { time: formatTime(agent.updatedAt) })}</p>
         {error ? (

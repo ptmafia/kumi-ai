@@ -330,7 +330,7 @@ const PERMISSION_HELP: Record<(typeof DRAFT_PERMISSION_SWITCHES)[number], string
   memoryWrite: t("跨会话记住你的偏好和背景；打开时会一并打开「记忆」。"),
   sandboxTools: t("能执行命令、读写文件，在隔离的执行环境里运行；平台没有开通执行服务时不生效。"),
   sandboxConfirm: t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。"),
-  skillCreator: t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。"),
+  skillCreator: t("让它把一套做法写成技能并绑定给自己，每次保存都要你确认。"),
   appCreator: t("让它按你的需求做成应用并发布，发布前都要你确认。"),
   integrationCreator: t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。"),
 };
@@ -390,7 +390,7 @@ function PermissionLine({ card, onChange, data }: { card: CardState; onChange: (
               />
             </label>
           ))}
-          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。自动运行和免确认的工具不在这里开，创建后在「高级 · 权限」里改。")}</p>
+          <p className="m-0 px-2 pt-1 text-caption text-ink-3">{t("需要确认的操作都会先问你。自动运行和自动执行的操作不在这里开，创建后在「高级 · 权限」里改。")}</p>
         </PopoverContent>
       </Popover>
     </div>

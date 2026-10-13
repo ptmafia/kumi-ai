@@ -9,7 +9,7 @@ export const ONTOLOGY_TAB_SOURCE: Record<OntologyTab, string> = {
   overview: msg("tab::概览"),
   types: msg("tab::对象类型"),
   links: msg("tab::关系"),
-  constraints: msg("tab::规则与指令"),
+  constraints: msg("tab::约束与说明"),
   metrics: msg("tab::指标"),
   actions: msg("tab::动作"),
   objects: msg("tab::对象"),

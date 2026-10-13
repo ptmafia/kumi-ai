@@ -99,7 +99,7 @@ export const BUILTIN_LOCK_TEXT = {
 } as const;
 export const BUILTIN_CANNOT_TEXT: Record<BuiltinGroupId, string> = {
   skillCreator: msg("这个 Agent 还不能创建技能"),
-  appCreator: msg("这个 Agent 还不能做应用"),
+  appCreator: msg("这个 Agent 还不能新建应用"),
   integrationCreator: msg("这个 Agent 还不能接入新系统"),
   ontologyCreator: msg("这个 Agent 还不能搭建本体"),
   interactiveUi: msg("这个 Agent 没有开启交互卡片"),

@@ -24,13 +24,13 @@ export function composerLimitHint(mode: ComposerMode, value: string): string | n
   return null;
 }
 
-/** 输入框的提示语：教会第一次用的人 @ 与 / 能做什么 */
-export const COMPOSER_PLACEHOLDER = t("给 Agent 发消息，@ 引用资产，/ 使用技能或模板");
+/** 输入框的提示语（没有回答者时的兜底）：与首页同一句（一致性审查附录 A-2、A.3 统一叫法表） */
+export const COMPOSER_PLACEHOLDER = t("问 Kumi…");
 
 export const COMPOSER_HINT: Partial<Record<ComposerMode, string>> = {
   idle: t("Enter 发送 · Shift+Enter 换行"),
   stop: t("输入内容后可以插话或排队"),
-  steer: t("插话：Agent 在当前步骤结束后读到"),
+  steer: t("插话：当前这一步做完就会读到"),
 };
 
 /**

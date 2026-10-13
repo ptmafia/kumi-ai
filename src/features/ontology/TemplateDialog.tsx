@@ -213,7 +213,7 @@ export function TemplateDialog({ onClose, onStarted }: { onClose: () => void; on
           ) : (
             <Button ref={primary} onClick={connectFirst} data-ontology-template-connect-first>
               <MessagesSquare />
-              {t("交给 Kumi 帮我接数据")}
+              {t("交给 Kumi 接入数据")}
             </Button>
           )}
         </DialogFooter>

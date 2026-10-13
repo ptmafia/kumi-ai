@@ -121,7 +121,7 @@ export function CreateAppDialog({
         ...(mode === "iterate" ? { appId, continueSession: continuing } : {}),
         ...(mode === "template" ? { templateId } : {}),
       });
-      if (continuing && !r.continued) toast.info(t("原来的会话已不可用（已归档或 Agent 已不能做应用），在新会话里继续；Agent 会先读项目说明和改动记录。"));
+      if (continuing && !r.continued) toast.info(t("原来的会话已不可用（已归档或已不能修改这个应用），在新会话里继续；Kumi 会先读项目说明和改动记录。"));
       onClose();
       go({ name: "chat", sessionId: r.sessionId });
     } catch (e) {
@@ -325,7 +325,7 @@ function NotifyOwnerButton() {
 export function Readiness({ ready, onClose }: { ready: AppCreateReadiness; onClose: () => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="m-0 text-ui text-ink-2">{t("做应用之前还差这些：")}</p>
+      <p className="m-0 text-ui text-ink-2">{t("新建应用之前还差这些：")}</p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0">
         {ready.missing.map((m) => {
           const info = missingInfo(m);

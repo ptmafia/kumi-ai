@@ -130,7 +130,7 @@ test("run_skill_script / create_skill / test_integration", () => {
   assert.equal(r.title, "执行技能「landing」的脚本 scripts/check.py");
   assert.ok(r.facts.includes("参数：--url https://a.example"));
   const c = summarizeApproval("create_skill", { source_dir: "/home/user/skills/weekly-report/", replace_existing: true })!;
-  assert.equal(c.title, "创建技能「weekly-report」");
+  assert.equal(c.title, "新建技能「weekly-report」");
   assert.ok(c.facts.includes("覆盖同名技能（保留版本历史）"));
   const ti = summarizeApproval("test_integration", { id: "google-sheets", action: "append_row", input: { sheet: "Sheet1", values: ["a", 1] } }, [integration])!;
   assert.equal(ti.title, "试调用「Google Sheets」的动作「追加行」");
@@ -159,7 +159,7 @@ test("ApprovalCard：有摘要时显示人话，原始参数折叠在「查看�
   assert.doesNotMatch(html, /line 119/, "源码默认折叠");
   assert.match(html, /查看内容（120 行）/);
   assert.doesNotMatch(html, />content</, "原始键名默认不展示");
-  assert.match(html, /以后自动允许「写入文件」/);
+  assert.match(html, /以后自动执行「写入文件」/);
   assert.match(html, /允许执行/);
 });
 

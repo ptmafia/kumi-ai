@@ -16,9 +16,9 @@ import { referenceStepName } from "./references";
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
   "integration-creator": () => t("skill-title::接入数据"),
-  "ontology-builder": () => t("skill-title::搭建本体"),
-  "app-creator": () => t("skill-title::做应用"),
-  "skill-creator": () => t("skill-title::创建技能"),
+  "ontology-builder": () => t("skill-title::新建本体"),
+  "app-creator": () => t("skill-title::新建应用"),
+  "skill-creator": () => t("skill-title::新建技能"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -47,7 +47,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   preview_app: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("预览应用") }),
   open_app_project: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("打开应用源码") }),
   save_asset: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.name) || str(a.path) ? t("保存「{name}」到资产库", { name: str(a.name) || base(str(a.path)) }) : t("保存到资产库") }),
-  create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("创建技能") }),
+  create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("新建技能") }),
   // 内置技能写业务名（「接入数据」「搭建本体」，与搭建模式一致），不写 integration-creator（M2-9 逐页阅读）
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) || t("加载技能")) }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),

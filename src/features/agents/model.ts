@@ -123,7 +123,7 @@ export const FIELD_LABEL: Record<DraftKey, string> = {
   integrationIds: t("系统集成"),
   ontology: t("本体"),
   subAgentIds: t("子 Agent"),
-  autoApprove: t("免确认的工具"),
+  autoApprove: t("自动执行的操作"),
   memoryEnabled: t("记忆"),
   memoryWrite: t("保存记忆"),
   artifactEnabled: t("保存到资产库"),

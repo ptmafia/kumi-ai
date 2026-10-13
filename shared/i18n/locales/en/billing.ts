@@ -626,7 +626,7 @@ const dict: Record<string, string> = {
   "应用超过 {n} 个": "more than {n} apps",
   "{list}时不能再新建，现有的照常使用。": "With {list}, you can't create new ones; existing ones keep working.",
   "按剩余天数补的差价（加席位或改套餐）": "Prorated charge (added seats or plan change)",
-  "工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里添加自己的 API Key（支持 OpenAI、Anthropic 和兼容它们的服务）。": "This workspace already has Kumi models, ready to use without setup (billed in credits). To use your company's own model account, add your own API key here (OpenAI, Anthropic and compatible services).",
+  "工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里填模型服务给你的地址和密钥。": "This workspace already has Kumi models, ready to use without setup (billed in credits). To use your company's own model account, enter the address and key your model service gave you here.",
   "{total}（{plan} {base} + {n} 个额外编辑者席位）": "{total} ({plan} {base} + extra editor seats × {n})",
   "免费版不能购买积分：先升级套餐，之后可以随时买。": "Free can't buy credits. Upgrade first, then buy any time.",
   "生成付款通知书后套餐立即开通、试用结束；试用剩下的积分用到原来的试用结束日，套餐的积分在确认到账后发放。": "Once the payment instructions are created, the plan starts and the trial ends. Leftover trial credits stay usable until the original trial end date; the plan's credits are granted after payment is confirmed.",

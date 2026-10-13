@@ -69,7 +69,7 @@ export function AgentsTab({ data, refresh, initialQuery = "" }: { data: Bootstra
               <Bot aria-hidden />
             </EmptyMedia>
             <EmptyTitle>{t("还没有 Agent")}</EmptyTitle>
-            <EmptyDescription>{t("Agent 会在你建自动规则、做应用，或在对话里让 Kumi 存成 Agent 时自动生成。")}</EmptyDescription>
+            <EmptyDescription>{t("Agent 会在你建自动规则、新建应用，或在对话里让 Kumi 存成 Agent 时自动生成。")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : list.length === 0 ? (

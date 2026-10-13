@@ -84,7 +84,7 @@ test("列表（效果图 08b）：每行名字、状态、说明、来源 · 范
 test("空状态（效果图 08a）：说明 Agent 怎么来的；编辑者仍有「让 Kumi 新建」，没有搜索框", () => {
   const html = render("editor", [kumi]);
   assert.match(html, /还没有 Agent/);
-  assert.match(html, /Agent 会在你建自动规则、做应用，或在对话里让 Kumi 存成 Agent 时自动生成。/);
+  assert.match(html, /Agent 会在你建自动规则、新建应用，或在对话里让 Kumi 存成 Agent 时自动生成。/);
   assert.match(html, /让 Kumi 新建/);
   assert.doesNotMatch(html, /搜索 Agent/);
 });

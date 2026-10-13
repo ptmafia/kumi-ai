@@ -231,7 +231,7 @@ function TemplateBody({ data, canUse, onUse }: { data: any; canUse: boolean; onU
       )}
       {canUse && (
         <div>
-          <Button onClick={onUse}>{t("用这个模板做应用")}</Button>
+          <Button onClick={onUse}>{t("用这个模板新建应用")}</Button>
         </div>
       )}
     </div>

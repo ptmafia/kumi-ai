@@ -139,10 +139,10 @@ test("「等你确认」通知（N9a-2）：带工具名时，认得的工具按
   assert.equal(notificationText(n({ name: "Ptengine · 查询", tool: "int_abcdefgh12_query" })), "有一个操作在等你确认：Ptengine · 查询");
 });
 
-test("K-38：「请你开启做应用需要的设置」通知去设置页", async () => {
+test("K-38：「请你开启新建应用需要的设置」通知去设置页", async () => {
   const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
   const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "publish" }, assetId: null, assetAvailable: false };
-  assert.equal(notificationText(n as any), "佐藤 健 想做应用，请你开启需要的设置");
+  assert.equal(notificationText(n as any), "佐藤 健 想新建应用，请你开启需要的设置");
   assert.deepEqual(notificationTarget(n as any), { name: "settings", tab: "publish" });
   // 执行服务没有独立的设置页了：只读状态在「数据与存储」
   assert.deepEqual(notificationTarget({ ...n, data: { topic: "apps", settings: "data" } } as any), { name: "settings", tab: "data" });

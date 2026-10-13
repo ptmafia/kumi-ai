@@ -36,7 +36,7 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
       d.tableWrite ? FIELD_LABEL.tableWrite : null,
     ].filter(Boolean);
     const solo = d.soloMode ? t("自动运行：开") : t("自动运行：关");
-    const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
+    const approve = d.autoApprove.length === 1 ? t("1 个自动执行的操作") : t("{n} 个自动执行的操作", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length ? [on.join(t("、"))] : [])].join(" · ");
   }
   if (group === "limits") {
@@ -172,7 +172,7 @@ function Permissions({ form, readOnly, data }: SectionProps) {
         onRemove={(name) => form.set("autoApprove", d.autoApprove.filter((x) => x !== name))}
         readOnly={readOnly}
         resources={data.resources}
-        description={t("在会话的确认卡上勾「以后自动允许」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}
+        description={t("在会话的确认卡上勾「以后自动执行」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}
       />
     </div>
   );

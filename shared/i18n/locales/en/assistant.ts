@@ -11,7 +11,7 @@ const dict: Record<string, string> = {
   // Connections → Agents tab list (src/features/connections/agents)
   "让 Kumi 新建": "Ask Kumi to create",
   "帮我新建一个 Agent，用来": "Help me create an agent to ",
-  "Agent 会在你建自动规则、做应用，或在对话里让 Kumi 存成 Agent 时自动生成。":
+  "Agent 会在你建自动规则、新建应用，或在对话里让 Kumi 存成 Agent 时自动生成。":
     "Agents are created automatically when you set up an automation rule, build an app, or ask Kumi to save a conversation as an agent.",
   "你是成员：可以在对话里 @ 已发布的 Agent、查看配置；编辑、复制和删除需要所有者或编辑者权限。":
     "You're a member: you can @ published agents in conversations and view their settings. Editing, copying and deleting require owner or editor permissions.",

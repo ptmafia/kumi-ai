@@ -116,8 +116,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         title={t("nav::模型连接")}
         description={
           providers.some(isKumiProvider)
-            ? t("工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里添加自己的 API Key（支持 OpenAI、Anthropic 和兼容它们的服务）。")
-            : t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「基本」页签里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")
+            ? t("工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里填模型服务给你的地址和密钥。")
+            : t("Kumi 默认用标着「默认模型」的连接，在「Kumi 助手」里可以换。填模型服务给你的地址和密钥即可。")
         }
         action={add}
       />

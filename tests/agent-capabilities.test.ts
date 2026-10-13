@@ -89,7 +89,7 @@ test("AutoApproveList：白名单显示可读名称和原始名，说明只能�
   assert.match(editor, /示例营销指标/);
   assert.match(editor, /tool_tool_1/);
   assert.match(editor, /恢复询问/);
-  assert.match(editor, /在会话的确认卡上勾「以后自动允许」后出现在这里/);
+  assert.match(editor, /在会话的确认卡上勾「以后自动执行」后出现在这里/);
   const viewer = renderToStaticMarkup(h(AutoApproveList, { form: f, readOnly: true, data, agentId: "a" }));
   assert.doesNotMatch(viewer, /恢复询问/);
 });

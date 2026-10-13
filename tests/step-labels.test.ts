@@ -20,7 +20,7 @@ test("应用与资产：发布应用用显示名、预览、打开源码、保�
   assert.equal(label("preview_app", {}).name, "预览应用");
   assert.equal(label("open_app_project", {}).name, "打开应用源码");
   assert.equal(label("save_asset", { path: "/x/report.html" }).name, "保存「report.html」到资产库");
-  assert.equal(label("create_skill", {}).name, "创建技能");
+  assert.equal(label("create_skill", {}).name, "新建技能");
 });
 
 test("确认卡标题按界面语言（N9a-2）：认得的工具（内置、本体、自动规则、本体动作）用界面上的步骤名，不用服务端存下的中文标签；认不出的照用服务端的", async () => {

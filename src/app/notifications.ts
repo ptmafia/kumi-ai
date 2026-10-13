@@ -111,7 +111,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     }
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
-      if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
+      if (n.data.topic === "apps") return actor ? t("{actor} 想新建应用，请你开启需要的设置", { actor }) : t("有成员想新建应用，请你开启需要的设置");
       // 本体：成员要导入含个人信息的文件 / 要给类型加个人信息属性，等所有者同意（计划 M2-10）
       if (n.data.topic === "ontology_consent" && n.data.file)
         return actor ? t("{actor} 想把含个人信息的文件「{file}」导入「{name}」，等你同意", { actor, file: n.data.file, name }) : t("有成员想把含个人信息的文件「{file}」导入「{name}」，等你同意", { file: n.data.file, name });

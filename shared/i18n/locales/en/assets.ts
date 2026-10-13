@@ -266,7 +266,7 @@ const dict: Record<string, string> = {
   "没有说明": "No description",
   "来自应用的 v{version}": "From v{version} of the app",
   "查看来源应用": "View source app",
-  "用这个模板做应用": "Build an app from this template",
+  "用这个模板新建应用": "Build an app from this template",
   "应用模板": "App template",
   "下线应用？": "Unpublish the app?",
   "下线后约 1–2 分钟内，这个地址就打不开了；之后可以重新发布。": "Within about 1–2 minutes of unpublishing, this URL stops working. You can publish it again later.",

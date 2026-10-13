@@ -146,7 +146,7 @@ export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: b
   if (!d.name.trim()) e.name = t("请输入连接名称");
   else if (d.name.trim().length > 80) e.name = t("名称最多 80 个字");
   if (d.protocol === "builtin") {
-    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择模型服务商");
+    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择模型服务");
   } else if (!d.baseUrl.trim()) e.baseUrl = t("请输入 Base URL");
   else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = t("Base URL 要以 http:// 或 https:// 开头");
   if (!d.model.trim()) e.model = d.protocol === "builtin" ? t("请选择模型") : t("请输入模型 ID");

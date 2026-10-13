@@ -812,11 +812,11 @@ try {
     if (!b?.active || b.kind !== "ontology") errors.push(`[N2] 会话没进本体搭建模式：${JSON.stringify(b)}`);
     const transcript = await page.locator("[data-transcript]").innerText();
     if (!/盘点数据来源|盘点了/.test(transcript)) errors.push("[N2] 没有盘点数据来源的步骤");
-    // 提问卡的跳过按回答者写名字；Kumi 会话的输入框占位一律「给 Kumi 发消息…」（走查 walk-final3）
+    // 提问卡的跳过按回答者写名字；Kumi 会话的输入框占位一律「问 Kumi…」，与首页同一句（一致性审查附录 A-2）
     const qt0 = await q.innerText();
     if (!/跳过，让 Kumi 自己判断/.test(qt0) || /让 Agent 自己判断/.test(qt0)) errors.push(`[N2] 提问卡的跳过应写「让 Kumi 自己判断」：${qt0.replace(/\s+/g, " ").slice(-80)}`);
     const ph2 = await page.locator("textarea[data-composer]").getAttribute("placeholder").catch(() => "");
-    if (ph2 !== "给 Kumi 发消息…") errors.push(`[N2] Kumi 会话的输入框占位应是「给 Kumi 发消息…」：${ph2}`);
+    if (ph2 !== "问 Kumi…") errors.push(`[N2] Kumi 会话的输入框占位应是「问 Kumi…」：${ph2}`);
     await convoViewports("N02-搭建会话-第1步-提问卡", async () => q.scrollIntoViewIfNeeded(), { needEnd: true });
     await uclick(q.getByRole("button", { name: "提交" }));
   });

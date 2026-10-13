@@ -138,7 +138,9 @@ test("构建会话：盘点缺 Meta → 同一个对话里用集成构建按标�
   assert.equal(run.status, "awaiting_approval", run.error);
   for (const t of ONTOLOGY_BUILDER_TOOLS) assert.ok(tools.includes(t), `有 ${t}`);
   for (const t of ["save_integration", "get_integration", "test_integration", "load_skill", "run_ontology_checks", "save_benchmark_questions"]) assert.ok(tools.includes(t), `有 ${t}`);
-  for (const t of ["publish_ontology", "grant_consent"]) assert.ok(!tools.includes(t), `没有 ${t}`);
+  // 在会话里发布（效果图 05）：搭建模式里有 publish_ontology（要人确认）；同意存储仍不在会话里
+  assert.ok(tools.includes("publish_ontology"), "有 publish_ontology");
+  assert.ok(!tools.includes("grant_consent"), "没有 grant_consent");
   // 进度：第 2 步 · 盘点 · 已决定 1 / 约 2
   assert.equal(seen.progress.line, "第 2 步 · 盘点 · 已决定 1 / 约 2");
   // 页头按界面语言渲染：工具结果带结构化进度（步骤号、步骤键、已决定、预计、暂定）

@@ -47,8 +47,11 @@ export function midBuild(draftBuild: unknown, sessionId: string): boolean {
   return imports.some((x) => x && x.sessionId === sessionId && !x.importedAt);
 }
 
-/** 发布成功后调用：退出在搭这套本体的会话。返回退出的会话 id */
-export async function finishOntologyBuilds(ctx: Context, ontologyId: string, draftBuild: unknown): Promise<string[]> {
+/**
+ * 发布成功后调用：退出在搭这套本体的会话，并在这些会话里接上「已发布，现在就可以问」卡（从本体页发布时会话里也看得到，效果图 05）。
+ * quietSession：在这个会话里发布的（publish_ontology 的结果就是那张卡），不再另外写说明。返回退出的会话 id。
+ */
+export async function finishOntologyBuilds(ctx: Context, ontologyId: string, draftBuild: unknown, o: { quietSession?: string } = {}): Promise<string[]> {
   const rows = (await repo(Sessions)
     .createQueryBuilder("s")
     .select(["s.id", "s.build", "s.activeRun"])
@@ -63,6 +66,11 @@ export async function finishOntologyBuilds(ctx: Context, ontologyId: string, dra
     const next = await endBuild(ctx, r.id, "published", r.activeRun ?? undefined);
     if (r.activeRun) await syncRunBuild(r.activeRun, next);
     done.push(r.id);
+    if (r.id !== o.quietSession) {
+      const { publishedCardData, appendPublishedNote } = await import("./published.ts");
+      const data = await publishedCardData(ctx, ontologyId, { name: next?.target?.name }).catch(() => null);
+      if (data) await appendPublishedNote(ctx, r.id, data);
+    }
   }
   return done;
 }

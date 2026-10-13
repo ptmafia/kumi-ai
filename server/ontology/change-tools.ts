@@ -343,13 +343,17 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   if (extra.sole && !allApplied && must.length) next.push(`${must.length} 条必须评审通过（${must.map(line).join("、")}）。${extra.sole}`);
   else if (must.length) next.push(`${must.length} 条必须评审（${must.map(line).join("、")}）：先问用户要不要请同事评审；要的话请用户在这张卡片上点「发起评审」，或你调 start_review（stepId 用这一步的 [step:…] id，评审人不知道就留空让用户选）。评审结论会写回草稿和这个会话。`);
   if (owner.length) next.push(`${owner.length} 条要工作空间所有者同意保存个人信息（${owner.map(line).join("、")}）：所有者在本体页「待处理」里同意；不是所有者时那里可以「请所有者同意」。`);
-  if (d.split && d.split.groups.some((g) => g.items.some((i) => !(i.mustReview && i.review?.verdict === "approve")))) {
+  if (d.split) {
     const n = d.split.groups.reduce((k, g) => k + g.items.length, 0);
     const core = ontologyLinks({ id: d.split.coreId, layer: "core" });
     // 公共本体的名字是默认名时不拼成「公共本体「公共本体」」（走查 11 G6）
     const coreLabel = isDefaultCoreName(d.split.coreName) ? "公共本体" : `公共本体「${d.split.coreName}」`;
+    const coreApproved = d.split.groups.every((g) => g.items.every((i) => !i.mustReview || i.review?.verdict === "approve"));
+    // 用户能发布公共本体、拆进去的都记为评审通过：不用去待处理，发布公共本体就生效
+    if (coreApproved)
+      next.push(`场景里改公共本体的 ${n} 条已拆成公共本体变更，写进了${coreLabel}的草稿并记为评审通过：要发布${coreLabel}才生效——调 publish_ontology（id 写 ${d.split.coreId}）请用户确认发布。`);
     // 走查 10：拆进公共本体的改动，助手却叫用户去场景的「待处理」，那里是空的
-    next.push(
+    else next.push(
       `场景里改公共本体的 ${n} 条已拆成公共本体变更，写进了${coreLabel}的草稿：要在${coreLabel}的「待处理」里处理和发布（不在场景的待处理里），把这个链接原样给用户：[去公共本体的待处理](${core.pending})。` +
         "能发布公共本体的是工作空间所有者和公共本体的管理者；用户不能发布时，请他转给他们。",
     );

@@ -475,7 +475,8 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
 }
 
 /** 发布草稿。kind = auto_apply 由自动应用调用（M2-7） */
-export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind } = {}) {
+/** fromSession：在这个会话里发布的（publish_ontology）——它的收尾是工具结果那张卡，不再另外写「已发布」说明 */
+export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind; fromSession?: string } = {}) {
   const id = await resolveOntologyId(ctx, ref);
   const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
   // 这次发布改了分组规则：马上按已发布的规则把已有的成员（广告活动）归进营销活动，不等下一次检查变化（走查：会话里提的规则不归类已有数据）
@@ -483,7 +484,7 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
   // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布
   try {
     const { finishOntologyBuilds } = await import("./build/finish-builds.ts");
-    await finishOntologyBuilds(ctx, id, ontologyData(r.asset).draft?.build);
+    await finishOntologyBuilds(ctx, id, ontologyData(r.asset).draft?.build, { quietSession: o.fromSession });
   } catch (e) {
     console.warn("[ontology] 发布后退出搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
   }

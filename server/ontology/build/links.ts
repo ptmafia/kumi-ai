@@ -45,8 +45,9 @@ function askNow(questions: string[]): string {
 }
 
 /**
- * 收尾时给模型的话（单一主助手设计 §4.4）：发布后马上能问——「已发布，现在就可以问」+ 3 个建议问题（ask_user 选项）。
- * upToDate：草稿和已发布的一样（没有要发布的改动），直接说可以问；否则先给发布链接，发布由用户点，发布后再说可以问。
+ * 收尾时给模型的话（单一主助手设计 §4.4、效果图 05）：发布后马上能问——「已发布，现在就可以问」+ 3 个建议问题。
+ * upToDate：草稿和已发布的一样（没有要发布的改动），直接说可以问（ask_user 给建议问题）；
+ * 否则在会话里调 publish_ontology 请用户确认发布（确认卡就是发布对话框），结果卡上带建议问题；用户不能发布时才给发布链接。
  * 不再引导「绑定到 Agent」：Kumi 不受限制，所有已发布的本体都能用。
  */
 export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { upToDate?: boolean; questions?: string[] } = {}): string {
@@ -57,10 +58,14 @@ export function wrapUpText(o: { id: string; layer: "core" | "scenario" }, s: { u
     // i18n-ignore：给模型看的话
     return zh("草稿和已发布的版本一样，没有要发布的改动：不要叫用户去发布（基准问题、导入的数据保存后就生效）。", {}) + askNow(questions) + zh("需要时附上这一行 Markdown 链接（不要放进反引号）：[打开本体]({ontology})。", l);
   // i18n-ignore：给模型看的话
+  const list = questions.length ? zh("（{list}）", { list: questions.map((q) => `「${q}」`).join("、") }) : "";
+  // i18n-ignore：给模型看的话
   return zh(
-    "收尾时把这一行 Markdown 链接原样给用户（不要放进反引号）：{markdown}。发布、通过待处理由用户点；告诉用户发布后 Kumi 马上就能按这套本体回答。用户发布了（或告诉你已经发布）之后：",
-    { markdown: l.markdown },
-  ) + askNow(questions);
+    "接着调 publish_ontology 请用户确认发布（确认卡就是发布对话框的检查与确认，用户点「发布」才发；用户说「发布吧」也这样做）。" +
+      "发布成功后结果就是「已发布，现在就可以问」卡，带 3 个能直接点的建议问题{list}：不要再用 ask_user 或 show_card 列建议问题。之后在任何会话里问，Kumi 都按这套本体回答，不需要再做任何设置。" +
+      "用户不能发布时 publish_ontology 会说明：把这一行 Markdown 链接原样给用户（不要放进反引号）：{markdown}，请能发布的人来发布。",
+    { list, markdown: l.markdown },
+  );
 }
 
 type BuildRecord = { scratch?: { imports?: { type?: string; sessionId?: string }[]; proposed?: Record<string, unknown> } };

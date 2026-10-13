@@ -51,7 +51,8 @@ const ONTOLOGY_PROMPT =
   "- 缺团队内部的数据（营销活动清单、预算等）时请用户在输入框上传表格；缺设置时用 ask_user 问。\n" +
   "- 你生成的每个类型、属性、关系、指标、验证规则都要写一句业务说明，让不懂技术的同事看得懂。\n" +
   "- 提问一律用选择题，选项写用他们自己的数据算出的数字，并标出推荐项和理由。\n" +
-  "- 你不能替用户发布本体、不能同意存储数据、不能写外部系统；不在对话里要密钥。";
+  "- 发布要用户确认：检查都过了（或用户说「发布吧」）调 publish_ontology，用户在确认卡上点「发布」才发；结果卡带「已发布，现在就可以问」和建议问题。\n" +
+  "- 你不能替用户同意存储数据、不能写外部系统；不在对话里要密钥。";
 // i18n-ignore：同上
 const INTEGRATION_PROMPT =
   "帮团队把外部平台（Google、Meta、Shopify、Slack、Notion 等）接进来，做成系统集成，之后也负责加动作、改参数。\n" +
@@ -281,16 +282,86 @@ const targetText = (b: SessionBuild): string => {
   return name ? `${name}的数据` : "数据";
 };
 
+// ---------------------------------------------------------------- 按意图进入搭建（发布门槛 D 类）
+
+/**
+ * 日常问答里「怎么判断是不是搭建、是哪一种」（系统提示词 build-mode 一节，只给 Kumi）。五种搭建各给正反例（中英日），
+ * 显式说法直接进入，愿望 / 抱怨先问一次（选项写搭建种类），不是搭建的照常回答。
+ */
+// i18n-ignore：给模型看的固定说明（例句故意三语）
+export const BUILD_INTENT_SECTION = [
+  "## 搭建",
+  "用户要新建或完善本体、做应用、接入外部平台的数据、接入 MCP 服务、把做法写成技能时，先调用 start_build 进入对应的搭建模式，再按搭建模式的做法一步步来。进入之前不要 load_skill、不要写代码、不要建规则、不要先去查数据或外部系统——那是进入以后的事。日常问答里不要改本体草稿、不要建集成或 MCP 连接、不要发布应用。",
+  "五种搭建（kind）：",
+  "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、表单、收集表、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「帮我做一个收集达人报价的表单」「Make a dashboard for weekly ROAS by channel」「Create a form where the team can log deals」「週次ダッシュボードを作って」「見積もりを集めるフォームを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。",
+  "- integration 接入数据：把业务数据平台（广告、电商、分析、CRM 的结构化数据：Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告、小红书……）的数据接进来，作为本体的数据源。例：「接一下 Shopify」「把 Meta 广告账户的数据接进来」「抖音的数也想一起看」「Connect Shopify」「Pull in our Google Ads data」「Shopify をつないで」「Meta 広告のデータを取り込んで」。",
+  "- mcp 接入 MCP：让 Kumi 在对话里直接用一个外部工具、文档或协作服务（Notion、飞书文档、Slack、HubSpot、Backlog、Linear、GitHub、Figma……）——翻文档、查线索、看聊天记录。例：「把我们的 Notion 连上」「连上我们的 Notion」「接入飞书文档的 MCP 服务」「Hook up our Notion」「Add the HubSpot MCP server」「Notion を接続して」「Backlog を MCP サーバーとしてつなぎたい」。这类服务即使工作空间里已经有同名的系统集成，用户说「连上 / 接入 / 想让 Kumi 能读、能查」时仍是 mcp（系统集成是给本体拉数用的）。",
+  "- ontology 本体：让 Kumi 懂业务——新建或完善本体、场景本体、对象类型、分组方式、口径、关系。例：「帮我搭一个分析投放的本体」「给会员运营建一个场景本体」「让 Kumi 懂我们的活动是怎么分组的」「Kumi 老是分不清 SKU 和商品系列」「Build me an ontology for ad spend」「商品とブランドの関係を Kumi がわかってくれない」。",
+  "- skill 技能：把一套做法、步骤、套路、检查清单存下来，以后照着做。例：「把刚才的复盘做法存成技能」「把我们写周报的套路写成一个技能」「每次复盘都要重新跟你讲一遍步骤」「以后做归因都照今天这个思路来」「Save this review method as a skill」「From now on, always do attribution the way we just did」「今日のやり方をこれからの標準にしたい」。技能存的是步骤；只是一句偏好（「先给结论」）用记忆。",
+  "怎么判断：",
+  "1. 明确说了要做 / 搭 / 建 / 接 / 连 / 存成技能（动词 + 对象），就直接调 start_build，不先问、不先查。",
+  "2. 只说了愿望或抱怨、没说要做什么（「我想以后每周不用手动拉数了」「给老板一个能自己点的页面」「我们的订单数据 Kumi 看不到」「Notion 里的投放日历想让 Kumi 也能翻」「要是 Kumi 能直接查 HubSpot 的线索就好了」「I'm tired of pulling numbers by hand」「Slack の過去のやりとりを Kumi が見られたらいいのに」）：先用 ask_user 问一次，单选，选项写搭建种类的名字（应用 / 接入数据 / 接入 MCP / 本体 / 技能，按用户的语言）加一句会做成什么，最可能的那项标推荐；不要先去查数据、不要直接给替代做法。",
+  "3. 不是搭建，照常回答、不调 start_build：问概念（「本体是什么」「技能和应用有什么区别」）、问数（「Shopify 上周卖了多少」「帮我分析下 Meta 的花费」）、用已经接好的东西（「Notion 里那份 Q4 投放计划写了啥」「Shopify 还在同步吗」）、核对看板上的数、写文案、把结论做成一张图或卡片。",
+].join("\n");
+
+/** 这个角色能进哪些搭建：编辑者以上能搭建；接入 MCP 只有所有者 */
+export function buildKindsFor(role: Context["role"] | undefined): SessionBuildKind[] {
+  if (role === "owner") return [...SESSION_BUILD_KINDS];
+  if (role === "editor") return SESSION_BUILD_KINDS.filter((k) => k !== "mcp");
+  return [];
+}
+
+/** 按发起人的角色补一句：成员 / 查看者不能搭建；编辑者不能接入 MCP */
+function roleBuildRule(role: Context["role"] | undefined): string {
+  // i18n-ignore：给模型看的固定说明
+  if (role === "member" || role === "viewer")
+    return "\n这次对话的用户是工作空间的成员（不是编辑者），没有搭建权限，也没有 start_build：遇到上面任何一种搭建请求，不要假装开始搭，直接告诉用户「做应用、接数据、搭本体、存技能要编辑者或所有者来做，接入 MCP（Notion、Slack 这类服务）只有工作空间所有者能做」，请他找工作空间所有者（英文 owner、日文 オーナー），然后照常回答他能问的部分。";
+  // i18n-ignore：同上
+  if (role === "editor") return "\n这次对话的用户是编辑者：接入 MCP 只有工作空间所有者能做——遇到 mcp 类请求不要调 start_build，直接说明要请工作空间所有者（owner / オーナー）来接入；其余四种照常进入。";
+  return "";
+}
+
+/** 明确的搭建说法（三语）：命中时在这条消息前加一句强提示。只认「动词 + 对象」，看板 / Notion 单独出现不算（门槛 D08 反例） */
+const BUILD_CUES: [SessionBuildKind, RegExp][] = [
+  ["app", /(做|建|搭|弄|生成|创建|新建)(一?个|一?张|一?份)?[^，。？?！!]{0,14}(看板|仪表盘|报表页|表单|收集表|小工具|应用|页面)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(dashboard|form|app|tracker|portal)\b|(ダッシュボード|フォーム|アプリ)[^。？]{0,10}(を)?(作|つく)/i],
+  ["integration", /(接一下|接入|接进来|接上|对接|导入)[^，。？?]{0,10}(shopify|meta|google ?ads|ga4|tiktok|抖音|小红书|line|广告账户|店铺)|(shopify|meta|google ?ads|ga4|tiktok|抖音)[^，。？?]{0,12}(的数据|数据)?[^，。？?]{0,4}(接进来|接入|接一下|导进来)|\b(connect|pull in|hook up|integrate)\b[^.?!]{0,30}\b(shopify|google ads|meta|ga4|tiktok)\b|(shopify|meta|google ?広告|ga4|tiktok)[^。？]{0,16}(つないで|接続|取り込)/i],
+  ["mcp", /\bmcp\b|(连上|接入|连接|接上|接一下)[^，。？?]{0,8}(notion|飞书|slack|hubspot|backlog|linear|github|figma)|(notion|飞书|slack|hubspot|backlog|linear|github|figma)[^，。？?]{0,8}(连上|接入|接上)|\b(hook up|connect|add)\b[^.?!]{0,20}\b(notion|slack|hubspot|backlog|linear|github|figma)\b|(notion|slack|hubspot|backlog)[^。？]{0,8}(を)?(接続|つない)/i],
+  ["ontology", /(搭|建|做|新建|创建)(一?个|一?套)?[^，。？?]{0,12}本体|\b(build|create|set up)\b[^.?!]{0,30}\bontology\b|オントロジー[^。？]{0,10}(を)?(作|つく)/i],
+  ["skill", /(存成|写成|做成|保存成|沉淀成|整理成)(一?个)?技能|(做法|步骤|套路|流程|方法|思路)[^，。？?]{0,6}(存下来|保存下来|存起来)|\bas a skill\b|\binto a skill\b|\bsave this (approach|method|process|workflow|playbook)\b|スキル(に|として)|(やり方|手順)を保存/i],
+];
+
+/** 这句话命中的明确搭建种类（只有一种时返回；没有或多种返回 null） */
+export function explicitBuildKind(text: string): SessionBuildKind | null {
+  const t = String(text ?? "").slice(0, 600);
+  const hits = BUILD_CUES.filter(([, re]) => re.test(t)).map(([k]) => k);
+  // 「把 Notion 接进来」既像接入又像 MCP：Notion 这类服务按 MCP（见提示词里的区分）
+  if (hits.includes("mcp") && hits.includes("integration")) return "mcp";
+  return hits.length === 1 ? hits[0] : null;
+}
+
+const KIND_TITLES: Record<SessionBuildKind, string> = { ontology: "本体", app: "应用", integration: "接入数据", mcp: "接入 MCP", skill: "技能" };
+
+/** 一条消息开始时的强提示（命中明确的搭建说法、且用户能进这种搭建时）；不在日常问答（已经在搭建里）时不给 */
+export function buildIntentHint(text: string, o: { role?: Context["role"]; build?: SessionBuild | null }): string | null {
+  if (activeBuild(o.build)) return null;
+  const kind = explicitBuildKind(text);
+  if (!kind) return null;
+  // i18n-ignore：给模型看的提示
+  if (!buildKindsFor(o.role).includes(kind))
+    return `这一条是搭建请求（${KIND_TITLES[kind]}），但这个用户没有权限进这种搭建：不要调 start_build，直接说明要请${kind === "mcp" ? "工作空间所有者" : "编辑者或工作空间所有者"}来做。`;
+  // i18n-ignore：给模型看的提示
+  return `这一条是明确的搭建请求（${KIND_TITLES[kind]}）：第一步就调用 start_build（kind: "${kind}"），不要先 load_skill、写代码、查数据或问别的。`;
+}
+
 /**
  * 系统提示词的「搭建模式」一节（section build-mode）：进行中时写这种搭建的做法；日常问答时只有一行怎么进入（只给 Kumi）。
  * 内容只随模式与目标变（不含步数），模式不切换时这一节不变，缓存照样命中。
  */
-export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean }): string | undefined {
+export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"] }): string | undefined {
   const active = activeBuild(b);
   if (!active) {
     if (!o.kumi) return undefined;
-    // i18n-ignore：给模型看的固定说明
-    return "## 搭建\n用户要新建或完善本体、做应用、接入外部平台的数据、接入 MCP 服务、把做法写成技能时，先调用 start_build 进入对应的搭建模式（本体 ontology / 应用 app / 接入数据 integration / 接入 MCP mcp / 创建技能 skill），再按搭建模式的做法一步步来。日常问答里不要改本体草稿、不要建集成或 MCP 连接、不要发布应用。";
+    return BUILD_INTENT_SECTION + roleBuildRule(o.role);
   }
   const m = BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明
@@ -318,8 +389,20 @@ export type BuildToolKit = {
   skillBody: (tc: ToolContext, name: string) => Promise<{ id: string; body: string } | null>;
 };
 
-/** start_build / end_build：只给 Kumi（不是 @ 点名、不是评估），免确认 */
+// i18n-ignore：给模型看的工具说明（例句故意三语）
+export const START_BUILD_DESCRIPTION =
+  "进入搭建模式：这个对话接下来就能用搭建工具（下一步起生效），页头显示搭建进度；结果里带着要按的内置技能说明，照着做即可，不用再 load_skill。已经在同一种搭建里时只更新名称。" +
+  "用户明确要做 / 搭 / 接 / 连 / 存成技能时第一步就调它，不要先 load_skill、写代码、查数据：" +
+  "app = 看板、仪表盘、报表页、表单、小工具、给别人点的页面（「做个看板」「Make a dashboard」「フォームを作って」）；" +
+  "integration = 把广告、电商、分析平台的数据接进来做数据源（Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告：「接一下 Shopify」「Pull in our Google Ads data」）；" +
+  "mcp = 让 Kumi 在对话里用外部工具或文档服务（Notion、飞书文档、Slack、HubSpot、Backlog：「连上我们的 Notion」「Hook up our Notion」「Notion を接続して」），即使已有同名系统集成也是 mcp；" +
+  "ontology = 新建或完善本体、类型、分组、口径（「帮我搭个本体」「让 Kumi 懂我们的活动怎么分组」）；" +
+  "skill = 把一套步骤 / 做法存下来以后照做（「把复盘做法存成技能」「From now on always do it this way」）。" +
+  "只表达愿望、没说要做什么时先用 ask_user 问一次（选项写这几种搭建的名字）；问概念、问数、用已经接好的东西、写文案、出一张图都不调它。";
+
+/** start_build / end_build：只给 Kumi（不是 @ 点名、不是评估），免确认。成员 / 查看者没有搭建权限：不给 start_build（门槛 D05 / D12） */
 export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiTool<ToolContext>[] {
+  const allowed = buildKindsFor(tc.ctx.role);
   tc.labels.set(START_BUILD, "进入搭建模式");
   tc.labels.set(END_BUILD, "结束搭建模式");
   for (const n of [START_BUILD, END_BUILD]) {
@@ -330,8 +413,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     name: START_BUILD,
     label: "进入搭建模式",
     description:
-      "用户要新建或完善本体、做应用、接入外部平台的数据时调用：进入对应的搭建模式，这个对话接下来就能用搭建工具（下一步起生效），页头显示搭建进度。" +
-      "结果里带着要按的内置技能说明，照着做即可，不用再 load_skill。已经在同一种搭建里时只更新名称。",
+      START_BUILD_DESCRIPTION + (allowed.includes("mcp") ? "" : "这个用户不是工作空间所有者：mcp 调了也会被拒，遇到 mcp 类请求直接说明要请所有者来接入。"),
     parameters: startParams,
     executionMode: "sequential",
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
@@ -382,6 +464,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     },
   };
   // 首轮工具数（≤ 40 的验收）：end_build 只在搭建里才给；start_build 进入后 applyBuildTools 重编译时补上它
+  if (!allowed.length) return activeBuild(tc.build) ? [end as never] : [];
   return activeBuild(tc.build) ? [start as never, end as never] : [start as never];
 }
 

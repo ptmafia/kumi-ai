@@ -262,7 +262,9 @@ test("达人营销（没有模板）：两份表格长出「达人」「合作�
   assert.equal(d.run.status, "completed", d.run.error);
   assert.deepEqual(d.approved, ["save_ontology"], "保存要确认");
   for (const t of ["propose_type_from_data", "list_import_files", "preview_import", "import_objects", "save_ontology", "preview_metric"]) assert.ok(seen.tools.includes(t), `构建助手有 ${t}`);
-  for (const t of ["publish_ontology", "grant_consent"]) assert.ok(!seen.tools.includes(t), `没有 ${t}`);
+  // 在会话里发布（效果图 05）：搭建模式里有 publish_ontology（要人确认）；同意存储仍不在会话里
+  assert.ok(seen.tools.includes("publish_ontology"), "有 publish_ontology");
+  assert.ok(!seen.tools.includes("grant_consent"), "没有 grant_consent");
   assert.match(seen.c_get0.next, /还没开始构建/);
   assert.equal(seen.c_scope.answered, true, "第 1 步定范围的题一次问出去（缺推荐理由自动补上，走查 9）");
   const g1 = seen.c_grow1;

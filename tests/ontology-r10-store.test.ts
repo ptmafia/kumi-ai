@@ -232,7 +232,7 @@ test("发布场景、绑定场景的 Agent：算得出各城市单客成本（�
   assert.ok(!/门店、门店活动、门店、门店活动/.test(sys));
 });
 
-test("场景里改公共指标：拆进公共本体草稿，结果写清去公共本体的「待处理」并给链接；场景详情显示有几项改动在公共本体里", async () => {
+test("场景里改公共指标：拆进公共本体草稿；能发布公共本体的人确认即评审通过，结果写清发布公共本体才生效", async () => {
   // 场景发布后这个会话退出了本体搭建（发布收尾，S2-2）：要接着改，Kumi 先重新进入本体搭建
   assert.equal((await app.request(`/sessions/${session}`)).body.session.build.outcome, "published");
   steps = [
@@ -247,11 +247,12 @@ test("场景里改公共指标：拆进公共本体草稿，结果写清去公�
   const d = await drive(await send(session, "单客成本的说明改一下"));
   assert.equal(d.run.status, "completed", d.run.error);
   assert.ok(seen.sp.split, errors.sp);
-  assert.match(seen.sp.next, /写进了公共本体的草稿：要在公共本体的「待处理」/, "默认名不重复拼（走查 11 G6）");
-  assert.match(seen.sp.next, /\(#\/ontology\/core\?open=pending\)/);
-  assert.doesNotMatch(seen.sp.next, new RegExp(`#/ontology/${scenarioId}\\?open=pending`), "不叫用户去场景的待处理");
+  // 所有者能发布公共本体：确认即评审通过（单一主助手 §3.3「同一张卡，不叠加」），不用去待处理，发布公共本体就生效
+  assert.match(seen.sp.next, /写进了公共本体的草稿并记为评审通过：要发布公共本体才生效/, "默认名不重复拼（走查 11 G6）");
+  assert.match(seen.sp.next, /publish_ontology/);
+  assert.doesNotMatch(seen.sp.next, /open=pending/, "不叫用户去待处理");
   const detail = (await app.request(`/ontology/${scenarioId}`)).body;
-  assert.equal(detail.corePending, 1, JSON.stringify(Object.keys(detail)));
+  assert.equal(detail.corePending, 0, JSON.stringify(Object.keys(detail)));
 });
 
 test("场景设置里改时区被拒：场景用公共本体的时区、币种", async () => {

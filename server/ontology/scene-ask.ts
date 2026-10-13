@@ -41,10 +41,15 @@ export function sceneAsked(relevant: RankedEntry[], questions: AskedQuestion[]):
   });
 }
 
-/** 要不要先问场景：相关的多于一个、这次对话还没用过其中哪一个、本会话没问过、有人能回答 */
-export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontologyInUse" | "askUser" | "noOneToAnswer">, questions: AskedQuestion[]): RankedEntry[] | null {
+/** 改当前在投广告的说法（暂停、恢复、改预算）：操作的是公共本体里的实时对象，不是某次大促的复盘场景（门槛 E01 / E07） */
+// i18n-ignore：按用户的话认意图（三语）
+const WRITE_INTENT = /暂停|停掉|停了|停一下|先停|关掉|恢复投放|开启投放|改预算|调预算|加预算|降预算|\b(pause|resume|turn off|switch off)\b|\b(raise|lower|change|increase|decrease)\b[^.?!]{0,20}\bbudgets?\b|一時停止|停止して|再開して|予算を(変更|上げ|下げ)/i;
+export const writeIntent = (text: string | undefined): boolean => WRITE_INTENT.test(text ?? "");
+
+/** 要不要先问场景：相关的多于一个、这次对话还没用过其中哪一个、本会话没问过、有人能回答、不是改在投广告的写操作 */
+export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontologyInUse" | "askUser" | "noOneToAnswer"> & { userText?: string }, questions: AskedQuestion[]): RankedEntry[] | null {
   const relevant = tc.ontologyCatalog?.relevant ?? [];
-  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer) return null;
+  if (relevant.length < 2 || tc.askUser !== "on" || tc.noOneToAnswer || writeIntent(tc.userText)) return null;
   if (relevant.some((e) => tc.ontologyInUse?.has(e.id))) return null;
   if (sceneAsked(relevant, questions)) return null;
   return relevant;

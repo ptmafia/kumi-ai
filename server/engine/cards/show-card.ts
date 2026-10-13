@@ -41,6 +41,22 @@ export function looksLikeChangeList(spec: { title?: string; actions?: { kind?: s
   const CHANGE = /变更|改动|采纳|忽略|要不要改|change|adopt|ignore|変更|採用/i;
   return CHANGE.test(spec.title ?? "") || (items.length > 0 && items.filter((x) => CHANGE.test(x)).length * 2 >= items.length);
 }
+/**
+ * 卡片按钮不能代替写操作的确认卡（门槛 E01）：「确认暂停 / 执行 / Confirm」这类按钮只会发回一句话，真正的写操作仍要调写工具、过确认卡。
+ * 模型拿卡片按钮问「确认吗」时退回，让它直接调写工具（系统弹确认卡）。
+ */
+// i18n-ignore：按模型写的按钮文字认用途
+const CONFIRM_BUTTON = /确认|确定|执行|同意|批准|就这么办|^好的?$|confirm|approve|execute|go ahead|proceed|実行|承認|確定/i;
+// i18n-ignore：同上
+const WRITE_WORDS = /暂停|停掉|停止|启用|恢复|开启|关闭|删除|改预算|调预算|预算|出价|发布|发送|上线|下线|pause|resume|enable|disable|delete|budget|bid|publish|send|launch|一時停止|停止|再開|削除|予算|入札|公開|送信/i;
+export function confirmsWrite(spec: { title?: string; subtitle?: string; actions?: { kind?: string; label?: string }[] }): boolean {
+  const btns = (spec.actions ?? []).filter((a) => a.kind === "reply" && CONFIRM_BUTTON.test(a.label ?? ""));
+  if (!btns.length) return false;
+  return WRITE_WORDS.test([spec.title, spec.subtitle, ...btns.map((b) => b.label)].join(" "));
+}
+export const WRITE_BUTTON_REFUSAL =
+  "卡片按钮不能用来确认写操作（暂停、改预算、发布、发送……）：按钮只会发回一句话，不会执行。直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才执行；要展示改动前后，可以先出一张没有确认按钮的 diff 卡片。";
+
 export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户看过了（可以逐条看、发起评审）：不要再用 show_card 把这些变更做成「采纳 / 忽略」清单，用一两句话说明就行。";
 
 const params = Type.Object({
@@ -106,6 +122,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
       // i18n-ignore：给模型看的工具错误
       if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId) && looksLikeChangeList(parsed.spec)) throw new Error(DUPLICATE_CHANGES_CARD);
+      // i18n-ignore：给模型看的工具错误
+      if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);

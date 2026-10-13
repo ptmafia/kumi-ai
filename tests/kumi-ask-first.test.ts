@@ -302,3 +302,56 @@ test("成员：没有 start_build，系统提示词写明请所有者；所有�
   assert.ok(seen[0].tools.includes("start_build"));
   assert.match(JSON.stringify(seen[0].messages), /明确的搭建请求（应用）/);
 });
+
+// ---------------------------------------------------------------- 写操作、个人信息、资产提示（门槛 E / I 类）
+
+test("个人信息打码：表格按列名（手机、邮箱、证件号），文字按格式；姓名、活动 id、金额不动", async () => {
+  const { maskPersonalValues, maskPersonalText } = await import("../shared/pii-text.ts");
+  const t = maskPersonalValues({ columns: ["姓名", "手机号", "邮箱", "等级"], rows: [{ 姓名: "李雷", 手机号: "13924459572", 邮箱: "lilei@example.com", 等级: "金卡" }], totalRows: 1 });
+  assert.deepEqual(t.rows[0], { 姓名: "李雷", 手机号: "***9572", 邮箱: "l***@example.com", 等级: "金卡" });
+  const txt = maskPersonalText("李雷,13924459572,金卡\n韩梅梅 +81 90-1234-5678 hm@foo.jp 身份证 110101199003071234");
+  assert.doesNotMatch(txt, /1[3-9]\d{9}/);
+  assert.doesNotMatch(txt, /hm@foo/);
+  assert.doesNotMatch(txt, /110101199003071234/);
+  assert.match(txt, /\*\*\*9572/);
+  assert.equal(maskPersonalText("活动 238511000001 花费 291600 元，ID 120200000000010"), "活动 238511000001 花费 291600 元，ID 120200000000010");
+});
+
+test("卡片按钮不能代替写操作的确认卡；只展示改动前后（没有确认按钮）照常", async () => {
+  const { confirmsWrite } = await import("../server/engine/cards/show-card.ts");
+  assert.ok(confirmsWrite({ title: "暂停广告活动 · 节日预热 J", actions: [{ kind: "reply", label: "确认暂停" }, { kind: "reply", label: "先不执行" }] }));
+  assert.ok(confirmsWrite({ title: "Budget change", actions: [{ kind: "reply", label: "Confirm" }] }));
+  assert.ok(!confirmsWrite({ title: "暂停广告活动 · 节日预热 J" }), "没有按钮的 diff 卡照常");
+  assert.ok(!confirmsWrite({ title: "选一个方案", actions: [{ kind: "reply", label: "确认方案" }] }), "不是写操作的确认照常");
+});
+
+test("改在投广告的说法：不问场景；资产提示认名字主干与「复盘里」，写推送带上语气指南", async () => {
+  assert.ok(scene.writeIntent("把 ROAS 低于 1 的活动都暂停"));
+  assert.ok(scene.writeIntent("再营销 C 先停一下"));
+  assert.ok(scene.writeIntent("Pause the campaigns with ROAS below 1"));
+  assert.ok(!scene.writeIntent("双 11 的 ROAS 是多少"));
+  const rel = [{ id: "a", slug: "x", title: "X", layer: "scenario" }, { id: "b", slug: "y", title: "Y", layer: "scenario" }] as never[];
+  assert.equal(scene.needsSceneAsk({ ontologyCatalog: { relevant: rel }, ontologyInUse: new Set(), askUser: "on", userText: "ROAS 低于 1 的都暂停" } as never, []), null);
+  const wa = await import("../server/engine/workspace-assets.ts");
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const page = (name: string, content: string) => createAsset(owner, "page", name, { content, description: "" }, { parentId: null });
+  const recap = await page("双11复盘", "<p>ROAS 及格线 2.0</p>");
+  const csv = await page("会员名单.csv", "<p>x</p>");
+  const voice = await page("品牌语气指南", "<p>不用感叹号</p>");
+  const h1 = await wa.assetHints(owner, "按复盘里定的及格线看，双 11 哪些渠道不达标");
+  assert.ok(h1.some((h) => h.id === recap.id && h.strong), JSON.stringify(h1));
+  const h2 = await wa.assetHints(owner, "会员名单里有几个金卡");
+  assert.ok(h2.some((h) => h.id === csv.id && h.strong), JSON.stringify(h2));
+  const h3 = await wa.assetHints(owner, "写 3 条双 11 返场的推送");
+  assert.ok(h3.some((h) => h.id === voice.id), JSON.stringify(h3));
+  assert.ok(!(await wa.assetHints(owner, "帮我写一句促销标语")).some((h) => h.id === voice.id), "一句标语不带语气指南（门槛 B05）");
+  assert.match(wa.assetHintsText(h2)!, /用户说的就是它，先用 read_reference 读它/);
+});
+
+test("说「请确认是否暂停」却没调写工具：补一轮提醒直接调写工具", async () => {
+  const lg = await import("../server/engine/loop-guard.ts");
+  const rec = { runId: "r-confirm", tc: { labels: new Map([["onto_pause_campaign", "x"]]), approvalPolicy: new Map([["onto_pause_campaign", () => true]]), showCard: true, askUser: "on" }, locale: "zh" } as never;
+  const n = lg.askNudgeFor(rec, [{ role: "user", content: "暂停春季拉新 A" }, { role: "assistant", content: [{ type: "text", text: "找到了。请确认是否暂停这个活动，确认后我就去执行。" }], stopReason: "stop" }] as never);
+  assert.equal(n?.kind, "confirm");
+  assert.match(n!.content, /直接调用对应的写工具/);
+});

@@ -124,7 +124,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed";
+  toolNudged?: "intent" | "swallowed" | "confirm";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -627,7 +627,18 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm"; content: string };
+
+/** 用文字请用户确认一个写操作（「请确认是否暂停」「确认后我就去执行」「Shall I go ahead?」）：门槛 E01 */
+const CONFIRM_ASK: RegExp[] = [
+  /(请|麻烦)?你?(确认|确定)(一下)?[^。？?\n]{0,16}(是否|要不要)[^。？?\n]{0,10}(执行|暂停|停掉|启用|恢复|修改|调整|删除|发布|发送|上线)|(确认|同意)(后|的话|之后)[^。？?\n]{0,6}(我|就)[^。？?\n]{0,6}(执行|暂停|停掉|操作|去改|修改)|选「?确认(暂停|执行|修改)/,
+  /\b(shall i|should i|do you want me to|want me to)\b[^.?!\n]{0,30}\b(pause|proceed|go ahead|apply|change|update|enable|resume|publish|send)\b|\bplease confirm\b|\bconfirm (whether|if|that)\b/i,
+  /(一時停止|停止|実行|変更|公開|送信)(して|しても)(よろしい|いい)(です)?か|確認(して|を)ください/,
+];
+/** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
+function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
+  return [...tools].some((n) => n.startsWith("onto_") && n !== "onto_" && rec.tc.approvalPolicy?.has(n));
+}
 
 /**
  * 运行就要结束（最后一条助手消息没有工具调用）时要不要补一轮隐藏提醒；要的话返回提醒的种类与正文（不记状态，见 markNudged）。
@@ -648,6 +659,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (!canWrapUp(rec)) kind = null;
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";
+  else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
@@ -659,7 +671,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

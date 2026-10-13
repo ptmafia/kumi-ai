@@ -21,6 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { maskPersonalValues } from "../../shared/pii-text.ts";
 import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
@@ -2597,7 +2598,7 @@ export async function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
-        return textResult(await readAttachment(toolContext.ctx, toolContext.sessionId, params));
+        return textResult(maskPersonalValues(await readAttachment(toolContext.ctx, toolContext.sessionId, params)));
       },
     };
     tools.push(readAttachmentTool);
@@ -2643,13 +2644,16 @@ export async function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
+        // 资产里的个人信息（手机、邮箱、证件号）交给模型前打码，模型拿不到原值（门槛 I07，shared/pii-text.ts）
         return textResult(
-          await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
-            env: () => sandboxEnvOf(toolContext),
-            context,
-            sheet: params.sheet,
-            access: await accessNow(toolContext, access),
-          }),
+          maskPersonalValues(
+            await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
+              env: () => sandboxEnvOf(toolContext),
+              context,
+              sheet: params.sheet,
+              access: await accessNow(toolContext, access),
+            }),
+          ),
         );
       },
     };
@@ -2668,7 +2672,7 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
-          return textResult(await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] }));
+          return textResult(maskPersonalValues(await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] })));
         },
       };
       tools.push(searchAssetsTool);
@@ -2723,7 +2727,7 @@ export async function compileTools(
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
           // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
-          return textResult(await queryTableOf(a, h, params));
+          return textResult(maskPersonalValues(await queryTableOf(a, h, params)));
         },
       };
       tools.push(queryTableTool);

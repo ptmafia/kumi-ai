@@ -85,7 +85,9 @@ const ASK_CHOICES_MAX = 4;
 /** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
 export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">): string {
   const first = res.candidates[0];
-  if (res.coverage === "none") return zh("没有找到：照实告诉用户没找到；这次已经记下，之后本体会补上。也可以请用户换个叫法");
+  // 门槛 C04：没对上的叫法不要自己换成别的叫法（「光棍节」→「双 11」）再查再给数
+  if (res.coverage === "none")
+    return zh("没有找到：照实告诉用户没找到，这次已经记下，之后本体会补上。不要自己把它换成别的叫法再查、再给数（例如把「光棍节」当成「双 11」）：觉得可能是某个对象时，先用 ask_user 问用户是不是指它（选项写候选，另有「都不是」），用户确认了再算；也可以请用户换个叫法");
   if (res.coverage === "full")
     return res.candidates.length > 1
       ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
@@ -419,8 +421,14 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
     return { ontology: ontologyOf(l!.ontologyId), link: { ...l, ontologyId: undefined } };
   }
   if (p.action) {
-    const a = rt.actions.get(p.action) ?? [...rt.actions.values()].find((x) => x.name.endsWith("." + p.action));
-    if (!a) fail(400, "这个 Agent 没有绑定动作「{name}」", { name: p.action.slice(0, 80) }, { code: "unknown_action" });
+    // 也认工具名（onto_pause_campaign）与标题：模型常照工具名来查（门槛 E01：查不到就说「没有绑定」而放弃）
+    const want = p.action.replace(/^onto_/, "");
+    const a =
+      rt.actions.get(p.action) ??
+      rt.actions.get(want) ??
+      [...rt.actions.values()].find((x) => x.name.endsWith("." + want) || x.name.replace(/\./g, "_") === want || x.title === p.action);
+    if (!a)
+      fail(400, "这套本体里没有动作「{name}」。可以用的动作：{list}", { name: p.action.slice(0, 80), list: [...rt.actions.values()].map((x) => `${x.title}（${x.name}）`).slice(0, 12).join("、") || "无" }, { code: "unknown_action" });
     return { ontology: ontologyOf(a!.ontologyId), action: { ...a, ontologyId: undefined } };
   }
   // 概览：有体积上限（按需加载：目录常驻，细节按需）
@@ -974,6 +982,14 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           explain(e);
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
+        // 实时查询：回答与卡片写明取数时间（门槛 B07，按用户的时区）
+        const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
+        if (fetched) {
+          const { runOf } = await import("../engine/run-context.ts");
+          const tz = runOf(toolContext.runId)?.timeZone || undefined;
+          const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetched)).replace(", ", " ");
+          out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答第一句写明「截至 ${at} 实时查询」，出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
+        }
         // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
         if (lang !== "zh") {
           const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang) };

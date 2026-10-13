@@ -370,7 +370,15 @@ function gramsOf(s: string, n: number): string[] {
 }
 const asciiOnly = (s: string) => /^[\x00-\x7f]*$/.test(s);
 
-export type AssetHint = { id: string; kind: string; name: string };
+export type AssetHint = { id: string; kind: string; name: string; /** 用户说的就是它（名字或名字主干出现在话里）：提示里写明先读它 */ strong?: boolean };
+
+/** 写对外文案（推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05）。标语、标题这类一句话的不算（门槛 B05） */
+// i18n-ignore：按用户的话认意图（三语）
+const COPY_INTENT = /推送|短信|邮件文案|营销邮件|\bpush (notification|message)s?\b|\bsms\b|\bemail copy\b|プッシュ|ショートメッセージ|メール文/i;
+// i18n-ignore：按资产名认语气指南
+const VOICE_NAME = /语气|品牌调性|风格指南|写作规范|tone|voice|トーン|ボイス/i;
+/** 去掉文件扩展名（「会员名单.csv」→「会员名单」） */
+const stem = (n: string) => n.replace(/\.[a-z0-9]{2,5}$/i, "");
 
 /**
  * 这条消息可能指的资产（只按名称、描述匹配，限当前用户的权限，最多 HINT_MAX 条）：
@@ -405,8 +413,13 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
   const scored: { a: AssetRow; s: number }[] = [];
   for (const a of rows) {
     const name = normalize(a.name);
+    const base = normalize(stem(a.name));
+    // 名字的最后两个字（「双11复盘」的「复盘」、「品牌语气指南」的「指南」）：用户说「复盘里定的及格线」就是在说它（门槛 I01）
+    const tail = [...base].slice(-2).join("");
     let s = 0;
     if (name.length >= 2 && !(asciiOnly(name) && name.length < 3) && text.includes(name)) s = 2;
+    else if (base.length >= 2 && !asciiOnly(base) && text.includes(base)) s = 2;
+    else if (/^[\u4e00-\u9fff]{2}$/.test(tail) && base.length > 2 && new RegExp(`${tail}(里|中|上|说|写|定|提)`).test(text)) s = 1.6;
     else {
       const ng = gramsOf(name, 2);
       if (ng.length >= 3) {
@@ -420,9 +433,16 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
     }
     if (s) scored.push({ a, s });
   }
+  // 写推送、短信这类对外文案：把品牌语气指南一并提示（名字里不一定有用户说的字）
+  if (COPY_INTENT.test(message)) {
+    const vq = scopedBase(user, { kinds: [...WORKSPACE_KINDS] });
+    if (o.excludeIds?.length) vq.andWhere("a.id NOT IN (:...exclude)", { exclude: o.excludeIds });
+    for (const a of await vq.orderBy("a.updatedAt", "DESC").take(200).getMany()) if (VOICE_NAME.test(a.name) && !scored.some((x) => x.a.id === a.id)) scored.push({ a, s: 1.8 });
+  }
   scored.sort((x, y) => y.s - x.s || Number(y.a.updatedAt) - Number(x.a.updatedAt));
+  const strong = new Map(scored.map((x) => [x.a.id, x.s >= 1.6]));
   const top = await confirmVisible(user, scored.slice(0, HINT_MAX * 2).map((x) => x.a));
-  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name }));
+  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name, ...(strong.get(a.id) ? { strong: true } : {}) }));
 }
 
 export const ASSET_HINTS_START = "<asset_hints>";
@@ -437,7 +457,8 @@ export function assetHintsText(hints: AssetHint[]): string | null {
   const lines: string[] = [];
   let used = head.length + ASSET_HINTS_END.length + 2;
   for (const h of hints) {
-    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）`;
+    // i18n-ignore：给模型看的提示
+    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong ? "：用户说的就是它，先用 read_reference 读它再回答" : ""}`;
     if (used + line.length + 1 > HINT_MAX_CHARS) break;
     lines.push(line);
     used += line.length + 1;

@@ -10,6 +10,7 @@
 //   - Agent 开着「可以读取工作空间资产」（AgentConfig.workspaceAssets，默认开）时，read_reference / query_table 从「只限 @ 范围」
 //     放宽为「有查看权限即可」（readReference 的 access = "workspace"，访问检查见 server/engine/workspace-assets.ts）；
 //     @ 仍然是「精确指定 + 优先」：内容随消息内联，search_assets 的结果里排在最前。
+import { maskPersonalText } from "../../shared/pii-text.ts";
 import { type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -301,7 +302,8 @@ export async function referencesBlock(
       body = o.sandbox
         ? `（${formatBytes(c.size)}，${c.mimeType}，二进制或较大的文件，没有内联。需要处理时调用 read_reference，它会把文件放进沙箱并返回路径，再用 bash / python 处理）`
         : `（${formatBytes(c.size)}，${c.mimeType}，二进制或较大的文件，没有内联；当前 Agent 不能运行代码、处理文件，无法读取该文件内容。可以告诉用户在 Agent 设置里开启「代码执行」）`;
-    lines.push(`${head}\n${neutralize(body)}\n</ref>`);
+    // 内联的正文同样把个人信息打码（门槛 I07：模型拿不到原值，shared/pii-text.ts）
+    lines.push(`${head}\n${neutralize(maskPersonalText(body))}\n</ref>`);
   }
   lines.push("</references>");
   return lines.join("\n");

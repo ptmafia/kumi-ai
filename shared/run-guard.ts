@@ -41,7 +41,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,7 +105,13 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts } = {
+  // 写操作要用户确认时用文字 / 卡片问「确认吗」却没调写工具（门槛 E01）：直接调写工具，确认卡由系统弹
+  confirm: {
+    zh: "（提醒：改外部平台的操作不用你自己问「确认吗」：现在就直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才会执行。不要用文字或卡片按钮代替确认卡。）",
+    en: "(Reminder: you do not need to ask \"shall I go ahead?\" yourself for changes to an outside platform. Call the write tool now (for example the ontology action onto_pause_campaign); the system shows a confirmation card and only runs it after the user confirms there. Do not use text or card buttons in place of the confirmation card.)",
+    ja: "（リマインダー：外部プラットフォームを変更する操作は、自分で「実行してよいですか」と聞く必要はありません。今すぐ対応する書き込みツール（例：オントロジーアクション onto_pause_campaign）を呼び出してください。システムが確認カードを出し、ユーザーがそこで確認してから実行されます。テキストやカードのボタンで確認カードの代わりをしないでください。）",
+  },
   intent: {
     zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。）",
     en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly.)",

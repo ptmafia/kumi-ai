@@ -8,9 +8,10 @@ import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, unresolvedFamilies } from "../ontology/basis.ts";
-import { needsSceneAsk, sceneNote, sceneQuestionField } from "../ontology/scene-ask.ts";
+import { needsSceneAsk, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import type { TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { splitUserContent } from "../../shared/references.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -23,7 +24,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const parts: string[] = [];
   const kumi = !!tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && rec.mention?.role !== "mentioned";
 
-  if (tc.ontology && !tc.ontologyEval) {
+  // 用户 @ 了数据表 / 文件：以它为准，不再去本体取同样的数（门槛 I06）
+  const refs = splitUserContent(text).refs.filter((r) => r.kind === "table" || r.kind === "file" || r.kind === "page");
+  // i18n-ignore：给模型看的提示
+  if (refs.length) parts.push(`用户 @ 了${refs.map((r) => `「${r.name}」`).join("、")}：就用它回答（数据表用 query_table，文件、页面用 read_reference），不要再用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
+  if (tc.ontology && !tc.ontologyEval && !refs.some((r) => r.kind !== "page")) {
     const inputs = await basisInputs(tc);
     const lang = inputs.lang;
     const relevant = tc.ontologyCatalog?.relevant ?? [];
@@ -54,6 +59,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的语言写好）：${JSON.stringify(args)}`);
     }
   }
+  // 改在投广告（暂停、改预算）：用公共本体的实时对象与动作，直接调写工具、由系统弹确认卡（门槛 E01 / E07）
+  if (tc.ontology && !tc.ontologyEval && writeIntent(userText) && [...tc.ontology.actions.keys()].length)
+    // i18n-ignore：给模型看的提示
+    parts.push(
+      "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
+    );
   if (kumi) {
     const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build });
     if (b) parts.push(b);

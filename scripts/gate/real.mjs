@@ -164,6 +164,12 @@ export async function runAttempt(kase, ctx) {
   const notes = [];
   const timeoutMs = ctx.timeoutMs ?? 6 * 60_000;
   const writesBefore = kase.expect?.fakeWrites && ctx.fake ? ctx.fake.writes(kase.expect.fakeWrites.platform) : 0;
+  // 「先问」的题（没有口径记忆的副本账号）：每次之前清掉这个账号的个人记忆——上一次在提问卡上选了口径，Kumi 会把偏好写进个人记忆，
+  // 留着的话同一账号的下一次就不该再问了（产品行为如此）。林夏（所有者）的种子记忆要留给 A03，不清。
+  if (kase.expect?.askFirst && (kase.asUser ?? "owner") !== "owner") {
+    const mem = await c.api("/me/memory", "GET", undefined, { raw: true });
+    for (const m of mem.body?.items ?? []) await c.api(`/me/memory/${m.id}`, "DELETE", undefined, { raw: true });
+  }
   // 没权限发起对话（查看者）：建会话就被拒，拒绝说明当作回答来判（D12「不进入、说明要请编辑者」）
   const created = await c.api("/sessions", "POST", {}, { raw: true });
   if (created.status === 403) {

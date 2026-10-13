@@ -905,7 +905,15 @@ try {
       if (await page.locator('[role="dialog"]').count()) errors.push(`[W6c ${v.name}] 旧链接 ?open=bind 不该再弹框`);
       void v;
     });
-    await allViewports("W14h-本体页-open=pending", async (v) => {
+    // 所有者在会话里确认过的变更已经记为评审通过（§3.3「同一张卡，不叠加」）：待处理是空的，?open=pending 打开不出错即可
+    const pendingNow = (await ok("GET", "/ontology/core/changes")).pending;
+    if (pendingNow) errors.push(`[W6c] 会话里确认过的变更在「待处理」里还有 ${pendingNow} 条`);
+    if (!pendingNow) await allViewports("W14h-本体页-open=pending-已无待处理", async (v) => {
+      await openAt("pending", v);
+      await page.locator("[data-ontology-hero]").waitFor({ timeout: 10000 });
+      if (await page.locator("[data-ontology-changes-pending]").count()) errors.push(`[W6c ${v.name}] 没有待处理却显示了待处理`);
+    });
+    else await allViewports("W14h-本体页-open=pending", async (v) => {
       await openAt("pending", v);
       const sec = page.locator("[data-ontology-changes-pending]");
       await sec.waitFor({ timeout: 10000 });

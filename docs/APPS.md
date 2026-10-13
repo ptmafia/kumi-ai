@@ -95,7 +95,7 @@
   - `assets.file { id }`：原始内容（HTML 源码、应用地址、文件 base64，10 MB 以内）——原来的 `assets.read`。`assets.list` 不变。
 - **匿名访问**：应用的公开地址可以直接打开，但 `kumi` 只在 Kumi 里嵌入时可用；`POST /api/apps/:ref/invoke` 只接受登录用户与绑定了用户的应用令牌，没登录、令牌无效一律 401（`tests/apps-assets.test.ts`）。
 - **应用里调 Agent**：`kumi.agents.chat` 以使用者身份运行 Agent，Agent 开着「读取工作空间资产」时同样能 `search_assets` / `read_reference`，权限是访问者的。
-- **应用构建助手**：`app-creator` 技能的「读工作空间资产」一节写了用法与「读取所有周报页面、汇总要点的看板」示例。
+- **做应用（Kumi 的应用搭建模式）**：`app-creator` 技能的「读工作空间资产」一节写了用法与「读取所有周报页面、汇总要点的看板」示例。
 
 ## 读本体（P1 N8）
 
@@ -109,7 +109,7 @@
 - **metric**：`{ metric, period, groupBy?, grain?, filters?, segment?, mine?, compare? }`。`segment` → `filters.segment`；`mine` → 指标能分组的维度里第一个配了负责人的类型（分组的维度优先），筛使用者负责的对象（团队维护的 `ownedOids`，实时的 `fetchLive where owner = me`）；都没有负责人时 400 `bad_filter`。结果就是 `compute_metric` 的结果（`metricResult`），去掉 `answerNotes` / `notes`，加 `v`（本体版本）；`warnings` 等按界面语言写。
 - **resolve**：`{ text, type?, limit? }` → 候选数组（与 `resolve_entity` 同一解析，应用里不记改进建议）。
 - **action**：`{ name, object?, toIds?, params? }`，`write: true`，权限 `ontology.action:<name>`，要成员以上，且与 Agent 一样要求使用者对动作所在本体有编辑权限。按最新已发布定义计划（`planAction`），违反检查 400 `action_check`。**必经确认**：没带 `confirmed` 时抛 `confirmation_required`（HTTP 层换成 `{ confirm: { label: "<应用> · 本体动作 · <动作>", args, preview } }`），`preview` 是与 Agent 同一张动作确认卡（`actionPreview` / `integrationActionPreview`，只有 `/params/*` 可改）；宿主弹卡、允许后带 `confirmed: true` 再发。`approval.when` 照样写进卡里；`review.when` 为真且有别的评审人时，卡上多一条「确认后会先交给「王主管」评审，通过后才执行」，确认后 `submitActionReview`（`via: app:<ref>`，没有会话），返回 `{ ok, submitted: true, reviewId, reviewers, message }`、不执行；没有别的评审人时卡上写「改为本人确认」。执行审计 `ontology.action`（`via: app:<ref>`）。集成动作结果不明时返回 `{ ok: false, unknown: true, message }`（不重试）。工具后端（可写令牌）的调用算已确认。
-- **应用构建助手**：Agent 开了「能做应用」、没有绑定本体、工作空间有使用者看得到的已发布本体时，多一个只读工具 `describe_ontology`（`compileAppBuilderOntologyTool`：同一个 describe，绑定全部可见的已发布本体，一次运行内版本固定；概览带 `appNote`：kumi-app.json 该写的本体标识）。`app-creator` 技能的「用本体取数」一节与 `references/ontology.md` 写明：数字一律用 `kumi.ontology.metric` 算、必须显示 `sourceLabel`、「我负责的」与分群的写法、动作必经确认、空状态与错误码。
+- **做应用（Kumi 的应用搭建模式，或开了「能做应用」的 Agent）**：Agent 开了「能做应用」、没有绑定本体、工作空间有使用者看得到的已发布本体时，多一个只读工具 `describe_ontology`（`compileAppBuilderOntologyTool`：同一个 describe，绑定全部可见的已发布本体，一次运行内版本固定；概览带 `appNote`：kumi-app.json 该写的本体标识）。`app-creator` 技能的「用本体取数」一节与 `references/ontology.md` 写明：数字一律用 `kumi.ontology.metric` 算、必须显示 `sourceLabel`、「我负责的」与分群的写法、动作必经确认、空状态与错误码。
 - 限流沿用 `APP_INVOKE_PER_MINUTE`（每个应用每人每分钟 120 次），实时查询另外受 P0 的 live 上限约束。
 
 ## 数据表

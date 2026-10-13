@@ -240,7 +240,7 @@ try {
     await owner.goto(base + "/#/apps/mine");
     await owner.getByRole("button", { name: "新建应用" }).first().click();
     const dlg = owner.getByRole("dialog");
-    await dlg.getByText("做应用之前还差这些").waitFor({ timeout: 10000 });
+    await dlg.getByText("新建应用之前还差这些").waitFor({ timeout: 10000 });
     await dlg.getByText("工作空间还没有开启应用发布").waitFor();
     if (await dlg.getByText("执行服务", { exact: false }).count()) throw new Error("平台已开通执行服务，不应列为缺项");
     if ((await dlg.getByRole("button", { name: "去设置" }).count()) !== 1) throw new Error("所有者应有一个「去设置」");
@@ -263,8 +263,8 @@ try {
     if (/#\/apps/.test(owner.url())) throw new Error("没有回到首页：" + owner.url());
     if (await owner.locator("[data-home-build-intent]").count()) throw new Error("首页不该再有搭建意图那一行");
     const label = (await chip.innerText()).trim();
-    if (label !== "做应用") throw new Error("标签文字不对：" + label);
-    await chip.getByRole("button", { name: "取消「做应用」" }).waitFor();
+    if (label !== "新建应用") throw new Error("标签文字不对：" + label);
+    await chip.getByRole("button", { name: "取消「新建应用」" }).waitFor();
     await composer.waitFor();
     const ph = await composer.getAttribute("placeholder");
     if (!ph?.includes("告诉 Kumi 你要做什么，它会一步步问你")) throw new Error("占位说明不对：" + ph);
@@ -276,7 +276,7 @@ try {
     await owner.getByText("让 Kumi 搭", { exact: true }).waitFor({ timeout: 5000 });
     const opt = owner.locator('[data-build-option="app"]');
     await opt.waitFor();
-    if (!(await opt.innerText()).includes("做应用")) throw new Error("「+」菜单里没有「做应用」");
+    if (!(await opt.innerText()).includes("新建应用")) throw new Error("「+」菜单里没有「新建应用」");
     await owner.keyboard.press("Escape");
     await chip.waitFor();
   });
@@ -293,7 +293,7 @@ try {
     const kumi = (await api(owner, "GET", "/bootstrap")).body.resources.find((r) => r.kind === "agent" && r.id === s?.agentId);
     if (!s?.build || s.build.kind !== "app" || !s.build.active) throw new Error("会话不在应用搭建里：" + JSON.stringify(s?.build));
     if (!kumi || kumi.name !== "Kumi") throw new Error("会话不是 Kumi 的：" + s?.agentId);
-    await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 15000 });
+    await owner.locator("[data-build-badge]").filter({ hasText: "正在新建应用" }).waitFor({ timeout: 15000 });
     await owner.locator("[data-build-end]").filter({ hasText: "结束搭建" }).waitFor();
     // 首页「新建应用」开始的会话也进「我的 → 制作中」，名字是要做的应用（去掉入口预填；走查 walk-final3）
     const builds = (await api(owner, "GET", "/apps/builds")).body ?? [];
@@ -318,7 +318,7 @@ try {
     await publishCard.waitFor({ timeout: 5000 });
     // 发布前：页头仍是「正在做应用」
     await keyShot(owner, "02", "应用搭建会话-正在做应用", async () => {
-      await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 10000 });
+      await owner.locator("[data-build-badge]").filter({ hasText: "正在新建应用" }).waitFor({ timeout: 10000 });
       await publishCard.scrollIntoViewIfNeeded();
     });
     // 模型按顺序做完了复制模板、写 manifest 与页面、起服务、预览
@@ -532,7 +532,7 @@ try {
     if (!tpl) throw new Error("资产库里没有模板");
     await owner.goto(base + `/#/assets/${tpl.id}`);
     await owner.getByText("销售团队的看板起点", { exact: false }).waitFor({ timeout: 10000 });
-    await owner.getByRole("button", { name: "用这个模板做应用" }).click();
+    await owner.getByRole("button", { name: "用这个模板新建应用" }).click();
     const dlg = owner.getByRole("dialog");
     const radio = dlg.getByRole("radiogroup", { name: "团队模板" }).getByRole("radio").first();
     await radio.waitFor({ timeout: 10000 });
@@ -544,7 +544,7 @@ try {
     const tsid = owner.url().split("#/c/")[1].split(/[/?]/)[0];
     const s = (await api(owner, "GET", `/sessions/${tsid}`)).body?.session;
     if (s.build?.kind !== "app" || !s.build.active) throw new Error("从模板开始的会话不在应用搭建里：" + JSON.stringify(s.build));
-    await owner.locator("[data-build-badge]").filter({ hasText: "正在做应用" }).waitFor({ timeout: 15000 });
+    await owner.locator("[data-build-badge]").filter({ hasText: "正在新建应用" }).waitFor({ timeout: 15000 });
   });
   await step(owner, "我的-制作中", async () => {
     await owner.goto(base + "/#/apps/mine");
@@ -576,7 +576,7 @@ try {
     const chip = appChip(ja);
     await chip.waitFor({ timeout: 10000 });
     const label = (await chip.innerText()).trim();
-    if (!label || /做应用/.test(label)) throw new Error("日文标签没翻译：" + label);
+    if (!label || /做应用|新建应用/.test(label)) throw new Error("日文标签没翻译：" + label);
     await chip.getByRole("button", { name: `「${label}」を外す` }).waitFor();
     const box = ja.locator("[data-composer-root] textarea");
     const ph = await box.getAttribute("placeholder");

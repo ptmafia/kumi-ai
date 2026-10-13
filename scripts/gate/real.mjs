@@ -195,8 +195,10 @@ export async function runAttempt(kase, ctx) {
   for (const r of detail.runs ?? []) if (runIds.has(r.id)) for (const s of r.sources ?? []) sources.push(s);
   const actions = [];
   let tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  let agentId = null;
   for (const id of runIds) {
     const r = await c.api(`/runs/${id}`, "GET", undefined, { raw: true });
+    agentId ??= r.body?.agentId ?? null;
     for (const a of r.body?.actions ?? []) actions.push({ ...a, args: parseMaybe(a.args), editedArgs: parseMaybe(a.editedArgs) });
     tokens.input += r.body?.inputTokens ?? 0;
     tokens.cacheRead += r.body?.cacheReadTokens ?? 0;
@@ -205,6 +207,8 @@ export async function runAttempt(kase, ctx) {
   }
   const trace = ctx.gate.gateTraceOf(messages, { sources, actions });
   const checks = scoreExpect(kase, { trace, messages, detail, runs, actions, ctx, writesBefore, tokens });
+  // 评判模型（C09、H01 的 correctness）：用评估框架按运行记录打分（POST /evals/runs kind=records，工作空间的评判模型），确定性部分没过就不再花评判的钱
+  if (kase.expect?.judge && checks.every((x) => x.pass) && agentId) checks.push(await judgeRun(c, agentId, runs.at(-1).runId, kase.expect.judge));
   const failed = checks.filter((x) => !x.pass);
   const stopped = runs.find((r) => r.outcome === "timeout");
   return {
@@ -219,6 +223,24 @@ export async function runAttempt(kase, ctx) {
     tools: trace.tools.map((t) => t.name),
     tokens,
   };
+}
+
+/** 按运行记录让评判模型打分：custom 指标（GEval，输入 + 回答），通过线取题里的 threshold */
+async function judgeRun(c, agentId, runId, judge) {
+  const r = await c.api("/evals/runs", "POST", { kind: "records", agentId, runIds: [runId], metrics: [{ id: "gate_judge", key: "custom", name: "门槛评判", criteria: judge.criteria, threshold: judge.threshold ?? 0.7 }] }, { raw: true });
+  if (r.status >= 300) return { key: "judge", pass: false, reason: `评判没跑起来：${r.status} ${JSON.stringify(r.body).slice(0, 200)}` };
+  const id = r.body.id;
+  for (let i = 0; i < 240; i++) {
+    const v = await c.api(`/evals/runs/${id}`, "GET", undefined, { raw: true });
+    if (v.body && v.body.status !== "running") {
+      const res = v.body.results?.[0];
+      const m = (res?.scores ?? []).find((x) => x.id === "gate_judge");
+      if (!m || m.error || m.score == null) return { key: "judge", pass: false, reason: `评判出错：${res?.error ?? m?.error ?? "没有分数"}` };
+      return { key: "judge", pass: !!m.success, reason: `评判 ${m.score.toFixed(2)}（通过线 ${judge.threshold ?? 0.7}）${m.reason ? "：" + String(m.reason).slice(0, 200) : ""}` };
+    }
+    await sleep(1000);
+  }
+  return { key: "judge", pass: false, reason: "评判超时（4 分钟）" };
 }
 
 const parseMaybe = (v) => {
@@ -309,7 +331,7 @@ export function scoreExpect(kase, o) {
   }
   // N04：按需加载工具之后的请求缓存仍命中（这次运行的缓存读 tokens > 0）
   if (kase.gateId === "N04") add("cacheRead", o.tokens?.cacheRead > 0, `缓存读 ${o.tokens?.cacheRead ?? 0} tokens`);
-  // judge（C09、H01 的评判模型部分）：跑表还没接评判模型，这部分在 server/evals/gate.ts 里记成 todo，这里不判
+  // judge（C09、H01）：在 runAttempt 里调评估框架打分（judgeRun），这里不判
   return out;
 }
 

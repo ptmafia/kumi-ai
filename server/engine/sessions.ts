@@ -20,6 +20,7 @@ export async function deleteSessionStorage(ctx: Context, sessionId: string): Pro
   await dbRepo(SessionOwners).delete({ sessionId });
   await dbRepo(SessionCommits).delete({ sessionId, workspaceId });
   await dbRepo(SessionMeta).delete({ sessionId, workspaceId });
+  (await import("./durable/replay-cache.ts")).forgetSessionState({ workspaceId, sessionId });
   const row = await dbRepo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
   const { deleteLegacySessionData } = await import("./durable/migrate-sessions.ts");
   await deleteLegacySessionData(workspaceId, sessionId, row?.storagePath);

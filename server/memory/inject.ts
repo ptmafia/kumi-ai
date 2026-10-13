@@ -10,7 +10,7 @@ import { repo } from "../db/data-source.ts";
 import { Assets, Runs, SessionDigests, Sessions } from "../db/entities.ts";
 import type { Context } from "../store";
 import { runOf, type RunRecord } from "../engine/run-context";
-import { durableMessages } from "../engine/session-read";
+import { recentUserTexts } from "../engine/durable/read.ts";
 import { MEMORY_CATEGORY_LABEL, pickForPrompt, queryTokens, scoreText, topicShifted, normalizeCategory } from "../../shared/personal-memory.ts";
 import { memoryActive, ownMemories } from "./store";
 import { stripContext } from "../../shared/i18n/index.ts";
@@ -152,8 +152,8 @@ export async function chatHistoryFor(rec: Pick<RunRecord, "runId" | "ctx" | "ses
   if (!e.chatHistory) return null;
   if (!(await isFirstTurn(rec.ctx, rec.sessionId))) {
     // 后续轮次：话题明显变了才再取（与之前几句用户消息几乎没有共同关键词）
-    const runs = (await repo(Runs).find({ where: { workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId, lane: IsNull() }, select: { id: true, createdAt: true, finishedAt: true }, order: { createdAt: "ASC" } })) as { id: string; createdAt: number; finishedAt: number | null }[];
-    const users = (await durableMessages(rec.ctx, rec.sessionId, runs)).filter((m) => m.role === "user").map((m) => splitUserContent(String(m.content ?? "")).text);
+    // 只读最近几条用户消息（倒序扫、够数就停），不回放 / 映射整段历史（性能报告 §3.2）
+    const users = (await recentUserTexts({ workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId }, 7)).map((t) => splitUserContent(t).text);
     // 这次的消息在 before_run 之前已经写进会话：比较的是它之前的几句
     if (users.length && users.at(-1)!.includes(text.slice(0, 200))) users.pop();
     const earlier = users.slice(-6);

@@ -46,7 +46,8 @@ import { dataDir, now } from "../../store";
 import { log } from "../../log";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
 import { noteEntry, type KumiNoteMessage } from "./write.ts";
-import { conversationEntries, withDurableReader } from "./read.ts";
+import { conversationEntries, withDurableReader, type DurableReader } from "./read.ts";
+import { forgetSessionState } from "./replay-cache.ts";
 import { branchPath, legacyJsonlPath, readDbLog, readJsonlLog, type LegacyEntry, type LegacyLog } from "./legacy-read.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -390,6 +391,7 @@ export async function migrateLegacySession(row: Row): Promise<SessionMigrationRe
   const legacy = await readLegacy(row);
   const built = await build(legacy);
   const ok = await persist(row, built);
+  if (ok) forgetSessionState({ workspaceId: row.workspaceId, sessionId: row.id });
   return { status: ok ? "migrated" : "skipped", entries: ok ? built.entries : 0 };
 }
 
@@ -465,7 +467,7 @@ export async function deleteLegacySessionData(workspaceId: string, sessionId: st
 
 // ---------- 读：迁来的子 Agent lane ----------
 
-async function legacyDoc(storage: DurableDbStorage): Promise<LegacyDocValue | undefined> {
+async function legacyDoc(storage: DurableReader): Promise<LegacyDocValue | undefined> {
   const rec = await storage.findDocument({ kind: KumiLegacyDoc.definition.kind, scope: { kind: "session" } }, "current", cc);
   if (!rec) return undefined;
   return (await storage.document(rec.id, "current", cc))?.value as unknown as LegacyDocValue | undefined;

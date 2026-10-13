@@ -10,8 +10,10 @@
 //
 // 主键 (sessionId, seq) 本身就是一道乐观并发闸：落后的进程用旧内存态分配到已被别人占用的 seq，插入会失败、
 // 内存不变。会话所有权租约（ownership.ts，epoch fencing）在这之上补"谁有权写"：带 fence 打开的存储每次提交
-// 在同一个 SQL 事务里先按 (sessionId, ownerInstance, epoch) 条件更新 session_owners，影响 0 行（已被别的实例
-// 接管）就拒绝，并毒化本存储——之后的提交一律以同一个 SessionFencedError 拒绝，宿主应关闭它。
+// 按 (sessionId, ownerInstance, epoch) 核对 session_owners，不匹配（已被别的实例接管）就拒绝，并毒化本存储——之后的提交一律以同一个 SessionFencedError 拒绝，宿主应关闭它。校验与插入合成一条语句
+// （insertFenced），pg 上每次提交 1 次往返。
+//
+// 打开时不再每次整段回放：内存态来自进程内回放缓存（replay-cache.ts），只追平 lastSeq 之后的新提交。
 import {
   MemoryStorage,
   type ConversationId,
@@ -32,10 +34,11 @@ import {
   type TaskId,
   type TaskQuery,
 } from "@earendil-works/pi-durable";
-import { repo, tx } from "../../db/data-source.ts";
-import { SessionCommits, SessionMeta, SessionOwners, type SessionOwnerRow } from "../../db/entities.ts";
+import { getDataSource, repo } from "../../db/data-source.ts";
+import { SessionCommits, SessionMeta } from "../../db/entities.ts";
 import { now as clockNow } from "../../store";
 import type { SessionFence } from "./ownership.ts";
+import { dropSessionState, replayCommit, sessionState, trimSessionStates, type SessionState } from "./replay-cache.ts";
 
 /** 旧格式（迁移前的 db:// 提交日志）是 1，只由 legacy-read.ts 读取。 */
 export const DURABLE_STORAGE_VERSION = 2;
@@ -61,7 +64,12 @@ export class SessionFencedError extends Error {
 }
 
 export class DurableDbStorage implements Storage {
-  private readonly memory = new MemoryStorage();
+  /** 内存态：借来的共享回放状态（replay-cache.ts，本存储是它的写者）或私有的一份（同一会话已有别的写者时） */
+  private memory = new MemoryStorage();
+  /** 借来的共享回放状态；关闭时还回去 */
+  private shared: SessionState | null = null;
+  /** 私有回放时，同一会话的共享状态（计数用） */
+  private privateOf: SessionState | null = null;
   private commitQueue: Promise<unknown> = Promise.resolve();
   private closed = false;
   /** 本实例最近落库的 seq；0 = 还没有提交。 */
@@ -97,7 +105,7 @@ export class DurableDbStorage implements Storage {
       storageVersion: DURABLE_STORAGE_VERSION,
       updatedAt: ts,
     });
-    return new DurableDbStorage(address, options.fence);
+    return DurableDbStorage.attach(address, options, ts);
   }
 
   /** 打开：校验格式版本，按 seq 顺序回放提交日志。 */
@@ -106,9 +114,43 @@ export class DurableDbStorage implements Storage {
     if (!meta) throw new Error(`durable 存储 ${address.sessionId} 不存在`);
     if (Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION)
       throw new Error(`会话 ${address.sessionId} 的存储格式是 ${meta.storageVersion}，不是 durable（${DURABLE_STORAGE_VERSION}）`);
+    return DurableDbStorage.attach(address, options, Number(meta.createdAt));
+  }
+
+  /**
+   * 接上这个会话在本进程的回放状态（replay-cache.ts）：追平库里的新提交（只回放 lastSeq 之后的）后借来当内存态。
+   * 同一会话已有写者开着时不共享：整段回放一份私有的（与改动前的打开方式相同）。
+   */
+  private static async attach(address: DurableStoreAddress, options: DurableStoreOptions, createdAt: number): Promise<DurableDbStorage> {
     const storage = new DurableDbStorage(address, options.fence);
+    const st = sessionState(address, createdAt);
+    await st.locked(async () => {
+      if (st.writer) {
+        st.privateWriters++;
+        storage.privateOf = st;
+        try {
+          await storage.replayPrivate();
+        } catch (e) {
+          st.privateWriters--;
+          throw e;
+        }
+        return;
+      }
+      await st.catchUp();
+      st.writer = storage;
+      storage.shared = st;
+      storage.memory = st.memory;
+      storage.lastSeq = st.lastSeq;
+    });
+    trimSessionStates();
+    return storage;
+  }
+
+  /** 私有内存态：按 seq 整段回放 */
+  private async replayPrivate(): Promise<void> {
     const rows = await repo(SessionCommits).find({
-      where: { sessionId: address.sessionId, workspaceId: address.workspaceId },
+      where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId },
+      select: { seq: true, writes: true },
       order: { seq: "ASC" },
     });
     for (const row of rows) {
@@ -117,13 +159,11 @@ export class DurableDbStorage implements Storage {
       try {
         writes = JSON.parse(row.writes) as StorageWrite[];
       } catch (e) {
-        throw new Error(`durable 存储 ${address.sessionId} 的提交 seq=${seq} 无法解析`, { cause: e });
+        throw new Error(`durable 存储 ${this.address.sessionId} 的提交 seq=${seq} 无法解析`, { cause: e });
       }
-      // prepareCommit 要求 seq 严格递增并重新校验全部写入：日志有洞或被篡改就拒绝打开
-      storage.memory.prepareCommit(writes, seq as Seq).apply();
-      storage.lastSeq = seq;
+      replayCommit(this.memory, writes, seq);
+      this.lastSeq = seq;
     }
-    return storage;
   }
 
   commit(writes: readonly StorageWrite[], context: ChordContext): Promise<Seq> {
@@ -149,24 +189,17 @@ export class DurableDbStorage implements Storage {
     };
     const fence = this.fence;
     if (fence) {
-      // fencing：所有者校验与提交日志同一事务。pg 下这条 UPDATE 持有行锁直到提交，与 acquire / takeover 的条件更新
-      // 互斥——接管要么排在本次提交之后（本次有效），要么在之前（本次影响 0 行被拒）。
-      try {
-        await tx(async () => {
-          const r = await repo(SessionOwners).update(
-            { sessionId: this.address.sessionId, ownerInstance: fence.ownerInstance, epoch: fence.epoch } as Partial<SessionOwnerRow>,
-            { updatedAt: ts },
-          );
-          if (!r.affected) throw new SessionFencedError(this.address.sessionId, fence);
-          await repo(SessionCommits).insert(row);
-        });
-      } catch (e) {
-        if (e instanceof SessionFencedError) this.poisoned = e;
-        throw e;
+      if (!(await insertFenced(row, fence))) {
+        this.poisoned = new SessionFencedError(this.address.sessionId, fence);
+        throw this.poisoned;
       }
     } else await repo(SessionCommits).insert(row);
     const seq = prepared.apply();
     this.lastSeq = seq;
+    if (this.shared) {
+      this.shared.lastSeq = seq;
+      this.shared.tail = row.writes;
+    }
     return seq;
   }
 
@@ -243,6 +276,40 @@ export class DurableDbStorage implements Storage {
     if (this.closed) return;
     await this.commitQueue;
     this.closed = true;
+    const st = this.shared;
+    if (st) {
+      // 共享的内存态还回去（不关）：被 fencing 拒绝过的可能已落后，丢掉
+      this.shared = null;
+      if (st.writer === this) st.writer = null;
+      if (this.poisoned) dropSessionState(st);
+      trimSessionStates();
+      return;
+    }
+    if (this.privateOf) this.privateOf.privateWriters--;
+    this.privateOf = null;
     await this.memory.close(context);
   }
+}
+
+/**
+ * 带 fencing 的提交：一条语句完成「所有者校验 + 写提交日志」（pg 上 1 次往返，改动前是 BEGIN / UPDATE / INSERT / COMMIT 4 次）。
+ * 所有者行不匹配（已被接管）时插入 0 行 → 返回 false。pg 下子查询 FOR SHARE 锁住所有者行到本语句提交：与 acquire /
+ * takeover 的条件更新互斥——接管要么排在本次提交之后（本次有效），要么在之前（重新求值后不匹配，本次被拒）。
+ * sqlite 是单写者，整条语句原子执行。
+ */
+async function insertFenced(row: { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number }, fence: SessionFence): Promise<boolean> {
+  const pg = getDataSource().options.type === "postgres";
+  const sql = pg
+    ? `INSERT INTO "session_commits" ("sessionId", "seq", "workspaceId", "writes", "timestamp")
+       SELECT $1::varchar, $2::bigint, $3::varchar, $4::text, $5::bigint
+       WHERE EXISTS (SELECT 1 FROM "session_owners" WHERE "sessionId" = $1::varchar AND "ownerInstance" = $6::varchar AND "epoch" = $7::bigint FOR SHARE)
+       RETURNING "seq"`
+    : `INSERT INTO "session_commits" ("sessionId", "seq", "workspaceId", "writes", "timestamp")
+       SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM "session_owners" WHERE "sessionId" = ? AND "ownerInstance" = ? AND "epoch" = ?)
+       RETURNING "seq"`;
+  const params = pg
+    ? [row.sessionId, row.seq, row.workspaceId, row.writes, row.timestamp, fence.ownerInstance, fence.epoch]
+    : [row.sessionId, row.seq, row.workspaceId, row.writes, row.timestamp, row.sessionId, fence.ownerInstance, fence.epoch];
+  const out = (await repo(SessionCommits).query(sql, params)) as unknown;
+  return Array.isArray(out) && out.length > 0;
 }

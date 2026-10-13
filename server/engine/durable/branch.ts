@@ -13,7 +13,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import { branchRecords } from "./branch-doc.ts";
 import { conversationEntries, displayMessage, isVisibleEntry } from "./read.ts";
-import type { DurableDbStorage } from "./storage.ts";
+import type { DurableReader } from "./read.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const PREVIEW_CHARS = 80;
@@ -98,7 +98,7 @@ function nodeOf(e: EntryRecord, parentId: string | null, lane: TreeNode["lane"],
  * 读整棵分支树：节点（各自的分支归属）、主分支上每条用户消息的兄弟、页头要的「当前分支之外的提问数」。
  * subConversations：子 Agent 的 conversation（runs.lane = conv:<n>、迁来的子 Agent lane），节点标 sub，不参与兄弟计算。
  */
-export async function readBranchTree(storage: DurableDbStorage, subConversations: readonly number[] = []): Promise<BranchTree> {
+export async function readBranchTree(storage: DurableReader, subConversations: readonly number[] = []): Promise<BranchTree> {
   const { main, branches, labels } = await branchRecords(storage);
   const histories = new Map<string, EntryRecord[]>();
   const indexes = new Map<string, Map<string, number>>();

@@ -10,7 +10,7 @@
 // 单独成文件：读路径（read.ts）与宿主（host.ts）都要它，只依赖 pi-durable 的文档定义。
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ROOT_CONVERSATION_ID, defineDoc, type ConversationId } from "@earendil-works/pi-durable";
-import type { DurableDbStorage } from "./storage.ts";
+import type { DurableReader } from "./read.ts";
 
 const cc = BACKGROUND_CONTEXT;
 
@@ -33,7 +33,7 @@ export const KumiBranchDoc = defineDoc<BranchDocValue>({
 /** 迁来的老会话的分支记录（kumi.legacy，只读用到的两项） */
 type LegacyBranches = { forks?: { conversationId: number }[]; labels?: Record<string, string> };
 
-async function sessionDoc<T>(storage: DurableDbStorage, kind: string): Promise<T | undefined> {
+async function sessionDoc<T>(storage: DurableReader, kind: string): Promise<T | undefined> {
   const rec = await storage.findDocument({ kind, scope: { kind: "session" } }, "current", cc);
   if (!rec) return undefined;
   return (await storage.document(rec.id, "current", cc))?.value as T | undefined;
@@ -42,7 +42,7 @@ async function sessionDoc<T>(storage: DurableDbStorage, kind: string): Promise<T
 export const ROOT_CONVERSATION = ROOT_CONVERSATION_ID as ConversationId;
 
 /** 主分支的 conversation 号（没有记录或记的 conversation 不在了 → 根） */
-export async function mainConversationId(storage: DurableDbStorage): Promise<ConversationId> {
+export async function mainConversationId(storage: DurableReader): Promise<ConversationId> {
   const doc = await sessionDoc<BranchDocValue>(storage, KumiBranchDoc.definition.kind);
   const cur = Number(doc?.current) || 0;
   if (!cur || String(cur) === String(ROOT_CONVERSATION)) return ROOT_CONVERSATION;
@@ -58,7 +58,7 @@ export type BranchRecords = {
 };
 
 /** 读分支记录（kumi.branch 并上迁来的 kumi.legacy） */
-export async function branchRecords(storage: DurableDbStorage): Promise<BranchRecords> {
+export async function branchRecords(storage: DurableReader): Promise<BranchRecords> {
   const doc = await sessionDoc<BranchDocValue>(storage, KumiBranchDoc.definition.kind);
   const legacy = await sessionDoc<LegacyBranches>(storage, "kumi.legacy");
   const ids = new Set<number>([Number(ROOT_CONVERSATION)]);

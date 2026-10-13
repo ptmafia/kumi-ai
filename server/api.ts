@@ -109,6 +109,7 @@ import {
   type RunRequest,
 } from "./engine/wiring";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
+import { shareDurableReader } from "./engine/durable/read.ts";
 import { cardActionInput } from "./engine/cards/actions";
 import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
 import { registerAppBuildOnSend, registerBuild } from "./engine/apps/builds";
@@ -1555,7 +1556,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (method === "GET") {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
-        const detail = await readSessionDetail(ctx, s);
+        // 消息、分支树、子 Agent 共用一次只读打开（durable/read.ts shareDurableReader；会话由本进程宿主开着时直接读它的内存态）
+        const { detail, tree } = await shareDurableReader({ workspaceId: ctx.workspaceId, sessionId: s.id }, async () => ({
+          detail: await readSessionDetail(ctx, s),
+          tree: await sessionTree(ctx, s.id),
+        }));
         // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
         const turns = Number(url.searchParams.get("turns")) || 0;
         let history: { hasMore: boolean; first: string | null; earlier: number } | undefined;
@@ -1572,7 +1577,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
         // 分支信息（收尾批 E1：分支 = fork 出的 conversation）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
         // 只读（不抢所有权、不写任何东西）；还没有 durable 正文的会话是空树
-        const tree: SessionTree = await sessionTree(ctx, s.id);
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({

@@ -1,8 +1,8 @@
 // durable 会话的只读访问（迁移计划 §5.2 运行批：会话详情 / 卡片出处 / 运行用量的读取路径）。
 //
-// 读路径不抢所有权：直接以「不带 fence」的方式打开 DurableDbStorage（按 seq 回放 session_commits），只调查询方法、
-// 从不 commit，读完即关。运行中宿主（host.ts）持有租约开着同一个会话也不受影响——宿主是唯一写者、提交按 seq 串行落库，
-// 读到的总是某个已提交前缀。
+// 读路径不抢所有权、从不 commit，只调查询方法。读的是进程内回放缓存（replay-cache.ts）：会话由本进程宿主开着时直接读
+// 宿主的内存态（唯一写者、提交按 seq 串行落库，读到的总是某个已提交前缀），否则只追平 lastSeq 之后的新提交。
+// 一次请求里要读多次（会话详情：消息、分支树、子 Agent）时用 shareDurableReader 包起来，只打开一次。
 //
 // 判断一个会话是不是 durable 格式（isDurableSession）：
 //   1. session_meta 有这个会话且 storageVersion = 2 → durable；
@@ -11,12 +11,14 @@
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
 import { isNudgeText } from "./run-state.ts";
-import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type UsageState } from "@earendil-works/pi-durable";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type Storage, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { repo } from "../../db/data-source.ts";
 import { Messages, SessionMeta, Sessions } from "../../db/entities.ts";
 import { KumiNoteEntry } from "./write.ts";
 import { DURABLE_STORAGE_VERSION, DurableDbStorage, type DurableStoreAddress } from "./storage.ts";
+import { peekSessionState, sessionState, trimSessionStates } from "./replay-cache.ts";
 import { mainConversationId } from "./branch-doc.ts";
 import { DEFAULT_VISIBLE_KINDS } from "./events-map.ts";
 
@@ -32,20 +34,60 @@ export async function isDurableSession(workspaceId: string, sessionId: string): 
   return !(await repo(Messages).exists({ where: { sessionId, workspaceId } }));
 }
 
-/** durable 存储有没有建出来（session_meta storageVersion=2） */
-async function durableStoreExists(address: DurableStoreAddress): Promise<boolean> {
-  const meta = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId }, select: { sessionId: true, storageVersion: true } });
-  return !!meta && Number(meta.storageVersion) === DURABLE_STORAGE_VERSION;
+/** 只读视图：查询方法（DurableDbStorage 与 MemoryStorage 共有的那部分） */
+export type DurableReader = Pick<
+  Storage,
+  "conversation" | "scanConversations" | "entry" | "findLatestHeadMarker" | "scanEntries" | "task" | "scanTasks" | "submission" | "scanSubmissions" | "submissionByRequest" | "findDocument" | "document" | "scanDocuments"
+>;
+
+/** 同一个异步调用链里已打开的读视图（shareDurableReader）：嵌套的 withDurableReader 直接复用，一次请求只打开一次 */
+const scoped = new AsyncLocalStorage<{ key: string; reader: Promise<DurableReader | null> }>();
+const keyOf = (a: DurableStoreAddress) => `${a.workspaceId}\u0000${a.sessionId}`;
+
+/** 打开只读视图；存储还没建出来时 null。见 replay-cache.ts：宿主开着时读它的内存态，否则读进程内回放缓存（只追平新提交） */
+async function openReader(address: DurableStoreAddress): Promise<{ reader: DurableReader | null; close?: () => Promise<void> }> {
+  const st = peekSessionState(address);
+  // 本进程宿主持有这个会话（唯一写者、没被 fencing 拒绝过）：它的内存态就是最新的已提交前缀，不查库
+  if (st?.writer && !st.writer.fencedError && !st.privateWriters) return { reader: st.memory };
+  const meta = await repo(SessionMeta).findOne({ where: { sessionId: address.sessionId, workspaceId: address.workspaceId }, select: { sessionId: true, storageVersion: true, createdAt: true } });
+  if (!meta || Number(meta.storageVersion) !== DURABLE_STORAGE_VERSION) return { reader: null };
+  const state = sessionState(address, Number(meta.createdAt));
+  const reader = await state.locked(async () => {
+    if (!state.writer) {
+      await state.catchUp();
+      return state.memory;
+    }
+    if (!state.writer.fencedError && !state.privateWriters) return state.memory;
+    return null;
+  });
+  trimSessionStates();
+  if (reader) return { reader };
+  // 同一会话开着不止一个写者（或写者已失去所有权）：私有整段回放（不带 fence、不提交），读完即关
+  const storage = await DurableDbStorage.open(address);
+  return { reader: storage, close: () => storage.close(cc).catch(() => undefined) };
 }
 
-/** 只读打开（不带 fence、不提交），交给 fn 用完即关；存储还没建出来时 fn 拿到 null */
-export async function withDurableReader<T>(address: DurableStoreAddress, fn: (storage: DurableDbStorage | null) => Promise<T>): Promise<T> {
-  if (!(await durableStoreExists(address))) return fn(null);
-  const storage = await DurableDbStorage.open(address);
+/** 只读访问（不带 fence、不提交）；存储还没建出来时 fn 拿到 null。在 shareDurableReader 里调用时复用那一次打开 */
+export async function withDurableReader<T>(address: DurableStoreAddress, fn: (storage: DurableReader | null) => Promise<T>): Promise<T> {
+  const outer = scoped.getStore();
+  if (outer?.key === keyOf(address)) return fn(await outer.reader);
+  const { reader, close } = await openReader(address);
   try {
-    return await fn(storage);
+    return await fn(reader);
   } finally {
-    await storage.close(cc).catch(() => undefined);
+    await close?.();
+  }
+}
+
+/** fn 里对同一会话的 withDurableReader 共用一次打开（会话详情：消息、分支树、子 Agent 一起读） */
+export async function shareDurableReader<T>(address: DurableStoreAddress, fn: () => Promise<T>): Promise<T> {
+  const opened = openReader(address);
+  const reader = opened.then((o) => o.reader);
+  reader.catch(() => undefined);
+  try {
+    return await scoped.run({ key: keyOf(address), reader }, fn);
+  } finally {
+    await (await opened.catch(() => ({ close: undefined }))).close?.();
   }
 }
 
@@ -61,7 +103,7 @@ async function scanAll<T>(scan: (cursor: Cursor | undefined) => Promise<Page<T, 
 }
 
 /** 某个 conversation 的全部条目（含继承的 fork 历史），按先后 */
-export async function conversationEntries(storage: DurableDbStorage, conversationId: ConversationId = ROOT_CONVERSATION_ID as ConversationId): Promise<EntryRecord[]> {
+export async function conversationEntries(storage: DurableReader, conversationId: ConversationId = ROOT_CONVERSATION_ID as ConversationId): Promise<EntryRecord[]> {
   if (!(await storage.conversation(conversationId, cc))) return [];
   return scanAll((cursor) => storage.scanEntries({ conversationId, order: "ascending" }, PAGE, cursor, cc));
 }
@@ -83,6 +125,33 @@ export async function durableConversationEntries(address: DurableStoreAddress, c
  */
 export async function durableRootEntries(address: DurableStoreAddress): Promise<EntryRecord[]> {
   return withDurableReader(address, async (s) => (s ? conversationEntries(s, await mainConversationId(s)) : []));
+}
+
+/**
+ * 主分支上最近 n 条给人看的用户消息的文字（按先后；多块内容按换行拼）。倒序扫、够数就停：O(n)，不读整段历史
+ * （运行前判断话题是否变了只要最近几句，性能报告 §3.2）。
+ */
+export async function recentUserTexts(address: DurableStoreAddress, n: number): Promise<string[]> {
+  if (n <= 0) return [];
+  return withDurableReader(address, async (s) => {
+    if (!s) return [];
+    const conversationId = await mainConversationId(s);
+    if (!(await s.conversation(conversationId, cc))) return [];
+    const out: string[] = [];
+    let cursor: Cursor | undefined;
+    do {
+      const page = await s.scanEntries({ conversationId, order: "descending" }, 50, cursor, cc);
+      for (const e of page.items) {
+        if (!isVisibleEntry(e)) continue;
+        const m = displayMessage(e);
+        if (m?.role !== "user") continue;
+        out.push(typeof m?.content === "string" ? m.content : (m?.content ?? []).filter((x: any) => x?.type === "text").map((x: any) => x.text).join("\n"));
+        if (out.length >= n) return out.reverse();
+      }
+      cursor = page.next;
+    } while (cursor);
+    return out.reverse();
+  });
 }
 
 /** 一个条目（entryId 是 durable 条目号的十进制字符串）：先按主分支找，不在主分支上时按条目号全局找（别的分支上的消息） */

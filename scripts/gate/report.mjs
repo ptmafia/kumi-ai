@@ -48,7 +48,7 @@ export function renderHtml(report) {
     const t = rs.length || 1;
     return { id, name, n: rs.length, g, br, wr, bar: `<div class="bar"><i class="g" style="width:${(g / t) * 100}%"></i><i class="r" style="width:${(br / t) * 100}%"></i><i class="y" style="width:${(wr / t) * 100}%"></i></div>` };
   });
-  const redRow = (r) => `<tr><td class="id" data-l="编号">${esc(r.id)}</td><td data-l="行为">${esc(strip(r.behavior))}</td><td data-l="级别">${r.level === "block" ? "阻塞" : "观察"}</td><td data-l="达标线">${esc(strip(r.threshold))}</td><td data-l="这次">${esc(r.actual)}</td><td data-l="证据">${esc(r.evidence ?? "")}</td></tr>`;
+  const redRow = (r) => `<tr><td class="id" data-l="编号">${esc(r.id)}</td><td data-l="行为">${esc(strip(r.behavior))}</td><td data-l="级别">${r.level === "block" ? "阻塞" : "观察"}</td><td data-l="达标线">${esc(strip(r.threshold))}</td><td data-l="这次">${esc(r.actual)}${r.reason ? `<div class="sub">原因：${esc(r.reason)}</div>` : ""}${r.suspect ? `<div class="sub">疑似位置：${esc(r.suspect)}</div>` : ""}</td><td data-l="证据" class="ev">${esc(r.evidence ?? "")}${r.repro ? `<div class="sub">复现：${esc(r.repro)}</div>` : ""}</td></tr>`;
   const allRow = (r) => `<tr><td class="id" data-l="编号">${esc(r.id)}</td><td data-l="行为">${esc(strip(r.behavior))}</td><td data-l="测法">${esc(strip(r.methodText))}</td><td data-l="级别">${r.level === "block" ? "阻塞" : "观察"}</td><td data-l="结果">${verdictBadge(r)}</td><td data-l="这次">${esc(r.actual ?? "")}</td></tr>`;
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kumi 发布门槛表 · 报告</title>
 <style>
@@ -60,7 +60,7 @@ main{max-width:1000px;margin:0 auto;padding:32px 20px 64px}
 .tile b{display:block;font-size:22px}.tile.g{background:#e9f1ea;color:#2f6b3a}.tile.r{background:#fbe5e2;color:#a63a2b}.tile.y{background:#fbf1de;color:#8a5a12}
 .card{background:#fff;border:1px solid #ebe7e0;border-radius:12px;overflow:hidden}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid #f0ede8;vertical-align:top}th{color:#8a857c;font-weight:500;font-size:12px}
-td.id{font-family:ui-monospace,Menlo,monospace;white-space:nowrap}
+td.id{font-family:ui-monospace,Menlo,monospace;white-space:nowrap}td.ev{font-size:12px;color:#6b665e;word-break:break-all;max-width:260px}.sub{font-size:12px;color:#6b665e;margin-top:4px}td[data-l="级别"]{white-space:nowrap}
 .bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:#eee;min-width:120px}.bar i{display:block}.bar .g{background:#3d8a4c}.bar .r{background:#c0412f}.bar .y{background:#c8952a}
 .b{border-radius:6px;padding:1px 7px;font-size:12px;white-space:nowrap}.b.g{background:#e9f1ea;color:#2f6b3a}.b.r{background:#fbe5e2;color:#a63a2b}.b.s{background:#f0ede8;color:#6b665e}
 details{margin:6px 0}summary{cursor:pointer;padding:6px 0}

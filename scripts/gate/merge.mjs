@@ -8,14 +8,17 @@ import { renderHtml, renderMarkdown, summarize } from "./report.mjs";
 const argv = process.argv.slice(2);
 const outIdx = argv.indexOf("--out");
 const out = outIdx >= 0 ? argv[outIdx + 1] : "/tmp/kumi-gate";
-const files = argv.filter((a, i) => a !== "--out" && i !== outIdx + 1);
+const annIdx = argv.indexOf("--annotate");
+const files = argv.filter((a, i) => a !== "--out" && i !== outIdx + 1 && a !== "--annotate" && i !== annIdx + 1);
+// --annotate <json>：{ "<行编号>": { "suspect": "疑似代码位置", "reason": "原因分析" } }——人工排查后补进红行（不改判定）
+const ann = annIdx >= 0 ? JSON.parse(readFileSync(argv[annIdx + 1], "utf8")) : {};
 const reports = files.map((f) => JSON.parse(readFileSync(f, "utf8")));
 
 const rank = { red: 3, green: 2, skip: 1, notrun: 0 };
 const rows = reports[0].rows.map((r0) => {
   const all = reports.map((rep) => rep.rows.find((x) => x.id === r0.id)).filter(Boolean);
   const ran = all.filter((x) => x.verdict !== "notrun");
-  if (!ran.length) return r0;
+  if (!ran.length) return all.find((x) => !/这次没(选|跑)/.test(String(x.actual))) ?? r0;
   const reds = ran.filter((x) => x.verdict === "red");
   if (reds.length) {
     const greens = ran.filter((x) => x.verdict === "green");
@@ -33,6 +36,7 @@ const rows = reports[0].rows.map((r0) => {
   }
   return ran.sort((a, b) => rank[b.verdict] - rank[a.verdict])[0];
 });
+for (const r of rows) if (r.verdict === "red" && ann[r.id]) Object.assign(r, { ...(ann[r.id].suspect ? { suspect: ann[r.id].suspect } : {}), ...(ann[r.id].reason ? { reason: ann[r.id].reason } : {}) });
 const withReal = reports.find((r) => r.env?.tokens) ?? reports[0];
 const env = {
   ...withReal.env,
@@ -41,6 +45,9 @@ const env = {
   finishedAt: reports.map((r) => r.env.finishedAt).sort().at(-1),
   notes: Object.assign({}, ...reports.map((r) => r.env.notes ?? {}), { 合并自: files.join("、") }),
 };
+// 几份都有真实行时 tokens 相加
+const tk = reports.map((r) => r.env?.tokens).filter(Boolean);
+if (tk.length > 1) env.tokens = Object.fromEntries(["input", "cacheRead", "cacheWrite", "output", "requests"].map((k) => [k, tk.reduce((a, t) => a + (t[k] ?? 0), 0)]));
 const report = { version: 1, generatedAt: new Date().toISOString(), env, categories: reports[0].categories, summary: summarize(rows), rows, real: reports.flatMap((r) => r.real ?? []) };
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 1));

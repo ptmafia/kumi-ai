@@ -180,10 +180,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
   let srv = null;
   const out = { notes: {}, attempts: [] };
   try {
-    log("迁移（起一次服务再停）…");
-    srv = await startServer(SRC, env, join(root, "server-migrate.log"));
-    await srv.stop();
-    log("种子（门槛工作空间）…");
+    log("种子（门槛工作空间；种子自己先跑数据库迁移）…");
     const t0 = Date.now();
     const seed = await runTsx(join(SRC, "scripts/gate/seed.ts"), SRC, { ...env, GATE_WORKSPACE: WORKSPACE, GATE_OWNER: OWNER_ID, GATE_FAKE_URL: fake.url });
     log(`  种子完成（${Math.round((Date.now() - t0) / 1000)}s）`);
@@ -208,7 +205,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     const stopLine = Math.floor(A.maxInput * 0.9);
     let lastLog = 0;
     const { results, stopped } = await runAll(cases, {
-      client, gate, ui, fake, repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
+      client, gate, ui, fake, assets: seed.assets ?? {}, total: cases.length * A.repeats, repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });

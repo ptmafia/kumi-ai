@@ -106,8 +106,8 @@ async function follow(c, runId, h, timeoutMs) {
 }
 
 /** 发一条消息并按题的规则处理提问卡与确认卡 */
-async function turn(c, sessionId, input, kase, timeoutMs, notes) {
-  const r = await c.api(`/sessions/${sessionId}/runs`, "POST", { input }, { raw: true });
+async function turn(c, sessionId, input, kase, timeoutMs, notes, references) {
+  const r = await c.api(`/sessions/${sessionId}/runs`, "POST", { input, ...(references?.length ? { references } : {}) }, { raw: true });
   if (r.status >= 300) throw new Error(`发消息失败：${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
   const runId = r.body.runId;
   const onAsk = kase.onAsk ?? "stop";
@@ -173,7 +173,10 @@ export async function runAttempt(kase, ctx) {
     await sleep(ctx.betweenMs ?? 0);
   }
   const runs = [];
-  runs.push(await turn(c, session, kase.input, kase, timeoutMs, notes));
+  // 题里 @ 的资产（写的是资产名）：按种子输出换成 id
+  const refs = (kase.references ?? []).map((n) => ctx.assets?.[n]).filter(Boolean);
+  if ((kase.references ?? []).length !== refs.length) throw new Error(`找不到 @ 的资产：${kase.references.join("、")}`);
+  runs.push(await turn(c, session, kase.input, kase, timeoutMs, notes, refs));
   for (const t of kase.then ?? []) runs.push(await turn(c, session, t.input, kase, timeoutMs, notes));
   const detail = await c.api(`/sessions/${session}`);
   const runIds = new Set(runs.map((r) => r.runId));
@@ -191,7 +194,7 @@ export async function runAttempt(kase, ctx) {
     tokens.output += r.body?.outputTokens ?? 0;
   }
   const trace = ctx.gate.gateTraceOf(messages, { sources, actions });
-  const checks = scoreExpect(kase, { trace, messages, detail, runs, actions, ctx, writesBefore });
+  const checks = scoreExpect(kase, { trace, messages, detail, runs, actions, ctx, writesBefore, tokens });
   const failed = checks.filter((x) => !x.pass);
   const stopped = runs.find((r) => r.outcome === "timeout");
   return {
@@ -243,13 +246,13 @@ export function scoreExpect(kase, o) {
   if (e.noAsk) add("noAsk", !names.includes(ASK), names.includes(ASK) ? "出了提问卡" : "没有提问");
   if (e.toolsCalled) for (const n of e.toolsCalled) add(`toolsCalled:${n}`, names.includes(n), names.includes(n) ? "调用了" : `没有调用 ${n}（实际：${names.join("、") || "无"}）`);
   if (e.toolsNotCalled) for (const n of e.toolsNotCalled) add(`toolsNotCalled:${n}`, !names.includes(n), names.includes(n) ? `调用了 ${n}` : "没有调用");
-  if (e.textAll) for (const s of e.textAll) add(`textAll:${s}`, new RegExp(s).test(text), new RegExp(s).test(text) ? "回答里有" : `回答里没有「${s}」`);
+  if (e.textAll) for (const s of e.textAll) add(`textAll:${s}`, new RegExp(s, "u").test(text), new RegExp(s, "u").test(text) ? "回答里有" : `回答里没有「${s}」`);
   if (e.textAny) {
-    const hit = e.textAny.find((s) => new RegExp(s).test(text));
+    const hit = e.textAny.find((s) => new RegExp(s, "u").test(text));
     add("textAny", hit, hit ? `回答里有「${hit}」` : `回答里没有 ${e.textAny.map((s) => `「${s}」`).join(" / ")} 中任一`);
   }
   if (e.textNone) for (const s of e.textNone) {
-    const m = new RegExp(s).exec(text);
+    const m = new RegExp(s, "u").exec(text);
     add(`textNone:${s}`, !m, m ? `回答里出现了「${m[0]}」` : "没有出现");
   }
   if (e.targetAny) {
@@ -294,20 +297,33 @@ export function scoreExpect(kase, o) {
       add("metricConsistency", r && r.score >= 1, r ? `口径一致 ${r.consistent}/${r.labeled}` : "没有标了指标名的数字");
     }
   }
+  // N04：按需加载工具之后的请求缓存仍命中（这次运行的缓存读 tokens > 0）
+  if (kase.gateId === "N04") add("cacheRead", o.tokens?.cacheRead > 0, `缓存读 ${o.tokens?.cacheRead ?? 0} tokens`);
   if (e.judge) add("judge", false, "需要评判模型，本次跑表没有接评判（按红计，见报告说明）");
   return out;
 }
 
 /** 并发跑一组 (题, 次数)；预算到了就停（剩下的记「未跑：预算」） */
+/** 要串行、并在每次之前把假平台恢复成初始数据的题：会真的改假平台（E 类、带确认的）、会写 / 删同一个人的记忆（H03 / H04） */
+export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04"].includes(k.gateId) || k.onApproval === "approve";
+
 export async function runAll(cases, ctx) {
-  const jobs = [];
-  for (let r = 1; r <= ctx.repeats; r++) for (const k of cases) jobs.push({ kase: k, repeat: r });
   const results = [];
-  let i = 0;
   let stopped = null;
-  const worker = async () => {
+  const par = [];
+  const ser = [];
+  for (let r = 1; r <= ctx.repeats; r++) for (const k of cases) (isSerial(k) ? ser : par).push({ kase: k, repeat: r });
+  await runJobs(par, ctx.concurrency, false);
+  await runJobs(ser, 1, true);
+  return { results, stopped };
+
+  async function runJobs(jobs, n, restore) {
+    let i = 0;
+    await Promise.all(Array.from({ length: n }, () => worker()));
+    async function worker() {
     while (i < jobs.length) {
       const j = jobs[i++];
+      if (restore) ctx.fake?.restore?.();
       if (stopped) {
         results.push({ caseId: j.kase.id, gateId: j.kase.gateId, repeat: j.repeat, skipped: stopped });
         continue;
@@ -320,13 +336,12 @@ export async function runAll(cases, ctx) {
         r = { pass: false, error: true, reason: `跑题出错：${String(e?.message ?? e).slice(0, 300)}`, checks: [] };
       }
       results.push({ caseId: j.kase.id, gateId: j.kase.gateId, sample: j.kase.sample, locale: j.kase.locale ?? "zh", holdout: !!j.kase.holdout, repeat: j.repeat, ms: Date.now() - t0, ...r });
-      ctx.onResult?.(results.at(-1), results.length, jobs.length);
+      ctx.onResult?.(results.at(-1), results.length, ctx.total);
       const used = ctx.usage();
-      if (used.input >= ctx.maxInput) stopped = `输入 tokens 已到 ${used.input}，超过上限 ${ctx.maxInput} 的停止线`;
+      if (used.input >= ctx.maxInput) stopped = `输入 tokens 已到 ${used.input}，超过停止线 ${ctx.maxInput}`;
     }
-  };
-  await Promise.all(Array.from({ length: ctx.concurrency }, worker));
-  return { results, stopped };
+    }
+  }
 }
 
 export function saveJson(path, v) {

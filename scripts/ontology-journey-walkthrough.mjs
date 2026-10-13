@@ -1095,7 +1095,7 @@ try {
     await tall("S06-概览-全部管理项");
   });
 
-  await step("S4 入口按钮：本体页「新建本体」→ 回首页、输入框预填、上方一行搭建意图（× 可取消）", async () => {
+  await step("S4 入口按钮：本体页「新建本体」→ 回首页、输入框里预选「搭本体」标签 + 预填（× 可取消）", async () => {
     // 「新建本体」在本体页空状态（已有公共本体后页头是「新建场景本体」）：到另一个空工作空间里看
     const ws = await ok("POST", "/workspaces", { name: "空工作空间" });
     const home = await page.evaluate(() => localStorage.getItem("kumi-workspace"));
@@ -1103,16 +1103,24 @@ try {
     await page.goto(base + "/#/ontology");
     await page.reload();
     await uclickFree(page.getByRole("button", { name: "新建本体" }).first());
-    const intent = page.locator('[data-home-build-intent="ontology"]');
-    await intent.waitFor({ timeout: 15000 });
-    const it = (await intent.innerText()).trim();
-    if (it !== "新建本体 · 告诉 Kumi 你要分析什么，它会一步步问你") errors.push(`[S4] 搭建意图那一行不对：${it}`);
+    const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
+    await chip.waitFor({ timeout: 15000 });
+    const ct = (await chip.innerText()).trim();
+    if (!/搭本体/.test(ct)) errors.push(`[S4] 输入框里的能力标签应是「搭本体」：${ct}`);
+    if (await page.locator("[data-home-build-intent]").count()) errors.push("[S4] 输入框上方不该再有搭建意图那一行");
     const v = await box.inputValue();
     if (v !== "帮我新建一个本体") errors.push(`[S4] 预填不对：${v}`);
-    await allViewports("S07-新建本体-首页搭建意图与预填");
+    await allViewports("S07-新建本体-首页搭本体标签与预填");
     await noAgentWords("S4");
-    await page.getByRole("button", { name: "取消搭建" }).click();
-    await intent.waitFor({ state: "detached", timeout: 5000 });
+    await chip.getByRole("button", { name: "取消「搭本体」" }).click();
+    await chip.waitFor({ state: "detached", timeout: 5000 });
+    // 「+」菜单里「让 Kumi 搭」：所有者能看到全部五种
+    await page.getByRole("button", { name: "添加附件、引用资产、使用技能或模板" }).first().click();
+    const opts = await page.locator("[data-build-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-build-option")));
+    if (!["ontology", "integration", "app", "skill", "mcp"].every((k) => opts.includes(k))) errors.push(`[S4] 「+ → 让 Kumi 搭」应有五种：${opts.join(",")}`);
+    if (!(await page.getByText("让 Kumi 搭", { exact: true }).count())) errors.push("[S4] 「+」菜单里没有「让 Kumi 搭」分组");
+    await allViewports("S08-首页加号菜单-让Kumi搭");
+    await page.keyboard.press("Escape");
     await box.fill("");
     await page.evaluate((w) => localStorage.setItem("kumi-workspace", w), home);
   });

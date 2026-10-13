@@ -938,7 +938,7 @@ async function runRegion(region) {
         // 单一主助手批 2：「新建应用」回首页带搭建意图，发出第一条时建 Kumi 应用搭建会话（POST /sessions { build: app }）——这时就该拦
         await bUser.page.getByRole("button", { name: "新建应用" }).first().click();
         const box = bUser.page.locator("textarea[data-composer]");
-        await bUser.page.locator('[data-home-build-intent="app"]').waitFor({ timeout: 10000 });
+        await bUser.page.locator('[data-composer-chip="build"][data-build-capability="app"]').waitFor({ timeout: 10000 });
         await box.fill("帮我新建一个应用：团队周报收集页");
         await bUser.page.keyboard.press("Enter");
         const blocked = await upgradeDialog(bUser).waitFor({ timeout: 10000 }).then(() => true, () => false);

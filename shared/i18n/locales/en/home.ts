@@ -58,7 +58,7 @@ const dict: Record<string, string> = {
   "打开 Kumi，让它看看这些类型和谁有关": "Open Kumi and let it work out what these types relate to",
   "地址、认证和动作请让 Kumi 修改（底部「让 Kumi 完善」）。": "Ask Kumi to change the address, authentication and actions (“Ask Kumi to refine” at the bottom).",
   "点「让 Kumi 完善」，让 Kumi 给这个集成加上需要的动作。": "Click “Ask Kumi to refine” to have Kumi add the actions this integration needs.",
-  "点「新建本体」，告诉 Kumi 你要分析什么，它会一步步问你。营销投放也可以直接从模板开始。": "Click “New ontology” and tell Kumi what you want to analyze — it will walk you through it. For marketing campaigns you can also start straight from a template.",
+  "告诉 Kumi 你们怎么看投放，它会把对象、指标和口径整理成一套本体，之后每个数字都按它算。": "Tell Kumi how your team looks at ad spend, and it organizes the objects, metrics and definitions into an ontology. From then on every number is calculated by it.",
   "点「新建应用」，告诉 Kumi 你要做什么，它会一步步问你，在会话里把应用做出来；发布后自动固定到侧边栏，之后随时可以接着改。": "Click “New app” and tell Kumi what you want to make — it will walk you through it and build the app in a conversation. Once published, it's pinned to the sidebar and you can keep changing it anytime.",
   "告诉 Kumi 你要分析什么，它会一步步问你": "Tell Kumi what you want to analyze — it will walk you through it",
   "告诉 Kumi 你要改什么，它会一步步问你": "Tell Kumi what you want to change — it will walk you through it",

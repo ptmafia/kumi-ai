@@ -249,8 +249,9 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
-              {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复 */}
-              {detail.canEdit && !(tab === "overview" && publishable) && (
+              {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复；还是空的本体时空状态的主按钮是起步入口，
+                  页头也不放（一致性审查附录 A-32：同屏不并列两个权重相近的入口） */}
+              {detail.canEdit && !(tab === "overview" && publishable) && status.key !== "empty" && (
                 <Button variant="secondary" onClick={() => buildOntology(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id), ontologyTarget(detail))} data-ontology-assistant>
                   <PencilLine />
                   {t("让 Kumi 完善")}
@@ -279,7 +280,7 @@ export function OntologyDetailPage({
                   {detail.canEdit && (
                     <DropdownMenuItem onSelect={() => setPending("start")} data-ontology-menu-template>
                       <Sparkles />
-                      {t("从模板开始")}
+                      {t("用营销起步模板开始")}
                     </DropdownMenuItem>
                   )}
                   {detail.canEdit && (

@@ -117,7 +117,7 @@ export function LinksTab({
         className="flex-none"
         icon={Waypoints}
         title={t("还没有对象类型")}
-        description={t("关系图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。")}
+        description={t("关系图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义，或者用营销起步模板开始。")}
       />
     );
 

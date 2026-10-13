@@ -77,7 +77,7 @@ export function TypesTab({
         icon={Boxes}
         title={t("还没有对象类型")}
         description={layer === "core" ? t("从平台数据包或模板开始最快。") : t("导入一份场景定义，或者在定义里引用公共本体的类型。")}
-        action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("从模板开始") : t("导入定义")}</Button> : undefined}
+        action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("用营销起步模板开始") : t("导入定义")}</Button> : undefined}
       />
     );
   const statusOf = (ty: ObjectTypeDef, isCore: boolean) => typeDataStatus(ty, env, isCore ? ty.name : fullTypeName(layer, slug, ty.name));

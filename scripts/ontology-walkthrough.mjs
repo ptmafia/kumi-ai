@@ -1195,7 +1195,7 @@ try {
       await page.locator("[data-ontology-data-access]").waitFor({ timeout: 15000 });
       await allViewports("L7-模板-概览-数据接入");
       await page.locator("[data-ontology-menu]").click();
-      await page.getByRole("menuitem", { name: T("从模板开始", "Start from a template", "テンプレートから始める") }).click();
+      await page.getByRole("menuitem", { name: T("用营销起步模板开始", "Start with a marketing starter template", "マーケティング スターターテンプレートで始める") }).click();
       await templateDialog.waitFor({ timeout: 10000 });
       await platformRow("ga4").waitFor({ timeout: 10000 });
       await allViewports("L8-模板对话框");

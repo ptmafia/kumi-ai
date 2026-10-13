@@ -424,10 +424,10 @@ try {
     if (!/meta-ads/.test(prefill) || !/get_insights/.test(prefill) || !/list_ad_accounts/.test(prefill)) errors.push(`[T2] 预填里没有平台和标准读动作：${prefill.slice(0, 160)}`);
     // 单一主助手批 2：入口回到首页（不点名 Agent），输入框上方一行「接入数据 · …」，第一条消息发出时会话进搭建模式
     if (!/#\/$/.test(page.url())) errors.push(`[T2] 「接入」应回首页（不带 ?agent=）：${page.url()}`);
-    if (!(await page.locator('[data-home-build-intent="integration"]').isVisible().catch(() => false))) errors.push("[T2] 首页输入框上方没有「接入数据」搭建意图");
+    if (!(await page.locator('[data-composer-chip="build"][data-build-capability="integration"]').isVisible().catch(() => false))) errors.push("[T2] 首页输入框里没有预选「接数据」标签");
     await shot("T03-Kumi接入数据-预填-Meta");
-    // 走查用 API 代替 Kumi 接入（T3）：这里点 × 取消搭建意图，免得它留到后面不相干的提问上
-    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
+    // 走查用 API 代替 Kumi 接入（T3）：这里点标签的 × 去掉「接数据」，免得它留到后面不相干的提问上
+    await page.getByRole("button", { name: "取消「接数据」" }).click();
   });
 
   await journey("T3 接通 Meta + Shopify（代替 Kumi 接入保存）后回来：两个已接通、Meta 广告账户从账号里选；起步", async () => {
@@ -565,10 +565,10 @@ try {
     notes.push(`Kumi 接入数据预填：${prefill.split("\n")[0]}`);
     for (const slug of ["meta-ads", "google-ads", "shopify", "ga4"]) if (!prefill.includes(slug)) errors.push(`[03] 预填里没有 ${slug}：${prefill.slice(0, 120)}`);
     if (!/list_campaigns|get_insights/.test(prefill)) errors.push(`[03] 预填里没有标准读动作名`);
-    if (!(await page.locator('[data-home-build-intent="integration"]').isVisible().catch(() => false))) errors.push("[03] 首页输入框上方没有「接入数据」搭建意图");
+    if (!(await page.locator('[data-composer-chip="build"][data-build-capability="integration"]').isVisible().catch(() => false))) errors.push("[03] 首页输入框里没有预选「接数据」标签");
     await shot("05-Kumi接入数据-预填");
-    // 走查用 API 代替 Kumi 接入（04）：点 × 取消搭建意图，免得它留到 12 的提问上（那条会话会被当成「正在接入数据」）
-    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
+    // 走查用 API 代替 Kumi 接入（04）：点标签的 × 去掉「接数据」，免得它留到 12 的提问上（那条会话会被当成「正在接入数据」）
+    await page.getByRole("button", { name: "取消「接数据」" }).click();
   });
 
   await journey("04 建好集成（代替 Kumi 接入保存），发布 v1", async () => {
@@ -1224,14 +1224,16 @@ try {
       await page.locator("[data-ontology-core-card]").waitFor({ timeout: 10000 });
       await noOld("总览");
       await allViewports("TERM1-本体总览");
-      // 单一主助手批 2：「新建场景本体」交给 Kumi（回首页、输入框上方「新建场景本体 · …」）；填名称的对话框改由「手动新建」打开
+      // 「新建场景本体」交给 Kumi（回首页、输入框里预选「搭本体」标签，占位写怎么开口）；填名称的对话框改由「手动新建」打开
       await page.getByRole("button", { name: T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成") }).first().click();
-      const intent = page.locator('[data-home-build-intent="ontology"]');
-      await intent.waitFor({ timeout: 5000 });
-      const note = await intent.innerText();
-      if (!note.includes(T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成"))) errors.push(`[${LANG} 术语] 首页搭建意图没写新建场景本体：${note}`);
-      await allViewports("TERM2-新建场景本体-首页搭建意图");
-      await intent.locator("button").click();
+      const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
+      await chip.waitFor({ timeout: 5000 });
+      const label = (await chip.innerText()).trim();
+      if (label !== T("搭本体", "Build an ontology", "オントロジーを作る")) errors.push(`[${LANG} 术语] 搭建标签不对：${label}`);
+      const ph = await page.locator("textarea[data-composer]").getAttribute("placeholder");
+      if (ph !== T("告诉 Kumi 你要分析什么，它会一步步问你", "Tell Kumi what you want to analyze — it will walk you through it", "分析したいことを Kumi に伝えると、順を追って質問します")) errors.push(`[${LANG} 术语] 选了搭本体时占位不对：${ph}`);
+      await allViewports("TERM2-新建场景本体-首页搭建标签");
+      await chip.locator("button").click();
       await page.goto(base + "/#/ontology");
       await page.locator("[data-ontology-scenario-manual]").click();
       await page.locator('[role="dialog"]').waitFor({ timeout: 5000 });

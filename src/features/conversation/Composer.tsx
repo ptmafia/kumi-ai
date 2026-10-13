@@ -154,6 +154,8 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: 
   { value: "sandbox", label: t("重要操作时询问"), description: t("在隔离的执行环境里执行代码、改文件直接做；写入外部系统、发出去的操作仍先问你") },
   { value: "solo", label: t("自动运行"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
 ];
+/** 窄处的短标签 */
+const APPROVAL_SHORT: Record<ApprovalMode, () => string> = { ask: () => t("approval-short::询问"), sandbox: () => t("approval-short::重要时问"), solo: () => t("approval-short::自动运行") };
 /** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
 export function approvalChoices(value: ApprovalMode, sandbox: boolean): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
   const all = APPROVAL_MODES;
@@ -794,6 +796,8 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
             className={cn(BAR_BUTTON, shown === "solo" && "bg-warn-bg text-warn-fg hover:bg-warn-bg hover:text-warn-fg")}
           >
             <ShieldCheck className="size-3.5" />
+            {/* 窄处保留短标签（一致性审查附录 A-22：只剩图标时看不出是什么） */}
+            <span className="truncate @min-[520px]:hidden">{APPROVAL_SHORT[shown]()}</span>
             <span className="hidden truncate @min-[520px]:inline">{current.label}</span>
             <ChevronDown className="size-3 text-ink-3" />
           </Button>

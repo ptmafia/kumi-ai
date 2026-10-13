@@ -557,5 +557,8 @@ const dict: Record<string, string> = {
   "按修改保存并通过": "修正どおり保存して承認",
   "这一轮做完后就能点": "この回答が終わると押せます",
   "Kumi · 查看团队说明": "Kumi · チームへの指示を見る",
+  "approval-short::询问": "確認",
+  "approval-short::重要时问": "重要時確認",
+  "approval-short::自动运行": "自動実行",
 };
 export default dict;

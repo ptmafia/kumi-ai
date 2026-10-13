@@ -45,7 +45,7 @@ const dict: Record<string, string> = {
   "entry::新建应用": "New app",
   "Kumi 先问几个选择题，再从你上传的表格或接入的平台里长出对象和指标，每一步都给你确认。": "Kumi asks a few multiple-choice questions, then builds object types and metrics from the spreadsheets you upload or the platforms you connect, checking each step with you.",
   "Kumi（推荐）": "Kumi (recommended)",
-  "把 Google、Meta、Slack 等平台的接口做成动作，Kumi、Agent 和应用都能调用。点「接入数据」，告诉 Kumi 你要接哪个平台，它会一步步问你：查文档、起草，并请你填凭据（工作空间共用的凭据由所有者填）、试调用。": "Turn the APIs of platforms like Google, Meta and Slack into actions that Kumi, agents and apps can call. Click “Connect data” and tell Kumi which platform you want to connect — it will walk you through it: reading the docs, drafting, asking you for credentials (the owner fills in workspace-shared credentials) and making test calls.",
+  "点「接入数据」，告诉 Kumi 你要接哪个平台，剩下的它在对话里带你做完。": "Choose \"Connect data\" and tell Kumi which platform to connect; it walks you through the rest in the conversation.",
   "帮我新建一个场景本体「{name}」，用来分析": "Help me create a new scenario ontology “{name}” to analyze ",
   "帮我新建一个场景本体，用来分析": "Help me create a new scenario ontology to analyze ",
   "帮我新建一个应用": "Help me create a new app",

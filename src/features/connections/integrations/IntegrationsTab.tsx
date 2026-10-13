@@ -99,7 +99,7 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
           icon={Cable}
           title={t("还没有系统集成")}
           description={
-            t("把 Google、Meta、Slack 等平台的接口做成动作，Kumi、Agent 和应用都能调用。点「接入数据」，告诉 Kumi 你要接哪个平台，它会一步步问你：查文档、起草，并请你填凭据（工作空间共用的凭据由所有者填）、试调用。") +
+            t("点「接入数据」，告诉 Kumi 你要接哪个平台，剩下的它在对话里带你做完。") +
             (editor ? "" : t("请联系所有者或编辑者新建。"))
           }
           action={add ?? undefined}

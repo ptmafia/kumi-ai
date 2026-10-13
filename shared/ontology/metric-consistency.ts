@@ -242,8 +242,10 @@ export function platformReportedSteps(spec: CardSpec, lookup: SourceLookup, isPl
 // ---------------------------------------------------------------- 回答
 
 /** 指标名后面紧跟的数字：到句末、下一个指标名或 60 个字为止；版本号（v1）、日期与计数（11 月、14 个）不算 */
-// 日期（2025-11-01、11/11）与名字里的数（「双 11 投放」「618 大促」的 11、618）不是指标值：不算（门槛 B08 的误报）
-const NUMBER = /(?<![\w.\-/])(?<!双\s?)(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.]|[-/]\d)/g;
+// 名字里的数（「双 11 投放」「618 大促」的 11、618）不是指标值：不算（门槛 B08 的误报）。
+// 日期（2025-11-01、11/11）在匹配前抹掉（DATE_SHAPE）；只抹日期的形状，「1.5-2.0」这样的小数区间照样核对（门槛复核 10-14：不放宽到所有带 - / 的数）。
+const NUMBER = /(?<![\w.])(?<!双\s?)(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.])/g;
+const DATE_SHAPE = /\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?<![\d.])\d{1,2}[-/]\d{1,2}(?![\d.])/g;
 const SENTENCE_END = /[。；;！？!?\n]/;
 
 /** 一次运行里某个指标的 compute_metric 结果算出来的数 */
@@ -303,6 +305,7 @@ export function textMetricConsistency(text: string, vocab: MetricVocab[], comput
     let window = lower.slice(t.end, limit);
     const stop = SENTENCE_END.exec(window);
     if (stop) window = window.slice(0, stop.index);
+    window = window.replace(DATE_SHAPE, (d) => " ".repeat(d.length));
     const family = familyOf(t.ms, vocab);
     const pool = computed.filter((c) => family.has(c.name)).flatMap((c) => c.numbers);
     for (const m of window.matchAll(NUMBER)) {

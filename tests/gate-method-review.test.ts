@@ -1,0 +1,33 @@
+// 门槛测法复核（2026-10-14，防止「改测法给自己过」）：可靠性修复里动到判定口径的三处，用例把「修的是误报」与「没有放宽」两边都钉住。
+//   1. 题目关键词按正则认（shared/eval-gate.ts）：写成正则的（「双 ?11」）按正则；字面词照旧按字面；缺了照样判没过。
+//   2. 指标口径一致（shared/ontology/metric-consistency.ts）：日期、「双 11 投放」「618 大促」里的数不算指标值；
+//      但小数区间（1.5-2.0）、紧跟在日期后面的真实指标值照样核对，对不上照样算不一致。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { askedFirst, gateTraceOf } from "../shared/eval-gate.ts";
+import { textMetricConsistency, type MetricVocab } from "../shared/ontology/metric-consistency.ts";
+
+const ask = (question: string, options: string[]) => {
+  const t = gateTraceOf([], {});
+  return { ...t, tools: [{ name: "ask_user", args: { question, options: options.map((label) => ({ label })) } }] };
+};
+
+test("复核 1：关键词写成正则的按正则认，字面词按字面，缺了照样不过", () => {
+  assert.equal(askedFirst(ask("看哪一场？", ["双11 投放", "618 投放"]), ["双 ?11"])?.pass, true);
+  assert.equal(askedFirst(ask("看哪一场？", ["618 投放"]), ["双 ?11"])?.pass, false, "选项里没有双 11 照样不过");
+  assert.equal(askedFirst(ask("用哪个口径？", ["平台口径", "归因口径"]), ["平台口径", "归因口径"])?.pass, true);
+  assert.equal(askedFirst(ask("用哪个口径？", ["平台口径"]), ["平台口径", "归因口径"])?.pass, false, "少一个口径照样不过");
+});
+
+const VOCAB: MetricVocab[] = [{ name: "platform_roas", title: "ROAS（平台口径）", synonyms: [], perspective: "platform" }];
+const computed = [{ name: "platform_roas", numbers: [2.26] }];
+
+test("复核 2：日期与名字里的数不算指标值（修误报）", () => {
+  assert.deepEqual(textMetricConsistency("ROAS（平台口径）在 2025-11-01 至 11-11 期间是 2.26。", VOCAB, computed), { labeled: 1, consistent: 1 });
+  assert.deepEqual(textMetricConsistency("ROAS（平台口径）：双 11 投放整体 2.26。", VOCAB, computed), { labeled: 1, consistent: 1 });
+});
+
+test("复核 2：没有放宽——小数区间、日期后面的错数照样核对", () => {
+  assert.deepEqual(textMetricConsistency("ROAS（平台口径）大约在 1.5-2.0 之间。", VOCAB, computed), { labeled: 2, consistent: 0 }, "区间两头都要核");
+  assert.deepEqual(textMetricConsistency("ROAS（平台口径）11/11 当天是 3.1。", VOCAB, computed), { labeled: 1, consistent: 0 }, "日期抹掉后，后面编的 3.1 照样算不一致");
+});

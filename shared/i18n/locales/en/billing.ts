@@ -49,7 +49,7 @@ const dict: Record<string, string> = {
   "用量": "Usage",
   "订阅": "Subscriptions",
   "当前套餐、积分、编辑者席位、付款方式与账单": "Your current plan, credits, editor seats, payment method, and invoices",
-  "本周期的积分用量，按来源、成员、Agent 或模型查看": "Credits used this period, by source, member, agent, or model",
+  "本周期的积分用量，按来源、成员、助手或模型查看": "Credits used this period, by source, member, assistant, or model",
   "search::套餐 升级 付款 发票 账单 积分 席位": "plan upgrade payment invoice billing credits seats",
   "search::用量 积分 消耗 tokens": "usage credits consumption tokens",
   // Notifications, run guard
@@ -232,7 +232,7 @@ const dict: Record<string, string> = {
   "usage::模型": "Model",
   "按近 7 天的速度，约 {date} 用完": "At the last 7 days' pace, credits run out around {date}",
   "本周期到 {date} 结束": "This period ends on {date}",
-  "你自己用了多少积分，按来源、Agent 或模型查看。": "Credits you've used yourself, by source, agent, or model.",
+  "你自己用了多少积分，按来源、助手或模型查看。": "Credits you've used yourself, by source, assistant, or model.",
   "分组方式": "Group by",
   "正在加载用量": "Loading usage",
   "本周期还没有用量": "No usage this period yet",

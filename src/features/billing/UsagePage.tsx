@@ -87,7 +87,7 @@ export function UsageView(p: UsageViewProps) {
     <>
       <SettingsHeader
         title={t("用量")}
-        description={p.self ? t("你自己用了多少积分，按来源、Agent 或模型查看。") : t("本周期的积分用量，按来源、成员、Agent 或模型查看")}
+        description={p.self ? t("你自己用了多少积分，按来源、助手或模型查看。") : t("本周期的积分用量，按来源、成员、助手或模型查看")}
         action={
           <Button variant="secondary" disabled={p.exporting || !r} onClick={p.onExport} data-usage-export>
             {p.exporting ? <Spinner label={t("正在导出…")} className="size-3.5" /> : <Download />}

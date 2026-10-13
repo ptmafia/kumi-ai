@@ -156,7 +156,8 @@ const header = (over: any = {}) =>
 
 test("AssetHeader（可编辑）：衬线名称、来自会话、版本选择、下载、新窗口、⋯；描述可以编辑", () => {
   const html = header();
-  assert.match(html, /<h1 class="[^"]*font-serif[^"]*">落地页诊断报告<\/h1>/);
+  // 名称截断时悬停看全文（门槛 M03）：h1 带 title
+  assert.match(html, /<h1 class="[^"]*font-serif[^"]*"[^>]*title="落地页诊断报告"[^>]*>落地页诊断报告<\/h1>/);
   assert.match(html, />来自会话 ↗<\/button>/);
   assert.match(html, /aria-label="查看版本"/);
   assert.match(html, /<button[^>]*aria-label="下载"/); // 只放图标，无障碍名称不变

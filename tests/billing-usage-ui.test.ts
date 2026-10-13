@@ -35,8 +35,8 @@ const segments = (html: string) => [...html.matchAll(/role="radio"[^>]*>([^<]+)<
 test("所有者、编辑者：四个分组（含「按成员」），看整个工作空间", () => {
   for (const role of ["owner", "editor"] as const) {
     const html = render(role);
-    assert.deepEqual(segments(html), ["按来源", "按成员", "按 Agent", "按模型"], role);
-    assert.match(html, /本周期的积分用量，按来源、成员、Agent 或模型查看/);
+    assert.deepEqual(segments(html), ["按来源", "按成员", "按助手", "按模型"], role);
+    assert.match(html, /本周期的积分用量，按来源、成员、助手或模型查看/); // 附录 A-19：「按 Agent」改「按助手」，说明同一叫法
     assert.match(html, /data-usage-meter[\s\S]*本周期积分/);
     assert.match(html, /data-usage-export[^>]*>[\s\S]*导出 CSV/);
   }
@@ -45,9 +45,9 @@ test("所有者、编辑者：四个分组（含「按成员」），看整个�
 test("成员、查看者：没有「按成员」，说明写「你自己」，进度条标明是工作空间的积分池", () => {
   for (const role of ["member", "viewer"] as const) {
     const html = render(role, report({ scope: "self" }));
-    assert.deepEqual(segments(html), ["按来源", "按 Agent", "按模型"], role);
+    assert.deepEqual(segments(html), ["按来源", "按助手", "按模型"], role);
     assert.doesNotMatch(html, /按成员/);
-    assert.match(html, /你自己用了多少积分/);
+    assert.match(html, /你自己用了多少积分，按来源、助手或模型查看/);
     assert.match(html, /工作空间本周期的积分/);
     assert.match(html, /导出 CSV/);
   }

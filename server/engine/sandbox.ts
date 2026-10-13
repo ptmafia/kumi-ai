@@ -83,7 +83,7 @@ export async function destroySessionSandbox(ctx: Context, sessionId: string): Pr
 /** 资产预览用的沙箱：与会话沙箱分开（key 不同），空闲回收由执行服务负责。 */
 export async function openPreviewSandbox(ctx: Context, key: string): Promise<SandboxEnv> {
   const s = platformSandbox();
-  if (!s) fail(400, "平台还没有开通执行服务，暂时不能运行项目预览");
+  if (!s) fail(400, "平台还没有开通执行服务，暂时不能运行项目预览，请联系平台管理员");
   const flat = key.replaceAll("/", "-");
   // 积分用完时 402（前端弹升级提示），打开后按分钟计
   await sandboxGate(ctx);

@@ -174,7 +174,7 @@ test("资产预览：非 zip 资产、找不到入口的项目、没配置执行
     assert.equal(s.status, "failed");
     assert.match(String(s.error), /index\.html|package\.json/);
     withoutPlatformSandbox();
-    await assert.rejects(startAssetPreview(ctx, py.id), /平台还没有开通执行服务/);
+    await assert.rejects(startAssetPreview(ctx, py.id), /平台还没有开通执行服务.*请联系平台管理员/);
   } finally {
     _resetPreviewsForTests();
   }

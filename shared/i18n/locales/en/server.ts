@@ -263,7 +263,7 @@ const dict: Record<string, string> = {
   "当前运行数量已达上限，请稍后重试": "The maximum number of concurrent runs has been reached. Try again later",
   "子 Agent「{name}」未能完成：{error}": "Sub-agent \"{name}\" didn't finish: {error}",
   "只能执行 scripts/ 下的文件": "Only files under scripts/ can be executed",
-  "平台还没有开通执行服务，暂时不能运行项目预览": "The platform hasn't enabled the execution service yet, so project previews aren't available",
+  "平台还没有开通执行服务，暂时不能运行项目预览，请联系平台管理员": "The platform hasn't enabled the execution service yet, so project previews aren't available. Please contact your platform admin",
   "当前运行没有沙箱，不能用 source_dir；请改用 files 参数直接给出文件内容": "This run has no sandbox, so source_dir can't be used; pass the file contents directly with the files parameter",
   "读取沙箱目录 {path} 失败：{error}": "Couldn't read sandbox folder {path}: {error}",
   "一个技能包最多包含 80 个文件": "A skill package can contain at most 80 files",

@@ -106,7 +106,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   const add = owner ? (
     <Button onClick={() => open(null)}>
       <Plus />
-      {t("添加模型")}
+      {t("添加模型连接")}
     </Button>
   ) : null;
 
@@ -130,7 +130,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         <EmptyState
           className="flex-none"
           icon={KIND_ICON.provider}
-          title={t("添加模型，开始真实运行")}
+          title={t("添加模型连接后就能处理真实任务")}
           description={owner ? t("还没有模型时，可以先用演示模式试一试。") : t("还没有模型时，可以先用演示模式试一试。请联系工作空间所有者添加模型。")}
           action={add ?? undefined}
         />

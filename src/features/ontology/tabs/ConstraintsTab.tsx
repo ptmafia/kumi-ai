@@ -76,7 +76,7 @@ export function ConstraintsTab({
         className="flex-none"
         icon={ShieldCheck}
         title={t("还没有验证规则和 AI 指令")}
-        description={t("验证规则在写入对象时检查，例如「结束日期不能早于开始日期」；AI 指令告诉 Agent 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")}
+        description={t("验证规则在写入对象时检查，例如「结束日期不能早于开始日期」；AI 指令告诉 Kumi 怎么理解数据，例如「日本市场的金额是 JPY，不换算」。")}
       />
     );
   return (

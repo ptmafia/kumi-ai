@@ -22,7 +22,7 @@ type TestResult = { ok: true; text: string; reply: string } | { ok: false; text:
  * 模型连接抽屉（spec §12.2）。「测试并保存」：先用表单里的配置测试（POST /providers/test），通过了才保存，失败时不留下坏连接
  * （走查 K-32）；结果留在抽屉里，同时 toast（裁定 M3-18）。
  * 新建后第一次保存成功，抽屉就地换成这个连接（onSaved 回传 id），不关也不重新挂载，测试结果不丢。
- * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Agent 用它」（ApplyModelDialog）。
+ * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Kumi 用它」（ApplyModelDialog）。
  *
  * 会发请求的入口（按 Enter、「保存」、「测试并保存」）都先过 canSubmitProvider，并用 ref 挡住重入
  * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，

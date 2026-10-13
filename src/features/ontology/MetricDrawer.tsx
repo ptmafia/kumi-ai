@@ -389,7 +389,7 @@ export function MetricDrawer({
                     {busy ? t("正在实时查询…") : t("试算")}
                   </Button>
                 </div>
-                {!opened.published && <p className="m-0 text-caption text-ink-3">{t("这个指标还没发布：按草稿试算，Agent 发布后才用得到它。")}</p>}
+                {!opened.published && <p className="m-0 text-caption text-ink-3">{t("这个指标还没发布：按草稿试算，发布后 Kumi 才用得到它。")}</p>}
                 {problem && (
                   <ProblemNote
                     tone="error"

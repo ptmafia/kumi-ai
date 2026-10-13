@@ -505,8 +505,8 @@ function MemberDrawer({ open, onClose, onAdded }: { open: boolean; onClose: () =
 
 /** 角色单选卡片：每个角色一行说明，不再截断在下拉框里（日文评审第 19 条） */
 export const INVITE_ROLES: { value: "editor" | "member" | "viewer"; title: string; description: string }[] = [
-  { value: "editor", title: t("编辑者"), description: t("构建 Agent、运行会话、管理技能与记忆，可以创建和分享资产。") },
-  { value: "member", title: t("role::成员"), description: t("使用团队的 Agent 和应用、保存与分享自己的产出，不能新建或修改 Agent、技能、连接等配置。") },
+  { value: "editor", title: t("编辑者"), description: t("新建本体与应用、接入数据、管理技能与记忆，可以创建和分享资产。") },
+  { value: "member", title: t("role::成员"), description: t("问 Kumi、使用团队的应用、保存与分享自己的产出，不能新建或修改本体、技能、连接等配置。") },
   { value: "viewer", title: t("查看者"), description: t("只能查看分享给对方的内容，不能运行或修改。") },
 ];
 export function RoleCards({ value, onChange }: { value: "editor" | "member" | "viewer"; onChange: (v: "editor" | "member" | "viewer") => void }) {

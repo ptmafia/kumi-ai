@@ -44,7 +44,7 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
   const copy = pending ? rollbackCopy({ from: pending.v, next: current + 1, dirty }) : null;
   const ints = blocked ? integrationIssues(blocked.problems, detail.data.published ?? detail.data.draft) : null;
   return (
-    <Drawer open onClose={onClose} eyebrow={detail.name} title={t("版本历史")} description={t("每次发布生成一个版本，Agent 用最新的版本回答。回滚会把旧版本发布成新的版本号，之前的版本都还在。")}>
+    <Drawer open onClose={onClose} eyebrow={detail.name} title={t("版本历史")} description={t("每次发布生成一个版本，Kumi 用最新的版本回答。回滚会把旧版本发布成新的版本号，之前的版本都还在。")}>
       {blocked && (
         <Alert ref={blockedRef} variant="destructive" className="mb-4" data-ontology-rollback-blocked>
           <AlertTriangle />

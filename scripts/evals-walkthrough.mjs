@@ -192,7 +192,7 @@ try {
   await step(page, "没有模型-不可用提示", async () => {
     await page.goto(base + "/#/evals");
     await page.getByText("评估暂不可用：还没有模型连接").waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "去添加模型" }).waitFor();
+    await page.getByRole("button", { name: "去添加模型连接" }).waitFor();
   });
 
   const prov = await api(page, "POST", "/resources", { kind: "provider", name: "评判模型", data: { protocol: "openai", baseUrl: judgeBase, model: "judge-1" }, secret: "sk-walk" });

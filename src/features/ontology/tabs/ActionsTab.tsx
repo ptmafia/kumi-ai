@@ -17,7 +17,7 @@ export function ActionsTab({ def, marks, typeTitle, core = null }: { def: Ontolo
   /** 动作作用的类型的属性（句子里用标题）：本单元或公共本体里按名字找 */
   const propsOf = (on: string | undefined) => (on ? (def.types.find((x) => x.name === on || x.name.endsWith(`.${on}`)) ?? core?.types.find((x) => x.name === on))?.properties ?? [] : []);
   if (!def.actions.length)
-    return <EmptyState className="flex-none" icon={Zap} title={t("还没有动作")} description={t("动作让 Agent 能改团队维护的对象，例如新建营销活动、把广告活动关联进来；改之前检查验证规则。")} />;
+    return <EmptyState className="flex-none" icon={Zap} title={t("还没有动作")} description={t("动作让 Kumi 能改团队维护的对象，例如新建营销活动、把广告活动关联进来；改之前检查验证规则。")} />;
   return (
     <ul aria-label={t("tab::动作")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
       {def.actions.map((a) => (

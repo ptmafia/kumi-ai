@@ -82,7 +82,7 @@ export function missingInfo(m: AppCreateReadiness["missing"][number]): { label: 
     case "publish_disabled":
       return { label: t("工作空间还没有开启应用发布。"), settings: "publish" };
     case "sandbox_missing":
-      return { label: t("平台还没有开通执行服务，Agent 要用它来开发和构建应用。请联系平台管理员。") };
+      return { label: t("暂时不能新建应用：平台还没有开通执行服务。请联系平台管理员。") };
   }
 }
 

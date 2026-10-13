@@ -349,7 +349,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       await guard.run(`cancel:${entryId}`, async () => {
         try {
           const r = await del(`/runs/${runId}/queue/${entryId}`);
-          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被 Agent 读到，来不及取消了"));
+          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被读到，来不及取消了"));
         } catch (e) {
           toast.error((e as Error).message);
         }

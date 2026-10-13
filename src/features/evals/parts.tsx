@@ -52,7 +52,7 @@ export function EvalUnavailable({ status }: { status: EvalStatus }) {
       </div>
       {status.isOwner && (
         <Button size="sm" onClick={() => go({ name: "settings", tab: "models" })}>
-          {t("去添加模型")}
+          {t("去添加模型连接")}
         </Button>
       )}
     </div>

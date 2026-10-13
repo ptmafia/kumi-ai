@@ -2,7 +2,7 @@
  * 走查 K-03、K-04、K-05（docs/product-review/2026-10-08-kumi-walkthrough.md）：从「加了模型」到「第一个真实回答」。
  * - 新建 Agent 默认用工作空间默认模型（没设就用第一个有密钥的模型连接，都没有才是演示）；
  * - 测试成功后「让 Agent 用它」：候选是我能编辑的 Agent，默认勾上还在用演示模型（或连接已被删）的；
- * - 「去选择模型」直接打开 Agent 编辑页的「模型与运行」，「去添加模型」直接打开添加表单。
+ * - 「去选择模型」打开「Kumi 助手」设置，「添加模型连接」直接打开添加表单。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -58,9 +58,9 @@ test("testSuccessText：成功提示不再是模型回复原文", () => {
   assert.equal(testSuccessText("## Summary Conversion rate dropped…"), "连接成功，模型可以正常回答");
 });
 
-test("demoNotice：「去选择模型」打开 Agent 编辑页的「基本」页签并聚焦模型；「去添加模型」直接打开添加表单", () => {
-  assert.equal(demoNotice({ role: "editor", hasProvider: true, agentId: "a1" }).link?.href, "#/agents/a1?tab=basic&focus=model");
-  assert.equal(demoNotice({ role: "owner", hasProvider: false, agentId: "a1" }).link?.href, "#/settings/models?add=1");
+test("demoNotice：「去选择模型」打开「Kumi 助手」设置；「添加模型连接」直接打开添加表单", () => {
+  assert.equal(demoNotice({ role: "editor", hasProvider: true }).link?.href, "#/settings/assistant");
+  assert.equal(demoNotice({ role: "owner", hasProvider: false }).link?.href, "#/settings/models?add=1");
 });
 
 test("路由：Agent 编辑页带页签与聚焦、模型连接页带「打开添加表单」，来回一致", () => {

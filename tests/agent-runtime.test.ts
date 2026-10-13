@@ -28,10 +28,10 @@ test("reasoningHint：所选连接不推理模型时提示不生效、并说去�
   assert.equal(reasoningHint("prov_gone", res), null);
 });
 
-test("rangeHelp：先说它管什么、调了会怎样，再写范围；时长按分钟填、范围写成易读的时长（字段名取自 FIELD_LABEL，不带单位）", () => {
-  assert.equal(rangeHelp("maxTurns"), "Agent 最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 1–200。");
+test("rangeHelp：先说它管什么、调了会怎样，再写范围；时长按分钟填、范围也只写分钟（一致性审查附录 A-31）（字段名取自 FIELD_LABEL，不带单位）", () => {
+  assert.equal(rangeHelp("maxTurns"), "一次运行最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 1–200。");
   assert.match(rangeHelp("maxTokens"), /长报告被截断时调大。范围 256–32000。$/);
-  assert.equal(rangeHelp("timeoutSeconds"), "一次运行最多干多久，按分钟填，范围 15 秒–6 小时。等你确认或回答的时间不算。");
+  assert.equal(rangeHelp("timeoutSeconds"), "一次运行最多干多久，按分钟填，范围 0.25–360 分钟。等你确认或回答的时间不算。");
   assert.match(rangeHelp("approvalTimeoutSeconds"), /按不同意处理、提问按没人回答处理/);
   assert.equal(REASONING_OPTIONS.length, 7);
 });

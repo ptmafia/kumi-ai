@@ -105,7 +105,7 @@ export function SandboxSection({ ready }: { ready: boolean }) {
       {ready ? (
         <>
           <p className="m-0 text-ui text-ink-2">{t("会话空闲一段时间后，环境里的临时文件会被清掉；要保留的请存到资产库。")}</p>
-          <p className="m-0 text-ui text-ink-2">{t("Agent 的代码执行默认不用逐次确认（在 Agent 的「代码执行前确认」里改），运行技能里的脚本每次都要确认。")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("代码执行要不要逐次确认跟着确认方式（Kumi 在「Kumi 助手 → 权限与执行」里设，Agent 在它的「代码执行前确认」里设），运行技能里的脚本每次都要确认。")}</p>
         </>
       ) : (
         <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("平台还没有开通执行服务，这些能力暂时用不了。请联系平台管理员。")}</p>
@@ -129,7 +129,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
   ];
   return (
     <>
-      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久，以及 Agent 在哪里运行代码。")} />
+      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久，以及 Kumi 在哪里运行代码。")} />
       <dl className="mx-4 md:mx-8 mt-0 mb-4 grid max-w-2xl grid-cols-[200px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">

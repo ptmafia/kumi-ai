@@ -186,7 +186,7 @@ export function providerPills(r: Resource): Pill[] {
   return [
     { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
-    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；可以在 Agent 的「高级 → 模型与运行」里设思考等级") }] : []),
+    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),
     { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000), title: t("一次能读进的内容上限（按 token 计，1 个 token 约 1 个汉字）。会话越长、附件越大，越需要它大") },
   ];
@@ -217,11 +217,11 @@ export async function testThenSave<T>(deps: { test: () => Promise<{ message: str
 /**
  * 抽屉底栏（用户决定 2026-10-09）：新建或有改动时主按钮是「测试并保存」——先测，通过了才保存，失败时说明原因、填的内容留着；
  * 故意先不连通（比如服务还没部署好）时用左下次要的「仍然保存」。没有改动时主按钮是「测试」（测已保存的配置）；
- * 测试通过后给下一步「让 Agent 用它」。只读时只有「关闭」。
+ * 测试通过后给下一步「让 Kumi 用它」。只读时只有「关闭」。
  */
 export function providerFooter(s: { readOnly: boolean; testSaves: boolean; done: boolean }): { primary: string | null; secondary: string; start: string | null } {
   if (s.readOnly) return { primary: null, secondary: t("关闭"), start: null };
-  if (s.done) return { primary: t("让 Agent 用它"), secondary: t("完成"), start: null };
+  if (s.done) return { primary: t("让 Kumi 用它"), secondary: t("完成"), start: null };
   if (s.testSaves) return { primary: t("测试并保存"), secondary: t("取消"), start: t("仍然保存") };
   return { primary: t("测试"), secondary: t("关闭"), start: null };
 }

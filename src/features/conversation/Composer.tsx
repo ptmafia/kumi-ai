@@ -733,7 +733,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
           disabled={disabled}
           data-reasoning={overridden ? "override" : "agent"}
           aria-label={overridden ? t("思考等级：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
-          title={overridden ? t("只对这一条消息生效，发送后恢复 Agent 的设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
+          title={overridden ? t("只对这一条消息生效，发送后恢复默认设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
           className={cn(BAR_BUTTON, overridden && "bg-accent-soft text-accent-ink hover:text-accent-ink")}
         >
           <Brain className="size-3.5" />
@@ -745,7 +745,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
         <DropdownMenuLabel>{t("思考等级 · 只对这一条消息生效")}</DropdownMenuLabel>
         <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{t("越高想得越久、回答越慢、费用越高。")}</p>
         <DropdownMenuRadioGroup value={value ?? "__agent"} onValueChange={(v) => onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
-          <DropdownMenuRadioItem value="__agent">{t("跟随 Agent 设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="__agent">{t("跟随默认设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
           <DropdownMenuSeparator />
           {REASONING_OPTIONS.map((o) => (
             <DropdownMenuRadioItem key={o.value} value={o.value}>
@@ -772,7 +772,7 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
     if (v !== "solo") return onChange?.(v);
     ask({
       title: t("切换到自动运行？"),
-      description: t("这个会话里，Agent 会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
+      description: t("这个会话里会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
       confirmLabel: t("切换到自动运行"),
       tone: "primary",
       onConfirm: async () => onChange?.("solo"),

@@ -37,7 +37,7 @@ const dict: Record<string, string> = {
   "工作空间": "Workspaces",
   "当前": "Current",
   "新建工作空间": "New workspace",
-  "每个工作空间独立保存 Agent、凭据、记忆与会话。": "Each workspace keeps its own agents, credentials, memory and conversations.",
+  "每个工作空间独立保存本体、连接、记忆与会话。": "Each workspace keeps its own ontologies, connections, memory and conversations.",
   "工作空间名称": "Workspace name",
   "取消": "Cancel",
   "创建": "Create",

@@ -284,7 +284,7 @@ function CoreTrashed({ trashed, owner, onRestored }: { trashed: NonNullable<Onto
       <AlertTitle>{t("公共本体在回收站里")}</AlertTitle>
       <AlertDescription>
         <p className="m-0">
-          {t("「{name}」{time}被移到回收站，场景和 Agent 暂时用不了它。恢复后一切照旧；30 天后会被彻底删除。", { name: trashed.name, time: formatListTime(trashed.deletedAt) })}
+          {t("「{name}」{time}被移到回收站，场景和 Kumi 暂时用不了它。恢复后一切照旧；30 天后会被彻底删除。", { name: trashed.name, time: formatListTime(trashed.deletedAt) })}
         </p>
         {owner ? (
           <Button size="sm" variant="secondary" className="mt-2" disabled={busy} onClick={() => void restore()}>

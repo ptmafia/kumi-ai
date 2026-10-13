@@ -64,6 +64,6 @@ test("添加 / 改模型连接的底栏：主按钮是「测试并保存」（�
   const { providerFooter } = await import("../src/features/settings/providers/providerForm.ts");
   assert.deepEqual(providerFooter({ readOnly: false, testSaves: true, done: false }), { primary: "测试并保存", secondary: "取消", start: "仍然保存" });
   assert.deepEqual(providerFooter({ readOnly: false, testSaves: false, done: false }), { primary: "测试", secondary: "关闭", start: null });
-  assert.deepEqual(providerFooter({ readOnly: false, testSaves: false, done: true }), { primary: "让 Agent 用它", secondary: "完成", start: null });
+  assert.deepEqual(providerFooter({ readOnly: false, testSaves: false, done: true }), { primary: "让 Kumi 用它", secondary: "完成", start: null });
   assert.deepEqual(providerFooter({ readOnly: true, testSaves: false, done: false }), { primary: null, secondary: "关闭", start: null });
 });

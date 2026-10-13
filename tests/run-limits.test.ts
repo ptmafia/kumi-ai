@@ -41,7 +41,7 @@ test("易读的时间：6 小时、2 小时 30 分、3 分钟、1 分 30 秒、4
   const n = newAgentDraft({ resources: [] });
   assert.match(groupSummary("limits", n), /^最多 200 轮 · 6 小时 · /);
   assert.doesNotMatch(groupSummary("limits", n), /21600/);
-  assert.match(rangeHelp("timeoutSeconds"), /按分钟填，范围 15 秒–6 小时/);
+  assert.match(rangeHelp("timeoutSeconds"), /按分钟填，范围 0.25–360 分钟/);
   assert.match(rangeHelp("timeoutSeconds"), /等你确认或回答的时间不算/);
   assert.doesNotMatch(rangeHelp("timeoutSeconds"), /包含等待工具确认/);
 });

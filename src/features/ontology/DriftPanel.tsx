@@ -91,7 +91,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
         ) : undefined
       }
     >
-      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Agent 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Kumi 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。")}</p>
       {view?.report && (
         <>
           {s.clear && (

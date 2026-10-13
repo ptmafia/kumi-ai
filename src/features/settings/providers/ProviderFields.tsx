@@ -146,10 +146,10 @@ export function ProviderFields({
           {(a) => numberInput("outputCost", a, "0.01")}
         </FormRow>
       </div>
-      <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("模型一次最多能读多少内容，按模型说明填。填大了可能报错，填小了 Agent 会更早忘掉前面的对话。4096–2000000。")} error={errors.contextWindow}>
+      <FormRow id="provider-context" label={t("上下文窗口（tokens）")} help={t("模型一次最多能读多少内容，按模型说明填。填大了可能报错，填小了会更早忘掉前面的对话。4096–2000000。")} error={errors.contextWindow}>
         {(a) => numberInput("contextWindow", a)}
       </FormRow>
-      <FormRow id="provider-cache" label={t("提示词缓存")} help={t("Agent 的指令、技能和记忆每一步都会重复发给模型，缓存能明显降低费用。长期缓存保留更久，部分服务商会另外收费；不确定就用推荐值。服务不支持时会被忽略。")}>
+      <FormRow id="provider-cache" label={t("提示词缓存")} help={t("指令、技能和记忆每一步都会重复发给模型，缓存能明显降低费用。长期缓存保留更久，部分服务商会另外收费；不确定就用推荐值。服务不支持时会被忽略。")}>
         {(a) => (
           <Pick
             {...a}
@@ -172,7 +172,7 @@ export function ProviderFields({
         <legend className="mb-1.5 p-0 text-ui font-medium text-ink">{t("模型能力")}</legend>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsReasoning} onCheckedChange={(v) => set("supportsReasoning", !!v)} />
-          {t("推理模型（勾选后可以在 Agent 里设置思考等级）")}
+          {t("推理模型（勾选后可以设置思考等级）")}
         </label>
         <label className="flex items-center gap-2 text-ui text-ink-2">
           <Checkbox {...guard} checked={d.supportsImages} onCheckedChange={(v) => set("supportsImages", !!v)} />

@@ -471,7 +471,7 @@ export function IntegrationCredentials({
         <section className={box} aria-label={t("我的账号")}>
           <h4 className="m-0 text-ui font-semibold text-ink">{t("我的账号")}</h4>
           {awsInfo}
-          {mineConnected && <p className="m-0 text-caption text-ink-3">{t("已连接。Agent 和应用以你的身份调用时会用这个账号。")}</p>}
+          {mineConnected && <p className="m-0 text-caption text-ink-3">{t("已连接。Kumi 和应用以你的身份调用时会用这个账号。")}</p>}
           <CredentialForm
             id={`int-user-${resource.id}`}
             name={resource.name}

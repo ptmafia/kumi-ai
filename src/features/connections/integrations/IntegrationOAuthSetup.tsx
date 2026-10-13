@@ -217,7 +217,7 @@ function AuthorizationCodeSteps({
 
       <Step n={3} title={scope === "user" ? t("连接自己的账号") : t("授权")} done={steps.connect} active={steps.current === "connect"}>
         <p className="m-0 text-caption text-ink-2">
-          {scope === "user" ? t("每个人用自己的账号授权一次，Agent 和应用以你的身份调用时用这个账号。") : t("工作空间所有者授权一次，所有人共用这个账号。")}
+          {scope === "user" ? t("每个人用自己的账号授权一次，Kumi 和应用以你的身份调用时用这个账号。") : t("工作空间所有者授权一次，所有人共用这个账号。")}
         </p>
         {connection?.needsReauth && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("授权已失效，请重新授权。")}</p>}
         {scope === "workspace" && !owner ? (

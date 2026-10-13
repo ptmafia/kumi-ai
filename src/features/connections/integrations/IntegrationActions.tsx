@@ -167,8 +167,8 @@ export function IntegrationTestPanel({ resource, canWrite }: { resource: Resourc
     <div className="flex flex-col gap-3">
       <p className="m-0 text-caption text-ink-3">
         {configOf(resource).credentialScope === "user"
-          ? t("用你连接的账号调用一次，不经过 Agent。")
-          : t("用工作空间共用的账号调用一次，不经过 Agent；写操作会改动这个账号里的真实数据。")}
+          ? t("用你连接的账号直接调用一次，不经过 Kumi。")
+          : t("用工作空间共用的账号直接调用一次，不经过 Kumi；写操作会改动这个账号里的真实数据。")}
       </p>
       <FormRow id="int-test-action" label={t("动作")}>
         {(a11y) => (

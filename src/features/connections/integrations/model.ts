@@ -300,8 +300,8 @@ export const refinePrompt = (r: Pick<Resource, "id" | "name">) => t("接着完�
 
 /** 凭据那一块写「这个账号拿来做什么」：按动作的读写范围（走查 8：只读集成也写「读写数据」） */
 export function credentialUseLine(actions: Pick<IntegrationAction, "effect">[]): string {
-  if (!actions.length) return t("所有成员的 Agent 和应用都用这个账号调用这个集成。");
-  return actions.some((a) => a.effect === "write") ? t("所有成员的 Agent 和应用都用这个账号读写数据。") : t("所有成员的 Agent 和应用都用这个账号读取数据（这个集成只读，不会改平台上的东西）。");
+  if (!actions.length) return t("所有成员的会话和应用都用这个账号调用这个集成。");
+  return actions.some((a) => a.effect === "write") ? t("所有成员的会话和应用都用这个账号读写数据。") : t("所有成员的会话和应用都用这个账号读取数据（这个集成只读，不会改平台上的东西）。");
 }
 
 /** 只读集成在凭据说明后补一句：只给读权限就够（有写动作、没有动作时不写） */

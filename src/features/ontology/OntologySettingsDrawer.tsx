@@ -134,7 +134,7 @@ export function SettingsForm({
         <FormRow id="ontology-setting-timezone" label={t("时区")} help={t("实时查询和指标按这个时区切日期；指标自己写了时区的按指标的。")}>
           {(a11y) => <Pick {...a11y} label={t("时区")} value={timezone} options={zones} onChange={onTimezone} disabled={!canEdit} data-ontology-setting="timezone" />}
         </FormRow>
-        <FormRow id="ontology-setting-currency" label={t("币种")} help={t("指标没写币种时，Agent 按这个币种理解金额。")}>
+        <FormRow id="ontology-setting-currency" label={t("币种")} help={t("指标没写币种时，Kumi 按这个币种理解金额。")}>
           {(a11y) => <Pick {...a11y} label={t("币种")} value={currency} options={currencies} onChange={onCurrency} disabled={!canEdit} data-ontology-setting="currency" />}
         </FormRow>
       </section>

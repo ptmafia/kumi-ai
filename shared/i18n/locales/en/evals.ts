@@ -12,7 +12,7 @@ const dict: Record<string, string> = {
   "评估暂不可用：还没有模型连接": "Evals aren't available yet: no model connection",
   "评估用一个模型来当评判，给 Agent 的回答打分。先添加一个模型连接。": "Evals use a model as the judge to score your agents' answers. Add a model connection first.",
   "评估用一个模型来当评判，给 Agent 的回答打分。请联系工作空间所有者添加模型连接。": "Evals use a model as the judge to score your agents' answers. Ask the workspace owner to add a model connection.",
-  "去添加模型": "Add a model",
+  "去添加模型连接": "Add a model connection",
   "评估指标": "Metrics",
   "{metric} 的通过线": "Pass threshold for {metric}",
   "自定义指标名称": "Custom metric name",

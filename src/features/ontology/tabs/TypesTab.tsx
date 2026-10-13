@@ -339,7 +339,7 @@ export function TypeDrawer({
               </Related>
             )}
             {rel.actions.length > 0 && (
-              <Related title={t("Agent 能做的动作")}>
+              <Related title={t("能做的动作")}>
                 {rel.actions.map((a) => (
                   <li key={`a:${a.name}`}>
                     <span data-user-content>{a.title}</span>

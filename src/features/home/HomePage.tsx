@@ -23,7 +23,7 @@ import type { ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
-import { routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
+import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
@@ -248,9 +248,11 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
   const scope = scopeLine(home?.scope);
-  const suggestions = (home?.suggestions ?? []).map(suggestionView);
+  // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
+  const onboarding = !!home && !home.hasPublishedOntology && canBuild;
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
   // 演示模式：只在工作空间还没有模型连接时提示（有连接时 Kumi 每次运行用工作空间默认模型）
-  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider, agentId: main?.id ?? "" }) : null;
+  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider }) : null;
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
@@ -316,7 +318,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                 : undefined
             }
           />
-          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答 · 可用多少系统集成 / 技能 / 工具；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
+          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答（不写可用几个技能、工具，附录 A-9）；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
           {scope && !mentioned && (
             <p data-home-scope className="m-0 line-clamp-2 px-1 text-caption text-ink-3" title={scope}>
               {scope}
@@ -326,7 +328,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">
             <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
-            {!home.hasPublishedOntology && canBuild && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
+            {onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>

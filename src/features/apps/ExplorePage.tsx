@@ -136,11 +136,11 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           <ul aria-label={t("制作中")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
             {builds.map((b) => (
               <li key={b.sessionId} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
-                {b.running ? <Loader2 className="size-4 shrink-0 animate-spin text-ink-3" aria-label={t("Agent 正在做")} /> : <Hammer className="size-4 shrink-0 text-ink-3" aria-hidden />}
+                {b.running ? <Loader2 className="size-4 shrink-0 animate-spin text-ink-3" aria-label={t("Kumi 正在做")} /> : <Hammer className="size-4 shrink-0 text-ink-3" aria-hidden />}
                 <button type="button" className="min-w-0 flex-1 text-left outline-none focus-visible:shadow-focus" onClick={() => go({ name: "chat", sessionId: b.sessionId })}>
                   <span className="block truncate text-ui font-medium text-ink">{b.title || t("未命名")}</span>
                   <span className="block truncate text-caption text-ink-3">
-                    {BUILD_MODE_LABEL[b.mode]} · {b.running ? t("Agent 正在做") : t("还没有发布")} ·{" "}
+                    {BUILD_MODE_LABEL[b.mode]} · {b.running ? t("Kumi 正在做") : t("还没有发布")} ·{" "}
                     <span title={formatFullTime(b.updatedAt)}>{formatListTime(b.updatedAt)}</span>
                   </span>
                 </button>

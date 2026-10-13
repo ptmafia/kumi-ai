@@ -50,7 +50,7 @@ export function ReferenceScopeButton({
         size="sm"
         aria-expanded={open}
         aria-label={t("本会话引用（{n}）", { n: items.length })}
-        title={t("本会话引用的资产：Agent 之后的轮次也能读取")}
+        title={t("本会话引用的资产：之后的轮次也能读取")}
         onClick={() => setOpen((o) => !o)}
         className="whitespace-nowrap"
       >
@@ -61,7 +61,7 @@ export function ReferenceScopeButton({
         <div role="dialog" aria-label={t("本会话引用")} className="absolute top-full right-0 z-40 mt-1 w-80 max-w-[90vw] rounded-lg border border-border-strong bg-surface p-2 shadow-pop">
           <p className="m-0 px-1.5 pt-0.5 text-ui font-medium text-ink">{t("本会话引用")}</p>
           <p className="m-0 px-1.5 pb-1.5 text-caption text-ink-3">
-            {onRemove ? t("Agent 之后的轮次也能读取这些内容。移除后之后的轮次不再能读取，已经写进会话的内容不变。") : t("Agent 之后的轮次也能读取这些内容。")}
+            {onRemove ? t("之后的轮次也能读取这些内容。移除后之后的轮次不再能读取，已经写进会话的内容不变。") : t("之后的轮次也能读取这些内容。")}
           </p>
           <ul className="m-0 flex max-h-72 list-none flex-col overflow-y-auto p-0">
             {items.map((r) => (

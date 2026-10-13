@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { greeting } from "../src/features/home/greeting.ts";
-import { routeTarget, scopeLine, suggestionView } from "../src/features/home/homeModel.ts";
+import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView } from "../src/features/home/homeModel.ts";
 import { buildPrefill } from "../src/features/home/kumiBuild.ts";
 import { composeSuggestions } from "../shared/home-suggestions.ts";
 
@@ -27,9 +27,9 @@ test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它�
   assert.deepEqual(routeTarget("draft_or_gone", o), { kind: "kumi" }, "草稿、看不到、删了的不预选，也不当会话的 Agent");
 });
 
-test("scopeLine：按本体「…」回答 · 可用 N 个系统集成、N 个技能、N 个工具；多于 2 个本体写总数；什么都没有时 null", () => {
-  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "按本体「DTC 投放」「达人营销」回答 · 可用 2 个系统集成、6 个技能");
-  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 6, tools: 2 }), "可用 6 个技能、2 个工具");
+test("scopeLine：只写按本体「…」回答，不写可用几个技能、工具（一致性审查附录 A-9）；多于 2 个本体写总数；没有本体时 null", () => {
+  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "按本体「DTC 投放」「达人营销」回答");
+  assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 6, tools: 2 }), null);
   assert.equal(scopeLine({ ontologies: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }], integrations: 0, skills: 0, tools: 0 }), "按本体「A」「B」等 3 个回答");
   assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 0, tools: 0 }), null);
   assert.equal(scopeLine(null), null);
@@ -71,13 +71,13 @@ test("suggestionView：每条写来源；会话打开原会话，上传文件同
   assert.deepEqual([buildPrefill("ontology"), buildPrefill("integration")], ["帮我新建一个本体", "帮我接入数据："]);
 });
 
-test("demoNotice：没有模型连接时只有所有者有「去添加模型」；已有连接时能编辑的人去 Agent 里选模型，查看者不给链接", async () => {
+test("demoNotice：没有模型连接时只有所有者有「添加模型连接」；已有连接时能编辑的人去「Kumi 助手」选模型，查看者不给链接", async () => {
   const { demoNotice } = await import("../src/features/home/demoNotice.ts");
-  assert.deepEqual(demoNotice({ role: "owner", hasProvider: false, agentId: "a1" }), { text: "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型后就能处理真实任务。", link: { label: "添加模型", href: "#/settings/models?add=1" }, primary: true });
-  for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false, agentId: "a1" }).link, undefined);
-  assert.match(demoNotice({ role: "editor", hasProvider: false, agentId: "a1" }).text, /联系工作空间所有者/);
-  for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a 1" }).link, { label: "去选择模型", href: "#/agents/a%201?tab=basic&focus=model" });
-  for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true, agentId: "a1" }), { text: "演示模式 · 这个 Agent 还没选模型。" }, `${role} 不能改 Agent 配置，不给「去选择模型」`);
+  assert.deepEqual(demoNotice({ role: "owner", hasProvider: false }), { text: "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型连接后就能处理真实任务。", link: { label: "添加模型连接", href: "#/settings/models?add=1" }, primary: true });
+  for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false }).link, undefined);
+  assert.match(demoNotice({ role: "editor", hasProvider: false }).text, /联系工作空间所有者/);
+  for (const role of ["owner", "editor"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true }).link, { label: "去选择模型", href: "#/settings/assistant" });
+  for (const role of ["member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true }), { text: "演示模式 · Kumi 还没选模型。" }, `${role} 没有「Kumi 助手」分区，不给「去选择模型」`);
 });
 
 test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减去设置里关掉的、内置技能除外），不列「去开启」；不是 Kumi 时原样", async () => {
@@ -94,4 +94,10 @@ test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减�
   assert.ok(!cmds.some((c: any) => c.lock), "Kumi 不列没开启的内置技能");
   const other = { id: "a", kind: "agent", name: "A", data: { skillIds: [] } } as any;
   assert.equal(kumiView(other, resources, settings), other);
+});
+
+test("homeSuggestionsFor：显示「先让 Kumi 认识你的业务」卡时，「试试」不再放新建本体、接入数据两条起步建议（一致性审查附录 A-5）", () => {
+  const list = (["ontology", "upload", "connect", "about"] as const).map((starter) => ({ kind: "starter" as const, starter }));
+  assert.deepEqual(homeSuggestionsFor(list, { onboarding: true }).map((s: any) => s.starter), ["upload", "about"]);
+  assert.equal(homeSuggestionsFor(list, { onboarding: false }).length, 4);
 });

@@ -323,7 +323,7 @@ function NewWorkspaceDialog({ open, onClose, refresh, platformAdmin }: { open: b
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>{t("新建工作空间")}</DialogTitle>
-          <DialogDescription>{t("每个工作空间独立保存 Agent、凭据、记忆与会话。")}</DialogDescription>
+          <DialogDescription>{t("每个工作空间独立保存本体、连接、记忆与会话。")}</DialogDescription>
         </DialogHeader>
         <form
           className="contents"

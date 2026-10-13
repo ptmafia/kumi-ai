@@ -237,7 +237,7 @@ export function NeedsConnectionCard({
       : t("需要连接「{name}」", { name: integration.name });
   const description = connected
     ? onRetry
-      ? t("可以让 Agent 重试刚才没能完成的那一步。")
+      ? t("可以重试刚才没能完成的那一步。")
       : t("已连接，重新发送消息就能继续。")
     : kind === "reauth"
       ? t("这一步没能执行：需要重新连接你的账号。")

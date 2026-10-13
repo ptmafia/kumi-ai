@@ -111,10 +111,10 @@ export function ImportDialog({
           <DialogTitle>{t("导入定义")}</DialogTitle>
           <DialogDescription>
             {detail
-              ? t("导入到「{name}」的草稿。只改草稿，发布前不影响 Agent。", {
+              ? t("导入到「{name}」的草稿。只改草稿，发布前不影响 Kumi 的回答。", {
                   name: detail.name,
                 })
-              : t("导入后成为草稿，发布前不影响 Agent。")}
+              : t("导入后成为草稿，发布前不影响 Kumi 的回答。")}
           </DialogDescription>
         </DialogHeader>
         <DialogBody>

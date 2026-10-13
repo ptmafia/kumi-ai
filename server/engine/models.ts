@@ -145,7 +145,7 @@ const fingerprint = (r: Resource) => JSON.stringify([r.name, r.updatedAt, r.data
 /** 工作空间 Models 的计量：写 usage_events（server/billing/meter.ts，与 meteredStream 同一函数） */
 const meterSink: MeterSink = async (m) => {
   const { meterModelUsage } = await import("../billing/meter.ts");
-  return meterModelUsage({ ...m.meter, providerId: m.providerId, model: m.model, managed: m.managed, usage: m.usage, at: m.at });
+  return meterModelUsage({ ...m.meter, providerId: m.providerId, model: m.model, managed: m.managed, usage: m.usage, at: m.at, ...(m.meterKey ? { meterKey: m.meterKey } : {}) });
 };
 
 /** 工作空间 Models 的积分闸（Kumi 模型）：canStart（套餐档位、暂停、逾期、余额）不许时返回按语言翻译好的文案 */

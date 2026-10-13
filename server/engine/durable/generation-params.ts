@@ -76,6 +76,8 @@ export type MeterSink = (m: {
   managed: boolean;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   at: number;
+  /** 幂等键：<runId>:<会话轨道>:<请求时上下文的消息数>（同一轮重放得到同一个键，server/billing/meter.ts 只记一次） */
+  meterKey?: string;
 }) => Promise<MeterResult>;
 /** 积分闸：返回拒绝文案（不许发）或 undefined（放行）；抛错按拒绝处理（文案取错误信息） */
 export type CreditGate = (q: { model: string; providerId: string; locale?: Locale }) => Promise<string | undefined>;
@@ -208,7 +210,7 @@ export function withGenerationParams<M, C, O extends StreamOptionsLike, R>(
     if (first?.deny) return deniedStream(m, first.deny) as R;
     const call = (params: GenerationParams | undefined) => {
       const s = fn(model, context, mergeGenerationParams(options, params));
-      if (registry && sid && params?.meter) meterStream(registry, sid, s as unknown as AssistantMessageEventStream, m, managed);
+      if (registry && sid && params?.meter) meterStream(registry, sid, s as unknown as AssistantMessageEventStream, m, managed, contextSize(context));
       return s;
     };
     // 不是 Kumi 模型（或没有闸）：同步直通，行为与没包时一样（同步抛错照样抛给调用方）
@@ -253,7 +255,13 @@ export function withProviderLayer<F extends (model: any, context: any, options?:
 }
 
 /** 拿到最终消息后记一行用量（与 meteredStream 同口径：全 0 不记；模型名取 model.id） */
-function meterStream(registry: GenerationParamsRegistry, sid: string, stream: AssistantMessageEventStream, model: ModelLike, managed: boolean) {
+/** 请求时上下文里的消息数：同一会话轨道同一次运行里每个请求都不同；崩溃恢复后重放同一轮时相同（计费幂等键的序号） */
+function contextSize(context: unknown): number | undefined {
+  const n = (context as { messages?: unknown[] } | null)?.messages?.length;
+  return typeof n === "number" ? n : undefined;
+}
+
+function meterStream(registry: GenerationParamsRegistry, sid: string, stream: AssistantMessageEventStream, model: ModelLike, managed: boolean, seq?: number) {
   const sink = registry.hooks.meter;
   if (!sink || typeof stream?.result !== "function") return;
   const result = stream.result();
@@ -263,7 +271,10 @@ function meterStream(registry: GenerationParamsRegistry, sid: string, stream: As
     if (!u || !(u.input || u.output || u.cacheRead || u.cacheWrite)) return undefined;
     const meter = registry.get(sid)?.meter;
     if (!meter) return undefined;
+    // 出错结束的响应（带了部分用量）不进幂等：之后的重试是另一次真实请求，各自计
+    const meterKey = meter.runId && seq !== undefined && msg?.stopReason !== "error" ? `${meter.runId}:${sid}:${seq}` : undefined;
     return sink({
+      ...(meterKey ? { meterKey } : {}),
       meter,
       providerId: model.provider ?? null,
       model: model.id || null,

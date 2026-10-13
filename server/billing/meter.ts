@@ -36,6 +36,8 @@ export type MeterInput = {
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   /** 用量发生的时间（默认现在）：按这个时间找生效价 */
   at?: number;
+  /** 幂等键（门槛表 L03，迁移 1758000059050）：同一个键只记一行、只扣一次；运行外的调用不给 */
+  meterKey?: string | null;
 };
 
 // ---------------- 价目表 ----------------
@@ -145,7 +147,30 @@ export function setDeductor(fn: Deductor | null): void {
 // ---------------- 记账 ----------------
 
 /** 记一次模型用量；credits 是毫积分，out = 透支用光（B3 的扣减给出），costMicros 是这一行的成本（微美元） */
-export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string; credits: number; out: boolean; costMicros: number }> {
+export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string; credits: number; out: boolean; costMicros: number; duplicate?: true }> {
+  const key = m.meterKey ? m.meterKey.slice(0, 200) : null;
+  // 同一次响应已经记过（崩溃恢复重放、多实例同时写）：不再记、不再扣
+  const dup = async () => {
+    const prev = key ? await repo(UsageEvents).findOne({ where: { meterKey: key }, select: { id: true } }) : null;
+    return prev ? { eventId: prev.id, credits: 0, out: false, costMicros: 0, duplicate: true as const } : null;
+  };
+  if (key) {
+    const prev = await dup();
+    if (prev) return prev;
+  }
+  try {
+    return await meterOnce(m, key);
+  } catch (e) {
+    // 两边同时写：后到的撞唯一键（事务整体回滚，扣减也一起撤回）
+    if (key && isUniqueViolation(e)) {
+      const prev = await dup();
+      if (prev) return prev;
+    }
+    throw e;
+  }
+}
+
+async function meterOnce(m: MeterInput, key: string | null): Promise<{ eventId: string; credits: number; out: boolean; costMicros: number }> {
   await ensurePrices();
   const at = m.at ?? billingNow();
   const usage = { input: tokens(m.usage.input), output: tokens(m.usage.output), cacheRead: tokens(m.usage.cacheRead), cacheWrite: tokens(m.usage.cacheWrite) };
@@ -174,6 +199,7 @@ export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string;
       minutes: 0,
       costMicros: cost,
       credits,
+      meterKey: key,
     });
     if (deductor && credits > 0) out = (await deductor(m.workspaceId, credits, { usageEventId: eventId, now: at })).out;
   });

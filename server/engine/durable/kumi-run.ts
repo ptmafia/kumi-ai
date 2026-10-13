@@ -597,6 +597,8 @@ export type DurableRunResult = {
   answer?: string;
   /** 收尾时调用（wiring 读完运行登记之后）：注销运行登记、当前运行、生成参数 */
   cleanup: () => void;
+  /** 本运行在途的计量写完（provider 层异步记 usage_events、累计积分）：wiring 读 rec.credits 之前等它，否则最后一次响应的积分可能没算进 runs.credits */
+  meterSettled?: () => Promise<void>;
 };
 
 type UsageSum = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
@@ -865,6 +867,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
     cost: Math.max(0, after.cost - before.cost),
     cleanup,
+    meterSettled: () => wm.params.settled(providerSid),
   });
   // 停止 / 超时发生在提交之前：不提交（与旧路径「拿到 lane 之前就有取消原因」一致）
   if (harnessCancelReasons.has(runId)) return result("aborted", "", before);

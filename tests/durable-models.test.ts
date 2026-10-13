@@ -101,10 +101,14 @@ const FLASH = MANAGED_MODELS.find((m) => m.id === "deepseek-flash")!;
 
 const wm = await workspaceModels(workspaceId);
 const userMsg = (text: string) => ({ systemPrompt: "你是助手", messages: [{ role: "user" as const, content: text, timestamp: Date.now() }] });
+// 每次调用的上下文多一条消息：真实运行里同一轮的下一次请求总是带着上一次的回答；上下文完全相同的两次请求按计费幂等键（门槛 L03）只记一次
+let calls = 0;
 async function call(providerId: string, modelId: string, sessionId: string | undefined, extra: Record<string, unknown> = {}, ctxExtra: Record<string, unknown> = {}) {
   const model = wm.models.getModel(providerId, modelId);
   assert.ok(model, `${providerId}/${modelId} 已注册`);
-  return wm.models.streamSimple(model!, { ...userMsg("你好"), ...ctxExtra } as never, { sessionId, maxRetries: 0, ...extra } as never).result();
+  const base = userMsg("你好");
+  const ctx = { ...base, messages: Array.from({ length: ++calls }, () => base.messages[0]) };
+  return wm.models.streamSimple(model!, { ...ctx, ...ctxExtra } as never, { sessionId, maxRetries: 0, ...extra } as never).result();
 }
 const maxTokensOf = (b: any) => b.max_tokens ?? b.max_completion_tokens;
 async function setBalance(included: number, overdraftLimit = 0) {

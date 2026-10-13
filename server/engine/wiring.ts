@@ -1143,6 +1143,8 @@ async function driveKumiRun(
       // 计量（计费 B2）：usage 事件的写库排在本运行的事件链上，等它们落库后运行登记上的积分 / 估算成本才完整。
       // 排在删 lane 之前：这期间到达的取消仍能找到 lane（对已落定的 lane 是空操作），不扩大「lane 已删、终态未落库」的窗口
       await eventsFlushed(runId).catch(() => undefined);
+      // durable：provider 层的计量是异步写的（计费幂等键要先查一次库），等本运行在途的写完再读积分
+      await durableRun?.meterSettled?.().catch(() => undefined);
       const meterRec = runOf(runId);
       cacheReadTokens = meterRec?.cacheReadTokens ?? 0;
       cacheWriteTokens = meterRec?.cacheWriteTokens ?? 0;

@@ -283,6 +283,8 @@ export type UsageEventRow = {
   id: string; workspaceId: string; at: number; userId: string; source: string; sourceRef: string | null; runId: string | null; agentId: string | null; kind: string;
   providerId: string | null; model: string | null; managed: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
   minutes: number; costMicros: number; credits: number;
+  /** 计费幂等键（迁移 1758000059050）：运行里的模型响应「<runId>:<会话轨道>:<上下文消息数>」，运行外为空 */
+  meterKey?: string | null;
 };
 export type ModelPriceRow = { id: string; model: string; tier: string; input: number; cacheRead: number; cacheWrite: number; output: number; effectiveFrom: number; createdAt: number };
 export type BillingInvoiceRow = {
@@ -1911,8 +1913,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       minutes: int({ nullable: false, default: 0 }),
       costMicros: i64({ default: 0 }),
       credits: i64({ default: 0 }),
+      meterKey: vc(200, true),
     },
     indices: [
+      { name: "uq_usage_events_meter_key", columns: ["meterKey"], unique: true },
       { name: "idx_usage_events_at", columns: ["workspaceId", "at"] },
       { name: "idx_usage_events_user", columns: ["workspaceId", "userId", "at"] },
       { name: "idx_usage_events_source", columns: ["workspaceId", "source", "at"] },

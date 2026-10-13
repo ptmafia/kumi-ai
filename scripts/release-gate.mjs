@@ -46,6 +46,7 @@ function args() {
     maxInput: Number(get("--max-input") ?? 9_000_000),
     concurrency: Number(get("--concurrency") ?? 4),
     record: has("--record"),
+    merge: get("--merge"),
     pgUrl: get("--pg") ?? process.env.GATE_PG_URL ?? "postgres://postgres:postgres@127.0.0.1:5433/kumi_gate1",
     dataSource: process.env.GATE_DATA_SOURCE ?? "/Users/nathan/Downloads/pi-agent-studio-local/data",
   };
@@ -184,25 +185,27 @@ async function main() {
     }
   }
 
-  // ---- 3. 走查行
+  // ---- 3. 走查行（走查脚本只在失败时打印断言；check 是这一行依赖的断言名，写进报告。按「脚本 + 环境变量」各跑一次）
   if (!A.skipWalk) {
     const walks = sourcesOf("walk");
-    const scripts = [...new Set(walks.map((w) => w.s.script))];
-    log(`走查行：${new Set(walks.map((w) => w.row.id)).size} 行、${scripts.length} 个走查脚本`);
+    const keyOf = (s) => s.script + (s.env ? " " + Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join(" ") : "");
+    const runs = [...new Map(walks.map((w) => [keyOf(w.s), w.s])).values()];
+    log(`走查行：${new Set(walks.map((w) => w.row.id)).size} 行、${runs.length} 次走查`);
     mkdirSync(join(OUT, "walks"), { recursive: true });
     const outOf = new Map();
-    for (const sc of scripts) {
-      const r = await run(process.execPath, ["--import", "tsx", sc], { cwd: SRC, env: { ...process.env, KUMI_SKIP_DOTENV: "1", KUMI_SERVER_JS: join(SRC, "dist/server.js") }, timeoutMs: 30 * 60_000 });
-      writeFileSync(join(OUT, "walks", sc.replace(/\//g, "_") + ".log"), r.out);
-      outOf.set(sc, r);
-      log(`  ${sc}：${r.code === 0 ? "通过" : `失败（退出码 ${r.code}${r.signal ? " " + r.signal : ""}）`}（${Math.round(r.ms / 1000)}s）`);
+    for (const s of runs) {
+      const k = keyOf(s);
+      const file = join(OUT, "walks", k.replace(/[\/ =]/g, "_") + ".log");
+      const r = await run(process.execPath, ["--import", "tsx", s.script], { cwd: SRC, env: { ...process.env, KUMI_SKIP_DOTENV: "1", KUMI_SERVER_JS: join(SRC, "dist/server.js"), ...(s.env ?? {}) }, timeoutMs: 40 * 60_000 });
+      writeFileSync(file, r.out);
+      outOf.set(k, { ...r, file });
+      log(`  ${k}：${r.code === 0 ? "通过" : `失败（退出码 ${r.code}${r.signal ? " " + r.signal : ""}）`}（${Math.round(r.ms / 1000)}s）`);
     }
     for (const { row, s } of walks) {
-      const r = outOf.get(s.script);
-      const labelOk = !s.check || r.out.includes(s.check);
-      const pass = r.code === 0 && labelOk;
-      const tail = r.out.trim().split("\n").filter(Boolean).slice(-3).join(" / ").slice(0, 300);
-      part(row.id, { kind: "walk", pass, actual: pass ? `${s.script} 通过${s.check ? `（含「${s.check}」）` : ""}` : r.code !== 0 ? `${s.script} 失败：${tail}` : `${s.script} 输出里没有断言「${s.check}」`, evidence: `${OUT}/walks/${s.script.replace(/\//g, "_")}.log`, repro: `npm run build && node --import tsx ${s.script}` });
+      const r = outOf.get(keyOf(s));
+      const pass = r.code === 0;
+      const tail = r.out.trim().split("\n").filter(Boolean).slice(-4).join(" / ").slice(0, 400);
+      part(row.id, { kind: "walk", pass, actual: pass ? `${keyOf(s)} 通过${s.check ? `（含断言「${s.check}」）` : ""}` : `${keyOf(s)} 失败：${tail}`, evidence: r.file, repro: `npm run build && ${s.env ? Object.entries(s.env).map(([k, v]) => `${k}=${v} `).join("") : ""}node --import tsx ${s.script}` });
     }
   }
 
@@ -234,7 +237,7 @@ async function main() {
   }
 
   // ---- 6. 判定与报告
-  const rows = GATE_ROWS.map((r) => {
+  let rows = GATE_ROWS.map((r) => {
     const base = { id: r.id, category: r.category, behavior: r.behavior, scenario: r.scenario, threshold: r.threshold, methodText: r.methodText, level: r.level, status: r.status, source: r.source };
     if (!selected.includes(r)) return { ...base, verdict: "notrun", actual: "这次没选" };
     if (r.status === "pending") return { ...base, verdict: "skip", actual: `待功能：${r.feature ?? ""}` };
@@ -248,6 +251,21 @@ async function main() {
     if (failed.length) return { ...base, verdict: "red", actual: failed.map((p) => p.actual).join("；"), reason: failed.map((p) => p.reason).filter(Boolean).join("；") || undefined, repro: failed.map((p) => p.repro).filter(Boolean).join("；"), evidence: failed.map((p) => p.evidence).filter(Boolean).join("；"), suspect: r.suspect };
     return { ...base, verdict: "green", actual: ran.map((p) => p.actual).join("；") };
   });
+  // --merge：这次没跑（没选 / --skip-*）的行沿用上一份报告的结果（例如先跑完自动行，再单独跑真实行）
+  if (A.merge) {
+    const prev = JSON.parse(readFileSync(A.merge, "utf8"));
+    for (let i = 0; i < rows.length; i++) {
+      const p = prev.rows.find((x) => x.id === rows[i].id);
+      if (rows[i].verdict === "notrun" && p && p.verdict !== "notrun") rows[i] = { ...p, merged: prev.env?.commit };
+      else if (p && p.verdict !== "notrun" && rows[i].verdict !== "skip" && results.has(rows[i].id)) {
+        // 同一行两次各跑了一部分（例如自动 + 真实）：合起来判
+        const other = p.verdict === "red" ? p : null;
+        if (other && rows[i].verdict === "green" && !rows[i].source.every((x) => (results.get(rows[i].id) ?? []).some((q) => q.kind === x.kind))) rows[i] = { ...rows[i], verdict: "red", noMethod: p.noMethod, actual: `${rows[i].actual}；${p.actual}`, reason: p.reason, repro: p.repro, evidence: p.evidence, suspect: p.suspect };
+      }
+    }
+    for (const a of prev.real ?? []) if (!(realEnv?.attempts ?? []).length) (realEnv ??= { attempts: [] }).attempts.push(a);
+    if (!realEnv?.tokens && prev.env?.tokens) Object.assign((realEnv ??= {}), { tokens: prev.env.tokens, model: prev.env.model, modelConnection: prev.env.modelConnection, notes: prev.env.notes });
+  }
   const finishedAt = new Date();
   const hhmm = (d) => d.toLocaleString("zh-CN", { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   const env = {

@@ -13,7 +13,9 @@ test("每个页签都有一句说明，中英日都有，不出现实现细节",
     assert.doesNotMatch(zh, /HTTP|JSON|SKILL\.md|OAuth|协议/, `${tab} 的说明里有实现细节：${zh}`);
     for (const lang of ["en", "ja"] as const) assert.notEqual(translate(lang, zh), zh, `${tab} 缺 ${lang}`);
   }
-  assert.match(TAB_DESCRIPTION.integrations, /Google|Slack/);
+  // 干活的写 Kumi（一致性审查附录 A-8），举营销人熟悉的系统
+  assert.match(TAB_DESCRIPTION.integrations, /广告平台、店铺/);
+  assert.match(TAB_DESCRIPTION.integrations, /让 Kumi 读写/);
 });
 
 test("ConnectionsPage 在页签下面显示当前页签的说明", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, Brain, Cable, ChevronRight, Server, Wrench, type LucideIcon } from "lucide-react";
+import { BookOpen, Cable, ChevronRight, Server, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, patch, put } from "@/api";
 import { isOwner } from "@/app/permissions";
@@ -13,6 +13,9 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { go } from "@/app/useRoute";
 import type { EvalTab } from "@/app/routes";
 import { QualityTab } from "@/features/evals/EvalsPage";
+import { MemoryPanel } from "@/features/connections/memory/MemoryPanel";
+import { kumiSkillToggle } from "@/features/connections/skills/skillTools";
+import { skillDisplayName } from "@/features/connections/skills/builtin";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { Bootstrap } from "../../../../shared/types";
@@ -26,7 +29,8 @@ import { PermissionsSection } from "./PermissionsSection";
  * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、权限与执行（2026-10-13 更正）。
  * 所有者、编辑者能看能改（成员、查看者没有这个分区，团队说明在会话页头 Kumi 的小卡片里只读）；「权限与执行」只有所有者能改。
  * 保存一次 version + 1，下一次运行就生效。
- * 「记忆」一行是工作空间个人记忆的总开关（PATCH /settings/personal-memory，只有所有者能改），和其他设置一起保存。
+ * 个人记忆的总开关不在这里（一致性审查附录 A-7：记忆收拢到「个性化」）；团队说明下面是团队记忆（立即生效）。
+ * 页签：设置 / 质量（评估，附录 A-6）。Kumi 只在这里配置，资产库与 #/agents/<Kumi> 都转到这里（附录 A-1）。
  */
 export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; refresh: () => Promise<void>; /** 「质量」页签（评估，附录 A-6）；不给 = 「设置」页签 */ quality?: { tab: EvalTab; agentId?: string } }) {
   const [view, setView] = useState<AssistantSettingsView | null>(null);
@@ -109,6 +113,7 @@ export function AssistantPage({ data, refresh, quality }: { data: Bootstrap; ref
           dirty={dirty}
           onSave={() => void save()}
           onDiscard={() => base && setDraft(base)}
+          refresh={refresh}
         />
       )}
       </div>
@@ -153,13 +158,17 @@ function Row({ icon: Icon, title, detail, children, inset }: { icon?: LucideIcon
   );
 }
 
-/** 技能 / 工具：一组一行（摘要 +「逐个设置 ›」），展开后逐个开关 */
-function GroupRow({ kind, icon, title, items, off, onToggle }: { kind: AssistantDisabledKind; icon: LucideIcon; title: string; items: AssistantCatalogItem[]; off: string[]; onToggle: (id: string, on: boolean) => void }) {
+/**
+ * 技能：一组一行（摘要 +「逐个设置 ›」），展开后逐个开关。工具并进技能（一致性审查附录 A-10）：技能附带的工具跟着技能开关，
+ * 不再单独一行；内置工具与没归到技能下的工具排在技能后面，单独开关（items 里 kind = tools）。
+ */
+type GroupItem = AssistantCatalogItem & { kind: AssistantDisabledKind };
+function GroupRow({ id, icon, title, items, off, onToggle }: { id: string; icon: LucideIcon; title: string; items: GroupItem[]; off: (x: GroupItem) => boolean; onToggle: (x: GroupItem, on: boolean) => void }) {
   const [open, setOpen] = useState(false);
-  const listId = `assistant-${kind}-list`;
+  const listId = `assistant-${id}-list`;
   return (
     <li className="flex flex-col">
-      <Row icon={icon} title={title} detail={groupSummary(items, off)}>
+      <Row icon={icon} title={title} detail={groupSummary(items, items.filter(off).map((x) => x.id))}>
         {items.length > 0 && (
           <Button variant="ghost" size="sm" className="shrink-0 text-ink-2" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((v) => !v)}>
             {t("逐个设置")}
@@ -170,9 +179,9 @@ function GroupRow({ kind, icon, title, items, off, onToggle }: { kind: Assistant
       {open && (
         <ul id={listId} aria-label={title} className="m-0 list-none border-t border-divider bg-surface-2/50 p-0">
           {items.map((x) => (
-            <li key={x.id}>
-              <Row title={x.name} detail={x.description} inset>
-                <Switch checked={!off.includes(x.id)} onCheckedChange={(v) => onToggle(x.id, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
+            <li key={`${x.kind}:${x.id}`}>
+              <Row title={x.name} detail={x.kind === "tools" ? [t("内置工具"), x.description].filter(Boolean).join(" · ") : x.description} inset>
+                <Switch checked={!off(x)} onCheckedChange={(v) => onToggle(x, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
               </Row>
             </li>
           ))}
@@ -192,7 +201,10 @@ export function AssistantSettingsForm({
   dirty,
   onSave,
   onDiscard,
+  refresh,
 }: {
+  /** 团队记忆这类立即生效的改动用 */
+  refresh?: () => Promise<void>;
   data: Bootstrap;
   view: AssistantSettingsView;
   draft: AssistantDraft;
@@ -204,10 +216,16 @@ export function AssistantSettingsForm({
   onDiscard?: () => void;
 }) {
   const { catalog } = view;
-  const owner = isOwner(data.workspace.role);
   const setOff = (kind: AssistantDisabledKind, id: string, on: boolean) => onChange({ ...draft, disabled: { ...draft.disabled, [kind]: toggleOff(draft.disabled[kind], id, on) } });
   const options = assistantModelOptions(data.resources, data.settings.defaultProviderId, view.settings);
   const over = draft.teamNote.length > ASSISTANT_TEAM_NOTE_MAX;
+  // 技能显示 SKILL.md 的标题（附录 A-9）；附带在技能下的工具跟着技能走，只把内置的与零散的工具接在后面（附录 A-10）
+  const byId = new Map(data.resources.map((r) => [r.id, r]));
+  const attached = new Set(data.resources.filter((r) => r.kind === "tool" && r.data?.skillId && byId.has(String(r.data.skillId))).map((r) => r.id));
+  const skillItems: GroupItem[] = [
+    ...catalog.skills.map((x) => ({ ...x, name: byId.get(x.id) ? skillDisplayName(byId.get(x.id)!) : x.name, kind: "skills" as const })),
+    ...catalog.tools.filter((x) => !attached.has(x.id)).map((x) => ({ ...x, kind: "tools" as const })),
+  ];
   const single = (kind: "integrations" | "mcps", x: AssistantCatalogItem, icon: LucideIcon, label: string) => (
     <li key={x.id}>
       <Row icon={icon} title={x.name} detail={x.description ? `${label} · ${x.description}` : label}>
@@ -231,6 +249,12 @@ export function AssistantSettingsForm({
             {over ? t("超出 {n} 字，请删减", { n: draft.teamNote.length - ASSISTANT_TEAM_NOTE_MAX }) : `${draft.teamNote.length} / ${ASSISTANT_TEAM_NOTE_MAX}`}
           </p>
         </div>
+        {/* 团队记忆（一致性审查附录 A-7：原「连接与能力 → 记忆」里工作空间共享的那部分）：和团队说明一样是 Kumi 每次都用的团队背景 */}
+        <div data-team-memory className="flex flex-col gap-2 pt-2">
+          <h3 className="m-0 text-ui font-medium text-ink">{t("团队记忆")}</h3>
+          <p className="m-0 text-caption text-ink-3">{t("Kumi 在对话里记下的团队共识，和你添加的品牌背景、口径。每次对话都会用上；改动立即生效，不用点保存。")}</p>
+          {refresh && <MemoryPanel data={data} refresh={refresh} of={{ team: true }} />}
+        </div>
       </Section>
       <Section id="assistant-model" title={t("默认模型")} description={t("Kumi 默认用它回答。选「工作空间默认」时跟着「工作空间设置 → 模型连接」里的默认模型走。")}>
         <div className="max-w-sm">
@@ -240,14 +264,17 @@ export function AssistantSettingsForm({
       <Section id="assistant-sources" title={t("可用的连接与技能")} description={t("默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。")}>
         <ul aria-labelledby="assistant-sources" className="m-0 list-none divide-y divide-divider overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
           {catalog.integrations.map((x) => single("integrations", x, Cable, t("系统集成")))}
-          <GroupRow kind="skills" icon={BookOpen} title={t("技能")} items={catalog.skills} off={draft.disabled.skills} onToggle={(id, on) => setOff("skills", id, on)} />
-          <GroupRow kind="tools" icon={Wrench} title={t("工具")} items={catalog.tools} off={draft.disabled.tools} onToggle={(id, on) => setOff("tools", id, on)} />
+          <GroupRow
+            id="skills"
+            icon={BookOpen}
+            title={t("技能")}
+            items={skillItems}
+            off={(x) => draft.disabled[x.kind].includes(x.id)}
+            onToggle={(x, on) =>
+              x.kind === "skills" ? onChange({ ...draft, disabled: { ...draft.disabled, ...kumiSkillToggle({ skills: draft.disabled.skills, tools: draft.disabled.tools }, data.resources, x.id, on) } }) : setOff("tools", x.id, on)
+            }
+          />
           {catalog.mcps.map((x) => single("mcps", x, Server, t("MCP 服务")))}
-          <li>
-            <Row icon={Brain} title={t("记忆")} detail={owner ? t("记下每个人的偏好，只对本人生效") : t("记下每个人的偏好，只对本人生效 · 只有所有者可以改")}>
-              <Switch checked={draft.memory} disabled={!owner} onCheckedChange={(v) => onChange({ ...draft, memory: v })} aria-label={t("记忆")} />
-            </Row>
-          </li>
         </ul>
       </Section>
       <Section id="assistant-permissions" title={t("权限与执行")} description={t("Kumi 在每个人的会话里怎么执行：确认方式、能做什么、能交给哪些 Agent、最多跑多久。")}>

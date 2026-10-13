@@ -9,6 +9,7 @@
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
+import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
@@ -49,7 +50,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_asset: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.name) || str(a.path) ? t("保存「{name}」到资产库", { name: str(a.name) || base(str(a.path)) }) : t("保存到资产库") }),
   create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("新建技能") }),
   // 内置技能写业务名（「接入数据」「搭建本体」，与搭建模式一致），不写 integration-creator（M2-9 逐页阅读）
-  load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) || t("加载技能")) }),
+  load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) ? skillTitle({ name: str(a.name) }) : t("加载技能")) }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
   // 工具很多时按需加载 MCP 工具（server/engine/deferred-tools.ts）
   load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
@@ -181,7 +182,14 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
     if (typeof slug === "string" && slug) integrationNames.set(slug, r.name);
   }
   const integrationName = (v: unknown) => (typeof v === "string" ? integrationNames.get(v.trim()) : undefined);
+  // 技能标识 → 显示名（SKILL.md 的一级标题）：步骤行写「技能 · 落地页诊断」，不写 landing-page-diagnosis（一致性审查附录 A-9）
+  const skillNames = new Map(resources.filter((r) => r.kind === "skill").map((r) => [r.name, skillTitle({ name: r.name, title: (r.data as { title?: unknown } | undefined)?.title })] as const));
   return (toolName, args) => {
+    if ((toolName === "load_skill" || toolName === "read_skill_file") && !BUILTIN_SKILL_TITLE[str((args ?? {}).name)]) {
+      const title = skillNames.get(str((args ?? {}).name));
+      if (title && toolName === "load_skill") return { kind: "skill", kindLabel: t("kind::技能"), name: title };
+      if (title) return { kind: "skill", kindLabel: t("技能文件"), name: [title, str((args ?? {}).path)].filter(Boolean).join(" / ") };
+    }
     if (toolName === "get_integration" || toolName === "sample_source") {
       const name = integrationName((args ?? {})[toolName === "get_integration" ? "id" : "integration"]);
       if (name) return toolName === "get_integration" ? { kind: "tool", kindLabel: t("系统集成"), name: t("读取「{name}」", { name }) } : { kind: "ontology", kindLabel: t("本体"), name: t("取样「{name}」", { name }) };

@@ -16,9 +16,9 @@ const cases: [string, Route][] = [
   ["#/connections/agents", { name: "connections", tab: "agents" }],
   ["#/agents/new", { name: "agent", agentId: "new" }],
   ["#/agents/agent_1", { name: "agent", agentId: "agent_1" }],
-  ["#/connections", { name: "connections", tab: "tools" }],
+  ["#/connections", { name: "connections", tab: "integrations" }],
   ["#/connections/mcp", { name: "connections", tab: "mcp" }],
-  ["#/connections/bogus", { name: "connections", tab: "tools" }],
+  ["#/connections/bogus", { name: "connections", tab: "integrations" }],
   ["#/assets", { name: "assets" }],
   ["#/assets?folder=folder_1", { name: "assets", folderId: "folder_1" }],
   ["#/assets/artifact_1", { name: "asset", assetId: "artifact_1" }],
@@ -72,10 +72,10 @@ test("旧链接全部映射到新路由（spec §5.5）", () => {
     ["#agent/agent_9", { name: "agent", agentId: "agent_9" }],
     ["#sessions", { name: "home" }],
     ["#sessions/session_9", { name: "chat", sessionId: "session_9" }],
-    ["#tools", { name: "connections", tab: "tools" }],
+    ["#tools", { name: "connections", tab: "skills" }],
     ["#mcp", { name: "connections", tab: "mcp" }],
     ["#skills", { name: "connections", tab: "skills" }],
-    ["#memory", { name: "connections", tab: "memory" }],
+    ["#memory", { name: "settings", tab: "assistant" }],
     ["#artifacts", { name: "assets" }],
     ["#settings", { name: "settings", tab: "models" }],
     ["#unknown", { name: "home" }],
@@ -91,7 +91,7 @@ test("fromLegacy 覆盖旧页面里 navigate(view, id) 的全部调用形式", (
   assert.deepEqual(fromLegacy("sessions"), { name: "home" });
   assert.deepEqual(fromLegacy("mcp"), { name: "connections", tab: "mcp" });
   assert.deepEqual(fromLegacy("skills"), { name: "connections", tab: "skills" });
-  assert.deepEqual(fromLegacy("memory"), { name: "connections", tab: "memory" });
+  assert.deepEqual(fromLegacy("memory"), { name: "settings", tab: "assistant" });
   assert.deepEqual(fromLegacy("settings"), { name: "settings", tab: "models" });
 });
 
@@ -142,4 +142,10 @@ test("评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）：
   assert.deepEqual(parseHash("#/evals/runs/r1"), { name: "evalRun", runId: "r1" });
   assert.deepEqual(parseHash("#/evals/sets/s1"), { name: "evalSet", setId: "s1" });
   assert.deepEqual(parseHash("#/settings/assistant"), { name: "settings", tab: "assistant" });
+});
+
+test("工具并进技能、记忆回到所属的地方（一致性审查附录 A-7 / A-10）：旧地址 #/connections/tools 去技能页签，#/connections/memory 去「Kumi 助手」", () => {
+  assert.deepEqual(parseHash("#/connections/tools"), { name: "connections", tab: "skills" });
+  assert.deepEqual(parseHash("#/connections/memory"), { name: "settings", tab: "assistant" });
+  assert.deepEqual(parseHash("#/connections/skills"), { name: "connections", tab: "skills" });
 });

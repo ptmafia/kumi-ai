@@ -9,6 +9,7 @@
  * （用户自己上传的同名技能不算）。
  */
 import type { Resource } from "../../../../shared/types";
+import { skillTitle } from "../../../../shared/skill-title.ts";
 import { BUILTIN_GROUPS, builtinGroupOf, builtinLockReason, builtinNamesFor, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { msg } from "../../../../shared/i18n/index.ts";
 import { t } from "@/lib/i18n";
@@ -47,7 +48,8 @@ type SkillLike = Pick<Resource, "name" | "data">;
 export const isBuiltinSkill = (s: SkillLike | undefined): boolean =>
   !!s && s.name in BUILTIN_SKILL_TEXT && (s.data as { frontmatter?: { metadata?: { builtin?: string } } })?.frontmatter?.metadata?.builtin === "true";
 
-export const skillDisplayName = (s: SkillLike): string => (isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].name) : s.name);
+/** 技能显示名：内置技能用本地化名字，其余用 SKILL.md 的一级标题（摘要里的 title），不露标识（一致性审查附录 A-9） */
+export const skillDisplayName = (s: SkillLike): string => (isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].name) : skillTitle({ name: s.name, title: (s.data as { title?: unknown } | undefined)?.title }));
 export const skillDescription = (s: SkillLike): string =>
   isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].description) : String((s.data as { description?: string })?.description ?? "");
 /** 斜杠菜单里服务端给的内置技能（只有名字和 SKILL.md 的原文说明）：按名字换成本地化说明 */
@@ -55,7 +57,7 @@ export const builtinCommandDescription = (name: string, fallback: string): strin
 
 /** 资产库列表里的名字：内置技能（列表摘要 summary.builtin）显示本地化名字，其余原样 */
 export const assetDisplayName = (item: { kind: string; name: string; summary?: Record<string, unknown> }): string =>
-  item.kind === "skill" && item.summary?.builtin === true && BUILTIN_SKILL_TEXT[item.name] ? t(BUILTIN_SKILL_TEXT[item.name].name) : item.name;
+  item.kind !== "skill" ? item.name : item.summary?.builtin === true && BUILTIN_SKILL_TEXT[item.name] ? t(BUILTIN_SKILL_TEXT[item.name].name) : skillTitle({ name: item.name, title: item.summary?.title });
 
 /** Agent 编辑页「能力 → 技能」可勾选的：去掉内置技能（已勾上的保留） */
 export function bindableSkills<T extends Resource>(skills: T[], selected: string[]): T[] {

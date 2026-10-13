@@ -60,8 +60,11 @@ export function ConnectionDrawer({
   onShow,
   discover,
   onDirtyChange,
+  skillId,
 }: {
   kind: ConnKind;
+  /** 工具附带在哪个技能下（新建时从技能详情打开；一致性审查附录 A-10） */
+  skillId?: string;
   resource: Resource | null;
   /** 是否处于打开状态（F5）：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
   open: boolean;
@@ -144,7 +147,7 @@ export function ConnectionDrawer({
       if (!(await remote.confirmOverwrite())) return null;
       setSaving(true);
       try {
-        const body = toConnectionPayload(kind, draft, existing);
+        const body = toConnectionPayload(kind, draft, existing, { skillId });
         const req = saveRequest(existing);
         const saved = req.method === "PUT" ? await put<Resource>(req.path, body) : await post<Resource>(req.path, body);
         // 最新的 bootstrap 里还没有它（新建，或者新建后刷新失败）：记下来，下一次保存 PUT 到这一条

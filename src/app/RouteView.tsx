@@ -41,6 +41,7 @@ const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
+import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
 
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
@@ -82,6 +83,8 @@ function RouteSwitch({
     case "agent":
       // 没有表单式新建（单一主助手设计 §4.5）：#/agents/new 打开 Kumi 新会话并预填，编辑器只编辑已存在的 Agent
       if (route.agentId === "new") return <AskKumiCreateRedirect key={ws} kumiAgentId={data.assistant?.agentId} />;
+      // Kumi 不用普通 Agent 编辑器打开（一致性审查附录 A-1）：去「工作空间设置 → Kumi 助手」
+      if (isKumiAgentId(data, route.agentId)) return <KumiSettingsRedirect key={ws} tab={route.tab} />;
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} tab={route.tab} focus={route.focus} refresh={refresh} />;
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;

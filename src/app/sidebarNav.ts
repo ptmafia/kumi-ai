@@ -23,6 +23,6 @@ export function teamNav(): TeamNavItem[] {
   return [
     { key: "ontology", label: t("本体"), icon: Network, route: { name: "ontology" }, active: (r) => r.name === "ontology" || r.name === "ontologyCore" || r.name === "ontologyScene" },
     { key: "assets", label: t("资产库"), icon: FileCode, route: { name: "assets" }, active: (r) => r.name === "assets" || r.name === "asset" },
-    { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "tools" }, active: (r) => r.name === "connections" || r.name === "agent" },
+    { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "integrations" }, active: (r) => r.name === "connections" || r.name === "agent" },
   ];
 }

@@ -57,8 +57,6 @@ const dict: Record<string, string> = {
   "可用的连接与技能": "Available connections and skills",
   "默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。":
     "All on by default. Turn one off and Kumi stops using it; specialized agents aren't affected. People can still only use what they have access to.",
-  "记下每个人的偏好，只对本人生效": "Remembers each person's preferences, only for them",
-  "记下每个人的偏好，只对本人生效 · 只有所有者可以改": "Remembers each person's preferences, only for them · Only the owner can change this",
   "还没有团队说明。写下团队是谁、常用口径和回答习惯，Kumi 每次回答前都会先读。":
     "No team instructions yet. Write down who the team is, the definitions you use and how you like answers; Kumi reads them before every answer.",
   "还没有团队说明。所有者或编辑者可以在「{path}」里写。": 'No team instructions yet. Owners and editors can add them in "{path}".',
@@ -112,5 +110,11 @@ const dict: Record<string, string> = {
   "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
     "Specify which ontology to use: call describe_ontology with ontology (an id from the catalog) to see its summary, then pass it in the ontology parameter. Available: {list}",
   "tab::设置": "Settings",
+  "这个 Agent 的记忆": "This agent's memory",
+  "只有这个 Agent 会用到。团队记忆在「工作空间设置 → Kumi 助手」里。": "Only this agent uses these. Team memory is in \"Workspace settings → Kumi assistant\".",
+  "还没有。这个 Agent 在对话里记下的、或你添加的，会列在这里。": "None yet. What this agent notes in conversations, or what you add, shows up here.",
+  "还没有。Kumi 在对话里记下的团队共识、或你添加的品牌背景与口径，会列在这里。": "None yet. Team agreements Kumi notes in conversations, or brand background and definitions you add, show up here.",
+  "团队记忆": "Team memory",
+  "Kumi 在对话里记下的团队共识，和你添加的品牌背景、口径。每次对话都会用上；改动立即生效，不用点保存。": "Team agreements Kumi notes in conversations, plus brand background and definitions you add. Used in every conversation; changes apply right away, no need to save.",
 };
 export default dict;

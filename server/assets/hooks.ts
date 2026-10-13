@@ -100,6 +100,9 @@ onPurge("agent", async (ctx, a) => {
 
 onPurge("skill", async (ctx, a) => {
   removeSkillFiles(ctx, a.id);
+  // 技能附带的工具（一致性审查附录 A-10：工具并进技能）跟着技能一起删
+  const { resources } = await import("../store");
+  for (const t of (await resources(sys(ctx), "tool")).filter((x) => x.data?.skillId === a.id)) await purgeAsset(sys(ctx), t.id);
 });
 
 /** 已发布的应用：先在 Cloudflare 上下线（墓碑），再删记录；下线失败就不删，免得留下没人管的线上应用 */

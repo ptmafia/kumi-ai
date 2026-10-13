@@ -598,6 +598,8 @@ export const toolSchema = z.object({
   headers: z.record(z.string()).default({}),
   approval: z.boolean().default(true),
   enabled: z.boolean().default(true),
+  /** 附带它的技能（一致性审查附录 A-10：工具并进技能；server/engine/tools-to-skills.ts）。内置工具没有 */
+  skillId: z.string().max(120).optional(),
 });
 export const mcpSchema = z.object({
   url: z.string().max(2048),

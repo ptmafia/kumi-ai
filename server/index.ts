@@ -167,6 +167,8 @@ await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e
 // 主助手 Kumi（单一主助手设计 §3.7，server/engine/kumi-migrate.ts）：每个工作空间补建 Kumi 系统 Agent，示例 Agent 的会话改归 Kumi 后删掉（幂等）。
 // 排在 Kumi 模型连接之后：新建的 Kumi 直接用上默认模型
 await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => log.error("迁到单一主助手失败", { err: e }));
+// 工具并进技能（一致性审查附录 A-10）：还没归到技能下的自定义工具归进「自定义工具」技能（幂等）
+await (await import("./engine/tools-to-skills")).migrateToolsIntoSkills().catch((e) => log.error("工具并进技能失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
 // 搭建模式空闲 24 小时自动退出（server/engine/build-modes.ts）

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { agentSkillToggle, builtinTools, looseTools, toolsOfSkill } from "@/features/connections/skills/skillTools";
 import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -35,7 +36,10 @@ function ChoiceGroup({
   hidden = 0,
   empty,
   items,
+  onToggle,
 }: {
+  /** 勾选时另有联动（技能带上它附带的工具）；不给就只改这一项 */
+  onToggle?: (id: string, on: boolean) => void;
   field: IdListKey;
   title: string;
   manage?: Route;
@@ -88,7 +92,7 @@ function ChoiceGroup({
             </>
           }
           checkboxProps={guard}
-          onToggle={(id) => form.set(field, toggleId(selected, id))}
+          onToggle={(id) => (onToggle ? onToggle(id, !selected.includes(id)) : form.set(field, toggleId(selected, id)))}
           items={items.map((it) => {
             const checked = selected.includes(it.id);
             // 查看者不置灰（只读 ≠ 禁用），所以上限规则只对可编辑的用户生效
@@ -132,7 +136,9 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "skillIds")}
         hidden={countOf(hidden, "skillIds")}
-        empty={t("还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。")}
+        empty={t("还没有技能。先在「连接与能力 → 技能」里新建或上传。")}
+        // 技能附带的工具跟着技能一起绑定 / 解绑（一致性审查附录 A-10：工具并进技能）
+        onToggle={(id, on) => form.update(agentSkillToggle({ skillIds: form.draft.skillIds, toolIds: form.draft.toolIds }, data.resources, id, on))}
         // 内置技能在下面单独一组（开关的视图），不按资源勾进 skillIds；老配置里已勾上的仍列出来，好取消
         items={bindableSkills(of("skill"), form.draft.skillIds).map((s) => ({
           id: s.id,
@@ -146,7 +152,10 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
           description: (
             <>
               {skillDescription(s)}
-              <span className="block text-ink-3">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
+              <span className="block text-ink-3">
+                {(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}
+                {toolsOfSkill(data.resources, s.id).length > 0 && <> · {t("附带 {n} 个工具", { n: toolsOfSkill(data.resources, s.id).length })}</>}
+              </span>
             </>
           ),
         }))}
@@ -156,12 +165,13 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         form={form}
         readOnly={readOnly}
         field="toolIds"
-        title={FIELD_LABEL.toolIds}
-        manage={{ name: "connections", tab: "tools" }}
+        title={t("内置工具")}
+        manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "toolIds")}
         hidden={countOf(hidden, "toolIds")}
         empty={t("还没有工具。")}
-        items={of("tool").map((tool) => {
+        // 技能附带的工具不在这里单独勾（跟着技能走，附录 A-10）；这里只列内置工具和没归到技能下的
+        items={[...builtinTools(of("tool"), { demo: true }), ...looseTools(data.resources)].map((tool) => {
           const tag = toolTags(tool);
           return {
             id: tool.id,

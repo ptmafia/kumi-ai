@@ -25,11 +25,12 @@ test("AgentCombobox：207 个 Agent 时是可搜索的组合框，触发器显�
   assert.match(html, /Agent 9/);
 });
 
-test("StartEvalDialog 的选 Agent、记忆抽屉的选 Agent 用 AgentCombobox；审计操作人分组；试调用的动作第二行是方法与路径", async () => {
+test("StartEvalDialog 的选 Agent 用 AgentCombobox（记忆抽屉不再选 Agent）；审计操作人分组；试调用的动作第二行是方法与路径", async () => {
   const { readFileSync } = await import("node:fs");
   const src = (p: string) => readFileSync(new URL("../" + p, import.meta.url), "utf8");
   assert.match(src("src/features/evals/parts.tsx"), /<AgentCombobox/);
-  assert.match(src("src/features/connections/memory/MemoryDrawer.tsx"), /<AgentCombobox/);
+  // 记忆抽屉不再选 Agent：从哪儿打开就记到哪儿（一致性审查附录 A-7）
+  assert.doesNotMatch(src("src/features/connections/memory/MemoryDrawer.tsx"), /<AgentCombobox/);
   const { auditActorOptions } = await import("../src/features/settings/audit/AuditPage.tsx");
   const { options, groups } = auditActorOptions({ members: [{ id: "u1", name: "佐藤", email: "s@example.com" }], keys: [{ id: "k1", name: "CI" }], resources: [] } as any);
   assert.deepEqual(groups.map((g: any) => g.key), ["members", "keys"]);
@@ -41,14 +42,3 @@ test("StartEvalDialog 的选 Agent、记忆抽屉的选 Agent 用 AgentCombobox�
   assert.deepEqual({ label: o.label, description: o.description }, { label: "查订单", description: "GET /orders" });
 });
 
-test("记忆筛选：有记忆的 Agent 不超过 4 个时还是标签；更多时标签只留「全部 / 工作空间共享」，Agent 换成可搜索的下拉（带条数）", async () => {
-  const { splitMemoryFilters } = await import("../src/features/connections/memory/memory.ts");
-  const opt = (v: string, n = 1) => ({ value: v as any, label: v, count: n });
-  const few = [opt("all", 9), opt("workspace", 3), opt("agent:a1"), opt("agent:a2")];
-  assert.deepEqual(splitMemoryFilters(few).chips.length, 4);
-  assert.equal(splitMemoryFilters(few).agents, null);
-  const many = [opt("all", 99), opt("workspace", 3), ...Array.from({ length: 200 }, (_, i) => opt("agent:a" + i, 2))];
-  const s = splitMemoryFilters(many);
-  assert.deepEqual(s.chips.map((c: any) => c.value), ["all", "workspace"]);
-  assert.equal(s.agents?.length, 200);
-});

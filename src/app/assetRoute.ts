@@ -18,13 +18,15 @@ export function assetRoute(kind: string | undefined, id: string): Route {
     case "skill":
       return { name: "connections", tab: "skills" };
     case "tool":
-      return { name: "connections", tab: "tools" };
+      // 工具并进技能（附录 A-10）：在技能页签里，跟在它所属的技能下面
+      return { name: "connections", tab: "skills" };
     case "mcp":
       return { name: "connections", tab: "mcp" };
     case "integration":
       return { name: "connections", tab: "integrations", id };
     case "memory":
-      return { name: "connections", tab: "memory" };
+      // 团队记忆在「Kumi 助手 → 团队说明」下面（附录 A-7）
+      return { name: "settings", tab: "assistant" };
     case "provider":
       return { name: "settings", tab: "models" };
     case "evalset":

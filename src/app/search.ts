@@ -31,10 +31,8 @@ const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
   personalization: () => t("search::记忆 记住 忘掉 关于你 聊天记录 偏好"),
 };
 const CONNECTION_KEYWORDS: Record<(typeof CONNECTION_TABS)[number], () => string> = {
-  tools: () => t("search::HTTP 接口 内置工具"),
   mcp: () => t("search::MCP 服务"),
-  skills: () => t("search::技能包 SKILL.md 上传"),
-  memory: () => t("search::记忆 记住"),
+  skills: () => t("search::技能包 SKILL.md 上传 工具 HTTP 接口 内置工具"),
   integrations: () => t("search::集成 接入 Google Slack OAuth 授权"),
   agents: () => t("search::Agent 专用 自动规则 应用"),
 };
@@ -47,7 +45,7 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
     { key: "apps", label: t("探索应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装") },
-    { key: "connections", label: connections, route: { name: "connections", tab: "tools" }, kind: "page", keywords: "" },
+    { key: "connections", label: connections, route: { name: "connections", tab: "integrations" }, kind: "page", keywords: "" },
     ...CONNECTION_TABS.map((tab) => ({
       key: `connections:${tab}`,
       label: `${connections} → ${TAB_LABEL[tab]}`,

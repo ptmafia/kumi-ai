@@ -7,6 +7,7 @@
 //   - 本体：去掉草稿、已发布定义与设置。
 // 摘要带 data._summary = true：前端据此按需取全文；拿摘要去 PUT 一律 409（server/api.ts），不会把提示词、动作参数静默抹掉。
 import type { Resource } from "../shared/types";
+import { skillTitleFromBody } from "../shared/skill-title.ts";
 import { summarizeAvatar } from "../shared/agent-avatar.ts";
 import { STANDARD_WRITE_ACTIONS, hasStandardWriteAction } from "../shared/ontology/standard-actions.ts";
 
@@ -18,8 +19,10 @@ export function summarizeResource<T extends Pick<Resource, "kind" | "data">>(r: 
     return { ...r, data: { ...rest, ...(avatar ? { avatar: summarizeAvatar(avatar) } : {}), _summary: true } };
   }
   if (r.kind === "skill") {
-    const { body: _b, digest: _d, ...rest } = d;
-    return { ...r, data: { ...rest, _summary: true } };
+    const { body, digest: _d, ...rest } = d;
+    // 正文不进 bootstrap；显示名（SKILL.md 的一级标题）留下，界面不露技能标识（一致性审查附录 A-9）
+    const title = skillTitleFromBody(body);
+    return { ...r, data: { ...rest, ...(title ? { title } : {}), _summary: true } };
   }
   if (r.kind === "integration") {
     const actions = Array.isArray(d.actions)

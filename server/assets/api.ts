@@ -4,7 +4,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users } from "../db/entities.ts";
+import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users, Workspaces } from "../db/entities.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
 import { audit, fail, parse, requireEdit, requireRun, type Context } from "../store";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
@@ -208,8 +209,11 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const flat = !!q.trim() || scope !== "all" || url.searchParams.get("flat") === "1" || ids.length > 0;
     const sortParam = url.searchParams.get("sort") || "updated";
     if (!(LIST_SORTS as readonly string[]).includes(sortParam)) fail(400, "排序方式无效");
+    // 资产库不列 Kumi 系统 Agent、工具（在技能里管）与内置技能（附录 A-1 / A-24）；按 id 查引用时照常返回
+    const hideSystem = ids.length ? undefined : { agentIds: hiddenAgentIdsOf((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings) };
     const page = await pageAssets(ctx, {
       ...(ids.length ? { ids } : {}),
+      ...(hideSystem ? { hideSystem } : {}),
       sort: sortParam as ListSort,
       ...(kinds.length ? { kinds } : {}),
       ...(flat ? {} : { parentId: parentParam || null }),

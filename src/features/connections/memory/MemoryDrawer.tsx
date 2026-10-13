@@ -3,8 +3,6 @@ import { toast } from "sonner";
 import { post, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
 import { Drawer } from "@/components/Drawer";
-import { AgentCombobox } from "@/components/AgentCombobox";
-import { Pick } from "@/components/Field";
 import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { useRemoteChange } from "@/components/useRemoteChange";
@@ -59,21 +57,26 @@ export function MemoryDrawerFooter({
  * 修复第 1 轮 F3：`open` 由 MemoryTab 传入——关闭后 MemoryTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
  * 动画（对齐 ConnectionDrawer 的 F5、spec §4.4），这期间 `open` 是 false：不再算"脏"、不能再提交。
  */
+/** 新建时的范围（一致性审查附录 A-7）：从哪儿打开就记到哪儿，抽屉里不再选范围 */
+export type MemoryFixedScope = { scope: "workspace" } | { scope: "agent"; agentId: string };
+
 export function MemoryDrawer({
   memory,
   agents,
+  fixed,
   open,
   refresh,
   onClose,
 }: {
   memory: Resource | null;
   agents: Resource[];
+  fixed: MemoryFixedScope;
   /** 是否处于打开状态（F3）：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
   open: boolean;
   refresh: () => Promise<void>;
   onClose: () => void;
 }) {
-  const [base, setBase] = useState(() => memoryDraftFrom(memory, agents));
+  const [base, setBase] = useState(() => memoryDraftFrom(memory, agents, fixed));
   const [draft, setDraft] = useState(base);
   const [tried, setTried] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -86,7 +89,7 @@ export function MemoryDrawer({
     dirty,
     noun: t("noun::记忆"),
     adopt: (r) => {
-      const next = memoryDraftFrom(r, agents);
+      const next = memoryDraftFrom(r, agents, fixed);
       setBase(next);
       setDraft(next);
       setTried(false);
@@ -162,25 +165,11 @@ export function MemoryDrawer({
           <FormRow id="memory-content" label={t("内容")} help={t("记录已确定的业务事实，不要写入密码、令牌等凭据。")} error={errors.content} counter={`${draft.content.length} / 10000`}>
             {(a) => <Textarea {...a} rows={8} value={draft.content} onChange={(e) => set("content", e.target.value)} />}
           </FormRow>
-          <FormRow id="memory-scope" label={t("适用范围")} help={draft.scope === "workspace" ? t("这个工作空间里所有打开了「记忆」的 Agent 都会用到。") : t("只有选中的 Agent 会用到。")}>
-            {(a) => (
-              <Pick
-                {...a}
-                label={t("适用范围")}
-                value={draft.scope}
-                onChange={(v) => set("scope", v as "workspace" | "agent")}
-                options={[
-                  { value: "workspace", label: t("工作空间共享") },
-                  { value: "agent", label: t("指定 Agent") },
-                ]}
-              />
-            )}
-          </FormRow>
-          {draft.scope === "agent" && (
-            <FormRow id="memory-agentId" label={t("选择 Agent")} error={errors.agentId}>
-              {(a) => <AgentCombobox {...a} label={t("选择 Agent")} placeholder={t("选择 Agent…")} value={draft.agentId} onChange={(v) => set("agentId", v)} agents={agents} />}
-            </FormRow>
-          )}
+          {/* 范围不在这里选（附录 A-7）：从「Kumi 助手」打开的是团队记忆，从 Agent 编辑页打开的只给这个 Agent；这里只写明谁会用到 */}
+          <p id="memory-agentId" tabIndex={-1} className="m-0 text-caption text-ink-3 outline-none">
+            {draft.scope === "workspace" ? t("团队记忆：Kumi 和打开了「记忆」的 Agent 每次对话都会用到。") : t("只有这个 Agent 会用到。")}
+            {errors.agentId && <span className="block text-err-fg">{errors.agentId}</span>}
+          </p>
         </form>
       </Drawer>
       {guard.dialog}

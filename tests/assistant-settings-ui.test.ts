@@ -91,7 +91,7 @@ const view = {
   canEditPermissions: false,
 } as any;
 
-test("设置页：四节（团队说明、默认模型、可用的连接与技能、权限与执行）；集成 / MCP 逐个开关，技能 / 工具一组一行带「逐个设置」；编辑者看得到权限、改不了", () => {
+test("设置页：四节（团队说明、默认模型、可用的连接与技能、权限与执行）；集成 / MCP 逐个开关，技能（含零散工具）一组一行带「逐个设置」；编辑者看得到权限、改不了", () => {
   const data = boot("editor");
   const html = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: draftOf(data.resources, view.settings, true), onChange() {}, saving: false, dirty: false, onSave() {} }));
   for (const s of ["团队说明", "默认模型", "可用的连接与技能", "权限与执行"]) assert.match(html, new RegExp(`<h2[^>]*>${s}</h2>`));
@@ -101,9 +101,12 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.match(html, /系统集成 · 读取广告账户与花费/);
   assert.match(html, /团队文档/);
   assert.match(html, /MCP 服务/);
-  assert.match(html, /2 个全部开启 · 指标计算、落地页诊断/);
-  assert.match(html, /2 个里开启 1 个 · 查汇率/);
-  assert.equal(html.match(/逐个设置/g)?.length, 2);
+  // 工具并进技能（一致性审查附录 A-10）：技能一组一行，没归到技能下的工具接在后面；不再有单独的「工具」组
+  assert.match(html, /4 个里开启 3 个 · 指标计算、落地页诊断…/);
+  assert.equal(html.match(/逐个设置/g)?.length, 1);
+  // 记忆收拢（附录 A-7）：个人记忆的总开关不在这里；团队说明下面是团队记忆
+  assert.doesNotMatch(html, /记下每个人的偏好/);
+  assert.match(html, /<h3[^>]*>团队记忆<\/h3>/);
   assert.doesNotMatch(html, /这一项不能关|每次都要你确认<\/p>/, "不再有「写操作每次确认（不能改）」的说明块");
   const perm = html.slice(html.indexOf("data-assistant-permissions"));
   for (const s of ["确认方式", "数据表写入", "保存到资产库", "交互卡片", "读取工作空间资产", "保存记忆", "自动执行的操作", "委派", "运行上限", "最大轮数", "运行超时（分钟）", "确认超时（分钟）", "思考等级"]) assert.ok(perm.includes(s), `权限与执行里有「${s}」`);
@@ -116,8 +119,8 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   const withSome = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: some, onChange() {}, saving: false, dirty: false, onSave() {} }));
   assert.match(withSome, /周报助手/);
   assert.match(withSome, /投放助手/);
-  // 记忆总开关只有所有者能改
-  assert.match(html, /只有所有者可以改/);
+  // 记忆总开关不在这里了（附录 A-7：只在「个性化」，只有所有者能改）
+  assert.doesNotMatch(html, /只有所有者可以改/);
   // 没改东西时保存按钮不可用
   assert.match(html, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
   // 不出现厂商与协议

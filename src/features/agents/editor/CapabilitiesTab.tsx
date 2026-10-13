@@ -1,4 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from "react";
+import { agentSkillToggle } from "@/features/connections/skills/skillTools";
+import { MemoryPanel } from "@/features/connections/memory/MemoryPanel";
 import { ArrowUpRight, Plus, Sparkles, X } from "lucide-react";
 import { KIND_ICON } from "@/features/assets/assetIcon";
 import { memoryFlags, setMemoryEnabled } from "../../../../shared/agent-memory";
@@ -53,11 +55,14 @@ export function CapabilitiesTab(props: SectionProps) {
   const conns = useIntegrationConnections(integrations);
   const dangling = danglingRefs(d, data.resources);
   const hidden = hiddenRefsOf(d, data.resources);
-  const rows = LISTS.flatMap((key) => d[key].flatMap((id) => (byId.get(id)?.kind === KIND[key].kind ? [{ key, r: byId.get(id)! }] : [])));
+  // 技能附带的工具不单独成行（跟着技能，一致性审查附录 A-10）
+  const viaSkill = (key: IdListKey, r: Resource) => key === "toolIds" && !!r.data?.skillId && d.skillIds.includes(String(r.data.skillId));
+  const rows = LISTS.flatMap((key) => d[key].flatMap((id) => (byId.get(id)?.kind === KIND[key].kind && !viaSkill(key, byId.get(id)!) ? [{ key, r: byId.get(id)! }] : [])));
   const subAgents = d.subAgentIds.flatMap((id) => (byId.get(id)?.kind === "agent" ? [byId.get(id) as Resource<AgentConfig>] : []));
   // 工具总数超过安全上限时运行时 MCP 工具按需加载（server/engine/deferred-tools.ts）：这里按绑定估算，只写一行说明
   const manyTools = d.mcpIds.some((id) => byId.get(id)?.kind === "mcp") && estimateAgentToolCount(d, byId) > TOOL_SAFE_LIMIT;
-  const remove = (key: IdListKey, id: string) => form.set(key, d[key].filter((x) => x !== id));
+  // 移除技能时一并移除它附带的工具
+  const remove = (key: IdListKey, id: string) => (key === "skillIds" ? form.update(agentSkillToggle({ skillIds: d.skillIds, toolIds: d.toolIds }, data.resources, id, false)) : form.set(key, d[key].filter((x) => x !== id)));
   // 内置技能（开关的视图）：现在提供给 Agent 的列在已添加里，移除 = 关掉对应开关
   const builtins = activeBuiltinGroups(d, builtinEnvOf(data.settings));
   const removeBuiltin = (id: BuiltinGroupId) => form.update(setBuiltinGroup({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, ontologyCreator: d.ontologyCreator === true, interactiveUi: d.interactiveUi !== false }, id, false));
@@ -165,11 +170,7 @@ export function CapabilitiesTab(props: SectionProps) {
             title={FIELD_LABEL.memoryEnabled}
             description={
               <>
-                {t("记得工作空间和这个 Agent 的背景信息；关掉不会删除已有记忆。")}{" "}
-                <Button variant="link" size="sm" onClick={() => go({ name: "connections", tab: "memory" })}>
-                  {t("管理记忆")}
-                  <ArrowUpRight />
-                </Button>
+                {t("记得团队记忆和这个 Agent 自己的记忆；关掉不会删除已有记忆。")}
               </>
             }
           >
@@ -177,6 +178,12 @@ export function CapabilitiesTab(props: SectionProps) {
           </SwitchRow>
         </div>
       </Group>
+      {/* 这个 Agent 自己的记忆（一致性审查附录 A-7：不再在「连接与能力 → 记忆」里按 Agent 筛） */}
+      {props.refresh && props.agentId !== "new" && (
+        <Group id="memories" title={t("这个 Agent 的记忆")} description={t("只有这个 Agent 会用到。团队记忆在「工作空间设置 → Kumi 助手」里。")}>
+          <MemoryPanel data={data} refresh={props.refresh} of={{ agentId: props.agentId }} readOnly={readOnly} />
+        </Group>
+      )}
       <Group
         id="subagents"
         title={t("子 Agent")}

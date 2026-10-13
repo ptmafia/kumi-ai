@@ -88,7 +88,7 @@ const dict: Record<string, string> = {
   "显示在首页输入框下方，点一下填进输入框。": "Shown under the message box on Home. Clicking one fills it in.",
   "会话里输入 / 选择模板；有参数时会弹出表单。": "Type / in a conversation to pick a template. A form appears if it has arguments.",
   "还没有添加技能、工具、MCP 服务或系统集成。": "No skills, tools, MCP servers or integrations yet.",
-  "记得工作空间和这个 Agent 的背景信息；关掉不会删除已有记忆。": "Remembers background about the workspace and this agent. Turning it off doesn't delete existing memories.",
+  "记得团队记忆和这个 Agent 自己的记忆；关掉不会删除已有记忆。": "Remembers team memory and this agent's own memory. Turning it off doesn't delete existing memories.",
   "遇到专门的任务时交给另一个 Agent，最多 5 个。": "Hands specialized work to another agent. Up to 5.",
   "还没有。": "None yet.",
   "勾选的 Agent 可以接手这个 Agent 交给它的任务。": "Checked agents can take on work this agent hands them.",

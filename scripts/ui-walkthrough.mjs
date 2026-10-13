@@ -340,9 +340,10 @@ try {
   await m3close(2);
   await step("连接-MCP 抽屉", async () => {
     await page.goto(base + "/#/connections/mcp");
-    // 单一主助手批 2：主按钮「接入 MCP」交给 Kumi 一步步接；手动填表退为次要按钮「手动添加」
+    // 主按钮「接入 MCP」交给 Kumi 一步步接；手动填表收进「⋯ → 手动填写」（一致性审查附录 A-11）
     await page.locator("[data-mcp-connect]").filter({ hasText: "接入 MCP" }).first().waitFor();
-    await page.getByRole("button", { name: "手动添加", exact: true }).first().click();
+    await page.locator("[data-mcp-more]").first().click();
+    await page.getByRole("menuitem", { name: "手动填写", exact: true }).click();
     await m3drawer().getByLabel("服务地址").waitFor();
     await m3drawer().getByRole("combobox", { name: "认证方式" }).waitFor();
   });

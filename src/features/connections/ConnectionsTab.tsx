@@ -1,5 +1,6 @@
 import { createElement, useEffect, useRef, useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { MoreHorizontal, Plus, Sparkles } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { openKumiBuild } from "@/features/home/openKumi";
 import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
@@ -112,18 +113,25 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
   };
 
   const target = deleting ?? shown.current;
-  // MCP：主按钮「接入 MCP」让 Kumi 一步步接（找地址 → 建连接 → 授权 → 选工具）；手动填表退为次要
+  // MCP：唯一的主入口是「接入 MCP」，让 Kumi 一步步接（找地址 → 建连接 → 授权 → 选工具）；手动填表收进「⋯ → 手动填写」
+  // （一致性审查附录 A-11：不再并列两套做同一件事的入口）
   const add = owner ? (
     kind === "mcp" ? (
       <>
-        <Button variant="secondary" onClick={() => openDrawer(null, "config")}>
-          <Plus />
-          {t("手动添加")}
-        </Button>
         <Button onClick={() => openKumiBuild("mcp")} data-mcp-connect>
           <Sparkles />
           {t("接入 MCP")}
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={t("更多添加方式")} data-mcp-more>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => openDrawer(null, "config")}>{t("手动填写")}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </>
     ) : (
       <Button onClick={() => openDrawer(null, "config")}>

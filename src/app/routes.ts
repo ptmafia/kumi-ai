@@ -3,8 +3,12 @@
  * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
  * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
  */
-/** agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签） */
-export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations", "agents"] as const;
+/**
+ * agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签）。
+ * 一致性审查附录 A-7 / A-10：没有「工具」「记忆」页签了——工具并进技能，团队记忆在「Kumi 助手」，Agent 记忆在 Agent 编辑页；
+ * 旧地址 #/connections/tools 解析成技能页签、#/connections/memory 解析成「Kumi 助手」。系统集成放第一个（营销人最常用）。
+ */
+export const CONNECTION_TABS = ["integrations", "skills", "mcp", "agents"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 // 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面；单一主助手效果图 10：Kumi 助手在最前）
 export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
@@ -162,10 +166,12 @@ export function fromLegacy(view: string, id = ""): Route {
     case "agent":
       return { name: "agent", agentId: id || "new" };
     case "tools":
-    case "mcp":
     case "skills":
+      return { name: "connections", tab: "skills" };
+    case "mcp":
+      return { name: "connections", tab: "mcp" };
     case "memory":
-      return { name: "connections", tab: view };
+      return { name: "settings", tab: "assistant" };
     case "artifacts":
       return { name: "assets" };
     case "settings":
@@ -218,7 +224,9 @@ function parse(raw: string): Route {
       const id = p.get("id");
       const q = p.get("q");
       const back = safeBack(p.get("back"));
-      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
+      if (seg[1] === "memory") return { name: "settings", tab: "assistant" };
+      const tab = seg[1] === "tools" ? "skills" : inList(CONNECTION_TABS, seg[1]) ? seg[1] : "integrations";
+      return { name: "connections", tab, ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
     }
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };

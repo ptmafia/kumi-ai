@@ -134,7 +134,7 @@ const dict: Record<string, string> = {
   "Agent 已保存": "Agent saved",
   "已达上限，取消勾选其他项后才能再选": "Limit reached. Deselect another item to choose this one.",
   "管理": "Manage",
-  "还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。": "No skills yet. Upload a SKILL.md or a full ZIP skill package, then attach it to an agent.",
+  "还没有技能。先在「连接与能力 → 技能」里新建或上传。": "No skills yet. Create or upload one in \"Connections → Skills\" first.",
   "1 个文件 · 按需加载": "1 file · Loaded on demand",
   "{n} 个文件 · 按需加载": "{n} files · Loaded on demand",
   "还没有工具。": "No tools yet.",

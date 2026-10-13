@@ -229,7 +229,9 @@ export function canSubmitConnection(state: { deletedElsewhere: boolean; readOnly
  * 无认证时这次填的密钥不发（withAuth 已经清掉，这里再兜一次），已保存的密钥原样保留（裁定 M3-11）。
  * 工具切到内置后不提交密钥（F4：secretAllowed 按 type==="http" 判断，withType 已经清了草稿，这里再兜一次）。
  */
-export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original: Resource | null) {
+export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original: Resource | null, o: { skillId?: string } = {}) {
+  // 工具附带在技能下（一致性审查附录 A-10）：新建时记下所属技能，编辑时保留原来的
+  const skillId = o.skillId || (original?.data?.skillId as string | undefined);
   // 请求头始终尝试解析当前草稿值（不再按 needsUrl 门控）：工具切到内置后 url/headers 字段虽然隐藏，
   // 但草稿里的值要原样保留并提交，切回 HTTP 时才不丢数据（F4，与旧 ConnectionForm 行为一致）。
   // 解析失败（理论上不会发生：可见时已经过 validateConnection 校验）时退回 {}，不让保存崩溃。
@@ -247,6 +249,7 @@ export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original
           headers,
           approval: d.approval,
           enabled: d.enabled,
+          ...(skillId ? { skillId } : {}),
         }
       : {
           url: d.url.trim(),

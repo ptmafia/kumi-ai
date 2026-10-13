@@ -27,7 +27,7 @@ const { getOntology } = await import("../server/ontology/defs.ts");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_prev_set", userId: "u_prev_set", name: "Prev" });
 await addFakeIntegrations(ctx, fake, ["meta"]);
 seedDouble11(fake);
-const slug = fake.integrations().meta.data.slug;
+const slug = String(fake.integrations().meta.data.slug);
 
 test("loadRuntime：settings 覆盖按本体 id 换掉库里的设置（试算还没保存的设置）", async () => {
   const id = (await getOntology(ctx, "core")).id;

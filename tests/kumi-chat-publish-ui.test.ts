@@ -27,7 +27,7 @@ test("提问卡：Kumi 会话里写「跳过，让 Kumi 自己判断」；不给
   assert.match(renderToStaticMarkup(h(QuestionCard, { question: q, canAnswer: true, onAnswer: async () => ({ ok: true }) })), /跳过，让 Agent 自己判断/);
 });
 
-const data = { kind: ONTOLOGY_PUBLISHED_TYPE, ontologyId: "ontology_c", layer: "core" as const, name: "DTC 投放", v: 1, types: 6, metrics: 12, sources: ["Meta 广告", "Shopify"], questions: ["双 11 各渠道 ROAS（平台口径）", "这批新客的复购怎么样？", "上周各渠道花了多少钱？"] };
+const data: any = { kind: ONTOLOGY_PUBLISHED_TYPE, ontologyId: "ontology_c", layer: "core" as const, name: "DTC 投放", v: 1, types: 6, metrics: 12, sources: ["Meta 广告", "Shopify"], questions: ["双 11 各渠道 ROAS（平台口径）", "这批新客的复购怎么样？", "上周各渠道花了多少钱？"] };
 
 test("「已发布，现在就可以问」卡：一行摘要、3 个建议问题按钮、查看本体；不能发时按钮不可点并写原因", () => {
   const html = renderToStaticMarkup(h(OntologyPublishedCard, { data, onAsk: () => {} }));

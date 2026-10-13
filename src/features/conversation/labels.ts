@@ -97,6 +97,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   import_objects: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("导入数据") }),
   // 本体构建：检查与基准问题（计划 M2-6）
   run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
+  publish_ontology: () => ({ kind: "tool", kindLabel: t("本体"), name: t("发布") }),
   save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),
   // 本体搭建（Kumi）的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
   get_ontology: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看本体草稿") }),

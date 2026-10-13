@@ -53,6 +53,7 @@ import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
 import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { isKumiConfig } from "../../../shared/assistant.ts";
+import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
@@ -772,11 +773,13 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
+    // Kumi 会话一律「给 Kumi 发消息…」（走查 walk-final3，运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
+    // @ 了别的 Agent 时写给它
+    placeholder: responderAgent && !live.running
         ? t("给 {name} 发消息", { name: responderAgent.name })
         : kumiSession
-          // Kumi 会话一律「给 Kumi 发消息…」（走查 walk-final3；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）
           ? t("给 Kumi 发消息…")
+        : live.running ? t("Agent 运行中，可以补充要求…")
         : buildChoice
           ? buildIntentHint({ kind: buildChoice })
         : agent && mentionable.length
@@ -880,7 +883,11 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
             setBuildChoice(null);
             go();
           })
-          .catch((e) => toast.error(t("没能进入搭建：{message}", { message: (e as Error).message })))
+          // 被套餐拦下（402，例如应用数满了）：外壳统一弹升级对话框，不再叠提示
+          .catch((e) => {
+            const err = e as { status?: number; code?: unknown };
+            if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("没能进入搭建：{message}", { message: (e as Error).message }));
+          })
           .finally(() => setSending(false));
         return;
       }

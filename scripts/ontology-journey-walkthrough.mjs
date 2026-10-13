@@ -1168,6 +1168,7 @@ try {
   }
 } finally {
   writeFileSync(join(out, "trace.txt"), trace.join("\n"));
+  writeFileSync(join(out, "model-texts.txt"), modelTexts.join("\n---\n"));
   await browser?.close();
   server.kill();
   model.close();

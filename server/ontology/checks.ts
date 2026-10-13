@@ -380,6 +380,21 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
           plan = await publishPlan(t, p);
         }
         const r = await publish(user, plan.data.ontologyId, { expectedDraftHash: plan.check.draftHash, fromSession: t.sessionId });
+        // 这次运行开始时装的本体是发布前的（一次运行内版本固定）：发布后重装，同一次运行里接着就能用新版本问、导入数据
+        t.ontology = undefined;
+        t.ontologyCatalog = undefined;
+        // Kumi 的本体范围是运行开始时「已发布、看得到的」：第一次发布的这套补进来
+        const scope = t.effectiveCfg?.ontology;
+        if (t.effectiveCfg && !(scope?.ids ?? []).includes(plan.data.ontologyId))
+          t.effectiveCfg = { ...t.effectiveCfg, ontology: { ...(scope ?? {}), ids: [...(scope?.ids ?? []), plan.data.ontologyId], actions: scope?.actions ?? [] } };
+        // 在这个会话里发布就是收尾：还在本体搭建里（发布收尾没认出它，例如没记过进度）也退出，页头「本体已发布 · 5/5」
+        if (t.build?.active && t.build.kind === "ontology") {
+          const { endBuild, withBuildFlags } = await import("../engine/build-modes.ts");
+          t.build = await endBuild(t.ctx, t.sessionId, "published", t.runId || undefined);
+          if (t.effectiveCfg) t.effectiveCfg = withBuildFlags(t.effectiveCfg, null);
+        }
+        const { applyBuildTools } = await import("../engine/tools.ts");
+        await applyBuildTools(t).catch((e) => console.warn("[ontology] 发布后换本体工具失败：" + (e instanceof Error ? e.message : String(e))));
         const card = await publishedCardData(user, plan.data.ontologyId, { name: plan.data.name });
         // i18n-ignore：给模型看的话
         const next =

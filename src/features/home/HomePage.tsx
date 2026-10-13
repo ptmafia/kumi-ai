@@ -28,6 +28,7 @@ import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LAN
 import { useBuildGate } from "./useBuildGate";
 import type { SessionBuildKind } from "../../../shared/types";
 import { openKumiBuild } from "./openKumi";
+import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { OnboardingCard, Suggestions } from "./Suggestions";
 import { KumiMark } from "@/components/brand/KumiLogo";
 
@@ -236,7 +237,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {
-      toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
+      // 被套餐或积分拦下（402）：外壳统一弹升级对话框，这里不再叠一条提示（420 宽时会压住对话框的按钮）
+      const err = e as { status?: number; code?: unknown };
+      if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
       setBusy(false);
     }
   };

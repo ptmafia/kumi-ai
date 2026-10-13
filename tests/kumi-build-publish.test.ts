@@ -76,6 +76,7 @@ test("说「发布吧」：publish_ontology 的确认卡是发布检查，点「
   await touchDraft();
   let tools: string[] = [];
   let result: any = null;
+  let after: string[] = [];
   script = (i) => {
     const n = i.toolResults.length;
     if (n === 0) {
@@ -84,6 +85,7 @@ test("说「发布吧」：publish_ontology 的确认卡是发布检查，点「
     }
     if (n === 1) {
       result = jsonOf(i.toolResults[0].content);
+      after = i.tools;
       return { text: "发布好了。" };
     }
     return { text: "好" };
@@ -105,6 +107,8 @@ test("说「发布吧」：publish_ontology 的确认卡是发布检查，点「
   assert.equal(done.status, "completed", done.error);
   assert.equal(ontologyData(await getOntology(owner, "core")).v, before + 1, "发布了新版本");
   assert.equal(result.published, true);
+  // 发布后同一次运行里接着导入上传的表格：导入工具还在（发布收尾退出搭建只撤搭建工具）
+  for (const name of ["list_import_files", "preview_import", "import_objects"]) assert.ok(after.includes(name), `发布后还有 ${name}：${after.join(",")}`);
   assert.ok(result.questions.length >= 1, JSON.stringify(result));
   const res = (await messagesOf(sid)).find((m) => m.role === "toolResult" && m.data.toolCallId === "c_pub").data;
   assert.equal(res.details.kind, ONTOLOGY_PUBLISHED_TYPE);

@@ -306,7 +306,7 @@ try {
     const before = bodies.length;
     await box().fill("/app-creator 做一个报名表");
     await p.locator("[data-composer-locked]").waitFor();
-    check((await p.locator("[data-composer-locked]").innerText()).includes("这个 Agent 还不能做应用"), "说明不对：" + (await p.locator("[data-composer-locked]").innerText()));
+    check((await p.locator("[data-composer-locked]").innerText()).includes("这个 Agent 还不能新建应用"), "说明不对：" + (await p.locator("[data-composer-locked]").innerText()));
     check(await p.locator('[data-composer-root] button[aria-label="发送"]').isDisabled(), "发送键应不可用");
     await box().press("Enter");
     await p.waitForTimeout(800);
@@ -538,7 +538,7 @@ try {
   // ---- 「+」菜单的「让 Kumi 搭」（2026-10-13 二）：只放有权限的项（所有者：五项都有，接入 MCP 只给所有者）；选了是输入框里可移除的标签，
   //      占位写这种搭建怎么开口；会话页选了再发送 = 先 POST /sessions/:id/build/start，页头变成搭建标签
   const BUILD_OPTIONS = ["ontology", "integration", "app", "skill", "mcp"];
-  const BUILD_LABELS = ["搭本体", "接数据", "做应用", "存成技能", "接入 MCP"];
+  const BUILD_LABELS = ["新建本体", "接入数据", "新建应用", "新建技能", "接入 MCP"];
   /** 1280×800 与 420×800 各截一张到 shotsDir（prepare 在每个尺寸下把界面摆好） */
   const pairShots = async (name, prepare) => {
     for (const [w, h] of [
@@ -583,12 +583,12 @@ try {
     await openBuildMenu();
     await p.locator('[data-build-option="ontology"]').click();
     await buildChip("ontology").waitFor();
-    check((await buildChip("ontology").innerText()).trim() === "搭本体", "标签文字不对：" + (await buildChip("ontology").innerText()));
+    check((await buildChip("ontology").innerText()).trim() === "新建本体", "标签文字不对：" + (await buildChip("ontology").innerText()));
     check((await box().getAttribute("placeholder")) === "告诉 Kumi 你要分析什么，它会一步步问你", "选了搭本体时占位不对：" + (await box().getAttribute("placeholder")));
     await pairShots("chip-02-首页选中搭本体标签", async () => {
       await buildChip("ontology").waitFor();
     });
-    await buildChip("ontology").getByRole("button", { name: "取消「搭本体」" }).click();
+    await buildChip("ontology").getByRole("button", { name: "取消「新建本体」" }).click();
     await buildChip("ontology").waitFor({ state: "detached", timeout: 5000 });
     check((await box().getAttribute("placeholder")) === "问 Kumi…", "去掉标签后占位没回到「问 Kumi…」：" + (await box().getAttribute("placeholder")));
   });

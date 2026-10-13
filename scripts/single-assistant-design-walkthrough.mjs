@@ -143,7 +143,7 @@ try {
     await check(page, tag, ["[data-composer-root]"]);
     await plus(page).click();
     const items = await page.locator("[data-build-option]").allTextContents();
-    if (items.join("|") !== "搭本体|接数据|做应用|存成技能|接入 MCP") errors.push(`[${tag}] 「让 Kumi 搭」的项不对：${items.join("|")}`);
+    if (items.join("|") !== "新建本体|接入数据|新建应用|新建技能|接入 MCP") errors.push(`[${tag}] 「让 Kumi 搭」的项不对：${items.join("|")}`);
     await shot(page, `02-首页-加号菜单-让Kumi搭-${width}`);
     await check(page, tag, ["[role=menu]"]);
     await page.keyboard.press("Escape");
@@ -171,7 +171,7 @@ try {
     await page.locator("[data-composer]").focus();
     await page.keyboard.press("Shift+Tab");
     const xName = await page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
-    if (xName !== "取消「接数据」") errors.push(`[${tag}] Shift+Tab 没到标签的 ×：${xName}`);
+    if (xName !== "取消「接入数据」") errors.push(`[${tag}] Shift+Tab 没到标签的 ×：${xName}`);
     await page.keyboard.press("Enter");
     await page.waitForTimeout(100);
     if ((await chip.count()) !== 0) errors.push(`[${tag}] 按 Enter 没移除标签`);
@@ -192,10 +192,10 @@ try {
     await shot(page, `05-入口-新建本体-首页标签与预填-${width}`);
     await page.locator('[data-composer-chip="build"] button').click();
     if ((await page.locator("[data-composer]").inputValue()) !== "") errors.push(`[${tag}] 取消标签后没改过的预填应一起清掉`);
-    // 连接与能力：MCP「接入 MCP」、技能「创建技能」、系统集成「接入数据」；应用「新建应用」
+    // 连接与能力：MCP「接入 MCP」、技能「新建技能」、系统集成「接入数据」；应用「新建应用」
     for (const [hash, btn, kind, name] of [
       ["#/connections/mcp", "接入 MCP", "mcp", "06-连接与能力-MCP-入口"],
-      ["#/connections/skills", "创建技能", "skill", "07-连接与能力-技能-入口"],
+      ["#/connections/skills", "新建技能", "skill", "07-连接与能力-技能-入口"],
       ["#/connections/integrations", "接入数据", "integration", "08-连接与能力-系统集成-入口"],
       ["#/apps/mine", "新建应用", "app", "09-应用-我的-入口"],
     ]) {
@@ -268,7 +268,7 @@ try {
     // 会话页「+」：已经在接入里时不再列「接数据」
     await plus(page).click();
     const convItems = await page.locator("[data-build-option]").allTextContents();
-    if (convItems.includes("接数据")) errors.push(`[${tag}] 已经在接入里，「+」不该再列「接数据」：${convItems.join("|")}`);
+    if (convItems.includes("接入数据")) errors.push(`[${tag}] 已经在接入里，「+」不该再列「接数据」：${convItems.join("|")}`);
     await shot(page, `15-会话-加号菜单-${width}`);
     await page.keyboard.press("Escape");
     // 结束搭建：失败提示写原因；成功后页头回到只有会话名，提示里能「接着搭」
@@ -367,7 +367,7 @@ try {
         await check(page, tag, ["[data-assistant-permissions]"]);
       }
       // 用户内容（人名、连接名、会话名）除外
-      const body = (await page.locator("body").innerText()).replace(/王小明的工作空间|王小明|^王$|演示模型|双 11[^\n]*|10 月投放复盘|Shopify 接入|新会话|周敏|做个周报看板|Shopify 海外旗舰店[^\n]*|示例营销指标|指标计算器/gm, "");
+      const body = (await page.locator("body").innerText()).replace(/王小明的工作空间|王小明|^王$|演示模型|双 11[^\n]*|10 月投放复盘|Shopify 接入|新会话|周敏|做个周报看板|Shopify 海外旗舰店[^\n]*|示例营销指标|指标计算器|落地页诊断/gm, "");
       if (l === "en" && /[一-鿿]/.test(body)) errors.push(`[${tag}] 英文界面里有汉字：${(body.match(/[^\n]*[一-鿿][^\n]*/) ?? [""])[0].slice(0, 60)}`);
       await ctx.close();
     }

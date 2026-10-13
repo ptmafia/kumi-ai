@@ -204,10 +204,8 @@ try {
 
   for (const [hash, name] of [
     ["#/connections/agents", "连接-Agent"],
-    ["#/connections/tools", "连接-工具"],
     ["#/connections/mcp", "连接-MCP"],
     ["#/connections/skills", "连接-Skills"],
-    ["#/connections/memory", "连接-记忆"],
     ["#/assets", "资产库"],
     ["#/settings/models", "设置-模型"],
     ["#agents", "旧链接重定向"],
@@ -310,7 +308,7 @@ try {
   // ---- M3：新页面字阶（spec §4.2）。原 ui-audit-legacy 的"旧页面基准字号"比较 body 13px 与
   // 已删除的 .legacy-page 14px；旧页面全部下线后，改为核对新字阶的基准值（body 用 --text-ui）没有退回
   await step("新页面字阶", async () => {
-    await page.goto(base + "/#/connections/tools");
+    await page.goto(base + "/#/connections/skills");
     const size = await page.evaluate(() => getComputedStyle(document.body).fontSize);
     if (size !== "13px") throw new Error(`新页面字阶基准应为 13px（--text-ui），实测 ${size}`);
   });
@@ -328,10 +326,11 @@ try {
       .waitFor({ state: "detached", timeout: 5000 })
       .catch((e) => errors.push("抽屉没有关上：" + e.message.slice(0, 120)));
   };
+  // 工具并进技能（一致性审查附录 A-10）：内置工具在「技能」页签的「内置工具」组里
   await step("连接-工具抽屉", async () => {
-    await page.goto(base + "/#/connections/tools");
-    await page.getByRole("list", { name: "工具", exact: true }).getByRole("listitem").filter({ hasText: "示例营销指标" }).getByRole("button", { name: "编辑", exact: true }).click();
-    await m3drawer().getByRole("heading", { name: "示例营销指标" }).waitFor();
+    await page.goto(base + "/#/connections/skills");
+    await page.getByRole("list", { name: "内置工具", exact: true }).getByRole("listitem").filter({ hasText: "指标计算器" }).getByRole("button", { name: "编辑", exact: true }).click();
+    await m3drawer().getByRole("heading", { name: "指标计算器" }).waitFor();
     const close = await m3drawer().locator(':scope > button[aria-label]').last().getAttribute("aria-label");
     if (close !== "关闭") throw new Error(`抽屉关闭按钮的可访问名称应为「关闭」，实测 ${close}`);
     await m3drawer().getByRole("combobox", { name: "工具类型" }).click();
@@ -351,14 +350,16 @@ try {
   await step("连接-Skills 抽屉", async () => {
     await page.goto(base + "/#/connections/skills");
     // 列表里还有 Agent 运行时装上的内置技能（交互卡片等），按名字找示例技能那一行
-    await page.getByRole("list", { name: "技能", exact: true }).getByRole("listitem").filter({ hasText: "landing-page-diagnosis" }).getByRole("button", { name: "查看", exact: true }).first().click();
+    await page.getByRole("list", { name: "技能", exact: true }).getByRole("listitem").filter({ hasText: "落地页诊断" }).getByRole("button", { name: "查看", exact: true }).first().click();
     await m3drawer().getByRole("combobox", { name: "选择文件" }).waitFor();
     await m3drawer().getByText("落地页诊断").first().waitFor();
   });
   await m3close();
+  // 团队记忆在「Kumi 助手 → 团队说明」下面（一致性审查附录 A-7）；旧地址 #/connections/memory 转到这里
   await step("连接-记忆抽屉", async () => {
     await page.goto(base + "/#/connections/memory");
-    await page.getByRole("button", { name: "添加记忆", exact: true }).first().click();
+    await page.waitForURL(/#\/settings\/assistant$/, { timeout: 10000 });
+    await page.locator("[data-team-memory]").getByRole("button", { name: "添加记忆", exact: true }).first().click();
     await m3drawer().getByLabel("标题", { exact: true }).waitFor();
   });
   await m3close();
@@ -367,8 +368,8 @@ try {
   const confirmGone = () => page.locator('[data-slot="alert-dialog-content"]').waitFor({ state: "detached" });
   await step("连接-抽屉离开确认", async () => {
     // 先在应用里换一次地址：后退要落在同一个文档里的 hashchange 上（page.goto 之后的后退会整页加载，走不到路由守卫）
-    await page.evaluate(() => (location.hash = "#/connections/tools"));
-    const row = page.getByRole("list", { name: "工具", exact: true }).getByRole("listitem").filter({ hasText: "指标计算器" });
+    await page.evaluate(() => (location.hash = "#/connections/skills"));
+    const row = page.getByRole("list", { name: "内置工具", exact: true }).getByRole("listitem").filter({ hasText: "指标计算器" });
     await row.getByRole("button", { name: "编辑", exact: true }).click();
     const desc = m3drawer().getByLabel("描述", { exact: true });
     const saved = await desc.inputValue();
@@ -377,7 +378,7 @@ try {
     await discardAsk().waitFor();
     await discardAsk().getByRole("button", { name: "取消", exact: true }).click();
     await confirmGone();
-    if (!page.url().endsWith("#/connections/tools")) throw new Error("后退应被拦下，地址不变：" + page.url());
+    if (!page.url().endsWith("#/connections/skills")) throw new Error("后退应被拦下，地址不变：" + page.url());
     if ((await desc.inputValue()) !== saved + "（走查改动）") throw new Error("取消后抽屉里的改动应当还在");
     await m3drawer().getByRole("button", { name: "关闭", exact: true }).click(); // 右上角 ✕
     await discardAsk().waitFor();
@@ -614,9 +615,9 @@ try {
   });
   // ---- M3：查看者看连接页、设置页、带步骤的已完成会话（M1 报告遗留：查看者会话页的渲染覆盖）
   await step("查看者-连接页", async () => {
-    await page.goto(base + "/#/connections/tools");
+    await page.goto(base + "/#/connections/mcp");
     await page.getByRole("note").filter({ hasText: "只有工作空间所有者可以修改连接" }).waitFor();
-    if (await page.getByRole("button", { name: "添加工具", exact: true }).count()) throw new Error("查看者不应看到「添加工具」");
+    if (await page.locator("[data-mcp-connect]").count()) throw new Error("查看者不应看到「接入 MCP」");
   });
   await step("查看者-设置页", async () => {
     await page.goto(base + "/#/settings/members");

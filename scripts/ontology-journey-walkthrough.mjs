@@ -1115,13 +1115,13 @@ try {
     const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
     await chip.waitFor({ timeout: 15000 });
     const ct = (await chip.innerText()).trim();
-    if (!/搭本体/.test(ct)) errors.push(`[S4] 输入框里的能力标签应是「搭本体」：${ct}`);
+    if (!/新建本体/.test(ct)) errors.push(`[S4] 输入框里的能力标签应是「新建本体」（与页面按钮同名，一致性审查附录 A-4）：${ct}`);
     if (await page.locator("[data-home-build-intent]").count()) errors.push("[S4] 输入框上方不该再有搭建意图那一行");
     const v = await box.inputValue();
     if (v !== "帮我新建一个本体") errors.push(`[S4] 预填不对：${v}`);
     await allViewports("S07-新建本体-首页搭本体标签与预填");
     await noAgentWords("S4");
-    await chip.getByRole("button", { name: "取消「搭本体」" }).click();
+    await chip.getByRole("button", { name: "取消「新建本体」" }).click();
     await chip.waitFor({ state: "detached", timeout: 5000 });
     // 「+」菜单里「让 Kumi 搭」：所有者能看到全部五种
     await page.getByRole("button", { name: /^添加附件、引用资产/ }).first().click();

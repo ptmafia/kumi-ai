@@ -69,7 +69,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       name={r.name}
       description={connectionDescription(r, undefined, !owner)}
       pills={connectionPills(r)}
-      primary={{ label: owner && r.data?.type !== "builtin" ? t("编辑") : t("查看"), onClick: () => openTool(r.id) }}
+      primary={{ label: owner ? t("编辑") : t("查看"), onClick: () => openTool(r.id) }}
       menu={
         owner && r.data?.type !== "builtin"
           ? [
@@ -242,7 +242,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           open={!!toolDrawer}
           tab={toolSlot.tab}
           onTab={(tab) => setToolDrawer((d) => (d ? { ...d, tab } : d))}
-          readOnly={!owner || toolResource?.data?.type === "builtin"}
+          readOnly={!owner}
           refresh={refresh}
           onClose={closeTool}
           onShow={(id, tab) => setToolDrawer((d) => (d ? { ...d, id, tab } : d))}

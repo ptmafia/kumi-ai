@@ -17,9 +17,7 @@ mkdirSync(out, { recursive: true });
 const PAGES = [
   ["home", "/#/"],
   ["agents", "/#/agents"],
-  ["connections-tools", "/#/connections/tools"],
   ["connections-skills", "/#/connections/skills"],
-  ["connections-memory", "/#/connections/memory"],
   ["assets", "/#/assets"],
   ["ontology", "/#/ontology"],
   ["ontology-core", "/#/ontology/core"],

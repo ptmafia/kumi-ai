@@ -1209,9 +1209,10 @@ try {
         "main h1, main h2",
       ]),
       ["资产", "/#/assets", "main h1"],
-      ["评估-概览", "/#/evals", "main h1"],
-      ["评估-运行", "/#/evals/runs", "main h1"],
-      ["评估-评估集", "/#/evals/sets", "main h1"],
+      // 评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）
+      ["质量-概览", "/#/settings/assistant/quality", "main h1, main h2"],
+      ["质量-运行", "/#/settings/assistant/quality/runs", "main h1, main h2"],
+      ["质量-评估集", "/#/settings/assistant/quality/sets", "main h1, main h2"],
     ];
     for (const lang of ["en", "ja"]) {
       await setLocale(main, lang);
@@ -1261,9 +1262,10 @@ try {
       ["公共本体", "/#/ontology/core", "[data-ontology-tabs], main h1"],
       ...SETTINGS_TABS.map((tab) => [`设置-${tab}`, `/#/settings/${tab}`, "main h1, main h2"]),
       ["资产", "/#/assets", "main h1"],
-      ["评估-概览", "/#/evals", "main h1"],
-      ["评估-运行", "/#/evals/runs", "main h1"],
-      ["评估-评估集", "/#/evals/sets", "main h1"],
+      // 评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）
+      ["质量-概览", "/#/settings/assistant/quality", "main h1, main h2"],
+      ["质量-运行", "/#/settings/assistant/quality/runs", "main h1, main h2"],
+      ["质量-评估集", "/#/settings/assistant/quality/sets", "main h1, main h2"],
     ];
     const OPENERS = /^(新建|邀请|添加|上传|New|Invite|Add|Upload|新規|招待|追加|アップロード)/;
     for (const [row, langs] of [["M02", ["zh"]], ["M04", ["en", "ja"]]]) {

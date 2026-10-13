@@ -63,9 +63,10 @@ test("测法真实存在：测试文件里找得到测试名、走查脚本存�
       }
       if (s.kind === "walk") assert.ok(existsSync(s.script), `${r.id}：${s.script} 不存在`);
       if (s.kind === "perf") assert.ok(existsSync("scripts/gate/perf.mjs"));
-      if (s.kind === "real" && cases.filter((c) => c.gateId === r.id).length < 3) missingReal.push(r.id);
+      // K06 按 D06–D08 样本里的 en / ja 部分统计，不单独出题
+      if (s.kind === "real" && r.id !== "K06" && cases.filter((c) => c.gateId === r.id).length < 3) missingReal.push(r.id);
     }
-  if (missingReal.length) console.log(`真实模型行题数不足 3 道（跑表时按没有题处理）：${missingReal.join("、")}`);
+  assert.deepEqual(missingReal, [], `真实模型行题数不足 3 道：${missingReal.join("、")}`);
 });
 
 test("还没有测法（todo）的行：列出清单", () => {

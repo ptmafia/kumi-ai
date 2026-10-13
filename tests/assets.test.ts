@@ -250,6 +250,10 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   const failed = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "npm install 失败" }, canStart: true, onStart: () => {} }));
   assert.match(failed, /npm install 失败/);
   assert.match(failed, />重试</);
+  // 平台没开通执行服务、没有权限这类重试也不会好的原因（4xx）：只写原因与下一步，不给「重试」（门槛 F05）
+  const blocked = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "平台还没有开通执行服务，暂时不能运行项目预览，请联系平台管理员", retryable: false }, canStart: true, onStart: () => {} }));
+  assert.match(blocked, /请联系平台管理员/);
+  assert.doesNotMatch(blocked, />重试</);
   const viewer = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: false, onStart: () => {} }));
   assert.match(viewer, /编辑者/);
 });

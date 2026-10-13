@@ -58,6 +58,7 @@ const agentData = (extra: any = {}) =>
   }) as any;
 
 let folderId = "";
+let hiddenToolId = "";
 let agentId = "";
 test("移动的影响（dryRun）：Agent 默认全员可编辑，移进私有目录会收窄；保持现有分享不收窄；不实际移动", async () => {
   const f = await call(ALICE, "/assets/folders", "POST", { name: "销售组" });
@@ -111,6 +112,7 @@ test("单独授权叠加在目录之上；保持现有分享移动时不改可�
   const skill = await call(ALICE, "/assets/folders", "POST", { name: "公开目录" });
   await call(ALICE, `/assets/${skill.body.id}/sharing`, "PUT", { visibility: "view" });
   const t = await addResource(alice, "tool", "查询订单", { description: "", type: "http", url: "https://example.com/orders", method: "GET", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true });
+  hiddenToolId = t.id;
   const impact = await call(ALICE, `/assets/${t.id}`, "PATCH", { parentId: skill.body.id, dryRun: true });
   assert.equal(impact.body.narrows, false, "工具默认全员可查看，目录也是全员可查看");
   await call(ALICE, `/assets/${t.id}`, "PATCH", { parentId: folderId, sharing: "keep" });
@@ -137,7 +139,13 @@ test("目录里有 Agent 等不能进回收站的资产：目录不能删；移�
   assert.equal((await call(ALICE, `/resources/${agentId}`)).status, 200, "Agent 还在");
   const tools = (await call(ALICE, `/assets?parentId=${folderId}`)).body.items.filter((x: any) => !["page", "folder"].includes(x.kind));
   for (const x of tools) await call(ALICE, `/assets/${x.id}`, "PATCH", { parentId: null });
+  // 工具在技能里管、资产库不列（附录 A-1 / A-24）：用户看不到也移不出，不能因为它删不了目录——移回根目录、不删
+  assert.ok(!tools.some((x: any) => x.id === hiddenToolId), "资产库目录列表里不列工具");
   assert.equal((await call(ALICE, `/assets/${folderId}`, "DELETE")).status, 200);
+  assert.equal((await call(ALICE, `/resources/${hiddenToolId}`)).status, 200, "目录里的工具没被删");
+  const tool = await repo.getAsset(alice, hiddenToolId, { withData: false });
+  assert.equal(tool.parentId, null, "移回根目录");
+  assert.ok(!tool.deletedAt, "不进回收站");
 });
 
 test("Agent 运行时加载它绑定的工具不受目录权限影响（工具在别人看不到的目录里也照常编译）", async () => {
@@ -176,10 +184,16 @@ test("C1：彻底删除（?purge=1）一个正常目录，里面有能删但不�
   const f = await repo.createAsset(owner, "folder", "C1 目录", {});
   const tool = await addResource(owner, "tool", "C1 工具", toolData());
   assert.equal((await call(OWNER, `/assets/${tool.id}`, "PATCH", { parentId: f.id, sharing: "keep" })).status, 200);
-  await addResource(owner, "agent", "C1 Agent", agentData({ toolIds: [tool.id] }));
+  const agent = await addResource(owner, "agent", "C1 Agent", agentData({ toolIds: [tool.id] }));
+  assert.equal((await call(OWNER, `/assets/${agent.id}`, "PATCH", { parentId: f.id, sharing: "keep" })).status, 200);
   const del = await call(OWNER, `/assets/${f.id}?purge=1`, "DELETE");
   assert.equal(del.status, 409, JSON.stringify(del.body));
+  assert.equal((await call(OWNER, `/resources/${agent.id}`)).status, 200, "Agent 还在");
+  // 工具资产库不列（在技能里管）：不拦删除，移回根目录、不删（附录 A-1 / A-24）
+  assert.equal((await call(OWNER, `/assets/${agent.id}`, "PATCH", { parentId: null, sharing: "keep" })).status, 200);
+  assert.equal((await call(OWNER, `/assets/${f.id}?purge=1`, "DELETE")).status, 200);
   assert.equal((await call(OWNER, `/resources/${tool.id}`)).status, 200, "工具还在");
+  assert.equal((await repo.getAsset(owner, tool.id, { withData: false })).parentId, null, "工具移回根目录");
 });
 
 test("M3：保留期清理（系统身份）彻底删除回收站里的目录时，混进去的 Agent 移回根目录、不删；移动在锁内复查目标目录", async () => {

@@ -2827,5 +2827,7 @@ const dict: Record<string, string> = {
   "活动现在是否在投放。": "Whether the campaign is running.",
   "投放中": "Active",
   "已被删除": "Deleted",
+  "服务重启打断了这次检查的提醒，重启后已补发": "A service restart interrupted this check's alerts; they were sent after the restart",
+  "服务重启打断了这次检查的提醒，重启后已补发；交给 Kumi 的分析与动作没有做完，需要的话手动再问一次": "A service restart interrupted this check's alerts; they were sent after the restart. The analysis and actions handed to Kumi didn't finish—ask again if you need them",
 };
 export default dict;

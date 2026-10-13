@@ -267,6 +267,11 @@ export type RuleRunDetail = {
   notes: BuildNote[];
   /** 用到的分群 / 指标的版本（口径变了时运行记录写「从 vN 起用新口径」） */
   v?: number;
+  /**
+   * 提醒还没发完：检查写了运行记录（下一次检查已经排到下个检查时间），正在做响应或发提醒。发完去掉；
+   * 中途服务重启时由接手的实例补发（门槛 G08：重启后当天只提醒 1 次，不漏发）。
+   */
+  pendingDelivery?: { type: string | null; typeTitle?: string; event: "enter" | "leave" };
 };
 
 /** ontology_rule 通知的 data（站内铃铛、每日汇总邮件都读它；同一规则同一收件人 1 小时内合并） */

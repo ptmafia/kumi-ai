@@ -77,7 +77,7 @@ test("G08：对照——不重启时，9:00 检查后当天提醒 1 次", async 
   assert.equal((await okRuns(rule.id, day - H, day + 23 * H)).length, 1);
 });
 
-test("G08：9:00 检查取数时重启（平台请求挂着）：重启后补跑，当天只提醒 1 次", { todo: "门槛 G08：停机中止的检查被记成一次失败（「服务停机」），下一次检查排到明天 9:00，当天漏跑（0 次提醒）" }, async () => {
+test("G08：9:00 检查取数时重启（平台请求挂着）：重启后补跑，当天只提醒 1 次", async () => {
   const day = DAY0 + 24 * H;
   const rule = await freshRule(day, "取数时重启");
   fake.delayMs.meta = 1500;
@@ -94,7 +94,7 @@ test("G08：9:00 检查取数时重启（平台请求挂着）：重启后补跑
   assert.equal((await okRuns(rule.id, day - H, day + 23 * H)).length, 1, "当天检查（ok）1 次");
 });
 
-test("G08：9:00 检查算完、发提醒之前重启（正在做响应）：重启后当天仍提醒 1 次", { todo: "门槛 G08：检查先写运行记录与下一次检查时间、后发提醒；中间重启，重启后不再检查，当天的提醒丢了" }, async () => {
+test("G08：9:00 检查算完、发提醒之前重启（正在做响应）：重启后当天仍提醒 1 次", async () => {
   const day = DAY0 + 48 * H;
   const rule = await freshRule(day, "响应时重启");
   // 规则还有通知之外的响应（交给 Kumi 分析）：响应挂住，模拟重启发生在这一步

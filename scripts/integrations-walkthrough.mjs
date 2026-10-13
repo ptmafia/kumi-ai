@@ -263,21 +263,24 @@ try {
   let buildSid = "";
   await step(page, "接入数据-首页搭建意图", async () => {
     await page.getByRole("button", { name: "接入数据", exact: true }).first().click();
-    // 不先建空会话（走查 K-17）：回首页（不点名 Agent），输入框预填，上方一行「接入数据 · …」
+    // 不先建空会话（走查 K-17）：回首页（不点名 Agent），输入框预填，输入框里预选「接数据」标签（2026-10-13 二：同「+ → 让 Kumi 搭」）
     await page.waitForURL(/#\/$/, { timeout: 15000 });
-    const intent = page.locator('[data-home-build-intent="integration"]');
-    await intent.waitFor({ timeout: 15000 });
-    const note = await intent.innerText();
-    if (!note.includes("接入数据")) throw new Error("搭建意图没写「接入数据」：" + note);
+    const chip = page.locator('[data-composer-chip="build"][data-build-capability="integration"]');
+    await chip.waitFor({ timeout: 15000 });
+    const label = (await chip.innerText()).trim();
+    if (label !== "接数据") throw new Error("搭建标签没写「接数据」：" + label);
+    if (!(await chip.getByRole("button", { name: "取消「接数据」" }).count())) throw new Error("搭建标签没有「取消「接数据」」按钮");
     const box = page.locator("textarea[data-composer]");
     const v = await box.inputValue();
     if (v !== "帮我接入数据：") throw new Error("输入框预填不对：" + v);
+    const ph = await box.getAttribute("placeholder");
+    if (ph !== "告诉 Kumi 你要接哪个平台，它会一步步问你") throw new Error("选了接数据时占位不对：" + ph);
     // 新会话建在 Kumi 名下（data-home-agent 是 Kumi 的 id），输入框开头没有预先 @ 别的 Agent
     const kumiId = (await api(page, "GET", "/bootstrap")).body?.resources?.find?.((r) => r.kind === "agent" && r.data?.system === "kumi")?.id;
     const homeAgent = await page.locator("[data-home-agent]").getAttribute("data-home-agent");
     if (kumiId && homeAgent !== kumiId) throw new Error(`首页新会话不在 Kumi 名下：${homeAgent}`);
     if (await page.locator("[data-mention-token]").count()) throw new Error("输入框开头预先 @ 了别的 Agent");
-    await pairShots("int-01-接入数据-首页搭建意图", "[data-home-build-intent]");
+    await pairShots("int-01-接入数据-首页搭建意图", '[data-composer-chip="build"]');
   });
   await step(page, "接入数据-发出后进 Kumi 的接入搭建（建会话带 build）", async () => {
     const box = page.locator("textarea[data-composer]");
@@ -619,11 +622,15 @@ try {
     await box.waitFor({ timeout: 10000 });
     const v = await box.inputValue();
     if (!v.includes(`接着完善集成「Acme CRM」（${crm.id}）`)) throw new Error("输入框没有预填：" + v);
-    const note = await page.locator('[data-home-build-intent="integration"]').innerText({ timeout: 10000 });
-    if (!note.includes("完善集成「Acme CRM」")) throw new Error("搭建意图没写完善哪个集成：" + note);
-    await pairShots("int-03-让Kumi完善-首页搭建意图", "[data-home-build-intent]");
-    // 不发：取消搭建意图，不留到后面
-    await page.locator('[data-home-build-intent] button[aria-label="取消搭建"]').click();
+    // 输入框里预选「接数据」标签（目标是这个集成）；占位写「告诉 Kumi 你要改什么」
+    const chip = page.locator('[data-composer-chip="build"][data-build-capability="integration"]');
+    await chip.waitFor({ timeout: 10000 });
+    const ph = await box.getAttribute("placeholder");
+    if (ph !== "告诉 Kumi 你要改什么，它会一步步问你") throw new Error("在已有集成上完善时占位不对：" + ph);
+    await pairShots("int-03-让Kumi完善-首页搭建意图", '[data-composer-chip="build"]');
+    // 不发：去掉标签，不留到后面
+    await chip.getByRole("button", { name: "取消「接数据」" }).click();
+    await chip.waitFor({ state: "detached", timeout: 5000 });
   });
 
   // 单一主助手 S1-1 / S1-4：新工作空间没有示例 Agent；Kumi 是系统 Agent（不能编辑，发布了的集成它自动可用，不用绑定）。

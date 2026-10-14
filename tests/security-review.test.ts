@@ -1,0 +1,192 @@
+/**
+ * 安全复审修复（2026-10-14）：每条先复现漏洞，再验证修好。sqlite 与 pg 都跑。
+ *   A  Kumi 会话的确认方式不能比所有者在「权限与执行」里设的更宽松（新建 / 修改 403，运行时按设置收紧）
+ *   B  审批钩子对 Kumi 用「权限与执行」里的免确认名单与默认确认方式（受 A 的上限约束）
+ *   S  委派出去的子 Agent 跟 Kumi 会话的确认方式，不因自己开着 Solo 放宽
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
+import { startApp, startScriptedModel } from "./helpers/scripted-model.ts";
+
+await setupTestDb("security-review");
+await import("../server/assets/hooks");
+const model = await startScriptedModel();
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await teardownTestDb();
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships, Sessions, Runs, Workspaces, Actions } = await import("../server/db/entities.ts");
+const { sessionApprovalMode } = await import("../server/engine/approval-mode.ts");
+type Ctx = import("../server/store.ts").Context;
+
+const ws = app.workspace;
+const ownerRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "owner" });
+const owner: Ctx = { workspaceId: ws, userId: ownerRow.userId, role: "owner" };
+const boot = (await app.request("/bootstrap")).body;
+const kumiId: string = boot.assistant.agentId;
+const A = await app.addMember("member");
+const B = await app.addMember("editor");
+const userOf = async (as: { cookie: string }) => (await app.request("/bootstrap", "GET", undefined, as)).body.user.id as string;
+const ctxA: Ctx = { workspaceId: ws, userId: await userOf(A), role: "member" };
+const ctxB: Ctx = { workspaceId: ws, userId: await userOf(B), role: "editor" };
+void owner;
+void ctxA;
+void ctxB;
+
+const setPerm = async (permissions: Record<string, unknown> | undefined) => {
+  const row = await repo(Workspaces).findOneByOrFail({ id: ws });
+  const s = JSON.parse(row.settings || "{}");
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...s, assistant: { ...s.assistant, permissions } }) });
+};
+const waitRunRow = async (runId: string, done = (s: string) => !["running", "awaiting_approval"].includes(s)) => {
+  for (let n = 0; n < 600; n++) {
+    const row = await repo(Runs).findOneBy({ id: runId });
+    if (row && done(row.status)) return row;
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  throw new Error("运行没有到达预期状态");
+};
+const waitAction = async (runId: string) => {
+  for (let n = 0; n < 600; n++) {
+    const row = await repo(Actions).findOneBy({ runId });
+    if (row) return row;
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  throw new Error("没有等到确认记录");
+};
+
+// 模型与一个要确认的工具（Kumi 按发起人看得到、启用中的工具带上）
+const provider = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "sec-kumi", contextWindow: 32000, maxRetries: 0 }, secret: "k" });
+assert.equal(provider.status, 201, provider.text);
+const confirmTool = await app.request("/resources", "POST", { kind: "tool", name: "要确认的工具", data: { description: "要确认的工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true } });
+assert.equal(confirmTool.status, 201, confirmTool.text);
+const confirmName = "tool_" + String(confirmTool.body.id).slice(-12);
+{
+  const row = await repo(Workspaces).findOneByOrFail({ id: ws });
+  const s = JSON.parse(row.settings || "{}");
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...s, assistant: { ...s.assistant, providerId: provider.body.id } }) });
+}
+/** Kumi 调一次要确认的工具，然后收尾 */
+model.setScript("sec-kumi", (i) => {
+  if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+  if (i.toolResults.length) return { text: "好了" };
+  return { calls: [{ id: "c1", name: confirmName, args: {} }] };
+});
+
+test("A：成员新建 / 修改 Kumi 会话时选比「权限与执行」更宽松的确认方式被拒（所有者也一样）", async () => {
+  await setPerm(undefined); // 默认「始终询问」
+  for (const who of [A, undefined]) {
+    for (const mode of ["sandbox", "solo"]) {
+      const r = await app.request("/sessions", "POST", { approvalMode: mode }, who);
+      assert.equal(r.status, 403, `${who ? "成员" : "所有者"} 选 ${mode}：${r.text}`);
+    }
+  }
+  const ok = await app.request("/sessions", "POST", { approvalMode: "ask" }, A);
+  assert.equal(ok.status, 201, ok.text);
+  assert.equal((await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: "solo" }, A)).status, 403);
+  // 设置放宽到「重要操作时询问」：sandbox 可以，solo 仍不行
+  await setPerm({ approval: "sandbox" });
+  try {
+    assert.equal((await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: "sandbox" }, A)).status, 200);
+    assert.equal((await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: "solo" }, A)).status, 403);
+    assert.equal((await app.request("/sessions", "POST", { approvalMode: "solo" })).status, 403, "所有者也不能超过自己设的上限");
+  } finally {
+    await setPerm(undefined);
+  }
+});
+
+test("A：设置后来收紧了，会话里存的更宽松的确认方式按设置算（显示与运行时都收紧）", async () => {
+  await setPerm({ approval: "solo" });
+  const s = await app.request("/sessions", "POST", { approvalMode: "solo" }, A);
+  assert.equal(s.status, 201, s.text);
+  await setPerm(undefined);
+  assert.equal(await sessionApprovalMode(ws, s.body.id), "ask");
+  assert.equal((await app.request(`/sessions/${s.body.id}`, "GET", undefined, A)).body.session.effectiveApprovalMode, "ask");
+  // 运行：要确认的工具挂起等人，而不是按会话里存的 solo 自动放行
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
+  assert.equal(r.status, 201, r.text);
+  const act = await waitAction(r.body.runId);
+  assert.equal(act.status, "awaiting_approval", JSON.stringify(act));
+  assert.equal((await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "不用了" }, A)).status, 200);
+  await waitRunRow(r.body.runId);
+});
+
+test("B：Kumi 的免确认名单与默认确认方式按「权限与执行」生效", async () => {
+  // 免确认名单：默认确认方式仍是「始终询问」，名单里的工具自动放行（decidedBy = auto）
+  await setPerm({ autoApprove: [confirmName] });
+  try {
+    const s = await app.request("/sessions", "POST", {}, A);
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
+    assert.equal(r.status, 201, r.text);
+    const done = await waitRunRow(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    const act = await repo(Actions).findOneByOrFail({ runId: r.body.runId });
+    assert.equal(act.decidedBy, "auto");
+  } finally {
+    await setPerm(undefined);
+  }
+  // 默认确认方式「自动运行」：没设确认方式的会话自动放行（decidedBy = solo）
+  await setPerm({ approval: "solo" });
+  try {
+    const s = await app.request("/sessions", "POST", {}, A);
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
+    const done = await waitRunRow(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    assert.equal((await repo(Actions).findOneByOrFail({ runId: r.body.runId })).decidedBy, "solo");
+  } finally {
+    await setPerm(undefined);
+  }
+});
+
+test("S：Kumi 委派的子 Agent 开着 Solo，也按 Kumi 会话的确认方式（始终询问）等人确认", async () => {
+  const childProvider = await app.request("/resources", "POST", { kind: "provider", name: "子模型", data: { protocol: "openai", baseUrl: model.base, model: "sec-child", contextWindow: 32000, maxRetries: 0 }, secret: "k" });
+  const sub = await app.request("/resources", "POST", { kind: "agent", name: "自动员", data: { prompt: "你是自动员", memoryEnabled: false, providerId: childProvider.body.id, toolIds: [confirmTool.body.id], soloMode: true } });
+  assert.equal(sub.status, 201, sub.text);
+  assert.equal((await app.request(`/agents/${sub.body.id}/publish`, "POST", {})).status, 200);
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "父完成" } : { calls: [{ id: "p1", name: "call_agent", args: { name: "自动员", input: "执行一下" } }] };
+  });
+  model.setScript("sec-child", (i) => (i.toolResults.length ? { text: "子完成" } : { calls: [{ id: "k1", name: confirmName, args: {} }] }));
+  try {
+    const s = await app.request("/sessions", "POST", {}, B);
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "让自动员执行" }, B);
+    assert.equal(r.status, 201, r.text);
+    let act;
+    for (let n = 0; n < 600 && !act; n++) {
+      const child = await repo(Runs).findOneBy({ parentRunId: r.body.runId } as never);
+      act = child ? ((await repo(Actions).findOneBy({ runId: child.id })) ?? undefined) : undefined;
+      if (!act) await new Promise((res) => setTimeout(res, 20));
+    }
+    assert.ok(act, "子 Agent 的调用有确认记录");
+    assert.equal(act!.status, "awaiting_approval", JSON.stringify(act));
+    assert.equal((await app.request(`/actions/${act!.id}/decision`, "POST", { approved: false, reason: "不用" }, B)).status, 200);
+    await waitRunRow(r.body.runId);
+  } finally {
+    model.setScript("sec-kumi", (i) => {
+      if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+      if (i.toolResults.length) return { text: "好了" };
+      return { calls: [{ id: "c1", name: confirmName, args: {} }] };
+    });
+  }
+});
+
+
+
+test("A（界面）：底栏只列不超过上限的档位，当前值超过上限时按上限显示", async () => {
+  const { approvalChoices } = await import("../src/features/conversation/Composer.tsx");
+  assert.deepEqual(approvalChoices("ask", true, "ask").options.map((o) => o.value), ["ask"]);
+  assert.deepEqual(approvalChoices("ask", true, "sandbox").options.map((o) => o.value), ["ask", "sandbox"]);
+  assert.deepEqual(approvalChoices("ask", true, "solo").options.map((o) => o.value), ["ask", "sandbox", "solo"]);
+  assert.equal(approvalChoices("solo", true, "sandbox").shown, "sandbox");
+  assert.equal(approvalChoices("solo", false, "sandbox").shown, "ask");
+  assert.deepEqual(approvalChoices("ask", true).options.map((o) => o.value), ["ask", "sandbox", "solo"], "普通 Agent 没有上限");
+});

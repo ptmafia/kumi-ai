@@ -560,5 +560,6 @@ const dict: Record<string, string> = {
   "approval-short::询问": "確認",
   "approval-short::重要时问": "重要時確認",
   "approval-short::自动运行": "自動実行",
+  "更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放": "より緩い確認方法は、ワークスペースのオーナーが「Kumi アシスタント → 権限と実行」で開放します",
 };
 export default dict;

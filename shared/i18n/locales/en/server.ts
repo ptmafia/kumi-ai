@@ -569,5 +569,6 @@ const dict: Record<string, string> = {
   "只有 Kumi 的会话能进搭建模式": "Only Kumi conversations can enter build mode",
   "搭建要编辑者及以上权限，请联系工作空间所有者": "Building requires editor access or higher. Ask the workspace owner.",
   "不支持的搭建类型": "Unsupported build type",
+  "这个确认方式比工作空间所有者在「Kumi 助手 → 权限与执行」里设的更宽松，不能选": "This confirmation mode is looser than what the workspace owner set in Kumi assistant → Permissions & execution, so it can’t be chosen",
 };
 export default dict;

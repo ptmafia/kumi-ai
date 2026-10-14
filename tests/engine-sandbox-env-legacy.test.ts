@@ -219,6 +219,8 @@ test("用户常用路径（旧协议执行服务）：一次真实运行里 writ
     if (n < steps.length) return { calls: [{ id: `c${n}`, ...steps[n] }] };
     return { text: "完成" };
   });
+  // Kumi 会话的确认方式不能比「权限与执行」更宽松（安全复审 A）：先由所有者放开到这一档
+  assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { approval: "sandbox" } })).status, 200);
   const s = await app.request("/sessions", "POST", { approvalMode: "sandbox" });
   assert.equal(s.status, 201, s.text);
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "跑一遍" });

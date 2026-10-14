@@ -65,6 +65,8 @@ const MANIFEST = { manifestVersion: 2, name: "预览联调", agents: { writer: {
 
 test("F04：预览里 agents.chat 一次 → usage_events 一行，来源「应用」（sourceRef 是预览的应用标识、记在预览者名下）", async () => {
   // Kumi 会话里的项目（preview_app 会在这里找 kumi-app.json）
+  // Kumi 会话的确认方式不能比「权限与执行」更宽松（安全复审 A）：先由所有者放开到这一档
+  assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { approval: "sandbox" } })).status, 200);
   const s = await app.request("/sessions", "POST", { approvalMode: "sandbox" });
   assert.equal(s.status, 201, s.text);
   const sessionId = s.body.id as string;

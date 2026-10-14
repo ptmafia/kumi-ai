@@ -136,6 +136,8 @@ const freePort = () =>
 async function previewInSandbox(executor: string, o: { explicitProject: boolean }) {
   process.env.CF_SANDBOX_URL = executor;
   resetSandboxCapabilityCache();
+  // Kumi 会话的确认方式不能比「权限与执行」更宽松（安全复审 A）：先由所有者放开到这一档
+  assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { approval: "sandbox" } })).status, 200);
   const s = await app.request("/sessions", "POST", { approvalMode: "sandbox" });
   assert.equal(s.status, 201, s.text);
   const sessionId: string = s.body.id;

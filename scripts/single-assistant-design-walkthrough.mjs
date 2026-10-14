@@ -376,6 +376,8 @@ try {
   await api("PATCH", "/auth/locale", { locale: "zh" });
   // ---- 9. 预览卡与预览分栏（420 盖住会话区）
   {
+    // Kumi 会话的确认方式不能比「权限与执行」更宽松：先放开到「重要操作时询问」
+    await api("PUT", "/settings/assistant", { permissions: { approval: "sandbox" } });
     const session = await api("POST", "/sessions", { approvalMode: "sandbox" });
     const proj = join(rootDir, ws, session.id, "projects", "weekly");
     mkdirSync(proj, { recursive: true });

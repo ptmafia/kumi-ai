@@ -46,7 +46,7 @@ import { useToolLabeler } from "./useToolLabeler";
 import { forgetFolder, lastFolder } from "@/features/assets/library";
 import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
-import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
+import { capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
@@ -750,10 +750,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）。
   // 会话没设置时跟随「这次运行的 Agent」：点名了别的 Agent 就显示它的实际值，悬停说明（at-agent 设计 §3.4）
   const sessionMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
-  const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
+  // Kumi 会话：确认方式不能比「Kumi 助手 → 权限与执行」里设的更宽松（被点名的 Agent 也一样，服务端 approval-mode.ts 同一条）
+  const approvalCap = isKumiConfig(agent?.data) ? (data.assistant?.approval ?? "ask") : undefined;
+  const responderMode = responderAgent && !detail?.session.approvalMode ? capApprovalMode(effectiveApprovalMode(null, responderAgent.data), approvalCap) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  // Kumi 会话：能编辑这个会话的人就能换确认方式（三种都可以；2026-10-13 更正撤销了「不能自动运行」）
+  // Kumi 会话：能编辑这个会话的人就能换确认方式，最宽松到所有者在「权限与执行」里设的那一档（approvalCap）
   const kumiSession = isKumiConfig(agent?.data);
   const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
@@ -839,7 +841,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalCap ? { cap: approvalCap } : {}), sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {

@@ -98,7 +98,7 @@ export async function gatherPromptInputs(agent: Resource<AgentConfig>, ctx: Cont
   // 这次运行临时使用的技能（输入框 `/` 选的、没绑定在 Agent 上的）也列进技能目录
   for (const s of rec?.tc.skills ?? []) if (rec?.tc.adHocSkillIds?.has(s.id) && !sk.some((x) => x.name === s.name)) sk.push(s);
   // 会话的确认方式（server/engine/approval-mode.ts）决定要不要 Solo 一节；没设置时跟随 Agent
-  const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId) : null;
+  const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId, rec.runId) : null;
   const cfg = mode ? { ...a.data, soloMode: mode === "solo" } : a.data;
   let memories: { name: string; content: string }[] = [];
   if (a.data.memoryEnabled) {

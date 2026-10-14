@@ -34,7 +34,7 @@ import { argsFromForm, formFromArgs, quoteArgs, templateSchema } from "./templat
 import { REASONING_OPTIONS } from "@/features/agents/runtime";
 import { t } from "@/lib/i18n";
 
-import type { ApprovalMode } from "../../../shared/approval-mode";
+import { approvalModesUpTo, capApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 
 export type ReasoningLevel = AgentConfig["reasoningLevel"];
 export type { ApprovalMode };
@@ -93,7 +93,8 @@ type Props = {
    * 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时）；
    * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「重要操作时询问」）
    */
-  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean };
+  /** cap：最宽松能选到哪一档（Kumi 会话 = 所有者在「权限与执行」里设的确认方式）；更宽松的档位不列出 */
+  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean; cap?: ApprovalMode };
   /**
    * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2，2026-10-09 方案 A）：点名了就在输入框开头显示
    * 「↪ Y ×」、上方一行「这条由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
@@ -157,9 +158,11 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: 
 /** 窄处的短标签 */
 const APPROVAL_SHORT: Record<ApprovalMode, () => string> = { ask: () => t("approval-short::询问"), sandbox: () => t("approval-short::重要时问"), solo: () => t("approval-short::自动运行") };
 /** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
-export function approvalChoices(value: ApprovalMode, sandbox: boolean): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
-  const all = APPROVAL_MODES;
-  const v = value;
+export function approvalChoices(value: ApprovalMode, sandbox: boolean, cap?: ApprovalMode): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
+  // 比上限宽松的档位不列出（不置灰）；当前值超过上限时（设置后来收紧了）按上限显示，与服务端一致
+  const allowed = approvalModesUpTo(cap);
+  const all = APPROVAL_MODES.filter((m) => allowed.includes(m.value));
+  const v = capApprovalMode(value, cap);
   if (sandbox) return { options: all, shown: v };
   return { options: all.filter((m) => m.value !== "sandbox"), shown: v === "sandbox" ? "ask" : v };
 }
@@ -760,8 +763,10 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
   );
 }
 
-function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
-  const { options, shown } = approvalChoices(value, sandbox);
+function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true, cap }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
+  const { options, shown } = approvalChoices(value, sandbox, cap);
+  // 上限挡掉了更宽松的档位：菜单底部说明一行（谁设的、在哪改），不让人以为功能没了
+  const capped = !!cap && cap !== "solo";
   const current = APPROVAL_MODES.find((m) => m.value === shown) ?? APPROVAL_MODES[0];
   const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
   const heading = t("确认方式 · 作用于这个会话");
@@ -814,6 +819,11 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          {capped && (
+            <p data-approval-cap className="m-0 px-2 pb-1.5 pt-1 text-caption text-ink-3">
+              {t("更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放")}
+            </p>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {/* 自动运行（多半是 Agent 的默认）：警示色 + 一句后果，不用点开菜单也知道写操作不会先问人（r7 走查）；窄处只留给读屏 */}

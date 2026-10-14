@@ -125,14 +125,14 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; 
     ja: "（リマインダー：外部プラットフォームを変更する操作は、自分で「実行してよいですか」と聞く必要はありません。今すぐ対応する書き込みツール（例：オントロジーアクション onto_pause_campaign）を呼び出してください。システムが確認カードを出し、ユーザーがそこで確認してから実行されます。テキストやカードのボタンで確認カードの代わりをしないでください。）",
   },
   intent: {
-    zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。）",
-    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly.)",
-    ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。）",
+    zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。前面写过的文字用户已经看到了，不要重复，只补上调用和还没说的内容。）",
+    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly. The user has already seen the text you wrote; do not repeat it, only add the call and anything not yet said.)",
+    ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。呼び出しとまだ書いていない内容だけを足してください。）",
   },
   swallowed: {
-    zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。）",
-    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly.)",
-    ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。）",
+    zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。已经收到的文字用户已经看到了，不要重复。）",
+    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly. The user has already seen the text that came through; do not repeat it.)",
+    ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。届いたテキストはユーザーにもう表示されているので繰り返さないでください。）",
   },
 };
 

@@ -106,3 +106,9 @@ const NUDGE_TEXTS = new Set<string>(
 export function isNudgeText(text: string | undefined | null): boolean {
   return !!text && NUDGE_TEXTS.has(text.trim());
 }
+
+/** 要求重写整段回答的提醒（绝对化用语、多口径数字没跟对口径）：重写后的回答替换它前面那条回答（会话里不显示被替换的，门槛 H01） */
+const REWRITE_TEXTS = new Set<string>([TOOL_REMINDERS.copyRule, TOOL_REMINDERS.grounding].flatMap((x) => Object.values(x)).map((t) => String(t).trim()));
+export function isRewriteNudgeText(text: string | undefined | null): boolean {
+  return !!text && REWRITE_TEXTS.has(text.trim());
+}

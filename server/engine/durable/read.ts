@@ -10,7 +10,7 @@
 //   3. 没有 session_meta：sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）且 messages 表没有它的行
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
-import { isNudgeText } from "./run-state.ts";
+import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type Storage, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -203,6 +203,25 @@ export function displayMessage(entry: EntryRecord): any | undefined {
 const VISIBLE = new Set<string>([...DEFAULT_VISIBLE_KINDS, KumiNoteEntry.kind]);
 
 /** 会话里给人看的条目：pi.user / pi.assistant / pi.tool-result（与事件映射器的 message_saved 同口径）与 kumi.note；kumi.hidden、pi.system 等不算 */
+const entryText = (m: any): string => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("") : "");
+
+/**
+ * 被「重写整段回答」的提醒替换掉的回答（条目号）：紧挨在这种提醒（pi.user）前面的那条助手回答（门槛 H01：界面上出现两段一样的结论）。
+ * 会话详情不显示它们；给模型的上下文照旧（模型要知道自己重写了什么）。
+ */
+export function supersededEntryIds(entries: readonly EntryRecord[]): Set<string> {
+  const out = new Set<string>();
+  let lastAnswer: string | null = null;
+  for (const e of entries) {
+    if (e.kind === "pi.assistant") lastAnswer = String(e.id);
+    else if (e.kind === "pi.user") {
+      if (lastAnswer && isRewriteNudgeText(entryText(displayMessage(e)))) out.add(lastAnswer);
+      lastAnswer = null;
+    } else if (e.kind === "pi.tool-result") lastAnswer = null;
+  }
+  return out;
+}
+
 export function isVisibleEntry(entry: EntryRecord): boolean {
   if (!VISIBLE.has(entry.kind)) return false;
   const m = displayMessage(entry);

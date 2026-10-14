@@ -222,6 +222,9 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         pendingMention: d.role === "user" ? null : s.pendingMention,
       };
     }
+    case "message_hidden":
+      // 运行保护让模型重写了整段回答：被替换的那条不再显示（服务端会话详情同样不返回它）
+      return { ...s, messages: s.messages.filter((m) => m.id !== String(d.id)) };
     case "tool_started":
       return {
         ...s,

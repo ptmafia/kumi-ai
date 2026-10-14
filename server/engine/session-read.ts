@@ -9,7 +9,7 @@ import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry } from "./durable/read.ts";
+import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntryIds } from "./durable/read.ts";
 import { laneConversation } from "./durable/lanes.ts";
 import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
@@ -62,7 +62,10 @@ export function runIdForTimestamp(runs: { id: string; createdAt: number; finishe
  * runId：先按运行事件 message_saved（带条目号与运行号）对，对不上（事件缺失）再按时间戳落到运行区间。
  */
 export async function durableMessages(ctx: Context, sessionId: string, runs: RunSpan[], from?: EntryRecord[]): Promise<DurableChatMessage[]> {
-  const entries = (from ?? (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId }))).filter(isVisibleEntry);
+  const all = from ?? (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId }));
+  // 被「重写整段回答」的提醒替换掉的回答不显示（门槛 H01：界面上出现两段一样的结论）
+  const superseded = supersededEntryIds(all);
+  const entries = all.filter((e) => isVisibleEntry(e) && !superseded.has(String(e.id)));
   if (!entries.length) return [];
   const runOfEntry = new Map<string, string>();
   if (runs.length) {

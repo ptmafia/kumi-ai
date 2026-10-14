@@ -14,7 +14,7 @@ import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
-export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
+export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean; /** 文字（不是代码）：换行显示 */ prose?: boolean };
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
 /** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
  *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
@@ -50,7 +50,7 @@ const CODE_TEXT = {
 function code(kind: keyof typeof CODE_TEXT, text: string): ApprovalCode {
   const lines = lineCount(text);
   const c = CODE_TEXT[kind]();
-  return { label: c.label, toggle: c.toggle(linesText(lines)), text, lines, collapsed: lines > CODE_FOLD_LINES || text.length > CODE_FOLD_CHARS };
+  return { label: c.label, toggle: c.toggle(linesText(lines)), text, lines, collapsed: lines > CODE_FOLD_LINES || text.length > CODE_FOLD_CHARS, ...(kind === "instructions" ? { prose: true } : {}) };
 }
 
 function valueText(v: unknown): string {

@@ -97,7 +97,6 @@ model.setScript("kumi-walk", (i) => {
             description: "分析 ptengine 的访问、跳出与转化，给增长团队用",
             instructions: INSTRUCTIONS,
             ontologyIds,
-            approval: "sandbox",
             visibility: "workspace",
             starters: [QUESTION, "哪个落地页的转化最差？"],
           },
@@ -220,14 +219,14 @@ try {
   await step("按意图进入新建 Agent → 确认卡", async () => {
     await box().fill(ASK);
     await page.keyboard.press("Enter");
-    await page.waitForURL(/#\/sessions\//, { timeout: 20000 });
+    await page.waitForURL(/#\/c\//, { timeout: 20000 });
     sessionUrl = page.url();
     const card = page.locator("[data-approval]").last();
     await card.waitFor({ timeout: 60000 });
     const header = await page.locator("[data-build-header]").innerText();
     check(header.includes("正在新建 Agent"), "页头不是「正在新建 Agent」：" + header);
     const text = await card.innerText();
-    for (const s of [`新建 Agent「${NAME}」`, "分析 ptengine 的访问", "模型：", "本体：", "确认方式：重要操作时询问", "谁能用：团队都能用", `@「${NAME}」`, "保存并发布"]) check(text.includes(s), `确认卡缺「${s}」：` + text.slice(0, 400));
+    for (const s of [`新建 Agent「${NAME}」`, "分析 ptengine 的访问", "模型：", "本体：", "确认方式：始终询问", "谁能用：团队都能用", `@「${NAME}」`, "保存并发布"]) check(text.includes(s), `确认卡缺「${s}」：` + text.slice(0, 400));
     check(!/skillIds|approvalCap|list_agent_options|save_agent/.test(text), "确认卡露了技术词");
     await pair("确认卡-新建Agent", ["[data-approval] button"]);
   });

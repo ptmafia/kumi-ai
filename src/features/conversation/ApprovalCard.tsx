@@ -44,6 +44,13 @@ export function approvalOrigin(
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** 确认卡上「为什么要你确认」的一句（服务端只给代码） */
+export function approvalNoticeText(notice: NonNullable<PendingApproval["notice"]>): string {
+  return notice === "team_memory"
+    ? t("这是团队共享的记忆：工作空间里每个人用 Kumi 时都会用到，所以每次改动都要确认。")
+    : t("这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。");
+}
+
 function timeoutText(seconds: number) {
   return seconds < 120 ? t("{n} 秒内未处理将自动拒绝", { n: seconds }) : t("{n} 分钟内未处理将自动拒绝", { n: Math.round(seconds / 60) });
 }
@@ -160,6 +167,11 @@ export function ApprovalCard({
           <p className="m-0 text-ui text-ink-2">{name}</p>
         </>
       )}
+      {approval.notice && !retry && (
+        <p data-approval-notice={approval.notice} className="m-0 text-ui break-words text-ink-2">
+          {approvalNoticeText(approval.notice)}
+        </p>
+      )}
       {summary?.subject && (
         <p data-approval-subject className="m-0 text-ui break-words text-ink-2">
           {summary.subject}
@@ -239,7 +251,8 @@ export function ApprovalCard({
             {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
             {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
             {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
-            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
+            {/* 团队记忆每次都要确认（免确认名单不放行）：也不给 */}
+            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && approval.notice !== "team_memory" && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动执行「{name}」", { name })}

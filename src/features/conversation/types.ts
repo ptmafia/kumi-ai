@@ -65,6 +65,8 @@ export type PendingApproval = {
   preview?: import("../../../shared/cards/types").PreviewView;
   /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
   expiresAt?: number;
+  /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
+  notice?: "team_memory" | "external_content";
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */

@@ -99,6 +99,7 @@ export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
+import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -346,6 +347,8 @@ export function sessionExtensions(sessionId: string, promptExtensions: Extension
     kumiTelemetryExtension(sessionId),
     guardExtension(sessionId),
     kumiApprovalExtension(approvalPort(sessionId)),
+    // 外部内容：记下读到过（之后写记忆要确认，安全复审 H）；排在改动说明、[step] 之前，处理的是工具的原始结果
+    kumiExternalContentExtension(sessionId),
     editNoteExtension(sessionId),
     kumiSourcesExtension(),
     stepFirstExtension(),

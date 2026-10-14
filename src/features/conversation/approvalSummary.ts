@@ -132,6 +132,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用公共本体的 {n} 个类型", { n: a.uses.length }) : "", t("所有者是你，建好后是草稿")].filter(Boolean),
     code: [],
   }),
+  // 记忆写入（安全复审 H）：团队记忆、或这次对话读到过外部内容后才会要确认；写明记下什么 / 改成什么 / 停用哪条
+  remember: (a) => ({ title: t("保存一条记忆"), facts: [str(a.title) && t("标题：{title}", { title: str(a.title) }), str(a.content) && t("内容：{content}", { content: str(a.content) })].filter(Boolean), code: [] }),
+  update_memory: (a) => ({ title: t("修改一条记忆"), facts: [str(a.title) && t("新标题：{title}", { title: str(a.title) }), str(a.content) && t("改成：{content}", { content: str(a.content) })].filter(Boolean), code: [] }),
+  forget_memory: () => ({ title: t("停用一条记忆（之后不再用到它）"), facts: [], code: [] }),
   bash: (a) => {
     const cmd = str(a.command);
     if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };

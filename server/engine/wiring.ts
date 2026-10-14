@@ -820,6 +820,8 @@ async function driveKumiRun(
     userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
+    // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
+    ...(resume ? { externalSeen: true } : {}),
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   if (isKumi(agent) && !mentioned) tc.build = await readSessionBuild(ctx.workspaceId, sessionId).catch(() => null);
@@ -1030,6 +1032,8 @@ async function driveKumiRun(
       }
       // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
       if (request.kind !== "template" && request.uploads?.length) {
+        // 上传的文件是外部内容：这次运行之后写记忆要确认（server/engine/external-content.ts）
+        tc.externalSeen = true;
         const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
           ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
           seenImages: new Set(request.imageUploadIds ?? []),

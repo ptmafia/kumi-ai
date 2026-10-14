@@ -211,6 +211,8 @@ export type ApprovalRunInfo = {
    * 说明写进确认卡（approval_required.forced）。返回 null = 照常。
    */
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
+  /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容） */
+  noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
 };
 /**
  * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
@@ -408,6 +410,12 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
     }
 
+    let notice: string | null = null;
+    try {
+      notice = (await info.noticeFor?.(name, args)) ?? null;
+    } catch {
+      notice = null;
+    }
     // 决策已经在 INSERT 之后、这里之前落定（只有机器客户端能这么快）：
     // approval_decided 已经入队，再发 approval_required 会排在它后面，前端会留下
     // 一张点了只能 409 的过期卡片，所以不再发起通知。
@@ -431,6 +439,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         args: liveRedactor(ctx.workspaceId)(args),
         // 写操作的预览（已脱敏）：确认卡在参数表上方渲染「发出去的样子」；重放时用存档的那份
         ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
+        // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
+        ...(notice ? { notice } : {}),
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {

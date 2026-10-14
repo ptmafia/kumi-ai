@@ -600,7 +600,21 @@ export type AppToolSpec = {
 
 /** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */
 export type AppRef = `res:${string}` | `store:${string}`;
-export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean };
+/** 侧边栏固定的应用：名字与图标，外加 ⋯ 菜单要的来源、版本、可见范围与权限（docs/ui-patterns.md「侧边栏应用菜单」） */
+export type PinnedApp = {
+  ref: AppRef;
+  name: string;
+  iconUrl?: string;
+  position: number;
+  available: boolean;
+  source: "workspace" | "store";
+  version: number;
+  visibility: "private" | "workspace" | "folder" | "store";
+  /** 对应用资产有编辑权（edit / manage） */
+  canEdit: boolean;
+  /** 自己做的空间应用 */
+  mine: boolean;
+};
 export type AppSummary = {
   ref: AppRef;
   /** 来源：本空间的应用，或应用商店 */

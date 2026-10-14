@@ -200,3 +200,15 @@ test("审查 M3：排序请求里有重复的 ref 时，位置号仍然连续", 
   assert.deepEqual(pinned.map((p) => p.position), pinned.map((_, i) => i));
   assert.ok(pinned.findIndex((p) => p.ref === r2) < pinned.findIndex((p) => p.ref === r1));
 });
+
+test("侧边栏固定的应用带菜单要的信息：来源、版本、可见范围、能不能编辑、是不是自己的（应用菜单不用再取详情）", async () => {
+  const app = await publishTestApp(a, "menu-info", { permissions: ["data.user"] });
+  const ref = apps.refOf(app.id);
+  await apps.install(a, ref, {});
+  const mine = (await apps.pinnedApps(a)).find((p) => p.ref === ref)!;
+  assert.deepEqual({ source: mine.source, version: mine.version, visibility: mine.visibility, canEdit: mine.canEdit, mine: mine.mine }, { source: "workspace", version: 1, visibility: "private", canEdit: true, mine: true });
+  await share(ref, "workspace");
+  await apps.install(b, ref, {});
+  const theirs = (await apps.pinnedApps(b)).find((p) => p.ref === ref)!;
+  assert.deepEqual({ visibility: theirs.visibility, canEdit: theirs.canEdit, mine: theirs.mine }, { visibility: "workspace", canEdit: false, mine: false }, "成员只能查看：没有编辑权，不是作者");
+});

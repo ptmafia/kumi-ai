@@ -113,6 +113,9 @@ const model = await startScriptedModel();
 const seen = [];
 model.setScript("kumi-walk", (i) => {
   if (/标题|title|タイトル/i.test(i.system.slice(0, 300)) && !i.tools.length) return { text: "Ontology Atlas" };
+  // 插话走查：一步停得久一点，期间插一句话
+  if (i.lastUser.includes("慢慢查一下数据")) return i.toolResults.length ? { text: "查完了，数据都在。" } : { text: "我先查一下。", calls: [{ id: "slow1", name: "describe_ontology", args: {} }], delayMs: 300, callsDelayMs: 8000 };
+  if (i.lastUser.includes("顺便看下")) return { text: "好的，一并看了。" };
   if (!/Ontology Atlas/.test(i.lastUser)) return { text: "好的。" };
   const L = LINES[langOf(i.lastUser)];
   const fail = i.lastUser.includes(L.fail);
@@ -371,6 +374,31 @@ try {
       }
       await ctx.close();
     }
+  }
+  // ---- 插话（复测走查：「已插入本轮」提示在 420 宽压在输入框上方、盖住正在进行的内容）：成功不再弹提示，排队列表 / 会话里直接看得到
+  {
+    const { ctx, page } = await open(420, "zh-CN");
+    const s = await api("POST", "/sessions", {});
+    await page.goto(`${base}/#/c/${s.id}`);
+    const box = page.locator("[data-composer]");
+    await box.waitFor({ timeout: 30000 });
+    await box.fill("慢慢查一下数据");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.body.innerText.includes("我先查一下"), null, { timeout: 30000 });
+    await sleep(500);
+    await box.fill("顺便看下 Meta 的花费");
+    await page.keyboard.press("Enter");
+    let toastSeen = false;
+    for (let k = 0; k < 15; k++) {
+      if (await page.locator("[data-sonner-toast]").count()) toastSeen = true;
+      await sleep(100);
+    }
+    check(!toastSeen, "[插话 420] 插话成功后不该再弹提示");
+    const visible = await page.evaluate(() => document.body.innerText.includes("顺便看下 Meta 的花费"));
+    check(visible, "[插话 420] 插话后排队列表或会话里应看得到这句话");
+    await shot(page, "zh-6-插话-420");
+    for (const b of await page.evaluate(geom, GEOM)) errors.push(`[插话 420] ${b}`);
+    await ctx.close();
   }
   writeFileSync(join(out, "script-calls.json"), JSON.stringify(seen));
 } finally {

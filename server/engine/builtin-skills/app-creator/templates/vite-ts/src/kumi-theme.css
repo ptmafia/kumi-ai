@@ -174,6 +174,83 @@ svg {
     align-items: stretch;
   }
 }
+/* ---------- 标准页头：和 Kumi 内置页面的页头（PageHeader）同款，标题旁一个「应用」标记 ----------
+   放在 <body> 最前面（.page 外面），占满宽度；用 kumi-sdk.js 的 pageHeader() 生成，或照模板 index.html 直接写结构。 */
+.kumi-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 28px 32px 16px;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--divider);
+}
+.kumi-page-header-text {
+  min-width: 0;
+  flex: 1 1 16rem;
+}
+.kumi-page-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: 600;
+  color: var(--ink);
+}
+.kumi-page-header-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kumi-app-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-micro);
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.kumi-page-header-desc {
+  margin: 4px 0 0;
+  font-size: var(--text-ui);
+  line-height: var(--text-ui--line-height);
+  color: var(--ink-3);
+}
+.kumi-page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.kumi-page-header + .page,
+.kumi-page-header + main {
+  padding-top: 20px;
+}
+/* 窄屏收窄内边距；窄屏或矮窗口不吸顶（按钮换行后页头变高，吸顶会挤掉内容） */
+@media (max-width: 767px) {
+  .kumi-page-header {
+    padding: 20px 16px 12px;
+  }
+}
+@media (max-width: 767px), (max-height: 520px) {
+  .kumi-page-header {
+    position: static;
+  }
+}
+
 .title {
   font-family: var(--font-serif);
   font-size: var(--text-title);

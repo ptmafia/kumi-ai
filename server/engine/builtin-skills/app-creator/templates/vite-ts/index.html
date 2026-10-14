@@ -7,13 +7,15 @@
     <title>我的应用</title>
   </head>
   <body>
+    <!-- 标准页头（和 Kumi 内置页面同款）：放在 body 最前面；标题旁的「应用」标记由 kumi-sdk.js 按使用者的语言显示；右侧放应用自己的按钮 -->
+    <header class="kumi-page-header">
+      <div class="kumi-page-header-text">
+        <h1 class="kumi-page-header-title"><span class="kumi-page-header-name">我的应用</span><span class="kumi-app-badge" data-kumi-app-badge>应用</span></h1>
+        <p id="hello" class="kumi-page-header-desc row"><span class="spinner"></span>正在连接 Kumi…</p>
+      </div>
+      <div class="kumi-page-header-actions"></div>
+    </header>
     <main class="page page-narrow">
-      <header class="page-header">
-        <div>
-          <h1 class="title">我的应用</h1>
-          <p id="hello" class="muted row"><span class="spinner"></span>正在连接 Kumi…</p>
-        </div>
-      </header>
       <form id="ask" class="card stack" hidden>
         <div class="field">
           <label for="input">想让 Agent 做什么？</label>

@@ -49,7 +49,7 @@ function harness(o: { gate?: () => Promise<string | undefined> } = {}) {
         timestamp: Date.now(),
       };
       if (reason === "error" || reason === "aborted") s.push({ type: "error", reason, error: msg });
-      else s.push({ type: "done", reason, message: msg });
+      else s.push({ type: "done", reason: reason as "stop" | "length" | "toolUse", message: msg });
       s.end();
     };
     if (hold) held.push(finish);

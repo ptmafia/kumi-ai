@@ -41,7 +41,7 @@ import type { GenerationParamsRegistry } from "./generation-params.ts";
 import type { ReplayMarks } from "./tools.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
-import { Actions, Runs } from "../../db/entities.ts";
+import { Actions, Runs, UsageEvents } from "../../db/entities.ts";
 import { emit, enqueueRunWrite } from "../../runtime.ts";
 import { workspaceRedactor, liveRedactor } from "../../redact.ts";
 import { id, now, resource, type Context } from "../../store.ts";
@@ -622,6 +622,29 @@ export async function usageOf(s: HostedSession, conversationId: unknown = s.root
   return sum;
 }
 
+export type UsageBaseline = UsageSum & { credits: number; costMicros: number };
+/**
+ * 续跑（resume）的运行被打断前已经记下的用量（计费审查 M-4）：取 runs 行已有的值与按 runId 汇总的 usage_events（模型行）
+ * 两者的较大值——运行行通常还没落过（崩溃 / 交接时不落库），usage_events 是被打断前 provider 层逐次记下的。
+ * 续跑的运行把它当基线，再加上恢复后的部分（pi.usage 前后对比、provider 层累计的积分）。被打断前已记、恢复后又真实重发的
+ * 那次请求：积分靠幂等键只扣一次；tokens 按两次上游请求都算（上游确实收了两次）。
+ */
+export async function resumeUsageBaseline(runId: string): Promise<UsageBaseline> {
+  const run = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, cost: true, credits: true } });
+  const rows = await repo(UsageEvents).find({ where: { runId, kind: "model" }, select: { id: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, costMicros: true, credits: true } });
+  const sum = (k: "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "costMicros" | "credits") => rows.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const costMicros = Math.max(Math.round((Number(run?.cost) || 0) * 1_000_000), sum("costMicros"));
+  return {
+    input: Math.max(Number(run?.inputTokens) || 0, sum("inputTokens")),
+    output: Math.max(Number(run?.outputTokens) || 0, sum("outputTokens")),
+    cacheRead: Math.max(Number(run?.cacheReadTokens) || 0, sum("cacheReadTokens")),
+    cacheWrite: Math.max(Number(run?.cacheWriteTokens) || 0, sum("cacheWriteTokens")),
+    cost: costMicros / 1_000_000,
+    costMicros,
+    credits: Math.max(Number(run?.credits) || 0, sum("credits")),
+  };
+}
+
 /** 旧 before_run 钩子（同一份实现）→ 一次性隐藏提示的文字 */
 function hint(handler: (event: never, context: never) => unknown, runId: string): (text: string) => Promise<string | undefined> {
   return async (text) => {
@@ -857,6 +880,10 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
       swapTools: (tools, diff) => swapRunTools(s, tc, tools as KumiTool[], diff, s.root),
     },
   };
+  // 续跑：积分 / 成本 / tokens 以被打断前已记的为基线（计费审查 M-4）
+  const base = o.resume ? await resumeUsageBaseline(runId).catch((e) => (warn("读续跑基线失败", e), undefined)) : undefined;
+  if (base?.credits) rec.credits = base.credits;
+  if (base?.costMicros) rec.meterCostMicros = base.costMicros;
   setRunParams(wm.params, providerSid, rec, o.meter, o.locale);
   const unregister = registerRun(rec);
   const unsetActive = setActiveRun(sessionId, runId);
@@ -876,12 +903,13 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const result = (status: DurableRunResult["status"], error: string, after: UsageSum): DurableRunResult => ({
     status,
     error,
-    // 只算根 conversation（usageOf）：子 Agent 的用量各记在子运行行，不上卷（恢复批 V3）
-    inputTokens: Math.max(0, after.input - before.input),
-    outputTokens: Math.max(0, after.output - before.output),
-    cacheReadTokens: Math.max(0, after.cacheRead - before.cacheRead),
-    cacheWriteTokens: Math.max(0, after.cacheWrite - before.cacheWrite),
-    cost: Math.max(0, after.cost - before.cost),
+    // 只算根 conversation（usageOf）：子 Agent 的用量各记在子运行行，不上卷（恢复批 V3）；续跑的加上被打断前的基线
+    inputTokens: (base?.input ?? 0) + Math.max(0, after.input - before.input),
+    outputTokens: (base?.output ?? 0) + Math.max(0, after.output - before.output),
+    cacheReadTokens: (base?.cacheRead ?? 0) + Math.max(0, after.cacheRead - before.cacheRead),
+    cacheWriteTokens: (base?.cacheWrite ?? 0) + Math.max(0, after.cacheWrite - before.cacheWrite),
+    // 连接没填单价（pi.usage 成本 0）时给 0：wiring 改用计量的参考成本 meterCostMicros（已含基线）
+    cost: after.cost - before.cost > 0 ? (base?.cost ?? 0) + (after.cost - before.cost) : 0,
     cleanup,
     meterSettled: () => wm.params.settled(providerSid),
   });

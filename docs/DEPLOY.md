@@ -285,6 +285,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
+| `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |

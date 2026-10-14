@@ -32,6 +32,14 @@ export function inc(name: string, labels: Labels = {}, by = 1): void {
   series.set(key, (series.get(key) ?? 0) + by);
 }
 
+/** 读计数器当前值（所有标签合计；测试与诊断用） */
+export function counterValue(name: string): number {
+  const series = counters.get(name.startsWith("kumi_") ? name : `kumi_${name}`);
+  let total = 0;
+  for (const v of series?.values() ?? []) total += v;
+  return total;
+}
+
 /** 仪表：取值时现算（例如打开着的事件流数）。 */
 export function registerGauge(name: string, read: () => number): void {
   gauges.set(name.startsWith("kumi_") ? name : `kumi_${name}`, read);

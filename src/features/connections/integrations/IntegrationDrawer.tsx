@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, MessagesSquare } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Copy, MessagesSquare, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
-import type { Resource } from "../../../../shared/types";
+import type { Resource, Workspace } from "../../../../shared/types";
 import { canEdit as canEditRole, type Role } from "@/app/permissions";
 import { backLabelKey, parseHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
@@ -11,6 +11,7 @@ import { FormRow } from "@/components/FormRow";
 import { useDiscardGuard } from "@/components/useDiscardGuard";
 import { FormActions } from "@/components/FormActions";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -21,6 +22,7 @@ import { HistoryPanel } from "../HistoryPanel";
 import { buildIntegration } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
+import { CopyIntegrationDialog } from "./CopyIntegrationDialog";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
 import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
@@ -45,6 +47,9 @@ export function IntegrationDrawer({
   onDelete,
   back,
   scoped = [],
+  copyTargets = [],
+  startCopy = false,
+  onCopyStarted,
 }: {
   resource: Resource;
   open: boolean;
@@ -58,6 +63,11 @@ export function IntegrationDrawer({
   back?: string;
   /** 限定使用它的专用 Agent（只读，单一主助手 S1-4）：发布后 Kumi 就能用，不再「绑定到 Agent」 */
   scoped?: { id: string; name: string }[];
+  /** 能复制过去的工作空间（调用者是所有者、当前以外；model.ts copyTargets）：空就不显示「⋯ → 复制到其他工作空间」 */
+  copyTargets?: Workspace[];
+  /** 列表里点了「复制到其他工作空间」：打开后直接弹出复制对话框 */
+  startCopy?: boolean;
+  onCopyStarted?: () => void;
 }) {
   const [tab, setTab] = useState<IntegrationDrawerTab>("overview");
   const can = integrationAbilities(resource, role);
@@ -67,6 +77,17 @@ export function IntegrationDrawer({
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
   const [publishMode, setPublishMode] = useState<"publish" | "unpublish" | null>(null);
+  const [copying, setCopying] = useState(false);
+  const [copyKey, setCopyKey] = useState(0);
+  const beginCopy = () => {
+    setCopyKey((k) => k + 1);
+    setCopying(true);
+  };
+  useEffect(() => {
+    if (!startCopy || !copyTargets.length) return;
+    beginCopy();
+    onCopyStarted?.();
+  }, [startCopy]);
   // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
   const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
   const dirty = can.edit && open && basicsDirty(draft, base);
@@ -133,6 +154,25 @@ export function IntegrationDrawer({
           <MessagesSquare />
           {t("让 Kumi 完善")}
         </Button>
+      )}
+      {/* 「⋯」：不常用的操作（复制到其他工作空间）；删除放最后 */}
+      {copyTargets.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={t("更多操作 · {name}", { name: resource.name })} data-integration-more>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem
+              onSelect={beginCopy}
+              data-integration-copy
+            >
+              <Copy />
+              {t("复制到其他工作空间")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {can.remove && (
         <Button variant="ghost" className="text-err-fg" onClick={() => onDelete(resource)}>
@@ -263,6 +303,7 @@ export function IntegrationDrawer({
         </Tabs>
       </Drawer>
       {guard.dialog}
+      {copyTargets.length > 0 && <CopyIntegrationDialog key={copyKey} integration={resource} targets={copyTargets} open={copying} onClose={() => setCopying(false)} refresh={refresh} />}
       <IntegrationPublishDialog integration={resource} mode={publishMode} onClose={() => setPublishMode(null)} onDone={() => refresh().catch(() => {})} />
     </>
   );

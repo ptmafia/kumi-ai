@@ -206,6 +206,8 @@
 | GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |
 | POST | /integrations/:id/publish | 草稿 → 已发布；有 `problems` 时 409。记审计 `integration.publish` |
 | POST | /integrations/:id/unpublish | 改回草稿 |
+| GET | /integrations/:id/copy-preview | 复制前的预览（源空间所有者，仅登录）：`{ workspace: { kinds, headers }, user, needsAuthorization }`——会带走哪几类全空间凭据（`api_key` / `token` / `basic` / `client_secret` / `aws` / `headers`，只有类别和请求头个数，没有值）、带不带调用者本人的个人连接、目标要不要授权（授权码 OAuth） |
+| POST | /integrations/:id/copy | `{ workspaceId, confirmCredentials? }` 把这个集成复制到调用者管理的另一个工作空间（仅登录；源和目标都要是所有者，否则 403，不在目标里与不是所有者同一句话；同一个空间 400）。定义按新建同一套校验（不过 400）。带走：定义、动作、发布状态、全空间的静态凭据（API Key、token、用户名密码、AWS、Client Secret、额外请求头）与调用者本人的个人凭据（别人的不带）。**OAuth 令牌一律不复制**：授权码模式目标是「还没授权」，要在目标授权一次（`test.needsAuthorization: true`）；客户端凭据的缓存令牌不带。要带走全空间凭据时必须 `confirmCredentials: true`，否则 400 `confirm_credentials`（`details` 是类别）。凭据在服务端解密后重新加密写入，不出现在响应、日志、审计里；返回文案经脱敏。建草稿、写个人凭据、发布在同一个事务里；标识或名称被占用时换成 `slug-2` / `名称 (2)`，并发撞标识重试。源已发布时按发布前检查发布，没过就留草稿并在 `publishProblem` 说明。复制完在目标用第一个不需要参数的读取动作试连一次。返回 201 `{ id, name, slug, workspaceId, workspaceName, renamed, status, publishProblem?, credentials: { workspace, user }, test: { ok: true \| false \| null, needsAuthorization?, status?, action?, message }, notes[] }`。审计：源 `integration.copy_out`；目标 `resource.create`（`copiedFrom`）、`integration.copy_in` 与试连的 `integration.call`。源空间的其他所有者收到站内通知 `integration_copied`（谁、哪个集成、复制到哪、带没带凭据） |
 
 额外请求头与 AWS 签名：
 

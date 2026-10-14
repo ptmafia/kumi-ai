@@ -307,3 +307,44 @@ export function credentialUseLine(actions: Pick<IntegrationAction, "effect">[]):
 /** 只读集成在凭据说明后补一句：只给读权限就够（有写动作、没有动作时不写） */
 export const readOnlyHint = (actions: Pick<IntegrationAction, "effect">[]): string | null =>
   actions.length && actions.every((a) => a.effect !== "write") ? t("这个集成只读：生成令牌时给只读权限就够了。") : null;
+
+/**
+ * 「复制到其他工作空间」能复制到哪些空间：调用者是所有者的、当前以外的工作空间。
+ * 当前空间里不是所有者时一个都没有（服务端同样要求两边都是所有者）——菜单项只在有候选时出现。
+ */
+export function copyTargets<W extends { id: string; role: string }>(workspaces: W[], current: { id: string; role: string }): W[] {
+  if (current.role !== "owner") return [];
+  return workspaces.filter((w) => w.id !== current.id && w.role === "owner");
+}
+
+/** POST /integrations/:id/copy 的结果（server/integrations/copy.ts CopyIntegrationResult；文案服务端已按语言翻译） */
+export type CopyResult = {
+  id: string;
+  name: string;
+  slug: string;
+  workspaceId: string;
+  workspaceName: string;
+  renamed: boolean;
+  status: "draft" | "ready";
+  publishProblem?: string;
+  credentials: { workspace: boolean; user: boolean };
+  test: { ok: boolean | null; needsAuthorization?: boolean; status?: number; action?: string; message: string };
+  notes: string[];
+};
+
+/** GET /integrations/:id/copy-preview：会带走哪几类全空间凭据（只有类别）、带不带个人连接、目标要不要授权 */
+export type CopyCredentialKind = "api_key" | "token" | "basic" | "client_secret" | "aws" | "headers";
+export type CopyPreview = { workspace: { kinds: CopyCredentialKind[]; headers: number }; user: boolean; needsAuthorization: boolean };
+
+/** 复制对话框里「会带走的工作空间凭据」：按类别写，额外请求头带个数；没有就是 null（不用勾选确认） */
+export function copyCredentialList(p: Pick<CopyPreview, "workspace">): string | null {
+  if (!p.workspace.kinds.length) return null;
+  const label = (k: CopyCredentialKind) =>
+    k === "api_key" ? t("API Key") : k === "token" ? t("访问令牌") : k === "basic" ? t("用户名和密码") : k === "client_secret" ? t("Client Secret") : k === "aws" ? t("AWS 访问密钥") : p.workspace.headers === 1 ? t("1 个额外请求头") : t("{n} 个额外请求头", { n: p.workspace.headers });
+  return p.workspace.kinds.map(label).join(t("、"));
+}
+
+/** 复制结果的标题行：连接测试通过 / 没通过 / 没测 */
+export function copyResultTone(r: Pick<CopyResult, "test">): "ok" | "warn" | "neutral" {
+  return r.test.ok === true ? "ok" : r.test.ok === false ? "warn" : "neutral";
+}

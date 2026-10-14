@@ -621,5 +621,22 @@ const dict: Record<string, string> = {
   "你没有这个 Agent 的编辑权限，请联系它的所有者": "You don't have permission to edit this agent. Ask its owner.",
   "请给 Agent 起个名字": "Give the agent a name",
   "请写好 Agent 的指令": "Write the agent's instructions",
+  // 复制系统集成到其他工作空间（server/integrations/copy.ts）
+  "没有不需要参数的读取动作，没做连接测试；可以在目标工作空间的「试调用」里试一次。": "There's no read action that runs without parameters, so the connection wasn't tested. You can try one under “Test call” in the target workspace.",
+  "连接正常：用「{action}」试调用成功，可以直接用了。": "Connection works: a test call to “{action}” succeeded. It's ready to use.",
+  "平台拒绝了这份凭据（{status}）：令牌可能已过期或权限不够，请在目标工作空间重新填写或授权。": "The platform rejected these credentials ({status}). The token may have expired or lack permissions. Enter them again or reauthorize in the target workspace.",
+  "平台返回了 {status}，连接还没确认：可以稍后在「试调用」里再试一次。": "The platform returned {status}, so the connection isn't confirmed yet. Try again later under “Test call”.",
+  "目标工作空间里这个集成还没有可用的凭据：请在那里填写或授权。": "This integration has no usable credentials in the target workspace yet. Enter them or authorize there.",
+  "连接测试没通过：{error}": "Connection test failed: {error}",
+  "连接测试没通过：暂时连不上平台，请稍后在「试调用」里再试一次。": "Connection test failed: the platform can't be reached right now. Try again later under “Test call”.",
+  "请选另一个工作空间": "Choose a different workspace",
+  "只能复制到你是所有者的工作空间": "You can only copy to workspaces you own",
+  "目标工作空间里同名的系统集成太多了，请先整理一下再复制": "The target workspace has too many integrations with this name. Tidy them up before copying again.",
+  "目标工作空间里已经有同名或同标识的集成，这份副本叫「{name}」（标识 {slug}）。": "The target workspace already has an integration with this name or identifier, so this copy is called “{name}” (identifier {slug}).",
+  "这个集成是每个人连自己的账号：只带过去了你自己的连接，其他成员要在目标工作空间里各自连接。": "Everyone connects their own account to this integration: only your connection was copied. Other members need to connect their own in the target workspace.",
+  "audit::把系统集成复制到其他工作空间": "Copied integration to another workspace",
+  "audit::从其他工作空间复制来系统集成": "Copied integration from another workspace",
+  "还要在「{workspace}」里授权一次：授权令牌不会复制（两边共用会互相顶掉），授权后就能用。": "Authorize once in “{workspace}”: authorization tokens aren't copied (sharing them would make the two copies invalidate each other). It's ready to use after that.",
+  "复制会带走这个集成的工作空间凭据，请先确认": "Copying takes this integration's workspace credentials along. Confirm first.",
 };
 export default dict;

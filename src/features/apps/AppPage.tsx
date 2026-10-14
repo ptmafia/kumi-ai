@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AppWindow, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
@@ -9,22 +9,20 @@ import { AppFrame } from "@/components/AppFrame";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { invokeApp } from "./api";
-import { AppBarView, type PendingApproval } from "./AppBarView";
+import { AppBarView } from "./AppBarView";
 import { AppConsentView } from "./AppConsentView";
 import { AppPermissionsView, MissingPermissionBar } from "./AppPermissionsView";
 import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
-import { createUiHost } from "../ui-host/host";
-import { useUiPrompts } from "../ui-host/UiPrompts";
-import { uiToolCall } from "../ui-host/calls";
 import { useConfirm } from "@/components/useConfirm";
 import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
 import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
-import { localeTag, t } from "@/lib/i18n";
+import { useAppHost } from "./useAppHost";
+import { fixAppPermission } from "./api";
+import { t } from "@/lib/i18n";
 
 /**
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
@@ -46,7 +44,6 @@ export function AppPage({
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [permsOpen, setPermsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -55,15 +52,12 @@ export function AppPage({
   const [renaming, setRenaming] = useState(false);
   const [pin, setPin] = useState(true);
   const [addressing, setAddressing] = useState(false);
-  // 应用调用撞上的缺权限（走查周报助手）：提示条给一键的下一步；补好后重新加载应用（frameKey）
-  const [denied, setDenied] = useState<DeniedScope | null>(null);
+  // 应用调用撞上的缺权限（走查周报助手）：提示条给一键的下一步；补好后重新加载应用
   const [fixing, setFixing] = useState(false);
-  const [frameKey, setFrameKey] = useState(0);
   const [iterateNote, setIterateNote] = useState<string | undefined>(undefined);
-  const frame = useRef<HTMLIFrameElement>(null);
   const [confirmEl, ask] = useConfirm();
-  const { prompts, confirmTool, confirmLink } = useUiPrompts();
 
+  const runner = useAppHost(appRef, detail);
   const load = useCallback(async () => {
     try {
       setDetail(await api<AppDetail>(`/apps/${encodeURIComponent(appRef)}`));
@@ -75,72 +69,8 @@ export function AppPage({
   useEffect(() => {
     setDetail(null);
     setBindings({});
-    setApprovals([]);
-    setDenied(null);
     void load();
   }, [load]);
-
-  const showFrame = !!detail && detail.available && !needsConsent(detail);
-  const url = detail?.url ?? "";
-  const version = detail?.version ?? 0;
-  const scopesKey = (detail?.install.grantedScopes ?? []).join(" ");
-  const scopes = useMemo(() => (scopesKey ? scopesKey.split(" ") : []), [scopesKey]);
-  useEffect(() => {
-    if (!showFrame) return;
-    let origin: string;
-    try {
-      origin = new URL(url).origin;
-    } catch {
-      return;
-    }
-    // 应用页的宿主（交互卡片 §5.4）：displayMode 是 page；能力 = ai.kumi/app 扩展 + tools/call（本应用的工具）+ ui/open-link；
-    // 应用页不在会话里，没有 ui/message / update-model-context
-    const host = createUiHost({
-      win: window as unknown as Parameters<typeof createUiHost>[0]["win"],
-      frameWindow: () => frame.current?.contentWindow,
-      origin,
-      view: "page",
-      context: () => ({ theme: "light", locale: localeTag(), containerDimensions: { width: frame.current?.clientWidth ?? 0, height: frame.current?.clientHeight ?? 0 } }),
-      app: { appRef, appVersion: version, scopes },
-      handlers: {
-        invoke: (capability, args, onChunk, signal) =>
-          invokeApp(
-            appRef,
-            capability,
-            args,
-            (chunk) => {
-              const c = chunk as { kind?: string; actionId?: string; name?: string };
-              // 应用触发的需确认操作在应用栏里由用户批准或拒绝；应用只收到这两个事件
-              if (c?.kind === "approval_pending" && c.actionId) setApprovals((list) => (list.some((a) => a.actionId === c.actionId) ? list : [...list, { actionId: c.actionId!, name: c.name ?? "" }]));
-              if (c?.kind === "approval_decided") setApprovals((list) => list.filter((a) => a.actionId !== c.actionId));
-              onChunk(chunk);
-            },
-            signal,
-            // 系统集成的写动作：与 tools/call 同一张确认卡，使用者允许后才执行
-            confirmTool,
-          ).catch((e: unknown) => {
-            // 缺权限：应用照常收到 KumiError，Kumi 这边同时给出一键的下一步
-            const err = e as { code?: string; details?: { scope?: unknown; label?: unknown; declared?: unknown } };
-            if (err?.code === "permission_denied" && typeof err.details?.scope === "string")
-              setDenied({ scope: err.details.scope, label: typeof err.details.label === "string" ? err.details.label : err.details.scope, declared: err.details.declared === true });
-            throw e;
-          }),
-        callTool: (name, args) => uiToolCall({ appRef }, name, args, confirmTool),
-        openLink: async (link) => {
-          let u: URL;
-          try {
-            u = new URL(link);
-          } catch {
-            throw Object.assign(new Error(t("链接地址不对")), { status: 400 });
-          }
-          if (u.protocol !== "https:" && u.protocol !== "http:") throw Object.assign(new Error(t("只能打开 http / https 链接")), { status: 400 });
-          if (!(await confirmLink(u.toString()))) throw Object.assign(new Error(t("你没有打开这个链接")), { status: 403, code: "rejected" });
-          window.open(u.toString(), "_blank", "noopener,noreferrer");
-        },
-      },
-    });
-    return () => host.dispose();
-  }, [showFrame, url, version, appRef, scopes, confirmTool, confirmLink]);
 
   const confirm = async () => {
     if (!detail) return;
@@ -157,7 +87,7 @@ export function AppPage({
   const decide = async (actionId: string, approved: boolean) => {
     try {
       await post(`/actions/${encodeURIComponent(actionId)}/decision`, { approved, reason: approved ? "" : t("在应用里拒绝") });
-      setApprovals((list) => list.filter((a) => a.actionId !== actionId));
+      runner.dropApproval(actionId);
     } catch (e) {
       toast.error(t("操作失败：{error}", { error: (e as Error).message }));
     }
@@ -201,9 +131,9 @@ export function AppPage({
     }
     setFixing(true);
     try {
-      setDetail(await post<AppDetail>(`/apps/${encodeURIComponent(appRef)}/permissions`, { scope: d.scope }));
-      setDenied(null);
-      setFrameKey((k) => k + 1);
+      setDetail(await fixAppPermission(appRef, d.scope));
+      runner.setDenied(null);
+      runner.reloadFrame();
       toast.success(t("已授予「{scope}」，应用已重新加载", { scope: d.label }));
     } catch (e) {
       toast.error((e as Error).message);
@@ -300,7 +230,7 @@ export function AppPage({
     <div className="flex min-h-0 flex-1 flex-col">
       <AppBarView
         detail={detail}
-        approvals={approvals}
+        approvals={runner.approvals}
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
         onShare={() => setSharing(true)}
@@ -324,7 +254,7 @@ export function AppPage({
         onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
       {confirmEl}
-      {prompts}
+      {runner.prompts}
       {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
       {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
@@ -365,18 +295,18 @@ export function AppPage({
           </DialogBody>
         </DialogContent>
       </Dialog>
-      {denied && (
+      {runner.denied && (
         <MissingPermissionBar
           detail={detail}
-          denied={denied}
-          fix={permissionFixFor(detail, denied, canEditWorkspace)}
+          denied={runner.denied}
+          fix={permissionFixFor(detail, runner.denied, canEditWorkspace)}
           busy={fixing}
-          onAct={() => void fixPermission(denied)}
-          onDismiss={() => setDenied(null)}
+          onAct={() => void fixPermission(runner.denied!)}
+          onDismiss={() => runner.setDenied(null)}
         />
       )}
       <div className="min-h-0 flex-1">
-        <AppFrame key={`${appRef}@${version}#${frameKey}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />
+        <AppFrame key={runner.frameKey} ref={runner.frame} url={runner.entryUrl} title={detail.name} />
       </div>
     </div>
   );

@@ -32,6 +32,8 @@
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
+- 资产详情里的内嵌预览（`src/features/apps/AppAssetEmbed.tsx`）与应用页用同一个宿主（`useAppHost`）：以当前用户的安装与授权调 Kumi，要确认的操作、缺权限的一键处理都一样；还没安装或有新权限要确认时不嵌，引导去应用页（走查 s4d：以前只嵌地址，应用显示「没有连上 Kumi」）。资产页的版本号是应用自己的发布版本（与应用页一致），应用的版本历史与回滚在应用页「版本历史」里。
+- 发布地址是供应商默认域名时（`shared/hosted-url.ts`），资产页、缩略卡、访问地址对话框只写「Kumi 托管地址」，「复制地址」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
   - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
   - 工作空间资产：`assets.search(query, { kind?, cursor? })`、`assets.read(id, { offset?, sheet? })`、`assets.query(表 id, { where, sort, limit, cursor, aggregate })`、`assets.file(id)`（原始内容）；`tools.js` 里的 `kumi` 同样有。见下文「读工作空间资产」。

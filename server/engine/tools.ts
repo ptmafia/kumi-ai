@@ -54,6 +54,7 @@ import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManif
 import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
 import { undeclaredScopesInCode } from "./apps/manifest";
+import { isVendorHostedUrl } from "../../shared/hosted-url.ts";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
@@ -2376,7 +2377,7 @@ export async function compileTools(
           port: params.port,
           title,
           ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
-          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。",
+          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
         });
         return appPreview ? ({ ...out, details: { appPreview } } as unknown as AgentToolResult<Record<string, never>>) : out;
       },
@@ -2492,6 +2493,8 @@ export async function compileTools(
           files: app.data.fileCount,
           permissions: app.data.manifest.permissions,
           embed: `<iframe src="${app.data.url}" style="width:100%;height:640px;border:0" loading="lazy"></iframe>`,
+          // 供应商默认域名不进用户能看到的文字（shared/hosted-url.ts）：地址与嵌入代码在应用页 / 资产页里复制
+          ...(isVendorHostedUrl(app.data.url) ? { addressNote: "url 与 embed 只给你测试用：回复用户时写「Kumi 托管地址」，不要写出这个域名；用户在资产库里这个应用的页面上可以复制地址与嵌入代码" } : {}),
           // 带界面的工具（交互卡片 §5.8）：提示在会话里调一次看看界面
           ...(app.data.manifest.tools.some((x) => x.ui)
             ? { next: `在应用页「权限 → 给 Agent 用的工具」里勾选一个 Agent，在会话里调用 ${app.data.manifest.tools.filter((x) => x.ui).map((x) => x.name).join(" / ")} 试一下界面（会话里显示界面需要子域名形式发布）` }

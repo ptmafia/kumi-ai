@@ -611,5 +611,13 @@ const dict: Record<string, string> = {
   "这次搭建里不再询问构建命令": "Don't ask again for build commands in this build",
   "访问外部和发布仍会问": "external access and publishing still ask",
   "允许构建命令": "Allow build commands",
+  // 工作卡片（WorkCard.tsx）
+  "第 {n} 步": "Step {n}",
+  "正在处理": "Working on it",
+  "已达到上限，先给出了总结": "Hit the limit — summary given",
+  "没做完：{reason}": "Not finished: {reason}",
+  "没做完": "Not finished",
+  "1 步": "1 step",
+  "{n} 步": "{n} steps",
 };
 export default dict;

@@ -374,6 +374,8 @@ export const AssistantText = memo(function AssistantText({
   saved = false,
   onRegenerate,
   onAddToEvalSet,
+  actions = true,
+  copyText,
 }: {
   markdown: string;
   streaming: boolean;
@@ -394,6 +396,10 @@ export const AssistantText = memo(function AssistantText({
   onRegenerate?: () => void;
   /** 每轮的最终回答：加入评估集（只给编辑者，一致性审查附录 A-6） */
   onAddToEvalSet?: () => void;
+  /** 有没有操作行（时间、复制、存到资产库…）：一轮里只有最终回答的最后一段有（工作卡片，docs/ui-patterns.md）；流式中照常占位 */
+  actions?: boolean;
+  /** 「复制」复制的内容：最终回答分几段（卡片前后）时是合起来的全文；不给就是这一段 */
+  copyText?: string;
 }) {
   const chunks = useRef(newChunkState());
   const [stalled, setStalled] = useState(false);
@@ -423,7 +429,7 @@ export const AssistantText = memo(function AssistantText({
           回复本身窄于 36rem 时按钮只留图标（文字留给读屏）、token 数收进时间的悬停提示：第三轮之后行里多了「用时」，420px 宽时「存到资产库」被淡出裁掉、
           「重新生成」「评估…」只能靠滑动（滚动条是藏起来的，鼠标几乎发现不了）——第七轮真实模型走查。
           固定高度、流式中就占好位置（看不见、不可点）：完成那一刻下面的内容不跳（docs/ui-patterns.md「运行中与等待」） */}
-      <div
+      {(actions || streaming) && <div
         data-message-actions={streaming ? "reserved" : true}
         aria-hidden={streaming || undefined}
         inert={streaming}
@@ -451,7 +457,7 @@ export const AssistantText = memo(function AssistantText({
             ) : showTokens && tokens && durationMs !== undefined ? (
               <span className="whitespace-nowrap tabular-nums @max-[36rem]/reply:hidden">· {formatTokens(tokens)} tokens</span>
             ) : null}
-            <CopyButton text={markdown} labelClassName={narrowLabel} />
+            <CopyButton text={copyText ?? markdown} labelClassName={narrowLabel} />
             {onSave &&
               (saved ? (
                 <button type="button" onClick={onSave} title={t("打开资产库里的这份")} className={actionButton}>
@@ -479,7 +485,7 @@ export const AssistantText = memo(function AssistantText({
             )}
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
 });

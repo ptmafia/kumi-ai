@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
+import { liveWorkStatus } from "@/features/conversation/WorkCard";
 import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
 import { Composer } from "@/features/conversation/Composer";
 import { SaveArtifactDialog } from "@/features/conversation/SaveArtifactDialog";
@@ -137,7 +138,7 @@ export function DebugConversation({
         <Composer
           {...c.composer}
           // 运行状态在输入框底栏（运行中 · 总时长 · N 个失败 · N 项等你处理；查看者处理不了确认，不显示）
-          status={canEdit && (live.running || live.approvals.length + live.questions.length > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} /> : null}
+          status={canEdit && (live.running || live.approvals.length + live.questions.length > 0) ? <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} /> : null}
           trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />}
           mode={removed ? "readonly" : savingConfig || (saving && c.composer.mode === "idle") ? "sending" : c.composer.mode}
           placeholder={live.running ? c.composer.placeholder : t("发送测试消息…")}

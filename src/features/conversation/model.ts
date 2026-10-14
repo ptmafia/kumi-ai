@@ -32,6 +32,7 @@ import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isAbortedToolResult } from "../../../shared/harness-result.ts";
 import { stripToolMarkup } from "../../../shared/tool-markup.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
+import { TASK_TITLE_TOOL, taskTitleOf } from "../../../shared/final-answer";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -305,6 +306,10 @@ export function buildTurns(input: BuildInput): Turn[] {
           const visible = stripToolMarkup(String(b.text ?? ""));
           if (visible) text += (text ? "\n\n" : "") + visible;
           lastTextBlockSeen = i;
+        } else if (b.type === "toolCall" && b.name === TASK_TITLE_TOOL) {
+          // 任务标题不是步骤：记在这一轮上（工作卡片的标题），前后的文字照常连起来
+          const task = taskTitleOf(b.arguments);
+          if (task) t.task = task;
         } else if (b.type === "toolCall") {
           if (text.trim()) {
             const isLastText = lastTextBlockSeen === lastTextIdx;
@@ -426,6 +431,8 @@ export function buildTurns(input: BuildInput): Turn[] {
     });
     const parent = within ?? candidates[candidates.length - 1];
     const childName = tool.name.slice(parent.name.length + 3);
+    // 子 Agent 自己的任务标题不是步骤
+    if (childName === TASK_TITLE_TOOL) continue;
     const args = (tool.args ?? {}) as Record<string, unknown>;
     parent.children.push({
       id: tool.callId,
@@ -730,9 +737,10 @@ export function stabilizeTurns(prev: Turn[] | undefined, next: Turn[]): Turn[] {
       return o && deepEqual(o, i) ? o : i;
     });
     const user = old.user && t.user && deepEqual(old.user, t.user) ? old.user : t.user;
-    const same = user === old.user && old.running === t.running && old.runId === t.runId && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
+    const task = old.task && t.task && deepEqual(old.task, t.task) ? old.task : t.task;
+    const same = user === old.user && task === old.task && old.running === t.running && old.runId === t.runId && items.length === old.items.length && items.every((i, k) => i === old.items[k]);
     if (!same || prev[idx] !== old) allSame = false;
-    return same ? old : { ...t, user, items };
+    return same ? old : { ...t, user, items, ...(task ? { task } : {}) };
   });
   return allSame ? prev : out;
 }

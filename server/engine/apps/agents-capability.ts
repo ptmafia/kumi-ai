@@ -4,6 +4,7 @@
 // 审批：需审批的工具调用照常走 Kumi 的审批（approval_required），应用只收到 approval_pending——
 // 批准由宿主在应用栏里让用户亲自点（POST /actions/:id/decision），应用没有批准接口。
 // 中止：调用方断开（应用关闭 / 取消）时取消这次运行。
+import { isFetchTool } from "../../../shared/final-answer.ts";
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { Runs } from "../../db/entities.ts";
@@ -72,7 +73,12 @@ export const agentsChatCapability: Capability<ChatArgs> = {
             emit({ kind: "approval_decided", actionId: d.actionId, approved: !!d.approved });
             break;
           case "message_saved":
-            if (d.role === "assistant" && typeof d.content === "string" && d.content) text = d.content;
+            // 回答是最后一次取数之后的文字（shared/final-answer.ts）：带取数调用的消息里的话是过程话，清掉重新攒
+            if (d.role === "assistant") {
+              const blocks: { type?: string; name?: string; text?: string }[] = Array.isArray(d.data?.content) ? d.data.content : [];
+              if (blocks.some((b) => b?.type === "toolCall" && typeof b.name === "string" && isFetchTool(b.name))) text = "";
+              else if (typeof d.content === "string" && d.content.trim()) text = text ? `${text}\n\n${d.content}` : d.content;
+            }
             break;
         }
       }, { signal: follow.signal });

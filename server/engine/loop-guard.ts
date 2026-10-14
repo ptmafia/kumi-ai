@@ -82,7 +82,7 @@ const FINAL_BLOCK: Record<ReplyLanguage, string> = FINAL_BLOCK_TEXT;
 
 export type ReadOnlyKind = "local" | "remote";
 /** 不是只读、但也不改数据的工具：成功之后不让之前的只读结果失效 */
-const NOT_WRITES = new Set(["show_card", "ask_user"]);
+const NOT_WRITES = new Set(["show_card", "ask_user", "set_task_title"]);
 type Wrap = NonNullable<RunGuard["wrapUp"]>;
 
 export type LoopGuardState = {

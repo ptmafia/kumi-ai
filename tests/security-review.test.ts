@@ -375,3 +375,29 @@ test("I：内联的文本附件、MCP 工具结果、沙箱 bash / read 输出�
   const img = { content: [{ type: "image" as const, data: "13812345678", mimeType: "image/png" }] };
   assert.equal(((maskExternalResult("mcp_abcd1234_ef567890", img as never) ?? img).content[0] as { data: string }).data, "13812345678", "图片数据不动");
 });
+
+test("J：后台整理只读会话主人自己发起的那几轮（分享给别人编辑后，别人说的话不进主人的记忆）", async () => {
+  const C = await import("../server/memory/consolidate.ts");
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  model.setScript("sec-kumi", (i) => (!/你是 Kumi/.test(i.system) ? { text: "标题" } : { text: "收到" }));
+  const s = await app.request("/sessions", "POST", {}, A);
+  const r1 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "我是 A，我负责华东区 AAA111" }, A);
+  await waitRunRow(r1.body.runId);
+  await shareAsset({ ...ctxA, trusted: true }, s.body.id, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "edit" }] });
+  const r2 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "我是 B，我喜欢蓝色 BBB222" }, B);
+  assert.equal(r2.status, 201, r2.text);
+  await waitRunRow(r2.body.runId);
+  let input = "";
+  C._setMemoryCompleterForTests(async () => async (req) => {
+    input = req.user;
+    return { text: JSON.stringify({ summary: "华东区。", keywords: ["华东"], memories: [] }) };
+  });
+  try {
+    const out = await C.consolidateSession({ workspaceId: ws, userId: "system", role: "owner", system: true }, s.body.id, Date.now() + 31 * 60_000, new AbortController().signal);
+    assert.equal(out.status, "done", JSON.stringify(out));
+    assert.match(input, /AAA111/);
+    assert.doesNotMatch(input, /BBB222/, "B 说的不进 A 的整理");
+  } finally {
+    C._setMemoryCompleterForTests(undefined);
+  }
+});

@@ -13,6 +13,7 @@ import { buildIntentHint } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
+import { automationIntent, automationIntentHint } from "../../shared/automation-intent.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -113,7 +114,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // i18n-ignore：给模型看的提示
     if (g.length) parts.push(`用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在回答和卡片里一律写译名，不要夹中文（${g.slice(0, 30).map(([z, t]) => `${z} → ${t}`).join("；")}）。`);
   }
-  if (kumi) {
+  // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
+  // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）
+  const auto = kumi && tc.labels.has("create_automation") ? automationIntent(userText) : null;
+  if (auto) parts.push(automationIntentHint(auto, { hasRuleTools: tc.labels.has("create_rule") }));
+  else if (kumi) {
     const { basisLang } = await import("../ontology/basis.ts");
     const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
     if (b) parts.push(b);

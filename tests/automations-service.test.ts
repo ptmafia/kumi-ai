@@ -48,11 +48,11 @@ const MON = Date.parse("2026-10-19T10:00:00Z");
 let clock = Date.parse("2026-10-14T00:00:00Z");
 sched._setSchedulerClock(() => clock);
 
-const member = await app.addMember("member", "lin");
+const member = await app.addMember("member");
 const memberId = (await repo(Memberships).findOneBy({ workspaceId: ws, role: "member" }))!.userId;
 void member;
 
-const create = (o: Partial<Parameters<typeof S.createAutomation>[1]> = {}, who = ctx) =>
+const create = (o: Partial<Parameters<typeof S.createAutomation>[1]> = {}, who: import("../server/store.ts").Context = ctx) =>
   S.createAutomation(who, { title: "周一投放复盘", instruction: "算上周各渠道花费与 ROAS，给下周预算建议", schedule: { freq: "weekly", days: [1], time: "10:00" }, ...o }, { now: clock });
 const runsOf = (id: string) => repo(AutomationRuns).find({ where: { automationId: id }, order: { slotAt: "ASC" } });
 const jobOf = (id: string) => repo(ScheduledJobs).findOne({ where: { workspaceId: ws, kind: S.AUTOMATION_JOB, key: id } });
@@ -64,7 +64,7 @@ const noticesOf = async (userId: string, kind: string) => (await repo(Notificati
 
 test("建：资产（类型 automation，私有）+ 定义；下一次按工作空间时区；任务记下应到时间；收件人拿到查看权限", async () => {
   clock = Date.parse("2026-10-14T00:00:00Z");
-  const a = await create({ recipients: ["me", "lin"] });
+  const a = await create({ recipients: ["me", "member"] });
   const asset = await getAsset({ ...ctx, system: true }, a.id, { withData: false });
   assert.equal(asset.kind, "automation");
   assert.equal(asset.ownerId, me);
@@ -87,7 +87,7 @@ test("建：资产（类型 automation，私有）+ 定义；下一次按工作�
 });
 
 test("草稿校验：认不出的收件人列出能选的人；不合法的时间、过期的有效期都不建", async () => {
-  await assert.rejects(create({ recipients: ["不存在的人"] }), (e: any) => e.code === "unknown_recipient" && /lin/.test(JSON.stringify(e.params)));
+  await assert.rejects(create({ recipients: ["不存在的人"] }), (e: any) => e.code === "unknown_recipient" && /member/.test(JSON.stringify(e.params)));
   await assert.rejects(create({ schedule: { freq: "weekly", days: [], time: "10:00" } }), (e: any) => e.code === "bad_schedule");
   await assert.rejects(create({ endsAt: "2026-10-01" }), (e: any) => e.code === "bad_automation");
   await assert.rejects(create({}, { workspaceId: ws, userId: memberId, role: "viewer" as never }), (e: any) => e.status === 403);
@@ -95,7 +95,7 @@ test("草稿校验：认不出的收件人列出能选的人；不合法的时�
 
 test("到点：以创建者身份跑一次 Kumi（automation 会话、确认方式固定始终询问）；完成后写摘要、通知收件人、存到资产库并给收件人查看权限；计费记在创建者名下", async () => {
   clock = Date.parse("2026-10-14T00:00:00Z");
-  const a = await create({ recipients: ["me", "lin"], saveToLibrary: true });
+  const a = await create({ recipients: ["me", "member"], saveToLibrary: true });
   clock = MON;
   assert.equal(await sched._tickSchedulerOnce(clock), 1);
   await settle(a.id);

@@ -1,5 +1,17 @@
 // Kumi 应用 SDK v2 的类型（实现见 kumi-sdk.js；协议是 MCP Apps 2026-01-26）
 export declare const PROTOCOL: "2026-01-26";
+/** 页头标题旁的「应用」标记（三语） */
+export declare const APP_BADGE: { zh: "应用"; en: "App"; ja: "アプリ" };
+export declare function appBadgeLabel(locale?: string): string;
+/** 把页面里所有 data-kumi-app-badge 换成这个语言（握手后 SDK 按 Kumi 的语言自动做） */
+export declare function localizeAppBadges(locale?: string, root?: ParentNode): void;
+/** 标准页头（和 Kumi 内置页面同款）：el 放到 body 最前面；actions 是右侧按钮区 */
+export declare function pageHeader(opts?: { title?: string; description?: string; actions?: Node[]; locale?: string; doc?: Document }): {
+  el: HTMLElement;
+  actions: HTMLElement;
+  setTitle(title: string): void;
+  setDescription(description: string): void;
+};
 export declare class KumiError extends Error {
   status: number;
   /**

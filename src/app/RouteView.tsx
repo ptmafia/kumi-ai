@@ -98,6 +98,9 @@ function RouteSwitch({
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
+    case "appSettings":
+      // 「应用设置」页（feat/app-settings）合并前：应用页上打开对应的对话框；key 与应用页相同，关掉回到应用页时不重新加载应用
+      return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} settings={route.section ?? "all"} />;
     case "store":
       // 商店管理在设置的「平台管理」分区里（feat/sidebar）：路由 #/store 不变，页面带着设置的左侧导航
       return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;

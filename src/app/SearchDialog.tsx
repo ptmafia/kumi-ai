@@ -9,12 +9,16 @@ import { SearchInput } from "@/components/SearchInput";
 import { isImeComposing } from "@/lib/ime";
 import { usePinyin } from "@/lib/search";
 import { cn } from "@/lib/utils";
-import { moveActive, searchEverything, searchItems, sessionSearchPath, type SearchItem } from "./search";
+import { iterateItems, moveActive, searchEverything, searchItems, sessionSearchPath, type SearchItem } from "./search";
+import { AppIcon } from "@/features/apps/AppIcon";
+import { requestAppAction, useCurrentApp } from "@/features/apps/appMenu";
+import { canEdit } from "./permissions";
 import { go } from "./useRoute";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 
-const GROUP_LABEL = (g: SearchItem["group"], q: string) => (g === "pages" ? t("页面与设置") : g === "sessions" ? (q ? t("会话") : t("最近会话")) : t("Agent · 开始新会话"));
+const GROUP_LABEL = (g: SearchItem["group"], q: string) =>
+  g === "apps" ? t("nav::应用") : g === "pages" ? t("页面与设置") : g === "sessions" ? (q ? t("会话") : t("最近会话")) : t("Agent · 开始新会话");
 
 /**
  * ⌘K（spec §5.2，规模化审查 S-03）：会话走服务端搜索（默认只搜真实会话，名称与最后一次提问，停顿 200ms 再请求），
@@ -53,33 +57,39 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
       clearTimeout(timer);
     };
   }, [open, query]);
-  const items = useMemo(() => searchItems(q, local, sessions, data.recentSessions), [q, local, sessions, data.recentSessions]);
+  // 「接着改「应用名」」在最前（当前打开的应用排第一）
+  const current = useCurrentApp();
+  const pinnedApps = data.apps?.pinned;
+  const apps = useMemo(() => iterateItems(q, pinnedApps ?? [], current?.info ?? null, canEdit(role)), [q, pinnedApps, current, role, pinyin]);
+  const items = useMemo(() => [...apps, ...searchItems(q, local, sessions, data.recentSessions)], [apps, q, local, sessions, data.recentSessions]);
   useEffect(() => setActive(0), [query]);
-  const current = items.length ? Math.min(active, items.length - 1) : -1;
+  const activeIndex = items.length ? Math.min(active, items.length - 1) : -1;
   const listId = useId();
   const optionId = (i: number) => `${listId}-opt-${i}`;
   // 高亮项始终在可视区里
   useEffect(() => {
-    if (current >= 0) document.getElementById(optionId(current))?.scrollIntoView?.({ block: "nearest" });
+    if (activeIndex >= 0) document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: "nearest" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- optionId 只由 listId 决定
-  }, [current, listId]);
+  }, [activeIndex, listId]);
 
   const close = () => {
     setQ("");
     onClose();
   };
-  const pick = (r: Route) => {
+  const pick = (it: Pick<SearchItem, "route" | "kind" | "appRef">) => {
     close();
-    go(r);
+    // 接着改：与侧边栏菜单、应用页 E 同一个入口（不在这个应用页上时先打开它）
+    if (it.kind === "iterate" && it.appRef) requestAppAction(it.appRef, "iterate");
+    else go(it.route);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (isImeComposing(e)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setActive(moveActive(current, e.key === "ArrowDown" ? 1 : -1, items.length));
+      setActive(moveActive(activeIndex, e.key === "ArrowDown" ? 1 : -1, items.length));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (current >= 0) pick(items[current].route);
+      if (activeIndex >= 0) pick(items[activeIndex]);
     }
   };
   const searchingSessions = !!query && sessions === null;
@@ -104,7 +114,7 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
           aria-autocomplete="list"
           aria-expanded={items.length > 0}
           aria-controls={listId}
-          aria-activedescendant={current >= 0 ? optionId(current) : undefined}
+          aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
           onKeyDown={onKeyDown}
         />
         <div id={listId} role="listbox" aria-label={t("搜索结果")} className="max-h-[50vh] overflow-y-auto px-1 pb-1">
@@ -121,18 +131,29 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
                 <div
                   id={optionId(i)}
                   role="option"
-                  aria-selected={i === current}
-                  className={cn(row, i === current && "bg-hover", it.kind === "more" && "text-ink-2")}
-                  onMouseMove={() => i !== current && setActive(i)}
+                  aria-selected={i === activeIndex}
+                  className={cn(row, i === activeIndex && "bg-hover", it.kind === "more" && "text-ink-2")}
+                  onMouseMove={() => i !== activeIndex && setActive(i)}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(it.route)}
+                  onClick={() => pick(it)}
                 >
-                  {it.kind === "agent" ? <AgentAvatar name={it.label} color={it.color} avatar={it.avatar} size="xs" /> : <Icon className="size-4 text-ink-3" aria-hidden />}
+                  {it.kind === "agent" ? (
+                    <AgentAvatar name={it.label} color={it.color} avatar={it.avatar} size="xs" />
+                  ) : it.kind === "iterate" ? (
+                    <AppIcon name={it.appName ?? it.label} iconUrl={it.iconUrl} />
+                  ) : (
+                    <Icon className="size-4 text-ink-3" aria-hidden />
+                  )}
                   <span className="min-w-0 flex-1 truncate" title={it.label}>
                     {it.label}
                   </span>
                   {it.kind === "integration" && <span className="text-micro text-ink-3">{t("系统集成")}</span>}
                   {it.archived && <span className="text-micro text-ink-3">{t("已归档")}</span>}
+                  {it.hint && (
+                    <kbd aria-hidden className="font-sans text-caption text-ink-3">
+                      {it.hint}
+                    </kbd>
+                  )}
                 </div>
               </div>
             );

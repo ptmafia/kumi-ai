@@ -152,3 +152,22 @@ test("服务端保存（含经 API 直接保存）：能做应用要有沙箱—
   assert.equal((await validateResource(ctx, "agent", { ...base, sandboxTools: true, appCreator: true })).appCreator, true);
   assert.equal((await validateResource(ctx, "agent", base)).appCreator, false, "缺省为关");
 });
+
+test("标准页头：模板用 .kumi-page-header（标题旁「应用」标记）；主题里的页头样式只用 Kumi 的 tokens；SKILL.md 要求新应用用它、接着改老应用时换上", () => {
+  const files = BUILTIN_SKILLS[APP_CREATOR_NAME];
+  const html = files["templates/vite-ts/index.html"];
+  assert.match(html, /<header class="kumi-page-header">[\s\S]*<h1 class="kumi-page-header-title">[\s\S]*data-kumi-app-badge[\s\S]*kumi-page-header-desc[\s\S]*kumi-page-header-actions[\s\S]*<\/header>\s*<main class="page/);
+  const theme = files["templates/vite-ts/src/kumi-theme.css"];
+  const block = (sel: string) => theme.match(new RegExp(`\\n${sel.replace(".", "\\.")} \\{([^}]*)\\}`))?.[1] ?? "";
+  assert.match(block(".kumi-page-header-title"), /font-family: var\(--font-serif\);[\s\S]*font-size: var\(--text-title\);[\s\S]*font-weight: 600;/, "和内置 PageHeader 同一字号 token");
+  assert.match(block(".kumi-page-header-desc"), /font-size: var\(--text-ui\);[\s\S]*color: var\(--ink-3\);/);
+  assert.match(block(".kumi-page-header"), /border-bottom: 1px solid var\(--divider\);/);
+  assert.match(block(".kumi-page-header"), /position: sticky;/);
+  assert.match(block(".kumi-app-badge"), /background: var\(--surface-2\);[\s\S]*color: var\(--ink-3\);/);
+  for (const sel of [".kumi-page-header", ".kumi-page-header-title", ".kumi-app-badge", ".kumi-page-header-desc"]) assert.doesNotMatch(block(sel), /#[0-9a-f]{3,6}\b|\d+px\s+[a-z-]*serif/i, `${sel} 不写死颜色字体`);
+  const md = files["SKILL.md"];
+  assert.match(md, /页头（必须）/);
+  assert.match(md, /老应用换成标准页头/);
+  assert.match(md, /data-kumi-app-badge/);
+  assert.match(files["templates/vite-ts/src/kumi-sdk.d.ts"], /export declare function pageHeader/);
+});

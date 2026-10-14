@@ -434,8 +434,9 @@ try {
     await page.goto(base + `/#/apps/${ontoRef}`);
     await page.reload();
     await ontoFrame().getByText(`预算合计 ${setup.onto.total}`).waitFor({ timeout: 20000 });
-    await page.getByRole("button", { name: "应用操作", exact: true }).last().click(); // 侧栏的应用条目也有同名菜单，取应用栏上的
-    await page.getByRole("menuitem", { name: "权限" }).click();
+    // 应用页没有外框条：权限在侧边栏应用条目 ⋯ 菜单的「应用设置与权限」里
+    await page.getByRole("button", { name: "应用操作 · 预算看板" }).click({ timeout: 10000 });
+    await page.getByRole("menuitem", { name: /^应用(设置与)?权限$/ }).click();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor({ timeout: 10000 });
     const text = await dialog.innerText();

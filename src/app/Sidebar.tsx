@@ -9,9 +9,12 @@ import { NewConversationButton } from "./NewConversationButton";
 import { searchShortcut } from "./search";
 import { SessionList } from "./SessionList";
 import { AccountMenu } from "./AccountMenu";
-import { patch, put } from "@/api";
+import { put } from "@/api";
 import { toast } from "sonner";
 import { AppSidebarSection } from "@/features/apps/AppSidebarSection";
+import { setAppPinned } from "@/features/apps/AppItemMenu";
+import { useCurrentApp } from "@/features/apps/appMenu";
+import { canEdit } from "./permissions";
 import { go } from "./useRoute";
 import { badgeText } from "./notifications";
 import { nextPendingSession, pendingApprovalCount } from "./sessions";
@@ -87,6 +90,8 @@ export function Sidebar({
   const shortcut = searchShortcut();
   // 计数只在需要你处理时出现（feat/sidebar）：不放 Agent 总数；通知的未读数、等你处理的确认与提问数
   const pending = pendingApprovalCount(data.activeSessions);
+  // 正在看的应用（应用页登记）：没固定时在「应用」分组里临时出现
+  const current = useCurrentApp();
   return (
     <aside className="flex h-full w-[252px] shrink-0 flex-col gap-px bg-surface-2 px-2.5 pt-2.5 pb-2">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2.5">
@@ -129,11 +134,10 @@ export function Sidebar({
       <AppSidebarSection
         pinned={data.apps?.pinned ?? []}
         route={route}
-        onUnpin={(ref) =>
-          void patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned: false })
-            .then(refresh)
-            .catch((e) => toast.error((e as Error).message))
-        }
+        current={current?.info ?? null}
+        canEditWorkspace={canEdit(data.workspace.role)}
+        onPin={(ref) => void setAppPinned(ref, true, refresh)}
+        onUnpin={(ref) => void setAppPinned(ref, false, refresh)}
         onReorder={(refs) =>
           void put("/apps/pinned-order", { refs })
             .then(refresh)

@@ -23,10 +23,69 @@
 //   await kumi.sendMessage("用方案 B");                     // 只在用户明确点了按钮时用
 //   kumi.onTeardown(async () => kumi.data.user.set("draft", state)); // 界面被收起 / 卸载前存草稿
 //
+// 标准页头（和 Kumi 内置页面同款，标题旁带「应用」标记，按使用者的语言显示）：
+//   import { pageHeader } from "./kumi-sdk.js";
+//   const header = pageHeader({ title: "周报助手", description: "每周一键生成周报", actions: [newButton] });
+//   document.body.prepend(header.el);                     // 或在 HTML 里直接写 .kumi-page-header 结构（见模板 index.html）
+//
 // 权限在项目根目录的 kumi-app.json 里声明，用户安装时确认。所有调用都经 Kumi 页面转发并在服务端检查，应用拿不到任何密钥。
 
 export const PROTOCOL = "2026-01-26";
 const EXTENSION = "ai.kumi/app";
+
+/** 页头标题旁的「应用」标记：跟着 Kumi 的界面语言（中文 / English / 日本語） */
+export const APP_BADGE = { zh: "应用", en: "App", ja: "アプリ" };
+export function appBadgeLabel(locale) {
+  const l = String(locale || "").toLowerCase();
+  return l.startsWith("ja") ? APP_BADGE.ja : l.startsWith("en") ? APP_BADGE.en : APP_BADGE.zh;
+}
+const defaultLocale = () => globalThis.document?.documentElement?.lang || globalThis.navigator?.language || "zh";
+
+/** 把页面里所有「应用」标记（data-kumi-app-badge）换成这个语言；握手后 SDK 会按 Kumi 的语言自动调用 */
+export function localizeAppBadges(locale = defaultLocale(), root = globalThis.document) {
+  if (!root?.querySelectorAll) return;
+  for (const el of root.querySelectorAll("[data-kumi-app-badge]")) el.textContent = appBadgeLabel(locale);
+}
+
+/**
+ * 标准页头：和 Kumi 内置页面（本体、资产库……）的页头同款——衬线标题、标题旁一个小「应用」标记、13px 说明行、右侧放应用自己的工具按钮、
+ * 底部分隔线、宽屏吸顶。样式在 kumi-theme.css 的 .kumi-page-header。返回 { el, actions, setTitle, setDescription }：
+ * el 放到 <body> 最前面（document.body.prepend(header.el)），按钮可以之后再 append 到 actions 里。
+ */
+export function pageHeader({ title = "", description = "", actions = [], locale, doc = globalThis.document } = {}) {
+  const make = (tag, className) => {
+    const el = doc.createElement(tag);
+    if (className) el.className = className;
+    return el;
+  };
+  const el = make("header", "kumi-page-header");
+  const text = make("div", "kumi-page-header-text");
+  const h1 = make("h1", "kumi-page-header-title");
+  const name = make("span", "kumi-page-header-name");
+  name.textContent = title;
+  const badge = make("span", "kumi-app-badge");
+  badge.setAttribute("data-kumi-app-badge", "");
+  badge.textContent = appBadgeLabel(locale ?? defaultLocale());
+  h1.append(name, badge);
+  const desc = make("p", "kumi-page-header-desc");
+  desc.textContent = description;
+  desc.hidden = !description;
+  text.append(h1, desc);
+  const bar = make("div", "kumi-page-header-actions");
+  for (const a of actions) bar.append(a);
+  el.append(text, bar);
+  return {
+    el,
+    actions: bar,
+    setTitle: (v) => {
+      name.textContent = v;
+    },
+    setDescription: (v) => {
+      desc.textContent = v || "";
+      desc.hidden = !v;
+    },
+  };
+}
 
 export class KumiError extends Error {
   constructor(status, message, code, details) {
@@ -126,6 +185,7 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
       if (m.method === "ui/notifications/tool-cancelled") return listeners.cancelled.forEach((cb) => cb(p.reason));
       if (m.method === "ui/notifications/host-context-changed") {
         applyContext(p);
+        if (p.locale) localizeAppBadges(p.locale);
         if (p.displayMode) host.view = p.displayMode === "inline" ? "inline" : host.view === "page" ? "page" : "side";
         return listeners.context.forEach((cb) => cb(p));
       }
@@ -173,6 +233,8 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
           const ext = r.hostCapabilities?.extensions?.[EXTENSION] ?? null;
           host.capabilities = r.hostCapabilities ?? {};
           applyContext(r.hostContext);
+          // 页头的「应用」标记跟着 Kumi 的界面语言
+          if (host.locale) localizeAppBadges(host.locale);
           host.view = ext?.view ?? (host.displayMode === "inline" ? "inline" : "side");
           welcome = { protocol: r.protocolVersion, appRef: ext?.appRef, version: ext?.appVersion };
           t.send({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });

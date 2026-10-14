@@ -30,6 +30,9 @@ export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 /** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
 export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
+/** 应用设置页里的锚点 */
+export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
+export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 
 export type Route =
   | { name: "home"; agentId?: string }
@@ -71,6 +74,8 @@ export type Route =
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
+  /** 应用设置（feat/app-settings 的「应用设置」页）：#/apps/<ref>/settings[#sharing|#versions|#permissions]；侧边栏应用 ⋯ 菜单的「分享与可见范围」「版本历史」「应用设置与权限」都到这里 */
+  | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
   | { name: "invite"; token: string }
   /** 邮箱验证邮件里的链接（server/email-verify.ts）：处理完立即回首页并提示，不是一个页面 */
   | { name: "verifyEmail"; token: string }
@@ -145,6 +150,8 @@ export function toHash(r: Route): string {
       return `#/ontology/${e(r.id)}${ontologyQuery(r)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
+    case "appSettings":
+      return `#/apps/${e(r.ref)}/settings${r.section ? `#${r.section}` : ""}`;
     case "invite":
       return `#/invite/${e(r.token)}`;
     case "verifyEmail":
@@ -283,7 +290,13 @@ function parse(raw: string): Route {
     case "s":
       return seg[1] ? { name: "publicLink", token: seg[1] } : HOME;
     case "apps":
-      if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` | `store:${string}` };
+      if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) {
+        const ref = seg[1] as `res:${string}` | `store:${string}`;
+        // 应用设置：#/apps/<ref>/settings#<锚点>（锚点在 hash 里的第二个 #）
+        const [page, anchor] = (seg[2] ?? "").split("#");
+        if (page === "settings") return { name: "appSettings", ref, ...(inList(APP_SETTINGS_SECTIONS, anchor) ? { section: anchor } : {}) };
+        return { name: "app", ref };
+      }
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };
     default:
       return HOME;

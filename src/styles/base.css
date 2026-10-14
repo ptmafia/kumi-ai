@@ -416,3 +416,9 @@
     animation-duration: auto !important;
   }
 }
+
+/* 提示（toast）在模态层（抽屉、对话框）开着时也点得到：Radix 模态层给 body 设了 pointer-events: none，提示里的「撤销」等操作会被吞掉
+   （窄屏在侧栏抽屉里固定 / 取消固定应用后，提示里的「撤销」点不到）。只放开提示本身，空的提示区不挡下面的页面。 */
+[data-sonner-toast] {
+  pointer-events: auto;
+}

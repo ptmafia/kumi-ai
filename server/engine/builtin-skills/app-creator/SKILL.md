@@ -3,7 +3,7 @@ name: app-creator
 description: 创建或改进 Kumi 应用（Web 应用）。当用户要求"做一个应用 / 做个小工具 / 做一个能调用 Agent 的页面 / 把这个流程做成应用 / 改进某个应用"时使用。应用在沙箱里用模板开发、构建，用 publish_app 发布后自动安装并固定到侧边栏的「应用」里，可以分享给工作空间的成员，并能以使用者身份调用 Agent、调用系统集成（Google、Slack 等外部平台）、把记录存进结构化数据表（报名、线索、订单……可筛选、统计，团队在资产库里看得到、Agent 能查询）、用工作空间的本体取业务数字（与 Agent 同一套口径的指标、对象、分群、「我负责的」，以及经确认执行的本体动作）、读写资产库。
 metadata:
   builtin: "true"
-  version: "2.2"
+  version: "2.3"
 ---
 
 # 应用构建
@@ -20,6 +20,7 @@ metadata:
    - 从团队模板起步：`open_app_project { template: "<模板 id>" }`，把 `kumi-app.json` 里的 `name` 改成新应用名，发布时**不传 `appId`**——这是一个新应用。
    - **先读上下文再动手**：结果里的 `context.notes` 是项目说明 `APP_NOTES.md`，`context.recentChanges` 是最近几版谁改了什么。按里面记下的约定和决定改，不要推翻之前定好的东西（除非用户要求）。
    - 如果就在之前做这个应用的会话里接着改，对话上下文都还在；沙箱里项目目录还在就直接改，不在了（沙箱已回收）再 `open_app_project` 恢复。
+   - **老应用换成标准页头**：恢复出来的应用如果还没用标准页头（页面里没有 `.kumi-page-header`），这次顺手换上（见下文「界面风格 → 页头」）：先把模板里最新的 `src/kumi-sdk.js`、`src/kumi-sdk.d.ts`、`src/kumi-theme.css` 覆盖到项目里，再把应用自己的标题区换成标准页头，原来标题区里的按钮放进页头右侧。其他内容不动，在 `changes` 里写一句「换成标准页头」。
    - 工具结果里的 `next` 就是下一步要做的事。之后跳过第 2 步，其余照常。
 1. **弄清楚要做什么**：应用给谁用、核心操作是什么、需要 Agent 做什么、要记住哪些数据（只属于自己的，还是整个工作空间共享的；是一条条记录，还是几个设置值）。不清楚就先问用户。要存记录时先按下文「存数据」设计好表结构再写代码。
 2. **从模板开始**：把模板整个复制到 `/home/user/projects/<应用名>/`（应用名用英文小写和连字符，它会出现在访问地址里）。项目一定要放在这个目录下，发布时才能保存源码：
@@ -319,8 +320,20 @@ export default {
 
 - 只用它提供的变量和类，不要自己定义颜色、字体、圆角、阴影，不要引入 Tailwind 主题色、Bootstrap、Material 等其他 UI 库的默认样式。需要额外样式时写在 `src/style.css`，取值只用 `var(--…)`。
 - 变量：表面 `--canvas`（页面底色）`--surface`（卡片）`--surface-2` `--hover` `--selected`；边框 `--border-strong`（控件）`--border-soft`（卡片）`--divider`；文字 `--ink` `--ink-2` `--ink-3` `--ink-4`；强调色 `--accent-ink` `--accent-soft`（只用于链接、焦点、少量强调）；状态 `--ok-bg/--ok-fg` `--warn-*` `--err-*` `--info-*`；字体 `--font-sans` `--font-serif`（只用于页面标题）`--font-mono`；圆角 `--radius-xs/md/lg/xl`；字号 `--text-caption/ui/body/heading/title-sm/title`。
-- 布局：`.page`（页面容器，窄内容加 `.page-narrow`）、`.page-header`、`.stack`（纵向间距）、`.row`（横向排列）、`.spacer`、`.divider`。
-- 文字：`.title`（衬线页面标题）、`.title-sm`、`.heading`、`.body`、`.muted`、`.caption`。
+- **页头（必须）**：每个应用页面顶部用标准页头 `.kumi-page-header`，和 Kumi 内置页面（本体、资产库）的页头同款：衬线标题、标题旁一个小「应用」标记（`data-kumi-app-badge`，SDK 按使用者的语言显示「应用 / App / アプリ」，不要自己写死或删掉）、标题下一行 13px 说明、右侧放应用自己的工具按钮（搜索框、主操作）、底部分隔线、宽屏吸顶。Kumi 不再在应用上面加自己的标题栏，所以应用名只在这里出现一次；不要再自己做第二个标题区。页头放在 `<body>` 最前面、`.page` 外面：
+  ```html
+  <header class="kumi-page-header">
+    <div class="kumi-page-header-text">
+      <h1 class="kumi-page-header-title"><span class="kumi-page-header-name">周报助手</span><span class="kumi-app-badge" data-kumi-app-badge>应用</span></h1>
+      <p class="kumi-page-header-desc">每周一键生成周报 · 共 12 份</p>
+    </div>
+    <div class="kumi-page-header-actions"><input type="search" placeholder="搜索周报…" aria-label="搜索周报" /><button>写本周周报</button></div>
+  </header>
+  <main class="page">…</main>
+  ```
+  也可以用 SDK 生成：`import { pageHeader } from "./kumi-sdk.js"; const header = pageHeader({ title, description, actions: [按钮] }); document.body.prepend(header.el);`（之后用 `header.setDescription(…)` 更新说明行，`header.actions.append(…)` 加按钮）。React / Vue 里照上面的结构写组件即可。页头按钮最多两三个，主操作用默认按钮，其余 `.btn-secondary` / `.btn-ghost`。
+- 布局：`.page`（页面容器，窄内容加 `.page-narrow`）、`.page-header`（页面内的小节标题行，不是页头）、`.stack`（纵向间距）、`.row`（横向排列）、`.spacer`、`.divider`。
+- 文字：`.title`（衬线大字，例如卡片里的大数字）、`.title-sm`、`.heading`、`.body`、`.muted`、`.caption`。
 - 组件：`<button>` 默认就是 Kumi 的墨色主按钮，次要操作加 `.btn-secondary`，弱操作 `.btn-ghost`，危险 `.btn-danger`，小号 `.btn-sm`；`<input>` `<textarea>` `<select>` 直接就是 Kumi 的输入框；`.field` + `<label>` + `.hint` 组成表单项；`.card`、`.list`（行列表）、`.badge` / `.badge-ok|warn|err|info`、`.alert` / `.alert-warn|err`、`.empty`（空状态）、`.spinner`、`.skeleton`、`<table>`。
 - Agent 的回复：渲染成 HTML 后放进 `.prose`（与会话正文同一排版）；流式阶段的纯文本用 `.prose.prose-plain`。
 - 风格基调：暖白纸色底、细边框、克制的强调色、留白充足；正文 13–14px；不要渐变、大面积色块、浓重阴影和 emoji 装饰。

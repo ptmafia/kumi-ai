@@ -114,7 +114,7 @@ const PAGE_CSP = "frame-ancestors 'self'";
 server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
 server.headersTimeout = server.keepAliveTimeout + 1_000;
 
-const port = num("PORT", 3008);
+const port = num("PORT", (await import("./config")).DEFAULT_PORT);
 const host = config.host;
 // 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 且没配 KUMI_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
 let tunnel: { url: string; stop: () => void } | undefined;
@@ -189,7 +189,8 @@ lifecycle.markReady();
 // 这期间被访问的旧会话照样按需迁
 {
   const { startLegacyMigration } = await import("./engine/durable/migrate-sessions.ts");
-  setTimeout(() => void startLegacyMigration(), Math.max(0, Number(process.env.LEGACY_MIGRATION_DELAY_MS ?? 1000) || 0)).unref();
+  const { envNonNegativeInt } = await import("./env-number.ts");
+  setTimeout(() => void startLegacyMigration(), envNonNegativeInt("LEGACY_MIGRATION_DELAY_MS", 1000)).unref();
 }
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);

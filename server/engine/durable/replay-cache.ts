@@ -18,6 +18,7 @@ import { MemoryStorage, type Seq, type StorageWrite } from "@earendil-works/pi-d
 import { MoreThanOrEqual } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits } from "../../db/entities.ts";
+import { envNonNegativeInt } from "../../env-number.ts";
 
 export type CommitRow = { seq: number | string; writes: string };
 
@@ -139,7 +140,7 @@ const keyOf = (k: DurableKey) => `${k.workspaceId}\u0000${k.sessionId}`;
 /** 预算单位：SESSION_REPLAY_CACHE_COMMITS 的 1 = 约 4 KB 的提交内容（一条普通提交的量级） */
 export const REPLAY_CACHE_UNIT_BYTES = 4096;
 /** 回放缓存的字节预算（按 writes 原文长度近似） */
-const budget = () => Math.max(0, Number(process.env.SESSION_REPLAY_CACHE_COMMITS ?? 50_000) || 0) * REPLAY_CACHE_UNIT_BYTES;
+const budget = () => envNonNegativeInt("SESSION_REPLAY_CACHE_COMMITS", 50_000) * REPLAY_CACHE_UNIT_BYTES;
 
 /** 取（没有就建）这个会话的回放状态；createdAt 对不上（同号重建）时换一份新的。用一次挪到 LRU 末尾。 */
 export function sessionState(key: DurableKey, createdAt: number): SessionState {

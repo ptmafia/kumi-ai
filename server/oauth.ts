@@ -13,6 +13,7 @@ import { Assets, OAuthStates } from "./db/entities.ts";
 import { mcpDetailRepo, mcpLocator } from "./assets/secrets.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import { safeFetch } from "./network";
+import { DEFAULT_PORT } from "./config";
 import {
   now,
   encrypt,
@@ -304,7 +305,7 @@ export function publicBaseUrl(req?: { headers: { host?: string } }): string {
   const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
   if (req?.headers.host) return `http://${req.headers.host}`;
-  return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
+  return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || DEFAULT_PORT}`;
 }
 
 /** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。

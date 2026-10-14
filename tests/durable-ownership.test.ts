@@ -105,16 +105,18 @@ test("租约过期后被另一实例接管（epoch + 1），旧所有者的下�
   await sb.close(cc);
 });
 
-test("renewHeldLeases：续本进程持有的租约；被接管的回调 onLost 并移出登记", async () => {
+test("renewHeldLeases：续本进程持有的租约；被接管的回调 onLost 并移出登记", async (t) => {
   const s1 = (await newSession()).sessionId;
   const s2 = (await newSession()).sessionId;
+  // 租约按 Date.now() 计时：用假时钟推进，不依赖墙钟余量（机器忙时 sleep(100) 后续租可能已超过 150ms 租期）
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const lost: string[] = [];
   const onLost = (l: { sessionId: string }) => lost.push(l.sessionId);
   okLease(await own.acquireSession(s1, { instance: A, leaseMs: 150, onLost }));
   okLease(await own.acquireSession(s2, { instance: A, leaseMs: 150, onLost }));
-  await sleep(100);
+  t.mock.timers.tick(100);
   assert.deepEqual(await own.renewHeldLeases(A).then((r) => ({ renewed: r.renewed, lost: r.lost.length })), { renewed: 2, lost: 0 });
-  await sleep(100);
+  t.mock.timers.tick(100);
   // 续过租：距首次 acquire 已 200ms > 150ms，但仍未过期
   assert.equal((await own.acquireSession(s1, { instance: B })).ok, false, "续租后别人仍接管不了");
   await own.takeoverSession(s2, { instance: B }); // B 强行接管 s2

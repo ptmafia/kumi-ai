@@ -25,7 +25,7 @@ import { workspaceDefaultProvider } from "../default-model.ts";
 import { safeFetch } from "../network";
 import { log } from "../log";
 import { MEMORY_CATEGORIES, memoryRejectReason, normalizeCategory, type MemoryCategory } from "../../shared/personal-memory.ts";
-import { memoryActive, ownMemories, writeMemory, type MemoryOwner } from "./store";
+import { lockMemoryOwner, memoryActive, ownMemories, writeMemory, type MemoryOwner } from "./store";
 import type { Resource } from "../../shared/types";
 import { splitUserContent } from "../../shared/references.ts";
 
@@ -247,6 +247,8 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   let retired = 0;
   let rejected = 0;
   const committed = await transaction(async () => {
+    // 同一个人的记忆写入串行化：两段会话同时整理时，后一段等前一段提交后再判相似、算上限（store.ts writeMemory）
+    await lockMemoryOwner(owner);
     // 条件更新：version 还是读到的那个才提交（别的实例已经处理过这一段就放弃，记忆一条不写）
     const r = await repo(SessionDigests)
       .createQueryBuilder()

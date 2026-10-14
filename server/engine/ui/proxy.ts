@@ -5,6 +5,7 @@
 //   - 响应不带 Cookie；页面本身的 CSP 只放 https 来源（内层 srcdoc 继承它，再叠加注入的、按资源声明生成的更严的那份）。
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sandboxDomain } from "./mcp";
+import { DEFAULT_PORT } from "../../config";
 
 /** 父窗口（Kumi 页面）的源：KUMI_PUBLIC_URL；没配时用本机地址（只适合本地开发） */
 function parentOrigin(): string {
@@ -13,7 +14,7 @@ function parentOrigin(): string {
   } catch {
     /* 下面兜底 */
   }
-  return `http://127.0.0.1:${process.env.PORT ?? "3000"}`;
+  return `http://127.0.0.1:${process.env.PORT || DEFAULT_PORT}`;
 }
 
 const PROXY_CSP = [

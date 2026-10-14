@@ -281,7 +281,12 @@ test("压缩的摘要请求本身失败：不伪造 context_compacted", async ()
       await until(async () => summaryRequests > before, 1500);
     }
     assert.ok(summaryRequests > before, "前提：确实发起过摘要请求");
-    await new Promise((r) => setTimeout(r, 300));
+    // 确定性信号：会话里的压缩任务（失败的摘要请求）结束、会话空闲后关掉它（关闭会把事件流里已产出的事件投递完），
+    // 再等事件落库——这之后还没有 context_compacted 就是真的没有
+    const { kumiHost } = await import("../server/engine/durable/kumi-run");
+    const { allEventsFlushed } = await import("../server/runtime.ts");
+    assert.ok(await until(() => kumiHost().closeIfIdle(sessionId), 10_000), "压缩任务结束、会话空闲");
+    await allEventsFlushed();
     const types = (await sessionEvents(sessionId)).map((e) => e.type);
     assert.ok(!types.includes("context_compacted"), "压缩失败不应伪造 context_compacted：" + types.join(","));
   } finally {

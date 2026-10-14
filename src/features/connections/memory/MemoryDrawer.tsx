@@ -46,7 +46,7 @@ export function MemoryDrawerFooter({
 }
 
 /**
- * 新建 / 编辑记忆（spec §10.3：记忆的抽屉是一张表单，不分页）。字段与限制同基线 §4：标题 ≤80，内容 1–10000，选 Agent 时要再选一个 Agent。
+ * 新建 / 编辑记忆（spec §10.3：记忆的抽屉是一张表单，不分页）。字段与限制同基线 §4：标题 ≤80，内容 1–10000；范围不在抽屉里选，由打开它的地方定（fixed）。
  *
  * 预检 M9：抽屉记着最近一次见到的这一份记忆（useRemoteChange 的 `known`）。如果这条记忆之后在别处被删掉，
  * 父组件传入的 `memory` 会按最新的 `data.resources` 变成 null——不能直接拿它当"新建"：标题、保存按钮都要
@@ -54,7 +54,7 @@ export function MemoryDrawerFooter({
  * 同一个预检在 Agent 编辑器里已经修过一次）。草稿内容照旧保留，只是保存被禁用并写明原因。
  * 终审 M1：别处改过（比如 Agent 运行时更新了这条记忆）而表单没有改动时直接换成最新版本；有改动时顶部提示、保存前确认覆盖。
  *
- * 修复第 1 轮 F3：`open` 由 MemoryTab 传入——关闭后 MemoryTab 会把这个组件继续挂载 180ms 播 Sheet 的退场
+ * 修复第 1 轮 F3：`open` 由 MemoryPanel 传入——关闭后 MemoryPanel 会把这个组件继续挂载 180ms 播 Sheet 的退场
  * 动画（对齐 ConnectionDrawer 的 F5、spec §4.4），这期间 `open` 是 false：不再算"脏"、不能再提交。
  */
 /** 新建时的范围（一致性审查附录 A-7）：从哪儿打开就记到哪儿，抽屉里不再选范围 */

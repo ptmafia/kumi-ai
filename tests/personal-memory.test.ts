@@ -204,8 +204,11 @@ test("规则：密钥、个人信息、业务数字、一次性请求、别人�
         { action: "add", category: "preference", content: "用户的周报喜欢用表格展示" },
       ],
     });
+  // 前面几个测试的对话也排了整理任务：同一轮会一起被认领、共用这段整理脚本，
+  // pg 上并发整理的提交先后决定合并那条的来源 → 先清掉，只留这一段
+  await repo(E.ScheduledJobs).delete({ workspaceId: app.workspace, kind: C.MEMORY_JOB });
   const sid = await talk(analyst.id, "顺便说下，这些信息你看看");
-  await advanceAndTick();
+  assert.equal(await advanceAndTick(), 1, "只整理这一段会话（不能带上前面测试留下的整理任务）");
   const rows = await mine();
   assert.equal(rows.length, 3, JSON.stringify(rows.map((r) => r.content)));
   const merged = rows.find((r) => r.content === "用户的周报喜欢用表格展示");

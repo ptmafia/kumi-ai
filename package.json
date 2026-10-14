@@ -17,6 +17,7 @@
     "check": "tsc --noEmit",
     "gen:skills": "node scripts/gen-builtin-skills.mjs",
     "gen:brand": "node scripts/brand/gen-brand.mjs",
+    "gen:notices": "node scripts/gen-third-party-notices.mjs",
     "setup": "npx --yes pnpm@11.25.0 install --frozen-lockfile",
     "format": "prettier --write src server shared tests scripts docs README.md package.json tsconfig.json vite.config.ts index.html",
     "smoke": "node scripts/smoke-local.mjs",

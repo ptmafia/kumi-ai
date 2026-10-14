@@ -178,3 +178,34 @@ test("undeclaredScopesInCode（走查周报助手：v5 的 kumi-app.json 漏了 
   assert.deepEqual(undeclaredScopesInCode(files, ["data.user", "data.shared", "assets.write"]), []);
   assert.deepEqual(undeclaredScopesInCode({ "/a.js": enc("k.assets.search(q);k.assets.read(id)") }, []), ["assets.read"]);
 });
+
+test("undeclaredScopesInCode 只看实际会加载的入口（稳定性走查 P2-1：模板把没用到的 ui/tool-view.html 一起构建，它用了 kumi.data.user，首次发布被误报缺权限）", async () => {
+  const { undeclaredScopesInCode } = await import("../server/engine/apps/manifest");
+  const enc = (s: string) => new TextEncoder().encode(s);
+  // Vite 多页面构建的产物：应用页与工具界面各一个入口 chunk，共用一个 chunk
+  const files = {
+    "/index.html": enc('<script type="module" crossorigin src="./assets/main-Ab12.js"></script><link rel="modulepreload" href="./assets/shared-Cd34.js">'),
+    "/assets/main-Ab12.js": enc('import{k as e}from"./shared-Cd34.js";e.agents.chat("assistant","hi");'),
+    "/assets/shared-Cd34.js": enc("export const k=createKumi();"),
+    "/ui/tool-view.html": enc('<!-- 工具界面示例 --><script type="module" crossorigin src="../assets/tool-view-Ef56.js"></script>'),
+    "/assets/tool-view-Ef56.js": enc('import{k as e}from"./shared-Cd34.js";await e.data.user.get("tool-view:selected");'),
+  };
+  const noTools = { entry: "/", tools: [] };
+  // 没有工具声明这个界面、应用页也不引用它：不会被加载，不算
+  assert.deepEqual(undeclaredScopesInCode(files, [], noTools), []);
+  // 工具的 ui.entry 声明了它：会在会话里加载，要申请
+  const withUi = { entry: "/", tools: [{ ui: { entry: "/ui/tool-view.html" } }] };
+  assert.deepEqual(undeclaredScopesInCode(files, [], withUi), ["data.user"]);
+  // 应用页链接过去（或代码里跳转）也算会加载
+  const linked = { ...files, "/assets/main-Ab12.js": enc('import{k as e}from"./shared-Cd34.js";location.href="./ui/tool-view.html";') };
+  assert.deepEqual(undeclaredScopesInCode(linked, [], noTools), ["data.user"]);
+  // 共用 chunk 里用到的照样算（应用页会加载它）
+  const sharedUse = { ...files, "/assets/shared-Cd34.js": enc('export const k=createKumi();k.assets.save({name:"x"});') };
+  assert.deepEqual(undeclaredScopesInCode(sharedUse, [], noTools), ["assets.write"]);
+  // 没人引用的 JS（例如运行时按名字加载的）保守地照样检查
+  const orphanJs = { ...files, "/sw.js": enc('self.k.data.shared.get("x")') };
+  assert.deepEqual(undeclaredScopesInCode(orphanJs, [], noTools), ["data.shared"]);
+  // 应用入口不是根目录：/app/ → /app/index.html
+  const sub = { "/app/index.html": enc('<script src="./a-1.js"></script>'), "/app/a-1.js": enc("k.data.user.set('a',1)") };
+  assert.deepEqual(undeclaredScopesInCode(sub, [], { entry: "/app/", tools: [] }), ["data.user"]);
+});

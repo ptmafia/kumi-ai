@@ -213,13 +213,58 @@ const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(
  * 应用代码用到、kumi-app.json 却没申请的权限（2026-10-14 走查：周报助手 v5 漏了 data.user，打开就 403）：发布前查一遍，
  * 让 Kumi 补上再发，而不是发出去让使用者撞错。只看 .js / .mjs / .html，跳过 SDK 本身（kumi-sdk*.js）。返回排好序的权限。
  */
-export function undeclaredScopesInCode(files: Record<string, Uint8Array>, permissions: readonly string[]): string[] {
+export function undeclaredScopesInCode(
+  files: Record<string, Uint8Array>,
+  permissions: readonly string[],
+  pages: { entry?: string; tools?: readonly { ui?: { entry: string } }[] } = {},
+): string[] {
   const dec = new TextDecoder();
-  const used = new Set<string>();
+  const texts = new Map<string, string>();
   for (const [path, bytes] of Object.entries(files)) {
     if (!/\.(m?js|html?)$/i.test(path) || /(^|\/)kumi-sdk[^/]*\.js$/i.test(path) || bytes.byteLength > 8 * 1024 * 1024) continue;
-    const text = stripComments(dec.decode(bytes));
+    texts.set(path, stripComments(dec.decode(bytes)));
+  }
+  const used = new Set<string>();
+  for (const path of loadedFiles(texts, pages)) {
+    const text = texts.get(path)!;
     for (const [re, scope] of CODE_SCOPES) if (!used.has(scope) && re.test(text)) used.add(scope);
   }
   return [...used].filter((s) => !permissions.includes(s)).sort();
+}
+
+const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1).toLowerCase();
+/** 文本里出现的 .js / .mjs / .html 文件名（Vite 产物带哈希，按文件名认引用足够准；同名多认只会多查、不会漏查） */
+const REF = /[^\s"'`()<>=,;:/\\?#*+{}[\]]+\.(?:m?js|html?)\b/gi;
+
+/**
+ * 实际会加载的文件（稳定性走查 P2-1：模板把没用到的 ui/tool-view.html 一起构建，它的代码用了 kumi.data.user，首次发布被误报缺权限）。
+ * 起点：应用入口页（manifest.entry，另加 /index.html）、工具声明的 ui.entry、以及没有任何文件引用的 JS（按名字动态加载的，保守地照样查）；
+ * 从起点顺着文件名引用（script src、modulepreload、import、链接与跳转）走一遍。没人引用、也没被声明的页面不会被加载，不算。
+ */
+function loadedFiles(texts: Map<string, string>, pages: { entry?: string; tools?: readonly { ui?: { entry: string } }[] }): Set<string> {
+  const byName = new Map<string, string[]>();
+  for (const path of texts.keys()) byName.set(baseName(path), [...(byName.get(baseName(path)) ?? []), path]);
+  const refsOf = new Map<string, Set<string>>();
+  const referenced = new Set<string>();
+  for (const [path, text] of texts) {
+    const refs = new Set<string>();
+    for (const m of text.matchAll(REF)) for (const target of byName.get(baseName(m[0])) ?? []) if (target !== path) refs.add(target);
+    refsOf.set(path, refs);
+    for (const r of refs) referenced.add(r);
+  }
+  const pageFiles = (entry: string) => {
+    const p = entry.split(/[?#]/)[0];
+    return p.endsWith("/") ? [`${p}index.html`] : /\.html?$/i.test(p) ? [p] : [p, `${p}.html`, `${p}/index.html`];
+  };
+  const roots = new Set<string>(["/index.html", ...pageFiles(pages.entry ?? "/"), ...(pages.tools ?? []).flatMap((t) => (t.ui ? pageFiles(t.ui.entry) : []))]);
+  for (const path of texts.keys()) if (!/\.html?$/i.test(path) && !referenced.has(path)) roots.add(path);
+  const seen = new Set<string>();
+  const stack = [...roots].filter((p) => texts.has(p));
+  while (stack.length) {
+    const p = stack.pop()!;
+    if (seen.has(p)) continue;
+    seen.add(p);
+    for (const r of refsOf.get(p) ?? []) if (!seen.has(r)) stack.push(r);
+  }
+  return seen;
 }

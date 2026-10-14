@@ -2484,8 +2484,9 @@ export async function compileTools(
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(env, publishDir, context);
-        // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发
-        const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? []);
+        // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发。
+        // 只看实际会加载的页面（应用入口、工具声明的 ui.entry 及其引用的代码；稳定性走查 P2-1）
+        const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? [], manifest ?? {});
         if (undeclared.length)
           // 原因先写权限的显示名（步骤行、发布失败说明给人看的是它；稳定性反馈 C1），标识写在后面给模型照着补
           fail(400, "应用用到的权限还没申请：{labels}。把这些权限（{scopes}）加进 kumi-app.json 的 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", {

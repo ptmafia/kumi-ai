@@ -70,7 +70,7 @@
 缺权限时（2026-10-14 走查：周报助手 v5 的 `kumi-app.json` 漏了 `data.user`，代码照样调 `kumi.data.user`，打开就 403）：
 - 错误的 `details` 带 `{ scope, label, declared }`（缺哪项、给人看的名字、应用有没有申请），应用页的宿主据此在应用上方出一条提示（`MissingPermissionBar`，`permissionFixFor` 判定）：应用申请了、只是你没授予 →「授予并重新加载」；没申请、你能编辑这个空间应用、是不用另外声明的权限（`user.read`、`data.user`、`data.shared`、`assets.read`、`assets.write`）→「补上权限并重新加载」；要另外声明的（插槽、本体、集成）→「让 Kumi 修好」（打开「接着改」并写好要改什么）；不能编辑 → 写明请作者补上。
 - 一键补上走 `POST /api/apps/:ref/permissions { scope }`（`declareScope`）：申请过的只为自己授予（撤销过的恢复）；没申请的写进当前版本的 manifest（版本历史最新一条一起改），审计 `app.permission.declare`，并为自己授予；其他已安装的人下次打开按「新版本申请了新的权限」确认。
-- 发布前检查：`publish_app` 用 `undeclaredScopesInCode`（`server/engine/apps/manifest.ts`）扫构建产物（压缩后属性名不变，`x.data.user.get(`；去掉注释，跳过 `kumi-sdk*.js`），代码用到却没申请的 `data.user` / `data.shared` / `assets.read` / `assets.write` 直接拒发，告诉模型补进 `permissions` 再发。
+- 发布前检查：`publish_app` 用 `undeclaredScopesInCode`（`server/engine/apps/manifest.ts`）扫构建产物（压缩后属性名不变，`x.data.user.get(`；去掉注释，跳过 `kumi-sdk*.js`；只看实际会加载的文件：应用入口页、工具声明的 `ui.entry`、没人引用的 JS 为起点，顺着文件名引用走一遍，没声明也没被引用的页面不算），代码用到却没申请的 `data.user` / `data.shared` / `assets.read` / `assets.write` 直接拒发，告诉模型补进 `permissions` 再发。
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用上方的确认条里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
@@ -170,7 +170,7 @@
 - 展开到侧边：卡片先 teardown 再卸载，右侧分栏（`SideAppPanel`）新建实例（`view: side`、协议 `displayMode: fullscreen`）重推参数与结果；收起时反过来。业务状态应该存在 `kumi.data`，宿主不搬运界面内部状态。
 - 路径形式发布（所有应用共用一个源）不内联：显示文字结果与「在应用页打开」，「设置 → 应用发布」的提示里写明。
 - 界面发起：`tools/call` → `POST /api/ui/calls`（带 `sessionId`、`stepId`，另查会话的 Agent 仍开着这个应用的工具、对会话有编辑权限）；`ui/message` → 以当前用户身份发到会话（`POST /sessions/:id/runs` / 运行中 `steer` 带 `source`，消息标「来自「应用名」」，每视图每分钟 ≤ 10 条，审计 `ui.message`）；`ui/update-model-context` → `PUT /api/ui/context`（`session_ui_context`，≤ 4 KB、每会话 4 个视图；运行中经 `transform_context` 附在下一次模型请求末尾，不落会话；下一次运行开始时 `before_run` 写成一条隐藏消息 `role: "custom", display: false` 后清空；审计 `ui.model_context` 按视图每分钟合并）。
-- 模板：`vite.config.ts` 多页面构建（`index.html` + `ui/*.html`），`ui/tool-view.html` + `src/ui/tool-view.ts` 是工具界面示例；`<body class="tool-view">` 用 `kumi-theme.css` 里的紧凑样式。`publish_app` 校验每个 `ui.entry` 在构建产物里，发布结果的 `next` 提示在会话里调一次试试界面。
+- 模板：`vite.config.ts` 多页面构建（`index.html` + `kumi-app.json` 里工具声明的 `ui.entry`，没声明的页面不打包），`ui/tool-view.html` + `src/ui/tool-view.ts` 是工具界面示例；`<body class="tool-view">` 用 `kumi-theme.css` 里的紧凑样式。`publish_app` 校验每个 `ui.entry` 在构建产物里，发布结果的 `next` 提示在会话里调一次试试界面。
 
 ## 外部 MCP 界面（交互卡片 P1.3）
 

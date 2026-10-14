@@ -61,6 +61,8 @@ export type MetricRow = {
   /** 排名问题（order）里的名次（1 起；值为 null 的行没有名次） */
   rank?: number;
 };
+/** 排名截断处的并列：第 firstRank 名起值都是 value，一共 total 个，前 N 里列了 shown 个 */
+export type RankTies = { value: number; total: number; shown: number; firstRank: number };
 export type MetricTotal = { value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
 
 /**
@@ -72,15 +74,24 @@ export type MetricTotal = { value: number | null; numerator?: number | null; den
 export function rankRows(
   rows: MetricRow[],
   o: { order: "asc" | "desc"; limit?: number; multiplier?: number; additive?: boolean },
-): { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal } {
+): { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal; ties?: RankTies } {
   const valued = rows.filter((r) => r.value !== null && r.value !== undefined);
   const empty = rows.filter((r) => r.value === null || r.value === undefined);
   const sign = o.order === "asc" ? 1 : -1;
-  valued.sort((a, b) => sign * (a.value! - b.value!));
+  // 同值时量大的在前（比率按分母：「ROAS 都是 0」时花钱最多的先列；复测 P1-5 第 2 名花费 105、第 3 名 112）
+  const weight = (r: MetricRow) => (typeof r.denominator === "number" ? r.denominator : 0);
+  valued.sort((a, b) => sign * (a.value! - b.value!) || weight(b) - weight(a));
   const ranked = valued.map((r, i) => ({ ...r, rank: i + 1 }));
   if (!o.limit) return { rows: [...ranked, ...empty.map((r) => ({ ...r }))], unranked: empty.length, of: rows.length };
   const top = ranked.slice(0, o.limit);
-  const out = { rows: top, unranked: empty.length, of: rows.length } as { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal };
+  const out = { rows: top, unranked: empty.length, of: rows.length } as { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal; ties?: RankTies };
+  // 第 N 名和后面的同值（并列）：说清一共几个并列、这里列了几个（复测 P1-5：3 个 ROAS 都是 0，没说有多少个并列 0）
+  const lastValue = top.at(-1)?.value;
+  if (top.length && lastValue !== null && lastValue !== undefined) {
+    const total = ranked.filter((r) => r.value === lastValue).length;
+    const shown = top.filter((r) => r.value === lastValue).length;
+    if (total > shown) out.ties = { value: lastValue, total, shown, firstRank: top.find((r) => r.value === lastValue)!.rank! };
+  }
   if (!top.length || new Set(top.map((r) => r.currency ?? "")).size > 1) return out;
   const sum = (xs: (number | null | undefined)[]) => (xs.every((x) => typeof x === "number") ? tidy((xs as number[]).reduce((a, x) => a + x, 0)) : null);
   if (top.every((r) => r.denominator !== undefined)) {
@@ -1024,7 +1035,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const tz = def.timezone || rt.settings.timezone || "UTC";
   let range: DateRange;
   try {
-    range = resolvePeriod(input.period, tz);
+    range = resolvePeriod(input.period, tz, Date.now(), { weekStart: rt.settings.weekStart });
   } catch (e) {
     if (e instanceof ExprError) throw new ApiError(400, e.message, { params: e.params, code: "bad_period" });
     throw e;

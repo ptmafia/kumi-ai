@@ -485,8 +485,8 @@ async function syncScenarioSettings(ctx: Context, core: OntologySettings): Promi
     } catch {
       cur = {};
     }
-    if (cur.timezone === core.timezone && cur.currency === core.currency) continue;
-    await repo(AssetOntologies).update({ id: r.id }, { settings: JSON.stringify({ ...cur, timezone: core.timezone, currency: core.currency }) });
+    if (cur.timezone === core.timezone && cur.currency === core.currency && cur.weekStart === core.weekStart) continue;
+    await repo(AssetOntologies).update({ id: r.id }, { settings: JSON.stringify({ ...cur, timezone: core.timezone, currency: core.currency, ...(core.weekStart ? { weekStart: core.weekStart } : {}) }) });
   }
 }
 

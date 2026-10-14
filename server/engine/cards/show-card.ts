@@ -1,6 +1,7 @@
 // show_card：声明式卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）。
 // 卡片规格与核对结果放在工具结果的 details（只给界面、随 toolResult 持久化进会话）；模型只拿到一句摘要——
 // 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
+import { dropUnbackedComparison } from "../../../shared/cards/comparison-claim.ts";
 import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
 import { childSpan } from "../telemetry";
@@ -134,7 +135,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
-      const spec = parsed.spec;
+      // 副标题说了「对比上周」、卡片里却没有对比数据：去掉那一段（复测 P1-5）
+      const spec = dropUnbackedComparison(parsed.spec);
       const { card, verification } = await childSpan(
         context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },

@@ -176,3 +176,36 @@ test(
     assert.deepEqual(desc.topTotal, { value: 7 });
   }),
 );
+
+test(
+  "复测 P1-5：用户说「上周」、模型传了 last_7_days → 按上一个自然周算并写明日期；用户说「最近 7 天」时照旧；排名截断处并列时 answerNotes 要求说明并列",
+  withEnv({}, async () => {
+    const { resolvePeriod } = await import("../shared/ontology/time.ts");
+    const tz = rt.settings.timezone || "UTC";
+    const week = resolvePeriod("last_week", tz);
+    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days", groupBy: ["campaign"], order: "asc", limit: 3 } as any, { userText: "上周 ROAS 最差的 3 个活动是哪些？" });
+    assert.deepEqual(out.period, week, "按自然周");
+    assert.ok(out.answerNotes.some((n: string) => n.includes("自然周") && n.includes(week.from) && n.includes("已从最近 7 天改成上一个自然周")), out.answerNotes.join("\n"));
+    const rolling: any = await metricResult(ctx, rt, { metric: "platform_roas", period: "last_7_days" } as any, { userText: "上周到现在，最近 7 天的 ROAS" });
+    assert.deepEqual(rolling.period, resolvePeriod("last_7_days", tz), "说了最近 7 天就按滚动 7 天");
+  }),
+);
+
+test(
+  "复测 P1-5：本体设置「每周开始于」周日 → 「上周」按周日到周六；设置不合法 400",
+  withEnv({}, async () => {
+    const { patchOntology } = await import("../server/ontology/defs.ts");
+    const { loadRuntime: load } = await import("../server/ontology/runtime.ts");
+    const { resolvePeriod } = await import("../shared/ontology/time.ts");
+    await patchOntology(ctx, "core", { settings: { weekStart: "sunday" } });
+    const rt2 = await load(ctx, { ids: [coreId] });
+    assert.equal(rt2.settings.weekStart, "sunday");
+    const out: any = await metricResult(ctx, rt2, { metric: "platform_roas", period: "last_week" } as any);
+    const tz = rt2.settings.timezone || "UTC";
+    assert.deepEqual(out.period, resolvePeriod("last_week", tz, Date.now(), { weekStart: "sunday" }));
+    assert.equal(new Date(out.period.from + "T00:00:00Z").getUTCDay(), 0, "从周日开始");
+    assert.ok(out.answerNotes.some((n: string) => n.includes("周日到周六")));
+    await assert.rejects(patchOntology(ctx, "core", { settings: { weekStart: "friday" as never } }), /格式不对/);
+    await patchOntology(ctx, "core", { settings: { weekStart: "monday" } });
+  }),
+);

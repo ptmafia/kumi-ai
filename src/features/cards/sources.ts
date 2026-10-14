@@ -13,8 +13,11 @@ const PLATFORM_TAG = msg("平台口径");
 const ACTION_PREFIX = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
 
+/** 指标的显示名：界面语言和提问语言一样、有译名（display）时用译名，否则用本体里的名字 */
+const metricTitle = (m: NonNullable<CardSourceInfo["metric"]>, loc: Locale) => (m.display && m.display.lang === loc ? m.display.title : m.title);
+
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
-  if (s.metric) return metricSourceLabel(s.metric, loc);
+  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc) }, loc);
   // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
   // 本体动作的标签是「本体动作 · 动作名」（server/ontology/action-tools.ts）：框架文字按界面语言，动作名原样
   const action = s.label.startsWith(ACTION_PREFIX) ? s.label.slice(ACTION_PREFIX.length) : null;
@@ -36,10 +39,10 @@ export function uniqueSources(sources: CardSourceInfo[], loc: Locale = locale())
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
-  const truncated = [...new Set(sources.filter((s) => s.metric?.truncated).map((s) => s.metric!.title))];
+  const truncated = [...new Set(sources.filter((s) => s.metric?.truncated).map((s) => metricTitle(s.metric!, loc)))];
   if (truncated.length) out.push(translate(loc, msg("{metrics} 的数据被截断（实时查询有上限），数字偏小"), { metrics: list(truncated, loc) }));
   for (const s of sources.filter((x) => (x.metric?.currencies?.length ?? 0) > 1))
-    out.push(translate(loc, msg("{metric} 含多个币种（{currencies}），按币种分别计算，没有合计"), { metric: s.metric!.title, currencies: list(s.metric!.currencies!, loc) }));
+    out.push(translate(loc, msg("{metric} 含多个币种（{currencies}），按币种分别计算，没有合计"), { metric: metricTitle(s.metric!, loc), currencies: list(s.metric!.currencies!, loc) }));
   return out;
 }
 

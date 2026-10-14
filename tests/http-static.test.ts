@@ -52,9 +52,9 @@ test("index.html 按 Accept-Language 写好 lang、标题与描述（日文设�
   const src = '<!doctype html>\n<html lang="en">\n<head><meta\n  name="description"\n  content="x"\n/><title>Kumi</title></head></html>';
   const ja = localizeIndexHtml(src, "ja");
   assert.match(ja, /<html lang="ja-JP">/);
-  assert.match(ja, /<title>Kumi · エージェントのチームを、組もう<\/title>/);
+  assert.match(ja, /<title>Kumi · ビジネスを理解する AI<\/title>/);
   assert.match(ja, /content="エージェントの構築/);
-  assert.match(localizeIndexHtml(src, "zh"), /<html lang="zh-CN">[\s\S]*<title>Kumi · 组建你的 Agent 团队<\/title>/);
+  assert.match(localizeIndexHtml(src, "zh"), /<html lang="zh-CN">[\s\S]*<title>Kumi · 让 AI 看懂你的业务<\/title>/);
   writeFileSync(join(root, "index.html"), src);
   try {
     const r = await fetch(`${base}/agents`, { headers: { "Accept-Language": "ja,en-US;q=0.8" } });
@@ -62,7 +62,7 @@ test("index.html 按 Accept-Language 写好 lang、标题与描述（日文设�
     assert.equal(r.headers.get("vary"), "Accept-Language");
     assert.equal(r.headers.get("cache-control"), "no-cache");
     const en = await fetch(`${base}/`, { headers: { "Accept-Language": "fr-FR" } });
-    assert.match(await en.text(), /<html lang="en-US">[\s\S]*<title>Kumi · Build your agent team<\/title>/);
+    assert.match(await en.text(), /<html lang="en-US">[\s\S]*<title>Kumi · AI that understands your business<\/title>/);
   } finally {
     writeFileSync(join(root, "index.html"), "<h1>app</h1>");
   }

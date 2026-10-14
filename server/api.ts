@@ -1572,7 +1572,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "POST" && parts[2] === "build" && parts[3] === "end" && parts.length === 4) {
         const { endBuild } = await import("./engine/build-modes.ts");
         const { syncRunBuild } = await import("./engine/build-modes.ts");
-        const build = await endBuild(ctx, s.id, "ended", s.activeRun ?? undefined);
+        const build = await endBuild(ctx, s.id, "ended", s.activeRun ?? undefined, undefined, { byUser: true });
         // 正在跑的运行：搭建提示与工具下一次请求就撤掉
         if (s.activeRun) await syncRunBuild(s.activeRun, build);
         return send(res, { build });

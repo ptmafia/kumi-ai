@@ -57,19 +57,29 @@ test("步骤名：参数阶段与结果阶段", () => {
   const rows = Array.from({ length: 14 }, (_, i) => ({ _oid: `c${i}` }));
   assert.equal(ontologyStepName("query_objects", { type: "campaign" }, "[step:call_1]\n" + JSON.stringify({ typeTitle: "广告活动", mode: "live", rows })), "查询了 广告活动 · 14 条 · 实时");
   assert.equal(ontologyStepName("query_objects", { type: "marketing_initiative" }, JSON.stringify({ typeTitle: "营销活动", mode: "stored", rows: rows.slice(0, 1), truncated: true })), "查询了 营销活动 · 1 条 · 团队维护 · 已截断");
-  assert.equal(ontologyStepName("compute_metric", { metric: "platform_roas" }, undefined), "计算 platform_roas");
+  assert.equal(ontologyStepName("compute_metric", { metric: "platform_roas" }, undefined), "计算指标", "还没出结果时不露本体里的指标名");
   const metric = { title: "ROAS（平台口径）", version: 1, perspective: "platform", scope: "core" };
   assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric, groupBy: ["platform"] })), "计算了 ROAS（平台口径） v1 · 按渠道");
   assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: { ...metric, title: "ROAS" }, groupBy: ["platform"] })), "计算了 ROAS（平台口径 v1） · 按渠道");
   assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: { title: "花费", version: 2, perspective: "platform", scope: "core" }, groupBy: ["date", "marketing_initiative"], grain: "week", truncated: true })), "计算了 花费（平台口径 v2） · 按周、按营销活动 · 已截断");
   assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: { title: "ROAS", version: 1, perspective: "platform", scope: "core" } }), "en"), "Calculated ROAS (Platform-reported v1)");
+  // 走查 6a：分组维度先用结果里的 groupByTitles，再用内置叫法；都没有时不露字段名（「按community」「按store.city」）
+  const m2 = { title: "GMV", version: 1, perspective: "ours", scope: "core" };
+  assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: m2, groupBy: ["community"], groupByTitles: { community: "社群" } })), "计算了 GMV（自有口径 v1） · 按社群");
+  assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: m2, groupBy: ["marketing_initiative"], groupByTitles: { marketing_initiative: "大促活动" } })), "计算了 GMV（自有口径 v1） · 按大促活动");
+  assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: m2, groupBy: ["marketing_initiative"] })), "计算了 GMV（自有口径 v1） · 按营销活动");
+  for (const g of ["store.city", "title", "community"]) {
+    const name = ontologyStepName("compute_metric", {}, JSON.stringify({ metric: m2, groupBy: [g], groupByTitles: { [g]: g } }))!;
+    assert.equal(name, "计算了 GMV（自有口径 v1）", name);
+  }
+  assert.equal(ontologyStepName("compute_metric", {}, JSON.stringify({ metric: m2, groupBy: ["date", "store.city"], grain: "day" })), "计算了 GMV（自有口径 v1） · 按天");
   assert.equal(ontologyStepName("describe_ontology", { metric: "roas" }, JSON.stringify({ metric: { title: "ROAS" } })), "查看「ROAS」的定义");
   assert.equal(ontologyStepName("describe_ontology", {}, undefined), "查看本体定义");
 });
 
 test("会话里的步骤：类型「本体」、参数不重复显示、展开后的一句话就是步骤名", () => {
   const label = createLabeler(resources);
-  assert.deepEqual(label("compute_metric", { metric: "spend" }), { kind: "ontology", kindLabel: "本体", name: "计算 spend" });
+  assert.deepEqual(label("compute_metric", { metric: "spend" }), { kind: "ontology", kindLabel: "本体", name: "计算指标" });
   assert.equal(argsSummary("compute_metric", { metric: "spend", period: "last_7_days" }), "");
   assert.equal(stepSummary({ name: "计算了 花费（平台口径 v1） · 按渠道", status: "done", result: "{}", toolName: "compute_metric" }), "计算了 花费（平台口径 v1） · 按渠道");
 });

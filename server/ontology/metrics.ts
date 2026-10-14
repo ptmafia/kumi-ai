@@ -20,8 +20,8 @@ import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../..
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
-import { fetchLive, liveEngineMaxRows, liveSlowTimeoutMs, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
-import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_STEP_MAX } from "./traverse.ts";
+import { fetchLive, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
+import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
 import { measureOf, type OntologyRuntime, type RuntimeLink, type RuntimeMeasure, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
@@ -58,8 +58,40 @@ export type MetricRow = {
   previous?: number | null;
   /** 相对上一期的变化（(本期 − 上期) ÷ 上期；上期为 0 或没有时 null） */
   change?: number | null;
+  /** 排名问题（order）里的名次（1 起；值为 null 的行没有名次） */
+  rank?: number;
 };
 export type MetricTotal = { value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
+
+/**
+ * 排名（「上周 ROAS 最差的 3 个活动」）：按值排好（asc 从低到高 = 最差在前），有值的行给名次 rank（1 起）；
+ * 值为 null 的行（例如没有花费、分母为 0）不参与排名、排在最后、不进前 N。limit 给了就只留前 N 个有值的行，并给这 N 行的合计 topTotal：
+ * 比率指标 = 分子、分母各自相加后再除（乘 multiplier）；可加的指标（求和 / 计数）= 值相加；别的（平均、去重计数）不给。
+ * 多个币种时不跨币种合计（topTotal 不给）。
+ */
+export function rankRows(
+  rows: MetricRow[],
+  o: { order: "asc" | "desc"; limit?: number; multiplier?: number; additive?: boolean },
+): { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal } {
+  const valued = rows.filter((r) => r.value !== null && r.value !== undefined);
+  const empty = rows.filter((r) => r.value === null || r.value === undefined);
+  const sign = o.order === "asc" ? 1 : -1;
+  valued.sort((a, b) => sign * (a.value! - b.value!));
+  const ranked = valued.map((r, i) => ({ ...r, rank: i + 1 }));
+  if (!o.limit) return { rows: [...ranked, ...empty.map((r) => ({ ...r }))], unranked: empty.length, of: rows.length };
+  const top = ranked.slice(0, o.limit);
+  const out = { rows: top, unranked: empty.length, of: rows.length } as { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal };
+  if (!top.length || new Set(top.map((r) => r.currency ?? "")).size > 1) return out;
+  const sum = (xs: (number | null | undefined)[]) => (xs.every((x) => typeof x === "number") ? tidy((xs as number[]).reduce((a, x) => a + x, 0)) : null);
+  if (top.every((r) => r.denominator !== undefined)) {
+    const numerator = sum(top.map((r) => r.numerator));
+    const denominator = sum(top.map((r) => r.denominator));
+    const r = ratio(numerator, denominator);
+    out.topTotal = { numerator, denominator, value: r !== null && o.multiplier ? tidy(r * o.multiplier) : r };
+  } else if (o.additive) out.topTotal = { value: sum(top.map((r) => r.value)) };
+  if (out.topTotal && top[0].currency) out.topTotal.currency = top[0].currency;
+  return out;
+}
 export type Note = { message: string; params?: Params };
 
 export type MetricResult = {
@@ -146,6 +178,15 @@ export function baseMeasures(rt: OntologyRuntime, m: RuntimeMetric, depth = 0): 
   if (depth > 4) return [null];
   if (m.def.type === "derived") return depsOf(rt, m).flatMap((d) => baseMeasures(rt, d, depth + 1));
   return [m.def.measure, m.def.numerator, m.def.denominator].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n));
+}
+
+/** 排名合计（topTotal）怎么算：比率指标的乘数；简单指标的度量能不能直接相加（求和 / 计数可以，平均、去重计数、最大最小不行） */
+export function rankOptions(rt: OntologyRuntime, name: string): { multiplier?: number; additive: boolean } {
+  const m = rt.metrics.get(name);
+  if (!m) return { additive: false };
+  if (m.def.type !== "simple") return { ...(m.def.multiplier ? { multiplier: m.def.multiplier } : {}), additive: false };
+  const x = baseMeasures(rt, m)[0];
+  return { additive: !!x && (x.agg === "sum" || x.agg === "count") };
 }
 
 function assertAvailable(rt: OntologyRuntime, m: RuntimeMetric): void {
@@ -317,7 +358,15 @@ async function pathTargets(ctx: Context, rt: OntologyRuntime, rows: Record<strin
   return { targets: current, truncated };
 }
 
-/** 对端对象的标题 / 属性值（取不到时用键兜底） */
+/** 取不到名字的对象：「广告活动（编号尾号 090009）」——不露「meta · 120247432258090009」这类原始组合主键 */
+const UNNAMED_TITLE = msg("{type}（编号尾号 {tail}）");
+/** 编号尾号：主键里最后一个有值的部分（组合主键的平台、账户这类前缀不要）的后 6 位 */
+function unnamedTitle(t: RuntimeType, key: Record<string, unknown> | undefined, id: string, locale: Locale): string {
+  const last = key ? [...t.primaryKey].reverse().map((p) => key[p]).find((v) => v !== undefined && v !== null && v !== "") : undefined;
+  return translate(locale, UNNAMED_TITLE, { type: t.title || t.name, tail: String(last ?? id).slice(-6) });
+}
+
+/** 对端对象的标题 / 属性值（取不到时用「类型（编号尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
 async function targetValues(
   ctx: Context,
   rt: OntologyRuntime,
@@ -325,6 +374,7 @@ async function targetValues(
   ids: string[],
   keysById: Map<string, Record<string, unknown>>,
   signal?: AbortSignal,
+  locale: Locale = "zh",
 ): Promise<{ values: Map<string, DimValue>; truncated: boolean; failed: boolean }> {
   const values = new Map<string, DimValue>();
   const t = dim.target;
@@ -334,7 +384,7 @@ async function targetValues(
     for (const [id, k] of keysById) values.set(id, { key: `v:${String(k[dim.prop.name])}`, value: k[dim.prop.name] === null || k[dim.prop.name] === undefined ? null : String(k[dim.prop.name]) });
     return { values, truncated: false, failed: false };
   }
-  const got = await objectsByIds(ctx, rt, t.name, ids, { keys: keys.length ? keys : undefined, signal, limit: t.origin === "native" ? ids.length : LIVE_STEP_MAX });
+  const got = await objectsByIds(ctx, rt, t.name, ids, { keys: keys.length ? keys : undefined, signal, limit: ids.length, max: LIVE_LOOKUP_MAX });
   const failed = !!got.errors?.length && got.objects.size === 0;
   // 团队维护的类型取得全：取不到 = 外键指向的对象不存在，归到「未关联」
   const sure = t.origin === "native" && !got.truncated && !got.errors?.length;
@@ -348,9 +398,8 @@ async function targetValues(
       const v = obj?.[dim.prop.name];
       values.set(id, { key: `v:${v === undefined || v === null ? "" : String(v)}`, value: v === undefined || v === null ? null : String(v) });
     } else {
-      const k = keysById.get(id);
-      const fallback = k ? t.primaryKey.map((p) => String(k[p] ?? "")).join(" · ") : id;
-      const title = obj ? String(obj[t.titleProperty] ?? fallback) : fallback;
+      const name = obj?.[t.titleProperty];
+      const title = name !== undefined && name !== null && name !== "" ? String(name) : unnamedTitle(t, keysById.get(id), id, locale);
       values.set(id, { key: `o:${id}`, value: { id, title } });
     }
   }
@@ -361,10 +410,13 @@ async function targetValues(
 
 /**
  * 截断提醒（给人看，按停下的原因写）：到时限是平台响应慢——只说取到了多少，不叫用户缩小范围（缩小也不一定更快，系统已经按天并行取）；
+ * 有块没取到（partial）是平台超时 / 报错——说少了哪个平台几天，同样不叫缩小范围；
  * 条数 / 调用次数到上限才建议缩小日期范围或加筛选。
  */
 export function truncationWarning(c: LiveCoverage | undefined): Note {
   const rows = c?.rows ?? 0;
+  // 有日期块重试后仍没取到（平台超时 / 报错）：说哪个平台少了几天，不叫用户缩小范围
+  if (c?.reason === "partial") return c.failed?.length ? partialWarning(c.failed) : { message: msg("结果不完整：有一部分数据这次没取到，数字偏小") };
   if (c?.reason === "deadline") {
     const seconds = Math.round(liveSlowTimeoutMs() / 1000);
     return c.ratio
@@ -577,6 +629,8 @@ type BaseArgs = {
   tz: string;
   signal?: AbortSignal;
   groupsMax?: number;
+  /** 取不到名字的对象标题按这个语言写 */
+  locale?: Locale;
   /** 跨对象比率的分母一侧：维度可以是这个类型本身；没写 time 的度量不按期间切（是「现有多少」，例如该等级的全部会员） */
   crossSide?: boolean;
 };
@@ -671,7 +725,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
         if (tid) keysById.set(tid, foreignKeyValues(fk, r));
       }
     }
-    const tv = await targetValues(ctx, rt, d, ids, keysById, a.signal);
+    const tv = await targetValues(ctx, rt, d, ids, keysById, a.signal, a.locale);
     if (tv.failed) fetched.warnings.push({ message: msg("「{dim}」的名称取不到，先用编号显示"), params: { dim: d.target.title || d.target.name } });
     const perRow = new Map<string, DimValue[]>();
     for (const [rowId, list] of targets) {
@@ -900,7 +954,7 @@ async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric,
       fetchedAt: Math.max(num.fetched.fetchedAt ?? 0, den.fetched.fetchedAt ?? 0) || undefined,
       asOf: num.fetched.asOf ?? den.fetched.asOf,
       truncated: num.fetched.truncated || den.fetched.truncated,
-      coverage: num.fetched.coverage ?? den.fetched.coverage,
+      coverage: (num.fetched.truncated ? num.fetched.coverage : den.fetched.truncated ? den.fetched.coverage : undefined) ?? num.fetched.coverage ?? den.fetched.coverage,
       platforms: [...new Set([...num.fetched.platforms, ...den.fetched.platforms])],
       warnings: [...num.fetched.warnings, ...den.fetched.warnings],
       errors: [...num.fetched.errors, ...den.fetched.errors],
@@ -1008,10 +1062,10 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
       if (k !== "segment" && (k === "_oid" || !resolveDimension(rt, base.onType, k) || !aligned(k))) throw crossDimError(rt, m, cross, k, "filter");
   const seg = input.filters && typeof input.filters.segment === "string" ? await segmentFilter(ctx, rt, m, input.filters.segment, input.signal) : null;
   const filters = seg ? seg.filters(input.filters!) : (input.filters ?? {});
-  const args = { filters, groupBy, grain, range, tz, signal: input.signal, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
+  const locale = input.locale ?? "zh";
+  const args = { filters, groupBy, grain, range, tz, signal: input.signal, locale, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   const now = await computeAny(ctx, rt, m, args);
   const f = now.fetched;
-  const locale = input.locale ?? "zh";
   const provenance: MetricProvenance = {
     title: def.title,
     perspective: def.perspective,
@@ -1024,8 +1078,9 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     platforms: f.platforms,
     ...(seg ? { segment: seg.provenance } : {}),
   };
-  // 时限导致的截断换成下面带覆盖率的说法（多个取数各报一次的也只留一条）
-  const warnings = f.truncated && f.coverage?.reason === "deadline" ? f.warnings.filter((w) => w.message !== LIVE_SLOW_WARNING) : [...f.warnings];
+  // 时限导致的截断、有块没取到换成下面带覆盖率的说法（多个取数各报一次的也只留一条）
+  const reason = f.truncated ? f.coverage?.reason : undefined;
+  const warnings = f.warnings.filter((w) => !(reason === "deadline" && w.message === LIVE_SLOW_WARNING) && !(reason === "partial" && LIVE_PARTIAL_WARNINGS.includes(w.message)));
   if (seg?.truncated) warnings.push({ message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } });
   if (f.truncated) warnings.unshift(truncationWarning(f.coverage));
   const out: MetricResult = {

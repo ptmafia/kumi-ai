@@ -69,6 +69,7 @@ import {
   guardOf,
   loopGuardTurnEnd,
   markNudged,
+  noteAnswerMessage,
 } from "../loop-guard.ts";
 import { turnLimitReached } from "../generation.ts";
 import { withToolHistoryGuard } from "../generation.ts";
@@ -101,8 +102,8 @@ import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration } from "./read.ts";
-import { cardResendRequested } from "../../../shared/run-guard.ts";
+import { resendNarration, wrongLanguageNarration } from "./read.ts";
+import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
 
@@ -314,7 +315,7 @@ function runExtension(sessionId: string): Extension {
           if (!rec) return undefined;
           let messages = uiContextAfterInput(request.messages);
           // 调到这次没有的工具（搭建结束后接着调搭建工具等）：harness 的「Tool x is not available」换成能照着做的说明（只改这次请求）
-          messages = explainUnavailableTools(messages, rec.tc.build);
+          messages = explainUnavailableTools(messages, rec.tc.build, rec.startedAt);
           try {
             const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
             if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;
@@ -393,7 +394,7 @@ const toolTasks = new Map<string, TaskId>();
 /** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
 const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
 /** 每个运行这一段回答的助手消息（上一次取数之后起，出卡片不算取数）：要求重写的提醒到来时，界面去掉它们的文字 */
-const answerOf = new Map<string, { id: string; calls: boolean }[]>();
+const answerOf = new Map<string, { id: string; calls: boolean; text?: string; hidden?: boolean }[]>();
 /** 上一条工具结果是要求重发的 show_card 的运行（重发前只有过程话的文字当场去掉） */
 const cardResendOf = new Set<string>();
 /** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
@@ -402,6 +403,16 @@ const nextRunQueues = new Map<string, { entryId: string; text: string; by: strin
 function emitQueue(workspaceId: string, runId: string): void {
   const items = [...(lastInbox.get(runId) ?? []), ...(nextRunQueues.get(runId) ?? []).map((q) => ({ entryId: q.entryId, kind: "nextRun", text: liveRedactor(workspaceId)(q.text) as string }))];
   emit({ workspaceId } as Context, runId, "queue_updated", { items });
+}
+
+/** tool_started 的参数里 metric 是本体里的名字（不是标题）时换成显示名；找不到或已经是标题时原样 */
+export function withMetricTitle(data: Record<string, unknown>, rt: { metrics?: Map<string, { def?: { title?: string } }> } | null | undefined): Record<string, unknown> {
+  const args = data.args as Record<string, unknown> | undefined;
+  const name = typeof args?.metric === "string" ? args.metric.trim() : "";
+  if (!name || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/.test(name) || !rt?.metrics) return data;
+  const m = rt.metrics.get(name) ?? [...rt.metrics.entries()].find(([k]) => k.endsWith("." + name))?.[1];
+  const title = m?.def?.title;
+  return title ? { ...data, args: { ...args, metric: title } } : data;
 }
 
 /** afterTool 记下工具任务号（tool_finished 发出时取走；会话关闭时清掉这个会话的） */
@@ -441,16 +452,28 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         continue;
       }
       const msg = ev.data.data as { content?: { type?: string }[]; toolName?: string } | undefined;
+      // 这次回答已经写出的文字（收尾时核对「N 个…在 X 以上」看整段，门槛 H01-2）
+      const live = runOf(runId);
+      if (live) noteAnswerMessage(live, String(ev.data.role ?? ""), msg as never);
       if (ev.data.role === "assistant") {
-        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall") }]);
+        const text = Array.isArray(msg?.content) ? (msg.content as { type?: string; text?: string }[]).map((b) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "";
+        // 同一段回答里结论又原样写了一遍：前一遍的文字当场去掉（带调用的只去掉文字；会话详情由 supersededEntries 同样处理，门槛重跑 H01-1）
+        for (const x of answerOf.get(runId) ?? [])
+          if (!x.hidden && repeatsAnswer(x.text, text)) {
+            x.hidden = true;
+            emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
+          }
+        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall"), text }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
-        if (cardResendOf.has(runId) && resendNarration(msg)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
+        if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {
         if (!(ev.data.role === "toolResult" && msg?.toolName === "show_card")) answerOf.delete(runId);
         if (ev.data.role === "toolResult" && cardResendRequested(msg)) cardResendOf.add(runId);
         else cardResendOf.delete(runId);
       }
     }
+    // 计算指标的步骤在算的时候就写指标的显示名（模型传的是 platform_roas 这类名字时换成「ROAS（平台口径）」）：只改给界面的事件，模型的参数不变
+    if (ev.type === "tool_started") ev.data = withMetricTitle(ev.data, runOf(runId)?.tc.ontology);
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
       if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);

@@ -62,7 +62,7 @@
 
 | 概念 | 中文 | 英文 | 日文 |
 |---|---|---|---|
-| 产品名 | Kumi（三语都写拉丁字母 Kumi，不译不注音；不用 Studio、Pi Studio、Pi Agent Studio，也不用「工作台」指产品；Pi Core 不对外）。标语：Kumi · 组建你的 Agent 团队 | Kumi. Tagline: Kumi · Build your agent team | Kumi。キャッチコピー：Kumi · エージェントのチームを、組もう |
+| 产品名 | Kumi（三语都写拉丁字母 Kumi，不译不注音；不用 Studio、Pi Studio、Pi Agent Studio，也不用「工作台」指产品；Pi Core 不对外）。标语：Kumi · 让 AI 看懂你的业务 | Kumi. Tagline: Kumi · AI that understands your business | Kumi。キャッチコピー：Kumi · ビジネスを理解する AI |
 | Agent | Agent | agent | エージェント |
 | 技能 | 技能（Skill / Skills / Agent Skill 只留在 SKILL.md 等技术标识；「技能包」只在讲目录结构时用） | skill | スキル |
 | 工具 | 工具 | tool | ツール |

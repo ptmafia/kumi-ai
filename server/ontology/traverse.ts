@@ -13,6 +13,8 @@ import type { OntologyRuntime, RuntimeLink, RuntimeType } from "./runtime.ts";
 
 /** live 每步最多取这么多个对端 */
 export const LIVE_STEP_MAX = 50;
+/** 只为取标题 / 属性值的一批（指标按对象分组，分组上限 500）：一次带 in 键取回，最多这么多个 */
+export const LIVE_LOOKUP_MAX = 500;
 
 export function linkOrFail(rt: OntologyRuntime, name: string): RuntimeLink {
   const l = rt.links.get(name);
@@ -42,14 +44,14 @@ export type FetchedObjects = { objects: Map<string, Record<string, unknown>>; tr
 
 /**
  * 按 _oid 取一批对象。stored（团队维护）：SQL；live：有主键值（keys）时按主键下推，没有就取一页在内存里按 _oid 匹配。
- * 取不到的 id 不出现在结果里。
+ * live 默认每次最多 LIVE_STEP_MAX 个；max 放宽上限（指标分组取标题用 LIVE_LOOKUP_MAX，一次带 in 键取回）。取不到的 id 不出现在结果里。
  */
 export async function objectsByIds(
   ctx: Context,
   rt: OntologyRuntime,
   type: string,
   ids: string[],
-  o: { keys?: Record<string, unknown>[]; signal?: AbortSignal; limit?: number } = {},
+  o: { keys?: Record<string, unknown>[]; signal?: AbortSignal; limit?: number; max?: number } = {},
 ): Promise<FetchedObjects> {
   const t = rt.types.get(type);
   if (!t) throw new ApiError(400, msg("没有对象类型「{type}」"), { params: { type }, code: "unknown_type" });
@@ -63,7 +65,8 @@ export async function objectsByIds(
     }
     return { objects, truncated: false, mode: "stored" };
   }
-  const limit = Math.min(o.limit ?? LIVE_STEP_MAX, LIVE_STEP_MAX);
+  const cap = Math.min(o.max ?? LIVE_STEP_MAX, LIVE_LOOKUP_MAX);
+  const limit = Math.min(o.limit ?? cap, cap);
   const truncatedIds = want.length > limit;
   const slice = new Set(want.slice(0, limit));
   // 主键下推：每个主键属性取 in（组合主键各自 in，再按 _oid 精确匹配）

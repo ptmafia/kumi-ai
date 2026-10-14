@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleCheck, ListChecks } from "lucide-react";
+import { CircleCheck, CirclePause, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 import type { SessionBuild } from "../../../shared/types";
 import { post } from "@/api";
@@ -38,7 +38,8 @@ export function BuildHeader({
   const pill = (
     // 名字长（「正在接入 Shopify 海外旗舰店（日本站…）」）时标签自己省略、悬停看全文，不把「结束搭建」挤出窗口（420 宽走查）
     // 动作与名字分两段（UX 审查 #9）：动作不截断；名字截断、悬停看全文
-    <StatusPill tone={badge.tone} icon={badge.tone === "ok" ? CircleCheck : ListChecks} title={badge.text} className="max-w-full min-w-0 shrink whitespace-nowrap sm:max-w-80">
+    // 暂停（运行被停止或失败）：中性色 + 暂停图标，悬停与读屏都给「搭建已暂停，发消息接着搭」
+    <StatusPill tone={badge.tone} icon={badge.tone === "ok" ? CircleCheck : badge.tone === "neutral" ? CirclePause : ListChecks} title={badge.hint ? `${badge.text}\n${badge.hint}` : badge.text} className="max-w-full min-w-0 shrink whitespace-nowrap sm:max-w-80">
       <span className={badge.name ? "shrink-0" : "min-w-0 truncate"} data-build-action>
         {badge.action}
       </span>
@@ -47,6 +48,7 @@ export function BuildHeader({
           {badge.name}
         </span>
       )}
+      {badge.hint && <span className="sr-only">{` · ${badge.hint}`}</span>}
     </StatusPill>
   );
   /** 结束后提示里给「接着搭」：回到同一种搭建、同一个对象（步数由 Kumi 接着记），选错了点一下就撤回 */

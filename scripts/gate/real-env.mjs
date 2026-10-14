@@ -24,10 +24,15 @@ async function freePort() {
 }
 
 const SYSTEM = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "TZ", "TERM"];
-function baseEnv(extra) {
+/**
+ * 门槛服务与种子的环境：只传白名单里的系统变量、不读 .env；后台记忆整理关掉（KUMI_MEMORY_CONSOLIDATION=off，复核 8 改法）——
+ * 读所有者种子记忆的题（A03 / H01 / H07）每次之前恢复种子记忆，运行结束 30 分钟后的整理不能在恢复与注入之间改写它；
+ * 原来靠等整理空闲，整理失败每分钟重试时一直「不空闲」（最终门槛 sonnet 4 次等满 5 分钟）。
+ */
+export function baseEnv(extra) {
   const env = {};
   for (const k of SYSTEM) if (process.env[k]) env[k] = process.env[k];
-  return { ...env, KUMI_SKIP_DOTENV: "1", ...extra };
+  return { ...env, KUMI_SKIP_DOTENV: "1", KUMI_MEMORY_CONSOLIDATION: "off", ...extra };
 }
 
 async function startServer(SRC, env, logFile) {
@@ -87,17 +92,6 @@ function usageSince(dbFile, since) {
     const r = db.prepare("SELECT coalesce(sum(inputTokens),0) i, coalesce(sum(cacheReadTokens),0) cr, coalesce(sum(cacheWriteTokens),0) cw, coalesce(sum(outputTokens),0) o, count(*) n FROM usage_events WHERE at >= ?").get(since);
     const m = db.prepare("SELECT model, providerId, count(*) n FROM usage_events WHERE at >= ? AND source = 'conversation' GROUP BY model, providerId ORDER BY n DESC LIMIT 1").get(since);
     return { input: Number(r.i), cacheRead: Number(r.cr), cacheWrite: Number(r.cw), output: Number(r.o), requests: Number(r.n), model: m?.model, providerId: m?.providerId };
-  } finally {
-    db.close();
-  }
-}
-
-/** 这个工作空间的记忆整理任务：正在跑的、一分钟内到点（含已到点还没被认领的）的个数（scheduled_jobs，kind = memory） */
-function memoryJobsOf(dbFile, workspaceId) {
-  const db = new DatabaseSync(dbFile, { readOnly: true });
-  try {
-    const r = db.prepare("SELECT coalesce(sum(status = 'running'), 0) running, coalesce(sum(status = 'idle' AND nextRunAt <= ?), 0) dueSoon FROM scheduled_jobs WHERE workspaceId = ? AND kind = 'memory'").get(Date.now() + 60_000, workspaceId);
-    return { running: Number(r.running), dueSoon: Number(r.dueSoon) };
   } finally {
     db.close();
   }
@@ -230,7 +224,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     const { results, stopped } = await runAll(cases, {
       client, gate, ui, fake, assets: seed.assets ?? {}, ownerMemories: seed.memories?.ownerContents ?? [], dataNames: dataNamesOf(seed, fake), total: cases.length * (A.repeatOnly ? 1 : A.repeats), repeatOnly: A.repeatOnly, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
-      memoryJobs: () => memoryJobsOf(dbFile, seed.workspaceId ?? WORKSPACE),
+      created: [],
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });
         if (r.pass) passed++;
@@ -250,6 +244,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
       数据: `3008 库副本 ${DATA}（源只读复制），工作空间 ${WORKSPACE}，种子 scripts/gate/seed.ts`,
       执行服务: "副本没有平台沙箱配置，用本地执行器替身（sandbox/local-executor，CF_SANDBOX_URL 指向本机）",
       假平台: `Meta / Google Ads / Shopify / GA4（404）：${fake.url}`,
+      记忆整理: "门槛副本里关掉后台记忆整理（KUMI_MEMORY_CONSOLIDATION=off）；找资产的题（I 类）每次之前把门槛先前建的对话移到回收站、串行跑",
       "tokens（真实行）": `输入 ${used.input}（未命中缓存）、缓存读 ${used.cacheRead}、缓存写 ${used.cacheWrite}、输出 ${used.output}，共 ${used.requests} 次请求；停止线 ${stopLine}`,
       ...(stopped ? { 预算: stopped } : {}),
       ...(seed.notes ? { 种子说明: [].concat(seed.notes).join("；") } : {}),

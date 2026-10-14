@@ -29,6 +29,7 @@ import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
 import { appVersionOf, assetSourceLabel, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
 
@@ -53,6 +54,7 @@ export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refre
     }
   }, [props.assetId]);
   useEffect(() => void reload(), [reload]);
+  usePageTitle(state.status === "artifact" ? state.asset.name : null);
   if (state.status === "loading") return <p className="m-8 text-ui text-ink-3">{t("正在加载…")}</p>;
   if (state.status === "error")
     return (

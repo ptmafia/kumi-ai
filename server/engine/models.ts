@@ -158,9 +158,8 @@ function creditGate(workspaceId: string): CreditGate {
       return undefined;
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      const locale = q.locale ?? "zh";
-      const localized = (e as { localized?: (l: Locale) => string }).localized;
-      return localized ? localized(locale) : translate(locale, e.source, e.params);
+      // 按方法调（计费错误带套餐名时自带翻译函数，没有时是 ApiError.localized）：摘下来单独调会丢 this（「reading 'source'」）
+      return e.localized(q.locale ?? "zh");
     }
   };
 }

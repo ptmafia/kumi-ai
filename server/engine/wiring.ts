@@ -20,7 +20,7 @@
 // 注释标注，测试见 tests/engine-wiring.test.ts。
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
-import { activeBuild, expireIdleBuild, readSessionBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
+import { activeBuild, expireIdleBuild, pauseBuild, readSessionBuild, resumeBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
 import { parseSessionBuild } from "../../shared/assistant.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
@@ -849,7 +849,8 @@ async function driveKumiRun(
     ...(resume ? { externalSeen: true } : {}),
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
-  if (isKumi(agent) && !mentioned) tc.build = await startupStep("readSessionBuild", () => readSessionBuild(ctx.workspaceId, sessionId).catch(() => null));
+  // 上一次运行被停止 / 失败时暂停的搭建：这次运行开始就接着搭（清掉暂停，页头回到「正在搭建」）
+  if (isKumi(agent) && !mentioned) tc.build = await startupStep("readSessionBuild", () => resumeBuild(ctx, sessionId, runId).catch(() => null));
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();
   runAbortControllers.set(runId, runAbort);
@@ -1270,6 +1271,9 @@ async function driveKumiRun(
   if (queuedNext.length && finalStatus !== "cancelled" && (isDraining() || finalStatus === "interrupted"))
     emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${queuedNext.map((q) => q.text).join("\n\n")}` });
 
+  // 运行被停止 / 失败时搭建还开着：记成暂停（侧栏「可继续」，页头「已暂停」），不结束搭建，用户发消息就接着搭；在 run_finished 之前发 build_mode
+  if ((finalStatus === "cancelled" || finalStatus === "failed") && isKumi(agent) && !mentioned)
+    await pauseBuild(ctx, sessionId, runId).catch((e) => console.warn("[build-modes] 暂停搭建失败：" + (e instanceof Error ? e.message : String(e))));
   const releaseSession = () =>
     repo(Sessions).update(
       { id: sessionId, activeRun: runId },

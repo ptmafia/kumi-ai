@@ -15,7 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { Actions, Runs } from "../db/entities.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
-import type { OntologyRuntime, RuntimeMetric } from "./runtime.ts";
+import { measureOf, type OntologyRuntime, type RuntimeMetric } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
 export type BasisVariant = {
@@ -412,4 +412,80 @@ export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Om
     const terms = familyTerms(rt, f);
     return (terms.some((t) => hay.includes(t)) || perCapitaHit(terms, hay)) && !resolveBasis(rt, f, { text, ...inputs });
   });
+}
+
+/** 叫法在这句话里出现了没有：纯英文 / 数字的叫法按整词认（「ROI」不认「ROIC」），其余按规范化后的子串 */
+function termIn(term: string, text: string): boolean {
+  const t = term.trim();
+  if (t.length < 2) return false;
+  if (/^[A-Za-z0-9 ._-]+$/.test(t)) {
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+    return new RegExp(`(^|[^A-Za-z0-9])${esc}(?![A-Za-z0-9])`, "i").test(text.normalize("NFKC"));
+  }
+  return norm(text).includes(norm(t));
+}
+
+/**
+ * 用户用本体登记的同义词（标题里没有的叫法）说出的指标（门槛 J02：「618 的 ROI」——ROI 是 618「ROAS（平台口径）」的同义词，
+ * 本体大时摘要只列名字、看不到同义词，模型以为没有这个指标就出提问卡）。只看给定的几套本体；一个叫法只对上一个能算的指标、
+ * 且这个指标没有别的口径（有就交给口径先问）时才算点名。
+ */
+export function metricsNamedBySynonym(rt: OntologyRuntime, text: string, ontologyIds: Set<string>): { term: string; metric: RuntimeMetric }[] {
+  if (!text?.trim()) return [];
+  const byTerm = new Map<string, RuntimeMetric[]>();
+  for (const m of rt.metrics.values()) {
+    if (!ontologyIds.has(m.ontologyId) || !available(m)) continue;
+    for (const s of m.def.synonyms ?? []) {
+      if (norm(m.def.title).includes(norm(s)) || !termIn(s, text)) continue;
+      const k = s.trim();
+      if (!(byTerm.get(k) ?? []).includes(m)) byTerm.set(k, [...(byTerm.get(k) ?? []), m]);
+    }
+  }
+  const out: { term: string; metric: RuntimeMetric }[] = [];
+  for (const [term, ms] of byTerm) {
+    if (ms.length !== 1 || familyOf(rt, ms[0].name) || out.some((x) => x.metric === ms[0])) continue;
+    out.push({ term, metric: ms[0] });
+  }
+  return out;
+}
+
+/** 这句话提到了某个指标（标题主干、标题或同义词）：运行保护判断「问的是数」用 */
+export function metricMentioned(rt: OntologyRuntime | null | undefined, text: string | undefined): boolean {
+  if (!rt || !text?.trim()) return false;
+  for (const m of rt.metrics.values()) for (const t of [baseTitle(m.def.title), m.def.title, ...(m.def.synonyms ?? [])]) if (t && termIn(t, text)) return true;
+  return false;
+}
+
+/**
+ * 问的是比率指标的分子 / 分母（「转化价值」「花费」本身不是指标，只是 ROAS 的分子 / 分母）：门槛重跑 ds H03-2「双 11 的转化价值是多少」
+ * 找不到转化价值指标，绕去查明细、开沙箱求和。返回这句话里提到的度量（去掉括注的叫法）、它是哪个比率指标的分子还是分母；
+ * 叫法本身就是某个指标（标题主干或同义词）的不算。最多 4 个。
+ */
+export function measuresAsMetricParts(rt: OntologyRuntime, text: string, ontologyIds?: Set<string>): { measure: string; metric: string; metricName: string; part: "numerator" | "denominator" }[] {
+  if (!text?.trim()) return [];
+  // 叫法本身就是这几套里的某个指标：照常按指标算（只看给定的几套：公共本体另有同名指标时，场景里的问法仍按场景的分子 / 分母）
+  const metricWords = new Set([...rt.metrics.values()].filter((m) => !ontologyIds || ontologyIds.has(m.ontologyId)).flatMap((m) => [baseTitle(m.def.title), m.def.title, ...(m.def.synonyms ?? [])].map(norm)));
+  const out: { measure: string; metric: string; metricName: string; part: "numerator" | "denominator" }[] = [];
+  for (const m of rt.metrics.values()) {
+    if (!available(m) || (ontologyIds && !ontologyIds.has(m.ontologyId))) continue;
+    const def = m.def as { type?: string; numerator?: string; denominator?: string };
+    if (def.type !== "ratio") continue;
+    for (const part of ["numerator", "denominator"] as const) {
+      const name = def[part];
+      const ms = name ? measureOf(rt, m, name) : null;
+      const title = String((ms as { title?: string } | null)?.title ?? "");
+      const short = baseTitle(title);
+      if (!short || metricWords.has(norm(short)) || !termIn(short, text) || out.some((x) => x.measure === title)) continue;
+      out.push({ measure: title, metric: m.def.title, metricName: m.name, part });
+    }
+  }
+  return out.slice(0, 4);
+}
+
+/** 给模型的提示：分子 / 分母用 compute_metric 算比率指标，取结果里的 numerator / denominator */
+export function metricPartsHint(parts: { measure: string; metric: string; metricName: string; part: "numerator" | "denominator" }[]): string {
+  // i18n-ignore：给模型看的提示
+  return parts
+    .map((p) => `「${p.measure}」不是单独的指标，是「${p.metric}」（${p.metricName}）的${p.part === "numerator" ? "分子" : "分母"}：用 compute_metric 算「${p.metric}」，结果里的 ${p.part}（total.${p.part}、rows[].${p.part}）就是它，直接用这个数回答；不要去查明细自己加总。`)
+    .join("\n");
 }

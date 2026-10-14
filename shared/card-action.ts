@@ -4,7 +4,7 @@
 // 卡片按钮从不直接执行工具：要执行的事由 Agent 在下一轮调工具完成，照常走确认与审计。
 import { translate, type Locale } from "./i18n/index.ts";
 import { msg } from "./i18n/index.ts";
-import type { CardAction, ResolvedCard } from "./cards/types.ts";
+import { actionableChecklistItems, type CardAction, type ResolvedCard } from "./cards/types.ts";
 
 export type CardActionState = {
   /** 选中的行 / 版本 id */
@@ -30,7 +30,9 @@ export function cardItems(card: ResolvedCard): { id: string; title: string }[] {
     const first = d.columns?.[0]?.key;
     return (d.rows ?? []).map((r: any, i: number) => ({ id: r.id !== undefined && r.id !== null ? String(r.id) : String(i), title: String(first ? (r[first] ?? i + 1) : i + 1) }));
   }
-  if (card.type === "compare" || card.type === "checklist") return (d.items ?? []).map((x: any) => ({ id: String(x.id), title: String(x.title ?? x.text ?? x.id) }));
+  if (card.type === "compare") return (d.items ?? []).map((x: any) => ({ id: String(x.id), title: String(x.title ?? x.text ?? x.id) }));
+  // 清单的通过项（severity ok）不用人处理
+  if (card.type === "checklist") return actionableChecklistItems(d.items ?? []).map((x: any) => ({ id: String(x.id), title: String(x.text ?? x.id) }));
   return [];
 }
 

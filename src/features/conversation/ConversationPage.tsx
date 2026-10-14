@@ -33,12 +33,14 @@ import { useConversation } from "./useConversation";
 import { AppViewEnvContext, type AppViewEnv } from "../ui-host/AppViewEnv";
 import { useStickToBottom } from "./useStickToBottom";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 import { Spinner } from "@/components/ui/spinner";
 import { keepScrollAfterPrepend } from "./history";
 
 /** 会话页（spec §7）：编排在 useConversation，内容区在 Transcript；这里只管页面布局、⋯ 菜单与资产分栏。 */
 export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap; sessionId: string; refresh: () => Promise<void> }) {
   const c = useConversation({ sessionId, data, refresh });
+  usePageTitle(c.detail ? c.title : null);
   // 积分用完（计费 B3，设计 3.5）：Agent 用 Kumi 模型时输入框上方一行提示
   const creditsOut = useCreditsOut(data, c.agent, c.creditsRejected, c.live.running);
   useComposerPrefill(c.setDraft);

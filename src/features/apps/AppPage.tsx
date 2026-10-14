@@ -25,6 +25,7 @@ import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent } from "./model";
 import { localeTag, t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 
 /**
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
@@ -43,6 +44,7 @@ export function AppPage({
   canEditWorkspace?: boolean;
 }) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
+  usePageTitle(detail?.name);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);

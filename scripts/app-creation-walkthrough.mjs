@@ -4,7 +4,7 @@
 //   前置条件引导（「新建应用」→ 缺什么、所有者「去设置」）→ 应用页「新建应用」回首页：输入框预选「做应用」标签 + 预填「帮我新建一个应用」→
 //   发出第一条：会话在 Kumi 的应用搭建里，页头「正在做应用」+「结束搭建」→ Kumi 按 app-creator：复制模板、写 kumi-app.json 与
 //   dist/index.html、起服务 preview_app、publish_app → 会话里确认发布 → 页头「应用已发布」→ 从资产发布 → 阶段与接着改 →
-//   版本历史与回滚（确认）→ 存为团队模板 → 模板详情起步（Kumi 做，进制作中）→ 日文界面 → 查看者没有入口。
+//   应用设置页的版本：回到 v1（确认）→ 应用设置页「更多」里存为团队模板 → 模板详情起步（Kumi 做，进制作中）→ 日文界面 → 查看者没有入口。
 //   不再自动建「应用构建助手」；可见文字里没有「构建助手」「新建 Agent」「绑定到 Agent」「选一个 Agent」。
 //   发布前打开预览：420 下预览卡「打开预览」完整可见（几何）、窄屏预览盖住整个会话区；预览里的应用「已连接 Kumi」并显示 kumi.user.get() 的结果。
 // 用法：npm run build && node --import tsx scripts/app-creation-walkthrough.mjs
@@ -486,8 +486,8 @@ try {
     await card.getByRole("button", { name: "接着改" }).click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByText("会在新会话里接着改", { exact: false }).waitFor({ timeout: 10000 });
-    if (!(await dlg.getByRole("radiogroup", { name: "选择应用" }).getByRole("radio", { name: /sales-board/ }).getAttribute("aria-checked"))?.includes("true"))
-      throw new Error("「接着改」对话框没有预选这个应用");
+    // 「接着改」对话框专用形态（main f9ed4959）：不再列应用让人选，标题写的就是这个应用
+    if (!(await dlg.getByRole("heading", { name: "接着改「sales-board」" }).count())) throw new Error("「接着改」对话框不是这个应用");
   });
   await owner.keyboard.press("Escape");
 
@@ -497,20 +497,23 @@ try {
   await api(owner, "POST", `/assets/${srcAsset.id}/publish`, { name: "sales-board" });
   await step(owner, "应用页-版本历史", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    await owner.getByRole("button", { name: "接着改" }).waitFor({ timeout: 15000 });
-    await owner.getByRole("button", { name: "应用操作", exact: true }).click();
-    await owner.getByRole("menuitem", { name: "版本历史" }).click();
-    const list = owner.getByRole("dialog").getByRole("list", { name: "版本" });
-    await list.getByText("v2").waitFor({ timeout: 10000 });
+    // 应用页没有外框条：操作在侧边栏应用条目的 ⋯ 菜单里（docs/ui-patterns.md「应用页与侧边栏应用菜单」）
+    await owner.getByRole("button", { name: `应用操作 · ${app.name}` }).click({ timeout: 15000 });
+    await owner.getByRole("menuitem", { name: "接着改" }).waitFor();
+    await owner.getByRole("menuitem", { name: /^版本历史/ }).click();
+    // 到应用设置页的「版本」一块（#/apps/<ref>/settings#versions）
+    await owner.waitForFunction(() => location.hash.endsWith("/settings#versions"));
+    const list = owner.locator("#versions").getByRole("list", { name: "版本" });
+    await list.getByText("v2").first().waitFor({ timeout: 10000 });
     await list.getByText("当前版本").waitFor();
   });
   await step(owner, "回滚-确认", async () => {
-    await owner.getByRole("dialog").getByRole("button", { name: "回滚到这一版" }).click();
-    await owner.getByRole("alertdialog").getByText("回滚到 v1？").waitFor({ timeout: 5000 });
+    await owner.locator("#versions li").filter({ hasText: "v1" }).getByRole("button", { name: "回到这个版本" }).click();
+    await owner.getByRole("alertdialog").getByText("回到 v1？").waitFor({ timeout: 5000 });
   });
   await step(owner, "回滚-完成", async () => {
-    await owner.getByRole("alertdialog").getByRole("button", { name: "回滚" }).click();
-    await owner.getByText("已回滚，现在是 v3").waitFor({ timeout: 15000 });
+    await owner.getByRole("alertdialog").getByRole("button", { name: "回到这个版本" }).click();
+    await owner.getByText("已回到 v1 的内容，现在是 v3").waitFor({ timeout: 15000 });
     const d = (await api(owner, "GET", `/apps/${encodeURIComponent(app.ref)}`)).body;
     if (d.version !== 3) throw new Error("回滚后应是 v3，实际 v" + d.version);
     const script = fake.scripts.get(app.url.match(/https:\/\/([^.]+)\./)[1]);
@@ -521,9 +524,11 @@ try {
   // ---- 存为团队模板 → 资产库里能看到 → 从模板起步（Kumi 在应用搭建里做，进「制作中」）
   await step(owner, "存为团队模板", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    await owner.getByRole("button", { name: "应用操作", exact: true }).click({ timeout: 15000 });
-    await owner.getByRole("menuitem", { name: "存为团队模板…" }).click();
-    const dlg = owner.getByRole("dialog");
+    await owner.getByRole("button", { name: `应用操作 · ${app.name}` }).click({ timeout: 15000 });
+    await owner.getByRole("menuitem", { name: "应用设置与权限" }).click();
+    // 应用设置页「更多」一块
+    await owner.locator("#more").getByRole("button", { name: "存为团队模板…" }).click({ timeout: 15000 });
+    const dlg = owner.getByRole("dialog").filter({ has: owner.locator("textarea") });
     await dlg.locator("textarea").fill("销售团队的看板起点：换成自己的指标即可");
     await dlg.getByRole("button", { name: "保存" }).click();
     await owner.getByText("已存为团队模板").first().waitFor({ timeout: 10000 });

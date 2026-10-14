@@ -29,6 +29,7 @@ import { AppIcon } from "../AppIcon";
 import { AppToolAgentsView } from "../AppToolAgentsView";
 import { AppAddressDialog } from "../AppAddressDialog";
 import { CreateAppDialog } from "../CreateAppDialog";
+import { SaveTemplateDialog } from "../AppIterationDialogs";
 import { AppIconPicker } from "./AppIconPicker";
 import { AppEmbedPanel } from "./AppEmbedPanel";
 import {
@@ -38,6 +39,7 @@ import {
   changedFields,
   draftOf,
   draftProblem,
+  moreActions,
   nameError,
   patchOf,
   previewIconUrl,
@@ -108,6 +110,9 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
   const [iterating, setIterating] = useState(false);
   const [addressing, setAddressing] = useState(false);
   const [adding, setAdding] = useState("");
+  const [templating, setTemplating] = useState(false);
+  const [listing, setListing] = useState(false);
+  const [uninstalling, setUninstalling] = useState(false);
   const headings = useRef<Record<string, HTMLHeadingElement | null>>({});
   const workspaceApp = appRef.startsWith("res:");
   // 标签页标题：「应用设置 · <应用名> · Kumi」（名字没加载出来时用路由给的「应用设置」）
@@ -287,12 +292,13 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
   const addable = people.filter((p) => p.id !== d.ownerId && !draft.access.userIds.includes(p.id));
   const personName = (id: string) => peopleById.get(id)?.name || peopleById.get(id)?.email || knownPeople.get(id)?.name || knownPeople.get(id)?.email || t("未知成员");
   const editors = (settings.access?.people ?? []).filter((p) => p.permission !== "view").length;
+  const more = moreActions(d, { isPlatformAdmin: !!data.isPlatformAdmin, canEditWorkspace });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header data-slot="page-bar" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-divider px-4 py-3 sm:px-6">
         <div className="min-w-0 flex-1">
-          <nav aria-label={t("位置")} className="flex min-w-0 items-center text-caption text-ink-3">
+          <nav aria-label={t("所在位置")} className="flex min-w-0 items-center text-caption text-ink-3">
             <button type="button" className="min-w-0 truncate rounded-xs text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "app", ref: appRef })} title={d.name}>
               {d.name}
             </button>
@@ -302,6 +308,12 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
             {t("应用设置")}
             <Badge>{t("应用")}</Badge>
           </h1>
+          {/* 原来应用页外框条上的版本、来源与可见范围 */}
+          <p className="m-0 mt-0.5 truncate text-caption text-ink-3">
+            {d.source === "store"
+              ? t("v{version} · 来自应用商店 · {author}", { version: d.version, author: d.ownerName || t("未知作者") })
+              : t("v{version} · {scope}", { version: d.version, scope: d.visibility === "workspace" ? t("已分享到工作空间") : d.visibility === "folder" ? t("跟随目录") : d.mine ? t("仅自己可见") : t("作者：{name}", { name: d.ownerName || t("未知作者") }) })}
+          </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {d.available && (
@@ -539,6 +551,24 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
             </Section>
           )}
 
+          {more.length > 0 && (
+            <Section id="more" title={t("更多")}>
+              <div className="flex flex-wrap gap-2">
+                {more.map((m) => (
+                  <Button
+                    key={m.action}
+                    size="sm"
+                    variant={m.action === "uninstall" ? "ghost" : "secondary"}
+                    onClick={() => (m.action === "template" ? setTemplating(true) : m.action === "list" ? setListing(true) : setUninstalling(true))}
+                  >
+                    {m.label}
+                  </Button>
+                ))}
+              </div>
+              {more.some((m) => m.action === "uninstall") && <p className="m-0 mt-2 text-caption text-ink-3">{t("卸载只影响你自己：从侧边栏移除，清除你给它的授权；你在应用里的数据会保留。")}</p>}
+            </Section>
+          )}
+
           {manage && (
             <Section id="danger" title={t("停用与删除")}>
               <div className="flex flex-col gap-3">
@@ -678,6 +708,36 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
           go({ name: "apps", tab: "mine" });
         }}
       />
+      <ConfirmDialog
+        open={listing}
+        onClose={() => setListing(false)}
+        tone="primary"
+        title={t("上架到应用商店？")}
+        description={t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: d.name })}
+        confirmLabel={t("上架")}
+        errorPrefix={t("上架失败：")}
+        successMessage={t("已上架到应用商店，所有工作空间的成员都能在「探索应用」里安装")}
+        onConfirm={async () => {
+          await post("/store/listings", { ref: appRef }, { timeoutMs: LONG_TIMEOUT_MS });
+          await load();
+        }}
+      />
+      <ConfirmDialog
+        open={uninstalling}
+        onClose={() => setUninstalling(false)}
+        title={t("卸载「{name}」？", { name: d.name })}
+        description={t("会从侧边栏移除，并清除你给它的授权、Agent 绑定和工具设置；你在应用里的数据会保留，重新安装时需要再次授权。")}
+        confirmLabel={t("卸载")}
+        errorPrefix={t("卸载失败：")}
+        successMessage={t("已卸载")}
+        onConfirm={async () => {
+          await del(`/apps/${encodeURIComponent(appRef)}/install`);
+          guard.release();
+          await refresh().catch(() => {});
+          go({ name: "apps", tab: "installed" });
+        }}
+      />
+      {templating && <SaveTemplateDialog detail={d} onClose={() => setTemplating(false)} />}
       {guard.dialog}
       {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}
       {addressing && <AppAddressDialog detail={d} onClose={() => setAddressing(false)} onChanged={() => reloadAll()} />}

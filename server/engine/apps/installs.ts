@@ -13,7 +13,7 @@ import { dropAppTables } from "./app-data";
 import { KNOWN_SCOPES, type AppManifest } from "./manifest";
 import { ensureDeclaredTables } from "../tables/store";
 import type { AppAssetData } from "../cloudflare-publish";
-import type { Resource } from "../../../shared/types";
+import type { PinnedApp, Resource } from "../../../shared/types";
 import { msg } from "../../../shared/i18n/index.ts";
 import { isKumi } from "../kumi.ts";
 
@@ -476,9 +476,9 @@ export async function summaryOf(ctx: Context, app: LoadedApp): Promise<AppSummar
 }
 
 /** 侧边栏：固定的应用（按 position）。只加载固定的那几个，不跑整个目录（bootstrap 每次都要算）。 */
-export async function pinnedApps(ctx: Context): Promise<import("../../../shared/types").PinnedApp[]> {
+export async function pinnedApps(ctx: Context): Promise<PinnedApp[]> {
   const rows = await repo(AppInstalls).find({ where: { workspaceId: ctx.workspaceId, userId: ctx.userId, pinned: true }, order: { position: "ASC" } });
-  const out: import("../../../shared/types").PinnedApp[] = [];
+  const out: PinnedApp[] = [];
   for (const row of rows) {
     let app: LoadedApp;
     try {
@@ -486,12 +486,18 @@ export async function pinnedApps(ctx: Context): Promise<import("../../../shared/
     } catch {
       continue;
     }
+    // 侧边栏条目的 ⋯ 菜单要的信息（接着改 / 分享与可见范围 / 版本历史按权限显隐），不再为菜单另取详情
     out.push({
-      ref: app.ref as import("../../../shared/types").AppRef,
+      ref: app.ref as PinnedApp["ref"],
       name: app.name,
       ...(app.iconData ? { iconUrl: app.iconData } : {}),
       position: row.position,
       available: app.available,
+      source: app.source === "store" ? "store" : "workspace",
+      version: app.version,
+      visibility: app.visibility,
+      canEdit: app.permission === "edit" || app.permission === "manage",
+      mine: app.source === "workspace" && app.ownerId === ctx.userId,
       ...(app.available ? {} : { unavailable: unavailableKind(app) }),
     });
   }

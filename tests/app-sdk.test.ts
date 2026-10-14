@@ -263,3 +263,73 @@ test("同一页面里有两个 SDK 实例（默认的 kumi 与自己建的）：
   assert.equal(saved, true);
 });
 
+
+/** 最小的假 DOM：够 pageHeader 用（createElement / append / setAttribute / querySelectorAll） */
+function fakeDoc() {
+  const all: any[] = [];
+  const el = (tag: string): any => {
+    const node: any = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      hidden: false,
+      attrs: {} as Record<string, string>,
+      children: [] as any[],
+      append: (...c: any[]) => node.children.push(...c),
+      setAttribute: (k: string, v: string) => (node.attrs[k] = v),
+    };
+    all.push(node);
+    return node;
+  };
+  return { createElement: el, querySelectorAll: (sel: string) => (sel === "[data-kumi-app-badge]" ? all.filter((n) => "data-kumi-app-badge" in n.attrs) : []), all };
+}
+
+test("标准页头：结构与 Kumi 内置页头同款（标题 + 「应用」标记 + 说明行 + 右侧按钮），标记三语；没有说明时说明行隐藏", async () => {
+  const { pageHeader, appBadgeLabel, APP_BADGE } = await import("../server/engine/builtin-skills/app-creator/templates/vite-ts/src/kumi-sdk.js");
+  assert.deepEqual(APP_BADGE, { zh: "应用", en: "App", ja: "アプリ" });
+  assert.equal(appBadgeLabel("zh-CN"), "应用");
+  assert.equal(appBadgeLabel("en-US"), "App");
+  assert.equal(appBadgeLabel("ja"), "アプリ");
+  assert.equal(appBadgeLabel(undefined), "应用");
+  const doc = fakeDoc();
+  const btn = doc.createElement("button");
+  const h = pageHeader({ title: "Ontology Atlas", description: "公共本体 v11 · 10 个对象类型", actions: [btn], locale: "ja", doc: doc as any });
+  assert.equal(h.el.tagName, "HEADER");
+  assert.equal(h.el.className, "kumi-page-header");
+  const [text, bar] = (h.el as any).children;
+  assert.equal(bar.className, "kumi-page-header-actions");
+  assert.deepEqual(bar.children, [btn]);
+  const [h1, desc] = text.children;
+  assert.equal(h1.tagName, "H1");
+  const [name, badge] = h1.children;
+  assert.equal(name.textContent, "Ontology Atlas");
+  assert.equal(badge.className, "kumi-app-badge");
+  assert.equal(badge.textContent, "アプリ");
+  assert.equal(desc.textContent, "公共本体 v11 · 10 个对象类型");
+  assert.equal(desc.hidden, false);
+  h.setDescription("");
+  assert.equal(desc.hidden, true);
+  h.setTitle("图谱浏览器");
+  assert.equal(name.textContent, "图谱浏览器");
+});
+
+test("「应用」标记跟着 Kumi 的语言：握手时按 hostContext.locale 换掉页面里所有 data-kumi-app-badge；语言变了再换", async () => {
+  const doc = fakeDoc();
+  const badge = doc.createElement("span");
+  badge.setAttribute("data-kumi-app-badge", "");
+  badge.textContent = "应用";
+  const g = globalThis as any;
+  const saved = g.document;
+  g.document = doc;
+  try {
+    const { kumi, host } = connect({}, { context: () => ({ theme: "light", locale: "en" }) });
+    await kumi.ready();
+    assert.equal(badge.textContent, "App");
+    // 宿主推送语言变化（host-context-changed）
+    host.setContext({ locale: "ja" });
+    await tick();
+    assert.equal(badge.textContent, "アプリ");
+  } finally {
+    g.document = saved;
+  }
+});

@@ -8,7 +8,7 @@ import { AppIcon } from "../src/features/apps/AppIcon.tsx";
 import { AppSidebarSection } from "../src/features/apps/AppSidebarSection.tsx";
 import { AppCard } from "../src/features/apps/AppCard.tsx";
 import { AppConsentView } from "../src/features/apps/AppConsentView.tsx";
-import { AppBarView } from "../src/features/apps/AppBarView.tsx";
+import { AppApprovalsBar } from "../src/features/apps/AppBarView.tsx";
 import { StoreListingRow } from "../src/features/apps/StoreListingRow.tsx";
 
 const detail = (o: any = {}) => ({
@@ -113,25 +113,15 @@ test("授权页：列出每项权限说明、为每个插槽选 Agent；插槽�
   assert.match(update, /确认并打开/);
 });
 
-test("应用栏：名称与版本、固定开关、作者能改分享、等待确认的审批带允许执行 / 拒绝", () => {
-  const html = renderToStaticMarkup(
-    h(AppBarView, {
-      detail: detail({ installed: true, pinned: true, mine: true, install: { ...detail().install, installed: true, pinned: true } }),
-      approvals: [{ actionId: "act1", name: "发送邮件" }],
-      onDecide: () => {},
-      onTogglePin: () => {},
-      onShare: () => {},
-      onUninstall: () => {},
-    } as any),
-  );
-  assert.match(html, /周报助手/);
-  assert.match(html, /v3/);
-  assert.match(html, /role="switch"/);
-  assert.match(html, /已分享到工作空间/);
+test("应用页没有 Kumi 的外框条：只有等你确认的操作时，应用上方出现一条（允许执行 / 拒绝），没有就什么都不渲染", () => {
+  const html = renderToStaticMarkup(h(AppApprovalsBar, { approvals: [{ actionId: "act1", name: "发送邮件" }], onDecide: () => {} } as any));
+  assert.match(html, /role="alert"/);
   assert.match(html, /等待你确认/);
   assert.match(html, /发送邮件/);
   assert.match(html, /允许执行/);
   assert.match(html, /拒绝/);
+  assert.equal(renderToStaticMarkup(h(AppApprovalsBar, { approvals: [], onDecide: () => {} } as any)), "");
+  for (const gone of ["固定到侧边栏", "仅自己可见", "应用操作", 'role="switch"']) assert.ok(!html.includes(gone), gone);
 });
 
 test("商店应用卡片标出「商店」；探索页推荐分两块（商店 / 本空间分享）", async () => {
@@ -145,18 +135,6 @@ test("商店应用卡片标出「商店」；探索页推荐分两块（商店 /
   ]);
 });
 
-test("应用栏：平台管理员能把空间应用上架到商店；商店应用不显示分享", () => {
-  const forAdmin = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ installed: true, mine: true, install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {}, onListInStore() {} } as any),
-  );
-  assert.match(forAdmin, /应用操作/);
-  const storeApp = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ source: "store", visibility: "store", ref: "store:l1", install: { ...detail().install, installed: true } }), approvals: [], isPlatformAdmin: true, onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {} } as any),
-  );
-  assert.match(storeApp, /来自应用商店/);
-  assert.doesNotMatch(storeApp, /已分享到工作空间|仅自己可见/);
-});
-
 test("商店管理的一行：名称、版本、来源作者、状态；上架中给「更新上架版本」「下架」，已下架给「重新上架」", () => {
   const listing = { id: "l1", name: "周报助手", sourceVersion: 3, ownerName: "小王", status: "listed", url: "https://x/", listedAt: 1, updatedAt: 1, manifest: { permissions: ["data.user"] } };
   const on = renderToStaticMarkup(h(StoreListingRow, { listing, busy: false, onUpdate() {}, onDelist() {}, onRelist() {} } as any));
@@ -166,22 +144,16 @@ test("商店管理的一行：名称、版本、来源作者、状态；上架�
   assert.match(off, /重新上架/);
 });
 
-test("应用栏 ⋯ 菜单：「应用设置与权限」「版本历史」「分享与可见范围」（作者）跳到应用设置页的对应一块；不可用的已安装应用卡片能卸载", async () => {
-  const bar = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onUninstall() {}, onOpenSettings() {} } as any),
-  );
-  assert.match(bar, /应用操作/);
-  const { appMenuActions } = await import("../src/features/apps/AppBarView.tsx");
-  const labels = (d: any, canList = false) => appMenuActions(d, canList).map((x: any) => x.label);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["应用设置与权限", "分享与可见范围", "版本历史", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false })), ["应用设置与权限", "版本历史", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false }), true), ["应用设置与权限", "版本历史", "上架到应用商店", "卸载"]);
-  // 存为团队模板：能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）；商店应用没有版本历史与分享
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["应用设置与权限", "版本历史", "存为团队模板…", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["应用设置与权限", "版本历史", "卸载"], "没有源码不能存模板");
-  assert.deepEqual(labels(detail({ mine: false, source: "store", ref: "store:x" })), ["应用设置与权限", "卸载"]);
-  const { appMenuActions: actions } = await import("../src/features/apps/AppBarView.tsx");
-  assert.deepEqual(actions(detail({ mine: true }), false).map((x: any) => x.action), ["settings", "sharing", "versions", "uninstall"]);
+test("应用设置的「更多」：存为团队模板（能编辑且有源码）、上架到应用商店（平台管理员）、卸载（装了的人，只读安装者也有）；不可用的已安装应用卡片能卸载", async () => {
+  const { moreActions } = await import("../src/features/apps/settings/model.ts");
+  const acts = (d: any, o: any = {}) => moreActions(d, { isPlatformAdmin: false, canEditWorkspace: true, ...o }).map((x: any) => x.action);
+  const installed = { ...detail().install, installed: true };
+  assert.deepEqual(acts(detail({ mine: true, canEdit: true, hasSource: true, install: installed })), ["template", "uninstall"]);
+  assert.deepEqual(acts(detail({ mine: true, canEdit: true, hasSource: false, install: installed })), ["uninstall"], "没有源码不能存模板");
+  assert.deepEqual(acts(detail({ mine: true, canEdit: true, hasSource: true, install: installed }), { canEditWorkspace: false }), ["uninstall"], "工作空间查看者不能存模板");
+  assert.deepEqual(acts(detail({ mine: false, install: installed }), { isPlatformAdmin: true }), ["list", "uninstall"]);
+  assert.deepEqual(acts(detail({ mine: false, source: "store", ref: "store:x", install: installed }), { isPlatformAdmin: true }), ["uninstall"], "商店应用不能再上架");
+  assert.deepEqual(acts(detail({ mine: false })), [], "没装过的人没有卸载");
   const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));
   assert.match(gone, /应用已不再分享/);
   assert.match(gone, />卸载</);

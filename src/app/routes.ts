@@ -25,14 +25,14 @@ export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metr
 export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
-/** 应用设置页的锚点（侧栏应用 ⋯ 菜单「分享与可见范围 / 版本历史 / 应用设置与权限」跳过来） */
-export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
-export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
 /** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
 export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
+/** 应用设置页里的锚点 */
+export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
+export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 
 export type Route =
   | { name: "home"; agentId?: string }

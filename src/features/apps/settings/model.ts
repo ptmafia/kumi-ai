@@ -95,3 +95,20 @@ export function versionTitle(v: Pick<AppVersion, "changes" | "note" | "published
 
 /** 「有 N 处修改还没保存」 */
 export const unsavedLabel = (n: number) => (n === 1 ? t("有 1 处修改还没保存") : t("有 {n} 处修改还没保存", { n }));
+
+export type MoreAction = "template" | "list" | "uninstall";
+/**
+ * 「更多」一块的操作（原来应用栏 ⋯ 菜单 / 「设置与权限」对话框里的管理操作）：存为团队模板（能编辑、有源码、工作空间不是查看者）、
+ * 上架到应用商店（平台管理员、本空间的应用）、卸载（装了的人——只读安装者也要能卸载）。没有的不显示。
+ */
+export function moreActions(
+  d: { source: string; canEdit: boolean; hasSource: boolean; available: boolean; install: { installed: boolean } },
+  o: { isPlatformAdmin: boolean; canEditWorkspace: boolean },
+): { action: MoreAction; label: string }[] {
+  const ws = d.source === "workspace";
+  return [
+    ...(ws && d.canEdit && d.hasSource && o.canEditWorkspace ? [{ action: "template" as const, label: t("存为团队模板…") }] : []),
+    ...(ws && o.isPlatformAdmin && d.available ? [{ action: "list" as const, label: t("上架到应用商店") }] : []),
+    ...(d.install.installed ? [{ action: "uninstall" as const, label: t("卸载") }] : []),
+  ];
+}

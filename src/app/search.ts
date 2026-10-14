@@ -1,4 +1,5 @@
-import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
+import type { AgentConfig, AppRef, Bootstrap, PinnedApp, Resource, Session } from "../../shared/types";
+import { canIterate, type AppMenuInfo } from "@/features/apps/appMenu";
 import type { AgentAvatar as AvatarValue } from "../../shared/agent-avatar.ts";
 import { t } from "@/lib/i18n";
 import { SETTINGS_ENTRY, SETTINGS_LABEL, visibleSettingsTabs } from "@/features/settings/nav";
@@ -101,15 +102,51 @@ export const sessionSearchPath = (q: string) =>
 /** 结果列表里的一行：方向键在这些行之间移动（跳过组标题），回车打开 route */
 export type SearchItem = {
   id: string;
-  group: "pages" | "sessions" | "agents";
-  kind: PageHit["kind"] | "session" | "agent" | "more";
+  group: "apps" | "pages" | "sessions" | "agents";
+  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate";
   label: string;
   route: Route;
   archived?: boolean;
   /** Agent 的头像（底色与头像） */
   color?: string;
   avatar?: AvatarValue;
+  /** 接着改：哪个应用、它的图标；hint 是右侧的快捷键提示（当前打开的应用上按 E） */
+  appRef?: AppRef;
+  appName?: string;
+  iconUrl?: string;
+  hint?: string;
 };
+
+/** ⌘K 里「接着改」最多列几个应用 */
+export const ITERATE_LIMIT = 5;
+
+/**
+ * ⌘K 的「接着改「应用名」」（docs/ui-patterns.md「应用页与侧边栏应用菜单」）：能接着改的应用（本空间的、有编辑权、角色不是查看者）——
+ * 固定的应用加上当前打开的应用，当前打开的排第一（右侧提示快捷键 E）。空查询只给当前打开的那一个；
+ * 有查询时按应用名匹配，「接着改 / 编辑 / 修改」这类词匹配所有能改的应用。选中后与侧边栏菜单、应用页 E 同一个「接着改」对话框。
+ */
+export function iterateItems(query: string, pinned: PinnedApp[], current: AppMenuInfo | null, canEditWorkspace: boolean): SearchItem[] {
+  const q = query.trim();
+  const editable = (a: Pick<AppMenuInfo, "source" | "canEdit">) => canIterate(a, canEditWorkspace);
+  const list: AppMenuInfo[] = [];
+  if (current && editable(current)) list.push(current);
+  for (const p of [...pinned].sort((a, b) => a.position - b.position)) if (editable(p) && !list.some((x) => x.ref === p.ref)) list.push({ ...p, installed: true, pinned: true });
+  const verbs = t("search::接着改 编辑 修改 改进 迭代");
+  const matched = q ? matchItems(list, q, (a) => ({ name: a.name, keywords: [verbs] })) : list.slice(0, current && editable(current) ? 1 : 0);
+  // 当前打开的应用始终排第一
+  const ordered = current ? [...matched.filter((a) => a.ref === current.ref), ...matched.filter((a) => a.ref !== current.ref)] : matched;
+  return ordered.slice(0, ITERATE_LIMIT).map((a) => ({
+    id: `iterate:${a.ref}`,
+    group: "apps",
+    kind: "iterate",
+    label: t("接着改「{name}」", { name: a.name }),
+    route: { name: "app", ref: a.ref },
+    appRef: a.ref,
+    appName: a.name,
+    ...(a.iconUrl ? { iconUrl: a.iconUrl } : {}),
+    ...(current?.ref === a.ref ? { hint: "E" } : {}),
+  }));
+}
 
 /**
  * 扁平的结果列表：页面与设置（含系统集成）→ 会话 → Agent；被截断的类末尾加「查看全部」，带上搜索词跳到对应列表页。

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AppWindow, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
-import { api, del, patch, post } from "@/api";
+import { api, del, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { AppDetail, AppInstallState, AppRef } from "../../../shared/types";
 import { go } from "@/app/useRoute";
@@ -9,22 +9,23 @@ import { AppFrame } from "@/components/AppFrame";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AppBarView } from "./AppBarView";
+import { AppApprovalsBar } from "./AppBarView";
+import { canIterate, useAppPageChrome } from "./appMenu";
 import { AppConsentView } from "./AppConsentView";
 import { MissingPermissionBar } from "./AppPermissionsView";
 import { useConfirm } from "@/components/useConfirm";
-import { SaveTemplateDialog } from "./AppIterationDialogs";
-import { AppAddressDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { useAppHost } from "./useAppHost";
 import { fixAppPermission } from "./api";
-import { localeTag, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/app/pageTitle";
 
 /**
- * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
- * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
+ * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用占满内容区（没有 Kumi 的外框条，应用用 SDK 的标准页头；
+ * 操作在侧边栏应用条目的 ⋯ 菜单里，接着改另有快捷键 E 与 ⌘K，见 docs/ui-patterns.md「应用页与侧边栏应用菜单」）+ AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
+ * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用上方的一条里由用户批准或拒绝。
+ * 名称、图标、谁能用、权限、版本、存为模板、上架、停用、卸载都在应用设置页（#/apps/<ref>/settings，src/features/apps/settings/）。
  */
 export function AppPage({
   appRef,
@@ -43,11 +44,9 @@ export function AppPage({
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [templating, setTemplating] = useState(false);
   const [iterating, setIterating] = useState(false);
   const [enabling, setEnabling] = useState(false);
   const [pin, setPin] = useState(true);
-  const [addressing, setAddressing] = useState(false);
   // 应用调用撞上的缺权限（走查周报助手）：提示条给一键的下一步；补好后重新加载应用
   const [fixing, setFixing] = useState(false);
   const [iterateNote, setIterateNote] = useState<string | undefined>(undefined);
@@ -88,14 +87,6 @@ export function AppPage({
       toast.error(t("操作失败：{error}", { error: (e as Error).message }));
     }
   };
-  const togglePin = async (pinned: boolean) => {
-    try {
-      await patch(`/apps/${encodeURIComponent(appRef)}/install`, { pinned });
-      await Promise.all([load(), refresh().catch(() => {})]);
-    } catch (e) {
-      toast.error((e as Error).message);
-    }
-  };
   const fixPermission = async (d: DeniedScope) => {
     if (!detail) return;
     if (permissionFixFor(detail, d, canEditWorkspace) === "iterate") {
@@ -115,14 +106,6 @@ export function AppPage({
       setFixing(false);
     }
   };
-  const listInStore = async () => {
-    try {
-      await post("/store/listings", { ref: appRef });
-      toast.success(t("已上架到应用商店，所有工作空间的成员都能在「探索应用」里安装"));
-    } catch (e) {
-      toast.error(t("上架失败：{error}", { error: (e as Error).message }));
-    }
-  };
   // 卸载统一先确认（设计走查 D-07：以前「不可用」页上的卸载直接执行）；失败时确认框不关、提示原因
   const uninstall = async () => {
     await del(`/apps/${encodeURIComponent(appRef)}/install`);
@@ -140,6 +123,9 @@ export function AppPage({
       onConfirm: uninstall,
     });
 
+  // 应用页登记自己：侧边栏的临时条目与 ⋯ 菜单、⌘K 读它；能接着改时接上快捷键 E（与菜单、⌘K 同一个「接着改」对话框）
+  const ready = !!detail && detail.available && !needsConsent(detail);
+  useAppPageChrome(detail, ready && detail && canIterate(detail, canEditWorkspace) ? () => setIterating(true) : undefined);
   if (error)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -216,31 +202,9 @@ export function AppPage({
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppBarView
-        detail={detail}
-        approvals={runner.approvals}
-        onDecide={(id, ok) => void decide(id, ok)}
-        onTogglePin={(v) => void togglePin(v)}
-        onUninstall={() => askUninstall(detail.name)}
-        isPlatformAdmin={isPlatformAdmin}
-        onListInStore={() =>
-          ask({
-            title: t("上架到应用商店？"),
-            description: t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: detail.name }),
-            confirmLabel: t("上架"),
-            tone: "primary",
-            onConfirm: listInStore,
-          })
-        }
-        onOpenSettings={(section) => go({ name: "appSettings", ref: appRef, section })}
-        onSaveTemplate={() => setTemplating(true)}
-        onAddress={() => setAddressing(true)}
-        onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
-      />
+      <AppApprovalsBar approvals={runner.approvals} onDecide={(id, ok) => void decide(id, ok)} />
       {confirmEl}
       {runner.prompts}
-      {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
-      {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
       {iterating && (
         <CreateAppDialog
           initial={{ mode: "iterate", appId: appRef.slice(4), ...(iterateNote ? { description: iterateNote } : {}) }}

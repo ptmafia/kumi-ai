@@ -69,6 +69,7 @@ import {
   guardOf,
   loopGuardTurnEnd,
   markNudged,
+  noteAnswerMessage,
 } from "../loop-guard.ts";
 import { turnLimitReached } from "../generation.ts";
 import { withToolHistoryGuard } from "../generation.ts";
@@ -437,6 +438,9 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         continue;
       }
       const msg = ev.data.data as { content?: { type?: string }[]; toolName?: string } | undefined;
+      // 这次回答已经写出的文字（收尾时核对「N 个…在 X 以上」看整段，门槛 H01-2）
+      const live = runOf(runId);
+      if (live) noteAnswerMessage(live, String(ev.data.role ?? ""), msg as never);
       if (ev.data.role === "assistant") {
         answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall") }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）

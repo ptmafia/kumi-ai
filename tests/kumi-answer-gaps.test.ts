@@ -77,3 +77,11 @@ test("运行保护（fetch）不误补：取过数、问过、问的是口径本
   assert.equal(lg.askNudgeFor(rec("run-fetch-7", "双 11 Meta 的归因口径 ROAS", []), answer(OFFER)), null, "没看本体");
   assert.equal(lg.askNudgeFor(rec("run-fetch-8", "帮我写一条双 11 推送", ["describe_ontology"]), answer("需要的话我现在就算一下 ROAS 再写。")), null, "这句话没提到指标");
 });
+
+test("个人记忆里写数的要求（「汇报金额一律用万元，保留一位小数」）：问数的时候点明照它写；不是写数要求的记忆、不问数的不点明（门槛重跑 ds H03-3 写成 29.16 万元）", () => {
+  const mem = ["汇报金额一律用万元，保留一位小数", "先给结论再给数据", "我们说新客指 90 天内首单", "Always report amounts in thousands, one decimal"];
+  assert.deepEqual(hints.memoryFormatRules(mem, "双 11 一共花了多少钱"), ["汇报金额一律用万元，保留一位小数", "Always report amounts in thousands, one decimal"]);
+  assert.deepEqual(hints.memoryFormatRules(mem, "帮我写一条双 11 推送"), [], "不问数");
+  assert.deepEqual(hints.memoryFormatRules(["先给结论再给数据"], "双 11 花了多少"), []);
+  assert.match(hints.memoryFormatHint(["汇报金额一律用万元，保留一位小数"]), /汇报金额一律用万元，保留一位小数[\s\S]*照/);
+});

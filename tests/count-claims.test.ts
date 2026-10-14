@@ -91,3 +91,18 @@ test("提醒整段是一个括号（走查的假模型按「（提醒：…）�
     assert.ok(rs.isNudgeText(t), lang);
   }
 });
+
+test("计数说法写在出卡片之前的那段文字里（结论 → show_card → 收尾）也核对；取数之前的文字不算这次回答（门槛重跑 ds H01-2）", () => {
+  g.noteComputed("run-count-seg", result618);
+  const said = (text: string, call: string) => ({ content: [{ type: "text", text }, { type: "toolCall", id: "c1", name: call, arguments: {} }] });
+  const r = rec("run-count-seg");
+  lg.noteAnswerMessage(r, "assistant", said("我先取 10 个活动 7 个在 2 以上的数。", "compute_metric") as never);
+  lg.noteAnswerMessage(r, "toolResult", { toolName: "compute_metric", content: [] } as never);
+  assert.equal(lg.askNudgeFor(r, answer("618 整体是赚的，ROAS 2.34。")), null, "取数之前说的不算");
+  const r2 = rec("run-count-seg");
+  lg.noteAnswerMessage(r2, "assistant", said("明细看下面这张表：ROAS 低于 1.5 的有 4 个活动。", "show_card") as never);
+  lg.noteAnswerMessage(r2, "toolResult", { toolName: "show_card", content: [] } as never);
+  const n = lg.askNudgeFor(r2, answer("需要我再往下看吗？"));
+  assert.equal(n?.kind, "count", "出卡片之前那段文字里的计数也核对");
+  assert.match(n!.content, /< 1\.5 的 3 个/);
+});

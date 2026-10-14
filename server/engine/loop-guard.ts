@@ -127,6 +127,8 @@ export type LoopGuardState = {
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
   toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch";
+  /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
+  answerTexts?: string[];
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -669,7 +671,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
   // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
-  const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun(text, rec.runId) : null;
+  // 计数说法看这次回答的整段文字（结论常写在出卡片之前，收尾那条只剩「需要再看吗」）
+  const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun([...(st.answerTexts ?? []), text].join("\n"), rec.runId) : null;
   if (counted) kind = "count";
   else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
   if (!kind) return null;
@@ -697,6 +700,18 @@ function offeredInsteadOfFetching(rec: RunRecord, text: string): boolean {
   const called = [...guardOf(rec).keyOf.values()].map((k) => k.split("\0")[0]);
   if (!called.includes("describe_ontology") || called.some((n) => !LOOK_ONLY.has(n))) return false;
   return OFFER_TO_FETCH.test(text) && !NO_DATA.test(text);
+}
+
+/**
+ * 这次回答已经写出的文字（会话里保存的每条消息按顺序过一遍，durable 的事件投递调用）：助手消息的文字算进去；出卡片（show_card）的
+ * 结果不打断；别的工具结果（取数）、用户消息（含提醒）清空重来——之前写的是取数前的话。与会话详情 supersededEntries 认「整段回答」同一口径。
+ */
+export function noteAnswerMessage(rec: RunRecord, role: string | undefined, m: { content?: unknown; toolName?: string } | undefined): void {
+  const st = guardOf(rec);
+  if (role === "assistant") {
+    const text = assistantText(m);
+    if (text.trim()) st.answerTexts = [...(st.answerTexts ?? []), text];
+  } else if (!(role === "toolResult" && m?.toolName === "show_card")) st.answerTexts = [];
 }
 
 /** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */

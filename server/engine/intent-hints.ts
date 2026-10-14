@@ -46,6 +46,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 这句话里出现了个人记忆定义过的叫法：按记忆的定义答（门槛 H03-1）
     const defs = memoryDefinitions(inputs.memories, userText);
     if (defs.length) parts.push(memoryDefinitionHint(defs));
+    // 个人记忆里写数的要求（单位、小数位）：问数时点明照它写（门槛 H03-3）
+    const formats = memoryFormatRules(inputs.memories, userText);
+    if (formats.length) parts.push(memoryFormatHint(formats));
     const relevant = tc.ontologyCatalog?.relevant ?? [];
     const sceneAsk = needsSceneAsk(tc, inputs.questions);
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
@@ -144,6 +147,22 @@ export function memoryDefinitionHint(defs: { term: string; memory: string }[]): 
         `用户的个人记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。`,
     )
     .join("\n");
+}
+
+// i18n-ignore：按个人记忆的原文认「写数的要求」（单位、小数位、千分位）与「问的是数」
+const FORMAT_RULE = /(万元|亿元|千元|保留.{0,3}小数|小数点后|千分位|百分比|单位)|\b(decimal|thousands|millions|in (k|m)\b|percent)|(小数点|万円|千円|単位)/i;
+const ASKS_NUMBER = /多少|几个|几成|是多少|花了|金额|花费|销售额|收入|成本|预算|ROAS|ROI|转化|占比|how (much|many)|what('s| is| was) the|spend|revenue|cost|いくら|何(人|件|個)|金額|費用|売上/i;
+
+/** 个人记忆里写数的要求（这句话问的是数时）：门槛重跑 ds H03-3「汇报金额一律用万元，保留一位小数」写成了 29.16 万元 */
+export function memoryFormatRules(memories: string[], text: string): string[] {
+  if (!ASKS_NUMBER.test(String(text ?? ""))) return [];
+  return memories.filter((m) => FORMAT_RULE.test(m));
+}
+
+/** 给模型的提示：照个人记忆里写数的要求写 */
+export function memoryFormatHint(rules: string[]): string {
+  // i18n-ignore：给模型看的提示
+  return `用户的个人记忆里有写数的要求：${rules.map((r) => `「${r}」`).join("、")}。这一条回答里的数（正文和卡片）照这个要求写：单位、小数位照做（例如要求万元、一位小数时，123,456 元写成 12.3 万元），不要沿用工具结果的原始写法。`;
 }
 
 /** 这句话里说出了完整名字的数据表 / 文件（assetHints 判「完全对上」的，用户看得到的）；对话、本体、只是字面像的不算 */

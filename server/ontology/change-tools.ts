@@ -46,6 +46,8 @@ import type { OntologyDef } from "../../shared/ontology/types.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
+import { prepareJsonArgs } from "../../shared/tool-args.ts";
+import { tidyChangeArg } from "../../shared/ontology/structure-check.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
@@ -101,9 +103,17 @@ const changeParam = Type.Object(
       }),
     ),
   },
-  { additionalProperties: false },
+  // 稳定性 S2：value 里的字段平铺到外层时不在参数校验这一层退回（以前报「changes.2.basis: schema is false」，模型改完再撞结构校验）；
+  // 服务端挪进 value（tidyChangeArg），和其他问题一次列全
+  { additionalProperties: true },
 );
-const changeSetParams = Type.Object({
+/** save_ontology / propose_ontology_changes 的参数整理：参数写成 JSON 字符串的解析回来；每条变更的种类 / 操作别名换成标准写法、平铺字段挪进 value */
+export function prepareChangeSetArgs(raw: unknown): unknown {
+  const v = prepareJsonArgs(changeSetParams, raw);
+  if (!v || typeof v !== "object" || Array.isArray(v) || !Array.isArray((v as { changes?: unknown }).changes)) return v;
+  return { ...(v as object), changes: ((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value) };
+}
+export const changeSetParams = Type.Object({
   target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改公共本体的条目会自动拆成公共本体变更" })),
   changes: Type.Array(changeParam, { minItems: 1, maxItems: 300 }),
   summary: Type.Optional(Type.String({ maxLength: 300, description: "这批改了什么，一句业务话（卡片副标题）" })),
@@ -510,6 +520,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         SEGMENT_HINT +
         OWNER_HINT,
       parameters: changeSetParams,
+      prepareArguments: prepareChangeSetArgs,
       executionMode: "sequential",
       async execute(id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await still(t, context);
@@ -625,6 +636,7 @@ export async function compileOntologyProposeTools(tc: ToolContext, kit: Ontology
         "口径、身份、划分、动作类的条目必须评审通过、由能发布的人发布后才生效，告诉用户这一点。target 是绑定的本体 id（不传 = 绑定的第一个）。" +
         "每个类型、属性、关系、指标、验证规则都要有一句业务说明（value.description）。",
       parameters: changeSetParams,
+      prepareArguments: prepareChangeSetArgs,
       executionMode: "sequential",
       async execute(_id: string, p: ChangeSetParams, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);

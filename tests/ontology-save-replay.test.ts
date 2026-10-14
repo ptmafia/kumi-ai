@@ -1,0 +1,142 @@
+// 稳定性 S2（docs/product-review/stability-baseline-0932ccb2：deepseek save_ontology 79 次调用被退回 58 次）：
+// 按基线搭建会话的工具序列与退回原因重建的典型错误批次回放——能确定的一次补全通过；补不了的一次列全（格式、名字、业务说明、结构），
+// 每条带是第几条、什么问题、现在是什么、怎么改；改法只列和这一条相关的关系。另有「不该变」：影响数字的字段仍退回、引号里的字不动。
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { Value } from "typebox/value";
+import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
+import { baseDef } from "./helpers/ontology-changes.ts";
+import { completeChange, newStructureProblems, normalizeLogic, tidyChangeArg } from "../shared/ontology/structure-check.ts";
+import { lintExpr } from "../shared/ontology/expr.ts";
+import type { ChangeOp, OntologyDef } from "../shared/ontology/types.ts";
+
+await setupTestDb("ontology-save-replay");
+after(teardownTestDb);
+const { saveDraft, getOntology, ontologyData } = await import("../server/ontology/defs.ts");
+const { planChangeSet, saveChangeSet } = await import("../server/ontology/change-set.ts");
+const { changeSetParams, prepareChangeSetArgs } = await import("../server/ontology/change-tools.ts");
+const { ctx: owner } = await seedWorkspace({ workspaceId: "ws_replay", userId: "u_replay_owner", name: "R" });
+const core0 = await getOntology(owner, "core");
+await saveDraft(owner, "core", { definition: baseDef(), expectedDraftHash: core0.data.draftHash });
+
+/** 基线 O1 / D2 里 deepseek 第一次提交的典型写法（达人投放）：每一处都是当时被退回的原因 */
+const kolBatch = () => [
+  // 类型缺 kind / origin / storage；属性类型写成 string / int；选项写成字符串
+  { op: "add", kind: "type", name: "kol", value: { title: "达人", description: "合作的小红书达人", primaryKey: ["nickname"], titleProperty: "nickname", properties: [
+    { name: "nickname", title: "昵称", type: "string", description: "达人昵称" },
+    { name: "tier", title: "层级", type: "single_select", options: ["头部", "腰部", "尾部"], description: "按粉丝量分的层级" },
+    { name: "fans", title: "粉丝数", type: "int", description: "粉丝数" },
+  ] } },
+  { op: "add", kind: "type", name: "kol_post", value: { title: "达人笔记", description: "达人发的一篇合作笔记", primaryKey: ["post_id"], titleProperty: "post_id", timeProperty: "publish_date", properties: [
+    { name: "post_id", title: "笔记编号", type: "text", description: "笔记编号" },
+    { name: "nickname", title: "达人", type: "text", description: "发笔记的达人昵称" },
+    { name: "publish_date", title: "发布日期", type: "date", description: "发布日期" },
+    { name: "cost", title: "费用", type: "currency", currency: "CNY", description: "这篇笔记的合作费用" },
+    { name: "engagements", title: "互动", type: "number", description: "点赞收藏评论合计" },
+  ] } },
+  // 关系的字段平铺在变更外层（基线：changes.2.basis: schema is false）
+  { op: "add", kind: "link", name: "post_kol", from: "kol_post", to: "kol", title: "发笔记的达人", inverseTitle: "达人的笔记", cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["nickname"], to: ["nickname"] }, description: "按昵称对上达人" },
+  // 度量：where 写筛选、表达式用 and；summary 当说明
+  { op: "add", kind: "measure", name: "post_cost", value: { on: "kol_post", agg: "sum", property: "cost", title: "合作费用", where: "cost > 0 and engagements >= 0" } },
+  { op: "add", kind: "measure", name: "post_eng", value: { on: "kol_post", agg: "sum", property: "engagements", title: "互动合计", summary: "所有笔记的互动加起来" } },
+  // 指标：缺 type / format / grains / timezone / perspective，带了 unit、kind，分子写成「类型.度量」
+  { op: "add", kind: "metric", name: "cpe", value: { title: "单次互动成本", description: "合作费用 ÷ 互动数，越低越划算", numerator: "kol_post.post_cost", denominator: "post_eng", dimensions: ["kol"], unit: "元", kind: "ratio_metric" } },
+  // AI 指令缺 name
+  { op: "add", kind: "guidance", name: "kol_tip", value: { text: "问达人性价比时先看单次互动成本" } },
+  // 验证规则表达式用 and
+  { op: "add", kind: "constraint", name: "cost_nonneg", value: { title: "费用和互动不能是负数", on: "kol_post", check: "cost >= 0 and engagements >= 0", severity: "warn", message: "费用和互动不能是负数", description: "录入时提醒负数" } },
+];
+
+test("回放（基线 O1 / D2 的典型错误批次）：能确定的全部补上，一次通过；写进草稿的就是标准写法", async () => {
+  const plan = await planChangeSet(owner, { changes: kolBatch() });
+  assert.equal(plan.ok, true, (plan as { refusal?: string }).refusal);
+  const filled = (plan as { filled: string[] }).filled.join("\n");
+  for (const re of [/挪进了 value/, /类型「kol」的 kind/, /类型「kol_post」的 kind（有时间属性/, /选项写成了文字/, /「string」按「text」/, /「int」按「number」/, /「where」按 filter/, /cost > 0 && engagements >= 0/, /type（ratio）/, /「unit」「kind」已去掉/, /只写度量名「post_cost」/, /显示格式/])
+    assert.match(filled, re);
+  await saveChangeSet(owner, { changes: kolBatch() }, { by: owner.userId, via: "assistant" });
+  const d = ontologyData(await getOntology(owner, "core")).draft;
+  const kol = d.types.find((t) => t.name === "kol")!;
+  assert.deepEqual([kol.kind, kol.origin, kol.storage], ["entity", "native", "live"]);
+  assert.deepEqual(kol.properties.find((p) => p.name === "tier")!.options, [{ value: "头部", label: "头部" }, { value: "腰部", label: "腰部" }, { value: "尾部", label: "尾部" }]);
+  assert.equal(d.types.find((t) => t.name === "kol_post")!.kind, "event");
+  const link = d.links.find((l) => l.name === "post_kol")!;
+  assert.deepEqual([link.from, link.to, link.basis, link.cardinality], ["kol_post", "kol", "foreign_key", "many_to_one"]);
+  const m = d.metrics.find((x) => "name" in x && x.name === "cpe") as Record<string, unknown>;
+  assert.deepEqual([m.type, m.numerator, m.format, m.timezone], ["ratio", "post_cost", "currency", "UTC"]);
+  assert.ok(!("unit" in m) && !("kind" in m));
+  assert.equal(d.measures.find((x) => x.name === "post_cost")!.filter, "cost > 0 && engagements >= 0");
+  assert.equal(d.guidance.find((g) => g.name === "kol_tip")!.text, "问达人性价比时先看单次互动成本");
+  assert.equal(d.constraints.find((c) => c.name === "cost_nonneg")!.check, "cost >= 0 && engagements >= 0");
+});
+
+test("回放：补不了的问题一次列全——格式、缺业务说明、影响数字的字段、缺 on、表达式里的关系，每条写是第几条、现在是什么", async () => {
+  const plan = await planChangeSet(owner, {
+    changes: [
+      { op: "frobnicate", kind: "metric", name: "x" },
+      { op: "add", kind: "metric", name: "budget_per_k", value: { title: "千元预算", numerator: "budget_sum", denominator: "budget_sum", dimensions: [], scale: 1000 } },
+      { op: "add", kind: "measure", name: "orphan", value: { agg: "sum", property: "budget", title: "孤儿度量" } },
+      { op: "add", kind: "segment", name: "big_one", value: { title: "大活动", on: "initiative", where: "exists(link.budget_link)", description: "有关系的活动" } },
+    ],
+  });
+  assert.equal(plan.ok, false);
+  const r = (plan as { refusal: string }).refusal;
+  assert.match(r, /全部问题，一次改完/);
+  assert.match(r, /第 1 条（changes\[0\]\.op）：要求 "add" \/ "update" \/ "remove"，现在是 "frobnicate"/);
+  assert.match(r, /第 2 条（changes\[1\]）指标「budget_per_k」：不支持「scale」[\s\S]*?multiplier: 1000/);
+  assert.match(r, /第 3 条（changes\[2\]）度量「orphan」：缺 on/);
+  assert.equal(r.match(/度量「orphan」/g)?.length, 1, "同一处缺字段不重复报（形状和结构校验各报一次）");
+  assert.match(r, /第 4 条（changes\[3\]）分群「big_one」[\s\S]*?「initiative」（营销活动）还没有连着的关系/);
+  assert.match(r, /还没有业务说明[\s\S]*千元预算/, "缺说明和结构问题在同一次退回里");
+});
+
+test("改法只列这一条作用的类型连着的关系；点名的关系存在但连的是别的类型时说清连的是谁", () => {
+  const def = {
+    ...baseDef(),
+    types: [...baseDef().types, ...["a", "b", "c"].map((n) => ({ name: n, title: n.toUpperCase(), description: n, kind: "entity", origin: "native", storage: "live", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "text", description: "编号" }] }))],
+    links: [
+      { name: "a_b", from: "a", to: "b", title: "a 的 b", inverseTitle: "b 的 a", cardinality: "many_to_one", basis: "manual", description: "x" },
+      { name: "b_c", from: "b", to: "c", title: "b 的 c", inverseTitle: "c 的 b", cardinality: "many_to_one", basis: "manual", description: "x" },
+    ],
+  } as unknown as OntologyDef;
+  const after = { ...def, constraints: [{ name: "need_b", on: "c", check: "exists(link.a_b)", severity: "warn", message: "m", description: "d" }] } as unknown as OntologyDef;
+  const p = newStructureProblems(def, after, { layer: "core", slug: "core", checkExpr: lintExpr as never });
+  const fix = p.map((x) => x.fix).join("\n");
+  assert.match(fix, /「a_b」连的是 a → b，不连「c」/);
+  assert.match(fix, /「c」（C）连着的关系只有：b_c（b → c）/);
+  assert.doesNotMatch(fix, /a_b（a → b）/, "不列和这一条无关的关系");
+});
+
+test("参数校验这一层不再退回平铺字段与别名：整理后通过 save_ontology 的参数 schema", () => {
+  const raw = { changes: [{ op: "create", kind: "relation", name: "post_kol", from: "kol_post", to: "kol", basis: "manual" }, JSON.stringify({ op: "add", kind: "metric", name: "m", type: "simple", value: { measure: "x" } })] };
+  const prepared = prepareChangeSetArgs(raw) as { changes: Record<string, unknown>[] };
+  assert.ok(Value.Check(changeSetParams, prepared), JSON.stringify([...Value.Errors(changeSetParams, prepared)].slice(0, 3)));
+  assert.deepEqual(prepared.changes[0], { op: "add", kind: "link", name: "post_kol", value: { from: "kol_post", to: "kol", basis: "manual" } });
+  assert.deepEqual(prepared.changes[1], { op: "add", kind: "metric", name: "m", value: { measure: "x", type: "simple" } });
+  // 不该变：属性的 type 是所属类型，留在外层
+  const prop = tidyChangeArg({ op: "add", kind: "property", type: "kol", name: "city", value: { name: "city", title: "城市", type: "text" } }, 0).value;
+  assert.deepEqual(prop, { op: "add", kind: "property", type: "kol", name: "city", value: { name: "city", title: "城市", type: "text" } });
+  // 不该变：删除只要 op / kind / name，多余的去掉
+  assert.deepEqual(tidyChangeArg({ op: "remove", kind: "link", name: "x", from: "a" }, 0).value, { op: "remove", kind: "link", name: "x" });
+});
+
+test("不该变：表达式里引号中的 and / or 不动；已经是 && 的不动；not in 不乱改", () => {
+  assert.equal(normalizeLogic("name == 'black and white' or tier == \"A or B\""), "name == 'black and white' || tier == \"A or B\"");
+  assert.equal(normalizeLogic("cost >= 0 && x != 1 || !(y in ['a'])"), "cost >= 0 && x != 1 || !(y in ['a'])");
+  assert.equal(normalizeLogic("status = 'paid' AND cost <> 0"), "status == 'paid' && cost != 0");
+  assert.equal(normalizeLogic("not (a == 1)"), "!(a == 1)");
+  assert.equal(normalizeLogic("a & b | c"), "a && b || c");
+});
+
+test("不该变：影响数字的字段（乘数、指标上的 filter、期间）不悄悄丢掉，仍退回；update 没写的必填字段按原样补、写了的照改", () => {
+  const ctx = { draft: baseDef(), timezone: "Asia/Shanghai", currency: "CNY" };
+  const keep = completeChange({ id: "", op: "add", kind: "metric", name: "m", value: { name: "m", title: "M", description: "d", type: "simple", measure: "budget_sum", dimensions: [], filter: "x > 0", scale: 1000, period: "last_7_days" } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.deepEqual([keep.filter, keep.scale, keep.period], ["x > 0", 1000, "last_7_days"], "留给形状检查退回");
+  const upd = completeChange({ id: "", op: "update", kind: "metric", name: "budget_total", value: { title: "预算总额" } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.equal(upd.title, "预算总额");
+  assert.deepEqual([upd.type, upd.measure, upd.format, upd.currency, upd.description], ["simple", "budget_sum", "currency", "CNY", "所有营销活动的预算加起来"], "必填的（含按类型必填的度量、金额的币种）按原样补");
+  const upd2 = completeChange({ id: "", op: "update", kind: "metric", name: "budget_total", value: { title: "预算总额", synonyms: ["预算"] } } as ChangeOp, { ...ctx, draft: { ...baseDef(), metrics: [{ ...(baseDef().metrics[0] as object), counterpart: "x" }] } as never }).change.value as Record<string, unknown>;
+  assert.equal(upd2.counterpart, undefined, "可选字段照旧整条替换（没写 = 去掉），不悄悄补回");
+  // 已经写对的不动、不出补全说明
+  const ok = completeChange({ id: "", op: "add", kind: "guidance", name: "g", value: { name: "g", text: "t" } } as ChangeOp, ctx);
+  assert.deepEqual(ok.filled, []);
+});

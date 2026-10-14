@@ -9,7 +9,8 @@ const argv = process.argv.slice(2);
 const outIdx = argv.indexOf("--out");
 const out = outIdx >= 0 ? argv[outIdx + 1] : "/tmp/kumi-gate";
 const annIdx = argv.indexOf("--annotate");
-const files = argv.filter((a, i) => a !== "--out" && i !== outIdx + 1 && a !== "--annotate" && i !== annIdx + 1);
+// 没带 --out / --annotate 时 outIdx / annIdx 是 -1，不能把第 0 个参数（第一份报告）当成它们的值去掉
+const files = argv.filter((a, i) => a !== "--out" && !(outIdx >= 0 && i === outIdx + 1) && a !== "--annotate" && !(annIdx >= 0 && i === annIdx + 1));
 // --annotate <json>：{ "<行编号>": { "suspect": "疑似代码位置", "reason": "原因分析" } }——人工排查后补进红行（不改判定）
 const ann = annIdx >= 0 ? JSON.parse(readFileSync(argv[annIdx + 1], "utf8")) : {};
 const reports = files.map((f) => JSON.parse(readFileSync(f, "utf8")));

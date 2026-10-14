@@ -538,6 +538,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           // 对用户说的名字：公共本体写「公共本体」，场景写场景名；core、id 只写进工具参数
           title: o.layer === "core" ? coreDisplayName(o.name, locale) : o.name,
           layer: o.layer,
+          // 新建场景本体、场景还没建：放在最前面（公共本体大、结果被截断时也读得到）
+          ...(pending ? { buildingScenario: { name: pending.name, note: pendingScenarioNote(pending.name) } } : {}),
           publishedVersion: o.v,
           unpublishedChanges: o.draftHash !== o.publishedHash,
           counts: { types: definition.types.length, links: definition.links.length, metrics: definition.metrics.length, measures: definition.measures.length, constraints: definition.constraints.length, actions: definition.actions.length },
@@ -553,7 +555,6 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
               : published
                 ? { build: { published: true, line: publishedLine(o.v, locale) } }
                 : {}),
-          ...(pending ? { buildingScenario: { name: pending.name } } : {}),
           ...(rec ? { reconcile: { line: reconcileLine(rec, locale), ...rec } } : {}),
           profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
           ...(coreTypes ? { coreTypes } : {}),

@@ -269,7 +269,8 @@ test("新建场景本体、场景还没建：进度记在会话上，不写公�
   // get_ontology 不带 id：读到公共本体，提示先建场景；名字给人读的「公共本体」
   assert.equal(seen.s_get.layer, "core");
   assert.equal(seen.s_get.title, "公共本体");
-  assert.deepEqual(seen.s_get.buildingScenario, { name: "Meta 投放复盘" });
+  assert.equal(seen.s_get.buildingScenario?.name, "Meta 投放复盘");
+  assert.match(seen.s_get.buildingScenario?.note ?? "", /create_scenario/);
   assert.match(
     seen.s_get.next,
     /这个对话在新建场景本体「Meta 投放复盘」.*create_scenario.*uses/,

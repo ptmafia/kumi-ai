@@ -106,23 +106,29 @@ export function AssetHeader({
         {/* lg 以下：名称独占一行，来源与元信息换到下面（640 宽横排会把名称挤成一个字，UX 审查 #2）；名称留最小宽度 */}
         <div className="flex min-w-[7rem] flex-1 flex-col lg:flex-row lg:items-center lg:gap-2">
           <h1 className="m-0 min-w-[6rem] truncate font-serif text-title-sm font-semibold text-ink lg:max-w-[50%]" title={name}>{name}</h1>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-ink-3">
-            {source && <span className="shrink-0">{source}</span>}
-            {/* 「Kumi · 来自会话 ↗」挨着写：来源和那次会话是同一件事 */}
-            {session !== "none" && (
-              <>
-                {source && <span aria-hidden>·</span>}
-                <Button variant="link" size="sm" className="h-auto p-0 text-caption" disabled={session === "deleted"} onClick={onOpenSession}>
-                  {t("来自会话 ↗")}
-                </Button>
-                {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
-              </>
+          {/* 两组：来源与会话一组、版本时间与公开范围一组；放不下时整组换行，不在行首留「·」 */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-ink-3">
+            {(source || session !== "none") && (
+              <span className="flex shrink-0 items-center gap-x-1">
+                {source && <span>{source}</span>}
+                {/* 「Kumi · 来自会话 ↗」挨着写：来源和那次会话是同一件事 */}
+                {session !== "none" && (
+                  <>
+                    {source && <span aria-hidden>·</span>}
+                    <Button variant="link" size="sm" className="h-auto p-0 text-caption" disabled={session === "deleted"} onClick={onOpenSession}>
+                      {t("来自会话 ↗")}
+                    </Button>
+                    {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
+                  </>
+                )}
+              </span>
             )}
-            {(source || session !== "none") && <span aria-hidden>·</span>}
-            <span className="min-w-0 truncate" title={meta}>
-              {meta}
+            <span className="flex min-w-0 items-center gap-x-1">
+              <span className="min-w-0 truncate" title={meta}>
+                {meta}
+              </span>
+              {exposure && <span className="flex shrink-0 items-center gap-1">· {exposure}</span>}
             </span>
-            {exposure && <span className="flex shrink-0 items-center gap-1">· {exposure}</span>}
           </span>
         </div>
         <div className="w-20 shrink-0 lg:w-52">

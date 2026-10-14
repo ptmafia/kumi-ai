@@ -140,7 +140,7 @@ export function ApprovalCard({
     <section
       aria-label={retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}
       data-approval={approval.actionId}
-      className={cn("flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
+      className={cn("@container/approval flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
     >
       <header className="flex flex-wrap items-center gap-2">
         <span className={cn("inline-flex size-5 items-center justify-center rounded-full", retry ? "bg-err-bg text-err-fg" : "bg-warn-bg text-warn-fg")}>
@@ -230,9 +230,9 @@ export function ApprovalCard({
               {t("附上理由（会一并告诉 {name}）", { name: answerer })}
             </Button>
           )}
-          {/* 窄屏：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；宽屏同一行 */}
-          <div data-approval-bar className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-1">
+          {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
+          <div data-approval-bar className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
               {canModify && (
                 <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
                   <Pencil />
@@ -255,11 +255,11 @@ export function ApprovalCard({
                 </label>
               )}
               {summary?.blocked ? (
-                <span data-approval-blocked className="text-caption break-words text-warn-fg sm:ml-auto">
+                <span data-approval-blocked className="text-caption break-words text-warn-fg @[36rem]/approval:ml-auto">
                   {summary.blocked}
                 </span>
               ) : (
-                <span className="text-caption text-ink-3 sm:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+                <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
               )}
             </div>
             <div className="flex items-center justify-end gap-2">

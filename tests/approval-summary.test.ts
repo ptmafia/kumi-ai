@@ -168,5 +168,6 @@ test("ApprovalCard：命令卡主行是人话，命令不在摘要框里，在�
   assert.doesNotMatch(html, /npm run build/, "收起时看不到命令");
   assert.match(html, /查看详情/);
   assert.match(html, /附上理由（会一并告诉 Kumi）/);
-  assert.match(html, /data-approval-bar[^>]*flex-col[^>]*sm:flex-row/, "窄屏勾选一行、按钮一行");
+  assert.match(html, /data-approval-bar[^>]*flex-col[^>]*@\[36rem\]\/approval:flex-row/, "卡片窄时勾选一行、按钮一行（按卡片宽度）");
+  assert.match(html, /@container\/approval/);
 });

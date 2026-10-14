@@ -485,5 +485,6 @@ const dict: Record<string, string> = {
   "在「个性化」里查看我的": "See mine in Personalization",
   "Kumi 和 {n} 个 Agent 使用": "Used by Kumi and {n} agents",
   "Kumi 默认使用": "Kumi uses it by default",
+  "audit::修改自己的「以后自动执行」": "Changed own \"run automatically\" actions",
 };
 export default dict;

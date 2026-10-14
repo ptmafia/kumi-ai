@@ -585,3 +585,22 @@ test("重启接着跑的运行，它的事件都在原来的运行号下；之�
     await s.close();
   }
 });
+
+test("稳定性 S7（kill -9 后续跑慢）：重启接着跑的运行，工具上下文里的用户原话还在（口径、场景、时段的判断都按它；以前是空串，口径卡反复要问、模型多跑好几轮）", async () => {
+  const s = await scenario("resume-user-text", { approval: false, reply: () => ({ type: "hang" }) });
+  try {
+    const { runOf } = await import("../server/engine/run-context.ts");
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "双 11 平台口径 ROAS 各是多少");
+    await s.chat.waitFor(1);
+    assert.equal(runOf(runId)?.tc.userText, "双 11 平台口径 ROAS 各是多少");
+    const r = await restart(runId);
+    assert.equal(r.resumed, 1);
+    await s.chat.waitFor(2);
+    assert.equal(runOf(runId)?.tc.userText, "双 11 平台口径 ROAS 各是多少", "续跑后用户原话还在");
+    const { cancelKumiRun } = await import("../server/engine/wiring.ts");
+    await cancelKumiRun(ctx, runId);
+    await settled(runId);
+  } finally {
+    await s.close();
+  }
+});

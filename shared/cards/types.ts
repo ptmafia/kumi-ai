@@ -103,7 +103,11 @@ export type TableColumn = { key: string; label: string; type: TableColumnType; p
 export type TableRow = Record<string, string | number | null>;
 export type ChartKind = "line" | "bar" | "stacked_bar" | "donut";
 export type CompareItem = { id: string; title: string; body: string; image?: ResolvedImage; meta?: { label: string; value: string }[]; tags?: string[] };
-export type ChecklistItem = { id: string; text: string; detail?: string; severity?: "high" | "medium" | "low" };
+/** 清单条目；severity "ok" 是通过项（「通过」标签，不带采纳 / 忽略，不算可处理的条目） */
+export type ChecklistItem = { id: string; text: string; detail?: string; severity?: "high" | "medium" | "low" | "ok" };
+
+/** 清单里要人处理的条目（去掉通过项）：采纳 / 忽略、卡片动作、评审都只认这些 */
+export const actionableChecklistItems = <T extends { severity?: unknown }>(items: readonly T[]): T[] => items.filter((i) => i.severity !== "ok");
 export type TimelineItem = { id: string; start: string; end?: string; title: string; channel?: string; status?: string };
 export type DiffRow = { label: string; before: number | string | null; after: number | string | null; unit?: string; /** 单选 / 多选属性的选项（显示选项名，不显示原始值；只在确认卡的预览里有） */ options?: { value: string; label: string }[] };
 
@@ -207,6 +211,8 @@ export type CardSourceMetric = {
   truncated?: boolean;
   /** 结果里有多个币种（按币种分行，没有跨币种合计） */
   currencies?: string[];
+  /** 英文 / 日文提问时指标名的译名（compute_metric 结果的 display）：界面是这个语言时「来源」写它（2026-10-14 走查：来源行指标名没翻译） */
+  display?: { title: string; lang: "en" | "ja" };
 };
 /** 卡片的一个出处。platformReported：卡片上标了自有口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
 export type CardSourceInfo = { stepId: string; label: string; metric?: CardSourceMetric; platformReported?: true };

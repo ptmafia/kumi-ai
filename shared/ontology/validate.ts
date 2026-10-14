@@ -243,6 +243,17 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   for (const g of def.groupingRules ?? []) {
     const p0 = `groupingRules.${g.name}`;
     checkName(g.name, p0);
+    // 分组规则只在公共本体里生效（server/ontology/grouping.ts 只读公共本体）：场景里的写清为什么不行、改用什么，
+    // 用到的关系在公共本体里时不说「找不到」（走查 10/14 第 5 条）
+    if (layer === "scenario") {
+      const coreLink = (opts.core?.links ?? []).find((x) => x.name === g.link);
+      const title = g.title || g.name;
+      if (!coreLink) add("grouping_scenario", p0, msg("场景里不能用分组规则「{name}」：分组规则只在公共本体里生效。按名称里的规律给对象分类（例如活动名里带「销量-合创」），在场景里每一类建一个分群"), { name: title });
+      else if (coreLink.basis !== "manual")
+        add("grouping_scenario", `${p0}.link`, msg("场景里不能用分组规则「{name}」：它用的关系「{link}」在公共本体里，是按编号自动对应的，不是手动关联。按名称里的规律给对象分类，在场景里每一类建一个分群"), { name: title, link: coreLink.title || coreLink.name });
+      else add("grouping_scenario", `${p0}.link`, msg("场景里不能用分组规则「{name}」：它用的关系「{link}」在公共本体里，不在这个场景里，分组规则只在公共本体里生效。按名称里的规律给对象分类，在场景里每一类建一个分群"), { name: title, link: coreLink.title || coreLink.name });
+      continue;
+    }
     const l = def.links.find((x) => x.name === g.link || scopedName(layer, slug, x.name) === scopedName(layer, slug, g.link));
     if (!l) {
       add("unknown_link", `${p0}.link`, msg("找不到关系「{name}」"), { name: g.link });

@@ -102,7 +102,7 @@ import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration } from "./read.ts";
+import { resendNarration, wrongLanguageNarration } from "./read.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
@@ -315,7 +315,7 @@ function runExtension(sessionId: string): Extension {
           if (!rec) return undefined;
           let messages = uiContextAfterInput(request.messages);
           // 调到这次没有的工具（搭建结束后接着调搭建工具等）：harness 的「Tool x is not available」换成能照着做的说明（只改这次请求）
-          messages = explainUnavailableTools(messages, rec.tc.build);
+          messages = explainUnavailableTools(messages, rec.tc.build, rec.startedAt);
           try {
             const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
             if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;
@@ -405,6 +405,16 @@ function emitQueue(workspaceId: string, runId: string): void {
   emit({ workspaceId } as Context, runId, "queue_updated", { items });
 }
 
+/** tool_started 的参数里 metric 是本体里的名字（不是标题）时换成显示名；找不到或已经是标题时原样 */
+export function withMetricTitle(data: Record<string, unknown>, rt: { metrics?: Map<string, { def?: { title?: string } }> } | null | undefined): Record<string, unknown> {
+  const args = data.args as Record<string, unknown> | undefined;
+  const name = typeof args?.metric === "string" ? args.metric.trim() : "";
+  if (!name || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/.test(name) || !rt?.metrics) return data;
+  const m = rt.metrics.get(name) ?? [...rt.metrics.entries()].find(([k]) => k.endsWith("." + name))?.[1];
+  const title = m?.def?.title;
+  return title ? { ...data, args: { ...args, metric: title } } : data;
+}
+
 /** afterTool 记下工具任务号（tool_finished 发出时取走；会话关闭时清掉这个会话的） */
 export function noteToolTask(sessionId: string, callId: string, taskId: TaskId): void {
   toolTasks.set(`${sessionId}\0${callId}`, taskId);
@@ -455,13 +465,15 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
           }
         answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall"), text }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
-        if (cardResendOf.has(runId) && resendNarration(msg)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
+        if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {
         if (!(ev.data.role === "toolResult" && msg?.toolName === "show_card")) answerOf.delete(runId);
         if (ev.data.role === "toolResult" && cardResendRequested(msg)) cardResendOf.add(runId);
         else cardResendOf.delete(runId);
       }
     }
+    // 计算指标的步骤在算的时候就写指标的显示名（模型传的是 platform_roas 这类名字时换成「ROAS（平台口径）」）：只改给界面的事件，模型的参数不变
+    if (ev.type === "tool_started") ev.data = withMetricTitle(ev.data, runOf(runId)?.tc.ontology);
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
       if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);

@@ -281,7 +281,7 @@ export function AssistantSettingsForm({
             readOnly={readOnly}
           />
           {toolItems.length > 0 && (
-            <GroupRow id="tools" icon={Wrench} title={t("工具")} items={toolItems} off={(x) => draft.disabled.tools.includes(x.id)} onToggle={(x, on) => setOff("tools", x.id, on)} readOnly={readOnly} />
+            <GroupRow id="tools" icon={Wrench} title={t("内置工具")} items={toolItems} off={(x) => draft.disabled.tools.includes(x.id)} onToggle={(x, on) => setOff("tools", x.id, on)} readOnly={readOnly} />
           )}
           {catalog.mcps.map((x) => single("mcps", x, Server, t("MCP 服务")))}
         </ul>

@@ -31,6 +31,7 @@ const dict: Record<string, string> = {
   "view::表格": "Table",
   "severity::高": "High",
   "severity::中": "Medium",
+  "severity::通过": "Passed",
   "severity::低": "Low",
   "已采纳 {a} 条、忽略 {b} 条": "{a} accepted, {b} ignored",
   "处理「{name}」": "Decide on \"{name}\"",

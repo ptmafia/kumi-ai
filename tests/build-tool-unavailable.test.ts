@@ -94,6 +94,8 @@ test("运行中有人结束了搭建：之后调搭建工具，模型看到的�
   assert.match(res, /save_benchmark_questions/);
   assert.match(res, /搭建已经结束|已经结束了本体搭建|结束搭建/, res);
   assert.match(res, /不要再调/, res);
+  assert.match(res, /不要自己重新进入/, "用户就在这次运行中途点了结束：不自己重新进入");
+  assert.doesNotMatch(third.system, /重新进入并接着改/, "系统提示词这次也不提示重新进入");
   // 会话里的工具结果原文不改（durable 记录照旧），只是给模型的请求换成人话
   const msgs = (await app.request(`/sessions/${sid}`)).body.messages as any[];
   assert.ok(msgs.some((m) => m.role === "toolResult" && m.data?.toolCallId === "q1" && m.data?.isError), "这一步照旧记成失败");

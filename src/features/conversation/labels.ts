@@ -42,6 +42,8 @@ const START_BUILD_NAME: Record<string, () => string> = {
   skill: () => t("开始新建技能"),
 };
 
+const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
+
 const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
@@ -60,7 +62,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("新建技能") }),
   // 内置技能写业务名（「接入数据」「搭建本体」，与搭建模式一致），不写 integration-creator（M2-9 逐页阅读）
   load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) ? skillTitle({ name: str(a.name) }) : t("加载技能")) }),
-  read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
+  // 读技能包里的参考文件：写技能显示名，不露技能标识和文件路径（走查 6a）
+  read_skill_file: (a) => skillFileStep(BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) ? skillTitle({ name: str(a.name) }) : "")),
   // 工具很多时按需加载 MCP 工具（server/engine/deferred-tools.ts）
   load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
   // 集成的动作按需加载（S2-3 load_integration）
@@ -207,7 +210,7 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
     if ((toolName === "load_skill" || toolName === "read_skill_file") && !BUILTIN_SKILL_TITLE[str((args ?? {}).name)]) {
       const title = skillNames.get(str((args ?? {}).name));
       if (title && toolName === "load_skill") return { kind: "skill", kindLabel: t("kind::技能"), name: title };
-      if (title) return { kind: "skill", kindLabel: t("技能文件"), name: [title, str((args ?? {}).path)].filter(Boolean).join(" / ") };
+      if (title) return skillFileStep(title);
     }
     if (toolName === "get_integration" || toolName === "sample_source") {
       const name = integrationName((args ?? {})[toolName === "get_integration" ? "id" : "integration"]);

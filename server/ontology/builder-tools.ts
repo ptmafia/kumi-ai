@@ -30,7 +30,7 @@ import { lintDef } from "../../shared/ontology/lint.ts";
 import { mergeFragment } from "../../shared/ontology/merge.ts";
 import { noteText, type BuildNote } from "../../shared/ontology/build/profile.ts";
 import { scoreLinks } from "../../shared/ontology/build/links-score.ts";
-import { buildProgressData, buildSummary, mergeSessionBuild, pendingLine, pendingTitlesOf, progressLine, sessionBuildState, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildPath, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
+import { buildProgressData, buildStateOf, buildSummary, mergeBuildState, mergeSessionBuild, pendingLine, pendingTitlesOf, progressLine, publishedLine, sessionBuildState, undescribed, LAST_BUILD_STEP, type BuildDecision, type BuildPath, type BuildProgressData } from "../../shared/ontology/build/progress.ts";
 import { sessionScenario } from "./build/session-build.ts";
 import { ontologyLinks, otherBusinessTypes } from "./build/links.ts";
 import { noteBuildStep } from "./build/session-step.ts";
@@ -42,7 +42,8 @@ import { listUploads, readUpload } from "../engine/uploads";
 import { tableFormatOf } from "../engine/tabular";
 import { runOf } from "../engine/run-context";
 import { getOntology, lockOntology, ontologyData, publishedOf, coreRow, writeOntology } from "./defs.ts";
-import { setBuildStep } from "../engine/build-modes.ts";
+import { pendingScenario, pendingScenarioNote, readSessionBuild, setBuildStep, setPendingProgress } from "../engine/build-modes.ts";
+import { coreDisplayName } from "../../shared/ontology/core-titles.ts";
 import { loadRuntime } from "./runtime.ts";
 import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
@@ -199,6 +200,16 @@ async function loadOntology(ctx: Context, ref: string | undefined, need: "view" 
 }
 
 /** 只改草稿的构建元数据（build / profiles）：不进定义哈希，不算改定义，不需要确认；要编辑权限 */
+/**
+ * 新建场景本体、场景还没建（会话目标是场景、没有 id，这个会话也还没 create_scenario）：返回要建的场景名；否则 null。
+ * 这时不带 id 的搭建工具读写的是公共本体：进度不写进公共本体，结果里提示先建场景（走查 10/14 P0-3）。
+ */
+export async function pendingScenarioOf(t: ToolContext): Promise<{ name: string } | null> {
+  const p = pendingScenario(await readSessionBuild(t.ctx.workspaceId, t.sessionId).catch(() => null));
+  if (!p) return null;
+  return (await sessionScenario(t.ctx, t.sessionId)) ? null : p;
+}
+
 export async function writeBuildMeta(ctx: Context, ref: string, patch: (draft: OntologyDef) => Partial<Pick<OntologyDef, "build" | "profiles">>): Promise<OntologyDef> {
   const user = asUser(ctx);
   const id = (await getOntology(user, ref, { need: "edit" })).id;
@@ -504,8 +515,13 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const missing = undescribed(o.draft);
         // 进度按会话存：读这个会话自己的那份（没有就用最近一次的）
         const state = sessionBuildState(build, t.sessionId);
+        // 已发布、这个会话还没搭过它：别的会话留下的步数（「第 8 步 · 基准问题」）不是现在的状态，说「已发布 vN，可以在它基础上继续完善」（走查 10/14 第 16 条）
+        const ownState = !!(build as { sessions?: Record<string, unknown> } | undefined)?.sessions?.[t.sessionId];
+        const published = o.v > 0 && !ownState;
         // 这个会话建的场景；公共本体里已经有别的业务（团队维护的类型不是这个会话长出来的）时，新业务要先建场景（走查 9 阻断 2）
         const scenario = await sessionScenario(t.ctx, t.sessionId);
+        // 新建场景本体、场景还没建：读到的是公共本体，提示先建场景（走查 10/14 P0-3）
+        const pending = o.layer === "core" && !scenario ? await pendingScenarioOf(t) : null;
         const others = o.layer === "core" && !scenario ? otherBusinessTypes(o.draft, t.sessionId) : [];
         const rec = storedReconcileOf(build);
         // M2-11：从文件长出、已经发布、还没导入的类型——用原来的文件接着导入
@@ -519,7 +535,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         const out = {
           id: o.id,
           name: o.name,
+          // 对用户说的名字：公共本体写「公共本体」，场景写场景名；core、id 只写进工具参数
+          title: o.layer === "core" ? coreDisplayName(o.name, locale) : o.name,
           layer: o.layer,
+          // 新建场景本体、场景还没建：放在最前面（公共本体大、结果被截断时也读得到）
+          ...(pending ? { buildingScenario: { name: pending.name, note: pendingScenarioNote(pending.name) } } : {}),
           publishedVersion: o.v,
           unpublishedChanges: o.draftHash !== o.publishedHash,
           counts: { types: definition.types.length, links: definition.links.length, metrics: definition.metrics.length, measures: definition.measures.length, constraints: definition.constraints.length, actions: definition.actions.length },
@@ -528,7 +548,13 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           warnings: issues.filter((i) => i.severity === "warn").map((i) => ({ code: i.code, path: i.path, text: zh(i.message, i.params) })),
           needsDescription: missing.slice(0, 60),
           // progress 放最前面：页头按界面语言渲染它（结果太长被截断时也读得到开头）
-          ...(state ? { build: { progress: buildProgressData(state), line: progressLine(state, locale), ...buildSummary(state, locale), decisions: state.decisions, ...(pendingLine(state, locale) ? { pendingLine: pendingLine(state, locale) } : {}) } } : {}),
+          ...(state && published
+            ? { build: { published: true, line: publishedLine(o.v, locale), decisions: state.decisions } }
+            : state
+              ? { build: { progress: buildProgressData(state), line: progressLine(state, locale), ...buildSummary(state, locale), decisions: state.decisions, ...(pendingLine(state, locale) ? { pendingLine: pendingLine(state, locale) } : {}) } }
+              : published
+                ? { build: { published: true, line: publishedLine(o.v, locale) } }
+                : {}),
           ...(rec ? { reconcile: { line: reconcileLine(rec, locale), ...rec } } : {}),
           profiles: Object.entries(profiles ?? {}).map(([k, v]) => ({ source: k, rows: (v as { rows?: number }).rows, at: (v as { at?: number }).at })),
           ...(coreTypes ? { coreTypes } : {}),
@@ -537,7 +563,9 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           ...(others.length ? { otherBusiness: others.map((x) => x.title) } : {}),
           links: ontologyLinks(o),
           definition,
-          next: others.length
+          next: pending
+            ? pendingScenarioNote(pending.name)
+            : others.length
             ? zh(
                 "公共本体里已经有别的业务（{types}）。新业务不要写进公共本体：第 1 步先用选择题请用户确认场景名（例如「门店活动」），再 create_scenario；之后团队维护的类型（propose_type_from_data 的 ontology）、指标（save_ontology 的 target）、基准问题、构建进度都写进这个场景。来自集成的类型才放公共本体。",
                 { types: others.slice(0, 8).map((x) => `「${x.title}」`).join("、") },
@@ -548,6 +576,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             ? zh("{types} 已经发布、还没导入数据：用 pendingImports 的 importArgs 调 preview_import，再 import_objects（文件就是用户之前上传的那份，不用重新上传）。", { types: pendingImports.map((x) => `「${x.title}」`).join("、") })
             : missing.length
             ? zh("还有 {n} 个条目没有业务说明（needsDescription）：先给它们各写一句营销人员看得懂的话，用 save_ontology 写进草稿，再继续。", { n: missing.length })
+            : published
+              ? zh("「{name}」已发布 v{v}：在它基础上继续完善（问用户想补什么），不要从头搭、不要把它说成「建到第几步」。", { name: o.layer === "core" ? coreDisplayName(o.name, "zh") : o.name, v: o.v })
             : state
               ? zh("从第 {step} 步继续（{line}）。", { step: state.step, line: progressLine(state, "zh") })
               : zh("还没开始构建：先 update_build_progress 记第 1 步（新建场景从第 0 步），再按 ontology-builder 的流程走。"),
@@ -654,6 +684,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
       async (p: Static<typeof packParams>, t) => {
         const locale = localeOf(t);
         const core = await loadOntology(t.ctx, "core", "edit");
+        // 新建场景本体：数据包照样进公共本体（来自集成的类型只能在公共本体），提交后要建场景，口径、指标、基准问题写进场景
+        const pendingScn = await pendingScenarioOf(t);
         const settings = { ...core.settings, ...(p.settings ?? {}) };
         const r = await applyPackFor(asUser(t.ctx), p.platform, { settings, integrationId: p.integration, locale, timezone: core.timezone, currency: core.currency });
         const changes = mergeFragment(core.draft, r.fragment);
@@ -669,9 +701,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             pitfalls: pack.pitfalls.map((x) => ({ id: x.id, text: translate(locale, x.text) })),
             decisions: pack.decisions,
             changes,
-            next: r.problems.length
+            next:
+              (r.problems.length
               ? zh("先按 problems 的 handoff 把数据接通（变更集照样可以先提交：接通后就能用）。然后用 save_ontology 提交 changes，并把 settings 里还没写进本体设置的项一起写进去。")
-              : zh("用 save_ontology 提交 changes（target core）；向用户用一两句业务话说明加了哪些东西（summary），陷阱（pitfalls）在第 6 步出题时用上。"),
+              : zh("用 save_ontology 提交 changes（target core）；向用户用一两句业务话说明加了哪些东西（summary），陷阱（pitfalls）在第 6 步出题时用上。")) +
+              (pendingScn ? zh("数据包里的平台类型放公共本体；") + pendingScenarioNote(pendingScn.name) : ""),
           },
           "changes",
           "变更集太长已截断：分平台、分批提交",
@@ -883,6 +917,28 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         let pendingTitles: string[] = [];
         // 不传 ontology：这个会话建了场景就记在场景上（不同场景、不同会话的进度互不覆盖，走查 9）
         const target = p.ontology || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
+        // 新建场景本体、场景还没建：进度先记在会话上（create_scenario 后并进场景草稿），不写公共本体、不把会话目标改成公共本体（走查 10/14 P0-3）
+        const pendingScn = await pendingScenarioOf(t);
+        if (pendingScn) {
+          const o = await getOntology(asUser(t.ctx), target).catch(() => null);
+          if (!o || ontologyData(o).layer === "core") {
+            const sb = await readSessionBuild(t.ctx.workspaceId, t.sessionId);
+            const at = Date.now();
+            const own = buildStateOf(sb?.pendingProgress);
+            const next = mergeBuildState(own, { step: p.step, decisions: p.decisions as BuildDecision[] | undefined, ...(p.path ? { path: p.path as BuildPath } : {}) }, { at, sessionId: t.sessionId });
+            noteBuildStep(t.sessionId, next.step);
+            const prog = buildProgressData(next);
+            await setPendingProgress(t.ctx, t.sessionId, next as unknown as Record<string, unknown>, prog.phase ?? 1, t.runId || undefined, p.name).catch((e) => console.warn("[ontology] 记搭建进度失败：" + (e instanceof Error ? e.message : String(e))));
+            const pend = pendingLine(next, locale);
+            return {
+              progress: prog,
+              line: progressLine(next, locale),
+              ...buildSummary(next, locale),
+              ...(pend ? { pendingLine: pend } : {}),
+              next: zh("进度先记在这个对话上（页头会显示），场景建好后并进场景。") + pendingScenarioNote(pendingScn.name),
+            };
+          }
+        }
         await writeBuildMeta(t.ctx, target, (d) => {
           const raw = (d.build as Record<string, unknown> | undefined) ?? {};
           const { build, state: next } = mergeSessionBuild(raw, { step: p.step, decisions: p.decisions as BuildDecision[] | undefined, ...(p.path ? { path: p.path as BuildPath } : {}) }, { at: Date.now(), sessionId: t.sessionId });

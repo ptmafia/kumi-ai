@@ -19,16 +19,20 @@ const KIND_TITLE: Record<SessionBuildKind, string> = { ontology: "本体", integ
 
 /** 给模型的说明：这是哪种搭建的工具、现在为什么用不了、该怎么做 */
 // i18n-ignore：给模型看的说明
-export function unavailableToolText(name: string, build: SessionBuild | null | undefined): string {
+export function unavailableToolText(name: string, build: SessionBuild | null | undefined, runStartedAt?: number): string {
   const kinds = buildKindsOfTool(name);
   if (!kinds.length)
     return `工具 ${name} 这次对话里没有（没有装上，或者已经撤掉了），这次调用没有执行。不要编造它的结果，也不要再调它；用现在能用的工具接着做，做不到就如实告诉用户缺什么。`;
   // 这个会话的同一种搭建已经结束（用户点了「结束搭建」、调过 end_build，或发布收尾）
   if (build && !build.active && kinds.includes(build.kind)) {
     const title = KIND_TITLE[build.kind];
-    if (build.outcome === "published")
-      return `${name} 是${title}搭建的工具。这个对话的${title}搭建已经发布并结束，搭建工具已撤掉，这次调用没有执行。不要再调搭建工具；把结果告诉用户，要接着改时请用户说一声（或在输入框「+」里选）。`;
-    return `${name} 是${title}搭建的工具。这个对话的${title}搭建已经结束（用户点了「结束搭建」，或者已经调用过 end_build），搭建工具已撤掉，这次调用没有执行。不要再调搭建工具，也不要自己重新进入搭建；用一两句话告诉用户已经做到哪一步、还差什么，用户想接着搭时说一声或在输入框「+」里选就行。`;
+    // 用户就在这次运行中途点了「结束搭建」：尊重刚做的决定，不自己重新进入
+    if (build.endedBy === "user" && (build.endedAt ?? 0) >= (runStartedAt ?? Infinity))
+      return `${name} 是${title}搭建的工具。用户刚在这次对话中途点了「结束搭建」，搭建工具已撤掉，这次调用没有执行。不要再调搭建工具，也不要自己重新进入搭建；用一两句话告诉用户已经做到哪一步、还差什么，用户想接着搭时说一声或在输入框「+」里选就行。`;
+    // 之前已经结束（发布收尾、上一轮结束）：用户这一轮要改 / 修 / 调整它，或在说它的问题，就直接重新进入接着改，不用用户再说一遍
+    const again = `start_build（kind: "${build.kind}"${build.target?.id ? `, id: "${build.target.id}"` : ""}）`;
+    const app = build.kind === "app" ? "已发布的应用进入后先用 open_app_project 恢复源码，在原基础上改好再发布新版本。" : "";
+    return `${name} 是${title}搭建的工具。这个对话的${title}搭建${build.outcome === "published" ? "已经发布并结束" : "之前已经结束"}，搭建工具已撤掉，这次调用没有执行。用户这一轮要修改、修复、调整它（包括在描述它的问题让你处理）时，现在就调用 ${again} 重新进入，进入后接着改，不要请用户再说一遍；${app}用户只是在问问题、不需要改时照常回答。`;
   }
   const kind = build?.active && kinds.includes(build.kind) ? build.kind : kinds[0];
   const title = KIND_TITLE[kind];
@@ -39,7 +43,7 @@ type Block = { type?: string; text?: string };
 type Msg = { role: string; content?: unknown; toolName?: string };
 
 /** 请求里所有「工具不可用」的结果换成说明；没有可换的原样返回同一个数组 */
-export function explainUnavailableTools<M extends Msg>(messages: readonly M[], build: SessionBuild | null | undefined): readonly M[] {
+export function explainUnavailableTools<M extends Msg>(messages: readonly M[], build: SessionBuild | null | undefined, runStartedAt?: number): readonly M[] {
   let out: M[] | null = null;
   messages.forEach((m, i) => {
     if (m.role !== "toolResult" || !Array.isArray(m.content)) return;
@@ -49,7 +53,7 @@ export function explainUnavailableTools<M extends Msg>(messages: readonly M[], b
       const name = b?.type === "text" && typeof b.text === "string" ? unavailableToolOf(b.text) : null;
       if (!name) return b;
       changed = true;
-      return { ...b, text: unavailableToolText(name, build) };
+      return { ...b, text: unavailableToolText(name, build, runStartedAt) };
     });
     if (!changed) return;
     out ??= [...messages];

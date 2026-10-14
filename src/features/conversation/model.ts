@@ -603,7 +603,7 @@ const cardOf = (s: CardLike) => {
 };
 
 /**
- * 同一轮里，数字没核对上的卡片，后面又有一张同标题的（不论核对结果）或同类型、核对通过的卡片时，前一张就是被它取代的：
+ * 同一轮里，后面又有一张同标题的卡片（不论核对结果），或数字没核对上的卡片后面有同类型、核对通过的卡片时，前一张就是被它取代的：
  * 收起成一行「已被下面的卡片取代」（可以展开，不删除——审计要看得到）。
  */
 function markSupersededCards(turns: Turn[]) {
@@ -611,11 +611,14 @@ function markSupersededCards(turns: Turn[]) {
     const cards = t.items.filter((i): i is Extract<TurnItem, { type: "card" }> => i.type === "card");
     cards.forEach((item, k) => {
       const d = cardOf(item.step);
-      if (d?.verification?.status !== "degraded") return;
+      if (!d) return;
+      const degraded = d.verification?.status === "degraded";
       const later = cards.slice(k + 1).some((x) => {
         const o = cardOf(x.step);
-        // 同标题的重新展示（模型按核对结果改了再出一张）不论核对结果都算替换；不同标题的要核对通过、同类型才算（走查 8：同一张卡出现两次）
-        return o?.card!.title === d.card!.title || (o?.verification?.status === "verified" && o.card!.type === d.card!.type);
+        // 同标题的重新展示（模型按核对结果改了再出一张、补了一列再出一张）不论核对结果都算替换——包括数字都有出处、只是口径核对没过的
+        // （2026-10-14 走查：英文回答同一张卡片出现 3 次；复测：同一卡片发两次，第一张缺 ROAS 列）；
+        // 不同标题的要前一张没核对上、后一张核对通过且同类型才算（走查 8：同一张卡出现两次）
+        return o?.card!.title === d.card!.title || (degraded && o?.verification?.status === "verified" && o.card!.type === d.card!.type);
       });
       if (later) item.superseded = true;
     });

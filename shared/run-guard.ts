@@ -34,6 +34,8 @@ export const NOTICE_FINAL_TIME = "已达到运行时间上限，最后一轮请 
 export const NOTICE_FINAL_CREDITS = "积分已用完，这一轮请 Agent 先写出总结";
 export const NOTICE_ASK = "已提醒提问：Agent 说要先问清信息，但没有发出问题";
 export const NOTICE_TOOL = "已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用";
+/** 运行保护请模型按核对结果重写整段回答（数字和口径 / 卡片对不上、实现细节外露、绝对化用语） */
+export const NOTICE_REWRITE = "已请 Agent 核对后重写回答";
 export const NOTICE_SWALLOWED = "已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字";
 
 /** runs.guard → 这次运行该有的提示（按发生顺序）；重新打开会话时据此补上（运行中的提示是事件流里来的） */
@@ -41,7 +43,8 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "count" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
+  else if (guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "cardText" || guard.toolNudged === "leak" || guard.toolNudged === "count") out.push(NOTICE_REWRITE);
   else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,7 +108,19 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts } = {
+  // 正文里关于卡片上某个对象的数和卡片不一致、卡片没取到数的对象正文却给了数、合计不是算出来的数、问「最差 3 个」卡片却写 Top 7（2026-10-14 走查 P0-2、复测 13）
+  cardText: {
+    zh: "（提醒：回答正文和卡片对不上：正文里某个对象的数字不是卡片上这一行的数，或者卡片上这一行没取到数（显示「—」）正文却给了数，或者合计不是工具算出的数，或者卡片写的个数和用户问的个数不一样。请重写回答：每个对象的数字只照卡片上那一行写；卡片上没取到数的对象写「这次没取到」；合计只用工具结果里的合计（不要自己加）；用户问几个就给几个，第一句直接列出来。卡片本身有错时先用同一个标题重新调用 show_card。只输出重写后的回答。）",
+    en: "(Reminder: the answer text does not match the card: a number for some item is not the number in that item's row on the card, or the card shows no value (\"—\") for an item but the text gives one, or a total is not a number the tools returned, or the card shows a different count than the user asked for. Rewrite the answer: write each item's numbers exactly as in its card row; for items the card has no value for, say they could not be fetched this time; use only totals from the tool results (do not add them up yourself); give exactly as many items as the user asked for, listed in the first sentence. If the card itself is wrong, call show_card again with the same title first. Output only the rewritten answer.)",
+    ja: "（リマインダー：回答の本文とカードが一致していません。ある項目の数字がカードのその行の数字と違う、カードでは値が取れていない（「—」）項目に本文で数字を書いている、合計がツールの出した数字ではない、またはカードの件数がユーザーの聞いた件数と違います。回答を書き直してください：各項目の数字はカードのその行どおりに書き、値が取れていない項目は「今回は取得できませんでした」と書きます。合計はツール結果の合計だけを使い（自分で足さない）、ユーザーが聞いた件数だけを最初の一文で挙げてください。カード自体が間違っている場合は、先に同じタイトルで show_card を呼び直してください。書き直した回答だけを出力してください。）",
+  },
+  // 正文里露出实现细节：工具名、字段名、「core」、返回字段、文件路径、端口、接口上限（2026-10-14 走查 P1-1、复测 14–16）
+  leak: {
+    zh: "（提醒：回答里写了用户看不懂的实现细节：工具名或英文字段名（例如 compute_metric、store.city 这类标识）、「core」、truncated 这类返回字段、文件路径、端口或接口大小上限。请重写整段回答：对象、属性、指标都写显示名（例如「门店 · 城市」）；公共本体就写「公共本体」；结果不全就说「只取到一部分，数字偏小」；不提工具、文件、端口和技术限制，也不要让用户去找别的 Agent。只输出重写后的回答。）",
+    en: "(Reminder: the answer contains implementation details the user cannot follow: tool names or English field identifiers (such as compute_metric or store.city), \"core\", result fields such as truncated, file paths, ports or payload size limits. Rewrite the whole answer: use display names for objects, properties and metrics; call the shared ontology just \"shared ontology\"; if results are incomplete, say only part of the data came back so the numbers are low; do not mention tools, files, ports or technical limits, and do not send the user to another agent. Output only the rewritten answer.)",
+    ja: "（リマインダー：回答にユーザーには分からない実装の詳細が含まれています：ツール名や英語のフィールド名（compute_metric、store.city など）、「core」、truncated のような結果のフィールド、ファイルパス、ポート、サイズ上限。回答全体を書き直してください：オブジェクト・属性・指標は表示名で書き、共通オントロジーは「共通オントロジー」とだけ書きます。結果が不完全なら「一部しか取得できず、数字は小さめです」と書きます。ツール・ファイル・ポート・技術的な制限には触れず、ほかのエージェントに頼むよう案内しないでください。書き直した回答だけを出力してください。）",
+  },
   // 问的是某个指标的数，这次只看了本体说明、没取数，回答以「需要的话我现在就算」收尾（门槛 A02-4）：现在就取数
   fetch: {
     zh: "（提醒：用户问的是这个指标的数，不是口径说明。现在就调用 compute_metric 把它算出来（用户已经说了的口径、范围、渠道照用，没说拆法就先给整体），再给出答案；不要再问要不要算。前面写过的文字用户已经看到了，不要重复。）",

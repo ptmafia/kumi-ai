@@ -106,6 +106,9 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.match(html, /2 个全部开启 · 指标计算、落地页诊断/);
   assert.match(html, /2 个里开启 1 个 · 查汇率/);
   assert.equal(html.match(/逐个设置/g)?.length, 2);
+  // 工具已并进技能（设计 2026-10-13 C6）：这一行与 Agent 编辑页、技能页签同一叫法「内置工具」，不再单列一类「工具」（走查 6a）
+  assert.match(html, />内置工具</);
+  assert.doesNotMatch(html, />工具</);
   // 整页只读（UX 审查 #19）：顶上一行说明，文本框只读，开关只读，没有保存栏
   assert.match(html, /role="note"[\s\S]*?只有所有者能修改。/);
   assert.match(html, /<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/);

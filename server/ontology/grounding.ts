@@ -55,6 +55,8 @@ function metricParts(result: unknown): MetricParts | null {
   };
   for (const r of Array.isArray(result.rows) ? result.rows : []) row(r);
   row(result.total);
+  // 排名结果里前 N 行的合计（topTotal）：正文写「这 3 个合计」时核对用
+  row(result.topTotal);
   for (const t of Array.isArray(result.totals) ? result.totals : []) row(t);
   if (isObj(result.previous)) {
     row(result.previous.total);
@@ -115,6 +117,8 @@ export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: s
   return r.labeled > r.consistent ? r : null;
 }
 export const computedOfRun = (runId: string): MetricNumbers[] => byRun.get(runId) ?? [];
+/** 这次运行 compute_metric 算出的全部数（值、分子、分母、合计）：正文里的合计核对用（shared/cards/card-text.ts totalMismatch） */
+export const computedPool = (runId: string): number[] => (partsByRun.get(runId) ?? []).flatMap((p) => [...p.values, ...p.numerators, ...p.denominators]);
 
 /** 一组消息里 compute_metric 的结果（工具结果正文「[step:…]」之后的 JSON） */
 export function computedNumbers(messages: Msg[]): MetricNumbers[] {

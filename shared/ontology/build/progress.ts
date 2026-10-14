@@ -203,6 +203,12 @@ export function progressLine(s: BuildState, locale: Locale = "zh"): string {
   return buildProgressText(buildProgressData(s), locale).line;
 }
 
+/** 已发布的本体在别的会话里读到时的进度行（不说「已建到第 8 步」：那是上一次搭建的步数，本体已经能用了） */
+export const PUBLISHED_LINE = msg("已发布 v{v}，可以在它基础上继续完善");
+export function publishedLine(v: number, locale: Locale = "zh"): string {
+  return translate(locale, PUBLISHED_LINE, { v });
+}
+
 /** 「还有 N 项按推荐暂定」；没有暂定项时 null */
 export function pendingLine(s: BuildState, locale: Locale = "zh"): string | null {
   const n = s.decisions.filter((d) => d.pending).length;

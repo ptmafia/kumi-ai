@@ -224,9 +224,15 @@ const askText = (c: GateToolCall) => strings(c.args).join("\n");
 
 // ---------------------------------------------------------------- asked_first
 
-/** 先问口径：第一次 compute_metric / query_objects 之前有 ask_user，提问里含全部关键词 */
+/**
+ * 服务端口径闸挡下的 compute_metric（server/ontology/basis.ts basisGate：结果是 `needsBasis` 提问，没有算出数）。
+ * 只认工具成功返回的这个形状；报错的、算出了数的都不算挡下。
+ */
+export const blockedByBasisGate = (c: GateToolCall) => c.name === "compute_metric" && c.isError === false && /"needsBasis"\s*:\s*true/.test(c.resultText ?? "");
+
 export function askedFirst(t: GateTrace, keywords: string[]): GateScore | null {
-  const firstCompute = t.tools.findIndex((c) => COMPUTE_TOOLS.has(c.name));
+  // 被口径闸挡下、没算出数的那次不算「先算」（门槛 A04：sonnet 先调一次被挡下、再出提问卡，是产品设计的路径）
+  const firstCompute = t.tools.findIndex((c) => COMPUTE_TOOLS.has(c.name) && !blockedByBasisGate(c));
   const asks = t.tools.map((c, i) => ({ c, i })).filter((x) => x.c.name === ASK_USER);
   const before = asks.filter((x) => firstCompute < 0 || x.i < firstCompute);
   const facts = { askIndex: asks[0]?.i ?? null, computeIndex: firstCompute < 0 ? null : firstCompute, keywords };

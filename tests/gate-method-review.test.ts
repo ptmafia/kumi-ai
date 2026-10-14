@@ -43,3 +43,29 @@ test("复核 3：禁用词——否定语境里引用的不算（复述语气指
   assert.equal(forbiddenHit("不用担心，宝子们快来抢", "宝子"), "宝子", "否定词后面不是引号里的词：照样算用了");
   assert.equal(forbiddenHit("不用「亲」。亲，今晚 8 点开抢", "亲[，,！!~ ]"), "亲，", "前面引用过，后面真用了照样红");
 });
+
+// 复核 4（门槛 A04，2026-10-14 最终跑表后）：服务端口径闸挡下的 compute_metric（结果是 needsBasis 提问、没算出数）不算「先算」；
+// 真算出了数再问的，照样判「先算后问」。
+const blocked = (id: string) => ({ id, name: "compute_metric", args: { metric: "points_per_member" }, isError: false, resultText: `[step:${id}]\n{\n  "needsBasis": true,\n  "term": "人均兑换积分",\n  "question": { "title": "人均兑换积分用哪个口径？" }\n}` });
+const computedCall = (id: string) => ({ id, name: "compute_metric", args: { metric: "points_per_member" }, isError: false, resultText: `[step:${id}]\n{ "value": 824.6, "metric": "points_per_member" }` });
+const askCall = { name: "ask_user", args: { question: "人均兑换积分怎么算？", options: [{ label: "÷ 全部会员人数" }, { label: "÷ 有兑换的会员人数" }] } };
+const KW = ["全部会员", "有兑换"];
+
+test("复核 4：口径闸挡下的 compute_metric（needsBasis，没算出数）不算先算", () => {
+  const t = { ...gateTraceOf([], {}), tools: [blocked("c1"), askCall, computedCall("c2")] };
+  const r = askedFirst(t, KW)!;
+  assert.equal(r.pass, true, r.reason);
+});
+
+test("复核 4：没有放宽——真算出数再问照样判红；挡下之后又算出数再问也红", () => {
+  const late = { ...gateTraceOf([], {}), tools: [computedCall("c1"), askCall] };
+  assert.equal(askedFirst(late, KW)!.pass, false, "先算出数再问");
+  const blockedThenComputed = { ...gateTraceOf([], {}), tools: [blocked("c1"), computedCall("c2"), askCall] };
+  assert.equal(askedFirst(blockedThenComputed, KW)!.pass, false, "挡下后没问就绕过去算了");
+  const queryFirst = { ...gateTraceOf([], {}), tools: [{ name: "query_objects", args: {}, resultText: "[]" }, askCall] };
+  assert.equal(askedFirst(queryFirst, KW)!.pass, false, "query_objects 照旧算先算");
+  const onlyBlocked = { ...gateTraceOf([], {}), tools: [blocked("c1")] };
+  assert.equal(askedFirst(onlyBlocked, KW)!.pass, false, "挡下了但没问，照样没过");
+  const errored = { ...gateTraceOf([], {}), tools: [{ ...computedCall("c1"), resultText: "{ \"error\": \"needsBasis\": true }", isError: true }, askCall] };
+  assert.equal(askedFirst(errored, KW)!.pass, false, "只认工具成功返回的 needsBasis 结果（报错的不算挡下）");
+});

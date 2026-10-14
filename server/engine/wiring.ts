@@ -695,7 +695,7 @@ export async function resumeKumiRun(
   if (session.activeRun && session.activeRun !== runId) return "gone";
   const { kumiHost } = await import("./durable/kumi-run.ts");
   const { SessionBusyError } = await import("./durable/host.ts");
-  // 持有会话直到这次运行结束（driveDurableRun 自己也会持有）：认领、登记期间不被空闲回收关掉
+  // 认领期间持有会话，不被空闲回收关掉
   let use: Awaited<ReturnType<ReturnType<typeof kumiHost>["use"]>>;
   try {
     use = await kumiHost().use({ workspaceId: ctx.workspaceId, sessionId: row.sessionId }, { resume: false });
@@ -719,6 +719,9 @@ export async function resumeKumiRun(
     if (use.created) await closeDurableSession(row.sessionId).catch(() => undefined);
     return "busy";
   }
+  // 认领到了：之后交给运行自己持有（driveDurableRun 的 use）。这里不留着，否则运行收尾时 releaseAfterRun 关不掉会话；
+  // 会话有未落定的输入时回收本来就不关，没有时被关了也无妨，运行会重新打开
+  use.release();
   if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
   let agent: Resource<AgentConfig>;
   try {
@@ -740,10 +743,7 @@ export async function resumeKumiRun(
   };
   const { RESUMED_NOTICE, TAKEOVER_NOTICE } = await import("./recovery");
   const notice = why === "takeover" ? TAKEOVER_NOTICE : RESUMED_NOTICE;
-  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice }).finally(() => {
-    use.release();
-    release();
-  });
+  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice }).finally(release);
   harnessRuns.set(runId, driving);
   return "resumed";
 }

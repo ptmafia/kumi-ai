@@ -119,17 +119,28 @@ test("A：设置后来收紧了，会话里存的更宽松的确认方式按设�
   await waitRunRow(r.body.runId);
 });
 
-test("B：Kumi 的免确认名单与默认确认方式按「权限与执行」生效", async () => {
-  // 免确认名单：默认确认方式仍是「始终询问」，名单里的工具自动放行（decidedBy = auto）
-  await setPerm({ autoApprove: [confirmName] });
+/** as 发起一次 Kumi 运行，返回它对要确认的工具的处理：completed 时返回 decidedBy，挂起时拒绝掉并返回 "awaiting" */
+const kumiDecision = async (as: { cookie: string }): Promise<string> => {
+  const s = await app.request("/sessions", "POST", {}, as);
+  assert.equal(s.status, 201, s.text);
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, as);
+  assert.equal(r.status, 201, r.text);
+  const act = await waitAction(r.body.runId);
+  if (act.status === "awaiting_approval") {
+    assert.equal((await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "不用了" }, as)).status, 200);
+    await waitRunRow(r.body.runId);
+    return "awaiting";
+  }
+  const done = await waitRunRow(r.body.runId);
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  return String((await repo(Actions).findOneByOrFail({ runId: r.body.runId })).decidedBy);
+};
+
+test("B：Kumi 的默认确认方式按「权限与执行」生效；设置里的旧免确认名单不再放行（改为按人授权）", async () => {
+  // 旧的工作空间级免确认名单（permissions.autoApprove，界面已不再编辑）：不放行，免确认只认发起人自己的授权
+  await setPerm({ approval: "sandbox", autoApprove: [confirmName] });
   try {
-    const s = await app.request("/sessions", "POST", {}, A);
-    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
-    assert.equal(r.status, 201, r.text);
-    const done = await waitRunRow(r.body.runId);
-    assert.equal(done.status, "completed", JSON.stringify(done));
-    const act = await repo(Actions).findOneByOrFail({ runId: r.body.runId });
-    assert.equal(act.decidedBy, "auto");
+    assert.equal(await kumiDecision(A), "awaiting");
   } finally {
     await setPerm(undefined);
   }
@@ -143,6 +154,29 @@ test("B：Kumi 的免确认名单与默认确认方式按「权限与执行」�
     assert.equal((await repo(Actions).findOneByOrFail({ runId: r.body.runId })).decidedBy, "solo");
   } finally {
     await setPerm(undefined);
+  }
+});
+
+test("按人授权：A 勾了「以后自动执行」只放行 A 自己发起的运行，B 的同类动作仍要确认；所有者上限「始终询问」时 A 的授权也不放行", async () => {
+  const grant = async (as: { cookie: string }, enabled: boolean) => {
+    const r = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: confirmName, enabled }, as);
+    assert.equal(r.status, 200, r.text);
+  };
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "c1", name: confirmName, args: {} }] };
+  });
+  await setPerm({ approval: "sandbox" });
+  await grant(A, true);
+  try {
+    assert.equal(await kumiDecision(A), "auto", "A 自己的运行按 A 的授权自动放行");
+    assert.equal(await kumiDecision(B), "awaiting", "B 发起的同类动作仍要确认");
+    // 所有者把上限收到「始终询问」：个人授权不能比上限更宽松
+    await setPerm(undefined);
+    assert.equal(await kumiDecision(A), "awaiting", "上限「始终询问」时 A 的个人授权也不放行");
+  } finally {
+    await setPerm(undefined);
+    await grant(A, false);
   }
 });
 

@@ -481,6 +481,7 @@ const dict: Record<string, string> = {
   "Kumi 每次回答前都会先读这段话。由所有者维护。": "Kumi reads this before every answer. Maintained by the owner.",
   "已恢复询问": "Kumi will ask again",
   "没能恢复询问：{error}": "Could not turn asking back on: {error}",
+  "所有者把 Kumi 的确认方式设成了「始终询问」，这里的操作暂不自动执行；所有者放宽后恢复生效。": "The owner set Kumi's confirmation mode to \"Always ask\", so these actions won't run automatically for now. They take effect again once the owner relaxes it.",
   "在 Kumi 会话的确认卡上勾「以后自动执行」后出现在这里，只对你自己的会话生效；恢复询问立即生效。": "Actions you set to run automatically on a Kumi confirmation card appear here. They apply only to your own conversations; turning asking back on takes effect right away.",
   "按人生效：每个人在确认卡上勾「以后自动执行」后，只对他自己的会话生效。": "Per person: when someone sets an action to run automatically on a confirmation card, it applies only to their own conversations.",
   "在「个性化」里查看我的": "See mine in Personalization",

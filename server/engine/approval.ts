@@ -284,10 +284,14 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
     let cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
     // Kumi：行上的免确认名单、审批时限不算数，按「权限与执行」现读（所有者运行中改了，下一次调用就生效）；
-    // 确认方式由 runApprovalMode 按同一份设置收紧（会话不能比设置更宽松），这里的 Solo 开关只是兜底
+    // 确认方式由 runApprovalMode 按同一份设置收紧（会话不能比设置更宽松），这里的 Solo 开关只是兜底。
+    // 免确认名单按人（UX 审查 #17）：只用运行发起人自己勾过的「以后自动执行」，别人的授权不放行他的运行；
+    // 个人授权是成员自己给的，不能比所有者的上限更宽松——上限「始终询问」时一律不放行（安全复审 A）
     if (isKumiConfig(cfg)) {
-      const perm = await (await import("./kumi.ts")).kumiPermissions(ctx.workspaceId);
-      cfg = { ...cfg, ...kumiApprovalFlags(perm.approval), autoApprove: perm.autoApprove, approvalTimeoutSeconds: perm.limits.approvalTimeoutSeconds };
+      const kumi = await import("./kumi.ts");
+      const perm = await kumi.kumiPermissions(ctx.workspaceId);
+      const by = (await runInitiator(ctx.workspaceId, event.runId)) ?? ctx.userId;
+      cfg = { ...cfg, ...kumiApprovalFlags(perm.approval), autoApprove: await kumi.kumiAutoApproveFor(ctx.workspaceId, by), approvalTimeoutSeconds: perm.limits.approvalTimeoutSeconds };
     }
     // durable 轨道（恢复批 V2）：动作号由 kumi-approval 扩展用 api.memo 定下（首个写入者生效），重启后重跑钩子拿到的是同一个；
     // 等待随钩子的中止信号结束（Harness 关闭 / 进程退出时不落「拒绝」，重开后钩子重跑、接着等同一张审批卡）

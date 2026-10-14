@@ -254,7 +254,7 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
     sandboxTools: !!platformSandbox(),
     ...kumiApprovalFlags(perm.approval),
     // 「以后自动执行」按人生效（UX 审查 #17）：只用发起人自己勾过的
-    autoApprove: userAutoApproveOf(settings, sender.userId),
+    autoApprove: effectiveUserAutoApprove(settings, sender.userId),
     subAgentIds: await delegateIds(me, perm),
     skillCreator: false,
     appCreator: false,
@@ -458,7 +458,12 @@ export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: bo
   return next;
 }
 
-/** 这个人自己的「以后自动执行」：审批钩子对 Kumi 运行按发起人读它（接口：kumiAutoApproveFor(workspaceId, 发起人 userId)） */
+/**
+ * 这个人自己的「以后自动执行」里现在真正放行的：审批钩子对 Kumi 运行按发起人读它（kumiAutoApproveFor(workspaceId, 发起人 userId)）。
+ * 个人授权是成员自己给的，不能比所有者在「权限与执行」里设的上限更宽松：上限「始终询问」时为空（名单照存，放宽后恢复生效）。
+ */
+export const effectiveUserAutoApprove = (settings: AssistantSettings | null | undefined, userId: string): string[] =>
+  kumiPermissionsOf(settings?.permissions).approval === "ask" ? [] : userAutoApproveOf(settings, userId);
 export async function kumiAutoApproveFor(workspaceId: string, userId: string): Promise<string[]> {
-  return userAutoApproveOf(await assistantSettings(workspaceId), userId);
+  return effectiveUserAutoApprove(await assistantSettings(workspaceId), userId);
 }

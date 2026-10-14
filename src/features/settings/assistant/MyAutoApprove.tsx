@@ -37,7 +37,11 @@ export function MyAutoApprove({ data, refresh }: { data: Pick<Bootstrap, "assist
         onRemove={(name) => void remove(name)}
         readOnly={false}
         resources={data.resources}
-        description={t("在 Kumi 会话的确认卡上勾「以后自动执行」后出现在这里，只对你自己的会话生效；恢复询问立即生效。")}
+        description={
+          (data.assistant?.approval ?? "ask") === "ask"
+            ? t("所有者把 Kumi 的确认方式设成了「始终询问」，这里的操作暂不自动执行；所有者放宽后恢复生效。")
+            : t("在 Kumi 会话的确认卡上勾「以后自动执行」后出现在这里，只对你自己的会话生效；恢复询问立即生效。")
+        }
       />
     </section>
   );

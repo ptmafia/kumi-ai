@@ -8,10 +8,14 @@ import { MyAutoApprove } from "../src/features/settings/assistant/MyAutoApprove.
 import { ApprovalCard } from "../src/features/conversation/ApprovalCard.tsx";
 
 test("个性化 → 自动执行的操作：列自己的，能恢复询问；没有时写「还没有」（#17）", () => {
-  const html = renderToStaticMarkup(h(MyAutoApprove, { data: { assistant: { agentId: "k", canEdit: false, version: 1, autoApprove: ["table_insert"] }, resources: [] } as any }));
+  const html = renderToStaticMarkup(h(MyAutoApprove, { data: { assistant: { agentId: "k", canEdit: false, version: 1, approval: "sandbox", autoApprove: ["table_insert"] }, resources: [] } as any }));
   assert.match(html, /data-my-auto-approve/);
   assert.match(html, /只对你自己的会话生效/);
   assert.match(html, /恢复询问/);
+  // 所有者上限「始终询问」：个人授权暂不生效，列表照列并写明原因（安全复审 A 的上限）
+  const capped = renderToStaticMarkup(h(MyAutoApprove, { data: { assistant: { agentId: "k", canEdit: false, version: 1, approval: "ask", autoApprove: ["table_insert"] }, resources: [] } as any }));
+  assert.match(capped, /始终询问/);
+  assert.match(capped, /暂不自动执行/);
   const none = renderToStaticMarkup(h(MyAutoApprove, { data: { assistant: { agentId: "k", canEdit: false, version: 1 }, resources: [] } as any }));
   assert.match(none, /还没有/);
   assert.equal(renderToStaticMarkup(h(MyAutoApprove, { data: { resources: [] } as any })), "", "没有 Kumi 时不显示");

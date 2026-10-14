@@ -103,6 +103,7 @@ import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 import { resendNarration } from "./read.ts";
 import { cardResendRequested } from "../../../shared/run-guard.ts";
+import { explainUnavailableTools } from "../tool-unavailable.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -311,6 +312,8 @@ function runExtension(sessionId: string): Extension {
           const rec = await awaitRun(sessionId, api.conversationId, { signal: signalOf(context) });
           if (!rec) return undefined;
           let messages = uiContextAfterInput(request.messages);
+          // 调到这次没有的工具（搭建结束后接着调搭建工具等）：harness 的「Tool x is not available」换成能照着做的说明（只改这次请求）
+          messages = explainUnavailableTools(messages, rec.tc.build);
           try {
             const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
             if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;

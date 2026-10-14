@@ -26,6 +26,8 @@
 
 **重新部署执行服务 Worker（2026-10-13，pi-durable 迁移）**：`sandbox/cloudflare-executor` 的 `/env` 协议加了 `argv`、`spill`、`omitted`、`truncate`、`flush`、`scan`（[SANDBOX.md](SANDBOX.md)「新协议需要重新部署；没部署时自动降级」）。线上 Worker 还是旧版时 Kumi 自动降级、照常工作，服务端日志会有 warn「执行服务是旧协议，已自动降级」。按上面第 2 步重新部署后：在一个会话里跑一条输出很长的命令（例如 `seq 1 100000`），bash 工具的诊断（运行追踪）里应出现 `Full output: /tmp/output-….log`，服务端日志不再出现那条 warn。
 
+**重新部署执行服务 Worker（2026-10-14，安全复审 O）**：桥接 Worker 给预览的 HTML 响应加了 `Content-Security-Policy: connect-src 'self'`（`withPreviewPolicy`，[APPS.md](APPS.md)「预览里的 SDK」的「出网」）。线上 Worker 是旧版时预览照常工作、只是没有这条限制。按上面第 2 步重新部署后：打开一次应用预览，浏览器开发者工具里预览页面的响应头应带这条 CSP，页面里 `fetch("https://example.com")` 被拦下。
+
 **执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
 - **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
 

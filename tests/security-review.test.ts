@@ -414,6 +414,11 @@ test("K：只有运行发起人能确认它挂起的写操作；会话分享给�
   const ev = await approvalEvent(r.body.runId);
   assert.equal(ev.requestedBy?.id, ctxA.userId);
   assert.ok(ev.requestedBy?.name, "带发起人的名字");
+  // 侧栏「等你处理」只数自己发起的运行
+  const pendingOf = async (who?: { cookie: string }) => ((await app.request("/sessions?limit=50", "GET", undefined, who)).body?.items ?? []).find((x: any) => x.id === s.body.id)?.pendingCount;
+  for (let n = 0; n < 50 && !(await pendingOf(A)); n++) await new Promise((res) => setTimeout(res, 20));
+  assert.equal(await pendingOf(A), 1, "发起人的会话列表里算等你处理");
+  assert.equal(await pendingOf(B), undefined, "别人的列表里不算");
   const byB = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true }, B);
   assert.equal(byB.status, 403, byB.text);
   const byOwner = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true });
@@ -463,21 +468,22 @@ test("N：共享会话里，非会话主人看不到「用到」里的个人记�
   const { writeMemory } = await import("../server/memory/store.ts");
   const { shareAsset } = await import("../server/assets/repo.ts");
   await writeMemory({ workspaceId: ws, userId: ctxA.userId }, { content: "我偏好按周看预算 SEC777", category: "preference", origin: "user" }, Date.now());
-  const runId = await runKumi(A, [{ name: "search_memory", args: { query: "预算" } }]);
+  const runId = await runKumi(A, [{ name: "remember", args: { content: "我负责的品牌是 SEC888" } }, { name: "search_memory", args: { query: "预算" } }]);
   assert.equal((await waitRunRow(runId)).status, "completed");
   const sid = (await repo(Runs).findOneByOrFail({ id: runId })).sessionId;
   const mine = await app.request(`/sessions/${sid}`, "GET", undefined, A);
   assert.match(mine.text, /SEC777/, "主人自己看得到");
+  assert.match(mine.text, /SEC888/);
   await shareAsset({ ...ctxA, trusted: true }, sid, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "view" }] });
   const theirs = await app.request(`/sessions/${sid}`, "GET", undefined, B);
   assert.equal(theirs.status, 200, theirs.text);
-  assert.doesNotMatch(theirs.text, /SEC777/, "别人的会话详情里看不到");
+  assert.doesNotMatch(theirs.text, /SEC777|SEC888/, "别人的会话详情里看不到（检索结果、记忆工具的参数）");
   assert.match(theirs.text, /个人记忆（仅会话主人可见）/);
   // 事件流（回放）同样
   const ev = await fetch(`${app.base}/api/runs/${runId}/events`, { headers: { cookie: B.cookie, "x-workspace-id": ws, origin: app.base } });
   const text = await ev.text();
   assert.equal(ev.status, 200);
-  assert.doesNotMatch(text, /SEC777/, "别人的事件流里看不到");
+  assert.doesNotMatch(text, /SEC777|SEC888/, "别人的事件流里看不到");
 });
 
 test("O：预览页面的 HTML 响应带 connect-src 'self'（不能直接把数据发到别的站点），WebSocket 升级与非 HTML 不动", async () => {

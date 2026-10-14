@@ -27,7 +27,10 @@ export type ActivityInput = {
   running: boolean;
   /** 已经发出、运行还没建立（乐观显示的那一轮） */
   sending?: boolean;
+  /** 等我确认的数（别人发起的运行里的不算） */
   approvals: number;
+  /** 这一步在等别人确认（只有运行发起人能确认）：他的名字 */
+  waitingFor?: string | null;
   questions: number;
   /** run_phase："sandbox" = 正在准备运行环境 */
   phase: string | null;
@@ -54,7 +57,7 @@ export function runActivity(i: ActivityInput): RunActivity | null {
   if (i.questions > 0) return { kind: "question", text: t("等待你回答"), key: "question", since: null, waiting: true };
   const running = i.steps.filter((s) => s.status === "running");
   const awaiting = i.steps.some((s) => s.status === "awaiting" || s.children.some((c) => c.status === "awaiting"));
-  if (awaiting) return { kind: "approval", text: t("等待你确认"), key: "approval", since: null, waiting: true };
+  if (awaiting || i.waitingFor) return { kind: "approval", text: i.waitingFor ? t("等待 {name} 确认", { name: i.waitingFor }) : t("等待你确认"), key: "approval", since: null, waiting: true };
   const step = running.at(-1);
   if (step) {
     const since = i.toolStartedAt?.(step.id) ?? null;

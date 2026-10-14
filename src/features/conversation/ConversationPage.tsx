@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { StepWaitingForContext } from "./Steps";
 import { canEdit as canEditRole } from "@/app/permissions";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { JumpToLatest } from "./JumpToLatest";
@@ -80,7 +81,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
   // 打开会话、运行结束、等你处理、页面回到前台时报告已读（侧栏未读点，docs/ui-patterns.md「运行中与等待」）
-  useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.live.approvals.length + c.live.questions.length}`);
+  useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.myAwaiting}`);
 
   if (c.status === "notFound")
     return (
@@ -123,7 +124,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const responder = lastTurn ? c.transcript.bylineOf?.(lastTurn)?.name : undefined;
   // 输入框底栏的运行状态（查看者处理不了确认，不显示）
   const status = canEdit ? (
-    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
+    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), c.myAwaiting)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
   ) : null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
@@ -183,6 +184,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
           <AppViewEnvContext.Provider value={appEnv}>
+          <StepWaitingForContext.Provider value={c.approvalWaitingFor}>
           <Transcript
             variant="page"
             {...c.transcript}
@@ -193,18 +195,19 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />
+          </StepWaitingForContext.Provider>
           </AppViewEnvContext.Provider>
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           <div className="mx-auto w-full max-w-[720px]">
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
-            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={live.approvals.length + live.questions.length > 0} />}
+            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={c.myAwaiting > 0} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}
             {canEdit && <MemoryNotice sessionId={sessionId} />}
             {c.buildGateDialog}
-            <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+            <Composer {...c.composer} status={live.running || c.myAwaiting ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>
       </section>

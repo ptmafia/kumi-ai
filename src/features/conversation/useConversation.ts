@@ -493,11 +493,16 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     if (live.running) setFinishedAnnouncement(null);
     wasRunning.current = live.running;
   }, [live.running]);
+  // 等确认的写操作只有运行发起人能处理（服务端 decideApproval，安全复审 K）：「等你处理」只数我的；别人的写成「等待 <名字> 确认」
+  const mineApproval = (a: PendingApproval) => !a.requestedBy || a.requestedBy.id === data.user.id;
+  const myApprovals = live.approvals.filter(mineApproval).length;
+  const approvalWaitingFor = myApprovals === 0 ? (live.approvals.find((a) => !mineApproval(a))?.requestedBy?.name || (live.approvals.length ? t("发起人") : null)) : null;
   // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
   const rawActivity = runActivity({
     running: live.running,
     sending: !!live.pendingUser,
-    approvals: live.approvals.length,
+    approvals: myApprovals,
+    waitingFor: approvalWaitingFor,
     questions: live.questions.length,
     phase: live.phase,
     reasoning: live.reasoning,
@@ -935,6 +940,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     agent,
     canEdit,
     live,
+    /** 等我处理的确认与提问数（别人发起的运行里的确认不算，安全复审 K） */
+    myAwaiting: myApprovals + live.questions.length,
+    /** 等别人确认时那个人的名字（我这边没有要处理的确认时），步骤与状态行写「等待 <名字> 确认」 */
+    approvalWaitingFor,
     /** 展开给 <Transcript> */
     transcript,
     finishedAnnouncement,

@@ -62,7 +62,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `RUN_WATCHDOG_GRACE_MS` | 60000 | 运行超过 Agent 的时间上限后再等这么久仍未停止就强制收尾 |
 | `RUN_WRAPUP_TIMEOUT_MS` | 按时间上限算 | 达到最大轮数 / 时间上限后收尾轮（不带工具，写总结）的时限；不设时取时间上限的十分之一、夹在 15～45 秒（见 ARCHITECTURE「运行保护」） |
 | `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` | 60000 / 120000 | 模型请求的连接时限 / 流式输出空闲时限（没有总时限，长输出不会被截断） |
-| `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
+| `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间（没有缓存工具清单的在运行开始时连，有的按需连）/ 长连接空闲时限 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
 | `MCP_UI_RESOURCE_MAX_BYTES` | 2097152 | 外部 MCP 界面 HTML 的大小上限 |
 | `SANDBOX_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限 |

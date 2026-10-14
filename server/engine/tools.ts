@@ -101,6 +101,7 @@ import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
 import { compileMcpBuildTools } from "./mcp-build-tools.ts";
+import { startupStep } from "./run-startup.ts";
 
 
 /**
@@ -127,6 +128,8 @@ export type McpConfig = {
   description?: string;
   /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
   uiEnabled?: boolean;
+  /** 发现工具时缓存的远端工具清单（server/mcp.ts discoverMcp）：齐全时运行开始不用先连上（lazyMcpConnection） */
+  tools?: unknown[];
 };
 
 /**
@@ -2943,10 +2946,74 @@ function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts:
     );
   });
 }
+type McpConnection = Awaited<ReturnType<typeof connectMcp>>;
+
+/** 连接上缓存的工具清单（discoverMcp 写的）覆盖了全部勾选的工具：不用先连上就能编译工具 */
+function cachedMcpTools(r: Resource<McpConfig>): McpConnection["tools"] | null {
+  const tools = (r.data.tools ?? []) as McpConnection["tools"];
+  const names = new Set(tools.map((t) => t.name));
+  return r.data.enabledTools.every((n: string) => names.has(n)) && tools.every((t) => t && t.inputSchema) ? tools : null;
+}
+
+/**
+ * 用缓存的工具清单先编译、真正的连接按需建立（运行启动性能，docs/ARCHITECTURE.md「运行启动」）：
+ * 远端 MCP 握手 + 列工具每个服务要一到几秒，原来每次运行开始（还要算上每个可委派子 Agent 的 MCP，逐个串行）都等它，
+ * 第一条消息要好几秒才提交进会话。现在：
+ *   - 工具定义用连接上缓存的清单（发现工具时写的；不全时调用方仍按原来的方式先连上再编译）；
+ *   - 主运行（tc.runId 有值）编译时就在后台开始连（与原来同时发生，只是不挡运行开始），失败时会话里给提示；
+ *     子 Agent 的工具集（runId 为空）第一次调用它的 MCP 工具时才连；
+ *   - 调用时等连接；连不上就把原因作为工具错误返回，下一次调用重新连；
+ *   - close() 随运行收尾（tc.mcpConnections）：还没连上的，连上后立即关掉。
+ */
+function lazyMcpConnection(tc: ToolContext, r: Resource<McpConfig>, tools: McpConnection["tools"], opts: McpConnectOptions): McpConnection & { ready(): Promise<McpConnection> } {
+  let pending: Promise<McpConnection> | undefined;
+  let conn: McpConnection | undefined;
+  let closed = false;
+  /** close() 时中止还在进行的连接（connectWithin 会把之后才连上的关掉） */
+  const stop = new AbortController();
+  const deadlineMs = Number(process.env.MCP_CONNECT_DEADLINE_MS) > 0 ? Number(process.env.MCP_CONNECT_DEADLINE_MS) : 30_000;
+  const ready = (): Promise<McpConnection> => {
+    if (closed) return Promise.reject(new Error("MCP 连接已关闭"));
+    if (pending) return pending;
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(deadlineMs), ...(tc.abortSignal ? [tc.abortSignal] : [])]);
+    const p: Promise<McpConnection> = connectWithin(tc.ctx, r.id, signal, opts).then(
+      (c) => (conn = c),
+      (e) => {
+        // 失败不缓存：下一次调用重新连
+        if (pending === p) pending = undefined;
+        if (closed) throw new Error("MCP 连接已关闭");
+        const reason = redactSecrets(e instanceof Error ? e.message : String(e));
+        console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败：` + reason);
+        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}` });
+        throw new Error(`MCP 服务「${r.name}」连接失败：${reason.slice(0, 500)}`);
+      },
+    );
+    pending = p;
+    return p;
+  };
+  return {
+    ready,
+    get client() {
+      // 只给界面资源用（fetchUiResource 只调 readResource）：转给真正的连接
+      return { readResource: async (uri: string, o?: { timeoutMs?: number }) => (await ready()).client.readResource(uri, o) } as unknown as McpConnection["client"];
+    },
+    tools,
+    callTool: async (params, o, retry) => (await ready()).callTool(params, o, retry),
+    // 不等还没连上的：中止它就返回（运行收尾不被挂住的服务拖住）
+    close: async () => {
+      closed = true;
+      stop.abort();
+      const c = conn;
+      conn = undefined;
+      if (c) await c.close();
+    },
+  };
+}
+
 export async function compileAllTools(
   tc: ToolContext,
 ): Promise<KumiTool<ToolContext>[]> {
-  const tools = await compileTools(tc);
+  const tools = await startupStep(tc.runId ? "compileTools" : "sub.compileTools", () => compileTools(tc));
   tc.coreToolNames = tools.map((t) => t.name);
   const taken = new Set(tools.map((t) => t.name));
   // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
@@ -2965,14 +3032,20 @@ export async function compileAllTools(
   const elicitFor = (r: (typeof wanted)[number]): McpConnectOptions => ({
     onElicit: (params) => mcpElicit(tc, r, currentCall.get(r.id) ?? "elicit", params),
   });
-  const settled = await Promise.allSettled(wanted.map((r) => connectWithin(tc.ctx, r.id, connectSignal, r.data.uiEnabled ? elicitFor(r) : {})));
+  // 有缓存工具清单的按需连接（lazyMcpConnection），没有的照旧先连上再编译
+  const cached = wanted.map((r) => cachedMcpTools(r));
+  const settled = await startupStep(tc.runId ? "mcpConnect" : "sub.mcpConnect", () =>
+    Promise.allSettled(wanted.map((r, i) => (cached[i] ? Promise.resolve(null) : connectWithin(tc.ctx, r.id, connectSignal, r.data.uiEnabled ? elicitFor(r) : {})))),
+  );
 
   for (const [i, r] of wanted.entries()) {
     const outcome = settled[i];
-    let connection: Awaited<ReturnType<typeof connectMcp>>;
+    let connection: McpConnection;
+    const cachedTools = cached[i];
+    const lazy = cachedTools ? lazyMcpConnection(tc, r, cachedTools, r.data.uiEnabled ? elicitFor(r) : {}) : undefined;
     try {
       if (outcome.status === "rejected") throw outcome.reason;
-      connection = outcome.value;
+      connection = lazy ?? outcome.value!;
     } catch (e) {
       // Task 17c：与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志）上的
       // 表现——MCP 资源配置了 bearer 密钥时，远端认证失败若在响应体/异常信息里
@@ -2992,11 +3065,13 @@ export async function compileAllTools(
       continue;
     }
     (tc.mcpConnections ??= []).push(connection);
+    // 主运行：后台先连上（不挡运行开始；失败时 lazyMcpConnection 发提示）
+    if (lazy && tc.runId) void lazy.ready().catch(() => undefined);
 
     const mid = r.id;
     // 带界面的工具（交互卡片 §5.7）：开了界面时在后台取界面资源并按 sha 缓存，工具结果出来时用
     const uiFetches = new Map<string, Promise<string | null>>();
-    if (r.data.uiEnabled)
+    if (r.data.uiEnabled && (!lazy || tc.runId))
       for (const t of connection.tools.filter((x: any) => r.data.enabledTools.includes(x.name))) {
         const uri = toolUiMeta(t).resourceUri;
         if (uri && !uiFetches.has(uri)) uiFetches.set(uri, fetchUiResource(tc.ctx, mid, uri, connection.client));
@@ -3080,6 +3155,8 @@ export async function compileAllTools(
             throw new Error(JSON.stringify(result.content).slice(0, 2000));
           // 模型拿 content（没有文字拿 structuredContent），_meta 只给界面；开了界面且这次运行有交互卡片时 details 记 mcp_ui
           const uri = toolUiMeta(mt).resourceUri;
+          // 按需连接的子 Agent 工具集编译时没预取界面：用到时再取
+          if (latest.data.uiEnabled && uri && !uiFetches.has(uri)) uiFetches.set(uri, fetchUiResource(tc.ctx, mid, uri, connection.client));
           const sha = latest.data.uiEnabled && uri && toolContext.showCard !== false ? await (uiFetches.get(uri) ?? Promise.resolve(null)) : null;
           return mcpToolResult(
             result,

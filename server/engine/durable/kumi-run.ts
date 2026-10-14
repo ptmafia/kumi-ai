@@ -104,6 +104,7 @@ import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type T
 import { resendNarration } from "./read.ts";
 import { cardResendRequested } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
+import { startupDone, startupStep } from "../run-startup.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -887,13 +888,13 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
   const { ctx, sessionId } = o;
   const cfg = o.agent.data;
   // 选模型按发起人权限（与旧路径同一个 ctx 读连接；工作空间 Models 是系统身份注册的，B3 遗留）
-  const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
+  const provider = cfg.providerId === "demo" ? null : await startupStep("provider", () => resource(ctx, cfg.providerId, "provider"));
   let use: SessionUse;
   // 别的实例刚跑完这个会话、正在交出所有权（多实例下运行结束就释放，见 releaseAfterRun）：短暂重试，不直接失败
   for (let attempt = 0; ; attempt++) {
     try {
       // 持有到运行结束：期间空闲回收 / 驱逐 / closeIfIdle 不会把它关掉（host.ts 使用计数）
-      use = await kumiHost().use({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
+      use = await startupStep("sessionOpen", () => kumiHost().use({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {}));
       break;
     } catch (e) {
       if (!(e instanceof SessionBusyError)) throw e;
@@ -911,7 +912,7 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
 async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Resource | null): Promise<DurableRunResult> {
   const { ctx, runId, sessionId, agent, tc } = o;
   const cfg = agent.data;
-  const wm = await workspaceModels(ctx.workspaceId);
+  const wm = await startupStep("workspaceModels", () => workspaceModels(ctx.workspaceId));
   ensureDemoProvider(wm.models);
   const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };
 
@@ -929,7 +930,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
   const cur = await s.root.agent(cc);
   // 恢复时沿用上次运行写下的模型与推理深度（这条消息当时指定的深度只有记录里有）
   if (!o.resume && (cur.model?.provider !== model.provider || cur.model?.modelId !== model.modelId || cur.thinkingLevel !== level))
-    await s.root.configure({ model, thinkingLevel: level }, cc);
+    await startupStep("configureModel", () => s.root.configure({ model, thinkingLevel: level }, cc));
 
   // R8：压缩按这次运行的 Agent（getter 现读），后台压缩打开；请求选项 / 重试跟连接走
   const stream = runStreamConfig(provider, cfg);
@@ -940,7 +941,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
   });
 
   // R5：生成参数与计量登记在 provider sessionId 上（provider 层并参数、Kumi 模型过积分闸、每次尝试计一次）
-  const providerSid = await s.root.commit(async (tx) => (await tx.doc(ProviderDoc, s.root.id)).sessionId, cc);
+  const providerSid = await startupStep("providerSid", () => s.root.commit(async (tx) => (await tx.doc(ProviderDoc, s.root.id)).sessionId, cc));
   // 演示流按 Agent 绑定的第一个技能（与旧 harness 的 skills[0] 同口径：只看 cfg.skillIds，不含内置 / 临时技能）
   if (!provider) await setDemoStream(ctx, cfg, tc, providerSid);
   const rec: RunRecord = {
@@ -987,7 +988,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
     demoConfigs.delete(providerSid);
   };
 
-  const before = await usageOf(s).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
+  const before = await startupStep("usageBefore", () => usageOf(s)).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
   const result = (status: DurableRunResult["status"], error: string, after: UsageSum): DurableRunResult => ({
     status,
     error,
@@ -1050,11 +1051,12 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
-      const sub = await s.submit({ content: o.content as never, runId, requestId }, prelude).catch((e) => {
+      const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;
       });
       markPlaced(true);
+      startupDone();
       rec2 = await sub.wait();
     }
     // 运行中插话（steer / followUp）各自是一次提交：等它们都落定，最后一个的结果就是这次运行的结果

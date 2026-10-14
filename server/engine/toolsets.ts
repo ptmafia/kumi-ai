@@ -57,10 +57,10 @@ export async function compileSubToolsets(
   const row = (await resource(rootTc.ctx, rootTc.agentId, "agent")) as Resource<AgentConfig>;
   // 主助手 Kumi：子 Agent 名单在这次运行的有效配置里（委派设置，server/engine/kumi.ts），行上是空的
   const root = rootTc.effectiveCfg ? { ...row, data: rootTc.effectiveCfg } : row;
-  const out = new Map<string, SubToolset>();
-  for (const agent of await reachableSubAgents(rootTc.ctx, root))
-    out.set(agent.id, await compileSubToolsetFor(rootTc, agent));
-  return out;
+  // 各子 Agent 并行编译，按名单顺序放进结果；子 Agent 的 MCP 第一次调用时才连（tools.ts lazyMcpConnection），不挡运行开始
+  const agents = await reachableSubAgents(rootTc.ctx, root);
+  const compiled = await Promise.all(agents.map((agent) => compileSubToolsetFor(rootTc, agent)));
+  return new Map(agents.map((agent, i) => [agent.id, compiled[i]] as const));
 }
 
 /** 合并工具：按名字去重，父 Agent 的定义优先，子 Agent 独有的追加在后。 */

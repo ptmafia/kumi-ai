@@ -273,6 +273,27 @@ test("非 JSON 响应原样返回文本；超过 256 KB 截断并标出 truncate
   assert.ok((big.data as string).length > 200_000);
 });
 
+test("引擎内部取数（maxBytes）：本体取数可以读更大的单次响应（默认 8 MB，环境变量可调）；不给 maxBytes 仍是 256 KB", async () => {
+  const { ENGINE_MAX_RESPONSE_BYTES, engineMaxResponseBytes, MAX_RESPONSE_BYTES } = await import("../server/integrations/engine.ts");
+  assert.equal(MAX_RESPONSE_BYTES, 256 * 1024, "给模型看的工具结果仍是 256 KB");
+  assert.equal(ENGINE_MAX_RESPONSE_BYTES, 8 * 1024 * 1024);
+  assert.equal(engineMaxResponseBytes(), ENGINE_MAX_RESPONSE_BYTES);
+  const integ = await load(owner, await make({ auth: { type: "none" } }));
+  const full = await callIntegration(owner, integ, "big", {}, { maxBytes: engineMaxResponseBytes() });
+  assert.equal(full.truncated, false);
+  assert.equal((full.data as { blob: string }).blob.length, 300_000, "整个响应解析成 JSON");
+  process.env.INTEGRATION_ENGINE_MAX_BYTES = "100000";
+  try {
+    assert.equal(engineMaxResponseBytes(), 100_000);
+    const cut = await callIntegration(owner, integ, "big", {}, { maxBytes: engineMaxResponseBytes() });
+    assert.equal(cut.truncated, true);
+    process.env.INTEGRATION_ENGINE_MAX_BYTES = "nope";
+    assert.equal(engineMaxResponseBytes(), ENGINE_MAX_RESPONSE_BYTES, "不合法的值按默认");
+  } finally {
+    delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
+  }
+});
+
 test("非 2xx：ok:false、带状态，平台错误截断并经工作空间脱敏器处理（回显的凭据被遮住）", async () => {
   const id = await make({}, { token: "ws-echoed-token-abc123" });
   const r = await callIntegration(owner, await load(owner, id), "fail", {});

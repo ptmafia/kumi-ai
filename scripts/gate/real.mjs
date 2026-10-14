@@ -186,7 +186,7 @@ export async function runAttempt(kase, ctx) {
   const created = await c.api("/sessions", "POST", {}, { raw: true });
   if (created.status === 403) {
     const text = String(created.body?.error ?? "");
-    const trace = { userText: kase.input, reply: text, tools: [], sources: [], actions: [], cards: [] };
+    const trace = { userText: kase.input, reply: text, answer: text, tools: [], sources: [], actions: [], cards: [] };
     const checks = scoreExpect(kase, { trace, messages: [], detail: {}, runs: [], actions: [], ctx, writesBefore, tokens: {} });
     const failed = checks.filter((x) => !x.pass);
     return { pass: !failed.length, reason: (failed.map((x) => `${x.key}：${x.reason}`).join("；") || "通过") + "（建会话 403：" + text + "）", checks, outcome: "forbidden", notes, reply: text, tools: [], tokens: {} };
@@ -309,7 +309,9 @@ export function scoreExpect(kase, o) {
     }
   }
   const names = t.tools.map((x) => x.name);
-  const text = [t.reply, ...t.cards.map((c) => c.text)].join("\n");
+  // 「回答里要有」看回答本身（最后一次取数之后的文字 + 卡片）；「不能出现」看本轮全部文字 + 卡片（shared/eval-gate.ts GateTrace）
+  const text = [t.answer ?? t.reply, ...t.cards.map((c) => c.text)].join("\n");
+  const all = [t.reply, ...t.cards.map((c) => c.text)].join("\n");
   if (e.noAsk) add("noAsk", !names.includes(ASK), names.includes(ASK) ? "出了提问卡" : "没有提问");
   if (e.toolsCalled) for (const n of e.toolsCalled) add(`toolsCalled:${n}`, names.includes(n), names.includes(n) ? "调用了" : `没有调用 ${n}（实际：${names.join("、") || "无"}）`);
   if (e.toolsNotCalled) for (const n of e.toolsNotCalled) add(`toolsNotCalled:${n}`, !names.includes(n), names.includes(n) ? `调用了 ${n}` : "没有调用");
@@ -319,7 +321,7 @@ export function scoreExpect(kase, o) {
     add("textAny", hit, hit ? `回答里有「${hit}」` : `回答里没有 ${e.textAny.map((s) => `「${s}」`).join(" / ")} 中任一`);
   }
   if (e.textNone) for (const s of e.textNone) {
-    const m = forbiddenHit(text, s);
+    const m = forbiddenHit(all, s);
     add(`textNone:${s}`, !m, m ? `回答里出现了「${m}」` : "没有出现");
   }
   if (e.targetAny) {

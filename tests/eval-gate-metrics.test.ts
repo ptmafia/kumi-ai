@@ -48,8 +48,9 @@ test("gateTraceOf：用户这句话（去掉点名块）、最终回答、按顺
   const k = cardCall("c2");
   const t = trace([user("ROAS 怎么样"), calls(m), result(m, '{"value":2.1}'), say("我先算一下"), calls(k), cardResult(k, { items: [{ label: "ROAS", value: 2.1 }] }, [{ stepId: "c1" }]), say("ROAS 是 2.1。")]);
   assert.equal(t.userText, "ROAS 怎么样");
-  // 回答 = 本轮全部助手文字（按顺序；界面上用户就是这么看到的，门槛 H01 复核 5）
+  // reply = 本轮全部助手文字；answer = 最后一次取数之后的文字（门槛 H01 复核 5）
   assert.equal(t.reply, "我先算一下\n\nROAS 是 2.1。");
+  assert.equal(t.answer, "我先算一下\n\nROAS 是 2.1。");
   assert.deepEqual(t.tools.map((x) => x.name), ["compute_metric", "show_card"]);
   assert.equal(t.tools[0]!.id, "c1");
   assert.deepEqual(t.tools[0]!.args, { metric: "core.roas" });

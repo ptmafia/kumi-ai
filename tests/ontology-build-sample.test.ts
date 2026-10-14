@@ -40,6 +40,39 @@ test("Meta 每日花费：按映射画像，一页 100 条；只有聚合统计"
   assert.equal(fake.callsOf("meta").length, 1, "只调一次");
 });
 
+test("单次响应过大：取样自动缩小日期范围（保留最近的一半）直到装得下；用尽才报人看得懂的错", async () => {
+  fake.reset();
+  const s = source("ad_spend_daily");
+  const base = { integration: "meta-ads", action: s.action, input: s.input, items: s.items, map: s.map, setting: { meta_account_id: FAKE_IDS.metaAccount }, range: { from: "2026-11-01", to: "2026-11-11" } };
+  // 超过 256 KB 但在引擎内部上限里：一次取完
+  fake.pad.meta = 5000;
+  const whole = await sampleSource(ctx, base);
+  assert.equal(whole.count, 99);
+  assert.equal(whole.narrowed, undefined);
+  fake.reset();
+  process.env.INTEGRATION_ENGINE_MAX_BYTES = "600000";
+  fake.pad.meta = 20_000;
+  try {
+    const r = await sampleSource(ctx, base);
+    assert.equal(r.count, 27, "最近 3 天 × 9 个活动");
+    assert.deepEqual(r.narrowed, { range: { from: "2026-11-09", to: "2026-11-11" } });
+    assert.deepEqual(fake.callsOf("meta").map((c) => JSON.parse(c.query.time_range).since), ["2026-11-01", "2026-11-06", "2026-11-09"]);
+    fake.reset();
+    fake.big.meta = true;
+    process.env.INTEGRATION_ENGINE_MAX_BYTES = "100000";
+    await assert.rejects(sampleSource(ctx, base), (e: any) => {
+      assert.equal(e.status, 502);
+      assert.equal(e.code, "too_large");
+      assert.match(e.source, /单日.*每页条数减到 \{size\} 条.*去掉用不到的字段/);
+      assert.deepEqual(e.params, { name: "Meta Ads", limit: "98 KB", day: "2026-11-11", size: 1 });
+      return true;
+    });
+  } finally {
+    delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
+    fake.reset();
+  }
+});
+
 test("Shopify 订单：不给映射按原始字段画像，邮箱打码", async () => {
   fake.reset();
   fake.shopify.orders.splice(0, Infinity, { id: "gid://shopify/Order/1", name: "#1", createdAt: "2026-11-01T01:00:00Z", email: "alice@example.com", customer: { id: "c1", phone: "+81 90-1234-5678" } }, { id: "gid://shopify/Order/2", name: "#2", createdAt: "2026-11-02T01:00:00Z", email: "bob@example.com" });

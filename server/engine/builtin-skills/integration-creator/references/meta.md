@@ -124,6 +124,7 @@ Graph API 接受 `Authorization: Bearer <令牌>` 请求头，`bearer` 认证直
 - `time_increment`：`1` 表示按天一行；本体按天取。
 - `filtering`：JSON 字符串，例如 `[{"field":"campaign.id","operator":"IN","value":["120200000000"]}]`。
 - 分页（游标）：响应里的 `paging.cursors.after` 填回参数 `after`；**响应里有 `paging.next` 才有下一页**。`limit` 每页条数（本体用 100–500）。
+- `get_insights` 本体按 **31 天一段**分别查（Meta 单次数据量有上限，官方建议按日期范围拆小）；单次响应仍然过大时系统会自动把日期再拆小、把 `limit` 减半重试，所以 `limit` 要是普通参数（不要写成 const）。
 
 ```json
 {

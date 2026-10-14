@@ -2,7 +2,7 @@
  * 假的广告与电商平台（计划 M1-6；M1-11 / M2 走查共用）：一个本地 http 服务，按 shared/ontology/standard-actions.ts 的标准读动作
  * 模拟 Meta Graph（cursor 分页、time_range、filtering）、Google Ads search（GAQL 里的日期范围、nextPageToken、可调页大小）、
  * Shopify GraphQL（客户端凭据换令牌、X-Shopify-Access-Token、variables.query 的 created_at / name 筛选、pageInfo 游标）、
- * GA4 runReport（offset / limit / rowCount）。可以注入失败（401 / 429 / 5xx）、超过 256 KB 的响应、延迟。
+ * GA4 runReport（offset / limit / rowCount）。可以注入失败（401 / 429 / 5xx）、超过 256 KB 的响应、每条记录加大（pad）、延迟。
  * 用法：const fake = await startFakePlatforms(); 往 fake.meta.insights 等数组里放数据；fake.integrations() 给出四个集成的定义与凭据。
  * 需要 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true"（集成引擎才放行 127.0.0.1）。
  */
@@ -31,9 +31,11 @@ export type FakePlatforms = {
   shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; tokensIssued: number };
   ga4: { rows: Ga4Row[] };
   /** 某个平台的请求一律回这个状态（times 次后恢复；不写 times = 一直） */
-  fail: Partial<Record<FakePlatform, { status: number; times?: number }>>;
+  fail: Partial<Record<FakePlatform, { status: number; times?: number; /** 回这个响应体（不给就是通用错误） */ body?: unknown }>>;
   /** 某个平台的请求回一个超过 256 KB 的响应 */
   big: Partial<Record<FakePlatform, boolean>>;
+  /** Meta insights 每条记录多带这么多字节（模拟 actions 数组很长的真实账户：页越大、日期越长，单次响应越大） */
+  pad: Partial<Record<FakePlatform, number>>;
   delayMs: Partial<Record<FakePlatform, number>>;
   calls: FakeCall[];
   callsOf(p: FakePlatform): FakeCall[];
@@ -87,6 +89,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     ga4: { rows: [] as Ga4Row[] },
     fail: {} as FakePlatforms["fail"],
     big: {} as FakePlatforms["big"],
+    pad: {} as FakePlatforms["pad"],
     delayMs: {} as FakePlatforms["delayMs"],
     calls: [] as FakeCall[],
   };
@@ -123,7 +126,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     const f = state.fail[platform];
     if (f && (f.times === undefined || f.times > 0)) {
       if (f.times !== undefined) f.times--;
-      return json(f.status, { error: { message: `fake ${platform} error ${f.status}`, code: f.status } });
+      return json(f.status, f.body ?? { error: { message: `fake ${platform} error ${f.status}`, code: f.status } });
     }
     // 认证
     if (platform === "shopify") {
@@ -162,7 +165,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
           const spend = rows.reduce((a, r) => a + Number(r.spend), 0);
           return page(rows.length ? [{ account_id: FAKE_IDS.metaAccount.slice(4), spend: spend.toFixed(2), account_currency: rows[0].account_currency, date_start: tr?.since, date_stop: tr?.until }] : []);
         }
-        return page(rows.map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), date_stop: r.date_start, ...r })));
+        const pad = state.pad.meta ? { actions_pad: "x".repeat(state.pad.meta) } : {};
+        return page(rows.map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), date_stop: r.date_start, ...r, ...pad })));
       }
       return json(400, { error: { message: "Unknown path", code: 100 } });
     }
@@ -241,6 +245,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     ga4: state.ga4,
     fail: state.fail,
     big: state.big,
+    pad: state.pad,
     delayMs: state.delayMs,
     calls: state.calls,
     callsOf: (p) => state.calls.filter((c) => c.platform === p),
@@ -248,6 +253,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       state.calls.length = 0;
       for (const k of Object.keys(state.fail)) delete state.fail[k as FakePlatform];
       for (const k of Object.keys(state.big)) delete state.big[k as FakePlatform];
+      for (const k of Object.keys(state.pad)) delete state.pad[k as FakePlatform];
       for (const k of Object.keys(state.delayMs)) delete state.delayMs[k as FakePlatform];
     },
     integrations() {

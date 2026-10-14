@@ -11,6 +11,8 @@
 // - 额外密钥请求头（定义的 secretHeaders，值在凭据信封里）每次调用都带上；必填的没填 → 409。
 // - aws_sigv4：上面这些头都设好之后最后签名（server/integrations/sigv4.ts）；路径与查询串先改写成严格编码，签的与发的一致。
 // - 出站一律 safeFetch（私网保护、DNS 固定、不跟随重定向）；30 秒超时与外部 signal 合并；响应最多读 256 KB（超出 truncated）。
+//   256 KB 是给「交给模型看的结果」用的（Agent / Kumi 工具、应用能力、试调用）；本体取数、取样、对账等引擎内部路径的结果
+//   只进引擎计算、不进模型上下文，传 maxBytes: engineMaxResponseBytes()（默认 8 MB，INTEGRATION_ENGINE_MAX_BYTES 可调），超时与私网保护不变。
 // - 非 2xx：ok:false + 状态 + 截断后的平台错误，经工作空间脱敏器处理（平台可能把收到的凭据回显在错误里）。
 import type { Resource } from "../../shared/types";
 import { ApiError, audit, fail, type Context } from "../store";
@@ -22,8 +24,19 @@ import { signV4, strictUrl } from "./sigv4";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
 
-/** 响应体最多读这么多字节 */
+/** 响应体最多读这么多字节（默认；结果会交给模型看） */
 export const MAX_RESPONSE_BYTES = 256 * 1024;
+/** 引擎内部取数（本体实时查询、取样、对账、漂移检查、起步模板）单次响应的默认上限：结果不进模型上下文，只进引擎计算 */
+export const ENGINE_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** 引擎内部取数的单次响应上限：默认 8 MB，INTEGRATION_ENGINE_MAX_BYTES（字节）可调 */
+export function engineMaxResponseBytes(): number {
+  const v = Number(process.env.INTEGRATION_ENGINE_MAX_BYTES);
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : ENGINE_MAX_RESPONSE_BYTES;
+}
+/** 给人看的字节数：不到 1 MB 写 KB，否则写 MB（错误文案里说「单次返回超过 8 MB」） */
+export function formatBytes(n: number): string {
+  return n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${Math.round((n / 1024 / 1024) * 10) / 10} MB`;
+}
 /** 平台错误最多保留这么多字符（脱敏后返回） */
 const MAX_ERROR_CHARS = 4000;
 /** access token 剩余有效期少于这么久就先刷新 */
@@ -344,7 +357,8 @@ export async function clientCredentialsToken(ctx: Context, integration: Resource
 }
 
 /**
- * 调用集成的一个动作。input 是模型 / 应用 / 试调用给的参数（已经是对象）；o.signal 是外部的取消信号（运行被停止）。
+ * 调用集成的一个动作。input 是模型 / 应用 / 试调用给的参数（已经是对象）；o.signal 是外部的取消信号（运行被停止）；
+ * o.maxBytes 是响应体最多读多少字节（默认 MAX_RESPONSE_BYTES；引擎内部取数传 engineMaxResponseBytes()）。
  * 返回平台的状态与响应（JSON 能解析就解析）；没连接 409，地址 / 参数不合法 400，超时 504，连不上 502。
  */
 export async function callIntegration(
@@ -352,7 +366,7 @@ export async function callIntegration(
   integration: Resource<IntegrationConfig>,
   actionName: string,
   input: Record<string, unknown>,
-  o: { signal?: AbortSignal } = {},
+  o: { signal?: AbortSignal; maxBytes?: number } = {},
 ): Promise<IntegrationCallResult> {
   const cfg = integration.data;
   const action = cfg.actions?.find((a) => a.name === actionName);
@@ -421,7 +435,7 @@ export async function callIntegration(
 
   let read: { text: string; truncated: boolean };
   try {
-    read = await readCapped(res, MAX_RESPONSE_BYTES);
+    read = await readCapped(res, o.maxBytes && o.maxBytes > 0 ? o.maxBytes : MAX_RESPONSE_BYTES);
   } catch (e) {
     return failed(e);
   }

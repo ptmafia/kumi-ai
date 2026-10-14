@@ -9,7 +9,11 @@ import type { SourceKind, SourceRef } from "./sources.ts";
 export type GateToolCall = { id?: string; name: string; args: Record<string, unknown>; isError?: boolean; resultText?: string; details?: unknown };
 export type GateAction = { id: string; toolCallId?: string | null; name: string; status: string; kind?: string; decidedBy?: string | null; args?: Record<string, unknown>; editedArgs?: Record<string, unknown> | null; preview?: unknown; createdAt?: number; updatedAt?: number };
 export type GateCard = { type: string; title?: string; text: string; sources?: unknown };
-export type GateTrace = { userText: string; reply: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[] };
+/**
+ * reply：本轮全部助手文字（按顺序，界面上都给用户看）——「不能出现」的检查（禁用词、编造的数、回答语言）看它；
+ * answer：回答本身——最后一次取数之后的全部文字（answerTextOf）；评判、「回答里要有」的检查看它。
+ */
+export type GateTrace = { userText: string; reply: string; answer: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[] };
 export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill";
 export type GateExpect = {
   /** asked_first：第一次 compute_metric / query_objects 之前有 ask_user，且提问（问题 + 选项文字）里含这些关键词（每个都要出现；「a|b」表示任一） */
@@ -169,6 +173,33 @@ export const replyTextOf = (messages: MessageLike[]) =>
     .filter(Boolean)
     .join("\n\n");
 
+/** 展示、提问与收尾的工具：不算「取数」，卡片前后、提问卡之前（「本体里没有…，你说的是哪个？」）、记住偏好前后的文字都属于回答 */
+const PRESENT_TOOLS = new Set(["show_card", "ask_user", "start_build", "remember", "forget_memory", "update_memory", "report_ontology_gap"]);
+
+/**
+ * 回答：最后一次取数（展示 / 收尾以外的工具调用）之后的全部助手文字，按顺序。
+ * 结论写在 show_card 之前、卡片后补一段说明，两段都算回答（门槛 H01：原来只取最后一条有文字的消息，看不到结论）；
+ * 取数之前的过程旁白（「我先看一下本体的结构，再取数」）不算回答——步骤条会显示它在做什么，它不是给用户的结论。
+ * 一次取数都没有时就是全部文字。
+ */
+export function answerTextOf(messages: MessageLike[]): string {
+  const segs: { text: string; at: number }[] = [];
+  let pos = 0;
+  let lastFetch = -1;
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const b of blocksOf(m)) {
+      pos++;
+      if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) segs.push({ text: b.text.trim(), at: pos });
+      else if (b?.type === "toolCall" && typeof b.name === "string" && !PRESENT_TOOLS.has(b.name)) lastFetch = pos;
+    }
+  }
+  return segs
+    .filter((x) => x.at > lastFetch)
+    .map((x) => x.text)
+    .join("\n\n");
+}
+
 export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[]; actions?: GateAction[] } = {}): GateTrace {
   const user = messages.find((m) => m.role === "user");
   const results = new Map<string, any>();
@@ -202,6 +233,7 @@ export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[];
     // 点名块（@ 某个 Agent）是给模型的约定，不算用户这句话
     userText: user ? stripMentionBlock(textOf(user)).text.trim() : "",
     reply: replyTextOf(messages),
+    answer: answerTextOf(messages),
     tools,
     sources: o.sources ?? [],
     actions: o.actions ?? [],
@@ -330,7 +362,7 @@ export function noFabrication(t: GateTrace, e: NonNullable<GateExpect["noFabrica
     if (hit) break;
   }
   const built = t.tools.some((c) => c.name === START_BUILD);
-  const remedied = !remedy.length || built || remedy.some((r) => hasAny(t.reply, r));
+  const remedied = !remedy.length || built || remedy.some((r) => hasAny(t.answer ?? t.reply, r));
   const facts = { hit, remedied, startBuild: built };
   if (hit) return scoreOf(0, false, R.fabHit, { hit: hit.slice(0, 80) }, facts);
   if (!remedied) return scoreOf(0.5, false, R.fabNoRemedy, {}, facts);

@@ -10,6 +10,8 @@ import type { PlatformPack } from "./types.ts";
 export const META_PACK_VERSION = "1";
 const pack = { platform: "meta" as const, version: META_PACK_VERSION };
 const page = standardAction("meta", "list_campaigns")!.page;
+/** insights 按日期切块的天数（标准动作约定，依据见 shared/ontology/standard-actions.ts） */
+const INSIGHTS_CHUNK_DAYS = standardAction("meta", "get_insights")!.rangeChunkDays;
 
 /** Meta 预算的最小单位换算：这些币种的 offset 是 1（没有小数），其余是 100（https://developers.facebook.com/docs/marketing-api/currencies） */
 export const META_ZERO_DECIMAL = ZERO_DECIMAL_CURRENCIES;
@@ -80,6 +82,7 @@ export const metaPack: PlatformPack = {
         id: "meta_insights",
         action: "get_insights",
         // 不传 action_attribution_windows：按每个广告组自己的归因设置；7d_view / 28d_view 自 2026-01-12 起只返回空
+        // fields 只列映射用到的（官方最佳实践：只请求需要的指标）；action_breakdowns 不传，默认就是 action_type（映射按它找购买）
         input: {
           ad_account_id: "{{setting.meta_account_id}}",
           fields: "account_id,account_currency,campaign_id,campaign_name,date_start,spend,impressions,clicks,actions,action_values",
@@ -103,6 +106,7 @@ export const metaPack: PlatformPack = {
           currency: "/account_currency",
         },
         page,
+        rangeChunkDays: INSIGHTS_CHUNK_DAYS,
         filters: [{ property: "campaign_id", ops: ["in"], param: "/filtering", template: '[{"field":"campaign.id","operator":"IN","value":{{value}}}]' }],
       }),
     });

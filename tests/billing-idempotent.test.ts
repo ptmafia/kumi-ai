@@ -1,7 +1,7 @@
 /**
  * 计费不会重复扣（发布门槛表 L 类；计划 2026-10-13-reliability-coherence-share-trust G2）：
  *   L01 一次模型响应：usage_events 一行、credit_ledger 扣减合计等于这一行的积分；
- *   L02 运行中 kill -9 后续跑：已完成的响应不再记第二行，重发的那一次只记一次；
+ *   L02 运行中 kill -9 后续跑：已完成的响应不再记第二行，重发的那一次只记一次；运行行的积分 / tokens 含被杀前已记的部分；
  *   L03 计费幂等：同一个幂等键（<runId>:<会话轨道>:g|cmp:<记录里已定上下文的哈希>，generation-params.ts meterKeyFor）写两次——
  *       先后、同时——只记一行、只扣一次；provider 层重放同一轮（同一上下文）只记一次，下一轮照常记；同一运行两次压缩、
  *       压缩后条数回落到早先值的请求都照常记（计费审查 I-1）；
@@ -122,7 +122,9 @@ test("L01：一次模型响应只扣一次——usage_events 一行，credit_led
   assert.match(rows[0].meterKey, /^run_l01:sid-l01:g:[0-9a-f]+$/);
 });
 
-test("L03：同一个幂等键先后写两次、同时写两次，都只记一行、只扣一次", async () => {
+test("L03：同一个幂等键先后写两次、同时写两次，都只记一行、只扣一次；去重命中计数（计费审查 M-5）", async () => {
+  const { counterValue } = await import("../server/metrics.ts");
+  const dup0 = counterValue("billing_meter_duplicates_total");
   const input = { workspaceId, userId: "u_idem", source: "conversation" as const, runId: "run_l03", providerId: kumi.id, model: FLASH.id, managed: true, usage: { input: 5000, output: 300, cacheRead: 0, cacheWrite: 0 } };
   const before = await used();
   const a = await meter.meterModelUsage({ ...input, meterKey: "run_l03:sid:3" });
@@ -132,6 +134,7 @@ test("L03：同一个幂等键先后写两次、同时写两次，都只记一�
   assert.equal(b.credits, 0);
   const [c, d] = await Promise.all([meter.meterModelUsage({ ...input, meterKey: "run_l03:sid:4" }), meter.meterModelUsage({ ...input, meterKey: "run_l03:sid:4" })]);
   assert.equal([c, d].filter((x) => x.duplicate).length, 1, "同时写：一个记上、一个被唯一键挡下");
+  assert.equal(counterValue("billing_meter_duplicates_total") - dup0, 2, "两次去重命中各计一次（kumi_billing_meter_duplicates_total）");
   const rows = await findRows<any>("usage_events", { runId: "run_l03" });
   assert.equal(rows.length, 2);
   assert.equal((await used()) - before, a.credits + (c.duplicate ? d.credits : c.credits), "只扣了两次（两个不同的键）");
@@ -168,7 +171,7 @@ test("L03（计费审查 I-1）：同一运行两次压缩都记；压缩后条�
   await call("sid-cmp", compactionCtx("[User]: 第一段\n[Assistant]: 第二段")); // 第二次压缩
   // 压缩后：条数回到 4，但内容是摘要 + 新的回答
   const after = ctxOf(4);
-  after.messages[0] = { ...after.messages[0], content: "The conversation history before this point was compacted into the following summary:\n\n<summary>\n前情\n</summary>" };
+  after.messages[0] = { ...(after.messages[0] as any), content: "The conversation history before this point was compacted into the following summary:\n\n<summary>\n前情\n</summary>" };
   after.messages[3] = { ...(after.messages[3] as any), content: [{ type: "text", text: "压缩后的新回答" }] };
   await call("sid-cmp", after);
   await wm.params.idle();
@@ -177,6 +180,21 @@ test("L03（计费审查 I-1）：同一运行两次压缩都记；压缩后条�
   assert.equal(rows.length, 4, JSON.stringify(keys));
   assert.equal(keys.filter((k) => /:cmp:/.test(k)).length, 2, "两次压缩各一行");
   assert.equal((await used()) - before, rows.reduce((a, r) => a + Number(r.credits), 0), "每一行都扣了");
+});
+
+test("M-4：续跑基线 = runs 行已有值与按 runId 汇总的 usage_events（模型行）的较大值，积分、成本、tokens 都在内", async () => {
+  const { resumeUsageBaseline } = await import("../server/engine/durable/kumi-run.ts");
+  const input = { workspaceId, userId: "u_idem", source: "conversation" as const, runId: "run_base", providerId: kumi.id, model: FLASH.id, managed: true, usage: { input: 4000, output: 100, cacheRead: 50, cacheWrite: 0 } };
+  const a = await meter.meterModelUsage({ ...input, meterKey: "run_base:sid:g:1" });
+  const b = await meter.meterModelUsage({ ...input, meterKey: "run_base:sid:g:2" });
+  await meter.meterSandboxMinutes({ workspaceId, userId: "u_idem", runId: "run_base", sessionId: "s_base", minutes: 3 }); // 沙箱分钟不进运行行积分
+  const base = await resumeUsageBaseline("run_base");
+  assert.ok(a.credits > 0);
+  assert.equal(base.credits, a.credits + b.credits);
+  assert.equal(base.costMicros, a.costMicros + b.costMicros);
+  assert.equal(base.input, 8000);
+  assert.equal(base.output, 200);
+  assert.equal(base.cacheRead, 100);
 });
 
 test("L04：上游第一次 503（服务繁忙）、自动重试第二次成功——只记返回了用量的那一次", async () => {
@@ -257,6 +275,12 @@ test("L02：运行中 kill -9、重启续跑——已完成的响应不记第二
     // 第 1 次（工具调用）+ 续跑重发的那一次（回答）；挂住被杀的那次没返回用量，不记
     assert.equal(rows.length, 2, JSON.stringify(keys));
     assert.ok(rows.some((r) => r.id === before[0].id), "被杀前那一行原样保留");
+    // 计费审查 M-4：运行行的积分 / tokens 以被杀前已记的为基线，不只算恢复后部分
+    const run = await findRow<any>("runs", { id: runId });
+    const sum = (k: string) => rows.reduce((a, r) => a + Number(r[k]), 0);
+    assert.equal(Number(run.credits), sum("credits"), "runs.credits = 按 runId 汇总的 usage_events");
+    assert.equal(Number(run.inputTokens), sum("inputTokens"), "runs.inputTokens 含被杀前那次请求");
+    assert.equal(Number(run.outputTokens), sum("outputTokens"));
   } finally {
     await chat.close();
     await tool.close();

@@ -21,6 +21,7 @@ import { EvalResults, EvalRuns, ModelPrices, Sessions, UsageEvents, Workspaces }
 import { id, now, resource, transaction, type Context } from "../store.ts";
 import { streamFor } from "../runtime.ts";
 import { log } from "../log.ts";
+import { inc } from "../metrics.ts";
 import { billingNow } from "./clock.ts";
 
 export type MeterInput = {
@@ -149,10 +150,14 @@ export function setDeductor(fn: Deductor | null): void {
 /** 记一次模型用量；credits 是毫积分，out = 透支用光（B3 的扣减给出），costMicros 是这一行的成本（微美元） */
 export async function meterModelUsage(m: MeterInput): Promise<{ eventId: string; credits: number; out: boolean; costMicros: number; duplicate?: true }> {
   const key = m.meterKey ? m.meterKey.slice(0, 200) : null;
-  // 同一次响应已经记过（崩溃恢复重放、多实例同时写）：不再记、不再扣
+  // 同一次响应已经记过（崩溃恢复重放、多实例同时写）：不再记、不再扣。命中计数 kumi_billing_meter_duplicates_total
+  // （崩溃后真实重发的上游请求也落在这里——上游收了两次，用户只扣一次，差额由平台承担，见 docs/ARCHITECTURE.md「计费 · 计量」）
   const dup = async () => {
     const prev = key ? await repo(UsageEvents).findOne({ where: { meterKey: key }, select: { id: true } }) : null;
-    return prev ? { eventId: prev.id, credits: 0, out: false, costMicros: 0, duplicate: true as const } : null;
+    if (!prev) return null;
+    inc("billing_meter_duplicates_total", { managed: m.managed ? "1" : "0" });
+    log.info("计量去重命中：同一请求已记过，不再扣", { runId: m.runId ?? null, meterKey: key, eventId: prev.id });
+    return { eventId: prev.id, credits: 0, out: false, costMicros: 0, duplicate: true as const };
   };
   if (key) {
     const prev = await dup();

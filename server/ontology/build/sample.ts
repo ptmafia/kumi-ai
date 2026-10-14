@@ -3,16 +3,19 @@
  * 返回打码后的样本行（只在会话里用）和画像（只有聚合统计，可以写进草稿的 profiles）。
  * - 给了 map（或给了类型和来源绑定 id）：按属性画像，个人信息按属性的 pii 打码；
  * - 没给：按原始字段路径画像，列名或值像个人信息的打码。
+ * 单次响应用引擎内部的上限（默认 8 MB，样本不进模型上下文前已经裁到 20 行）；仍然过大时系统自己缩小：
+ * 带日期的保留最近的一半日期重取（直到单日），再把页大小减半（动作支持页大小时），记在 narrowed 里；用尽才报 too_large。
  */
 import { ApiError, fail, resources, type Context } from "../../store";
-import { callIntegration } from "../../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
+import { tooLargeError } from "../live.ts";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { ExprError } from "../../../shared/ontology/expr.ts";
 import { sourcePlatform, standardAction } from "../../../shared/ontology/standard-actions.ts";
-import { applyMap, getPointer } from "../../../shared/ontology/map-expr.ts";
+import { applyMap, getPointer, setPointer } from "../../../shared/ontology/map-expr.ts";
 import { renderInput, templateVars } from "../../../shared/ontology/template.ts";
 import { maskRecord, maskPii } from "../../../shared/ontology/pii.ts";
-import { addDays } from "../../../shared/ontology/time.ts";
+import { addDays, rangeDays } from "../../../shared/ontology/time.ts";
 import { dateInZone } from "../../../shared/ontology/expr.ts";
 import { flattenRecord, piiByName, profileSample, type StoredProfile } from "../../../shared/ontology/build/profile.ts";
 import { formatOf } from "../../../shared/ontology/build/values.ts";
@@ -50,6 +53,8 @@ export type SampleResult = {
   rows: Record<string, unknown>[];
   /** 这一页的记录数 */
   count: number;
+  /** 单次响应过大、系统自动缩小后实际取样的日期范围 / 页大小（没缩小就没有） */
+  narrowed?: { range?: { from: string; to: string }; pageSize?: number };
   /** 画像（只有聚合统计，可以写进草稿 profiles） */
   profile: StoredProfile;
   items: string;
@@ -96,25 +101,48 @@ export async function sampleSource(ctx: Context, o: SampleInput): Promise<Sample
     const today = dateInZone(Date.now(), o.timezone || "UTC");
     range = { from: addDays(today, -30), to: addDays(today, -1) };
   }
-  const size = standardAction(sourcePlatform({ integration: integ.data.slug ?? "" }), o.action)?.page.size?.value;
-  let input: Record<string, unknown>;
-  try {
-    input = renderInput(structuredClone(o.input ?? {}), { setting: o.setting ?? {}, ...(range ? { range } : {}), page: size ? { size } : {} });
-  } catch (e) {
-    if (!(e instanceof ExprError)) throw e;
-    const name = String(e.params?.name ?? "");
-    if (name.startsWith("setting.")) fail(400, "要先在本体设置里填「{setting}」才能取样", { setting: name.slice(8) }, { code: "missing_setting" });
-    throw new ApiError(400, e.message, { params: e.params as Params, code: "bad_input" });
-  }
+  const page = standardAction(sourcePlatform({ integration: integ.data.slug ?? "" }), o.action)?.page;
+  let size = page?.size?.value;
+  const render = (r: typeof range, sz: number | undefined): Record<string, unknown> => {
+    try {
+      let input = renderInput(structuredClone(o.input ?? {}), { setting: o.setting ?? {}, ...(r ? { range: r } : {}), page: sz ? { size: sz } : {} });
+      if (sz && page?.size?.param && (sz !== page.size.value || getPointer(input, page.size.param) === undefined)) input = setPointer(input, page.size.param, sz);
+      return input;
+    } catch (e) {
+      if (!(e instanceof ExprError)) throw e;
+      const name = String(e.params?.name ?? "");
+      if (name.startsWith("setting.")) fail(400, "要先在本体设置里填「{setting}」才能取样", { setting: name.slice(8) }, { code: "missing_setting" });
+      throw new ApiError(400, e.message, { params: e.params as Params, code: "bad_input" });
+    }
+  };
+  const usesRange = !!range && templateVars(o.input ?? {}).some((v) => v.startsWith("range."));
+  const narrowed: NonNullable<SampleResult["narrowed"]> = {};
   let res;
-  try {
-    res = await callIntegration(ctx, integ, o.action, input, { signal: o.signal });
-  } catch (e) {
-    if (e instanceof ApiError && e.code === "integration_not_connected") fail(409, "「{name}」还没连接：连接账号后再取样", { name: integ.name }, { code: "integration_not_connected" });
-    throw e;
+  for (;;) {
+    const input = render(range, size);
+    try {
+      res = await callIntegration(ctx, integ, o.action, input, { signal: o.signal, maxBytes: engineMaxResponseBytes() });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "integration_not_connected") fail(409, "「{name}」还没连接：连接账号后再取样", { name: integ.name }, { code: "integration_not_connected" });
+      throw e;
+    }
+    if (!res.ok || !res.truncated) break;
+    // 取样只要少量：保留最近的一半日期再取，到单日再把页大小减半
+    const days = usesRange ? rangeDays(range!) : 0;
+    if (days > 1) {
+      range = { from: addDays(range!.to, -(Math.ceil(days / 2) - 1)), to: range!.to };
+      narrowed.range = range;
+      continue;
+    }
+    if (size && page?.size?.param && size > 1) {
+      size = Math.floor(size / 2);
+      narrowed.pageSize = size;
+      continue;
+    }
+    const e = tooLargeError(integ.name, { day: days === 1 ? range!.from : undefined, size: size && page?.size?.param ? size : undefined });
+    throw new ApiError(502, e.message, { params: e.params, code: "too_large" });
   }
   if (!res.ok) fail(502, "「{name}」返回了错误（HTTP {status}），这次没取到样本", { name: integ.name, status: res.status }, { code: "platform_error" });
-  if (res.truncated) fail(502, "「{name}」单次返回超过 256 KB：缩小日期范围或减少字段再取样", { name: integ.name }, { code: "too_large" });
   const items = o.items ?? guessItems(res.data) ?? "";
   const raw = getPointer(res.data, items);
   const records: unknown[] = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
@@ -130,5 +158,5 @@ export async function sampleSource(ctx: Context, o: SampleInput): Promise<Sample
   const extra = o.raw
     ? { records, envelope: envelopeOf(res.data, items), inputKeys: Object.keys((integ.data.actions?.find((a) => a.name === o.action)?.input?.properties as Record<string, unknown> | undefined) ?? {}) }
     : {};
-  return { integration: { id: integ.id, name: integ.name, slug: integ.data.slug ?? "" }, action: o.action, rows, count: records.length, profile, items, ...extra };
+  return { integration: { id: integ.id, name: integ.name, slug: integ.data.slug ?? "" }, action: o.action, rows, count: records.length, profile, items, ...(Object.keys(narrowed).length ? { narrowed } : {}), ...extra };
 }

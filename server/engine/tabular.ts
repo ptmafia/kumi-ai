@@ -2,6 +2,7 @@
 // 不需要沙箱：CSV / TSV 按 RFC 4180 解析，XLSX 用 fflate 解压后读 sharedStrings 与工作表 XML，JSON 直接解析。
 // 结果是 { columns, rows: [{ 列名: 值 }] }，模型用 $ref 精确引用（`<id>#/rows/3/revenue`）。行数、字节数都有上限，截断时明写。
 import { unzipSync, strFromU8 } from "fflate";
+import { personalColumn } from "../../shared/pii-text.ts";
 
 /** 一次最多返回的行数（默认）与上限；单次结果的 JSON 字节上限 */
 export const TABLE_DEFAULT_ROWS = 200;
@@ -163,7 +164,7 @@ function jsonTable(v: unknown): (ParsedTable & { path: string }) | null {
 // ---------------------------------------------------------------- 入口
 
 export type TableResult =
-  | { type: "table"; columns: string[]; rows: Record<string, Cell>[]; totalRows: number; offset: number; truncated: boolean; note?: string; sheet?: string; sheets?: string[]; droppedColumns?: number }
+  | { type: "table"; columns: string[]; rows: Record<string, Cell>[]; totalRows: number; valueCounts?: Record<string, Record<string, number>>; offset: number; truncated: boolean; note?: string; sheet?: string; sheets?: string[]; droppedColumns?: number }
   | { type: "json"; value: unknown; truncated: boolean; note?: string };
 
 /**
@@ -212,6 +213,41 @@ export function parseTableFile(file: { name: string; mimeType: string; bytes: Ui
   return { type: "table", table, rawColumns };
 }
 
+/** 分类计数只给取值种类少的列：种类 ≤ 这个数，且不超过行数的一半（每行都不同的列——姓名、编号——没有意义） */
+const COUNT_MAX_VALUES = 12;
+
+/**
+ * 全表（不只是这一页）的分类计数：{ 列名: { 取值: 行数 } }。只算文字 / 布尔取值的列；列名像个人信息的（手机、邮箱、证件号…，
+ * shared/pii-text.ts personalColumn）一律不算，免得把原值带出去。没有这样的列返回 undefined。
+ */
+function valueCountsOf(table: ParsedTable): Record<string, Record<string, number>> | undefined {
+  const total = table.rows.length;
+  if (total < 2) return undefined;
+  const out: Record<string, Record<string, number>> = {};
+  for (const col of table.columns) {
+    if (personalColumn(col)) continue;
+    const counts = new Map<string, number>();
+    let ok = true;
+    for (const r of table.rows) {
+      const v = r[col];
+      if (v === null || v === undefined || v === "") continue;
+      if (typeof v !== "string" && typeof v !== "boolean") {
+        ok = false;
+        break;
+      }
+      const k = String(v);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+      if (counts.size > COUNT_MAX_VALUES) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok || !counts.size || counts.size > Math.floor(total / 2)) continue;
+    out[col] = Object.fromEntries(counts);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; limit?: number }): TableResult {
   const total = table.rows.length;
   const offset = Math.min(Math.max(0, Math.floor(Number(o.offset) || 0)), total);
@@ -234,11 +270,14 @@ function pageOf(table: ParsedTable, rawColumns: number, o: { offset?: number; li
   else if (offset > 0) notes.push(`这是第 ${offset + 1}–${end} 行（共 ${total} 行）`);
   if (dropped) notes.push(`列太多，只保留了前 ${TABLE_MAX_COLUMNS} 列`);
   if (table.sheets) notes.push(`这是工作表「${table.sheet}」；其他工作表用 sheet 参数读`);
+  const counts = valueCountsOf(table);
   return {
     type: "table",
     columns: table.columns,
-    rows,
     totalRows: total,
+    // 全表的分类计数排在行前面：问「有几个金卡」时模型直接读数，不用自己在几十行里数（门槛 I07：deepseek 把 5 个数成 6 个）
+    ...(counts ? { valueCounts: counts } : {}),
+    rows,
     offset,
     truncated,
     ...(notes.length ? { note: notes.join("；") } : {}),

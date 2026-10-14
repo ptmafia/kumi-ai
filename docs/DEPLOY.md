@@ -208,6 +208,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `SANDBOX_WATCH_POLL_MS` | 500 | 监视沙箱文件变化（技能目录等）的轮询间隔 |
 | `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
 | `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
+| `INTEGRATION_ENGINE_MAX_BYTES` | 8388608 | 本体实时查询、取样、对账、漂移检查等引擎内部调用单次响应的上限（结果只进引擎计算、不进模型上下文）；仍过大时实时查询自动拆小日期 / 减小页大小重试。Agent / Kumi 工具、应用能力、试调用给模型看的结果固定 256 KB，不受它影响 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |
@@ -287,6 +288,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
 | `kumi_instance_id_conflicts_total` | 同一个 `INSTANCE_ID` 另有活进程（应为 0；不为 0 说明有进程没设唯一的 `INSTANCE_ID`） |
+| `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |

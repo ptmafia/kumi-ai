@@ -467,3 +467,10 @@ test("文案里有绝对化用语（全网最低、史上最）补一轮重写",
   const ok = lg.askNudgeFor({ ...(rec as object), runId: "r-copy2" } as never, [{ role: "user", content: "写三条推送" }, { role: "assistant", content: [{ type: "text", text: "1. 双 11 返场，老客专享价" }], stopReason: "stop" }] as never);
   assert.equal(ok, null);
 });
+
+test("回答的写法：结论永远在第一句——不以过程旁白、范围或口径说明开头，口径与范围放括注或第二句（门槛 H01 / A03）", async () => {
+  const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
+  assert.match(KUMI_PROMPT, /第一句就是结论/);
+  assert.match(KUMI_PROMPT, /不要以过程/);
+  assert.match(KUMI_PROMPT, /括注或紧跟的第二句/);
+});

@@ -70,9 +70,10 @@ test("复核 4：没有放宽——真算出数再问照样判红；挡下之后
   assert.equal(askedFirst(errored, KW)!.pass, false, "只认工具成功返回的 needsBasis 结果（报错的不算挡下）");
 });
 
-// 复核 5（门槛 H01）：回答 = 本轮全部助手文字（界面上按顺序都给用户看），不再只取最后一条有文字的助手消息。
+// 复核 5（门槛 H01）：回答 = 最后一次取数之后的全部助手文字（卡片前后都算），不再只取最后一条有文字的助手消息；取数前的过程旁白不算回答。
+// 「不能出现」的检查（禁用词、编造的数、语言）看本轮全部文字（trace.reply）。
 // 结论写在 show_card 前、卡片后只有补充说明时，评判看得到结论；开头先铺垫 / 先铺数据的，评判同样看得到（不放宽）。
-test("复核 5：评判与门槛的回答取本轮全部助手文字（结论在卡片前也算；开头的铺垫照样被看到）", async () => {
+test("复核 5：评判与门槛的回答取最后一次取数之后的全部助手文字（结论在卡片前也算；取数后的铺垫照样被看到）", async () => {
   const { caseFromMessages } = await import("../server/evals/records.ts");
   const u = { role: "user", runId: "r", data: { role: "user", content: [{ type: "text", text: "618 投得怎么样" }] } };
   const a = (content: any[]) => ({ role: "assistant", runId: "r", data: { role: "assistant", content } });
@@ -83,7 +84,22 @@ test("复核 5：评判与门槛的回答取本轮全部助手文字（结论在
   assert.equal(c.actualOutput, "618 整体不及预期：ROAS（平台口径）1.4，低于 2 的目标。\n\n几点提示：上面的 ROAS 都是平台口径。");
   assert.equal(c.trace!.reply, c.actualOutput);
   const pre = [u, a([{ type: "text", text: "先说明一下口径。" }, card]), res, a([{ type: "text", text: "整体不及预期。" }])];
-  assert.match(caseFromMessages(pre as any).actualOutput, /^先说明一下口径。/, "开头的铺垫照样排在最前，评判按「首句」看得到");
+  assert.match(caseFromMessages(pre as any).actualOutput, /^先说明一下口径。/, "取数之后、卡片之前的铺垫照样排在最前，评判按「首句」看得到");
+  // 取数之前的过程旁白不算回答（步骤条会显示在做什么）；但「不能出现」的检查看本轮全部文字
+  const calc = { type: "toolCall", id: "m1", name: "compute_metric", arguments: { metric: "roas" } };
+  const calcRes = { role: "toolResult", runId: "r", data: { role: "toolResult", toolCallId: "m1", toolName: "compute_metric", isError: false, content: [{ type: "text", text: "{\"value\":1.4}" }] } };
+  const narrated = [u, a([{ type: "text", text: "我先看一下 618 本体的结构，再取数。" }, calc]), calcRes, a([{ type: "text", text: "618 整体不及预期。" }, card]), res, a([{ type: "text", text: "要不要拆到活动？" }])];
+  const n = caseFromMessages(narrated as any);
+  assert.equal(n.actualOutput, "618 整体不及预期。\n\n要不要拆到活动？");
+  assert.equal(n.trace!.answer, n.actualOutput);
+  assert.match(n.trace!.reply, /^我先看一下 618 本体的结构/, "reply 仍是全部文字（禁用词、编造的数、语言看它）");
+  // 结论之后又去取数、再补一句：只有最后一次取数之后的算回答（结论写在取数前，评判看不到——不放宽）
+  const late = [u, a([{ type: "text", text: "整体不及预期。" }, calc]), calcRes, a([{ type: "text", text: "补充：Meta 1.2。" }])];
+  assert.equal(caseFromMessages(late as any).actualOutput, "补充：Meta 1.2。");
+  // 提问卡不是取数：提问之前对用户说的话（「本体里没有坑位费，你说的是合作费用吗」）算回答
+  const askCall = { type: "toolCall", id: "q1", name: "ask_user", arguments: { title: "是哪个？" } };
+  const asked = [u, a([{ type: "text", text: "我先查一下。" }, calc]), calcRes, a([{ type: "text", text: "本体里没有「坑位费」，最接近的是合作费用。" }, askCall])];
+  assert.equal(caseFromMessages(asked as any).actualOutput, "本体里没有「坑位费」，最接近的是合作费用。");
 });
 
 // 复核 6（A03 / H07 记忆串扰）：A03、H01 每次之前把所有者记忆恢复成种子那几条；H07 串行。是恢复题目前提，不是放宽：

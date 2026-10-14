@@ -13,7 +13,7 @@ import { repo } from "../../db/data-source.ts";
 import { Assets, OntoObjects, OntoRules } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
-import { callIntegration } from "../../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
 import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
@@ -169,7 +169,7 @@ async function campaignSamples(ctx: Context, fragment: OntologyDef, build: Templ
     if (!integ) continue;
     try {
       const input = renderInput(structuredClone(src.input), { setting: values, page: { size: 50 } });
-      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>);
+      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
       if (!res.ok) continue;
       const raw = getPointer(res.data, src.items);
       for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
@@ -221,7 +221,7 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   const input = src ? renderInput(structuredClone(src.input), { setting: {}, page: { size: Math.min(size, 100) } }) : {};
   let res;
   try {
-    res = await callIntegration(ctx, integ, from.action, input as Record<string, unknown>);
+    res = await callIntegration(ctx, integ, from.action, input as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
   } catch (e) {
     if (e instanceof ApiError && e.code === "integration_not_connected") notConnected(integ.id, integ.name);
     throw e;

@@ -641,8 +641,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     canEdit,
     canConfigure,
     // Kumi 会话的「以后自动执行」按人生效：能运行的人都能给自己勾（UX 审查 #17）；
-    // 所有者把上限设成「始终询问」时个人授权不生效（服务端同样不放行），卡上不给这个勾选
-    canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) && (data.assistant?.approval ?? "ask") !== "ask" : canConfigure,
+    // 所有者关了「允许成员设置自动执行」时个人授权不生效（服务端同样不放行、不让新加），卡上不给这个勾选
+    canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) && data.assistant?.memberAutoApprove !== false : canConfigure,
     archived: !!session?.archived,
     running: live.running,
     liveRun: activity ? { activity, reasoningMs: live.reasoningMs } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,

@@ -73,6 +73,23 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
             {...readOnlyGuard(readOnly)}
           />
         </div>
+        {/* 「以后自动执行」按人生效（UX 审查 #17）：每个人在「个性化」里管自己的，这里只有总开关，不列别人的。
+            个人授权在任何确认方式下都生效（上面的确认方式只管会话），所有者可以整体关掉（主控裁定 2026-10-14） */}
+        <div data-auto-approve-note className={box}>
+          <PermissionSwitch
+            id="assistant-member-auto-approve"
+            title={t("允许成员设置自动执行")}
+            description={t("打开后，每个人可以在确认卡上勾「以后自动执行」，之后他自己发起的同类操作不再询问；改团队记忆等操作仍每次确认。关掉后所有人（包括你）的都暂停，名单保留，重新打开即恢复。")}
+            note={
+              <button type="button" className="rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
+                {t("在「个性化」里查看我的")}
+              </button>
+            }
+            checked={p.memberAutoApprove}
+            onChange={(v) => set({ memberAutoApprove: v })}
+            readOnly={readOnly}
+          />
+        </div>
       </Block>
       <Block id="assistant-abilities" title={t("执行能力")}>
         {/* 运行代码是 Kumi 的内置能力、默认开启，不单独开关；执行前要不要确认跟着上面的确认方式。执行服务没开通时说明 */}
@@ -91,16 +108,6 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
           <PermissionSwitch title={FIELD_LABEL.interactiveUi} description={permissionDescription.interactiveUi()} checked={p.interactiveUi} onChange={(v) => set({ interactiveUi: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.workspaceAssets} description={permissionDescription.workspaceAssets()} checked={p.workspaceAssets} onChange={(v) => set({ workspaceAssets: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.memoryWrite} description={permissionDescription.memoryWrite()} checked={p.memoryWrite} onChange={(v) => set({ memoryWrite: v })} readOnly={readOnly} />
-        </div>
-        {/* 「以后自动执行」按人生效（UX 审查 #17）：每个人在「个性化」里管自己的，这里只说明，不列别人的 */}
-        <div data-auto-approve-note className="flex flex-col gap-0.5">
-          <p className="m-0 text-ui font-medium text-ink">{FIELD_LABEL.autoApprove}</p>
-          <p className="m-0 text-caption text-ink-3">
-            {t("按人生效：每个人在确认卡上勾「以后自动执行」后，只对他自己的会话生效。")}{" "}
-            <button type="button" className="rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
-              {t("在「个性化」里查看我的")}
-            </button>
-          </p>
         </div>
       </Block>
       <Block id="assistant-delegate" title={t("委派")} description={t("Kumi 遇到合适的任务时交给这些 Agent 处理。每个人只能委派给自己看得到的 Agent。")}>

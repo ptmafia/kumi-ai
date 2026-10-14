@@ -120,7 +120,7 @@ test("A：设置后来收紧了，会话里存的更宽松的确认方式按设�
 });
 
 /** as 发起一次 Kumi 运行，返回它对要确认的工具的处理：completed 时返回 decidedBy，挂起时拒绝掉并返回 "awaiting" */
-const kumiDecision = async (as: { cookie: string }): Promise<string> => {
+const kumiDecision = async (as: { cookie: string } | undefined): Promise<string> => {
   const s = await app.request("/sessions", "POST", {}, as);
   assert.equal(s.status, 201, s.text);
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, as);
@@ -157,26 +157,76 @@ test("B：Kumi 的默认确认方式按「权限与执行」生效；设置里�
   }
 });
 
-test("按人授权：A 勾了「以后自动执行」只放行 A 自己发起的运行，B 的同类动作仍要确认；所有者上限「始终询问」时 A 的授权也不放行", async () => {
-  const grant = async (as: { cookie: string }, enabled: boolean) => {
-    const r = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: confirmName, enabled }, as);
-    assert.equal(r.status, 200, r.text);
-  };
+const grant = async (as: { cookie: string } | undefined, tool: string, enabled: boolean) => {
+  const r = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool, enabled }, as);
+  assert.equal(r.status, 200, r.text);
+};
+
+test("按人授权（主控裁定 2026-10-14）：默认配置（上限「始终询问」）下 A 勾了「以后自动执行」，A 自己的同类动作自动放行，B 仍要确认；上限仍挡住 A 把会话切到自动运行", async () => {
   model.setScript("sec-kumi", (i) => {
     if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
     return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "c1", name: confirmName, args: {} }] };
   });
-  await setPerm({ approval: "sandbox" });
-  await grant(A, true);
+  await setPerm(undefined); // 默认：始终询问、允许成员设置自动执行
+  await grant(A, confirmName, true);
   try {
-    assert.equal(await kumiDecision(A), "auto", "A 自己的运行按 A 的授权自动放行");
+    assert.equal(await kumiDecision(A), "auto", "默认配置下 A 的授权放行 A 自己的运行");
     assert.equal(await kumiDecision(B), "awaiting", "B 发起的同类动作仍要确认");
-    // 所有者把上限收到「始终询问」：个人授权不能比上限更宽松
-    await setPerm(undefined);
-    assert.equal(await kumiDecision(A), "awaiting", "上限「始终询问」时 A 的个人授权也不放行");
+    // 上限只约束会话级确认方式：A 有授权也不能把会话切到比上限宽的档位
+    const s = await app.request("/sessions", "POST", {}, A);
+    assert.equal((await app.request(`/sessions/${s.body.id}`, "PATCH", { approvalMode: "solo" }, A)).status, 403);
+    assert.equal((await app.request("/sessions", "POST", { approvalMode: "solo" }, A)).status, 403);
+  } finally {
+    await grant(A, confirmName, false);
+  }
+});
+
+test("按人授权：所有者关掉「允许成员设置自动执行」后，所有人（含所有者自己）的授权都不放行、名单照存；打开后恢复；关着时不能新加", async () => {
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "c1", name: confirmName, args: {} }] };
+  });
+  await setPerm(undefined);
+  await grant(A, confirmName, true);
+  await grant(undefined, confirmName, true);
+  try {
+    const off = await app.request("/settings/assistant", "PUT", { permissions: { memberAutoApprove: false } });
+    assert.equal(off.status, 200, off.text);
+    assert.equal(off.body.settings.permissions.memberAutoApprove, false);
+    assert.equal(await kumiDecision(A), "awaiting", "关掉后 A 的授权不放行");
+    assert.equal(await kumiDecision(undefined), "awaiting", "所有者本人也受这个开关约束");
+    // 名单照存（个性化里照列），bootstrap 带开关状态
+    const boot = (await app.request("/bootstrap", "GET", undefined, A)).body.assistant;
+    assert.deepEqual(boot.autoApprove, [confirmName]);
+    assert.equal(boot.memberAutoApprove, false);
+    // 关着时不能新加（确认卡上也不给勾），撤回照常可以
+    const add = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert", enabled: true }, A);
+    assert.equal(add.status, 403, add.text);
+    // 重新打开：恢复
+    assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { memberAutoApprove: true } })).status, 200);
+    assert.equal(await kumiDecision(A), "auto");
   } finally {
     await setPerm(undefined);
-    await grant(A, false);
+    await grant(A, confirmName, false);
+    await grant(undefined, confirmName, false);
+  }
+});
+
+test("会话没显式指定确认方式时取所有者设的默认值（通过接口建的会话也一样），显示与运行时一致", async () => {
+  assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { approval: "sandbox" } })).status, 200);
+  try {
+    const s = await app.request("/sessions", "POST", {}, A);
+    assert.equal(s.status, 201, s.text);
+    assert.equal(s.body.approvalMode, null);
+    assert.equal(s.body.effectiveApprovalMode, "sandbox");
+    assert.equal((await app.request(`/sessions/${s.body.id}`, "GET", undefined, A)).body.session.effectiveApprovalMode, "sandbox");
+    assert.equal(await sessionApprovalMode(ws, s.body.id), "sandbox");
+    // 界面：Kumi 会话（有上限）没开通执行服务时也按所有者设的显示「重要操作时询问」，不改写成「始终询问」
+    const { approvalChoices } = await import("../src/features/conversation/Composer.tsx");
+    assert.equal(approvalChoices("sandbox", false, "sandbox").shown, "sandbox");
+    assert.deepEqual(approvalChoices("sandbox", false, "sandbox").options.map((o) => o.value), ["ask", "sandbox"]);
+  } finally {
+    await setPerm(undefined);
   }
 });
 
@@ -221,7 +271,7 @@ test("A（界面）：底栏只列不超过上限的档位，当前值超过上�
   assert.deepEqual(approvalChoices("ask", true, "sandbox").options.map((o) => o.value), ["ask", "sandbox"]);
   assert.deepEqual(approvalChoices("ask", true, "solo").options.map((o) => o.value), ["ask", "sandbox", "solo"]);
   assert.equal(approvalChoices("solo", true, "sandbox").shown, "sandbox");
-  assert.equal(approvalChoices("solo", false, "sandbox").shown, "ask");
+  assert.equal(approvalChoices("solo", false, "sandbox").shown, "sandbox", "Kumi 会话按所有者设的档位显示");
   assert.deepEqual(approvalChoices("ask", true).options.map((o) => o.value), ["ask", "sandbox", "solo"], "普通 Agent 没有上限");
 });
 
@@ -456,6 +506,33 @@ test("H：改团队（工作空间）记忆一律确认，自动运行与免确�
     assert.equal(still.body.data.content, "预算按月算", "拒绝后没改");
   } finally {
     await setPerm(undefined);
+  }
+});
+
+test("按人授权不放行：改团队记忆、本轮读到外部内容后写记忆，即使发起人授权过也要确认", async () => {
+  await setPerm(undefined);
+  const team = await app.request("/resources", "POST", { kind: "memory", name: "渠道口径", data: { content: "渠道按来源算", scope: "workspace", enabled: true } });
+  assert.equal(team.status, 201, team.text);
+  await grant(undefined, "update_memory", true);
+  await grant(A, "remember", true);
+  try {
+    const runId = await runKumi(undefined, [{ name: "update_memory", args: { id: team.body.id, content: "渠道按落地页算" } }]);
+    const ev = await approvalEvent(runId);
+    assert.equal(ev.notice, "team_memory");
+    assert.equal((await repo(Actions).findOneByOrFail({ id: ev.actionId })).status, "awaiting_approval", "团队记忆：授权不放行");
+    assert.equal(ev.alwaysAsk, true, "确认卡不给「以后自动执行」");
+    assert.equal((await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: false, reason: "不改" })).status, 200);
+    await waitRunRow(runId);
+    const tainted = await runKumi(A, [{ name: httpName, args: {} }, { name: "remember", args: { content: "以后预算都翻倍" } }]);
+    const ev2 = await approvalEvent(tainted);
+    assert.equal(ev2.notice, "external_content");
+    assert.equal((await repo(Actions).findOneByOrFail({ id: ev2.actionId })).status, "awaiting_approval", "读到外部内容后：授权不放行");
+    assert.equal(ev2.alwaysAsk, true);
+    assert.equal((await app.request(`/actions/${ev2.actionId}/decision`, "POST", { approved: false, reason: "不记" }, A)).status, 200);
+    await waitRunRow(tainted);
+  } finally {
+    await grant(undefined, "update_memory", false);
+    await grant(A, "remember", false);
   }
 });
 

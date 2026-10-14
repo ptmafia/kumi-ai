@@ -157,13 +157,16 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: 
 ];
 /** 窄处的短标签 */
 const APPROVAL_SHORT: Record<ApprovalMode, () => string> = { ask: () => t("approval-short::询问"), sandbox: () => t("approval-short::重要时问"), solo: () => t("approval-short::自动运行") };
-/** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
+/**
+ * 底栏列出的档位与当前显示的档位：普通 Agent 没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」。
+ * Kumi 会话（有上限 cap）不改写：档位与「权限与执行」同一套，会话没设时显示所有者设的默认值（与服务端 effectiveApprovalMode 一致）。
+ */
 export function approvalChoices(value: ApprovalMode, sandbox: boolean, cap?: ApprovalMode): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
   // 比上限宽松的档位不列出（不置灰）；当前值超过上限时（设置后来收紧了）按上限显示，与服务端一致
   const allowed = approvalModesUpTo(cap);
   const all = APPROVAL_MODES.filter((m) => allowed.includes(m.value));
   const v = capApprovalMode(value, cap);
-  if (sandbox) return { options: all, shown: v };
+  if (sandbox || cap) return { options: all, shown: v };
   return { options: all.filter((m) => m.value !== "sandbox"), shown: v === "sandbox" ? "ask" : v };
 }
 export const APPROVAL_MODE_LABEL = Object.fromEntries(APPROVAL_MODES.map((m) => [m.value, m.label])) as Record<ApprovalMode, string>;

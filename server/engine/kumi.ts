@@ -437,6 +437,7 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
 /**
  * 会话确认卡上「以后自动执行」（POST /agents/:kumiId/auto-approve，UX 审查 #17：授权按人生效）：写进这个人自己的名单
  * （settings.assistant.userAutoApprove[userId]），只对他自己发起的 Kumi 运行生效。成员以上能给自己加、撤回；不改设置版本号，写审计。
+ * 所有者关了「允许成员设置自动执行」（permissions.memberAutoApprove = false）时新加 403，撤回照常。
  */
 export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: boolean): Promise<string[]> {
   requireInteractive(ctx);
@@ -446,6 +447,8 @@ export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: bo
     await lockTree(ctx.workspaceId);
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
     const prev = assistantSettingsOf(row?.settings) ?? defaultAssistantSettings(agentId);
+    // 所有者关了「允许成员设置自动执行」：不能新加（撤回照常可以）
+    if (enabled && !kumiPermissionsOf(prev.permissions).memberAutoApprove) fail(403, "工作空间所有者关闭了「允许成员设置自动执行」，这个操作每次都要确认");
     const mine = userAutoApproveOf(prev, ctx.userId);
     const list = enabled ? [...new Set([...mine, tool])].slice(0, 40) : mine.filter((x) => x !== tool);
     const all = { ...(prev.userAutoApprove ?? {}) };
@@ -460,10 +463,12 @@ export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: bo
 
 /**
  * 这个人自己的「以后自动执行」里现在真正放行的：审批钩子对 Kumi 运行按发起人读它（kumiAutoApproveFor(workspaceId, 发起人 userId)）。
- * 个人授权是成员自己给的，不能比所有者在「权限与执行」里设的上限更宽松：上限「始终询问」时为空（名单照存，放宽后恢复生效）。
+ * 个人授权是发起人对某类动作的显式同意（动作仍以发起人自己的权限执行），在任何确认方式上限下都生效（主控裁定 2026-10-14：
+ * 上限只约束会话级确认方式）。所有者在「权限与执行」里关掉「允许成员设置自动执行」时为空——所有人含所有者，名单照存，重新打开恢复。
+ * 团队记忆、读到外部内容后的记忆写入、自动规则会话、本体动作 approval.when 等仍一律确认（server/engine/approval.ts）。
  */
 export const effectiveUserAutoApprove = (settings: AssistantSettings | null | undefined, userId: string): string[] =>
-  kumiPermissionsOf(settings?.permissions).approval === "ask" ? [] : userAutoApproveOf(settings, userId);
+  kumiPermissionsOf(settings?.permissions).memberAutoApprove ? userAutoApproveOf(settings, userId) : [];
 export async function kumiAutoApproveFor(workspaceId: string, userId: string): Promise<string[]> {
   return effectiveUserAutoApprove(await assistantSettings(workspaceId), userId);
 }

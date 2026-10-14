@@ -267,7 +267,8 @@ export type AssistantSettings = {
 /**
  * 「Kumi 助手 → 权限与执行」（与 Agent 编辑器「高级」同一套字段与文案）：
  *   approval     默认确认方式：ask 始终询问 / sandbox 重要操作时询问（沙箱内自动）/ solo 自动运行（自动放行、每步审计）
- *   autoApprove  免确认的工具名
+ *   autoApprove  免确认的工具名（旧的工作空间级名单，Kumi 不再用；免确认按人，见 AssistantSettings.userAutoApprove）
+ *   memberAutoApprove  允许成员设置自动执行（默认开）：关掉时所有人（含所有者）的「以后自动执行」都不放行，名单照存，重新打开恢复
  *   运行代码是内置能力（平台开通了执行服务就开），不在这里；执行前确认由 approval 推出（ask = 执行前确认）
  *   delegate     委派：all = 全部已发布 Agent，some = 只给 agentIds，none = 不委派
  *   limits       最大轮数 / 超时（秒）/ 等待确认超时（秒）/ 默认思考深度
@@ -275,6 +276,7 @@ export type AssistantSettings = {
 export type KumiPermissions = {
   approval: "ask" | "sandbox" | "solo";
   autoApprove: string[];
+  memberAutoApprove: boolean;
   tableWrite: boolean;
   artifactEnabled: boolean;
   interactiveUi: boolean;
@@ -482,7 +484,7 @@ export type Bootstrap = {
   /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
    * version 是 Kumi 配置的当前版本（settings.assistant.version）；
    * approval 是 Kumi 会话的默认确认方式（「Kumi 助手 → 权限与执行」，没有 = ask） */
-  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[] };
+  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[]; /** 所有者是否允许成员设置自动执行（「权限与执行」，没有 = 允许） */ memberAutoApprove?: boolean };
   /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
 };

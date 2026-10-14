@@ -207,11 +207,11 @@ export type ApprovalRunInfo = {
   /** 写操作的预览（交互卡片 §3.7.2）：插入确认记录前生成，存进 actions.preview、随 approval_required 发 */
   previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
   /**
-   * 这次调用必须由人确认（本体动作的 approval.when）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
+   * 这次调用必须由人确认（本体动作的 approval.when、团队记忆）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
    * 说明写进确认卡（approval_required.forced）。返回 null = 照常。
    */
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
-  /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容） */
+  /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容）。有说明时 autoApprove 免确认名单不放行（Solo 照常） */
   noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
 };
 /**
@@ -286,7 +286,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // Kumi：行上的免确认名单、审批时限不算数，按「权限与执行」现读（所有者运行中改了，下一次调用就生效）；
     // 确认方式由 runApprovalMode 按同一份设置收紧（会话不能比设置更宽松），这里的 Solo 开关只是兜底。
     // 免确认名单按人（UX 审查 #17）：只用运行发起人自己勾过的「以后自动执行」，别人的授权不放行他的运行；
-    // 个人授权是成员自己给的，不能比所有者的上限更宽松——上限「始终询问」时一律不放行（安全复审 A）
+    // 个人授权是发起人对这类动作的显式同意，任何确认方式上限下都生效（上限只管会话级确认方式，主控裁定 2026-10-14）；
+    // 所有者关了「允许成员设置自动执行」时为空（kumiAutoApproveFor）
     if (isKumiConfig(cfg)) {
       const kumi = await import("./kumi.ts");
       const perm = await kumi.kumiPermissions(ctx.workspaceId);
@@ -326,6 +327,13 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       recordEditNote(rid, event.toolCallId, editChanges(args, edited, liveRedactor(ctx.workspaceId)));
       return { args: edited as Record<string, any> };
     };
+    // 强制确认（本体动作的 approval.when 为真、团队记忆）：Solo、免确认名单都不放行
+    let forced: string | null = null;
+    try {
+      forced = (await info.forcedFor?.(name, args)) ?? null;
+    } catch {
+      forced = null;
+    }
     const old = await repo(Actions).findOneBy({ id: aid });
     if (old) {
       // 崩溃重放：已批准且改过参数的，必须用改后的参数执行（返回 undefined 会退回原参数）
@@ -356,14 +364,16 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
       // 再执行一遍也不用问"。
-      // 强制确认（本体动作的 approval.when 为真）：Solo、免确认名单都不放行
-      let forced: string | null = null;
-      try {
-        forced = (await info.forcedFor?.(name, args)) ?? null;
-      } catch {
-        forced = null;
+      // 免确认名单不放行带「为什么要你确认」说明的调用（团队记忆、本轮读到外部内容后的记忆写入）：这类永远问人
+      let grantBlocked = false;
+      if (!solo && (cfg.autoApprove || []).includes(name)) {
+        try {
+          grantBlocked = !!(await info.noticeFor?.(name, args));
+        } catch {
+          grantBlocked = true;
+        }
       }
-      const autoApproved = !isRetry && !forced && !strict && (solo || (cfg.autoApprove || []).includes(name));
+      const autoApproved = !isRetry && !forced && !strict && (solo || ((cfg.autoApprove || []).includes(name) && !grantBlocked));
       // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
       if (solo && isRetry) {
         const reason = "Solo 模式：上次执行这个调用时服务中断、外部结果未知，为避免重复执行已自动拒绝。请先用只读方式核实结果，或换一种做法。";
@@ -447,6 +457,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
         // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
         ...(notice ? { notice } : {}),
+        // 这次调用永远要人确认（强制确认、自动规则会话、带说明的记忆写入）：确认卡不给「以后自动执行」（勾了也不会放行）
+        ...(forced || strict || notice ? { alwaysAsk: true } : {}),
         requestedBy,
         // 这张卡多久没人处理会自动拒绝（Kumi 按「权限与执行」的确认超时现读）：卡片照它写，不用前端去猜 Agent 行上的值
         timeoutSeconds: Math.round(windowMs / 1000),

@@ -269,7 +269,7 @@ export function ApprovalCard({
               {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
               {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
               {/* 团队记忆每次都要确认（免确认名单不放行）：也不给 */}
-              {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && approval.notice !== "team_memory" && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
+              {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && !approval.notice && !approval.alwaysAsk && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
                 <label className="flex items-center gap-2 text-caption text-ink-2">
                   <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                   {t("以后自动执行「{name}」", { name })}

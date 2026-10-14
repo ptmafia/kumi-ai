@@ -69,6 +69,8 @@ export type PendingApproval = {
   expiresAt?: number;
   /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
   notice?: "team_memory" | "external_content";
+  /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */
+  alwaysAsk?: boolean;
   /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
   requestedBy?: { id: string; name: string };
   /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */

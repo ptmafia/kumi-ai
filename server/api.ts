@@ -747,7 +747,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId) } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -783,6 +783,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               .object({
                 approval: z.enum(["ask", "sandbox", "solo"]),
                 autoApprove: z.array(z.string().min(1).max(80)).max(40),
+                memberAutoApprove: z.boolean(),
                 tableWrite: z.boolean(),
                 artifactEnabled: z.boolean(),
                 interactiveUi: z.boolean(),

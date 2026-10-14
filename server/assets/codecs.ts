@@ -7,11 +7,11 @@ import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
-export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology"] as const;
+export const ASSET_KINDS = ["folder", "file", "page", "app", "skill", "agent", "tool", "mcp", "provider", "memory", "conversation", "message", "table", "template", "evalset", "integration", "review", "ontology", "automation"] as const;
 export type AssetKind = (typeof ASSET_KINDS)[number];
 
 /** 对外的资源类型（Resource.kind）：page / file / app 合成 artifact 类型族（data.format 区分），其余与资产类型相同 */
-export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology";
+export type WireKind = "agent" | "skill" | "tool" | "mcp" | "memory" | "provider" | "artifact" | "folder" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation";
 
 export const wireKindOf = (kind: AssetKind): WireKind => (kind === "page" || kind === "file" || kind === "app" ? "artifact" : kind);
 
@@ -46,6 +46,8 @@ export const DETAIL_TABLE: Record<AssetKind, DetailTable> = {
   review: null,
   // 本体：定义（草稿 / 已发布）在明细行；发布快照在 onto_versions、对象在 onto_objects 等（server/ontology）
   ontology: "asset_ontologies",
+  // 按时间的自动化：定义在 automations、运行在 automation_runs（server/automations/service.ts 自己读写）
+  automation: null,
 };
 export const CONFIG_KINDS = new Set<AssetKind>(["agent", "skill", "tool", "mcp", "provider", "memory", "integration", "ontology"]);
 /** 明细表带 secret 列的配置类（本体的定义里没有密钥，asset_ontologies 没有 secret 列） */
@@ -333,6 +335,9 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { cases: Array.isArray(data?.cases) ? data.cases.length : 0 };
     case "review":
       return { sessionId: str(data?.sessionId), stepId: str(data?.stepId), cardType: str(data?.cardType) };
+    case "automation":
+      // 列表 / 搜索显示计划（「每周一 10:00」）；状态与最近一次在 automations 表
+      return { trigger: "time", schedule: data?.schedule ?? null };
     case "ontology": {
       // 列表、总览不读明细：层、标识、版本、草稿是否有未发布的改动、各类条目数
       const draft = data?.draft ?? {};

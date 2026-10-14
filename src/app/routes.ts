@@ -30,6 +30,9 @@ export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 /** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
 export const ONTOLOGY_OPEN = ["publish", "pending"] as const;
 export type OntologyOpen = (typeof ONTOLOGY_OPEN)[number];
+/** 自动化列表的筛选（效果图：全部 / 我建的 / 运行中 / 已暂停） */
+export const AUTOMATION_TABS = ["all", "mine", "active", "paused"] as const;
+export type AutomationTab = (typeof AUTOMATION_TABS)[number];
 /** 应用设置页里的锚点 */
 export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
 export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
@@ -73,6 +76,9 @@ export type Route =
   | { name: "ontologyScene"; id: string; tab?: OntologyTab; type?: string; oid?: string; segment?: string; rules?: string; open?: OntologyOpen }
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
+  /** 自动化（按时间的 + 本体自动规则）：列表 #/automations[?tab=]，详情 #/automations/<id>（自动规则的 id 以 rule_ 开头） */
+  | { name: "automations"; tab?: AutomationTab }
+  | { name: "automation"; id: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
   /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
   | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
@@ -142,6 +148,10 @@ export function toHash(r: Route): string {
       return `#/evals/sets/${e(r.setId)}`;
     case "review":
       return `#/reviews/${e(r.reviewId)}`;
+    case "automations":
+      return r.tab && r.tab !== "all" ? `#/automations?tab=${r.tab}` : "#/automations";
+    case "automation":
+      return `#/automations/${e(r.id)}`;
     case "ontology":
       return "#/ontology";
     case "ontologyCore":
@@ -285,6 +295,11 @@ function parse(raw: string): Route {
     }
     case "reviews":
       return seg[1] ? { name: "review", reviewId: seg[1] } : { name: "assets" };
+    case "automations": {
+      if (seg[1]) return { name: "automation", id: seg[1] };
+      const tab = new URLSearchParams(query).get("tab") ?? undefined;
+      return inList(AUTOMATION_TABS, tab) && tab !== "all" ? { name: "automations", tab } : { name: "automations" };
+    }
     case "invite":
       return seg[1] ? { name: "invite", token: seg[1] } : HOME;
     case "verify-email":

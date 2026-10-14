@@ -333,8 +333,9 @@ export type PreviewView = {
    *  ontology_rule：自动规则（create_rule / update_rule / pause_rule，data 是 shared/ontology/rules.ts 的 RulePreviewData：一句话、试跑、现在符合的、费用与来源）；
    *  integration_save：保存系统集成（save_integration，data 是 IntegrationSavePreviewData：新建 / 更新、动作的增删改名与被删动作的使用方，确认卡写成摘要）；
    *  benchmark_save：保存基准问题时要删掉已有的题（save_benchmark_questions，data 是 BenchmarkSavePreviewData，确认卡写「会删掉 N 道」）；
-   *  ontology_publish：在会话里发布本体（publish_ontology，data 是 server/ontology/checks.ts 的 OntologyPublishPreviewData，面板按它现取发布检查） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "agent_save";
+   *  ontology_publish：在会话里发布本体（publish_ontology，data 是 server/ontology/checks.ts 的 OntologyPublishPreviewData，面板按它现取发布检查）；
+   *  automation：按时间的自动化（create_automation / update_automation，data 是 shared/automations.ts 的 AutomationCardData） */
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "automation" | "agent_save";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

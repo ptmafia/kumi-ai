@@ -785,6 +785,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 本体：定义（草稿 / 发布 / 回滚 / 版本）、场景（server/ontology/routes.ts）
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
+    if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型
@@ -837,6 +839,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 账号设置里平台管理员身份的来源（按用户 ID / 按已验证的邮箱），或「验证邮箱后成为平台管理员」；不相干的人没有这个字段
         ...(await platformAdminStatus(user.id).then((p) => (p ? { platformAdmin: p } : {}))),
         unreadNotifications: await unreadCount(ctx),
+        // 侧栏「团队 → 自动化」的数量（与自动化列表的「全部」同一口径）
+        automations: await (await import("./automations/routes.ts")).automationsTotal(ctx).catch(() => 0),
         // 未读会话数（最近一次运行在我上次打开之后才结束），侧栏「最近」的提示
         unreadSessions: await unreadSessionCount(ctx),
         // 账户菜单「自动规则的提醒同时发邮件」：配了邮件服务、且有通知别人的规则时才有（本体 P1 N5）

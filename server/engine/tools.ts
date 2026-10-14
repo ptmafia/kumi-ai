@@ -1884,6 +1884,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 按时间的自动化（server/automations/tools.ts）：只给 Kumi 自己的顶层对话；建 / 改一律要确认（确认卡 automation）
+  try {
+    const { compileAutomationTools } = await import("../automations/tools.ts");
+    tools.push(...(await compileAutomationTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 自动化工具编译失败，这次运行不带自动化工具：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   // 搭建模式（server/engine/build-modes.ts）：只给 Kumi 自己回答的顶层运行（不是评估）；进入 / 退出时重编译并换工具集（applyBuildTools）
   if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval)

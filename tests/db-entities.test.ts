@@ -15,7 +15,7 @@ test("两种方言产出同样的表集合与列集合", () => {
   assert.deepEqual(shape("postgres"), sqlite);
 });
 
-test("共 90 张表", () => {
+test("共 92 张表", () => {
   // A-2 新增 interrupted_effects（15 → 16）；Phase 7 新增 spans（16 → 17）；Phase 10 新增 run_commands（17 → 18）、
   // session_meta / session_commits（18 → 20）；应用即扩展的 app_installs / app_data（20 → 22）；应用商店 store_listings（22 → 23）；应用令牌 app_tokens（23 → 24）；
   // 会话沙箱 session_sandboxes、发布锁 publish_locks（24 → 26）；成员邀请 invites（26 → 27）；系统键值 system_meta（27 → 28）；
@@ -38,7 +38,8 @@ test("共 90 张表", () => {
   // 执行服务只留平台托管：删掉只给内置 E2B 用的 session_sandboxes（迁移 1758000052000，88 → 87）
   // 个人记忆 user_memories、session_digests（迁移 1758000056000，87 → 89）
   // pi-durable 会话所有权租约 session_owners（迁移 1758000058000，89 → 90）
-  assert.equal(buildEntities("better-sqlite3").length, 90);
+  // 按时间的自动化 automations、automation_runs（迁移 1758000060000，90 → 92）
+  assert.equal(buildEntities("better-sqlite3").length, 92);
 });
 
 test("messages 与 audit 以自增 seq 为主键，id 降为唯一列", () => {

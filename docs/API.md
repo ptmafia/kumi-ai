@@ -399,6 +399,21 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | POST | /agents/:id/runs | 一步式发起运行（外部调用），`?stream=1` 直接回 SSE。对主助手 Kumi：API Key 的 Agent 范围里要显式勾选 Kumi（范围为空的 Key 不含它），否则 403 |
 | GET | /sessions/:id/reviews | 这个会话里各张卡片的评审状态 `{ reviews: [{ id, stepId, status, responded, total, dueAt }] }`（卡片下方「评审中 · n/total」；会话详情也带 `reviews`）。看得到会话就能看计数 |
 
+## 自动化
+
+[设计](superpowers/specs/2026-10-15-automations-design.md)。按时间的自动化与本体自动规则的统一列表与操作；改动类接口只接受登录（不接受 API Key）。按条件的 id 以 `rule_` 开头，操作调自动规则自己的服务函数（权限、审计与 `/ontology/rules/*` 相同）。新建、修改按时间的在对话里（`create_automation` / `update_automation`，一律出确认卡）。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/automations` | `{ items: AutomationListItem[], counts: { all, mine, active, paused } }`：按时间的（看得到的 `automation` 资产）+ 和自己有关的自动规则。一行：`id`、`trigger`（time / condition）、`title`、`description`（每次做什么的第一行 / 规则句子去掉检查时间）、`status`（active / paused / expired / snoozed）、`pausedReason`（BuildNote）、`schedule` + `timezone`（按时间）或 `check` + `ontologyId` + `ontologyName`（按条件）、`nextAt`、`last`（最近一次：`at`、`status`、`count` / `summary`、`note`）、`createdBy`、`createdByName`、`mine`、`canManage`、`recipients`（按时间：人数） |
+| GET | `/automations/:id` | 详情：列表一行 + 按时间的 `def`（`instruction`、`schedule`、`timezone`、`recipients` 与 `recipientNames`、`saveToLibrary`、`writes`、`startsAt` / `endsAt`）、`runs`（最近 30 次：`slotAt`、`status`、`manual`、`summary`、`recipients`、`assetId` / `assetName`（存进资产库的报告）、`sessionId`（只给创建者）、`note`、`waiting`（运行在等确认））、`visibility`、`sharedWith`、`canShare`；按条件的 `ruleRuns`（同 `GET /ontology/rules/:id/runs`）。看不到 404 |
+| POST | `/automations/:id/pause` · `/resume` | 暂停 / 恢复（按时间：要编辑权限；创建者离开或只能查看时，能管理的人恢复 = 接管，改由自己的身份运行；按条件：同 `PATCH /ontology/rules/:id { status }`）→ `{ id, status, nextAt }` |
+| POST | `/automations/:id/run` | 按时间：立刻运行一次（编辑权限；以创建者身份；计入每天的额度；上一次还在跑 409）→ `{ id, runId, status }`。按条件：立刻检查一次（创建者或本体编辑者；暂停的 409「先恢复再检查」）——把这条规则的下一次检查挪到现在，由定时任务照常检查 |
+| PATCH | `/automations/:id` | 改按时间的（编辑权限）：`{ title?, instruction?, schedule?, recipients?, saveToLibrary?, endsAt? }`；按条件的 400（在对话里修改） |
+| DELETE | `/automations/:id` | 按时间：彻底删除（管理权限；定义、运行记录与定时任务一起删，存进资产库的报告保留）。按条件：同 `DELETE /ontology/rules/:id` |
+
+bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知多两种：`automation`（`data.status` done / failed / skipped、`summary`、`note`、`reportId`、创建者的带 `sessionId`）、`automation_paused`（`data.reason` failed / member_left / viewer / expired、`note`），`assetId` 是自动化 id。资产类型多 `automation`（`GET /assets?kind=automation`）。
+
 ## 评审单（仅登录）
 
 把会话里的一张卡片（`compare`、`checklist`、`meta_ad`、`google_ad`、`email`、`channel_post`、`ontology_changes`）交给同事评审，结论写回会话（[CARDS.md](CARDS.md) 第 4c 节）。评审单是资产（类型 `review`，名称 = 卡片标题，所有者 = 发起人，默认私有），每个评审人有查看授权；API Key 一律 403「评审单需要登录 Kumi」。本体动作的主管评审（卡片 `ontology_action`，P1 N4）只由服务端在 `onto_*` 工具里发起（这里 `POST /reviews` 400）：只有整体结论、只能 `approve` / `reject`（`abstain` 400「这张评审单只能通过或退回」，没给整体结论 400「请选择通过或退回」），第一位评审人提交就关闭；`summary.outcome { status, message, params }` 写明通过后执行的结果（`done` / `unknown` / `skipped` / `failed` / `rejected`），`review_closed` 通知的 `data.outcome` 是状态；`review.create` 审计的 `via` 为 `"server"`。

@@ -508,6 +508,21 @@ export async function setRuleStatus(ctx: Context, id: string, status: "active" |
 }
 
 /**
+ * 立刻检查一次（自动化页「立刻检查一次」；创建者或本体编辑者）：只把这条规则的下一次检查挪到现在，交给定时任务照常检查——
+ * 同一套边沿、防抖、额度、通知与失败处理，不另走一条路。暂停 / 静默 / 到期的不检查（先恢复）。
+ */
+export async function checkRuleNow(ctx: Context, id: string, o: { now?: number } = {}): Promise<RuleRecord> {
+  const now = o.now ?? schedulerNow();
+  const { rule, asset } = await ruleOrFail(ctx, id);
+  await assertManage(ctx, rule, asset);
+  if (rule.status !== "active") fail(409, "规则没有在运行：先恢复再检查");
+  await repo(OntoRules).update({ id, status: "active" }, { nextCheckAt: now, updatedAt: now });
+  await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, now);
+  await audit(ctx, "ontology.rule.check", id, { ontologyId: rule.ontologyId });
+  return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
+}
+
+/**
  * 静默 days 天。self：只静默自己（收件人谁都可以，记在 snoozes[userId]）；否则静默整条（创建者或本体编辑者，status = snoozed）。
  * days = 0 取消静默。
  */

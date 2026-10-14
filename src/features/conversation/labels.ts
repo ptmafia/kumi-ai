@@ -152,6 +152,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   update_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("改自动规则「{title}」", { title: a.title }) : t("改自动规则") }),
   pause_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.resume === true ? t("恢复自动规则") : t("暂停自动规则") }),
   list_rules: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看自动规则") }),
+  // 按时间的自动化（server/automations/tools.ts）
+  create_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("新建自动化「{title}」", { title: str(a.title) }) : t("新建自动化") }),
+  update_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("修改自动化「{title}」", { title: str(a.title) }) : t("修改自动化") }),
   enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景本体「{name}」", { name: str(a.name) }) : t("新建场景本体") }),
   // 评审单（交互卡片 §6.2）

@@ -38,6 +38,8 @@ const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetP
 const OntologyPage = page(() => import("@/features/ontology/OntologyPage"), "OntologyPage");
 const OntologyDetailPage = page(() => import("@/features/ontology/OntologyDetailPage"), "OntologyDetailPage");
 const ReviewPage = page(() => import("@/features/reviews/ReviewPage"), "ReviewPage");
+const AutomationsPage = page(() => import("@/features/automations/AutomationsPage"), "AutomationsPage");
+const AutomationDetailPage = page(() => import("@/features/automations/AutomationDetailPage"), "AutomationDetailPage");
 const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage");
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
@@ -118,6 +120,10 @@ function RouteSwitch({
       return <OntologyDetailPage key={route.id} ontologyRef={route.id} tab={route.tab} type={route.type} oid={route.oid} segment={route.segment} rules={route.rules} open={route.open} data={data} />;
     case "review":
       return <ReviewPage key={route.reviewId} reviewId={route.reviewId} />;
+    case "automations":
+      return <AutomationsPage tab={route.tab} />;
+    case "automation":
+      return <AutomationDetailPage key={route.id} id={route.id} refresh={refresh} />;
     case "link":
       return <LinkLandingPage key={route.token} token={route.token} data={data} refresh={refresh} />;
   }

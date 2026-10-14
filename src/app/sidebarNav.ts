@@ -1,4 +1,4 @@
-import { FileCode, Network, Plug, type LucideIcon } from "lucide-react";
+import { AlarmClock, FileCode, Network, Plug, type LucideIcon } from "lucide-react";
 import { t } from "@/lib/i18n";
 import type { Route } from "./routes";
 
@@ -11,10 +11,11 @@ import type { Route } from "./routes";
  */
 export const TEAM_SECTION = t("nav::团队");
 
-export type TeamNavItem = { key: "ontology" | "assets" | "connections"; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
+export type TeamNavItem = { key: "ontology" | "assets" | "automations" | "connections"; label: string; icon: LucideIcon; route: Route; active: (r: Route) => boolean };
 
 /**
- * 团队分组里的入口（单一主助手设计 §4.5、效果图 07）：本体、资产库、连接与能力。所有角色一样：
+ * 团队分组里的入口（单一主助手设计 §4.5、效果图 07）：本体、资产库、自动化、连接与能力。所有角色一样：
+ * - 「自动化」（2026-10-15）：按时间的自动化与本体自动规则的统一列表，名字后面是数量（不是待办角标）；
  * - 不再有 Agent 入口：Agent 列表是「连接与能力 → Agent」页签，Agent 编辑页（#/agents/:id）归在「连接与能力」下高亮；
  * - 「连接与能力」对所有角色可见（成员能看、能用 Agent），编辑按钮在各页签里按角色显示；
  * - 「本体」所有角色都有：成员和查看者在那里查定义与对象，改定义的按钮按角色显示（本体设计 §5）。
@@ -23,6 +24,7 @@ export function teamNav(): TeamNavItem[] {
   return [
     { key: "ontology", label: t("本体"), icon: Network, route: { name: "ontology" }, active: (r) => r.name === "ontology" || r.name === "ontologyCore" || r.name === "ontologyScene" },
     { key: "assets", label: t("资产库"), icon: FileCode, route: { name: "assets" }, active: (r) => r.name === "assets" || r.name === "asset" },
+    { key: "automations", label: t("kind::自动化"), icon: AlarmClock, route: { name: "automations" }, active: (r) => r.name === "automations" || r.name === "automation" },
     { key: "connections", label: t("连接与能力"), icon: Plug, route: { name: "connections", tab: "integrations" }, active: (r) => r.name === "connections" || r.name === "agent" },
   ];
 }

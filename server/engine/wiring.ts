@@ -93,6 +93,7 @@ import {
   type RunLane,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
+import { announceQueued, assertQueueRoom, forgetQueued, limitReached, pumpRunQueueSoon, queuedCount, queuePosition, QUEUE_LOST, QUEUE_MEMBER_GONE, QUEUE_SESSION_GONE, QUEUED_STATUS, type QueuedPayload } from "./run-queue";
 import { inc } from "../metrics";
 import { runMeterFor } from "../billing/meter.ts";
 import { canStartWithProvider } from "../billing/credits.ts";
@@ -299,8 +300,13 @@ export function runRequestSummary(req: RunRequest): string {
  * 是幂等语义（存在性由 ownRun 负责）。
  */
 export async function cancelKumiRun(ctx: Context, runId: string) {
-  const run = await ownRun(ctx, runId);
+  const run = { ...(await ownRun(ctx, runId)) };
   requireRun(ctx);
+  // 还在排队：直接落 cancelled、释放会话（没开始，没有要中止的）；恰好被认领开始了就按在途运行停止
+  if (run.status === QUEUED_STATUS) {
+    if (await cancelQueuedRun(run)) return { ok: true };
+    run.status = (await repo(Runs).findOne({ where: { id: run.id }, select: { id: true, status: true } }))?.status ?? run.status;
+  }
   // 不能只看 harnessRunLanes：lane 登记之前到达的取消曾经在这里被静默丢弃——
   // 接口照样返回 ok，运行却一路跑到 completed（这就是限制 H 的真正根因，不是
   // "流上没有检查点"）。现在只要运行还在途就记下原因，lane 已在就立即级联中止，
@@ -357,6 +363,7 @@ export async function steerKumiRun(
   };
   const cmd = { kind: "steer", input, mode } as const;
   if (!lane) {
+    if (run.status === QUEUED_STATUS) fail(409, "上一条消息还在排队，开始后才能补充；也可以先停止，再重新发送");
     // 运行不在本实例：库里仍在途就写命令行交给驱动实例，等一小会儿拿结果（Phase 10）
     if (run.status !== "running" && run.status !== "awaiting_approval") fail(409, "这个运行已经结束，无法继续插话");
     const cid = await enqueueRunCommand(ctx, run.id, cmd);
@@ -433,14 +440,29 @@ async function findAdHocSkill(sender: Context, name: string): Promise<{ id: stri
  * `lane.accept`/`lane.drive`（前置项 1）——次序不能反，否则 actions 表的外键仍会
  * 失败。
  */
+/** queue：名额满了时排队而不是 429（会话页发消息、自动化用；规则见 server/engine/run-queue.ts）。排队时 status = "queued"、position = 前面还有几个 */
+export type RunStartOptions = { queue?: boolean };
+export type RunStarted = { runId: string; status: string; position?: number };
+
 export function runWithHarness(
   ctx: Context,
   agentId: string,
   sessionId: string,
   input: string | RunRequest,
-): Promise<{ runId: string; status: string }> {
+  opts: RunStartOptions = {},
+): Promise<RunStarted> {
   // 启动打点（server/engine/run-startup.ts）：从这里到第一条消息提交进会话
-  return withStartupTrace(() => startRun(ctx, agentId, sessionId, input));
+  return withStartupTrace(() => startRun(ctx, agentId, sessionId, input, opts));
+}
+
+/** 名额满了：429（不排队的调用方） */
+function rejectFull(limit: "instance" | "workspace"): never {
+  if (limit === "instance") {
+    inc("runs_rejected_total", { reason: "instance_limit" });
+    throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
+  }
+  inc("runs_rejected_total", { reason: "workspace_limit" });
+  throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
 }
 
 async function startRun(
@@ -448,7 +470,8 @@ async function startRun(
   agentId: string,
   sessionId: string,
   input: string | RunRequest,
-): Promise<{ runId: string; status: string }> {
+  opts: RunStartOptions = {},
+): Promise<RunStarted> {
   requireRun(ctx);
   requireAgentScope(ctx, agentId);
   assertAcceptingRuns();
@@ -578,31 +601,37 @@ async function startRun(
   await canStartWithProvider(ctx, provider, cfg.model);
   // 这次运行实际生效的推理深度（消息里指定的只覆盖这一次；driveKumiRun 据此对齐 lane 的设置）
   request.reasoningLevel = effectiveReasoningLevel(provider, cfg, request.reasoningLevel);
-  // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
-  // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
-  // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
-  // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
-  if (totalRunCount() >= MAX_CONCURRENT_RUNS) {
-    inc("runs_rejected_total", { reason: "instance_limit" });
-    throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
-  }
-  if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE) {
-    inc("runs_rejected_total", { reason: "workspace_limit" });
-    throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
-  }
-  const runId = id("run");
-  // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）。存盘是让出点，但不影响上面的
-  // 并发判断——下面的占位在同一个同步区间里重新检查上限。
-  if (request.kind === "prompt" && request.files?.length) {
+  // 附件存盘（预检都过了才落盘；base64 不再随请求对象在内存里流转）
+  const persistFiles = async () => {
+    if (request.kind !== "prompt" || !request.files?.length) return;
     const { files, ...rest } = request;
     const uploads = await saveUploads(ctx, sessionId, files);
     Object.assign(request, rest, { uploads });
     delete (request as { files?: RunFile[] }).files;
     if (attachedImageSlots)
       request.imageUploadIds = uploads.filter((u) => IMAGE_MIME_TYPES.has(u.mimeType) && u.size <= IMAGE_MAX_BYTES).slice(0, attachedImageSlots).map((u) => u.id);
-    if (totalRunCount() >= MAX_CONCURRENT_RUNS) throw new ApiError(429, msg("当前运行数量已达上限，请稍后重试"), { retryAfter: 5 });
-    if (workspaceRunCount(ctx.workspaceId) >= MAX_RUNS_PER_WORKSPACE)
-      throw new ApiError(429, msg("这个工作空间同时运行的任务已达上限（{n} 个），请等当前任务结束后再试"), { retryAfter: 5, params: { n: MAX_RUNS_PER_WORKSPACE } });
+  };
+  const queueUp = async () => {
+    await persistFiles();
+    return enqueueRun(ctx, senderCtx, sessionId, agent, request, mainAgentId);
+  };
+  // 排队（server/engine/run-queue.ts）：名额满了，或这个工作空间已经有人在排队（先来先开始，新消息不插队）
+  if (opts.queue && (limitReached(ctx.workspaceId) || (await queuedCount(ctx.workspaceId)) > 0)) return queueUp();
+  // ↓ 从并发检查到预留槽位必须在同一个同步区间内完成（spec §6.3 第三类）：上限是
+  // 纯内存聚合判断（harnessRuns.size），数据库约束表达不了。下面的建行事务是让出
+  // 点，若等它提交后才登记，并发请求会同时读到旧的 totalRunCount 双双通过、静默
+  // 超限。所以检查通过后立刻写入占位，事务提交后再换成真正的驱动 Promise。
+  let full = limitReached(ctx.workspaceId);
+  if (full) rejectFull(full);
+  const runId = id("run");
+  // 存盘是让出点，但不影响上面的并发判断——这里在同一个同步区间里重新检查上限，下面紧接着占位。
+  if (request.kind === "prompt" && request.files?.length) {
+    await persistFiles();
+    full = limitReached(ctx.workspaceId);
+    if (full) {
+      if (opts.queue) return enqueueRun(ctx, senderCtx, sessionId, agent, request, mainAgentId);
+      rejectFull(full);
+    }
   }
   // 占位是 deferred Promise（与 tools.ts call_agent 的先例一致），不是特殊值：
   // whenRunSettles / drainHarnessRuns 在占位期间拿到它都会正确等待，它在运行落定
@@ -629,6 +658,8 @@ async function startRun(
     // 到达的取消重新写入的那一条，否则会永久留在表里。
     harnessCancelReasons.delete(runId);
     resolveReserved();
+    // 名额空出来了：排队的接着开始
+    pumpRunQueueSoon();
   };
 
   // 会话互斥的唯一防线（spec §6.3）：一条带 `activeRun IS NULL` 条件的 UPDATE，
@@ -689,6 +720,200 @@ async function startRun(
 }
 
 /**
+ * Kumi 运行开始 / 接着跑之前，按发起人**现在**的角色与权限、会话**现在**的搭建标记重算有效配置（不沿用快照里的能力清单：
+ * 排队或重启期间被降级、被收回的资产、退出的搭建都要生效）。不是 Kumi（被 @ 的 Agent）时原样返回快照。
+ */
+async function refreshKumiAgent(ctx: Context, session: { id: string; agentId: string; kind?: string | null }, agent: Resource<AgentConfig>): Promise<Resource<AgentConfig>> {
+  const fresh = (await resource({ ...ctx, trusted: true }, session.agentId, "agent")) as Resource<AgentConfig>;
+  if (!isKumi(fresh)) return agent;
+  if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
+  const build = await readSessionBuild(ctx.workspaceId, session.id);
+  const out = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh), activeBuild(build)?.kind, ctx.role) };
+  return session.kind === "automation" ? automationCapped(out) : out;
+}
+
+/**
+ * 排队（server/engine/run-queue.ts）：名额满了，建一行 status = queued 的运行并占住会话，消息原文随 run_queued 事件落库
+ * （刷新不丢），有空位时由 startQueuedRun 开始。预检（权限、附件、积分）都已经在 startRun 里做过；排队数到上限时 429 queue_full。
+ */
+async function enqueueRun(
+  ctx: Context,
+  senderCtx: Context,
+  sessionId: string,
+  agent: Resource<AgentConfig>,
+  request: RunRequest,
+  mainAgentId: string,
+): Promise<RunStarted> {
+  await assertQueueRoom(ctx.workspaceId);
+  const runId = id("run");
+  const cfg = agent.data;
+  const payload: QueuedPayload = { request, startedBy: senderCtx.userId, ...(senderCtx.apiKeyId ? { apiKeyId: senderCtx.apiKeyId } : {}), mainAgentId };
+  await transaction(async () => {
+    const changed = await repo(Sessions).update(
+      { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
+      { activeRun: runId, updatedAt: now(), lastPreview: sessionPreview(runRequestSummary(request)) || null },
+    );
+    if (!changed.affected) fail(409, "这个会话正在运行，请等待完成或停止当前任务");
+    await repo(Runs).insert({
+      id: runId,
+      workspaceId: ctx.workspaceId,
+      sessionId,
+      status: QUEUED_STATUS,
+      mode: cfg.providerId === "demo" ? "demo" : "live",
+      snapshot: JSON.stringify(agent),
+      inputTokens: 0,
+      outputTokens: 0,
+      turns: 0,
+      toolCalls: 0,
+      error: null,
+      createdAt: now(),
+      finishedAt: null,
+      instanceId: null,
+      heartbeatAt: null,
+      agentId: agent.id,
+      queued: JSON.stringify(payload),
+    });
+  });
+  inc("runs_queued_total", {});
+  await markSessionRead(senderCtx, sessionId).catch((e) => console.warn("[wiring] 标记已读失败：" + (e instanceof Error ? e.message : String(e))));
+  if (request.kind === "skill" && request.adHoc)
+    await audit(senderCtx, "skill.adhoc", request.adHoc.id, { sessionId, runId, agentId: agent.id, name: request.adHoc.name });
+  if (agent.id !== mainAgentId) await audit(senderCtx, "agent.mention", agent.id, { sessionId, runId, mainAgentId, name: agent.name });
+  const position = await queuePosition(ctx.workspaceId, runId);
+  announceQueued(ctx, runId, { position, input: runRequestSummary(request), agentId: agent.id, agentName: agent.name, mentioned: agent.id !== mainAgentId });
+  // 刚好有空位（只是因为前面有人在排才排进来的）：马上泵一次，按先后开始
+  pumpRunQueueSoon();
+  return { runId, status: QUEUED_STATUS, position };
+}
+
+/**
+ * 没开始就结束的运行（排队中被停止 / 开始时接不上）：运行落终态、发 run_finished、释放它占着的会话锁、触发运行结束钩子
+ * （自动化据此记结果）。条件更新：只处理还在 fromStatus 的（别的实例同时认领 / 停止也不重复）。返回是否由这里落定。
+ */
+async function settleUnstartedRun(
+  run: { id: string; workspaceId: string; sessionId: string; agentId?: string | null; startedBy?: string | null; mode?: string | null },
+  fromStatus: string,
+  status: "cancelled" | "failed",
+  error: string,
+): Promise<boolean> {
+  let done = false;
+  await transaction(async () => {
+    const r = await repo(Runs).update({ id: run.id, status: fromStatus }, { status, error, finishedAt: now(), queued: null });
+    if (!r.affected) return;
+    done = true;
+    await repo(Events).insert({
+      workspaceId: run.workspaceId,
+      runId: run.id,
+      type: "run_finished",
+      data: JSON.stringify({ status, error, inputTokens: 0, outputTokens: 0, toolCalls: 0 }),
+      createdAt: now(),
+    });
+    await repo(Sessions).update({ id: run.sessionId, activeRun: run.id }, { activeRun: null, updatedAt: now(), lastFinishedAt: now() });
+    afterTx(() => signalRun(run.id));
+  });
+  if (!done) return false;
+  forgetQueued(run.id);
+  fireRunFinished({ workspaceId: run.workspaceId, userId: run.startedBy ?? "", runId: run.id, sessionId: run.sessionId, agentId: run.agentId ?? "", status, demo: run.mode === "demo" });
+  pumpRunQueueSoon();
+  return true;
+}
+
+/** 排队中被停止（cancelKumiRun）：已经被认领开始的返回 false，按在途运行停止 */
+async function cancelQueuedRun(run: { id: string; workspaceId: string; sessionId: string }): Promise<boolean> {
+  const row = await repo(Runs).findOne({ where: { id: run.id }, select: { id: true, agentId: true, mode: true, queued: true } });
+  let by: string | null = null;
+  try {
+    by = row?.queued ? (JSON.parse(row.queued) as QueuedPayload).startedBy : null;
+  } catch {
+    by = null;
+  }
+  return settleUnstartedRun({ ...run, agentId: row?.agentId, mode: row?.mode, startedBy: by }, QUEUED_STATUS, "cancelled", "用户停止了运行");
+}
+
+/**
+ * 开始一条排队中的运行（server/engine/run-queue.ts 的泵调用）。先在同一个同步区间里检查名额并占位，再条件认领
+ * （queued → running，抢到的才开始；多实例下同一条只开始一次），然后按发起人现在的权限重建上下文、重算 Kumi 配置、
+ * 再查一次积分，交给 driveKumiRun（与直接发起的运行同一条路，用户消息这时才提交进会话）。
+ *   started：开始了；full：名额满（不认领）；busy：别的实例 / 别的泵已经认领；gone：接不上（已落 failed 并释放会话）。
+ */
+export async function startQueuedRun(runId: string, workspaceId: string): Promise<"started" | "full" | "busy" | "gone"> {
+  if (harnessRuns.has(runId)) return "busy";
+  if (limitReached(workspaceId)) return "full";
+  // ↓ 占位与检查在同一个同步区间（同 startRun）
+  let resolveReserved: () => void = () => {};
+  harnessRuns.set(runId, new Promise<void>((r) => (resolveReserved = r)));
+  harnessTopLevelRuns.add(runId);
+  runWorkspaces.set(runId, workspaceId);
+  // ↑ 以上不得有 await
+  const release = () => {
+    harnessRuns.delete(runId);
+    runAbortControllers.delete(runId);
+    runWorkspaces.delete(runId);
+    harnessTopLevelRuns.delete(runId);
+    harnessCancelReasons.delete(runId);
+    resolveReserved();
+  };
+  let row: Awaited<ReturnType<typeof loadQueuedRow>>;
+  try {
+    // 开始时间从认领算（运行用时、超时都从这里起）
+    const claimed = await repo(Runs).update({ id: runId, workspaceId, status: QUEUED_STATUS }, { status: "running", instanceId: INSTANCE_ID, heartbeatAt: now(), createdAt: now() });
+    if (!claimed.affected) {
+      release();
+      return "busy";
+    }
+    row = await loadQueuedRow(runId);
+  } catch (e) {
+    release();
+    throw e;
+  }
+  const giveUp = async (error: string) => {
+    release();
+    await settleUnstartedRun({ id: runId, workspaceId, sessionId: row?.sessionId ?? "", agentId: row?.agentId, mode: row?.mode, startedBy: row?.payload?.startedBy }, "running", "failed", error).catch((e) =>
+      console.warn("[run-queue] 排队的运行收尾失败：" + (e instanceof Error ? e.message : String(e))),
+    );
+    return "gone" as const;
+  };
+  if (!row?.payload) return giveUp(QUEUE_LOST);
+  const { payload } = row;
+  try {
+    const { contextFor } = await import("./recovery");
+    const ctx = await contextFor(workspaceId, row.sessionId, { startedBy: payload.startedBy, apiKeyId: payload.apiKeyId });
+    if (!ctx) return giveUp(QUEUE_MEMBER_GONE);
+    const session = await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId }, select: { id: true, agentId: true, activeRun: true, kind: true } });
+    if (!session || session.activeRun !== runId) return giveUp(QUEUE_SESSION_GONE);
+    let agent = JSON.parse(row.snapshot) as Resource<AgentConfig>;
+    if (agent.id === session.agentId) agent = await refreshKumiAgent(ctx, session, agent);
+    const cfg = agent.data;
+    const provider = cfg.providerId !== "demo" ? await resource({ ...ctx, trusted: true }, cfg.providerId, "provider") : null;
+    // 排队期间积分可能用完了：开始前再查一次（不允许时按失败收尾，原因写清）
+    await canStartWithProvider(ctx, provider, cfg.model);
+    // 这次排队已经结束：清掉存着的请求（附件的 base64 等不再留在运行行上）
+    await repo(Runs).update({ id: runId }, { queued: null });
+    forgetQueued(runId);
+    const driving = driveKumiRun({ ...ctx, trusted: true }, runId, row.sessionId, agent, payload.request as RunRequest, payload.mainAgentId).finally(() => {
+      release();
+      pumpRunQueueSoon();
+    });
+    harnessRuns.set(runId, driving);
+    return "started";
+  } catch (e) {
+    return giveUp(e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function loadQueuedRow(runId: string) {
+  const r = await repo(Runs).findOne({ where: { id: runId }, select: { id: true, sessionId: true, snapshot: true, agentId: true, mode: true, queued: true } });
+  if (!r) return null;
+  let payload: QueuedPayload | null = null;
+  try {
+    payload = r.queued ? (JSON.parse(r.queued) as QueuedPayload) : null;
+  } catch {
+    payload = null;
+  }
+  return { sessionId: r.sessionId, snapshot: r.snapshot, agentId: r.agentId, mode: r.mode, payload };
+}
+
+/**
  * 恢复批 V1（durable 轨道）：接着跑一次重启 / 实例失联前没跑完的运行（server/engine/recovery.ts resumeDurableRuns 调用）。
  * 顺序：先拿到会话所有权（宿主 open，暂不调度）→ 条件认领运行行（还在途；接管时要求心跳仍过期）→ 占并发槽位 → driveKumiRun
  * 以 resume 方式驱动（登记好运行之后才 harness.resume()）。不检查并发上限：这些运行早就被接受过。
@@ -717,13 +942,7 @@ export async function resumeKumiRun(
   // 被收回的资产、退出的搭建都要生效）；ctx 是 initiatorContext 按 memberships 现读的。算不出来就不接着跑（按中断收尾）
   if (agent.id === session.agentId) {
     try {
-      const fresh = (await resource({ ...ctx, trusted: true }, session.agentId, "agent")) as Resource<AgentConfig>;
-      if (isKumi(fresh)) {
-        if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
-        const build = await readSessionBuild(ctx.workspaceId, row.sessionId);
-        agent = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh), activeBuild(build)?.kind, ctx.role) };
-        if (session.kind === "automation") agent = automationCapped(agent);
-      }
+      agent = await refreshKumiAgent(ctx, session, agent);
     } catch (e) {
       console.warn(`[recovery] 运行 ${runId} 重算 Kumi 的有效配置失败，不接着跑：` + (e instanceof Error ? e.message : String(e)));
       return "gone";
@@ -770,6 +989,7 @@ export async function resumeKumiRun(
     harnessTopLevelRuns.delete(runId);
     harnessCancelReasons.delete(runId);
     resolveReserved();
+    pumpRunQueueSoon();
   };
   const { RESUMED_NOTICE, TAKEOVER_NOTICE } = await import("./recovery");
   const notice = why === "takeover" ? TAKEOVER_NOTICE : RESUMED_NOTICE;

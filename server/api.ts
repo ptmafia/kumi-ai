@@ -1889,7 +1889,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 ...extras,
               };
         const summary = runRequestSummary(request);
-        const runId = await dispatchRun(ctx, b.agentId ?? s.agentId, s.id, request);
+        // 名额满了排队（server/engine/run-queue.ts）：消息不丢，前端显示「排队中，前面还有 N 个」，有空位自动开始
+        const started = await runWithHarness(ctx, b.agentId ?? s.agentId, s.id, request, { queue: true });
+        const runId = started.runId;
         // 应用搭建里的会话（首页「新建应用」、会话页「+ → 做应用」）：第一条消息发出时登记「制作中」，名字是要做的应用（去掉入口预填）；
         // 登记失败不影响运行（参考 server/engine/apps/creation.ts 的创建入口）
         if (!b.skill && b.input) await registerAppBuildOnSend(ctx, s.id, s.name, b.input).catch((e) => console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
@@ -1910,7 +1912,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
         if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);
-        return send(res, { runId }, 201);
+        return send(res, { runId, status: started.status, ...(started.position !== undefined ? { position: started.position } : {}) }, 201);
       }
     }
     if (parts[0] === "runs") {

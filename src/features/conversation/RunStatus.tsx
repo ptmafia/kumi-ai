@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { Hourglass, Sparkle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
-import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
+import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, queueHint, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
 import { scrollMotion } from "@/lib/motion";
 
@@ -68,7 +68,7 @@ export function LiveHint({ activity }: { activity: RunActivity | null }) {
   const ticking = !!activity && !activity.waiting && activity.kind !== "answer";
   const now = useNow(ticking, activity?.since ?? 0);
   const start = activity?.since ?? now;
-  const hint = ticking ? waitHint(now - start) : null;
+  const hint = ticking ? (activity!.kind === "queue" ? queueHint(now - start) : waitHint(now - start)) : null;
   if (!hint) return null;
   return (
     <p
@@ -164,8 +164,11 @@ export function RunStatusBar({
   waitingSince = null,
   scrollRoot,
   task = null,
+  queued = false,
 }: {
   running: boolean;
+  /** 排队中：写「排队中 · 时长」而不是「运行中」 */
+  queued?: boolean;
   counts: RunCounts;
   startedAt: number | null;
   /** 已经结束的等你时间（毫秒，run_wait） */
@@ -187,8 +190,10 @@ export function RunStatusBar({
     !(waiting || (!running && counts.awaiting > 0)) && {
       key: "running",
       // 有任务标题时写在做什么、第几步（工作卡片）；窄处只写第几步与用时，标题在悬停提示里
-      text: task ? [task.title, t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
-      short: task ? [t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : (elapsed ?? t("运行中")),
+      text: queued
+        ? elapsed ? t("排队中 · {time}", { time: elapsed }) : t("排队中")
+        : task ? [task.title, t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
+      short: queued ? (elapsed ?? t("排队中")) : task ? [t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : (elapsed ?? t("运行中")),
       cls: "text-ink-3",
       go: task ? () => jump(scrollRoot, "[data-work-card]", true) : counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
         },

@@ -42,6 +42,9 @@ export type SessionDetail = {
 };
 export type SendResult = { ok: true } | { ok: false; status?: number; message: string; /** 服务端的错误代码（agent_unavailable 等） */ code?: string };
 const NETWORK_SEND_FAILED = t("网络连接失败，消息没有发出");
+/** 发消息接口的返回：名额满了时 status = "queued"、position = 前面还有几个（server/engine/run-queue.ts） */
+type Started = { runId: string; status?: string; position?: number };
+const queuedOf = (r: Started): { queued?: number } => (r.status === "queued" ? { queued: Math.max(0, Number(r.position) || 0) } : {});
 /** 事件连接的终态（不再自动重试）给用户的提示；ended 不提示，直接重新加载会话 */
 export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string> = {
   unauthorized: t("登录已过期，重新登录后可以重新连接。"),
@@ -181,6 +184,9 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       // 积分用完：会话页输入框上方的提示条（CreditsBar）就是这次的说明与入口，不再弹升级对话框、不出错误卡片
       markBillingHandled(e);
       dispatch({ type: "sendBlocked" });
+    } else if (status === 429 && code === "queue_full") {
+      // 排队已满（真正的硬上限）：这条没发出——撤掉乐观显示，不出错误卡片；输入还回输入框、提示原因由 sendWithResync 做
+      dispatch({ type: "sendBlocked" });
     } else dispatch({ type: "sendFailed", input, message });
     return { ok: false, status, message, ...(code ? { code } : {}) };
   };
@@ -194,8 +200,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       // 附件（已预先上传好的）、引用、点名随这条消息乐观显示，请求里只带 upload id、资产 id 与 Agent id
       dispatch({ type: "sending", input, ...(attachments?.length ? { attachments } : {}), ...(references?.length ? { references } : {}), mention: mention ?? null });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel, agentId: mention?.id }));
-        dispatch({ type: "sent", runId: r.runId, input });
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(input, { attachments, references, reasoningLevel, agentId: mention?.id }));
+        dispatch({ type: "sent", runId: r.runId, input, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
         return failed(e, input);
@@ -213,8 +219,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     ): Promise<SendResult> => {
       dispatch({ type: "sending", input: display, ...(o.attachments?.length ? { attachments: o.attachments } : {}), ...(o.references?.length ? { references: o.references } : {}), mention: o.mention ?? null });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, runBody(body, { ...o, agentId: o.mention?.id }));
-        dispatch({ type: "sent", runId: r.runId, input: display });
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, runBody(body, { ...o, agentId: o.mention?.id }));
+        dispatch({ type: "sent", runId: r.runId, input: display, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
         return failed(e, display);
@@ -241,8 +247,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       }
       dispatch({ type: "sending", input: display });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, { cardAction });
-        dispatch({ type: "sent", runId: r.runId, input: display });
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, { cardAction });
+        dispatch({ type: "sent", runId: r.runId, input: display, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
         const status = (e as { status?: number }).status;
@@ -272,8 +278,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       }
       dispatch({ type: "sending", input: text });
       try {
-        const r = await post<{ runId: string }>(`/sessions/${sessionId}/runs`, body);
-        dispatch({ type: "sent", runId: r.runId, input: text });
+        const r = await post<Started>(`/sessions/${sessionId}/runs`, body);
+        dispatch({ type: "sent", runId: r.runId, input: text, ...queuedOf(r) });
         return { ok: true };
       } catch (e) {
         const status = (e as { status?: number }).status;

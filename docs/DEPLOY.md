@@ -72,7 +72,9 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
-| `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
+| `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的**顶层**运行数（一个租户不能占满实例）。顶层运行 = 会话消息、按时间的自动化、自动规则的分析、评估、应用里调 Agent 等；子 Agent（call_agent）与临时子任务只占实例名额、不占工作空间名额；排队中的运行不占名额 |
+| `MAX_QUEUED_PER_WORKSPACE` | 20 | 名额满时，会话页发的消息与自动化不再 429，而是排队（`runs.status = queued`，界面显示「排队中，前面还有 N 个」，有空位按先后自动开始，刷新、重启都不丢；多实例下任意实例有空位就认领，同一条只开始一次）。每个工作空间最多排这么多，再多才拒绝（429，`code: queue_full`，首页带来的空会话会撤掉、输入留在输入框）。外部 API、评估等其他入口名额满时照旧 429 + `Retry-After` |
+| `RUN_QUEUE_POLL_MS` | 2000 | 定时检查队列的间隔（运行结束释放名额时会立即检查一次，这个只兜底子运行释放名额、别的实例的运行结束等情况） |
 | `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
@@ -294,6 +296,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_in_flight` / `kumi_runs_max` | 在途运行与上限（接近上限就该扩容） |
 | `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
+| `kumi_runs_queued_total` | 因名额满排进队列的运行（会话消息、自动化）；排队数到上限的拒绝不在这里，看 HTTP 429 |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
 | `kumi_instance_id_conflicts_total` | 同一个 `INSTANCE_ID` 另有活进程（应为 0；不为 0 说明有进程没设唯一的 `INSTANCE_ID`） |
 | `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |

@@ -705,5 +705,13 @@ const dict: Record<string, string> = {
   "同时做 1 件事": "Working on 1 thing at once",
   "同时做 {n} 件事": "Working on {n} things at once",
   "来自子任务 · {source}": "From subtask · {source}",
+  "排队中 · {time}": "Queued · {time}",
+  "排队中": "Queued",
+  "排队中，前面还有 {n} 个": "Queued · {n} ahead of you",
+  "排队中，有空位就开始": "Queued · starts as soon as a slot frees up",
+  "同时运行的任务满了，前面的完成后会自动开始。可以先去做别的，不想等可以停止。": "Too many tasks are running at once. This one starts automatically when one ahead of it finishes. You can do something else meanwhile, or stop it if you don't want to wait.",
+  "排队的请求已丢失，请重新发送": "The queued request was lost. Please send it again.",
+  "发起人已不在这个工作空间，排队的消息没有发出": "The sender is no longer in this workspace, so the queued message wasn't sent.",
+  "会话已经不在了，排队的消息没有发出": "The conversation no longer exists, so the queued message wasn't sent.",
 };
 export default dict;

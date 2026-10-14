@@ -191,6 +191,8 @@ await import("./billing/risk");
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();
+// 运行排队（server/engine/run-queue.ts）：名额满时排进来的运行，有空位就按先后开始；重启前排着的接着开始（就绪后再泵，排空中不开始新的）
+(await import("./engine/run-queue")).startRunQueue();
 // 老会话的后台迁移：服务就绪后再等一会儿（LEGACY_MIGRATION_DELAY_MS，缺省 1 秒）才开始，不和启动收尾、就绪探活抢事件循环；
 // 这期间被访问的旧会话照样按需迁
 {

@@ -12,6 +12,7 @@ import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQ
 import { buildIntentHint } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
+import { assetHints } from "./workspace-assets.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -28,6 +29,10 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   const refs = splitUserContent(text).refs.filter((r) => r.kind === "table" || r.kind === "file" || r.kind === "page");
   // i18n-ignore：给模型看的提示
   if (refs.length) parts.push(`用户 @ 了${refs.map((r) => `「${r.name}」`).join("、")}：就用它回答（数据表用 query_table，文件、页面用 read_reference），不要再用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
+  // 没有 @、但说出了数据表 / 文件的完整名字（「10 月投放表里花费前 5 的活动」）：同样按点名处理，不问场景和口径（门槛 I02）
+  const named = refs.length || writeIntent(userText) ? [] : await namedDataAssets(tc.ctx, userText);
+  // i18n-ignore：给模型看的提示
+  if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
   // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
   const missing = await missingPlatforms(tc, userText);
   // i18n-ignore：给模型看的提示
@@ -35,7 +40,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     parts.push(
       `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。`,
     );
-  if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page")) {
+  if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
     const inputs = await basisInputs(tc);
     const lang = inputs.lang;
     const relevant = tc.ontologyCatalog?.relevant ?? [];
@@ -98,6 +103,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     if (b) parts.push(b);
   }
   return parts.length ? parts.join("\n") : null;
+}
+
+/** 这句话里说出了完整名字的数据表 / 文件（assetHints 判「完全对上」的，用户看得到的）；对话、本体、只是字面像的不算 */
+export async function namedDataAssets(ctx: import("../store").Context, text: string): Promise<{ id: string; name: string; kind: "table" | "file" }[]> {
+  const hints = await assetHints(ctx, text).catch(() => []);
+  return hints.filter((h) => h.strong === "exact" && (h.kind === "table" || h.kind === "file")).map((h) => ({ id: h.id, name: h.name, kind: h.kind as "table" | "file" }));
 }
 
 /** 给 submitKumiTurn 的 ontologyHint：整块 <ontology_hint>…</ontology_hint> */

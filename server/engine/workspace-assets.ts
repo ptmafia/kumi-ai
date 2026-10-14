@@ -467,7 +467,7 @@ export function assetHintsText(hints: AssetHint[]): string | null {
     const line =
       h.strong === "fuzzy"
         ? `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}：用户说的多半就是它——先用 search_assets 搜「${oneLine(h.name, 60)}」核对，再用 read_reference 读它回答`
-        : `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong === "exact" ? "：用户说的就是它，先读它再回答" : ""}`;
+        : `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong === "exact" ? (h.kind === "table" ? "：用户说的就是它，用 query_table 查它再回答（排序、汇总在查询里做）" : "：用户说的就是它，先读它再回答") : ""}`;
     if (used + line.length + 1 > HINT_MAX_CHARS) break;
     lines.push(line);
     used += line.length + 1;

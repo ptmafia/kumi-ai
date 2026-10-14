@@ -474,3 +474,33 @@ test("回答的写法：结论永远在第一句——不以过程旁白、范�
   assert.match(KUMI_PROMPT, /不要以过程/);
   assert.match(KUMI_PROMPT, /括注或紧跟的第二句/);
 });
+
+// 门槛最终跑表（ds I02-1 / I02-3）：用户直接说出数据表的名字（「10 月投放表里花费前 5 的活动」，没有 @），隐藏提示照样让模型
+// 「第一步就调用 ask_user」问场景 / 口径，模型就去问「用哪个场景的数据」。说出名字、完全对上的数据表 / 文件按 @ 了它处理：
+// 就用它回答（数据表用 query_table），不问场景和口径；只是字面像的、对话、本体不算。
+test("说出数据表的名字（没有 @）：按点名处理——不问场景和口径，用 query_table 回答", async () => {
+  const { ensureAppTable } = await import("../server/engine/tables/store");
+  const { patchAsset } = await import("../server/assets/repo.ts");
+  const { Assets } = await import("../server/db/entities.ts");
+  const { IsNull } = await import("typeorm");
+  const h = await ensureAppTable(owner as never, { ref: "res:ask_oct_sheet", name: "投放数据" }, { name: "oct_sheet", title: "10 月投放表", scope: "shared", columns: [{ name: "activity", type: "text", title: "活动" }, { name: "spend", type: "number", title: "花费（元）" }] } as never, "");
+  const row = await repo(Assets).findOneOrFail({ where: { workspaceId: ws, kind: "table", locatorId: h.id, deletedAt: IsNull() } });
+  await patchAsset(owner as never, row.id, { name: "10 月投放表" } as never);
+  const seen: ScriptInput[] = [];
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return { text: "好" };
+  });
+  const { runId } = await start("10 月投放表里 ROAS 最高的活动");
+  await app.waitRun(runId);
+  const hint = JSON.stringify(seen[0].messages);
+  assert.doesNotMatch(hint, /第一步就调用 ask_user/, "说出了数据表的名字：不先问口径");
+  assert.match(hint, /「10 月投放表」[^"]*就用它回答[^"]*query_table/);
+  // 没说出名字的照旧先问
+  seen.length = 0;
+  const other = await start("上周 ROAS 最高的活动");
+  await app.waitRun(other.runId, (r) => r.status !== "running");
+  assert.match(JSON.stringify(seen[0].messages), /第一步就调用 ask_user/);
+  await app.request(`/runs/${other.runId}/cancel`, "POST", {});
+});

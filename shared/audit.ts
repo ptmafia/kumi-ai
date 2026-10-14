@@ -48,6 +48,9 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   // 复制到另一个工作空间（server/integrations/copy.ts）：两边各一条，只有 id、名称、带了哪几类凭据
   "integration.copy_out": msg("audit::把系统集成复制到其他工作空间"),
   "integration.copy_in": msg("audit::从其他工作空间复制来系统集成"),
+  // 模型连接复制到另一个工作空间（server/provider-copy.ts）：两边各一条，只有 id、名称、带没带 API Key
+  "provider.copy_out": msg("audit::把模型连接复制到其他工作空间"),
+  "provider.copy_in": msg("audit::从其他工作空间复制来模型连接"),
   "integration.credentials.clear": msg("audit::清除系统集成凭据"),
   "integration.authorize.start": msg("audit::发起系统集成授权"),
   "integration.authorize.complete": msg("audit::完成系统集成授权"),

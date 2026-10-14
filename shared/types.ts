@@ -506,7 +506,7 @@ export type Bootstrap = {
   /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
    * version 是 Kumi 配置的当前版本（settings.assistant.version）；
    * approval 是 Kumi 会话的默认确认方式（「Kumi 助手 → 权限与执行」，没有 = ask） */
-  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[]; /** 所有者是否允许成员设置自动执行（「权限与执行」，没有 = 允许） */ memberAutoApprove?: boolean };
+  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[]; /** 所有者是否允许成员设置自动执行（「权限与执行」，没有 = 允许） */ memberAutoApprove?: boolean; /** Kumi 现在会落到演示模型（工作空间还没有能用的模型；server/engine/kumi.ts kumiUsesDemoModel） */ demoModel?: boolean };
   /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
 };

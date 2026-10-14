@@ -71,15 +71,6 @@ test("suggestionView：每条写来源；会话打开原会话，上传文件同
   assert.deepEqual([buildPrefill("ontology"), buildPrefill("integration")], ["帮我新建一个本体", "帮我接入数据："]);
 });
 
-test("demoNotice：没有模型连接时只有所有者有「添加模型连接」；已有连接时只有所有者去「Kumi 助手」选模型", async () => {
-  const { demoNotice } = await import("../src/features/home/demoNotice.ts");
-  assert.deepEqual(demoNotice({ role: "owner", hasProvider: false }), { text: "现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型连接后就能处理真实任务。", link: { label: "添加模型连接", href: "#/settings/models?add=1" }, primary: true });
-  for (const role of ["editor", "viewer"] as const) assert.equal(demoNotice({ role, hasProvider: false }).link, undefined);
-  assert.match(demoNotice({ role: "editor", hasProvider: false }).text, /联系工作空间所有者/);
-  assert.deepEqual(demoNotice({ role: "owner", hasProvider: true }).link, { label: "去选择模型", href: "#/settings/assistant" });
-  for (const role of ["editor", "member", "viewer"] as const) assert.deepEqual(demoNotice({ role, hasProvider: true }), { text: "演示模式 · Kumi 还没选模型。" }, `${role} 改不了「Kumi 助手」（UX 审查 #19），不给「去选择模型」`);
-});
-
 test("kumiView：Kumi 的 / 列表里看得到的技能都是「可用」（减去设置里关掉的、内置技能除外），不列「去开启」；不是 Kumi 时原样", async () => {
   const { kumiView, commandsFor } = await import("../src/features/conversation/slash.ts");
   const skill = (id: string, name: string, builtin = false) => ({ id, kind: "skill", name, data: { description: name, ...(builtin ? { frontmatter: { metadata: { builtin: "true" } } } : {}) } }) as any;

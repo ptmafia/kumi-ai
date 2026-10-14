@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Cpu } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
@@ -22,7 +21,7 @@ import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } fr
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import type { ApprovalMode } from "../../../shared/approval-mode";
 import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
-import { demoNotice } from "./demoNotice";
+import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { greeting } from "./greeting";
 import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
 import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
@@ -141,8 +140,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     return route ? () => go(route) : undefined;
   };
   const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
-  // 确认方式作用于新会话：Kumi 会话谁发起谁选（三种都可以，选「自动运行」时二次确认）
-  const hasProvider = data.resources.some((r) => r.kind === "provider");
 
   /** 把光标放进输入框末尾 */
   const focusEnd = () =>
@@ -256,8 +253,6 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
   const onboarding = !!home && !home.hasPublishedOntology && canBuild;
   const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
-  // 演示模式：只在工作空间还没有模型连接时提示（有连接时 Kumi 每次运行用工作空间默认模型）
-  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider }) : null;
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
@@ -271,6 +266,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
         </div>
         <div className="flex flex-col gap-2">
+          {/* Kumi 会落到演示模型时（还没有能用的模型）：输入框上方说清楚，所有者可以就地添加或从其他工作空间复制；@ 了别的 Agent 时这一条不由 Kumi 回答 */}
+          {!mentioned && <NoModelBanner data={data} refresh={refresh} />}
           <Composer
             value={draft}
             onChange={setDraft}
@@ -340,52 +337,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             </Button>
           </p>
         )}
-        {canEdit && (home || notice?.primary) && (
+        {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">
-            {home && <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />}
-            {/* 演示模式：「添加模型连接」是第 0 步，放在「先让 Kumi 认识你的业务」上方；一屏只有它一个主按钮（UX 审查 #30） */}
-            {notice?.primary && notice.link && <ModelStepCard text={notice.text} link={notice.link} />}
-            {home && onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
+            <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
+            {onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>
-      {notice && !notice.primary && <DemoNotice {...notice} />}
       {buildGate.dialog}
     </div>
   );
 }
 
-/** 演示模式下的第 0 步：与「先让 Kumi 认识你的业务」同一种卡片，主按钮「添加模型连接」 */
-function ModelStepCard({ text, link }: { text: string; link: { label: string; href: string } }) {
-  return (
-    <section role="note" data-home-model-step aria-labelledby="home-model-step-title" className="flex gap-3 rounded-xl border border-border-soft bg-surface px-4 py-4">
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-2 text-ink-2" aria-hidden>
-        <Cpu className="size-4" />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h2 id="home-model-step-title" className="m-0 text-ui font-medium text-ink">
-          {t("先添加模型连接")}
-        </h2>
-        <p className="m-0 text-caption text-ink-2">{text}</p>
-        <div className="mt-2">
-          <Button asChild size="sm">
-            <a href={link.href}>{link.label}</a>
-          </Button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
-  return (
-    <p className="absolute bottom-4 m-0 text-caption text-ink-3">
-      {text}
-      {link && (
-        <a href={link.href} className="text-accent-ink underline underline-offset-3">
-          {link.label}
-        </a>
-      )}
-    </p>
-  );
-}

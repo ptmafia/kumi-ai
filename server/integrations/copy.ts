@@ -121,8 +121,8 @@ async function testConnection(ctx: Context, integration: Resource<IntegrationCon
   }
 }
 
-/** 源与目标的权限：两边都是所有者、不是同一个空间、只接受登录用户。返回目标的上下文与名称 */
-async function checkTarget(ctx: Context, targetWorkspaceId: string): Promise<{ target: Context; name: string }> {
+/** 源与目标的权限：两边都是所有者、不是同一个空间、只接受登录用户。返回目标的上下文与名称（模型连接的复制 server/provider-copy.ts 共用） */
+export async function checkTarget(ctx: Context, targetWorkspaceId: string): Promise<{ target: Context; name: string }> {
   requireInteractive(ctx);
   requireOwner(ctx);
   if (!targetWorkspaceId || targetWorkspaceId === ctx.workspaceId) fail(400, "请选另一个工作空间");

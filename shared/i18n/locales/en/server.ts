@@ -669,5 +669,18 @@ const dict: Record<string, string> = {
   "等太久没有响应，请稍后再试": "No response after waiting too long. Try again later.",
   "执行出错了（原始信息在详情里）": "Something went wrong (the original message is in the details)",
   "子任务里不能再拆子任务": "A subtask can't split into more subtasks",
+  "Kumi 模型由平台提供，每个工作空间都有，不用复制": "Kumi models are provided by the platform and every workspace already has them, so there's no need to copy them",
+  "这个连接没有 API Key，没做连接测试：请在「{workspace}」的模型连接里补上后再测试。": "This connection has no API key, so it wasn't tested. Add one under Model connections in “{workspace}”, then test it.",
+  "连接正常：模型回复了测试消息，可以直接用了。": "Connection works: the model replied to a test message. It's ready to use.",
+  "模型服务拒绝了这个 API Key（可能已过期或权限不够）：请在「{workspace}」的模型连接里重新填写。": "The model service rejected this API key (it may have expired or lack permission). Enter it again under Model connections in “{workspace}”.",
+  "连接测试没通过：{error}。可以稍后在「{workspace}」的模型连接里点「测试」再试一次。": "The connection test failed: {error}. You can try again later with “Test” under Model connections in “{workspace}”.",
+  "连接测试没通过：暂时连不上模型服务，可以稍后在「{workspace}」的模型连接里点「测试」再试一次。": "The connection test failed: the model service can't be reached right now. You can try again later with “Test” under Model connections in “{workspace}”.",
+  "复制会带走这个模型连接的 API Key，请先确认": "Copying takes this model connection's API key along. Please confirm first",
+  "目标工作空间里同名的模型连接太多了，请先整理一下再复制": "The destination workspace has too many model connections with this name. Tidy them up before copying",
+  "「{workspace}」里已经有同名的模型连接，这份副本叫「{name}」。": "“{workspace}” already has a model connection with this name, so the copy is named “{name}”.",
+  "没能设为默认模型，请在「{workspace}」的模型连接里点「设为默认模型」。": "Couldn't make it the default model. Use “Set as default model” under Model connections in “{workspace}”.",
+  "连接测试没通过，所以没有设为默认模型（免得 Kumi 用不了）；修好后在「{workspace}」的模型连接里点「设为默认模型」。": "The connection test failed, so it wasn't made the default model (to keep Kumi working). Once it's fixed, use “Set as default model” under Model connections in “{workspace}”.",
+  "audit::把模型连接复制到其他工作空间": "Copied model connection to another workspace",
+  "audit::从其他工作空间复制来模型连接": "Copied model connection from another workspace",
 };
 export default dict;

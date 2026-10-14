@@ -16,7 +16,7 @@ import { log } from "../log";
 /** ontology_rule：自动规则的提醒；ontology_rule_paused：自动规则暂停了（data.reason = "expiring" 是快到期的提醒）（本体 P1） */
 /** automation：按时间的自动化运行完了（或没跑成）；automation_paused：按时间的自动化暂停了（server/automations/service.ts） */
 /** billing：套餐与账单的提醒（计费计划 §A.6），data.event 见 BillingNotificationEvent，点了去「套餐与账单」 */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing" | "integration_copied";
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing" | "integration_copied" | "provider_copied";
 /** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
 export type BillingNotificationEvent =
   | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"

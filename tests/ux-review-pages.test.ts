@@ -53,11 +53,12 @@ test("模型连接：Kumi 用的那条写「Kumi 默认使用 / Kumi 和 N 个 A
   assert.ok(providerPills(p).some((x) => /OpenAI/.test(x.label)), "详情里照旧");
 });
 
-test("首页演示模式：「添加模型连接」作为第 0 步卡放在「先让 Kumi 认识你的业务」上方，一屏只有它一个主按钮（#30）", () => {
+test("首页演示模式：「还没有接模型」提示在输入框上方（2026-10-15 取代 #30 的第 0 步卡），提示条里没有主按钮", () => {
   const src = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
-  const stack = src.slice(src.indexOf("<Suggestions items"), src.indexOf("{buildGate.dialog}"));
-  assert.ok(stack.indexOf("<ModelStepCard") > 0 && stack.indexOf("<ModelStepCard") < stack.indexOf("<OnboardingCard"), "第 0 步在上方");
-  assert.match(stack, /notice && !notice\.primary && <DemoNotice/, "页底小字只给非所有者");
+  assert.ok(src.indexOf("<NoModelBanner") > 0 && src.indexOf("<NoModelBanner") < src.indexOf("<Composer"), "在输入框上方");
+  assert.ok(!src.includes("ModelStepCard") && !src.includes("DemoNotice"), "旧的第 0 步卡与页底小字已去掉，不重复提示");
+  const banner = readFileSync(new URL("../src/features/settings/providers/NoModelBanner.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(banner, /<Button(?![^>]*variant=)[^>]*>/, "提示条里的按钮都是次要按钮");
   const onboard = readFileSync(new URL("../src/features/home/Suggestions.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(onboard.slice(onboard.indexOf("export function OnboardingCard")), /<Button(?![^>]*variant=)[^>]*>/, "认识业务卡里没有主按钮");
 });

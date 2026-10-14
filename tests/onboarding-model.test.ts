@@ -2,15 +2,16 @@
  * 走查 K-03、K-04、K-05（docs/product-review/2026-10-08-kumi-walkthrough.md）：从「加了模型」到「第一个真实回答」。
  * - 新建 Agent 默认用工作空间默认模型（没设就用第一个有密钥的模型连接，都没有才是演示）；
  * - 测试成功后「让 Agent 用它」：候选是我能编辑的 Agent，默认勾上还在用演示模型（或连接已被删）的；
- * - 「去选择模型」打开「Kumi 助手」设置，「添加模型连接」直接打开添加表单。
+ * - 「还没有接模型」提示：所有者的「添加模型连接」直接打开添加表单（NoModelBanner 链到 #/settings/models?add=1）。
  */
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { pickDefaultProvider } from "../shared/default-model.ts";
 import { newAgentDraft } from "../src/features/agents/model.ts";
 import { applyModelCandidates } from "../src/features/settings/providers/applyModel.ts";
 import { testSuccessText } from "../src/features/settings/providers/providerForm.ts";
-import { demoNotice } from "../src/features/home/demoNotice.ts";
+import { noModelBanner } from "../src/features/settings/providers/copyModel.ts";
 import { parseHash, toHash } from "../src/app/routes.ts";
 
 const provider = (id: string, createdAt: number, hasSecret = true) => ({ id, kind: "provider", name: id, hasSecret, createdAt, data: { model: `${id}-model` } }) as any;
@@ -58,9 +59,10 @@ test("testSuccessText：成功提示不再是模型回复原文", () => {
   assert.equal(testSuccessText("## Summary Conversion rate dropped…"), "连接成功，模型可以正常回答");
 });
 
-test("demoNotice：「去选择模型」打开「Kumi 助手」设置；「添加模型连接」直接打开添加表单", () => {
-  assert.equal(demoNotice({ role: "owner", hasProvider: true }).link?.href, "#/settings/assistant");
-  assert.equal(demoNotice({ role: "owner", hasProvider: false }).link?.href, "#/settings/models?add=1");
+test("「还没有接模型」提示：所有者的「添加模型连接」直接打开添加表单", () => {
+  assert.deepEqual(noModelBanner({ demoModel: true, role: "owner", canCopy: false })?.actions, ["add"]);
+  assert.equal(toHash({ name: "settings", tab: "models", add: true }), "#/settings/models?add=1");
+  assert.match(readFileSync(new URL("../src/features/settings/providers/NoModelBanner.tsx", import.meta.url), "utf8"), /toHash\(\{ name: "settings", tab: "models", add: true \}\)/);
 });
 
 test("路由：Agent 编辑页带页签与聚焦、模型连接页带「打开添加表单」，来回一致", () => {

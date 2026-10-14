@@ -111,6 +111,41 @@ function rowConfig(provider: Resource | undefined, description = ""): AgentConfi
 }
 
 /**
+ * Kumi 这次用哪个模型连接（resolveKumiConfig 与「这个工作空间还没有接模型」提示共用同一个判断）：
+ * 「Kumi 助手」里选的还在就用它，否则行上是演示模型或连接已删时用工作空间默认模型，再否则行上的。
+ */
+export async function kumiModelChoice(workspaceId: string, settings: Pick<AssistantSettings, "providerId" | "model"> | null, base: { providerId: string; model: string }): Promise<{ providerId: string; model: string }> {
+  let providerId = base.providerId;
+  let model = base.model;
+  const sys = await sysCtx(workspaceId);
+  const chosen = settings?.providerId ? await resource(sys, settings.providerId, "provider").catch(() => null) : null;
+  if (chosen) {
+    providerId = chosen.id;
+    model = settings?.model ?? (chosen.data as { model?: string } | undefined)?.model ?? "";
+  } else {
+    const def = await workspaceDefaultProvider(sys).catch(() => undefined);
+    if (def && (providerId === "demo" || !(await resource(sys, providerId, "provider").catch(() => null)))) {
+      providerId = def.id;
+      model = (def.data as { model?: string } | undefined)?.model ?? "";
+    }
+  }
+  return { providerId, model };
+}
+
+/**
+ * Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示，bootstrap 的 assistant.demoModel）：
+ * 与运行时同一个选择顺序；Kumi 行还没建时按新建时的行（工作空间默认模型，没有就是演示模型）算。
+ */
+export async function kumiUsesDemoModel(workspaceId: string): Promise<boolean> {
+  const settings = await assistantSettings(workspaceId);
+  const sys = await sysCtx(workspaceId);
+  const row = settings ? await getAsset(sys, settings.agentId, { kinds: ["agent"] }).catch(() => null) : null;
+  const cfg = row?.data as Partial<AgentConfig> | undefined;
+  const base = { providerId: cfg?.providerId || "demo", model: cfg?.model ?? "" };
+  return (await kumiModelChoice(workspaceId, settings, base)).providerId === "demo";
+}
+
+/**
  * 返回本工作空间的 Kumi id，没有（或行已经不在）就建一个（幂等；锁工作空间行，并发只建一个）。
  * 不看调用者角色：成员第一次发消息也能补建（行由系统身份建，归工作空间所有者，全体成员可查看、可用）。
  * 已有的行：还用着演示模型、而工作空间已经有模型连接时换上默认模型；system 标记被弄丢时补回。
@@ -228,21 +263,7 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
       console.warn("[kumi] 读取可执行的本体动作失败，这次运行不带本体动作：" + (e instanceof Error ? e.message : String(e)));
     }
   }
-  // 模型：设置里选的还在就用它，否则工作空间默认模型，再否则行上的
-  let providerId = base.providerId;
-  let model = base.model;
-  const sys = await sysCtx(sender.workspaceId);
-  const chosen = settings.providerId ? await resource(sys, settings.providerId, "provider").catch(() => null) : null;
-  if (chosen) {
-    providerId = chosen.id;
-    model = settings.model ?? (chosen.data as { model?: string } | undefined)?.model ?? "";
-  } else {
-    const def = await workspaceDefaultProvider(sys).catch(() => undefined);
-    if (def && (providerId === "demo" || !(await resource(sys, providerId, "provider").catch(() => null)))) {
-      providerId = def.id;
-      model = (def.data as { model?: string } | undefined)?.model ?? "";
-    }
-  }
+  const { providerId, model } = await kumiModelChoice(sender.workspaceId, settings, base);
   const note = settings.teamNote.trim().slice(0, ASSISTANT_TEAM_NOTE_MAX);
   return {
     ...base,

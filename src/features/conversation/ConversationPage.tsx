@@ -17,6 +17,7 @@ import { useMarkRead } from "@/app/unread";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
 import { Composer } from "./Composer";
 import { CreditsBar, useCreditsOut } from "./CreditsBar";
+import { NoModelBanner } from "@/features/settings/providers/NoModelBanner";
 import { MemoryNotice } from "./MemoryNotice";
 import { ReferenceScopeButton } from "./ReferenceScope";
 import { QueuePanel } from "./QueuePanel";
@@ -208,6 +209,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={c.myAwaiting > 0} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
+            {/* Kumi 的会话、Kumi 会落到演示模型：输入框上方说清楚（与首页同一条） */}
+            {canEdit && !!c.agent && c.agent.id === data.assistant?.agentId && <NoModelBanner data={data} refresh={refresh} className="mb-2" />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}
             {canEdit && <MemoryNotice sessionId={sessionId} />}
             {c.buildGateDialog}

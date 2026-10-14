@@ -230,11 +230,13 @@ export function changeSummary(changes: Pick<ChangeOp, "op" | "kind">[]): string 
 }
 
 /** 草稿差异按页签分组（差异面板与发布确认框都用） */
-export type DiffSection = "types" | "links" | "metrics" | "constraints" | "actions" | "other";
+export type DiffSection = "types" | "links" | "metrics" | "segments" | "constraints" | "actions" | "other";
 export const DIFF_SECTION_LABEL: Record<DiffSection, string> = {
   types: t("tab::对象类型"),
   links: t("tab::关系"),
   metrics: t("tab::指标"),
+  // 分群单独一组（复测 P2：发布确认卡把 4 个分群列在「指标 4」下面）
+  segments: t("分群"),
   constraints: t("验证规则与 AI 指令"),
   actions: t("tab::动作"),
   other: t("其他"),
@@ -247,7 +249,7 @@ const SECTION_OF: Record<ChangeKind, DiffSection> = {
   uses: "types",
   owner: "types",
   link: "links",
-  segment: "metrics",
+  segment: "segments",
   measure: "metrics",
   metric: "metrics",
   constraint: "constraints",
@@ -331,7 +333,7 @@ export function changeLabel(c: ChangeOp, def: OntologyDef | null, before: Ontolo
 
 export type DiffItem = { id: string; mark: Mark; label: string; /** 计算方式（度量）排在用它的指标下面，缩进显示 */ under?: true };
 export function groupChanges(changes: ChangeOp[], def: OntologyDef | null, before: OntologyDef | null, core: OntologyDef | null = null): { section: DiffSection; label: string; items: DiffItem[] }[] {
-  const order: DiffSection[] = ["types", "links", "metrics", "constraints", "actions", "other"];
+  const order: DiffSection[] = ["types", "links", "metrics", "segments", "constraints", "actions", "other"];
   const by = new Map<DiffSection, DiffItem[]>();
   // 计算方式（度量）归到同一批里用它的指标下面（走查 12：发布对话框「指标 9：度量：获得积分…」）
   const local = (n: string) => (n.includes(".") ? n.slice(n.indexOf(".") + 1) : n);

@@ -65,6 +65,7 @@ const APP_PROMPT =
   "帮团队成员把需求做成 Kumi 应用（Web 应用），之后也负责改。\n" +
   "- 做新应用、改已有应用都按内置技能 app-creator 做。\n" +
   "- 改已有应用时，先用 open_app_project 恢复它的源码，在它的基础上改，再用 publish_app 传 appId 发布新版本。不要从头重写，也不要换个名字另建一个应用。\n" +
+  "- 只改这个对话的应用（搭建目标）。目标还没有 id（这个对话的应用还没发布过）时，不要用 search_assets 按名字去找别的应用来改；用户说的像是另一个已有应用（名字对得上、别人的或别处的应用）时，先用 ask_user 问「是要改「X」吗？」并列出候选，用户选了再 open_app_project。\n" +
   "- 需求不清楚时，先用一两句话确认关键点（给谁用、要哪些字段或页面），然后直接动手。做完说明怎么打开、申请了哪些权限；有没做完的就说明。";
 
 // i18n-ignore：同上
@@ -557,7 +558,15 @@ function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): 
   if (b.endedBy === "user" && (b.endedAt ?? 0) >= (runStartedAt ?? Infinity)) return "";
   const what = b.target?.name ? `「${b.target.name}」` : "";
   const id = b.target?.id ? `, id: "${b.target.id}"` : "";
-  const app = b.kind === "app" ? "已发布的应用进入后先用 open_app_project 恢复源码，在原基础上改好再发布新版本。" : "";
+  // 目标只能是这个对话关联的对象（2026-10-14 晚复测 P0）：没有 id（从没建成）时不去资产库按名字找别的对象
+  const app =
+    b.kind === "app"
+      ? b.target?.id
+        ? "进入后先用 open_app_project 恢复这个应用的源码（传上面的 id），在原基础上改好再发布新版本；不要去改别的应用。"
+        : "这个对话的应用还没发布过（没有 id、没有源码可恢复）：进入后在这个对话里接着做它，不要用 search_assets 按名字去找别的应用来改；用户说的问题像是另一个已有应用的（例如名字对得上），先用 ask_user 问「是要改「X」吗？」并列出候选，用户选了再打开。"
+      : b.target?.id
+        ? "只改这个对话搭过的那一个，不要换成别的对象。"
+        : "这个对话搭的对象还没建成（没有 id）：不要按名字去找别的对象来改；名字对得上别的已有对象时，先用 ask_user 问用户是不是要改它（带候选）。";
   // i18n-ignore：给模型看的固定说明
   return `\n这个对话之前搭过${KIND_TITLES[b.kind]}${what}（搭建已结束）。用户要修改、修复、调整它，或在描述它的问题（「图谱是空白的」「按钮点了没反应」「口径不对」）让你处理时，直接调用 start_build（kind: "${b.kind}"${id}）重新进入并接着改，不要请用户再说一遍「接着改」；${app}只是问问题、不需要改时照常回答。`;
 }
@@ -638,6 +647,14 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
       // 应用会话重新进入时又附了一份 24KB 的 app-creator 做法，一轮 165k tokens）
       const before = await readSessionBuild(t.ctx.workspaceId, t.sessionId);
       const reentry = !!before && before.kind === kind && before.skillGiven === true;
+      // 改已有应用（带 id）：只能是这个对话的应用、或用户这一轮点名 / 在提问卡上选了的（与 open_app_project 同一条规则，2026-10-14 晚复测 P0）
+      if (kind === "app" && params.id) {
+        const { checkAppTarget } = await import("./apps/session-target.ts");
+        const { resolveApp } = await import("./apps/project.ts");
+        const app = await resolveApp(t.ctx, params.id);
+        const verdict = await checkAppTarget({ ...t, build: before }, app);
+        if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
+      }
       let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
       // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
       if (kind === "app") {
@@ -726,9 +743,35 @@ export function externalCommand(command: string): boolean {
   return EXTERNAL_COMMAND.test(String(command ?? ""));
 }
 
-/** 这次沙箱调用是不是「构建类」：write / edit 都是；bash 看命令 */
-const buildClassCall = (name: string, args: unknown): boolean =>
-  BUILD_SANDBOX_TOOLS.has(name) && (name !== "bash" || !externalCommand(String((args as { command?: unknown } | null)?.command ?? "")));
+/**
+ * 系统级安装 / 提权（2026-10-14 晚复测 P1-6：应用搭建里 apt-get 装了一串系统库，一张确认卡都没弹）：
+ * 任何授权（「以后自动执行」、这次搭建的授权）都不放行，每次都要人确认（sandbox.ts 登记成 forced）。
+ * 项目里的 npm install / pip install 不算；全局安装（npm -g、pip --break-system-packages）算。
+ */
+const SYSTEM_INSTALL =
+  /(^|[\s;&|(`$])(sudo|su|apt-get|apt|aptitude|dpkg|yum|dnf|zypper|apk|pacman|snap|brew|port|update-alternatives)(\s|$)|\b(npm|pnpm)\s+(i|install|add)\b[^;&|]*\s(-g|--global)\b|\byarn\s+global\s+add\b|\bpip3?\s+install\b[^;&|]*--break-system-packages\b|\bnpx\s+playwright\s+install-deps\b/;
+export function systemInstallCommand(command: string): boolean {
+  return SYSTEM_INSTALL.test(String(command ?? ""));
+}
+
+/** 这次沙箱调用是不是「构建类」：write / edit 都是；bash 看命令（访问外部、系统级安装都不算） */
+const buildClassCall = (name: string, args: unknown): boolean => {
+  if (!BUILD_SANDBOX_TOOLS.has(name)) return false;
+  if (name !== "bash") return true;
+  const command = String((args as { command?: unknown } | null)?.command ?? "");
+  return !externalCommand(command) && !systemInstallCommand(command);
+};
+
+/**
+ * 应用搭建进行中，沙箱构建类工具（bash / write / edit）的个人「以后自动执行」不放行（复测 P1-6）：
+ * 下午别的会话里勾过一次「以后自动执行 bash」，之后所有搭建里的命令都不再问。搭建里的放行只认用户在这次搭建里亲自给的授权
+ * （确认卡上的「这次搭建里不再询问构建命令」，sandboxGrant）。
+ */
+export async function personalGrantSuspended(workspaceId: string, sessionId: string, name: string): Promise<boolean> {
+  if (!BUILD_SANDBOX_TOOLS.has(name)) return false;
+  const b = activeBuild(await readSessionBuild(workspaceId, sessionId));
+  return !!b && b.kind === "app";
+}
 
 async function memberGrantsAllowed(workspaceId: string): Promise<boolean> {
   const { assistantSettings } = await import("./kumi.ts");

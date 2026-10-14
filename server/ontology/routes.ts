@@ -32,6 +32,7 @@ const settingsPatch = z
     values: z.record(z.string(), z.string().max(500)).optional(),
     timezone: z.string().max(64).optional(),
     currency: z.string().max(8).optional(),
+    weekStart: z.enum(["monday", "sunday"]).optional(),
     benchmarkSetId: z.string().max(80).optional(),
     piiAccess: z.array(z.string().max(64)).max(100).optional(),
   })

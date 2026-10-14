@@ -237,3 +237,24 @@ test("API Key 发起的运行：系统提示词有「没有人能回答问题」
   assert.match(body.messages[0].content, /没有人能回答问题/);
   assert.ok(!body.tools?.some((t: any) => t.function.name === "ask_user" || t.function.name === "show_card"));
 });
+
+test("等提问卡时在输入框里说了新要求（复测 P1-2）：卡片收掉、记成「在输入框里回复了」，模型拿到这句话并读到这条插话，不用先点跳过", async () => {
+  // 第一次请求提问；拿到工具结果后，再看到插话就按插话回答
+  script = (i) => (i.toolResults.length ? { text: "收到：" + i.toolResults.at(-1)!.content + " | 最后一条用户消息：" + i.lastUser } : { calls: [{ id: "call_ask_reply", name: "ask_user", args: ask }] });
+  const { runId, sessionId } = await start();
+  const act = await pendingQuestion(runId);
+  const steer = await app.request(`/runs/${runId}/steer`, "POST", { input: "不要改之前那个场景，新开一个", mode: "steer" });
+  assert.equal(steer.status, 200, steer.text);
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const row = await findRow("actions", { id: act.id });
+  assert.equal(row.status, "skipped");
+  assert.deepEqual(JSON.parse(row.answer), { $reply: "不要改之前那个场景，新开一个" });
+  const sent = model.bodies.map((b: any) => JSON.stringify(b.messages)).join("\n");
+  assert.match(sent, /"reason\\":\\"replied\\"/, "工具结果写明用户在输入框里回复了");
+  assert.match(sent, /不要改之前那个场景，新开一个/, "模型读到了这条插话");
+  const detail = await app.request(`/sessions/${sessionId}`);
+  const tr = detail.body.messages.find((m: any) => m.role === "toolResult" && m.data.toolCallId === "call_ask_reply");
+  assert.equal(tr.data.details.replied, true, "卡片显示「你在输入框里回复了」");
+  assert.equal((await repo(Events).find({ where: { runId, type: "input_answered" } })).length, 1);
+});

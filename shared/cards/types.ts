@@ -114,7 +114,7 @@ export type DiffRow = { label: string; before: number | string | null; after: nu
 export type CardData = {
   kpi: { items: KpiItem[] };
   table: { columns: TableColumn[]; rows: TableRow[]; select?: "none" | "single" | "multi" };
-  chart: { kind: ChartKind; x: { key: string; label: string; type: "category" | "time" }; series: { key: string; label: string }[]; rows: TableRow[]; unit?: string };
+  chart: { kind: ChartKind; x: { key: string; label: string; type: "category" | "time" }; series: { key: string; label: string; /** 这个系列自己的单位（和图表的 unit 不同时写，例如花费是金额、ROAS 是倍数）；量级差得多时它画在右轴上 */ unit?: string }[]; rows: TableRow[]; unit?: string };
   compare: { items: CompareItem[]; select?: "single" | "multi"; score?: "none" | "stars" };
   checklist: { items: ChecklistItem[] };
   timeline: { items: TimelineItem[] };

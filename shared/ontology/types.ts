@@ -392,6 +392,8 @@ export type OntologySettings = {
   values: Record<string, string>;
   timezone: string;
   currency: string;
+  /** 一周从哪天开始（「上周」「本周」按它切；默认周一） */
+  weekStart?: "monday" | "sunday";
   benchmarkSetId?: string;
   piiAccess?: string[];
   /** 可见范围：P1 只有 all（不按负责人限定，只留钩子），P2 才有别的值 */

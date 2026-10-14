@@ -82,6 +82,8 @@ async function session(ctx: Context, existing?: string, o: { kumi?: boolean } = 
   if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: aid, name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: `run_${sid}`, workspaceId: ws, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
   const tc: ToolContext = { ctx, agentId: aid, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [aid], mcpServers: [], mcpConnections: [] };
+  // 用户这一轮点了要改的应用（open_app_project 只打开这个对话的应用或用户点名的应用，tests/app-session-target.test.ts）
+  tc.userText = "接着改周报助手";
   if (o.kumi) tc.effectiveCfg = withBuildFlags(await resolveKumiConfig(ctx, await resource(ctx, aid, "agent")), "app", ctx.role);
   const setup = await prepareSandbox(ctx, sid, []);
   assert.ok("env" in setup);
@@ -229,6 +231,7 @@ test("没有源码快照的应用：open_app_project 恢复构建产物 + manife
   const bare = await publishFilesAsApp(owner, cfg, "bare", { "/index.html": Buffer.from("<h1>bare</h1>"), "/.kumi/tools.js": Buffer.from("export default {}") }, { manifest: { ...manifest, name: "bare" } as any });
   assert.equal(bare.data.sourceSha, undefined);
   const s = await session(owner);
+  s.tc.userText = "改一下 bare";
   const opened = await s.call("open_app_project", { app: bare.id });
   assert.equal(opened.from, "bundle");
   assert.match(opened.note, /没有保存源码/);

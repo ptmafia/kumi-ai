@@ -130,6 +130,8 @@ const dict: Record<string, string> = {
   "这个问题不能跳过": "This question can't be skipped",
   "回答里有几项要改一下": "Some answers need changes",
   "你的回答：{answer}": "Your answer: {answer}",
+  "{label} · 右轴": "{label} · right axis",
+  "你在输入框里回复了，按你说的继续": "You replied in the message box; continuing with what you said",
   "已跳过，Agent 按自己的判断继续": "Skipped. The agent continued with its own judgment",
   "没人回答，Agent 按自己的判断继续": "No one answered. The agent continued with its own judgment",
   "这次运行没有人能回答，Agent 按假设继续": "No one could answer in this run, so the agent continued on assumptions",

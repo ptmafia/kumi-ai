@@ -435,12 +435,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       }
       case "question": {
         // 提问：等回答时是表单（pending 来自 input_required），回答后从工具结果的 details 收起成「你的回答」
-        const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown>; pending?: string[] } | undefined;
+        const d = i.step?.details as { kind?: string; status?: QuestionResult["status"]; values?: Record<string, unknown>; pending?: string[]; replied?: boolean } | undefined;
         const args = (i.step?.args ?? {}) as Partial<Question>;
         const q: Question = i.pending
           ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source, ...(i.pending.from ? { from: i.pending.from } : {}) }
           : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true, ...((d as any)?.from ? { from: (d as any).from } : {}) };
-        const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never, ...(d.pending?.length ? { pending: d.pending } : {}) } : undefined;
+        const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never, ...(d.pending?.length ? { pending: d.pending } : {}), ...(d.replied ? { replied: true } : {}) } : undefined;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
         // 只有运行发起人能回答（服务端 answerQuestion 同一条）：别人看到「等待 <名字> 回答」

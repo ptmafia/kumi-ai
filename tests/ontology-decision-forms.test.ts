@@ -157,3 +157,23 @@ test("回放走查 8 第 1 轮模型实际提交的表单：每一种都能问�
   // 第一份同时写了 true 和 false：以前「字段「scope」的选项不对」，现在不再退回
   assert.equal(err(repairDecisionForm(recorded[0].form).form), null);
 });
+
+test("复测 P1-3：口径卡选项里括号带的平台字段名（omni_purchase / purchase / fb_pixel_purchase）挪进说明，标题只留人话；直接写字段名的退回", async () => {
+  const { stripTechIds } = await import("../shared/ontology/decisions.ts");
+  const real = JSON.parse(readFileSync(new URL("./fixtures/ontology/retest-1014-metric-question.json", import.meta.url), "utf8")) as { title: string; form: unknown };
+  const { form } = repairDecisionForm(real.form);
+  const norm = normalizeFormSchema(form);
+  assert.ok(norm.ok);
+  const opts = (norm.schema.properties.meta_conversion_action as { oneOf: { const: string; title: string; description: string }[] }).oneOf;
+  assert.deepEqual(opts.map((o) => o.title), ["全渠道购买", "网站购买", "像素购买"]);
+  assert.match(opts[0].description, /ROAS 2\.49 · 平台字段：omni_purchase$/);
+  assert.match(opts[2].description, /平台字段：fb_pixel_purchase$/);
+  assert.equal(decisionFormProblems(norm.schema).filter((p) => /字段名/.test(p.problem)).length, 0);
+  // 括号里不是标识的不动
+  assert.equal(stripTechIds("最近 7 天（10/07–10/13）").text, "最近 7 天（10/07–10/13）");
+  assert.equal(stripTechIds("统一按点击后 7 天（click_7d）").text, "统一按点击后 7 天");
+  // 标题直接写字段名（不在括号里）：退回
+  const bad = structuredClone(norm.schema) as any;
+  bad.properties.meta_conversion_action.oneOf[0].title = "omni_purchase 全渠道购买";
+  assert.ok(decisionFormProblems(bad).some((p) => /写了字段名/.test(p.problem)));
+});

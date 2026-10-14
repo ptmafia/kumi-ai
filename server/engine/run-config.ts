@@ -7,7 +7,7 @@ import { streamOptionsFor } from "../runtime";
 import type { ApprovalRunInfo } from "./approval";
 import { runOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
-import { buildGrantOffer } from "./build-modes";
+import { buildGrantOffer, personalGrantSuspended } from "./build-modes";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 
@@ -32,6 +32,8 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
     noticeFor: (name, args) => rec.tc.approvalNotices?.get(name)?.(args) ?? Promise.resolve(null),
     // 只在 Kumi 会话的应用搭建里（会话标记 build.kind = app）；发起人自己的运行（子 Agent 的运行挂在同一会话下也一样）
     buildScopeFor: (name, args) => (rec.tc.effectiveCfg && isKumiConfig(rec.tc.effectiveCfg) ? buildGrantOffer(rec.ctx.workspaceId, rec.sessionId, name, args) : Promise.resolve(false)),
+    // 应用搭建里沙箱构建类工具不认个人「以后自动执行」，只认这次搭建里的授权（复测 P1-6）
+    personalGrantSuspendedFor: (name) => (rec.tc.effectiveCfg && isKumiConfig(rec.tc.effectiveCfg) ? personalGrantSuspended(rec.ctx.workspaceId, rec.sessionId, name) : Promise.resolve(false)),
     retryGuard: {
       sessionId: rec.sessionId,
       isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,

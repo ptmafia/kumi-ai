@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { resolvePeriod, type Period } from "../../shared/ontology/time.ts";
+import { resolvePeriod, weekWordOf, type Period } from "../../shared/ontology/time.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
@@ -23,7 +23,7 @@ import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { computeMetric, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal } from "./metrics.ts";
+import { computeMetric, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -309,13 +309,22 @@ function liveNotes(r: {
 }
 
 /** 排名结果给模型的说明：照 rows 的顺序与 rank 写，卡片 $ref 引用排好序的行，合计用 topTotal、不要自己加 */
-function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number }, n: number, total: boolean): string[] {
+function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies }, n: number, total: boolean): string[] {
   const out = [
     r.order === "asc"
       ? zh("rows 已按值从低到高排好（rank 是名次，1 = 最低），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n })
       : zh("rows 已按值从高到低排好（rank 是名次，1 = 最高），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n }),
   ];
   if (total) out.push(zh("这 {n} 个的合计在 topTotal（分子、分母各自相加后再算）：卡片引用 { \"$ref\": \"<这次的 id>#/topTotal/value\" }，不要自己加", { n }));
+  if (r.ties)
+    out.push(
+      zh("并列：值为 {value} 的一共有 {total} 个分组（从第 {rank} 名起都是这个值），这里只列了其中 {shown} 个（同值时按量从大到小取）。回答里必须说明并列，例如「{value} 的一共有 {total} 个，这里列的是花费最多的 {shown} 个」，不要说成只有这几个", {
+        value: r.ties.value,
+        total: r.ties.total,
+        rank: r.ties.firstRank,
+        shown: r.ties.shown,
+      }),
+    );
   if (r.unranked) out.push(zh("有 {k} 个分组的值为空（例如没有花费、分母为 0），不参与排名{tail}；回答里说明一句", { k: r.unranked, tail: r.limit ? "" : zh("，排在最后") }));
   return out;
 }
@@ -343,7 +352,7 @@ export function metricAnswerNotes(r: MetricResult): string[] {
 // ---------------------------------------------------------------- 参数
 
 const periodSchema = Type.Unsafe<Period>({
-  description: '期间：{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }（含两端，按本体时区），或预设 today / yesterday / last_7_days / last_14_days / last_30_days / last_90_days / this_week / last_week / this_month / last_month',
+  description: '期间：{ "from": "YYYY-MM-DD", "to": "YYYY-MM-DD" }（含两端，按本体时区），或预设 today / yesterday / last_7_days / last_14_days / last_30_days / last_90_days / this_week / last_week / this_month / last_month。用户说「上周」用 last_week（上一个自然周，按本体的一周起始日），说「最近 7 天」才用 last_7_days',
   anyOf: [{ type: "string" }, { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] }],
 });
 const whereSchema = Type.Unsafe<Record<string, unknown>>({
@@ -627,7 +636,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
   if (t.origin === "native") {
     const where: Record<string, unknown> = { ...(p.where ?? {}), ...(seg ? { _oid: { in: seg.ids.size ? [...seg.ids] : ["\u0000none"] } } : {}) };
     if (p.period && t.timeProperty) {
-      const r = resolvePeriod(p.period, rt.settings.timezone || "UTC");
+      const r = resolvePeriod(p.period, rt.settings.timezone || "UTC", Date.now(), { weekStart: rt.settings.weekStart });
       where[t.timeProperty] = { gte: r.from, lte: r.to };
     }
     const page = await queryObjects(user, rt, t.name, { where, sort: p.sort, limit, cursor: p.cursor ?? null });
@@ -636,7 +645,7 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
     out = { type: t.name, typeTitle: t.title, mode: "stored", asOf: Date.now(), ontology, ...(total !== undefined ? { total } : {}), nextCursor: page.nextCursor, truncated: false };
     if (page.nextCursor) notes.push(zh("还有更多，用 nextCursor 继续读"));
   } else {
-    const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC") : undefined;
+    const range = p.period ? resolvePeriod(p.period, rt.settings.timezone || "UTC", Date.now(), { weekStart: rt.settings.weekStart }) : undefined;
     const live = await fetchLive(user, rt, t.name, { where: p.where, range, limit: seg ? LIVE_MAX_ROWS : limit, signal });
     rows = seg ? live.rows.filter((r) => seg!.ids.has(String(r._oid))) : live.rows;
     if (p.sort) {
@@ -743,6 +752,11 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
 export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) {
+  // 用户说「上周」，模型传了 last_7_days（复测 P1-5）：按自然周算；用户同时说了「最近 7 天」这类滚动说法时照模型的
+  const said = weekWordOf(o.userText ?? "");
+  const rolling = /(最近|过去|近)\s*(7|七)\s*天|\blast 7 days\b|直近\s*7\s*日/i.test(o.userText ?? "");
+  const weekFixed = said === "last_week" && params.period === "last_7_days" && !rolling;
+  if (weekFixed) params = { ...params, period: "last_week" };
   const res = await computeMetric(asUser(ctx), rt, {
     metric: params.metric,
     period: params.period,
@@ -765,13 +779,13 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   // 排名（「上周 ROAS 最差的 3 个活动」）：服务端排好、给名次与前 N 个的合计，模型不用自己挑、自己加
   const order = params.groupBy?.length ? (params.order ?? (params.limit ? "desc" : undefined)) : undefined;
   const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
-  let ranking: { order: "asc" | "desc"; limit?: number; of: number; unranked: number } | null = null;
+  let ranking: { order: "asc" | "desc"; limit?: number; of: number; unranked: number; ties?: RankTies } | null = null;
   let topTotal: MetricTotal | undefined;
   if (order) {
     const ranked = rankRows(res.rows, { order, ...(limit ? { limit } : {}), ...rankOptions(rt, res.metric.name) });
     res.rows = ranked.rows;
     topTotal = ranked.topTotal;
-    ranking = { order, ...(limit ? { limit } : {}), of: ranked.of, unranked: ranked.unranked };
+    ranking = { order, ...(limit ? { limit } : {}), of: ranked.of, unranked: ranked.unranked, ...(ranked.ties ? { ties: ranked.ties } : {}) };
   }
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
@@ -787,6 +801,18 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(valueRanks ?? {}),
     answerNotes: [
       ...metricAnswerNotes(res),
+      ...(params.period === "last_week" || params.period === "this_week"
+        ? [
+            zh("「{word}」按自然周算（{first}到{last}）：{from} 至 {to}{fixed}。回答和卡片副标题里写明这段日期", {
+              word: params.period === "last_week" ? "上周" : "本周",
+              first: rt.settings.weekStart === "sunday" ? "周日" : "周一",
+              last: rt.settings.weekStart === "sunday" ? "周六" : "周日",
+              from: res.period.from,
+              to: res.period.to,
+              fixed: weekFixed ? zh("（用户说的是「上周」，已从最近 7 天改成上一个自然周）") : "",
+            }),
+          ]
+        : []),
       ...[unscopedOptionNote(rt, res.metric.name, params, o.userText)].filter((x): x is string => !!x),
       ...(valueRanks ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
       ...(having

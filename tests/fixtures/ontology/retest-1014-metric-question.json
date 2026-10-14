@@ -1,0 +1,70 @@
+{
+ "title": "Meta 的花费、ROAS 按哪套口径算？",
+ "description": "这两个口径决定「花费、ROAS、CPA 怎么算」，定了以后所有会话问出来的数都按它。每项都标了最近 7 天（10/07–10/13）Meta 的真实数字。",
+ "form": {
+  "type": "object",
+  "properties": {
+   "meta_conversion_action": {
+    "default": "omni_purchase",
+    "description": "Meta 后台有几种「购买」，只能选一种、不能相加。最近 7 天三种口径都算过：",
+    "oneOf": [
+     {
+      "const": "omni_purchase",
+      "description": "Meta 后台「购买」列默认就是它；最近 7 天花费 $78,914.66、ROAS 2.49",
+      "title": "全渠道购买（omni_purchase）",
+      "x-kumi-recommended": true
+     },
+     {
+      "const": "purchase",
+      "description": "只看网站站内购买；最近 7 天花费 $78,914.66，转化数通常比全渠道略少",
+      "title": "网站购买（purchase）"
+     },
+     {
+      "const": "offsite_conversion.fb_pixel_purchase",
+      "description": "只看像素回传的购买；最近 7 天花费 $78,914.66，转化数通常比全渠道略少",
+      "title": "像素购买（fb_pixel_purchase）"
+     }
+    ],
+    "title": "Meta 的购买按哪种口径算转化",
+    "type": "string",
+    "x-kumi-kind": "metric",
+    "x-kumi-widget": "choice",
+    "x-kumi-reason": "Meta 后台「购买」列默认就是它；最近 7 天花费 $78,914.66、ROAS 2.49"
+   },
+   "attribution_window": {
+    "default": "ad_set",
+    "description": "决定一笔购买算到哪一天。最近 7 天账户花费 $78,914.66。",
+    "oneOf": [
+     {
+      "const": "ad_set",
+      "description": "和 Meta 后台默认一致（点击 7 天 + 浏览 1 天）；最近 7 天 ROAS 2.49",
+      "title": "按 Meta 广告组当前设置",
+      "x-kumi-recommended": true
+     },
+     {
+      "const": "click_7d",
+      "description": "不认浏览，只认点击后 7 天内的购买；跨活动比时更一致，最近 7 天花费 $78,914.66",
+      "title": "统一按点击后 7 天"
+     },
+     {
+      "const": "click_1d",
+      "description": "最严格，只算点击当天和次日；最近 7 天点击 153,718 次、点击率 3.0%，按它算的 ROAS 会整体偏小",
+      "title": "统一按点击后 1 天"
+     }
+    ],
+    "title": "转化算到哪一天为止（归因窗口）",
+    "type": "string",
+    "x-kumi-kind": "metric",
+    "x-kumi-widget": "choice",
+    "x-kumi-reason": "和 Meta 后台默认一致（点击 7 天 + 浏览 1 天）；最近 7 天 ROAS 2.49"
+   }
+  },
+  "required": [
+   "meta_conversion_action",
+   "attribution_window"
+  ],
+  "x-kumi-accept-recommended": true,
+  "x-kumi-step": 6
+ },
+ "allowSkip": true
+}

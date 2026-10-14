@@ -78,6 +78,37 @@ test("形状：度量缺 on / property 写成「类型.属性」、指标缺 dim
   assert.deepEqual(shapeProblems(after, after), []);
 });
 
+test("形状（复测 P1-1）：数据源里深层字段写错，退回写出完整路径、要什么类型、现在是什么，不笼统说「sources 写法不对」", () => {
+  const before = kolDef();
+  const typeWith = (src: Record<string, unknown>) => {
+    const t = structuredClone(before.types[1]) as unknown as Record<string, unknown>;
+    t.storage = "live";
+    t.sources = [{ id: "meta_insights", integration: "meta-ads", action: "get_insights", input: {}, items: "data", map: { campaign: "campaign_name" }, ...src }];
+    return with_(before, { types: [before.types[0], t as never] });
+  };
+  const bad = shapeProblems(before, typeWith({ rangeChunkDays: 31, pack: { platform: "meta", version: true } }));
+  assert.equal(bad.length, 1, JSON.stringify(bad));
+  assert.match(bad[0].problem, /sources\[0\]\.pack\.version/);
+  assert.match(bad[0].fix, /要写成字符串（现在是true/);
+  assert.doesNotMatch(bad[0].fix, /rangeChunkDays/);
+  // 两处都错时逐条报
+  const two = shapeProblems(before, typeWith({ rangeChunkDays: "abc", pack: { platform: "meta", version: true } }));
+  assert.deepEqual(two.map((p) => p.problem).sort(), ["的 sources[0].pack.version 写法不对", "的 sources[0].rangeChunkDays 写法不对"]);
+});
+
+test("补全（复测 P1-1）：按天分段写成 \"31\"、数据包版本写成 1 这类类型确定的抄错直接改对，不退回", () => {
+  const t = structuredClone(kolDef().types[1]) as unknown as Record<string, unknown>;
+  t.sources = [{ id: "meta_insights", integration: "meta-ads", action: "get_insights", input: {}, items: "data", map: {}, rangeChunkDays: "31", pack: { platform: "meta", version: 1 } }];
+  const { change } = completeChange({ id: "c1", op: "update", kind: "type", name: "collaboration", value: t } as unknown as ChangeOp, { draft: kolDef() });
+  const src = ((change as { value: { sources: Record<string, unknown>[] } }).value.sources)[0];
+  assert.equal(src.rangeChunkDays, 31);
+  assert.deepEqual(src.pack, { platform: "meta", version: "1" });
+  assert.equal(shapeProblems(kolDef(), with_(kolDef(), { types: [kolDef().types[0], (change as unknown as { value: never }).value] })).length, 0);
+  // 3008 上真实的那条：op update、kind source（改一个数据源），value 是数据源本身
+  const one = completeChange({ id: "3e22ff5b2ed4", op: "update", kind: "source", name: "meta_insights", type: "ad_spend_daily", value: { id: "meta_insights", integration: "meta-ads", action: "get_insights", input: {}, items: "/data", map: {}, rangeChunkDays: 31, pack: { platform: "meta", version: 1 } } } as unknown as ChangeOp, { draft: kolDef() });
+  assert.deepEqual((one.change as { value: { pack: unknown } }).value.pack, { platform: "meta", version: "1" });
+});
+
 test("语义：引用写了标题、维度对不上，改法列出类型名和能用的维度", () => {
   const before = kolDef();
   const after = with_(before, {

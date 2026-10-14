@@ -72,7 +72,7 @@ export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): s
 export const ONTOLOGY_STEP_TOOLS = ["describe_ontology", "resolve_entity", "query_objects", "compute_metric"] as const;
 export const isOntologyStepTool = (name: string) => (ONTOLOGY_STEP_TOOLS as readonly string[]).includes(name);
 
-/** 指标维度的叫法（步骤名「按渠道」用）；不认识的原样显示 */
+/** 指标维度的内置叫法（步骤名「按渠道」用；结果里有 groupByTitles 时先用它） */
 const DIMENSION_LABELS: Record<string, string> = {
   platform: msg("ontology-dim::渠道"),
   campaign: msg("ontology-dim::广告活动"),
@@ -136,7 +136,15 @@ export function ontologyStepName(toolName: string, args: Record<string, unknown>
   const head = metric.title.includes(persp) ? `${metric.title} v${metric.version ?? 1}` : tr(msg("{title}（{perspective} v{v}）"), { title: metric.title, perspective: persp, v: metric.version ?? 1 });
   const parts = [tr(msg("计算了 {metric}"), { metric: head })];
   const groupBy = (Array.isArray(r?.groupBy) ? r!.groupBy : Array.isArray(args?.groupBy) ? (args.groupBy as unknown[]) : []).map(String);
-  const dims = groupBy.map((g) => (g === "date" ? tr(GRAIN_LABELS[String(r?.grain ?? args?.grain ?? "day")] ?? msg("按天")) : tr(msg("按{dim}"), { dim: DIMENSION_LABELS[g] ? tr(DIMENSION_LABELS[g]) : g })));
+  // 维度叫法：结果里的 groupByTitles（类型 / 属性的标题）→ 内置叫法；都没有的不写（不露 community、store.city 这类字段名，走查 6a）
+  const titles = (r?.groupByTitles && typeof r.groupByTitles === "object" ? r.groupByTitles : {}) as Record<string, unknown>;
+  const dimTitle = (g: string) => {
+    const own = str(titles[g]);
+    return own && own !== g ? own : DIMENSION_LABELS[g] ? tr(DIMENSION_LABELS[g]) : "";
+  };
+  const dims = groupBy
+    .map((g) => (g === "date" ? tr(GRAIN_LABELS[String(r?.grain ?? args?.grain ?? "day")] ?? msg("按天")) : dimTitle(g) ? tr(msg("按{dim}"), { dim: dimTitle(g) }) : ""))
+    .filter(Boolean);
   if (dims.length) parts.push(dims.join(sep));
   if (r?.truncated) parts.push(tr(msg("已截断")));
   return parts.join(" · ");

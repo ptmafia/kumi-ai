@@ -17,7 +17,7 @@ export type Step = {
   result?: string;
   status: StepStatus;
   durationMs?: number;
-  /** 发起这一步的那次模型回答用了多久（毫秒，durable 运行时的 message_saved.durationMs）：只挂在那次回答的第一个调用上，步骤列表里在它前面显示一行「模型回答」 */
+  /** 发起这一步的那次模型回答用了多久（毫秒，durable 运行时的 message_saved.durationMs）：只挂在那次回答的第一个调用上，步骤列表里在它前面显示一行「思考」（不到 0.1 秒不显示） */
   modelMs?: number;
   /** 子 Agent 内部的步骤（来自转发事件，只在运行中可见） */
   children: Step[];

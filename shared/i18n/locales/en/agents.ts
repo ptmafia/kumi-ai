@@ -290,7 +290,7 @@ const dict: Record<string, string> = {
   "开启自动运行？": "Turn on auto-run?",
   "开启自动运行": "Turn on auto-run",
   "一般留空，用模型连接里设好的模型。同一个连接下想换另一个模型时，填服务商给的模型名称。": "Usually left blank to use the model set in the model connection. To use a different model on the same connection, enter the provider's model name.",
-  "模型回答前想多久。越高想得越久、回答越慢、费用越高；会话里可以只对某一条消息调高。": "How long the model thinks before answering. Higher means longer thinking, slower answers, and higher cost; in a conversation you can raise it for a single message.",
+  "回答前想得多深。越高越周全，但回答更慢、花费更多；会话里可以只对某一条消息调高。": "How deeply it thinks before answering. Higher is more thorough, but answers are slower and cost more; in a conversation you can raise it for a single message.",
   "思考等级不是「关闭」时，部分模型会忽略温度。": "When the thinking level isn't \"Off\", some models ignore temperature.",
   "告诉 Agent 它负责做什么、怎么做；每次会话都会带上。": "Tell the agent what it's responsible for and how to work. Used in every conversation.",
   "指令": "Instructions",

@@ -202,8 +202,8 @@ const dict: Record<string, string> = {
   "可留空": "Optional",
   "保存": "Save",
   "加载技能": "Load skill",
-  "技能文件": "Skill file",
-  "读取技能文件": "Read skill file",
+  "查看「{name}」的参考说明": "Read the reference notes for \"{name}\"",
+  "查看技能的参考说明": "Read skill reference notes",
   "记忆": "Memory",
   "检索记忆": "Search memory",
   "保存「{name}」": "Save \"{name}\"",
@@ -507,7 +507,7 @@ const dict: Record<string, string> = {
   "本次临时使用：只用于这一条消息": "One-time use: only for this message",
   "其他技能 · 本次临时使用": "Other skills · one-time use",
   // pi-durable R4：步骤列表里模型回答这一步的耗时
-  "模型回答": "Model response",
+  "step::思考": "Thinking",
   // 单一主助手批 2 S2-2：搭建页头与会话列表
   "正在搭建本体 · 第 {step}/{total} 步": "Building ontology · Step {step} of {total}",
   "正在新建应用": "Building app",

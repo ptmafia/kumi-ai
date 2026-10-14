@@ -142,7 +142,7 @@ export function RunLimitInput({ field, value, onChange, onBlur, error, readOnly,
 /** 思考等级：模型不支持时 hint 写明 */
 export function ReasoningPick({ value, onChange, hint, readOnly }: { value: string; onChange: (v: AgentConfig["reasoningLevel"]) => void; hint: string | null; readOnly: boolean }) {
   return (
-    <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("模型回答前想多久。越高想得越久、回答越慢、费用越高；会话里可以只对某一条消息调高。")}>
+    <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("回答前想得多深。越高越周全，但回答更慢、花费更多；会话里可以只对某一条消息调高。")}>
       {(a) => <Pick label={FIELD_LABEL.reasoningLevel} value={value} onChange={(v) => onChange(v as AgentConfig["reasoningLevel"])} options={REASONING_OPTIONS} {...a} {...readOnlyGuard(readOnly)} />}
     </FormField>
   );

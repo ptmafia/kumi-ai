@@ -3,7 +3,7 @@
 // 对不上（数字没跟口径名、写了分子分母、差额这类拼出来的数）时由运行保护补一轮，让模型按口径名重写回答。
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { basisFamilies } from "./basis.ts";
-import type { OntologyRuntime } from "./runtime.ts";
+import { measureOf, type OntologyRuntime } from "./runtime.ts";
 
 type Msg = { role?: string; toolName?: string; content?: unknown };
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
@@ -15,6 +15,74 @@ export function noteComputed(runId: string, result: unknown): void {
   if (!runId || !n) return;
   byRun.set(runId, [...(byRun.get(runId) ?? []), n]);
   if (byRun.size > 500) byRun.delete(byRun.keys().next().value as string);
+  const p = metricParts(result);
+  if (p) partsByRun.set(runId, [...(partsByRun.get(runId) ?? []), p]);
+  if (partsByRun.size > 500) partsByRun.delete(partsByRun.keys().next().value as string);
+}
+
+/** 每次运行算过的指标结果里的分子 / 分母 / 值（核对度量名后面的数用；只留最近的 500 次运行） */
+type MetricParts = { metric: string; numerators: number[]; denominators: number[]; values: number[] };
+const partsByRun = new Map<string, MetricParts[]>();
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+function metricParts(result: unknown): MetricParts | null {
+  if (!isObj(result) || !isObj(result.metric) || typeof result.metric.name !== "string") return null;
+  const out: MetricParts = { metric: result.metric.name, numerators: [], denominators: [], values: [] };
+  const num = (v: unknown, into: number[]) => typeof v === "number" && Number.isFinite(v) && into.push(v);
+  const row = (r: unknown) => {
+    if (!isObj(r)) return;
+    num(r.numerator, out.numerators);
+    num(r.denominator, out.denominators);
+    num(r.value, out.values);
+  };
+  for (const r of Array.isArray(result.rows) ? result.rows : []) row(r);
+  row(result.total);
+  for (const t of Array.isArray(result.totals) ? result.totals : []) row(t);
+  if (isObj(result.previous)) {
+    row(result.previous.total);
+    for (const t of Array.isArray(result.previous.totals) ? result.previous.totals : []) row(t);
+  }
+  return out;
+}
+
+/** 「转化价值（平台口径）」→「转化价值」：回答里常省掉括注 */
+const withoutNote = (t: string) => t.replace(/\s*[（(][^（）()]*[)）]\s*$/, "").trim();
+
+/**
+ * 度量数的核对（门槛 H01-2：「转化价值 66.05 万元」不是这次算出的数）：这次运行算过的度量（比率指标结果的分子 / 分母、简单指标的值），
+ * 回答里紧跟度量名（标题、去掉括注的标题、名字）的数必须是算出的某个数（万 / 亿按显示精度，与指标口径核对同一套）。
+ * 指标名只用来切分（后面的数归指标核对，这里不管）；百分比（占比）不核对。对不上返回 { labeled, consistent }，否则 null。
+ */
+export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: string, runId: string): { labeled: number; consistent: number } | null {
+  const parts = partsByRun.get(runId);
+  if (!rt || !reply || !parts?.length) return null;
+  const pools = new Map<string, number[]>();
+  const add = (name: string | undefined | null, xs: number[]) => {
+    if (!name || !xs.length) return;
+    pools.set(name, [...(pools.get(name) ?? []), ...xs]);
+  };
+  for (const p of parts) {
+    const m = rt.metrics.get(p.metric);
+    if (!m) continue;
+    const def = m.def as { type?: string; measure?: string; numerator?: string; denominator?: string };
+    if (def.type === "ratio") {
+      add(def.numerator ? measureOf(rt, m, def.numerator)?.fullName : null, p.numerators);
+      add(def.denominator ? measureOf(rt, m, def.denominator)?.fullName : null, p.denominators);
+    } else if (def.type === "simple") add(def.measure ? measureOf(rt, m, def.measure)?.fullName : null, p.values);
+  }
+  if (!pools.size) return null;
+  const vocab: MetricVocab[] = [];
+  for (const name of pools.keys()) {
+    const mx = rt.measures.get(name);
+    const title = String((mx as { title?: string } | undefined)?.title ?? "") || name;
+    const short = withoutNote(title);
+    vocab.push({ name, title, ...(short && short !== title ? { synonyms: [short] } : {}), perspective: "platform" });
+  }
+  // 指标名当分隔：「转化价值 66.05 万元，ROAS 2.34」里 2.34 归 ROAS，不算转化价值的数
+  const metricVocab = vocabOf(rt).filter((v) => !pools.has(v.name));
+  const delimitOnly = new Set(metricVocab.map((v) => v.name));
+  const text = reply.replace(/-?\d+(?:\.\d+)?\s*[%％]/g, (x) => " ".repeat(x.length));
+  const r = textMetricConsistency(text, [...vocab, ...metricVocab], [...pools].map(([name, numbers]) => ({ name, numbers })), { delimitOnly });
+  return r.labeled > r.consistent ? r : null;
 }
 export const computedOfRun = (runId: string): MetricNumbers[] => byRun.get(runId) ?? [];
 

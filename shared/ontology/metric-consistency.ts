@@ -273,8 +273,11 @@ export function metricResultNumbers(result: unknown): MetricNumbers | null {
   return { name: result.metric.name, numbers: out };
 }
 
-/** 回答的指标口径一致：指标名后面的数字几个、能在同一指标（或对照口径）的 compute_metric 结果里找到的几个 */
-export function textMetricConsistency(text: string, vocab: MetricVocab[], computed: MetricNumbers[]): ConsistencyCount {
+/**
+ * 回答的指标口径一致：指标名后面的数字几个、能在同一指标（或对照口径）的 compute_metric 结果里找到的几个。
+ * opts.delimitOnly：这些名字只用来切分（它们后面的数不核对、不计数），例如核对度量时把指标名当分隔（server/ontology/grounding.ts）。
+ */
+export function textMetricConsistency(text: string, vocab: MetricVocab[], computed: MetricNumbers[], opts: { delimitOnly?: ReadonlySet<string> } = {}): ConsistencyCount {
   let labeled = 0;
   let consistent = 0;
   if (!text || !vocab.length) return { labeled, consistent };
@@ -306,6 +309,7 @@ export function textMetricConsistency(text: string, vocab: MetricVocab[], comput
     const stop = SENTENCE_END.exec(window);
     if (stop) window = window.slice(0, stop.index);
     window = window.replace(DATE_SHAPE, (d) => " ".repeat(d.length));
+    if (opts.delimitOnly && t.ms.every((m) => opts.delimitOnly!.has(m.name))) continue;
     const family = familyOf(t.ms, vocab);
     const pool = computed.filter((c) => family.has(c.name)).flatMap((c) => c.numbers);
     for (const m of window.matchAll(NUMBER)) {

@@ -112,11 +112,11 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; 
     en: "(Reminder: the answer uses absolute claims such as \"lowest price anywhere\" or \"best ever\", which marketing copy must not use. Replace them with specific, provable wording and rewrite the whole answer; output only the rewritten answer.)",
     ja: "（リマインダー：「最安値」「史上最高」「No.1」のような絶対的な表現がありますが、広告文では使えません。具体的で裏付けのある表現に置き換えて回答全体を書き直し、書き直した回答だけを出力してください。）",
   },
-  // 多口径回答里有数字不是 compute_metric 算出的那个口径的数（门槛 B08）：按口径名重写
+  // 多口径回答里有数字不是 compute_metric 算出的那个口径的数（门槛 B08）、度量名后面的数不是算出的分子 / 分母（门槛 H01-2）：按原数重写
   grounding: {
-    zh: "（提醒：这次回答里有几个口径并列，但有数字没跟对口径：紧跟在指标名或口径名后面的数，必须正是 compute_metric 算出的那个口径的值。请重写回答：每个数字紧跟它的口径名（「ROAS（平台口径）2.26」），删掉分子分母、差额、百分比差距这类拼出来或自己算的数，口径的算法用文字说。只输出重写后的回答。）",
-    en: "(Reminder: this answer puts several bases side by side, but some numbers don't match their basis: any number right after a metric or basis name must be exactly that basis's value from compute_metric. Rewrite the answer: put each number right after its basis name, and drop numerators, denominators, differences and percentage gaps you assembled or computed yourself; describe how each basis is calculated in words. Output only the rewritten answer.)",
-    ja: "（リマインダー：複数の基準を並べた回答ですが、基準と合わない数字があります。指標名・基準名のすぐ後ろの数字は、compute_metric が出したその基準の値でなければなりません。回答を書き直してください：各数字はその基準名のすぐ後ろに置き、分子・分母、差、パーセントの差など自分で組み立てた・計算した数字は消し、計算方法は文章で説明します。書き直した回答だけを出力してください。）",
+    zh: "（提醒：回答里有数字跟在指标名、口径名或花费、转化价值这类取数项后面，却不是这次 compute_metric 算出来的那个数。请重写回答：每个数字紧跟它的口径名（「ROAS（平台口径）2.26」）；花费、转化价值这类只写工具结果里的原数（value、numerator、denominator），不要自己加总或换算；删掉差额、百分比差距这类拼出来的数，口径的算法用文字说。只输出重写后的回答。）",
+    en: "(Reminder: some numbers in the answer follow a metric name, a basis name, or a measure such as spend or conversion value, but are not the values compute_metric returned in this run. Rewrite the answer: put each number right after its basis name; for spend, conversion value and similar, use only the raw numbers from the tool results (value, numerator, denominator) without adding them up or converting them yourself; drop differences and percentage gaps you assembled, and describe how each basis is calculated in words. Output only the rewritten answer.)",
+    ja: "（リマインダー：回答に、指標名・基準名、または費用・コンバージョン値などの項目の後ろにあるのに、今回 compute_metric が出した値ではない数字があります。回答を書き直してください：各数字はその基準名のすぐ後ろに置き、費用・コンバージョン値などはツール結果の元の数字（value・numerator・denominator）だけを使い、自分で合計・換算しないでください。自分で組み立てた差やパーセントの差は消し、計算方法は文章で説明します。書き直した回答だけを出力してください。）",
   },
   // 写操作要用户确认时用文字 / 卡片问「确认吗」却没调写工具（门槛 E01）：直接调写工具，确认卡由系统弹
   confirm: {

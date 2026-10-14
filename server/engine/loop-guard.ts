@@ -30,7 +30,7 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { computedOfRun, multiBasisMismatch } from "../ontology/grounding.ts";
+import { computedOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
@@ -665,7 +665,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
-  else if (rec.tc.ontology && multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId))) kind = "grounding";
+  else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言

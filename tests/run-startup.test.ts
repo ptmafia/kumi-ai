@@ -98,7 +98,7 @@ async function makeTc(mcpServers: any[], o: { runId?: boolean } = {}): Promise<T
   if (runId) await insertRow("runs", { id: runId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
   return { ctx, agentId: agent.id, runId, sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), depth: 0, chain: [agent.id], mcpServers, mcpConnections: [] };
 }
-const mcpTool = (tools: { name: string }[], mcp: { id: string }) => tools.filter((t) => t.name.startsWith("mcp_" + mcp.id.slice(-8)));
+const mcpTool = (tools: { name: string; label?: string }[], mcp: { id: string }) => tools.filter((t) => t.name.startsWith("mcp_" + mcp.id.slice(-8)));
 const call = (tool: any, tc: ToolContext) => tool.execute("call_1", {}, undefined, tc, undefined, { abortSignal: new AbortController().signal });
 const quiet = async <T>(fn: () => Promise<T>): Promise<T> => {
   const w = console.warn;

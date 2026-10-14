@@ -4,13 +4,9 @@
 // 宁可漏判：代码块、链接、邮箱、文件名不算；用户自己的问题里写了的词不算（用户问「compute_metric 是什么」时可以照写）。
 // 纯函数，测试直接加载。
 
-/** 常见内部工具名（这次运行没装的也认） */
-const KNOWN_TOOLS = [
-  "compute_metric", "show_card", "ask_user", "get_ontology", "save_ontology", "describe_ontology", "query_objects", "resolve_entity",
-  "update_build_progress", "start_build", "end_build", "load_skill", "read_skill_file", "create_scenario", "publish_ontology", "sample_source",
-  "apply_platform_pack", "preview_metric", "run_ontology_checks", "save_benchmark_questions", "list_sources", "propose_type_from_data",
-  "report_ontology_gap", "search_assets", "read_reference", "query_table", "start_review",
-];
+/** 常见内部工具名（这次运行没装的也认）：与 JSON 伪调用同一份（shared/tool-markup.ts） */
+import { KNOWN_TOOLS } from "./tool-markup.ts";
+
 // i18n-ignore：按回答文字认
 const FIXED: RegExp[] = [
   /\btruncated\s*[:=]\s*(true|false)\b|\b(truncated|fetchedAt|asOf|groupBy|groupByTitles|sourceErrors|answerNotes|definitionHash|sourceLabel|provenance)\b/,
@@ -19,6 +15,10 @@ const FIXED: RegExp[] = [
   /\/home\/user\b|\/workspace\/|\/tmp\/[\w-]+/,
   /\breferences\/[\w.-]+\.md\b|\bSKILL\.md\b|\b(ontology-builder|integration-creator|app-creator|kumi-cards|skill-creator)\b/,
   /\bkumi\.[a-z]+(\.[a-zA-Z]+)*\s*\(/,
+  // 卡片的内部语法与步骤标记（稳定性反馈 I6）：$ref / $calc、[step:调用号]
+  /\$(?:ref|calc)\b|\[step:[^\]\s]{0,200}\]?/,
+  // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
+  /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario)_[0-9a-f]{12,}\b|\b[a-z]{1,12}_[0-9a-f]{32}\b/,
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
   /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジー|shared ontology)\s*[（(]?\s*core\b|\bcore\s*(本体|オントロジー)/i,
 ];
@@ -49,8 +49,6 @@ const DOMAIN = /\.(com|cn|jp|io|net|org|app|dev|co|ai|me|tv)$/i;
 function strip(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
-    // 步骤标记「[step:…]」由系统处理（界面不显示），不归这里管
-    .replace(/\[step:[^\]]*\]/g, " ")
     .replace(/\]\([^)]*\)/g, "]")
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ");

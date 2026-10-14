@@ -3,6 +3,8 @@
 // 截断与覆盖率（1,000 条 / 每个来源 ceil(条数 / 页大小) 次调用 / 20 秒）、个人信息打码、
 // 一个来源失败其余照常、401 / 5xx / 429 / 超过 256 KB、缺集成引导到「集成构建」、没连接引导去连接、缺设置。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+// 这里验证逐块串行时的翻页、切块、降级与上限；按块并行取在 tests/ontology-live-parallel.test.ts
+process.env.ONTOLOGY_LIVE_CONCURRENCY = "1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -168,14 +170,21 @@ test("截断：Shopify 订单 1,200 条 → 25 次调用、1,000 条、truncated
   assert.equal(part.coverage.ratio, 1 / 3);
 });
 
-test("切块的覆盖率：只用 Google、30 天、最多 100 条 → 2 次调用（2 块），覆盖到 11-14", async () => {
+test("切块的覆盖率与 budget：只用 Google、30 天、最多 100 条、每页 10 条 → 预算 6 次（按 50 条一页估 2 次 + 5 块各至少一次 − 1），第一块翻 5 页取完、第二块取 1 页就停；覆盖到 11-07", async () => {
   fake.reset();
-  const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: { from: "2026-11-01", to: "2026-11-30" }, limit: 100, sources: ["google_spend"] });
-  assert.equal(fake.callsOf("google_ads").length, 2);
-  assert.equal(r.truncated, true);
-  assert.equal(r.coverage.through, "2026-11-14");
-  assert.equal(r.coverage.ratio, 14 / 30);
-  assert.deepEqual(r.platforms, ["Google Ads"]);
+  fake.google.pageSize = 10;
+  try {
+    const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: { from: "2026-11-01", to: "2026-11-30" }, limit: 100, sources: ["google_spend"] });
+    assert.equal(fake.callsOf("google_ads").length, 6);
+    assert.equal(r.truncated, true);
+    assert.equal(r.sources[0].stopped, "budget");
+    assert.equal(r.coverage.reason, "budget");
+    assert.equal(r.coverage.through, "2026-11-07");
+    assert.equal(r.coverage.ratio, 7 / 30);
+    assert.deepEqual(r.platforms, ["Google Ads"]);
+  } finally {
+    fake.google.pageSize = 10_000;
+  }
 });
 
 test("一个来源失败其余照常：Meta 401 → 引导重新连接；Google 503 → 稍后再试；两个都失败才整次失败", async () => {
@@ -312,7 +321,7 @@ test("超过总时长：慢的来源标截断并警告，快的照常", async ()
     assert.equal(r.truncated, true);
     assert.deepEqual(r.platforms, ["Google Ads"]);
     assert.ok(r.warnings.some((w) => w.message.includes("秒")));
-    assert.equal(r.sources.find((s) => s.id === "meta_insights")!.timedOut, true);
+    assert.equal(r.sources.find((s) => s.id === "meta_insights")!.stopped, "deadline");
   } finally {
     delete process.env.ONTOLOGY_LIVE_TIMEOUT_MS;
     fake.reset();

@@ -37,6 +37,8 @@ export type FakePlatforms = {
   /** Meta insights 每条记录多带这么多字节（模拟 actions 数组很长的真实账户：页越大、日期越长，单次响应越大） */
   pad: Partial<Record<FakePlatform, number>>;
   delayMs: Partial<Record<FakePlatform, number>>;
+  /** 同时在处理的请求最多有几个（按平台；reset 清零）：验证并发上限 */
+  maxInFlight: Partial<Record<FakePlatform, number>>;
   calls: FakeCall[];
   callsOf(p: FakePlatform): FakeCall[];
   /** 清掉调用记录与注入的失败（数据不动） */
@@ -82,6 +84,7 @@ function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
 }
 
 export async function startFakePlatforms(): Promise<FakePlatforms> {
+  const inFlight: Partial<Record<FakePlatform, number>> = {};
   const state = {
     meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[] },
     google: { campaigns: [] as GoogleCampaign[], rows: [] as GoogleRow[], pageSize: 10_000 },
@@ -91,6 +94,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     big: {} as FakePlatforms["big"],
     pad: {} as FakePlatforms["pad"],
     delayMs: {} as FakePlatforms["delayMs"],
+    maxInFlight: {} as FakePlatforms["maxInFlight"],
     calls: [] as FakeCall[],
   };
   const shopTokens = new Set<string>();
@@ -122,7 +126,10 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       return json(200, { access_token: token, scope: "read_orders,read_customers", expires_in: 86399 });
     }
     const delay = state.delayMs[platform];
+    inFlight[platform] = (inFlight[platform] ?? 0) + 1;
+    state.maxInFlight[platform] = Math.max(state.maxInFlight[platform] ?? 0, inFlight[platform]!);
     if (delay) await new Promise((r) => setTimeout(r, delay));
+    inFlight[platform]!--;
     const f = state.fail[platform];
     if (f && (f.times === undefined || f.times > 0)) {
       if (f.times !== undefined) f.times--;
@@ -247,6 +254,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     big: state.big,
     pad: state.pad,
     delayMs: state.delayMs,
+    maxInFlight: state.maxInFlight,
     calls: state.calls,
     callsOf: (p) => state.calls.filter((c) => c.platform === p),
     reset() {
@@ -255,6 +263,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       for (const k of Object.keys(state.big)) delete state.big[k as FakePlatform];
       for (const k of Object.keys(state.pad)) delete state.pad[k as FakePlatform];
       for (const k of Object.keys(state.delayMs)) delete state.delayMs[k as FakePlatform];
+      for (const k of Object.keys(state.maxInFlight)) delete state.maxInFlight[k as FakePlatform];
     },
     integrations() {
       const base = (p: FakePlatform, path: string, auth: Record<string, unknown>) => ({

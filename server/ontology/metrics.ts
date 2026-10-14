@@ -20,7 +20,7 @@ import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../..
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
-import { fetchLive, type LiveCoverage, type LiveSourceError } from "./live.ts";
+import { fetchLive, liveEngineMaxRows, liveSlowTimeoutMs, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
@@ -359,11 +359,31 @@ async function targetValues(
 
 // ---------------------------------------------------------------- 取记录
 
+/**
+ * 截断提醒（给人看，按停下的原因写）：到时限是平台响应慢——只说取到了多少，不叫用户缩小范围（缩小也不一定更快，系统已经按天并行取）；
+ * 条数 / 调用次数到上限才建议缩小日期范围或加筛选。
+ */
+export function truncationWarning(c: LiveCoverage | undefined): Note {
+  const rows = c?.rows ?? 0;
+  if (c?.reason === "deadline") {
+    const seconds = Math.round(liveSlowTimeoutMs() / 1000);
+    return c.ratio
+      ? { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到约 {percent} 的数据（{rows} 条），数字偏小"), params: { seconds, percent: `${Math.round(c.ratio * 100)}%`, rows } }
+      : { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到 {rows} 条，数字偏小"), params: { seconds, rows } };
+  }
+  if (c?.reason === "budget") return { message: msg("结果被截断：要翻的页数超过实时计算的上限，只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { rows } };
+  const max = liveEngineMaxRows().toLocaleString("en-US");
+  return c?.through
+    ? { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只覆盖到 {through}，数字偏小；缩小日期范围或加筛选后再算"), params: { max, through: c.through } }
+    : { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { max, rows } };
+}
+
 type Fetched = { rows: Record<string, unknown>[]; mode: "live" | "stored"; fetchedAt?: number; asOf?: number; truncated: boolean; coverage?: LiveCoverage; platforms: string[]; warnings: Note[]; errors: (LiveSourceError & { source: string })[] };
 
 async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, where: Record<string, unknown>, range: DateRange, tz: string, signal?: AbortSignal): Promise<Fetched> {
   if (t.origin === "source") {
-    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal });
+    // 指标的行只进引擎聚合、不进模型：条数上限放宽（liveEngineMaxRows）；这一步本来就会提示「比较慢，可以先去做别的」，时限用慢步骤的（liveSlowTimeoutMs）
+    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal, engine: true, timeoutMs: liveSlowTimeoutMs() });
     return {
       rows: r.rows,
       mode: "live",
@@ -1004,13 +1024,10 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     platforms: f.platforms,
     ...(seg ? { segment: seg.provenance } : {}),
   };
-  const warnings = [...f.warnings];
+  // 时限导致的截断换成下面带覆盖率的说法（多个取数各报一次的也只留一条）
+  const warnings = f.truncated && f.coverage?.reason === "deadline" ? f.warnings.filter((w) => w.message !== LIVE_SLOW_WARNING) : [...f.warnings];
   if (seg?.truncated) warnings.push({ message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } });
-  if (f.truncated)
-    warnings.unshift({
-      message: f.coverage?.through ? msg("结果被截断：实时查询最多取 1,000 条、20 秒，数据只覆盖到 {through}，数字偏小；缩小日期范围或加筛选后再算") : msg("结果被截断：实时查询最多取 1,000 条、20 秒，只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"),
-      params: { rows: f.coverage?.rows ?? 0, through: f.coverage?.through ?? "" },
-    });
+  if (f.truncated) warnings.unshift(truncationWarning(f.coverage));
   const out: MetricResult = {
     metric: { name: m.name, version: def.version ?? 1, title: def.title, summary: def.description, perspective: def.perspective, scope: m.scope, ...(m.scenarioTitle ? { scenarioTitle: m.scenarioTitle } : {}), ...(def.variantLabel ? { variantLabel: def.variantLabel } : {}), format: def.format, type: def.type },
     ontology: { id: m.ontologyId, v: m.v },

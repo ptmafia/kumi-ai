@@ -2,15 +2,19 @@
 // 流程（每个来源绑定一条线，多个来源并行、合并）：
 //   1. 能下推的筛选写进调用参数（PushDown：param 是 input 的 JSON Pointer，template 里用 {{value}}）；
 //   2. 渲染 input（{{setting.x}} {{range.from}} {{range.to}} {{page.size}} {{object.x}} {{params.x}}）；
-//   3. 按 page / rangeChunkDays 循环调用 callIntegration（引擎不翻页；单次最多 engineMaxResponseBytes()（默认 8 MB）/ 30 秒）；
+//   3. 按 page / 日期块调用 callIntegration（引擎不翻页；单次最多 engineMaxResponseBytes()（默认 8 MB）/ 30 秒）：
+//      带日期的来源把日期范围切成块（rangeChunkDays 为上限；要取不止一页时再按并发切细），块与块并行（每个来源最多
+//      liveConcurrency() 路，标准动作可以更低，例如 Shopify 按查询成本限流只走 1 路），块里的游标 / 页码串行；
 //      单次响应仍然过大时系统自己降级、不交给用户决定：带日期的来源把这一块日期二分重试（后面的块按学到的跨度切），
 //      到单日仍过大再把页大小减半（动作支持页大小时），记在来源报告的 adjusted 里；全部用尽才报 too_large（说明试过什么、要人做的唯一一件事）；
 //   4. applyMap 取属性、按属性类型把数字串转成数字；
 //   5. 内存里补齐全部筛选（下推只是少取，结果以内存过滤为准）与日期范围（按时区）；
 //   6. 用主键算确定性 _oid（shared/ontology/ids.ts，与 stored / 手动关联同一算法）；
 //   7. 个人信息打码（contact / personal，shared/ontology/pii.ts）。
-// 上限（主会话裁定）：每次查询最多 1,000 条、20 秒；每个来源的调用次数 = ceil(分到的条数 / 页大小)（最多 25 次），
-// 日期切块的每一块算一次；超出返回 truncated 与覆盖率。
+// 上限（主会话裁定）：交互式每次查询最多 1,000 条、20 秒；只进引擎计算、不进模型的取数（指标）可以放宽到
+// liveEngineMaxRows() 条、liveSlowTimeoutMs() 秒（调用方传 engine / timeoutMs）。每个来源的调用次数 =
+// ceil(分到的条数 / 页大小) + 块数 − 1（每块至少一次；交互式最多 25 次，引擎取数最多 400 次）；
+// 超出返回 truncated、覆盖率与停下的原因（deadline 到时限 / budget 调用次数 / rows 条数上限）。
 // 错误按来源记下（缺集成 → 引导到「集成构建」；没连接 / 凭据被拒 → 引导去连接），只有全部来源都失败才整次失败。
 import { ApiError, resources, type Context } from "../store";
 import { callIntegration, engineMaxResponseBytes, formatBytes } from "../integrations/engine.ts";
@@ -35,15 +39,43 @@ import type { OntologyRuntime } from "./runtime.ts";
 export const LIVE_MAX_ROWS = 1000;
 /** 每个来源最多调用这么多次（Shopify 订单每页 40 条 → 25 次 = 1,000 条） */
 export const LIVE_MAX_CALLS = 25;
+/** 只进引擎的取数（指标）每个来源最多调用这么多次（时限先到的话以时限为准） */
+export const LIVE_ENGINE_MAX_CALLS = 400;
 /** 动作没有约定页大小时（Google Ads search 每页固定 10,000 行，靠日期切块），按每次 50 条估算调用次数 */
 const PAGE_SIZE_GUESS = 50;
 /** 没给日期范围、调用参数又要日期时：最近这么多天 */
 export const DEFAULT_RANGE_DAYS = 30;
 /** 总时长（毫秒）：默认 20 秒，ONTOLOGY_LIVE_TIMEOUT_MS 可调（测试用短的） */
 export function liveTimeoutMs(): number {
-  const v = Number(process.env.ONTOLOGY_LIVE_TIMEOUT_MS);
-  return Number.isFinite(v) && v > 0 ? v : 20_000;
+  return envNumber("ONTOLOGY_LIVE_TIMEOUT_MS", 20_000);
 }
+/**
+ * 慢步骤的总时长（毫秒）：指标计算这类本来就会显示「这一步比较慢，可以先去做别的」的取数，默认 60 秒，
+ * ONTOLOGY_LIVE_SLOW_TIMEOUT_MS 可调。Meta insights 带 actions / action_values 时一页就要 10–20 秒。
+ */
+export function liveSlowTimeoutMs(): number {
+  return envNumber("ONTOLOGY_LIVE_SLOW_TIMEOUT_MS", 60_000);
+}
+/** 每个来源同时取几块日期：默认 4，ONTOLOGY_LIVE_CONCURRENCY 可调（1–16；按平台限流考虑） */
+export function liveConcurrency(): number {
+  return Math.min(16, Math.max(1, Math.floor(envNumber("ONTOLOGY_LIVE_CONCURRENCY", 4))));
+}
+/**
+ * 只进引擎计算、不进模型上下文的取数（指标）最多取多少条：默认 20,000（例如 300 个活动 × 30 天 = 9,000 行 campaign × 天），
+ * ONTOLOGY_LIVE_ENGINE_MAX_ROWS 可调。
+ */
+export function liveEngineMaxRows(): number {
+  return Math.max(1, Math.floor(envNumber("ONTOLOGY_LIVE_ENGINE_MAX_ROWS", 20_000)));
+}
+function envNumber(name: string, fallback: number): number {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : fallback;
+}
+
+/** 截断时停下的原因：deadline 到时限、budget 调用次数用完、rows 条数到上限 */
+export type LiveStop = "deadline" | "budget" | "rows";
+/** 时限导致截断时的提醒（指标结果换成带覆盖率的说法，按这个文案认出来去重） */
+export const LIVE_SLOW_WARNING = msg("平台响应慢：{seconds} 秒内只取到一部分（{rows} 条），结果不完整");
 
 export type LiveRow = Record<string, unknown> & { _oid: string; _key: string; _type: string; _origin: "source"; _source: string; _platform: Platform };
 
@@ -60,7 +92,8 @@ export type LiveErrorCode = "integration_missing" | "action_missing" | "not_conn
 /** message 是 msg() 源文案（按 locale 翻译），params 不含个人信息 */
 export type LiveSourceError = { code: LiveErrorCode; message: string; params?: Params; status?: number; next?: LiveNext };
 
-export type LiveCoverage = { rows: number; ratio: number | null; through?: string };
+/** 覆盖率：取到几条、日期（或总数）覆盖了多少、连续覆盖到哪天；截断时 reason 是停下的原因 */
+export type LiveCoverage = { rows: number; ratio: number | null; through?: string; reason?: LiveStop };
 
 export type LiveSourceReport = {
   id: string;
@@ -73,8 +106,8 @@ export type LiveSourceReport = {
   rows: number;
   truncated: boolean;
   coverage?: LiveCoverage;
-  /** 超过总时长停下 */
-  timedOut?: boolean;
+  /** 截断时停下的原因（没截断就没有这个字段） */
+  stopped?: LiveStop;
   /** 有记录转不过来（例如日期格式不对）：条数，不带值 */
   mapIssues?: number;
   /** 单次响应过大时系统自动做的降级：重试了几次、日期块最后缩到几天、页大小最后减到几条（没降级就没有这个字段） */
@@ -122,8 +155,12 @@ export type LiveQuery = {
   where?: unknown;
   /** 按时间属性过滤的日期范围（含两端），也是 {{range.from}} / {{range.to}} 的值 */
   range?: DateRange;
-  /** 最多返回多少条（≤ 1,000） */
+  /** 最多返回多少条（≤ 1,000；engine 时 ≤ liveEngineMaxRows()，默认就是这个上限） */
   limit?: number;
+  /** 结果只进引擎计算、不进模型（指标）：条数与调用次数上限放宽 */
+  engine?: boolean;
+  /** 总时长（毫秒），默认 liveTimeoutMs()；慢步骤传 liveSlowTimeoutMs() */
+  timeoutMs?: number;
   /** 只用这些来源（绑定 id） */
   sources?: string[];
   /** 日期按哪个时区理解（默认本体设置的时区） */
@@ -259,6 +296,9 @@ function constantsMatch(s: SourceBinding, conds: Condition[]): boolean {
   });
 }
 
+/** 一块日期（不按日期取数的来源只有一块、range 为空）：取到的行按块存，最后按日期顺序合并 */
+type Job = { range?: DateRange; rows: LiveRow[]; done: boolean };
+
 /** 跑一个来源 */
 async function runSource(
   ctx: Context,
@@ -266,11 +306,10 @@ async function runSource(
   t: ObjectTypeDef,
   s: SourceBinding,
   integ: Resource<IntegrationConfig> | undefined,
-  o: { conds: Condition[]; range?: DateRange; explicitRange: boolean; tz: string; share: number; deadline: AbortSignal; signal?: AbortSignal; object?: Record<string, unknown>; params?: Record<string, unknown> },
+  o: { conds: Condition[]; range?: DateRange; explicitRange: boolean; tz: string; share: number; maxCalls: number; deadline: AbortSignal; signal?: AbortSignal; object?: Record<string, unknown>; params?: Record<string, unknown> },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
   const report: LiveSourceReport = { id: s.id, integration: s.integration, platform, label: platformLabel(platform, integ?.name || s.integration), calls: 0, rows: 0, truncated: false };
-  const rows: LiveRow[] = [];
   if (!integ) {
     report.error = {
       code: "integration_missing",
@@ -278,7 +317,7 @@ async function runSource(
       params: { integration: s.integration, platform: report.label || s.integration },
       next: { kind: "build_integration", integration: s.integration, platform },
     };
-    return { report, rows };
+    return { report, rows: [] };
   }
   report.integrationId = integ.id;
   if (!integ.data.actions?.some((a) => a.name === s.action)) {
@@ -289,7 +328,7 @@ async function runSource(
       // 集成已有、只是少了这个标准读动作：让接入数据（Kumi）给这个集成补上，不另建（M2-2）
       next: { kind: "add_actions", integrationId: integ.id, integration: s.integration, name: integ.name, platform, actions: [s.action] },
     };
-    return { report, rows };
+    return { report, rows: [] };
   }
   const spec = standardAction(platform, s.action);
   const pageSize = s.page?.size?.value ?? spec?.page.size?.value;
@@ -297,7 +336,9 @@ async function runSource(
   const sizeParam = s.page?.size?.param ?? spec?.page.size?.param;
   /** 当前页大小：单日仍过大时减半，之后整个来源都按减过的取 */
   let curSize = pageSize;
-  let maxCalls = Math.max(1, Math.min(LIVE_MAX_CALLS, Math.ceil(o.share / (pageSize ?? PAGE_SIZE_GUESS))));
+  const unit = pageSize ?? PAGE_SIZE_GUESS;
+  /** 同时取几块：全局上限与标准动作自己的上限取小的（Shopify 按查询成本限流，1 路） */
+  const lanes = Math.max(1, Math.min(liveConcurrency(), spec?.concurrency ?? Infinity));
   const adjusted: LiveAdjusted = { retries: 0 };
   const props = t.properties.filter((p) => !p.retired);
   const byName = new Map(props.map((p) => [p.name, p]));
@@ -306,93 +347,116 @@ async function runSource(
   // 带时刻的时间属性：平台按它自己的时区理解日期，下推时两边各放宽一天，再在内存里按指标时区精确过滤
   const timeProp = t.timeProperty ? byName.get(t.timeProperty) : undefined;
   const pushRange = o.range && timeProp?.type === "datetime" ? { from: addDays(o.range.from, -1), to: addDays(o.range.to, 1) } : o.range;
-  // 日期块按顺序、首尾相接（降级时把当前块及以后按新跨度重切）
-  let chunks: (DateRange | undefined)[] = needRange && pushRange && s.rangeChunkDays ? chunkRange(pushRange, s.rangeChunkDays) : [needRange ? pushRange : undefined];
+  // 日期块：rangeChunkDays 是上限；要取的不止一页、又能并行时，再切成大约 2 × 并发数块（3 天 = 按天 3 块），
+  // 每块的数据少、平台算得快，几块同时取。只要一页的小查询不切，免得白占调用次数
+  let initial: (DateRange | undefined)[] = [needRange ? pushRange : undefined];
+  if (needRange && pushRange) {
+    const days = rangeDays(pushRange);
+    let span = s.rangeChunkDays ?? days;
+    if (lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
+    if (span < days) initial = chunkRange(pushRange, span);
+  }
+  const jobs: Job[] = initial.map((range) => ({ range, rows: [], done: false }));
+  const queue: Job[] = [...jobs];
+  /** 调用预算：每块至少一次，加上按条数估的页数（失败重试与降级拆出来的块另补，仍不超过上限） */
+  let budget = Math.max(1, Math.min(o.maxCalls, Math.ceil(o.share / unit) + jobs.length - 1));
+  let used = 0;
+  /** 学到的跨度：一块过大二分后，还没开始的块也按这个跨度切 */
+  let spanCap = Infinity;
   const setting = rt.settings.values ?? {};
   const style = s.page?.style ?? "none";
   let mapIssues = 0;
-  /** offset 分页时平台给的总数（算覆盖率） */
-  let knownTotal: number | null = null;
-  let doneChunks = 0;
-  let stopped: "budget" | "deadline" | null = null;
+  /** offset 分页时平台给的总数（只有一块时算覆盖率） */
+  let knownTotal = null as number | null;
+  let stopped = null as LiveStop | null;
+  const stop = (why: LiveStop) => {
+    if (!stopped) stopped = why;
+  };
+  const halted = () => stopped !== null || !!report.error;
+  let count = 0;
   const seen = new Set<string>();
+  const signal = o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline;
 
-  outer: for (let ci = 0; ci < chunks.length; ci++) {
-    const chunk = chunks[ci];
+  /** 一块拆成几块：替换在 jobs 里、放回队列（队列按日期顺序，串行时仍从前往后取）；返回拆出来几块 */
+  const split = (job: Job, span: number): number => {
+    const parts = chunkRange(job.range!, span).map((range) => ({ range, rows: [] as LiveRow[], done: false }));
+    jobs.splice(jobs.indexOf(job), 1, ...parts);
+    queue.push(...parts);
+    queue.sort((a, b) => (a.range!.from < b.range!.from ? -1 : 1));
+    return parts.length;
+  };
+
+  const runJob = async (job: Job): Promise<void> => {
     let input: Record<string, unknown>;
     try {
-      input = renderInput(base, { setting, range: chunk, page: curSize ? { size: curSize } : {}, object: o.object, params: o.params });
+      input = renderInput(base, { setting, range: job.range, page: curSize ? { size: curSize } : {}, object: o.object, params: o.params });
     } catch (e) {
       if (!(e instanceof ExprError)) throw e;
       const name = String(e.params?.name ?? "");
-      report.error = name.startsWith("setting.")
+      report.error ??= name.startsWith("setting.")
         ? { code: "input", message: msg("来源「{id}」要用设置「{setting}」，本体设置里还没填"), params: { id: s.id, setting: name.slice(8) }, next: { kind: "settings", setting: name.slice(8) } }
         : { code: "input", message: e.message, params: e.params };
-      break;
+      return;
     }
-    if (curSize && sizeParam && (curSize !== pageSize || getPointer(input, sizeParam) === undefined)) input = setPointer(input, sizeParam, curSize);
+    let size = curSize;
+    if (size && sizeParam && (size !== pageSize || getPointer(input, sizeParam) === undefined)) input = setPointer(input, sizeParam, size);
     let offset = Number(s.page?.style === "offset" ? (getPointer(input, s.page.param) ?? 0) : 0) || 0;
     const firstPage = Number(s.page?.style === "page" ? (getPointer(input, s.page.param) ?? 1) : 1) || 1;
     let pageNo = firstPage;
     for (;;) {
-      if (report.calls >= maxCalls || rows.length >= o.share) {
-        stopped = "budget";
-        break outer;
-      }
-      if (o.deadline.aborted) {
-        stopped = "deadline";
-        break outer;
-      }
+      if (halted()) return;
+      if (count >= o.share) return stop("rows");
+      if (used >= budget) return stop("budget");
+      if (o.deadline.aborted) return stop("deadline");
       let res;
       try {
+        used++;
         report.calls++;
         // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB
-        res = await callIntegration(ctx, integ, s.action, input, { signal: o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline, maxBytes: engineMaxResponseBytes() });
+        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes() });
       } catch (e) {
         if (o.signal?.aborted) throw e;
-        if (o.deadline.aborted) {
-          stopped = "deadline";
-          break outer;
-        }
+        if (o.deadline.aborted) return stop("deadline");
         if (e instanceof ApiError) {
-          report.error = errorOfApi(e, integ);
-          break outer;
+          report.error ??= errorOfApi(e, integ);
+          return;
         }
         throw e;
       }
+      if (report.error) return;
       const overLimit = res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data);
       if (!res.ok && !overLimit) {
-        report.error = errorOfStatus(res.status, integ);
-        break outer;
+        report.error ??= errorOfStatus(res.status, integ);
+        return;
       }
       if (overLimit) {
-        // 单次响应过大：系统自己拆小再取，不交给用户决定。先把日期二分（当前块及以后都按新跨度切，免得每块都再撞一次）……
-        const days = chunk ? rangeDays(chunk) : 0;
-        if (chunk && days > 1) {
+        // 单次响应过大：系统自己拆小再取，不交给用户决定。先把这一块的日期二分，还没开始的块也按新跨度切（免得每块都再撞一次）……
+        const days = job.range ? rangeDays(job.range) : 0;
+        if (job.range && days > 1) {
           const span = Math.ceil(days / 2);
-          const rest = chunkRange({ from: chunk.from, to: chunks[chunks.length - 1]!.to }, span);
-          const before = chunks.length - ci;
-          chunks = [...chunks.slice(0, ci), ...rest];
+          spanCap = Math.min(spanCap, span);
           adjusted.retries++;
-          adjusted.rangeDays = span;
-          // 失败的这次不占预算；多出来的块按原计划给调用次数（仍不超过 25 次，超出照实算覆盖率）
-          maxCalls = Math.min(LIVE_MAX_CALLS, maxCalls + 1 + Math.max(0, rest.length - before));
-          ci--;
-          continue outer;
+          adjusted.rangeDays = spanCap;
+          // 失败的这次不占预算；多出来的块按原计划给调用次数（仍不超过上限，超出照实算覆盖率）
+          let extra = split(job, span) - 1;
+          for (const q of [...queue]) if (q.range && rangeDays(q.range) > spanCap) extra += split((queue.splice(queue.indexOf(q), 1), q), spanCap) - 1;
+          budget = Math.min(o.maxCalls, budget + 1 + extra);
+          return;
         }
         // ……到单日（或不按日期取数）仍过大：页大小减半，游标 / 偏移不变（按页码翻页的回到这一块的第一页，重复的记录按主键去掉）
-        if (curSize && sizeParam && curSize > 1) {
-          curSize = Math.floor(curSize / 2);
+        if (size && sizeParam && size > 1) {
+          size = Math.floor(size / 2);
+          curSize = Math.min(curSize ?? size, size);
           adjusted.retries++;
           adjusted.pageSize = curSize;
-          input = setPointer(input, sizeParam, curSize);
+          input = setPointer(input, sizeParam, size);
           if (style === "page") input = setPointer(input, s.page!.param, (pageNo = firstPage));
-          maxCalls = Math.min(LIVE_MAX_CALLS, Math.max(maxCalls + 1, Math.ceil(o.share / curSize)));
+          budget = Math.min(o.maxCalls, Math.max(budget + 1, used + Math.ceil((o.share - count) / size)));
           continue;
         }
-        const e = tooLargeError(integ.name, { day: chunk && days === 1 ? chunk.from : undefined, size: curSize && sizeParam ? curSize : undefined });
-        report.error = { code: "too_large", message: e.message, params: e.params, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
-        break outer;
+        const e = tooLargeError(integ.name, { day: job.range && days === 1 ? job.range.from : undefined, size: size && sizeParam ? size : undefined });
+        report.error ??= { code: "too_large", message: e.message, params: e.params, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
+        return;
       }
       const data = res.data;
       if (style === "offset" && s.page!.total && data && typeof data === "object") {
@@ -403,10 +467,10 @@ async function runSource(
       const raw = data && typeof data === "object" ? getPointer(data, s.items ?? "") : undefined;
       const items: unknown[] | null = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : raw === undefined || raw === null ? [] : null;
       if (!data || typeof data !== "object" || items === null) {
-        report.error = { code: "bad_response", message: msg("「{name}」的返回里找不到记录（{pointer}）：检查数据包的 items"), params: { name: integ.name, pointer: s.items }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
-        break outer;
+        report.error ??= { code: "bad_response", message: msg("「{name}」的返回里找不到记录（{pointer}）：检查数据包的 items"), params: { name: integ.name, pointer: s.items }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
+        return;
       }
-      for (const [i, rec] of items.entries()) {
+      for (const rec of items) {
         const { value, errors } = applyMap(rec, s.map, { setting });
         if (errors.length) mapIssues++;
         const row: Record<string, unknown> = {};
@@ -418,21 +482,18 @@ async function runSource(
         }
         const oid = objectId(ctx.workspaceId, t.name, key);
         if (seen.has(oid)) continue;
-        seen.add(oid);
         Object.assign(row, { _oid: oid, _key: key, _type: t.name, _origin: "source", _source: s.id, _platform: platform });
         if (o.explicitRange && o.range && timeProp) {
           const d = localDate(row[timeProp.name], o.tz);
           if (!d || !inRange(d, o.range)) continue;
         }
         if (!o.conds.every((c) => matchCondition(row, c))) continue;
-        rows.push(maskRecord(props, row) as LiveRow);
-        if (rows.length >= o.share) {
-          // 这一页还有没看的记录：结果不完整
-          if (i < items.length - 1) stopped = "budget";
-          break;
-        }
+        // 已经够数、还有没收下的记录：结果不完整
+        if (count >= o.share) return stop("rows");
+        seen.add(oid);
+        job.rows.push(maskRecord(props, row) as LiveRow);
+        count++;
       }
-      if (stopped) break outer;
       // 下一页
       const n = items.length;
       if (style === "cursor") {
@@ -443,31 +504,46 @@ async function runSource(
       } else if (style === "offset") {
         offset += n;
         const total = s.page!.total ? Number(getPointer(data, s.page!.total)) : NaN;
-        if (n === 0 || (Number.isFinite(total) && offset >= total) || (curSize && n < curSize)) break;
+        if (n === 0 || (Number.isFinite(total) && offset >= total) || (size && n < size)) break;
         input = setPointer(input, s.page!.param, offset);
       } else if (style === "page") {
         const next = s.page!.next ? getPointer(data, s.page!.next) : undefined;
-        if (n === 0 || (curSize && n < curSize) || (s.page!.next && (next === undefined || next === null))) break;
+        if (n === 0 || (size && n < size) || (s.page!.next && (next === undefined || next === null))) break;
         pageNo = typeof next === "number" ? next : pageNo + 1;
         input = setPointer(input, s.page!.param, pageNo);
       } else break; // none / link_header（引擎不给响应头，只取第一页）
-      if (report.calls >= maxCalls || rows.length >= o.share) {
-        stopped = "budget";
-        break outer;
-      }
     }
-    doneChunks++;
+    job.done = true;
+  };
+
+  const lane = async () => {
+    for (let job = queue.shift(); job && !halted(); job = queue.shift()) await runJob(job);
+  };
+  // 一路先空闲退出、另一路后来又拆出新块时，再开一轮把队列跑完
+  while (queue.length && !halted()) await Promise.all(Array.from({ length: Math.min(lanes, queue.length) }, lane));
+
+  // 按日期顺序合并（并行时各块完成的先后不定）
+  const ordered = [...jobs].sort((a, b) => (a.range && b.range ? (a.range.from < b.range.from ? -1 : a.range.from > b.range.from ? 1 : 0) : 0));
+  const rows = ordered.flatMap((j) => j.rows);
+  if (stopped) {
+    report.truncated = true;
+    report.stopped = stopped;
   }
-  if (stopped) report.truncated = true;
-  if (stopped === "deadline") report.timedOut = true;
   report.rows = rows.length;
   if (mapIssues) report.mapIssues = mapIssues;
   if (adjusted.retries) report.adjusted = adjusted;
   if (report.truncated) {
-    const total = chunks.length > 1 && chunks[0] ? rangeDays({ from: chunks[0].from, to: chunks[chunks.length - 1]!.to }) : 0;
-    const through = doneChunks > 0 && chunks[doneChunks - 1] ? chunks[doneChunks - 1]!.to : undefined;
-    const ratio = total ? (through ? Math.min(1, rangeDays({ from: chunks[0]!.from, to: through }) / total) : 0) : knownTotal ? Math.min(1, rows.length / knownTotal) : null;
-    report.coverage = { rows: rows.length, ratio, ...(through ? { through } : {}) };
+    const first = ordered[0]?.range;
+    const last = ordered[ordered.length - 1]?.range;
+    const total = ordered.length > 1 && first && last ? rangeDays({ from: first.from, to: last.to }) : 0;
+    let through: string | undefined;
+    for (const j of ordered) {
+      if (!j.done || !j.range) break;
+      through = j.range.to;
+    }
+    const doneDays = ordered.reduce((a, j) => a + (j.done && j.range ? rangeDays(j.range) : 0), 0);
+    const ratio = total ? Math.min(1, doneDays / total) : knownTotal ? Math.min(1, rows.length / knownTotal) : null;
+    report.coverage = { rows: rows.length, ratio, ...(through ? { through } : {}), reason: stopped! };
   }
   return { report, rows };
 }
@@ -482,17 +558,23 @@ export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string,
   const scoped = scopedWhere(ctx, type, q.where, "live");
   const { where, conds: ownerConds } = takeOwnerWhere(t, scoped, ctx.userId ?? "");
   if (!ownerConds.length) return fetchLiveRaw(ctx, rt, t, { ...q, where });
-  const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Math.floor(q.limit ?? LIVE_MAX_ROWS)));
-  const r = await fetchLiveRaw(ctx, rt, t, { ...q, where, limit: LIVE_MAX_ROWS });
+  const max = maxRowsOf(q);
+  const limit = Math.max(1, Math.min(max, Math.floor(q.limit ?? max)));
+  const r = await fetchLiveRaw(ctx, rt, t, { ...q, where, limit: max });
   const { filterByOwner } = await import("./owners.ts");
   const rows = await filterByOwner(ctx, rt, type, r.rows, ownerConds);
-  return { ...r, rows: rows.slice(0, limit), truncated: r.truncated || rows.length > limit, coverage: { ...r.coverage, rows: Math.min(rows.length, limit) } };
+  const cut = rows.length > limit;
+  return { ...r, rows: rows.slice(0, limit), truncated: r.truncated || cut, coverage: { ...r.coverage, rows: Math.min(rows.length, limit), ...(cut && !r.coverage.reason ? { reason: "rows" as const } : {}) } };
 }
+
+/** 这次查询最多能要多少条：交互式 1,000；只进引擎的取数（指标）放宽到 liveEngineMaxRows() */
+const maxRowsOf = (q: LiveQuery) => (q.engine ? liveEngineMaxRows() : LIVE_MAX_ROWS);
 
 async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, q: LiveQuery): Promise<LiveResult> {
   const conds = liveConditions(t, q.where);
   const tz = q.timezone || rt.settings.timezone || "UTC";
-  const limit = Math.max(1, Math.min(LIVE_MAX_ROWS, Math.floor(q.limit ?? LIVE_MAX_ROWS)));
+  const max = maxRowsOf(q);
+  const limit = Math.max(1, Math.min(max, Math.floor(q.limit ?? max)));
   const warnings: LiveResult["warnings"] = [];
   if (!t.sources?.length) throw new ApiError(400, msg("「{type}」没有来源绑定，查不了实时数据"), { params: { type: t.title || t.name }, code: "no_source" });
   // 来源里写死的常量（platform: { const: "meta" }）对不上条件的来源不用调（筛 Meta 时不调 Google Ads）
@@ -505,11 +587,13 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
     warnings.push({ message: msg("没给日期范围，按最近 {days} 天查"), params: { days: DEFAULT_RANGE_DAYS } });
   }
   const integrations = await integrationsBySlug(ctx);
-  const deadline = AbortSignal.timeout(liveTimeoutMs());
+  const timeoutMs = q.timeoutMs ?? liveTimeoutMs();
+  const deadline = AbortSignal.timeout(timeoutMs);
   const share = Math.max(1, Math.ceil(limit / bindings.length));
+  const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
     bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, deadline, signal: q.signal, object: q.object, params: q.params }),
+      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, signal: q.signal, object: q.object, params: q.params }),
     ),
   );
   const fetchedAt = Date.now();
@@ -526,14 +610,18 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   }
   let rows = runs.flatMap((r) => r.rows);
   let truncated = runs.some((r) => r.report.truncated);
+  let cut = false;
   if (rows.length > limit) {
     rows = rows.slice(0, limit);
-    truncated = true;
+    truncated = cut = true;
   }
-  if (runs.some((r) => r.report.timedOut)) warnings.push({ message: msg("实时查询超过 {seconds} 秒，结果不完整"), params: { seconds: Math.round(liveTimeoutMs() / 1000) } });
+  // 停下的原因：任一来源到时限就算 deadline（平台慢，不是范围太大）；其次 budget、rows
+  const stops = runs.map((r) => r.report.stopped).filter((x): x is LiveStop => !!x);
+  const reason: LiveStop | undefined = stops.includes("deadline") ? "deadline" : stops.includes("budget") ? "budget" : stops.includes("rows") || cut ? "rows" : undefined;
+  if (reason === "deadline") warnings.push({ message: LIVE_SLOW_WARNING, params: { seconds: Math.round(timeoutMs / 1000), rows: rows.length } });
   for (const r of runs) if (r.report.error) warnings.push({ message: r.report.error.message, params: r.report.error.params });
   const ratios = runs.filter((r) => r.report.truncated).map((r) => r.report.coverage?.ratio ?? null);
-  const coverage: LiveCoverage = { rows: rows.length, ratio: !truncated ? 1 : ratios.length && ratios.every((x) => x !== null) ? Math.min(...(ratios as number[])) : null };
+  const coverage: LiveCoverage = { rows: rows.length, ratio: !truncated ? 1 : ratios.length && ratios.every((x) => x !== null) ? Math.min(...(ratios as number[])) : null, ...(truncated && reason ? { reason } : {}) };
   const through = runs.map((r) => r.report.coverage?.through).filter((x): x is string => !!x).sort()[0];
   if (through) coverage.through = through;
   // 计入「含哪些来源」：取到了记录，或者完整跑完（这段时间确实没有数据）

@@ -84,8 +84,9 @@ for (const [name, when] of [
     const real = await realChecks(when as never);
     assert.ok(real.length > 2, `数据里要有几次提醒：${real.length}`);
     assert.deepEqual(replay, real);
-    // 按天的指标一次取够：30 天的回放 ≈ 一次指标计算的平台调用（逐天查会是 30 倍）
-    assert.ok(replayCalls <= 15, `回放的平台调用 ${replayCalls} 次`);
+    // 按天的指标一次取够：30 天的回放 ≈ 一次指标计算的平台调用（逐天查会是 30 倍）。
+    // 一次指标计算会把日期切成约 2 × 并发数（默认 4）块并行取：Meta、Google 各 8 块左右
+    assert.ok(replayCalls <= 20, `回放的平台调用 ${replayCalls} 次`);
   });
 }
 void calls;

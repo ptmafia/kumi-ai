@@ -230,6 +230,7 @@ const dict: Record<string, string> = {
   "usage::来源": "Source",
   "usage::成员": "Member",
   "usage::模型": "Model",
+  "usage::助手": "Assistant",
   "按近 7 天的速度，约 {date} 用完": "At the last 7 days' pace, credits run out around {date}",
   "本周期到 {date} 结束": "This period ends on {date}",
   "你自己用了多少积分，按来源、助手或模型查看。": "Credits you've used yourself, by source, assistant, or model.",

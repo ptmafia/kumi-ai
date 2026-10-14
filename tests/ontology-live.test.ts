@@ -205,14 +205,102 @@ test("一个来源失败其余照常：Meta 401 → 引导重新连接；Google 
   assert.deepEqual(r2.platforms, ["Meta"]);
 });
 
-test("超过 256 KB 的响应：这个来源报「单次返回超过 256 KB」，引导缩小范围或改数据包", async () => {
+test("单次响应超过 256 KB（Meta 每行带很长的 actions）：本体取数不按给模型的上限截断，一次取完、结果完整", async () => {
   fake.reset();
-  fake.big.meta = true;
-  const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE });
+  fake.pad.meta = 5000; // 99 行 × 约 5 KB ≈ 500 KB
+  const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE, sources: ["meta_insights"] });
   const meta = r.sources.find((s) => s.id === "meta_insights")!;
-  assert.equal(meta.error?.code, "too_large");
-  assert.equal(meta.error?.next?.kind, "fix_integration");
-  assert.deepEqual(r.platforms, ["Google Ads"]);
+  assert.equal(meta.error, undefined);
+  assert.equal(r.rows.length, 99);
+  assert.equal(r.truncated, false);
+  assert.equal(meta.calls, 1);
+  assert.equal(meta.adjusted, undefined, "没有降级");
+  fake.reset();
+});
+
+test("仍然过大：自动把日期范围二分重试，后面的日期块按学到的跨度切；结果完整、覆盖率 1、降级记在来源报告里", async () => {
+  fake.reset();
+  process.env.INTEGRATION_ENGINE_MAX_BYTES = "600000";
+  fake.pad.meta = 20_000; // 一天 9 行 ≈ 180 KB；3 天 ≈ 540 KB；6 天 ≈ 1 MB
+  try {
+    const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE, sources: ["meta_insights"] });
+    const meta = r.sources.find((s) => s.id === "meta_insights")!;
+    assert.equal(meta.error, undefined);
+    assert.equal(r.rows.length, 99, "9 个活动 × 11 天，一条不少");
+    assert.equal(new Set(r.rows.map((x) => x._oid)).size, 99);
+    assert.equal(r.truncated, false);
+    assert.deepEqual(r.coverage, { rows: 99, ratio: 1 });
+    assert.deepEqual(meta.adjusted, { retries: 2, rangeDays: 3 });
+    const ranges = fake.callsOf("meta").map((c) => JSON.parse(c.query.time_range)).map((t) => `${t.since}~${t.until}`);
+    assert.deepEqual(ranges, ["2026-11-01~2026-11-11", "2026-11-01~2026-11-06", "2026-11-01~2026-11-03", "2026-11-04~2026-11-06", "2026-11-07~2026-11-09", "2026-11-10~2026-11-11"]);
+  } finally {
+    delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
+    fake.reset();
+  }
+});
+
+test("单日仍然过大：按页大小减半重试（游标位置不变），直到装得下", async () => {
+  fake.reset();
+  process.env.INTEGRATION_ENGINE_MAX_BYTES = "600000";
+  fake.pad.meta = 150_000; // 一天 9 行 ≈ 1.35 MB；3 行 ≈ 450 KB
+  try {
+    const day = { from: "2026-11-05", to: "2026-11-05" };
+    const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: day, sources: ["meta_insights"] });
+    const meta = r.sources.find((s) => s.id === "meta_insights")!;
+    assert.equal(meta.error, undefined);
+    assert.equal(r.rows.length, 9);
+    assert.equal(r.truncated, false);
+    assert.deepEqual(meta.adjusted, { retries: 5, pageSize: 3 });
+    assert.deepEqual(fake.callsOf("meta").map((c) => c.query.limit), ["100", "50", "25", "12", "6", "3", "3", "3"]);
+  } finally {
+    delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
+    fake.reset();
+  }
+});
+
+test("Meta 嫌这次要的数据太多（code 100 / subcode 1487534）：同样自动按日期拆小重试，不当成平台错误", async () => {
+  fake.reset();
+  fake.fail.meta = { status: 400, times: 1, body: { error: { message: "Please reduce the amount of data you're asking for, then retry your request", type: "OAuthException", code: 100, error_subcode: 1487534 } } };
+  try {
+    const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE, sources: ["meta_insights"] });
+    const meta = r.sources.find((s) => s.id === "meta_insights")!;
+    assert.equal(meta.error, undefined);
+    assert.equal(r.rows.length, 99);
+    assert.deepEqual(meta.adjusted, { retries: 1, rangeDays: 6 });
+    // 别的 400 仍是平台错误
+    fake.reset();
+    fake.fail.meta = { status: 400, times: 1 };
+    const r2 = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE, sources: ["meta_insights"] }).catch((e) => e);
+    assert.equal(r2.details.sources[0].error.code, "platform_error");
+  } finally {
+    fake.reset();
+  }
+});
+
+test("降级手段用尽：拆到单日、页大小减到 1 仍过大 → 报人看得懂的原因、系统已试过的事和唯一要做的事；不支持调页大小的来源同样说明", async () => {
+  fake.reset();
+  process.env.INTEGRATION_ENGINE_MAX_BYTES = "100000";
+  fake.big.meta = true; // 不管怎么拆，每次都回 300 KB
+  fake.big.google_ads = true;
+  try {
+    const r = await fetchLive(ctx, rtCore, "ad_spend_daily", { range: RANGE }).catch((e) => e);
+    assert.equal(r.code, "live_failed");
+    const meta = r.details.sources.find((s: any) => s.id === "meta_insights");
+    assert.equal(meta.error.code, "too_large");
+    assert.equal(meta.error.next.kind, "fix_integration");
+    assert.match(meta.error.message, /单日.*每页条数减到 \{size\} 条.*去掉用不到的字段/);
+    assert.deepEqual(meta.error.params, { name: "Meta Ads", limit: "98 KB", day: "2026-11-01", size: 1 });
+    assert.deepEqual(fake.callsOf("meta").map((c) => c.query.limit), ["100", "100", "100", "100", "100", "50", "25", "12", "6", "3", "1"]);
+    const google = r.details.sources.find((s: any) => s.id === "google_spend");
+    assert.equal(google.error.code, "too_large");
+    assert.match(google.error.message, /不支持调小每页条数/);
+    assert.equal(google.error.params.day, "2026-11-01");
+    const { translate } = await import("../shared/i18n/index.ts");
+    assert.ok(!/[\u4e00-\u9fff]/.test(translate("en", meta.error.message, meta.error.params).replace(meta.error.params.name, "")), "有英文翻译");
+  } finally {
+    delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
+    fake.reset();
+  }
 });
 
 test("超过总时长：慢的来源标截断并警告，快的照常", async () => {

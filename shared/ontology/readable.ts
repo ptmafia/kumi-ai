@@ -71,14 +71,21 @@ export function dimensionLabel(def: OntologyDef, core: OntologyDef | null, m: Me
   const base = measureOf(def, core, m.measure ?? m.numerator ?? m.denominator);
   const baseType = base ? typeDefOf(def, core, base.on) : null;
   const prop = baseType?.properties.find((p) => p.name === dim);
-  if (prop) return prop.title || dim;
+  // 查不到叫法时不输出原始标识（UX 审查 #11）：写「分组」
+  const unknown = () => t("dimension::分组");
+  if (prop) return prop.title || unknown();
+  // 完整的维度名先当类型名查：类型名本身可能带点（「shop.region」），不能先拆
+  const whole = typeDefOf(def, core, dim);
+  if (whole) return whole.title || unknown();
   const [head, tail] = dim.includes(".") ? [dim.slice(0, dim.lastIndexOf(".")), dim.slice(dim.lastIndexOf(".") + 1)] : [dim, ""];
   const ty = typeDefOf(def, core, head);
   const link = def.links.find((l) => l.name === head) ?? core?.links.find((l) => l.name === head);
-  const headTitle = ty?.title || link?.title || head;
+  const headTitle = ty?.title || link?.title;
+  if (!headTitle) return unknown();
   if (!tail) return headTitle;
   const target = ty ?? (link ? typeDefOf(def, core, link.to) : null);
-  return `${headTitle} · ${target?.properties.find((p) => p.name === tail)?.title || tail}`;
+  const tailTitle = target?.properties.find((p) => p.name === tail)?.title;
+  return tailTitle ? `${headTitle} · ${tailTitle}` : headTitle;
 }
 
 // ── 句子：源文案 + 参数 ──

@@ -451,7 +451,7 @@ const dict: Record<string, string> = {
   "会话里发的图片它能看懂": "Understands images sent in conversations",
   "一次能读进的内容上限（按 token 计，1 个 token 约 1 个汉字）。会话越长、附件越大，越需要它大": "How much it can read at once, in tokens (a token is roughly ¾ of an English word). Longer conversations and bigger attachments need more",
   "推理模型": "Reasoning model",
-  "代码执行要不要逐次确认跟着确认方式（Kumi 在「Kumi 助手 → 权限与执行」里设，Agent 在它的「代码执行前确认」里设），运行技能里的脚本每次都要确认。": "Whether code execution asks each time follows the confirmation setting (for Kumi in Kumi assistant → Permissions & execution; for an agent in its \"Require approval for code execution\"). Running scripts in skills always asks.",
+  "代码执行要不要逐次确认跟着确认方式（Kumi 的在「Kumi 助手 → 权限与执行」里设，专用 Agent 的在它的「代码执行前确认」里设），运行技能里的脚本每次都要确认。": "Whether code execution asks each time follows the confirmation setting (for Kumi in Kumi assistant → Permissions & execution; for an agent in its \"Require approval for code execution\"). Running scripts in skills always asks.",
   "推理模型（勾选后可以设置思考等级）": "Reasoning model (lets you set a thinking level)",
   "回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设": "Thinks before answering; set the thinking level in Kumi assistant → Permissions & execution",
   "audit::验证邮箱": "Verified email",

@@ -137,3 +137,12 @@ test("compute_metric 的分组结果附按值从高到低的名单（byValue）�
   const total = (await metricResult(ctx, rt, { metric: "roas", period }, {})) as any;
   assert.equal(total.byValue, undefined);
 });
+
+test("问的是某个平台（维度的选项，如「Meta」），这次没按它筛也没按它分组：answerNotes 写明数字是全部的合计、要按它重算（门槛重跑 ds H01-3：把全部 20 个活动的合计当成了 Meta 的）", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const warned = (r: any) => r.answerNotes.some((n: string) => /「Meta」/.test(n) && /合计/.test(n));
+  assert.ok(warned(await metricResult(ctx, rt, { metric: "roas", period }, { userText: "双 11 Meta 表现如何" })), "没筛没分组：提醒");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period, filters: { "campaign.platform": "meta" } }, { userText: "双 11 Meta 表现如何" })), false, "按它筛了");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period, groupBy: ["campaign.platform"] }, { userText: "双 11 Meta 表现如何" })), false, "按它分组了");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period }, { userText: "双 11 整体怎么样" })), false, "没提到某个选项");
+});

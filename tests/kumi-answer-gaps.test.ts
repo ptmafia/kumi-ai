@@ -47,6 +47,11 @@ test("个人记忆里定义过的叫法：这句话里出现了就点明按记�
   assert.deepEqual(hints.memoryDefinitions(mem, "双 11 一共花了多少钱"), []);
   assert.deepEqual(hints.memoryDefinitions(["By \"new customer\" we mean a first order within 90 days"], "How many new customers did we get last month?"), [{ term: "new customer", memory: "By \"new customer\" we mean a first order within 90 days" }]);
   assert.deepEqual(hints.memoryDefinitions(["「新規顧客」は 90 日以内の初回注文のこと"], "先月の新規顧客は何人？"), [{ term: "新規顧客", memory: "「新規顧客」は 90 日以内の初回注文のこと" }]);
+  // 记忆里存的是 Kumi 改写过的句子（门槛重跑 ds H03-1#2：「用户团队的口径偏好：新客指 90 天内首单的客户…」没认出来）
+  assert.deepEqual(hints.memoryDefinitions(["用户团队的口径偏好：新客指 90 天内首单的客户（新客 = 90 天内首单）。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
+  assert.deepEqual(hints.memoryDefinitions(["用户团队的口径：新客 = 90 天内首单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
+  assert.deepEqual(hints.memoryDefinitions(["用户团队口径：说「转化」指店铺下单（归因口径），不是平台自报的转化。"], "双 11 的转化价值是多少").map((d) => d.term), ["转化"]);
+  assert.deepEqual(hints.memoryDefinitions(["说 ROAS 默认用平台口径", "用户要求：汇报金额一律用万元，保留一位小数。"], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
   const t = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.match(t, /「新客」[\s\S]*我们说新客指 90 天内首单[\s\S]*按这个定义/);
 });

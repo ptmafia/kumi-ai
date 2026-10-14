@@ -117,9 +117,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   return parts.length ? parts.join("\n") : null;
 }
 
-// i18n-ignore：按个人记忆的原文认定义句（「我们说新客指…」「我们说的「转化」指…」「By "new customer" we mean…」「「新規顧客」は…のこと」）
+// i18n-ignore：按个人记忆的原文认定义句。记忆多是 Kumi 改写过的句子（「用户团队的口径偏好：新客指 90 天内首单的客户」「说「转化」指店铺下单」
+// 「新客 = 90 天内首单」），定义不一定在开头：引号里的叫法在任何位置都认；不带引号的叫法要在开头、标点或「说」之后
 const DEFINITIONS: RegExp[] = [
-  /^(?:我们|我|咱们)?(?:说的?|讲的?|所说的?|提到的?|口中的?)?\s*[「“"『]?([^「」“”"『』，。,；;：:\s]{1,12}?)[」”"』]?\s*(?:是指|指的是|指|就是|定义为|等于|=)/u,
+  /[「“"『]([^「」“”"『』]{1,12})[」”"』]\s*(?:时|的时候)?\s*(?:是指|指的是|指|就是|定义为|等于|=|＝)/u,
+  /(?:^|[：:，,。；;\s]|说的?|讲的?)([\p{Script=Han}A-Za-z0-9]{2,8}?)\s*(?:是指|指的是|指|定义为|=|＝)/u,
   /^(?:by|when we say)\s+["“']?([^"”',]{1,40}?)["”']?,?\s+(?:we mean|means|refers to)\b/i,
   /^[「『"]?([^「」『』"、。は]{1,16}?)[」』"]?\s*(?:は|とは)[^。]{1,60}(?:のこと|を指す|を意味する)/u,
 ];
@@ -129,10 +131,14 @@ export function memoryDefinitions(memories: string[], text: string): { term: str
   const hay = String(text ?? "").normalize("NFKC").toLowerCase();
   const out: { term: string; memory: string }[] = [];
   for (const memory of memories) {
-    const m = DEFINITIONS.map((r) => r.exec(memory.trim())).find(Boolean);
-    const term = m?.[1]?.trim();
-    if (!term || term.length < 2 && !/[\u3400-\u9fff]{2}/.test(term)) continue;
-    if (!hay.includes(term.normalize("NFKC").toLowerCase()) || out.some((x) => x.term === term)) continue;
+    // 「我们说新客指…」开头的「我们说」会被带进叫法：取这句话里出现了的最长后缀（至少两个字）
+    const cands = DEFINITIONS.map((r) => r.exec(memory.trim())?.[1]?.trim()).filter((x): x is string => !!x);
+    let term: string | undefined;
+    for (const c of cands) {
+      for (let k = 0; k <= c.length - 2 && !term; k++) if (hay.includes(c.slice(k).normalize("NFKC").toLowerCase())) term = c.slice(k);
+      if (term) break;
+    }
+    if (!term || out.some((x) => x.term === term)) continue;
     out.push({ term, memory });
   }
   return out;

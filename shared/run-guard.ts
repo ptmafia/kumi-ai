@@ -215,3 +215,15 @@ export function cardResendRequested(message: unknown): boolean {
   const v = m.details?.verification;
   return v?.status === "degraded" || (!!v?.metricConsistency && v.metricConsistency.consistent < v.metricConsistency.labeled);
 }
+
+/**
+ * 同一段回答里结论写了两遍（门槛重跑 ds H01-1#3：先写结论、出卡片，卡片之后又把整段结论原样写一遍）：后一条的开头一句与前一条相同
+ * （去掉空白后一样、至少 12 个字）就算重复，前一条的文字不再显示。只比开头一句——补充、追问照常显示。
+ */
+export function answerHead(text: string | undefined | null): string {
+  return String(text ?? "").trim().split(/[。！？!?\n]/u)[0].replace(/\s+/g, "");
+}
+export function repeatsAnswer(earlier: string | undefined | null, later: string | undefined | null): boolean {
+  const a = answerHead(earlier);
+  return a.length >= 12 && a === answerHead(later);
+}

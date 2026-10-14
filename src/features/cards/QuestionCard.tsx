@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 /** ask_user 的问题（来自 input_required 事件，或刷新后来自工具结果的 details） */
 export type Question = { actionId?: string; title: string; description?: string; form: FormSchema; submitLabel?: string; allowSkip: boolean; source?: string; from?: { kind: "mcp"; name: string } };
 /** 回答之后的状态（工具结果 details） */
-export type QuestionResult = { status: "answered" | "skipped" | "expired" | "unavailable"; values?: FormValues; /** 「先按推荐，之后再看」的题 */ pending?: string[] };
+export type QuestionResult = { status: "answered" | "skipped" | "expired" | "unavailable"; values?: FormValues; /** 「先按推荐，之后再看」的题 */ pending?: string[]; /** 没在卡片上选，在输入框里直接说了 */ replied?: boolean };
 /** 回答：values；选择题里「先按推荐，之后再看」的题放 pending（计划 M2-6） */
 export type AnswerBody = { values: FormValues; pending?: string[] } | { skipped: true };
 export type AnswerOutcome = { ok: true } | { ok: false; fields?: Record<string, string>; message?: string };
@@ -75,7 +75,9 @@ export function QuestionCard({
           <span className="text-caption break-words text-ink-2">
             {result?.status === "answered"
               ? t("你的回答：{answer}", { answer: summary })
-              : result?.status === "skipped"
+              : result?.replied
+                ? t("你在输入框里回复了，按你说的继续")
+                : result?.status === "skipped"
                 ? answerer
                   ? t("已跳过，{name} 按自己的判断继续", { name: answerer })
                   : t("已跳过，Agent 按自己的判断继续")

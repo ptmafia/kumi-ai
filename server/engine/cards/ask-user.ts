@@ -5,6 +5,7 @@
 // replay safe：崩溃重放时先查 actions 行，已回答 / 跳过 / 过期的直接返回，不重复问。
 import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
+import { In } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
 import { audit, authorize, fail, now, requireRun, resource, type Context } from "../../store";
@@ -40,8 +41,20 @@ export type QuestionDetails = QuestionArgs & {
   pending?: string[];
   answeredBy?: string;
   answeredAt?: number;
+  /** 用户没在卡片上选，而是在输入框里直接说了（复测 P1-2）：卡片显示「你在输入框里回复了」 */
+  replied?: boolean;
 };
-export type Outcome = { kind: "answered"; values: FormValues; pending?: string[]; by: string; at: number } | { kind: "skipped"; by: string; at: number } | { kind: "timeout" } | { kind: "cancelled" };
+export type Outcome =
+  | { kind: "answered"; values: FormValues; pending?: string[]; by: string; at: number }
+  | { kind: "skipped"; by: string; at: number }
+  | { kind: "replied"; text: string; by: string; at: number }
+  | { kind: "timeout" }
+  | { kind: "cancelled" };
+
+// i18n-ignore：给模型看的固定句子
+const REPLIED_NOTE = "用户没有在卡片上选，而是在输入框里直接说了（userMessage，也会作为下一条用户消息给你）：按用户说的做——用户的新要求优先于卡片上的选项，卡片上的问题不用再问一遍；还有没定的再问。";
+/** 回答记录里「在输入框里说了」的标记（status 记 skipped，answer 存这个） */
+const REPLY_KEY = "$reply";
 
 // i18n-ignore：给模型看的固定句子（中文，模型按用户语言回复）
 const PENDING_NOTE = "pending 里的题用户选了「先按推荐，之后再看」：按推荐值继续，记为待定（update_build_progress 里 pending: true），基准问题评估时标出受影响的题";
@@ -175,6 +188,11 @@ function formProblemText(e: FormError, n: number, suggest: () => string): string
 
 function resultOf(actionId: string, q: QuestionArgs, o: Outcome | { kind: "eval" } | { kind: "unavailable" }) {
   const answered = o.kind === "answered";
+  if (o.kind === "replied") {
+    const content = { answered: false, reason: "replied", userMessage: o.text, note: REPLIED_NOTE };
+    const details: QuestionDetails = { kind: "question", v: 1, actionId, ...q, status: "skipped", replied: true, answeredBy: o.by, answeredAt: o.at };
+    return { content: [{ type: "text" as const, text: JSON.stringify(content) }], details };
+  }
   const reason = o.kind === "skipped" ? "skipped" : o.kind === "timeout" || o.kind === "cancelled" ? "timeout" : o.kind === "eval" ? "eval" : o.kind === "unavailable" ? "unavailable" : undefined;
   const pending = answered ? ((o as { pending?: string[] }).pending ?? []) : [];
   const content = answered
@@ -199,7 +217,18 @@ function outcomeOfRow(row: { status: string; answer?: string | null; decidedBy?:
     const { values, pending } = splitPending(JSON.parse(row.answer || "{}"));
     return { kind: "answered", values, ...(pending.length ? { pending } : {}), by: row.decidedBy ?? "", at: row.updatedAt };
   }
-  if (row.status === "skipped") return { kind: "skipped", by: row.decidedBy ?? "", at: row.updatedAt };
+  if (row.status === "skipped") {
+    const reply = (() => {
+      try {
+        const a = JSON.parse(row.answer || "null");
+        return a && typeof a[REPLY_KEY] === "string" ? (a[REPLY_KEY] as string) : null;
+      } catch {
+        return null;
+      }
+    })();
+    if (reply !== null) return { kind: "replied", text: reply, by: row.decidedBy ?? "", at: row.updatedAt };
+    return { kind: "skipped", by: row.decidedBy ?? "", at: row.updatedAt };
+  }
   if (row.status === "expired") return { kind: "timeout" };
   return undefined;
 }
@@ -274,6 +303,14 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
           remember();
           noteRejection(tc, `question:${p.title}`);
           throw new Error(`${refusal}\n${DECISION_FALLBACK}`);
+        }
+        // 新建场景时说到了已有的场景：必须给「新开一个场景」（复测 P1-2，server/ontology/scenario-choice.ts）
+        const { newScenarioChoiceRefusal } = await import("../../ontology/scenario-choice.ts");
+        const choice = await newScenarioChoiceRefusal(tc, { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema });
+        if (choice) {
+          remember();
+          noteRejection(tc, `question:${p.title}`);
+          throw new Error(choice);
         }
       }
       rejections.delete(tc);
@@ -431,4 +468,34 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   if (root !== a!.runId) emit(ctx, root, "input_answered", ev);
   await audit(ctx, "question.answer", actionId, { actionId, title: q.title, skipped: !!body.skipped, ...(values ? { values: liveRedactor(ctx.workspaceId)(values) } : {}), ...(pending.length ? { pending } : {}) });
   return { ok: true, resumed: !!resolve };
+}
+
+/**
+ * 运行在等提问卡时用户在输入框里发了消息（插话，复测 P1-2）：以前这条消息要排队、等卡片处理完才被读到，用户只能先点「跳过」。
+ * 现在把这次运行（及它的子运行）里还在等的提问一并收掉：记成「在输入框里回复了」，工具结果带上这句话，模型按它继续；
+ * 消息本身照常作为插话进会话。只收发起人自己的运行（插话的人就是发起人，调用方已校验）。返回收掉了几张。
+ */
+export async function replyToPendingQuestions(ctx: Context, runId: string, text: string): Promise<number> {
+  const children = await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, parentRunId: runId }, select: { id: true } });
+  const runIds = [runId, ...children.map((r) => r.id)];
+  const rows = await repo(Actions).find({ where: { workspaceId: ctx.workspaceId, runId: In(runIds), kind: "question", status: "awaiting_input" }, select: { id: true, runId: true } });
+  let n = 0;
+  for (const a of rows) {
+    if (answering.has(a.id)) continue;
+    answering.add(a.id);
+    const at = now();
+    try {
+      const changed = await repo(Actions).update({ id: a.id, status: "awaiting_input" }, { status: "skipped", answer: JSON.stringify({ [REPLY_KEY]: text.slice(0, 4000) }), decidedBy: ctx.userId, updatedAt: at });
+      if (!changed.affected) continue;
+    } finally {
+      answering.delete(a.id);
+    }
+    n++;
+    takeWaiter<Outcome>(a.id)?.({ kind: "replied", text: text.slice(0, 4000), by: ctx.userId, at });
+    const ev = { actionId: a.id, skipped: true, replied: true };
+    emit(ctx, a.runId, "input_answered", ev);
+    const root = rootRunOf(a.runId);
+    if (root !== a.runId) emit(ctx, root, "input_answered", ev);
+  }
+  return n;
 }

@@ -107,6 +107,16 @@ export async function applyRunCommand(ctx: Context, runId: string, lane: RunLane
         if (!result.ok) return failed(msg("插话失败：{error}"), { error: result.error._tag });
         if (cmd.mode === "nextRun") nextRunQueuers.set(result.value.entryId, cmd.by ?? ctx.userId);
         emit(ctx, runId, "steered", { mode: cmd.mode, input: cmd.input, entryId: result.value.entryId });
+        // 运行在等提问卡：发起人在输入框里说的话就是回答，收掉卡片让运行接着走、读到这条（复测 P1-2：之前要先点「跳过」）
+        if (cmd.mode !== "nextRun") {
+          const by = cmd.by ?? ctx.userId;
+          const { runInitiator } = await import("./approval");
+          const initiator = await runInitiator(ctx.workspaceId, runId).catch(() => null);
+          if (!initiator || initiator === by) {
+            const { replyToPendingQuestions } = await import("./cards/ask-user");
+            await replyToPendingQuestions({ ...ctx, userId: by }, runId, cmd.input).catch((e) => console.warn("[commands] 收掉提问卡失败：" + (e instanceof Error ? e.message : String(e))));
+          }
+        }
         return { ok: true, entryId: result.value.entryId };
       }
       case "cancelQueued": {

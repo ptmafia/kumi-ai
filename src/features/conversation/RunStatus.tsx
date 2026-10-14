@@ -52,7 +52,7 @@ export function LiveStatus({ activity }: { activity: RunActivity }) {
   return (
     <span data-run-activity={activity.kind} className={cn("flex min-w-0 items-center gap-1", activity.waiting ? "text-warn-fg" : "text-ink-3")}>
       <span aria-hidden>·</span>
-      <span className={cn("min-w-0 truncate", !activity.waiting && "run-shimmer")} title={activity.text}>
+      <span className={cn("min-w-0 truncate", !activity.waiting && "run-shimmer")} title={activity.text} data-shimmer={activity.waiting ? undefined : activity.text}>
         {activity.text}
       </span>
       {ticking && ms >= TIMER_AFTER_MS && <span className="shrink-0 tabular-nums">· {formatElapsed(ms)}</span>}

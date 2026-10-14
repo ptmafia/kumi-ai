@@ -159,7 +159,7 @@ export const CARD_DATA_SCHEMAS = {
       kind: z.enum(["line", "bar", "stacked_bar", "donut"]),
       x: z.object({ key: s(40).min(1), label: s(40), type: z.enum(["category", "time"]) }).strict(),
       series: z
-        .array(z.object({ key: s(40).min(1), label: s(40) }).strict())
+        .array(z.object({ key: s(40).min(1), label: s(40), unit: unit }).strict())
         .min(1)
         .max(8)
         .superRefine(unique((c) => c.key, "系列 key")),

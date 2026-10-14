@@ -64,7 +64,7 @@ export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户�
 const params = Type.Object({
   type: Type.Union(SHOW_CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
   title: Type.String({ maxLength: 80, description: "卡片标题" }),
-  subtitle: Type.Optional(Type.String({ maxLength: 160, description: "副标题，例如时间范围「10/1–10/7 · 对比上周」" })),
+  subtitle: Type.Optional(Type.String({ maxLength: 160, description: "副标题，例如时间范围「10/1–10/7 · 平台口径」。只写卡片里真有的东西：没算对比就不写「对比上周」这类话" })),
   data: Type.Record(Type.String(), Type.Unknown(), { description: "按 type 的结构，见工具说明" }),
   sources: Type.Optional(
     Type.Array(Type.Object({ stepId: Type.String({ description: "工具结果开头 [step:…] 里的 id" }), label: Type.Optional(Type.String()) }), { maxItems: 10 }),
@@ -95,7 +95,7 @@ const DESCRIPTION = [
   "type 与 data：",
   "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；不要猜币种：不知道单位（例如数据里没写币种）就不设 unit，unit 里也不要写说明文字（如「（币种未标注）」），要说明就写在 subtitle 或 note。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
   "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示） }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
-  "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
+  "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label, unit? }, rows（≤366，可整行 $ref + map）, unit? }。系列单位不同（花费是金额、ROAS 是倍数）时各写 series[].unit；量级差 10 倍以上的系列界面会自动画在右轴上",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
   "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low|ok } }——问题清单，用户逐条采纳 / 忽略；已经通过、不用处理的项写 severity: ok（显示「通过」，不带采纳 / 忽略）",
   "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",

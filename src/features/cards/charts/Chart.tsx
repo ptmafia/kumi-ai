@@ -3,6 +3,7 @@ import type { CardData } from "../../../../shared/cards/types";
 import { formatDateText, formatNumber } from "../format";
 import { useWidth } from "../useWidth";
 import { arcPath, barPath, labelEvery, linear, niceTicks } from "./scale";
+import { extentOf, rightAxisKeys } from "./axes";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
@@ -35,7 +36,9 @@ export function Chart({ data: raw, title }: { data: ChartData; title: string }) 
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [hover, setHover] = useState<number | null>(null);
   const visible = data.series.map((s, i) => ({ ...s, i })).filter((s) => !hidden.has(s.key));
-  const legendItems = data.kind === "donut" ? data.rows.map((r, i) => ({ key: String(i), label: label(r[data.x.key], data.x.type), i })) : data.series.map((s, i) => ({ key: s.key, label: s.label, i }));
+  // 量级差 10 倍以上的系列分到右轴（复测 P1-4）：按可见系列算，关掉一个系列后轴跟着变
+  const right = useMemo(() => rightAxisKeys(data.kind, data.rows, visible.map((s) => s.key)), [data.kind, data.rows, visible]);
+  const legendItems = data.kind === "donut" ? data.rows.map((r, i) => ({ key: String(i), label: label(r[data.x.key], data.x.type), i })) : data.series.map((s, i) => ({ key: s.key, label: right?.has(s.key) ? t("{label} · 右轴", { label: s.label }) : s.label, i }));
   const showLegend = legendItems.length >= 2;
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -44,7 +47,7 @@ export function Chart({ data: raw, title }: { data: ChartData; title: string }) 
           (data.kind === "donut" ? (
             <Donut data={data} width={width} hidden={hidden} hover={hover} setHover={setHover} title={title} />
           ) : (
-            <Cartesian data={data} width={width} visible={visible} hover={hover} setHover={setHover} title={title} />
+            <Cartesian data={data} width={width} visible={visible} right={right} hover={hover} setHover={setHover} title={title} />
           ))}
       </div>
       {showLegend && (
@@ -100,17 +103,20 @@ function Tooltip({ x, width, title, rows }: { x: number; width: number; title: s
   );
 }
 
-function Cartesian({
+export function Cartesian({
   data,
   width,
   visible,
+  right,
   hover,
   setHover,
   title,
 }: {
   data: ChartData;
   width: number;
-  visible: { key: string; label: string; i: number }[];
+  visible: { key: string; label: string; unit?: string; i: number }[];
+  /** 画在右轴上的系列（量级比其余的小 10 倍以上）；null = 只有一根纵轴 */
+  right: Set<string> | null;
   hover: number | null;
   setHover: (i: number | null) => void;
   title: string;
@@ -142,14 +148,27 @@ function Cartesian({
     }
     return { min: lo, max: hi };
   }, [rows, visible, stacked]);
-  const ticks = niceTicks(min, max, 4);
-  const tickLabels = ticks.map((v) => formatNumber(v, data.unit, { compact: true }));
+  const leftSeries = right ? visible.filter((s) => !right.has(s.key)) : visible;
+  const rightSeries = right ? visible.filter((s) => right.has(s.key)) : [];
+  /** 每个系列的单位：自己写了用自己的，否则用图表的 */
+  const unitOf = (s: { unit?: string }) => s.unit ?? data.unit;
+  const leftExtent = right ? extentOf(rows, leftSeries.map((s) => s.key)) : { min, max };
+  const ticks = niceTicks(leftExtent.min, leftExtent.max, 4);
+  const leftUnit = right && leftSeries[0] ? unitOf(leftSeries[0]) : data.unit;
+  const tickLabels = ticks.map((v) => formatNumber(v, leftUnit, { compact: true }));
+  const rightTicks = right ? (({ min: a, max: b }) => niceTicks(a, b, 4))(extentOf(rows, rightSeries.map((s) => s.key))) : null;
+  const rightUnit = rightSeries[0] ? unitOf(rightSeries[0]) : undefined;
+  const rightLabels = rightTicks ? rightTicks.map((v) => formatNumber(v, rightUnit, { compact: true })) : [];
   const left = Math.min(72, Math.max(28, Math.max(...tickLabels.map((l) => l.length)) * 7 + 8));
+  const rightPad = rightTicks ? Math.min(72, Math.max(28, Math.max(...rightLabels.map((l) => l.length)) * 7 + 8)) : 8;
   const top = 8;
   const bottom = 24;
-  const plotW = Math.max(10, width - left - 8);
+  const plotW = Math.max(10, width - left - rightPad);
   const plotH = CHART_HEIGHT - top - bottom;
   const y = linear(ticks[0], ticks.at(-1)!, top + plotH, top);
+  const yRight = rightTicks ? linear(rightTicks[0], rightTicks.at(-1)!, top + plotH, top) : y;
+  /** 这个系列用哪根轴的比例尺 */
+  const yOf = (key: string) => (right?.has(key) ? yRight : y);
   const n = rows.length;
   const band = n ? plotW / n : plotW;
   const isBar = data.kind !== "line";
@@ -162,7 +181,6 @@ function Cartesian({
     const i = isBar ? Math.floor(px / band) : Math.round(n <= 1 ? 0 : (px / plotW) * (n - 1));
     setHover(Math.max(0, Math.min(n - 1, i)));
   };
-  const y0 = y(0);
   return (
     <>
       <svg width={width} height={CHART_HEIGHT} role="img" aria-label={title} className="block overflow-hidden">
@@ -174,6 +192,11 @@ function Cartesian({
             </text>
           </g>
         ))}
+        {rightTicks?.map((v, k) => (
+          <text key={`r${k}`} data-axis="right" x={left + plotW + 6} y={yRight(v)} dy="0.32em" textAnchor="start" className="fill-ink-3 text-micro tabular-nums">
+            {rightLabels[k]}
+          </text>
+        ))}
         {rows.map((r, i) =>
           i % every === 0 ? (
             <text key={i} x={cx(i)} y={CHART_HEIGHT - 6} textAnchor={isBar ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className="fill-ink-3 text-micro">
@@ -184,14 +207,15 @@ function Cartesian({
         {hover !== null && <rect x={isBar ? left + band * hover : cx(hover) - 0.5} y={top} width={isBar ? band : 1} height={plotH} style={{ fill: isBar ? "var(--hover)" : "var(--border-strong)" }} />}
         {data.kind === "line" &&
           visible.map((s) => {
-            const pts = rows.map((r, i) => (num(r[s.key]) === null ? null : `${cx(i)},${y(num(r[s.key])!)}`));
+            const ys = yOf(s.key);
+            const pts = rows.map((r, i) => (num(r[s.key]) === null ? null : `${cx(i)},${ys(num(r[s.key])!)}`));
             const d = pts.reduce<string>((acc, p, i) => (p ? acc + (acc && pts[i - 1] ? "L" : "M") + p : acc), "");
             return (
               <g key={s.key}>
                 <path d={d} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: seriesColor(s.i) }} />
-                {n <= 2 && rows.map((r, i) => (num(r[s.key]) === null ? null : <circle key={i} cx={cx(i)} cy={y(num(r[s.key])!)} r={4} style={{ fill: seriesColor(s.i) }} />))}
+                {n <= 2 && rows.map((r, i) => (num(r[s.key]) === null ? null : <circle key={i} cx={cx(i)} cy={ys(num(r[s.key])!)} r={4} style={{ fill: seriesColor(s.i) }} />))}
                 {hover !== null && num(rows[hover]?.[s.key]) !== null && (
-                  <circle cx={cx(hover)} cy={y(num(rows[hover][s.key])!)} r={4.5} strokeWidth={2} style={{ fill: seriesColor(s.i), stroke: "var(--surface)" }} />
+                  <circle cx={cx(hover)} cy={ys(num(rows[hover][s.key])!)} r={4.5} strokeWidth={2} style={{ fill: seriesColor(s.i), stroke: "var(--surface)" }} />
                 )}
               </g>
             );
@@ -227,7 +251,7 @@ function Cartesian({
               <g key={i}>
                 {visible.map((s, j) => {
                   const v = num(r[s.key]);
-                  return v === null ? null : <path key={s.key} d={barPath(x0 + j * (w + 2), y0, y(v), w)} style={{ fill: seriesColor(s.i) }} />;
+                  return v === null ? null : <path key={s.key} d={barPath(x0 + j * (w + 2), yOf(s.key)(0), yOf(s.key)(v), w)} style={{ fill: seriesColor(s.i) }} />;
                 })}
               </g>
             );
@@ -239,7 +263,7 @@ function Cartesian({
           x={cx(hover)}
           width={width}
           title={label(rows[hover][data.x.key], data.x.type)}
-          rows={visible.map((s) => ({ label: s.label, value: formatNumber(num(rows[hover][s.key]), data.unit), color: seriesColor(s.i) }))}
+          rows={visible.map((s) => ({ label: s.label, value: formatNumber(num(rows[hover][s.key]), unitOf(s)), color: seriesColor(s.i) }))}
         />
       )}
     </>

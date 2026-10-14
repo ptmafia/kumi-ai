@@ -160,6 +160,8 @@ export function ConnectionFields({
           >
             {(a) => <Input {...a} type="url" className="font-mono" value={d.url} readOnly={readOnly} onChange={(e) => set("url", e.target.value)} placeholder="https://api.example.com/..." />}
           </FormRow>
+          {/* HTTP 工具没有认证方式一栏：换了地址来源、密钥会清除的提示放在地址下面（与 MCP 同一句，遗留 b） */}
+          {kind === "tool" && authSwitchNote && !readOnly && <p className="m-0 -mt-2 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{authSwitchNote}</p>}
           {kind === "tool" && (
             <FormRow id={id("method")} label={t("请求方法")} help={t("GET 只读取；POST / PUT / PATCH / DELETE 通常会修改数据，建议同时打开下面的「调用前确认」。")}>
               {(a) => (

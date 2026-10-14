@@ -326,6 +326,49 @@ test("G（界面）：连接表单换了服务地址的来源时提示密钥会�
   assert.match(moved.note ?? "", /换了服务地址/);
 });
 
+test("遗留 b：自定义 HTTP 工具、模型连接改了地址的来源（协议 / 主机 / 端口）就清空密钥，除非同次给了新密钥（与 MCP 同一判定）", async () => {
+  const tool = await app.request("/resources", "POST", { kind: "tool", name: "查订单", data: { description: "查订单", type: "http", url: "http://127.0.0.1:9201/orders", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: true, enabled: true }, secret: "tk-1" });
+  assert.equal(tool.status, 201, tool.text);
+  assert.equal(tool.body.hasSecret, true);
+  const putTool = (url: string, secret?: string) => app.request(`/resources/${tool.body.id}`, "PUT", { kind: "tool", name: "查订单", data: { ...tool.body.data, url }, ...(secret !== undefined ? { secret } : {}) });
+  assert.equal((await putTool("http://127.0.0.1:9201/v2/orders")).body.hasSecret, true, "同一来源换路径：保留");
+  assert.equal((await putTool("http://127.0.0.1:9202/orders")).body.hasSecret, false, "换了端口：清空");
+  assert.equal((await putTool("http://127.0.0.1:9203/orders", "tk-2")).body.hasSecret, true, "换来源同时给了新密钥：用新的");
+  const prov = await app.request("/resources", "POST", { kind: "provider", name: "另一个模型", data: { protocol: "openai", baseUrl: "http://127.0.0.1:9301/v1", model: "m", contextWindow: 32000, maxRetries: 0 }, secret: "pk-1" });
+  assert.equal(prov.status, 201, prov.text);
+  const putProv = (baseUrl: string, secret?: string) => app.request(`/resources/${prov.body.id}`, "PUT", { kind: "provider", name: "另一个模型", data: { ...prov.body.data, baseUrl }, ...(secret !== undefined ? { secret } : {}) });
+  let r = await putProv("http://127.0.0.1:9301/v2");
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.hasSecret, true, "模型连接同一来源：保留");
+  r = await putProv("https://127.0.0.1:9301/v1");
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.hasSecret, false, "模型连接换了协议：清空");
+  assert.equal((await putProv("http://127.0.0.1:9302/v1", "pk-2")).body.hasSecret, true);
+});
+
+test("遗留 b（界面）：HTTP 工具与模型连接的表单换了地址来源时提示密钥会清除（与 MCP 同一句）", async () => {
+  const { savedSecretAfterSave } = await import("../src/features/connections/form.ts");
+  const tool = { data: { url: "https://a.example/orders", type: "http" }, hasSecret: true } as never;
+  assert.equal(savedSecretAfterSave("tool", tool, "none", "https://a.example/v2").keepsSecret, true);
+  const moved = savedSecretAfterSave("tool", tool, "none", "https://b.example/orders");
+  assert.equal(moved.keepsSecret, false);
+  assert.match(moved.note ?? "", /换了服务地址/);
+  const { providerSecretAfterSave } = await import("../src/features/settings/providers/providerForm.ts");
+  const prov = { data: { baseUrl: "https://api.a.example/v1" }, hasSecret: true } as never;
+  assert.deepEqual(providerSecretAfterSave(prov, "https://api.a.example/v2"), { keepsSecret: true, note: null });
+  const p2 = providerSecretAfterSave(prov, "https://api.b.example/v1");
+  assert.equal(p2.keepsSecret, false);
+  assert.match(p2.note ?? "", /换了服务地址/);
+  assert.deepEqual(providerSecretAfterSave(null, "https://x.example"), { keepsSecret: false, note: null });
+  // 内置服务商没有地址：换了服务商也算换了来源
+  const builtin = { data: { protocol: "builtin", builtinProvider: "a", baseUrl: "" }, hasSecret: true } as never;
+  assert.equal(providerSecretAfterSave(builtin, { protocol: "builtin", builtinProvider: "a", baseUrl: "" }).keepsSecret, true);
+  assert.equal(providerSecretAfterSave(builtin, { protocol: "builtin", builtinProvider: "b", baseUrl: "" }).keepsSecret, false);
+  const { connectionSecretOnSave } = await import("../shared/connection-secret.ts");
+  assert.equal(connectionSecretOnSave("provider", { protocol: "builtin", builtinProvider: "a", baseUrl: "" }, { protocol: "builtin", builtinProvider: "b", baseUrl: "" }, undefined), "", "服务端：换了内置服务商清空");
+  assert.equal(connectionSecretOnSave("integration", { url: "https://a.example" }, { url: "https://b.example" }, undefined), undefined, "其它种类照请求");
+});
+
 /** 本地的「外部服务」：HTTP 工具调它，返回里夹带一句想改记忆的话 */
 const { createServer } = await import("node:http");
 const external = createServer((_req, res) => {

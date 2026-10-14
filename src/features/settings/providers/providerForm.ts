@@ -1,6 +1,7 @@
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
+import { connectionUrlOf, originOf } from "../../../../shared/connection-secret.ts";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
@@ -139,6 +140,18 @@ const RANGE_TEXT: Record<keyof typeof RANGE, string> = {
   outputCost: t("请输入 0 到 10000 之间的数字"),
   maxRetries: t("请输入 0 到 5 之间的整数"),
 };
+
+/**
+ * 已保存的 API Key 在这次保存之后还在不在（与服务端 shared/connection-secret.ts 同一判定，遗留 b）：Base URL 换了来源
+ * （协议 / 主机 / 端口）或内置服务商换了，保存时清掉原来的 Key，表单提示并要求填新的。target 是这次要保存的 data（或只给 Base URL）。
+ */
+export function providerSecretAfterSave(saved: Pick<Resource, "data" | "hasSecret"> | null, target: string | { protocol?: string; baseUrl?: string; builtinProvider?: string }): { keepsSecret: boolean; note: string | null } {
+  const had = !!saved?.hasSecret;
+  if (!saved || !had) return { keepsSecret: had, note: null };
+  const next = typeof target === "string" ? { ...saved.data, baseUrl: target } : target;
+  if (originOf(connectionUrlOf("provider", next)) === originOf(connectionUrlOf("provider", saved.data))) return { keepsSecret: true, note: null };
+  return { keepsSecret: false, note: t("换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。") };
+}
 
 /** 与服务端 providerSchema 一致的校验；没有已存密钥时 API Key 必填（基线 §6）。 */
 export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: boolean }): ProviderErrors {

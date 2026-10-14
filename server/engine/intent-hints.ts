@@ -5,10 +5,11 @@
 // 都放在一个 <ontology_hint> 块里（语言判断、记录里的隐藏类型都按这个块认，见 language-reminder.ts 的 MODEL_BLOCKS）。
 // 提示只是参考；compute_metric / query_objects 另有服务端闸，提示没起作用时也不会不问就算。
 import { runOf } from "./run-context.ts";
+import type { OntologyRuntime } from "../ontology/runtime.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
-import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -47,7 +48,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 这句话里出现了个人记忆定义过的叫法：按记忆的定义答（门槛 H03-1）
     const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hintMemories(tc.ctx, rec.agent.id, inputs.memories);
     const defs = memoryDefinitions(memories, userText);
-    if (defs.length) parts.push(memoryDefinitionHint(defs));
+    if (defs.length) parts.push(memoryDefinitionHint(defs, tc.ontology));
     // 记忆里写数的要求（单位、小数位）：问数时点明照它写（门槛 H03-3）
     const formats = memoryFormatRules(memories, userText);
     if (formats.length) parts.push(memoryFormatHint(formats));
@@ -56,7 +57,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
     if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
       // i18n-ignore：给模型看的提示
-      parts.push("这一条问的是当下的数（今天、本周、最近）：用公共本体（core，实时数据）取数，不用问哪个大促场景；回答写明取数时间。");
+      parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景；回答写明取数时间。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
     else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
@@ -83,12 +84,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
-      if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);
+      if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang, coreOption(tc));
       families.forEach((f, i) => (properties[families.length === 1 ? "basis" : `basis_${i + 1}`] = basisField(f, lang)));
       const args = { title: ASK_TITLE[lang], form: { type: "object", properties, required: Object.keys(properties) } };
       // i18n-ignore：给模型看的提示
       const why = [
-        sceneAsk ? sceneNote(sceneAsk) : "",
+        sceneAsk ? sceneNote(sceneAsk, coreOption(tc).core) : "",
         families.length
           ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",
@@ -170,14 +171,30 @@ export async function hintMemories(ctx: import("../store").Context, agentId: str
 }
 
 /** 给模型的提示：按个人记忆里的定义回答 */
-export function memoryDefinitionHint(defs: { term: string; memory: string }[]): string {
+export function memoryDefinitionHint(defs: { term: string; memory: string }[], rt?: Pick<OntologyRuntime, "metrics"> | null): string {
   // i18n-ignore：给模型看的提示
   return defs
-    .map(
-      (d) =>
-        `用户的记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。`,
-    )
+    .map((d) => {
+      // 稳定性 S5：本体里叫这个名字的指标口径和记忆里的定义不一样时点名差别（deepseek 直接按本体「期间里第一次出现的客户数」答，没提 90 天）
+      const same = rt ? conflictingMetrics(rt, d.term) : [];
+      const conflict = same.length
+        ? `本体里的${same.map((m) => `「${m.title}」（${m.description || "没有业务说明"}）`).join("、")}和这个定义不一定一样：不要直接拿它当答案。回答第一句写明按记忆里的定义（${d.memory}）；按定义算不出来、只能给本体口径的数时，第一句就说清「这是本体口径（…），不是你说的…」，再说两者差在哪、怎么按你的定义补。`
+        : "";
+      return `用户的记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。${conflict}`;
+    })
     .join("\n");
+}
+
+/** 本体里标题或同义词说的就是这个叫法的指标（「新客」→「新客数」） */
+function conflictingMetrics(rt: Pick<OntologyRuntime, "metrics">, term: string): { title: string; description: string }[] {
+  const t = term.trim().toLowerCase();
+  if (!t) return [];
+  const out: { title: string; description: string }[] = [];
+  for (const m of rt.metrics.values()) {
+    const names = [m.def.title, ...(m.def.synonyms ?? [])].map((x) => String(x ?? "").toLowerCase());
+    if (names.some((n) => n === t || n.startsWith(t) || n.replace(/[（(].*$/, "").trim() === t) && !out.some((x) => x.title === m.def.title)) out.push({ title: m.def.title, description: String(m.def.description ?? "").split(/[。\n]/)[0] });
+  }
+  return out.slice(0, 3);
 }
 
 // i18n-ignore：按个人记忆的原文认「写数的要求」（单位、小数位、千分位）与「问的是数」

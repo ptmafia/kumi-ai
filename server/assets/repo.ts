@@ -651,12 +651,19 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
   });
 }
 
+const restoreHooks = new Map<AssetKind, ((ctx: Context, a: AssetMeta) => Promise<void>)[]>();
+/** 从回收站恢复前的处理（例如场景换回原标识），抛错即中止恢复 */
+export function onRestore(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => Promise<void>): void {
+  restoreHooks.set(kind, [...(restoreHooks.get(kind) ?? []), hook]);
+}
+
 /** 从回收站恢复：目录只恢复和它一起进回收站的内容（之前单独删掉的继续留在回收站） */
 export async function restoreAsset(ctx: Context, id: string): Promise<LoadedAsset> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
   if (!a.deletedAt) return a;
   await transaction(async () => {
     await lockTree(ctx.workspaceId);
+    for (const hook of restoreHooks.get(a.kind) ?? []) await hook(ctx, a);
     const together = a.kind === "folder" ? (await descendantRows(ctx, a.id, true)).filter((r) => Number(r.deletedAt) === Number(a.deletedAt)).map((r) => r.id) : [];
     // 上级目录已经不在了（被删或在回收站）：放回根目录
     const parent = a.parentId ? await rowOf(ctx, a.parentId) : null;

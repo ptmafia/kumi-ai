@@ -106,3 +106,12 @@ test("还没写进草稿的度量直接写在指标里（走查 8）：提出来
   const bad2 = tempDefinitions(o, { name: "x", measure: "x_m" }, [{ name: "x_m", agg: "sum", property: "spend", title: "花费" }]);
   assert.match(bad2.problems.map((x) => `${x.what}${x.problem}${x.fix}`).join(), /度量「x_m」缺 on/);
 });
+
+test("稳定性 S7：场景里试算公共指标（场景没有同名指标）能算，和在公共本体里试算一样；场景里不存在、公共本体也没有的照常报错", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const sc = await createScenario(ctx, { name: "大促复盘", slug: "promo_pv", description: "复盘", uses: ["ad_spend_daily"] });
+  const p = await previewMetric(ctx, { ontology: sc.id, metric: "spend", period: NOV, groupBy: ["platform"] });
+  assert.ok(p.result, JSON.stringify(p).slice(0, 300));
+  assert.deepEqual(byPlatform(p.result.rows), { meta: 3960, google_ads: 1155 });
+  await assert.rejects(previewMetric(ctx, { ontology: sc.id, metric: "no_such_metric", period: NOV }), /没有指标/);
+});

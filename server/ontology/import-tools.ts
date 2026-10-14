@@ -163,7 +163,7 @@ function previewForModel(p: ImportPreview, args: { file: string; type: string; s
             columns: p.pii.unmarked.map((c) => `「${c.column}」→「${c.propertyTitle}」`),
             markChanges: p.pii.markChanges,
             note: zh(
-              "{cols} 看起来是个人信息，但「{type}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值（导入确认卡上也会这样写）。调 import_objects 之前先用 ask_user 出一道选择题问用户：「先标成个人信息再导入（界面和 Agent 只看到打码后的值）」还是「按原样导入」。选标：把 personalUnmarked.markChanges 交给 save_ontology（公共类型会拆进公共本体的待处理，通过并发布后再导入）；选按原样：照实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
+              "{cols} 看起来是个人信息，但「{type}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值（导入确认卡上也会这样写）。调 import_objects 之前先用 ask_user 出一道选择题问用户：「先标成个人信息再导入（界面和 Agent 只看到打码后的值）」还是「按原样导入」。选标：把 personalUnmarked.markChanges 交给 save_ontology（公共类型的属性单独提交给公共本体：不传 target，会单独出一张「改公共本体」的确认卡；通过并发布后再导入）；选按原样：照实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
               { cols: p.pii.unmarked.map((c) => `「${c.column}」`).join(""), type: p.type.title },
             ),
           },

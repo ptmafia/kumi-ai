@@ -26,7 +26,7 @@ import { lintExpr } from "../../shared/ontology/expr.ts";
 import { legacyGuidance, parseStoredDef } from "../../shared/ontology/upgrade.ts";
 import { titledIssues } from "../../shared/ontology/issue-titles.ts";
 import { issue, type Issue } from "../../shared/ontology/issues.ts";
-import { lintDef } from "../../shared/ontology/lint.ts";
+import { scopedLint } from "../../shared/ontology/lint.ts";
 import { findType, resolveName, type NameScope } from "../../shared/ontology/names.ts";
 import { assignSlots } from "../../shared/ontology/slots.ts";
 import { emptyDef, isMetricReuse, type ChangeClass, type ChangeOp, type Layer, type MeasureDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
@@ -79,7 +79,6 @@ const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先�
 export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就请 Kumi 改成度量的筛选，不需要就删掉。不影响发布");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
-const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
 
 export type ClassifiedChange = ChangeOp & { class: ChangeClass };
 export type PublishPlan = {
@@ -242,7 +241,7 @@ export function definitionProblems(o: { layer: Layer; slug: string; published: O
   const problems: Issue[] = [];
   const warnings: Issue[] = [];
   // lint 的引用检查只看本定义；场景引用公共本体的度量、指标、维度由 validateDef 按作用域查，这里不重复（否则误报）
-  const lint = lintDef(o.draft).filter((i) => o.layer === "core" || !SCOPE_BLIND_LINT.has(i.code));
+  const lint = scopedLint(o.draft, o.layer);
   // 形状不对的条目（缺字段）先列出来；语义检查在形状不对时可能跑不完，不让它把整个检查弄崩（真实模型走查 8）
   let semantic: Issue[] = [];
   try {

@@ -357,6 +357,10 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       // 可见，登记与上面的 findOneBy 之间没有 await。
       register();
     } else {
+      // 稳定性 S4：同一次运行里用户刚拒绝过同工具、同参数（规范化后）的调用：直接拦下，不再出卡，告诉模型不要重试。
+      // 参数改了是新的提议，照常出卡；超时 / 运行终止的强制拒绝不算（不是人的决定）。
+      const refused = await humanRejected(ctx.workspaceId, rid, labelFor(name), args);
+      if (refused) return { block: { reason: rejectedRetryReason(refused.reason) } };
       // 写操作的预览：Solo、免确认名单命中时同样生成并存档（审计能看到当时「发出去的样子」），只是不等人。
       // 生成失败（定义读不到、lookup 全挂）不阻塞确认。
       try {
@@ -549,6 +553,50 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     return undefined;
   };
   return { handler };
+}
+
+/**
+ * 参数规范化（键排序、字符串去首尾空白、去掉值为空的键——null、{}、[]）：同参数的判断不受键顺序、多余空白、
+ * 多写一个空参数影响（稳定性复测 ds W2：第二次多带了 params: {}，又出了一张卡）
+ */
+export function normalizedArgs(v: unknown): string {
+  const empty = (x: unknown) => x === undefined || x === null || (Array.isArray(x) && !x.length) || (!!x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length);
+  const norm = (x: unknown): unknown => {
+    if (typeof x === "string") return x.trim();
+    if (Array.isArray(x)) return x.map(norm);
+    if (x && typeof x === "object")
+      return Object.fromEntries(
+        Object.keys(x as object)
+          .sort()
+          .map((k) => [k, norm((x as Record<string, unknown>)[k])] as const)
+          .filter(([, val]) => !empty(val)),
+      );
+    return x;
+  };
+  return JSON.stringify(norm(v ?? {}));
+}
+
+/** 这次运行里人拒绝过的同工具、同参数的调用（decidedBy 是一个人；超时、运行终止、Solo 的拒绝不算） */
+async function humanRejected(workspaceId: string, runId: string, label: string, args: unknown): Promise<{ reason: string | null } | null> {
+  const rows = await repo(Actions).find({ where: { workspaceId, runId, name: label, status: "rejected", kind: "approval" }, select: { id: true, args: true, decidedBy: true, reason: true } });
+  const want = normalizedArgs(args);
+  for (const r of rows) {
+    if (!r.decidedBy || r.decidedBy === "solo" || r.decidedBy === "auto") continue;
+    let a: unknown;
+    try {
+      a = JSON.parse(r.args ?? "{}");
+    } catch {
+      continue;
+    }
+    if (normalizedArgs(a) === want) return { reason: r.reason ?? null };
+  }
+  return null;
+}
+
+/** 给模型的话：用户已经拒绝过这个调用 */
+export function rejectedRetryReason(reason: string | null): string {
+  // i18n-ignore：给模型看的工具错误
+  return `用户已经拒绝过这个调用（同一个操作、同样的参数）${reason ? `，理由：「${reason}」` : ""}：不要重试。没有执行，也不会再出确认卡。向用户说明这件事没有做；要换做法（例如改参数、换一种处理方式），先问用户。`;
 }
 
 /** 用户的显示名（确认卡上「等待 <名字> 确认」）；读不到时空串 */

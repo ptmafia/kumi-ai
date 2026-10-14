@@ -35,3 +35,13 @@ test("toggleAutoDimensions：按提交的序号切换 noAutoDimensions", () => {
   assert.deepEqual(a.noAutoDimensions, [1]);
   assert.equal("noAutoDimensions" in toggleAutoDimensions(a, 1), false);
 });
+
+test("稳定性 S3：改公共本体的确认卡卡头写「会影响所有场景（N 个）」；场景卡上写另有改公共本体的条目没放进来；结果卡不再写影响", () => {
+  const core = renderToStaticMarkup(h(OntologyChangesView, { data: { ...data(), affectsScenarios: 3 } as never, args: { changes: [] }, onArgs: () => {} }));
+  assert.match(core, /role="note"[^>]*>改的是公共本体：会影响所有场景（3 个）</);
+  const scen = renderToStaticMarkup(h(OntologyChangesView, { data: { ...data(), layer: "scenario", heldCore: { coreId: "c", coreName: "公共本体", titles: ["ROAS（平台口径）"] } } as never, args: { changes: [] }, onArgs: () => {} }));
+  assert.match(scen, /另有 1 条改的是公共本体（ROAS（平台口径））/);
+  assert.doesNotMatch(scen, /会影响所有场景（/, "场景卡不写公共本体的影响横幅");
+  const saved = renderToStaticMarkup(h(OntologyChangesView, { data: { ...data(), affectsScenarios: 3, saved: {} } as never }));
+  assert.doesNotMatch(saved, /会影响所有场景（/, "结果卡（已保存）不再提示");
+});

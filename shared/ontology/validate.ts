@@ -93,7 +93,9 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
   const propTypes = (t: ObjectTypeDef) => Object.fromEntries(propsOf(t).map((p) => [p.name, p.type]));
   const linksScope = (t: ObjectTypeDef) => {
     const links: Record<string, Record<string, string>> = {};
-    for (const l of def.links) {
+    // 场景：公共本体里连着引用类型的关系也算（运行时 linksOf 本来就认，稳定性复测：度量筛选写 exists(link.collaboration_influencer) 被误报「当前对象类型没有关系」）
+    const all = layer === "scenario" ? [...def.links, ...(scope.core?.links ?? []).filter((l) => !def.links.some((x) => x.name === l.name))] : def.links;
+    for (const l of all) {
       const from = typeOf(l.from);
       const to = typeOf(l.to);
       if (from?.name === t.name && to) links[l.name] = propTypes(to);

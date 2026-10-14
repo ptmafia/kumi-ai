@@ -31,7 +31,7 @@ import { fetchLive, LIVE_MAX_ROWS, partialWarning, type LiveFailed, type LiveNex
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
-import { metricNotes, queryNotes } from "./notes.ts";
+import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
 import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
@@ -813,7 +813,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
             }),
           ]
         : []),
-      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText)].filter((x): x is string => !!x),
+      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used ? periodMismatchNote(rt, used, res, o.userText) : null].filter((x): x is string => !!x),
       ...(valueRanks ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]

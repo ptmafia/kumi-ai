@@ -14,20 +14,22 @@
 import type { z } from "zod";
 import { interpolate, msg } from "../i18n/index.ts";
 import { issue } from "./issues.ts";
-import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, segmentSchema, typeSchema } from "./schema.ts";
+import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, propertySchema, segmentSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
-import { lintDef } from "./lint.ts";
+import { scopedLint } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
 import { findType, parseName, refChoices, type NameScope } from "./names.ts";
-import { isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
+import { CHANGE_KINDS as KINDS, isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
 
-export type StructureProblem = { what: string; problem: string; fix: string };
+export type StructureProblem = { what: string; problem: string; fix: string; code?: string };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
 // ── 补全 ──
+
+const KIND_LABEL: Record<string, string> = { type: "类型", property: "属性", link: "关系", constraint: "验证规则", guidance: "AI 指令", measure: "度量", metric: "指标", action: "动作", groupingRule: "分组规则", segment: "分群", source: "数据源", extension: "扩展" };
 
 /** propose_type_from_data 给过的类型（草稿 build.scratch.proposed，按类型名） */
 export function proposedTypesOf(build: unknown): Record<string, ObjectTypeDef> {
@@ -35,14 +37,369 @@ export function proposedTypesOf(build: unknown): Record<string, ObjectTypeDef> {
   return isObj(p) ? (Object.fromEntries(Object.entries(p).filter(([, v]) => isObj(v))) as Record<string, ObjectTypeDef>) : {};
 }
 
-/** 补全时用到的：草稿（找类型）、提议过的类型、本体设置的时区与币种 */
-export type CompleteContext = { draft: OntologyDef; proposed?: Record<string, ObjectTypeDef>; timezone?: string; currency?: string };
+/** 补全时用到的：草稿（找类型）、提议过的类型、本体设置的时区与币种；batch：同一批的其他变更（同批新加的度量、类型也算已有）；core：场景引用的公共本体 */
+export type CompleteContext = { draft: OntologyDef; proposed?: Record<string, ObjectTypeDef>; timezone?: string; currency?: string; batch?: ChangeOp[]; core?: OntologyDef | null };
+
+// ── 整理写法（稳定性 S2：能确定的直接改对，不退回让模型整批重写） ──
+
+/** 变更本身（changes[i]）能写的键；其余的是把 value 里的字段平铺到了外层（关系的 basis / from / to 最常见） */
+const CHANGE_KEYS = new Set(["id", "group", "op", "kind", "type", "name", "value", "before", "reason", "evidence"]);
+/** value 是一个完整定义（对象）的种类：平铺在外层的字段挪进 value */
+const OBJECT_KINDS = new Set(["type", "property", "link", "constraint", "guidance", "measure", "metric", "action", "groupingRule", "identityRule", "source", "extension", "segment", "owner"]);
+/** value 里要有 name、且就是变更的 name 的种类（source 用 id） */
+const NAMED_KINDS = new Set(["type", "property", "link", "constraint", "guidance", "measure", "metric", "action", "groupingRule", "segment"]);
+/** 种类、操作的常见别名（只收没有歧义的） */
+const KIND_ALIAS: Record<string, string> = { relation: "link", relationship: "link", relations: "link", object_type: "type", objecttype: "type", attribute: "property", field: "property", column: "property", instruction: "guidance", instructions: "guidance", kpi: "metric", validation: "constraint", validation_rule: "constraint", grouping_rule: "groupingRule", groupingrule: "groupingRule", identity_rule: "identityRule", identityrule: "identityRule" };
+const OP_ALIAS: Record<string, string> = { create: "add", new: "add", insert: "add", modify: "update", edit: "update", change: "update", replace: "update", upsert: "update", delete: "remove", drop: "remove" };
+
+/**
+ * save_ontology 每一条变更在解析之前的整理（不改传入的对象）：整条写成 JSON 字符串的解析回来；种类 / 操作的常见别名换成标准写法
+ * （relation → link、create → add）；把 value 里的字段平铺在外层的（{ kind: "link", name, from, to, basis, … }）挪进 value；
+ * 指标把 type: "ratio" 写在外层的同样挪进 value。返回整理后的样子与做了什么（给模型的话）。
+ */
+export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled: string[] } {
+  let c = raw;
+  const filled: string[] = [];
+  if (typeof c === "string") {
+    try {
+      c = JSON.parse(c);
+      filled.push(`第 ${i + 1} 条写成了 JSON 字符串，已解析成对象`);
+    } catch {
+      return { value: raw, filled };
+    }
+  }
+  if (!isObj(c)) return { value: c, filled };
+  const out: Obj = { ...c };
+  if (typeof out.kind === "string" && !(KINDS as readonly string[]).includes(out.kind)) {
+    const k = KIND_ALIAS[out.kind.toLowerCase()] ?? (KINDS as readonly string[]).find((x) => x.toLowerCase() === String(out.kind).toLowerCase());
+    if (k) {
+      filled.push(`第 ${i + 1} 条的 kind「${out.kind}」按「${k}」处理`);
+      out.kind = k;
+    }
+  }
+  if (typeof out.op === "string" && !["add", "update", "remove"].includes(out.op)) {
+    const o = OP_ALIAS[out.op.toLowerCase()] ?? (["add", "update", "remove"].includes(out.op.toLowerCase()) ? out.op.toLowerCase() : undefined);
+    if (o) {
+      filled.push(`第 ${i + 1} 条的 op「${out.op}」按「${o}」处理`);
+      out.op = o;
+    }
+  }
+  if (typeof out.name === "number") out.name = String(out.name);
+  // 没写 op、写了 value：就是新增（同名的已有条目照「新增即覆盖」处理，公共本体已有的按字段合并的规则走）
+  if (out.op === undefined && out.value !== undefined && typeof out.kind === "string") {
+    out.op = "add";
+    filled.push(`第 ${i + 1} 条没写 op，按 add 处理`);
+  }
+  // id、group 由服务端重算：写错了（group: "结构"）也不退回，直接去掉
+  if (out.group !== undefined && !["metric", "identity", "grouping", "structure", "action", "guidance"].includes(String(out.group))) delete out.group;
+  const kind = String(out.kind ?? "");
+  // AI 指令的名字写成了归属的写法（「metric/watch_roas」「type/campaign」，说明 / 同义词才这样写）：名字取后半段加 _note
+  const owner = kind === "guidance" && typeof out.name === "string" ? /^(metric|type)\/([A-Za-z_][\w.]*)$/.exec(out.name) : null;
+  if (owner) {
+    const target = owner[2];
+    const name = `${target.split(".").at(-1)!.toLowerCase().replace(/[^a-z0-9_]/g, "_")}_note`;
+    const v0: Obj = isObj(out.value) ? { ...out.value } : {};
+    if (v0.name === out.name || v0.name === undefined) v0.name = name;
+    filled.push(`第 ${i + 1} 条 AI 指令的名字「${out.name}」写成「${name}」（要挂在某个${owner[1] === "metric" ? "指标" : "类型"}上，value 里写 ${owner[1] === "metric" ? "metric" : "on"}）`);
+    out.name = name;
+    out.value = v0;
+  }
+  // 指标的 type（simple / ratio / derived）写在了外层：外层的 type 只给属性 / 数据源 / 扩展写所属类型，指标用不上
+  const lifted: string[] = [];
+  const v: Obj | undefined = isObj(out.value) ? { ...out.value } : out.value === undefined ? {} : undefined;
+  if (kind === "metric" && typeof out.type === "string" && ["simple", "ratio", "derived"].includes(out.type) && v && v.type === undefined) {
+    v.type = out.type;
+    delete out.type;
+    lifted.push("type");
+  }
+  const stray = Object.keys(out).filter((k) => !CHANGE_KEYS.has(k));
+  if (stray.length && OBJECT_KINDS.has(kind) && out.op !== "remove" && v) {
+    for (const k of stray) {
+      if (v[k] === undefined) v[k] = out[k];
+      delete out[k];
+      lifted.push(k);
+    }
+  } else if (stray.length) {
+    for (const k of stray) delete out[k];
+    filled.push(`第 ${i + 1} 条外层不认识的「${stray.join("」「")}」没有用（${out.op === "remove" ? "删除只要 op、kind、name" : "这种变更的值写在 value 里"}）`);
+  }
+  if (lifted.length && v) {
+    out.value = v;
+    filled.push(`第 ${i + 1} 条写在外层的「${lifted.join("」「")}」挪进了 value`);
+  }
+  return { value: out, filled };
+}
+
+/**
+ * 指标里直接写了度量定义（measure / numerator / denominator 是 { on, agg, property, … } 对象，稳定性复测 deepseek 常见）：
+ * 提出来成同一批里的度量变更（排在这个指标前面），指标里换成度量名；没写名字的按「指标名_m / _num / _den」起名。
+ * 同名同内容的只提一次。返回新的 changes（不改传入的数组）。
+ */
+export function liftInlineMeasures(changes: unknown[]): unknown[] {
+  const out: unknown[] = [];
+  const lifted = new Map<string, string>();
+  const ROLE = { measure: "m", numerator: "num", denominator: "den" } as const;
+  for (const raw of changes) {
+    if (!isObj(raw) || raw.kind !== "metric" || raw.op === "remove" || !isObj(raw.value)) {
+      out.push(raw);
+      continue;
+    }
+    const v: Obj = { ...raw.value };
+    const metricName = typeof raw.name === "string" ? raw.name : String(v.name ?? "metric");
+    const extra: unknown[] = [];
+    let changed = false;
+    for (const f of ["measure", "numerator", "denominator"] as const) {
+      if (!isObj(v[f])) continue;
+      changed = true;
+      const inner: Obj = { ...(v[f] as Obj) };
+      let name = typeof inner.name === "string" && inner.name ? inner.name : `${metricName}_${ROLE[f]}`;
+      const body = JSON.stringify({ ...inner, name: undefined });
+      if (lifted.has(name) && lifted.get(name) !== body) name = `${name}_${ROLE[f]}`;
+      inner.name = name;
+      if (inner.title === undefined) inner.title = typeof inner.property === "string" ? `${String(v.title ?? metricName)} · ${inner.property}` : String(v.title ?? metricName);
+      if (!lifted.has(name)) {
+        lifted.set(name, body);
+        extra.push({ op: "add", kind: "measure", name, value: inner, ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}) });
+      }
+      v[f] = name;
+    }
+    out.push(...extra, changed ? { ...raw, value: v } : raw);
+  }
+  return out;
+}
+
+/**
+ * 一条扩展（kind: extension）里写了一组属性（value: { properties: [...] }，稳定性复测 ds O1）：拆成每个属性一条扩展变更，
+ * name 用属性名。返回新的 changes（不改传入的数组）；没有这种写法时原样。
+ */
+export function splitExtensionBatches(changes: unknown[]): unknown[] {
+  return changes.flatMap((raw) => {
+    if (!isObj(raw) || raw.kind !== "extension" || raw.op === "remove" || !isObj(raw.value) || !Array.isArray(raw.value.properties)) return [raw];
+    const props = (raw.value.properties as unknown[]).filter(isObj);
+    if (!props.length) return [raw];
+    const { properties: _p, ...rest } = raw.value;
+    void rest;
+    return props.map((p) => ({ ...raw, name: typeof p.name === "string" && p.name ? p.name : raw.name, value: p }));
+  });
+}
+
+/** 表达式里的 and / or / not、单个 =、<> 换成本体表达式的写法（引号里的字不动） */
+export function normalizeLogic(expr: string): string {
+  const parts = expr.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/);
+  return parts
+    .map((seg, k) =>
+      k % 2
+        ? seg
+        : seg
+            .replace(/\band\b/gi, "&&")
+            .replace(/\bor\b/gi, "||")
+            .replace(/(^|[(&|]\s*)not\s+(?=[A-Za-z_(!])/gi, "$1!")
+            .replace(/(^|[^&])&(?!&)/g, "$1&&")
+            .replace(/(^|[^|])\|(?!\|)/g, "$1||")
+            .replace(/<>/g, "!=")
+            .replace(/(^|[^=!<>])=(?!=)/g, "$1=="),
+    )
+    .join("");
+}
+
+/** 属性类型的常见别名（只收没有歧义的） */
+const PROP_TYPE_ALIAS: Record<string, string> = { string: "text", str: "text", varchar: "text", char: "text", int: "number", integer: "number", float: "number", double: "number", decimal: "number", numeric: "number", bool: "boolean", timestamp: "datetime", date_time: "datetime", enum: "single_select", select: "single_select", money: "currency", amount: "currency", percent: "percentage" };
+
+/** 属性的整理：选项写成字符串 → { value, label }；类型写成 string / int 这类别名 → 标准类型 */
+function tidyProperty(p: unknown, where: string, filled: string[]): unknown {
+  if (!isObj(p)) return p;
+  const out = { ...p };
+  if (Array.isArray(out.options) && out.options.some((o) => typeof o === "string" || typeof o === "number")) {
+    out.options = out.options.map((o) => (typeof o === "string" || typeof o === "number" ? { value: String(o), label: String(o) } : o));
+    filled.push(`${where}的选项写成了文字，已改成 { value, label }`);
+  }
+  if (typeof out.type === "string" && PROP_TYPE_ALIAS[out.type.toLowerCase()]) {
+    const t = PROP_TYPE_ALIAS[out.type.toLowerCase()];
+    filled.push(`${where}的类型「${out.type}」按「${t}」处理`);
+    out.type = t;
+  }
+  return out;
+}
+
+/** 指标 / 度量里不认识、但不影响数字的字段：直接去掉并告知；影响数字的（乘数、筛选、期间、汇总方式）仍退回（真实模型走查 10 严重 1） */
+const METRIC_SEMANTIC = /^(scale|factor|multiply|times|per|unit_scale|scale_factor|coefficient|filter|where|condition|exclude|period|window|agg|aggregation|denominator_filter|numerator_filter)$/i;
+const MEASURE_SEMANTIC = /^(scale|factor|multiply|multiplier|times|per|unit_scale|scale_factor|coefficient|condition|exclude|period|window)$/i;
+
+/** 同一批 + 草稿 + 公共本体里的度量名、类型名（「collaboration.collab_cost」这种写法拆名字用） */
+function knownNames(ctx: CompleteContext): { measures: Set<string>; types: Set<string> } {
+  const batch = ctx.batch ?? [];
+  const measures = new Set([...(ctx.draft.measures ?? []).map((m) => m.name), ...(ctx.core?.measures ?? []).map((m) => m.name), ...batch.filter((c) => c.kind === "measure" && c.op !== "remove").map((c) => c.name)]);
+  const types = new Set([...(ctx.draft.types ?? []).map((t) => t.name), ...(ctx.core?.types ?? []).map((t) => t.name), ...batch.filter((c) => c.kind === "type" && c.op !== "remove").map((c) => c.name)]);
+  return { measures, types };
+}
+
+/** 「link.对方类型名」→「link.关系名」：只在两边之间恰好一条关系、写的名字又不是关系名时换（引号里的不动） */
+function linkByPeerType(expr: string, on: string, ctx: CompleteContext): string {
+  const short = (n: string) => parseName(n).local;
+  const links = [...(ctx.draft.links ?? []), ...(ctx.core?.links ?? []), ...(ctx.batch ?? []).filter((x) => x.kind === "link" && x.op !== "remove" && isObj(x.value)).map((x) => ({ name: x.name, ...(x.value as Obj) }) as unknown as { name: string; from: string; to: string })];
+  const isLink = (n: string) => links.some((l) => l.name === n || short(l.name) === short(n));
+  const parts = expr.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/);
+  return parts
+    .map((seg, k) =>
+      k % 2
+        ? seg
+        : seg.replace(/\blink\.([A-Za-z_][\w.]*)/g, (m, name: string) => {
+            if (isLink(name)) return m;
+            const hits = links.filter((l) => [l.from, l.to].some((x) => short(x) === short(on)) && [l.from, l.to].some((x) => short(x) === short(name)) && short(l.from) !== short(l.to));
+            return hits.length === 1 ? `link.${hits[0].name}` : m;
+          }),
+    )
+    .join("");
+}
+
+/** 草稿里同名的已有条目（update 时没写的必填字段按它补） */
+function existingEntry(ctx: CompleteContext, c: ChangeOp): Obj | undefined {
+  const list: Record<string, keyof OntologyDef> = { type: "types", link: "links", constraint: "constraints", guidance: "guidance", measure: "measures", metric: "metrics", segment: "segments", action: "actions", groupingRule: "groupingRules" };
+  const k = list[c.kind];
+  if (!k) return undefined;
+  const hit = ((ctx.draft[k] as unknown[]) ?? []).find((x) => isObj(x) && x.name === c.name);
+  return isObj(hit) ? hit : undefined;
+}
+/** 各种类 update 时按已有条目补的必填字段 */
+const REQUIRED_ON_UPDATE: Record<string, string[]> = {
+  type: ["title", "kind", "origin", "primaryKey", "titleProperty", "storage", "properties"],
+  link: ["from", "to", "title", "inverseTitle", "cardinality", "basis"],
+  constraint: ["on", "check", "severity", "message"],
+  guidance: ["text"],
+  measure: ["on", "agg", "title"],
+  metric: ["title", "description", "type", "dimensions", "grains", "timezone", "perspective", "format"],
+  segment: ["title", "on", "where"],
+};
 
 /** 能确定的先补上（不改传入的对象）。返回补好的变更与补了什么（给模型的话） */
 export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: ChangeOp; filled: string[] } {
   if (c.op === "remove" || !isObj(c.value)) return { change: c, filled: [] };
   const v: Obj = structuredClone(c.value);
   const filled: string[] = [];
+  const label = KIND_LABEL[c.kind] ?? c.kind;
+  // value 里没写 name：就是这条变更的 name（AI 指令最常见；数据源用 id）
+  if (NAMED_KINDS.has(c.kind) && (v.name === undefined || v.name === "") && c.name) v.name = c.name;
+  if (c.kind === "source" && v.id === undefined && c.name) v.id = c.name;
+  // update 只写了要改的字段：没写的必填字段按草稿里的已有条目补（「没写 = 不改」）
+  if (c.op === "update" && REQUIRED_ON_UPDATE[c.kind]) {
+    const old = existingEntry(ctx, c);
+    // 指标按类型必填的（simple 的 measure、ratio 的分子分母、derived 的 expr、金额的币种）同样算必填
+    const byType = c.kind === "metric" && old ? ({ simple: ["measure"], ratio: ["numerator", "denominator"], derived: ["expr"] }[String(v.type ?? old.type)] ?? []).concat((v.format ?? old.format) === "currency" ? ["currency"] : []) : [];
+    const kept = old ? [...REQUIRED_ON_UPDATE[c.kind], ...byType].filter((k) => v[k] === undefined && old[k] !== undefined) : [];
+    for (const k of kept) v[k] = structuredClone(old![k]);
+    if (kept.length) filled.push(`${label}「${c.name}」没写的 ${kept.join("、")} 保持原样`);
+  }
+  // 属性：选项写成文字、类型写成别名
+  if (c.kind === "type" || c.kind === "extension") {
+    if (Array.isArray(v.properties)) v.properties = (v.properties as unknown[]).map((p, k) => tidyProperty(p, `${label}「${c.name}」的属性「${isObj(p) ? String(p.name ?? k + 1) : k + 1}」`, filled));
+  }
+  if (c.kind === "property") Object.assign(v, tidyProperty(v, `属性「${c.type ? `${c.type}.` : ""}${c.name}」`, filled));
+  // 团队维护的类型：kind / origin / storage 能定的补上（有数据源 = 来自集成；有时间属性 = 事件；都存 live）
+  if (c.kind === "type" && c.op === "add") {
+    if (v.origin === undefined) {
+      v.origin = Array.isArray(v.sources) && v.sources.length ? "source" : "native";
+      filled.push(`类型「${c.name}」的 origin（${v.origin === "source" ? "有数据源，来自集成" : "团队维护"}）`);
+    }
+    if (v.kind === undefined) {
+      v.kind = typeof v.timeProperty === "string" && v.timeProperty ? "event" : "entity";
+      filled.push(`类型「${c.name}」的 kind（${v.kind === "event" ? "有时间属性，按发生过的事" : "长期存在的东西"}）`);
+    }
+    if (v.storage === undefined) {
+      v.storage = "live";
+      filled.push(`类型「${c.name}」的 storage（live）`);
+    }
+    // 显示名没写：用主键里的文字属性（没有就用第一个主键属性）——主键一定能区分每一条，拿来显示不会错
+    if (v.titleProperty === undefined && Array.isArray(v.primaryKey) && v.primaryKey.length && Array.isArray(v.properties)) {
+      const props = (v.properties as unknown[]).filter(isObj);
+      const keyProps = (v.primaryKey as unknown[]).map((k) => props.find((p) => p.name === k)).filter((p): p is Obj => !!p);
+      const pick = keyProps.find((p) => ["text", "long_text", "email", "phone", "identifier"].includes(String(p.type))) ?? keyProps[0];
+      if (pick) {
+        v.titleProperty = pick.name;
+        filled.push(`类型「${c.name}」的 titleProperty（主键里的「${String(pick.name)}」）`);
+      }
+    }
+  }
+  // AI 指令的正文写在了 description / content / instruction 里：就是 text
+  if (c.kind === "guidance" && (v.text === undefined || v.text === "")) {
+    const from = ["description", "content", "instruction", "instructions", "note", "body"].find((k) => typeof v[k] === "string" && (v[k] as string).trim());
+    if (from) {
+      v.text = v[from];
+      if (from !== "description") delete v[from];
+      filled.push(`AI 指令「${c.name}」的正文（按 ${from} 处理）`);
+    }
+  }
+  // 指标、度量里引用度量写成「类型.度量」（collaboration.collab_cost）：类型名对得上、度量名也对得上时拆掉类型
+  if (c.kind === "metric" || c.kind === "measure") {
+    const known = knownNames(ctx);
+    for (const k of c.kind === "metric" ? ["measure", "numerator", "denominator"] : []) {
+      const r = v[k];
+      if (typeof r !== "string" || !r.includes(".") || known.measures.has(r)) continue;
+      const [t, m] = [r.slice(0, r.indexOf(".")), r.slice(r.indexOf(".") + 1)];
+      if (known.types.has(t) && known.measures.has(m)) {
+        v[k] = m;
+        filled.push(`指标「${c.name}」的 ${k}「${r}」只写度量名「${m}」`);
+      }
+    }
+  }
+  // 指标、度量里不认识的字段：同义的换成标准字段，不影响数字的去掉并告知；影响数字的留给形状检查退回
+  if ((c.kind === "metric" && !("reuse" in v)) || c.kind === "measure") {
+    const known = new Set(Object.keys(c.kind === "metric" ? metricDefSchema.shape : measureSchema.shape));
+    const alias: Record<string, string> = c.kind === "metric" ? { formula: "expr", expression: "expr", label: "title", display_name: "title", displayName: "title", summary: "description", desc: "description", note: "description", notes: "description", variantReason: "reason", variant_reason: "reason", overrideReason: "reason", variant_label: "variantLabel", variant_of: "variantOf" } : { where: "filter", condition_expr: "filter", label: "title", display_name: "title", summary: "description", desc: "description", note: "description", aggregation: "agg", aggregate: "agg", field: "property", column: "property" };
+    const semantic = c.kind === "metric" ? METRIC_SEMANTIC : MEASURE_SEMANTIC;
+    const dropped: string[] = [];
+    for (const k of Object.keys(v)) {
+      if (known.has(k)) continue;
+      const to = alias[k];
+      if (to && v[to] === undefined) {
+        v[to] = v[k];
+        delete v[k];
+        filled.push(`${label}「${c.name}」的「${k}」按 ${to} 处理`);
+        continue;
+      }
+      if (semantic.test(k)) continue;
+      delete v[k];
+      dropped.push(k);
+    }
+    if (dropped.length) filled.push(`${label}「${c.name}」里不认识的「${dropped.join("」「")}」已去掉（不影响怎么算；要表达的意思写进 description）`);
+  }
+  // 表达式里 link. 后面写成了对方类型名（exists(link.influencer)）：这个类型和对方之间只有一条关系时换成关系名
+  for (const k of c.kind === "constraint" ? ["check"] : c.kind === "measure" ? ["filter"] : c.kind === "segment" ? ["where"] : []) {
+    if (typeof v[k] !== "string" || typeof v.on !== "string" || !/link\./.test(v[k] as string)) continue;
+    const fixed = linkByPeerType(v[k] as string, v.on, ctx);
+    if (fixed !== v[k]) {
+      filled.push(`${label}「${c.name}」的 ${k}「${v[k]}」写成「${fixed}」（link. 后面写关系名）`);
+      v[k] = fixed;
+    }
+  }
+  // 表达式里的 and / or、单个 =：换成 && / ||、==
+  for (const k of c.kind === "constraint" ? ["check"] : c.kind === "measure" ? ["filter"] : c.kind === "segment" ? ["where"] : c.kind === "metric" ? ["expr"] : c.kind === "link" ? ["rule"] : []) {
+    if (typeof v[k] !== "string") continue;
+    const fixed = normalizeLogic(v[k] as string);
+    if (fixed !== v[k]) {
+      filled.push(`${label}「${c.name}」的 ${k}「${v[k]}」写成「${fixed}」`);
+      v[k] = fixed;
+    }
+  }
+  // 另立口径 / 覆盖公共口径的指标要在定义里写原因：原因写在了变更外层（reason）就搬进来；口径名没写、标题带括号时用括号里的（「客单价（店铺订单口径）」）
+  if (c.kind === "metric" && !("reuse" in v) && (v.variantOf || v.overrides)) {
+    if ((typeof v.reason !== "string" || !v.reason.trim()) && typeof c.reason === "string" && c.reason.trim()) {
+      v.reason = c.reason;
+      filled.push(`指标「${c.name}」的 reason（用这条变更的原因）`);
+    }
+    const paren = typeof v.title === "string" ? /[（(]([^（）()]{1,20})[）)]\s*$/.exec(v.title)?.[1] : undefined;
+    if (v.variantOf && (typeof v.variantLabel !== "string" || !v.variantLabel.trim()) && paren) {
+      v.variantLabel = paren;
+      filled.push(`指标「${c.name}」的口径名 variantLabel（标题括号里的「${paren}」）`);
+    }
+  }
+  // 指标的 type 按写了哪些字段定：measure → simple，numerator + denominator → ratio，expr → derived
+  if (c.kind === "metric" && !("reuse" in v) && v.type === undefined) {
+    const t = typeof v.expr === "string" && v.expr ? "derived" : v.numerator !== undefined && v.denominator !== undefined ? "ratio" : v.measure !== undefined ? "simple" : undefined;
+    if (t) {
+      v.type = t;
+      filled.push(`指标「${c.name}」的 type（${t}）`);
+    }
+  }
   if (c.kind === "type" && c.op === "add") {
     const prop = ctx.proposed?.[c.name] as unknown as Obj | undefined;
     if (prop) {
@@ -86,7 +443,9 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
     if (v.grains === undefined) v.grains = ["day", "week", "month"];
     // 口径、显示格式能确定的也补上，不拿来问用户（走查 9：修旧会话问了「时间粒度」「显示格式」这类技术题）
     if (v.perspective === undefined) v.perspective = "ours";
-    const format = v.format === undefined ? inferFormat(v, ctx.draft) : undefined;
+    // 同一批新加的度量、类型也算（指标和它的度量常在同一批里）
+    const withBatch = ctx.batch?.length ? { ...ctx.draft, measures: [...(ctx.draft.measures ?? []), ...(ctx.core?.measures ?? []), ...ctx.batch.filter((x) => x.kind === "measure" && x.op !== "remove" && isObj(x.value)).map((x) => ({ name: x.name, ...(x.value as Obj) }) as never)], types: [...(ctx.draft.types ?? []), ...(ctx.core?.types ?? []), ...ctx.batch.filter((x) => x.kind === "type" && x.op !== "remove" && isObj(x.value)).map((x) => ({ name: x.name, ...(x.value as Obj) }) as never)] } : ctx.draft;
+    const format = v.format === undefined ? inferFormat(v, withBatch as OntologyDef) : undefined;
     if (format) {
       v.format = format;
       filled.push(`指标「${c.name}」的显示格式（按单位推断为 ${format}）`);
@@ -137,7 +496,7 @@ export function dimensionAccepted(def: OntologyDef, scope: NameScope, metric: Me
   const metrics = own ? def.metrics.map((m) => (!isMetricReuse(m) && m.name === metric.name ? probe : m)) : [...(def.metrics ?? []), probe];
   try {
     const probeDef = { ...def, metrics };
-    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...lintDef(probeDef)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
+    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...scopedLint(probeDef, scope.layer)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
   } catch {
     return false;
   }
@@ -294,6 +653,23 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
   return out;
 }
 
+/** 这批动到的场景扩展（extends 里给公共类型加的列）：按属性的形状查（缺名字、标题、类型） */
+export function extensionShapeProblems(before: OntologyDef, after: OntologyDef): StructureProblem[] {
+  const out: StructureProblem[] = [];
+  for (const [type, ext] of Object.entries(after.extends ?? {})) {
+    const prev = new Map((before.extends?.[type]?.properties ?? []).map((p, i) => [nameOf(p, i), JSON.stringify(p)]));
+    for (const [i, p] of (ext?.properties ?? []).entries()) {
+      const name = nameOf(p, i);
+      if (prev.get(name) === JSON.stringify(p)) continue;
+      const r = propertySchema.safeParse(p);
+      if (r.success) continue;
+      const fields = [...new Set(r.error.issues.map((x) => String(x.path[0] ?? "")))].filter(Boolean);
+      out.push({ what: `扩展「${type}.${name}」`, problem: `缺 ${fields.join("、")} 或写法不对`, fix: "扩展一条变更只写一个属性：{ op: \"add\", kind: \"extension\", type: 公共类型名, name: 属性名, value: { name: 属性名, title, type, description } }" });
+    }
+  }
+  return out;
+}
+
 /** zod 的出错路径写成 sources[0].pack.version */
 function issuePath(path: readonly (string | number)[]): string {
   return path.map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${p}` : String(p))).join("");
@@ -396,7 +772,14 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "unknown_type":
     case "missing_type": {
       const byTitle = types.find((t) => t.title === p.name || (t.synonyms ?? []).includes(p.name));
-      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? "；用公共本体的类型要先写进 uses" : ""}`;
+      if (byTitle) return `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"`;
+      // 场景：列出公共本体里能引用的类型（uses 只能引用公共本体已发布的类型，别的场景的类型用不了）
+      const coreTypes = scope.layer === "scenario" ? (scope.core?.types ?? []).filter((t) => !(def.uses ?? []).includes(t.name)) : [];
+      const other =
+        scope.layer === "scenario" && parseName(p.name ?? "").scope && parseName(p.name ?? "").scope !== scope.slug
+          ? `「${p.name}」是别的场景里的类型，这个场景引用不了：需要同样的数据就在这个场景里建自己的类型（propose_type_from_data 从同一份表长出来），不要为了共用把它搬进公共本体；`
+          : "";
+      return `${other}写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? `；用公共本体的类型要先写进 uses${coreTypes.length ? `，公共本体里能引用的：${list(coreTypes.map((t) => `${t.name}（${t.title}）`), 20)}` : ""}` : ""}`;
     }
     case "ambiguous_type":
       return `写全名区分：${p.choices}`;
@@ -419,6 +802,10 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       const t = findType(def, scope, p.type);
       return t ? `「${p.type}」的属性有：${list((t.properties ?? []).map((x) => x.name), 30)}` : "写这个类型已有的属性名";
     }
+    case "variant_fields":
+      return "在这条指标的 value 里写 variantLabel（口径名，例如「店铺订单口径」）和 reason（为什么另立这个口径）——reason 要写在 value 里，变更外层的 reason 不算";
+    case "override_reason":
+      return "在这条指标的 value 里写 reason（为什么场景要用自己的口径）——写在 value 里，变更外层的 reason 不算";
     case "multiplier":
       return "multiplier 只写在 ratio 指标上，写正数（例如每千次写 1000）；simple / derived 指标不写它";
     case "metric_field":
@@ -441,7 +828,7 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "expr": {
       // 表达式里的指标名、关系名对不上：列出能写的名字（走查 11 X2：只给通用写法，模型猜不出正确的名字）
       if (i.message === EXPR_UNKNOWN_METRIC) return `metric('指标名') 写指标名（全名、短名都行，不是标题）；能用的指标：${list(refChoices(def, scope, "metric"), 30)}`;
-      if (i.message === EXPR_UNKNOWN_LINK) return `link.关系名 写这个类型连着的关系（全名、短名都行）；现有关系：${list(refChoices(def, scope, "link"), 30)}`;
+      if (i.message === EXPR_UNKNOWN_LINK) return unknownLinkFix(def, scope, i.path, p.name);
       return "表达式只能用属性名、比较（== != < > <= >=）、&& || !、in [...]、+ - * /；例如 \"cost >= 0\"";
     }
     case "bad_name":
@@ -454,12 +841,35 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
   }
 }
 
+/**
+ * 表达式里「当前对象类型没有关系 X」的改法（稳定性 S2：以前列整套本体的关系，恰好又有 X，模型照着改还是错）：
+ * 只列这个条目作用的类型（on）自己连着的关系；X 存在但连的是别的类型时说清它连的是谁。
+ */
+function unknownLinkFix(def: OntologyDef, scope: NameScope, path: string, name: string | undefined): string {
+  const [head, ...rest] = path.split(".");
+  const joined = rest.join(".");
+  // 名字里可能带点（场景全名「slug.x」）：取路径开头对得上的最长的那个条目
+  const entry = (((def[head as keyof OntologyDef] as unknown[]) ?? []).filter((x) => isObj(x) && typeof x.name === "string" && (joined === x.name || joined.startsWith(`${x.name}.`))) as Obj[]).sort((a, b) => String(b.name).length - String(a.name).length)[0];
+  const on = head === "types" ? (entry?.name as string | undefined) : typeof entry?.on === "string" ? entry.on : undefined;
+  const links = [...(def.links ?? []), ...(scope.layer === "scenario" ? (scope.core?.links ?? []) : [])];
+  const t = on ? findType(def, scope, on) ?? scope.core?.types.find((x) => x.name === on) : undefined;
+  if (!t) return `link.关系名 写这个条目作用的类型连着的关系（全名、短名都行）`;
+  const short = (n: string) => parseName(n).local;
+  const mine = links.filter((l) => [l.from, l.to].some((x) => x === t.name || short(x) === short(t.name)));
+  const named = name ? links.find((l) => l.name === name || short(l.name) === short(name)) : undefined;
+  const elsewhere = named && !mine.includes(named) ? `「${named.name}」连的是 ${named.from} → ${named.to}，不连「${t.name}」；` : "";
+  return mine.length
+    ? `${elsewhere}「${t.name}」（${t.title || t.name}）连着的关系只有：${list(mine.map((l) => `${l.name}（${l.from} → ${l.to}）`), 20)}，link.关系名 从里面选`
+    : `${elsewhere}「${t.name}」（${t.title || t.name}）还没有连着的关系：先在同一批里加关系（kind: "link"），或者不用 link. 写法`;
+}
+
 /** 这批新带来的结构错误（validateDef + lintDef 的 error；草稿原有的、要人点的门槛不算），每条带改法 */
 export function newStructureProblems(before: OntologyDef, after: OntologyDef, opts: Omit<ValidateOptions, "piiConsented" | "checkExpr"> & Pick<ValidateOptions, "checkExpr">): StructureProblem[] {
   const scope: NameScope = { layer: opts.layer, slug: opts.slug, core: opts.core ?? null };
   const run = (d: OntologyDef): Issue[] => {
     try {
-      return [...validateDef(d, { ...opts, piiConsented: () => true }), ...lintDef(d)].filter((i) => i.severity === "error" && !GATE_CODES.has(i.code));
+      // 场景：lintDef 不知道公共本体，引用公共本体的度量会误报「找不到度量」（稳定性复测：列出的「现有度量」里明明有它），按层级过滤
+      return [...validateDef(d, { ...opts, piiConsented: () => true }), ...scopedLint(d, opts.layer)].filter((i) => i.severity === "error" && !GATE_CODES.has(i.code));
     } catch {
       return [];
     }
@@ -471,7 +881,7 @@ export function newStructureProblems(before: OntologyDef, after: OntologyDef, op
     const k = issueKey(i);
     if (old.has(k) || seen.has(`${i.code}\n${i.path}`)) continue;
     seen.add(`${i.code}\n${i.path}`);
-    out.push({ what: pathLabel(i.path), problem: interpolate(i.message, i.params as never), fix: fixFor(i, after, scope) });
+    out.push({ what: pathLabel(i.path), problem: interpolate(i.message, i.params as never), fix: fixFor(i, after, scope), code: i.code });
   }
   return out;
 }
@@ -485,6 +895,17 @@ function pathLabel(path: string): string {
   const field = rest.length > 1 && /^[a-zA-Z]+$/.test(rest.at(-1)!) ? rest.at(-1)! : "";
   const name = field ? rest.slice(0, -1).join(".") : rest.join(".");
   return `${label}「${name}」${field ? `（${field}）` : ""}`;
+}
+
+/** 形状问题和结构校验对同一个条目的同一个字段各报一次（「缺 on」与「（on）没写作用于哪个类型」）：只留形状那条 */
+/** 结构校验里说的其实是某个字段的问题（路径里没写字段）：和形状检查的「缺 X」是同一处 */
+const CODE_FIELD: Record<string, string> = { title_missing: "titleProperty", lint_no_title: "titleProperty", pk_missing: "primaryKey", lint_no_pk: "primaryKey", time_required: "timeProperty" };
+export function withoutDuplicates(shape: StructureProblem[], structure: StructureProblem[]): StructureProblem[] {
+  const fields = new Set(shape.flatMap((p) => {
+    const m = /^缺 (\w+)|^的 (\w+) 写法不对/.exec(p.problem);
+    return m ? [`${p.what}（${m[1] ?? m[2]}）`] : [];
+  }));
+  return [...shape, ...structure.filter((p) => !fields.has(p.what) && !(p.code && CODE_FIELD[p.code] && fields.has(`${p.what}（${CODE_FIELD[p.code]}）`)))];
 }
 
 /** 给模型的拒绝：逐条写问题和改法 */
@@ -502,7 +923,7 @@ export function structureRefusalText(problems: StructureProblem[], filled: strin
   const lines = uniq.slice(0, 20).map((p, i) => {
     const fix = !p.fix || p.fix === GENERIC_FIX ? "" : firstFix.has(p.fix) ? `。改法：同第 ${firstFix.get(p.fix)} 条` : `。改法：${p.fix}`;
     if (p.fix && !firstFix.has(p.fix)) firstFix.set(p.fix, i + 1);
-    return `${i + 1}. ${p.what}：${p.problem}${fix}`;
+    return `${i + 1}. ${p.what}${p.problem ? `：${p.problem}` : ""}${fix}`;
   });
   const more = uniq.length > 20 ? [`……还有 ${uniq.length - 20} 条，先改上面这些`] : [];
   const note = filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [];

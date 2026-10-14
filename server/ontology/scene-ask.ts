@@ -12,15 +12,23 @@ import type { ToolContext } from "../engine/tools.ts";
 
 export const SCENE_ALL = "all";
 const ALL_TITLE: Record<TermLang, string> = { zh: "都看（对比）", en: "Both (compare them)", ja: "両方（比較する）" };
+/** 场景题里「用公共本体的实时数据」那一项（稳定性 S1：「上周 ROAS」被当成大促复盘去问，卡上没有实时数据可选） */
+export const SCENE_CORE = "core";
+const CORE_TITLE: Record<TermLang, string> = { zh: "最近的实时数据（公共本体）", en: "Latest live data (shared ontology)", ja: "最新のリアルタイムデータ（共通オントロジー）" };
+const CORE_DESC: Record<TermLang, string> = { zh: "正在投放的广告与店铺数据，按你问的时间段算", en: "Current ads and store data, for the period you asked about", ja: "配信中の広告とストアのデータを、指定の期間で集計" };
 const FIELD_TITLE: Record<TermLang, string> = { zh: "用哪个场景的数据？", en: "Which scenario should I use?", ja: "どのシナリオのデータを使いますか？" };
 
-/** 场景的单选字段：值是场景标识，显示名按语言（翻不了保留原名），说明是场景说明的第一句 */
-export function sceneQuestionField(relevant: RankedEntry[], lang: TermLang): Record<string, unknown> {
+/**
+ * 场景的单选字段：值是场景标识，显示名按语言（翻不了保留原名），说明是场景说明的第一句。
+ * 有公共本体时第一项是「最近的实时数据（公共本体）」（值 core）；o.recommendCore 时标成推荐（问的不是某次大促时）。
+ */
+export function sceneQuestionField(relevant: RankedEntry[], lang: TermLang, o: { core?: boolean; recommendCore?: boolean } = {}): Record<string, unknown> {
   return {
     type: "string",
     title: FIELD_TITLE[lang],
     "x-kumi-widget": "choice",
     oneOf: [
+      ...(o.core ? [{ const: SCENE_CORE, title: CORE_TITLE[lang], description: CORE_DESC[lang], ...(o.recommendCore ? { "x-kumi-recommended": true } : {}) }] : []),
       ...relevant.slice(0, 4).map((e) => {
         const name = displayName(e.title, lang);
         // 译名里没有原名时注上原名（「Double 11 (Singles' Day) campaigns · 双 11 投放」），用户对得上本体里的名字
@@ -48,7 +56,13 @@ export const writeIntent = (text: string | undefined): boolean => WRITE_INTENT.t
 /** 问的是当下（今天、昨天、本周、最近、现在）：场景本体是某次大促的复盘，当下的数在公共本体的实时数据里，不用问场景（门槛 B07） */
 // i18n-ignore：按用户的话认意图（三语）
 const NOW_INTENT = /今天|今日|昨天|本周|这周|这个月|本月|最近|当前|现在|实时|到现在|\b(today|yesterday|this week|this month|right now|so far today|recent|lately|currently)\b|本日|昨日|今週|今月|現在|リアルタイム/i;
-export const nowIntent = (text: string | undefined): boolean => NOW_INTENT.test(text ?? "");
+/**
+ * 相对于今天往回数的时段（上周、上个月、前天、近 7 天）：同样是实时数据里的一段，不是某次大促的复盘（稳定性 S1）。
+ * 「去年」不算（「去年双 11」说的就是那次大促）；话里泛指大促 / 活动（「上个月的大促」）时也不算，照旧问场景。
+ */
+// i18n-ignore：同上
+const RECENT_PAST = /上周|上星期|上个?礼拜|上个?月|上月|前天|前两天|前几天|(近|过去|最近)\s*(\d+|[一二两三四五六七八九十]+)\s*(天|日|周|个?星期|个?月)|\b(last|past|previous)\s+(week|month|\d+\s+(days|weeks|months)|few days|seven days|thirty days)\b|\bday before yesterday\b|先週|先月|一昨日|おととい|(過去|直近)\s*\d+\s*(日|週間|か月|ヶ月)/i;
+export const nowIntent = (text: string | undefined): boolean => NOW_INTENT.test(text ?? "") || (RECENT_PAST.test(text ?? "") && !GENERIC_PROMO.test(text ?? ""));
 
 /** 问的是资产里写的东西（「复盘里定的及格线」）：先读资产，不问场景和口径（门槛 I01 / B04） */
 // i18n-ignore：按用户的话认意图（三语）
@@ -87,11 +101,17 @@ export function needsSceneAsk(tc: Pick<ToolContext, "ontologyCatalog" | "ontolog
 }
 
 /** 给模型的说明（中文；表单按用户的语言） */
-export const sceneNote = (relevant: RankedEntry[]): string =>
+export const sceneNote = (relevant: RankedEntry[], core = false): string =>
   `这一条可能和多个场景本体有关：${relevant
     .slice(0, 4)
     .map((e) => `场景·${e.title}（${e.slug}）`)
-    .join("、")}。用户没说用哪个：先用 ask_user 让用户选（title 与 form 原样用，选项已按用户的语言写好），选了再取数；选「都看」就各算一遍并排列出。不要自己挑一个，也不要几个场景都算完再问。`;
+    .join("、")}。用户没说用哪个：先用 ask_user 让用户选（title 与 form 原样用，选项已按用户的语言写好），选了再取数；选「都看」就各算一遍并排列出${core ? "；选「最近的实时数据」（值 core）就用公共本体（core）取数，按用户问的时间段算" : ""}。不要自己挑一个，也不要几个场景都算完再问。`;
+
+/** 场景题要不要带「最近的实时数据（公共本体）」、要不要推荐它：有公共本体就带；问的不是泛指的大促 / 活动时推荐 */
+export function coreOption(tc: Pick<ToolContext, "ontology"> & { userText?: string }): { core: boolean; recommendCore: boolean } {
+  const core = !!tc.ontology?.core;
+  return { core, recommendCore: core && !GENERIC_PROMO.test(tc.userText ?? "") };
+}
 
 /**
  * compute_metric / query_objects 的场景闸：要在相关的场景上取数、却还没问过时，返回现成的提问（不取数）；不用问时 null。
@@ -100,5 +120,6 @@ export const sceneNote = (relevant: RankedEntry[]): string =>
 export function sceneGate(tc: ToolContext, entryId: string, questions: AskedQuestion[], lang: TermLang): { needsScene: true; question: { title: string; form: Record<string, unknown> }; note: string } | null {
   const relevant = needsSceneAsk(tc, questions);
   if (!relevant || !relevant.some((e) => e.id === entryId)) return null;
-  return { needsScene: true, question: { title: FIELD_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(relevant, lang) }, required: ["scene"] } }, note: sceneNote(relevant) };
+  const co = coreOption(tc);
+  return { needsScene: true, question: { title: FIELD_TITLE[lang], form: { type: "object", properties: { scene: sceneQuestionField(relevant, lang, co) }, required: ["scene"] } }, note: sceneNote(relevant, co.core) };
 }

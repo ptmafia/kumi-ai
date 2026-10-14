@@ -570,5 +570,7 @@ const dict: Record<string, string> = {
   "新标题：{title}": "New title: {title}",
   "改成：{content}": "Change to: {content}",
   "停用一条记忆（之后不再用到它）": "Turn off a memory (it won’t be used from now on)",
+  "等待 {name} 确认": "Waiting for {name} to confirm",
+  "发起人": "the person who started it",
 };
 export default dict;

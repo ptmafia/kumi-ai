@@ -373,7 +373,7 @@ test("I：内联的文本附件、MCP 工具结果、沙箱 bash / read 输出�
   }
   assert.equal(maskExternalResult("compute_metric", result as never), undefined, "其它工具不改");
   const img = { content: [{ type: "image" as const, data: "13812345678", mimeType: "image/png" }] };
-  assert.equal(((maskExternalResult("mcp_abcd1234_ef567890", img as never) ?? img).content[0] as { data: string }).data, "13812345678", "图片数据不动");
+  assert.equal(maskExternalResult("mcp_abcd1234_ef567890", img as never), undefined, "图片数据不动");
 });
 
 test("J：后台整理只读会话主人自己发起的那几轮（分享给别人编辑后，别人说的话不进主人的记忆）", async () => {
@@ -400,4 +400,46 @@ test("J：后台整理只读会话主人自己发起的那几轮（分享给别�
   } finally {
     C._setMemoryCompleterForTests(undefined);
   }
+});
+
+test("K：只有运行发起人能确认它挂起的写操作；会话分享给别人编辑，别人 403，卡片上带发起人", async () => {
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  const s = await app.request("/sessions", "POST", {}, A);
+  await shareAsset({ ...ctxA, trusted: true }, s.body.id, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "edit" }] });
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "k1", name: confirmName, args: {} }] };
+  });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
+  const ev = await approvalEvent(r.body.runId);
+  assert.equal(ev.requestedBy?.id, ctxA.userId);
+  assert.ok(ev.requestedBy?.name, "带发起人的名字");
+  const byB = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true }, B);
+  assert.equal(byB.status, 403, byB.text);
+  const byOwner = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true });
+  assert.equal(byOwner.status, 403, "工作空间所有者也不能替发起人批");
+  assert.equal((await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: false, reason: "算了" }, A)).status, 200);
+  await waitRunRow(r.body.runId);
+});
+
+test("L：工具只能放进自己能编辑的技能；删技能时以删除人的身份删附带的工具，管不了的只摘掉 skillId", async () => {
+  const { importSkill } = await import("../server/skills.ts");
+  const { shareAsset, purgeAsset } = await import("../server/assets/repo.ts");
+  const { resource } = await import("../server/store.ts");
+  const toolData = (skillId: string) => ({ description: "附带工具", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: false, enabled: true, skillId });
+  // 不存在 / 看不到的技能：不能挂（工具只有所有者能建，所有者能编辑全部技能；这里防的是写进一个不能编辑的 id）
+  const sneak = await app.request("/resources", "POST", { kind: "tool", name: "塞进去的工具", data: toolData("skill_not_mine_000000") });
+  assert.equal(sneak.status, 403, sneak.text);
+  // B 自己的技能：B 的工具与所有者挂上去的工具
+  const bSkill = await importSkill({ ...ctxB }, "SKILL.md", Buffer.from("---\nname: b-skill\ndescription: B 的技能\n---\n# x\n"));
+  // 工具只有所有者能建：B 名下的工具直接建在库里（B 是它的主人，能管理）
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const bTool = { body: await createAsset({ ...owner, system: true }, "tool", "B 的工具", toolData(bSkill!.id), { ownerId: ctxB.userId, visibility: "private" }) };
+  const oTool = await app.request("/resources", "POST", { kind: "tool", name: "所有者的工具", data: toolData(bSkill!.id) });
+  assert.equal(oTool.status, 201, oTool.text);
+  await shareAsset(owner, oTool.body.id, { visibility: "private", grants: [] });
+  await purgeAsset({ ...ctxB }, bSkill!.id);
+  await assert.rejects(resource({ ...owner, trusted: true }, bTool.body.id, "tool"), "B 能管理的工具一起删了");
+  const kept = await resource({ ...owner, trusted: true }, oTool.body.id, "tool");
+  assert.equal((kept.data as { skillId?: string }).skillId, undefined, "所有者的工具留着，只摘掉 skillId");
 });

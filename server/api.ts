@@ -1014,6 +1014,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
         if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
+        // 工具挂到哪个技能（skillId）：新挂上 / 改挂时调用者要能编辑那个技能——不能把工具塞进别人的技能
+        if (b.kind === "tool" && data.skillId && data.skillId !== old?.data?.skillId) {
+          const skill = await resource(ctx, data.skillId, "skill").catch(() => null);
+          if (!skill || (skill.permission !== "edit" && skill.permission !== "manage")) fail(403, "只能把工具放进你能编辑的技能里");
+        }
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
           safeHeaders(data.headers);

@@ -66,6 +66,7 @@ export function ApprovalCard({
   summary,
   timeoutSeconds,
   canEdit,
+  waitingFor = null,
   canAutoApprove = true,
   onDecide,
 }: {
@@ -78,6 +79,8 @@ export function ApprovalCard({
   summary?: ApprovalSummary | null;
   timeoutSeconds: number;
   canEdit: boolean;
+  /** 这一步只有发起人能确认、我不是他：他的名字（不给按钮，写「等待 <名字> 确认」） */
+  waitingFor?: string | null;
   /** 「以后自动允许」会改 Agent 的配置：成员不能改配置，不显示（K-23） */
   canAutoApprove?: boolean;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
@@ -218,7 +221,11 @@ export function ApprovalCard({
       ) : (
         paramsView
       )}
-      {canEdit ? (
+      {waitingFor ? (
+        <p data-approval-waiting className="m-0 text-caption text-ink-3">
+          {t("等待 {name} 确认", { name: waitingFor })}
+        </p>
+      ) : canEdit ? (
         <>
           {reasonOpen ? (
             <Textarea

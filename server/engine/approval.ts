@@ -15,7 +15,7 @@
 import { type HookHandler, type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, InterruptedEffects, Runs } from "../db/entities.ts";
+import { Actions, Events, InterruptedEffects, Runs, Sessions, Users } from "../db/entities.ts";
 import {
   resource,
   sha,
@@ -410,6 +410,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
     }
 
+    // 发起这次运行的人（安全复审 K）：只有他能做决定；别人看到「等待 <名字> 确认」
+    const requestedBy = { id: ctx.userId, name: await userName(ctx.userId) };
     let notice: string | null = null;
     try {
       notice = (await info.noticeFor?.(name, args)) ?? null;
@@ -441,6 +443,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
         // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
         ...(notice ? { notice } : {}),
+        requestedBy,
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {
@@ -516,6 +519,44 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
   return { handler };
 }
 
+/** 用户的显示名（确认卡上「等待 <名字> 确认」）；读不到时空串 */
+async function userName(userId: string): Promise<string> {
+  try {
+    return (await repo(Users).findOne({ where: { id: userId }, select: { id: true, name: true } }))?.name ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 运行的发起人：委派链顶层运行的 run_started.startedBy（本进程在跑的先看运行登记）；老运行没记的退回会话创建人。
+ * 查不到返回 null（不拦）。
+ */
+export async function runInitiator(workspaceId: string, runId: string): Promise<string | null> {
+  const live = runOf(rootRunOf(runId));
+  if (live) return live.ctx.userId;
+  type Row = { id: string; sessionId: string; parentRunId: string | null };
+  let id = runId;
+  let found: Row | null = null;
+  for (let i = 0; i < 16; i++) {
+    const next = (await repo(Runs).findOne({ where: { id, workspaceId }, select: { id: true, sessionId: true, parentRunId: true } })) as Row | null;
+    if (!next) break;
+    found = next;
+    if (!next.parentRunId) break;
+    id = next.parentRunId;
+  }
+  if (!found) return null;
+  const row: Row = found;
+  const ev = await repo(Events).findOne({ where: { runId: row.id, type: "run_started" }, select: { id: true, data: true } });
+  try {
+    const by = ev ? (JSON.parse(ev.data) as { startedBy?: string }).startedBy : undefined;
+    if (by) return by;
+  } catch {
+    /* 落到会话创建人 */
+  }
+  return (await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId }, select: { id: true, createdBy: true } }))?.createdBy ?? null;
+}
+
 /** 原参数 → 改后参数的逐条改动（值经脱敏；给 after_tool 的说明与审计 action.edit 用） */
 export function editChanges(before: unknown, after: unknown, hide: (v: unknown) => unknown = (v) => v): { path: string; before: unknown; after: unknown }[] {
   return changedPaths(before, after).map((path) => ({ path, before: hide(getPointer(before, path) ?? null), after: hide(getPointer(after, path) ?? null) }));
@@ -538,6 +579,12 @@ export async function decideApproval(
   requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
+  // 只有发起这次运行的人能对它挂起的操作做决定（安全复审 K）：会话分享给别人编辑，别人看得到卡片、不能替他批
+  // 自动规则准备好的挂起动作（detached）没有运行发起人，照旧由能编辑会话的人处理
+  if (!a!.detached) {
+    const by = await runInitiator(ctx.workspaceId, a!.runId);
+    if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能确认这一步");
+  }
   // 「允许执行」前的检查（计费 B12 的套餐检查）：抛错时什么都不改，确认还在等（402 → 前端弹升级对话框，升级后再点一次）
   if (approved && a!.status === "awaiting_approval" && approvalGuards.length) {
     const args = (submittedArgs ? editedArgsFor(ctx, a!, submittedArgs)?.args : null) ?? (JSON.parse(a!.args || "{}") as Record<string, unknown>);

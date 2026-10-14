@@ -74,7 +74,8 @@ export type ConversationArtifacts = {
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
 export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[] };
 
-export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null };
+/** waitingFor：这一步只有发起人能确认、而我不是他时，他的名字（卡片上写「等待 <名字> 确认」，不给按钮） */
+export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null; waitingFor?: string | null };
 
 /** useConversation 给出的内容区数据 */
 export type TranscriptData = {
@@ -444,6 +445,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   summary={view.summary}
                   timeoutSeconds={view.timeoutSeconds}
                   canEdit={canEdit}
+                  waitingFor={view.waitingFor ?? null}
                   canAutoApprove={v.canConfigure}
                   onDecide={(d) => cb.decide(a, d)}
                 />

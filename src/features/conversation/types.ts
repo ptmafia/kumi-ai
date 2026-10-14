@@ -67,6 +67,8 @@ export type PendingApproval = {
   expiresAt?: number;
   /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
   notice?: "team_memory" | "external_content";
+  /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
+  requestedBy?: { id: string; name: string };
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */

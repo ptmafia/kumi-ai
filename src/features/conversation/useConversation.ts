@@ -549,6 +549,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
+    // 只有发起这次运行的人能确认（服务端 decideApproval 同一条）：别人看到「等待 <名字> 确认」
+    waitingFor: a.requestedBy && a.requestedBy.id !== data.user.id ? a.requestedBy.name || t("发起人") : null,
   });
   // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
   const reconnect = () =>

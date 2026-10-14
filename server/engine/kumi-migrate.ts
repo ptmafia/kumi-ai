@@ -14,7 +14,8 @@ import { repo } from "../db/data-source.ts";
 import { AppInstalls, Assets, EvalPolicies, EvalResults, EvalRuns, Memberships, OntoRules, SessionDigests, Sessions, Workspaces } from "../db/entities.ts";
 import { log } from "../log.ts";
 import { getAsset, purgeAsset, workspaceOwner } from "../assets/repo";
-import type { Context } from "../store";
+import { lockTree } from "../assets/paths";
+import { transaction, type Context } from "../store";
 import { ensureKumiAgent, ownerLocale } from "./kumi.ts";
 import { EXAMPLE_AGENT, EXAMPLE_SKILL_NAME } from "../../shared/example-content.ts";
 import { LOCALES, translate } from "../../shared/i18n/index.ts";
@@ -129,10 +130,13 @@ export async function retireBuilderAgents(workspaceId: string, kumiId: string): 
       }
     }
   }
-  // 最后删设置键（行删不掉时留着键，下次启动再试）
-  const fresh = jsonOf<Record<string, unknown>>((await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } }))?.settings, {});
-  for (const k of Object.keys(RETIRED_BUILDER_KEYS)) delete fresh[k];
-  await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify(fresh) });
+  // 最后删设置键（行删不掉时留着键，下次启动再试）。读改写在工作空间锁内：不覆盖同时写进来的别的设置（设置保存、Kumi 设置、别的实例）
+  await transaction(async () => {
+    await lockTree(workspaceId);
+    const fresh = jsonOf<Record<string, unknown>>((await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } }))?.settings, {});
+    for (const k of Object.keys(RETIRED_BUILDER_KEYS)) delete fresh[k];
+    await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify(fresh) });
+  });
   return removed;
 }
 

@@ -586,6 +586,7 @@ const dict: Record<string, string> = {
   "「{metric}」的分子在「{num}」上、分母在「{den}」上，只能按两边都有的维度筛选，「{dim}」不行（可以按：{dims}）": "\"{metric}\" has its numerator on \"{num}\" and its denominator on \"{den}\", so it can only be filtered by dimensions both sides have, not \"{dim}\" (you can use: {dims})",
   "分子和分母在不同的业务对象上，而且两者之间没有直接的关系，对不齐；先建一条关系（例如积分流水 → 会员），或在同一个对象上按人去重计数": "The numerator and denominator are on different business objects that aren't directly linked, so they can't be lined up. Add a relationship first (for example, points record → member), or count distinct people on the same object",
   "「{dim}」的名称取不到，先用编号显示": "Couldn't get the names for \"{dim}\", so IDs are shown instead",
+  "按「{filter}」筛选「{given}」一条记录都没对上（是筛选值写法不对，不是数据为 0）。「{filter}」这段时间实际的取值：{values}。换成其中的值重算": "Filtering \"{filter}\" by \"{given}\" matched no records (the filter value is written differently; the data is not 0). Actual values of \"{filter}\" in this period: {values}. Recalculate with one of these values",
   "分组超过 {n} 个，只列出前 {n} 个；合计仍按全部记录算": "There are more than {n} groups, so only the first {n} are listed. The total still covers all records",
   "数据里有多个币种（{currencies}），已按币种分行，没有跨币种合计": "The data has more than one currency ({currencies}), so it's split by currency with no cross-currency total",
   "数据的币种是 {actual}，和指标的币种 {expected} 不同，没有换算": "The data is in {actual}, which differs from the metric's currency {expected}. No conversion was applied",

@@ -437,7 +437,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
 
-`/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。
+`/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`（已撤回，随后的 `queue_updated` 不再含它）、`already_consumed`（已被读到，运行照常继续，不会因此停掉）或 `not_found`（已不在队列里）；`entryId` 用 `queue_updated` 里的那个（durable 下是提交号的十进制字符串）。三种结果页面都把这一项从排队列表去掉。
 
 会话的 `kind`：`conversation`（真实会话）、`debug`（编辑页的试用栏，界面上叫「试用」）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
 

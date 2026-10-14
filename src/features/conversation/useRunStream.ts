@@ -21,7 +21,7 @@ import { createInflightGuard } from "@/lib/inflight";
 import { markBillingHandled } from "@/features/billing/useUpgradePrompt";
 import { createDeltaBatcher } from "./eventBatcher";
 import { readRunEvents, runEventEffect, type FreshBoundary, type RunEventsLostReason } from "./runEvents";
-import { initialLive, liveReducer, type RunEvent } from "./runState";
+import { cancelQueuedOutcome, initialLive, liveReducer, type RunEvent } from "./runState";
 import { t } from "@/lib/i18n";
 
 export type SessionDetail = {
@@ -348,8 +348,11 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       if (!runId || !running) return;
       await guard.run(`cancel:${entryId}`, async () => {
         try {
-          const r = await del(`/runs/${runId}/queue/${entryId}`);
-          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被读到，来不及取消了"));
+          const r = await del(`/runs/${runId}/queue/${encodeURIComponent(entryId)}`);
+          // 不等 queue_updated：三种结果这条都不会再被处理，当场从列表去掉；失败（网络 / 409）保留，按钮恢复可点
+          const out = cancelQueuedOutcome(r?.kind);
+          if (out.dismiss) dispatch({ type: "dismissQueued", entryId });
+          if (out.notice) toast.info(out.notice);
         } catch (e) {
           toast.error((e as Error).message);
         }

@@ -554,3 +554,19 @@ test("AssistantText：行内代码里的站内地址渲染成能点的链接（�
   assert.match(html, /<a href="#\/connections\/integrations\?id=integration_1"[^>]*data-in-app-link/);
   assert.match(html, /<code>ads_read<\/code>/);
 });
+
+test("QueuePanel：取消中的那一项按钮立即禁用、显示转圈并标 aria-busy，其他项照常可点", async () => {
+  const { QueueList } = await import("../src/features/conversation/QueuePanel.tsx");
+  const items = [
+    { entryId: "58", kind: "steer" as const, text: "顺便加急" },
+    { entryId: "59", kind: "followUp" as const, text: "再看看" },
+  ];
+  const html = renderToStaticMarkup(h(QueueList, { items, pending: new Set(["58"]), onCancel: noop }));
+  const rows = html.split("<li").slice(1);
+  assert.match(rows[0], /aria-busy="true"/);
+  assert.match(rows[0], /disabled=""/);
+  assert.match(rows[0], /animate-spin/);
+  assert.match(rows[0], /aria-label="正在取消"/);
+  assert.doesNotMatch(rows[1], /disabled=""|aria-busy="true"|animate-spin/);
+  assert.match(rows[1], /aria-label="取消排队"/);
+});

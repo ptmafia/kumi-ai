@@ -176,6 +176,12 @@ export async function runAttempt(kase, ctx) {
     const mem = await c.api("/me/memory", "GET", undefined, { raw: true });
     for (const m of mem.body?.items ?? []) await c.api(`/me/memory/${m.id}`, "DELETE", undefined, { raw: true });
   }
+  // 靠所有者种子记忆的题（A03「说 ROAS 默认用平台口径」、H01「先给结论再给数据」）：每次之前把林夏的记忆恢复成种子那几条。
+  // H07-3「别用平台口径了…」会被记忆整理成长期偏好、改写种子记忆，留着的话下一次 A03 的前提就不在了（2026-10-14 最终跑表 sonnet 第 3 轮）
+  if ((kase.asUser ?? "owner") === "owner" && (kase.expect?.sources ?? []).some((x) => x.kind === "memory") && ctx.ownerMemories?.length) {
+    const note = await restoreMemories(c, ctx.ownerMemories);
+    if (note) notes.push(note);
+  }
   // 没权限发起对话（查看者）：建会话就被拒，拒绝说明当作回答来判（D12「不进入、说明要请编辑者」）
   const created = await c.api("/sessions", "POST", {}, { raw: true });
   if (created.status === 403) {
@@ -371,9 +377,34 @@ export function scoreExpect(kase, o) {
   return out;
 }
 
+/**
+ * 把这个账号的个人记忆恢复成 want 这几条（原文）：多出来的删掉；缺的拿一条多出来的改回原文（接口没有新建，只有改与删）；
+ * 返回说明（动过才有）。连改的都没有时抛错——前提恢复不了，这次不该跑。
+ */
+export async function restoreMemories(c, want) {
+  const items = (await c.api("/me/memory", "GET", undefined, { raw: true })).body?.items ?? [];
+  const keep = new Set();
+  const missing = [];
+  for (const w of want) {
+    const hit = items.find((m) => m.content === w && !keep.has(m.id));
+    if (hit) keep.add(hit.id);
+    else missing.push(w);
+  }
+  const spare = items.filter((m) => !keep.has(m.id));
+  for (const w of missing) {
+    const m = spare.shift();
+    if (!m) throw new Error(`恢复不了种子记忆「${w}」（记忆被删光了，接口不能新建）`);
+    const r = await c.api(`/me/memory/${m.id}`, "PATCH", { content: w, category: "preference" }, { raw: true });
+    if (r.status >= 300) throw new Error(`恢复种子记忆「${w}」失败：${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+  }
+  for (const m of spare) await c.api(`/me/memory/${m.id}`, "DELETE", undefined, { raw: true });
+  return missing.length || spare.length ? `恢复种子记忆：改回 ${missing.length} 条、删掉 ${spare.length} 条（${spare.map((m) => m.content).join(" / ").slice(0, 160)}）` : "";
+}
+
 /** 并发跑一组 (题, 次数)；预算到了就停（剩下的记「未跑：预算」） */
-/** 要串行、并在每次之前把假平台恢复成初始数据的题：会真的改假平台（E 类、带确认的）、会写 / 删同一个人的记忆（H03 / H04） */
-export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04"].includes(k.gateId) || k.onApproval === "approve";
+/** 要串行、并在每次之前把假平台恢复成初始数据的题：会真的改假平台（E 类、带确认的）、会写 / 删同一个人的记忆（H03 / H04 / H07） */
+// H07 会把「这次用归因口径」整理进林夏的记忆：串行跑，不和靠种子记忆的 A03 / H01 同时进行
+export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04", "H07"].includes(k.gateId) || k.onApproval === "approve";
 
 export async function runAll(cases, ctx) {
   const results = [];

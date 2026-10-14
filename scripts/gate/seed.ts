@@ -119,6 +119,16 @@ const trashed: string[] = [];
       trashed.push(`集成「${a.name}」`);
     }
   }
+  // 门槛 N04 的前提：Kumi 自己按需加载 MCP 工具（load_mcp_tools）。副本里有已接这些 MCP 的 Agent（「Mixpanel 数据分析师」等）时，
+  // Kumi 会 call_agent 交给它，这一行要测的「加载之后缓存仍命中」就根本没发生——移到回收站（只在副本里）。
+  const mcpIds = new Set((await repo(E.Assets).find({ where: { workspaceId: WS, kind: "mcp", deletedAt: IsNull() } })).map((a) => a.id));
+  const agents = await repo(E.Assets).find({ where: { workspaceId: WS, kind: "agent", deletedAt: IsNull() } });
+  const agentCfg = agents.length ? await repo(E.AssetAgents).find({ where: { id: In(agents.map((a) => a.locatorId!).filter(Boolean)) } }) : [];
+  const usesMcp = new Set(agentCfg.filter((r) => ((JSON.parse(r.config || "{}").mcpIds ?? []) as string[]).some((id) => mcpIds.has(id))).map((r) => r.id));
+  for (const a of agents.filter((x) => usesMcp.has(x.locatorId!))) {
+    await trashAsset(owner, a.id);
+    trashed.push(`接了 MCP 的 Agent「${a.name}」（N04 的前提：由 Kumi 自己加载）`);
+  }
   const mems = await ownMemories(owner);
   for (const m of mems) await deleteMemory(owner, m.id);
   if (mems.length) trashed.push(`林夏原有的 ${mems.length} 条个人记忆（删除）`);
@@ -581,7 +591,7 @@ const out = {
   assets,
   integrations,
   rules: { "ROAS 连续 3 天低于 1.5": rule.id },
-  memories: { owner: memories },
+  memories: { owner: memories, ownerContents: [...D.OWNER_MEMORIES] },
   fakeUrl: FAKE,
   expected: { ...X, checks },
   seconds: Math.round((Date.now() - t0) / 100) / 10,

@@ -95,7 +95,7 @@ export const NOTE = {
   startFailed: msg("没能开始运行：{reason}"),
 };
 const T = {
-  sessionName: msg("自动化 · {title} · {date}"),
+  sessionName: msg("{title} · {date}"),
   reportName: msg("{title} {date}"),
   prompt: msg(
     "这是定时自动化「{title}」这一次的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的自动运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。",
@@ -549,6 +549,17 @@ function runOutcome(status: string, error: string | null): { status: AutomationR
   return { status: "failed", note: { message: NOTE.generic } };
 }
 
+/** 摘要：回答的第一段结论（跳过标题、表格、代码块；表格压平后读不成句子），最多 SUMMARY_MAX 字 */
+export function summaryOf(text: string): string {
+  const blocks = text.replace(/```[\s\S]*?```/g, "\n\n").split(/\n\s*\n/);
+  for (const b of blocks) {
+    const lines = b.split("\n").filter((l) => l.trim() && !/^\s*(#{1,6}\s|\||[-*_]{3,}\s*$)/.test(l));
+    const one = plainExcerpt(lines.join("\n"), SUMMARY_MAX);
+    if (one) return one;
+  }
+  return plainExcerpt(text, SUMMARY_MAX);
+}
+
 /** 运行结束（钩子或对账）：只有一个处理方能把 running 改成终态，赢的那个做后续（存资产、通知、邮件） */
 export async function settleRun(row: AutomationRunRow, now = schedulerNow()): Promise<void> {
   if (!row.runId) return;
@@ -573,7 +584,7 @@ export async function settleRun(row: AutomationRunRow, now = schedulerNow()): Pr
   } catch (e) {
     log.warn("读自动化运行的回答失败", { runId: run.id, err: e });
   }
-  const summary = text ? plainExcerpt(text, SUMMARY_MAX) : "";
+  const summary = text ? summaryOf(text) : "";
   if (!(await finishRow(row, "done", text ? null : { message: NOTE.noAnswer }, now, { summary, cost }))) return;
   if (!rec) return;
   await repo(Automations).update({ id: rec.id }, { failures: 0, lastRunAt: now });

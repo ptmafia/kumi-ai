@@ -128,11 +128,13 @@ async function conditionItems(ctx: Context, locale: Locale, only?: string): Prom
     } catch {
       /* 句子拼不出来时用标题 */
     }
+    // 句子开头的「每天 09:00 检查：」和时间那一列重复：去掉（三种语言都是「检查时间 + 冒号」开头）
+    const condition = sentence.replace(/^[^：:]{1,48}[：:]\s*/, "");
     items.push({
       id: r.id,
       trigger: "condition",
       title: r.title,
-      description: sentence,
+      description: condition ? condition.charAt(0).toUpperCase() + condition.slice(1) : sentence,
       status: r.status,
       pausedReason: r.pausedReason,
       check: r.check,

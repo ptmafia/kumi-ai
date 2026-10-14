@@ -183,7 +183,7 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
           {st.reason}
         </p>
       )}
-      <div className="mx-4 mt-4 mb-10 grid max-w-[1040px] grid-cols-1 gap-5 md:mx-8 min-[1000px]:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="mx-4 mt-4 mb-10 grid max-w-[1040px] grid-cols-1 items-start gap-5 md:mx-8 min-[1000px]:grid-cols-[minmax(0,1fr)_320px]">
         <Card title={t("最近运行")}>{cond ? <RuleRuns runs={(it.ruleRuns ?? []) as RuleRunView[]} /> : <TimeRuns d={it} />}</Card>
         <div className="flex min-w-0 flex-col gap-4">
           <Card title={t("做什么")}>

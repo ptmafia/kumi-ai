@@ -149,7 +149,8 @@ export function AutomationRow({ it }: { it: AutomationListItem }) {
             {st.label}
           </StatusPill>
         </span>
-        <span className="col-span-2 col-start-2 flex min-w-0 flex-col text-caption text-ink-2 min-[900px]:col-span-1 min-[900px]:col-start-3 min-[900px]:row-start-1">
+        {/* 窄屏：时间与触发方式并成一行（「每天 09:00 检查 · 按条件 · 公共本体」）；宽屏两行 */}
+        <span className="col-span-2 col-start-2 flex min-w-0 flex-wrap gap-x-2 text-caption text-ink-2 min-[900px]:col-span-1 min-[900px]:col-start-3 min-[900px]:row-start-1 min-[900px]:flex-col min-[900px]:flex-nowrap">
           <span className="truncate">{whenText(it)}</span>
           <span className="truncate text-ink-4">{triggerText(it)}</span>
         </span>

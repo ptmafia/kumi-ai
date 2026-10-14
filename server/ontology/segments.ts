@@ -44,6 +44,8 @@ export type SegmentMembers = {
   values: Record<string, Record<string, number | null>>;
   /** 前几个对象的标题（确认卡、抽屉「现在命中谁」） */
   sample: { oid: string; title: string }[];
+  /** 全部命中对象的标题（指标分群：从取数结果里带出来的名字；自动规则的提醒按它写对象名，样本之外的不再是空名字） */
+  titles?: Record<string, string>;
 };
 
 /** 按全名、场景短名、标题、同义词找分群 */
@@ -354,7 +356,7 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
     values[oid] = v;
   }
   const title = (r: Record<string, unknown>) => (r[t.titleProperty] !== undefined && r[t.titleProperty] !== null ? String(r[t.titleProperty]) : (titles.get(String(r._oid)) ?? String(r._oid)));
-  return { oids: hits.map((h) => String(h._oid)), count: hits.length, truncated, values, sample: hits.slice(0, SEGMENT_SAMPLE).map((r) => ({ oid: String(r._oid), title: title(r) })) };
+  return { oids: hits.map((h) => String(h._oid)), count: hits.length, truncated, values, sample: hits.slice(0, SEGMENT_SAMPLE).map((r) => ({ oid: String(r._oid), title: title(r) })), titles: Object.fromEntries(hits.map((r) => [String(r._oid), title(r)])) };
 }
 
 // ---------------------------------------------------------------- 界面用（带缓存）

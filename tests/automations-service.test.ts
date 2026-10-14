@@ -343,3 +343,9 @@ test("有效期：最后一次之后自动停（已过有效期），不再排�
   assert.equal(await jobOf(a.id), null);
   await S.deleteAutomation(ctx, a.id);
 });
+
+test("摘要：取回答的第一段结论，跳过标题、表格、代码块", () => {
+  const text = "## 上周复盘\n\n**结论**：上周整体 ROAS 1.62，比前一周低 0.21。\n\n| 渠道 | 花费 |\n| --- | --- |\n| Meta | 1 |\n\n下周建议：下调 15%。";
+  assert.equal(S.summaryOf(text), "结论：上周整体 ROAS 1.62，比前一周低 0.21。");
+  assert.equal(S.summaryOf("| a | b |\n| --- | --- |\n| 1 | 2 |\n\n只有这一句。"), "只有这一句。");
+});

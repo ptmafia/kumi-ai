@@ -1,6 +1,7 @@
 // 自动化（按时间的自动化 + 本体自动规则的统一列表与详情、对话里新建的确认卡、服务端的原因与提示词；设计 docs/superpowers/specs/2026-10-15-automations-design.md）
 const dict: Record<string, string> = {
   "kind::自动化": "Automations",
+  "session::自动化": "Automation",
   "automations::恢复": "Resume",
   "自动化「{name}」完成了：{summary}": "Automation “{name}” finished: {summary}",
   "自动化「{name}」完成了": "Automation “{name}” finished",
@@ -139,7 +140,6 @@ const dict: Record<string, string> = {
   "这次没跑完，下次到点会再试": "This run didn't finish. It will try again at the next scheduled time",
   "运行完成了，但没有写出结论": "The run finished but didn't write a conclusion",
   "没能开始运行：{reason}": "Couldn't start the run: {reason}",
-  "自动化 · {title} · {date}": "Automation · {title} · {date}",
   "这是定时自动化「{title}」这一次的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的自动运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。": "This is a scheduled run of the automation “{title}” ({when}). Complete the request below and write the result as a brief for the recipients: the conclusion first, then the numbers behind it.\n\nRequest: {instruction}\n\nThis run is unattended: don't ask questions. If something is unclear, go with the most reasonable reading and say so in the result. If a platform setting needs to change, call the action as usual — it will stop for the creator's confirmation; don't retry.",
   "Kumi · 自动化「{title}」的结果": "Kumi · Result of automation “{title}”",
   "自动化「{title}」这次运行完成了：\n\n{summary}\n\n在 Kumi 里查看：{link}": "Automation “{title}” finished:\n\n{summary}\n\nView it in Kumi: {link}",

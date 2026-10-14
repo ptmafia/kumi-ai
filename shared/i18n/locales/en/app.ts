@@ -201,7 +201,6 @@ const dict: Record<string, string> = {
   "{n} 个新结果": "{n} new results",
   "（{list}）": "({list}) ",
   "联系平台管理员排查问题时提供": "Share this with your platform admin when troubleshooting",
-  "session::自动规则": "Automated rule",
   "修改显示名、邮箱与登录密码。": "Change your display name, email and sign-in password.",
   "平台管理员": "Platform admin",
   "是 · 按用户 ID 指定": "Yes · assigned by user ID",

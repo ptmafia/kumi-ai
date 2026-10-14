@@ -491,10 +491,11 @@ test("拒绝守卫覆盖子任务：子任务转发的确认卡被拒绝后，Ku
   }
 });
 
-// 集成 2026-10-15：工具层外露核对（stab-b text-guard）覆盖子任务——标题、目标显示在工作卡片上，露了实现细节先退回改写、不派
-test("外露核对覆盖子任务：标题 / 目标里写了工具名、内部字段名时退回改写，不派；改好后照常派", async () => {
+// 集成 2026-10-15：工具层外露核对（stab-b text-guard）覆盖子任务——标题显示在工作卡片上，露了实现细节先退回改写、不派；
+// 目标是给子任务的指令（常要带集成编号、工具名），不核对
+test("外露核对覆盖子任务：标题里写了字段名时退回改写，不派；改好后照常派（目标里的工具名、编号照留）", async () => {
   const results: { content: string; isError?: boolean }[] = [];
-  let childGoals: string[] = [];
+  const childGoals: string[] = [];
   model.setScript("ts-kumi", (i) => {
     if (isChild(i)) {
       childGoals.push(i.lastUser);
@@ -505,7 +506,7 @@ test("外露核对覆盖子任务：标题 / 目标里写了工具名、内部�
       return { calls: [{ id: "c_leak", name: "run_subtasks", args: { tasks: [{ title: "按 store.city 看", goal: "用 compute_metric 算 Meta 上周花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
     results.push(i.toolResults.at(-1)!);
     if (i.toolResults.length === 1)
-      return { calls: [{ id: "c_ok", name: "run_subtasks", args: { tasks: [{ title: "按城市看 Meta", goal: "算 Meta 上周（2026-10-05 至 10-11）的花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
+      return { calls: [{ id: "c_ok", name: "run_subtasks", args: { tasks: [{ title: "按城市看 Meta", goal: "用 compute_metric 算 Meta 上周（2026-10-05 至 10-11）的花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
     return { text: "汇总好了" };
   });
   const { runId } = await startRun("分别看 Meta 和 Google 上周花费");
@@ -513,9 +514,8 @@ test("外露核对覆盖子任务：标题 / 目标里写了工具名、内部�
   assert.equal(done.status, "completed", done.error);
   assert.match(results[0].content, /用户看不懂的说法/, "第一次退回：" + results[0].content.slice(0, 200));
   assert.match(results[0].content, /store\.city/);
-  assert.match(results[0].content, /compute_metric/);
-  assert.equal(childGoals.filter((g) => /compute_metric/.test(g)).length, 0, "退回的那次没有派");
-  assert.equal(new Set(childGoals).size, 2, "改好后两件都派了");
+  assert.equal(childGoals.length, 2, "退回的那次没有派，改好后两件都派了：" + JSON.stringify(childGoals));
+  assert.ok(childGoals.some((g) => /compute_metric 算 Meta 上周（2026-10-05/.test(g)), "目标里的工具名照留");
   const kids = await findRows<any>("runs", { parentRunId: runId });
   assert.equal(kids.length, 2, "只有改好后那一批子运行");
 });

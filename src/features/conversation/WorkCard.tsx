@@ -27,6 +27,7 @@ import type { Step, StepStatus } from "./types";
 import { isSubtaskStep, subtaskDegradedText, type SubtaskStepDetails } from "./subtaskSteps";
 import { isSubtaskDetails, SUBTASK_TOOL } from "../../../shared/subtasks";
 import { totalTokens } from "../../../shared/billing/credits";
+import { plainHumanText } from "../../../shared/human-text";
 import { runCreditsText } from "./stats";
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
@@ -263,7 +264,7 @@ function SubtaskDetail({ step, showModel }: { step: Step; showModel: boolean }) 
   const tokens = usage ? totalTokens(usage) : 0;
   return (
     <>
-      {d?.goal && <p className="m-0 break-words text-caption text-ink-3" data-subtask-goal>{d.goal}</p>}
+      {d?.goal && <p className="m-0 break-words text-caption text-ink-3" data-subtask-goal>{plainHumanText(d.goal)}</p>}
       {step.result && step.status !== "done" && <p className="m-0 break-words text-caption text-ink-3" data-subtask-reason>{step.result}</p>}
       {(credits || tokens > 0) && (
         <p className="m-0 text-caption tabular-nums text-ink-4" data-subtask-usage>

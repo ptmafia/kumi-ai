@@ -41,7 +41,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "count" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,7 +105,13 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; markup: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts } = {
+  // 问的是某个指标的数，这次只看了本体说明、没取数，回答以「需要的话我现在就算」收尾（门槛 A02-4）：现在就取数
+  fetch: {
+    zh: "（提醒：用户问的是这个指标的数，不是口径说明。现在就调用 compute_metric 把它算出来（用户已经说了的口径、范围、渠道照用，没说拆法就先给整体），再给出答案；不要再问要不要算。前面写过的文字用户已经看到了，不要重复。）",
+    en: "(Reminder: the user asked for this metric's number, not an explanation of its definition. Call compute_metric now to calculate it, using the basis, scope and channel the user already gave (give the overall figure if no breakdown was asked for), then answer; do not ask whether to calculate it. The user has already seen the text you wrote; do not repeat it.)",
+    ja: "（リマインダー：ユーザーが求めているのはこの指標の数値で、定義の説明ではありません。今すぐ compute_metric を呼んで計算し（ユーザーが指定した基準・範囲・チャネルをそのまま使い、内訳の指定がなければ全体を出す）、それから回答してください。計算するかどうかを聞き直さないでください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。）",
+  },
   // 把工具调用标记（<invoke> / <parameter name=…> 之类）当文字写进了回答，没有真正调用（3008 走查 2026-10-14，DeepSeek 类模型）
   markup: {
     zh: "（提醒：你上一条回复把工具调用写成了 invoke、parameter name= 这类文字标记，系统没有收到调用，用户也看不到这些标记。请现在用真正的工具调用重新发出那次调用，不要再把调用标记写进回答；如果不需要调用，直接给出答案。）",
@@ -143,6 +149,47 @@ export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; 
 };
 
 /**
+ * 计数说法对不上分组结果时的重写提醒（门槛 H01-2：「10 个活动里 7 个在 2 以上」实际是 5 个，server/ontology/grounding.ts 的 countMismatchOfRun）。
+ * 中间是按结果数出的个数（countFacts），所以不是固定文字：会话里按开头 + 结尾认（isCountReminder），与其它重写提醒一样隐藏、替换被重写的回答。
+ */
+export const COUNT_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: {
+    head: "（提醒：回答里「N 个…在 X 以上 / 以下」这类计数和这次 compute_metric 的分组结果对不上。按结果数：",
+    tail: "如果说的是其中一部分，比如某个平台，就按那部分的 rows 逐个数。请照结果重写整段回答，个数和名单都以结果为准，只输出重写后的回答。）",
+  },
+  en: {
+    head: "(Reminder: counts in the answer such as \"N campaigns are above X\" do not match the grouped compute_metric results of this run. Counted from the results: ",
+    tail: "If you meant a subset, such as one platform, count that subset's rows one by one. Rewrite the whole answer from the results, taking counts and lists from them; output only the rewritten answer.)",
+  },
+  ja: {
+    head: "（リマインダー：回答の「X 以上が N 件」のような件数が、今回の compute_metric のグループ別結果と合っていません。結果から数えると：",
+    tail: "一部、例えば一つのプラットフォームのことなら、その部分の rows を一つずつ数えてください。結果どおりに回答全体を書き直し、件数も一覧も結果に合わせ、書き直した回答だけを出力してください。）",
+  },
+};
+type CountFactLike = { title: string; n: number; threshold: number; atOrAbove: number; below: number };
+/** 按结果数出的个数 → 提醒中间那段（「ROAS（平台口径）共 10 组，≥ 2 的 5 个，< 2 的 5 个。」） */
+export function countReminder(lang: "zh" | "en" | "ja", facts: CountFactLike[]): string {
+  // 提醒整段是「（提醒：…）」一个括号：指标名里的括注换成「·」，不在中间提前合上括号（走查的假模型按括号整段剥掉）
+  const flat = (t: string) => t.replace(/\s*[（(]([^（）()]*)[)）]/g, " · $1");
+  const body = facts
+    .map((x) => ({ ...x, title: flat(x.title) }))
+    .map((f) =>
+      lang === "en"
+        ? `${f.title}: ${f.n} groups, ${f.atOrAbove} at ≥ ${f.threshold}, ${f.below} at < ${f.threshold}. `
+        : lang === "ja"
+          ? `${f.title}は全 ${f.n} 件、${f.threshold} 以上が ${f.atOrAbove} 件、${f.threshold} 未満が ${f.below} 件。`
+          : `${f.title}共 ${f.n} 组，≥ ${f.threshold} 的 ${f.atOrAbove} 个，< ${f.threshold} 的 ${f.below} 个。`,
+    )
+    .join("");
+  return COUNT_REMINDERS[lang].head + body + COUNT_REMINDERS[lang].tail;
+}
+/** 这段文字是不是计数重写提醒 */
+export function isCountReminder(text: string | undefined | null): boolean {
+  const t = (text ?? "").trim();
+  return !!t && Object.values(COUNT_REMINDERS).some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+}
+
+/**
  * 积分用完（透支用光）进收尾轮时给模型的提醒（计费 B3，server/engine/loop-guard.ts）：外形与上面相同，测试与走查的假模型统一剥掉。
  * 收尾轮也失败（模型仍调工具 / 超时）时运行按 CREDITS_STOP_REASON 停下。
  */
@@ -173,4 +220,16 @@ export function cardResendRequested(message: unknown): boolean {
   if (m?.toolName !== "show_card" || m.isError) return false;
   const v = m.details?.verification;
   return v?.status === "degraded" || (!!v?.metricConsistency && v.metricConsistency.consistent < v.metricConsistency.labeled);
+}
+
+/**
+ * 同一段回答里结论写了两遍（门槛重跑 ds H01-1#3：先写结论、出卡片，卡片之后又把整段结论原样写一遍）：后一条的开头一句与前一条相同
+ * （去掉空白后一样、至少 12 个字）就算重复，前一条的文字不再显示。只比开头一句——补充、追问照常显示。
+ */
+export function answerHead(text: string | undefined | null): string {
+  return String(text ?? "").trim().split(/[。！？!?\n]/u)[0].replace(/\s+/g, "");
+}
+export function repeatsAnswer(earlier: string | undefined | null, later: string | undefined | null): boolean {
+  const a = answerHead(earlier);
+  return a.length >= 12 && a === answerHead(later);
 }

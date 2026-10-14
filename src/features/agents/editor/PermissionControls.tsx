@@ -77,20 +77,27 @@ export function AutoApproveItems({ list, onRemove, readOnly, resources, descript
         <p className="m-0 text-caption text-ink-3">{t("还没有。")}</p>
       ) : (
         <div className="rounded-lg border border-border-soft bg-surface px-3">
-          {list.map((name) => (
-            <div key={name} className="flex items-center gap-3 border-b border-divider py-2.5 last:border-0">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-ui font-medium text-ink">{label(name, {}).name}</span>
-                <span className="block truncate font-mono text-micro text-ink-3">{name}</span>
-              </span>
-              {!readOnly && (
-                <Button variant="secondary" size="sm" onClick={() => onRemove(name)}>
-                  <Undo2 />
-                  {t("恢复询问")}
-                </Button>
-              )}
-            </div>
-          ))}
+          {list.map((name) => {
+            // 名字与类别都写人能读的（「计算器 · 工具」）；认不出的（工具已删除）写「已删除的工具」，不露出 tool_19af… 这类内部标识
+            const info = label(name, {});
+            const title = info.name && info.name !== name ? info.name : name.startsWith("int_") ? t("已删除的系统集成") : name.startsWith("mcp_") ? t("已删除的 MCP 服务") : t("已删除的工具");
+            return (
+              <div key={name} className="flex items-center gap-3 border-b border-divider py-2.5 last:border-0">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ui font-medium text-ink" title={title}>
+                    {title}
+                  </span>
+                  <span className="block truncate text-micro text-ink-3">{info.kindLabel}</span>
+                </span>
+                {!readOnly && (
+                  <Button variant="secondary" size="sm" onClick={() => onRemove(name)} aria-label={[t("恢复询问"), title].join(" · ")}>
+                    <Undo2 />
+                    {t("恢复询问")}
+                  </Button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

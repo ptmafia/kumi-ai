@@ -11,19 +11,24 @@ import { now } from "../store";
 import { MEMORY_JOB, memoryJobHandler, scheduleConsolidation } from "./consolidate";
 import { deleteSessionDigest, memoryActive } from "./store";
 
-registerJobKind(MEMORY_JOB, {
-  // 一次模型调用（60 秒内）加读写库
-  timeoutMs: 120_000,
-  handler: (ctx, job, o) => memoryJobHandler(ctx, job.key, o),
-});
+// 后台整理可以按环境变量关掉（KUMI_MEMORY_CONSOLIDATION=off）：不登记任务种类（不认领）、运行结束不排整理。发布门槛的数据副本用它
+// （读所有者种子记忆的题不能被整理在「恢复」与「注入」之间改写记忆）；注入与「记住…」当场写入不受影响。
+export const memoryConsolidationEnabled = process.env.KUMI_MEMORY_CONSOLIDATION !== "off";
+if (memoryConsolidationEnabled) {
+  registerJobKind(MEMORY_JOB, {
+    // 一次模型调用（60 秒内）加读写库
+    timeoutMs: 120_000,
+    handler: (ctx, job, o) => memoryJobHandler(ctx, job.key, o),
+  });
 
-onRunFinished(async (e) => {
-  const s = await repo(Sessions).findOne({ where: { id: e.sessionId, workspaceId: e.workspaceId }, select: { id: true, kind: true, createdBy: true, appRef: true, lastFinishedAt: true } });
-  if (!s || s.kind !== "conversation" || s.appRef || !s.createdBy || s.createdBy !== e.userId) return;
-  const a = await memoryActive({ workspaceId: e.workspaceId, userId: e.userId });
-  if (!a.memory && !a.chatHistory) return;
-  await scheduleConsolidation(e.workspaceId, e.sessionId, Number(s.lastFinishedAt ?? 0) || now());
-});
+  onRunFinished(async (e) => {
+    const s = await repo(Sessions).findOne({ where: { id: e.sessionId, workspaceId: e.workspaceId }, select: { id: true, kind: true, createdBy: true, appRef: true, lastFinishedAt: true } });
+    if (!s || s.kind !== "conversation" || s.appRef || !s.createdBy || s.createdBy !== e.userId) return;
+    const a = await memoryActive({ workspaceId: e.workspaceId, userId: e.userId });
+    if (!a.memory && !a.chatHistory) return;
+    await scheduleConsolidation(e.workspaceId, e.sessionId, Number(s.lastFinishedAt ?? 0) || now());
+  });
+}
 
 onPurge("conversation", async (ctx, a) => {
   await deleteSessionDigest(ctx.workspaceId, a.id);

@@ -122,3 +122,37 @@ test("比较里的阈值不是指标值（「ROAS（平台口径）连续低于 
   assert.equal(g.measureMismatch(rt, "建议：花费超过 150 的活动先看一眼。", "run-measures"), null);
   assert.equal(g.maskThresholds("ROAS（平台口径）2.45，花费 194,400"), "ROAS（平台口径）2.45，花费 194,400", "不是比较的数照旧");
 });
+
+test("compute_metric 的分组结果附按值从高到低的名单（byValue），问题里写了阈值时附阈值上下各几个（门槛 H01-2）；按时间拆的不排", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const r = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "ROAS 2.5 以上的活动有几个" })) as any;
+  assert.deepEqual(r.byValue, [{ group: "Meta 1", value: 3 }, { group: "Google 1", value: 2 }]);
+  assert.deepEqual(r.thresholdCounts, [{ threshold: 2.5, atOrAbove: 1, below: 1 }]);
+  assert.ok(r.answerNotes.some((n: string) => n.includes("byValue")));
+  const plain = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "各活动 ROAS" })) as any;
+  assert.equal(plain.thresholdCounts, undefined, "问题里没有阈值");
+  assert.equal(plain.byValue.length, 2);
+  const daily = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], grain: "day", period }, {})) as any;
+  assert.equal(daily.byValue, undefined);
+  const total = (await metricResult(ctx, rt, { metric: "roas", period }, {})) as any;
+  assert.equal(total.byValue, undefined);
+});
+
+test("问的是某个平台（维度的选项，如「Meta」），这次没按它筛也没按它分组：answerNotes 写明数字是全部的合计、要按它重算（门槛重跑 ds H01-3：把全部 20 个活动的合计当成了 Meta 的）", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const warned = (r: any) => r.answerNotes.some((n: string) => /「Meta」/.test(n) && /合计/.test(n));
+  assert.ok(warned(await metricResult(ctx, rt, { metric: "roas", period }, { userText: "双 11 Meta 表现如何" })), "没筛没分组：提醒");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period, filters: { "campaign.platform": "meta" } }, { userText: "双 11 Meta 表现如何" })), false, "按它筛了");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period, groupBy: ["campaign.platform"] }, { userText: "双 11 Meta 表现如何" })), false, "按它分组了");
+  assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period }, { userText: "双 11 整体怎么样" })), false, "没提到某个选项");
+});
+
+test("问的是比率指标的分子 / 分母（「转化价值」不是单独的指标，是 ROAS 的分子）：点明用 compute_metric 算 ROAS、取结果里的 numerator / denominator（门槛重跑 ds H03-2：找不到转化价值指标，绕去查明细、开沙箱求和）", async () => {
+  const basis = await import("../server/ontology/basis.ts");
+  const parts = basis.measuresAsMetricParts(rt, "双 11 的转化价值是多少");
+  assert.deepEqual(parts.map((p) => [p.measure, p.metric, p.part]), [["转化价值（平台口径）", "ROAS", "numerator"], ]);
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 一共花费多少").map((p) => [p.measure, p.part]), [["花费", "denominator"]]);
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 的 ROAS 是多少"), [], "问的就是指标");
+  const hint = basis.metricPartsHint(parts);
+  assert.match(hint, /「转化价值（平台口径）」[\s\S]*「ROAS」[\s\S]*numerator/);
+});

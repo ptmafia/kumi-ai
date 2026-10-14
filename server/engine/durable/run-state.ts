@@ -7,7 +7,7 @@
 // 子 Agent（恢复批 V3）跑在同一个 Harness 的子 conversation 上：钩子拿 api.conversationId，用 currentRun(sessionId, conversationId)
 // 取子运行自己的登记（setConversationRun）。
 import { runOf, type RunRecord } from "../run-context.ts";
-import { ASK_REMINDERS, TOOL_REMINDERS } from "../../../shared/run-guard.ts";
+import { ASK_REMINDERS, isCountReminder, TOOL_REMINDERS } from "../../../shared/run-guard.ts";
 
 const active = new Map<string, string>();
 /** 子 conversation（call_agent 的任务拥有的子会话，恢复批 V3）的运行：`${sessionId}\0${conversationId}` → 运行号 */
@@ -104,11 +104,11 @@ const NUDGE_TEXTS = new Set<string>(
 
 /** 这条用户消息是不是运行保护补的隐藏提醒（会话里不显示） */
 export function isNudgeText(text: string | undefined | null): boolean {
-  return !!text && NUDGE_TEXTS.has(text.trim());
+  return !!text && (NUDGE_TEXTS.has(text.trim()) || isCountReminder(text));
 }
 
 /** 要求重写整段回答的提醒（绝对化用语、多口径数字没跟对口径）：重写后的回答替换它前面那条回答（会话里不显示被替换的，门槛 H01） */
 const REWRITE_TEXTS = new Set<string>([TOOL_REMINDERS.copyRule, TOOL_REMINDERS.grounding].flatMap((x) => Object.values(x)).map((t) => String(t).trim()));
 export function isRewriteNudgeText(text: string | undefined | null): boolean {
-  return !!text && REWRITE_TEXTS.has(text.trim());
+  return !!text && (REWRITE_TEXTS.has(text.trim()) || isCountReminder(text));
 }

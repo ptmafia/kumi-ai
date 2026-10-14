@@ -435,7 +435,7 @@ export type RunGuard = {
   wrapUp?: "max_turns" | "timeout" | "loop" | "credits";
   summarized?: boolean;
   askNudged?: boolean;
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup";
 };
 export type Workspace = {
   id: string;

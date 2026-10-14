@@ -192,3 +192,41 @@ test("show_card 要求重发时写明：这一次只调用 show_card、不写正
   assert.equal((src.match(/直接重发，不用跟用户解释/g) ?? []).length, 0, "旧说法换掉");
   assert.ok((src.match(/只重发卡片、不写正文/g) ?? []).length >= 3, "三处重发要求都写明");
 });
+
+// 门槛重跑 ds H01-1#3：被要求重写后，模型先写一遍结论并出卡片，卡片之后又把整段结论原样写一遍——两段同样的结论都显示，评判扣分。
+// 同一段回答里（最后一次取数之后、夹着出卡片）后一条的开头一句与前一条相同：前一条的文字不再显示（带调用的只去掉文字，卡片照旧）。
+test("同一段回答里结论写了两遍（先写结论出卡片、卡片后又原样写一遍）：前一遍不显示，卡片照旧；开头不同的两段照常显示", async () => {
+  let turn = 0;
+  const card = { type: "checklist", title: "要点", data: { items: [{ id: "a", text: "要点一" }] } };
+  const head = "双 11 整体是赚的：ROAS（平台口径）2.26，花费 29.16 万元。";
+  script = () => {
+    turn++;
+    if (turn === 1) return { text: `${head}\n\n分平台看，Meta 好于 Google。`, calls: [{ id: "call_dup1", name: "show_card", args: card }] };
+    return { text: `${head}\n\n分平台：Meta 2.45、Google 1.87。要不要再往下看？` };
+  };
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 怎么样" });
+  await app.waitRun(r.body.runId);
+  const detail = await app.request(`/sessions/${s.body.id}`);
+  const assistants = detail.body.messages.filter((m: any) => m.role === "assistant");
+  assert.deepEqual(assistants.map(textOf).filter(Boolean), [`${head}\n\n分平台：Meta 2.45、Google 1.87。要不要再往下看？`], "结论只显示一遍（后一遍）");
+  assert.ok(assistants.some((m: any) => (m.data?.content ?? []).some((b: any) => b.type === "toolCall" && b.name === "show_card")), "卡片照旧");
+  const saved = (await eventsOfRun(r.body.runId, "message_saved")).map((e: any) => JSON.parse(e.data));
+  const first = saved.find((m: any) => m.role === "assistant" && /Meta 好于 Google/.test(textOf(m)));
+  const hidden = (await eventsOfRun(r.body.runId, "message_hidden")).map((e: any) => JSON.parse(e.data));
+  assert.deepEqual(hidden, [{ id: first.id, textOnly: true }], "运行中当场去掉前一遍的文字");
+
+  // 开头不同：两段都显示
+  turn = 0;
+  script = () => {
+    turn++;
+    if (turn === 1) return { text: "双 11 整体是赚的，ROAS 2.26。", calls: [{ id: "call_dup2", name: "show_card", args: card }] };
+    return { text: "补充一点：Meta 好于 Google。" };
+  };
+  const s2 = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r2 = await app.request(`/sessions/${s2.body.id}/runs`, "POST", { input: "双 11 怎么样" });
+  await app.waitRun(r2.body.runId);
+  const d2 = await app.request(`/sessions/${s2.body.id}`);
+  assert.deepEqual(d2.body.messages.filter((m: any) => m.role === "assistant").map(textOf).filter(Boolean), ["双 11 整体是赚的，ROAS 2.26。", "补充一点：Meta 好于 Google。"]);
+  assert.deepEqual(await eventsOfRun(r2.body.runId, "message_hidden"), []);
+});

@@ -11,7 +11,7 @@
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
 import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
-import { cardResendRequested, isProcessNarration } from "../../../shared/run-guard.ts";
+import { cardResendRequested, isProcessNarration, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type Storage, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -213,12 +213,15 @@ const entryText = (m: any): string => (typeof m?.content === "string" ? m.conten
  */
 export function supersededEntries(entries: readonly EntryRecord[]): Map<string, "all" | "text"> {
   const out = new Map<string, "all" | "text">();
-  let segment: { id: string; calls: boolean }[] = [];
+  let segment: { id: string; calls: boolean; text: string }[] = [];
   let resend = false;
   for (const e of entries) {
     const m = displayMessage(e);
     if (e.kind === "pi.assistant") {
-      segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall") });
+      const text = entryText(m);
+      // 同一段回答里结论又原样写了一遍：前一遍的文字不显示（shared/run-guard.ts repeatsAnswer；带调用的只去掉文字）
+      for (const x of segment) if (!out.has(x.id) && repeatsAnswer(x.text, text)) out.set(x.id, x.calls ? "text" : "all");
+      segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall"), text });
       if (resend && resendNarration(m)) out.set(String(e.id), "text");
     } else if (e.kind === "pi.tool-result") {
       if (m?.toolName !== "show_card") segment = [];

@@ -300,7 +300,7 @@ export type KumiPermissions = {
   workspaceAssets: boolean;
   memoryWrite: boolean;
   delegate: { mode: "all" | "some" | "none"; agentIds: string[] };
-  limits: { maxTurns: number; timeoutSeconds: number; approvalTimeoutSeconds: number; reasoningLevel: string };
+  limits: { maxTurns: number; timeoutSeconds: number; approvalTimeoutSeconds: number; reasoningLevel: string; /** 同时做几件子任务（run_subtasks，shared/subtasks.ts）；1 = 不并行 */ parallelSubtasks: number };
 };
 export type SkillConfig = {
   description: string;
@@ -401,6 +401,9 @@ export type SubRun = {
   status: string;
   error: string | null;
   messages: ChatMessage[];
+  /** 子运行开始 / 结束的时间（临时子任务的每一行写用时） */
+  startedAt?: number;
+  finishedAt?: number | null;
 };
 export type Run = {
   id: string;

@@ -638,5 +638,6 @@ const dict: Record<string, string> = {
   "audit::从其他工作空间复制来系统集成": "Copied integration from another workspace",
   "还要在「{workspace}」里授权一次：授权令牌不会复制（两边共用会互相顶掉），授权后就能用。": "Authorize once in “{workspace}”: authorization tokens aren't copied (sharing them would make the two copies invalidate each other). It's ready to use after that.",
   "复制会带走这个集成的工作空间凭据，请先确认": "Copying takes this integration's workspace credentials along. Confirm first.",
+  "子任务里不能再拆子任务": "A subtask can't split into more subtasks",
 };
 export default dict;

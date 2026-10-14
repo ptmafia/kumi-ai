@@ -67,7 +67,7 @@ export function groupSummary(items: AssistantCatalogItem[], off: string[]): stri
 export const KUMI_LIMIT_FIELDS = ["maxTurns", "timeoutSeconds", "approvalTimeoutSeconds"] as const;
 export type KumiLimitField = (typeof KUMI_LIMIT_FIELDS)[number];
 /** 「权限与执行」的草稿：数字是输入框里的文本 */
-export type PermissionsDraft = Omit<KumiPermissions, "limits"> & { limits: Record<KumiLimitField, string> & { reasoningLevel: string } };
+export type PermissionsDraft = Omit<KumiPermissions, "limits"> & { limits: Record<KumiLimitField, string> & { reasoningLevel: string; parallelSubtasks: number } };
 
 /** 设置页编辑中的内容（记忆是工作空间个人记忆的总开关，另一个接口） */
 export type AssistantDraft = { teamNote: string; model: string; disabled: Record<AssistantDisabledKind, string[]>; memory: boolean; permissions: PermissionsDraft };
@@ -78,7 +78,7 @@ export function permissionsDraftOf(raw: unknown): PermissionsDraft {
     ...p,
     autoApprove: [...p.autoApprove],
     delegate: { mode: p.delegate.mode, agentIds: [...p.delegate.agentIds] },
-    limits: { maxTurns: String(p.limits.maxTurns), timeoutSeconds: String(p.limits.timeoutSeconds), approvalTimeoutSeconds: String(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel },
+    limits: { maxTurns: String(p.limits.maxTurns), timeoutSeconds: String(p.limits.timeoutSeconds), approvalTimeoutSeconds: String(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel, parallelSubtasks: p.limits.parallelSubtasks },
   };
 }
 
@@ -101,7 +101,7 @@ export const permissionsValid = (p: PermissionsDraft): boolean => KUMI_LIMIT_FIE
 
 /** 草稿 → 保存的权限（数字换回数） */
 export function permissionsPayload(p: PermissionsDraft): KumiPermissions {
-  return { ...p, limits: { maxTurns: Number(p.limits.maxTurns), timeoutSeconds: Number(p.limits.timeoutSeconds), approvalTimeoutSeconds: Number(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel } };
+  return { ...p, limits: { maxTurns: Number(p.limits.maxTurns), timeoutSeconds: Number(p.limits.timeoutSeconds), approvalTimeoutSeconds: Number(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel, parallelSubtasks: p.limits.parallelSubtasks } };
 }
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));

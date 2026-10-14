@@ -77,14 +77,14 @@ export type SubagentCall = {
 export type SubagentOutcome = { agent: string; output: string };
 
 /** 子运行的推理深度：按子 Agent 自己的连接与设置（演示模型没有推理） */
-async function levelFor(ctx: Context, target: Resource<AgentConfig>): Promise<ModelThinkingLevel> {
+export async function levelFor(ctx: Context, target: Resource<AgentConfig>): Promise<ModelThinkingLevel> {
   if (target.data.providerId === "demo") return "off";
   const p = await resource(ctx, target.data.providerId, "provider");
   return (streamOptionsFor(p, target.data).reasoning ?? "off") as ModelThinkingLevel;
 }
 
 /** 子运行行：没有就建，重跑时把被打断的放回 running（返回是不是新建的） */
-async function ensureRunRow(o: { ctx: Context; sessionId: string; childRunId: string; target: Resource<AgentConfig>; conversationId: unknown; parentRunId: string; toolCallId: string }): Promise<boolean> {
+export async function ensureRunRow(o: { ctx: Context; sessionId: string; childRunId: string; target: Resource<AgentConfig>; conversationId: unknown; parentRunId: string; toolCallId: string }): Promise<boolean> {
   const existing = await repo(Runs).findOne({ where: { id: o.childRunId }, select: { id: true, status: true } });
   if (existing) {
     if (existing.status === "interrupted" || RUNNING_STATUSES.includes(existing.status))
@@ -121,7 +121,7 @@ function initialChildTools(s: HostedSession, sub: SubToolset, childTc: ToolConte
   return (s.registry.snapshot().extension(KUMI_TOOLS)?.tools ?? []).filter((t) => want.has(t.name));
 }
 
-type Attached = {
+export type Attached = {
   rec: RunRecord;
   /** 注销运行登记、子 conversation 登记、生成参数、级联中止登记、事件流 */
   detach: () => Promise<void>;
@@ -131,7 +131,7 @@ type Attached = {
  * 把一个子运行接到它的子 conversation 上：运行登记（钩子 / section / 工具上下文按 conversation 找到它）、生成参数与计量、
  * 级联中止（父运行停止 / 运行保护叫停子运行）、事件流（按子运行号写 events 表）。前台的 call_agent 与后台的投递任务共用。
  */
-async function attachChildRun(o: {
+export async function attachChildRun(o: {
   s: HostedSession;
   ctx: Context;
   conversationId: ConversationId;
@@ -195,13 +195,13 @@ async function attachChildRun(o: {
   };
 }
 
-type ChildResult = { status: "completed" | "failed" | "cancelled"; error: string; answer: string };
+export type ChildResult = { status: "completed" | "failed" | "cancelled"; error: string; answer: string };
 
 /** 读一个 conversation 到某个条目为止的模型上下文（pi 1.1.0 的 { at } 写法） */
-type ContextAt = (conversationId: ConversationId, at: EntryId) => Promise<{ messages: readonly { role: string; content?: unknown }[] }>;
+export type ContextAt = (conversationId: ConversationId, at: EntryId) => Promise<{ messages: readonly { role: string; content?: unknown }[] }>;
 
 /** 一次提交落定后：状态、错误、回答（取那次回答为止的上下文，拿最后一条助手消息的文字） */
-async function settledResult(read: ContextAt, conversationId: ConversationId, settled: SettledSubmissionRecord, childRunId: string): Promise<ChildResult> {
+export async function settledResult(read: ContextAt, conversationId: ConversationId, settled: SettledSubmissionRecord, childRunId: string): Promise<ChildResult> {
   if (settled.status === "done" && settled.type === "input" && settled.answer !== undefined) {
     const view = await read(conversationId, settled.answer);
     return { status: "completed", error: "", answer: answerText(view.messages) };
@@ -226,7 +226,7 @@ function answerText(messages: readonly { role: string; content?: unknown }[]): s
 }
 
 /** 子运行收尾：runs 行落终态与用量（子 conversation 的 pi.usage，各自计量、不上卷父运行），发 subagent_finished */
-async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationId: ConversationId; childRunId: string; parentRunId: string; target: Resource<AgentConfig>; result: ChildResult }): Promise<void> {
+export async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationId: ConversationId; childRunId: string; parentRunId: string; target: Resource<AgentConfig>; result: ChildResult; /** subagent_finished 事件另带的字段（临时子任务的序号、用时） */ extra?: Record<string, unknown> }): Promise<void> {
   const { childRunId } = o;
   const usage = await usageOf(o.s, o.conversationId).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
   await eventsFlushed(childRunId).catch(() => undefined);
@@ -252,7 +252,7 @@ async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationI
       finishedAt: now(),
     },
   );
-  if (done.affected) emit(o.ctx, o.parentRunId, "subagent_finished", { agent: o.target.name, runId: childRunId, status: o.result.status });
+  if (done.affected) emit(o.ctx, o.parentRunId, "subagent_finished", { agent: o.target.name, runId: childRunId, status: o.result.status, ...o.extra });
   // 运行追踪：子运行的根 span（挂在父运行那次 call_agent 的 span 下；收尾批 E2）
   if (done.affected) subagentSpan({ workspaceId: o.ctx.workspaceId, childRunId, parentRunId: o.parentRunId, agent: o.target, status: o.result.status, error: o.result.error });
 }

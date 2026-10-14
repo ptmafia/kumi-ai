@@ -8,6 +8,7 @@
  *   所有者可以用 memberAutoApprove 关掉（所有人含所有者都不放行，名单照存）。
  */
 import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
+import { SUBTASK_PARALLEL } from "./subtasks.ts";
 
 /** 团队说明的字数上限 */
 export const ASSISTANT_TEAM_NOTE_MAX = 4000;
@@ -61,7 +62,7 @@ export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   workspaceAssets: true,
   memoryWrite: true,
   delegate: { mode: "all", agentIds: [] },
-  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: "off" },
+  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: "off", parallelSubtasks: SUBTASK_PARALLEL.default },
 };
 /** 等待确认超时（秒）的范围：与 Agent 的 approvalTimeoutSeconds 一致（server/store.ts agentSchema） */
 export const KUMI_APPROVAL_TIMEOUT = { min: 30, max: 3600 } as const;
@@ -92,6 +93,7 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
       timeoutSeconds: int(lim.timeoutSeconds, d.limits.timeoutSeconds, RUN_LIMITS.timeoutSeconds.min, RUN_LIMITS.timeoutSeconds.max),
       approvalTimeoutSeconds: int(lim.approvalTimeoutSeconds, d.limits.approvalTimeoutSeconds, KUMI_APPROVAL_TIMEOUT.min, KUMI_APPROVAL_TIMEOUT.max),
       reasoningLevel: typeof lim.reasoningLevel === "string" && REASONING.includes(lim.reasoningLevel) ? lim.reasoningLevel : d.limits.reasoningLevel,
+      parallelSubtasks: int(lim.parallelSubtasks, d.limits.parallelSubtasks, SUBTASK_PARALLEL.min, SUBTASK_PARALLEL.max),
     },
   };
 }

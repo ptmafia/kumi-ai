@@ -22,12 +22,13 @@ import { AppCard } from "./AppCard";
 import { AppPreviewDialog } from "./AppPreviewDialog";
 import { CreateAppDialog, Readiness } from "./CreateAppDialog";
 import { BUILTIN_TEMPLATES, type CreateMode } from "./creation";
+import { TEMPLATE_ICONS } from "./CreateAppDialog";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
 import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
   discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及工作空间成员分享的应用，都会出现在这里。") },
-  mine: { title: t("你还没有做过应用"), description: t("点「新建应用」，告诉 Kumi 你要做什么，它会一步步问你，在会话里把应用做出来；发布后自动固定到侧边栏，之后随时可以接着改。") },
+  mine: { title: t("你还没有做过应用"), description: t("点「新建应用」告诉 Kumi 你要做什么，或从下面的例子开始。它会在会话里把应用做出来，发布后固定到侧边栏，之后随时可以接着改。") },
   installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到侧边栏。") },
 };
 
@@ -105,7 +106,6 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
   };
   const shown = list ? appsForTab(list, tab) : [];
   const showBuilds = tab === "mine" && builds.length > 0;
-  const emptyMine = tab === "mine" && !!list && shown.length === 0 && !showBuilds;
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
@@ -114,13 +114,11 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
         actions={
           editable ? (
             <div className="flex items-center gap-1">
-              {/* 「我的」还空着时空状态里已经有「新建应用」主按钮：页头不再放第二个 */}
-              {!emptyMine && (
-                <Button onClick={() => void newApp()} data-apps-new>
-                  <Plus />
-                  {t("entry::新建应用")}
-                </Button>
-              )}
+              {/* 「新建应用」与 ⋯ 始终在页头同一行（UX 审查 #27）；空状态里只放示例芯片，不再重复主按钮 */}
+              <Button onClick={() => void newApp()} data-apps-new>
+                <Plus />
+                {t("entry::新建应用")}
+              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" aria-label={t("更多新建方式")} data-apps-more>
@@ -192,18 +190,23 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
             description={EMPTY[tab].description}
             action={
               tab === "mine" && editable ? (
-                <div className="flex max-w-xl flex-col items-center gap-3">
-                  <Button onClick={() => void newApp()} data-apps-new>
-                    <Plus />
-                    {t("entry::新建应用")}
-                  </Button>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {BUILTIN_TEMPLATES.slice(0, 4).map((tpl) => (
-                      <Button key={tpl.id} size="sm" variant="ghost" title={tpl.summary} onClick={() => void newApp(tpl.prompt)}>
+                // 示例做成带图标的可点芯片（UX 审查 #27）：点了带着这句需求去新建
+                <div className="flex max-w-xl flex-wrap justify-center gap-2" data-apps-templates>
+                  {BUILTIN_TEMPLATES.slice(0, 4).map((tpl) => {
+                    const Icon = TEMPLATE_ICONS[tpl.icon] ?? LayoutTemplate;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        title={tpl.summary}
+                        onClick={() => void newApp(tpl.prompt)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface px-3 py-1.5 text-ui text-ink-2 outline-none transition-colors duration-fast hover:border-border-strong hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+                      >
+                        <Icon aria-hidden className="size-4 text-ink-3" />
                         {tpl.title}
-                      </Button>
-                    ))}
-                  </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : undefined
             }

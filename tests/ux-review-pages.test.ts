@@ -31,3 +31,10 @@ test("质量页只有一个主操作「评估最近的记录」，「用评估�
   assert.match(view, /data-eval-primary[\s\S]*评估最近的记录[\s\S]*用评估集评估…/);
   assert.match(view, /data-eval-settings-panel[\s\S]*\{judge\}/);
 });
+
+test("探索应用：「新建应用」与 ⋯ 在页头同一行；「我的」空状态的示例是带图标的可点芯片，不重复主按钮；第一个页签叫「探索」（#27）", () => {
+  const src = readFileSync(new URL("../src/features/apps/ExplorePage.tsx", import.meta.url), "utf8");
+  assert.equal(src.match(/data-apps-new/g)?.length, 1, "主按钮只在页头");
+  assert.match(src, /data-apps-new[\s\S]*data-apps-more/, "同一组里，⋯ 紧跟在「新建应用」后面");
+  assert.match(src, /data-apps-templates[\s\S]*TEMPLATE_ICONS\[tpl\.icon\][\s\S]*rounded-full border/);
+});

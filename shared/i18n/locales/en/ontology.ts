@@ -2835,5 +2835,12 @@ const dict: Record<string, string> = {
   "{hit}（按「改之前的条件」）": "{hit} (based on \"the condition before your edit\")",
   "试跑和现在符合的是按「改之前的条件」算的；确认后按「改后的条件」运行": "The trial run and current matches use \"the condition before your edits\"; once confirmed, the rule runs with \"the edited condition\"",
   "试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」": "The trial run failed, so this can not start. Reject it and ask Kumi to fix the \"condition\" first.",
+  "结果不完整：{platform} 有 {days} 天的数据这次没取到（平台超时），数字偏小": "Incomplete results: {days} days of {platform} data couldn't be retrieved this time (the platform timed out), so the numbers are too low",
+  "结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），数字偏小": "Incomplete results: {days} days of {platform} data couldn't be retrieved this time (the platform returned an error), so the numbers are too low",
+  "结果不完整：{platform} 有一部分数据这次没取到（平台超时），数字偏小": "Incomplete results: part of the {platform} data couldn't be retrieved this time (the platform timed out), so the numbers are too low",
+  "结果不完整：{platform} 有一部分数据这次没取到（平台报错），数字偏小": "Incomplete results: part of the {platform} data couldn't be retrieved this time (the platform returned an error), so the numbers are too low",
+  "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
+  "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
+  "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
 };
 export default dict;

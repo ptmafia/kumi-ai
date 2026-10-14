@@ -23,11 +23,11 @@ import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { computeMetric, dimensionTitle, findMetric, type MetricResult } from "./metrics.ts";
+import { computeMetric, dimensionTitle, findMetric, rankOptions, rankRows, type MetricResult, type MetricTotal } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
-import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
+import { fetchLive, LIVE_MAX_ROWS, partialWarning, type LiveFailed, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
@@ -267,9 +267,28 @@ function explainText(e: ApiError, d: Record<string, any>): never {
 
 // ---------------------------------------------------------------- 结果里的说明
 
-function liveNotes(r: { truncated: boolean; rows: number; through?: string; reason?: LiveStop; ratio?: number | null; sourceErrors?: { label: string; message: string; next?: LiveNext }[] }): string[] {
+function liveNotes(r: {
+  truncated: boolean;
+  rows: number;
+  through?: string;
+  reason?: LiveStop;
+  ratio?: number | null;
+  failed?: LiveFailed[];
+  /** 不完整时叫模型自己再取一次用哪个工具 */
+  tool: "compute_metric" | "query_objects";
+  sourceErrors?: { label: string; message: string; next?: LiveNext }[];
+}): string[] {
   const out: string[] = [];
-  if (r.truncated) {
+  // 有块重试后仍没取到（平台超时 / 报错）：如实说不全、不当完整数据，模型可以自己再取一次补齐；不叫用户缩小范围、分账户或去改集成
+  if (r.truncated && r.reason === "partial") {
+    const w = r.failed?.length ? partialWarning(r.failed) : null;
+    out.push(
+      zh("{partial}。回答里如实说明结果不全（只算了已取到的部分），不要当成完整数据回答；平台偶尔超时，可以自己再调用一次 {tool} 把缺的补齐；不要建议用户缩小日期范围、分账户取或去改集成", {
+        partial: w ? zh(w.message, w.params) : zh("结果不完整：有一部分数据这次没取到，数字偏小"),
+        tool: r.tool,
+      }),
+    );
+  } else if (r.truncated) {
     // 按停下的原因写：到时限是平台响应慢（系统已经按天并行取、放宽了时限），缩小范围不一定更快，不要叫用户缩小日期范围或加筛选
     if (r.reason === "deadline")
       out.push(
@@ -288,6 +307,18 @@ function liveNotes(r: { truncated: boolean; rows: number; through?: string; reas
   return out;
 }
 
+/** 排名结果给模型的说明：照 rows 的顺序与 rank 写，卡片 $ref 引用排好序的行，合计用 topTotal、不要自己加 */
+function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; unranked: number }, n: number, total: boolean): string[] {
+  const out = [
+    r.order === "asc"
+      ? zh("rows 已按值从低到高排好（rank 是名次，1 = 最低），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n })
+      : zh("rows 已按值从高到低排好（rank 是名次，1 = 最高），共 {of} 个分组、这里列 {n} 个：照 rows 的顺序与 rank 回答，卡片用 $ref 引用 rows 里排好序的行，不要自己重排或挑选", { of: r.of, n }),
+  ];
+  if (total) out.push(zh("这 {n} 个的合计在 topTotal（分子、分母各自相加后再算）：卡片引用 { \"$ref\": \"<这次的 id>#/topTotal/value\" }，不要自己加", { n }));
+  if (r.unranked) out.push(zh("有 {k} 个分组的值为空（例如没有花费、分母为 0），不参与排名{tail}；回答里说明一句", { k: r.unranked, tail: r.limit ? "" : zh("，排在最后") }));
+  return out;
+}
+
 export function metricAnswerNotes(r: MetricResult): string[] {
   const out: string[] = [];
   out.push(zh("回答里写明口径：{label}", { label: metricSourceLabel(r.provenance) }));
@@ -298,6 +329,8 @@ export function metricAnswerNotes(r: MetricResult): string[] {
       through: r.coverage?.through,
       reason: r.coverage?.reason,
       ratio: r.coverage?.ratio,
+      failed: r.coverage?.failed,
+      tool: "compute_metric",
       sourceErrors: (r.sourceErrors ?? []).map((s) => ({ label: s.source, message: zh(s.message, s.params), next: s.next })),
     }),
   );
@@ -359,6 +392,12 @@ const metricParams = Type.Object({
       { description: "只留下值满足条件的分组（「上个月买超过 1000 的会员」写 groupBy 会员 + { op: \">\", value: 1000 }），按值从高到低排；列名单用它，不要自己从 rows 里挑" },
     ),
   ),
+  order: Type.Optional(
+    Type.Union([Type.Literal("asc"), Type.Literal("desc")], {
+      description: "排名问题按值排序（要 groupBy）：asc 从低到高（「ROAS 最差的」「花费最少的」），desc 从高到低（「最好的」「花费最多的」）。值为空（例如没有花费）的分组不参与排名、排在最后",
+    }),
+  ),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "排名只要前几个（配合 order；「最差的 3 个」写 3）：rows 只留前 N 个、带名次 rank，并给这 N 个的合计 topTotal" })),
 });
 
 // ---------------------------------------------------------------- describe_ontology
@@ -629,6 +668,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
         through: live.coverage.through,
         reason: live.coverage.reason,
         ratio: live.coverage.ratio,
+        failed: live.coverage.failed,
+        tool: "query_objects",
         sourceErrors: live.sources.filter((s) => s.error && s.rows === 0).map((s) => ({ label: s.label, message: zh(s.error!.message, s.error!.params), next: s.error!.next })),
       }),
     );
@@ -681,7 +722,18 @@ export const queryObjectsTool = query;
 
 // ---------------------------------------------------------------- 同一组读函数（P1 N8：Agent 工具与应用 kumi.ontology 共用）
 
-export type MetricArgs = { metric: string; period: Period; groupBy?: string[]; grain?: "day" | "week" | "month"; filters?: Record<string, unknown>; compare?: "previous_period" | "counterpart"; having?: { op: ">" | ">=" | "<" | "<="; value: number } };
+export type MetricArgs = {
+  metric: string;
+  period: Period;
+  groupBy?: string[];
+  grain?: "day" | "week" | "month";
+  filters?: Record<string, unknown>;
+  compare?: "previous_period" | "counterpart";
+  having?: { op: ">" | ">=" | "<" | "<="; value: number };
+  /** 排名：按值排序（asc 最差 / 最少在前）；limit 只留前 N 个并给合计 topTotal */
+  order?: "asc" | "desc";
+  limit?: number;
+};
 
 const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) => a > b, ">=": (a, b) => a >= b, "<": (a, b) => a < b, "<=": (a, b) => a <= b };
 
@@ -707,6 +759,17 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
     (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
   }
+  // 排名（「上周 ROAS 最差的 3 个活动」）：服务端排好、给名次与前 N 个的合计，模型不用自己挑、自己加
+  const order = params.groupBy?.length ? (params.order ?? (params.limit ? "desc" : undefined)) : undefined;
+  const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
+  let ranking: { order: "asc" | "desc"; limit?: number; of: number; unranked: number } | null = null;
+  let topTotal: MetricTotal | undefined;
+  if (order) {
+    const ranked = rankRows(res.rows, { order, ...(limit ? { limit } : {}), ...rankOptions(rt, res.metric.name) });
+    res.rows = ranked.rows;
+    topTotal = ranked.topTotal;
+    ranking = { order, ...(limit ? { limit } : {}), of: ranked.of, unranked: ranked.unranked };
+  }
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
@@ -723,7 +786,10 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),
+      ...(ranking ? rankingNotes(ranking, res.rows.length, !!topTotal) : []),
     ],
+    ...(ranking ? { ranking } : {}),
+    ...(topTotal ? { topTotal } : {}),
     ...(notes.length ? { notes } : {}),
     ...(warnings.length ? { warnings: warnings.map((w) => inLang(w.message, w.params)) } : {}),
     ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
@@ -983,7 +1049,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +
-      "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。",
+      "列「谁超过 X」这类名单：groupBy 按对象拆，再写 having（{ op: \">\", value: 1000 }），服务端筛好、从高到低排，照 rows 列全并用 show_card 表格带来源，不要自己从 rows 里挑。" +
+      "排名问题（「上周 ROAS 最差的 3 个活动」）用 order + limit（{ order: \"asc\", limit: 3 }）：rows 是排好序的前 N 个（带 rank），卡片 $ref 引用这些行，这 N 个的合计用 topTotal（#/topTotal/value），不要自己加。",
     parameters: withOntology(metricParams),
     executionMode: "sequential",
     async execute(_id, params, _u, toolContext, _inv, context) {

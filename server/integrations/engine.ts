@@ -41,7 +41,10 @@ export function formatBytes(n: number): string {
 const MAX_ERROR_CHARS = 4000;
 /** access token 剩余有效期少于这么久就先刷新 */
 const REFRESH_SKEW_MS = 60_000;
-/** 一次调用（含读响应）的时限：默认 30 秒，INTEGRATION_TIMEOUT_MS 可调（测试用短的） */
+/** 一次调用（含读响应）的时限：默认 30 秒，INTEGRATION_TIMEOUT_MS 可调（测试用短的）；本体实时取数按这次查询剩下的时限另给（callIntegration 的 o.timeoutMs） */
+export function integrationTimeoutMs(): number {
+  return timeoutMs();
+}
 function timeoutMs(): number {
   const v = Number(process.env.INTEGRATION_TIMEOUT_MS);
   return Number.isFinite(v) && v > 0 ? v : 30_000;
@@ -359,6 +362,7 @@ export async function clientCredentialsToken(ctx: Context, integration: Resource
 /**
  * 调用集成的一个动作。input 是模型 / 应用 / 试调用给的参数（已经是对象）；o.signal 是外部的取消信号（运行被停止）；
  * o.maxBytes 是响应体最多读多少字节（默认 MAX_RESPONSE_BYTES；引擎内部取数传 engineMaxResponseBytes()）。
+ * o.timeoutMs 是这次调用的时限（默认 INTEGRATION_TIMEOUT_MS / 30 秒）：本体实时取数按这次查询剩下的时限给，指标计算（60 秒）不被 30 秒卡住。
  * 返回平台的状态与响应（JSON 能解析就解析）；没连接 409，地址 / 参数不合法 400，超时 504，连不上 502。
  */
 export async function callIntegration(
@@ -366,7 +370,7 @@ export async function callIntegration(
   integration: Resource<IntegrationConfig>,
   actionName: string,
   input: Record<string, unknown>,
-  o: { signal?: AbortSignal; maxBytes?: number } = {},
+  o: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number } = {},
 ): Promise<IntegrationCallResult> {
   const cfg = integration.data;
   const action = cfg.actions?.find((a) => a.name === actionName);
@@ -400,14 +404,14 @@ export async function callIntegration(
     env = { ...env, oauth: { ...env.oauth, accessToken: token, expiresAt: undefined } };
   }
 
-  const ms = timeoutMs();
+  const ms = o.timeoutMs && o.timeoutMs > 0 ? Math.ceil(o.timeoutMs) : timeoutMs();
   const deadline = AbortSignal.timeout(ms);
   const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
   const failed = (e: unknown): never => {
     if (e instanceof ApiError) throw e;
     if (o.signal?.aborted) throw o.signal.reason ?? e;
     if (deadline.aborted || (e as { name?: string })?.name === "TimeoutError")
-      fail(504, "调用「{name}」超时（{seconds} 秒）", { name: integration.name, seconds: Math.round(ms / 1000) });
+      fail(504, "调用「{name}」超时（{seconds} 秒）", { name: integration.name, seconds: Math.max(1, Math.round(ms / 1000)) });
     fail(502, "无法连接「{name}」，请检查基础地址或稍后重试", { name: integration.name });
   };
   const send = async (credentials: CredentialEnvelope | null) => {

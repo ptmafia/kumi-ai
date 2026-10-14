@@ -31,12 +31,14 @@ export type FakePlatforms = {
   shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; tokensIssued: number };
   ga4: { rows: Ga4Row[] };
   /** 某个平台的请求一律回这个状态（times 次后恢复；不写 times = 一直） */
-  fail: Partial<Record<FakePlatform, { status: number; times?: number; /** 回这个响应体（不给就是通用错误） */ body?: unknown }>>;
+  fail: Partial<Record<FakePlatform, { status: number; times?: number; /** 回这个响应体（不给就是通用错误） */ body?: unknown; /** 只让这些请求失败（不给 = 全部） */ match?: (c: FakeCall) => boolean }>>;
   /** 某个平台的请求回一个超过 256 KB 的响应 */
   big: Partial<Record<FakePlatform, boolean>>;
   /** Meta insights 每条记录多带这么多字节（模拟 actions 数组很长的真实账户：页越大、日期越长，单次响应越大） */
   pad: Partial<Record<FakePlatform, number>>;
   delayMs: Partial<Record<FakePlatform, number>>;
+  /** 按请求顺序各用一个延迟（用完再看 delayMs）：模拟「第一次慢到超时、重试就好了」 */
+  delaySeq: Partial<Record<FakePlatform, number[]>>;
   /** 同时在处理的请求最多有几个（按平台；reset 清零）：验证并发上限 */
   maxInFlight: Partial<Record<FakePlatform, number>>;
   calls: FakeCall[];
@@ -94,6 +96,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     big: {} as FakePlatforms["big"],
     pad: {} as FakePlatforms["pad"],
     delayMs: {} as FakePlatforms["delayMs"],
+    delaySeq: {} as FakePlatforms["delaySeq"],
     maxInFlight: {} as FakePlatforms["maxInFlight"],
     calls: [] as FakeCall[],
   };
@@ -125,13 +128,13 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       shopTokens.add(token);
       return json(200, { access_token: token, scope: "read_orders,read_customers", expires_in: 86399 });
     }
-    const delay = state.delayMs[platform];
+    const delay = state.delaySeq[platform]?.length ? state.delaySeq[platform]!.shift() : state.delayMs[platform];
     inFlight[platform] = (inFlight[platform] ?? 0) + 1;
     state.maxInFlight[platform] = Math.max(state.maxInFlight[platform] ?? 0, inFlight[platform]!);
     if (delay) await new Promise((r) => setTimeout(r, delay));
     inFlight[platform]!--;
     const f = state.fail[platform];
-    if (f && (f.times === undefined || f.times > 0)) {
+    if (f && (f.times === undefined || f.times > 0) && (!f.match || f.match(state.calls[state.calls.length - 1]))) {
       if (f.times !== undefined) f.times--;
       return json(f.status, f.body ?? { error: { message: `fake ${platform} error ${f.status}`, code: f.status } });
     }
@@ -254,6 +257,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     big: state.big,
     pad: state.pad,
     delayMs: state.delayMs,
+    delaySeq: state.delaySeq,
     maxInFlight: state.maxInFlight,
     calls: state.calls,
     callsOf: (p) => state.calls.filter((c) => c.platform === p),
@@ -263,6 +267,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       for (const k of Object.keys(state.big)) delete state.big[k as FakePlatform];
       for (const k of Object.keys(state.pad)) delete state.pad[k as FakePlatform];
       for (const k of Object.keys(state.delayMs)) delete state.delayMs[k as FakePlatform];
+      for (const k of Object.keys(state.delaySeq)) delete state.delaySeq[k as FakePlatform];
       for (const k of Object.keys(state.maxInFlight)) delete state.maxInFlight[k as FakePlatform];
     },
     integrations() {

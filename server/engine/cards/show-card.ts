@@ -162,13 +162,13 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       else if (v.status === "degraded")
         parts.push(
           card.type === "table"
-            ? `数字核对：${v.unverified.length} 个格子没有找到出处，卡片上已经标出这几个格子：${v.unverified.slice(0, 12).join("、")}。要修正就用同一个标题重新调用 show_card（用 $ref 引用工具结果里的值），新卡片会替换这张；不要换个标题再出一张同样的表`
-            : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张`,
+            ? `数字核对：${v.unverified.length} 个格子没有找到出处，卡片上已经标出这几个格子：${v.unverified.slice(0, 12).join("、")}。要修正就用同一个标题重新调用 show_card（用 $ref 引用工具结果里的值），新卡片会替换这张（直接重发，不用跟用户解释）；不要换个标题再出一张同样的表`
+            : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张（直接重发，不用跟用户解释）`,
         );
       else parts.push("卡片里没有要核对的数字");
       const mc = v.metricConsistency;
       if (mc && mc.consistent < mc.labeled)
-        parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card`);
+        parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card（直接重发，不用跟用户解释）`);
       // 声明了却每行都空的列（界面会藏起来）：让模型补上或去掉
       if (card.type === "table") {
         const t = card.data as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] };

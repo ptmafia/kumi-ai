@@ -31,3 +31,12 @@ test("report_ontology_gap 的结果：本体里确实没有时，回答或提问
   const { REPORT_GAP_NOTE } = await import("../server/ontology/tools.ts");
   assert.match(REPORT_GAP_NOTE, /回答或提问之前先说缺什么、怎么补/);
 });
+
+test("叫法对不上去问之前，也先一句话说清本体里没有这个叫法、最接近的是哪个、都不是的话怎么补（门槛复跑 sonnet C05-2）", () => {
+  assert.match(KUMI_PROMPT, /问之前用一句话说清本体里没有这个叫法、最接近的是哪个，都不是的话怎么补/);
+});
+
+test("show_card 的数字核对要求重发时写明直接重发、不用跟用户解释（门槛复跑 sonnet H01-2：「上一张卡片里的数字是我手填的…重发」成了第一句）", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../server/engine/cards/show-card.ts", import.meta.url), "utf8");
+  assert.equal(src.split("直接重发，不用跟用户解释").length - 1, 3, "表格、其他卡片、指标口径三处");
+});

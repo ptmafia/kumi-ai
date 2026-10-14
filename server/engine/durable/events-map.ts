@@ -57,6 +57,7 @@
 // 或工具耗时（toolResult）。只在 durable 给出时带上（旧消息、延迟取回的回答没有）。前端忽略未知字段，后续「显示耗时」直接读。
 import type { AgentEvent, EntryRecord, SnapshotEvent, SubmissionId } from "@earendil-works/pi-durable";
 import { createStreamRedactor, type Redactor } from "../../redact.ts";
+import { createToolMarkupStream } from "../../../shared/tool-markup.ts";
 import type { SourceRef } from "../../../shared/sources.ts";
 
 /** 映射出的一条 Kumi 运行事件（写 events 表时 data 序列化成 JSON） */
@@ -122,7 +123,16 @@ export function createDurableEventMapper(o: DurableEventMapperOptions): DurableE
 
   let out: KumiRunEvent[] = [];
   const push = (type: string, data: Record<string, unknown> = {}) => out.push({ type, data });
-  const deltas = createStreamRedactor(hide, (delta) => push("text_delta", { delta }));
+  const redacted = createStreamRedactor(hide, (delta) => push("text_delta", { delta }));
+  // 模型把工具调用标记当文字写进来的（DeepSeek 类模型）先去掉，再脱敏（shared/tool-markup.ts；前端显示历史时同样去掉）
+  const markup = createToolMarkupStream((delta) => redacted.push(delta));
+  const deltas = {
+    push: (delta: string) => markup.push(delta),
+    flush: () => {
+      markup.flush();
+      redacted.flush();
+    },
+  };
 
   let attached = false;
   let turns = 0;

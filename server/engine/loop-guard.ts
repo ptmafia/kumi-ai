@@ -40,6 +40,7 @@ import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
 import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { hasToolMarkup } from "../../shared/tool-markup.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -125,7 +126,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -628,7 +629,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup"; content: string };
 
 /** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
 // i18n-ignore：按回答文字认
@@ -660,7 +661,9 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (!tools.size) return null;
   const text = assistantText(last);
   let kind: AskNudge["kind"] | null = null;
-  if (swallowedToolCall(last)) kind = "swallowed";
+  // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
+  if (hasToolMarkup(text)) kind = "markup";
+  else if (swallowedToolCall(last)) kind = "swallowed";
   else if (!canWrapUp(rec)) kind = null;
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";

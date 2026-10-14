@@ -29,6 +29,8 @@ import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/r
 import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../shared/subagent-report";
 import { isOntologyPublishedData, ONTOLOGY_PUBLISHED_TYPE } from "../../../shared/ontology/build/published";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
+import { isAbortedToolResult } from "../../../shared/harness-result.ts";
+import { stripToolMarkup } from "../../../shared/tool-markup.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
@@ -294,7 +296,9 @@ export function buildTurns(input: BuildInput): Turn[] {
       for (let i = 0; i < msgBlocks.length; i++) {
         const b = msgBlocks[i];
         if (b.type === "text") {
-          text += (text ? "\n\n" : "") + b.text;
+          // 模型把工具调用标记当文字写进来的（DeepSeek 类模型）不显示（shared/tool-markup.ts）
+          const visible = stripToolMarkup(String(b.text ?? ""));
+          if (visible) text += (text ? "\n\n" : "") + visible;
           lastTextBlockSeen = i;
         } else if (b.type === "toolCall") {
           if (text.trim()) {
@@ -349,7 +353,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       // fix F6：运行中止时补写的取消文本不算失败，标记为 stopped；被拒绝的审批仍然是 error。
       // 收尾轮里被平台拦下的调用（运行保护）同样只是没执行，不算失败
       const isError = Boolean(m.data?.isError);
-      meta.step.status = isError && (resultText.includes(CANCELLED_TEXT) || isFinalBlockText(resultText)) ? "stopped" : isError ? "error" : "done";
+      meta.step.status = isError && (resultText.includes(CANCELLED_TEXT) || isAbortedToolResult(resultText) || isFinalBlockText(resultText)) ? "stopped" : isError ? "error" : "done";
       if ((meta.step.toolName === "create_artifact" || meta.step.toolName === "save_asset" || meta.step.toolName === "publish_app") && !isError) {
         const a = parseArtifact(resultText);
         meta.step.artifactId = a?.id;
@@ -392,7 +396,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (meta) {
       if (meta.step.result === undefined && tool.status !== "running") {
         meta.step.result = liveResultText(tool.result);
-        meta.step.status = tool.status === "error" && isFinalBlockText(meta.step.result) ? "stopped" : tool.status;
+        meta.step.status = tool.status === "error" && (isFinalBlockText(meta.step.result) || isAbortedToolResult(meta.step.result)) ? "stopped" : tool.status;
         const details = (tool.result as { details?: unknown } | undefined)?.details;
         if (details !== undefined) meta.step.details = details;
         const reused = reusedStepOf(details);

@@ -24,6 +24,10 @@ const COND_ZH = /((低于|高于|超过|跌破|少于|多于|大于|小于|不�
 const COND_EN = /\b(alerts?|notif(?:y|ies)|reminds?|tells?|pings?|let)\s+(me|us|the team|the owner)\b[^.?!]{0,12}\b(when|if|whenever|once|know (when|if))\b|\b(when|if|whenever|once)\b[^.?!]{0,60}\b(drops?|falls?|goes|exceeds?|is (below|above|under|over)|gets?|hits?|reaches?|below|above|under|over)\b[^.?!]{0,40}\b(alert|notify|remind|tell|ping|let me know)\b/i;
 const COND_JA = /(下回ったら|上回ったら|超えたら|切ったら|になったら|達したら|を下回る|を超える)[^。？]{0,20}(知らせ|通知|教え|連絡)/;
 
+// i18n-ignore：按用户的话认意图（三语）
+// 明确要把结果发给谁 / 提醒谁（「…发给我」「…提醒我」「send me」「知らせて」）：和「每天盯…的场景」这种说用途的话区分开
+const ASKED = /(发给|发到|发我|推送给?|提醒|通知|告诉|报给|汇报给|邮件)|\b(send|email|mail|remind|notify|alert|tell|ping|deliver)\b|(送って|送る|知らせ|通知|教えて|連絡|メール)/i;
+
 const ZH_SCHEDULE = new RegExp(`${WHEN_ZH.source}[^。？?！!]{0,40}?${DO_ZH.source}`);
 const JA_SCHEDULE = new RegExp(`${WHEN_JA.source}[^。？?！!]{0,40}?${DO_JA.source}`);
 
@@ -58,6 +62,18 @@ export function automationHintPlan(text: string, o: { explicitBuild: string | nu
   if (o.explicitBuild === "agent")
     // i18n-ignore：给模型看的提示
     return { automation: kind === "schedule" ? "（补充）用户要的是新建 Agent，先按上面进入新建 Agent 的搭建；这个 Agent 建好后，如果要它每天 / 每周按时运行，再用 create_automation 建一个自动化，不要用自动化代替新建 Agent。" : null, build: true };
+  // 搭本体 / 场景、做应用这类搭建：「每天盯…」「每周复盘…」说的是搭出来的东西要看什么，不是要现在建自动化（stab-a 复测：模型顺手起草了每天 9:00 的自动化）。
+  // 用户明确要定时发给谁 / 条件提醒（ASKED）时先搭、搭完按用户说的建；没明确要时不建，结尾提一句就够
+  if (o.explicitBuild && kind) {
+    const tool = kind === "condition" ? "create_rule" : "create_automation";
+    // i18n-ignore：给模型看的提示
+    return {
+      automation: ASKED.test(text)
+        ? `（补充）用户要的是搭建，先按上面进入搭建；搭完再按用户说的用 ${tool} 建${kind === "condition" ? "一条自动规则" : "一个自动化"}（出确认卡），不要用它代替搭建。`
+        : "（补充）用户要的是搭建，「每天 / 每周…」说的是搭出来的东西要看什么，不是要你现在定时做：不要调用 create_automation，也不要建规则（create_rule）；搭完在回答结尾提一句「需要的话可以让它每天自动检查」就够。",
+      build: true,
+    };
+  }
   if (!kind) return { automation: null, build: true };
   return { automation: automationIntentHint(kind, { hasRuleTools: o.hasRuleTools }), build: false };
 }

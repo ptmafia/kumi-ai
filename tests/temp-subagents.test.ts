@@ -440,3 +440,82 @@ test("设置接口：所有者能改「并行子任务」，超范围夹到 1–
     await setPermissions(undefined);
   }
 });
+
+// 集成 2026-10-15：拒绝守卫（stab-a）覆盖子任务转发的确认卡——子任务里拒绝了，Kumi 自己再提同样的调用直接拦下、不再出卡
+test("拒绝守卫覆盖子任务：子任务转发的确认卡被拒绝后，Kumi 再提同工具同参数的调用直接拦下、不再出卡", async () => {
+  let calls = 0;
+  const { createServer } = await import("node:http");
+  const srv = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      calls++;
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as any).port}/pause`;
+    const tool = await created("tool", "暂停广告 2", { description: "暂停广告（写操作）", type: "http", url, method: "POST", schema: { type: "object", properties: { platform: { type: "string" } } }, headers: {}, approval: true, enabled: true });
+    const PAUSE = "tool_" + String(tool.id).slice(-12);
+    let retried = "";
+    model.setScript("ts-kumi", (i) => {
+      if (isChild(i)) {
+        if (/Meta/.test(i.lastUser)) return !i.toolResults.length ? { calls: [{ id: "p_meta", name: PAUSE, args: { platform: "meta" } }] } : { text: "处理结果：" + i.toolResults[0].content.slice(0, 80) };
+        return !i.toolResults.length ? { calls: [{ id: "t_time", name: TIME, args: {} }] } : { text: "现在的时间已取到" };
+      }
+      if (!isKumi(i)) return { text: "标题" };
+      // 第一轮派子任务；拿到结果后自己再提一次同样的暂停（参数顺序、空参数不同也算同一个）；再之后收尾
+      if (!i.toolResults.length)
+        return { calls: [{ id: "c_sub_guard", name: "run_subtasks", args: { tasks: [{ title: "停 Meta", goal: "暂停 Meta 上 ROAS 低于 1 的广告", tools: [PAUSE] }, { title: "看时间", goal: "看一下现在的时间", tools: [TIME] }] } }] };
+      if (i.toolResults.length === 1) return { calls: [{ id: "p_again", name: PAUSE, args: { platform: " meta " } }] };
+      retried = i.toolResults.at(-1)!.content;
+      return { text: "Meta 没有暂停：你拒绝了。" };
+    });
+    const { runId } = await startRun("分别处理 Meta 的广告和看一下时间");
+    let req: any[] = [];
+    for (let n = 0; n < 400 && !req.length; n++) {
+      req = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).filter((x) => /^停 Meta · /.test(x.name));
+      if (!req.length) await sleep(20);
+    }
+    assert.equal(req.length, 1, "子任务的确认卡转发到顶层");
+    assert.equal((await app.request(`/actions/${req[0].actionId}/decision`, "POST", { approved: false, reason: "先别停" })).status, 200);
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "completed", done.error);
+    assert.equal(calls, 0, "没有执行");
+    assert.match(retried, /用户已经拒绝过这个调用/, "Kumi 再提同样的调用被拦下");
+    assert.match(retried, /先别停/);
+    const all = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data));
+    assert.equal(all.length, 1, "不再出第二张确认卡：" + JSON.stringify(all.map((x) => x.name)));
+  } finally {
+    srv.close();
+  }
+});
+
+// 集成 2026-10-15：工具层外露核对（stab-b text-guard）覆盖子任务——标题、目标显示在工作卡片上，露了实现细节先退回改写、不派
+test("外露核对覆盖子任务：标题 / 目标里写了工具名、内部字段名时退回改写，不派；改好后照常派", async () => {
+  const results: { content: string; isError?: boolean }[] = [];
+  let childGoals: string[] = [];
+  model.setScript("ts-kumi", (i) => {
+    if (isChild(i)) {
+      childGoals.push(i.lastUser);
+      return { text: "结果：好" };
+    }
+    if (!isKumi(i)) return { text: "标题" };
+    if (!i.toolResults.length)
+      return { calls: [{ id: "c_leak", name: "run_subtasks", args: { tasks: [{ title: "按 store.city 看", goal: "用 compute_metric 算 Meta 上周花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
+    results.push(i.toolResults.at(-1)!);
+    if (i.toolResults.length === 1)
+      return { calls: [{ id: "c_ok", name: "run_subtasks", args: { tasks: [{ title: "按城市看 Meta", goal: "算 Meta 上周（2026-10-05 至 10-11）的花费", tools: [TIME] }, { title: "Google", goal: "看 Google 上周", tools: [TIME] }] } }] };
+    return { text: "汇总好了" };
+  });
+  const { runId } = await startRun("分别看 Meta 和 Google 上周花费");
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  assert.match(results[0].content, /用户看不懂的说法/, "第一次退回：" + results[0].content.slice(0, 200));
+  assert.match(results[0].content, /store\.city/);
+  assert.match(results[0].content, /compute_metric/);
+  assert.equal(childGoals.filter((g) => /compute_metric/.test(g)).length, 0, "退回的那次没有派");
+  assert.equal(new Set(childGoals).size, 2, "改好后两件都派了");
+  const kids = await findRows<any>("runs", { parentRunId: runId });
+  assert.equal(kids.length, 2, "只有改好后那一批子运行");
+});

@@ -468,7 +468,9 @@ const BUILD_CUES: [SessionBuildKind, RegExp][] = [
   ["app", /(做|建|搭|弄|生成|创建|新建)(一?个|一?张|一?份)?[^，。？?！!]{0,14}(看板|仪表盘|报表页|表单|收集表|小工具|应用|页面)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(dashboard|form|app|tracker|portal)\b|(ダッシュボード|フォーム|アプリ)[^。？]{0,10}(を)?(作|つく)/i],
   ["integration", /(接一下|接入|接进来|接上|对接|导入)[^，。？?]{0,10}(shopify|meta|google ?ads|ga4|tiktok|抖音|小红书|line|广告账户|店铺)|(shopify|meta|google ?ads|ga4|tiktok|抖音)[^，。？?]{0,12}(的数据|数据)?[^，。？?]{0,4}(接进来|接入|接一下|导进来)|\b(connect|pull in|hook up|integrate)\b[^.?!]{0,30}\b(shopify|google ads|meta|ga4|tiktok)\b|(shopify|meta|google ?広告|ga4|tiktok)[^。？]{0,16}(つないで|接続|取り込)/i],
   ["mcp", /\bmcp\b|(连上|接入|连接|接上|接一下)[^，。？?]{0,8}(notion|飞书|slack|hubspot|backlog|linear|github|figma)|(notion|飞书|slack|hubspot|backlog|linear|github|figma)[^，。？?]{0,8}(连上|接入|接上)|\b(hook up|connect|add)\b[^.?!]{0,20}\b(notion|slack|hubspot|backlog|linear|github|figma)\b|(notion|slack|hubspot|backlog)[^。？]{0,8}(を)?(接続|つない)/i],
-  ["ontology", /(搭|建|做|新建|创建)(一?个|一?套)?[^，。？?]{0,12}本体|\b(build|create|set up)\b[^.?!]{0,30}\bontology\b|オントロジー[^。？]{0,10}(を)?(作|つく)/i],
+  // 「建一个每天盯各活动花费和 ROAS 的场景」：场景（= 场景本体）在分句末尾时也是搭本体（stab-a 复测：没认出来时「每天盯」被当成定时自动化）；
+  // 「做一个场景分析」「618 场景里…」不算
+  ["ontology", /(搭|建|做|新建|创建)(一?个|一?套)?[^，。？?]{0,12}本体|(搭|建|新建|创建)(一?个|一?套)[^，。？?！!]{0,40}?场景(本体)?(?=\s*($|[，。？?！!,.；;]|吧|呗|出来))|\b(build|create|set up)\b[^.?!]{0,30}\bontology\b|\b(build|create|set up)\b[^.?!]{0,10}\b(an?|new)\s+(\w+\s+){0,3}?scenario\b(?!\s+(analysis|planning|plan|test))|オントロジー[^。？]{0,10}(を)?(作|つく)/i],
   ["agent", AGENT_CUE],
   ["skill", /(存成|写成|做成|保存成|沉淀成|整理成)(一?个)?技能|(做法|步骤|套路|流程|方法|思路)[^，。？?]{0,6}(存下来|保存下来|存起来)|\bas a skill\b|\binto a skill\b|\bsave this (approach|method|process|workflow|playbook)\b|スキル(に|として)|(やり方|手順)を保存/i],
 ];

@@ -160,6 +160,7 @@ export async function compileSubtaskTools(tc: ToolContext, kit: OntologyToolKit)
       " 件相互独立的子任务同时做（每件交给一个临时助手），全部做完后把每件的结果交回给你汇总。" +
       "只在这几件互不依赖、而且每件都要多次调用工具时用：例如 Meta / Google / Shopify 分别分析上周表现再出总复盘、几个数据来源分别取样与核对、几个业务模块分别起草对象与指标、发布前几组基准问题分别试算。" +
       "简单问题不用（一次 compute_metric 按维度分组就能答的「各渠道花费分别是多少」、只有一件事、后一件要用前一件的结果）；每件只要一两次取数时，在同一轮里一起调用几个工具比拆子任务快。" +
+      "标题和目标会显示在工作卡片上：用业务话写，不写工具名、内部编号、[step:…] 这类写法（要用的工具写在 tools 里）。" +
       "每件写一个短标题、写全的目标（子任务看不到这次对话：时间范围写成具体日期、口径、用哪个本体或来源、要算哪几个指标——子任务只做目标里写的）、它要的工具（只从你现在能用的里选）、要交回的结构。" +
       "派之前不用替子任务先查定义或取数，它们自己会查；需要的定义你已经知道就直接写进目标。" +
       "子任务不能提问、出卡片、保存、发布、进入或结束搭建；这些在汇总后由你来做。子任务里的写操作照常出确认卡。",
@@ -169,6 +170,10 @@ export async function compileSubtaskTools(tc: ToolContext, kit: OntologyToolKit)
     async execute(toolCallId: string, params: Static<typeof subtaskParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
       await kit.check(t, context);
       if (t.depth > 0) fail(409, "子任务里不能再拆子任务");
+      // 标题、目标显示在工作卡片上（转发的确认卡名字也前缀标题）：露了实现细节就退回改写（text-guard，与 show_card / ask_user 同一口径）；
+      // 目标按数据的值核对（只认确定是实现细节的：工具名、内部语法、内部编号、路径），指标的英文名照留
+      const { refuseLeaks } = await import("./text-guard.ts");
+      refuseLeaks(t, SUBTASK_TOOL, "子任务的标题和目标", [...params.tasks.map((x) => ({ text: x.title })), ...params.tasks.map((x) => ({ text: x.goal, data: true }))]);
       const { runSubtasks } = await import("./durable/subtasks-run.ts");
       const out = await runSubtasks({ toolCallId, toolContext: t, tasks: params.tasks, parallel: await parallelSetting(t.ctx.workspaceId), limits });
       // 计划不合规（件数、工具）：不派，原因交给模型改好再调或自己做

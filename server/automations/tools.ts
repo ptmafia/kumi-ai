@@ -142,6 +142,7 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
         "到点 Kumi 以用户的身份做 instruction 里写的事（读数、分析、写报告），结果发给 recipients，save_to_library 时同时存到资产库。" +
         "要用户确认：确认卡写清时间、每次做什么、发给谁、会不会改投放；确认后才建。" +
         "条件满足才提醒的（「ROAS 低于 1 就提醒我」「预算花到 90% 告诉我」）不用它，用 create_rule。用户只是问「自动化是什么」时不要调用。" +
+        "用户没要求定时做时不要主动调用：搭本体、搭场景、做应用时说的「每天盯…」是说它要看什么，搭完在结尾提一句可以让它每天自动检查就够。" +
         "参数不合法时不会出卡，按返回的原因改好再调。建好后告诉用户：在侧栏「自动化」里能看到、暂停、立刻运行一次。",
       parameters: createParams,
       executionMode: "sequential",

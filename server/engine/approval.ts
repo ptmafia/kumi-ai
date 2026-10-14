@@ -357,7 +357,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       // 可见，登记与上面的 findOneBy 之间没有 await。
       register();
     } else {
-      // 稳定性 S4：同一次运行里用户刚拒绝过同工具、同参数（规范化后）的调用：直接拦下，不再出卡，告诉模型不要重试。
+      // 稳定性 S4：同一轮里（顶层运行与它的子任务 / 子 Agent）用户刚拒绝过同工具、同参数（规范化后）的调用：直接拦下，不再出卡，告诉模型不要重试。
       // 参数改了是新的提议，照常出卡；超时 / 运行终止的强制拒绝不算（不是人的决定）。
       const refused = await humanRejected(ctx.workspaceId, rid, labelFor(name), args);
       if (refused) return { block: { reason: rejectedRetryReason(refused.reason) } };
@@ -578,9 +578,33 @@ export function normalizedArgs(v: unknown): string {
   return JSON.stringify(norm(v ?? {}));
 }
 
-/** 这次运行里人拒绝过的同工具、同参数的调用（decidedBy 是一个人；超时、运行终止、Solo 的拒绝不算） */
+/**
+ * 同一轮的运行：顶层运行和它派出的子运行（run_subtasks 的子任务、call_agent 的子 Agent，按 runs.parentRunId，重启后也认得）。
+ * 用户在子任务转发的确认卡上拒绝了，Kumi 自己或别的子任务再提同样的调用也要拦下（集成 2026-10-15）。
+ */
+export async function runFamily(workspaceId: string, runId: string): Promise<string[]> {
+  let root = runId;
+  const up = new Set([root]);
+  for (let i = 0; i < 6; i++) {
+    const r = await repo(Runs).findOne({ where: { id: root, workspaceId }, select: { id: true, parentRunId: true } });
+    if (!r?.parentRunId || up.has(r.parentRunId)) break;
+    root = r.parentRunId;
+    up.add(root);
+  }
+  const out = new Set([root, runId]);
+  let frontier = [root];
+  for (let i = 0; i < 6 && frontier.length && out.size < 200; i++) {
+    const kids = await repo(Runs).find({ where: { workspaceId, parentRunId: In(frontier) }, select: { id: true } });
+    frontier = kids.map((k) => k.id).filter((x) => !out.has(x));
+    for (const k of frontier) out.add(k);
+  }
+  return [...out];
+}
+
+/** 这一轮（顶层运行与它的子运行）里人拒绝过的同工具、同参数的调用（decidedBy 是一个人；超时、运行终止、Solo 的拒绝不算） */
 async function humanRejected(workspaceId: string, runId: string, label: string, args: unknown): Promise<{ reason: string | null } | null> {
-  const rows = await repo(Actions).find({ where: { workspaceId, runId, name: label, status: "rejected", kind: "approval" }, select: { id: true, args: true, decidedBy: true, reason: true } });
+  const runIds = await runFamily(workspaceId, runId).catch(() => [runId]);
+  const rows = await repo(Actions).find({ where: { workspaceId, runId: In(runIds), name: label, status: "rejected", kind: "approval" }, select: { id: true, args: true, decidedBy: true, reason: true } });
   const want = normalizedArgs(args);
   for (const r of rows) {
     if (!r.decidedBy || r.decidedBy === "solo" || r.decidedBy === "auto") continue;

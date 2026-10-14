@@ -129,3 +129,30 @@ test("交回的指标数：子任务里 compute_metric 成功的结果压成卡�
   assert.equal(out.subtasks[0].numbers[0].total.value, 253200);
   assert.match(out.next, /\$ref/);
 });
+
+// 集成：搭建 / 自动化 / 子任务三类提示的先后（明确搭建 > 自动化 > 子任务，server/engine/intent-hints.ts intentHintsByPriority）
+test("三类提示的先后：明确搭建 > 自动化 > 子任务（中英）", async () => {
+  const { intentHintsByPriority } = await import("../server/engine/intent-hints.ts");
+  const { explicitBuildKind, buildIntentHint } = await import("../server/engine/build-modes.ts");
+  const { automationHintPlan } = await import("../shared/automation-intent.ts");
+  const hintsFor = (s: string) => {
+    const plan = automationHintPlan(s, { explicitBuild: explicitBuildKind(s), hasRuleTools: true });
+    const sub = subtaskIntent(s);
+    return intentHintsByPriority({ build: plan.build ? buildIntentHint(s, { role: "owner" }) : null, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }).join("\n");
+  };
+  const only = (s: string, re: RegExp, not: RegExp[]) => {
+    const h = hintsFor(s);
+    assert.match(h, re, s);
+    for (const n of not) assert.doesNotMatch(h, n, s);
+  };
+  // 只像子任务：给子任务
+  only("分别分析 Meta、Google、Shopify 上周表现再出总复盘", /run_subtasks/, [/start_build/, /create_automation/]);
+  // 搭建 + 分别：只给搭建
+  only("分别给 Meta、Google 和 Shopify 建一个复盘分析的场景本体", /start_build/, [/run_subtasks/]);
+  only("新建一个 Agent，分别分析 Meta 和 Google 的投放", /kind: "agent"/, [/run_subtasks/]);
+  // 定时 + 分别：只给自动化（到点再拆）
+  only("每周一分别复盘 Meta、Google 和 Shopify 的投放，发给我", /第一步就调用 create_automation/, [/run_subtasks/, /start_build/]);
+  only("Every Monday, analyze Meta and Google separately and send me a recap", /第一步就调用 create_automation/, [/run_subtasks/]);
+  // 都不是：什么都不给
+  assert.equal(hintsFor("上周 ROAS 最差的 3 个活动"), "");
+});

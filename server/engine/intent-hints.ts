@@ -120,16 +120,26 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）
   // 明确说了新建 Agent / 智能体 / 助手时以新建 Agent 为准（搭建的强提示照常给），自动化提示降为一句补充（automationHintPlan）
   const plan = kumi && tc.labels.has("create_automation") ? automationHintPlan(userText, { explicitBuild: explicitBuildKind(userText), hasRuleTools: tc.labels.has("create_rule") }) : { automation: null, build: true };
+  let build: string | null = null;
   if (kumi && plan.build) {
     const { basisLang } = await import("../ontology/basis.ts");
-    const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
-    if (b) parts.push(b);
+    build = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
   }
-  if (plan.automation) parts.push(plan.automation);
   // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
   const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? subtaskIntent(userText) : null;
-  if (sub) parts.push(subtaskIntentHint(sub));
+  parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
   return parts.length ? parts.join("\n") : null;
+}
+
+/**
+ * 搭建 / 自动化 / 子任务三类提示的先后：明确搭建 > 自动化 > 子任务。
+ * 搭建与自动化的取舍在 automationHintPlan 里（搭建时自动化只补一句）；子任务提示只在前两类都没给时才给——
+ * 「分别给 Meta、Google 建一个场景」是搭建（start_build 里自己分步），「每周一分别复盘三个平台发给我」是自动化（到点再拆）。
+ */
+export function intentHintsByPriority(o: { build: string | null; automation: string | null; subtask: string | null }): string[] {
+  const out = [o.build, o.automation].filter((x): x is string => !!x);
+  if (!out.length && o.subtask) out.push(o.subtask);
+  return out;
 }
 
 // i18n-ignore：按个人记忆的原文认定义句。记忆多是 Kumi 改写过的句子（「用户团队的口径偏好：新客指 90 天内首单的客户」「说「转化」指店铺下单」

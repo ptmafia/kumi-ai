@@ -71,7 +71,7 @@ import { fetchUiResource, mcpToolResult, toolUiMeta, visibleToModel } from "./ui
 import { normalizeFormSchema } from "../../shared/schema-form.ts";
 import { reviewBlocked, startReviewPreview, startReviewTool } from "./cards/start-review";
 import { appToolPreview, integrationPreview } from "./cards/preview";
-import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
+import { BUILTIN_SKILL_ID_PREFIX, builtinSkill, builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
@@ -591,9 +591,11 @@ async function checkSkill(
 ) {
   await check(tc, context);
   const cfg = (await agentCfgOf(tc));
-  const skill = await resource(tc.ctx, skillId, "skill");
+  // 内置技能不落库（builtin:<名字>，builtin-skills.ts）：取内存里的一份，下面照常按开关授权
+  const skill = skillId.startsWith(BUILTIN_SKILL_ID_PREFIX) ? builtinSkill(tc.ctx, skillId.slice(BUILTIN_SKILL_ID_PREFIX.length)) : await resource(tc.ctx, skillId, "skill");
+  if (!skill) fail(403, "技能权限已撤销");
   // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
-  if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
+  if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill!))) fail(403, "技能权限已撤销");
 }
 
 /**

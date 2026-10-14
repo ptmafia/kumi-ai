@@ -14,6 +14,7 @@
  */
 import type { Step, StepStatus, Turn, TurnItem } from "./types";
 import { isFetchTool } from "../../../shared/final-answer";
+import { plainTitle } from "../../../shared/session-title";
 import { isInternalNotice } from "./serverText";
 import { implementationLeaks } from "../../../shared/implementation-leak";
 
@@ -112,7 +113,8 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
     const inProcess = k <= lastFetch;
     if (i.type === "text" && ((inProcess && isProcessText(i.markdown)) || trailingRow(k, i))) {
       place();
-      open = { id: i.id, text: i.markdown.trim(), steps: [], status: "done", notes: [], ...(i.streaming ? { streaming: true } : {}) };
+      // 过程话一行是纯文字（卡片里不渲染 Markdown）：去掉 **粗体**、`代码`、[链接](…) 这类标记，免得露出星号（用户截图 2026-10-14）
+      open = { id: i.id, text: plainTitle(i.markdown.trim()), steps: [], status: "done", notes: [], ...(i.streaming ? { streaming: true } : {}) };
       rows.push(open);
       return;
     }

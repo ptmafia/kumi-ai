@@ -19,8 +19,12 @@ const walk = (dir: string, out: string[] = []): string[] => {
 /** 新建 Agent 的入口：按钮文案、引导说明、新建页的链接（注释里提到地址不算） */
 const CTA = [/t\("新建 Agent"\)/, /t\("先新建一个 Agent/, /t\("先创建一个 Agent/, /t\("去 Agent 页新建/, /agentId: "new"/, /href="#\/agents\/new"/];
 
-/** 放行名单：批 1 回归（S1-7）时已清空——首页 Agent 选择器、集成「绑定到 Agent」对话框都已删除，不再有例外。 */
-const PENDING: Record<string, string> = {};
+/**
+ * 放行名单：批 1 回归（S1-7）时已清空——首页 Agent 选择器、集成「绑定到 Agent」对话框都已删除。
+ * 2026-10-14 用户反馈（明确说「创建 Agent」却被引去做了应用；Kumi 的创建能力要与原 Agent 对等）：输入框「+」里的搭建种类加「新建 Agent」，
+ * 与新建本体 / 新建应用 / 新建技能并列——是用户自己选的能力，不是引导，也不是表单式新建。只有这一处。
+ */
+const PENDING: Record<string, string> = { "src/features/home/kumiBuild.ts": "输入框「+」的搭建种类「新建 Agent」" };
 
 const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 

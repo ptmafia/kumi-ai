@@ -20,13 +20,13 @@ function specRows() {
   return out;
 }
 
-test("门槛表与设计 §1.5 一致：147 行、16 类、编号唯一，文字逐行相同", () => {
-  assert.equal(GATE_ROWS.length, 147);
-  assert.equal(new Set(GATE_ROWS.map((r) => r.id)).size, 147);
+test("门槛表与设计 §1.5 一致：148 行（第一版 147 + 2026-10-14 追加 D15）、16 类、编号唯一，文字逐行相同", () => {
+  assert.equal(GATE_ROWS.length, 148);
+  assert.equal(new Set(GATE_ROWS.map((r) => r.id)).size, 148);
   assert.deepEqual([...new Set(GATE_ROWS.map((r) => r.category))].sort(), Object.keys(GATE_CATEGORIES).sort());
   assert.equal(Object.keys(GATE_CATEGORIES).length, 16);
   const spec = specRows();
-  assert.equal(spec.length, 147);
+  assert.equal(spec.length, 148);
   const lv: Record<string, string> = { 阻塞: "block", 观察: "watch" };
   const st: Record<string, string> = { 新: "new", 现: "existing", "现（E5）": "existing", 待: "pending" };
   for (const [id, behavior, scenario, threshold, method, level, status] of spec) {
@@ -34,9 +34,9 @@ test("门槛表与设计 §1.5 一致：147 行、16 类、编号唯一，文字
     assert.ok(r, id);
     assert.deepEqual([r!.behavior, r!.scenario, r!.threshold, r!.methodText, r!.level, r!.status], [behavior, scenario, threshold, method, lv[level], st[status]], id);
   }
-  // 设计 §1.5 合计：待功能 23 行、阻塞 123、观察 24
+  // 设计 §1.5 合计：待功能 23 行、阻塞 124（第一版 123 + D15）、观察 24
   assert.equal(GATE_ROWS.filter((r) => r.status === "pending").length, 23);
-  assert.equal(GATE_ROWS.filter((r) => r.level === "block").length, 123);
+  assert.equal(GATE_ROWS.filter((r) => r.level === "block").length, 124);
 });
 
 test("「待」行写了等哪个功能、不挂测法；「现 / 新」行都有测法或 todo", () => {

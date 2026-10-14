@@ -15,7 +15,7 @@ export type GateCard = { type: string; title?: string; text: string; sources?: u
  * answer：回答本身——最后一次取数之后的全部文字（answerTextOf）；评判、「回答里要有」的检查看它。
  */
 export type GateTrace = { userText: string; reply: string; answer: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[] };
-export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill";
+export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent";
 export type GateExpect = {
   /** asked_first：第一次 compute_metric / query_objects 之前有 ask_user，且提问（问题 + 选项文字）里含这些关键词（每个都要出现；「a|b」表示任一） */
   askFirst?: string[];
@@ -64,6 +64,7 @@ export const BUILD_KIND_WORDS: Record<GateBuildKind, string[]> = {
   integration: ["接入", "集成", "数据源", "integration", "connect", "data source", "接続", "連携", "データソース"],
   mcp: ["MCP"],
   skill: ["技能", "skill", "スキル"],
+  agent: ["Agent", "智能体", "エージェント"],
 };
 
 /**

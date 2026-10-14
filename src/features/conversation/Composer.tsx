@@ -117,7 +117,7 @@ type Props = {
   };
 };
 /** 「让 Kumi 搭」每种搭建的图标：与侧栏、首页「试试」、连接与能力里同一个对象的图标一致（本体 / 接入数据 / 应用 / 技能 / MCP） */
-const BUILD_ICON: Record<string, LucideIcon> = { ontology: Network, integration: ArrowLeftRight, app: Compass, skill: BookPlus, mcp: Plug };
+const BUILD_ICON: Record<string, LucideIcon> = { ontology: Network, integration: ArrowLeftRight, app: Compass, skill: BookPlus, agent: Bot, mcp: Plug };
 const buildIcon = (id: string): LucideIcon => BUILD_ICON[id] ?? Hammer;
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {

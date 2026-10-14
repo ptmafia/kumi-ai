@@ -616,5 +616,10 @@ const dict: Record<string, string> = {
   "商店应用不能修改权限": "Permissions of store apps can't be changed",
   "只有能编辑这个应用的人能补上权限，请联系应用作者": "Only people who can edit this app can add permissions. Contact the app's author.",
   "应用代码里用到了 {scopes}，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）": "The app code uses {scopes}, but kumi-app.json doesn't request them in permissions. Add them, rebuild, then publish (otherwise people opening the app get a \"permission not granted\" error).",
+  "这个对话不在新建 Agent 的搭建里": "This chat isn't creating an agent right now",
+  "Kumi 自己的设置在「工作空间设置 → Kumi 助手」里改，不能当普通 Agent 改": "Kumi's own settings are in Workspace settings → Kumi assistant; it can't be edited like a regular agent",
+  "你没有这个 Agent 的编辑权限，请联系它的所有者": "You don't have permission to edit this agent. Ask its owner.",
+  "请给 Agent 起个名字": "Give the agent a name",
+  "请写好 Agent 的指令": "Write the agent's instructions",
 };
 export default dict;

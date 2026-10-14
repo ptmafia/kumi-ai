@@ -655,6 +655,16 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
         const verdict = await checkAppTarget({ ...t, build: before }, app);
         if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
       }
+      // 改已有 Agent（带 id）：同一条规则——只能是这个对话的 Agent、或用户这一轮点名 / 在提问卡上选了的（server/engine/agent-build-tools.ts）
+      if (kind === "agent" && params.id) {
+        const { checkAgentTarget } = await import("./agent-build-tools.ts");
+        const { resource } = await import("../store");
+        const agent = await resource({ ...t.ctx, trusted: false }, params.id, "agent");
+        const verdict = await checkAgentTarget({ ...t, build: before }, agent);
+        if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
+        // 页头「正在修改「X」」要名字：没给时用它现在的名字
+        if (!params.name) params.name = agent.name;
+      }
       let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
       // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
       if (kind === "app") {

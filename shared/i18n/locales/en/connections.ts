@@ -493,5 +493,7 @@ const dict: Record<string, string> = {
   "下载示例 SKILL.md": "Download sample SKILL.md",
   "点「接入 MCP」，告诉 Kumi 你要接哪个服务。": "Click \"Connect MCP\" and tell Kumi which service you want to connect.",
   "请联系工作空间所有者接入 MCP 服务。": "Ask the workspace owner to connect MCP services.",
+  "skill-title::新建 Agent": "New agent",
+  "问清用途，起草名称、指令、能力和确认方式，确认后保存成团队能 @ 的 Agent。新建 Agent 时 Kumi 自动用。": "Asks what it's for, drafts the name, instructions, capabilities and approval mode, then saves an agent your team can @ once you confirm. Kumi uses it automatically when you create an agent.",
 };
 export default dict;

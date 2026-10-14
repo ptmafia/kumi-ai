@@ -307,7 +307,7 @@ test("evalCaseSchema 接受 gate 字段；坏形状拒绝", () => {
   assert.deepEqual((ok as any).data.gate, gate);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { writeGate: true } }).success, true);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { replyLanguage: "fr" } }).success, false);
-  assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { buildKind: "agent" } }).success, false);
+  assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { buildKind: "website" } }).success, false);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { sources: [{ kind: "file", name: "x" }] } }).success, false);
   assert.equal(evals.evalCaseSchema.safeParse({ input: "x", gate: { unknown: 1 } }).success, false);
 });

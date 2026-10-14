@@ -20,6 +20,8 @@ const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
   "ontology-builder": () => t("skill-title::新建本体"),
   "app-creator": () => t("skill-title::新建应用"),
   "skill-creator": () => t("skill-title::新建技能"),
+  "agent-creator": () => t("skill-title::新建 Agent"),
+  "mcp-creator": () => t("skill-title::接入 MCP"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -40,6 +42,7 @@ const START_BUILD_NAME: Record<string, () => string> = {
   app: () => t("开始新建应用"),
   mcp: () => t("开始接入 MCP"),
   skill: () => t("开始新建技能"),
+  agent: () => t("开始新建 Agent"),
 };
 
 const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
@@ -72,6 +75,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_mcp: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.name) ? t("保存 MCP 连接「{name}」", { name: str(a.name) }) : t("保存 MCP 连接") }),
   list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
   enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
+  // 新建 Agent（server/engine/agent-build-tools.ts）
+  list_agent_options: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("查看可以给 Agent 用的能力") }),
+  get_agent: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("读取 Agent 的配置") }),
+  save_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: str(a.name) ? t("保存 Agent「{name}」", { name: str(a.name) }) : t("保存 Agent") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),

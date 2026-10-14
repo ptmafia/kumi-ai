@@ -13,8 +13,9 @@ const noop = () => {};
 const render = (props: any) => renderToStaticMarkup(h(Composer, { value: "", onChange: noop, placeholder: "问 Kumi…", onSend: noop, onSteer: noop, onStop: noop, mode: "idle", ...props }));
 
 test("buildOptionsFor：按角色只放有权限的项，接入 MCP 只给所有者", () => {
-  assert.deepEqual(buildOptionsFor("owner").map((o) => o.label), ["新建本体", "接入数据", "新建应用", "新建技能", "接入 MCP"]);
-  assert.deepEqual(buildOptionsFor("editor").map((o) => o.id), ["ontology", "integration", "app", "skill"]);
+  assert.deepEqual(buildOptionsFor("owner").map((o) => o.label), ["新建本体", "接入数据", "新建应用", "新建技能", "新建 Agent", "接入 MCP"]);
+  // 新建 Agent 与「连接与能力 → Agent」的「让 Kumi 新建」同一条权限：编辑者以上
+  assert.deepEqual(buildOptionsFor("editor").map((o) => o.id), ["ontology", "integration", "app", "skill", "agent"]);
   assert.deepEqual(buildOptionsFor("member"), []);
   assert.deepEqual(buildOptionsFor("viewer"), []);
   assert.equal(buildLabel("mcp"), "接入 MCP");

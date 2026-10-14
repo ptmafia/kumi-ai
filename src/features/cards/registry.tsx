@@ -14,6 +14,7 @@ import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { IntegrationCard, NeedsConnectionCard } from "../conversation/IntegrationCard";
 import { PublishFailedCard } from "../conversation/Notices";
 import { McpAuthorizeCard, parseMcpAccessNeed } from "./McpAuthorizeCard";
+import { AgentSavedCard, parseSavedAgent } from "../agents/AgentSavedCard";
 import { OntologyPublishedCard } from "../ontology/PublishInChat";
 import { isOntologyPublishedData } from "../../../shared/ontology/build/published";
 import { firstSentence } from "../conversation/stepSummary";
@@ -138,6 +139,11 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
   // Kumi 的「接入 MCP」：要授权 / 要密钥时挂授权卡
   save_mcp: mcpAccessCard,
   list_mcp_tools: mcpAccessCard,
+  // Kumi 的「新建 Agent」：保存后挂结果卡（打开 Agent、怎么 @ 它）
+  save_agent: (s) => {
+    const a = s.status === "done" ? parseSavedAgent(s.result) : undefined;
+    return a ? <AgentSavedCard key={`${s.id}-agent`} agent={a} /> : null;
+  },
 };
 
 /** 不按工具名、按步骤状态挂的卡片：系统集成动作因为没连接 / 授权失效而失败 */

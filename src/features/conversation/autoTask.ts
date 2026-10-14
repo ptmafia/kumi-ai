@@ -13,6 +13,8 @@ export function autoTaskText(a: AutoTaskTitle): TaskTitle {
       return { doing: t("正在搭建「{name}」", { name: a.target }), done: t("搭建了「{name}」", { name: a.target }) };
     case "connect":
       return { doing: t("正在接入「{name}」", { name: a.target }), done: t("接入了「{name}」", { name: a.target }) };
+    case "continue":
+      return { doing: t("正在接着改「{name}」", { name: a.target }), done: t("改好了「{name}」", { name: a.target }) };
     case "request":
       return { doing: a.text, done: a.text };
   }

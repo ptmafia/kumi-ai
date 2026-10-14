@@ -31,7 +31,7 @@
 
 ## 运行与能力
 
-- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧边栏应用条目的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与侧边栏应用菜单」）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
+- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧边栏应用条目的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与侧边栏应用菜单」）。应用页开着时在会话里发布了新版本：回到前台（窗口获得焦点 / 页面重新可见）时重新取一次详情，版本变新就换上并提示「已更新到 vN」（`src/features/apps/appFreshness.ts`）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - 资产库里点开应用（资产详情 `#/assets/<id>`）就地换到应用设置页（`replaceRoute`），不再有单独的资产详情面板（以前的发布地址、iframe 嵌入代码、「已发布 · N 个文件」用户看不懂，见下「应用设置」）。缩略卡写「已发布 · vN」或「已停用」。
 - 发布地址是供应商默认域名时（`shared/hosted-url.ts`），缩略卡、应用设置的「嵌入到其他网站」、访问地址对话框只写「Kumi 托管地址」，「复制访问链接」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。

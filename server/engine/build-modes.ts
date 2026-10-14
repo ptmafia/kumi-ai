@@ -512,7 +512,7 @@ function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): 
   const app =
     b.kind === "app"
       ? b.target?.id
-        ? "进入后先用 open_app_project 恢复这个应用的源码（传上面的 id），在原基础上改好再发布新版本；不要去改别的应用。"
+        ? "进入后先用 open_app_project 恢复这个应用的源码（传上面的 id；直接调 open_app_project 也会自动重新进入），在原基础上改好再发布新版本；不要去改别的应用。"
         : "这个对话的应用还没发布过（没有 id、没有源码可恢复）：进入后在这个对话里接着做它，不要用 search_assets 按名字去找别的应用来改；用户说的问题像是另一个已有应用的（例如名字对得上），先用 ask_user 问「是要改「X」吗？」并列出候选，用户选了再打开。"
       : b.target?.id
         ? "只改这个对话搭过的那一个，不要换成别的对象。"
@@ -573,6 +573,39 @@ export const START_BUILD_DESCRIPTION =
   "skill = 把一套步骤 / 做法存下来以后照做（「把复盘做法存成技能」「From now on always do it this way」）。" +
   "只表达愿望、没说要做什么时先用 ask_user 问一次（选项写这几种搭建的名字）；问概念、问数、用已经接好的东西、写文案、出一张图都不调它。";
 
+/**
+ * 运行中进入（或重新进入）搭建：写会话标记、做应用时登记「制作中」、这次运行的有效配置打开搭建开关、换上搭建工具（下一次请求生效）。
+ * start_build 与「搭建结束后打开本会话的应用」（open_app_project 自动重新进入，reopenableApp）共用。
+ */
+export async function enterBuildInRun(t: ToolContext, kind: SessionBuildKind, target: BuildTarget | null | undefined, apply: (t: ToolContext) => Promise<boolean>): Promise<{ build: SessionBuild; applied: boolean }> {
+  let b = await startBuild(t.ctx, t.sessionId, kind, target, t.runId);
+  // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
+  if (kind === "app") {
+    const row = await repo(Sessions).findOne({ where: { id: t.sessionId, workspaceId: t.ctx.workspaceId }, select: { id: true, name: true } });
+    const { registerAppBuildOnSend } = await import("./apps/builds.ts");
+    await registerAppBuildOnSend(t.ctx, t.sessionId, row?.name ?? "", target?.name ?? "").catch((e) => console.warn("[build-modes] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
+    b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
+  }
+  const base = t.effectiveCfg;
+  if (base) t.effectiveCfg = withBuildFlags(base, kind, t.ctx.role);
+  t.build = b;
+  const applied = await apply(t).catch((e) => {
+    console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));
+    return false;
+  });
+  return { build: b, applied };
+}
+
+/**
+ * 搭建已经结束、但这个对话做过并发布过的应用（标记 kind=app 且带 id）：返回它。open_app_project 在搭建外也照样给，
+ * 打开时自动重新进入应用搭建（3008 2026-10-14 21:01：发布收尾后用户说「不显式了」，模型直接调 open_app_project 拿到「不可用」，
+ * 步骤标红，同一个会话里失败了 4 次）。用户自己点「结束搭建」结束的不算（尊重用户的决定，要改时模型先 start_build）。
+ */
+export function reopenableApp(b: SessionBuild | null | undefined): BuildTarget | null {
+  if (!b || b.active || b.kind !== "app" || !b.target?.id || b.endedBy === "user") return null;
+  return b.target;
+}
+
 /** start_build / end_build：只给 Kumi（不是 @ 点名、不是评估），免确认。成员 / 查看者没有搭建权限：不给 start_build（门槛 D05 / D12） */
 export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiTool<ToolContext>[] {
   const allowed = buildKindsFor(tc.ctx.role);
@@ -604,21 +637,9 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
         const verdict = await checkAppTarget({ ...t, build: before }, app);
         if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
       }
-      let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
-      // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
-      if (kind === "app") {
-        const row = await repo(Sessions).findOne({ where: { id: t.sessionId, workspaceId: t.ctx.workspaceId }, select: { id: true, name: true } });
-        const { registerAppBuildOnSend } = await import("./apps/builds.ts");
-        await registerAppBuildOnSend(t.ctx, t.sessionId, row?.name ?? "", params.name ?? "").catch((e) => console.warn("[build-modes] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
-        b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
-      }
-      const base = t.effectiveCfg;
-      if (base) t.effectiveCfg = withBuildFlags(base, kind, t.ctx.role);
-      t.build = b;
-      const applied = await kit.apply(t).catch((e) => {
-        console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));
-        return false;
-      });
+      const entered = await enterBuildInRun(t, kind, { id: params.id, name: params.name, layer: params.layer }, kit.apply);
+      let b = entered.build;
+      const applied = entered.applied;
       const m = BUILD_MODES[kind];
       const skill = await kit.skillBody(t, m.skill).catch(() => null);
       if (skill && !reentry && !b.skillGiven) {

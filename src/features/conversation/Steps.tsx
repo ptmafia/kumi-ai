@@ -11,11 +11,11 @@ import { joinList, t } from "@/lib/i18n";
 import { NextButton } from "@/features/ontology/ProblemNote";
 import { nextsInResult } from "../../../shared/ontology/step-next.ts";
 
-const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
+export const DOT = "inline-flex size-4 shrink-0 items-center justify-center rounded-full [&>svg]:size-2.5";
 const STATUS_TEXT: Record<StepStatus, string> = { running: t("进行中"), done: t("完成"), error: t("失败"), awaiting: t("等待确认"), stopped: t("未完成") };
 
 /** neutral：收起的步骤组摘要用——有步骤失败也不标红（失败标记只在展开后的那一步上），只用灰色的完成标记 */
-function StatusDot({ status, neutral = false }: { status: StepStatus; neutral?: boolean }) {
+export function StatusDot({ status, neutral = false }: { status: StepStatus; neutral?: boolean }) {
   // 运行中是一个静态的小点：「在做什么、多久了」写在署名后面的状态行里，全屏只有那一处在动（docs/ui-patterns.md「运行中与等待」）
   if (status === "running")
     return (
@@ -52,7 +52,7 @@ const MONO = new Set(["script"]);
 /** 等确认的步骤在等别人（只有运行发起人能确认，安全复审 K）：他的名字；会话页按这次运行提供 */
 export const StepWaitingForContext = createContext<string | null>(null);
 
-export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「思考」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean }) {
+export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false, current = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「思考」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean; /** 工作卡片里的当前一步：名字加深（WorkCard.tsx） */ current?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
@@ -65,7 +65,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
   return (
     <>
     {showModel && stepDurationLabel(step.modelMs) && <ModelRow ms={step.modelMs!} />}
-    <li className="flex flex-col" data-step-status={step.status}>
+    <li className="flex flex-col" data-step-status={step.status} {...(current ? { "data-work-current": "" } : {})}>
       <button
         type="button"
         aria-expanded={open}
@@ -74,7 +74,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
-        <span className={cn("min-w-0 truncate text-ink", MONO.has(step.kind) && "font-mono text-caption")} title={step.name}>
+        <span className={cn("min-w-0 truncate text-ink", MONO.has(step.kind) && "font-mono text-caption", current && "font-medium")} title={step.name}>
           {step.name}
         </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
@@ -175,7 +175,7 @@ function ModelRow({ ms }: { ms: number }) {
  * 折叠区（grid-template-rows 0fr ↔ 1fr）：高度直接切换，内容淡入淡出（panel 时长）——门槛 M09 只许动 transform / opacity，
  * 不过渡 grid-template-rows（逐帧重排）。收起时 inert：键盘与读屏都进不去；减少动态效果时直接切换（base.css）。
  */
-function Collapse({ open, children, className }: { open: boolean; children: ReactNode; className?: string }) {
+export function Collapse({ open, children, className }: { open: boolean; children: ReactNode; className?: string }) {
   return (
     <div
       data-collapse={open ? "open" : "closed"}

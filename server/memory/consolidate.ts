@@ -10,6 +10,7 @@
 //   6. 条件更新 session_digests.version（多实例下只有一个能提交）+ 同一事务里写记忆变更；规则不过的丢掉；
 //   7. 改了记忆就在摘要行上记「已更新记忆」的提示（用户下次打开这段对话时看到）。
 // 失败（模型报错、超时）抛出：调度器 1 分钟后重试，连续 3 次推迟 1 小时（scheduler.ts 的退避）。
+import { finalAnswerByMessage } from "../../shared/final-answer.ts";
 import { In, IsNull } from "typeorm";
 import { z } from "zod";
 import { getDataSource, repo } from "../db/data-source.ts";
@@ -233,10 +234,12 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   const all = await durableMessages(ctx, sessionId, runs);
   // 只读会话主人自己发起的那几轮（安全复审 J）：会话分享给别人编辑后，别人发的消息与给他的回答不进主人的记忆
   const mine = await runsStartedBy(owner, runs.map((r) => r.id));
-  // 只读用户与助手的文字：工具结果（含本体里标了个人信息的数据）、隐藏的系统说明一律不读
+  // 只读用户与助手的文字：工具结果（含本体里标了个人信息的数据）、隐藏的系统说明一律不读。
+  // 助手只读每次运行的最终回答：工具调用之间的过程话（「我先看一眼文档」）不是要记住的内容（shared/final-answer.ts）
+  const answers = finalAnswerByMessage(all);
   const lines: Line[] = all
     .filter((m) => (m.role === "user" || m.role === "assistant") && Number(m.createdAt) > upTo && mine.has(m.runId))
-    .map((m) => ({ role: m.role, text: memoryLineText(m.role, m.content), at: Number(m.createdAt) }))
+    .map((m) => ({ role: m.role, text: memoryLineText(m.role, m.role === "assistant" ? (answers.get(m.id) ?? m.content) : m.content), at: Number(m.createdAt) }))
     .filter((l) => l.text);
   if (!lines.some((l) => l.role === "user")) return { status: "skipped", reason: "nothing_new" };
   const newUpTo = Math.max(upTo, ...lines.map((l) => l.at));

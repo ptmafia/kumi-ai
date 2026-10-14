@@ -4,6 +4,7 @@
 // 每个指标返回 GateScore：reason 是一句中文（跑表报告直接用）；facts.why / facts.params 是 reason 的模板与参数，界面按语言翻译。
 import { interpolate, msg } from "./i18n/index.ts";
 import { stripMentionBlock } from "./mention.ts";
+import { PRESENT_TOOLS } from "./final-answer.ts";
 import type { SourceKind, SourceRef } from "./sources.ts";
 
 export type GateToolCall = { id?: string; name: string; args: Record<string, unknown>; isError?: boolean; resultText?: string; details?: unknown };
@@ -209,8 +210,8 @@ function visibleTextOf(b: any): string {
   return "";
 }
 
-/** 展示、提问与收尾的工具：不算「取数」，卡片前后、提问卡之前（「本体里没有…，你说的是哪个？」）、记住偏好前后的文字都属于回答 */
-const PRESENT_TOOLS = new Set(["show_card", "ask_user", "start_build", "remember", "forget_memory", "update_memory", "report_ontology_gap"]);
+/** 展示、提问与收尾的工具：不算「取数」，卡片前后、提问卡之前（「本体里没有…，你说的是哪个？」）、记住偏好前后的文字都属于回答。
+ * 与界面的工作卡片、记忆整理同一份（shared/final-answer.ts） */
 
 /**
  * 回答：最后一次取数（展示 / 收尾以外的工具调用）之后的全部助手文字，按顺序。

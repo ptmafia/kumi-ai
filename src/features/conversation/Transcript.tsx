@@ -41,6 +41,8 @@ import type { RunActivity } from "./runActivity";
 import { isInternalNotice, serverText } from "./serverText";
 import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
 import { StepGroup } from "./Steps";
+import { WorkCard, workTitle } from "./WorkCard";
+import { workLayout, type BodyItem } from "./workLayout";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
@@ -96,7 +98,7 @@ export type TranscriptData = {
    * 正在进行的这次运行（最后一轮）：当前阶段（署名后面的状态行、计时、说明）与推理累计时长。
    * 发送的瞬间就有（activity 是「正在思考…」），运行结束后为 null。docs/ui-patterns.md「运行中与等待」
    */
-  liveRun?: { activity: RunActivity | null; reasoningMs: number } | null;
+  liveRun?: { activity: RunActivity | null; reasoningMs: number; /** 运行开始时刻与等你的时间（工作卡片右上角的用时，不算等你的时间） */ startedAt?: number | null; waitedMs?: number; waitingSince?: number | null } | null;
   /** 每一轮所属运行的结果：失败 / 停止写在署名后面，完成的总用时写在最后一段回复的操作行，推理时长写在署名下面 */
   runInfo?: (turn: Turn) => TurnRunInfo | undefined;
   artifacts: ConversationArtifacts;
@@ -293,6 +295,10 @@ type TurnViewProps = {
   activity?: RunActivity | null;
   /** 推理累计时长：实时的与落库的取大的 */
   reasoningMs?: number;
+  /** 正在进行的运行从什么时候开始、等了你多久（工作卡片的用时；只给最后一轮） */
+  liveStartedAt?: number | null;
+  liveWaitedMs?: number;
+  liveWaitingSince?: number | null;
   /** 这一轮的运行结束了但没完成：failed 没能完成 · stopped 已停止 · limited 达到上限、收尾轮给出了总结（运行保护） */
   ended?: "failed" | "stopped" | "limited";
   /** 运行保护的提示（runs.guard，重新打开会话时补上；这一轮已经有同样的提示时不重复） */
@@ -319,7 +325,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const canRegen = v.isLast && !!t.user && branchOps && v.canRegenerate && t.items.some((i) => i.type === "text" || i.type === "steps");
   const needs = connectionNeeds(t);
   const cards = integrationCards(t);
-  const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
+  // 工作卡片（workLayout.ts）：最终回答之前的过程话与工具步骤合成一张卡片；正文按 layout.body 的顺序渲染
+  const layout = useMemo(() => workLayout(t, v.ended), [t, v.ended]);
+  const work = layout.card;
+  // 最终回答的最后一段：操作行（时间、复制、存到资产库、重新生成、加入评估集）只挂在它上面，一轮一次
+  const lastTextId = layout.answerIds.at(-1);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
   const who = v.bylineName ?? agent?.name ?? "Kumi";
   // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）。
@@ -361,12 +371,30 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   };
   // 步骤组在这一轮结束、或者后面已经有内容（开始出文字、卡片）时收起
   const settledAt = (id: string) => !t.running || t.items.findIndex((x) => x.id === id) < t.items.length - 1;
-  const renderItem = (i: TurnItem) => {
+  const renderItem = (i: BodyItem) => {
     switch (i.type) {
+      case "work":
+        return (
+          <WorkCard
+            key={i.id}
+            card={work!}
+            task={t.task}
+            who={who}
+            durationMs={v.durationMs}
+            activity={v.activity}
+            liveStartedAt={v.liveStartedAt}
+            liveWaitedMs={v.liveWaitedMs}
+            liveWaitingSince={v.liveWaitingSince}
+            notes={internalNotes.length ? internalNotes : undefined}
+          />
+        );
+      case "step_outputs":
+        // 收进卡片的步骤产出的资产、预览、集成卡片：留在正文原来的位置
+        return <Fragment key={i.id}>{stepCards(i.steps, stepEnv)}</Fragment>;
       case "steps":
         return (
           <Fragment key={i.id}>
-            <StepGroup steps={i.steps} settled={settledAt(i.id)} notes={i.id === lastStepsId && internalNotes.length ? internalNotes : undefined} />
+            <StepGroup steps={i.steps} settled={settledAt(i.id)} notes={!work && i.id === lastStepsId && internalNotes.length ? internalNotes : undefined} />
             {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
@@ -425,6 +453,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       }
       case "text": {
         const art = i.streaming ? null : (artifacts.inText.get(i.id) ?? null);
+        const isAnswer = i.id === lastTextId;
         return (
           <Fragment key={i.id}>
             <AssistantText
@@ -433,15 +462,18 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               tokens={i.tokens}
               createdAt={i.createdAt}
               showTokens={canEdit}
-              durationMs={i.id === lastTextId && !t.running && v.durationMs != null && !v.ended ? v.durationMs : undefined}
+              actions={isAnswer}
+              copyText={isAnswer ? layout.answerMarkdown : undefined}
+              // 有工作卡片时总用时写在卡片上（「6 步 · 2 分 40 秒」），回答下面不重复
+              durationMs={isAnswer && !work && !t.running && v.durationMs != null && !v.ended ? v.durationMs : undefined}
               waitedMs={v.waitedMs}
               credits={i.id === lastTextId && !t.running ? v.credits : undefined}
               // 一条消息被工具调用分成几段时，文本项 id 是「条目 id-t序号」；存的是整条消息
-              onSave={cb.saveMessage && !i.streaming ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
+              onSave={cb.saveMessage && !i.streaming && isAnswer ? () => cb.saveMessage!(i.id.replace(/-t\d+$/, "")) : undefined}
               saved={!!v.savedMessages?.has(i.id.replace(/-t\d+$/, ""))}
               onRegenerate={canRegen && i.id === lastTextId ? () => cb.regenerate(t) : undefined}
               // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
-              onAddToEvalSet={cb.evalRun && i.runId && i.id === lastTextId && !(t.running) ? () => cb.evalRun!(i.runId!, i.markdown, "addToSet") : undefined}
+              onAddToEvalSet={cb.evalRun && i.runId && isAnswer && !(t.running) ? () => cb.evalRun!(i.runId!, layout.answerMarkdown, "addToSet") : undefined}
             />
             {art && card(art.title, art.content, `${i.id}-art`)}
           </Fragment>
@@ -529,20 +561,21 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           kumi={v.bylineName ? v.bylineKumi : agent!.data.system === "kumi"}
           mentioned={v.bylineName ? v.bylineMentioned : undefined}
           live={!!v.activity && !v.activity.waiting && v.activity.kind !== "answer"}
-          status={v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} waitedMs={v.waitedMs} /> : undefined}
+          // 有工作卡片时，在做什么、没做完写在卡片上，署名后面不重复
+          status={work ? undefined : v.activity ? <LiveStatus activity={v.activity} /> : v.ended ? <EndedStatus kind={v.ended} ms={v.durationMs ?? null} waitedMs={v.waitedMs} /> : undefined}
         />
       )}
       {/* 出处（效果图 03a / 03b）：署名下、步骤与正文之上 */}
       {(t.items.length > 0 || !!v.activity || !!v.ended) && <SourcesLine sources={v.sources} />}
       {!!v.reasoningMs && <ReasoningLine ms={v.reasoningMs} />}
-      {t.items.map((i) => (
+      {layout.body.map((i) => (
         <Fragment key={i.id}>
           {/* 运行保护的提示排在停止原因前面（发生的先后），没有停止原因时排在最后 */}
           {i.id === "last-run-notice" && guardLines}
-          <MessageBoundary raw={rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
+          <MessageBoundary raw={i.type === "work" ? workTitle(work!, t.task, who) : i.type === "step_outputs" ? "" : rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
         </Fragment>
       ))}
-      {!t.items.some((i) => i.id === "last-run-notice") && guardLines}
+      {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
@@ -609,6 +642,9 @@ export function Transcript(p: TranscriptProps) {
           isLast={isLast}
           activity={live?.activity ?? null}
           reasoningMs={Math.max(live?.reasoningMs ?? 0, info?.reasoningMs ?? 0)}
+          liveStartedAt={live?.startedAt ?? null}
+          liveWaitedMs={live?.waitedMs ?? 0}
+          liveWaitingSince={live?.waitingSince ?? null}
           ended={ended}
           guardNotices={info && !live?.activity ? guardNotices(info.guard) : undefined}
           durationMs={info?.durationMs ?? null}

@@ -16,6 +16,7 @@
 // 运行之间与 cancel / steer / 排队撤回：给 wiring 一个「lane 外形」的把手（DurableLaneShim），登记进 harnessRunLanes /
 // cascadeLanes——cancelKumiRun、steerKumiRun、cancelQueuedKumiRun、命令轮询、abortRunCascade、运行保护的 requestRunCancel
 // 都不用改就作用在 durable 上（requestAbort → 会话 abort；steer / followUp → inbox；nextRun → 本进程队列，运行结束接力）。
+import { isFetchTool } from "../../../shared/final-answer.ts";
 import {
   defineExtension,
   hook,
@@ -467,7 +468,8 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
         if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {
-        if (!(ev.data.role === "toolResult" && msg?.toolName === "show_card")) answerOf.delete(runId);
+        // 展示 / 提问 / 收尾 / 任务标题不算取数（shared/final-answer.ts，与工作卡片同一口径）
+        if (!(ev.data.role === "toolResult" && msg?.toolName && !isFetchTool(msg.toolName))) answerOf.delete(runId);
         if (ev.data.role === "toolResult" && cardResendRequested(msg)) cardResendOf.add(runId);
         else cardResendOf.delete(runId);
       }

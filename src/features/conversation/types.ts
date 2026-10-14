@@ -173,4 +173,6 @@ export type Turn = {
   running: boolean;
   /** 这一轮属于哪次运行（用户消息或回复上的 runId）：署名按运行的 Agent */
   runId?: string;
+  /** 任务标题（Kumi 调用 set_task_title 给出，取最后一次）：工作卡片的标题与输入框下的状态行（WorkCard.tsx） */
+  task?: import("../../../shared/final-answer").TaskTitle;
 };

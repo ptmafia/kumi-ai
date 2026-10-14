@@ -1,6 +1,7 @@
 // 交互界面的评估（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §7）：评估集用例的 expectedUi、
 // 从一次运行里认出实际出了哪些界面、三个确定性指标（ui_choice、card_grounding、metric_consistency）、写明假设的预置标准。
 // 服务端（打分、质量统计、报告）与前端（用例编辑、结果展示）共用。
+import { finalAnswerText } from "./final-answer.ts";
 import { SHOW_CARD_TYPES } from "./cards/types.ts";
 import { msg } from "./i18n/index.ts";
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "./ontology/metric-consistency.ts";
@@ -100,20 +101,14 @@ export function observeUi(messages: MessageLike[], o: { preview: boolean; metric
   }
   if (o.preview) signals.add("preview");
   const metricValues = metricValuesOf(computed).map((v) => ({ ...v, ...metas.get(v.name) }));
-  // 最终回答（最后一条有文字的助手消息）里指标名后面的数字
-  const final = [...messages].reverse().find((m) => m.role === "assistant" && assistantText(m));
+  // 最终回答（最后一次取数之后的文字，shared/final-answer.ts）里指标名后面的数字
+  const final = finalAnswerText(messages);
   if (final && vocab.size) {
-    const t = textMetricConsistency(assistantText(final), [...vocab.values()], computed);
+    const t = textMetricConsistency(final, [...vocab.values()], computed);
     metricLabeled += t.labeled;
     metricConsistent += t.consistent;
   }
   return { signals: [...signals], cards, verified, degraded, ...(metricLabeled ? { metricLabeled, metricConsistent } : {}), ...(metricValues.length ? { metricValues } : {}), ...(actions.length ? { actions } : {}) };
-}
-
-function assistantText(m: MessageLike): string {
-  const c = m.data?.content;
-  if (typeof c === "string") return c.trim();
-  return Array.isArray(c) ? c.filter((b: any) => b?.type === "text" && typeof b.text === "string").map((b: any) => b.text).join("\n").trim() : "";
 }
 
 /** compute_metric 工具结果的 JSON（去掉开头的 [step:…]） */

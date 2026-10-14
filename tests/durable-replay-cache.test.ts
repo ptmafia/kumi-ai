@@ -110,19 +110,39 @@ test("shareDurableReader：同一会话的嵌套读取共用一次打开", async
   assert.equal(RC._sessionStateStats().sessions, 1);
 });
 
-test("回放缓存按提交条数淘汰最久没用的（宿主开着的不淘汰）", async () => {
+/** 一条约 5 KB 的提交（回放缓存按 writes 字节数计，1 个预算单位 ≈ 4 KB） */
+const bigConv = (n: number) => ({ type: "conversation", value: { id: n, metadata: { pad: "x".repeat(5000) } } }) as never;
+
+test("回放缓存按提交内容字节数淘汰：提交条数少、内容大也淘汰（审查第 12 条）", async () => {
   RC._resetSessionStatesForTests();
   const prev = process.env.SESSION_REPLAY_CACHE_COMMITS;
-  process.env.SESSION_REPLAY_CACHE_COMMITS = "3";
+  process.env.SESSION_REPLAY_CACHE_COMMITS = "1"; // ≈ 4 KB
+  try {
+    const addr = { workspaceId, sessionId: id("rc") };
+    const s = await DurableDbStorage.create(addr);
+    await s.commit([bigConv(1)], cc);
+    await s.close(cc);
+    assert.equal(RC.peekSessionState(addr), undefined, "1 条提交、约 5 KB：超过约 4 KB 的预算");
+    assert.ok(RC._sessionStateStats().bytes >= 0);
+  } finally {
+    if (prev === undefined) delete process.env.SESSION_REPLAY_CACHE_COMMITS;
+    else process.env.SESSION_REPLAY_CACHE_COMMITS = prev;
+  }
+});
+
+test("回放缓存按提交内容字节数淘汰最久没用的（宿主开着的不淘汰）", async () => {
+  RC._resetSessionStatesForTests();
+  const prev = process.env.SESSION_REPLAY_CACHE_COMMITS;
+  process.env.SESSION_REPLAY_CACHE_COMMITS = "3"; // ≈ 12 KB
   try {
     const addrs = [0, 1, 2].map(() => ({ workspaceId, sessionId: id("rc") }));
     for (const addr of addrs) {
       const s = await DurableDbStorage.create(addr);
-      await s.commit([conv(1)], cc);
-      await s.commit([conv(2)], cc);
+      await s.commit([bigConv(1)], cc);
+      await s.commit([bigConv(2)], cc);
       await s.close(cc);
     }
-    // 每个 2 条，上限 3 条：只留最近的一个
+    // 每个约 10 KB，上限约 12 KB：只留最近的一个
     assert.equal(RC._sessionStateStats().sessions, 1);
     assert.ok(RC.peekSessionState(addrs[2]));
     // 写者开着的不计入、不淘汰

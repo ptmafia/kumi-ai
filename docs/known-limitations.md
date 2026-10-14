@@ -6,7 +6,7 @@
 
 - **pi-durable 标为 Experimental**：上游 API 可能在小版本里变。依赖精确锁在 `1.1.0`（`pi-durable`、`pi-ai`、`chord`、`pi-mcp`），接触点都收在 `server/engine/durable/`。升级前先读上游 CHANGELOG，再跑 `tests/durable-*.test.ts`（含两个真 `kill -9` 的用例）与全量测试。
 - **钩子抛错会被吞掉**：pi-durable 只有 `beforeTool` 的抛错等于拦截，其余钩子抛错只上报（`onReport`）、运行照常。所以拦截一律靠返回值或 provider 层的 `deny`（积分闸），中止靠 `abort()`；新写钩子不能靠抛错拦东西。
-- **进程第一次打开会话要回放整段提交日志**：会话正文是 `session_commits` 上的提交日志，进程里第一次打开一个会话（重启后、换实例后、被回放缓存淘汰后）要按 seq 从头回放一遍；之后进程内留着回放好的状态（`server/engine/durable/replay-cache.ts`，按提交条数 LRU，`SESSION_REPLAY_CACHE_COMMITS`），再打开只追平新提交，会话由本进程开着时读路径直接读它的内存态。还没有落库快照：很长的会话（几千条提交）在新实例上第一次打开仍要几十毫秒；多实例下同一会话的连续消息落在不同实例时每次都是第一次。流式文字第一段立即提交、之后按 `SESSION_PROGRESS_MS`（默认 250ms）合并提交，调小会让日志更长。
+- **进程第一次打开会话要回放整段提交日志**：会话正文是 `session_commits` 上的提交日志，进程里第一次打开一个会话（重启后、换实例后、被回放缓存淘汰后）要按 seq 从头回放一遍；之后进程内留着回放好的状态（`server/engine/durable/replay-cache.ts`，按提交内容字节数 LRU，`SESSION_REPLAY_CACHE_COMMITS`，1 个单位 ≈ 4 KB），再打开只追平新提交，会话由本进程开着时读路径直接读它的内存态。还没有落库快照：很长的会话（几千条提交）在新实例上第一次打开仍要几十毫秒；多实例下同一会话的连续消息落在不同实例时每次都是第一次。流式文字第一段立即提交、之后按 `SESSION_PROGRESS_MS`（默认 250ms）合并提交，调小会让日志更长。
 
 ## 子 Agent
 

@@ -254,10 +254,7 @@ export class DurableDbStorage implements Storage {
     }
     const seq = prepared.apply();
     this.lastSeq = seq;
-    if (this.shared) {
-      this.shared.lastSeq = seq;
-      this.shared.tail = row.writes;
-    }
+    this.shared?.noteCommitted(seq, row.writes);
     return seq;
   }
 

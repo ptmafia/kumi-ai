@@ -82,6 +82,8 @@ export function QualityTab({ tab, agentId, data }: { tab: EvalTab; agentId?: str
       </div>
       {status && !status.available && <EvalUnavailable status={status} />}
       {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
+      {/* 隐私说明（安全复审 P）：评估读的是成员的真实对话，发给所有者选的评判模型 */}
+      {status?.available && <p data-eval-privacy className="m-0 text-caption text-ink-3">{t("评估会抽取成员的真实对话（个人记忆不发出），交给工作空间所有者选定的评判模型阅读打分。")}</p>}
       {tab === "overview" && target && (
         <AgentQualityView
           key={target}

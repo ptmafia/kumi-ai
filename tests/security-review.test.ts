@@ -488,3 +488,12 @@ test("O：预览页面的 HTML 响应带 connect-src 'self'（不能直接把数
   const js = new Response("1", { headers: { "content-type": "text/javascript" } });
   assert.equal(withPreviewPolicy(js), js);
 });
+
+test("P：评估读对话时一律遮住个人记忆（对话会发给评判模型）", async () => {
+  const { readSessionDetail } = await import("../server/engine/session-read.ts");
+  const runId = await runKumi(A, [{ name: "search_memory", args: { query: "预算" } }]);
+  await waitRunRow(runId);
+  const sid = (await repo(Runs).findOneByOrFail({ id: runId })).sessionId;
+  assert.match(JSON.stringify(await readSessionDetail(ctxA, sid)), /SEC777/, "主人自己读得到");
+  assert.doesNotMatch(JSON.stringify(await readSessionDetail(ctxA, sid, { maskMemory: true })), /SEC777/, "评估读的是遮住的");
+});

@@ -133,13 +133,14 @@ export type SessionDetailData = { messages: ChatMessage[]; runs: any[]; subRuns:
 export async function readSessionDetail(
   ctx: Context,
   session: string | { id: string; storagePath?: string | null; migratedAt?: number | null },
-  o: { locale?: Locale } = {},
+  /** maskMemory：不管谁看都遮住个人记忆（评估把对话发给评判模型时，安全复审 P） */
+  o: { locale?: Locale; maskMemory?: boolean } = {},
 ): Promise<SessionDetailData> {
   const d = await readSessionDetailRaw(ctx, session);
   // 不是会话主人：遮住主人的个人记忆（「用到」里的记忆、search_memory 的结果；server/engine/private-memory.ts）
   const id = typeof session === "string" ? session : session.id;
   const owner = (await repo(Sessions).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy;
-  const mask = memoryMaskFor(ctx.userId, owner, o.locale);
+  const mask = memoryMaskFor(o.maskMemory ? undefined : ctx.userId, owner, o.locale);
   if (!mask) return d;
   return {
     ...d,

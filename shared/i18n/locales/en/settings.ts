@@ -471,5 +471,6 @@ const dict: Record<string, string> = {
   "还没有已发布的 Agent。": "No published agents yet.",
   "运行上限": "Run limits",
   "只有工作空间所有者能改 Kumi 的权限与执行": "Only the workspace owner can change Kumi's permissions & execution",
+  "质量评估（「Kumi 助手 → 质量」与各 Agent 的评估）会抽取成员与 Kumi、Agent 的真实对话，交给工作空间所有者选定的评判模型阅读打分；对话里的个人记忆不发出。评判模型按它所在模型服务的条款处理这些内容。": "Quality evaluation (Kumi assistant → Quality, and agent evaluations) samples members’ real conversations with Kumi and agents and sends them to the judge model chosen by the workspace owner for scoring. Personal memory in those conversations is not sent. The judge model’s service terms govern how that content is handled.",
 };
 export default dict;

@@ -502,7 +502,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 ## 评估
 
-评估用 npm 包 `deepeval`（TypeScript SDK）在服务进程里评判，评判模型是工作空间里的一个模型连接。接口接受 API Key（便于 CI），按 Agent 作用域限制。
+评估用 npm 包 `deepeval`（TypeScript SDK）在服务进程里评判，评判模型是工作空间里的一个模型连接。隐私：评估（含 Kumi 的「质量」）会抽取成员的真实对话发给所有者选定的评判模型；读对话时个人记忆一律遮住（`readSessionDetail(…, { maskMemory: true })`），「数据与存储 → 数据处理说明」与质量页的说明行写明了这一点。接口接受 API Key（便于 CI），按 Agent 作用域限制。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|

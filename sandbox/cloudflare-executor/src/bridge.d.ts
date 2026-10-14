@@ -11,3 +11,7 @@ export declare function handleEnvRequest(
   deps: { token?: string; getSandbox(id: string): SandboxAdapter; previewUrl?(id: string, port: number): string },
 ): Promise<Response | null>;
 export declare function previewTargetOf(url: URL, referer: string | null): { id: string; port: number; path: string | null } | undefined;
+/** 预览 HTML 响应上追加的 CSP（安全复审 O） */
+export declare const PREVIEW_CSP: string;
+/** 给预览的 HTML 响应追加 CSP connect-src 'self'；101 与非 HTML 原样返回 */
+export declare function withPreviewPolicy(res: Response): Response;

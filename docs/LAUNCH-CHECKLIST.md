@@ -217,3 +217,9 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
 - **前提**：所有实例（3008 与正式环境）都已用新版本启动过、启动日志里「老会话迁移」那行 0 个失败（迁移在启动后于后台进行，不阻塞服务；还没轮到的会话被访问时按需先迁）；3008 库的副本先演练过一次（会话列表、详情、运行详情、子 Agent、兄弟分支逐项与迁移前一致）。
 - **删旧数据**：DATA_DIR/sessions 下的 JSONL 会话目录；`messages` 表；`session_commits` / `session_meta` 里 `<会话号>~legacy` 的行（迁移时改挂的旧 db:// 提交日志）；只为旧格式 / 旧运行时存在的列（`sessions.storagePath`、`sessions.migratedAt`、`sessions.needsResume`——旧运行时的「崩溃后懒收尾」标记，durable 下已不写——等）。删列要写一个新的数据库迁移。
 - **删代码**：`server/engine/durable/migrate-sessions.ts` 里的迁移部分（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData`，以及启动时的调用 `server/index.ts`、存储新建 / 打开前的补迁 `durable/storage.ts`、读路径的按需迁移 `durable/read.ts` 的 `migrateIfPending`）、`server/engine/durable/legacy-read.ts`、`tests/durable-migrate-sessions.test.ts` 与样本 `tests/fixtures/legacy-sessions/`；文档里同步删掉 `docs/DEPLOY.md`「其他调优项」的 `LEGACY_MIGRATION_DELAY_MS` 一行与 `.env.example` 里对应的那行。会话详情读迁来会话的 `kumi.legacy` 文档（子 Agent lane、兄弟分支、标签）与 `data.legacy`（messages 表来的运行号 / 时间）仍要保留，除非确认没有迁来的会话了。
+
+## 24. 应用发布换成自有域名
+
+- 现状（2026-10-14）：`CF_PUBLISH_URL_TEMPLATE` 还是供应商的默认域名（`kumi-dispatch.<子域>.workers.dev`）。用户可见处不能露出供应商域名，所以资产页、访问地址对话框里只写「Kumi 托管地址」，地址与嵌入代码只能复制（`shared/hosted-url.ts` 的 `isVendorHostedUrl`）；模型拿到的 `publish_app` 结果里也写明不要在回复里写出这个域名。在新窗口打开应用时，浏览器地址栏仍会显示这个域名。
+- 上线时：给分发 Worker 配一个自有域名（建议与 Kumi 不同站，子域名模式 `https://{name}.apps.<域名>/`，见 [DEPLOY.md](DEPLOY.md) 的说明），改 `CF_PUBLISH_URL_TEMPLATE`。不用改代码：地址不是供应商域名时界面自动照常显示地址与嵌入代码。已发布应用的地址要重新发布一次才会换到新域名。
+- 不做本站同源代理：应用的 iframe 带 `allow-scripts allow-same-origin`，与 Kumi 同源就等于没有沙箱（`src/components/AppFrame.tsx` 的 `isAppFrameUrl` 拒绝同源地址）。

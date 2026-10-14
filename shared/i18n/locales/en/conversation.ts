@@ -608,5 +608,8 @@ const dict: Record<string, string> = {
   "{name}没有执行：这个对话现在不在搭建里（或搭建已经结束）": "{name} didn't run: this conversation isn't in a build right now (or the build has ended)",
   "{name}没有执行：这次对话里用不了这个工具": "{name} didn't run: this tool isn't available in this conversation",
   "{name}失败：参数不对，Kumi 会改好再试": "{name} failed: the parameters were invalid; Kumi will fix them and retry",
+  "这次搭建里不再询问构建命令": "Don't ask again for build commands in this build",
+  "访问外部和发布仍会问": "external access and publishing still ask",
+  "允许构建命令": "Allow build commands",
 };
 export default dict;

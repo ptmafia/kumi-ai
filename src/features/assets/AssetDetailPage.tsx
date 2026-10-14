@@ -23,13 +23,14 @@ import { AssetHeader, type VersionOption } from "./AssetHeader";
 import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
 import { ASSET_KIND_LABEL, assetEditable, assetKind } from "./model";
 import { AppAssetPanel } from "./FileAsset";
+import { AppAssetEmbed } from "../apps/AppAssetEmbed";
 import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
 import { TRASHABLE, canTransfer, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
-import { assetSourceLabel, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { appVersionOf, assetSourceLabel, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
@@ -200,6 +201,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         ]
       : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本"), short: versions.status === "loading" ? "…" : t("当前") }];
   const session = sourceSessionState(asset.data.sessionId, sourceSession);
+  const appVersion = appVersionOf(asset);
 
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
   const publish = async (appName: string) => {
@@ -286,7 +288,8 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
       <AssetHeader
         name={shownName}
         source={assetSourceLabel(asset, data.resources, data.assistant?.agentId)}
-        meta={[versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
+        // 已发布应用的版本号是应用自己的发布版本（与应用页、侧栏一致，走查 s5：资产页写 v2、应用页写 v5），不是资产存档的序号
+        meta={[appVersion ? `v${appVersion}` : versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
         exposure={meta ? <ExposureLabel item={meta} /> : undefined}
         description={asset.data.description}
         canEdit={canEdit}
@@ -299,7 +302,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         session={session}
         onOpenSession={() => go({ name: "chat", sessionId: asset.data.sessionId })}
         versionValue={picked}
-        versionOptions={options}
+        versionOptions={appVersion ? undefined : options}
         versionsLoading={versions.status === "loading"}
         onVersion={setPicked}
         onBack={() => go({ name: "assets" })}
@@ -416,6 +419,8 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
             onUnpublish={unpublish}
             onRepublish={() => void republish()}
             onOpenApp={() => go({ name: "app", ref: `res:${asset.id}` })}
+            // 当前版本用应用页同一个宿主嵌入（走查 s4d：只嵌地址时应用连不上 Kumi）
+            preview={!old ? <AppAssetEmbed appRef={`res:${asset.id}`} canEditWorkspace={canEditRole(data.workspace.role)} /> : undefined}
           />
         ) : isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
           <ProjectPreview assetId={asset.id} canStart={canEdit} />

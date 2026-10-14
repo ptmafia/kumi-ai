@@ -77,20 +77,21 @@ export function AppBarView({
       <div className="flex h-11 items-center gap-2.5 px-4">
         <AppIcon name={detail.name} iconUrl={detail.iconUrl} className="size-5" />
         <span className="min-w-0 truncate text-ui font-semibold text-ink">{detail.name}</span>
-        <span className="text-caption text-ink-3">v{detail.version}</span>
+        <span className="shrink-0 text-caption text-ink-3">v{detail.version}</span>
+        {/* 窄屏（420）只留名字、版本与操作：来源 / 分享状态不挤成两行（走查 s4-weekly-420） */}
         {detail.source === "store" ? (
-          <span className="text-caption text-ink-3">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
+          <span className="hidden min-w-0 truncate text-caption text-ink-3 sm:inline">{t("来自应用商店 · {author}", { author: detail.ownerName || t("未知作者") })}</span>
         ) : (
-          detail.mine && <span className="text-caption text-ink-3">{detail.visibility === "workspace" ? t("已分享到工作空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见")}</span>
+          detail.mine && <span className="hidden shrink-0 text-caption whitespace-nowrap text-ink-3 sm:inline">{detail.visibility === "workspace" ? t("已分享到工作空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见")}</span>
         )}
         <span className="flex-1" />
         {onIterate && (
-          <Button size="sm" variant="secondary" onClick={onIterate}>
+          <Button size="sm" variant="secondary" className="shrink-0" onClick={onIterate}>
             {t("接着改")}
           </Button>
         )}
-        <label className="flex items-center gap-2 text-caption text-ink-3">
-          {t("固定到侧边栏")}
+        <label className="flex shrink-0 items-center gap-2 text-caption whitespace-nowrap text-ink-3">
+          <span className="hidden sm:inline">{t("固定到侧边栏")}</span>
           <Switch checked={detail.install.pinned} onCheckedChange={onTogglePin} aria-label={t("固定到侧边栏")} />
         </label>
         <DropdownMenu>

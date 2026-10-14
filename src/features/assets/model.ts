@@ -110,6 +110,11 @@ export function assetDescriptionUpdate(latest: Asset, description: string, resou
 }
 
 /** 当前版本号：版本表里存的是被替换掉的旧版本（m2-facts §2.1），当前 = 最大版本号 + 1；没有旧版本时是 v1。 */
+/**
+ * 已发布应用的版本号：应用自己的发布版本（data.version，与应用页、版本历史一致）；不是资产存档的序号（走查 s5：资产页写 v2、应用页写 v5）。
+ * 不是应用返回 0（用资产存档的版本）。
+ */
+export const appVersionOf = (asset: Pick<Asset, "data">): number => (asset.data?.format === "app" ? Number((asset.data as { version?: unknown }).version) || 0 : 0);
 export const currentVersion = (versions: { version: number }[]) => (versions.length ? Math.max(...versions.map((v) => v.version)) + 1 : 1);
 
 export const thumbScale = (width: number) => (width > 0 ? width / THUMB_WIDTH : 0);

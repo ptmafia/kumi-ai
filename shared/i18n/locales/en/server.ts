@@ -616,5 +616,9 @@ const dict: Record<string, string> = {
   "{name} 返回：{code}": "{name} returned: {code}",
   "授权服务器返回：{detail}": "The authorization server returned: {detail}",
   "登录已过期：回到 Kumi 登录后再重新连接。": "Your session has expired. Sign in to Kumi again, then reconnect.",
+  "这项权限要在 kumi-app.json 里声明，请让 Kumi 修改应用": "This permission has to be declared in kumi-app.json. Ask Kumi to update the app.",
+  "商店应用不能修改权限": "Permissions of store apps can't be changed",
+  "只有能编辑这个应用的人能补上权限，请联系应用作者": "Only people who can edit this app can add permissions. Contact the app's author.",
+  "应用代码里用到了 {scopes}，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）": "The app code uses {scopes}, but kumi-app.json doesn't request them in permissions. Add them, rebuild, then publish (otherwise people opening the app get a \"permission not granted\" error).",
 };
 export default dict;

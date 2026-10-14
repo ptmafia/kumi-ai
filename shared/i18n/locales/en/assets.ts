@@ -351,5 +351,10 @@ const dict: Record<string, string> = {
   "在执行环境里运行这个项目并预览，约 30 分钟没人查看会自动关闭。": "Runs this project in an execution environment for preview. It closes automatically after about 30 minutes without viewers.",
   "正在准备执行环境…": "Preparing the execution environment…",
   "来源已删除": "Source deleted",
+  "复制地址": "Copy address",
+  "Kumi 托管": "Hosted by Kumi",
+  "应用发布在 Kumi 托管的地址上；复制后可以分享或嵌入": "The app is published at a Kumi-hosted address. Copy it to share or embed.",
+  "Kumi 托管地址": "Kumi-hosted address",
+  "复制嵌入代码": "Copy embed code",
 };
 export default dict;

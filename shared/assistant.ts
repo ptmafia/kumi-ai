@@ -133,6 +133,9 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(num(b.startedAt) !== undefined ? { startedAt: num(b.startedAt) } : {}),
     ...(b.outcome === "published" || b.outcome === "ended" || b.outcome === "idle" ? { outcome: b.outcome } : {}),
     ...(b.keepName === true ? { keepName: true } : {}),
+    ...(b.sandboxGrant && typeof (b.sandboxGrant as { by?: unknown }).by === "string" && num((b.sandboxGrant as { at?: unknown }).at) !== undefined
+      ? { sandboxGrant: { by: (b.sandboxGrant as { by: string }).by, at: (b.sandboxGrant as { at: number }).at } }
+      : {}),
   };
 }
 

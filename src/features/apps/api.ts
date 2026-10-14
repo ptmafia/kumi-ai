@@ -1,4 +1,5 @@
-import { workspaceId } from "@/api";
+import { post, workspaceId } from "@/api";
+import type { AppDetail } from "../../../shared/types";
 import { locale, t } from "@/lib/i18n";
 import type { ToolConfirmRequest } from "../ui-host/UiPrompts";
 import { invokeWithConfirm, postInvoke } from "../ui-host/invokeHttp";
@@ -35,3 +36,6 @@ export async function invokeApp(
     { needConfirm: t("这个操作需要你确认后才会执行"), rejected: t("你拒绝了这次操作"), failed: t("调用失败") },
   );
 }
+
+/** 缺权限的一键处理（MissingPermissionBar）：授予已申请的，或补上申请并授予自己；返回最新的应用详情 */
+export const fixAppPermission = (ref: string, scope: string) => post<AppDetail>(`/apps/${encodeURIComponent(ref)}/permissions`, { scope });

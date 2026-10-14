@@ -381,3 +381,23 @@ test("安全边界：只给发起人本人、不能跨工作空间、匿名 401�
   const gone = await call({ token: g.body.token, capability: "user.get", args: {} });
   assert.ok(gone.status === 403 || gone.status === 404, `会话删了之后令牌失效：${gone.status} ${gone.text}`);
 });
+
+test("走查 s4c：预览打开期间心跳保活并报告状态——服务在：alive；服务停了：stopped；项目没了（执行环境被回收）：recycled；只给发起人", { timeout: 120_000 }, async () => {
+  const p = await previewInSandbox(modernBase, { explicitProject: true });
+  const status = (handle: string, as?: { cookie?: string; headers?: Record<string, string> }) => app.request("/apps/preview/status", "POST", { handle }, as);
+  const live = await status(p.handle);
+  assert.equal(live.status, 200, live.text);
+  assert.deepEqual(live.body, { alive: true });
+  const member = await app.addMember("editor");
+  assert.equal((await status(p.handle, member)).status, 403, "只给发起预览的人");
+  // 服务停了（项目还在）
+  const pidFile = join(rootDir, ws, p.sessionId, "projects", "pv.pid");
+  process.kill(Number(readFileSync(pidFile, "utf8").trim()));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual((await status(p.handle)).body, { alive: false, reason: "stopped" });
+  // 项目也没了：执行环境被回收（容器换了新的，磁盘是空的）
+  const { rmSync } = await import("node:fs");
+  rmSync(join(rootDir, ws, p.sessionId, "projects", "board"), { recursive: true, force: true });
+  assert.deepEqual((await status(p.handle)).body, { alive: false, reason: "recycled" });
+  assert.equal((await status("kpv1.bad.sig")).status, 400);
+});

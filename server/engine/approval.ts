@@ -213,6 +213,8 @@ export type ApprovalRunInfo = {
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
   /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容）。有说明时 autoApprove 免确认名单不放行（Solo 照常） */
   noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
+  /** 确认卡要不要给「这次搭建里不再询问构建命令」（走查 s4b，server/engine/build-modes.ts buildGrantOffer）：给时 approval_required.buildScope = "app" */
+  buildScopeFor?: (toolName: string, args: unknown) => Promise<boolean>;
 };
 /**
  * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
@@ -432,6 +434,15 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     } catch {
       notice = null;
     }
+    // 「这次搭建里不再询问构建命令」：强制确认、自动规则会话、带说明、结果未知的重试都不给
+    let buildScope = false;
+    if (!forced && !strict && !notice && !isRetry) {
+      try {
+        buildScope = !!(await info.buildScopeFor?.(name, args));
+      } catch {
+        buildScope = false;
+      }
+    }
     // 决策已经在 INSERT 之后、这里之前落定（只有机器客户端能这么快）：
     // approval_decided 已经入队，再发 approval_required 会排在它后面，前端会留下
     // 一张点了只能 409 的过期卡片，所以不再发起通知。
@@ -459,6 +470,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         ...(notice ? { notice } : {}),
         // 这次调用永远要人确认（强制确认、自动规则会话、带说明的记忆写入）：确认卡不给「以后自动执行」（勾了也不会放行）
         ...(forced || strict || notice ? { alwaysAsk: true } : {}),
+        ...(buildScope ? { buildScope: "app" } : {}),
         requestedBy,
         // 这张卡多久没人处理会自动拒绝（Kumi 按「权限与执行」的确认超时现读）：卡片照它写，不用前端去猜 Agent 行上的值
         timeoutSeconds: Math.round(windowMs / 1000),

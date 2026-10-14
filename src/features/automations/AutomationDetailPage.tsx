@@ -194,7 +194,7 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
                   [
                     t("本体"),
                     it.ontologyId ? (
-                      <a href={toHash({ name: "ontologyScene", id: it.ontologyId, rules: it.id })} className="inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline">
+                      <a href={toHash({ name: "ontologyScene", id: it.ontologyId, rules: it.id })} className="relative hit-area inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline">
                         {it.ontologyName}
                         <ExternalLink aria-hidden className="size-3.5 text-ink-3" />
                       </a>

@@ -21,7 +21,7 @@ import { t } from "@/lib/i18n";
 import { humanText } from "../../../shared/human-text.ts";
 
 const actionButton =
-  "inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+  "relative hit-area inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 /** 回复操作行的按钮文字：回复窄于 36rem（420px 宽的窗口、开着右侧分栏）时只留图标，文字给读屏；token 数同时收进时间的悬停提示 */
 const narrowLabel = "@max-[36rem]/reply:sr-only";
@@ -96,6 +96,8 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
                 aria-label={t("查看大图 {name}", { name: f.name })}
                 title={f.name}
                 onClick={() => setZoomed({ id: f.id, name: f.name })}
+                // 图片缩略图：大小随图片（通常远大于 32px），不用 hit-area（design-lint 规则 16）
+                data-hit-exempt="thumbnail"
                 className="overflow-hidden rounded-lg border border-border-soft outline-none focus-visible:shadow-focus"
               >
                 <img src={src} alt={f.name} className="block max-h-48 max-w-full object-contain" style={{ maxWidth: "min(100%, 320px)" }} />
@@ -162,7 +164,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
                   onClick={() => onOpenReference?.(r)}
                   data-reference-unavailable={gone ? "true" : undefined}
                   className={cn(
-                    "inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border px-2 text-caption outline-none focus-visible:shadow-focus",
+                    "relative hit-area inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border px-2 text-caption outline-none focus-visible:shadow-focus",
                     gone ? "cursor-not-allowed border-border-soft bg-surface-2 text-ink-4" : "border-border-soft bg-surface text-ink-2 enabled:hover:bg-surface-2",
                   )}
                 >
@@ -183,7 +185,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
             <button
               type="button"
               onClick={() => onDownloadFile(zoomed.id, zoomed.name)}
-              className="absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
+              className="hit-area absolute top-3.5 right-12 inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption text-ink-3 hover:bg-hover hover:text-ink"
             >
               <Download className="size-3.5" />
               {t("下载")}
@@ -223,13 +225,13 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
       <div className={cn(hoverMeta, many && "opacity-100")}>
         {many && (
           <span className="flex items-center gap-0.5 text-ink-3">
-            <button type="button" aria-label={t("上一个分支")} className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(-1)}>
+            <button type="button" aria-label={t("上一个分支")} className="relative hit-area rounded-xs px-1 hover:bg-surface-2" onClick={() => go(-1)}>
               ‹
             </button>
             <span>
               {siblings!.index + 1} / {siblings!.total}
             </span>
-            <button type="button" aria-label={t("下一个分支")} className="rounded-xs px-1 hover:bg-surface-2" onClick={() => go(1)}>
+            <button type="button" aria-label={t("下一个分支")} className="relative hit-area rounded-xs px-1 hover:bg-surface-2" onClick={() => go(1)}>
               ›
             </button>
           </span>
@@ -237,12 +239,12 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
         <span title={formatFullTime(createdAt)}>{formatTime(createdAt)}</span>
         <CopyButton text={text} />
         {onEdit && (
-          <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onEdit}>
+          <button type="button" className="relative hit-area rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onEdit}>
             {t("编辑重发")}
           </button>
         )}
         {onLabel && (
-          <button type="button" className="rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onLabel}>
+          <button type="button" className="relative hit-area rounded-xs px-1 hover:bg-surface-2 hover:text-ink-2" onClick={onLabel}>
             {label ? t("改标签") : t("标签")}
           </button>
         )}

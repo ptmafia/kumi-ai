@@ -18,7 +18,7 @@ export function MemoryNoticeLine({ count, onManage }: { count: number; onManage:
         <BookmarkCheck aria-hidden className="size-3.5 shrink-0" />
         <span>{memoryNoticeText(count)}</span>
         <span aria-hidden>·</span>
-        <button type="button" className="rounded-xs underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={onManage}>
+        <button type="button" className="relative hit-area rounded-xs underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={onManage}>
           {t("管理记忆")}
         </button>
       </span>

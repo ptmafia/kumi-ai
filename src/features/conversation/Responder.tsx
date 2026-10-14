@@ -58,7 +58,7 @@ export function MentionToken({ agent, main, onClear, locked }: { agent: AgentLik
           onClick={onClear}
           aria-label={backLabel(main)}
           title={locked ?? backLabel(main)}
-          className="flex size-6 shrink-0 items-center justify-center rounded-xs outline-none hover:bg-accent-ink/10 focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50"
+          className="relative hit-area flex size-6 shrink-0 items-center justify-center rounded-xs outline-none hover:bg-accent-ink/10 focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50"
         >
           <X className="size-3" />
         </button>
@@ -90,7 +90,7 @@ export function MentionNote({ agent, main, onClear, locked }: { agent: AgentLike
           onClick={onClear}
           aria-label={backLabel(main)}
           title={locked ?? backLabel(main)}
-          className="ml-auto inline-flex h-6 max-w-[45%] shrink-0 items-center gap-1 rounded-md px-1.5 text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50"
+          className="relative hit-area ml-auto inline-flex h-6 max-w-[45%] shrink-0 items-center gap-1 rounded-md px-1.5 text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus disabled:cursor-not-allowed disabled:opacity-50"
         >
           <X className="size-3 shrink-0" aria-hidden />
           <span className="min-w-0 truncate">{t("改回{name}", { name: main.name })}</span>

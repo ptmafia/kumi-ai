@@ -270,7 +270,7 @@ export function ApprovalCard({
             </Button>
           )}
           {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
-          <div data-approval-bar className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+          <div data-approval-bar data-sticky-actions className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
             <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
               {canModify && (
                 <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>

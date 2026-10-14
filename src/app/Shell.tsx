@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Menu } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -112,10 +112,25 @@ function ShellLayout({
     </Boundary>
   );
   const narrow = viewport === "narrow";
+  // 「跳到主内容」（界面扫描 I4）：键盘用户第一个 Tab 就看得到，回车把焦点放进主区，下一个 Tab 就是页头的操作。
+  // 用按钮而不是 href="#…"：地址栏的 # 是路由
+  const mainRef = useRef<HTMLElement>(null);
+  const skipToMain = () => {
+    // 焦点放在主区本身（tabIndex=-1、不画焦点环）：下一个 Tab 落在页头的第一个操作上
+    mainRef.current?.focus();
+  };
   // 宽窄两种布局用同一棵树：页面（main 里的 children）在每一档的位置都一样，窗口跨过 768px 时不会被卸载重建
   // ——否则正在写的草稿、卡片上的选择都会丢（交互卡片走查）
   return (
     <div className={cn("flex h-dvh overflow-hidden bg-canvas text-ink", narrow && "flex-col")}>
+      <button
+        type="button"
+        data-skip-link
+        onClick={skipToMain}
+        className="sr-only z-50 rounded-md bg-surface px-3 py-2 text-ui font-medium text-ink shadow-pop outline-none focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2 focus-visible:shadow-focus"
+      >
+        {t("跳到主内容")}
+      </button>
       {narrow ? (
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-divider bg-surface-2 px-2">
           <Button variant="ghost" size="icon-sm" aria-label={t("打开菜单")} aria-expanded={drawer} onClick={() => setDrawer(true)}>
@@ -144,7 +159,7 @@ function ShellLayout({
           rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} onSignedOut={onSignedOut} />}
         />
       )}
-      <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-y-auto", narrow && "min-h-0 overflow-x-hidden")}>
+      <main ref={mainRef} id="kumi-main" tabIndex={-1} className={cn("relative flex min-w-0 flex-1 flex-col overflow-y-auto outline-none", narrow && "min-h-0 overflow-x-hidden")}>
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
       </main>
       {search}

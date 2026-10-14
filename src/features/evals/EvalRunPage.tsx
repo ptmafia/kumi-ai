@@ -169,7 +169,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
               {run.previous && (
                 <>
                   {" · "}
-                  <button type="button" className="underline-offset-2 hover:underline" onClick={() => go({ name: "evalRun", runId: run.previous!.id })}>
+                  <button type="button" className="relative hit-area underline-offset-2 hover:underline" onClick={() => go({ name: "evalRun", runId: run.previous!.id })}>
                     {t("上一次：{time}", { time: formatListTime(run.previous.createdAt) })}
                   </button>
                 </>

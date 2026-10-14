@@ -326,7 +326,7 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
           ))}
           {actions?.(i)}
           {untitled && !naming && (
-            <button type="button" data-name-constraint className="text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => setNaming(true)}>
+            <button type="button" data-name-constraint className="relative hit-area text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => setNaming(true)}>
               {t("起个名字")}
             </button>
           )}
@@ -343,7 +343,7 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
               {i.autoDimensions.map((d) => (offNow ? t("不自动加按「{name}」拆", { name: d.title }) : t("已自动加上按「{name}」拆", { name: d.title }))).join(t("；"))}
             </span>
             {onArgs && args && i.arg !== undefined && !skipped && (
-              <button type="button" className="text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => onArgs(toggleAutoDimensions(args, i.arg!))}>
+              <button type="button" className="relative hit-area text-caption text-accent-ink underline-offset-2 hover:underline" onClick={() => onArgs(toggleAutoDimensions(args, i.arg!))}>
                 {offNow ? t("恢复") : t("取消")}
               </button>
             )}

@@ -357,7 +357,7 @@ export function BusinessMap({
           <button
             type="button"
             data-ontology-map-breadcrumb-all
-            className="rounded-xs px-1 text-accent-ink outline-none hover:underline focus-visible:shadow-focus"
+            className="relative hit-area rounded-xs px-1 text-accent-ink outline-none hover:underline focus-visible:shadow-focus"
             onClick={() => {
               setBlock(null);
               setSelected(null);

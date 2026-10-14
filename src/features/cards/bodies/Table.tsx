@@ -75,7 +75,7 @@ function Unverified() {
 function Cell({ v, col, digits }: { v: TableRow[string]; col: TableColumn; digits?: number }) {
   if (col.type === "link" && typeof v === "string" && /^https?:\/\//.test(v))
     return (
-      <a href={v} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 break-all text-accent-ink underline-offset-2 hover:underline">
+      <a href={v} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex max-w-full items-center gap-1 break-all text-accent-ink underline-offset-2 hover:underline">
         {v}
         <ExternalLink aria-hidden className="size-3 shrink-0" />
       </a>
@@ -144,7 +144,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                   <button
                     type="button"
                     onClick={() => setSort(dir === null ? { key: c.key, dir: numeric ? -1 : 1 } : dir === (numeric ? -1 : 1) ? { key: c.key, dir: numeric ? 1 : -1 } : null)}
-                    className={cn("inline-flex max-w-full items-center gap-1 rounded-xs text-caption text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus", numeric && "flex-row-reverse")}
+                    className={cn("relative hit-area inline-flex max-w-full items-center gap-1 rounded-xs text-caption text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus", numeric && "flex-row-reverse")}
                   >
                     <span className="break-words">{c.label}</span>
                     {dir === 1 ? <ArrowUp aria-hidden className="size-3 shrink-0" /> : dir === -1 ? <ArrowDown aria-hidden className="size-3 shrink-0" /> : null}

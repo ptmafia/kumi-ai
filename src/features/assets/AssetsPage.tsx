@@ -252,13 +252,13 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
         </FilterRow>
         {inFolder && listing.status === "ready" && (
           <nav aria-label={t("当前位置")} className="flex flex-wrap items-center gap-1 text-ui text-ink-3">
-            <a href={toHash({ name: "assets" })} className="text-ink-2 no-underline hover:text-ink">
+            <a href={toHash({ name: "assets" })} className="relative hit-area text-ink-2 no-underline hover:text-ink">
               {t("全部资产")}
             </a>
             {listing.ancestors.map((a) => (
               <span key={a.id} className="flex items-center gap-1">
                 <ChevronRight aria-hidden className="size-3.5" />
-                <a href={toHash({ name: "assets", folderId: a.id })} className="text-ink-2 no-underline hover:text-ink">
+                <a href={toHash({ name: "assets", folderId: a.id })} className="relative hit-area text-ink-2 no-underline hover:text-ink">
                   {a.name}
                 </a>
               </span>
@@ -329,8 +329,8 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                       {assetDisplayName(item)}
                     </span>
                   ) : (
-                    <a href={toHash(openRoute(item))} className="truncate text-ui font-medium text-ink no-underline hover:underline" title={item.name}>
-                      {assetDisplayName(item)}
+                    <a href={toHash(openRoute(item))} className="relative hit-area flex min-w-0 text-ui font-medium text-ink no-underline hover:underline" title={item.name}>
+                      <span className="min-w-0 truncate">{assetDisplayName(item)}</span>
                     </a>
                   )}
                   <span className="truncate text-caption text-ink-3">

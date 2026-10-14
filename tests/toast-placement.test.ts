@@ -89,3 +89,24 @@ test("窄屏没有对话框时避开输入框：提示放在输入框上面，�
   const box = toastBox(p, { vw, vh, height: 56 });
   assert.ok(box.bottom <= composer.top, JSON.stringify({ box, composer }));
 });
+
+test("吸底保存栏（界面扫描 I1）：420 宽保存后的提示放在保存栏上面，「保存」随时点得到；1280 宽也不压保存栏，几条叠起来也一样", () => {
+  for (const [vw, vh] of [[420, 860], [768, 860], [1280, 860]] as const) {
+    // 「Kumi 助手」页的吸底保存栏：主区全宽、高 57
+    const bar = { left: vw <= 600 ? 0 : 260, top: vh - 57, right: vw, bottom: vh };
+    for (const height of [56, 56 * 3 + 28]) {
+      const p = placeToasts({ vw, vh, height, layers: [bar], controls: [bar] });
+      const b = toastBox(p, { vw, vh, height });
+      assert.ok(!hit(b, bar), JSON.stringify({ vw, height, b, bar }));
+      assert.ok(b.top >= 0, "不出窗口顶部");
+    }
+  }
+});
+
+test("吸底保存栏的 data-sticky-actions：吸底（sticky / fixed + bottom-*）的元素都标了，提示的量法认它（design-lint 规则 17 的另一半）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sonner = readFileSync(new URL("../src/components/ui/sonner.tsx", import.meta.url), "utf8");
+  assert.match(sonner, /const BARS = "\[data-composer-root\], \[data-sticky-actions\]"/);
+  for (const p of ["src/features/settings/assistant/AssistantPage.tsx", "src/features/agents/editor/UnsavedBar.tsx", "src/features/cards/QuestionCard.tsx", "src/features/cards/CardView.tsx", "src/features/conversation/ApprovalCard.tsx"])
+    assert.match(readFileSync(new URL("../" + p, import.meta.url), "utf8"), /data-sticky-actions/, p);
+});

@@ -236,7 +236,7 @@ function UnpublishedChanges({ detail, changes, first, core = null }: { detail: O
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-ui text-ink-2 outline-none hover:text-ink focus-visible:shadow-focus"
+        className="relative hit-area -ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-ui text-ink-2 outline-none hover:text-ink focus-visible:shadow-focus"
         data-ontology-unpublished-toggle
       >
         <ChevronRight aria-hidden className={cn("size-4 transition-transform duration-fast", open && "rotate-90")} />

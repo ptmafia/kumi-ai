@@ -63,7 +63,7 @@ export function CompareLine({ view, className, defaultOpen }: { view: CompareVie
   const Icon = open ? ChevronDown : ChevronRight;
   return (
     <div data-ontology-compare={view.status ?? "pending"} className={cn("flex min-w-0 flex-col gap-1", className)}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("flex min-w-0 items-start gap-1 self-start text-left text-caption break-words hover:underline", tone)}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn("relative hit-area flex min-w-0 items-start gap-1 self-start text-left text-caption break-words hover:underline", tone)}>
         <Icon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
         <span className="min-w-0">{view.line}</span>
       </button>

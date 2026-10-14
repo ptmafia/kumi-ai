@@ -67,7 +67,7 @@ export function MemoryRow({ item, onSaved, onDelete }: { item: PersonalMemoryIte
                 aria-checked={c === category}
                 onClick={() => setCategory(c)}
                 className={
-                  "rounded-full border px-2 py-0.5 text-caption outline-none transition-colors duration-fast focus-visible:shadow-focus " +
+                  "relative hit-area rounded-full border px-2 py-0.5 text-caption outline-none transition-colors duration-fast focus-visible:shadow-focus " +
                   (c === category ? "border-ink bg-ink text-surface" : "border-border-soft text-ink-2 hover:bg-hover")
                 }
               >
@@ -96,8 +96,8 @@ export function MemoryRow({ item, onSaved, onDelete }: { item: PersonalMemoryIte
             <p className="m-0 break-words text-ui text-ink">{item.content}</p>
             <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
               {item.source && !("deleted" in item.source) ? (
-                <button type="button" className="min-w-0 truncate text-left underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "chat", sessionId: (item.source as { sessionId: string }).sessionId })}>
-                  {source}
+                <button type="button" className="relative hit-area flex min-w-0 text-left underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "chat", sessionId: (item.source as { sessionId: string }).sessionId })}>
+                  <span className="min-w-0 truncate">{source}</span>
                 </button>
               ) : (
                 source && <span>{source}</span>

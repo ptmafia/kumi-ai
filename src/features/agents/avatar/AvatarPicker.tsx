@@ -41,7 +41,7 @@ export function AvatarPicker({ name, value, onChange, readOnly, size = "lg", id 
           type="button"
           aria-label={t("更换头像")}
           title={t("更换头像")}
-          className="relative shrink-0 rounded-lg outline-none transition-shadow duration-fast hover:shadow-focus focus-visible:shadow-focus"
+          className="hit-area relative shrink-0 rounded-lg outline-none transition-shadow duration-fast hover:shadow-focus focus-visible:shadow-focus"
         >
           {avatar}
           <span aria-hidden className="absolute -right-1 -bottom-1 inline-flex size-4 items-center justify-center rounded-full border border-border-soft bg-surface text-ink-3 [&>svg]:size-2.5">
@@ -243,7 +243,7 @@ function UploadTab({ name, color, upload }: { name: string; color: string; uploa
                 <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full border border-dashed border-surface" />
               </>
             ) : (
-              <button type="button" onClick={() => input.current?.click()} className="flex size-full flex-col items-center justify-center gap-2 px-3 text-center text-caption text-ink-3 outline-none hover:bg-hover focus-visible:shadow-focus">
+              <button type="button" onClick={() => input.current?.click()} className="relative hit-area flex size-full flex-col items-center justify-center gap-2 px-3 text-center text-caption text-ink-3 outline-none hover:bg-hover focus-visible:shadow-focus">
                 <ImageUp aria-hidden className="size-5" />
                 {t("选择图片，或拖到这里")}
               </button>
@@ -327,7 +327,7 @@ function EmojiTab({ name, color, onColor, choice, onChoice }: { name: string; co
                 aria-label={c.kind === "emoji" ? c.value : c.value.replace(/-/g, " ")}
                 onClick={() => onChoice(c.kind === "emoji" ? { type: "emoji", value: c.value } : { type: "icon", value: c.value })}
                 className={cn(
-                  "flex aspect-square items-center justify-center rounded-md text-heading outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
+                  "relative hit-area flex aspect-square items-center justify-center rounded-md text-heading outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus",
                   selected(c) && "bg-selected ring-1 ring-ink",
                 )}
               >
@@ -366,7 +366,7 @@ function ColorRow({ value, onChange }: { value: string; onChange: (c: string) =>
             aria-checked={value === c.value}
             aria-label={c.label}
             onClick={() => onChange(c.value)}
-            className={cn("rounded-full p-0.5 outline-none transition-shadow duration-fast focus-visible:shadow-focus", value === c.value ? "ring-2 ring-ink" : "ring-1 ring-border-strong")}
+            className={cn("relative hit-area rounded-full p-0.5 outline-none transition-shadow duration-fast focus-visible:shadow-focus", value === c.value ? "ring-2 ring-ink" : "ring-1 ring-border-strong")}
           >
             <span aria-hidden className={cn("block size-5 rounded-full", agentToneClass(c.value))} />
           </button>

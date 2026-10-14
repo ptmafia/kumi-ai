@@ -219,5 +219,6 @@ const dict: Record<string, string> = {
   "邮箱已验证": "Email verified",
   "search::评估 评估集 评分 通过率": "evaluation eval set score pass rate quality",
   "搜索会话、本体、资产与设置…": "Search conversations, ontologies, assets and settings…",
+  "跳到主内容": "Skip to main content",
 };
 export default dict;

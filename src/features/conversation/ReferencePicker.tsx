@@ -104,7 +104,7 @@ export function ReferencePickerView(p: ViewProps) {
               e.preventDefault();
               p.onEnter({ id: r.id, name: r.name });
             }}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+            className="relative hit-area flex size-7 shrink-0 items-center justify-center rounded-md text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
           >
             <ChevronRight className="size-4" />
           </button>
@@ -127,7 +127,7 @@ export function ReferencePickerView(p: ViewProps) {
               p.onFilter(f.value);
             }}
             className={cn(
-              "h-6 rounded-full px-2.5 text-caption outline-none focus-visible:shadow-focus",
+              "relative hit-area h-6 rounded-full px-2.5 text-caption outline-none focus-visible:shadow-focus",
               p.filter === f.value ? "bg-accent-soft text-accent-ink" : "text-ink-3 hover:bg-hover hover:text-ink-2",
             )}
           >
@@ -144,7 +144,7 @@ export function ReferencePickerView(p: ViewProps) {
               e.preventDefault();
               p.onBack();
             }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+            className="relative hit-area flex size-6 shrink-0 items-center justify-center rounded-md outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
           >
             <ChevronLeft className="size-4" />
           </button>
@@ -196,7 +196,7 @@ export function ReferencePickerView(p: ViewProps) {
               e.preventDefault();
               p.onMore();
             }}
-            className="w-full rounded-md px-2.5 py-1.5 text-caption text-accent-ink outline-none hover:bg-surface-2 disabled:text-ink-4"
+            className="relative hit-area w-full rounded-md px-2.5 py-1.5 text-caption text-accent-ink outline-none hover:bg-surface-2 disabled:text-ink-4"
           >
             {p.loadingMore ? t("加载中…") : t("加载更多")}
           </button>

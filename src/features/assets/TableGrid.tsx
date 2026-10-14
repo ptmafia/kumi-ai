@@ -111,7 +111,7 @@ export function TableGrid({ assetId, meta, assetName, userId }: { assetId: strin
               <span className="max-w-60 truncate">
                 {col.title || col.name} {c.op === "empty" ? (c.value === "false" ? t("filter-op::不为空") : OP_LABEL.empty) : OP_LABEL[c.op]} {value}
               </span>
-              <button type="button" className="rounded-xs p-0.5 text-ink-3 hover:bg-hover hover:text-ink" aria-label={t("去掉这个条件")} onClick={() => setConds(conds.filter((_, j) => j !== i))}>
+              <button type="button" className="relative hit-area rounded-xs p-0.5 text-ink-3 hover:bg-hover hover:text-ink" aria-label={t("去掉这个条件")} onClick={() => setConds(conds.filter((_, j) => j !== i))}>
                 <X className="size-3" aria-hidden />
               </button>
             </Badge>
@@ -191,7 +191,7 @@ export function TableGrid({ assetId, meta, assetName, userId }: { assetId: strin
                       className={cn("h-9 max-w-72 border-b border-divider px-3 text-left align-middle text-caption font-medium whitespace-nowrap text-ink-3", alignRight(c.type) && "text-right")}
                     >
                       {sortable(c.type) ? (
-                        <button type="button" className={cn("flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")} onClick={() => setSort(nextSort(sort, c.name))}>
+                        <button type="button" className={cn("relative hit-area flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")} onClick={() => setSort(nextSort(sort, c.name))}>
                           {head}
                         </button>
                       ) : (

@@ -106,9 +106,9 @@ export function ConversationHeader({
             setValue(title);
             setEditing(true);
           }}
-          className="min-w-0 truncate rounded-md px-1 text-left text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus max-sm:flex-1"
+          className="relative hit-area flex min-w-0 rounded-md px-1 text-left text-ui font-semibold text-ink outline-none enabled:hover:bg-hover focus-visible:shadow-focus max-sm:flex-1"
         >
-          {title}
+          <span className="min-w-0 truncate">{title}</span>
         </button>
       )}
       {/* 手机宽度：第一行会话名 + 分享 / ⋯，Agent 名单独一行、能放多长放多长（走查 11 G9：420 宽「走查 11 · 会员积分…」被截、按钮挤到第二行） */}
@@ -166,7 +166,7 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
             data-session-agent
             title="Kumi"
             aria-label={t("Kumi · 查看团队说明")}
-            className="inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+            className="relative hit-area inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
           >
             <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
           </button>
@@ -176,7 +176,7 @@ function AgentIdentity({ agent, data, canEdit }: { agent: Resource<AgentConfig>;
             data-session-agent
             title={[agent.name, t("这个会话的 Agent · 建好后不能更换")].join("\n")}
             aria-label={t("这个会话的 Agent：{name}，查看详情", { name: agent.name })}
-            className="inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md pr-2 pl-1 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+            className="relative hit-area inline-flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md pr-2 pl-1 text-caption text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
           >
             <AgentAvatar {...agentAvatarProps(agent)} size="xs" />
             {before.trim() && <span className="hidden shrink-0 text-ink-3 sm:inline">{before.trim()}</span>}

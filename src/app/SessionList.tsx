@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -15,6 +15,8 @@ import { go } from "./useRoute";
 import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
+import { useRovingFocus } from "@/lib/useRovingFocus";
+import { isMenuKey } from "@/features/apps/appMenu";
 
 export function SessionList({
   data,
@@ -33,14 +35,18 @@ export function SessionList({
   const active = useMemo(() => new Map(data.activeSessions.map((s) => [s.id, s])), [data.activeSessions]);
   const liveOf = (s: Session): Session => active.get(s.id) ?? { ...s, activeRun: null };
   const agents = useMemo(() => new Map(data.resources.filter((r) => r.kind === "agent").map((r) => [r.id, r as Resource<AgentConfig>])), [data.resources]);
+  // 整张会话列表只占一个 Tab 位（界面扫描 I4）：↑↓ 在会话之间移动，Shift+F10 / 菜单键打开会话操作
+  const ids = useMemo(() => groups.flatMap((g) => g.items.map((s) => s.id)), [groups]);
+  const roving = useRovingFocus(ids, currentId);
 
   return (
-    <div className="flex flex-col gap-px">
+    <div ref={roving.container} className="flex flex-col gap-px">
       {/* 「全部会话 ›」放在固定的一行：会话全部归档、分组为空时也不能消失 */}
       {/* 吸在「最近」滚动区的顶部（侧栏 RecentArea）：滚动时会话行从它下面经过，不会滑到「探索应用」下面被切掉 */}
       <div data-slot="recent-head" className="sticky top-0 z-10 flex h-8 items-end bg-surface-2 px-2.5 pb-1 text-micro text-ink-3">
         {t("最近")}
-        <button type="button" onClick={() => go({ name: "sessions" })} className="ml-auto text-ink-3 hover:text-ink">
+        {/* 整个页头高度（32px）都是按钮：文字小，命中区不能跟着小（界面扫描 I7） */}
+        <button type="button" onClick={() => go({ name: "sessions" })} className="-mb-1 ml-auto flex h-8 items-end rounded-xs pb-1 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus">
           {t("全部会话 ›")}
         </button>
       </div>
@@ -58,6 +64,7 @@ export function SessionList({
               badges={sessionBadges({ ...liveOf(s), unread: s.unread }, currentId)}
               role={data.workspace.role}
               onAction={(a) => run(a, s)}
+              roving={roving.itemProps(s.id)}
             />
           ))}
         </div>
@@ -80,6 +87,7 @@ function SessionRow({
   badges,
   role,
   onAction,
+  roving,
 }: {
   session: Session;
   agent: Resource<AgentConfig> | undefined;
@@ -89,8 +97,22 @@ function SessionRow({
   badges: ReturnType<typeof sessionBadges>;
   role: Role;
   onAction: (a: SessionAction) => void;
+  roving: ReturnType<ReturnType<typeof useRovingFocus>["itemProps"]>;
 }) {
   const name = sessionDisplayName(session);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // 从会话行本身（Shift+F10 / 菜单键）打开的菜单，关上后焦点回到会话行，不落在不进 Tab 顺序的 ⋯ 上
+  const fromRow = useRef(false);
+  const rowButton = useRef<HTMLButtonElement>(null);
+  const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (isMenuKey(e)) {
+      e.preventDefault();
+      fromRow.current = true;
+      setMenuOpen(true);
+      return;
+    }
+    roving.onKeyDown(e);
+  };
   // 搭建过的会话（UX 审查 #10，与全部会话页一致）：行文字是会话名，旁边一个小标签「搭建中 / 搭建」
   const build = buildListTag(session.build);
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
@@ -102,11 +124,15 @@ function SessionRow({
       )}
     >
       <button
+        ref={rowButton}
         type="button"
+        {...roving}
+        onKeyDown={onRowKeyDown}
+        aria-keyshortcuts="Shift+F10 ContextMenu"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
         title={build !== null ? [`${agentName} · ${buildListLabel(session.build, name)} · ${name}`, buildListHint(session.build)].filter(Boolean).join("\n") : `${agentName} · ${name}`}
-        className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
+        className="flex h-8 min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
@@ -120,18 +146,28 @@ function SessionRow({
         {/* 放在截断的标题外面：sr-only 是绝对定位，放在长标题里面会被摆到整行文字的末尾，把侧栏撑出横向滚动 */}
         <span className="sr-only"> · {agentName}</span>
       </button>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
             size="icon-sm"
+            tabIndex={-1}
             aria-label={t("会话操作 · {name}", { name: sessionDisplayName(session) })}
             className="mr-0.5 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           >
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-44">
+        <DropdownMenuContent
+          align="start"
+          className="w-44"
+          onCloseAutoFocus={(e) => {
+            if (!fromRow.current) return;
+            fromRow.current = false;
+            e.preventDefault();
+            rowButton.current?.focus();
+          }}
+        >
           <SessionActionItems session={session} role={role} onAction={onAction} />
         </DropdownMenuContent>
       </DropdownMenu>

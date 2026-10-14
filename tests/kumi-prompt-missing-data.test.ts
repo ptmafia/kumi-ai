@@ -1,0 +1,23 @@
+// 「缺数据」与「叫法对不上」两条规则的先后（门槛 C01 / C05）：deepseek C01-2 没算毛利、却先问「用哪套数据 / 哪个口径」，
+// sonnet C05-2 按「对不上先问」去问「坑位费」是哪个数——提问之前都没说缺什么、怎么补。
+// 规则：先分清是缺数据还是叫法对不上；缺数据先说缺什么、怎么补，再问要不要补；叫法对不上带候选问；两种都有时先说缺什么、怎么补再问。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { KUMI_PROMPT } from "../server/engine/kumi.ts";
+import { resolveNote } from "../server/ontology/tools.ts";
+
+test("系统提示词：先分清缺数据还是叫法对不上，缺数据先说缺什么、怎么补再问；叫法对不上带候选问；两种都有先说怎么补", () => {
+  assert.match(KUMI_PROMPT, /先分清是哪一种/);
+  assert.match(KUMI_PROMPT, /缺数据[^\n]*先直说缺什么[^\n]*怎么补[^\n]*再问要不要/);
+  assert.match(KUMI_PROMPT, /叫法对不上[^\n]*ask_user[^\n]*候选/);
+  assert.match(KUMI_PROMPT, /两种都有[^\n]*先说缺什么、怎么补/);
+  assert.match(KUMI_PROMPT, /没有像样的候选[^\n]*按缺数据/);
+  // 原来两条各说各的（「没有就直说怎么补」「对不上先问」）合成一条，不再出现「对不上就先问」而不提怎么补的写法
+  assert.equal(KUMI_PROMPT.split("report_ontology_gap").length - 1, 1);
+});
+
+test("resolve_entity 没找到：本体里根本没有这类数据时按缺数据处理（先说缺什么、怎么补）", () => {
+  const note = resolveNote({ candidates: [], coverage: "none" } as never);
+  assert.match(note, /本体里根本没有这类数据/);
+  assert.match(note, /先说缺什么、怎么补/);
+});

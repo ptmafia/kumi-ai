@@ -88,7 +88,7 @@ export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">)
   const first = res.candidates[0];
   // 门槛 C04：没对上的叫法不要自己换成别的叫法（「光棍节」→「双 11」）再查再给数
   if (res.coverage === "none")
-    return zh("没有找到：照实告诉用户没找到，这次已经记下，之后本体会补上。不要自己把它换成别的叫法再查、再给数（例如把「光棍节」当成「双 11」）：觉得可能是某个对象时，先用 ask_user 问用户是不是指它（选项写候选，另有「都不是」），用户确认了再算；也可以请用户换个叫法");
+    return zh("没有找到：照实告诉用户没找到，这次已经记下，之后本体会补上。不要自己把它换成别的叫法再查、再给数（例如把「光棍节」当成「双 11」）：觉得可能是某个对象时，先用 ask_user 问用户是不是指它（选项写候选，另有「都不是」），用户确认了再算；也可以请用户换个叫法。本体里根本没有这类数据时按缺数据处理：先说缺什么、怎么补（接入数据或上传表格），再问要不要补");
   if (res.coverage === "full")
     return res.candidates.length > 1
       ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })

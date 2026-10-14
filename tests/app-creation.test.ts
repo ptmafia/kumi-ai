@@ -687,3 +687,30 @@ test("走查周报助手：代码用 kumi.data.user、kumi-app.json 没申请—
   await shareAsset(editor, out.id, { grants: [{ userId: other.userId, permission: "view" }] });
   assert.equal((await call(OTHER, `/apps/${ref}/permissions`, "POST", { scope: "assets.read" })).status, 403);
 });
+
+test("接着改带附件与引用（用户反馈：「要改什么」只有纯文本框）：首页式上传的附件、@ 的资产随第一条进新会话 / 回到原会话", async () => {
+  const created = await call(EDITOR, "/sessions", "POST", { agentId: agent.id });
+  const s = await session(editor, created.body.id ?? created.body.session?.id);
+  await writeProject(s.env, "/home/user/projects/attach-it", "a1");
+  const out = await s.call("publish_app", { path: "/home/user/projects/attach-it/dist", name: "attach-it" });
+  await updateRows("runs", { id: `run_${s.sid}` }, { status: "completed" });
+  const up = async (name: string, body: string) => {
+    const r = await fetch(base + `/api/uploads?name=${encodeURIComponent(name)}`, { method: "POST", headers: { cookie: EDITOR, "x-workspace-id": ws, "content-type": "text/plain", origin: base }, body });
+    return ((await r.json()) as { id: string }).id;
+  };
+  const note = await addResource(editor, "artifact", "改版说明", { format: "html", content: "<p>REF-MARK 按钮改成蓝色</p>", description: "", agentId: "", sessionId: "" });
+  for (const continueSession of [false, true]) {
+    const file = await up("标注.txt", `UPLOAD-MARK-${continueSession}`);
+    const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "按附件改", continueSession, attachments: [file], references: [note.id] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.continued, continueSession);
+    await waitIdle(r.body.sessionId);
+    const msgs = JSON.stringify((await call(EDITOR, `/sessions/${r.body.sessionId}`)).body.messages);
+    assert.match(msgs, /标注\.txt/, `附件进了会话（continue=${continueSession}）`);
+    assert.match(msgs, /改版说明/, "引用的资产进了这条消息");
+    assert.deepEqual((await call(EDITOR, "/uploads")).body, [], "首页那份已认领走");
+  }
+  // 别人的 / 不存在的附件：不建会话、不发起
+  const bad = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "x", continueSession: false, attachments: ["up_00000000000000000000"] });
+  assert.equal(bad.status, 400);
+});

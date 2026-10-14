@@ -37,6 +37,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { pageFooter } from "@/lib/pagedList";
 import { usePagedList } from "@/lib/usePagedList";
 import { t } from "@/lib/i18n";
+import { Composer, attachmentsBlocker } from "@/features/conversation/Composer";
+import { useComposerAttachments } from "@/features/conversation/useComposerAttachments";
+import { addReference, type ReferenceRef } from "@/features/conversation/references";
 
 /** 内置模板的图标（探索应用的空状态芯片也用） */
 export const TEMPLATE_ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
@@ -76,6 +79,17 @@ export function CreateAppDialog({
   /** 选中的素材（列表翻页、搜索后它可能不在当前列表里，名字要记住） */
   const [assetName, setAssetName] = useState("");
   const [apps, setApps] = useState<AppSummary[] | null>(null);
+  // 从某个应用的「接着改」进来：已经确定是这个应用，不再给模式切换与应用列表（用户反馈：标题还是「从模板或资产创建应用」）
+  const focused = initial?.mode === "iterate" && !!initial.appId;
+  // 「要改什么」用会话输入框同一套附件与 @ 资产（用户反馈：只是纯文本框，不能贴截图、设计稿、数据样例）：首页式上传，开始时认领进会话
+  const { attachments, attach, remove: removeAttachment, retry: retryAttachment, handOff } = useComposerAttachments("/uploads");
+  const [references, setReferences] = useState<ReferenceRef[]>([]);
+  const addRef = (r: ReferenceRef) =>
+    setReferences((cur) => {
+      const out = addReference(cur, r);
+      if (out.error) toast.error(out.error);
+      return out.list;
+    });
 
   useEffect(() => {
     api<AppCreateReadiness>("/apps/create/readiness")
@@ -99,9 +113,9 @@ export function CreateAppDialog({
   const canSubmit = useMemo(() => {
     if (!ready?.canCreate || busy) return false;
     if (mode === "template") return !!templateId;
-    if (mode === "iterate") return !!appId && description.trim().length > 0;
+    if (mode === "iterate") return !!appId && description.trim().length > 0 && !attachmentsBlocker(attachments);
     return !!assetId;
-  }, [ready, busy, mode, description, templateId, appId, assetId]);
+  }, [ready, busy, mode, description, templateId, appId, assetId, attachments]);
 
   const submit = async () => {
     if (!canSubmit) return;
@@ -115,13 +129,18 @@ export function CreateAppDialog({
         return;
       }
       const continuing = mode === "iterate" && !!selectedApp?.buildSessionId && continueSession;
+      const sent = mode === "iterate" ? attachments.filter((a) => a.uploadId) : [];
       const r = await post<{ sessionId: string; continued: boolean }>("/apps/create", {
         mode,
         description: description.trim(),
         ...(agentId !== KUMI && !continuing ? { agentId } : {}),
         ...(mode === "iterate" ? { appId, continueSession: continuing } : {}),
         ...(mode === "template" ? { templateId } : {}),
+        ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}),
+        ...(mode === "iterate" && references.length ? { references: references.map((x) => x.id) } : {}),
       });
+      // 附件已认领进会话：从输入框拿掉，关对话框时不再删服务端那份
+      handOff(new Set(sent.map((a) => a.id)));
       if (continuing && !r.continued) toast.info(t("原来的会话已不可用（已归档或已不能修改这个应用），在新会话里继续；Kumi 会先读项目说明和改动记录。"));
       onClose();
       go({ name: "chat", sessionId: r.sessionId });
@@ -146,14 +165,24 @@ export function CreateAppDialog({
     { value: "iterate", label: t("修改已有应用") },
   ];
 
-  const guard = useDialogGuard({ busy, dirty: !!description.trim() && description.trim() !== (initial?.description ?? "").trim(), onClose });
+  // 取消时把还没交出去的附件删掉（否则会出现在首页输入框里「上次没发出去的附件」）
+  const close = () => {
+    for (const a of attachments) removeAttachment(a.id);
+    onClose();
+  };
+  const guard = useDialogGuard({ busy, dirty: (!!description.trim() && description.trim() !== (initial?.description ?? "").trim()) || attachments.length > 0 || references.length > 0, onClose: close });
+  const focusedName = focused ? (selectedApp?.name ?? "") : "";
   return (
     <Dialog open onOpenChange={guard.onOpenChange}>
       {guard.dialog}
       <DialogContent size="xl">
         <DialogHeader>
-          <DialogTitle>{t("从模板或资产创建应用")}</DialogTitle>
-          <DialogDescription>{t("从团队模板开始、把做好的页面发布成应用，或接着改已有应用；Kumi 在会话里开发、构建并发布。")}</DialogDescription>
+          <DialogTitle>{focused ? (focusedName ? t("接着改「{name}」", { name: focusedName }) : t("接着改应用")) : t("从模板或资产创建应用")}</DialogTitle>
+          <DialogDescription>
+            {focused
+              ? t("说说要改什么，可以附上截图、设计稿或数据样例，也可以 @ 资产库里的资料；Kumi 在会话里改好、构建并发布新版本。")
+              : t("从团队模板开始、把做好的页面发布成应用，或接着改已有应用；Kumi 在会话里开发、构建并发布。")}
+          </DialogDescription>
         </DialogHeader>
         <DialogBody>
           {loadError ? (
@@ -169,7 +198,7 @@ export function CreateAppDialog({
             <Readiness ready={ready} onClose={onClose} />
           ) : (
             <div className="flex min-w-0 flex-col gap-4">
-              <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />
+              {!focused && <Segmented aria-label={t("怎么开始")} value={mode} onChange={setMode} options={modes} />}
               {mode === "template" && (
                 <TemplatePicker
                   teamTemplates={teamTemplates}
@@ -207,6 +236,8 @@ export function CreateAppDialog({
                 <div className="flex flex-col gap-3">
                   {!apps ? (
                     <Skeleton className="h-20 w-full" />
+                  ) : focused ? (
+                    !selectedApp && <p role="alert" className="m-0 text-ui text-ink-3">{t("你现在不能修改这个应用（没有编辑权限，或应用已下线）。")}</p>
                   ) : apps.length === 0 ? (
                     <p className="m-0 text-ui text-ink-3">{t("还没有你能编辑的应用。自己做的应用，以及别人设为「可编辑」分享给你的应用会出现在这里。")}</p>
                   ) : (
@@ -236,27 +267,43 @@ export function CreateAppDialog({
                           checked={!continueSession}
                           onSelect={() => setContinueSession(false)}
                           title={t("开一个新会话")}
-                          hint={selectedApp.hasSource ? t("Kumi 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。") : t("这个应用没有保存源码，Kumi 从已发布的页面起步重建项目。")}
+                          hint={selectedApp.hasSource ? t("Kumi 从源码、项目说明和每一版的改动记录了解来龙去脉。") : t("这个应用没有保存源码，Kumi 从已发布的页面起步重建项目。")}
                         />
                       </div>
                     ) : (
                       <p className="m-0 text-caption text-ink-3">
                         {selectedApp.hasSource
-                          ? t("会在新会话里接着改：Kumi 从源码、项目说明（APP_NOTES.md）和每一版的改动记录了解来龙去脉。")
+                          ? t("会在新会话里接着改：Kumi 从源码、项目说明和每一版的改动记录了解来龙去脉。")
                           : t("会在新会话里接着改：这个应用没有保存源码，Kumi 从已发布的页面起步重建项目，再按你的要求改。")}
                       </p>
                     ))}
-                  <label className="flex flex-col gap-1.5">
-                    <span className="text-caption font-medium text-ink-2">{t("要改什么？")}</span>
-                    <Textarea
-                      rows={4}
-                      maxLength={8000}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      onKeyDown={onKeyDown}
-                      placeholder={t("例如：列表加一个按月份筛选；导出时带上审批意见。")}
-                    />
-                  </label>
+                  <div className="flex flex-col gap-1.5">
+                    <span id="iterate-request" className="text-caption font-medium text-ink-2">
+                      {t("要改什么？")}
+                    </span>
+                    {/* 与会话输入框同一个组件：拖拽 / 粘贴图片、「+」选文件、@ 资产；附件与引用随这条一起进会话 */}
+                    <div data-iterate-composer aria-labelledby="iterate-request">
+                      <Composer
+                        value={description}
+                        onChange={setDescription}
+                        mode={busy ? "sending" : "idle"}
+                        placeholder={t("例如：列表加一个按月份筛选；导出时带上审批意见。可以贴截图、拖入文件，或 @ 资产。")}
+                        onSend={() => void submit()}
+                        onSteer={() => {}}
+                        onStop={() => {}}
+                        sendLabel={t("开始制作")}
+                        hint={busy ? t("正在开始…") : undefined}
+                        autoFocus
+                        attachments={attachments}
+                        onAttach={attach}
+                        onRemoveAttachment={removeAttachment}
+                        onRetryAttachment={retryAttachment}
+                        references={references}
+                        onAddReference={addRef}
+                        onRemoveReference={(id) => setReferences((cur) => cur.filter((x) => x.id !== id))}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
               {mode !== "asset" && !continuing && (
@@ -285,7 +332,8 @@ export function CreateAppDialog({
           <Button variant="secondary" onClick={guard.requestClose} disabled={busy}>
             {t("取消")}
           </Button>
-          {ready?.canCreate && (
+          {/* 接着改：发送在输入框里（「开始制作」），底部只留取消 */}
+          {ready?.canCreate && mode !== "iterate" && (
             <Button disabled={!canSubmit} onClick={() => void submit()} title={t("⌘ / Ctrl + Enter 发送")}>
               {busy ? t("正在开始…") : mode === "asset" ? t("发布") : t("开始制作")}
             </Button>

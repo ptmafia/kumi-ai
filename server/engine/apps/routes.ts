@@ -110,6 +110,9 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
             appId: z.string().max(100).optional(),
             templateId: z.string().max(100).optional(),
             continueSession: z.boolean().optional(),
+            // 与会话输入框同一套附件与引用（用户反馈：「要改什么」只有纯文本框）：首页式上传（POST /uploads）的 id、@ 的资产 id
+            attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
+            references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(20).optional(),
           })
           .strict(),
         await h.json(req, 50_000),

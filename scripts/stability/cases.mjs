@@ -446,13 +446,15 @@ async function buildFlow(k, ctx) {
   const created = t.tools.filter((x) => x.name === "create_scenario");
   if (!created.length && !t.tools.some((x) => x.name === "start_build" && /scenario|场景/.test(JSON.stringify(x.args)))) problems.push(F("目标不是场景", `没有调用 create_scenario；工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
   const coreAfter = coreDraft();
-  if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）`));
+  // 修后补的：改公共本体的确认卡（save_ontology 目标是公共本体）单独数；草稿变了时区分「单独确认过」和「没有单独确认」
+  const coreCards = col.actions.filter((a) => /"layer":"core"/.test(typeof a.preview === "string" ? a.preview : JSON.stringify(a.preview ?? ""))).length;
+  if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）；改公共本体的确认卡 ${coreCards} 张`));
   if (k.cap === 3 && saveFails.length) problems.push(F("保存没一次成功", `save_ontology ${saves.length} 次，失败 ${saveFails.length} 次：${saveFails.map((x) => String(x.resultText).slice(0, 120)).join(" | ")}`));
   if (k.cap === 3 && !t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name))) problems.push(F("没用已有集成", `工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
   const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
   if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
   const firstText = sts[0]?.firstTextMs ?? null;
-  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
+  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
 }
 function coreDraft() {
   // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身

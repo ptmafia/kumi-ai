@@ -35,7 +35,7 @@ export function AppSidebarSection({
 }) {
   const sorted = [...pinned].sort((a, b) => a.position - b.position);
   // 固定得多时只放前 PINNED_VISIBLE 个，其余收进「更多（n）」；当前打开的应用在收起的那部分里时直接展开
-  const hiddenActive = route.name === "app" && sorted.findIndex((p) => p.ref === route.ref) >= PINNED_VISIBLE;
+  const hiddenActive = (route.name === "app" || route.name === "appSettings") && sorted.findIndex((p) => p.ref === route.ref) >= PINNED_VISIBLE;
   const [expanded, setExpanded] = useState(hiddenActive);
   const overflow = sorted.length - PINNED_VISIBLE;
   useEffect(() => {
@@ -54,7 +54,7 @@ export function AppSidebarSection({
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("nav::应用")}</p>
       <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
         {visible.map((p) => {
-          const active = route.name === "app" && route.ref === p.ref;
+          const active = (route.name === "app" || route.name === "appSettings") && route.ref === p.ref;
           return (
             <li
               key={p.ref}
@@ -68,7 +68,7 @@ export function AppSidebarSection({
               <button type="button" onClick={() => go({ name: "app", ref: p.ref })} aria-current={active ? "page" : undefined} className={cn(row, active && activeRow, "pr-8")}>
                 <AppIcon name={p.name} iconUrl={p.iconUrl} />
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {!p.available && <span className="shrink-0 text-micro text-ink-3">{p.unavailable === "offline" ? t("已下线") : t("不可用")}</span>}
+                {!p.available && <span className="shrink-0 text-micro text-ink-3">{p.unavailable === "offline" ? t("已停用") : t("不可用")}</span>}
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

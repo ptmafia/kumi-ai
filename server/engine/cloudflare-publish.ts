@@ -258,7 +258,7 @@ export async function publishStaticSite(
  */
 export async function unpublishScript(cfg: PublishConfig, scriptName: string): Promise<void> {
   const worker =
-    "export default { async fetch() { return new Response('应用已下线', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
+    "export default { async fetch() { return new Response('应用已停用', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
   const metadata = { main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, tags: ["kumi", "unpublished"] };
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
@@ -686,7 +686,7 @@ export async function changeAppAddress(ctx: Context, assetId: string, address: s
   if (!APP_ADDRESS_RE.test(slug)) fail(400, "地址标识只能用小写英文字母、数字和 -，2–40 个字符");
   return withPublishLock(appLockKey(ctx.workspaceId, a), undefined, async () => {
     const cur = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
-    if (cur.data.unpublishedAt) fail(400, "应用已下线，不能修改地址");
+    if (cur.data.unpublishedAt) fail(400, "应用已停用，不能修改地址");
     const oldKey = cur.data.nameKey ?? nameKeyOf(cur.name);
     if (oldKey === slug) fail(400, "新地址和现在的一样");
     const scriptName = publishScriptName(ctx.workspaceId, cur.data.ownerId, slug);
@@ -740,7 +740,7 @@ export async function rollbackApp(ctx: Context, assetId: string, version: number
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是应用");
   if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
-  if (a.data.unpublishedAt) fail(400, "应用已下线，不能回滚");
+  if (a.data.unpublishedAt) fail(400, "应用已停用，不能回到旧版本");
   const history = a.data.history ?? [];
   const index = history.findIndex((h) => h.version === version);
   const entry = index >= 0 ? history[index] : undefined;

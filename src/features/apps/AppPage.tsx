@@ -11,13 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AppBarView } from "./AppBarView";
 import { AppConsentView } from "./AppConsentView";
-import { AppPermissionsView, MissingPermissionBar } from "./AppPermissionsView";
-import { AppToolAgentsView } from "./AppToolAgentsView";
-import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ShareDialog } from "../assets/ShareDialog";
+import { MissingPermissionBar } from "./AppPermissionsView";
 import { useConfirm } from "@/components/useConfirm";
-import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
-import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
+import { SaveTemplateDialog } from "./AppIterationDialogs";
+import { AppAddressDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { useAppHost } from "./useAppHost";
@@ -44,12 +41,9 @@ export function AppPage({
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [permsOpen, setPermsOpen] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [versionsOpen, setVersionsOpen] = useState(false);
   const [templating, setTemplating] = useState(false);
   const [iterating, setIterating] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [enabling, setEnabling] = useState(false);
   const [pin, setPin] = useState(true);
   const [addressing, setAddressing] = useState(false);
   // 应用调用撞上的缺权限（走查周报助手）：提示条给一键的下一步；补好后重新加载应用
@@ -98,28 +92,6 @@ export function AppPage({
       await Promise.all([load(), refresh().catch(() => {})]);
     } catch (e) {
       toast.error((e as Error).message);
-    }
-  };
-  const changeScope = async (scope: string, grant: boolean) => {
-    setBusy(true);
-    try {
-      await patch(`/apps/${encodeURIComponent(appRef)}/install`, grant ? { grant: [scope] } : { revoke: [scope] });
-      await load();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const setToolAgents = async (toolAgents: string[]) => {
-    setBusy(true);
-    try {
-      await patch(`/apps/${encodeURIComponent(appRef)}/install`, { toolAgents });
-      await load();
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
     }
   };
   const fixPermission = async (d: DeniedScope) => {
@@ -185,21 +157,36 @@ export function AppPage({
       </div>
     );
   if (!detail.available) {
-    // 作者自己下线的空间应用（走查 CSE「不可用」）：给能编辑的人一条回来的路——让 Kumi 重新发布上线，而不是只能卸载
-    const relaunch = detail.source === "workspace" && detail.unavailable === "offline" && detail.canEdit && canEditWorkspace;
+    // 作者自己停用的空间应用（走查 CSE「不可用」）：作者直接「重新启用」（当前版本回到原地址，POST /apps/:ref/enable），
+    // 不用再请 Kumi 重新发布；别人只能等作者恢复
+    const reenable = detail.source === "workspace" && detail.unavailable === "offline" && detail.mine && canEditWorkspace;
+    const enable = async () => {
+      setEnabling(true);
+      try {
+        await post(`/apps/${encodeURIComponent(appRef)}/enable`, {}, { timeoutMs: LONG_TIMEOUT_MS });
+        toast.success(t("已重新启用，大家又能打开了"));
+        await Promise.all([load(), refresh().catch(() => {})]);
+      } catch (e) {
+        toast.error(t("重新启用失败：{error}", { error: (e as Error).message }));
+      } finally {
+        setEnabling(false);
+      }
+    };
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={AppWindow}
           title={detail.unavailableReason ? t(detail.unavailableReason) : t("应用不可用")}
-          description={relaunch ? t("这个应用已下线，地址打不开。让 Kumi 重新发布后恢复访问，安装记录和数据都还在。") : t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
+          description={reenable ? t("你停用了这个应用，大家暂时打不开。重新启用后回到原地址，安装记录和数据都还在。") : t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
           action={
             <div className="flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => askUninstall(detail.name)}>
                 {t("卸载")}
               </Button>
-              {relaunch ? (
-                <Button onClick={() => setIterating(true)}>{t("重新上线")}</Button>
+              {reenable ? (
+                <Button disabled={enabling} onClick={() => void enable()}>
+                  {enabling ? t("启用中…") : t("重新启用")}
+                </Button>
               ) : (
                 <Button onClick={() => go({ name: "apps", tab: "installed" })}>{t("返回已安装")}</Button>
               )}
@@ -207,7 +194,6 @@ export function AppPage({
           }
         />
         {confirmEl}
-        {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4), description: t("把这个应用重新发布上线，内容不用改。") }} onClose={() => setIterating(false)} />}
       </div>
     );
   }
@@ -233,7 +219,6 @@ export function AppPage({
         approvals={runner.approvals}
         onDecide={(id, ok) => void decide(id, ok)}
         onTogglePin={(v) => void togglePin(v)}
-        onShare={() => setSharing(true)}
         onUninstall={() => askUninstall(detail.name)}
         isPlatformAdmin={isPlatformAdmin}
         onListInStore={() =>
@@ -245,18 +230,13 @@ export function AppPage({
             onConfirm: listInStore,
           })
         }
-        onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
-        onPermissions={() => setPermsOpen(true)}
-        onVersions={() => setVersionsOpen(true)}
+        onOpenSettings={(section) => go({ name: "appSettings", ref: appRef, section })}
         onSaveTemplate={() => setTemplating(true)}
-        onRename={() => setRenaming(true)}
         onAddress={() => setAddressing(true)}
         onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
       />
       {confirmEl}
       {runner.prompts}
-      {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
-      {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
       {iterating && (
@@ -268,33 +248,6 @@ export function AppPage({
           }}
         />
       )}
-      {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}
-      {sharing && appRef.startsWith("res:") && (
-        <ShareDialog
-          assetId={appRef.slice(4)}
-          name={detail.name}
-          kind="app"
-          onClose={() => setSharing(false)}
-          onSaved={() => void Promise.all([load(), refresh().catch(() => {})])}
-        />
-      )}
-      <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("「{name}」的权限", { name: detail.name })}</DialogTitle>
-            <DialogDescription>{t("撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。")}</DialogDescription>
-          </DialogHeader>
-          <DialogBody>
-            <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />
-            {detail.manifest.tools.length > 0 && (
-              <section className="mt-2 flex flex-col gap-2 border-t border-divider pt-3">
-                <p className="m-0 text-ui font-semibold text-ink">{t("给 Agent 用的工具")}</p>
-                <AppToolAgentsView detail={detail} busy={busy} onChange={(ids) => void setToolAgents(ids)} />
-              </section>
-            )}
-          </DialogBody>
-        </DialogContent>
-      </Dialog>
       {runner.denied && (
         <MissingPermissionBar
           detail={detail}

@@ -138,7 +138,7 @@ export function SidebarRail({
       ))}
       <Divider />
       {pinned.slice(0, PINNED_VISIBLE).map((p) => (
-        <RailButton key={p.ref} label={p.name} active={route.name === "app" && route.ref === p.ref} onClick={() => go({ name: "app", ref: p.ref })}>
+        <RailButton key={p.ref} label={p.name} active={(route.name === "app" || route.name === "appSettings") && route.ref === p.ref} onClick={() => go({ name: "app", ref: p.ref })}>
           <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
         </RailButton>
       ))}

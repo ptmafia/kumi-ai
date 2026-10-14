@@ -287,57 +287,28 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
 
 const appAsset = (data: any = {}) => ({ id: "artifact_app", kind: "artifact", name: "小店", workspaceId: "w", createdAt: 1, updatedAt: 1, data: { format: "app", content: "", url: "https://a-1-shop.apps.acme.com/", scriptName: "a-1-shop", provider: "cloudflare-wfp", namespace: "ns", fileCount: 3, publishedAt: 1, description: "", agentId: "", sessionId: "", ...data } }) as any;
 
-test("已发布应用：assetKind=app；缩略卡显示访问主机与状态；嵌入代码含地址；已下线时写明", async () => {
+test("已发布应用：assetKind=app；缩略卡显示访问主机、应用图标与状态；已停用时写明；嵌入代码含地址", async () => {
   const { assetKind, embedCodeOf } = await import("../src/features/assets/model.ts");
-  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  const { AppAssetThumb } = await import("../src/features/assets/FileAsset.tsx");
   assert.equal(assetKind(appAsset()), "app");
   assert.equal(embedCodeOf("https://a-1-shop.apps.acme.com/"), '<iframe src="https://a-1-shop.apps.acme.com/" style="width:100%;height:640px;border:0" loading="lazy"></iframe>');
   const thumb = renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset() }));
   assert.match(thumb, /a-1-shop\.apps\.acme\.com/);
   assert.match(thumb, /已发布/);
-  assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset({ unpublishedAt: 2 }) })), /已下线/);
-  const panel = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
-  assert.match(panel, /嵌入代码/);
-  assert.match(panel, /&lt;iframe src=&quot;https:\/\/a-1-shop\.apps\.acme\.com\/&quot;/);
-  assert.match(panel, />下线</);
-  assert.match(panel, /1–2 分钟/);
-  const down = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset({ unpublishedAt: 2 }), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
-  assert.match(down, /已下线/);
-  assert.match(down, />重新发布</);
-  assert.doesNotMatch(down, /<object/);
-});
-
-test("已发布应用（应用即扩展）：缩略卡用应用图标；详情面板有「打开应用」；非作者看不到下线 / 重新发布", async () => {
-  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset({ unpublishedAt: 2 }) })), /已停用/);
   const icon = "data:image/svg+xml;base64,PHN2Zy8+";
   assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: appAsset({ iconData: icon }) })), /<img[^>]+src="data:image\/svg\+xml;base64,PHN2Zy8\+"/);
-  const author = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {} }));
-  assert.match(author, />打开应用</);
-  assert.match(author, />下线</);
-  const other = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: false, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {} }));
-  assert.match(other, />打开应用</);
-  assert.doesNotMatch(other, />下线</);
 });
 
-test("走查 s5：发布地址是供应商默认域名时界面只写「Kumi 托管地址」、复制时才给真实地址；嵌入代码同样不露出；自有域名照常显示；状态标签不被挤成竖排；内嵌预览由页面传入（带宿主）", async () => {
+test("走查 s5：发布地址是供应商默认域名时缩略卡只写「Kumi 托管」；自有域名照常显示（应用详情的嵌入与地址在应用设置里，见 app-settings-ui.test.ts）", async () => {
   const { isVendorHostedUrl } = await import("../shared/hosted-url.ts");
-  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  const { AppAssetThumb } = await import("../src/features/assets/FileAsset.tsx");
   assert.equal(isVendorHostedUrl("https://kumi-dispatch.administrator-828.workers.dev/a-1-weekly/"), true);
   assert.equal(isVendorHostedUrl("https://a-1-shop.apps.acme.com/"), false);
   assert.equal(isVendorHostedUrl("not a url"), false);
   const vendor = appAsset({ url: "https://kumi-dispatch.administrator-828.workers.dev/a-1-weekly/" });
-  const panel = renderToStaticMarkup(h(AppAssetPanel, { asset: vendor, canEdit: true, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {}, preview: h("div", { id: "hosted-preview" }) }));
-  assert.doesNotMatch(panel, /workers\.dev/, "面板里任何地方都不露出供应商域名");
-  assert.match(panel, /Kumi 托管地址/);
-  assert.match(panel, />复制地址</);
-  assert.match(panel, />复制嵌入代码</);
-  assert.match(panel, /id="hosted-preview"/, "内嵌预览用页面传入的（带 Kumi 宿主的运行窗口）");
-  assert.doesNotMatch(panel, /<object/);
-  assert.match(panel, /class="[^"]*shrink-0[^"]*whitespace-nowrap[^"]*"[^>]*>已发布</, "「已发布」不换行、不被挤压（420 宽竖排）");
   assert.doesNotMatch(renderToStaticMarkup(h(AppAssetThumb, { asset: vendor })), /workers\.dev/);
   assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: vendor })), /Kumi 托管/);
-  const own = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
-  assert.match(own, /a-1-shop\.apps\.acme\.com/, "自有域名照常显示");
 });
 
 test("走查 s5：已发布应用的版本号用应用自己的发布版本（与应用页一致），不是资产存档序号", async () => {

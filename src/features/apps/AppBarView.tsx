@@ -7,25 +7,23 @@ import { AppIcon } from "./AppIcon";
 import { t } from "@/lib/i18n";
 
 export type PendingApproval = { actionId: string; name: string };
-export type AppMenuAction = "permissions" | "versions" | "rename" | "address" | "template" | "share" | "list" | "manage" | "uninstall";
+export type AppMenuAction = "settings" | "versions" | "sharing" | "address" | "template" | "list" | "uninstall";
 
 /**
- * 应用栏 ⋯ 菜单的条目（纯函数，便于测试）：作者多「分享…」（打开通用分享对话框，应用的可见性 / 授权即资产的）
- * 「管理（资产详情）」，平台管理员多「上架到应用商店」。商店应用不能分享。
+ * 应用栏 ⋯ 菜单的条目（纯函数，便于测试）。基本信息、谁能用、权限、版本都在应用设置页（#/apps/<ref>/settings）里，
+ * 菜单直接跳到对应的一块：「应用设置与权限」#permissions、「版本历史」#versions、「分享与可见范围」#sharing（作者）。
+ * 平台管理员多「上架到应用商店」。商店应用没有版本与分享。
  */
 export function appMenuActions(detail: AppDetail, canList: boolean): { action: AppMenuAction; label: string }[] {
   const ws = detail.source === "workspace";
   return [
-    { action: "permissions" as const, label: t("权限") },
-    // 版本历史：空间应用都能看，能编辑的人可以回滚；存为团队模板要能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §2.4、§5）
+    { action: "settings" as const, label: t("应用设置与权限") },
+    ...(ws && detail.mine ? [{ action: "sharing" as const, label: t("分享与可见范围") }] : []),
+    // 版本历史：空间应用都能看，能编辑的人可以回到旧版本；存为团队模板要能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §2.4、§5）
     ...(ws ? [{ action: "versions" as const, label: t("版本历史") }] : []),
-    // 显示名与地址分开改（K-14）：能编辑的空间应用
-    ...(ws && detail.canEdit ? [{ action: "rename" as const, label: t("重命名…") }] : []),
     ...(ws && detail.canEdit && detail.address ? [{ action: "address" as const, label: t("访问地址…") }] : []),
     ...(ws && detail.canEdit && detail.hasSource ? [{ action: "template" as const, label: t("存为团队模板…") }] : []),
-    ...(detail.mine && detail.source === "workspace" ? [{ action: "share" as const, label: t("分享…") }] : []),
     ...(canList ? [{ action: "list" as const, label: t("上架到应用商店") }] : []),
-    ...(detail.mine ? [{ action: "manage" as const, label: t("管理（资产详情）") }] : []),
     { action: "uninstall" as const, label: t("卸载") },
   ];
 }
@@ -39,36 +37,27 @@ export function AppBarView({
   approvals,
   onDecide,
   onTogglePin,
-  onShare,
   onUninstall,
   isPlatformAdmin = false,
   onListInStore,
-  onManage,
-  onPermissions,
-  onVersions,
+  onOpenSettings,
   onSaveTemplate,
   onIterate,
-  onRename,
   onAddress,
 }: {
   detail: AppDetail;
   approvals: PendingApproval[];
   onDecide: (actionId: string, approved: boolean) => void;
   onTogglePin: (pinned: boolean) => void;
-  /** 打开通用分享对话框 */
-  onShare: () => void;
   onUninstall: () => void;
   isPlatformAdmin?: boolean;
   /** 平台管理员把空间应用上架到商店 */
   onListInStore?: () => void;
-  /** 作者：去资产详情（嵌入代码、下线、删除） */
-  onManage?: () => void;
-  onPermissions?: () => void;
-  onVersions?: () => void;
+  /** 去应用设置页的某一块（#permissions / #versions / #sharing） */
+  onOpenSettings: (section: "permissions" | "versions" | "sharing") => void;
   onSaveTemplate?: () => void;
   /** 能编辑的空间应用：继续迭代（应用栏上的主要动作） */
   onIterate?: () => void;
-  onRename?: () => void;
   onAddress?: () => void;
 }) {
   const canList = isPlatformAdmin && detail.source === "workspace" && !!onListInStore;
@@ -105,7 +94,15 @@ export function AppBarView({
               <DropdownMenuItem
                 key={m.action}
                 onSelect={
-                  { permissions: onPermissions, versions: onVersions, rename: onRename, address: onAddress, template: onSaveTemplate, share: onShare, list: onListInStore, manage: onManage, uninstall: onUninstall }[m.action] ?? (() => {})
+                  {
+                    settings: () => onOpenSettings("permissions"),
+                    sharing: () => onOpenSettings("sharing"),
+                    versions: () => onOpenSettings("versions"),
+                    address: onAddress,
+                    template: onSaveTemplate,
+                    list: onListInStore,
+                    uninstall: onUninstall,
+                  }[m.action] ?? (() => {})
                 }
               >
                 {m.label}

@@ -166,53 +166,38 @@ test("商店管理的一行：名称、版本、来源作者、状态；上架�
   assert.match(off, /重新上架/);
 });
 
-test("审查 I5：作者在应用栏有「管理（资产详情）」；所有人有「权限」；不可用的已安装应用卡片能卸载", async () => {
+test("应用栏 ⋯ 菜单：「应用设置与权限」「版本历史」「分享与可见范围」（作者）跳到应用设置页的对应一块；不可用的已安装应用卡片能卸载", async () => {
   const bar = renderToStaticMarkup(
-    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onShare() {}, onUninstall() {}, onManage() {}, onPermissions() {} } as any),
+    h(AppBarView, { detail: detail({ mine: true, install: { ...detail().install, installed: true } }), approvals: [], onDecide() {}, onTogglePin() {}, onUninstall() {}, onOpenSettings() {} } as any),
   );
   assert.match(bar, /应用操作/);
   const { appMenuActions } = await import("../src/features/apps/AppBarView.tsx");
   const labels = (d: any, canList = false) => appMenuActions(d, canList).map((x: any) => x.label);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["权限", "版本历史", "分享…", "管理（资产详情）", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: true, visibility: "workspace" })), ["权限", "版本历史", "分享…", "管理（资产详情）", "卸载"], "已分享的也是打开分享对话框，不再是开关");
-  assert.deepEqual(labels(detail({ mine: false })), ["权限", "版本历史", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false }), true), ["权限", "版本历史", "上架到应用商店", "卸载"]);
-  // 存为团队模板：能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）；商店应用没有版本历史
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["权限", "版本历史", "重命名…", "存为团队模板…", "卸载"]);
-  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["权限", "版本历史", "重命名…", "卸载"], "没有源码不能存模板");
-  assert.deepEqual(labels(detail({ mine: false, source: "store", ref: "store:x" })), ["权限", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: true, visibility: "private" })), ["应用设置与权限", "分享与可见范围", "版本历史", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false })), ["应用设置与权限", "版本历史", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false }), true), ["应用设置与权限", "版本历史", "上架到应用商店", "卸载"]);
+  // 存为团队模板：能编辑且有源码（docs/superpowers/specs/2026-10-07-app-creation-design.md §5）；商店应用没有版本历史与分享
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: true })), ["应用设置与权限", "版本历史", "存为团队模板…", "卸载"]);
+  assert.deepEqual(labels(detail({ mine: false, canEdit: true, hasSource: false })), ["应用设置与权限", "版本历史", "卸载"], "没有源码不能存模板");
+  assert.deepEqual(labels(detail({ mine: false, source: "store", ref: "store:x" })), ["应用设置与权限", "卸载"]);
+  const { appMenuActions: actions } = await import("../src/features/apps/AppBarView.tsx");
+  assert.deepEqual(actions(detail({ mine: true }), false).map((x: any) => x.action), ["settings", "sharing", "versions", "uninstall"]);
   const gone = renderToStaticMarkup(h(AppCard, { app: detail({ installed: true, available: false, unavailableReason: "应用已不再分享" }), onOpen() {}, onUninstall() {} } as any));
   assert.match(gone, /应用已不再分享/);
   assert.match(gone, />卸载</);
 });
 
-test("审查 I6：权限管理列出每项权限，已授权的可撤销，撤销过的可恢复", async () => {
-  const { AppPermissionsView } = await import("../src/features/apps/AppPermissionsView.tsx");
-  const html = renderToStaticMarkup(
-    h(AppPermissionsView, {
-      detail: detail({ install: { ...detail().install, installed: true, grantedScopes: ["data.user"], revokedScopes: ["agents.chat:writer"], pendingScopes: [] } }),
-      busy: false,
-      onRevoke() {},
-      onGrant() {},
-    } as any),
-  );
-  assert.match(html, /保存只属于你的应用数据[\s\S]*?撤销/);
-  assert.match(html, /以你的身份调用 Agent（写周报）[\s\S]*?恢复/);
-});
-
-test("权限管理的按钮用 grant:: 语境键：日文按钮成组（取り消す / 元に戻す / 許可），不借资产库的「復元」、连接的「認証」", async () => {
+test("「它能做什么」的按钮与状态用 perm:: 语境键：日文成组（許可 / 取り消す），不借别处同字的译文", async () => {
   const { readFileSync } = await import("node:fs");
   const { translate } = await import("../shared/i18n/index.ts");
-  const src = readFileSync(new URL("../src/features/apps/AppPermissionsView.tsx", import.meta.url), "utf8");
-  for (const key of ["撤销", "grant::恢复", "grant::授权"]) assert.ok(src.includes(`t("${key}")`), `应用权限页应使用 ${key}`);
-  assert.doesNotMatch(src, /t\("恢复"\)|t\("授权"\)/);
-  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("ja", k)), ["取り消す", "元に戻す", "許可"]);
-  assert.deepEqual(["撤销", "grant::恢复", "grant::授权"].map((k) => translate("en", k)), ["Revoke", "Grant again", "Grant"]);
-  // 中文显示不变
-  assert.deepEqual(["grant::恢复", "grant::授权"].map((k) => translate("zh", k)), ["恢复", "授权"]);
-  // 资产库与连接里的同一中文保持原来的意思
-  assert.equal(translate("ja", "恢复"), "復元");
-  assert.equal(translate("ja", "授权"), "認証");
+  const src = readFileSync(new URL("../src/features/apps/settings/AppSettingsPage.tsx", import.meta.url), "utf8");
+  const keys = ["perm::允许", "perm::撤回", "perm::已允许", "perm::已撤回", "perm::还没允许"];
+  for (const key of keys) assert.ok(src.includes(`t("${key}")`), `应用设置的权限一块应使用 ${key}`);
+  assert.deepEqual(["perm::允许", "perm::撤回"].map((k) => translate("zh", k)), ["允许", "撤回"]);
+  for (const k of keys) {
+    assert.notEqual(translate("ja", k), k.replace("perm::", ""), `${k} 要有日文`);
+    assert.notEqual(translate("en", k), k.replace("perm::", ""), `${k} 要有英文`);
+  }
 });
 
 test("授权页标题：已安装只是插槽失效时写「为应用选择 Agent」，不说新权限（审查 minor）", () => {

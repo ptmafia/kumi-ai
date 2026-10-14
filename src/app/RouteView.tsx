@@ -31,6 +31,7 @@ const AssetsPage = page(() => import("@/features/assets/AssetsPage"), "AssetsPag
 const SessionsPage = page(() => import("@/features/sessions/SessionsPage"), "SessionsPage");
 const SettingsPage = page(() => import("@/features/settings/SettingsPage"), "SettingsPage");
 const AppPage = page(() => import("@/features/apps/AppPage"), "AppPage");
+const AppSettingsPage = page(() => import("@/features/apps/settings/AppSettingsPage"), "AppSettingsPage");
 const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePage");
 const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
 const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
@@ -98,6 +99,8 @@ function RouteSwitch({
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
       return <AppPage key={`${ws}/${route.ref}`} appRef={route.ref} refresh={refresh} isPlatformAdmin={!!data.isPlatformAdmin} canEditWorkspace={canEdit(data.workspace.role)} />;
+    case "appSettings":
+      return <AppSettingsPage key={`${ws}/${route.ref}`} appRef={route.ref} section={route.section} data={data} refresh={refresh} />;
     case "store":
       // 商店管理在设置的「平台管理」分区里（feat/sidebar）：路由 #/store 不变，页面带着设置的左侧导航
       return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;

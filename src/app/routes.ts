@@ -25,6 +25,9 @@ export const ONTOLOGY_TABS = ["overview", "types", "links", "constraints", "metr
 export type OntologyTab = (typeof ONTOLOGY_TABS)[number];
 /** 全部会话页的类型筛选（默认是真实会话；评估会话从评估页进入，不在这里） */
 export const SESSION_PAGE_KINDS = ["debug", "app", "api"] as const;
+/** 应用设置页的锚点（侧栏应用 ⋯ 菜单「分享与可见范围 / 版本历史 / 应用设置与权限」跳过来） */
+export const APP_SETTINGS_SECTIONS = ["sharing", "versions", "permissions"] as const;
+export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
 export type SessionPageKind = (typeof SESSION_PAGE_KINDS)[number];
 
 /** 本体页打开就做的事（?open=）：publish 打开发布，pending 滚到「待处理」（单一主助手 S1-4：没有「绑定到 Agent」了） */
@@ -71,6 +74,8 @@ export type Route =
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
+  /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
+  | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
   | { name: "invite"; token: string }
   /** 邮箱验证邮件里的链接（server/email-verify.ts）：处理完立即回首页并提示，不是一个页面 */
   | { name: "verifyEmail"; token: string }
@@ -145,6 +150,8 @@ export function toHash(r: Route): string {
       return `#/ontology/${e(r.id)}${ontologyQuery(r)}`;
     case "app":
       return `#/apps/${e(r.ref)}`;
+    case "appSettings":
+      return `#/apps/${e(r.ref)}/settings${r.section ? `#${r.section}` : ""}`;
     case "invite":
       return `#/invite/${e(r.token)}`;
     case "verifyEmail":
@@ -195,6 +202,10 @@ function parse(raw: string): Route {
     const [view = "", id = ""] = raw.split("/");
     return fromLegacy(decode(view), decode(id));
   }
+  // 页内锚点（目前只有应用设置用：#/apps/<ref>/settings#sharing）
+  const hashAt = raw.indexOf("#");
+  const anchor = hashAt >= 0 ? raw.slice(hashAt + 1) : "";
+  if (hashAt >= 0) raw = raw.slice(0, hashAt);
   const [path, query = ""] = raw.split("?");
   const seg = path.split("/").filter(Boolean).map(decode);
   switch (seg[0]) {
@@ -283,7 +294,11 @@ function parse(raw: string): Route {
     case "s":
       return seg[1] ? { name: "publicLink", token: seg[1] } : HOME;
     case "apps":
-      if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) return { name: "app", ref: seg[1] as `res:${string}` | `store:${string}` };
+      if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) {
+        const ref = seg[1] as `res:${string}` | `store:${string}`;
+        if (seg[2] === "settings") return { name: "appSettings", ref, ...(inList(APP_SETTINGS_SECTIONS, anchor) ? { section: anchor } : {}) };
+        return { name: "app", ref };
+      }
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };
     default:
       return HOME;

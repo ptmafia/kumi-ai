@@ -130,7 +130,8 @@ export function ontologyStepName(toolName: string, args: Record<string, unknown>
   }
   // compute_metric
   const metric = r?.metric as { title?: string; version?: number; perspective?: "ours" | "platform"; scope?: string; scenarioTitle?: string; variantLabel?: string } | undefined;
-  if (!metric?.title) return str(args?.metric) ? tr(msg("计算 {metric}"), { metric: str(args?.metric) }) : tr(msg("计算指标"));
+  // 还没出结果：参数里是标题就写标题；是本体里的名字（platform_roas）时不露名字（运行中的事件已换成标题，见 kumi-run withMetricTitle）
+  if (!metric?.title) return str(args?.metric) && !/^[a-z][a-z0-9_.]*$/.test(str(args?.metric)) ? tr(msg("计算 {metric}"), { metric: str(args?.metric) }) : tr(msg("计算指标"));
   const persp = perspectiveLabel({ perspective: metric.perspective ?? "ours", scope: metric.scope ?? "core", scenarioTitle: metric.scenarioTitle, variantLabel: metric.variantLabel }, locale);
   // 标题里已经写了口径（「ROAS（平台口径）」）就只补版本
   const head = metric.title.includes(persp) ? `${metric.title} v${metric.version ?? 1}` : tr(msg("{title}（{perspective} v{v}）"), { title: metric.title, perspective: persp, v: metric.version ?? 1 });

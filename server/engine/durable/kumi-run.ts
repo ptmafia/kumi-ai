@@ -404,6 +404,16 @@ function emitQueue(workspaceId: string, runId: string): void {
   emit({ workspaceId } as Context, runId, "queue_updated", { items });
 }
 
+/** tool_started 的参数里 metric 是本体里的名字（不是标题）时换成显示名；找不到或已经是标题时原样 */
+export function withMetricTitle(data: Record<string, unknown>, rt: { metrics?: Map<string, { def?: { title?: string } }> } | null | undefined): Record<string, unknown> {
+  const args = data.args as Record<string, unknown> | undefined;
+  const name = typeof args?.metric === "string" ? args.metric.trim() : "";
+  if (!name || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/.test(name) || !rt?.metrics) return data;
+  const m = rt.metrics.get(name) ?? [...rt.metrics.entries()].find(([k]) => k.endsWith("." + name))?.[1];
+  const title = m?.def?.title;
+  return title ? { ...data, args: { ...args, metric: title } } : data;
+}
+
 /** afterTool 记下工具任务号（tool_finished 发出时取走；会话关闭时清掉这个会话的） */
 export function noteToolTask(sessionId: string, callId: string, taskId: TaskId): void {
   toolTasks.set(`${sessionId}\0${callId}`, taskId);
@@ -451,6 +461,8 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         else cardResendOf.delete(runId);
       }
     }
+    // 计算指标的步骤在算的时候就写指标的显示名（模型传的是 platform_roas 这类名字时换成「ROAS（平台口径）」）：只改给界面的事件，模型的参数不变
+    if (ev.type === "tool_started") ev.data = withMetricTitle(ev.data, runOf(runId)?.tc.ontology);
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
       if (rec) rec.reasoningMs = (rec.reasoningMs ?? 0) + (Number(ev.data.ms) || 0);

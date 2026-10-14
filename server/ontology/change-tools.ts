@@ -40,7 +40,7 @@ import { foreignPreviews, resultMetricName } from "../../shared/ontology/build/p
 import { ontologyLinks } from "./build/links.ts";
 import { soleReviewerText } from "./review-guard.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
-import { adoptScenario } from "../engine/build-modes.ts";
+import { adoptScenario, pendingScenario, pendingScenarioNote, readSessionBuild } from "../engine/build-modes.ts";
 import { buildStateOf, mergeSessionBuild } from "../../shared/ontology/build/progress.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 import type { OntologyToolKit } from "./tools.ts";
@@ -119,10 +119,36 @@ const scenarioParams = Type.Object({
 });
 const showParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id；不传 = 公共本体" })) });
 
+// ── 新建场景本体、场景还没建 ──
+
+/** 场景还没建时不能写进公共本体的种类：口径、分群、规则、AI 指令、动作、负责人（来自集成的类型、数据源、设置照旧可以写公共本体） */
+const SCENARIO_ONLY_KINDS = new Set(["metric", "measure", "segment", "groupingRule", "guidance", "constraint", "action", "owner"]);
+
+/**
+ * 这个对话在新建场景本体、场景还没建（会话目标 layer scenario、没有 id），save_ontology 却要往公共本体写指标、口径这类场景自己的东西：
+ * 在出确认卡之前退回，先 create_scenario（走查 10/14 P0-3 遗留：只靠提示和技能约束时模型仍会把口径写进公共本体）。不是这种情况返回 null。
+ */
+export async function pendingScenarioCoreRefusal(tc: ToolContext, args: { target?: string; changes?: unknown[] }): Promise<string | null> {
+  const pending = pendingScenario(await readSessionBuild(tc.ctx.workspaceId, tc.sessionId));
+  if (!pending || !Array.isArray(args.changes)) return null;
+  const target = String(args.target ?? "").trim();
+  if (target && target !== "core") {
+    const t = await getOntology(asUser(tc.ctx), target, { need: "view" }).catch(() => null);
+    if (!t || ontologyData(t).layer !== "core") return null;
+  }
+  const hit = args.changes.filter((c) => SCENARIO_ONLY_KINDS.has(String((c as { kind?: unknown })?.kind ?? "")));
+  if (!hit.length) return null;
+  const kinds = [...new Set(hit.map((c) => String((c as { kind: string }).kind)))].join("、");
+  // i18n-ignore：给模型看的工具错误
+  return `没写进草稿，也没给用户出确认卡：这批里有 ${hit.length} 条（${kinds}）是场景自己的东西，现在会写进公共本体。${pendingScenarioNote(pending.name)}建好场景后，用 save_ontology（target 写场景 id）再提交这几条。`;
+}
+
 // ── 确认卡 ──
 
 /** 确认卡（save_ontology / propose_ontology_changes）：本体变更清单；不能保存时直接拒绝，原因交给模型 */
 export async function changesPreview(tc: ToolContext, raw: unknown, via: "assistant" | "agent" = "assistant"): Promise<PreviewView> {
+  const pendingRefusal = via === "assistant" ? await pendingScenarioCoreRefusal(tc, (raw ?? {}) as ChangeSetArgs) : null;
+  if (pendingRefusal) throw new CallRefused(pendingRefusal);
   const args = await withCheckedPreviews(tc, (raw ?? {}) as ChangeSetArgs);
   const plan = await planChangeSet(asUser(tc.ctx), args, { locale: localeOf(tc), sessionId: tc.sessionId });
   if (!plan.ok) throw new CallRefused(via === "agent" ? agentRefusal(plan.refusal) : plan.refusal);
@@ -401,6 +427,9 @@ function withApproved(groups: OntologyChangesData["groups"], keys: Set<string>, 
 /** 执行：写进草稿，结果卡是同一张清单 */
 async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant" | "agent", context?: ChordContext, toolCallId?: string) {
   const locale = localeOf(t);
+  const pendingRefusal = via === "assistant" ? await pendingScenarioCoreRefusal(t, p as ChangeSetArgs) : null;
+  // i18n-ignore：给模型看的工具错误
+  if (pendingRefusal) throw new Error(pendingRefusal);
   const checked = await withCheckedPreviews(t, p, context);
   const { previewNotes, ...args } = checked;
   const saved = await saveChangeSet(asUser(t.ctx), args as ChangeSetArgs, { by: t.ctx.userId, via, sessionId: t.sessionId }, { locale }).catch((e: unknown) => {

@@ -38,8 +38,14 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
     disabled: { skills: strList(d.skills), mcps: strList(d.mcps), integrations: strList(d.integrations), tools: strList(d.tools) },
     version: typeof r.version === "number" && Number.isFinite(r.version) && r.version >= 1 ? Math.floor(r.version) : 1,
     ...(r.permissions !== undefined ? { permissions: kumiPermissionsOf(r.permissions) } : {}),
+    ...(r.userAutoApprove && typeof r.userAutoApprove === "object"
+      ? { userAutoApprove: Object.fromEntries(Object.entries(r.userAutoApprove as Record<string, unknown>).map(([u, v]) => [u, strList(v)]).filter(([, v]) => v.length)) }
+      : {}),
   };
 }
+
+/** 这个人自己的「以后自动执行」（UX 审查 #17：授权按人生效，只对他自己发起的 Kumi 运行） */
+export const userAutoApproveOf = (s: Pick<AssistantSettings, "userAutoApprove"> | null | undefined, userId: string): string[] => [...(s?.userAutoApprove?.[userId] ?? [])];
 
 /** 「权限与执行」的默认值（2026-10-13 更正）：每次确认、运行代码跟平台、委派全部已发布 Agent、运行上限取最大；
  * 等待确认超时与 Agent 的 approvalTimeoutSeconds 同一字段、同一范围（30 秒～1 小时，默认 30 分钟） */

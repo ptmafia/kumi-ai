@@ -583,5 +583,6 @@ const dict: Record<string, string> = {
   "build-tag::搭建中": "Building",
   "build-tag::搭建": "Build",
   "已自行处理": "Resolved on its own",
+  "只对你自己的会话生效": "applies only to your conversations",
 };
 export default dict;

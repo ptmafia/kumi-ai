@@ -5,7 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -734,7 +734,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId) } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -2032,7 +2032,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "auto-approve" &&
       method === "POST"
     ) {
-      requireEdit(ctx);
       requireAgentScope(ctx, parts[1]);
       const b = parse(
         z.object({
@@ -2042,11 +2041,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 5000),
       );
       const a = await resource(ctx, parts[1], "agent");
-      // Kumi 的行不能改：「以后自动允许」写进「Kumi 助手 → 权限与执行」的免确认名单（只有所有者）
+      // Kumi 的行不能改：「以后自动执行」按人生效（UX 审查 #17），写进这个人自己的名单；成员以上能给自己加
       if (isKumiConfig(a.data)) {
-        await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
-        return send(res, await resource(ctx, a.id, "agent"));
+        const autoApprove = await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
+        return send(res, { ...(await resource(ctx, a.id, "agent")), autoApprove });
       }
+      requireEdit(ctx);
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

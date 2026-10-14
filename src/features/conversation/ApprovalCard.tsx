@@ -60,6 +60,7 @@ export function ApprovalCard({
   timeoutSeconds,
   canEdit,
   canAutoApprove = true,
+  autoApproveNote,
   onDecide,
 }: {
   approval: PendingApproval;
@@ -73,6 +74,8 @@ export function ApprovalCard({
   canEdit: boolean;
   /** 「以后自动允许」会改 Agent 的配置：成员不能改配置，不显示（K-23） */
   canAutoApprove?: boolean;
+  /** 勾选框旁的范围说明（Kumi 会话：只对你自己的会话生效） */
+  autoApproveNote?: string;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
@@ -243,6 +246,7 @@ export function ApprovalCard({
               <label className="flex items-center gap-2 text-caption text-ink-2">
                 <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                 {t("以后自动执行「{name}」", { name })}
+                {autoApproveNote && <span className="text-ink-3">· {autoApproveNote}</span>}
               </label>
             )}
             {summary?.blocked ? (

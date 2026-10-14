@@ -10,12 +10,12 @@
 //   - 确认方式：permissions.approval 是 Kumi 会话的默认（会话没设时跟它）；会话里 ask / sandbox / solo 都能换，solo 每步审计。
 import { repo } from "../db/data-source.ts";
 import { Users, Workspaces } from "../db/entities.ts";
-import { audit, fail, requireEdit, requireInteractive, resource, resources, transaction, type Context } from "../store";
+import { audit, fail, requireEdit, requireInteractive, requireRun, resource, resources, transaction, type Context } from "../store";
 import { createAsset, getAsset, listAssets, updateAsset, workspaceOwner } from "../assets/repo";
 import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
-import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
+import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, userAutoApproveOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
@@ -190,7 +190,8 @@ export async function kumiPermissions(workspaceId: string): Promise<KumiPermissi
  *   ontology.ids    发起人看得到的已发布本体；actions = 其中发起人能编辑的本体里的全部动作（执行时每次确认）
  *   模型            设置里的默认模型 → 工作空间默认模型 → 行上的
  *   prompt          产品指令 + 「团队说明」一节
- *   权限与执行      permissions（kumiPermissionsOf）：approval → soloMode / sandboxConfirm（会话没设确认方式时生效）、autoApprove、
+ *   权限与执行      permissions（kumiPermissionsOf）：approval → soloMode / sandboxConfirm（会话没设确认方式时生效）、
+ *                   autoApprove = 发起人自己的「以后自动执行」（userAutoApprove，按人生效）、
  *                   tableWrite / artifactEnabled / interactiveUi / workspaceAssets / memoryWrite、
  *                   subAgentIds（delegableAgents ∩ 委派设置）、maxTurns / timeoutSeconds / approvalTimeoutSeconds / reasoningLevel
  *   运行代码        内置：平台开通了执行服务就开
@@ -252,7 +253,8 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
     // 运行代码是 Kumi 的内置能力：平台开通了执行服务就开（2026-10-13 用户决定，不单独开关）
     sandboxTools: !!platformSandbox(),
     ...kumiApprovalFlags(perm.approval),
-    autoApprove: perm.autoApprove,
+    // 「以后自动执行」按人生效（UX 审查 #17）：只用发起人自己勾过的
+    autoApprove: userAutoApproveOf(settings, sender.userId),
     subAgentIds: await delegateIds(me, perm),
     skillCreator: false,
     appCreator: false,
@@ -288,7 +290,8 @@ async function agentChoices(ctx: Context): Promise<AssistantCatalogItem[]> {
 
 /** 设置页的返回：permissions 总带着（规范化过的） */
 const viewOf = async (ctx: Context, settings: AssistantSettings, catalog: AssistantCatalog): Promise<AssistantSettingsView> => ({
-  settings: { ...settings, permissions: kumiPermissionsOf(settings.permissions) },
+  // 按人的「以后自动执行」不在设置页里列（各人在「个性化」里管自己的）
+  settings: (({ userAutoApprove: _u, ...rest }) => ({ ...rest, permissions: kumiPermissionsOf(settings.permissions) }))(settings),
   catalog,
   agents: await agentChoices(ctx),
   canEdit: ctx.role === "owner",
@@ -432,12 +435,30 @@ export async function updateAssistantSettings(ctx: Context, patch: AssistantSett
 }
 
 /**
- * 会话确认卡上「以后自动允许」（POST /agents/:kumiId/auto-approve）：Kumi 行不能改，写进「权限与执行」的免确认名单。
- * 和设置页改权限同一条规则：只有所有者；有改动 version + 1、写审计。
+ * 会话确认卡上「以后自动执行」（POST /agents/:kumiId/auto-approve，UX 审查 #17：授权按人生效）：写进这个人自己的名单
+ * （settings.assistant.userAutoApprove[userId]），只对他自己发起的 Kumi 运行生效。成员以上能给自己加、撤回；不改设置版本号，写审计。
  */
-export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: boolean): Promise<void> {
-  if (ctx.role !== "owner") fail(403, "只有工作空间所有者能改 Kumi 的权限与执行");
-  const now = await kumiPermissions(ctx.workspaceId);
-  const next = enabled ? [...new Set([...now.autoApprove, tool])].slice(0, 40) : now.autoApprove.filter((x) => x !== tool);
-  await updateAssistantSettings(ctx, { permissions: { autoApprove: next } });
+export async function setKumiAutoApprove(ctx: Context, tool: string, enabled: boolean): Promise<string[]> {
+  requireInteractive(ctx);
+  requireRun(ctx);
+  const agentId = await kumiAgentId(ctx);
+  const next = await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
+    const prev = assistantSettingsOf(row?.settings) ?? defaultAssistantSettings(agentId);
+    const mine = userAutoApproveOf(prev, ctx.userId);
+    const list = enabled ? [...new Set([...mine, tool])].slice(0, 40) : mine.filter((x) => x !== tool);
+    const all = { ...(prev.userAutoApprove ?? {}) };
+    if (list.length) all[ctx.userId] = list;
+    else delete all[ctx.userId];
+    await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row?.settings), assistant: { ...prev, userAutoApprove: all } }) });
+    return list;
+  });
+  await audit(ctx, "assistant.autoapprove.update", agentId, { tool, enabled, count: next.length });
+  return next;
+}
+
+/** 这个人自己的「以后自动执行」：审批钩子对 Kumi 运行按发起人读它（接口：kumiAutoApproveFor(workspaceId, 发起人 userId)） */
+export async function kumiAutoApproveFor(workspaceId: string, userId: string): Promise<string[]> {
+  return userAutoApproveOf(await assistantSettings(workspaceId), userId);
 }

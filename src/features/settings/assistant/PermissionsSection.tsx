@@ -11,7 +11,8 @@ import { AppGapNote, SandboxGapNote, appGapOf } from "@/features/agents/appReadi
 import { FIELD_LABEL } from "@/features/agents/model";
 import { SwitchRow } from "@/features/agents/editor/FormField";
 import { reasoningHint } from "@/features/agents/runtime";
-import { AutoApproveItems, PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "@/features/agents/editor/PermissionControls";
+import { go } from "@/app/useRoute";
+import { PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "@/features/agents/editor/PermissionControls";
 import { assistantModelFromValue, limitError, type AssistantDraft, type PermissionsDraft } from "./model";
 
 /** 确认方式的三档：与会话输入框的「确认方式」同名同说明 */
@@ -91,13 +92,16 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
           <PermissionSwitch title={FIELD_LABEL.workspaceAssets} description={permissionDescription.workspaceAssets()} checked={p.workspaceAssets} onChange={(v) => set({ workspaceAssets: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.memoryWrite} description={permissionDescription.memoryWrite()} checked={p.memoryWrite} onChange={(v) => set({ memoryWrite: v })} readOnly={readOnly} />
         </div>
-        <AutoApproveItems
-          list={p.autoApprove}
-          onRemove={(name) => set({ autoApprove: p.autoApprove.filter((x) => x !== name) })}
-          readOnly={readOnly}
-          resources={data.resources}
-          description={t("在会话的确认卡上勾「以后自动执行」后出现在这里，对工作空间里所有人和 Kumi 的会话生效；这里只能移除。")}
-        />
+        {/* 「以后自动执行」按人生效（UX 审查 #17）：每个人在「个性化」里管自己的，这里只说明，不列别人的 */}
+        <div data-auto-approve-note className="flex flex-col gap-0.5">
+          <p className="m-0 text-ui font-medium text-ink">{FIELD_LABEL.autoApprove}</p>
+          <p className="m-0 text-caption text-ink-3">
+            {t("按人生效：每个人在确认卡上勾「以后自动执行」后，只对他自己的会话生效。")}{" "}
+            <button type="button" className="rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
+              {t("在「个性化」里查看我的")}
+            </button>
+          </p>
+        </div>
       </Block>
       <Block id="assistant-delegate" title={t("委派")} description={t("Kumi 遇到合适的任务时交给这些 Agent 处理。每个人只能委派给自己看得到的 Agent。")}>
         <div className="max-w-sm">

@@ -92,7 +92,7 @@ test("新工作空间：有且只有一个 Kumi，记在设置与 bootstrap 里�
   assert.equal(agents[0].name, "Kumi");
   assert.equal(agents[0].data.system, "kumi");
   assert.equal(agents[0].data.status, "ready");
-  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, approval: "ask" });
+  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, approval: "ask", autoApprove: [] });
   const s = await settingsNow();
   assert.deepEqual(s, { agentId: kumiId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
   assert.ok(boot.resources.some((r: any) => r.kind === "skill" && r.name === EXAMPLE_SKILL_NAME), "示例技能还在");
@@ -217,13 +217,16 @@ test("有效配置读「权限与执行」：确认方式、免确认、读取�
     assert.deepEqual((await resolveKumiConfig(ctxB, row)).subAgentIds, [secret]);
     // 不委派；自动运行；免确认；关掉读取工作空间资产；运行上限与思考深度；搭建开关仍关
     await setSettings({
-      permissions: { approval: "solo", autoApprove: ["remember"], workspaceAssets: false, tableWrite: true, memoryWrite: false, delegate: { mode: "none", agentIds: [] }, limits: { maxTurns: 20, timeoutSeconds: 600, approvalTimeoutSeconds: 120, reasoningLevel: "high" }, creators: { app: false } },
+      // 工作空间级的 autoApprove 不再用于 Kumi（UX 审查 #17：授权按人生效，见 userAutoApprove）
+      userAutoApprove: { [ctxB.userId]: ["remember"] },
+      permissions: { approval: "solo", autoApprove: ["write"], workspaceAssets: false, tableWrite: true, memoryWrite: false, delegate: { mode: "none", agentIds: [] }, limits: { maxTurns: 20, timeoutSeconds: 600, approvalTimeoutSeconds: 120, reasoningLevel: "high" }, creators: { app: false } },
     });
     b = await resolveKumiConfig(ctxB, row);
     assert.deepEqual(b.subAgentIds, []);
     assert.equal(b.soloMode, true);
     assert.equal(b.sandboxConfirm, false);
-    assert.deepEqual(b.autoApprove, ["remember"]);
+    assert.deepEqual(b.autoApprove, ["remember"], "只用发起人自己的授权");
+    assert.deepEqual((await resolveKumiConfig(ctxA, row)).autoApprove, [], "别人的授权不影响 A");
     assert.equal(b.workspaceAssets, false);
     assert.equal(b.tableWrite, true);
     assert.equal(b.memoryWrite, false);

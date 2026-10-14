@@ -204,11 +204,28 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   const build = await app.request("/sessions", "POST", { build: { kind: "ontology" } }, editor);
   assert.equal(build.status, 201, build.text);
 
-  // 确认卡上「以后自动允许」：Kumi 写进免确认名单（只有所有者）
-  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, editor)).status, 403);
-  const aa = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" });
-  assert.equal(aa.status, 200, aa.text);
-  assert.deepEqual((await app.request("/settings/assistant")).body.settings.permissions.autoApprove, ["table_insert"]);
-  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert", enabled: false })).status, 200);
-  assert.deepEqual((await app.request("/settings/assistant")).body.settings.permissions.autoApprove, []);
+});
+
+test("确认卡上「以后自动执行」按人生效（UX 审查 #17，用户拍板「授权按人生效」）：成员以上给自己加；只进自己的有效配置；查看者 403；可撤回；审计", async () => {
+  const { kumiAutoApproveFor, resolveKumiConfig } = await import("../server/engine/kumi.ts");
+  const memRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "member" });
+  const add = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, member);
+  assert.equal(add.status, 200, add.text);
+  assert.deepEqual(await kumiAutoApproveFor(ws, memRow.userId), ["table_insert"]);
+  assert.deepEqual(await kumiAutoApproveFor(ws, ownerRow.userId), [], "所有者没授权过：不受成员影响");
+  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, viewer)).status, 403);
+  // 有效配置按发起人：成员的运行带上，所有者的不带
+  const { resource } = await import("../server/store.ts");
+  const row = await resource({ ...owner, trusted: true } as Ctx, kumiId, "agent");
+  assert.deepEqual((await resolveKumiConfig({ workspaceId: ws, userId: memRow.userId, role: "member" } as Ctx, row)).autoApprove, ["table_insert"]);
+  assert.deepEqual((await resolveKumiConfig(owner, row)).autoApprove, []);
+  // bootstrap 带自己的名单（「个性化」里管理），设置页不带别人的
+  assert.deepEqual((await app.request("/bootstrap", "GET", undefined, member)).body.assistant.autoApprove, ["table_insert"]);
+  assert.deepEqual((await app.request("/bootstrap")).body.assistant.autoApprove, []);
+  assert.equal("userAutoApprove" in (await app.request("/settings/assistant")).body.settings, false, "设置页不列别人的授权");
+  // 不改版本号（不是「Kumi 助手」的配置），写审计
+  assert.ok((await repo(Audit).countBy({ workspaceId: ws, action: "assistant.autoapprove.update" })) >= 1);
+  // 撤回
+  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert", enabled: false }, member)).status, 200);
+  assert.deepEqual(await kumiAutoApproveFor(ws, memRow.userId), []);
 });

@@ -88,6 +88,8 @@ export type TranscriptData = {
   canEdit: boolean;
   /** 能改 Agent 配置（审批卡的「以后自动允许」）；成员能运行但不能改配置（K-23） */
   canConfigure?: boolean;
+  /** 审批卡的「以后自动执行」：不给 = canConfigure。Kumi 会话按人生效，成员以上都有（UX 审查 #17） */
+  canAutoApprove?: boolean;
   running: boolean;
   /**
    * 正在进行的这次运行（最后一轮）：当前阶段（署名后面的状态行、计时、说明）与推理累计时长。
@@ -257,6 +259,7 @@ type TurnViewProps = {
   mentionGone?: boolean;
   canEdit: boolean;
   canConfigure: boolean;
+  canAutoApprove?: boolean;
   branchOps: boolean;
   running: boolean;
   artifacts: ConversationArtifacts;
@@ -449,7 +452,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   summary={view.summary}
                   timeoutSeconds={view.timeoutSeconds}
                   canEdit={canEdit}
-                  canAutoApprove={v.canConfigure}
+                  canAutoApprove={v.canAutoApprove ?? v.canConfigure}
+                  // Kumi 会话：「以后自动执行」只对自己生效（UX 审查 #17）
+                  autoApproveNote={agent?.data.system === "kumi" ? tr("只对你自己的会话生效") : undefined}
                   onDecide={(d) => cb.decide(a, d)}
                 />
               );
@@ -608,6 +613,7 @@ export function Transcript(p: TranscriptProps) {
           mentionGone={mv?.gone}
           canEdit={canEdit}
           canConfigure={p.canConfigure ?? canEdit}
+          canAutoApprove={p.canAutoApprove}
           branchOps={branchOps}
           running={p.running}
           artifacts={artifacts}

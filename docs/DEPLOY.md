@@ -44,7 +44,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
 | `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
-| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例 |
+| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total` |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
@@ -244,7 +244,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
    5. 通知打开着的事件流去别的实例续传，把沙箱分钟记到当下（沙箱在执行服务那边按会话保留到空闲休眠，下一次运行在任意实例上按同一个 key 打开），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
    - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
-   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。
+   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套、同机多进程、多实例共享 `DATA_DIR` 卷却不设 `INSTANCE_ID` 都要注意，缺省 id 存在共享卷里会相同）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。每个进程设唯一的 `INSTANCE_ID`；运行中发现同 id 的另一活进程（它的运行心跳 / 会话租约还在更新）时，日志告警一次并计入 `kumi_instance_id_conflicts_total`（应为 0）。
    - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
 5. **验证**：`kumi_ready`、`kumi_http_requests_total{status="5xx"}`、`kumi_runs_finished_total{status="interrupted"}`（应接近 0）、`kumi_runs_reclaimed_total`（接不上而中断的失联运行，应为 0）。挂起交接的运行由新实例接着跑，计入 `kumi_runs_taken_over_total` 或启动日志「启动接管：N 个运行已接着进行」。
 6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
@@ -285,6 +285,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
+| `kumi_instance_id_conflicts_total` | 同一个 `INSTANCE_ID` 另有活进程（应为 0；不为 0 说明有进程没设唯一的 `INSTANCE_ID`） |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
 | `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |

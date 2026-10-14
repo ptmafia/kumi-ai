@@ -11,7 +11,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import type { ChatMessage } from "../../../shared/types";
 import { parseSources, type SourceRef } from "../../../shared/sources";
 import { TASK_TITLE_EVENT, parseAutoTaskTitle, type AutoTaskTitle } from "../../../shared/auto-task-title";
-import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
+import type { ErrorKind, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
 
@@ -90,6 +90,8 @@ export type LiveState = {
   liveSources: { runId: string | null; items: SourceRef[] } | null;
   /** 本页面实时收到的任务标题兜底（task_title 事件，模型没调 set_task_title 时服务端按用户请求给的）：runId → 标题结构 */
   liveTasks: Record<string, AutoTaskTitle>;
+  /** 这次运行里临时子任务（run_subtasks）的开始 / 结束：子运行号 → 状态（model.ts 画「同时做 N 件事」下面的每一行） */
+  subtasks: Record<string, LiveSubtask>;
 };
 
 export type LiveAction =
@@ -145,6 +147,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   replay: !!runId,
   liveSources: null,
   liveTasks: {},
+  subtasks: {},
 });
 
 const COMPACTED = t("较早的对话已压缩为摘要");
@@ -181,7 +184,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
       return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
     case "sent":
-      return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
+      return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "sendBlocked":
@@ -272,6 +275,26 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
           },
         },
       };
+    }
+    case "subagent_started":
+    case "subagent_finished": {
+      // 临时子任务（run_subtasks）才带 subtask；call_agent 的子 Agent 照旧靠转发来的工具事件
+      const st = d.subtask as Partial<LiveSubtask> | undefined;
+      if (!st || typeof d.runId !== "string" || typeof st.callId !== "string" || typeof st.index !== "number") return s;
+      const prev = s.subtasks[d.runId];
+      const status: LiveSubtask["status"] = e.type === "subagent_started" ? (prev?.status ?? "running") : d.status === "completed" || d.status === "failed" || d.status === "cancelled" ? d.status : "failed";
+      const next: LiveSubtask = {
+        runId: d.runId,
+        callId: st.callId,
+        index: st.index,
+        title: String(st.title ?? d.agent ?? ""),
+        total: Number(st.total) || 0,
+        parallel: Number(st.parallel) || 0,
+        status,
+        startedAt: prev?.startedAt ?? (e.createdAt || Date.now()),
+        ...(typeof st.durationMs === "number" ? { durationMs: st.durationMs } : prev?.durationMs !== undefined ? { durationMs: prev.durationMs } : {}),
+      };
+      return { ...s, subtasks: { ...s.subtasks, [d.runId]: next } };
     }
     case "approval_required":
       return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, d as PendingApproval], waitingSince: s.waitingSince ?? (e.createdAt || Date.now()) };

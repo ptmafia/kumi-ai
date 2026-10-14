@@ -15,6 +15,7 @@ import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionar
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
 import { automationHintPlan } from "../../shared/automation-intent.ts";
+import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/subtasks.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -125,6 +126,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     if (b) parts.push(b);
   }
   if (plan.automation) parts.push(plan.automation);
+  // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
+  const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? subtaskIntent(userText) : null;
+  if (sub) parts.push(subtaskIntentHint(sub));
   return parts.length ? parts.join("\n") : null;
 }
 

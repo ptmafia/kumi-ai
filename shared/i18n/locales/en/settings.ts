@@ -497,5 +497,9 @@ const dict: Record<string, string> = {
   "audit::允许应用的权限": "Allowed app permission",
   "audit::撤回应用的权限": "Revoked app permission",
   "audit::停用应用（资产库）": "Disabled app (Assets)",
+  "并行子任务": "Parallel subtasks",
+  "一件事能拆成几件相互独立的（例如几个平台分别分析）时，Kumi 最多同时做几件。选「不并行」就按顺序一件件做。": "When a request splits into independent parts (for example, analyzing several platforms separately), how many Kumi works on at once. Choose “Don't parallelize” to do them one by one.",
+  "不并行": "Don't parallelize",
+  "最多同时 {n} 件": "Up to {n} at once",
 };
 export default dict;

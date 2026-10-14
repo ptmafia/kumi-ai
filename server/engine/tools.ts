@@ -1911,6 +1911,14 @@ export async function compileTools(
       }),
     );
 
+  // 临时子 Agent（server/engine/subtasks.ts）：Kumi 自己回答的顶层运行把相互独立的几件事同时交给临时助手做
+  try {
+    const { compileSubtaskTools } = await import("./subtasks.ts");
+    tools.push(...(await compileSubtaskTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 并行子任务工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
+
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
     tc.labels.set("call_agent", "调用子 Agent");

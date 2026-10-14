@@ -497,6 +497,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         emit(ctx, root, "approval_required", {
           ...required,
           name: `${agent.name} · ${required.name}`,
+          // 临时子任务（run_subtasks）里的确认：卡片写「来自子任务 · <标题>」（子运行的委派链最后一段是 subtask:<序号>）
+          ...(runOf(rid)?.tc.chain.at(-1)?.startsWith("subtask:") ? { subtask: agent.name } : {}),
         });
     }
 

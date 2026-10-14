@@ -668,5 +668,6 @@ const dict: Record<string, string> = {
   "你拒绝了这一步": "You declined this step",
   "等太久没有响应，请稍后再试": "No response after waiting too long. Try again later.",
   "执行出错了（原始信息在详情里）": "Something went wrong (the original message is in the details)",
+  "子任务里不能再拆子任务": "A subtask can't split into more subtasks",
 };
 export default dict;

@@ -417,6 +417,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         lastRun,
         label,
         subRuns: detail?.subRuns,
+        subtasks: live.subtasks,
         autoTasks,
       }))),
     [live, label, lastRun, detail?.subRuns, approvals, autoTasks],

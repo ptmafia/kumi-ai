@@ -1,0 +1,442 @@
+/**
+ * 临时子 Agent（run_subtasks，设计 docs/superpowers/specs/2026-10-15-temp-subagents-design.md）：
+ *   - 并行：3 件子任务同时做（模型请求时间段重叠），全部回来后 Kumi 拿到每件的结果汇总；墙钟时间明显短于串行；
+ *   - 能力子集：子任务只拿到声明的、且 Kumi 当时可用的工具；提问、卡片、保存、发布、搭建、再拆子任务（深度 1）一律不给；全不给时不派；
+ *   - 计量：每件一个子运行行（lane = conv:<号>、parentToolCallId = 这次调用、名字 = 子任务标题），用量各记各的，父运行带 subagents 合计；
+ *   - 上限：并行数按设置（1 = 不给工具）；实例名额不够时按顺序做（serial），一个名额都没有时一件都不开始（busy）；预算到了没开始的不再开始；
+ *   - 确认不可绕过：子任务里要确认的工具照样出确认卡（转发到顶层运行，名字前缀子任务标题），批准前不执行、批准后只执行一次；
+ *   - 取消：父运行停止，在跑的子任务一并停止（cancelled），槽位释放；
+ *   - 部分失败：一件的模型出错，其余照常做完，交回的结果如实写哪件没做成。
+ * 重启 / kill -9 找回见 tests/temp-subagents-kill9.test.ts。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+process.env.KUMI_SUBTASK_BUDGET_POLL_MS = "200";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, stopInflightRuns, eventsOfRun, findRow, findRows } from "./helpers/db.ts";
+import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+
+await setupTestDb("temp-subagents");
+const model = await startScriptedModel();
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await teardownTestDb();
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Workspaces } = await import("../server/db/entities.ts");
+const { harnessRuns, MAX_CONCURRENT_RUNS } = await import("../server/engine/concurrency.ts");
+
+const ws = app.workspace;
+const setPermissions = async (patch: Record<string, unknown> | undefined) => {
+  const row = await repo(Workspaces).findOneByOrFail({ id: ws });
+  const s = JSON.parse(row.settings || "{}");
+  await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...s, assistant: { ...s.assistant, permissions: patch } }) });
+};
+const created = async (kind: string, name: string, data: unknown, secret?: string) => {
+  const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
+  assert.equal(r.status, 201, r.text);
+  return r.body;
+};
+// Kumi 用工作空间默认模型（第一个建的连接）
+await created("provider", "子任务测试模型", { protocol: "openai", baseUrl: model.base, model: "ts-kumi", contextWindow: 32000, maxRetries: 0 }, "k");
+const timeTool = await created("tool", "当前时间", { description: "当前时间", type: "builtin", builtin: "current_time", url: "", method: "POST", schema: { type: "object", properties: {} }, headers: {}, approval: false, enabled: true });
+const TIME = "tool_" + String(timeTool.id).slice(-12);
+
+const isChild = (i: ScriptInput) => /临时派出的子任务助手/.test(i.system);
+const isKumi = (i: ScriptInput) => !isChild(i) && /你是 Kumi/.test(i.system);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Kumi 的脚本：第一轮调 run_subtasks（tasks），拿到结果后写总复盘；其余请求（会话标题）回一句 */
+function kumiScript(tasks: unknown[], onResult?: (content: string) => void) {
+  return (i: ScriptInput) => {
+    if (!isKumi(i)) return { text: "标题" };
+    if (i.toolResults.length) {
+      onResult?.(i.toolResults[0].content);
+      return { text: "总复盘：" + i.toolResults[0].content.slice(0, 200) };
+    }
+    return { calls: [{ id: "c_sub_" + Math.random().toString(36).slice(2, 8), name: "run_subtasks", args: { tasks } }] };
+  };
+}
+
+async function startRun(input: string) {
+  const s = await app.request("/sessions", "POST", {});
+  assert.equal(s.status, 201, s.text);
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input });
+  assert.equal(r.status, 201, r.text);
+  return { sessionId: s.body.id as string, runId: r.body.runId as string };
+}
+
+const three = (tools: string[] = [TIME]) => [
+  { title: "Meta 上周表现", goal: "分析 Meta 上周（2026-10-05 至 10-11）的表现", tools, output: "结论一句 + 三个要点" },
+  { title: "Google 上周表现", goal: "分析 Google 上周（2026-10-05 至 10-11）的表现", tools },
+  { title: "Shopify 上周表现", goal: "分析 Shopify 上周（2026-10-05 至 10-11）的表现", tools },
+];
+
+/** 子任务的脚本：先调一次工具、再交回结果；每次回复前停 delayMs，记下每次请求的时间段 */
+function childScript(o: { delayMs: number; spans?: { goal: string; start: number; end: number }[]; tools?: string[][]; fail?: RegExp; usage?: number }) {
+  return (i: ScriptInput) => {
+    const goal = i.lastUser;
+    o.tools?.push(i.tools);
+    const start = Date.now();
+    o.spans?.push({ goal, start, end: start + o.delayMs });
+    if (o.fail?.test(goal)) return { text: "", httpError: 400 };
+    if (!i.toolResults.length) return { calls: [{ id: "t_" + Math.random().toString(36).slice(2, 8), name: TIME, args: {} }], delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 2 };
+    return { text: `结果：${goal.slice(2, 8)} 很好`, delayMs: o.delayMs, usage: o.usage ?? 7, outputTokens: 3 };
+  };
+}
+
+/** 一组时间段里最多有几段同时进行 */
+const maxOverlap = (spans: { start: number; end: number }[]) => {
+  const pts = spans.flatMap((s) => [[s.start, 1] as const, [s.end, -1] as const]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let cur = 0;
+  let max = 0;
+  for (const [, d] of pts) max = Math.max(max, (cur += d));
+  return max;
+};
+
+test("并行：3 件子任务同时做、各自只拿到声明的工具；Kumi 拿到每件的结果汇总；子运行各记各的、名字是子任务标题；墙钟时间短于串行", async () => {
+  const spans: { goal: string; start: number; end: number }[] = [];
+  const childTools: string[][] = [];
+  let result = "";
+  let kumiTools: string[] = [];
+  model.setScript("ts-kumi", (i) => {
+    if (isChild(i)) return childScript({ delayMs: 400, spans, tools: childTools })(i);
+    if (isKumi(i) && !kumiTools.length) kumiTools = i.tools;
+    return kumiScript(three(), (c) => (result = c))(i);
+  });
+  const t0 = Date.now();
+  const { sessionId, runId } = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
+  const done = await app.waitRun(runId);
+  const wall = Date.now() - t0;
+  assert.equal(done.status, "completed", done.error);
+  assert.ok(kumiTools.includes("run_subtasks"), "Kumi 有 run_subtasks");
+
+  // 并行：三件的模型请求时间段重叠（同时 3 个）；墙钟时间 < 串行下限（3 件 × 2 次 × 400ms = 2.4s）
+  assert.equal(new Set(spans.map((s) => s.goal)).size, 3);
+  assert.equal(maxOverlap(spans), 3, JSON.stringify(spans.map((s) => [s.goal.slice(2, 8), s.start - t0])));
+  assert.ok(wall < 2400, `墙钟 ${wall}ms 应短于串行的 2400ms`);
+
+  // 能力子集：只有声明的工具；不给提问、卡片、再拆子任务、委派、搭建
+  for (const tools of childTools) {
+    assert.deepEqual(tools.filter((n) => n !== "no_tools_available"), [TIME], JSON.stringify(tools));
+  }
+
+  // Kumi 拿到三件的结果（按序号），汇总
+  const parsed = JSON.parse(result.slice(result.indexOf("{")));
+  assert.equal(parsed.summary, "3/3");
+  assert.deepEqual(parsed.subtasks.map((x: any) => [x.title, x.status]), [["Meta 上周表现", "completed"], ["Google 上周表现", "completed"], ["Shopify 上周表现", "completed"]]);
+  assert.match(parsed.subtasks[0].result, /结果：/);
+
+  // 子运行行：3 个，挂在这次调用下，名字是子任务标题，lane = conv:<号>，用量各记各的（每件 2 次请求 × 7 / 2+3）
+  const rows = await findRows<any>("runs", { parentRunId: runId });
+  assert.equal(rows.length, 3);
+  for (const r of rows) {
+    assert.match(r.lane, /^conv:\d+$/);
+    assert.equal(r.status, "completed", r.error ?? "");
+    assert.equal(Number(r.inputTokens), 14);
+    assert.equal(Number(r.outputTokens), 5);
+    assert.equal(r.toolCalls, 1);
+  }
+  assert.equal(new Set(rows.map((r) => r.parentToolCallId)).size, 1);
+  assert.deepEqual(rows.map((r) => JSON.parse(r.snapshot).name).sort(), ["Google 上周表现", "Meta 上周表现", "Shopify 上周表现"]);
+  const parent = await findRow<any>("runs", { id: runId });
+  assert.ok(Number(parent.inputTokens) < 42, "父运行只记自己的");
+
+  // 事件：每件 subagent_started / finished 带 subtask；工具事件转发到顶层，名字前缀子任务标题
+  const startedEv = (await eventsOfRun(runId, "subagent_started")).map((e) => JSON.parse(e.data));
+  assert.equal(startedEv.length, 3);
+  assert.deepEqual(startedEv.map((e) => e.subtask.total), [3, 3, 3]);
+  const fin = (await eventsOfRun(runId, "subagent_finished")).map((e) => JSON.parse(e.data));
+  assert.deepEqual(fin.map((e) => e.status), ["completed", "completed", "completed"]);
+  assert.ok(fin.every((e) => typeof e.subtask.durationMs === "number"));
+  const forwarded = (await eventsOfRun(runId, "tool_started")).map((e) => JSON.parse(e.data).name as string);
+  assert.ok(forwarded.some((n) => n.startsWith("Meta 上周表现 · ")), JSON.stringify(forwarded));
+
+  // 会话详情：父运行带 subagents 合计（3 次）；subRuns 3 个按调用挂；工具结果 details 带每件的状态与用量
+  const detail = await app.request(`/sessions/${sessionId}`);
+  const top = detail.body.runs.find((r: any) => r.id === runId);
+  assert.deepEqual([top.subagents.runs, top.subagents.inputTokens], [3, 42]);
+  assert.equal(detail.body.subRuns.length, 3);
+  assert.ok(detail.body.subRuns.every((s: any) => s.parentToolCallId === rows[0].parentToolCallId && typeof s.startedAt === "number"));
+  const toolMsg = detail.body.messages.find((m: any) => m.role === "toolResult" && m.data?.toolName === "run_subtasks");
+  const d = toolMsg.data.details;
+  assert.equal(d.parallel, 3);
+  assert.deepEqual(d.subtasks.map((x: any) => x.status), ["completed", "completed", "completed"]);
+  assert.ok(d.subtasks.every((x: any) => x.usage.inputTokens === 14 && x.durationMs >= 0 && x.runId));
+  // 子任务不出现在资产库
+  const assets = (await app.request("/bootstrap")).body.resources.filter((r: any) => r.kind === "agent").map((r: any) => r.name);
+  assert.ok(!assets.some((n: string) => /上周表现/.test(n)), JSON.stringify(assets));
+});
+
+test("能力子集：交付、提问、搭建、再拆子任务、不认识的工具一律不给（写进 denied）；一件都拿不到工具时不派，原因交给模型", async () => {
+  const childTools: string[][] = [];
+  let result = "";
+  model.setScript("ts-kumi", (i) => {
+    if (isChild(i)) return childScript({ delayMs: 0, tools: childTools })(i);
+    return kumiScript(
+      [
+        { title: "甲", goal: "做甲", tools: [TIME, "ask_user", "save_ontology", "publish_app", "start_build", "run_subtasks", "call_agent", "no_such_tool"] },
+        { title: "甲", goal: "做乙", tools: [TIME, "show_card", "remember"] },
+      ],
+      (c) => (result = c),
+    )(i);
+  });
+  const { sessionId, runId } = await startRun("分别做甲和乙");
+  assert.equal((await app.waitRun(runId)).status, "completed");
+  for (const tools of childTools) assert.deepEqual(tools.filter((n) => n !== "no_tools_available"), [TIME]);
+  const detail = await app.request(`/sessions/${sessionId}`);
+  const d = detail.body.messages.find((m: any) => m.role === "toolResult" && m.data?.toolName === "run_subtasks").data.details;
+  assert.deepEqual(d.subtasks.map((x: any) => x.title), ["甲", "甲 2"], "同名标题去重");
+  assert.deepEqual(d.subtasks[0].denied, ["ask_user", "save_ontology", "publish_app", "start_build", "run_subtasks", "call_agent", "no_such_tool"]);
+  assert.deepEqual(d.subtasks[1].denied, ["show_card", "remember"]);
+  assert.match(result, /2\/2/);
+
+  // 全都不给：不派（没有子运行），工具结果是错误、写明原因
+  let refused = "";
+  model.setScript("ts-kumi", (i) => {
+    if (isChild(i)) return { text: "不该被调用" };
+    if (!isKumi(i)) return { text: "标题" };
+    if (i.toolResults.length) {
+      refused = i.toolResults[0].content;
+      return { text: "我自己做" };
+    }
+    return { calls: [{ id: "c_refuse", name: "run_subtasks", args: { tasks: [{ title: "A", goal: "a", tools: ["publish_app"] }, { title: "B", goal: "b", tools: [TIME] }] } }] };
+  });
+  const r2 = await startRun("分别做 A 和 B");
+  assert.equal((await app.waitRun(r2.runId)).status, "completed");
+  assert.match(refused, /子任务「A」声明的工具这次都不能给它/);
+  assert.equal((await findRows<any>("runs", { parentRunId: r2.runId })).length, 0);
+
+  // 只有一件：不派
+  model.setScript("ts-kumi", (i) => {
+    if (!isKumi(i)) return { text: "标题" };
+    if (i.toolResults.length) {
+      refused = i.toolResults[0].content;
+      return { text: "好" };
+    }
+    return { calls: [{ id: "c_one", name: "run_subtasks", args: { tasks: [{ title: "A", goal: "a", tools: [TIME] }] } }] };
+  });
+  const r3 = await startRun("做 A");
+  assert.equal((await app.waitRun(r3.runId)).status, "completed");
+  assert.equal((await findRows<any>("runs", { parentRunId: r3.runId })).length, 0);
+});
+
+test("上限：并行数按设置（2 件同时，第 3 件排队）；设成 1 时不给 run_subtasks；实例名额只剩 1 个时按顺序做（serial），没有名额时一件都不开始（busy）", async () => {
+  const spans: { goal: string; start: number; end: number }[] = [];
+  model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 250, spans })(i) : kumiScript(three())(i)));
+  await setPermissions({ limits: { parallelSubtasks: 2 } });
+  try {
+    const a = await startRun("分别分析三个平台");
+    assert.equal((await app.waitRun(a.runId)).status, "completed");
+    assert.equal(maxOverlap(spans), 2, "同时最多 2 件");
+    assert.equal((await findRows<any>("runs", { parentRunId: a.runId })).filter((r: any) => r.status === "completed").length, 3);
+
+    // 设成 1：不给工具
+    await setPermissions({ limits: { parallelSubtasks: 1 } });
+    let tools: string[] = [];
+    model.setScript("ts-kumi", (i) => {
+      if (isKumi(i)) tools = i.tools;
+      return { text: "好" };
+    });
+    const b = await startRun("分别分析三个平台");
+    assert.equal((await app.waitRun(b.runId)).status, "completed");
+    assert.ok(tools.length && !tools.includes("run_subtasks"), JSON.stringify(tools));
+  } finally {
+    await setPermissions(undefined);
+  }
+
+  // 实例名额：先占满到只剩 Kumi 自己 + 1 个，再全占满
+  const fillers: string[] = [];
+  const fill = (n: number) => {
+    for (let k = 0; k < n; k++) {
+      const key = `filler_${fillers.length}`;
+      fillers.push(key);
+      harnessRuns.set(key, new Promise<void>(() => undefined));
+    }
+  };
+  try {
+    spans.length = 0;
+    let result = "";
+    model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 150, spans })(i) : kumiScript(three(), (c) => (result = c))(i)));
+    // Kumi 自己占 1 个，留 1 个给子任务
+    fill(MAX_CONCURRENT_RUNS - 2 - harnessRuns.size);
+    const c = await startRun("分别分析三个平台");
+    assert.equal((await app.waitRun(c.runId)).status, "completed");
+    assert.equal(maxOverlap(spans), 1, "按顺序做");
+    assert.match(result, /"degraded": ?"serial"|degraded: serial|"serial"/);
+    assert.equal((await findRows<any>("runs", { parentRunId: c.runId })).length, 3);
+
+    // 全占满（只剩 Kumi 自己那 1 个）：一件都不开始
+    fill(1);
+    model.setScript("ts-kumi", (i) => (isChild(i) ? { text: "不该被调用" } : kumiScript(three(), (x) => (result = x))(i)));
+    const d = await startRun("分别分析三个平台");
+    assert.equal((await app.waitRun(d.runId)).status, "completed");
+    assert.match(result, /busy/);
+    assert.match(result, /没有空闲名额/);
+    assert.equal((await findRows<any>("runs", { parentRunId: d.runId })).length, 0);
+  } finally {
+    for (const k of fillers) harnessRuns.delete(k);
+  }
+});
+
+test("预算：合计 tokens 到了上限，在跑的停下、没开始的不再开始（skipped），结果写明", async () => {
+  process.env.KUMI_SUBTASK_TOKEN_BUDGET = "10000";
+  // 2 件同时、第 3 件排队
+  await setPermissions({ limits: { parallelSubtasks: 2 } });
+  let result = "";
+  try {
+    model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 300, usage: 6000 })(i) : kumiScript(three(), (c) => (result = c))(i)));
+    const { sessionId, runId } = await startRun("分别分析三个平台");
+    assert.equal((await app.waitRun(runId)).status, "completed");
+    const detail = await app.request(`/sessions/${sessionId}`);
+    const d = detail.body.messages.find((m: any) => m.role === "toolResult" && m.data?.toolName === "run_subtasks").data.details;
+    assert.equal(d.degraded, "budget");
+    assert.ok(d.budget.used >= 10000, JSON.stringify(d.budget));
+    assert.equal(d.subtasks[2].status, "skipped", JSON.stringify(d.subtasks.map((x: any) => x.status)));
+    assert.match(result, /用量到了上限/);
+  } finally {
+    delete process.env.KUMI_SUBTASK_TOKEN_BUDGET;
+    await setPermissions(undefined);
+  }
+});
+
+test("确认不可绕过：子任务里要确认的工具出确认卡（转发到顶层，名字前缀子任务标题），批准前不执行，批准后只执行一次；拒绝的那件如实交回", async () => {
+  let calls = 0;
+  const { createServer } = await import("node:http");
+  const srv = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      calls++;
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as any).port}/pause`;
+    const tool = await created("tool", "暂停广告", { description: "暂停广告（写操作）", type: "http", url, method: "POST", schema: { type: "object", properties: { platform: { type: "string" } } }, headers: {}, approval: true, enabled: true });
+    const PAUSE = "tool_" + String(tool.id).slice(-12);
+    let result = "";
+    model.setScript("ts-kumi", (i) => {
+      if (isChild(i)) {
+        if (!i.toolResults.length) return { calls: [{ id: "p_" + (/Meta/.test(i.lastUser) ? "meta" : "google"), name: PAUSE, args: { platform: /Meta/.test(i.lastUser) ? "meta" : "google" } }] };
+        return { text: "处理结果：" + i.toolResults[0].content.slice(0, 80) };
+      }
+      return kumiScript(
+        [
+          { title: "停 Meta", goal: "暂停 Meta 上 ROAS 低于 1 的广告", tools: [PAUSE] },
+          { title: "停 Google", goal: "暂停 Google 上 ROAS 低于 1 的广告", tools: [PAUSE] },
+        ],
+        (c) => (result = c),
+      )(i);
+    });
+    const { runId } = await startRun("分别处理 Meta 和 Google 上 ROAS 低于 1 的广告");
+    let req: any[] = [];
+    for (let n = 0; n < 400 && req.length < 2; n++) {
+      req = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).filter((x) => / · /.test(x.name));
+      if (req.length < 2) await sleep(20);
+    }
+    assert.equal(req.length, 2, "两张确认卡都转发到顶层运行");
+    assert.deepEqual(req.map((x) => x.name.split(" · ")[0]).sort(), ["停 Google", "停 Meta"], "确认卡写明来自哪个子任务");
+    assert.deepEqual(req.map((x) => x.subtask).sort(), ["停 Google", "停 Meta"], "转发的确认带子任务标题");
+    assert.equal(calls, 0, "批准前不执行");
+    const meta = req.find((x) => x.name.startsWith("停 Meta"));
+    const google = req.find((x) => x.name.startsWith("停 Google"));
+    assert.equal((await app.request(`/actions/${meta.actionId}/decision`, "POST", { approved: true })).status, 200);
+    assert.equal((await app.request(`/actions/${google.actionId}/decision`, "POST", { approved: false, reason: "先别停 Google" })).status, 200);
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "completed", done.error);
+    assert.equal(calls, 1, "只执行批准的那一次");
+    const parsed = JSON.parse(result.slice(result.indexOf("{")));
+    assert.match(parsed.subtasks.find((x: any) => x.title === "停 Google").result, /先别停 Google|拒绝/);
+  } finally {
+    srv.close();
+  }
+});
+
+test("取消：父运行停止时在跑的子任务一并停止（cancelled），没开始的不再开始，并发槽位释放", async () => {
+  await setPermissions({ limits: { parallelSubtasks: 2 } });
+  try {
+    model.setScript("ts-kumi", (i) => (isChild(i) ? { text: "慢", delayMs: 4000 } : kumiScript(three())(i)));
+    const { runId } = await startRun("分别分析三个平台");
+    let rows: any[] = [];
+    for (let n = 0; n < 300 && rows.length < 2; n++) {
+      rows = await findRows<any>("runs", { parentRunId: runId });
+      if (rows.length < 2) await sleep(20);
+    }
+    assert.equal(rows.length, 2, "两件在跑");
+    const c = await app.request(`/runs/${runId}/cancel`, "POST", {});
+    assert.equal(c.status, 200, c.text);
+    const done = await app.waitRun(runId);
+    assert.equal(done.status, "cancelled", JSON.stringify(done));
+    const after = await findRows<any>("runs", { parentRunId: runId });
+    assert.equal(after.length, 2, "第三件没有开始");
+    for (const r of after) assert.equal(r.status, "cancelled", JSON.stringify(r));
+    for (let n = 0; n < 100 && after.some((r) => harnessRuns.has(r.id)); n++) await sleep(20);
+    assert.ok(!after.some((r) => harnessRuns.has(r.id)), "槽位已释放");
+  } finally {
+    await setPermissions(undefined);
+  }
+});
+
+test("部分失败：一件的模型出错，其余照常做完；交回的结果写明哪件没做成，Kumi 照常收尾", async () => {
+  let result = "";
+  model.setScript("ts-kumi", (i) => (isChild(i) ? childScript({ delayMs: 50, fail: /Google/ })(i) : kumiScript(three(), (c) => (result = c))(i)));
+  const { runId } = await startRun("分别分析三个平台");
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  const parsed = JSON.parse(result.slice(result.indexOf("{")));
+  assert.equal(parsed.summary, "2/3");
+  assert.deepEqual(parsed.subtasks.map((x: any) => x.status), ["completed", "failed", "completed"]);
+  assert.ok(parsed.subtasks[1].reason, "写明没做成的原因");
+  assert.match(parsed.next, /没做成的如实说明/);
+  const rows = await findRows<any>("runs", { parentRunId: runId });
+  assert.deepEqual(rows.map((r: any) => r.status).sort(), ["completed", "completed", "failed"]);
+});
+
+test("意图提示：「分别分析 Meta、Google、Shopify…」这条消息前给 Kumi 一句用 run_subtasks 的提示；简单问题、设置为不并行时不给", async () => {
+  const seen: string[] = [];
+  model.setScript("ts-kumi", (i) => {
+    if (isKumi(i)) seen.push(JSON.stringify(i.messages));
+    return { text: "好" };
+  });
+  const hint = /用 run_subtasks 同时做/;
+  const a = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
+  await app.waitRun(a.runId);
+  assert.match(seen.at(-1)!, hint);
+  assert.match(seen.at(-1)!, /「Meta」、「Google」、「Shopify」/);
+  const b = await startRun("Meta 和 Google 上周花费分别是多少");
+  await app.waitRun(b.runId);
+  assert.doesNotMatch(seen.at(-1)!, hint);
+  const c = await startRun("Meta、Google、Shopify の先週の成果をそれぞれ分析して、全体の振り返りをまとめて");
+  await app.waitRun(c.runId);
+  assert.match(seen.at(-1)!, hint);
+  await setPermissions({ limits: { parallelSubtasks: 1 } });
+  try {
+    const d = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
+    await app.waitRun(d.runId);
+    assert.doesNotMatch(seen.at(-1)!, hint, "不并行时没有工具，也不提示");
+  } finally {
+    await setPermissions(undefined);
+  }
+});
+
+test("设置接口：所有者能改「并行子任务」，超范围夹到 1–8；成员不能改", async () => {
+  try {
+    const put = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 2 } } });
+    assert.equal(put.status, 200, put.text);
+    assert.equal(put.body.settings.permissions.limits.parallelSubtasks, 2);
+    const big = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 50 } } });
+    assert.equal(big.body.settings.permissions.limits.parallelSubtasks, 8);
+    const member = await app.addMember("editor");
+    const denied = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 1 } } }, member);
+    assert.equal(denied.status, 403, denied.text);
+    assert.equal((await app.request("/settings/assistant")).body.settings.permissions.limits.parallelSubtasks, 8);
+  } finally {
+    await setPermissions(undefined);
+  }
+});

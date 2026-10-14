@@ -871,7 +871,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 workspaceAssets: z.boolean(),
                 memoryWrite: z.boolean(),
                 delegate: z.object({ mode: z.enum(["all", "some", "none"]), agentIds: z.array(z.string().max(120)).max(200) }).partial(),
-                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]) }).partial(),
+                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]), parallelSubtasks: z.number().int() }).partial(),
               })
               .partial()
               .optional(),

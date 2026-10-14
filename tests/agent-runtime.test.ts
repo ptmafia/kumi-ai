@@ -102,5 +102,7 @@ test("组摘要：名字和值之间有分隔——「思考：中」不写成�
   assert.equal(translate("en", limits, { turns: 60, time: "1 hour", level: translate("en", "中") }), "Up to 60 turns · 1 hour · Thinking: Medium");
   assert.equal(translate("ja", limits, { turns: 60, time: "1 時間", level: translate("ja", "中") }), "最大 60 ターン · 1 時間 · 思考：中");
   assert.equal(DICTS.en["自动运行：开"], "Auto-run: on");
-  assert.equal(DICTS.ja["自动运行：关"], "自動実行：オフ");
+  // UX 审查 #18：会话级「自动运行」日文写「確認なしで実行」，与按动作授权的「自動で実行」区分开
+  assert.equal(DICTS.ja["自动运行：关"], "確認なしで実行：オフ");
+  for (const [k, v] of Object.entries(DICTS.ja)) if (k.includes("自动运行")) assert.doesNotMatch(v, /自動実行|自動で実行/, k);
 });

@@ -21,7 +21,7 @@
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 开了「能做应用」（`appCreator`，一并开着沙箱，`shared/agent-sandbox.ts`）、工作空间配好执行环境、平台与工作空间都开了应用发布时自动提供；`publish_app` 工具同一个条件。规则在 `shared/builtin-skills.ts`，前端编辑页与输入框 `/` 用同一份。2026-10-09 之前只看沙箱，迁移 `1758000037000-AppCreatorSwitch` 给开了沙箱、所在工作空间开了应用发布的已有 Agent 补上 `appCreator`。
 模板 `templates/vite-ts/` 带 `kumi-sdk.js`（及类型 `kumi-sdk.d.ts`）、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
-发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent（Kumi 做的应用就绑 Kumi）。没绑、或绑的 Agent 已被删除的插槽由 Kumi 回答（`stateOf`），授权页的 Agent 列表里 Kumi 排在最前，使用者可以换成专用 Agent。
+发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent（Kumi 做的应用就绑 Kumi）。没绑、或绑的 Agent 已被删除的插槽由 Kumi 回答（`stateOf`），授权页的 Agent 列表里 Kumi 排在最前，使用者可以换成专用 Agent（专用 Agent 可以在任何对话里让 Kumi 新建：说「帮我建一个 Agent，…」或「+ → 新建 Agent」）。
 
 发布落到哪个应用（`planAppPublish`，`server/engine/cloudflare-publish.ts`；确认卡的预览与真正发布用同一个判定，发布时在锁里再算一次）：
 - 传 `appId`：更新这个应用，要有编辑权限（别人的应用也行，作者不变）；只有查看权限时拒绝。

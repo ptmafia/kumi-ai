@@ -107,7 +107,7 @@ export function ApprovalCard({
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
   // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
-  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "ontology_enable_action" && preview.component !== "integration_save" && preview.component !== "benchmark_save";
+  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "ontology_enable_action" && preview.component !== "integration_save" && preview.component !== "benchmark_save" && preview.component !== "agent_save";
   const canModify = !!preview?.editable.length && !retry && canEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};
@@ -331,7 +331,8 @@ function CodeBlock({ code }: { code: ApprovalCode }) {
         </Button>
       )}
       {open && (
-        <pre aria-label={code.label} className="m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 font-mono text-caption whitespace-pre text-ink-2">{code.text}</pre>
+        // 文字类（Agent 的指令）按正文字体换行，窄屏不横向滚动；命令、源码、修改内容照旧等宽不换行
+        <pre aria-label={code.label} className={`m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 text-caption text-ink-2 ${code.prose ? "font-sans whitespace-pre-wrap break-words" : "font-mono whitespace-pre"}`}>{code.text}</pre>
       )}
     </div>
   );

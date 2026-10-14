@@ -105,6 +105,7 @@ import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
 import { compileMcpBuildTools } from "./mcp-build-tools.ts";
+import { compileAgentBuildTools } from "./agent-build-tools.ts";
 import { startupStep } from "./run-startup.ts";
 
 
@@ -2137,6 +2138,8 @@ export async function compileTools(
 
   // 接入 MCP（mcp-creator，单一主助手批 2 N2）：开了 mcpCreator 时提供（Kumi 在接入 MCP 的搭建里由有效配置打开）
   if ((memoryCfg as AgentConfig).mcpCreator === true) tools.push(...compileMcpBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 新建 Agent（agent-creator）：开了 agentCreator 时提供（Kumi 在新建 Agent 的搭建里由有效配置打开，server/engine/agent-build-tools.ts）
+  if ((memoryCfg as AgentConfig).agentCreator === true) tools.push(...compileAgentBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
 
   // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
   // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。

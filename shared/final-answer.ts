@@ -3,6 +3,7 @@
  * 取数之间的过程话（「我先看一下文档」「执行环境被回收了，我恢复源码」）不是回答——界面收进工作卡片，记忆整理、读会话资产、
  * 子 Agent 的结果、应用 SDK 的回答也都只取最终回答。评估的 answerTextOf（shared/eval-gate.ts）用同一份 PRESENT_TOOLS。
  */
+import { plainTitle } from "./session-title.ts";
 
 /** 任务标题（运行开始时 Kumi 给出的「正在做什么 / 做完了什么」）：不是步骤，界面拿它当工作卡片的标题 */
 export const TASK_TITLE_TOOL = "set_task_title";
@@ -34,9 +35,10 @@ const clip = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + "�
 /** set_task_title 的参数 → 标题（缺 doing、不是字符串时 null） */
 export function taskTitleOf(args: unknown): TaskTitle | null {
   const a = (args ?? {}) as { doing?: unknown; done?: unknown };
-  const doing = typeof a.doing === "string" ? a.doing.trim() : "";
+  // 标题是纯文字：模型偶尔写成「正在做 **X**」，去掉 Markdown 标记（shared/session-title.ts plainTitle）
+  const doing = typeof a.doing === "string" ? plainTitle(a.doing) : "";
   if (!doing) return null;
-  const done = typeof a.done === "string" ? a.done.trim() : "";
+  const done = typeof a.done === "string" ? plainTitle(a.done) : "";
   return { doing: clip(doing), ...(done ? { done: clip(done) } : {}) };
 }
 

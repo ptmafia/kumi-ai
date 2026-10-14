@@ -11,7 +11,7 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { askKumi } from "@/features/home/openKumi";
+import { openKumiBuild } from "@/features/home/openKumi";
 import { useAgentActions } from "@/features/agents/agentActions";
 import { AgentStatusPill } from "@/features/agents/AgentStatusPill";
 import { deleteBlockedReason, filterAgents, recentRunCount, recentRunsText } from "@/features/agents/listModel";
@@ -21,9 +21,12 @@ import { askKumiCreatePrompt, listedAgents, originText, scopeText, type AgentRes
 
 const ORIGIN_ICON: Record<OriginKind, LucideIcon> = { rule: Zap, app: LayoutGrid, conversation: MessagesSquare, migrated: History };
 
-/** 「让 Kumi 新建」：回首页选中 Kumi，输入框预填「帮我新建一个 Agent，用来」（#/agents/new 也走这里） */
+/**
+ * 「让 Kumi 新建」：回首页，输入框预填「帮我新建一个 Agent，用来」并选上「新建 Agent」标签——与「+ → 新建 Agent」、其他页面的入口按钮
+ * 同一个状态（openKumiBuild），第一条消息发出时会话就在新建 Agent 的搭建里（#/agents/new 也走这里）
+ */
 export function askKumiToCreate(_kumiAgentId?: string) {
-  askKumi(askKumiCreatePrompt());
+  openKumiBuild("agent", { prefill: askKumiCreatePrompt() });
 }
 
 /**

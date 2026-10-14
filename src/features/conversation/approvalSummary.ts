@@ -5,7 +5,7 @@
  * 不认识的工具返回 null：审批卡照旧显示参数键值表。
  */
 import { type IntegrationAction, type IntegrationConfig, type Resource } from "../../../shared/types";
-import type { AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
+import type { AgentSavePreviewData, AppPublishPreviewData, BenchmarkSavePreviewData, OntologyActionPreviewData, OntologyEnableActionData, PreviewView } from "../../../shared/cards/types";
 import { hasUsers, type IntegrationActionBrief, type IntegrationActionField, type IntegrationActionUsers, type IntegrationSavePreviewData } from "../../../shared/integration-diff";
 import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
@@ -14,7 +14,7 @@ import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
 import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
-export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean };
+export type ApprovalCode = { label: string; toggle: string; text: string; lines: number; collapsed: boolean; /** 文字（不是代码）：换行显示 */ prose?: boolean };
 /** subject：动作作用的对象（一行，写在确认卡标题下面、预览之前；有预览面板时也显示） */
 /** confirm：确认按钮的字（不写 =「允许执行」），例如本体变更全部直接生效时「保存并生效」；
  *  warnings：要明显提醒的（确认卡上的警示框），例如要删除的系统集成动作还在被使用 */
@@ -44,12 +44,13 @@ const CODE_TEXT = {
   command: () => ({ label: t("命令"), toggle: (lines: string) => t("查看命令（{lines}）", { lines }) }),
   content: () => ({ label: t("文件内容"), toggle: (lines: string) => t("查看内容（{lines}）", { lines }) }),
   diff: () => ({ label: t("修改内容"), toggle: (lines: string) => t("查看修改（{lines}）", { lines }) }),
+  instructions: () => ({ label: t("指令"), toggle: (lines: string) => t("查看指令（{lines}）", { lines }) }),
 };
 
 function code(kind: keyof typeof CODE_TEXT, text: string): ApprovalCode {
   const lines = lineCount(text);
   const c = CODE_TEXT[kind]();
-  return { label: c.label, toggle: c.toggle(linesText(lines)), text, lines, collapsed: lines > CODE_FOLD_LINES || text.length > CODE_FOLD_CHARS };
+  return { label: c.label, toggle: c.toggle(linesText(lines)), text, lines, collapsed: lines > CODE_FOLD_LINES || text.length > CODE_FOLD_CHARS, ...(kind === "instructions" ? { prose: true } : {}) };
 }
 
 function valueText(v: unknown): string {
@@ -182,6 +183,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
     return { title: name ? t("新建技能「{name}」", { name }) : t("新建技能"), facts, code: [] };
   },
+  // 新建 Agent（server/engine/agent-build-tools.ts）：服务端预览 agent_save 把引用换成了名字、确认方式按工作空间上限收紧过
+  save_agent: (a, _resources, preview) => agentSaveSummary(a, preview),
   // 接入 MCP（server/engine/mcp-build-tools.ts）：地址与授权方式；启用哪些工具
   save_mcp: (a, resources) => {
     const name = str(a.name);
@@ -363,4 +366,45 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
     }
   }
   return null;
+}
+
+const APPROVAL_TEXT = { ask: () => t("始终询问"), sandbox: () => t("重要操作时询问"), solo: () => t("自动运行") } as const;
+
+/** save_agent 的确认卡：新建 / 修改哪个 Agent，说明、模型、能力（按类分行）、确认方式、谁能用、是否发布；指令放进可折叠的代码块 */
+function agentSaveSummary(a: Record<string, unknown>, preview?: PreviewView): ApprovalSummary {
+  const p = preview?.component === "agent_save" ? (preview.data as unknown as AgentSavePreviewData) : null;
+  if (!p) {
+    const name = str(a.name);
+    return { title: str(a.id) ? t("修改 Agent「{name}」", { name }) : t("新建 Agent「{name}」", { name }), facts: [str(a.description)].filter(Boolean), code: str(a.instructions) ? [code("instructions", str(a.instructions))] : [] };
+  }
+  const c = p.capabilities;
+  const group = (label: string, list: string[]) => (list.length ? t("{label}：{list}", { label, list: joinList(list) }) : "");
+  const caps = [
+    group(t("本体"), c.ontologies),
+    group(t("系统集成"), c.integrations),
+    group(t("MCP 服务"), c.mcps),
+    group(t("kind::技能"), c.skills),
+    group(t("工具"), c.tools),
+    group(t("子 Agent"), c.agents),
+  ].filter(Boolean);
+  const facts = [
+    p.description,
+    p.currentName ? t("改名为「{name}」", { name: p.name }) : "",
+    p.model ? t("模型：{model}", { model: p.model }) : "",
+    ...(caps.length ? caps : [t("能力：只用对话和指令，不连数据")]),
+    t("确认方式：{mode}", { mode: APPROVAL_TEXT[p.approval]() }),
+    p.visibility === "private" ? t("谁能用：只有我") : t("谁能用：团队都能用"),
+    p.publish ? t("保存后发布：在对话里 @「{name}」就能用", { name: p.name }) : t("先存成草稿，发布后才能 @ 它"),
+  ].filter(Boolean);
+  const warnings = [
+    p.capped ? t("要的确认方式比工作空间上限宽，会按上限「{mode}」保存", { mode: APPROVAL_TEXT[p.approval]() }) : "",
+    p.sameName ? t("工作空间里已经有一个叫「{name}」的 Agent，保存后会有两个同名的", { name: p.name }) : "",
+  ].filter(Boolean);
+  return {
+    title: p.mode === "update" ? t("修改 Agent「{name}」", { name: p.currentName ?? p.name }) : t("新建 Agent「{name}」", { name: p.name }),
+    facts,
+    code: p.instructions ? [code("instructions", p.instructions)] : [],
+    confirm: p.publish ? t("保存并发布") : t("保存"),
+    ...(warnings.length ? { warnings } : {}),
+  };
 }

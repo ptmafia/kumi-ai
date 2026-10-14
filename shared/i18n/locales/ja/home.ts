@@ -106,5 +106,8 @@ const dict: Record<string, string> = {
   "会按本体{names}回答": "オントロジー{names}に沿って回答します",
   "会按{names}等 {n} 套本体回答": "{names}など {n} 個のオントロジーに沿って回答します",
   "先添加模型连接": "まずモデル接続を追加",
+  "新建 Agent": "エージェントを作成",
+  "告诉 Kumi 这个 Agent 做什么、给谁用，它会一步步问你": "このエージェントの役割と利用者を Kumi に伝えると、順を追って質問します",
+  "修改 Agent「{name}」": "エージェント「{name}」を変更",
 };
 export default dict;

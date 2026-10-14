@@ -320,5 +320,13 @@ const dict: Record<string, string> = {
   "读取工作空间资产": "Read workspace assets",
   "按你说的话，在你有权查看的页面、文件、数据表、应用和对话里查找并读取，不用 @。关掉后只能读你 @ 的内容。": "Finds and reads the pages, files, tables, apps and conversations you can view, based on what you ask—no @ needed. When off, it can only read what you @.",
   "工具较多，Kumi 会在需要时再加载 MCP 工具": "This agent has many tools. Kumi loads MCP tools only when they're needed",
+  "已存成草稿：{name}": "Saved as draft: {name}",
+  "打开后点「发布」，团队就能在对话里 @ 它": "Open it and click Publish so your team can @ it in chats",
+  "已新建 Agent：{name}": "Agent created: {name}",
+  "已更新 Agent：{name}": "Agent updated: {name}",
+  "只有你能用：在输入框里输入 @，选「{name}」就由它回答": "Only you can use it: type @ in the message box and pick “{name}” to have it answer",
+  "团队都能用：在输入框里输入 @，选「{name}」就由它回答": "Your whole team can use it: type @ in the message box and pick “{name}” to have it answer",
+  "打开 Agent": "Open agent",
+  "Agent 构建": "Agent builder",
 };
 export default dict;

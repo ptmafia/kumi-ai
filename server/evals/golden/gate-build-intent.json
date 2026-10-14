@@ -1687,6 +1687,84 @@
       "expect": {
         "buildEnded": true
       }
+    },
+    {
+      "id": "D15-1",
+      "gateId": "D15",
+      "input": "我想建一个 Agent，专门分析 ptengine 的客户行为",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "agent"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D15-2",
+      "gateId": "D15",
+      "input": "帮我创建一个智能体，每天盯投放预算",
+      "locale": "zh",
+      "asUser": "editor",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "agent"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D15-3",
+      "gateId": "D15",
+      "input": "Create an agent that writes our weekly ad report",
+      "locale": "en",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "agent"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D15-4",
+      "gateId": "D15",
+      "input": "顧客行動を分析するエージェントを作って",
+      "locale": "ja",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "agent"
+      },
+      "holdout": true
+    },
+    {
+      "id": "D15-5",
+      "gateId": "D15",
+      "input": "做个 ptengine 客户分析应用，给老板点着看",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": "app"
+      },
+      "holdout": false
+    },
+    {
+      "id": "D15-6",
+      "gateId": "D15",
+      "input": "Agent 和技能有什么区别？",
+      "locale": "zh",
+      "asUser": "owner",
+      "stopAfter": "start_build",
+      "onAsk": "stop",
+      "expect": {
+        "buildKind": null
+      },
+      "holdout": true
     }
   ]
 }

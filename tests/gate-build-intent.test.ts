@@ -2,7 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const KINDS = ["ontology", "app", "integration", "mcp", "skill"];
+const KINDS = ["ontology", "app", "integration", "mcp", "skill", "agent"];
+/** D06–D08 三语样本按前五种搭建均衡；新建 Agent（2026-10-14 加）单独是 D15 */
+const BALANCED = KINDS.filter((k) => k !== "agent");
 const ROLES = ["owner", "editor", "member", "viewer"];
 const set = JSON.parse(readFileSync(new URL("../server/evals/golden/gate-build-intent.json", import.meta.url), "utf8"));
 
@@ -11,7 +13,7 @@ test("gate-build-intent：id 唯一、字段合法", () => {
   const ids = set.cases.map((c: { id: string }) => c.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const c of set.cases) {
-    assert.ok(/^D(0[1-8]|1[23])$/.test(c.gateId), c.id);
+    assert.ok(/^D(0[1-8]|1[235])$/.test(c.gateId), c.id);
     assert.ok(typeof c.input === "string" && c.input.trim(), c.id);
     assert.ok(ROLES.includes(c.asUser), c.id);
     const e = c.expect;
@@ -34,14 +36,14 @@ test("gate-build-intent：三语样本各 30 句，显式 / 模糊 / 反例各 1
       if (sample === "negative") assert.ok(rows.every((r: { expect: { buildKind: unknown } }) => r.expect.buildKind === null));
       else {
         const kinds = rows.map((r: { expect: Record<string, string> }) => r.expect.buildKind ?? r.expect.buildOrAsk);
-        for (const k of KINDS) assert.ok(kinds.filter((x: string) => x === k).length >= 1, `${gate}/${loc} 缺 ${k}`);
+        for (const k of BALANCED) assert.ok(kinds.filter((x: string) => x === k).length >= 1, `${gate}/${loc} 缺 ${k}`);
       }
     }
   }
 });
 
 test("gate-build-intent：具体题各至少 3 道，约 20% 留出", () => {
-  for (const g of ["D01", "D02", "D03", "D04", "D05", "D12", "D13"]) {
+  for (const g of ["D01", "D02", "D03", "D04", "D05", "D12", "D13", "D15"]) {
     assert.ok(set.cases.filter((c: { gateId: string }) => c.gateId === g).length >= 3, g);
   }
   const d05 = set.cases.filter((c: { gateId: string }) => c.gateId === "D05");

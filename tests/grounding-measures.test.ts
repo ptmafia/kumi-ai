@@ -122,3 +122,18 @@ test("比较里的阈值不是指标值（「ROAS（平台口径）连续低于 
   assert.equal(g.measureMismatch(rt, "建议：花费超过 150 的活动先看一眼。", "run-measures"), null);
   assert.equal(g.maskThresholds("ROAS（平台口径）2.45，花费 194,400"), "ROAS（平台口径）2.45，花费 194,400", "不是比较的数照旧");
 });
+
+test("compute_metric 的分组结果附按值从高到低的名单（byValue），问题里写了阈值时附阈值上下各几个（门槛 H01-2）；按时间拆的不排", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  const r = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "ROAS 2.5 以上的活动有几个" })) as any;
+  assert.deepEqual(r.byValue, [{ group: "Meta 1", value: 3 }, { group: "Google 1", value: 2 }]);
+  assert.deepEqual(r.thresholdCounts, [{ threshold: 2.5, atOrAbove: 1, below: 1 }]);
+  assert.ok(r.answerNotes.some((n: string) => n.includes("byValue")));
+  const plain = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], period }, { userText: "各活动 ROAS" })) as any;
+  assert.equal(plain.thresholdCounts, undefined, "问题里没有阈值");
+  assert.equal(plain.byValue.length, 2);
+  const daily = (await metricResult(ctx, rt, { metric: "roas", groupBy: ["campaign"], grain: "day", period }, {})) as any;
+  assert.equal(daily.byValue, undefined);
+  const total = (await metricResult(ctx, rt, { metric: "roas", period }, {})) as any;
+  assert.equal(total.byValue, undefined);
+});

@@ -30,7 +30,7 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { computedOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { computedOfRun, countMismatchOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
@@ -39,7 +39,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -125,7 +125,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -628,7 +628,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count"; content: string };
 
 /** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
 // i18n-ignore：按回答文字认
@@ -667,10 +667,13 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
+  // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
+  const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun(text, rec.runId) : null;
+  if (counted) kind = "count";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : TOOL_REMINDERS[kind][lang] };
 }
 
 /** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
@@ -678,7 +681,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

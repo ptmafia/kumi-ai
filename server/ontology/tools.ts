@@ -35,6 +35,7 @@ import { metricNotes, queryNotes } from "./notes.ts";
 import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
+import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
 import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
@@ -694,6 +695,8 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
     (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
   }
+  // 分组结果按值从高到低的名单、问题里的阈值上下各几个（门槛 H01-2：模型自己数「几个在 2 以上」数错）；按时间拆的不排
+  const ranking = params.groupBy?.length && !params.grain ? valueRanking(res.rows, questionThresholds(o.userText ?? "")) : null;
   const { warnings, currencyWarning, sourceErrors, ...rest } = res;
   // 同义词：评估「指标口径一致」认回答里的叫法用
   const synonyms = rt.metrics.get(res.metric.name)?.def.synonyms ?? [];
@@ -705,8 +708,10 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...rest,
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
+    ...(ranking ?? {}),
     answerNotes: [
       ...metricAnswerNotes(res),
+      ...(ranking ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),

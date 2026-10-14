@@ -47,7 +47,7 @@ import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
-import { tidyChangeArg } from "../../shared/ontology/structure-check.ts";
+import { liftInlineMeasures, tidyChangeArg } from "../../shared/ontology/structure-check.ts";
 
 export const ONTOLOGY_CHANGE_LABELS = {
   save_ontology: "保存本体变更",
@@ -111,7 +111,8 @@ const changeParam = Type.Object(
 export function prepareChangeSetArgs(raw: unknown): unknown {
   const v = prepareJsonArgs(changeSetParams, raw);
   if (!v || typeof v !== "object" || Array.isArray(v) || !Array.isArray((v as { changes?: unknown }).changes)) return v;
-  return { ...(v as object), changes: ((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value) };
+  // 指标里直接写的度量定义提出来成同一批的度量（确认卡与执行看到的就是提出来之后的样子）
+  return { ...(v as object), changes: liftInlineMeasures(((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value)) };
 }
 export const changeSetParams = Type.Object({
   target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改到公共本体的条目不随场景保存，要改公共本体就不传 target 单独提交（单独确认）" })),

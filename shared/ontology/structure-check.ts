@@ -22,7 +22,7 @@ import { findType, parseName, refChoices, type NameScope } from "./names.ts";
 import { CHANGE_KINDS as KINDS, isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
 import type { Issue } from "./issues.ts";
 
-export type StructureProblem = { what: string; problem: string; fix: string };
+export type StructureProblem = { what: string; problem: string; fix: string; code?: string };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
@@ -110,6 +110,44 @@ export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled
     filled.push(`第 ${i + 1} 条写在外层的「${lifted.join("」「")}」挪进了 value`);
   }
   return { value: out, filled };
+}
+
+/**
+ * 指标里直接写了度量定义（measure / numerator / denominator 是 { on, agg, property, … } 对象，稳定性复测 deepseek 常见）：
+ * 提出来成同一批里的度量变更（排在这个指标前面），指标里换成度量名；没写名字的按「指标名_m / _num / _den」起名。
+ * 同名同内容的只提一次。返回新的 changes（不改传入的数组）。
+ */
+export function liftInlineMeasures(changes: unknown[]): unknown[] {
+  const out: unknown[] = [];
+  const lifted = new Map<string, string>();
+  const ROLE = { measure: "m", numerator: "num", denominator: "den" } as const;
+  for (const raw of changes) {
+    if (!isObj(raw) || raw.kind !== "metric" || raw.op === "remove" || !isObj(raw.value)) {
+      out.push(raw);
+      continue;
+    }
+    const v: Obj = { ...raw.value };
+    const metricName = typeof raw.name === "string" ? raw.name : String(v.name ?? "metric");
+    const extra: unknown[] = [];
+    let changed = false;
+    for (const f of ["measure", "numerator", "denominator"] as const) {
+      if (!isObj(v[f])) continue;
+      changed = true;
+      const inner: Obj = { ...(v[f] as Obj) };
+      let name = typeof inner.name === "string" && inner.name ? inner.name : `${metricName}_${ROLE[f]}`;
+      const body = JSON.stringify({ ...inner, name: undefined });
+      if (lifted.has(name) && lifted.get(name) !== body) name = `${name}_${ROLE[f]}`;
+      inner.name = name;
+      if (inner.title === undefined) inner.title = typeof inner.property === "string" ? `${String(v.title ?? metricName)} · ${inner.property}` : String(v.title ?? metricName);
+      if (!lifted.has(name)) {
+        lifted.set(name, body);
+        extra.push({ op: "add", kind: "measure", name, value: inner, ...(typeof raw.reason === "string" ? { reason: raw.reason } : {}) });
+      }
+      v[f] = name;
+    }
+    out.push(...extra, changed ? { ...raw, value: v } : raw);
+  }
+  return out;
 }
 
 /** 表达式里的 and / or / not、单个 =、<> 换成本体表达式的写法（引号里的字不动） */
@@ -647,7 +685,10 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       if (byTitle) return `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"`;
       // 场景：列出公共本体里能引用的类型（uses 只能引用公共本体已发布的类型，别的场景的类型用不了）
       const coreTypes = scope.layer === "scenario" ? (scope.core?.types ?? []).filter((t) => !(def.uses ?? []).includes(t.name)) : [];
-      const other = scope.layer === "scenario" && parseName(p.name ?? "").scope && parseName(p.name ?? "").scope !== scope.slug ? `「${p.name}」是别的场景里的类型，这个场景用不了；` : "";
+      const other =
+        scope.layer === "scenario" && parseName(p.name ?? "").scope && parseName(p.name ?? "").scope !== scope.slug
+          ? `「${p.name}」是别的场景里的类型，这个场景引用不了：需要同样的数据就在这个场景里建自己的类型（propose_type_from_data 从同一份表长出来），不要为了共用把它搬进公共本体；`
+          : "";
       return `${other}写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? `；用公共本体的类型要先写进 uses${coreTypes.length ? `，公共本体里能引用的：${list(coreTypes.map((t) => `${t.name}（${t.title}）`), 20)}` : ""}` : ""}`;
     }
     case "ambiguous_type":
@@ -746,7 +787,7 @@ export function newStructureProblems(before: OntologyDef, after: OntologyDef, op
     const k = issueKey(i);
     if (old.has(k) || seen.has(`${i.code}\n${i.path}`)) continue;
     seen.add(`${i.code}\n${i.path}`);
-    out.push({ what: pathLabel(i.path), problem: interpolate(i.message, i.params as never), fix: fixFor(i, after, scope) });
+    out.push({ what: pathLabel(i.path), problem: interpolate(i.message, i.params as never), fix: fixFor(i, after, scope), code: i.code });
   }
   return out;
 }
@@ -763,12 +804,14 @@ function pathLabel(path: string): string {
 }
 
 /** 形状问题和结构校验对同一个条目的同一个字段各报一次（「缺 on」与「（on）没写作用于哪个类型」）：只留形状那条 */
+/** 结构校验里说的其实是某个字段的问题（路径里没写字段）：和形状检查的「缺 X」是同一处 */
+const CODE_FIELD: Record<string, string> = { title_missing: "titleProperty", lint_no_title: "titleProperty", pk_missing: "primaryKey", lint_no_pk: "primaryKey", time_required: "timeProperty" };
 export function withoutDuplicates(shape: StructureProblem[], structure: StructureProblem[]): StructureProblem[] {
   const fields = new Set(shape.flatMap((p) => {
     const m = /^缺 (\w+)|^的 (\w+) 写法不对/.exec(p.problem);
     return m ? [`${p.what}（${m[1] ?? m[2]}）`] : [];
   }));
-  return [...shape, ...structure.filter((p) => !fields.has(p.what))];
+  return [...shape, ...structure.filter((p) => !fields.has(p.what) && !(p.code && CODE_FIELD[p.code] && fields.has(`${p.what}（${CODE_FIELD[p.code]}）`)))];
 }
 
 /** 给模型的拒绝：逐条写问题和改法 */

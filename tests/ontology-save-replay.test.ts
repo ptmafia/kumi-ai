@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Value } from "typebox/value";
 import { setupTestDb, teardownTestDb, seedWorkspace } from "./helpers/db.ts";
 import { baseDef } from "./helpers/ontology-changes.ts";
-import { completeChange, newStructureProblems, normalizeLogic, tidyChangeArg } from "../shared/ontology/structure-check.ts";
+import { completeChange, newStructureProblems, normalizeLogic, shapeProblems, tidyChangeArg, withoutDuplicates as wd } from "../shared/ontology/structure-check.ts";
 import { lintExpr } from "../shared/ontology/expr.ts";
 import type { ChangeOp, OntologyDef } from "../shared/ontology/types.ts";
 
@@ -173,6 +173,56 @@ test("复测 sonnet O1#3 / O2#3：类型没写显示名用主键里的文字属�
   const before = { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [], uses: [] } as unknown as OntologyDef;
   const after = { ...before, uses: ["points.member"] } as unknown as OntologyDef;
   const fix = newStructureProblems(before, after, { layer: "scenario", slug: "member_rp", core, checkExpr: lintExpr as never }).map((x) => x.fix).join("\n");
-  assert.match(fix, /「points.member」是别的场景里的类型，这个场景用不了/);
+  assert.match(fix, /「points.member」是别的场景里的类型，这个场景引用不了[\s\S]*在这个场景里建自己的类型[\s\S]*不要为了共用把它搬进公共本体/);
   assert.match(fix, /公共本体里能引用的：initiative（营销活动）、member（会员）/);
+});
+
+// ── 修后复测发现（deepseek O1 的退回）──
+
+test("复测 deepseek O1：指标里直接写度量定义——提出来成同一批的度量（参数整理这一步），一次通过；同名同内容只提一次；已经是名字的不动", async () => {
+  const raw = {
+    changes: [
+      { op: "add", kind: "metric", name: "cost_per_budget", value: { title: "预算消耗比", description: "预算合计 ÷ 预算合计（测试）", type: "ratio", numerator: { on: "initiative", agg: "sum", property: "budget" }, denominator: { name: "budget_cnt", on: "initiative", agg: "count", title: "活动数" }, dimensions: [], grains: ["day"] } },
+      { op: "add", kind: "metric", name: "budget_per_initiative", value: { title: "每个活动的预算", description: "预算合计 ÷ 活动数", type: "ratio", numerator: "budget_sum", denominator: { name: "budget_cnt", on: "initiative", agg: "count", title: "活动数" }, dimensions: [], grains: ["day"] } },
+    ],
+  };
+  const prepared = prepareChangeSetArgs(raw) as { changes: Record<string, any>[] };
+  assert.deepEqual(prepared.changes.map((c) => `${c.kind}:${c.name}`), ["measure:cost_per_budget_num", "measure:budget_cnt", "metric:cost_per_budget", "metric:budget_per_initiative"]);
+  assert.equal(prepared.changes[2].value.numerator, "cost_per_budget_num");
+  assert.equal(prepared.changes[3].value.denominator, "budget_cnt");
+  assert.deepEqual(prepareChangeSetArgs(prepared), prepared, "再整理一次不变（确认卡改过的参数再过一遍也一样）");
+  const p = await planChangeSet(owner, prepared as never);
+  assert.equal(p.ok, true, (p as { refusal?: string }).refusal);
+});
+
+test("复测 deepseek O1：场景里度量筛选用公共本体里连着引用类型的关系（exists(link.x)）能保存；不连这个类型的照旧退回", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const { ctx: o3 } = await seedWorkspace({ workspaceId: "ws_replay_link", userId: "u_replay_link", name: "R3" });
+  const def = {
+    ...baseDef(),
+    types: [...baseDef().types, ...["kol", "post", "other"].map((n) => ({ name: n, title: n.toUpperCase(), description: n, kind: "entity", origin: "native", storage: "live", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "text", description: "编号" }, { name: "kol_id", title: "达人", type: "text", description: "达人" }, { name: "cost", title: "费用", type: "number", description: "费用" }] }))],
+    links: [
+      { name: "post_kol", from: "post", to: "kol", title: "达人", inverseTitle: "笔记", cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["kol_id"], to: ["id"] }, description: "按达人编号对上" },
+      { name: "other_kol", from: "other", to: "kol", title: "达人", inverseTitle: "其他", cardinality: "many_to_one", basis: "foreign_key", foreignKey: { from: ["kol_id"], to: ["id"] }, description: "按达人编号对上" },
+    ],
+  };
+  const c0 = await getOntology(o3, "core");
+  await saveDraft(o3, "core", { definition: def as never, expectedDraftHash: c0.data.draftHash });
+  await publish(o3, "core", { expectedDraftHash: ontologyData(await getOntology(o3, "core")).draftHash });
+  const sc = await createScenario(o3, { name: "达人复盘", slug: "kol_rv", description: "复盘", uses: ["kol", "post"] });
+  const ok = await planChangeSet(o3, { target: sc.id, changes: [{ op: "add", kind: "measure", name: "post_cost_matched", value: { on: "post", agg: "sum", property: "cost", title: "对上达人的费用", filter: "exists(link.post_kol)" } }] });
+  assert.equal(ok.ok, true, (ok as { refusal?: string }).refusal);
+  const bad = await planChangeSet(o3, { target: sc.id, changes: [{ op: "add", kind: "measure", name: "post_cost_other", value: { on: "post", agg: "sum", property: "cost", title: "x", filter: "exists(link.other_kol)" } }] });
+  assert.equal(bad.ok, false, "不该变：关系不连这个类型照旧退回");
+  assert.match((bad as { refusal: string }).refusal, /「other_kol」连的是 other → kol，不连「post」/);
+});
+
+test("复测 deepseek O2：类型缺显示名时形状检查的「缺 titleProperty」和结构校验的「没有标题属性」只报一条", () => {
+  const before = { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] } as unknown as OntologyDef;
+  const after = { ...before, types: [{ name: "points_record", title: "积分流水", description: "d", kind: "entity", origin: "native", storage: "live", primaryKey: [], properties: [{ name: "id", title: "编号", type: "text", description: "x" }] }] } as unknown as OntologyDef;
+  const { shapeProblems: sp, withoutDuplicates } = { shapeProblems, withoutDuplicates: wd };
+  const all = withoutDuplicates(sp(before, after), newStructureProblems(before, after, { layer: "core", slug: "core", checkExpr: lintExpr as never }));
+  const title = all.filter((p) => /titleProperty|标题属性/.test(`${p.problem}${p.what}`));
+  assert.equal(title.length, 1, JSON.stringify(all.map((p) => `${p.what}：${p.problem}`)));
 });

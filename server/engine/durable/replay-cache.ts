@@ -16,6 +16,7 @@ import { MemoryStorage, type Seq, type StorageWrite } from "@earendil-works/pi-d
 import { MoreThanOrEqual } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits } from "../../db/entities.ts";
+import { envNonNegativeInt } from "../../env-number.ts";
 
 export type CommitRow = { seq: number | string; writes: string };
 
@@ -123,7 +124,7 @@ export class SessionState {
 
 const states = new Map<string, SessionState>();
 const keyOf = (k: DurableKey) => `${k.workspaceId}\u0000${k.sessionId}`;
-const budget = () => Math.max(0, Number(process.env.SESSION_REPLAY_CACHE_COMMITS ?? 50_000) || 0);
+const budget = () => envNonNegativeInt("SESSION_REPLAY_CACHE_COMMITS", 50_000);
 
 /** 取（没有就建）这个会话的回放状态；createdAt 对不上（同号重建）时换一份新的。用一次挪到 LRU 末尾。 */
 export function sessionState(key: DurableKey, createdAt: number): SessionState {

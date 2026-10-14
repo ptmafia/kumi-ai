@@ -189,7 +189,8 @@ lifecycle.markReady();
 // 这期间被访问的旧会话照样按需迁
 {
   const { startLegacyMigration } = await import("./engine/durable/migrate-sessions.ts");
-  setTimeout(() => void startLegacyMigration(), Math.max(0, Number(process.env.LEGACY_MIGRATION_DELAY_MS ?? 1000) || 0)).unref();
+  const { envNonNegativeInt } = await import("./env-number.ts");
+  setTimeout(() => void startLegacyMigration(), envNonNegativeInt("LEGACY_MIGRATION_DELAY_MS", 1000)).unref();
 }
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);

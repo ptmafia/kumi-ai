@@ -2556,7 +2556,7 @@ export async function compileTools(
         }
         // 搭建已结束（发布收尾等）：打开本会话的应用 / 用户点名的应用时自动重新进入应用搭建，换上搭建工具（下一步就有 publish_app）
         let reentered: string | undefined;
-        if (!activeBuild(toolContext.build) && (params.app || params.template)) {
+        if (reopenTarget && !activeBuild(toolContext.build) && (params.app || params.template)) {
           const r = await enterBuildInRun(toolContext, "app", params.app ? { id: params.app, name: appName } : undefined, applyBuildTools);
           // i18n-ignore：给模型看的说明（工具结果）
           reentered = r.applied ? "已自动重新进入应用搭建：发布工具从下一步起可以用，改好后照下面的 next 发布新版本。" : "已自动重新进入应用搭建。";

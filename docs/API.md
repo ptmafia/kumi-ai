@@ -206,6 +206,7 @@
 | GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |
 | POST | /integrations/:id/publish | 草稿 → 已发布；有 `problems` 时 409。记审计 `integration.publish` |
 | POST | /integrations/:id/unpublish | 改回草稿 |
+| POST | /integrations/:id/copy | `{ workspaceId }` 把这个集成复制到调用者管理的另一个工作空间（仅登录；源和目标都要是所有者，否则 403，不在目标里与不是所有者同一句话；同一个空间 400）。带走定义、动作、发布状态、工作空间凭据与调用者本人的个人凭据（别人的不带；客户端凭据的缓存令牌不带）；凭据在服务端解密后重新加密写入，不出现在响应、日志、审计里。标识或名称被占用时换成 `slug-2` / `名称 (2)`。源已发布时目标按发布前检查发布，没过就留草稿并在 `publishProblem` 说明。复制完在目标用第一个不需要参数的读取动作试连一次。返回 201 `{ id, name, slug, workspaceId, workspaceName, renamed, status, publishProblem?, credentials: { workspace, user }, test: { ok: true \| false \| null, status?, action?, message }, notes[] }`（`message`、`notes` 按请求语言）。审计：源 `integration.copy_out`、目标 `integration.copy_in`（只有 id、名称、带了哪几类凭据）与试连的 `integration.call` |
 
 额外请求头与 AWS 签名：
 

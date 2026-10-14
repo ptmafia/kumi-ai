@@ -535,7 +535,7 @@ export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Pr
   if (!isValidSlug(input.slug) || input.slug === CORE_SLUG) fail(400, "场景标识「{slug}」不合法：用小写字母开头，只含小写字母、数字和下划线，2–24 个字", { slug: input.slug });
   // 场景数按套餐（计费 B4）：到了上限 402 plan_required；回收站里的不算，已有的照常使用。出确认卡之前也检查
   await requireEntitlement(ctx, "ontologyScenarios", () => liveScenarios(ctx.workspaceId));
-  if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+  if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景，请换一个标识", { slug: input.slug });
   const row = await coreRow(ctx);
   const coreDraft = row?.locatorId && !row.deletedAt ? await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, draft: true, settings: true } }) : null;
   const published = row && !row.deletedAt ? await publishedOf(row.id) : null;
@@ -563,13 +563,13 @@ export async function createScenario(ctx: Context, input: ScenarioInput, locale:
   try {
     created = await transaction(async () => {
       await lockTree(ctx.workspaceId);
-      if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+      if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug: input.slug })) fail(409, "已有标识为「{slug}」的场景，请换一个标识", { slug: input.slug });
       const init = initialData("scenario", input.slug, draft);
       if (cs) init.settings = { ...init.settings, timezone: cs.timezone, currency: cs.currency };
       return createAsset(ctx, "ontology", name, { ...init, description: input.description ?? "" });
     });
   } catch (e) {
-    if (isUniqueViolation(e)) fail(409, "已有标识为「{slug}」的场景（也可能在回收站里），请换一个标识", { slug: input.slug });
+    if (isUniqueViolation(e)) fail(409, "已有标识为「{slug}」的场景，请换一个标识", { slug: input.slug });
     throw e;
   }
   await audit(ctx, "ontology.scenario.create", created!.id, { name, slug: input.slug });
@@ -609,13 +609,34 @@ async function liveScenarios(workspaceId: string): Promise<number> {
   return repo(Assets).count({ where: { workspaceId, kind: "ontology", locatorId: In(ds.map((d) => d.id)), deletedAt: IsNull() } });
 }
 
-/** 进回收站：公共本体要求先没有场景；对象、关系立即进入删除（软删，保留期任务 30 天后彻底删除），扩展值直接删除 */
+/** 回收站里的场景标识换成的占位（稳定性 S7：删掉的场景标识仍被占用，删了重建要换好几次标识）；恢复时换回原标识 */
+const TRASHED_SLUG = /__del[a-z0-9]+$/;
+export const trashedSlug = (slug: string, t: number) => `${slug}__del${t.toString(36)}`;
+export const originalSlug = (slug: string) => slug.replace(TRASHED_SLUG, "");
+
+/** 进回收站：公共本体要求先没有场景；对象、关系立即进入删除（软删，保留期任务 30 天后彻底删除），扩展值直接删除；场景的标识让出来 */
 export async function onTrashOntology(ctx: Context, a: AssetMeta): Promise<void> {
-  if ((await layerOf(a)) === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除公共本体");
+  const layer = await layerOf(a);
+  if (layer === "core" && (await liveScenarios(ctx.workspaceId)) > 0) fail(409, "先删除全部场景，再删除公共本体");
   const t = now();
+  // 删掉（进回收站）就和彻底删除一样让出标识：同名重建不再撞「已有标识」；恢复时换回原标识（onRestoreOntology）
+  if (layer === "scenario" && a.locatorId) {
+    const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, slug: true } });
+    if (d && !TRASHED_SLUG.test(d.slug)) await repo(AssetOntologies).update({ id: d.id }, { slug: trashedSlug(d.slug, t) });
+  }
   await repo(OntoObjects).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t, deletedReason: "ontology_deleted" });
   await repo(OntoLinks).update({ workspaceId: ctx.workspaceId, ontologyId: a.id, deletedAt: IsNull() }, { deletedAt: t });
   await repo(OntoExtensions).delete({ workspaceId: ctx.workspaceId, ontologyId: a.id });
+}
+
+/** 从回收站恢复场景：换回原标识；原标识已经被新建的场景用了时不恢复，说清怎么办 */
+export async function onRestoreOntology(ctx: Context, a: AssetMeta): Promise<void> {
+  if ((await layerOf(a)) !== "scenario" || !a.locatorId) return;
+  const d = await repo(AssetOntologies).findOne({ where: { id: a.locatorId }, select: { id: true, slug: true } });
+  if (!d || !TRASHED_SLUG.test(d.slug)) return;
+  const slug = originalSlug(d.slug);
+  if (await repo(AssetOntologies).existsBy({ workspaceId: ctx.workspaceId, slug })) fail(409, "标识「{slug}」已经被新建的场景用了：先给那个场景换个标识或删掉它，再恢复这个场景", { slug });
+  await repo(AssetOntologies).update({ id: d.id }, { slug });
 }
 
 /** 彻底删除：发布版本、对象、关系、扩展值、违反记录、对象版本 */

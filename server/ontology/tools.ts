@@ -32,10 +32,10 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
-import { basisGate, basisInputs } from "./basis.ts";
+import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
-import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
@@ -64,6 +64,21 @@ export const QUERY_MAX_LIMIT = 200;
 export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
 /** 缺口记在哪个本体：给了的就用它，否则绑定的公共本体，再否则第一个场景 */
 const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
+/**
+ * 英文 / 日文提问：describe_ontology 的结果附上「中文名 → 译名」对照（同一部术语词典），写明给用户看的文字——回答、取数前的说明、卡片——
+ * 一律用译名、不引用中文原名（门槛 K05-3：两个模型都在取数前写「指標「花费」」）。中文提问、评估的记录模式不附。
+ */
+async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
+  if (tc.ontologyEval) return out;
+  const lang = await basisLang(tc);
+  if (lang === "zh") return out;
+  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang).slice(0, 40);
+  if (!g.length) return out;
+  // i18n-ignore：给模型看的说明
+  const note = `用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在给用户看的文字里（回答、取数前的说明、卡片）一律写译名，不要引用中文原名：${g.map(([z, t]) => `${z} → ${t}`).join("；")}`;
+  return typeof out === "string" ? `${out}\n\n${note}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as Record<string, unknown>), languageNote: note } : out;
+}
+
 /** 「没有这个指标」记缺口（compute_metric / describe_ontology） */
 async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unknown, metric: string | undefined): Promise<void> {
   if (!(e instanceof ApiError) || e.code !== "unknown_metric" || !metric) return;
@@ -842,7 +857,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       const detailAsked = !!(params.type || params.metric || params.link || params.action);
       if (cat) {
         const out = await describeCatalog(kit, toolContext, context, cat, params, detailAsked);
-        if (out) return kit.textResult(out);
+        if (out) return kit.textResult(await withGlossary(toolContext, out));
       }
       const picked = await pickedScope(toolContext, context, params.ontology, params.type ?? params.metric);
       const scoped = picked?.rt;
@@ -852,11 +867,11 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         // 目录模式下只写了 ontology：给那一套的摘要（与系统提示词里的摘要同一份写法，3,000 tokens 上限）
         if (picked && !detailAsked && !params.q && !params.page) {
           noteOntologyUse(toolContext, picked.rt, picked.entry.id, ["describe"]);
-          return kit.textResult(ontologySummaryForScope(picked.rt, picked.entry));
+          return kit.textResult(await withGlossary(toolContext, ontologySummaryForScope(picked.rt, picked.entry)));
         }
         const out = await describe(toolContext.ctx, r, params);
         noteOntologyUse(toolContext, r, (out as { ontology?: { id?: string } }).ontology?.id ?? picked?.entry.id, ["describe"]);
-        return kit.textResult(out);
+        return kit.textResult(await withGlossary(toolContext, out));
       } catch (e) {
         await recordMissingMetric(toolContext, r, e, params.metric);
         throw e;

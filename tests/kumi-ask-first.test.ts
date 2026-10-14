@@ -504,3 +504,25 @@ test("说出数据表的名字（没有 @）：按点名处理——不问场景
   assert.match(JSON.stringify(seen[0].messages), /第一步就调用 ask_user/);
   await app.request(`/runs/${other.runId}/cancel`, "POST", {});
 });
+
+// 门槛最终跑表（K05-3 两个模型都红）：日文提问时 describe_ontology 只给中文名，模型在取数前的说明里写「指標「花费」」。
+// describe_ontology 的结果按用户的语言附上中文名 → 译名的对照，写明给用户看的文字（含取数前的说明）一律用译名；中文提问不附。
+test("日文 / 英文提问：describe_ontology 的结果附中文名 → 译名对照，说明里也要用译名；中文提问不附", async () => {
+  const results: string[] = [];
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    if (i.toolResults.length) {
+      results.push(String(i.toolResults.at(-1)!.content ?? ""));
+      return { text: "OK" };
+    }
+    return { calls: [{ id: "d1", name: "describe_ontology", args: { metric: "spend" } }] };
+  });
+  const ja = await start("チャネル別の広告費を見せて");
+  await app.waitRun(ja.runId);
+  assert.match(results[0], /花费 → 広告費/);
+  assert.match(results[0], /取数前/);
+  results.length = 0;
+  const zh = await start("各渠道花费多少");
+  await app.waitRun(zh.runId);
+  assert.doesNotMatch(results[0], /花费 → /);
+});

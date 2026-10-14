@@ -297,7 +297,21 @@ export const CASES = [
       if (finals > 1) problems.push(F("重复回答", `${finals} 条助手消息都给了结果`));
       const dup = dbAll("SELECT meterKey, count(*) n FROM usage_events WHERE runId = ? GROUP BY meterKey HAVING n > 1", st.runId);
       if (dup.length) problems.push(F("重复计费", JSON.stringify(dup).slice(0, 160)));
-      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, resumeMs: st2.totalMs, usageRows: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n } };
+      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, resumeMs: st2.totalMs, resumeFirstEventMs: st2.firstEventMs, resumeFirstTextMs: st2.firstTextMs, usageRows: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n, llmAfterRestart: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ? AND at >= ?", st.runId, t1)[0].n } };
+    } },
+  // 对照（修后补的）：同一句话不 kill，看正常跑完要多久、调几次模型——判断 kill -9 后续跑慢是续跑机制还是模型本身
+  { id: "R0-nokill", cap: 7, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("R0-nokill", c, sid);
+      const st = await turn(c, sid, "双 11 Meta 和 Google 各花了多少、平台口径 ROAS 各是多少", { onAsk: "answer" });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.status !== "completed") problems.push(F("没完成", `状态 ${st.status}`));
+      const s = textOf(col.trace);
+      if (!(hasNum(s, 194400) && hasNum(s, 97200))) problems.push(F("回答不对", s.slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { llmCalls: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n } };
     } },
   { id: "R2-kill-approval", cap: 7, serial: true,
     async run(ctx) {

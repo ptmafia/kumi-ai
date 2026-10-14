@@ -1,8 +1,9 @@
 #!/usr/bin/env python3 -I
 # 汇总 /tmp/stab/runs.jsonl：每项能力 × 模型的成功率、P50/P95、失败类型
 import json, sys, collections
+import os
 CAP = {1: "问数", 2: "新建场景本体", 3: "接入数据", 4: "记忆", 5: "确认卡", 6: "插话与取消", 7: "中断恢复", 8: "意图", 9: "三语", 10: "长会话"}
-rows = [json.loads(l) for l in open("/tmp/stab/runs.jsonl")]
+rows = [json.loads(l) for l in open(os.environ.get("STAB_ROOT", "/tmp/stab") + "/runs.jsonl")]
 rows = [r for r in rows if r.get("tag") not in ("smoke", "A0-discard")]
 def pct(xs, p):
     xs = sorted(x for x in xs if x is not None)

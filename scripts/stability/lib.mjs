@@ -5,8 +5,10 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-export const W = "/Users/nathan/Downloads/kumi-stability";
-export const DATA = "/tmp/stab/data";
+// 被测 worktree 默认是本脚本所在的仓库；运行目录（数据副本、记录、一次性密码）默认 /tmp/stab，可用 STAB_W / STAB_ROOT 覆盖
+export const W = process.env.STAB_W || new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
+export const ROOT = process.env.STAB_ROOT || "/tmp/stab";
+export const DATA = join(ROOT, "data");
 export const DB = join(DATA, "kumi.sqlite");
 export const WS = "ws_083e2f4b988b46a2a2f4077b5920c8b6";
 export const FAKE = "http://127.0.0.1:47311";
@@ -38,7 +40,7 @@ function env(port) {
 }
 
 export class Server {
-  constructor() { this.port = 0; this.child = null; this.logFile = "/tmp/stab/server.log"; }
+  constructor() { this.port = 0; this.child = null; this.logFile = join(ROOT, "server.log"); }
   get base() { return `http://127.0.0.1:${this.port}`; }
   async start() {
     if (!this.port) this.port = await freePort();
@@ -88,7 +90,7 @@ export function dbAll(sql, ...args) {
 }
 
 export function seedInfo() {
-  return JSON.parse(readFileSync("/tmp/stab/seed.out", "utf8").trim().split("\n").at(-1));
+  return JSON.parse(readFileSync(join(ROOT, "seed.out"), "utf8").trim().split("\n").at(-1));
 }
 
 export async function fakeCtl(path) {
@@ -268,7 +270,7 @@ export const LEAK = /\b(compute_metric|query_objects|describe_ontology|resolve_e
 export const NARROW = /缩小(查询|时间)?范围|范围(太大|过大)|数据量(太大|过大)|请(换|选)(一个)?更短|超过(了)?(上限|限制)|无法一次(取|查)|narrow (down )?the (date )?range|too much data|範囲を(狭め|絞)/i;
 
 export function appendRun(rec) {
-  appendFileSync("/tmp/stab/runs.jsonl", JSON.stringify(rec) + "\n");
+  appendFileSync(join(ROOT, "runs.jsonl"), JSON.stringify(rec) + "\n");
 }
 
 export async function trash(c, ids) {

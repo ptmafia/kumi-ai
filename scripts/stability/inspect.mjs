@@ -1,6 +1,6 @@
 // node --import tsx inspect.mjs <sessionId> [all] ：列出工具调用（错误的打印结果）
 import { DatabaseSync } from "node:sqlite";
-const db = new DatabaseSync("/tmp/stab/data/kumi.sqlite", { readOnly: true });
+const db = new DatabaseSync((process.env.STAB_ROOT || "/tmp/stab") + "/data/kumi.sqlite", { readOnly: true });
 const sid = process.argv[2];
 const all = process.argv[3] === "all";
 const rows = db.prepare("SELECT type, data FROM events WHERE runId IN (SELECT id FROM runs WHERE sessionId = ?) AND type IN ('tool_started','tool_finished','input_required','approval_required') ORDER BY id").all(sid);

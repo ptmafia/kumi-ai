@@ -325,6 +325,8 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   assert.deepEqual(campaign[0].sources!.map((s) => s.id), ["meta_campaigns", "google_campaigns"]);
   assert.deepEqual(campaign[0].properties.find((p) => p.name === "platform")!.options!.map((o) => o.value), ["meta", "google_ads"]);
   assert.deepEqual(d.types.find((t) => t.name === "ad_spend_daily")!.sources!.map((s) => s.id), ["meta_insights", "google_spend"]);
+  // 按日期切块：Google 7 天（每页固定 10,000 行）、Meta insights 31 天（官方最佳实践：单次数据量有上限，按日期范围拆小）
+  assert.deepEqual(d.types.find((t) => t.name === "ad_spend_daily")!.sources!.map((s) => s.rangeChunkDays), [31, 7]);
   const names = metricsOf(d).map((m) => m.name);
   assert.equal(new Set(names).size, names.length);
   assert.equal(new Set(d.links.map((l) => l.name)).size, d.links.length);

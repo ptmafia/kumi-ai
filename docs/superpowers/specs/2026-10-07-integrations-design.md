@@ -26,7 +26,7 @@
 - OAuth 授权中的状态复用 `oauth_states`（加 `data` 列存 PKCE verifier 与发起类型）。
 
 ## 3. 调用引擎（server/integrations/engine.ts）
-- 构造请求：路径里的 `{参数}` 用输入替换（编码）；其余输入：GET / DELETE 进查询串，其他方法进 JSON 请求体。注入认证；加固定请求头；`safeFetch`（私网保护、DNS 固定、不跟随重定向）、30 秒超时、响应最多 256 KB。
+- 构造请求：路径里的 `{参数}` 用输入替换（编码）；其余输入：GET / DELETE 进查询串，其他方法进 JSON 请求体。注入认证；加固定请求头；`safeFetch`（私网保护、DNS 固定、不跟随重定向）、30 秒超时、响应默认最多 256 KB（结果交给模型看）；本体取数 / 取样 / 对账等引擎内部调用传 `maxBytes`（默认 8 MB，`INTEGRATION_ENGINE_MAX_BYTES` 可调），结果只进引擎计算。
 - OAuth：access token 过期前 60 秒自动刷新（tokenUrl，表单请求）；401 时刷新一次再试；刷新失败提示重新授权。
 - 地址校验：保存与调用都 `validateUrl(baseUrl)`；路径不能带协议 / 主机（防止借集成访问别的地址）。
 - 结果：JSON 原样（过大截断并说明），出错带 HTTP 状态与平台的错误信息（脱敏后）。

@@ -12,7 +12,7 @@
   - **结构化数据表**：在 `kumi-app.json` 的 `tables` 里声明（列、类型、主键、索引、唯一与组合唯一、个人 / 共享、rowPolicy），安装时建好（共享表一张 + 每个安装者一张个人表），之后首次用到兜底再建。应用用 `kumi.tables.<表名>` 增删改查、统计，服务端按结构校验。记录类数据（报名、线索、订单……）都用它。
   - **键值存储**（`kumi.data`）：保留，给小的单值（偏好、草稿、界面状态），是名字为空的那张表，单值 ≤ 256 KB。
   - 两者都是 `asset_tables` + `table_rows`（个人表归使用者所有、默认私有；共享表归工作空间所有者、成员可编辑），出现在资产库里：结构化表按列显示、筛选、排序、编辑行、导出 CSV，键值按键查看；都能分享、删除。一个应用在一个工作空间的总量 `APP_DATA_MAX_BYTES`（默认 20 MB），每表 `APP_TABLE_MAX_ROWS` 行（默认 5 万），每行 ≤ 64 KB。
-- 只有作者能修改、下线、删除、改分享；删除时清掉所有人的安装与数据。
+- 只有作者能修改基本信息、改谁能用、停用 / 重新启用、删除（`assertAppAuthor` / `guardAppUpdate`，应用设置也按这条；被授予「可以修改」的成员能发布新版本、回到旧版本，但不能改这些）；删除时清掉所有人的安装与数据。
 
 ## 创建
 
@@ -33,8 +33,8 @@
 
 - 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ 应用栏 + `AppFrame`（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
-- 资产详情里的内嵌预览（`src/features/apps/AppAssetEmbed.tsx`）与应用页用同一个宿主（`useAppHost`）：以当前用户的安装与授权调 Kumi，要确认的操作、缺权限的一键处理都一样；还没安装或有新权限要确认时不嵌，引导去应用页（走查 s4d：以前只嵌地址，应用显示「没有连上 Kumi」）。资产页的版本号是应用自己的发布版本（与应用页一致），应用的版本历史与回滚在应用页「版本历史」里。
-- 发布地址是供应商默认域名时（`shared/hosted-url.ts`），资产页、缩略卡、访问地址对话框只写「Kumi 托管地址」，「复制地址」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。
+- 资产库里点开应用（资产详情 `#/assets/<id>`）就地换到应用设置页（`replaceRoute`），不再有单独的资产详情面板（以前的发布地址、iframe 嵌入代码、「已发布 · N 个文件」用户看不懂，见下「应用设置」）。缩略卡写「已发布 · vN」或「已停用」。
+- 发布地址是供应商默认域名时（`shared/hosted-url.ts`），缩略卡、应用设置的「嵌入到其他网站」、访问地址对话框只写「Kumi 托管地址」，「复制访问链接」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
   - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
   - 工作空间资产：`assets.search(query, { kind?, cursor? })`、`assets.read(id, { offset?, sheet? })`、`assets.query(表 id, { where, sort, limit, cursor, aggregate })`、`assets.file(id)`（原始内容）；`tools.js` 里的 `kumi` 同样有。见下文「读工作空间资产」。
@@ -73,6 +73,30 @@
 新版本多申请的权限在用户确认前不生效。Agent 运行中需要确认的操作由用户在应用栏里确认，应用只收到 `approval_pending`。
 
 `integrations.call`（`{ integration, action, input? }`）按集成标识（slug）在用户看得到的系统集成里找，必须是已发布的（草稿返回 409），以当前用户的凭据调用，返回 `{ ok, status, data, truncated }`；用户还没连接时 `KumiError.code` 为 `integration_not_connected`。写操作要成员以上、只读工具令牌不能调；**写操作必经使用者确认**（与 Agent 调写动作同一张确认卡、同一套预览；规则 `approval ?? true`，集成作者设了 `approval: false` 的写动作与 Agent 里一样免确认，读操作不确认）：`POST /api/apps/:ref/invoke` 没带 `confirmed` 时返回 `{ confirm: { label, args, preview?, field: "input" } }`、不执行，宿主（`src/features/apps/api.ts` 的 `invokeApp`，应用页与会话里的界面共用）用 `useUiPrompts` 的 `confirmTool` 弹确认卡，允许后把改过的参数放回 `input`、带 `confirmed: true` 再发；拒绝时应用收到 `KumiError`（`code: "rejected"`）。`confirmed` 只由 Kumi 页面带，应用的 iframe 经 `kumi/invoke` 只能给 `capability` 与 `args`；工具后端（可写令牌）的调用不再确认——那次工具调用本身已在 Agent 或界面的确认卡上确认过。写操作（成功、平台非 2xx、抛错）记审计 `integration.call`（动作、状态、成败、脱敏后的参数、`via: "app"`、`app`），与 Agent 调写动作同一份格式；读操作不记。授权按标识记录：删掉集成后用同一个标识新建的集成会继承应用已有的授权。
+
+## 应用设置
+
+页面 `#/apps/<ref>/settings`（`src/features/apps/settings/AppSettingsPage.tsx`），页内锚点 `#sharing`（谁能用）、`#versions`（版本）、`#permissions`（它能做什么），例如 `#/apps/res:abc/settings#versions` 打开后滚到那一块、焦点给它的标题。入口：应用栏 ⋯ 菜单「应用设置与权限」（→ `#permissions`）「分享与可见范围」（作者，→ `#sharing`）「版本历史」（→ `#versions`）；侧栏应用的 ⋯ 菜单用同一组地址；资产库点开应用也到这里。标签页标题「应用设置 · <应用名> · Kumi」。
+页头：面包屑「<应用名> ›」（回到应用）+「应用设置」+「应用」标记；右侧「打开应用」「接着改」（能编辑的人）。接口 `GET / PATCH /api/apps/:ref/settings`、`POST /api/apps/:ref/disable|enable`（`server/engine/apps/settings.ts`）。
+
+| 块 | 作者 | 别人 |
+|---|---|---|
+| 基本信息 | 图标、名称、一句话介绍，改了进底部保存条 | 只读（图标、名称、介绍、作者） |
+| 谁能用 | 仅自己 / 工作空间所有人 / 指定的人（成员选择器），进保存条 | 只写是哪一种（不列出授权给了谁） |
+| 它能做什么 | 每项权限对**自己**是否允许，允许 / 撤回立即生效 | 同左 |
+| 版本 | 列表 + 回到某个版本（能编辑的人）+ 嵌入到其他网站 | 只看列表与嵌入 |
+| 停用与删除 | 有 | 不显示 |
+
+- **图标**：点大图标打开弹层，三个页签——图标（32 个线条图标 × 8 种底色）、表情（32 个，浅底色）、上传图片；「用应用自带的图标」回到发布时 `manifest.icon` 内联的图标（没有就是首字）。内置图标与表情由 `shared/app-icon-custom.ts` 生成 48×48 的 SVG（前端预览与服务端写入同一个函数），服务端只收名单里的图标名、表情与颜色。上传：浏览器先居中裁成正方形、重绘成 256×256 的 WebP（不支持时 PNG），压到 44 KB 以内（`src/features/apps/settings/iconUpload.ts`）；服务端按文件头识别格式（不信声明的类型），只收 PNG / JPEG / WebP，逐块解析后只留解码需要的块（去掉 EXIF / XMP / ICC / 文本 / 注释与尾部附加数据），SVG、GIF、动图、16 像素以下、1024 以上、损坏的拒绝（`server/engine/apps/icon-image.ts`；服务端没有图片解码库，所以是「重新封装 + 拒绝」，不是重新编码）。存进应用的 `iconData`（与发布时内联的图标同一个字段），`customIcon` 记下选了什么；侧边栏、探索应用、应用页页头、授权页、会话里的应用卡片都读 `iconData`，商店里的那份是上架快照，管理员「更新上架版本」时跟上。之后发布新版本、回到旧版本都保留设置里换的图标。没有「让 Kumi 画」：仓库里还没有生成图片的能力。
+- **名称**：1–80 个字符，去首尾空白，不能有换行等控制字符；和别的应用重名不拦，只在输入框下提示（与发布时同一规则）。改名只改显示名（资产名与 `manifest.name`），访问地址、地址标识、脚本、版本、数据、每个人的安装与固定都不变（`tests/app-settings.test.ts`）。
+- **一句话介绍**：最多 200 个字符，换行并成空格；写进 `description` 与 `manifest.description`，并记 `descriptionCustom`：之后发布新版本时项目 `kumi-app.json` 的 description 不再覆盖它。
+- **谁能用**：复用资产分享（`shareAsset`）——仅自己 = 私有、清掉单独授权；工作空间所有人 = 对全体成员「可以使用」（已有的单独授权，例如某人「可以修改」，保留）；指定的人 = 私有 + 给选中的人「可以使用」（已有更高权限的保留原权限）。没有「团队」这个概念，所以只能选人。应用放在目录里时写明「目录的分享对它同样生效」。放宽（让更多人能用）与收紧（已经能用的人会打不开）保存前都先确认；改成所有人时可以顺便通知成员（与分享对话框同一条通知）。改完马上生效：探索应用、侧边栏（别人的「已不再分享」）、打开应用的权限。
+- **它能做什么**：manifest 申请的每项权限（`scopeLabel` 的说明），对当前用户「已允许 / 已撤回 / 还没允许」，装过的人可以允许、撤回（`PATCH /apps/:ref/install { grant | revoke }`，记审计 `app.permission.grant` / `app.permission.revoke`），撤回后应用再调这项能力得到 `permission_denied`；撤回的提示带「撤销」。还没装过的人写「第一次打开时会请你确认」。应用有工具时下面是「给 Agent 用的工具」。
+- **版本**：发布历史，新的在前，默认显示 5 条（「显示全部 N 个版本」）。标题是发布时 Kumi 写的改动说明（`publish_app` 的 `changes`）→「回到 vN 的内容」→「发布于 …」；下面是时间与发布人；当前版本标「当前版本」。「回到这个版本」（能编辑的人）先确认，再把那一版的构建产物、manifest 与源码快照重新发布成新版本（不改写历史，`rollbackApp`），请求带 `from`（页面上看到的当前版本），锁里发现已经不是这个版本（双击、别人刚发布）就 409，不会连着回两次。那一版的构建产物已被清理时（`restorable: false`）不给按钮，写「构建文件已清理，不能回到这一版」——旧版只有源码时要在会话里重新构建，不在这里做。
+- **嵌入到其他网站**（版本下面，默认收起）：复制嵌入代码 / 复制访问链接，能编辑的人还有「修改访问地址…」。说明照事实写：托管地址是公开的，嵌到别处后知道地址的人都能打开页面本身（不用登录，不受「谁能用」限制）；读写数据、调 Agent 等 Kumi 能力只在 Kumi 里打开时可用，嵌在别处 SDK 握手不上，显示「没有连上 Kumi」。
+- **停用与删除**（作者）：停用 = 原来的「下线」（脚本换成墓碑，约 1–2 分钟生效），数据、安装、授权、版本都保留，记审计 `app.disable`；重新启用把当前版本的构建产物原样发布回原地址，不产生新版本，记 `app.enable`；应用页上作者看到的停用状态也直接给「重新启用」。删除先确认，写清会一起删掉：N 个人的安装、M 张数据表（所有人的应用数据）、全部版本与访问地址；上架过的话商店那份不受影响（`DELETE /assets/:id`，审计 `asset.purge`）。界面上「下线」一律改叫「停用」。
+- **保存条**：基本信息与谁能用的改动集中在页面底部的保存条里（「有 N 处修改还没保存」+ 撤销 + 保存），按内容比较（改回原样不算）；名称、介绍、指定的人有问题时写在保存条上、保存按钮不可点。有未保存的修改时离开（侧栏、后退、刷新）先问。保存带 `baseUpdatedAt`：应用在别处改过（另一个窗口保存过、刚发布了新版本）时 409，保存条写明并给「重新载入」；同样的内容重复提交是空操作（不写、不记审计）。保存在应用的发布锁里做，不和正在进行的发布互相覆盖。审计 `app.settings` 记改了什么（名称的前后值、介绍、图标的种类、谁能用的前后）。
+- 测试：`tests/app-settings.test.ts`（每项能力的成功、越权、无效输入、并发与重复提交、审计）、`tests/app-settings-icon.test.ts`、`tests/app-settings-ui.test.ts`；走查 `scripts/app-settings-walkthrough.mjs`（生产构建 + 门槛种子数据 + 本地执行器 + 假 Cloudflare，在真实浏览器里把上面每一项操作一遍）。
 
 ## 预览里的 SDK（发布前）
 
@@ -200,7 +224,7 @@
 - 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`KUMI_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
   `APP_DATA_MAX_BYTES`、`APP_TABLE_MAX_ROWS`（每张数据表的行数上限，默认 50000）、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Kumi 与分发 Worker 要同时换。
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
-- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；上架 / 下架写 `store.*`；分享写 `app.share`；数据表结构迁移写 `table.migrate`，资产库与 Agent 改行写 `table.row.*`，导出写 `table.export`。
+- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；应用设置写 `app.settings`、`app.disable` / `app.enable`，使用者允许 / 撤回权限写 `app.permission.grant` / `app.permission.revoke`；上架 / 下架写 `store.*`；分享写 `app.share`；数据表结构迁移写 `table.migrate`，资产库与 Agent 改行写 `table.row.*`，导出写 `table.export`。
 - 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
 - 私有应用的公开地址会出现在发布它的那次会话里，会话分享给别人时对方也看得到（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
 - 应用由「作者 + 规范化的应用名」识别：同名重新发布更新原应用、沿用原脚本名；同一作者并发发布同名应用会排队。

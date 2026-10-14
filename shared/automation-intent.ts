@@ -21,7 +21,7 @@ const DO_EN = /\b(send|email|mail|give|prepare|pull|compile|summari[sz]e|summary
 const DO_JA = /(送って|送る|まとめ|レポート|報告|教えて|知らせ|通知|作って|出して|チェック|確認して|見張|振り返り|日報|週報|月報)/;
 // 条件 + 提醒：「低于 1 就提醒我」「ROAS 连续 2 天低于 1 时通知我」「预算花到 90% 告诉我」
 const COND_ZH = /((低于|高于|超过|跌破|少于|多于|大于|小于|不到|达到|花到|到了|突破|掉到|涨到|降到|变成|出现|有新的?)[^。？?！!]{0,24}?(就|则|时|的时候|的话|了)?\s*(提醒|通知|告诉|叫|喊)(我|一下|大家|负责人|团队)?)|((时|的时候|的话|就)\s*(提醒|通知|告诉)(我|一下|大家|负责人|团队))/;
-const COND_EN = /\b(alert|notify|remind|tell|ping|let)\s+(me|us|the team|the owner)\b[^.?!]{0,12}\b(when|if|whenever|once|know (when|if))\b|\b(when|if|whenever|once)\b[^.?!]{0,60}\b(drops?|falls?|goes|exceeds?|is (below|above|under|over)|gets?|hits?|reaches?|below|above|under|over)\b[^.?!]{0,40}\b(alert|notify|remind|tell|ping|let me know)\b/i;
+const COND_EN = /\b(alerts?|notif(?:y|ies)|reminds?|tells?|pings?|let)\s+(me|us|the team|the owner)\b[^.?!]{0,12}\b(when|if|whenever|once|know (when|if))\b|\b(when|if|whenever|once)\b[^.?!]{0,60}\b(drops?|falls?|goes|exceeds?|is (below|above|under|over)|gets?|hits?|reaches?|below|above|under|over)\b[^.?!]{0,40}\b(alert|notify|remind|tell|ping|let me know)\b/i;
 const COND_JA = /(下回ったら|上回ったら|超えたら|切ったら|になったら|達したら|を下回る|を超える)[^。？]{0,20}(知らせ|通知|教え|連絡)/;
 
 const ZH_SCHEDULE = new RegExp(`${WHEN_ZH.source}[^。？?！!]{0,40}?${DO_ZH.source}`);
@@ -46,4 +46,18 @@ export function automationIntentHint(kind: AutomationIntent, o: { hasRuleTools: 
   return o.hasRuleTools
     ? "这一条是「条件满足就提醒」：第一步就调用 create_rule 建自动规则（用户说的检查时间写进 check，例如每天 9 点 = daily@09:00），确认卡出来后让用户确认；不要用 create_automation，也不要只回答。"
     : "这一条是「条件满足就提醒」，但工作空间还没有能用的本体（自动规则挂在本体下）：直说要先搭本体或接入数据（start_build），不要用 create_automation 代替。";
+}
+
+/**
+ * 这条消息给哪一句提示（自动化 vs 搭建）。明确说了「创建 / 新建 / 做一个 Agent / 智能体 / 助手」（explicitBuild = "agent"）时以新建 Agent 为准：
+ * 搭建的强提示照常给，自动化只补一句「Agent 建好后要定时运行再建自动化」（按时间时）或不给（按条件时）；没提 Agent 时照旧走自动化。
+ * 返回 automation = 要给的自动化提示（null = 不给），build = 要不要再给搭建的提示。
+ */
+export function automationHintPlan(text: string, o: { explicitBuild: string | null; hasRuleTools: boolean }): { automation: string | null; build: boolean } {
+  const kind = automationIntent(text);
+  if (o.explicitBuild === "agent")
+    // i18n-ignore：给模型看的提示
+    return { automation: kind === "schedule" ? "（补充）用户要的是新建 Agent，先按上面进入新建 Agent 的搭建；这个 Agent 建好后，如果要它每天 / 每周按时运行，再用 create_automation 建一个自动化，不要用自动化代替新建 Agent。" : null, build: true };
+  if (!kind) return { automation: null, build: true };
+  return { automation: automationIntentHint(kind, { hasRuleTools: o.hasRuleTools }), build: false };
 }

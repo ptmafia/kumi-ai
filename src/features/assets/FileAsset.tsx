@@ -1,13 +1,10 @@
-import type { ReactNode } from "react";
 import { formatBytes } from "../../../shared/attachments";
 import { isVendorHostedUrl } from "../../../shared/hosted-url";
-import { CopyButton } from "@/components/CopyButton";
-import { cn } from "@/lib/utils";
 import { PreviewFrame } from "@/components/PreviewFrame";
 import { Button } from "@/components/ui/button";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { FILE_ICON, fileIconKind } from "./assetIcon";
-import { ASSET_KIND_LABEL, assetExtLabel, assetKind, embedCodeOf, type Asset, type AssetKind } from "./model";
+import { ASSET_KIND_LABEL, assetExtLabel, assetKind, type Asset, type AssetKind } from "./model";
 import { t } from "@/lib/i18n";
 
 /**
@@ -174,82 +171,7 @@ export function AppAssetThumb({ asset }: { asset: Asset }) {
     <div className="relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 border-b border-divider bg-surface-2 px-3">
       <AppIcon name={asset.name} iconUrl={asset.data.iconData} className="size-10 rounded-lg text-body" />
       {isVendorHostedUrl(url) ? <span className="max-w-full truncate text-caption text-ink-2">{t("Kumi 托管")}</span> : <span className="max-w-full truncate font-mono text-caption text-ink-2">{hostOf(url)}</span>}
-      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-3"}>{down ? t("已下线") : (asset.data.fileCount === 1 ? t("已发布 · 1 个文件") : t("已发布 · {n} 个文件", { n: asset.data.fileCount ?? 0 }))}</span>
-    </div>
-  );
-}
-
-/**
- * 已发布应用的详情：内嵌预览、地址、嵌入代码、下线 / 重新发布（纯展示，动作由页面传入）。
- * preview：页面给的运行窗口（带 Kumi 宿主，src/features/apps/AppAssetEmbed.tsx）——只嵌地址的话应用连不上 Kumi（走查 s4d）。
- * 地址是供应商默认域名时只写「Kumi 托管地址」，复制地址 / 嵌入代码时才给真实地址（走查 s5，shared/hosted-url.ts）。
- */
-export function AppAssetPanel({
-  asset,
-  canEdit,
-  onUnpublish,
-  onRepublish,
-  onOpenApp,
-  preview,
-}: {
-  asset: Asset;
-  /** 作者本人（下线 / 重新发布只有作者能做） */
-  canEdit: boolean;
-  onUnpublish: () => void;
-  onRepublish: () => void;
-  onOpenApp?: () => void;
-  preview?: ReactNode;
-}) {
-  const url = asset.data.url ?? "";
-  const down = !!asset.data.unpublishedAt;
-  const masked = isVendorHostedUrl(url);
-  return (
-    <div className="flex size-full flex-col">
-      <div className="flex flex-col gap-2 border-b border-divider px-4 py-3">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-caption">
-          <span className={cn("shrink-0 whitespace-nowrap", down ? "text-err-fg" : "text-ink-3")}>{down ? t("已下线") : t("已发布")}</span>
-          {masked ? (
-            <span className="min-w-0 truncate text-ink-2" title={t("应用发布在 Kumi 托管的地址上；复制后可以分享或嵌入")}>
-              {t("Kumi 托管地址")}
-            </span>
-          ) : (
-            <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 basis-40 truncate font-mono text-ink-2">
-              {url}
-            </a>
-          )}
-          {!down && url && <CopyButton text={url} label={t("复制地址")} className="shrink-0" />}
-          <span className="ml-auto flex shrink-0 items-center gap-1">
-            {onOpenApp && !down && (
-              <Button size="sm" onClick={onOpenApp}>
-                {t("打开应用")}
-              </Button>
-            )}
-            {canEdit &&
-              (down ? (
-                <Button variant="secondary" size="sm" onClick={onRepublish}>
-                  {t("重新发布")}
-                </Button>
-              ) : (
-                <Button variant="ghost" size="sm" onClick={onUnpublish}>
-                  {t("下线")}
-                </Button>
-              ))}
-          </span>
-        </div>
-        {masked ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3">
-            <span className="min-w-0">{t("嵌入代码（贴进你的应用即可）")}</span>
-            {!down && url && <CopyButton text={embedCodeOf(url)} label={t("复制嵌入代码")} className="shrink-0" />}
-          </div>
-        ) : (
-          <label className="flex flex-col gap-1 text-caption text-ink-3">
-            {t("嵌入代码（贴进你的应用即可）")}
-            <textarea readOnly rows={2} value={embedCodeOf(url)} className="resize-none rounded-md border border-border-soft bg-surface-2 p-2 font-mono text-caption text-ink-2" />
-          </label>
-        )}
-        <p className="m-0 text-caption text-ink-3">{t("首次发布几秒内可以访问；更新和下线约 1–2 分钟后生效。")}</p>
-      </div>
-      <div className="min-h-0 flex-1">{down ? <p className="m-0 p-6 text-ui text-ink-3">{t("应用已下线，重新发布后恢复访问。")}</p> : (preview ?? <PreviewFrame url={url} title={asset.name} />)}</div>
+      <span className={down ? "text-caption text-err-fg" : "text-caption text-ink-3"}>{down ? t("已停用") : t("已发布 · v{n}", { n: asset.data.version ?? 1 })}</span>
     </div>
   );
 }

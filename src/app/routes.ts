@@ -74,7 +74,7 @@ export type Route =
   /** 评审单（交互卡片 §6.3） */
   | { name: "review"; reviewId: string }
   | { name: "app"; ref: `res:${string}` | `store:${string}` }
-  /** 应用设置（feat/app-settings 的「应用设置」页）：#/apps/<ref>/settings[#sharing|#versions|#permissions]；侧边栏应用 ⋯ 菜单的「分享与可见范围」「版本历史」「应用设置与权限」都到这里 */
+  /** 应用设置 #/apps/<ref>/settings，section 是页内锚点（#/apps/<ref>/settings#sharing）：打开后滚到那一块 */
   | { name: "appSettings"; ref: `res:${string}` | `store:${string}`; section?: AppSettingsSection }
   | { name: "invite"; token: string }
   /** 邮箱验证邮件里的链接（server/email-verify.ts）：处理完立即回首页并提示，不是一个页面 */
@@ -202,6 +202,10 @@ function parse(raw: string): Route {
     const [view = "", id = ""] = raw.split("/");
     return fromLegacy(decode(view), decode(id));
   }
+  // 页内锚点（目前只有应用设置用：#/apps/<ref>/settings#sharing）
+  const hashAt = raw.indexOf("#");
+  const anchor = hashAt >= 0 ? raw.slice(hashAt + 1) : "";
+  if (hashAt >= 0) raw = raw.slice(0, hashAt);
   const [path, query = ""] = raw.split("?");
   const seg = path.split("/").filter(Boolean).map(decode);
   switch (seg[0]) {
@@ -292,9 +296,7 @@ function parse(raw: string): Route {
     case "apps":
       if (seg[1] && /^(res|store):[A-Za-z0-9_-]{1,100}$/.test(seg[1])) {
         const ref = seg[1] as `res:${string}` | `store:${string}`;
-        // 应用设置：#/apps/<ref>/settings#<锚点>（锚点在 hash 里的第二个 #）
-        const [page, anchor] = (seg[2] ?? "").split("#");
-        if (page === "settings") return { name: "appSettings", ref, ...(inList(APP_SETTINGS_SECTIONS, anchor) ? { section: anchor } : {}) };
+        if (seg[2] === "settings") return { name: "appSettings", ref, ...(inList(APP_SETTINGS_SECTIONS, anchor) ? { section: anchor } : {}) };
         return { name: "app", ref };
       }
       return { name: "apps", tab: inList(APP_TABS, seg[1]) ? seg[1] : "discover" };

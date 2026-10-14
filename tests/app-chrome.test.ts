@@ -176,14 +176,14 @@ test("侧边栏应用条目：每个条目都有 ⋯（悬停、获得焦点、�
   assert.match(html, /group-hover:opacity-100/);
 });
 
-test("应用页源码：没有外框条（AppBarView、固定开关、页头 page-bar），登记当前应用并接上 E；应用设置路由在应用页 key 不变", async () => {
+test("应用页源码：没有外框条（AppBarView、固定开关、页头 page-bar），登记当前应用并接上 E；应用设置路由是单独的应用设置页", async () => {
   const { readFileSync } = await import("node:fs");
   const page = readFileSync(new URL("../src/features/apps/AppPage.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(page, /<AppBarView|<Switch|data-slot="page-bar"/);
   assert.match(page, /useAppPageChrome\(/);
   assert.match(page, /<AppApprovalsBar /);
   const view = readFileSync(new URL("../src/app/RouteView.tsx", import.meta.url), "utf8");
-  const keys = [...view.matchAll(/<AppPage key=\{([^}]+)\}/g)].map((m) => m[1]);
-  assert.equal(keys.length, 2);
-  assert.equal(keys[0], keys[1], "应用页与它的设置用同一个 key：关掉设置回到应用页不重新加载应用");
+  assert.equal([...view.matchAll(/<AppPage key=/g)].length, 1);
+  assert.match(view, /case "appSettings":\s*return <AppSettingsPage /, "应用设置是单独的页面（src/features/apps/settings/AppSettingsPage.tsx）");
+  assert.doesNotMatch(page, /settings\?: AppSettingsSection|leaveSettings/, "应用页不再用对话框代替设置页");
 });

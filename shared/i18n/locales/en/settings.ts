@@ -302,7 +302,6 @@ const dict: Record<string, string> = {
   "audit::彻底删除": "Deleted permanently",
   "audit::新建目录": "Created folder",
   "audit::发布应用": "Published app",
-  "audit::下线应用": "Unpublished app",
   "audit::安装应用": "Installed app",
   "audit::卸载应用": "Uninstalled app",
   "audit::调用应用能力": "Called app capability",
@@ -492,5 +491,11 @@ const dict: Record<string, string> = {
   "audit::修改自己的「以后自动执行」": "Changed own \"run automatically\" actions",
   "还没有团队说明。": "No team instructions yet.",
   "audit::给应用补上权限": "Added a permission to an app",
+  "audit::修改应用设置": "Changed app settings",
+  "audit::停用应用": "Disabled app",
+  "audit::重新启用应用": "Re-enabled app",
+  "audit::允许应用的权限": "Allowed app permission",
+  "audit::撤回应用的权限": "Revoked app permission",
+  "audit::停用应用（资产库）": "Disabled app (Assets)",
 };
 export default dict;

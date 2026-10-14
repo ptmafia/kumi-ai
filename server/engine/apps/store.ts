@@ -151,7 +151,7 @@ export async function updateListing(ctx: Context, listingId: string): Promise<St
   const l = await getListing(listingId);
   const { app, files } = await sourceSnapshot(l.sourceWorkspaceId, l.ownerId, l.sourceAppId);
   // 作者下线或取消分享后不再把它的最新版本推上商店（审查 M5）
-  if (app.data.unpublishedAt) fail(400, "源应用已下线，不能更新上架版本");
+  if (app.data.unpublishedAt) fail(400, "源应用已停用，不能更新上架版本");
   // 跟随目录的应用：目录链对全体成员可见才算分享到空间
   const shared = app.data.visibility === "workspace" || (app.data.visibility === "folder" && (await everyoneVisibility({ workspaceId: l.sourceWorkspaceId, userId: l.ownerId, role: "owner" }, { visibility: "private", parentId: app.parentId ?? null })) !== "private");
   if (!shared) fail(400, "源应用已不再分享，不能更新上架版本");

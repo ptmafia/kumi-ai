@@ -121,7 +121,7 @@ const json = <T>(s: string | null | undefined, d: T): T => {
 /** visible：当前用户对这个应用资产有没有查看权限（资产权限，server/assets/acl.ts） */
 function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean): LoadedApp {
   const d = asset.data;
-  const unavailableReason = d.unpublishedAt ? msg("应用已下线") : !visible ? msg("应用已不再分享") : undefined;
+  const unavailableReason = d.unpublishedAt ? msg("应用已停用") : !visible ? msg("应用已不再分享") : undefined;
   return {
     ref: refOf(asset.id),
     source: "workspace",
@@ -408,7 +408,7 @@ async function visibleIds(ctx: Context, ids: string[], need: "view" | "edit" = "
 }
 
 /** 不可用的原因分类：作者下线了（offline，能编辑的人可以重新上线）还是不再分享 / 下架（gone） */
-const unavailableKind = (app: LoadedApp): "offline" | "gone" => (app.source === "workspace" && app.unavailableReason === msg("应用已下线") ? "offline" : "gone");
+const unavailableKind = (app: LoadedApp): "offline" | "gone" => (app.source === "workspace" && app.unavailableReason === msg("应用已停用") ? "offline" : "gone");
 
 /** 把加载好的应用拼成目录条目（目录、详情、菜单共用） */
 async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstallRow[]): Promise<AppSummary[]> {

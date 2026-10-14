@@ -3,7 +3,7 @@
 // 随机端口、临时数据目录、KUMI_SKIP_DOTENV=1，不碰 3008、不读 .env。每一步都断言真实行为，再截图：
 //   base     应用页没有外框条（无 page-bar、无固定开关），iframe 占满内容区（与 main 同宽同高），应用页头带「应用」标记（中英日）
 //   menu     ⋯ 菜单项与顺序（作者）、右侧的范围与版本号；键盘：条目上 Shift+F10 打开、焦点在第一项、方向键移动、Esc 关闭焦点回到条目
-//   versions 菜单「版本历史」→ #/apps/<ref>/settings#versions（独立设置页合并前：版本对话框），关掉回到应用页地址
+//   versions 菜单「版本历史」→ 应用设置页 #/apps/<ref>/settings#versions（滚到「版本」一块），面包屑回到应用页
 //   temp     打开没固定的应用：侧边栏临时出现（正在查看）+ 同一菜单里「固定到侧边栏」；离开后消失；固定后变正式条目、撤销后回到临时
 //   cmdk     ⌘K 输入「接着改」：「接着改「Ontology Atlas」」排第一、提示 E；回车打开「接着改」对话框
 //   E        应用页按 E 打开同一个「接着改」对话框；焦点在应用 iframe 里时按 E 不打开
@@ -300,9 +300,10 @@ try {
       const list = page.getByRole("list", { name: "版本" });
       await list.getByText("v4").first().waitFor({ timeout: 10000 });
       await shot(page, `versions-${tag}`);
-      await page.keyboard.press("Escape");
+      // 设置页的面包屑「<应用名> ›」回到应用页
+      await page.getByRole("navigation", { name: "所在位置" }).getByRole("button").click();
       await page.waitForFunction((h) => location.hash === h, appHash(apps.atlasRef), { timeout: 5000 });
-      ok((await page.locator("iframe[title]").count()) === 1, "关掉版本历史后应用不在了");
+      await page.locator("iframe[title]").first().waitFor({ timeout: 15000 });
     });
 
     await step(page, `temp-${tag}`, async () => {

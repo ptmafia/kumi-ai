@@ -11,11 +11,13 @@ import { invokeCapability, invokeLoaded, isConfirmationRequired, isStreamingCapa
 import { grantPreview, previewStatus, resolvePreview } from "./preview-app";
 import { catalog, declareScope, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
+import { appSettingsOf, disableAppSettings, enableAppSettings, updateAppSettings } from "./settings";
 import { ontologyScopeNames } from "./ontology-capability";
 import { sseHeartbeatMs } from "../run-follow";
 import { requestLocale } from "../../locale";
 import { msg, type Locale } from "../../../shared/i18n/index.ts";
 import { isKumi } from "../kumi.ts";
+import type { AppDetail } from "../../../shared/types";
 
 type Helpers = {
   send: (res: ServerResponse, data: unknown, status?: number) => void;
@@ -194,8 +196,9 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
     }
     if (parts[2] === "rollback" && method === "POST") {
       requireEdit(ctx);
-      const b = parse(z.object({ version: z.number().int().min(1) }).strict(), await h.json(req, 1000));
-      const app = await rollbackApp(ctx, assetId, b.version);
+      // from：页面上看到的当前版本（重复提交、别人刚发布过时 409，不连着回滚两次）
+      const b = parse(z.object({ version: z.number().int().min(1), from: z.number().int().min(1).optional() }).strict(), await h.json(req, 1000));
+      const app = await rollbackApp(ctx, assetId, b.version, undefined, b.from);
       await audit(ctx, "app.rollback", ref, { to: b.version, version: app.data.version });
       h.send(res, await appDetail(ctx, ref, requestLocale(req)));
       return true;
@@ -208,6 +211,38 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       return true;
     }
     return false;
+  }
+  // 应用设置（#/apps/<ref>/settings，server/engine/apps/settings.ts）：读、保存基本信息与谁能用、停用 / 重新启用
+  if (parts[2] === "settings" && parts.length === 3 && (method === "GET" || method === "PATCH")) {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    if (method === "PATCH") {
+      const icon = z.union([
+        z.object({ kind: z.literal("glyph"), glyph: z.string().max(40), color: z.string().max(10) }).strict(),
+        z.object({ kind: z.literal("emoji"), emoji: z.string().max(16), color: z.string().max(10) }).strict(),
+        z.object({ kind: z.literal("image"), data: z.string().max(80_000) }).strict(),
+      ]);
+      const b = parse(
+        z
+          .object({
+            baseUpdatedAt: z.number().int().min(0).optional(),
+            name: z.string().max(500).optional(),
+            description: z.string().max(2000).optional(),
+            icon: icon.nullable().optional(),
+            access: z.object({ mode: z.enum(["private", "workspace", "people"]), userIds: z.array(z.string().min(1).max(100)).max(200).optional(), notifyMembers: z.boolean().optional() }).strict().optional(),
+          })
+          .strict(),
+        await h.json(req, 120_000),
+      );
+      await updateAppSettings(ctx, ref, b);
+    }
+    h.send(res, await appSettingsOf(ctx, (await appDetail(ctx, ref, requestLocale(req))) as unknown as AppDetail));
+    return true;
+  }
+  if ((parts[2] === "disable" || parts[2] === "enable") && parts.length === 3 && method === "POST") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    await (parts[2] === "disable" ? disableAppSettings : enableAppSettings)(ctx, ref);
+    h.send(res, await appSettingsOf(ctx, (await appDetail(ctx, ref, requestLocale(req))) as unknown as AppDetail));
+    return true;
   }
   // 应用代码在用、却没得到的权限（走查周报助手）：授予已申请的，或由能编辑的人补上申请并授予自己
   if (parts[2] === "permissions" && parts.length === 3 && method === "POST") {
@@ -232,7 +267,11 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
         z.object({ pinned: z.boolean().optional(), position: z.number().int().min(0).max(10000).optional(), revoke: z.array(z.string().max(100)).max(50).optional(), grant: z.array(z.string().max(100)).max(50).optional(), toolAgents: z.array(z.string().max(100)).max(100).optional() }).strict(),
         await h.json(req, 10000),
       );
-      h.send(res, await updateInstall(ctx, ref, b));
+      const st = await updateInstall(ctx, ref, b);
+      // 使用者自己允许 / 撤回某项权限：记审计（撤回后应用再调用这项能力会被拒）
+      if (b.grant?.length) await audit(ctx, "app.permission.grant", ref, { scopes: b.grant });
+      if (b.revoke?.length) await audit(ctx, "app.permission.revoke", ref, { scopes: b.revoke });
+      h.send(res, st);
       return true;
     }
     if (method === "DELETE") {

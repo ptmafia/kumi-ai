@@ -259,7 +259,7 @@ export const openRoute = (item: Pick<LibraryItem, "id" | "kind">): Route => asse
 export function itemMeta(item: LibraryItem): string {
   const s = item.summary ?? {};
   const extra =
-    item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已下线") : "";
+    item.kind === "file" ? s.fileName || "" : item.kind === "table" ? (Number(s.rows) === 1 ? t("1 行") : t("{n} 行", { n: Number(s.rows) || 0 })) : item.kind === "app" && s.unpublishedAt ? t("已停用") : "";
   return [KIND_LABEL[item.kind] ?? item.kind, extra].filter(Boolean).join(" · ");
 }
 

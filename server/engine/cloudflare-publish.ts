@@ -258,7 +258,7 @@ export async function publishStaticSite(
  */
 export async function unpublishScript(cfg: PublishConfig, scriptName: string): Promise<void> {
   const worker =
-    "export default { async fetch() { return new Response('应用已下线', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
+    "export default { async fetch() { return new Response('应用已停用', { status: 410, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); } };\n";
   const metadata = { main_module: "worker.js", compatibility_date: COMPATIBILITY_DATE, tags: ["kumi", "unpublished"] };
   const { body, contentType } = multipart([
     { name: "metadata", type: "application/json", data: JSON.stringify(metadata) },
@@ -364,8 +364,15 @@ export type AppAssetData = {
   ownerId: string;
   visibility: "private" | "workspace" | "folder";
   version: number;
-  /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:） */
+  /** manifest.icon 内联成的 data URL（主应用 CSP 的 img-src 只允许 'self' 与 data:）；在应用设置里换过图标时是换的那个 */
   iconData?: string;
+  /**
+   * 应用设置里换的图标（server/engine/apps/settings.ts）：内置图标 / 表情记下选了什么（设置页据此回显），上传图片只记 kind。
+   * 有它时之后发布新版本、回滚都保留这个图标，不再用构建产物里的 manifest.icon；在设置里「用应用自带的图标」时清掉。
+   */
+  customIcon?: { kind: "glyph"; glyph: string; color: string } | { kind: "emoji"; emoji: string; color: string } | { kind: "image" };
+  /** 在应用设置里改过一句话介绍：之后发布新版本保留它（项目 kumi-app.json 里的 description 不再覆盖） */
+  descriptionCustom?: boolean;
   /** 同名判断用的规范化应用名（作者 + nameKey 决定「是不是同一个应用」）；也是访问地址里的「地址标识」（K-14） */
   nameKey?: string;
   /** 改地址之前用过的标识（K-14）：按旧标识再次发布仍更新这个应用（同一会话里的 Agent 还记着旧名字） */
@@ -385,7 +392,7 @@ export type AppAssetData = {
 const ICON_MIME: Record<string, string> = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 const ICON_MAX = 64 * 1024;
 /** manifest.icon 对应的发布文件 → data URL；没有、太大（> 64 KB）、格式不认识或是模板的占位图标时 undefined。 */
-function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string | undefined {
+export function iconDataOf(m: AppManifest, files: Record<string, Uint8Array>): string | undefined {
   if (!m.icon) return undefined;
   const bytes = files[`/${m.icon.replace(/^\.?\//, "")}`];
   const mime = ICON_MIME[m.icon.split(".").pop()?.toLowerCase() ?? ""];
@@ -420,6 +427,8 @@ export type PublishMeta = {
   sourceSha?: string;
   note?: string;
   changes?: string;
+  /** 回滚：页面上看到的当前版本；锁里发现应用已经是别的版本（重复提交、别人刚发布）就不发，409 */
+  expectVersion?: number;
 };
 
 export async function publishFilesAsApp(
@@ -571,6 +580,8 @@ async function publishFilesAsAppLocked(
   // 新建还是更新哪个应用、能不能发：与确认卡上的预览同一个判定（planAppPublish），在锁里再算一次
   const plan = await planAppPublish(ctx, name, { appId: meta.appId, title: meta.title, manifestName: meta.manifest?.name });
   const existing = plan.existing;
+  if (meta.expectVersion !== undefined && existing && existing.data.version !== meta.expectVersion)
+    fail(409, "应用已经是 v{version} 了（可能刚有人发布或回滚过），请刷新后再操作", { version: existing.data.version });
   const key = plan.address;
   const scriptName = plan.scriptName;
   // 沿用旧 manifest（资产库「发布为应用」）且它声明了工具时，从旧构建产物带上 tools.js，不让 manifest 与实现脱节（审查 I3）
@@ -582,10 +593,14 @@ async function publishFilesAsAppLocked(
   // 没给 manifest（资产库「发布为应用」）时沿用已有的，不把 publish_app 发布的权限与插槽清空。
   // manifest.name 跟显示名走：用户起的名字就是应用里各处看到的名字（会话名、「由应用「…」保存」），不留项目里的技术名
   const base = meta.manifest ?? existing?.data.manifest ?? defaultManifest(title, meta.description);
-  const manifest: AppManifest = { ...base, name: title.slice(0, 60) };
+  // 在应用设置里改过的一句话介绍：新版本保留它（项目里 kumi-app.json 的 description 不覆盖）
+  const keptDescription = existing?.data.descriptionCustom ? existing.data.description : undefined;
+  const manifest: AppManifest = { ...base, name: title.slice(0, 60), ...(keptDescription !== undefined ? { description: keptDescription } : {}) };
   // 数据表结构的变更（docs/superpowers/specs/2026-10-09-app-tables-design.md §5）：会让已有数据不合法的变更不发布（上传之前就拒绝）
   if (existing && manifest.tables?.length) await checkTablesForPublish(`res:${existing.id}`, manifest.tables, { workspaceId: ctx.workspaceId, userId: ctx.userId });
-  const iconData = iconDataOf(manifest, files);
+  // 在应用设置里换过图标：新版本、回滚都保留它
+  const customIcon = existing?.data.customIcon && existing.data.iconData ? { customIcon: existing.data.customIcon, iconData: existing.data.iconData } : undefined;
+  const iconData = customIcon ? customIcon.iconData : iconDataOf(manifest, files);
   // 顺序：先存构建产物（本地，失败就不动线上）→ 上传 Cloudflare → 最后写库
   const bundleSha = await storeAssetBytes(ctx, zipSync(Object.fromEntries(Object.entries(files).map(([p, b]) => [p.replace(/^\//, ""), b])), { level: 6 }));
   // 源码快照：存不下（过大）时照常发布，只是这一版不能在新会话里恢复
@@ -611,13 +626,15 @@ async function publishFilesAsAppLocked(
     nameKey: key,
     ...(existing?.data.formerNameKeys?.length ? { formerNameKeys: existing.data.formerNameKeys } : {}),
     ...(iconData ? { iconData } : {}),
+    ...(customIcon ? { customIcon: customIcon.customIcon } : {}),
+    ...(keptDescription !== undefined ? { descriptionCustom: true } : {}),
     bundleSha,
     ...(sourceSha ? { sourceSha } : {}),
     ownerId: existing?.data.ownerId ?? ctx.userId,
     visibility: existing?.data.visibility ?? "private",
     version: (existing?.data.version ?? 0) + 1,
-    // 迭代时没给说明就沿用原来的，不把应用简介清空
-    description: (meta.description ?? existing?.data.description ?? "").slice(0, 500),
+    // 迭代时没给说明就沿用原来的，不把应用简介清空；在设置里改过的介绍优先
+    description: (keptDescription ?? meta.description ?? existing?.data.description ?? "").slice(0, 500),
     agentId: meta.agentId ?? "",
     sessionId: meta.sessionId ?? "",
   };
@@ -669,7 +686,7 @@ export async function changeAppAddress(ctx: Context, assetId: string, address: s
   if (!APP_ADDRESS_RE.test(slug)) fail(400, "地址标识只能用小写英文字母、数字和 -，2–40 个字符");
   return withPublishLock(appLockKey(ctx.workspaceId, a), undefined, async () => {
     const cur = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
-    if (cur.data.unpublishedAt) fail(400, "应用已下线，不能修改地址");
+    if (cur.data.unpublishedAt) fail(400, "应用已停用，不能修改地址");
     const oldKey = cur.data.nameKey ?? nameKeyOf(cur.name);
     if (oldKey === slug) fail(400, "新地址和现在的一样");
     const scriptName = publishScriptName(ctx.workspaceId, cur.data.ownerId, slug);
@@ -718,12 +735,12 @@ export async function readAppBundle(ctx: Context, assetId: string, sha?: string)
  * 回滚（spec 2026-10-07-app-creation-design.md §2.4）：把历史里某一版的构建产物、manifest 与源码快照重新发布成新版本，
  * 历史记 note = rollback:vN。要对应用有编辑权限；工作空间关了发布时不能回滚。
  */
-export async function rollbackApp(ctx: Context, assetId: string, version: number, signal?: AbortSignal): Promise<Resource<AppAssetData>> {
+export async function rollbackApp(ctx: Context, assetId: string, version: number, signal?: AbortSignal, expectVersion?: number): Promise<Resource<AppAssetData>> {
   const cfg = await requirePublishSettings(ctx);
   const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是应用");
   if (a.permission !== "edit" && a.permission !== "manage") fail(403, "你对这个应用只有查看权限，不能发布新版本");
-  if (a.data.unpublishedAt) fail(400, "应用已下线，不能回滚");
+  if (a.data.unpublishedAt) fail(400, "应用已停用，不能回到旧版本");
   const history = a.data.history ?? [];
   const index = history.findIndex((h) => h.version === version);
   const entry = index >= 0 ? history[index] : undefined;
@@ -740,6 +757,33 @@ export async function rollbackApp(ctx: Context, assetId: string, version: number
     agentId: a.data.agentId,
     sessionId: a.data.sessionId,
     signal,
+    ...(expectVersion !== undefined ? { expectVersion } : {}),
+  });
+}
+
+/** 应用的发布锁（与发布、回滚、下线、改地址同一把）：应用设置的保存、重新启用在锁里做，不和正在进行的发布交错、互相覆盖 */
+export async function withAppLock<T>(ctx: Context, assetId: string, fn: () => Promise<T>): Promise<T> {
+  const a = (await resource(ctx, assetId, "artifact", { includeHidden: true })) as Resource<AppAssetData>;
+  if (a.data.format !== "app") fail(400, "这不是应用");
+  return withPublishLock(appLockKey(ctx.workspaceId, a), undefined, fn);
+}
+
+/**
+ * 重新启用（应用设置「停用与删除」）：停用 = 下线（脚本换成墓碑，unpublishedAt）；重新启用把当前版本的构建产物原样发布回同一个地址，
+ * 清掉 unpublishedAt。不产生新版本，安装、授权、数据、分享都不变。要是作者（与下线同一规则）；工作空间关了发布时不能启用。
+ */
+export async function enableApp(ctx: Context, assetId: string): Promise<Resource<AppAssetData>> {
+  const cfg = await requirePublishSettings(ctx);
+  return withAppLock(ctx, assetId, async () => {
+    const a = (await resource(ctx, assetId, "artifact")) as Resource<AppAssetData>;
+    if (a.data.format !== "app") fail(400, "这不是应用");
+    if (a.data.ownerId !== ctx.userId) fail(403, "只有应用作者可以停用或重新启用");
+    if (!a.data.unpublishedAt) return a;
+    if (!a.data.scriptName.startsWith(scriptPrefixOf(ctx.workspaceId))) fail(400, "这个应用不属于当前工作空间");
+    const files = await readAppBundle(ctx, a.id);
+    await publishStaticSite(cfg, a.data.scriptName, files, { spa: a.data.history?.at(-1)?.spa ?? true });
+    const { unpublishedAt: _gone, ...rest } = a.data;
+    return (await updateResource(ctx, a.id, a.name, rest)) as Resource<AppAssetData>;
   });
 }
 

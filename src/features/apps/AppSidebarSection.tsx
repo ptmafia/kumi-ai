@@ -65,7 +65,7 @@ export function AppNavRow({
         <AppIcon name={app.name} iconUrl={app.iconUrl} />
         <span className="min-w-0 flex-1 truncate">{app.name}</span>
         {temp && <span className="shrink-0 text-micro font-normal text-ink-3">{t("正在查看")}</span>}
-        {!app.available && <span className="shrink-0 text-micro text-ink-3">{app.unavailable === "offline" ? t("已下线") : t("不可用")}</span>}
+        {!app.available && <span className="shrink-0 text-micro text-ink-3">{app.unavailable === "offline" ? t("已停用") : t("不可用")}</span>}
       </button>
       <AppItemMenu
         app={app}

@@ -237,7 +237,7 @@ export function CreateAppDialog({
                   {!apps ? (
                     <Skeleton className="h-20 w-full" />
                   ) : focused ? (
-                    !selectedApp && <p role="alert" className="m-0 text-ui text-ink-3">{t("你现在不能修改这个应用（没有编辑权限，或应用已下线）。")}</p>
+                    !selectedApp && <p role="alert" className="m-0 text-ui text-ink-3">{t("你现在不能修改这个应用（没有编辑权限，或应用已停用）。")}</p>
                   ) : apps.length === 0 ? (
                     <p className="m-0 text-ui text-ink-3">{t("还没有你能编辑的应用。自己做的应用，以及别人设为「可编辑」分享给你的应用会出现在这里。")}</p>
                   ) : (

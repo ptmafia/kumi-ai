@@ -5,19 +5,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { appMenuActions } from "../src/features/apps/AppBarView.tsx";
 import { addressError, AppAddressBody } from "../src/features/apps/AppAddressDialog.tsx";
 
 const detail = (o: any = {}) =>
   ({ ref: "res:artifact_1", source: "workspace", name: "报名表", url: "https://a-1-x-event-signup.apps.example.com/", mine: true, canEdit: true, hasSource: false, address: "event-signup", available: true, ...o }) as any;
-
-test("能编辑的空间应用：菜单有「重命名…」「访问地址…」；只能查看的、商店应用没有", () => {
-  const labels = (d: any) => appMenuActions(d, false).map((x) => x.label);
-  assert.ok(labels(detail()).includes("重命名…"));
-  assert.ok(labels(detail()).includes("访问地址…"));
-  assert.ok(!labels(detail({ canEdit: false, address: undefined })).includes("重命名…"));
-  assert.ok(!labels(detail({ source: "store", ref: "store:x" })).includes("访问地址…"));
-});
 
 test("addressError：小写英文、数字和 -，2–40 个字符；不能和现在一样", () => {
   assert.equal(addressError("signup", "event-signup"), null);

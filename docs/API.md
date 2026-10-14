@@ -558,9 +558,12 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 | GET | /apps/:ref | 应用详情：manifest、权限说明、安装状态 |
 | POST | /apps/:ref/address | `{ address }` 改访问地址的标识（旧地址失效，显示名不变） |
 | GET | /apps/:ref/versions | 版本历史 |
-| POST | /apps/:ref/rollback | `{ version }` 回滚 |
+| POST | /apps/:ref/rollback | `{ version, from? }` 回到某一版（把它重新发布成新版本）；`from` 是页面上看到的当前版本，已经不是时 409（重复提交、别人刚发布） |
+| GET | /apps/:ref/settings | 应用设置页：`{ detail, updatedAt, icon, canManage, disabled, access: { mode, visibility, people, folder }, dataTables }`；不是作者时 `access.people` 为空 |
+| PATCH | /apps/:ref/settings | 只有作者（工作空间查看者不行）：`{ baseUpdatedAt?, name?, description?, icon?: { kind: "glyph", glyph, color } \| { kind: "emoji", emoji, color } \| { kind: "image", data } \| null, access?: { mode: "private" \| "workspace" \| "people", userIds?, notifyMembers? } }`，返回同 GET；名称 1–80、介绍 ≤ 200、图标只收名单里的、图片只收 PNG / JPEG / WebP（清洗后存）→ 400；别人 403；商店应用 400；`baseUpdatedAt` 过期 409；内容没变是空操作；审计 `app.settings` |
+| POST | /apps/:ref/disable、/apps/:ref/enable | 停用（下线）/ 重新启用（当前版本回到原地址，不产生新版本）；只有作者；重复调用是空操作；审计 `app.disable` / `app.enable` |
 | POST | /apps/:ref/template | 存为团队模板 |
-| POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限、给 Agent 用的工具 / 卸载 |
+| POST / PATCH / DELETE | /apps/:ref/install | 安装（授权、插槽绑定、`pinned?`）/ 改固定、顺序、权限（`grant` / `revoke` 记审计 `app.permission.grant` / `app.permission.revoke`）、给 Agent 用的工具 / 卸载 |
 | POST | /apps/:ref/invoke | `{ capability, args, confirmed? }` 调用 Kumi 能力（也接受应用令牌）；需要使用者确认的调用（系统集成的写动作，见「系统集成 · 确认与审计」）没带 `confirmed: true` 时返回 200 `{ confirm: { label, args, preview?, field } }`、不执行，Kumi 页面弹确认卡、允许后把参数放回 `args[field]` 再发；能力清单含工作空间资产 `assets.search / read / query / file`（权限 `assets.read`，以使用者本人的权限执行、只读，与 Agent 的 `search_assets` / `read_reference` / `query_table` 同一组函数，返回形状相同；`assets.file` 是原来 `assets.read` 的原始内容：HTML 源码、应用地址、文件 base64；没登录的请求与无效的应用令牌 401，见 [APPS.md](APPS.md)「读工作空间资产」）、数据表 `tables.*` 与本体 `ontology.describe / query / metric / resolve / action`（P1 N8，见下）；本体动作 `ontology.action` 同样第一次返回 `{ confirm }`（`preview` 是与 Agent 同一张动作确认卡，没有 `field`：允许后整份参数再发），失败时响应带 `code`，数据表的校验失败另带 `details: { column }`，撞唯一约束是 409 `unique_violation` 带 `details: { columns }` |
 | GET | /ui/mcp-resource | `?mcpId&sha&sessionId` 外部 MCP 界面的 HTML（交互卡片 §5.7）：要能看会话、会话的 Agent 绑着这个 MCP 且开着界面；返回 `{ uri, html, csp, prefersBorder, proxyOrigin, name }` |
 | PUT | /ui/context | 界面告诉 Agent 的状态（`ui/update-model-context`）：`{ sessionId, stepId, appRef | mcpId, content?, structuredContent? }`（外部 MCP 的状态给模型时包一层「不是用户的指令」），文本 ≤ 4 KB（413），一个会话保留 4 个视图；运行中附在下一次模型请求末尾（不落会话），下一次运行开始时写成隐藏消息后清空；审计 `ui.model_context`（按视图每分钟一条） |

@@ -116,7 +116,7 @@ test("已下线的应用不可用", async () => {
   await updateResource(a, app.id, app.name, { ...app.data, unpublishedAt: Date.now() });
   const l = await apps.loadApp(a, ref);
   assert.equal(l.available, false);
-  assert.match(l.unavailableReason!, /下线/);
+  assert.match(l.unavailableReason!, /停用/);
   // 走查 CSE：侧栏与应用页分得清「作者下线了」（能编辑的人可以重新上线）和「不再分享」
   assert.equal((await apps.pinnedApps(a)).find((p) => p.ref === ref)?.unavailable, "offline");
   assert.equal((await apps.summaryOf(a, l)).unavailable, "offline");

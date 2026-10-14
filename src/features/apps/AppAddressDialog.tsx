@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
-import { toast } from "sonner";
-import { patch, post } from "@/api";
+import { post } from "@/api";
 import type { AppDetail } from "../../../shared/types";
 import { isVendorHostedUrl } from "../../../shared/hosted-url";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -9,7 +8,6 @@ import { FormRow } from "@/components/FormRow";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 
@@ -104,57 +102,5 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
         }}
       />
     </>
-  );
-}
-
-/** 「重命名…」（K-14）：只改显示名（侧边栏、卡片、商店），访问地址不变 */
-export function AppRenameDialog({ detail, onClose, onRenamed }: { detail: AppDetail; onClose: () => void; onRenamed: () => void | Promise<void> }) {
-  const [name, setName] = useState(detail.name);
-  const [busy, setBusy] = useState(false);
-  const trimmed = name.trim();
-  const submit = async () => {
-    if (!trimmed || trimmed === detail.name || busy) return;
-    setBusy(true);
-    try {
-      await patch(`/assets/${detail.ref.slice(4)}`, { name: trimmed });
-      await onRenamed();
-      toast.success(t("已重命名"));
-      onClose();
-    } catch (e) {
-      toast.error(t("重命名失败：{error}", { error: (e as Error).message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent size="sm">
-        <DialogHeader>
-          <DialogTitle>{t("重命名应用")}</DialogTitle>
-          <DialogDescription>{t("显示名出现在侧边栏、卡片和应用商店里，访问地址不变。")}</DialogDescription>
-        </DialogHeader>
-        <form className="contents"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-        <DialogBody>
-            <FormRow id="app-title" label={t("显示名")}>
-              {(a11y) => <Input {...a11y} value={name} maxLength={120} autoFocus onChange={(e) => setName(e.target.value)} />}
-            </FormRow>
-        </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
-              {t("取消")}
-            </Button>
-            <Button type="submit" disabled={!trimmed || trimmed === detail.name || busy}>
-              {busy && <Spinner aria-hidden className="size-3.5" />}
-              {busy ? t("保存中…") : t("保存")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

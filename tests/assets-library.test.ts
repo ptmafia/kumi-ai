@@ -159,7 +159,7 @@ test("删除文案：可恢复的类型进回收站（目录说明连同内容�
 test("itemMeta：类型 + 文件名 / 行数 / 下线状态", () => {
   assert.equal(itemMeta(item({ kind: "file", summary: { fileName: "a.pdf" } })), "文件 · a.pdf");
   assert.equal(itemMeta(item({ kind: "table", summary: { rows: 3 } })), "数据表 · 3 行");
-  assert.equal(itemMeta(item({ kind: "app", summary: { unpublishedAt: 1 } })), "应用 · 已下线");
+  assert.equal(itemMeta(item({ kind: "app", summary: { unpublishedAt: 1 } })), "应用 · 已停用");
   assert.equal(itemMeta(item({ kind: "message" })), "消息");
 });
 

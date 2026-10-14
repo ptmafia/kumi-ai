@@ -5,11 +5,10 @@ import { api, del, patch, post, put } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { Bootstrap, ResourceVersion, Session, SessionPage } from "../../../shared/types";
 import { canRun as canEditRole } from "@/app/permissions";
-import { go } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
 import { AssetFrame, downloadAsset, openAssetWindow } from "@/components/AssetFrame";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { NameDialog } from "@/components/NameDialog";
-import { useConfirm } from "@/components/useConfirm";
 import { isImeComposing } from "@/lib/ime";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -22,8 +21,6 @@ import { formatTime } from "@/lib/format";
 import { AssetHeader, type VersionOption } from "./AssetHeader";
 import { FileAssetPreview, ProjectPreview, downloadFileAsset, openFileAssetWindow } from "./FileAssetPreview";
 import { ASSET_KIND_LABEL, assetEditable, assetKind } from "./model";
-import { AppAssetPanel } from "./FileAsset";
-import { AppAssetEmbed } from "../apps/AppAssetEmbed";
 import { OtherAssetPage } from "./OtherAssetPage";
 import { ShareDialog } from "./ShareDialog";
 import { TransferDialog } from "./TransferDialog";
@@ -47,6 +44,8 @@ export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refre
   const reload = useCallback(async () => {
     try {
       const r = await api<Asset>(`/resources/${encodeURIComponent(props.assetId)}`);
+      // 已发布的应用：资产详情就是应用设置（图标、名称、谁能用、版本、停用与删除），就地换过去，不留历史记录
+      if (r.kind === "artifact" && r.data?.format === "app") return replaceRoute({ name: "appSettings", ref: `res:${r.id}` });
       setState(r.kind === "artifact" ? { status: "artifact", asset: r } : { status: "other" });
     } catch (e) {
       // 服务出错（不是 404 / 403）：不当成「资产不存在」，原地写原因 + 重试（门槛 M01）
@@ -101,7 +100,6 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const contentLoading = isPage && !full;
   const [sharing, setSharing] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
-  const [confirmEl, ask] = useConfirm();
   const [transferring, setTransferring] = useState(false);
   const [renaming, setRenaming] = useState(false);
   // 公开范围（有公开链接时不能显示「私有」，日文评审 #4）：bootstrap 不带链接信息，单独取一次资产本身
@@ -233,36 +231,6 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
     go({ name: "assets" });
     await refresh().catch(() => {});
   };
-  const unpublish = () =>
-    ask({
-      title: t("下线应用？"),
-      description: t("下线后约 1–2 分钟内，这个地址就打不开了；之后可以重新发布。"),
-      confirmLabel: t("下线"),
-      errorPrefix: t("下线失败："),
-      successMessage: t("已下线"),
-      onConfirm: async () => {
-        await post(`/assets/${asset.id}/unpublish`);
-        await refresh().catch(() => {});
-      },
-    });
-  const republish = async () => {
-    const source = asset.data.sourceAssetId ? data.resources.find((r) => r.id === asset.data.sourceAssetId) : undefined;
-    if (!source) {
-      toast.error(t("这个应用是 Agent 在执行环境里做好直接发布的，或来源资产已删除：请让 Agent 重新发布"));
-      return;
-    }
-    setPublishing(true);
-    try {
-      await post(`/assets/${source.id}/publish`, { name: asset.name }, { timeoutMs: LONG_TIMEOUT_MS });
-      await refresh().catch(() => {});
-      toast.success(t("已重新发布"));
-    } catch (e) {
-      toast.error(t("重新发布失败：{error}", { error: (e as Error).message }));
-    } finally {
-      setPublishing(false);
-    }
-  };
-
   const saveDescription = async (description: string) => {
     setSaving(true);
     try {
@@ -414,17 +382,7 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
         )}
       </div>
       <div className="mx-6 mb-6 min-h-0 flex-1 overflow-hidden rounded-lg border border-border-soft bg-surface">
-        {isApp ? (
-          <AppAssetPanel
-            asset={{ ...asset, name: shownName, data: shownData }}
-            canEdit={canEdit && !old}
-            onUnpublish={unpublish}
-            onRepublish={() => void republish()}
-            onOpenApp={() => go({ name: "app", ref: `res:${asset.id}` })}
-            // 当前版本用应用页同一个宿主嵌入（走查 s4d：只嵌地址时应用连不上 Kumi）
-            preview={!old ? <AppAssetEmbed appRef={`res:${asset.id}`} canEditWorkspace={canEditRole(data.workspace.role)} /> : undefined}
-          />
-        ) : isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
+        {isApp ? null : isFile && !old && projectView === "run" && assetKind({ data: shownData }) === "zip" ? (
           <ProjectPreview assetId={asset.id} canStart={canEdit} />
         ) : isFile ? (
           <FileAssetPreview asset={{ ...asset, name: shownName, data: shownData }} sha={shownSha} />
@@ -436,7 +394,6 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
           <pre className="m-0 size-full overflow-auto bg-surface-2 p-4 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{content}</pre>
         )}
       </div>
-      {confirmEl}
       {naming !== null && (
         <PublishAppDialog
           initialName={naming}

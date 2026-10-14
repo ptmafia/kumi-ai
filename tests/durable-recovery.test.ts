@@ -161,7 +161,7 @@ test("服务停着时有人批准了：重启后直接放行，不再等、不�
 test("非幂等工具执行中服务重启：不重跑，模型拿到 interrupted；审批记录改「结果未知」，会话里提示（旧：Task 17b / 限制 A(c)）", async () => {
   const s = await scenario("mid-tool", {
     approval: true,
-    reply: (r) => (toolResultText(r) ? { type: "text", text: "已核实：" + toolResultText(r).slice(0, 40) } : { type: "tool" }),
+    reply: (r) => (toolResultText(r) ? { type: "text", text: "已核实：这一单可能已经记上，请到记录里核对。" } : { type: "tool" }),
   });
   try {
     s.tool.setHang(true);

@@ -11,6 +11,7 @@
 //   - 文本类文件（≤ 64 KB）内容直接内联进提示；
 //   - 提示里附一段 <attachments> 清单（名称 / 类型 / 大小 / 沙箱路径），前端据此显示附件、并从展示文本里剥掉。
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
+import { maskPersonalText } from "../../shared/pii-text.ts";
 import { type ChordContext, BACKGROUND_CONTEXT } from "./agent-types.ts";
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -376,7 +377,8 @@ export async function attachmentsBlock(
     if (o.seenImages?.has(u.id)) {
       body = `（${fmtSize(u.size)}，已作为图片内容直接发给你${o.sandboxDir ? `；需要用工具处理（裁剪、转换、识别文字等）时，文件在 path 所示的沙箱路径${lazy}` : ""}）`;
     } else if (isTextLike(u) && u.size <= INLINE_MAX_BYTES && inlined + u.size <= INLINE_TOTAL_MAX_BYTES) {
-      body = (await readUpload(ctx, sessionId, u.id)).bytes.toString("utf8");
+      // 个人信息打码（手机号、邮箱、身份证号；shared/pii-text.ts）：内联进用户消息的文本附件与读资产的工具同一套，模型拿不到原值
+      body = maskPersonalText((await readUpload(ctx, sessionId, u.id)).bytes.toString("utf8"));
       inlined += u.size;
     } else if (o.sandboxDir) {
       body = `（${fmtSize(u.size)}，文件在 path 所示的沙箱路径${lazy}，可用 bash / read 等工具按路径处理）`;

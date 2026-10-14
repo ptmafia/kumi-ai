@@ -356,3 +356,22 @@ test("H：改团队（工作空间）记忆一律确认，自动运行与免确�
     await setPerm(undefined);
   }
 });
+
+test("I：内联的文本附件、MCP 工具结果、沙箱 bash / read 输出里的手机号、邮箱打码；本体查询等其它结果不动", async () => {
+  const { saveUpload, attachmentsBlock } = await import("../server/engine/uploads.ts");
+  const s = await app.request("/sessions", "POST", {});
+  const up = await saveUpload(owner, s.body.id, { name: "名单.txt", mimeType: "text/plain", bytes: Buffer.from("金卡：李雷 13812345678 lilei@example.com") });
+  const block = await attachmentsBlock(owner, s.body.id, [up], {});
+  assert.doesNotMatch(block, /13812345678|lilei@example\.com/);
+  assert.match(block, /\*\*\*5678/);
+  const { maskExternalResult } = await import("../server/engine/durable/external.ts");
+  const result = { content: [{ type: "text" as const, text: "联系人 13812345678，邮箱 hanmei@example.com" }], details: { raw: "13812345678" } };
+  for (const name of ["mcp_abcd1234_ef567890", "bash", "read"]) {
+    const out = maskExternalResult(name, result as never);
+    assert.ok(out, name);
+    assert.doesNotMatch(JSON.stringify(out), /13812345678|hanmei@example\.com/, name);
+  }
+  assert.equal(maskExternalResult("compute_metric", result as never), undefined, "其它工具不改");
+  const img = { content: [{ type: "image" as const, data: "13812345678", mimeType: "image/png" }] };
+  assert.equal(((maskExternalResult("mcp_abcd1234_ef567890", img as never) ?? img).content[0] as { data: string }).data, "13812345678", "图片数据不动");
+});

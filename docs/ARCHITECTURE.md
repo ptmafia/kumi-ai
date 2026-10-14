@@ -238,6 +238,15 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **记忆写入什么时候要确认**（安全复审 H，`setMemoryWriteApproval`）：个人记忆与这个 Agent 自己的记忆默认免确认（润物细无声）；改到**团队（工作空间）记忆**的 `remember`（按标题覆盖到同名团队记忆）/ `update_memory` / `forget_memory` 一律确认，自动运行与免确认名单都不放行（`tc.forced`），确认卡写「这是团队共享的记忆……」，不给「以后自动执行」；这次运行读到过**外部内容**之后（`server/engine/external-content.ts`：MCP 工具结果、系统集成动作 `int_*`、HTTP 自定义工具、沙箱 `bash` / `read` 输出、上传的附件与 `read_attachment`、`test_integration`、子 Agent 读到的也算到父运行；重启续跑的运行按读到过算；本体指标 / 对象查询不算），写记忆也要确认（自动运行下照常自动放行并留痕），确认卡写「这次对话读到了外部内容……」。说明随 `approval_required.notice`（`team_memory` / `external_content`）下发，前端出三语文案。
 - **生命周期**：彻底删除会话时删摘要与整理任务（记忆保留，来源显示「已删除的对话」）；移出成员时删他在这里的个人记忆；删用户时外键级联。审计只记开关与清空的条数。
 
+## 个人信息打码（模型看到之前）
+
+手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，身份证 `***`；表格按列名整列打码，姓名不打）。覆盖范围：
+- 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码）；`@` 引用内联的正文（`references.ts`）；
+- 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）；
+- MCP 工具结果、沙箱 `bash` / `read` 的输出：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子——按读到的内容 `edit` 含邮箱 / 电话的行会对不上）；
+- 本体对象读出按属性的 `pii` 打码（见「本体」）；运行追踪 / 日志里的错误文本同样过一遍（见「运行追踪」）。
+不在范围：系统集成动作的原始返回（`int_*`，本体实时查询按属性打码）、HTTP 自定义工具的返回、模型自己写出的文字。门槛 I07（文件里的手机号在回答里打码）的含义不变。
+
 ## 工作空间资产：按意图检索与读取
 
 用户说「上次那份双 11 复盘」「我们的品牌手册」「那张预算表」时，Agent 自己去找、去读，不需要用户 @（`server/engine/workspace-assets.ts`）。开关是 Agent 配置的 `workspaceAssets`（编辑器「高级 → 权限 → 读取工作空间资产」，默认开，老数据没有这个键时按开）。

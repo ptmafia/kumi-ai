@@ -736,7 +736,7 @@ export class DurableHost {
     }
   }
 
-  /** 截获存储提交上的 fencing 拒绝：会话已被接管，关掉它 */
+  /** 截获存储提交上的 fencing 拒绝（会话已被接管）与存储失效：关掉它 */
   private watchFencing(storage: DurableDbStorage, current: () => HostedSession | null): DurableDbStorage {
     return new Proxy(storage, {
       get: (target, prop) => {
@@ -746,6 +746,8 @@ export class DurableHost {
             target.commit(...args).catch((e: unknown) => {
               const s = current();
               if (isFenced(e) && s) void this.lost(s, e);
+              // 存储已标失效（插入结果不明、追平重试后仍失败，storage.ts）：内存态不可信，关掉，下次打开从库重放
+              else if (target.failedError && s) void this.closeSession(s, "closed");
               throw e;
             });
         return typeof v === "function" ? v.bind(target) : v;

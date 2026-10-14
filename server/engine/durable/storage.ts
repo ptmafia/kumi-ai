@@ -14,6 +14,12 @@
 // （insertFenced），pg 上每次提交 1 次往返。
 //
 // 打开时不再每次整段回放：内存态来自进程内回放缓存（replay-cache.ts），只追平 lastSeq 之后的新提交。
+//
+// 插入报错（不是 fencing 拒绝）时结果不明——可能已落库、只是确认没回来。这时先从库追平（落进去了就由回放补进内存，认作成功），
+// 没落进去再重试一次；仍失败就把存储标失效（之后的提交一律拒绝、共享回放状态丢掉），宿主关掉会话，下次打开从库重放。
+//
+// 提交日志的写入显式走 getDataSource().manager，不经 ALS 并进调用方所在的外层事务：外层回滚不能带走已经 apply 进内存的提交。
+// pg 上它是独立连接、独立提交；sqlite 只有一个连接，在事务体里发出的语句必然在那个事务里（做不到独立），这一点只在 pg 上成立。
 import {
   MemoryStorage,
   type ConversationId,
@@ -34,11 +40,18 @@ import {
   type TaskId,
   type TaskQuery,
 } from "@earendil-works/pi-durable";
+import { MoreThan, type EntityManager } from "typeorm";
 import { getDataSource, repo } from "../../db/data-source.ts";
 import { SessionCommits, SessionMeta } from "../../db/entities.ts";
 import { now as clockNow } from "../../store";
 import type { SessionFence } from "./ownership.ts";
 import { dropSessionState, replayCommit, sessionState, trimSessionStates, type SessionState } from "./replay-cache.ts";
+
+/** 测试用的插入替身（_setInsertFaultForTests） */
+let insertFault: ((insert: () => Promise<boolean>) => Promise<boolean>) | null = null;
+
+/** 提交日志写入用的 manager：不经 ALS 并进调用方的外层事务（见文件头） */
+const commitManager = (): EntityManager => getDataSource().manager;
 
 /** 旧格式（迁移前的 db:// 提交日志）是 1，只由 legacy-read.ts 读取。 */
 export const DURABLE_STORAGE_VERSION = 2;
@@ -76,6 +89,8 @@ export class DurableDbStorage implements Storage {
   lastSeq = 0;
   /** 被 fencing 拒绝过一次后置上：之后的提交一律拒绝 */
   private poisoned: SessionFencedError | null = null;
+  /** 插入结果不明、追平重试后仍失败时置上：内存态可能与库不一致，之后的提交一律拒绝，等宿主关掉重开 */
+  private failed: Error | null = null;
 
   private constructor(
     readonly address: DurableStoreAddress,
@@ -85,6 +100,16 @@ export class DurableDbStorage implements Storage {
   /** 已被 fencing 拒绝（会话写入权已转移）时返回那个错误，否则 null。 */
   get fencedError(): SessionFencedError | null {
     return this.poisoned;
+  }
+
+  /** 已标失效（插入失败、追平重试后仍失败）时返回那个错误，否则 null；宿主据此关掉会话 */
+  get failedError(): Error | null {
+    return this.failed;
+  }
+
+  /** 测试用：替换插入（insert 是真正的落库，返回是否插入成功（fencing 不匹配为 false）） */
+  static _setInsertFaultForTests(fn: ((insert: () => Promise<boolean>) => Promise<boolean>) | null): void {
+    insertFault = fn;
   }
 
   /**
@@ -184,6 +209,32 @@ export class DurableDbStorage implements Storage {
   private async applyCommit(writes: readonly StorageWrite[], _context: ChordContext): Promise<Seq> {
     this.assertOpen();
     if (this.poisoned) throw this.poisoned;
+    if (this.failed) throw this.failed;
+    let attempt: { seq: number; json: string } | null = null;
+    try {
+      return await this.insertCommit(writes, (a) => (attempt = a));
+    } catch (e) {
+      if (e === this.poisoned || !attempt) throw e;
+      const tried: { seq: number; json: string } = attempt;
+      // 结果不明：从库追平。我们这一条已经落库（同 seq、同内容）→ 回放已把它补进内存，认作成功
+      try {
+        await this.catchUpFromDb();
+        if (this.lastSeq >= tried.seq && (await this.committedJson(tried.seq)) === tried.json) return tried.seq as Seq;
+      } catch (e2) {
+        throw this.markFailed(e2);
+      }
+      // 没落进去：重试一次
+      try {
+        return await this.insertCommit(writes, () => undefined);
+      } catch (e3) {
+        if (e3 === this.poisoned) throw e3;
+        throw this.markFailed(e3);
+      }
+    }
+  }
+
+  /** 校验、分配 seq、落库、apply；落库前把这次的 seq 与内容告诉 onAttempt（结果不明时核对用） */
+  private async insertCommit(writes: readonly StorageWrite[], onAttempt: (a: { seq: number; json: string }) => void): Promise<Seq> {
     const prepared = this.memory.prepareCommit(writes);
     const ts = clockNow();
     const row = {
@@ -193,13 +244,14 @@ export class DurableDbStorage implements Storage {
       writes: JSON.stringify(prepared.writes),
       timestamp: ts,
     };
+    onAttempt({ seq: Number(prepared.seq), json: row.writes });
     const fence = this.fence;
-    if (fence) {
-      if (!(await insertFenced(row, fence))) {
-        this.poisoned = new SessionFencedError(this.address.sessionId, fence);
-        throw this.poisoned;
-      }
-    } else await repo(SessionCommits).insert(row);
+    const insert = async () => (fence ? insertFenced(row, fence) : (await commitManager().getRepository(SessionCommits).insert(row), true));
+    const ok = insertFault ? await insertFault(insert) : await insert();
+    if (!ok && fence) {
+      this.poisoned = new SessionFencedError(this.address.sessionId, fence);
+      throw this.poisoned;
+    }
     const seq = prepared.apply();
     this.lastSeq = seq;
     if (this.shared) {
@@ -207,6 +259,44 @@ export class DurableDbStorage implements Storage {
       this.shared.tail = row.writes;
     }
     return seq;
+  }
+
+  /** 从库追平内存态：共享的按回放缓存的规则（lastSeq 那行对不上就整段重放），私有的回放 lastSeq 之后的行 */
+  private async catchUpFromDb(): Promise<void> {
+    const st = this.shared;
+    if (st) {
+      await st.locked(() => st.catchUp());
+      this.memory = st.memory;
+      this.lastSeq = st.lastSeq;
+      return;
+    }
+    const rows = await commitManager()
+      .getRepository(SessionCommits)
+      .find({
+        where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId, seq: MoreThan(this.lastSeq) },
+        select: { seq: true, writes: true },
+        order: { seq: "ASC" },
+      });
+    for (const row of rows) {
+      replayCommit(this.memory, JSON.parse(row.writes) as StorageWrite[], Number(row.seq));
+      this.lastSeq = Number(row.seq);
+    }
+  }
+
+  /** 库里这个 seq 的提交内容 */
+  private async committedJson(seq: number): Promise<string | undefined> {
+    const row = await commitManager()
+      .getRepository(SessionCommits)
+      .findOne({ where: { sessionId: this.address.sessionId, workspaceId: this.address.workspaceId, seq }, select: { seq: true, writes: true } });
+    return row?.writes;
+  }
+
+  /** 标失效：之后的提交一律拒绝；共享的回放状态可能已与库不一致，丢掉（下次打开从库重放） */
+  private markFailed(e: unknown): Error {
+    const err = e instanceof Error ? e : new Error(String(e));
+    this.failed = err;
+    if (this.shared) dropSessionState(this.shared);
+    return err;
   }
 
   private get store(): MemoryStorage {
@@ -287,7 +377,7 @@ export class DurableDbStorage implements Storage {
       // 共享的内存态还回去（不关）：被 fencing 拒绝过的可能已落后，丢掉
       this.shared = null;
       if (st.writer === this) st.writer = null;
-      if (this.poisoned) dropSessionState(st);
+      if (this.poisoned || this.failed) dropSessionState(st);
       trimSessionStates();
       return;
     }
@@ -316,6 +406,6 @@ async function insertFenced(row: { sessionId: string; seq: number; workspaceId: 
   const params = pg
     ? [row.sessionId, row.seq, row.workspaceId, row.writes, row.timestamp, fence.ownerInstance, fence.epoch]
     : [row.sessionId, row.seq, row.workspaceId, row.writes, row.timestamp, row.sessionId, fence.ownerInstance, fence.epoch];
-  const out = (await repo(SessionCommits).query(sql, params)) as unknown;
+  const out = (await commitManager().query(sql, params)) as unknown;
   return Array.isArray(out) && out.length > 0;
 }

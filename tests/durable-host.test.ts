@@ -586,3 +586,27 @@ test("正在关闭的会话被重开：等旧会话关完才建新写者，新�
   assert.equal(s2.storage.fencedError, null);
   await t.host.closeAll();
 });
+
+test("存储标失效（插入失败、追平重试后仍失败）→ 宿主关掉会话，重开从库重放后照常（审查第 7 条）", async () => {
+  const { DurableDbStorage } = await import("../server/engine/durable/storage");
+  const t = makeHost("inst-failed-storage");
+  const address = newAddress();
+  const s = await t.host.open(address);
+  t.faux.setResponses([DONE("一")]);
+  await (await s.submit({ content: "一", runId: "run_f1" })).wait();
+  DurableDbStorage._setInsertFaultForTests(async () => {
+    throw new Error("数据库不可用");
+  });
+  try {
+    await assert.rejects(s.root.commit(async (tx) => void (await tx.doc(X.KumiSourcesDoc, s.root.id)).items.push({ id: "x" } as never), cc));
+    await until(() => s.closed !== null, "失效的会话被关掉");
+  } finally {
+    DurableDbStorage._setInsertFaultForTests(null);
+  }
+  assert.equal(t.host.get(address.sessionId), undefined);
+  const s2 = await t.host.open(address);
+  assert.deepEqual(visibleKinds(await allEntries(s2)), ["pi.user", "pi.assistant"]);
+  t.faux.setResponses([DONE("二")]);
+  assert.equal((await (await s2.submit({ content: "二", runId: "run_f2" })).wait()).status, "done");
+  await t.host.closeAll();
+});

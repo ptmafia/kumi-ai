@@ -155,3 +155,87 @@ test("恢复路径：abortDurableLeftover 不中止 / 不关闭本进程正在�
   assert.equal(KR.kumiHost().get(sessionId), undefined);
   assert.equal((await own.sessionOwner(sessionId))?.leaseUntil, 0);
 });
+
+// ---------- 第 7 条：插入结果不明 ----------
+const RC = await import("../server/engine/durable/replay-cache.ts");
+const { repo, tx, getDataSource } = await import("../server/db/data-source.ts");
+const { SessionCommits } = await import("../server/db/entities.ts");
+const conv = (n: number) => ({ type: "conversation", value: { id: n } }) as never;
+const commitSeqs = async (sessionId: string) =>
+  (await repo(SessionCommits).find({ where: { sessionId }, select: { seq: true }, order: { seq: "ASC" } })).map((r) => Number(r.seq));
+
+test("插入报错但其实落库了（结果不明）：从库追平后认作成功，不重复写，下一次提交照常（审查第 7 条）", async () => {
+  const address = { workspaceId, sessionId: id("rts") };
+  const a = await DurableDbStorage.create(address);
+  let faults = 1;
+  DurableDbStorage._setInsertFaultForTests(async (insert) => {
+    if (faults-- <= 0) return insert();
+    await insert();
+    throw new Error("连接在提交确认前断开");
+  });
+  try {
+    assert.equal(await a.commit([conv(1)], cc), 1);
+    assert.ok(await a.conversation(1 as never, cc));
+    assert.equal(await a.commit([conv(2)], cc), 2);
+  } finally {
+    DurableDbStorage._setInsertFaultForTests(null);
+  }
+  assert.deepEqual(await commitSeqs(address.sessionId), [1, 2]);
+  await a.close(cc);
+});
+
+test("插入失败且没落库：追平后重试一次成功（审查第 7 条）", async () => {
+  const address = { workspaceId, sessionId: id("rts") };
+  const a = await DurableDbStorage.create(address);
+  let faults = 1;
+  DurableDbStorage._setInsertFaultForTests(async (insert) => {
+    if (faults-- <= 0) return insert();
+    throw new Error("连接被重置");
+  });
+  try {
+    assert.equal(await a.commit([conv(1)], cc), 1);
+  } finally {
+    DurableDbStorage._setInsertFaultForTests(null);
+  }
+  assert.deepEqual(await commitSeqs(address.sessionId), [1]);
+  await a.close(cc);
+});
+
+test("重试仍失败：存储标失效（之后的提交一律拒绝、共享回放状态丢掉），重开从库重放（审查第 7 条）", async () => {
+  const address = { workspaceId, sessionId: id("rts") };
+  const a = await DurableDbStorage.create(address);
+  await a.commit([conv(1)], cc);
+  DurableDbStorage._setInsertFaultForTests(async () => {
+    throw new Error("数据库不可用");
+  });
+  try {
+    await assert.rejects(a.commit([conv(2)], cc), /数据库不可用/);
+    assert.ok(a.failedError, "标失效");
+  } finally {
+    DurableDbStorage._setInsertFaultForTests(null);
+  }
+  await assert.rejects(a.commit([conv(3)], cc), /数据库不可用/, "失效后不再提交");
+  assert.equal(RC.peekSessionState(address), undefined, "共享回放状态已丢掉");
+  await a.close(cc);
+  const b = await DurableDbStorage.open(address);
+  assert.ok(await b.conversation(1 as never, cc));
+  assert.equal(await b.commit([conv(2)], cc), 2);
+  await b.close(cc);
+});
+
+// ---------- 第 13 条：提交不并进外层事务 ----------
+test("在外层事务里提交：提交独立落库，外层回滚不带走它（pg；sqlite 单连接做不到，见 storage.ts 说明）（审查第 13 条）", async (t) => {
+  if (getDataSource().options.type !== "postgres") return t.skip("sqlite 单连接：语句必然在当前事务里");
+  const address = { workspaceId, sessionId: id("rts") };
+  const a = await DurableDbStorage.create(address);
+  await assert.rejects(
+    tx(async () => {
+      await a.commit([conv(1)], cc);
+      throw new Error("外层回滚");
+    }),
+    /外层回滚/,
+  );
+  assert.deepEqual(await commitSeqs(address.sessionId), [1], "提交已独立落库");
+  assert.equal(await a.commit([conv(2)], cc), 2);
+  await a.close(cc);
+});

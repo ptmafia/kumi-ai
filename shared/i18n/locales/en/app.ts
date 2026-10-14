@@ -155,7 +155,6 @@ const dict: Record<string, string> = {
   "有一条新通知": "You have a new notification",
   "public::只读": "Read-only",
   "搜索会话、Agent、页面与设置": "Search conversations, agents, pages and settings",
-  "搜索会话、Agent、页面与设置…": "Search conversations, agents, pages and settings…",
   "页面与设置": "Pages and settings",
   "没有匹配「{q}」的结果": "Nothing matches \"{q}\"",
   "search::模型 服务商 OpenAI Anthropic 默认模型": "model llm provider openai anthropic default model api",
@@ -220,5 +219,6 @@ const dict: Record<string, string> = {
   "修改邮箱": "Change email",
   "邮箱已验证": "Email verified",
   "search::评估 评估集 评分 通过率": "evaluation eval set score pass rate quality",
+  "搜索会话、本体、资产与设置…": "Search conversations, ontologies, assets and settings…",
 };
 export default dict;

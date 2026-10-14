@@ -162,7 +162,8 @@ test("复核 8：门槛服务与种子的环境关掉后台记忆整理、不读
 });
 
 // 复核 9（I01 前提被门槛自己的历史对话污染，2026-10-14 最终门槛 ds I01-3#2）：前几次留下的同名对话在 search_assets 里排在复盘页前面。
-// 是控前提，不是放宽：找资产的题（I 类）每次之前把门槛这次先前建的对话移到回收站并串行跑；3008 库副本原有的对话与资产都还在，判定不变。
+// 是控前提，不是放宽：找资产的题（I 类）每次之前把门槛这次先前建的对话移到回收站并串行跑；其余的题每次之前移走同一道题前几次的对话
+// （门槛重跑 ds A02-4#2：模型读了第 1 次的同名对话、照抄那次的数）。3008 库副本原有的对话与资产都还在，判定不变。
 test("复核 9：找资产的题串行，之前先把门槛建过的对话移到回收站；移不动的（还在运行）留到下次", async () => {
   assert.equal(readsAssets({ gateId: "I01" }), true);
   assert.equal(isSerial({ gateId: "I01", expect: {} }), true);
@@ -174,6 +175,12 @@ test("复核 9：找资产的题串行，之前先把门槛建过的对话移到
   assert.deepEqual(deleted, ["DELETE /sessions/s1", "DELETE /sessions/busy", "DELETE /sessions/s2"]);
   assert.deepEqual(created.map((x) => x.id), ["busy"], "还在运行的留到下次");
   assert.equal(await trashGateSessions([]), "");
+  // 其余的题：只移同一道题前几次的对话（门槛重跑 ds A02-4#2 读了第 1 次的同名对话），别的题的不动
+  deleted.length = 0;
+  const mixed = [{ c, id: "a1", caseId: "A02-4" }, { c, id: "b1", caseId: "B08-1" }, { c, id: "a2", caseId: "A02-4" }];
+  assert.match(await trashGateSessions(mixed, (x: any) => x.caseId === "A02-4"), /2 个对话已移到回收站/);
+  assert.deepEqual(deleted, ["DELETE /sessions/a1", "DELETE /sessions/a2"]);
+  assert.deepEqual(mixed.map((x) => x.id), ["b1"]);
 });
 
 // 复核 7（C05）：「回答里要有」与评判看的回答，把提问卡上用户看得到的说明（标题、说明、字段名与说明、选项名）也算进去——

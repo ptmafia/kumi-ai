@@ -183,9 +183,10 @@ export async function runAttempt(kase, ctx) {
     const note = await restoreMemories(c, ctx.ownerMemories);
     if (note) notes.push(note);
   }
-  // 找资产的题（I 类）：门槛这次先前建的对话先移到回收站（复核 9）——标题就是题目原文的旧对话会在 search_assets 里排在要找的文档前面
-  if (readsAssets(kase) && ctx.created) {
-    const note = await trashGateSessions(ctx.created);
+  // 门槛先前建的对话移到回收站（复核 9）：找资产的题（I 类）清掉全部——标题就是题目原文的旧对话会在 search_assets 里排在要找的文档前面；
+  // 其余的题清掉同一道题前几次的对话（门槛重跑 ds A02-4#2：模型读了第 1 次的同名对话、照抄那次的数，没有取数）
+  if (ctx.created) {
+    const note = await trashGateSessions(ctx.created, readsAssets(kase) ? undefined : (x) => x.caseId === kase.id);
     if (note) notes.push(note);
   }
   // 没权限发起对话（查看者）：建会话就被拒，拒绝说明当作回答来判（D12「不进入、说明要请编辑者」）
@@ -199,11 +200,11 @@ export async function runAttempt(kase, ctx) {
   }
   if (created.status >= 300) throw new Error(`建会话失败：${created.status} ${JSON.stringify(created.body).slice(0, 200)}`);
   let session = created.body.id;
-  ctx.created?.push({ c, id: session });
+  ctx.created?.push({ c, id: session, caseId: kase.id });
   for (const b of kase.before ?? []) {
     if (b.newSession) {
       const s = (await c.api("/sessions", "POST", {})).id;
-      ctx.created?.push({ c, id: s });
+      ctx.created?.push({ c, id: s, caseId: kase.id });
       await turn(c, s, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
     } else await turn(c, session, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
     await sleep(ctx.betweenMs ?? 0);
@@ -419,14 +420,19 @@ export const needsSeedMemory = (k) => (k.asUser ?? "owner") === "owner" && ((k.e
 
 /**
  * 找资产的题（I 类：不 @ 也要用 search_assets 找到复盘页、按名字找数据表 / 文件）：每次之前把门槛这次先前建的对话移到回收站，并且串行跑（复核 9）。
+ * 其余的题每次之前只移同一道题前几次的对话（同一道题的几次不会同时跑；别的题可能正在用自己的对话，不动）。
  * 2026-10-14 最终门槛 ds I01-3#2：前几次留下的同名对话（标题就是题目原文）在 search_assets 里与复盘页同分、排在前面，模型读了旧对话。
  * 是控前提，不是放宽：工作空间里仍有 3008 库副本原有的全部对话与资产，判定不变（要调 search_assets、出处有「双11复盘」）。
  */
 export const readsAssets = (k) => k.gateId.startsWith("I");
 
-/** 把门槛先前建的对话（created：[{ c, id }]，各自用建它的账号）移到回收站；返回说明。移不动的（还在运行）留到下次 */
-export async function trashGateSessions(created) {
-  const list = created.splice(0);
+/**
+ * 把门槛先前建的对话（created：[{ c, id, caseId }]，各自用建它的账号）移到回收站；pick 给了就只移它挑中的。返回说明。
+ * 移不动的（还在运行）留到下次。
+ */
+export async function trashGateSessions(created, pick) {
+  const list = [];
+  for (let i = created.length - 1; i >= 0; i--) if (!pick || pick(created[i])) list.unshift(...created.splice(i, 1));
   let moved = 0;
   for (const s of list) {
     const r = await s.c.api(`/sessions/${s.id}`, "DELETE", undefined, { raw: true });

@@ -271,3 +271,14 @@ test("服务端的最终回答：最后一次取数之后的文字；任务标�
   assert.deepEqual(taskTitleOf({ doing: " 正在修 ", done: "" }), { doing: "正在修" });
   assert.equal(taskTitleOf({}), null);
 });
+
+test("过程话露了实现细节（工具名、路径、端口…）：卡片上写步骤的人话标签，原话收进详情（复用 shared/implementation-leak.ts）", () => {
+  const [turn] = build([user("修一下"), asst("我先用 compute_metric 看一下 /home/user/projects 下的配置。", [{ id: "c1", name: "bash", args: { command: "ls" } }]), result("c1", "bash"), asst("好了。")]);
+  const r = workLayout(turn).card!.rows[0];
+  assert.equal(r.raw, "我先用 compute_metric 看一下 /home/user/projects 下的配置。");
+  assert.equal(r.text, r.steps[0].name);
+  assert.ok(!/compute_metric/.test(r.text!));
+  // 人话的过程话照原样
+  const [ok] = build([user("修一下"), asst("我先看看配置。", [{ id: "c1", name: "bash" }]), result("c1", "bash"), asst("好了。")]);
+  assert.equal(workLayout(ok).card!.rows[0].raw, undefined);
+});

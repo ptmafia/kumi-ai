@@ -625,5 +625,6 @@ const dict: Record<string, string> = {
   "没做完": "完了できませんでした",
   "1 步": "1 ステップ",
   "{n} 步": "{n} ステップ",
+  "原话：{text}": "元の文：{text}",
 };
 export default dict;

@@ -84,6 +84,11 @@ function SentenceRow({ row, current, showModel }: { row: WorkRow; current: boole
       ) : (
         <div className={cls}>{body}</div>
       )}
+      {can && open && row.raw && (
+        <p data-work-raw className="m-0 ml-6 break-words text-caption text-ink-3">
+          {t("原话：{text}", { text: row.raw })}
+        </p>
+      )}
       {can && open && (
         <ul id={id} className="my-0.5 ml-2 flex list-none flex-col border-l border-dashed border-border-strong p-0 pl-3">
           {row.steps.map((s) => (

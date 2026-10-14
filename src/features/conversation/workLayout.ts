@@ -15,6 +15,7 @@
 import type { Step, StepStatus, Turn, TurnItem } from "./types";
 import { isFetchTool } from "../../../shared/final-answer";
 import { isInternalNotice } from "./serverText";
+import { implementationLeaks } from "../../../shared/implementation-leak";
 
 export type WorkRow = {
   id: string;
@@ -28,6 +29,8 @@ export type WorkRow = {
   notes: string[];
   /** 这句过程话还在写 */
   streaming?: boolean;
+  /** 过程话露了实现细节（工具名、字段名、路径、端口…，shared/implementation-leak.ts）：这一行改写步骤的人话标签，原话放在展开后的详情里 */
+  raw?: string;
 };
 
 /** running 进行中 · waiting 等你确认 / 回答 · done 完成 · failed 没做完（出错）· stopped 没做完（停止 / 中断）· limited 达到上限、给了总结 */
@@ -139,6 +142,11 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   });
 
   for (const r of rows) {
+    // 过程话露了实现细节：卡片上写步骤的人话标签（「执行命令」「搜索资产」），原话收进这一行的详情
+    if (r.text !== null && r.steps.length && !r.streaming && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "" }).length) {
+      r.raw = r.text;
+      r.text = r.steps[0].name;
+    }
     if (r.steps.length) {
       r.status = rowStatus(r.steps);
       const d = sumDuration(r.steps);

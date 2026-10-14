@@ -13,6 +13,7 @@ import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
+import { commandStepName } from "./commandIntent";
 
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
@@ -47,7 +48,8 @@ const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: 
 const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
-  bash: () => sandbox(t("执行命令")),
+  // 从命令认出意图（安装依赖 / 构建应用 / 检查类型…），认不出写「执行命令」；命令原文在步骤详情里（commandIntent.ts）
+  bash: (a) => sandbox(commandStepName(a.command)),
   read: (a) => sandbox(str(a.path) ? t("读取 {file}", { file: base(str(a.path)) }) : t("读取文件")),
   write: (a) => sandbox(str(a.path) ? t("写入 {file}", { file: base(str(a.path)) }) : t("写入文件")),
   edit: (a) => sandbox(str(a.path) ? t("编辑 {file}", { file: base(str(a.path)) }) : t("编辑文件")),

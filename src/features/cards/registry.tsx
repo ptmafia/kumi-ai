@@ -1,7 +1,8 @@
 /**
  * 卡片注册表（spec §3.8）：
  *   - type → 正文组件：show_card 的卡片，见 CardView.tsx 的 CARD_BODIES；
- *   - 工具名 → 卡片：原来在 Transcript.tsx 里按工具名硬编码的卡片（资产、文件、应用发布、预览、集成、需要连接、发布失败）。
+ *   - 工具名 → 卡片：原来在 Transcript.tsx 里按工具名硬编码的卡片（资产、文件、应用发布、预览、集成、需要连接）。
+ *     发布失败的说明不在这里：只有运行结束时仍没发布成功才出现，放在这一轮正文末尾（Transcript.tsx，workLayout.unresolved）。
  * 会话里每个步骤先查这张表，查不到就只显示步骤摘要。
  */
 import type { ReactNode } from "react";
@@ -12,11 +13,9 @@ import type { ConversationArtifacts } from "../conversation/Transcript";
 import { ArtifactCard, FileArtifactCard, PreviewCard } from "../conversation/ArtifactCard";
 import { AppPublishedCard } from "../apps/AppPublishedCard";
 import { IntegrationCard, NeedsConnectionCard } from "../conversation/IntegrationCard";
-import { PublishFailedCard } from "../conversation/Notices";
 import { McpAuthorizeCard, parseMcpAccessNeed } from "./McpAuthorizeCard";
 import { OntologyPublishedCard } from "../ontology/PublishInChat";
 import { isOntologyPublishedData } from "../../../shared/ontology/build/published";
-import { firstSentence } from "../conversation/stepSummary";
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
@@ -102,12 +101,8 @@ function mcpAccessCard(s: Step): ReactNode {
 export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode> = {
   create_artifact: artifactCard,
   save_asset: artifactCard,
-  publish_app: (s, env) =>
-    s.status === "error" ? (
-      <PublishFailedCard key={`${s.id}-publish-failed`} reason={firstSentence(s.result)} onRetry={env.isLast && env.canRetry && !env.turnRunning ? () => env.retryPublish() : undefined} />
-    ) : (
-      artifactCard(s, env)
-    ),
+  // 发布失败不在原位置挂卡片：中途失败 Kumi 会接着处理；运行结束时仍没发布成功的，在这一轮正文末尾给一条说明（Transcript，workLayout.unresolved）
+  publish_app: (s, env) => (s.status === "error" ? null : artifactCard(s, env)),
   preview_app: (s, env) =>
     s.preview ? (
       <PreviewCard

@@ -39,7 +39,8 @@ import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
 import { isInternalNotice, serverText } from "./serverText";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
+import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
+import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
@@ -413,6 +414,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const details = cardDetailsOf(s);
         // 卡片还在生成：先占好卡片的位置（标题 + 按类型的固定高度），出来后原地换成卡片，下面的内容不被推开
         if (!details && s.status === "running") return <CardPlaceholder key={i.id} stepId={s.id} args={s.args} />;
+        // 被退回、Kumi 随后又做了一次（或还在处理）：中途失败不单独挂出来（没有工作卡片的轮次；有卡片时已收进卡片）
+        if (!details && s.status === "error" && layout.outcomes.get(s.id) !== "final") return null;
         // 出错或被停止：按普通步骤显示（失败原因在步骤里）
         if (!details) return <StepGroup key={i.id} steps={[s]} settled={settledAt(i.id)} />;
         const review = v.reviews?.get(s.id);
@@ -441,6 +444,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           ? { actionId: i.pending.actionId, title: i.pending.title, description: i.pending.description, form: i.pending.form, submitLabel: i.pending.submitLabel, allowSkip: i.pending.allowSkip, source: i.pending.source, ...(i.pending.from ? { from: i.pending.from } : {}) }
           : { title: String((d as any)?.title ?? args.title ?? ""), description: (d as any)?.description ?? args.description, form: ((d as any)?.form ?? args.form ?? { type: "object", properties: {} }) as Question["form"], allowSkip: true, ...((d as any)?.from ? { from: (d as any).from } : {}) };
         const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never, ...(d.pending?.length ? { pending: d.pending } : {}), ...(d.replied ? { replied: true } : {}) } : undefined;
+        // 被系统按规则退回、Kumi 随后改好又问了一次（或还在处理）：中途失败不单独挂出来
+        if (!i.pending && !result && i.step?.status === "error" && layout.outcomes.get(i.step.id) !== "final") return null;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
         // 只有运行发起人能回答（服务端 answerQuestion 同一条）：别人看到「等待 <名字> 回答」
@@ -576,6 +581,16 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </Fragment>
       ))}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
+      {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
+      {layout.unresolved.slice(-1).map((s) => (
+        <PublishFailedCard
+          key={`${s.id}-publish-failed`}
+          reason={publishFailureReason(s.result)}
+          version={typeof s.args.appId === "string" && !!s.args.appId}
+          who={who}
+          onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
+        />
+      ))}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>

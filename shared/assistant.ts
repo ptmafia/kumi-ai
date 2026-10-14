@@ -133,6 +133,8 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(num(b.startedAt) !== undefined ? { startedAt: num(b.startedAt) } : {}),
     ...(b.outcome === "published" || b.outcome === "ended" || b.outcome === "idle" ? { outcome: b.outcome } : {}),
     ...(b.keepName === true ? { keepName: true } : {}),
+    ...(b.paused === true ? { paused: true } : {}),
+    ...(b.pendingProgress && typeof b.pendingProgress === "object" && !Array.isArray(b.pendingProgress) ? { pendingProgress: b.pendingProgress as Record<string, unknown> } : {}),
   };
 }
 

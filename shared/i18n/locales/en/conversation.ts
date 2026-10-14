@@ -609,5 +609,9 @@ const dict: Record<string, string> = {
   "{name}没有执行：这个对话现在不在搭建里（或搭建已经结束）": "{name} didn't run: this conversation isn't in a build right now (or the build has ended)",
   "{name}没有执行：这次对话里用不了这个工具": "{name} didn't run: this tool isn't available in this conversation",
   "{name}失败：参数不对，Kumi 会改好再试": "{name} failed: the parameters were invalid; Kumi will fix them and retry",
+  "本体搭建已暂停 · 第 {step}/{total} 步": "Ontology build paused · Step {step} of {total}",
+  "搭建已暂停": "Build paused",
+  "搭建已暂停，发消息接着搭": "Build paused. Send a message to pick up where you left off",
+  "build-tag::可继续": "Paused",
 };
 export default dict;

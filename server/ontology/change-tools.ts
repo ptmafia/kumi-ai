@@ -40,6 +40,8 @@ import { foreignPreviews, resultMetricName } from "../../shared/ontology/build/p
 import { ontologyLinks } from "./build/links.ts";
 import { soleReviewerText } from "./review-guard.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
+import { adoptScenario } from "../engine/build-modes.ts";
+import { buildStateOf, mergeSessionBuild } from "../../shared/ontology/build/progress.ts";
 import type { OntologyDef } from "../../shared/ontology/types.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -492,6 +494,16 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         const a = await createScenario(asUser(t.ctx), { name: p.name, slug: p.slug, description: p.description, uses: p.uses }, localeOf(t));
         // 记下是哪个会话建的：这个会话的进度、基准问题、从文件长出的类型默认写进它（走查 9 阻断 2）
         await writeBuildMeta(t.ctx, a.id, (d) => ({ build: { ...((d.build as Record<string, unknown>) ?? {}), createdInSession: t.sessionId } as OntologyDef["build"] }));
+        // 会话目标换成这个场景（页头、之后不带 id 的工具都按它）；场景建好之前记在会话上的进度并进场景草稿（走查 10/14 P0-3）
+        const adopted = await adoptScenario(t.ctx, t.sessionId, { id: a.id, name: a.name }, t.runId || undefined).catch((e) => {
+          console.warn("[ontology] 会话目标换成新场景失败：" + (e instanceof Error ? e.message : String(e)));
+          return null;
+        });
+        const carried = buildStateOf(adopted?.progress);
+        if (carried)
+          await writeBuildMeta(t.ctx, a.id, (d) => ({
+            build: mergeSessionBuild(d.build as Record<string, unknown> | undefined, { step: carried.step, decisions: carried.decisions, ...(carried.path ? { path: carried.path } : {}) }, { at: Date.now(), sessionId: t.sessionId }).build as OntologyDef["build"],
+          }));
         return kit.textResult({
           id: a.id,
           name: a.name,

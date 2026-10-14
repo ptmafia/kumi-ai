@@ -208,6 +208,32 @@ export function clearRefusals(sessionId: string | undefined): void {
 }
 
 /** 算一批变更会怎样（不写库）。args.target 不传 = 公共本体。同样的退回反复出现时，文案里写明这是系统问题 */
+/**
+ * 场景里提交分组规则时给模型的退回说明：分组规则只在公共本体里生效（把对象按规则归到团队维护的目标对象上，要一条手动关联）；
+ * 用的关系在公共本体里时说清是外键 / 不在场景里，而不是「找不到」；按名称规律分类改用分群；不要换成改公共本体的写法绕过。
+ */
+export function scenarioGroupingRefusal(rules: ChangeOp[], core: Pick<OntologyDef, "links"> | null): string {
+  const names = rules.map((c) => {
+    const v = (c.value ?? {}) as { title?: unknown };
+    return `「${typeof v.title === "string" && v.title.trim() ? v.title.trim() : c.name}」`;
+  });
+  const linkNotes = rules.flatMap((c) => {
+    const ln = String(((c.value ?? {}) as { link?: unknown }).link ?? "");
+    const l = ln ? (core?.links ?? []).find((x) => x.name === ln || x.name.endsWith("." + ln)) : undefined;
+    if (!l) return [];
+    // i18n-ignore：给模型看的工具错误
+    return [l.basis === "manual" ? `关系「${l.title || l.name}」在公共本体里，不在这个场景里。` : `关系「${l.title || l.name}」在公共本体里，是按编号自动对应的（外键），不是手动关联，分组规则用不了它。`];
+  });
+  // i18n-ignore：给模型看的工具错误
+  return [
+    `场景里不能存分组规则${names.join("")}（没写进草稿，也没给用户出确认卡）：分组规则只在公共本体里生效，作用是把对象按规则归到团队维护的目标对象上（要一条手动关联）。${[...new Set(linkNotes)].join("")}`,
+    "按名称里的规律给对象分类（例如按活动名里的「投放目的」分：销量-合创 / 销量-图文 / 大组），在场景里用分群：每一类建一个分群，" +
+      `{ "kind": "segment", "op": "add", "name": "goal_sales_cocreate", "value": { "title": "销量-合创", "on": "campaign", "where": "contains(name, '销量-合创')", "description": "活动名里带「销量-合创」的活动" } }，` +
+      "on 写要分类的类型（场景引用的公共类型也行），where 用 contains / startsWith 写名称规律；一批最多写常见的几类，其余归「其他」或先不分。",
+    "不要换成改公共本体的写法绕过（不要往公共本体草稿写分组规则、负责人规则，也不要提议这样做）。分群也存不进去时，用一道选择题问用户（按分群分类 / 先跳过这一步），或者跳过这一步继续往下做。",
+  ].join("\n");
+}
+
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const plan = await planChangeSetOnce(ctx, args, o);
   return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
@@ -252,6 +278,11 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     }
   }
   const corePublished: OntologyDef | null = coreAsset ? ontologyData(coreAsset).published : null;
+  // 场景里的分组规则（走查 10/14 第 5 条：连续 5 次「找不到关系」后转去改公共本体）：先退回并给改法，不进结构校验
+  if (layer === "scenario") {
+    const rules = submitted.map((x) => x.c).filter((c) => c.kind === "groupingRule" && c.op !== "remove");
+    if (rules.length) return { ok: false, refusal: scenarioGroupingRefusal(rules, coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : corePublished) };
+  }
   // 名字统一换成草稿里存的写法（走查 11 X2：describe_ontology 给的全名、短名、引用的公共本体类型名都认；对不上的列出能写的名字）
   {
     const named = canonicalizeChanges(

@@ -241,6 +241,10 @@ export type SessionBuild = {
   outcome?: "published" | "ended" | "idle";
   /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
   keepName?: boolean;
+  /** 运行被停止或失败时搭建还没完：暂停（侧栏「可继续」，页头「已暂停」）；下一次运行开始或记进度时清掉。不结束搭建，用户发消息就接着搭 */
+  paused?: boolean;
+  /** 新建场景本体、场景还没建（target.layer = scenario 且没有 id）时的构建进度（update_build_progress 先记在会话上，create_scenario 后并进场景草稿） */
+  pendingProgress?: Record<string, unknown>;
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。

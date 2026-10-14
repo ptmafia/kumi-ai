@@ -12,7 +12,7 @@ import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
-import { buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
+import { buildListHint, buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 
@@ -105,7 +105,7 @@ function SessionRow({
         type="button"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
-        title={build !== null ? `${agentName} · ${buildListLabel(session.build, name)} · ${name}` : `${agentName} · ${name}`}
+        title={build !== null ? [`${agentName} · ${buildListLabel(session.build, name)} · ${name}`, buildListHint(session.build)].filter(Boolean).join("\n") : `${agentName} · ${name}`}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}

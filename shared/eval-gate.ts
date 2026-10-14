@@ -165,13 +165,49 @@ function strings(v: unknown, out: string[] = [], depth = 0): string[] {
 /**
  * 这次运行给用户看的回答：全部助手文字按顺序拼起来（界面上卡片前后、工具调用之间的文字都按顺序显示给用户）。
  * 不只取最后一条有文字的助手消息：结论写在 show_card 之前、卡片后只补一段说明时，只看最后一条就看不到结论（门槛 H01）。
+ * 提问卡上看得到的说明（askCardText）按它在对话里的位置算进来：它就显示在对话里（门槛 C05）。
  */
 export const replyTextOf = (messages: MessageLike[]) =>
   messages
     .filter((m) => m.role === "assistant")
-    .map(textOf)
+    .flatMap((m) => blocksOf(m).map(visibleTextOf))
     .filter(Boolean)
     .join("\n\n");
+
+/**
+ * 提问卡（ask_user）上用户看得到的文字：标题、说明、每个字段的名字与说明、选项名与选项说明（门槛 C05：「本体里没有坑位费，最接近的是合作费用；都不是就上传」写在提问卡上）。
+ * 字段键名、选项的值（const）、x-kumi-* 这些界面不显示的不算。
+ */
+export function askCardText(args: unknown): string {
+  const a = asObject(args);
+  const out: string[] = [];
+  const push = (v: unknown) => typeof v === "string" && v.trim() && out.push(v.trim());
+  push(a.title);
+  push(a.description);
+  const options = (p: Record<string, unknown>) => {
+    for (const v of Array.isArray(p.enum) ? p.enum : []) push(v);
+    for (const o of Array.isArray(p.oneOf) ? p.oneOf : []) {
+      const x = asObject(o);
+      push(x.title ?? x.const);
+      push(x.description);
+    }
+  };
+  for (const raw of Object.values(asObject(asObject(a.form).properties))) {
+    const p = asObject(raw);
+    push(p.title);
+    push(p.description);
+    options(p);
+    options(asObject(p.items));
+  }
+  return out.join("\n");
+}
+
+/** 一个内容块给用户看的文字：文字块原样，提问卡取看得到的说明，其余（调用、思考）没有 */
+function visibleTextOf(b: any): string {
+  if (b?.type === "text" && typeof b.text === "string") return b.text.trim();
+  if (b?.type === "toolCall" && b.name === "ask_user") return askCardText(b.arguments);
+  return "";
+}
 
 /** 展示、提问与收尾的工具：不算「取数」，卡片前后、提问卡之前（「本体里没有…，你说的是哪个？」）、记住偏好前后的文字都属于回答 */
 const PRESENT_TOOLS = new Set(["show_card", "ask_user", "start_build", "remember", "forget_memory", "update_memory", "report_ontology_gap"]);
@@ -190,7 +226,8 @@ export function answerTextOf(messages: MessageLike[]): string {
     if (m.role !== "assistant") continue;
     for (const b of blocksOf(m)) {
       pos++;
-      if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) segs.push({ text: b.text.trim(), at: pos });
+      const text = visibleTextOf(b);
+      if (text) segs.push({ text, at: pos });
       else if (b?.type === "toolCall" && typeof b.name === "string" && !PRESENT_TOOLS.has(b.name)) lastFetch = pos;
     }
   }

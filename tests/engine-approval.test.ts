@@ -952,6 +952,15 @@ test("稳定性 S4：用户拒绝后同一次运行里同工具、同参数（�
   assert.equal((await actionsOfRun(runId)).length, 1, "没有出第二张卡");
 });
 
+test("稳定性 S4：参数规范化——多带一个空参数（params: {}、null、[]）也算同参数；值不同、多了有值的参数不算", async () => {
+  const { normalizedArgs } = await import("../server/engine/approval");
+  assert.equal(normalizedArgs({ object: "o1" }), normalizedArgs({ object: " o1 ", params: {} }));
+  assert.equal(normalizedArgs({ object: "o1" }), normalizedArgs({ params: { reason: null, tags: [] }, object: "o1" }));
+  assert.notEqual(normalizedArgs({ object: "o1" }), normalizedArgs({ object: "o2" }));
+  assert.notEqual(normalizedArgs({ object: "o1" }), normalizedArgs({ object: "o1", params: { budget: 0 } }), "0 是有值的参数");
+  assert.notEqual(normalizedArgs({ object: "o1" }), normalizedArgs({ object: "o1", params: { note: "x" } }));
+});
+
 test("稳定性 S4 不该拦：参数改了、换了工具、别的运行、超时（不是人拒绝）后再调，都照常出卡", { timeout: 8000 }, async () => {
   const agent = await makeAgent({ approvalTimeoutSeconds: 1 });
   const hook = hookWith(ctx, agent);

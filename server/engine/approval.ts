@@ -555,10 +555,24 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
   return { handler };
 }
 
-/** 参数规范化（键排序、字符串去首尾空白）：同参数的判断不受键顺序、多余空白影响 */
+/**
+ * 参数规范化（键排序、字符串去首尾空白、去掉值为空的键——null、{}、[]）：同参数的判断不受键顺序、多余空白、
+ * 多写一个空参数影响（稳定性复测 ds W2：第二次多带了 params: {}，又出了一张卡）
+ */
 export function normalizedArgs(v: unknown): string {
-  const norm = (x: unknown): unknown =>
-    typeof x === "string" ? x.trim() : Array.isArray(x) ? x.map(norm) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x as object).sort().map((k) => [k, norm((x as Record<string, unknown>)[k])])) : x;
+  const empty = (x: unknown) => x === undefined || x === null || (Array.isArray(x) && !x.length) || (!!x && typeof x === "object" && !Array.isArray(x) && !Object.keys(x).length);
+  const norm = (x: unknown): unknown => {
+    if (typeof x === "string") return x.trim();
+    if (Array.isArray(x)) return x.map(norm);
+    if (x && typeof x === "object")
+      return Object.fromEntries(
+        Object.keys(x as object)
+          .sort()
+          .map((k) => [k, norm((x as Record<string, unknown>)[k])] as const)
+          .filter(([, val]) => !empty(val)),
+      );
+    return x;
+  };
   return JSON.stringify(norm(v ?? {}));
 }
 

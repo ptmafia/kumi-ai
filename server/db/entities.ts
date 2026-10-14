@@ -283,7 +283,7 @@ export type UsageEventRow = {
   id: string; workspaceId: string; at: number; userId: string; source: string; sourceRef: string | null; runId: string | null; agentId: string | null; kind: string;
   providerId: string | null; model: string | null; managed: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
   minutes: number; costMicros: number; credits: number;
-  /** 计费幂等键（迁移 1758000059050）：运行里的模型响应「<runId>:<会话轨道>:<上下文消息数>」，运行外为空 */
+  /** 计费幂等键（迁移 1758000059050）：运行里正常结束的模型响应「<runId>:<会话轨道>:g|cmp:<记录里已定上下文的哈希>」（generation-params.ts meterKeyFor），运行外与出错 / 中止结束的为空 */
   meterKey?: string | null;
 };
 export type ModelPriceRow = { id: string; model: string; tier: string; input: number; cacheRead: number; cacheWrite: number; output: number; effectiveFrom: number; createdAt: number };

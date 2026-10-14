@@ -15,7 +15,7 @@
 //
 // 打开时不再每次整段回放：内存态来自进程内回放缓存（replay-cache.ts），只追平 lastSeq 之后的新提交。
 //
-// 插入报错（不是 fencing 拒绝）时结果不明——可能已落库、只是确认没回来。这时先从库追平（落进去了就由回放补进内存，认作成功），
+// 插入报错（不是 fencing 拒绝、不是主键冲突）时结果不明——可能已落库、只是确认没回来。这时先从库追平（落进去了就由回放补进内存，认作成功），
 // 没落进去再重试一次；仍失败就把存储标失效（之后的提交一律拒绝、共享回放状态丢掉），宿主关掉会话，下次打开从库重放。
 //
 // 提交日志的写入显式走 getDataSource().manager，不经 ALS 并进调用方所在的外层事务：外层回滚不能带走已经 apply 进内存的提交。
@@ -41,7 +41,7 @@ import {
   type TaskQuery,
 } from "@earendil-works/pi-durable";
 import { MoreThan, type EntityManager } from "typeorm";
-import { getDataSource, repo } from "../../db/data-source.ts";
+import { getDataSource, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { SessionCommits, SessionMeta } from "../../db/entities.ts";
 import { now as clockNow } from "../../store";
 import type { SessionFence } from "./ownership.ts";
@@ -214,7 +214,8 @@ export class DurableDbStorage implements Storage {
     try {
       return await this.insertCommit(writes, (a) => (attempt = a));
     } catch (e) {
-      if (e === this.poisoned || !attempt) throw e;
+      // fencing 拒绝、校验失败（还没落库）、主键冲突（seq 已被别的写者占了——确定没写进去，乐观并发闸照旧：失败、内存不变）都不是「结果不明」
+      if (e === this.poisoned || !attempt || isUniqueViolation(e)) throw e;
       const tried: { seq: number; json: string } = attempt;
       // 结果不明：从库追平。我们这一条已经落库（同 seq、同内容）→ 回放已把它补进内存，认作成功
       try {

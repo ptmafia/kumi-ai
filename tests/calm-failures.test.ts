@@ -17,7 +17,7 @@ import { Transcript } from "../src/features/conversation/Transcript.tsx";
 import { WorkCard } from "../src/features/conversation/WorkCard.tsx";
 import { RunStatusBar } from "../src/features/conversation/RunStatus.tsx";
 import { StepDetail } from "../src/features/conversation/Steps.tsx";
-import { PublishFailedCard } from "../src/features/conversation/Notices.tsx";
+import { PublishFailedCard, withName } from "../src/features/conversation/Notices.tsx";
 import { failureOutcomes, groupSteps, mergeRows, turnStepsInOrder, workLayout } from "../src/features/conversation/workLayout.ts";
 import { commandIntent, commandStepName } from "../src/features/conversation/commandIntent.ts";
 import { publishFailureReason } from "../src/features/conversation/publishFailure.ts";
@@ -242,7 +242,7 @@ test("发布失败的原因写人话，不露权限标识、沙箱路径、目�
   assert.equal(publishFailureReason("应用发布配置已被移除"), "工作空间没有开通应用发布");
   assert.equal(publishFailureReason("奇怪的错误 /home/user/x data.read"), "发布时出了问题");
   for (const r of [DIST_ERR, PERM_ERR, "x"]) assert.doesNotMatch(publishFailureReason(r), /\/home|dist|data\.|permissions|kumi-app|沙箱|构建产物/);
-  for (const k of ["应用页面还没生成好", "应用用到的权限还没申请", "应用文件太大", "工作空间没有开通应用发布", "发布服务暂时没响应", "发布时出了问题", "应用还没发布：{reason}", "新版本还没发布：{reason}", "{what}，可以让 {who} 再试一次", "让 {who} 再试一次", "没成功，已重试", "没成功，换了做法", "没成功，正在处理", "没成功", "共 {time}"]) {
+  for (const k of ["应用页面还没生成好", "应用用到的权限还没申请", "应用文件太大", "工作空间没有开通应用发布", "发布服务暂时没响应", "发布时出了问题", "应用还没发布：{reason}", "新版本还没发布：{reason}", "{what}，可以让{who}再试一次", "让{who}再试一次", "没成功，已重试", "没成功，换了做法", "没成功，正在处理", "没成功", "共 {time}"]) {
     assert.ok((en as Record<string, string>)[k], `en: ${k}`);
     assert.ok((ja as Record<string, string>)[k], `ja: ${k}`);
   }
@@ -330,6 +330,12 @@ test("最终失败：最终回答后面一条轻量说明（人话原因 + 再�
   const plain = renderToStaticMarkup(h(PublishFailedCard, { reason: "应用页面还没生成好", who: "Kumi" }));
   assert.match(plain, /应用还没发布：应用页面还没生成好，可以让 Kumi 再试一次/);
   assert.doesNotMatch(plain, /<button/);
+  // 名字按语言拼：中文名不加空格、半角名与汉字之间补空格（copy-style 第 9 条）
+  assert.match(renderToStaticMarkup(h(PublishFailedCard, { reason: "应用页面还没生成好", who: "助手" })), /，可以让助手再试一次/);
+  assert.equal(withName((s) => "让" + s + "再试一次", "助手"), "让助手再试一次");
+  assert.equal(withName((s) => "让" + s + "再试一次", "Kumi"), "让 Kumi 再试一次");
+  assert.equal(withName((s) => "x。" + s + "にもう一度試してもらえます", "Kumi"), "x。Kumi にもう一度試してもらえます");
+  assert.equal(withName((s) => "x. You can ask " + s + " to try again", "Kumi"), "x. You can ask Kumi to try again");
   // 给已有应用发新版本
   assert.match(renderToStaticMarkup(h(PublishFailedCard, { reason: "x", version: true })), /新版本还没发布：x/);
 });

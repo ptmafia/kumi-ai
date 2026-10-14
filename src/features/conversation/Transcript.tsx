@@ -587,7 +587,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           key={`${s.id}-publish-failed`}
           reason={publishFailureReason(s.result)}
           version={typeof s.args.appId === "string" && !!s.args.appId}
-          who={who}
+          who={(v.bylineName ? v.bylineKumi : !agent || agent.data.system === "kumi") ? "Kumi" : who}
           onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
         />
       ))}

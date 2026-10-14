@@ -77,18 +77,31 @@ export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }
  * 放在这一轮正文的末尾（workLayout.unresolved）；中途失败、Kumi 后来又发布成功的不出现。不是红底告警卡：一行中性色的人话原因
  * （publishFailure.ts，不露权限标识、沙箱路径、目录名；原始报错在工作卡片那一步的详情里）+ 下一步「让 Kumi 再试一次」。
  */
+const NAME_SLOT = "\uE000";
+const HALF = /[A-Za-z0-9]/;
+const WIDE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const gap = (a: string | undefined, b: string | undefined) => (a && b && ((HALF.test(a) && WIDE.test(b)) || (WIDE.test(a) && HALF.test(b))) ? " " : "");
+/**
+ * 把回答者名放进已经翻译好的句子：中文 / 日文的句式里名字两边不写空格，只在半角名字（Kumi）与汉字・假名相接处补半角空格
+ * （docs/copy-style.md 第 9 条：「让 Kumi 再试一次」「让助手再试一次」「Kumi にもう一度」）；英文句式自带空格，不再加。
+ */
+export function withName(say: (slot: string) => string, name: string): string {
+  const [before, after = ""] = say(NAME_SLOT).split(NAME_SLOT);
+  return before + gap(before.slice(-1), name[0]) + name + gap(name.slice(-1), after[0]) + after;
+}
+
 export function PublishFailedCard({ reason, version = false, who = "Kumi", onRetry }: { /** 人话原因（publishFailureReason） */ reason: string; /** 给已有应用发布新版本 */ version?: boolean; who?: string; onRetry?: () => void }) {
   const what = version ? t("新版本还没发布：{reason}", { reason }) : t("应用还没发布：{reason}", { reason });
   return (
     <div role="note" data-publish-unresolved className="flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1.5 text-ui text-ink-2">
       <span className="flex min-w-0 flex-[1_1_16rem] items-start gap-1.5">
         <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
-        <span className="min-w-0 break-words">{onRetry ? what : t("{what}，可以让 {who} 再试一次", { what, who })}</span>
+        <span className="min-w-0 break-words">{onRetry ? what : withName((slot) => t("{what}，可以让{who}再试一次", { what, who: slot }), who)}</span>
       </span>
       {onRetry && (
         <Button variant="secondary" size="sm" onClick={onRetry} data-publish-retry>
           <RotateCcw />
-          {t("让 {who} 再试一次", { who })}
+          {withName((slot) => t("让{who}再试一次", { who: slot }), who)}
         </Button>
       )}
     </div>

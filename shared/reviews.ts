@@ -4,7 +4,7 @@
 //   - 写回来源会话的消息：一行给人看的话（按发起人的语言）+ <review_result> JSON 块（给模型）。前端显示时剥掉块，
 //     用块里的汇总渲染「评审结论」卡（与 <card_action> 同一种写法）。
 import { msg, translate, type Locale } from "./i18n/index.ts";
-import type { CardType, ResolvedCard } from "./cards/types.ts";
+import { actionableChecklistItems, type CardType, type ResolvedCard } from "./cards/types.ts";
 import { changeReviewItems, type OntologyChangesData } from "./ontology/changes.ts";
 
 export const REVIEWABLE_CARD_TYPES = ["compare", "checklist", "meta_ad", "google_ad", "email", "channel_post", "ontology_changes", "ontology_action"] as const satisfies readonly CardType[];
@@ -40,7 +40,9 @@ export type ReviewItem = { id: string; title: string };
 export function reviewItemsOf(card: Pick<ResolvedCard, "type" | "data">): ReviewItem[] {
   if (card.type === "ontology_changes") return changeReviewItems(card.data as OntologyChangesData);
   const d = card.data as { items?: { id: unknown; title?: unknown; text?: unknown }[] };
-  if (card.type === "compare" || card.type === "checklist") return (d.items ?? []).map((x) => ({ id: String(x.id), title: String(x.title ?? x.text ?? x.id) }));
+  if (card.type === "compare") return (d.items ?? []).map((x) => ({ id: String(x.id), title: String(x.title ?? x.text ?? x.id) }));
+  // 清单的通过项（severity ok）没什么可评审的
+  if (card.type === "checklist") return actionableChecklistItems((d.items ?? []) as { id: unknown; text?: unknown; severity?: unknown }[]).map((x) => ({ id: String(x.id), title: String(x.text ?? x.id) }));
   return [];
 }
 

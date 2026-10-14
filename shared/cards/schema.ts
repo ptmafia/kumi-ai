@@ -192,7 +192,7 @@ export const CARD_DATA_SCHEMAS = {
   checklist: z
     .object({
       items: z
-        .array(z.object({ id, text: s(300), detail: s(1000).optional(), severity: z.enum(["high", "medium", "low"]).optional() }).strict())
+        .array(z.object({ id, text: s(300), detail: s(1000).optional(), severity: z.enum(["high", "medium", "low", "ok"]).optional() }).strict())
         .min(1)
         .max(50)
         .superRefine(unique((c) => c.id, "id")),

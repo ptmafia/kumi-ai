@@ -95,7 +95,7 @@ const DESCRIPTION = [
   "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示） }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
   "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
-  "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low } }——问题清单，用户逐条采纳 / 忽略",
+  "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low|ok } }——问题清单，用户逐条采纳 / 忽略；已经通过、不用处理的项写 severity: ok（显示「通过」，不带采纳 / 忽略）",
   "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",
   "diff：{ rows[1..30]: { label, before, after, unit? } }——预算 / 出价 / 配置变更",
   "meta_ad：{ pageName, placement: feed|story, primaryText, headline?, description?, media[1..10]: 图片, cta, linkUrl, displayUrl? }",

@@ -392,3 +392,55 @@ test("底栏：运行没结束（在跑、或停在等你回答）时都不写�
     assert.match(bar, /等你(确认|处理)/);
   }
 });
+
+// ---------- 最终没做成时卡片标题不能还是「搭建了「X」✓」 ----------
+
+test("最终没做成：卡片是未完成（unmet），标题「没做完：发布「Ontology Atlas」」、灰色 − 标记，不是 ✓；做成了仍是完成标题与 ✓", () => {
+  const [turn] = build(finalFail());
+  const card = workLayout(turn).card!;
+  assert.equal(card.state, "unmet");
+  assert.equal(card.reason, "发布「Ontology Atlas」");
+  const html = renderToStaticMarkup(h(WorkCard, { card, task: turn.task, durationMs: 13_000 }));
+  assert.match(html, /data-work-state="unmet"/);
+  assert.match(html, /data-work-title[^>]*>没做完：发布「Ontology Atlas」</);
+  assert.doesNotMatch(html, /搭建了「Ontology Atlas」/);
+  assert.match(html, /data-work-mark="unmet"/);
+  assert.match(html, /aria-label="未完成"/);
+  assert.match(html, /lucide-minus/);
+  assert.doesNotMatch(html, /lucide-check|text-ok-mark/);
+  // 未完成不是出错：标题不用错误色（错误色只在最终没做成的那一步上）
+  assert.doesNotMatch(html.match(/<span data-work-title[^>]*>/)![0], /err-fg/);
+  // 英日文同一句式
+  for (const k of ["没做完：{reason}", "未完成"]) {
+    assert.ok(en[k], `en: ${k}`);
+    assert.ok(ja[k], `ja: ${k}`);
+  }
+  // 两次失败后做成了：完成
+  const [ok] = build(success());
+  const okCard = workLayout(ok).card!;
+  assert.equal(okCard.state, "done");
+  assert.match(renderToStaticMarkup(h(WorkCard, { card: okCard, task: ok.task })), /data-work-mark="done"[\s\S]*搭建了「Ontology Atlas」/);
+});
+
+test("主要目标的判断：有发布时以最后一次发布为准（之前发布成功过、这次新版本没发上去也算没做完）；没有目标类工具时个别步骤最终失败不改标题", () => {
+  const v2 = [
+    user("改一下 Ontology Atlas 再发布"),
+    asst(null, [{ id: "a1", name: "publish_app", args: pub }]),
+    result("a1", "publish_app", '{"id":"app_1"}'),
+    asst(null, [{ id: "a2", name: "publish_app", args: { ...pub, appId: "app_1" } }]),
+    result("a2", "publish_app", DIST_ERR, { isError: true }),
+    asst("新版本没发上去。"),
+  ];
+  const [t1] = build(v2);
+  const c1 = workLayout(t1).card!;
+  assert.equal(c1.state, "unmet");
+  assert.equal(c1.reason, "发布「Ontology Atlas」");
+  // 没有目标类工具：最后一步失败、运行正常结束 → 仍是完成，只计入「1 个失败」
+  const [t2] = build([user("看看文件"), asst(null, [{ id: "r1", name: "read", args: { path: "a.md" } }]), result("r1", "read", "不存在", { isError: true }), asst("文件不在。")]);
+  const c2 = workLayout(t2).card!;
+  assert.equal(c2.state, "done");
+  assert.equal(c2.failed, 1);
+  // 运行出错：仍按出错（failed），原因是报错
+  const [t3] = build(finalFail(), { lastRun: { status: "failed", error: "模型服务暂时不可用" } });
+  assert.equal(workLayout(t3, "failed").card!.state, "failed");
+});

@@ -36,7 +36,8 @@ export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: T
     case "limited":
       return t("已达到上限，先给出了总结");
     case "failed":
-    case "stopped": {
+    case "stopped":
+    case "unmet": {
       const reason = card.reason ? firstSentence(serverText(card.reason, who)).replace(/[。.]$/, "") : "";
       return reason ? t("没做完：{reason}", { reason }) : t("没做完");
     }
@@ -53,7 +54,7 @@ function LiveElapsed({ startedAt, waitedMs, waitingSince }: { startedAt: number;
 
 /** 标题前小标记的读屏文字 */
 const markText = (s: WorkCardModel["state"]): string =>
-  s === "running" ? t("进行中") : s === "waiting" ? t("等待确认") : s === "failed" ? t("失败") : s === "stopped" ? t("未完成") : t("完成");
+  s === "running" ? t("进行中") : s === "waiting" ? t("等待确认") : s === "failed" ? t("失败") : s === "stopped" || s === "unmet" ? t("未完成") : t("完成");
 
 /** 标题前的小标记：进行中 / 等你确认是静态小点（运行中在动的只有署名头像的呼吸），完成低饱和 ✓，失败红 ×，没做完灰 − */
 function HeadMark({ state }: { state: WorkCardModel["state"] }) {
@@ -65,8 +66,8 @@ function HeadMark({ state }: { state: WorkCardModel["state"] }) {
       </span>
     );
   return (
-    <span className={cn(box, state === "failed" ? "text-err-fg" : state === "stopped" ? "text-ink-4" : "text-ok-mark")} role="img" aria-label={markText(state)} data-work-mark={state}>
-      {state === "failed" ? <X strokeWidth={2.5} /> : state === "stopped" ? <Minus strokeWidth={2.5} /> : <Check strokeWidth={2.5} />}
+    <span className={cn(box, state === "failed" ? "text-err-fg" : state === "stopped" || state === "unmet" ? "text-ink-4" : "text-ok-mark")} role="img" aria-label={markText(state)} data-work-mark={state}>
+      {state === "failed" ? <X strokeWidth={2.5} /> : state === "stopped" || state === "unmet" ? <Minus strokeWidth={2.5} /> : <Check strokeWidth={2.5} />}
     </span>
   );
 }

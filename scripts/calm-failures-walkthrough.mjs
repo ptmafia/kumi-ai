@@ -320,7 +320,7 @@ try {
       if (kind === "ok") await both(page, `${lang}-1-进行中`, `${tag} 进行中`);
 
       // ---- 完成后
-      await page.waitForSelector("[data-work-state='done']", { timeout: 60000 });
+      await page.waitForSelector(kind === "ok" ? "[data-work-state='done']" : "[data-work-state='unmet']", { timeout: 60000 });
       await page.waitForSelector("[data-message-actions='true']", { timeout: 20000 });
       await sleep(800);
       // 日文排版会把数字与汉字之间的空格换成窄空格：比较前统一成普通空格
@@ -331,6 +331,8 @@ try {
         check((await page.evaluate(redIn, "main")).length === 0, `[${tag}] 完成后页面上有错误色：${JSON.stringify(await page.evaluate(redIn, "main"))}`);
         await both(page, `${lang}-2-完成后`, `${tag} 完成后`);
       } else {
+        check((await card.getAttribute("data-work-state")) === "unmet" && (await card.locator("[data-work-mark='unmet']").count()) === 1, `[${tag}] 最终没做成：卡片应是未完成（不是 ✓）`);
+        check(/没做完|Not finished|完了できませんでした/.test((await card.locator("[data-work-title]").textContent()) ?? ""), `[${tag}] 最终没做成：标题应写没做完：${await card.locator("[data-work-title]").textContent()}`);
         check(meta.includes(L.failedMeta), `[${tag}] 最终失败：收起一行应写「${L.failedMeta}」：${JSON.stringify([...meta].map((c) => c.codePointAt(0).toString(16)))}`);
         const note = page.locator("[data-publish-unresolved]");
         check((await note.count()) === 1, `[${tag}] 最终失败应有一条说明，实际 ${await note.count()}`);

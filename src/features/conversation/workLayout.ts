@@ -51,8 +51,11 @@ export const GOAL_TOOLS: ReadonlySet<string> = new Set(["publish_app"]);
 /** 标签带参数（提问的标题、卡片标题）的工具：被系统按规则退回后改了参数再调，标签变了也算「又做了一次」 */
 const RETRY_BY_TOOL: ReadonlySet<string> = new Set([...GOAL_TOOLS, "ask_user", "show_card"]);
 
-/** running 进行中 · waiting 等你确认 / 回答 · done 完成 · failed 没做完（出错）· stopped 没做完（停止 / 中断）· limited 达到上限、给了总结 */
-export type WorkState = "running" | "waiting" | "done" | "failed" | "stopped" | "limited";
+/**
+ * running 进行中 · waiting 等你确认 / 回答 · done 完成 · failed 没做完（出错）· stopped 没做完（停止 / 中断）· limited 达到上限、给了总结 ·
+ * unmet 运行正常结束、但主要目标没达成（最后一次发布仍没成功，workLayout.unresolved）：标题「没做完：发布「X」」、未完成标记，不是 ✓
+ */
+export type WorkState = "running" | "waiting" | "done" | "failed" | "stopped" | "limited" | "unmet";
 
 export type WorkCardModel = {
   rows: WorkRow[];
@@ -282,7 +285,10 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const waiting = rows.some((r) => r.status === "awaiting") || items.some((i) => i.type === "approvals" || (i.type === "question" && !!i.pending));
   const failed = ended === "failed" || items.some((i) => i.type === "error" && i.kind !== "stream");
   const stopped = ended === "stopped" || items.some((i) => i.type === "interrupted");
-  const state: WorkState = running ? (waiting ? "waiting" : "running") : failed ? "failed" : stopped ? "stopped" : ended === "limited" ? "limited" : "done";
+  // 主要目标的判断：这一轮里有目标类工具（发布应用）时，它就是这次要交付的东西——最后一次没做成就是没做完，即使别的步骤都成功了
+  //（写好了文件、构建过、前几次发布过也一样：要的是这一版上线）；没有目标类工具的轮次按运行本身的结果，个别步骤最终失败只计入「N 个失败」
+  const state: WorkState = running ? (waiting ? "waiting" : "running") : failed ? "failed" : stopped ? "stopped" : unresolved.length ? "unmet" : ended === "limited" ? "limited" : "done";
+  if (state === "unmet") reason = unresolved.at(-1)!.name;
 
   // 最终回答：正文里的文字项（不在写的）。取数之后的那些优先；没有时退回正文里最后一段
   const bodyTexts = body.filter((i): i is Extract<TurnItem, { type: "text" }> => i.type === "text" && !i.streaming);
@@ -290,7 +296,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const after = bodyTexts.filter((i) => afterIdx.has(i.id));
   const answer = after.length ? after : bodyTexts.slice(-1);
   return {
-    card: { rows, current, state, reason: state === "failed" || state === "stopped" ? reason : null, outcomes, failed: rows.reduce((n, r) => n + finalCount(r.steps, outcomes), 0) },
+    card: { rows, current, state, reason: state === "failed" || state === "stopped" || state === "unmet" ? reason : null, outcomes, failed: rows.reduce((n, r) => n + finalCount(r.steps, outcomes), 0) },
     body,
     answerIds: running ? [] : answer.map((i) => i.id),
     answerMarkdown: running ? "" : answer.map((i) => i.markdown).join("\n\n"),

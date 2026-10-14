@@ -16,6 +16,8 @@ after(async () => {
 const { runWithHarness, whenRunSettles, decideKumiAction, steerKumiRun, cancelQueuedKumiRun, cancelKumiRun } = await import("../server/engine/wiring.ts");
 const { harnessRuns } = await import("../server/engine/concurrency.ts");
 const { _setApprovalPollMsForTests } = await import("../server/engine/approval.ts");
+const { _setBeforeMainSubmitForTests } = await import("../server/engine/durable/kumi-run.ts");
+const { durableRootEntries, displayMessage, isVisibleEntry } = await import("../server/engine/durable/read.ts");
 _setApprovalPollMsForTests(30);
 
 const { ctx } = await seedWorkspace({ workspaceId: "ws_durable_cancelq", userId: "u_cancelq" });
@@ -107,6 +109,93 @@ test("排队的消息已经被模型读到（已进入运行）时再点取消�
     await cancelKumiRun(ctx, runId);
     await whenRunSettles(runId);
   } finally {
+    await s.close();
+  }
+});
+
+// 插话先于这次运行自己的消息到达（会话 session_67f72e70… 的事故）：运行登记好之后、第一条消息提交之前要算隐藏提示，
+// 这几秒里用户补了一句「可以通过 mcp」——它先进了空闲会话直接开跑，排到第一条前面、被当成孤立消息先回答，第一条反而成了排队项。
+// 以提交顺序为准：第一条先进会话、先被处理；插话排在后面；取消排队撤回的是插话，不是第一条。
+async function userMessages(sessionId: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId })) {
+    if (!isVisibleEntry(e)) continue;
+    const m = displayMessage(e);
+    if (m?.role !== "user") continue;
+    out.push(typeof m.content === "string" ? m.content : (m.content ?? []).filter((b: any) => b?.type === "text").map((b: any) => b.text).join(""));
+  }
+  return out;
+}
+/** 让下一次运行的消息提交停在门口，直到 release() */
+function holdMainSubmit() {
+  let entered!: () => void;
+  const reached = new Promise<void>((r) => (entered = r));
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  _setBeforeMainSubmitForTests(async () => {
+    _setBeforeMainSubmitForTests(undefined);
+    entered();
+    await gate;
+  });
+  return { reached, release };
+}
+
+test("第一条消息还没提交进会话时就插话：第一条先被处理、记录里排在前面，插话排在它后面", async () => {
+  const s = await scenario("order-steer-early", (r) => ({ type: "text", text: r.lastText.includes("顺便备注加急") ? "备注好了" : "订单已记录" }));
+  try {
+    const hold = holdMainSubmit();
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "帮我记一单");
+    await hold.reached;
+    const steering = steerKumiRun(ctx, runId, "顺便备注加急", "steer");
+    await new Promise((r) => setTimeout(r, 150));
+    hold.release();
+    const q = await steering;
+    assert.equal(q.ok, true);
+    await whenRunSettles(runId);
+    const row = await findRow("runs", { id: runId });
+    assert.equal(row.status, "completed", row.error ?? "");
+    assert.ok(s.chat.requests.length >= 1);
+    assert.ok(s.chat.requests[0].lastText.includes("帮我记一单"), "模型先读到的是第一条：" + s.chat.requests[0].lastText);
+    assert.deepEqual(await userMessages(s.sessionId), ["帮我记一单", "顺便备注加急"], "记录里按发送顺序");
+  } finally {
+    _setBeforeMainSubmitForTests(undefined);
+    await s.close();
+  }
+});
+
+test("第一条消息还没提交时插话、随后取消这条插话：撤回的是插话（模型读不到、排队显示去掉），第一条照常处理", async () => {
+  const s = await scenario("order-steer-cancel", (r) => {
+    if (toolResultText(r)) return { type: "text", text: "订单已记录" };
+    return { type: "tool" };
+  });
+  try {
+    const hold = holdMainSubmit();
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "帮我记一单");
+    await hold.reached;
+    const steering = steerKumiRun(ctx, runId, "顺便备注加急", "steer");
+    await new Promise((r) => setTimeout(r, 150));
+    hold.release();
+    const q = await steering;
+    assert.equal(q.ok, true);
+    const card = await waitRow("actions", { runId }, (a) => a.status === "awaiting_approval");
+    assert.ok(s.chat.requests[0].lastText.includes("帮我记一单"), "模型先读到的是第一条：" + s.chat.requests[0].lastText);
+    const queued = await waitRow("events", { runId, type: "queue_updated" }, (e) => JSON.parse(e.data).items?.some((i: any) => i.entryId === q.entryId));
+    const items = JSON.parse(queued.data).items;
+    assert.ok(!items.some((i: any) => String(i.text).includes("帮我记一单")), "第一条不在排队里：" + JSON.stringify(items));
+    assert.equal(items.find((i: any) => i.entryId === q.entryId).text, "顺便备注加急");
+
+    const r = await cancelQueuedKumiRun(ctx, runId, q.entryId!);
+    assert.equal(r.kind, "cancelled");
+    await waitRow("events", { runId, type: "queue_updated" }, (e) => Number(e.id) > Number(queued.id) && !JSON.parse(e.data).items?.some((i: any) => i.entryId === q.entryId));
+
+    await decideKumiAction(ctx, card.id, true);
+    await whenRunSettles(runId);
+    const row = await findRow("runs", { id: runId });
+    assert.equal(row.status, "completed", row.error ?? "");
+    assert.ok(!s.chat.requests.some((x) => x.lastText.includes("顺便备注加急")), "撤回的插话没有发给模型");
+    assert.deepEqual(await userMessages(s.sessionId), ["帮我记一单"], "记录里只有第一条");
+  } finally {
+    _setBeforeMainSubmitForTests(undefined);
     await s.close();
   }
 });

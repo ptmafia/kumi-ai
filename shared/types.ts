@@ -248,6 +248,8 @@ export type SessionBuild = {
   /** 什么时候退出的（active=false 时）；endedBy = user：用户自己在页头点了「结束搭建」（这次运行里不再自己重新进入） */
   endedAt?: number;
   endedBy?: "user";
+  /** start_build 已经把这种搭建的技能做法整篇给过模型（重新进入时不再附上） */
+  skillGiven?: boolean;
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。

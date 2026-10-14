@@ -136,6 +136,7 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(b.paused === true ? { paused: true } : {}),
     ...(num(b.endedAt) !== undefined ? { endedAt: num(b.endedAt) } : {}),
     ...(b.endedBy === "user" ? { endedBy: "user" as const } : {}),
+    ...(b.skillGiven === true ? { skillGiven: true } : {}),
     ...(b.pendingProgress && typeof b.pendingProgress === "object" && !Array.isArray(b.pendingProgress) ? { pendingProgress: b.pendingProgress as Record<string, unknown> } : {}),
   };
 }

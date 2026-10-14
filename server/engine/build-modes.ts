@@ -194,7 +194,7 @@ export async function startBuild(ctx: Context, sessionId: string, kind: SessionB
   const next: SessionBuild =
     cur?.active && cur.kind === kind
       ? { ...withoutPause(cur), ...(target && (target.id || target.name || target.layer) ? { target: { ...cur.target, ...newBuild(kind, target).target } } : {}) }
-      : newBuild(kind, target);
+      : { ...newBuild(kind, target), ...(cur?.kind === kind && cur.skillGiven ? { skillGiven: true } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (!(cur?.active && cur.kind === kind)) await audit(ctx, "build.start", sessionId, { kind, ...(next.target ? { target: next.target } : {}) });
   await nameBuildSession(ctx, sessionId, next);
@@ -583,6 +583,10 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
       await kit.check(t, context as never);
       const kind = params.kind as SessionBuildKind;
+      // 这个对话之前进过同一种搭建（重新进入接着改）：技能做法已经在上面那次的结果里，不再整篇附上（用户反馈 2026-10-14：
+      // 应用会话重新进入时又附了一份 24KB 的 app-creator 做法，一轮 165k tokens）
+      const before = await readSessionBuild(t.ctx.workspaceId, t.sessionId);
+      const reentry = !!before && before.kind === kind && before.skillGiven === true;
       let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
       // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
       if (kind === "app") {
@@ -600,6 +604,11 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
       });
       const m = BUILD_MODES[kind];
       const skill = await kit.skillBody(t, m.skill).catch(() => null);
+      if (skill && !reentry && !b.skillGiven) {
+        b = { ...b, skillGiven: true };
+        await writeSessionBuild(t.ctx.workspaceId, t.sessionId, b);
+        t.build = b;
+      }
       if (skill && !t.activated.has(skill.id)) {
         t.activated.set(skill.id, skill.body);
         emit(t.ctx, t.runId, "skill_loaded", { name: m.skill, skillId: skill.id });
@@ -608,7 +617,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
         ok: true,
         build: b,
         note: applied ? "已进入搭建模式，搭建工具从下一步起可以用。" : "已进入搭建模式，搭建工具从用户的下一条消息起可以用。",
-        ...(skill ? { skill: m.skill, instructions: skill.body } : {}),
+        ...(skill ? (reentry ? { skill: m.skill, skillNote: `这个对话之前进入过这种搭建，${m.skill} 的做法在上面那次的结果里，照它做；上面找不到时再 load_skill ${m.skill}。` } : { skill: m.skill, instructions: skill.body }) : {}),
       });
     },
   };

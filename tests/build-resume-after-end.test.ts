@@ -51,32 +51,41 @@ test("「工具用不了」的说明：之前结束的搭建 → 直接重新进
   assert.equal(/start_build（kind: "app"/.test(BM.buildModeSectionText({ ...appBuild, outcome: "ended", endedBy: "user", endedAt: 3000 }, { kumi: true, role: "owner", runStartedAt: 2000 })!), false);
 });
 
-test("端到端：搭建已结束的会话里用户说「图谱是空白的，修一下」→ 这一轮就 start_build 重新进入（不用确认、不用再说一遍）", async () => {
+test("端到端：搭建已结束的会话里用户说「图谱是空白的，修一下」→ 这一轮就 start_build 重新进入（不用确认、不用再说一遍），技能做法不再整篇附上", async () => {
   const p = await app.request("/resources", "POST", { kind: "provider", name: "测试模型", data: { protocol: "openai", baseUrl: model.base, model: "kumi-resume", contextWindow: 64000, maxRetries: 0 }, secret: "k" });
   assert.equal(p.status, 201, p.text);
   let sawRule = false;
+  const results: string[] = [];
   model.setScript("kumi-resume", (i: ScriptInput) => {
     if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
     if (!i.toolResults.length) {
-      sawRule = /start_build（kind: "integration"/.test(i.system) && /不要请用户再说一遍/.test(i.system);
-      return { calls: [{ id: "r1", name: "start_build", args: { kind: "integration", name: "Shopify" } }] };
+      if (i.lastUser.includes("修一下")) sawRule = /start_build（kind: "integration"/.test(i.system) && /不要请用户再说一遍/.test(i.system);
+      return { calls: [{ id: "r" + results.length, name: "start_build", args: { kind: "integration", name: "Shopify" } }] };
     }
-    return { text: "已重新进入接入，先看下同步为什么是空的。" };
+    results.push(String(i.toolResults[0].content ?? ""));
+    return { text: "好的。" };
   });
-  const r = await app.request("/sessions", "POST", { build: { kind: "integration", target: { name: "Shopify" } } });
-  assert.equal(r.status, 201, r.text);
-  const sid = r.body.id as string;
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const wait = async (runId: string) => {
+    let row: any = null;
+    for (let n = 0; n < 1500; n++) {
+      row = await repo(Runs).findOneBy({ id: runId });
+      if (row && !["running", "awaiting_approval"].includes(row.status)) return row;
+      await new Promise((res) => setTimeout(res, 20));
+    }
+    return row;
+  };
+  const first = await app.request(`/sessions/${sid}/runs`, "POST", { input: "接一下 Shopify" });
+  assert.equal((await wait(first.body.runId)).status, "completed");
+  assert.match(results[0], /"instructions"/, "第一次进入带技能做法");
   assert.equal((await app.request(`/sessions/${sid}/build/end`, "POST", {})).status, 200);
   const run = await app.request(`/sessions/${sid}/runs`, "POST", { input: "图谱是空白的，修一下" });
   assert.equal(run.status, 201, run.text);
-  let row: any = null;
-  for (let n = 0; n < 1500; n++) {
-    row = await repo(Runs).findOneBy({ id: run.body.runId });
-    if (row && !["running", "awaiting_approval"].includes(row.status)) break;
-    await new Promise((res) => setTimeout(res, 20));
-  }
+  const row = await wait(run.body.runId);
   assert.equal(row.status, "completed", "不用确认：" + JSON.stringify(row));
   assert.ok(sawRule, "系统提示词里有「直接重新进入」的规则（上一轮用户点的结束，不算这次运行中途）");
   const s = (await app.request(`/sessions/${sid}`)).body;
   assert.equal((s.build ?? s.session?.build)?.active, true, "重新进入了搭建");
+  assert.doesNotMatch(results[1], /"instructions"/, results[1].slice(0, 300));
+  assert.match(results[1], /skillNote/);
 });

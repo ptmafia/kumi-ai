@@ -39,3 +39,14 @@ test("确认卡：永远要确认的调用（alwaysAsk / 带说明的记忆写�
   assert.doesNotMatch(card({ ...base, alwaysAsk: true }), /以后自动执行/);
   assert.doesNotMatch(card({ ...base, tool: "remember", notice: "external_content" }), /以后自动执行/);
 });
+
+test("自动执行的操作：每一项写人能读的名字和类别，不露出 tool_19af715f6930 这类内部标识；已删除的工具写明已删除", () => {
+  const resources = [{ id: "res_00019af715f6930", kind: "tool", name: "计算器", data: {} }] as any;
+  const html = renderToStaticMarkup(
+    h(MyAutoApprove, { data: { assistant: { agentId: "k", canEdit: false, version: 1, approval: "sandbox", autoApprove: ["tool_19af715f6930", "table_insert", "tool_deadbeef0000"] }, resources } as any }),
+  );
+  assert.match(html, /计算器/);
+  assert.doesNotMatch(html, /tool_19af715f6930|tool_deadbeef0000|table_insert/, "不显示内部标识");
+  assert.match(html, /工具/, "第二行写类别");
+  assert.match(html, /已删除的工具/);
+});

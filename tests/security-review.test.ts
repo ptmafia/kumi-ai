@@ -418,7 +418,7 @@ test("K：只有运行发起人能确认它挂起的写操作；会话分享给�
   const pendingOf = async (who?: { cookie: string }) => ((await app.request("/sessions?limit=50", "GET", undefined, who)).body?.items ?? []).find((x: any) => x.id === s.body.id)?.pendingCount;
   for (let n = 0; n < 50 && !(await pendingOf(A)); n++) await new Promise((res) => setTimeout(res, 20));
   assert.equal(await pendingOf(A), 1, "发起人的会话列表里算等你处理");
-  assert.equal(await pendingOf(B), undefined, "别人的列表里不算");
+  assert.equal(await pendingOf(B), 0, "别人的列表里明确是 0（前端不按 1 算）");
   const byB = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true }, B);
   assert.equal(byB.status, 403, byB.text);
   const byOwner = await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: true });

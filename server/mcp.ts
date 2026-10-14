@@ -176,10 +176,35 @@ export async function connectMcp(
 
 // ---------------------------------------------------------------- 建 / 改连接、发现工具（连接页的接口与 Kumi 的「接入 MCP」共用）
 
+/** 地址的来源（协议 + 主机 + 端口）；解析不了时原样返回整串（不同就算变了） */
+const originOf = (url: unknown): string => {
+  try {
+    return new URL(String(url ?? "")).origin;
+  } catch {
+    return String(url ?? "");
+  }
+};
+
+/**
+ * 保存 MCP 连接时密钥栏写什么（undefined = 不动，"" = 清空，其它 = 新密钥）。连接页（PUT /resources）、saveMcpConnection（Kumi 的 save_mcp）共用：
+ *   - 地址的来源（协议 / 主机 / 端口）变了：清空 Bearer 密钥与 OAuth 凭据（同一列）——不能把给 A 服务的凭据带到 B 服务去；
+ *     同一次请求里给了新密钥（非空）就用新的。OAuth 连接换了来源一律清空，要重新授权；
+ *   - 来源没变：OAuth 连接的凭据归授权流程管（一直是 OAuth 时不动，改成 OAuth 时清空）；从 OAuth 改成别的且没给密钥时清空；其余照请求。
+ */
+export function mcpSecretOnSave(old: { url?: unknown; auth?: unknown } | null, next: { url?: unknown; auth?: unknown }, given: string | undefined): string | undefined {
+  const wasOauth = old?.auth === "oauth";
+  const isOauth = next.auth === "oauth";
+  if (old && originOf(old.url) !== originOf(next.url)) return !isOauth && given ? given : "";
+  if (isOauth && wasOauth) return undefined;
+  if (isOauth && !wasOauth) return "";
+  if (!isOauth && wasOauth && given === undefined) return "";
+  return given;
+}
+
 /**
  * 建或改一个 MCP 连接：与 POST / PUT /resources（kind=mcp）同一套规则——只有工作空间所有者能做；地址要过出站检查；
  * 自定义请求头里不能放认证信息；工具清单只由「发现」写（保留原来的），勾选的工具只能是清单里有的；地址变了状态回到「未验证」；
- * OAuth 连接的密钥归授权流程管（改成 OAuth 时清空，一直是 OAuth 时不动）。写审计 resource.create / resource.update。
+ * 密钥栏按 mcpSecretOnSave（地址来源变了清空凭据）。写审计 resource.create / resource.update。
  */
 export async function saveMcpConnection(ctx: Context, input: { id?: string; name: string; data: unknown; secret?: string }): Promise<Resource> {
   requireOwner(ctx);
@@ -194,12 +219,7 @@ export async function saveMcpConnection(ctx: Context, input: { id?: string; name
   data.status = old?.data.url === data.url ? old?.data.status || "unverified" : "unverified";
   const names = new Set(data.tools.map((x: any) => x.name));
   data.enabledTools = data.enabledTools.filter((x: string) => names.has(x));
-  let secret = input.secret;
-  const wasOauth = old?.data.auth === "oauth";
-  const isOauth = data.auth === "oauth";
-  if (isOauth && wasOauth) secret = undefined;
-  else if (isOauth && !wasOauth) secret = "";
-  else if (!isOauth && wasOauth && secret === undefined) secret = "";
+  const secret = mcpSecretOnSave(old?.data ?? null, data, input.secret);
   const saved = old ? await updateResource(ctx, old.id, input.name, data, secret) : await addResource(ctx, "mcp", input.name, data, secret);
   await audit(ctx, old ? "resource.update" : "resource.create", saved.id, { kind: "mcp", name: input.name });
   if (!!data.uiEnabled !== !!old?.data.uiEnabled) await audit(ctx, "mcp.ui_enable", saved.id, { enabled: !!data.uiEnabled });

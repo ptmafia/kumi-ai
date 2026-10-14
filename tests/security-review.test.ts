@@ -210,3 +210,84 @@ test("E：搭建开关只在发起人的角色能进这种搭建时打开", asyn
   assert.equal(withBuildFlags(cfg, "ontology", "editor").ontologyCreator, true);
   assert.equal(withBuildFlags(cfg, "app", undefined).appCreator, false, "不给角色一律不开");
 });
+
+test("F：A 的会话分享给 B 编辑，B 的运行上下文里没有 A 的参考聊天记录（隐藏条目只给它所属的人）", async () => {
+  const { setChatHistoryRetriever } = await import("../server/memory/inject.ts");
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  const seen: { user: string; text: string }[] = [];
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    seen.push({ user: i.lastUser, text: JSON.stringify(i.messages) });
+    return { text: "好的" };
+  });
+  setChatHistoryRetriever({ search: async (q) => (q.userId === ctxA.userId ? [{ sessionId: "s_old", title: "A 的私事", at: Date.now(), summary: "A 的私密往事 XYZ123", score: 9 }] : []) });
+  try {
+    const s = await app.request("/sessions", "POST", {}, A);
+    const r1 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "上次说的那件事" }, A);
+    assert.equal((await waitRunRow(r1.body.runId)).status, "completed");
+    assert.match(seen.at(-1)!.text, /XYZ123/, "A 自己的运行带着参考聊天记录");
+    assert.doesNotMatch(seen.at(-1)!.text, /kumiOwner/, "归属字段不发给模型服务");
+    await shareAsset({ ...ctxA, trusted: true }, s.body.id, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "edit" }] });
+    const r2 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "我是 B，接着问" }, B);
+    assert.equal(r2.status, 201, r2.text);
+    assert.equal((await waitRunRow(r2.body.runId)).status, "completed");
+    assert.doesNotMatch(seen.at(-1)!.text, /XYZ123/, "B 的运行看不到 A 的参考聊天记录");
+    const r3 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "我是 A，再问" }, A);
+    assert.equal((await waitRunRow(r3.body.runId)).status, "completed");
+    assert.match(seen.at(-1)!.text, /XYZ123/, "A 回来接着聊仍带着自己的");
+  } finally {
+    setChatHistoryRetriever(undefined);
+    model.setScript("sec-kumi", (i) => {
+      if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+      if (i.toolResults.length) return { text: "好了" };
+      return { calls: [{ id: "c1", name: confirmName, args: {} }] };
+    });
+  }
+});
+
+test("F（单元）：隐藏条目按归属过滤；没记归属的按会话创建人；不知道发起人时全部去掉", async () => {
+  const { filterHiddenForViewer } = await import("../server/engine/durable/hidden-owner.ts");
+  const msgs = [
+    { role: "user", content: [{ type: "text", text: "<chat_history>\nA 的\n</chat_history>" }], kumiOwner: "uA" },
+    { role: "user", content: [{ type: "text", text: "<asset_hints>旧的、没记归属</asset_hints>" }] },
+    { role: "user", content: [{ type: "text", text: "普通消息" }] },
+  ];
+  assert.equal(filterHiddenForViewer(msgs, "uA", "uA"), msgs, "主人：原样");
+  assert.deepEqual(filterHiddenForViewer(msgs, "uB", "uA").map((m) => (m.content[0] as { text: string }).text), ["普通消息"]);
+  assert.equal(filterHiddenForViewer(msgs, "uA", "uB").length, 2, "没记归属的按创建人算");
+  assert.equal(filterHiddenForViewer(msgs, undefined, "uA").length, 1, "不知道发起人：隐藏条目全部去掉");
+});
+
+test("G：MCP 改了地址的来源（协议 / 主机 / 端口）就清空密钥，除非同次给了新密钥；连接页与 save_mcp 同一规则", async () => {
+  const mk = await app.request("/resources", "POST", { kind: "mcp", name: "广告 MCP", data: { url: "http://127.0.0.1:9101/mcp", auth: "bearer", headers: {}, enabledTools: [] }, secret: "sk-secret" });
+  assert.equal(mk.status, 201, mk.text);
+  assert.equal(mk.body.hasSecret, true);
+  const put = (data: Record<string, unknown>, secret?: string) => app.request(`/resources/${mk.body.id}`, "PUT", { kind: "mcp", name: "广告 MCP", data: { ...mk.body.data, ...data }, ...(secret !== undefined ? { secret } : {}) });
+  // 同一来源换路径：密钥保留
+  let r = await put({ url: "http://127.0.0.1:9101/v2/mcp" });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.hasSecret, true, "同一来源不清");
+  // 换端口：清空
+  r = await put({ url: "http://127.0.0.1:9102/mcp" });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.hasSecret, false, "换了来源，密钥被清空");
+  // 换来源同时给新密钥：用新的
+  r = await put({ url: "http://127.0.0.1:9103/mcp" }, "sk-new");
+  assert.equal(r.body.hasSecret, true);
+  // Kumi 的 save_mcp 走的 saveMcpConnection：同一规则
+  const { saveMcpConnection } = await import("../server/mcp.ts");
+  const saved = await saveMcpConnection(owner, { id: mk.body.id, name: "广告 MCP", data: { ...r.body.data, url: "http://127.0.0.1:9104/mcp" } });
+  assert.equal(saved.hasSecret, false, "save_mcp 换了端口也清空");
+  const { mcpSecretOnSave } = await import("../server/mcp.ts");
+  assert.equal(mcpSecretOnSave({ url: "https://a.example/mcp", auth: "oauth" }, { url: "https://b.example/mcp", auth: "oauth" }, undefined), "", "OAuth 换来源清空、要重新授权");
+  assert.equal(mcpSecretOnSave({ url: "https://a.example/mcp", auth: "oauth" }, { url: "https://a.example/x", auth: "oauth" }, undefined), undefined, "同来源 OAuth 不动");
+});
+
+test("G（界面）：连接表单换了服务地址的来源时提示密钥会清除", async () => {
+  const { savedSecretAfterSave } = await import("../src/features/connections/form.ts");
+  const saved = { data: { url: "https://a.example/mcp", auth: "bearer" }, hasSecret: true } as never;
+  assert.equal(savedSecretAfterSave("mcp", saved, "bearer", "https://a.example/v2").keepsSecret, true);
+  const moved = savedSecretAfterSave("mcp", saved, "bearer", "https://b.example/mcp");
+  assert.equal(moved.keepsSecret, false);
+  assert.match(moved.note ?? "", /换了服务地址/);
+});

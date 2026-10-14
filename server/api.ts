@@ -138,7 +138,7 @@ import { readSpans } from "./engine/telemetry";
 import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
-import { connectMcp } from "./mcp";
+import { connectMcp, mcpSecretOnSave } from "./mcp";
 import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
@@ -1042,14 +1042,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth its secret is owned by the authorization flow, so an edit form
         // must never write it — clearing it would silently revoke the grant.
         // Switching auth mode does change ownership, so the secret is reset.
-        let secret = b.secret;
-        if (b.kind === "mcp") {
-          const wasOauth = old?.data.auth === "oauth";
-          const isOauth = data.auth === "oauth";
-          if (isOauth && wasOauth) secret = undefined;
-          else if (isOauth && !wasOauth) secret = "";
-          else if (!isOauth && wasOauth && secret === undefined) secret = "";
-        }
+        // 地址的来源（协议 / 主机 / 端口）变了也清空：凭据不能跟着地址去别的服务（server/mcp.ts mcpSecretOnSave，save_mcp 同一条）
+        const secret = b.kind === "mcp" ? mcpSecretOnSave(old?.data ?? null, data, b.secret) : b.secret;
         const saved =
           method === "POST"
             ? (await addResource(ctx, b.kind as Kind, b.name, data, secret))

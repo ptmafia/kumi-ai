@@ -118,7 +118,7 @@ export function ConnectionDrawer({
   const all = validateConnection(kind, draft);
   const errors = Object.fromEntries(FIELD_ORDER.filter((f) => all[f] && (tried || LIVE.includes(f))).map((f) => [f, all[f]]));
   const formId = `${kind}-form`;
-  const carry = savedSecretAfterSave(kind, shown, draft.auth);
+  const carry = savedSecretAfterSave(kind, shown, draft.auth, draft.url);
   // 授权状态看"保存之后"（F8 抽成纯函数）：新建或者这次才切到 OAuth，都还没授权，不给连接测试
   const authState = drawerAuthState(kind, shown, draft.auth);
   const canTest = drawerCanTest(kind, authState, readOnly) && !!discover;

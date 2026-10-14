@@ -355,7 +355,8 @@ test("端到端：@ 页面与目录后提问——模型请求里有页面内容
     assert.ok(names.includes("read_reference") && names.includes("search_references"));
     assert.equal(found, csv.id);
     // 表格文件读成结构化的行（交互卡片 §16.1 第 8 条）
-    assert.match(toolText(chat.bodies[2]), /"rows": \[\s*\{\s*"渠道": "搜索",\s*"转化率": "3\.2%"\s*\}\s*\]/);
+    // 一行数据写在同一行（shared/tool-json.ts）
+    assert.match(toolText(chat.bodies[2]), /"rows": \[\s*\{"渠道":"搜索","转化率":"3\.2%"\}\s*\]/);
     assert.deepEqual((await findRows("session_references", { sessionId: sid })).map((r: any) => r.assetId).sort(), [p.id, dir.id].sort());
   } finally {
     await chat.close();

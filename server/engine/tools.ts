@@ -21,6 +21,7 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
 import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
@@ -522,7 +523,8 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
       {
         type: "text" as const,
         text:
-          typeof value === "string" ? value : JSON.stringify(value, null, 2),
+          // 对象数组一条一行（shared/tool-json.ts：一行数据的标题和值在同一行，模型不容易读漏、对错行）
+          toolJson(value),
       },
     ],
     details: {},

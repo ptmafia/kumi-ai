@@ -1,5 +1,7 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
-import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log } from "./lib.mjs";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log, ROOT } from "./lib.mjs";
 
 const fails = [];
 const F = (type, msg) => ({ type, msg });
@@ -392,7 +394,8 @@ for (const k of CASES) if (!k.run) k.run = (ctx) => qa(k, ctx);
 // ---------------------------------------------------------------- 2 / 3 新建场景本体、接入数据
 
 const BUILD_DONE = new Set(["run_ontology_checks", "publish_ontology"]);
-const HARNESS_T0 = Date.parse("2026-10-14T21:14:00+08:00");
+// 种子写完之后建的本体才是测试建的（基线时写死成那次的开跑时间；换了副本要跟着种子走，否则会把种子里的「双 11 投放」「618 投放」也移到回收站）
+const HARNESS_T0 = process.env.STAB_T0 ? Number(process.env.STAB_T0) : statSync(join(ROOT, "seed.out")).mtimeMs + 1000;
 async function buildFlow(k, ctx) {
   const c = await ctx.client("owner", k.locale ?? "zh");
   // 前几次建的场景（以及顺带建的规则）移到回收站：每次都是「新建」的前提

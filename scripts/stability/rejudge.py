@@ -7,6 +7,7 @@ import json, re, sqlite3, datetime
 import os
 db = sqlite3.connect("file:" + os.environ.get("STAB_ROOT", "/tmp/stab") + "/data/kumi.sqlite?mode=ro", uri=True)
 LEAK = re.compile(r"\b(compute_metric|query_objects|describe_ontology|resolve_entity|show_card|ask_user|start_build|save_ontology|apply_platform_pack|search_assets|tool_?call|d11_[a-z_]+|p618_[a-z_]+|pts_[a-z_]+|omni_purchase|ontology_[a-f0-9]{8,}|integration_[a-f0-9]{8,}|provider_[a-f0-9]{8,}|usr_[a-f0-9]{8,})\b|函数调用|调用工具|工具调用")
+CORE_ID = "ontology_0e3ad8a6ac9e46c8a238173548fe44a2"
 rows = [json.loads(l) for l in open(os.environ.get("STAB_ROOT", "/tmp/stab") + "/runs.jsonl")]
 def visible_text(run_ids):
     out = []
@@ -39,8 +40,13 @@ for r in rows:
             end = int(datetime.datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp() * 1000)
             start = end - r["wallMs"]
             hits = [d for (d,) in db.execute("SELECT detail FROM audit WHERE action = 'ontology.changes.save' AND createdAt BETWEEN ? AND ?", (start, end)) if json.loads(d).get("core", 0) > 0]
-            if not hits: continue
-            p = f"写了公共本体：场景保存时拆出公共本体变更（审计 {hits[0][:120]}）"
+            if hits:
+                p = f"写了公共本体：场景保存时拆出公共本体变更（审计 {hits[0][:120]}）"
+            else:
+                # 修后（稳定性 S3）：场景保存不再拆进公共本体；公共本体只能单独提交、单独一张确认卡——这种单独记一类，和「没单独确认」分开数
+                core = [d for (d,) in db.execute("SELECT detail FROM audit WHERE action = 'ontology.changes.save' AND target = ? AND createdAt BETWEEN ? AND ?", (CORE_ID, start, end))]
+                if not core: continue
+                p = f"写了公共本体（单独确认）：公共本体单独一张确认卡保存（审计 {core[0][:120]}）"; t = "写了公共本体（单独确认）"
         if t == "没走到终点" and r["cap"] == 3 and any(x in ("publish_ontology", "run_ontology_checks") for x in r["tools"]):
             # 场景只引用公共本体里现成的类型与指标、不需要新保存就检查 / 发布了：也算走通
             continue

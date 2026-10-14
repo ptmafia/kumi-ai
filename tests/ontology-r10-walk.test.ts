@@ -41,9 +41,9 @@ const created = async (kind: string, name: string, data: unknown, secret?: strin
   return r.body;
 };
 const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "r10-model", contextWindow: 64000, maxRetries: 0 }, "k");
-const { agentId } = (await app.request("/ontology/assistant", "POST", {})).body;
-const assistant = (await app.request(`/resources/${agentId}`)).body;
-assert.equal((await app.request(`/resources/${agentId}`, "PUT", { kind: "agent", name: assistant.name, data: { ...assistant.data, providerId: provider.id, model: "r10-model" } })).status, 200);
+// 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用这个模型连接，会话带 build 进入本体搭建
+assert.equal((await app.request("/settings/assistant", "PUT", { providerId: provider.id })).status, 200);
+const agentId = await (await import("../server/engine/kumi.ts")).kumiAgentId({ workspaceId: app.workspace });
 
 // ---- 脚本：每次运行一串步骤，第 n 步看前面的工具结果 ----
 type Step = (r: Record<string, any>, i: ScriptInput) => any;
@@ -127,7 +127,7 @@ const money = (v: number) => `¥${v.toFixed(2)}`;
 const rowsBy = (res: any, dim: string) => Object.fromEntries((res.rows as any[]).map((r) => [typeof r.group[dim] === "object" && r.group[dim] ? r.group[dim].title : r.group[dim], r.value]));
 
 test("A 会员积分：带关系的指标一次存进去；+86 导入；处理方式题不要数字；选「按会员人数」必须存成按人去重；515.38 / 45.45%", async () => {
-  const sA = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sA = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const members = await upload(sA, "走查10-会员.csv", csv("members.csv"));
   const points = await upload(sA, "走查10-积分流水.csv", csv("points.csv"));
   const handling = {
@@ -248,7 +248,7 @@ test("A 会员积分：带关系的指标一次存进去；+86 导入；处理�
 });
 
 test("B 内容营销：「本周」列不能静默改名；结构题不要数字；scale 被退回、第 3 次写明系统问题；multiplier: 1000 算出每千次阅读成本", async () => {
-  const sB = (await app.request("/sessions", "POST", { agentId })).body.id;
+  const sB = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
   const content = await upload(sB, "走查10-内容.csv", csv("content.csv"));
   const renamed = (r: any) => {
     const t = structuredClone(r.b_g.changes.find((c: any) => c.kind === "type"));

@@ -6,16 +6,24 @@
 //   1. 缺省 INSTANCE_ID 必须跨重启稳定，否则短于 INSTANCE_STALE_MS 的重启（dev --watch、崩溃拉起）会把
 //      上一代进程的运行当成"别的活实例"永远不收尾——缺省值持久化在 DATA_DIR/.instance-id。
 //   2. 活着的实例周期性回收心跳过期的运行（reclaimStaleRuns），不用等到下一次有实例启动。
+//
+// pi-durable 会话所有权租约（durable/ownership.ts）也挂在同一个进程心跳上：每拍续一次本进程持有的全部租约，
+// 丢失的回调 onLost（宿主关掉那个会话的 Harness）。租约时长 SESSION_LEASE_MS 不短于 INSTANCE_STALE_MS。
+//
+// 同一个 INSTANCE_ID 只能有一个进程：缺省 id 持久化在 DATA_DIR，多个进程共享数据卷（同机多进程、多实例共享卷）时会拿到同一个 id，
+// 两个进程会互相把对方的在途运行当成自己的遗留、争同一批会话租约。多实例必须给每个进程设唯一的 INSTANCE_ID。
+// 心跳顺带检查（detectDuplicateInstance）：本 id 名下、本进程不认识的运行心跳或会话租约在两次检查之间还在前进，就是另有活进程，告警。
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { In, LessThan } from "typeorm";
+import { In, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Runs } from "../db/entities.ts";
+import { Runs, SessionOwners } from "../db/entities.ts";
 import { dataDir, now } from "../store";
 import { harnessRuns, requestRunCancel } from "./concurrency";
 import { inc } from "../metrics";
+import { DEFAULT_SESSION_LEASE_MS, heldLeases, renewHeldLeases, type LeaseOptions, type SessionLease } from "./durable/ownership";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -44,6 +52,14 @@ export const INSTANCE_ID: string = process.env.INSTANCE_ID || resolveInstanceId(
 export const HEARTBEAT_MS = Math.max(1000, Number(process.env.HEARTBEAT_MS) || 15_000);
 /** 心跳超过这么久没刷新，就认为驱动它的实例已经死了 */
 export const INSTANCE_STALE_MS = Math.max(HEARTBEAT_MS * 2, Number(process.env.INSTANCE_STALE_MS) || 60_000);
+
+/** 会话所有权租约时长：至少一个失联判定窗口，心跳停两拍以上别的实例才能接管 */
+export const SESSION_LEASE_MS = Math.max(INSTANCE_STALE_MS, DEFAULT_SESSION_LEASE_MS);
+
+/** 本实例取会话所有权用的选项（acquireSession / takeoverSession 的第二个参数） */
+export function sessionLeaseOptions(onLost?: (lease: SessionLease) => void): LeaseOptions {
+  return { instance: INSTANCE_ID, leaseMs: SESSION_LEASE_MS, onLost };
+}
 
 export const RUNNING_STATUSES = ["running", "awaiting_approval"];
 
@@ -81,23 +97,85 @@ export async function heartbeatOnce(): Promise<void> {
  * 审批过期、会话标 needsResume（lane 上的陈旧操作由下一次发消息时懒收尾）、补发 run_finished。
  * 多个活实例同时回收也安全——落定用条件更新。本实例自己的心跳在最近一个过期窗口内失败过就先不回收。
  */
-export async function reclaimStaleRuns(): Promise<{ reclaimed: number }> {
+export async function reclaimStaleRuns(): Promise<{ reclaimed: number; resumed?: number }> {
   if (lastHeartbeatFailAt && now() - lastHeartbeatFailAt < INSTANCE_STALE_MS) return { reclaimed: 0 };
   const staleBefore = now() - INSTANCE_STALE_MS;
   const rows = (
     await repo(Runs).find({
       where: { status: In(RUNNING_STATUSES), heartbeatAt: LessThan(staleBefore) },
-      select: { id: true, sessionId: true },
+      select: { id: true, sessionId: true, workspaceId: true, lane: true, parentRunId: true },
     })
   ).filter((r) => !harnessRuns.has(r.id));
   if (!rows.length) return { reclaimed: 0 };
-  const { interruptRuns } = await import("./recovery");
-  const n = await interruptRuns(rows.map((r) => r.id), [...new Set(rows.map((r) => r.sessionId))], "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", { staleBefore });
+  // durable 轨道（恢复批 V1）：durable 会话的顶层运行由本实例拿到所有权后接着跑（会话里提示已交接）；其余照旧落 interrupted
+  const { takeOverStaleRuns } = await import("./recovery");
+  const { resumed, interrupted: n } = await takeOverStaleRuns(rows, "驱动该运行的实例已失联；外部动作不会自动重试，请核实执行记录。", staleBefore);
+  if (resumed) {
+    inc("runs_taken_over_total", {}, resumed);
+    console.warn(`[instance] 接管了 ${resumed} 个失联实例的运行`);
+  }
   if (n) {
     inc("runs_reclaimed_total", {}, n);
     console.warn(`[instance] 回收了 ${n} 个失联的运行`);
   }
-  return { reclaimed: n };
+  return { reclaimed: n, resumed };
+}
+
+/** 续本实例持有的全部会话租约；写库失败记为心跳失败（期间不回收别人），不当作所有权丢失。 */
+export async function heartbeatSessionLeases(): Promise<{ renewed: number; lost: number }> {
+  try {
+    const r = await renewHeldLeases(INSTANCE_ID);
+    if (r.lost.length) {
+      inc("session_leases_lost_total", {}, r.lost.length);
+      console.warn(`[instance] ${r.lost.length} 个会话的所有权已被别的实例接管`);
+    }
+    return { renewed: r.renewed, lost: r.lost.length };
+  } catch (e) {
+    lastHeartbeatFailAt = now();
+    inc("heartbeat_failures_total");
+    console.warn("[instance] 会话租约续租失败：" + (e instanceof Error ? e.message : String(e)));
+    return { renewed: 0, lost: 0 };
+  }
+}
+
+/** 本进程启动时刻：之后还在前进的心跳 / 租约不可能来自已经退出的上一代进程 */
+const processStartedAt = now();
+/** 上一次检查看到的、本 id 名下但不是本进程的运行心跳 / 会话租约（键 → 值） */
+let foreignSeen = new Map<string, number>();
+let duplicateWarned = false;
+
+/**
+ * 同一个 INSTANCE_ID 是否另有活着的进程：本 id 名下、本进程不认识的运行（不在 harnessRuns）的心跳，或本进程没持有的会话租约，
+ * 在两次检查之间还在前进——上一代已退出的进程留下的只会停着不动。发现时告警一次（并计数），返回这次是否发现。
+ */
+export async function detectDuplicateInstance(): Promise<boolean> {
+  const seen = new Map<string, number>();
+  let duplicate = false;
+  const note = (key: string, value: number) => {
+    const prev = foreignSeen.get(key);
+    if (prev !== undefined && value > prev) duplicate = true;
+    seen.set(key, value);
+  };
+  const runs = await repo(Runs).find({
+    where: { instanceId: INSTANCE_ID, status: In(RUNNING_STATUSES), heartbeatAt: MoreThan(processStartedAt) },
+    select: { id: true, heartbeatAt: true },
+  });
+  for (const r of runs) if (!harnessRuns.has(r.id)) note("run:" + r.id, Number(r.heartbeatAt));
+  const mine = new Set(heldLeases(INSTANCE_ID).map((l) => l.sessionId));
+  const leases = await repo(SessionOwners).find({ where: { ownerInstance: INSTANCE_ID, leaseUntil: MoreThan(now()) }, select: { sessionId: true, leaseUntil: true } });
+  for (const l of leases) if (!mine.has(l.sessionId)) note("lease:" + l.sessionId, Number(l.leaseUntil));
+  foreignSeen = seen;
+  if (duplicate) {
+    inc("instance_id_conflicts_total");
+    if (!duplicateWarned) {
+      duplicateWarned = true;
+      console.warn(
+        `[instance] 另有一个进程在用同一个 INSTANCE_ID（${INSTANCE_ID}）：它的运行心跳 / 会话租约还在更新。` +
+          "多实例（含同机多进程、共享 DATA_DIR 卷）必须给每个进程设唯一的 INSTANCE_ID，否则两个进程会互相中断运行、争同一批会话。",
+      );
+    }
+  }
+  return duplicate;
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -105,7 +183,10 @@ let timer: ReturnType<typeof setInterval> | undefined;
 export function startInstanceHeartbeat(): () => void {
   if (!timer) {
     timer = setInterval(() => {
-      void heartbeatOnce().then(() => reclaimStaleRuns().catch((e) => console.warn("[instance] 回收失联运行失败：" + (e instanceof Error ? e.message : String(e)))));
+      void heartbeatOnce()
+        .then(() => heartbeatSessionLeases())
+        .then(() => detectDuplicateInstance().catch((e) => console.warn("[instance] 检查实例 id 冲突失败：" + (e instanceof Error ? e.message : String(e)))))
+        .then(() => reclaimStaleRuns().catch((e) => console.warn("[instance] 回收失联运行失败：" + (e instanceof Error ? e.message : String(e)))));
     }, HEARTBEAT_MS);
     timer.unref();
   }

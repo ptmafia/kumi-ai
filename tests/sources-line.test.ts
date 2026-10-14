@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 const { sourceChips, parseSources } = await import("../shared/sources.ts");
-const { SourcesLine, SourcesPanel, chipLabel, sourceDetail } = await import("../src/features/conversation/SourcesLine.tsx");
+const { SourcesLine, SourcesPanel, chipLabel, chipVersion, sourceDetail } = await import("../src/features/conversation/SourcesLine.tsx");
 const { liveReducer, initialLive } = await import("../src/features/conversation/runState.ts");
 type SourceRef = import("../shared/sources.ts").SourceRef;
 
@@ -27,6 +27,9 @@ test("折叠：同类不超过 2 个逐个显示，多于 2 个折叠成「本�
   const three = sourceChips([onto(1), onto(2), onto(3), asset]);
   assert.equal(three.length, 2);
   assert.equal(chipLabel(three[0]), "本体·3 个");
+  // 单个本体标签带版本号（UX 审查 #25）；折叠的、资产、记忆不带
+  assert.deepEqual(two.map(chipVersion), ["v1", "v2", null, null]);
+  assert.equal(chipVersion(three[0]), null);
   assert.equal(three[0].items.length, 3);
 });
 
@@ -42,6 +45,9 @@ test("一行：「用到：」+ 标签 +「来源」；没有出处时不显示�
   const closed = renderToStaticMarkup(h(SourcesLine, { sources: [onto(3, { name: "DTC 投放" }), asset, mem] }));
   assert.match(closed, /用到：.*本体·DTC 投放.*资产·双11复盘.*记忆·你偏好先给结论.*来源/s);
   assert.doesNotMatch(closed, /data-sources-panel/, "默认收起");
+  assert.match(closed, /本体·DTC 投放<\/span><span[^>]*data-source-version[^>]*>v3</);
+  // 「来源」按钮不在会换行的标签区里：和「用到：」同一行
+  assert.match(closed, /<\/span><\/button><\/span><button[^>]*aria-expanded="false"/);
   assert.match(closed, /aria-expanded="false"/);
   const open = renderToStaticMarkup(h(SourcesLine, { sources: [onto(3, { name: "DTC 投放" }), asset, mem], defaultOpen: true }));
   assert.match(open, /收起来源/);

@@ -84,7 +84,14 @@ export function FilePreviewBody({
 }
 
 
-export type ProjectPreviewState = { status: "idle" | "starting" | "ready" | "failed"; url?: string; error?: string; log?: string[] };
+export type ProjectPreviewState = {
+  status: "idle" | "starting" | "ready" | "failed";
+  url?: string;
+  error?: string;
+  log?: string[];
+  /** 前端判断：false = 重试也不会好（平台没开通执行服务、没有权限等 4xx），不给「重试」 */
+  retryable?: boolean;
+};
 
 /**
  * 项目包的运行预览面板（纯展示）：未启动 → 「启动预览」；启动中 → 阶段日志；就绪 → 嵌入预览；失败 → 原因与重试。
@@ -125,7 +132,7 @@ export function ProjectPreviewPanel({ state, canStart, onStart }: { state: Proje
       ) : state.status === "failed" ? (
         <>
           <p role="alert" className="m-0 max-w-xl text-ui whitespace-pre-wrap text-err-fg">{state.error}</p>
-          {canStart && (
+          {canStart && state.retryable !== false && (
             <Button variant="secondary" size="sm" onClick={() => onStart(true)}>
               {t("重试")}
             </Button>

@@ -10,9 +10,11 @@ import { createElement, useCallback, useEffect, useMemo, useRef, useState } from
 import type { CardDetails } from "../../../shared/cards/types";
 import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
+import { buildChip, buildIntentHint, buildOptionsFor } from "@/features/home/kumiBuild";
+import { useBuildGate } from "@/features/home/useBuildGate";
 import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
-import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
+import type { AgentConfig, Bootstrap, Resource, Session, SessionBuild, SessionBuildKind } from "../../../shared/types";
 import { canEdit as canConfigureRole, canRun } from "@/app/permissions";
 import { go } from "@/app/useRoute";
 import { detectArtifact, type DetectedArtifact } from "@/lib/artifact";
@@ -20,7 +22,7 @@ import { approvalOrigin } from "./ApprovalCard";
 import { localApprovalLabel } from "./labels";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
-import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
+import { INTERRUPTED_TEXT, approvalTimeoutOf, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox, takeOutboxExtras, takeOutboxReferences, type OutboxExtras } from "./outbox";
 import { addReference, rememberRefs, visibleRefsPath, type ReferenceRef } from "./references";
 import type { ScopeItem } from "./ReferenceScope";
@@ -38,23 +40,25 @@ import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo }
 import { limitedSummary } from "../../../shared/run-guard";
 import { formatElapsed, runActivity, workingMs } from "./runActivity";
 import { lastTurnSteps, usePhaseStart } from "./RunStatus";
-import type { PendingApproval, Turn } from "./types";
+import type { PendingApproval, PendingQuestion, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 import { forgetFolder, lastFolder } from "@/features/assets/library";
 import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
-import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
+import { capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
 import { agentGroup, mentionableAgents, readRecentMentions, recallLast, rememberMention, responderOf } from "./mentionAgents";
-import { builderAgentIds } from "@/app/builderAgents";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { isKumiConfig } from "../../../shared/assistant.ts";
+import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { locale } from "@/lib/i18n";
 import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
 import type { SourceRef } from "../../../shared/sources";
+import { withSubagentUsage } from "../../../shared/run-usage.ts";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -188,6 +192,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const stream = useRunStream({
     sessionId,
     onReviewUpdated: () => reloadReviews(),
+    // 搭建模式变了（start_build / end_build / 步数 / 发布收尾，build_mode 事件）：就地更新页头
+    // 会话名跟着搭建对象的名字走（服务端 build-modes nameBuildSession 同一条规则：用户自己改过名就不动）
+    onBuild: (build) => setDetail((d) => (d ? { ...d, session: { ...d.session, build, ...(build?.target?.name && !build.keepName ? { name: build.target.name } : {}) } } : d)),
     onFinished: () => {
       loadScope();
       void stream
@@ -214,6 +221,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     else return;
     setResponderId(null);
   }, []);
+  /** 「+ → 让 Kumi 搭」选中的搭建（发送时先进入它；发出去就清掉） */
+  const [buildChoice, setBuildChoice] = useState<SessionBuildKind | null>(null);
+  /** 选「做应用」先查前置条件（与应用页「新建应用」同一个说明对话框） */
+  const buildGate = useBuildGate();
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
   const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */
@@ -449,7 +460,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // Kumi 会话：技能与模型按运行时同一规则补上（kumiView），/ 选择与推理深度才和实际运行一致
   const agent = useMemo(() => kumiView(rawAgent, data.resources, data.settings), [rawAgent, data.resources, data.settings]);
   // 能点名的 Agent：普通会话、能发消息的人；规则与服务端一致（server/engine/mention.ts）
-  const builders = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
+  const builders = useMemo(() => hiddenAgentIds(data.settings ?? {}), [data.settings]);
   const mentionable = useMemo(
     () => (detail && canEdit && (detail.session.kind ?? "conversation") === "conversation" ? mentionableAgents(data.resources, { mainAgentId: detail.session.agentId, builderIds: builders }) : []),
     [detail?.session.agentId, detail?.session.kind, canEdit, data.resources, builders],
@@ -482,12 +493,24 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     if (live.running) setFinishedAnnouncement(null);
     wasRunning.current = live.running;
   }, [live.running]);
+  // 等确认的写操作只有运行发起人能处理（服务端 decideApproval，安全复审 K）：「等你处理」只数我的；别人的写成「等待 <名字> 确认」
+  const mineApproval = (a: PendingApproval) => !a.requestedBy || a.requestedBy.id === data.user.id;
+  const myApprovals = live.approvals.filter(mineApproval).length;
+  const approvalWaitingFor = myApprovals === 0 ? (live.approvals.find((a) => !mineApproval(a))?.requestedBy?.name || (live.approvals.length ? t("发起人") : null)) : null;
+  // 提问同样只有运行发起人能回答：「等你回答」只数我的；别人的写成「等待 <名字> 回答」
+  const mineQuestion = (q: PendingQuestion) => !q.requestedBy || q.requestedBy.id === data.user.id;
+  const myQuestions = live.questions.filter(mineQuestion).length;
+  const questionWaitingFor = myQuestions === 0 ? (live.questions.find((q) => !mineQuestion(q))?.requestedBy?.name || (live.questions.length ? t("发起人") : null)) : null;
+  /** 这张提问卡在等别人回答：他的名字（我自己的为 null） */
+  const questionWaitingForOf = (q: { requestedBy?: { id: string; name: string } }): string | null => (q.requestedBy && q.requestedBy.id !== data.user.id ? q.requestedBy.name || t("发起人") : null);
   // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
   const rawActivity = runActivity({
     running: live.running,
     sending: !!live.pendingUser,
-    approvals: live.approvals.length,
-    questions: live.questions.length,
+    approvals: myApprovals,
+    waitingFor: approvalWaitingFor,
+    questions: myQuestions,
+    questionWaitingFor,
     phase: live.phase,
     reasoning: live.reasoning,
     steps: lastTurnSteps(turns),
@@ -536,8 +559,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label, a.preview);
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
-    timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
+    timeoutSeconds: approvalTimeoutOf(a, agentOf(a.agentId)?.data),
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
+    // 只有发起这次运行的人能确认（服务端 decideApproval 同一条）：别人看到「等待 <名字> 确认」
+    waitingFor: a.requestedBy && a.requestedBy.id !== data.user.id ? a.requestedBy.name || t("发起人") : null,
   });
   // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
   const reconnect = () =>
@@ -596,7 +621,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     // 出处（「用到：」）：正在跑的这次用事件里的，跑完的用会话详情里的 runs[].sources
     const live = liveSourcesFor(turn);
     const sources = live ?? (r as { sources?: SourceRef[] }).sources;
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...(Number(r.credits) > 0 ? { credits: Number(r.credits) } : {}), ...(sources?.length ? { sources } : {}) };
+    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;
@@ -615,6 +640,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mentionView,
     canEdit,
     canConfigure,
+    // Kumi 会话的「以后自动执行」按人生效：能运行的人都能给自己勾（UX 审查 #17）；
+    // 所有者关了「允许成员设置自动执行」时个人授权不生效（服务端同样不放行、不让新加），卡上不给这个勾选
+    canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) && data.assistant?.memberAutoApprove !== false : canConfigure,
     archived: !!session?.archived,
     running: live.running,
     liveRun: activity ? { activity, reasoningMs: live.reasoningMs } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,
@@ -622,6 +650,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     artifacts,
     liveStepIds,
     approvalView,
+    questionWaitingFor: questionWaitingForOf,
     onDecide: decide,
     onUndoRule: canEdit && !session?.archived ? undoRule : undefined,
     onRetry: retry,
@@ -630,6 +659,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     onContinue: continueRun,
     onRetryConnected: retryConnected,
     onRetryPublish: retryConnected ? () => void doSend(t("刚才发布应用没有成功，请检查原因、修正后重新发布。")) : undefined,
+    // 「已发布，现在就可以问」卡上的建议问题：点了直接作为下一条消息发出（效果图 05）；正在运行时等这一轮做完
+    onAsk: retryConnected ? (text: string) => void doSend(text) : undefined,
+    askBlocked: canEdit && !session?.archived && (live.running || sending) ? t("这一轮做完后就能点") : undefined,
     imageSrc,
     fileSrc,
     onDownloadFile: downloadFile,
@@ -674,7 +706,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           }
         : undefined,
     // 分支操作（spec Phase 5）：重新生成 = 原文重发；编辑重发 = 把原文放进输入框、发送时走 resend；
-    // 切换分支 = navigate 到目标叶子后重新拉取；标签用浏览器的 prompt 收一行文本。
+    // 切换分支 = navigate 到兄弟信息给的目标分支后重新拉取；标签用浏览器的 prompt 收一行文本。
     // 重新生成沿用原来的回答者（点名块里的 Agent，服务端判定）；它不能用了 → 409 agent_unavailable，给「改由主 Agent 回答」
     onRegenerate: (turn) => {
       if (!turn.user || sending) return;
@@ -736,10 +768,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）。
   // 会话没设置时跟随「这次运行的 Agent」：点名了别的 Agent 就显示它的实际值，悬停说明（at-agent 设计 §3.4）
   const sessionMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
-  const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
+  // Kumi 会话：确认方式不能比「Kumi 助手 → 权限与执行」里设的更宽松（被点名的 Agent 也一样，服务端 approval-mode.ts 同一条）
+  const approvalCap = isKumiConfig(agent?.data) ? (data.assistant?.approval ?? "ask") : undefined;
+  const responderMode = responderAgent && !detail?.session.approvalMode ? capApprovalMode(effectiveApprovalMode(null, responderAgent.data), approvalCap) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  // Kumi 会话（单一主助手设计 §3.1）：能发消息的人都能在「始终询问 / 重要操作时询问」之间换，没有「自动运行」
+  // Kumi 会话：能编辑这个会话的人就能换确认方式，最宽松到所有者在「权限与执行」里设的那一档（approvalCap）
   const kumiSession = isKumiConfig(agent?.data);
   const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
@@ -759,11 +793,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     value: draft,
     onChange: setDraft,
     mode: composerMode({ draft, running: live.running, sending, archived: !!session?.archived, canEdit, attachments: attachments.length }),
-    placeholder: live.running ? t("Agent 运行中，可以补充要求…") : responderAgent
+    // Kumi 会话一律「问 Kumi…」，与首页同一句（一致性审查附录 A-2；运行中也一样，补充要求照常发；选了「+ → 让 Kumi 搭」时标签已经写明要搭什么）；
+    // @ 了别的 Agent 时写给它
+    placeholder: responderAgent && !live.running
         ? t("给 {name} 发消息", { name: responderAgent.name })
+        : kumiSession
+          ? t("问 Kumi…")
+        : live.running ? t("运行中，可以补充要求…")
+        : buildChoice
+          ? buildIntentHint({ kind: buildChoice })
         : agent && mentionable.length
           ? t("给 {name} 发消息，@ 提及其他 Agent 或引用资产，/ 使用技能或模板", { name: agent.name })
-          : COMPOSER_PLACEHOLDER,
+          : agent
+            ? t("给 {name} 发消息，@ 引用资产，/ 使用技能或模板", { name: agent.name })
+            : COMPOSER_PLACEHOLDER,
     readonlyText: t("你是查看者，无法发送消息"),
     commands,
     enableCommand,
@@ -788,6 +831,17 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
           locked: live.running ? t("当前运行结束后再请其他 Agent 回答") : null,
         }
       : undefined,
+    // 「+」菜单的「让 Kumi 搭」：Kumi 自己回答的会话、能编辑的人（没权限的项不放）；@ 了别的 Agent 时不给
+    // 已经在某种搭建里时不再列它（选了也不会变）；选别的就换成那种搭建
+    build:
+      kumiSession && !responderAgent && canEdit
+        ? {
+            options: buildOptionsFor(data.workspace.role).filter((o) => !(detail?.session.build?.active && detail.session.build.kind === o.id)),
+            value: buildChoice,
+            onChange: (id: string | null) => (id ? buildGate.gate(id as SessionBuildKind, () => setBuildChoice(id as SessionBuildKind)) : setBuildChoice(null)),
+            ...(buildChoice ? { chip: buildChip({ kind: buildChoice }) } : {}),
+          }
+        : undefined,
     agentGroup: mentionable.length
       ? {
           forQuery: (q: string, limit?: number) => agentGroup(mentionable, { query: q, recentIds: recentMentions, popularIds: data.popularAgentIds ?? [], locale: locale(), limit }),
@@ -805,7 +859,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(kumiSession ? { noSolo: true } : {}), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalCap ? { cap: approvalCap } : {}), sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -833,18 +887,42 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       // / 技能或模板可以和 @ 引用、附件同用（docs/superpowers/specs/2026-10-08-composer-design.md §2）
-      void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
-        ...(cmd ? { command: cmd } : {}),
-        reasoningLevel: reasoning,
-        mention: mentionOf(responderAgent),
-      });
+      const go = () =>
+        void doSend(text, attachments.length ? attachments : undefined, references.length ? references : undefined, {
+          ...(cmd ? { command: cmd } : {}),
+          reasoningLevel: reasoning,
+          mention: mentionOf(responderAgent),
+        });
+      // 「+ → 让 Kumi 搭」选了一种：先进入搭建（下一条消息起是搭建模式，页头跟着变），再发这条
+      const kind = buildChoice;
+      if (kind && !(detail?.session.build?.active && detail.session.build.kind === kind)) {
+        setSending(true);
+        void post<{ build: SessionBuild }>(`/sessions/${sessionId}/build/start`, { kind })
+          .then((r) => {
+            setDetail((d) => (d ? { ...d, session: { ...d.session, build: r.build } } : d));
+            setBuildChoice(null);
+            go();
+          })
+          // 被套餐拦下（402，例如应用数满了）：外壳统一弹升级对话框，不再叠提示
+          .catch((e) => {
+            const err = e as { status?: number; code?: unknown };
+            if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("没能进入搭建：{message}", { message: (e as Error).message }));
+          })
+          .finally(() => setSending(false));
+        return;
+      }
+      setBuildChoice(null);
+      go();
     },
     onSteer: async (m: "steer" | "followUp" | "nextRun") => {
       // 运行中加的附件随插话一起发出（走查 11 S7：附件留在输入框，Agent 说 attachments 是空的）
       const blocker = attachmentsBlocker(attachments);
       if (blocker) return void toast.error(blocker);
       const sent = attachments.filter((a) => a.uploadId);
-      if (!(await steer(draft.trim(), m, sent.map((a) => a.uploadId!)))) return;
+      const steered = await steer(draft.trim(), m, sent.map((a) => a.uploadId!));
+      // 插话的瞬间这一轮刚结束：照常作为新消息发出（不然这句话被吞掉，草稿留在输入框里）
+      if (steered === "ended") return void doSend(draft.trim(), sent.length ? sent : undefined, references.length ? references : undefined, { reasoningLevel: reasoning, mention: mentionOf(responderAgent) });
+      if (!steered) return;
       setDraft("");
       if (sent.length) {
         setLocalPreviews((cur) => {
@@ -873,11 +951,17 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     agent,
     canEdit,
     live,
+    /** 等我处理的确认与提问数（别人发起的运行里的确认不算，安全复审 K） */
+    myAwaiting: myApprovals + myQuestions,
+    /** 等别人确认时那个人的名字（我这边没有要处理的确认时），步骤与状态行写「等待 <名字> 确认」 */
+    approvalWaitingFor,
     /** 展开给 <Transcript> */
     transcript,
     finishedAnnouncement,
     /** 展开给 <Composer>（value / onChange / mode / placeholder / readonlyText / onSend / onSteer / onStop） */
     composer,
+    /** 「+ → 做应用」前置条件没满足时的说明对话框（页面渲染它） */
+    buildGateDialog: buildGate.dialog,
     /** 直接发送一段输入（带失败后的重新同步），例如 M2 的「保存并发送」 */
     send: doSend,
     /** 刚才的发送因积分用完被拒绝（计费 B3：输入框上方的提示条） */
@@ -907,7 +991,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return !!page;
     },
     /** 会话菜单改名 / 归档后就地更新本页的会话（不等重新加载） */
-    patchSession: (p: Partial<Pick<Session, "name" | "archived">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
+    patchSession: (p: Partial<Pick<Session, "name" | "archived" | "build">>) => setDetail((d) => (d ? { ...d, session: { ...d.session, ...p } } : d)),
     reconnect,
     /** 正在发起评审的卡片（StartReviewDialog）；发起后重拉状态条 */
     reviewing,

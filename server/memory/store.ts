@@ -4,7 +4,7 @@
 //   - 写入都过 shared/personal-memory.ts 的规则（不记的内容）与去重：同类里相似度 ≥ 0.6 的当作同一件事，新的覆盖旧的、来源换成这次；
 //   - 审计只记开关切换与清空，不记内容。
 import { In, IsNull } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { getDataSource, repo, tx } from "../db/data-source.ts";
 import { Assets, Memberships, SessionDigests, Sessions, UserMemories, Workspaces, type UserMemoryRow } from "../db/entities.ts";
 import { audit, fail, id as newId, requireInteractive, requireOwner, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
@@ -121,6 +121,25 @@ export async function writeMemory(o: MemoryOwner, m: { content: string; category
   if (reason) return { ok: false, reason };
   const category = normalizeCategory(m.category);
   const confidence = clampConfidence(m.confidence);
+  // 先读、再判相似、再插入 / 淘汰：同一个人的写入必须串行，否则并发整理会插出相似的两条、超过上限。
+  // 在整理事务里调用时加入外层事务（锁已在事务开头拿过，重复拿同一把事务级锁不阻塞）
+  return tx(async () => {
+    await lockMemoryOwner(o);
+    return writeLocked(o, { content, category, confidence, sourceSessionId: m.sourceSessionId, origin: m.origin }, at);
+  });
+}
+
+/**
+ * 在当前事务里按 (workspaceId, userId) 串行化个人记忆的写入：pg 用事务级 advisory lock（提交 / 回滚时自动释放）；
+ * sqlite 的事务本就持进程内锁、整段串行，不用再做什么。必须在 tx() / transaction() 里调用。
+ */
+export async function lockMemoryOwner(o: MemoryOwner): Promise<void> {
+  if (getDataSource().options.type !== "postgres") return;
+  await tx((m) => m.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`user_memories:${o.workspaceId}:${o.userId}`]));
+}
+
+async function writeLocked(o: MemoryOwner, m: { content: string; category: MemoryCategory; confidence: number; sourceSessionId?: string | null; origin: MemoryOrigin }, at: number): Promise<WriteResult> {
+  const { content, category, confidence } = m;
   const existing = await ownMemories(o);
   const same = existing
     .map((e) => ({ e, s: memorySimilarity(e.content, content) }))

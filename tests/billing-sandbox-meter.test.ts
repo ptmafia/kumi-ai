@@ -43,7 +43,7 @@ const { fail } = await import("../server/store.ts");
 const sandbox = await import("../server/engine/sandbox.ts");
 const sm = await import("../server/billing/sandbox-meter.ts");
 const { SANDBOX_COST_MICROS_PER_MINUTE, SANDBOX_MILLI_PER_MINUTE, SANDBOX_METER_INTERVAL_MS } = await import("../shared/billing/types.ts");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
 import type { Context } from "../server/store.ts";
 
 const MIN = 60_000;

@@ -176,7 +176,7 @@ test("可用性：API Key、应用发起的运行没有 show_card；评估、调
 
 test("本体变更清单卡片展示过的运行里，show_card 不再接受「采纳 / 忽略」清单卡片（走查 8：模型又自做一张重复清单）", async () => {
   const { showCardTool, markChangesCardShown, DUPLICATE_CHANGES_CARD } = await import("../server/engine/cards/show-card.ts");
-  const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+  const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
   const tool = showCardTool();
   const tc = { runId: "run_dup_changes", sessionId: "s", ctx: { workspaceId: app.workspace, userId: "u", role: "owner" } } as any;
   markChangesCardShown("run_dup_changes");
@@ -186,7 +186,7 @@ test("本体变更清单卡片展示过的运行里，show_card 不再接受「�
 
 test("本体变更清单展示过之后，只读的检查结果清单照常展示（走查 10：检查结果被误拦）", async () => {
   const { showCardTool, markChangesCardShown, looksLikeChangeList } = await import("../server/engine/cards/show-card.ts");
-  const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+  const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
   const tool = showCardTool();
   const tc = { runId: "run_checks_after_changes", sessionId: "s", ctx: { workspaceId: app.workspace, userId: "u", role: "owner" } } as any;
   markChangesCardShown("run_checks_after_changes");

@@ -269,8 +269,8 @@ test("写回广告平台按套餐：免费版建自动执行规则即拦；降�
 });
 
 test("用量来源：自动规则会话记 rule；变更前后对比发起的评估会话记 compare（sourceRef = 评估任务），普通评估仍是 eval", async () => {
-  assert.equal(M.sourceOfRun("automation", "agent_x", []), "rule");
-  assert.equal(M.sourceOfRun("automation", "agent_x", ["agent_x"]), "rule", "构建助手被请来分析也算自动规则");
+  assert.equal(M.sourceOfRun("automation"), "rule");
+  assert.equal(M.sourceOfRun("automation", JSON.stringify({ kind: "ontology", active: true })), "rule", "搭建中的会话被规则请来分析也算自动规则");
   const agent = await resource(ctx, analyst.id, "agent");
   const auto = await createSession(ctx, analyst.id, "自动规则 · 测试", { kind: "automation" });
   const m1 = await M.runMeterFor(ctx, agent as any, auto.id);

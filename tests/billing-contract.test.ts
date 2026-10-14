@@ -28,7 +28,7 @@ test("通知：billing 种类按事件写句子（积分的三档由 B3 补）�
   const n = (event: string) => ({ kind: "billing" as const, actorName: "", data: { event }, assetId: null, assetAvailable: false });
   assert.equal(notificationText(n("credits_80")), "本月积分已用了 80%");
   assert.equal(notificationText(n("credits_100")), "本月积分已用完，新的问题暂时不能发送");
-  assert.equal(notificationText(n("credits_out")), "积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话已请 Agent 写出总结，购买积分或升级后可以继续提问");
+  assert.equal(notificationText(n("credits_out")), "积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话会先写出总结，购买积分或升级后可以继续提问");
   assert.equal(notificationText(n("something_new")), "套餐与账单有新的提醒");
   assert.deepEqual(notificationTarget(n("credits_80")), { name: "settings", tab: "billing" });
 });

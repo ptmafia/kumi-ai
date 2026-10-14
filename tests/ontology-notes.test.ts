@@ -121,10 +121,10 @@ test("说明的句子（三语）：作用在哪里 + 有触发词时加半句�
   const g = { on: "campaign", triggers: ["退款", "净额"] };
   assert.equal(say("zh", guidanceSentence(g, titles, "zh")), "作用于广告活动 · 问到『退款』『净额』时提醒 Agent");
   assert.equal(say("en", guidanceSentence({ on: "campaign", triggers: ["refund", "net"] }, titles, "en")), 'Applies to 广告活动 · Reminds the Agent when someone asks about "refund", "net"');
-  assert.equal(say("ja", guidanceSentence(g, titles, "ja")), "广告活动 に適用 · 『退款』『净额』について聞かれたら Agent に注意を促します");
+  assert.equal(say("ja", guidanceSentence(g, titles, "ja")), "广告活动 に適用 · 『退款』『净额』について聞かれたらエージェントに注意を促します");
   assert.equal(say("zh", guidanceSentence({ metric: "platform_roas" }, titles, "zh")), "用于指标ROAS（平台口径）");
   assert.equal(say("en", guidanceSentence({}, titles, "en")), "Whole ontology");
   assert.equal(say("zh", guidanceSentence({ triggers: ["复购"] }, titles, "zh")), "整个本体 · 问到『复购』时提醒 Agent");
   assert.equal(triggersPhrase([], "zh"), null);
-  assert.equal(say("ja", triggersPhrase(["返金"], "ja")!), "『返金』について聞かれたら Agent に注意を促します");
+  assert.equal(say("ja", triggersPhrase(["返金"], "ja")!), "『返金』について聞かれたらエージェントに注意を促します");
 });

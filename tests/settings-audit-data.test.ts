@@ -157,11 +157,12 @@ test("DataPage：运行时版本只给平台管理员看，标签不出现内部
     h(DataPage, { data: { workspace: { id: "w", name: "Martech 工作空间", role: "viewer" }, settings: { sandboxReady: false, allowPrivateIntegrations: false, storage: { database: "postgres", retentionDays: 30 } }, isPlatformAdmin: false } as any }),
   );
   // 普通成员（含工作空间所有者）不显示运行时版本这一行
-  assert.doesNotMatch(html, /Pi Core|运行时/);
+  // 「运行时版本」这一行（数据处理说明里「Kumi 运行时，…」是普通句子，不算）
+  assert.doesNotMatch(html, /Pi Core|运行时版本/);
   const owner = renderToStaticMarkup(
     h(DataPage, { data: { workspace: { id: "w", name: "W", role: "owner" }, settings: {}, isPlatformAdmin: false } as any }),
   );
-  assert.doesNotMatch(owner, /Pi Core|运行时/);
+  assert.doesNotMatch(owner, /Pi Core|运行时版本/);
   assert.match(html, />查看者</);
   // 数据库类型只给平台管理员看（走查 K-48）
   assert.doesNotMatch(html, /PostgreSQL/);

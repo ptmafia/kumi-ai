@@ -689,7 +689,24 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
     ...(run.pii.length ? { piiColumns: run.pii.map((c) => c.column) } : {}),
   });
   if (run.status === "done") await dropStoredFile(ctx, run, "done");
+  // 导入的是分组规则的目标或成员（例如营销活动）：按已发布的分组规则归类，发布后导入的清单马上能按营销活动算
+  if (run.status === "done" && (run.counts.create || run.counts.update) && (await groupingTouches(ctx, run.type))) {
+    const { applyPublishedGrouping } = await import("./publish.ts");
+    await applyPublishedGrouping(ctx);
+  }
   return (await withNames([run]))[0];
+}
+
+/** 公共本体已发布的分组规则用到这个类型（目标或成员）：按全名或去掉场景前缀的名字比；读不到公共本体时 false */
+async function groupingTouches(ctx: Context, type: string): Promise<boolean> {
+  const { getOntology, ontologyData } = await import("./defs.ts");
+  const pub = await getOntology(ctx, "core", { need: "view" }).then((a) => ontologyData(a).published, () => null);
+  if (!pub?.groupingRules?.length) return false;
+  const bare = type.slice(type.lastIndexOf(".") + 1);
+  return pub.groupingRules.some((r) => {
+    const l = pub.links.find((x) => x.name === r.link);
+    return [r.target.type, l?.from, l?.to].some((n) => n === type || n === bare);
+  });
 }
 
 /** 续传：失败的、或中断了（运行中但很久没动静）的导入，从上次的进度接着写 */

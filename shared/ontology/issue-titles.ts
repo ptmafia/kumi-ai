@@ -1,7 +1,7 @@
 /**
  * 发布检查的问题给营销人员看（真实模型走查 9 阻断 1）：参数里的英文名换成标题（「cost_per_engagement」→「单次互动成本」）。
  * 只看路径指向定义条目的问题（types.* / links.* / measures.* / metrics.* / constraints.* / actions.* / guidance.*）；
- * 路径和参数里的名字原样留在 path（给构建助手按名字改），只换显示用的参数。纯函数。
+ * 路径和参数里的名字原样留在 path（给搭建模式按名字改），只换显示用的参数。纯函数。
  */
 import type { Issue } from "./issues.ts";
 import { isMetricReuse, type MetricDef, type OntologyDef } from "./types.ts";

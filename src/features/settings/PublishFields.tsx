@@ -31,7 +31,7 @@ export function PublishToggle({
     <>
     <SwitchRow
       title={t("启用应用发布")}
-      description={t("开启后，Agent 做好的应用可以发布上线（每次都要你确认），资产库里的页面也能直接发布。发布后，拿到地址的人都能打开。")}
+      description={t("开启后，Kumi 做好的应用可以发布上线（每次都要你确认），资产库里的页面也能直接发布。发布后，拿到地址的人都能打开。")}
     >
       <Switch checked={enabled} disabled={busy} onCheckedChange={onChange} aria-label={t("启用应用发布")} />
     </SwitchRow>

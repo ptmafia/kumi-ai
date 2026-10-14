@@ -5,7 +5,7 @@
 // 每次有新的出处就发一条 sources_used 事件（带这次运行到目前为止的全部出处，前端整体替换），回答上方显示「用到：…」；
 // 事件落在 events 表，会话详情按运行取最后一条（server/engine/session-read.ts），刷新后照样显示。
 // 只记顶层运行（子 Agent 的运行不单独显示）；运行结束时清掉内存里的记录。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage } from "./agent-types.ts";
 import { emit } from "../runtime";
 import { runOf } from "./run-context";
 import { onRunFinished } from "./run-hooks";
@@ -41,6 +41,8 @@ export function noteSources(t: { ctx: Context; runId: string }, refs: SourceRef[
     if (!t.runId || !refs.length) return;
     const rec = runOf(t.runId);
     if (!rec || rec.parentRunId) return;
+    // durable 轨道：出处在会话文档 kumi.sources 里（与工具结果同一会话，崩溃恢复后不丢），宿主 watch 到变化再发 sources_used
+    if (rec.durable) return rec.durable.noteSources(refs);
     const cur = byRun.get(t.runId) ?? new Map<string, SourceRef>();
     let changed = false;
     for (const r of refs) {
@@ -98,18 +100,6 @@ export function sourcesFromTool(toolName: string, args: Record<string, unknown>,
   return [];
 }
 
-/** after_tool：成功的读取 / 检索记下出处（不改结果） */
-export function createSourcesAfterTool(): HookHandler<"after_tool"> {
-  return (event) => {
-    if (event.isError) return undefined;
-    const runId = (event as { runId?: string }).runId ?? "";
-    const rec = runOf(runId);
-    if (!rec) return undefined;
-    const refs = sourcesFromTool(event.toolName, (event.args ?? {}) as Record<string, unknown>, event.content);
-    if (refs.length) noteSources({ ctx: rec.ctx, runId }, refs);
-    return undefined;
-  };
-}
 
 /** 用户消息里 @ 的资产（引用块） */
 function referencedAssets(prompt: AgentMessage[] | undefined): SourceRef[] {
@@ -132,17 +122,9 @@ async function injectedMemories(rec: NonNullable<ReturnType<typeof runOf>>): Pro
 }
 
 /** before_run：记下这条消息 @ 的资产、注入的个人记忆（不加消息） */
-export function createSourcesBeforeRun(): HookHandler<"before_run"> {
-  return async (event) => {
-    try {
-      const runId = (event as { runId?: string }).runId ?? "";
-      const rec = runOf(runId);
-      if (!rec || rec.parentRunId) return undefined;
-      const refs = [...referencedAssets(event.prompt), ...(await injectedMemories(rec).catch(() => []))];
-      if (refs.length) noteSources({ ctx: rec.ctx, runId }, refs);
-    } catch (e) {
-      console.warn("[sources] 记出处失败：" + (e instanceof Error ? e.message : String(e)));
-    }
-    return undefined;
-  };
+/** 一条消息开始时的出处：@ 的资产 + 注入的「关于你」（durable 轨道交给 submitKumiTurn 在清零后记下） */
+export async function turnSources(rec: NonNullable<ReturnType<typeof runOf>>, text: string): Promise<SourceRef[]> {
+  if (rec.parentRunId) return [];
+  return [...referencedAssets([{ role: "user", content: text } as AgentMessage]), ...(await injectedMemories(rec).catch(() => []))];
 }
+

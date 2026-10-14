@@ -1,6 +1,7 @@
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
+import { connectionUrlOf, originOf } from "../../../../shared/connection-secret.ts";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
@@ -140,13 +141,25 @@ const RANGE_TEXT: Record<keyof typeof RANGE, string> = {
   maxRetries: t("请输入 0 到 5 之间的整数"),
 };
 
+/**
+ * 已保存的 API Key 在这次保存之后还在不在（与服务端 shared/connection-secret.ts 同一判定，遗留 b）：Base URL 换了来源
+ * （协议 / 主机 / 端口）或内置服务商换了，保存时清掉原来的 Key，表单提示并要求填新的。target 是这次要保存的 data（或只给 Base URL）。
+ */
+export function providerSecretAfterSave(saved: Pick<Resource, "data" | "hasSecret"> | null, target: string | { protocol?: string; baseUrl?: string; builtinProvider?: string }): { keepsSecret: boolean; note: string | null } {
+  const had = !!saved?.hasSecret;
+  if (!saved || !had) return { keepsSecret: had, note: null };
+  const next = typeof target === "string" ? { ...saved.data, baseUrl: target } : target;
+  if (originOf(connectionUrlOf("provider", next)) === originOf(connectionUrlOf("provider", saved.data))) return { keepsSecret: true, note: null };
+  return { keepsSecret: false, note: t("换了服务地址：原来的 API Key 会在保存时清除，请为新地址填写 API Key。") };
+}
+
 /** 与服务端 providerSchema 一致的校验；没有已存密钥时 API Key 必填（基线 §6）。 */
 export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: boolean }): ProviderErrors {
   const e: ProviderErrors = {};
   if (!d.name.trim()) e.name = t("请输入连接名称");
   else if (d.name.trim().length > 80) e.name = t("名称最多 80 个字");
   if (d.protocol === "builtin") {
-    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择模型服务商");
+    if (!d.builtinProvider.trim()) e.builtinProvider = t("请选择模型服务");
   } else if (!d.baseUrl.trim()) e.baseUrl = t("请输入 Base URL");
   else if (!/^https?:\/\//i.test(d.baseUrl.trim())) e.baseUrl = t("Base URL 要以 http:// 或 https:// 开头");
   if (!d.model.trim()) e.model = d.protocol === "builtin" ? t("请选择模型") : t("请输入模型 ID");
@@ -181,12 +194,13 @@ export function toProviderPayload(d: ProviderDraft) {
 /** "128k 上下文"（spec §12.2 新增）。 */
 export const contextLabel = (n: number) => t("{n}k 上下文", { n: Math.round(n / 1000) });
 
-export function providerPills(r: Resource): Pill[] {
+/** withProtocol：列表里不显示协议标签（UX 审查 #29：协议是填表时选的，列表里是实现细节），详情里照旧 */
+export function providerPills(r: Resource, { withProtocol = true }: { withProtocol?: boolean } = {}): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    ...(withProtocol ? [{ tone: "neutral" as const, icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] }] : []),
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
-    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；可以在 Agent 的「高级 → 模型与运行」里设思考等级") }] : []),
+    ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),
     { tone: "neutral", icon: null, label: contextLabel(d.contextWindow ?? 128000), title: t("一次能读进的内容上限（按 token 计，1 个 token 约 1 个汉字）。会话越长、附件越大，越需要它大") },
   ];
@@ -217,11 +231,11 @@ export async function testThenSave<T>(deps: { test: () => Promise<{ message: str
 /**
  * 抽屉底栏（用户决定 2026-10-09）：新建或有改动时主按钮是「测试并保存」——先测，通过了才保存，失败时说明原因、填的内容留着；
  * 故意先不连通（比如服务还没部署好）时用左下次要的「仍然保存」。没有改动时主按钮是「测试」（测已保存的配置）；
- * 测试通过后给下一步「让 Agent 用它」。只读时只有「关闭」。
+ * 测试通过后给下一步「让 Kumi 用它」。只读时只有「关闭」。
  */
 export function providerFooter(s: { readOnly: boolean; testSaves: boolean; done: boolean }): { primary: string | null; secondary: string; start: string | null } {
   if (s.readOnly) return { primary: null, secondary: t("关闭"), start: null };
-  if (s.done) return { primary: t("让 Agent 用它"), secondary: t("完成"), start: null };
+  if (s.done) return { primary: t("让 Kumi 用它"), secondary: t("完成"), start: null };
   if (s.testSaves) return { primary: t("测试并保存"), secondary: t("取消"), start: t("仍然保存") };
   return { primary: t("测试"), secondary: t("关闭"), start: null };
 }

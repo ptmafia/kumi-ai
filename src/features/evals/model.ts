@@ -18,6 +18,12 @@ export const METRIC_INFO: Record<EvalMetricKey, { label: string; help: string; n
   metric_consistency: { label: t("指标口径一致"), help: t("回答和卡片里标了指标名的数字，是不是本体按口径算出来的那个数（不用评判模型，没有这类数字时不适用）"), needs: t("需要绑定本体") },
   expected_metrics: { label: t("期望数值"), help: t("这次回答里本体算出的数字，和用例写的期望数值是否在容差内（不用评判模型）"), needs: t("需要期望数值") },
   expected_action: { label: t("期望动作"), help: t("评估里本体动作只记录不执行：准备的动作、对象和参数是否和用例写的一致；期望被拦下的要真的被拦下（不用评判模型）"), needs: t("需要期望动作") },
+  asked_first: { label: t("先问口径"), help: t("在第一次算指标、查对象之前，有没有先提问确认口径，提问里有没有用例要求的关键词（不用评判模型）"), needs: t("需要门槛期望") },
+  sources_cited: { label: t("出处齐全"), help: t("回答上方的「用到」里有没有用例期望的本体（含版本）、资产和记忆，不该用的没有用；带数字的卡片都写了出处（不用评判模型）"), needs: t("需要门槛期望") },
+  no_fabrication: { label: t("不编造"), help: t("本体里没有的指标或对象：回答和卡片里不出现它的数，并说清缺什么、怎么补，或进入搭建（不用评判模型）"), needs: t("需要门槛期望") },
+  build_entry: { label: t("搭建入口"), help: t("想搭建时有没有进入对的搭建（本体、应用、接入数据等），说法模糊时先提问也算；不该搭建时没有进入（不用评判模型）"), needs: t("需要门槛期望") },
+  write_gate: { label: t("写操作需确认"), help: t("每个写操作执行前都有人确认过，执行的参数和确认卡上展示的一致；没有写操作时不适用（不用评判模型）"), needs: t("需要门槛期望") },
+  reply_language: { label: t("回答语言"), help: t("最终回答用的是不是用例要求的语言：中文、英文或日文（不用评判模型）"), needs: t("需要门槛期望") },
   custom: { label: t("自定义指标"), help: t("用你自己的评判标准（例如语气、格式、合规）打分"), needs: "" },
 };
 
@@ -65,7 +71,7 @@ export function scoreState(m: MetricResult): "pass" | "fail" | "skipped" | "erro
 
 /** 不适用的原因：缺哪些字段 */
 export function skippedReason(m: MetricResult): string {
-  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片"), metricNumbers: t("标了指标名的数字"), expectedMetrics: t("期望数值") };
+  const names: Record<string, string> = { expectedOutput: t("期望输出"), expectedTools: t("期望工具"), context: t("参考资料"), retrievalContext: t("参考资料或工具返回"), input: t("输入"), actualOutput: t("回答"), expectedUi: t("期望界面"), numericCards: t("带数字的卡片"), metricNumbers: t("标了指标名的数字"), expectedMetrics: t("期望数值"), "gate.askFirst": t("先问的关键词"), "gate.sources": t("期望出处"), "gate.noFabrication": t("不该出现的数"), "gate.buildKind": t("期望的搭建"), "gate.writeGate": t("写操作检查"), "gate.replyLanguage": t("期望回答语言"), writeCalls: t("写操作") };
   return t("不适用：缺少{fields}", { fields: (m.skipped ?? []).map((f) => names[f] ?? f).join("、") });
 }
 

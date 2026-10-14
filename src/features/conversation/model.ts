@@ -16,7 +16,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
-import { splitForwardedName, stepNameSaysAll } from "./labels";
+import { isBuiltinTool, splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
@@ -26,7 +26,10 @@ import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../.
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
 import { REVIEW_RESULT_TYPE, stripReviewResultBlock } from "../../../shared/reviews";
 import { RULE_NOTE_TYPE, type RuleNoteDetails } from "../../../shared/ontology/rules";
+import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../shared/subagent-report";
+import { isOntologyPublishedData, ONTOLOGY_PUBLISHED_TYPE } from "../../../shared/ontology/build/published";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
+import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -94,14 +97,16 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   // 引用工具的步骤名已经写明读的是什么、搜的是什么（referenceStepName），参数里只有内部 id
   if (toolName === "read_reference" || toolName === "search_references" || toolName === "search_assets" || toolName === "read_attachment" || toolName === "query_table") return "";
   // 加载技能的步骤名已经是技能名；导入工具的参数只有附件 id 与类型的内部名，对人没用（M2-9 逐页阅读）
-  if (toolName === "load_skill" || toolName === "load_mcp_tools" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
+  if (toolName === "load_skill" || toolName === "load_mcp_tools" || toolName === "load_integration" || toolName === "start_build" || toolName === "end_build" || toolName === "list_import_files" || toolName === "preview_import" || toolName === "import_objects") return "";
   // 本体工具的步骤名已经写明查了什么、算了什么（ontologyStepName）
   if (isOntologyStepTool(toolName) || isOntologyActionTool(toolName)) return "";
   // 自动规则（P1 N7）：步骤名已经写了规则名，参数里是条件表达式，主视图不出现
   if (toolName === "create_rule" || toolName === "update_rule" || toolName === "pause_rule" || toolName === "list_rules") return "";
   // 本体构建、变更清单、检查等：步骤名已经是人话（「保存本体变更（3 条）」），不跟原始参数（「changes: [{"op":…」）
   if (stepNameSaysAll(toolName)) return "";
-  if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
+  if (toolName === "call_agent") return typeof args?.input === "string" ? `“${short(args.input)}”` : "";
+  // 内置工具的步骤名已经是人话（「执行命令」「预览应用」「提问：…」）：原始参数只在展开后的「查看原始数据」里（UX 审查 #5）
+  if (isBuiltinTool(toolName)) return "";
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
     .slice(0, 2)
@@ -138,10 +143,12 @@ function liveResultText(result: unknown): string | undefined {
   return Array.isArray(content) ? blocksText(content) : JSON.stringify(result);
 }
 
-function parsePreview(resultText: string): { url: string; title: string } | undefined {
+/** details.appPreview.handle：Kumi 应用的预览凭据（server/engine/apps/preview-app.ts），分栏里拿它换令牌、起宿主 */
+function parsePreview(resultText: string, details?: unknown): { url: string; title: string; appHandle?: string } | undefined {
   try {
     const v = JSON.parse(resultText);
-    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url) } : undefined;
+    const handle = (details as { appPreview?: { handle?: unknown } } | undefined)?.appPreview?.handle;
+    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url), ...(typeof handle === "string" ? { appHandle: handle } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -225,6 +232,8 @@ export function buildTurns(input: BuildInput): Turn[] {
   };
 
   for (const m of messages) {
+    // 只给模型看的条目（kumi.hidden、display:false 的说明）不渲染（服务端读详情时已过滤，这里兜底）
+    if (isHiddenMessage(m)) continue;
     if (m.role === "user") {
       const parts = splitUserContent(m.content || textOf(m));
       turns.push({
@@ -254,6 +263,14 @@ export function buildTurns(input: BuildInput): Turn[] {
       const r = m.data?.customType === REVIEW_RESULT_TYPE ? stripReviewResultBlock(m.content || textOf(m)).result : undefined;
       if (r) current().items.push({ type: "review_result", id: m.id, result: r });
       // 自动规则写进会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象可以撤回
+      // 后台子 Agent 的结果（call_agent background）：挂在当前这一轮的末尾
+      if (m.data?.customType === SUBAGENT_REPORT_TYPE) {
+        const d = (m.data?.details ?? {}) as Partial<SubagentReportDetails>;
+        const status = d.status === "failed" || d.status === "cancelled" ? d.status : "completed";
+        current().items.push({ type: "subagent_report", id: m.id, agent: String(d.agent ?? ""), status, text: String(d.text ?? "") });
+      }
+      // 从本体页发布后写进搭建会话的「已发布，现在就可以问」卡（server/ontology/build/published.ts）
+      if (m.data?.customType === ONTOLOGY_PUBLISHED_TYPE && isOntologyPublishedData(m.data?.details)) current().items.push({ type: "ontology_published", id: m.id, data: m.data.details });
       if (m.data?.customType === RULE_NOTE_TYPE) {
         const d = (m.data?.details ?? {}) as Partial<RuleNoteDetails>;
         const text = (m.content || textOf(m)).trim();
@@ -270,6 +287,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       let lastTextIdx = -1;
       for (let i = 0; i < msgBlocks.length; i++) if (msgBlocks[i].type === "text") lastTextIdx = i;
       const tokens = m.data?.usage?.totalTokens;
+      // 模型这次回答用了多久（durable 才有）：挂在它发起的第一个调用上
+      let modelMs = messageDurationMs(m);
       let text = "";
       let lastTextBlockSeen = -1;
       for (let i = 0; i < msgBlocks.length; i++) {
@@ -292,6 +311,10 @@ export function buildTurns(input: BuildInput): Turn[] {
             text = "";
           }
           const step = makeStep(b.id, b.name, b.arguments ?? {}, label);
+          if (modelMs !== undefined) {
+            step.modelMs = modelMs;
+            modelMs = undefined;
+          }
           const index = (callIdsByMsg.get(m.id) ?? []).length;
           stepById.set(b.id, { step, msgId: m.id, index, startedAt: ts });
           const arr = callIdsByMsg.get(m.id) ?? [];
@@ -317,7 +340,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       const siblingIds = callIdsByMsg.get(meta.msgId) ?? [];
       const prevId = meta.index > 0 ? siblingIds[meta.index - 1] : undefined;
       const start = prevId !== undefined ? (resultTsByStep.get(prevId) ?? meta.startedAt) : meta.startedAt;
-      meta.step.durationMs = Math.max(0, ts - start);
+      // durable 运行时给出了工具耗时就直接用；旧数据才按时间戳相减
+      meta.step.durationMs = messageDurationMs(m) ?? Math.max(0, ts - start);
       if (m.data?.details !== undefined) meta.step.details = m.data.details;
       const reused = reusedStepOf(m.data?.details);
       if (reused !== undefined) meta.step.reused = reused;
@@ -331,7 +355,7 @@ export function buildTurns(input: BuildInput): Turn[] {
         meta.step.artifactId = a?.id;
         if (a?.version !== undefined) meta.step.artifactVersion = a.version;
       }
-      if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText);
+      if (meta.step.toolName === "preview_app" && !isError) meta.step.preview = parsePreview(resultText, m.data?.details);
       if (!isError) {
         const refName = referenceStepName(meta.step.toolName, meta.step.args, resultText) ?? ontologyStepName(meta.step.toolName, meta.step.args, resultText, locale());
         if (refName) meta.step.name = refName;
@@ -377,7 +401,8 @@ export function buildTurns(input: BuildInput): Turn[] {
           const refName = referenceStepName(meta.step.toolName, meta.step.args, meta.step.result) ?? ontologyStepName(meta.step.toolName, meta.step.args, meta.step.result, locale());
           if (refName) meta.step.name = refName;
         }
-        if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
+        if (tool.durationMs !== undefined) meta.step.durationMs = tool.durationMs;
+        else if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
       }
       continue;
     }
@@ -402,7 +427,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       args,
       argsSummary: argsSummary(childName, args),
       status: tool.status,
-      durationMs: tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined,
+      durationMs: tool.durationMs ?? (tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined),
       result: liveResultText(tool.result),
       children: [],
     });
@@ -482,6 +507,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
+  markRetried(turns);
   splitCardSteps(turns);
   markSupersededCards(turns);
   attachQuestions(turns, input.questions ?? [], running);
@@ -509,6 +535,19 @@ export const isCardResultTool = (name: string) => CARD_RESULT_TOOLS.has(name) ||
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
  * 前后的步骤各自成组。步骤对象不变（结果、状态照常由上面的逻辑填好）。
  */
+/**
+ * 内部重试（UX 审查 #4）：失败的一步之后，这一轮里同一个工具又成功了——多半是参数被退回、Kumi 照着改好再调——
+ * 标 retried，摘要不算它的失败、写「N 个已自行处理」（与底栏 RunStatus 同一条规则）。展开后那一步仍在，写明「已自行处理」。
+ */
+function markRetried(turns: Turn[]) {
+  for (const t of turns) {
+    const all = t.items.flatMap((i) => (i.type === "steps" ? i.steps : i.type === "card" || i.type === "question" || i.type === "app" ? (i.step ? [i.step] : []) : []));
+    all.forEach((s, k) => {
+      if (s.status === "error" && all.slice(k + 1).some((x) => x.toolName === s.toolName && x.status === "done")) s.retried = true;
+    });
+  }
+}
+
 function splitCardSteps(turns: Turn[]) {
   // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
   const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (isCardResultTool(s.toolName) && !!cardOf(s));
@@ -697,9 +736,12 @@ export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
   return {
     count: steps.length,
-    names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
+    names: joinList(steps.slice(0, 2).map((s) => [s.kindLabel, s.name].filter(Boolean).join(" "))),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
-    failed: steps.filter((s) => s.status === "error").length,
+    // Kumi 自己改好重试过的失败不算（retried，UX 审查 #4）：用户看到的失败只是真没做成的
+    failed: steps.filter((s) => s.status === "error" && !s.retried).length,
+    /** 失败后 Kumi 自己处理了的（与底栏「N 个已自行处理」同一条规则，RunStatus.runStatusCounts） */
+    recovered: steps.filter((s) => s.status === "error" && s.retried).length,
     /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */
     reused: steps.filter((s) => s.reused !== undefined).length,
   };
@@ -716,4 +758,9 @@ export function stepArtifactIds(turns: Turn[]): Set<string> {
     for (const i of t.items)
       if (i.type === "steps") for (const s of i.steps) if (s.artifactId) ids.add(s.artifactId);
   return ids;
+}
+
+/** 确认卡上「N 分钟内未处理将自动拒绝」的 N：优先用服务端这次等待的时限（事件带的），老事件按 Agent 的设置，都没有时 1800 秒 */
+export function approvalTimeoutOf(a: { timeoutSeconds?: number }, agent: { approvalTimeoutSeconds?: number } | undefined | null): number {
+  return typeof a.timeoutSeconds === "number" && a.timeoutSeconds > 0 ? a.timeoutSeconds : (agent?.approvalTimeoutSeconds ?? 1800);
 }

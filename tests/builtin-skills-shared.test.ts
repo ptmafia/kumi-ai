@@ -122,7 +122,7 @@ test("没开启的内置技能：灰着列在最后、写明怎么开启；不�
   // 工作空间准备好了、只差 Agent 的开关
   const ready = commandsFor(agent, [], READY).find((c) => c.name === "app-creator")!;
   assert.equal(ready.lock!.reason, "在 Agent 设置里开启「应用构建」后可用");
-  assert.equal(ready.lock!.cannot, "这个 Agent 还不能做应用");
+  assert.equal(ready.lock!.cannot, "这个 Agent 还不能新建应用");
   // 选择列表：可选的 items 里没有它们，单独放在最后
   const rows = slashRows(list, "");
   assert.deepEqual(rows.items.map((c) => c.name), ["skill-creator", "ad-copy"]);
@@ -154,19 +154,19 @@ test("回归：直接输入「/app-creator 做一个报名表」与从菜单选�
   assert.equal(lockedCommandOf(draft, off)?.name, "app-creator");
   assert.equal(lockedCommandOf("/APP-CREATOR", off)?.name, "app-creator");
   assert.equal(selectedCommand(draft, off), null, "不显示成可运行的标签");
-  // 输入框：写明「这个 Agent 还不能做应用」，能改的人有「去开启」，发送键不可用
+  // 输入框：写明「这个 Agent 还不能新建应用」，能改的人有「去开启」，发送键不可用
   const render = (commands: SlashCommand[], enable?: (c: SlashCommand) => (() => void) | undefined) =>
     renderToStaticMarkup(h(Composer, { value: draft, onChange: () => {}, placeholder: "p", onSend: () => {}, onSteer: () => {}, onStop: () => {}, mode: "idle", commands, enableCommand: enable }));
   const html = render(off, () => () => {});
   assert.match(html, /data-composer-locked/);
-  assert.match(html, /这个 Agent 还不能做应用/);
+  assert.match(html, /这个 Agent 还不能新建应用/);
   assert.match(html, /去开启/);
   assert.match(html, /aria-label="发送"[^>]*disabled|disabled[^>]*aria-label="发送"/);
   const member = render(off);
-  assert.match(member, /这个 Agent 还不能做应用：在 Agent 设置里开启「应用构建」后可用/, "不能改的人看到原因");
+  assert.match(member, /这个 Agent 还不能新建应用：在 Agent 设置里开启「应用构建」后可用/, "不能改的人看到原因");
   assert.doesNotMatch(member, /去开启/);
   const noWorkspace = render(commandsFor(agentOf({ interactiveUi: false, sandboxTools: true, appCreator: true }), [], { sandbox: true, publish: false }));
-  assert.match(noWorkspace, /这个 Agent 还不能做应用：工作空间还没开通应用发布/);
+  assert.match(noWorkspace, /这个 Agent 还不能新建应用：工作空间还没开通应用发布/);
   assert.doesNotMatch(render(on), /data-composer-locked/);
 });
 
@@ -195,7 +195,7 @@ test("工作空间差什么：先执行环境，再应用发布，用大白话�
 test("用户可见文案：开关按结果命名，不再出现「沙箱工具」「允许创建技能」「允许创建系统集成」", () => {
   const keys = Object.keys(DICTS.en);
   for (const old of ["沙箱工具", "允许创建技能", "允许创建系统集成", "需要沙箱"]) assert.deepEqual(keys.filter((k) => k.includes(old)), [], old);
-  for (const k of ["应用构建", "技能构建", "集成构建", "代码执行", "平台还没有开通执行服务", "工作空间还没开通应用发布", "这个 Agent 还不能做应用"]) {
+  for (const k of ["应用构建", "技能构建", "集成构建", "代码执行", "平台还没有开通执行服务", "工作空间还没开通应用发布", "这个 Agent 还不能新建应用"]) {
     assert.ok(DICTS.en[k] && DICTS.ja[k], k);
   }
   for (const v of Object.values(DICTS.en)) assert.doesNotMatch(v, /Sandbox tools|Allow creating (skills|integrations)/);

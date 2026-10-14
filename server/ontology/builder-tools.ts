@@ -1,5 +1,5 @@
 /**
- * 本体构建助手的只读分析工具（计划 M2-4，设计 §3.3）：Agent 开了「本体构建」（ontologyCreator）才编译。
+ * 本体搭建（Kumi）的只读分析工具（计划 M2-4，设计 §3.3）：Agent 开了「本体构建」（ontologyCreator）才编译。
  * 全部免确认、幂等、markReadOnly（取样、试算、对账要调平台，记 remote），有步骤名；全部按运行者本人的权限（去掉 trusted），
  * 每次执行再查一遍开关。结果里写明下一步该做什么（next）。
  *
@@ -17,9 +17,9 @@
  * load_skill integration-creator，用 save_integration / test_integration 按标准读动作建或补，接通后回来从断点继续。
  * 草稿的 build / profiles 不进定义哈希（shared/ontology/version.ts），写它们不算改定义，不需要确认。
  */
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, transaction, type Context } from "../store";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -42,6 +42,7 @@ import { listUploads, readUpload } from "../engine/uploads";
 import { tableFormatOf } from "../engine/tabular";
 import { runOf } from "../engine/run-context";
 import { getOntology, lockOntology, ontologyData, publishedOf, coreRow, writeOntology } from "./defs.ts";
+import { setBuildStep } from "../engine/build-modes.ts";
 import { loadRuntime } from "./runtime.ts";
 import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
@@ -347,6 +348,7 @@ const reconcileParams = Type.Object({
 const progressParams = Type.Object({
   step: Type.Integer({ minimum: 0, maximum: LAST_BUILD_STEP, description: "现在在第几步。按模板：0 复用公共本体 · 1 定范围 · 2 盘点 · 3 取样 · 4 套模板 · 5 关系 · 6 口径 · 7 划分 · 8 基准问题 · 9 校验 · 10 评审；从零搭建（path: scratch）：1 定范围 · 2 数据从哪来 · 3 长出类型 · 4 找关系 · 5 定指标 · 6 基准问题 · 7 检查与发布" }),
   path: Type.Optional(Type.Union([Type.Literal("template"), Type.Literal("scratch")], { description: "哪条路：template 按模板（默认）/ scratch 从零搭建。第 1 步时一定写上；换路时进度清零，不沿用上一条路的决定" })),
+  name: Type.Optional(Type.String({ maxLength: 60, description: "这次搭建的业务名（定了范围后写，例如「DTC 投放」「双 11 复盘」）：页头、会话名和会话列表「搭建 · X」显示它。不要写「公共本体」这种泛称" })),
   decisions: Type.Optional(
     Type.Array(
       Type.Object({
@@ -459,8 +461,8 @@ function pendingScratchTypes(o: Pick<Loaded, "draft">, metric: string | MetricDe
 
 // ---------------------------------------------------------------- 编译
 
-/** 本体构建助手的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
-export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+/** 本体搭建（Kumi）的工具（Agent 开了 ontologyCreator 才编译；评估运行不编译）。包括 M2-6 的 run_ontology_checks / save_benchmark_questions */
+export async function compileOntologyBuilderTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
@@ -473,9 +475,9 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
   const still = async (t: ToolContext, context: ChordContext) => {
     await kit.check(t, context);
     const now = (await agentCfgOf(t));
-    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+    if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
   };
-  const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): AgentHarnessTool<ToolContext> =>
+  const tool = <P extends Parameters<typeof Type.Object>[0]>(name: BuilderTool, description: string, parameters: ReturnType<typeof Type.Object<P>>, run: (p: any, t: ToolContext, context: ChordContext) => Promise<unknown>): KumiTool<ToolContext> =>
     ({
       name,
       label: ONTOLOGY_BUILDER_LABELS[name],
@@ -488,7 +490,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
       },
     }) as never;
 
-  const tools: AgentHarnessTool<ToolContext>[] = [
+  const tools: KumiTool<ToolContext>[] = [
     tool(
       "get_ontology",
       "读本体草稿（不传 id = 公共本体）：定义、计数、结构检查（errors / warnings，含「缺业务说明」）、构建进度、已有的画像；场景另带引用得到的公共类型。" +
@@ -870,7 +872,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     tool(
       "update_build_progress",
       "记录构建进度：现在第几步，以及要人定的决定项（题目用业务话；choice = 用户选的；pending = 用户选了「先按推荐，之后再看」）。每步开始时调一次，每批问题答完后再调一次。" +
-        "构建会话页头显示「第 6 步 · 口径 · 已决定 12 / 约 22」，检查卡写「还有 N 项按推荐暂定」。只写草稿的构建进度，不改定义。",
+        "页头按它显示「正在搭建本体 · 第 N/5 步」（结果里的 phase 是归并后的大步），检查卡写「还有 N 项按推荐暂定」。只写草稿的构建进度，不改定义。",
       progressParams,
       async (p: Static<typeof progressParams>, t) => {
         const locale = localeOf(t);
@@ -892,6 +894,14 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           noteBuildStep(t.sessionId, next.step);
           return { build };
         });
+        // 页头「正在搭建本体 · 第 N/5 步」：会话在本体搭建模式里时，按归并后的大步更新会话标记（带上在搭的是哪套本体）
+        const phase = (progress as BuildProgressData | null)?.phase;
+        if (phase) {
+          const o = await getOntology(asUser(t.ctx), target).catch(() => null);
+          // 名字：模型给的业务名；没给时用本体名（公共本体的默认名「公共本体」不算名字，build-modes buildTargetName 会去掉）
+          const buildTarget = o ? { id: o.id, name: p.name?.trim() || o.name, layer: ontologyData(o).layer } : undefined;
+          await setBuildStep(t.ctx, t.sessionId, "ontology", phase, t.runId || undefined, buildTarget).catch((e) => console.warn("[ontology] 更新搭建步数失败：" + (e instanceof Error ? e.message : String(e))));
+        }
         return {
           ...(progress ? { progress, pendingTitles } : {}),
           line,

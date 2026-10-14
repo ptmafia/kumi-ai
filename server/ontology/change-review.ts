@@ -187,6 +187,35 @@ async function decide(ctx: Context, ref: string, b: { ids: string[]; verdict: "a
   return { updated: n };
 }
 
+/** 变更条目的身份（种类 + 所属类型 + 名字）：确认卡上的条目与草稿相对已发布的条目按它对上（op 可能不同） */
+export const changeKey = (i: Pick<ChangeItem, "kind" | "type" | "name">) => `${i.kind}\n${i.type ?? ""}\n${i.name}`;
+
+/** 这个人能不能发布这个本体（公共本体要能管理，场景要能编辑）；看不到时 false */
+export async function canPublishOntology(ctx: Context, ref: string): Promise<boolean> {
+  try {
+    const a = await getOntology(ctx, ref, { need: "view" });
+    return canPublishOf(ontologyData(a).layer, a.permission);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 搭建模式里，能发布这个本体的人在确认卡上点了允许（save_ontology）：这次写进草稿的必须评审条目直接记为评审通过——
+ * 确认卡就是评审，不再到本体页「待处理」里再通过一次（单一主助手设计 §3.3「同一张卡，不叠加」）。
+ * 不能发布的人照常走评审；含个人信息、要所有者同意的不在这里（同意另算）。返回记为通过的条目身份（changeKey）。
+ */
+export async function approveConfirmedChanges(ctx: Context, ref: string, keys: Set<string>): Promise<Set<string>> {
+  const a = await getOntology(ctx, ref, { need: "edit" });
+  const d = ontologyData(a);
+  if (!canPublishOf(d.layer, a.permission)) return new Set();
+  const pick = draftChangeItems({ published: d.published, draft: d.draft ?? emptyDef(), layer: d.layer }).filter((i) => keys.has(changeKey(i)) && i.mustReview && i.classification !== "owner" && i.review?.verdict !== "approve");
+  if (!pick.length) return new Set();
+  const n = await writeVerdicts(ctx, a.id, pick.map((i) => ({ id: i.id, hash: i.hash, verdict: "approve" as const })), ctx.userId);
+  await audit(ctx, "ontology.review", a.id, { name: a.name, verdict: "approve", items: n, via: "confirmed" });
+  return new Set(pick.map(changeKey));
+}
+
 /** 一条变更的反操作（草稿恢复成改前的样子） */
 function inverse(c: ChangeOp): ChangeOp {
   if (c.op === "add") return { ...c, op: "remove", value: undefined, before: c.value };

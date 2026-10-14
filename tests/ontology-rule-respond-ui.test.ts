@@ -16,7 +16,7 @@ test("通知：准备了几个等确认、自动执行了几个、提交评审�
   assert.equal(notificationText(n({ data: { ...base, response: { prepared: 2, action: "暂停广告活动" } } })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B · 准备了 2 个「暂停广告活动」，去确认");
   assert.equal(notificationText(n({ data: { ...base, response: { done: 2, action: "暂停广告活动" } } })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B · 已自动执行 2 个「暂停广告活动」");
   assert.equal(notificationText(n({ data: { ...base, response: { prepared: 1, action: "暂停广告活动", expired: true } } })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B · 准备的动作已过期，没有执行");
-  assert.equal(notificationText(n({ data: { ...base, response: { review: 1, analysis: true } } })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B · 已提交 1 个评审 · 已请 Agent 分析");
+  assert.equal(notificationText(n({ data: { ...base, response: { review: 1, analysis: true } } })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B · 已提交 1 个评审 · 已开始分析");
   // 没有响应：和原来一样
   assert.equal(notificationText(n({ data: base })), "ROAS 连续走低 · 2 个广告活动：春季拉新 A、品牌词 B");
 });

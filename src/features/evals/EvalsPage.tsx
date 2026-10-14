@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Gauge, ListChecks, Plus } from "lucide-react";
+import { ChevronDown, ListChecks, Plus } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
 import { go } from "@/app/useRoute";
@@ -7,7 +8,6 @@ import type { EvalTab } from "@/app/routes";
 import { canEdit } from "@/app/permissions";
 import { EmptyState } from "@/components/EmptyState";
 import { FilterChips } from "@/components/FilterChips";
-import { PageHeader } from "@/components/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,6 +28,8 @@ import { Segmented } from "@/components/ui/segmented";
 import { t } from "@/lib/i18n";
 import { EVAL_TAB_SOURCE } from "./tabs";
 import { kumiModelHint } from "@/features/agents/runtime";
+import { listedAgents } from "@/features/connections/agents/model";
+import { AgentEvalSection } from "./AgentEvalSection";
 
 const TAB_LABEL = Object.fromEntries(Object.entries(EVAL_TAB_SOURCE).map(([k, v]) => [k, t(v)])) as Record<EvalTab, string>;
 export const KIND_LABEL: Record<EvalRun["kind"], string> = { records: t("运行记录"), dataset: t("评估集"), auto: t("自动评估") };
@@ -36,16 +38,21 @@ export const STATUS_LABEL: Record<EvalRun["status"], string> = { running: t("进
 type SetItem = { id: string; name: string; summary: { cases?: number }; ownerName: string; updatedAt: number; permission: string };
 
 /**
- * 评估 #/evals（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览（每个 Agent 的通过率与趋势）、
- * 评估任务、评估集。评判模型不可用时说明原因并引导去添加模型。
+ * 「工作空间设置 → Kumi 助手 → 质量」（一致性审查附录 A-6；单一主助手设计 §10.1-11）：评估不再是侧栏一级入口。
+ * 评估对象默认是 Kumi，也可以选某个 Agent（与 Agent 编辑页的「质量」页签对等）；页签是质量概览 / 评估任务 / 评估集。
+ * 评判模型不可用时说明原因并引导去添加模型连接。Kumi 的自动评估设置就地展开（Kumi 没有 Agent 编辑页，附录 A-1）。
  */
-export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: string; data: Bootstrap }) {
+export function QualityTab({ tab, agentId, data }: { tab: EvalTab; agentId?: string; data: Bootstrap }) {
   const [status, setStatus] = useState<EvalStatus | null>(null);
   const [starting, setStarting] = useState<{ kind: "records" | "dataset"; agentId?: string; setId?: string } | null>(null);
   const [sets, setSets] = useState<SetItem[] | null>(null);
   const [setsError, setSetsError] = useState("");
   const editable = canEdit(data.workspace.role);
-  const agents = data.resources.filter((r) => r.kind === "agent").map((a) => ({ id: a.id, name: a.name, data: a.data }));
+  const kumiId = data.assistant?.agentId ?? "";
+  const listed = listedAgents(data);
+  // 评估对象：Kumi 在最前；?agent= 指向看不到的 Agent 时回到 Kumi
+  const target = agentId && listed.some((a) => a.id === agentId) ? agentId : kumiId;
+  const targets = [...(kumiId ? [{ id: kumiId, name: "Kumi" }] : []), ...listed.map((a) => ({ id: a.id, name: a.name, data: a.data }))];
   const loadSets = useCallback(() => {
     setSetsError("");
     api<{ items: SetItem[] }>("/assets?kind=evalset&flat=1&limit=200")
@@ -59,32 +66,35 @@ export function EvalsPage({ tab, agentId, data }: { tab: EvalTab; agentId?: stri
     loadSets();
   }, [loadSets]);
   const canRun = editable && !!status?.available;
+  const goTab = (k: EvalTab, id = target) => go({ name: "settings", tab: "assistant", quality: { tab: k, ...(id && id !== kumiId ? { agentId: id } : {}) } });
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      <PageHeader
-        title={t("评估")}
-        description={t("给 Agent 的真实运行记录打分，看质量趋势；把低分记录加入评估集，改完 Agent 后重跑，确认问题解决、别处没变差。")}
-        actions={
-          canRun ? (
-            <Button onClick={() => setStarting({ kind: "records" })}>
-              <Plus />
-              {t("开始评估")}
-            </Button>
-          ) : undefined
-        }
-      >
-        <FilterChips aria-label={t("评估分类")} value={tab} onChange={(k) => go({ name: "evals", tab: k })} options={(Object.keys(TAB_LABEL) as EvalTab[]).map((k) => ({ value: k, label: TAB_LABEL[k] }))} />
-      </PageHeader>
-      <div className="mx-4 mb-8 flex flex-col gap-4 md:mx-8">
-        {status && !status.available && <EvalUnavailable status={status} />}
-        {status?.available && <JudgeLine status={status} onSaved={setStatus} />}
-        {tab === "overview" && (agentId ? <AgentQualityView agentId={agentId} canRun={canRun} onEvaluate={(id) => setStarting({ kind: "records", agentId: id })} /> : <Overview />)}
-        {tab === "runs" && <RunsList data={data} onStart={canRun ? () => setStarting({ kind: "records" }) : undefined} />}
-        {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
+    <div data-quality className="mx-4 mb-8 flex max-w-4xl flex-col gap-4 md:mx-8">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {targets.length > 1 && (
+          <AgentCombobox className="block w-56 max-w-full" label={t("评估对象")} value={target} onChange={(id) => goTab(tab, id)} agents={targets} />
+        )}
+        <FilterChips aria-label={t("质量分类")} value={tab} onChange={(k) => goTab(k)} options={(Object.keys(TAB_LABEL) as EvalTab[]).map((k) => ({ value: k, label: TAB_LABEL[k] }))} />
       </div>
+      {/* 一页只有一个主操作「评估最近的记录」（在下面的质量概览里，「用评估集评估」并进它的下拉）；评判模型收进「评估设置」（UX 审查 #16） */}
+      {status && !status.available && <EvalUnavailable status={status} />}
+      {/* 隐私说明（安全复审 P）：评估读的是成员的真实对话，发给所有者选的评判模型 */}
+      {status?.available && <p data-eval-privacy className="m-0 text-caption text-ink-3">{t("评估会抽取成员的真实对话（个人记忆不发出），交给工作空间所有者选定的评判模型阅读打分。")}</p>}
+      {tab === "overview" && target && (
+        <AgentQualityView
+          key={target}
+          agentId={target}
+          canRun={canRun}
+          onEvaluate={(id) => setStarting({ kind: "records", agentId: id })}
+          onEvaluateSet={(id) => setStarting({ kind: "dataset", agentId: id })}
+          settings={target === kumiId ? <AgentEvalSection agentId={kumiId} agentName="Kumi" readOnly={!editable} embedded /> : undefined}
+          judge={status?.available ? <JudgeLine status={status} onSaved={setStatus} /> : undefined}
+        />
+      )}
+      {tab === "runs" && <RunsList data={data} initialAgentId={target === kumiId ? "" : target} onStart={canRun ? () => setStarting({ kind: "records", agentId: target }) : undefined} />}
+      {tab === "sets" && <SetsList sets={sets} error={setsError} onRetry={loadSets} editable={editable} onCreated={loadSets} />}
       {starting && (
         <StartEvalDialog
-          agents={agents}
+          agents={targets}
           sets={(sets ?? []).map((s) => ({ id: s.id, name: s.name, cases: s.summary?.cases ?? 0 }))}
           initial={starting}
           onClose={() => setStarting(null)}
@@ -118,9 +128,8 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   };
   return (
     <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
-      {status.judge!.auto
-        ? t("评判模型：{name}（{model}，还没选过，默认用第一个模型连接）", { name: status.judge!.name, model: status.judge!.model || "—" })
-        : t("评判模型：{name}（{model}）", { name: status.judge!.name, model: status.judge!.model || "—" })}
+      {/* 只写连接名，不写模型标识（UX 审查 #16） */}
+      {status.judge!.auto ? t("评判模型：{name}（还没选过，默认用第一个模型连接）", { name: status.judge!.name }) : t("评判模型：{name}", { name: status.judge!.name })}
       <span aria-hidden>·</span>
       <span data-eval-case-timeout={status.caseTimeoutMinutes}>{t("每条用例时限 {n} 分钟", { n: status.caseTimeoutMinutes })}</span>
       {status.isOwner && (
@@ -204,84 +213,84 @@ function JudgeLine({ status, onSaved }: { status: EvalStatus; onSaved: (s: EvalS
   );
 }
 
-function Overview() {
-  const [list, setList] = useState<AgentQuality[] | null>(null);
-  useEffect(() => {
-    api<{ agents: AgentQuality[] }>("/evals/overview?days=7")
-      .then((r) => setList(r.agents))
-      .catch((e) => {
-        toast.error((e as Error).message);
-        setList([]);
-      });
-  }, []);
-  if (!list) return <Skeleton className="h-40" />;
-  if (!list.length) return <EmptyState className="flex-none" icon={Gauge} title={t("还没有 Agent")} description={t("创建 Agent 并使用一段时间后，可以在这里看它的回答质量。")} />;
-  return (
-    <section aria-label={t("各 Agent 最近 7 天的质量")} className="overflow-hidden rounded-lg border border-border-soft bg-surface">
-      <div className="grid grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] gap-3 border-b border-divider px-4 py-2 text-caption text-ink-3 max-md:hidden">
-        <span>{t("Agent")}</span>
-        <span>{t("最近 7 天评估")}</span>
-        <span>{t("通过率")}</span>
-        <span>{t("自动评估")}</span>
-      </div>
-      <ul className="m-0 list-none p-0">
-        {list.map((a) => (
-          <li key={a.agentId} className="border-b border-divider last:border-b-0">
-            <button
-              type="button"
-              onClick={() => go({ name: "evals", tab: "overview", agentId: a.agentId })}
-              className="grid w-full grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus max-md:grid-cols-2"
-            >
-              <span className="min-w-0">
-                <span className="block truncate text-ui font-medium text-ink">{a.agentName}</span>
-                <span className="block truncate text-caption text-ink-3">
-                  {Object.keys(a.metrics).length ? Object.values(a.metrics).map((m) => `${labelOfMetricName(m.name)} ${score2(m.avg)}`).join(" · ") : t("还没有评估")}
-                </span>
-              </span>
-              <span className="text-ui tabular-nums text-ink-2">{t("{n} 条", { n: a.evaluated })}</span>
-              <span className="text-ui font-semibold tabular-nums text-ink">{pct(a.passRate)}</span>
-              <span>{a.policy.enabled ? <Badge variant="ok">{t("开启 · 抽样 {n}%", { n: a.policy.samplePercent })}</Badge> : <Badge>{t("未开启")}</Badge>}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** 汇总里的指标名是 key（内置）或自定义名称 */
 const labelOfMetricName = (name: string) => metricLabel({ key: name, name });
 
 /** 一个 Agent 的质量：通过率、各指标平均、每天的通过率、最近的低分记录（可加入评估集、打开会话） */
-export function AgentQualityView({ agentId, canRun, onEvaluate, compact = false }: { agentId: string; canRun: boolean; onEvaluate?: (agentId: string) => void; compact?: boolean }) {
+export function AgentQualityView({
+  agentId,
+  canRun,
+  onEvaluate,
+  onEvaluateSet,
+  compact = false,
+  settings,
+  judge,
+}: {
+  agentId: string;
+  canRun: boolean;
+  onEvaluate?: (agentId: string) => void;
+  /** 「评估最近的记录」下拉里的「用评估集评估…」 */
+  onEvaluateSet?: (agentId: string) => void;
+  compact?: boolean;
+  /** Kumi：自动评估设置就地展开（Kumi 没有 Agent 编辑页）；不给时「评估设置」里给一个去 Agent 编辑页「质量」页签的链接 */
+  settings?: React.ReactNode;
+  /** 评判模型与时限（放在「评估设置」里，UX 审查 #16） */
+  judge?: React.ReactNode;
+}) {
   const [q, setQ] = useState<AgentQuality | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<{ resultId: string; answer: string; passed: boolean | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setError("");
     api<AgentQuality>(`/evals/agents/${encodeURIComponent(agentId)}/quality?days=30`)
       .then(setQ)
       .catch((e) => setError((e as Error).message));
-  }, [agentId]);
-  if (error) return <p role="alert" className="m-0 text-ui text-err-fg">{t("加载失败：{error}", { error })}</p>;
+  }, [agentId, attempt]);
+  // 出错时原地写原因 + 「重试」（门槛 M01）
+  if (error) return <LoadFailed message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!q) return <Skeleton className="h-40" />;
   const days = q.daily ?? [];
   return (
     <div className="flex flex-col gap-4">
       {!compact && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="icon-sm" aria-label={t("返回质量概览")} onClick={() => go({ name: "evals", tab: "overview" })}>
-            <ArrowLeft />
-          </Button>
           <h2 className="m-0 min-w-32 flex-1 truncate font-serif text-title-sm font-semibold text-ink" title={q.agentName}>{q.agentName}</h2>
-          <Button variant="secondary" size="sm" onClick={() => go({ name: "agent", agentId, tab: "quality" })}>
-            {t("自动评估设置")}
+          <Button variant="secondary" size="sm" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)} data-eval-settings>
+            {t("评估设置")}
           </Button>
           {canRun && onEvaluate && (
-            <Button size="sm" onClick={() => onEvaluate(agentId)}>
-              {t("评估最近的记录")}
-            </Button>
+            // 唯一的主操作；用评估集评估收在它的下拉里（UX 审查 #16）
+            <span className="inline-flex items-center" data-eval-primary>
+              <Button size="sm" className="rounded-r-none" onClick={() => onEvaluate(agentId)}>
+                {t("评估最近的记录")}
+              </Button>
+              {onEvaluateSet && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" className="rounded-l-none border-l border-ink-inverse/20 px-1.5" aria-label={t("更多评估方式")}>
+                      <ChevronDown />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => onEvaluateSet(agentId)}>{t("用评估集评估…")}</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </span>
           )}
         </div>
+      )}
+      {showSettings && (
+        <section aria-label={t("评估设置")} data-eval-settings-panel className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface p-4">
+          {judge}
+          {settings ?? (
+            <Button variant="link" size="sm" className="self-start px-0" onClick={() => go({ name: "agent", agentId, tab: "quality" })}>
+              {t("自动评估设置")}
+            </Button>
+          )}
+        </section>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label={t("最近 30 天通过率")} value={<PassRate value={q.passRate} />} hint={t("真实运行 {n} 条（同一条记录只算最近一次评分）", { n: q.evaluated })} />
@@ -422,12 +431,13 @@ function Stat({ label, value, hint }: { label: string; value: React.ReactNode; h
  * 评估任务（规模化审查 S-50）：服务端分页（滚到底自动加载，也可点「加载更多」）+ 按 Agent、类型、状态筛选 +「已显示 n / 共 m 项」。
  * 以前固定取前 100 个，更早的任务静默消失。
  */
-function RunsList({ data, onStart }: { data: Bootstrap; onStart?: () => void }) {
-  const [agentId, setAgentId] = useState("");
+function RunsList({ data, initialAgentId = "", onStart }: { data: Bootstrap; initialAgentId?: string; onStart?: () => void }) {
+  const [agentId, setAgentId] = useState(initialAgentId);
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
   const list = usePagedList<EvalRun>((cursor) => evalRunsPath({ agentId, kind, status, cursor }), [agentId, kind, status]);
-  const agents = data.resources.filter((r) => r.kind === "agent");
+  // 筛选里 Kumi 写名字，不列内置的 Agent（与评估对象同一份名单）
+  const agents = [...(data.assistant?.agentId ? [{ id: data.assistant.agentId, name: "Kumi" }] : []), ...listedAgents(data).map((a) => ({ id: a.id, name: a.name, data: a.data }))];
   const st = list.state;
   const filtered = !!(agentId || kind || status);
   const filters = (
@@ -483,8 +493,8 @@ function RunsList({ data, onStart }: { data: Bootstrap; onStart?: () => void }) 
             className="flex-none"
             icon={ListChecks}
             title={t("还没有评估任务")}
-            description={t("点右上角「开始评估」，或在 Agent 的设置里开启自动评估。")}
-            action={onStart ? <Button onClick={onStart}>{t("开始评估")}</Button> : undefined}
+            description={t("点「评估最近的记录」，或在「质量概览」里开启自动评估。")}
+            action={onStart ? <Button onClick={onStart}>{t("评估最近的记录")}</Button> : undefined}
           />
         )
       ) : (
@@ -582,7 +592,7 @@ function SetsList({ sets, error, onRetry, editable, onCreated }: { sets: SetItem
           className="flex-none"
           icon={ListChecks}
           title={t("还没有评估集")}
-          description={t("评估集是一组固定的用例（输入 + 期望输出），改 Agent 前后各跑一次，确认没有退化。可以新建后导入，也可以从运行记录里「加入评估集」。")}
+          description={t("评估集是一组固定的用例（输入 + 期望输出），改设置前后各跑一次，确认没有变差。可以新建后导入，也可以在回答下方点「加入评估集」。")}
           action={editable ? <Button onClick={() => setCreating(true)}>{t("新建评估集")}</Button> : undefined}
         />
       ) : (

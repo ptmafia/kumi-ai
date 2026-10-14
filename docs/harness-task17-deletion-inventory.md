@@ -1,3 +1,5 @@
+> 已过时：旧运行时已于 pi-durable 迁移收尾批删除，现状见 [ARCHITECTURE.md](ARCHITECTURE.md)（已知限制见 [known-limitations.md](known-limitations.md)）。
+
 # Task 17 删除清单：runtime.ts 哪些能删、哪些必须留
 
 切换默认运行时之后要删掉 `server/runtime.ts` 里被 Harness 取代的代码。

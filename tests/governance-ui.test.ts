@@ -53,9 +53,9 @@ test("assetRoute：每种类型都有去处（连接类去连接与能力对应�
   assert.deepEqual(assetRoute("agent", "a1"), { name: "agent", agentId: "a1" });
   assert.deepEqual(assetRoute("app", "a1"), { name: "app", ref: "res:a1" });
   assert.deepEqual(assetRoute("skill", "a1"), { name: "connections", tab: "skills" });
-  assert.deepEqual(assetRoute("tool", "a1"), { name: "connections", tab: "tools" });
+  assert.deepEqual(assetRoute("tool", "a1"), { name: "connections", tab: "skills" });
   assert.deepEqual(assetRoute("mcp", "a1"), { name: "connections", tab: "mcp" });
-  assert.deepEqual(assetRoute("memory", "a1"), { name: "connections", tab: "memory" });
+  assert.deepEqual(assetRoute("memory", "a1"), { name: "settings", tab: "assistant" });
   for (const k of ["page", "file", "message", "table", undefined]) assert.deepEqual(assetRoute(k, "a1"), { name: "asset", assetId: "a1" }, String(k));
 });
 

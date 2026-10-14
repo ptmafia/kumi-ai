@@ -5,9 +5,10 @@
 // - 每次执行：check（中断、成员资格、会话、Agent 还在）→ 重读 Agent 配置确认绑定还在 → 运行者仍看得到这个本体。
 // - 只读：describe_ontology 登记 local；其余三个 remote（数据会变）。全部免确认、幂等。结果是 JSON 文本，卡片可以 $ref。
 // - 指标暂不可算、截断、币种分行、集成缺失 / 没连接：结果或错误里写明怎么如实告诉用户、下一步做什么（缺集成 → 集成构建；没连接 → 去连接）。
+import { type KumiTool, type AgentToolResult, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
-import { getTelemetryContext, type AgentHarnessTool, type AgentToolResult, type Context as ChordContext } from "@earendil-works/pi-agent-core";
+import { childSpan } from "../engine/telemetry.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
@@ -31,6 +32,10 @@ import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./ow
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
 import { metricNotes, queryNotes } from "./notes.ts";
+import { basisGate, basisInputs, basisLang } from "./basis.ts";
+import { sceneGate } from "./scene-ask.ts";
+import { noteComputed } from "./grounding.ts";
+import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { nextTrailer, uniqueNexts } from "../../shared/ontology/step-next.ts";
@@ -59,6 +64,21 @@ export const QUERY_MAX_LIMIT = 200;
 export const resolveGaps: { record: typeof recordGap } = { record: recordGap };
 /** 缺口记在哪个本体：给了的就用它，否则绑定的公共本体，再否则第一个场景 */
 const gapUnit = (rt: OntologyRuntime, ontologyId?: string) => ontologyId ?? (rt.core && rt.coreBound ? rt.core.id : (rt.scenarios[0]?.id ?? rt.core?.id));
+/**
+ * 英文 / 日文提问：describe_ontology 的结果附上「中文名 → 译名」对照（同一部术语词典），写明给用户看的文字——回答、取数前的说明、卡片——
+ * 一律用译名、不引用中文原名（门槛 K05-3：两个模型都在取数前写「指標「花费」」）。中文提问、评估的记录模式不附。
+ */
+async function withGlossary(tc: ToolContext, out: unknown): Promise<unknown> {
+  if (tc.ontologyEval) return out;
+  const lang = await basisLang(tc);
+  if (lang === "zh") return out;
+  const g = glossaryFor([typeof out === "string" ? out : JSON.stringify(out)], lang).slice(0, 40);
+  if (!g.length) return out;
+  // i18n-ignore：给模型看的说明
+  const note = `用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在给用户看的文字里（回答、取数前的说明、卡片）一律写译名，不要引用中文原名：${g.map(([z, t]) => `${z} → ${t}`).join("；")}`;
+  return typeof out === "string" ? `${out}\n\n${note}` : out && typeof out === "object" && !Array.isArray(out) ? { ...(out as Record<string, unknown>), languageNote: note } : out;
+}
+
 /** 「没有这个指标」记缺口（compute_metric / describe_ontology） */
 async function recordMissingMetric(tc: ToolContext, rt: OntologyRuntime, e: unknown, metric: string | undefined): Promise<void> {
   if (!(e instanceof ApiError) || e.code !== "unknown_metric" || !metric) return;
@@ -81,7 +101,9 @@ const ASK_CHOICES_MAX = 4;
 /** resolve_entity 三档对应的 note（设计 §12.4）；结果是给模型看的中文 */
 export function resolveNote(res: Pick<ResolveResult, "candidates" | "coverage">): string {
   const first = res.candidates[0];
-  if (res.coverage === "none") return zh("没有找到：照实告诉用户没找到；这次已经记下，之后本体会补上。也可以请用户换个叫法");
+  // 门槛 C04：没对上的叫法不要自己换成别的叫法（「光棍节」→「双 11」）再查再给数
+  if (res.coverage === "none")
+    return zh("没有找到：照实告诉用户没找到，这次已经记下，之后本体会补上。不要自己把它换成别的叫法再查、再给数（例如把「光棍节」当成「双 11」）：觉得可能是某个对象时，先用 ask_user 问用户是不是指它（选项写候选，另有「都不是」），用户确认了再算；也可以请用户换个叫法。本体里根本没有这类数据时按缺数据处理：先说缺什么、怎么补（接入数据或上传表格），再问要不要补");
   if (res.coverage === "full")
     return res.candidates.length > 1
       ? zh("「{title}」（{type}）就是要找的：直接用它的 _oid，并在回答里说明选的是它；其余 {rest} 个不用管", { title: first.title, type: first.typeTitle, rest: res.candidates.length - 1 })
@@ -94,6 +116,8 @@ export const ONTOLOGY_RESULT_BYTES = 64 * 1024;
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (message: string, params?: Params) => interpolate(message, params);
+/** report_ontology_gap 的结果说明（给模型看）：不用特意提「记下了」；本体里确实没有的先说缺什么、怎么补（门槛 C05） */
+export const REPORT_GAP_NOTE = zh("已记下。照常回答用户，不用特意提「记下了」这件事；问到的东西本体里确实没有（不只是叫法不同）时，回答或提问之前先说缺什么、怎么补（接入数据或上传表格）");
 
 /**
  * 按 Agent 的绑定装这次运行的本体运行时。没有绑定、全部看不到或都没发布、或者装出来没有任何类型时返回 null（不产生工具、不写摘要）。
@@ -122,6 +146,9 @@ export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
     ...(m.def.measure ? { measure: measureFull(m, m.def.measure) } : {}),
     ...(m.def.numerator ? { numerator: measureFull(m, m.def.numerator) } : {}),
     ...(m.def.denominator ? { denominator: measureFull(m, m.def.denominator) } : {}),
+    // 分子分母度量的显示名：卡片标签写度量本身时认它（门槛复跑 H01）
+    ...(m.def.numerator && rt.measures.get(measureFull(m, m.def.numerator))?.title ? { numeratorTitle: rt.measures.get(measureFull(m, m.def.numerator))!.title } : {}),
+    ...(m.def.denominator && rt.measures.get(measureFull(m, m.def.denominator))?.title ? { denominatorTitle: rt.measures.get(measureFull(m, m.def.denominator))!.title } : {}),
   }));
 }
 
@@ -140,7 +167,7 @@ export async function guard(kit: OntologyToolKit, tc: ToolContext, context: Chor
   const rt = scoped ?? tc.ontology;
   if (!rt) fail(403, "这个 Agent 没有绑定本体");
   const cfg = (await agentCfgOf(tc));
-  // 基准题评估（变更前后对比）用构建助手跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
+  // 基准题评估（变更前后对比）用搭建模式跑、不绑定本体：评估配置里的本体就是这次运行的绑定（走查 11 严重 6：两边的 compute_metric 都报「不再绑定」）
   const bound = new Set([...(cfg.ontology?.ids ?? []), ...(tc.ontologyEval ? [tc.ontologyEval.id] : [])]);
   const units = grantingUnits(rt!, ontologyId);
   const stillBound = units.filter((u) => bound.has(u.id));
@@ -184,13 +211,13 @@ export function nextText(next: LiveNext | undefined): string {
   if (!next) return "";
   switch (next.kind) {
     case "build_integration":
-      return zh("请用户用集成构建助手接入「{platform}」（在「连接与能力 → 系统集成」里新建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
+      return zh("请用户让 Kumi 接入「{platform}」（说「帮我接入 {platform}」即可进入接入数据的搭建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
     case "connect":
       return zh("把这个 Markdown 链接原样写给用户：[去连接账号]({url})（不要放进反引号），请用户连接自己的账号后再问", { url: next.connectUrl });
     case "add_actions":
-      return zh("请用户让集成构建助手给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
+      return zh("请用户让 Kumi 给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
     case "fix_integration":
-      return zh("请用户让集成构建助手检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
+      return zh("请用户让 Kumi 检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
     case "settings":
       return zh("请有编辑权限的人在本体设置里填上「{setting}」", { setting: next.setting });
     case "retry":
@@ -415,8 +442,14 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
     return { ontology: ontologyOf(l!.ontologyId), link: { ...l, ontologyId: undefined } };
   }
   if (p.action) {
-    const a = rt.actions.get(p.action) ?? [...rt.actions.values()].find((x) => x.name.endsWith("." + p.action));
-    if (!a) fail(400, "这个 Agent 没有绑定动作「{name}」", { name: p.action.slice(0, 80) }, { code: "unknown_action" });
+    // 也认工具名（onto_pause_campaign）与标题：模型常照工具名来查（门槛 E01：查不到就说「没有绑定」而放弃）
+    const want = p.action.replace(/^onto_/, "");
+    const a =
+      rt.actions.get(p.action) ??
+      rt.actions.get(want) ??
+      [...rt.actions.values()].find((x) => x.name.endsWith("." + want) || x.name.replace(/\./g, "_") === want || x.title === p.action);
+    if (!a)
+      fail(400, "这套本体里没有动作「{name}」。可以用的动作：{list}", { name: p.action.slice(0, 80), list: [...rt.actions.values()].map((x) => `${x.title}（${x.name}）`).slice(0, 12).join("、") || "无" }, { code: "unknown_action" });
     return { ontology: ontologyOf(a!.ontologyId), action: { ...a, ontologyId: undefined } };
   }
   // 概览：有体积上限（按需加载：目录常驻，细节按需）
@@ -443,7 +476,7 @@ export const OVERVIEW_MAX_CHARS = 16_000;
 type OverviewItem = { kind: "types" | "links" | "metrics" | "segments" | "actions"; name: string; title: string; hay: string[]; full: () => Promise<Record<string, unknown>> | Record<string, unknown> };
 
 /**
- * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用构建助手、kumi.ontology.describe() 共用）。
+ * describe 不带 type / metric / link / action 时的概览（Agent 的 describe_ontology、应用搭建（Kumi）、kumi.ontology.describe() 共用）。
  * 按需加载（用户 2026-10-11）：像 skill 一样目录常驻、细节按需——
  * - 条目合计 ≤ OVERVIEW_FULL_MAX：每条是名字、标题 + 一句话（说明的第一句；类型带方式与对象数，指标带版本、能不能算）；
  * - 更多：只列名字与标题，counts 是每类数量，按 OVERVIEW_PAGE_SIZE 翻页（page），note 写明怎么筛、怎么看细节；
@@ -687,18 +720,40 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
 
 export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };
 
+/** 只是泛称、不算场景名 */
+const GENERIC_SCENE_WORDS = /^(投放|大促|活动|复盘|促销|营销|场景|本体)$/;
+
+/**
+ * 没找到对象、说的却是某个场景本体自己的名字（「双 11」之于「双 11 投放」、场景标识 double11）：不是缺对象，不该叫模型去问用户（门槛 A03）。
+ * 名字相同，或场景名去掉「投放 / 大促 / 活动 / 复盘 / 促销」这类后缀后相同。
+ */
+export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string; title: string } | null {
+  const t = normalizeText(text);
+  if (t.length < 2 || GENERIC_SCENE_WORDS.test(t)) return null;
+  const hit = rt.scenarios.find((s) => {
+    const title = normalizeText(s.title);
+    return title === t || normalizeText(s.slug) === t || (title.startsWith(t) && /^(投放|大促|活动|复盘|促销|营销|campaign|promo)$/.test(title.slice(t.length)));
+  });
+  return hit ? { slug: hit.slug, title: hit.title } : null;
+}
+
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
 export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
   const res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
   return {
     res,
+    scenario,
     out: {
       text: params.text,
       candidates: res.candidates,
       coverage: res.coverage,
       ambiguous: res.ambiguous,
       confident: res.confident,
-      note: resolveNote(res),
+      ...(scenario ? { scenario } : {}),
+      note: scenario
+        ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
+        : resolveNote(res),
       ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
     },
   };
@@ -754,10 +809,10 @@ async function describeCatalog(
 // ---------------------------------------------------------------- 编译
 
 /** 编译本体读工具（tc.ontology 已装好时）。登记步骤名、免确认、幂等、只读 */
-export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): AgentHarnessTool<ToolContext>[] {
+export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): KumiTool<ToolContext>[] {
   const rt = tc.ontology;
   if (!rt) return [];
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+  const tools: KumiTool<ToolContext>[] = [];
   for (const name of ONTOLOGY_READ_TOOLS) {
     tc.labels.set(name, ONTOLOGY_TOOL_LABELS[name]);
     tc.approvalPolicy.set(name, () => false);
@@ -785,7 +840,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
     if (picked && picked.entry.id !== ownerId) noteOntologyUse(t, r, picked.entry.id, detail);
   };
   const span = <T>(context: ChordContext, attrs: Record<string, string | number>, fn: (s: { setAttributes(a: Record<string, string | number | boolean>): void }) => Promise<T>) =>
-    getTelemetryContext(context).startSpan({ name: "kumi.ontology.query", attributes: attrs }, fn as never) as Promise<T>;
+    childSpan(context, { name: "kumi.ontology.query", attributes: attrs }, fn);
 
   tools.push({
     name: "describe_ontology",
@@ -802,7 +857,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       const detailAsked = !!(params.type || params.metric || params.link || params.action);
       if (cat) {
         const out = await describeCatalog(kit, toolContext, context, cat, params, detailAsked);
-        if (out) return kit.textResult(out);
+        if (out) return kit.textResult(await withGlossary(toolContext, out));
       }
       const picked = await pickedScope(toolContext, context, params.ontology, params.type ?? params.metric);
       const scoped = picked?.rt;
@@ -812,17 +867,17 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         // 目录模式下只写了 ontology：给那一套的摘要（与系统提示词里的摘要同一份写法，3,000 tokens 上限）
         if (picked && !detailAsked && !params.q && !params.page) {
           noteOntologyUse(toolContext, picked.rt, picked.entry.id, ["describe"]);
-          return kit.textResult(ontologySummaryForScope(picked.rt, picked.entry));
+          return kit.textResult(await withGlossary(toolContext, ontologySummaryForScope(picked.rt, picked.entry)));
         }
         const out = await describe(toolContext.ctx, r, params);
         noteOntologyUse(toolContext, r, (out as { ontology?: { id?: string } }).ontology?.id ?? picked?.entry.id, ["describe"]);
-        return kit.textResult(out);
+        return kit.textResult(await withGlossary(toolContext, out));
       } catch (e) {
         await recordMissingMetric(toolContext, r, e, params.metric);
         throw e;
       }
     },
-  } as AgentHarnessTool<ToolContext, typeof describeParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof describeParams, Record<string, never>> as never);
 
   tools.push({
     name: "resolve_entity",
@@ -842,14 +897,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       return span(context, { tool: "resolve_entity", ...(params.type ? { type: params.type } : {}) }, async (s) => {
         let res: ResolveResult;
         let out: Awaited<ReturnType<typeof resolveResult>>["out"];
+        let scenario: Awaited<ReturnType<typeof resolveResult>>["scenario"] = null;
         try {
-          ({ res, out } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
+          ({ res, out, scenario } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
         s.setAttributes({ rows: res!.candidates.length, coverage: res!.coverage });
-        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果
-        if (res!.coverage === "none" || res!.ambiguous) {
+        // 「没有」与消歧失败的「部分」记缺口（E1）；记不上不影响结果。说的是场景本体自己的名字时不是缺口
+        if ((res!.coverage === "none" && !scenario) || res!.ambiguous) {
           const top = res!.candidates[0];
           const ontologyId = (params.type ? r.types.get(params.type)?.ontologyId : top ? r.types.get(top.type)?.ontologyId : undefined) ?? (r.core && r.coreBound ? r.core.id : (r.scenarios[0]?.id ?? r.core?.id));
           if (ontologyId)
@@ -867,7 +923,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out!);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
 
   tools.push({
     name: "query_objects",
@@ -885,6 +941,12 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       const base = scoped ?? toolContext.ontology;
       const t = base ? typeOrFail(base, params.type) : null;
       const r = await guard(kit, toolContext, context, t?.ontologyId, scoped);
+      // 多个场景都相关、用户没选：先问场景（发布门槛 J 类）；查的是公共本体的类型时不拦
+      if (picked && !toolContext.ontologyEval && t?.ontologyId !== toolContext.ontology?.core?.id) {
+        const inputs = await basisInputs(toolContext);
+        const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang);
+        if (scene) return kit.textResult(scene);
+      }
       return span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
         const started = Date.now();
         let out;
@@ -898,7 +960,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof queryParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof queryParams, Record<string, never>> as never);
 
   tools.push({
     name: "compute_metric",
@@ -922,14 +984,63 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         ontologyId = undefined;
       }
       const r = await guard(kit, toolContext, context, ontologyId, scoped);
+      // 期间写成了 JSON 字符串（"{\"from\": …}"）：解析后再用（门槛 A03：deepseek 常这样写，整轮取数失败）
+      if (typeof params.period === "string" && params.period.trim().startsWith("{")) {
+        try {
+          params.period = JSON.parse(params.period) as never;
+        } catch {
+          /* 原样交给期间解析报错 */
+        }
+      }
+      // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
+      let basisNote = "";
+      let lang: TermLang = "zh";
+      if (!toolContext.ontologyEval) {
+        const inputs = await basisInputs(toolContext);
+        lang = inputs.lang;
+        // 多个场景都相关、用户没选：先问场景（server/ontology/scene-ask.ts，发布门槛 J 类）
+        const scene = picked && ontologyId !== toolContext.ontology?.core?.id ? sceneGate(toolContext, picked.entry.id, inputs.questions, lang) : null;
+        if (scene) return kit.textResult(scene);
+        let full: string | undefined;
+        try {
+          full = findMetric(r, params.metric).name;
+        } catch {
+          full = undefined;
+        }
+        if (full) {
+          const gate = await basisGate(toolContext, r, full, inputs).catch((e) => {
+            console.warn("[ontology] 口径判断失败，照常算：" + (e instanceof Error ? e.message : String(e)));
+            return null;
+          });
+          if (gate && "blocked" in gate) return kit.textResult(gate.blocked);
+          basisNote = gate?.note ?? "";
+        }
+      }
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
         try {
-          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText });
+          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}) });
         } catch (e) {
           await recordMissingMetric(toolContext, r, e, params.metric);
           explain(e);
+        }
+        if (basisNote) out!.answerNotes.unshift(basisNote);
+        // 记下这次运行算出的数：回答结束时核对多口径数字（server/ontology/grounding.ts，门槛 B08）
+        noteComputed(toolContext.runId, out!);
+        // 实时查询：回答与卡片写明取数时间（门槛 B07，按用户的时区）
+        const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
+        if (fetched) {
+          const { runOf } = await import("../engine/run-context.ts");
+          const tz = runOf(toolContext.runId)?.timeZone || undefined;
+          const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetched)).replace(", ", " ");
+          out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
+        }
+        // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
+        if (lang !== "zh") {
+          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang) };
+          out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
+          out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
         }
         s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
         // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标
@@ -939,7 +1050,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
         return kit.textResult(out!);
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof metricParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof metricParams, Record<string, never>> as never);
 
   // 改进建议（P1 E1）：基准问题评估里不编译（评估运行不记缺口）
   if (!tc.ontologyEval) {
@@ -952,7 +1063,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
       description:
         "用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调它记一笔（只记叫法，不记整句话；不用确认），然后照常回答。" +
         "攒够几次后，本体的编辑者会在「待处理」里看到并决定怎么补。不要为同一个叫法在一次对话里反复记。" +
-        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人在构建助手里配。",
+        "用户说「X 的负责人就是 Y」（指定谁负责）不是叫法缺口：有 propose_ontology_changes 时提一条负责人变更（kind: owner，Y 是文字列就写 byName），没有就告诉用户请能编辑本体的人让 Kumi 在搭建本体时配。",
       parameters: reportGapParams,
       executionMode: "sequential",
       async execute(_id, params, _u, toolContext, _inv, context) {
@@ -962,9 +1073,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Age
           await resolveGaps
             .record(toolContext, { ontologyId, kind: params.kind === "correction" ? "correction" : "resolve_none", term: params.term, ...(params.expected ? { detail: { expected: params.expected } } : {}) })
             .catch((e) => console.warn("[ontology] recordGap failed", e));
-        return kit.textResult({ recorded: true, note: zh("已记下。照常回答用户，不用特意提这件事") });
+        return kit.textResult({ recorded: true, note: REPORT_GAP_NOTE });
       },
-    } as AgentHarnessTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
+    } as KumiTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
   }
 
   return tools;

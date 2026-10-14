@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApplyModelDialog } from "./ApplyModelDialog";
 import { ProviderFields } from "./ProviderFields";
-import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider } from "./providerForm";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider, providerSecretAfterSave } from "./providerForm";
 
 /** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
 type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string; unsaved?: boolean };
@@ -22,7 +22,7 @@ type TestResult = { ok: true; text: string; reply: string } | { ok: false; text:
  * 模型连接抽屉（spec §12.2）。「测试并保存」：先用表单里的配置测试（POST /providers/test），通过了才保存，失败时不留下坏连接
  * （走查 K-32）；结果留在抽屉里，同时 toast（裁定 M3-18）。
  * 新建后第一次保存成功，抽屉就地换成这个连接（onSaved 回传 id），不关也不重新挂载，测试结果不丢。
- * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Agent 用它」（ApplyModelDialog）。
+ * 测试成功后给下一步（走查 K-04）：页脚换成「完成」与主按钮「让 Kumi 用它」（ApplyModelDialog）。
  *
  * 会发请求的入口（按 Enter、「保存」、「测试并保存」）都先过 canSubmitProvider，并用 ref 挡住重入
  * （与 connections/ConnectionDrawer.tsx 同一套写法）：只读、没有改动、忙碌中、正在关闭（open 已经是 false，
@@ -86,7 +86,9 @@ export function ProviderDrawer({
   const shown = provider ?? remote.known ?? created.current;
   // 已经没法保存了，"放弃未保存的更改"没有意义——关闭前不再拦（与记忆抽屉一致）
   const guard = useDiscardGuard({ active: dirty && !deletedElsewhere, onDiscard: onClose });
-  const all = validateProvider(draft, { hasSecret: !!shown?.hasSecret });
+  // 换了 Base URL 的来源或内置服务商：保存时服务端清掉原来的 Key（shared/connection-secret.ts），这里同样按「没有已存的 Key」校验并提示
+  const carry = providerSecretAfterSave(shown, { protocol: draft.protocol, baseUrl: draft.baseUrl.trim(), builtinProvider: draft.builtinProvider });
+  const all = validateProvider(draft, { hasSecret: carry.keepsSecret });
   const errors = tried ? all : {};
   const canSubmit = canSubmitProvider({ deletedElsewhere, readOnly, busy: !!busy, open, hasResource: !!existing, dirty });
   // 「测试并保存」要先保存，走 canSubmit；没有改动时的「测试」不保存，只要求抽屉开着、没在忙
@@ -297,7 +299,7 @@ export function ProviderDrawer({
             else void saveAndTest();
           }}
         >
-          <ProviderFields builtinCatalog={builtinCatalog} draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={!!shown?.hasSecret} readOnly={readOnly} catalogue={catalogue} />
+          <ProviderFields builtinCatalog={builtinCatalog} draft={draft} errors={errors} onChange={setDraft} isNew={!shown} hasSecret={carry.keepsSecret} secretNote={carry.note} readOnly={readOnly} catalogue={catalogue} />
         </form>
       </Drawer>
       {guard.dialog}

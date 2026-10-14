@@ -28,10 +28,10 @@ test("reasoningHint：所选连接不推理模型时提示不生效、并说去�
   assert.equal(reasoningHint("prov_gone", res), null);
 });
 
-test("rangeHelp：先说它管什么、调了会怎样，再写范围；时长按分钟填、范围写成易读的时长（字段名取自 FIELD_LABEL，不带单位）", () => {
-  assert.equal(rangeHelp("maxTurns"), "Agent 最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 1–200。");
+test("rangeHelp：先说它管什么、调了会怎样，再写范围；时长按分钟填、范围也只写分钟（一致性审查附录 A-31）（字段名取自 FIELD_LABEL，不带单位）", () => {
+  assert.equal(rangeHelp("maxTurns"), "一次运行最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 1–200。");
   assert.match(rangeHelp("maxTokens"), /长报告被截断时调大。范围 256–32000。$/);
-  assert.equal(rangeHelp("timeoutSeconds"), "一次运行最多干多久，按分钟填，范围 15 秒–6 小时。等你确认或回答的时间不算。");
+  assert.equal(rangeHelp("timeoutSeconds"), "一次运行最多干多久，按分钟填，范围 0.25–360 分钟。等你确认或回答的时间不算。");
   assert.match(rangeHelp("approvalTimeoutSeconds"), /按不同意处理、提问按没人回答处理/);
   assert.equal(REASONING_OPTIONS.length, 7);
 });
@@ -50,7 +50,7 @@ test("AdvancedTab：三组默认收起，标题行写摘要；只有一句说明
   const html = advanced(form({ soloMode: true, autoApprove: ["tool_x"], sandboxTools: true, skillCreator: true }), false, new Set());
   assert.equal(html.match(/aria-expanded="false"/g)?.length, 3);
   assert.match(html, /一般不用改。需要时再展开。/);
-  assert.match(html, /自动运行：开 · 1 个免确认工具 · 代码执行、技能构建/);
+  assert.match(html, /自动运行：开 · 1 个自动执行的操作 · 代码执行、技能构建/);
   assert.doesNotMatch(html, /项已开启|Solo/);
   assert.match(html, /最多 200 轮 · 6 小时 · 思考：关闭/);
   assert.match(html, /0 条/);
@@ -66,7 +66,7 @@ test("AdvancedTab 权限：记忆关闭时「保存记忆」不禁用、说明�
   assert.ok(sw, "找得到开关");
   assert.doesNotMatch(sw, /\sdisabled=""/);
   assert.match(sw, /aria-disabled="true"/);
-  for (const label of ["自动运行", "代码执行", "技能构建", "应用构建", "集成构建", "免确认的工具"]) assert.match(editor, new RegExp(label));
+  for (const label of ["自动运行", "代码执行", "技能构建", "应用构建", "集成构建", "自动执行的操作"]) assert.match(editor, new RegExp(label));
 });
 
 test("AdvancedTab 运行限制：查看者只读不禁用——数字框是 readOnly，选择器 aria-disabled，都不带 disabled", () => {
@@ -102,5 +102,7 @@ test("组摘要：名字和值之间有分隔——「思考：中」不写成�
   assert.equal(translate("en", limits, { turns: 60, time: "1 hour", level: translate("en", "中") }), "Up to 60 turns · 1 hour · Thinking: Medium");
   assert.equal(translate("ja", limits, { turns: 60, time: "1 時間", level: translate("ja", "中") }), "最大 60 ターン · 1 時間 · 思考：中");
   assert.equal(DICTS.en["自动运行：开"], "Auto-run: on");
-  assert.equal(DICTS.ja["自动运行：关"], "自動実行：オフ");
+  // UX 审查 #18：会话级「自动运行」日文写「確認なしで実行」，与按动作授权的「自動で実行」区分开
+  assert.equal(DICTS.ja["自动运行：关"], "確認なしで実行：オフ");
+  for (const [k, v] of Object.entries(DICTS.ja)) if (k.includes("自动运行")) assert.match(v, /確認なしで実行/, k);
 });

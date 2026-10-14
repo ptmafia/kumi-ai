@@ -4,24 +4,28 @@
 //   1. 每个工作空间补建 Kumi 系统 Agent（server/engine/kumi.ts ensureKumiAgent）。
 //   2. 删除示例 Agent「落地页诊断助手」（按三语名称 + 引用示例技能识别）：**先**把它的会话改归 Kumi，**再**删行——
 //      onPurge("agent")（server/assets/hooks.ts）会删掉这个 Agent 名下的全部会话（计划 §0.2-5）。示例技能与示例工具保留。
-//   构建助手的会话改归与删除在 S2-6 补（reassignAgentSessions 复用）。
+//   3. 删除三个原搭建 Agent（工作空间设置 appBuilder / integrationBuilder / ontologyBuilder 记着的 Agent；计划 S2-6，设计 §3.7）：
+//      **先**把它们的会话改归 Kumi 并写 sessions.build = { kind, active: false }（会话列表显示「搭建 · …」），指向它们的
+//      自动规则「请 X 分析」改指 Kumi、应用的 Agent 插槽绑定清掉（批 3 S3-3 再补生成应用专属 Agent）、评估记录与抽样策略删除
+//      （eval_* 不在 purge 钩子里），**再**删行与设置键。runs.agentId 保持历史值。
 import "../assets/hooks.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, Memberships, SessionDigests, Sessions, Workspaces } from "../db/entities.ts";
+import { AppInstalls, Assets, EvalPolicies, EvalResults, EvalRuns, Memberships, OntoRules, SessionDigests, Sessions, Workspaces } from "../db/entities.ts";
 import { log } from "../log.ts";
 import { getAsset, purgeAsset, workspaceOwner } from "../assets/repo";
-import type { Context } from "../store";
+import { lockTree } from "../assets/paths";
+import { transaction, type Context } from "../store";
 import { ensureKumiAgent, ownerLocale } from "./kumi.ts";
 import { EXAMPLE_AGENT, EXAMPLE_SKILL_NAME } from "../../shared/example-content.ts";
 import { LOCALES, translate } from "../../shared/i18n/index.ts";
-import type { AgentConfig, SessionBuild } from "../../shared/types.ts";
+import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/types.ts";
 
 const sysCtx = async (workspaceId: string): Promise<Context> => ({ workspaceId, userId: await workspaceOwner(workspaceId), role: "owner", system: true });
 
 /**
  * 把 fromAgentId 名下的会话改归 toAgentId：sessions.agentId、会话资产摘要里的 agentId、对话摘要（session_digests）一起改；
- * runs.agentId 保持历史值（那一次是谁回答的）。build 给了时写进 sessions.build（构建助手的会话显示「搭建 · …」）。返回改了几个会话。
+ * runs.agentId 保持历史值（那一次是谁回答的）。build 给了时写进 sessions.build（原搭建 Agent的会话显示「搭建 · …」）。返回改了几个会话。
  */
 export async function reassignAgentSessions(workspaceId: string, fromAgentId: string, toAgentId: string, o: { build?: SessionBuild } = {}): Promise<number> {
   const rows = await repo(Sessions).find({ where: { workspaceId, agentId: fromAgentId }, select: { id: true } });
@@ -60,8 +64,84 @@ async function exampleAgentIds(ctx: Context): Promise<string[]> {
   return out;
 }
 
-/** 一个工作空间：补建 Kumi，示例 Agent 的会话改归 Kumi 后删掉示例 Agent。返回 Kumi id 与删掉的示例 Agent 数 */
-export async function migrateWorkspaceToKumi(workspaceId: string): Promise<{ kumiId: string; removed: number }> {
+/** 已删除的三个原搭建 Agent在工作空间设置里的键 → 它们的会话改归 Kumi 后标成哪种搭建 */
+export const RETIRED_BUILDER_KEYS: Record<string, SessionBuildKind> = { appBuilder: "app", integrationBuilder: "integration", ontologyBuilder: "ontology" };
+
+const jsonOf = <T>(raw: string | null | undefined, fallback: T): T => {
+  try {
+    const v = JSON.parse(raw || "");
+    return v ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/**
+ * 删除原搭建 Agent（S2-6）：会话改归 Kumi（标「搭建 · …」）→ 规则改指 Kumi → 应用插槽清掉 → 评估删除 → 删行 → 删设置键。
+ * 设置键里记着、行已经不在的也清键。幂等：没有这些键时什么也不做。返回删掉的助手数。
+ */
+export async function retireBuilderAgents(workspaceId: string, kumiId: string): Promise<number> {
+  const ws = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
+  const settings = jsonOf<Record<string, unknown>>(ws?.settings, {});
+  const found = Object.entries(RETIRED_BUILDER_KEYS)
+    .map(([key, kind]) => ({ key, kind, id: (settings[key] as { agentId?: unknown } | undefined)?.agentId }))
+    .filter((x) => x.key in settings);
+  if (!found.length) return 0;
+  const ctx = await sysCtx(workspaceId);
+  const ids = found.map((x) => x.id).filter((x): x is string => typeof x === "string" && !!x && x !== kumiId);
+  let removed = 0;
+  for (const f of found) {
+    if (typeof f.id !== "string" || !f.id || f.id === kumiId) continue;
+    // 先改会话归属（onPurge("agent") 会删掉它名下的会话），标成已结束的搭建
+    await reassignAgentSessions(workspaceId, f.id, kumiId, { build: { kind: f.kind, active: false } });
+  }
+  if (ids.length) {
+    // 自动规则「请 X 分析」：改指 Kumi（rule-respond 的 analysisAgent 认 Kumi）
+    for (const r of await repo(OntoRules).find({ where: { workspaceId }, select: { id: true, then: true } })) {
+      const then = jsonOf<Record<string, unknown>[]>(r.then, []);
+      if (!Array.isArray(then) || !then.some((t) => typeof t?.agent === "string" && ids.includes(t.agent as string))) continue;
+      const next = then.map((t) => (typeof t?.agent === "string" && ids.includes(t.agent as string) ? { ...t, agent: kumiId } : t));
+      await repo(OntoRules).update({ id: r.id, workspaceId }, { then: JSON.stringify(next) });
+    }
+    // 应用的 Agent 插槽：绑着原搭建 Agent的清掉（Kumi 不能当应用的回答者；批 3 S3-3 补生成应用专属 Agent）
+    for (const row of await repo(AppInstalls).find({ where: { workspaceId }, select: { id: true, agentBindings: true, toolAgents: true } })) {
+      const b = jsonOf<Record<string, string>>(row.agentBindings, {});
+      const t = jsonOf<string[]>(row.toolAgents, []);
+      const nb = Object.fromEntries(Object.entries(b).filter(([, id]) => !ids.includes(id)));
+      const nt = Array.isArray(t) ? t.filter((id) => !ids.includes(id)) : [];
+      if (Object.keys(nb).length !== Object.keys(b).length || nt.length !== (Array.isArray(t) ? t.length : 0))
+        await repo(AppInstalls).update({ id: row.id, workspaceId }, { agentBindings: JSON.stringify(nb), toolAgents: JSON.stringify(nt) });
+    }
+    // 评估记录与抽样策略（不在 purge 钩子里）
+    const runIds = (await repo(EvalRuns).find({ where: { workspaceId, agentId: In(ids) }, select: { id: true } })).map((r) => r.id);
+    if (runIds.length) await repo(EvalResults).delete({ workspaceId, evalRunId: In(runIds) });
+    await repo(EvalResults).delete({ workspaceId, agentId: In(ids) });
+    await repo(EvalRuns).delete({ workspaceId, agentId: In(ids) });
+    await repo(EvalPolicies).delete({ workspaceId, agentId: In(ids) });
+    for (const id of ids) {
+      const exists = await repo(Assets).existsBy({ id, workspaceId, kind: "agent" });
+      if (!exists) continue;
+      try {
+        await purgeAsset(ctx, id);
+        removed++;
+      } catch (e) {
+        log.warn("删除原搭建 Agent失败，下次启动再试", { workspaceId, agentId: id, err: e });
+        return removed;
+      }
+    }
+  }
+  // 最后删设置键（行删不掉时留着键，下次启动再试）。读改写在工作空间锁内：不覆盖同时写进来的别的设置（设置保存、Kumi 设置、别的实例）
+  await transaction(async () => {
+    await lockTree(workspaceId);
+    const fresh = jsonOf<Record<string, unknown>>((await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } }))?.settings, {});
+    for (const k of Object.keys(RETIRED_BUILDER_KEYS)) delete fresh[k];
+    await repo(Workspaces).update({ id: workspaceId }, { settings: JSON.stringify(fresh) });
+  });
+  return removed;
+}
+
+/** 一个工作空间：补建 Kumi，示例 Agent 的会话改归 Kumi 后删掉示例 Agent，删除原搭建 Agent。返回 Kumi id 与删掉的示例 Agent / 原搭建 Agent数 */
+export async function migrateWorkspaceToKumi(workspaceId: string): Promise<{ kumiId: string; removed: number; builders: number }> {
   const kumiId = await ensureKumiAgent({ workspaceId }, await ownerLocale(workspaceId));
   const ctx = await sysCtx(workspaceId);
   let removed = 0;
@@ -75,14 +155,16 @@ export async function migrateWorkspaceToKumi(workspaceId: string): Promise<{ kum
       log.warn("删除示例 Agent 失败，下次启动再试", { workspaceId, agentId: id, err: e });
     }
   }
-  return { kumiId, removed };
+  const builders = await retireBuilderAgents(workspaceId, kumiId);
+  return { kumiId, removed, builders };
 }
 
 /** 服务启动时：每个有所有者的工作空间迁到单一主助手（幂等）。返回补建 / 处理的工作空间数 */
-export async function ensureKumiAgents(): Promise<{ workspaces: number; removed: number }> {
+export async function ensureKumiAgents(): Promise<{ workspaces: number; removed: number; builders: number }> {
   const all = (await repo(Workspaces).find({ select: { id: true } })).map((w) => w.id);
   let workspaces = 0;
   let removed = 0;
+  let builders = 0;
   for (const id of all) {
     // 还没有成员的工作空间（建到一半）跳过：Kumi 行的所有者是工作空间所有者
     if (!(await repo(Memberships).existsBy({ workspaceId: id, role: "owner" }))) continue;
@@ -90,10 +172,12 @@ export async function ensureKumiAgents(): Promise<{ workspaces: number; removed:
       const r = await migrateWorkspaceToKumi(id);
       workspaces++;
       removed += r.removed;
+      builders += r.builders;
     } catch (e) {
       log.warn("迁到单一主助手失败", { workspaceId: id, err: e });
     }
   }
   if (removed) log.info("已删除示例 Agent（会话已改归 Kumi）", { count: removed });
-  return { workspaces, removed };
+  if (builders) log.info("已删除原搭建 Agent（会话已改归 Kumi，标为搭建）", { count: builders });
+  return { workspaces, removed, builders };
 }

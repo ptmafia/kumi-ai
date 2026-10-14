@@ -2,6 +2,7 @@
  * Agent 用数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：@ 数据表、引用块里的结构、read_reference 读表、
  * query_table（筛选、统计、结果能被卡片 $ref 核对）、table_insert / table_update（开关、确认、编辑权限、审计）、资产库接口。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -30,9 +31,8 @@ const { resolveReferences, referencesBlock, addToScope, readReference } = await 
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { resolveCard } = await import("../shared/cards/resolve.ts");
 const { parseCardSpec } = await import("../shared/cards/schema.ts");
-const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT: cc } = await import("../server/engine/agent-types.ts");
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const ws = "ws_tables_agent";
 const { ctx: owner } = await seedWorkspace({ workspaceId: ws, userId: "u_ta_owner", name: "TA" });
@@ -84,7 +84,7 @@ const bobNotes = await tableAsset("private_notes", "u_ta_bob");
 await insertRow("sessions", { id: "s_ta", workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_ta", workspaceId: ws, sessionId: "s_ta", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 const tcFor = (c = owner): ToolContext => ({ ctx: c, agentId, runId: "run_ta", sessionId: "s_ta", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], mcpConnections: [] });
-const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_ta", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const inv: ToolInvocation = { invocationId: "i", operationId: "run_ta", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const exec = async (tc: ToolContext, name: string, args: unknown) => {
   const t = (await compileTools(tc)).find((x) => x.name === name);
   if (!t) throw new Error(`没有工具 ${name}`);

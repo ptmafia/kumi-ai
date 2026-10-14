@@ -3,22 +3,23 @@
 // 发 input_required，等人回答；回答经 POST /actions/:id/answer 写库后唤醒（别的实例在轮询里拿到）。
 // 跳过、超时、运行被取消都不是工具错误：模型拿到「没人回答」并按最合理的假设继续。
 // replay safe：崩溃重放时先查 actions 行，已回答 / 跳过 / 过期的直接返回，不重复问。
+import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { Actions, Runs } from "../../db/entities.ts";
 import { audit, authorize, fail, now, requireRun, resource, type Context } from "../../store";
 import { emit } from "../../runtime";
 import { liveRedactor } from "../../redact.ts";
-import { computeActionId } from "../approval";
+import { computeActionId, runInitiator, userName } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
+import { agentCfgOf } from "../agent-cfg.ts";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
 import { DECISION_FALLBACK, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
 import { buildStepOf } from "../../ontology/build/session-step.ts";
-import { decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
+import { coreSettingsSettled, decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
 import type { ToolContext } from "../tools";
@@ -140,11 +141,11 @@ const problemText = (e: FormError) => `${translate("zh", e.message, e.params)}${
 
 /**
  * 同一次运行里表单被退回的记录（ToolContext 随运行释放）：上一次退回是哪一类（key）、连续几次。
- * 通用的 ask_user 按错误类别记（同一类错误连续第二次）；本体构建助手按题目标题记（同一题第 2 次被退回，不论这次是哪种错）。
+ * 通用的 ask_user 按错误类别记（同一类错误连续第二次）；本体搭建（Kumi）按题目标题记（同一题第 2 次被退回，不论这次是哪种错）。
  * 连续第二次起附上按模型自己的内容改好的完整 form；问出去了就清掉。
  */
 const rejections = new WeakMap<object, { key: string; n: number }>();
-/** 构建助手上一次被退回的表单的题序（重交时按它排） */
+/** 搭建模式上一次被退回的表单的题序（重交时按它排） */
 const lastOrders = new WeakMap<object, string[]>();
 function noteRejection(tc: object, key: string): number {
   const last = rejections.get(tc);
@@ -163,7 +164,7 @@ function fixedFormText(form: unknown, n: number): string {
 }
 
 /**
- * 表单定义不合规时给模型的说法：问题与改法；连续第二次起附上改好的完整 form（suggest 给出，本体构建助手换成按选择题规则改好的）。
+ * 表单定义不合规时给模型的说法：问题与改法；连续第二次起附上改好的完整 form（suggest 给出，本体搭建（Kumi）换成按选择题规则改好的）。
  */
 function formProblemText(e: FormError, n: number, suggest: () => string): string {
   // i18n-ignore：给模型看的修改说明
@@ -203,14 +204,14 @@ function outcomeOfRow(row: { status: string; answer?: string | null; decidedBy?:
   return undefined;
 }
 
-export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, QuestionDetails> {
+export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDetails> {
   return {
     name: ASK_USER,
     label: "提问",
     description: DESCRIPTION,
     parameters: params,
     executionMode: "sequential",
-    replay: "safe",
+    durableReplay: "safe",
     // 与 show_card 同一套：整份参数或 form 写成字符串时解析；多包了一层的拆掉。form 字符串不合法时先保守修复（修好且表单合规才用），
     // 修不好再报错（位置、附近原文、按原内容修好的建议）。保证交给 harness 校验时 form 一定是对象，不会被「must be object」拦下。
     prepareArguments: (raw: unknown) => {
@@ -232,20 +233,23 @@ export function askUserTool(): AgentHarnessTool<ToolContext, typeof params, Ques
     },
     async execute(toolCallId, p, _onUpdate, tc, _invocation, context) {
       context.abortSignal?.throwIfAborted();
-      // 本体构建助手：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
+      // 本体搭建（Kumi）：提问一律是带数字和推荐项的选择题（计划 M2-6）；能确定的先机械修补（default 就是推荐项、补「全部按推荐」……），
       // 不合规退回并写清改法。退回记录与「连续第二次附改好的 form」和通用的 ask_user 是同一套（noteRejection），
-      // 构建助手按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
-      const cfg = (await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig;
+      // 搭建模式按题目计数、附的是按选择题规则改好的表单（exampleDecisionForm，在 fixFormSchema 之上叠加选择题规则）
+      // 本体搭建：开了「本体构建」的 Agent，或 Kumi 在本体搭建模式里（有效配置的开关由 build-modes.ts withBuildFlags 打开）
+      const cfg = await agentCfgOf(tc);
       const builder = cfg.ontologyCreator === true;
       const step = builder ? buildStepOf(tc.sessionId) : undefined;
       // 这个对话在搭场景：不问时区、币种（场景跟公共本体；真实模型走查 11 一般 8）
       const scenario = builder ? !!(await sessionScenario(tc.ctx, tc.sessionId).catch(() => null)) : false;
+      // 公共本体已有内容（用模板起步时起步对话框已定了时区、币种）：不再问（门槛 A09）
+      const settingsKnown = builder && !scenario ? await coreSettingsSettled(tc.ctx).catch(() => false) : false;
       // 同一题重交时按上一次的题序排（deepseek 重交时会把键按字母重排，见 keepFieldOrder）
-      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
+      const form = builder ? keepFieldOrder(repairDecisionForm(p.form, { step, scenario, settingsKnown }).form, lastOrders.get(tc)) : fillMissingTypes(p.form);
       const remember = () => {
         if (builder && isPlainObject(form) && isPlainObject((form as { properties?: unknown }).properties)) lastOrders.set(tc, Object.keys((form as { properties: object }).properties));
       };
-      const decisionExample = () => exampleDecisionForm(p.form, { step, scenario });
+      const decisionExample = () => exampleDecisionForm(p.form, { step, scenario, settingsKnown });
       const norm = normalizeFormSchema(form);
       if (!norm.ok) {
         remember();
@@ -320,7 +324,10 @@ export async function askHuman(tc: ToolContext, aid: string, toolCallId: string,
     }
     const rid = tc.runId;
     const agent = await resource(ctx, tc.agentId, "agent");
-    const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q) };
+    // 发起这次运行的人（与写操作确认一致）：只有他能回答；别人看到「等待 <名字> 回答」
+    const by = (await runInitiator(ctx.workspaceId, rid).catch(() => null)) ?? ctx.userId;
+    const requestedBy = { id: by, name: await userName(by) };
+    const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q), requestedBy };
     if (!wait.settled) {
       emit(ctx, rid, "input_required", required);
       // 子 Agent 的提问与确认一样转发到顶层运行（前端只订阅顶层），名字加子 Agent 前缀
@@ -383,6 +390,9 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a || a.kind !== "question") fail(404, "这个问题不存在");
   if (a!.status !== "awaiting_input" || answering.has(actionId)) fail(409, "这个问题已经回答过或已过期");
+  // 只有发起这次运行的人能回答（与写操作确认一致，安全复审 K 的延伸）：会话分享给别人编辑，别人看得到问题、不能替他答
+  const by = await runInitiator(ctx.workspaceId, a!.runId);
+  if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能回答这个问题");
   const q = JSON.parse(a!.args) as QuestionArgs;
   let values: FormValues | undefined;
   let pending: string[] = [];

@@ -10,6 +10,7 @@
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.INTEGRATION_TIMEOUT_MS = "2000";
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -33,10 +34,9 @@ const { integrationPreview } = await import("../server/engine/cards/preview.ts")
 const apps = await import("../server/engine/apps/installs");
 const { invokeCapability } = await import("../server/engine/apps/capabilities");
 const { defaultAgent } = await import("../shared/types");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 
 // ---- 日志：测试期间所有 console 输出都收下来，最后检查里面没有密钥 -------------------------
@@ -403,7 +403,7 @@ const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
   await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
   return { ctx: { ...who, trusted: true }, agentId, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [] };
 };
-const invocation: AgentHarnessToolInvocation = {
+const invocation: ToolInvocation = {
   invocationId: "inv",
   operationId: "op",
   turnId: "turn",

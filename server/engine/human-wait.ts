@@ -176,8 +176,29 @@ export async function waitForHuman<T>(
     poll: () => Promise<T | undefined>;
     /** stillWaiting：发通知前再问一次——提醒自己要查库，查完可能已经有人处理了 */
     remind?: (stillWaiting: () => boolean) => Promise<void>;
+    /**
+     * durable 轨道（恢复批 V2）：钩子的中止信号。Harness 关闭（停机、所有权被接管）时中止：等待以 WaitAbortedError 结束，
+     * 不按超时 / 拒绝落定、不改 actions 行，也不把运行改回 running——重开后钩子重跑，接着等同一张审批卡。
+     */
+    signal?: AbortSignal;
   },
 ): Promise<T> {
+  let aborted = false;
+  const onAbort = () => {
+    if (h.settled) return;
+    aborted = true;
+    // 不经 settle：settle 会把等待时长算进运行；这里只让等待方以中止结束
+    rejectAborted?.(new WaitAbortedError());
+  };
+  let rejectAborted: ((e: Error) => void) | undefined;
+  const abortable = o.signal
+    ? new Promise<never>((_, reject) => {
+        rejectAborted = reject;
+      })
+    : undefined;
+  abortable?.catch(() => undefined);
+  if (o.signal?.aborted) onAbort();
+  else o.signal?.addEventListener("abort", onAbort, { once: true });
   const timer = setTimeout(() => {
     if (registered(h as WaitHandle<unknown>)) h.settle(o.onTimeout());
   }, o.timeoutMs);
@@ -210,17 +231,28 @@ export async function waitForHuman<T>(
   // 轮询不该独自撑着进程不退出（等待方 promise 已经在撑）
   poller.unref();
   try {
-    if (!h.settled) await repo(Runs).update({ id: o.runId }, { status: "awaiting_approval" });
-    return await h.promise;
+    if (!h.settled && !aborted) await repo(Runs).update({ id: o.runId }, { status: "awaiting_approval" });
+    return await (abortable ? Promise.race([h.promise, abortable]) : h.promise);
   } finally {
+    o.signal?.removeEventListener("abort", onAbort);
     clearInterval(poller);
     clearTimeout(timer);
     if (remind) clearTimeout(remind);
     h.unregister();
     if (reminding) await reminding;
-    await repo(Runs)
-      .update({ id: o.runId }, { status: "running" })
-      .catch(() => undefined);
+    // 中止（关闭 / 交接）时运行还没结束：保持「等人处理」，重开后接着等
+    if (!aborted)
+      await repo(Runs)
+        .update({ id: o.runId }, { status: "running" })
+        .catch(() => undefined);
+  }
+}
+
+/** 等人处理被钩子的中止信号打断（Harness 关闭）：这次等待没有结果，审批卡仍然有效 */
+export class WaitAbortedError extends Error {
+  constructor() {
+    super("等待被中止（服务关闭或会话交接），重开后接着等");
+    this.name = "AbortError";
   }
 }
 

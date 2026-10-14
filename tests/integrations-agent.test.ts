@@ -6,6 +6,7 @@
  * 绑定着但移进别人私有目录的保留（hiddenRefs）、被 Agent 绑定时不能删。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -22,10 +23,9 @@ const { compileTools, compileAllTools, compileSubToolsetFor, childToolContextFor
 );
 const { mergeTools } = await import("../server/engine/toolsets");
 const { defaultAgent } = await import("../shared/types");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // ---- 假平台 ----------------------------------------------------------------
 type Seen = { method: string; path: string; auth: string; body: string };
@@ -166,7 +166,7 @@ const runTc = async (who: Context, agentId: string): Promise<ToolContext> => {
     mcpServers: [],
   };
 };
-const invocation: AgentHarnessToolInvocation = {
+const invocation: ToolInvocation = {
   invocationId: "inv",
   operationId: "op",
   turnId: "turn",

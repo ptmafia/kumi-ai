@@ -41,7 +41,10 @@ export function ResourceRow({
   primary,
   menu,
   menuLabel,
+  indent = false,
 }: {
+  /** 附属行（技能附带的工具）：往里缩一级 */
+  indent?: boolean;
   icon: ReactNode;
   name: string;
   description: { text: string; tone: "muted" | "err"; mono: boolean };
@@ -55,7 +58,7 @@ export function ResourceRow({
   const plain = menu.filter((m) => !m.destructive);
   const danger = menu.filter((m) => m.destructive);
   return (
-    <li className="flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0">
+    <li className={cn("flex items-center gap-3 border-b border-divider px-4 py-3 last:border-0", indent && "bg-surface-2/40 pl-10 sm:pl-14")}>
       <span aria-hidden className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-2 text-neutral-fg [&>svg]:size-4">
         {icon}
       </span>

@@ -1,7 +1,7 @@
 /**
  * 营销起步模板（设计 §3.1、构建调研 §5；计划 M2-8）：Kumi 预置的「营销团队常用的本体」——
  * 平台数据包（广告、店铺、分析工具）+ 团队自己维护的对象（营销活动、公司、交易）+ 关系、验证规则、说明、指标、动作 + 基准问题 + 场景。
- * 模板只拼装定义，不建集成、不碰凭据：缺的平台由集成构建助手接入（不另做集成流程）。
+ * 模板只拼装定义，不建集成、不碰凭据：缺的平台由接入数据（Kumi）接入（不另做集成流程）。
  */
 import type { Locale } from "../../../shared/i18n/index.ts";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -54,6 +54,6 @@ export type MarketingTemplate = {
   /** 场景（例如「大促复盘」）：引用公共本体的类型；公共本体里没有要用的类型时返回 null */
   scenario?: { slug: string; name: string; description: string; def: (core: OntologyDef, b: TemplateBuild) => OntologyDef | null };
   questions: TemplateQuestion[];
-  /** 构建时要人定的决定项（msg 源文案，起步后交给本体构建助手按选择题问） */
+  /** 构建时要人定的决定项（msg 源文案，起步后交给本体搭建（Kumi）按选择题问） */
   decisions: string[];
 };

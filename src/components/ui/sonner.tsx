@@ -50,6 +50,15 @@ export function measureToastPlacement(): ToastPlacement {
       if (shown) soft.push(shown);
     }
   }
+  // 输入框（会话页、首页）也要避开：窄屏提示占满宽度，曾经盖住输入框的「+」和发送键。整个输入框当一块不能挡的区域
+  for (const el of document.querySelectorAll<HTMLElement>("[data-composer-root]")) {
+    if (layers.length) break; // 开着对话框 / 抽屉时输入框在遮罩下面，不用管
+    const cb = visibleBox(el.getBoundingClientRect());
+    if (cb) {
+      layers.push(cb);
+      controls.push(cb);
+    }
+  }
   // 按展开后的高度留位置（几条加起来 + 间距）：鼠标停在提示上时 sonner 会把叠着的几条展开，按收起的高度算会压到按钮，
   // 而且展开 / 收起来回换位置会抖
   const heights = [...document.querySelectorAll<HTMLElement>("[data-sonner-toast]:not([data-removed='true'])")].map((t) => t.offsetHeight).filter(Boolean);

@@ -20,6 +20,6 @@ test("入口不静态引用应用本体；页面按路由懒加载（首页随�
   assert.doesNotMatch(main, /from "\.\/app\/App"/);
   assert.match(main, /import\("\.\/boot"\)/);
   const rv = readFileSync(new URL("../src/app/RouteView.tsx", import.meta.url), "utf8");
-  for (const p of ["ConversationPage", "AgentEditorPage", "SettingsPage", "EvalsPage", "AssetsPage", "SessionsPage", "OntologyPage", "OntologyDetailPage"]) assert.match(rv, new RegExp(`const ${p} = page\\(\\(\\) => import\\(`), p);
+  for (const p of ["ConversationPage", "AgentEditorPage", "SettingsPage", "AssetsPage", "SessionsPage", "OntologyPage", "OntologyDetailPage"]) assert.match(rv, new RegExp(`const ${p} = page\\(\\(\\) => import\\(`), p);
   assert.match(rv, /import \{ HomePage \} from "@\/features\/home\/HomePage"/);
 });

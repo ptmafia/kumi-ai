@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { SwitchRow } from "@/components/FormRow";
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
-import { SettingsHeader } from "./SettingsHeader";
+import { LoadError, SettingsHeader } from "./SettingsHeader";
 
 /** bootstrap 的 settings 原样带上工作空间存的 sharing（server/api.ts workspaceData） */
 export const publicLinksEnabled = (settings: Bootstrap["settings"]) => (settings as { sharing?: { publicLinks?: boolean } }).sharing?.publicLinks === true;
@@ -52,13 +52,19 @@ export function SharingPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   const [enabled, setEnabled] = useState(publicLinksEnabled(data.settings));
   const [activeLinks, setActiveLinks] = useState<number | null>(null);
   const [pending, setPending] = useState<boolean | null>(null);
+  // 读不到当前状态：就地说明 + 重试（门槛 M01）
+  const [loadError, setLoadError] = useState("");
   const loadCount = () =>
     api<{ publicLinks: boolean; activePublicLinks: number }>("/settings/sharing")
       .then((r) => {
+        setLoadError("");
         setEnabled(r.publicLinks);
         setActiveLinks(r.activePublicLinks);
       })
-      .catch(() => setActiveLinks(null));
+      .catch((e) => {
+        setActiveLinks(null);
+        setLoadError((e as Error).message);
+      });
   useEffect(() => {
     void loadCount();
   }, []);
@@ -72,6 +78,7 @@ export function SharingPage({ data, refresh }: { data: Bootstrap; refresh: () =>
   return (
     <>
       <SettingsHeader title={t("nav::分享")} description={t("成员可以用链接分享资产。工作空间链接只对这个工作空间的成员有效，始终可用；公开链接需要在这里开启。")} />
+      {loadError && <LoadError what={t("nav::分享")} message={loadError} onRetry={() => void loadCount()} />}
       <div className="mx-4 md:mx-8 mb-8 flex max-w-xl flex-col gap-4">
         <PublicLinksToggle
           enabled={enabled}

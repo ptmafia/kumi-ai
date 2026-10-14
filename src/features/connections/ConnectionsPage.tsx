@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/PageHeader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ConnectionsTab } from "./ConnectionsTab";
 import { IntegrationsTab } from "./integrations/IntegrationsTab";
-import { MemoryTab } from "./memory/MemoryTab";
 import { SkillsTab } from "./skills/SkillsTab";
 import { AgentsTab } from "./agents/AgentsTab";
 import { hiddenAgentIds } from "./agents/model";
@@ -28,7 +27,7 @@ export function ConnectionsPage({ tab, id, q, back, data, refresh }: { tab: Conn
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       {/* 页签在吸顶页头里；各页签的搜索与「添加」是页头下面的 StickyBar（docs/ui-patterns.md「页头与表头吸顶」） */}
       <Tabs value={tab} onValueChange={(v) => go({ name: "connections", tab: v as ConnectionTab })}>
-        <PageHeader title={t("连接与能力")} description={t("Kumi 和 Agent 能用的工具、技能、记忆和系统集成。")} className="border-b-0 pb-0">
+        <PageHeader title={t("连接与能力")} description={t("Kumi 和 Agent 能用的能力与连接。")} className="border-b-0 pb-0">
           <TabsList ref={listRef} aria-label={t("连接类型")} className="-mx-4 px-6 md:-mx-8">
             {CONNECTION_TABS.map((t) => (
               <TabsTrigger key={t} value={t}>
@@ -40,12 +39,10 @@ export function ConnectionsPage({ tab, id, q, back, data, refresh }: { tab: Conn
         </PageHeader>
         <TabsContent value={tab}>
           <p className="mx-4 mt-3 mb-0 text-caption text-ink-3 md:mx-8">{TAB_DESCRIPTION[tab]}</p>
-          {tab === "tools" || tab === "mcp" ? (
-            <ConnectionsTab key={tab} kind={tab === "tools" ? "tool" : "mcp"} data={data} refresh={refresh} />
+          {tab === "mcp" ? (
+            <ConnectionsTab key={tab} kind="mcp" data={data} refresh={refresh} />
           ) : tab === "skills" ? (
             <SkillsTab data={data} refresh={refresh} />
-          ) : tab === "memory" ? (
-            <MemoryTab data={data} refresh={refresh} />
           ) : tab === "integrations" ? (
             <IntegrationsTab data={data} refresh={refresh} routeId={id} initialQuery={q} back={back} />
           ) : tab === "agents" ? (

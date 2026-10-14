@@ -268,9 +268,9 @@ export const sourceProblems = (errors: SourceError[] | undefined): Problem[] =>
 export function nextLabel(n: LiveNext): string {
   switch (n.kind) {
     case "build_integration":
-      return t("用集成构建助手接入");
+      return t("接入数据");
     case "add_actions":
-      return t("让集成构建助手补上");
+      return t("让 Kumi 补上");
     case "connect":
       return t("去连接");
     case "fix_integration":
@@ -282,7 +282,7 @@ export function nextLabel(n: LiveNext): string {
   }
 }
 
-/** 缺集成时给集成构建助手的预填（平台标识 + 本体要用的标准读动作；下一步里带了 actions 时直接用） */
+/** 缺集成时交给 Kumi 接入的预填（平台标识 + 本体要用的标准读动作；下一步里带了 actions 时直接用） */
 export function buildPrefill(n: Extract<LiveNext, { kind: "build_integration" }>, def: OntologyDef | null, core: OntologyDef | null): string {
   // 本体动作要的写动作（P1 N3）：读、写一起建，以后接本体不用再改
   if (n.write && n.actions?.length) return t("接入 {slug}，给本体用：按标准读动作建，另外加上标准写动作 {actions}（标成写操作）", { slug: n.integration, actions: joinList([...n.actions].sort()) });

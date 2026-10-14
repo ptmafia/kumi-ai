@@ -128,6 +128,6 @@ export function accessHeadline(x: DataAccessItem): string {
   }
 }
 
-/** 一个平台都没接时「交给构建助手帮我接数据」的预填：用哪个模板、要接哪些平台，接好后再起步 */
+/** 一个平台都没接时「交给 Kumi 帮我接数据」的预填：用哪个模板、要接哪些平台，接好后再起步 */
 export const connectFirstPrefill = (template: string, platforms: string[]) =>
   t("用营销起步模板「{template}」搭建本体。我还没接入平台：先带我接上 {platforms}（有一个就能起步），接好后再按模板起步。", { template, platforms: joinList(platforms) });

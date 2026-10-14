@@ -23,8 +23,17 @@ test("isBuiltinSkill：名字是内置的、frontmatter 标了 builtin 才算", 
 });
 
 test("内置技能的显示名、说明走 i18n（中英日都有，说明里不出现工具名）；普通技能原样", () => {
-  assert.equal(skillDisplayName(builtins[2]), "集成构建");
-  assert.equal(skillDisplayName(mine), "landing-page-diagnosis");
+  // UX 审查 #12：名字与「+」菜单同一组动词；说明写「X 时 Kumi 自动用」，不写已删掉的 Agent 开关，不中英混写
+  assert.equal(skillDisplayName(builtins[2]), "接入数据");
+  assert.equal(skillDisplayName(builtins[0]), "新建技能");
+  assert.match(skillDescription(builtins[2]), /接入数据时 Kumi 自动用。$/);
+  for (const { name, description } of Object.values(BUILTIN_SKILL_TEXT)) {
+    assert.doesNotMatch(translate("zh", description), /开启「|自动带上/);
+    assert.doesNotMatch(translate("zh", name) + translate("zh", description), /(^|[^A-Za-z.])[a-z]{3,}\b/, "不中英混写（中文里夹着 brief 这样的小写英文词；品牌名、文件名除外）");
+  }
+  // 普通技能显示 SKILL.md 的标题；没有标题时把标识变得可读（一致性审查附录 A-9：不露 landing-page-diagnosis）
+  assert.equal(skillDisplayName(mine), "Landing page diagnosis");
+  assert.equal(skillDisplayName({ ...mine, data: { ...mine.data, title: "落地页诊断" } }), "落地页诊断");
   assert.equal(skillDescription(mine), "落地页诊断");
   assert.doesNotMatch(skillDescription(builtins[2]), /save_integration|中文说明/);
   for (const name of Object.keys(BUILTIN_SKILL_TEXT)) {
@@ -52,7 +61,8 @@ test("斜杠菜单：内置技能的说明按界面语言显示（命令名仍�
 });
 
 test("资产库列表：内置技能显示本地化名字，其余原样", () => {
-  assert.equal(assetDisplayName({ kind: "skill", name: "app-creator", summary: { builtin: true } }), "应用构建");
-  assert.equal(assetDisplayName({ kind: "skill", name: "app-creator", summary: { builtin: false } }), "app-creator");
+  assert.equal(assetDisplayName({ kind: "skill", name: "app-creator", summary: { builtin: true } }), "新建应用");
+  assert.equal(assetDisplayName({ kind: "skill", name: "app-creator", summary: { builtin: false } }), "App creator");
+  assert.equal(assetDisplayName({ kind: "skill", name: "landing-page-diagnosis", summary: { builtin: false, title: "落地页诊断" } }), "落地页诊断");
   assert.equal(assetDisplayName({ kind: "page", name: "周报", summary: {} }), "周报");
 });

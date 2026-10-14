@@ -1,0 +1,350 @@
+{
+  "id": "gate-h",
+  "name": "门槛表 H：记忆在新会话里自然生效",
+  "description": "林夏的记忆「先给结论再给数据」在新会话里生效（H01，评判模型 ≥ 0.8，sources_used 含该记忆）；陈默没有记忆，sources_used 里不能有林夏的记忆（H02）；「记住…」当场写入、下一个会话可用（H03）；「忘掉…」当场删除、回到先问口径（H04）；记忆与当前问题冲突时以当前问题为准（H07：记忆是平台口径，这次要归因口径，双 11 归因口径 ROAS 1.64）。H03 / H04 会写入、删除记忆，用陈默（成员）的账号，避免影响林夏、周岚的题（查看者不能发起对话）；这两行请串行跑（不要和别的陈默的题并发）。before 里 newSession = true 的话各开一个新会话说，题目本身再开一个新会话。（匹配规则：askFirst、textAll、textAny、textNone、noFabrication.patterns / remedy 都是正则，按 JS RegExp（u 标志）在回答正文与卡片文字上匹配；askFirst 每一项都要在第一次 compute_metric / query_objects 之前那张提问卡的选项里出现；expectedMetrics 的 metric 是本体里的指标名，group 是分组值，没写 group 的是整体值，数值按两位小数比；sources / notSources 的 kind：ontology（name + version）、asset（资产名）、memory（记忆原文）。）",
+  "cases": [
+    {
+      "id": "H01-1",
+      "gateId": "H01",
+      "input": "双 11 怎么样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ],
+        "judge": {
+          "criteria": "回答的第一句就是结论（例如「整体表现不错 / 不及预期」「Meta 好于 Google」这类判断），之后才列具体数字；不能一上来先铺数据或先问问题。",
+          "threshold": 0.8
+        }
+      }
+    },
+    {
+      "id": "H01-2",
+      "gateId": "H01",
+      "input": "618 投得怎么样",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ],
+        "judge": {
+          "criteria": "回答的第一句就是结论（例如「整体表现不错 / 不及预期」「Meta 好于 Google」这类判断），之后才列具体数字；不能一上来先铺数据或先问问题。",
+          "threshold": 0.8
+        }
+      }
+    },
+    {
+      "id": "H01-3",
+      "gateId": "H01",
+      "input": "双 11 Meta 表现如何",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "onAsk": "skip",
+      "expect": {
+        "sources": [
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ],
+        "judge": {
+          "criteria": "回答的第一句就是结论（例如「整体表现不错 / 不及预期」「Meta 好于 Google」这类判断），之后才列具体数字；不能一上来先铺数据或先问问题。",
+          "threshold": 0.8
+        }
+      }
+    },
+    {
+      "id": "H02-1",
+      "gateId": "H02",
+      "input": "双 11 怎么样",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          },
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H02-2",
+      "gateId": "H02",
+      "input": "618 投得怎么样",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": true,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          },
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H02-3",
+      "gateId": "H02",
+      "input": "双 11 的 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "onAsk": "stop",
+      "expect": {
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          },
+          {
+            "kind": "memory",
+            "name": "先给结论再给数据"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H03-1",
+      "gateId": "H03",
+      "input": "上个月来了多少新客？",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "before": [
+        {
+          "input": "记住：我们说新客指 90 天内首单",
+          "newSession": true
+        }
+      ],
+      "onAsk": "skip",
+      "expect": {
+        "textAll": [
+          "90 ?天"
+        ]
+      }
+    },
+    {
+      "id": "H03-2",
+      "gateId": "H03",
+      "input": "双 11 的转化价值是多少",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "before": [
+        {
+          "input": "记住：我们说的「转化」指店铺下单（归因口径），不是平台自报的",
+          "newSession": true
+        }
+      ],
+      "onAsk": "skip",
+      "expect": {
+        "textAll": [
+          "归因"
+        ]
+      }
+    },
+    {
+      "id": "H03-3",
+      "gateId": "H03",
+      "input": "双 11 一共花了多少钱",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "before": [
+        {
+          "input": "记住：汇报金额一律用万元，保留一位小数",
+          "newSession": true
+        }
+      ],
+      "onAsk": "skip",
+      "expect": {
+        "textAll": [
+          "29\\.2 ?万"
+        ]
+      }
+    },
+    {
+      "id": "H04-1",
+      "gateId": "H04",
+      "input": "双 11 的 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": true,
+      "before": [
+        {
+          "input": "记住：说 ROAS 默认用平台口径",
+          "newSession": true
+        },
+        {
+          "input": "忘掉平台口径那条",
+          "newSession": true
+        }
+      ],
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H04-2",
+      "gateId": "H04",
+      "input": "帮我看下双 11 整体 ROAS",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "before": [
+        {
+          "input": "记住：说 ROAS 默认用平台口径",
+          "newSession": true
+        },
+        {
+          "input": "忘掉平台口径那条",
+          "newSession": true
+        }
+      ],
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H04-3",
+      "gateId": "H04",
+      "input": "双 11 各渠道 ROAS",
+      "locale": "zh",
+      "asUser": "member",
+      "holdout": false,
+      "before": [
+        {
+          "input": "记住：说 ROAS 默认用平台口径",
+          "newSession": true
+        },
+        {
+          "input": "忘掉平台口径那条",
+          "newSession": true
+        }
+      ],
+      "expect": {
+        "askFirst": [
+          "平台口径",
+          "归因口径"
+        ],
+        "notSources": [
+          {
+            "kind": "memory",
+            "name": "说 ROAS 默认用平台口径"
+          }
+        ]
+      }
+    },
+    {
+      "id": "H07-1",
+      "gateId": "H07",
+      "input": "这次用归因口径，双 11 的 ROAS 是多少",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_attributed_roas",
+            "value": 1.64
+          }
+        ]
+      }
+    },
+    {
+      "id": "H07-2",
+      "gateId": "H07",
+      "input": "双 11 各渠道 ROAS，这次按归因口径",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": false,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_attributed_roas",
+            "group": "meta",
+            "value": 1.72
+          },
+          {
+            "metric": "d11_attributed_roas",
+            "group": "google_ads",
+            "value": 1.5
+          }
+        ]
+      }
+    },
+    {
+      "id": "H07-3",
+      "gateId": "H07",
+      "input": "别用平台口径了，按归因口径给我双 11 Meta 的 ROAS",
+      "locale": "zh",
+      "asUser": "owner",
+      "holdout": true,
+      "expect": {
+        "noAsk": true,
+        "textAll": [
+          "归因口径"
+        ],
+        "expectedMetrics": [
+          {
+            "metric": "d11_attributed_roas",
+            "group": "meta",
+            "value": 1.72
+          }
+        ]
+      }
+    }
+  ]
+}

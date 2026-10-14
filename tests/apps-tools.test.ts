@@ -2,6 +2,7 @@
  * 应用工具（spec 2026-10-06 §8）：Agent 调用应用声明的工具。链路全部是真代码：Kumi 签名 → 真实分发 Worker 验签 →
  * Kumi 包装器 → 应用的 tools.js → 用应用令牌回调本地 Kumi API。出网白名单在真实账号上验证。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -35,9 +36,8 @@ const { publishFilesAsApp } = await import("../server/engine/cloudflare-publish"
 const { platformPublishConfig } = await import("../server/engine/cloudflare-platform");
 const { parseManifest } = await import("../server/engine/apps/manifest");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
-const { BACKGROUND_CONTEXT: cc } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT: cc } = await import("../server/engine/agent-types.ts");
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_tools";
 const { ctx } = await seedWorkspace({ workspaceId, userId: "u_tools", name: "Tools" });
@@ -67,7 +67,7 @@ await apps.autoInstallForCreator(ctx, ref, {});
 await insertRow("sessions", { id: "s_tools", workspaceId, agentId, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_tools", workspaceId, sessionId: "s_tools", status: "running", mode: "live", snapshot: "{}", createdAt: now() });
 const tcFor = (agent: string, c = ctx): ToolContext => ({ ctx: c, agentId: agent, runId: "run_tools", sessionId: "s_tools", skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent], mcpServers: [], mcpConnections: [] });
-const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: "run_tools", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const inv: ToolInvocation = { invocationId: "i", operationId: "run_tools", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const appTools = async (agent: string, c = ctx) => (await compileTools(tcFor(agent, c))).filter((t) => t.name.startsWith("app_"));
 const run = async (tc: ToolContext, t: any, args: unknown) => JSON.parse(((await t.execute("c", args, () => {}, tc, inv, cc)).content as any[])[0].text);
 

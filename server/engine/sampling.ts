@@ -8,7 +8,7 @@
 //   - 强制指定工具 tool_choice any / tool（OpenAI 兼容是 required / function）：Opus 5.5、Sonnet 5.5、Fable / Mythos 5.1+
 //     拒绝。起草（server/engine/agent-draft.ts）会强制指定提交工具；none / auto 不受影响（收尾轮的 none 照发）。
 //
-// 两层处理，所有调模型的地方（Agent 运行、构建助手、起草、标题、评判、评估、自动规则分析、连接测试）都经过：
+// 两层处理，所有调模型的地方（Agent 运行、原搭建 Agent、起草、标题、评判、评估、自动规则分析、连接测试）都经过：
 //   1. 能力表：按模型 id 判定（rejectsSamplingParams / forbidsDisabledThinking / forbidsForcedToolChoice）；
 //      withSamplingGuard() 对表内模型在请求发出前改 model / options，并在 onPayload 最后一步把请求体里对应的字段
 //      删掉（before_payload 钩子写进去的也一并去掉）。modelFor() 另把采样一列写进 compat.supportsTemperature。

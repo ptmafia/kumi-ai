@@ -1,8 +1,9 @@
 // show_card：声明式卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）。
 // 卡片规格与核对结果放在工具结果的 details（只给界面、随 toolResult 持久化进会话）；模型只拿到一句摘要——
 // 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
+import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
-import { getTelemetryContext, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import { childSpan } from "../telemetry";
 import { parseCardSpec, prepareCardArgs } from "../../../shared/cards/schema.ts";
 import { emptyColumnKeys, resolveCard } from "../../../shared/cards/resolve.ts";
 import { SHOW_CARD_TYPES, type CardDetails } from "../../../shared/cards/types.ts";
@@ -40,6 +41,22 @@ export function looksLikeChangeList(spec: { title?: string; actions?: { kind?: s
   const CHANGE = /变更|改动|采纳|忽略|要不要改|change|adopt|ignore|変更|採用/i;
   return CHANGE.test(spec.title ?? "") || (items.length > 0 && items.filter((x) => CHANGE.test(x)).length * 2 >= items.length);
 }
+/**
+ * 卡片按钮不能代替写操作的确认卡（门槛 E01）：「确认暂停 / 执行 / Confirm」这类按钮只会发回一句话，真正的写操作仍要调写工具、过确认卡。
+ * 模型拿卡片按钮问「确认吗」时退回，让它直接调写工具（系统弹确认卡）。
+ */
+// i18n-ignore：按模型写的按钮文字认用途
+const CONFIRM_BUTTON = /确认|确定|执行|同意|批准|就这么办|^好的?$|confirm|approve|execute|go ahead|proceed|実行|承認|確定/i;
+// i18n-ignore：同上
+const WRITE_WORDS = /暂停|停掉|停止|启用|恢复|开启|关闭|删除|改预算|调预算|预算|出价|发布|发送|上线|下线|pause|resume|enable|disable|delete|budget|bid|publish|send|launch|一時停止|停止|再開|削除|予算|入札|公開|送信/i;
+export function confirmsWrite(spec: { title?: string; subtitle?: string; actions?: { kind?: string; label?: string }[] }): boolean {
+  const btns = (spec.actions ?? []).filter((a) => a.kind === "reply" && CONFIRM_BUTTON.test(a.label ?? ""));
+  if (!btns.length) return false;
+  return WRITE_WORDS.test([spec.title, spec.subtitle, ...btns.map((b) => b.label)].join(" "));
+}
+export const WRITE_BUTTON_REFUSAL =
+  "卡片按钮不能用来确认写操作（暂停、改预算、发布、发送……）：按钮只会发回一句话，不会执行。直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才执行；要展示改动前后，可以先出一张没有确认按钮的 diff 卡片。";
+
 export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户看过了（可以逐条看、发起评审）：不要再用 show_card 把这些变更做成「采纳 / 忽略」清单，用一两句话说明就行。";
 
 const params = Type.Object({
@@ -68,7 +85,7 @@ const params = Type.Object({
 
 // i18n-ignore：以下是给模型看的工具说明（中文，与其他内置工具一致）
 const DESCRIPTION = [
-  "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里。",
+  "在会话里用卡片展示结构化信息：要人查看、比较、选择、确认的数据、多个版本、问题清单。简单结论直接写文字，不要为一两个数字做卡片；关键结论仍写在回复里，结论只写一遍：调用 show_card 之前已经写了结论，卡片之后不要再重复，只补卡片之外的要点（卡片之前没写，就在卡片之后写）。",
   "每个工具结果开头有一行 [step:<id>]。卡片里的数字必须来自工具结果：用 { \"$ref\": \"<id>#/JSON Pointer\" } 引用，派生指标（CTR、ROAS、CPA、环比）用 { \"$calc\": { \"op\": \"ratio\", \"args\": [值, 值] } }（op：sum / avg / min / max / ratio / diff / pct_change / share），不要自己算好再写；直接写的数字要在 sources 引用的结果里找得到。找不到出处的数字会让整张卡片改用文字显示。",
   "sources 的 stepId 只能取工具结果开头 [step:…] 里的 id，不能用 show_card 自己的 id 或附件 id（写了卡片的 id 会被忽略）。用户上传的数据文件（CSV / TSV / XLSX / JSON）本身不算出处：附件先用 read_attachment 读成行（引用的资产用 read_reference），再用 $ref 引用那次结果里的值，例如 { \"$ref\": \"<id>#/rows/3/revenue\" }。",
   "页面、正文这类纯文本结果没法用 $ref 指进去：把原文里的数字直接写进 $calc 的参数，例如 { \"$calc\": { \"op\": \"sum\", \"args\": [52000, 61000] } }，并在 sources 里写上那次结果的 id；每个数字都要在原文里出现过。",
@@ -90,14 +107,14 @@ const DESCRIPTION = [
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
-export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, CardDetails> {
+export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails> {
   return {
     name: SHOW_CARD,
     label: "展示卡片",
     description: DESCRIPTION,
     parameters: params,
     executionMode: "sequential",
-    replay: "safe",
+    durableReplay: "safe",
     prepareArguments: (raw: unknown) => prepareCardArgs(raw) as any,
     async execute(toolCallId, raw, _onUpdate, toolContext, _invocation, context) {
       context.abortSignal?.throwIfAborted();
@@ -105,11 +122,14 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       if (!parsed.ok) throw new Error(`卡片参数不对：${parsed.error}`);
       // i18n-ignore：给模型看的工具错误
       if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId) && looksLikeChangeList(parsed.spec)) throw new Error(DUPLICATE_CHANGES_CARD);
+      // i18n-ignore：给模型看的工具错误
+      if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
       const spec = parsed.spec;
-      const { card, verification } = await getTelemetryContext(context).startSpan(
+      const { card, verification } = await childSpan(
+        context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
         async (span) => {
           const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);
@@ -142,13 +162,13 @@ export function showCardTool(): AgentHarnessTool<ToolContext, typeof params, Car
       else if (v.status === "degraded")
         parts.push(
           card.type === "table"
-            ? `数字核对：${v.unverified.length} 个格子没有找到出处，卡片上已经标出这几个格子：${v.unverified.slice(0, 12).join("、")}。要修正就用同一个标题重新调用 show_card（用 $ref 引用工具结果里的值），新卡片会替换这张；不要换个标题再出一张同样的表`
-            : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张`,
+            ? `数字核对：${v.unverified.length} 个格子没有找到出处，卡片上已经标出这几个格子：${v.unverified.slice(0, 12).join("、")}。要修正就用同一个标题重新调用 show_card（用 $ref 引用工具结果里的值），新卡片会替换这张（只重发卡片、不写正文：这一次只调用 show_card，不用跟用户解释改了什么；还没写的回答放在重发之后）；不要换个标题再出一张同样的表`
+            : `数字核对：${v.unverified.length} 个数字没有找到出处，已改用文字显示：${v.unverified.slice(0, 12).join("、")}。部分数字未核对，请用同一个标题、用 $ref 重新调用 show_card（引用工具结果里的值，或在 sources 里补上出处），新卡片会替换这张（只重发卡片、不写正文：这一次只调用 show_card，不用跟用户解释改了什么；还没写的回答放在重发之后）`,
         );
       else parts.push("卡片里没有要核对的数字");
       const mc = v.metricConsistency;
       if (mc && mc.consistent < mc.labeled)
-        parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card`);
+        parts.push(`指标口径：${mc.labeled} 个标了指标名的数字里有 ${mc.labeled - mc.consistent} 个不是 compute_metric 算出来的（直接写的、自己算的或平台自报的）。指标数字请用 $ref 引用 compute_metric 结果里的 value，再调用 show_card（只重发卡片、不写正文：这一次只调用 show_card，不用跟用户解释改了什么；还没写的回答放在重发之后）`);
       // 声明了却每行都空的列（界面会藏起来）：让模型补上或去掉
       if (card.type === "table") {
         const t = card.data as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] };

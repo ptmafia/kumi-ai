@@ -1,5 +1,5 @@
 /**
- * K-02：OAuth 集成的分步设置——定义里的 Client ID 可以先留空（集成构建助手不可能知道客户的 Client ID），
+ * K-02：OAuth 集成的分步设置——定义里的 Client ID 可以先留空（Kumi 不可能知道客户的 Client ID），
  * 所有者在界面里登记 Client ID 与 Client Secret（PUT /integrations/:id/oauth-app，换 Client ID 时清空已有凭据），
  * 没登记好之前不能发起授权、连接状态带 setupRequired；成员可以一键通知所有者（站内通知，未读的不重复发）。
  */

@@ -17,6 +17,8 @@ export type Step = {
   result?: string;
   status: StepStatus;
   durationMs?: number;
+  /** 发起这一步的那次模型回答用了多久（毫秒，durable 运行时的 message_saved.durationMs）：只挂在那次回答的第一个调用上，步骤列表里在它前面显示一行「模型回答」 */
+  modelMs?: number;
   /** 子 Agent 内部的步骤（来自转发事件，只在运行中可见） */
   children: Step[];
   /** create_artifact / save_asset / publish_app 成功时，结果 JSON 里的资源 id */
@@ -30,13 +32,15 @@ export type Step = {
   /** 集成动作因为没连接（connect）/ 授权失效（reauth）失败：会话里挂「需要连接」卡片（K-13） */
   needsConnection?: "connect" | "reauth";
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
-  preview?: { url: string; title: string };
+  preview?: { url: string; title: string; appHandle?: string };
   /** 工具结果的 details（只给界面：show_card 的卡片规格与核对结果等） */
   details?: unknown;
   /** 运行保护（server/engine/loop-guard.ts）：这次调用与第 N 步完全相同，没有再执行，直接复用了那一步的结果 */
   reused?: number;
   /** 工具结果在会话里的条目 id（已落库后才有）：卡片「存到资产库」按它存 */
   resultEntryId?: string;
+  /** 失败了、但这一轮后面同一个工具又成功了（Kumi 自己改好重试）：不算进用户看到的失败数（UX 审查 #4） */
+  retried?: boolean;
 };
 
 /** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
@@ -63,6 +67,14 @@ export type PendingApproval = {
   preview?: import("../../../shared/cards/types").PreviewView;
   /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
   expiresAt?: number;
+  /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
+  notice?: "team_memory" | "external_content";
+  /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */
+  alwaysAsk?: boolean;
+  /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
+  requestedBy?: { id: string; name: string };
+  /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */
+  timeoutSeconds?: number;
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */
@@ -80,6 +92,8 @@ export type PendingQuestion = {
   source?: string;
   /** 问题来自外部 MCP 服务（elicitation） */
   from?: { kind: "mcp"; name: string };
+  /** 发起这次运行的人：只有他能回答（别人看到「等待 <名字> 回答」） */
+  requestedBy?: { id: string; name: string };
 };
 
 export type LiveTool = {
@@ -90,6 +104,8 @@ export type LiveTool = {
   result?: unknown;
   startedAt: number;
   finishedAt?: number;
+  /** 工具执行耗时（毫秒，tool_finished.durationMs）：有就用它，不再用事件时间相减 */
+  durationMs?: number;
 };
 
 export type LiveNotice = { id: string; tone: "info" | "warn"; text: string };
@@ -117,7 +133,11 @@ export type TurnItem =
   /** 写回会话的评审结论（评审单 §6.4）：不接着运行时是一条可见的 custom 消息 */
   | { type: "review_result"; id: string; result: import("../../../shared/reviews").ReviewResultBlock }
   /** 自动规则写进 automation 会话的说明（本体 P1 N6）：这次做了什么；自动执行过的对象各有「撤回」 */
-  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] };
+  /** 后台子 Agent 做完后写回会话的结果（call_agent background，shared/subagent-report.ts） */
+  | { type: "subagent_report"; id: string; agent: string; status: "completed" | "failed" | "cancelled"; text: string }
+  | { type: "rule_note"; id: string; text: string; /** 结构化的说明（按界面语言显示）；没有时显示 text */ msg?: TextMsg; ruleId: string; runId: string; undo?: { oid: string; title: string; actionTitle: string }[] }
+  /** 从本体页发布后写进搭建会话的「已发布，现在就可以问」卡（shared/ontology/build/published.ts，效果图 05） */
+  | { type: "ontology_published"; id: string; data: import("../../../shared/ontology/build/published").OntologyPublishedData };
 
 export type ErrorKind = "send" | "run" | "stream";
 

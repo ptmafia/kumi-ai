@@ -1,0 +1,138 @@
+// 回答里多口径数字的出处核对（门槛 B08 的服务端保障）：这次运行算过同一指标的两个以上口径时，回答里紧跟指标名的数字
+// 必须是 compute_metric 算出来的那个口径的数（shared/ontology/metric-consistency.ts 的 textMetricConsistency，与评估同一套）。
+// 对不上（数字没跟口径名、写了分子分母、差额这类拼出来的数）时由运行保护补一轮，让模型按口径名重写回答。
+import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "../../shared/ontology/metric-consistency.ts";
+import { basisFamilies } from "./basis.ts";
+import { measureOf, type OntologyRuntime } from "./runtime.ts";
+
+type Msg = { role?: string; toolName?: string; content?: unknown };
+const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
+
+/** 每次运行算过的指标数（compute_metric 成功后记；运行保护在回答结束时核对）。只留最近的 500 次运行 */
+const byRun = new Map<string, MetricNumbers[]>();
+export function noteComputed(runId: string, result: unknown): void {
+  const n = metricResultNumbers(result);
+  if (!runId || !n) return;
+  byRun.set(runId, [...(byRun.get(runId) ?? []), n]);
+  if (byRun.size > 500) byRun.delete(byRun.keys().next().value as string);
+  const p = metricParts(result);
+  if (p) partsByRun.set(runId, [...(partsByRun.get(runId) ?? []), p]);
+  if (partsByRun.size > 500) partsByRun.delete(partsByRun.keys().next().value as string);
+}
+
+/** 每次运行算过的指标结果里的分子 / 分母 / 值（核对度量名后面的数用；只留最近的 500 次运行） */
+type MetricParts = { metric: string; numerators: number[]; denominators: number[]; values: number[] };
+const partsByRun = new Map<string, MetricParts[]>();
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+function metricParts(result: unknown): MetricParts | null {
+  if (!isObj(result) || !isObj(result.metric) || typeof result.metric.name !== "string") return null;
+  const out: MetricParts = { metric: result.metric.name, numerators: [], denominators: [], values: [] };
+  const num = (v: unknown, into: number[]) => typeof v === "number" && Number.isFinite(v) && into.push(v);
+  const row = (r: unknown) => {
+    if (!isObj(r)) return;
+    num(r.numerator, out.numerators);
+    num(r.denominator, out.denominators);
+    num(r.value, out.values);
+  };
+  for (const r of Array.isArray(result.rows) ? result.rows : []) row(r);
+  row(result.total);
+  for (const t of Array.isArray(result.totals) ? result.totals : []) row(t);
+  if (isObj(result.previous)) {
+    row(result.previous.total);
+    for (const t of Array.isArray(result.previous.totals) ? result.previous.totals : []) row(t);
+  }
+  return out;
+}
+
+/**
+ * 比较里的阈值（「连续低于 1.5」「花费超过 ¥150」「ROAS ≥ 2」）不是指标值：核对前换成同样长的空格（运行保护用；评估的指标口径一致不变）。
+ * 门槛复跑 ds H01-3：规则建议里的「ROAS（平台口径）连续低于 1.5」被多口径核对判成数字没跟对口径，补一轮重写。
+ */
+export function maskThresholds(text: string): string {
+  return text.replace(/(低于|高于|超过|不到|不足|大于|小于|少于|多于|below|above|under|over|[<>≤≥]=?)(\s*[¥￥$]?\s*)(-?\d[\d,]*(?:\.\d+)?)/giu, (_m, w: string, gap: string, n: string) => w + " ".repeat(gap.length + n.length));
+}
+
+/** 度量名和它的数之间只能隔着这些（「花费 ¥31,500」「转化价值：66.05 万」「花费为 22.68 万」「花费合计 ¥54,600」） */
+const ADJACENT = /^[\s:：¥￥$€*为是约共计合总达到了]{0,6}$/u;
+
+/** 「转化价值（平台口径）」→「转化价值」：回答里常省掉括注 */
+const withoutNote = (t: string) => t.replace(/\s*[（(][^（）()]*[)）]\s*$/, "").trim();
+
+/**
+ * 度量数的核对（门槛 H01-2：「转化价值 66.05 万元」不是这次算出的数）：这次运行算过的度量（比率指标结果的分子 / 分母、简单指标的值），
+ * 回答里紧跟度量名（标题、去掉括注的标题、名字）的那一个数（中间只隔着空格、冒号、币种符号、「为 / 共计」这类）必须是算出的某个数（万 / 亿按显示精度，与指标口径核对同一套）。
+ * 指标名只用来切分（后面的数归指标核对，这里不管）；百分比（占比）不核对。对不上返回 { labeled, consistent }，否则 null。
+ */
+export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: string, runId: string): { labeled: number; consistent: number } | null {
+  const parts = partsByRun.get(runId);
+  if (!rt || !reply || !parts?.length) return null;
+  const pools = new Map<string, number[]>();
+  const add = (name: string | undefined | null, xs: number[]) => {
+    if (!name || !xs.length) return;
+    pools.set(name, [...(pools.get(name) ?? []), ...xs]);
+  };
+  for (const p of parts) {
+    const m = rt.metrics.get(p.metric);
+    if (!m) continue;
+    const def = m.def as { type?: string; measure?: string; numerator?: string; denominator?: string };
+    if (def.type === "ratio") {
+      add(def.numerator ? measureOf(rt, m, def.numerator)?.fullName : null, p.numerators);
+      add(def.denominator ? measureOf(rt, m, def.denominator)?.fullName : null, p.denominators);
+    } else if (def.type === "simple") add(def.measure ? measureOf(rt, m, def.measure)?.fullName : null, p.values);
+  }
+  if (!pools.size) return null;
+  const vocab: MetricVocab[] = [];
+  for (const name of pools.keys()) {
+    const mx = rt.measures.get(name);
+    const title = String((mx as { title?: string } | undefined)?.title ?? "") || name;
+    const short = withoutNote(title);
+    vocab.push({ name, title, ...(short && short !== title ? { synonyms: [short] } : {}), perspective: "platform" });
+  }
+  // 指标名当分隔：「转化价值 66.05 万元，ROAS 2.34」里 2.34 归 ROAS，不算转化价值的数
+  const metricVocab = vocabOf(rt).filter((v) => !pools.has(v.name));
+  const delimitOnly = new Set(metricVocab.map((v) => v.name));
+  const text = maskThresholds(reply).replace(/-?\d+(?:\.\d+)?\s*[%％]/g, (x) => " ".repeat(x.length));
+  const r = textMetricConsistency(text, [...vocab, ...metricVocab], [...pools].map(([name, numbers]) => ({ name, numbers })), { delimitOnly, adjacent: ADJACENT });
+  return r.labeled > r.consistent ? r : null;
+}
+export const computedOfRun = (runId: string): MetricNumbers[] => byRun.get(runId) ?? [];
+
+/** 一组消息里 compute_metric 的结果（工具结果正文「[step:…]」之后的 JSON） */
+export function computedNumbers(messages: Msg[]): MetricNumbers[] {
+  const out: MetricNumbers[] = [];
+  for (const m of messages) {
+    if (m.role !== "toolResult" || m.toolName !== "compute_metric") continue;
+    const t = textOf(m.content);
+    const i = t.indexOf("{");
+    if (i < 0) continue;
+    try {
+      const n = metricResultNumbers(JSON.parse(t.slice(i)));
+      if (n) out.push(n);
+    } catch {
+      /* 不是 JSON（出错的结果）跳过 */
+    }
+  }
+  return out;
+}
+
+function vocabOf(rt: OntologyRuntime): MetricVocab[] {
+  return [...rt.metrics.values()].map((m) => ({ name: m.name, title: m.def.title, ...(m.def.synonyms?.length ? { synonyms: m.def.synonyms } : {}), perspective: m.def.perspective }));
+}
+
+/**
+ * 多口径回答的核对：算过同一族的两个以上口径、回答里标了指标名的数字有对不上的，返回 { labeled, consistent }；不用核对返回 null。
+ * 词表把同一族的口径都并成一家（familyOf 靠 counterpart，这里按口径族补齐）。
+ */
+export function multiBasisMismatch(rt: OntologyRuntime | null | undefined, reply: string, computed: MetricNumbers[]): { labeled: number; consistent: number } | null {
+  if (!rt || !reply) return null;
+  const names = new Set(computed.map((c) => c.name));
+  const fams = basisFamilies(rt).filter((f) => f.variants.filter((v) => names.has(v.name)).length >= 2);
+  if (!fams.length) return null;
+  const vocab = vocabOf(rt).map((v) => {
+    const f = fams.find((x) => x.variants.some((y) => y.name === v.name));
+    const other = f?.variants.find((y) => y.name !== v.name)?.name;
+    return other ? { ...v, counterpart: other } : v;
+  });
+  const r = textMetricConsistency(maskThresholds(reply), vocab, computed);
+  return r.labeled > r.consistent ? r : null;
+}

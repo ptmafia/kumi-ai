@@ -43,7 +43,7 @@ metadata:
    ```
    每次发布前更新它（尤其是「关键决定」和「待办」），它会随源码一起保存。
 4. **写应用**：界面要完整可用，有加载中、空状态、出错状态；适配窄屏；文案用用户的语言；外观按下文「界面风格」，和 Kumi 主界面一致。
-5. **构建并自查**：`npm run build`；需要看效果时 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览。预览里连不上 Kumi（`kumi.ready()` 报错，模板会显示「请在 Kumi 的应用页里打开」），只有发布后在 Kumi 里打开才能调用。
+5. **构建并自查**：`npm run build`；需要看效果时在项目根目录 `npx vite preview --host 0.0.0.0 --port 4173` 后用 `preview_app` 预览，`project` 填项目根目录（`kumi-app.json` 所在），用到 Agent 插槽时 `agents` 与发布时一样填。预览里的应用以用户的身份调 Kumi，权限与发布后相同（`kumi-app.json` 申请的全部权限），本体、资产、数据表、`kumi.agents.chat` 都能用，数字和出处在预览里就能核对；预览的数据表与发布后的应用分开。预览里调不了本应用的工具（`kumi.callTool`），用户在新窗口单独打开预览地址时也连不上 Kumi（模板会显示「请在 Kumi 的应用页里打开」）。
 6. **发布**：`publish_app`，`path` 填构建产物目录（例如 `/home/user/projects/<应用名>/dist`），`name` 填地址标识（英文小写和 -，会出现在访问地址里；起得具体些，例如 `team-offsite-signup`，被工作空间里别人的应用用着时不会发布，按提示换一个或传 `appId`），`title` 填给人看的显示名（用户起了名字就原样用用户的名字，否则用用户的语言起一个，例如「活动报名登记」；`kumi-app.json` 的 `name` 会跟着改成它），`changes` 写这一版做了什么（第一版写「首个版本：……」）。
    `publish_app` 会自己去项目根目录（dist 的上一级）读 `kumi-app.json` 和 `tools.js`。不要把它们复制进 dist：dist 里的文件都会公开。发布后应用自动安装并固定到侧边栏的「应用」里，告诉用户在那里打开，并说明它申请了哪些权限。
 7. **改进**：改代码、更新 `APP_NOTES.md` 后再次 `publish_app` 就是新版本（同一个会话里用同一个 name，或任何时候传 `appId`；显示名不用再传），`changes` 里用一两句话写这一版改了什么（会进版本历史）；使用者的安装和数据都保留。新版本多申请的权限要使用者下次打开时确认。
@@ -74,8 +74,8 @@ metadata:
 ```
 
 - `icon`：构建产物里的相对路径（模板放在 `public/icon.svg`，构建后在 dist 根目录）。模板里的 `icon.svg` 是中性占位（根元素带 `data-kumi-placeholder`）：不换的话，Kumi 在侧栏、探索应用、商店里显示应用名字的首字 + 底色；要自己的图标就整个替换这个文件（SVG / PNG / WebP，不超过 64 KB，替换时去掉那个属性）。
-- `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者把插槽绑定到自己的 Agent。
-  发布时你自己（作者）的插槽默认绑定当前这个 Agent；要绑定别的 Agent，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`。
+- `agents`：**Agent 插槽**。应用不写死具体的 Agent，而是声明「需要一个什么样的 Agent」；每个安装者在授权页里给插槽选一个自己的 Agent。
+  Kumi 不能当应用的回答者：你是 Kumi 时，发布后作者的插槽留空，作者打开应用时在授权页里选；要预先指定，在 `publish_app` 的 `agents` 参数里传 `{ "插槽名": "Agent id" }`（必须是专用 Agent，不能是 Kumi）。你是专用 Agent 时，插槽默认用你自己，也可以用 `agents` 参数换成别的 Agent。
 - `permissions` 只能取下面这些；多申请会让用户不敢装：
 
 | 权限 | SDK | 用途 |
@@ -85,7 +85,7 @@ metadata:
 | `data.shared` | `kumi.tables.<共享表>.*`、`kumi.data.shared.*` | 工作空间里所有使用者共享的数据：`scope: "shared"` 的表（报名、线索、名单）与键值；查看者只能读 |
 | `assets.read` | `kumi.assets.search(词)` / `read(id)` / `query(表 id, 条件)` / `file(id)` | 以使用者的权限检索、读取工作空间里的资产：页面、文件、消息、数据表、应用、本体（元信息）、对话、目录（见下文「读工作空间资产」） |
 | `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
-| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让绑定的 Agent 干活，流式返回 |
+| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让插槽选定的 Agent 干活，流式返回 |
 | `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
 | `ontology.read:<本体标识>`、`ontology.action:<动作>` | `kumi.ontology.*` | 不手写：在 `ontology` 里声明后自动加上（见下文「用本体取数」） |
 
@@ -209,7 +209,7 @@ for (const p of pages) {
 
 要读写外部平台，不要在应用里放密钥，用工作空间里的系统集成：集成定义了平台地址、认证方式和一组动作，凭据由使用者在「连接与能力 → 系统集成」里填写或授权，应用只说「调哪个集成的哪个动作」。
 
-1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，开了「集成构建」的 Agent 也能用 `get_integration` 读出来。没有合适的集成，先让用户用集成构建助手建一个。
+1. 先确认集成存在且「已发布」，记下它的**标识**（slug，例如 `google-sheets`）和要用的**动作名**（例如 `append_row`）。可以在「连接与能力 → 系统集成」里看，在接入数据时 Kumi 也能用 `get_integration` 读出来。没有合适的集成，请用户先告诉 Kumi 要接哪个平台（接入数据），接好后再回来做应用。
 2. `kumi-app.json` 每个用到的集成声明一条权限：`"permissions": ["integrations.call:google-sheets"]`。授权按集成标识记录（规则见 integration-creator 技能第 4 步）。
 3. 调用：
 
@@ -304,7 +304,7 @@ export default {
    - 按 `kumi.host.view`（`inline` 会话卡片 / `side` 右侧分栏 / `page` 应用页）调整布局，`kumi.onHostContextChanged` 监听变化；
    - 界面随时可能被收起或卸载（离开视口、展开到侧边）：**业务状态存 `kumi.data`**，`kumi.onTeardown(async () => …)` 里存草稿。
 4. 内联卡片的约束：只做一件事；最多 2 个主按钮；不嵌套滚动；不做多级导航；高度 ≤ 560（`<body class="tool-view">` 用紧凑样式）；窄宽度可用。
-5. 用 `preview_app` 自查时连不上 Kumi：界面要能显示「请在 Kumi 里打开」。
+5. 用 `preview_app` 自查时预览里能调 Kumi 的能力，但没有这次工具调用的参数与结果、也调不了本应用的工具：界面要在等不到 `toolInput` 时也能显示（例如示例数据或「在会话里调用后显示结果」）。
 
 **写工具的预览**（`effect: "write"` 的工具）：可以加 `preview`，用户确认前看到「发出去的样子」，格式与系统集成动作的预览相同（`component`、`fields`、`lookups`、`impact`、`editable`），`lookups` 只能调本应用的读工具：
 ```json

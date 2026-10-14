@@ -187,4 +187,4 @@ export function useAgentForm({
 }
 
 export type AgentForm = ReturnType<typeof useAgentForm>;
-export type SectionProps = { form: AgentForm; readOnly: boolean; data: Bootstrap; agentId: string };
+export type SectionProps = { form: AgentForm; readOnly: boolean; data: Bootstrap; agentId: string; /** 记忆这类立即生效的改动用（Agent 记忆，附录 A-7） */ refresh?: () => Promise<void> };

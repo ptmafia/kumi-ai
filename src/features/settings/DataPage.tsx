@@ -1,11 +1,4 @@
-import { useState } from "react";
 import { CircleAlert } from "lucide-react";
-import { toast } from "sonner";
-import { patch } from "@/api";
-import { isOwner } from "@/app/permissions";
-import { go } from "@/app/useRoute";
-import { SwitchRow } from "@/components/FormRow";
-import { Switch } from "@/components/ui/switch";
 import type { Bootstrap } from "../../../shared/types";
 import { StatusPill } from "@/components/StatusPill";
 import { ROLE_LABEL } from "@/app/permissions";
@@ -30,57 +23,14 @@ export function dataHandlingStatements(storage: Storage): string[] {
     t("工作空间的 Agent、会话、资产、上传的文件与设置都保存在 Kumi 的服务端，只有有权限的成员能看到。"),
     t("模型连接、MCP、工具与系统集成的密钥加密后保存；登录密码与 API Key 不保存原文，任何人都无法查看。"),
     t("运行的事件与追踪明细在运行结束 {n} 天后删除（运行记录本身保留）；回收站里的内容 30 天后彻底删除；操作审计不会自动删除。", { n: storage.retentionDays }),
-    t("运行 Agent 时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型服务商；服务商是否保存或用于训练，以服务商的条款为准。"),
-    t("开着个人记忆时，对话结束 30 分钟后，AI 会读这段对话里你和它说的话（不读工具结果），整理出关于你的记忆与对话摘要；只有你本人看得到，所有者也看不到内容。删除对话时它的摘要一起删除；可以在「工作空间设置 → 个性化」里查看、导出、删除或清空。"),
+    t("Kumi 运行时，提示词、对话历史、工具结果以及用到的技能和记忆会发送给「模型连接」里配置的模型；这些内容是否被保存或用于训练，以该模型服务的条款为准。"),
+    t("质量评估（「Kumi 助手 → 质量」与各 Agent 的评估）会抽取成员与 Kumi、Agent 的真实对话，交给工作空间所有者选定的评判模型阅读打分；对话里的个人记忆不发出。评判模型按它所在模型服务的条款处理这些内容。"),
+    t("开着个人记忆时，对话结束 30 分钟后，Kumi 会读这段对话里你和它说的话（不读工具结果），整理出关于你的记忆与对话摘要；只有你本人看得到，所有者也看不到内容。删除对话时它的摘要一起删除；可以在「工作空间设置 → 个性化」里查看、导出、删除或清空，所有者也在那里开关整个工作空间的个人记忆。"),
   ];
 }
 
 /** bootstrap 的 settings 原样带上工作空间存的 personalMemory（server/api.ts workspaceData）；没设置过 = 开 */
 export const personalMemoryEnabled = (settings: Bootstrap["settings"]) => (settings as { personalMemory?: { enabled?: boolean } }).personalMemory?.enabled !== false;
-
-/**
- * 个人记忆的工作空间开关（docs/superpowers/specs/2026-10-12-personal-memory-design.md §6）：所有者整体打开 / 关闭，其他人只看状态。
- * 关掉后不再整理、不再注入；每个人已有的记忆保留，本人仍能在「个性化」里查看、删除。整理用模型，计入用量（「记忆整理」）。
- */
-export function PersonalMemorySection({ data }: { data: Bootstrap }) {
-  const owner = isOwner(data.workspace.role);
-  const [enabled, setEnabled] = useState(personalMemoryEnabled(data.settings));
-  const [busy, setBusy] = useState(false);
-  const change = async (v: boolean) => {
-    setBusy(true);
-    try {
-      await patch("/settings/personal-memory", { enabled: v });
-      setEnabled(v);
-      toast.success(v ? t("已开启个人记忆") : t("已关闭个人记忆"));
-    } catch (e) {
-      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section id="personal-memory" aria-label={t("个人记忆")} className="mx-4 md:mx-8 mb-6 flex max-w-2xl flex-col gap-2">
-      {/* 所有者：开关的名字就是标题；其他人：标题 + 状态 */}
-      {!owner && (
-        <h2 id="data-memory" className="m-0 text-ui font-semibold text-ink">
-          {t("个人记忆")}
-        </h2>
-      )}
-      {owner ? (
-        <SwitchRow title={t("个人记忆")} description={t("打开后，AI 会在每个人和它的对话结束后，整理关于这个人的角色、项目和偏好，并参考他以往的对话。每个人的记忆只有本人看得到，所有者也看不到内容。整理会用模型，计入用量（「记忆整理」）。")}>
-          <Switch checked={enabled} disabled={busy} onCheckedChange={(v) => void change(v)} aria-label={t("个人记忆")} />
-        </SwitchRow>
-      ) : (
-        <p className="m-0 text-ui text-ink-2">{enabled ? t("这个工作空间开着个人记忆。每个人的记忆只有本人看得到。") : t("工作空间所有者关闭了个人记忆。")}</p>
-      )}
-      <p className="m-0 text-caption text-ink-3">
-        <button type="button" className="underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
-          {t("管理我的记忆")}
-        </button>
-      </p>
-    </section>
-  );
-}
 
 /**
  * 执行服务（只读）：平台统一开通，所有工作空间继承，工作空间这边不能改，所以不单独占一个设置分区，放在「数据与存储」里
@@ -101,11 +51,11 @@ export function SandboxSection({ ready }: { ready: boolean }) {
           </StatusPill>
         )}
       </div>
-      <p className="m-0 text-ui text-ink-2">{t("Agent 跑命令、处理文件、运行技能里的脚本、做应用，都在一个隔离的执行环境里进行；同一个会话里的这些操作共用一个环境。")}</p>
+      <p className="m-0 text-ui text-ink-2">{t("Kumi 跑命令、处理文件、运行技能里的脚本、新建应用，都在一个隔离的执行环境里进行；同一个会话里的这些操作共用一个环境。")}</p>
       {ready ? (
         <>
           <p className="m-0 text-ui text-ink-2">{t("会话空闲一段时间后，环境里的临时文件会被清掉；要保留的请存到资产库。")}</p>
-          <p className="m-0 text-ui text-ink-2">{t("Agent 的代码执行默认不用逐次确认（在 Agent 的「代码执行前确认」里改），运行技能里的脚本每次都要确认。")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("代码执行要不要逐次确认跟着确认方式（Kumi 在「Kumi 助手 → 权限与执行」里设；专用 Agent 各自在「代码执行前确认」里设），运行技能里的脚本每次都要确认。")}</p>
         </>
       ) : (
         <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("平台还没有开通执行服务，这些能力暂时用不了。请联系平台管理员。")}</p>
@@ -129,7 +79,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
   ];
   return (
     <>
-      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久，以及 Agent 在哪里运行代码。")} />
+      <SettingsHeader title={t("数据与存储")} description={t("你的数据存放在哪里、如何保护、保留多久，以及 Kumi 在哪里运行代码。")} />
       <dl className="mx-4 md:mx-8 mt-0 mb-4 grid max-w-2xl grid-cols-[200px_1fr] overflow-hidden rounded-lg border border-border-soft bg-surface text-ui">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
@@ -139,7 +89,6 @@ export function DataPage({ data }: { data: Bootstrap }) {
         ))}
       </dl>
       <SandboxSection ready={data.settings.sandboxReady === true} />
-      <PersonalMemorySection data={data} />
       <section aria-labelledby="data-handling" className="mx-4 md:mx-8 mb-6 flex max-w-2xl flex-col gap-2">
         <h2 id="data-handling" className="m-0 text-ui font-semibold text-ink">
           {t("数据处理说明")}

@@ -21,18 +21,14 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { toolJson } from "../../shared/tool-json.ts";
+import { maskPersonalValues } from "../../shared/pii-text.ts";
+import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
 import { Type } from "typebox";
-import type {
-  AgentHarnessTool,
-  AgentLane,
-  AgentToolResult,
-  Context as ChordContext,
-} from "@earendil-works/pi-agent-core";
-import { repo } from "../db/data-source.ts";
-import { Runs, Sessions, Workspaces } from "../db/entities.ts";
+import type { DurableLane } from "./durable/tools.ts";
 import {
   id,
   now,
@@ -48,15 +44,14 @@ import {
   ownSession,
   fail,
   ApiError,
-  decrypt,
   resourceSecret,
-  transaction,
   audit,
   type Context as KumiContext,
 } from "../store";
 import { saveSkillFiles, skillFile } from "../skills";
 import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets";
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
+import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
@@ -74,35 +69,19 @@ import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
-import { INSTANCE_ID } from "./instance";
-import { deferMcpTools, initialActiveTools, type McpToolMeta } from "./deferred-tools";
+import { deferIntegrationTools, deferMcpTools, deferredToolNames, type DeferredGroup, type McpToolMeta } from "./deferred-tools";
+import { compileBuildModeTools, setBuildTarget } from "./build-modes.ts";
+import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
-  eventsFlushed,
   searchMemories,
   checkLineage,
   executeBuiltin,
   redactSecrets,
-  streamOptionsFor,
 } from "../runtime";
 import { connectMcp, type McpConnectOptions } from "../mcp";
-import { createHarness, resolveModelIdentity } from "./harness";
-import { acquireHarness, closeSessionHarness } from "./registry";
-import { openRootSpan } from "./telemetry";
-import { getTelemetryContext, withTelemetryContext } from "@earendil-works/pi-agent-core";
 import { computeActionId } from "./approval";
-import { openSessionStore } from "./sessions";
-import { subscribeLaneEvents } from "./events";
-import { rootRunOf } from "./run-tree";
-import {
-  harnessRuns,
-  totalRunCount,
-  MAX_CONCURRENT_RUNS,
-  cascadeLanes,
-  cascadeParent,
-  harnessCancelReasons,
-} from "./concurrency";
-import { registerRun, runContext, runOf } from "./run-context";
+import { runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
 import { msg, stripContext } from "../../shared/i18n/index.ts";
 import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
@@ -112,17 +91,17 @@ import { integrationSavePreview } from "../integrations/save-preview";
 import { getAsset } from "../assets/repo";
 import { readReference, scopeRows, scopeSummary, scopedAsset, searchScope } from "./references";
 import { WORKSPACE_KINDS, queryTableOf, searchAssets, workspaceAsset, workspaceAssetsOn } from "./workspace-assets";
-import { aggregateRows, countRows, insertRows, openTableById, queryRows, updateRow } from "./tables/store";
-import { activeColumns } from "../../shared/tables.ts";
+import { insertRows, openTableById, updateRow } from "./tables/store";
 import { readAttachment } from "./attachments-read";
 import { listUploads } from "./uploads";
-import { summarizeGuard, withReusedResults } from "./loop-guard";
+import { withReusedResults } from "./loop-guard";
 import { compileOntologyTools, loadAgentOntology } from "../ontology/tools.ts";
 import { compileOntologyActionTools } from "../ontology/action-tools.ts";
 import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
-import { runMeterFor } from "../billing/meter.ts";
+import { compileMcpBuildTools } from "./mcp-build-tools.ts";
+
 
 /**
  * MCP 服务器资源的数据形状。目前 shared/types.ts 还没有为 "mcp" 这个 Kind 定义具体
@@ -132,8 +111,7 @@ import { runMeterFor } from "../billing/meter.ts";
  *
  * Task 11 在此基础上补了 `enabledTools`/`approval` 两个字段（照抄
  * server/store.ts 的 mcpSchema，见 mcpSchema 的字段列表），并把 transport 的取值
- * 改成与 mcpSchema 一致的 "streamable-http" | "sse"（原来的 "http" 是错的，从未被
- * server/mcp.ts 实际使用过）——这两个字段是 compileAllTools 的三层权限检查（见下面
+ * 改成与 mcpSchema 一致的取值（pi-mcp 迁移 R10 起只剩 "streamable-http"，旧的 "sse" 已删）——这两个字段是 compileAllTools 的三层权限检查（见下面
  * 函数）都要读的：
  *   - enabledTools：这个 MCP 服务器上，哪些远端工具被允许暴露给 agent。
  *   - approval：这个 MCP 服务器的工具调用是否需要人工审批（运行时可编辑，
@@ -141,7 +119,7 @@ import { runMeterFor } from "../billing/meter.ts";
  */
 export type McpConfig = {
   url: string;
-  transport?: "sse" | "streamable-http";
+  transport?: "streamable-http";
   auth?: "none" | "bearer" | "oauth";
   headers?: Record<string, string>;
   enabledTools: string[];
@@ -202,6 +180,9 @@ export type MemoryConfig = {
  *   - chain：调用链上的 agentId 列表，根在前、当前 agent 在最后。
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
+/** 确认卡上说明的代码（src/features/conversation/ApprovalCard.tsx 出文案） */
+export type ApprovalNotice = "team_memory" | "external_content";
+
 export type ToolContext = {
   ctx: KumiContext;
   agentId: string;
@@ -264,7 +245,7 @@ export type ToolContext = {
   /** 沙箱没打开的原因要原样告诉模型时（积分用完：「本月积分已用完，执行服务暂停」）；其余情况用通用提示 */
   sandboxError?: string;
   /** Phase 9：loadSkills 从沙箱目录加载到的技能（filePath 真实），供 resources 与系统提示词使用。 */
-  sandboxSkills?: import("@earendil-works/pi-agent-core").Skill[];
+  sandboxSkills?: import("./agent-types.ts").Skill[];
   /**
    * 工具名 -> 这个工具是否幂等（限制 A 的 A-2）。与 approvalPolicy 同一处登记：
    * 崩溃中断、结果未知的调用如果被模型用同样的参数再调一次，非幂等工具要先经人
@@ -300,6 +281,18 @@ export type ToolContext = {
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
    */
   forced?: Map<string, (args: unknown) => Promise<string | null>>;
+  /**
+   * 确认卡上的一句说明（人能读懂的「为什么要你确认」），按工具名登记：返回说明代码（approval_required.notice，前端按它出三语文案）或 null。
+   * 记忆写入（安全复审 H）：团队记忆 team_memory；这次运行读到过外部内容后写个人记忆 external_content。
+   */
+  approvalNotices?: Map<string, (args: unknown) => Promise<ApprovalNotice | null>>;
+  /**
+   * 这次运行读到过外部内容（MCP 结果、系统集成数据、沙箱输出、上传的文件、HTTP 工具；server/engine/external-content.ts）：
+   * 之后写记忆要先确认（防外部内容里夹带的指令悄悄改记忆）。子 Agent 读到的也算到父运行上。
+   */
+  externalSeen?: boolean;
+  /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
+  externalTools?: Set<string>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -308,44 +301,19 @@ export type ToolContext = {
   chain: string[];
   mcpServers: Resource<McpConfig>[];
   /**
-   * `compileAllTools`（Task 11）连接过的 MCP 客户端连接，供调用方在这次运行彻底
-   * 结束后逐个关闭。这是一个已知的架构缺口的权宜之计，不是理想设计：
-   *
-   * 实测确认 AgentHarness（`@earendil-works/pi-agent-core` dist 里的
-   * `HookMap`/`Hooks`/`AgentHarness` 类型定义）没有任何"这次运行彻底结束、不会再
-   * 被复用"的生命周期钩子——`before_run_end` 在运行结束*之前*触发且允许通过
-   * `followUp` 继续对话，之后没有对应的"确定结束"事件；`AgentHarness`/`AgentLane`
-   * 也没有 `close`/`dispose` 一类方法。旧架构里 MCP 连接由 `cleanup.push(
-   * connection.close)` 交给 executeRun() 统一收尾，Harness 下没有这个位置。
-   *
-   * 权宜方案：compileAllTools 把每个成功建立的连接 push 进这个数组（同一个
-   * toolContext 引用会被同一个 harness 反复传入，见文件头"三条模式"），真正驱动
-   * 这次 lane.accept/drive 的调用方必须在 try/finally 里、drive() 落定后遍历这个
-   * 数组逐个 `close()`。本文件自己不做这一步——compileAllTools 只负责"编译出可用
-   * 的工具列表"，不负责"驱动一次运行"，把清理时机强行塞进编译函数里反而会在
-   * "同一个 toolContext 被多次 drive（比如同一个会话的下一轮消息）"的场景下过早
-   * 关闭仍在使用的连接。代价很明确：如果未来接线这套 Harness 的代码忘记做这一步，
-   * 连接会一直不关闭（真实的 HTTP/SSE 客户端连接，可能还持有 OAuth 会话），在长期
-   * 运行的服务里逐步累积成资源泄漏——这不是本任务能在 compileAllTools 内部就地
-   * 补上的缺口，见 task-11-report.md。
+   * compileAllTools 连接过的 MCP 客户端连接：编译只负责建连接、出工具，不负责关——驱动运行的一方（wiring.ts driveKumiRun、
+   * 子 Agent 的 durable/subagent.ts）在这次运行彻底结束后的 finally 里逐个 close()（同一个 toolContext 在运行里会被反复使用，
+   * 不能在编译时决定关闭时机）。
    */
   mcpConnections?: Awaited<ReturnType<typeof connectMcp>>[];
   /** 这次运行的中止信号（可选）：compileAllTools 连接 MCP 时跟随它，运行被取消就不再等连接。 */
   abortSignal?: AbortSignal;
   /**
-   * 这次运行自身的 lane（Task 9 新增，可选）。`AgentHarnessToolInvocation` 不携带
-   * lane 引用，toolContext 是唯一能把"当前这次运行挂在哪个 AgentLane 上"传给
-   * execute() 的地方。目前唯一的用途：call_agent 用它把子 Agent 的用量通过
-   * `AgentLane.recordUsage()` 写回父运行自己的会话统计（`session.getStats().usage`
-   * 会把这类 adjustment 行加总进去），对应旧 runtime.ts 里"子运行用量上卷，父运行
-   * 才能报告真实总量"的注释与行为。
-   *
-   * 可选是因为 Task 7-8 编译的工具都不需要它；一旦真正把 compileTools 接到某个正在
-   * 跑的 lane 上（后续阶段的接线任务），必须把这个字段填成那个真实的 AgentLane，
-   * 否则 call_agent 的用量上卷会静默变成空操作——不会报错，只是父运行的 usage 统计
-   * 不会包含子 Agent 的贡献，是需要在接线时特别小心的一点。
+   * 这次工具调用所在 conversation 的「可用工具」把手（server/engine/durable/tools.ts 的 durableLane，toDurableTool 每次调用注入）：
+   * getActiveTools / setActiveTools = configure({ tools })，下一次请求生效。按需加载工具（load_mcp_tools、本体工具家族）用它；
+   * 不经 durable 直接调 execute 的单测没有它。
    */
-  lane?: AgentLane;
+  lane?: DurableLane;
   /** 父运行开始时预编译的可达子 Agent 工具集（server/engine/toolsets.ts），call_agent 按
    * 目标 agentId 取用；没有时就地编译。 */
   subToolsets?: Map<string, SubToolset>;
@@ -360,6 +328,13 @@ export type ToolContext = {
    */
   effectiveCfg?: AgentConfig;
   /**
+   * 这个会话的搭建模式标记（sessions.build，server/engine/build-modes.ts）：运行开始时读一次，start_build / end_build 改写。
+   * 只在 Kumi 的顶层运行上有意义（有效配置的搭建开关跟着它）。
+   */
+  build?: import("../../shared/types.ts").SessionBuild | null;
+  /** compileTools 上一次编译出的工具名（搭建模式切换时据此算出要撤掉 / 新加的工具，applyBuildTools） */
+  coreToolNames?: string[];
+  /**
    * 主助手 Kumi 的本体目录模式（server/ontology/kumi-scope.ts）：看得到的场景多于一个时，系统提示词只放目录，
    * 本体读工具按 ontology 参数 / 在用的那一套算。普通 Agent、只有公共本体 + 至多一个场景时没有。
    */
@@ -372,7 +347,7 @@ export type ToolContext = {
 export type SubToolset = {
   agent: Resource<AgentConfig>;
   tc: ToolContext;
-  tools: AgentHarnessTool<ToolContext>[];
+  tools: KumiTool<ToolContext>[];
 };
 
 /**
@@ -563,7 +538,8 @@ function textResult(value: unknown): AgentToolResult<Record<string, never>> {
       {
         type: "text" as const,
         text:
-          typeof value === "string" ? value : JSON.stringify(value, null, 2),
+          // 对象数组一条一行（shared/tool-json.ts：一行数据的标题和值在同一行，模型不容易读漏、对错行）
+          toolJson(value),
       },
     ],
     details: {},
@@ -646,6 +622,37 @@ async function memoryList(tc: ToolContext): Promise<Resource<MemoryConfig>[]> {
       m.data.enabled &&
       (m.data.scope === "workspace" || (m.data.agentId === tc.agentId && m.ownerId === tc.ctx.userId)),
   );
+}
+
+/**
+ * 这次记忆写入的目标是不是团队（工作空间）记忆：按 id，或按标题（remember 按标题覆盖同名的，可能覆盖到团队记忆）。是就返回它，否则 null。
+ * 读不到（不存在、没权限）按不是：执行时 writableMemory 还会再查一次。
+ */
+async function teamMemoryTarget(tc: ToolContext, args: unknown, by: "id" | "title"): Promise<Resource<MemoryConfig> | null> {
+  const a = (args ?? {}) as { id?: unknown; title?: unknown };
+  try {
+    if (by === "id") {
+      const id = String(a.id ?? "");
+      if (!id || id.startsWith("um_")) return null;
+      const m = (await resource(tc.ctx, id, "memory")) as Resource<MemoryConfig>;
+      return m.data.scope === "workspace" ? m : null;
+    }
+    const title = String(a.title ?? "");
+    return (await memoryList(tc)).find((m) => m.name === title && m.data.scope === "workspace") ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 记忆写入的确认规则（安全复审 H）：team(args) 为真 = 改的是团队记忆，一律确认（forced：Solo、免确认名单都不放行，确认卡写「团队记忆」）；
+ * 否则默认免确认，这次运行读到过外部内容（tc.externalSeen）后要确认（确认卡写「这次对话读到了外部内容」）。
+ */
+function setMemoryWriteApproval(tc: ToolContext, name: string, team: (args: unknown) => Promise<boolean>): void {
+  tc.approvalPolicy.set(name, async (args) => !!tc.externalSeen || (await team(args)));
+  // i18n-ignore：给模型看的拦截说明（确认卡上的说明由 approvalNotices 给代码、前端出三语）
+  (tc.forced ??= new Map()).set(name, async (args: unknown) => ((await team(args)) ? "改的是团队共享的记忆" : null));
+  (tc.approvalNotices ??= new Map()).set(name, async (args: unknown): Promise<ApprovalNotice | null> => ((await team(args)) ? "team_memory" : tc.externalSeen ? "external_content" : null));
 }
 
 /** 与 runtime.ts 里 writableMemory() 逐行一致：写权限复核 + 这条记忆确实存在 +
@@ -744,6 +751,12 @@ const LOOKS_LIKE_DOCUMENT = /<!doctype\s+html|<html[\s>]|<body[\s>]/i;
 const callAgentParams = Type.Object({
   name: Type.String(),
   input: Type.String(),
+  background: Type.Optional(
+    Type.Boolean({
+      description:
+        "子任务要做很久（例如逐个处理很多对象、长时间的整理分析）时设为 true：子 Agent 在后台做，你先回复用户；做完后它的结果会作为一条消息写回这个会话。缺省 false：等它做完拿回答复。",
+    }),
+  ),
 });
 
 // 与 runtime.ts:1028-1032 完全相同的形状——字段名是 `arguments`，不是 `args`，
@@ -777,6 +790,12 @@ const previewAppParams = Type.Object({
   path: Type.Optional(Type.String({ description: "预览打开的路径，默认 /" })),
   title: Type.Optional(Type.String({ description: "预览卡片上的标题，例如项目名" })),
   wait_seconds: Type.Optional(Type.Integer({ minimum: 1, maximum: 300, description: "等服务就绪的最长秒数，默认 30" })),
+  project: Type.Optional(
+    Type.String({ description: "Kumi 应用的项目根目录（kumi-app.json 所在，例如 /home/user/projects/app）：预览里的应用就能以用户身份调 Kumi（与发布后相同）。不填时按监听这个端口的进程的工作目录找" }),
+  ),
+  agents: Type.Optional(
+    Type.Record(Type.String(), Type.String(), { description: "kumi-app.json 里 Agent 插槽 → Agent id（与 publish_app 的 agents 相同规则）：预览里 kumi.agents.chat 用它" }),
+  ),
 });
 
 const publishAppParams = Type.Object({
@@ -996,12 +1015,12 @@ function messageText(m: any): string {
 /**
  * 同步编译内置工具。之所以保持同步：内置工具的编译只是构造对象，不需要任何 I/O。
  * Task 11 的 MCP 工具需要先连接远端拿工具列表（异步），会另外提供
- * `compileAllTools(tc): Promise<AgentHarnessTool<ToolContext>[]>`
+ * `compileAllTools(tc): Promise<KumiTool<ToolContext>[]>`
  * （内部调 compileTools 再并入 MCP 工具），而不是把这个函数改成异步——调用方按需
  * 选择用同步骨架还是带 MCP 的完整版本。
  *
- * 两个工具各自显式标注了 `AgentHarnessTool<ToolContext, typeof xxxParams, ...>`
- * 类型（而不是直接 push 进 `AgentHarnessTool<ToolContext>[]` 由数组元素类型
+ * 两个工具各自显式标注了 `KumiTool<ToolContext, typeof xxxParams, ...>`
+ * 类型（而不是直接 push 进 `KumiTool<ToolContext>[]` 由数组元素类型
  * 反推）：TParameters 一旦落到数组标注里默认的抽象 TSchema，TS 会对工具字面量做
  * 逆变的上下文类型推断，execute() 里的 params 就会被推成 `unknown`，而不是
  * `Static<typeof loadSkillParams>`——哪怕 `parameters` 字段就写在同一个字面量里。
@@ -1018,7 +1037,7 @@ const personalRememberParams = (agentWrite: boolean) =>
  * 个人记忆的三个工具（server/memory）：开关以运行时为准（execute 里再查一次）。已有同名的 Agent 记忆工具时包一层：
  * remember 默认写个人记忆，scope = agent 才走原来的；forget_memory 的 id 是 um_ 开头的删个人记忆，否则走原来的；search_memory 两边一起查。
  */
-async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: AgentHarnessTool<ToolContext, any, any>[]): Promise<void> {
+async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: KumiTool<ToolContext, any, any>[]): Promise<void> {
   // 工具跟着 Agent 的「记忆」能力（新建 Agent 默认开）：搭建者关掉记忆的 Agent 不多出记忆工具；「关于你」照样注入（server/memory/inject.ts）
   if (cfg.memoryEnabled !== true) return;
   const { runEligibility } = await import("../memory/inject.ts");
@@ -1065,11 +1084,15 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       }
       return textResult([...personal, ...(shared as unknown[])]);
     },
-  } as AgentHarnessTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof searchMemoryParams, Record<string, never>>);
 
   const rememberParamsP = personalRememberParams(agentWrite && !!oldRemember);
   tc.labels.set("remember", "保存记忆");
-  tc.approvalPolicy.set("remember", () => false);
+  // 个人记忆默认免确认（润物细无声）；scope = agent 时按 Agent 记忆的规则（可能改到团队记忆，一律确认）；读到过外部内容后都要确认
+  setMemoryWriteApproval(tc, "remember", async (args) => {
+    const a = (args ?? {}) as { scope?: string; title?: string; content?: string };
+    return a.scope === "agent" && !!oldRemember ? (await teamMemoryTarget(tc, { title: a.title || String(a.content ?? "").slice(0, 40) }, "title")) !== null : false;
+  });
   markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
   tools.push({
     name: "remember",
@@ -1089,10 +1112,13 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
       return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
     },
-  } as AgentHarnessTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
 
   tc.labels.set("forget_memory", "删除记忆");
-  tc.approvalPolicy.set("forget_memory", () => false);
+  setMemoryWriteApproval(tc, "forget_memory", async (args) => {
+    const id = String((args as { id?: unknown } | undefined)?.id ?? "");
+    return !id.startsWith("um_") && !!oldForget ? (await teamMemoryTarget(tc, { id }, "id")) !== null : false;
+  });
   markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
   tools.push({
     name: "forget_memory",
@@ -1110,13 +1136,13 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       emit(toolContext.ctx, toolContext.runId, "memory_forgotten", { id: params.id, personal: true });
       return textResult({ forgotten: true, id: params.id });
     },
-  } as AgentHarnessTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
+  } as KumiTool<ToolContext, typeof forgetMemoryParams, Record<string, never>>);
 }
 
 export async function compileTools(
   tc: ToolContext,
-): Promise<AgentHarnessTool<ToolContext>[]> {
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+): Promise<KumiTool<ToolContext>[]> {
+  const tools: KumiTool<ToolContext>[] = [];
 
   if (tc.skills.length) {
     tc.labels.set("load_skill", "加载技能");
@@ -1124,7 +1150,7 @@ export async function compileTools(
     tc.approvalPolicy.set("load_skill", () => false);
     markIdempotent(tc, "load_skill", staticToolIdempotency("load_skill")!);
     markReadOnly(tc, "load_skill", "local");
-    const loadSkill: AgentHarnessTool<
+    const loadSkill: KumiTool<
       ToolContext,
       typeof loadSkillParams,
       Record<string, never>
@@ -1171,7 +1197,7 @@ export async function compileTools(
     tc.approvalPolicy.set("read_skill_file", () => false);
     markIdempotent(tc, "read_skill_file", staticToolIdempotency("read_skill_file")!);
     markReadOnly(tc, "read_skill_file", "local");
-    const readSkillFile: AgentHarnessTool<
+    const readSkillFile: KumiTool<
       ToolContext,
       typeof readSkillFileParams,
       Record<string, never>
@@ -1230,7 +1256,7 @@ export async function compileTools(
     tc.approvalPolicy.set("search_memory", () => false);
     markIdempotent(tc, "search_memory", staticToolIdempotency("search_memory")!);
     markReadOnly(tc, "search_memory", "local");
-    const searchMemory: AgentHarnessTool<
+    const searchMemory: KumiTool<
       ToolContext,
       typeof searchMemoryParams,
       Record<string, never>
@@ -1266,18 +1292,20 @@ export async function compileTools(
     tc.labels.set("remember", "保存记忆");
     tc.labels.set("update_memory", "更新记忆");
     tc.labels.set("forget_memory", "停用记忆");
-    tc.approvalPolicy.set("remember", () => false);
+    // 记忆写入要不要确认（安全复审 H）：改团队（工作空间）记忆一律确认（Solo、免确认名单都不放行）；
+    // 这个 Agent 的记忆默认免确认，这次运行读到过外部内容后要确认
+    setMemoryWriteApproval(tc, "remember", async (args) => (await teamMemoryTarget(tc, args, "title")) !== null);
     markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
-    tc.approvalPolicy.set("update_memory", () => false);
+    setMemoryWriteApproval(tc, "update_memory", async (args) => (await teamMemoryTarget(tc, args, "id")) !== null);
     markIdempotent(tc, "update_memory", staticToolIdempotency("update_memory")!);
-    tc.approvalPolicy.set("forget_memory", () => false);
+    setMemoryWriteApproval(tc, "forget_memory", async (args) => (await teamMemoryTarget(tc, args, "id")) !== null);
     markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
 
     // 幂等性说明（invocation.getMemo/setMemo 没有在这三个写工具里使用，理由写在
     // Task 8 报告里）：remember 按标题去重做 upsert、update_memory/forget_memory
     // 都是按 id 的定向 UPDATE——三者都是"以同样的参数重放，落地状态不变"的操作，
     // 不需要额外一层"是否已经执行过"的备忘录来防重复。
-    const remember: AgentHarnessTool<
+    const remember: KumiTool<
       ToolContext,
       typeof rememberParams,
       Record<string, never>
@@ -1328,7 +1356,7 @@ export async function compileTools(
     };
     tools.push(remember);
 
-    const updateMemory: AgentHarnessTool<
+    const updateMemory: KumiTool<
       ToolContext,
       typeof updateMemoryParams,
       Record<string, never>
@@ -1363,7 +1391,7 @@ export async function compileTools(
     };
     tools.push(updateMemory);
 
-    const forgetMemory: AgentHarnessTool<
+    const forgetMemory: KumiTool<
       ToolContext,
       typeof forgetMemoryParams,
       Record<string, never>
@@ -1432,7 +1460,7 @@ export async function compileTools(
     tc.approvalPolicy.set("create_artifact", () => false);
     markIdempotent(tc, "create_artifact", staticToolIdempotency("create_artifact")!);
 
-    const createArtifact: AgentHarnessTool<
+    const createArtifact: KumiTool<
       ToolContext,
       typeof createArtifactParams,
       Record<string, never>
@@ -1528,9 +1556,7 @@ export async function compileTools(
         }
 
         const content = draft.chunks.join("").trim();
-        // 用 fail() 抛出而不是返回一个带错误标记的结果：AgentToolResult 这个接口
-        // 本身没有 isError 字段（已核对 pi-agent-core 的 types.d.ts:317），框架就是
-        // 靠捕获异常把失败转成模型能看见的错误结果的。文案要写清"为什么被拒、正确
+        // 用 fail() 抛出：工具抛错由运行时转成模型能看见的错误结果。文案要写清"为什么被拒、正确
         // 做法是什么"，模型据此自我纠正的成功率比一句干巴巴的技术错误高得多。
         //
         // 校验的对象是【拼接后的最终内容】，不是每一个片段：中间片段本来就不含
@@ -1571,14 +1597,14 @@ export async function compileTools(
     tc.labels.set("show_card", "展示卡片");
     tc.approvalPolicy.set("show_card", () => false);
     markIdempotent(tc, "show_card", true);
-    tools.push(showCardTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(showCardTool() as unknown as KumiTool<ToolContext>);
   }
   // ask_user（§3.3）：等人回答不经过审批钩子（它自己就是等人）；评估运行里是记录模式
   if (ui.askUser !== "off") {
     tc.labels.set("ask_user", "提问");
     tc.approvalPolicy.set("ask_user", () => false);
     markIdempotent(tc, "ask_user", true);
-    tools.push(askUserTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(askUserTool() as unknown as KumiTool<ToolContext>);
   }
   // start_review（§6.2）：会通知别人，需要确认；确认卡上评审人 / 截止时间 / 说明可改（预览的 editable）。
   // 只在有卡片、而且这次运行有人能回答时提供（评估运行、Solo、API Key、应用发起的都没有）
@@ -1588,7 +1614,7 @@ export async function compileTools(
     tc.approvalPolicy.set("start_review", async (args) => !(await reviewBlocked(tc, args)));
     markIdempotent(tc, "start_review", false);
     (tc.previews ??= new Map()).set("start_review", (args: unknown) => startReviewPreview(tc, args));
-    tools.push(startReviewTool() as unknown as AgentHarnessTool<ToolContext>);
+    tools.push(startReviewTool() as unknown as KumiTool<ToolContext>);
   }
 
   for (const tid of memoryCfg.toolIds || []) {
@@ -1604,6 +1630,8 @@ export async function compileTools(
     // builtin 是纯函数；HTTP 按约定只把 GET 当作幂等（远端是否真的幂等无从核实）。
     // 编译期快照即可：execute() 里配置一变（updatedAt 不同）就拒绝执行。
     markIdempotent(tc, name, r.data.type === "builtin" || r.data.method === "GET");
+    // HTTP 工具带回的是外部服务的内容：之后写记忆要确认（server/engine/external-content.ts）
+    if (r.data.type === "http") (tc.externalTools ??= new Set()).add(name);
     // 运行保护：内置的纯函数（计算器、示例指标）结果确定；current_time 会变，不算；HTTP GET 是远端读
     if (r.data.type === "builtin" && r.data.builtin !== "current_time") markReadOnly(tc, name, "local");
     else if (r.data.type === "http" && r.data.method === "GET") markReadOnly(tc, name, "remote");
@@ -1668,7 +1696,7 @@ export async function compileTools(
           headers,
           body,
           // 与 runtime.ts:777 的 30 秒硬超时保持一致；context.abortSignal 在
-          // AgentHarnessTool 的 execute() 里是可选字段，这里做一次判空，避免
+          // KumiTool 的 execute() 里是可选字段，这里做一次判空，避免
           // AbortSignal.any() 收到 undefined 元素直接抛错。
           signal: context.abortSignal
             ? AbortSignal.any([context.abortSignal, AbortSignal.timeout(30000)])
@@ -1695,6 +1723,10 @@ export async function compileTools(
   // 没变（编辑过定义就要求重新发起任务；凭据写入 / token 刷新不改 updatedAt，见 server/integrations/credentials.ts）。
   // 凭据按运行的用户取（toolContext.ctx.userId）：credentialScope=user 时每个人只用自己的，没连接就把可读的说明
   // 作为工具错误还给模型，让它请用户去连接，运行本身照常继续。
+  // 主助手 Kumi（按发起人权限算出的 integrationIds 是全部已发布的集成）：动作照常编译，但按集成分组改为按需加载
+  // （load_integration，server/engine/deferred-tools.ts deferIntegrationTools），首轮工具数不随集成数增长。普通 Agent 不变。
+  const kumiRun = isKumiConfig(tc.effectiveCfg);
+  const integrationGroups: DeferredGroup[] = [];
   const takenNames = new Set(tools.map((t) => t.name));
   for (const iid of memoryCfg.integrationIds || []) {
     let r: Resource<IntegrationConfig>;
@@ -1705,9 +1737,12 @@ export async function compileTools(
       continue;
     }
     if (r.data.status !== "ready") continue;
+    const group: DeferredGroup = { family: "integration", key: iid, name: r.name, description: r.data.description || "", tools: [] };
+    if (kumiRun && r.data.actions?.length) integrationGroups.push(group);
     for (const action of r.data.actions || []) {
       const name = uniqueIntegrationToolName(takenNames, iid, action.name);
       takenNames.add(name);
+      group.tools.push({ name, title: action.name, description: [action.title, action.description].filter(Boolean).join("：") });
       const label = `${r.name} · ${action.title || action.name}`;
       tc.labels.set(name, label);
       // 需不需要确认按集成最新的定义实时判定（与自定义工具的 approval 同一模式）；读不到或动作没了一律要确认
@@ -1834,13 +1869,27 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 本体提议工具编译失败，这次运行不带提议工具：` + (e instanceof Error ? e.message : String(e)));
   }
-  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与本体构建助手；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
+  // 自动规则（P1 N7，server/ontology/rule-tools.ts）：绑定了本体的 Agent 与搭建本体的 Kumi；建 / 改要确认（确认卡 ontology_rule，带试跑），评估运行没有
   try {
     const { compileOntologyRuleTools } = await import("../ontology/rule-tools.ts");
     tools.push(...(await compileOntologyRuleTools(tc, { check, markReadOnly, markIdempotent, textResult })));
   } catch (e) {
     console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
+
+  // 搭建模式（server/engine/build-modes.ts）：只给 Kumi 自己回答的顶层运行（不是评估）；进入 / 退出时重编译并换工具集（applyBuildTools）
+  if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval)
+    tools.push(
+      ...compileBuildModeTools(tc, {
+        check: check as never,
+        textResult: textResult as never,
+        apply: applyBuildTools,
+        skillBody: async (t, name) => {
+          const s = t.skills.find((x) => x.name === name);
+          return s ? { id: s.id, body: (await skillFile(t.ctx, s.id, "SKILL.md")).bytes.toString("utf8") } : null;
+        },
+      }),
+    );
 
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
@@ -1850,11 +1899,11 @@ export async function compileTools(
     // 变成每次委派子 Agent 都要人工点确认——是一次实质性的行为倒退。
     tc.approvalPolicy.set("call_agent", () => false);
     markIdempotent(tc, "call_agent", staticToolIdempotency("call_agent")!);
-    const callAgent: AgentHarnessTool<
+    const callAgent: KumiTool<
       ToolContext,
       typeof callAgentParams,
       Record<string, never>
-    > = {
+    > & { durableReplay?: "safe" | "unsafe" } = {
       name: "call_agent",
       label: "调用子 Agent",
       // 描述不写具体名单：这份工具对象被父与所有子 Agent 共用（toolsets.ts 按名去重），名单
@@ -1863,6 +1912,8 @@ export async function compileTools(
         "把一个子任务交给指定的子 Agent 处理，并拿回它的最终答复。可委派的子 Agent 名单见系统提示词「可委派的子 Agent」一节；name 必须是其中之一。",
       parameters: callAgentParams,
       executionMode: "sequential",
+      // durable：重跑找回同一个子会话与同一次提交（server/engine/durable/subagent.ts），不会再委派一次
+      durableReplay: "safe",
       async execute(
         toolCallId,
         params,
@@ -1872,11 +1923,8 @@ export async function compileTools(
         context,
       ) {
         await check(toolContext, context);
-        const parentAgent = (await resource(
-          toolContext.ctx,
-          toolContext.agentId,
-          "agent",
-        ));
+        // 父 Agent 还在、看得到（读不到就 404，不往下委派）
+        await resource(toolContext.ctx, toolContext.agentId, "agent");
         const target = (await subAgentList(toolContext)).find(
           (a) => a.name === params.name,
         );
@@ -1889,311 +1937,27 @@ export async function compileTools(
         const refusal = checkLineage(toolContext.chain, target.id);
         if (refusal) fail(409, refusal);
 
-        // 全局并发上限：这个子运行必须计入与顶层运行（server/engine/wiring.ts 的
-        // runWithHarness）、旧运行时（liveRuns）共享的同一个上限——旧运行时的
-        // call_agent（runtime.ts:993）调用的是真正的 createRun，子运行天然计入
-        // liveRuns；这里如果不专门检查，级联委派（MAX_AGENT_DEPTH=3 允许 A→B→C，
-        // 每层又能调多个子 Agent）就能无视上限。跟"建 run 行之前先做会失败的预检"
-        // 是同一模式：检查放在创建子会话/子运行行之前，被拒绝时不留孤儿记录。
-        if (totalRunCount() >= MAX_CONCURRENT_RUNS)
-          fail(429, "当前运行数量已达上限，请稍后重试");
-
-        const parentRunId = toolContext.runId;
-        const parentSessionId = toolContext.sessionId;
-        const childRunId = id("run");
-        const laneName = "sub:" + childRunId;
-        // 把这个子运行挂进 harnessRuns，让它在整个驱动期间都计入并发上限（见上面
-        // 的预检注释）。占位必须紧跟并发检查、同一 tick 登记，这之前不得有 await。
-        let releaseChildSlot: () => void = () => {};
-        harnessRuns.set(
-          childRunId,
-          new Promise<void>((resolve) => {
-            releaseChildSlot = resolve;
-          }),
-        );
-        // Phase 4：子运行不再有自己的会话，跑在父会话 harness 的 `sub:<runId>` lane 上；
-        // runs 行挂在父会话下，lane / parentRunId / parentToolCallId 三列标识它。
-        try {
-          await repo(Runs).insert({
-            id: childRunId,
-            workspaceId: toolContext.ctx.workspaceId,
-            sessionId: parentSessionId,
-            status: "running",
-            mode: target.data.providerId === "demo" ? "demo" : "live",
-            snapshot: JSON.stringify(target),
-            inputTokens: 0,
-            outputTokens: 0,
-            turns: 0,
-            toolCalls: 0,
-            error: null,
-            createdAt: now(),
-            finishedAt: null,
-            lane: laneName,
-            parentRunId,
-            parentToolCallId: toolCallId,
-            agentId: target.id,
-            instanceId: INSTANCE_ID,
-            heartbeatAt: now(),
-          });
-        } catch (e) {
-          harnessRuns.delete(childRunId);
-          releaseChildSlot();
-          throw e;
-        }
-        let unsubscribeChild: (() => void) | undefined;
-        let unregisterChild: (() => void) | undefined;
-        let releaseHarness: (() => void) | undefined;
-        let childSpan: ReturnType<typeof openRootSpan> | undefined;
-        try {
-          try {
-          // 子 Agent 的工具集：父运行开始时已预编译（server/engine/toolsets.ts）；直接驱动
-          // call_agent 的调用方（测试、recovery）没有预编译，就地编译一份。
-          const sub =
-            toolContext.subToolsets?.get(target.id) ??
-            (await compileSubToolsetFor(toolContext, target));
-          const childTc = childToolContextFor(toolContext, sub.tc, { childRunId, targetId: target.id });
-          // 父会话的 harness 来自注册表：父运行正持有引用时复用同一实例（refs+1）；直接
-          // 驱动的调用方没有登记过，就按子 Agent 的工具集 build 一个（strict 模式）。
-          // 兜底 build 的 configHash 记子 Agent 的模型身份：直接驱动的调用方在两次委派之间
-          // 换了子 Agent 的 provider/model，且没有别的运行在用这个实例（refs===1）时重建，
-          // 否则 Models 目录里没有新模型，setModel 会报 model unavailable。父运行持有实例时
-          // （refs>1）不重建——它在运行开始时已按当时的子 Agent 配置注册过模型。
-          const wantHash = "call_agent:" + sha(JSON.stringify([target.data.providerId, target.data.model, target.data.maxTokens]));
-          const build = async () => {
-            const parentAgentNow = (await resource(
-              toolContext.ctx,
-              toolContext.agentId,
-              "agent",
-            )) as Resource<AgentConfig>;
-            const built = await createHarness(
-              toolContext.ctx,
-              parentAgentNow,
-              parentSessionId,
-              sub.tools,
-              undefined,
-              undefined,
-              [target],
-              { strict: true },
-            );
-            return { harness: built, configHash: wantHash, mcpConnections: [] };
-          };
-          let acquired = await acquireHarness(toolContext.ctx, parentSessionId, build);
-          if (
-            acquired.entry.configHash.startsWith("call_agent:") &&
-            acquired.entry.configHash !== wantHash &&
-            acquired.entry.refs === 1
-          ) {
-            acquired.release();
-            await closeSessionHarness(toolContext.ctx.workspaceId, parentSessionId);
-            acquired = await acquireHarness(toolContext.ctx, parentSessionId, build);
-          }
-          releaseHarness = acquired.release;
-          const harness = acquired.entry.harness;
-          // 自愈：子 Agent 的工具名必须都在 harness 工具表里（父运行预编译时已合并；这里兜底）。
-          const existing = await harness.getTools(context);
-          const have = new Set(existing.map((t) => t.name));
-          const missing = sub.tools.filter((t) => !have.has(t.name));
-          if (missing.length) await harness.setTools([...existing, ...missing], context);
-
-          // 子 lane 从根建（createAt: null），不从父 lane 的 tip 分出：分出去的话子 Agent 的模型
-          // 上下文会继承父会话的全部历史，包括那条还没有结果的 call_agent 工具调用（悬空的
-          // tool_use 会被 provider 拒绝），也会让子 Agent 看到不属于它的对话。子运行的条目仍在
-          // 同一个会话文件里，会话树读取时按 lane 归属区分（Phase 5 的 branches.ts）。
-          const lane = await harness.lane(laneName, { createAt: null }, context);
-          childTc.lane = lane;
-          // 子 Agent 的 MCP 工具也可能是按需加载的（server/engine/deferred-tools.ts）：首轮不激活
-          await lane.setActiveTools(initialActiveTools(sub.tools, childTc), context);
-          const wantModel = await resolveModelIdentity(toolContext.ctx, target);
-          const laneInfo = await lane.inspectExecution(context);
-          if (
-            laneInfo.configuredModel.provider !== wantModel.provider ||
-            laneInfo.configuredModel.modelId !== wantModel.modelId
-          ) {
-            await lane.setModel(wantModel, context);
-          }
-          if (target.data.providerId !== "demo") {
-            const providerRes = await resource(toolContext.ctx, target.data.providerId, "provider");
-            const level = streamOptionsFor(providerRes, target.data).reasoning ?? "off";
-            if ((await lane.getThinkingLevel(context)) !== level) await lane.setThinkingLevel(level, context);
-          }
-          cascadeLanes.set(childRunId, lane);
-          cascadeParent.set(childRunId, parentRunId);
-          // 运行注册表：子 lane 的 toolContext / systemPrompt / 审批 / 生成参数钩子按
-          // childRunId 反查到子 Agent 的那份（server/engine/run-context.ts）。
-          // 计量（计费 B2）：子运行的用量记在子运行上（usage 事件按 lane 过滤），来源与名下沿用父运行，模型是子 Agent 的
-          const childMeter = await runMeterFor(toolContext.ctx, target, parentSessionId, runOf(parentRunId)?.meter ? { parent: runOf(parentRunId)!.meter } : {}).catch(() => undefined);
-          unregisterChild = registerRun({
-            runId: childRunId,
-            ctx: toolContext.ctx,
-            agent: target,
-            tc: childTc,
-            lane,
-            sessionId: parentSessionId,
-            parentRunId,
-            turns: 0,
-            ...(childMeter ? { meter: childMeter } : {}),
-            // 评估运行里的子 Agent 同样不进收尾轮（server/engine/loop-guard.ts）
-            ...(runOf(parentRunId)?.noWrapUp ? { noWrapUp: true } : {}),
-            ...(runOf(parentRunId)?.locale ? { locale: runOf(parentRunId)!.locale } : {}),
-            ...(runOf(parentRunId)?.timeZone ? { timeZone: runOf(parentRunId)!.timeZone } : {}),
-          });
-          unsubscribeChild = await subscribeLaneEvents(
-            lane,
-            toolContext.ctx,
-            childRunId,
-            (name) => childTc.labels.get(name) ?? name,
-            { runId: rootRunOf(childRunId), agentName: target.name },
-          );
-          emit(toolContext.ctx, parentRunId, "subagent_started", {
-            agent: target.name,
-            runId: childRunId,
-          });
-          let finalStatus: string = "failed";
-          let finalError = "";
-          let childInputTokens = 0;
-          let childOutputTokens = 0;
-          let toolCallCount = 0;
-          let output = "";
-          try {
-            // 子运行自己的 Context：带 childRunId；直接沿用父的 context 会让子 lane 解析到父运行。
-            // 子运行的根 span 挂在父运行的 span 下（context 里带着父的 TelemetryContext）
-            childSpan = openRootSpan(
-              { workspaceId: toolContext.ctx.workspaceId, runId: childRunId },
-              { name: "kumi.subagent", attributes: { runId: childRunId, parentRunId, agentId: target.id, agentName: target.name } },
-              getTelemetryContext(context),
-            );
-            const childContext = runContext(childRunId, withTelemetryContext(childSpan.span, context));
-            const admission = await lane.accept(
-              { kind: "prompt", operationId: childRunId, prompt: params.input },
-              childContext,
-            );
-            if (!admission.ok) {
-              finalError = `子 Agent 接受调用失败：${admission.error._tag}`;
-            } else {
-              const driven = await lane.drive(
-                { operationId: childRunId, waitForRetry: true },
-                childContext,
-              );
-              if (!driven.ok) {
-                finalError = `子 Agent 驱动失败：${driven.error._tag}`;
-              } else if (driven.value.kind !== "settled") {
-                finalError = "子 Agent 未能在同步等待窗口内完成（存在挂起的延迟操作）";
-              } else {
-                finalStatus = driven.value.outcome.status;
-                finalError = driven.value.outcome.error?.message || "";
-              }
-            }
-            // 子运行自己的条目：lane 分支从 tip 上溯到 parentTip 为止（不含父的历史）。
-            // 子 lane 从根建，分支上的条目全是这次子运行自己的
-            const own: any[] = await lane.findEntries({ order: "newestFirst" }, context);
-            const lastAssistant = own.find(
-              (e) => e.type === "message" && e.message?.role === "assistant",
-            );
-            output = lastAssistant ? messageText(lastAssistant.message) : "";
-            toolCallCount = own.filter(
-              (e) => e.type === "message" && e.message?.role === "toolResult",
-            ).length;
-            for (const e of own) {
-              if (e.type === "message" && e.message?.role === "assistant" && e.message.usage) {
-                childInputTokens += e.message.usage.input || 0;
-                childOutputTokens += e.message.usage.output || 0;
-              }
-            }
-            // 用量已由 harness 记进同一个会话的 usage 行（子 lane 与父 lane 同属一个 Session），
-            // 父运行收尾用 session.getStats() 汇总时自然包含，不再 recordUsage 二次计入。
-          } catch (e) {
-            finalStatus = "failed";
-            finalError = e instanceof Error ? e.message : String(e);
-          }
-          if (childSpan) {
-            childSpan.span.setAttributes({ status: finalStatus, cost: runOf(childRunId)?.cost ?? 0 });
-            childSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
-          }
-          finalError = redactSecrets(finalError);
-          await eventsFlushed(childRunId);
-          await repo(Runs).update(
-            { id: childRunId },
-            {
-              status: finalStatus,
-              inputTokens: childInputTokens,
-              outputTokens: childOutputTokens,
-              toolCalls: toolCallCount,
-              cost: runOf(childRunId)?.cost ?? 0,
-              cacheReadTokens: runOf(childRunId)?.cacheReadTokens ?? 0,
-              cacheWriteTokens: runOf(childRunId)?.cacheWriteTokens ?? 0,
-              credits: runOf(childRunId)?.credits ?? 0,
-              reasoningMs: Math.round(runOf(childRunId)?.reasoningMs ?? 0),
-              guard: ((g) => (g ? JSON.stringify(g) : null))(summarizeGuard(runOf(childRunId))),
-              error: finalError || null,
-              finishedAt: now(),
-            },
-          );
-          emit(toolContext.ctx, parentRunId, "subagent_finished", {
-            agent: target.name,
-            runId: childRunId,
-            status: finalStatus,
-          });
-          if (finalStatus !== "completed")
-            fail(
-              409,
-              "子 Agent「{name}」未能完成：{error}",
-              { name: target.name, error: finalError || finalStatus },
-            );
-          return textResult({ agent: target.name, output });
-          } catch (e) {
-            // 建 lane / 取 harness / 编译工具阶段抛出（含父运行中止时的 abort）：子运行行
-            // 不能留在 running——只有仍是 running 的行才改写，避免覆盖上面已写好的终态。
-            const changed = await repo(Runs).update(
-              { id: childRunId, status: "running" },
-              {
-                status: "failed",
-                error: redactSecrets(e instanceof Error ? e.message : String(e)),
-                finishedAt: now(),
-              },
-            );
-            if (changed.affected)
-              emit(toolContext.ctx, parentRunId, "subagent_finished", {
-                agent: target.name,
-                runId: childRunId,
-                status: "failed",
-              });
-            throw e;
-          }
-        } finally {
-          unsubscribeChild?.();
-          harnessRuns.delete(childRunId);
-          releaseChildSlot();
-          harnessCancelReasons.delete(childRunId);
-          cascadeLanes.delete(childRunId);
-          cascadeParent.delete(childRunId);
-          unregisterChild?.();
-          releaseHarness?.();
-        }
+        // 任务拥有的子会话（恢复批 V3）（server/engine/durable/subagent.ts）——同一个 Harness 里由这次调用的任务
+        // 拥有的子 conversation，重跑安全（找回同一个子会话与提交）、取消自下而上、用量各自计量；background 时交给后台锚任务。
+        const { callSubagent } = await import("./durable/subagent.ts");
+        const out = await callSubagent({
+          toolCallId,
+          toolContext,
+          target,
+          input: params.input,
+          ...(params.background ? { background: true } : {}),
+          subToolset: async () => toolContext.subToolsets?.get(target.id) ?? (await compileSubToolsetFor(toolContext, target)),
+          childContext: (sub, childRunId) => childToolContextFor(toolContext, sub.tc, { childRunId, targetId: target.id }),
+        });
+        return textResult(out);
       },
     };
     tools.push(callAgent);
   }
 
-  // Task 10：run_skill_script——业务逻辑照搬 runtime.ts:1019-1084，只是把 perform()
-  // 的审批/幂等外壳换成了 before_tool 钩子（server/engine/approval.ts）：审批本身
-  // 不再由这个工具处理，只需要（a）在 approvalPolicy 里把自己登记成「总是需要审批」
-  // （旧架构 runtime.ts:1040 perform(...,approval=true,...)，四类调用点里唯二总是
-  // 需要审批的两个之一，另一个是 MCP 工具，本任务不涉及），（b）算出与审批钩子
-  // 完全一致的 executionId 传给隔离执行服务做幂等——旧架构里这个值就是 perform()
-  // 传给 fn 的 aid（`perform` 内部的 `"act_" + sha(rid + name + stableStringify(args))
-  // .slice(0,40)`）；新架构里同一个值由 approval.ts 的 computeActionId 在 before_tool
-  // 钩子里算出（`rid` 换成 event.runId = drive.operationId）。已用 pi-agent-core dist
-  // 源码核实：execute() 的第 5 参 invocation.operationId 与 before_tool 钩子的
-  // event.runId 是同一个值（均等于 drive.operationId，见
-  // dist/harness/runtime/drive/tools.js:48-49 与 :316——invocation 由
-  // `{invocationId: call.resultEntryId, operationId: drive.operationId, ...}`
-  // 构造，钩子的 event.runId 同样取自 `drive.operationId`），且 before_tool 放行时
-  // 未改写 args（本文件的钩子只返回 undefined 或 {block}，从不返回 {args}），所以
-  // execute() 收到的 params 与钩子算 actionId 时用的 args 是同一份数据，
-  // `computeActionId(invocation.operationId, "run_skill_script", params)` 与钩子算
-  // 出的 actionId 必然相等——已在 tests/engine-tools.test.ts 的真实 harness 驱动测试
-  // 里，用「隔离执行服务收到的 executionId」与「actions 表里 run_skill_script 那行
-  // 的 id」两者比对，端到端验证过这条断言，不是只在本文件内部自证。
+  // run_skill_script：在 approvalPolicy 里登记成「总是需要审批」，并把与审批钩子同一个动作号
+  // （approval.ts computeActionId(invocation.operationId = 运行号, "run_skill_script", params)）作为 executionId 传给隔离执行服务做幂等
+  // ——崩溃后重跑同一次调用，执行服务认得同一个 executionId，不会再执行一次。
   //
   // 执行服务由平台统一提供（server/engine/sandbox.ts）：平台没开通就没有脚本执行与沙箱工具。
   const sandboxOn = !!platformSandbox();
@@ -2202,7 +1966,7 @@ export async function compileTools(
     tc.labels.set("run_skill_script", "执行技能脚本");
     tc.approvalPolicy.set("run_skill_script", () => true);
     markIdempotent(tc, "run_skill_script", staticToolIdempotency("run_skill_script")!);
-    const runSkillScript: AgentHarnessTool<
+    const runSkillScript: KumiTool<
       ToolContext,
       typeof runSkillScriptParams,
       Record<string, never>
@@ -2263,15 +2027,18 @@ export async function compileTools(
   // 而不是"工具凭空消失"让模型摸不着头脑（spec Phase 9 的测试要求）。
   // 自建技能（skill-creator）：Agent 按内置 skill-creator 的规范写好技能包，create_skill 校验、入库、
   // 绑定到当前 Agent，本次运行立即可用。写工作空间资源，每次都需要人确认。
+  // 主助手 Kumi（创建技能的搭建模式）：Kumi 行是系统 Agent、受保护，不绑定——只建成工作空间技能，
+  // 下一次运行 resolveKumiConfig 按发起人看得到的技能自动带上；本次运行直接加进可用技能。
   if ((memoryCfg as AgentConfig).skillCreator === true) {
     tc.labels.set("create_skill", "创建技能");
     tc.approvalPolicy.set("create_skill", () => true);
     markIdempotent(tc, "create_skill", false);
-    const createSkill: AgentHarnessTool<ToolContext, typeof createSkillParams, Record<string, never>> = {
+    const createSkill: KumiTool<ToolContext, typeof createSkillParams, Record<string, never>> = {
       name: "create_skill",
       label: "创建技能",
       description:
-        "把做好的技能包保存到工作空间并绑定到当前 Agent，保存后本次会话立即可用。先按 skill-creator 技能的说明写好并校验。" +
+        (kumiRun ? "把做好的技能包保存到工作空间，保存后本次会话立即可用、团队里的人也能用。" : "把做好的技能包保存到工作空间并绑定到当前 Agent，保存后本次会话立即可用。") +
+        "先按 skill-creator 技能的说明写好并校验。" +
         "有沙箱时给 source_dir（沙箱里的技能目录），没有沙箱时用 files 直接给出全部文件。同名技能已存在时需要 replace_existing=true。",
       parameters: createSkillParams,
       executionMode: "sequential",
@@ -2279,7 +2046,10 @@ export async function compileTools(
         await check(toolContext, context);
         requireEdit(toolContext.ctx);
         const cfgNow = (await agentCfgOf(toolContext));
-        if (cfgNow.skillCreator !== true) fail(403, "当前 Agent 已关闭「技能构建」");
+        if (cfgNow.skillCreator !== true) {
+          if (kumiRun) fail(403, "这个对话不在创建技能的搭建里");
+          fail(403, "当前 Agent 已关闭「技能构建」");
+        }
         const files: Record<string, Uint8Array> = {};
         if (params.source_dir) {
           const env = await sandboxEnvOf(toolContext);
@@ -2312,11 +2082,11 @@ export async function compileTools(
           fail(400, "需要 source_dir（沙箱里的技能目录）或 files（技能包文件列表）之一");
         }
         const { resource: skill, replaced } = await saveSkillFiles(toolContext.ctx, files, { replace: params.replace_existing === true });
-        // 绑定到当前 Agent（已绑定就不重复）
-        const agentRes = await resource(toolContext.ctx, toolContext.agentId, "agent");
-        const agentCfg = agentRes.data as AgentConfig;
-        let bound = agentCfg.skillIds.includes(skill.id);
-        if (!bound) {
+        // 绑定到当前 Agent（已绑定就不重复）；Kumi 不绑定（系统 Agent 受保护，有效配置按发起人看得到的技能自动包含它）
+        const agentRes = kumiRun ? null : await resource(toolContext.ctx, toolContext.agentId, "agent");
+        const agentCfg = agentRes?.data as AgentConfig | undefined;
+        let bound = !agentCfg || agentCfg.skillIds.includes(skill.id);
+        if (agentRes && agentCfg && !bound) {
           if (agentCfg.skillIds.length >= 30) fail(400, "这个 Agent 已绑定 30 个技能（上限），技能已保存但未绑定");
           await updateResource(toolContext.ctx, agentRes.id, agentRes.name, { ...agentCfg, skillIds: [...agentCfg.skillIds, skill.id] });
           bound = true;
@@ -2327,6 +2097,9 @@ export async function compileTools(
         if (i >= 0) toolContext.skills[i] = fresh;
         else toolContext.skills.push(fresh);
         toolContext.activated.delete(fresh.id);
+        // Kumi：有效配置是运行开始时算的，把新技能加进去（load_skill 的授权复核读它）
+        const eff = toolContext.effectiveCfg;
+        if (kumiRun && eff && !eff.skillIds.includes(fresh.id)) toolContext.effectiveCfg = { ...eff, skillIds: [...eff.skillIds, fresh.id] };
         const rec = runOf(toolContext.runId);
         if (rec && !rec.agent.data.skillIds.includes(fresh.id))
           rec.agent = { ...rec.agent, data: { ...rec.agent.data, skillIds: [...rec.agent.data.skillIds, fresh.id] } };
@@ -2345,22 +2118,28 @@ export async function compileTools(
           description: fresh.data.description,
           files: fresh.data.files.map((f) => f.path),
           replaced,
-          bound,
-          note: "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",
+          ...(kumiRun ? {} : { bound }),
+          note: kumiRun
+            ? "技能已保存到工作空间，本次会话即可用 load_skill 加载，之后 Kumi 会按需使用它；在「连接与能力 → 技能」里可以查看、下载或回滚。"
+            : "技能已保存并绑定到当前 Agent，本次会话即可用 load_skill 加载；在「连接与能力 → 技能」里可以查看、下载或回滚。",
         });
       },
     };
     tools.push(createSkill);
   }
 
-  // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供。
+  // 接入 MCP（mcp-creator，单一主助手批 2 N2）：开了 mcpCreator 时提供（Kumi 在接入 MCP 的搭建里由有效配置打开）
+  if ((memoryCfg as AgentConfig).mcpCreator === true) tools.push(...compileMcpBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+
+  // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
+  // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。
   // 一律以运行用户本人的权限操作（去掉运行内部的 trusted：看不到的集成读不到，改集成要对它有 edit），凭据按运行用户取。
   // 返回值不带任何凭据；集成卡片（会话里「去连接」「打开集成」）由前端按返回值里的 id / name / status 渲染。
   if ((memoryCfg as AgentConfig).integrationCreator === true) {
     const asUser = (t: ToolContext): KumiContext => ({ ...t.ctx, trusted: false });
     const creatorOn = async (t: ToolContext) => {
       const cfgNow = (await agentCfgOf(t));
-      if (cfgNow.integrationCreator !== true) fail(403, "当前 Agent 已关闭「集成构建」");
+      if (cfgNow.integrationCreator !== true) fail(403, "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统");
     };
     /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
@@ -2381,7 +2160,7 @@ export async function compileTools(
     // 确认卡：新建还是更新哪个已有集成、动作的增删改名，被删的动作谁在用（server/integrations/save-preview.ts）
     (tc.previews ??= new Map()).set("save_integration", (args: unknown) => integrationSavePreview(asUser(tc), args, (ref) => findIntegration(asUser(tc), ref)));
     markIdempotent(tc, "save_integration", false);
-    const saveIntegration: AgentHarnessTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
+    const saveIntegration: KumiTool<ToolContext, typeof saveIntegrationParams, Record<string, never>> = {
       name: "save_integration",
       label: "保存系统集成",
       description:
@@ -2407,6 +2186,14 @@ export async function compileTools(
         const data = (await validateResource(ctx, "integration", definition)) as IntegrationConfig;
         const saved = (old ? await updateResource(ctx, old.id, name, data) : await addResource(ctx, "integration", name, data)) as Resource<IntegrationConfig>;
         const version = Number((await getAsset({ ...ctx, system: true }, saved.id, { withData: false })).version ?? 0) + 1;
+        // 接入数据的搭建里：页头显示正在接入哪个平台（只在 integration 模式里写，其他模式里什么也不做）
+        if (toolContext.sessionId) {
+          const next = await setBuildTarget(ctx, toolContext.sessionId, "integration", { id: saved.id, name: saved.name }, toolContext.runId || undefined).catch((e) => {
+            console.warn("[tools] 写搭建目标失败：" + (e instanceof Error ? e.message : String(e)));
+            return null;
+          });
+          if (next) toolContext.build = next;
+        }
         const conn = await connectionOf(ctx, saved);
         const publicUrl = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
         return textResult({
@@ -2437,7 +2224,7 @@ export async function compileTools(
     tc.approvalPolicy.set("get_integration", () => false);
     markIdempotent(tc, "get_integration", true);
     markReadOnly(tc, "get_integration", "local");
-    const getIntegration: AgentHarnessTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
+    const getIntegration: KumiTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
       description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
@@ -2474,7 +2261,7 @@ export async function compileTools(
       }
     });
     markIdempotent(tc, "test_integration", false);
-    const testIntegration: AgentHarnessTool<ToolContext, typeof testIntegrationParams, Record<string, never>> = {
+    const testIntegration: KumiTool<ToolContext, typeof testIntegrationParams, Record<string, never>> = {
       name: "test_integration",
       label: "试调用系统集成",
       description:
@@ -2545,7 +2332,7 @@ export async function compileTools(
     tc.labels.set("preview_app", "预览应用");
     tc.approvalPolicy.set("preview_app", () => false);
     markIdempotent(tc, "preview_app", true);
-    const previewApp: AgentHarnessTool<ToolContext, typeof previewAppParams, Record<string, never>> = {
+    const previewApp: KumiTool<ToolContext, typeof previewAppParams, Record<string, never>> = {
       name: "preview_app",
       label: "预览应用",
       description:
@@ -2568,8 +2355,29 @@ export async function compileTools(
         const blocked = await hostBlockedHint(env, params.port, url, context);
         if (blocked) fail(400, blocked);
         const title = (params.title?.trim() || `端口 ${params.port}`).slice(0, 80);
-        emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title });
-        return textResult({ preview: true, url, port: params.port, title, note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。" });
+        // Kumi 应用（项目里有 kumi-app.json）：签预览凭据，Kumi 页面用它换短期令牌，预览里的 SDK 就能以用户身份调 Kumi
+        // （server/engine/apps/preview-app.ts）。凭据只放 details（给页面），不进模型看到的结果
+        let appPreview: { handle: string; name: string; permissions: string[] } | undefined;
+        let projectDir = params.project?.trim() ? await env.absolutePath(params.project.trim(), context).then((r) => (r.ok ? r.value : undefined)) : await servedDir(env, params.port, context);
+        if (projectDir) {
+          projectDir = projectDir.replace(/\/+$/, "") || "/";
+          const found = await readSandboxManifest(env, projectDir, context);
+          if (found) {
+            for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
+            const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
+            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings }), name: found.manifest.name, permissions: found.manifest.permissions };
+          } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+        }
+        emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title, ...(appPreview ? { app: { name: appPreview.name } } : {}) });
+        const out = textResult({
+          preview: true,
+          url,
+          port: params.port,
+          title,
+          ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
+          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。",
+        });
+        return appPreview ? ({ ...out, details: { appPreview } } as unknown as AgentToolResult<Record<string, never>>) : out;
       },
     };
     tools.push(previewApp);
@@ -2594,7 +2402,7 @@ export async function compileTools(
         return (await readSandboxManifest(env, abs.value.replace(/\/+$/, "") || "/", context))?.manifest.name;
       }),
     );
-    const publishApp: AgentHarnessTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
+    const publishApp: KumiTool<ToolContext, typeof publishAppParams, Record<string, never>> = {
       name: "publish_app",
       label: "发布应用",
       description:
@@ -2645,13 +2453,26 @@ export async function compileTools(
           ...(context.abortSignal ? { signal: context.abortSignal } : {}),
         });
         const ref = refOf(app.id);
-        const bindings = Object.fromEntries(Object.keys(app.data.manifest.agents).map((slot) => [slot, params.agents?.[slot] ?? toolContext.agentId]));
+        // Agent 插槽默认绑发布它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3）：Kumi 发布时只绑模型明确指定的、不是 Kumi 的，
+        // 其余留空，授权页提示选择（批 3 S3-3 改为自动生成应用专属 Agent）
+        const bindings = slotBindings(Object.keys(app.data.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
         // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
         await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>
           console.warn("[apps] 登记发布失败：" + (e instanceof Error ? e.message : String(e))),
         );
         emit(toolContext.ctx, toolContext.runId, "artifact_created", { id: app.id, name: app.name });
+        // Kumi 的应用搭建（server/engine/build-modes.ts）：发布成功即收尾——记下做的是哪个应用，退出搭建模式（outcome published）。
+        // 这次运行的工具不撤（收尾说完再结束），下一条消息起回到日常问答；要再改时模型重新 start_build
+        if (toolContext.build?.active && toolContext.build.kind === "app") {
+          try {
+            const { endBuild, setBuildTarget } = await import("./build-modes.ts");
+            await setBuildTarget(toolContext.ctx, toolContext.sessionId, "app", { id: app.id, name: app.name });
+            toolContext.build = await endBuild(toolContext.ctx, toolContext.sessionId, "published", toolContext.runId);
+          } catch (e) {
+            console.warn("[apps] 结束搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
+          }
+        }
         return textResult({
           published: true,
           created: app.data.version === 1,
@@ -2680,7 +2501,7 @@ export async function compileTools(
     tc.labels.set("open_app_project", "打开应用源码");
     tc.approvalPolicy.set("open_app_project", () => false);
     markIdempotent(tc, "open_app_project", false);
-    const openAppProject: AgentHarnessTool<ToolContext, typeof openAppProjectParams, Record<string, never>> = {
+    const openAppProject: KumiTool<ToolContext, typeof openAppProjectParams, Record<string, never>> = {
       name: "open_app_project",
       label: "打开应用源码",
       description:
@@ -2722,7 +2543,7 @@ export async function compileTools(
     tc.labels.set("save_asset", "保存到资产库");
     tc.approvalPolicy.set("save_asset", () => false);
     markIdempotent(tc, "save_asset", false);
-    const saveAsset: AgentHarnessTool<ToolContext, typeof saveAssetParams, Record<string, never>> = {
+    const saveAsset: KumiTool<ToolContext, typeof saveAssetParams, Record<string, never>> = {
       name: "save_asset",
       label: "保存到资产库",
       description:
@@ -2821,7 +2642,7 @@ export async function compileTools(
     markIdempotent(tc, "read_attachment", true);
     markReadOnly(tc, "read_attachment", "local");
     tc.labels.set("read_attachment", "读取附件");
-    const readAttachmentTool: AgentHarnessTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
+    const readAttachmentTool: KumiTool<ToolContext, typeof readAttachmentParams, Record<string, never>> = {
       name: "read_attachment",
       label: "读取附件",
       description:
@@ -2836,7 +2657,7 @@ export async function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
-        return textResult(await readAttachment(toolContext.ctx, toolContext.sessionId, params));
+        return textResult(maskPersonalValues(await readAttachment(toolContext.ctx, toolContext.sessionId, params)));
       },
     };
     tools.push(readAttachmentTool);
@@ -2863,7 +2684,7 @@ export async function compileTools(
     tc.labels.set("read_reference", workspace ? "读取资产" : "读取引用的内容");
     if (workspace) tc.labels.set("search_assets", "搜索资产");
     else tc.labels.set("search_references", "在引用范围里搜索");
-    const readReferenceTool: AgentHarnessTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
+    const readReferenceTool: KumiTool<ToolContext, typeof readReferenceParams, Record<string, never>> = {
       name: "read_reference",
       label: workspace ? "读取资产" : "读取引用的内容",
       description: workspace
@@ -2882,19 +2703,22 @@ export async function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
+        // 资产里的个人信息（手机、邮箱、证件号）交给模型前打码，模型拿不到原值（门槛 I07，shared/pii-text.ts）
         return textResult(
-          await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
-            env: () => sandboxEnvOf(toolContext),
-            context,
-            sheet: params.sheet,
-            access: await accessNow(toolContext, access),
-          }),
+          maskPersonalValues(
+            await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
+              env: () => sandboxEnvOf(toolContext),
+              context,
+              sheet: params.sheet,
+              access: await accessNow(toolContext, access),
+            }),
+          ),
         );
       },
     };
     tools.push(readReferenceTool);
     if (workspace) {
-      const searchAssetsTool: AgentHarnessTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
+      const searchAssetsTool: KumiTool<ToolContext, typeof searchAssetsParams, Record<string, never>> = {
         name: "search_assets",
         label: "搜索资产",
         description:
@@ -2907,12 +2731,16 @@ export async function compileTools(
         async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
           await check(toolContext, context);
           if ((await accessNow(toolContext, "workspace")) !== "workspace") fail(403, "当前 Agent 已关闭「读取工作空间资产」：只能读取用户 @ 的内容");
-          return textResult(await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] }));
+          const found = await searchAssets(toolContext.ctx, { query: params.query ?? "", kind: params.kind, cursor: params.cursor, sessionId: toolContext.sessionId, excludeIds: [toolContext.sessionId] });
+          // 片段只是摘要：回答要用资产里的内容就先 read_reference 读（出处按读过的记，门槛 I01：只看片段就回答，出处里没有这份资产）
+          // i18n-ignore：给模型看的说明
+          const readNote = "snippet 只是片段：回答里要用某份资产的内容（数字、标准、结论），先用 read_reference 读它再答，出处按读过的资产记。";
+          return textResult(maskPersonalValues(found.results.length ? { ...found, note: found.note ? `${found.note} ${readNote}` : readNote } : found));
         },
       };
       tools.push(searchAssetsTool);
     } else {
-      const searchReferencesTool: AgentHarnessTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
+      const searchReferencesTool: KumiTool<ToolContext, typeof searchReferencesParams, Record<string, never>> = {
         name: "search_references",
         label: "在引用范围里搜索",
         description:
@@ -2946,7 +2774,7 @@ export async function compileTools(
       // 只读：没登记时 loop-guard 把它当写操作，每次成功都清空已缓存的读结果
       markReadOnly(tc, "query_table", "local");
       tc.labels.set("query_table", "查询数据表");
-      const queryTableTool: AgentHarnessTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
+      const queryTableTool: KumiTool<ToolContext, typeof queryTableParams, Record<string, never>> = {
         name: "query_table",
         label: "查询数据表",
         description:
@@ -2962,7 +2790,7 @@ export async function compileTools(
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
           // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
-          return textResult(await queryTableOf(a, h, params));
+          return textResult(maskPersonalValues(await queryTableOf(a, h, params)));
         },
       };
       tools.push(queryTableTool);
@@ -2991,7 +2819,7 @@ export async function compileTools(
           }
           throw e;
         };
-        const tableInsertTool: AgentHarnessTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
+        const tableInsertTool: KumiTool<ToolContext, typeof tableInsertParams, Record<string, never>> = {
           name: "table_insert",
           label: "往数据表里加一行",
           description:
@@ -3009,7 +2837,7 @@ export async function compileTools(
             return textResult({ id: a.id, name: a.name, row });
           },
         };
-        const tableUpdateTool: AgentHarnessTool<ToolContext, typeof tableUpdateParams, Record<string, never>> = {
+        const tableUpdateTool: KumiTool<ToolContext, typeof tableUpdateParams, Record<string, never>> = {
           name: "table_update",
           label: "修改数据表的一行",
           description: "修改用户在本会话里引用的数据表里的一行（rowId 是 query_table 结果里的 _id；patch 只写要改的列，null 是清空）。每次都要用户确认。",
@@ -3030,7 +2858,8 @@ export async function compileTools(
     }
   }
 
-  return tools;
+  // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新
+  return kumiRun ? deferIntegrationTools(tc, tools, integrationGroups, check) : tools;
 }
 
 /**
@@ -3116,8 +2945,9 @@ function connectWithin(ctx: KumiContext, rid: string, signal: AbortSignal, opts:
 }
 export async function compileAllTools(
   tc: ToolContext,
-): Promise<AgentHarnessTool<ToolContext>[]> {
+): Promise<KumiTool<ToolContext>[]> {
   const tools = await compileTools(tc);
+  tc.coreToolNames = tools.map((t) => t.name);
   const taken = new Set(tools.map((t) => t.name));
   // 每个 MCP 工具属于哪个服务：工具总数超过安全上限时按服务分组、改为按需加载（server/engine/deferred-tools.ts）
   const mcpMeta: McpToolMeta[] = [];
@@ -3147,8 +2977,8 @@ export async function compileAllTools(
       // Task 17c：与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志）上的
       // 表现——MCP 资源配置了 bearer 密钥时，远端认证失败若在响应体/异常信息里
       // 回显收到的 Authorization 头（真实场景，已用能复现的 fixture 服务器验证：
-      // @modelcontextprotocol/sdk 的 StreamableHTTPClientTransport 在没有
-      // authProvider 的非 2xx 响应上，会把响应体原文拼进抛出的异常 message），
+      // MCP 客户端（R10 起是 pi-mcp 的 streamable-http 传输）在非 2xx 响应上
+      // 可能把响应体原文拼进抛出的异常 message），
       // 未脱敏的原文会直接进 console.warn -> 服务器日志。落库/emit 前已经统一
       // 经过 redactSecrets（见上面 driveKumiRun/call_agent 两处），这里同一套
       // 脱敏也要盖住，日志不该出现明文密钥。
@@ -3261,17 +3091,37 @@ export async function compileAllTools(
       });
     }
   }
-  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活
-  const out = deferMcpTools(tc, tools, mcpMeta, check);
+  // 工具总数超过安全上限（shared/mcp-tools.ts）时 MCP 工具改为按需加载：加 load_mcp_tools，MCP 工具留在工具表里但首轮不激活。
+  // 主助手 Kumi 一律按需加载 MCP 工具与集成动作（单一主助手设计 §3.5）
+  const out = deferMcpTools(tc, tools, mcpMeta, check, isKumiConfig(tc.effectiveCfg) ? { force: true } : {});
   // 运行保护：判定为重复的只读调用直接返回之前的结果（server/engine/loop-guard.ts）
   return withReusedResults(withJsonArgs(out));
+}
+
+/**
+ * 搭建模式切换后（start_build / end_build，server/engine/build-modes.ts）：按这次运行现在的有效配置（搭建开关已改）重编译
+ * compileTools 的工具，换进会话的 kumi-tools（同名替换：规则、导入等工具按开关编译出不同的行为），并改当前工具集——
+ * 上一次编译有、这次没有的撤掉，新出现的（按需加载的除外）加上，下一次请求生效（durable configure({ tools })，与 load_mcp_tools
+ * 同一机制）。新开关带来的内置技能（ontology-builder 等）一并加进这次运行可用的技能。没有 durable 把手（单测手搓的运行）时返回 false。
+ */
+export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
+  const d = runOf(tc.runId)?.durable;
+  if (!d?.swapTools) return false;
+  for (const b of await builtinSkillsFor(tc.ctx, await agentCfgOf(tc))) if (!tc.skills.some((s) => s.id === b.id)) tc.skills.push(b);
+  const prev = new Set(tc.coreToolNames ?? []);
+  const tools = withReusedResults(withJsonArgs(await compileTools(tc)));
+  tc.coreToolNames = tools.map((t) => t.name);
+  const deferred = deferredToolNames(tc);
+  const next = new Set(tc.coreToolNames);
+  await d.swapTools(tools, { add: tc.coreToolNames.filter((n) => !prev.has(n) && !deferred.has(n)), remove: [...prev].filter((n) => !next.has(n)) });
+  return true;
 }
 
 /**
  * 所有工具共用的参数容错（shared/tool-args.ts）：没有自己 prepareArguments 的工具（内置、自定义、集成、应用、MCP）
  * 都套上——整份参数或对象 / 数组参数被写成 JSON 字符串时解析回来，不合法时报「<参数> 是字符串且不是合法 JSON（第 N 个字符附近），请直接传对象」。
  */
-export function withJsonArgs<T extends AgentHarnessTool<ToolContext>>(tools: T[]): T[] {
+export function withJsonArgs<T extends KumiTool<ToolContext>>(tools: T[]): T[] {
   for (const t of tools) if (!t.prepareArguments) t.prepareArguments = (raw: unknown) => prepareJsonArgs(t.parameters, raw) as any;
   return tools;
 }

@@ -14,6 +14,8 @@ after(async () => {
 const { getDataSource, repo, isUniqueViolation } = await import("../server/db/data-source.ts");
 const E = await import("../server/db/entities.ts");
 const { Billing1758000050000, BILLING_TABLES } = await import("../server/db/migrations/1758000050000-Billing.ts");
+// 之后的迁移给 usage_events 加了幂等键列（1758000059050）：这里退回再重建计费表后跟着补上，实体才对得上
+const { UsageMeterKey1758000059050 } = await import("../server/db/migrations/1758000059050-UsageMeterKey.ts");
 const t0 = 1_760_000_000_000;
 
 const rejectsUnique = async (p: Promise<unknown>, label: string) => {
@@ -69,6 +71,7 @@ test("已有工作空间：迁移给每个补一行 internal 订阅与一行余�
   const before = Date.now();
   await withRunner((q) => new Billing1758000050000().up(q));
   await withRunner((q) => new Billing1758000050000().up(q)); // 再来一次：幂等
+  await withRunner((q) => new UsageMeterKey1758000059050().up(q));
   for (const ws of ["ws_bm_a", "ws_bm_b"]) {
     const subs = await repo(E.BillingSubscriptions).find({ where: { workspaceId: ws } });
     assert.equal(subs.length, 1, `${ws} 一行订阅`);
@@ -203,6 +206,7 @@ test("down 删掉 9 张表与 runs / users 的新列，再 up 能重建", async 
   await withRunner(async (q) => {
     await new Billing1758000050000().up(q);
     for (const t of BILLING_TABLES) assert.ok(await q.hasTable(t), `重建后缺：${t}`);
+    await new UsageMeterKey1758000059050().up(q);
   });
   assert.equal(await repo(E.BillingSubscriptions).count({ where: { workspaceId: "ws_bm_a" } }), 1, "重建时已有工作空间又补了订阅");
   await repo(E.TrialClaims).insert({ key: "domain:acme.com", workspaceId: "ws_bm_a", userId: "u_bm_a", at: t0 });

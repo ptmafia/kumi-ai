@@ -77,7 +77,7 @@ export function TypesTab({
         icon={Boxes}
         title={t("还没有对象类型")}
         description={layer === "core" ? t("从平台数据包或模板开始最快。") : t("导入一份场景定义，或者在定义里引用公共本体的类型。")}
-        action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("从模板开始") : t("导入定义")}</Button> : undefined}
+        action={canEdit ? <Button onClick={layer === "core" ? onStart : onImport}>{layer === "core" ? t("用营销起步模板开始") : t("导入定义")}</Button> : undefined}
       />
     );
   const statusOf = (ty: ObjectTypeDef, isCore: boolean) => typeDataStatus(ty, env, isCore ? ty.name : fullTypeName(layer, slug, ty.name));
@@ -157,7 +157,7 @@ function TypeList({ types, marks, statusOf, onOpen }: { types: ObjectTypeDef[]; 
           <button type="button" data-ontology-type={ty.name} onClick={() => onOpen(ty)} className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:shadow-focus">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink">{ty.title || ty.name}</span>
+                <span data-user-content className="min-w-0 truncate text-ui font-medium text-ink" title={ty.title || ty.name}>{ty.title || ty.name}</span>
                 <StatusBadge s={statusOf(ty)} />
                 <MarkPill mark={marks.types.get(ty.name)} />
               </span>
@@ -339,7 +339,7 @@ export function TypeDrawer({
               </Related>
             )}
             {rel.actions.length > 0 && (
-              <Related title={t("Agent 能做的动作")}>
+              <Related title={t("能做的动作")}>
                 {rel.actions.map((a) => (
                   <li key={`a:${a.name}`}>
                     <span data-user-content>{a.title}</span>

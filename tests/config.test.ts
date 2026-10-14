@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validateConfig } from "../server/config.ts";
 
-const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com", DATABASE_URL: "postgres://u:p@db/x", SESSION_STORE: "db", INSTANCE_ID: "kumi-0" };
+const prod = { NODE_ENV: "production", KUMI_PUBLIC_URL: "https://kumi.example.com", DATABASE_URL: "postgres://u:p@db/x", INSTANCE_ID: "kumi-0" };
 
 test("完整的生产多实例配置：没有错误；推导出 Cookie Secure、监听 0.0.0.0", () => {
   const r = validateConfig(prod);
@@ -20,8 +20,9 @@ test("数字配置写错（非数字 / 负数）直接报错，而不是悄悄�
   assert.match(r.errors.join("\n"), /MAX_CONCURRENT_RUNS/);
 });
 
-test("枚举：SESSION_STORE 只能是 jsonl / db，LOG_FORMAT 只能是 json / pretty", () => {
-  assert.match(validateConfig({ SESSION_STORE: "database" }).errors.join(), /SESSION_STORE/);
+test("枚举：LOG_FORMAT 只能是 json / pretty；租约 / 进度间隔要是正整数", () => {
+  assert.match(validateConfig({ SESSION_LEASE_MS: "60s" }).errors.join(), /SESSION_LEASE_MS/);
+  assert.match(validateConfig({ SESSION_PROGRESS_MS: "0" }).errors.join(), /SESSION_PROGRESS_MS/);
   assert.match(validateConfig({ LOG_FORMAT: "xml" }).errors.join(), /LOG_FORMAT/);
 });
 
@@ -41,11 +42,11 @@ test("APP_TOOL_URL_TEMPLATE 只给本地开发 / 走查：生产设置了就拒�
 test("多实例（数据库会话存储）必须显式 INSTANCE_ID：缺省值落在共享卷里，所有实例会共用一个 id、互相误收尾", () => {
   const { INSTANCE_ID: _x, ...noId } = prod;
   assert.match(validateConfig(noId).errors.join(), /INSTANCE_ID/);
-  assert.equal(validateConfig({ DATABASE_URL: "postgres://x", SESSION_STORE: "db" }).errors.length, 0, "非生产只警告");
-  assert.match(validateConfig({ DATABASE_URL: "postgres://x", SESSION_STORE: "db" }).warnings.join(), /INSTANCE_ID/);
+  assert.equal(validateConfig({ DATABASE_URL: "postgres://x" }).errors.length, 0, "非生产只警告");
+  assert.match(validateConfig({ DATABASE_URL: "postgres://x" }).warnings.join(), /INSTANCE_ID/);
 });
 
-test("生产用 sqlite 或 JSONL 会话：警告不能零停机发布", () => {
+test("生产用 sqlite（单实例）：警告不能零停机发布", () => {
   const r = validateConfig({ NODE_ENV: "production", KUMI_PUBLIC_URL: "https://s.example.com" });
   assert.deepEqual(r.errors, []);
   assert.match(r.warnings.join(), /零停机/);

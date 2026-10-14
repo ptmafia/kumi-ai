@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowUpRight, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, MessagesSquare } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
 import type { Resource } from "../../../../shared/types";
-import type { Role } from "@/app/permissions";
+import { canEdit as canEditRole, type Role } from "@/app/permissions";
 import { backLabelKey, parseHash } from "@/app/routes";
 import { go } from "@/app/useRoute";
 import { Drawer } from "@/components/Drawer";
@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { HistoryPanel } from "../HistoryPanel";
-import { openIntegrationAssistant } from "./api";
+import { buildIntegration } from "./api";
 import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationActions";
 import { IntegrationCredentials } from "./IntegrationCredentials";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
@@ -32,7 +32,7 @@ export type IntegrationDrawerTab = "overview" | "actions" | "test" | "history";
 /**
  * 系统集成的详情抽屉（docs/superpowers/specs/2026-10-07-integrations-design.md §5）：
  * 头部是状态（草稿 / 已发布）与「发布 / 改回草稿」；「概览」说明、文档链接、可编辑的名称 / 说明（完整定义交给 AI）、认证与连接；「动作」；「试调用」；「历史」。
- * 底部「让 AI 接着完善」打开集成构建助手的新会话并预填；有 manage 权限时可以删除（由列表的确认框处理）。
+ * 底部「让 Kumi 完善」打开 Kumi 的搭建模式（接入数据，目标是这个集成）并预填；有 manage 权限时可以删除（由列表的确认框处理）。
  */
 export function IntegrationDrawer({
   resource,
@@ -66,7 +66,6 @@ export function IntegrationDrawer({
   const [base, setBase] = useState<BasicsDraft>(() => basicsOf(resource));
   const [draft, setDraft] = useState<BasicsDraft>(base);
   const [saving, setSaving] = useState(false);
-  const [opening, setOpening] = useState(false);
   const [publishMode, setPublishMode] = useState<"publish" | "unpublish" | null>(null);
   // OAuth 回调地址由服务端给（与发起授权时实际用的一致），不按浏览器地址自己拼
   const [redirectUri, setRedirectUri] = useState<string | undefined>(undefined);
@@ -123,22 +122,16 @@ export function IntegrationDrawer({
     }
   };
 
-  const refine = async () => {
-    setOpening(true);
-    try {
-      await openIntegrationAssistant(refresh, refinePrompt(resource));
-    } finally {
-      setOpening(false);
-    }
-  };
+  const refine = () => buildIntegration(refinePrompt(resource), { id: resource.id, name: resource.name });
 
   // 底栏（docs/ui-patterns.md）：让助手接着完善、删除都是辅助操作，靠左；「关闭」靠右
   const footerStart = (
     <>
-      {can.edit && (
-        <Button variant="ghost" disabled={opening} onClick={() => void refine()}>
-          {opening ? <Spinner label={t("处理中…")} className="size-3.5" /> : <Sparkles />}
-          {t("让集成构建助手接着完善")}
+      {/* 搭建要编辑者以上（成员即使有这个集成的编辑权限，也不能进搭建模式） */}
+      {can.edit && canEditRole(role) && (
+        <Button variant="ghost" onClick={refine} data-integration-refine>
+          <MessagesSquare />
+          {t("让 Kumi 完善")}
         </Button>
       )}
       {can.remove && (
@@ -204,7 +197,7 @@ export function IntegrationDrawer({
                   <FormRow id="int-description" label={t("说明")}>
                     {(a11y) => <Textarea {...a11y} rows={3} value={draft.description} onChange={(e) => setDraft((x) => ({ ...x, description: e.target.value }))} />}
                   </FormRow>
-                  <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让集成构建助手修改。")}</p>
+                  <p className="m-0 text-caption text-ink-3">{t("地址、认证和动作请让 Kumi 修改（底部「让 Kumi 完善」）。")}</p>
                   <FormActions>
                     <Button type="submit" size="sm" disabled={!dirty || !!error || saving}>
                       {saving && <Spinner aria-hidden className="size-3.5" />}

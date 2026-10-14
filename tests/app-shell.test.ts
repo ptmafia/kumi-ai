@@ -110,11 +110,10 @@ test("侧栏「搜索」在 aria-keyshortcuts 里写明快捷键，提示不拼�
   assert.match(owner, /<button[^>]*aria-keyshortcuts="(Meta|Control)\+K"[^>]*>[\s\S]*?搜索[\s\S]*?<kbd aria-hidden="true"[^>]*>(⌘K|Ctrl K)<\/kbd>/);
   const ownerNew = owner.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
   assert.doesNotMatch(ownerNew, /aria-disabled/);
+  // 门槛 M11：没权限的不显示、不置灰——查看者没有「新会话」（首页写「你是查看者，可以浏览会话和本体」）
   const viewer = render("viewer");
-  const viewerNew = viewer.match(/<button[^>]*>(?:(?!<\/button>)[\s\S])*新会话[\s\S]*?<\/button>/)![0];
-  assert.match(viewerNew, /aria-disabled="true"/);
-  const describedBy = viewerNew.match(/aria-describedby="([^"]+)"/)![1];
-  assert.match(viewer, new RegExp(`<span id="${describedBy}" hidden="">你是查看者，无法发起会话</span>`));
+  assert.doesNotMatch(viewer, />新会话</);
+  assert.doesNotMatch(viewer, /aria-disabled/);
 });
 
 test("K-31：有等你处理的确认或提问时，浏览器标签标题前面写「（N 项等你处理）」", async () => {
@@ -139,10 +138,10 @@ test("「等你确认」通知（N9a-2）：带工具名时，认得的工具按
   assert.equal(notificationText(n({ name: "Ptengine · 查询", tool: "int_abcdefgh12_query" })), "有一个操作在等你确认：Ptengine · 查询");
 });
 
-test("K-38：「请你开启做应用需要的设置」通知去设置页", async () => {
+test("K-38：「请你开启新建应用需要的设置」通知去设置页", async () => {
   const { notificationText, notificationTarget } = await import("../src/app/notifications.ts");
   const n = { kind: "setup_request" as any, actorName: "佐藤 健", data: { topic: "apps", settings: "publish" }, assetId: null, assetAvailable: false };
-  assert.equal(notificationText(n as any), "佐藤 健 想做应用，请你开启需要的设置");
+  assert.equal(notificationText(n as any), "佐藤 健 想新建应用，请你开启需要的设置");
   assert.deepEqual(notificationTarget(n as any), { name: "settings", tab: "publish" });
   // 执行服务没有独立的设置页了：只读状态在「数据与存储」
   assert.deepEqual(notificationTarget({ ...n, data: { topic: "apps", settings: "data" } } as any), { name: "settings", tab: "data" });

@@ -4,7 +4,7 @@ import type { MigrationInterface, QueryRunner } from "typeorm";
  * 单一主助手 Kumi（设计 docs/superpowers/specs/2026-10-12-single-assistant-design.md §3.7 / §7；计划 §0.2-4）。只做结构：
  *   sessions.build           TEXT NULL：搭建模式标记（JSON，shared/assistant.ts parseSessionBuild）
  *   eval_runs.targetVersion  INT NULL：评估对象是 Kumi 时记 settings.assistant.version
- * 数据（建 Kumi 行、删示例 Agent 与构建助手、改会话归属）放启动时幂等的 ensureKumiAgents()（server/engine/kumi-migrate.ts），
+ * 数据（建 Kumi 行、删示例 Agent 与原搭建 Agent、改会话归属）放启动时幂等的 ensureKumiAgents()（server/engine/kumi-migrate.ts），
  * 迁移里拿不到资产层。加列前查列，可重复执行。
  */
 export const SINGLE_ASSISTANT_COLUMNS = [

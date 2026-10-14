@@ -47,8 +47,8 @@ export function Suggestions({ items, personalized, onPick }: { items: Suggestion
 }
 
 /**
- * 新用户（还没有已发布的本体）：「先让 Kumi 认识你的业务」卡（效果图 01）。两个按钮把一句意图预填进输入框，
- * 发出后由 Kumi 一步步问（批 2 接上搭建模式）。
+ * 新用户（还没有已发布的本体）：「先让 Kumi 认识你的业务」卡（效果图 01）。两个按钮（openKumiBuild）把一句意图预填进输入框并记下搭建意图，
+ * 发出后会话直接在搭建模式里，由 Kumi 一步步问。
  */
 export function OnboardingCard({ onOntology, onConnect }: { onOntology: () => void; onConnect: () => void }) {
   return (

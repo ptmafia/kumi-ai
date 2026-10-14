@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowLeft, Download, ExternalLink, MoreHorizontal, Pencil, Share2 } from "lucide-react";
-import { Pick } from "@/components/Field";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,8 @@ import { isImeComposing } from "@/lib/ime";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 
-export type VersionOption = { value: string; label: string };
+/** label：完整标签（宽屏触发器、title）；short：窄处触发器与下拉项里的「v3」；hint：下拉项右侧（「当前」/ 存档时间） */
+export type VersionOption = { value: string; label: string; short?: string; hint?: string };
 
 /**
  * 资产详情页头（spec §11.2）：返回、名称、描述（可以就地编辑）、来自会话、版本选择、下载、新窗口、⋯ 删除。
@@ -18,6 +19,7 @@ export type VersionOption = { value: string; label: string };
  */
 export function AssetHeader({
   name,
+  source = null,
   meta,
   exposure,
   description,
@@ -44,6 +46,9 @@ export function AssetHeader({
   deleteLabel = t("删除"),
 }: {
   name: string;
+  /** 来源段（assetSourceLabel）：null = 没有来源，不显示（UX 审查 #3） */
+  source?: string | null;
+  /** 版本与更新时间 */
   meta: string;
   /** 公开范围（ExposureLabel）：接在 meta 后面 */
   exposure?: ReactNode;
@@ -98,26 +103,36 @@ export function AssetHeader({
         <Button variant="ghost" size="icon-sm" aria-label={t("返回资产库")} onClick={onBack}>
           <ArrowLeft />
         </Button>
-        {/* 窄屏：名称独占一行，元信息换到下面；版本下拉缩窄，下载、新窗口、来自会话收进 ⋯，名称保留可读的宽度 */}
-        <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-2">
-          <h1 className="m-0 min-w-0 truncate font-serif text-title-sm font-semibold text-ink">{name}</h1>
-          <span className="flex min-w-0 items-center gap-1 text-caption text-ink-3">
-            <span className="min-w-0 truncate" title={meta}>
-              {meta}
+        {/* lg 以下：名称独占一行，来源与元信息换到下面（640 宽横排会把名称挤成一个字，UX 审查 #2）；名称留最小宽度 */}
+        <div className="flex min-w-[7rem] flex-1 flex-col lg:flex-row lg:items-center lg:gap-2">
+          <h1 className="m-0 min-w-[6rem] truncate font-serif text-title-sm font-semibold text-ink lg:max-w-[50%]" title={name}>{name}</h1>
+          {/* 两组：来源与会话一组、版本时间与公开范围一组；放不下时整组换行，不在行首留「·」 */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-caption text-ink-3">
+            {(source || session !== "none") && (
+              <span className="flex shrink-0 items-center gap-x-1">
+                {source && <span>{source}</span>}
+                {/* 「Kumi · 来自会话 ↗」挨着写：来源和那次会话是同一件事 */}
+                {session !== "none" && (
+                  <>
+                    {source && <span aria-hidden>·</span>}
+                    <Button variant="link" size="sm" className="h-auto p-0 text-caption" disabled={session === "deleted"} onClick={onOpenSession}>
+                      {t("来自会话 ↗")}
+                    </Button>
+                    {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
+                  </>
+                )}
+              </span>
+            )}
+            <span className="flex min-w-0 items-center gap-x-1">
+              <span className="min-w-0 truncate" title={meta}>
+                {meta}
+              </span>
+              {exposure && <span className="flex shrink-0 items-center gap-1">· {exposure}</span>}
             </span>
-            {exposure && <span className="flex shrink-0 items-center gap-1">· {exposure}</span>}
           </span>
         </div>
-        {session !== "none" && (
-          <span className="hidden items-center gap-1.5 sm:flex">
-            <Button variant="link" size="sm" disabled={session === "deleted"} onClick={onOpenSession}>
-              {t("来自会话 ↗")}
-            </Button>
-            {session === "deleted" && <span className="text-caption text-ink-3">{t("会话已删除")}</span>}
-          </span>
-        )}
-        <div className="w-24 shrink-0 sm:w-52">
-          <Pick label={t("查看版本")} value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
+        <div className="w-20 shrink-0 lg:w-52">
+          <VersionPick value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
         </div>
         {onShare && (
           <Button variant="ghost" size="sm" onClick={onShare} aria-label={t("分享")}>
@@ -132,7 +147,7 @@ export function AssetHeader({
         <Button variant="ghost" size="icon-sm" className="hidden sm:inline-flex" aria-label={t("新窗口")} title={t("新窗口")} onClick={onOpenWindow}>
           <ExternalLink />
         </Button>
-        {/* 宽屏只在能重命名、转移或删除时有 ⋯；窄屏的 ⋯ 还装着下载、新窗口、来自会话 */}
+        {/* 宽屏只在能重命名、转移或删除时有 ⋯；窄屏的 ⋯ 还装着下载、新窗口 */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className={cn(!(canEdit || onTransfer || onRename) && "sm:hidden")} aria-label={t("资产操作")}>
@@ -148,11 +163,6 @@ export function AssetHeader({
               <ExternalLink />
               {t("新窗口")}
             </DropdownMenuItem>
-            {session !== "none" && (
-              <DropdownMenuItem className="sm:hidden" disabled={session === "deleted"} onSelect={onOpenSession}>
-                {session === "deleted" ? t("会话已删除") : t("来自会话 ↗")}
-              </DropdownMenuItem>
-            )}
             {(canEdit || onTransfer || onRename) && <DropdownMenuSeparator className="sm:hidden" />}
             {onRename && <DropdownMenuItem onSelect={onRename}>{t("重命名")}</DropdownMenuItem>}
             {onTransfer && <DropdownMenuItem onSelect={onTransfer}>{t("转移所有权…")}</DropdownMenuItem>}
@@ -221,5 +231,31 @@ export function AssetHeader({
         </form>
       )}
     </header>
+  );
+}
+
+/** 版本选择：触发器在 lg 以下只显示「v3」，完整标签放 title；下拉项写「v3」+ 右侧「当前」/ 存档时间（UX 审查 #1） */
+function VersionPick({ value, onChange, options, disabled }: { value: string; onChange: (v: string) => void; options: VersionOption[]; disabled: boolean }) {
+  const picked = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <Select value={value} onValueChange={onChange} disabled={disabled}>
+      <SelectTrigger className="w-full" aria-label={t("查看版本")} title={picked?.label}>
+        <SelectValue>
+          {picked && (
+            <>
+              <span className="lg:hidden">{picked.short ?? picked.label}</span>
+              <span className="hidden lg:inline">{picked.label}</span>
+            </>
+          )}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent position="popper" align="end" className="max-w-[calc(100vw-1rem)]">
+        {options.map((o) => (
+          <SelectItem value={o.value} key={o.value} hint={o.hint}>
+            {o.short ?? o.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

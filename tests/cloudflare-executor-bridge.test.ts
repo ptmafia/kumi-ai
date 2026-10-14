@@ -20,8 +20,10 @@ const dockerOk = spawnSync("docker", ["image", "inspect", "python:3.12-slim"], {
 const skip = dockerOk ? false : "需要 Docker 与 python:3.12-slim 镜像";
 
 const { handleEnvRequest, sandboxIdOf, HOME, previewTargetOf } = await import("../sandbox/cloudflare-executor/src/bridge.js");
-const { openSandboxEnv } = await import("../server/engine/sandbox-env");
-const { BACKGROUND_CONTEXT: cc, loadSkills, applyShellOutputUpdate } = await import("@earendil-works/pi-agent-core");
+const { openSandboxEnv, captureExec } = await import("../server/engine/sandbox-env");
+const { executeNativeTool } = await import("../server/engine/durable/tools");
+const { createReadTool } = await import("@earendil-works/pi-durable/tools");
+const { BACKGROUND_CONTEXT: cc } = await import("../server/engine/agent-types");
 
 const containers = new Map<string, string>();
 function containerFor(id: string): string {
@@ -61,7 +63,7 @@ test("sandboxIdOf：Kumi 的 key 规范化成合法的沙箱 id（DNS 标签）"
   assert.ok(sandboxIdOf("x".repeat(100))!.length <= 63);
 });
 
-test("bridge 端到端：Kumi 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / loadSkills 全部可用", { skip, timeout: 180_000 }, async () => {
+test("bridge 端到端：Kumi 的 SandboxExecutionEnv 连上 Cloudflare 桥接逻辑，文件 / 命令 / 预览 / 原生 read 工具全部可用", { skip, timeout: 180_000 }, async () => {
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -104,17 +106,15 @@ test("bridge 端到端：Kumi 的 SandboxExecutionEnv 连上 Cloudflare 桥接�
     assert.ok(canon.ok && canon.value === "/workspace/a/b.bin");
     const tmpd = await env.createTempDir("pre-", cc);
     assert.ok(tmpd.ok && tmpd.value.startsWith("/tmp/pre-"));
-    let view: any;
-    const r = await env.exec("echo out; echo err 1>&2; python3 -c 'print(2+3)'; exit 3", { capture: { limits: { maxBytes: 10000, maxLines: 100 } }, onUpdate: (u) => void (view = applyShellOutputUpdate(view, u)) }, cc);
+    const r = await captureExec(env, "echo out; echo err 1>&2; python3 -c 'print(2+3)'; exit 3", { maxBytes: 10000, maxLines: 100 }, cc);
     assert.ok(r.ok && r.value.exitCode === 3, JSON.stringify(r));
-    assert.match(view.text, /out[\s\S]*5[\s\S]*err/);
+    assert.match(r.value.output, /out[\s\S]*5[\s\S]*err/);
     const to = await env.exec("sleep 5", { timeout: 1 }, cc);
     assert.ok(!to.ok && to.error.code === "timeout", JSON.stringify(to));
     assert.equal(await env.exposePort(8000, cc), "https://8000-ws1-s1.preview.example.com/");
     await env.writeFile("skills/hello/SKILL.md", "---\nname: hello\ndescription: 打招呼\n---\n\n说你好。\n", cc);
-    const { skills, diagnostics } = await loadSkills(env, "/workspace/skills", cc);
-    assert.deepEqual(diagnostics, []);
-    assert.equal(skills[0]?.filePath, "/workspace/skills/hello/SKILL.md");
+    const read = await executeNativeTool(createReadTool(), { path: "/workspace/skills/hello/SKILL.md" }, env, cc);
+    assert.ok(!read.isError && JSON.stringify(read.content).includes("说你好"), JSON.stringify(read));
     await env.close();
   } finally {
     await new Promise<void>((r) => server.close(() => r()));

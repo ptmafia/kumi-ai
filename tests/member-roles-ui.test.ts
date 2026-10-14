@@ -89,12 +89,12 @@ test("K-23：成员角色——确认说明、标签、能运行但不能改配�
   assert.match(other, /成员/);
 });
 
-test("K-23：成员能处理确认，但不显示「以后自动允许」（会改 Agent 配置）", async () => {
+test("K-23：成员能处理确认，但不显示「以后自动执行」（会改 Agent 配置）", async () => {
   const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
   const approval = { actionId: "a1", name: "update_bid", tool: "mcp_x", agentId: "ag", args: {} };
   const base = { approval, source: null, label: "update_bid", timeoutSeconds: 300, canEdit: true, onDecide: async () => {} };
-  assert.match(renderToStaticMarkup(h(ApprovalCard, base as any)), /以后自动允许/);
+  assert.match(renderToStaticMarkup(h(ApprovalCard, base as any)), /以后自动执行/);
   const html = renderToStaticMarkup(h(ApprovalCard, { ...base, canAutoApprove: false } as any));
-  assert.doesNotMatch(html, /以后自动允许/);
+  assert.doesNotMatch(html, /以后自动执行/);
   assert.match(html, /允许执行|允许/);
 });

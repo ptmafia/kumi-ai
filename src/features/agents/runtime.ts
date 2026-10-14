@@ -115,13 +115,14 @@ export function rangeHelp(field: NumberField): string {
   const { min, max } = NUMBER_FIELDS[field];
   switch (field) {
     case "maxTurns":
-      return t("Agent 最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 {min}–{max}。", { min, max });
+      return t("一次运行最多做几步（一步 = 想一次 + 调用这一步要用的工具）。范围 {min}–{max}。", { min, max });
     case "timeoutSeconds":
-      return t("一次运行最多干多久，按分钟填，范围 {min}–{max}。等你确认或回答的时间不算。", { min: readableSeconds(min), max: readableSeconds(max) });
+      // 按分钟填，范围也只写分钟（一致性审查附录 A-31：之前写「15 秒–6 小时」却让按分钟填）
+      return t("一次运行最多干多久，按分钟填，范围 {min}–{max} 分钟。等你确认或回答的时间不算。", { min: secondsToMinutes(String(min)), max: secondsToMinutes(String(max)) });
     case "approvalTimeoutSeconds":
-      return t("Agent 请你确认或回答后最多等多久，按分钟填，范围 {min}–{max}。超时后这个操作按不同意处理、提问按没人回答处理，运行接着往下做。", { min: readableSeconds(min), max: readableSeconds(max) });
+      return t("请你确认或回答后最多等多久，按分钟填，范围 {min}–{max} 分钟。超时后这个操作按不同意处理、提问按没人回答处理，运行接着往下做。", { min: secondsToMinutes(String(min)), max: secondsToMinutes(String(max)) });
     case "temperature":
-      return t("越低回答越稳定、每次越一致；越高越多变。留空 = 用模型默认值（推荐；Claude Sonnet 5 及更新的模型只接受默认值，填了也不会发送）。范围 {min}–{max}。", { min, max });
+      return t("越低回答越稳定、每次越一致；越高越多变。留空 = 用模型默认值（推荐；部分新模型只接受默认值，填了也不会发送）。范围 {min}–{max}。", { min, max });
     case "maxTokens":
       return t("模型每一步最多写多长（按 token 计，1 个 token 约 1 个汉字）。长报告被截断时调大。范围 {min}–{max}。", { min, max });
     default:

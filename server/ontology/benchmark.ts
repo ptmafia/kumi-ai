@@ -4,7 +4,7 @@
  *
  * - 可答性（shared/ontology/answerability.ts）：确定性，发布门槛与「可以问的问题」都用它；
  * - 跑一遍（runBenchmark）：用现有评估模块按评估集跑，评估任务带 config.ontology = { id, draft }，每条用例只用这个本体回答
- *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用工作空间的 Kumi（单一主助手 S1-4，不再用本体构建助手），
+ *   （server/engine/wiring.ts）。评估运行需要一个 Agent 提供模型：用工作空间的 Kumi（单一主助手 S1-4，不再用本体搭建（Kumi）），
  *   用户不用选 Agent，评估集也不绑 Agent。测试可以用 setBenchmarkAgentResolver 换成别的 Agent。
  * - 发布门槛（registerPublishCheck）：公共本体可答率 < 80% 拦住发布，场景只提醒；理由写成业务话并给下一步。
  */
@@ -277,7 +277,7 @@ export type SaveBenchmarkResult = { setId: string; count: number; removedDuplica
 
 /**
  * 写基准问题（整份替换；同 id 的题保留 id）。题目写营销人员会问的原话。
- * P1 E5（设计 §12.5）：没写来源的题，同 id 的旧题有来源就沿用，否则记 o.origin（构建助手、模板传 generated，从真实提问补的传 history；
+ * P1 E5（设计 §12.5）：没写来源的题，同 id 的旧题有来源就沿用，否则记 o.origin（搭建模式、模板传 generated，从真实提问补的传 history；
  * 都没有时不写，当作人写的）；写入前 dedupeCases 去重（user > history > generated），超过 BENCHMARK_MAX 时 pickDiverse 按话题挑。
  */
 export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: unknown[], locale: Locale = "zh", o: { origin?: BenchmarkOrigin } = {}): Promise<SaveBenchmarkResult> {
@@ -290,7 +290,7 @@ export async function saveBenchmarkQuestions(ctx: Context, ref: string, cases: u
     const x = c as BenchmarkCase;
     const prev = typeof x.id === "string" ? before.get(x.id) : undefined;
     const origin = x.origin ?? prev?.origin ?? o.origin;
-    // 动作题（P1 E2）：同 id 的题重写时没带期望动作就沿用原来的（构建助手整份重写不会把它丢掉）
+    // 动作题（P1 E2）：同 id 的题重写时没带期望动作就沿用原来的（搭建模式整份重写不会把它丢掉）
     const expectedAction = x.expectedAction ?? prev?.expectedAction;
     return { ...x, ...(origin ? { origin } : {}), ...(expectedAction ? { expectedAction } : {}) } as BenchmarkCase;
   });
@@ -359,7 +359,7 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
   const draft = o.draft !== false;
   const l = await load(ctx, ref, draft);
   const cases = await casesOf(ctx, l.setId);
-  if (!l.setId || !cases?.length) fail(400, "还没有基准问题：先让本体构建助手写 10–20 道");
+  if (!l.setId || !cases?.length) fail(400, "还没有基准问题：先让 Kumi 写 10–20 道");
   const agentId = o.agentId ?? (await benchmarkAgent(ctx, o.locale ?? "zh"));
   const { createEvalRun } = await import("../evals/service.ts");
   const full = await getAsset(ctx, l.setId!, { kinds: ["evalset"] });
@@ -379,13 +379,13 @@ export async function runBenchmark(ctx: Context, ref: string, o: { draft?: boole
 
 // ── 发布门槛 ──
 
-export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），公共本体要至少 {gate} 才能发布。下一步：让本体构建助手补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
+export const GATE_BLOCK = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），公共本体要至少 {gate} 才能发布。下一步：让 Kumi 补上下面这些题缺的指标或数据，或把暂时用不到的题删掉");
 export const GATE_WARN = msg("基准问题只有 {answerable} / {total} 道能回答（{rate}），低于 {gate}。可以照样发布，但这些题 Agent 还答不了");
 export const GATE_EXCLUDED = msg("另有 {n} 道要先同意存储数据才能回答，不算在内");
 export const GATE_PLATFORM = msg("另有 {n} 道接入 {platform} 后可答，不算在内");
-export const GATE_NONE = msg("还没有基准问题。下一步：让本体构建助手写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
+export const GATE_NONE = msg("还没有基准问题。下一步：让 Kumi 写 10–20 道你们常问的问题，发布前会检查有多少道能回答");
 
-export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让本体构建助手找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
+export const RECONCILE_BLOCK = msg("和平台对账超出容差：{items}。下一步：让 Kumi 找出差在哪（时区、币种、测试单、退款），改好口径再对一次");
 export const RECONCILE_WARN = msg("和平台对账超出容差：{items}。可以照样发布，但这些数和平台后台对不上");
 
 /**

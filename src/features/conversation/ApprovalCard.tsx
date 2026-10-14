@@ -44,6 +44,13 @@ export function approvalOrigin(
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
+/** 确认卡上「为什么要你确认」的一句（服务端只给代码） */
+export function approvalNoticeText(notice: NonNullable<PendingApproval["notice"]>): string {
+  return notice === "team_memory"
+    ? t("这是团队共享的记忆：工作空间里每个人用 Kumi 时都会用到，所以每次改动都要确认。")
+    : t("这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。");
+}
+
 function timeoutText(seconds: number) {
   return seconds < 120 ? t("{n} 秒内未处理将自动拒绝", { n: seconds }) : t("{n} 分钟内未处理将自动拒绝", { n: Math.round(seconds / 60) });
 }
@@ -59,7 +66,10 @@ export function ApprovalCard({
   summary,
   timeoutSeconds,
   canEdit,
+  waitingFor = null,
   canAutoApprove = true,
+  autoApproveNote,
+  answerer = "Kumi",
   onDecide,
 }: {
   approval: PendingApproval;
@@ -71,11 +81,19 @@ export function ApprovalCard({
   summary?: ApprovalSummary | null;
   timeoutSeconds: number;
   canEdit: boolean;
+  /** 这一步只有发起人能确认、我不是他：他的名字（不给按钮，写「等待 <名字> 确认」） */
+  waitingFor?: string | null;
   /** 「以后自动允许」会改 Agent 的配置：成员不能改配置，不显示（K-23） */
   canAutoApprove?: boolean;
+  /** 勾选框旁的范围说明（Kumi 会话：只对你自己的会话生效） */
+  autoApproveNote?: string;
+  /** 回答者名：理由「会一并告诉 Kumi」（UX 审查 #24） */
+  answerer?: string;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
+  // 在等别人确认（只有运行发起人能确认）：标题不写「需要你确认」
+  const title = retry ? t("上次执行结果未知，确认再执行一次？") : waitingFor ? t("需要 {who} 确认：{name}", { who: waitingFor, name }) : t("需要你确认：{name}", { name });
   const [raw, setRaw] = useState(false);
   const [details, setDetails] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
@@ -132,15 +150,15 @@ export function ApprovalCard({
 
   return (
     <section
-      aria-label={retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}
+      aria-label={title}
       data-approval={approval.actionId}
-      className={cn("flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
+      className={cn("@container/approval flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
     >
       <header className="flex flex-wrap items-center gap-2">
         <span className={cn("inline-flex size-5 items-center justify-center rounded-full", retry ? "bg-err-bg text-err-fg" : "bg-warn-bg text-warn-fg")}>
           <AlertTriangle className="size-3" />
         </span>
-        <h3 className="m-0 text-ui font-semibold text-ink">{retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}</h3>
+        <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
         {source && (
           <StatusPill tone="warn" icon={null}>
             {t("来自子 Agent · {source}", { source })}
@@ -159,6 +177,11 @@ export function ApprovalCard({
           </Alert>
           <p className="m-0 text-ui text-ink-2">{name}</p>
         </>
+      )}
+      {approval.notice && !retry && (
+        <p data-approval-notice={approval.notice} className="m-0 text-ui break-words text-ink-2">
+          {approvalNoticeText(approval.notice)}
+        </p>
       )}
       {summary?.subject && (
         <p data-approval-subject className="m-0 text-ui break-words text-ink-2">
@@ -206,7 +229,11 @@ export function ApprovalCard({
       ) : (
         paramsView
       )}
-      {canEdit ? (
+      {waitingFor ? (
+        <p data-approval-waiting className="m-0 text-caption text-ink-3">
+          {t("等待 {name} 确认", { name: waitingFor })}
+        </p>
+      ) : canEdit ? (
         <>
           {reasonOpen ? (
             <Textarea
@@ -215,50 +242,58 @@ export function ApprovalCard({
               value={reason}
               autoFocus
               aria-label={t("审批理由")}
-              placeholder={t("说明允许或拒绝的理由，Agent 会看到")}
+              placeholder={t("说明允许或拒绝的理由，会一并告诉 {name}", { name: answerer })}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReasonOpen(true)}>
               <Plus />
-              {t("附上理由（Agent 会看到）")}
+              {t("附上理由（会一并告诉 {name}）", { name: answerer })}
             </Button>
           )}
-          <div className="sticky bottom-0 -mx-4 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
-            {canModify && (
-              <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
-                <Pencil />
-                {editing ? t("收起修改") : t("approval::修改")}
+          {/* 卡片窄（手机、预览分栏旁）：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；卡片宽时同一行。按卡片宽度（容器查询），不按窗口 */}
+          <div data-approval-bar className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 @[36rem]/approval:flex-row @[36rem]/approval:flex-wrap @[36rem]/approval:items-center">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @[36rem]/approval:flex-1">
+              {canModify && (
+                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                  <Pencil />
+                  {editing ? t("收起修改") : t("approval::修改")}
+                </Button>
+              )}
+              {changed && (
+                <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
+                  {t("撤销修改")}
+                </Button>
+              )}
+              {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
+              {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
+              {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
+              {/* 团队记忆每次都要确认（免确认名单不放行）：也不给 */}
+              {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && !approval.notice && !approval.alwaysAsk && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
+                <label className="flex items-center gap-2 text-caption text-ink-2">
+                  <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
+                  {t("以后自动执行「{name}」", { name })}
+                  {autoApproveNote && <span className="text-ink-3">· {autoApproveNote}</span>}
+                </label>
+              )}
+              {summary?.blocked ? (
+                <span data-approval-blocked className="text-caption break-words text-warn-fg @[36rem]/approval:ml-auto">
+                  {summary.blocked}
+                </span>
+              ) : (
+                <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
+                {busy === "deny" && <Spinner label={t("处理中…")} />}
+                {t("拒绝")}
               </Button>
-            )}
-            {changed && (
-              <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
-                {t("撤销修改")}
+              <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
+                {busy === "allow" && <Spinner label={t("处理中…")} />}
+                {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
               </Button>
-            )}
-            {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
-            {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
-            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && (
-              <label className="flex items-center gap-2 text-caption text-ink-2">
-                <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
-                {t("以后自动允许「{name}」", { name })}
-              </label>
-            )}
-            {summary?.blocked ? (
-              <span data-approval-blocked className="ml-auto text-caption break-words text-warn-fg">
-                {summary.blocked}
-              </span>
-            ) : (
-              <span className="ml-auto text-caption text-ink-3">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
-            )}
-            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
-              {busy === "deny" && <Spinner label={t("处理中…")} />}
-              {t("拒绝")}
-            </Button>
-            <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
-              {busy === "allow" && <Spinner label={t("处理中…")} />}
-              {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
-            </Button>
+            </div>
           </div>
         </>
       ) : (

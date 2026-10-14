@@ -18,11 +18,11 @@ export const appGapOf = (data: Pick<Bootstrap, "settings">) => appWorkspaceGap(b
  * 「代码执行」在平台没有开通执行服务时不生效：开关照常能开（之后开通就生效），开着时写明现在不生效、去找平台管理员
  * （设置清晰度走查 A-03：之前只写「没配置执行环境时不生效」，看不出现在生不生效）。工作空间所有者也改不了，所以不给按钮。
  */
-export function SandboxGapNote({ data }: { data: Pick<Bootstrap, "settings" | "workspace"> }) {
+export function SandboxGapNote({ data, kumi = false }: { data: Pick<Bootstrap, "settings" | "workspace">; /** 「Kumi 助手」里：运行代码是内置能力、没有开关，不写「现在打开也不生效」（一致性审查附录 A-17） */ kumi?: boolean }) {
   if (builtinEnvOf(data.settings).sandbox) return null;
   return (
     <span data-sandbox-gap className="inline-flex flex-wrap items-center gap-x-1 text-warn-fg">
-      {t("平台还没有开通执行服务，现在打开也不生效。请联系平台管理员。")}
+      {kumi ? t("平台还没有开通执行服务，Kumi 暂时不能运行代码、处理文件。请联系平台管理员。") : t("平台还没有开通执行服务，现在打开也不生效。请联系平台管理员。")}
     </span>
   );
 }

@@ -2,6 +2,7 @@
  * 沙箱产出进资产库（2026-10-06 用户需求：沙箱里写代码，项目与 pdf / html 等产出在资产库查看、下载）。
  * save_asset 把沙箱里的文件或目录保存为资产：.html → 可预览的 HTML 资产；其余文件 → file 资产；目录 → zip。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
@@ -16,11 +17,10 @@ const { readAssetFile, ASSET_FILE_MAX_BYTES, mimeOfFile } = await import("../ser
 const { compileTools } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_assets";
 await seedWorkspace({ workspaceId, userId: "u_as", name: "Assets" });
@@ -35,7 +35,7 @@ const agent = await addResource(ctx, "agent", "写代码的 Agent", {
 const sessionId = "session_assets";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_as", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_as", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "run_as", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const tcBase = (): ToolContext => ({ ctx, agentId: agent.id, runId: "run_as", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] });
 const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
 

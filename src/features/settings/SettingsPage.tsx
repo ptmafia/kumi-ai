@@ -19,13 +19,14 @@ import { SubscriptionsPage } from "@/features/billing/admin/SubscriptionsPage";
 import { UsagePage } from "@/features/billing/UsagePage";
 import { BillingPage } from "@/features/billing/BillingPage";
 import { paneLabel, resolveSettingsTab, settingsSections, type SettingsPane } from "./nav";
+import type { EvalTab } from "@/app/routes";
 
 /**
  * 工作空间设置 #/settings/:tab（spec §12.1）：左侧二级导航，顶部是工作空间名称。
  * 非所有者只看得到"模型连接"、"用量"和"数据与存储"（编辑者另有"Kumi 助手"），页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
  * 平台管理员多一个「平台管理」分区：商店管理（#/store，路由不变，feat/sidebar 从主导航移到这里）。
  */
-export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
+export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; /** 「Kumi 助手 → 质量」页签 */ quality?: { tab: EvalTab; agentId?: string }; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
   const role = data.workspace.role;
   const admin = !!data.isPlatformAdmin;
   const sections = settingsSections(role, admin);
@@ -90,7 +91,7 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
         ) : shown === "subscriptions" ? (
           <SubscriptionsPage isPlatformAdmin={admin} focusWorkspace={focusWorkspace} />
         ) : shown === "assistant" ? (
-          <AssistantPage data={data} refresh={refresh} />
+          <AssistantPage data={data} refresh={refresh} quality={quality} />
         ) : shown === "models" ? (
           <ProvidersPage data={data} refresh={refresh} openAdd={add} />
         ) : shown === "members" ? (
@@ -108,7 +109,7 @@ export function SettingsPage({ tab, add, data, refresh, focusWorkspace }: { tab:
         ) : shown === "audit" ? (
           <AuditPage data={data} />
         ) : shown === "personalization" ? (
-          <PersonalizationPage />
+          <PersonalizationPage owner={isOwner(role)} refresh={refresh} data={data} />
         ) : (
           <DataPage data={data} />
         )}

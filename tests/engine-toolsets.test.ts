@@ -9,8 +9,7 @@ after(async () => {
 const { id, addResource } = await import("../server/store");
 const { reachableSubAgents, compileSubToolsets, mergeTools } = await import("../server/engine/toolsets");
 const { compileAllTools, toolNeedsApproval } = await import("../server/engine/tools");
-const { createHarness } = await import("../server/engine/harness");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { runModelFor } = await import("../server/engine/durable/kumi-run");
 import type { Context } from "../server/store";
 import type { AgentConfig, Resource } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
@@ -86,24 +85,25 @@ test("mergeTools：按名字去重，父 Agent 的定义优先；子 Agent 独�
   assert.equal(merged.find((t) => t.name === sharedName), parentTools.find((t) => t.name === sharedName), "同名取父的定义");
 });
 
-test("createHarness(extraAgents)：为可达子 Agent 注册模型——demo 父 + 真实 provider 子、真实父 + demo 子都能在 lane 上 setModel", async () => {
+test("runModelFor：子 Agent 的模型在工作空间模型目录里就地登记——真实连接另配模型名的子 Agent、演示子 Agent 都解析得到（委派时子 conversation 用得上）", async () => {
   const provider = await addResource(ctx, "provider", "真实连接", {
     protocol: "openai", baseUrl: "http://127.0.0.1:9/v1", model: "real-model", contextWindow: 16000, inputCost: 0, outputCost: 0,
     cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0,
   }, "k");
+  // 演示父的运行先解析自己的模型（只有演示 provider），再解析真实子 Agent 的：连接上另配的模型名要补登记
+  const demoParent = await makeAgent("demo 父");
+  const p1 = await runModelFor(ctx, demoParent.data);
+  assert.ok(p1.wm.models.getProvider(p1.model.provider), "演示模型已登记");
   const realChild = await makeAgent("真实子", { providerId: provider.id, model: "child-model-x" });
-  const demoParent = await makeAgent("demo 父", { subAgentIds: [realChild.id] });
-  const h1 = await createHarness(ctx, demoParent, "s_extra_1", [], undefined, undefined, [realChild]);
-  const lane1 = await h1.lane("sub:test", { createAt: null }, BACKGROUND_CONTEXT);
-  await lane1.setModel({ provider: provider.id, modelId: "child-model-x" }, BACKGROUND_CONTEXT);
-  assert.equal((await lane1.getModel(BACKGROUND_CONTEXT))?.id, "child-model-x");
-  await h1.close(BACKGROUND_CONTEXT);
-
+  const c1 = await runModelFor(ctx, realChild.data);
+  assert.deepEqual(c1.model, { provider: provider.id, modelId: "child-model-x" });
+  assert.ok(c1.wm.models.getProvider(provider.id)?.getModels().some((m) => m.id === "child-model-x"), "子 Agent 另配的模型名登记进了目录");
+  // 真实父 + 演示子
+  const realParent = await makeAgent("真实父", { providerId: provider.id });
+  const p2 = await runModelFor(ctx, realParent.data);
+  assert.deepEqual(p2.model, { provider: provider.id, modelId: "real-model" });
   const demoChild = await makeAgent("demo 子");
-  const realParent = await makeAgent("真实父", { providerId: provider.id, subAgentIds: [demoChild.id] });
-  const h2 = await createHarness(ctx, realParent, "s_extra_2", [], undefined, undefined, [demoChild]);
-  const lane2 = await h2.lane("sub:test", { createAt: null }, BACKGROUND_CONTEXT);
-  await lane2.setModel({ provider: "kumi-demo", modelId: "kumi-demo" }, BACKGROUND_CONTEXT);
-  assert.equal((await lane2.getModel(BACKGROUND_CONTEXT))?.provider, "kumi-demo");
-  await h2.close(BACKGROUND_CONTEXT);
+  const c2 = await runModelFor(ctx, demoChild.data);
+  assert.deepEqual(c2.model, p1.model, "演示子 Agent 用演示模型");
+  assert.ok(c2.wm.models.getProvider(c2.model.provider));
 });

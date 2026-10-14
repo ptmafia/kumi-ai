@@ -15,6 +15,8 @@ export const TOOL_SAFE_LIMIT = 100;
 export const TOOL_HARD_LIMIT = 128;
 /** 按需加载 MCP 工具的元工具名 */
 export const LOAD_MCP_TOOLS = "load_mcp_tools";
+/** 主助手 Kumi 按意图加载系统集成动作的元工具名（server/engine/deferred-tools.ts deferIntegrationTools） */
+export const LOAD_INTEGRATION = "load_integration";
 
 /**
  * Agent 编辑器用的工具数估算（能力页签的「工具较多」说明）：绑定的 MCP 服务已勾选的工具 + 自定义工具 + 系统集成的动作 +

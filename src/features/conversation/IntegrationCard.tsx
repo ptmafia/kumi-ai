@@ -64,7 +64,7 @@ export function IntegrationCard({
   canPublish?: boolean;
 }) {
   const open = () => openIntegration(integration.id);
-  // 发布由人来点（集成构建助手只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
+  // 发布由人来点（Kumi 接入数据时只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
   const [published, setPublished] = useState(integration.status === "ready");
   // 状态以集成当前的为准（K-36）：工具结果只是当时的快照，之后可能已经发布或改回草稿
   useEffect(() => {
@@ -237,7 +237,7 @@ export function NeedsConnectionCard({
       : t("需要连接「{name}」", { name: integration.name });
   const description = connected
     ? onRetry
-      ? t("可以让 Agent 重试刚才没能完成的那一步。")
+      ? t("可以重试刚才没能完成的那一步。")
       : t("已连接，重新发送消息就能继续。")
     : kind === "reauth"
       ? t("这一步没能执行：需要重新连接你的账号。")

@@ -12,7 +12,17 @@ export type ListScope = "all" | "mine" | "shared" | "trash";
  * need = "edit"：只列我能编辑的（新建应用「选素材」等，规模化审查 S-48）；
  * publishable：只列能发布成应用的素材——HTML 页面与项目包（mimeType 为 application/zip 的文件）。
  */
-export type ListFilter = { kinds?: string[]; parentId?: string | null; scope?: ListScope; q?: string; ids?: string[]; need?: "edit"; publishable?: boolean };
+export type ListFilter = {
+  kinds?: string[];
+  parentId?: string | null;
+  scope?: ListScope;
+  q?: string;
+  ids?: string[];
+  need?: "edit";
+  publishable?: boolean;
+  /** 资产库列表不列的：Kumi 系统 Agent 行、工具（在技能里管）、内置技能（一致性审查附录 A-1 / A-10 / A-24） */
+  hideSystem?: { agentIds: string[] };
+};
 
 const VISIBLE = ["view", "edit"];
 
@@ -35,6 +45,11 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   const q = f.q?.trim();
   if (q) qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!')", { q: likePattern(q) });
   if (f.publishable) qb.andWhere(`(a.kind = 'page' OR (a.kind = 'file' AND a.summary LIKE :zip))`, { zip: '%"mimeType":"application/zip"%' });
+  if (f.hideSystem) {
+    qb.andWhere("a.kind <> 'tool'");
+    qb.andWhere(`NOT (a.kind = 'skill' AND a.summary LIKE :builtinSkill)`, { builtinSkill: '%"builtin":true%' });
+    if (f.hideSystem.agentIds.length) qb.andWhere("a.id NOT IN (:...hiddenAgents)", { hiddenAgents: f.hideSystem.agentIds });
+  }
   if (skipsAll(ctx, f.kinds)) return qb;
 
   // 只读配置类免检（运行内部）：配置类直接放行，其余照常过滤

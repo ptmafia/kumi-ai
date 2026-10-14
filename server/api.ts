@@ -5,8 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf } from "../shared/builder-agents.ts";
-import { assistantSettingsOf, isKumiApprovalMode, isKumiConfig } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -24,6 +23,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { COMPRESS_MIN_BYTES, compress, requestEncoding } from "./compress";
 import { z } from "zod";
 import { IsNull, LessThan, Not, MoreThan } from "typeorm";
+import { subagentUsageByRoot } from "../shared/run-usage.ts";
+import { laneConversation } from "./engine/durable/lanes.ts";
 import { repo, isUniqueViolation, getDataSource } from "./db/data-source.ts";
 import {
   Actions,
@@ -33,6 +34,7 @@ import {
   Idempotency,
   Memberships,
   Messages,
+  Runs,
   Sessions,
   Users,
   Workspaces,
@@ -106,11 +108,11 @@ import {
   runRequestSummary,
   type RunRequest,
 } from "./engine/wiring";
-import { openSessionStore, deleteSessionStorage } from "./engine/sessions";
 import { readSessionDetail, readEntryImage, historyWindow, subRunsFor } from "./engine/session-read";
+import { shareDurableReader } from "./engine/durable/read.ts";
 import { cardActionInput } from "./engine/cards/actions";
 import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
-import { registerBuild } from "./engine/apps/builds";
+import { registerAppBuildOnSend, registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
 import "./assets/hooks";
@@ -133,17 +135,18 @@ import { acceptInvite, createInvite, inviteInfo, listInvites, reissueInvite, rev
 import { type SessionTree, sessionTree, navigateSession, resendFrom, labelEntry, otherBranchUserMessages } from "./engine/branches";
 import { builtinCatalog } from "./engine/catalog";
 import { readSpans } from "./engine/telemetry";
-import { closeSessionHarness } from "./engine/registry";
+import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { connectMcp } from "./mcp";
-import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
-import { hasOauthStateCookie, oauthProviderFor, oauthStateCookie, publicBaseUrl, takePendingAuth } from "./oauth";
-import { validateUrl, safeHeaders, safeFetch } from "./network";
+import { connectionSecretOnSave } from "../shared/connection-secret.ts";
+import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
+import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
+import { validateUrl, safeHeaders } from "./network";
+import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
-import { APPROVAL_MODES, effectiveApprovalMode } from "../shared/approval-mode.ts";
+import { APPROVAL_MODES, APPROVAL_RANK, capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../shared/approval-mode.ts";
 
 /** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
 export const API_KEY_DEFAULT_DAYS = 90;
@@ -215,6 +218,12 @@ function oauthPage(res: ServerResponse, status: number, title: string, body: str
   res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
   res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
 }
+/** MCP 授权请求的中止信号：浏览器断开就不再等授权服务器，整体最多 60 秒 */
+function oauthSignal(res: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  res.on("close", () => !res.writableEnded && gone.abort());
+  return AbortSignal.any([gone.signal, AbortSignal.timeout(60_000)]);
+}
 const INLINE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** 附件预上传的请求体：文件原始字节，文件名在 ?name=，类型在 Content-Type；超过单个上限立即 413 */
 async function uploadBody(req: IncomingMessage, url: URL): Promise<{ name: string; mimeType: string; bytes: Buffer }> {
@@ -262,6 +271,8 @@ function streamRunEvents(
   res: ServerResponse,
   runId: string,
   after = 0,
+  /** 不是会话主人时遮住个人记忆（server/engine/private-memory.ts） */
+  mask: MemoryMask | null = null,
 ) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -278,7 +289,7 @@ function streamRunEvents(
   openRunStreams.add(closeForRestart);
   res.on("close", () => ac.abort());
   const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
-  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
+  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(mask ? maskEvent(e, mask) : e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {
       openRunStreams.delete(closeForRestart);
@@ -294,6 +305,8 @@ function streamRunEvents(
 function wireSession<T extends Partial<SessionRow>>(s: T) {
   return {
     ...s,
+    // 搭建模式标记（server/engine/build-modes.ts）：列里是 JSON 文本，对外是对象（没有 = null）
+    ...(s.build !== undefined ? { build: parseSessionBuild(s.build) } : {}),
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
     ...(s.needsResume !== undefined ? { needsResume: s.needsResume ? 1 : 0 } : {}),
   };
@@ -301,8 +314,19 @@ function wireSession<T extends Partial<SessionRow>>(s: T) {
 /** 会话对外形状 + 确认方式：approvalMode（会话自己的设置，null = 跟随 Agent）与 effectiveApprovalMode（实际生效的） */
 async function wireSessionWithMode<T extends Partial<SessionRow> & { agentId: string }>(ctx: Context, s: T, agentCfg?: Partial<AgentConfig>) {
   // 只读 Solo / 沙箱确认两个开关：用运行内部的只读免检读取（看得到会话但看不到 Agent 的人也要知道实际怎么确认）
-  const cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
+  let cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
+  // Kumi：行上的开关不算数，没设确认方式的会话跟「权限与执行」的默认确认方式（server/engine/kumi.ts resolveKumiConfig 同一条）
+  // 会话设的比设置更宽松（设置后来收紧了）时按设置算（server/engine/approval-mode.ts sessionApprovalMode 同一条）
+  if (isKumiConfig(cfg)) {
+    const cap = (await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval;
+    return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: capApprovalMode(effectiveApprovalMode(s.approvalMode, { ...cfg, ...kumiApprovalFlags(cap) }), cap) };
+  }
   return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: effectiveApprovalMode(s.approvalMode, cfg) };
+}
+/** Kumi 会话的确认方式不能比所有者在「Kumi 助手 → 权限与执行」里设的更宽松（ask < sandbox < solo；所有者自己也一样，要放宽先改设置） */
+async function requireWithinKumiCap(ctx: Context, mode: ApprovalMode): Promise<void> {
+  const cap = (await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval;
+  if (APPROVAL_RANK[mode] > APPROVAL_RANK[cap]) fail(403, "这个确认方式比工作空间所有者在「Kumi 助手 → 权限与执行」里设的更宽松，不能选");
 }
 /** 改会话的确认方式要能编辑这个会话的 Agent（工作空间角色编辑者以上，且对这个 Agent 有编辑权限） */
 async function requireAgentEditable(ctx: Context, agentId: string): Promise<void> {
@@ -592,17 +616,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
       if (!code) fail(400, "授权服务器未返回 code");
       const authCtx = await authorize(entry.userId, entry.workspaceId);
-      const r = await resource(authCtx, entry.resourceId, "mcp");
-      const provider = (await oauthProviderFor(
-        authCtx,
-        entry.resourceId,
-        publicBaseUrl(req),
-      ));
-      await mcpAuth(provider, {
-        serverUrl: r.data.url,
-        authorizationCode: code,
-        fetchFn: safeFetch as any,
-      });
+      // iss（RFC 9207）：授权服务器声明会带、或这次带了，就必须是发起授权的那台；不符不换 token（防混淆攻击）
+      const iss = url.searchParams.get("iss") ?? undefined;
+      try {
+        await completeMcpAuthorization(authCtx, entry, { code, iss }, publicBaseUrl(req), oauthSignal(res));
+      } catch (e) {
+        if (!(e instanceof OAuthIssuerMismatchError)) throw e;
+        const lang = requestLocale(req);
+        return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。"));
+      }
       await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       const lang = requestLocale(req);
       return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"));
@@ -710,7 +732,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
-      // @ 选择器「交给 Agent 回答」组的团队常用：构建助手与 Kumi 不列
+      // @ 选择器「交给 Agent 回答」组的团队常用：Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
       return send(res, {
@@ -720,7 +742,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         resources,
         // @ 选择器的「团队常用」（server/recommend.ts）
         ...(await agentPicks(ctx.workspaceId, user.id, new Map(resources.filter((r) => r.kind === "agent").map((r) => [r.id, { ready: (r.data as { status?: string })?.status === "ready" }])), builders)),
-        ...(kumiId ? { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: assistantSettingsOf(settings)?.version ?? 1 } } : {}),
+        // approval：Kumi 会话的默认确认方式（「权限与执行」）
+        ...(kumiId
+          ? (() => {
+              const a = assistantSettingsOf(settings);
+              const p = kumiPermissionsOf(a?.permissions);
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove } };
+            })()
+          : {}),
         recentSessions: recent.items,
         activeSessions: await activeSessions(ctx),
         agentRuns7d: await agentRunCounts(ctx, 7),
@@ -749,6 +778,22 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             providerId: z.string().max(120).nullable().optional(),
             model: z.string().max(200).nullable().optional(),
             disabled: z.object({ skills: z.array(z.string().max(120)).max(2000), tools: z.array(z.string().max(120)).max(2000), mcps: z.array(z.string().max(120)).max(2000), integrations: z.array(z.string().max(120)).max(2000) }).partial().optional(),
+            // 「权限与执行」（只有所有者能改）：给出的部分覆盖原来的，数字由 kumiPermissionsOf 夹到允许范围
+            permissions: z
+              .object({
+                approval: z.enum(["ask", "sandbox", "solo"]),
+                autoApprove: z.array(z.string().min(1).max(80)).max(40),
+                memberAutoApprove: z.boolean(),
+                tableWrite: z.boolean(),
+                artifactEnabled: z.boolean(),
+                interactiveUi: z.boolean(),
+                workspaceAssets: z.boolean(),
+                memoryWrite: z.boolean(),
+                delegate: z.object({ mode: z.enum(["all", "some", "none"]), agentIds: z.array(z.string().max(120)).max(200) }).partial(),
+                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]) }).partial(),
+              })
+              .partial()
+              .optional(),
             baseVersion: z.number().int().optional(),
           }),
           await json(req, 200000),
@@ -839,7 +884,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await audit(ctx, "settings.sharing", ctx.workspaceId, { publicLinks: b.publicLinks, activePublicLinks: await activePublicLinkCount(ctx.workspaceId) });
       return send(res, { publicLinks: b.publicLinks });
     }
-    // 工作空间默认模型（走查 K-03）：新建 Agent、构建助手默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
+    // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；providerId 为 null 时清空（回到第一个有密钥的连接）
     if (parts[0] === "settings" && parts[1] === "default-model" && parts.length === 2 && method === "PATCH") {
       requireOwner(ctx);
       const b = parse(z.object({ providerId: z.string().min(1).max(100).nullable() }), await json(req, 1000));
@@ -974,6 +1019,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
         if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
+        // 工具挂到哪个技能（skillId）：新挂上 / 改挂时调用者要能编辑那个技能——不能把工具塞进别人的技能
+        if (b.kind === "tool" && data.skillId && data.skillId !== old?.data?.skillId) {
+          const skill = await resource(ctx, data.skillId, "skill").catch(() => null);
+          if (!skill || (skill.permission !== "edit" && skill.permission !== "manage")) fail(403, "只能把工具放进你能编辑的技能里");
+        }
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
           safeHeaders(data.headers);
@@ -1002,14 +1052,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth its secret is owned by the authorization flow, so an edit form
         // must never write it — clearing it would silently revoke the grant.
         // Switching auth mode does change ownership, so the secret is reset.
-        let secret = b.secret;
-        if (b.kind === "mcp") {
-          const wasOauth = old?.data.auth === "oauth";
-          const isOauth = data.auth === "oauth";
-          if (isOauth && wasOauth) secret = undefined;
-          else if (isOauth && !wasOauth) secret = "";
-          else if (!isOauth && wasOauth && secret === undefined) secret = "";
-        }
+        // 地址的来源（协议 / 主机 / 端口）变了也清空：凭据不能跟着地址去别的服务（shared/connection-secret.ts，MCP、HTTP 工具、模型连接与 save_mcp 同一条）
+        const secret = connectionSecretOnSave(b.kind, old?.data ?? null, data, b.secret);
         const saved =
           method === "POST"
             ? (await addResource(ctx, b.kind as Kind, b.name, data, secret))
@@ -1109,12 +1153,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "integrations" && parts[1] === "connections" && parts.length === 2 && method === "GET") {
       const { connectionsOf } = await import("./integrations/credentials");
       return send(res, await connectionsOf(ctx, (await resources(ctx, "integration")) as Resource<IntegrationConfig>[]));
-    }
-    // 集成构建助手（「用 AI 新建集成」）：返回开了「允许创建系统集成」的 Agent，没有就建一个（每个工作空间一个）
-    if (parts[0] === "integrations" && parts[1] === "assistant" && parts.length === 2 && method === "POST") {
-      requireInteractive(ctx);
-      const { ensureIntegrationAssistant } = await import("./integrations/assistant");
-      return send(res, { agentId: await ensureIntegrationAssistant(ctx, requestLocale(req)) });
     }
     // 额外密钥请求头（逐个合并，空串清除）：只能由登录用户在界面里设；审计只记头名，不记值
     if (parts[0] === "integrations" && parts[1] && parts[2] === "credentials" && parts[3] === "headers" && parts.length === 4 && method === "PUT") {
@@ -1386,6 +1424,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             approvalMode: z.enum(APPROVAL_MODES).nullable().optional(),
             // 首页上传的附件（POST /uploads 返回的 id）：认领进新会话，仍是待发送，随第一条消息（POST runs 的 attachments）发出
             attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(32).optional(), // 一条最多 8 个由 peekHomeUploads 校验（提示写明上限）
+            // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
+            build: z
+              .object({
+                kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
+              })
+              .optional(),
           }),
           await json(req, 5000),
         );
@@ -1394,12 +1439,15 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
         const agent = await resource(ctx, agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
-        // Kumi 的写操作每次确认（设计 §3.1）：确认方式只能是「每次确认」或「沙箱内自动」，谁发起谁选；不能全自动
-        if (isKumiConfig(agent.data)) {
-          if (b.approvalMode && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
-        } else if (b.approvalMode) await requireAgentEditable(ctx, agentId);
+        // Kumi 会话的确认方式谁发起谁选，但不能比所有者在「权限与执行」里设的更宽松（自动运行由前端二次确认、每步审计）；普通 Agent 要能编辑它
+        if (b.approvalMode && !isKumiConfig(agent.data)) await requireAgentEditable(ctx, agentId);
+        if (b.approvalMode && isKumiConfig(agent.data)) await requireWithinKumiCap(ctx, b.approvalMode);
+        if (b.build && !isKumiConfig(agent.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
         if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
+        // 搭建要编辑者以上（做应用还要执行环境与应用发布）：先查，不通过就不建会话
+        const buildModes = b.build ? await import("./engine/build-modes.ts") : null;
+        if (b.build && (ctx.role === "viewer" || ctx.role === "member")) fail(403, "搭建要编辑者及以上权限，请联系工作空间所有者");
         const created = await createSession(ctx, agentId, b.name || translate(requestLocale(req), NEW_SESSION_NAME), { kind: b.kind ?? "conversation", approvalMode: b.approvalMode ?? null });
         if (b.attachments?.length)
           await claimHomeUploads(ctx, created.id, b.attachments).catch(async (e) => {
@@ -1408,6 +1456,16 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             throw e;
           });
         if (b.approvalMode) await audit(ctx, "session.approvalMode", created.id, { from: null, to: b.approvalMode, agentId });
+        if (b.build && buildModes) {
+          try {
+            const build = await buildModes.startBuild(ctx, created.id, b.build.kind, b.build.target ?? null);
+            return send(res, { ...((await wireSessionWithMode(ctx, created, agent.data as AgentConfig)) as object), build }, 201);
+          } catch (e) {
+            // 进不了搭建模式（例如还不能做应用）：不留空会话
+            await purgeAsset(ctx, created.id).catch(() => {});
+            throw e;
+          }
+        }
         return send(res, await wireSessionWithMode(ctx, created, agent.data as AgentConfig), 201);
       }
       // 会话权限（conversation 资产）：读 view、删除 manage、其余操作 edit
@@ -1421,6 +1479,27 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         return send(res, { ok: true });
       }
       if (method === "GET" && parts[2] === "tree") return send(res, await sessionTree(ctx, s.id));
+      // 进入搭建（会话页输入框「+ → 让 Kumi 搭」选了一种再发送，2026-10-13 二）：只对 Kumi 会话；下一条消息起就在搭建模式里
+      if (method === "POST" && parts[2] === "build" && parts[3] === "start" && parts.length === 4) {
+        requireRun(ctx);
+        const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
+        const owner = await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null);
+        if (!isKumiConfig(owner?.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
+        const { startBuild, syncRunBuild } = await import("./engine/build-modes.ts");
+        const build = await startBuild(ctx, s.id, b.kind, b.target ?? null, s.activeRun ?? undefined);
+        // 正在跑的运行：搭建工具与提示下一次请求就换上（与结束搭建同一做法）
+        if (s.activeRun) await syncRunBuild(s.activeRun, build);
+        return send(res, { build });
+      }
+      // 结束搭建（页头「结束搭建」，server/engine/build-modes.ts）：标记留着（会话列表照旧「搭建 · X」），下一条消息起回到日常问答
+      if (method === "POST" && parts[2] === "build" && parts[3] === "end" && parts.length === 4) {
+        const { endBuild } = await import("./engine/build-modes.ts");
+        const { syncRunBuild } = await import("./engine/build-modes.ts");
+        const build = await endBuild(ctx, s.id, "ended", s.activeRun ?? undefined);
+        // 正在跑的运行：搭建提示与工具下一次请求就撤掉
+        if (s.activeRun) await syncRunBuild(s.activeRun, build);
+        return send(res, { build });
+      }
       // 来源会话里各张卡片的评审状态（卡片下方「评审中 · n/total」）
       if (method === "GET" && parts[2] === "reviews" && parts.length === 3) return send(res, { reviews: await (await import("./engine/reviews")).sessionReviews(ctx, s.id) });
       // 这个会话产出的页面、文件、应用（会话里的资产卡片；不再随 bootstrap 全量下发）
@@ -1491,7 +1570,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       if (method === "GET") {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
-        const detail = await readSessionDetail(ctx, s);
+        // 消息、分支树、子 Agent 共用一次只读打开（durable/read.ts shareDurableReader；会话由本进程宿主开着时直接读它的内存态）
+        const { detail, tree } = await shareDurableReader({ workspaceId: ctx.workspaceId, sessionId: s.id }, async () => ({
+          detail: await readSessionDetail(ctx, s, { locale: requestLocale(req) }),
+          tree: await sessionTree(ctx, s.id),
+        }));
         // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
         const turns = Number(url.searchParams.get("turns")) || 0;
         let history: { hasMore: boolean; first: string | null; earlier: number } | undefined;
@@ -1506,10 +1589,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 重读的记录；只有返回给浏览器的这一份遮掉密钥。只改 content/data，id 等字段不动。
         const hide = await workspaceRedactor(ctx.workspaceId);
         const redactMessages = (ms: any[]) => ms.map((m: any) => ({ ...m, content: hide(m.content), data: hide(m.data) }));
-        // 分支信息（spec Phase 5）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
-        // 只在 messages 表里的老会话（storagePath 为空）没有树可读；读树会顺手建出 JSONL 并写 storagePath，
-        // 一次 GET 不该有写副作用（评审 M7）
-        const tree: SessionTree = s.storagePath ? await sessionTree(ctx, s.id) : { tipId: null, nodes: [], siblings: {} };
+        // 分支信息（收尾批 E1：分支 = fork 出的 conversation）：主分支上每条用户消息的兄弟数与切换目标、条目标签。
+        // 只读（不抢所有权、不写任何东西）；还没有 durable 正文的会话是空树
         const labels = new Map(tree.nodes.filter((n) => n.label).map((n) => [n.id, n.label!] as const));
         const annotate = (ms: any[]) =>
           ms.map((m: any) => ({
@@ -1571,11 +1652,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
         if (b.approvalMode !== undefined && b.approvalMode !== (s.approvalMode ?? null)) {
-          // Kumi 会话：发起会话的人能在「每次确认 / 沙箱内自动」之间切换，不能全自动（设计 §3.1）
+          // Kumi 会话：能编辑这个会话的人就能换，但不能比「权限与执行」里设的更宽松；普通 Agent 的会话要能编辑那个 Agent
           const kumiSession = isKumiConfig((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data);
-          if (kumiSession) {
-            if (b.approvalMode !== null && !isKumiApprovalMode(b.approvalMode)) fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
-          } else await requireAgentEditable(ctx, s.agentId);
+          if (!kumiSession) await requireAgentEditable(ctx, s.agentId);
+          else if (b.approvalMode) await requireWithinKumiCap(ctx, b.approvalMode);
           await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { approvalMode: b.approvalMode });
           await audit(ctx, "session.approvalMode", s.id, { from: s.approvalMode ?? null, to: b.approvalMode, agentId: s.agentId });
         }
@@ -1591,15 +1671,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         // 资产名跟着会话名走（资产库、搜索用）
         if (b.name) await patchAsset(ctx, s.id, { name: b.name });
-        // 归档的会话不会再运行，立刻释放它的 harness（空闲淘汰要等 10 分钟）。
-        if (b.archived === true) await closeSessionHarness(ctx.workspaceId, s.id);
+        // 搭建会话：用户自己改了名，之后不再跟着搭建对象的名字改（build-modes nameBuildSession）
+        if (b.name && b.name !== s.name) {
+          const { readSessionBuild, writeSessionBuild } = await import("./engine/build-modes.ts");
+          const cur = await readSessionBuild(ctx.workspaceId, s.id);
+          if (cur && !cur.keepName) await writeSessionBuild(ctx.workspaceId, s.id, { ...cur, keepName: true });
+        }
+        // 归档的会话不会再运行，立刻关掉它的会话（释放所有权租约）（空闲淘汰要等 10 分钟）。
+        if (b.archived === true) await closeDurableSession(s.id);
         return send(res, await wireSessionWithMode(ctx, await ownSession(ctx, s.id)));
       }
       if (method === "DELETE") {
         if (s.activeRun) fail(409, "请先停止当前运行");
         // 删除会话 = 移到回收站（资产库里可以恢复）；30 天后由保留期清理彻底删除——正文、附件、沙箱的清理在
         // server/assets/hooks.ts 的 conversation 钩子里。?purge=1 直接彻底删除。
-        await closeSessionHarness(ctx.workspaceId, s.id);
+        await closeDurableSession(s.id);
         if (url.searchParams.get("purge") === "1") await purgeAsset(ctx, s.id);
         else await trashAsset(ctx, s.id);
         return send(res, { ok: true });
@@ -1683,6 +1769,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               };
         const summary = runRequestSummary(request);
         const runId = await dispatchRun(ctx, b.agentId ?? s.agentId, s.id, request);
+        // 应用搭建里的会话（首页「新建应用」、会话页「+ → 做应用」）：第一条消息发出时登记「制作中」，名字是要做的应用（去掉入口预填）；
+        // 登记失败不影响运行（参考 server/engine/apps/creation.ts 的创建入口）
+        if (!b.skill && b.input) await registerAppBuildOnSend(ctx, s.id, s.name, b.input).catch((e) => console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
         // 在会话里显式调用 app-creator：登记「制作中」（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）；登记失败不影响运行
         if (b.skill === "app-creator")
           await registerBuild(ctx, { sessionId: s.id, title: NEW_SESSION_NAMES.includes(s.name) ? appBuildTitle(b.input ?? "") || s.name : s.name, mode: "describe", reopen: true }).catch((e) =>
@@ -1738,7 +1827,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
       if (method === "DELETE" && parts[2] === "queue" && parts[3])
         return send(res, await cancelQueuedKumiRun(ctx, r.id, parts[3]));
-      if (method === "GET" && parts[2] === "events")
+      if (method === "GET" && parts[2] === "events") {
+        const owner = (await repo(Sessions).findOne({ where: { id: r.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy;
         return streamRunEvents(
           ctx,
           res,
@@ -1746,13 +1836,25 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           Number(
             url.searchParams.get("after") || req.headers["last-event-id"] || 0,
           ) || 0,
+          memoryMaskFor(ctx.userId, owner, requestLocale(req)),
         );
+      }
       if (method === "GET") {
         // 限制 F：actions.result 写入时已脱敏；actions.args 列保留原文（审批重试守卫
         // 要按原参数比对），这里读出时再遮一遍，两者一并脱敏（幂等）。
         const hide = await workspaceRedactor(ctx.workspaceId);
+        // durable：子 Agent 的用量各自计量，这次运行下面全部子 Agent 运行的合计另给（shared/run-usage.ts）
+        const subagents = r.parentRunId
+          ? undefined
+          : subagentUsageByRoot(
+              (await repo(Runs).find({
+                where: { workspaceId: ctx.workspaceId, sessionId: r.sessionId, parentRunId: Not(IsNull()) },
+                select: { id: true, lane: true, parentRunId: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, cost: true, credits: true },
+              })).filter((x) => laneConversation(x.lane) !== undefined) as { id: string; parentRunId: string | null }[],
+            ).get(r.id);
         return send(res, {
           ...r,
+          ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (
             await repo(Actions).find({
@@ -1823,21 +1925,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const provider = await oauthProviderFor(ctx, r.id, publicBaseUrl(req));
-      const outcome = await mcpAuth(provider, {
-        serverUrl: r.data.url,
-        fetchFn: safeFetch as any,
-      });
-      if (outcome === "AUTHORIZED")
-        return send(res, { authorized: true, authorizationUrl: null });
-      if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
+      const { authorizationUrl } = await startMcpAuthorization(ctx, r.id, publicBaseUrl(req), oauthSignal(res));
+      if (!authorizationUrl) return send(res, { authorized: true, authorizationUrl: null });
       await audit(ctx, "mcp.authorize.start", r.id);
-      const state = provider.authorizationUrl!.searchParams.get("state");
+      const state = authorizationUrl.searchParams.get("state");
       if (state) res.setHeader("Set-Cookie", oauthStateCookie(state));
-      return send(res, {
-        authorized: false,
-        authorizationUrl: provider.authorizationUrl.toString(),
-      });
+      return send(res, { authorized: false, authorizationUrl: authorizationUrl.toString() });
     }
     if (parts[0] === "api-keys") {
       if (method === "GET" && parts.length === 1)
@@ -1957,7 +2050,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "auto-approve" &&
       method === "POST"
     ) {
-      requireEdit(ctx);
       requireAgentScope(ctx, parts[1]);
       const b = parse(
         z.object({
@@ -1967,6 +2059,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 5000),
       );
       const a = await resource(ctx, parts[1], "agent");
+      // Kumi 的行不能改：「以后自动执行」按人生效（UX 审查 #17），写进这个人自己的名单；成员以上能给自己加
+      if (isKumiConfig(a.data)) {
+        const autoApprove = await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
+        return send(res, { ...(await resource(ctx, a.id, "agent")), autoApprove });
+      }
+      requireEdit(ctx);
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

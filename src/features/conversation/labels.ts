@@ -9,16 +9,17 @@
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
+import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
 
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
-  "integration-creator": () => t("集成构建"),
-  "ontology-builder": () => t("本体构建"),
-  "app-creator": () => t("应用构建"),
-  "skill-creator": () => t("技能构建"),
+  "integration-creator": () => t("skill-title::接入数据"),
+  "ontology-builder": () => t("skill-title::新建本体"),
+  "app-creator": () => t("skill-title::新建应用"),
+  "skill-creator": () => t("skill-title::新建技能"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -31,6 +32,15 @@ const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
 const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
 const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("执行环境"), name });
+
+/** start_build 按搭建种类的步骤名 */
+const START_BUILD_NAME: Record<string, () => string> = {
+  ontology: () => t("开始新建本体"),
+  integration: () => t("开始接入数据"),
+  app: () => t("开始新建应用"),
+  mcp: () => t("开始接入 MCP"),
+  skill: () => t("开始新建技能"),
+};
 
 const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
@@ -47,12 +57,28 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   preview_app: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("预览应用") }),
   open_app_project: () => ({ kind: "artifact", kindLabel: t("kind::应用"), name: t("打开应用源码") }),
   save_asset: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.name) || str(a.path) ? t("保存「{name}」到资产库", { name: str(a.name) || base(str(a.path)) }) : t("保存到资产库") }),
-  create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("创建技能") }),
-  // 内置技能写业务名（「集成构建」），不写 integration-creator（M2-9 逐页阅读）
-  load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) || t("加载技能")) }),
+  create_skill: () => ({ kind: "skill", kindLabel: t("kind::技能"), name: t("新建技能") }),
+  // 内置技能写业务名（「接入数据」「搭建本体」，与搭建模式一致），不写 integration-creator（M2-9 逐页阅读）
+  load_skill: (a) => ({ kind: "skill", kindLabel: t("kind::技能"), name: BUILTIN_SKILL_TITLE[str(a.name)]?.() ?? (str(a.name) ? skillTitle({ name: str(a.name) }) : t("加载技能")) }),
   read_skill_file: (a) => ({ kind: "skill", kindLabel: t("技能文件"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("读取技能文件") }),
   // 工具很多时按需加载 MCP 工具（server/engine/deferred-tools.ts）
   load_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.server) ? t("加载「{server}」的工具", { server: str(a.server) }) : t("加载 MCP 工具") }),
+  // 集成的动作按需加载（S2-3 load_integration）
+  load_integration: (a) => ({ kind: "tool", kindLabel: t("kind::集成"), name: str(a.name) ? t("加载「{name}」的动作", { name: str(a.name) }) : t("加载集成动作") }),
+  // 接入 MCP（server/engine/mcp-build-tools.ts）
+  save_mcp: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.name) ? t("保存 MCP 连接「{name}」", { name: str(a.name) }) : t("保存 MCP 连接") }),
+  list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
+  enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
+  // 搭建模式（server/engine/build-modes.ts）
+  // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
+  start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),
+  end_build: () => ({ kind: "tool", kindLabel: "", name: t("结束搭建") }),
+  // 提问、卡片（交互卡片 §3.3 / §3.4）：写人话，不露 ask_user / show_card（UX 审查 #4）
+  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: str(a.title) ? t("提问：{title}", { title: str(a.title) }) : t("向你提问") }),
+  show_card: (a) => {
+    const title = str(a.title) || str((a.card as { title?: unknown } | undefined)?.title);
+    return { kind: "artifact", kindLabel: "", name: title ? t("整理成卡片：{title}", { title }) : t("整理成卡片") };
+  },
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
@@ -88,8 +114,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   import_objects: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("导入数据") }),
   // 本体构建：检查与基准问题（计划 M2-6）
   run_ontology_checks: () => ({ kind: "tool", kindLabel: t("本体"), name: t("检查本体") }),
+  publish_ontology: () => ({ kind: "tool", kindLabel: t("本体"), name: t("发布") }),
   save_benchmark_questions: (a) => ({ kind: "tool", kindLabel: t("本体"), name: Array.isArray(a.questions) ? t("保存基准问题（{n} 道）", { n: a.questions.length }) : t("保存基准问题") }),
-  // 本体构建助手的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
+  // 本体搭建（Kumi）的只读工具（计划 M2-4，server/ontology/builder-tools.ts）
   get_ontology: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看本体草稿") }),
   list_sources: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("盘点数据来源") }),
   // 动作名（list_orders）是技术标识：createLabeler 按资源换成集成名
@@ -119,6 +146,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
+
+/** 平台内置的工具（有人话步骤名）：步骤行不跟原始参数（UX 审查 #5） */
+export const isBuiltinTool = (toolName: string): boolean => toolName in BUILTIN;
 
 /**
  * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：
@@ -171,7 +201,14 @@ export function createLabeler(resources: Resource[], mcpNames: Map<string, strin
     if (typeof slug === "string" && slug) integrationNames.set(slug, r.name);
   }
   const integrationName = (v: unknown) => (typeof v === "string" ? integrationNames.get(v.trim()) : undefined);
+  // 技能标识 → 显示名（SKILL.md 的一级标题）：步骤行写「技能 · 落地页诊断」，不写 landing-page-diagnosis（一致性审查附录 A-9）
+  const skillNames = new Map(resources.filter((r) => r.kind === "skill").map((r) => [r.name, skillTitle({ name: r.name, title: (r.data as { title?: unknown } | undefined)?.title })] as const));
   return (toolName, args) => {
+    if ((toolName === "load_skill" || toolName === "read_skill_file") && !BUILTIN_SKILL_TITLE[str((args ?? {}).name)]) {
+      const title = skillNames.get(str((args ?? {}).name));
+      if (title && toolName === "load_skill") return { kind: "skill", kindLabel: t("kind::技能"), name: title };
+      if (title) return { kind: "skill", kindLabel: t("技能文件"), name: [title, str((args ?? {}).path)].filter(Boolean).join(" / ") };
+    }
     if (toolName === "get_integration" || toolName === "sample_source") {
       const name = integrationName((args ?? {})[toolName === "get_integration" ? "id" : "integration"]);
       if (name) return toolName === "get_integration" ? { kind: "tool", kindLabel: t("系统集成"), name: t("读取「{name}」", { name }) } : { kind: "ontology", kindLabel: t("本体"), name: t("取样「{name}」", { name }) };

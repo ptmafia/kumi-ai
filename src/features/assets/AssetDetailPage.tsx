@@ -29,7 +29,7 @@ import { TransferDialog } from "./TransferDialog";
 import { TRASHABLE, canTransfer, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
-import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { assetSourceLabel, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
@@ -41,17 +41,28 @@ type Versions = { status: "loading" } | { status: "error"; message: string } | {
 export function AssetDetailPage(props: { assetId: string; data: Bootstrap; refresh: () => Promise<void> }) {
   // 页面、文件、应用不在 bootstrap 里（资产多时 bootstrap 会很大）：打开时按需读取这一份；
   // 读不到或不是这三类（存下来的消息、数据表、目录……）交给 OtherAssetPage（它负责 404 与跳转）
-  const [state, setState] = useState<{ status: "loading" } | { status: "artifact"; asset: Asset } | { status: "other" }>({ status: "loading" });
+  const [state, setState] = useState<{ status: "loading" } | { status: "artifact"; asset: Asset } | { status: "other" } | { status: "error"; message: string }>({ status: "loading" });
   const reload = useCallback(async () => {
     try {
       const r = await api<Asset>(`/resources/${encodeURIComponent(props.assetId)}`);
       setState(r.kind === "artifact" ? { status: "artifact", asset: r } : { status: "other" });
-    } catch {
-      setState({ status: "other" });
+    } catch (e) {
+      // 服务出错（不是 404 / 403）：不当成「资产不存在」，原地写原因 + 重试（门槛 M01）
+      const status = (e as { status?: number }).status ?? 0;
+      setState(status >= 500 || status === 0 ? { status: "error", message: (e as Error).message } : { status: "other" });
     }
   }, [props.assetId]);
   useEffect(() => void reload(), [reload]);
   if (state.status === "loading") return <p className="m-8 text-ui text-ink-3">{t("正在加载…")}</p>;
+  if (state.status === "error")
+    return (
+      <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg md:m-8">
+        <span className="min-w-0 flex-1">{t("加载失败：{error}", { error: state.message })}</span>
+        <Button size="sm" variant="secondary" onClick={() => (setState({ status: "loading" }), void reload())}>
+          {t("重试")}
+        </Button>
+      </div>
+    );
   if (state.status === "other") return <OtherAssetPage assetId={props.assetId} data={props.data} refresh={props.refresh} />;
   return (
     <ArtifactDetail
@@ -184,10 +195,10 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const options: VersionOption[] =
     versions.status === "ready"
       ? [
-          { value: "current", label: t("当前 · v{n}", { n: current }) },
-          ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }) })),
+          { value: "current", label: t("当前 · v{n}", { n: current }), short: `v${current}`, hint: t("当前") },
+          ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }), short: `v${v.version}`, hint: t("存档于 {time}", { time: formatTime(v.createdAt) }) })),
         ]
-      : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本") }];
+      : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本"), short: versions.status === "loading" ? "…" : t("当前") }];
   const session = sourceSessionState(asset.data.sessionId, sourceSession);
 
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
@@ -274,7 +285,8 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
     <div className="flex min-h-0 flex-1 flex-col">
       <AssetHeader
         name={shownName}
-        meta={[assetAgentName(asset, data.resources), versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
+        source={assetSourceLabel(asset, data.resources, data.assistant?.agentId)}
+        meta={[versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
         exposure={meta ? <ExposureLabel item={meta} /> : undefined}
         description={asset.data.description}
         canEdit={canEdit}

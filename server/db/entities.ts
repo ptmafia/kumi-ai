@@ -283,6 +283,8 @@ export type UsageEventRow = {
   id: string; workspaceId: string; at: number; userId: string; source: string; sourceRef: string | null; runId: string | null; agentId: string | null; kind: string;
   providerId: string | null; model: string | null; managed: number; inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number;
   minutes: number; costMicros: number; credits: number;
+  /** 计费幂等键（迁移 1758000059050）：运行里正常结束的模型响应「<runId>:<会话轨道>:g|cmp:<记录里已定上下文的哈希>」（generation-params.ts meterKeyFor），运行外与出错 / 中止结束的为空 */
+  meterKey?: string | null;
 };
 export type ModelPriceRow = { id: string; model: string; tier: string; input: number; cacheRead: number; cacheWrite: number; output: number; effectiveFrom: number; createdAt: number };
 export type BillingInvoiceRow = {
@@ -330,6 +332,8 @@ export type RunCommandRow = { id: string; workspaceId: string; runId: string; ki
 /** 会话正文入库（server/engine/db-session）：元数据行与提交日志行。 */
 export type SessionMetaRow = { sessionId: string; workspaceId: string; createdAt: number; storageVersion: number; updatedAt: number };
 export type SessionCommitRow = { sessionId: string; seq: number; workspaceId: string; writes: string; timestamp: number };
+/** 会话所有权租约（pi-durable B1，迁移 1758000058000）：epoch 单调递增，提交按 (sessionId, ownerInstance, epoch) 条件更新做 fencing */
+export type SessionOwnerRow = { sessionId: string; ownerInstance: string; epoch: number; leaseUntil: number; updatedAt: number };
 /** 应用即扩展（spec 2026-10-06 §2.2 / §2.3）：安装记录与应用数据。JSON 列存文本。 */
 export type AppInstallRow = {
   id: string;
@@ -455,6 +459,7 @@ export let Spans: EntitySchema<SpanRow>;
 export let RunCommands: EntitySchema<RunCommandRow>;
 export let SessionMeta: EntitySchema<SessionMetaRow>;
 export let SessionCommits: EntitySchema<SessionCommitRow>;
+export let SessionOwners: EntitySchema<SessionOwnerRow>;
 export let AppInstalls: EntitySchema<AppInstallRow>;
 export let StoreListings: EntitySchema<StoreListingRow>;
 export let AppTokens: EntitySchema<AppTokenRow>;
@@ -1593,6 +1598,16 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       timestamp: ms({ nullable: false }),
     },
   });
+  SessionOwners = new EntitySchema<SessionOwnerRow>({
+    name: "session_owners",
+    columns: {
+      sessionId: key({ primary: true }),
+      ownerInstance: key({ nullable: false }),
+      epoch: ms({ nullable: false }),
+      leaseUntil: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+  });
 
   AppInstalls = new EntitySchema<AppInstallRow>({
     name: "app_installs",
@@ -1898,8 +1913,10 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       minutes: int({ nullable: false, default: 0 }),
       costMicros: i64({ default: 0 }),
       credits: i64({ default: 0 }),
+      meterKey: vc(200, true),
     },
     indices: [
+      { name: "uq_usage_events_meter_key", columns: ["meterKey"], unique: true },
       { name: "idx_usage_events_at", columns: ["workspaceId", "at"] },
       { name: "idx_usage_events_user", columns: ["workspaceId", "userId", "at"] },
       { name: "idx_usage_events_source", columns: ["workspaceId", "source", "at"] },
@@ -1998,7 +2015,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

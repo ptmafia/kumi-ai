@@ -13,7 +13,7 @@
 //      平台限流（429）只跳过、不重试、不计失败；
 //   6. 额度：每个工作空间每天最多 ONTOLOGY_RULE_CHECKS_PER_DAY 次查询（同查询合并后算一次），超了往后排 1 小时。
 import { createHash, randomUUID } from "node:crypto";
-import { In, IsNull, MoreThan } from "typeorm";
+import { In, IsNull, Like, MoreThan } from "typeorm";
 import { repo, tx } from "../db/data-source.ts";
 import { Memberships, Notifications, OntoObjects, OntoOwners, OntoRuleRuns, OntoRules, OntoRuleStates, type OntoRuleRow, type OntoRuleStateRow } from "../db/entities.ts";
 import { ApiError, audit, authorize, fail, type Context } from "../store";
@@ -722,6 +722,8 @@ const RATE_LIMITED = msg("平台限流了，这次跳过，下次照常检查");
 const REDIRECTED = msg("{n} 个收件人看不到这个本体，改发给了创建者");
 const NEW_VERSION = msg("从 v{v} 起用新口径");
 const BASELINE = msg("第一次检查：现在已经符合的 {n} 个只记下来，不补发通知");
+const REDELIVERED = msg("服务重启打断了这次检查的提醒，重启后已补发");
+const REDELIVERED_NO_RESPONSE = msg("服务重启打断了这次检查的提醒，重启后已补发；交给 Kumi 的分析与动作没有做完，需要的话手动再问一次");
 const DEFINITION_CODES = new Set(["unknown_segment", "unknown_metric", "segment_unavailable", "metric_unavailable", "unknown_type", "bad_segment", "bad_filter", "bad_group_by", "unpublished"]);
 
 function classify(e: unknown): Failure {
@@ -855,6 +857,8 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
     if (!moved.affected) continue;
     await writeRun(r, now, "paused", 0, { objects: [], count: 0, debounced: 0, recipients: {}, notes: [{ message: PAUSED_SKIP }] }).catch((e) => log.warn("自动规则暂停记录写入失败", { ruleId: r.id, err: e }));
   }
+  // 上一次检查写了运行记录、提醒还没发完就被重启打断的：先补发（门槛 G08）
+  await redeliverPending(rules, asset, now);
   const due = rules.filter((r) => r.status === "active" && r.nextCheckAt <= now);
 
   // 2. 按查询 + 创建者归并，先全部算完（冻结命中集合）
@@ -863,6 +867,8 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
   const runtimes = new Map<string, { ctx: Context; rt: OntologyRuntime } | null>();
   const computed = new Map<string, { hits: Hits } | { failure: Failure } | { quota: true }>();
   for (const [key, list] of groups) {
+    // 停机中止：这一组不算检查（不记失败、不挪下一次检查时间），接手的实例到点照常检查（门槛 G08）
+    if (o.signal?.aborted) break;
     const creator = list[0].createdBy;
     if (!runtimes.has(creator)) {
       const cctx = await authorize(creator, ws).catch(() => null);
@@ -880,6 +886,11 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
     try {
       computed.set(key, { hits: await computeHits(env.ctx, env.rt, list[0], tz, now, o.signal) });
     } catch (e) {
+      if (o.signal?.aborted) {
+        // 停机中止（例如平台请求挂着）：不是这条规则的失败，额度还回去，交给接手的实例补跑
+        await releaseDailyQuota(ws, "rule_checks", now).catch(() => undefined);
+        break;
+      }
       computed.set(key, { failure: classify(e) });
     }
   }
@@ -887,7 +898,8 @@ export async function checkDueRules(ctx: Context, ontologyId: string, now = sche
   // 3. 逐条处理
   let fired = 0;
   for (const [key, list] of groups) {
-    const c = computed.get(key)!;
+    const c = computed.get(key);
+    if (!c) continue;
     for (const rule of list) {
       try {
         if ("quota" in c) {
@@ -1007,7 +1019,10 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
   if (missing.length && hits.type) for (const [oid, t] of await nativeTitles(env.ctx, env.rt, hits.type, missing)) hits.titles.set(oid, t);
   const firedObjects: RuleFired[] = fire.map((oid) => ({ oid, title: hits.titles.get(oid) ?? "", ...(hits.values[oid] ? { values: hits.values[oid] } : {}) }));
   const detail: RuleRunDetail = { objects: firedObjects.slice(0, RULE_NOTIFY_LIST_MAX * 5), count: fire.length, debounced, recipients: {}, notes, ...(hits.v ? { v: hits.v } : {}), ...(baseline ? { baseline: true } : {}) };
+  // 有要提醒的：先记「提醒还没发完」，发完再去掉——中途重启时接手的实例按它补发（redeliverPending）
+  if (fire.length) detail.pendingDelivery = { type: hits.type, ...(hits.typeTitle ? { typeTitle: hits.typeTitle } : {}), event: leaveRule ? "leave" : "enter" };
   const runId = await writeRun(rule, now, "ok", hits.oids.size, detail);
+  delete detail.pendingDelivery;
   await repo(OntoRules).update({ id: rule.id }, { lastCheckAt: now, nextCheckAt: nextCheckAt(rule.check, tz, now), failures: 0 });
   if (!fire.length) return 0;
 
@@ -1034,6 +1049,41 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
   );
   await audit({ workspaceId: ws, userId: rule.createdBy, role: "member" }, "ontology.rule.fire", rule.id, { ontologyId: rule.ontologyId, runId, count: fire.length, recipients: Object.keys(detail.recipients).length });
   return fire.length;
+}
+
+/**
+ * 补发被重启打断的提醒（门槛 G08）：运行记录是 ok、还带着 pendingDelivery 的——上一次检查已经写了记录、挪了下一次检查时间，
+ * 但提醒没发完。这个本体的检查同一时间只有一个实例在跑（定时任务认领），所以开始检查时还挂着的就是被打断的。
+ * 按记录里的对象重新算收件人、发提醒（同一规则同一收件人 1 小时内未读的会合并，不会重复）；交给 Kumi 的分析与动作不重做，运行记录里写明。
+ */
+async function redeliverPending(rules: RuleRecord[], asset: LoadedAsset, now: number): Promise<void> {
+  if (!rules.length) return;
+  const ws = rules[0].workspaceId;
+  const runs = await repo(OntoRuleRuns).find({ where: { workspaceId: ws, ruleId: In(rules.map((r) => r.id)), status: "ok", fired: Like('%"pendingDelivery"%') }, take: 50 });
+  for (const run of runs) {
+    const detail = j<RuleRunDetail | null>(run.fired, null);
+    const rule = rules.find((r) => r.id === run.ruleId);
+    const pd = detail?.pendingDelivery;
+    if (!detail || !pd || !rule) continue;
+    try {
+      const cctx = await authorize(rule.createdBy, ws).catch(() => null);
+      if (cctx && detail.objects.length) {
+        const env = { ctx: cctx, rt: await loadRuntime({ ...cctx, trusted: false }, { ids: [rule.ontologyId] }) };
+        const lite: Hits = { oids: new Set(), titles: new Map(), values: {}, truncated: false, type: pd.type, ...(pd.typeTitle ? { typeTitle: pd.typeTitle } : {}) };
+        const { byUser, redirected } = await recipientsOf(rule, detail.objects, asset, env, now, pd.type);
+        if (redirected) detail.notes.push({ message: REDIRECTED, params: { n: redirected } });
+        for (const [userId, items] of byUser) {
+          detail.recipients[userId] = items.length;
+          await notifyFired(rule, userId, items, asset, run.id, lite, pd.event, now);
+        }
+      }
+      detail.notes.push({ message: rule.then.some((t) => !("notify" in t)) ? REDELIVERED_NO_RESPONSE : REDELIVERED });
+      delete detail.pendingDelivery;
+      await repo(OntoRuleRuns).update({ id: run.id }, { fired: JSON.stringify(detail) });
+    } catch (e) {
+      log.warn("补发自动规则提醒失败", { ruleId: rule.id, runId: run.id, err: e });
+    }
+  }
 }
 
 /** 收件人 → 自己的那部分对象。看不到本体的人改给创建者（返回改了几个人） */

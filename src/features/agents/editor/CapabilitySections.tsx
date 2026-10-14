@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { agentSkillToggle, builtinTools, looseTools, toolsOfSkill } from "@/features/connections/skills/skillTools";
 import { ArrowUpRight, CircleSlash, ShieldCheck, Undo2 } from "lucide-react";
 import type { AgentConfig, Resource } from "../../../../shared/types";
 import { AgentAvatar, agentAvatarProps } from "@/components/AgentAvatar";
@@ -20,7 +21,7 @@ import { BUILTIN_GROUP_TEXT, bindableSkills, skillDescription, skillDisplayName 
 import { BUILTIN_GROUPS, builtinEnvOf, groupActive, groupReady, setBuiltinGroup } from "../../../../shared/builtin-skills.ts";
 import { AppGapNote } from "../appReadiness";
 import type { AgentForm, SectionProps } from "./useAgentForm";
-import { builderAgentIds } from "@/app/builderAgents";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 
 type Item = { id: string; title: string; searchText?: string; leading?: ReactNode; tags?: ReactNode; description?: ReactNode; hint?: (checked: boolean) => ReactNode };
 
@@ -35,7 +36,10 @@ function ChoiceGroup({
   hidden = 0,
   empty,
   items,
+  onToggle,
 }: {
+  /** 勾选时另有联动（技能带上它附带的工具）；不给就只改这一项 */
+  onToggle?: (id: string, on: boolean) => void;
   field: IdListKey;
   title: string;
   manage?: Route;
@@ -88,7 +92,7 @@ function ChoiceGroup({
             </>
           }
           checkboxProps={guard}
-          onToggle={(id) => form.set(field, toggleId(selected, id))}
+          onToggle={(id) => (onToggle ? onToggle(id, !selected.includes(id)) : form.set(field, toggleId(selected, id)))}
           items={items.map((it) => {
             const checked = selected.includes(it.id);
             // 查看者不置灰（只读 ≠ 禁用），所以上限规则只对可编辑的用户生效
@@ -132,7 +136,9 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "skillIds")}
         hidden={countOf(hidden, "skillIds")}
-        empty={t("还没有技能。先上传 SKILL.md 或完整的 ZIP 技能包，再绑定给 Agent。")}
+        empty={t("还没有技能。先在「连接与能力 → 技能」里新建或上传。")}
+        // 技能附带的工具跟着技能一起绑定 / 解绑（一致性审查附录 A-10：工具并进技能）
+        onToggle={(id, on) => form.update(agentSkillToggle({ skillIds: form.draft.skillIds, toolIds: form.draft.toolIds }, data.resources, id, on))}
         // 内置技能在下面单独一组（开关的视图），不按资源勾进 skillIds；老配置里已勾上的仍列出来，好取消
         items={bindableSkills(of("skill"), form.draft.skillIds).map((s) => ({
           id: s.id,
@@ -146,7 +152,10 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
           description: (
             <>
               {skillDescription(s)}
-              <span className="block text-ink-3">{(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}</span>
+              <span className="block text-ink-3">
+                {(s.data?.files?.length ?? 0) === 1 ? t("1 个文件 · 按需加载") : t("{n} 个文件 · 按需加载", { n: s.data?.files?.length ?? 0 })}
+                {toolsOfSkill(data.resources, s.id).length > 0 && <> · {t("附带 {n} 个工具", { n: toolsOfSkill(data.resources, s.id).length })}</>}
+              </span>
             </>
           ),
         }))}
@@ -156,12 +165,13 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         form={form}
         readOnly={readOnly}
         field="toolIds"
-        title={FIELD_LABEL.toolIds}
-        manage={{ name: "connections", tab: "tools" }}
+        title={t("内置工具")}
+        manage={{ name: "connections", tab: "skills" }}
         dangling={countOf(dangling, "toolIds")}
         hidden={countOf(hidden, "toolIds")}
         empty={t("还没有工具。")}
-        items={of("tool").map((tool) => {
+        // 技能附带的工具不在这里单独勾（跟着技能走，附录 A-10）；这里只列内置工具和没归到技能下的
+        items={[...builtinTools(of("tool"), { demo: true }), ...looseTools(data.resources)].map((tool) => {
           const tag = toolTags(tool);
           return {
             id: tool.id,
@@ -196,7 +206,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "mcp" }}
         dangling={countOf(dangling, "mcpIds")}
         hidden={countOf(hidden, "mcpIds")}
-        empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 与 SSE 连接。")}
+        empty={t("尚未添加 MCP 服务。支持 Streamable HTTP 连接。")}
         items={of("mcp").map((m) => {
           const st = mcpState(m);
           return {
@@ -223,7 +233,7 @@ export function CapabilityChoices({ form, readOnly, data }: SectionProps) {
         manage={{ name: "connections", tab: "integrations" }}
         dangling={countOf(dangling, "integrationIds")}
         hidden={countOf(hidden, "integrationIds")}
-        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里让集成构建助手帮你新建。")}
+        empty={t("还没有系统集成。可以在「连接与能力 → 系统集成」里点「接入数据」，让 Kumi 帮你接上。")}
         items={of("integration").map((i) => {
           const tag = integrationTags(i);
           const conn = connectionState(conns.map[i.id]);
@@ -314,9 +324,9 @@ export function BuiltinSkillChoices({ form, readOnly, data }: Omit<SectionProps,
 /** 表单草稿里决定内置技能的几个开关（form.update 只改这几项） */
 const builtinFlagsOf = (d: AgentForm["draft"]) => ({ skillCreator: d.skillCreator === true, appCreator: d.appCreator === true, sandboxTools: d.sandboxTools, integrationCreator: d.integrationCreator === true, ontologyCreator: d.ontologyCreator === true, interactiveUi: d.interactiveUi !== false });
 
-/** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置构建助手不列（已经勾上的仍列出来，好取消）。 */
+/** 「选择 Agent」对话框：除自己以外的 Agent，最多 5 个。内置的 Agent 不列（已经勾上的仍列出来，好取消）。 */
 export function SubAgentChoices({ form, readOnly, data, agentId }: SectionProps) {
-  const builders = builderAgentIds(data.settings ?? {});
+  const builders = hiddenAgentIds(data.settings ?? {});
   const others = data.resources.filter(
     (r) => r.kind === "agent" && r.id !== agentId && (!builders.includes(r.id) || form.draft.subAgentIds.includes(r.id)),
   ) as Resource<AgentConfig>[];
@@ -347,7 +357,7 @@ export function AutoApproveList({ form, readOnly, data }: SectionProps) {
   return (
     <div id={fieldDomId("autoApprove")} tabIndex={-1} className="flex flex-col gap-1.5 outline-none">
       <p className="m-0 text-ui font-medium text-ink">{FIELD_LABEL.autoApprove}</p>
-      <p className="m-0 text-caption text-ink-3">{t("在会话的确认卡上勾「以后自动允许」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("在会话的确认卡上勾「以后自动执行」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}</p>
       {list.length === 0 ? (
         <p className="m-0 text-caption text-ink-3">{t("还没有。")}</p>
       ) : (

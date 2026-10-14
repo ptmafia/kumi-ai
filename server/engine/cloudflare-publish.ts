@@ -23,7 +23,8 @@ import { readAssetFile, mimeOfFile, PROJECT_SKIP_DIRS, readStoredBytes, storeAss
 import { withoutSecrets } from "./apps/project";
 import { platformPublishConfig } from "./cloudflare-platform";
 import { posix } from "node:path";
-import type { ExecutionEnv } from "@earendil-works/pi-agent-core";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { ChordContext } from "./agent-types.ts";
 import { defaultManifest, parseManifest, type AppManifest } from "./apps/manifest";
 import { checkTablesForPublish } from "./tables/store";
 import { TOOL_WRAPPER_SOURCE } from "./apps/tool-wrapper";
@@ -794,7 +795,7 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
 export async function readSandboxManifest(
   env: ExecutionEnv,
   dir: string,
-  context: import("@earendil-works/pi-agent-core").Context,
+  context: ChordContext,
 ): Promise<{ manifest: AppManifest; tools?: string; dir: string } | undefined> {
   let d = dir.replace(/\/+$/, "") || "/";
   for (let i = 0; i < 3; i++) {

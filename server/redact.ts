@@ -149,7 +149,7 @@ export function makeRedactor(secrets: Iterable<string>): Redactor {
  * 流式文本增量的脱敏（text_delta）。真实 provider 一次只吐几个字符，逐段脱敏时任何
  * 一段都不含完整密钥，而每段都会单独落一行 events 并回放给所有 SSE 客户端——拼起来
  * 就是原文。所以这里带一个保留缓冲：
- * - 每来一段就追加进缓冲，只发出到最后一个安全边界（空白、引号、括号、逗号等）为止
+ * - 每来一段就追加进缓冲，只发出到最后一个安全边界（空白、引号、括号、逗号、中文标点等）为止
  *   的部分，末尾那个还没写完的"词"留着；
  * - 如果切点落在某个已识别的密钥 / 模式匹配中间，切点退到匹配开头；
  * - 末尾没有边界的词最多留 max(最长已知密钥形式 + 16, 128) 个字符，超过就强制切；
@@ -160,7 +160,9 @@ export function makeRedactor(secrets: Iterable<string>): Redactor {
  * 发出的各段拼起来等于（或非常接近）redact(全文)。已知边界：本身含空白 / 引号的密钥
  * 如果还没写完，它前半截可能已经发出。
  */
-const BOUNDARY = /[\s"'`<>()[\]{},;]/;
+// 中文标点也是断点（否则中文回复首句要攒到 128 字符上限或 flush 才发出）；换行属于 \s。
+// 已识别的密钥 / 模式都不含这些全角标点，切在它们上不会把密钥劈开（切点落在匹配中间时仍会退回匹配开头）。
+const BOUNDARY = /[\s"'`<>()[\]{},;，。！？；：、]/;
 const CONTEXT = 64;
 export function createStreamRedactor(redact: Redactor, out: (chunk: string) => void) {
   let raw = "";

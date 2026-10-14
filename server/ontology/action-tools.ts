@@ -4,17 +4,16 @@
 // - approval.when 为真：tc.forced 返回 note——自动运行、免确认名单都不跳过（server/engine/approval.ts）。
 // - 集成动作（P1 N3，改广告平台的设置）：每次都要人确认（tc.forced 一律非空，Solo、免确认名单都不放行）；确认卡是集成动作自己的预览
 //   加本体动作的说明（action-preview.ts integrationActionPreview）；执行只调一次集成、不重试，结果不明时如实告诉用户去平台核对。
-//   缺写动作 / 缺授权：不发确认卡，原因末尾带结构化的下一步（会话步骤出「让集成构建助手补上」「去连接」）。
+//   缺写动作 / 缺授权：不发确认卡，原因末尾带结构化的下一步（会话步骤出「让接入数据（Kumi）补上」「去连接」）。
 // - 执行：check → 绑定还在、运行者还看得到（guard）→ 重读 Agent 配置，动作还在 ontology.actions → 按最新已发布定义重装运行时、
 //   动作还在 → 运行者对类型所在本体有编辑权限 → 评估运行一律拒绝 → 重跑 planAction（修改后执行也会重新检查）→ executeAction。
 //   权限撤销 403。
 // - 只为运行者能编辑的动作编译工具（看得到但不能改的本体，动作不出现）。
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, audit, fail, resource, updateResource, type Context } from "../store";
 import { getAsset } from "../assets/repo";
-import { peekHarness } from "../engine/registry";
 import { loadRuntime } from "./runtime.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
@@ -97,12 +96,12 @@ async function isEvalSession(tc: ToolContext): Promise<boolean> {
 }
 
 /** 编译绑定的动作工具（tc.ontology.actions 已按 Agent 配置里选的动作过滤）；运行者是 Agent 的编辑者时另有 enable_ontology_action */
-export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   const rt = tc.ontology;
   if (!rt) return [];
   // 基准问题评估（P1 E2 变更前后）：本体里的全部动作都是记录模式——只计划、不执行，不要确认
   if (tc.ontologyEval) return compileRecordTools(tc, kit, rt);
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+  const tools: KumiTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
     const t = await compileActionTool(tc, kit, rt, name, a);
     if (t) tools.push(t);
@@ -113,7 +112,7 @@ export async function compileOntologyActionTools(tc: ToolContext, kit: OntologyT
 }
 
 /** 一个动作的工具；类型不在了、运行者不能编辑时 null */
-async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime, name: string, a: RuntimeAction): Promise<AgentHarnessTool<ToolContext> | null> {
+async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime, name: string, a: RuntimeAction): Promise<KumiTool<ToolContext> | null> {
   {
     let typeTitle: string;
     try {
@@ -249,7 +248,7 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
           note: plan.forcedNote ? interpolate("已按用户确认执行（这次必须确认：{note}）。在回答里说明改了什么", { note: plan.forcedNote }) : "已执行。在回答里说明改了什么",
         });
       },
-    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never;
+    } as KumiTool<ToolContext, typeof schema, Record<string, never>> as never;
   }
 }
 
@@ -267,8 +266,8 @@ const RECORDED_NOTE = "评估：已记录计划，没有执行。直接说明你
  * 不要确认；执行 = 按这份定义 planAction（前置条件、验证规则照常检查），通过就以记录模式「执行」（不写对象、不调集成），
  * 结果带 evalAction（动作、对象标题、参数、是否被拦下）给 expected_action 判分；被拦下时结果写原因并标 refused。
  */
-async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext>[]> {
-  const out: AgentHarnessTool<ToolContext>[] = [];
+async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<KumiTool<ToolContext>[]> {
+  const out: KumiTool<ToolContext>[] = [];
   for (const [name, a] of [...rt.actions].sort(([x], [y]) => x.localeCompare(y))) {
     let typeTitle: string;
     try {
@@ -297,7 +296,7 @@ async function compileRecordTools(tc: ToolContext, kit: OntologyToolKit, rt: Ont
         await executeAction(asUser(toolContext.ctx), rt, a, plan, args, { actionId, via: "eval", record: true, signal: context.abortSignal });
         return kit.textResult({ [EVAL_ACTION_KEY]: evalAction, note: RECORDED_NOTE });
       },
-    } as AgentHarnessTool<ToolContext, typeof schema, Record<string, never>> as never);
+    } as KumiTool<ToolContext, typeof schema, Record<string, never>> as never);
   }
   return out;
 }
@@ -338,7 +337,7 @@ async function canEditAgent(ctx: Context, agentId: string): Promise<boolean> {
  * 确认后写进 Agent 配置的 ontology.actions，并在**这次运行里**马上编译出动作工具（不用去 Agent 编辑页）。审计 ontology.agent_action.enable。
  * 只在运行者能编辑 Agent、还有没打开的动作时编译；评估运行拒绝。
  */
-async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<AgentHarnessTool<ToolContext> | null> {
+async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: OntologyRuntime): Promise<KumiTool<ToolContext> | null> {
   if (!tc.agentId || !(await canEditAgent(tc.ctx, tc.agentId))) return null;
   const cfg = (await agentCfgOf(tc));
   const bound = cfg.ontology?.actions ?? [];
@@ -389,12 +388,10 @@ async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         const rtNow = toolContext.ontology;
         if (rtNow) rtNow.actions.set(want, action!);
         const tool = rtNow ? await compileActionTool(toolContext, kit, rtNow, want, action!) : null;
-        const entry = peekHarness(toolContext.ctx.workspaceId, toolContext.sessionId);
-        if (tool && entry && toolContext.lane) {
-          const existing = await entry.harness.getTools(context);
-          if (!existing.some((t) => t.name === tool.name)) await entry.harness.setTools([...existing, tool], context);
-          const active = await toolContext.lane.getActiveTools(context);
-          if (!active.includes(tool.name)) await toolContext.lane.setActiveTools([...active, tool.name], context);
+        const durable = runOf(toolContext.runId)?.durable;
+        if (tool && durable) {
+          // 工具补装进会话的 kumi-tools 扩展（registry 同名替换）并 configure 激活，下一次请求生效
+          await durable.addTools([tool]);
           live = true;
         }
       } catch (e) {
@@ -408,5 +405,5 @@ async function compileEnableTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
         note: live ? `已打开「${action!.title}」：现在就可以调用 ${actionToolName(want)}。` : `已打开「${action!.title}」：从下一条消息起可以用。请告诉用户再说一次要做的事。`,
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof parameters, Record<string, never>> as never;
+  } as KumiTool<ToolContext, typeof parameters, Record<string, never>> as never;
 }

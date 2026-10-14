@@ -475,7 +475,7 @@ export function BusinessMap({
                       onClick={() => onAskLinks(askTypes(b.id))}
                       onKeyDown={key(() => onAskLinks(askTypes(b.id)))}
                     >
-                      <title>{t("打开构建助手，让它看看这些类型和谁有关")}</title>
+                      <title>{t("打开 Kumi，让它看看这些类型和谁有关")}</title>
                       <rect x={b.ask.x} y={b.ask.y} width={b.ask.w} height={b.ask.h} rx={8} strokeWidth={1.25} strokeDasharray="5 4" style={{ fill: "var(--surface)", stroke: "var(--accent-ring)" }} />
                       <text x={b.ask.x + b.ask.w / 2} y={b.ask.y + b.ask.h / 2} textAnchor="middle" className="text-ui font-medium" style={{ fill: "var(--accent-ink)" }}>
                         {wrap2(t("+ 让助手补关系"), b.ask.w - 24).map((line, i, all) => (

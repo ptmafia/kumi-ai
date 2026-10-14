@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { announcementOf, createTickers, formatElapsed, nextPhaseStart, HINT_LONG_MS, reasonedText, TIMER_AFTER_MS, waitedText, waitHint, workingMs, type PhaseStart, type RunActivity } from "./runActivity";
 import type { Step, TurnItem } from "./types";
+import { scrollMotion } from "@/lib/motion";
 
 const tickers = createTickers();
 
@@ -51,7 +52,7 @@ export function LiveStatus({ activity }: { activity: RunActivity }) {
   return (
     <span data-run-activity={activity.kind} className={cn("flex min-w-0 items-center gap-1", activity.waiting ? "text-warn-fg" : "text-ink-3")}>
       <span aria-hidden>·</span>
-      <span className={cn("min-w-0 truncate", !activity.waiting && "run-shimmer")} title={activity.text}>
+      <span className={cn("min-w-0 truncate", !activity.waiting && "run-shimmer")} title={activity.text} data-shimmer={activity.waiting ? undefined : activity.text}>
         {activity.text}
       </span>
       {ticking && ms >= TIMER_AFTER_MS && <span className="shrink-0 tabular-nums">· {formatElapsed(ms)}</span>}
@@ -143,7 +144,7 @@ export function lastTurnSteps(turns: { items: TurnItem[] }[]): Step[] {
 function jump(root: HTMLElement | null, selector: string, last = false) {
   const all = root?.querySelectorAll<HTMLElement>(selector);
   const el = all?.length ? all[last ? all.length - 1 : 0] : null;
-  el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  el?.scrollIntoView({ behavior: scrollMotion(), block: "center" });
 }
 
 /**
@@ -179,20 +180,24 @@ export function RunStatusBar({
   const elapsed = running && startedAt ? formatElapsed(workingMs({ startedAt, now: waiting ? waitingSince! : now, waitedMs, waitingSince })) : null;
   const waited = waitedText(waitedMs + (waiting ? Math.max(0, now - waitingSince!) : 0));
   const parts = [
-    {
+    // 等你确认 / 回答时：不显示停住的计时，只写「等你确认」（UX 审查 #23，见下面的 awaiting 段；用时与「另等你 N」在悬停提示里）
+    !(waiting || (!running && counts.awaiting > 0)) && {
       key: "running",
       text: elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
       short: elapsed ?? t("运行中"),
       cls: "text-ink-3",
       go: counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
-    },
+        },
     counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
     // 失败后又用同一个工具成功了：不算失败，只如实说一句（灰色、不可点；步骤列表里那一步仍标失败）
     (counts.recovered ?? 0) > 0 && { key: "recovered", text: t("{n} 个已自行处理", { n: counts.recovered! }), short: t("{n} 个已自行处理", { n: counts.recovered! }), cls: "text-ink-3", go: undefined },
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项
-    counts.awaiting > 0 && { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), short: t("{n} 项待处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") },
+    counts.awaiting > 0 &&
+      (waiting || !running
+        ? { key: "awaiting", text: counts.awaiting === 1 ? t("等你确认") : t("{n} 项等你确认", { n: counts.awaiting }), short: counts.awaiting === 1 ? t("等你确认") : t("{n} 项等你确认", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") }
+        : { key: "awaiting", text: t("{n} 项等你处理", { n: counts.awaiting }), short: t("{n} 项待处理", { n: counts.awaiting }), cls: "text-warn-fg", go: () => jump(scrollRoot, "[data-approval],[data-question]") }),
   ].filter((x): x is Exclude<typeof x, false> => !!x);
-  const full = [...parts.map((p) => p.text), ...(waited ? [waited] : [])].join(" · ");
+  const full = [...(waiting && elapsed ? [t("运行中 · {time}", { time: elapsed })] : []), ...parts.map((p) => p.text), ...(waited ? [waited] : [])].join(" · ");
   return (
     // 窄的时候可以收缩、超出的藏起来（全文在悬停里），不把右边的停止键挤出去（走查 9：420 宽右下的停止键被裁掉）；
     // 放不下时先截「运行中 · 用时」，失败、待处理照常显示

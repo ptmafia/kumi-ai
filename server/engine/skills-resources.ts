@@ -10,7 +10,7 @@
 // （server/skills.ts 的 skillFile），filePath 是给模型看的虚拟位置——Kumi 没有把技能
 // 目录暴露成真实文件系统，模型读全文走 load_skill / read_skill_file 两个工具
 // （Phase 9 接入沙箱 ExecutionEnv 后，filePath 会换成沙箱里的真实路径）。
-import type { PromptTemplate, Skill } from "@earendil-works/pi-agent-core";
+import { type PromptTemplate, type Skill } from "./agent-types.ts";
 import type { Context } from "../store";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 

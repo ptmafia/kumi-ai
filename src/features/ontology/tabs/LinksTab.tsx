@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { joinList, t } from "@/lib/i18n";
 import { isMetricReuse, metricKey, type LinkDef, type MetricDef, type OntologyDef } from "../../../../shared/ontology/types.ts";
-import { openOntologyAssistant } from "../api";
+import { buildOntology, ontologyTarget } from "../api";
 import { BusinessMap } from "../BusinessMap";
 import { DataView } from "../DataView";
 import { metricDataStatus, typeDataStatus, type StatusEnv } from "../dataStatus";
@@ -117,7 +117,7 @@ export function LinksTab({
         className="flex-none"
         icon={Waypoints}
         title={t("还没有对象类型")}
-        description={t("关系图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义或者从模板开始。")}
+        description={t("关系图画出业务里有哪些东西、数据从哪来、怎么连在一起、能算哪些指标。先导入定义，或者用营销起步模板开始。")}
       />
     );
 
@@ -156,7 +156,7 @@ export function LinksTab({
           onMetric={openMetricByName}
           onEdge={openLinkById}
           {...(detail.canEdit
-            ? { onAskLinks: (types: string[]) => void openOntologyAssistant(undefined, t("本体「{name}」（{id}）里的{types}还没有关系，帮我看看它们和谁有关", { name: detail.name, id: layer === "core" ? "core" : detail.id, types: joinList(types) })) }
+            ? { onAskLinks: (types: string[]) => buildOntology(t("本体「{name}」（{id}）里的{types}还没有关系，帮我看看它们和谁有关", { name: detail.name, id: layer === "core" ? "core" : detail.id, types: joinList(types) }), ontologyTarget(detail)) }
             : {})}
         />
       ) : view === "data" ? (

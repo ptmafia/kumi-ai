@@ -8,7 +8,7 @@
  *
  * 协议与 sandbox/local-executor、sandbox/e2b-executor 相同（docs/SANDBOX.md）：
  *   POST /env/open {key} → {envId, cwd}      envId 就是规范化后的 key（Durable Object 自己保持状态）
- *   POST /env/exec {envId, command, cwd?, env?, timeout?, maxOutputBytes?}
+ *   POST /env/exec {envId, command | argv, cwd?, env?, timeout?, maxOutputBytes?, spill?}
  *   POST /env/fs   {envId, op, path, …}       fs 失败用 200 + {ok:false, error:{code,message,path}}
  *   POST /env/expose {envId, port} → {url}
  *   POST /env/close {envId}                   不销毁（SDK 的 sleepAfter 负责休眠回收）；destroy:true 才销毁
@@ -42,10 +42,19 @@ function absIn(p) {
   return "/" + parts.join("/");
 }
 
+const countNl = (b, from, to) => {
+  let n = 0;
+  for (let i = from; i < to; i++) if (b[i] === 0x0a) n++;
+  return n;
+};
+/** 按字节保留尾部（切在 UTF-8 字符边界上），并报告丢掉的字节 / 换行数（调用方据此统计输出窗口的 skipped） */
 const tail = (s, max) => {
   const b = new TextEncoder().encode(s ?? "");
-  if (b.length <= max) return { text: s ?? "", truncated: false };
-  return { text: new TextDecoder().decode(b.slice(b.length - max)), truncated: true };
+  let start = b.length > max ? b.length - max : 0;
+  while (start > 0 && start < b.length && (b[start] & 0xc0) === 0x80) start++;
+  const omitted = { bytes: start, newlines: countNl(b, 0, start), endsWithNewline: start > 0 && b[start - 1] === 0x0a };
+  if (start === 0) return { text: s ?? "", truncated: false, omitted };
+  return { text: new TextDecoder().decode(b.slice(start)), truncated: true, omitted };
 };
 
 async function sh(sb, cmd, opts = {}) {
@@ -137,6 +146,18 @@ async function fsOp(sb, body) {
       const r = await sh(sb, `readlink -e ${sq(path)}`);
       return r.exitCode === 0 && r.stdout.trim() ? okv(r.stdout.trim()) : fileErrFrom(r.stderr || "No such file", path);
     }
+    case "truncate": {
+      const size = Number(body.size);
+      if (!Number.isSafeInteger(size) || size < 0) return ferr("invalid", "size 需为非负整数", path);
+      const r = await sh(sb, `test -e ${sq(path)} || { echo 'No such file' >&2; exit 1; }; truncate -s ${size} -- ${sq(path)}`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "flush": {
+      const r = await sh(sb, `test -e ${sq(path)} || { echo 'No such file' >&2; exit 1; }; sync -- ${sq(path)}`);
+      return r.exitCode === 0 ? okv(undefined) : fileErrFrom(r.stderr, path);
+    }
+    case "scan":
+      return scanOp(sb, body);
     case "absolute":
       return okv(path);
     case "join":
@@ -167,20 +188,79 @@ function atobUtf8(b64) {
   return new TextDecoder().decode(bytes);
 }
 
+/** find -name 的字面量匹配：转义通配符 */
+const globLiteral = (name) => String(name).replace(/[\\*?[\]]/g, (c) => `\\${c}`);
+const SCAN_FMT = `'%y|%s|%T@|%i|%p\\n'`;
+const SCAN_KIND = { d: "directory", l: "symlink" };
+
+/**
+ * 监视用的快照（op: "scan"）：每个目标跟随符号链接（find -H）取自身，是目录时列出其下条目（recursive 时整棵树、
+ * 不跟随下面的符号链接；exclude 的名字与隐藏条目剪掉）。一条 shell 命令完成；条目超过 maxEntries 时 truncated。
+ */
+async function scanOp(sb, body) {
+  const max = Math.max(1, Math.min(Number(body.maxEntries) || 10_000, 100_000));
+  const parts = [];
+  for (const t of Array.isArray(body.targets) ? body.targets : []) {
+    const p = sq(absIn(t?.path));
+    const names = [...(t?.exclude?.hidden ? [".*"] : []), ...(Array.isArray(t?.exclude?.names) ? t.exclude.names.map(globLiteral) : [])];
+    const prune = names.length ? `\\( ${names.map((n) => `-name ${sq(n)}`).join(" -o ")} \\) -prune -o` : "";
+    const depth = t?.recursive ? "" : "-maxdepth 1";
+    parts.push(`{ find -H ${p} -maxdepth 0 -printf ${SCAN_FMT}; if [ -d ${p} ]; then find -H ${p} -mindepth 1 ${depth} ${prune} -printf ${SCAN_FMT}; fi; } 2>/dev/null`);
+  }
+  if (!parts.length) return okv({ entries: [], truncated: false });
+  const r = await sh(sb, `{ ${parts.join("; ")}; } | head -n ${max + 1}`);
+  const lines = r.stdout.split("\n").filter(Boolean);
+  const entries = lines.slice(0, max).map((line) => {
+    const [y, size, mtime, ino, ...rest] = line.split("|");
+    return { path: rest.join("|"), kind: SCAN_KIND[y] ?? "file", size: Number(size), mtimeMs: Math.round(Number(mtime) * 1000), ino: Number(ino) };
+  });
+  return okv({ entries, truncated: lines.length > max });
+}
+
 async function execOp(sb, body) {
-  if (typeof body.command !== "string" || !body.command) throw Object.assign(new Error("command 缺失"), { status: 400 });
+  const argv = Array.isArray(body.argv) ? body.argv.map(String) : undefined;
+  if (argv ? !argv.length : typeof body.command !== "string" || !body.command) throw Object.assign(new Error("command 缺失"), { status: 400 });
+  // argv：参数逐个加引号后 exec，程序直接拿到原样参数（不经 shell 解析）
+  const command = argv ? `exec ${argv.map(sq).join(" ")}` : body.command;
   const maxOut = Math.max(1, Number(body.maxOutputBytes) || MAX_OUT);
   const timeoutMs = body.timeout ? Number(body.timeout) * 1000 : 600_000;
   let r;
   try {
-    r = await sh(sb, body.command, { cwd: body.cwd ? absIn(body.cwd) : HOME, env: body.env && typeof body.env === "object" ? body.env : undefined, timeout: timeoutMs });
+    r = await sh(sb, command, { cwd: body.cwd ? absIn(body.cwd) : HOME, env: body.env && typeof body.env === "object" ? body.env : undefined, timeout: timeoutMs });
   } catch (e) {
     const m = String(e?.message || e);
     return { ok: false, error: { code: /time ?out/i.test(m) ? "timeout" : "unknown", message: m } };
   }
+  // exec 找不到程序：bash 报 not found / No such file 并以 127 退出
+  if (argv && (r.exitCode === 127 || r.exitCode === 126) && /exec: .*(not found|No such file|Permission denied|cannot execute)/i.test(r.stderr)) {
+    return { ok: false, error: { code: "spawn_error", message: r.stderr.trim() } };
+  }
+  let spillPath;
+  const spill = body.spill && typeof body.spill === "object" ? body.spill : undefined;
+  if (spill) {
+    const all = `${r.stdout}${r.stderr}`;
+    const bytes = new TextEncoder().encode(all).length;
+    const lines = all.split("\n").length - 1;
+    if (bytes > (Number(spill.afterBytes) || Infinity) || lines > (Number(spill.afterLines) || Infinity)) {
+      const p = `/tmp/output-${crypto.randomUUID()}.log`;
+      try {
+        await sb.writeFile(p, btoaUtf8(all), { encoding: "base64" });
+        spillPath = p;
+      } catch {
+        /* 落盘失败不影响命令结果 */
+      }
+    }
+  }
   const so = tail(r.stdout, maxOut);
   const se = tail(r.stderr, maxOut);
-  return okv({ exitCode: r.exitCode, stdout: so.text, stderr: se.text, truncated: so.truncated || se.truncated });
+  return okv({
+    exitCode: r.exitCode,
+    stdout: so.text,
+    stderr: se.text,
+    truncated: so.truncated || se.truncated,
+    omitted: { stdout: so.omitted, stderr: se.omitted },
+    ...(spillPath ? { spillPath } : {}),
+  });
 }
 
 /** 处理一个 /env 请求；不是 /env/* 的路径返回 null（交给 Worker 的其他逻辑，例如预览代理）。 */
@@ -191,6 +271,22 @@ const PREVIEW_PATH = /^\/previews\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(\d{4
  * 页面里以 / 开头的绝对路径（Vite 开发服务器的 /@vite/client、/src/main.ts，构建产物的 /assets/…）丢了前缀，
  * 按同源 Referer 回到所属沙箱；/env 协议请求从不按 Referer 路由。不是预览请求返回 undefined。
  */
+/**
+ * 预览页面的出网限制（安全复审 O）：预览里的应用经 Kumi SDK（宿主页面的 postMessage 通道，不走网络）拿到的是打开预览的人的数据；
+ * 浏览器里只许连回预览自己的源（connect-src 'self'：fetch / XHR / WebSocket / EventSource / sendBeacon），不能直接发到别的站点。
+ * 用 append：应用自己设的 CSP 照样生效（多条策略同时生效，取交集）。只加在 HTML 文档上；101（WebSocket 升级）原样返回。
+ * 注意：同源的服务端（沙箱里的进程）能访问外网，这一条拦不住「先发给自己的服务、再由服务转出去」（docs/SANDBOX.md）。
+ */
+export const PREVIEW_CSP = "connect-src 'self'";
+export function withPreviewPolicy(res) {
+  if (!res || res.status === 101 || res.webSocket) return res;
+  const type = res.headers.get("content-type") || "";
+  if (!/text\/html/i.test(type)) return res;
+  const headers = new Headers(res.headers);
+  headers.append("Content-Security-Policy", PREVIEW_CSP);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export function previewTargetOf(url, referer) {
   const m = PREVIEW_PATH.exec(url.pathname);
   if (m) return { id: m[1], port: Number(m[2]), path: m[3] ?? null };

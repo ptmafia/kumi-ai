@@ -2,9 +2,9 @@
 // 会通知别人，所以需要确认：确认卡上是「评审单的样子」（哪张卡片、评审人、截止时间、说明），这三项是 editable——
 // 与写操作的「修改后执行」同一套（审批钩子存预览、decision 带 args、harness 再校验一次后用改后的参数执行）。
 // 只在 Agent 开着交互卡片、而且这次运行有人能回答时提供（server/engine/interactive.ts）。
+import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
 import { In } from "typeorm";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { Memberships, Users } from "../../db/entities.ts";
 import { findCard } from "./actions";
@@ -103,7 +103,7 @@ export async function startReviewPreview(tc: ToolContext, raw: unknown): Promise
   };
 }
 
-export function startReviewTool(): AgentHarnessTool<ToolContext, typeof params> {
+export function startReviewTool(): KumiTool<ToolContext, typeof params> {
   return {
     name: START_REVIEW,
     label: "发起评审",

@@ -48,7 +48,8 @@ export function sessionBadges(s: Session, currentSessionId: string | null = null
   };
 }
 
-const waiting = (s: Pick<Session, "activeRun" | "activeRunStatus">) => !!s.activeRun && s.activeRunStatus === "awaiting_approval";
+/** 在等我处理：运行在等人，且不是在等别人（别人发起的运行，服务端给 pendingCount 0，安全复审 K） */
+const waiting = (s: Pick<Session, "activeRun" | "activeRunStatus"> & { pendingCount?: number }) => !!s.activeRun && s.activeRunStatus === "awaiting_approval" && s.pendingCount !== 0;
 /**
  * 等你处理的确认与提问总数（K-31：浏览器标签标题上提醒，离开页面也看得到；侧栏「等你处理 N」）：在等人的会话各自的 pendingCount 加起来，
  * 与会话里运行状态条的「N 项等你处理」是同一个口径。服务端还没给出数（旧数据、刚变成等人）时这个会话按 1 算。
@@ -78,9 +79,10 @@ export function activityChanged(
 
 export type SessionAction = "rename" | "export" | "archive" | "unarchive" | "delete";
 
+/** 「导出 JSON」只给编辑者以上（一致性审查附录 A-23：面向开发者的原始数据，不常驻在每个人的菜单里） */
 export function sessionMenuActions(s: Session, role: Role): SessionAction[] {
-  if (role === "viewer") return ["export"];
-  return ["rename", "export", s.archived ? "unarchive" : "archive", "delete"];
+  if (role === "viewer") return [];
+  return ["rename", ...(role === "owner" || role === "editor" ? (["export"] as const) : []), s.archived ? "unarchive" : "archive", "delete"];
 }
 
 /** 服务端对运行中的会话，归档和删除都会返回 409；前端提前禁用，并说明原因（spec §14.1 规则 2）。 */

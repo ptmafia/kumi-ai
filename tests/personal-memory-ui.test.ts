@@ -4,10 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { clearConfirmText, memorySourceText, MemoryRow } from "../src/features/settings/PersonalizationPage.tsx";
+import { clearConfirmText, memorySourceText, MemoryRow, WorkspaceMemorySwitch } from "../src/features/settings/PersonalizationPage.tsx";
 import { MemoryNoticeLine, memoryNoticeText } from "../src/features/conversation/MemoryNotice.tsx";
 import { createLabeler } from "../src/features/conversation/labels.ts";
-import { PersonalMemorySection, personalMemoryEnabled } from "../src/features/settings/DataPage.tsx";
+import { personalMemoryEnabled } from "../src/features/settings/DataPage.tsx";
 import { SETTINGS_LABEL } from "../src/features/settings/nav.ts";
 
 const item = (over: Record<string, unknown> = {}) =>
@@ -17,11 +17,11 @@ test("设置分区名：个性化", () => {
   assert.equal(SETTINGS_LABEL.personalization, "个性化");
 });
 
-test("来源说明：来自哪段对话 / 已删除的对话 / 你修改过 / 你让 AI 记住的", () => {
+test("来源说明：来自哪段对话 / 已删除的对话 / 你修改过 / 你让 Kumi 记住的", () => {
   assert.equal(memorySourceText(item()), "来自「投放周报」");
   assert.equal(memorySourceText(item({ source: { deleted: true } })), "来自已删除的对话");
   assert.equal(memorySourceText(item({ origin: "user" })), "你修改过");
-  assert.equal(memorySourceText(item({ origin: "agent", source: null })), "你在对话里让 AI 记住的");
+  assert.equal(memorySourceText(item({ origin: "agent", source: null })), "你在对话里让 Kumi 记住的");
   assert.equal(memorySourceText(item({ source: null })), "");
 });
 
@@ -60,15 +60,11 @@ test("工具步骤名：个人记忆的 remember 用内容开头；forget_memory
   assert.equal(label("forget_memory", { id: "memory_abc" }).name, "停用记忆");
 });
 
-test("数据与存储 · 个人记忆：所有者有开关；其他人看状态；都能去管理自己的记忆", () => {
-  const data = (role: string, settings: any = {}) => ({ workspace: { id: "w", name: "W", role }, settings }) as any;
+test("个人记忆的工作空间开关只在「个性化」里（一致性审查附录 A-7）：所有者的开关写明计入用量；数据与存储、Kumi 助手里不再有", () => {
   assert.equal(personalMemoryEnabled({} as any), true);
   assert.equal(personalMemoryEnabled({ personalMemory: { enabled: false } } as any), false);
-  const owner = renderToStaticMarkup(h(PersonalMemorySection, { data: data("owner") }));
-  assert.match(owner, /role="switch"[^>]*aria-checked="true"|aria-checked="true"[^>]*role="switch"/);
-  assert.match(owner, /计入用量（「记忆整理」）/);
-  assert.match(owner, /管理我的记忆/);
-  const member = renderToStaticMarkup(h(PersonalMemorySection, { data: data("member", { personalMemory: { enabled: false } }) }));
-  assert.doesNotMatch(member, /role="switch"/);
-  assert.match(member, /工作空间所有者关闭了个人记忆/);
+  const html = renderToStaticMarkup(h(WorkspaceMemorySwitch, { enabled: true, busy: false, onChange() {} }));
+  assert.match(html, /role="switch"[^>]*aria-checked="true"|aria-checked="true"[^>]*role="switch"/);
+  assert.match(html, /计入用量（「记忆整理」）/);
+  assert.match(html, /整个工作空间/);
 });

@@ -1,12 +1,13 @@
 import { createServer } from "node:http";
 import { loadDotenv } from "./dotenv";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 // 环境变量必须在导入数据库等模块之前加载。
 loadDotenv();
 const { validateConfig } = await import("./config");
-const { log } = await import("./log");
+const { log, maskConsoleErrors } = await import("./log");
+// 直接 console.warn / error 的报错也过密钥脱敏与个人信息打码（安全复审 Q）
+maskConsoleErrors();
 
 // ---------- 配置校验：配错就带着原因退出（生产部署见 docs/DEPLOY.md） ----------
 const config = validateConfig();
@@ -32,25 +33,21 @@ const { translate } = await import("../shared/i18n/index.ts");
 const { handleHealth, configureHealth, appVersion } = await import("./health");
 const { handleMetrics, countHttp } = await import("./metrics");
 const lifecycle = await import("./lifecycle");
-const { acquireProcessLock } = await import("./process-lock");
 const { dataDir } = await import("./store");
 const { initDb, closeDb } = await import("./db/data-source.ts");
-const { finishHarnessRuns, drainHarnessRuns, SERVER_RESTART_REASON } = await import("./engine/concurrency");
-const { closeAllHarnesses } = await import("./engine/registry");
+const { finishHarnessRuns, suspendHarnessRuns } = await import("./engine/concurrency");
 const { closeAllSandboxes } = await import("./engine/sandbox");
 const { allEventsFlushed } = await import("./runtime");
 const { runHooksSettled } = await import("./engine/run-hooks");
 const { startPublicTunnel } = await import("./engine/public-tunnel");
 
-// ---------- 进程锁：默认一个 DATA_DIR 一个进程；多实例按 INSTANCE_ID 分文件（server/process-lock.ts） ----------
-const lockName = process.env.INSTANCE_ID ? `.server-lock-${process.env.INSTANCE_ID.replace(/[^A-Za-z0-9_-]/g, "_")}` : ".server-lock";
-const lock = acquireProcessLock(join(dataDir, lockName));
+// 不再有 DATA_DIR 进程锁：会话由所有权租约 + fencing 保护（server/engine/durable/ownership.ts），同一会话同一时刻只有持租约的实例能写，
+// 多个进程共用一个库（单机多进程或多实例）都安全。
 // 信号处理尽早注册：启动中（迁移等待、数据库重试、启动收尾）收到 SIGTERM 直接退出——没有在途运行需要排空；
 // 进程作为 PID 1 时，没注册处理函数的 SIGTERM 会被忽略，编排系统只能等到宽限期结束再 SIGKILL（终审 I3）
 const onSignal = (sig: string) => {
   if (lifecycle.phase() === "starting") {
     log.info(`启动中收到 ${sig}，直接退出`);
-    lock.release();
     process.exit(0);
   }
   void stop(sig);
@@ -119,13 +116,12 @@ const PAGE_CSP = "frame-ancestors 'self'";
 server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
 server.headersTimeout = server.keepAliveTimeout + 1_000;
 
-const port = num("PORT", 3008);
+const port = num("PORT", (await import("./config")).DEFAULT_PORT);
 const host = config.host;
 // 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 且没配 KUMI_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
 let tunnel: { url: string; stop: () => void } | undefined;
 server.on("error", (e) => {
   log.error("HTTP 服务启动失败", { err: e });
-  lock.release();
   process.exit(1);
 });
 await new Promise<void>((resolve) => server.listen(port, host, resolve));
@@ -138,8 +134,7 @@ for (let attempt = 1; ; attempt++) {
   } catch (e) {
     if (attempt >= 10) {
       log.error("数据库初始化失败，放弃启动", { err: e });
-      lock.release();
-      process.exit(1);
+        process.exit(1);
     }
     const wait = Math.min(30_000, 1000 * 2 ** (attempt - 1));
     log.warn(`数据库初始化失败，${Math.round(wait / 1000)} 秒后重试（第 ${attempt} 次）`, { err: e });
@@ -151,23 +146,22 @@ try {
   await (await import("./key-check")).verifyEncryptionKey();
 } catch (e) {
   log.error((e as Error).message);
-  lock.release();
   process.exit(1);
 }
-// 启动收尾（限制 A）：上次退出时还在跑的本实例运行 → interrupted、清 activeRun；动作 expired / unknown；
-// 在时间预算内把会话里的陈旧操作落定（不重跑工具、不联系模型）。见 server/engine/recovery.ts。
+// 老会话迁入 durable 存储（迁移计划 §5.3 恢复批 V5，server/engine/durable/migrate-sessions.ts）：把还只有旧格式正文
+// （JSONL / db:// 旧提交日志 / messages 表）的会话迁成 durable 条目（幂等，迁过的跳过；旧数据原样保留）。服务就绪后在后台逐个迁、
+// 不等它（性能报告 2026-10-13 §3.5，见下面 markReady 之后）；从这里起还没轮到的会话被访问（启动接管、读详情、发消息）时由读写路径按需先迁
+(await import("./engine/durable/migrate-sessions.ts")).markLegacyMigrationPending();
+// 启动接管（恢复批 V1）：上次退出时还在跑的本实例运行（以及心跳过期的失联实例的运行）先拿到会话所有权，
+// 再 resume 接着跑——等审批的确认卡继续有效。接不上的（发起人已不是成员、Key 吊销、会话已删等）→ interrupted、清 activeRun。
+// 见 server/engine/recovery.ts。
 const { settleInterruptedRunsAtStartup } = await import("./engine/recovery");
 const settled = await settleInterruptedRunsAtStartup();
 // 实例心跳：本实例在途运行的心跳（多实例部署下别的实例据此判断谁死了）
 const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
-if (settled.settled + settled.failed + settled.pending > 0)
-  log.info(
-    `启动收尾：${settled.settled} 个会话已落定` +
-      (settled.failed ? `，${settled.failed} 个失败` : "") +
-      (settled.pending ? `，${settled.pending} 个超出预算` : "") +
-      (settled.failed || settled.pending ? "（将在下次发消息时再处理）" : ""),
-  );
+if (settled.resumed) log.info(`启动接管：${settled.resumed} 个运行已接着进行`);
+if (settled.interrupted) log.info(`启动接管：${settled.interrupted} 个运行接不上，已标为中断`);
 // 价目表（计费 B2，server/billing/meter.ts）：把 Kumi 模型目录的单价同步进 model_prices（价格变了插新行、带生效时间）。失败只记日志：计量照常，成本按库里已有的价算
 await (await import("./billing/meter")).syncModelPrices().catch((e) => log.error("价目表同步失败", { err: e }));
 // Kumi 模型（计费 B1，server/billing/kumi-provider.ts）：平台配了托管模型时，给还没有「Kumi 模型」连接的工作空间补建（幂等；一个都没配时什么都不做）
@@ -175,8 +169,12 @@ await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e
 // 主助手 Kumi（单一主助手设计 §3.7，server/engine/kumi-migrate.ts）：每个工作空间补建 Kumi 系统 Agent，示例 Agent 的会话改归 Kumi 后删掉（幂等）。
 // 排在 Kumi 模型连接之后：新建的 Kumi 直接用上默认模型
 await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => log.error("迁到单一主助手失败", { err: e }));
+// 工具并进技能（一致性审查附录 A-10）：还没归到技能下的自定义工具归进「自定义工具」技能（幂等）
+await (await import("./engine/tools-to-skills")).migrateToolsIntoSkills().catch((e) => log.error("工具并进技能失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
+// 搭建模式空闲 24 小时自动退出（server/engine/build-modes.ts）
+(await import("./engine/build-modes")).startBuildIdleSweep();
 // Agent 评估的队列运行器（排空时停下：不再认领新的评估，进行中的照常收尾）
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 // 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
@@ -189,6 +187,13 @@ await import("./billing/risk");
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();
+// 老会话的后台迁移：服务就绪后再等一会儿（LEGACY_MIGRATION_DELAY_MS，缺省 1 秒）才开始，不和启动收尾、就绪探活抢事件循环；
+// 这期间被访问的旧会话照样按需迁
+{
+  const { startLegacyMigration } = await import("./engine/durable/migrate-sessions.ts");
+  const { envNonNegativeInt } = await import("./env-number.ts");
+  setTimeout(() => void startLegacyMigration(), envNonNegativeInt("LEGACY_MIGRATION_DELAY_MS", 1000)).unref();
+}
 log.info("Kumi 已就绪", { url: `http://${host}:${port}`, dataDir, version: appVersion(), production });
 if (!production) console.log(`\n  Kumi\n  http://${host}:${port}\n  数据保存在 ${dataDir}\n  按 Ctrl+C 停止服务\n`);
 if (process.env.KUMI_PUBLIC_TUNNEL === "cloudflared" && !process.env.KUMI_PUBLIC_URL) {
@@ -237,8 +242,9 @@ const forced = new Promise<void>((r) => (forceNow = r));
  *   2. 等 PRESTOP_DELAY_MS 让摘除生效，然后停止接收新连接（已有连接上的请求照常，响应带 Connection: close）；
  *   3. 第一阶段：在途运行自然跑完，最多 DRAIN_TIMEOUT_MS（心跳照常，别的实例不会回收；审批可在任何实例做出）；
  *      只在等人确认 / 回答的运行不等，剩下的全在等人时立即进入第二阶段（finishHarnessRuns）；
- *   4. 第二阶段：剩下的以「服务升级」原因中止（落成 interrupted，前端可「继续」），最多等 SHUTDOWN_GRACE_MS；
- *   5. 通知打开着的事件流去别的实例续传；关 harness / 释放沙箱（各自限时）；刷完事件再关库；退出。
+ *   4. 第二阶段：剩下的不中止，挂起交接——关掉会话（Harness 落盘、释放所有权租约），运行落成 suspended，确认卡原样留着，
+ *      下次启动 / 别的实例拿到租约后接着跑（恢复批 V1 / V2），最多等 SHUTDOWN_GRACE_MS；
+ *   5. 通知打开着的事件流去别的实例续传；释放沙箱（限时）；刷完事件再关库；退出。
  * 整体有硬截止：超过就直接退出，不让编排系统 SIGKILL 时留下更糟的状态。再收到一次信号 = 跳过第一阶段。
  */
 async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
@@ -263,26 +269,26 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
   void vite?.close();
   const finished = await Promise.race([finishHarnessRuns(drainMs), forced.then(() => ({ total: -1, finished: false }))]);
   if (!finished.finished) {
-    const drained = await drainHarnessRuns(SHUTDOWN_GRACE_MS, SERVER_RESTART_REASON);
+    const handed = await suspendHarnessRuns(SHUTDOWN_GRACE_MS);
     log.warn(
-      drained.settled
-        ? `停机：${drained.total} 个运行没能在排空期内跑完，已中止并落定（用户可点「继续」）`
-        : `停机：${drained.total} 个运行中止后未能在 ${SHUTDOWN_GRACE_MS}ms 内落定，强制退出——下次启动或其他实例会把它们标记为中断`,
+      handed.settled
+        ? `停机：${handed.total} 个运行没能在排空期内跑完，已交接（下次启动或其他实例接着跑，确认卡继续有效）`
+        : `停机：${handed.total} 个运行交接后未能在 ${SHUTDOWN_GRACE_MS}ms 内停下，强制退出——下次启动或其他实例会接着跑`,
     );
   }
   const streams = closeAllRunStreams();
   if (streams) log.info(`停机：通知 ${streams} 个事件流到其他实例续传`);
-  await withTimeout(closeAllHarnesses(), 10_000, "关闭会话 harness");
   await withTimeout(closeAllSandboxes(), 10_000, "释放沙箱");
   // 运行结束钩子（自动评估、补写评审结论等）关库前跑完
   await withTimeout(runHooksSettled(), 5_000, "运行结束钩子");
   // 在途的定时任务关库前跑完；超时就中止并把认领放回，别的实例马上接手
   await withTimeout(schedulerSettled(5_000), 10_000, "定时任务");
   // emit() 异步排队写入：关库前等队列里的事件落完，不然最后几条会丢
+  // 关掉开着的会话（Harness 落盘、释放所有权租约，别的实例马上能接手）
+  await withTimeout(import("./engine/durable/kumi-run.ts").then((m) => m.closeKumiHost()), 10_000, "关闭会话");
   await withTimeout(allEventsFlushed(), 5_000, "写完事件");
   await withTimeout(closeDb(), 5_000, "关闭数据库");
   server.closeAllConnections();
-  lock.release();
   log.info("已停机");
   process.exit(exitCode);
 }
@@ -295,5 +301,4 @@ process.on("uncaughtException", (e) => {
 });
 process.on("exit", () => {
   tunnel?.stop();
-  lock.release();
 });

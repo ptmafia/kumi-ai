@@ -1,26 +1,26 @@
 // 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md）：被点名的 Agent（下称 Y）在会话的 main lane 上
 // 以自己的配置跑一次顶层运行。这里只放点名特有的三件事，其余全是 harness 每次运行本来就做的对齐（wiring.ts）：
-//   1. 能不能点名（§3.3）：发送人看得到、已发布（或发送人能编辑它）、不是构建助手、会话是普通会话、不在运行中；
+//   1. 能不能点名（§3.3）：发送人看得到、已发布（或发送人能编辑它）、不是原搭建 Agent、会话是普通会话、不在运行中；
 //   2. 会话的「参与者」：主 Agent + 会话里回答过的 Agent（runs.agentId）+ 这次的——会话级 harness 的模型目录与
 //      configHash 覆盖整个集合，X / Y 交替时不重建（§4.1）；
 //   3. compaction 阈值取参与者里最小的上下文窗口（§4.1；A0 结论见设计文档「实现记录」）。
+import { type CompactionSettings } from "./agent-types.ts";
 import { IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Runs, Workspaces, type SessionRow } from "../db/entities.ts";
 import { ApiError, fail, resource, type Context } from "../store";
 import { compactionSettingsFor, modelFor } from "../runtime";
 import { sessionKind } from "../../shared/session-kind";
-import { hiddenAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
-import type { CompactionSettings } from "@earendil-works/pi-agent-core";
 
 /** demo 模型的上下文窗口（harness.ts registerDemoProvider 同值） */
 const DEMO_CONTEXT_WINDOW = 128000;
 
-/** 工作空间的构建助手（应用 / 集成 / 本体构建助手）：不能被点名 */
+/** 工作空间的原搭建 Agent（应用 / 集成 / 原本体搭建 Agent）：不能被点名 */
 export async function builderAgentIds(workspaceId: string): Promise<Set<string>> {
   const w = await repo(Workspaces).findOne({ where: { id: workspaceId }, select: { id: true, settings: true } });
-  // 构建助手与主助手 Kumi 都不能被点名（Kumi 是会话的主 Agent，不是被点名的那一个）
+  // 原搭建 Agent与主助手 Kumi 都不能被点名（Kumi 是会话的主 Agent，不是被点名的那一个）
   return new Set(hiddenAgentIdsOf(w?.settings));
 }
 

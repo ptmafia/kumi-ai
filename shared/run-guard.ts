@@ -41,7 +41,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,16 +105,34 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts } = {
+  // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
+  copyRule: {
+    zh: "（提醒：回答里有「全网最低」「史上最」「第一」这类绝对化用语，营销文案不能用（广告法禁用，也不符合品牌语气）。请把这些说法换成具体、可证明的表达，重写整段回答，只输出重写后的回答。）",
+    en: "(Reminder: the answer uses absolute claims such as \"lowest price anywhere\" or \"best ever\", which marketing copy must not use. Replace them with specific, provable wording and rewrite the whole answer; output only the rewritten answer.)",
+    ja: "（リマインダー：「最安値」「史上最高」「No.1」のような絶対的な表現がありますが、広告文では使えません。具体的で裏付けのある表現に置き換えて回答全体を書き直し、書き直した回答だけを出力してください。）",
+  },
+  // 多口径回答里有数字不是 compute_metric 算出的那个口径的数（门槛 B08）、度量名后面的数不是算出的分子 / 分母（门槛 H01-2）：按原数重写
+  grounding: {
+    zh: "（提醒：回答里有数字跟在指标名、口径名或花费、转化价值这类取数项后面，却不是这次 compute_metric 算出来的那个数。请重写回答：每个数字紧跟它的口径名（「ROAS（平台口径）2.26」）；花费、转化价值这类只写工具结果里的原数（value、numerator、denominator），不要自己加总或换算；删掉差额、百分比差距这类拼出来的数，口径的算法用文字说。只输出重写后的回答。）",
+    en: "(Reminder: some numbers in the answer follow a metric name, a basis name, or a measure such as spend or conversion value, but are not the values compute_metric returned in this run. Rewrite the answer: put each number right after its basis name; for spend, conversion value and similar, use only the raw numbers from the tool results (value, numerator, denominator) without adding them up or converting them yourself; drop differences and percentage gaps you assembled, and describe how each basis is calculated in words. Output only the rewritten answer.)",
+    ja: "（リマインダー：回答に、指標名・基準名、または費用・コンバージョン値などの項目の後ろにあるのに、今回 compute_metric が出した値ではない数字があります。回答を書き直してください：各数字はその基準名のすぐ後ろに置き、費用・コンバージョン値などはツール結果の元の数字（value・numerator・denominator）だけを使い、自分で合計・換算しないでください。自分で組み立てた差やパーセントの差は消し、計算方法は文章で説明します。書き直した回答だけを出力してください。）",
+  },
+  // 写操作要用户确认时用文字 / 卡片问「确认吗」却没调写工具（门槛 E01）：直接调写工具，确认卡由系统弹
+  confirm: {
+    zh: "（提醒：改外部平台的操作不用你自己问「确认吗」：现在就直接调用对应的写工具（例如本体动作 onto_pause_campaign），系统会弹出确认卡，用户在卡上确认后才会执行。不要用文字或卡片按钮代替确认卡。）",
+    en: "(Reminder: you do not need to ask \"shall I go ahead?\" yourself for changes to an outside platform. Call the write tool now (for example the ontology action onto_pause_campaign); the system shows a confirmation card and only runs it after the user confirms there. Do not use text or card buttons in place of the confirmation card.)",
+    ja: "（リマインダー：外部プラットフォームを変更する操作は、自分で「実行してよいですか」と聞く必要はありません。今すぐ対応する書き込みツール（例：オントロジーアクション onto_pause_campaign）を呼び出してください。システムが確認カードを出し、ユーザーがそこで確認してから実行されます。テキストやカードのボタンで確認カードの代わりをしないでください。）",
+  },
   intent: {
-    zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。）",
-    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly.)",
-    ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。）",
+    zh: "（提醒：你说接下来要出卡片或调用工具，但这一轮没有发出任何工具调用。现在就调用它，比如展示卡片就调用 show_card；如果不需要，直接给出答案。前面写过的文字用户已经看到了，不要重复，只补上调用和还没说的内容。）",
+    en: "(Reminder: you said you would show a card or call a tool next, but this turn made no tool call. Make the call now, e.g. call show_card to show a card; if it is not needed, give the answer directly. The user has already seen the text you wrote; do not repeat it, only add the call and anything not yet said.)",
+    ja: "（リマインダー：カードを表示する、またはツールを呼ぶと書きましたが、このターンではツールを呼んでいません。今すぐ呼び出してください。カードなら show_card を呼びます。不要なら、そのまま回答してください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。呼び出しとまだ書いていない内容だけを足してください。）",
   },
   swallowed: {
-    zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。）",
-    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly.)",
-    ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。）",
+    zh: "（提醒：你上一条回复里的工具调用没有送达，我们只收到了文字。请现在重新发出那次工具调用；如果不需要调用，直接给出答案。已经收到的文字用户已经看到了，不要重复。）",
+    en: "(Reminder: the tool call in your last reply did not arrive; only the text came through. Send that tool call again now; if no call is needed, give the answer directly. The user has already seen the text that came through; do not repeat it.)",
+    ja: "（リマインダー：直前の返信のツール呼び出しが届かず、テキストだけが届きました。今もう一度そのツールを呼び出してください。呼び出しが不要なら、そのまま回答してください。届いたテキストはユーザーにもう表示されているので繰り返さないでください。）",
   },
 };
 
@@ -129,3 +147,24 @@ export const CREDITS_REMINDERS: Texts = {
 };
 /** 停止文案（runs.error）：积分用完、收尾轮也没能写出总结；评估运行不进收尾轮，透支用光时直接按它停 */
 export const CREDITS_STOP_REASON = "积分已用完，运行已停止";
+
+/**
+ * 重发卡片前的过程话（门槛 H01）：一段文字的每个分句都是过程性说明（「我先…」「稍等」「重新发一次」「改成引用结果」）才算。
+ * 夹着结论、判断的（「618 整体是赚的，我重新发一下卡片」）不算——只藏没有信息的那种，不误藏回答。
+ */
+const PROCESS_CLAUSE =
+  /(我先|先(看|查|取|算|核对)|稍等|稍候|马上|这就|重新|重发|再发|再出|改成|换成|改为|改用|替换|更正|修正|补上|手填|手写|没有?引用|引用(取数)?结果|let me|i'?ll|i will|i'?m going to|re-?send|re-?do|re-?generate|replac|fix(ing)? the card|one moment|hold on|少々|改めて|再送|作り直|差し替え|修正し|置き換え|もう一度)/iu;
+export function isProcessNarration(text: string | undefined | null): boolean {
+  const t = (text ?? "").trim();
+  if (!t || t.length > 160) return false;
+  const clauses = t.split(/[。！？!?；;\n，,、]|\.(?:\s|$)/u).map((s) => s.trim()).filter(Boolean);
+  return clauses.length > 0 && clauses.length <= 4 && clauses.every((c) => PROCESS_CLAUSE.test(c));
+}
+
+/** show_card 的结果是不是要求重发（数字没有出处、标了指标名的数字不是 compute_metric 算的）：看结果 details.verification */
+export function cardResendRequested(message: unknown): boolean {
+  const m = message as { toolName?: string; isError?: boolean; details?: { verification?: { status?: string; metricConsistency?: { labeled: number; consistent: number } } } } | null | undefined;
+  if (m?.toolName !== "show_card" || m.isError) return false;
+  const v = m.details?.verification;
+  return v?.status === "degraded" || (!!v?.metricConsistency && v.metricConsistency.consistent < v.metricConsistency.labeled);
+}

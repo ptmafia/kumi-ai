@@ -39,7 +39,7 @@ export function useDataStatus(o: {
   /** 场景页：公共本体的已发布定义（引用的团队维护类型也查有没有数据；走查 11 X3：引用的类型显示「空」） */
   core?: OntologyDef | null;
 }): StatusEnv {
-  // 页面数据里的集成可能是旧的（刚在集成构建助手里建好）：打开时和窗口回到前台时重新取一次
+  // 页面数据里的集成可能是旧的（刚在 Kumi 会话里建好）：打开时和窗口回到前台时重新取一次
   const [fresh, setFresh] = useState<Resource[] | null>(null);
   useEffect(() => {
     let live = true;

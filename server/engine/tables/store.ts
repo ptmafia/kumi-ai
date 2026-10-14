@@ -93,7 +93,8 @@ export async function ensureAppTable(ctx: Context, app: { ref: string; name: str
         "table",
         `${app.name} · ${spec.title}`,
         { appRef: app.ref, scope: spec.scope, userId, name: spec.name, schema, schemaHash: schemaHash(schema), description: spec.description },
-        { ownerId: shared ? await workspaceOwner(ctx.workspaceId) : userId },
+        // 发布前的预览（preview:…）只给预览者本人：共享表也归预览者、私有，不出现在别人的资产库里
+        app.ref.startsWith("preview:") ? { ownerId: ctx.userId, visibility: "private" } : { ownerId: shared ? await workspaceOwner(ctx.workspaceId) : userId },
       );
     } catch (e) {
       // 并发首用：唯一约束 (workspaceId, appRef, name, userId) 让后到的失败，读回先建好的那张

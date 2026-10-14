@@ -1,8 +1,9 @@
 /**
  * 应用的创建入口与持续迭代（docs/superpowers/specs/2026-10-07-app-creation-design.md）：
  * 源码快照与发布历史、open_app_project 在新会话恢复、按 appId 发布新版本（编辑者可、查看者不可、作者不变）、回滚、
- * 团队模板、前置条件、创建入口（建会话 + 发起 app-creator + 登记制作中）、构建助手复用、目录里的阶段字段。
+ * 团队模板、前置条件、创建入口（Kumi 会话进入应用搭建 + 发起 app-creator + 登记制作中）、Kumi 不当应用插槽的回答者、目录里的阶段字段。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -24,11 +25,12 @@ const { startFakeSandbox, withoutPlatformSandbox } = await import("./helpers/fak
 const { readStoredBytes } = await import("../server/engine/assets");
 const { publishFilesAsApp, rollbackApp, readAppBundle, HISTORY_MAX } = await import("../server/engine/cloudflare-publish");
 const { projectRootOf } = await import("../server/engine/apps/project");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
+const { kumiAgentId, resolveKumiConfig } = await import("../server/engine/kumi.ts");
+const { withBuildFlags } = await import("../server/engine/build-modes.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const sbx = await startFakeSandbox();
 after(async () => {
@@ -60,7 +62,7 @@ async function configure(o: { publish?: boolean; sandbox?: boolean } = {}) {
   const { Workspaces } = await import("../server/db/entities.ts");
   const row = await repo(Workspaces).findOneByOrFail({ id: ws });
   const keep = JSON.parse(row.settings || "{}");
-  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ ...(keep.appBuilder ? { appBuilder: keep.appBuilder } : {}), ...settings }) });
+  await updateRows("workspaces", { id: ws }, { settings: JSON.stringify({ ...(keep.assistant ? { assistant: keep.assistant } : {}), ...settings }) });
 }
 await configure();
 
@@ -73,17 +75,19 @@ const agentData = {
 const agent = await addResource(owner, "agent", "做应用的 Agent", agentData);
 
 let n = 0;
-/** 一个新会话（新沙箱）里的工具集 */
-async function session(ctx: Context, existing?: string) {
+/** 一个新会话（新沙箱）里的工具集；kumi：以 Kumi 在应用搭建模式里的有效配置编译（与运行开始时 wiring 的做法一致） */
+async function session(ctx: Context, existing?: string, o: { kumi?: boolean } = {}) {
   const sid = existing ?? `s_ac_${++n}`;
-  if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
+  const aid = o.kumi ? await kumiAgentId(ctx) : agent.id;
+  if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: aid, name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: `run_${sid}`, workspaceId: ws, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-  const tc: ToolContext = { ctx, agentId: agent.id, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agent.id], mcpServers: [], mcpConnections: [] };
+  const tc: ToolContext = { ctx, agentId: aid, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [aid], mcpServers: [], mcpConnections: [] };
+  if (o.kumi) tc.effectiveCfg = withBuildFlags(await resolveKumiConfig(ctx, await resource(ctx, aid, "agent")), "app", ctx.role);
   const setup = await prepareSandbox(ctx, sid, []);
   assert.ok("env" in setup);
   tc.env = setup.env;
   const tools = await compileTools(tc);
-  const inv: AgentHarnessToolInvocation = { invocationId: "i", operationId: tc.runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+  const inv: ToolInvocation = { invocationId: "i", operationId: tc.runId, turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
   const call = async (name: string, params: unknown) => {
     const tool = tools.find((t) => t.name === name);
     assert.ok(tool, `应编译出 ${name}`);
@@ -279,7 +283,10 @@ test("前置条件：逐条说明缺什么；查看者、没开发布、没配�
   assert.equal(r.status, 200);
   assert.equal(r.body.canCreate, true, JSON.stringify(r.body));
   assert.equal(r.body.isOwner, true);
-  assert.ok(r.body.agents.some((a: any) => a.id === agent.id), "开了沙箱工具的 Agent 可选");
+  assert.ok(r.body.agents.some((a: any) => a.id === agent.id), "开了「能做应用」的专用 Agent 可选");
+  const kumiId = await kumiAgentId(owner);
+  assert.ok(!r.body.agents.some((a: any) => a.id === kumiId), "Kumi 不在可选列表里（不选就是 Kumi 做）");
+  assert.equal("builderAgentId" in r.body, false);
   assert.equal(r.body.noProvider, true);
   r = await call(VIEWER, "/apps/create/readiness");
   assert.deepEqual(r.body.missing, ["viewer"]);
@@ -291,28 +298,40 @@ test("前置条件：逐条说明缺什么；查看者、没开发布、没配�
   await configure();
 });
 
-test("创建入口：描述起步 → 自动建应用构建助手（只建一个，之后复用）→ 新会话以 app-creator 发起 → 登记制作中；发布后离开制作中", async () => {
+test("创建入口：描述起步 → Kumi 会话进入应用搭建（不再建应用构建助手）→ 以 app-creator 发起 → 登记制作中；发布后离开制作中", async () => {
+  const kumiId = await kumiAgentId(owner);
+  const { resources } = await import("../server/store");
+  const agentsBefore = (await resources(owner, "agent")).length;
   const [a, b] = await Promise.all([
     call(EDITOR, "/apps/create", "POST", { mode: "describe", description: "做一个报销申请表单\n要有金额和事由" }),
     call(EDITOR, "/apps/create", "POST", { mode: "describe", description: "客户名录" }),
   ]);
   assert.equal(a.status, 201, JSON.stringify(a.body));
   assert.equal(b.status, 201, JSON.stringify(b.body));
-  assert.equal(a.body.agentId, b.body.agentId, "并发创建只建一个构建助手");
-  const builder = await resource(owner, a.body.agentId, "agent");
-  assert.equal(builder.data.sandboxTools, true);
-  assert.equal(builder.data.appCreator, true, "构建助手开着「能做应用」");
-  assert.equal(builder.name, "应用构建助手");
-  assert.equal(builder.data.status, "ready");
-  assert.equal((await call(OWNER, "/apps/create/readiness")).body.builderAgentId, a.body.agentId);
+  assert.equal(a.body.agentId, kumiId, "没选 Agent 时由 Kumi 做");
+  assert.equal(b.body.agentId, kumiId);
+  assert.equal(a.body.build.kind, "app");
+  assert.equal(a.body.build.active, true);
+  assert.equal(a.body.build.target.name, "做一个报销申请表单");
+  const { repo } = await import("../server/db/data-source.ts");
+  const { Workspaces } = await import("../server/db/entities.ts");
+  const settings = JSON.parse((await repo(Workspaces).findOneByOrFail({ id: ws })).settings || "{}");
+  assert.equal(settings.appBuilder, undefined, "不再记应用构建助手");
+  const agents = await resources(owner, "agent");
+  assert.ok(!agents.some((x) => x.name === "应用构建助手"), "工作空间里不会再建应用构建助手");
+  assert.equal(agents.length, agentsBefore, "没有多建 Agent");
   await waitIdle(a.body.sessionId);
   await waitIdle(b.body.sessionId);
   const detail = await call(EDITOR, `/sessions/${a.body.sessionId}`);
   assert.equal(detail.status, 200);
-  assert.equal(detail.body.session.agentId, a.body.agentId);
+  assert.equal(detail.body.session.agentId, kumiId);
   assert.equal(detail.body.session.name, "做一个报销申请表单");
+  assert.equal(detail.body.session.build.kind, "app", "会话标记：应用搭建");
+  assert.equal(detail.body.session.build.active, true);
   const run = await call(EDITOR, `/runs/${a.body.runId}`);
-  assert.match(JSON.stringify(run.body), /app-creator/);
+  assert.equal(run.body.status, "completed", "以 app-creator 发起的一轮被接受（Kumi 在应用搭建里有这个内置技能）");
+  assert.equal(run.body.snapshot.data.appCreator, true, "这次运行的有效配置打开了「能做应用」");
+  assert.match(JSON.stringify(detail.body.messages), /app-creator/);
 
   let builds = await call(EDITOR, "/apps/builds");
   assert.deepEqual(builds.body.map((x: any) => x.title).sort(), ["做一个报销申请表单", "客户名录"].sort());
@@ -333,7 +352,7 @@ test("创建入口：选了没开「能做应用」的 Agent 拒绝（只开沙�
   const sandboxOnly = await addResource(owner, "agent", "只能运行代码", { ...agentData, sandboxTools: true, appCreator: false } as AgentConfig);
   const refused = await call(OWNER, "/apps/create", "POST", { mode: "describe", description: "x", agentId: sandboxOnly.id });
   assert.equal(refused.status, 400);
-  assert.match(refused.body.error, /还不能做应用/);
+  assert.match(refused.body.error, /还不能新建应用/);
   assert.doesNotMatch(refused.body.error, /沙箱工具/);
   assert.equal((await call(OTHER, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId })).status, 403, "只有查看权限");
   const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", description: "加一个导出按钮", appId, agentId: agent.id });
@@ -407,6 +426,24 @@ test("在会话里显式调用 app-creator 也登记制作中", async () => {
   assert.ok((await call(EDITOR, "/apps/builds")).body.some((b: any) => b.sessionId === sid && b.title === "做一个打卡应用"));
 });
 
+test("首页「新建应用」（POST /sessions 带 build: app）发出第一条：登记制作中，标题用要做的应用", async () => {
+  const s = await call(EDITOR, "/sessions", "POST", { build: { kind: "app" } });
+  assert.equal(s.status, 201, JSON.stringify(s.body));
+  const sid = s.body.id;
+  const r = await call(EDITOR, `/sessions/${sid}/runs`, "POST", { input: "帮我新建一个应用：团队周报收集页" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  await waitIdle(sid);
+  const b = (await call(EDITOR, "/apps/builds")).body.find((x: any) => x.sessionId === sid);
+  assert.ok(b, "出现在「我的 → 制作中」");
+  assert.equal(b.title, "团队周报收集页");
+  // 会话页「+ → 做应用」先进入搭建再发：同样登记
+  const s2 = (await call(EDITOR, "/sessions", "POST", {})).body.id;
+  assert.equal((await call(EDITOR, `/sessions/${s2}/build/start`, "POST", { kind: "app" })).status, 200);
+  assert.equal((await call(EDITOR, `/sessions/${s2}/runs`, "POST", { input: "做一个客户回访表" })).status, 201);
+  await waitIdle(s2);
+  assert.ok((await call(EDITOR, "/apps/builds")).body.some((x: any) => x.sessionId === s2 && x.title === "做一个客户回访表"));
+});
+
 test("上下文延续：迭代默认回到最近一次发布所在的会话（同一个 harness 会话接着跑）；看不到那个会话的人在新会话里继续，靠项目说明与改动记录", async () => {
   const created = await call(EDITOR, "/sessions", "POST", { agentId: agent.id });
   const sid = created.body.id ?? created.body.session?.id;
@@ -446,6 +483,72 @@ test("上下文延续：迭代默认回到最近一次发布所在的会话（�
 
   const versions = (await call(OTHER, `/apps/res:${out.id}/versions`)).body;
   assert.equal(versions[0].changes, "首个版本");
+});
+
+test("Kumi 不当应用插槽的回答者：Kumi 发布后自动安装不绑 Kumi（明确传了也跳过）；授权页可选列表不含 Kumi，手动换绑 Kumi 被拒；专用 Agent 可以", async () => {
+  const kumiId = await kumiAgentId(owner);
+  const slotted = { ...manifest, name: "写作助手", agents: { writer: { description: "负责写周报的 Agent" } }, permissions: ["data.user", "agents.chat:writer"] };
+  const s = await session(editor, undefined, { kumi: true });
+  for (const [dir, agents] of [["kw1", undefined], ["kw2", { writer: kumiId }]] as const) {
+    await s.env.writeFile(`/home/user/projects/${dir}/kumi-app.json`, JSON.stringify(slotted), cc);
+    await s.env.writeFile(`/home/user/projects/${dir}/dist/index.html`, "<h1>w</h1>", cc);
+    const out = await s.call("publish_app", { path: `/home/user/projects/${dir}/dist`, name: dir, ...(agents ? { agents } : {}) });
+    assert.equal(out.published, true, JSON.stringify(out));
+    const st = (await call(EDITOR, `/apps/res:${out.id}`)).body;
+    assert.deepEqual(st.install.agentBindings, {}, `${dir}：Kumi 不出现在 agentBindings`);
+    assert.deepEqual(st.install.unboundSlots, ["writer"], "插槽留空，授权页再选");
+    assert.ok(!st.agents.some((a: any) => a.id === kumiId), "授权页给插槽选 Agent 的列表不含 Kumi");
+    assert.ok(st.agents.some((a: any) => a.id === agent.id));
+    assert.ok(st.toolAgentChoices.some((a: any) => a.id === kumiId), "「能用应用工具的 Agent」仍可选 Kumi");
+    const refused = await call(EDITOR, `/apps/res:${out.id}/install`, "POST", { agentBindings: { writer: kumiId } });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error, /Kumi 不能当应用的回答者/);
+    const ok = await call(EDITOR, `/apps/res:${out.id}/install`, "POST", { agentBindings: { writer: agent.id } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.deepEqual(ok.body.agentBindings, { writer: agent.id });
+  }
+  // 早先存下的指向 Kumi 的绑定（迁移前的数据）也按未绑定处理
+  const { repo } = await import("../server/db/data-source.ts");
+  const { AppInstalls } = await import("../server/db/entities.ts");
+  const row = (await repo(AppInstalls).find({ where: { workspaceId: ws, userId: editor.userId } })).find((r) => r.agentBindings.includes(agent.id))!;
+  await repo(AppInstalls).update({ id: row.id }, { agentBindings: JSON.stringify({ writer: kumiId }) });
+  const st = (await call(EDITOR, `/apps/${encodeURIComponent(row.appRef)}`)).body;
+  assert.deepEqual(st.install.agentBindings, {});
+  assert.deepEqual(st.install.unboundSlots, ["writer"]);
+});
+
+test("接着改 Kumi 做的应用：回到原 Kumi 会话，重新进入应用搭建（目标是这个应用）；指定的 Agent 是 Kumi 时也走 Kumi", async () => {
+  const kumiId = await kumiAgentId(owner);
+  const created = await call(EDITOR, "/sessions", "POST", { agentId: kumiId });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const sid = created.body.id ?? created.body.session?.id;
+  const s = await session(editor, sid, { kumi: true });
+  await writeProject(s.env, "/home/user/projects/kcont", "k1");
+  const out = await s.call("publish_app", { path: "/home/user/projects/kcont/dist", name: "kcont", changes: "首个版本" });
+  assert.equal(out.published, true, JSON.stringify(out));
+  await updateRows("runs", { id: `run_${sid}` }, { status: "completed" });
+  const { startBuild, endBuild, readSessionBuild } = await import("../server/engine/build-modes.ts");
+  await startBuild(editor, sid, "app", { name: "kcont" });
+  await endBuild(editor, sid, "published");
+  assert.equal((await readSessionBuild(ws, sid))?.active, false);
+
+  const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "加一个筛选" });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.equal(r.body.continued, true);
+  assert.equal(r.body.sessionId, sid, "回到原 Kumi 会话");
+  assert.equal(r.body.agentId, kumiId);
+  assert.equal(r.body.build.kind, "app");
+  assert.equal(r.body.build.active, true, "重新进入应用搭建");
+  assert.equal(r.body.build.target.id, out.id);
+  await waitIdle(sid);
+  assert.match(JSON.stringify((await call(EDITOR, `/sessions/${sid}`)).body.messages), /加一个筛选/);
+
+  const fresh = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "重新整理", continueSession: false, agentId: kumiId });
+  assert.equal(fresh.status, 201, JSON.stringify(fresh.body));
+  assert.equal(fresh.body.continued, false);
+  assert.equal(fresh.body.agentId, kumiId);
+  assert.equal(fresh.body.build.target.id, out.id);
+  await waitIdle(fresh.body.sessionId);
 });
 
 // ---- 终审回归 ----

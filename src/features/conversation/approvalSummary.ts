@@ -34,8 +34,6 @@ export type ApprovalSummary = {
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
 const CODE_FOLD_CHARS = 600;
-/** 一行写得下的短命令直接放进标题 */
-const INLINE_COMMAND_CHARS = 80;
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -132,10 +130,15 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用公共本体的 {n} 个类型", { n: a.uses.length }) : "", t("所有者是你，建好后是草稿")].filter(Boolean),
     code: [],
   }),
+  // 记忆写入（安全复审 H）：团队记忆、或这次对话读到过外部内容后才会要确认；写明记下什么 / 改成什么 / 停用哪条
+  remember: (a) => ({ title: t("保存一条记忆"), facts: [str(a.title) && t("标题：{title}", { title: str(a.title) }), str(a.content) && t("内容：{content}", { content: str(a.content) })].filter(Boolean), code: [] }),
+  update_memory: (a) => ({ title: t("修改一条记忆"), facts: [str(a.title) && t("新标题：{title}", { title: str(a.title) }), str(a.content) && t("改成：{content}", { content: str(a.content) })].filter(Boolean), code: [] }),
+  forget_memory: () => ({ title: t("停用一条记忆（之后不再用到它）"), facts: [], code: [] }),
   bash: (a) => {
     const cmd = str(a.command);
-    if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };
-    return { title: t("在执行环境里执行命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [code("command", cmd)] };
+    // 主行写人话，命令本身在「查看详情」的参数里（UX 审查 #24）
+    if (!cmd.includes("\n")) return { title: t("在执行环境里执行一条命令"), facts: [], code: [] };
+    return { title: t("在执行环境里执行一段命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [] };
   },
   write: (a) => {
     const content = typeof a.content === "string" ? a.content : "";
@@ -177,7 +180,21 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const facts: string[] = [];
     if (files.length) facts.push(files.length === 1 ? t("1 个文件") : t("{n} 个文件", { n: files.length }));
     if (a.replace_existing === true) facts.push(t("覆盖同名技能（保留版本历史）"));
-    return { title: name ? t("创建技能「{name}」", { name }) : t("创建技能"), facts, code: [] };
+    return { title: name ? t("新建技能「{name}」", { name }) : t("新建技能"), facts, code: [] };
+  },
+  // 接入 MCP（server/engine/mcp-build-tools.ts）：地址与授权方式；启用哪些工具
+  save_mcp: (a, resources) => {
+    const name = str(a.name);
+    const id = str(a.id);
+    const update = !!id && resources.some((r) => r.kind === "mcp" && r.id === id);
+    const auth = str(a.auth);
+    const authText = auth === "oauth" ? t("OAuth 登录授权") : auth === "bearer" ? t("密钥（之后在 MCP 连接页面填）") : t("不需要");
+    return { title: update ? t("更新 MCP 连接「{name}」", { name }) : t("新建 MCP 连接「{name}」", { name }), facts: [t("地址：{url}", { url: str(a.url) }), t("授权方式：{auth}", { auth: authText }), str(a.description)].filter(Boolean), code: [] };
+  },
+  enable_mcp_tools: (a, resources) => {
+    const tools = Array.isArray(a.tools) ? (a.tools as unknown[]).map(String) : [];
+    const name = resources.find((r) => r.kind === "mcp" && r.id === str(a.id))?.name ?? "MCP";
+    return { title: t("在「{name}」里启用 {n} 个工具", { name, n: tools.length }), facts: tools.length ? [joinList(tools)] : [], code: [] };
   },
   save_integration: (a, _resources, preview) => {
     const actions = Array.isArray(a.actions) ? (a.actions as unknown[]).filter(isObj) : [];
@@ -253,6 +270,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     ].filter(Boolean);
     return { title: t("保存「{name}」的基准问题", { name: p.ontologyName }), facts, code: [], ...(p.removed.length ? { warnings: [t("会删掉 {n} 道已有的基准问题", { n: p.removed.length })] } : {}) };
   },
+  // 在会话里发布本体（server/ontology/checks.ts publish_ontology，效果图 05）：正文是发布检查（OntologyPublishPreview），主按钮「发布」
+  publish_ontology: (_a, _resources, preview) => {
+    const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number }) : null;
+    const name = str(p?.name);
+    return { title: name ? t("发布「{name}」v{v}", { name, v: p?.v ?? 1 }) : t("发布本体"), facts: [], code: [], confirm: t("发布") };
+  },
   publish_app: (a, _resources, preview) => {
     const changes = str(a.changes) && t("这一版：{changes}", { changes: str(a.changes) });
     // 服务端的预览（server/engine/apps/publish-preview.ts）说清这次是新建还是更新哪个已有应用
@@ -284,7 +307,7 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
   if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
   if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
   // 试跑没能完成：不能开始运行（真实模型走查 11 严重 3）
-  const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让助手先改好条件") } : {};
+  const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」") } : {};
   if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改"), ...blocked };
   const name = str(d?.ontology?.name);
   return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行"), ...blocked };
@@ -310,6 +333,9 @@ function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" |
       : { title: t("把这些变更写进{core}的草稿（由公共本体的管理者评审和发布）", { core }), facts: [], code: [] };
   }
   if (kind === "propose") return { title: name ? t("提议修改本体「{name}」（写进草稿，评审后由人发布）", { name }) : t("提议修改本体"), facts: [], code: [] };
+  // 你能发布这个本体：确认就是评审（单一主助手 §3.3「同一张卡，不叠加」），必须评审的条目确认后记为评审通过
+  if (d && (d as OntologyChangesData).confirmApproves)
+    return { title: name ? t("把这些变更写进本体「{name}」的草稿；你能发布它，确认即评审通过", { name }) : t("保存本体变更；确认即评审通过"), facts: [], code: [], confirm: t("保存并通过"), confirmEdited: t("按修改保存并通过") };
   return { title: name ? t("把这些变更写进本体「{name}」的草稿", { name }) : t("保存本体变更"), facts: [], code: [] };
 }
 

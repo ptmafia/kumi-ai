@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useConfirm } from "@/components/useConfirm";
-import { Compass, Hammer, Loader2, Plus, X } from "lucide-react";
+import { Compass, Hammer, LayoutTemplate, MoreHorizontal, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, del } from "@/api";
+import type { AppCreateReadiness } from "../../../shared/types";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { openKumiBuild } from "@/features/home/openKumi";
 import type { AppBuild, AppSummary, Workspace } from "../../../shared/types";
 import { go } from "@/app/useRoute";
 import type { AppTab } from "@/app/routes";
@@ -16,14 +20,15 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { ShareDialog } from "../assets/ShareDialog";
 import { AppCard } from "./AppCard";
 import { AppPreviewDialog } from "./AppPreviewDialog";
-import { CreateAppDialog } from "./CreateAppDialog";
+import { CreateAppDialog, Readiness } from "./CreateAppDialog";
 import { BUILTIN_TEMPLATES, type CreateMode } from "./creation";
+import { TEMPLATE_ICONS } from "./CreateAppDialog";
 import { APP_TAB_LABEL, appsForTab, discoverSections } from "./model";
 import { t } from "@/lib/i18n";
 
 const EMPTY: Record<AppTab, { title: string; description: string }> = {
   discover: { title: t("还没有可以安装的应用"), description: t("应用商店上架的应用，以及工作空间成员分享的应用，都会出现在这里。") },
-  mine: { title: t("你还没有做过应用"), description: t("用一句话描述想要的应用，Agent 会在会话里把它做出来，发布后自动固定到侧边栏，之后随时可以接着改。") },
+  mine: { title: t("你还没有做过应用"), description: t("点「新建应用」告诉 Kumi 你要做什么，或从下面的例子开始。它会在会话里把应用做出来，发布后固定到侧边栏，之后随时可以接着改。") },
   installed: { title: t("还没有安装应用"), description: t("在「推荐」里挑一个装上，它会固定到侧边栏。") },
 };
 
@@ -31,18 +36,37 @@ const BUILD_MODE_LABEL: Record<AppBuild["mode"], string> = { describe: t("新应
 
 type Creating = { mode?: CreateMode; appId?: string; description?: string } | null;
 
-/** 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的（制作中 + 我做的）/ 已安装；右上角「创建应用」。 */
+/**
+ * 探索应用 #/apps（spec 2026-10-06 §6）：推荐（空间内分享）/ 我的（制作中 + 我做的）/ 已安装。
+ * 右上角「新建应用」打开 Kumi 的应用搭建（设计 §4.6）：先查创建前置条件，不满足时照旧说明缺什么。
+ * 一致性审查附录 A-12：只留「新建应用」一个主入口；模板是「我的」空状态里的示例（点了预填一句）；
+ * 把资产库里现成的页面发布成应用这类少用的做法收进旁边的「⋯ → 从模板或资产创建…」，不再和主按钮并列。
+ */
 export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () => Promise<void>; role: Workspace["role"] }) {
   const [list, setList] = useState<AppSummary[] | null>(null);
   const [builds, setBuilds] = useState<AppBuild[]>([]);
   const [creating, setCreating] = useState<Creating>(null);
   const editable = canEdit(role);
+  /** 新建应用前查到的前置条件没满足：说明缺什么 */
+  const [notReady, setNotReady] = useState<AppCreateReadiness | null>(null);
+  const newApp = async (prefill?: string) => {
+    try {
+      const r = await api<AppCreateReadiness>("/apps/create/readiness");
+      if (!r.canCreate) return setNotReady(r);
+      openKumiBuild("app", prefill ? { prefill } : {});
+    } catch (e) {
+      toast.error(t("加载失败：{error}", { error: (e as Error).message }));
+    }
+  };
+  // 加载失败：就地说明原因 + 「重试」（门槛 M01），不当成「还没有应用」
+  const [loadError, setLoadError] = useState("");
   const load = useCallback(async () => {
     try {
+      setLoadError("");
       setList(await api<AppSummary[]>("/apps"));
     } catch (e) {
-      toast.error(t("应用列表加载失败：{error}", { error: (e as Error).message }));
-      setList([]);
+      setLoadError((e as Error).message);
+      setList(null);
     }
   }, []);
   const loadBuilds = useCallback(async () => {
@@ -86,13 +110,29 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <PageHeader
         title={t("探索应用")}
-        description={t("应用是 Kumi 的扩展：由 Agent 做出来，装上后固定在侧边栏，以你的身份使用 Agent、数据与资产。")}
+        description={t("应用是 Kumi 的扩展：告诉 Kumi 你要做什么就能做出来，装上后固定在侧边栏，以你的身份使用数据、资产和 Agent。")}
         actions={
           editable ? (
-            <Button onClick={() => setCreating({})}>
-              <Plus />
-              {t("创建应用")}
-            </Button>
+            <div className="flex items-center gap-1">
+              {/* 「新建应用」与 ⋯ 始终在页头同一行（UX 审查 #27）；空状态里只放示例芯片，不再重复主按钮 */}
+              <Button onClick={() => void newApp()} data-apps-new>
+                <Plus />
+                {t("entry::新建应用")}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t("更多新建方式")} data-apps-more>
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setCreating({})} data-apps-from-template>
+                    <LayoutTemplate />
+                    {t("从模板或资产创建…")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           ) : undefined
         }
       >
@@ -109,11 +149,11 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           <ul aria-label={t("制作中")} className="m-0 flex list-none flex-col rounded-lg border border-border-soft bg-surface p-0">
             {builds.map((b) => (
               <li key={b.sessionId} className="flex items-center gap-3 border-b border-divider px-4 py-2.5 last:border-b-0">
-                {b.running ? <Loader2 className="size-4 shrink-0 animate-spin text-ink-3" aria-label={t("Agent 正在做")} /> : <Hammer className="size-4 shrink-0 text-ink-3" aria-hidden />}
+                {b.running ? <Loader2 className="size-4 shrink-0 animate-spin text-ink-3" aria-label={t("Kumi 正在做")} /> : <Hammer className="size-4 shrink-0 text-ink-3" aria-hidden />}
                 <button type="button" className="min-w-0 flex-1 text-left outline-none focus-visible:shadow-focus" onClick={() => go({ name: "chat", sessionId: b.sessionId })}>
                   <span className="block truncate text-ui font-medium text-ink">{b.title || t("未命名")}</span>
                   <span className="block truncate text-caption text-ink-3">
-                    {BUILD_MODE_LABEL[b.mode]} · {b.running ? t("Agent 正在做") : t("还没有发布")} ·{" "}
+                    {BUILD_MODE_LABEL[b.mode]} · {b.running ? t("Kumi 正在做") : t("还没有发布")} ·{" "}
                     <span title={formatFullTime(b.updatedAt)}>{formatListTime(b.updatedAt)}</span>
                   </span>
                 </button>
@@ -128,7 +168,14 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           </ul>
         </section>
       )}
-      {!list ? (
+      {loadError ? (
+        <div role="alert" className="mx-4 md:mx-8 flex flex-wrap items-center gap-3 rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
+          <span className="min-w-0 flex-1">{t("应用列表加载失败：{error}", { error: loadError })}</span>
+          <Button size="sm" variant="secondary" onClick={() => void load()}>
+            {t("重试")}
+          </Button>
+        </div>
+      ) : !list ? (
         <div className="mx-4 md:mx-8 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-36" />
@@ -143,18 +190,23 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
             description={EMPTY[tab].description}
             action={
               tab === "mine" && editable ? (
-                <div className="flex max-w-xl flex-col items-center gap-3">
-                  <Button onClick={() => setCreating({})}>
-                    <Plus />
-                    {t("创建第一个应用")}
-                  </Button>
-                  <div className="flex flex-wrap justify-center gap-1.5">
-                    {BUILTIN_TEMPLATES.slice(0, 4).map((tpl) => (
-                      <Button key={tpl.id} size="sm" variant="ghost" title={tpl.summary} onClick={() => setCreating({ mode: "describe", description: tpl.prompt })}>
+                // 示例做成带图标的可点芯片（UX 审查 #27）：点了带着这句需求去新建
+                <div className="flex max-w-xl flex-wrap justify-center gap-2" data-apps-templates>
+                  {BUILTIN_TEMPLATES.slice(0, 4).map((tpl) => {
+                    const Icon = TEMPLATE_ICONS[tpl.icon] ?? LayoutTemplate;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        title={tpl.summary}
+                        onClick={() => void newApp(tpl.prompt)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border-soft bg-surface px-3 py-1.5 text-ui text-ink-2 outline-none transition-colors duration-fast hover:border-border-strong hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+                      >
+                        <Icon aria-hidden className="size-4 text-ink-3" />
                         {tpl.title}
-                      </Button>
-                    ))}
-                  </div>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : undefined
             }
@@ -197,6 +249,23 @@ export function ExplorePage({ tab, refresh, role }: { tab: AppTab; refresh: () =
           onClose={() => setCreating(null)}
           onPublished={() => void Promise.all([load(), refresh().catch(() => {})])}
         />
+      )}
+      {notReady && (
+        <Dialog open onOpenChange={(o) => !o && setNotReady(null)}>
+          <DialogContent size="sm">
+            <DialogHeader>
+              <DialogTitle>{t("entry::新建应用")}</DialogTitle>
+            </DialogHeader>
+            <DialogBody>
+              <Readiness ready={notReady} onClose={() => setNotReady(null)} />
+            </DialogBody>
+            <DialogFooter>
+              <Button variant="secondary" onClick={() => setNotReady(null)}>
+                {t("关闭")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
       {confirmEl}
     </div>

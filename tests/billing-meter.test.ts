@@ -217,15 +217,14 @@ test("记在谁名下：成员发起的会话记成员；@ 点名记发起人；
   const apRows = await eventsOf({ runId: ap2.runId });
   assert.ok(apRows.length > 0 && apRows.every((r) => r.source === "app" && r.sourceRef === "app:demo-app" && r.userId === memberId), JSON.stringify(apRows));
 
-  // 构建助手：工作空间设置里记着的构建助手 id
+  // 搭建模式：会话在搭建里时这次运行记 builder（单一主助手 S2-1）
   const builder = await agentOf("应用构建助手");
-  const ws = await findRow<any>("workspaces", { id: app.workspace });
-  const settings = JSON.parse(ws.settings || "{}");
-  await updateRows("workspaces", { id: app.workspace }, { settings: JSON.stringify({ ...settings, appBuilder: { agentId: builder.id } }) });
-  const b = await start(builder.id, "做个应用");
+  const bs = await app.request("/sessions", "POST", { agentId: builder.id });
+  assert.equal(bs.status, 201, bs.text);
+  await updateRows("sessions", { id: bs.body.id }, { build: JSON.stringify({ kind: "app", active: true }) });
+  const b = await start(builder.id, "做个应用", { session: bs.body.id });
   await waitDone(b.runId);
   await allRows(b.runId, (r) => r.source === "builder");
-  await updateRows("workspaces", { id: app.workspace }, { settings: ws.settings });
 
   // API Key：记 Key 的创建者（所有者），sourceRef = Key id
   const key = await app.request("/api-keys", "POST", { name: "自动化", agentIds: [] });
@@ -344,12 +343,12 @@ test("价目表：启动同步不重复插行；单价变了插新行（带生�
   assert.equal((await repo(ModelPrices).find({ where: { model: FLASH.id } })).length, 2);
 });
 
-test("sourceOfRun：会话类型与构建助手", () => {
-  assert.equal(meter.sourceOfRun("conversation", "a", []), "conversation");
-  assert.equal(meter.sourceOfRun("debug", "a", []), "conversation");
-  assert.equal(meter.sourceOfRun("app", "a", []), "app");
-  assert.equal(meter.sourceOfRun("api", "a", []), "api");
-  assert.equal(meter.sourceOfRun("eval", "a", []), "eval");
-  assert.equal(meter.sourceOfRun("conversation", "b", ["b"]), "builder");
-  assert.equal(meter.sourceOfRun(null, "a", []), "conversation");
+test("sourceOfRun：会话类型与搭建模式", () => {
+  assert.equal(meter.sourceOfRun("conversation"), "conversation");
+  assert.equal(meter.sourceOfRun("debug"), "conversation");
+  assert.equal(meter.sourceOfRun("app"), "app");
+  assert.equal(meter.sourceOfRun("api"), "api");
+  assert.equal(meter.sourceOfRun("eval"), "eval");
+  assert.equal(meter.sourceOfRun("conversation", JSON.stringify({ kind: "ontology", active: true })), "builder");
+  assert.equal(meter.sourceOfRun(null), "conversation");
 });

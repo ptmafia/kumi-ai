@@ -74,15 +74,15 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
 export function missingInfo(m: AppCreateReadiness["missing"][number]): { label: string; settings?: SettingsTab } {
   switch (m) {
     case "viewer":
-      return { label: t("你是查看者，不能做应用。需要编辑权限时请联系工作空间所有者。") };
+      return { label: t("你是查看者，不能新建应用。需要编辑权限时请联系工作空间所有者。") };
     case "member":
-      return { label: t("你是成员，可以使用应用，但不能做应用。需要编辑权限时请联系工作空间所有者。") };
+      return { label: t("你是成员，可以使用应用，但不能新建应用。需要编辑权限时请联系工作空间所有者。") };
     case "publish_unavailable":
       return { label: t("还没有开通应用发布，请联系平台管理员。") };
     case "publish_disabled":
       return { label: t("工作空间还没有开启应用发布。"), settings: "publish" };
     case "sandbox_missing":
-      return { label: t("平台还没有开通执行服务，Agent 要用它来开发和构建应用。请联系平台管理员。") };
+      return { label: t("暂时不能新建应用：平台还没有开通执行服务。请联系平台管理员。") };
   }
 }
 

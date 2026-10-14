@@ -1,5 +1,6 @@
 import type { Resource } from "../../../shared/types";
 import { MAX_ENABLED_MCP_TOOLS } from "../../../shared/mcp-tools.ts";
+import { originOf } from "../../../shared/connection-secret.ts";
 import { t } from "@/lib/i18n";
 import type { ConnKind } from "./model";
 
@@ -24,7 +25,6 @@ export type ConnectionDraft = {
   schemaText: string;
   enabled: boolean;
   // 只有 MCP 用
-  transport: "streamable-http" | "sse";
   auth: AuthMode;
   enabledTools: string[];
   /** 在会话里显示它的界面（MCP Apps） */
@@ -78,7 +78,6 @@ export function draftFromResource(kind: ConnKind, r: Resource | null): Connectio
     schemaText: pretty(d.schema ?? (kind === "tool" ? DEFAULT_TOOL_SCHEMA : {})),
     enabled: d.enabled ?? true,
     uiEnabled: d.uiEnabled === true,
-    transport: d.transport === "sse" ? "sse" : "streamable-http",
     auth: d.auth === "oauth" || d.auth === "none" ? d.auth : "bearer",
     enabledTools: [...(d.enabledTools ?? [])],
   };
@@ -111,9 +110,14 @@ export function savedSecretAfterSave(
   kind: ConnKind,
   saved: Pick<Resource, "data" | "hasSecret"> | null,
   auth: AuthMode,
+  url?: string,
 ): { keepsSecret: boolean; note: string | null } {
   const had = !!saved?.hasSecret;
-  if (kind !== "mcp" || !saved) return { keepsSecret: had, note: null };
+  if (!saved) return { keepsSecret: had, note: null };
+  // 服务地址换了来源（协议 / 域名 / 端口）：服务端保存时清掉原来的密钥与授权（shared/connection-secret.ts，MCP 与 HTTP 工具同一判定），凭据不跟着去别的服务
+  if (url !== undefined && had && originOf(url) !== originOf(saved.data?.url))
+    return { keepsSecret: false, note: kind === "mcp" && auth === "oauth" ? t("换了服务地址：原来的授权会在保存时清除，保存后请重新授权。") : t("换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。") };
+  if (kind !== "mcp") return { keepsSecret: had, note: null };
   const was = saved.data?.auth;
   if (was === "oauth" && auth !== "oauth")
     return {
@@ -231,7 +235,9 @@ export function canSubmitConnection(state: { deletedElsewhere: boolean; readOnly
  * 无认证时这次填的密钥不发（withAuth 已经清掉，这里再兜一次），已保存的密钥原样保留（裁定 M3-11）。
  * 工具切到内置后不提交密钥（F4：secretAllowed 按 type==="http" 判断，withType 已经清了草稿，这里再兜一次）。
  */
-export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original: Resource | null) {
+export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original: Resource | null, o: { skillId?: string } = {}) {
+  // 工具附带在技能下（一致性审查附录 A-10）：新建时记下所属技能，编辑时保留原来的
+  const skillId = o.skillId || (original?.data?.skillId as string | undefined);
   // 请求头始终尝试解析当前草稿值（不再按 needsUrl 门控）：工具切到内置后 url/headers 字段虽然隐藏，
   // 但草稿里的值要原样保留并提交，切回 HTTP 时才不丢数据（F4，与旧 ConnectionForm 行为一致）。
   // 解析失败（理论上不会发生：可见时已经过 validateConnection 校验）时退回 {}，不让保存崩溃。
@@ -249,11 +255,11 @@ export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original
           headers,
           approval: d.approval,
           enabled: d.enabled,
+          ...(skillId ? { skillId } : {}),
         }
       : {
           url: d.url.trim(),
           auth: d.auth,
-          transport: d.transport,
           description: d.description.trim(),
           headers,
           approval: d.approval,

@@ -2,27 +2,8 @@ import type { Resource } from "../../../../shared/types";
 import { remoteSaveReason } from "@/components/remoteChangeState";
 import { t } from "@/lib/i18n";
 
-/** 记忆页（spec §10.6、基线 §4）的纯函数：筛选、标签、表单。 */
+/** 记忆（spec §10.6、基线 §4；一致性审查附录 A-7 后分在「Kumi 助手」与 Agent 编辑页）的纯函数：筛选、标签、表单。 */
 export type MemoryScopeFilter = "all" | "workspace" | `agent:${string}`;
-
-export function memoryFilterOptions(memories: Resource[], agents: Resource[]): { value: MemoryScopeFilter; label: string; count: number }[] {
-  const byAgent = agents
-    .map((a) => ({ value: `agent:${a.id}` as const, label: a.name, count: memories.filter((m) => m.data?.scope === "agent" && m.data?.agentId === a.id).length }))
-    .filter((o) => o.count > 0);
-  return [
-    { value: "all", label: t("全部"), count: memories.length },
-    { value: "workspace", label: t("工作空间共享"), count: memories.filter((m) => m.data?.scope !== "agent").length },
-    ...byAgent,
-  ];
-}
-
-/** 有记忆的 Agent 多于 4 个时，不再一个 Agent 一个标签（会变成标签墙）：标签只留「全部 / 工作空间共享」，Agent 放进可搜索的下拉 */
-export const MEMORY_AGENT_CHIPS = 4;
-export function splitMemoryFilters<O extends { value: MemoryScopeFilter }>(options: O[]): { chips: O[]; agents: O[] | null } {
-  const agents = options.filter((o) => o.value.startsWith("agent:"));
-  if (agents.length <= MEMORY_AGENT_CHIPS) return { chips: options, agents: null };
-  return { chips: options.filter((o) => !o.value.startsWith("agent:")), agents };
-}
 
 export function filterMemories(memories: Resource[], filter: MemoryScopeFilter, query: string): Resource[] {
   const q = query.trim().toLowerCase();
@@ -33,16 +14,32 @@ export function filterMemories(memories: Resource[], filter: MemoryScopeFilter, 
   });
 }
 
-export function memoryScopeLabel(m: Resource, resources: Resource[]): string {
-  if (m.data?.scope !== "agent") return t("工作空间共享");
+export function memoryScopeLabel(m: Resource, resources: Resource[], kumiId = ""): string {
+  if (m.data?.scope !== "agent") return t("团队共享");
+  if (kumiId && m.data?.agentId === kumiId) return "Kumi";
   return resources.find((a) => a.kind === "agent" && a.id === m.data?.agentId)?.name ?? t("Agent 专属");
 }
-export const memorySourceLabel = (m: Resource) => (m.data?.source === "agent" ? t("Agent 保存") : t("手动添加"));
+
+/** 一组记忆在哪儿（一致性审查附录 A-7）：团队记忆在「Kumi 助手」，Agent 专属的在 Agent 编辑页 */
+export type MemoryPanelOf = { team: true } | { agentId: string };
+
+/** 这一组里有哪些：团队 = 工作空间共享的 + Kumi 自己记下的（Kumi 写的 Agent 记忆就是团队的）；Agent = 只属于这个 Agent 的 */
+export function panelMemories(resources: Resource[], of: MemoryPanelOf, kumiId: string): Resource[] {
+  return resources.filter((m) => {
+    if (m.kind !== "memory") return false;
+    const agentScoped = m.data?.scope === "agent";
+    if ("agentId" in of) return agentScoped && m.data?.agentId === of.agentId;
+    return !agentScoped || (!!kumiId && m.data?.agentId === kumiId);
+  });
+}
+export const memorySourceLabel = (m: Resource) => (m.data?.source === "agent" ? t("对话中记下") : t("手动添加"));
 
 export type MemoryDraft = { name: string; content: string; scope: "workspace" | "agent"; agentId: string };
 export type MemoryErrors = Partial<Record<keyof MemoryDraft, string>>;
 
-export function memoryDraftFrom(r: Resource | null, agents: Resource[]): MemoryDraft {
+export function memoryDraftFrom(r: Resource | null, agents: Resource[], fixed?: { scope: "workspace" } | { scope: "agent"; agentId: string }): MemoryDraft {
+  // 新建时范围由打开它的地方决定（团队记忆 / 这个 Agent），编辑已有的保留原来的范围
+  if (!r && fixed) return { name: "", content: "", scope: fixed.scope, agentId: fixed.scope === "agent" ? fixed.agentId : "" };
   return {
     name: r?.name ?? "",
     content: r?.data?.content ?? "",
@@ -57,7 +54,7 @@ export function validateMemory(d: MemoryDraft, agents: Resource[]): MemoryErrors
   else if (d.name.trim().length > 80) e.name = t("标题最多 80 个字");
   if (!d.content.trim()) e.content = t("请输入内容");
   else if (d.content.length > 10000) e.content = t("内容最多 10000 个字");
-  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = agents.length ? t("请选择一个 Agent") : t("还没有 Agent，只能保存为「工作空间共享」");
+  if (d.scope === "agent" && !agents.some((a) => a.id === d.agentId)) e.agentId = t("这个 Agent 已经不在了");
   return e;
 }
 
@@ -93,16 +90,6 @@ export const memoryTogglePayload = (latest: Resource, enabled: boolean) => ({ ki
  */
 export function canSubmitMemory(state: { open: boolean; deletedElsewhere: boolean; saving: boolean; hasMemory: boolean; dirty: boolean }): boolean {
   return state.open && !state.deletedElsewhere && !state.saving && (!state.hasMemory || state.dirty);
-}
-
-/**
- * 修复第 1 轮 F2：memoryFilterOptions 每次渲染都会返回一个新数组（哪怕内容没变），MemoryTab 里那个
- * "选中的范围已经没有记忆了，回到全部" 的 useEffect 如果直接把 options 放进依赖数组，会被这个引用变化
- * 误判成"变了"，导致每次渲染都重新跑一遍。这里把它降成一个按内容算出来的字符串，只有候选范围真的变化
- * （新增/减少一个筛选项）时才会变，effect 的依赖数组改用这个值。
- */
-export function memoryScopeOptionsKey(options: { value: MemoryScopeFilter }[]): string {
-  return options.map((o) => o.value).join(",");
 }
 
 /**

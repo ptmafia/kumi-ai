@@ -1,5 +1,5 @@
 // 真实模型走查 9 的界面修正（静态渲染）：
-// - 页头构建进度：截断时能读全（按钮带悬停全文，点开弹出完整进度）；
+// - 页头搭建标签：细的进度能读全（按钮带悬停全文，点开弹出完整进度），窄屏换到第二行；
 // - 提问卡选项标题能换行，不截断；
 // - 输入框底栏：运行状态可以收缩，停止键不收缩（420 宽下不被挤出去）；放不下时先截「运行中 · 用时」。
 import test from "node:test";
@@ -12,13 +12,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 const step = (toolName: string, result: unknown) => ({ id: "x", kind: "ontology", kindLabel: "本体", name: "", toolName, args: {}, argsSummary: "", result: `[step:x] ${JSON.stringify(result)}`, status: "done", children: [] }) as any;
 const turn = (steps: any[]) => ({ id: "t", user: null, items: [{ type: "steps", id: "s", steps }], running: false }) as any;
 
-test("页头构建进度是一个按钮：悬停看全文、点开弹出完整进度（aria-label 写全文）", async () => {
+test("页头搭建标签：本体搭建时是一个按钮，悬停看细的进度、点开弹出完整进度；标签不换行，窄屏换到第二行", async () => {
   const { ConversationHeader } = await import("../src/features/conversation/ConversationHeader.tsx");
-  const base = { title: "从零搭建门店活动", session: { id: "s1" } as any, data: { resources: [], settings: {} } as any, runs: [], canEdit: true, onRename: async () => {}, menu: null };
+  const base = { title: "从零搭建门店活动", session: { id: "s1", build: { kind: "ontology", active: true, step: 1, total: 5 } } as any, data: { resources: [], settings: {} } as any, runs: [], canEdit: true, onRename: async () => {}, menu: null };
   const html = renderToStaticMarkup(h(ConversationHeader, { ...base, turns: [turn([step("update_build_progress", { progress: { step: 1, stepKey: "build-step::定范围", decided: 0, total: 14, pending: 0 } })])] }));
-  assert.match(html, /<button[^>]*data-build-progress/);
-  assert.match(html, /aria-label="构建进度：第 1 步 · 定范围 · 已决定 0 \/ 约 14"/);
+  assert.match(html, /<button[^>]*data-build-badge[^>]*title="第 1 步 · 定范围 · 已决定 0 \/ 约 14"/);
   assert.match(html, /aria-haspopup="dialog"/);
+  assert.match(html, /data-build-header="true" class="[^"]*max-sm:basis-full/);
+  assert.match(html, /whitespace-nowrap/);
 });
 
 test("提问卡选项标题可以换行，不截断", async () => {

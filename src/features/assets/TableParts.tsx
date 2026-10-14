@@ -37,7 +37,7 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
   const text = formatCell(col, value, users);
   if (col.type === "single_select")
     return (
-      <Badge variant="neutral" className="max-w-full truncate">
+      <Badge variant="neutral" className="max-w-full truncate" title={text}>
         {text}
       </Badge>
     );
@@ -53,7 +53,7 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
     );
   if (col.type === "link")
     return (
-      <a href={String(value)} target="_blank" rel="noopener noreferrer" className="block truncate text-accent-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+      <a href={String(value)} target="_blank" rel="noopener noreferrer" title={text} className="block truncate text-accent-ink hover:underline" onClick={(e) => e.stopPropagation()}>
         {text}
       </a>
     );
@@ -63,7 +63,8 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
         {text}
       </span>
     );
-  return <span className={cn("block truncate", col.type === "json" && "font-mono text-caption")}>{text}</span>;
+  // 截断时悬停看全文（门槛 M03）
+  return <span title={text} className={cn("block truncate", col.type === "json" && "font-mono text-caption")}>{text}</span>;
 }
 
 // ---------------------------------------------------------------- 筛选

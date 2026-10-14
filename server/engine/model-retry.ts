@@ -64,10 +64,8 @@ export function withMandatoryReasoningRetry<F extends StreamImpl>(impl: F): F {
     const first = impl(model, context, options);
     // 档位本来就要求推理时，这条错误不可能是 effort:"none" 引起的，重跑只会以同
     // 样的理由再失败一次。stream() 用 reasoningEffort，streamSimple() 用 reasoning；
-    // Harness 那条路径也归到 reasoning——pi-agent-core 的
-    // harness/execution/assistant.js:14 把 thinkingLevel 展开成
-    // `...(thinkingLevel === "off" ? {} : { reasoning: thinkingLevel })`，档位关闭时
-    // 该字段要么缺席要么是 undefined，两种都落进下面的重试分支，正是需要它的场景。
+    // 运行里的请求也归到 reasoning（推理档位关闭时该字段要么缺席要么是 undefined），
+    // 两种都落进下面的重试分支，正是需要它的场景。
     //
     // ⚠️ 这里判的是真值（options?.reasoning）而不是存在性（"reasoning" in
     // options）。streamOptionsFor() 在档位关闭时是整个字段不给，调用方（旧运行时

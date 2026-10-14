@@ -3,7 +3,8 @@ import type { AppDetail, AppSummary } from "../../../shared/types";
 import type { AppTab } from "@/app/routes";
 import { t } from "@/lib/i18n";
 
-export const APP_TAB_LABEL: Record<AppTab, string> = { discover: t("推荐"), mine: t("apps::我的"), installed: t("已安装") };
+// 第一个页签叫「探索」，与页面标题、侧栏的「探索应用」一致（UX 审查 #27）
+export const APP_TAB_LABEL: Record<AppTab, string> = { discover: t("apps-tab::探索"), mine: t("apps::我的"), installed: t("已安装") };
 
 /** 推荐 = 应用商店 + 同空间别人分享的；我的 = 我创建的；已安装 = 我装过的（含已不可用的，方便卸载） */
 export function appsForTab(list: AppSummary[], tab: AppTab): AppSummary[] {

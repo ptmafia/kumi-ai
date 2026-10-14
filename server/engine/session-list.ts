@@ -5,6 +5,8 @@
 // 未读（运行状态）：会话行带 unread（最近一次运行结束在我的已读点之后），bootstrap 与 /sessions/active 带未读会话数（server/engine/session-reads.ts）
 // 可见性 = 会话资产的权限（自己的 + 分享给我的 + 所在目录分享给我的；工作空间所有者也看不到别人的私有会话），
 // 与 server/assets/query.ts 是同一套规则的 SQL；当前页再用 visibleConversations 精确核对一遍（两道保险）。
+import { parseSessionBuild } from "../../shared/assistant.ts";
+import type { SessionBuild } from "../../shared/types.ts";
 import type { SelectQueryBuilder } from "typeorm";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
@@ -41,9 +43,11 @@ export type ListedSession = {
   lastPreview: string | null;
   /** 最近一次运行在我上次打开之后才结束（只在 true 时出现；从没打开过的会话不算） */
   unread?: true;
+  /** 搭建模式标记（server/engine/build-modes.ts）：会话列表显示「搭建 · X」；没搭建过的会话没有 */
+  build?: SessionBuild;
 };
 
-const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview", "lastFinishedAt"] as const;
+const COLUMNS = ["id", "agentId", "name", "archived", "activeRun", "createdAt", "updatedAt", "appRef", "kind", "lastPreview", "lastFinishedAt", "build"] as const;
 const VISIBLE = ["view", "edit"];
 const likePattern = (q: string) => `%${q.toLowerCase().replace(/[!%_]/g, (c) => "!" + c)}%`;
 
@@ -101,7 +105,16 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
   if (runIds.length)
     for (const r of await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, id: In(runIds) }, select: { id: true, status: true } })) status.set(r.id, r.status);
   // 在等人的会话：数一下等你处理的确认与提问（这个会话里还在跑的运行上的，含子 Agent 的）——侧栏「等你处理 N」与会话里的运行状态条同一个数
-  const waitingIds = rows.filter((r) => r.activeRun && status.get(r.activeRun) === "awaiting_approval").map((r) => r.id);
+  // 只数我发起的运行：别人发起的运行在等的确认只有他能处理（安全复审 K，approval.ts decideApproval）
+  const { runInitiator } = await import("./approval.ts");
+  const waitingIds: string[] = [];
+  /** 在等别人处理的会话：pendingCount 明确给 0（前端不再按 1 算） */
+  const othersWaiting = new Set<string>();
+  for (const r of rows)
+    if (r.activeRun && status.get(r.activeRun) === "awaiting_approval") {
+      if ((await runInitiator(ctx.workspaceId, r.activeRun).catch(() => null)) === ctx.userId) waitingIds.push(r.id);
+      else othersWaiting.add(r.id);
+    }
   const pending = new Map<string, number>();
   if (waitingIds.length)
     for (const r of await repo(Actions)
@@ -126,13 +139,14 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     archived: r.archived ? 1 : 0,
     activeRun: r.activeRun,
     ...(r.activeRun ? { activeRunStatus: status.get(r.activeRun) ?? null } : {}),
-    ...(pending.has(r.id) ? { pendingCount: pending.get(r.id) } : {}),
+    ...(pending.has(r.id) ? { pendingCount: pending.get(r.id) } : othersWaiting.has(r.id) ? { pendingCount: 0 } : {}),
     createdAt: Number(r.createdAt),
     updatedAt: Number(r.updatedAt),
     appRef: r.appRef,
     kind: (SESSION_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SessionKind) : "conversation",
     lastPreview: r.lastPreview ? String(hide(r.lastPreview)) : null,
     ...(isUnread(r) ? { unread: true as const } : {}),
+    ...((b) => (b ? { build: b } : {}))(parseSessionBuild(r.build ?? null)),
   }));
 }
 

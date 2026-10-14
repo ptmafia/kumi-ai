@@ -41,7 +41,7 @@ test("启动收尾：本实例的、遗留无 instanceId 的、别的实例但�
   const stale = await seedRun("stale", { instanceId: "other-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
   const alive = await seedRun("alive", { instanceId: "other-instance", heartbeatAt: now() });
 
-  await settleInterruptedRunsAtStartup({ budgetMs: 0 });
+  await settleInterruptedRunsAtStartup();
 
   for (const r of [mine, legacy, stale]) {
     const run = await findRow("runs", { id: r.runId });
@@ -78,14 +78,13 @@ test("终审 C2：缺省 INSTANCE_ID 持久化在 DATA_DIR/.instance-id，重启
   assert.ok(existsSync(join(dir, ".instance-id")));
 });
 
-test("终审 C2：活着的实例周期性回收心跳过期的运行（interrupted、释放会话锁、审批过期、会话标 needsResume），新鲜的不动", async () => {
+test("终审 C2：活着的实例周期性回收心跳过期的运行（interrupted、释放会话锁、审批过期），新鲜的不动", async () => {
   const stale = await seedRun("reclaim_stale", { instanceId: "dead-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
   const fresh = await seedRun("reclaim_fresh", { instanceId: "other-instance", heartbeatAt: now() });
   const r = await reclaimStaleRuns();
   assert.ok(r.reclaimed >= 1);
   assert.equal((await findRow("runs", { id: stale.runId })).status, "interrupted");
   assert.equal((await findRow("sessions", { id: stale.sessionId })).activeRun, null);
-  assert.ok((await findRow("sessions", { id: stale.sessionId })).needsResume);
   assert.equal((await findRow("actions", { runId: stale.runId })).status, "expired");
   assert.equal((await findRow("runs", { id: fresh.runId })).status, "running");
   assert.equal((await findRow("sessions", { id: fresh.sessionId })).activeRun, fresh.runId);
@@ -95,7 +94,7 @@ test("终审 I1：启动收尾只释放被收尾运行占着的会话锁，导�
   await insertRow("sessions", { id: "s_navlock", workspaceId, agentId: "agent_x", name: "nav", createdAt: now(), updatedAt: now(), activeRun: "nav:abc" });
   const alive = await seedRun("lock_alive", { instanceId: "other-instance", heartbeatAt: now() });
   const mine = await seedRun("lock_mine", { instanceId: INSTANCE_ID, heartbeatAt: now() });
-  await settleInterruptedRunsAtStartup({ budgetMs: 0 });
+  await settleInterruptedRunsAtStartup();
   assert.equal((await findRow("sessions", { id: "s_navlock" })).activeRun, "nav:abc", "导航锁不该被启动收尾清掉");
   assert.equal((await findRow("sessions", { id: alive.sessionId })).activeRun, alive.runId);
   assert.equal((await findRow("sessions", { id: mine.sessionId })).activeRun, null);
@@ -114,7 +113,7 @@ test("所有权：心跳只续本进程内存里真在跑的运行；本实例�
 test("所有权：本进程还在跑、但运行行已被别的实例回收（心跳中断期间被判失联）→ 本地立即中止，不再双写会话", async () => {
   const lost = await seedRun("lost", { instanceId: INSTANCE_ID, heartbeatAt: now() });
   harnessRuns.set(lost.runId, new Promise<void>(() => {}));
-  await interruptRuns([lost.runId], [lost.sessionId], "别的实例回收");
+  await interruptRuns([lost.runId], "别的实例回收");
   await heartbeatOnce();
   assert.match(String(harnessCancelReasons.get(lost.runId)), /服务切换时这次运行被中断/);
   harnessRuns.delete(lost.runId);
@@ -172,10 +171,39 @@ test("运行硬看门狗连带处理卡住的子运行（call_agent）：子运�
 
 test("回收时驱动实例刚好续上心跳：这一行不改，审批与会话锁都不动（终审 M9）", async () => {
   const live = await seedRun("just_beat", { instanceId: "peer-live", heartbeatAt: now() });
-  const n = await interruptRuns([live.runId], [live.sessionId], "失联", { staleBefore: now() - INSTANCE_STALE_MS });
+  const n = await interruptRuns([live.runId], "失联", { staleBefore: now() - INSTANCE_STALE_MS });
   assert.equal(n, 0);
   assert.equal((await findRow("runs", { id: live.runId })).status, "running");
   assert.equal((await findRow("sessions", { id: live.sessionId })).activeRun, live.runId);
   assert.equal((await findRow("actions", { runId: live.runId })).status, "awaiting_approval");
   assert.ok(!(await findRow("sessions", { id: live.sessionId })).needsResume);
+});
+
+// 运行时审查第 11 条：同一个 INSTANCE_ID 另有活着的进程（共享数据卷时缺省 id 相同）——它的心跳 / 租约在本进程启动后还在往前走
+test("同 id 的另一活跃进程：本进程不认识的运行心跳 / 会话租约在两次检查之间前进 → 告警；停着不动的（上一代遗留）不算", async () => {
+  const { detectDuplicateInstance } = await import("../server/engine/instance");
+  const { insertRow: ins, updateRows } = await import("./helpers/db.ts");
+  const warns: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...a: unknown[]) => void warns.push(a.map(String).join(" "));
+  try {
+    // 上一代进程遗留：心跳不再前进
+    await seedRun("dup_old", { instanceId: INSTANCE_ID, heartbeatAt: now() + 5 });
+    assert.equal(await detectDuplicateInstance(), false, "第一次只记下");
+    assert.equal(await detectDuplicateInstance(), false, "心跳没前进：不算");
+    // 另一个活进程在续它的运行心跳
+    const { runId } = await seedRun("dup_live", { instanceId: INSTANCE_ID, heartbeatAt: now() + 10 });
+    assert.equal(await detectDuplicateInstance(), false);
+    await updateRows("runs", { id: runId }, { heartbeatAt: now() + 20_000 });
+    assert.equal(await detectDuplicateInstance(), true, "心跳在前进、又不是本进程的运行");
+    assert.ok(warns.some((w) => w.includes("INSTANCE_ID")), warns.join("\n"));
+    for (const id of ["run_dup_old", runId]) await updateRows("runs", { id }, { status: "interrupted" });
+    // 会话租约同理：本进程没持有、租约在前进
+    await ins("session_owners", { sessionId: "s_dup_lease", ownerInstance: INSTANCE_ID, epoch: 1, leaseUntil: now() + 60_000, updatedAt: now() });
+    assert.equal(await detectDuplicateInstance(), false);
+    await updateRows("session_owners", { sessionId: "s_dup_lease" }, { leaseUntil: now() + 120_000 });
+    assert.equal(await detectDuplicateInstance(), true, "租约在前进、又不是本进程持有的");
+  } finally {
+    console.warn = origWarn;
+  }
 });

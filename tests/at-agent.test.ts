@@ -3,7 +3,7 @@
  * X 走 OpenAI 兼容协议（带工具）、Y 走 Anthropic 协议（一个工具都没有、上下文窗口小），记录每次请求体。
  *   - @Y：系统提示词、工具、模型都是 Y 的，读得到前面 X 的问答；回答进主分支、runs.agentId = Y；事件、审计、span；
  *   - 下一条不 @：回到 X，看得到 Y 的回答与点名块，系统提示词有「会话里的其他 Agent」一节；
- *   - harness：第一次 @Y 重建一次，之后交替不重建；compaction 阈值取最小窗口；
+ *   - 会话宿主：X / Y 交替始终是同一个会话 Harness（不重建）；compaction 阈值取最小窗口；
  *   - 权限与校验；确认方式；记忆；统计口径；重新生成 / 编辑重发；nextRun 接力归主 Agent；外部调用 C2 不变。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
@@ -17,8 +17,7 @@ await setupTestDb("at-agent");
 const model = await startScriptedModel();
 const app = await startApp();
 const { harnessRuns, abortRunCascade } = await import("../server/engine/concurrency");
-const { peekHarness } = await import("../server/engine/registry");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { kumiHost } = await import("../server/engine/durable/kumi-run");
 const { compactionForRun } = await import("../server/engine/mention");
 const { caseFromMessages } = await import("../server/evals/records");
 after(async () => {
@@ -69,7 +68,8 @@ const ask = async (sessionId: string, body: Record<string, unknown>) => {
 };
 /** 最后一次正式回答的请求（跳过 compaction 的摘要请求） */
 const lastAnthropic = () => [...model.anthropicBodies].reverse().find((b) => !/<previous-summary>|<conversation>/.test(JSON.stringify(b.messages.at(-1))));
-const lastOpenai = () => model.bodies.at(-1);
+/** 最后一次正式回答的请求（跳过压缩的摘要请求：durable 轨道压缩在后台，运行结束后才发，可能排在最后） */
+const lastOpenai = () => [...model.bodies].reverse().find((b) => !/^You are a context summarization assistant/.test(String(b.messages?.[0]?.content ?? "")));
 
 test("@Y：Y 的系统提示词、工具、模型；读得到前面 X 的问答；回答进主分支、署名是 Y", async () => {
   xScript = (i) => (!i.toolResults.length ? { reasoning: "先查数据", calls: [{ id: "call|odd/id", name: (t: string[]) => t.find((n) => n.startsWith("tool_")), args: {} }] } : { reasoning: "看完了", text: "转化率降了，建议换素材" });
@@ -148,23 +148,24 @@ test("被点名的 Agent 一个工具都没有：历史里有工具调用时补�
   assert.deepEqual(body.tool_choice, { type: "none" });
 });
 
-test("harness：第一次 @Y 重建一次，之后 X / Y 交替不重建；compaction 设置按最小窗口", async () => {
+test("会话宿主：X / Y 交替始终是同一个会话 Harness，不重建；compaction 设置按最小窗口", async () => {
   xScript = () => ({ text: "X 答" });
   yScript = () => ({ text: "Y 答" });
   const sid = await newSession();
   await ask(sid, { input: "一" });
-  const h1 = peekHarness(app.workspace, sid)!.harness;
+  const h = kumiHost().get(sid);
+  assert.ok(h, "运行后会话开着");
   await ask(sid, { input: "二", agentId: Y.id });
-  const h2 = peekHarness(app.workspace, sid)!.harness;
-  assert.notEqual(h1, h2, "第一次 @Y：模型目录要加 Y 的模型，重建一次");
+  assert.equal(kumiHost().get(sid), h, "@Y 不重建：模型目录是工作空间级的，Y 的模型已在里面");
   await ask(sid, { input: "三" });
   await ask(sid, { input: "四", agentId: Y.id });
   await ask(sid, { input: "五" });
-  assert.equal(peekHarness(app.workspace, sid)!.harness, h2, "之后交替不重建");
+  assert.equal(kumiHost().get(sid), h, "之后交替也不重建");
   // X 的运行（16000 窗口）也按 Y（4096 窗口、1000 输出上限）的阈值压缩：参与者里最小的
-  const settings = await h2.getCompactionSettings(BACKGROUND_CONTEXT);
-  assert.deepEqual(settings, compactionForRun(16000, { window: 4096, maxTokens: 1000 }));
-  assert.equal(16000 - settings.reserveTokens, 4096 - 2048, "阈值 = 最小窗口 − 按它算的预留");
+  const want = compactionForRun(16000, { window: 4096, maxTokens: 1000 });
+  const got = h!.settings.current.compaction!;
+  assert.deepEqual({ enabled: got.enabled, reserveTokens: got.reserveTokens, keepRecentTokens: got.keepRecentTokens }, want);
+  assert.equal(16000 - got.reserveTokens!, 4096 - 2048, "阈值 = 最小窗口 − 按它算的预留");
 });
 
 test("compaction：长历史交给小窗口的 Y 时先压缩，Y 的请求里是摘要而不是原文", async () => {
@@ -213,15 +214,6 @@ test("校验：草稿、看不到、构建助手、调试会话、运行中、�
   xScript = () => ({ text: "ok" });
   const ownerDraft = await ask(sid, { input: "草稿也能点（我能编辑它）", agentId: draft.id });
   assert.equal(ownerDraft.agentId, draft.id);
-  // 构建助手（工作空间设置里的应用 / 集成构建助手）不能被点名
-  const builder = await agent("应用构建助手", { prompt: "b", providerId: pX.id, model: "x-model" });
-  const { repo } = await import("../server/db/data-source.ts");
-  const { Workspaces } = await import("../server/db/entities.ts");
-  const w = await repo(Workspaces).findOneBy({ id: app.workspace });
-  await repo(Workspaces).update({ id: app.workspace }, { settings: JSON.stringify({ ...JSON.parse(w!.settings || "{}"), appBuilder: { agentId: builder.id } }) });
-  r = await send(sid, { input: "x", agentId: builder.id });
-  assert.equal(r.status, 409, r.text);
-  assert.equal(r.body.code, "mention_not_allowed");
   // 调试会话
   const debug = await newSession(X.id, { kind: "debug" });
   r = await send(debug, { input: "x", agentId: Y.id });

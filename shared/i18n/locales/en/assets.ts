@@ -266,7 +266,7 @@ const dict: Record<string, string> = {
   "没有说明": "No description",
   "来自应用的 v{version}": "From v{version} of the app",
   "查看来源应用": "View source app",
-  "用这个模板做应用": "Build an app from this template",
+  "用这个模板新建应用": "Build an app from this template",
   "应用模板": "App template",
   "下线应用？": "Unpublish the app?",
   "下线后约 1–2 分钟内，这个地址就打不开了；之后可以重新发布。": "Within about 1–2 minutes of unpublishing, this URL stops working. You can publish it again later.",
@@ -350,5 +350,6 @@ const dict: Record<string, string> = {
   "正在执行环境里启动项目…": "Starting the project in the execution environment…",
   "在执行环境里运行这个项目并预览，约 30 分钟没人查看会自动关闭。": "Runs this project in an execution environment for preview. It closes automatically after about 30 minutes without viewers.",
   "正在准备执行环境…": "Preparing the execution environment…",
+  "来源已删除": "Source deleted",
 };
 export default dict;

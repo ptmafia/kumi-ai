@@ -111,12 +111,12 @@ test("approvalOrigin：找不到对应的 Agent（例如已被删除）时才退
   assert.deepEqual(approvalOrigin(gone, "main", nameOf), { source: "旧助手", label: "查询" });
 });
 
-test("ApprovalCard：标题、来源标签、参数键值表、以后自动允许、允许执行按钮", () => {
+test("ApprovalCard：标题、来源标签、参数键值表、以后自动执行、允许执行按钮", () => {
   const html = renderToStaticMarkup(h(ApprovalCard, { approval, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：ads \/ update_bid/);
   assert.match(html, /来自子 Agent · 投放执行员/);
   assert.match(html, /campaign_id/);
-  assert.match(html, /以后自动允许/);
+  assert.match(html, /以后自动执行/);
   assert.match(html, /允许执行/);
   assert.match(html, /5 分钟内未处理将自动拒绝/);
 });
@@ -125,7 +125,7 @@ test("ApprovalCard（I1）：来源由调用方给出——顶层工具名字里
   const top = { ...approval, name: "Ptengine · 查询指标", agentId: "main" };
   const html = renderToStaticMarkup(h(ApprovalCard, { approval: top, source: null, label: "Ptengine · 查询指标", timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：Ptengine · 查询指标/);
-  assert.match(html, /以后自动允许「Ptengine · 查询指标」/);
+  assert.match(html, /以后自动执行「Ptengine · 查询指标」/);
   assert.doesNotMatch(html, /来自子 Agent/);
 });
 
@@ -133,7 +133,7 @@ test("ApprovalCard retry_after_interrupt 变体：红色提示、换一个标题
   const html = renderToStaticMarkup(h(ApprovalCard, { approval: { ...approval, reason: "retry_after_interrupt" }, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /上次执行结果未知，确认再执行一次？/);
   assert.match(html, /可能已经生效/);
-  assert.doesNotMatch(html, /以后自动允许/);
+  assert.doesNotMatch(html, /以后自动执行/);
   assert.match(html, /确认再执行一次/);
 });
 
@@ -190,7 +190,7 @@ test("Transcript：variant 控制宽度与留白——page 居中限宽 720px，
 });
 
 test("Transcript：没有轮次也不在运行时显示空状态；运行中的最后一轮立刻有署名与状态行（没有第一个字也有）", () => {
-  assert.match(transcript(), /和落地页诊断助手开始会话/);
+  assert.match(transcript(), /和 落地页诊断助手 开始会话/);
   const think = { kind: "think", text: "正在思考…", key: "think", since: null, waiting: false };
   const live = transcript({ turns: [{ ...turnWith(), running: true }], running: true, liveRun: { activity: think, reasoningMs: 0 } });
   assert.match(live, /data-agent-byline="main" data-live=""[\s\S]*落地页诊断助手[\s\S]*run-shimmer[^>]*>正在思考…/);
@@ -304,7 +304,7 @@ test("/ 选择列表：列出命令（名字、说明），按模板与技能分
   assert.match(html, /\/weekly/);
   assert.match(html, /周报/);
   assert.match(html, />模板</);
-  assert.match(html, /已绑定的技能/);
+  assert.match(html, />技能</);
   assert.match(html, /campaign-analysis/);
   assert.match(html, /aria-selected="true"/);
 });
@@ -460,13 +460,18 @@ test("FileArtifactCard：会话里保存到资产库的文件显示名称、类�
   assert.match(html, /aria-label="下载 todo-app\.zip"/);
 });
 
-test("PreviewCard：显示标题与地址，「打开预览」「新窗口」两个操作", async () => {
+test("PreviewCard：显示标题，不显示内部预览地址（UX 审查 #22）；「打开预览」「新窗口」；打开后换成「已在上方 / 右侧打开」+「关闭预览」（#21）", async () => {
   const { PreviewCard } = await import("../src/features/conversation/ArtifactCard.tsx");
   const html = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: false, onOpen: () => {} }));
   assert.match(html, /待办应用/);
-  assert.match(html, /8000-x\.preview\.kumi\.example/);
+  assert.doesNotMatch(html, />[^<]*8000-x\.preview\.kumi\.example[^<]*</, "地址不作为文字显示");
+  assert.match(html, />应用预览</);
   assert.match(html, />打开预览</);
   assert.match(html, /href="https:\/\/8000-x\.preview\.kumi\.example\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  const on = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: true, onOpen: () => {}, onClose: () => {} }));
+  assert.match(on, /<span class="md:hidden">已在上方打开<\/span><span class="hidden md:inline">已在右侧打开<\/span>/);
+  assert.match(on, /data-preview-close[^>]*>关闭预览</);
+  assert.doesNotMatch(on, /data-preview-open/);
 });
 
 test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「代码」切换与「保存到资产库」", async () => {
@@ -525,15 +530,16 @@ test("Transcript（运行保护）：达到上限后收尾轮给出了总结 →
   const guard = { repeats: 6, reused: 6, reminded: true, wrapUp: "max_turns", summarized: true };
   const html = transcript({ turns: [turn], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
   assert.match(html, /data-run-ended="limited"[\s\S]*已达到上限 · 已给出总结 · 用时 4 秒/);
-  assert.match(html, /已提醒收尾：Agent 在重复同样的调用/);
-  assert.match(html, /已达到最大轮数，最后一轮请 Agent 写出总结/);
+  // 主语写回答者；提醒收尾是平台内部机制，不进转录（UX 审查 #7）
+  assert.doesNotMatch(html, /提醒 落地页诊断助手 收尾|已提醒收尾/);
+  assert.match(html, /步骤数到了上限，落地页诊断助手 先用现有结果给出总结/);
   // 收尾没给出总结（被停止）：照旧「已停止」
   const stopped = transcript({ turns: [turn], runInfo: () => ({ status: "cancelled", durationMs: 4000, reasoningMs: 0, guard: { ...guard, summarized: false } }) });
   assert.match(stopped, /data-run-ended="stopped"/);
   // 实时事件流里已经有同一条提示：不重复
-  const live = { ...turnWith(text, { type: "notice", id: "n1", tone: "info", text: "已提醒收尾：Agent 在重复同样的调用" }), runId: "r1" };
+  const live = { ...turnWith(text, { type: "notice", id: "n1", tone: "info", text: "已达到最大轮数，最后一轮请 Agent 写出总结" }), runId: "r1" };
   const once = transcript({ turns: [live], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
-  assert.equal(once.match(/已提醒收尾/g)?.length, 1);
+  assert.equal(once.match(/步骤数到了上限/g)?.length, 1);
 });
 
 test("StepGroup（运行保护）：复用之前结果的步骤标「重复调用，已复用结果」，摘要写复用了几个", () => {

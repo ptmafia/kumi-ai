@@ -637,7 +637,7 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     const t = Math.max(now(), ...earlier.map((x) => x + 1));
     const perms = ctx.system ? null : await permissionsOf(ctx, inside);
     assertNoStuck(ctx, inside, perms);
-    const keep = inside.filter((r) => !canRemove(ctx, r, perms));
+    const keep = inside.filter((r) => !canRemove(ctx, r, perms) || (!r.deletedAt && hiddenFromLibrary(r)));
     const keepIds = new Set(keep.map((r) => r.id));
     const self = await rowOf(ctx, a.id);
     if (!self) fail(404, NOT_FOUND);
@@ -674,11 +674,19 @@ function canRemove(ctx: Context, r: AssetRow, perms: Map<string, Level> | null):
 }
 
 /**
+ * 资产库不列的（工具在技能里管、内置技能；同 server/assets/query.ts 的 hideSystem，附录 A-1 / A-24）：用户在目录里看不到、
+ * 也移不出来，删目录时不拦，移回根目录、不删（它们跟着技能走，不该因为老数据里放进过目录就让目录删不掉）。
+ */
+function hiddenFromLibrary(r: AssetRow): boolean {
+  return r.kind === "tool" || (r.kind === "skill" && /"builtin":\s*true/.test(r.summary ?? ""));
+}
+
+/**
  * 目录里有调用者能删、但不能进回收站的资产（Agent、技能、工具、应用……）：不删目录，先让人移出或单独删除——
  * 它们有各自的引用检查与清理，不能随目录一起删掉。调用者不能管理的照常移回根目录（不阻止删目录）。
  */
 function assertNoStuck(ctx: Context, inside: AssetRow[], perms: Map<string, Level> | null): void {
-  const stuck = inside.filter((r) => !r.deletedAt && !TRASHABLE_KINDS.has(r.kind as AssetKind) && canRemove(ctx, r, perms));
+  const stuck = inside.filter((r) => !r.deletedAt && !TRASHABLE_KINDS.has(r.kind as AssetKind) && !hiddenFromLibrary(r) && canRemove(ctx, r, perms));
   if (stuck.length) fail(409, "目录里有 {n} 个不能进回收站的资产（Agent、技能、工具、应用等）：先把它们移出目录或单独删除", { n: stuck.length });
 }
 

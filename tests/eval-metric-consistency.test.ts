@@ -170,3 +170,52 @@ test("observeUi 汇总卡片与最终回答；scoreCase：一致 1、不一致 0
   assert.equal(factsReason("metric_consistency", one.facts!, (s, p) => translate("zh", s, p)), "4 / 4 个指标数字与本体按口径算出的结果一致");
   assert.equal(factsReason("metric_consistency", zero.facts!, (s, p) => translate("en", s, p)), "0 / 2 metric numbers match what the ontology computed");
 });
+
+// 门槛最终跑表（ds I02-1）：引用数据表（read_reference 读到的表格资产、query_table、read_attachment）的数字，列名正好叫「花费」，
+// 原来按「标了指标名却不是 compute_metric 算的」判不一致，show_card 要求改用 compute_metric 重发——表格数据根本不在本体里，
+// 模型只能原样重发、再把回答写一遍。表格数据不是对本体指标的说法，不计入；手写的、引用本体查询 / 集成原始结果的照样算。
+test("卡片：引用数据表（表格资产、query_table、附件）的数字不按本体指标核对；手写与本体 / 集成结果照旧", () => {
+  const tableSteps: Record<string, StepSource> = {
+    ...steps,
+    call_t: { stepId: "call_t", label: "读取资产", ok: true, text: "", tool: "read_reference", value: { kind: "table", rows: [{ spend: 10750 }] } },
+    call_q: { stepId: "call_q", label: "查询数据表", ok: true, text: "", tool: "query_table", value: { rows: [{ spend: 10500 }] } },
+    call_a: { stepId: "call_a", label: "读取附件", ok: true, text: "", tool: "read_attachment", value: { rows: [{ spend: 9750 }] } },
+    call_p: { stepId: "call_p", label: "读取资产", ok: true, text: "", tool: "read_reference", value: { kind: "page", content: "花费 5000" } },
+  };
+  const look = (id: string) => tableSteps[id];
+  const table = cardMetricConsistency(
+    spec({ type: "kpi", title: "10 月投放表", data: { items: [{ label: "花费（元）", value: { $ref: "call_t#/rows/0/spend" } }, { label: "花费", value: { $ref: "call_q#/rows/0/spend" } }, { label: "花费", value: { $ref: "call_a#/rows/0/spend" } }] } }),
+    look,
+    VOCAB,
+  );
+  assert.deepEqual(table, { labeled: 0, consistent: 0 });
+  const rows = cardMetricConsistency(spec({ type: "table", title: "表", data: { columns: [{ key: "v", label: "花费", type: "number" }], rows: { $ref: "call_q#/rows", map: { v: "/spend" } } } }), look, VOCAB);
+  assert.deepEqual(rows, { labeled: 0, consistent: 0 }, "整行引用数据表同样不计");
+  // 没有放宽：手写、引用集成原始结果、读文档页面里的数照样计入且不一致；混着手写的 $calc 照样不一致
+  const bad = cardMetricConsistency(
+    spec({ type: "kpi", title: "x", data: { items: [{ label: "花费", value: 10750 }, { label: "ROAS", value: { $ref: "call_i#/roas" } }, { label: "花费", value: { $ref: "call_p#/content" } }, { label: "花费", value: { $calc: { op: "sum", args: [{ $ref: "call_q#/rows/0/spend" }, 100] } } }] } }),
+    look,
+    VOCAB,
+  );
+  assert.deepEqual(bad, { labeled: 4, consistent: 0 });
+});
+
+// 门槛最终跑表（sonnet K05-3）：日文提问时卡片列名写 compute_metric 结果 display 里的「広告費」（场景「双 11」的「花费」翻过来的），
+// 原来只认中文标题与同义词：「広告費」只对上公共本体「花费」的日文同义词，引用的却是场景的「花费」→ 判不一致，要求重发两次。
+// 指标标题的英文 / 日文译名（同一部术语词典）也算这个指标的叫法；手写数字照样不一致。
+test("卡片：标签写指标标题的日文 / 英文译名，引用同一指标的 compute_metric 结果算一致", () => {
+  const vocab: MetricVocab[] = [
+    { name: "spend", title: "花费", synonyms: ["広告費"], perspective: "platform" },
+    { name: "double11.d11_spend", title: "花费", synonyms: ["广告花费", "消耗"], perspective: "platform" },
+  ];
+  const st: Record<string, StepSource> = {
+    call_d: { stepId: "call_d", label: "x", ok: true, text: "", value: { rows: [{ value: 97200 }, { value: 194400 }], total: { value: 291600 } }, metric: { name: "double11.d11_spend", title: "花费", perspective: "platform", version: 1, scope: "double11", mode: "stored", platforms: [] } },
+  };
+  const look = (id: string) => st[id];
+  const ja = cardMetricConsistency(spec({ type: "table", title: "双11 チャネル別広告費", data: { columns: [{ key: "c", label: "チャネル", type: "text" }, { key: "s", label: "広告費", type: "currency" }], rows: { $ref: "call_d#/rows", map: { c: "/group/p", s: "/value" } } } }), look, vocab);
+  assert.deepEqual(ja, { labeled: 2, consistent: 2 });
+  const en = cardMetricConsistency(spec({ type: "kpi", title: "x", data: { items: [{ label: "Ad spend", value: { $ref: "call_d#/total/value" } }] } }), look, vocab);
+  assert.deepEqual(en, { labeled: 1, consistent: 1 });
+  const bad = cardMetricConsistency(spec({ type: "kpi", title: "x", data: { items: [{ label: "広告費", value: 291600 }] } }), look, vocab);
+  assert.deepEqual(bad, { labeled: 1, consistent: 0 });
+});

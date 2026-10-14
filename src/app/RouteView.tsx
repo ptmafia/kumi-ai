@@ -32,7 +32,6 @@ const SessionsPage = page(() => import("@/features/sessions/SessionsPage"), "Ses
 const SettingsPage = page(() => import("@/features/settings/SettingsPage"), "SettingsPage");
 const AppPage = page(() => import("@/features/apps/AppPage"), "AppPage");
 const ExplorePage = page(() => import("@/features/apps/ExplorePage"), "ExplorePage");
-const EvalsPage = page(() => import("@/features/evals/EvalsPage"), "EvalsPage");
 const EvalRunPage = page(() => import("@/features/evals/EvalRunPage"), "EvalRunPage");
 const EvalSetPage = page(() => import("@/features/evals/EvalSetPage"), "EvalSetPage");
 const OntologyPage = page(() => import("@/features/ontology/OntologyPage"), "OntologyPage");
@@ -42,6 +41,7 @@ const LinkLandingPage = page(() => import("./LinkLandingPage"), "LinkLandingPage
 import type { Route } from "./routes";
 import { canEdit } from "./permissions";
 import { AskKumiCreateRedirect } from "./AskKumiCreateRedirect";
+import { isKumiAgentId, KumiSettingsRedirect } from "./KumiSettingsRedirect";
 
 /** 页面分块下载中：居中一个转圈（通常一闪而过） */
 function PageLoading() {
@@ -83,6 +83,8 @@ function RouteSwitch({
     case "agent":
       // 没有表单式新建（单一主助手设计 §4.5）：#/agents/new 打开 Kumi 新会话并预填，编辑器只编辑已存在的 Agent
       if (route.agentId === "new") return <AskKumiCreateRedirect key={ws} kumiAgentId={data.assistant?.agentId} />;
+      // Kumi 不用普通 Agent 编辑器打开（一致性审查附录 A-1）：去「工作空间设置 → Kumi 助手」
+      if (isKumiAgentId(data, route.agentId)) return <KumiSettingsRedirect key={ws} tab={route.tab} />;
       return <AgentEditorPage key={route.agentId} data={data} agentId={route.agentId} tab={route.tab} focus={route.focus} refresh={refresh} />;
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
@@ -91,7 +93,7 @@ function RouteSwitch({
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":
-      return <SettingsPage key={ws} tab={route.tab} add={route.add} data={data} refresh={refresh} />;
+      return <SettingsPage key={ws} tab={route.tab} add={route.add} quality={route.quality} data={data} refresh={refresh} />;
     case "apps":
       return <ExplorePage key={ws} tab={route.tab} refresh={refresh} role={data.workspace.role} />;
     case "app":
@@ -101,8 +103,6 @@ function RouteSwitch({
       return <SettingsPage key={ws} tab="store" data={data} refresh={refresh} />;
     case "subscriptions":
       return <SettingsPage key={`${ws}/${route.ws ?? ""}`} tab="subscriptions" focusWorkspace={route.ws} data={data} refresh={refresh} />;
-    case "evals":
-      return <EvalsPage key={`${ws}/${route.tab}/${route.agentId ?? ""}`} tab={route.tab} agentId={route.agentId} data={data} />;
     case "evalRun":
       return <EvalRunPage key={route.runId} runId={route.runId} canEdit={canEdit(data.workspace.role)} me={{ userId: data.user.id, isOwner: data.workspace.role === "owner" }} />;
     case "evalSet":

@@ -3,7 +3,7 @@
 //   - 会话在运行时：transform_context 钩子把最新状态附在下一次模型请求末尾（不落会话）；
 //   - 下一次运行开始时：before_run 钩子把它作为一条隐藏消息（role:"custom", display:false）写在这次的用户消息后面，然后清空。
 // 外部 MCP 界面的状态外面包一层「不是用户的指令」。审计 ui.model_context 按视图每分钟合并一条。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "../agent-types.ts";
 import { z } from "zod";
 import { repo } from "../../db/data-source.ts";
 import { SessionUiContext, type SessionUiContextRow } from "../../db/entities.ts";
@@ -106,13 +106,3 @@ export function createUiContextBeforeRun(): HookHandler<"before_run"> {
   };
 }
 
-/** transform_context：运行中界面又更新了状态时，附在这次模型请求末尾（不落会话） */
-export function createUiContextTransform(): HookHandler<"transform_context"> {
-  return async (event) => {
-    const rec = runOf(event.runId);
-    if (!rec) return undefined;
-    const got = await uiContextFor(rec.ctx, rec.sessionId);
-    if (!got) return undefined;
-    return { messages: [...event.messages, { role: "user", content: [{ type: "text", text: got.text.trim() }], timestamp: Date.now() } as AgentMessage] };
-  };
-}

@@ -18,7 +18,7 @@ import { t } from "@/lib/i18n";
  * Agent 编辑页的「质量评估」（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：自动评估开关、抽样比例、指标；
  * 最近 30 天的通过率。单独保存（不进 Agent 的配置与版本）。
  */
-export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentId: string; agentName?: string; readOnly: boolean }) {
+export function AgentEvalSection({ agentId, agentName = "", readOnly, embedded = false }: { agentId: string; agentName?: string; readOnly: boolean; /** 就在「Kumi 助手 → 质量」里展开：不再给「查看质量详情」链接 */ embedded?: boolean }) {
   const [status, setStatus] = useState<EvalStatus | null>(null);
   const [policy, setPolicy] = useState<EvalPolicy | null>(null);
   const [saved, setSaved] = useState<string>("");
@@ -69,9 +69,11 @@ export function AgentEvalSection({ agentId, agentName = "", readOnly }: { agentI
       {!status.available && <EvalUnavailable status={status} />}
       <p className="m-0 flex flex-wrap items-center gap-x-2 text-ui text-ink-2">
         {quality && quality.evaluated > 0 ? t("最近 30 天评估 {n} 条，通过率 {rate}。", { n: quality.evaluated, rate: pct(quality.passRate) }) : t("最近 30 天还没有评估。")}
-        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => go({ name: "evals", tab: "overview", agentId })}>
-          {t("查看质量详情")}
-        </Button>
+        {!embedded && (
+          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "overview", agentId } })}>
+            {t("查看质量详情")}
+          </Button>
+        )}
       </p>
       {policy.defaultSetId && <DefaultSetLine setId={policy.defaultSetId} agentId={agentId} agentName={agentName} canRun={!readOnly && status.available} />}
       <SwitchRow

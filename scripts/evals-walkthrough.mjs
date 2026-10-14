@@ -190,15 +190,23 @@ try {
   await page.getByText("好，所有者", { exact: false }).first().waitFor({ timeout: 15000 });
 
   await step(page, "没有模型-不可用提示", async () => {
+    // 评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）：侧栏没有「评估」，旧地址 #/evals 落到质量页签
+    if (await page.locator('[data-nav="evals"]').count()) throw new Error("侧栏不该再有「评估」");
     await page.goto(base + "/#/evals");
-    await page.getByText("评估暂不可用：还没有模型连接").waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "去添加模型" }).waitFor();
+    await page.waitForURL(/#\/settings\/assistant\/quality/, { timeout: 10000 });
+    await page.getByRole("tab", { name: "质量", selected: true }).waitFor({ timeout: 10000 });
+    await page.getByText("还不能检查质量：还没有模型连接").waitFor({ timeout: 10000 });
+    await page.getByRole("button", { name: "去添加模型连接" }).waitFor();
   });
 
   const prov = await api(page, "POST", "/resources", { kind: "provider", name: "评判模型", data: { protocol: "openai", baseUrl: judgeBase, model: "judge-1" }, secret: "sk-walk" });
   if (prov.status !== 200 && prov.status !== 201) errors.push("[建模型连接] " + JSON.stringify(prov.body));
   const boot = await api(page, "GET", "/bootstrap");
-  const agent = boot.body.resources.find((r) => r.kind === "agent");
+  // 单一主助手：新工作空间里只有 Kumi（系统 Agent，不进质量概览的 Agent 列表），这里建一个专用 Agent 来评估
+  void boot;
+  const made = await api(page, "POST", "/resources", { kind: "agent", name: "客服助手", data: { prompt: "你回答顾客关于退货、收货地址的问题。", description: "回答售后问题", providerId: prov.body.id, model: "", status: "draft", sandboxTools: false, memoryEnabled: false, toolIds: [] } });
+  if (made.status !== 201) errors.push("[建 Agent] " + JSON.stringify(made.body));
+  const agent = made.body;
   await chat(agent.id, "退货多久能到账？");
   const sid2 = await chat(agent.id, "怎么修改收货地址？");
 
@@ -206,6 +214,8 @@ try {
   await step(page, "评估设置-每条用例时限", async () => {
     await page.goto(base + "/#/evals");
     await page.reload();
+    // 评判模型与时限收在「评估设置」里（UX 审查 #16）
+    await page.locator("[data-eval-settings]").click({ timeout: 10000 });
     await page.getByText("每条用例时限 30 分钟").first().waitFor({ timeout: 10000 });
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const dlg = page.getByRole("dialog");
@@ -222,10 +232,14 @@ try {
 
   let runUrl = "";
   await step(page, "开始评估-运行记录", async () => {
-    await page.goto(base + "/#/evals");
+    // 评估对象选客服助手（质量页默认是 Kumi）
+    await page.goto(base + `/#/settings/assistant/quality?agent=${agent.id}`);
     await page.reload();
+    // 唯一的主操作「评估最近的记录」（UX 审查 #16）；评判模型在「评估设置」里，只写连接名
+    await page.locator("[data-eval-settings]").click({ timeout: 10000 });
     await page.getByText("评判模型：评判模型", { exact: false }).waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "开始评估" }).click();
+    if (await page.getByText("judge-1").count()) throw new Error("质量页不该露出模型标识");
+    await page.getByRole("button", { name: "评估最近的记录" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("radio", { name: "运行记录" }).waitFor();
   });
@@ -275,9 +289,13 @@ try {
     }
     await page.getByText("上一次：", { exact: false }).waitFor();
   });
-  await step(page, "质量概览", async () => {
-    await page.goto(base + "/#/evals");
-    await page.getByRole("region", { name: "各 Agent 最近 7 天的质量" }).getByRole("button").first().click();
+  await step(page, "质量概览-默认 Kumi，可选 Agent", async () => {
+    await page.goto(base + "/#/settings/assistant/quality");
+    await page.getByRole("heading", { name: "Kumi", exact: true }).waitFor({ timeout: 10000 });
+    if (await page.getByText("创建 Agent", { exact: false }).count()) throw new Error("质量页不该引导「创建 Agent」");
+    await page.getByRole("combobox", { name: "评估对象" }).click();
+    await page.getByRole("option", { name: "客服助手" }).click();
+    await page.getByRole("heading", { name: "客服助手", exact: true }).waitFor({ timeout: 10000 });
     await page.getByText("最近 30 天通过率").waitFor({ timeout: 10000 });
   });
   await step(page, "Agent-自动评估设置", async () => {
@@ -317,13 +335,15 @@ try {
     await alert.getByRole("button", { name: "重试" }).click();
     await page.getByRole("list", { name: "评估集" }).getByRole("listitem").first().waitFor({ timeout: 10000 });
   });
-  await step(page, "会话-评估这次回答", async () => {
+  await step(page, "会话-加入评估集", async () => {
+    // 回答下方只有编辑者以上能看到「加入评估集」（一致性审查附录 A-6）
     await page.goto(base + `/#/c/${sid2}`);
-    await page.getByRole("button", { name: "评估…" }).last().click({ timeout: 15000 });
-    await page.getByRole("menuitem", { name: "评估这次回答" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "开始评估" }).click();
-    await page.waitForURL(/#\/evals\/runs\//, { timeout: 15000 });
-    await page.getByText("已完成").first().waitFor({ timeout: 30000 });
+    await page.getByRole("button", { name: "加入评估集" }).last().click({ timeout: 15000 });
+    const dlg = page.getByRole("dialog");
+    await dlg.getByRole("combobox", { name: "评估集" }).click();
+    await page.getByRole("option", { name: /客服回归/ }).click();
+    await dlg.getByRole("button", { name: "加入", exact: true }).click();
+    await page.getByText("已加入评估集").first().waitFor({ timeout: 10000 });
   });
   const ja = await mk("ja", "ja-JP", await page.context().storageState());
   await step(ja, "日文-评估页", async () => {

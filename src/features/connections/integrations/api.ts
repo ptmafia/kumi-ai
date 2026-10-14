@@ -1,15 +1,14 @@
 /**
- * 系统集成界面用到的请求与浏览器侧的小工具：批量连接状态、OAuth 授权窗口、打开集成构建助手的新会话。
+ * 系统集成界面用到的请求与浏览器侧的小工具：批量连接状态、OAuth 授权窗口、交给 Kumi 接入数据。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api, post, workspaceId } from "@/api";
-import { go } from "@/app/useRoute";
-import { saveDraft } from "@/features/conversation/drafts";
+import { api, post } from "@/api";
+import { openKumiBuild } from "@/features/home/openKumi";
+import type { BuildTarget } from "@/features/home/kumiBuild";
 import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { mergeConnections, type Connection, type ConnectionMap, type CredentialScope } from "./model";
-import { assistantLanding, refreshAgentList } from "./assistantEntry";
 
 /** OAuth 回调落地页与本站页面之间的通知频道（同源才收得到；落地页见 server/api.ts 的 oauthPage） */
 export const OAUTH_CHANNEL = "kumi-integration-oauth";
@@ -106,21 +105,10 @@ export async function startOAuth(id: string, scope: CredentialScope): Promise<st
 }
 
 /**
- * 打开集成构建助手（「用 AI 新建集成」「让 AI 接着完善」）：POST /integrations/assistant 拿（必要时新建）助手 Agent，
- * 回首页选中它，有 prefill 时放进首页输入框；第一条消息发出时才建会话（走查 K-17，见 assistantEntry.ts）。
+ * 接入数据（「接入数据」「让 Kumi 接着完善」，设计 §4.6）：打开 Kumi 的搭建模式（integration），输入框预填；
+ * 第一条消息发出时才建会话（不留空会话，见 src/features/home/openKumi.ts）。target：在已有的集成上接着做。
  */
-export async function openIntegrationAssistant(refresh: () => Promise<void>, prefill?: string): Promise<void> {
-  try {
-    const { agentId } = await post<{ agentId: string }>("/integrations/assistant", {});
-    const landing = assistantLanding(workspaceId, agentId, prefill);
-    if (landing.draft) saveDraft(landing.draft.key, landing.draft.text);
-    refreshAgentList();
-    await refresh().catch(() => {});
-    go(landing.route);
-  } catch (e) {
-    toast.error(t("没能打开集成构建助手：{error}", { error: (e as Error).message }));
-  }
-}
+export const buildIntegration = (prefill?: string, target?: BuildTarget) => openKumiBuild("integration", { ...(prefill ? { prefill } : {}), ...(target ? { target } : {}) });
 
 /** 请工作空间所有者完成集成的设置（K-02）：所有者收到站内通知；还有未读的同一提醒时不重复发 */
 export async function requestIntegrationSetup(id: string): Promise<void> {

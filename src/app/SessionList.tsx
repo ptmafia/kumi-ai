@@ -12,6 +12,7 @@ import { SessionBadges } from "./SessionBadges";
 import { SessionActionItems, useSessionActions } from "./sessionActions";
 import { groupSessionsByDate, sessionBadges, sessionDisplayName, type SessionAction } from "./sessions";
 import { go } from "./useRoute";
+import { buildListLabel, buildListTag } from "@/features/conversation/buildBadge";
 import type { Route } from "./routes";
 import { t } from "@/lib/i18n";
 
@@ -90,6 +91,8 @@ function SessionRow({
   onAction: (a: SessionAction) => void;
 }) {
   const name = sessionDisplayName(session);
+  // 搭建过的会话（UX 审查 #10，与全部会话页一致）：行文字是会话名，旁边一个小标签「搭建中 / 搭建」
+  const build = buildListTag(session.build);
   const agentName = kumi ? "Kumi" : (agent?.name ?? t("已删除的 Agent"));
   return (
     <div
@@ -102,12 +105,17 @@ function SessionRow({
         type="button"
         onClick={() => go({ name: "chat", sessionId: session.id })}
         aria-current={active ? "page" : undefined}
-        title={`${agentName} · ${name}`}
+        title={build !== null ? `${agentName} · ${buildListLabel(session.build, name)} · ${name}` : `${agentName} · ${name}`}
         className="flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1 pl-2 text-left outline-none focus-visible:shadow-focus"
       >
         {kumi ? <KumiMark size={16} /> : <AgentAvatar {...agentAvatarProps(agent)} gone={!agent} size="2xs" />}
         <SessionBadges badges={badges} dense>
           <span className="min-w-0 flex-1 truncate">{name}</span>
+          {build !== null && (
+            <span data-session-build className="shrink-0 rounded-full bg-surface-2 px-1.5 text-micro leading-4 text-ink-3">
+              {build}
+            </span>
+          )}
         </SessionBadges>
         {/* 放在截断的标题外面：sr-only 是绝对定位，放在长标题里面会被摆到整行文字的末尾，把侧栏撑出横向滚动 */}
         <span className="sr-only"> · {agentName}</span>

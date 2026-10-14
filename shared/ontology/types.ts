@@ -216,6 +216,8 @@ export const NOTES_MAX = 5;
 /** 分组规则：营销活动 ← 广告活动 */
 export type GroupingRuleDef = {
   name: string;
+  /** 给人看的名字（「双 11 的广告活动」）：确认卡、待处理、规则列表显示它，不露出 name 这种标识 */
+  title?: string;
   /** 一条 manual 关系 */
   link: string;
   target: { type: string; key: string };

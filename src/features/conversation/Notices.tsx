@@ -1,5 +1,5 @@
 import { memo, useState } from "react";
-import { AlertTriangle, CircleAlert, Loader2, Play, RotateCcw, Undo2, Zap } from "lucide-react";
+import { AlertTriangle, Bot, CircleAlert, Loader2, Play, RotateCcw, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { INTERRUPTED_TEXT } from "./runState";
@@ -23,20 +23,20 @@ export function ReconnectingLine() {
   );
 }
 
-export const NoticeLine = memo(function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
+export const NoticeLine = memo(function NoticeLine({ tone, text, who }: { tone: "info" | "warn"; text: string; /** 回答者名：运行保护提示的主语 */ who?: string }) {
   if (tone === "info")
     return (
       <div
         role="note"
         className="flex items-center gap-3 text-caption text-ink-3 before:flex-1 before:border-t before:border-dashed before:border-border-strong after:flex-1 after:border-t after:border-dashed after:border-border-strong"
       >
-        {serverText(text)}
+        {serverText(text, who)}
       </div>
     );
   return (
     <div role="note" className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-      <span>{serverText(text)}</span>
+      <span>{serverText(text, who)}</span>
     </div>
   );
 });
@@ -57,11 +57,11 @@ export function InterruptedItem({ text, onContinue }: { text: string; onContinue
   );
 }
 
-export function RunErrorItem({ message, onRetry, retryLabel = t("重试") }: { message: string; onRetry?: () => void; retryLabel?: string }) {
+export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }: { message: string; onRetry?: () => void; retryLabel?: string; who?: string }) {
   return (
     <div role="alert" className="flex items-center gap-3 rounded-md border border-err-border bg-err-surface px-3 py-2 text-ui text-err-fg">
       <CircleAlert className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words">{serverText(message)}</span>
+      <span className="min-w-0 flex-1 break-words">{serverText(message, who)}</span>
       {onRetry && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
           <RotateCcw />
@@ -95,6 +95,25 @@ export function PublishFailedCard({ reason, onRetry }: { reason: string; onRetry
  * 自动规则写进会话的说明（本体 P1 N6）：这次准备了 / 自动执行了 / 提交评审了什么，结果写回时也是一条。
  * 自动执行过的对象各有「撤回」：为反向动作准备一张确认卡（同样要确认，不直接执行）。
  */
+/** 后台子 Agent 做完后写回会话的结果（call_agent background）：谁做的、做成了没有、它的回答或没做成的原因 */
+export function SubagentReportItem({ agent, status, text }: { agent: string; status: "completed" | "failed" | "cancelled"; text: string }) {
+  const title =
+    status === "completed" ? t("子 Agent「{name}」在后台完成了", { name: agent }) : status === "cancelled" ? t("子 Agent「{name}」的后台任务已停止", { name: agent }) : t("子 Agent「{name}」没能完成后台任务", { name: agent });
+  return (
+    <div role="note" data-subagent-report={status} className="flex flex-col gap-1.5 rounded-md border border-border-soft bg-surface-2 px-3 py-2">
+      <span className="flex items-center gap-1.5 text-caption text-ink-3">
+        {status === "completed" ? <Bot aria-hidden className="size-3.5" /> : <CircleAlert aria-hidden className="size-3.5" />}
+        {title}
+      </span>
+      {text && (
+        <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2" data-user-content>
+          {status === "completed" ? text : serverText(text)}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RuleNoteItem({ text, msg, undo, onUndo }: { text: string; /** 结构化的说明（N9a-2）：按界面语言显示；没有时显示 text */ msg?: TextMsg; undo?: { oid: string; title: string; actionTitle: string }[]; onUndo?: (oid: string) => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());

@@ -1,12 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
-import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, Gauge, RotateCcw } from "lucide-react";
+import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { AttachmentIcon } from "./AttachmentIcon";
 import { ReferenceIcon } from "./ReferenceIcon";
 import type { ReferenceRef } from "./references";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -40,7 +39,7 @@ export type UserMessageProps = {
   label?: string;
   /** 应用工具界面发来的消息：标「来自「应用名」」 */
   fromApp?: string;
-  /** 切换到某个兄弟分支（参数是那条分支的叶子条目 id） */
+  /** 切换到某个兄弟分支（参数是 siblings.targets 里的目标，`branch:<n>`） */
   onSwitch?: (targetId: string) => void;
   /** 编辑这条消息并重发（形成新分支） */
   onEdit?: () => void;
@@ -256,7 +255,7 @@ export function UserMessage({ text, skill, createdAt, siblings, label, fromApp, 
  * 发送的瞬间就画出来（不等第一个字）；运行中头像缓慢呼吸（live），名字后面是 status（正在思考… · 17 秒），
  * 下面一行是 below（15 / 60 秒的说明）。docs/ui-patterns.md「运行中与等待」。
  */
-export function AgentByline({ name, color, avatar, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
+export function AgentByline({ name, color, avatar, kumi, mentioned, live, status, below }: { name: string; color?: string; avatar?: AvatarValue; /** 主助手 Kumi：画品牌标志 */ kumi?: boolean; mentioned?: boolean; live?: boolean; status?: ReactNode; below?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div
@@ -264,7 +263,10 @@ export function AgentByline({ name, color, avatar, mentioned, live, status, belo
         data-live={live ? "" : undefined}
         className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
       >
-        <AgentAvatar name={name} color={color} avatar={avatar} size="xs" className={cn(live && "run-breathe")} />
+        {/* 呼吸环画在外面一层的伪元素上（头像本身 overflow-hidden 会裁掉外圈），只动 transform / opacity */}
+        <span className={cn("inline-flex shrink-0", live && "run-breathe")}>
+          <AgentAvatar name={name} color={color} avatar={avatar} kumi={kumi} size="xs" />
+        </span>
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
         {mentioned && (
           <span data-mention-tag title={t("由你提及回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">
@@ -371,7 +373,6 @@ export const AssistantText = memo(function AssistantText({
   onSave,
   saved = false,
   onRegenerate,
-  onEvaluate,
   onAddToEvalSet,
 }: {
   markdown: string;
@@ -391,8 +392,7 @@ export const AssistantText = memo(function AssistantText({
   saved?: boolean;
   /** 最后一段回复：「重新生成」放在同一行 */
   onRegenerate?: () => void;
-  /** 每轮的最终回答：评估这次回答、加入评估集（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6） */
-  onEvaluate?: () => void;
+  /** 每轮的最终回答：加入评估集（只给编辑者，一致性审查附录 A-6） */
   onAddToEvalSet?: () => void;
 }) {
   const chunks = useRef(newChunkState());
@@ -470,19 +470,12 @@ export const AssistantText = memo(function AssistantText({
                 <span className={narrowLabel}>{t("重新生成")}</span>
               </button>
             )}
-            {(onEvaluate || onAddToEvalSet) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button type="button" className={actionButton}>
-                    <Gauge className="size-3.5" />
-                    <span className={narrowLabel}>{t("评估…")}</span>
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-44">
-                  {onEvaluate && <DropdownMenuItem onSelect={onEvaluate}>{t("评估这次回答")}</DropdownMenuItem>}
-                  {onAddToEvalSet && <DropdownMenuItem onSelect={onAddToEvalSet}>{t("加入评估集…")}</DropdownMenuItem>}
-                </DropdownMenuContent>
-              </DropdownMenu>
+            {/* 一致性审查附录 A-6：只对编辑者显示，直接写要做的事「加入评估集」（不再是「评估…」菜单；给回答打分在「Kumi 助手 → 质量」里） */}
+            {onAddToEvalSet && (
+              <button type="button" onClick={onAddToEvalSet} className={actionButton}>
+                <ListPlus className="size-3.5" />
+                <span className={narrowLabel}>{t("加入评估集")}</span>
+              </button>
             )}
           </>
         )}

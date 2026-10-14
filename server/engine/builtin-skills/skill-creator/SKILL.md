@@ -1,16 +1,16 @@
 ---
 name: skill-creator
-description: 创建或改进技能。当用户要求"做一个技能 / 把这个流程沉淀成技能 / 新建 skill / 改进某个技能 / 给技能加脚本"，或你发现某类任务会反复出现、值得固化成可复用的说明与脚本时使用。产出的技能经 create_skill 工具保存后立即绑定到当前 Agent 并生效。
+description: 创建或改进技能。当用户要求"做一个技能 / 把这个流程沉淀成技能 / 新建 skill / 改进某个技能 / 给技能加脚本"，或你发现某类任务会反复出现、值得固化成可复用的说明与脚本时使用。产出的技能经 create_skill 工具保存到工作空间后立即可用。
 metadata:
   builtin: "true"
-  version: "1.1"
+  version: "1.2"
 ---
 
 # 技能构建
 
-技能（Skill）是一个目录：一份 `SKILL.md` 说明，加上可选的 `scripts/`、`references/`、`assets/`。它把某类任务的做法打包给 Agent：元数据（name + description）常驻系统提示词，用来判断何时触发；正文在触发后才加载；脚本与参考资料按需读取或执行。
+技能（Skill）是一个目录：一份 `SKILL.md` 说明，加上可选的 `scripts/`、`references/`、`assets/`。它把某类任务的做法打包给 Kumi 和 Agent：元数据（name + description）常驻系统提示词，用来判断何时触发；正文在触发后才加载；脚本与参考资料按需读取或执行。
 
-在这个平台上，技能做好后要调用 `create_skill` 工具保存：它会校验格式、存进工作空间、绑定到当前 Agent，本次会话就能 `load_skill` 使用。只把文件写在沙箱里，其他会话和 Agent 都用不到，不算创建完成。
+在这个平台上，技能做好后要调用 `create_skill` 工具保存：它会校验格式、存进工作空间，本次会话就能 `load_skill` 使用。只把文件写在沙箱里，其他会话都用不到，不算创建完成。
 
 ## 工作流程
 
@@ -82,4 +82,4 @@ python3 /workspace/skills/skill-creator/scripts/validate_skill.py /workspace/wor
 - 单个技能最多 80 个文件；单文件 ≤ 1 MB，合计 ≤ 8 MB；`SKILL.md` ≤ 120 KB。
 - 路径只能是技能根目录下的相对路径，不能有 `..`、绝对路径或隐藏文件。
 - 技能内容不能授予额外权限：脚本执行和写操作仍然每次需要用户确认。
-- 技能会保存到整个工作空间，其他 Agent 也可以在编辑器里绑定它。
+- 技能会保存到整个工作空间，团队里的人和 Kumi 都能用到。

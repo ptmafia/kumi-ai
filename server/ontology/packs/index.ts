@@ -4,7 +4,7 @@
  *
  * 下一步（shared/ontology/step-next.ts，界面按 kind 出按钮，Agent 按 kind 引导）：
  * - 没有这个平台的集成 → build_integration（预填平台标识与要建的标准读动作，界面走 openIntegrationAssistant + integrationPrefill）；
- * - 集成已有、少了或写错了标准读动作 → add_actions（让集成构建助手给这个集成补上，不另建）；
+ * - 集成已有、少了或写错了标准读动作 → add_actions（让接入数据（Kumi）给这个集成补上，不另建）；
  * - 集成还是草稿 → fix_integration（去集成页发布）；没连接 → connect；缺设置 → settings。
  */
 import { msg, translate, type Locale, type Params } from "../../../shared/i18n/index.ts";
@@ -158,7 +158,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
   if (!integration) {
     problems.push({
       code: "integration_missing",
-      message: msg("还没有接入 {platform}：用集成构建助手接入（按标准读动作 {actions} 建），连接账号后就能用"),
+      message: msg("还没有接入 {platform}：让 Kumi 接入（按标准读动作 {actions} 建），连接账号后就能用"),
       params: { platform: label, actions: actionsText(pack.requiredActions) },
       next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions] },
     });
@@ -178,7 +178,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
     if (missing.length)
       problems.push({
         code: "actions_missing",
-        message: msg("集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让集成构建助手给这个集成补上，不用另建"),
+        message: msg("集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让 Kumi 给这个集成补上，不用另建"),
         params: { name, platform: label, actions: actionsText(missing) },
         next: fixActions(missing),
       });
@@ -186,7 +186,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
       const names = mismatched.map((m) => m.name);
       problems.push({
         code: "actions_mismatch",
-        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让集成构建助手按标准改好"),
+        message: msg("集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让 Kumi 按标准改好"),
         params: { name, actions: actionsText(names) },
         next: fixActions(names),
       });

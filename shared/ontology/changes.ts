@@ -4,7 +4,7 @@
  *
  * - 每条变更（diffDefs 的稳定 id）带：分类（auto / review / owner）、必须评审、前后对比（逐字段）、依据（画像 / 覆盖率 / 周报列 / 预览数字）、
  *   是不是 Agent 提出的（草稿 build.proposed）、评审结论（草稿 reviewed，按变更内容的哈希：改过之后旧结论作废）。
- * - 只有 Agent 提出的、必须评审的条目没通过时拦发布（设计 §1.9「构建助手提出的、标了必须评审的条目没有通过」）；人自己改的照旧。
+ * - 只有 Agent 提出的、必须评审的条目没通过时拦发布（设计 §1.9「搭建模式提出的、标了必须评审的条目没有通过」）；人自己改的照旧。
  * - 分组：口径、身份、划分、动作、结构、AI 指令、设置；评审单按组评（整组通过）。
  * 文案：标题、对象名是用户内容；字段名、分组名是源文案（msg），界面 t() 翻译。
  */
@@ -382,7 +382,14 @@ export function changeTitles(c: Pick<ChangeOp, "kind" | "type" | "name" | "value
       return { title: (typeof v.text === "string" && v.text.slice(0, 80)) || c.name };
     case "action":
       return { title: own || find((d) => d.actions) || c.name };
-    case "groupingRule":
+    case "groupingRule": {
+      // 写了标题用标题；没写时用「目标类型「编号」」（营销活动「2611」），不露出规则标识（走查：确认卡写「分组规则 · double11_campaigns」）
+      if (own) return { title: own };
+      const found = find((d) => d.groupingRules);
+      if (found) return { title: found };
+      const target = isObj(v.target) ? (v.target as { type?: unknown; key?: unknown }) : null;
+      return { title: target && typeof target.key === "string" ? `${typeTitle(typeof target.type === "string" ? target.type : undefined)}「${target.key}」` : c.name };
+    }
     case "identityRule":
       return { title: c.name };
     case "synonym":
@@ -682,6 +689,11 @@ export type OntologyChangesData = {
   segments?: SegmentPreview[];
   /** 确认卡：变更里的负责人（P1 N2）——负责人怎么定、新规则会归给谁、哪些对象的负责人会变 */
   owners?: OwnerPreview[];
+  /**
+   * 确认卡：确认的人能发布这个本体（拆进公共本体的那部分要能发布公共本体）——确认就是评审，必须评审的条目确认后直接记为评审通过
+   * （单一主助手设计 §3.3「同一张卡，不叠加」）。只在搭建模式的 save_ontology 上出现。
+   */
+  confirmApproves?: boolean;
 };
 
 /**

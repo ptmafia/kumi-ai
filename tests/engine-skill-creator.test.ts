@@ -3,6 +3,7 @@
  * 开启 Agent 的 skillCreator 后，Agent 按 skill-creator 的规范写好技能包（沙箱目录或直接给文件），
  * create_skill 校验、入库、绑定到当前 Agent，本次会话立即可用。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, findRows } from "./helpers/db.ts";
@@ -16,12 +17,12 @@ const { parseSkill } = await import("../server/skills");
 const { BUILTIN_SKILLS, ensureBuiltinSkill, SKILL_CREATOR_NAME } = await import("../server/engine/builtin-skills");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
+const { captureExec } = await import("../server/engine/sandbox-env");
 const { startFakeSandbox } = await import("./helpers/fake-sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_skill_creator";
 await seedWorkspace({ workspaceId, userId: "u_sc", name: "Skill Creator" });
@@ -39,7 +40,7 @@ async function makeAgent(overrides: Partial<AgentConfig> = {}) {
 const sessionId = "session_sc";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: "a", name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_sc", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_sc", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "run_sc", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 
 async function tcFor(agentId: string): Promise<ToolContext> {
   const agent = await resource(ctx, agentId, "agent");
@@ -144,10 +145,9 @@ test("沙箱：skill-creator 的 init / validate 脚本可跑；create_skill(sou
     tc.sandboxSkills = setup.skills;
     const env = setup.env;
     const sh = async (cmd: string) => {
-      let out = "";
-      const r = await env.exec(cmd, { capture: { limits: { maxBytes: 20000, maxLines: 500 } }, onUpdate: (u: any) => { if (u.kind === "replace") out = u.output.text; } }, cc);
+      const r = await captureExec(env, cmd, { maxBytes: 20000, maxLines: 500 }, cc);
       assert.ok(r.ok, JSON.stringify(r));
-      return { code: r.value.exitCode, out };
+      return { code: r.value.exitCode, out: r.value.output };
     };
     const init = await sh("python3 /workspace/skills/skill-creator/scripts/init_skill.py csv-tool --path /workspace/work");
     assert.equal(init.code, 0, init.out);

@@ -2,7 +2,7 @@
 // 本体只绑定它的标准写动作（shared/ontology/standard-actions.ts 的 STANDARD_WRITE_ACTIONS）。
 // - 计划：读对象（来源类型实时取）→ 前置条件 → 前后对比（只用来给人看）→ 按 integration[].when 选绑定 → 找集成
 //   （绑定写了集成 id 用它，否则按平台找已发布的）→ 有没有按约定建的写动作、授权范围够不够 → 渲染入参、金额换成平台单位。
-//   缺写动作 / 缺授权 / 没集成：errors 里带 code 与 next（会话步骤出「让集成构建助手补上」「去连接」按钮）。
+//   缺写动作 / 缺授权 / 没集成：errors 里带 code 与 next（会话步骤出「让接入数据（Kumi）补上」「去连接」按钮）。
 //   同一对象同一动作 10 分钟内有过「结果不明」：warnings 里提醒先核对。
 // - 执行：callIntegrationAudited（运行者的凭据、OAuth 刷新、safeFetch、脱敏都不变），**从不重试**；
 //   超时、连不上、平台 5xx、运行被停 → 结果不明（outcome.unknown），文案「请到平台核对，不要重复操作」；
@@ -117,7 +117,7 @@ export async function planIntegration(
   if (!integ) {
     errors.push({
       code: "integration_missing",
-      message: msg("还没有 {platform} 的集成：先用集成构建助手接入（带上写动作 {action}），再改"),
+      message: msg("还没有 {platform} 的集成：先让 Kumi 接入（带上写动作 {action}），再改"),
       params: { platform: label, action: spec.name },
       next: { kind: "build_integration", integration: slug, platform: spec.platform, actions: [spec.name], write: true },
     });
@@ -130,7 +130,7 @@ export async function planIntegration(
   if (!hasStandardWriteAction(spec, integ.data.actions ?? [])) {
     errors.push({
       code: "write_action_missing",
-      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让集成构建助手在这个集成上补上（同一个对话里就能补），再改"),
+      message: msg("「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让 Kumi 在这个集成上补上（同一个对话里就能补），再改"),
       params: { name: integ.name, action: spec.name },
       next: { kind: "add_actions", integrationId: integ.id, integration: integ.data.slug, name: integ.name, platform: spec.platform, actions: [spec.name], write: true },
     });

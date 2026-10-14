@@ -54,8 +54,8 @@ export function MetricsTab({ detail, core, marks, people, env }: { detail: Ontol
         title={t("还没有指标")}
         description={
           detail.data.layer === "scenario"
-            ? t("场景可以复用公共本体的指标（同一个口径），也可以声明自己的口径并写明理由。Agent 回答时用这里的口径，并在卡片里写明出处。")
-            : t("指标写清楚怎么算，例如 ROAS（平台口径）= 平台报告的转化价值 ÷ 花费。Agent 回答时用这里的口径，并在卡片里写明出处。")
+            ? t("场景可以复用公共本体的指标（同一个口径），也可以声明自己的口径并写明理由。Kumi 回答时用这里的口径，并在卡片里写明出处。")
+            : t("指标写清楚怎么算，例如 ROAS（平台口径）= 平台报告的转化价值 ÷ 花费。Kumi 回答时用这里的口径，并在卡片里写明出处。")
         }
       />
     );

@@ -183,7 +183,7 @@ export function TechDetails({ rows, children, className }: { rows?: { label: str
       </button>
       {open && (
         <div className="flex flex-col gap-3 rounded-md bg-surface-2 px-3 py-2.5">
-          <p className="m-0 text-caption text-ink-3">{t("给搭建本体的人和 Agent 看的标识与写法；日常使用不用管。")}</p>
+          <p className="m-0 text-caption text-ink-3">{t("给搭建本体的人和 Kumi 看的标识与写法；日常使用不用管。")}</p>
           {shown.length > 0 && (
             <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-caption">
               {shown.map((r) => (

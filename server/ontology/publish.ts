@@ -76,7 +76,7 @@ export const CROSS_TYPE_REASON = msg("分子和分母在不同的业务对象上
 export const MISSING_MEASURE_REASON = msg("引用的度量不存在");
 export const UNMAPPED_REASON = msg("有来源没有映射需要的属性");
 const OWNER_MESSAGE = msg("同步与存储同意还没开放，这个类型先按实时查询");
-export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就交给构建助手改成度量的筛选，不需要就删掉。不影响发布");
+export const LEGACY_MESSAGE = msg("旧写法的规则「{text}」已先当 AI 指令保留，待处理：要在统计里排除数据就请 Kumi 改成度量的筛选，不需要就删掉。不影响发布");
 
 const checkExpr = lintExpr as unknown as ExprCheck;
 const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
@@ -399,7 +399,7 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
     next,
     check: {
       ok: finalProblems.length === 0,
-      // 显示用：参数里的英文名换成标题（路径里仍是名字，给构建助手改）
+      // 显示用：参数里的英文名换成标题（路径里仍是名字，给搭建模式改）
       problems: titledIssues(finalProblems, l.draft, coreDef),
       warnings: titledIssues(dedupe(warnings), l.draft, coreDef),
       v: (data.v ?? 0) + 1,
@@ -475,9 +475,30 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
 }
 
 /** 发布草稿。kind = auto_apply 由自动应用调用（M2-7） */
-export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind } = {}) {
+/** fromSession：在这个会话里发布的（publish_ontology）——它的收尾是工具结果那张卡，不再另外写「已发布」说明 */
+export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?: string; kind?: PublishKind; fromSession?: string } = {}) {
   const id = await resolveOntologyId(ctx, ref);
-  return transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  const r = await transaction(() => publishLocked(ctx, id, { expectedDraftHash: o.expectedDraftHash, kind: o.kind ?? "publish" }));
+  // 这次发布改了分组规则：马上按已发布的规则把已有的成员（广告活动）归进营销活动，不等下一次检查变化（走查：会话里提的规则不归类已有数据）
+  if (r.check.plan.changes.some((c) => c.kind === "groupingRule") && ontologyData(r.asset).layer === "core") await applyPublishedGrouping(ctx);
+  // 发布收尾：还在搭这套本体的 Kumi 会话退出搭建模式（页头「本体已发布 · 5/5」）；失败不影响发布
+  try {
+    const { finishOntologyBuilds } = await import("./build/finish-builds.ts");
+    await finishOntologyBuilds(ctx, id, ontologyData(r.asset).draft?.build, { quietSession: o.fromSession });
+  } catch (e) {
+    console.warn("[ontology] 发布后退出搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
+  }
+  return r;
+}
+
+/** 按公共本体已发布的分组规则归类（drift.ts 检查变化时也跑同一个）；归不了（来源没连上、没有编辑权限）只记日志，不影响发布、导入 */
+export async function applyPublishedGrouping(ctx: Context): Promise<void> {
+  try {
+    const { applyGroupingRules } = await import("./grouping.ts");
+    await applyGroupingRules(ctx);
+  } catch (e) {
+    console.warn("[ontology] 按分组规则归类失败：" + (e instanceof Error ? e.message : String(e)));
+  }
 }
 
 /** 回滚：把版本 v 复制成草稿再发布（版本号继续递增，不倒退）；当前未发布的草稿被替换 */

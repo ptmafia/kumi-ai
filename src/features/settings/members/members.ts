@@ -40,11 +40,11 @@ export function roleChangeCopy(m: Member, to: Member["role"]): { title: string; 
       tone: m.role === "viewer" ? "primary" : "danger",
       description:
         m.role === "viewer"
-          ? t("对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。")
-          : t("对方可以使用团队的 Agent 和应用、保存自己的产出，但不能新建或修改 Agent、技能、连接等配置。对方创建的 API Key 同步降为可使用。"),
+          ? t("对方可以问 Kumi、使用团队的应用、保存自己的产出，但不能新建或修改本体、技能、连接等配置。")
+          : t("对方可以问 Kumi、使用团队的应用、保存自己的产出，但不能新建或修改本体、技能、连接等配置。对方创建的 API Key 同步降为可使用。"),
     };
   if (m.role === "owner") return { title, confirmLabel, tone: "danger", description: t("对方不能再管理成员、模型连接、API Key 和工作空间设置；构建与运行不受影响。") };
-  return { title, confirmLabel, tone: "primary", description: t("对方可以构建 Agent、运行会话，创建和分享资产。") };
+  return { title, confirmLabel, tone: "primary", description: t("对方可以新建本体与应用、接入数据，创建和分享资产。") };
 }
 
 /** 可以移除的成员：不是所有者，也不是自己（服务端不允许移除自己，删所有者会被静默跳过，m3-facts §6.1）。 */

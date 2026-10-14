@@ -15,6 +15,7 @@ import { resources, transaction, type Context } from "../store.ts";
 import type { Resource } from "../../shared/types.ts";
 import { KUMI_AUTH_PLACEHOLDER, availableManagedModels, kumiModel, kumiStream } from "./kumi-catalog.ts";
 import { log } from "../log.ts";
+import { withProviderLayer, type GenerationParamsRegistry } from "../engine/durable/generation-params.ts";
 
 export { availableManagedModels, defaultManagedModel, kumiModel, kumiStream, platformModelKeys } from "./kumi-catalog.ts";
 
@@ -28,14 +29,18 @@ export const isKumiProvider = (p: { data?: unknown } | null | undefined): boolea
  * protocol = kumi 的资源 → pi-ai Provider（server/engine/models.ts 的 buildProvider 调用）。
  * getModels：本区域可选的托管模型，provider 字段 = 资源 id（硬约束 1）；
  * auth：只返回占位串（resolve 拿不到「这次请求是哪个模型」，真正的 Key 由 kumiStream 按模型的上游现取），平台一个都没配时为未配置；
- * stream / streamSimple：三种上游 API 都注册同一个 kumiStream（内含 llmFetch 与强制推理重试）。
+ * stream / streamSimple：三种上游 API 都注册同一个 kumiStream（内含 llmFetch、强制推理重试与采样守卫）。
+ * params（工作空间 Models，pi-durable）：外面再包生成参数、积分闸与计量（managed，server/engine/durable/generation-params.ts）。
  */
-export function buildKumiProvider(_ctx: Context, resource: Resource): Provider {
+export function buildKumiProvider(_ctx: Context, resource: Resource, params?: GenerationParamsRegistry): Provider {
   const models = availableManagedModels()
     .map((m) => kumiModel(m.id, CATALOG_MAX_TOKENS))
     .filter((m): m is Model<any> => !!m)
     .map((m) => ({ ...m, provider: resource.id }));
-  const fns = { stream: kumiStream("stream"), streamSimple: kumiStream("streamSimple") };
+  const fns = {
+    stream: withProviderLayer(params, kumiStream("stream"), { managed: true }),
+    streamSimple: withProviderLayer(params, kumiStream("streamSimple"), { managed: true }),
+  };
   return createProvider({
     id: resource.id,
     name: resource.name,

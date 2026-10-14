@@ -14,11 +14,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { stripReminder, walkthroughEnv } from "./walkthrough-env.mjs";
+import { bannedCopyOn } from "./walkthrough-copy-guard.mjs";
 
 const CHROME = process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!existsSync("dist/server.js")) throw new Error("先运行 npm run build");
 const out = process.env.COMPOSER_WALK_OUT || join("/tmp/kumi-composer-walkthrough", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(out, { recursive: true });
+// 「+ → 让 Kumi 搭」的 1280 / 420 截图（chip-0N-*.png）另存一份的目录，默认同 out
+const shotsDir = process.env.COMPOSER_WALK_SHOTS || out;
+mkdirSync(shotsDir, { recursive: true });
 
 // ---- 假模型：「慢慢来」先等 4 秒再回答；「调用工具」先调确认类工具（等人确认）；其余直接回答
 const bodies = [];
@@ -96,6 +100,8 @@ try {
   const step = async (name, fn) => {
     try {
       await fn();
+      const banned = await bannedCopyOn(p);
+      if (banned.length) throw new Error("界面上出现了不该有的说法：" + banned.join("、"));
       passed.push(name);
       await shot(name);
     } catch (e) {
@@ -220,7 +226,7 @@ try {
     // 单一主助手 S1-3：首页没有 Agent 选择；?agent= 是能 @ 的 Agent 时预先 @ 它（输入框开头「↪ 营销助手 ×」），这一条由它回答
     check((await box().getAttribute("placeholder")) === "给 营销助手 发消息", "提示语不对：" + (await box().getAttribute("placeholder")));
     check((await p.locator("[data-mention-token]").innerText()).includes("营销助手"), "输入框开头没有预先 @ 营销助手");
-    for (const sel of ['[aria-label="添加附件、引用资产、使用技能或模板"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
+    for (const sel of ['[aria-label^="添加附件、引用资产"]', "[data-reasoning]", "[data-approval-mode]"]) check(await p.locator(sel).count(), "底栏缺 " + sel);
     check(!(await p.locator('[aria-label="选择 Agent"]').count()), "首页还有 Agent 选择");
     await geometry("首页 1280×800");
   });
@@ -229,7 +235,10 @@ try {
     await p.keyboard.type("/");
     await p.locator("[data-slash-picker]").waitFor();
     const text = await p.locator("[data-slash-picker]").innerText();
-    for (const s of ["模板", "已绑定的技能", "其他技能 · 本次临时使用", "/ad-copy", "/weekly", "/campaign-analysis"]) check(text.includes(s), "选择列表里缺：" + s);
+    for (const s of ["模板", "其他技能 · 本次临时使用", "/ad-copy", "/weekly", "/campaign-analysis"]) check(text.includes(s), "选择列表里缺：" + s);
+    // 单一主助手批 2：分组名「已绑定的技能」改为「技能」（单独一行的分组标题，别和「其他技能 · …」混淆）
+    check(/(^|\n)\s*技能\s*(\n|$)/.test(text), "选择列表里缺分组：技能");
+    check(!text.includes("已绑定的技能"), "选择列表还写着旧分组名「已绑定的技能」");
     await geometry("首页 / 选择 1280×800", "[data-slash-picker]");
   });
   await step("首页-键盘选中临时技能", async () => {
@@ -297,7 +306,7 @@ try {
     const before = bodies.length;
     await box().fill("/app-creator 做一个报名表");
     await p.locator("[data-composer-locked]").waitFor();
-    check((await p.locator("[data-composer-locked]").innerText()).includes("这个 Agent 还不能做应用"), "说明不对：" + (await p.locator("[data-composer-locked]").innerText()));
+    check((await p.locator("[data-composer-locked]").innerText()).includes("这个 Agent 还不能新建应用"), "说明不对：" + (await p.locator("[data-composer-locked]").innerText()));
     check(await p.locator('[data-composer-root] button[aria-label="发送"]').isDisabled(), "发送键应不可用");
     await box().press("Enter");
     await p.waitForTimeout(800);
@@ -337,13 +346,14 @@ try {
     check(await p.locator("[data-session-agent]").count(), "页头没有会话的 Agent");
     check(!(await p.locator("[data-agent-badge], [data-responder]").count()), "会话底栏还有 Agent");
     await geometry("会话 1280×800");
-    // 首页建的会话属于 Kumi（单一主助手 S1-3）：写操作每次确认，确认方式里没有「自动运行」，默认就是「始终询问」
+    // 首页建的会话属于 Kumi（单一主助手 S1-3）：默认「始终询问」；2026-10-13 更正后 Kumi 会话也能选「自动运行」（选时二次确认）
     await p.locator("[data-approval-mode]").focus();
     await p.keyboard.press("Enter");
     await p.getByRole("menuitemradio", { name: /始终询问/ }).waitFor();
-    check(!(await p.getByRole("menuitemradio", { name: /自动运行/ }).count()), "Kumi 会话的确认方式不该有「自动运行」");
+    const hasSolo = !!(await p.getByRole("menuitemradio", { name: /自动运行/ }).count());
     await shot("会话-确认方式菜单");
     await p.keyboard.press("Escape");
+    check(hasSolo, "Kumi 会话的确认方式应有「自动运行」（2026-10-13 更正）");
     check((await p.locator("[data-approval-mode]").getAttribute("data-approval-mode")) === "ask", "Kumi 会话默认应是始终询问");
   });
   await step("会话-推理深度只对这一条生效", async () => {
@@ -416,8 +426,8 @@ try {
   await step("会话-运行状态条（待确认，点了跳过去）", async () => {
     await box().fill("调用工具");
     await box().press("Enter");
-    await p.locator("[data-run-status]").getByText(/项等你处理/).waitFor({ timeout: 20000 });
-    await p.locator("[data-run-status]").getByText(/项等你处理/).click();
+    await p.locator("[data-run-status]").getByText(/等你确认/).waitFor({ timeout: 20000 });
+    await p.locator("[data-run-status]").getByText(/等你确认/).click();
     await p.waitForTimeout(600);
     check(await p.locator("[data-approval]").first().isVisible(), "点了没有跳到确认卡片");
     await p.getByRole("button", { name: "拒绝" }).first().click().catch(() => {});
@@ -485,7 +495,7 @@ try {
   await step("会话-加号菜单键盘打开引用资产", async () => {
     // 会话页加载完会把焦点放进输入框，等它放完再开菜单（焦点被抢走菜单会关）
     await p.waitForTimeout(1000);
-    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').focus();
+    await p.locator('[aria-label^="添加附件、引用资产"]').focus();
     await p.keyboard.press("Enter");
     await p.getByRole("menuitem", { name: /引用资产/ }).waitFor();
     await shot("会话-加号菜单");
@@ -525,13 +535,99 @@ try {
     );
   const chipNames = () => p.locator('[data-composer-chip="attachment"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("title")}:${e.getAttribute("data-attachment-status")}`));
   const allDone = (n) => until(async () => { const c = await chipNames(); return c.length === n && c.every((x) => x.endsWith(":done")); });
+  // ---- 「+」菜单的「让 Kumi 搭」（2026-10-13 二）：只放有权限的项（所有者：五项都有，接入 MCP 只给所有者）；选了是输入框里可移除的标签，
+  //      占位写这种搭建怎么开口；会话页选了再发送 = 先 POST /sessions/:id/build/start，页头变成搭建标签
+  const BUILD_OPTIONS = ["ontology", "integration", "app", "skill", "mcp"];
+  const BUILD_LABELS = ["新建本体", "接入数据", "新建应用", "新建技能", "接入 MCP"];
+  /** 1280×800 与 420×800 各截一张到 shotsDir（prepare 在每个尺寸下把界面摆好） */
+  const pairShots = async (name, prepare) => {
+    for (const [w, h] of [
+      [1280, 800],
+      [420, 800],
+    ]) {
+      await p.setViewportSize({ width: w, height: h });
+      await p.waitForTimeout(300);
+      await prepare(w);
+      await p.waitForTimeout(300);
+      await p.screenshot({ path: join(shotsDir, `${name}-${w}.png`) });
+    }
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await p.waitForTimeout(300);
+  };
+  const plus = () => p.locator('[aria-label^="添加附件、引用资产"]');
+  const openBuildMenu = async () => {
+    if (!(await p.locator("[data-build-option]").count())) await plus().click();
+    await p.locator("[data-build-option]").first().waitFor();
+  };
+  const buildChip = (kind) => p.locator(`[data-composer-chip="build"][data-build-capability="${kind}"]`);
+  await step("首页-加号菜单有「让 Kumi 搭」（有权限的搭建都在）", async () => {
+    await p.goto(base + "/#/");
+    await p.reload();
+    await box().waitFor();
+    await p.waitForTimeout(800);
+    await openBuildMenu();
+    const menu = p.getByRole("menu");
+    check((await menu.innerText()).includes("让 Kumi 搭"), "「+」菜单里没有「让 Kumi 搭」分组");
+    const ids = await p.locator("[data-build-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-build-option")));
+    check(JSON.stringify(ids) === JSON.stringify(BUILD_OPTIONS), "「让 Kumi 搭」的项不对（所有者应有五项）：" + JSON.stringify(ids));
+    const labels = (await p.locator("[data-build-option]").allInnerTexts()).map((x) => x.trim());
+    check(JSON.stringify(labels) === JSON.stringify(BUILD_LABELS), "「让 Kumi 搭」的名字不对：" + JSON.stringify(labels));
+    await geometry("首页 + 菜单 1280×800", '[role="menu"]');
+    await pairShots("chip-01-首页加号菜单-让Kumi搭", async (w) => {
+      await openBuildMenu();
+      if (w === 420) await geometry("首页 + 菜单 420×800", '[role="menu"]');
+    });
+    await p.keyboard.press("Escape");
+  });
+  await step("首页-选「搭本体」出现标签、占位写怎么开口，× 去掉", async () => {
+    await openBuildMenu();
+    await p.locator('[data-build-option="ontology"]').click();
+    await buildChip("ontology").waitFor();
+    check((await buildChip("ontology").innerText()).trim() === "新建本体", "标签文字不对：" + (await buildChip("ontology").innerText()));
+    check((await box().getAttribute("placeholder")) === "告诉 Kumi 你要分析什么，它会一步步问你", "选了搭本体时占位不对：" + (await box().getAttribute("placeholder")));
+    await pairShots("chip-02-首页选中搭本体标签", async () => {
+      await buildChip("ontology").waitFor();
+    });
+    await buildChip("ontology").getByRole("button", { name: "取消「新建本体」" }).click();
+    await buildChip("ontology").waitFor({ state: "detached", timeout: 5000 });
+    check((await box().getAttribute("placeholder")) === "问 Kumi…", "去掉标签后占位没回到「问 Kumi…」：" + (await box().getAttribute("placeholder")));
+  });
+  await step("会话页-「+ → 搭本体」后发送：先进入搭建，页头「正在搭建本体 · 第 1/5 步」", async () => {
+    await box().fill("先随便聊聊 CHIP-WALK");
+    await box().press("Enter");
+    await p.waitForURL(/#\/c\//, { timeout: 15000 });
+    const kumiSid = p.url().split("#/c/")[1].split(/[/?]/)[0];
+    await settled(kumiSid);
+    check(!(await p.locator("[data-build-badge]").count()), "普通提问的会话不该有搭建标签");
+    await p.waitForTimeout(800);
+    await openBuildMenu();
+    await p.locator('[data-build-option="ontology"]').click();
+    await buildChip("ontology").waitFor();
+    await box().fill("帮我搭一个投放分析的本体");
+    const started = p.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/api/sessions/${kumiSid}/build/start`, { timeout: 15000 });
+    const before = bodies.length;
+    await box().press("Enter");
+    const req = await started;
+    check(JSON.parse(req.postData() || "{}").kind === "ontology", "build/start 没带 kind: ontology：" + req.postData());
+    await p.locator("[data-build-badge]").filter({ hasText: "正在搭建本体 · 第 1/5 步" }).waitFor({ timeout: 15000 });
+    await p.locator("[data-build-end]").waitFor();
+    await until(() => bodies.length > before);
+    await settled(kumiSid);
+    check(!(await buildChip("ontology").count()), "发出后输入框里还留着搭建标签");
+    await pairShots("chip-03-会话页选中后发送-页头搭建", async () => {
+      await p.locator("[data-build-badge]").waitFor();
+      const r = await p.locator("[data-build-header]").boundingBox();
+      check(r && r.x >= 0 && r.x + r.width <= p.viewportSize().width + 1, "页头搭建标签超出窗口：" + JSON.stringify(r));
+    });
+  });
+
   let homeSid = "";
   await step("附件-首页加号菜单有上传附件", async () => {
     await p.goto(base + `/#/?agent=${agent.id}`);
     await p.reload();
     await box().waitFor();
     check((await p.locator('input[type="file"]').count()) === 1, "首页没有文件选择框");
-    await p.locator('[aria-label="添加附件、引用资产、使用技能或模板"]').click();
+    await p.locator('[aria-label^="添加附件、引用资产"]').click();
     await p.getByRole("menuitem", { name: /上传附件/ }).waitFor();
     check(!(await p.getByRole("menuitem", { name: /上传附件/ }).isDisabled()), "首页「上传附件」不可用");
     await shot("附件-首页加号菜单-展开");

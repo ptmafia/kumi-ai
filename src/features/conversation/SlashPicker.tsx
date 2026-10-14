@@ -8,7 +8,7 @@ import { filterCommands, type SlashCommand } from "./slash";
 
 const GROUP_TITLE: Record<SlashCommand["group"], string> = {
   template: t("模板"),
-  bound: t("已绑定的技能"),
+  bound: t("技能"),
   other: t("其他技能 · 本次临时使用"),
   locked: t("未开启的内置技能"),
 };

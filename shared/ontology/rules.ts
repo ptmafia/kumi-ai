@@ -242,7 +242,7 @@ export { readableNumber };
 
 // ---------------------------------------------------------------- N5：检查、运行记录、通知的数据形状
 
-/** 暂停原因：句子（三语按 message 翻译）+ 一步就能完成的下一步（沿用 P0 数据状态的 next：去连接 / 去填写 / 重新授权 / 让集成构建助手补上） */
+/** 暂停原因：句子（三语按 message 翻译）+ 一步就能完成的下一步（沿用 P0 数据状态的 next：去连接 / 去填写 / 重新授权 / 让接入数据（Kumi）补上） */
 export type RulePausedReason = BuildNote & {
   /** failed：连续 3 次检查失败；unavailable：用到的分群 / 指标被删或暂不可算；member_left：创建者离开了工作空间；expired：到期 */
   code: "failed" | "unavailable" | "member_left" | "expired";
@@ -267,6 +267,11 @@ export type RuleRunDetail = {
   notes: BuildNote[];
   /** 用到的分群 / 指标的版本（口径变了时运行记录写「从 vN 起用新口径」） */
   v?: number;
+  /**
+   * 提醒还没发完：检查写了运行记录（下一次检查已经排到下个检查时间），正在做响应或发提醒。发完去掉；
+   * 中途服务重启时由接手的实例补发（门槛 G08：重启后当天只提醒 1 次，不漏发）。
+   */
+  pendingDelivery?: { type: string | null; typeTitle?: string; event: "enter" | "leave" };
 };
 
 /** ontology_rule 通知的 data（站内铃铛、每日汇总邮件都读它；同一规则同一收件人 1 小时内合并） */

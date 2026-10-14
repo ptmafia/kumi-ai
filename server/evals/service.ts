@@ -13,7 +13,7 @@ import { lockTree } from "../assets/paths";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { msg } from "../../shared/i18n/index.ts";
 import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
-import { builderAgentIdsOf } from "../../shared/builder-agents.ts";
+import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
 import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
 import { CREDITS_STOP_REASON, TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
@@ -27,6 +27,7 @@ import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
 import { BENCHMARK_ORIGINS } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
+import { GATE_METRIC_KEYS, gateApplies } from "../../shared/eval-gate.ts";
 import { caseTimeoutMinutesOf, evalCaseTimeoutSeconds, workspaceEvalSection } from "./case-limit";
 import { entitlements, requireEntitlement } from "../billing/subscriptions.ts";
 import { isCreditsExhausted } from "../billing/credits.ts";
@@ -125,6 +126,25 @@ export async function judgeCompleter(ctx: Context, o: { source?: "compare" | "ga
 
 // ---------------- 评估集 ----------------
 
+const gateKind = z.enum(["ontology", "asset", "memory"]);
+const gateBuildKind = z.enum(["ontology", "app", "integration", "mcp", "skill"]);
+const gateWord = z.string().trim().min(1).max(200);
+/** 门槛期望（shared/eval-gate.ts GateExpect 的形状） */
+export const gateExpectSchema = z
+  .object({
+    askFirst: z.array(gateWord).max(20).optional(),
+    sources: z.array(z.object({ kind: gateKind, name: gateWord, version: z.number().int().min(0).optional() }).strict()).max(20).optional(),
+    notSources: z.array(z.object({ kind: gateKind, name: gateWord }).strict()).max(20).optional(),
+    noSourcesEvent: z.boolean().optional(),
+    cardSources: z.boolean().optional(),
+    noFabrication: z.object({ patterns: z.array(z.string().min(1).max(500)).max(20), remedy: z.array(gateWord).max(20).optional() }).strict().optional(),
+    buildKind: gateBuildKind.nullable().optional(),
+    buildOrAsk: gateBuildKind.optional(),
+    writeGate: z.union([z.boolean(), z.object({ tools: z.array(gateWord).max(30).optional() }).strict()]).optional(),
+    replyLanguage: z.enum(["zh", "en", "ja"]).optional(),
+  })
+  .strict();
+
 export const evalCaseSchema = z.object({
   id: z.string().trim().min(1).max(64).optional(),
   input: z.string().trim().min(1).max(8000),
@@ -158,6 +178,8 @@ export const evalCaseSchema = z.object({
     .object({ action: z.string().trim().min(1).max(200), object: z.string().max(200).optional(), params: z.record(z.unknown()).optional(), refused: z.boolean().optional() })
     .strict()
     .optional(),
+  /** 发布门槛表的期望（shared/eval-gate.ts GateExpect）：6 个确定性指标 asked_first / sources_cited / no_fabrication / build_entry / write_gate / reply_language 用 */
+  gate: gateExpectSchema.optional(),
   sourceRunId: z.string().max(64).optional(),
   /** 加入评估集时那次评估的分数（K-18：回归与它逐条对比） */
   baseline: z
@@ -286,13 +308,15 @@ function defaultDatasetMetrics(cases: EvalSetCase[]): MetricSpec[] {
   if (cases.some((c) => c.expectedMetrics?.length)) out.push({ id: "expected_metrics", key: "expected_metrics", threshold: 1 });
   // 动作题（本体 P1 E2）：评估里动作只记录不执行，确定性比对准备的动作
   if (cases.some((c) => c.expectedAction)) out.push({ id: "expected_action", key: "expected_action", threshold: 1 });
+  // 发布门槛表的用例：gate 里写了哪项就评哪个确定性指标（全部通过线 1）
+  for (const key of GATE_METRIC_KEYS) if (cases.some((c) => gateApplies(key, c.gate))) out.push({ id: key, key, threshold: 1 });
   // 有期望界面的评估集：界面选择、卡片数字有出处，以及「写明假设」（评估运行里没人回答提问）
   if (cases.some((c) => c.expectedUi?.length)) {
     out.push({ id: "ui_choice", key: "ui_choice", threshold: 0.5 }, { id: "card_grounding", key: "card_grounding", threshold: 0.8 });
     out.push({ ...ASSUMPTION_DISCLOSURE });
   }
   // 加入时评过的内置指标也带上（例如任务完成度），回归才能和当时的分数逐项比较（K-18）；自定义指标没有存评判标准，不带
-  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action"]);
+  const builtin = new Set(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", ...GATE_METRIC_KEYS]);
   for (const c of cases)
     for (const m of c.baseline?.scores ?? [])
       if (m.id === m.key && builtin.has(m.key) && !out.some((x) => x.id === m.id)) out.push({ id: m.key, key: m.key as MetricSpec["key"], threshold: 0.5 });
@@ -453,7 +477,7 @@ export async function createEvalRun(
         caseId: c.id,
         input: c.input,
         expectedOutput: c.expectedOutput ?? "",
-        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, ...(c.expectedMetrics?.length ? { expectedMetrics: c.expectedMetrics } : {}), ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}), actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
+        data: JSON.stringify({ index: i + 1, context: c.context, expectedTools: c.expectedTools, expectedUi: c.expectedUi, ...(c.expectedMetrics?.length ? { expectedMetrics: c.expectedMetrics } : {}), ...(c.expectedAction ? { expectedAction: c.expectedAction } : {}), ...(c.gate ? { gate: c.gate } : {}), actor: ctx.userId, ...(c.baseline ? { baseline: c.baseline } : {}) }),
         createdAt: run.createdAt + i,
       }),
     );
@@ -1086,9 +1110,9 @@ function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
 }
 
 export async function overview(ctx: Context, days = 7): Promise<{ status: EvalStatus; agents: Omit<AgentQuality, "low" | "daily">[] }> {
-  // 内置构建助手（应用构建、集成构建、本体构建）不出现在质量概览里（K-44）：它们有自己的入口，不是团队用来干活的 Agent
+  // 主助手 Kumi 不出现在质量概览的 Agent 列表里（它有自己的设置页）
   const settings = (await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings;
-  const builders = new Set(builderAgentIdsOf(settings));
+  const builders = new Set(hiddenAgentIdsOf(settings));
   const agents = (await resources(ctx, "agent")).filter((a) => !builders.has(a.id));
   const out: Omit<AgentQuality, "low" | "daily">[] = [];
   for (const a of agents) {
@@ -1253,6 +1277,9 @@ async function processRow(id: string): Promise<void> {
       ...(d.expectedMetrics?.length ? { expectedMetrics: d.expectedMetrics } : {}),
       ...(d.expectedAction ? { expectedAction: d.expectedAction } : {}),
       ...(rec.ui ? { ui: rec.ui } : {}),
+      // 发布门槛表：期望来自用例，运行记录（工具、出处、actions 行、卡片）来自这次运行
+      ...(d.gate ? { gate: d.gate } : {}),
+      ...(rec.trace ? { trace: rec.trace } : {}),
     };
     const judge = await makeJudge(await completerFor(ctx, judgeCfg, { evalRunId: run.id, agentId: run.agentId, ...(config.meterSource ? { source: config.meterSource } : {}) }), judgeCfg.model || judgeCfg.providerId);
     const scores = await scoreCase(c, metrics, judge);

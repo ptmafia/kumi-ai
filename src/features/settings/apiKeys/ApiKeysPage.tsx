@@ -82,7 +82,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
 
   return (
     <>
-      <SettingsHeader title={t("API Key")} description={t("供外部系统调用 Agent。Key 只在创建时显示一次。")} action={create} />
+      <SettingsHeader title={t("API Key")} description={t("供外部系统发起会话、调用 Kumi 或指定的 Agent。Key 只在创建时显示一次。")} action={create} />
       {load.status === "loading" && (
         <div className="mx-4 md:mx-8 flex flex-col gap-2" aria-label={t("正在加载 API Key")}>
           <Skeleton className="h-16" />
@@ -91,7 +91,7 @@ export function ApiKeysPage({ data }: { data: Bootstrap }) {
       )}
       {load.status === "error" && <LoadError what={t("API Key 列表")} message={load.message} onRetry={() => void reload()} />}
       {load.status === "ready" && load.keys.length === 0 && (
-        <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后，外部系统可以用它调用 Agent。")} action={create} />
+        <EmptyState className="flex-none" icon={KeyRound} title={t("还没有 API Key")} description={t("创建后，外部系统可以用它发起会话。")} action={create} />
       )}
       {load.status === "ready" && load.keys.length > 0 && (
         <ul aria-label={t("API Key")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">

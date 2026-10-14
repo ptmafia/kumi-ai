@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Cpu } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
 import type { HomeSuggestions } from "../../../shared/home-suggestions.ts";
-import { builderAgentIdsOf } from "../../../shared/builder-agents.ts";
 import { Button } from "@/components/ui/button";
-import { canEdit as canEditRole } from "@/app/permissions";
-import { builderAgentIds } from "@/app/builderAgents";
+import { canEdit as canEditRole, canRun } from "@/app/permissions";
+import { hiddenAgentIds } from "@/app/hiddenAgents";
 import { SharedHome } from "./SharedHome";
 import { go } from "@/app/useRoute";
 import { locale, t } from "@/lib/i18n";
@@ -20,11 +20,16 @@ import { commandRequest, commandsFor, kumiView, lockedCommandOf, looksLikeComman
 import { enableRouteFor } from "@/features/conversation/enableBuiltin";
 import { agentGroup, mentionableAgents, readRecentMentions, rememberMention } from "@/features/conversation/mentionAgents";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
-import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
-import { draftKey, usePersistentDraft } from "@/features/conversation/drafts";
+import type { ApprovalMode } from "../../../shared/approval-mode";
+import { draftKey, loadDraft, saveDraft, usePersistentDraft } from "@/features/conversation/drafts";
 import { demoNotice } from "./demoNotice";
 import { greeting } from "./greeting";
-import { onboardingPrefill, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
+import { homeSuggestionsFor, routeTarget, scopeLine, suggestionView, type SuggestionView } from "./homeModel";
+import { buildChip, buildIntentHint, buildOptionsFor, draftAfterCancel, KUMI_LANDING_EVENT, sessionBuildBody, takeBuildIntent, type BuildIntent } from "./kumiBuild";
+import { useBuildGate } from "./useBuildGate";
+import type { SessionBuildKind } from "../../../shared/types";
+import { openKumiBuild } from "./openKumi";
+import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { OnboardingCard, Suggestions } from "./Suggestions";
 import { KumiMark } from "@/components/brand/KumiLogo";
 
@@ -36,22 +41,25 @@ const storageIO = { read: readStorage, write: writeStorage };
  * 发送 = 先建会话 → 输入放进 outbox（连同点名、引用、命令）→ 跳到会话页，由会话页真正发起运行；第一次运行失败时错误与重试在会话页原地显示。
  * 附件：选好 / 粘贴 / 拖入就传到 /uploads（只属于自己、24 小时有效）；建会话时一起认领进新会话，随第一条输入发出。
  * 「试试」与输入框下的一行来自 GET /home/suggestions（按已有本体、最近的会话、自建的自动规则拼，不调模型）。
+ * 搭建意图（批 2 S2-5）：入口按钮（新建本体 / 接入数据 / 新建应用…，openKumiBuild）预填输入框并记下意图，输入框上方一行说明（× 取消）；
+ * 第一条消息发出时会话带 build 建好，直接在搭建模式里。
  */
 export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?: string; refresh: () => Promise<void> }) {
   const ws = data.workspace.id;
-  const canEdit = canEditRole(data.workspace.role);
+  // 能不能在首页发起会话：除了查看者都能（成员也能问 Kumi；查看者在下面换成「共享给我的」）。搭建入口另按编辑者以上
+  const canEdit = canRun(data.workspace.role);
+  const canBuild = canEditRole(data.workspace.role);
   const kumiId = data.assistant?.agentId;
   const kumiRow = data.resources.find((r) => r.kind === "agent" && r.id === kumiId) as Resource<AgentConfig> | undefined;
   // 技能与模型按运行时同一规则补上（kumiView）：/ 选择、推理深度与实际运行一致
   const kumi = useMemo(() => kumiView(kumiRow, data.resources, data.settings), [kumiRow, data.resources, data.settings]);
-  const hidden = useMemo(() => builderAgentIds(data.settings ?? {}), [data.settings]);
-  // 能 @ 的 Agent：与会话里同一份规则（server/engine/mention.ts）——已发布或我能编辑、不是构建助手、不是 Kumi
+  const hidden = useMemo(() => hiddenAgentIds(data.settings ?? {}), [data.settings]);
+  // 能 @ 的 Agent：与会话里同一份规则（server/engine/mention.ts）——已发布或我能编辑、不是内置的、不是 Kumi
   const mentionable = useMemo(() => (canEdit ? mentionableAgents(data.resources, { mainAgentId: kumiId, builderIds: hidden }) : []), [canEdit, data.resources, kumiId, hidden]);
-  // 路由 ?agent=：能 @ 的预先 @ 它；内置构建助手（批 2 前它们的入口还在用）会话直接建在它名下
-  const target = routeTarget(agentId, { kumiId, builderIds: builderAgentIdsOf(data.settings ?? {}), mentionable });
-  const builder = target.kind === "builder" ? (data.resources.find((r) => r.kind === "agent" && r.id === target.agentId) as Resource<AgentConfig> | undefined) : undefined;
-  /** 会话的主 Agent：Kumi（或批 2 前的构建助手入口） */
-  const main = builder ?? kumi;
+  // 路由 ?agent=：能 @ 的预先 @ 它，其余问 Kumi
+  const target = routeTarget(agentId, { kumiId, mentionable });
+  /** 会话的主 Agent：Kumi */
+  const main = kumi;
   const [mentionId, setMentionId] = useState<string | null>(null);
   const routedMention = target.kind === "mention" ? target.agentId : null;
   useEffect(() => {
@@ -65,6 +73,11 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // F5：首页的草稿也持久化；建会话成功、跳转前清空
   const [draft, setDraft] = usePersistentDraft(draftKey(ws, "home"));
   const [busy, setBusy] = useState(false);
+  /**
+   * 搭建意图：入口按钮交过来的（openKumiBuild，只交这一次，不跨页面持久化）或「+ → 让 Kumi 搭」选的，发出第一条时会话带 build。
+   * 离开首页就没了：没改过的入口预填一起撤回（走查 walk-final3：意图存了 24 小时，之后无关的提问也进了搭建）。
+   */
+  const [intent, setIntent] = useState<BuildIntent | null>(null);
   const { attachments, attach, remove: removeAttachment, retry: retryAttachment, seed: seedAttachments, handOff: handOffAttachments } = useComposerAttachments("/uploads");
   // 上次没发出去的附件（离开首页、刷新）：放回输入框；图片取一份预览
   useEffect(() => {
@@ -94,16 +107,20 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   // 「试试」与输入框下的一行：查看者没有输入框，不取
   const [home, setHome] = useState<HomeSuggestions | null>(null);
+  // 取不到时就地说明原因并给「重试」（门槛 M01：错误 / 无权限两态不能只是少了一块）
+  const [homeError, setHomeError] = useState("");
+  const [homeTry, setHomeTry] = useState(0);
   useEffect(() => {
     if (!canEdit) return;
     let alive = true;
+    setHomeError("");
     void api<HomeSuggestions>("/home/suggestions")
       .then((v) => alive && setHome(v))
-      .catch(() => {});
+      .catch((e) => alive && setHomeError((e as Error).message));
     return () => {
       alive = false;
     };
-  }, [ws, canEdit]);
+  }, [ws, canEdit, homeTry]);
 
   /** 首页也能 @ 资产：建好会话后随第一条输入一起发出 */
   const [references, setReferences] = useState<ReferenceRef[]>([]);
@@ -124,21 +141,65 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     return route ? () => go(route) : undefined;
   };
   const reasoningSupported = !!answering && answering.data.providerId !== "demo" && !!(data.resources.find((r) => r.kind === "provider" && r.id === answering.data.providerId)?.data as { supportsReasoning?: boolean } | undefined)?.supportsReasoning;
-  // 确认方式作用于新会话：Kumi 会话谁发起谁选，只有「始终询问 / 重要操作时询问」；构建助手照旧要能编辑它
-  const onKumi = !builder;
-  const canChangeApproval = onKumi || (canEditRole(data.workspace.role) && !!builder && (builder.permission === undefined || builder.permission === "edit" || builder.permission === "manage"));
+  // 确认方式作用于新会话：Kumi 会话谁发起谁选（三种都可以，选「自动运行」时二次确认）
   const hasProvider = data.resources.some((r) => r.kind === "provider");
 
-  /** 预填一句话并把光标放进输入框（「试试」、新用户卡的按钮） */
-  const prefill = (text: string) => {
-    setDraft(text);
+  /** 把光标放进输入框末尾 */
+  const focusEnd = () =>
     requestAnimationFrame(() => {
       const el = document.querySelector<HTMLTextAreaElement>("[data-composer-root] textarea");
       if (!el) return;
       el.focus();
-      el.setSelectionRange(text.length, text.length);
+      el.setSelectionRange(el.value.length, el.value.length);
     });
+  /** 预填一句话并把光标放进输入框（「试试」） */
+  const prefill = (text: string) => {
+    setDraft(text);
+    focusEnd();
   };
+  // 从别的页面带着搭建意图过来：取走（只这一次），光标放到预填的末尾；首页开着时点了入口（新用户卡）：重新取意图、读草稿
+  useEffect(() => {
+    const handed = takeBuildIntent(ws);
+    if (handed) {
+      setIntent(handed);
+      focusEnd();
+    }
+    const onLanding = () => {
+      setIntent(takeBuildIntent(ws));
+      setDraft(loadDraft(draftKey(ws, "home")));
+      focusEnd();
+    };
+    window.addEventListener(KUMI_LANDING_EVENT, onLanding);
+    return () => window.removeEventListener(KUMI_LANDING_EVENT, onLanding);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 打开首页时一次
+  }, [ws]);
+  const cancelIntent = () => setIntent(null);
+  // 离开首页时还没发出去：入口放进来、没改过的那句预填一起撤回（下次打开首页不会只剩一句没有标签的「帮我新建一个本体」）
+  const leaving = useRef({ intent, draft });
+  leaving.current = { intent, draft };
+  useEffect(
+    () => () => {
+      const { intent: i, draft: d } = leaving.current;
+      if (i?.prefill && draftAfterCancel(d, i) !== d) saveDraft(draftKey(ws, "home"), "");
+    },
+    [ws],
+  );
+  /** 点标签的 ×（或「+」里再点一次已选的）：连同入口放进来、还没改过的那句预填一起撤回 */
+  const removeIntent = () => {
+    setDraft(draftAfterCancel(draft, intent));
+    cancelIntent();
+  };
+  const buildGate = useBuildGate();
+  /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build；做应用先查前置条件 */
+  const chooseBuild = (kind: SessionBuildKind) =>
+    buildGate.gate(kind, () => {
+      const next: BuildIntent = { kind, ...(intent?.kind === kind && intent.target ? { target: intent.target } : {}), at: Date.now() };
+      setIntent(next);
+      focusEnd();
+    });
+  const buildOptions = buildOptionsFor(data.workspace.role);
+  // 发送时真正带上的搭建：标签看得见才算（@ 了别的 Agent 时标签收起；没有这个权限的人不带，免得服务端拒绝、会话建不成）
+  const sendIntent = intent && !mentioned && buildOptions.some((o) => o.id === intent.kind) ? intent : null;
   const pick = (s: SuggestionView) => {
     if (s.action.kind === "session") return go({ name: "chat", sessionId: s.action.sessionId });
     prefill(s.action.text);
@@ -159,8 +220,15 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     const sent = attachments.filter((a) => a.uploadId);
     setBusy(true);
     try {
-      // 不带 agentId = Kumi（POST /sessions）；附件在建会话时认领进新会话（服务端先校验：别人的、过期的、超限的直接拒绝，不建会话）
-      const s = await post<Session>("/sessions", { ...(builder ? { agentId: builder.id } : kumiId ? { agentId: kumiId } : {}), ...(approval ? { approvalMode: approval } : {}), ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}) });
+      // 会话建在 Kumi 名下；附件在建会话时认领进新会话（服务端先校验：别人的、过期的、超限的直接拒绝，不建会话）；
+      // 有搭建意图时带 build，会话一建好就在搭建模式里（成员、查看者服务端 403，不建会话）
+      const s = await post<Session>("/sessions", {
+        ...(kumiId ? { agentId: kumiId } : {}),
+        ...(approval ? { approvalMode: approval } : {}),
+        ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}),
+        ...sessionBuildBody(sendIntent),
+      });
+      if (intent) cancelIntent();
       // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
       const mention = mentioned ? { id: mentioned.id, name: mentioned.name } : null;
       setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(mention ? { mention } : {}), ...(sent.length ? { attachments: sent } : {}) });
@@ -174,7 +242,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       go({ name: "chat", sessionId: s.id });
       void refresh().catch(() => {});
     } catch (e) {
-      toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
+      // 被套餐或积分拦下（402）：外壳统一弹升级对话框，这里不再叠一条提示（420 宽时会压住对话框的按钮）
+      const err = e as { status?: number; code?: unknown };
+      if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
       setBusy(false);
     }
   };
@@ -183,12 +253,13 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   if (data.workspace.role === "viewer") return <SharedHome name={data.user.name} />;
 
   const scope = scopeLine(home?.scope);
-  const suggestions = (home?.suggestions ?? []).map(suggestionView);
-  const starters = (builder?.data.starters ?? []).slice(0, 4);
+  // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
+  const onboarding = !!home && !home.hasPublishedOntology && canBuild;
+  const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
   // 演示模式：只在工作空间还没有模型连接时提示（有连接时 Kumi 每次运行用工作空间默认模型）
-  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider, agentId: main?.id ?? "" }) : null;
+  const notice = !hasProvider ? demoNotice({ role: data.workspace.role, hasProvider }) : null;
   return (
-    // data-home-agent：新会话建在谁名下（Kumi，或批 2 前构建助手入口带来的构建助手），走查用
+    // data-home-agent：新会话建在谁名下（Kumi），走查用
     <div data-home-agent={main?.id} className="relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-16">
       {/* 标志（40px + mb-4）加在问候语上方，顶部留白减去同样的 56px，输入框位置不变——窄屏 @ 选择列表向上弹出时不钻到顶栏下面 */}
       <div className="mt-[calc(18vh_-_56px)] flex w-full max-w-[640px] flex-col gap-4">
@@ -204,14 +275,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             value={draft}
             onChange={setDraft}
             mode={!canEdit ? "readonly" : busy ? "sending" : "idle"}
-            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : t("问 Kumi…")}
+            // 选了「让 Kumi 搭」：占位写这种搭建该怎么开口（「告诉 Kumi 你要分析什么，它会一步步问你」）
+            placeholder={mentioned ? t("给 {name} 发消息", { name: mentioned.name }) : sendIntent ? buildIntentHint(sendIntent) : t("问 Kumi…")}
             commands={commands}
             enableCommand={enableCommand}
             readonlyText={t("你是查看者，无法发起会话")}
             onSend={() => void send()}
             onSteer={() => {}}
             onStop={() => {}}
-            hint={null}
+            // 建会话要等服务端（带搭建时还要进搭建模式）：底栏写一句在做什么，不只是发送键变灰
+            hint={busy ? t("正在新建会话…") : null}
             autoFocus
             attachments={attachments}
             onAttach={canEdit ? attach : undefined}
@@ -235,62 +308,76 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                   }
                 : undefined
             }
+            // 「+」菜单的「让 Kumi 搭」：选了就是这条消息显式进入搭建；入口按钮带来的意图也显示成同一个标签
+            build={!mentioned ? { options: buildOptions, value: sendIntent?.kind ?? null, onChange: (id) => (id ? chooseBuild(id as SessionBuildKind) : removeIntent()), ...(sendIntent ? { chip: { ...buildChip(sendIntent), ...(sendIntent.target ? { target: sendIntent.target } : {}) } } : {}) } : undefined}
             reasoning={reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined}
             approval={
               main
                 ? {
-                    value: approval ?? (onKumi ? "ask" : effectiveApprovalMode(null, main.data)),
-                    canChange: canChangeApproval,
+                    // 没选时跟「Kumi 助手 → 权限与执行」里的默认确认方式
+                    value: approval ?? data.assistant?.approval ?? "ask",
+                    canChange: true,
                     onChange: setApproval,
-                    sandbox: env.sandbox && (onKumi || main.data.sandboxTools === true),
-                    ...(onKumi ? { noSolo: true } : {}),
+                    sandbox: env.sandbox,
+                    // 不能比所有者在「权限与执行」里设的更宽松：更宽松的档位不列出
+                    cap: data.assistant?.approval ?? "ask",
                   }
                 : undefined
             }
           />
-          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答 · 可用多少系统集成 / 技能 / 工具；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
-          {scope && !builder && !mentioned && (
+          {/* 输入框下的一行（效果图 01 / 02）：Kumi 按哪些本体回答（不写可用几个技能、工具，附录 A-9）；@ 了 Agent 时这一条由它回答，不写 Kumi 的 */}
+          {scope && !mentioned && (
             <p data-home-scope className="m-0 line-clamp-2 px-1 text-caption text-ink-3" title={scope}>
               {scope}
             </p>
           )}
         </div>
-        {canEdit && builder && starters.length > 0 && (
-          <div className="grid grid-cols-2 gap-2">
-            {starters.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => prefill(s)}
-                className="rounded-lg border border-border-soft bg-surface px-3 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
-              >
-                <span className="line-clamp-2 text-ui text-ink-2">{s}</span>
-              </button>
-            ))}
-          </div>
+        {canEdit && homeError && !home && (
+          <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
+            {t("「试试」没能加载：{error}", { error: homeError })}
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={() => setHomeTry((n) => n + 1)}>
+              {t("重试")}
+            </Button>
+          </p>
         )}
-        {canEdit && !builder && home && (
+        {canEdit && (home || notice?.primary) && (
           <div className="mt-4 flex flex-col gap-4">
-            <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
-            {!home.hasPublishedOntology && <OnboardingCard onOntology={() => prefill(onboardingPrefill().ontology)} onConnect={() => prefill(onboardingPrefill().connect)} />}
+            {home && <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />}
+            {/* 演示模式：「添加模型连接」是第 0 步，放在「先让 Kumi 认识你的业务」上方；一屏只有它一个主按钮（UX 审查 #30） */}
+            {notice?.primary && notice.link && <ModelStepCard text={notice.text} link={notice.link} />}
+            {home && onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>
-      {notice && <DemoNotice {...notice} />}
+      {notice && !notice.primary && <DemoNotice {...notice} />}
+      {buildGate.dialog}
     </div>
   );
 }
 
-function DemoNotice({ text, link, primary }: ReturnType<typeof demoNotice>) {
-  if (primary && link)
-    return (
-      <div role="note" className="mt-6 flex w-full max-w-[640px] items-center gap-3 rounded-lg border border-border-soft bg-surface px-4 py-3">
-        <p className="m-0 min-w-0 flex-1 text-ui text-ink-2">{text}</p>
-        <Button asChild size="sm" className="shrink-0">
-          <a href={link.href}>{link.label}</a>
-        </Button>
+/** 演示模式下的第 0 步：与「先让 Kumi 认识你的业务」同一种卡片，主按钮「添加模型连接」 */
+function ModelStepCard({ text, link }: { text: string; link: { label: string; href: string } }) {
+  return (
+    <section role="note" data-home-model-step aria-labelledby="home-model-step-title" className="flex gap-3 rounded-xl border border-border-soft bg-surface px-4 py-4">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-2 text-ink-2" aria-hidden>
+        <Cpu className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 id="home-model-step-title" className="m-0 text-ui font-medium text-ink">
+          {t("先添加模型连接")}
+        </h2>
+        <p className="m-0 text-caption text-ink-2">{text}</p>
+        <div className="mt-2">
+          <Button asChild size="sm">
+            <a href={link.href}>{link.label}</a>
+          </Button>
+        </div>
       </div>
-    );
+    </section>
+  );
+}
+
+function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
   return (
     <p className="absolute bottom-4 m-0 text-caption text-ink-3">
       {text}

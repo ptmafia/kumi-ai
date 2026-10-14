@@ -111,7 +111,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     }
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
-      if (n.data.topic === "apps") return actor ? t("{actor} 想做应用，请你开启需要的设置", { actor }) : t("有成员想做应用，请你开启需要的设置");
+      if (n.data.topic === "apps") return actor ? t("{actor} 想新建应用，请你开启需要的设置", { actor }) : t("有成员想新建应用，请你开启需要的设置");
       // 本体：成员要导入含个人信息的文件 / 要给类型加个人信息属性，等所有者同意（计划 M2-10）
       if (n.data.topic === "ontology_consent" && n.data.file)
         return actor ? t("{actor} 想把含个人信息的文件「{file}」导入「{name}」，等你同意", { actor, file: n.data.file, name }) : t("有成员想把含个人信息的文件「{file}」导入「{name}」，等你同意", { file: n.data.file, name });
@@ -123,7 +123,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       // 积分（B3）：用到 80%、用完、透支也用完
       if (n.data.event === "credits_80") return t("本月积分已用了 80%");
       if (n.data.event === "credits_100") return t("本月积分已用完，新的问题暂时不能发送");
-      if (n.data.event === "credits_out") return t("积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话已请 Agent 写出总结，购买积分或升级后可以继续提问");
+      if (n.data.event === "credits_out") return t("积分已用完。为了让正在进行的回答写完，又先借用了一点积分，之后发放或购买的积分会先补上这部分；正在进行的会话会先写出总结，购买积分或升级后可以继续提问");
       // 订阅与支付（B5）：续费失败、下一期付款通知书、到期未付 / 通知书过期、已到账、降为免费版
       if (n.data.event === "payment_failed") return t("续费扣款没有成功，请更新付款方式");
       if (n.data.event === "renewal_due") return t("下一期的付款通知书已生成，请在到期前完成对公转账");
@@ -145,7 +145,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
   }
 }
 
-/** 自动规则这次除了通知还做了什么（P1 N6）：「建议暂停 2 个 · 去确认」「已自动暂停 2 个」「已请 Agent 分析」；准备的过期了写「已过期，没有执行」 */
+/** 自动规则这次除了通知还做了什么（P1 N6）：「建议暂停 2 个 · 去确认」「已自动暂停 2 个」「已开始分析」；准备的过期了写「已过期，没有执行」 */
 function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
   if (!r) return [];
   const out: string[] = [];
@@ -153,7 +153,7 @@ function ruleResponseText(r: NotificationItem["data"]["response"]): string[] {
   if (r.done) out.push(t("已自动执行 {n} 个「{action}」", { n: r.done, action }));
   if (r.prepared) out.push(r.expired ? t("准备的动作已过期，没有执行") : t("准备了 {n} 个「{action}」，去确认", { n: r.prepared, action }));
   if (r.review) out.push(t("已提交 {n} 个评审", { n: r.review }));
-  if (r.analysis) out.push(t("已请 Agent 分析"));
+  if (r.analysis) out.push(t("已开始分析"));
   return out;
 }
 

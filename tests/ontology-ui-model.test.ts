@@ -215,10 +215,10 @@ test("发布检查缺集成：列出要接入的集成与标准读动作，给�
 test("发布检查缺集成：问题清单前先用一句话说缺哪几个集成、下一步点哪里（M1-11 走查：9 条「不存在」看不出要做什么）", async () => {
   const { missingIntegrationsLine } = await import("../src/features/ontology/model.ts");
   assert.equal(missingIntegrationsLine([]), null);
-  assert.equal(missingIntegrationsLine([{ slug: "meta-ads" }]), "还没有接入系统集成 meta-ads。点左下角「用集成构建助手接入」建好后再发布。");
+  assert.equal(missingIntegrationsLine([{ slug: "meta-ads" }]), "还没有接入系统集成 meta-ads。点左下角「接入数据」建好后再发布。");
   assert.equal(
     missingIntegrationsLine(["meta-ads", "google-ads", "shopify", "ga4"].map((slug) => ({ slug }))),
-    "还没有接入 4 个系统集成：meta-ads、google-ads、shopify、ga4。点左下角「用集成构建助手接入」建好后再发布。",
+    "还没有接入 4 个系统集成：meta-ads、google-ads、shopify、ga4。点左下角「接入数据」建好后再发布。",
   );
 });
 

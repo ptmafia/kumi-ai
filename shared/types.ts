@@ -130,7 +130,7 @@ export type CredentialEnvelope = {
 /** 模板参数的说明（按位置对应正文里的 $1、$2…）：输入框选中模板时据此弹出参数表单。required 不填视为必填 */
 export type PromptTemplateParam = { name: string; description?: string; required?: boolean; options?: string[] };
 export type PromptTemplateConfig = { name: string; description?: string; content: string; params?: PromptTemplateParam[] };
-export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "expected_action" | "custom";
+export type EvalMetricKey = "answer_relevancy" | "task_completion" | "correctness" | "faithfulness" | "hallucination" | "tool_correctness" | "ui_choice" | "card_grounding" | "metric_consistency" | "expected_metrics" | "expected_action" | "asked_first" | "sources_cited" | "no_fabrication" | "build_entry" | "write_gate" | "reply_language" | "custom";
 export type EvalMetricSpec = { id: string; key: EvalMetricKey; threshold: number; name?: string; criteria?: string };
 /** Agent 绑定的本体（AgentConfig.ontology） */
 export type AgentOntologyBinding = { ids: string[]; actions: string[] };
@@ -169,8 +169,10 @@ export type AgentConfig = {
   appCreator?: boolean;
   /** 允许 Agent 创建系统集成：带上内置 integration-creator 技能与集成工具（docs/superpowers/plans/2026-10-07-integrations.md Task 5）。默认关。 */
   integrationCreator?: boolean;
+  /** 允许接入 MCP 服务：带上内置 mcp-creator 技能与建 MCP 连接的工具（找地址 → 建连接 → 授权 → 选工具 → 确认保存）。默认关。 */
+  mcpCreator?: boolean;
   /** 本体构建（计划 2026-10-10-ontology-p0 M2-4）：带上内置 ontology-builder 技能与构建用的只读分析工具（盘点来源、取样画像、套数据包、
-   * 对字段、覆盖率、试算、对账、读周报、构建进度）。本体构建助手默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
+   * 对字段、覆盖率、试算、对账、读周报、构建进度）。原本体搭建 Agent默认开着，同时开着 integrationCreator（缺平台数据在同一个对话里接）。默认关。 */
   ontologyCreator?: boolean;
   /** 允许写数据表（docs/superpowers/specs/2026-10-09-app-tables-design.md §7）：带上 table_insert / table_update，只能写会话里 @ 过的表，每次确认。
    * 默认关；老数据按 `=== true` 判定。 */
@@ -226,7 +228,7 @@ export type AgentOrigin = { kind: "rule" | "app" | "conversation" | "migrated"; 
 export type AgentReviewLine = { action: string; field: string; op: ">" | ">=" | "<" | "<=" | "=" | "!="; value: number | string; reviewer: string };
 export type AgentScope = { assets?: string[]; reviewLines?: AgentReviewLine[] };
 /** 搭建模式（设计 §3.3）：会话级标记 sessions.build（JSON）。active=false 后保留，会话列表显示「搭建 · X」 */
-export type SessionBuildKind = "ontology" | "app" | "integration";
+export type SessionBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill";
 export type SessionBuild = {
   kind: SessionBuildKind;
   /** 搭建的对象（本体、应用、集成）；layer 只对本体有意义（新建场景本体时是 scenario） */
@@ -235,6 +237,10 @@ export type SessionBuild = {
   total?: number;
   active: boolean;
   startedAt?: number;
+  /** 怎么退出的（active=false 时）：published = 发布收尾，ended = 结束搭建（用户点或模型调 end_build），idle = 空闲 24 小时 */
+  outcome?: "published" | "ended" | "idle";
+  /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
+  keepName?: boolean;
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。
@@ -250,6 +256,34 @@ export type AssistantSettings = {
   /** tools：自定义工具（S1-5「工具 · 逐个设置」） */
   disabled: { skills: string[]; mcps: string[]; integrations: string[]; tools: string[] };
   version: number;
+  /** 权限与执行（2026-10-13 更正：Kumi 的权限与能力可设置）；没有 = 默认（shared/assistant.ts DEFAULT_KUMI_PERMISSIONS） */
+  permissions?: KumiPermissions;
+  /**
+   * 按人的「以后自动执行」（UX 审查 #17，用户拍板「授权按人生效」）：用户 id → 他在确认卡上勾过的工具名。
+   * 只对他自己发起的 Kumi 运行生效（shared/assistant.ts userAutoApproveOf）；permissions.autoApprove 不再用于 Kumi。
+   */
+  userAutoApprove?: Record<string, string[]>;
+};
+/**
+ * 「Kumi 助手 → 权限与执行」（与 Agent 编辑器「高级」同一套字段与文案）：
+ *   approval     默认确认方式：ask 始终询问 / sandbox 重要操作时询问（沙箱内自动）/ solo 自动运行（自动放行、每步审计）
+ *   autoApprove  免确认的工具名（旧的工作空间级名单，Kumi 不再用；免确认按人，见 AssistantSettings.userAutoApprove）
+ *   memberAutoApprove  允许成员设置自动执行（默认开）：关掉时所有人（含所有者）的「以后自动执行」都不放行，名单照存，重新打开恢复
+ *   运行代码是内置能力（平台开通了执行服务就开），不在这里；执行前确认由 approval 推出（ask = 执行前确认）
+ *   delegate     委派：all = 全部已发布 Agent，some = 只给 agentIds，none = 不委派
+ *   limits       最大轮数 / 超时（秒）/ 等待确认超时（秒）/ 默认思考深度
+ */
+export type KumiPermissions = {
+  approval: "ask" | "sandbox" | "solo";
+  autoApprove: string[];
+  memberAutoApprove: boolean;
+  tableWrite: boolean;
+  artifactEnabled: boolean;
+  interactiveUi: boolean;
+  workspaceAssets: boolean;
+  memoryWrite: boolean;
+  delegate: { mode: "all" | "some" | "none"; agentIds: string[] };
+  limits: { maxTurns: number; timeoutSeconds: number; approvalTimeoutSeconds: number; reasoningLevel: string };
 };
 export type SkillConfig = {
   description: string;
@@ -378,6 +412,8 @@ export type Run = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   credits?: number;
+  /** durable 轨道：这次运行下面全部子 Agent 运行（call_agent，含多层委派）的用量合计；子 Agent 的用量不上卷进上面几个数（shared/run-usage.ts） */
+  subagents?: import("./run-usage.ts").SubagentUsage;
 };
 /**
  * 运行保护的摘要（runs.guard）：repeats = 重复调用次数，reused = 其中直接复用之前结果的次数，reminded = 提醒过收尾；
@@ -394,7 +430,7 @@ export type RunGuard = {
   wrapUp?: "max_turns" | "timeout" | "loop" | "credits";
   summarized?: boolean;
   askNudged?: boolean;
-  toolNudged?: "intent" | "swallowed";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule";
 };
 export type Workspace = {
   id: string;
@@ -432,15 +468,6 @@ export type Bootstrap = {
     sharing?: { publicLinks?: boolean };
     /** 工作空间默认模型（所有者在「工作空间设置 → 模型连接」里设；为空时按 shared/default-model.ts 取第一个有密钥的连接） */
     defaultProviderId?: string | null;
-    /** @deprecated 单一主助手 S2-6 删除（搭建能力并入 Kumi）。
-     * 应用构建助手、集成构建助手、本体构建助手的 Agent id（第一次用时建；首页默认选 Agent、技能勾选等据此排除它们，
-     * 名单见 shared/builder-agents.ts builderAgentIdsOf） */
-    appBuilder?: { agentId?: string };
-    /** @deprecated 单一主助手 S2-6 删除 */
-    integrationBuilder?: { agentId?: string };
-    /** @deprecated 单一主助手 S2-6 删除。
-     * starters：给过的内置开场问题（源文案）；新加的内置问题补进已有助手，用户删掉的不补回来（server/ontology/assistant.ts mergeStarters） */
-    ontologyBuilder?: { agentId?: string; starters?: string[] };
   };
   /** 应用即扩展：侧边栏固定的应用（按顺序） */
   apps: { pinned: PinnedApp[] };
@@ -455,8 +482,9 @@ export type Bootstrap = {
   /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */
   ruleMail?: boolean;
   /** 主助手 Kumi（设计 §7）：agentId 是本工作空间的 Kumi 系统 Agent；canEdit = 能改「工作空间设置 → Kumi 助手」（编辑者及以上，S1-5）；
-   * version 是 Kumi 配置的当前版本（settings.assistant.version） */
-  assistant?: { agentId: string; canEdit: boolean; version: number };
+   * version 是 Kumi 配置的当前版本（settings.assistant.version）；
+   * approval 是 Kumi 会话的默认确认方式（「Kumi 助手 → 权限与执行」，没有 = ask） */
+  assistant?: { agentId: string; canEdit: boolean; version: number; approval?: KumiPermissions["approval"]; /** 自己的「以后自动执行」（UX 审查 #17） */ autoApprove?: string[]; /** 所有者是否允许成员设置自动执行（「权限与执行」，没有 = 允许） */ memberAutoApprove?: boolean };
   /** @ 选择器「交给 Agent 回答」组的团队常用：最近 30 天 @ 它回答的人最多的已发布 Agent（≤5，server/recommend.ts） */
   popularAgentIds?: string[];
 };
@@ -607,7 +635,6 @@ export type AppCreateReadiness = {
   missing: ("viewer" | "member" | "publish_unavailable" | "publish_disabled" | "sandbox_missing")[];
   isOwner: boolean;
   agents: { id: string; name: string }[];
-  builderAgentId: string | null;
   noProvider: boolean;
 };
 /** 制作中（GET /apps/builds）：还没发布的「做应用 / 迭代应用」会话 */
@@ -632,7 +659,10 @@ export type AppDetail = AppSummary & {
   manifest: AppManifest;
   permissions: { scope: string; label: string }[];
   install: AppInstallState;
+  /** 授权页给插槽选 Agent 的列表（不含 Kumi：Kumi 不能当应用的回答者） */
   agents: { id: string; name: string }[];
+  /** 「可以调用这个应用的工具的 Agent」的可选项：Kumi 在首位 */
+  toolAgentChoices?: { id: string; name: string }[];
 };
 /** 应用商店的上架项（spec 2026-10-06 §7） */
 export type StoreListing = {

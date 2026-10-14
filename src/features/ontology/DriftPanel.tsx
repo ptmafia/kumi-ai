@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { openOntologyAssistant } from "./api";
+import { buildOntology, ontologyTarget } from "./api";
 import { loadDrift, removeAlias, runDriftCheck, undoAutoApply, type DriftStatusView } from "./driftApi";
 import { assistantPrefill, driftSections, notePhrase, notifyPendingChanged, type DriftLine } from "./driftModel";
 import { ManageRow, Say } from "./parts";
@@ -91,7 +91,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
         ) : undefined
       }
     >
-      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Agent 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。")}</p>
+      <p className="m-0 text-caption text-ink-3">{t("检查广告平台和店铺返回的数据有没有新增或改动，也汇总大家问 Kumi 时没对上的叫法和指标。只是新增的（新的数据项、新的取值、新活动归类、新的叫法）自动加上，其余放进待处理由你确认。")}</p>
       {view?.report && (
         <>
           {s.clear && (
@@ -103,7 +103,7 @@ export function DriftSection({ detail, onChanged, onSettings, onGrouping }: { de
           {s.pending.length > 0 && (
             <DriftGroup tone="warn" title={t("待处理 {n} 条", { n: s.pending.length })} lines={s.pending} data="pending" onSettings={onSettings} onGrouping={onGrouping}>
               {detail.canEdit && (
-                <Button size="sm" variant="secondary" className="self-start" onClick={() => void openOntologyAssistant(() => {}, assistantPrefill(detail.name, detail.id, s.pending))} data-ontology-drift-assistant>
+                <Button size="sm" variant="secondary" className="self-start" onClick={() => buildOntology(assistantPrefill(detail.name, detail.id, s.pending), ontologyTarget(detail))} data-ontology-drift-assistant>
                   <Sparkles />
                   {t("让助手处理")}
                 </Button>

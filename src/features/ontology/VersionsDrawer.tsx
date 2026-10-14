@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { buildIntegration } from "@/features/connections/integrations/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -44,7 +44,7 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
   const copy = pending ? rollbackCopy({ from: pending.v, next: current + 1, dirty }) : null;
   const ints = blocked ? integrationIssues(blocked.problems, detail.data.published ?? detail.data.draft) : null;
   return (
-    <Drawer open onClose={onClose} eyebrow={detail.name} title={t("版本历史")} description={t("每次发布生成一个版本，Agent 用最新的版本回答。回滚会把旧版本发布成新的版本号，之前的版本都还在。")}>
+    <Drawer open onClose={onClose} eyebrow={detail.name} title={t("版本历史")} description={t("每次发布生成一个版本，Kumi 用最新的版本回答。回滚会把旧版本发布成新的版本号，之前的版本都还在。")}>
       {blocked && (
         <Alert ref={blockedRef} variant="destructive" className="mb-4" data-ontology-rollback-blocked>
           <AlertTriangle />
@@ -56,9 +56,9 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
               ))}
             </ul>
             {ints && ints.missing.length > 0 && (
-              <Button size="sm" variant="secondary" className="self-start" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))}>
+              <Button size="sm" variant="secondary" className="self-start" onClick={() => buildIntegration(integrationPrefill(ints.missing))}>
                 <Sparkles />
-                {t("用集成构建助手接入缺的集成")}
+                {t("接入缺的集成")}
               </Button>
             )}
             <Button size="sm" variant="ghost" className="self-start" onClick={() => setBlocked(null)}>

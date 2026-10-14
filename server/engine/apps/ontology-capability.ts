@@ -8,6 +8,7 @@
 //   本体没发布、被删或改了标识 → describe() 返回空和原因（available: false），其余读能力 409（code ontology_unavailable）。
 // - 动作必经确认：第一次返回 confirm（与 Agent 同一张动作确认卡，capabilities.ts confirmationRequired），使用者允许后带 confirmed 再发才执行；
 //   要评审（review.when 为真且有别的评审人）时确认后提交评审，返回「已提交评审」；审计 ontology.action（via: app:<ref>）。
+import { type KumiTool } from "../agent-types.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { IsNull } from "typeorm";
@@ -22,7 +23,6 @@ import { coreRow, getOntology, publishedOf } from "../../ontology/defs.ts";
 import { loadRuntime, type OntologyRuntime } from "../../ontology/runtime.ts";
 import { ontologyReadApi, QUERY_MAX_LIMIT, ONTOLOGY_TOOL_LABELS, type OntologyToolKit } from "../../ontology/tools.ts";
 import { Type } from "typebox";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import type { ToolContext } from "../tools.ts";
 import { findMetric } from "../../ontology/metrics.ts";
 import { ownedOids } from "../../ontology/owners.ts";
@@ -344,7 +344,7 @@ const actionCap: Cap<z.infer<typeof actionArgs>> = {
 
 export const ontologyCapabilities: Cap<any>[] = [describeCap, queryCap, metricCap, resolveCap, actionCap];
 
-// ---------------------------------------------------------------- 应用构建助手的 describe_ontology
+// ---------------------------------------------------------------- 做应用时（Kumi 应用搭建 / 能做应用的 Agent）的 describe_ontology
 
 const builderDescribeParams = Type.Object({
   type: Type.Optional(Type.String({ description: "对象类型名（看属性、关系、负责人、说明）" })),
@@ -360,7 +360,7 @@ const builderDescribeParams = Type.Object({
  * 就是 Agent 用的那个（同一个 describe），绑定工作空间里使用者看得到的全部已发布本体（按使用者本人的权限裁剪）。
  * 一次运行内版本固定；没有可用的本体时 null（不产生工具）。Agent 已经绑定了本体（已有 describe_ontology）时也是 null。
  */
-export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext> | null> {
+export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext> | null> {
   if (tc.ontology) return null;
   const user = asUser(tc.ctx);
   const ids = (await listAssets(user, { kinds: ["ontology"] })).map((a) => a.id);
@@ -389,5 +389,5 @@ export async function compileAppBuilderOntologyTool(tc: ToolContext, kit: Ontolo
       const overview = !params.type && !params.metric && !params.link && !params.action;
       return kit.textResult(overview ? { ...out, appNote: `kumi-app.json 的 ontology.use 写本体标识：${slugs.join("、")}（公共本体是 core）；动作写进 ontology.actions，用到的分群写进 ontology.segments` } : out);
     },
-  } as unknown as AgentHarnessTool<ToolContext>;
+  } as unknown as KumiTool<ToolContext>;
 }

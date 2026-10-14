@@ -16,7 +16,6 @@ import { startApp } from "./helpers/scripted-model.ts";
 await setupTestDb("model-sampling");
 const { rejectsSamplingParams, isSamplingParamError, stripSamplingParams, withSamplingGuard, _resetLearnedSamplingForTests, forbidsDisabledThinking, forbidsForcedToolChoice, isDisabledThinkingError, isForcedToolChoiceError } = await import("../server/engine/sampling");
 const { modelFor, streamFor } = await import("../server/runtime");
-const { patchPayload } = await import("../server/engine/generation");
 const { TITLE_STREAM_OPTIONS } = await import("../server/engine/session-title");
 const { AssistantMessageEventStream } = await import("@earendil-works/pi-ai/utils/event-stream");
 
@@ -126,16 +125,6 @@ test("isSamplingParamError：认得 Anthropic / OpenAI 的采样参数报错，�
   assert.ok(!isSamplingParamError(undefined));
 });
 
-test("patchPayload：不设温度时不写；模型不支持温度时两种协议都不写；其他模型照写", () => {
-  const openai = (compat: Record<string, unknown> = {}) => ({ api: "openai-completions", compat }) as any;
-  const anthropic = (compat: Record<string, unknown> = {}) => ({ api: "anthropic-messages", compat }) as any;
-  assert.equal((patchPayload({}, openai(), { temperature: null, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, anthropic(), { temperature: null, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, openai({ supportsTemperature: false }), { temperature: 0.3, maxTokens: 100 }) as any).temperature, undefined);
-  assert.equal((patchPayload({}, openai(), { temperature: 0.3, maxTokens: 100 }) as any).temperature, 0.3);
-  assert.equal((patchPayload({}, anthropic(), { temperature: 0.3, maxTokens: 100 }) as any).temperature, 0.3);
-});
-
 test("stripSamplingParams：删 temperature / top_p / top_k，别的字段不动", () => {
   assert.deepEqual(stripSamplingParams({ a: 1, temperature: 0.3, top_p: 0.9, top_k: 5 }), { a: 1 });
   const same = { a: 1 };
@@ -215,11 +204,17 @@ test("能力表外的模型：上游回 400 后去掉温度自动重试，运行
   const a = await agent(p.id, "acme-strict-model", { temperature: 0.3 });
   const run = await ask(a.id, "积分兑换率是多少-B");
   assert.equal(run.status, "completed", run.error ?? "");
+  // 第一次带温度的请求回 400、去掉温度重试成功；之后（会话标题与运行共用同一个模型的能力记录）都不再带温度。
+  // 会话标题请求（运行外，经工作空间 Models 的同一套采样守卫）可能先到上游，先学会的是它
+  const all = reqs.filter((r) => r.body.model === "acme-strict-model");
+  // 两个请求可能同时带着温度出发（各自回 400、各自去掉重试）；学会之后的请求都不带
+  const shape = JSON.stringify(all.map((r) => [r.status, r.body.temperature]));
+  assert.equal(all[0].status, 400, shape);
+  assert.ok(all.filter((r) => r.status === 400).every((r) => typeof r.body.temperature === "number"), shape);
+  const firstOk = all.findIndex((r) => r.status === 200);
+  assert.ok(firstOk > 0 && all.slice(firstOk).every((r) => r.status === 200 && !("temperature" in r.body)), shape);
   const rs = runReqs("acme-strict-model", "积分兑换率是多少-B");
-  assert.equal(rs[0].status, 400);
-  assert.equal(rs[0].body.temperature, 0.3);
-  assert.equal(rs[1].status, 200);
-  assert.equal("temperature" in rs[1].body, false);
+  assert.ok(rs.some((r) => r.status === 200 && !("temperature" in r.body)), "运行的请求成功且不带温度");
   const run2 = await ask(a.id, "积分兑换率是多少-C");
   assert.equal(run2.status, "completed", run2.error ?? "");
   for (const r of runReqs("acme-strict-model", "积分兑换率是多少-C")) assert.equal(r.status, 200);

@@ -1,15 +1,19 @@
 import { randomBytes } from "node:crypto";
-import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
-import type {
-  OAuthClientInformationMixed,
-  OAuthClientMetadata,
-  OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
+import {
+  authorizeMcp,
+  stepUpScope,
+  type OAuthClientInformationMixed,
+  type OAuthClientMetadata,
+  type OAuthClientProvider,
+  type OAuthTokens,
+} from "@earendil-works/pi-mcp/oauth";
 import { LessThanOrEqual } from "typeorm";
 import { repo, tx, getDataSource } from "./db/data-source.ts";
 import { Assets, OAuthStates } from "./db/entities.ts";
 import { mcpDetailRepo, mcpLocator } from "./assets/secrets.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
+import { safeFetch } from "./network";
+import { DEFAULT_PORT } from "./config";
 import {
   now,
   encrypt,
@@ -23,6 +27,8 @@ type StoredAuth = {
   tokens?: OAuthTokens;
   clientInformation?: OAuthClientInformationMixed;
   codeVerifier?: string;
+  /** 最近一次要求授权时请求的 scope（运行中遇到 insufficient_scope 时是「已授权 + 新要的」）：用户点「重新授权」时沿用 */
+  scope?: string;
 };
 
 /**
@@ -35,7 +41,7 @@ export type PendingAuth = {
   workspaceId: string;
   resourceId: string;
   userId: string;
-  /** 发起时要带到回调的私有数据（系统集成：{ kind: "integration", scope, verifier, … }）；加密存在 oauth_states.data。MCP 不用 */
+  /** 发起时要带到回调的私有数据（系统集成：{ kind: "integration", scope, verifier, … }；MCP：{ scope }，回调按它记下授权的 scope）；加密存在 oauth_states.data */
   data?: Record<string, unknown>;
 };
 /** 授权流程的种类：MCP（data 为空）或系统集成（data.kind === "integration"）。回调只兑现自己那一种的 state */
@@ -115,7 +121,7 @@ function parseAuth(secret: string | null): StoredAuth {
  * （server/engine/tools.ts 的第三层检查、server/runtime.ts 同处）。
  *
  * 而这个函数是 OAuth 凭证的写入口，saveTokens / saveClientInformation /
- * saveCodeVerifier 都走它——其中 saveTokens 会在 access token 到期时被 SDK
+ * saveCodeVerifier 都走它——其中 saveTokens 会在 access token 到期时被传输层（pi-mcp 的 adaptOAuthProvider）
  * 自动调用。以前这里连 updatedAt 一起更新，等于每次静默续期都被复核判定成
  * "用户改了配置"：长会话跑到 token 到期就必然 403「MCP 权限或配置已变更，
  * 请重新发起任务」，新开会话重新快照才恢复，然后到期再犯。
@@ -155,6 +161,18 @@ async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
   invalidateWorkspaceSecrets();
 }
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+const missingScope = (requested: string | undefined, granted: string | undefined) => {
+  const have = new Set((granted ?? "").split(/\s+/).filter(Boolean));
+  return (requested ?? "").split(/\s+/).some((s) => s && !have.has(s));
+};
+
+/**
+ * pi-mcp 的 OAuthClientProvider：凭证加密存在 MCP 资源的 secret 里。
+ * interactive = 连接页发起的授权（state 落库、PKCE verifier 落库，回调兑现）；
+ * 运行中由传输层触发的授权（token 过期刷新失败、要更多 scope）不是 interactive：
+ * 只记下要的 scope 供用户之后「重新授权」沿用，不写 state / verifier——否则会顶掉用户正在进行的授权。
+ */
 export class KumiOAuthProvider implements OAuthClientProvider {
   private captured: URL | null = null;
   private stateValue = "";
@@ -163,6 +181,7 @@ export class KumiOAuthProvider implements OAuthClientProvider {
     private ctx: Context,
     private resourceId: string,
     private baseUrl: string,
+    private interactive = true,
   ) {}
 
   get redirectUrl() {
@@ -170,24 +189,20 @@ export class KumiOAuthProvider implements OAuthClientProvider {
   }
 
   get clientMetadata(): OAuthClientMetadata {
+    const host = new URL(this.redirectUrl).hostname;
     return {
       client_name: "Kumi",
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
+      // OpenID Connect 的客户端类型（MCP SEP-837）：本机开发的 http 回调是 native，线上 https 回调是 web
+      application_type: LOOPBACK.has(host) ? "native" : "web",
     };
   }
 
-  async state() {
-    if (!this.stateValue) {
-      this.stateValue = randomBytes(24).toString("base64url");
-      await rememberPendingAuth(this.stateValue, {
-        workspaceId: this.ctx.workspaceId,
-        resourceId: this.resourceId,
-        userId: this.ctx.userId,
-      });
-    }
+  state() {
+    this.stateValue ||= randomBytes(24).toString("base64url");
     return this.stateValue;
   }
 
@@ -204,20 +219,82 @@ export class KumiOAuthProvider implements OAuthClientProvider {
     await patchAuth(this.resourceId, { tokens });
   }
   async saveCodeVerifier(codeVerifier: string) {
-    await patchAuth(this.resourceId, { codeVerifier });
+    if (this.interactive) await patchAuth(this.resourceId, { codeVerifier });
   }
   async codeVerifier() {
     const stored = (await readAuth(this.resourceId)).codeVerifier;
     if (!stored) fail(409, "授权流程已失效，请重新发起授权");
     return stored!;
   }
-  redirectToAuthorization(authorizationUrl: URL) {
-    // Server-side flow: capture the URL instead of issuing a redirect.
+  async redirectToAuthorization(authorizationUrl: URL) {
+    // 服务端流程：不跳转，记下地址交给前端打开
     this.captured = authorizationUrl;
+    const scope = authorizationUrl.searchParams.get("scope") || undefined;
+    await patchAuth(this.resourceId, { scope });
+    if (this.interactive)
+      await rememberPendingAuth(this.state(), {
+        workspaceId: this.ctx.workspaceId,
+        resourceId: this.resourceId,
+        userId: this.ctx.userId,
+        ...(scope ? { data: { scope } } : {}),
+      });
+  }
+  async invalidateCredentials(kind: "all" | "client" | "tokens" | "verifier" | "discovery") {
+    if (kind === "discovery") return;
+    const clear: Partial<StoredAuth> =
+      kind === "all"
+        ? { clientInformation: undefined, tokens: undefined, codeVerifier: undefined }
+        : kind === "client"
+          ? { clientInformation: undefined }
+          : kind === "tokens"
+            ? { tokens: undefined }
+            : { codeVerifier: undefined };
+    await patchAuth(this.resourceId, clear);
   }
   get authorizationUrl() {
     return this.captured;
   }
+}
+
+/**
+ * 连接页的「授权 / 重新授权」：有刷新令牌就先刷新；运行中遇到 insufficient_scope 留下了没批到的 scope 时，
+ * 跳过刷新（刷新保持旧 scope），按「已授权 + 新要的」重新授权（step-up）。
+ */
+export async function startMcpAuthorization(ctx: Context, resourceId: string, baseUrl: string, signal?: AbortSignal) {
+  const r = await resource(ctx, resourceId, "mcp");
+  const provider = await oauthProviderFor(ctx, resourceId, baseUrl);
+  const stored = await readAuth(resourceId);
+  const stepUp = stored.tokens && missingScope(stored.scope, stored.tokens.scope) ? stepUpScope(stored.tokens.scope, stored.scope) : undefined;
+  const outcome = await authorizeMcp(provider, {
+    serverUrl: r.data.url,
+    fetch: safeFetch,
+    signal,
+    ...(stepUp ? { scope: stepUp, skipRefresh: true } : {}),
+  });
+  if (outcome === "AUTHORIZED") return { authorizationUrl: null };
+  if (!provider.authorizationUrl) fail(502, "授权服务器未返回跳转地址");
+  return { authorizationUrl: provider.authorizationUrl! };
+}
+
+/** 授权回调：核对 iss（RFC 9207）后用 code 换 token；scope 用发起时请求的，响应没写 scope 时按它记下授权范围 */
+export async function completeMcpAuthorization(
+  ctx: Context,
+  entry: PendingAuth,
+  params: { code: string; iss?: string },
+  baseUrl: string,
+  signal?: AbortSignal,
+) {
+  const r = await resource(ctx, entry.resourceId, "mcp");
+  const provider = await oauthProviderFor(ctx, entry.resourceId, baseUrl);
+  const scope = typeof entry.data?.scope === "string" ? entry.data.scope : undefined;
+  await authorizeMcp(provider, {
+    serverUrl: r.data.url,
+    authorizationCode: params.code,
+    ...(params.iss !== undefined ? { iss: params.iss } : {}),
+    ...(scope ? { scope } : {}),
+    fetch: safeFetch,
+    signal,
+  });
 }
 
 /**
@@ -228,7 +305,7 @@ export function publicBaseUrl(req?: { headers: { host?: string } }): string {
   const pub = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
   if (pub) return pub;
   if (req?.headers.host) return `http://${req.headers.host}`;
-  return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || 3008}`;
+  return `http://${process.env.HOST || "127.0.0.1"}:${process.env.PORT || DEFAULT_PORT}`;
 }
 
 /** 绑定发起授权的浏览器（安全审查 C3）：发起时下发、回调时核对的 Cookie。SameSite=Lax——从授权服务器跳回是跨站顶层跳转，Strict 的会话 Cookie 不会带上。
@@ -246,12 +323,18 @@ export function hasOauthStateCookie(cookieHeader: string | undefined, state: str
     .some((part) => part.trim() === `${name}=1`);
 }
 
+/** 这个 OAuth MCP 连接拿到过令牌没有（授权卡、Kumi 的「接入 MCP」判断要不要请用户去授权；过期由传输层刷新） */
+export async function mcpHasOAuthTokens(resourceId: string): Promise<boolean> {
+  return !!(await readAuth(resourceId)).tokens;
+}
+
 export async function oauthProviderFor(
   ctx: Context,
   resourceId: string,
   baseUrl: string,
+  interactive = true,
 ) {
   const r = await resource(ctx, resourceId, "mcp");
   if (r.data.auth !== "oauth") fail(400, "这个 MCP 连接没有启用 OAuth");
-  return new KumiOAuthProvider(ctx, resourceId, baseUrl);
+  return new KumiOAuthProvider(ctx, resourceId, baseUrl, interactive);
 }

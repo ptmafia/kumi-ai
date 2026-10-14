@@ -11,6 +11,8 @@ export function AppToolAgentsView({ detail, busy, onChange }: { detail: AppDetai
   const tools = detail.manifest.tools;
   if (!tools.length) return <p className="m-0 text-ui text-ink-3">{t("这个应用没有提供工具。")}</p>;
   const selected = new Set(detail.install.toolAgents);
+  // 可选项：全部 Agent，Kumi 在首位（toolAgentChoices）；detail.agents 是插槽用的、不含 Kumi
+  const choices = detail.toolAgentChoices ?? detail.agents;
   return (
     <div className="flex flex-col gap-3">
       <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -28,8 +30,8 @@ export function AppToolAgentsView({ detail, busy, onChange }: { detail: AppDetai
         <p className="m-0 text-ui font-medium text-ink">{t("哪些 Agent 可以用这些工具")}</p>
         {/* 安装是按人的：勾选只对你自己生效（设置清晰度走查 P-01） */}
         <p className="m-0 text-caption text-ink-3">{t("只对你自己生效：你和这些 Agent 会话时它们能用这些工具。别人用同一个 Agent 时，要对方在自己的「权限」里也勾上。勾选后立即保存。")}</p>
-        {detail.agents.length === 0 && <p className="m-0 text-caption text-ink-3">{t("这个工作空间还没有 Agent。")}</p>}
-        {detail.agents.map((a) => (
+        {choices.length === 0 && <p className="m-0 text-caption text-ink-3">{t("这个工作空间还没有 Agent。")}</p>}
+        {choices.map((a) => (
           <label key={a.id} className="flex items-center gap-2 text-ui text-ink-2">
             <Checkbox
               checked={selected.has(a.id)}

@@ -19,7 +19,7 @@ export type BuildNote = { message: string; params?: Params };
 /**
  * 把说明翻成某种语言的一句话。参数里只有带 build:: 语境的词（「build::数字」「build::邮箱」）一起翻（中文去掉语境前缀），
  * 其余参数（列名、属性标题、类型标题、样例值）是用户内容，原样保留；
- * 英文里纯行号列表的「、」换成「, 」。构建助手的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
+ * 英文里纯行号列表的「、」换成「, 」。搭建模式的工具结果、界面都用它（或者界面自己 t(message, params) 后同样处理参数）。
  */
 export function noteText(note: BuildNote, locale: Locale): string {
   if (!note.params) return translate(locale, note.message);

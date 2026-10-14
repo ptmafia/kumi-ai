@@ -1,5 +1,5 @@
 /**
- * 变更集写入（计划 M2-5，设计 §3.3 / §3.8）：save_ontology（本体构建助手）与 propose_ontology_changes（绑定了本体的 Agent）共用。
+ * 变更集写入（计划 M2-5，设计 §3.3 / §3.8）：save_ontology（本体搭建（Kumi））与 propose_ontology_changes（绑定了本体的 Agent）共用。
  *
  * planChangeSet：在不写库的前提下算出这批变更会怎样——形状、能不能套到草稿上、缺不缺业务说明（本体也要给人看，缺了直接拒绝）、
  *   场景里夹带的公共本体变更拆出来（运行者要能编辑公共本体）、每条的分类（自动应用 / 必须评审 / 需要所有者同意）、前后对比与依据。
@@ -476,7 +476,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
 
 export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[] };
 
-/** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（构建助手 / Agent）、在哪个会话 */
+/** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（搭建模式 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
   const user = asUser(ctx);
   const plan = await planChangeSetOnce(user, args, { ...o, sessionId: meta.sessionId });

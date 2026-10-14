@@ -4,13 +4,13 @@
 //      （role: custom, display: false：会话里不显示，存进会话、重放与换模型后模型仍看得到）附在用户消息后面；
 //      之后的轮次在话题明显变了时再取一次。检索在 ChatHistoryRetriever 接口后面（现在是关键词，以后换语义检索）。
 // 只对「本人在自己的真实会话里」生效：API Key、应用发起、评估、调试会话、自动规则的会话都不带。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "../engine/agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Runs, SessionDigests, Sessions } from "../db/entities.ts";
 import type { Context } from "../store";
 import { runOf, type RunRecord } from "../engine/run-context";
-import { branchMessages } from "../engine/session-read";
+import { recentUserTexts } from "../engine/durable/read.ts";
 import { MEMORY_CATEGORY_LABEL, pickForPrompt, queryTokens, scoreText, topicShifted, normalizeCategory } from "../../shared/personal-memory.ts";
 import { memoryActive, ownMemories } from "./store";
 import { stripContext } from "../../shared/i18n/index.ts";
@@ -152,8 +152,8 @@ export async function chatHistoryFor(rec: Pick<RunRecord, "runId" | "ctx" | "ses
   if (!e.chatHistory) return null;
   if (!(await isFirstTurn(rec.ctx, rec.sessionId))) {
     // 后续轮次：话题明显变了才再取（与之前几句用户消息几乎没有共同关键词）
-    const runs = (await repo(Runs).find({ where: { workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId, lane: IsNull() }, select: { id: true, createdAt: true, finishedAt: true }, order: { createdAt: "ASC" } })) as { id: string; createdAt: number; finishedAt: number | null }[];
-    const users = (await branchMessages(rec.ctx, rec.sessionId, "main", runs)).filter((m) => m.role === "user").map((m) => splitUserContent(String(m.content ?? "")).text);
+    // 只读最近几条用户消息（倒序扫、够数就停），不回放 / 映射整段历史（性能报告 §3.2）
+    const users = (await recentUserTexts({ workspaceId: rec.ctx.workspaceId, sessionId: rec.sessionId }, 7)).map((t) => splitUserContent(t).text);
     // 这次的消息在 before_run 之前已经写进会话：比较的是它之前的几句
     if (users.length && users.at(-1)!.includes(text.slice(0, 200))) users.pop();
     const earlier = users.slice(-6);

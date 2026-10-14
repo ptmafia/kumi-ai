@@ -17,7 +17,7 @@ import { isMetricReuse, ONTO_NAME, type MetricDef, type OntologyDef } from "./ty
 /** 发布门槛：公共本体可答率至少 80%（设计 §9 Q17） */
 export const BENCHMARK_GATE = 0.8;
 
-/** 基准题的来源（P1 E5）：user = 人写的；history = 从真实提问里挑的；generated = 构建助手生成的。去重时 user > history > generated */
+/** 基准题的来源（P1 E5）：user = 人写的；history = 从真实提问里挑的；generated = 搭建模式生成的。去重时 user > history > generated */
 export const BENCHMARK_ORIGINS = ["user", "history", "generated"] as const;
 export type BenchmarkOrigin = (typeof BENCHMARK_ORIGINS)[number];
 /** 动作题（P1 E2）：期望 Agent 准备哪个动作；refused = 期望拒绝 */

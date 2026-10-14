@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useState } from "react";
 import { ExternalLink, RotateCcw, Unplug } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { isPreviewUrl } from "./PreviewFrame";
 
 /**
  * 应用的运行窗口（spec 2026-10-06 §3）。应用发布在 Cloudflare 的另一个域名上，与 Kumi 不同源：
@@ -23,6 +24,14 @@ export function isAppFrameUrl(url: string, hostOrigin = typeof location !== "und
     return false;
   }
 }
+
+const isCrossOrigin = (url: string) => {
+  try {
+    return new URL(url).origin !== location.origin;
+  } catch {
+    return false;
+  }
+};
 
 /** 加载等这么久还没完成，就当打不开（K-40） */
 const LOAD_TIMEOUT_MS = 20_000;
@@ -72,10 +81,14 @@ export function AppFrameError({ url, onRetry }: { url: string; onRetry: () => vo
   );
 }
 
-export const AppFrame = forwardRef<HTMLIFrameElement, { url: string; title: string }>(function AppFrame({ url, title }, ref) {
+/**
+ * preview：发布前的预览（执行环境的预览地址，src/features/ui-host/PreviewAppView.tsx）——按平台可信主机名单（isPreviewUrl）判断，
+ * 本地执行器的 http://127.0.0.1:<端口> 也接受；同样不能与 Kumi 同源。
+ */
+export const AppFrame = forwardRef<HTMLIFrameElement, { url: string; title: string; preview?: boolean }>(function AppFrame({ url, title, preview }, ref) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "failed">("loading");
-  const valid = isAppFrameUrl(url);
+  const valid = preview ? isPreviewUrl(url) && isCrossOrigin(url) : isAppFrameUrl(url);
   // K-40：先探一次地址，再给 iframe 一个加载时限；任何一步失败都换成 Kumi 自己的错误状态
   useEffect(() => {
     if (!valid) return;

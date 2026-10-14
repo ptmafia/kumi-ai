@@ -18,8 +18,7 @@ import { t } from "@/lib/i18n";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt } from "./api";
-import { askKumi } from "./askKumi";
+import { buildOntology, deleteOntology, downloadDefinition, loadOntology, ontologyRefinePrompt, ontologyTarget } from "./api";
 import { isPiiProperty } from "../../../shared/ontology/pii.ts";
 import { ImportDialog } from "./ImportDialog";
 import { ImportDataDialog } from "./ImportDataDialog";
@@ -47,6 +46,7 @@ import type { OntologyDetail, Person } from "./types";
 import { VersionsDrawer } from "./VersionsDrawer";
 import { RulesRow } from "./RulesDrawer";
 import { useDataStatus } from "./useDataStatus";
+import { scrollMotion } from "@/lib/motion";
 
 type Pending = "publish" | "versions" | "import" | "start" | "transfer" | "delete" | null;
 
@@ -117,7 +117,7 @@ export function OntologyDetailPage({
     if (open === "publish") {
       if (detail?.canPublish) setPending("publish");
     }
-    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: "smooth" }), 300);
+    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }), 300);
     replaceRoute(ontologyRef === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: ontologyRef });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
   }, [open, loaded, ontologyRef]);
@@ -250,9 +250,10 @@ export function OntologyDetailPage({
           }
           titleActions={
             <>
-              {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复 */}
-              {detail.canEdit && !(tab === "overview" && publishable) && (
-                <Button variant="secondary" onClick={() => askKumi(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id))} data-ontology-assistant>
+              {/* 概览在没发布时，主行动区已经有「让 Kumi 完善」，页头不再重复；还是空的本体时空状态的主按钮是起步入口，
+                  页头也不放（一致性审查附录 A-32：同屏不并列两个权重相近的入口） */}
+              {detail.canEdit && !(tab === "overview" && publishable) && status.key !== "empty" && (
+                <Button variant="secondary" onClick={() => buildOntology(ontologyRefinePrompt(detail.name, isCore ? "core" : detail.id), ontologyTarget(detail))} data-ontology-assistant>
                   <PencilLine />
                   {t("让 Kumi 完善")}
                 </Button>
@@ -280,7 +281,7 @@ export function OntologyDetailPage({
                   {detail.canEdit && (
                     <DropdownMenuItem onSelect={() => setPending("start")} data-ontology-menu-template>
                       <Sparkles />
-                      {t("从模板开始")}
+                      {t("用营销起步模板开始")}
                     </DropdownMenuItem>
                   )}
                   {detail.canEdit && (
@@ -351,7 +352,7 @@ export function OntologyDetailPage({
                         onChanged={load}
                         onSettings={() => settingsRoute(true)}
                         onGrouping={() => {
-                          document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+                          document.querySelector("[data-ontology-grouping]")?.scrollIntoView({ block: "start", behavior: scrollMotion() });
                           if (detail.canEdit) setGrouping(true);
                         }}
                       />
@@ -448,7 +449,7 @@ export function OntologyDetailPage({
 
       {settings !== undefined && isCore && <OntologySettingsDrawer detail={detail} focus={settings || undefined} onClose={() => settingsRoute(false)} onSaved={onDetail} />}
       {pending === "publish" && <PublishDialog detail={detail} core={core} isOwner={isOwner} onClose={() => setPending(null)} onPublished={onDetail} onDraftChanged={onDetail} />}
-      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} onClose={() => setImporting(null)} onImported={() => (notifyDataChanged(), load())} />}
+      {importing && importTypes.length > 0 && <ImportDataDialog types={importTypes} initialType={importing.type} canBuild={data.workspace.role === "owner" || data.workspace.role === "editor"} onClose={() => setImporting(null)} onImported={() => (notifyDataChanged(), load())} />}
       {pending === "versions" && <VersionsDrawer detail={detail} people={people} onClose={() => setPending(null)} onRolledBack={onDetail} />}
       {pending === "import" && (
         <ImportDialog

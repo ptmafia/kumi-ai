@@ -38,7 +38,23 @@ export function answerText(form: FormSchema, values: FormValues, pending: string
  * 提问卡（spec §3.3.2）：Agent 用表单问你。等回答时显示表单与「提交」「跳过，让 Agent 自己判断」，按钮栏在卡片底部吸住
  * （卡片比视口高时仍可点）；查看者只读。回答后收起成一行「你的回答：……」。
  */
-export function QuestionCard({ question, result, canAnswer, onAnswer }: { question: Question; result?: QuestionResult; canAnswer: boolean; onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome> }) {
+export function QuestionCard({
+  question,
+  result,
+  canAnswer,
+  waitingFor = null,
+  onAnswer,
+  answerer,
+}: {
+  question: Question;
+  result?: QuestionResult;
+  canAnswer: boolean;
+  /** 只有运行发起人能回答、我不是他：他的名字（不给按钮，写「等待 <名字> 回答」） */
+  waitingFor?: string | null;
+  onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome>;
+  /** 这一轮由谁回答（Kumi，或 @ 的 Agent 的名字）：「跳过，让 Kumi 自己判断」按它写；不给时写 Agent */
+  answerer?: string;
+}) {
   const [values, setValues] = useState<FormValues>(() => defaultsOf(question.form));
   const [pendingKeys, setPendingKeys] = useState<string[]>([]);
   const acceptRecommended = question.form["x-kumi-accept-recommended"] === true;
@@ -60,9 +76,13 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
             {result?.status === "answered"
               ? t("你的回答：{answer}", { answer: summary })
               : result?.status === "skipped"
-                ? t("已跳过，Agent 按自己的判断继续")
+                ? answerer
+                  ? t("已跳过，{name} 按自己的判断继续", { name: answerer })
+                  : t("已跳过，Agent 按自己的判断继续")
                 : result?.status === "expired"
-                  ? t("没人回答，Agent 按自己的判断继续")
+                  ? answerer
+                    ? t("没人回答，{name} 按自己的判断继续", { name: answerer })
+                    : t("没人回答，Agent 按自己的判断继续")
                   : result?.status === "unavailable"
                     ? t("这次运行没有人能回答，Agent 按假设继续")
                     : t("等待中…")}
@@ -102,11 +122,11 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
     }
   };
   return (
-    <section ref={root} aria-label={t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
+    <section ref={root} aria-label={waitingFor ? t("需要 {who} 回答：{title}", { who: waitingFor, title: question.title }) : t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone="info" icon={CircleHelp}>
-            {t("需要你回答")}
+            {waitingFor ? t("需要 {who} 回答", { who: waitingFor }) : t("需要你回答")}
           </StatusPill>
           {question.source && (
             <StatusPill tone="neutral" icon={null}>
@@ -142,7 +162,7 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
             {question.allowSkip && (
               <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void submit(true)}>
                 {busy === "skip" && <Spinner aria-hidden />}
-                {t("跳过，让 Agent 自己判断")}
+                {answerer ? t("跳过，让 {name} 自己判断", { name: answerer }) : t("跳过，让 Agent 自己判断")}
               </Button>
             )}
             {acceptRecommended && (
@@ -156,6 +176,10 @@ export function QuestionCard({ question, result, canAnswer, onAnswer }: { questi
               {question.submitLabel || t("提交")}
             </Button>
           </>
+        ) : waitingFor ? (
+          <p data-question-waiting className="m-0 mr-auto text-caption text-ink-3">
+            {t("等待 {name} 回答", { name: waitingFor })}
+          </p>
         ) : (
           <p className="m-0 mr-auto text-caption text-ink-3">{t("查看者无法回答问题。")}</p>
         )}

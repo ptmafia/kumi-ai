@@ -34,7 +34,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
     <>
       <SettingsHeader
         title={t("应用发布")}
-        description={t("把 Agent 做好的应用发布上线，得到一个可以分享、也能嵌入到你们网站里的地址。")}
+        description={t("把 Kumi 做好的应用发布上线，得到一个可以分享、也能嵌入到你们网站里的地址。")}
       />
       <div className="mx-4 md:mx-8 mb-8 flex max-w-xl flex-col gap-4">
         {confirmEl}
@@ -48,7 +48,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
               ? void toggle(true)
               : ask({
                   title: t("关闭应用发布？"),
-                  description: t("关闭后，Agent 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个下线。"),
+                  description: t("关闭后，Kumi 和成员都不能再发布新应用或更新已发布的应用。已经发布的应用仍然在线，需要时在资产库里逐个下线。"),
                   confirmLabel: t("关闭应用发布"),
                   onConfirm: () => toggle(false),
                 })
@@ -56,7 +56,7 @@ export function PublishPage({ data, refresh }: { data: Bootstrap; refresh: () =>
           urlTemplate={p?.urlTemplate ?? ""}
         />
         {p?.available && enabled && !sandboxReady && (
-          <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">{t("Agent 做应用还需要执行服务，平台还没有开通。请联系平台管理员。")}</p>
+          <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-ui text-ink-2">{t("暂时不能新建应用：平台还没有开通执行服务。请联系平台管理员。")}</p>
         )}
       </div>
     </>

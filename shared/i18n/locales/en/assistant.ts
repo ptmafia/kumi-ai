@@ -11,7 +11,7 @@ const dict: Record<string, string> = {
   // Connections → Agents tab list (src/features/connections/agents)
   "让 Kumi 新建": "Ask Kumi to create",
   "帮我新建一个 Agent，用来": "Help me create an agent to ",
-  "Agent 会在你建自动规则、做应用，或在对话里让 Kumi 存成 Agent 时自动生成。":
+  "Agent 会在你建自动规则、新建应用，或在对话里让 Kumi 存成 Agent 时自动生成。":
     "Agents are created automatically when you set up an automation rule, build an app, or ask Kumi to save a conversation as an agent.",
   "你是成员：可以在对话里 @ 已发布的 Agent、查看配置；编辑、复制和删除需要所有者或编辑者权限。":
     "You're a member: you can @ published agents in conversations and view their settings. Editing, copying and deleting require owner or editor permissions.",
@@ -35,7 +35,6 @@ const dict: Record<string, string> = {
   // Server errors (server/engine/kumi.ts, server/assets/repo.ts, server/api.ts, server/store.ts)
   "Kumi 是工作空间自带的助手，在「工作空间设置 → Kumi 助手」里调整": 'Kumi is built into the workspace. Adjust it in "Workspace settings → Kumi assistant"',
   "这个 API Key 没有勾选 Kumi": "This API key doesn't include Kumi",
-  "Kumi 的写操作每次都要确认，不能用全自动": "Kumi always asks before making changes, so it can't run fully automatically",
   "Kumi 不能当子 Agent": "Kumi can't be used as a sub-agent",
   // Workspace settings → Kumi assistant (src/features/settings/assistant, server/engine/kumi.ts; plan S1-5)
   "团队说明最多 4000 字": "Team instructions can be at most 4,000 characters",
@@ -58,16 +57,8 @@ const dict: Record<string, string> = {
   "可用的连接与技能": "Available connections and skills",
   "默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。":
     "All on by default. Turn one off and Kumi stops using it; specialized agents aren't affected. People can still only use what they have access to.",
-  "记下每个人的偏好，只对本人生效": "Remembers each person's preferences, only for them",
-  "记下每个人的偏好，只对本人生效 · 只有所有者可以改": "Remembers each person's preferences, only for them · Only the owner can change this",
-  "写操作": "Changes",
-  "Kumi 的写操作每次都要你确认": "Kumi asks you before every change",
-  "改数据、发消息、改本体这类操作，Kumi 每次都先停下来问你。这一项不能关。":
-    "Before changing data, sending messages or editing an ontology, Kumi always stops and asks you first. This can't be turned off.",
   "还没有团队说明。写下团队是谁、常用口径和回答习惯，Kumi 每次回答前都会先读。":
     "No team instructions yet. Write down who the team is, the definitions you use and how you like answers; Kumi reads them before every answer.",
-  "还没有团队说明。所有者或编辑者可以在「{path}」里写。": 'No team instructions yet. Owners and editors can add them in "{path}".',
-  "Kumi 每次回答前都会先读这段话。由所有者或编辑者维护。": "Kumi reads this before every answer. Maintained by owners and editors.",
   "修改团队说明": "Edit team instructions",
   "写团队说明": "Write team instructions",
   "跟随工作空间默认模型": "Follow the workspace default model",
@@ -116,5 +107,12 @@ const dict: Record<string, string> = {
     "More than one ontology has been used in this conversation ({list}): specify which one in the ontology parameter",
   "请指明用哪个本体：先用 describe_ontology 带 ontology（目录里的标识）看那一套的摘要，再在 ontology 参数里写明。可以用的有：{list}":
     "Specify which ontology to use: call describe_ontology with ontology (an id from the catalog) to see its summary, then pass it in the ontology parameter. Available: {list}",
+  "tab::设置": "Settings",
+  "这个 Agent 的记忆": "This agent's memory",
+  "只有这个 Agent 会用到。团队记忆在「工作空间设置 → Kumi 助手」里。": "Only this agent uses these. Team memory is in \"Workspace settings → Kumi assistant\".",
+  "还没有。这个 Agent 在对话里记下的、或你添加的，会列在这里。": "None yet. What this agent notes in conversations, or what you add, shows up here.",
+  "团队记忆": "Team memory",
+  "Kumi 在对话里记下的团队共识，和你添加的品牌背景、口径。每次对话都会用上；改动立即生效，不用点保存。": "Team agreements Kumi notes in conversations, plus brand background and definitions you add. Used in every conversation; changes apply right away, no need to save.",
+  "平台还没有开通执行服务，Kumi 暂时不能运行代码、处理文件。请联系平台管理员。": "The platform hasn't enabled the execution service yet, so Kumi can't run code or work with files for now. Contact your platform admin.",
 };
 export default dict;

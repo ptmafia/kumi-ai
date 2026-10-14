@@ -126,7 +126,7 @@ export function ObjectsTab({
                   x.name === selected.name && "bg-hover font-medium text-ink",
                 )}
               >
-                <span data-user-content className="min-w-0 flex-1 truncate">
+                <span data-user-content className="min-w-0 flex-1 truncate" title={x.title}>
                   {x.title}
                 </span>
                 {x.core && <span className="shrink-0 text-micro text-ink-3">{t("公共")}</span>}
@@ -137,7 +137,7 @@ export function ObjectsTab({
       </nav>
       <div className="md:hidden">
         <Select value={selected.name} onValueChange={(v) => onRoute({ type: v })}>
-          <SelectTrigger aria-label={t("对象类型")} className="w-full">
+          <SelectTrigger aria-label={t("对象类型")} title={selected.title} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -660,7 +660,7 @@ function ObjectTable({
                 const head = (
                   <span className="flex items-center gap-1.5">
                     <Icon className="size-3.5 shrink-0 text-ink-4" aria-hidden />
-                    <span data-user-content className="truncate">
+                    <span data-user-content className="truncate" title={c.title}>
                       {c.title}
                     </span>
                     {active === "asc" && <ArrowUp className="size-3.5 shrink-0" aria-hidden />}

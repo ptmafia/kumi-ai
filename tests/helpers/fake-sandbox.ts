@@ -6,6 +6,8 @@
  *
  * startFakeSandbox() 会设置 CF_SANDBOX_URL / CF_SANDBOX_TOKEN（平台开通了执行服务）与本机放行，stop() 复原。
  * requests 记下收到的每个请求（路径与正文），给凭据核查之类的断言用。
+ * 它实现的是旧版协议（R11 之前：exec 只认 command 字符串、不回报 omitted、不支持 spill；fs 没有 truncate / flush / scan），
+ * 所以用它的测试同时覆盖了 server/engine/sandbox-env.ts 对还没重新部署的执行服务的自动降级。
  */
 import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
@@ -126,6 +128,7 @@ export async function startFakeSandbox(o: { token?: string; setEnv?: boolean } =
   }
 
   async function execOp(root: string, b: any) {
+    if (typeof b.command !== "string" || !b.command) throw Object.assign(new Error("command 缺失"), { status: 400 });
     const cwd = b.cwd ? map(root, b.cwd) : join(root, FAKE_HOME);
     await fs.mkdir(cwd, { recursive: true });
     await fs.mkdir(join(root, "tmp"), { recursive: true });

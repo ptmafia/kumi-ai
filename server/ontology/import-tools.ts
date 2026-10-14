@@ -1,4 +1,4 @@
-// Agent 的上传导入工具（计划 §F.2「缺什么传什么」，M2-10）：给绑定了本体的 Agent，和本体构建助手（Agent 配置 ontologyCreator，M2-4）。
+// Agent 的上传导入工具（计划 §F.2「缺什么传什么」，M2-10）：给绑定了本体的 Agent，和本体搭建（Kumi）（Agent 配置 ontologyCreator，M2-4）。
 // 流程：缺内部数据 → list_import_files 看会话里有哪些附件、资产库里有哪些表格、能导入哪些类型 → 请用户上传（输入框里的附件）
 //   或用 ask_user 从资产库的表格里选 → preview_import 读文件、提出「列 → 属性」的映射、预览前几行与校验 → import_objects 确认后导入。
 // - list_import_files / preview_import：只读、免确认；preview_import 的结果里个人信息打码、只有前几行。
@@ -6,9 +6,9 @@
 //   个人信息的同意书；对应关系可以在卡片上改（修改后执行，执行时重新校验）。含个人信息时必须由人确认（tc.forced）。
 //   运行者是工作空间所有者：确认即同意保存（写同意记录）；不是所有者：挂起、通知所有者，所有者同意后自动导入。
 // - 评估运行里拒绝写入。只能导入运行者能编辑、且（绑定本体的 Agent）在绑定范围里的团队维护类型。
+import { type KumiTool, type ChordContext } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { ApiError, fail, resource, type Context } from "../store";
 import { interpolate, msg, type Params } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -42,10 +42,10 @@ const zh = (message: string, params?: Params) => interpolate(message, params);
 const note = (n: BuildNote) => noteText(n, "zh");
 const errText = (e: RowError) => `第 ${e.row} 行：${zh(e.message, e.params)}`;
 
-/** 构建助手（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
+/** 搭建模式（Agent 配置 ontologyCreator）或绑定了本体的 Agent 才有 */
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 
-/** 这次运行能导入的类型（全名）：构建助手 = 运行者能编辑的全部团队维护类型；绑定本体的 Agent = 绑定范围里的 */
+/** 这次运行能导入的类型（全名）：搭建模式 = 运行者能编辑的全部团队维护类型；绑定本体的 Agent = 绑定范围里的 */
 async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ name: string; title: string; ontologyId: string; def: import("../../shared/ontology/types.ts").ObjectTypeDef }[]> {
   const bound = tc.ontology ? new Set([...tc.ontology.types.keys()]) : null;
   if (!bound && !isBuilder(cfg)) return [];
@@ -69,7 +69,7 @@ async function importableTypes(tc: ToolContext, cfg: AgentConfig): Promise<{ nam
 }
 
 /**
- * 构建助手要导入的类型还在草稿里（M2-11：刚从文件长出来、还没发布）：说清楚要先发布，文件已经记下、不用重新上传。
+ * 搭建模式要导入的类型还在草稿里（M2-11：刚从文件长出来、还没发布）：说清楚要先发布，文件已经记下、不用重新上传。
  */
 async function explainUnpublished(tc: ToolContext, type: string): Promise<void> {
   for (const ref of ["core", ...(await scenarioIds(tc))]) {
@@ -223,11 +223,11 @@ function importPreviewView(p: ImportPreview, args: ImportArgs, owner: boolean): 
 }
 
 /** 编译导入工具（绑定了本体、或开了本体构建的 Agent；运行者没有能导入的类型时不编译） */
-export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   const cfg = (await agentCfgOf(tc));
   if (!tc.ontology && !isBuilder(cfg)) return [];
   const types = await importableTypes(tc, cfg);
-  // 构建助手没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
+  // 搭建模式没有能导入的类型时也编译（M2-11 从零搭建：类型刚在这个对话里长出来、发布后要接着导入）
   if (!types.length && !isBuilder(cfg)) return [];
   for (const name of ONTOLOGY_IMPORT_TOOLS) tc.labels.set(name, ONTOLOGY_IMPORT_LABELS[name]);
   tc.approvalPolicy.set("list_import_files", () => false);
@@ -250,7 +250,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
     return list;
   };
 
-  const tools: AgentHarnessTool<ToolContext>[] = [];
+  const tools: KumiTool<ToolContext>[] = [];
   tools.push({
     name: "list_import_files",
     label: ONTOLOGY_IMPORT_LABELS.list_import_files,
@@ -278,7 +278,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         note: sent.length || library.length ? "用 preview_import 预览要导入的文件。" : "本会话还没有表格附件：请用户在输入框点附件按钮上传 CSV / Excel，上传后再调 preview_import。",
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof listParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof listParams, Record<string, never>> as never);
 
   tools.push({
     name: "preview_import",
@@ -299,7 +299,7 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         throw e;
       }
     },
-  } as AgentHarnessTool<ToolContext, typeof previewParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof previewParams, Record<string, never>> as never);
 
   // 确认卡：按最新的文件与定义预览一次（映射问题直接拒绝，原因交给模型）
   (tc.previews ??= new Map()).set("import_objects", async (args: unknown) => {
@@ -352,6 +352,6 @@ export async function compileOntologyImportTools(tc: ToolContext, kit: OntologyT
         note: importSummary(run) + (run.status === "done" ? "在回答里用一两句话说明导入了多少、有几行出错（原因）；然后接着回答用户原来的问题。" : ""),
       });
     },
-  } as AgentHarnessTool<ToolContext, typeof importParams, Record<string, never>> as never);
+  } as KumiTool<ToolContext, typeof importParams, Record<string, never>> as never);
   return tools;
 }

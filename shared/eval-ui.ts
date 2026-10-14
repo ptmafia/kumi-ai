@@ -267,7 +267,13 @@ export const uiLabel = (v: string, tr: Tr): string => (SIGNAL_LABEL[v] ? tr(SIGN
 export const uiList = (list: string[] | undefined, tr: Tr): string => (list?.length ? list.map((v) => uiLabel(v, tr)).join(tr("、")) : tr("没有卡片、提问或预览"));
 
 /** 确定性指标的理由（按语言拼）：ui_choice 写期望与实际、精确率与召回率；card_grounding 写核对通过几张 */
-export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number; action?: ActionFacts }, tr: Tr): string {
+export function factsReason(key: string, facts: { expected?: string[]; actual?: string[]; precision?: number; recall?: number; verified?: number; checked?: number; consistent?: number; labeled?: number; matched?: number; wanted?: number; action?: ActionFacts; gate?: Record<string, unknown> }, tr: Tr): string {
+  // 发布门槛表的 6 个指标（shared/eval-gate.ts）：理由模板与参数在 facts.gate.why / params（参数里的语言名等源文案也翻译）
+  if (facts.gate && typeof facts.gate.why === "string") {
+    const raw = (facts.gate.params ?? {}) as Record<string, string | number>;
+    const params = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, typeof v === "string" ? tr(v) : v]));
+    return tr(facts.gate.why, params);
+  }
   if (key === "expected_action") {
     const a = facts.action;
     const exp = a?.refusedExpected ? tr("期望被前置条件拦下：{action}", { action: a?.expected ?? "" }) : tr("期望准备：{action}", { action: a?.expected ?? "" });

@@ -50,7 +50,7 @@ export function driftSections(report: DriftReport | null, pending: DriftItem[]):
   return { applied, pending: open, info, clear: !!report && !applied.length && !open.length && !info.length };
 }
 
-/** 交给本体构建助手（它会整理成本体变更清单并发起评审，计划 M2-5）的预填 */
+/** 交给 Kumi（它会整理成本体变更清单并发起评审，计划 M2-5）的预填 */
 export function assistantPrefill(name: string, id: string, lines: DriftLine[]): string {
   // 改进建议的缺指标（P1 E1）带预填：「补指标「复购率」：……；口径写好后提交评审」
   const textOf = (l: DriftLine) => (l.item.next?.kind === "assistant" && l.item.next.prefill ? noteText(l.item.next.prefill, locale()) : l.text);

@@ -113,7 +113,7 @@ function RuleRow({ rule: r, editAgent, focused, onChanged }: { rule: RuleListIte
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {r.canManage && editAgent && (
-              <DropdownMenuItem onSelect={() => openRuleEditor(editAgent.id, r.title)}>
+              <DropdownMenuItem onSelect={() => openRuleEditor(r.title)}>
                 <Pencil />
                 {t("在会话里修改")}
               </DropdownMenuItem>

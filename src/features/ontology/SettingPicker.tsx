@@ -11,7 +11,7 @@ import { loadSettingOptions, type SettingOption } from "./templateModel";
 /**
  * 「从账号里选」（计划 M2-8，修 M2-2 遗留）：用你自己连接的账号调一次集成的标准读动作（Meta 的广告账户列表、Google Ads 能访问的客户账号），
  * 列出来点选，不用手填 ID。选中时把同一条记录上的其他设置一起带上（例如 Meta 账户的币种）。
- * 模板对话框与本体设置抽屉共用；拿不到列表时写明原因并给下一步（去连接 / 用集成构建助手接入），仍然可以手填。
+ * 模板对话框与本体设置抽屉共用；拿不到列表时写明原因并给下一步（去连接 / 接入数据），仍然可以手填。
  */
 export function SettingPicker({ settingKey, value, label, disabled, onPick }: { settingKey: string; value: string; label: string; disabled?: boolean; onPick: (value: string, also: Record<string, string>) => void }) {
   const [state, setState] = useState<{ loading: boolean; options: SettingOption[] | null; error: string; next: StepNext | null }>({ loading: false, options: null, error: "", next: null });

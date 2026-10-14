@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { StepWaitingForContext } from "./Steps";
+import { canEdit as canEditRole } from "@/app/permissions";
 import { StartReviewDialog } from "../reviews/StartReviewDialog";
 import { JumpToLatest } from "./JumpToLatest";
 import { Activity, CircleAlert, Lock, MessageSquareOff, MoreHorizontal, Share2 } from "lucide-react";
@@ -51,7 +53,19 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
-  const closeArtifact = useCallback(() => setOpen(null), []);
+  // 关掉分栏后焦点回到打开它的那个按钮（「打开预览」、资产卡片），不落到 <body>（docs/ui-patterns.md「焦点」）
+  const opener = useRef<HTMLElement | null>(null);
+  const openArtifact = useCallback((a: OpenArtifact) => {
+    opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    setOpen(a);
+  }, []);
+  const closeArtifact = useCallback(() => {
+    setOpen(null);
+    requestAnimationFrame(() => {
+      const el = opener.current;
+      if (el?.isConnected) el.focus();
+    });
+  }, []);
   // 应用工具界面的环境（交互卡片 §5.5、§5.6）：发消息、展开到右侧分栏
   const appEnv = useMemo<AppViewEnv>(
     () => ({
@@ -67,7 +81,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   );
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
   // 打开会话、运行结束、等你处理、页面回到前台时报告已读（侧栏未读点，docs/ui-patterns.md「运行中与等待」）
-  useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.live.approvals.length + c.live.questions.length}`);
+  useMarkRead(sessionId, !!c.detail, `${c.live.running}:${c.myAwaiting}`);
 
   if (c.status === "notFound")
     return (
@@ -110,11 +124,11 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const responder = lastTurn ? c.transcript.bylineOf?.(lastTurn)?.name : undefined;
   // 输入框底栏的运行状态（查看者处理不了确认，不显示）
   const status = canEdit ? (
-    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), live.approvals.length + live.questions.length)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
+    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), c.myAwaiting)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} />
   ) : null;
   return (
-    <div className="flex min-h-0 flex-1">
-      <section className="flex min-w-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ConversationHeader
           title={c.title}
           session={session}
@@ -125,6 +139,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           otherBranchTurns={(c.detail.otherBranchUserMessages ?? 0) + c.history.earlier}
           canEdit={canEdit}
           onRename={c.rename}
+          onBuildChange={(b) => c.patchSession({ build: b })}
           onShare={canEdit ? () => setSharing(true) : undefined}
           references={<ReferenceScopeButton items={c.scope} onOpen={c.openReference} onRemove={c.removeFromScope} />}
           menu={
@@ -136,11 +151,11 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
               </DropdownMenuTrigger>
               {/* 顺序（日文评审 #17）：分享 / 运行追踪 / 导出 / 归档 / 分隔线 / 删除——破坏性操作在最后 */}
               <DropdownMenuContent align="end" className="min-w-[200px] whitespace-nowrap">
-                {/* 窄屏页头放不下统计：放在菜单顶上 */}
-                <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3 sm:hidden">
+                {/* 统计（N 轮 · N 次工具调用）放在菜单顶上，不占页头（一致性审查附录 A-2 / A-9） */}
+                <DropdownMenuLabel className="font-sans text-caption font-normal tabular-nums text-ink-3">
                   {sessionStatsText(c.detail.runs, c.transcript.turns, (c.detail.otherBranchUserMessages ?? 0) + c.history.earlier)}
                 </DropdownMenuLabel>
-                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuSeparator />
                 {canEdit && (
                   <DropdownMenuItem onSelect={() => setSharing(true)}>
                     <Share2 />
@@ -169,31 +184,38 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
         <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]">
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
           <AppViewEnvContext.Provider value={appEnv}>
+          <StepWaitingForContext.Provider value={c.approvalWaitingFor}>
           <Transcript
             variant="page"
             {...c.transcript}
             activeArtifact={open?.url ?? open?.content}
-            onOpenArtifact={setOpen}
-            onEvalRun={canEdit && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
+            onOpenArtifact={openArtifact}
+            onCloseArtifact={closeArtifact}
+            // 加入评估集只给编辑者以上（一致性审查附录 A-6：评估是改设置的人用的，成员、查看者不显示）
+            onEvalRun={canEdit && canEditRole(data.workspace.role) && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />
+          </StepWaitingForContext.Provider>
           </AppViewEnvContext.Provider>
         </div>
         <div className="relative shrink-0 px-6 pb-4">
           <div className="mx-auto w-full max-w-[720px]">
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
-            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} />}
+            {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={c.myAwaiting > 0} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             {/* 个人记忆：后台整理改了关于你的记忆，下次打开这段对话时安静地提示一次 */}
             {canEdit && <MemoryNotice sessionId={sessionId} />}
-            <Composer {...c.composer} status={live.running || live.approvals.length + live.questions.length ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
+            {c.buildGateDialog}
+            <Composer {...c.composer} status={live.running || c.myAwaiting ? status : null} trailing={<JumpToLatest show={!atBottom} onClick={scrollToBottom} />} onUnarchive={canEdit ? () => actions.run("unarchive", session) : undefined} />
           </div>
         </div>
       </section>
       {open && (
-        <div className="w-[56%] max-w-[960px] shrink-0 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
+        // 窄屏（< md）右侧分栏会把会话挤到一百多像素，整个盖住又会挡住待确认的卡（门槛 F03）：改成上下分栏——
+        // 预览在上（占 45%，至少 240px），会话在下照常滚动、确认、输入；md 以上仍是右侧分栏
+        <div className="order-first h-[45%] min-h-[240px] w-full shrink-0 md:order-none md:h-auto md:min-h-0 md:w-[56%] md:max-w-[960px] motion-safe:animate-in motion-safe:fade-in-0 md:motion-safe:slide-in-from-right-6 motion-safe:duration-panel motion-safe:ease-standard">
           <AppViewEnvContext.Provider value={appEnv}>
             <ArtifactSplit artifact={open} onClose={closeArtifact} onSave={canEdit && !open.url && !open.app ? () => setSaving(true) : undefined} />
           </AppViewEnvContext.Provider>

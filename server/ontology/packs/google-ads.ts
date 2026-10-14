@@ -98,7 +98,7 @@ export const googleAdsPack: PlatformPack = {
   backfill: { days: 30, reason: msg("转化按点击日计，之后几周还会回补，最近 30 天的转化数和转化价值还会变。") },
   pitfalls: [
     { id: "micros", text: msg("金额单位是 micros，cost_micros ÷ 1,000,000 才是花费。") },
-    { id: "page_size", text: msg("search 每页固定最多 10,000 行，不能改页大小；数据包按 7 天一段分别查，避免单次响应超过 256 KB。") },
+    { id: "page_size", text: msg("search 每页固定最多 10,000 行，不能改页大小；数据包按 7 天一段分别查，避免单次响应过大（仍然过大时系统自动拆小重试）。") },
     { id: "omitted_zero", text: msg("为 0 的指标在响应里会被省略，数据包按 0 处理。") },
     { id: "conversion_lag", text: msg("conversions 与 conversions_value 按点击日计，之后几周还会回补。") },
     { id: "version", text: msg("API 每月发版、每个大版本约一年下线，数据包要跟着升级。") },

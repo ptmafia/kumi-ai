@@ -8,7 +8,7 @@
  * 结果记在草稿 build.drift（构建元数据，不进定义哈希，不算未发布的修改）。原始样本只在内存里，不落盘。
  */
 import { ApiError, audit, fail, resources, type Context } from "../store";
-import { callIntegration } from "../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes } from "../integrations/engine.ts";
 import { msg, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { sha256Hex } from "../../shared/ontology/hash.ts";
 import { getPointer, applyMap } from "../../shared/ontology/map-expr.ts";
@@ -54,7 +54,7 @@ async function samplePage(ctx: Context, integ: Resource<IntegrationConfig> | und
   }
   let res;
   try {
-    res = await callIntegration(ctx, integ, s.action, input);
+    res = await callIntegration(ctx, integ, s.action, input, { maxBytes: engineMaxResponseBytes() });
   } catch (e) {
     if (e instanceof ApiError && e.code === "integration_not_connected") return { error: { code: "not_connected", text: note(msg("你还没连接「{name}」，{type}这次没检查"), { name: integ.name, type: typeTitle }), next: { kind: "connect", connectUrl: connectUrlOf(integ.id) } } };
     if (e instanceof ApiError) return { error: { code: "unreachable", text: note(msg("{platform} 这次连不上（{reason}），{type}没检查，稍后再试"), { platform: label, reason: translate("zh", e.source, e.params as Params), type: typeTitle }) } };
@@ -191,7 +191,7 @@ export async function checkDrift(ctx: Context, o: { locale?: Locale; usage?: Pro
         items.push({ id: itemId("grouped", String(Date.now())), kind: "grouped", status: "applied", class: "auto", text: note(GROUPING_TEXT.grouped, { n: g.linked.length, member, target, summary }) });
       }
       for (const c of g.conflicts.slice(0, 20)) items.push({ id: itemId("grouping_conflict", c.member), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.conflict, { member, name: c.member, targets: c.targets.join("、") }), next: { kind: "grouping" } });
-      for (const m of g.missingTargets) items.push({ id: itemId("grouping_target", m.rule), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.missingTarget, { rule: m.rule, key: m.key }), next: { kind: "grouping" } });
+      for (const m of g.missingTargets) items.push({ id: itemId("grouping_target", m.rule), kind: "grouping_conflict", status: "pending", text: note(GROUPING_TEXT.missingTarget, { rule: pub.groupingRules.find((r) => r.name === m.rule)?.title || m.rule, key: m.key }), next: { kind: "grouping" } });
       if (g.unmatched.length) items.push({ id: itemId("ungrouped"), kind: "ungrouped", status: "info", text: note(GROUPING_TEXT.ungrouped, { n: g.unmatched.length, member, target, names: g.unmatched.slice(0, 5).join("、") + (g.unmatched.length > 5 ? "…" : "") }), next: { kind: "grouping" } });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;

@@ -42,19 +42,22 @@ const cellText = (v: unknown) => (v === null || v === undefined ? "" : Array.isA
  * 上传文件导入（计划 §F.2「缺什么传什么」，M2-10）：对象页签与类型抽屉的「上传文件导入」。
  * ① 选文件：上传 CSV / Excel，或从资产库里选表格；② 对字段 + 预览：每列对应哪个属性（有建议、可改），前几行转换后的样子与逐行校验、
  * 按主键统计新增 / 更新 / 没变 / 有问题；含个人信息时写明同意书，所有者勾选同意，别人提交后等所有者同意；③ 结果。
- * 「让 Agent 帮我对字段」打开本体构建助手的新对话，文件随首页附件一起带过去。
+ * 「让 Kumi 帮我对字段」打开 Kumi 的本体搭建，文件随首页附件一起带过去。
  */
 export function ImportDataDialog({
   types,
   initialType,
   onClose,
   onImported,
+  canBuild = true,
 }: {
   /** 能导入的类型（团队维护、已发布、你能编辑的）：全名与标题 */
   types: { name: string; title: string }[];
   initialType?: string;
   onClose: () => void;
   onImported: (run: ImportRun) => void;
+  /** 能不能让 Kumi 搭建（工作空间编辑者以上；成员进不了搭建模式，不给这个按钮） */
+  canBuild?: boolean;
 }) {
   const [type, setType] = useState(initialType ?? types[0]?.name ?? "");
   const typeTitle = types.find((x) => x.name === type)?.title ?? type;
@@ -175,7 +178,7 @@ export function ImportDataDialog({
 
   const askAgent = () => {
     keepUpload.current = true;
-    void openImportAssistant(assistantPrefill(typeTitle, file?.name ?? ""));
+    openImportAssistant(assistantPrefill(typeTitle, file?.name ?? ""));
     onClose();
   };
 
@@ -292,10 +295,12 @@ export function ImportDataDialog({
                 <Button variant="link" size="sm" disabled={busy} onClick={reset}>
                   {t("换一个文件")}
                 </Button>
-                <Button variant="ghost" size="sm" className="sm:ml-auto" onClick={askAgent} data-ontology-import-agent>
-                  <Sparkles aria-hidden />
-                  {t("让 Agent 帮我对字段")}
-                </Button>
+                {canBuild && (
+                  <Button variant="ghost" size="sm" className="sm:ml-auto" onClick={askAgent} data-ontology-import-agent>
+                    <Sparkles aria-hidden />
+                    {t("让 Kumi 帮我对字段")}
+                  </Button>
+                )}
               </div>
               {!preview ? (
                 loading ? <Spinner label={t("正在读取文件…")} /> : null

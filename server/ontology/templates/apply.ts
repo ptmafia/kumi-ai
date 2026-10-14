@@ -6,19 +6,19 @@
  * - settingOptions：「从标准动作结果里选设置」——用调用者自己的凭据调一次集成的标准读动作（例如 Meta 的 list_ad_accounts），
  *   列出可选的账户，不用手填 ID（模板对话框与本体设置抽屉共用）；
  * - dataAccess：概览「数据接入」——按「接通后能多回答哪些基准问题」排序的清单，每项带一步就能完成的下一步。
- * 集成一律由集成构建助手建（下一步 build_integration / add_actions），这里不建集成、不存凭据。
+ * 集成一律由接入数据（Kumi）建（下一步 build_integration / add_actions），这里不建集成、不存凭据。
  */
 import { IsNull } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { Assets, OntoObjects, OntoRules } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
-import { callIntegration } from "../../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
 import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
 import { log } from "../../log";
-import { mergeDefs } from "../../../shared/ontology/merge.ts";
+import { mergeDefs, mergeIntoExisting } from "../../../shared/ontology/merge.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
 import { STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -108,7 +108,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   const wanted = t.platforms.map((p) => p.platform);
   const sources = await platformSources(ctx, { settings: values, locale, platforms: wanted });
   const usable = sources.filter(platformUsable);
-  if (!usable.length) fail(400, "还没有能用的平台：先用集成构建助手接入至少一个平台，再从模板起步", undefined, { code: "no_platform" });
+  if (!usable.length) fail(400, "还没有能用的平台：先让 Kumi 接入至少一个平台，再从模板起步", undefined, { code: "no_platform" });
   // 平台的默认设置（例如 Meta 的购买转化口径）；用户已经填过的不动
   for (const s of usable) for (const [k, v] of Object.entries(packSettingDefaults(s.platform))) if (!values[k]) values[k] = v;
   const build: TemplateBuild = { platforms: Object.fromEntries(usable.map((s) => [s.platform, s.integration!.slug])), settings: values, locale, timezone, currency };
@@ -117,7 +117,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   // 设置先写（时区 / 币种要先合法；保存后立即生效，不进草稿）
   const settingsChanged = JSON.stringify(values) !== JSON.stringify(core.values) || timezone !== core.timezone || currency !== core.currency;
   if (settingsChanged) await patchOntology(ctx, "core", { settings: { values, timezone, currency } });
-  const { asset, changes } = await saveDraft(ctx, "core", { definition: mergeDefs(core.draft, fragment), expectedDraftHash: input.expectedDraftHash ?? core.draftHash });
+  const { asset, changes } = await saveDraft(ctx, "core", { definition: mergeIntoExisting(core.draft, fragment), expectedDraftHash: input.expectedDraftHash ?? core.draftHash });
   const nextDraft = ontologyData(asset).draft;
 
   // 基准问题：已有的保留，模板的题按 id / 题目去重后补上
@@ -169,7 +169,7 @@ async function campaignSamples(ctx: Context, fragment: OntologyDef, build: Templ
     if (!integ) continue;
     try {
       const input = renderInput(structuredClone(src.input), { setting: values, page: { size: 50 } });
-      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>);
+      const res = await callIntegration(ctx, integ, src.action, input as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
       if (!res.ok) continue;
       const raw = getPointer(res.data, src.items);
       for (const item of Array.isArray(raw) ? raw.slice(0, 50) : []) {
@@ -208,7 +208,7 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   const { byPlatform, integrations } = await platformCandidates(ctx);
   const cand = byPlatform[pack!.platform].find((c) => c.ready && !c.missing.includes(from.action)) ?? null;
   if (!cand)
-    fail(409, "还没有能用的 {platform} 集成：先用集成构建助手接入，再回来选", { platform: platformLabel(pack!.platform, pack!.platform) }, {
+    fail(409, "还没有能用的 {platform} 集成：先让 Kumi 接入，再回来选", { platform: platformLabel(pack!.platform, pack!.platform) }, {
       code: "integration_missing",
       details: { next: { kind: "build_integration", integration: STANDARD_PLATFORMS[pack!.platform].slug, platform: pack!.platform, actions: [...pack!.requiredActions] } satisfies StepNext },
     });
@@ -221,7 +221,7 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   const input = src ? renderInput(structuredClone(src.input), { setting: {}, page: { size: Math.min(size, 100) } }) : {};
   let res;
   try {
-    res = await callIntegration(ctx, integ, from.action, input as Record<string, unknown>);
+    res = await callIntegration(ctx, integ, from.action, input as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
   } catch (e) {
     if (e instanceof ApiError && e.code === "integration_not_connected") notConnected(integ.id, integ.name);
     throw e;
@@ -256,7 +256,7 @@ export type DataAccessItem = {
   label: string;
   /** 缺什么：没有集成 / 集成是草稿 / 缺动作 / 未连接 / 缺设置 / 已接通但还没放进本体 / 还没有数据 / 能读不能改（P1 N3：本体动作要的写动作或授权缺了） */
   status: "missing_integration" | "integration_draft" | "missing_actions" | "not_connected" | "missing_settings" | "not_in_core" | "empty" | "read_only";
-  /** 一步就能完成的下一步：集成构建助手 / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
+  /** 一步就能完成的下一步：接入数据（Kumi） / 去连接 / 去填写 / 再套一次模板 / 上传文件 */
   next: StepNext | { kind: "template"; template: string } | { kind: "upload"; type: string } | null;
   /** 接通后能多回答的基准问题；later = 还要先同意存储数据（之后提供） */
   questions: string[];
@@ -303,7 +303,7 @@ export async function enabledOntologyActions(ctx: Context): Promise<Set<string>>
 }
 
 /**
- * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让集成构建助手补上），
+ * 能读，不能改（P1 N3）：本体里绑在这个平台上、已经打开在用的集成动作要的标准写动作，选中的集成里没按约定建（→ 让接入数据（Kumi）补上），
  * 或建了但授权范围不够（→ 去连接重新授权）。没有集成动作、或都齐了：null。
  */
 function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, enabled: Set<string>): { next: StepNext; titles: string[] } | null {

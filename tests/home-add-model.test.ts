@@ -4,10 +4,10 @@ import assert from "node:assert/strict";
 import { demoNotice } from "../src/features/home/demoNotice.ts";
 
 test("demoNotice：所有者、没有模型连接时是按钮式的主入口；其他情况仍是底部小字", () => {
-  const owner = demoNotice({ role: "owner", hasProvider: false, agentId: "a" });
+  const owner = demoNotice({ role: "owner", hasProvider: false });
   assert.equal(owner.primary, true);
-  assert.equal(owner.link?.label, "添加模型");
+  assert.equal(owner.link?.label, "添加模型连接");
   assert.match(owner.text, /演示模式/);
-  assert.ok(!demoNotice({ role: "editor", hasProvider: false, agentId: "a" }).primary);
-  assert.ok(!demoNotice({ role: "owner", hasProvider: true, agentId: "a" }).primary);
+  assert.ok(!demoNotice({ role: "editor", hasProvider: false }).primary);
+  assert.ok(!demoNotice({ role: "owner", hasProvider: true }).primary);
 });

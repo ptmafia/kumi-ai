@@ -182,3 +182,49 @@ test("流式增量：没有边界的超长词按上限强制切出，flush 之�
   s.flush();
   assert.equal(out.join(""), long + "next message ");
 });
+
+test("流式增量：中文标点（，。！？；：、）是断点——中文首句不等到 flush 才发", async () => {
+  const { createStreamRedactor } = await import("../server/redact.ts");
+  for (const p of ["，", "。", "！", "？", "；", "：", "、"]) {
+    const out: string[] = [];
+    const s = createStreamRedactor(makeRedactor([]), (c) => out.push(c));
+    s.push(`好的${p}`);
+    assert.equal(out.join(""), `好的${p}`, `「${p}」之前的文字立即发出`);
+    s.push("我来查一下");
+    assert.equal(out.join(""), `好的${p}`, "没有断点的尾巴仍留在缓冲里");
+    s.flush();
+    assert.equal(out.join(""), `好的${p}我来查一下`);
+  }
+  const out: string[] = [];
+  const s = createStreamRedactor(makeRedactor([]), (c) => out.push(c));
+  s.push("第一行\n第二");
+  assert.equal(out.join(""), "第一行\n", "换行也是断点");
+});
+
+test("流式增量：密钥被切在两个 chunk、前后紧贴中文标点，任何切法都遮得住", async () => {
+  const { createStreamRedactor } = await import("../server/redact.ts");
+  const r = makeRedactor([SECRET]);
+  const pat = "sk-" + "Ab3".repeat(8);
+  for (const p of ["，", "。", "！", "？", "；", "：", "、"]) {
+    for (const [secret, probe] of [
+      [SECRET, SECRET.slice(0, 6)],
+      [pat, "Ab3Ab3"],
+    ] as const) {
+      const full = `密钥是${p}${secret}${p}请妥善保管${p}`;
+      // 两段切：切点走遍密钥内部及其前后每个位置
+      for (let cut = 1; cut < full.length; cut++) {
+        const out: string[] = [];
+        const s = createStreamRedactor(r, (c) => out.push(c));
+        s.push(full.slice(0, cut));
+        const before = out.join("");
+        s.push(full.slice(cut));
+        s.flush();
+        const joined = out.join("");
+        assert.ok(!before.includes(probe), `切在 ${cut}：第一段发出的内容不含密钥前半截：${before}`);
+        for (const c of out) assert.ok(!c.includes(probe), `切在 ${cut}：${c}`);
+        assert.equal(joined, r(full), `切在 ${cut}：拼起来等于全文脱敏`);
+        assert.ok(joined.includes(REDACTED));
+      }
+    }
+  }
+});

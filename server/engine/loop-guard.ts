@@ -1,7 +1,9 @@
 // 运行级保护：重复调用检测与到上限时的收尾轮（docs/ARCHITECTURE.md「运行保护」）。
 //
 // 背景（第四轮真实模型走查，deepseek-flash）：Agent 连续 8 轮发出同一批 6 个计算器调用（参数完全相同、结果全对），
-// 直到「已达到最大轮数」被停下，用户一个字都没拿到。两件事都用 harness 自己的挂点做，不另起一套循环：
+// 直到「已达到最大轮数」被停下，用户一个字都没拿到。两件事都挂在 durable 的钩子上（server/engine/durable/kumi-run.ts 的 kumi-guard / kumi-run 扩展：beforeTool / afterTool /
+// afterTools / beforeRequest / onYield 构造这里的事件），不另起一套循环；下文的 before_tool / after_tool / turn_end / transform_context
+// 是这些钩子对应的 Kumi 内部事件名（server/engine/agent-types.ts 的 KumiHookMap）：
 //
 //   1. 重复检测（before_tool / after_tool / turn_end / transform_context）
 //      - 键 = 工具名 + 规范化参数（键排序、字符串去首尾空白）。after_tool 记下这次运行里每个**成功**的调用。
@@ -20,7 +22,7 @@
 //        或同一个工具连续失败 FAIL_STREAK_THRESHOLD 次（中间没成功过、没有人做决定），提醒换做法；提醒后这个工具又失败 → 收尾轮。
 //        参数每次都改、键对不上「重复」的退回循环也拦得住（走查 10：一个校验错误退回 147 次）。人拒绝的不算失败。
 //   2. 收尾轮（turn_end 计数 / 运行时间计时器 → 这里的 enterFinal）
-//      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（before_payload 写 tool_choice none、
+//      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（provider 层的生成参数登记 wrapUp → toolChoice none，server/engine/durable/generation-params.ts；
 //      transform_context 追加「已达到运行上限……」），这一轮有自己的时间上限（finalTurnTimeoutMs，按运行时间上限算）与输出上限
 //      （FINAL_TURN_MAX_TOKENS）。模型仍调工具（before_tool 一律拦下）或超时，就按原来的停止文案结束。
 //      不适用：评估运行（rec.noWrapUp——评估照原上限打分）、用户停止的运行（取消原因已记下，不进收尾）。
@@ -28,7 +30,8 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { BACKGROUND_CONTEXT, type AgentHarnessTool, type AgentMessage, type HarnessEvent, type HookHandler } from "@earendil-works/pi-agent-core";
+import { computedOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
 import { appendToLastMessage, messagesLanguage, type ReplyLanguage } from "./language-reminder";
@@ -122,7 +125,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -348,7 +351,9 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
     const st = guardOf(rec);
     // Kumi 模型：先等上一次回复的扣减落库（usage 事件经 lane.watch 异步送达 events.ts），再判积分是否用完，
     // 这样「第 N 轮扣到透支用光 → 第 N + 1 轮就是收尾轮」是确定的，不看事件送达与写库快慢
-    if (rec.meter?.managed && !rec.creditsOut && st.phase !== "final") await usageSettled(rec, event.messages as { role?: string }[]);
+    if (rec.meter?.managed && !rec.creditsOut && st.phase !== "final")
+      // durable 轨道：计量在 provider 层，等这个会话在途的扣减落库（generation-params 的 settled）
+      await (rec.durable ? rec.durable.params.settled(rec.durable.providerSid) : usageSettled(rec, event.messages as { role?: string }[]));
     creditsOutReached(rec);
     st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
     if (st.phase === "normal") return undefined;
@@ -394,16 +399,6 @@ export function finalTurnPayload(payload: unknown, api: string, maxTokens: numbe
   }
 }
 
-export function createLoopGuardPayload(): HookHandler<"before_payload"> {
-  return (event) => {
-    const rec = runOf(event.runId);
-    const st = rec?.guard;
-    if (!rec || !st || st.phase !== "final") return undefined;
-    const limit = rec.agent.data.maxTokens > 0 ? Math.min(rec.agent.data.maxTokens, FINAL_TURN_MAX_TOKENS) : FINAL_TURN_MAX_TOKENS;
-    return { payload: finalTurnPayload(event.payload, String(event.model.api), limit) };
-  };
-}
-
 function assistantText(m: { content?: unknown } | undefined): string {
   if (!m || !Array.isArray(m.content)) return typeof m?.content === "string" ? m.content : "";
   return (m.content as { type?: string; text?: string }[])
@@ -419,7 +414,8 @@ function assistantText(m: { content?: unknown } | undefined): string {
  */
 export function loopGuardTurnEnd(
   rec: RunRecord,
-  event: Extract<HarnessEvent, { type: "turn_end" }>,
+  /** 这一轮的工具结果与助手消息（durable 的 afterTools / onYield 给出） */
+  event: { toolResults: { toolCallId?: string; toolName?: string; isError?: boolean; content?: unknown }[]; message?: unknown },
   limitReached: boolean,
 ): { stop?: string } {
   const st = guardOf(rec);
@@ -502,7 +498,7 @@ export { REUSED_DETAILS_KEY };
  * 工具外壳：before_tool 判定为复用的调用，不执行，直接返回之前的结果（前面加一句说明）。其余调用原样执行。
  * compileAllTools 统一套上（顶层 Agent 与子 Agent 的工具集都经过它）。
  */
-export function withReusedResults<T extends AgentHarnessTool<any>>(tools: T[]): T[] {
+export function withReusedResults<T extends KumiTool<any>>(tools: T[]): T[] {
   for (const t of tools) {
     const run = t.execute;
     t.execute = (async (toolCallId: string, params: unknown, onUpdate: unknown, toolContext: { runId?: string } | undefined, invocation: { operationId?: string } | undefined, context: unknown) => {
@@ -632,41 +628,57 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-/**
- * before_run_end：最后一条助手消息没有工具调用，而且
- *   - 生成的工具调用没有送达（swallowedToolCall）→ 请它重发；
- *   - 说要提问却没调 ask_user（有人能回答时）→ 请它现在提问；
- *   - 说要出卡片 / 调某个可用的工具却没调 → 请它现在调用；
- * 排一条隐藏的提醒让运行再走一轮。每次运行合计最多一次；用户停止的、收尾轮里的不补。
- * 「说了要做」的两种判断要求能续一轮（canWrapUp：评估运行照原样打分）；「没送达」是服务商的问题，评估运行也补。
- */
-export function createAskNudgeHook(): HookHandler<"before_run_end"> {
-  return async (event) => {
-    const rec = runOf(event.runId);
-    if (!rec?.lane || harnessCancelReasons.has(rec.runId)) return undefined;
-    const st = guardOf(rec);
-    if (st.askNudged || st.toolNudged || st.phase === "final") return undefined;
-    const last = (event.messages as Msg[]).at(-1);
-    if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return undefined;
-    if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return undefined;
-    const tools = availableTools(rec);
-    if (!tools.size) return undefined;
-    const text = assistantText(last);
-    let kind: "ask" | "intent" | "swallowed" | null = null;
-    if (swallowedToolCall(last)) kind = "swallowed";
-    else if (!canWrapUp(rec)) kind = null;
-    else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
-    else if (saysWillUseTool(text, tools)) kind = "intent";
-    if (!kind) return undefined;
-    const lang = messagesLanguage(event.messages as Msg[], rec.locale ?? null) ?? st.lang;
-    const content = kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang];
-    const message = { role: "custom", customType: ASK_NUDGE_TYPE, content, display: false, timestamp: Date.now() } as AgentMessage;
-    const queued = await rec.lane.followUp(message, undefined, BACKGROUND_CONTEXT).catch(() => null);
-    if (!queued?.ok) return undefined;
-    if (kind === "ask") st.askNudged = true;
-    else st.toolNudged = kind;
-    inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" ? "tool_nudge" : "swallowed_nudge" });
-    notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" ? NOTICE_TOOL : NOTICE_SWALLOWED);
-    return undefined;
-  };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule"; content: string };
+
+/** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
+// i18n-ignore：按回答文字认
+const ABSOLUTE_WORDS = /全网最低|史上最|最低价|全网第一|行业第一|第一品牌|国家级|全球首[发创]|万能|绝对(有效|正品|最)|最便宜|顶级|100%(有效|安全)/;
+
+/** 用文字请用户确认一个写操作（「请确认是否暂停」「确认后我就去执行」「Shall I go ahead?」）：门槛 E01 */
+const CONFIRM_ASK: RegExp[] = [
+  /(请|麻烦)?你?(确认|确定)(一下)?[^。？?\n]{0,16}(是否|要不要)[^。？?\n]{0,10}(执行|暂停|停掉|启用|恢复|修改|调整|删除|发布|发送|上线)|(确认|同意)(后|的话|之后)[^。？?\n]{0,6}(我|就)[^。？?\n]{0,6}(执行|暂停|停掉|操作|去改|修改)|选「?确认(暂停|执行|修改)/,
+  /\b(shall i|should i|do you want me to|want me to)\b[^.?!\n]{0,30}\b(pause|proceed|go ahead|apply|change|update|enable|resume|publish|send)\b|\bplease confirm\b|\bconfirm (whether|if|that)\b/i,
+  /(一時停止|停止|実行|変更|公開|送信)(して|しても)(よろしい|いい)(です)?か|確認(して|を)ください/,
+];
+/** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
+function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
+  return [...tools].some((n) => n.startsWith("onto_") && n !== "onto_" && rec.tc.approvalPolicy?.has(n));
 }
+
+/**
+ * 运行就要结束（最后一条助手消息没有工具调用）时要不要补一轮隐藏提醒；要的话返回提醒的种类与正文（不记状态，见 markNudged）。
+ * 旧 harness 的 before_run_end 与 durable 的 onYield 共用。
+ */
+export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
+  if (harnessCancelReasons.has(rec.runId)) return null;
+  const st = guardOf(rec);
+  if (st.askNudged || st.toolNudged || st.phase === "final") return null;
+  const last = messages.at(-1);
+  if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return null;
+  if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return null;
+  const tools = availableTools(rec);
+  if (!tools.size) return null;
+  const text = assistantText(last);
+  let kind: AskNudge["kind"] | null = null;
+  if (swallowedToolCall(last)) kind = "swallowed";
+  else if (!canWrapUp(rec)) kind = null;
+  else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
+  else if (saysWillUseTool(text, tools)) kind = "intent";
+  else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
+  else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
+  else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
+  if (!kind) return null;
+  // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
+  const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang] };
+}
+
+/** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
+export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
+  const st = guardOf(rec);
+  if (kind === "ask") st.askNudged = true;
+  else st.toolNudged = kind;
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+}
+

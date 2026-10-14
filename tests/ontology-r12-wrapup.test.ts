@@ -22,10 +22,12 @@ test("已发布、没有要发布的改动：「已发布，现在就可以问�
   assert.doesNotMatch(s, /绑定|open=bind|新建.*Agent/);
 });
 
-test("还没发布：给发布链接；发布后再说「已发布，现在就可以问」，不提绑定", () => {
+test("还没发布：在会话里调 publish_ontology 请用户确认发布（效果图 05）；结果卡带建议问题，不再 ask_user；不能发布时才给发布链接", () => {
   const s = wrapUpText(o, { questions: qs });
-  assert.match(s, /\?open=publish/);
+  assert.match(s, /publish_ontology/);
   assert.match(s, /已发布，现在就可以问/);
+  assert.match(s, /不要再用 ask_user/);
+  assert.match(s, /\?open=publish/, "用户不能发布时的退路");
   assert.match(s, /Kumi/);
   assert.doesNotMatch(s, /绑定|open=bind/);
 });

@@ -309,7 +309,7 @@ try {
     await drawerHead(name);
     await page.keyboard.press("Escape");
   };
-  await openDrawer("工具详情抽屉", "#/connections/tools", async () => {
+  await openDrawer("工具详情抽屉", "#/connections/skills", async () => {
     const row = page.getByText("走查工具 1", { exact: true }).first();
     await row.scrollIntoViewIfNeeded();
     // 列表行用「编辑」打开详情抽屉

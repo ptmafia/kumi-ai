@@ -18,30 +18,21 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
+import { activeBuild, expireIdleBuild, readSessionBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
+import { parseSessionBuild } from "../../shared/assistant.ts";
 import { providerSupportsImages } from "../billing/kumi-catalog.ts";
 import { fireRunFinished } from "./run-hooks";
-import {
-  BACKGROUND_CONTEXT,
-  type AgentLane,
-  type Context as ChordContext,
-  type OperationRequest,
-  type Skill,
-  formatPromptTemplateInvocation,
-  formatSkillInvocation,
-  withTelemetryContext,
-} from "@earendil-works/pi-agent-core";
-import { In, IsNull, Not } from "typeorm";
-import { repo } from "../db/data-source.ts";
+import { In, IsNull, LessThan } from "typeorm";
+import { afterTx, repo } from "../db/data-source.ts";
+import { signalRun } from "./run-signal.ts";
 import { Actions, Events, Runs, Sessions } from "../db/entities.ts";
 import {
   resource,
-  resources,
   resourceSecret,
-  sha,
   ownSession,
   ownRun,
-  requireEdit,
   requireRun,
   requireAgentScope,
   transaction,
@@ -54,24 +45,20 @@ import {
   type Context,
 } from "../store";
 import { emit, eventsFlushed, redactSecrets } from "../runtime";
-import { createHarness, harnessStreamConfig, resolveModelIdentity } from "./harness";
 import { agentContextWindow, answeredAgentIds, assertMentionable, compactionForRun, contextFloor, sessionParticipants, type MentionPrompt } from "./mention";
 import { scrubMentions, stripMentionBlock, withMention } from "../../shared/mention";
 import {
   compileAllTools,
-  toolNeedsApproval,
   type ToolContext,
   type McpConfig,
 } from "./tools";
 import { approvalWaitMs, clearApprovalWait, decideApproval, runTimeLeftMs } from "./approval";
-import { subscribeLaneEvents } from "./events";
-import { registerRun, runContext, runOf } from "./run-context";
+import { runOf } from "./run-context";
 import { RULE_AGENT_MAX_TURNS, RULE_AGENT_TIMEOUT_MS } from "../../shared/ontology/rules.ts";
 import { canWrapUp, enterFinal, summarizeGuard, TIME_LIMIT_REASON } from "./loop-guard";
 import { evalCaseTimeoutSeconds, evalOntologyFor } from "../evals/case-limit";
 import type { RunGuard } from "../../shared/types";
 import { markSessionRead } from "./session-reads";
-import { acquireHarness, closeSessionHarness } from "./registry";
 import { skillResourcesFor, promptTemplatesFor } from "./skills-resources";
 import { mergeSkillLists, platformSandbox, prepareSandbox } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor, isBuiltinSkill } from "./builtin-skills";
@@ -79,24 +66,16 @@ import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
-import { applyRunCommand, enqueueRunCommand, nextRunQueuers, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
+import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
 import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
 import { ONTOLOGY_READ_TOOLS } from "../ontology/tools.ts";
 import { evalActionToolNames } from "../ontology/action-tools.ts";
 import { USER_TEXT_MAX } from "../ontology/notes.ts";
 /** 本体的基准问题评估里留下的工具（计划 M2-6） */
 const ONTOLOGY_EVAL_TOOLS = new Set<string>([...ONTOLOGY_READ_TOOLS, "show_card", "ask_user"]);
-import { compileSubToolsets, mergeTools, reachableSubAgents } from "./toolsets";
-import { initialActiveTools } from "./deferred-tools";
+import { compileSubToolsets, mergeTools } from "./toolsets";
 import { openRootSpan } from "./telemetry";
-import { openSessionStore, closeSessionStore } from "./sessions";
-import {
-  awaitInflightSettle,
-  settleStaleOperation,
-  announceInterruptedEffects,
-  withTimeout,
-  SETTLE_WAIT_MS,
-} from "./recovery";
+import { closeDurableSession, drainDurableNextRun, driveDurableRun, releaseAfterRun, type DurableRunResult } from "./durable/kumi-run.ts";
 import {
   harnessRuns,
   totalRunCount,
@@ -110,6 +89,7 @@ import {
   runWorkspaces,
   workspaceRunCount,
   MAX_RUNS_PER_WORKSPACE,
+  type RunLane,
 } from "./concurrency";
 import { assertAcceptingRuns, isDraining } from "../lifecycle";
 import { inc } from "../metrics";
@@ -185,7 +165,7 @@ export async function decideKumiAction(
  * 运行时的子运行走真正的 createRun，天然可被单独 cancel/steer，两者在这一点上
  * 不对等），见任务报告。
  */
-const harnessRunLanes = new Map<string, AgentLane>();
+const harnessRunLanes = new Map<string, RunLane>();
 // harnessCancelReasons 已挪到 ./concurrency（轮数守卫也要写它），这里从那边导入。
 /** 本进程里还在飞行的顶层运行 runId，从 runWithHarness 登记到驱动 Promise 落定。
  * 比 harnessRunLanes 登记得早：lane 要等 compileAllTools/createHarness/setModel
@@ -193,25 +173,6 @@ const harnessRunLanes = new Map<string, AgentLane>();
  * 原因记进 harnessCancelReasons，由 driveKumiRun 在 accept 前后补发。 */
 const harnessTopLevelRuns = new Set<string>();
 
-/**
- * 崩溃后的陈旧操作兜底（限制 A，docs/harness-switch-known-limitations.md）。
- *
- * `LaneBusy` 的触发条件是 `state.operation !== null`（pi-agent-core
- * dist/harness/runtime/lane.js:393），这是持久化进会话 JSONL 的状态：进程在工具
- * 执行中途退出后，此后每次 accept 都会拿到 LaneBusy。
- *
- * 这里拿到 LaneBusy 时调用 settleStaleOperation（./recovery）——它用
- * `lane.abort()` 落定陈旧操作：不驱动工具、不联系模型，effect_pending 的调用落为
- * "结果未知"的中断结果，planned 的调用落为 cancelled。**不能改回 `lane.resume()`**：
- * resume 会继续驱动那个操作、再发一轮模型请求，模型可能再次调用同一个非幂等工具
- * （详见 recovery.ts 文件头的源码核实）。abort 在毫秒级落定，因此原先给 resume
- * 准备的 20 秒等待预算与"放弃等待后 resume 仍在后台跑"的问题一并消失。
- *
- * 正常情况下 driveKumiRun 在订阅事件**之前**就已经按 inspectExecution /
- * needsResume 预先收尾过（见那里），这个函数里的 LaneBusy 分支只是兜底；兜底时
- * 事件订阅已经挂上，调用方传入的 settle 负责先摘掉订阅、落定后再挂回，保证旧运行
- * 的事件不进新运行的事件流。
- */
 /**
  * 一次运行的三种发起方式（spec §4 Phase 3）——全部映射到 harness 的 OperationRequest：
  *   prompt   → { kind:"prompt", prompt: text }
@@ -244,7 +205,7 @@ export type RunAttachments = {
 export type ReasoningLevel = AgentConfig["reasoningLevel"];
 
 export type RunRequest = (
-  /** navigateTo（可选）：发起前先把主 lane 的 tip 移到这个条目（null = 起点）——编辑重发 /
+  /** navigateTo（可选）：发起前先从主分支的这个条目 fork 出新分支（null = 新建空分支，收尾批 E1）——编辑重发 /
    *  重新生成用。放在运行请求里而不是单独的接口，是为了让导航发生在会话锁之内、accept 之前：
    *  预检（归档 / API Key / 并发）失败时树不会被动过（第二部分评审 I1 / I2）。 */
   | ({
@@ -327,80 +288,11 @@ export function runRequestSummary(req: RunRequest): string {
   return `/${req.name}${req.args?.length ? " " + req.args.join(" ") : ""}`;
 }
 
-function toOperationRequest(req: RunRequest, runId: string): OperationRequest {
-  switch (req.kind) {
-    case "prompt":
-      return req.images?.length
-        ? { kind: "prompt", operationId: runId, prompt: req.text, images: req.images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType })) }
-        : { kind: "prompt", operationId: runId, prompt: req.text };
-    case "skill":
-      return {
-        kind: "skill",
-        operationId: runId,
-        name: req.name,
-        ...(req.additionalInstructions ? { additionalInstructions: req.additionalInstructions } : {}),
-      };
-    case "template":
-      return { kind: "prompt_template", operationId: runId, name: req.name, ...(req.args ? { args: req.args } : {}) };
-  }
-}
-
-async function acceptPromptWithLaneBusyRecovery(
-  lane: AgentLane,
-  runId: string,
-  request: RunRequest,
-  settle: () => Promise<unknown>,
-  // 带 runId 值的 Context（server/engine/run-context.ts）：harness 的 toolContext /
-  // systemPrompt 函数按它反查这次运行；传 BACKGROUND_CONTEXT 会让第二次运行退回到
-  // 构造期（第一次运行）的 toolContext，工具事件全记到旧 runId 上。
-  context: ChordContext,
-): Promise<Awaited<ReturnType<AgentLane["accept"]>>> {
-  const admission = await lane.accept(
-    toOperationRequest(request, runId),
-    context,
-  );
-  if (admission.ok || admission.error._tag !== "LaneBusy") return admission;
-  try {
-    await settle();
-  } catch (e) {
-    // 收尾本身失败：交给下面的重试 accept 判定——仍是 LaneBusy 时调用方给出
-    // 一句人话，而不是把内部错误甩给用户。
-    console.warn(
-      "[wiring] 落定陈旧操作失败：" + (e instanceof Error ? e.message : String(e)),
-    );
-  }
-  return lane.accept(
-    toOperationRequest(request, runId),
-    context,
-  );
-}
-
 /**
- * cancel 对新旧运行时的分发，模式与上面的 decideKumiAction 完全一致：
- * `liveRuns.has(runId)` 足以分辨这个 runId 属于哪一套运行时（两者的 runId 互斥，
- * 理由见 decideKumiAction 的注释）。
- *
- * harness 分支：调用 `AgentLane.requestAbort(runId, ctx)`——库内部经
- * `drive.gate.signal` 一路传导到具体的 provider fetch 的 AbortSignal（已用
- * pi-agent-core dist/harness/runtime/drive/generation.js:133-137 的源码核实），
- * 与旧运行时 `AbortController.abort()` 中断网络请求的效果等价，是同一层级的取消
- * 原语。不 await 它落定（镜像旧 cancelRun 的"发信号就返回"语义）——真正让
- * driveKumiRun 里那次 `lane.drive()` 落定的是它自己内部的 await，不是这里。
- *
- * 切换前最后一批修复·第四轮·问题 1/2：这里不能只调 `lane.requestAbort()`，
- * 必须换成 `abortRunCascade()`（./concurrency）——原因两条：(a) 如果这次运行
- * 正卡在等待人工审批，`requestAbort` 单独发出去毫无作用（gate.admit() 只在调用
- * 发起那一刻做同步检查，不会去 race 一个已经在途、卡在裸 Promise 里的审批
- * 等待，见 approval.ts 的 releasePendingWaits 注释），必须同时强制拒绝
- * 该 runId 名下所有待决审批；(b) 如果这次运行卡在 call_agent 派生的子运行上，
- * 子运行用的是 tools.ts 自建的另一个独立 AgentLane，只对父运行的 lane 调用
- * requestAbort 完全触达不到它，子运行会变成孤儿、永久占用并发槽位。
- * abortRunCascade 把这两件事、以及对多层委派子孙的递归都做了。
- *
- * 镜像旧 cancelRun 的容错策略：找不到对应运行（已经跑完/这次进程从未跑过这个
- * runId 的 harness 运行）时静默返回 {ok:true}，不报错——"停止一个可能已经结束的
- * 运行"是幂等语义，不是存在性校验（存在性由 ownRun 负责，找不到运行本身会在那里
- * fail(404)）。
+ * 停止一次运行：本实例在跑的，记下原因后 abortRunCascade（./concurrency）——中止 durable 会话里的运行（把手的 requestAbort）、
+ * 强制拒绝这次运行名下待决的审批（卡在等人时单发中止不够）、递归中止 call_agent 派生的子运行（不让它们变成孤儿占着槽位）。
+ * 运行不在本实例但库里仍在途：写命令行交给驱动它的实例。找不到在途运行时静默返回 {ok:true}——「停止一个可能已经结束的运行」
+ * 是幂等语义（存在性由 ownRun 负责）。
  */
 export async function cancelKumiRun(ctx: Context, runId: string) {
   const run = await ownRun(ctx, runId);
@@ -558,12 +450,19 @@ export async function runWithHarness(
   // 不再逐个校验运行者的权限——分享出去的 Agent 才能正常运行（内容类资产照常检查，server/assets/repo.ts）
   const loadedAgent = mentioned ? await assertMentionable(ctx, session, agentId) : ((await resource(ctx, agentId, "agent")) as Resource<AgentConfig>);
   // 主助手 Kumi（单一主助手设计 §3.1）：按发起人的权限算出这次运行的有效配置，作为 agent.data 传下去（runs.snapshot 存的就是它）。
-  // API Key 默认不含 Kumi：要在 Key 的 Agent 范围里显式勾选（设计 §3.6）；Kumi 会话不能是 Solo（写操作每次确认）
+  // API Key 默认不含 Kumi：要在 Key 的 Agent 范围里显式勾选（设计 §3.6）。确认方式照常：会话设了就按会话，没设跟「权限与执行」的默认
   let resolved = loadedAgent;
   if (!mentioned && isKumi(loadedAgent)) {
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
-    if ((session as { approvalMode?: string | null }).approvalMode === "solo") fail(400, "Kumi 的写操作每次都要确认，不能用全自动");
     resolved = { ...loadedAgent, data: await resolveKumiConfig(ctx, loadedAgent) };
+    // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
+    let build = parseSessionBuild((session as { build?: string | null }).build ?? null);
+    const idle = expireIdleBuild(build, Number(session.updatedAt) || 0, Date.now());
+    if (idle) {
+      await writeSessionBuild(ctx.workspaceId, sessionId, idle);
+      build = idle;
+    }
+    resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind, ctx.role) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -775,6 +674,96 @@ export async function runWithHarness(
   return { runId, status: "running" };
 }
 
+/**
+ * 恢复批 V1（durable 轨道）：接着跑一次重启 / 实例失联前没跑完的运行（server/engine/recovery.ts resumeDurableRuns 调用）。
+ * 顺序：先拿到会话所有权（宿主 open，暂不调度）→ 条件认领运行行（还在途；接管时要求心跳仍过期）→ 占并发槽位 → driveKumiRun
+ * 以 resume 方式驱动（登记好运行之后才 harness.resume()）。不检查并发上限：这些运行早就被接受过。
+ *   resumed：已接着跑；busy：别的实例持有这个会话 / 已认领这次运行（不动它）；gone：会话或运行已不在，接不上。
+ */
+export async function resumeKumiRun(
+  ctx: Context,
+  row: { id: string; sessionId: string },
+  why: "restart" | "takeover",
+  opts: { staleBefore?: number } = {},
+): Promise<"resumed" | "busy" | "gone"> {
+  const runId = row.id;
+  if (harnessRuns.has(runId)) return "busy";
+  const run = await repo(Runs).findOne({ where: { id: runId, workspaceId: ctx.workspaceId }, select: { id: true, sessionId: true, status: true, snapshot: true } });
+  const session = await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true, kind: true } });
+  if (!run || !session || !RUNNING_STATUSES.includes(run.status)) return "gone";
+  // 会话锁：这次运行仍占着（或已被释放、没人占）才接着跑；被别的运行占了说明会话已经往下走了
+  if (session.activeRun && session.activeRun !== runId) return "gone";
+  let agent: Resource<AgentConfig>;
+  try {
+    agent = JSON.parse(run.snapshot) as Resource<AgentConfig>;
+  } catch {
+    agent = (await resource(ctx, session.agentId, "agent")) as Resource<AgentConfig>;
+  }
+  // Kumi 运行：不沿用快照里的能力清单，按发起人**现在**的角色与权限、会话**现在**的搭建标记重新算（重启期间被降级、
+  // 被收回的资产、退出的搭建都要生效）；ctx 是 initiatorContext 按 memberships 现读的。算不出来就不接着跑（按中断收尾）
+  if (agent.id === session.agentId) {
+    try {
+      const fresh = (await resource({ ...ctx, trusted: true }, session.agentId, "agent")) as Resource<AgentConfig>;
+      if (isKumi(fresh)) {
+        if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
+        const build = await readSessionBuild(ctx.workspaceId, row.sessionId);
+        agent = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh), activeBuild(build)?.kind, ctx.role) };
+        if (session.kind === "automation") agent = automationCapped(agent);
+      }
+    } catch (e) {
+      console.warn(`[recovery] 运行 ${runId} 重算 Kumi 的有效配置失败，不接着跑：` + (e instanceof Error ? e.message : String(e)));
+      return "gone";
+    }
+  }
+  const { kumiHost } = await import("./durable/kumi-run.ts");
+  const { SessionBusyError } = await import("./durable/host.ts");
+  // 认领期间持有会话，不被空闲回收关掉
+  let use: Awaited<ReturnType<ReturnType<typeof kumiHost>["use"]>>;
+  try {
+    use = await kumiHost().use({ workspaceId: ctx.workspaceId, sessionId: row.sessionId }, { resume: false });
+  } catch (e) {
+    if (e instanceof SessionBusyError) return "busy";
+    throw e;
+  }
+  let claimed: { affected?: number | null };
+  try {
+    claimed = await repo(Runs).update(
+      { id: runId, status: In(RUNNING_STATUSES), ...(opts.staleBefore ? { heartbeatAt: LessThan(opts.staleBefore) } : {}) },
+      { instanceId: INSTANCE_ID, heartbeatAt: now() },
+    );
+  } catch (e) {
+    use.release();
+    throw e;
+  }
+  if (!claimed.affected) {
+    use.release();
+    // 只关自己这次新打开的：会话原本就开着（本进程别的运行 / 后台子 Agent 在用）时不能关
+    if (use.created) await closeDurableSession(row.sessionId).catch(() => undefined);
+    return "busy";
+  }
+  // 认领到了：之后交给运行自己持有（driveDurableRun 的 use）。这里不留着，否则运行收尾时 releaseAfterRun 关不掉会话；
+  // 会话有未落定的输入时回收本来就不关，没有时被关了也无妨，运行会重新打开
+  use.release();
+  if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
+  let resolveReserved: () => void = () => {};
+  harnessRuns.set(runId, new Promise<void>((r) => (resolveReserved = r)));
+  harnessTopLevelRuns.add(runId);
+  runWorkspaces.set(runId, ctx.workspaceId);
+  const release = () => {
+    harnessRuns.delete(runId);
+    runAbortControllers.delete(runId);
+    runWorkspaces.delete(runId);
+    harnessTopLevelRuns.delete(runId);
+    harnessCancelReasons.delete(runId);
+    resolveReserved();
+  };
+  const { RESUMED_NOTICE, TAKEOVER_NOTICE } = await import("./recovery");
+  const notice = why === "takeover" ? TAKEOVER_NOTICE : RESUMED_NOTICE;
+  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice }).finally(release);
+  harnessRuns.set(runId, driving);
+  return "resumed";
+}
+
 /** 自动规则会话里的运行上限（设计 §4.5）：轮数 ≤ RULE_AGENT_MAX_TURNS、超时 ≤ RULE_AGENT_TIMEOUT_MS；Agent 自己的更小就用 Agent 的 */
 function automationCapped(a: Resource<AgentConfig>): Resource<AgentConfig> {
   const turns = Number(a.data.maxTurns) > 0 ? Math.min(Number(a.data.maxTurns), RULE_AGENT_MAX_TURNS) : RULE_AGENT_MAX_TURNS;
@@ -806,10 +795,16 @@ async function driveKumiRun(
   request: RunRequest,
   /** 会话的主 Agent（sessions.agentId）；与 agent 不同 = 这次是被 @ 点名的 */
   mainAgentId: string = agent.id,
+  /** 恢复批 V1（durable 轨道）：接着跑重启 / 接管前没跑完的这次运行（不提交新消息）；notice 是会话里的提示 */
+  resume?: { notice: string },
 ): Promise<void> {
   const cfg = agent.data;
   const mentioned = agent.id !== mainAgentId;
-  emit(ctx, runId, "run_started", {
+  if (resume) emit(ctx, runId, "run_notice", { tone: "info", text: resume.notice });
+  else emit(ctx, runId, "run_started", {
+    // 发起人（恢复时按它重建权限上下文，server/engine/recovery.ts initiatorContext）
+    startedBy: ctx.userId,
+    ...(ctx.apiKeyId ? { apiKeyId: ctx.apiKeyId } : {}),
     runId,
     mode: cfg.providerId === "demo" ? "demo" : "live",
     agentId: agent.id,
@@ -838,7 +833,11 @@ async function driveKumiRun(
     userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
+    // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
+    ...(resume ? { externalSeen: true } : {}),
   };
+  // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
+  if (isKumi(agent) && !mentioned) tc.build = await readSessionBuild(ctx.workspaceId, sessionId).catch(() => null);
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();
   runAbortControllers.set(runId, runAbort);
@@ -853,8 +852,6 @@ async function driveKumiRun(
   let outputTokens = 0;
   let unsubscribe: (() => void) | undefined;
   let unregisterRun: (() => void) | undefined;
-  let releaseHarness: (() => void) | undefined;
-  let mainLane: AgentLane | undefined;
   let runCost = 0;
   /** 计量（计费 B2）：本运行（不含子运行）的缓存读 / 写 tokens 与毫积分，收尾写进 runs */
   let cacheReadTokens = 0;
@@ -868,6 +865,8 @@ async function driveKumiRun(
   let stopCommandPoll: (() => Promise<void>) | undefined;
   /** 会话的参与者（主 Agent + 回答过的 + 这次的，server/engine/mention.ts） */
   let participants: Resource<AgentConfig>[] = [agent];
+  /** 这次运行的结果（driveDurableRun） */
+  let durableRun: DurableRunResult | undefined;
   /** 运行收尾了：后台还没打开完的沙箱打开后自己关掉 */
   let runEnded = false;
 
@@ -905,12 +904,6 @@ async function driveKumiRun(
     const o = await evalOntologyFor(ctx.workspaceId, sessionId).catch(() => null);
     if (o) tc.ontologyEval = o;
   }
-  // 运行开始时会话的累计用量：收尾时 getStats 是整场会话的累计，减掉它才是这次运行的增量（runs.inputTokens / outputTokens）。
-  // 真实模型走查 8：以前记的是累计值，页头又把各次运行加起来，显示成 5,271.8k
-  const usageAtStart = await openSessionStore(ctx, sessionId)
-    .then((s) => s.getStats(BACKGROUND_CONTEXT))
-    .then((st) => ({ input: st.usage.input || 0, output: st.usage.output || 0 }))
-    .catch(() => ({ input: 0, output: 0 }));
   const runTimeoutMs = isEval
     ? (await evalCaseTimeoutSeconds(ctx.workspaceId).catch(() => EVAL_CASE_LIMIT_MINUTES.default * 60)) * 1000
     : (Number(cfg.timeoutSeconds) > 0 ? Number(cfg.timeoutSeconds) : defaultAgent.timeoutSeconds) * 1000;
@@ -946,27 +939,8 @@ async function driveKumiRun(
   };
   armWatchdog(runTimeoutMs + RUN_WATCHDOG_GRACE_MS);
 
-  // 限制 A：等收尾的上限。收尾卡住时让这次运行失败并保留 needsResume，而不是
-  // 让这个会话之后的每条消息都无限期卡在收尾上。
-  const settleWaitMs = Math.min(runTimeoutMs, SETTLE_WAIT_MS);
-  const settleTimedOut = async (): Promise<never> => {
-    await repo(Sessions).update(
-      { id: sessionId, workspaceId: ctx.workspaceId },
-      { needsResume: true },
-    );
-    throw new Error(
-      "这个会话上一次运行的收尾还没有完成（可能是服务刚重启），请稍后重试；" +
-        "如果反复出现，建议新建一个会话继续。",
-    );
-  };
-
   try {
     try {
-      // 限制 A：必须在建 harness **之前**等这个会话正在进行的收尾（典型是超出
-      // 启动预算、仍在后台跑的那次）。lane 状态是每个 harness 各自的内存快照，
-      // 收尾结束前建好的 harness 会一直以为陈旧操作还在——见 awaitInflightSettle。
-      if ((await awaitInflightSettle(ctx, sessionId, settleWaitMs)) === "timeout")
-        await settleTimedOut();
       // 前置项 4 的一个具体坑（计划文档订正过）：compileAllTools(tc) 必须纳入
       // try 范围——它在建立 MCP 连接之后、harness 创建之前，放在 try 外面的话，
       // 一旦它中途抛出，已建立的连接就没人清理。
@@ -1071,6 +1045,8 @@ async function driveKumiRun(
       }
       // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
       if (request.kind !== "template" && request.uploads?.length) {
+        // 上传的文件是外部内容：这次运行之后写记忆要确认（server/engine/external-content.ts）
+        tc.externalSeen = true;
         const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
           ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
           seenImages: new Set(request.imageUploadIds ?? []),
@@ -1084,330 +1060,77 @@ async function driveKumiRun(
         const recordTools = evalActionToolNames(tc);
         tools = tools.filter((t) => ONTOLOGY_EVAL_TOOLS.has(t.name) || recordTools.has(t.name));
       }
-      // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，合并进 harness（工具表是
-      // 实例级的），子 lane 再用 setActiveTools 挑自己的子集。主 lane 只激活父自己的工具。
+      // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，一起装进会话的 kumi-tools（call_agent 的子 conversation
+      // 用 configure 选自己的子集）；本 Agent 的 conversation 只开放自己的工具。
       tc.subToolsets = tc.ontologyEval ? new Map() : await compileSubToolsets(tc);
       const allTools = mergeTools(tools, tc.subToolsets);
-      const subAgents = [...tc.subToolsets.values()].map((s) => s.agent);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
-      // 会话级 harness（server/engine/registry.ts）：同一会话复用同一个实例。
-      // configHash 只覆盖"模型目录"这一层——createHarness 构造的 Models 注册表是
-      // 按当时工作空间里的 provider 资源建的，之后新增/修改 provider 就要重建；
-      // 工具则每次运行都 setTools（MCP 工具的 execute 闭包持有本次运行的连接，不能
-      // 让上一轮的闭包留在 harness 里）。
-      // 前置项 2：createHarness 必须传 toolContext（tc），否则编译出的工具一进 harness
-      // 就崩 `Cannot read properties of undefined (reading 'ctx')`，且会被包成 isError
-      // 的 toolResult 静默吞掉。
-      // configHash 覆盖 createHarness 构造期固化的全部输入（评审 C1）：模型目录（provider
-      // 行）、这个 Agent 的模型身份与 maxTokens（resolveAgentModel / compaction）、推理档位
-      // （thinkingLevel）、demo 模式下 demoStream 闭包捕获的技能/工具绑定。任何一项变了就重建。
-      // 会话里 @ 点名（server/engine/mention.ts）：会话级 harness 一律以会话的主 Agent 构造，模型目录注册「参与者」
-      // （主 Agent + 会话里回答过的 + 这次的）与它们的可达子 Agent。configHash 覆盖整个集合而不是「这次的 Agent」：
-      // 第一次 @ 某个 Agent 时重建一次，之后主 Agent 与它交替回答不再重建。这次运行实际用哪个模型、推理深度、工具、
-      // 请求选项、compaction 阈值，都在下面按「这次运行的 Agent」对齐（lane / harness 的原生 setter）。
-      participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
-      // 主 Agent 读不到、或它的模型连接已经没了：以这次的 Agent 构造（构造期只用到主 Agent 的模型）
-      const mainUsable = async (a: Resource<AgentConfig>) => a.data.providerId === "demo" || !!(await resource(ctx, a.data.providerId, "provider").catch(() => null));
-      const mainAgent = participants[0]?.id === mainAgentId && (participants[0] === agent || (await mainUsable(participants[0]))) ? participants[0] : agent;
-      const catalog = new Map<string, Resource<AgentConfig>>();
-      for (const p of participants) {
-        if (p.id !== mainAgent.id) catalog.set(p.id, p);
-        for (const sub of p.id === agent.id ? subAgents : await reachableSubAgents(ctx, p)) if (sub.id !== mainAgent.id) catalog.set(sub.id, sub);
-      }
-      const extraAgents = [...catalog.values()];
-      const providerRows = await resources(ctx, "provider");
-      const mcfg = mainAgent.data;
-      const wantHash = sha(
-        JSON.stringify({
-          providers: providerRows.map((p) => [p.id, p.updatedAt]).sort(),
-          providerId: mcfg.providerId,
-          model: mcfg.model,
-          maxTokens: mcfg.maxTokens,
-          reasoningLevel: mcfg.reasoningLevel,
-          ...(mcfg.providerId === "demo" ? { skillIds: mcfg.skillIds, toolIds: mcfg.toolIds } : {}),
-          // 参与者与子 Agent 的模型身份也注册进同一份 Models 目录，变了同样要重建
-          subAgents: extraAgents.map((a) => [a.id, a.data.providerId, a.data.model, a.data.maxTokens]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-        }),
-      );
-      const build = async () => {
-        const built = await createHarness(
-          ctx,
-          mainAgent,
-          sessionId,
-          allTools,
-          (name, args) => toolNeedsApproval(tc, name, args),
-          tc,
-          extraAgents,
-          // 注册表构造的实例不带构造期回退：解析不到 runId 的调用一律拒绝审批（评审 I4）。
-          { strict: true },
-        );
-        // harness 一旦 fault 就永久不可用（所有 lane 被封、setTools/lane() 都抛），必须从
-        // 注册表淘汰，下一次运行重建（评审 C2）。
-        built.events.on("fault", (e) => {
-          console.error(`[wiring] harness fault（session=${sessionId}）：${e.code} ${e.message}，实例将被淘汰`);
-          void closeSessionHarness(ctx.workspaceId, sessionId);
-        });
-        return { harness: built, configHash: wantHash, mcpConnections: [] };
-      };
-      // Phase 10 多实例：这个会话上一次运行若由别的实例驱动，本实例缓存的 harness（连同它打开的
-      // Session 内存态）就是陈旧的——先淘汰，重建时从数据库 / 文件重新读。会话锁保证此刻没有别的
-      // 实例在跑它。
-      const foreign = await repo(Runs).findOne({
-        where: { sessionId, workspaceId: ctx.workspaceId, id: Not(runId), lane: IsNull() },
-        order: { createdAt: "DESC" },
-        select: { id: true, instanceId: true },
-      });
-      if (foreign?.instanceId && foreign.instanceId !== INSTANCE_ID) {
-        await closeSessionHarness(ctx.workspaceId, sessionId);
-        // 本实例没有 harness 条目、但读路径缓存过 Session 的情况（终审 C3）
-        await closeSessionStore(ctx, sessionId);
-      }
-      let acquired = await acquireHarness(ctx, sessionId, build);
-      if (acquired.entry.configHash !== wantHash) {
-        if (acquired.entry.refs === 1) {
-          // 只有本次运行在用：直接重建，拿到带新模型目录的实例。
-          acquired.release();
-          await closeSessionHarness(ctx.workspaceId, sessionId);
-          acquired = await acquireHarness(ctx, sessionId, build);
+      {
+        // 交给 durable 宿主（server/engine/durable/kumi-run.ts）：会话所有权、提交、等运行落定
+        participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
+        // 消息正文：技能 / 模板在这里展开成普通消息（durable 没有技能 / 模板操作），附件、引用块已经拼好
+        let text: string;
+        if (request.kind === "prompt") text = request.text;
+        else if (request.kind === "skill") {
+          const { name: skName, additionalInstructions } = request;
+          const runSkills = mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills));
+          const sk = runSkills.find((x) => x.name === skName);
+          if (!sk) throw new Error(`没有这个技能：${skName}`);
+          text = formatSkillInvocation(sk, additionalInstructions);
         } else {
-          // 别的运行还在用这个实例（不该发生：会话级互斥保证同一会话同时只有一次
-          // 顶层运行），退化为只更新 hash，模型目录缺新 provider 时由 setModel 报错。
-          acquired.entry.configHash = wantHash;
+          const { name: tplName, args } = request;
+          const tpl = promptTemplatesFor(cfg).find((t) => t.name === tplName);
+          if (!tpl) throw new Error(`没有这个模板「${tplName}」`);
+          text = formatPromptTemplateInvocation(tpl, args ?? []);
         }
-      }
-      releaseHarness = acquired.release;
-      const harness = acquired.entry.harness;
-      await harness.setTools(allTools, BACKGROUND_CONTEXT);
-      // 上一次进程异常退出时留在 sub lane 上的陈旧操作：用 abort 落定（不重跑、不联系模型，
-      // 与 recovery.ts 对主 lane 的处理一致），否则这些 lane 会一直 LaneBusy。
-      for (const info of await harness.lanes(BACKGROUND_CONTEXT)) {
-        if (info.name === "main" || !info.operation) continue;
-        try {
-          const stale = await harness.lane(info.name, BACKGROUND_CONTEXT);
-          await stale.abort(BACKGROUND_CONTEXT);
-        } catch (e) {
-          console.warn(`[wiring] 落定陈旧子 lane ${info.name} 失败：` + (e instanceof Error ? e.message : String(e)));
-        }
-      }
-      // 与 setTools 同一节奏刷新 resources：技能绑定与提示词模板都可能在两次运行之间变化。
-      const runSkills = mergeSkillLists(tc.sandboxSkills, await skillResourcesFor(ctx, tc.skills));
-      await harness.setResources({ skills: runSkills, promptTemplates: promptTemplatesFor(cfg) }, BACKGROUND_CONTEXT);
-      // 技能命令带了图片（附件 / 引用里的）：harness 的技能操作只收文字，改成同样文字的普通消息连图片一起发
-      if (request.kind === "skill" && request.images?.length) {
-        const { name, additionalInstructions, images, reasoningLevel, locale, timeZone } = request;
-        const sk = runSkills.find((x) => x.name === name);
-        if (sk) request = { kind: "prompt", text: formatSkillInvocation(sk, additionalInstructions), images, reasoningLevel, locale, timeZone };
-      }
-      // harness 级的请求选项与 compaction 设置按「这次运行的 Agent」对齐（构造时是主 Agent 的）：
-      // @ 点名的 Agent 可能是另一个服务商（请求头、缓存保留、重试次数跟连接走）；compaction 阈值取参与者里最小的上下文窗口
-      // （A0 结论：harness 用「当前 lane 模型的窗口 − reserveTokens」判断，compaction 设置在接受操作时快照）。相同就不写。
-      const runProvider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
-      const wantStream = harnessStreamConfig(runProvider, cfg);
-      if (JSON.stringify(await harness.getStreamOptions(BACKGROUND_CONTEXT)) !== JSON.stringify(wantStream.streamOptions))
-        await harness.setStreamOptions(wantStream.streamOptions, BACKGROUND_CONTEXT);
-      const retryNow = await harness.getRetryPolicy(BACKGROUND_CONTEXT);
-      if (retryNow.enabled !== wantStream.retry.enabled || retryNow.maxRetries !== wantStream.retry.maxRetries) await harness.setRetryPolicy(wantStream.retry, BACKGROUND_CONTEXT);
-      const wantCompaction = compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants));
-      const compactionNow = await harness.getCompactionSettings(BACKGROUND_CONTEXT);
-      if (compactionNow.enabled !== wantCompaction.enabled || compactionNow.reserveTokens !== wantCompaction.reserveTokens || compactionNow.keepRecentTokens !== wantCompaction.keepRecentTokens)
-        await harness.setCompactionSettings(wantCompaction, BACKGROUND_CONTEXT);
-      const lane = await harness.lane("main", BACKGROUND_CONTEXT);
-      mainLane = lane;
-      // 前置项 3：ToolContext.lane 必须接到真实顶层 lane，否则 call_agent
-      // 的用量上卷会静默变成空操作——父运行的 token 统计悄悄少算，不报错。
-      tc.lane = lane;
-
-      // 问题 1 修复：AgentHarness.lane("main", ctx) 只在会话第一次建 lane 时把
-      // 当前 model/provider 写进持久化的 pi.lane.config，之后每次调用只读这份
-      // 持久化配置，完全忽略这次 createHarness() 新传入的 model——换
-      // provider/model 后在已有会话继续对话，或者 provider 失败切换重试，都会
-      // 因此继续打旧地址，且这个坏状态是持久化进 JSONL 的，不是内存态，重启进程
-      // 依然复现（见 harness.ts resolveModelIdentity 的详细注释）。这里用
-      // lane.inspectExecution() 读到的 configuredModel（lane 状态里的原始
-      // ModelIdentity，不经 Models 注册表解析，不受"旧 provider 是否还能在这次
-      // 的 Models 实例里查到"影响）与这次调用真正应该用的 model 比对，不同才
-      // setModel——避免每次运行都发一次无意义的配置写入。
-      const wantModel = await resolveModelIdentity(ctx, agent);
-      const laneInfo = await lane.inspectExecution(BACKGROUND_CONTEXT);
-
-      // 限制 A：崩溃留下的陈旧操作必须在订阅事件**之前**落定——否则 abort 落定
-      // 过程中产生的旧运行事件（中断的 toolResult 条目、recovery 的 turn_start、
-      // tool_end）会被记到这次新运行的 runId 下。needsResume 是启动收尾没来得及
-      // 处理（超出预算/失败）的会话留下的标记；lane 空闲时 settle 只清这个标记。
-      // 启动收尾若仍在后台进行，settleStaleOperation 会复用同一个 Promise。
-      const sessionRow = await repo(Sessions).findOne({
-        where: { id: sessionId, workspaceId: ctx.workspaceId },
-        select: { id: true, needsResume: true },
-      });
-      const settleOnLane = async () => {
-        const r = await withTimeout(
-          settleStaleOperation(ctx, sessionId, agent, lane),
-          settleWaitMs,
-        );
-        if (r === "timeout") await settleTimedOut();
-      };
-      if (laneInfo.current || sessionRow?.needsResume) await settleOnLane();
-      if (
-        laneInfo.configuredModel.provider !== wantModel.provider ||
-        laneInfo.configuredModel.modelId !== wantModel.modelId
-      ) {
-        await lane.setModel(wantModel, BACKGROUND_CONTEXT);
-      }
-      // 推理深度同理：lane 持久化配置里的 thinkingLevel 才是生成时用的（createHarness 的 thinkingLevel 只在首次建
-      // lane 时写入），Agent 改了推理深度、或这条消息指定了别的深度，都要在这里对齐；相同就不写。
-      const wantLevel = request.reasoningLevel ?? "off";
-      if (((await lane.getThinkingLevel(BACKGROUND_CONTEXT)) ?? "off") !== wantLevel) await lane.setThinkingLevel(wantLevel, BACKGROUND_CONTEXT);
-      // 同一个坑的另一面：lane 的 activeToolNames 也是首次建 lane 时按当时的工具列表
-      // 写进持久化配置的（harness.js createAgentHarness 的 seed.activeToolNames）。
-      // 之后 setTools 换了工具，lane 仍只激活旧名单——新绑定的工具模型看不见，被删掉
-      // 的工具名还会被 generation 当成 missing。每次运行都对齐到本次编译出的工具名。
-      // 工具超过安全上限时 MCP 工具按需加载（server/engine/deferred-tools.ts）：首轮不激活，上一次运行里加载过的也在这里撤掉
-      const wantToolNames = initialActiveTools(tools, tc);
-      const activeNow = await lane.getActiveTools(BACKGROUND_CONTEXT);
-      if (
-        activeNow.length !== wantToolNames.length ||
-        [...activeNow].sort().join("\0") !== [...wantToolNames].sort().join("\0")
-      ) {
-        await lane.setActiveTools(wantToolNames, BACKGROUND_CONTEXT);
-      }
-
-      // 问题 2/3 支撑：登记这次运行的 lane，供上面的超时计时器、以及另一次调用里
-      // 的 cancelKumiRun/steerKumiRun（本文件上方）找到它。
-      harnessRunLanes.set(runId, lane);
-      // Phase 10：开始轮询别的实例写进 run_commands 的命令（本实例的快路径不经过这里）
-      stopCommandPoll = pollRunCommands(ctx, runId, lane);
-      // 运行注册表（server/engine/run-context.ts）：harness 的 before_payload 钩子与
-      // turn_end 守卫按 event.runId 反查这次运行的 Agent 配置，必须在 accept 之前登记。
-      // 系统提示词里的点名一节（§3.1）：这次是被点名的；或主 Agent 回答、会话里点名过别人
-      let mention: MentionPrompt | undefined;
-      if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
-      else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-      // 评估运行到上限时不进收尾轮（照原上限打分，server/engine/loop-guard.ts）；isEval 在上面定时间上限时已读过
-      // 计量（计费 B2）：这次运行的用量记在谁名下、来源、模型（演示模型没有）。查不到只记日志，不挡运行
-      const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
-      unregisterRun = registerRun({ runId, ctx, agent, tc, lane, sessionId, turns: 0, ...(meter ? { meter } : {}), ...(mention ? { mention } : {}), ...(request.locale ? { locale: request.locale } : {}), ...(request.timeZone ? { timeZone: request.timeZone } : {}), ...(isEval ? { noWrapUp: true } : {}) });
-      // 第四轮问题 2 支撑：同时登记进 concurrency.ts 的级联表——顶层运行也要能
-      // 被 abortRunCascade 从自己开始摁停（它内部统一从 cascadeLanes 查 lane，
-      // 不区分顶层/子运行），且需要作为 cascadeParent 的查找起点（某个 runId
-      // 是不是别人的父运行）。
-      cascadeLanes.set(runId, lane);
-
-      // P1-1 修复：把 compileAllTools(tc) 边编译边 populate 的 tc.labels 接进事件
-      // 映射层，tool_started/tool_finished 的 name 字段才会是人类可读标签，不是
-      // 内部原始工具名（镜像 server/runtime.ts 的 labels.get(...) || event.toolName）。
-      unsubscribe = await subscribeLaneEvents(lane, ctx, runId, (name) =>
-        tc.labels.get(name) ?? name,
-      );
-
-      if (harnessCancelReasons.has(runId)) {
-        // 超时或用户停止发生在拿到 lane 之前——见上面计时器回调与
-        // cancelKumiRun 的注释，此时还没有 active operation 可以
-        // requestAbort，直接跳过 accept/drive。
-        finalStatus = cancelledStatus(runId);
-        finalError = harnessCancelReasons.get(runId)!;
-      } else {
-        // 前置项 1：operationId 必须与上面 runWithHarness 已经插入的 runs.id 完全
-        // 一致，且必须用 accept+drive、不能用 lane.prompt()——它内部会自己生成一个
-        // 与 runs.id 无关的 operationId，审批钩子往 actions 表插入时会因为
-        // `runId REFERENCES runs(id)` 外键约束静默失败（pi-agent-core 把这类异常
-        // 包成 isError 的 toolResult，对话仍会"正常"收尾）。
-        //
-        // 不直接调 lane.accept()——改用 acceptPromptWithLaneBusyRecovery（本文件
-        // 上方）：上面已经预先收尾过，这里的 LaneBusy 分支只是兜底，见该函数头部。
-        // 运行级 Context：runId（run-context）+ telemetry（Phase 7）。harness 在 drive 的每一步
-        // 用 getTelemetryContext(context) 开 span，落进 spans 表。
+        const images = request.kind !== "template" ? (request.images ?? []) : [];
+        const content = images.length ? [{ type: "text" as const, text }, ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))] : text;
+        let mention: MentionPrompt | undefined;
+        if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
+        else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
+        const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
         rootSpan = openRootSpan(
           { workspaceId: ctx.workspaceId, runId },
           { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind, mainAgentId, mentioned } },
         );
-        const driveContext = runContext(runId, withTelemetryContext(rootSpan.span, BACKGROUND_CONTEXT));
-        // 编辑重发 / 重新生成：在会话锁内、accept 之前把 tip 移到目标条目（评审 I1 / I2）。
-        let navigationFailed: string | null = null;
-        if (request.kind === "prompt" && request.navigateTo !== undefined) {
-          const nav = await lane.navigateTree(request.navigateTo, { summarize: false }, driveContext);
-          if (!nav.ok) navigationFailed = `切换分支失败：${nav.error._tag}`;
-        }
-        const admission = navigationFailed
-          ? ({ ok: false, error: { _tag: "NavigationFailed" } } as unknown as Awaited<ReturnType<AgentLane["accept"]>>)
-          : await acceptPromptWithLaneBusyRecovery(
-          lane,
+        const r = await driveDurableRun({
+          ctx,
           runId,
-          request,
-          async () => {
-            // 兜底路径：订阅已经挂上，收尾期间先摘掉，落定后再挂回——旧运行的
-            // 事件（尤其不带 runId 的 entry_added）不能记到这次运行下。
-            unsubscribe?.();
-            unsubscribe = undefined;
-            try {
-              await settleOnLane();
-            } finally {
-              unsubscribe = await subscribeLaneEvents(lane, ctx, runId, (name) =>
-                tc.labels.get(name) ?? name,
-              );
-            }
+          sessionId,
+          agent,
+          tc,
+          tools,
+          allTools,
+          content,
+          ...(resume ? { resume: true } : {}),
+          // 编辑重发 / 重新生成（收尾批 E1）：navigateTo 是 fork 点（branches.ts 的 resendFrom 算好的），在会话锁内、预检之后 fork
+          ...(request.kind === "prompt" && request.navigateTo !== undefined ? { forkAt: request.navigateTo } : {}),
+          reasoningLevel: request.reasoningLevel ?? "off",
+          compaction: compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants)),
+          ...(meter ? { meter } : {}),
+          ...(mention ? { mention } : {}),
+          ...(request.locale ? { locale: request.locale } : {}),
+          ...(request.timeZone ? { timeZone: request.timeZone } : {}),
+          ...(isEval ? { noWrapUp: true } : {}),
+          onLane: (lane) => {
+            harnessRunLanes.set(runId, lane);
+            cascadeLanes.set(runId, lane);
+            stopCommandPoll = pollRunCommands(ctx, runId, lane);
           },
-          driveContext,
-        );
-        if (!admission.ok) {
-          // LaneBusy 单独给一句人话：这是用户能理解、能照做的下一步（"稍后重试/
-          // 新建会话"），不是让他们去猜 LaneBusy 这个内部技术术语是什么意思——
-          // 任务要求"给用户一个能理解的失败，比给一个技术术语要好"。其它错误
-          // tag（InvalidMessage/UnknownSkill/UnknownTemplate/Closed）维持原样，
-          // 那些不是本任务要解决的问题，且信息量对排查更有用。
-          finalError = navigationFailed ??
-            (admission.error._tag === "LaneBusy"
-              ? "这个会话上一次运行没有正常结束（可能是服务重启或进程异常退出），" +
-                "系统已尝试自动收尾但未成功。请稍后重试；如果反复出现，建议新建一个会话继续。"
-              : `运行接受失败：${admission.error._tag}`);
+        });
+        durableRun = r;
+        unregisterRun = r.cleanup;
+        inputTokens = r.inputTokens;
+        outputTokens = r.outputTokens;
+        if (r.status === "suspended") finalStatus = "suspended";
+        else if (r.status === "aborted") {
+          finalStatus = cancelledStatus(runId);
+          finalError = harnessCancelReasons.get(runId) || r.error || "运行已停止";
         } else {
-          // 限制 A 的 A-2：两条收尾路径（启动收尾、这里的懒收尾/兜底收尾）到这里都
-          // 已经结束。把还没提示过的中断记录补发到这次运行上——前端只跟随当前运行
-          // 的事件流，挂在陈旧 runId 上的那条它看不见。提示失败不影响运行。
-          await announceInterruptedEffects(ctx, sessionId, runId).catch((e) =>
-            console.warn(
-              "[wiring] 补发中断提示失败：" + (e instanceof Error ? e.message : String(e)),
-            ),
-          );
-          // lane 登记之后、accept 落定之前到达的取消：那时 lane 上还没有这个
-          // operation，requestAbort 返回 mismatch、什么也没中止。现在 operation
-          // 已存在，补发一次并等它提交——drive 每一步开始前都检查
-          // cancel_requested 标记，于是会直接落定为 aborted。必须 await：不等
-          // 的话 drive 可能先读到未标记的状态、进入生成，这一轮又会跑完。
-          if (harnessCancelReasons.has(runId))
-            await lane.requestAbort(runId, BACKGROUND_CONTEXT).catch(() => {});
-          const driven = await lane.drive(
-            { operationId: runId, waitForRetry: true },
-            driveContext,
-          );
-          if (!driven.ok) {
-            finalError = `运行驱动失败：${driven.error._tag}`;
-          } else if (driven.value.kind !== "settled") {
-            finalError = "运行未能在同步等待窗口内完成（存在挂起的延迟操作）";
-          } else if (driven.value.outcome.status === "aborted") {
-            // 问题 2/3 落地：requestAbort（无论是超时计时器还是用户点停止触发）
-            // 会让这次 drive() 以 "aborted" outcome 落定——统一映射成旧运行时的
-            // "cancelled" 词汇（server/runtime.ts:1323/1333 用的就是这个词），
-            // 前端/既有测试对 runs.status 的期望不用因为切运行时而分裂成两套
-            // 词汇。错误文案优先用 harnessCancelReasons 记录的触发原因（"用户
-            // 停止了运行"/"已达到运行时间上限"），镜像旧运行时
-            // `failure = live.cancelReason || safeError(e)` 的优先级；两者都没有
-            // 时退化到库自己的错误信息，最后兜底一个通用文案。
-            finalStatus = cancelledStatus(runId);
-            finalError =
-              harnessCancelReasons.get(runId) ||
-              driven.value.outcome.error?.message ||
-              "运行已停止";
-          } else {
-            finalStatus = driven.value.outcome.status;
-            finalError = driven.value.outcome.error?.message || "";
-          }
+          finalStatus = r.status;
+          finalError = r.error;
         }
-
-        const session = await openSessionStore(ctx, sessionId);
-        const stats = await session.getStats(BACKGROUND_CONTEXT);
-        inputTokens = Math.max(0, (stats.usage.input || 0) - usageAtStart.input);
-        outputTokens = Math.max(0, (stats.usage.output || 0) - usageAtStart.output);
       }
     } finally {
       clearTimeout(timeoutTimer);
@@ -1454,12 +1177,20 @@ async function driveKumiRun(
       // 计量（计费 B2）：usage 事件的写库排在本运行的事件链上，等它们落库后运行登记上的积分 / 估算成本才完整。
       // 排在删 lane 之前：这期间到达的取消仍能找到 lane（对已落定的 lane 是空操作），不扩大「lane 已删、终态未落库」的窗口
       await eventsFlushed(runId).catch(() => undefined);
+      // durable：provider 层的计量是异步写的（计费幂等键要先查一次库），等本运行在途的写完再读积分
+      await durableRun?.meterSettled?.().catch(() => undefined);
       const meterRec = runOf(runId);
       cacheReadTokens = meterRec?.cacheReadTokens ?? 0;
       cacheWriteTokens = meterRec?.cacheWriteTokens ?? 0;
       runCredits = meterRec?.credits ?? 0;
       harnessRunLanes.delete(runId);
       runCost = runOf(runId)?.cost ?? 0;
+      if (durableRun) {
+        // durable：缓存 tokens 与成本按会话 pi.usage 前后对比；连接上没填单价时用计量的参考成本
+        cacheReadTokens = durableRun.cacheReadTokens;
+        cacheWriteTokens = durableRun.cacheWriteTokens;
+        runCost = durableRun.cost > 0 ? durableRun.cost : (runOf(runId)?.meterCostMicros ?? 0) / 1_000_000;
+      }
       reasoningMs = Math.round(runOf(runId)?.reasoningMs ?? 0);
       runGuard = summarizeGuard(runOf(runId));
       if (rootSpan) {
@@ -1467,7 +1198,6 @@ async function driveKumiRun(
         rootSpan.end(finalStatus === "failed" ? new Error(finalError || "failed") : undefined);
       }
       unregisterRun?.();
-      releaseHarness?.();
       cascadeLanes.delete(runId);
       // 顶层运行永远不会作为 cascadeParent 的 key 出现（那张表只登记"子运行 ->
       // 父运行"），这里删除是无害的兜底，不依赖它一定命中。
@@ -1510,20 +1240,16 @@ async function driveKumiRun(
   //   run_finished 因此不走 emit() 的排队链，而是在 eventsFlushed 之后于事务内直接
   //   INSERT（此时本运行的链已清空，id 顺序仍在所有先前事件之后）。事务失败时仍在
   //   finally 里单独释放（无条件释放的硬约束不变）。
-  // C2 兜底：驱动过程抛出 HarnessFault / Closed 之类的实例级错误时，事件回调可能没来得及
-  // 触发淘汰；这里按错误文案再淘汰一次，保证下一次运行拿到新实例。
-  if (/harness.*fault|HarnessFault|HarnessClosed|invariant fault/i.test(finalError))
-    await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
-  // 评审 M6：nextRun 队列在释放会话锁**之前**取出并取消——否则锁释放到接力之间的窗口里，
-  // 别人对这个会话的导航会在 SDK 内部触发一次"续跑"，把排着的消息消费掉。
-  let queuedNext: { text: string; by: string }[] = [];
-  if (mainLane) {
-    try {
-      queuedNext = await drainNextRunQueue(mainLane, ctx.userId);
-    } catch (e) {
-      console.warn("[wiring] 读取 nextRun 队列失败：" + (e instanceof Error ? e.message : String(e)));
-    }
+  // 停机交接 / 所有权被接管（durable）：运行没有结束——不落库、不释放会话锁、不发 run_finished，下次启动或接管的实例 resume 接着跑
+  if (finalStatus === "suspended") {
+    // 进程内排着的 nextRun 消息跟着进程走：还给用户，提示重新发送
+    const lost = durableRun ? drainDurableNextRun(runId) : [];
+    if (lost.length) emit(ctx, runId, "run_notice", { text: `服务升级期间，排队的消息没有发出，请重新发送：\n${lost.map((q) => q.text).join("\n\n")}` });
+    await eventsFlushed(runId).catch(() => undefined);
+    return;
   }
+  // 评审 M6：nextRun 队列在释放会话锁**之前**取出——锁释放之后才取的话，接力之前别人的新运行会先跑
+  const queuedNext: { text: string; by: string }[] = durableRun ? drainDurableNextRun(runId) : [];
   // 服务升级（排空中 / 被排空中止）不能接力新运行：把排队的消息原样还给用户，在会话里提示重新发送
   // （终审 I6：以前会被静默留在队列里）。在 run_finished 之前发，前端事件流还开着
   if (queuedNext.length && finalStatus !== "cancelled" && (isDraining() || finalStatus === "interrupted"))
@@ -1602,6 +1328,8 @@ async function driveKumiRun(
           }),
           createdAt: now(),
         });
+      // 事务落定后唤醒本进程里跟随这次运行的 SSE（engine/run-signal.ts），不等下一次轮询
+      afterTx(() => signalRun(runId));
       });
       released = true;
     } finally {
@@ -1621,6 +1349,8 @@ async function driveKumiRun(
         (e instanceof Error ? e.message : String(e)),
     );
   }
+  // 多实例：会话空闲就释放所有权，用户的下一条消息分到别的实例也能马上接着跑
+  await releaseAfterRun(sessionId);
   // 运行保护留痕（操作审计）：平台替用户干预了这次运行——复用了结果、提醒收尾或进了收尾轮
   if (settledHere && runGuard) await audit(ctx, "run.guard", runId, { sessionId, agentId: agent.id, status: finalStatus, ...runGuard });
   // 运行结束钩子（自动评估等）：只通知顶层运行、只由真正收尾了它的实例通知一次；订阅者出错不影响这里
@@ -1657,11 +1387,11 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
   for (let i = 0; i < tree.length; i++) for (const [child, parent] of cascadeParent) if (parent === tree[i] && !tree.includes(child)) tree.push(child);
   try {
     const { interruptRuns } = await import("./recovery");
-    await interruptRuns(tree, [sessionId], "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
+    await interruptRuns(tree, "运行超过时间上限后仍未停止（可能有工具没有响应中止），已强制结束；外部动作是否生效请核实执行记录。");
   } catch (e) {
     console.warn("[wiring] 强制结束运行写库失败：" + (e instanceof Error ? e.message : String(e)));
   }
-  await closeSessionHarness(ctx.workspaceId, sessionId).catch(() => undefined);
+  await closeDurableSession(sessionId).catch(() => undefined);
   for (const id of tree) {
     harnessRuns.delete(id);
     runAbortControllers.delete(id);
@@ -1675,21 +1405,6 @@ export async function forceFinishStuckRun(ctx: Context, runId: string, sessionId
 /** 被中止的运行落成什么状态：停机排空以「服务升级」原因中止的是 interrupted（前端提供「继续」），其余是 cancelled。 */
 function cancelledStatus(runId: string): string {
   return harnessCancelReasons.get(runId) === SERVER_RESTART_REASON ? "interrupted" : "cancelled";
-}
-
-/** 取出并取消 lane 上所有排着的 nextRun 消息，返回它们的文本与排它的人（顺序保持；不知道是谁排的按原运行的发起人）。 */
-async function drainNextRunQueue(lane: AgentLane, fallbackUserId: string): Promise<{ text: string; by: string }[]> {
-  const w = await lane.watch(BACKGROUND_CONTEXT);
-  const items = w.snapshot.queues.filter((q) => q.kind === "nextRun" && q.type === "message");
-  w.unsubscribe();
-  const out: { text: string; by: string }[] = [];
-  for (const q of items) {
-    const r = await lane.cancelQueued(q.entryId, BACKGROUND_CONTEXT);
-    const by = nextRunQueuers.get(q.entryId) ?? fallbackUserId;
-    nextRunQueuers.delete(q.entryId);
-    if (r.ok && r.value.kind === "cancelled") out.push({ text: queuedMessageText((q as { message: unknown }).message), by });
-  }
-  return out;
 }
 
 /**
@@ -1714,12 +1429,4 @@ async function relayNextRun(workspaceId: string, agentId: string, sessionId: str
     if (!newRunId) newRunId = (await runWithHarness(who, agentId, sessionId, text)).runId;
     else await steerKumiRun(who, newRunId, text, "nextRun");
   }
-}
-function queuedMessageText(m: unknown): string {
-  const msg = m as { content?: unknown };
-  if (typeof msg?.content === "string") return msg.content;
-  return ((msg?.content as { type: string; text?: string }[] | undefined) ?? [])
-    .filter((x) => x.type === "text")
-    .map((x) => x.text ?? "")
-    .join("\n");
 }

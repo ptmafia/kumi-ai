@@ -14,24 +14,25 @@ export type { McpAuthState } from "@/app/mcpStatus";
 export const joinList = (items: string[]) => items.join(locale() === "en" ? ", " : "、");
 
 export type ConnKind = "tool" | "mcp";
-export const TAB_LABEL: Record<ConnectionTab, string> = { tools: t("工具"), mcp: "MCP", skills: t("技能"), memory: t("记忆"), integrations: t("系统集成"), agents: t("nav::Agent") };
-/** 每个页签一句话（走查 K-42）：业务用户分不清工具、MCP、系统集成，说清各自是什么、什么时候用 */
+export const TAB_LABEL: Record<ConnectionTab, string> = { integrations: t("系统集成"), skills: t("技能"), mcp: "MCP", agents: t("nav::Agent") };
+/**
+ * 每个页签一句话（走查 K-42）：说清各自是什么、什么时候用。干活的写 Kumi（一致性审查附录 A-8）；
+ * 没有「工具」「记忆」页签（附录 A-7 / A-10）：工具附带在技能里，记忆在「Kumi 助手」与 Agent 编辑页。
+ */
 export const TAB_DESCRIPTION: Record<ConnectionTab, string> = {
-  tools: t("工具：Agent 能做的单个动作，比如查一个接口、算一个指标。"),
+  integrations: t("系统集成：连接广告平台、店铺等系统的账号，让 Kumi 读写那里的数据。"),
+  skills: t("技能：整理好的做法和业务知识，可以附带调用接口的工具；Kumi 做相关任务时按需读取。"),
   mcp: t("MCP：别的服务提供的一整组现成工具，接上就能用。"),
-  skills: t("技能：整理好的做法和业务知识，Agent 做相关任务时按需读取。"),
-  memory: t("记忆：希望 Agent 长期记住的事实和偏好。"),
-  integrations: t("系统集成：连接 Google、Slack 等平台的账号，让 Agent 读写那里的数据。"),
   agents: t("Agent：有固定范围、权限和指令的专用 Agent，用于自动规则、应用和团队流程。"),
 };
 
 /**
- * Tab 上显示的是未过滤的总数（基线 §4）。Agent 页签不数 Kumi 与构建助手（hiddenAgents = agents/model.ts hiddenAgentIds，
+ * Tab 上显示的是未过滤的总数（基线 §4）。Agent 页签不数 Kumi 与内置的 Agent（hiddenAgents = agents/model.ts hiddenAgentIds，
  * 与页签里列出的是同一个判断）。
  */
 export function tabCounts(resources: Resource[], hiddenAgents: ReadonlySet<string> = new Set()): Record<ConnectionTab, number> {
   const n = (kind: string) => resources.filter((r) => r.kind === kind).length;
-  return { tools: n("tool"), mcp: n("mcp"), skills: n("skill"), memory: n("memory"), integrations: n("integration"), agents: resources.filter((r) => isListedAgent(r, hiddenAgents)).length };
+  return { integrations: n("integration"), skills: n("skill"), mcp: n("mcp"), agents: resources.filter((r) => isListedAgent(r, hiddenAgents)).length };
 }
 
 /** 工具页和 MCP 页的搜索（spec §10.1 新增）：名称、描述、URL，不分大小写。 */
@@ -124,7 +125,6 @@ export function connectionPills(r: Resource): Pill[] {
     ...oauth,
     { tone: "neutral", icon: null, label: mcpToolsText(r) },
     ...approval,
-    { tone: "neutral", icon: null, label: d.transport === "sse" ? "SSE" : "Streamable HTTP" },
   ];
 }
 
@@ -254,7 +254,6 @@ const FIELD_LABELS: Record<HistoryKind, [string, string][]> = {
     ["name", t("名称")],
     ["description", t("描述")],
     ["url", t("服务地址")],
-    ["transport", t("连接方式")],
     ["auth", t("认证方式")],
     ["headers", t("额外请求头")],
     ["approval", t("调用前确认")],

@@ -1,6 +1,6 @@
 // 外部 MCP 界面（MCP Apps 宿主，交互卡片 §5.7）的服务端：工具结果拆分、界面资源预取与缓存、沙箱代理的源。
+import { type AgentToolResult } from "../agent-types.ts";
 import { createHash } from "node:crypto";
-import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { repo } from "../../db/data-source.ts";
 import { McpUiResources } from "../../db/entities.ts";
 import { fail, now, type Context } from "../../store";
@@ -70,9 +70,9 @@ export function mcpProxyOrigin(workspaceId: string, mcpId: string): string {
  * 取界面资源并缓存（编译 MCP 工具时在后台做）：MIME 必须是 text/html;profile=mcp-app、不超过 MCP_UI_RESOURCE_MAX_BYTES；
  * 按 sha256 存（同一 URI 内容变了就是新 sha，审计能查到当时展示的是哪一版），同一 URI 只留最近 5 个。取不到返回 null（这次只显示文字）。
  */
-export async function fetchUiResource(ctx: Context, mcpId: string, uri: string, client: { readResource(p: { uri: string }, o?: unknown): Promise<any> }): Promise<string | null> {
+export async function fetchUiResource(ctx: Context, mcpId: string, uri: string, client: { readResource(uri: string, o?: { timeoutMs?: number }): Promise<any> }): Promise<string | null> {
   try {
-    const r = await client.readResource({ uri }, { timeout: 15_000 });
+    const r = await client.readResource(uri, { timeoutMs: 15_000 });
     const c = (r?.contents ?? []).find((x: any) => x.uri === uri) ?? r?.contents?.[0];
     if (!c || String(c.mimeType ?? "").replace(/\s+/g, "") !== MCP_UI_MIME) return null;
     const html = typeof c.text === "string" ? c.text : typeof c.blob === "string" ? Buffer.from(c.blob, "base64").toString("utf8") : null;

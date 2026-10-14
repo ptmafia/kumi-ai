@@ -13,7 +13,7 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
 const { SandboxExecutionEnv, SANDBOX_EXEC_DEFAULT_TIMEOUT_MS, EXEC_MAX_TIMEOUT_MS, execTimeoutMs } = await import("../server/engine/sandbox-env");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types");
 const ctx = BACKGROUND_CONTEXT;
 
 const execBodies: any[] = [];

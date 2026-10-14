@@ -138,7 +138,7 @@ export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<A
 const ONTOLOGY_ID = /^ontology_[A-Za-z0-9]+$/;
 
 /**
- * 按名字或场景标识找本体（看得到的里面找；走查 11 严重 2：构建助手用名字、标识读场景都报「找不到资产」）。
+ * 按名字或场景标识找本体（看得到的里面找；走查 11 严重 2：搭建模式用名字、标识读场景都报「找不到资产」）。
  * 对上不止一个时 400 列出候选（名字 + 标识 + id），一个也没有时 404 列出现有的本体。
  */
 async function ontologyIdByName(ctx: Context, ref: string, locale: Locale): Promise<string> {

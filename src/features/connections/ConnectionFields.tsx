@@ -97,22 +97,7 @@ export function ConnectionFields({
       </FormRow>
 
       {kind === "mcp" ? (
-        <div className="grid grid-cols-2 gap-3">
-          <FormRow id={id("transport")} label={t("连接方式")} help={t("不确定就用推荐的；服务文档写明 SSE、或地址以 /sse 结尾时再换。")}>
-            {(a) => (
-              <Pick
-                {...a}
-                {...guard}
-                label={t("连接方式")}
-                value={d.transport}
-                onChange={(v) => set("transport", v as ConnectionDraft["transport"])}
-                options={[
-                  { value: "streamable-http", label: t("Streamable HTTP（推荐）") },
-                  { value: "sse", label: t("SSE（兼容旧版服务）") },
-                ]}
-              />
-            )}
-          </FormRow>
+        <div className="grid gap-3">
           <FormRow id={id("auth")} label={t("认证方式")}>
             {(a) => (
               <Pick
@@ -129,8 +114,8 @@ export function ConnectionFields({
               />
             )}
           </FormRow>
-          <p className="col-span-2 m-0 -mt-2 text-caption text-ink-3">{(readOnly ? AUTH_HELP_READONLY : AUTH_HELP)[d.auth]}</p>
-          {authSwitchNote && !readOnly && <p className="col-span-2 m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{authSwitchNote}</p>}
+          <p className="m-0 -mt-2 text-caption text-ink-3">{(readOnly ? AUTH_HELP_READONLY : AUTH_HELP)[d.auth]}</p>
+          {authSwitchNote && !readOnly && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{authSwitchNote}</p>}
         </div>
       ) : (
         <FormRow id={id("type")} label={t("工具类型")} help={t("HTTP API 工具调用你们自己的接口；内置工具是 Kumi 自带的小功能，不需要地址和密钥。")}>
@@ -175,6 +160,8 @@ export function ConnectionFields({
           >
             {(a) => <Input {...a} type="url" className="font-mono" value={d.url} readOnly={readOnly} onChange={(e) => set("url", e.target.value)} placeholder="https://api.example.com/..." />}
           </FormRow>
+          {/* HTTP 工具没有认证方式一栏：换了地址来源、密钥会清除的提示放在地址下面（与 MCP 同一句，遗留 b） */}
+          {kind === "tool" && authSwitchNote && !readOnly && <p className="m-0 -mt-2 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{authSwitchNote}</p>}
           {kind === "tool" && (
             <FormRow id={id("method")} label={t("请求方法")} help={t("GET 只读取；POST / PUT / PATCH / DELETE 通常会修改数据，建议同时打开下面的「调用前确认」。")}>
               {(a) => (

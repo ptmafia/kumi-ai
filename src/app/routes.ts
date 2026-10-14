@@ -3,8 +3,12 @@
  * 新格式都以 "#/" 开头；不以 "/" 开头的 hash 一律按旧格式 "#view/id" 解析，
  * 再映射成新路由，这样旧书签和旧页面里的 navigate(view, id) 调用都不会失效。
  */
-/** agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签） */
-export const CONNECTION_TABS = ["tools", "mcp", "skills", "memory", "integrations", "agents"] as const;
+/**
+ * agents：Agent 是一种能力（单一主助手设计 §4.5，效果图 08b：放最后一个页签）。
+ * 一致性审查附录 A-7 / A-10：没有「工具」「记忆」页签了——工具并进技能，团队记忆在「Kumi 助手」，Agent 记忆在 Agent 编辑页；
+ * 旧地址 #/connections/tools 解析成技能页签、#/connections/memory 解析成「Kumi 助手」。系统集成放第一个（营销人最常用）。
+ */
+export const CONNECTION_TABS = ["integrations", "skills", "mcp", "agents"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 // 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面；单一主助手效果图 10：Kumi 助手在最前）
 export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
@@ -41,14 +45,23 @@ export type Route =
   | { name: "connections"; tab: ConnectionTab; id?: string; q?: string; back?: string }
   | { name: "assets"; folderId?: string }
   | { name: "asset"; assetId: string }
-  /** add：模型连接页打开时直接打开「添加模型」表单（首页「去添加模型」） */
-  | { name: "settings"; tab: SettingsTab; add?: true; /** 「套餐与账单」：从付款页（Stripe Checkout / 测试付款页）跳回来的结果（计费 B7） */ checkout?: "success" | "cancel" }
+  /** add：模型连接页打开时直接打开「添加模型连接」表单（首页「添加模型连接」） */
+  | {
+      name: "settings";
+      tab: SettingsTab;
+      add?: true;
+      /** 「套餐与账单」：从付款页（Stripe Checkout / 测试付款页）跳回来的结果（计费 B7） */ checkout?: "success" | "cancel";
+      /**
+       * 「Kumi 助手 → 质量」页签（一致性审查附录 A-6：评估不再是侧栏一级入口）：tab 是质量概览 / 评估任务 / 评估集；
+       * agentId 是评估对象（缺省 = Kumi，也可以选某个 Agent）。#/settings/assistant/quality[/runs|/sets][?agent=]
+       */
+      quality?: { tab: EvalTab; agentId?: string };
+    }
   | { name: "apps"; tab: AppTab }
   | { name: "store" }
   /** 平台管理 · 订阅（计费 B9，只有平台管理员能进；页面带着设置的左侧导航） */
   | { name: "subscriptions"; /** 打开这个工作空间的抽屉（平台管理员收到的计费通知点开） */ ws?: string }
-  /** Agent 评估（docs/superpowers/specs/2026-10-07-agent-eval-design.md §6）：质量概览 / 评估任务 / 评估集；agentId 打开某个 Agent 的质量 */
-  | { name: "evals"; tab: EvalTab; agentId?: string }
+  /** 评估任务、评估集的详情页（列表在「Kumi 助手 → 质量」；旧地址 #/evals… 解析成那里） */
   | { name: "evalRun"; runId: string }
   | { name: "evalSet"; setId: string }
   /** 本体：总览、公共本体、场景（id 是本体资产 id）；tab 缺省是概览 */
@@ -67,6 +80,12 @@ export type Route =
   | { name: "publicLink"; token: string };
 
 const HOME: Route = { name: "home" };
+
+/** 「Kumi 助手 → 质量」：页签（缺省质量概览）与评估对象（?agent=，缺省 Kumi） */
+function qualityRoute(tab: string | undefined, query: string): Route {
+  const agentId = new URLSearchParams(query).get("agent");
+  return { name: "settings", tab: "assistant", quality: { tab: inList(EVAL_TABS, tab) ? tab : "overview", ...(agentId ? { agentId } : {}) } };
+}
 
 function inList<T extends readonly string[]>(list: T, v: string | undefined): v is T[number] {
   return v !== undefined && (list as readonly string[]).includes(v);
@@ -104,6 +123,7 @@ export function toHash(r: Route): string {
     case "asset":
       return `#/assets/${e(r.assetId)}`;
     case "settings":
+      if (r.tab === "assistant" && r.quality) return `#/settings/assistant/quality${r.quality.tab === "overview" ? "" : `/${r.quality.tab}`}${r.quality.agentId ? `?agent=${e(r.quality.agentId)}` : ""}`;
       return `#/settings/${r.tab}${r.add ? "?add=1" : r.checkout ? `?checkout=${r.checkout}` : ""}`;
     case "apps":
       return r.tab === "discover" ? "#/apps" : `#/apps/${r.tab}`;
@@ -111,8 +131,6 @@ export function toHash(r: Route): string {
       return "#/store";
     case "subscriptions":
       return r.ws ? `#/subscriptions?ws=${e(r.ws)}` : "#/subscriptions";
-    case "evals":
-      return `#/evals${r.tab === "overview" ? "" : `/${r.tab}`}${r.agentId ? `?agent=${e(r.agentId)}` : ""}`;
     case "evalRun":
       return `#/evals/runs/${e(r.runId)}`;
     case "evalSet":
@@ -148,10 +166,12 @@ export function fromLegacy(view: string, id = ""): Route {
     case "agent":
       return { name: "agent", agentId: id || "new" };
     case "tools":
-    case "mcp":
     case "skills":
+      return { name: "connections", tab: "skills" };
+    case "mcp":
+      return { name: "connections", tab: "mcp" };
     case "memory":
-      return { name: "connections", tab: view };
+      return { name: "settings", tab: "assistant" };
     case "artifacts":
       return { name: "assets" };
     case "settings":
@@ -204,7 +224,9 @@ function parse(raw: string): Route {
       const id = p.get("id");
       const q = p.get("q");
       const back = safeBack(p.get("back"));
-      return { name: "connections", tab: inList(CONNECTION_TABS, seg[1]) ? seg[1] : "tools", ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
+      if (seg[1] === "memory") return { name: "settings", tab: "assistant" };
+      const tab = seg[1] === "tools" ? "skills" : inList(CONNECTION_TABS, seg[1]) ? seg[1] : "integrations";
+      return { name: "connections", tab, ...(id ? { id } : q ? { q } : {}), ...(back ? { back } : {}) };
     }
     case "assets":
       if (seg[1]) return { name: "asset", assetId: seg[1] };
@@ -212,6 +234,7 @@ function parse(raw: string): Route {
     case "settings": {
       const tab = inList(SETTINGS_TABS, seg[1]) ? seg[1] : "models";
       const checkout = new URLSearchParams(query).get("checkout");
+      if (tab === "assistant" && seg[2] === "quality") return qualityRoute(seg[3], query);
       return {
         name: "settings",
         tab,
@@ -228,8 +251,8 @@ function parse(raw: string): Route {
     case "evals": {
       if (seg[1] === "runs" && seg[2]) return { name: "evalRun", runId: seg[2] };
       if (seg[1] === "sets" && seg[2]) return { name: "evalSet", setId: seg[2] };
-      const agentId = new URLSearchParams(query).get("agent");
-      return { name: "evals", tab: inList(EVAL_TABS, seg[1]) ? seg[1] : "overview", ...(agentId ? { agentId } : {}) };
+      // 旧地址 #/evals[/runs|/sets][?agent=]：评估收进了「Kumi 助手 → 质量」（附录 A-6）
+      return qualityRoute(seg[1], query);
     }
     case "ontology": {
       if (!seg[1]) return { name: "ontology" };

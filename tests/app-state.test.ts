@@ -90,8 +90,9 @@ test("等你处理：数量与「点了去哪」都看运行中会话的运行�
   assert.equal(nextPendingSession([]), null);
 });
 
-test("sessionMenuActions：查看者只能导出；已归档的显示取消归档", () => {
-  assert.deepEqual(sessionMenuActions(s("a", 1), "viewer"), ["export"]);
+test("sessionMenuActions：查看者没有操作；导出 JSON 只给编辑者以上（一致性审查附录 A-23）；已归档的显示取消归档", () => {
+  assert.deepEqual(sessionMenuActions(s("a", 1), "viewer"), []);
+  assert.deepEqual(sessionMenuActions(s("a", 1), "member"), ["rename", "archive", "delete"]);
   assert.deepEqual(sessionMenuActions(s("a", 1), "editor"), ["rename", "export", "archive", "delete"]);
   assert.deepEqual(sessionMenuActions(s("a", 1, { archived: 1 }), "owner"), ["rename", "export", "unarchive", "delete"]);
 });

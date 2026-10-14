@@ -9,7 +9,7 @@ import type { PlatformPack } from "./types.ts";
 
 export const GA4_PACK_VERSION = "1";
 const pack = { platform: "ga4" as const, version: GA4_PACK_VERSION };
-/** 每页 250 行（官方默认 10,000）：一次实时查询最多 1,000 行，按 250 一页才翻得了页、每页也远小于 256 KB */
+/** 每页 250 行（官方默认 10,000）：一次实时查询最多 1,000 行，按 250 一页才翻得了页、每页也很小 */
 const page = withPageSize(standardAction("ga4", "run_report")!.page, 250);
 const METRICS = [{ name: "sessions" }, { name: "engagedSessions" }, { name: "keyEvents" }];
 const metricMap = { sessions: { path: "/metricValues/0/value", scale: 1 }, engaged_sessions: { path: "/metricValues/1/value", scale: 1 }, key_events: { path: "/metricValues/2/value", scale: 1 } };

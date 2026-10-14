@@ -14,13 +14,15 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, MEMORY_CONTENT_MAX, type MemoryCategory, type PersonalMemoryItem, type PersonalMemorySettings } from "../../../shared/personal-memory.ts";
 import { LoadError, SettingsHeader } from "./SettingsHeader";
+import { MyAutoApprove } from "./assistant/MyAutoApprove";
+import type { Bootstrap } from "../../../shared/types";
 
 type Loaded = { settings: PersonalMemorySettings; items: PersonalMemoryItem[] };
 
 /** 一条记忆的来源说明（纯函数，可测）：来自哪段对话 / 已删除的对话 / 你修改过 */
 export function memorySourceText(m: Pick<PersonalMemoryItem, "source" | "origin">): string {
   if (m.origin === "user") return t("你修改过");
-  if (!m.source) return m.origin === "agent" ? t("你在对话里让 AI 记住的") : "";
+  if (!m.source) return m.origin === "agent" ? t("你在对话里让 Kumi 记住的") : "";
   if ("deleted" in m.source) return t("来自已删除的对话");
   return t("来自「{title}」", { title: m.source.title });
 }
@@ -118,11 +120,30 @@ export function MemoryRow({ item, onSaved, onDelete }: { item: PersonalMemoryIte
 }
 
 /**
+ * 整个工作空间的个人记忆开关（设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md §6）：只给所有者，放在「个性化」最后。
+ * 一致性审查附录 A-7：原来「数据与存储 → 个人记忆」和「Kumi 助手 → 记忆」两处都能改同一个开关，现在只在这里。
+ * 关掉后不再整理、不再注入；每个人已有的记忆保留，本人仍能查看、删除。整理用模型，计入用量（「记忆整理」）。
+ */
+export function WorkspaceMemorySwitch({ enabled, busy, onChange }: { enabled: boolean; busy: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <section aria-labelledby="memory-workspace" className="flex flex-col gap-3 border-t border-divider pt-5">
+      <h2 id="memory-workspace" className="m-0 text-ui font-semibold text-ink">
+        {t("整个工作空间")}
+      </h2>
+      <SwitchRow title={t("个人记忆")} description={t("关掉后，Kumi 不再为工作空间里的任何人整理或使用个人记忆；每个人已有的记忆保留。每个人的记忆只有本人看得到，所有者也看不到内容。整理会用模型，计入用量（「记忆整理」）。")}>
+        <Switch checked={enabled} disabled={busy} onCheckedChange={onChange} aria-label={t("整个工作空间的个人记忆")} />
+      </SwitchRow>
+    </section>
+  );
+}
+
+/**
  * 个性化（设计 docs/superpowers/specs/2026-10-12-personal-memory-design.md §6；叫法参照常见 AI 助手的「个性化 → 记忆」）：
- * 两个开关（参考已保存的记忆、参考聊天记录）、「关于你」列表（改、删、来源对话的链接）、导出、清空全部（二次确认）。
+ * 两个开关（参考已保存的记忆、参考聊天记录）、「关于你」列表（改、删、来源对话的链接）、导出、清空全部（二次确认）；
+ * 所有者另有整个工作空间的开关（附录 A-7：个人记忆的入口都收在这一页；账号菜单的「个性化」也打开这一页）。
  * 所有角色都能进；只看得到、改得了自己的。工作空间所有者整体关闭时开关不能用，已有的记忆仍能查看、修改、删除。
  */
-export function PersonalizationPage() {
+export function PersonalizationPage({ owner = false, refresh, data: boot }: { owner?: boolean; refresh?: () => Promise<void>; /** 自己的「以后自动执行」（UX 审查 #17）从 bootstrap 读 */ data?: Pick<Bootstrap, "assistant" | "resources"> }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,9 +172,22 @@ export function PersonalizationPage() {
   };
   const s = data?.settings;
   const off = s ? !s.workspaceEnabled : false;
+  const setWorkspace = async (v: boolean) => {
+    setBusy(true);
+    try {
+      await patch("/settings/personal-memory", { enabled: v });
+      toast.success(v ? t("已开启个人记忆") : t("已关闭个人记忆"));
+      await load();
+      await refresh?.().catch(() => {});
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
-      <SettingsHeader title={t("个性化")} description={t("让 AI 记住你是谁、在做什么、喜欢怎样的回答，并在新对话里自然用上。这些内容只有你自己看得到，只在这个工作空间里生效。")} />
+      <SettingsHeader title={t("个性化")} description={t("让 Kumi 记住你是谁、在做什么、喜欢怎样的回答，并在新对话里自然用上。这些内容只有你自己看得到，只在这个工作空间里生效。")} />
       {error && <LoadError what={t("个性化")} message={error} onRetry={() => void load()} />}
       {!data && !error && (
         <div className="mx-4 md:mx-8 flex items-center gap-2 text-ui text-ink-3">
@@ -165,17 +199,17 @@ export function PersonalizationPage() {
         <div className="mx-4 md:mx-8 mb-8 flex max-w-2xl flex-col gap-6">
           {off && (
             <p role="note" className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">
-              {t("工作空间所有者已关闭个人记忆：AI 不会整理或使用这些内容。已有的记忆保留，你仍可以查看、修改和删除。")}
+              {owner ? t("你关闭了整个工作空间的个人记忆（在本页最下面）：Kumi 不会整理或使用这些内容。已有的记忆保留，你仍可以查看、修改和删除。") : t("工作空间所有者已关闭个人记忆：Kumi 不会整理或使用这些内容。已有的记忆保留，你仍可以查看、修改和删除。")}
             </p>
           )}
           <section aria-labelledby="memory-switches" className="flex flex-col gap-3">
             <h2 id="memory-switches" className="m-0 text-ui font-semibold text-ink">
               {t("记忆")}
             </h2>
-            <SwitchRow title={t("参考已保存的记忆")} description={t("对话结束一段时间后，AI 会在后台整理关于你的角色、项目和偏好，在你和任何 Agent 的新对话里用上。也可以直接对它说「记住……」「忘掉……」。")}>
+            <SwitchRow title={t("参考已保存的记忆")} description={t("对话结束一段时间后，Kumi 会在后台整理关于你的角色、项目和偏好，在你之后的新对话里用上。也可以直接对它说「记住……」「忘掉……」。")}>
               <Switch checked={!off && s!.memory} disabled={busy || off} onCheckedChange={(v) => void toggle("memory", v)} aria-label={t("参考已保存的记忆")} />
             </SwitchRow>
-            <SwitchRow title={t("参考聊天记录")} description={t("新对话开始时，AI 会参考你以往对话的摘要，接着上次的进度聊。")}>
+            <SwitchRow title={t("参考聊天记录")} description={t("新对话开始时，Kumi 会参考你以往对话的摘要，接着上次的进度聊。")}>
               <Switch checked={!off && s!.chatHistory} disabled={busy || off} onCheckedChange={(v) => void toggle("chatHistory", v)} aria-label={t("参考聊天记录")} />
             </SwitchRow>
           </section>
@@ -198,7 +232,7 @@ export function PersonalizationPage() {
             </div>
             {data.items.length === 0 ? (
               <p className="m-0 rounded-md border border-dashed border-border-strong px-4 py-6 text-center text-ui text-ink-3">
-                {t("还没有关于你的记忆。和 AI 多聊几次，它会慢慢了解你；也可以直接对它说「记住……」。")}
+                {t("还没有关于你的记忆。和 Kumi 多聊几次，它会慢慢了解你；也可以直接对它说「记住……」。")}
               </p>
             ) : (
               <ul aria-label={t("关于你")} className="m-0 list-none rounded-lg border border-border-soft bg-surface px-4">
@@ -207,8 +241,10 @@ export function PersonalizationPage() {
                 ))}
               </ul>
             )}
-            <p className="m-0 mt-1 text-caption text-ink-3">{t("AI 不会记住密钥和密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字和一次性的请求。删除对话时它的摘要一起删除，由它整理出的记忆保留。")}</p>
+            <p className="m-0 mt-1 text-caption text-ink-3">{t("Kumi 不会记住密钥和密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字和一次性的请求。删除对话时它的摘要一起删除，由它整理出的记忆保留。")}</p>
           </section>
+          {boot && <MyAutoApprove data={boot} refresh={refresh} />}
+          {owner && s && <WorkspaceMemorySwitch enabled={s.workspaceEnabled} busy={busy} onChange={(v) => void setWorkspace(v)} />}
         </div>
       )}
       {deleting && (
@@ -216,7 +252,7 @@ export function PersonalizationPage() {
           open
           onClose={() => setDeleting(null)}
           title={t("删除这条记忆？")}
-          description={t("删除后，AI 在新对话里不再知道这一条：「{content}」", { content: deleting.content })}
+          description={t("删除后，Kumi 在新对话里不再知道这一条：「{content}」", { content: deleting.content })}
           confirmLabel={t("删除")}
           errorPrefix={t("删除失败：")}
           successMessage={t("已删除")}

@@ -109,7 +109,7 @@ export function useProjectPreview(assetId: string) {
         .catch((e) => {
           if (!alive) return;
           if (isTransientError(e)) setFailures((n) => n + 1);
-          else setState({ status: "failed", error: (e as Error).message });
+          else setState({ status: "failed", error: (e as Error).message, retryable: false });
         });
     }, delay);
     return () => {
@@ -121,7 +121,7 @@ export function useProjectPreview(assetId: string) {
     setState({ status: "starting", log: [t("正在准备执行环境…")] });
     post<ProjectPreviewState>(`/assets/${assetId}/preview${restart ? "?restart=1" : ""}`, {}, { timeoutMs: LONG_TIMEOUT_MS })
       .then(setState)
-      .catch((e) => setState({ status: "failed", error: (e as Error).message }));
+      .catch((e) => setState({ status: "failed", error: (e as Error).message, retryable: isTransientError(e) }));
   };
   return { state, start };
 }

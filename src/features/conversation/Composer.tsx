@@ -1,6 +1,6 @@
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, AtSign, BookOpen, Bot, Brain, ChevronDown, ChevronUp, CircleAlert, CornerDownLeft, FileText, Paperclip, Pencil, Plus, RotateCw, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowLeftRight, ArrowUp, AtSign, BookOpen, BookPlus, Bot, Brain, Check, ChevronDown, Compass, Hammer, ChevronUp, CircleAlert, CornerDownLeft, FileText, Network, Paperclip, Pencil, Plug, Plus, RotateCw, ShieldCheck, Square, X, type LucideIcon } from "lucide-react";
 import type { AgentConfig } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -34,7 +34,7 @@ import { argsFromForm, formFromArgs, quoteArgs, templateSchema } from "./templat
 import { REASONING_OPTIONS } from "@/features/agents/runtime";
 import { t } from "@/lib/i18n";
 
-import type { ApprovalMode } from "../../../shared/approval-mode";
+import { approvalModesUpTo, capApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 
 export type ReasoningLevel = AgentConfig["reasoningLevel"];
 export type { ApprovalMode };
@@ -93,7 +93,8 @@ type Props = {
    * 确认方式（作用于这个会话）：只有能编辑 Agent 的人能改，其余只读显示；note：悬停补充说明（点名的 Agent 用自己的设置时）；
    * sandbox：Agent 有执行环境工具、且工作空间配好了执行服务（否则不列「重要操作时询问」）
    */
-  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean; noSolo?: boolean };
+  /** cap：最宽松能选到哪一档（Kumi 会话 = 所有者在「权限与执行」里设的确认方式）；更宽松的档位不列出 */
+  approval?: { value: ApprovalMode; canChange: boolean; onChange?: (v: ApprovalMode) => void; note?: string; sandbox?: boolean; cap?: ApprovalMode };
   /**
    * 会话里 @ 点名 Agent（docs/superpowers/specs/2026-10-08-at-agent-design.md §2，2026-10-09 方案 A）：点名了就在输入框开头显示
    * 「↪ Y ×」、上方一行「这条由 Y 回答 · × 改回 X」；光标在开头按退格也改回。底栏不显示 Agent。
@@ -103,7 +104,21 @@ type Props = {
   agentGroup?: AgentGroupSource;
   /** 输入框为空时按 ↑：取回上一条消息（连同它的点名）；取回了返回 true */
   onRecall?: () => boolean;
+  /**
+   * 「+」菜单里的「让 Kumi 搭」（Kumi 的搭建模式，2026-10-13 二）：选中后输入框上方是可移除的标签，发送时显式进入这种搭建；
+   * 不选时 Kumi 按意图进入。没权限的项由调用方不放进 options（不置灰）。
+   */
+  build?: {
+    options: { id: string; label: string }[];
+    value: string | null;
+    onChange: (id: string | null) => void;
+    /** 标签上显示的（入口按钮带来的对象名，例如「接数据 · Shopify」「搭本体 · 场景本体」）与悬停说明；不给就用选项名 */
+    chip?: { label: string; title?: string; /** 入口带来的搭建对象（写进 data- 属性，走查与测试读它；意图不再存本地存储） */ target?: { id?: string; name?: string; layer?: string } };
+  };
 };
+/** 「让 Kumi 搭」每种搭建的图标：与侧栏、首页「试试」、连接与能力里同一个对象的图标一致（本体 / 接入数据 / 应用 / 技能 / MCP） */
+const BUILD_ICON: Record<string, LucideIcon> = { ontology: Network, integration: ArrowLeftRight, app: Compass, skill: BookPlus, mcp: Plug };
+const buildIcon = (id: string): LucideIcon => BUILD_ICON[id] ?? Hammer;
 /** 输入框里的一个附件。previewUrl：图片的本地预览（blob:）；uploadId：上传成功后服务端给的 id */
 export type ComposerAttachment = {
   id: string;
@@ -140,12 +155,18 @@ export const APPROVAL_MODES: { value: ApprovalMode; label: string; description: 
   { value: "sandbox", label: t("重要操作时询问"), description: t("在隔离的执行环境里执行代码、改文件直接做；写入外部系统、发出去的操作仍先问你") },
   { value: "solo", label: t("自动运行"), description: t("不停下来问你，所有操作直接执行（包括写入外部系统），每一步都留记录；适合你不在场时跑完整个任务") },
 ];
-/** 底栏列出的档位与当前显示的档位：没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」 */
-export function approvalChoices(value: ApprovalMode, sandbox: boolean, noSolo = false): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
-  // noSolo：主助手 Kumi 的写操作每次确认（单一主助手设计 §3.1），只列「始终询问 / 重要操作时询问」
-  const all = noSolo ? APPROVAL_MODES.filter((m) => m.value !== "solo") : APPROVAL_MODES;
-  const v = noSolo && value === "solo" ? "ask" : value;
-  if (sandbox) return { options: all, shown: v };
+/** 窄处的短标签 */
+const APPROVAL_SHORT: Record<ApprovalMode, () => string> = { ask: () => t("approval-short::询问"), sandbox: () => t("approval-short::重要时问"), solo: () => t("approval-short::自动运行") };
+/**
+ * 底栏列出的档位与当前显示的档位：普通 Agent 没有代码执行时只有「始终询问 / 自动运行」，「重要操作时询问」显示成「始终询问」。
+ * Kumi 会话（有上限 cap）不改写：档位与「权限与执行」同一套，会话没设时显示所有者设的默认值（与服务端 effectiveApprovalMode 一致）。
+ */
+export function approvalChoices(value: ApprovalMode, sandbox: boolean, cap?: ApprovalMode): { options: typeof APPROVAL_MODES; shown: ApprovalMode } {
+  // 比上限宽松的档位不列出（不置灰）；当前值超过上限时（设置后来收紧了）按上限显示，与服务端一致
+  const allowed = approvalModesUpTo(cap);
+  const all = APPROVAL_MODES.filter((m) => allowed.includes(m.value));
+  const v = capApprovalMode(value, cap);
+  if (sandbox || cap) return { options: all, shown: v };
   return { options: all.filter((m) => m.value !== "sandbox"), shown: v === "sandbox" ? "ask" : v };
 }
 export const APPROVAL_MODE_LABEL = Object.fromEntries(APPROVAL_MODES.map((m) => [m.value, m.label])) as Record<ApprovalMode, string>;
@@ -327,8 +348,19 @@ export function Composer(p: Props) {
   const status = !limitHint && !blocker ? p.status : null;
   const hasSkills = commands.some((c) => c.kind === "skill");
   const hasTemplates = commands.some((c) => c.kind === "template");
-  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther;
-  const chips = !!chosen || references.length > 0 || attachments.length > 0;
+  const buildOptions = p.build?.options ?? [];
+  const buildChosen = p.build?.value ? (buildOptions.find((o) => o.id === p.build!.value) ?? null) : null;
+  // 「+」的名字写全里面有什么：有「让 Kumi 搭」时也写上（读屏与悬停）
+  const plusLabel = buildOptions.length ? t("添加附件、引用资产、使用技能，或让 Kumi 搭") : t("添加附件、引用资产、使用技能或模板");
+  const plusMenu = !!p.onAttach || !!p.onAddReference || commands.length > 0 || canAskOther || buildOptions.length > 0;
+  const chips = !!chosen || references.length > 0 || attachments.length > 0 || !!buildChosen;
+  const BuildChipIcon = buildChosen ? buildIcon(buildChosen.id) : Hammer;
+  const buildChipLabel = buildChosen ? (p.build?.chip?.label ?? buildChosen.label) : "";
+  /** 取消「让 Kumi 搭」：标签的 × 卸载了，焦点回到输入框（不落到 <body>） */
+  const clearBuild = () => {
+    p.build?.onChange(null);
+    focusText();
+  };
   const inlinePicker = popup && (popup.type === "ref" || popup.type === "slash") && popup.inline;
   // 会话页刚打开时技能与模板还没到（commands 为空，canCommand 是 false）：这时打的「/week」不会弹出选择，等列表到了也不会再弹
   // （composer 走查 en「会话 模板表单」一步的根因）。列表到了以后，如果光标前正好是「/查询词」，补开一次
@@ -442,6 +474,25 @@ export function Composer(p: Props) {
       )}
       {chips && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5" data-composer-chips>
+          {buildChosen && (
+            <span
+              data-composer-chip="build"
+              data-build-capability={buildChosen.id}
+              data-build-target-id={p.build?.chip?.target?.id}
+              data-build-target-name={p.build?.chip?.target?.name}
+              data-build-target-layer={p.build?.chip?.target?.layer}
+              title={p.build?.chip?.title ?? t("这条消息发出后，Kumi 进入「{name}」一步步带你做", { name: buildChosen.label })}
+              className={cn(CHIP, "border-border-strong bg-surface-2 text-ink")}
+            >
+              <BuildChipIcon className="size-3.5 shrink-0 text-ink-3" aria-hidden />
+              <span className="min-w-0 truncate">{buildChipLabel}</span>
+              {!readonly && (
+                <button type="button" aria-label={t("取消「{name}」", { name: buildChosen.label })} title={t("移除")} className={CHIP_X} onClick={clearBuild}>
+                  <X className="size-3" />
+                </button>
+              )}
+            </span>
+          )}
           {chosen && (
             <CommandChip
               command={chosen.command}
@@ -554,7 +605,7 @@ export function Composer(p: Props) {
         {plusMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t("添加附件、引用资产、使用技能或模板")} title={t("添加附件、引用资产、使用技能或模板")} disabled={readonly}>
+              <Button variant="ghost" size="icon-sm" aria-label={plusLabel} title={plusLabel} disabled={readonly}>
                 <Plus />
               </Button>
             </DropdownMenuTrigger>
@@ -602,6 +653,24 @@ export function Composer(p: Props) {
                   <span className="flex-1">{t("插入模板")}</span>
                   <kbd className="font-sans text-micro text-ink-3">/</kbd>
                 </DropdownMenuItem>
+              )}
+              {buildOptions.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-micro font-medium text-ink-3">{t("让 Kumi 搭")}</DropdownMenuLabel>
+                  {buildOptions.map((o) => {
+                    const on = p.build!.value === o.id;
+                    const Icon = buildIcon(o.id);
+                    // 已选的再点一次 = 取消（与标签的 × 一样）；读屏按勾选项读出「已选」
+                    return (
+                      <DropdownMenuItem key={o.id} data-build-option={o.id} role="menuitemcheckbox" aria-checked={on} onSelect={() => p.build!.onChange(on ? null : o.id)}>
+                        <Icon />
+                        <span className="flex-1">{o.label}</span>
+                        {on && <Check className="size-3.5 text-ink-3" aria-hidden />}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </>
               )}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -672,7 +741,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
           disabled={disabled}
           data-reasoning={overridden ? "override" : "agent"}
           aria-label={overridden ? t("思考等级：{level}（只对这一条消息生效）", { level: REASONING_LABEL[level] }) : label}
-          title={overridden ? t("只对这一条消息生效，发送后恢复 Agent 的设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
+          title={overridden ? t("只对这一条消息生效，发送后恢复默认设置") : t("思考等级：越高想得越久、回答越慢、费用越高；只对这一条消息生效")}
           className={cn(BAR_BUTTON, overridden && "bg-accent-soft text-accent-ink hover:text-accent-ink")}
         >
           <Brain className="size-3.5" />
@@ -684,7 +753,7 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
         <DropdownMenuLabel>{t("思考等级 · 只对这一条消息生效")}</DropdownMenuLabel>
         <p className="m-0 px-2 pb-1.5 text-caption text-ink-3">{t("越高想得越久、回答越慢、费用越高。")}</p>
         <DropdownMenuRadioGroup value={value ?? "__agent"} onValueChange={(v) => onChange(v === "__agent" ? null : (v as ReasoningLevel))}>
-          <DropdownMenuRadioItem value="__agent">{t("跟随 Agent 设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="__agent">{t("跟随默认设置（{level}）", { level: REASONING_LABEL[agentLevel] })}</DropdownMenuRadioItem>
           <DropdownMenuSeparator />
           {REASONING_OPTIONS.map((o) => (
             <DropdownMenuRadioItem key={o.value} value={o.value}>
@@ -697,8 +766,10 @@ function ReasoningControl({ value, agentLevel, onChange, disabled }: NonNullable
   );
 }
 
-function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true, noSolo = false }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
-  const { options, shown } = approvalChoices(value, sandbox, noSolo);
+function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox = true, cap }: NonNullable<Props["approval"]> & { disabled?: boolean }) {
+  const { options, shown } = approvalChoices(value, sandbox, cap);
+  // 上限挡掉了更宽松的档位：菜单底部说明一行（谁设的、在哪改），不让人以为功能没了
+  const capped = !!cap && cap !== "solo";
   const current = APPROVAL_MODES.find((m) => m.value === shown) ?? APPROVAL_MODES[0];
   const readOnlyNote = t("只有能编辑这个 Agent 的人能改");
   const heading = t("确认方式 · 作用于这个会话");
@@ -711,7 +782,7 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
     if (v !== "solo") return onChange?.(v);
     ask({
       title: t("切换到自动运行？"),
-      description: t("这个会话里，Agent 会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
+      description: t("这个会话里会直接执行所有操作，包括写入外部系统、发出消息，不再先问你；每一步都会留记录。随时可以换回来。"),
       confirmLabel: t("切换到自动运行"),
       tone: "primary",
       onConfirm: async () => onChange?.("solo"),
@@ -733,6 +804,8 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
             className={cn(BAR_BUTTON, shown === "solo" && "bg-warn-bg text-warn-fg hover:bg-warn-bg hover:text-warn-fg")}
           >
             <ShieldCheck className="size-3.5" />
+            {/* 窄处保留短标签（一致性审查附录 A-22：只剩图标时看不出是什么） */}
+            <span className="truncate @min-[520px]:hidden">{APPROVAL_SHORT[shown]()}</span>
             <span className="hidden truncate @min-[520px]:inline">{current.label}</span>
             <ChevronDown className="size-3 text-ink-3" />
           </Button>
@@ -749,6 +822,11 @@ function ApprovalControl({ value, canChange, onChange, disabled, note, sandbox =
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
+          {capped && (
+            <p data-approval-cap className="m-0 px-2 pb-1.5 pt-1 text-caption text-ink-3">
+              {t("更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放")}
+            </p>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {/* 自动运行（多半是 Agent 的默认）：警示色 + 一句后果，不用点开菜单也知道写操作不会先问人（r7 走查）；窄处只留给读屏 */}
@@ -946,7 +1024,11 @@ function AttachmentChip({ a, onRemove, onRetry }: { a: ComposerAttachment; onRem
           {...(pct !== undefined ? { "aria-valuenow": pct } : {})}
           className="absolute inset-x-0 bottom-0 h-0.5 bg-border-soft"
         >
-          <div className={cn("h-full bg-accent-ink transition-[width] duration-panel", pct === undefined && "w-1/3 animate-pulse")} style={pct !== undefined ? { width: `${Math.max(4, pct)}%` } : undefined} />
+          {/* 进度用 scaleX 画（门槛 M09：只动 transform / opacity，不过渡宽度） */}
+          <div
+            className={cn("h-full origin-left bg-accent-ink", pct === undefined ? "w-1/3 animate-pulse" : "w-full transition-transform duration-panel")}
+            style={pct !== undefined ? { transform: `scaleX(${Math.max(4, pct) / 100})` } : undefined}
+          />
         </div>
       )}
     </li>

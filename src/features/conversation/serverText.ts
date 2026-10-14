@@ -5,6 +5,35 @@
  */
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
+import { LOOP_STOP_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL } from "../../../shared/run-guard.ts";
+
+/**
+ * 运行保护的提示（服务端落库的是写「Agent」的固定原文）：显示时主语换成这次的回答者（Kumi，或子 Agent 的名字），
+ * 写用户关心的结果（UX 审查 #7）。zh 也走这张表。
+ */
+const WHO: Record<string, string> = {
+  [LOOP_STOP_REASON]: msg("{name} 一直在重复同样的操作，已停下"),
+  [NOTICE_FINAL_LOOP]: msg("{name} 在重复同样的操作，已请它用现有结果回答"),
+  [NOTICE_FINAL_TURNS]: msg("步骤数到了上限，{name} 先用现有结果给出总结"),
+  [NOTICE_FINAL_TIME]: msg("运行时间到了上限，{name} 先用现有结果给出总结"),
+  [NOTICE_FINAL_CREDITS]: msg("积分已用完，{name} 先用现有结果给出总结"),
+  [NOTICE_REMIND]: msg("提醒 {name} 收尾：在重复同样的调用"),
+  [NOTICE_REMIND_FAIL]: msg("提醒 {name} 换个做法：反复遇到同一个错误"),
+  [NOTICE_ASK]: msg("提醒 {name} 提问：说要先问清信息，但没有发出问题"),
+  [NOTICE_TOOL]: msg("提醒 {name} 调用工具：说要出卡片或调用工具，但没有调用"),
+  [NOTICE_SWALLOWED]: msg("请 {name} 重发工具调用：上一次的调用没有送达"),
+};
+
+/** 纯内部机制的提示（平台提醒 Kumi 提问、收尾、换做法、重发）：只记进运行详情（展开的步骤列表），不进转录正文 */
+const INTERNAL = new Set<string>([NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED]);
+
+/** 子 Agent 转发来的提示：「子 Agent 名 · 原文」 */
+const forwarded = (text: string): { agent: string; notice: string } | null => {
+  const i = text.lastIndexOf(" · ");
+  return i > 0 && WHO[text.slice(i + 3)] ? { agent: text.slice(0, i), notice: text.slice(i + 3) } : null;
+};
+
+export const isInternalNotice = (text: string): boolean => INTERNAL.has(text) || INTERNAL.has(forwarded(text)?.notice ?? "");
 
 /** 整句固定的文案 */
 const EXACT = new Set<string>([
@@ -35,6 +64,10 @@ const EXACT = new Set<string>([
   msg("积分已用完，这一轮请 Agent 先写出总结"),
   // 计费：积分用完、收尾轮也没写出总结（或评估运行）时的停止原因（shared/run-guard.ts 的 CREDITS_STOP_REASON）
   msg("积分已用完，运行已停止"),
+  // 恢复批 V1（server/engine/recovery.ts）：重启 / 接管后接着跑的提示、开始处理前就退出的运行
+  msg("服务重启后，这次运行已自动接着进行。"),
+  msg("原来处理这次运行的服务实例失联，已由当前实例接着运行。"),
+  msg("服务在这条消息开始处理之前退出，消息没有发出，请重新发送。"),
 ]);
 
 /** 带变量的句式：正则的命名分组就是占位符；句式之间可能直接首尾相连（recovery.ts 把几句拼成一段） */
@@ -51,6 +84,8 @@ const PATTERNS: [RegExp, string][] = [
   [/另有等待审批的(?<names>.*?)尚未执行，审批已失效。/, msg("另有等待审批的{names}尚未执行，审批已失效。")],
   // i18n-ignore：匹配服务端中断收尾说明（recovery.ts）的固定句式
   [/服务在上次运行等待审批的(?<names>.*?)时退出；尚未执行，审批已失效。/, msg("服务在上次运行等待审批的{names}时退出；尚未执行，审批已失效。")],
+  // i18n-ignore：匹配恢复时被打断的工具调用说明（recovery.ts recordResumedInterruptions）的固定句式
+  [/服务在执行(?<tools>.*?)时退出，结果未知，系统不会自动重试；如再次以同样的参数调用其中有副作用的工具，会先请你确认。/, msg("服务在执行{tools}时退出，结果未知，系统不会自动重试；如再次以同样的参数调用其中有副作用的工具，会先请你确认。")],
   // i18n-ignore：匹配服务端中断收尾说明（recovery.ts）的固定句子
   [/服务在上次运行期间退出；运行已中止，外部动作不会自动重试，请核实执行记录。/, msg("服务在上次运行期间退出；运行已中止，外部动作不会自动重试，请核实执行记录。")],
   // i18n-ignore：匹配服务端中断收尾说明（recovery.ts）的固定句式
@@ -59,9 +94,13 @@ const PATTERNS: [RegExp, string][] = [
   [/^(?<agent>[^\n]+?) · (?<notice>已提醒收尾：Agent 在重复同样的调用|已提醒换个做法：Agent 反复遇到同一个错误|已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具|已达到最大轮数，最后一轮请 Agent 写出总结|已达到运行时间上限，最后一轮请 Agent 写出总结|已提醒提问：Agent 说要先问清信息，但没有发出问题|已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用|已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字|积分已用完，这一轮请 Agent 先写出总结)$/, msg("{agent} · {notice}")],
 ];
 
-/** 把服务端产出的固定提示翻译成当前语言；认不出的文本原样返回 */
-export function serverText(text: string): string {
-  if (!text || locale() === "zh") return text;
+/** 把服务端产出的固定提示翻译成当前语言；认不出的文本原样返回。who：这次的回答者名（运行保护的提示用它作主语，默认 Kumi） */
+export function serverText(text: string, who?: string): string {
+  if (!text) return text;
+  if (WHO[text]) return t(WHO[text], { name: who || "Kumi" });
+  const fw = forwarded(text);
+  if (fw) return t(WHO[fw.notice], { name: fw.agent });
+  if (locale() === "zh") return text;
   if (EXACT.has(text)) return t(text);
   // 英文句子之间要空格；中文 / 日文直接相连
   const sep = locale() === "en" ? " " : "";

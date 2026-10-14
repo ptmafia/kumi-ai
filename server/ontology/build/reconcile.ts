@@ -6,7 +6,7 @@
  * - 结果带差异百分比、是否在容差内、差异来源提示（币种、时区、截断）。不落盘。
  */
 import { ApiError, resources, type Context } from "../../store";
-import { callIntegration } from "../../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { applyMapExpr, getPointer, setPointer } from "../../../shared/ontology/map-expr.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
@@ -78,7 +78,7 @@ async function platformTotal(ctx: Context, integ: Resource<IntegrationConfig>, p
   for (let call = 0; call < LIVE_MAX_CALLS; call++) {
     let res;
     try {
-      res = await callIntegration(ctx, integ, spec.action, input, { signal });
+      res = await callIntegration(ctx, integ, spec.action, input, { signal, maxBytes: engineMaxResponseBytes() });
     } catch (e) {
       if (e instanceof ApiError) return { error: e.code === "integration_not_connected" ? { message: msg("「{name}」还没连接，连接后才能对账"), params: { name: integ.name } } : { message: e.source, params: e.params } };
       throw e;
@@ -133,7 +133,7 @@ export async function reconcile(ctx: Context, rt: OntologyRuntime, specs: Reconc
     if (!picked.length) {
       const s = sources.find((x) => !spec.platform || sourcePlatform(x) === spec.platform);
       const label = platformLabel(spec.platform ?? (s ? sourcePlatform(s) : "unknown"), s?.integration ?? "");
-      results.push({ measure: spec.measure, title, source: label, platform: spec.platform ?? "unknown", integration: s?.integration ?? "", error: s && integrations.get(s.integration) ? { message: msg("集成「{name}」没有对账要用的读动作「{action}」：让集成构建助手补上"), params: { name: integrations.get(s.integration)!.name, action: spec.action } } : { message: msg("还没接入{platform}，接入后才能对账"), params: { platform: label || spec.platform || "" } } });
+      results.push({ measure: spec.measure, title, source: label, platform: spec.platform ?? "unknown", integration: s?.integration ?? "", error: s && integrations.get(s.integration) ? { message: msg("集成「{name}」没有对账要用的读动作「{action}」：让 Kumi 补上"), params: { name: integrations.get(s.integration)!.name, action: spec.action } } : { message: msg("还没接入{platform}，接入后才能对账"), params: { platform: label || spec.platform || "" } } });
       continue;
     }
     // 临时的简单指标：只有这个度量、没有维度

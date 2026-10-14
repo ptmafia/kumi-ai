@@ -1,8 +1,8 @@
 // 应用的持续迭代（docs/superpowers/specs/2026-10-07-app-creation-design.md §2）：发布时取项目源码存快照，
 // 在新会话里把应用（或团队模板）的源码恢复到沙箱接着改。
+import { type ChordContext } from "../agent-types.ts";
 import { posix } from "node:path";
 import { unzipSync } from "fflate";
-import type { Context as ChordContext } from "@earendil-works/pi-agent-core";
 import { fail, resource, type Context } from "../../store";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { Resource } from "../../../shared/types.ts";

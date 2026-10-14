@@ -151,7 +151,7 @@ test("验证规则页签渲染旧形状：不崩，写出降级文案与修正�
   );
   assert.match(html, /这条验证规则写法不完整：缺少作用的类型/);
   assert.match(html, /data-ontology-constraint-problem="test_rows_excluded"/);
-  assert.match(html, /交给构建助手修正/);
+  assert.match(html, /交给 Kumi 修正/);
   assert.match(
     html,
     /一个营销活动最多包含 50 个广告活动/,
@@ -181,7 +181,7 @@ test("验证规则页签渲染旧形状：不崩，写出降级文案与修正�
     }),
   );
   assert.match(ro, /这条验证规则写法不完整/);
-  assert.doesNotMatch(ro, /交给构建助手修正/);
+  assert.doesNotMatch(ro, /交给 Kumi 修正/);
 });
 
 test("SectionBoundary：没出错时原样渲染；出错时只换成这一块的提示（错误信息 + 重试）", () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { scrollMotion } from "@/lib/motion";
 
 /**
  * 流式输出时跟随到底部（从旧 Conversations.tsx 的 StickToBottom 搬来，阈值 64px）：
@@ -37,7 +38,7 @@ export function useStickToBottom(el: HTMLElement | null) {
   const scrollToBottom = useCallback(() => {
     if (!el) return;
     stick.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    el.scrollTo({ top: el.scrollHeight, behavior: scrollMotion() });
   }, [el]);
   return { atBottom, scrollToBottom };
 }

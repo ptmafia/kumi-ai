@@ -1,6 +1,6 @@
 /**
  * 周报读取（计划 M2-3 readWeeklyReport；设计 §3.4 第 1、4 步）：团队上传的周报 / 投放表 → 整张表 + 列画像 + 报告期间，
- * 给了本体定义时再按受限词表（指标 + 分组方式）给每列提出候选。构建助手在这个基础上用 propose_mapping 补充判断，
+ * 给了本体定义时再按受限词表（指标 + 分组方式）给每列提出候选。搭建模式在这个基础上用 propose_mapping 补充判断，
  * 再用 checkColumnMapping 校验（候选必须在词表内、类型合得上、数字与 previewMetric 一致 ±1%）。
  */
 import { msg } from "../../../shared/i18n/index.ts";

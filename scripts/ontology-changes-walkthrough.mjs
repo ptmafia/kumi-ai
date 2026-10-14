@@ -196,7 +196,7 @@ try {
   await page.waitForTimeout(800);
 
   let sessionId = "";
-  await step("01 准备：发布公共本体、构建助手用假模型", async () => {
+  await step("01 准备：发布公共本体、Kumi 用假模型", async () => {
     await page.goto(base + "/#/ontology");
     await page.waitForTimeout(600);
     const cur = await api("GET", "/ontology/core");
@@ -204,12 +204,11 @@ try {
     if (r.status >= 300) throw new Error("保存草稿失败 " + JSON.stringify(r.body));
     const p = await api("POST", "/ontology/core/publish", { expectedDraftHash: r.body.data.draftHash });
     if (p.status >= 300) throw new Error("发布失败 " + JSON.stringify(p.body));
-    const { agentId } = (await api("POST", "/ontology/assistant", {})).body;
-    const a = (await api("GET", `/resources/${agentId}`)).body;
+    // 本体搭建在 Kumi 的搭建模式里（S2-2）：Kumi 用假模型的连接，会话带 build 进入本体搭建
     const pr = (await api("GET", "/bootstrap")).body.resources.find((x) => x.kind === "provider");
-    const u = await api("PUT", `/resources/${agentId}`, { kind: "agent", name: a.name, data: { ...a.data, providerId: pr.id, model: "fake-ontology" } });
-    if (u.status >= 300) throw new Error("改助手模型失败 " + JSON.stringify(u.body));
-    const s = await api("POST", "/sessions", { agentId });
+    const u = await api("PUT", "/settings/assistant", { providerId: pr.id });
+    if (u.status >= 300) throw new Error("改 Kumi 模型失败 " + JSON.stringify(u.body));
+    const s = await api("POST", "/sessions", { build: { kind: "ontology" } });
     sessionId = s.body.id;
     const run = await api("POST", `/sessions/${sessionId}/runs`, { input: "[变更] 按周报把预算口径改一下，再加主推渠道和负责小组" });
     if (run.status >= 300) throw new Error("运行失败 " + JSON.stringify(run.body));

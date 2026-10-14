@@ -12,7 +12,6 @@
 //   - 来源会话的状态条：review_updated 事件（会话有运行在跑时推到这次运行的事件流）+ GET /sessions/:id/reviews。
 import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, MoreThan } from "typeorm";
-import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { repo } from "../db/data-source.ts";
 import { AssetGrants, AssetReviews, Memberships, Notifications, ReviewResponses, ReviewReviewers, Sessions, Users, type ReviewDetailRow } from "../db/entities.ts";
 import { ApiError, audit, authorize, fail, now, ownSession, requireRun, transaction, type Context } from "../store";
@@ -21,7 +20,6 @@ import { notify } from "../assets/notifications";
 import { emit } from "../runtime";
 import { log } from "../log";
 import { findCard } from "./cards/actions";
-import { cascadeLanes } from "./concurrency";
 import { onRunFinished } from "./run-hooks";
 import { normalizeLocale, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { CardDetails } from "../../shared/cards/types.ts";
@@ -448,21 +446,10 @@ async function continueSession(ctx: Context, sessionId: string, agentId: string,
   }
 }
 
-/** 追加可见的「评审结论」消息：空闲时直接写主分支；本实例正在运行时交给 lane（harness 在本次运行结束时提交）；否则稍后再写 */
-async function appendResult(ctx: Context, sessionId: string, agentId: string, activeRun: string | null, message: any): Promise<boolean> {
-  if (!activeRun) {
-    const { appendToIdleSession } = await import("./branches");
-    try {
-      await appendToIdleSession(ctx, sessionId, agentId, message);
-      return true;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) return false;
-      throw e;
-    }
-  }
-  const lane = cascadeLanes.get(activeRun);
-  if (!lane) return false;
-  await lane.appendMessage(message, BACKGROUND_CONTEXT);
+/** 追加可见的「评审结论」消息：经 durable 宿主提交（空闲时立即落进记录，运行中排到下一个边界），不需要等运行结束 */
+async function appendResult(ctx: Context, sessionId: string, _agentId: string, _activeRun: string | null, message: any): Promise<boolean> {
+  const { appendDurableNote } = await import("./durable/write.ts");
+  await appendDurableNote(ctx.workspaceId, sessionId, message);
   return true;
 }
 

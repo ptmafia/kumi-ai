@@ -264,6 +264,11 @@ test("给 Agent 用的工具：列出工具（写入类标「需要你确认」�
   assert.match(html, /写作助手/);
   assert.match(html, /客服/);
   assert.match(html, /aria-checked="true"[\s\S]*?写作助手|写作助手[\s\S]*?aria-checked="true"/);
+  // 可选项用 toolAgentChoices（Kumi 在首位）；插槽用的 agents 不含 Kumi
+  const withKumi = renderToStaticMarkup(
+    h(AppToolAgentsView, { detail: withTools({ agents: [{ id: "agent_1", name: "写作助手" }], toolAgentChoices: [{ id: "kumi_1", name: "Kumi" }, { id: "agent_1", name: "写作助手" }] }), busy: false, onChange() {} } as any),
+  );
+  assert.match(withKumi, /Kumi[\s\S]*写作助手/);
   const none = renderToStaticMarkup(h(AppToolAgentsView, { detail: detail(), busy: false, onChange() {} } as any));
   assert.match(none, /没有提供工具/);
 });

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   UPDATE_BODY_LIMIT,
   assetAgentName,
+  assetSourceLabel,
   assetUpdateBaseBytes,
   assetCardMeta,
   assetDescriptionUpdate,
@@ -45,6 +46,15 @@ test("assetAgentName / assetCardMeta：来源 Agent 与日期；来源没有或�
   assert.equal(assetCardMeta(asset("x"), resources), "落地页诊断助手 · 9/28");
   assert.equal(assetAgentName(asset("x", { agentId: "gone" }), resources), "来源 Agent 已删除");
   assert.equal(assetAgentName(asset("x", { agentId: "" }), resources), "没有来源 Agent");
+});
+
+test("assetSourceLabel：资产页头的来源段——没有来源不显示（null），Kumi 写「Kumi」，Agent 写名字，已删除写明（UX 审查 #3）", () => {
+  assert.equal(assetSourceLabel(asset("x", { agentId: "" }), resources), null);
+  assert.equal(assetSourceLabel(asset("x"), resources), "落地页诊断助手");
+  assert.equal(assetSourceLabel(asset("x", { agentId: "gone" }), resources), "来源已删除");
+  assert.equal(assetSourceLabel(asset("x", { agentId: "k" }), [...resources, { ...agent("k", "Kumi 内部名"), data: { system: "kumi" } }]), "Kumi");
+  assert.equal(assetSourceLabel(asset("x", { agentId: "k2" }), resources, "k2"), "Kumi", "Kumi 不在资源里时按工作空间的 Kumi id 认");
+  assert.equal(assetCardMeta(asset("x", { agentId: "" }), resources), formatDay(asset("x").updatedAt), "卡片没有来源时只写日期");
 });
 
 test("assetSourceOptions / filterAssets：全部、按来源 Agent、没有来源的归一组（spec §11.1）", () => {
@@ -131,7 +141,8 @@ const header = (over: any = {}) =>
   renderToStaticMarkup(
     h(AssetHeader, {
       name: "落地页诊断报告",
-      meta: "落地页诊断助手 · v2 · 更新于 9/28 19:26",
+      source: "Kumi",
+      meta: "v2 · 更新于 9/28 19:26",
       description: "",
       canEdit: true,
       blockedFor: () => null,
@@ -143,7 +154,7 @@ const header = (over: any = {}) =>
       session: "ok",
       onOpenSession() {},
       versionValue: "current",
-      versionOptions: [{ value: "current", label: "当前 · v2" }],
+      versionOptions: [{ value: "current", label: "当前 · v2", short: "v2", hint: "当前" }],
       versionsLoading: false,
       onVersion() {},
       onBack() {},
@@ -156,7 +167,8 @@ const header = (over: any = {}) =>
 
 test("AssetHeader（可编辑）：衬线名称、来自会话、版本选择、下载、新窗口、⋯；描述可以编辑", () => {
   const html = header();
-  assert.match(html, /<h1 class="[^"]*font-serif[^"]*">落地页诊断报告<\/h1>/);
+  // 名称截断时悬停看全文（门槛 M03）：h1 带 title
+  assert.match(html, /<h1 class="[^"]*font-serif[^"]*"[^>]*title="落地页诊断报告"[^>]*>落地页诊断报告<\/h1>/);
   assert.match(html, />来自会话 ↗<\/button>/);
   assert.match(html, /aria-label="查看版本"/);
   assert.match(html, /<button[^>]*aria-label="下载"/); // 只放图标，无障碍名称不变
@@ -164,6 +176,22 @@ test("AssetHeader（可编辑）：衬线名称、来自会话、版本选择、
   assert.match(html, /aria-label="资产操作"/);
   assert.match(html, />编辑描述<\/button>/);
   assert.match(html, /没有描述/);
+});
+
+test("AssetHeader：来源段「Kumi · 来自会话 ↗」挨着写；没有来源时不显示来源段（UX 审查 #3）", () => {
+  assert.match(header(), />Kumi<\/span><span[^>]*>·<\/span><button[^>]*>来自会话 ↗<\/button>/);
+  const none = header({ source: null, session: "none" });
+  assert.doesNotMatch(none, /来源|Kumi/);
+  assert.match(none, /v2 · 更新于 9\/28 19:26/);
+});
+
+test("AssetHeader：页头到 lg 才横排、名称有最小宽度；版本选择窄处只显示「v2」，完整标签放 title（UX 审查 #1、#2）", () => {
+  const html = header();
+  assert.match(html, /lg:flex-row/);
+  assert.doesNotMatch(html, /sm:flex-row/, "640 宽不再横排把名称挤成一个字");
+  assert.match(html, /<h1 class="[^"]*min-w-\[/);
+  assert.match(html, /<button[^>]*aria-label="查看版本"[^>]*title="当前 · v2"|<button[^>]*title="当前 · v2"[^>]*aria-label="查看版本"/);
+  assert.match(html, /<span class="lg:hidden">v2<\/span><span class="hidden lg:inline">当前 · v2<\/span>/);
 });
 
 test("AssetHeader：资产太大时「编辑描述」禁用，原因用可见文字写出来；来源会话已删除时按钮禁用并写明", () => {
@@ -249,6 +277,10 @@ test("ProjectPreviewPanel：未启动时给「启动预览」与说明；启动�
   const failed = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "npm install 失败" }, canStart: true, onStart: () => {} }));
   assert.match(failed, /npm install 失败/);
   assert.match(failed, />重试</);
+  // 平台没开通执行服务、没有权限这类重试也不会好的原因（4xx）：只写原因与下一步，不给「重试」（门槛 F05）
+  const blocked = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "failed", error: "平台还没有开通执行服务，暂时不能运行项目预览，请联系平台管理员", retryable: false }, canStart: true, onStart: () => {} }));
+  assert.match(blocked, /请联系平台管理员/);
+  assert.doesNotMatch(blocked, />重试</);
   const viewer = renderToStaticMarkup(h(ProjectPreviewPanel, { state: { status: "idle" }, canStart: false, onStart: () => {} }));
   assert.match(viewer, /编辑者/);
 });

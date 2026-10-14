@@ -9,7 +9,8 @@ import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { isOwner } from "@/app/permissions";
-import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { agentsUsing, inUseReason, providerUsageText } from "@/app/usage";
+import { assistantSettingsOf } from "../../../../shared/assistant.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { ResourceRow } from "@/components/ResourceRow";
@@ -35,6 +36,9 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   const providers = data.resources.filter((r) => r.kind === "provider");
   // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；没设时是第一个有密钥的连接，同样标出来
   const defaultProvider = pickDefaultProvider(providers, data.settings.defaultProviderId);
+  // Kumi 现在用哪条：「Kumi 助手」里选的（还在的话），否则工作空间默认
+  const kumiChosen = assistantSettingsOf(data.settings)?.providerId;
+  const kumiProviderId = kumiChosen && providers.some((p) => p.id === kumiChosen) ? kumiChosen : defaultProvider?.id;
   // key 只在打开抽屉时变：新建后第一次保存会把 id 换成新连接，抽屉不重新挂载（测试结果不丢）
   const [drawer, setDrawer] = useState<{ key: number; id: string | null } | null>(null);
   const opened = useRef(0);
@@ -106,7 +110,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   const add = owner ? (
     <Button onClick={() => open(null)}>
       <Plus />
-      {t("添加模型")}
+      {t("添加模型连接")}
     </Button>
   ) : null;
 
@@ -116,8 +120,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         title={t("nav::模型连接")}
         description={
           providers.some(isKumiProvider)
-            ? t("工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里添加自己的 API Key（支持 OpenAI、Anthropic 和兼容它们的服务）。")
-            : t("新建的 Agent 默认用标着「默认模型」的连接；已有的 Agent 在它的「基本」页签里换。支持 OpenAI、Anthropic 和 OpenAI 兼容接口。")
+            ? t("工作空间已经接好 Kumi 模型，不用设置就能用（按积分计费）。想用自己公司的模型账号时，再在这里填模型服务给你的地址和密钥。")
+            : t("Kumi 默认用标着「默认模型」的连接，在「Kumi 助手」里可以换。填模型服务给你的地址和密钥即可。")
         }
         action={add}
       />
@@ -130,7 +134,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         <EmptyState
           className="flex-none"
           icon={KIND_ICON.provider}
-          title={t("添加模型，开始真实运行")}
+          title={t("添加模型连接后就能处理真实任务")}
           description={owner ? t("还没有模型时，可以先用演示模式试一试。") : t("还没有模型时，可以先用演示模式试一试。请联系工作空间所有者添加模型。")}
           action={add ?? undefined}
         />
@@ -149,7 +153,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
                   ...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []),
                   { tone: "neutral" as const, icon: null, label: t("{n} 个模型", { n: models.length }), title: models.join("、") },
                 ]}
-                usage={usageText(agentsUsing(p, data.resources).length)}
+                usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
                 primary={null}
                 menu={owner && !(p.id === defaultProvider?.id && data.settings.defaultProviderId === p.id) ? [{ key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault({ ...p, name: t("Kumi 模型") }) }] : []}
                 menuLabel={t("更多操作 · {name}", { name: t("Kumi 模型") })}
@@ -162,8 +166,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
               icon={<KIND_ICON.provider />}
               name={p.name}
               description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
-              pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p)]}
-              usage={usageText(agentsUsing(p, data.resources).length)}
+              pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p, { withProtocol: false })]}
+              usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
               primary={
                 owner
                   ? { label: testing?.id === p.id ? t("测试中…") : t("测试"), busy: testing?.id === p.id, disabled: !!testing && testing.id !== p.id, onClick: () => void test(p) }

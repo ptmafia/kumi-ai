@@ -49,7 +49,7 @@ export const LOST_MESSAGE: Record<Exclude<RunEventsLostReason, "ended">, string>
   notFound: t("找不到这次运行，可以重新连接查看最新状态。"),
 };
 
-export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void }) {
+export function useRunStream(opts: { sessionId: string; onFinished: () => void; onArtifactCreated: () => void; onReviewUpdated?: () => void; onBuild?: (build: Session["build"]) => void }) {
   const { sessionId } = opts;
   const [live, dispatch] = useReducer(liveReducer, initialLive([], null));
   const cbs = useRef(opts);
@@ -132,6 +132,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
         }
         else if (fx?.type === "finished") cbs.current.onFinished();
         else if (fx?.type === "reviewUpdated") cbs.current.onReviewUpdated?.();
+        // 搭建模式的标记（页头「正在搭建本体 · 第 N/5 步」）：回放时也按顺序应用，最后一条就是现在的状态
+        if (e.type === "build_mode") cbs.current.onBuild?.((e.data as { build?: Session["build"] } | null)?.build ?? null);
       } catch (err) {
         console.error(err);
       }
@@ -300,7 +302,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
     },
     [sessionId],
   );
-  /** 切换到某个分支（目标是那条分支的叶子条目），成功后重新拉取消息。 */
+  /** 切换到某个分支（目标是兄弟信息里给的 `branch:<n>`，服务端换主分支 conversation），成功后重新拉取消息。 */
   const navigate = useCallback(
     async (targetId: string | null) => {
       await post(`/sessions/${sessionId}/navigate`, { targetId });
@@ -329,11 +331,13 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           toast.success(mode === "steer" ? t("已插入本轮") : mode === "followUp" ? t("已排队，本次任务收尾后执行") : t("已排队，本次运行结束后作为新一轮开始"));
           return true;
         } catch (e) {
+          // 这一轮刚好结束（409：运行已经不在跑了，事件流还没送到）：交给调用方当成新消息发，不报错、不丢这句话
+          if ((e as { status?: number }).status === 409) return "ended" as const;
           toast.error((e as Error).message);
           return false;
         }
       });
-      return !r.skipped && r.value;
+      return r.skipped ? false : r.value;
     },
     [runId, running, guard],
   );
@@ -345,7 +349,7 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
       await guard.run(`cancel:${entryId}`, async () => {
         try {
           const r = await del(`/runs/${runId}/queue/${entryId}`);
-          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被 Agent 读到，来不及取消了"));
+          if (r?.kind === "already_consumed") toast.info(t("这条插话已经被读到，来不及取消了"));
         } catch (e) {
           toast.error((e as Error).message);
         }

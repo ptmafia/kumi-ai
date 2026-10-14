@@ -187,7 +187,7 @@ function AgentEditorView({ data, agentId, tab, focus, refresh, found }: EditorPr
     scrollRef.current?.scrollTo({ top: 0 });
   }, [active]);
 
-  const props: SectionProps = { form, readOnly: !canEdit, data, agentId };
+  const props: SectionProps = { form, readOnly: !canEdit, data, agentId, refresh };
   const d = form.draft;
 
   if (!original && !everLoaded.current)

@@ -126,7 +126,7 @@ function SegmentBlock({ p, ontologyId, args, editing, onArgs }: { p: SegmentPrev
   const values = p.where && p.knobs?.length && curWhere !== undefined ? readKnobs(p.where, p.knobs, curWhere) : null;
   const changed = (curWhere !== undefined && curWhere !== p.where) || (p.window !== undefined && curWindow !== p.window);
   const recount = useSegmentRecount(ontologyId, p, curWhere ?? p.where, curWindow, p.op === "add" && changed);
-  const hitText = !changed || !recount ? hit : "pending" in recount ? t("正在按改后的条件重算命中数……") : recount.hit ? segmentHitLine(recount.hit) : t("{hit}（按改之前的条件）", { hit });
+  const hitText = !changed || !recount ? hit : "pending" in recount ? t("正在按改后的条件重算命中数……") : recount.hit ? segmentHitLine(recount.hit) : t("{hit}（按「改之前的条件」）", { hit });
   if (!hit && p.op !== "add") return null;
   const set = (ptr: string, v: string) => {
     if (!args || !onArgs) return;

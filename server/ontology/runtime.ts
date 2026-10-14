@@ -73,8 +73,14 @@ type Loaded = { id: string; name: string; layer: Layer; slug: string; v: number;
 /** 试算用：按本体 id（公共本体也可以用 "core"）替换库里的草稿（计划 M2-3 previewMetric） */
 type DraftOverrides = Record<string, OntologyDef>;
 const overrideOf = (drafts: DraftOverrides | undefined, id: string, layer: Layer) => drafts?.[id] ?? (layer === "core" ? drafts?.core : undefined);
+/** 试算用：按本体 id（公共本体也可以用 "core"）盖上还没保存的设置（确认卡预览：同一批提交里的设置，走查 walk-final3） */
+type SettingOverrides = Record<string, Partial<OntologySettings>>;
+const withSettings = (base: OntologySettings, o: SettingOverrides | undefined, id: string, layer: Layer): OntologySettings => {
+  const x = o?.[id] ?? (layer === "core" ? o?.core : undefined);
+  return x ? { ...base, ...x, values: { ...base.values, ...(x.values ?? {}) } } : base;
+};
 
-async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: OntologyDef | null, drafts?: DraftOverrides): Promise<Loaded | "not_found" | "unpublished"> {
+async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: OntologyDef | null, drafts?: DraftOverrides, settingOverrides?: SettingOverrides): Promise<Loaded | "not_found" | "unpublished"> {
   let a;
   try {
     a = await getOntology(ctx, id, { need: "view" });
@@ -82,7 +88,7 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
     return "not_found";
   }
   const d = ontologyData(a);
-  const settings = { ...DEFAULT_SETTINGS, ...(d.settings ?? {}) };
+  const settings = withSettings({ ...DEFAULT_SETTINGS, ...(d.settings ?? {}) }, settingOverrides, a.id, d.layer);
   if (draft) {
     const def = finalizeDefinition(d.published, overrideOf(drafts, a.id, d.layer) ?? d.draft, d.layer, d.slug, d.layer === "core" ? null : coreDef);
     return { id: a.id, name: a.name, layer: d.layer, slug: d.slug, v: d.v, def, hash: definitionHash(def), settings };
@@ -94,12 +100,12 @@ async function loadUnit(ctx: Context, id: string, draft: boolean, coreDef: Ontol
 }
 
 /** 公共本体按场景依赖读（不判权限）：已发布版本；draft 时用草稿 */
-async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOverrides): Promise<Loaded | null> {
+async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOverrides, settingOverrides?: SettingOverrides): Promise<Loaded | null> {
   const row = await coreRow(ctx);
   if (!row?.locatorId || row.deletedAt) return null;
   const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId } });
   if (!d) return null;
-  const settings = { ...DEFAULT_SETTINGS, ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) };
+  const settings = withSettings({ ...DEFAULT_SETTINGS, ...(JSON.parse(d.settings || "{}") as Partial<OntologySettings>) }, settingOverrides, row.id, "core");
   const v = Number(d.v) || 0;
   if (draft) {
     const published = d.published ? parseStoredDef(d.published, d.settings) : null;
@@ -115,7 +121,7 @@ async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOver
  * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指公共本体）；binding.actions 是允许的动作全名（不给 = 全部）。
  * 绑定为空或全部看不到时返回空运行时（core 为 null、没有类型）。
  */
-export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean; drafts?: DraftOverrides } = {}): Promise<OntologyRuntime> {
+export async function loadRuntime(ctx: Context, binding: { ids: string[]; actions?: string[] }, o: { draft?: boolean; drafts?: DraftOverrides; settings?: SettingOverrides } = {}): Promise<OntologyRuntime> {
   const draft = !!o.draft;
   const skipped: OntologyRuntime["skipped"] = [];
   const loaded: Loaded[] = [];
@@ -127,7 +133,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   for (const id of ids) {
     if (id !== "core" && id !== coreRef?.id) continue;
     // 没有公共本体时不顺手建一个（getOntology("core") 会建）
-    const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null, o.drafts) : "not_found";
+    const r = coreRef && !coreRef.deletedAt ? await loadUnit(ctx, coreRef.id, draft, null, o.drafts, o.settings) : "not_found";
     if (typeof r === "string") skipped.push({ id, reason: r });
     else {
       core = r;
@@ -136,11 +142,11 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
   }
   for (const id of ids) {
     if (id === "core" || id === coreRef?.id) continue;
-    const r = await loadUnit(ctx, id, draft, core?.def ?? (await coreForScenarios(ctx, draft, o.drafts))?.def ?? null, o.drafts);
+    const r = await loadUnit(ctx, id, draft, core?.def ?? (await coreForScenarios(ctx, draft, o.drafts, o.settings))?.def ?? null, o.drafts, o.settings);
     if (typeof r === "string") skipped.push({ id, reason: r });
     else if (r.layer === "scenario") loaded.push(r);
   }
-  if (!core && loaded.length) core = await coreForScenarios(ctx, draft, o.drafts);
+  if (!core && loaded.length) core = await coreForScenarios(ctx, draft, o.drafts, o.settings);
   loaded.sort((a, b) => a.slug.localeCompare(b.slug));
 
   const unit = (l: Loaded): RuntimeUnit => ({ id: l.id, layer: l.layer, slug: l.slug, title: l.name, v: l.v, def: l.def, definitionHash: l.hash });

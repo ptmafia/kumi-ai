@@ -1,17 +1,17 @@
+import { type ToolInvocation, BACKGROUND_CONTEXT } from "../server/engine/agent-types.ts";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
 import {
   setupTestDb, teardownTestDb, seedWorkspace, seedUser, insertRow, findRow, findRows, updateRows,
-  deleteRows, countRows, eventsOfRun, actionsOfRun, actionById,
+  deleteRows, countRows, eventsOfRun, actionsOfRun,
 } from "./helpers/db.ts";
 import { zipSync, strToU8 } from "fflate";
 
 await setupTestDb("tools");
 after(async () => { await teardownTestDb(); });
-// Task 9 的 call_agent 测试需要真的跑通子 Agent 的一次 Harness 对话（走 fixture HTTP
-// 服务器），跟 tests/engine-harness.test.ts 一致：显式允许私有地址。
+// 真实运行（runWithHarness）的几条用例走本地 fixture 模型 / MCP 服务器：显式允许私有地址。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 
@@ -20,20 +20,14 @@ const { importSkill } = await import("../server/skills");
 const { compileTools, compileAllTools, toolNeedsApproval } = await import(
   "../server/engine/tools"
 );
-const { createHarness } = await import("../server/engine/harness");
-const { computeActionId, decideApproval } = await import(
+const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring");
+const { createSession } = await import("../server/engine/sessions");
+const { computeActionId } = await import(
   "../server/engine/approval"
 );
-const { subscribeLaneEvents } = await import("../server/engine/events");
-const { openSessionStore } = await import("../server/engine/sessions");
-const { harnessRuns, totalRunCount, MAX_CONCURRENT_RUNS } = await import(
-  "../server/engine/concurrency"
-);
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 // 与 tests/engine-approval.test.ts / tests/engine-harness.test.ts 一致：单一共享
 // 工作空间，只为满足外键/资源归属约束。
@@ -127,7 +121,7 @@ await insertRow("runs", {
   createdAt: now(),
 });
 
-const invocationStub: AgentHarnessToolInvocation = {
+const invocationStub: ToolInvocation = {
   invocationId: "inv_fixture",
   operationId: "op_fixture",
   turnId: "turn_fixture",
@@ -617,128 +611,8 @@ test("未登记在 approvalPolicy 里的工具名默认需要审批（安全默�
 
 // ---- Task 9：call_agent ----
 //
-// 跟上面纯本地断言的技能/记忆工具不同，call_agent 的核心风险恰恰在于"递归构造子
-// harness 是否真的能跑通"，所以这一节需要真的驱动一次子 Agent 的 Harness 对话——
-// 走一个真实的 fixture HTTP 服务器（跟 tests/engine-harness.test.ts 同一套模式），
-// 而不能只靠本地断言蒙混过关。
-
-let fixture: Server;
-let fixtureBase = "";
-// model -> 只在第一轮（请求里还没有 role="tool" 的消息）时要求模型"调用"这个工具，
-// 参数固定为 search_memory 期望的 {query:""}（当前只有一个用例需要这个分支，见
-// 下面"子 Agent 自己的工具真的被豁免审批"那个测试，硬编码即可，不必做成通用参数
-// 表）。第二轮（已经有 tool 结果）一律回一段可断言的纯文本，格式为
-// `子回复:<最后一条 user 消息的文本>`，用来证明这次调用真的打了一次完整的模型
-// 往返，而不是本地编造的结果。
-//
-// 值也可以是 { pick, args }：pick 从这次请求带上的工具名里挑一个（MCP 工具名含
-// 资源 id 与哈希，测试里不好直接写死），args 是任意参数——call_agent 多层委派与
-// 子 Agent 调 MCP 工具两个用例需要。
-type FirstTurnCall =
-  | string
-  | { pick: (toolNames: string[]) => string | undefined; args: unknown };
-const toolCallOnFirstTurn = new Map<string, FirstTurnCall>();
-
-before(async () => {
-  fixture = createServer(async (req, res) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    if (req.url === "/v1/chat/completions") {
-      const messages = body.messages || [];
-      const hasToolResult = messages.some((m: any) => m.role === "tool");
-      const chunk = (delta: any, finish: any = null) =>
-        res.write(
-          "data: " +
-            JSON.stringify({
-              id: "chatcmpl-fixture",
-              object: "chat.completion.chunk",
-              created: 1,
-              model: body.model,
-              choices: [{ index: 0, delta, finish_reason: finish }],
-            }) +
-            "\n\n",
-        );
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
-      const behavior = toolCallOnFirstTurn.get(body.model);
-      const offered = (body.tools || []).map((t: any) => t.function?.name);
-      const behaviorTool =
-        typeof behavior === "object" ? behavior.pick(offered) : behavior;
-      const behaviorArgs =
-        typeof behavior === "object"
-          ? JSON.stringify(behavior.args)
-          : '{"query":""}';
-      if (behaviorTool && !hasToolResult) {
-        chunk({ role: "assistant" });
-        chunk({
-          tool_calls: [
-            {
-              index: 0,
-              id: "call_fixture_1",
-              type: "function",
-              function: { name: behaviorTool, arguments: behaviorArgs },
-            },
-          ],
-        });
-        chunk({}, "tool_calls");
-      } else {
-        const lastUser = [...messages].reverse().find((m: any) => m.role === "user");
-        const userText =
-          typeof lastUser?.content === "string"
-            ? lastUser.content
-            : (lastUser?.content || []).map((c: any) => c.text || "").join("");
-        chunk({ role: "assistant" });
-        chunk({ content: "子回复:" + userText });
-        chunk({}, "stop");
-      }
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "chatcmpl-fixture",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [],
-            usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10 },
-          }) +
-          "\n\n",
-      );
-      res.end("data: [DONE]\n\n");
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise<void>((r) => fixture.listen(0, "127.0.0.1", r));
-  fixtureBase = "http://127.0.0.1:" + (fixture.address() as any).port;
-});
-
-after(async () => {
-  await new Promise<void>((r) => fixture.close(() => r()));
-});
-
-let realProviderCounter = 0;
-async function makeRealProvider() {
-  realProviderCounter++;
-  return (await addResource(
-    ctx,
-    "provider",
-    `Call-agent fixture provider ${realProviderCounter}`,
-    {
-      protocol: "openai",
-      baseUrl: fixtureBase + "/v1",
-      model: `call-agent-fixture-model-${realProviderCounter}`,
-      contextWindow: 16000,
-      inputCost: 0,
-      outputCost: 0,
-      cacheRetention: "short",
-      supportsReasoning: false,
-      supportsImages: false,
-      maxRetries: 0,
-    },
-    "fixture-only-key",
-  ));
-}
+// 这里只验 call_agent 在委派之前就拒绝的几条（未绑定、深度上限、调用环）——直接调 tool.execute。
+// 子 Agent 真实往返、并发上限、停止、MCP、确认、用量等都在 durable 运行里测：tests/durable-subagent.test.ts。
 
 /** name 是资源的展示名（call_agent 按名字查找子 Agent，见 params.name），不是
  * cfg.description。 */
@@ -777,16 +651,7 @@ async function makeRealAgent(
 }
 
 /** 构造一个"根"toolContext：真实的 sessions/runs 行（满足 events/actions 的外键），
- * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。
- *
- * 注意：这里故意不设 `lane` 字段（ToolContext.lane 目前是可选的——
- * server/engine/tools.ts 里 `if (toolContext.lane) recordUsage(...)` 会在缺省时
- * 静默跳过用量上卷，不抛错）。以下至少 3 条依赖 makeChainToolContext 的测试
- * （depth/chain 累加、审批豁免那几组）因此隐式依赖"没有 lane 也能正常跑完
- * call_agent 链路"这件事。如果日后 `lane` 从可选变必填，这 3 条会连带报错，但
- * 报错信息会是类似 "Cannot read properties of undefined (reading 'recordUsage')"
- * 这种和测试名称（depth/chain 累加、审批豁免）完全对不上的低层异常，容易把人导向
- * 错误的排查方向——留这条注释，提醒那时候先看这里，不是真的测试逻辑坏了。 */
+ * 指定的 chain/depth，其余字段用 Task 7/8 已有的默认值。 */
 async function makeChainToolContext(
   agent: { id: string },
   chain: string[],
@@ -1228,757 +1093,11 @@ test("call_agent 检测到调用环（目标 Agent 已出现在 chain 里）时�
   );
 });
 
-test("call_agent 正常调用子 Agent：真实往返拿回回复，子会话/子运行落库正确，且用量累加回父运行", async () => {
-  const childProvider = await makeRealProvider();
-  const child = await makeRealAgent(childProvider.id, "小助手");
-  const parentProvider = await makeRealProvider();
-  const parent = (await makeRealAgent(parentProvider.id, "调度员", {
-    subAgentIds: [child.id],
-  }));
-
-  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
-  const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
-  const parentLane = await parentHarness.lane("main", chordContext);
-  const statsBefore = await (
-    await openSessionStore(ctx, parentTc.sessionId)
-  ).getStats(chordContext);
-  assert.deepEqual(
-    { input: statsBefore.usage.input, output: statsBefore.usage.output },
-    { input: 0, output: 0 },
-    "前提：父运行自己的 lane 还没有跑过任何一次生成，usage 应当是 0",
-  );
-
-  const tc: ToolContext = { ...parentTc, lane: parentLane };
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const result = await tool.execute(
-    "tc-cg-roundtrip",
-    { name: child.name, input: "帮我查一下今天的天气" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(
-    JSON.stringify(result),
-    /子回复:帮我查一下今天的天气/,
-    "应当拿到子 Agent 真实的模型回复，而不是本地编造的文本",
-  );
-
-  // Phase 4：子运行跑在父会话 harness 的 sub lane 上，不再新建会话
-  assert.equal((await findRows("sessions", { agentId: child.id })).length, 0, "子运行不应新建会话");
-  const [childRunRow] = await findRows("runs", { parentRunId: parentTc.runId });
-  assert.ok(childRunRow, "应当在父会话下创建一个子运行行");
-  assert.equal(childRunRow.sessionId, parentTc.sessionId);
-  assert.equal(childRunRow.lane, "sub:" + childRunRow.id);
-  assert.equal(childRunRow.parentToolCallId, "tc-cg-roundtrip");
-  assert.equal(childRunRow.status, "completed");
-  assert.equal(childRunRow.inputTokens, 7);
-  assert.equal(childRunRow.outputTokens, 3);
-  assert.equal(childRunRow.toolCalls, 0);
-
-  const events = await eventsOfRun(parentTc.runId, "subagent_finished");
-  assert.equal(events.length, 1, "父运行应当收到一条 subagent_finished 事件");
-  const eventData = JSON.parse(events[0].data);
-  assert.equal(eventData.agent, child.name);
-  assert.equal(eventData.status, "completed");
-
-  const statsAfter = await (
-    await openSessionStore(ctx, parentTc.sessionId)
-  ).getStats(chordContext);
-  assert.equal(
-    statsAfter.usage.input,
-    7,
-    "子 lane 与父 lane 同属一个会话，子运行的 inputTokens 自然计入会话统计",
-  );
-  assert.equal(
-    statsAfter.usage.output,
-    3,
-    "子运行的 outputTokens 同理应当累加回父运行",
-  );
-});
-
-// ============================================================
-// 切换前最后一批修复·问题 1：call_agent 自己构造子 harness 时，与
-// server/engine/wiring.ts 的 driveKumiRun 同一处坑——AgentHarness.lane(
-// "main", ctx) 只在 lane 第一次建立时把当前 model/provider 写进持久化配置。
-//
-// 这里的子会话（childSessionId = id("session")，见 server/engine/tools.ts 的
-// call_agent execute()）每次调用都是全新生成的 id，天然不会撞上"同一个 lane
-// 被跨次运行复用、进而读到过期持久化配置"这个可观察前置条件——不像
-// driveKumiRun 面对的是同一个会话反复对话。所以下面这条测试证明不了"这里曾经
-// 复现过打错地址的 bug"，只能证明：(a) 按要求接上的同一份防御代码没有破坏正常
-// 调用链路，(b) 每次独立委派确实各自打中了当时正确的 provider，子 harness 的
-// lane 配置与目标子 Agent 当时的真实配置一致。这个结论与差异已经写进任务报告。
-// ============================================================
-async function startCountingChildServer(
-  replyTag: string,
-): Promise<{ base: string; count: () => number; close: () => Promise<void> }> {
-  let n = 0;
-  const server = createServer(async (req, res) => {
-    n++;
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
-    res.writeHead(200, { "Content-Type": "text/event-stream" });
-    const chunk = (delta: any, finish: any = null) =>
-      res.write(
-        "data: " +
-          JSON.stringify({
-            id: "chatcmpl-" + replyTag,
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          }) +
-          "\n\n",
-      );
-    chunk({ role: "assistant" });
-    chunk({ content: "子回复来自:" + replyTag });
-    chunk({}, "stop");
-    res.write(
-      "data: " +
-        JSON.stringify({
-          id: "chatcmpl-" + replyTag,
-          object: "chat.completion.chunk",
-          created: 1,
-          model: body.model,
-          choices: [],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }) +
-        "\n\n",
-    );
-    res.end("data: [DONE]\n\n");
-  });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const base = "http://127.0.0.1:" + (server.address() as any).port;
-  return {
-    base,
-    count: () => n,
-    close: () => new Promise<void>((r) => server.close(() => r())),
-  };
-}
-
-test("问题 1 防御代码验证：把子 Agent 的 provider 从 A 改成 B 后再次委派，call_agent 必须真的打 provider B，且子 harness 的 lane 配置与当时的真实配置一致", async () => {
-  const childProviderA = await startCountingChildServer("child-providerA");
-  const childProviderB = await startCountingChildServer("child-providerB");
-  try {
-    const providerA = await addResource(
-      ctx,
-      "provider",
-      "Call-agent 防御测试 provider A",
-      {
-        protocol: "openai",
-        baseUrl: childProviderA.base + "/v1",
-        model: "child-model-a",
-        contextWindow: 16000,
-        inputCost: 0,
-        outputCost: 0,
-        cacheRetention: "short",
-        supportsReasoning: false,
-        supportsImages: false,
-        maxRetries: 0,
-      },
-      "fixture-only-key",
-    );
-    const child = await makeRealAgent(providerA.id, "可切换 provider 的小助手");
-    const parentProvider = await makeRealProvider();
-    const parent = (await makeRealAgent(parentProvider.id, "调度员 2", {
-      subAgentIds: [child.id],
-    }));
-    const parentTc = await makeChainToolContext(parent, [parent.id], 0);
-    const parentHarness = await createHarness(ctx, parent, parentTc.sessionId);
-    const parentLane = await parentHarness.lane("main", chordContext);
-    const tc: ToolContext = { ...parentTc, lane: parentLane };
-    const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-
-    const result1 = await tool.execute(
-      "tc-cg-switch-1",
-      { name: child.name, input: "第一次委派" },
-      () => {},
-      tc,
-      invocationStub,
-      chordContext,
-    );
-    assert.match(JSON.stringify(result1), /子回复来自:child-providerA/);
-    assert.equal(childProviderA.count(), 1, "第一次委派应当打 provider A 恰好一次");
-    assert.equal(childProviderB.count(), 0);
-
-    const { peekHarness } = await import("../server/engine/registry");
-    const childRun1 = (await findRows("runs", { parentRunId: parentTc.runId }, { createdAt: "ASC" }))[0];
-    assert.ok(childRun1?.lane, "子运行行应记下 lane");
-    const registryHarness = peekHarness(workspaceId, parentTc.sessionId)!.harness;
-    const readLane1 = await registryHarness.lane(childRun1.lane, chordContext);
-    const info1 = await readLane1.inspectExecution(chordContext);
-    assert.equal(info1.configuredModel.provider, providerA.id);
-
-    // 编辑子 Agent：只切换 providerId。
-    const providerB = await addResource(
-      ctx,
-      "provider",
-      "Call-agent 防御测试 provider B",
-      {
-        protocol: "openai",
-        baseUrl: childProviderB.base + "/v1",
-        model: "child-model-b",
-        contextWindow: 16000,
-        inputCost: 0,
-        outputCost: 0,
-        cacheRetention: "short",
-        supportsReasoning: false,
-        supportsImages: false,
-        maxRetries: 0,
-      },
-      "fixture-only-key",
-    );
-    const updatedChild = (await updateResource(ctx, child.id, child.name, {
-      ...(child.data as AgentConfig),
-      providerId: providerB.id,
-    }));
-
-    const result2 = await tool.execute(
-      "tc-cg-switch-2",
-      { name: updatedChild.name, input: "第二次委派" },
-      () => {},
-      tc,
-      invocationStub,
-      chordContext,
-    );
-    assert.match(JSON.stringify(result2), /子回复来自:child-providerB/);
-    assert.equal(
-      childProviderB.count(),
-      1,
-      "换了 provider 之后再次委派，必须真的打 provider B",
-    );
-    assert.equal(
-      childProviderA.count(),
-      1,
-      "provider A 不应该再收到第二次委派的请求",
-    );
-
-    const childRun2 = (await findRows("runs", { parentRunId: parentTc.runId }, { createdAt: "ASC" })).find(
-      (r) => r.id !== childRun1.id,
-    )!;
-    // 换 provider 后 call_agent 会重建这个会话的 harness（旧实例已关闭），重新 peek
-    const registryHarness2 = peekHarness(workspaceId, parentTc.sessionId)!.harness;
-    assert.notEqual(registryHarness2, registryHarness, "子 Agent 换 provider 后应重建 harness");
-    const readLane2 = await registryHarness2.lane(childRun2.lane, chordContext);
-    const info2 = await readLane2.inspectExecution(chordContext);
-    assert.equal(info2.configuredModel.provider, providerB.id);
-  } finally {
-    await childProviderA.close();
-    await childProviderB.close();
-  }
-});
-
-test("call_agent 的 depth/chain 逐层真实累加：A→B、B→C 成功，C→D 因深度上限被拒绝", async () => {
-  const providerA = await makeRealProvider();
-  const providerB = await makeRealProvider();
-  const providerC = await makeRealProvider();
-  const providerD = await makeRealProvider();
-  const d = await makeRealAgent(providerD.id, "D_" + id("run"));
-  const c = await makeRealAgent(providerC.id, "C_" + id("run"), { subAgentIds: [d.id] });
-  const b = await makeRealAgent(providerB.id, "B_" + id("run"), { subAgentIds: [c.id] });
-  const a = await makeRealAgent(providerA.id, "A_" + id("run"), { subAgentIds: [b.id] });
-
-  // 第一跳：A → B，depth 0 → 1，chain=[A] 里没有 B，长度 1 < 3，应当成功且真的打了
-  // 一次到 B 的 fixture 往返。
-  const tcA = await makeChainToolContext(a, [a.id], 0);
-  const toolA = (await compileTools(tcA)).find((t) => t.name === "call_agent")!;
-  const r1 = await toolA.execute(
-    "tc-chain-1",
-    { name: b.name, input: "第一跳" },
-    () => {},
-    tcA,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(JSON.stringify(r1), /子回复:第一跳/, "A→B 应当成功");
-
-  // 第二跳：B → C（模拟 B 正处理 A 委派的任务，chain 已经是 [A,B]，depth=1），
-  // 长度 2 < 3，应当成功且真的打了一次到 C 的 fixture 往返。
-  const tcB = await makeChainToolContext(b, [a.id, b.id], 1);
-  const toolB = (await compileTools(tcB)).find((t) => t.name === "call_agent")!;
-  const r2 = await toolB.execute(
-    "tc-chain-2",
-    { name: c.name, input: "第二跳" },
-    () => {},
-    tcB,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(JSON.stringify(r2), /子回复:第二跳/, "B→C 应当成功");
-
-  // 第三跳：C → D。此时 chain=[A,B,C]，长度已经是 3（MAX_AGENT_DEPTH），必须被拒绝——
-  // 且恰好只在这一跳失败（前两跳都真实成功过），证明深度是逐跳累加的真实计数，
-  // 不是编译期就恒定的值。
-  const tcC = await makeChainToolContext(c, [a.id, b.id, c.id], 2);
-  const toolC = (await compileTools(tcC)).find((t) => t.name === "call_agent")!;
-  await assert.rejects(
-    () =>
-      toolC.execute(
-        "tc-chain-3",
-        { name: d.name, input: "第三跳" },
-        () => {},
-        tcC,
-        invocationStub,
-        chordContext,
-      ),
-    /Agent 调用深度已达上限 3/,
-  );
-});
-
-// ============================================================
-// Task 14b 修复 3：call_agent 的子运行必须计入全局并发上限（server/engine/
-// concurrency.ts 的 harnessRuns/totalRunCount），否则级联委派（MAX_AGENT_DEPTH=3
-// 允许 A→B→C，每层又能调多个子 Agent）可以无视上限——这是旧运行时（runtime.ts:993
-// 的 call_agent 走真正的 createRun，天然计入 liveRuns）与新运行时之间一个真实的
-// 行为不对称。用 liveRuns 塞假记录模拟"已经有这么多运行在飞行中"，不需要真的跑满
-// 12 个完整的 Harness 对话。
-// ============================================================
-
-/** 往 liveRuns 里塞 n 条假记录，模拟"已经有这么多运行在飞行中"。返回的 id 列表
- * 必须在 finally 里用 clearFakeLiveRuns 清理，否则会污染后续测试的并发计数。 */
-function fillLiveRuns(n: number): string[] {
-  const ids: string[] = [];
-  for (let i = 0; i < n; i++) {
-    const fid = "fake_cap_" + id("run");
-    harnessRuns.set(fid, new Promise<void>(() => {}));
-    ids.push(fid);
-  }
-  return ids;
-}
-function clearFakeLiveRuns(ids: string[]) {
-  for (const fid of ids) harnessRuns.delete(fid);
-}
-
-test("call_agent 的子运行计入全局并发上限：占满后被拒绝 429，且不留孤儿子会话/子运行", async () => {
-  const child = await makeAgent();
-  const parent = await makeAgent({ subAgentIds: [child.id] });
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-
-  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
-  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS);
-  try {
-    const sessionsBefore = await countRows("sessions");
-    const runsBefore = await countRows("runs");
-    await assert.rejects(
-      () =>
-        tool.execute(
-          "tc-cg-cap",
-          { name: child.name, input: "占满上限后的委派" },
-          () => {},
-          tc,
-          invocationStub,
-          chordContext,
-        ),
-      (err: any) => {
-        assert.equal(err.status, 429);
-        assert.match(err.message, /当前运行数量已达上限，请稍后重试/);
-        return true;
-      },
-    );
-    const sessionsAfter = await countRows("sessions");
-    const runsAfter = await countRows("runs");
-    assert.equal(
-      sessionsAfter,
-      sessionsBefore,
-      "并发上限检查应在创建子会话之前就拒绝，不留下孤儿会话",
-    );
-    assert.equal(runsAfter, runsBefore, "同理不应留下孤儿子运行行");
-  } finally {
-    clearFakeLiveRuns(fakeIds);
-  }
-});
-
-test("并发上限接近饱和时的委派链：还有余量时逐跳成功且释放槽位，恰好打满时下一跳返回 429 而不是挂起（验证不会自我死锁）", async () => {
-  const providerA = await makeRealProvider();
-  const providerB = await makeRealProvider();
-  const providerC = await makeRealProvider();
-  const c = await makeRealAgent(providerC.id, "CapChain_C_" + id("run"));
-  const b = (await makeRealAgent(providerB.id, "CapChain_B_" + id("run"), {
-    subAgentIds: [c.id],
-  }));
-  const a = (await makeRealAgent(providerA.id, "CapChain_A_" + id("run"), {
-    subAgentIds: [b.id],
-  }));
-
-  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
-  // 先把 liveRuns 填到只剩 2 个空位，模拟"已经有别的运行占用了绝大多数并发槽位"：
-  // 父运行（A、B 各自的顶层运行，本测试没有真的通过 runWithHarness 发起，故不占
-  // 槽位）不重要，重要的是子运行申请槽位这一步——验证它不会因为"没有余量就一直等"
-  // 而卡死，只会立即成功或立即被拒绝。
-  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS - 2);
-  try {
-    const tcA = await makeChainToolContext(a, [a.id], 0);
-    const toolA = (await compileTools(tcA)).find((t) => t.name === "call_agent")!;
-    const r1 = await toolA.execute(
-      "tc-cap-chain-1",
-      { name: b.name, input: "第一跳" },
-      () => {},
-      tcA,
-      invocationStub,
-      chordContext,
-    );
-    assert.match(JSON.stringify(r1), /子回复:第一跳/, "还有余量时 A→B 应当成功");
-    assert.equal(
-      totalRunCount(),
-      MAX_CONCURRENT_RUNS - 2,
-      "A→B 落定后应当释放子运行占用的槽位，不应该有残留",
-    );
-
-    const tcB = await makeChainToolContext(b, [a.id, b.id], 1);
-    const toolB = (await compileTools(tcB)).find((t) => t.name === "call_agent")!;
-    const r2 = await toolB.execute(
-      "tc-cap-chain-2",
-      { name: c.name, input: "第二跳" },
-      () => {},
-      tcB,
-      invocationStub,
-      chordContext,
-    );
-    assert.match(JSON.stringify(r2), /子回复:第二跳/, "还有余量时 B→C 也应当成功");
-    assert.equal(
-      totalRunCount(),
-      MAX_CONCURRENT_RUNS - 2,
-      "B→C 落定后同样应当释放槽位",
-    );
-
-    // 现在把剩下的空位也占满，再试一次 B→C：必须立即返回 429，而不是挂起等待槽位
-    // 释放——这正是"不会自我死锁"的证据：申请失败就是一次普通的工具错误（fail()
-    // 同步抛出），调用方能立刻看到并处理，不存在"等一个永远不会被释放的槽位"这种
-    // 悬挂状态。
-    const moreFakeIds = fillLiveRuns(2);
-    try {
-      assert.equal(
-        totalRunCount(),
-        MAX_CONCURRENT_RUNS,
-        "前提：这次应当已经打满上限",
-      );
-      await assert.rejects(
-        () =>
-          toolB.execute(
-            "tc-cap-chain-3",
-            { name: c.name, input: "打满上限后的第三次尝试" },
-            () => {},
-            tcB,
-            invocationStub,
-            chordContext,
-          ),
-        (err: any) => {
-          assert.equal(err.status, 429);
-          assert.match(err.message, /当前运行数量已达上限，请稍后重试/);
-          return true;
-        },
-      );
-    } finally {
-      clearFakeLiveRuns(moreFakeIds);
-    }
-  } finally {
-    clearFakeLiveRuns(fakeIds);
-  }
-});
-
-// ============================================================
-// Task 10（ORM 迁移）：call_agent 的并发上限检查与占位之间曾隔着建子会话/子运行的
-// await transaction(...)——并发委派会同时通过检查、静默超限。占位现在紧跟检查、
-// 同一 tick 登记；下面两条分别验证"不超限"和"占位期间父运行被中止时槽位不泄漏"。
-// ============================================================
-
-/** 在 harnessRuns.set 上挂一个同步观察点，返回还原函数。 */
-function onHarnessRunsSet(cb: (key: string) => void): () => void {
-  const orig = harnessRuns.set;
-  harnessRuns.set = function (k: string, v: Promise<void>) {
-    cb(k);
-    return orig.call(this, k, v);
-  };
-  return () => {
-    harnessRuns.set = orig;
-  };
-}
-
-test("两个父运行同时委派、抢最后一个槽位：恰好一个子运行成功，另一个 429，结束后槽位全部归还", async () => {
-  const childProvider = await makeRealProvider();
-  const child = await makeRealAgent(childProvider.id, "抢槽位的子助手_" + id("run"));
-  const parents = await Promise.all(
-    [1, 2].map(async (i) => {
-      const p = await makeRealAgent(
-        (await makeRealProvider()).id,
-        `抢槽位的调度员${i}_` + id("run"),
-        { subAgentIds: [child.id] },
-      );
-      const tc = await makeChainToolContext(p, [p.id], 0);
-      const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-      return { tc, tool };
-    }),
-  );
-
-  assert.equal(totalRunCount(), 0, "前提：测试开始时不应有遗留的在途运行");
-  const fakeIds = fillLiveRuns(MAX_CONCURRENT_RUNS - 1);
-  try {
-    const results = await Promise.allSettled(
-      parents.map(({ tc, tool }, i) =>
-        tool.execute(
-          "tc-cg-race-" + i,
-          { name: child.name, input: "抢最后一个槽位" },
-          () => {},
-          tc,
-          invocationStub,
-          chordContext,
-        ),
-      ),
-    );
-    const ok = results.filter((r) => r.status === "fulfilled");
-    const rejected = results.filter(
-      (r) => r.status === "rejected",
-    ) as PromiseRejectedResult[];
-    assert.equal(
-      ok.length,
-      1,
-      JSON.stringify(
-        results.map((r) => (r.status === "rejected" ? String(r.reason) : "ok")),
-      ),
-    );
-    assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].reason?.status, 429, "失败的一方必须是 429");
-    assert.equal(
-      rejected[0].reason?.message,
-      "当前运行数量已达上限，请稍后重试",
-    );
-    assert.equal(
-      totalRunCount(),
-      MAX_CONCURRENT_RUNS - 1,
-      "两次委派都已落定：成功的释放了槽位，429 的不应占用槽位",
-    );
-  } finally {
-    clearFakeLiveRuns(fakeIds);
-  }
-  assert.equal(totalRunCount(), 0);
-});
-
-test("call_agent 子运行在占位状态下（lane 尚未建好）父运行被中止：槽位释放，totalRunCount() 回落", async () => {
-  const { transaction } = await import("../server/store");
-  const { repo } = await import("../server/db/data-source.ts");
-  const entities = await import("../server/db/entities.ts");
-  const { cascadeLanes, abortRunCascade } = await import(
-    "../server/engine/concurrency"
-  );
-  const isSqlite =
-    (await import("../server/db/data-source.ts")).getDataSource().options.type ===
-    "better-sqlite3";
-
-  const childProvider = await makeRealProvider();
-  const child = await makeRealAgent(childProvider.id, "占位期被中止的子助手_" + id("run"));
-  const parent = await makeRealAgent(
-    (await makeRealProvider()).id,
-    "占位期被中止的调度员_" + id("run"),
-    { subAgentIds: [child.id] },
-  );
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const baseline = totalRunCount();
-
-  // 占位登记的那一刻（同步回调里）立即开一个持锁事务：sqlite 下所有数据库访问按
-  // 进程锁 FIFO 排队，这个事务排在 call_agent 随后发起的建子会话/子运行事务之前，
-  // 于是子运行被真实地卡在"已占位、未建行、未建 lane"的窗口里，直到放行。
-  let childRunId: string | undefined;
-  let rowAtReserve: unknown = "未读取";
-  let releaseGate!: () => void;
-  const gate = new Promise<void>((r) => (releaseGate = r));
-  let held: Promise<void> | undefined;
-  const restore = onHarnessRunsSet((k) => {
-    if (childRunId) return;
-    childRunId = k;
-    held = transaction(async () => {
-      rowAtReserve = await repo(entities.Runs).findOneBy({ id: k });
-      await gate;
-    });
-  });
-  const ac = new AbortController();
-  let outcome: PromiseSettledResult<unknown> | undefined;
-  try {
-    const pending = tool
-      .execute(
-        "tc-cg-abort-in-reserve",
-        { name: child.name, input: "你会在占位期被中止" },
-        () => {},
-        tc,
-        invocationStub,
-        { ...chordContext, abortSignal: ac.signal },
-      )
-      .then(
-        (value) => (outcome = { status: "fulfilled", value }),
-        (reason) => (outcome = { status: "rejected", reason }),
-      );
-    // 按时间等（最多 5 秒）而不是按事件循环轮数：pg 下每次查询都是真实网络往返，
-    // 占位前的权限查询（批量计算）轮数不固定
-    for (let i = 0; i < 500 && !childRunId; i++) await new Promise((r) => setTimeout(r, 10));
-    assert.ok(childRunId, "子运行应已登记占位");
-    if (isSqlite) {
-      // 持锁事务里第一条查询已跑完 → 读到的是占位那一刻的库状态
-      for (let i = 0; i < 200 && rowAtReserve === "未读取"; i++)
-        await new Promise((r) => setImmediate(r));
-      assert.equal(
-        rowAtReserve,
-        null,
-        "占位必须在建子运行行之前登记（并发检查与占位之间不得有 await）",
-      );
-      assert.equal(outcome, undefined, "放行之前子运行应仍卡在占位窗口里");
-    }
-    assert.equal(totalRunCount(), baseline + 1, "占位期间计入并发上限");
-    assert.equal(cascadeLanes.has(childRunId!), false, "前提：子运行此时还没有 lane");
-
-    // 父运行被中止：生产路径上两条通路同时生效——父 context 的 abortSignal（框架
-    // 从父运行的 drive gate 派生）与 abortRunCascade（此刻够不着子运行，没有 lane）。
-    ac.abort();
-    abortRunCascade(tc.runId);
-    releaseGate();
-    await held;
-    await pending;
-  } finally {
-    releaseGate();
-    restore();
-  }
-
-  assert.equal(outcome?.status, "rejected", "父运行已中止，委派不应报告成功");
-  assert.equal(totalRunCount(), baseline, "占位期间被中止后必须释放槽位，否则反复触发会耗尽上限");
-  assert.equal(harnessRuns.has(childRunId!), false);
-  assert.equal(cascadeLanes.has(childRunId!), false);
-  const childRow = await repo(entities.Runs).findOneBy({ id: childRunId! });
-  assert.notEqual(childRow?.status, "running", "子运行行应已落到终态，不留孤儿运行");
-});
-
-test("子 Agent 自己编译出的不需要审批的工具（search_memory）在子 harness 里真的被豁免，不会卡在审批等待上", async () => {
-  const childProvider = await makeRealProvider();
-  const parentProvider = await makeRealProvider();
-  const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手", {
-    memoryEnabled: true,
-    // 故意设一个很短的审批超时：如果 harness.ts 的第五参没有把子 Agent 自己的
-    // approvalPolicy 真正传给 createApprovalHook，search_memory 会被当成"总是
-    // 需要审批"，钩子会在这个短窗口后自动拒绝——用短超时让失败能在合理时间内被
-    // 观察到，而不是拖到默认的 300 秒。
-    approvalTimeoutSeconds: 0.2,
-  }));
-  const parent = (await makeRealAgent(parentProvider.id, "调度员2", {
-    subAgentIds: [child.id],
-  }));
-  toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
-
-  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(parentTc)).find((t) => t.name === "call_agent")!;
-  const result = await tool.execute(
-    "tc-cg-noapproval",
-    { name: child.name, input: "帮我查查有没有记住什么" },
-    () => {},
-    parentTc,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(
-    JSON.stringify(result),
-    /子回复:/,
-    "工具执行完后模型的最终回复应当正常返回，而不是卡在审批超时上",
-  );
-
-  const actionsForSearchMemory = await findRows("actions", { name: "search_memory" });
-  assert.equal(
-    actionsForSearchMemory.length,
-    0,
-    "被豁免审批的工具不应在 actions 表留下任何记录（完全不经过审批流程，而不是自动批准）",
-  );
-});
-
-// 缺口 1（Task 9 审查发现，见 task-13-brief.md）：上面这条测试只断言了"最终文本回复
-// 匹配 /子回复:/"和"actions 表没有留痕"，而 pi-agent-core 会把子 harness 里
-// execute() 抛出的异常包装成一条 isError:true 的 toolResult、对话仍然正常继续到
-// 最终文本——也就是说，即便 call_agent 传给子 harness 的 createHarness(...) 第六参
-// （childToolContext）被误删，子 Agent 的 search_memory 工具会在 checkMemoryRead
-// 里炸成 TypeError（见 server/engine/harness.ts 对第六参的注释），但上面那条测试
-// 依然会通过。这里额外打开子会话本身，直接检查它历史里的 toolResult 消息，而不是
-// 只看最终回复。
-test("子 Agent 里 search_memory 这次工具调用本身必须真的成功，不能只看最终回复", async () => {
-  const childProvider = await makeRealProvider();
-  const parentProvider = await makeRealProvider();
-  const child = (await makeRealAgent(childProvider.id, "会查记忆的子助手2", {
-    memoryEnabled: true,
-    approvalTimeoutSeconds: 0.2,
-  }));
-  const parent = (await makeRealAgent(parentProvider.id, "调度员3", {
-    subAgentIds: [child.id],
-  }));
-  toolCallOnFirstTurn.set(childProvider.data.model, "search_memory");
-
-  const parentTc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(parentTc)).find((t) => t.name === "call_agent")!;
-  const result = await tool.execute(
-    "tc-cg-toolmustsucceed",
-    { name: child.name, input: "帮我查查有没有记住什么" },
-    () => {},
-    parentTc,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(JSON.stringify(result), /子回复:/);
-
-  const childRun = (await findRows("runs", { parentRunId: parentTc.runId }))[0];
-  assert.ok(childRun?.lane, "前提：应当在父会话下有一条带 lane 的子运行行");
-  // 子运行的条目在父会话的 sub lane 分支上
-  const parentSession = await openSessionStore(ctx, parentTc.sessionId);
-  const branch = await parentSession.branch(childRun.lane, chordContext);
-  assert.ok(branch, "父会话里应有子 lane 的分支");
-  const entries = await branch!.findEntries(undefined, chordContext);
-  const toolResults = entries.filter(
-    (e) => e.type === "message" && (e as any).message?.role === "toolResult",
-  ) as { message: any }[];
-  assert.ok(
-    toolResults.length >= 1,
-    "子会话历史里应至少有一条 search_memory 的 toolResult 消息",
-  );
-  for (const tr of toolResults)
-    assert.notEqual(
-      tr.message.isError,
-      true,
-      `search_memory 这次调用本身不应该失败：${JSON.stringify(tr.message).slice(0, 300)}`,
-    );
-});
-
-// 缺口 2（Task 9 审查发现，见 task-13-brief.md）：toolContext.lane 缺失时，
-// call_agent 里 `if (toolContext.lane) { ... }` 静默跳过用量上卷这个分支，现有测试
-// 从未专门断言过它——上面几条测试要么显式传了 lane（812 行那条），要么根本没提到
-// lane（946 行那条只是恰好没传，不是在验证这一点）。这里显式构造一个不传 lane 的
-// toolContext，确认 call_agent 依然能跑完整个调用。
-test("toolContext.lane 缺失时 call_agent 仍能完成，只是不上卷用量", async () => {
-  const childProvider = await makeRealProvider();
-  const child = await makeRealAgent(childProvider.id, "无 lane 的子助手");
-  const parentProvider = await makeRealProvider();
-  const parent = (await makeRealAgent(parentProvider.id, "无 lane 的调度员", {
-    subAgentIds: [child.id],
-  }));
-
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  assert.equal(tc.lane, undefined, "前提：toolContext.lane 未设置");
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const result = await tool.execute(
-    "tc-cg-nolane",
-    { name: child.name, input: "你好" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-  assert.match(
-    JSON.stringify(result),
-    /子回复:你好/,
-    "lane 缺失不应导致调用失败",
-  );
-});
-
 // ---- Task 10：run_skill_script ----
 //
 // 与 call_agent 一样，真正的风险不在本地断言而在"真的打了一次到执行服务的
 // HTTP 请求"；本节起一个执行服务替身（tests/helpers/fake-sandbox.ts，协议与平台执行服务一致，
-// 平台 env CF_SANDBOX_URL 指向它），并复用文件顶部已有的 fixture 聊天补全服务器
-// 走一条真实的 harness accept/drive 驱动路径。
+// 平台 env CF_SANDBOX_URL 指向它），再用一个 fixture 聊天补全服务器走一次真实运行。
 
 const scriptSkillZip = zipSync({
   "script-skill/SKILL.md": strToU8(
@@ -2242,15 +1361,11 @@ test("run_skill_script 正常执行：技能包全部文件写进本会话沙箱
   assert.equal(lastExecutionId(), expectedId.replace(/[^A-Za-z0-9_-]/g, "_"));
 });
 
-// ---- 真实 harness 驱动路径：run_skill_script 真的被模型调用一次 ----
+// ---- 真实运行路径：run_skill_script 真的被模型调用一次 ----
 //
-// 与顶部纯本地 tool.execute() 断言不同，这里必须走 createHarness + lane.accept +
-// lane.drive 的完整路径——Task 9 复审已经发现"Task 7/8 编译的工具从未在真实
-// harness 流程里跑过"这个系统性盲区（所有测试直接调 execute()，绕过了
-// AgentHarnessOptions.toolContext 的接线），且 pi-agent-core 会把 execute()
-// 内部抛出的异常包装成一条 isError 的 toolResult、对话仍会继续给出最终文本——
-// 所以断言不能只看"最终有没有文本回复"，必须直接检查这次工具调用对应的
-// tool_finished 事件没有 isError:true。
+// 与顶部纯本地 tool.execute() 断言不同，这里走真实运行（runWithHarness → durable 会话）：工具上下文、
+// 确认钩子、事件映射都是生产接线。工具内部抛出的异常会被包装成一条 isError 的工具结果、对话仍会继续
+// 给出最终文本，所以断言不能只看"最终有没有文本回复"，必须直接检查这次工具调用的 tool_finished 事件。
 
 let rssChatFixture: Server;
 let rssChatFixtureBase = "";
@@ -2258,59 +1373,34 @@ let rssChatFixtureBase = "";
 let rssScriptPath = "scripts/run.sh";
 
 before(async () => {
+  // 第一轮 load_skill，第二轮 run_skill_script，之后回一句文字
   rssChatFixture = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
     const messages = body.messages || [];
-    const hasToolResult = messages.some((m: any) => m.role === "tool");
+    const toolResults = messages.filter((m: any) => m.role === "tool").length;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     const chunk = (delta: any, finish: any = null) =>
       res.write(
         "data: " +
-          JSON.stringify({
-            id: "chatcmpl-rss",
-            object: "chat.completion.chunk",
-            created: 1,
-            model: body.model,
-            choices: [{ index: 0, delta, finish_reason: finish }],
-          }) +
+          JSON.stringify({ id: "chatcmpl-rss", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta, finish_reason: finish }] }) +
           "\n\n",
       );
     chunk({ role: "assistant" });
-    if (!hasToolResult) {
-      chunk({
-        tool_calls: [
-          {
-            index: 0,
-            id: "call_rss_1",
-            type: "function",
-            function: {
-              name: "run_skill_script",
-              arguments: JSON.stringify({
-                name: "script-skill",
-                path: rssScriptPath,
-                arguments: [],
-              }),
-            },
-          },
-        ],
-      });
+    const call = (id: string, name: string, args: unknown) => {
+      chunk({ tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] });
       chunk({}, "tool_calls");
-    } else {
+    };
+    if (toolResults === 0) call("call_rss_load", "load_skill", { name: "script-skill" });
+    else if (toolResults === 1) call("call_rss_1", "run_skill_script", { name: "script-skill", path: rssScriptPath, arguments: [] });
+    else {
       chunk({ content: "已完成脚本执行。" });
       chunk({}, "stop");
     }
     res.write(
       "data: " +
-        JSON.stringify({
-          id: "chatcmpl-rss",
-          object: "chat.completion.chunk",
-          created: 1,
-          model: body.model,
-          choices: [],
-          usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
-        }) +
+        JSON.stringify({ id: "chatcmpl-rss", object: "chat.completion.chunk", created: 1, model: body.model, choices: [], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } }) +
         "\n\n",
     );
     res.end("data: [DONE]\n\n");
@@ -2323,158 +1413,56 @@ after(async () => {
   await new Promise<void>((r) => rssChatFixture.close(() => r()));
 });
 
-test("run_skill_script 在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError，executionId 与 actions 表落库一致", async () => {
-  await setWorkspaceSandbox(sandboxBase, "k");
-
+let realProviderCounter = 0;
+/** 指向本地 fixture 模型的连接 */
+async function makeFixtureProvider(base: string, label: string) {
   realProviderCounter++;
-  const provider = await addResource(
+  return await addResource(
     ctx,
     "provider",
-    `RSS harness fixture provider ${realProviderCounter}`,
-    {
-      protocol: "openai",
-      baseUrl: rssChatFixtureBase + "/v1",
-      model: `rss-harness-fixture-model-${realProviderCounter}`,
-      contextWindow: 16000,
-      inputCost: 0,
-      outputCost: 0,
-      cacheRetention: "short",
-      supportsReasoning: false,
-      supportsImages: false,
-      maxRetries: 0,
-    },
+    `${label} fixture provider ${realProviderCounter}`,
+    { protocol: "openai", baseUrl: base + "/v1", model: `${label}-fixture-model-${realProviderCounter}`, contextWindow: 16000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0 },
     "fixture-only-key",
   );
-  const agent = (await makeRealAgent(provider.id, "脚本执行体_" + id("run"), {
+}
+
+/** 真实发起一次运行（durable 会话）并等它落定，返回运行号与运行行 */
+async function runToEnd(agentId: string, prompt: string) {
+  const session = await createSession(ctx, agentId, "fixture session");
+  const { runId } = await runWithHarness(ctx, agentId, session.id, prompt);
+  await whenRunSettles(runId);
+  return { runId, sessionId: session.id, row: (await findRow("runs", { id: runId })) as any };
+}
+
+const toolFinishedOf = async (runId: string, match: (name: string) => boolean) =>
+  (await eventsOfRun(runId)).map((e) => ({ type: e.type, data: JSON.parse(e.data) })).filter((e) => e.type === "tool_finished" && match(String(e.data.name)));
+
+test("run_skill_script 在真实运行里被模型调用一次：工具调用本身无 isError，executionId 与 actions 表落库一致", async () => {
+  await setWorkspaceSandbox(sandboxBase, "k");
+  const provider = await makeFixtureProvider(rssChatFixtureBase, "rss");
+  const agent = await makeRealAgent(provider.id, "脚本执行体_" + id("run"), {
     skillIds: [scriptSkillFixture.id],
-    // autoApprove：本测试要验证的是"工具真的跑成功了"，不是审批等待流程本身
-    // （审批流程已由 tests/engine-approval.test.ts 覆盖）；run_skill_script 仍然
-    // 通过 approvalPolicy 登记为需要审批，只是这里选择自动批准放行。
+    // autoApprove：本测试要验证的是"工具真的跑成功了"，不是确认等待流程本身（tests/engine-approval.test.ts 覆盖）；
+    // run_skill_script 仍然登记为需要确认，只是这里选择自动批准放行。
     autoApprove: ["run_skill_script"],
-  }));
-
-  const runId = "run_rss_harness_" + id("run");
-  const sessionId = "session_rss_harness_" + id("run");
-  await insertRow("sessions", {
-    id: sessionId,
-    workspaceId,
-    agentId: agent.id,
-    name: "rss harness fixture",
-    createdAt: now(),
-    updatedAt: now(),
   });
-  await insertRow("runs", {
-    id: runId,
-    workspaceId,
-    sessionId,
-    status: "running",
-    mode: "live",
-    snapshot: "{}",
-    createdAt: now(),
-  });
+  const { runId, row } = await runToEnd(agent.id, "请执行技能里的脚本");
+  assert.equal(row.status, "completed", row.error ?? "");
 
-  const tc: ToolContext = {
-    ctx,
-    agentId: agent.id,
-    runId,
-    sessionId,
-    skills: [scriptSkillFixture],
-    // 预置为"已加载"：本测试只验证 run_skill_script 本身在 harness 里能否真的
-    // 跑通，不重复验证 load_skill（Task 7 已覆盖）。
-    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
-    labels: new Map(),
-    approvalPolicy: new Map(),
-    depth: 0,
-    chain: [agent.id],
-    mcpServers: [],
-  };
-  const tools = await compileTools(tc);
-  assert.ok(
-    tools.find((t) => t.name === "run_skill_script"),
-    "前提：run_skill_script 应该被编译出来",
-  );
-
-  const harness = await createHarness(
-    ctx,
-    agent,
-    sessionId,
-    tools,
-    async (name) => (await toolNeedsApproval(tc, name)),
-    tc,
-  );
-  const lane = await harness.lane("main", chordContext);
-  const stop = await subscribeLaneEvents(lane, ctx, runId);
-
-  const admission = await lane.accept(
-    { kind: "prompt", operationId: runId, prompt: "请执行技能里的脚本" },
-    chordContext,
-  );
-  assert.ok(admission.ok, "accept 应成功：" + JSON.stringify(admission));
-  const driven = await lane.drive(
-    { operationId: runId, waitForRetry: true },
-    chordContext,
-  );
-  await stop();
-  assert.ok(driven.ok, "drive 应成功：" + JSON.stringify(driven));
-  if (driven.ok) {
-    assert.equal(
-      driven.value.kind,
-      "settled",
-      "应在同步等待窗口内完成：" + JSON.stringify(driven.value),
-    );
-    assert.equal(
-      (driven.value as any).outcome.status,
-      "completed",
-      "整轮运行应当成功完成：" + JSON.stringify((driven.value as any).outcome),
-    );
-  }
-
-  // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，而不是只看最终文本
-  // 回复——pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError 的
-  // toolResult，对话仍会继续给出最终文本，只看"有没有最终回复"测不出工具本身是
-  // 否真的执行成功。
-  const events = await eventsOfRun(runId);
-  const toolFinished = events
-    .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
-    .find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
+  const [toolFinished] = await toolFinishedOf(runId, (n) => n === "run_skill_script" || n === "执行技能脚本");
   assert.ok(toolFinished, "应有一条 run_skill_script 的 tool_finished 事件");
-  assert.equal(
-    toolFinished!.data.isError,
-    false,
-    "run_skill_script 这次调用本身不应该失败：" + JSON.stringify(toolFinished),
-  );
-  assert.match(
-    JSON.stringify(toolFinished!.data.result),
-    /hello/,
-    "工具结果应包含脚本在沙箱里的真实输出",
-  );
+  assert.equal(toolFinished.data.isError, false, "run_skill_script 这次调用本身不应该失败：" + JSON.stringify(toolFinished));
+  assert.match(JSON.stringify(toolFinished.data.result), /hello/, "工具结果应包含脚本在沙箱里的真实输出");
 
-  // executionId 一致性：沙箱里一次性目录用的 executionId，必须与 before_tool 审批
-  // 钩子真正落库的 actions.id 完全一致——这是本任务最重要的一条断言，直接证明
-  // execute() 内部用 invocation.operationId 重算的 actionId 与钩子当初算的是
-  // 同一个值，而不是本文件单方面的假设。
-  //
-  // Task 15b 修复 P1-1 后，actions.name 落库的是人类可读标签（"执行技能脚本"），
-  // 不再是内部原始工具名——createHarness 把 tc（本测试第 1787 行传入的 toolContext）
-  // 的 labels 接进了审批钩子，与 server/runtime.ts 的 perform() 行为对齐（旧运行时
-  // actions.name 存的同样是 label，不是原始工具名）。这里只有这一条 action 记录，
-  // 直接按 runId 查，不再依赖 name 过滤条件区分内部工具名字符串。
+  // executionId 一致性：沙箱里一次性目录用的 executionId，必须与确认钩子真正落库的 actions.id 完全一致——
+  // 证明 execute() 内部重算的 actionId 与钩子当初算的是同一个值。actions.name 是给人看的标签。
   const [actionRow] = await actionsOfRun(runId);
-  assert.ok(actionRow, "审批钩子应当为 run_skill_script 落一条 actions 记录");
-  assert.equal(
-    actionRow.name,
-    "执行技能脚本",
-    "actions.name 应为人类可读标签（P1-1），而不是内部工具名 run_skill_script",
-  );
-  // "completed" 而不是 "approved"——理由同 tests/engine-wiring.test.ts 里那条：
-  // approved 是 autoApprove 落库时的初始状态，工具执行完要进终态。
+  assert.ok(actionRow, "确认钩子应当为 run_skill_script 落一条 actions 记录");
+  assert.equal(actionRow.name, "执行技能脚本");
+  // approved 是 autoApprove 落库时的初始状态，工具执行完要进终态
   assert.equal(actionRow.status, "completed");
   assert.equal(actionRow.decidedBy, "auto");
-  assert.equal(
-    lastExecutionId(),
-    actionRow.id.replace(/[^A-Za-z0-9_-]/g, "_"),
-    "沙箱里用的 executionId 必须与审批钩子落库的 actionId 完全一致",
-  );
+  assert.equal(lastExecutionId(), actionRow.id.replace(/[^A-Za-z0-9_-]/g, "_"), "沙箱里用的 executionId 必须与确认钩子落库的 actionId 完全一致");
 });
 
 test("run_skill_script 的脚本不存在、或在技能 scripts/ 之外：确认之前（prepareArguments）就报错，列出真有的脚本", async () => {
@@ -2489,54 +1477,25 @@ test("run_skill_script 的脚本不存在、或在技能 scripts/ 之外：确�
   assert.deepEqual(prep({ name: "script-skill", path: "scripts/run.sh", arguments: [] }), { name: "script-skill", path: "scripts/run.sh", arguments: [] });
 });
 
-test("run_skill_script 在真实 harness 里调用不存在的脚本：直接是错误结果，不落确认记录、不等人、不发请求", async () => {
+test("run_skill_script 在真实运行里调用不存在的脚本：直接是错误结果，不落确认记录、不等人、不发请求", async () => {
   await setWorkspaceSandbox(sandboxBase, "k");
-  realProviderCounter++;
-  const provider = await addResource(
-    ctx,
-    "provider",
-    `RSS missing fixture provider ${realProviderCounter}`,
-    { protocol: "openai", baseUrl: rssChatFixtureBase + "/v1", model: `rss-missing-${realProviderCounter}`, contextWindow: 16000, inputCost: 0, outputCost: 0, cacheRetention: "short", supportsReasoning: false, supportsImages: false, maxRetries: 0 },
-    "fixture-only-key",
-  );
+  const provider = await makeFixtureProvider(rssChatFixtureBase, "rss-missing");
   // 需要确认（没有 autoApprove）；万一走到了确认，2 秒超时让测试失败而不是挂住
   const agent = await makeRealAgent(provider.id, "脚本缺失_" + id("run"), { skillIds: [scriptSkillFixture.id], approvalTimeoutSeconds: 2 } as Partial<AgentConfig>);
-  const runId = "run_rss_missing_" + id("run");
-  const sessionId = "session_rss_missing_" + id("run");
-  await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, name: "rss missing", createdAt: now(), updatedAt: now() });
-  await insertRow("runs", { id: runId, workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-  const tc: ToolContext = {
-    ctx,
-    agentId: agent.id,
-    runId,
-    sessionId,
-    skills: [scriptSkillFixture],
-    activated: new Map([[scriptSkillFixture.id, "已加载占位正文"]]),
-    labels: new Map(),
-    approvalPolicy: new Map(),
-    depth: 0,
-    chain: [agent.id],
-    mcpServers: [],
-  };
-  const tools = await compileTools(tc);
-  const harness = await createHarness(ctx, agent, sessionId, tools, async (name) => await toolNeedsApproval(tc, name), tc);
-  const lane = await harness.lane("main", chordContext);
-  const stop = await subscribeLaneEvents(lane, ctx, runId);
   const hitsBefore = sandboxHits();
   rssScriptPath = "scripts/nope.py";
+  let out: Awaited<ReturnType<typeof runToEnd>>;
   try {
-    assert.ok((await lane.accept({ kind: "prompt", operationId: runId, prompt: "执行脚本" }, chordContext)).ok);
-    const driven = await lane.drive({ operationId: runId, waitForRetry: true }, chordContext);
-    assert.ok(driven.ok && driven.value.kind === "settled" && (driven.value as any).outcome.status === "completed", JSON.stringify(driven));
+    out = await runToEnd(agent.id, "执行脚本");
   } finally {
     rssScriptPath = "scripts/run.sh";
-    await stop();
   }
-  const finished = (await eventsOfRun(runId)).map((e) => ({ type: e.type, data: JSON.parse(e.data) })).find((e) => e.type === "tool_finished" && e.data.name === "run_skill_script");
+  assert.equal(out.row.status, "completed", out.row.error ?? "");
+  const [finished] = await toolFinishedOf(out.runId, (n) => n === "run_skill_script" || n === "执行技能脚本");
   assert.equal(finished?.data.isError, true);
   assert.match(JSON.stringify(finished?.data.result), /技能「script-skill」里没有脚本 scripts\/nope\.py。这个技能里的脚本：scripts\/run\.sh/);
-  assert.deepEqual(await actionsOfRun(runId), [], "不应落确认记录（确认之前就拦下了）");
-  assert.equal((await eventsOfRun(runId)).filter((e) => e.type === "approval_required").length, 0);
+  assert.deepEqual(await actionsOfRun(out.runId), [], "不应落确认记录（确认之前就拦下了）");
+  assert.equal((await eventsOfRun(out.runId)).filter((e) => e.type === "approval_required").length, 0);
   assert.equal(sandboxHits(), hitsBefore);
 });
 
@@ -2708,11 +1667,11 @@ test("MCP 连接失败时其它工具仍可用（不整体失败），且记一�
 // 与 Task 17a 的 P1 修复同一类缺口在第二个出口（服务器日志，而不是 runs.error/SSE）
 // 上的表现：MCP 资源配置了 bearer 密钥时（server/mcp.ts:26-28 的
 // `headers.Authorization = \`Bearer ${key}\``），若远端认证失败并在响应体里把
-// 收到的 Authorization 头原样回显（真实场景：@modelcontextprotocol/sdk 的
-// StreamableHTTPClientTransport 在没有 authProvider 的 401/非 2xx 响应上，会把
-// 响应体原文拼进 `Streamable HTTP error: Error POSTing to endpoint: ${text}` 这个
-// 异常 message——见 node_modules/@modelcontextprotocol/sdk 的
-// dist/esm/client/streamableHttp.js:364——不是臆造场景），compileAllTools 的
+// 收到的 Authorization 头原样回显（真实场景：pi-mcp 的 StreamableHttpTransport
+// 在 401 以外的非 2xx 响应上，会把响应体前 500 字拼进
+// `MCP HTTP request failed with status ${status}: ${body}` 这个异常 message——见
+// node_modules/@earendil-works/pi-mcp 的 dist/transports/streamable-http.js
+// describeHttpFailure；401 只报「MCP server requires authentication」不带响应体），compileAllTools 的
 // catch 块此前直接 `(e instanceof Error ? e.message : String(e))` 塞进
 // console.warn，未脱敏地进服务器日志。
 //
@@ -2727,7 +1686,8 @@ async function startLeakyMcpAuthServer(
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c);
-    res.writeHead(401, { "Content-Type": "application/json" });
+    // 403（不是 insufficient_scope）：响应体会进异常 message
+    res.writeHead(403, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: { message: errorBodyMessage } }));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -3021,18 +1981,11 @@ test("approvalPolicy 里 MCP 工具的审批判定实时读取资源最新的 ap
   );
 });
 
-// ---- 真实 harness 驱动路径：MCP 工具真的被模型调用一次 ----
+// ---- 真实运行路径：MCP 工具真的被模型调用一次 ----
 //
-// 与上面纯本地 tool.execute() 断言不同，这里走 createHarness + lane.accept +
-// lane.drive 的完整路径，并直接检查 tool_finished 事件没有 isError:true——
-// 理由与文件里 run_skill_script 的真实 harness 测试完全一致（Task 9 复审发现的
-// 系统性盲区）。
-//
-// 顺带验证本任务给出的 MCP 连接清理方案：`tc.mcpConnections` 在 compileAllTools
-// 内部被追加，真正驱动这次运行的调用方（这里就是本测试自己）在 lane.drive() 落定
-// 之后、finally 块里逐个调用 close()——这是 compileAllTools/ToolContext 目前
-// 唯一能提供的清理钩子，AgentHarness 本身没有"这次运行彻底结束"的生命周期钩子（见
-// server/engine/tools.ts 里 ToolContext.mcpConnections 字段的注释）。
+// 与上面纯本地 tool.execute() 断言不同，这里走真实运行（runWithHarness → durable 会话），并直接检查
+// tool_finished 事件没有 isError:true——理由与 run_skill_script 的真实运行用例一致。顺带验证运行结束时
+// MCP 连接全部关闭（server/engine/wiring.ts 的 onMcpConnectionLifecycle 观察点）。
 
 let mcpChatFixture: Server;
 let mcpChatFixtureBase = "";
@@ -3104,138 +2057,38 @@ after(async () => {
   await new Promise<void>((r) => mcpChatFixture.close(() => r()));
 });
 
-test("MCP 工具在真实 harness 驱动（accept/drive）下被模型调用一次：工具调用本身无 isError；调用后按方案关闭 MCP 连接", async () => {
-  // approval:false——跳过审批流程本身不是本测试要验证的东西（人工审批已由
-  // tests/engine-approval.test.ts 覆盖），这里只关心"MCP 工具在真实 harness 里能
-  // 否真的跑通"。
+test("MCP 工具在真实运行里被模型调用一次：工具调用本身无 isError；运行结束后 MCP 连接全部关闭", async () => {
+  // approval:false——确认流程本身不是本测试要验证的东西（tests/engine-approval.test.ts 覆盖），
+  // 这里只关心"MCP 工具在真实运行里能否真的跑通"。
   const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
+  const provider = await makeFixtureProvider(mcpChatFixtureBase, "mcp-run");
+  const agent = await makeRealAgent(provider.id, "MCP 工具体_" + id("run"), { mcpIds: [mcp.id] });
 
-  realProviderCounter++;
-  const provider = await addResource(
-    ctx,
-    "provider",
-    `MCP harness fixture provider ${realProviderCounter}`,
-    {
-      protocol: "openai",
-      baseUrl: mcpChatFixtureBase + "/v1",
-      model: `mcp-harness-fixture-model-${realProviderCounter}`,
-      contextWindow: 16000,
-      inputCost: 0,
-      outputCost: 0,
-      cacheRetention: "short",
-      supportsReasoning: false,
-      supportsImages: false,
-      maxRetries: 0,
-    },
-    "fixture-only-key",
-  );
-  const agent = (await makeRealAgent(provider.id, "MCP 工具体_" + id("run"), {
-    mcpIds: [mcp.id],
-  }));
-
-  const runId = "run_mcp_harness_" + id("run");
-  const sessionId = "session_mcp_harness_" + id("run");
-  await insertRow("sessions", {
-    id: sessionId,
-    workspaceId,
-    agentId: agent.id,
-    name: "mcp harness fixture",
-    createdAt: now(),
-    updatedAt: now(),
-  });
-  await insertRow("runs", {
-    id: runId,
-    workspaceId,
-    sessionId,
-    status: "running",
-    mode: "live",
-    snapshot: "{}",
-    createdAt: now(),
-  });
-
-  const tc: ToolContext = {
-    ctx,
-    agentId: agent.id,
-    runId,
-    sessionId,
-    skills: [],
-    activated: new Map(),
-    labels: new Map(),
-    approvalPolicy: new Map(),
-    depth: 0,
-    chain: [agent.id],
-    mcpServers: [mcp],
-  };
-  const tools = await compileAllTools(tc);
-  assert.ok(
-    tools.find((t) => t.name.startsWith("mcp_")),
-    "前提：MCP 工具应该被编译出来",
-  );
-  assert.ok(
-    tc.mcpConnections && tc.mcpConnections.length === 1,
-    "compileAllTools 应该把建立的连接登记进 tc.mcpConnections，供调用方后续关闭",
-  );
-
+  const { onMcpConnectionLifecycle } = await import("../server/engine/wiring");
+  const lifecycle: { kind: string; runId: string }[] = [];
+  const off = onMcpConnectionLifecycle((e) => lifecycle.push(e));
+  const before = mcpToolCalls.length;
+  let out: Awaited<ReturnType<typeof runToEnd>>;
   try {
-    const harness = await createHarness(
-      ctx,
-      agent,
-      sessionId,
-      tools,
-      async (name) => (await toolNeedsApproval(tc, name)),
-      tc,
-    );
-    const lane = await harness.lane("main", chordContext);
-    const stop = await subscribeLaneEvents(lane, ctx, runId);
-
-    const admission = await lane.accept(
-      { kind: "prompt", operationId: runId, prompt: "请调用 MCP 工具" },
-      chordContext,
-    );
-    assert.ok(admission.ok, "accept 应成功：" + JSON.stringify(admission));
-    const driven = await lane.drive(
-      { operationId: runId, waitForRetry: true },
-      chordContext,
-    );
-    await stop();
-    assert.ok(driven.ok, "drive 应成功：" + JSON.stringify(driven));
-    if (driven.ok) {
-      assert.equal(driven.value.kind, "settled");
-      assert.equal(
-        (driven.value as any).outcome.status,
-        "completed",
-        "整轮运行应当成功完成：" + JSON.stringify((driven.value as any).outcome),
-      );
-    }
-
-    // 核心断言：直接检查这次工具调用对应的 tool_finished 事件，不能只看最终文本
-    // 回复是否存在（pi-agent-core 会把 execute() 内部抛出的异常包装成一条 isError
-    // 的 toolResult，对话仍会继续给出最终文本）。
-    const events = await eventsOfRun(runId);
-    const toolFinished = events
-      .map((e) => ({ type: e.type, data: JSON.parse(e.data) }))
-      .find((e) => e.type === "tool_finished" && e.data.name.startsWith("mcp_"));
-    assert.ok(toolFinished, "应有一条 MCP 工具的 tool_finished 事件");
-    assert.equal(
-      toolFinished!.data.isError,
-      false,
-      "MCP 工具这次调用本身不应该失败：" + JSON.stringify(toolFinished),
-    );
-    assert.match(
-      JSON.stringify(toolFinished!.data.result),
-      /echo:hello-from-harness/,
-      "工具结果应包含远端 MCP 服务器真实返回的内容",
-    );
+    out = await runToEnd(agent.id, "请调用 MCP 工具");
   } finally {
-    // MCP 连接清理方案：AgentHarness 没有"这次运行彻底结束"的生命周期钩子
-    // （before_run_end 在运行结束之前触发，且允许通过 followUp 继续；
-    // AgentHarness/AgentLane 都没有 close/dispose 方法——已用 dist 类型定义核实，
-    // 见 tools.ts 里 ToolContext.mcpConnections 的注释），所以清理责任只能
-    // 落在真正驱动这次运行的调用方身上：在 try/finally 里、drive() 落定之后，
-    // 遍历 tc.mcpConnections 逐个关闭。这里用这次测试自己扮演"调用方"的角色，
-    // 证明这条清理路径确实可行、不会抛错。
-    await Promise.all((tc.mcpConnections || []).map((c) => c.close()));
+    off();
   }
+  assert.equal(out.row.status, "completed", out.row.error ?? "");
+  assert.equal(mcpToolCalls.length - before, 1, "远端 MCP 工具真的被调了一次");
+  assert.equal(mcpToolCalls[before].arguments.message, "hello-from-harness");
+
+  // 核心断言：直接检查这次工具调用的 tool_finished 事件，不能只看最终文本回复
+  const [toolFinished] = await toolFinishedOf(out.runId, (n) => n.startsWith("mcp_") || n.includes("fixture_echo"));
+  assert.ok(toolFinished, "应有一条 MCP 工具的 tool_finished 事件");
+  assert.equal(toolFinished.data.isError, false, "MCP 工具这次调用本身不应该失败：" + JSON.stringify(toolFinished));
+  assert.match(JSON.stringify(toolFinished.data.result), /echo:hello-from-harness/, "工具结果应包含远端 MCP 服务器真实返回的内容");
+
+  // 连接清理：这次运行打开的连接在运行结束时都关了
+  const mine = lifecycle.filter((e) => e.runId === out.runId);
+  const opened = mine.filter((e) => e.kind === "opened").length;
+  assert.ok(opened >= 1, "运行期间应建立过 MCP 连接：" + JSON.stringify(lifecycle));
+  assert.equal(mine.filter((e) => e.kind === "closed").length, opened, "建立的连接都应关闭");
 });
 
 // ============================================================
@@ -3416,7 +2269,7 @@ test("create_artifact 拒绝不像 HTML 文档的内容", async () => {
   const { tc } = await artifactAgentCtx();
   const tool = (await compileTools(tc)).find((t) => t.name === "create_artifact")!;
   // 框架靠捕获异常把失败转成模型看得见的错误结果——AgentToolResult 这个接口本身
-  // 没有 isError 字段（pi-agent-core types.d.ts:317），所以这里断言的是抛出。
+  // 没有 isError 字段（server/engine/agent-types.ts 的 AgentToolResult），所以这里断言的是抛出。
   await assert.rejects(
     () =>
       tool.execute(
@@ -3447,183 +2300,4 @@ test("create_artifact 的说明必须写明什么时候不要用它", async () =
     /不要|不得|不用/,
     "描述里必须含有明确的『什么时候不要调用』",
   );
-});
-
-// ============================================================
-// 限制 B / D：call_agent 的子运行此前 mcpServers 写死为 []、childToolContext 不带
-// lane。前者让子 Agent 静默失去全部 MCP 工具（没有任何报错，工具在它眼里根本
-// 不存在）；后者让孙运行的用量在子运行那一层就断了，顶层只看得到第一层的用量。
-// ============================================================
-
-test("call_agent 的子 Agent 能用自己绑定的 MCP 工具（限制 B）", async () => {
-  const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
-  const childProvider = await makeRealProvider();
-  toolCallOnFirstTurn.set(childProvider.data.model, {
-    pick: (names) => names.find((n) => n.startsWith("mcp_")),
-    args: { message: "来自子 Agent" },
-  });
-  const child = (await makeRealAgent(childProvider.id, "MCP子_" + id("run"), {
-    mcpIds: [mcp.id],
-  }));
-  const parent = (await makeRealAgent((await makeRealProvider()).id, "MCP父_" + id("run"), {
-    subAgentIds: [child.id],
-  }));
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const before = mcpToolCalls.length;
-  await tool.execute(
-    "tc-cg-mcp",
-    { name: child.name, input: "用 MCP 回显一下" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-  const calls = mcpToolCalls.slice(before);
-  assert.equal(calls.length, 1, "子 Agent 应当真的调用了一次 MCP 工具");
-  assert.equal(calls[0].arguments.message, "来自子 Agent");
-  // 原先是 runs JOIN sessions ON agentId：先取子 Agent 的会话，再取挂在其下的运行
-  const childRun = (await findRows("runs", { parentRunId: tc.runId }))[0];
-  assert.equal(childRun.status, "completed");
-  assert.equal(childRun.toolCalls, 1);
-});
-
-test("三层委派 A→B→C 时孙运行的用量一路上卷到顶层（限制 D）", async () => {
-  const providerC = await makeRealProvider();
-  const c = await makeRealAgent(providerC.id, "孙_" + id("run"));
-  const providerB = await makeRealProvider();
-  toolCallOnFirstTurn.set(providerB.data.model, {
-    pick: (names) => names.find((n) => n === "call_agent"),
-    args: { name: c.name, input: "孙任务" },
-  });
-  const b = (await makeRealAgent(providerB.id, "子_" + id("run"), {
-    subAgentIds: [c.id],
-  }));
-  const a = (await makeRealAgent((await makeRealProvider()).id, "父_" + id("run"), {
-    subAgentIds: [b.id],
-  }));
-  const aTc = await makeChainToolContext(a, [a.id], 0);
-  const aLane = await (await createHarness(ctx, a, aTc.sessionId)).lane(
-    "main",
-    chordContext,
-  );
-  const tc: ToolContext = { ...aTc, lane: aLane };
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  await tool.execute(
-    "tc-cg-nested",
-    { name: b.name, input: "子任务" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-  // fixture 每次模型往返固定报 7/3。B 跑了两轮（发 call_agent、拿结果后作答），
-  // C 跑一轮：B 自己 14/6，加上 C 的 7/3 才是 21/9。缺了上卷就停在 14/6。
-  const stats = await (
-    await openSessionStore(ctx, aTc.sessionId)
-  ).getStats(chordContext);
-  assert.deepEqual(
-    { input: stats.usage.input, output: stats.usage.output },
-    { input: 21, output: 9 },
-  );
-});
-
-// ============================================================
-// 限制 C：子运行的事件此前完全没人订阅。直接后果不止"看不见子 Agent 在做什么"：
-// approval_required 只发在子 runId 上，而前端只订阅顶层 runId，子运行里任何需要
-// 审批的工具都会干等到超时被拒；tool_end 负责把 actions 行推进到终态，也没人触发。
-// ============================================================
-
-async function waitForEvent(runId: string, type: string) {
-  for (let n = 0; n < 300; n++) {
-    const [row] = await findRows("events", { runId, type }, { id: "ASC" });
-    if (row) return { ...row, data: JSON.parse(row.data) };
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  assert.fail(`等不到 ${runId} 上的 ${type} 事件`);
-}
-
-test("子运行的审批出现在顶层运行的事件流上，批准后子 Agent 继续执行（限制 C）", async () => {
-  const mcp = await makeMcpResource(["fixture_echo"], { approval: true });
-  const childProvider = await makeRealProvider();
-  toolCallOnFirstTurn.set(childProvider.data.model, {
-    pick: (names) => names.find((n) => n.startsWith("mcp_")),
-    args: { message: "要审批的调用" },
-  });
-  // 审批超时调短：修复前审批永远到不了人手里，不调短的话失败路径要干等 300 秒。
-  const child = (await makeRealAgent(childProvider.id, "审批子_" + id("run"), {
-    mcpIds: [mcp.id],
-    approvalTimeoutSeconds: 4,
-  }));
-  const parent = (await makeRealAgent((await makeRealProvider()).id, "审批父_" + id("run"), {
-    subAgentIds: [child.id],
-  }));
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  const before = mcpToolCalls.length;
-  const running = tool.execute(
-    "tc-cg-approval",
-    { name: child.name, input: "需要审批" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-
-  const required = await waitForEvent(tc.runId, "approval_required");
-  assert.ok(required.data.name.includes(child.name), "审批卡片应注明是哪个子 Agent");
-  assert.equal(mcpToolCalls.length, before, "批准之前不应执行");
-  await decideApproval(ctx, required.data.actionId, true);
-  await running;
-
-  assert.equal(mcpToolCalls.length - before, 1, "批准后子 Agent 应真的调用了 MCP 工具");
-  await waitForEvent(tc.runId, "approval_decided");
-  const action = (await actionById(required.data.actionId)) as any;
-  assert.equal(action.status, "completed", "执行完的动作应推进到终态，而不是停在 approved");
-});
-
-test("子运行的工具调用转发到顶层，文本与消息不转发（限制 C）", async () => {
-  const mcp = await makeMcpResource(["fixture_echo"], { approval: false });
-  const childProvider = await makeRealProvider();
-  toolCallOnFirstTurn.set(childProvider.data.model, {
-    pick: (names) => names.find((n) => n.startsWith("mcp_")),
-    args: { message: "可见性" },
-  });
-  const child = (await makeRealAgent(childProvider.id, "可见子_" + id("run"), {
-    mcpIds: [mcp.id],
-  }));
-  const parent = (await makeRealAgent((await makeRealProvider()).id, "可见父_" + id("run"), {
-    subAgentIds: [child.id],
-  }));
-  const tc = await makeChainToolContext(parent, [parent.id], 0);
-  const tool = (await compileTools(tc)).find((t) => t.name === "call_agent")!;
-  await tool.execute(
-    "tc-cg-visible",
-    { name: child.name, input: "看得见吗" },
-    () => {},
-    tc,
-    invocationStub,
-    chordContext,
-  );
-  const types = async (runId: string) =>
-    (
-      await eventsOfRun(runId)
-    ).map((e) => ({ type: e.type, data: JSON.parse(e.data) }));
-
-  const onParent = await types(tc.runId);
-  const started = onParent.filter((e) => e.type === "tool_started");
-  assert.equal(started.length, 1, "子 Agent 的工具调用应出现在顶层");
-  assert.ok(started[0].data.name.includes(child.name), "标签应注明是哪个子 Agent");
-  assert.ok(onParent.some((e) => e.type === "tool_finished"));
-  for (const t of ["text_delta", "message_saved", "assistant_started"])
-    assert.ok(
-      !onParent.some((e) => e.type === t),
-      `子 Agent 的 ${t} 不能混进父运行的事件流`,
-    );
-
-  const started2 = onParent.find((e) => e.type === "subagent_started");
-  assert.ok(started2, "父运行应收到 subagent_started，带上子 runId");
-  const onChild = (await types(started2!.data.runId)).map((e) => e.type);
-  for (const t of ["tool_started", "tool_finished", "message_saved"])
-    assert.ok(onChild.includes(t), `子运行自己的 ${t} 应记在子 runId 下`);
 });

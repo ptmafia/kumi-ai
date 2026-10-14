@@ -22,21 +22,18 @@ const integration = {
   },
 } as any;
 
-test("bash：短命令直接写进一句话，不再给代码块", () => {
+test("bash：主行写人话，不把命令写进标题；命令只在「查看详情」的参数里（UX 审查 #24）", () => {
   const s = summarizeApproval("bash", { command: "npm run build" })!;
-  assert.equal(s.title, "在执行环境里执行命令：npm run build");
+  assert.equal(s.title, "在执行环境里执行一条命令");
   assert.deepEqual(s.code, []);
+  assert.doesNotMatch(s.title, /npm/);
 });
 
-test("bash：多行 / 很长的命令写行数，命令放进默认折叠的代码块", () => {
+test("bash：多行命令写行数，命令同样不进摘要框（在「查看详情」里）", () => {
   const cmd = "cd /home/user/projects/app\nnpm install\nnpm run build";
   const s = summarizeApproval("bash", { command: cmd })!;
-  assert.equal(s.title, "在执行环境里执行命令（3 行）");
-  assert.equal(s.code.length, 1);
-  assert.equal(s.code[0].text, cmd);
-  assert.equal(s.code[0].collapsed, false, "3 行以内不折叠");
-  const long = summarizeApproval("bash", { command: Array.from({ length: 12 }, (_, i) => `echo ${i}`).join("\n") })!;
-  assert.equal(long.code[0].collapsed, true);
+  assert.equal(s.title, "在执行环境里执行一段命令（3 行）");
+  assert.deepEqual(s.code, []);
 });
 
 test("write：写入文件 路径（N 行），内容默认折叠", () => {
@@ -130,7 +127,7 @@ test("run_skill_script / create_skill / test_integration", () => {
   assert.equal(r.title, "执行技能「landing」的脚本 scripts/check.py");
   assert.ok(r.facts.includes("参数：--url https://a.example"));
   const c = summarizeApproval("create_skill", { source_dir: "/home/user/skills/weekly-report/", replace_existing: true })!;
-  assert.equal(c.title, "创建技能「weekly-report」");
+  assert.equal(c.title, "新建技能「weekly-report」");
   assert.ok(c.facts.includes("覆盖同名技能（保留版本历史）"));
   const ti = summarizeApproval("test_integration", { id: "google-sheets", action: "append_row", input: { sheet: "Sheet1", values: ["a", 1] } }, [integration])!;
   assert.equal(ti.title, "试调用「Google Sheets」的动作「追加行」");
@@ -159,13 +156,18 @@ test("ApprovalCard：有摘要时显示人话，原始参数折叠在「查看�
   assert.doesNotMatch(html, /line 119/, "源码默认折叠");
   assert.match(html, /查看内容（120 行）/);
   assert.doesNotMatch(html, />content</, "原始键名默认不展示");
-  assert.match(html, /以后自动允许「写入文件」/);
+  assert.match(html, /以后自动执行「写入文件」/);
   assert.match(html, /允许执行/);
 });
 
-test("ApprovalCard：短命令代码块直接展开，等宽、可横向滚动", () => {
+test("ApprovalCard：命令卡主行是人话，命令不在摘要框里，在「查看详情」里（UX 审查 #24）；理由「会一并告诉 Kumi」", () => {
   const approval = { actionId: "a2", name: "执行命令", tool: "bash", agentId: "ag", args: { command: "npm i\nnpm run build" } };
   const summary = summarizeApproval("bash", approval.args)!;
   const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "执行命令", summary, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
-  assert.match(html, /<pre[^>]*font-mono[^>]*overflow-auto[^>]*>npm i\nnpm run build<\/pre>|<pre[^>]*overflow-auto[^>]*font-mono[^>]*>npm i\nnpm run build<\/pre>/);
+  assert.match(html, /在执行环境里执行一段命令（2 行）/);
+  assert.doesNotMatch(html, /npm run build/, "收起时看不到命令");
+  assert.match(html, /查看详情/);
+  assert.match(html, /附上理由（会一并告诉 Kumi）/);
+  assert.match(html, /data-approval-bar[^>]*flex-col[^>]*@\[36rem\]\/approval:flex-row/, "卡片窄时勾选一行、按钮一行（按卡片宽度）");
+  assert.match(html, /@container\/approval/);
 });

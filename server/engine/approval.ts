@@ -1,71 +1,21 @@
-// 人在回路审批：把 server/runtime.ts 里内联在工具执行路径中的做法（`perform` 函数，
-// 见 runtime.ts:611-694）改造为挂在 AgentHarness 的 before_tool 钩子上。业务逻辑
-// "照搬"，只改外壳——三处语义变化见下方函数内注释，逐行对照见
-// .superpowers/sdd/2026-09-22-harness-migration-phase2/task-6-brief.md。
+// 人在回路审批：挂在 durable 的 beforeTool 上（server/engine/durable/kumi-run.ts 的审批 port 构造 before_tool 事件调用这里的 handler）。
 //
-// 已确认的接口事实（来自 pi-agent-core dist 里的真实类型/实现，不是待验证的假设）：
+//   - 事件：{ lane, runId（Kumi 运行号）, toolCallId, toolName, args, actionId?, abortSignal? }；动作号按运行号 + 工具名 + 参数内容寻址
+//     （computeActionId），重启后 beforeTool 重跑时由 api.memo 定下的同一个号接着等（恢复批 V2）。
+//   - 返回值：放行 undefined / { args }（修改后执行），拒绝 { block: { reason } }——不抛错（pi-durable 会吞掉钩子的异常）。
+//   - 崩溃语义：beforeTool 在工具执行之前；重开后钩子重跑，先查 actions 表，已有 approved / rejected 的决定直接采用，不必再问人。
+//   - needsApproval(toolName, args) 为 false 的工具压根不经过审批（不查不写 actions、不发 approval_required），
+//     与 autoApprove 命中（自动批准，落一条 decidedBy='auto' 的记录）不同。
 //
-//   1. before_tool 钩子的 event 是
-//      `HookMap["before_tool"]["event"] & {lane: string; runId: string}`
-//      （agent-harness.d.ts:605-609），运行时真实传入的字段见
-//      harness/runtime/drive/tools.js:314-320：
-//      `{lane, runId: drive.operationId, toolCallId, toolName, args}`。
-//      `runId`/`toolName`/`args` 三项齐全，足够重算现有的内容寻址 actionId
-//      （公式与 runtime.ts:621 完全相同，只是 rid 换成 event.runId）。
+// 必须保留的人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、单动作审批超时（approvalTimeoutSeconds，默认 1800s）、
+// 决策落库（actions 表的 decidedBy / reason）、中断重试守卫（结果未知的同参数重调先问人，Solo 下直接拒绝）。
 //
-//   2. before_tool 的返回值形状是
-//      `{args?: Record<string, JsonValue>; block?: {reason: string; terminate?: boolean}} | undefined`
-//      （agent-harness.d.ts:550-563）。拒绝用 `return {block:{reason}}`，不 throw——
-//      spec 早期版本写的"抛出带理由的错误"是 execute() 方案下的写法，这里不适用。
-//
-//   3. 钩子不是通过 `AgentHarnessOptions.hooks` 注册的——AgentHarnessOptions 这个
-//      接口（agent-harness.d.ts 里 `interface AgentHarnessOptions`）根本没有 hooks
-//      字段。真实注册方式是构造完 harness 之后调用
-//      `harness.hooks.on("before_tool", handler)`（Hooks 接口见
-//      agent-harness.d.ts:611-614）。本文件因此把"产出"定义成一个可以直接传给
-//      `harness.hooks.on(...)` 的 handler，用 HookRegistration 包一层，方便
-//      harness.ts 取用，也方便测试直接调 `.handler(event, context)`。
-//      （brief 里"注册进 AgentHarnessOptions.hooks"的表述以此为准做了修正，见
-//      task-6-report.md。）
-//
-//   4. 崩溃语义：before_tool 钩子在 `publishToolIntent()` 把这次调用持久化为
-//      effect_pending **之前**跑（tools.js 305-338 行）。进程崩溃重启后，只要这次
-//      工具调用还没跑完，`startToolInvocation` 就会从头重跑，钩子也就跟着从头重跑
-//      一遍——这正是"崩溃后不重复问人"的机制来源：钩子重跑时先查 actions 表，
-//      已有 approved/rejected 决策直接采用，不必再等一次人类。
-//
-// 语义变化（相对 runtime.ts 的 perform，不是机械照抄）：
-//   - 删除了"查到 old.status==='completed' 就返回缓存结果"的分支：幂等由 Harness
-//     自己的操作模型承担，`actions` 表不再兼任幂等账本（这正是 spec §3.2 要解决的
-//     "actions 表身兼二职"问题）。
-//   - "查到 old 为其它状态就抛错"改成了崩溃去重：old.status==='approved' 直接放行，
-//     'rejected' 直接 block；其余状态（例如崩溃发生在真正等待人类决策的当口，决策
-//     从未落地）视同"还没问过"，往下走同一条"向人发起审批"的路径，但不重新
-//     INSERT（id 是主键，重复 INSERT 会冲突）。
-//   - 拒绝从 `throw new Error(...)` 改成 `return {block:{reason}}`。
-//
-// Task 8b 补的一处架构级缺口：createApprovalHook 最初把"是否需要审批"焊死成
-// "所有工具都需要，只有 autoApprove 能跳过"，这跟 runtime.ts 的 perform() 不等价——
-// 后者的 approval 是调用方按工具类别传入的布尔参数，load_skill/read_skill_file/
-// 四个记忆工具/call_agent 根本不调 perform，天然不需要审批。接入 compileTools 编译
-// 出的真实工具后，若照旧对每次调用都走审批，会是每次 search_memory 都要人工点确认
-// 的严重体验倒退。修法：createApprovalHook 新增第三个可选参数 needsApproval
-// (toolName) => boolean，返回 false 时钩子在最前面直接 `return undefined`——不做权限
-// 复核、不查/写 actions 表、不发 approval_required、不进入等待，是"这类工具压根不
-// 经过审批流程"，不是"自动批准"（自动批准专指 autoApprove 命中，仍会落一条
-// decidedBy='auto' 的记录）。省略第三参时默认 `() => true`，所以 harness.ts 现有的
-// `createApprovalHook(ctx, agent)` 调用点不用跟着改，行为保持原样。
-//
-// 必须原样保留的四项人在回路能力（B 端合规要求）：拒绝理由、autoApprove 白名单、
-// 单动作审批超时（approvalTimeoutSeconds，默认 1800s）、决策落库（actions 表的
-// decidedBy / reason 两列）。
-//
-// 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经用 VALUES(?,?,...) 省略列
-// 名，给表加列后导致全部工具执行中断）。
+// 历史坑：INSERT INTO actions(...) 必须写显式列名（曾经省略列名，给表加列后导致全部工具执行中断）。
 
+import { type HookHandler, type ChordContext } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Actions, InterruptedEffects, Runs } from "../db/entities.ts";
+import { Actions, Events, InterruptedEffects, Runs, Sessions, Users } from "../db/entities.ts";
 import {
   resource,
   sha,
@@ -82,8 +32,8 @@ import { runApprovalMode, runIsAutomation } from "./approval-mode";
 import { runOf } from "./run-context";
 import { liveRedactor } from "../redact.ts";
 import { msg } from "../../shared/i18n/index.ts";
+import { isKumiConfig, kumiApprovalFlags } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource as ResourceRecord } from "../../shared/types";
-import type { HookHandler, Context as ChordContext } from "@earendil-works/pi-agent-core";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import { changedPaths } from "../../shared/cards/preview.ts";
 import { getPointer, setPointer as setPointerValue } from "../../shared/cards/values.ts";
@@ -257,10 +207,12 @@ export type ApprovalRunInfo = {
   /** 写操作的预览（交互卡片 §3.7.2）：插入确认记录前生成，存进 actions.preview、随 approval_required 发 */
   previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
   /**
-   * 这次调用必须由人确认（本体动作的 approval.when）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
+   * 这次调用必须由人确认（本体动作的 approval.when、团队记忆）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
    * 说明写进确认卡（approval_required.forced）。返回 null = 照常。
    */
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
+  /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容）。有说明时 autoApprove 免确认名单不放行（Solo 照常） */
+  noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
 };
 /**
  * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
@@ -330,8 +282,22 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 每次都重新读 agent 资源的最新配置（而不是闭包捕获的 agent.data），与
     // runtime.ts 里 perform 内部 `resource(ctx, definition.id, "agent").data` 的
     // 做法一致：autoApprove 白名单可能在运行期间被编辑过。
-    const cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
-    const aid = computeActionId(rid, event.toolCallId, name, args);
+    let cfg = (await resource(ctx, agent.id, "agent")).data as AgentConfig;
+    // Kumi：行上的免确认名单、审批时限不算数，按「权限与执行」现读（所有者运行中改了，下一次调用就生效）；
+    // 确认方式由 runApprovalMode 按同一份设置收紧（会话不能比设置更宽松），这里的 Solo 开关只是兜底。
+    // 免确认名单按人（UX 审查 #17）：只用运行发起人自己勾过的「以后自动执行」，别人的授权不放行他的运行；
+    // 个人授权是发起人对这类动作的显式同意，任何确认方式上限下都生效（上限只管会话级确认方式，主控裁定 2026-10-14）；
+    // 所有者关了「允许成员设置自动执行」时为空（kumiAutoApproveFor）
+    if (isKumiConfig(cfg)) {
+      const kumi = await import("./kumi.ts");
+      const perm = await kumi.kumiPermissions(ctx.workspaceId);
+      const by = (await runInitiator(ctx.workspaceId, event.runId)) ?? ctx.userId;
+      cfg = { ...cfg, ...kumiApprovalFlags(perm.approval), autoApprove: await kumi.kumiAutoApproveFor(ctx.workspaceId, by), approvalTimeoutSeconds: perm.limits.approvalTimeoutSeconds };
+    }
+    // durable 轨道（恢复批 V2）：动作号由 kumi-approval 扩展用 api.memo 定下（首个写入者生效），重启后重跑钩子拿到的是同一个；
+    // 等待随钩子的中止信号结束（Harness 关闭 / 进程退出时不落「拒绝」，重开后钩子重跑、接着等同一张审批卡）
+    const durable = event as { actionId?: string; abortSignal?: AbortSignal };
+    const aid = durable.actionId ?? computeActionId(rid, event.toolCallId, name, args);
     // 自动规则建的会话（本体 P1 N6）：确认方式固定「始终询问」——Solo、免确认名单都不放行，这类运行永远不会自己写平台
     const strict = await runIsAutomation(ctx.workspaceId, rid);
     const solo = !strict && (await soloModeFor(ctx, cfg, rid));
@@ -361,6 +327,13 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       recordEditNote(rid, event.toolCallId, editChanges(args, edited, liveRedactor(ctx.workspaceId)));
       return { args: edited as Record<string, any> };
     };
+    // 强制确认（本体动作的 approval.when 为真、团队记忆）：Solo、免确认名单都不放行
+    let forced: string | null = null;
+    try {
+      forced = (await info.forcedFor?.(name, args)) ?? null;
+    } catch {
+      forced = null;
+    }
     const old = await repo(Actions).findOneBy({ id: aid });
     if (old) {
       // 崩溃重放：已批准且改过参数的，必须用改后的参数执行（返回 undefined 会退回原参数）
@@ -391,14 +364,16 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
       // 中断重试不走白名单：白名单表达的是"这个工具平时不用问"，不是"结果未知时
       // 再执行一遍也不用问"。
-      // 强制确认（本体动作的 approval.when 为真）：Solo、免确认名单都不放行
-      let forced: string | null = null;
-      try {
-        forced = (await info.forcedFor?.(name, args)) ?? null;
-      } catch {
-        forced = null;
+      // 免确认名单不放行带「为什么要你确认」说明的调用（团队记忆、本轮读到外部内容后的记忆写入）：这类永远问人
+      let grantBlocked = false;
+      if (!solo && (cfg.autoApprove || []).includes(name)) {
+        try {
+          grantBlocked = !!(await info.noticeFor?.(name, args));
+        } catch {
+          grantBlocked = true;
+        }
       }
-      const autoApproved = !isRetry && !forced && !strict && (solo || (cfg.autoApprove || []).includes(name));
+      const autoApproved = !isRetry && !forced && !strict && (solo || ((cfg.autoApprove || []).includes(name) && !grantBlocked));
       // Solo 下没人能回答"结果未知要不要再执行一次"：直接拒绝并告诉模型原因，不挂起、不重复执行
       if (solo && isRetry) {
         const reason = "Solo 模式：上次执行这个调用时服务中断、外部结果未知，为避免重复执行已自动拒绝。请先用只读方式核实结果，或换一种做法。";
@@ -449,6 +424,14 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       }
     }
 
+    // 发起这次运行的人（安全复审 K）：只有他能做决定；别人看到「等待 <名字> 确认」
+    const requestedBy = { id: ctx.userId, name: await userName(ctx.userId) };
+    let notice: string | null = null;
+    try {
+      notice = (await info.noticeFor?.(name, args)) ?? null;
+    } catch {
+      notice = null;
+    }
     // 决策已经在 INSERT 之后、这里之前落定（只有机器客户端能这么快）：
     // approval_decided 已经入队，再发 approval_required 会排在它后面，前端会留下
     // 一张点了只能 409 的过期卡片，所以不再发起通知。
@@ -472,6 +455,13 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         args: liveRedactor(ctx.workspaceId)(args),
         // 写操作的预览（已脱敏）：确认卡在参数表上方渲染「发出去的样子」；重放时用存档的那份
         ...(preview ? { preview: liveRedactor(ctx.workspaceId)(preview) } : old?.preview ? { preview: JSON.parse(old.preview) } : {}),
+        // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
+        ...(notice ? { notice } : {}),
+        // 这次调用永远要人确认（强制确认、自动规则会话、带说明的记忆写入）：确认卡不给「以后自动执行」（勾了也不会放行）
+        ...(forced || strict || notice ? { alwaysAsk: true } : {}),
+        requestedBy,
+        // 这张卡多久没人处理会自动拒绝（Kumi 按「权限与执行」的确认超时现读）：卡片照它写，不用前端去猜 Agent 行上的值
+        timeoutSeconds: Math.round(windowMs / 1000),
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {
@@ -504,6 +494,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
     // 轮询可能先一步看到 approved——settle 幂等，无害）
     const verdict: ApprovalVerdict = await waitForHuman<ApprovalVerdict>(wait!, {
       runId: rid,
+      ...(durable.abortSignal ? { signal: durable.abortSignal } : {}),
       timeoutMs: windowMs,
       onTimeout: () => ({ approved: false, reason: "审批超时未处理" }),
       remind,
@@ -546,6 +537,44 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
   return { handler };
 }
 
+/** 用户的显示名（确认卡上「等待 <名字> 确认」）；读不到时空串 */
+export async function userName(userId: string): Promise<string> {
+  try {
+    return (await repo(Users).findOne({ where: { id: userId }, select: { id: true, name: true } }))?.name ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 运行的发起人：委派链顶层运行的 run_started.startedBy（本进程在跑的先看运行登记）；老运行没记的退回会话创建人。
+ * 查不到返回 null（不拦）。
+ */
+export async function runInitiator(workspaceId: string, runId: string): Promise<string | null> {
+  const live = runOf(rootRunOf(runId));
+  if (live) return live.ctx.userId;
+  type Row = { id: string; sessionId: string; parentRunId: string | null };
+  let id = runId;
+  let found: Row | null = null;
+  for (let i = 0; i < 16; i++) {
+    const next = (await repo(Runs).findOne({ where: { id, workspaceId }, select: { id: true, sessionId: true, parentRunId: true } })) as Row | null;
+    if (!next) break;
+    found = next;
+    if (!next.parentRunId) break;
+    id = next.parentRunId;
+  }
+  if (!found) return null;
+  const row: Row = found;
+  const ev = await repo(Events).findOne({ where: { runId: row.id, type: "run_started" }, select: { id: true, data: true } });
+  try {
+    const by = ev ? (JSON.parse(ev.data) as { startedBy?: string }).startedBy : undefined;
+    if (by) return by;
+  } catch {
+    /* 落到会话创建人 */
+  }
+  return (await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId }, select: { id: true, createdBy: true } }))?.createdBy ?? null;
+}
+
 /** 原参数 → 改后参数的逐条改动（值经脱敏；给 after_tool 的说明与审计 action.edit 用） */
 export function editChanges(before: unknown, after: unknown, hide: (v: unknown) => unknown = (v) => v): { path: string; before: unknown; after: unknown }[] {
   return changedPaths(before, after).map((path) => ({ path, before: hide(getPointer(before, path) ?? null), after: hide(getPointer(after, path) ?? null) }));
@@ -568,6 +597,12 @@ export async function decideApproval(
   requireRun(ctx);
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a) fail(404, "审批不存在");
+  // 只有发起这次运行的人能对它挂起的操作做决定（安全复审 K）：会话分享给别人编辑，别人看得到卡片、不能替他批
+  // 自动规则准备好的挂起动作（detached）没有运行发起人，照旧由能编辑会话的人处理
+  if (!a!.detached) {
+    const by = await runInitiator(ctx.workspaceId, a!.runId);
+    if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能确认这一步");
+  }
   // 「允许执行」前的检查（计费 B12 的套餐检查）：抛错时什么都不改，确认还在等（402 → 前端弹升级对话框，升级后再点一次）
   if (approved && a!.status === "awaiting_approval" && approvalGuards.length) {
     const args = (submittedArgs ? editedArgsFor(ctx, a!, submittedArgs)?.args : null) ?? (JSON.parse(a!.args || "{}") as Record<string, unknown>);

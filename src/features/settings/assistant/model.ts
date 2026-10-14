@@ -1,9 +1,10 @@
 /**
  * 「工作空间设置 → Kumi 助手」的纯函数（设计 §4.7；计划 S1-5）：默认模型的选项（只写连接名，不写厂商与协议）、
- * 技能 / 工具一组的一行摘要、草稿是否改过、保存时发给 PUT /settings/assistant 的内容。
+ * 技能 / 工具一组的一行摘要、草稿是否改过、保存时发给 PUT /settings/assistant 的内容；「权限与执行」的草稿与校验（2026-10-13 更正）。
  */
-import type { AssistantSettings, Resource } from "../../../../shared/types";
-import type { AssistantCatalogItem, AssistantDisabledKind } from "../../../../shared/assistant.ts";
+import type { AssistantSettings, KumiPermissions, Resource } from "../../../../shared/types";
+import { kumiPermissionsOf, type AssistantCatalogItem, type AssistantDisabledKind } from "../../../../shared/assistant.ts";
+import { NUMBER_FIELDS } from "@/features/agents/model";
 import { pickDefaultProvider } from "../../../../shared/default-model.ts";
 import type { KumiModelOption } from "../../../../shared/billing/models.ts";
 import { joinList, t } from "@/lib/i18n";
@@ -62,24 +63,63 @@ export function groupSummary(items: AssistantCatalogItem[], off: string[]): stri
   return on.length === items.length ? t("{n} 个全部开启 · {names}", { n: items.length, names: list }) : t("{n} 个里开启 {on} 个 · {names}", { n: items.length, on: on.length, names: list });
 }
 
+/** 运行上限里按数字框填的三项（值是文本：空值、超范围是校验错误，不悄悄变成别的数） */
+export const KUMI_LIMIT_FIELDS = ["maxTurns", "timeoutSeconds", "approvalTimeoutSeconds"] as const;
+export type KumiLimitField = (typeof KUMI_LIMIT_FIELDS)[number];
+/** 「权限与执行」的草稿：数字是输入框里的文本 */
+export type PermissionsDraft = Omit<KumiPermissions, "limits"> & { limits: Record<KumiLimitField, string> & { reasoningLevel: string } };
+
 /** 设置页编辑中的内容（记忆是工作空间个人记忆的总开关，另一个接口） */
-export type AssistantDraft = { teamNote: string; model: string; disabled: Record<AssistantDisabledKind, string[]>; memory: boolean };
+export type AssistantDraft = { teamNote: string; model: string; disabled: Record<AssistantDisabledKind, string[]>; memory: boolean; permissions: PermissionsDraft };
+
+export function permissionsDraftOf(raw: unknown): PermissionsDraft {
+  const p = kumiPermissionsOf(raw);
+  return {
+    ...p,
+    autoApprove: [...p.autoApprove],
+    delegate: { mode: p.delegate.mode, agentIds: [...p.delegate.agentIds] },
+    limits: { maxTurns: String(p.limits.maxTurns), timeoutSeconds: String(p.limits.timeoutSeconds), approvalTimeoutSeconds: String(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel },
+  };
+}
 
 export const draftOf = (resources: Resource[], s: AssistantSettings, memory: boolean): AssistantDraft => ({
   teamNote: s.teamNote,
   model: assistantModelValue(resources, s),
   disabled: { skills: [...s.disabled.skills], tools: [...s.disabled.tools], mcps: [...s.disabled.mcps], integrations: [...s.disabled.integrations] },
   memory,
+  permissions: permissionsDraftOf(s.permissions),
 });
 
-const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
-export const draftChanged = (a: AssistantDraft, b: AssistantDraft): boolean =>
-  a.teamNote !== b.teamNote || a.model !== b.model || a.memory !== b.memory || (Object.keys(a.disabled) as AssistantDisabledKind[]).some((k) => !sameSet(a.disabled[k], b.disabled[k]));
+/** 运行上限一项的错误（没错是 undefined）：范围与 Agent 的同名设置一致，时长按分钟写 */
+export function limitError(field: KumiLimitField, raw: string): string | undefined {
+  const spec = NUMBER_FIELDS[field];
+  const n = Number(raw.trim());
+  if (raw.trim() && Number.isInteger(n) && n >= spec.min && n <= spec.max) return undefined;
+  return field === "maxTurns" ? t("请填写 {min}–{max} 之间的整数", { min: spec.min, max: spec.max }) : t("请填写 {min}–{max} 之间的分钟数", { min: Math.round((spec.min / 60) * 100) / 100, max: spec.max / 60 });
+}
+export const permissionsValid = (p: PermissionsDraft): boolean => KUMI_LIMIT_FIELDS.every((f) => !limitError(f, p.limits[f]));
 
-/** 保存时 PUT /settings/assistant 的内容（带上打开页面时的版本号，别人改过会 409） */
-export function savePayload(d: AssistantDraft, version: number) {
+/** 草稿 → 保存的权限（数字换回数） */
+export function permissionsPayload(p: PermissionsDraft): KumiPermissions {
+  return { ...p, limits: { maxTurns: Number(p.limits.maxTurns), timeoutSeconds: Number(p.limits.timeoutSeconds), approvalTimeoutSeconds: Number(p.limits.approvalTimeoutSeconds), reasoningLevel: p.limits.reasoningLevel } };
+}
+
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+const permissionsChanged = (a: PermissionsDraft, b: PermissionsDraft): boolean => {
+  const plain = (p: PermissionsDraft) => JSON.stringify({ ...p, autoApprove: [...p.autoApprove].sort(), delegate: { mode: p.delegate.mode, agentIds: [...p.delegate.agentIds].sort() } });
+  return plain(a) !== plain(b);
+};
+export const draftChanged = (a: AssistantDraft, b: AssistantDraft): boolean =>
+  a.teamNote !== b.teamNote ||
+  a.model !== b.model ||
+  a.memory !== b.memory ||
+  (Object.keys(a.disabled) as AssistantDisabledKind[]).some((k) => !sameSet(a.disabled[k], b.disabled[k])) ||
+  permissionsChanged(a.permissions, b.permissions);
+
+/** 保存时 PUT /settings/assistant 的内容（带上打开页面时的版本号，别人改过会 409）；能改权限（所有者）时才带权限 */
+export function savePayload(d: AssistantDraft, version: number, withPermissions = false) {
   const m = assistantModelFromValue(d.model);
-  return { teamNote: d.teamNote, providerId: m.providerId ?? null, model: m.model ?? null, disabled: d.disabled, baseVersion: version };
+  return { teamNote: d.teamNote, providerId: m.providerId ?? null, model: m.model ?? null, disabled: d.disabled, ...(withPermissions ? { permissions: permissionsPayload(d.permissions) } : {}), baseVersion: version };
 }
 
 /** 开 / 关一项（关掉 = 记进 disabled） */

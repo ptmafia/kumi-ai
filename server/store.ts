@@ -77,6 +77,8 @@ function loadMasterKey(): Buffer {
 const masterKey = loadMasterKey();
 /** 主密钥指纹（不可逆，用来核对密钥没有换） */
 export const encryptionKeyFingerprint = () => createHmac("sha256", masterKey).update("kumi-encryption-key-check").digest("hex");
+/** 按用途从主密钥派生的签名密钥（不落库；用途不同密钥不同）：应用预览令牌等无状态签名用 */
+export const derivedKey = (purpose: string): Buffer => createHmac("sha256", masterKey).update(`kumi-derived:${purpose}`).digest();
 export const id = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 export const now = () => Date.now();
@@ -483,7 +485,7 @@ export const parse = <T>(schema: z.ZodType<T>, value: unknown): T => {
 /** 评估指标配置（docs/superpowers/specs/2026-10-07-agent-eval-design.md §4）；评估任务与 Agent 的自动评估策略共用 */
 export const evalMetricSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", "custom"]),
+  key: z.enum(["answer_relevancy", "task_completion", "correctness", "faithfulness", "hallucination", "tool_correctness", "ui_choice", "card_grounding", "metric_consistency", "expected_metrics", "expected_action", "asked_first", "sources_cited", "no_fabrication", "build_entry", "write_gate", "reply_language", "custom"]),
   threshold: z.number().min(0).max(1).default(0.5),
   name: z.string().trim().max(80).optional(),
   criteria: z.string().trim().max(4000).optional(),
@@ -596,11 +598,14 @@ export const toolSchema = z.object({
   headers: z.record(z.string()).default({}),
   approval: z.boolean().default(true),
   enabled: z.boolean().default(true),
+  /** 附带它的技能（一致性审查附录 A-10：工具并进技能；server/engine/tools-to-skills.ts）。内置工具没有 */
+  skillId: z.string().max(120).optional(),
 });
 export const mcpSchema = z.object({
   url: z.string().max(2048),
   auth: z.enum(["none", "bearer", "oauth"]).default("bearer"),
-  transport: z.enum(["streamable-http", "sse"]).default("streamable-http"),
+  // 只有 streamable-http（旧的 HTTP+SSE 传输已去掉；库里存着的 sse 读取时归到 streamable-http，见 server/assets/codecs.ts）
+  transport: z.literal("streamable-http").default("streamable-http"),
   description: z.string().max(1000).default(""),
   headers: z.record(z.string()).default({}),
   tools: z.array(z.any()).max(MAX_ENABLED_MCP_TOOLS).default([]),

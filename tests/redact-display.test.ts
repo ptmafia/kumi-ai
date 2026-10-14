@@ -7,8 +7,6 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 
@@ -19,7 +17,6 @@ process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 const { handleApi } = await import("../server/api");
 const { repo } = await import("../server/db/data-source.ts");
 const { Events, Actions } = await import("../server/db/entities.ts");
-const { harnessRuns, abortRunCascade } = await import("../server/engine/concurrency");
 const { eventsFlushed } = await import("../server/runtime");
 
 const TOOL_SECRET = "tool-bearer-SECRET-0123456789abcdef";
@@ -36,7 +33,6 @@ const echoBodies: string[] = [];
 // 插话用例：fixture 流式输出到密钥中间时停住，等测试插话后再继续
 let slowStream = false;
 let pausedMidSecret: (() => void) | null = null;
-let lastRunId = "";
 
 async function request(path: string, method = "GET", body?: any) {
   const r = await fetch(base + "/api" + path, {
@@ -108,15 +104,6 @@ async function sseReply(res: any, model: string, delta: any, finish: string) {
       "\n\n",
   );
   res.end("data: [DONE]\n\n");
-}
-function jsonlFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const name of readdirSync(dir)) {
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) out.push(...jsonlFiles(p));
-    else if (p.endsWith(".jsonl")) out.push(p);
-  }
-  return out;
 }
 
 before(async () => {
@@ -264,7 +251,6 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   const started = await request("/sessions/" + s.id + "/runs", "POST", { input: "[echo]" });
   assert.equal(started.status, 201, started.text);
   const rid = started.result.runId;
-  lastRunId = rid;
 
   // 审批卡片（approval_required.args）在 SSE 里就已经看得到参数
   await approveAll(rid);
@@ -285,7 +271,8 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   // 流式文本：每段 3 字符，任何一行、以及全部 text_delta 拼起来都不含密钥；
   // 拼起来与落定的 assistant 消息一致（除 [已隐藏] 外原文不变）
   const deltas = events.filter((e) => e.type === "text_delta");
-  assert.ok(deltas.length > 5, "应是多段流式输出");
+  // durable 轨道的部分输出按 progress 间隔（250ms）合批提交，快速的假流可能整段一次到达（迁移计划 B5 D-1）
+  assert.ok(deltas.length >= 1, "应是流式输出");
   const joined = deltas.map((e) => JSON.parse(e.data).delta).join("");
   assertNoSecret("text_delta 拼接", joined);
   const assistant = events
@@ -351,11 +338,6 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
   assert.ok(nextTurn, "应有一轮带工具结果的模型请求");
   assert.ok(nextTurn!.includes(TOOL_SECRET), "模型下一轮收到的工具结果仍是原文");
   assert.ok(nextTurn!.includes(ARG_TOKEN), "模型下一轮收到的自己的工具调用参数仍是原文");
-  const jsonl = jsonlFiles(join(process.env.DATA_DIR!, "sessions"))
-    .map((f) => readFileSync(f, "utf8"))
-    .join("\n");
-  const toolResultLine = jsonl.split("\n").find((l) => l.includes('"role":"toolResult"'));
-  assert.ok(toolResultLine?.includes(TOOL_SECRET), "JSONL 里的 toolResult 仍是原文");
 });
 
 test("call_agent 子运行：子运行事件与转发到顶层的那份都脱敏，父 Agent 拿到的仍是原文", async () => {
@@ -607,42 +589,3 @@ test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲�
   }
 });
 
-test("假 lane：半截密钥之后来一个无关事件（queue_update/config_update/value_update），不冲缓冲", async () => {
-  const { subscribeLaneEvents } = await import("../server/engine/events.ts");
-  const { makeRedactor } = await import("../server/redact.ts");
-  assert.ok(lastRunId, "需要前面用例留下的运行（events.runId 外键）");
-  let listener: (e: any) => void = () => {};
-  const lane: any = {
-    watch: async () => ({ start: (l: any) => (listener = l), unsubscribe: () => {} }),
-  };
-  const before = await repo(Events).count({ where: { runId: lastRunId } });
-  const unsubscribe = await subscribeLaneEvents(
-    lane,
-    { workspaceId: workspace, userId: "", role: "owner" } as any,
-    lastRunId,
-    undefined,
-    undefined,
-    makeRedactor([TOOL_SECRET]),
-  );
-  const text = "Authorization: Bearer " + TOOL_SECRET + " 完。";
-  const delta = (d: string) => listener({ type: "message_update", event: { type: "text_delta", delta: d } });
-  listener({ type: "message_start", message: { role: "assistant" } });
-  const half = text.indexOf(TOOL_SECRET) + 10;
-  for (let i = 0; i < half; i += 3) delta(text.slice(i, Math.min(i + 3, half)));
-  listener({ type: "queue_update", steer: [], followUp: [], nextTurn: [] });
-  listener({ type: "config_update", property: "model" });
-  listener({ type: "value_update", key: "x", value: 1 });
-  listener({ type: "usage" });
-  for (let i = half; i < text.length; i += 3) delta(text.slice(i, i + 3));
-  listener({ type: "message_update", event: { type: "text_end", content: text } });
-  unsubscribe();
-  await eventsFlushed(lastRunId);
-  const rows = (await repo(Events).find({ where: { runId: lastRunId }, order: { id: "ASC" } })).slice(before);
-  const deltas = rows.filter((e) => e.type === "text_delta").map((e) => JSON.parse(e.data).delta);
-  for (const d of deltas) assertNoSecret("text_delta 行", d);
-  assert.equal(deltas.join(""), "Authorization: Bearer " + REDACTED + " 完。");
-  const { endsTextBlock } = await import("../server/engine/events.ts");
-  assert.equal(endsTextBlock({ type: "some_future_event" }), false, "未知事件类型不冲缓冲");
-  assert.equal(endsTextBlock({ type: "entry_added", entry: { type: "custom" } }), false);
-  assert.equal(endsTextBlock({ type: "tool_start" }), true);
-});

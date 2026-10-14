@@ -12,7 +12,7 @@
 //     作为一条隐藏消息（只有名称、类型、id，有字数上限）写在用户消息后面（server/engine/harness.ts 的 before_run 钩子，
 //     与界面状态 server/engine/ui/context.ts 同一种写法）。没有命中就不写。
 //   - 给模型看的说明是中文固定文本（与引用、附件说明一致），不随界面语言变化。
-import type { AgentMessage, HookHandler } from "@earendil-works/pi-agent-core";
+import { type AgentMessage, type HookHandler } from "./agent-types.ts";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetMessages, AssetPages, AssetPaths, AssetTables, Assets, type AssetRow } from "../db/entities.ts";
@@ -370,7 +370,15 @@ function gramsOf(s: string, n: number): string[] {
 }
 const asciiOnly = (s: string) => /^[\x00-\x7f]*$/.test(s);
 
-export type AssetHint = { id: string; kind: string; name: string };
+export type AssetHint = { id: string; kind: string; name: string; /** exact：名字或去掉扩展名的名字出现在话里，提示写明先读它；fuzzy：只对上名字末尾的词（「复盘里」），提示先 search_assets 核对 */ strong?: "exact" | "fuzzy" };
+
+/** 写对外文案（标语、标题、推送、短信、邮件）：先找品牌语气指南这类资产照着写（门槛 I05；主线 2026-10-14 定：标语、标题也算） */
+// i18n-ignore：按用户的话认意图（三语）
+const COPY_INTENT = /推送|短信|文案|标语|口号|标题|邮件文案|营销邮件|\bpush (notification|message)s?\b|\bsms\b|\b(email |ad )?copy\b|\bslogan|\bheadlines?\b|\btaglines?\b|プッシュ|ショートメッセージ|メール文|コピー|キャッチ|見出し/i;
+// i18n-ignore：按资产名认语气指南
+const VOICE_NAME = /语气|品牌调性|风格指南|写作规范|tone|voice|トーン|ボイス/i;
+/** 去掉文件扩展名（「会员名单.csv」→「会员名单」） */
+const stem = (n: string) => n.replace(/\.[a-z0-9]{2,5}$/i, "");
 
 /**
  * 这条消息可能指的资产（只按名称、描述匹配，限当前用户的权限，最多 HINT_MAX 条）：
@@ -405,8 +413,13 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
   const scored: { a: AssetRow; s: number }[] = [];
   for (const a of rows) {
     const name = normalize(a.name);
+    const base = normalize(stem(a.name));
+    // 名字的最后两个字（「双11复盘」的「复盘」、「品牌语气指南」的「指南」）：用户说「复盘里定的及格线」就是在说它（门槛 I01）
+    const tail = [...base].slice(-2).join("");
     let s = 0;
     if (name.length >= 2 && !(asciiOnly(name) && name.length < 3) && text.includes(name)) s = 2;
+    else if (base.length >= 2 && !asciiOnly(base) && text.includes(base)) s = 2;
+    else if (/^[\u4e00-\u9fff]{2}$/.test(tail) && base.length > 2 && new RegExp(`${tail}(里|中|上|说|写|定|提)`).test(text)) s = 1.6;
     else {
       const ng = gramsOf(name, 2);
       if (ng.length >= 3) {
@@ -420,18 +433,27 @@ export async function assetHints(ctx: Context, message: string, o: { excludeIds?
     }
     if (s) scored.push({ a, s });
   }
+  // 写推送、短信这类对外文案：把品牌语气指南一并提示（名字里不一定有用户说的字）
+  if (COPY_INTENT.test(message)) {
+    const vq = scopedBase(user, { kinds: [...WORKSPACE_KINDS] });
+    if (o.excludeIds?.length) vq.andWhere("a.id NOT IN (:...exclude)", { exclude: o.excludeIds });
+    for (const a of await vq.orderBy("a.updatedAt", "DESC").take(200).getMany()) if (VOICE_NAME.test(a.name) && !scored.some((x) => x.a.id === a.id)) scored.push({ a, s: 1.8 });
+  }
   scored.sort((x, y) => y.s - x.s || Number(y.a.updatedAt) - Number(x.a.updatedAt));
+  // 只有页面、文件、数据表、消息这类「文档」标强提示：以前的对话标题就是当时的那句话，同一句话再问时会「完全对上」，
+  // 模型就去读旧对话而不是复盘页（门槛 I01）；本体不是拿来读的文档
+  const DOC_KINDS = new Set(["page", "file", "table", "message"]);
+  const strong = new Map(scored.map((x) => [x.a.id, !DOC_KINDS.has(x.a.kind) ? undefined : x.s >= 2 ? ("exact" as const) : x.s >= 1.6 ? ("fuzzy" as const) : undefined]));
+  // 标了强提示的文档排在最前，其余照分数
+  scored.sort((x, y) => Number(!!strong.get(y.a.id)) - Number(!!strong.get(x.a.id)) || y.s - x.s || Number(DOC_KINDS.has(y.a.kind)) - Number(DOC_KINDS.has(x.a.kind)));
   const top = await confirmVisible(user, scored.slice(0, HINT_MAX * 2).map((x) => x.a));
-  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name }));
+  return top.slice(0, HINT_MAX).map((a) => ({ id: a.id, kind: a.kind, name: a.name, ...(strong.get(a.id) ? { strong: strong.get(a.id) } : {}) }));
 }
 
 export const ASSET_HINTS_START = "<asset_hints>";
 export const ASSET_HINTS_END = "</asset_hints>";
 /** 只给模型看的「可能相关的资产」消息的类型（role:"custom", display:false：会话里不显示，转成用户消息给模型） */
 export const ASSET_HINTS_MESSAGE_TYPE = "kumi.asset_hints";
-/** 写在用户消息后面、每次请求挪到它前面的隐藏提示：可能相关的资产、参考聊天记录（server/memory/inject.ts） */
-// kumi.ontology_hint：主助手 Kumi 的本体意图提示（server/ontology/kumi-scope.ts），同样挪到用户消息前面
-const HINT_TYPES = new Set([ASSET_HINTS_MESSAGE_TYPE, "kumi.chat_history", "kumi.ontology_hint"]);
 
 /** 给模型的一段很短的提示：只有名称、类型、id；整段不超过 HINT_MAX_CHARS 字 */
 export function assetHintsText(hints: AssetHint[]): string | null {
@@ -440,7 +462,12 @@ export function assetHintsText(hints: AssetHint[]): string | null {
   const lines: string[] = [];
   let used = head.length + ASSET_HINTS_END.length + 2;
   for (const h of hints) {
-    const line = `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）`;
+    // i18n-ignore：给模型看的提示
+    // 名字只是字面上像：不给 id，先用 search_assets 按名字核对（正文、更新时间、有没有同名的），再读（门槛 I01）
+    const line =
+      h.strong === "fuzzy"
+        ? `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}：用户说的多半就是它——先用 search_assets 搜「${oneLine(h.name, 60)}」核对，再用 read_reference 读它回答`
+        : `- [${KIND_NAME[h.kind as WorkspaceKind] ?? h.kind}] ${oneLine(h.name, 60)}（id: ${h.id}）${h.strong === "exact" ? (h.kind === "table" ? "：用户说的就是它，用 query_table 查它再回答（排序、汇总在查询里做）" : "：用户说的就是它，先读它再回答") : ""}`;
     if (used + line.length + 1 > HINT_MAX_CHARS) break;
     lines.push(line);
     used += line.length + 1;
@@ -477,30 +504,6 @@ export function createAssetHintsBeforeRun(): HookHandler<"before_run"> {
   };
 }
 
-/**
- * transform_context：把「可能相关的资产」提示挪到它所属的用户消息前面（只改这次请求，会话里的顺序不变）。
- * 提示在会话里跟在用户消息后面（before_run 只能往后加）；请求里放在前面，模型看到的最后一条用户消息仍是用户自己的话。
- * 每次请求挪法相同，前缀稳定，不影响提示缓存。
- */
-export function createAssetHintsTransform(): HookHandler<"transform_context"> {
-  return (event) => {
-    const msgs = event.messages as AgentMessage[];
-    // 参考聊天记录（server/memory/inject.ts 的 kumi.chat_history）也是 before_run 写在用户消息后面的隐藏提示，同样挪到前面
-    const isHint = (m: AgentMessage | undefined) => (m as { role?: string; customType?: string } | undefined)?.role === "custom" && HINT_TYPES.has(String((m as { customType?: string }).customType));
-    if (!msgs.some(isHint)) return undefined;
-    const out = [...msgs];
-    for (let i = 1; i < out.length; i++) {
-      if (!isHint(out[i])) continue;
-      // 往前跳过同一轮里写在用户消息后面的其他隐藏消息（界面状态），找到用户消息
-      let j = i - 1;
-      while (j > 0 && (out[j] as { role?: string }).role === "custom") j--;
-      if ((out[j] as { role?: string }).role !== "user") continue;
-      const [hint] = out.splice(i, 1);
-      out.splice(j, 0, hint);
-    }
-    return { messages: out as typeof event.messages };
-  };
-}
 
 
 // ---------------------------------------------------------------- 数据表查询（Agent 的 query_table 与应用的 kumi.assets.query 共用）

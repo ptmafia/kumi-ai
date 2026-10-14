@@ -3,20 +3,24 @@
  *
  * - ontologyChecks：发布前检查（结构、lint、数据、门槛——就是 publishCheck）+ 基准问题的可答性 → 一组检查条目与一张 checklist 卡片。
  *   没过的条目写缺什么，并给「回到第 N 步」（设计 §3.4：4 套模板与映射、6 口径、8 基准问题）。文字按运行者的界面语言。
- * - 工具（本体构建助手，Agent 开了 ontologyCreator）：
+ * - 工具（本体搭建（Kumi），Agent 开了 ontologyCreator）：
  *   run_ontology_checks（免确认、只读）；save_benchmark_questions（免确认：只写这个本体的基准问题评估集，整份替换）。
  *   全部按运行者本人的权限（不用运行内部的 trusted）。M2-4 的构建工具段落好之后可以把注册挪过去。
  */
+import { type KumiTool } from "../engine/agent-types.ts";
 import { agentCfgOf } from "../engine/agent-cfg.ts";
 import { Type, type Static } from "typebox";
-import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
-import { fail, resource, type Context } from "../store";
+import { ApiError, fail, resource, type Context } from "../store";
 import { translate, msg, type Locale } from "../../shared/i18n/index.ts";
 import type { ChecklistItem } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, BENCHMARK_MAX, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
-import { publishCheck } from "./publish.ts";
+import { publish, publishCheck } from "./publish.ts";
+import { CallRefused } from "../engine/approval";
+import { canPublishOf } from "./defs.ts";
+import { publishedCardData } from "./build/published.ts";
+import type { ChordContext } from "../engine/agent-types.ts";
 import { GATE_PLATFORM, benchmarkStatus, mergeBenchmarkCases, normalizeBenchmarkRefs, saveBenchmarkQuestions, storedBenchmarkCases } from "./benchmark.ts";
 import { sessionScenario } from "./build/session-build.ts";
 import { ontologyLinks, suggestedQuestions, wrapUpText } from "./build/links.ts";
@@ -28,10 +32,11 @@ import { runOf } from "../engine/run-context";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
-export const ONTOLOGY_CHECK_TOOLS = ["run_ontology_checks", "save_benchmark_questions"] as const;
+export const ONTOLOGY_CHECK_TOOLS = ["run_ontology_checks", "save_benchmark_questions", "publish_ontology"] as const;
 export const ONTOLOGY_CHECK_LABELS: Record<(typeof ONTOLOGY_CHECK_TOOLS)[number], string> = {
   run_ontology_checks: "检查本体",
   save_benchmark_questions: "保存基准问题",
+  publish_ontology: "发布本体",
 };
 
 const STEP_NAME: Record<number, string> = { 4: msg("套模板与对字段"), 6: msg("定口径"), 8: msg("写基准问题"), 9: msg("校验与对账") };
@@ -138,6 +143,57 @@ const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 const idParam = Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体" }));
 const checksParams = Type.Object({ id: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体" })) });
+const publishParams = Type.Object({ id: Type.Optional(Type.String({ description: "要发布的本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体" })) });
+
+/** 发布确认卡（publish_ontology 的预览，前端 OntologyPublishPreview 按它现取发布检查，和本体页的发布对话框同一套） */
+export type OntologyPublishPreviewData = { ontologyId: string; ref: string; name: string; layer: "core" | "scenario"; v: number; draftHash: string; comparePending: boolean };
+
+/**
+ * 在会话里发布前的检查（效果图 05：用户说「发布吧」或点确认卡上的「发布」）：能不能发布、有没有要发布的改动、发布检查过没过。
+ * 不能发时抛 CallRefused（不出确认卡，原因与改法交给模型）；只差「变更前后还在比较」时照常出卡，确认后等比较做完再发布。
+ */
+async function publishPlan(t: ToolContext, raw: unknown): Promise<{ data: OntologyPublishPreviewData; check: Awaited<ReturnType<typeof publishCheck>> }> {
+  const user = asUser(t.ctx);
+  const ref = String((raw as { id?: unknown } | null)?.id || "") || (await sessionScenario(t.ctx, t.sessionId))?.id || "core";
+  let a;
+  try {
+    a = await getOntology(user, ref, { need: "view" });
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e;
+    // i18n-ignore：给模型看的工具错误
+    throw new CallRefused(`找不到要发布的本体（${ref}）：${translate("zh", e.message, e.params)}。`);
+  }
+  const d = ontologyData(a);
+  const links = ontologyLinks({ id: a.id, layer: d.layer });
+  if (!canPublishOf(d.layer, a.permission))
+    // i18n-ignore：给模型看的工具错误
+    throw new CallRefused(
+      `用户不能发布「${a.name}」：${d.layer === "core" ? "公共本体由工作空间所有者和公共本体的管理者发布" : "要能编辑这个场景才能发布"}。不要再调 publish_ontology；告诉用户请能发布的人来发布，把这个 Markdown 链接给用户（不要放进反引号）：[去发布](${links.publish})。`,
+    );
+  if (d.v > 0 && d.draftHash === d.publishedHash)
+    // i18n-ignore：给模型看的工具错误
+    throw new CallRefused(`没有要发布的改动：草稿和已发布的 v${d.v} 一样（基准问题、导入的数据保存后就生效，不用发布）。不要再调 publish_ontology，直接告诉用户现在就可以问。`);
+  const check = await publishCheck(user, a.id);
+  const problems = check.problems.filter((p) => p.code !== "compare_pending");
+  if (problems.length)
+    // i18n-ignore：给模型看的工具错误
+    throw new CallRefused(`还不能发布，这些要先解决：${problems.map((p) => translate("zh", p.message, p.params)).join("；")}。按问题回到对应的步骤改好草稿（run_ontology_checks 会写回到第几步），改好再调 publish_ontology。`);
+  const name = (t.build?.kind === "ontology" && t.build.target?.id === a.id ? t.build.target.name : undefined) ?? a.name;
+  return { data: { ontologyId: a.id, ref: d.layer === "core" ? "core" : a.id, name, layer: d.layer, v: check.v, draftHash: check.draftHash, comparePending: check.problems.some((p) => p.code === "compare_pending") }, check };
+}
+
+/** 只差「变更前后还在比较」：现在就开始比较，等它做完（最多 8 分钟）；中止时停下 */
+async function waitCompare(ctx: Context, id: string, signal?: AbortSignal): Promise<void> {
+  const { scheduleCompare } = await import("./compare.ts");
+  await scheduleCompare(ctx, id, { now: true }).catch(() => null);
+  const until = Date.now() + 8 * 60_000;
+  while (Date.now() < until) {
+    if (signal?.aborted) throw new Error("已停止");
+    const c = await publishCheck(ctx, id);
+    if (!c.problems.some((p) => p.code === "compare_pending")) return;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
 const questionParams = Type.Object({
   input: Type.String({ minLength: 1, maxLength: 500, description: "营销人员会问的原话，例如「双 11 各渠道 ROAS（平台口径）」；用业务话，不写字段名" }),
   types: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { maxItems: 20, description: "回答要用到的对象类型：写类型名（例如 influencer），写标题也认" })),
@@ -196,8 +252,8 @@ async function benchmarkPlan(t: ToolContext, p: SaveArgs) {
   return { ref: stored.id, name: stored.name, incoming, ...mergeBenchmarkCases(stored.cases, incoming, { replace: p?.replace === true, remove: p?.remove }) };
 }
 
-/** 本体构建助手的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
-export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<AgentHarnessTool<ToolContext>[]> {
+/** 本体搭建（Kumi）的检查与基准问题工具（Agent 开了 ontologyCreator 才编译；评估运行不编译） */
+export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyToolKit): Promise<KumiTool<ToolContext>[]> {
   if (tc.ontologyEval) return [];
   const cfg = (await agentCfgOf(tc));
   if (!isBuilder(cfg)) return [];
@@ -219,11 +275,19 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
   });
   kit.markIdempotent(tc, "run_ontology_checks", true);
   kit.markIdempotent(tc, "save_benchmark_questions", true);
+  // 在会话里发布（效果图 05）：每次都要人确认（自动运行、免确认名单都不放行）；确认卡就是发布对话框的检查与确认
+  tc.approvalPolicy.set("publish_ontology", () => true);
+  (tc.forced ??= new Map()).set("publish_ontology", async () => "发布本体每次都要用户确认");
+  kit.markIdempotent(tc, "publish_ontology", false);
+  tc.previews.set("publish_ontology", async (args: unknown) => {
+    const { data } = await publishPlan(tc, args);
+    return { component: "ontology_publish", data: data as unknown as Record<string, unknown>, impact: [], editable: [], schema: publishParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
+  });
   kit.markReadOnly(tc, "run_ontology_checks", "remote");
   const still = async (t: ToolContext, context: Parameters<OntologyToolKit["check"]>[1]) => {
     await kit.check(t, context);
     const now = (await agentCfgOf(t));
-    if (!isBuilder(now)) fail(403, "这个 Agent 已经关了本体构建，请重新运行");
+    if (!isBuilder(now)) fail(403, "这个对话已经不在本体搭建里：要接着改本体，先重新进入本体搭建");
   };
   const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
   return [
@@ -244,11 +308,11 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const o = { id: a.id, layer: ontologyData(a).layer };
         const d = ontologyData(a);
         const upToDate = d.v > 0 && d.draftHash === d.publishedHash;
-        // 收尾（设计 §4.4）：发布后 Kumi 马上能用，「已发布，现在就可以问」+ 3 个建议问题；不再引导绑定 Agent
+        // 收尾（设计 §4.4）：发布后 Kumi 马上能用，「已发布，现在就可以问」+ 3 个建议问题；不再引导限定使用的 Agent
         // i18n-ignore：给模型看的话
         const next = r.ok
           ? `检查都过了。把 card 用 show_card 给用户看，然后收尾：${wrapUpText(o, { upToDate, questions: r.questions })}`
-          : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（给本体页、待处理、发布的链接）。`;
+          : `把 card 原样用 show_card 给用户看，按没过的条目回到对应步骤补；都过了再收尾（调 publish_ontology 请用户确认发布）。`;
         return kit.textResult({ ...r, ontology: { id: a.id, name: a.name }, links: ontologyLinks(o), next });
       },
     },
@@ -278,7 +342,7 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         // 按引用改好的题再合并一次（追加；replace / remove 已经在确认卡上让用户看过要删掉的）
         const merged = mergeBenchmarkCases((await storedBenchmarkCases(asUser(t.ctx), plan.ref)).cases, norm.cases as never, { replace: p.replace === true, remove: p.remove });
         const locale = localeOf(t);
-        // 写入时再去重、超过上限按话题挑（P1 E5）；构建助手写的题记来源 generated
+        // 写入时再去重、超过上限按话题挑（P1 E5）；搭建模式写的题记来源 generated
         const saved = await saveBenchmarkQuestions(asUser(t.ctx), plan.ref, merged.cases, locale, { origin: "generated" });
         const st = await benchmarkStatus(asUser(t.ctx), plan.ref, { draft: true });
         const note = [
@@ -298,5 +362,46 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         });
       },
     },
+    {
+      name: "publish_ontology",
+      label: ONTOLOGY_CHECK_LABELS.publish_ontology,
+      description:
+        "第 10 步：在这个对话里发布本体（要用户确认，确认卡就是发布对话框的检查与确认，用户点「发布」才发）。用户说「发布吧」「可以发了」，或检查都过了要收尾时调用。" +
+        "不能发布（用户没有权限、没有要发布的改动、发布检查没过）时不出确认卡，结果里写原因和下一步。" +
+        "发布成功后，结果就是「已发布，现在就可以问」卡（带 3 个能直接点的建议问题）：不要再用 ask_user 或 show_card 列建议问题；还没导入的上传表格接着导入。",
+      parameters: publishParams,
+      executionMode: "sequential",
+      async execute(_id: string, p: Static<typeof publishParams>, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+        await still(t, context as never);
+        const user = asUser(t.ctx);
+        let plan = await publishPlan(t, p);
+        if (plan.data.comparePending) {
+          await waitCompare(user, plan.data.ontologyId, context?.abortSignal);
+          plan = await publishPlan(t, p);
+        }
+        const r = await publish(user, plan.data.ontologyId, { expectedDraftHash: plan.check.draftHash, fromSession: t.sessionId });
+        // 这次运行开始时装的本体是发布前的（一次运行内版本固定）：发布后重装，同一次运行里接着就能用新版本问、导入数据
+        t.ontology = undefined;
+        t.ontologyCatalog = undefined;
+        // Kumi 的本体范围是运行开始时「已发布、看得到的」：第一次发布的这套补进来
+        const scope = t.effectiveCfg?.ontology;
+        if (t.effectiveCfg && !(scope?.ids ?? []).includes(plan.data.ontologyId))
+          t.effectiveCfg = { ...t.effectiveCfg, ontology: { ...(scope ?? {}), ids: [...(scope?.ids ?? []), plan.data.ontologyId], actions: scope?.actions ?? [] } };
+        // 在这个会话里发布就是收尾：还在本体搭建里（发布收尾没认出它，例如没记过进度）也退出，页头「本体已发布 · 5/5」
+        if (t.build?.active && t.build.kind === "ontology") {
+          const { endBuild, withBuildFlags } = await import("../engine/build-modes.ts");
+          t.build = await endBuild(t.ctx, t.sessionId, "published", t.runId || undefined);
+          if (t.effectiveCfg) t.effectiveCfg = withBuildFlags(t.effectiveCfg, null);
+        }
+        const { applyBuildTools } = await import("../engine/tools.ts");
+        await applyBuildTools(t).catch((e) => console.warn("[ontology] 发布后换本体工具失败：" + (e instanceof Error ? e.message : String(e))));
+        const card = await publishedCardData(user, plan.data.ontologyId, { name: plan.data.name });
+        // i18n-ignore：给模型看的话
+        const next =
+          "发布好了。「已发布，现在就可以问」卡和建议问题已经给用户看了（卡上能直接点）：不要再用 ask_user 或 show_card 列建议问题。" +
+          "用一两句话说检查结果和现在能问什么；用户上传过、还没导入的表格（例如营销活动清单）现在就导入（preview_import → import_objects）。之后在任何会话里问，Kumi 都按这套本体回答。";
+        return { content: [{ type: "text" as const, text: JSON.stringify({ published: true, ontology: { id: card.ontologyId, name: card.name }, v: r.v, questions: card.questions, next }) }], details: card };
+      },
+    } as unknown as KumiTool<ToolContext>,
   ];
 }

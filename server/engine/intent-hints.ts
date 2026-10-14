@@ -1,0 +1,150 @@
+// Kumi 一条消息开始时的隐藏提示（发布门槛 A / D / J 类的「轻量前置判断」；不用分类器，R9 结论）：
+//   - 场景：只有一个场景可能相关时提示它；多于一个、用户没点名时给现成的提问表单（server/ontology/scene-ask.ts）；
+//   - 口径：这句话提到了有多个口径的指标、又没指明口径时，把口径字段并进同一张提问表单（server/ontology/basis.ts）；
+//   - 搭建：命中明确的搭建说法时提示第一步调 start_build（没有权限时提示直接说明，server/engine/build-modes.ts）。
+// 都放在一个 <ontology_hint> 块里（语言判断、记录里的隐藏类型都按这个块认，见 language-reminder.ts 的 MODEL_BLOCKS）。
+// 提示只是参考；compute_metric / query_objects 另有服务端闸，提示没起作用时也不会不问就算。
+import { runOf } from "./run-context.ts";
+import { isKumiConfig } from "../../shared/assistant.ts";
+import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
+import { basisField, basisInputs, basisPlacement, memoryResolvedFamilies, unresolvedFamilies } from "../ontology/basis.ts";
+import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { buildIntentHint } from "./build-modes.ts";
+import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
+import { splitUserContent } from "../../shared/references.ts";
+import { assetHints } from "./workspace-assets.ts";
+
+const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
+
+/** 这次运行的提示正文（不带外层标签）；没有要提示的返回 null */
+export async function kumiTurnHintBody(runId: string, text: string): Promise<string | null> {
+  const rec = runOf(runId);
+  if (!rec || rec.parentRunId) return null;
+  const tc = rec.tc;
+  const userText = tc.userText ?? text;
+  const parts: string[] = [];
+  const kumi = !!tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && rec.mention?.role !== "mentioned";
+
+  // 用户 @ 了数据表 / 文件：以它为准，不再去本体取同样的数（门槛 I06）
+  const refs = splitUserContent(text).refs.filter((r) => r.kind === "table" || r.kind === "file" || r.kind === "page");
+  // i18n-ignore：给模型看的提示
+  if (refs.length) parts.push(`用户 @ 了${refs.map((r) => `「${r.name}」`).join("、")}：就用它回答（数据表用 query_table，文件、页面用 read_reference），不要再用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
+  // 没有 @、但说出了数据表 / 文件的完整名字（「10 月投放表里花费前 5 的活动」）：同样按点名处理，不问场景和口径（门槛 I02）
+  const named = refs.length || writeIntent(userText) ? [] : await namedDataAssets(tc.ctx, userText);
+  // i18n-ignore：给模型看的提示
+  if (named.length) parts.push(`用户说的是工作空间里的${named.map((r) => `「${r.name}」（${r.kind === "table" ? "数据表" : "文件"}，id: ${r.id}）`).join("、")}：就用它回答（数据表用 query_table 查，排序、汇总都在查询里做；文件用 read_reference），不要问用哪个场景或口径，也不要用 compute_metric / query_objects 去本体取同样的数；回答里写明出处是这份资产。`);
+  // 问到还没接入的平台（抖音、小红书……）：先说清缺什么、怎么补，不要先问场景或口径（门槛 C02）
+  const missing = await missingPlatforms(tc, userText);
+  // i18n-ignore：给模型看的提示
+  if (missing.length)
+    parts.push(
+      `用户问到的${missing.map((m) => `「${m}」`).join("、")}还没有接入（工作空间里没有它的系统集成）：不要问场景或口径，也不要给估算；第一句就直说这部分没有数据、缺的是哪个平台的数据，并给出怎么补——在这个对话里接入数据（start_build，接入数据），或上传它的数据表；能用现有数据回答的部分照常算并写明。`,
+    );
+  if (tc.ontology && !tc.ontologyEval && !missing.length && !refs.some((r) => r.kind !== "page") && !named.length) {
+    const inputs = await basisInputs(tc);
+    const lang = inputs.lang;
+    const relevant = tc.ontologyCatalog?.relevant ?? [];
+    const sceneAsk = needsSceneAsk(tc, inputs.questions);
+    // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
+    if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
+      // i18n-ignore：给模型看的提示
+      parts.push("这一条问的是当下的数（今天、本周、最近）：用公共本体（core，实时数据）取数，不用问哪个大促场景；回答写明取数时间。");
+    // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
+    else if (!sceneAsk && relevant.length) {
+      const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
+      const t = one ? ontologyHintText([one]) : null;
+      if (t) parts.push(t.replace(ONTOLOGY_HINT_START, "").replace(ONTOLOGY_HINT_END, "").replace("（系统附上的提示，不是用户说的话。）", "").trim());
+    }
+    const cands = candidateScenes(tc);
+    const ids = cands.length ? new Set([...cands.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
+    // 问的是资产里写的东西：先读资产（资产里多半写明了口径），不问口径
+    const families = docIntent(userText) ? [] : unresolvedFamilies(tc.ontology, userText, inputs, ids);
+    // 个人记忆里有口径偏好：点明按它算、不要再问（门槛 A03；只靠系统提示词里的记忆一行时，模型查到两个口径会自己出提问卡）
+    const remembered = docIntent(userText) ? [] : memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
+    for (const r of remembered)
+      // i18n-ignore：给模型看的提示
+      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
+    if (sceneAsk || families.length) {
+      const properties: Record<string, unknown> = {};
+      if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);
+      families.forEach((f, i) => (properties[families.length === 1 ? "basis" : `basis_${i + 1}`] = basisField(f, lang)));
+      const args = { title: ASK_TITLE[lang], form: { type: "object", properties, required: Object.keys(properties) } };
+      // i18n-ignore：给模型看的提示
+      const why = [
+        sceneAsk ? sceneNote(sceneAsk) : "",
+        families.length
+          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      // i18n-ignore：同上
+      parts.push(`${why}\n第一步就调用 ask_user，参数原样用（选项已经按用户的语言写好）：${JSON.stringify(args)}`);
+    }
+  }
+  // 改在投广告（暂停、改预算）：用公共本体的实时对象与动作，直接调写工具、由系统弹确认卡（门槛 E01 / E07）
+  if (tc.ontology && !tc.ontologyEval && writeIntent(userText) && [...tc.ontology.actions.keys()].length)
+    // i18n-ignore：给模型看的提示
+    parts.push(
+      "这一条是改广告平台上当前在投活动的写操作：在公共本体（core，实时数据）上找对象、算条件（要按指标筛就用 compute_metric 按活动分组加 having），不要问用哪个大促场景；找到对象后直接调用对应的本体动作工具（onto_ 开头，每个对象各调一次），系统会弹确认卡，用户确认后才执行。不要用文字或卡片按钮代替确认卡。",
+    );
+  // 英文 / 日文提问：本体里的中文名（指标、口径、类型）按词典给一张对照表，回答里用译名（门槛 K05）
+  if (tc.ontology && !tc.ontologyEval) {
+    const { basisLang } = await import("../ontology/basis.ts");
+    const lang = await basisLang(tc);
+    const rt = tc.ontology;
+    const g = glossaryFor([...[...rt.metrics.values()].map((m) => m.def.title), ...[...rt.types.values()].flatMap((t) => [t.title, ...t.properties.map((p) => p.title ?? "")]), ...rt.scenarios.map((x) => x.title)], lang);
+    // i18n-ignore：给模型看的提示
+    if (g.length) parts.push(`用户用${lang === "en" ? "英文" : "日文"}提问：本体里的中文名在回答和卡片里一律写译名，不要夹中文（${g.slice(0, 30).map(([z, t]) => `${z} → ${t}`).join("；")}）。`);
+  }
+  if (kumi) {
+    const { basisLang } = await import("../ontology/basis.ts");
+    const b = buildIntentHint(userText, { role: tc.ctx.role, build: tc.build, lang: await basisLang(tc) });
+    if (b) parts.push(b);
+  }
+  return parts.length ? parts.join("\n") : null;
+}
+
+/** 这句话里说出了完整名字的数据表 / 文件（assetHints 判「完全对上」的，用户看得到的）；对话、本体、只是字面像的不算 */
+export async function namedDataAssets(ctx: import("../store").Context, text: string): Promise<{ id: string; name: string; kind: "table" | "file" }[]> {
+  const hints = await assetHints(ctx, text).catch(() => []);
+  return hints.filter((h) => h.strong === "exact" && (h.kind === "table" || h.kind === "file")).map((h) => ({ id: h.id, name: h.name, kind: h.kind as "table" | "file" }));
+}
+
+/** 给 submitKumiTurn 的 ontologyHint：整块 <ontology_hint>…</ontology_hint> */
+export function kumiTurnHint(runId: string): (text: string) => Promise<string | undefined> {
+  return async (text) => {
+    try {
+      const body = await kumiTurnHintBody(runId, text);
+      // i18n-ignore：给模型看的提示
+      return body ? `${ONTOLOGY_HINT_START}\n（系统附上的提示，不是用户说的话。）\n${body}\n${ONTOLOGY_HINT_END}` : undefined;
+    } catch (e) {
+      console.warn("[intent-hints] 隐藏提示生成失败，本轮不带：" + (e instanceof Error ? e.message : String(e)));
+      return undefined;
+    }
+  };
+}
+
+/** 常见广告 / 电商平台的叫法（三语）：用户提到、工作空间里却没有它的系统集成时算「没接」 */
+// i18n-ignore：平台名
+const PLATFORMS: [string, RegExp][] = [
+  ["抖音", /抖音|douyin|tiktok|ティックトック/i],
+  ["小红书", /小红书|xiaohongshu|rednote/i],
+  ["快手", /快手|kuaishou/i],
+  ["LINE 広告", /line ?広告|line ?广告|line ads/i],
+  ["微博", /微博|weibo/i],
+  ["B 站", /b ?站|bilibili/i],
+  ["Pinterest", /pinterest/i],
+  ["Snapchat", /snapchat/i],
+  ["LinkedIn", /linkedin/i],
+  ["Amazon Ads", /amazon ads|亚马逊广告/i],
+];
+
+/** 这句话提到、但发起人看得到的系统集成里没有的平台（按发起人本人的权限查，不用运行内部的免检身份：别人的私有集成不算接了） */
+export async function missingPlatforms(tc: { ctx: import("../store").Context }, text: string): Promise<string[]> {
+  const hits = PLATFORMS.filter(([, re]) => re.test(text));
+  if (!hits.length) return [];
+  const { resources } = await import("../store.ts");
+  const have = (await resources({ ...tc.ctx, trusted: false, system: false }, "integration").catch(() => [])).map((r) => `${r.name} ${(r.data as { slug?: string; description?: string })?.slug ?? ""} ${(r.data as { description?: string })?.description ?? ""}`).join(" ");
+  return hits.filter(([, re]) => !re.test(have)).map(([n]) => n);
+}

@@ -86,6 +86,18 @@ test("条目：分类、必须评审、自动应用、前后对比、依据、�
   assert.deepEqual(changeCounts(items), { total: 2, mustReview: 1, autoApply: 1, owner: 0, blocking: 0, reviewed: 0, rejected: 0 });
 });
 
+test("分组规则的条目标题：写了标题用标题；没写时用「目标类型「编号」」，不露出规则标识", () => {
+  const pub: OntologyDef = { ...base(), links: [{ name: "initiative_campaigns", from: "initiative", to: "campaign", title: "包含", inverseTitle: "属于", cardinality: "one_to_many", basis: "manual", description: "营销活动包含哪些广告活动" } as never] };
+  const rule = (title?: string): ChangeOp => normalizeChange({ op: "add", kind: "groupingRule", name: "double11_campaigns", value: { name: "double11_campaigns", ...(title ? { title } : {}), link: "initiative_campaigns", target: { type: "initiative", key: "2611" }, match: { property: "name", prefix: "双11" } } });
+  for (const [c, want] of [[rule("双 11 的广告活动"), "双 11 的广告活动"], [rule(), "营销活动「2611」"]] as const) {
+    const after = applyChanges(pub, [c]);
+    const it = diffDefs(pub, after).map((x) => changeItem(x, { published: pub, before: pub, after, layer: "core" }))[0];
+    assert.equal(it.kind, "groupingRule");
+    assert.equal(it.title, want);
+    assert.doesNotMatch(it.title, /double11_campaigns/);
+  }
+});
+
 test("需要所有者同意：团队维护的类型加联系方式属性；所有者同意过的不再归 owner，但仍必须评审", () => {
   const pub = base();
   const c = normalizeChange({ op: "add", kind: "property", type: "initiative", name: "owner_email", value: { name: "owner_email", title: "负责人邮箱", type: "email", pii: "contact", description: "活动负责人的邮箱" } });

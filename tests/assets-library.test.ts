@@ -35,7 +35,8 @@ test("listPath：浏览目录按 parentId；搜索与「我的 / 共享 / 回收
   assert.equal(all.get("kind"), LIBRARY_KINDS.filter((k) => k !== "conversation").join(","), "根目录默认不列会话（K-10）");
   assert.equal(all.get("parentId"), null);
   assert.ok(!LIBRARY_KINDS.includes("provider"), "模型连接不进资产库");
-  for (const k of ["tool", "mcp", "memory"] as const) assert.ok(LIBRARY_KINDS.includes(k), `${k} 进资产库（spec 治理 §9.2）`);
+  for (const k of ["mcp", "memory"] as const) assert.ok(LIBRARY_KINDS.includes(k), `${k} 进资产库（spec 治理 §9.2）`);
+  assert.ok(!LIBRARY_KINDS.includes("tool"), "工具并进技能，资产库不列（一致性审查附录 A-10 / A-24）");
   const inFolder = new URLSearchParams(listPath({ folderId: "f1", scope: "all", kind: "file", q: "" }).split("?")[1]);
   assert.equal(inFolder.get("parentId"), "f1");
   assert.equal(inFolder.get("kind"), "file");
@@ -57,17 +58,18 @@ test("openRoute：目录进目录、应用进应用页、会话进会话、Agent
   assert.deepEqual(openRoute({ id: "m", kind: "message" }), { name: "asset", assetId: "m" });
   assert.deepEqual(openRoute({ id: "t", kind: "table" }), { name: "asset", assetId: "t" });
   assert.deepEqual(openRoute({ id: "k", kind: "skill" }), { name: "connections", tab: "skills" });
-  assert.deepEqual(openRoute({ id: "w", kind: "tool" }), { name: "connections", tab: "tools" });
+  assert.deepEqual(openRoute({ id: "w", kind: "tool" }), { name: "connections", tab: "skills" });
   assert.deepEqual(openRoute({ id: "p", kind: "mcp" }), { name: "connections", tab: "mcp" });
-  assert.deepEqual(openRoute({ id: "r", kind: "memory" }), { name: "connections", tab: "memory" });
+  assert.deepEqual(openRoute({ id: "r", kind: "memory" }), { name: "settings", tab: "assistant" });
 });
 
-test("工具、MCP、记忆：能按类型筛选、有标签，但不能放进目录、不进回收站", () => {
-  const kinds = KIND_OPTIONS.map((o) => o.value);
-  for (const k of ["tool", "mcp", "memory"] as const) {
+test("MCP、记忆：能按类型筛选、有标签，但不能放进目录、不进回收站；工具并进技能，资产库不再按「工具」筛（附录 A-10）", () => {
+  const kinds: string[] = KIND_OPTIONS.map((o) => o.value);
+  for (const k of ["mcp", "memory"] as const) {
     assert.ok(kinds.includes(k), k);
     assert.ok(!TRASHABLE.includes(k), `${k} 不能放进目录`);
   }
+  assert.ok(!kinds.includes("tool"));
   assert.equal(KIND_LABEL.tool, "工具");
   assert.equal(KIND_LABEL.mcp, "MCP");
   assert.equal(KIND_LABEL.memory, "记忆");

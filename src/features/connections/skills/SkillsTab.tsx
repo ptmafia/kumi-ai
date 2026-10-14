@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useFullResource } from "@/lib/useFullResource";
-import { BookOpen, Download, Upload } from "lucide-react";
+import { BookOpen, MoreHorizontal, Sparkles, Upload, Wrench } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { openKumiBuild } from "@/features/home/openKumi";
 import { toast } from "sonner";
 import { del, download } from "@/api";
 import type { Bootstrap, Resource, SkillConfig } from "../../../../shared/types";
-import { canEdit as canEditRole } from "@/app/permissions";
+import { canEdit as canEditRole, isOwner } from "@/app/permissions";
 import { agentsUsing, inUseReason, usageText } from "@/app/usage";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
@@ -17,6 +19,9 @@ import { SkillDrawer } from "./SkillDrawer";
 import { SkillUploadDialog } from "./SkillUploadDialog";
 import { filterSkills, skillPills } from "./skills";
 import { isBuiltinSkill, skillDescription, skillDisplayName } from "./builtin";
+import { builtinTools, looseTools, toolsOfSkill } from "./skillTools";
+import { ConnectionDrawer, type DrawerTab } from "../ConnectionDrawer";
+import { connectionDescription, connectionPills } from "../model";
 import { t } from "@/lib/i18n";
 
 const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.name}.zip`).catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })));
@@ -24,9 +29,67 @@ const downloadZip = (s: Resource) => download(`/skills/${s.id}/download`, `${s.n
 /** Sheet 的退场动画时长（src/components/ui/sheet.tsx 的 duration-base（180ms））。修复第 1 轮 F3：抽屉关闭后先播完动画再卸载，对齐 ConnectionsTab.tsx 的做法。 */
 const DRAWER_EXIT_MS = 180;
 
-/** 「Skills」Tab（spec §10.1、基线 §4）：编辑者及以上可以上传、删除；所有角色都能查看、下载、拿示例。 */
+/**
+ * 「技能」页签（spec §10.1、基线 §4）：编辑者及以上可以新建、上传、删除；所有角色都能查看、下载、拿示例。
+ * 工具并进技能（一致性审查附录 A-10）：自定义工具列在它所属的技能下面（缩进一级），所有者在技能的「⋯ → 添加工具」里加、
+ * 在工具行上改；内置工具（指标计算器、当前时间；演示模式下还有示例营销指标）单独成「内置工具」组。没有「工具」页签了。
+ */
 export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => Promise<void> }) {
   const canEdit = canEditRole(data.workspace.role);
+  // 工具带接口地址与密钥：与原来的工具页一样只有所有者能加、能改，其他人只读
+  const owner = isOwner(data.workspace.role);
+  const [toolDrawer, setToolDrawer] = useState<{ key: number; id: string | null; skillId?: string; tab: DrawerTab } | null>(null);
+  const toolOpened = useRef(0);
+  const [toolMounted, setToolMounted] = useState(false);
+  const toolTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (toolTimer.current) clearTimeout(toolTimer.current);
+  }, []);
+  const openTool = (id: string | null, skillId?: string) => {
+    if (toolTimer.current) clearTimeout(toolTimer.current);
+    setToolMounted(true);
+    setToolDrawer({ key: ++toolOpened.current, id, ...(skillId ? { skillId } : {}), tab: "config" });
+  };
+  const closeTool = () => {
+    setToolDrawer(null);
+    if (toolTimer.current) clearTimeout(toolTimer.current);
+    toolTimer.current = setTimeout(() => setToolMounted(false), DRAWER_EXIT_MS);
+  };
+  const lastTool = useRef<typeof toolDrawer>(null);
+  if (toolDrawer) lastTool.current = toolDrawer;
+  const toolSlot = toolDrawer ?? lastTool.current;
+  const toolResource = toolSlot?.id ? (data.resources.find((r) => r.id === toolSlot.id) ?? null) : null;
+  const demo = !data.resources.some((r) => r.kind === "provider");
+  const builtins = builtinTools(data.resources, { demo });
+  const loose = looseTools(data.resources);
+  const toolRow = (r: Resource, indent: boolean) => (
+    <ResourceRow
+      key={r.id}
+      indent={indent}
+      icon={<Wrench />}
+      name={r.name}
+      description={connectionDescription(r, undefined, !owner)}
+      pills={connectionPills(r)}
+      // 内置工具不用设置，只给「查看」（UX 审查 #14）
+      primary={{ label: owner && r.data?.type !== "builtin" ? t("编辑") : t("查看"), onClick: () => openTool(r.id) }}
+      menu={
+        owner && r.data?.type !== "builtin"
+          ? [
+              {
+                key: "delete",
+                label: t("删除"),
+                destructive: true,
+                onSelect: () => {
+                  shown.current = r;
+                  setDeleting(r);
+                },
+              },
+            ]
+          : []
+      }
+      menuLabel={t("更多操作 · {name}", { name: r.name })}
+    />
+  );
   const [query, setQuery] = useState("");
   // key 用打开次数，只在 openViewer 时递增：180ms 退场动画期间重新打开，拿到的是新实例（F3）
   const opened = useRef(0);
@@ -78,7 +141,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
   const viewed = useFullResource(found ?? (slot?.id && lastViewed.current?.id === slot.id ? lastViewed.current : undefined)).resource;
   const target = deleting ?? shown.current;
   const upload = canEdit ? (
-    <Button onClick={() => setUploading(true)}>
+    <Button variant="secondary" onClick={() => setUploading(true)}>
       <Upload />
       {t("上传技能")}
     </Button>
@@ -90,19 +153,35 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <StickyBar className="flex flex-wrap items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-full sm:w-60" />
         <span className="ml-auto" />
-        <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
-          <Download />
-          {t("示例 SKILL.md")}
-        </Button>
-        {upload}
+        {/* 工具栏只有一个主操作「新建技能」；上传现成的技能包收进旁边的 ⋯（示例与格式说明在上传对话框里，UX 审查 #13） */}
+        {canEdit && (
+          <span className="flex shrink-0 items-center gap-1">
+            <Button onClick={() => openKumiBuild("skill")} data-skill-create>
+              <Sparkles />
+              {t("新建技能")}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label={t("更多技能操作")}>
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setUploading(true)} data-skill-upload>
+                  <Upload />
+                  {t("上传技能…")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
+        )}
       </StickyBar>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
-          title={t("上传第一个技能")}
-          description={canEdit ? t("把团队的分析方法、业务知识或操作规范整理成 SKILL.md，上传后绑定给 Agent。") : t("这个工作空间还没有技能，请联系所有者或编辑者上传。")}
+          title={t("还没有技能")}
+          description={canEdit ? t("把团队的分析方法、业务知识或操作规范写成技能，Kumi 做相关任务时会用上。点「新建技能」告诉 Kumi 这套做法，或上传现成的 SKILL.md。") : t("这个工作空间还没有技能，请联系所有者或编辑者添加。")}
           action={upload ?? undefined}
         />
       ) : list.length === 0 ? (
@@ -118,46 +197,81 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
         />
       ) : (
         <ul aria-label={t("技能")} className="mx-4 md:mx-8 mt-0 mb-6 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
-          {list.map((s) => (
-            <ResourceRow
-              key={s.id}
-              icon={<BookOpen />}
-              name={skillDisplayName(s)}
-              description={{ text: skillDescription(s), tone: "muted", mono: false }}
-              pills={isBuiltinSkill(s) ? [{ tone: "neutral", icon: null, label: t("内置") }, ...skillPills(s)] : skillPills(s)}
-              usage={usageText(agentsUsing(s, data.resources).length)}
-              primary={{ label: t("查看"), onClick: () => openViewer(s.id) }}
-              menu={[
-                { key: "download", label: t("下载 ZIP"), onSelect: () => void downloadZip(s) },
-                ...(canEdit
-                  ? [
-                      {
-                        key: "delete",
-                        label: t("删除"),
-                        destructive: true,
-                        onSelect: () => {
-                          shown.current = s;
-                          setDeleting(s);
+          {list.map((s) => {
+            const tools = toolsOfSkill(data.resources, s.id);
+            return [
+              <ResourceRow
+                key={s.id}
+                icon={<BookOpen />}
+                name={skillDisplayName(s)}
+                description={{ text: skillDescription(s), tone: "muted", mono: false }}
+                pills={[...(isBuiltinSkill(s) ? [{ tone: "neutral" as const, icon: null, label: t("内置") }] : []), ...skillPills(s), ...(tools.length ? [{ tone: "neutral" as const, icon: null, label: t("附带 {n} 个工具", { n: tools.length }) }] : [])]}
+                // 没有 Agent 绑定时不写「未使用」：Kumi 做相关任务时照样会用（UX 审查 #12）
+                usage={((n) => (n ? usageText(n) : undefined))(agentsUsing(s, data.resources).length)}
+                primary={{ label: t("查看"), onClick: () => openViewer(s.id) }}
+                menu={[
+                  { key: "download", label: t("下载 ZIP"), onSelect: () => void downloadZip(s) },
+                  // 添加工具（接口地址、密钥）只给所有者，收在「⋯」里（附录 A-10：面向开发者，不常驻）
+                  ...(owner && !isBuiltinSkill(s) ? [{ key: "add-tool", label: t("添加工具"), onSelect: () => openTool(null, s.id) }] : []),
+                  ...(canEdit
+                    ? [
+                        {
+                          key: "delete",
+                          label: t("删除"),
+                          destructive: true,
+                          onSelect: () => {
+                            shown.current = s;
+                            setDeleting(s);
+                          },
                         },
-                      },
-                    ]
-                  : []),
-              ]}
-              menuLabel={t("更多操作 · {name}", { name: skillDisplayName(s) })}
-            />
-          ))}
+                      ]
+                    : []),
+                ]}
+                menuLabel={t("更多操作 · {name}", { name: skillDisplayName(s) })}
+              />,
+              ...tools.map((r) => toolRow(r, true)),
+            ];
+          })}
+          {/* 技能已删除、或迁移之后才新建的零散工具：仍然列出来能管理 */}
+          {!query.trim() && loose.map((r) => toolRow(r, false))}
         </ul>
+      )}
+      {!query.trim() && builtins.length > 0 && (
+        <section aria-labelledby="builtin-tools" className="mx-4 md:mx-8 mb-6 flex flex-col gap-2">
+          <h2 id="builtin-tools" className="m-0 text-caption font-semibold text-ink-2">
+            {t("内置工具")}
+          </h2>
+          <p className="m-0 text-caption text-ink-3">{t("Kumi 自带的小工具，不用设置。")}</p>
+          <ul aria-label={t("内置工具")} className="m-0 list-none overflow-hidden rounded-lg border border-border-soft bg-surface p-0">
+            {builtins.map((r) => toolRow(r, false))}
+          </ul>
+        </section>
+      )}
+      {toolMounted && toolSlot && (
+        <ConnectionDrawer
+          key={toolSlot.key}
+          kind="tool"
+          resource={toolResource}
+          open={!!toolDrawer}
+          tab={toolSlot.tab}
+          onTab={(tab) => setToolDrawer((d) => (d ? { ...d, tab } : d))}
+          readOnly={!owner || (toolResource?.data as { type?: string } | undefined)?.type === "builtin"}
+          refresh={refresh}
+          onClose={closeTool}
+          onShow={(id, tab) => setToolDrawer((d) => (d ? { ...d, id, tab } : d))}
+          skillId={toolSlot.skillId}
+        />
       )}
       {mounted && viewed && <SkillDrawer key={slot?.key} open={!!viewing} skill={viewed} usedBy={agentsUsing(viewed, data.resources).map((a) => a.name)} onClose={closeViewer} />}
       <SkillUploadDialog open={uploading} onClose={() => setUploading(false)} onUploaded={() => refresh().catch(() => {})} />
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
-        title={t("删除技能「{name}」？", { name: target?.name ?? "" })}
-        description={t("技能包会被删除，无法撤销。")}
+        title={target?.kind === "tool" ? t("删除工具「{name}」？", { name: target?.name ?? "" }) : t("删除技能「{name}」？", { name: target ? skillDisplayName(target) : "" })}
+        description={target?.kind === "tool" ? t("删除后无法恢复。") : toolsOfSkill(data.resources, target?.id ?? "").length ? t("技能包和它附带的 {n} 个工具会被删除，无法撤销。", { n: toolsOfSkill(data.resources, target?.id ?? "").length }) : t("技能包会被删除，无法撤销。")}
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
-        errorPrefix={t("删除技能失败：")}
-        successMessage={t("技能已删除")}
+        errorPrefix={target?.kind === "tool" ? t("删除工具失败：") : t("删除技能失败：")}
+        successMessage={target?.kind === "tool" ? t("工具已删除") : t("技能已删除")}
         onConfirm={async () => {
           await del(`/resources/${deleting!.id}`);
           await refresh().catch(() => {});

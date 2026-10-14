@@ -7,6 +7,7 @@
  *   - 按意图提示：每轮用户消息按名称、描述找前 5 条，作为隐藏消息写在用户消息后面；没有命中不写；
  *   - 规模：1 万个资产时单次检索小于 300ms（sqlite）。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -32,11 +33,10 @@ const { runWithHarness, whenRunSettles } = await import("../server/engine/wiring
 const { ensureAppTable, insertRows } = await import("../server/engine/tables/store");
 const { messagesLanguage } = await import("../server/engine/language-reminder");
 const { addMember } = await import("./helpers/apps.ts");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { ToolContext } from "../server/engine/tools";
 import type { AgentConfig } from "../shared/types";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_wa";
 const { ctx: alice } = await seedWorkspace({ workspaceId, userId: "u_wa_alice", name: "WA" });
@@ -53,6 +53,8 @@ async function conversation(ctx: Context, name: string, lines: [string, string][
   await repo(Assets).update({ id: sid }, { ownerId: ctx.userId, visibility: "private", createdBy: ctx.userId });
   let t = now();
   for (const [role, content] of lines) await insertRow("messages", { id: id("m"), workspaceId, sessionId: sid, runId: "", role, content, data: JSON.stringify({ role, content }), createdAt: t++ });
+  // 正文是 durable 会话存储：按旧格式（messages 表）造好，走启动时的一次性迁移迁进来
+  if (lines.length) await (await import("../server/engine/durable/migrate-sessions.ts")).migrateLegacySessions();
   return sid;
 }
 let sessionN = 0;
@@ -70,7 +72,7 @@ async function makeAgent(ctx: Context, extra: Partial<AgentConfig> = {}, provide
   } as unknown as AgentConfig;
   return addResource(alice, "agent", "a " + id("a"), cfg);
 }
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", async getMemo() { return undefined; }, async setMemo() {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "op", turnId: "turn", async getMemo() { return undefined; }, async setMemo() {} };
 const toolCtx = (ctx: Context, agentId: string, sessionId: string): ToolContext => ({
   ctx: { ...ctx, trusted: true }, agentId, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(),
   approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [],

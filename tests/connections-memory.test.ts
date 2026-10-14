@@ -7,9 +7,7 @@ import {
   filterMemories,
   memoryDraftFrom,
   memoryDrawerState,
-  memoryFilterOptions,
   memoryScopeLabel,
-  memoryScopeOptionsKey,
   memorySourceLabel,
   memoryTogglePayload,
   toMemoryPayload,
@@ -29,12 +27,11 @@ const memories = [
   res("m2", "memory", "指标口径", { content: "转化率 = 下单 / 访问", scope: "agent", agentId: "a1", enabled: false, source: "agent" }),
 ];
 
-test("memoryFilterOptions：全部、工作空间共享、有记忆的各个 Agent（spec §10.6）", () => {
-  assert.deepEqual(memoryFilterOptions(memories, agents), [
-    { value: "all", label: "全部", count: 2 },
-    { value: "workspace", label: "工作空间共享", count: 1 },
-    { value: "agent:a1", label: "落地页诊断助手", count: 1 },
-  ]);
+test("panelMemories：团队记忆 = 工作空间共享 + Kumi 自己记下的；Agent 页只看这个 Agent 的（一致性审查附录 A-7）", async () => {
+  const { panelMemories } = await import("../src/features/connections/memory/memory.ts");
+  const list = [...memories, res("m3", "memory", "Kumi 记下的", { content: "c", scope: "agent", agentId: "kumi" })];
+  assert.deepEqual(panelMemories(list, { team: true }, "kumi").map((m: any) => m.id), ["m1", "m3"]);
+  assert.deepEqual(panelMemories(list, { agentId: "a1" }, "kumi").map((m: any) => m.id), ["m2"]);
 });
 
 test("filterMemories：按范围和关键词（标题 + 正文）", () => {
@@ -44,18 +41,21 @@ test("filterMemories：按范围和关键词（标题 + 正文）", () => {
 });
 
 test("memoryScopeLabel / memorySourceLabel", () => {
-  assert.equal(memoryScopeLabel(memories[0], agents), "工作空间共享");
+  assert.equal(memoryScopeLabel(memories[0], agents), "团队共享");
+  assert.equal(memoryScopeLabel(res("m4", "memory", "x", { scope: "agent", agentId: "kumi" }), agents, "kumi"), "Kumi");
   assert.equal(memoryScopeLabel(memories[1], agents), "落地页诊断助手");
   assert.equal(memoryScopeLabel(res("m3", "memory", "x", { scope: "agent", agentId: "gone" }), agents), "Agent 专属");
-  assert.equal(memorySourceLabel(memories[1]), "Agent 保存");
+  assert.equal(memorySourceLabel(memories[1]), "对话中记下");
 });
 
 test("validateMemory：标题 ≤80、内容 1–10000、选 Agent 时 Agent 必须存在", () => {
   const d = memoryDraftFrom(null, agents);
   assert.equal(d.agentId, "a1");
   assert.deepEqual(Object.keys(validateMemory(d, agents)).sort(), ["content", "name"]);
-  assert.deepEqual(validateMemory({ ...d, name: "x", content: "y", scope: "agent", agentId: "gone" }, agents), { agentId: "请选择一个 Agent" });
-  assert.equal(validateMemory({ ...d, name: "x", content: "y", scope: "agent" }, []).agentId, "还没有 Agent，只能保存为「工作空间共享」");
+  assert.deepEqual(validateMemory({ ...d, name: "x", content: "y", scope: "agent", agentId: "gone" }, agents), { agentId: "这个 Agent 已经不在了" });
+  // 从哪儿打开就记到哪儿：新建时范围固定（团队 / 这个 Agent）
+  assert.deepEqual(memoryDraftFrom(null, agents, { scope: "workspace" }), { name: "", content: "", scope: "workspace", agentId: "" });
+  assert.deepEqual(memoryDraftFrom(null, agents, { scope: "agent", agentId: "a2" }).agentId, "a2");
   assert.equal(validateMemory({ ...d, name: "x", content: "y".repeat(10001) }, agents).content, "内容最多 10000 个字");
 });
 
@@ -140,14 +140,6 @@ test("F1：保存按钮的禁用原因是可见文字，不能只靠 title 传�
   assert.doesNotMatch(enabled, /没有需要保存的更改/);
 });
 
-test("F2：memoryScopeOptionsKey 只在候选范围真的变化时才变——避免每次渲染都是新数组，把 effect 依赖带得每次都重跑", () => {
-  const a = memoryFilterOptions(memories, agents);
-  const b = memoryFilterOptions(memories, agents);
-  assert.notEqual(a, b, "确认这确实是两个不同的数组引用（每次渲染都会重新算）");
-  assert.equal(memoryScopeOptionsKey(a), memoryScopeOptionsKey(b), "内容一样时 key 要相等，effect 依赖才不会被这类引用变化触发");
-  const fewer = memoryFilterOptions(memories.slice(0, 1), agents);
-  assert.notEqual(memoryScopeOptionsKey(a), memoryScopeOptionsKey(fewer), "候选范围真的变了，key 也要跟着变");
-});
 
 test("memoryDrawerState：预检 M9——抽屉打开时记下的记忆之后在别处被删掉，标题和保存原因都认得出，不会退回「添加记忆」", () => {
   const opened = memories[0];

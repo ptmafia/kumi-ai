@@ -8,16 +8,17 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, Dia
 import { Spinner } from "@/components/ui/spinner";
 import { joinList, t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
-import { errorCode, loadPublishCheck, openOntologyAssistant, publishOntology } from "./api";
+import { buildOntology, errorCode, loadPublishCheck, ontologyTarget, publishOntology } from "./api";
 import { fixPrefill } from "./overviewModel";
 import { DraftDiff } from "./DraftDiff";
 import { integrationIssues, integrationPrefill, issueText, metricBumps, missingIntegrationsLine, publishHeadline, unavailableMetrics } from "./model";
 import { go } from "@/app/useRoute";
-import { openIntegrationAssistant } from "@/features/connections/integrations/api";
+import { buildIntegration } from "@/features/connections/integrations/api";
 import { PiiConsentActions } from "./ConsentsPanel";
 import { LoadFailed } from "./parts";
 import { benchmarkLine, loadBenchmark, type BenchmarkStatus } from "./benchmark";
 import { CompareLine, useCompare } from "./CompareLine";
+import type { CompareView } from "../../../shared/ontology/compare.ts";
 import { startCompare } from "./api";
 import type { OntologyDetail, PublishCheck } from "./types";
 
@@ -112,8 +113,6 @@ export function PublishDialog({
   };
   const def = current.data.draft;
   const ints = integrationIssues(problems, def);
-  const bumps = check ? metricBumps(check, def) : [];
-  const unavailable = check ? unavailableMetrics(check, def) : [];
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent size="lg">
@@ -153,38 +152,7 @@ export function PublishDialog({
             </>
           ) : (
             <>
-              <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
-                {publishHeadline(check)}
-              </p>
-              {benchText && (
-                <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
-                  {benchText.text}
-                </p>
-              )}
-              <CompareLine view={compare} defaultOpen={!!compare?.bad} />
-              <DraftDiff changes={check.plan.changes} def={def} before={detail.data.published} core={core} hideSummary />
-              {bumps.length > 0 && (
-                <Block title={t("口径变化")}>
-                  {bumps.map((b) => (
-                    <li key={b.name} data-user-content>{t("{title}：v{from} → v{to}", { title: b.title, from: b.from, to: b.to })}</li>
-                  ))}
-                </Block>
-              )}
-              {unavailable.length > 0 && (
-                <Block title={t("暂不可算的指标")}>
-                  {unavailable.map((m) => (
-                    <li key={m.name} data-user-content>{m.reason ? t("{title}：{reason}", { title: m.title, reason: m.reason }) : m.title}</li>
-                  ))}
-                </Block>
-              )}
-              {check.plan.affectedScenarios.length > 0 && (
-                <Block title={t("引用公共本体的场景")}>
-                  <li>{joinList(check.plan.affectedScenarios.map((s) => s.name))}</li>
-                </Block>
-              )}
-              <Block title={t("会用新版本的 Agent")}>
-                <li>{joinList(["Kumi", ...check.plan.affectedAgents.map((a) => a.name)])}</li>
-              </Block>
+              <PublishSummary check={check} def={def} before={detail.data.published} core={core} bench={bench} compare={compare} />
               {described > 0 && (
                 <p role="status" data-ontology-described className="m-0 text-caption text-ok-fg">
                   {t("已补上 {n} 条说明，会随这次发布生效", { n: described })}
@@ -208,9 +176,9 @@ export function PublishDialog({
         <DialogFooter
           start={
             ints.missing.length ? (
-              <Button variant="ghost" onClick={() => void openIntegrationAssistant(async () => {}, integrationPrefill(ints.missing))} data-ontology-open-integration-assistant>
+              <Button variant="ghost" onClick={() => buildIntegration(integrationPrefill(ints.missing))} data-ontology-open-integration-assistant>
                 <Cable />
-                {t("用集成构建助手接入")}
+                {t("接入数据")}
               </Button>
             ) : ints.unready.length ? (
               <Button variant="ghost" onClick={() => go({ name: "connections", tab: "integrations" })}>
@@ -223,17 +191,17 @@ export function PublishDialog({
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             {problems.length ? t("关闭") : t("取消")}
           </Button>
-          {/* 还不能发布：除了关闭，交给构建助手逐条处理（打开构建会话，预填问题清单；走查 8） */}
+          {/* 还不能发布：除了关闭，交给 Kumi 逐条处理（打开 Kumi 的搭建模式，预填问题清单；走查 8） */}
           {problems.length > 0 && current.canEdit && (
             <Button
               onClick={() => {
                 onClose();
-                void openOntologyAssistant(() => {}, fixPrefill(detail.data.layer === "core" ? t("公共本体") : t("场景「{name}」", { name: detail.name }), problems.map(issueText)));
+                buildOntology(fixPrefill(detail.data.layer === "core" ? t("公共本体") : t("场景「{name}」", { name: detail.name }), problems.map(issueText)), ontologyTarget(detail));
               }}
               data-ontology-publish-fix
             >
               <MessagesSquare />
-              {t("交给构建助手处理")}
+              {t("交给 Kumi 处理")}
             </Button>
           )}
           {!problems.length && !upToDate && (
@@ -257,6 +225,52 @@ export function PublishDialog({
         />
       )}
     </Dialog>
+  );
+}
+
+/**
+ * 发布确认的正文（发布对话框与会话里的发布确认卡共用，效果图 05）：版本与变更摘要、基准问题、变更前后、改了哪些、口径变化、
+ * 暂不可算的指标、引用它的场景、会用新版本的 Agent。不含「去补说明」与提醒（对话框自己放）。
+ */
+export function PublishSummary({ check, def, before, core = null, bench, compare }: { check: PublishCheck; def: OntologyDef; before: OntologyDef | null; core?: OntologyDef | null; bench: BenchmarkStatus | null; compare: CompareView | null }) {
+  const benchText = benchmarkLine(bench);
+  const bumps = metricBumps(check, def);
+  const unavailable = unavailableMetrics(check, def);
+  return (
+    <>
+      <p data-ontology-publish-headline className="m-0 text-ui font-medium text-ink">
+        {publishHeadline(check)}
+      </p>
+      {benchText && (
+        <p data-ontology-benchmark-rate className={benchText.low ? "m-0 text-ui text-warn-fg" : "m-0 text-ui text-ink-2"}>
+          {benchText.text}
+        </p>
+      )}
+      <CompareLine view={compare} defaultOpen={!!compare?.bad} />
+      <DraftDiff changes={check.plan.changes} def={def} before={before} core={core} hideSummary />
+      {bumps.length > 0 && (
+        <Block title={t("口径变化")}>
+          {bumps.map((b) => (
+            <li key={b.name} data-user-content>{t("{title}：v{from} → v{to}", { title: b.title, from: b.from, to: b.to })}</li>
+          ))}
+        </Block>
+      )}
+      {unavailable.length > 0 && (
+        <Block title={t("暂不可算的指标")}>
+          {unavailable.map((m) => (
+            <li key={m.name} data-user-content>{m.reason ? t("{title}：{reason}", { title: m.title, reason: m.reason }) : m.title}</li>
+          ))}
+        </Block>
+      )}
+      {check.plan.affectedScenarios.length > 0 && (
+        <Block title={t("引用公共本体的场景")}>
+          <li>{joinList(check.plan.affectedScenarios.map((s) => s.name))}</li>
+        </Block>
+      )}
+      <Block title={t("会用新版本的 Agent")}>
+        <li>{joinList(["Kumi", ...check.plan.affectedAgents.map((a) => a.name)])}</li>
+      </Block>
+    </>
   );
 }
 

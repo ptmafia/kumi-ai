@@ -2,6 +2,8 @@
 // 纯函数、不碰数据库：明细行 ↔ 对外的 data、列表冗余字段（summary / size / description）、默认可见性。
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
+import { skillTitleFromBody } from "../../shared/skill-title.ts";
+import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
@@ -168,9 +170,13 @@ export function decodeDetail(kind: AssetKind, row: any, asset: { description: st
     case "agent":
       // 缺的键回落到默认配置（老数据、内部建的 Agent）：运行时不会因为 timeoutSeconds / maxTokens 之类缺失而出错
       return { ...defaultAgent, ...parse(row?.config) };
+    case "mcp": {
+      // 旧的 HTTP+SSE 传输已去掉：存着 sse 的配置读取时归到 streamable-http
+      const cfg = parse(row?.config);
+      return cfg?.transport === "sse" ? { ...cfg, transport: "streamable-http" } : cfg;
+    }
     case "skill":
     case "tool":
-    case "mcp":
     case "provider":
     case "memory":
     case "integration":
@@ -304,11 +310,12 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       // system：主助手 Kumi 的系统 Agent 行（单一主助手设计 §3.1）；保护判断只读摘要（server/assets/repo.ts assertNotPlatformManaged）
       return { color: str(data?.color), status: str(data?.status), providerId: str(data?.providerId), model: str(data?.model), ...(data?.system === "kumi" ? { system: "kumi" } : {}) };
     case "skill":
-      return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: data?.frontmatter?.metadata?.builtin === "true" };
+      // title：SKILL.md 的一级标题，资产库与步骤里显示它，不露标识（一致性审查附录 A-9）
+      return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: isBuiltinSkillRecord({ name: data?.frontmatter?.name, data }), ...(skillTitleFromBody(data?.body) ? { title: skillTitleFromBody(data?.body) } : {}) };
     case "tool":
       return { type: str(data?.type) };
     case "mcp":
-      return { status: str(data?.status), transport: str(data?.transport) };
+      return { status: str(data?.status), transport: "streamable-http" };
     case "provider":
       return { protocol: str(data?.protocol), model: str(data?.model) };
     case "integration":

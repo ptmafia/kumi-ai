@@ -5,6 +5,7 @@
  *   - 资产预览：已保存的项目 zip 单开一个沙箱解压、按计划启动，返回预览地址。
  * 后端是测试用的执行服务替身（tests/helpers/fake-sandbox.ts：临时目录 + 本机 bash / python3），预览地址是 http://127.0.0.1:<port>。
  */
+import { type ToolInvocation } from "../server/engine/agent-types.ts";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
@@ -24,11 +25,10 @@ const { planPreview, startAssetPreview, assetPreviewStatus, _resetPreviewsForTes
 const { storeAssetBytes } = await import("../server/engine/assets");
 const { compileTools } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
-const { BACKGROUND_CONTEXT } = await import("@earendil-works/pi-agent-core");
+const { BACKGROUND_CONTEXT } = await import("../server/engine/agent-types.ts");
 import type { Context } from "../server/store";
 import type { AgentConfig } from "../shared/types";
 import type { ToolContext } from "../server/engine/tools";
-import type { AgentHarnessToolInvocation } from "@earendil-works/pi-agent-core";
 
 const workspaceId = "ws_preview";
 await seedWorkspace({ workspaceId, userId: "u_pv", name: "Preview" });
@@ -43,7 +43,7 @@ const agent = await addResource(ctx, "agent", "前端 Agent", {
 const sessionId = "session_pv";
 await insertRow("sessions", { id: sessionId, workspaceId, agentId: agent.id, name: "s", createdAt: now(), updatedAt: now() });
 await insertRow("runs", { id: "run_pv", workspaceId, sessionId, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
-const invocation: AgentHarnessToolInvocation = { invocationId: "inv", operationId: "run_pv", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
+const invocation: ToolInvocation = { invocationId: "inv", operationId: "run_pv", turnId: "t", getMemo: async () => undefined, setMemo: async () => {} };
 const textOf = (r: any) => (r.content as any[]).map((c) => c.text ?? "").join("");
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -174,7 +174,7 @@ test("资产预览：非 zip 资产、找不到入口的项目、没配置执行
     assert.equal(s.status, "failed");
     assert.match(String(s.error), /index\.html|package\.json/);
     withoutPlatformSandbox();
-    await assert.rejects(startAssetPreview(ctx, py.id), /平台还没有开通执行服务/);
+    await assert.rejects(startAssetPreview(ctx, py.id), /平台还没有开通执行服务.*请联系平台管理员/);
   } finally {
     _resetPreviewsForTests();
   }

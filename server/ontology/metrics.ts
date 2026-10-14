@@ -15,6 +15,7 @@ import { identifiersIn } from "../../shared/ontology/version.ts";
 import { bucketOf, localDate, inRange, previousPeriod, resolvePeriod, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
+import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../../shared/ontology/labels.ts";
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
@@ -457,6 +458,36 @@ function filterValues(v: unknown): string[] {
   return v === undefined || v === null ? [] : [String(v)];
 }
 
+/**
+ * 单选属性的筛选值换成选项的值：大小写、空格、标点不同，或写的是选项的显示名（「Google Ads」→ google_ads）都认（门槛 A03）。
+ * 对不上任何选项、或对上不止一个时原样返回。
+ */
+function optionValue(prop: PropertyDef | null | undefined, v: unknown): unknown {
+  if (typeof v !== "string" || !prop?.options?.length || prop.options.some((o) => o.value === v)) return v;
+  const n = normalizeText(v);
+  const hits = prop.options.filter((o) => normalizeText(o.value) === n || (!!o.label && normalizeText(o.label) === n));
+  return hits.length === 1 ? hits[0].value : v;
+}
+
+/** where 的一项条件（值 / 数组 / { eq, ne, in }）里的值按选项认 */
+function optionWhere(prop: PropertyDef | undefined, cond: unknown): unknown {
+  if (!prop?.options?.length) return cond;
+  if (Array.isArray(cond)) return cond.map((x) => optionValue(prop, x));
+  if (cond && typeof cond === "object") {
+    const o = { ...(cond as Record<string, unknown>) };
+    for (const k of ["eq", "ne"]) if (k in o) o[k] = optionValue(prop, o[k]);
+    if (Array.isArray(o.in)) o.in = o.in.map((x) => optionValue(prop, x));
+    return o;
+  }
+  return optionValue(prop, cond);
+}
+
+/** 取值列表的写法：值（显示名），显示名与值相同时只写一次 */
+const valueWithLabel = (prop: PropertyDef | null | undefined, v: string) => {
+  const label = prop?.options?.find((o) => o.value === v)?.label;
+  return label && label !== v ? `${v}（${label}）` : v;
+};
+
 /** 度量所在类型在筛选里能用的一跳关系：全名、去掉场景前缀的短名都认 → 关系、方向、对端类型 */
 function linksOf(rt: OntologyRuntime, t: RuntimeType): Map<string, { link: RuntimeLink; dir: "out" | "in"; peer: RuntimeType }> {
   const out = new Map<string, { link: RuntimeLink; dir: "out" | "in"; peer: RuntimeType }>();
@@ -541,9 +572,12 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   // 筛选：度量类型的属性 → where（live 下推）；其余是维度筛选
   const where: Record<string, unknown> = {};
   const dimFilters: { dim: Extract<Dim, { kind: "path" }> | Extract<Dim, { kind: "prop" }>; values: Set<string> }[] = [];
+  /** 用户写的筛选（键 → 原值），一条都没对上时提示取值用 */
+  const asked: { key: string; given: unknown; prop: PropertyDef | null; dim?: Extract<Dim, { kind: "path" }> | Extract<Dim, { kind: "prop" }> }[] = [];
   for (const [k, v] of Object.entries(a.filters)) {
     if (props.has(k) || k === "_oid") {
-      where[k] = v;
+      where[k] = k === "_oid" ? v : optionWhere(props.get(k), v);
+      if (k !== "_oid") asked.push({ key: k, given: v, prop: props.get(k) ?? null });
       continue;
     }
     const d = resolveDimension(rt, t.name, k);
@@ -552,7 +586,9 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
         params: { metric: m.def.title, dim: k.slice(0, 60), dims: (m.def.dimensions ?? []).filter((x) => x !== "date").join(", ") || "-", type: t.title || t.name },
         code: "bad_filter",
       });
-    dimFilters.push({ dim: d as Extract<Dim, { kind: "path" }>, values: new Set(filterValues(v).map(lower)) });
+    const dprop = d.kind === "path" || d.kind === "prop" ? d.prop : null;
+    dimFilters.push({ dim: d as Extract<Dim, { kind: "path" }>, values: new Set(filterValues(v).map((x) => lower(String(optionValue(dprop, x))))) });
+    asked.push({ key: k, given: v, prop: dprop, dim: d as Extract<Dim, { kind: "path" }> });
   }
   try {
     whereConditions(where);
@@ -711,6 +747,36 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       }
     }
   }
+  // 筛选一条都没对上（门槛 A03：按平台筛「google」，实际是 google_ads）：写明不是数据为 0，列出这一维这段时间实际的取值
+  const filterMisses: Note[] = [];
+  if (!totals.size && asked.length) {
+    const inPeriod = (row: Record<string, unknown>) =>
+      measures.some((x) => {
+        const tp = timeOf(x);
+        const day = tp ? localDate(row[tp], a.tz) : null;
+        return !tp || (!!day && inRange(day, a.range));
+      });
+    const rowsInPeriod = fetched.rows.filter(inPeriod);
+    for (const f of asked) {
+      const seen = new Map<string, string>(); // 比较用的小写值 → 显示
+      if (f.dim)
+        for (const row of rowsInPeriod)
+          for (const v of valuesOf(f.dim, row, measures[0])) {
+            if (v.value === null || v.value === undefined) continue;
+            const s = typeof v.value === "object" ? String(v.value.title ?? v.value.id) : String(v.value);
+            seen.set(lower(s), valueWithLabel(f.prop, s));
+          }
+      if (!seen.size) for (const o of f.prop?.options ?? []) seen.set(lower(o.value), valueWithLabel(f.prop, o.value));
+      if (!seen.size) continue;
+      // { ne }、{ gt } 这类条件 filterValues 取不出值，不提示
+      const given = filterValues(f.given).map((x) => String(optionValue(f.prop, x)));
+      if (!given.length || given.some((g) => seen.has(lower(g)))) continue;
+      filterMisses.push({
+        message: msg("按「{filter}」筛选「{given}」一条记录都没对上（是筛选值写法不对，不是数据为 0）。「{filter}」这段时间实际的取值：{values}。换成其中的值重算"),
+        params: { filter: f.key.slice(0, 60), given: given.join("、").slice(0, 120), values: [...seen.values()].slice(0, 20).join("、") },
+      });
+    }
+  }
   const valueOf = (acc: Map<RuntimeMeasure, Acc> | undefined): MetricTotal => {
     const num = result(acc?.get(measures[0]), measures[0]);
     if (m.def.type !== "ratio") return { value: num };
@@ -722,7 +788,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const rows: MetricRow[] = [...groups.entries()]
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
     .map(([, g]) => ({ group: g.group, ...valueOf(g.acc), ...(g.currency !== undefined ? { currency: g.currency } : {}) }));
-  const warnings: Note[] = [...fetched.warnings];
+  const warnings: Note[] = [...fetched.warnings, ...filterMisses];
   const idle = idleDenominator(m, measures, props, fetched.rows, included);
   if (idle) warnings.push(idle);
   // 按关系那头拆、有对不上的记录：写明那一组是「未关联到会员」，不是会员的属性为空（走查 11 一般 5）
@@ -892,7 +958,17 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const base = baseMeasures(rt, m)[0]!;
   // 分组名按统一规则认（全名、短名、自己的属性都行），换成指标声明里的写法（走查 12 N6）
   const declaredDims = [...(def.dimensions ?? []), "date"];
-  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? g))];
+  // 也认维度的标题（「双 11 广告活动 · 平台」「平台」）：模型照工具结果里的 dimensionTitles 写标题时不再整轮报错（门槛 A03 / B01）
+  const titleKey = (s: string) => normalizeText(s);
+  const byTitle = (g: string) => {
+    const n = titleKey(g);
+    const hits = declaredDims.filter((d) => {
+      const t = dimensionTitle(rt, base.onType, d);
+      return titleKey(t) === n || titleKey(t.split(" · ").pop() ?? "") === n;
+    });
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? byTitle(g) ?? g))];
   if (input.grain && !groupBy.includes("date")) groupBy.push("date");
   const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });

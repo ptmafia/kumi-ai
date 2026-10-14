@@ -1,25 +1,21 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ArrowUpRight, ChevronRight } from "lucide-react";
 import { memoryFlags, setMemoryWrite } from "../../../../shared/agent-memory";
 import { appFlags, setAppCreator, setSandboxTools } from "../../../../shared/agent-sandbox";
 import { AppGapNote, SandboxGapNote, appGapOf } from "../appReadiness";
 import { builtinEnvOf } from "../../../../shared/builtin-skills.ts";
-import type { AgentConfig } from "../../../../shared/types";
-import { Pick } from "@/components/Field";
-import { readOnlyGuard } from "@/components/readOnly";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { go } from "@/app/useRoute";
 import { useConfirm } from "@/components/useConfirm";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { FIELD_LABEL, LIMITS, NUMBER_FIELDS, OPTIONAL_NUMBER_FIELDS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
-import { isKumiProvider, MINUTE_FIELDS, REASONING_OPTIONS, minutesToSeconds, rangeHelp, readableSeconds, reasoningHint, secondsToMinutes } from "../runtime";
+import { FIELD_LABEL, LIMITS, cleanTemplates, type AgentDraft, type NumberField } from "../model";
+import { isKumiProvider, REASONING_OPTIONS, readableSeconds, reasoningHint } from "../runtime";
 import { fieldDomId, type AdvancedGroup } from "../sections";
 import { PromptTemplatesEditor } from "./BasicSections";
-import { AutoApproveList } from "./CapabilitySections";
-import { FormField, SwitchRow } from "./FormField";
+import { FormField } from "./FormField";
+import { AutoApproveItems, PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "./PermissionControls";
 import type { AgentForm, SectionProps } from "./useAgentForm";
 
 const optionLabel = (v: string) => REASONING_OPTIONS.find((o) => o.value === v)?.label ?? v;
@@ -40,7 +36,7 @@ export function groupSummary(group: AdvancedGroup, d: AgentDraft): string {
       d.tableWrite ? FIELD_LABEL.tableWrite : null,
     ].filter(Boolean);
     const solo = d.soloMode ? t("自动运行：开") : t("自动运行：关");
-    const approve = d.autoApprove.length === 1 ? t("1 个免确认工具") : t("{n} 个免确认工具", { n: d.autoApprove.length });
+    const approve = d.autoApprove.length === 1 ? t("1 个自动执行的操作") : t("{n} 个自动执行的操作", { n: d.autoApprove.length });
     return [solo, approve, ...(on.length ? [on.join(t("、"))] : [])].join(" · ");
   }
   if (group === "limits") {
@@ -97,50 +93,42 @@ function Disclosure({ id, title, summary, open, onToggle, children }: { id: stri
   );
 }
 
-function Permissions({ form, readOnly, data, agentId }: SectionProps) {
+function Permissions({ form, readOnly, data }: SectionProps) {
   const d = form.draft;
-  const guard = readOnlyGuard(readOnly);
   const [confirmEl, ask] = useConfirm();
+  const d_ = permissionDescription;
   return (
     <div className="flex flex-col gap-3">
       {confirmEl}
       <div>
-        <SwitchRow
+        <PermissionSwitch
           id={fieldDomId("soloMode")}
           title={FIELD_LABEL.soloMode}
-          description={t("不停下来问你，所有工具调用（包括写入外部系统）都直接执行，每一步记在操作审计里。对所有使用这个 Agent 的人生效。")}
+          description={d_.soloMode()}
           note={d.soloMode === true ? t("已开启：工具调用不会再弹出确认") : undefined}
-        >
-          <Switch
-            checked={d.soloMode === true}
-            onCheckedChange={(v) =>
-              // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
-              v
-                ? ask({
-                    title: t("开启自动运行？"),
-                    description: t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"),
-                    confirmLabel: t("开启自动运行"),
-                    onConfirm: async () => form.set("soloMode", true),
-                  })
-                : form.set("soloMode", false)
-            }
-            aria-label={FIELD_LABEL.soloMode}
-            {...guard}
-          />
-        </SwitchRow>
-        <SwitchRow
+          checked={d.soloMode === true}
+          // 打开会让所有使用这个 Agent 的人的工具调用都不再确认：先说清楚再开；关闭是收紧，直接生效
+          onChange={(v) =>
+            v
+              ? confirmAutoRun(ask, t("保存后，所有人使用这个 Agent（以及它委派的子 Agent）时，工具调用都不再等人确认，只记录在审计里。开启前确认它的工具和权限可以无人值守地运行。"), () => form.set("soloMode", true))
+              : form.set("soloMode", false)
+          }
+          readOnly={readOnly}
+        />
+        {/* 随时可开：打开时一并打开记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
+        <PermissionSwitch
           id={fieldDomId("memoryWrite")}
           title={FIELD_LABEL.memoryWrite}
-          description={t("把你明确要它记住的事写进专属记忆，随时可以查看和删除。")}
+          description={d_.memoryWrite()}
           note={!d.memoryEnabled ? t("打开时会一并打开「{field}」", { field: FIELD_LABEL.memoryEnabled }) : undefined}
-        >
-          {/* 随时可开：打开时一并打开记忆，与新建页「调整」同一条规则（shared/agent-memory.ts） */}
-          <Switch checked={d.memoryWrite && d.memoryEnabled} onCheckedChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))} aria-label={FIELD_LABEL.memoryWrite} {...guard} />
-        </SwitchRow>
-        <SwitchRow
+          checked={d.memoryWrite && d.memoryEnabled}
+          onChange={(v) => form.update(setMemoryWrite(memoryFlags(d), v))}
+          readOnly={readOnly}
+        />
+        <PermissionSwitch
           id={fieldDomId("sandboxTools")}
           title={FIELD_LABEL.sandboxTools}
-          description={t("能执行命令、读写文件，在隔离的执行环境里运行；平台没有开通执行服务时不生效。")}
+          description={d_.sandboxTools()}
           // 能做应用要它（shared/agent-sandbox.ts）：关掉时能做应用跟着关
           note={
             d.sandboxTools && !builtinEnvOf(data.settings).sandbox ? (
@@ -149,21 +137,19 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
               t("「{field}」需要它，关掉会一并关掉", { field: FIELD_LABEL.appCreator })
             ) : undefined
           }
-        >
-          <Switch checked={d.sandboxTools} onCheckedChange={(v) => form.update(setSandboxTools(appFlags(d), v))} aria-label={FIELD_LABEL.sandboxTools} {...guard} />
-        </SwitchRow>
+          checked={d.sandboxTools}
+          onChange={(v) => form.update(setSandboxTools(appFlags(d), v))}
+          readOnly={readOnly}
+        />
         {d.sandboxTools && (
-          <SwitchRow id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={t("打开后，每次运行命令、写入或编辑文件前都要你确认。关着时这些操作只在隔离的执行环境里进行，不会碰到外部系统。")}>
-            <Switch checked={d.sandboxConfirm === true} onCheckedChange={(v) => form.set("sandboxConfirm", v)} aria-label={FIELD_LABEL.sandboxConfirm} {...guard} />
-          </SwitchRow>
+          <PermissionSwitch id={fieldDomId("sandboxConfirm")} title={FIELD_LABEL.sandboxConfirm} description={d_.sandboxConfirm()} checked={d.sandboxConfirm === true} onChange={(v) => form.set("sandboxConfirm", v)} readOnly={readOnly} />
         )}
-        <SwitchRow id={fieldDomId("skillCreator")} title={FIELD_LABEL.skillCreator} description={t("让它把一套做法存成技能并绑定给自己，每次保存都要你确认。")}>
-          <Switch checked={d.skillCreator === true} onCheckedChange={(v) => form.set("skillCreator", v)} aria-label={FIELD_LABEL.skillCreator} {...guard} />
-        </SwitchRow>
-        <SwitchRow
+        <PermissionSwitch id={fieldDomId("skillCreator")} title={FIELD_LABEL.skillCreator} description={d_.skillCreator()} checked={d.skillCreator === true} onChange={(v) => form.set("skillCreator", v)} readOnly={readOnly} />
+        {/* 工作空间没准备好时不能打开（已经开着的可以关）；打开时一并打开沙箱 */}
+        <PermissionSwitch
           id={fieldDomId("appCreator")}
           title={FIELD_LABEL.appCreator}
-          description={t("让它按你的需求做成应用并发布，发布前都要你确认。")}
+          description={d_.appCreator()}
           note={
             appGapOf(data) ? (
               <AppGapNote data={data} />
@@ -171,84 +157,34 @@ function Permissions({ form, readOnly, data, agentId }: SectionProps) {
               t("打开时会一并打开「{field}」", { field: FIELD_LABEL.sandboxTools })
             ) : undefined
           }
-        >
-          {/* 工作空间没准备好时不能打开（已经开着的可以关）；打开时一并打开沙箱 */}
-          <Switch
-            checked={d.appCreator && d.sandboxTools}
-            disabled={!!appGapOf(data) && !(d.appCreator && d.sandboxTools)}
-            onCheckedChange={(v) => form.update(setAppCreator(appFlags(d), v))}
-            aria-label={FIELD_LABEL.appCreator}
-            {...guard}
-          />
-        </SwitchRow>
-        <SwitchRow id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={t("让它查文档、接入新的外部平台，保存与试调用写操作都要你确认。")}>
-          <Switch checked={d.integrationCreator === true} onCheckedChange={(v) => form.set("integrationCreator", v)} aria-label={FIELD_LABEL.integrationCreator} {...guard} />
-        </SwitchRow>
-        <SwitchRow id={fieldDomId("ontologyCreator")} title={FIELD_LABEL.ontologyCreator} description={t("让它盘点数据来源、取样核对数字，帮你搭建和完善本体。改本体要你确认，它不能发布。")}>
-          <Switch checked={d.ontologyCreator === true} onCheckedChange={(v) => form.set("ontologyCreator", v)} aria-label={FIELD_LABEL.ontologyCreator} {...guard} />
-        </SwitchRow>
-        <SwitchRow
-          id={fieldDomId("workspaceAssets")}
-          title={FIELD_LABEL.workspaceAssets}
-          description={t("按你说的话，在你有权查看的页面、文件、数据表、应用和对话里查找并读取，不用 @。关掉后只能读你 @ 的内容。")}
-        >
-          <Switch checked={d.workspaceAssets !== false} onCheckedChange={(v) => form.set("workspaceAssets", v)} aria-label={FIELD_LABEL.workspaceAssets} {...guard} />
-        </SwitchRow>
-        <SwitchRow id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={t("会话里 @ 了数据表时，能往里面加行、改行，每次都要你确认。没 @ 数据表时不起作用。")}>
-          <Switch checked={d.tableWrite === true} onCheckedChange={(v) => form.set("tableWrite", v)} aria-label={FIELD_LABEL.tableWrite} {...guard} />
-        </SwitchRow>
+          checked={d.appCreator === true && d.sandboxTools}
+          disabled={!!appGapOf(data) && !(d.appCreator && d.sandboxTools)}
+          onChange={(v) => form.update(setAppCreator(appFlags(d), v))}
+          readOnly={readOnly}
+        />
+        <PermissionSwitch id={fieldDomId("integrationCreator")} title={FIELD_LABEL.integrationCreator} description={d_.integrationCreator()} checked={d.integrationCreator === true} onChange={(v) => form.set("integrationCreator", v)} readOnly={readOnly} />
+        <PermissionSwitch id={fieldDomId("ontologyCreator")} title={FIELD_LABEL.ontologyCreator} description={d_.ontologyCreator()} checked={d.ontologyCreator === true} onChange={(v) => form.set("ontologyCreator", v)} readOnly={readOnly} />
+        <PermissionSwitch id={fieldDomId("workspaceAssets")} title={FIELD_LABEL.workspaceAssets} description={d_.workspaceAssets()} checked={d.workspaceAssets !== false} onChange={(v) => form.set("workspaceAssets", v)} readOnly={readOnly} />
+        <PermissionSwitch id={fieldDomId("tableWrite")} title={FIELD_LABEL.tableWrite} description={d_.tableWrite()} checked={d.tableWrite === true} onChange={(v) => form.set("tableWrite", v)} readOnly={readOnly} />
       </div>
-      <AutoApproveList form={form} readOnly={readOnly} data={data} agentId={agentId} />
+      <AutoApproveItems
+        list={d.autoApprove}
+        onRemove={(name) => form.set("autoApprove", d.autoApprove.filter((x) => x !== name))}
+        readOnly={readOnly}
+        resources={data.resources}
+        description={t("在会话的确认卡上勾「以后自动执行」后出现在这里，对所有使用这个 Agent 的人生效；这里只能移除。")}
+      />
     </div>
   );
 }
 
-/**
- * 数字字段：失焦时校验，超出范围在字段下方标红并写明范围；空值就是错误，不再变成 0（spec §9.5）。
- * 时长字段按分钟填（MINUTE_FIELDS），数据里仍存秒：输入框里的文字单独记着，免得「1.」这类正在输入的值被换算吞掉。
- */
+/** 数字字段：共用的 RunLimitInput 接上 Agent 表单（值、失焦校验、错误） */
 function NumberInput({ form, field, readOnly, note }: { form: AgentForm; field: NumberField; readOnly: boolean; note?: string }) {
-  const spec = NUMBER_FIELDS[field];
-  const minutes = MINUTE_FIELDS.has(field);
-  const stored = form.draft[field];
-  const [text, setText] = useState(() => (minutes ? secondsToMinutes(stored) : stored));
-  // 外部改了值（撤销、合并别人的改动、恢复版本）时跟上；自己输入的那份换算回去相同就不动
-  useEffect(() => {
-    if (minutes && minutesToSeconds(text) !== stored) setText(secondsToMinutes(stored));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored, minutes]);
-  const sec = Number(stored);
-  const now = minutes && stored.trim() && Number.isFinite(sec) && sec > 0 ? t("现在是 {time}。", { time: readableSeconds(sec) }) : null;
-  const help = [rangeHelp(field), now, note].filter(Boolean).join(" ");
-  return (
-    <FormField field={field} label={minutes ? t("{label}（分钟）", { label: FIELD_LABEL[field] }) : FIELD_LABEL[field]} help={help} error={form.shown[field]}>
-      {(a) => (
-        <Input
-          {...a}
-          type="number"
-          inputMode={spec.integer && !minutes ? "numeric" : "decimal"}
-          min={minutes ? Math.round((spec.min / 60) * 100) / 100 : spec.min}
-          max={minutes ? spec.max / 60 : spec.max}
-          step={minutes ? "any" : spec.step}
-          value={minutes ? text : stored}
-          // 温度留空 = 不设，用模型默认值（走查 11 X1）
-          placeholder={OPTIONAL_NUMBER_FIELDS.has(field) ? t("默认") : undefined}
-          readOnly={readOnly}
-          onChange={(e) => {
-            if (!minutes) return form.set(field, e.target.value);
-            setText(e.target.value);
-            form.set(field, minutesToSeconds(e.target.value));
-          }}
-          onBlur={() => form.touch(field)}
-        />
-      )}
-    </FormField>
-  );
+  return <RunLimitInput field={field} value={form.draft[field]} onChange={(v) => form.set(field, v)} onBlur={() => form.touch(field)} error={form.shown[field]} readOnly={readOnly} note={note} />;
 }
 
 function Limits({ form, readOnly, data }: SectionProps) {
   const d = form.draft;
-  const guard = readOnlyGuard(readOnly);
   const hint = reasoningHint(d.providerId, data.resources);
   return (
     <div className="flex flex-col gap-4 pt-3">
@@ -269,18 +205,7 @@ function Limits({ form, readOnly, data }: SectionProps) {
         </FormField>
       )}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField field="reasoningLevel" label={FIELD_LABEL.reasoningLevel} help={hint ?? t("模型回答前想多久。越高想得越久、回答越慢、费用越高；会话里可以只对某一条消息调高。")}>
-          {(a) => (
-            <Pick
-              label={FIELD_LABEL.reasoningLevel}
-              value={d.reasoningLevel}
-              onChange={(v) => form.set("reasoningLevel", v as AgentConfig["reasoningLevel"])}
-              options={REASONING_OPTIONS}
-              {...a}
-              {...guard}
-            />
-          )}
-        </FormField>
+        <ReasoningPick value={d.reasoningLevel} onChange={(v) => form.set("reasoningLevel", v)} hint={hint} readOnly={readOnly} />
         {/* 深度思考打开时，Anthropic 等模型不接受随机性（server/engine/generation.ts）：写明，不让它悄悄不生效 */}
         <NumberInput form={form} field="temperature" readOnly={readOnly} note={d.reasoningLevel !== "off" && !hint ? t("思考等级不是「关闭」时，部分模型会忽略温度。") : undefined} />
         <NumberInput form={form} field="maxTurns" readOnly={readOnly} />

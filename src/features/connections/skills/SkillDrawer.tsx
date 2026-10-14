@@ -120,8 +120,13 @@ export function SkillDrawer({ skill, usedBy, open, onClose }: { skill: Resource<
             <dd className="m-0">{skill.data.frontmatter?.compatibility || t("没有额外的环境要求")}</dd>
             <dt className="text-ink-3">{t("文件")}</dt>
             <dd className="m-0">{skill.data.files.length === 1 ? t("1 个") : t("{n} 个", { n: skill.data.files.length })}</dd>
-            <dt className="text-ink-3">{t("使用它的 Agent")}</dt>
-            <dd className="m-0">{usedBy.length ? joinList(usedBy) : t("未使用")}</dd>
+            {/* 没有 Agent 绑定时不写「未使用」：Kumi 做相关任务时照样会用（UX 审查 #12） */}
+            {usedBy.length > 0 && (
+              <>
+                <dt className="text-ink-3">{t("使用它的 Agent")}</dt>
+                <dd className="m-0">{joinList(usedBy)}</dd>
+              </>
+            )}
             <dt className="text-ink-3">{t("上传时间")}</dt>
             <dd className="m-0">{formatTime(skill.createdAt)}</dd>
             <dt className="text-ink-3">{t("digest::摘要")}</dt>

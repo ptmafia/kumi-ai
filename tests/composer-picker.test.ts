@@ -18,13 +18,13 @@ const commands: SlashCommand[] = [
 ];
 const render = (props: any) => renderToStaticMarkup(h(Composer, { value: "", onChange: noop, placeholder: "给 Agent 发消息，@ 引用资产，/ 使用技能或模板", onSend: noop, onSteer: noop, onStop: noop, mode: "idle", ...props }));
 
-test("/ 选择：按 模板 → 已绑定的技能 → 其他技能（本次临时使用）分组；搜索时平铺；没绑定的技能标「本次临时使用」", () => {
+test("/ 选择：按 模板 → 技能 → 其他技能（本次临时使用）分组；搜索时平铺；没绑定的技能标「本次临时使用」", () => {
   const { items, groups } = slashRows(commands, "");
   assert.deepEqual(items.map((c) => c.name), ["weekly", "hello", "campaign-analysis", "ad-copy"]);
   assert.deepEqual(groups.map((g) => g.group), ["template", "bound", "other"]);
   const html = renderToStaticMarkup(h(SlashPickerView, { inline: true, query: "", items, groups, activeIndex: 3, none: false, title: "使用技能或模板", onPick: noop, onHover: noop }));
   assert.match(html, /data-slash-picker/);
-  assert.match(html, /已绑定的技能/);
+  assert.match(html, />技能</);
   assert.match(html, /其他技能 · 本次临时使用/);
   assert.match(html, /role="option"[^>]*aria-selected="true"[^>]*>[\s\S]*?\/ad-copy[\s\S]*?本次临时使用/);
   assert.match(html, /↑↓ 选择 · Enter 使用 · Esc 关闭/);

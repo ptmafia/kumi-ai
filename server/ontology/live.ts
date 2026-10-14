@@ -2,7 +2,9 @@
 // 流程（每个来源绑定一条线，多个来源并行、合并）：
 //   1. 能下推的筛选写进调用参数（PushDown：param 是 input 的 JSON Pointer，template 里用 {{value}}）；
 //   2. 渲染 input（{{setting.x}} {{range.from}} {{range.to}} {{page.size}} {{object.x}} {{params.x}}）；
-//   3. 按 page / rangeChunkDays 循环调用 callIntegration（引擎不翻页；单次 256 KB / 30 秒）；
+//   3. 按 page / rangeChunkDays 循环调用 callIntegration（引擎不翻页；单次最多 engineMaxResponseBytes()（默认 8 MB）/ 30 秒）；
+//      单次响应仍然过大时系统自己降级、不交给用户决定：带日期的来源把这一块日期二分重试（后面的块按学到的跨度切），
+//      到单日仍过大再把页大小减半（动作支持页大小时），记在来源报告的 adjusted 里；全部用尽才报 too_large（说明试过什么、要人做的唯一一件事）；
 //   4. applyMap 取属性、按属性类型把数字串转成数字；
 //   5. 内存里补齐全部筛选（下推只是少取，结果以内存过滤为准）与日期范围（按时区）；
 //   6. 用主键算确定性 _oid（shared/ontology/ids.ts，与 stored / 手动关联同一算法）；
@@ -11,7 +13,7 @@
 // 日期切块的每一块算一次；超出返回 truncated 与覆盖率。
 // 错误按来源记下（缺集成 → 引导到「集成构建」；没连接 / 凭据被拒 → 引导去连接），只有全部来源都失败才整次失败。
 import { ApiError, resources, type Context } from "../store";
-import { callIntegration } from "../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes, formatBytes } from "../integrations/engine.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import { getPointer, setPointer, applyMap } from "../../shared/ontology/map-expr.ts";
@@ -75,8 +77,33 @@ export type LiveSourceReport = {
   timedOut?: boolean;
   /** 有记录转不过来（例如日期格式不对）：条数，不带值 */
   mapIssues?: number;
+  /** 单次响应过大时系统自动做的降级：重试了几次、日期块最后缩到几天、页大小最后减到几条（没降级就没有这个字段） */
+  adjusted?: LiveAdjusted;
   error?: LiveSourceError;
 };
+
+export type LiveAdjusted = { retries: number; rangeDays?: number; pageSize?: number };
+
+/**
+ * 降级手段用尽后的 too_large 说明（实时查询与取样共用）：单次返回超过多少、系统已经试过什么，以及唯一需要人做的事。
+ * day：已经拆到的那一天（按日期取数时）；size：页大小已经减到的条数（动作支持页大小时）。
+ */
+export function tooLargeError(name: string, o: { day?: string; size?: number }): { message: string; params: Params } {
+  const limit = formatBytes(engineMaxResponseBytes());
+  if (o.day && o.size)
+    return {
+      message: msg("「{name}」单次返回超过 {limit}：系统已自动把日期范围拆到单日（{day}）、把每页条数减到 {size} 条，仍然读不了。需要在数据包里去掉用不到的字段，让每条记录小一些"),
+      params: { name, limit, day: o.day, size: o.size },
+    };
+  if (o.day)
+    return {
+      message: msg("「{name}」单次返回超过 {limit}：系统已自动把日期范围拆到单日（{day}），这个动作又不支持调小每页条数，仍然读不了。需要在数据包里去掉用不到的字段，让每条记录小一些"),
+      params: { name, limit, day: o.day },
+    };
+  if (o.size)
+    return { message: msg("「{name}」单次返回超过 {limit}：系统已自动把每页条数减到 {size} 条，仍然读不了。需要在数据包里去掉用不到的字段，让每条记录小一些"), params: { name, limit, size: o.size } };
+  return { message: msg("「{name}」单次返回超过 {limit}：这个动作既不按日期取数、也不支持调小每页条数，系统没法再拆小。需要在数据包里去掉用不到的字段，让每条记录小一些"), params: { name, limit } };
+}
 
 export type LiveResult = {
   rows: LiveRow[];
@@ -191,7 +218,18 @@ function errorOfStatus(status: number, integ: Resource<IntegrationConfig>): Live
   if (status === 401 || status === 403)
     return { code: "auth_failed", message: msg("「{name}」拒绝了这次查询（HTTP {status}）：凭据可能已失效或缺少权限，重新连接后再试"), params: { name, status }, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
   if (status === 429) return { code: "rate_limited", message: msg("「{name}」限流了（HTTP 429），稍后再试"), params: { name }, status, next: { kind: "retry" } };
-  return { code: "platform_error", message: msg("「{name}」返回了错误（HTTP {status}），稍后再试；一直这样就让集成构建助手检查这个动作"), params: { name, status }, status, next: { kind: "retry" } };
+  return { code: "platform_error", message: msg("「{name}」返回了错误（HTTP {status}），稍后再试；一直这样就让 Kumi 检查这个动作"), params: { name, status }, status, next: { kind: "retry" } };
+}
+
+/**
+ * Meta Insights 嫌这次要的数据太多（https://developers.facebook.com/docs/marketing-api/insights/best-practices ：
+ * 超过单次数据量上限回 code 100 / error_subcode 1487534；同步请求太大回「Please reduce the amount of data you're asking for」）。
+ * 官方建议按日期范围拆小再查：与单次响应过大走同一套降级。
+ */
+export function metaTooMuchData(platform: Platform, status: number, data: unknown): boolean {
+  if (platform !== "meta" || status < 400 || !data || typeof data !== "object") return false;
+  const err = (data as { error?: { error_subcode?: unknown; message?: unknown } }).error;
+  return !!err && (err.error_subcode === 1487534 || (typeof err.message === "string" && /reduce the amount of data/i.test(err.message)));
 }
 
 /** 一个来源要不要日期：调用参数里用了 {{range.x}} */
@@ -246,16 +284,21 @@ async function runSource(
   if (!integ.data.actions?.some((a) => a.name === s.action)) {
     report.error = {
       code: "action_missing",
-      message: msg("集成「{name}」没有标准读动作「{action}」：让集成构建助手补上"),
+      message: msg("集成「{name}」没有标准读动作「{action}」：让 Kumi 补上"),
       params: { name: integ.name, action: s.action },
-      // 集成已有、只是少了这个标准读动作：让集成构建助手给这个集成补上，不另建（M2-2）
+      // 集成已有、只是少了这个标准读动作：让接入数据（Kumi）给这个集成补上，不另建（M2-2）
       next: { kind: "add_actions", integrationId: integ.id, integration: s.integration, name: integ.name, platform, actions: [s.action] },
     };
     return { report, rows };
   }
   const spec = standardAction(platform, s.action);
   const pageSize = s.page?.size?.value ?? spec?.page.size?.value;
-  const maxCalls = Math.max(1, Math.min(LIVE_MAX_CALLS, Math.ceil(o.share / (pageSize ?? PAGE_SIZE_GUESS))));
+  /** 页大小写在 input 的哪里（降级时减半要改它） */
+  const sizeParam = s.page?.size?.param ?? spec?.page.size?.param;
+  /** 当前页大小：单日仍过大时减半，之后整个来源都按减过的取 */
+  let curSize = pageSize;
+  let maxCalls = Math.max(1, Math.min(LIVE_MAX_CALLS, Math.ceil(o.share / (pageSize ?? PAGE_SIZE_GUESS))));
+  const adjusted: LiveAdjusted = { retries: 0 };
   const props = t.properties.filter((p) => !p.retired);
   const byName = new Map(props.map((p) => [p.name, p]));
   const base = pushDown(s, structuredClone(s.input ?? {}), o.conds);
@@ -263,7 +306,8 @@ async function runSource(
   // 带时刻的时间属性：平台按它自己的时区理解日期，下推时两边各放宽一天，再在内存里按指标时区精确过滤
   const timeProp = t.timeProperty ? byName.get(t.timeProperty) : undefined;
   const pushRange = o.range && timeProp?.type === "datetime" ? { from: addDays(o.range.from, -1), to: addDays(o.range.to, 1) } : o.range;
-  const chunks: (DateRange | undefined)[] = needRange && pushRange && s.rangeChunkDays ? chunkRange(pushRange, s.rangeChunkDays) : [needRange ? pushRange : undefined];
+  // 日期块按顺序、首尾相接（降级时把当前块及以后按新跨度重切）
+  let chunks: (DateRange | undefined)[] = needRange && pushRange && s.rangeChunkDays ? chunkRange(pushRange, s.rangeChunkDays) : [needRange ? pushRange : undefined];
   const setting = rt.settings.values ?? {};
   const style = s.page?.style ?? "none";
   let mapIssues = 0;
@@ -273,10 +317,11 @@ async function runSource(
   let stopped: "budget" | "deadline" | null = null;
   const seen = new Set<string>();
 
-  outer: for (const chunk of chunks) {
+  outer: for (let ci = 0; ci < chunks.length; ci++) {
+    const chunk = chunks[ci];
     let input: Record<string, unknown>;
     try {
-      input = renderInput(base, { setting, range: chunk, page: pageSize ? { size: pageSize } : {}, object: o.object, params: o.params });
+      input = renderInput(base, { setting, range: chunk, page: curSize ? { size: curSize } : {}, object: o.object, params: o.params });
     } catch (e) {
       if (!(e instanceof ExprError)) throw e;
       const name = String(e.params?.name ?? "");
@@ -285,9 +330,10 @@ async function runSource(
         : { code: "input", message: e.message, params: e.params };
       break;
     }
-    if (pageSize && s.page?.size?.param && getPointer(input, s.page.size.param) === undefined) input = setPointer(input, s.page.size.param, pageSize);
+    if (curSize && sizeParam && (curSize !== pageSize || getPointer(input, sizeParam) === undefined)) input = setPointer(input, sizeParam, curSize);
     let offset = Number(s.page?.style === "offset" ? (getPointer(input, s.page.param) ?? 0) : 0) || 0;
-    let pageNo = Number(s.page?.style === "page" ? (getPointer(input, s.page.param) ?? 1) : 1) || 1;
+    const firstPage = Number(s.page?.style === "page" ? (getPointer(input, s.page.param) ?? 1) : 1) || 1;
+    let pageNo = firstPage;
     for (;;) {
       if (report.calls >= maxCalls || rows.length >= o.share) {
         stopped = "budget";
@@ -300,7 +346,8 @@ async function runSource(
       let res;
       try {
         report.calls++;
-        res = await callIntegration(ctx, integ, s.action, input, { signal: o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline });
+        // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB
+        res = await callIntegration(ctx, integ, s.action, input, { signal: o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline, maxBytes: engineMaxResponseBytes() });
       } catch (e) {
         if (o.signal?.aborted) throw e;
         if (o.deadline.aborted) {
@@ -313,12 +360,38 @@ async function runSource(
         }
         throw e;
       }
-      if (!res.ok) {
+      const overLimit = res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data);
+      if (!res.ok && !overLimit) {
         report.error = errorOfStatus(res.status, integ);
         break outer;
       }
-      if (res.truncated) {
-        report.error = { code: "too_large", message: msg("「{name}」单次返回超过 256 KB，这一页读不了：缩小日期范围，或在数据包里减少字段、调小页大小"), params: { name: integ.name }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
+      if (overLimit) {
+        // 单次响应过大：系统自己拆小再取，不交给用户决定。先把日期二分（当前块及以后都按新跨度切，免得每块都再撞一次）……
+        const days = chunk ? rangeDays(chunk) : 0;
+        if (chunk && days > 1) {
+          const span = Math.ceil(days / 2);
+          const rest = chunkRange({ from: chunk.from, to: chunks[chunks.length - 1]!.to }, span);
+          const before = chunks.length - ci;
+          chunks = [...chunks.slice(0, ci), ...rest];
+          adjusted.retries++;
+          adjusted.rangeDays = span;
+          // 失败的这次不占预算；多出来的块按原计划给调用次数（仍不超过 25 次，超出照实算覆盖率）
+          maxCalls = Math.min(LIVE_MAX_CALLS, maxCalls + 1 + Math.max(0, rest.length - before));
+          ci--;
+          continue outer;
+        }
+        // ……到单日（或不按日期取数）仍过大：页大小减半，游标 / 偏移不变（按页码翻页的回到这一块的第一页，重复的记录按主键去掉）
+        if (curSize && sizeParam && curSize > 1) {
+          curSize = Math.floor(curSize / 2);
+          adjusted.retries++;
+          adjusted.pageSize = curSize;
+          input = setPointer(input, sizeParam, curSize);
+          if (style === "page") input = setPointer(input, s.page!.param, (pageNo = firstPage));
+          maxCalls = Math.min(LIVE_MAX_CALLS, Math.max(maxCalls + 1, Math.ceil(o.share / curSize)));
+          continue;
+        }
+        const e = tooLargeError(integ.name, { day: chunk && days === 1 ? chunk.from : undefined, size: curSize && sizeParam ? curSize : undefined });
+        report.error = { code: "too_large", message: e.message, params: e.params, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
         break outer;
       }
       const data = res.data;
@@ -370,11 +443,11 @@ async function runSource(
       } else if (style === "offset") {
         offset += n;
         const total = s.page!.total ? Number(getPointer(data, s.page!.total)) : NaN;
-        if (n === 0 || (Number.isFinite(total) && offset >= total) || (pageSize && n < pageSize)) break;
+        if (n === 0 || (Number.isFinite(total) && offset >= total) || (curSize && n < curSize)) break;
         input = setPointer(input, s.page!.param, offset);
       } else if (style === "page") {
         const next = s.page!.next ? getPointer(data, s.page!.next) : undefined;
-        if (n === 0 || (pageSize && n < pageSize) || (s.page!.next && (next === undefined || next === null))) break;
+        if (n === 0 || (curSize && n < curSize) || (s.page!.next && (next === undefined || next === null))) break;
         pageNo = typeof next === "number" ? next : pageNo + 1;
         input = setPointer(input, s.page!.param, pageNo);
       } else break; // none / link_header（引擎不给响应头，只取第一页）
@@ -389,6 +462,7 @@ async function runSource(
   if (stopped === "deadline") report.timedOut = true;
   report.rows = rows.length;
   if (mapIssues) report.mapIssues = mapIssues;
+  if (adjusted.retries) report.adjusted = adjusted;
   if (report.truncated) {
     const total = chunks.length > 1 && chunks[0] ? rangeDays({ from: chunks[0].from, to: chunks[chunks.length - 1]!.to }) : 0;
     const through = doneChunks > 0 && chunks[doneChunks - 1] ? chunks[doneChunks - 1]!.to : undefined;

@@ -19,6 +19,7 @@ import {
 import type { Api, Model, Provider } from "@earendil-works/pi-ai";
 import { withMandatoryReasoningRetry } from "./model-retry";
 import { withSamplingGuard } from "./sampling";
+import { withProviderLayer, type GenerationParamsRegistry } from "./durable/generation-params";
 import { resourceSecret, type Context } from "../store";
 import { llmFetch, safeFetch } from "../network";
 import type { Resource } from "../../shared/types";
@@ -55,6 +56,9 @@ export const EXCLUDED_BUILTIN_PROVIDERS: ReadonlySet<string> = new Set([
   "cloudflare-ai-gateway", // account id / gateway 从 CLOUDFLARE_* 环境变量来
   "cloudflare-workers-ai",
   "radius", // 目录里没有模型
+  // pi-ai 1.0.3 起 azure-openai-responses 改名 azure，并且也提供 openai-completions 模型（会通过上面的 api 白名单），
+  // 但 endpoint / 部署名来自运营方的 AZURE_OPENAI_* 环境变量——租户不能用，整体排除（pi 1.x 迁移，原型批）
+  "azure",
 ]);
 
 let cache: { providers: Provider[]; catalog: CatalogProvider[] } | undefined;
@@ -119,13 +123,15 @@ export function builtinStreamSimple(providerId: string): StreamImpl {
 }
 
 /** 把 protocol=builtin 的 provider 资源包装成 pi-ai Provider，供 createKumiModels 注册。 */
-export function buildBuiltinProvider(ctx: Context, providerResource: Resource): Provider {
+export function buildBuiltinProvider(ctx: Context, providerResource: Resource, params?: GenerationParamsRegistry): Provider {
   const base = baseProvider(providerResource.data.builtinProvider);
   const resourceId = providerResource.id;
-  // 采样参数自愈层在最外面（server/engine/sampling.ts）：重试经过同一个带 safeFetch 的闭包
-  const stream = withSamplingGuard(withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.stream.call(base, m, c, o))));
-  const streamSimple = withSamplingGuard(
-    withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o))),
+  // 采样参数自愈层（server/engine/sampling.ts）：重试经过同一个带 safeFetch 的闭包。
+  // 工作空间 Models（pi-durable）再在外面包生成参数 / 计量（server/engine/durable/generation-params.ts）
+  const stream = withProviderLayer(params, withSamplingGuard(withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.stream.call(base, m, c, o)))));
+  const streamSimple = withProviderLayer(
+    params,
+    withSamplingGuard(withMandatoryReasoningRetry(withSafeFetch((m, c, o) => base.streamSimple.call(base, m, c, o)))),
   );
   const wrapped: Provider = {
     ...base,

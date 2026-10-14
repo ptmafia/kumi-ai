@@ -263,7 +263,7 @@ test("segmentUsage：声明了 ontology.use 且用到这个分群的已发布应
   assert.equal((await segmentUsage(owner, coreId, "other")).apps, 0);
 });
 
-test("应用构建助手：工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按使用者权限裁剪）；Agent 已绑定本体时不另加", async () => {
+test("做应用的 Agent：工作空间有已发布本体时多一个只读的 describe_ontology（全部已发布本体，按使用者权限裁剪）；Agent 已绑定本体时不另加", async () => {
   const { compileAppBuilderOntologyTool } = await import("../server/engine/apps/ontology-capability");
   const kit = { check: async () => {}, markReadOnly: (tc: any, n: string, k: string) => tc.readOnly.set(n, k), markIdempotent: () => {}, textResult: (v: unknown) => ({ content: [{ type: "text", text: JSON.stringify(v) }], details: {} }) } as any;
   const tcOf = (ctx: any, ontology: any = null) => ({ ctx, ontology, labels: new Map(), approvalPolicy: new Map(), readOnly: new Map() }) as any;

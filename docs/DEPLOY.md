@@ -73,6 +73,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|---|
 | `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
 | `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
+| `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |

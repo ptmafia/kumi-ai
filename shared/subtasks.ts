@@ -197,5 +197,5 @@ export function subtaskIntent(text: string): SubtaskIntent | null {
 export function subtaskIntentHint(intent: SubtaskIntent): string {
   const which = intent.parts.length ? `（${intent.parts.map((p) => `「${p}」`).join("、")}）` : "";
   // i18n-ignore：给模型看的提示
-  return `这一条可以拆成几件相互独立、每件都要多次取数 / 分析的事${which}：用 run_subtasks 同时做（每件一句写全的目标：时间范围、口径、要交回什么；只给它要的工具），全部回来后由你汇总成一个回答；保存、发布、确认卡、提问都由你来做。如果其中某件一次取数就够，就自己直接做，不要拆。`;
+  return `这一条可以拆成几件相互独立的事${which}。先看每件要做多少：每件只是一两次取数（按平台分组算、或在同一轮里一起调用几个 compute_metric 就能拿全）时，自己在一轮里并行取数更快，不要拆；每件都要多轮往下做（逐个找原因、取样再核对、起草再试算）时，用 run_subtasks 同时做（每件一句写全的目标：时间范围、口径、要算哪几个指标、要交回什么；只给它要的工具），全部回来后由你汇总成一个回答；保存、发布、确认卡、提问都由你来做。`;
 }

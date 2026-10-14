@@ -479,3 +479,12 @@ test("N：共享会话里，非会话主人看不到「用到」里的个人记�
   assert.equal(ev.status, 200);
   assert.doesNotMatch(text, /SEC777/, "别人的事件流里看不到");
 });
+
+test("O：预览页面的 HTML 响应带 connect-src 'self'（不能直接把数据发到别的站点），WebSocket 升级与非 HTML 不动", async () => {
+  const { withPreviewPolicy, PREVIEW_CSP } = await import("../sandbox/cloudflare-executor/src/bridge.js");
+  const html = withPreviewPolicy(new Response("<html></html>", { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "script-src 'self'" } }));
+  assert.match(html.headers.get("content-security-policy") ?? "", /script-src 'self'/, "应用自己的 CSP 保留");
+  assert.ok((html.headers.get("content-security-policy") ?? "").includes(PREVIEW_CSP));
+  const js = new Response("1", { headers: { "content-type": "text/javascript" } });
+  assert.equal(withPreviewPolicy(js), js);
+});

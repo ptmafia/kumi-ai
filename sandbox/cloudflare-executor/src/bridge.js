@@ -271,6 +271,22 @@ const PREVIEW_PATH = /^\/previews\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/(\d{4
  * 页面里以 / 开头的绝对路径（Vite 开发服务器的 /@vite/client、/src/main.ts，构建产物的 /assets/…）丢了前缀，
  * 按同源 Referer 回到所属沙箱；/env 协议请求从不按 Referer 路由。不是预览请求返回 undefined。
  */
+/**
+ * 预览页面的出网限制（安全复审 O）：预览里的应用经 Kumi SDK（宿主页面的 postMessage 通道，不走网络）拿到的是打开预览的人的数据；
+ * 浏览器里只许连回预览自己的源（connect-src 'self'：fetch / XHR / WebSocket / EventSource / sendBeacon），不能直接发到别的站点。
+ * 用 append：应用自己设的 CSP 照样生效（多条策略同时生效，取交集）。只加在 HTML 文档上；101（WebSocket 升级）原样返回。
+ * 注意：同源的服务端（沙箱里的进程）能访问外网，这一条拦不住「先发给自己的服务、再由服务转出去」（docs/SANDBOX.md）。
+ */
+export const PREVIEW_CSP = "connect-src 'self'";
+export function withPreviewPolicy(res) {
+  if (!res || res.status === 101 || res.webSocket) return res;
+  const type = res.headers.get("content-type") || "";
+  if (!/text\/html/i.test(type)) return res;
+  const headers = new Headers(res.headers);
+  headers.append("Content-Security-Policy", PREVIEW_CSP);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 export function previewTargetOf(url, referer) {
   const m = PREVIEW_PATH.exec(url.pathname);
   if (m) return { id: m[1], port: Number(m[2]), path: m[3] ?? null };

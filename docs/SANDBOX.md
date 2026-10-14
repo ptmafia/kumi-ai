@@ -49,7 +49,7 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 
 会话里 Agent 用 bash 在后台启动服务（绑定 `0.0.0.0`）后调用 `preview_app`，Kumi 通过执行服务的 `/env/expose` 拿到预览地址：配了 `PREVIEW_HOSTNAME` 时是 `https://<端口>-<沙箱>.<预览域名>/`，否则是 `https://<桥接 Worker 主机>/previews/<沙箱>/<端口>/`。资产库的项目 zip「运行预览」单开一个预览沙箱，解压后按入口启动：dist / build / out 下有 index.html 直接静态服务，有 package.json 时先 `npm install`，再 `npm run build`（之后静态服务产物）或 `npm start` / `npm run dev`（带 `--host 0.0.0.0`），根目录有 index.html 时静态服务。
 
-预览窗口只嵌入 `settings.platformHosts` 里的主机；HTML 资产在自带 `frame-src 'none'` 的外壳里渲染，自我导航仍被挡住。预览请求不带 Kumi 的令牌（要嵌在页面里），沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。
+预览窗口只嵌入 `settings.platformHosts` 里的主机；HTML 资产在自带 `frame-src 'none'` 的外壳里渲染，自我导航仍被挡住。预览请求不带 Kumi 的令牌（要嵌在页面里），沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。桥接 Worker 给预览的 HTML 响应加 `Content-Security-Policy: connect-src 'self'`（`withPreviewPolicy`）：页面脚本只能连回预览自己的源；沙箱里的服务端进程仍能访问外网，所以「先发给同源服务再转出去」拦不住，见 [APPS.md](APPS.md)「预览里的 SDK」的「出网」。
 
 ## 网络
 

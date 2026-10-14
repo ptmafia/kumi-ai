@@ -376,4 +376,8 @@ test("安全边界：只给发起人本人、不能跨工作空间、匿名 401�
   const a = await repo(Assets).findOneBy({ locatorId: t!.id });
   assert.equal(a?.ownerId, ownerId);
   assert.equal(a?.visibility, "private");
+  // 每次调用复核会话编辑权（安全复审 O）：会话进了回收站，令牌还没过期也不能再用
+  assert.equal((await app.request(`/sessions/${p.sessionId}`, "DELETE")).status, 200);
+  const gone = await call({ token: g.body.token, capability: "user.get", args: {} });
+  assert.ok(gone.status === 403 || gone.status === 404, `会话删了之后令牌失效：${gone.status} ${gone.text}`);
 });

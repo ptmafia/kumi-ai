@@ -170,3 +170,32 @@ test("observeUi 汇总卡片与最终回答；scoreCase：一致 1、不一致 0
   assert.equal(factsReason("metric_consistency", one.facts!, (s, p) => translate("zh", s, p)), "4 / 4 个指标数字与本体按口径算出的结果一致");
   assert.equal(factsReason("metric_consistency", zero.facts!, (s, p) => translate("en", s, p)), "0 / 2 metric numbers match what the ontology computed");
 });
+
+// 门槛最终跑表（ds I02-1）：引用数据表（read_reference 读到的表格资产、query_table、read_attachment）的数字，列名正好叫「花费」，
+// 原来按「标了指标名却不是 compute_metric 算的」判不一致，show_card 要求改用 compute_metric 重发——表格数据根本不在本体里，
+// 模型只能原样重发、再把回答写一遍。表格数据不是对本体指标的说法，不计入；手写的、引用本体查询 / 集成原始结果的照样算。
+test("卡片：引用数据表（表格资产、query_table、附件）的数字不按本体指标核对；手写与本体 / 集成结果照旧", () => {
+  const tableSteps: Record<string, StepSource> = {
+    ...steps,
+    call_t: { stepId: "call_t", label: "读取资产", ok: true, text: "", tool: "read_reference", value: { kind: "table", rows: [{ spend: 10750 }] } },
+    call_q: { stepId: "call_q", label: "查询数据表", ok: true, text: "", tool: "query_table", value: { rows: [{ spend: 10500 }] } },
+    call_a: { stepId: "call_a", label: "读取附件", ok: true, text: "", tool: "read_attachment", value: { rows: [{ spend: 9750 }] } },
+    call_p: { stepId: "call_p", label: "读取资产", ok: true, text: "", tool: "read_reference", value: { kind: "page", content: "花费 5000" } },
+  };
+  const look = (id: string) => tableSteps[id];
+  const table = cardMetricConsistency(
+    spec({ type: "kpi", title: "10 月投放表", data: { items: [{ label: "花费（元）", value: { $ref: "call_t#/rows/0/spend" } }, { label: "花费", value: { $ref: "call_q#/rows/0/spend" } }, { label: "花费", value: { $ref: "call_a#/rows/0/spend" } }] } }),
+    look,
+    VOCAB,
+  );
+  assert.deepEqual(table, { labeled: 0, consistent: 0 });
+  const rows = cardMetricConsistency(spec({ type: "table", title: "表", data: { columns: [{ key: "v", label: "花费", type: "number" }], rows: { $ref: "call_q#/rows", map: { v: "/spend" } } } }), look, VOCAB);
+  assert.deepEqual(rows, { labeled: 0, consistent: 0 }, "整行引用数据表同样不计");
+  // 没有放宽：手写、引用集成原始结果、读文档页面里的数照样计入且不一致；混着手写的 $calc 照样不一致
+  const bad = cardMetricConsistency(
+    spec({ type: "kpi", title: "x", data: { items: [{ label: "花费", value: 10750 }, { label: "ROAS", value: { $ref: "call_i#/roas" } }, { label: "花费", value: { $ref: "call_p#/content" } }, { label: "花费", value: { $calc: { op: "sum", args: [{ $ref: "call_q#/rows/0/spend" }, 100] } } }] } }),
+    look,
+    VOCAB,
+  );
+  assert.deepEqual(bad, { labeled: 4, consistent: 0 });
+});

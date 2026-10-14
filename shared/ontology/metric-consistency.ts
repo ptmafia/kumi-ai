@@ -11,7 +11,7 @@
  *   来自 compute_metric 的出处自己写口径；「累计订单数」这类名字里碰巧带指标名的属性不标。
  */
 import type { CardSpec } from "../cards/types.ts";
-import type { SourceLookup } from "../cards/resolve.ts";
+import type { SourceLookup, StepSource } from "../cards/resolve.ts";
 import { getPointer, isCalc, isObject, isRef, matchesAny, splitRef } from "../cards/values.ts";
 
 /** 本体指标的叫法：全名、标题、同义词；口径与对照（counterpart / variantOf 用全名） */
@@ -137,6 +137,27 @@ function labeledValues(spec: CardSpec): { cells: Labeled[]; rowRefs: { label: st
  * 卡片的指标口径一致：标了指标名的数字几个、引用了同一指标 compute_metric 结果的几个；
  * platformSteps：标了自有口径指标名、引用的却是别的步骤（平台自报字段）的那些步骤。
  */
+/**
+ * 数据表的结果（read_reference 读到的表格资产、query_table、read_attachment）：用户自己的数据文件，不是本体里的数。
+ * 卡片引用它、列名正好叫「花费」也不是在说本体的「花费」指标，不按指标口径核对（门槛最终跑表 ds I02-1：原来要求改用 compute_metric 重发，表格数据不在本体里，模型只能原样重发）。
+ */
+const TABLE_DATA_TOOLS = new Set(["query_table", "read_attachment"]);
+function isTableDataStep(s: StepSource | undefined): boolean {
+  if (!s?.ok || s.metric || !s.tool) return false;
+  if (TABLE_DATA_TOOLS.has(s.tool)) return true;
+  return s.tool === "read_reference" && (s.value as { kind?: unknown } | null)?.kind === "table";
+}
+/** 值全部来自数据表（$ref 指向数据表结果，或 $calc 的参数全是这样的引用）；手写数字、混着别的出处的都不算 */
+function fromTableData(v: unknown, lookup: SourceLookup, depth = 0): boolean {
+  if (depth > 8) return false;
+  if (isRef(v)) return isTableDataStep(lookup(splitRef(v.$ref).stepId));
+  if (isCalc(v)) {
+    const args = Array.isArray(v.$calc.args) ? v.$calc.args : [];
+    return args.length > 0 && args.every((a) => fromTableData(a, lookup, depth + 1));
+  }
+  return false;
+}
+
 export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, vocab: MetricVocab[]): ConsistencyCount {
   let labeled = 0;
   let consistent = 0;
@@ -163,7 +184,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
   const { cells, rowRefs } = labeledValues(spec);
   for (const c of cells) {
     const ms = matchMetrics(c.label, vocab);
-    if (!ms.length) continue;
+    if (!ms.length || fromTableData(c.value, lookup)) continue;
     labeled++;
     const refs: string[] = [];
     if (check(c.value, familyOf(ms, vocab), refs, 0, c.label)) consistent++;
@@ -173,6 +194,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     if (!ms.length) continue;
     const { stepId, pointer } = splitRef(r.ref.$ref);
     const s = lookup(stepId);
+    if (isTableDataStep(s)) continue;
     const list = s?.ok ? getPointer(s.value, pointer) : undefined;
     const n = Array.isArray(list) ? list.length : 1;
     labeled += n;

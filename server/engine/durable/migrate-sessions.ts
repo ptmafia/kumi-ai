@@ -40,7 +40,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
-import { repo, tx } from "../../db/data-source.ts";
+import { isUniqueViolation, repo, tx } from "../../db/data-source.ts";
 import { AssetMessages, Messages, Runs, SessionCommits, SessionMeta, Sessions } from "../../db/entities.ts";
 import { dataDir, now } from "../../store";
 import { log } from "../../log";
@@ -355,12 +355,34 @@ async function build(legacy: LegacySession): Promise<Built> {
 
 type Row = { id: string; workspaceId: string; storagePath: string | null; migratedAt: number | null; createdAt: number };
 
-/** 原子写入；已经是 durable（别的实例先迁完）返回 false */
+/** 测试用：落库的每批条数、每批插入前的钩子（注入失败，验证整体回滚） */
+type PersistHooks = { batchSize?: number; beforeBatch?: (batch: number) => void };
+let persistHooks: PersistHooks | undefined;
+export function _setPersistHooksForTests(h: PersistHooks | undefined): void {
+  persistHooks = h;
+}
+
+/**
+ * 原子写入；已经是 durable（别的实例先迁完）返回 false。两个实例同时迁同一个会话时，两边都可能在事务里读到「还没迁」：
+ * 后提交的一方插 session_meta 时撞唯一键（pg 上等前一方提交后报错，整个事务回滚）——这时重读元数据，已是 durable 就当跳过。
+ */
 async function persist(row: Row, built: Built): Promise<boolean> {
+  try {
+    return await persistOnce(row, built);
+  } catch (e) {
+    if (!isUniqueViolation(e)) throw e;
+    const meta = await repo(SessionMeta).findOne({ where: { sessionId: row.id }, select: { sessionId: true, storageVersion: true } });
+    if (meta && Number(meta.storageVersion) === DURABLE_STORAGE_VERSION) return false;
+    throw e;
+  }
+}
+
+async function persistOnce(row: Row, built: Built): Promise<boolean> {
   const { id: sessionId, workspaceId } = row;
   const backup = legacyKey(sessionId);
   if (backup.length > 64) throw new Error(`会话号过长，无法保留旧数据：${sessionId}`);
   const ts = now();
+  const batch = persistHooks?.batchSize ?? 50;
   return tx(async () => {
     const meta = await repo(SessionMeta).findOne({ where: { sessionId }, select: { sessionId: true, storageVersion: true, createdAt: true } });
     if (meta && Number(meta.storageVersion) === DURABLE_STORAGE_VERSION) return false;
@@ -370,8 +392,10 @@ async function persist(row: Row, built: Built): Promise<boolean> {
       await repo(SessionMeta).update({ sessionId }, { sessionId: backup });
     }
     await repo(SessionMeta).insert({ sessionId, workspaceId, createdAt: meta ? Number(meta.createdAt) : Number(row.createdAt) || ts, storageVersion: DURABLE_STORAGE_VERSION, updatedAt: ts });
-    for (let i = 0; i < built.commits.length; i += 50)
-      await repo(SessionCommits).insert(built.commits.slice(i, i + 50).map((c) => ({ sessionId, seq: c.seq, workspaceId, writes: c.writes, timestamp: ts })));
+    for (let i = 0, n = 1; i < built.commits.length; i += batch, n++) {
+      persistHooks?.beforeBatch?.(n);
+      await repo(SessionCommits).insert(built.commits.slice(i, i + batch).map((c) => ({ sessionId, seq: c.seq, workspaceId, writes: c.writes, timestamp: ts })));
+    }
     // 资产库里存下的消息：entryId 换成新条目号
     const saved = await repo(AssetMessages).find({ where: { sessionId }, select: { id: true, entryId: true } });
     for (const s of saved) {

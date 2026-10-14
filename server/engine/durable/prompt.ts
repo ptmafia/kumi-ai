@@ -36,6 +36,7 @@ import type { RunRecord } from "../run-context.ts";
 import { agentMemories, systemPromptParts, type SystemPromptPartKey } from "../../runtime.ts";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "../builtin-skills.ts";
 import { sessionApprovalMode } from "../approval-mode.ts";
+import { hiddenOwnerHook } from "./hidden-owner.ts";
 import { ontologyCatalog, ontologySummary } from "../../ontology/summary.ts";
 import { personalMemoryPrompt } from "../../memory/inject.ts";
 import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
@@ -312,5 +313,6 @@ export function kumiLanguageHook(sessionId: string, now: () => Date = () => new 
 
 /** 系统提示词扩展：section + 语言钩子（宿主按会话装这一个，不再装 kumiPromptExtension 的 about-you） */
 export function kumiSystemPromptExtension(sessionId: string, now?: () => Date): Extension {
-  return defineExtension({ name: KUMI_SYSTEM_PROMPT, sections: kumiPromptSections(sessionId), hooks: [kumiLanguageHook(sessionId, now)] });
+  // 先去掉不属于这次发起人的隐藏提示（hidden-owner.ts），再按剩下的判断回复语言
+  return defineExtension({ name: KUMI_SYSTEM_PROMPT, sections: kumiPromptSections(sessionId), hooks: [hiddenOwnerHook(sessionId), kumiLanguageHook(sessionId, now)] });
 }

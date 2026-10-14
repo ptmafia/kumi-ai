@@ -896,6 +896,8 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
     ontologyHint: kumiTurnHint(runId),
     sources: async (text) => turnSources(rec, text),
     uiContext: hint(createUiContextBeforeRun() as never, runId),
+    // 隐藏提示记在发起人名下：会话分享给别人编辑后，别人的运行里不带（安全复审 F，hidden-owner.ts）
+    owner: rec.ctx.userId,
   };
   let status: DurableRunResult["status"] = "failed";
   let error = "";

@@ -32,6 +32,8 @@ const DOMAIN = /\.(com|cn|jp|io|net|org|app|dev|co|ai|me|tv)$/i;
 function strip(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
+    // 步骤标记「[step:…]」由系统处理（界面不显示），不归这里管
+    .replace(/\[step:[^\]]*\]/g, " ")
     .replace(/\]\([^)]*\)/g, "]")
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ");

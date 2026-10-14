@@ -180,6 +180,8 @@ const notes = [];
 let shots = 0;
 let checks = 0;
 let journeySteps = 0;
+/** 走到「14 用到：本体与版本」为止时的问题数（门槛 B01 / B06 的逐行结果；没走到就是 -1） */
+let errorsAtSources = -1;
 let browser;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -427,7 +429,7 @@ try {
     if (!(await page.locator('[data-composer-chip="build"][data-build-capability="integration"]').isVisible().catch(() => false))) errors.push("[T2] 首页输入框里没有预选「接数据」标签");
     await shot("T03-Kumi接入数据-预填-Meta");
     // 走查用 API 代替 Kumi 接入（T3）：这里点标签的 × 去掉「接数据」，免得它留到后面不相干的提问上
-    await page.getByRole("button", { name: "取消「接数据」" }).click();
+    await page.getByRole("button", { name: "取消「接入数据」" }).click();
   });
 
   await journey("T3 接通 Meta + Shopify（代替 Kumi 接入保存）后回来：两个已接通、Meta 广告账户从账号里选；起步", async () => {
@@ -568,7 +570,7 @@ try {
     if (!(await page.locator('[data-composer-chip="build"][data-build-capability="integration"]').isVisible().catch(() => false))) errors.push("[03] 首页输入框里没有预选「接数据」标签");
     await shot("05-Kumi接入数据-预填");
     // 走查用 API 代替 Kumi 接入（04）：点标签的 × 去掉「接数据」，免得它留到 12 的提问上（那条会话会被当成「正在接入数据」）
-    await page.getByRole("button", { name: "取消「接数据」" }).click();
+    await page.getByRole("button", { name: "取消「接入数据」" }).click();
   });
 
   await journey("04 建好集成（代替 Kumi 接入保存），发布 v1", async () => {
@@ -1072,6 +1074,8 @@ try {
     if (!/公共本体/.test(it) || !/v1/.test(it)) errors.push(`[14] 来源面板没写「公共本体」与 v1：${it}`);
     await shot("24-会话-用到本体");
   });
+  // 门槛 B01 / B06 只看到这里为止的问题（14 及它依赖的前面各步）；后面三语术语页等无关失败不连带这两行
+  errorsAtSources = errors.length;
 
   await journey("15 动作：改「双 11」预算 → 确认卡 → 确认后写入", async () => {
     await page.goto(base + `/#/?agent=${setup.analystId}`);
@@ -1211,7 +1215,8 @@ try {
   const noOld = async (where) => {
     const text = await page.locator("main").innerText().catch(() => "");
     const dlg = await page.locator('[role="dialog"]').allInnerTexts().catch(() => []);
-    const m = (text + "\n" + dlg.join("\n")).match(OLD[LANG]);
+    // 页签「约束与说明」是已确认的叫法（b64b12a0，copy-style 第 4 节）：只抹掉这个页签名本身，别处单独的「约束 / Constraints / 制約」照样算旧词
+    const m = (text + "\n" + dlg.join("\n")).replace(/约束与说明|Constraints & guidance|制約と指示/g, "").match(OLD[LANG]);
     if (m) errors.push(`[${LANG} 术语 ${where}] 还有旧词「${m[0]}」`);
   };
   for (const lang of ["zh", "en", "ja"]) {
@@ -1231,8 +1236,8 @@ try {
       const chip = page.locator('[data-composer-chip="build"][data-build-capability="ontology"]');
       await chip.waitFor({ timeout: 5000 });
       const label = (await chip.innerText()).trim();
-      // 标签带入口对象（e82ad018）：「搭本体 · 场景本体」
-      if (label !== T("搭本体 · 场景本体", "Build an ontology · Scenario ontology", "オントロジーを作る · シナリオ別オントロジー")) errors.push(`[${LANG} 术语] 搭建标签不对：${label}`);
+      // 标签与入口按钮同一组动词（b64b12a0）：「新建场景本体」
+      if (label !== T("新建场景本体", "New scenario ontology", "シナリオ別オントロジーを作成")) errors.push(`[${LANG} 术语] 搭建标签不对：${label}`);
       const ph = await page.locator("textarea[data-composer]").getAttribute("placeholder");
       if (ph !== T("告诉 Kumi 你要分析什么，它会一步步问你", "Tell Kumi what you want to analyze — it will walk you through it", "分析したいことを伝えてください")) errors.push(`[${LANG} 术语] 选了搭本体时占位不对：${ph}`);
       await allViewports("TERM2-新建场景本体-首页搭建标签");
@@ -1317,6 +1322,12 @@ try {
 if (/buyer@example\.com/.test(logs)) errors.push("[日志] 服务器日志里有未打码的邮箱 buyer@example.com");
 
 console.log(`第一次使用旅程 ${journeySteps} 步；截图 ${shots} 张，几何检查 ${checks} 组：${out}`);
+// 门槛逐行结果（scripts/release-gate.mjs 按 `GATE <行号>` 判，不受同一脚本里别的行影响）：B01「用到」写本体与版本、B06 点开出处到原处
+{
+  const upTo = errorsAtSources < 0 ? errors : errors.slice(0, errorsAtSources);
+  const why = errorsAtSources < 0 ? "没走到「14 用到：本体与版本」" : upTo.join("；");
+  for (const row of ["B01", "B06"]) console.log(`GATE ${row} ${errorsAtSources >= 0 && !upTo.length ? "PASS" : "FAIL"} ${errorsAtSources >= 0 && !upTo.length ? "14 会话属于 Kumi；回答上方「用到：」写本体与版本，来源面板到本体版本" : why.slice(0, 500)}`);
+}
 for (const n of notes) console.log("  · " + n);
 if (errors.length) {
   console.log(`问题 ${errors.length} 个：`);

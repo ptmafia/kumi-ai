@@ -96,6 +96,10 @@ test("复核 5：评判与门槛的回答取最后一次取数之后的全部助
   // 结论之后又去取数、再补一句：只有最后一次取数之后的算回答（结论写在取数前，评判看不到——不放宽）
   const late = [u, a([{ type: "text", text: "整体不及预期。" }, calc]), calcRes, a([{ type: "text", text: "补充：Meta 1.2。" }])];
   assert.equal(caseFromMessages(late as any).actualOutput, "补充：Meta 1.2。");
+  // 提问卡不是取数：提问之前对用户说的话（「本体里没有坑位费，你说的是合作费用吗」）算回答
+  const askCall = { type: "toolCall", id: "q1", name: "ask_user", arguments: { title: "是哪个？" } };
+  const asked = [u, a([{ type: "text", text: "我先查一下。" }, calc]), calcRes, a([{ type: "text", text: "本体里没有「坑位费」，最接近的是合作费用。" }, askCall])];
+  assert.equal(caseFromMessages(asked as any).actualOutput, "本体里没有「坑位费」，最接近的是合作费用。");
 });
 
 // 复核 6（A03 / H07 记忆串扰）：A03、H01 每次之前把所有者记忆恢复成种子那几条；H07 串行。是恢复题目前提，不是放宽：

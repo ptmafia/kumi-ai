@@ -50,7 +50,9 @@ const textWidth = (v: unknown): number => {
 export function columnWidths(columns: TableColumn[], rows: TableRow[]): number[] {
   const sample = rows.slice(0, 50);
   const need = columns.map((c) => {
-    const cells = sample.map((r) => textWidth(r[c.key])).sort((a, b) => b - a);
+    // 按显示出来的样子量（0.633702 显示成 0.63、137.2 显示成 ¥137.20）
+    const digits = NUMERIC.has(c.type) ? columnDigits(sample.map((r) => r[c.key]), c.type, c.unit) : undefined;
+    const cells = sample.map((r) => textWidth(NUMERIC.has(c.type) ? formatCell(r[c.key], c.type, c.unit, digits) : r[c.key])).sort((a, b) => b - a);
     const body = cells[1] ?? cells[0] ?? 0;
     const head = textWidth(c.label);
     // 数字列的表头可以折行（「ROAS（平台口径）」），按 8 个半角字算；数字本身不折

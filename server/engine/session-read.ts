@@ -272,8 +272,8 @@ function subRunOf(r: any, messages: ChatMessage[]): SubRun {
     status: r.status,
     error: r.error ?? null,
     messages,
-    startedAt: Number(r.createdAt) || 0,
-    finishedAt: r.finishedAt == null ? null : Number(r.finishedAt),
+    // durable 子运行（conv:<号>）带起止时间：刷新后临时子任务的每一行写用时；迁来的老会话（sub:…）照旧不带
+    ...(String(r.lane ?? "").startsWith("conv:") ? { startedAt: Number(r.createdAt) || 0, finishedAt: r.finishedAt == null ? null : Number(r.finishedAt) } : {}),
   };
 }
 

@@ -471,5 +471,13 @@ const dict: Record<string, string> = {
   "还没有已发布的 Agent。": "No published agents yet.",
   "运行上限": "Run limits",
   "只有工作空间所有者能改 Kumi 的权限与执行": "Only the workspace owner can change Kumi's permissions & execution",
+  "只有所有者能修改。": "Only the owner can make changes.",
+  "只有所有者能修改 Kumi 助手的设置": "Only the owner can change the Kumi assistant settings",
+  "运行代码": "Run code",
+  "执行前是否询问跟着上面的确认方式。": "Whether Kumi asks before running follows the confirmation mode above.",
+  "run-code::已开启": "On",
+  "工具": "Tools",
+  "还没有团队说明。所有者可以在「{path}」里写。": "No team instructions yet. The owner can write them in \"{path}\".",
+  "Kumi 每次回答前都会先读这段话。由所有者维护。": "Kumi reads this before every answer. Maintained by the owner.",
 };
 export default dict;

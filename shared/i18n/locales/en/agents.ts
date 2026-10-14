@@ -270,7 +270,6 @@ const dict: Record<string, string> = {
   "查平台文档，起草接入外部平台的系统集成。": "Reads platform docs and drafts integrations with outside platforms.",
   "用卡片展示数据和选项，用表单向你提问；一并提供「交互卡片技能」。": "Shows data and options as cards and asks you questions with forms; also provides \"Interactive card skills\".",
   "交互卡片技能": "Interactive card skills",
-  "交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。": "Five skills (interactive cards, marketing dashboard, channel preview, creative review, campaign brief) that teach the agent which card to use when.",
   "{cannot}：{reason}": "{cannot}: {reason}",
   "去开启": "Turn on",
   "未开启的内置技能": "Built-in skills not turned on",

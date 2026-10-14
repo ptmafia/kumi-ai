@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFullResource } from "@/lib/useFullResource";
-import { BookOpen, Download, Sparkles, Upload, Wrench } from "lucide-react";
+import { BookOpen, MoreHorizontal, Sparkles, Upload, Wrench } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { openKumiBuild } from "@/features/home/openKumi";
 import { toast } from "sonner";
 import { del, download } from "@/api";
@@ -69,7 +70,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       name={r.name}
       description={connectionDescription(r, undefined, !owner)}
       pills={connectionPills(r)}
-      primary={{ label: owner ? t("编辑") : t("查看"), onClick: () => openTool(r.id) }}
+      // 内置工具不用设置，只给「查看」（UX 审查 #14）
+      primary={{ label: owner && r.data?.type !== "builtin" ? t("编辑") : t("查看"), onClick: () => openTool(r.id) }}
       menu={
         owner && r.data?.type !== "builtin"
           ? [
@@ -151,20 +153,30 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
       <StickyBar className="flex flex-wrap items-center gap-2 px-4 md:px-8 pt-4 pb-3">
         <SearchInput value={query} onChange={setQuery} placeholder={t("搜索技能")} className="w-full sm:w-60" />
         <span className="ml-auto" />
-        <Button variant="secondary" onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}>
-          <Download />
-          {t("示例 SKILL.md")}
-        </Button>
-        {upload}
+        {/* 工具栏只有一个主操作「新建技能」；上传现成的技能包收进旁边的 ⋯（示例与格式说明在上传对话框里，UX 审查 #13） */}
         {canEdit && (
-          <Button onClick={() => openKumiBuild("skill")} data-skill-create>
-            <Sparkles />
-            {t("新建技能")}
-          </Button>
+          <span className="flex shrink-0 items-center gap-1">
+            <Button onClick={() => openKumiBuild("skill")} data-skill-create>
+              <Sparkles />
+              {t("新建技能")}
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" aria-label={t("更多技能操作")}>
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => setUploading(true)} data-skill-upload>
+                  <Upload />
+                  {t("上传技能…")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </span>
         )}
       </StickyBar>
       {!canEdit && <PermissionNote className="mx-4 md:mx-8 mb-3">{data.workspace.role === "member" ? t("你是成员：可以查看和下载技能；上传和删除需要所有者或编辑者权限。") : t("你是查看者：可以查看和下载技能；上传和删除需要所有者或编辑者权限。")}</PermissionNote>}
-      <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</p>
       {all.length === 0 ? (
         <EmptyState
           icon={BookOpen}
@@ -194,7 +206,8 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
                 name={skillDisplayName(s)}
                 description={{ text: skillDescription(s), tone: "muted", mono: false }}
                 pills={[...(isBuiltinSkill(s) ? [{ tone: "neutral" as const, icon: null, label: t("内置") }] : []), ...skillPills(s), ...(tools.length ? [{ tone: "neutral" as const, icon: null, label: t("附带 {n} 个工具", { n: tools.length }) }] : [])]}
-                usage={usageText(agentsUsing(s, data.resources).length)}
+                // 没有 Agent 绑定时不写「未使用」：Kumi 做相关任务时照样会用（UX 审查 #12）
+                usage={((n) => (n ? usageText(n) : undefined))(agentsUsing(s, data.resources).length)}
                 primary={{ label: t("查看"), onClick: () => openViewer(s.id) }}
                 menu={[
                   { key: "download", label: t("下载 ZIP"), onSelect: () => void downloadZip(s) },
@@ -242,7 +255,7 @@ export function SkillsTab({ data, refresh }: { data: Bootstrap; refresh: () => P
           open={!!toolDrawer}
           tab={toolSlot.tab}
           onTab={(tab) => setToolDrawer((d) => (d ? { ...d, tab } : d))}
-          readOnly={!owner}
+          readOnly={!owner || (toolResource?.data as { type?: string } | undefined)?.type === "builtin"}
           refresh={refresh}
           onClose={closeTool}
           onShow={(id, tab) => setToolDrawer((d) => (d ? { ...d, id, tab } : d))}

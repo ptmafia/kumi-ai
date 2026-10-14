@@ -270,8 +270,8 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
 }
 
 // ---------------------------------------------------------------- 「工作空间设置 → Kumi 助手」（设计 §4.7；计划 S1-5）
-// GET / PUT /api/settings/assistant：编辑者及以上能看能改（成员在会话页头的小卡片里只读团队说明，bootstrap.settings.assistant 带着）；
-// 「权限与执行」（permissions）只有所有者能改，编辑者只能看。
+// GET / PUT /api/settings/assistant：编辑者及以上能看，只有所有者能改（UX 审查 #19、设计 §4.7「所有者可改，其他角色只读」；
+// 成员在会话页头的小卡片里只读团队说明，bootstrap.settings.assistant 带着）。
 // 保存 version + 1、写审计 assistant.settings.update；下一次运行 resolveKumiConfig 现读，不用重启也不用改 Kumi 行。
 
 /** 设置页上能逐个开关的清单：按查看者自己的权限列出（看得到的才列），和 resolveKumiConfig 用同一套筛选 */
@@ -291,7 +291,7 @@ const viewOf = async (ctx: Context, settings: AssistantSettings, catalog: Assist
   settings: { ...settings, permissions: kumiPermissionsOf(settings.permissions) },
   catalog,
   agents: await agentChoices(ctx),
-  canEdit: true,
+  canEdit: ctx.role === "owner",
   canEditPermissions: ctx.role === "owner",
 });
 
@@ -337,6 +337,7 @@ export type AssistantSettingsPatch = {
 export async function updateAssistantSettings(ctx: Context, patch: AssistantSettingsPatch): Promise<AssistantSettingsView> {
   requireInteractive(ctx);
   requireEdit(ctx);
+  if (ctx.role !== "owner") fail(403, "只有所有者能修改 Kumi 助手的设置");
   if (patch.teamNote !== undefined && patch.teamNote.length > ASSISTANT_TEAM_NOTE_MAX) fail(400, "团队说明最多 4000 字");
   const agentId = await kumiAgentId(ctx);
   const sys = await sysCtx(ctx.workspaceId);

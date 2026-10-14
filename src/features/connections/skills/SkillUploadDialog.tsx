@@ -1,7 +1,7 @@
 import { useState, type DragEvent } from "react";
-import { Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { post } from "@/api";
+import { download, post } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
@@ -43,7 +43,7 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
       const base64 = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
       await post("/skills", { filename: file.name, base64 });
       await onUploaded();
-      toast.success(t("技能已上传，可以绑定给 Agent"));
+      toast.success(t("技能已上传，Kumi 做相关任务时会用上"));
       reset();
       onClose();
     } catch (e) {
@@ -65,7 +65,8 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
       <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{t("上传技能")}</DialogTitle>
-          <DialogDescription>{t("每次上传一个技能，支持 .md 或 .zip 文件。")}</DialogDescription>
+          {/* 格式说明与示例从技能页工具栏挪到这里（UX 审查 #13）：要上传的人才需要 */}
+          <DialogDescription>{t("每次上传一个技能。支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。")}</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <label
@@ -96,6 +97,15 @@ export function SkillUploadDialog({ open, onClose, onUploaded }: { open: boolean
             ))}
           </ul>
           <p className="m-0 text-caption text-ink-3">{t("技能不会自动获得工具权限。技能里的脚本在「执行服务」的隔离环境里运行；平台还没有开通执行服务时，脚本不会执行。")}</p>
+          <Button
+            variant="link"
+            size="sm"
+            className="self-start px-0"
+            onClick={() => download("/skills/example", "SKILL.md").catch((e) => toast.error(t("下载失败：{error}", { error: (e as Error).message })))}
+          >
+            <Download />
+            {t("下载示例 SKILL.md")}
+          </Button>
         </DialogBody>
         <DialogFooter>
           <Button

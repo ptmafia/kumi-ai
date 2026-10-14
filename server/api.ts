@@ -734,7 +734,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: a?.version ?? 1, approval: p.approval } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval } };
             })()
           : {}),
         recentSessions: recent.items,

@@ -59,8 +59,6 @@ const dict: Record<string, string> = {
     "All on by default. Turn one off and Kumi stops using it; specialized agents aren't affected. People can still only use what they have access to.",
   "还没有团队说明。写下团队是谁、常用口径和回答习惯，Kumi 每次回答前都会先读。":
     "No team instructions yet. Write down who the team is, the definitions you use and how you like answers; Kumi reads them before every answer.",
-  "还没有团队说明。所有者或编辑者可以在「{path}」里写。": 'No team instructions yet. Owners and editors can add them in "{path}".',
-  "Kumi 每次回答前都会先读这段话。由所有者或编辑者维护。": "Kumi reads this before every answer. Maintained by owners and editors.",
   "修改团队说明": "Edit team instructions",
   "写团队说明": "Write team instructions",
   "跟随工作空间默认模型": "Follow the workspace default model",

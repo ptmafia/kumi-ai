@@ -93,7 +93,6 @@ const dict: Record<string, string> = {
   "帮我把这套做法写成技能：": "Help me turn this practice into a skill: ",
   "完善技能「{name}」": "Improve skill “{name}”",
   "告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你": "Tell Kumi when and how this practice is used — it will walk you through it",
-  "找到 MCP 服务地址、建连接、授权并选好启用的工具。Kumi 接入 MCP 时自动带上。": "Finds the MCP server address, creates the connection, authorizes it and picks the tools to enable. Kumi uses it automatically when connecting MCP.",
   "这条消息发出后，Kumi 进入「{name}」一步步带你做": "After you send this, Kumi switches to “{name}” and walks you through it",
   "取消「{name}」": "Remove “{name}”",
   "让 Kumi 搭": "Have Kumi build",

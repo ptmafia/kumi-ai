@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { AppGapNote, SandboxGapNote, appGapOf } from "@/features/agents/appReadiness";
 import { FIELD_LABEL } from "@/features/agents/model";
+import { SwitchRow } from "@/features/agents/editor/FormField";
 import { reasoningHint } from "@/features/agents/runtime";
 import { AutoApproveItems, PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "@/features/agents/editor/PermissionControls";
 import { assistantModelFromValue, limitError, type AssistantDraft, type PermissionsDraft } from "./model";
@@ -54,7 +55,8 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
   return (
     <div data-assistant-permissions className="flex flex-col gap-5">
       {confirmEl}
-      {readOnly && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("只有工作空间所有者可以改这一节。")}</p>}
+      {/* 整页只读时页顶已经写了「只有所有者能修改」，这里不再重复 */}
+      {readOnly && view.canEdit && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("只有工作空间所有者可以改这一节。")}</p>}
       <Block id="assistant-approval" title={t("确认方式")} description={t("Kumi 会话默认怎么确认；每个会话里还可以再换。")}>
         <div className="max-w-sm">
           <Pick
@@ -75,6 +77,14 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
         {/* 运行代码是 Kumi 的内置能力、默认开启，不单独开关；执行前要不要确认跟着上面的确认方式。执行服务没开通时说明 */}
         {!sandboxReady && <SandboxGapNote data={data} kumi />}
         <div className={box}>
+          {/* 首行只读说明运行代码（UX 审查 #20）：内置能力、不单独开关，执行前问不问跟着上面的确认方式 */}
+          {sandboxReady && (
+            <SwitchRow title={t("运行代码")} description={t("执行前是否询问跟着上面的确认方式。")}>
+              <span data-run-code className="shrink-0 pt-0.5 text-caption text-ink-2">
+                {t("run-code::已开启")}
+              </span>
+            </SwitchRow>
+          )}
           <PermissionSwitch title={FIELD_LABEL.tableWrite} description={permissionDescription.tableWrite()} checked={p.tableWrite} onChange={(v) => set({ tableWrite: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.artifactEnabled} description={permissionDescription.artifactEnabled()} checked={p.artifactEnabled} onChange={(v) => set({ artifactEnabled: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.interactiveUi} description={permissionDescription.interactiveUi()} checked={p.interactiveUi} onChange={(v) => set({ interactiveUi: v })} readOnly={readOnly} />

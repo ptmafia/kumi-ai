@@ -2450,6 +2450,7 @@ const dict: Record<string, string> = {
   "这个本体还没发布，不能改自动规则": "This ontology isn't published yet, so its automated rules can't be changed",
   "数字不对：阈值要写数字，检查时间写成 HH:mm（例如 09:00）": "Invalid number: thresholds must be numbers and the check time must be HH:mm (for example 09:00)",
   "用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。": "When the user wants to be alerted or to keep an eye on a number, use create_rule. Check for an existing segment first (use when.segment if there is one); otherwise put the condition in when.where — don't require defining a segment first.",
+  "用户给了规则的名字 / 标题时，原样写进 create_rule 的 title 并带 titleFromUser: true。": "When the user gives the rule a name or title, put it into create_rule's title exactly as given and set titleFromUser: true.",
   "{n} 条已暂停": "{n} paused",
   "{n} 条在运行": "{n} running",
   "{name} 建的": "Created by {name}",

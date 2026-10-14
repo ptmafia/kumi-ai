@@ -628,6 +628,8 @@ const dict: Record<string, string> = {
   "搭建了「{name}」": "Built \"{name}\"",
   "正在接入「{name}」": "Connecting \"{name}\"",
   "接入了「{name}」": "Connected \"{name}\"",
+  "正在接着改「{name}」": "Continuing \"{name}\"",
+  "改好了「{name}」": "Updated \"{name}\"",
   "已达到上限，先给出了总结": "Hit the limit — summary given",
   "没做完：{reason}": "Not finished: {reason}",
   "没做完": "Not finished",

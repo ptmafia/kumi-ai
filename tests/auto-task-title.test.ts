@@ -37,3 +37,24 @@ test("事件数据的解析：认得的形状才用", () => {
   assert.equal(parseAutoTaskTitle("x"), null);
   assert.equal(parseAutoTaskTitle(null), null);
 });
+
+test("搭建已结束、但会话搭过这个应用：抱怨 / 很短的话按应用写（修「X」/ 接着改「X」），不拿原话当标题（Ontology Atlas 会话 21:01「不显式了」）", () => {
+  // 真实会话 21:01 那一刻的搭建标记（发布收尾退出）
+  const ended = { kind: "app", active: false, target: { id: "artifact_8c347125ae6341bd9d1c64f173bb78bf", name: "Ontology Atlas" }, outcome: "published" };
+  assert.deepEqual(autoTaskTitle("不显式了", ended), { kind: "fix", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("还是看不到", ended), { kind: "fix", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("又没了", ended), { kind: "fix", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("still nothing shows up", ended), { kind: "fix", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("继续", ended), { kind: "continue", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("再改改", ended), { kind: "continue", target: "Ontology Atlas" });
+  assert.deepEqual(autoTaskTitle("好", ended), { kind: "continue", target: "Ontology Atlas" });
+  // 说清楚了要做什么的，照旧用原话
+  assert.deepEqual(autoTaskTitle("看看上周的投放", ended), { kind: "request", text: "看看上周的投放" });
+  // 进行中也一样：短的抱怨按修写
+  assert.deepEqual(autoTaskTitle("不显式了", { ...ended, active: true }), { kind: "fix", target: "Ontology Atlas" });
+  // 没有搭建对象：很短的抱怨说不出在做什么，不当标题（界面写「正在处理」）
+  assert.equal(autoTaskTitle("不显式了", null), null);
+  assert.equal(autoTaskTitle("又不行了", null), null);
+  assert.deepEqual(autoTaskTitle("上周的投放数据显示不出来", null), { kind: "request", text: "上周的投放数据显示不出来" });
+  assert.deepEqual(parseAutoTaskTitle({ kind: "continue", target: "Ontology Atlas" }), { kind: "continue", target: "Ontology Atlas" });
+});

@@ -138,13 +138,13 @@ test("全部走自带 Key：按 Agent 每个 Agent 一行，积分写「不扣�
   assert.doesNotMatch(html, /自带 API Key（不扣积分）/, "不再合成一行");
   assert.match(html, /积分写「不扣积分」的是用你们公司自己的模型账号/);
   // 计费审查 M-6：表头与「按助手」同一叫法（三语）
-  assert.match(html, /<th[^>]*>助手<\/th>/);
+  assert.match(html, /<th[^>]*>助手名称<\/th>/);
   assert.doesNotMatch(html, /<th[^>]*>Agent<\/th>/);
 });
 
 test("计费审查 M-6：按助手的表头英日文有译文", async () => {
   const en = (await import("../shared/i18n/locales/en/billing.ts")).default as Record<string, string>;
   const ja = (await import("../shared/i18n/locales/ja/billing.ts")).default as Record<string, string>;
-  assert.equal(en["usage::助手"], "Assistant");
-  assert.equal(ja["usage::助手"], "アシスタント");
+  assert.equal(en["usage::助手名称"], "Assistant name");
+  assert.equal(ja["usage::助手名称"], "アシスタント名");
 });

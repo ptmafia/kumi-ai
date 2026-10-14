@@ -37,7 +37,8 @@ const model: Server = createServer(async (req, res) => {
     chunk({}, "tool_calls");
   } else {
     const text = tool ? (typeof tool.content === "string" ? tool.content : tool.content.map((c: any) => c.text ?? "").join("")) : "";
-    const names = [...text.matchAll(/"name": "([^"]+)"/g)].map((m) => m[1]);
+    // 工具结果里对象数组一条一行（shared/tool-json.ts，ba566c74）：`"name":"…"` 与缩进写法 `"name": "…"` 都认
+    const names = [...text.matchAll(/"name": ?"([^"]+)"/g)].map((m) => m[1]);
     chunk({ content: "找到：" + names.join("、") });
     chunk({}, "stop");
   }

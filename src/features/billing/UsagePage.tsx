@@ -30,7 +30,7 @@ import { formatUsageCredits } from "./format";
 
 const RANGE_LABEL: Record<UsageRange, string> = { period: t("本周期"), last_period: t("上周期"), "30d": t("近 30 天") };
 const BY_LABEL: Record<UsageBy, string> = { source: t("按来源"), member: t("按成员"), agent: t("按助手"), model: t("按模型") };
-const NAME_HEAD: Record<UsageBy, string> = { source: t("usage::来源"), member: t("usage::成员"), agent: t("usage::助手"), model: t("usage::模型") };
+const NAME_HEAD: Record<UsageBy, string> = { source: t("usage::来源"), member: t("usage::成员"), agent: t("usage::助手名称"), model: t("usage::模型") };
 
 /** 能选的分组：成员、查看者没有「按成员」 */
 export const usageGroupings = (self: boolean): UsageBy[] => (self ? ["source", "agent", "model"] : ["source", "member", "agent", "model"]);

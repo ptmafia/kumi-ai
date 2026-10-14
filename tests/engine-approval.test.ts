@@ -931,3 +931,61 @@ test("K-31：等了一会儿还没人确认，给发起人发一条站内通知�
     _setApprovalRemindMsForTests(undefined);
   }
 });
+
+// ── 稳定性 S4：拒绝后同一次运行里又提一模一样的调用 ──
+
+test("稳定性 S4：用户拒绝后同一次运行里同工具、同参数（键顺序不同、多余空白）再调：直接拦下、不出新卡，告诉模型不要重试", { timeout: 5000 }, async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent();
+  const hook = hookWith(ctx, agent);
+  const p1 = hook.handler({ lane: "main", runId, toolCallId: "rej-1", toolName: "pause_campaign", args: { campaign: "品牌词 B", platform: "google_ads" } }, chordContext);
+  const first = await waitForAwaitingApproval(runId);
+  await decideApproval(ctx, first.id, false, "先别停");
+  assert.equal((await p1)?.block?.reason, "先别停");
+  const r2 = await Promise.race([
+    hook.handler({ lane: "main", runId, toolCallId: "rej-2", toolName: "pause_campaign", args: { platform: "google_ads", campaign: " 品牌词 B " } }, chordContext),
+    new Promise((r) => setTimeout(() => r("hung"), 2000)),
+  ]);
+  assert.notEqual(r2, "hung", "不该再挂起等人");
+  assert.match((r2 as any)?.block?.reason ?? "", /用户已经拒绝[\s\S]*先别停[\s\S]*不要重试/);
+  assert.equal((await actionsOfRun(runId)).length, 1, "没有出第二张卡");
+});
+
+test("稳定性 S4 不该拦：参数改了、换了工具、别的运行、超时（不是人拒绝）后再调，都照常出卡", { timeout: 8000 }, async () => {
+  const agent = await makeAgent({ approvalTimeoutSeconds: 1 });
+  const hook = hookWith(ctx, agent);
+  const runId = id("run");
+  await makeRun(runId);
+  const p1 = hook.handler({ lane: "main", runId, toolCallId: "n-1", toolName: "pause_campaign", args: { campaign: "品牌词 B" } }, chordContext);
+  const first = await waitForAwaitingApproval(runId);
+  await decideApproval(ctx, first.id, false, "");
+  await p1;
+  // 参数改了：新提议照常出卡
+  const p2 = hook.handler({ lane: "main", runId, toolCallId: "n-2", toolName: "pause_campaign", args: { campaign: "品牌词 C" } }, chordContext);
+  const second = await waitForAwaitingApproval(runId);
+  assert.notEqual(second.id, first.id);
+  await decideApproval(ctx, second.id, true, "");
+  assert.equal((await p2)?.block, undefined);
+  // 换了工具（同参数）：照常出卡
+  const p3 = hook.handler({ lane: "main", runId, toolCallId: "n-3", toolName: "set_budget", args: { campaign: "品牌词 B" } }, chordContext);
+  const third = await waitForAwaitingApproval(runId);
+  await decideApproval(ctx, third.id, true, "");
+  assert.equal((await p3)?.block, undefined);
+  // 别的运行（用户新发一条消息再要求）：照常出卡
+  const other = id("run");
+  await makeRun(other);
+  const p4 = hook.handler({ lane: "main", runId: other, toolCallId: "n-4", toolName: "pause_campaign", args: { campaign: "品牌词 B" } }, chordContext);
+  const fourth = await waitForAwaitingApproval(other);
+  await decideApproval(ctx, fourth.id, true, "");
+  assert.equal((await p4)?.block, undefined);
+  // 超时自动拒绝（不是人拒绝）后再调：照常出卡
+  const tr = id("run");
+  await makeRun(tr);
+  const t1 = await hook.handler({ lane: "main", runId: tr, toolCallId: "t-1", toolName: "pause_campaign", args: { campaign: "X" } }, chordContext);
+  assert.equal(t1?.block?.reason, "审批超时未处理");
+  const p5 = hook.handler({ lane: "main", runId: tr, toolCallId: "t-2", toolName: "pause_campaign", args: { campaign: "X" } }, chordContext);
+  const fifth = await waitForAwaitingApproval(tr);
+  await decideApproval(ctx, fifth.id, true, "");
+  assert.equal((await p5)?.block, undefined);
+});

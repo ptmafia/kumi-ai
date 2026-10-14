@@ -218,7 +218,8 @@ test("场景变更集里改公共本体的条目（稳定性 S3）：不进场�
   const sc = await app.request("/ontology/scenarios", "POST", { name: "大促复盘", slug: "promo", description: "双 11 复盘", uses: ["initiative"] });
   assert.equal(sc.status, 201, sc.text);
   const scenarioId = sc.body.id;
-  const region = { op: "add", kind: "property", type: "initiative", name: "region", value: { name: "region", title: "区域", type: "text", description: "活动覆盖的区域" } };
+  // 改公共类型已有的属性（改公共本体）；给公共类型加新列会换成场景扩展，不算改公共本体（见 ontology-save-replay）
+  const region = { op: "update", kind: "property", type: "initiative", name: "code", value: { name: "code", title: "活动编号", type: "identifier", description: "活动编号" } };
   let firstResult: any = null;
   script = (i) => {
     if (i.toolResults.length === 0)
@@ -235,7 +236,7 @@ test("场景变更集里改公共本体的条目（稳定性 S3）：不进场�
   const p = w.actions[0].preview.data;
   assert.equal(p.split, undefined, "场景的卡上没有公共本体的条目");
   assert.deepEqual(p.groups.flatMap((g: any) => g.items.map((x: any) => x.name)), ["promo_note"]);
-  assert.deepEqual(p.heldCore.titles, ["initiative.region"], "卡上一句话说明另有改公共本体的条目没放进来");
+  assert.deepEqual(p.heldCore.titles, ["initiative.code"], "卡上一句话说明另有改公共本体的条目没放进来");
   assert.equal((await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true })).status, 200);
   // 第二张卡：改公共本体
   const w2 = await app.waitRun(runId, (r: any) => r.status === "awaiting_approval" && r.actions.some((a: any) => a.status === "awaiting_approval"));
@@ -247,7 +248,7 @@ test("场景变更集里改公共本体的条目（稳定性 S3）：不进场�
   assert.equal((await app.request(`/actions/${coreCard.id}/decision`, "POST", { approved: false })).status, 200);
   assert.equal((await app.waitRun(runId)).status, "completed");
   const core = ontologyData(await getOntology(owner, "core"));
-  assert.ok(!core.draft.types.find((t) => t.name === "initiative")!.properties.some((x) => x.name === "region"), "公共本体没被改");
+  assert.equal(core.draft.types.find((t) => t.name === "initiative")!.properties.find((x) => x.name === "code")!.title, "编号", "公共本体没被改");
   const scen = ontologyData(await getOntology(owner, scenarioId));
   assert.ok(scen.draft.guidance.some((g) => g.name === "promo_note"), "场景改动照常保存");
 });

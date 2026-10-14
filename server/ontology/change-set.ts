@@ -399,6 +399,18 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     // 审计记在公共本体名下；用户拒绝那张卡时场景的改动照常保存。
     held = defs.filter((x) => coreIds.has(x.c));
     ownPart = defs.filter((x) => !coreIds.has(x.c));
+    // 给引用的公共类型加新列（kind: property, op: add）：场景要的是这一列，不是改公共本体——换成只在这个场景里的扩展（kind: extension），
+    // 不进公共本体（稳定性复测 ds O1：想给「合作」加成交金额，被当成改公共本体扣下，模型反复撞）
+    const asExt = held.filter((x) => x.c.kind === "property" && x.c.op === "add" && !!x.c.type && (draft.uses ?? []).includes(x.c.type));
+    if (asExt.length) {
+      for (const x of asExt) {
+        const { id: _i, group: _g, kind: _k, ...rest } = x.c;
+        x.c = normalizeChange({ ...rest, kind: "extension" } as never);
+      }
+      held = held.filter((x) => !asExt.includes(x));
+      ownPart = [...ownPart, ...asExt].sort((a, b) => a.i - b.i);
+      filled.push(`${asExt.map((x) => `「${x.c.type}.${x.c.name}」`).join("、")}是给公共类型加的列：只加在这个场景里（场景扩展），不改公共本体`);
+    }
   }
 
   const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);

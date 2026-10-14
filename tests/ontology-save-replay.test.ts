@@ -226,3 +226,32 @@ test("复测 deepseek O2：类型缺显示名时形状检查的「缺 titlePrope
   const title = all.filter((p) => /titleProperty|标题属性/.test(`${p.problem}${p.what}`));
   assert.equal(title.length, 1, JSON.stringify(all.map((p) => `${p.what}：${p.problem}`)));
 });
+
+test("复测 deepseek O1：场景里给引用的公共类型加新列——只加在这个场景里（场景扩展），不当成改公共本体扣下；度量能用这一列", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const { ctx: o4 } = await seedWorkspace({ workspaceId: "ws_replay_ext", userId: "u_replay_ext", name: "R4" });
+  const c0 = await getOntology(o4, "core");
+  await saveDraft(o4, "core", { definition: baseDef(), expectedDraftHash: c0.data.draftHash });
+  await publish(o4, "core", { expectedDraftHash: ontologyData(await getOntology(o4, "core")).draftHash });
+  const sc = await createScenario(o4, { name: "活动复盘", slug: "ini_rv", description: "复盘", uses: ["initiative"] });
+  const p = await planChangeSet(o4, {
+    target: sc.id,
+    changes: [
+      { op: "add", kind: "property", type: "initiative", name: "order_amount", value: { name: "order_amount", title: "成交金额", type: "currency", currency: "CNY", description: "这次活动带来的成交金额" } },
+      { op: "add", kind: "measure", name: "ini_orders", value: { on: "initiative", agg: "sum", property: "order_amount", title: "成交金额合计" } },
+    ],
+  });
+  assert.equal(p.ok, true, (p as { refusal?: string }).refusal);
+  if (!p.ok) return;
+  assert.equal(p.heldCore, undefined, "没有扣下的公共本体条目");
+  assert.ok(p.filled.some((f) => /只加在这个场景里/.test(f)));
+  assert.deepEqual(p.data.groups.flatMap((g) => g.items.map((i) => i.kind)).sort(), ["extension", "measure"]);
+  await saveChangeSet(o4, { target: sc.id, changes: [{ op: "add", kind: "property", type: "initiative", name: "order_amount", value: { name: "order_amount", title: "成交金额", type: "currency", currency: "CNY", description: "这次活动带来的成交金额" } }] }, { by: o4.userId, via: "assistant" });
+  assert.ok(ontologyData(await getOntology(o4, sc.id)).draft.extends?.initiative?.properties.some((x) => x.name === "order_amount"), "写进场景扩展");
+  assert.ok(!ontologyData(await getOntology(o4, "core")).draft.types[0].properties.some((x) => x.name === "order_amount"), "公共本体不变");
+  // 不该变：改公共类型已有的属性仍是改公共本体，照旧扣下
+  const upd = await planChangeSet(o4, { target: sc.id, changes: [{ op: "update", kind: "property", type: "initiative", name: "budget", value: { name: "budget", title: "预算（元）", type: "currency", currency: "CNY", description: "改个名" } }] });
+  assert.equal(upd.ok, false);
+  assert.match((upd as { refusal: string }).refusal, /改的是公共本体/);
+});

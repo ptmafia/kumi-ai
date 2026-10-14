@@ -19,6 +19,8 @@ import {
   metricSources,
   metricTypes,
   ontologySummary,
+  SUMMARY_NAMES,
+  summaryHiddenTypes,
   phraseParts,
   sampleQuestions,
   say,
@@ -156,6 +158,24 @@ test("业务摘要：覆盖哪些对象、数据从哪来（按来源分组）�
     "定义了 9 个指标，例如 ROAS（平台口径）、ROAS、新客复购率。",
   ]);
   assert.deepEqual(ontologySummary({ ...dtc, types: [] }), []);
+});
+
+test("业务摘要按规模截断（稳定性 I12）：45 个类型时只列前几个 +「还有 N 类」，团队维护的不再把同一串名字列第二遍；full 时列全", () => {
+  const team = dtc.types.find((x) => x.origin === "native")!;
+  const many: OntologyDef = { ...dtc, types: Array.from({ length: 45 }, (_, i) => ({ ...team, name: `t${i + 1}`, title: `类型${i + 1}` })) };
+  const s = ontologySummary(many).map(say);
+  assert.equal(s[0], `这套本体覆盖 45 类业务对象：${Array.from({ length: SUMMARY_NAMES }, (_, i) => `类型${i + 1}`).join("、")}，还有 ${45 - SUMMARY_NAMES} 类。`);
+  assert.ok(s.includes("这些业务对象都由团队在 Kumi 里维护。"), s.join("\n"));
+  assert.ok(s.join("").length < 400, `摘要不再是文字墙：${s.join("").length} 字`);
+  assert.equal(summaryHiddenTypes(many), 45 - SUMMARY_NAMES);
+  const full = ontologySummary(many, null, { full: true }).map(say);
+  assert.ok(full[0].includes("类型45") && !full[0].includes("还有"), full[0]);
+  // 一部分是团队维护的：超过上限时同样截断
+  const mixed: OntologyDef = { ...dtc, types: [...dtc.types.filter((x) => x.origin !== "native"), ...Array.from({ length: 20 }, (_, i) => ({ ...team, name: `n${i + 1}`, title: `团队类型${i + 1}` }))] };
+  const m = ontologySummary(mixed).map(say);
+  assert.ok(m.includes(`${Array.from({ length: SUMMARY_NAMES }, (_, i) => `团队类型${i + 1}`).join("、")} 等 20 类由团队在 Kumi 里维护。`), m.join("\n"));
+  // 规模小时不变
+  assert.equal(summaryHiddenTypes(dtc), 0);
 });
 
 test("可以问的问题：基准问题优先；没有就按指标与维度生成 3–5 个，跳过暂不可算的，各用不同的指标", () => {

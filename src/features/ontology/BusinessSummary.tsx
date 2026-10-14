@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { MessageSquareText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { locale, t } from "@/lib/i18n";
 import { isMetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { askKumi } from "@/features/home/openKumi";
 import { Say } from "./parts";
-import { ontologySummary, sampleQuestions } from "./readable";
+import { ontologySummary, sampleQuestions, summaryHiddenTypes, SUMMARY_NAMES } from "./readable";
 
 /**
  * 总览与公共本体页概览开头的业务摘要（计划 §F.1）：几句话讲清覆盖哪些业务对象、数据从哪来、团队维护哪些、有哪些指标；
@@ -31,7 +31,10 @@ export function BusinessSummary({
   actions?: ReactNode;
   questionsOnly?: boolean;
 }) {
-  const lines = ontologySummary(def, core);
+  // 类型多时（40+）摘要只列前几个，「显示全部」再展开：「可以这样问」保持在首屏（稳定性 I12）
+  const [full, setFull] = useState(false);
+  const hidden = summaryHiddenTypes(def, core);
+  const lines = ontologySummary(def, core, { full });
   const availability = new Map(def.metrics.flatMap((m) => (isMetricReuse(m) ? [] : [[m.name, m.availability] as const])));
   const questions = sampleQuestions(def, { benchmarks, core, available: (n) => availability.get(n)?.live !== false });
   const canAsk = published;
@@ -75,6 +78,14 @@ export function BusinessSummary({
               <Say p={l} />
             </span>
           ))}
+          {hidden > 0 && (
+            <>
+              {" "}
+              <Button variant="link" size="sm" className="h-auto p-0 align-baseline" aria-expanded={full} onClick={() => setFull(!full)} data-ontology-summary-more>
+                {full ? t("收起") : t("显示全部 {n} 类", { n: hidden + SUMMARY_NAMES })}
+              </Button>
+            </>
+          )}
         </p>
         {status && (
           <p className="m-0 mt-1 text-ui text-ink" data-ontology-readiness>

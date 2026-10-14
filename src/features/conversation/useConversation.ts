@@ -645,7 +645,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) && data.assistant?.memberAutoApprove !== false : canConfigure,
     archived: !!session?.archived,
     running: live.running,
-    liveRun: activity ? { activity, reasoningMs: live.reasoningMs } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,
+    liveRun: activity ? { activity, reasoningMs: live.reasoningMs, startedAt: live.runStartedAt, waitedMs: live.waitedMs, waitingSince: live.waitingSince } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,
     runInfo,
     artifacts,
     liveStepIds,

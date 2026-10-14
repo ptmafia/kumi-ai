@@ -30,6 +30,7 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
+import { isFetchTool } from "../../shared/final-answer.ts";
 import { computedOfRun, computedPool, countMismatchOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
 import { metricMentioned } from "../ontology/basis.ts";
 import { textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
@@ -86,7 +87,7 @@ const FINAL_BLOCK: Record<ReplyLanguage, string> = FINAL_BLOCK_TEXT;
 
 export type ReadOnlyKind = "local" | "remote";
 /** 不是只读、但也不改数据的工具：成功之后不让之前的只读结果失效 */
-const NOT_WRITES = new Set(["show_card", "ask_user"]);
+const NOT_WRITES = new Set(["show_card", "ask_user", "set_task_title"]);
 type Wrap = NonNullable<RunGuard["wrapUp"]>;
 
 export type LoopGuardState = {
@@ -761,7 +762,8 @@ export function noteAnswerMessage(rec: RunRecord, role: string | undefined, m: {
   if (role === "assistant") {
     const text = assistantText(m);
     if (text.trim()) st.answerTexts = [...(st.answerTexts ?? []), text];
-  } else if (!(role === "toolResult" && m?.toolName === "show_card")) st.answerTexts = [];
+  // 展示 / 提问 / 收尾 / 任务标题（PRESENT_TOOLS）的结果不打断：与界面的工作卡片、记忆整理的「最终回答」同一口径（shared/final-answer.ts）
+  } else if (!(role === "toolResult" && m?.toolName && !isFetchTool(m.toolName))) st.answerTexts = [];
 }
 
 /** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */

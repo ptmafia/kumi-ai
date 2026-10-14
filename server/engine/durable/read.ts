@@ -10,6 +10,7 @@
 //   3. 没有 session_meta：sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）且 messages 表没有它的行
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
+import { isFetchTool } from "../../../shared/final-answer.ts";
 import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
 import { cardResendRequested, isProcessNarration, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -225,7 +226,8 @@ export function supersededEntries(entries: readonly EntryRecord[]): Map<string, 
       segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall"), text });
       if ((resend && resendNarration(m)) || wrongLanguageNarration(m, lang)) out.set(String(e.id), "text");
     } else if (e.kind === "pi.tool-result") {
-      if (m?.toolName !== "show_card") segment = [];
+      // 展示 / 提问 / 收尾 / 任务标题（PRESENT_TOOLS）不算取数，不打断这段回答（shared/final-answer.ts，与工作卡片同一口径）
+      if (!m?.toolName || isFetchTool(m.toolName)) segment = [];
       resend = cardResendRequested(m);
     } else if (e.kind === "pi.user") {
       if (isRewriteNudgeText(entryText(m))) for (const x of segment) out.set(x.id, x.calls ? "text" : "all");

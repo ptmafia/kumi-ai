@@ -163,6 +163,7 @@ export function RunStatusBar({
   waitedMs = 0,
   waitingSince = null,
   scrollRoot,
+  task = null,
 }: {
   running: boolean;
   counts: RunCounts;
@@ -172,6 +173,8 @@ export function RunStatusBar({
   /** 正在等你时从什么时候开始等；没在等是 null */
   waitingSince?: number | null;
   scrollRoot: HTMLElement | null;
+  /** 正在做的事（工作卡片的标题与第几步，WorkCard.liveWorkStatus）：「正在修「图谱浏览器」 · 第 4 步 · 1 分 12 秒」 */
+  task?: { title: string; step: number } | null;
 }) {
   const waiting = waitingSince !== null;
   // 等你时照样每秒刷新：显示的用时停住（按开始等的时刻算），悬停提示里的「另等你 N」在走
@@ -183,10 +186,11 @@ export function RunStatusBar({
     // 等你确认 / 回答时：不显示停住的计时，只写「等你确认」（UX 审查 #23，见下面的 awaiting 段；用时与「另等你 N」在悬停提示里）
     !(waiting || (!running && counts.awaiting > 0)) && {
       key: "running",
-      text: elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
-      short: elapsed ?? t("运行中"),
+      // 有任务标题时写在做什么、第几步（工作卡片）；窄处只写第几步与用时，标题在悬停提示里
+      text: task ? [task.title, t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
+      short: task ? [t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : (elapsed ?? t("运行中")),
       cls: "text-ink-3",
-      go: counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
+      go: task ? () => jump(scrollRoot, "[data-work-card]", true) : counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
         },
     counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
     // 失败后又用同一个工具成功了：不算失败，只如实说一句（灰色、不可点；步骤列表里那一步仍标失败）

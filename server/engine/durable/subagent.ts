@@ -15,6 +15,7 @@
 // 后台（background: true）：子任务要做很久时用。子 conversation 由一个后台锚任务（Anchor）拥有，父 Agent 的停止与等待都到
 // 不了它；投递任务（Reporter，也是后台任务）把子任务交给它、等它答完，再把回答写回会话（kumi.subagent_report 说明，
 // requestId 保证只写一次）。call_agent 立即返回「已交给后台」。
+import { finalAnswerText } from "../../../shared/final-answer.ts";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Context as ChordContext } from "@earendil-works/chord";
 import {
@@ -211,7 +212,14 @@ async function settledResult(read: ContextAt, conversationId: ConversationId, se
   return { status: "failed", error: reason === "model_error" && typeof detail === "string" ? detail : `运行未完成：${reason ?? settled.status}`, answer: "" };
 }
 
+/**
+ * 子 Agent 这次的回答：这次输入（最后一条用户消息）之后、最后一次取数之后的文字（shared/final-answer.ts），
+ * 不带工具调用之间的过程话；一个字都没有时退回最后一条助手消息的文字
+ */
 function answerText(messages: readonly { role: string; content?: unknown }[]): string {
+  const from = messages.map((m) => m.role).lastIndexOf("user");
+  const final = finalAnswerText(messages.slice(from + 1));
+  if (final) return final;
   const last = [...messages].reverse().find((m) => m.role === "assistant");
   const blocks = Array.isArray(last?.content) ? (last!.content as { type?: string; text?: string }[]) : [];
   return blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n").trim();

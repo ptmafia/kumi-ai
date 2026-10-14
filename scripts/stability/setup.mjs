@@ -1,5 +1,5 @@
 // 稳定性矩阵的运行环境（docs/product-review/stability-baseline-0932ccb2/report.md 开头的方法）：
-//   1. 3008 库只读备份（sqlite3 -readonly … .backup）进 $STAB_ROOT/data，只带上解密连接密钥要用的 .encryption-key（不带实例号）；
+//   1. 3008 库只读备份（better-sqlite3 只读打开 + backup，WAL 下也读全；不可用时 sqlite3 -readonly … .backup）进 $STAB_ROOT/data，只带上解密连接密钥要用的 .encryption-key（不带实例号）；
 //   2. 门槛种子 scripts/gate/seed.ts（假平台 GATE_FAKE_URL 要先起：WT=<worktree> FAKE_PORT=47311 node --import tsx scripts/stability/fake.mjs）；
 //   3. 所有者在副本里换成一次性密码（只写进副本库与 $STAB_ROOT/.onetime-pw，结束后连同副本一起删掉）。
 // 不读 .env、不碰 3008 进程。用法（cwd = worktree）：STAB_ROOT=/tmp/stab node --import tsx scripts/stability/setup.mjs
@@ -19,7 +19,19 @@ const DATA = join(ROOT, "data");
 
 rmSync(DATA, { recursive: true, force: true });
 mkdirSync(DATA, { recursive: true });
-execFileSync("sqlite3", ["-readonly", join(SRC, "kumi.sqlite"), `.backup '${join(DATA, "kumi.sqlite")}'`]);
+// WAL 模式下（3008 在跑时库旁有 -wal / -shm）用 better-sqlite3 只读打开再 backup：读得到 WAL 里还没回写的页、不改源库；装不上时退回 sqlite3 CLI
+try {
+  const { default: Database } = await import(join(W, "node_modules/better-sqlite3/lib/index.js"));
+  const src = new Database(join(SRC, "kumi.sqlite"), { readonly: true, fileMustExist: true });
+  try {
+    await src.backup(join(DATA, "kumi.sqlite"));
+  } finally {
+    src.close();
+  }
+} catch (e) {
+  console.error("better-sqlite3 只读备份不可用，改用 sqlite3 CLI：", e instanceof Error ? e.message : e);
+  execFileSync("sqlite3", ["-readonly", join(SRC, "kumi.sqlite"), `.backup '${join(DATA, "kumi.sqlite")}'`]);
+}
 if (existsSync(join(SRC, ".encryption-key"))) copyFileSync(join(SRC, ".encryption-key"), join(DATA, ".encryption-key"));
 console.error("副本：", DATA);
 

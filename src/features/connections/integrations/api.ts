@@ -10,8 +10,10 @@ import { safeExternalUrl } from "@/lib/url";
 import { t } from "@/lib/i18n";
 import { mergeConnections, type Connection, type ConnectionMap, type CredentialScope } from "./model";
 
-/** OAuth 回调落地页与本站页面之间的通知频道（同源才收得到；落地页见 server/api.ts 的 oauthPage） */
+/** OAuth 回调页与本站页面之间的通知频道（同源才收得到；回调页见 server/oauth-page.ts，频道名两边一致） */
 export const OAUTH_CHANNEL = "kumi-integration-oauth";
+/** 回调页发来的消息：done = 授权成功，failed = 没成功（拒绝、失效、出错）；kind / id 是哪个连接（失效时 id 为空） */
+export type OAuthMessage = { type: "done" | "failed"; kind?: "mcp" | "integration"; id?: string };
 
 /**
  * 当前用户对本空间看得到的集成的连接状态（GET /integrations/connections，一次取齐）。
@@ -54,32 +56,40 @@ export function useIntegrationConnections(ids: string[]) {
 }
 
 /**
- * 发起过授权的页面才回应落地页（回「ack」后落地页自己关掉）：只有这个页面打开的窗口才会被自动关闭。
- * pending 是模块级的：列表、抽屉、会话卡片谁发起都算。
+ * 发起过授权的页面才回应回调页（回「ack」= 这个窗口是 Kumi 打开的：成功页倒计时后自己关掉，「回到 Kumi」直接关窗口）。
+ * pending 是模块级的：列表、抽屉、会话卡片、MCP 连接页谁发起都算。成功（done）用掉一次；失败（failed）也回 ack 但不用掉——
+ * 用户多半会在同一个窗口里点「重新连接」，接下来的成功还要回 ack。
  */
 let pendingAuth = 0;
-const listeners = new Set<() => void>();
+const listeners = new Set<(m: OAuthMessage) => void>();
 let channel: BroadcastChannel | null = null;
 function ensureChannel() {
   if (channel || typeof BroadcastChannel === "undefined") return;
   channel = new BroadcastChannel(OAUTH_CHANNEL);
   channel.onmessage = (e: MessageEvent) => {
-    if ((e.data as { type?: string } | null)?.type !== "done") return;
+    const m = e.data as OAuthMessage | null;
+    if (m?.type !== "done" && m?.type !== "failed") return;
     if (pendingAuth > 0) {
-      pendingAuth--;
+      if (m.type === "done") pendingAuth--;
       channel?.postMessage({ type: "ack" });
     }
-    for (const l of listeners) l();
+    if (m.type === "done") for (const l of listeners) l(m);
   };
 }
 
-/** OAuth 落地页通知授权完成时调用 */
-export function useOAuthDone(onDone: () => void) {
+/** 本页面要打开一个授权窗口：回调页发消息时回 ack（在 window.open 之前调用） */
+export function expectOAuthWindow() {
+  ensureChannel();
+  pendingAuth++;
+}
+
+/** OAuth 回调页通知授权完成时调用（m：哪个连接；只关心某一个的自己按 kind / id 过滤） */
+export function useOAuthDone(onDone: (m: OAuthMessage) => void) {
   const ref = useRef(onDone);
   ref.current = onDone;
   useEffect(() => {
     ensureChannel();
-    const l = () => ref.current();
+    const l = (m: OAuthMessage) => ref.current(m);
     listeners.add(l);
     return () => {
       listeners.delete(l);
@@ -89,17 +99,17 @@ export function useOAuthDone(onDone: () => void) {
 
 /**
  * 发起 OAuth 授权：POST /integrations/:id/oauth/start 拿授权地址（同时下发绑定这个浏览器的 state Cookie），新窗口打开。
- * 用 noopener：授权页拿不到本页面；完成后落地页经同源的 BroadcastChannel 通知。返回授权地址（弹窗被拦时给用户一个链接）。
+ * 用 noopener：授权页拿不到本页面；完成后回调页经同源的 BroadcastChannel 通知。返回授权地址（弹窗被拦时给用户一个链接）。
  */
 export async function startOAuth(id: string, scope: CredentialScope): Promise<string | null> {
-  const r = await post<{ authorizeUrl: string }>(`/integrations/${id}/oauth/start`, { scope });
+  // returnTo：授权完成后回调页的「回到 Kumi」回到这里（会话、连接页）
+  const r = await post<{ authorizeUrl: string }>(`/integrations/${id}/oauth/start`, { scope, returnTo: location.hash || undefined });
   const url = safeExternalUrl(r.authorizeUrl);
   if (!url) {
     toast.error(t("授权服务器返回的跳转地址无效"));
     return null;
   }
-  ensureChannel();
-  pendingAuth++;
+  expectOAuthWindow();
   window.open(url, "_blank", "noopener,noreferrer");
   return url;
 }

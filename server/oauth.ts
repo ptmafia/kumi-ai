@@ -14,6 +14,7 @@ import { mcpDetailRepo, mcpLocator } from "./assets/secrets.ts";
 import { invalidateWorkspaceSecrets } from "./redact.ts";
 import { safeFetch } from "./network";
 import { DEFAULT_PORT } from "./config";
+import { accountFromTokenResponse, safeReturnHash } from "./oauth-page";
 import {
   now,
   encrypt,
@@ -56,7 +57,8 @@ function parseData(raw: string | null | undefined): Record<string, unknown> | un
     return undefined;
   }
 }
-const STATE_TTL = 10 * 60 * 1000;
+// 回调页的文案照实写这个时长（server/oauth-page.ts 的 OAUTH_STATE_TTL_MINUTES，测试核对两者一致）
+export const STATE_TTL = 10 * 60 * 1000;
 
 async function sweep() {
   await repo(OAuthStates).delete({ expiresAt: LessThanOrEqual(now()) });
@@ -176,6 +178,8 @@ const missingScope = (requested: string | undefined, granted: string | undefined
 export class KumiOAuthProvider implements OAuthClientProvider {
   private captured: URL | null = null;
   private stateValue = "";
+  /** 授权完成后「回到 Kumi」回到哪里（发起页面的站内 hash，safeReturnHash 校验过）；跟 state 一起存，回调页用 */
+  returnTo?: string;
 
   constructor(
     private ctx: Context,
@@ -231,13 +235,15 @@ export class KumiOAuthProvider implements OAuthClientProvider {
     this.captured = authorizationUrl;
     const scope = authorizationUrl.searchParams.get("scope") || undefined;
     await patchAuth(this.resourceId, { scope });
-    if (this.interactive)
+    if (this.interactive) {
+      const data = { ...(scope ? { scope } : {}), ...(this.returnTo ? { returnTo: this.returnTo } : {}) };
       await rememberPendingAuth(this.state(), {
         workspaceId: this.ctx.workspaceId,
         resourceId: this.resourceId,
         userId: this.ctx.userId,
-        ...(scope ? { data: { scope } } : {}),
+        ...(Object.keys(data).length ? { data } : {}),
       });
+    }
   }
   async invalidateCredentials(kind: "all" | "client" | "tokens" | "verifier" | "discovery") {
     if (kind === "discovery") return;
@@ -260,9 +266,10 @@ export class KumiOAuthProvider implements OAuthClientProvider {
  * 连接页的「授权 / 重新授权」：有刷新令牌就先刷新；运行中遇到 insufficient_scope 留下了没批到的 scope 时，
  * 跳过刷新（刷新保持旧 scope），按「已授权 + 新要的」重新授权（step-up）。
  */
-export async function startMcpAuthorization(ctx: Context, resourceId: string, baseUrl: string, signal?: AbortSignal) {
+export async function startMcpAuthorization(ctx: Context, resourceId: string, baseUrl: string, signal?: AbortSignal, o: { returnTo?: string } = {}) {
   const r = await resource(ctx, resourceId, "mcp");
   const provider = await oauthProviderFor(ctx, resourceId, baseUrl);
+  provider.returnTo = safeReturnHash(o.returnTo);
   const stored = await readAuth(resourceId);
   const stepUp = stored.tokens && missingScope(stored.scope, stored.tokens.scope) ? stepUpScope(stored.tokens.scope, stored.scope) : undefined;
   const outcome = await authorizeMcp(provider, {
@@ -321,6 +328,12 @@ export function hasOauthStateCookie(cookieHeader: string | undefined, state: str
   return String(cookieHeader || "")
     .split(";")
     .some((part) => part.trim() === `${name}=1`);
+}
+
+/** 授权回来的账号（令牌响应里有 id_token 时取 email 等，只用于回调页显示）；拿不到 undefined */
+export async function mcpAuthorizedAccount(resourceId: string): Promise<string | undefined> {
+  const tokens = (await readAuth(resourceId)).tokens;
+  return tokens ? accountFromTokenResponse({ id_token: tokens.id_token }) : undefined;
 }
 
 /** 这个 OAuth MCP 连接拿到过令牌没有（授权卡、Kumi 的「接入 MCP」判断要不要请用户去授权；过期由传输层刷新） */

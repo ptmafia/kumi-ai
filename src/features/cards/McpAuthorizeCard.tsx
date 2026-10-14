@@ -7,6 +7,7 @@ import { safeExternalUrl } from "@/lib/url";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { expectOAuthWindow, useOAuthDone } from "@/features/connections/integrations/api";
 
 /** save_mcp / list_mcp_tools 的结果里要授权、要密钥的那一段（server/engine/mcp-build-tools.ts accessNeeded） */
 export type McpAccessNeed = { kind: "authorize" | "secret"; id: string; name: string };
@@ -37,10 +38,14 @@ export function McpAuthorizeCard({ need }: { need: McpAccessNeed }) {
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
+  // 回调页通知这个连接授权成功：卡片直接变成「已经授权过了」，不用等用户回来说
+  useOAuthDone((m) => {
+    if (m.kind === "mcp" && m.id === need.id) setAuthorized(true);
+  });
   const authorize = async () => {
     setBusy(true);
     try {
-      const r = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${need.id}/authorize`, {}, { timeoutMs: LONG_TIMEOUT_MS });
+      const r = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${need.id}/authorize`, { returnTo: location.hash || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
       if (r.authorized) {
         setAuthorized(true);
         return;
@@ -50,6 +55,7 @@ export function McpAuthorizeCard({ need }: { need: McpAccessNeed }) {
         toast.error(t("授权服务器返回的跳转地址无效"));
         return;
       }
+      expectOAuthWindow();
       window.open(url, "_blank", "noopener,noreferrer");
       setOpened(url);
     } catch (e) {

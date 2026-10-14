@@ -1,4 +1,4 @@
-import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate } from "../shared/i18n/index.ts";
+import { msg, NEW_SESSION_NAME, NEW_SESSION_NAMES, translate, type Locale } from "../shared/i18n/index.ts";
 import { CONFIG_LIST_KINDS, agentRefIds, sessionArtifacts, useOntologyApi, withHiddenRefs, withKumiAccess } from "./store";
 import { requestLocale, requestTimeZone } from "./locale.ts";
 import { timingSafeEqual } from "node:crypto";
@@ -141,7 +141,8 @@ import { appBuildTitle } from "../shared/session-title.ts";
 import { connectMcp } from "./mcp";
 import { connectionSecretOnSave } from "../shared/connection-secret.ts";
 import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
-import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
+import { completeMcpAuthorization, hasOauthStateCookie, mcpAuthorizedAccount, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth, type PendingAuth } from "./oauth";
+import { mcpCapabilities, platformErrorReason, safeReturnHash, sendOAuthPage, type OAuthKind, type OAuthPageInput } from "./oauth-page";
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
@@ -207,16 +208,40 @@ function ensureOrigin(req: IncomingMessage) {
   }
   if (req.headers["sec-fetch-site"] === "cross-site") fail(403, "拒绝跨站请求");
 }
-/** OAuth 回调落地页（MCP 与系统集成；浏览器直接打开的 HTML，按请求语言）。文案里可能带集成名之类的用户输入：一律转义 */
 /**
- * 系统集成授权成功的落地页：经同源的 BroadcastChannel 告诉本站页面刷新连接状态；发起授权的那个页面回 ack 时自己关掉
- * （只有本站页面用 window.open 打开的窗口才关得掉；频道天然只在同源之间，授权页与平台收不到）。频道名同 src/features/connections/integrations/api.ts。
+ * OAuth 回调页要的连接信息（server/oauth-page.ts）：以发起人身份读出连接名与图标，回跳地址取发起时存下的。
+ * 读不到（被移出工作空间、连接已删）就只给回跳地址：页面显示通用图形、不出「重新连接」。不抛错。
  */
-const OAUTH_DONE_SCRIPT = `<script>(function(){try{var c=new BroadcastChannel("kumi-integration-oauth");c.onmessage=function(e){if(e.data&&e.data.type==="ack"){c.close();window.close()}};c.postMessage({type:"done"});setTimeout(function(){c.close()},5000)}catch(e){}})()</script>`;
-function oauthPage(res: ServerResponse, status: number, title: string, body: string, o: { notify?: boolean } = {}) {
-  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  res.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><meta charset=utf-8><title>${esc(title)}</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h1>${esc(title)}</h1><p>${esc(body)}</p>${o.notify ? OAUTH_DONE_SCRIPT : ""}</body>`);
+async function oauthLanding(lang: Locale, kind: OAuthKind, entry: PendingAuth): Promise<OAuthPageInput & { state: "error"; resource?: Resource }> {
+  const returnTo = safeReturnHash(entry.data?.returnTo);
+  const base = { lang, kind, state: "error" as const, ...(returnTo ? { returnTo } : {}) };
+  try {
+    const ctx = await authorize(entry.userId, entry.workspaceId);
+    const r = await resource(ctx, entry.resourceId, kind);
+    const icon = kind === "integration" ? (r.data as { icon?: string } | undefined)?.icon : undefined;
+    return { ...base, service: { id: r.id, name: r.name, workspaceId: entry.workspaceId, ...(icon ? { icon } : {}) }, resource: r };
+  } catch {
+    return base;
+  }
+}
+/** 回调页里给人看的出错原因：Kumi 自己的错误按语言给出；其余（授权库、网络）脱敏截断，去掉这次的授权码；都记日志 */
+function oauthFailure(lang: Locale, e: unknown, code: string): { status: number; reason: string } {
+  if (e instanceof ApiError) return { status: e.status, reason: redactSecrets(e.localized(lang)) };
+  log.warn("OAuth 回调失败", { err: e });
+  const raw = e instanceof Error ? e.message : String(e);
+  const text = redactSecrets(code ? raw.split(code).join("[redacted]") : raw).slice(0, 300);
+  return { status: 502, reason: translate(lang, "授权服务器返回：{detail}", { detail: text }) };
+}
+/** 表单请求体（回调页「重新连接」）：只收很小的 urlencoded 正文 */
+async function formBody(req: IncomingMessage, max = 4096): Promise<URLSearchParams> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > max) fail(413, "请求内容过大");
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString());
 }
 /** MCP 授权请求的中止信号：浏览器断开就不再等授权服务器，整体最多 60 秒 */
 function oauthSignal(res: ServerResponse): AbortSignal {
@@ -599,54 +624,106 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       fail(404, "接口不存在");
     }
-    if (
-      parts[0] === "mcp" &&
-      parts[1] === "oauth" &&
-      parts[2] === "callback" &&
-      method === "GET"
-    ) {
+    // MCP 的 OAuth 回调：公开路由，核对发起时下发的 state Cookie；结果一律是回调页（server/oauth-page.ts）
+    if (parts[0] === "mcp" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
+      const lang = requestLocale(req);
       const state = url.searchParams.get("state") || "";
       const code = url.searchParams.get("code") || "";
       // 回调必须来自发起授权的那个浏览器：否则攻击者可以把自己发起的授权链接发给别人点，把别人的账号授权写进自己的连接
-      if (!hasOauthStateCookie(req.headers.cookie, state)) {
-        const lang = requestLocale(req);
-        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Kumi 重新发起。"));
-      }
+      if (!hasOauthStateCookie(req.headers.cookie, state)) return sendOAuthPage(res, 403, { lang, kind: "mcp", state: "expired", expiredBy: "cookie" });
       const entry = await takePendingAuth(state);
-      if (!entry) fail(400, "授权状态无效或已过期，请重新发起授权");
-      if (!code) fail(400, "授权服务器未返回 code");
-      const authCtx = await authorize(entry.userId, entry.workspaceId);
-      // iss（RFC 9207）：授权服务器声明会带、或这次带了，就必须是发起授权的那台；不符不换 token（防混淆攻击）
-      const iss = url.searchParams.get("iss") ?? undefined;
+      if (!entry) return sendOAuthPage(res, 400, { lang, kind: "mcp", state: "expired", expiredBy: "state" });
+      const { resource: mcpRes, ...page } = await oauthLanding(lang, "mcp", entry);
+      // 用户在授权服务器上拒绝了（error=access_denied）或平台出错：state 已经用掉，给「重新连接」
+      const err = url.searchParams.get("error");
+      if (err)
+        return sendOAuthPage(res, 400, err === "access_denied" ? { ...page, state: "denied" } : { ...page, reason: platformErrorReason(lang, page.service?.name ?? "", err, url.searchParams.get("error_description"), redactSecrets) });
+      if (!code) return sendOAuthPage(res, 400, { ...page, reason: translate(lang, "授权服务器未返回 code") });
       try {
+        const authCtx = await authorize(entry.userId, entry.workspaceId);
+        // iss（RFC 9207）：授权服务器声明会带、或这次带了，就必须是发起授权的那台；不符不换 token（防混淆攻击）
+        const iss = url.searchParams.get("iss") ?? undefined;
         await completeMcpAuthorization(authCtx, entry, { code, iss }, publicBaseUrl(req), oauthSignal(res));
+        await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
       } catch (e) {
-        if (!(e instanceof OAuthIssuerMismatchError)) throw e;
-        const lang = requestLocale(req);
-        return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。"));
+        if (e instanceof OAuthIssuerMismatchError)
+          return sendOAuthPage(res, 400, { ...page, reason: translate(lang, "授权响应不是来自这个 MCP 服务的授权服务器，请回到 Kumi 重新发起授权。") });
+        const f = oauthFailure(lang, e, code);
+        return sendOAuthPage(res, f.status, { ...page, reason: f.reason });
       }
-      await audit(authCtx, "mcp.authorize.complete", entry.resourceId);
-      const lang = requestLocale(req);
-      return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"));
+      const account = await mcpAuthorizedAccount(entry.resourceId);
+      const capabilities = mcpRes ? mcpCapabilities(lang, mcpRes.data ?? {}) : undefined;
+      // MCP 连接的凭据存在连接上，整个工作空间共用
+      return sendOAuthPage(res, 200, { ...page, state: "ok", facts: { ...(account ? { account } : {}), ...(capabilities ? { capabilities } : {}), audience: "workspace" } });
     }
-    // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是落地页
+    // 系统集成的 OAuth 回调（server/integrations/oauth.ts）：公开路由，同样核对发起时下发的 state Cookie；结果一律是回调页
     if (parts[0] === "integrations" && parts[1] === "oauth" && parts[2] === "callback" && parts.length === 3 && method === "GET") {
       const lang = requestLocale(req);
       const state = url.searchParams.get("state") || "";
-      if (!hasOauthStateCookie(req.headers.cookie, state))
-        return oauthPage(res, 403, translate(lang, "授权未完成"), translate(lang, "请在发起授权的同一个浏览器里完成授权，或回到 Kumi 重新发起。"));
+      if (!hasOauthStateCookie(req.headers.cookie, state)) return sendOAuthPage(res, 403, { lang, kind: "integration", state: "expired", expiredBy: "cookie" });
       const entry = await takePendingAuth(state, "integration");
-      if (!entry) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权状态无效或已过期，请重新发起授权"));
-      // 用户在平台上拒绝了授权（error=access_denied 之类）：state 已经用掉，提示重新发起；平台给的说明不回显
-      if (url.searchParams.get("error")) return oauthPage(res, 400, translate(lang, "授权未完成"), translate(lang, "授权被拒绝或已取消，可以回到 Kumi 重新发起。"));
+      if (!entry) return sendOAuthPage(res, 400, { lang, kind: "integration", state: "expired", expiredBy: "state" });
+      const { resource: _r, ...page } = await oauthLanding(lang, "integration", entry);
+      // 用户在平台上拒绝了授权（error=access_denied 之类）：state 已经用掉，给「重新连接」；平台的说明脱敏、截断后转义显示
+      const err = url.searchParams.get("error");
+      if (err)
+        return sendOAuthPage(res, 400, err === "access_denied" ? { ...page, state: "denied" } : { ...page, reason: platformErrorReason(lang, page.service?.name ?? "", err, url.searchParams.get("error_description"), redactSecrets) });
+      const code = url.searchParams.get("code") || "";
       try {
-        const { completeIntegrationAuth } = await import("./integrations/oauth");
-        const done = await completeIntegrationAuth(entry, url.searchParams.get("code") || "");
+        const { completeIntegrationAuth, integrationCapabilitiesOf } = await import("./integrations/oauth");
+        const done = await completeIntegrationAuth(entry, code);
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        return oauthPage(res, 200, translate(lang, "授权完成"), translate(lang, "可以关闭这个窗口，回到 Kumi 继续操作。"), { notify: true });
+        const capabilities = integrationCapabilitiesOf(lang, done.integration);
+        return sendOAuthPage(res, 200, {
+          ...page,
+          state: "ok",
+          facts: { ...(done.account ? { account: done.account } : {}), ...(capabilities ? { capabilities } : {}), audience: done.scope },
+        });
       } catch (e) {
-        if (!(e instanceof ApiError)) throw e;
-        return oauthPage(res, e.status, translate(lang, "授权未完成"), redactSecrets(e.localized(lang)));
+        const f = oauthFailure(lang, e, code);
+        return sendOAuthPage(res, f.status, { ...page, reason: f.reason });
+      }
+    }
+    // 回调页的「重新连接」（同源表单 POST，server/oauth-page.ts）：用连接页同一个发起入口重新拿授权地址，303 跳过去，在这个窗口里接着授权。
+    // 回调页是从授权服务器跳回来的，请求头里没有工作空间：表单带上发起时的工作空间，按成员身份重新核对
+    if (parts[0] === "oauth" && parts[1] === "restart" && parts.length === 2 && method === "POST") {
+      const lang = requestLocale(req);
+      const form = await formBody(req);
+      const kind: OAuthKind = form.get("kind") === "integration" ? "integration" : "mcp";
+      const returnTo = safeReturnHash(form.get("returnTo"));
+      const base = { lang, kind, state: "error" as const, ...(returnTo ? { returnTo } : {}) };
+      const me = await getUser(req);
+      if (!me) return sendOAuthPage(res, 401, { ...base, reason: translate(lang, "登录已过期：回到 Kumi 登录后再重新连接。") });
+      let service: OAuthPageInput["service"];
+      try {
+        const ws = form.get("ws") || "";
+        const ctx = await authorize(me.id, ws);
+        const r = await resource(ctx, form.get("id") || "", kind);
+        const icon = kind === "integration" ? (r.data as { icon?: string } | undefined)?.icon : undefined;
+        service = { id: r.id, name: r.name, workspaceId: ws, ...(icon ? { icon } : {}) };
+        if (kind === "mcp") {
+          requireOwner(ctx);
+          const { authorizationUrl } = await startMcpAuthorization(ctx, r.id, publicBaseUrl(req), oauthSignal(res), { returnTo });
+          if (!authorizationUrl) {
+            // 已经有可用的令牌（刷新成功）：不用再去授权页
+            const account = await mcpAuthorizedAccount(r.id);
+            const capabilities = mcpCapabilities(lang, r.data ?? {});
+            return sendOAuthPage(res, 200, { ...base, service, state: "ok", facts: { ...(account ? { account } : {}), ...(capabilities ? { capabilities } : {}), audience: "workspace" } });
+          }
+          await audit(ctx, "mcp.authorize.start", r.id);
+          const state = authorizationUrl.searchParams.get("state");
+          res.writeHead(303, { Location: authorizationUrl.toString(), "Cache-Control": "no-store", ...(state ? { "Set-Cookie": oauthStateCookie(state) } : {}) });
+          return res.end();
+        }
+        const scope = (r.data as { credentialScope?: string } | undefined)?.credentialScope === "user" ? "user" : "workspace";
+        const { startIntegrationAuth } = await import("./integrations/oauth");
+        const out = await startIntegrationAuth(ctx, r.id, scope, integrationRedirectUri(req), returnTo);
+        await audit(ctx, "integration.authorize.start", r.id, { scope });
+        res.writeHead(303, { Location: out.authorizeUrl, "Cache-Control": "no-store", "Set-Cookie": oauthStateCookie(out.state, "/api/integrations/oauth") });
+        return res.end();
+      } catch (e) {
+        const f = oauthFailure(lang, e, "");
+        return sendOAuthPage(res, f.status, { ...base, ...(service ? { service } : {}), reason: f.reason });
       }
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
@@ -1142,9 +1219,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // 系统集成：发起 OAuth 授权：返回授权地址，并下发绑定这个浏览器的 state Cookie（只发给集成的回调路径）
     if (parts[0] === "integrations" && parts[1] && parts[2] === "oauth" && parts[3] === "start" && parts.length === 4 && method === "POST") {
       requireInteractive(ctx);
-      const b = parse(z.object({ scope: z.enum(["workspace", "user"]) }), await json(req, 5000));
+      const b = parse(z.object({ scope: z.enum(["workspace", "user"]), returnTo: z.string().max(512).optional() }), await json(req, 5000));
       const { startIntegrationAuth } = await import("./integrations/oauth");
-      const out = await startIntegrationAuth(ctx, parts[1], b.scope, integrationRedirectUri(req));
+      const out = await startIntegrationAuth(ctx, parts[1], b.scope, integrationRedirectUri(req), b.returnTo);
       await audit(ctx, "integration.authorize.start", parts[1], { scope: b.scope });
       res.setHeader("Set-Cookie", oauthStateCookie(out.state, "/api/integrations/oauth"));
       return send(res, { authorizeUrl: out.authorizeUrl });
@@ -1925,7 +2002,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "mcp" && parts[2] === "authorize" && method === "POST") {
       requireOwner(ctx);
       const r = await resource(ctx, parts[1], "mcp");
-      const { authorizationUrl } = await startMcpAuthorization(ctx, r.id, publicBaseUrl(req), oauthSignal(res));
+      const b = (await json(req, 5000)) as { returnTo?: unknown } | null;
+      const { authorizationUrl } = await startMcpAuthorization(ctx, r.id, publicBaseUrl(req), oauthSignal(res), { returnTo: safeReturnHash(b?.returnTo) });
       if (!authorizationUrl) return send(res, { authorized: true, authorizationUrl: null });
       await audit(ctx, "mcp.authorize.start", r.id);
       const state = authorizationUrl.searchParams.get("state");

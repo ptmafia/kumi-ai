@@ -146,6 +146,8 @@ export interface HostedSubmission {
   wait(context?: Context): Promise<SettledSubmissionRecord>;
   /** 还在排队 → 撤回（"aborted"）；已进入运行 → 中止这次运行（"run_aborted"）；已落定 → "settled" */
   abort(context?: Context): Promise<"aborted" | "run_aborted" | "settled">;
+  /** 只撤回排队中的（"aborted"）；已进入运行（"already_placed"）/ 已落定（"settled"）时什么也不做——「取消排队」用，不能顺手停掉整个运行 */
+  withdraw(context?: Context): Promise<"aborted" | "already_placed" | "settled">;
 }
 
 const isFenced = (e: unknown): e is SessionFencedError =>
@@ -507,6 +509,10 @@ export class HostedSession {
         if (r !== "already_placed") return r;
         await this.root.abort(context);
         return "run_aborted";
+      },
+      withdraw: async (context = cc) => {
+        this.assertOpen();
+        return sub.abort(context);
       },
     };
   }

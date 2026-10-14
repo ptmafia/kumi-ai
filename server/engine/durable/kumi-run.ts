@@ -80,7 +80,7 @@ import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
 import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission, type KeepLoadedTools, type SessionUse } from "./host.ts";
-import type { SettledSubmissionRecord } from "@earendil-works/pi-durable";
+import type { SettledSubmissionRecord, SubmissionId } from "@earendil-works/pi-durable";
 import {
   KUMI_TOOLS,
   initialToolSelection,
@@ -580,9 +580,13 @@ function laneShim(s: HostedSession, runId: string, workspaceId: string, by: stri
         emitQueue(workspaceId, runId);
         return { ok: true, value: { kind: "cancelled" } };
       }
-      const sub = await s.submission(entryId as never).catch(() => undefined);
+      // 排队显示里的 entryId 是提交号的十进制字符串；pi-durable 按数字作键取提交，字符串取不到（之前一直返回 not_found）
+      const n = /^\d+$/.test(entryId) ? Number(entryId) : NaN;
+      if (!Number.isSafeInteger(n)) return { ok: true, value: { kind: "not_found" } };
+      const sub = await s.submission(n as SubmissionId).catch(() => undefined);
       if (!sub) return { ok: true, value: { kind: "not_found" } };
-      const r = await sub.abort().catch(() => "settled" as const);
+      // withdraw 而不是 abort：已经进入运行的不能因为点了「取消排队」就停掉整个运行
+      const r = await sub.withdraw().catch(() => "settled" as const);
       return { ok: true, value: { kind: r === "aborted" ? "cancelled" : "already_consumed" } };
     },
   };

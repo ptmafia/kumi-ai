@@ -28,10 +28,15 @@ export function splitApprovalName(name: string): { source: string | null; name: 
  * - 找不到这个 Agent（例如已被删除）：才退回按名字拆。
  */
 export function approvalOrigin(
-  a: Pick<PendingApproval, "agentId" | "name">,
+  a: Pick<PendingApproval, "agentId" | "name" | "subtask">,
   sessionAgentId: string,
   agentName: (id: string) => string | undefined,
 ): { source: string | null; label: string } {
+  // 临时子任务的确认：执行的还是 Kumi 自己（agentId 相同），来源是子任务标题
+  if (a.subtask) {
+    const prefix = `${a.subtask} · `;
+    return { source: a.subtask, label: a.name.startsWith(prefix) ? a.name.slice(prefix.length) : a.name };
+  }
   if (a.agentId === sessionAgentId) return { source: null, label: a.name };
   const source = a.agentId ? agentName(a.agentId) : undefined;
   if (!source) {
@@ -170,7 +175,7 @@ export function ApprovalCard({
         <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
         {source && (
           <StatusPill tone="warn" icon={null}>
-            {t("来自子 Agent · {source}", { source })}
+            {approval.subtask ? t("来自子任务 · {source}", { source }) : t("来自子 Agent · {source}", { source })}
           </StatusPill>
         )}
       </header>

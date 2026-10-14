@@ -61,6 +61,8 @@ export type PendingApproval = {
   /** 原始工具名；"以后自动允许"写入的就是它 */
   tool?: string;
   agentId: string;
+  /** 来自临时子任务（run_subtasks）：子任务标题（名字前缀就是它） */
+  subtask?: string;
   args: unknown;
   /** "retry_after_interrupt"：上次执行到一半服务中断、结果未知的重试确认（并行分支 feat/orm-multi-database 引入） */
   reason?: string;

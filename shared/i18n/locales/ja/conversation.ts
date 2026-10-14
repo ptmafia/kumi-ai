@@ -703,5 +703,6 @@ const dict: Record<string, string> = {
   "没做成": "完了しませんでした",
   "同时做 1 件事": "1 件を同時に進行",
   "同时做 {n} 件事": "{n} 件を同時に進行",
+  "来自子任务 · {source}": "サブタスクから · {source}",
 };
 export default dict;

@@ -15,6 +15,7 @@ import { initialLive, liveReducer } from "../src/features/conversation/runState.
 import { workLayout } from "../src/features/conversation/workLayout.ts";
 import { WorkCard } from "../src/features/conversation/WorkCard.tsx";
 import { subtaskDegradedText } from "../src/features/conversation/subtaskSteps.ts";
+import { ApprovalCard, approvalOrigin } from "../src/features/conversation/ApprovalCard.tsx";
 import type { SubtaskDetails } from "../shared/subtasks.ts";
 
 const label = createLabeler([] as any, new Map());
@@ -127,4 +128,15 @@ test("刷新后：按工具结果的 details 与 subRuns 重建每件的状态�
   const html = renderToStaticMarkup(h(WorkCard, { card, defaultExpanded: true }));
   assert.match(html, /同时做 3 件事/);
   assert.doesNotMatch(html, /data-work-subtask="Meta/);
+});
+
+test("确认卡：来自子任务的写明「来自子任务 · <标题>」，标题里去掉前缀；call_agent 的照旧「来自子 Agent」", () => {
+  const a = { actionId: "act1", name: "Meta 上周表现 · 暂停广告", tool: "tool_pause", agentId: "kumi", subtask: "Meta 上周表现", args: { platform: "meta" } } as any;
+  const o = approvalOrigin(a, "kumi", () => "Kumi");
+  assert.deepEqual(o, { source: "Meta 上周表现", label: "暂停广告" });
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval: a, source: o.source, label: o.label, timeoutSeconds: 1800, canEdit: true, onDecide: () => undefined } as any));
+  assert.match(html, /来自子任务 · Meta 上周表现/);
+  assert.doesNotMatch(html, /来自子 Agent/);
+  // 自己的调用（agentId 相同、没有 subtask）：名字原样
+  assert.deepEqual(approvalOrigin({ ...a, subtask: undefined, name: "MCP · 查询" }, "kumi", () => "Kumi"), { source: null, label: "MCP · 查询" });
 });

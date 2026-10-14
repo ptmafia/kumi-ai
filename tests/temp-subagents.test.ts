@@ -342,6 +342,7 @@ test("确认不可绕过：子任务里要确认的工具出确认卡（转发�
     }
     assert.equal(req.length, 2, "两张确认卡都转发到顶层运行");
     assert.deepEqual(req.map((x) => x.name.split(" · ")[0]).sort(), ["停 Google", "停 Meta"], "确认卡写明来自哪个子任务");
+    assert.deepEqual(req.map((x) => x.subtask).sort(), ["停 Google", "停 Meta"], "转发的确认带子任务标题");
     assert.equal(calls, 0, "批准前不执行");
     const meta = req.find((x) => x.name.startsWith("停 Meta"));
     const google = req.find((x) => x.name.startsWith("停 Google"));

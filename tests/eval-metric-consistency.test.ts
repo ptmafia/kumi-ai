@@ -199,3 +199,23 @@ test("卡片：引用数据表（表格资产、query_table、附件）的数字
   );
   assert.deepEqual(bad, { labeled: 4, consistent: 0 });
 });
+
+// 门槛最终跑表（sonnet K05-3）：日文提问时卡片列名写 compute_metric 结果 display 里的「広告費」（场景「双 11」的「花费」翻过来的），
+// 原来只认中文标题与同义词：「広告費」只对上公共本体「花费」的日文同义词，引用的却是场景的「花费」→ 判不一致，要求重发两次。
+// 指标标题的英文 / 日文译名（同一部术语词典）也算这个指标的叫法；手写数字照样不一致。
+test("卡片：标签写指标标题的日文 / 英文译名，引用同一指标的 compute_metric 结果算一致", () => {
+  const vocab: MetricVocab[] = [
+    { name: "spend", title: "花费", synonyms: ["広告費"], perspective: "platform" },
+    { name: "double11.d11_spend", title: "花费", synonyms: ["广告花费", "消耗"], perspective: "platform" },
+  ];
+  const st: Record<string, StepSource> = {
+    call_d: { stepId: "call_d", label: "x", ok: true, text: "", value: { rows: [{ value: 97200 }, { value: 194400 }], total: { value: 291600 } }, metric: { name: "double11.d11_spend", title: "花费", perspective: "platform", version: 1, scope: "double11", mode: "stored", platforms: [] } },
+  };
+  const look = (id: string) => st[id];
+  const ja = cardMetricConsistency(spec({ type: "table", title: "双11 チャネル別広告費", data: { columns: [{ key: "c", label: "チャネル", type: "text" }, { key: "s", label: "広告費", type: "currency" }], rows: { $ref: "call_d#/rows", map: { c: "/group/p", s: "/value" } } } }), look, vocab);
+  assert.deepEqual(ja, { labeled: 2, consistent: 2 });
+  const en = cardMetricConsistency(spec({ type: "kpi", title: "x", data: { items: [{ label: "Ad spend", value: { $ref: "call_d#/total/value" } }] } }), look, vocab);
+  assert.deepEqual(en, { labeled: 1, consistent: 1 });
+  const bad = cardMetricConsistency(spec({ type: "kpi", title: "x", data: { items: [{ label: "広告費", value: 291600 }] } }), look, vocab);
+  assert.deepEqual(bad, { labeled: 1, consistent: 0 });
+});

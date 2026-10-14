@@ -13,6 +13,7 @@
 import type { CardSpec } from "../cards/types.ts";
 import type { SourceLookup, StepSource } from "../cards/resolve.ts";
 import { getPointer, isCalc, isObject, isRef, matchesAny, splitRef } from "../cards/values.ts";
+import { translateTerms } from "./term-dictionary.ts";
 
 /** 本体指标的叫法：全名、标题、同义词；口径与对照（counterpart / variantOf 用全名） */
 export type MetricVocab = {
@@ -39,7 +40,11 @@ export const metricNorm = (s: string) =>
     .toLowerCase()
     .replace(/[\s\p{P}\p{S}]+/gu, "");
 
-const formsOf = (m: MetricVocab) => [m.title, ...(m.synonyms ?? []), m.name].map(metricNorm).filter((f) => f.length >= 2);
+/**
+ * 一个指标的叫法：标题、同义词、名字，加上标题的英文 / 日文译名（同一部术语词典，compute_metric 结果的 display 就是它；
+ * 门槛最终跑表 sonnet K05-3：日文卡片列名「広告費」原来对不上场景的「花费」）
+ */
+const formsOf = (m: MetricVocab) => [m.title, translateTerms(m.title, "en"), translateTerms(m.title, "ja"), ...(m.synonyms ?? []), m.name].map(metricNorm).filter((f) => f.length >= 2);
 
 /** 标签对上的指标（取最长的叫法；同样长的都算） */
 export function matchMetrics(label: string, vocab: MetricVocab[]): MetricVocab[] {

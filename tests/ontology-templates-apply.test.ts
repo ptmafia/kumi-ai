@@ -103,6 +103,16 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
   assert.equal(pr.v, 1);
 });
 
+test("本体总览的场景行计数与场景详情同一口径：对象类型 = 自己的 + 引用的公共类型，指标 = 自己的 + 引用带来的公共指标（走查 9：列表写 0、概览写 3 / 9）", async () => {
+  const { presentOntology } = await import("../server/ontology/defs.ts");
+  const promo = (await listOntologies(ctx, "zh")).scenarios.find((x) => x.slug === "promo")!;
+  const d = await presentOntology(ctx, await getOntology(ctx, promo.id));
+  assert.equal(promo.uses, 4);
+  assert.equal(promo.types, d.counts.types + (d.data.draft.uses?.length ?? 0));
+  assert.equal(promo.metrics, d.counts.metrics);
+  assert.ok(promo.metrics > 0, "引用的公共类型带来了公共指标");
+});
+
 test("数据接入清单：按接通后能多回答的题排序——接入 GA4（2 道，用集成构建助手接入）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
   const d = await dataAccess(ctx, "zh");
   assert.equal(d.questions, 15);

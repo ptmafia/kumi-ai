@@ -43,7 +43,9 @@ export type OntologySummary = {
   slug: string;
   v: number;
   dirty: boolean;
+  /** 场景：自己的 + 引用的公共类型（与详情页同一口径，listOntologies 补算） */
   types: number;
+  /** 场景：自己的（不算复用）+ 引用带来的公共指标（同上） */
   metrics: number;
   actions: number;
   /** 场景：引用的公共类型数 */
@@ -192,13 +194,41 @@ export function summaryOf(a: AssetMeta & { permission: Level }): OntologySummary
   };
 }
 
+/**
+ * 场景行的对象类型 / 指标数与场景详情（presentOntology + 详情页页签）同一口径（走查 9：列表写 0、概览写 3 / 9）：
+ * 对象类型 = 自己的 + 引用的公共类型，指标 = 自己的（不算复用）+ 按公共本体已发布定义看得到的公共指标。
+ * 只为有引用或有指标的场景读草稿：公共本体一次、场景草稿一次批量读，不逐个查。
+ */
+async function scenarioScopeCounts(scenarios: AssetMeta[], coreAsset: AssetMeta | null): Promise<Map<string, { types: number; metrics: number }>> {
+  const out = new Map<string, { types: number; metrics: number }>();
+  const need = scenarios.filter((a) => a.locatorId && (num(a.summary.uses) > 0 || num(a.summary.metrics) > 0));
+  if (!need.length) return out;
+  const coreLoc = coreAsset?.locatorId;
+  const ids = [...need.map((a) => a.locatorId!), ...(coreLoc ? [coreLoc] : [])];
+  const rows = await repo(AssetOntologies).find({ where: { id: In(ids) }, select: { id: true, draft: true, published: true, settings: true } });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const c = coreLoc ? byId.get(coreLoc) : undefined;
+  const corePub = c?.published ? parseStoredDef(c.published, c.settings) : null;
+  for (const a of need) {
+    const r = byId.get(a.locatorId!);
+    if (!r?.draft) continue;
+    const draft = parseStoredDef(r.draft, r.settings);
+    const uses = draft.uses ?? [];
+    // 与 presentOntology 一致：引用的类型里至少有一个在公共本体已发布定义里，才算公共指标
+    const sharedMetrics = corePub && uses.some((u) => corePub.types.some((t) => t.name === u)) ? coreMetricsInScope(draft, corePub).size : 0;
+    out.set(a.id, { types: draft.types.length + uses.length, metrics: draft.metrics.filter((m) => !isMetricReuse(m)).length + sharedMetrics });
+  }
+  return out;
+}
+
 /** 总览：公共本体（第一次访问时自动建）与看得到的场景（按更新时间倒序） */
 export async function listOntologies(ctx: Context, locale: Locale = "zh"): Promise<{ core: OntologySummary | null; coreTrashed: { id: string; name: string; deletedAt: number } | null; scenarios: OntologySummary[] }> {
   const core = await ensureCore(ctx, locale);
   const trashed = core ? null : await coreRow(ctx);
   const all = await listAssets(ctx, { kinds: ["ontology"] });
   const bound = await boundAgents(ctx, all.map((a) => a.id));
-  const summaries = all.map((a) => ({ ...summaryOf(a), agents: bound.filter((b) => b.ontologyIds.includes(a.id)).length }));
+  const scoped = await scenarioScopeCounts(all.filter((a) => a.summary.layer !== "core"), core);
+  const summaries = all.map((a) => ({ ...summaryOf(a), ...scoped.get(a.id), agents: bound.filter((b) => b.ontologyIds.includes(a.id)).length }));
   return {
     core: summaries.find((s) => s.layer === "core") ?? null,
     coreTrashed: trashed?.deletedAt ? { id: trashed.id, name: trashed.name, deletedAt: Number(trashed.deletedAt) } : null,

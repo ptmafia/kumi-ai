@@ -2,6 +2,7 @@
 // 必须是 compute_metric 算出来的那个口径的数（shared/ontology/metric-consistency.ts 的 textMetricConsistency，与评估同一套）。
 // 对不上（数字没跟口径名、写了分子分母、差额这类拼出来的数）时由运行保护补一轮，让模型按口径名重写回答。
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "../../shared/ontology/metric-consistency.ts";
+import { countMismatch, type CountFact, type GroupValues } from "../../shared/ontology/count-claims.ts";
 import { basisFamilies } from "./basis.ts";
 import { measureOf, type OntologyRuntime } from "./runtime.ts";
 
@@ -18,6 +19,24 @@ export function noteComputed(runId: string, result: unknown): void {
   const p = metricParts(result);
   if (p) partsByRun.set(runId, [...(partsByRun.get(runId) ?? []), p]);
   if (partsByRun.size > 500) partsByRun.delete(partsByRun.keys().next().value as string);
+  const g = groupValues(result);
+  if (g) groupsByRun.set(runId, [...(groupsByRun.get(runId) ?? []), g]);
+  if (groupsByRun.size > 500) groupsByRun.delete(groupsByRun.keys().next().value as string);
+}
+
+/** 每次运行算过的分组结果（rows 里有值的 ≥ 2 行）：核对「N 个…在 X 以上」这类计数用（门槛 H01-2）；只留最近的 500 次运行 */
+const groupsByRun = new Map<string, GroupValues[]>();
+function groupValues(result: unknown): GroupValues | null {
+  if (!isObj(result) || !isObj(result.metric) || !Array.isArray(result.rows)) return null;
+  const values = result.rows.map((r) => (isObj(r) ? r.value : null)).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  if (values.length < 2) return null;
+  const title = typeof result.metric.title === "string" && result.metric.title ? result.metric.title : String(result.metric.name ?? "");
+  return { title, values };
+}
+
+/** 回答里的计数说法与这次运行的分组结果对不上：返回按结果数出的个数；对得上或没法核对返回 null */
+export function countMismatchOfRun(reply: string, runId: string): CountFact[] | null {
+  return countMismatch(reply, groupsByRun.get(runId) ?? [])?.facts ?? null;
 }
 
 /** 每次运行算过的指标结果里的分子 / 分母 / 值（核对度量名后面的数用；只留最近的 500 次运行） */

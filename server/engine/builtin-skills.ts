@@ -42,19 +42,32 @@ function digestOf(files: Record<string, string>): string {
   );
 }
 
+/** 内置技能文件的摘要（构建时内嵌、进程内不变：按名字缓存，每次运行开始不再重算）；没有这个内置技能返回 undefined */
+const digests = new Map<string, string>();
+export function builtinDigest(name: string): string | undefined {
+  const files = BUILTIN_SKILLS[name];
+  if (!files) return undefined;
+  let d = digests.get(name);
+  if (!d) digests.set(name, (d = digestOf(files)));
+  return d;
+}
+
 const installing = new Map<string, Promise<Resource<SkillConfig> | undefined>>();
 
-/** 确保工作空间里装着这份内置技能（同一工作空间并发调用只装一次）。 */
-export async function ensureBuiltinSkill(ctx: Context, name: string): Promise<Resource<SkillConfig> | undefined> {
+/**
+ * 确保工作空间里装着这份内置技能（同一工作空间并发调用只装一次）。known：调用方已经列出的工作空间技能（builtinSkillsFor 一次列好
+ * 给每个技能用，N03：原来每个技能各列一次）；不给就自己列。
+ */
+export async function ensureBuiltinSkill(ctx: Context, name: string, known?: Resource[]): Promise<Resource<SkillConfig> | undefined> {
   const files = BUILTIN_SKILLS[name];
   if (!files) return undefined;
   const key = `${ctx.workspaceId}\0${name}`;
   const inflight = installing.get(key);
   if (inflight) return inflight;
   const p = (async () => {
-    const existing = (await resources(ctx, "skill")).find((s) => s.name === name) as Resource<SkillConfig> | undefined;
+    const existing = (known ?? (await resources(ctx, "skill"))).find((s) => s.name === name) as Resource<SkillConfig> | undefined;
     if (existing && !isBuiltinSkill(existing)) return undefined;
-    if (existing && existing.data.digest === digestOf(files)) return existing;
+    if (existing && existing.data.digest === builtinDigest(name)) return existing;
     const bytes: Record<string, Uint8Array> = {};
     for (const [path, content] of Object.entries(files)) bytes[path] = Buffer.from(content, "utf8");
     // 内置技能由系统安装：用工作空间所有者身份写资源（运行者可能只是编辑者，安装不该因此失败）
@@ -84,9 +97,12 @@ export async function builtinNamesFor(ctx: Context, cfg: BuiltinFlags): Promise<
 /** 这个 Agent 本次运行带哪些内置技能（已确保装进工作空间）。安装失败的跳过，不让运行失败。 */
 export async function builtinSkillsFor(ctx: Context, cfg: BuiltinFlags): Promise<Resource<SkillConfig>[]> {
   const out: Resource<SkillConfig>[] = [];
-  for (const name of await builtinNamesFor(ctx, cfg)) {
+  const names = await builtinNamesFor(ctx, cfg);
+  // 工作空间的技能只列一次，给每个内置技能判断（N03 热启动：原来每个技能各列一次）
+  const known = names.length ? await resources(ctx, "skill") : [];
+  for (const name of names) {
     try {
-      const s = await ensureBuiltinSkill(ctx, name);
+      const s = await ensureBuiltinSkill(ctx, name, known);
       if (s) out.push(s);
     } catch (e) {
       console.warn(`[builtin-skills] 安装内置技能 ${name} 失败，本次不带它：` + (e instanceof Error ? e.message : String(e)));

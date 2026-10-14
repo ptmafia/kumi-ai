@@ -30,7 +30,8 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { computedOfRun, computedPool, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { computedOfRun, computedPool, countMismatchOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { metricMentioned } from "../ontology/basis.ts";
 import { textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
 import { implementationLeaks } from "../../shared/implementation-leak.ts";
 import { cardFactsOfRun } from "./cards/card-facts.ts";
@@ -42,7 +43,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, NOTICE_REWRITE, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
@@ -129,9 +130,11 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup" | "cardText" | "leak";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak";
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
+  /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
+  answerTexts?: string[];
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -635,7 +638,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup" | "cardText" | "leak"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak"; content: string };
 
 const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
 const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
@@ -704,6 +707,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   const text = assistantText(last);
   let kind: AskNudge["kind"] | null = null;
   // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
+  const answer = [...(st.answerTexts ?? []), text].join("\n");
+  const question = rec.tc.userText ?? st.question;
   if (hasToolMarkup(text)) kind = "markup";
   else if (swallowedToolCall(last)) kind = "swallowed";
   else if (!canWrapUp(rec)) kind = null;
@@ -711,13 +716,52 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (saysWillUseTool(text, tools)) kind = "intent";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
-  else if (cardTextProblem(rec.runId, text, st.question)) kind = "cardText";
-  else if (implementationLeaks(text, { tools, names: ontologyNames(rec), question: st.question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
+  // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
+  else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
+  else if (implementationLeaks(answer, { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
+  // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
+  // 计数说法看这次回答的整段文字（结论常写在出卡片之前，收尾那条只剩「需要再看吗」）
+  const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun(answer, rec.runId) : null;
+  if (counted) kind = "count";
+  else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : TOOL_REMINDERS[kind][lang] };
+}
+
+// ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）
+
+/** 只是看本体说明、不取数的工具（这次运行只调过这些 = 没有取数） */
+const LOOK_ONLY = new Set(["describe_ontology", "resolve_entity", "report_ontology_gap"]);
+// i18n-ignore：按用户的话 / 回答的文字认
+/** 问的是口径、定义、算法本身，或要建议、原因（不是要数） */
+const ASKS_DEFINITION = /(怎么|如何)(算|计算|定义|统计|提升|提高|优化|改进)|是什么|什么意思|含义|定义|区别|差别|公式|算法|口径是|是指|为什么|为何|建议|\b(what does|what is the definition|how is .{0,30} (calculated|defined)|difference between|why|how (do|can|should) (i|we) (improve|increase|raise))\b|(とは|意味|定義|違い|計算方法|なぜ|改善)/i;
+/** 回答以「需要的话我现在就算」这类提议收尾 */
+const OFFER_TO_FETCH = /(需要的话|如果需要|要不要|要我|我可以|可以帮你|我现在就|现在就|我这就|这就)[^。！？!?\n]{0,30}(算|取数|取一下|查一下|拉一下|拆一下|拆开|跑一下|列出|列一下|统计|调出)|\b(want me to|shall i|should i|i can|i could|let me know if)\b[^.?!\n]{0,50}\b(calculate|compute|pull|run|fetch|get|break)\b|(計算|集計|取得|算出)(しましょうか|しますか|できます)/i;
+/** 回答说了没有这部分数据（没接入、缺数据）：不是没取数的问题 */
+const NO_DATA = /没有(这部分|相关|对应|这个|该)?[^。！？!?\n]{0,6}数据|还没(有)?接入|没(有)?接入|未接入|缺(少)?[^。！？!?\n]{0,6}数据|\bno data\b|not (yet )?connected|データ(が|は)(ありません|ない)|未接続/i;
+
+/** 问某个指标的数，这次运行只看了本体说明（至少一次 describe_ontology）、没取数也没问，回答以提议去算收尾 */
+function offeredInsteadOfFetching(rec: RunRecord, text: string): boolean {
+  const user = rec.tc.userText ?? "";
+  if (!rec.tc.ontology || !user || ASKS_DEFINITION.test(user) || !metricMentioned(rec.tc.ontology, user)) return false;
+  const called = [...guardOf(rec).keyOf.values()].map((k) => k.split("\0")[0]);
+  if (!called.includes("describe_ontology") || called.some((n) => !LOOK_ONLY.has(n))) return false;
+  return OFFER_TO_FETCH.test(text) && !NO_DATA.test(text);
+}
+
+/**
+ * 这次回答已经写出的文字（会话里保存的每条消息按顺序过一遍，durable 的事件投递调用）：助手消息的文字算进去；出卡片（show_card）的
+ * 结果不打断；别的工具结果（取数）、用户消息（含提醒）清空重来——之前写的是取数前的话。与会话详情 supersededEntries 认「整段回答」同一口径。
+ */
+export function noteAnswerMessage(rec: RunRecord, role: string | undefined, m: { content?: unknown; toolName?: string } | undefined): void {
+  const st = guardOf(rec);
+  if (role === "assistant") {
+    const text = assistantText(m);
+    if (text.trim()) st.answerTexts = [...(st.answerTexts ?? []), text];
+  } else if (!(role === "toolResult" && m?.toolName === "show_card")) st.answerTexts = [];
 }
 
 /** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
@@ -725,7 +769,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "fetch" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

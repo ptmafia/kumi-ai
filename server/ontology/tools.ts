@@ -18,12 +18,12 @@ import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
 import { getOntology } from "./defs.ts";
-import { loadRuntime, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
+import { loadRuntime, measureOf, type OntologyRuntime, type RuntimeMeasure, type RuntimeSegment, type RuntimeType } from "./runtime.ts";
 import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { computeMetric, dimensionTitle, findMetric, rankOptions, rankRows, type MetricResult, type MetricTotal } from "./metrics.ts";
+import { computeMetric, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -35,6 +35,7 @@ import { metricNotes, queryNotes } from "./notes.ts";
 import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
+import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
 import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
 import type { MetricVocab } from "../../shared/ontology/metric-consistency.ts";
@@ -759,6 +760,8 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     res.rows = res.rows.filter((r) => r.value !== null && HAVING[having.op](r.value, having.value)).sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
     (res as MetricResult & { having?: unknown }).having = { op: having.op, value: having.value, matched: res.rows.length, of: all };
   }
+  // 分组结果按值从高到低的名单、问题里的阈值上下各几个（门槛 H01-2：模型自己数「几个在 2 以上」数错）；按时间拆的不排
+  const valueRanks = params.groupBy?.length && !params.grain ? valueRanking(res.rows, questionThresholds(o.userText ?? "")) : null;
   // 排名（「上周 ROAS 最差的 3 个活动」）：服务端排好、给名次与前 N 个的合计，模型不用自己挑、自己加
   const order = params.groupBy?.length ? (params.order ?? (params.limit ? "desc" : undefined)) : undefined;
   const limit = order && params.limit && Number.isFinite(params.limit) ? Math.min(100, Math.max(1, Math.floor(params.limit))) : undefined;
@@ -781,8 +784,11 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...rest,
     metric: { ...rest.metric, ...(synonyms.length ? { synonyms } : {}) },
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
+    ...(valueRanks ?? {}),
     answerNotes: [
       ...metricAnswerNotes(res),
+      ...[unscopedOptionNote(rt, res.metric.name, params, o.userText)].filter((x): x is string => !!x),
+      ...(valueRanks ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
       ...(having
         ? [zh("rows 只留了值 {op} {value} 的 {n} 个分组（共 {of} 个），已按值从高到低排：名单照 rows 原样列全，一个都不要漏；用 show_card 表格列出（每行用 $ref 引用 rows 里的值），来源写 source", { op: having.op, value: having.value, n: res.rows.length, of: (res as MetricResult & { having?: { of: number } }).having!.of })]
         : []),
@@ -795,6 +801,44 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(currencyWarning ? { currencyWarning: inLang(currencyWarning.message, currencyWarning.params) } : {}),
     ...(sourceErrors?.length ? { sourceErrors: sourceErrors.map((x) => ({ source: x.source, code: x.code, message: inLang(x.message, x.params), ...(x.next ? { next: x.next } : {}) })) } : {}),
   };
+}
+
+/** 选项的叫法在这句话里出现了没有：纯英文 / 数字按整词（「Meta」不认「Metadata」），其余按子串；至少两个字 */
+function optionNamed(label: string, text: string): boolean {
+  const t = label.trim();
+  if (t.length < 2) return false;
+  if (/^[A-Za-z0-9 ._-]+$/.test(t)) return new RegExp(`(^|[^A-Za-z0-9])${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*")}(?![A-Za-z0-9])`, "i").test(text);
+  return text.includes(t);
+}
+
+/**
+ * 问的是某个维度选项（「Meta」「金卡」），这次却没按那个维度筛选或分组：数字是全部的合计（门槛重跑 ds H01-3：「双 11 Meta 表现如何」
+ * 只算了全部 20 个活动，回答当成了 Meta 的数）。返回给模型的说明；没有这种情况返回 null。
+ */
+export function unscopedOptionNote(rt: OntologyRuntime, metricName: string, params: Pick<MetricArgs, "groupBy" | "filters">, userText: string | undefined): string | null {
+  const m = rt.metrics.get(metricName);
+  const text = (userText ?? "").normalize("NFKC");
+  if (!m || !text.trim()) return null;
+  const def = m.def as { measure?: string; numerator?: string; dimensions?: string[] };
+  const measure = def.measure ?? def.numerator;
+  const typeName = measure ? measureOf(rt, m, measure)?.onType : undefined;
+  if (!typeName) return null;
+  const declared = def.dimensions ?? [];
+  const used = new Set([...(params.groupBy ?? []), ...Object.keys(params.filters ?? {})].map((k) => declaredDimension(rt, typeName, declared, k) ?? k));
+  for (const dim of declared) {
+    if (used.has(dim)) continue;
+    const d = resolveDimension(rt, typeName, dim);
+    const prop = d && (d.kind === "prop" || d.kind === "path") ? d.prop : null;
+    const options = (prop as { options?: { value: string; label?: string }[] } | null)?.options ?? [];
+    const hit = options.find((o) => optionNamed(o.label ?? o.value, text) || optionNamed(o.value, text));
+    if (hit)
+      return zh("用户问的是「{label}」（{dim}），这次没有按它筛选或分组，数字是全部的合计：要「{label}」的数就加 filters（{\"{dim}\": \"{value}\"}）或按它 groupBy 重算，不要把全部的合计当成「{label}」的", {
+        label: hit.label ?? hit.value,
+        dim,
+        value: hit.value,
+      });
+  }
+  return null;
 }
 
 export type ResolveArgs = { text: string; type?: string; limit?: number; context?: string };

@@ -69,6 +69,7 @@ import {
   guardOf,
   loopGuardTurnEnd,
   markNudged,
+  noteAnswerMessage,
 } from "../loop-guard.ts";
 import { turnLimitReached } from "../generation.ts";
 import { withToolHistoryGuard } from "../generation.ts";
@@ -102,7 +103,7 @@ import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 import { resendNarration, wrongLanguageNarration } from "./read.ts";
-import { cardResendRequested } from "../../../shared/run-guard.ts";
+import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
 
@@ -393,7 +394,7 @@ const toolTasks = new Map<string, TaskId>();
 /** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
 const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
 /** 每个运行这一段回答的助手消息（上一次取数之后起，出卡片不算取数）：要求重写的提醒到来时，界面去掉它们的文字 */
-const answerOf = new Map<string, { id: string; calls: boolean }[]>();
+const answerOf = new Map<string, { id: string; calls: boolean; text?: string; hidden?: boolean }[]>();
 /** 上一条工具结果是要求重发的 show_card 的运行（重发前只有过程话的文字当场去掉） */
 const cardResendOf = new Set<string>();
 /** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
@@ -451,8 +452,18 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
         continue;
       }
       const msg = ev.data.data as { content?: { type?: string }[]; toolName?: string } | undefined;
+      // 这次回答已经写出的文字（收尾时核对「N 个…在 X 以上」看整段，门槛 H01-2）
+      const live = runOf(runId);
+      if (live) noteAnswerMessage(live, String(ev.data.role ?? ""), msg as never);
       if (ev.data.role === "assistant") {
-        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall") }]);
+        const text = Array.isArray(msg?.content) ? (msg.content as { type?: string; text?: string }[]).map((b) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "";
+        // 同一段回答里结论又原样写了一遍：前一遍的文字当场去掉（带调用的只去掉文字；会话详情由 supersededEntries 同样处理，门槛重跑 H01-1）
+        for (const x of answerOf.get(runId) ?? [])
+          if (!x.hidden && repeatsAnswer(x.text, text)) {
+            x.hidden = true;
+            emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
+          }
+        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall"), text }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
         if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {

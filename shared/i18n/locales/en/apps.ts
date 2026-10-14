@@ -282,6 +282,7 @@ const dict: Record<string, string> = {
   "应用用到了「{scope}」，但 kumi-app.json 没有申请这项权限。请补上后重新发布，其他内容不用改。": "The app uses \"{scope}\", but kumi-app.json doesn't request it. Add the permission and republish; nothing else needs to change.",
   "已授予「{scope}」，应用已重新加载": "Granted \"{scope}\". The app has reloaded.",
   "「{name}」已更新到 v{n}，已重新加载": "\"{name}\" was updated to v{n} and has reloaded.",
+  "「{name}」的 v{n} 正在上线，稍后自动换上": "\"{name}\" v{n} is going live. It will load here automatically in a moment.",
   "Kumi 托管地址 · {address}": "Kumi-hosted address · {address}",
   "旧地址会立即失效，收藏或嵌入的旧链接都打不开。显示名、版本、分享和安装不变。": "The old address stops working right away, so bookmarks and embeds using it break. The display name, version, sharing, and installs stay the same.",
   "执行环境空闲一段时间后被回收了，预览的项目要重新准备。点「重新打开预览」，Kumi 会把它重新搭起来并打开。": "The workspace was recycled after being idle, so the preview project needs to be set up again. Click \"Reopen preview\" and Kumi will rebuild it and open it.",

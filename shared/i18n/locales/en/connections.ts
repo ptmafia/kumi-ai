@@ -25,7 +25,6 @@ const dict: Record<string, string> = {
   "还没有工具": "No tools yet",
   "还没有 MCP 服务": "No MCP servers yet",
   "添加一个带参数定义的 HTTP 工具，Agent 就能调用你的业务接口。": "Add an HTTP tool with a parameter definition so agents can call your business APIs.",
-  "填好服务地址、连接方式和密钥，保存并测试连接后就能看到可用工具。": "Enter the server URL, transport, and secret, then save and test the connection to see the available tools.",
   "请联系工作空间所有者添加。": "Ask the workspace owner to add one.",
   "没有匹配「{query}」的 MCP 服务": "No MCP servers match \"{query}\"",
   "没有匹配「{query}」的工具": "No tools match \"{query}\"",
@@ -490,5 +489,7 @@ const dict: Record<string, string> = {
   "技能已上传，Kumi 做相关任务时会用上": "Skill uploaded. Kumi will use it for related tasks.",
   "每次上传一个技能。支持标准 SKILL.md 和 ZIP 技能包，保留 references/、assets/ 与 scripts/。": "Upload one skill at a time. Standard SKILL.md files and ZIP skill packages are supported; references/, assets/ and scripts/ are kept.",
   "下载示例 SKILL.md": "Download sample SKILL.md",
+  "点「接入 MCP」，告诉 Kumi 你要接哪个服务。": "Click \"Connect MCP\" and tell Kumi which service you want to connect.",
+  "请联系工作空间所有者接入 MCP 服务。": "Ask the workspace owner to connect MCP services.",
 };
 export default dict;

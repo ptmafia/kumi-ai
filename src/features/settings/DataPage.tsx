@@ -54,7 +54,7 @@ export function SandboxSection({ ready }: { ready: boolean }) {
       {ready ? (
         <>
           <p className="m-0 text-ui text-ink-2">{t("会话空闲一段时间后，环境里的临时文件会被清掉；要保留的请存到资产库。")}</p>
-          <p className="m-0 text-ui text-ink-2">{t("代码执行要不要逐次确认跟着确认方式（Kumi 的在「Kumi 助手 → 权限与执行」里设，专用 Agent 的在它的「代码执行前确认」里设），运行技能里的脚本每次都要确认。")}</p>
+          <p className="m-0 text-ui text-ink-2">{t("代码执行要不要逐次确认跟着确认方式（Kumi 在「Kumi 助手 → 权限与执行」里设；专用 Agent 各自在「代码执行前确认」里设），运行技能里的脚本每次都要确认。")}</p>
         </>
       ) : (
         <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{t("平台还没有开通执行服务，这些能力暂时用不了。请联系平台管理员。")}</p>

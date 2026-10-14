@@ -11,7 +11,7 @@ import { ApiError, audit, type Context } from "../store";
 import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts";
 import { changeOpSchema } from "../../shared/ontology/schema.ts";
 import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
-import { lintDef } from "../../shared/ontology/lint.ts";
+import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import type { ExprCheck } from "../../shared/ontology/validate.ts";
 import { type StructureProblem, completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates } from "../../shared/ontology/structure-check.ts";
@@ -509,7 +509,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     return { ok: false, refusal: heldCore ? heldOnlyText(heldCore) : "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
   // 场景里引用的公共类型、公共类型的负责人：用公共本体里的标题（走查 11 G6）
   const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
-  const lintErrors = lintDef(after)
+  const lintErrors = scopedLint(after, layer)
     .filter((i) => i.severity === "error")
     .map((i) => zh(i.message, i.params));
   return {

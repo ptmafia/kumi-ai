@@ -140,3 +140,39 @@ test("不该变：影响数字的字段（乘数、指标上的 filter、期间�
   const ok = completeChange({ id: "", op: "add", kind: "guidance", name: "g", value: { name: "g", text: "t" } } as ChangeOp, ctx);
   assert.deepEqual(ok.filled, []);
 });
+
+// ── 修后复测发现（sonnet O1 / O2 的退回）──
+
+test("复测 sonnet O1：场景里的指标引用公共本体的度量能保存（以前 lintDef 不知道公共本体，报「找不到度量」，列出的现有度量里却有它）", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  // 另一个工作空间：公共本体只有 baseDef，发布后建场景（场景按已发布的公共本体解析）
+  const { ctx: o2 } = await seedWorkspace({ workspaceId: "ws_replay_sc", userId: "u_replay_sc", name: "R2" });
+  const c0 = await getOntology(o2, "core");
+  await saveDraft(o2, "core", { definition: baseDef(), expectedDraftHash: c0.data.draftHash });
+  await publish(o2, "core", { expectedDraftHash: ontologyData(await getOntology(o2, "core")).draftHash });
+  const sc = await createScenario(o2, { name: "预算复盘", slug: "budget_rv", description: "复盘", uses: ["initiative"] });
+  const owner2 = o2;
+  const p = await planChangeSet(owner2, { target: sc.id, changes: [{ op: "add", kind: "metric", name: "budget_avg", value: { title: "平均预算", description: "预算合计 ÷ 预算合计（测试）", type: "ratio", numerator: "budget_sum", denominator: "budget_sum", dimensions: [], grains: ["day"] } }] });
+  assert.equal(p.ok, true, (p as { refusal?: string }).refusal);
+  // 不该变：真的不存在的度量照样退回
+  const bad = await planChangeSet(owner2, { target: sc.id, changes: [{ op: "add", kind: "metric", name: "nope", value: { title: "不存在", description: "d", type: "simple", measure: "no_such_measure", dimensions: [], grains: ["day"] } }] });
+  assert.equal(bad.ok, false);
+  assert.match((bad as { refusal: string }).refusal, /找不到度量「no_such_measure」/);
+});
+
+test("复测 sonnet O1#3 / O2#3：类型没写显示名用主键里的文字属性；AI 指令的正文写在 description 里按 text；场景引用不存在的类型时列出公共本体能引用的类型", () => {
+  const ctx = { draft: baseDef() };
+  const t = completeChange({ id: "", op: "add", kind: "type", name: "creator_sales", value: { title: "达人成交", description: "d", primaryKey: ["display_name", "campaign"], properties: [{ name: "display_name", title: "达人昵称", type: "text" }, { name: "campaign", title: "活动", type: "text" }, { name: "orders", title: "单数", type: "number" }] } } as ChangeOp, ctx);
+  assert.equal((t.change.value as Record<string, unknown>).titleProperty, "display_name");
+  const kept = completeChange({ id: "", op: "add", kind: "type", name: "x", value: { title: "X", primaryKey: ["id"], titleProperty: "name", properties: [{ name: "id", title: "编号", type: "text" }] } } as ChangeOp, ctx);
+  assert.equal((kept.change.value as Record<string, unknown>).titleProperty, "name", "不该变：写了的不动");
+  const g = completeChange({ id: "", op: "add", kind: "guidance", name: "repurchase_rate_guide", value: { title: "复购率怎么算", description: "被问到复购率时：分子是复购会员", triggers: ["复购率"] } } as ChangeOp, ctx);
+  assert.equal((g.change.value as Record<string, unknown>).text, "被问到复购率时：分子是复购会员");
+  const core = { ...baseDef(), types: [...baseDef().types, { name: "member", title: "会员", kind: "entity", origin: "native", storage: "live", primaryKey: ["id"], titleProperty: "id", properties: [{ name: "id", title: "编号", type: "text" }] }] } as unknown as OntologyDef;
+  const before = { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [], uses: [] } as unknown as OntologyDef;
+  const after = { ...before, uses: ["points.member"] } as unknown as OntologyDef;
+  const fix = newStructureProblems(before, after, { layer: "scenario", slug: "member_rp", core, checkExpr: lintExpr as never }).map((x) => x.fix).join("\n");
+  assert.match(fix, /「points.member」是别的场景里的类型，这个场景用不了/);
+  assert.match(fix, /公共本体里能引用的：initiative（营销活动）、member（会员）/);
+});

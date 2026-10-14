@@ -11,6 +11,14 @@ import { sourcePlatform } from "./standard-actions.ts";
 /** 含糊命名：只看名字本身（不含前缀） */
 export const VAGUE_NAMES = new Set(["value", "type", "date", "data", "info", "item", "items", "field", "misc", "other", "temp", "tmp", "flag", "number"]);
 
+/** lintDef 不知道公共本体：场景里引用公共本体的度量、指标、维度在这几条上会误报，场景用 validateDef 里带范围的同名检查（发布检查、写入前检查都按它过滤） */
+export const SCOPE_BLIND_LINT = new Set(["lint_unknown_measure", "lint_unknown_metric", "lint_unknown_dimension"]);
+/** 按本体层级过滤后的 lintDef：场景去掉不知道公共本体的那几条 */
+export function scopedLint(def: OntologyDef, layer: "core" | "scenario"): Issue[] {
+  const all = lintDef(def);
+  return layer === "core" ? all : all.filter((i) => !SCOPE_BLIND_LINT.has(i.code));
+}
+
 export function lintDef(def: OntologyDef): Issue[] {
   const out: Issue[] = [];
   const warn = (code: string, path: string, message: string, params?: Issue["params"]) => out.push(issue(code, path, message, params, "warn"));

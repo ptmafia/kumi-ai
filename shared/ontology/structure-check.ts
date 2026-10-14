@@ -16,7 +16,7 @@ import { interpolate, msg } from "../i18n/index.ts";
 import { issue } from "./issues.ts";
 import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, segmentSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
-import { lintDef } from "./lint.ts";
+import { scopedLint } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
 import { findType, parseName, refChoices, type NameScope } from "./names.ts";
 import { CHANGE_KINDS as KINDS, isMetricReuse, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef } from "./types.ts";
@@ -218,6 +218,25 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
       v.storage = "live";
       filled.push(`类型「${c.name}」的 storage（live）`);
     }
+    // 显示名没写：用主键里的文字属性（没有就用第一个主键属性）——主键一定能区分每一条，拿来显示不会错
+    if (v.titleProperty === undefined && Array.isArray(v.primaryKey) && v.primaryKey.length && Array.isArray(v.properties)) {
+      const props = (v.properties as unknown[]).filter(isObj);
+      const keyProps = (v.primaryKey as unknown[]).map((k) => props.find((p) => p.name === k)).filter((p): p is Obj => !!p);
+      const pick = keyProps.find((p) => ["text", "long_text", "email", "phone", "identifier"].includes(String(p.type))) ?? keyProps[0];
+      if (pick) {
+        v.titleProperty = pick.name;
+        filled.push(`类型「${c.name}」的 titleProperty（主键里的「${String(pick.name)}」）`);
+      }
+    }
+  }
+  // AI 指令的正文写在了 description / content / instruction 里：就是 text
+  if (c.kind === "guidance" && (v.text === undefined || v.text === "")) {
+    const from = ["description", "content", "instruction", "instructions", "note", "body"].find((k) => typeof v[k] === "string" && (v[k] as string).trim());
+    if (from) {
+      v.text = v[from];
+      if (from !== "description") delete v[from];
+      filled.push(`AI 指令「${c.name}」的正文（按 ${from} 处理）`);
+    }
   }
   // 指标、度量里引用度量写成「类型.度量」（collaboration.collab_cost）：类型名对得上、度量名也对得上时拆掉类型
   if (c.kind === "metric" || c.kind === "measure") {
@@ -366,7 +385,7 @@ export function dimensionAccepted(def: OntologyDef, scope: NameScope, metric: Me
   const metrics = own ? def.metrics.map((m) => (!isMetricReuse(m) && m.name === metric.name ? probe : m)) : [...(def.metrics ?? []), probe];
   try {
     const probeDef = { ...def, metrics };
-    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...lintDef(probeDef)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
+    return ![...validateDef(probeDef, { layer: scope.layer, slug: scope.slug, core: scope.core ?? null }), ...scopedLint(probeDef, scope.layer)].some((i) => (i.code === "unknown_dimension" || i.code === "lint_unknown_dimension") && i.path === `metrics.${metric.name}.dimensions`);
   } catch {
     return false;
   }
@@ -625,7 +644,11 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
     case "unknown_type":
     case "missing_type": {
       const byTitle = types.find((t) => t.title === p.name || (t.synonyms ?? []).includes(p.name));
-      return byTitle ? `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"` : `写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? "；用公共本体的类型要先写进 uses" : ""}`;
+      if (byTitle) return `「${p.name}」是标题，引用要写类型名 "${byTitle.name}"`;
+      // 场景：列出公共本体里能引用的类型（uses 只能引用公共本体已发布的类型，别的场景的类型用不了）
+      const coreTypes = scope.layer === "scenario" ? (scope.core?.types ?? []).filter((t) => !(def.uses ?? []).includes(t.name)) : [];
+      const other = scope.layer === "scenario" && parseName(p.name ?? "").scope && parseName(p.name ?? "").scope !== scope.slug ? `「${p.name}」是别的场景里的类型，这个场景用不了；` : "";
+      return `${other}写类型名（name，不是标题；全名、短名都行）。现有类型：${typeList}${scope.layer === "scenario" ? `；用公共本体的类型要先写进 uses${coreTypes.length ? `，公共本体里能引用的：${list(coreTypes.map((t) => `${t.name}（${t.title}）`), 20)}` : ""}` : ""}`;
     }
     case "ambiguous_type":
       return `写全名区分：${p.choices}`;
@@ -710,7 +733,8 @@ export function newStructureProblems(before: OntologyDef, after: OntologyDef, op
   const scope: NameScope = { layer: opts.layer, slug: opts.slug, core: opts.core ?? null };
   const run = (d: OntologyDef): Issue[] => {
     try {
-      return [...validateDef(d, { ...opts, piiConsented: () => true }), ...lintDef(d)].filter((i) => i.severity === "error" && !GATE_CODES.has(i.code));
+      // 场景：lintDef 不知道公共本体，引用公共本体的度量会误报「找不到度量」（稳定性复测：列出的「现有度量」里明明有它），按层级过滤
+      return [...validateDef(d, { ...opts, piiConsented: () => true }), ...scopedLint(d, opts.layer)].filter((i) => i.severity === "error" && !GATE_CODES.has(i.code));
     } catch {
       return [];
     }

@@ -22,6 +22,23 @@ const FIXED: RegExp[] = [
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
   /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジー|shared ontology)\s*[（(]?\s*core\b|\bcore\s*(本体|オントロジー)/i,
 ];
+/**
+ * 过程话（工作卡片里工具调用之间的那一句）另外认的技术词（2026-10-14 用户截图：「sigma 在 WebGL 下画不出来，改用 SVG 兜底」
+ * 「沙箱 /tmp 里的项目目录」）：前端 / 图形 / 数据库库名、渲染技术词、文件路径、沙箱 / 容器 / 依赖安装类词。
+ * 只用于过程话（命中时卡片那一行写步骤的人话标签，原话收进详情）；最终回答仍按上面的规则核对（不因提到「SVG 文件」重写回答）。
+ * 宁可漏判：只认确定是技术名的词，「图表」「组件」「表格」这类普通说法不算；用户问题里写了的词不算。
+ */
+// i18n-ignore：按过程话文字认
+const PROCESS_LIBS =
+  /(?<![\w.-])(sigma(?:\.js)?|graphology|d3(?:\.js)?|three\.js|echarts|recharts|chart\.js|plotly|vega(?:-lite)?|cytoscape|vis-network|leaflet|mapbox(?:-gl)?|deck\.gl|pixi(?:\.js)?|konva|react-dom|svelte|next\.js|nuxt|vite|webpack|esbuild|tailwind(?:css)?|typescript|node\.js|nodejs|npm|pnpm|yarn|npx|pip|conda|sqlite3?|postgres(?:ql)?|mysql|duckdb|redis|mongodb|prisma|drizzle|typeorm|pandas|numpy|matplotlib|playwright|puppeteer|docker|kubernetes|git)(?![\w-])/i;
+// i18n-ignore：按过程话文字认
+const PROCESS_TECH = /(?<![A-Za-z])(React|Vue|Angular|Node|WebGL2?|WebGPU|SVG|Canvas|DOM|CSS|HTML|JSX|TSX|WASM|WebAssembly|stdout|stderr|stack trace|node_modules|package(?:-lock)?\.json|pnpm-lock\.yaml|tsconfig\.json|Dockerfile)(?![A-Za-z])/;
+// i18n-ignore：按过程话文字认
+const PROCESS_CJK = /沙箱|沙盒|容器|项目目录|源码目录|工作目录|根目录|依赖包|安装依赖|依赖安装|装依赖|重装依赖|渲染器|渲染引擎|渲染方式|降级渲染|构建产物|编译报错|环境变量|命令行|サンドボックス|コンテナ|依存関係|依存パッケージ|ディレクトリ|レンダラー|ビルド成果物|環境変数|\b(?:sandbox|container|dependencies|directory|repo(?:sitory)?|build output|env vars?)\b/i;
+/** 文件路径：/tmp、/home/…、~/…、./src/…、src/App.tsx 这类（日期「10/14」、比值「ROAS/CPA」不算） */
+// i18n-ignore：按过程话文字认
+const PROCESS_PATH = /(?<![\w/.])(?:\/(?:tmp|home|usr|var|etc|opt|root|mnt|srv|workspace|app|src|dist|build|public)\b(?:\/[\w.-]+)*|~\/[\w.-]+(?:\/[\w.-]+)*|\.{1,2}\/[\w.-]+(?:\/[\w.-]+)*|[\w-]+(?:\/[\w.-]+)*\/[\w-]+\.(?:tsx?|jsx?|mjs|cjs|json|css|html?|vue|svelte|py|sh|ya?ml|toml|lock|sql|env)\b)|(?<![A-Za-z])tmp(?![A-Za-z])/;
+
 /** 中文 / 日文回答里单独出现的 core */
 const CORE_CJK = /(^|[^A-Za-z])core([^A-Za-z]|$)/i;
 /** 字段名 / 英文标识：store.city、marketing_initiative、kumi.ontology.metric（文件名、域名、版本号不算） */
@@ -44,9 +61,10 @@ const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
 /**
  * 正文里露出的实现细节（去重后的原词，最多 8 个）；没有返回 []。
  * tools：这次运行能用的工具名；names：本体里的英文名（类型、属性、指标……），中文 / 日文回答里紧贴汉字出现（「按community」）才算；
- * question：用户这次的问题（里面写了的词不算）；technical：在接入数据、建应用 / 技能、接 MCP（英文标识是在建的东西本身，不查）。
+ * question：用户这次的问题（里面写了的词不算）；technical：在接入数据、建应用 / 技能、接 MCP（英文标识是在建的东西本身，不查）；
+ * process：这是过程话（工作卡片里的一句），另外认库名、渲染技术词、文件路径、沙箱 / 容器 / 依赖安装类词（PROCESS_*）。
  */
-export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean } = {}): string[] {
+export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean } = {}): string[] {
   const t = strip(text ?? "");
   if (!t.trim()) return [];
   const asked = (o.question ?? "").toLowerCase();
@@ -61,6 +79,11 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
     const m = r.exec(t);
     if (m) add(m[0]);
   }
+  if (o.process)
+    for (const r of [PROCESS_LIBS, PROCESS_TECH, PROCESS_CJK, PROCESS_PATH]) {
+      const g = new RegExp(r.source, r.flags.includes("g") ? r.flags : r.flags + "g");
+      for (const m of t.matchAll(g)) add(m[1] ?? m[0]);
+    }
   const cjk = isCjk(t);
   // 日文回答里写了中文的「公共本体 / 场景本体 / 本体」（应为「共通オントロジー」等；「本体価格」这类日文词不算）
   if (/[\u3040-\u30ff]/.test(t)) {

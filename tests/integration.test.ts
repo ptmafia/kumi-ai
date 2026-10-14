@@ -2128,7 +2128,9 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal(encoded.status, 200, JSON.stringify(encoded.result));
     assert.equal(detail.status, 200, JSON.stringify(detail.result));
     assert.equal(detail.result.install.installed, false);
-    assert.deepEqual(detail.result.install.unboundSlots, ["writer"]);
+    // 插槽默认由 Kumi 回答（2026-10-14 走查），不再要求先选 Agent；Kumi 在可选列表最前
+    assert.deepEqual(detail.result.install.unboundSlots, []);
+    assert.equal(detail.result.install.agentBindings.writer, detail.result.agents[0].id);
     assert.ok(detail.result.permissions.some((p: any) => p.scope === "agents.chat:writer" && /写手/.test(p.label)));
     assert.ok(detail.result.agents.some((x: any) => x.id === demoAgent.id));
     assert.equal((await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, mate, workspaceA)).status, 200);

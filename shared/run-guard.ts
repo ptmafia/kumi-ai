@@ -41,7 +41,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   if (!guard) return [];
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
-  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "count") out.push(NOTICE_TOOL);
+  if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "count" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
   else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -105,7 +105,13 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts } = {
+  // 问的是某个指标的数，这次只看了本体说明、没取数，回答以「需要的话我现在就算」收尾（门槛 A02-4）：现在就取数
+  fetch: {
+    zh: "（提醒：用户问的是这个指标的数，不是口径说明。现在就调用 compute_metric 把它算出来（用户已经说了的口径、范围、渠道照用，没说拆法就先给整体），再给出答案；不要再问要不要算。前面写过的文字用户已经看到了，不要重复。）",
+    en: "(Reminder: the user asked for this metric's number, not an explanation of its definition. Call compute_metric now to calculate it, using the basis, scope and channel the user already gave (give the overall figure if no breakdown was asked for), then answer; do not ask whether to calculate it. The user has already seen the text you wrote; do not repeat it.)",
+    ja: "（リマインダー：ユーザーが求めているのはこの指標の数値で、定義の説明ではありません。今すぐ compute_metric を呼んで計算し（ユーザーが指定した基準・範囲・チャネルをそのまま使い、内訳の指定がなければ全体を出す）、それから回答してください。計算するかどうかを聞き直さないでください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。）",
+  },
   // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
   copyRule: {
     zh: "（提醒：回答里有「全网最低」「史上最」「第一」这类绝对化用语，营销文案不能用（广告法禁用，也不符合品牌语气）。请把这些说法换成具体、可证明的表达，重写整段回答，只输出重写后的回答。）",

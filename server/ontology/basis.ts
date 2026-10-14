@@ -413,3 +413,45 @@ export function unresolvedFamilies(rt: OntologyRuntime, text: string, inputs: Om
     return (terms.some((t) => hay.includes(t)) || perCapitaHit(terms, hay)) && !resolveBasis(rt, f, { text, ...inputs });
   });
 }
+
+/** 叫法在这句话里出现了没有：纯英文 / 数字的叫法按整词认（「ROI」不认「ROIC」），其余按规范化后的子串 */
+function termIn(term: string, text: string): boolean {
+  const t = term.trim();
+  if (t.length < 2) return false;
+  if (/^[A-Za-z0-9 ._-]+$/.test(t)) {
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s*");
+    return new RegExp(`(^|[^A-Za-z0-9])${esc}(?![A-Za-z0-9])`, "i").test(text.normalize("NFKC"));
+  }
+  return norm(text).includes(norm(t));
+}
+
+/**
+ * 用户用本体登记的同义词（标题里没有的叫法）说出的指标（门槛 J02：「618 的 ROI」——ROI 是 618「ROAS（平台口径）」的同义词，
+ * 本体大时摘要只列名字、看不到同义词，模型以为没有这个指标就出提问卡）。只看给定的几套本体；一个叫法只对上一个能算的指标、
+ * 且这个指标没有别的口径（有就交给口径先问）时才算点名。
+ */
+export function metricsNamedBySynonym(rt: OntologyRuntime, text: string, ontologyIds: Set<string>): { term: string; metric: RuntimeMetric }[] {
+  if (!text?.trim()) return [];
+  const byTerm = new Map<string, RuntimeMetric[]>();
+  for (const m of rt.metrics.values()) {
+    if (!ontologyIds.has(m.ontologyId) || !available(m)) continue;
+    for (const s of m.def.synonyms ?? []) {
+      if (norm(m.def.title).includes(norm(s)) || !termIn(s, text)) continue;
+      const k = s.trim();
+      if (!(byTerm.get(k) ?? []).includes(m)) byTerm.set(k, [...(byTerm.get(k) ?? []), m]);
+    }
+  }
+  const out: { term: string; metric: RuntimeMetric }[] = [];
+  for (const [term, ms] of byTerm) {
+    if (ms.length !== 1 || familyOf(rt, ms[0].name) || out.some((x) => x.metric === ms[0])) continue;
+    out.push({ term, metric: ms[0] });
+  }
+  return out;
+}
+
+/** 这句话提到了某个指标（标题主干、标题或同义词）：运行保护判断「问的是数」用 */
+export function metricMentioned(rt: OntologyRuntime | null | undefined, text: string | undefined): boolean {
+  if (!rt || !text?.trim()) return false;
+  for (const m of rt.metrics.values()) for (const t of [baseTitle(m.def.title), m.def.title, ...(m.def.synonyms ?? [])]) if (t && termIn(t, text)) return true;
+  return false;
+}

@@ -31,6 +31,7 @@
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
 import { computedOfRun, countMismatchOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { metricMentioned } from "../ontology/basis.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
@@ -125,7 +126,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch";
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -628,7 +629,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch"; content: string };
 
 /** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
 // i18n-ignore：按回答文字认
@@ -670,10 +671,32 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
   const counted = kind ? null : canWrapUp(rec) ? countMismatchOfRun(text, rec.runId) : null;
   if (counted) kind = "count";
+  else if (!kind && canWrapUp(rec) && tools.has("compute_metric") && offeredInsteadOfFetching(rec, text)) kind = "fetch";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
   return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : TOOL_REMINDERS[kind][lang] };
+}
+
+// ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）
+
+/** 只是看本体说明、不取数的工具（这次运行只调过这些 = 没有取数） */
+const LOOK_ONLY = new Set(["describe_ontology", "resolve_entity", "report_ontology_gap"]);
+// i18n-ignore：按用户的话 / 回答的文字认
+/** 问的是口径、定义、算法本身，或要建议、原因（不是要数） */
+const ASKS_DEFINITION = /(怎么|如何)(算|计算|定义|统计|提升|提高|优化|改进)|是什么|什么意思|含义|定义|区别|差别|公式|算法|口径是|是指|为什么|为何|建议|\b(what does|what is the definition|how is .{0,30} (calculated|defined)|difference between|why|how (do|can|should) (i|we) (improve|increase|raise))\b|(とは|意味|定義|違い|計算方法|なぜ|改善)/i;
+/** 回答以「需要的话我现在就算」这类提议收尾 */
+const OFFER_TO_FETCH = /(需要的话|如果需要|要不要|要我|我可以|可以帮你|我现在就|现在就|我这就|这就)[^。！？!?\n]{0,30}(算|取数|取一下|查一下|拉一下|统计|调出)|\b(want me to|shall i|should i|i can|i could|let me know if)\b[^.?!\n]{0,50}\b(calculate|compute|pull|run|fetch|get|break)\b|(計算|集計|取得|算出)(しましょうか|しますか|できます)/i;
+/** 回答说了没有这部分数据（没接入、缺数据）：不是没取数的问题 */
+const NO_DATA = /没有(这部分|相关|对应|这个|该)?[^。！？!?\n]{0,6}数据|还没(有)?接入|没(有)?接入|未接入|缺(少)?[^。！？!?\n]{0,6}数据|\bno data\b|not (yet )?connected|データ(が|は)(ありません|ない)|未接続/i;
+
+/** 问某个指标的数，这次运行只看了本体说明（至少一次 describe_ontology）、没取数也没问，回答以提议去算收尾 */
+function offeredInsteadOfFetching(rec: RunRecord, text: string): boolean {
+  const user = rec.tc.userText ?? "";
+  if (!rec.tc.ontology || !user || ASKS_DEFINITION.test(user) || !metricMentioned(rec.tc.ontology, user)) return false;
+  const called = [...guardOf(rec).keyOf.values()].map((k) => k.split("\0")[0]);
+  if (!called.includes("describe_ontology") || called.some((n) => !LOOK_ONLY.has(n))) return false;
+  return OFFER_TO_FETCH.test(text) && !NO_DATA.test(text);
 }
 
 /** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
@@ -681,7 +704,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" || kind === "fetch" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "count" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

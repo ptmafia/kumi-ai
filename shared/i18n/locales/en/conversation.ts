@@ -529,6 +529,7 @@ const dict: Record<string, string> = {
   "密钥（之后在 MCP 连接页面填）": "Secret key (enter it later on the MCP connection page)",
   "不需要": "Not needed",
   "更新 MCP 连接「{name}」": "Update MCP connection “{name}”",
+  "更新已有 MCP 连接「{name}」（同一地址，不新建、不改名）": "Update existing MCP connection “{name}” (same address — no new connection, name unchanged)",
   "新建 MCP 连接「{name}」": "New MCP connection “{name}”",
   "地址：{url}": "Address: {url}",
   "授权方式：{auth}": "Authorization: {auth}",

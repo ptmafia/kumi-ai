@@ -197,3 +197,13 @@ test("新建场景的确认卡不显示内部标识（复测 P1-3：「标识：
   assert.doesNotMatch(JSON.stringify(s), /meta_review_1014|标识/);
   assert.ok(s.facts.includes("引用公共本体的 2 个类型"));
 });
+
+test("接入 MCP 的确认卡：同一地址已有连接时写「更新已有 MCP 连接」与原来的名字，不写「新建」（走查 2026-10-15 P2-5）", () => {
+  const mcp = { id: "mcp_1", kind: "mcp", name: "DeepWiki", data: { url: "https://mcp.deepwiki.com/mcp", auth: "none" } } as any;
+  const same = summarizeApproval("save_mcp", { name: "[走查] DeepWiki 6", url: "https://mcp.deepwiki.com/mcp ", auth: "none" }, [mcp])!;
+  assert.equal(same.title, "更新已有 MCP 连接「DeepWiki」（同一地址，不新建、不改名）");
+  const fresh = summarizeApproval("save_mcp", { name: "Context7", url: "https://mcp.context7.com/mcp", auth: "none" }, [mcp])!;
+  assert.equal(fresh.title, "新建 MCP 连接「Context7」");
+  const byId = summarizeApproval("save_mcp", { id: "mcp_1", name: "深度维基", url: "https://mcp.deepwiki.com/mcp", auth: "none" }, [mcp])!;
+  assert.equal(byId.title, "更新 MCP 连接「深度维基」");
+});

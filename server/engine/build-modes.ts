@@ -144,6 +144,21 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: B
 
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 
+/** 本体搭建的默认层：公共本体已发布且有类型 → 场景本体；否则（还没有公共本体、还是空的）→ 公共本体 */
+export async function defaultOntologyLayer(ctx: Context): Promise<"core" | "scenario"> {
+  try {
+    const { coreRow } = await import("../ontology/defs.ts");
+    const { AssetOntologies } = await import("../db/entities.ts");
+    const row = await coreRow(ctx);
+    if (!row || row.deletedAt || !row.locatorId) return "core";
+    const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
+    const pub = typeof d?.published === "string" ? JSON.parse(d.published) : d?.published;
+    return Array.isArray(pub?.types) && pub.types.length > 0 ? "scenario" : "core";
+  } catch {
+    return "core";
+  }
+}
+
 /**
  * 能当搭建对象名字的（会话名、侧栏「搭建 · X」用它）：去掉空白；公共本体的默认名（「公共本体」）这类泛称不算——
  * 本体搭建的名字是业务名（「DTC 投放」），由 start_build / update_build_progress 的 name 给（走查 walk-final3）。
@@ -170,6 +185,10 @@ export function newBuild(kind: SessionBuildKind, target?: BuildTarget | null, at
 export async function startBuild(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null, runId?: string): Promise<SessionBuild> {
   if (!SESSION_BUILD_KINDS.includes(kind)) fail(400, "不支持的搭建类型");
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  // 本体搭建没说改哪套、也没说层：公共本体已经发布过（有类型）时默认新建场景本体，在公共本体上叠加；公共本体还是空的才搭公共本体。
+  // 要改公共本体时模型带 layer: "core"（或本体 id）进来（2026-10-14 走查 P0-3：「+ → 新建本体 + 我想复盘 Meta」默认去改了公共本体）
+  const settled = cur?.active && cur.kind === "ontology" && (cur.target?.id || cur.target?.layer);
+  if (kind === "ontology" && !target?.id && !target?.layer && !settled) target = { ...(target ?? {}), layer: await defaultOntologyLayer(ctx) };
   // 已经在改某个应用（会话标记带着应用 id）时再进一次，不算新建
   await requireBuildable(ctx, kind, target?.id ? target : cur?.active && cur.kind === kind && cur.target?.id ? cur.target : target);
   const next: SessionBuild =

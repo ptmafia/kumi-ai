@@ -509,6 +509,7 @@ const dict: Record<string, string> = {
   // pi-durable R4：步骤列表里模型回答这一步的耗时
   "step::思考": "Thinking",
   // 单一主助手批 2 S2-2：搭建页头与会话列表
+  "正在搭建场景本体 · 第 {step}/{total} 步": "Building scenario ontology · Step {step} of {total}",
   "正在搭建本体 · 第 {step}/{total} 步": "Building ontology · Step {step} of {total}",
   "正在新建应用": "Building app",
   "正在接入 {name}": "Connecting {name}",

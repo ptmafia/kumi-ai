@@ -16,7 +16,7 @@ import { t } from "@/lib/i18n";
  */
 export type BuildBadge = { text: string; action: string; name?: string; tone: "info" | "ok" | "neutral"; canEnd: boolean; endLabel?: string; hint?: string };
 
-type Build = { kind: string; active: boolean; paused?: boolean; step?: number; total?: number; outcome?: string; target?: { name?: string } };
+type Build = { kind: string; active: boolean; paused?: boolean; step?: number; total?: number; outcome?: string; target?: { name?: string; layer?: string } };
 type KindView = {
   /** 进行中的标签（name = 搭建对象的名字，可能为空） */
   active: (b: Build, name: string) => string;
@@ -39,7 +39,8 @@ const pausedHint = () => t("搭建已暂停，发消息接着搭");
 /** 按搭建种类的标签（表驱动；新种类加一行即可，未知种类按通用说法） */
 const KINDS: Record<string, KindView> = {
   ontology: {
-    active: (b) => t("正在搭建本体 · 第 {step}/{total} 步", { step: stepOf(b), total: totalOf(b) }),
+    // 场景本体写明「场景本体」：用户一眼看出这次是新建场景、不是在改公共本体（2026-10-14 走查 P0-3）
+    active: (b) => (b.target?.layer === "scenario" ? t("正在搭建场景本体 · 第 {step}/{total} 步", { step: stepOf(b), total: totalOf(b) }) : t("正在搭建本体 · 第 {step}/{total} 步", { step: stepOf(b), total: totalOf(b) })),
     paused: (b) => t("本体搭建已暂停 · 第 {step}/{total} 步", { step: stepOf(b), total: totalOf(b) }),
     published: (b) => t("本体已发布 · {step}/{total}", { step: totalOf(b), total: totalOf(b) }),
     word: () => t("build-kind::本体"),

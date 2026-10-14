@@ -9,7 +9,7 @@
  */
 import { sameJson } from "./hash.ts";
 import { diffDefs } from "./diff.ts";
-import { metricKey, type ChangeOp, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
+import { isMetricReuse, metricKey, type ChangeOp, type MetricDef, type ObjectTypeDef, type OntologyDef, type PropertyDef } from "./types.ts";
 
 const clone = <T>(x: T): T => structuredClone(x);
 const blank = (s: string | undefined) => !s?.trim();
@@ -86,6 +86,23 @@ export function mergeDefs(core: OntologyDef, fragment: OntologyDef): OntologyDef
   // 分群（P1 N1）：同名的不覆盖
   if (fragment.segments?.length) out.segments = addMissing(out.segments ?? [], fragment.segments, byName);
   if (blank(out.description) && fragment.description) out.description = fragment.description;
+  return out;
+}
+
+/**
+ * 把片段（模板）合并进已有的本体：mergeDefs，再去掉片段带来的、用到的指标不能按分群类型分组的分群（validate.ts 的 segment_metric_dimension）。
+ * 已有的同名指标不覆盖，它可能没有模板指标的维度（例如没有「营销活动」），这时模板的分群带进来本体就发布不了
+ * （门槛种子 10-14：公共本体已有维度只有 platform / campaign / date 的「花费」，套 DTC 模板带进「本月预算快花完」，发布被挡）。
+ * 本体原有的分群不动。
+ */
+export function mergeIntoExisting(core: OntologyDef, fragment: OntologyDef): OntologyDef {
+  const out = mergeDefs(core, fragment);
+  if (!out.segments?.length) return out;
+  const own = new Set((core.segments ?? []).map((g) => g.name));
+  const dimsOf = new Map(out.metrics.filter((m) => !isMetricReuse(m)).map((m) => [(m as MetricDef).name, (m as MetricDef).dimensions ?? []]));
+  const fits = (g: NonNullable<OntologyDef["segments"]>[number]) =>
+    own.has(g.name) || [...g.where.matchAll(/(?:metric|daysInRow)\(\s*['"]([^'"]+)['"]/g)].every((r) => !dimsOf.has(r[1]) || dimsOf.get(r[1])!.includes(g.on));
+  out.segments = out.segments.filter(fits);
   return out;
 }
 

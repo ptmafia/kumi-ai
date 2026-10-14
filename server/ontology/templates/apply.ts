@@ -18,7 +18,7 @@ import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
 import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
 import { log } from "../../log";
-import { mergeDefs } from "../../../shared/ontology/merge.ts";
+import { mergeDefs, mergeIntoExisting } from "../../../shared/ontology/merge.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
 import { STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -117,7 +117,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   // 设置先写（时区 / 币种要先合法；保存后立即生效，不进草稿）
   const settingsChanged = JSON.stringify(values) !== JSON.stringify(core.values) || timezone !== core.timezone || currency !== core.currency;
   if (settingsChanged) await patchOntology(ctx, "core", { settings: { values, timezone, currency } });
-  const { asset, changes } = await saveDraft(ctx, "core", { definition: mergeDefs(core.draft, fragment), expectedDraftHash: input.expectedDraftHash ?? core.draftHash });
+  const { asset, changes } = await saveDraft(ctx, "core", { definition: mergeIntoExisting(core.draft, fragment), expectedDraftHash: input.expectedDraftHash ?? core.draftHash });
   const nextDraft = ontologyData(asset).draft;
 
   // 基准问题：已有的保留，模板的题按 id / 题目去重后补上

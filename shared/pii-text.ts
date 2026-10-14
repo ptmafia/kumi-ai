@@ -65,3 +65,61 @@ export function maskPersonalValues<T>(value: T): T {
   };
   return walk(value) as T;
 }
+
+// ---------------------------------------------------------------- 打码后再编辑（沙箱 edit，遗留 a）
+// 沙箱 read 给模型的输出打了码（server/engine/durable/external.ts），模型照着读到的行写 edit 的 oldText 时带的是打码段，
+// 原文里对不上。这里把打码段还原成「原值或字面量」的模式去原文里找：唯一对上、且那一段原文打码后正好等于 oldText 时，
+// 换成原文片段；newText 里同样的打码段换回对应的原值。原值只在服务端的这次替换里用，不回给模型。
+
+/** maskPersonalText 输出里的打码段：邮箱 a***@x.com、电话 ***1234、身份证 *** */
+const MASKED_TOKEN = /([A-Za-z0-9])\*\*\*@([A-Za-z0-9.-]+\.[A-Za-z]{2,})|\*\*\*(\d{4})|\*\*\*/g;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const ID18_SRC = "\\d{6}(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{3}[\\dXx]";
+
+export type UnmaskMatch = {
+  /** oldText 在原文里对应的那一段 */
+  original: string;
+  /** 打码段 → 原值（同一个打码段在这一段里对上了不同的原值时为 null，newText 里用到它就无法还原） */
+  values: Map<string, string | null>;
+};
+
+/**
+ * 带打码段的片段 masked 在原文 text 里对应哪一段：没有打码段或对不上 → null；对上不止一处 → "ambiguous"。
+ */
+export function unmaskInText(text: string, masked: string): UnmaskMatch | null | "ambiguous" {
+  const tokens = [...masked.matchAll(MASKED_TOKEN)];
+  if (!tokens.length) return null;
+  let src = "";
+  let at = 0;
+  for (const m of tokens) {
+    src += escapeRe(masked.slice(at, m.index));
+    const [whole, first, domain, last4] = m;
+    if (first !== undefined) src += `(${escapeRe(first)}(?:\\*\\*\\*|[A-Za-z0-9._%+-]*)@${escapeRe(domain!)})`;
+    else if (last4 !== undefined) src += `((?:\\*\\*\\*|1[3-9]\\d{5}|\\+\\d{1,3}[\\s-]?\\d{2,4}[\\s-]?\\d{3,4}[\\s-]?)${last4})`;
+    else src += `(\\*\\*\\*|${ID18_SRC})`;
+    at = m.index! + whole.length;
+  }
+  src += escapeRe(masked.slice(at));
+  const found = [...text.matchAll(new RegExp(src, "g"))].filter((m) => maskPersonalText(m[0]) === masked);
+  if (!found.length) return null;
+  if (found.length > 1) return "ambiguous";
+  const values = new Map<string, string | null>();
+  tokens.forEach((t, i) => {
+    const orig = found[0]![i + 1]!;
+    const prev = values.get(t[0]);
+    values.set(t[0], prev === undefined || prev === orig ? orig : null);
+  });
+  return { original: found[0]![0], values };
+}
+
+/** newText 里的打码段按 values 换回原值；用到了无法确定原值的打码段 → null。没对应上的打码段原样留着（模型新写的字面量） */
+export function unmaskWith(newText: string, values: Map<string, string | null>): string | null {
+  let bad = false;
+  const out = newText.replace(MASKED_TOKEN, (tok) => {
+    if (!values.has(tok)) return tok;
+    const v = values.get(tok);
+    if (v == null) bad = true;
+    return v ?? tok;
+  });
+  return bad ? null : out;
+}

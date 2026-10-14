@@ -243,7 +243,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 手机号（中国大陆 11 位、带 + 的国际电话）、邮箱、18 位身份证号在交给模型之前打码（`shared/pii-text.ts`：手机 / 电话留后 4 位，邮箱留首字母与域名，身份证 `***`；表格按列名整列打码，姓名不打）。覆盖范围：
 - 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码）；`@` 引用内联的正文（`references.ts`）；
 - 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）；
-- MCP 工具结果、沙箱 `bash` / `read` 的输出：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子——按读到的内容 `edit` 含邮箱 / 电话的行会对不上）；
+- MCP 工具结果、沙箱 `bash` / `read` 的输出、`edit` 结果里的 diff：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子）。沙箱 `edit` 是原生 edit 的同名包装（`server/engine/sandbox.ts` 的 `maskAwareEditTool`）：`oldText` 带打码段（`***5678`、`l***@example.com`、`***`）且原文里对不上时，按 `shared/pii-text.ts` 的 `unmaskInText` 在原文里找唯一对应、打码后正好相等的那一段换上，`newText` 里同样的打码段换回原值（`unmaskWith`）；对上不止一处时报错让模型多带上下文。原值只在服务端这次替换里用，不回给模型。没选「只对外部数据附件打码」：沙箱里由附件派生的文件同样带个人信息，按来源判断会漏；
 - 本体对象读出按属性的 `pii` 打码（见「本体」）；
 - 运行追踪的错误文本（`spans.error`，`server/engine/telemetry.ts` 的 `recordSpan`）、结构化日志的错误字段（`server/log.ts`，`err` / `error`）、服务端直接 `console.warn` / `console.error` 的报错（启动时 `maskConsoleErrors` 包一层）：密钥脱敏之外同样打码（安全复审 Q）。
 不在范围：系统集成动作的原始返回（`int_*`，本体实时查询按属性打码）、HTTP 自定义工具的返回、模型自己写出的文字。门槛 I07（文件里的手机号在回答里打码）的含义不变。

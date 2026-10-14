@@ -21,6 +21,7 @@ import { captureExec, openSandboxEnv } from "./sandbox-env";
 import { sessionApprovalMode } from "./approval-mode";
 import { platformCloudflareSandbox, type PlatformSandbox } from "./cloudflare-platform";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
+import { unmaskInText, unmaskWith } from "../../shared/pii-text";
 import type { ToolContext } from "./tools";
 
 /** 沙箱里技能包所在的目录（相对沙箱 cwd）。 */
@@ -211,7 +212,7 @@ async function sandboxFor(tc: ToolContext, name: string): Promise<ExecutionEnv |
  * （单测、非 durable 调用方），结果形状与 Harness 落盘的一致：输出 + <harness> 诊断，工具抛错转成 isError。
  */
 export function createSandboxTools(tc: ToolContext): SandboxTool[] {
-  const natives = [createBashTool(), createReadTool(), createWriteTool(), createEditTool()];
+  const natives = [createBashTool(), createReadTool(), createWriteTool(), maskAwareEditTool()];
   return natives.map((native) => {
     const name = native.name;
     tc.labels.set(name, SANDBOX_TOOL_LABELS[name] ?? name);
@@ -232,6 +233,58 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
     };
     return tool;
   });
+}
+
+type EditArgs = { path: string; edits: { oldText: string; newText: string }[] };
+
+/**
+ * 原生 edit 的同名包装（遗留 a）：沙箱 read / bash 给模型的输出把手机号、邮箱、身份证号打了码
+ * （server/engine/durable/external.ts），模型照着读到的行写 oldText 会对不上原文。这里在原生 edit 匹配之前，
+ * 把原文里对不上的、带打码段的 oldText 换成它在原文里唯一对应的那一段（shared/pii-text.ts unmaskInText），
+ * newText 里同样的打码段换回原值；其余照原生 edit 处理。
+ * 取舍：原值只在服务端这次替换里用，模型拿到的仍只有打码后的内容（edit 结果的 diff 也在 afterTool 打码）；
+ * 不选「只对外部数据附件打码」——沙箱里由附件派生出来的文件（清洗、导出）同样带个人信息，按来源判断会漏。
+ * 打码段对上不止一处时不猜，报错让模型多带上下文。
+ */
+export function maskAwareEditTool(): ReturnType<typeof createEditTool> {
+  const native = createEditTool();
+  return {
+    ...native,
+    async execute(args, api, context) {
+      const fixed = await unmaskEditArgs(args as EditArgs, api.env as ExecutionEnv | undefined, context);
+      if (typeof fixed === "string") throw new Error(fixed);
+      return native.execute(fixed as typeof args, api, context);
+    },
+  };
+}
+
+async function unmaskEditArgs(args: EditArgs, env: ExecutionEnv | undefined, context: ChordContext): Promise<EditArgs | string> {
+  if (!env || !Array.isArray(args?.edits) || !args.edits.some((e) => typeof e?.oldText === "string" && e.oldText.includes("***"))) return args;
+  const abs = await env.absolutePath(String(args.path ?? "").replace(/^@/, ""), context);
+  if (!abs.ok) return args;
+  const read = await env.readTextFile(abs.value, context);
+  if (!read.ok) return args;
+  const content = read.value.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  let changed = false;
+  const edits: EditArgs["edits"] = [];
+  for (const e of args.edits) {
+    const oldText = String(e.oldText ?? "").replace(/\r\n/g, "\n");
+    if (!oldText.includes("***") || content.includes(oldText)) {
+      edits.push(e);
+      continue;
+    }
+    const m = unmaskInText(content, oldText);
+    if (m === "ambiguous") return `${args.path} 里有不止一处和 oldText 对得上（其中的 *** 是打码后的内容），无法确定改哪一处：请在 oldText 里多带几行上下文。`;
+    if (!m) {
+      edits.push(e);
+      continue;
+    }
+    const newText = unmaskWith(String(e.newText ?? ""), m.values);
+    if (newText === null) return `newText 里的打码内容（***）在 oldText 对应的原文里对应了不同的值，无法还原：请把这几处分成多个 edit，或不改动打码的部分。`;
+    edits.push({ oldText: m.original, newText });
+    changed = true;
+  }
+  return changed ? { ...args, edits } : args;
 }
 
 function errorResult(message: string): AgentToolResult<any> {

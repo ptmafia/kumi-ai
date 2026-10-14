@@ -244,7 +244,9 @@ test("审批等待：等待期间没有工具事件，approval_required / decide
   mappedRef = s.mapped;
   const sub = await s.root.submit({ type: "input", content: "hi" }, cc);
   await reached.promise;
-  await new Promise((r) => setTimeout(r, 80)); // 等待期间的提交都已投递
+  // 确定性信号：钩子之前的最后一次提交（带 toolUse 的回答条目，与工具槽同一次提交）已投递到映射器。事件流按提交顺序串行投递，
+  // 等待期间没有新提交（[D-4]），所以这之后映射结果里还没有 tool_started 就是真的没有
+  await s.until((_m, raw) => raw.some((e: any) => e.type === "message_end" && e.entry?.model?.[0]?.role === "assistant" && e.entry.model[0].stopReason === "toolUse"));
   go.resolve();
   assert.equal((await sub.wait(cc)).status, "done");
   await s.finish();

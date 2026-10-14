@@ -2088,7 +2088,6 @@ const dict: Record<string, string> = {
   "分群：{title} v{v}": "Segment: {title} v{v}",
   "分群「{name}」": "Segment \"{name}\"",
   "segment-card::：": ": ",
-  "{hit}（按改之前的条件）": "{hit} (based on the condition before your edit)",
   "「{name}」的阈值": "Threshold for \"{name}\"",
   "现在算不了：{reason}": "Can't calculate right now: {reason}",
   "现在没有符合的": "Nothing matches right now",
@@ -2505,7 +2504,6 @@ const dict: Record<string, string> = {
   "删除自动规则「{title}」？": "Delete automated rule “{title}”?",
   "实时查询 {platforms} · 每次检查约 {n} 次调用": "Queries {platforms} live · about {n} calls per check",
   "试跑": "Trial run",
-  "试跑和现在符合的是按改之前的条件算的；确认后按改后的条件运行": "The trial run and current matches use the condition before your edits; once confirmed, the rule runs with the edited condition",
   "提醒 {n} 次": "{n} alerts",
   "提醒谁": "Who to alert",
   "同时请「{agent}」分析": "Also ask “{agent}” to analyze",
@@ -2744,7 +2742,6 @@ const dict: Record<string, string> = {
   "这些对不上工作空间里的成员（没有这个人或重名），确认后先没有负责人，可以逐个手动指定：{list}": "These don't match a workspace member (no such person, or the name is shared). They'll have no owner after you confirm; you can assign them one by one: {list}",
   "请「{agent}」分析：这条规则每天最多 {n} 次（整个工作空间每天合计最多 {ws} 次），按 Agent 的模型计费，记在你名下": "Analysis by \"{agent}\": up to {n} times a day for this rule ({ws} a day across the workspace), billed at the agent's model rates under your name",
   "没有请 Agent 分析，不花模型费用；要是打开，这条规则每天最多分析 {n} 次（整个工作空间每天合计最多 {ws} 次）": "No agent analysis, so no model costs. If you turn it on, this rule runs up to {n} analyses a day ({ws} a day across the workspace).",
-  "试跑没通过，不能开始运行：拒绝后让助手先改好条件": "The trial run failed, so this can't start. Reject it and ask the assistant to fix the condition first.",
   "按「{prop}」对应成员": "Matched by “{prop}”",
   "同意并通过": "Agree and approve",
   "已同意保存，这条也标为评审通过": "Consent saved. This change is also marked as approved.",
@@ -2829,5 +2826,8 @@ const dict: Record<string, string> = {
   "服务重启打断了这次检查的提醒，重启后已补发": "A service restart interrupted this check's alerts; they were sent after the restart",
   "服务重启打断了这次检查的提醒，重启后已补发；交给 Kumi 的分析与动作没有做完，需要的话手动再问一次": "A service restart interrupted this check's alerts; they were sent after the restart. The analysis and actions handed to Kumi didn't finish—ask again if you need them",
   "dimension::分组": "Group",
+  "{hit}（按「改之前的条件」）": "{hit} (based on \"the condition before your edit\")",
+  "试跑和现在符合的是按「改之前的条件」算的；确认后按「改后的条件」运行": "The trial run and current matches use \"the condition before your edits\"; once confirmed, the rule runs with \"the edited condition\"",
+  "试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」": "The trial run failed, so this can not start. Reject it and ask Kumi to fix the \"condition\" first.",
 };
 export default dict;

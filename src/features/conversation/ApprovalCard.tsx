@@ -61,6 +61,7 @@ export function ApprovalCard({
   canEdit,
   canAutoApprove = true,
   autoApproveNote,
+  answerer = "Kumi",
   onDecide,
 }: {
   approval: PendingApproval;
@@ -76,6 +77,8 @@ export function ApprovalCard({
   canAutoApprove?: boolean;
   /** 勾选框旁的范围说明（Kumi 会话：只对你自己的会话生效） */
   autoApproveNote?: string;
+  /** 回答者名：理由「会一并告诉 Kumi」（UX 审查 #24） */
+  answerer?: string;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
@@ -218,52 +221,57 @@ export function ApprovalCard({
               value={reason}
               autoFocus
               aria-label={t("审批理由")}
-              placeholder={t("说明允许或拒绝的理由，会一并告诉回答者")}
+              placeholder={t("说明允许或拒绝的理由，会一并告诉 {name}", { name: answerer })}
               onChange={(e) => setReason(e.target.value)}
             />
           ) : (
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReasonOpen(true)}>
               <Plus />
-              {t("附上理由（会一并告诉回答者）")}
+              {t("附上理由（会一并告诉 {name}）", { name: answerer })}
             </Button>
           )}
-          <div className="sticky bottom-0 -mx-4 -mb-3 flex flex-wrap items-center gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3">
-            {canModify && (
-              <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
-                <Pencil />
-                {editing ? t("收起修改") : t("approval::修改")}
+          {/* 窄屏：勾选与说明一行，按钮另起一行靠右（UX 审查 #21）；宽屏同一行 */}
+          <div data-approval-bar className="sticky bottom-0 -mx-4 -mb-3 flex flex-col gap-2 rounded-b-lg bg-warn-surface px-4 pt-2 pb-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-1">
+              {canModify && (
+                <Button variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                  <Pencil />
+                  {editing ? t("收起修改") : t("approval::修改")}
+                </Button>
+              )}
+              {changed && (
+                <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
+                  {t("撤销修改")}
+                </Button>
+              )}
+              {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
+              {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
+              {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
+              {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
+                <label className="flex items-center gap-2 text-caption text-ink-2">
+                  <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
+                  {t("以后自动执行「{name}」", { name })}
+                  {autoApproveNote && <span className="text-ink-3">· {autoApproveNote}</span>}
+                </label>
+              )}
+              {summary?.blocked ? (
+                <span data-approval-blocked className="text-caption break-words text-warn-fg sm:ml-auto">
+                  {summary.blocked}
+                </span>
+              ) : (
+                <span className="text-caption text-ink-3 sm:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
+                {busy === "deny" && <Spinner label={t("处理中…")} />}
+                {t("拒绝")}
               </Button>
-            )}
-            {changed && (
-              <Button variant="ghost" size="sm" onClick={() => setEdited(original)}>
-                {t("撤销修改")}
+              <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
+                {busy === "allow" && <Spinner label={t("处理中…")} />}
+                {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
               </Button>
-            )}
-            {/* 自动规则准备好的动作（挂起的确认）不给「以后自动允许」：自动执行只能在规则上单独勾选 */}
-            {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
-            {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
-            {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
-              <label className="flex items-center gap-2 text-caption text-ink-2">
-                <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
-                {t("以后自动执行「{name}」", { name })}
-                {autoApproveNote && <span className="text-ink-3">· {autoApproveNote}</span>}
-              </label>
-            )}
-            {summary?.blocked ? (
-              <span data-approval-blocked className="ml-auto text-caption break-words text-warn-fg">
-                {summary.blocked}
-              </span>
-            ) : (
-              <span className="ml-auto text-caption text-ink-3">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
-            )}
-            <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
-              {busy === "deny" && <Spinner label={t("处理中…")} />}
-              {t("拒绝")}
-            </Button>
-            <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
-              {busy === "allow" && <Spinner label={t("处理中…")} />}
-              {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
-            </Button>
+            </div>
           </div>
         </>
       ) : (

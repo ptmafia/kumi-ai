@@ -165,6 +165,8 @@ export type TranscriptProps = TranscriptData & {
   /** 正在查看的资产内容（它的卡片标"正在查看"） */
   activeArtifact?: string | null;
   onOpenArtifact: (a: OpenArtifact) => void;
+  /** 关掉分栏（预览卡在打开时的「关闭预览」，UX 审查 #21） */
+  onCloseArtifact?: () => void;
   /** 空会话里显示的开场问题（走查 K-17）：点了填进输入框；不传就不显示 */
   starters?: string[];
   onStarter?: (text: string) => void;
@@ -218,6 +220,7 @@ const LAYOUT = {
 /** TurnView 调用的回调：Transcript 里包成引用稳定、总是调用最新 props 的版本，memo 才不会被每次渲染新建的闭包打破 */
 type TurnCallbacks = {
   openArtifact: (a: OpenArtifact) => void;
+  closeArtifact: () => void;
   approvalView: (a: PendingApproval) => ApprovalView;
   decide: (a: PendingApproval, d: ApprovalDecision) => Promise<void>;
   retry: () => void;
@@ -345,6 +348,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
     integrations: cards,
     needs,
     openArtifact: cb.openArtifact,
+    closeArtifact: cb.closeArtifact,
     downloadAsset: cb.downloadAsset,
     retryConnected: cb.retryConnected,
     retryPublish: cb.retryPublish,
@@ -455,6 +459,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
                   canAutoApprove={v.canAutoApprove ?? v.canConfigure}
                   // Kumi 会话：「以后自动执行」只对自己生效（UX 审查 #17）
                   autoApproveNote={agent?.data.system === "kumi" ? tr("只对你自己的会话生效") : undefined}
+                  answerer={who}
                   onDecide={(d) => cb.decide(a, d)}
                 />
               );
@@ -550,6 +555,7 @@ export function Transcript(p: TranscriptProps) {
   const cb = useMemo<TurnCallbacks>(
     () => ({
       openArtifact: (a) => latest.current.onOpenArtifact(a),
+      closeArtifact: () => latest.current.onCloseArtifact?.(),
       approvalView: (a) => latest.current.approvalView(a),
       decide: (a, d) => latest.current.onDecide(a, d),
       retry: () => latest.current.onRetry?.(),

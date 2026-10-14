@@ -39,6 +39,8 @@ export type StepCardEnv = {
   /** 这一轮要挂的「需要连接」卡片（每个集成一张，挂在第一次失败的那一步后面） */
   needs: { stepId: string; integration: { id: string; name: string }; kind: "connect" | "reauth" }[];
   openArtifact: (a: OpenArtifact) => void;
+  /** 关掉分栏（预览卡「关闭预览」） */
+  closeArtifact?: () => void;
   downloadAsset: (assetId: string, name: string) => void;
   retryConnected: (integrationName: string) => void;
   retryPublish: () => void;
@@ -115,6 +117,7 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
         active={env.activeArtifact === s.preview.url}
         // Kumi 应用的预览带预览凭据：分栏里起宿主，预览里的 SDK 以当前用户身份调 Kumi（ui-host/PreviewAppView.tsx）
         onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url, ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}) })}
+        onClose={env.closeArtifact}
       />
     ) : null,
   // 在会话里发布本体（效果图 05）：「已发布，现在就可以问」+ 3 个能直接点的建议问题

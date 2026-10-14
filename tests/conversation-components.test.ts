@@ -460,13 +460,18 @@ test("FileArtifactCard：会话里保存到资产库的文件显示名称、类�
   assert.match(html, /aria-label="下载 todo-app\.zip"/);
 });
 
-test("PreviewCard：显示标题与地址，「打开预览」「新窗口」两个操作", async () => {
+test("PreviewCard：显示标题，不显示内部预览地址（UX 审查 #22）；「打开预览」「新窗口」；打开后换成「已在上方 / 右侧打开」+「关闭预览」（#21）", async () => {
   const { PreviewCard } = await import("../src/features/conversation/ArtifactCard.tsx");
   const html = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: false, onOpen: () => {} }));
   assert.match(html, /待办应用/);
-  assert.match(html, /8000-x\.preview\.kumi\.example/);
+  assert.doesNotMatch(html, />[^<]*8000-x\.preview\.kumi\.example[^<]*</, "地址不作为文字显示");
+  assert.match(html, />应用预览</);
   assert.match(html, />打开预览</);
   assert.match(html, /href="https:\/\/8000-x\.preview\.kumi\.example\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  const on = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: true, onOpen: () => {}, onClose: () => {} }));
+  assert.match(on, /<span class="md:hidden">已在上方打开<\/span><span class="hidden md:inline">已在右侧打开<\/span>/);
+  assert.match(on, /data-preview-close[^>]*>关闭预览</);
+  assert.doesNotMatch(on, /data-preview-open/);
 });
 
 test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「代码」切换与「保存到资产库」", async () => {

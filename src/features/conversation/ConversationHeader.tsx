@@ -13,6 +13,7 @@ import { isImeComposing } from "@/lib/ime";
 import { sessionStatsText } from "./stats";
 import { latestBuildProgress } from "./buildProgress";
 import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import { BuildHeader } from "./BuildHeader";
 import { buildBadge } from "./buildBadge";
 import { TeamNoteCard } from "@/features/settings/assistant/TeamNoteCard";
@@ -112,7 +113,8 @@ export function ConversationHeader({
       )}
       {/* 手机宽度：第一行会话名 + 分享 / ⋯，Agent 名单独一行、能放多长放多长（走查 11 G9：420 宽「走查 11 · 会员积分…」被截、按钮挤到第二行） */}
       {(showAgent || !!session.archived) && (
-        <div data-session-agent-row className="flex min-w-0 items-center gap-x-2.5 max-sm:order-2 max-sm:basis-full">
+        // 只有 Kumi 标志时（没有演示、归档标签）它很小，窄屏也留在第一行会话名旁边，不单独占一行（UX 审查 #21）
+        <div data-session-agent-row className={cn("flex min-w-0 items-center gap-x-2.5", agent?.data.system === "kumi" && !session.archived && !isDemoAgent(agent) ? "shrink-0" : "max-sm:order-2 max-sm:basis-full")}>
           {agent && showAgent && <AgentIdentity agent={agent} data={data} canEdit={canEdit} />}
           {agent && isDemoAgent(agent) && (
             <StatusPill tone="neutral" icon={FlaskConical}>

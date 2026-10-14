@@ -188,6 +188,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             {...c.transcript}
             activeArtifact={open?.url ?? open?.content}
             onOpenArtifact={openArtifact}
+            onCloseArtifact={closeArtifact}
             // 加入评估集只给编辑者以上（一致性审查附录 A-6：评估是改设置的人用的，成员、查看者不显示）
             onEvalRun={canEdit && canEditRole(data.workspace.role) && session ? (runId, answer, mode) => setEvalTarget({ runId, answer, mode }) : undefined}
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}

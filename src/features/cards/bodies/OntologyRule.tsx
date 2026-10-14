@@ -145,7 +145,7 @@ function RuleEditor({ data, args, onArgs }: { data: RulePreviewData; args: Recor
           <span>{t("同时请「{agent}」分析（每天最多 {n} 次，按 Agent 的模型计费）", { agent: data.agent.name, n: data.agent.perDay })}</span>
         </label>
       )}
-      {whereChanged && <p className="m-0 text-caption text-ink-3">{t("试跑和现在符合的是按改之前的条件算的；确认后按改后的条件运行")}</p>}
+      {whereChanged && <p className="m-0 text-caption text-ink-3">{t("试跑和现在符合的是按「改之前的条件」算的；确认后按「改后的条件」运行")}</p>}
     </fieldset>
   );
 }

@@ -525,7 +525,7 @@ try {
       const l = await loops();
       check(l.count === 0, "等你确认时还有循环动画：" + JSON.stringify(l));
       check(!(await docRects()).live, "等你确认时头像还在呼吸");
-      check((await p.locator("[data-run-status]").innerText()).includes("1 项等你处理"), "底栏没有写 1 项等你处理");
+      check((await p.locator("[data-run-status]").innerText()).includes("等你确认"), "底栏没有写「等你确认」（UX 审查 #23）");
       // 等你确认时计时停住（不算等你的时间），悬停提示写「另等你 N」
       const frozen = await p.locator("[data-run-status]").innerText();
       await sleep(2500);

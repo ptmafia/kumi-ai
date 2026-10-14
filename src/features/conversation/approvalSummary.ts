@@ -34,8 +34,6 @@ export type ApprovalSummary = {
 /** 超过这么多行（或字符）的代码块默认折叠 */
 const CODE_FOLD_LINES = 8;
 const CODE_FOLD_CHARS = 600;
-/** 一行写得下的短命令直接放进标题 */
-const INLINE_COMMAND_CHARS = 80;
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -134,8 +132,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   }),
   bash: (a) => {
     const cmd = str(a.command);
-    if (cmd && !cmd.includes("\n") && cmd.length <= INLINE_COMMAND_CHARS) return { title: t("在执行环境里执行命令：{command}", { command: cmd }), facts: [], code: [] };
-    return { title: t("在执行环境里执行命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [code("command", cmd)] };
+    // 主行写人话，命令本身在「查看详情」的参数里（UX 审查 #24）
+    if (!cmd.includes("\n")) return { title: t("在执行环境里执行一条命令"), facts: [], code: [] };
+    return { title: t("在执行环境里执行一段命令（{lines}）", { lines: linesText(lineCount(cmd)) }), facts: [], code: [] };
   },
   write: (a) => {
     const content = typeof a.content === "string" ? a.content : "";
@@ -304,7 +303,7 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
   if (op === "pause") return { title: title ? t("暂停自动规则「{title}」：到点不再检查，之后可以在本体概览里恢复", { title }) : t("暂停自动规则"), facts: [], code: [], confirm: t("暂停") };
   if (op === "resume") return { title: title ? t("恢复自动规则「{title}」", { title }) : t("恢复自动规则"), facts: [], code: [], confirm: t("恢复") };
   // 试跑没能完成：不能开始运行（真实模型走查 11 严重 3）
-  const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让助手先改好条件") } : {};
+  const blocked = isObj(preview?.data) && isObj(preview!.data.blocked) ? { blocked: t("试跑没通过，不能开始运行：拒绝后让 Kumi 先改好「条件」") } : {};
   if (op === "update") return { title: title ? t("修改自动规则「{title}」", { title }) : t("修改自动规则"), facts: [], code: [], confirm: t("保存修改"), ...blocked };
   const name = str(d?.ontology?.name);
   return { title: name ? t("在「{name}」下建一条自动规则，确认后开始运行；以后在本体概览「管理 → 自动规则」里能停、能改", { name }) : t("建一条自动规则，确认后开始运行"), facts: [], code: [], confirm: t("开始运行"), ...blocked };

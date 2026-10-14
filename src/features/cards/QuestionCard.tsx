@@ -122,11 +122,11 @@ export function QuestionCard({
     }
   };
   return (
-    <section ref={root} aria-label={t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
+    <section ref={root} aria-label={waitingFor ? t("需要 {who} 回答：{title}", { who: waitingFor, title: question.title }) : t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone="info" icon={CircleHelp}>
-            {t("需要你回答")}
+            {waitingFor ? t("需要 {who} 回答", { who: waitingFor }) : t("需要你回答")}
           </StatusPill>
           {question.source && (
             <StatusPill tone="neutral" icon={null}>

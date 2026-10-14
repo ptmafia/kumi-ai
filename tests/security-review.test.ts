@@ -572,7 +572,14 @@ test("遗留 d（界面）：别人的提问卡只读、写「等待 X 回答」
   const q = { actionId: "a1", title: "预算多少？", form: { type: "object", properties: { budget: { type: "number", title: "预算" } } }, allowSkip: true } as never;
   const html = renderToStaticMarkup(h(QuestionCard, { question: q, canAnswer: false, waitingFor: "李雷", answerer: "Kumi" }));
   assert.match(html, /等待 李雷 回答/);
-  assert.doesNotMatch(html, /提交|查看者无法回答/);
+  assert.match(html, /需要 李雷 回答/);
+  assert.doesNotMatch(html, /提交|查看者无法回答|需要你回答/);
+  // 别人的确认卡：标题不写「需要你确认」，底部「等待 X 确认」、没有按钮
+  const { ApprovalCard } = await import("../src/features/conversation/ApprovalCard.tsx");
+  const card = renderToStaticMarkup(h(ApprovalCard, { approval: { actionId: "a2", name: "查询订单", tool: "tool_x", agentId: "k", args: {} }, source: null, label: "查询订单", timeoutSeconds: 900, canEdit: true, waitingFor: "李雷", onDecide: async () => {} } as never));
+  assert.match(card, /需要 李雷 确认：查询订单/);
+  assert.doesNotMatch(card, /需要你确认|data-approval-allow/);
+  assert.match(card, /等待 李雷 确认/);
   const { runActivity } = await import("../src/features/conversation/runActivity.ts");
   const base = { running: true, approvals: 0, questions: 0, phase: null, reasoning: null, steps: [], streaming: false };
   assert.equal(runActivity({ ...base, questionWaitingFor: "李雷" })?.text, "等待 李雷 回答");

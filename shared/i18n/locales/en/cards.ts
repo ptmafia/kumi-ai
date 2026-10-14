@@ -133,6 +133,8 @@ const dict: Record<string, string> = {
   "没人回答，Agent 按自己的判断继续": "No one answered. The agent continued with its own judgment",
   "这次运行没有人能回答，Agent 按假设继续": "No one could answer in this run, so the agent continued on assumptions",
   "等待中…": "Waiting…",
+  "需要 {who} 回答：{title}": "Needs an answer from {who}: {title}",
+  "需要 {who} 回答": "Needs an answer from {who}",
   "需要你回答：{title}": "Needs your answer: {title}",
   "需要你回答": "Needs your answer",
   "跳过，让 Agent 自己判断": "Skip and let the agent decide",

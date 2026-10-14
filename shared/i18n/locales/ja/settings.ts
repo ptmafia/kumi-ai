@@ -62,6 +62,7 @@ const dict: Record<string, string> = {
   "直接输入 OpenRouter 模型 ID，例如 anthropic/claude-sonnet-4.5。": "OpenRouter のモデル ID を入力してください（例：anthropic/claude-sonnet-4.5）。",
   "填写模型服务提供的准确名称。": "モデルサービスが提供する正確な名前を入力してください。",
   "模型服务里的模型 ID": "モデルサービスでのモデル ID",
+  "换了服务地址：原来的 API Key 会在保存时清除，请为新地址填写 API Key。": "サーバーのアドレスが変わりました。保存すると保存済みの API キーは削除されます。新しいアドレス用の API キーを入力してください。",
   "API Key 已加密保存。": "API キーは暗号化して保存されています。",
   "还没有保存 API Key。": "API キーはまだ保存されていません。",
   "在 openrouter.ai/keys 创建 Key 后填入。": "openrouter.ai/keys でキーを作成して入力してください。",

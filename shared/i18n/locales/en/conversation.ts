@@ -565,6 +565,7 @@ const dict: Record<string, string> = {
   "改成：{content}": "Change to: {content}",
   "停用一条记忆（之后不再用到它）": "Turn off a memory (it won’t be used from now on)",
   "等待 {name} 回答": "Waiting for {name} to answer",
+  "需要 {who} 确认：{name}": "Approval needed from {who}: {name}",
   "等待 {name} 确认": "Waiting for {name} to confirm",
   "发起人": "the person who started it",
   "开始新建本体": "Start a new ontology",

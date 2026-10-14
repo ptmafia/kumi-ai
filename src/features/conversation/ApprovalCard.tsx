@@ -92,6 +92,8 @@ export function ApprovalCard({
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
+  // 在等别人确认（只有运行发起人能确认）：标题不写「需要你确认」
+  const title = retry ? t("上次执行结果未知，确认再执行一次？") : waitingFor ? t("需要 {who} 确认：{name}", { who: waitingFor, name }) : t("需要你确认：{name}", { name });
   const [raw, setRaw] = useState(false);
   const [details, setDetails] = useState(false);
   const [reasonOpen, setReasonOpen] = useState(false);
@@ -148,7 +150,7 @@ export function ApprovalCard({
 
   return (
     <section
-      aria-label={retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}
+      aria-label={title}
       data-approval={approval.actionId}
       className={cn("@container/approval flex flex-col gap-2.5 rounded-lg border px-4 py-3", retry ? "border-err-border bg-err-surface" : "border-warn-border bg-warn-surface")}
     >
@@ -156,7 +158,7 @@ export function ApprovalCard({
         <span className={cn("inline-flex size-5 items-center justify-center rounded-full", retry ? "bg-err-bg text-err-fg" : "bg-warn-bg text-warn-fg")}>
           <AlertTriangle className="size-3" />
         </span>
-        <h3 className="m-0 text-ui font-semibold text-ink">{retry ? t("上次执行结果未知，确认再执行一次？") : t("需要你确认：{name}", { name })}</h3>
+        <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
         {source && (
           <StatusPill tone="warn" icon={null}>
             {t("来自子 Agent · {source}", { source })}

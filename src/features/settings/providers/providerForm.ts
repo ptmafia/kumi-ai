@@ -150,7 +150,7 @@ export function providerSecretAfterSave(saved: Pick<Resource, "data" | "hasSecre
   if (!saved || !had) return { keepsSecret: had, note: null };
   const next = typeof target === "string" ? { ...saved.data, baseUrl: target } : target;
   if (originOf(connectionUrlOf("provider", next)) === originOf(connectionUrlOf("provider", saved.data))) return { keepsSecret: true, note: null };
-  return { keepsSecret: false, note: t("换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。") };
+  return { keepsSecret: false, note: t("换了服务地址：原来的 API Key 会在保存时清除，请为新地址填写 API Key。") };
 }
 
 /** 与服务端 providerSchema 一致的校验；没有已存密钥时 API Key 必填（基线 §6）。 */

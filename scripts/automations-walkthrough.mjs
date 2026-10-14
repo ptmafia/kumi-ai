@@ -220,8 +220,16 @@ try {
   check((lib.items ?? []).some((a) => a.id === detail.runs[0].assetId), "资产库「消息」里能找到报告");
   const libAuto = await api("GET", `/assets?kind=automation`);
   check((libAuto.items ?? []).some((a) => a.id === weekly.id), "资产库按类型「自动化」能找到它");
+  // 侧栏数量与列表「全部」一致（bootstrap 的 automations）
+  const boot = await api("GET", "/bootstrap");
+  const all1 = (await api("GET", "/automations")).counts.all;
+  check(boot.automations === all1, `bootstrap 的自动化数量与列表一致（${boot.automations} / ${all1}）`);
   // 通知铃铛
   await page.goto(base + "/#/");
+  await page.locator('[data-nav="automations"]').waitFor();
+  await page.waitForTimeout(800);
+  const nav1 = await page.locator('[data-nav="automations"]').innerText();
+  check(new RegExp(`自动化\\s*${all1}`).test(nav1), `首页侧栏「自动化」数量（${nav1.replace(/\s+/g, " ")}）`);
   await page.locator('button[aria-label^="通知"]:visible').first().click();
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(out, "2-notification-zh-1280.png") });

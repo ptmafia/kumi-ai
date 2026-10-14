@@ -143,7 +143,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
 
   for (const r of rows) {
     // 过程话露了实现细节：卡片上写步骤的人话标签（「执行命令」「搜索资产」），原话收进这一行的详情
-    if (r.text !== null && r.steps.length && !r.streaming && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "" }).length) {
+    if (r.text !== null && r.steps.length && !r.streaming && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "", process: true }).length) {
       r.raw = r.text;
       r.text = r.steps[0].name;
     }

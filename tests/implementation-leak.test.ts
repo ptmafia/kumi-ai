@@ -45,3 +45,51 @@ test("接入数据 / 建应用时，在建的动作名、字段名不算外露�
   assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。"), ["list_notes"]);
   assert.ok(implementationLeaks("我用 compute_metric 试了一下", { technical: true }).includes("compute_metric"));
 });
+
+test("过程话（process）另外认库名、渲染技术词、文件路径、沙箱 / 容器 / 依赖安装类词（用户截图那种）", () => {
+  const cases: [string, string][] = [
+    ["找到原因了：sigma 在这个环境里 WebGL 画不出来，改用 SVG 兜底。", "sigma"],
+    ["sigma 在这个环境里 WebGL 画不出来", "WebGL"],
+    ["改用 SVG 兜底", "SVG"],
+    ["沙箱又被回收了，我把项目目录恢复一下。", "沙箱"],
+    ["把源码拷到 /tmp 里再装一次", "/tmp"],
+    ["源码在 tmp 下面", "tmp"],
+    ["项目目录被清空了", "项目目录"],
+    ["重装依赖后再试", "重装依赖"],
+    ["改一下 src/App.tsx 里的图形组件", "src/App.tsx"],
+    ["用 npm 装上 graphology", "npm"],
+    ["换成 echarts 画", "echarts"],
+    ["Switching to Canvas rendering in the sandbox.", "Canvas"],
+    ["サンドボックスが回収されたので復元します", "サンドボックス"],
+    ["React 组件报错了", "React"],
+    ["改用 PostgreSQL 存", "PostgreSQL"],
+  ];
+  for (const [text, want] of cases) {
+    const got = implementationLeaks(text, { process: true });
+    assert.ok(got.some((x) => x.toLowerCase() === want.toLowerCase()), `${text} → ${got}`);
+  }
+});
+
+test("过程话识别不误伤：业务名词、日期比值、普通说法、用户自己提到的词", () => {
+  const ok = [
+    "找到原因了：图形组件在部分电脑上画不出来。",
+    "恢复应用源码。",
+    "执行环境空闲太久被回收了，我恢复一下。",
+    "换成更稳的画法，画不出来时自动退回普通图形。",
+    "查一下 10/14 的 ROAS/CPA 和上周比怎么样。",
+    "按门店和城市拆开看双 11 的销售进程。",
+    "销售终端的数据也接进来。",
+    "看一下 Meta 和 TikTok 的花费。",
+    "把图表改成按周汇总。",
+    "Checking last week's spend by channel.",
+    "Customers react quickly to discounts.",
+    "先看看节点之间的关系图。",
+    "整理一下第 3 季度的复盘报告（report_2025.csv）。",
+  ];
+  for (const text of ok) assert.deepEqual(implementationLeaks(text, { process: true }), [], text);
+  // 用户自己提到的库名 / 业务名（「Sigma 系列」「sigma 图谱」）不算
+  assert.deepEqual(implementationLeaks("先看 Sigma 系列这周的销量。", { process: true, question: "Sigma 系列这周卖得怎么样" }), []);
+  assert.deepEqual(implementationLeaks("sigma 画不出来，我换个画法。", { process: true, question: "我的 sigma 图谱是空白的" }), []);
+  // 最终回答（不带 process）不因这些词改写：提到 SVG 文件、沙箱不算
+  assert.deepEqual(implementationLeaks("已导出 SVG 文件，可以直接下载。"), []);
+});

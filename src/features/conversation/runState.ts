@@ -10,6 +10,7 @@ import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import type { ChatMessage } from "../../../shared/types";
 import { parseSources, type SourceRef } from "../../../shared/sources";
+import { TASK_TITLE_EVENT, parseAutoTaskTitle, type AutoTaskTitle } from "../../../shared/auto-task-title";
 import type { ErrorKind, LiveNotice, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
@@ -87,6 +88,8 @@ export type LiveState = {
   replay: boolean;
   /** 正在跑（或刚跑完）的这次运行用到的出处（sources_used 事件，每次整体覆盖）：回答上方的「用到：」一行；没有时 null */
   liveSources: { runId: string | null; items: SourceRef[] } | null;
+  /** 本页面实时收到的任务标题兜底（task_title 事件，模型没调 set_task_title 时服务端按用户请求给的）：runId → 标题结构 */
+  liveTasks: Record<string, AutoTaskTitle>;
 };
 
 export type LiveAction =
@@ -141,6 +144,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   interrupted: null,
   replay: !!runId,
   liveSources: null,
+  liveTasks: {},
 });
 
 const COMPACTED = t("较早的对话已压缩为摘要");
@@ -291,6 +295,10 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case "sources_used":
       // 出处（server/engine/sources.ts）：事件带这次运行到目前为止的全部出处
       return { ...s, liveSources: { runId: s.runId, items: parseSources(d) } };
+    case TASK_TITLE_EVENT: {
+      const auto = parseAutoTaskTitle(d);
+      return auto && s.runId ? { ...s, liveTasks: { ...s.liveTasks, [s.runId]: auto } } : s;
+    }
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };
     case "context_compacted":

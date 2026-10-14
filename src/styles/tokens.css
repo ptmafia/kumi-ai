@@ -48,6 +48,8 @@
   /* 状态：底色 / 文字色（边框与表面只给需要整块着色的警示和错误） */
   --ok-bg: #e9f1ea;
   --ok-fg: #2f6b3f;
+  /* 低饱和的完成标记（工作卡片标题前的 ✓）：只给图标，canvas 上 3.9:1（非文字 ≥ 3:1）；完成的文字仍用 ok-fg */
+  --ok-mark: #5f8a6a;
   --warn-bg: #fbf1e1;
   --warn-fg: #94621a;
   --warn-border: #ecd9b8;
@@ -143,6 +145,7 @@
   --color-overlay: var(--overlay);
   --color-ok-bg: var(--ok-bg);
   --color-ok-fg: var(--ok-fg);
+  --color-ok-mark: var(--ok-mark);
   --color-warn-bg: var(--warn-bg);
   --color-warn-fg: var(--warn-fg);
   --color-warn-border: var(--warn-border);

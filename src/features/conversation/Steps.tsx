@@ -55,13 +55,6 @@ export const StepWaitingForContext = createContext<string | null>(null);
 export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false, current = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「思考」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean; /** 工作卡片里的当前一步：名字加深（WorkCard.tsx） */ current?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const [open, setOpen] = useState(defaultOpen);
-  const [raw, setRaw] = useState(defaultRaw);
-  const http = step.status === "error" ? parseHttpFailure(step.result) : null;
-  // 本体步骤的下一步（缺设置 →「去填写」，没连接 →「去连接」，缺集成 →「让 Kumi 接入」）：读工具结果里结构化的 next.kind，不匹配句子
-  const nexts = step.kind === "ontology" && step.result !== undefined ? nextsInResult(step.result).filter((n) => n.kind !== "retry") : [];
-  const gaps = nexts.flatMap((n) => (n.kind === "settings" ? [n.setting] : []));
-  // 读了哪一项、搜到了哪些：能点开的资产链接（读取资产、搜索资产、查询数据表）
-  const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
   return (
     <>
     {showModel && stepDurationLabel(step.modelMs) && <ModelRow ms={step.modelMs!} />}
@@ -94,47 +87,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
         <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{stepDurationLabel(step.durationMs)}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />
       </button>
-      {open && (
-        <div className="my-1 ml-6 flex flex-col gap-1.5">
-          <p className={cn("m-0 text-ui break-words", step.status === "error" ? "text-err-fg" : "text-ink-2")}>{stepSummary(step)}</p>
-          {http?.platformMessage && <p className="m-0 text-caption break-words text-ink-3">{t("平台说明：{message}", { message: http.platformMessage })}</p>}
-          {assets.length > 0 && (
-            <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3" data-step-assets>
-              <span>{t("打开：")}</span>
-              {assets.map((a) => (
-                <a key={a.id} href={stepAssetHref(a)} className="max-w-full truncate text-accent-ink underline-offset-2 hover:underline" data-step-asset={a.id}>
-                  {a.name}
-                </a>
-              ))}
-            </p>
-          )}
-          {nexts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2" data-step-next {...(gaps.length ? { "data-step-setting-gaps": "" } : {})}>
-              {gaps.length > 0 && <span className="text-caption text-ink-3">{t("本体设置里还没填：{keys}", { keys: joinList(gaps) })}</span>}
-              {nexts
-                .filter((n, i) => n.kind !== "settings" || nexts.findIndex((x) => x.kind === "settings") === i)
-                .map((n) => (
-                  <NextButton key={JSON.stringify(n)} next={n} def={null} core={null} />
-                ))}
-            </div>
-          )}
-          <button
-            type="button"
-            aria-expanded={raw}
-            onClick={() => setRaw(!raw)}
-            className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
-          >
-            <ChevronRight className={cn("size-3 transition-transform duration-fast", raw && "rotate-90")} />
-            {t("查看原始数据")}
-          </button>
-          {raw && (
-            <div className="flex flex-col gap-2">
-              <JsonView label={t("参数")} value={step.args} />
-              {step.result !== undefined && <JsonView label={step.status === "error" ? t("错误") : t("结果")} value={step.result} />}
-            </div>
-          )}
-        </div>
-      )}
+      {open && <StepDetail step={step} defaultRaw={defaultRaw} />}
       {step.children.length > 0 && (
         <ul className="my-0.5 ml-2 flex list-none flex-col border-l border-dashed border-border-strong p-0 pl-3">
           {step.children.map((c) => (
@@ -144,6 +97,61 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
       )}
     </li>
     </>
+  );
+}
+
+/**
+ * 一个步骤点开后的详情：一句人话摘要（stepSummary）、HTTP 错误的平台说明、能打开的资产、本体的下一步、「查看原始数据」。
+ * 步骤行（StepRow）与工作卡片（WorkCard.tsx）共用。className：外边距（步骤行缩进到图标后面，工作卡片里贴着这一步的文字）。
+ */
+export function StepDetail({ step, defaultRaw = false, className = "my-1 ml-6", quiet = false }: { step: Step; defaultRaw?: boolean; className?: string; /** 工作卡片里：摘要用小一号的浅色字，不和步骤行抢 */ quiet?: boolean }) {
+  const [raw, setRaw] = useState(defaultRaw);
+  const http = step.status === "error" ? parseHttpFailure(step.result) : null;
+  // 本体步骤的下一步（缺设置 →「去填写」，没连接 →「去连接」，缺集成 →「让 Kumi 接入」）：读工具结果里结构化的 next.kind，不匹配句子
+  const nexts = step.kind === "ontology" && step.result !== undefined ? nextsInResult(step.result).filter((n) => n.kind !== "retry") : [];
+  const gaps = nexts.flatMap((n) => (n.kind === "settings" ? [n.setting] : []));
+  // 读了哪一项、搜到了哪些：能点开的资产链接（读取资产、搜索资产、查询数据表）
+  const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
+  return (
+    <div data-step-detail className={cn("flex flex-col gap-1.5", className)}>
+      <p className={cn("m-0 break-words", quiet ? "text-caption" : "text-ui", step.status === "error" ? "text-err-fg" : quiet ? "text-ink-3" : "text-ink-2")}>{stepSummary(step)}</p>
+      {http?.platformMessage && <p className="m-0 text-caption break-words text-ink-3">{t("平台说明：{message}", { message: http.platformMessage })}</p>}
+      {assets.length > 0 && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3" data-step-assets>
+          <span>{t("打开：")}</span>
+          {assets.map((a) => (
+            <a key={a.id} href={stepAssetHref(a)} className="max-w-full truncate text-accent-ink underline-offset-2 hover:underline" data-step-asset={a.id}>
+              {a.name}
+            </a>
+          ))}
+        </p>
+      )}
+      {nexts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" data-step-next {...(gaps.length ? { "data-step-setting-gaps": "" } : {})}>
+          {gaps.length > 0 && <span className="text-caption text-ink-3">{t("本体设置里还没填：{keys}", { keys: joinList(gaps) })}</span>}
+          {nexts
+            .filter((n, i) => n.kind !== "settings" || nexts.findIndex((x) => x.kind === "settings") === i)
+            .map((n) => (
+              <NextButton key={JSON.stringify(n)} next={n} def={null} core={null} />
+            ))}
+        </div>
+      )}
+      <button
+        type="button"
+        aria-expanded={raw}
+        onClick={() => setRaw(!raw)}
+        className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+      >
+        <ChevronRight className={cn("size-3 transition-transform duration-fast", raw && "rotate-90")} />
+        {t("查看原始数据")}
+      </button>
+      {raw && (
+        <div className="flex flex-col gap-2">
+          <JsonView label={t("参数")} value={step.args} />
+          {step.result !== undefined && <JsonView label={step.status === "error" ? t("错误") : t("结果")} value={step.result} />}
+        </div>
+      )}
+    </div>
   );
 }
 

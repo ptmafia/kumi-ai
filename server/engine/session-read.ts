@@ -9,6 +9,7 @@ import { In, IsNull, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
+import { TASK_TITLE_EVENT, parseAutoTaskTitle } from "../../shared/auto-task-title.ts";
 import type { Context } from "../store";
 import type { ChatMessage, SubRun } from "../../shared/types";
 import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntries, withoutText } from "./durable/read.ts";
@@ -177,9 +178,21 @@ async function readSessionDetailRaw(
     });
   // 回答的出处（server/engine/sources.ts）：每次运行取最后一条 sources_used 事件（带这次运行的全部出处）
   if (runs.length) {
-    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: "sources_used" }, select: { id: true, runId: true, data: true } });
+    // 同一次查询顺带取任务标题的兜底（task_title 事件，server/engine/durable/kumi-run.ts noteTaskTitle）：runs[].autoTask
+    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: In(["sources_used", TASK_TITLE_EVENT]) }, select: { id: true, runId: true, type: true, data: true } });
     const last = new Map<string, string>();
-    for (const e of ev.sort((a, b) => a.id - b.id)) last.set(e.runId, e.data);
+    const autoTask = new Map<string, string>();
+    for (const e of ev.sort((a, b) => a.id - b.id)) (e.type === TASK_TITLE_EVENT ? autoTask : last).set(e.runId, e.data);
+    for (const r of runs) {
+      const raw = autoTask.get(r.id);
+      if (!raw) continue;
+      try {
+        const a = parseAutoTaskTitle(JSON.parse(raw));
+        if (a) r.autoTask = a;
+      } catch {
+        /* 坏数据：不带兜底标题 */
+      }
+    }
     for (const r of runs) {
       const raw = last.get(r.id);
       if (!raw) continue;

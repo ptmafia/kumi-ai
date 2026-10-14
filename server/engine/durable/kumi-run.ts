@@ -16,7 +16,8 @@
 // 运行之间与 cancel / steer / 排队撤回：给 wiring 一个「lane 外形」的把手（DurableLaneShim），登记进 harnessRunLanes /
 // cascadeLanes——cancelKumiRun、steerKumiRun、cancelQueuedKumiRun、命令轮询、abortRunCascade、运行保护的 requestRunCancel
 // 都不用改就作用在 durable 上（requestAbort → 会话 abort；steer / followUp → inbox；nextRun → 本进程队列，运行结束接力）。
-import { isFetchTool } from "../../../shared/final-answer.ts";
+import { TASK_TITLE_TOOL, isFetchTool } from "../../../shared/final-answer.ts";
+import { TASK_TITLE_EVENT, autoTaskTitle } from "../../../shared/auto-task-title.ts";
 import {
   defineExtension,
   hook,
@@ -398,6 +399,29 @@ const lastInbox = new Map<string, { entryId: string; kind: string; text: string 
 const answerOf = new Map<string, { id: string; calls: boolean; text?: string; hidden?: boolean }[]>();
 /** 上一条工具结果是要求重发的 show_card 的运行（重发前只有过程话的文字当场去掉） */
 const cardResendOf = new Set<string>();
+/** 已经有任务标题（模型调了 set_task_title，或已发过兜底标题）的运行 */
+const titledRuns = new Set<string>();
+
+/**
+ * 任务标题的兜底（工作卡片）：顶层运行第一次调用取数类工具、同一条回复里没调 set_task_title 时，按这次的用户请求与搭建对象
+ * 规则化地给一个标题（shared/auto-task-title.ts，不调模型），发 task_title 事件（落库，会话详情的 runs[].autoTask 从它还原）。
+ * 模型之后再调 set_task_title 时界面以模型的为准。
+ */
+export function noteTaskTitle(ctx: Context, runId: string, content: unknown): void {
+  if (titledRuns.has(runId) || !Array.isArray(content)) return;
+  const calls = (content as { type?: string; name?: string }[]).filter((b) => b?.type === "toolCall" && typeof b.name === "string");
+  if (calls.some((b) => b.name === TASK_TITLE_TOOL)) {
+    titledRuns.add(runId);
+    return;
+  }
+  if (!calls.some((b) => isFetchTool(b.name!))) return;
+  const rec = runOf(runId);
+  if (!rec || rec.parentRunId) return;
+  titledRuns.add(runId);
+  const auto = autoTaskTitle(rec.tc.userText, rec.tc.build);
+  if (auto) emit(ctx, runId, TASK_TITLE_EVENT, auto);
+}
+
 /** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
 const nextRunQueues = new Map<string, { entryId: string; text: string; by: string }[]>();
 
@@ -464,6 +488,7 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
             x.hidden = true;
             emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
           }
+        noteTaskTitle(ctx, runId, msg?.content);
         answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall"), text }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
         if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
@@ -641,6 +666,7 @@ export function drainDurableNextRun(runId: string): { text: string; by: string }
   lastInbox.delete(runId);
   answerOf.delete(runId);
   cardResendOf.delete(runId);
+  titledRuns.delete(runId);
   // 排这条的人：命令路径（steerKumiRun → applyRunCommand）把他登记在 nextRunQueuers
   return list.map((q) => {
     const by = nextRunQueuers.get(q.entryId) ?? q.by;

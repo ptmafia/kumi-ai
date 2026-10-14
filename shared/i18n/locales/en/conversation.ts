@@ -620,6 +620,13 @@ const dict: Record<string, string> = {
   // 工作卡片（WorkCard.tsx）
   "第 {n} 步": "Step {n}",
   "正在处理": "Working on it",
+  // 任务标题的兜底（autoTask.ts）
+  "正在修「{name}」": "Fixing \"{name}\"",
+  "修好了「{name}」": "Fixed \"{name}\"",
+  "正在搭建「{name}」": "Building \"{name}\"",
+  "搭建了「{name}」": "Built \"{name}\"",
+  "正在接入「{name}」": "Connecting \"{name}\"",
+  "接入了「{name}」": "Connected \"{name}\"",
   "已达到上限，先给出了总结": "Hit the limit — summary given",
   "没做完：{reason}": "Not finished: {reason}",
   "没做完": "Not finished",

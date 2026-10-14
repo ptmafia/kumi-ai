@@ -8,7 +8,7 @@ process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, stopInflightRuns, findRow } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, stopInflightRuns, findRow, eventsOfRun } from "./helpers/db.ts";
 import { startApp, startScriptedModel } from "./helpers/scripted-model.ts";
 import { buildTurns } from "../src/features/conversation/model.ts";
 import { createLabeler } from "../src/features/conversation/labels.ts";
@@ -126,4 +126,40 @@ test("Kumi 提示词：过程话一句、业务话、不写库名 / 命令 / 内
   assert.match(KUMI_PROMPT, /过程话最多一句/);
   assert.match(KUMI_PROMPT, /不写库名、包名、命令、文件路径/);
   assert.match(KUMI_PROMPT, /set_task_title/);
+});
+
+test("模型没调 set_task_title：第一次取数时服务端按用户请求给兜底标题（task_title 事件、会话详情 runs[].autoTask），卡片不写「正在处理」", async () => {
+  model.setScript("tt-auto", (i: any) => (i.toolResults.length ? { text: "现在是下午三点。" } : { text: "我先查一下现在的时间。", calls: [{ id: "c_time", name: toolName, args: {} }] }));
+  const p = await provider("tt-auto");
+  const tool = await timeTool();
+  const agent = await created("agent", "报时 3", { prompt: "p", providerId: p.id, model: "tt-auto", toolIds: [tool.id], memoryEnabled: false, status: "draft" });
+  const { sessionId, runId } = await run(agent.id, "帮我看一下现在几点了？");
+  const titles = await eventsOfRun(runId, "task_title");
+  assert.equal(titles.length, 1);
+  const data = typeof titles[0].data === "string" ? JSON.parse(titles[0].data) : titles[0].data;
+  assert.deepEqual(data, { kind: "request", text: "看一下现在几点了" });
+
+  const detail = await app.request(`/sessions/${sessionId}`);
+  const r = detail.body.runs.find((x: any) => x.id === runId);
+  assert.deepEqual(r.autoTask, { kind: "request", text: "看一下现在几点了" });
+  const { autoTaskText } = await import("../src/features/conversation/autoTask.ts");
+  const autoTasks = new Map([[runId, autoTaskText(r.autoTask)]]);
+  const [turn] = buildTurns({ messages: detail.body.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: createLabeler([] as any, new Map()), autoTasks });
+  assert.deepEqual(turn.task, { doing: "看一下现在几点了", done: "看一下现在几点了" });
+});
+
+test("模型调了 set_task_title：不发兜底标题", async () => {
+  model.setScript("tt-noauto", processScript);
+  const p = await provider("tt-noauto");
+  const tool = await timeTool();
+  const agent = await created("agent", "报时 4", { prompt: "p", providerId: p.id, model: "tt-noauto", toolIds: [tool.id], memoryEnabled: false, status: "draft" });
+  const { runId } = await run(agent.id, "几点了");
+  assert.equal((await eventsOfRun(runId, "task_title")).length, 0);
+});
+
+test("Kumi 提示词：过程话的反例（库名、渲染技术、沙箱、路径）；任务标题单独一条、写清在第一次调用工具的同一条回复里", async () => {
+  const { KUMI_PROMPT } = await import("../server/engine/kumi.ts");
+  assert.match(KUMI_PROMPT, /sigma/);
+  assert.match(KUMI_PROMPT, /\/tmp/);
+  assert.match(KUMI_PROMPT, /^- 任务标题：/m);
 });

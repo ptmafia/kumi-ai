@@ -396,3 +396,30 @@ test("部分失败：一件的模型出错，其余照常做完；交回的结�
   const rows = await findRows<any>("runs", { parentRunId: runId });
   assert.deepEqual(rows.map((r: any) => r.status).sort(), ["completed", "completed", "failed"]);
 });
+
+test("意图提示：「分别分析 Meta、Google、Shopify…」这条消息前给 Kumi 一句用 run_subtasks 的提示；简单问题、设置为不并行时不给", async () => {
+  const seen: string[] = [];
+  model.setScript("ts-kumi", (i) => {
+    if (isKumi(i)) seen.push(JSON.stringify(i.messages));
+    return { text: "好" };
+  });
+  const hint = /用 run_subtasks 同时做/;
+  const a = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
+  await app.waitRun(a.runId);
+  assert.match(seen.at(-1)!, hint);
+  assert.match(seen.at(-1)!, /「Meta」、「Google」、「Shopify」/);
+  const b = await startRun("Meta 和 Google 上周花费分别是多少");
+  await app.waitRun(b.runId);
+  assert.doesNotMatch(seen.at(-1)!, hint);
+  const c = await startRun("Meta、Google、Shopify の先週の成果をそれぞれ分析して、全体の振り返りをまとめて");
+  await app.waitRun(c.runId);
+  assert.match(seen.at(-1)!, hint);
+  await setPermissions({ limits: { parallelSubtasks: 1 } });
+  try {
+    const d = await startRun("分别分析 Meta、Google、Shopify 上周表现再出总复盘");
+    await app.waitRun(d.runId);
+    assert.doesNotMatch(seen.at(-1)!, hint, "不并行时没有工具，也不提示");
+  } finally {
+    await setPermissions(undefined);
+  }
+});

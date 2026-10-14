@@ -157,7 +157,16 @@ function enumerated(text: string): string[] {
   if (named.length >= 2) return named;
   const m = text.match(/([^\s、，,。？?！!]{1,12}(?:\s*[、，,/]\s*[^\s、，,。？?！!]{1,12}){1,}\s*(?:和|与|及|以及|还有|、|and|&|と|や)\s*[^\s、，,。？?！!]{1,12})/i);
   if (!m) return named;
-  return m[1].split(/\s*(?:[、，,/]|和|与|及|以及|还有|\band\b|&|と|や)\s*/i).map((x) => x.trim()).filter(Boolean);
+  // 末项常带着后文（「门店三个模块分别起草…」）：在数量词、「分别 / 各自 / 的」处截断
+  // 首项前的动词（「把 / 帮我 / 对」）去掉；末项常带着后文（「门店三个模块分别起草…」）：在数量词、「分别 / 各自 / 的」处截断，截断后就不再往后取
+  const out: string[] = [];
+  for (const [k, raw] of m[1].split(/\s*(?:[、，,/]|和|与|及|以及|还有|\band\b|&|と|や)\s*/i).entries()) {
+    const head = k === 0 ? raw.replace(/^(帮我把|帮我|请把|把|将|对|给)/, "") : raw;
+    const item = head.replace(/([两二三四五六七八九\d]+\s*(个|家|条|つ|個)|分别|各自|それぞれ|的|の).*$/, "").trim();
+    if (item && item.length <= 12) out.push(item);
+    if (item !== head.trim()) break;
+  }
+  return out;
 }
 
 /**

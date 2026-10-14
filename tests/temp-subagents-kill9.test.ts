@@ -147,7 +147,12 @@ test("kill -9：一件子任务做完、另一件做到一半时被杀，重启�
     if (r.who === "A") return { text: "甲答案：ROAS 2.1" };
     if (r.who === "B") return hangB ? "hang" : { text: "乙答案：ROAS 0.8" };
     if (r.who === "other") return { text: "标题" };
-    return r.lastRole === "tool" ? { text: "总复盘：" + r.lastText.slice(0, 300) } : { call: { name: "run_subtasks", args: { tasks } } };
+    // 汇总只写各件交回的结论（不照抄工具结果的原文：原文里的字段名会被运行保护当成实现细节外露、要求重写）
+    if (r.lastRole === "tool") {
+      const parsed = JSON.parse(r.lastText.slice(r.lastText.indexOf("{"), r.lastText.lastIndexOf("}") + 1));
+      return { text: "总复盘：" + parsed.subtasks.map((x: any) => x.result).join("；") };
+    }
+    return { call: { name: "run_subtasks", args: { tasks } } };
   });
   try {
     const cfg = await seed(chat.base);

@@ -398,7 +398,8 @@ async function runSource(
   let initial: (DateRange | undefined)[] = [needRange ? pushRange : undefined];
   if (needRange && pushRange) {
     const days = rangeDays(pushRange);
-    let span = s.rangeChunkDays ?? days;
+    // 来源没写时按标准动作的上限（复测 P1-1：套包保存失败的老本体没有 rangeChunkDays，长区间整段去取）
+    let span = s.rangeChunkDays ?? spec?.rangeChunkDays ?? days;
     if (lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
     if (span < days) initial = chunkRange(pushRange, span);
   }

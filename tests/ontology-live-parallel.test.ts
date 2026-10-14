@@ -200,3 +200,20 @@ test(
     }
   }),
 );
+
+test(
+  "来源没写 rangeChunkDays（套包保存失败的老本体，复测 P1-1）：按标准动作的上限（Meta insights 31 天）切块，不整段去取",
+  withEnv({ ONTOLOGY_LIVE_CONCURRENCY: "1" }, async () => {
+    const src = rt.types.get("ad_spend_daily")?.sources?.find((s: { id: string }) => s.id === "meta_insights") as { rangeChunkDays?: number } | undefined;
+    assert.ok(src, "DTC 公共本体有 meta_insights");
+    assert.equal(src!.rangeChunkDays, undefined, "夹具里的 Meta 来源没写 rangeChunkDays（和 3008 上的公共本体一样）");
+    await metricResult(ctx, rt, { metric: "platform_roas", period: { from: "2026-07-01", to: "2026-09-08" } });
+    const spans = fake
+      .callsOf("meta")
+      .filter((c) => c.path.endsWith("/insights"))
+      .map((c) => JSON.parse(c.query.time_range))
+      .map((r: { since: string; until: string }) => (Date.parse(r.until) - Date.parse(r.since)) / 86_400_000 + 1);
+    assert.ok(spans.length >= 3, `70 天至少切 3 块：${JSON.stringify(spans)}`);
+    assert.ok(spans.every((d: number) => d <= 31), `每块不超过 31 天：${JSON.stringify(spans)}`);
+  }),
+);

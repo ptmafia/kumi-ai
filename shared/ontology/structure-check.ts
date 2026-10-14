@@ -64,6 +64,16 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
       }
     }
   }
+  // 数据源里两个标量的常见抄错（复测 P1-1）：按天分段写成 "31"、数据包版本写成 1——类型确定，直接改成 schema 要的
+  const fixSource = (src: unknown) => {
+    if (!isObj(src)) return src;
+    const out = { ...src };
+    if (typeof out.rangeChunkDays === "string" && /^\d+$/.test(out.rangeChunkDays.trim())) out.rangeChunkDays = Number(out.rangeChunkDays.trim());
+    if (isObj(out.pack) && typeof out.pack.version === "number") out.pack = { ...out.pack, version: String(out.pack.version) };
+    return out;
+  };
+  if (c.kind === "type" && Array.isArray(v.sources)) v.sources = (v.sources as unknown[]).map(fixSource);
+  if ((c.kind as string) === "source") Object.assign(v, fixSource(v));
   if (c.kind === "metric" && !("reuse" in v)) {
     if (v.timezone === undefined && ctx.timezone) {
       v.timezone = ctx.timezone;
@@ -262,19 +272,44 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
         continue;
       }
       const r = e.schema.safeParse(v);
-      const fields = new Set<string>();
+      const paths = new Set<string>();
       if (!r.success)
         for (const iss of r.error.issues) {
           const field = String(iss.path[0] ?? "");
-          if (!field || fields.has(field)) continue;
-          fields.add(field);
+          // 按完整路径去重、逐条报（复测 P1-1：只报顶层字段「sources 写法不对」，模型猜错了是哪一项，5 次来回改 rangeChunkDays）
+          const at = issuePath(iss.path);
+          if (!field || paths.has(at)) continue;
+          paths.add(at);
           const missing = v[field] === undefined;
           const hint = HINT[`${String(e.list)}.${field}`];
-          out.push({ what, problem: missing ? `缺 ${field}${hint ? `（${hint.split("：")[0].split("，")[0]}）` : ""}` : `的 ${field} 写法不对`, fix: hint ? `${field}：${hint}` : `按 ${field} 的格式写（${iss.message}）` });
+          if (missing) {
+            out.push({ what, problem: `缺 ${field}${hint ? `（${hint.split("：")[0].split("，")[0]}）` : ""}`, fix: hint ? `${field}：${hint}` : `按 ${field} 的格式写（${iss.message}）` });
+            continue;
+          }
+          const detail = issueDetail(iss, valueAt(v, iss.path));
+          out.push({ what, problem: at === field ? `的 ${field} 写法不对` : `的 ${at} 写法不对`, fix: hint && at === field ? `${field}：${hint}` : `${at} ${detail}；同一条里的其他字段不用改` });
         }
     }
   }
   return out;
+}
+
+/** zod 的出错路径写成 sources[0].pack.version */
+function issuePath(path: readonly (string | number)[]): string {
+  return path.map((p, i) => (typeof p === "number" ? `[${p}]` : i ? `.${p}` : String(p))).join("");
+}
+function valueAt(v: unknown, path: readonly (string | number)[]): unknown {
+  let cur = v;
+  for (const p of path) cur = cur && typeof cur === "object" ? (cur as Record<string | number, unknown>)[p] : undefined;
+  return cur;
+}
+const TYPE_WORD: Record<string, string> = { string: "字符串", number: "数字", boolean: "true / false", object: "对象", array: "数组", integer: "整数", null: "null", undefined: "（没写）" };
+/** 一条形状问题的改法：要写成什么、现在写成了什么（给模型看） */
+function issueDetail(iss: z.ZodIssue, got: unknown): string {
+  const shown = JSON.stringify(got)?.slice(0, 60) ?? "undefined";
+  if (iss.code === "invalid_type") return `要写成${TYPE_WORD[iss.expected] ?? iss.expected}（现在是${TYPE_WORD[iss.received] ?? iss.received} ${shown}）`;
+  if (iss.code === "invalid_enum_value") return `只能是 ${iss.options.map((o) => JSON.stringify(o)).join(" / ")} 之一（现在是 ${shown}）`;
+  return `格式不对（${iss.message}；现在是 ${shown}）`;
 }
 
 /** 形状问题给人看的话（不出现字段名）；没列的用通用说法，字段名只在路径里 */

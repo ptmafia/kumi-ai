@@ -5,14 +5,19 @@
 //   - 成对的块：<function_calls>…</function_calls>、<tool_call(s)>…、<invoke name=…>…</invoke>、<parameter name=…>…</parameter>；
 //     标签可以带前缀（antml:、｜DSML｜ 这类）；没有收尾标签时去到文字末尾（后面多半还是调用的残片）；
 //   - 丢了「<」的开头：`parameter name="x" …>`、`invoke name="x">`（同样去到对应的收尾标签或文字末尾）；
-//   - 单独的收尾标签（</parameter>、</invoke>…）。
+//   - 单独的收尾标签（</parameter>、</invoke>…）；
+//   - 只剩尾巴的参数残片（3008 2026-10-14 21:02，Ontology Atlas 会话：`app" string="true">artifact_8c34…`，缺了「<parameter name=」）：
+//     `名字" … string="true|false">` 在空白后；行首的 `名字">`、`name="名字">`（同样去到 </parameter> 或文字末尾）。
 // 流式（createToolMarkupStream）：可能是标记开头的尾巴先压着，等能判断了再放出去；放出去的始终是整段去掉标记后的前缀。
 
 const PREFIX = String.raw`(?:[A-Za-z]+:|[｜|]\s*DSML\s*[｜|])?`;
 const NAMES = String.raw`(?:function_calls|function_call|tool_calls|tool_call|invoke|parameter)`;
 /** 开始 / 收尾标签，或丢了「<」的 invoke / parameter 开头 */
-const MARKER = new RegExp(String.raw`<(\/?)${PREFIX}(${NAMES})\b[^<>\n]*>|(?<=^|[\s>])${PREFIX}(invoke|parameter)\s+name="[^"\n]*"[^<>\n]*>`, "g");
-const MAYBE = /function_call|tool_call|invoke|parameter/;
+const ATTRS = String.raw`(?:\s+[\w-]+="[^"\n]*")*`;
+/** 参数残片：名字后面紧跟引号（name=" 可有可无），再跟属性；空白后要带 string="true|false"（DeepSeek 类模型的写法），行首的什么属性都行 */
+const FRAGMENT = String.raw`(?<=^|[\s>])(?:name=")?[A-Za-z_][\w.-]*"${ATTRS}\s+string="(?:true|false)"${ATTRS}\s*>|(?<=^|\n)(?:name=")?[A-Za-z_][\w.-]*"${ATTRS}\s*>`;
+const MARKER = new RegExp(String.raw`<(\/?)${PREFIX}(${NAMES})\b[^<>\n]*>|(?<=^|[\s>])${PREFIX}(invoke|parameter)\s+name="[^"\n]*"[^<>\n]*>|(${FRAGMENT})`, "g");
+const MAYBE = /function_call|tool_call|invoke|parameter|">/;
 
 /** 代码块（``` / ~~~ 围起来的，没收尾的到末尾）与行内代码的范围 */
 function codeRanges(text: string): [number, number][] {
@@ -50,7 +55,7 @@ function strip(text: string): string {
     let end = m.index + m[0].length;
     if (!m[1]) {
       // 开始标签 / 丢了「<」的开头：去到同名的收尾标签，没有就到末尾
-      const name = (m[2] ?? m[3]).replace(/s$/, "");
+      const name = (m[2] ?? m[3] ?? "parameter").replace(/s$/, "");
       const close = new RegExp(String.raw`<\/${PREFIX}${name}s?\s*>`, "g");
       close.lastIndex = end;
       const c = close.exec(text);
@@ -82,6 +87,12 @@ function holdFrom(raw: string): number {
   if (frag && frag[1].length <= 200) cut = Math.min(cut, raw.length - frag[1].length);
   const word = /(?:^|[\s>])([a-z]{1,8})$/.exec(raw);
   if (word && ["invoke", "parameter"].some((k) => k.startsWith(word[1]))) cut = Math.min(cut, raw.length - word[1].length);
+  // 没有「<」的 DSML 前缀写了一半：「｜DSM」「｜DSML｜parame」
+  const dsml = /(?:^|[\s>])([｜|](?:\s*D(?:S(?:M(?:L(?:\s*[｜|](?:[a-z]{1,9})?)?)?)?)?)?)$/.exec(raw);
+  if (dsml) cut = Math.min(cut, raw.length - dsml[1].length);
+  // 参数残片写了一半：「app」「app" str」「name="app" string="tr」……（名字后面还可能跟上引号与属性，先压着；跟了别的字就放出去）
+  const tail = /(?:^|[\s>])((?:name=")?[A-Za-z_][\w.-]*(?:=(?:"[\w.-]*)?)?(?:"(?:\s+[\w-]+="[^"\n]*")*(?:\s+[\w-]*(?:=(?:"[^"\n]*)?)?)?\s*)?)$/.exec(raw);
+  if (tail && tail[1].length <= 200) cut = Math.min(cut, raw.length - tail[1].length);
   return cut;
 }
 

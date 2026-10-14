@@ -49,6 +49,7 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
       return SETTINGS_LABEL[route.tab];
     case "apps":
     case "app":
+    case "appSettings":
       return t("探索应用");
     case "store":
       return PLATFORM_LABEL.store;

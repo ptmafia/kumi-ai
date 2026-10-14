@@ -2298,6 +2298,7 @@ const dict: Record<string, string> = {
   "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "When the user says \"mine\" or \"ones I own\", set query_objects' where to { \"owner\": \"me\" }; for someone else's, use their name. ownerName in the results is the owner.",
   // ── P1 N8：应用读本体 ──
   "读取本体「{name}」（指标、对象）": "Read the ontology \"{name}\" (metrics, objects)",
+  "读取公共本体（指标、对象）": "Read the shared ontology (metrics, objects)",
   "执行本体动作「{name}」（每次会先请你确认）": "Run the ontology action \"{name}\" (asks you to confirm every time)",
   "kumi-app.json 不合法：权限 {permission} 要在 ontology.use / ontology.actions 里声明": "kumi-app.json is invalid: the permission {permission} must be declared in ontology.use / ontology.actions",
   // ── 变更前后（P1 E2） ──

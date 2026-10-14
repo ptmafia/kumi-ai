@@ -156,7 +156,11 @@ test("本体（P1 N8）：ontology.use / actions 换成权限 ontology.read:<标
   const names = { ontologies: { promo: "大促复盘" }, actions: { pause_campaign: "暂停广告活动" } };
   assert.equal(scopeLabel("ontology.read:promo", m, "zh", names), "读取本体「大促复盘」（指标、对象）");
   assert.equal(scopeLabel("ontology.action:pause_campaign", m, "zh", names), "执行本体动作「暂停广告活动」（每次会先请你确认）");
-  assert.equal(scopeLabel("ontology.read:core", m), "读取本体「core」（指标、对象）");
+  // 公共本体（core）给人看「公共本体」，不露标识（稳定性走查 P3-3：权限被拒写成「读取本体「core」」）；授权页查到的本体名也不替换这个叫法
+  assert.equal(scopeLabel("ontology.read:core", m), "读取公共本体（指标、对象）");
+  assert.equal(scopeLabel("ontology.read:core", m, "zh", { ontologies: { core: "core" } }), "读取公共本体（指标、对象）");
+  assert.equal(scopeLabel("ontology.read:core", m, "en"), "Read the shared ontology (metrics, objects)");
+  assert.equal(scopeLabel("ontology.read:core", m, "ja"), "共通オントロジーを読み取る（指標、オブジェクト）");
   assert.equal(scopeLabel("ontology.read:promo", m, "en", names), 'Read the ontology "大促复盘" (metrics, objects)');
   assert.equal(scopeLabel("ontology.action:pause_campaign", m, "en", names), 'Run the ontology action "暂停广告活动" (asks you to confirm every time)');
   assert.equal(scopeLabel("ontology.read:promo", m, "ja", names), "オントロジー「大促复盘」を読み取る（指標、オブジェクト）");

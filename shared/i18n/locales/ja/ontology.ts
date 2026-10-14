@@ -2297,6 +2297,7 @@ const dict: Record<string, string> = {
   "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "ユーザーが「自分の担当」と言ったら、query_objects の where に { \"owner\": \"me\" } と書きます。ほかの人の担当はその人の名前を書きます。結果の ownerName が担当者です。",
   // ── P1 N8：应用读本体 ──
   "读取本体「{name}」（指标、对象）": "オントロジー「{name}」を読み取る（指標、オブジェクト）",
+  "读取公共本体（指标、对象）": "共通オントロジーを読み取る（指標、オブジェクト）",
   "执行本体动作「{name}」（每次会先请你确认）": "オントロジーのアクション「{name}」を実行する（毎回確認します）",
   "kumi-app.json 不合法：权限 {permission} 要在 ontology.use / ontology.actions 里声明": "kumi-app.json が不正です：権限 {permission} は ontology.use / ontology.actions で宣言してください",
   // ── 变更前后（P1 E2） ──

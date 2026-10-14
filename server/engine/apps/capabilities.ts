@@ -122,9 +122,10 @@ export async function invokeLoaded(
   if (!parsed.success) fail(400, "参数不合法：{details}", { details: parsed.error.issues.map((i) => `${i.path.join(".") || "args"} ${i.message}`).join("；") });
   // 限流放在所有拒绝之前：缺权限的调用同样计数，坏掉或恶意的应用刷不爆审计表
   takeRate(`${ref}\0${ctx.workspaceId}\0${ctx.userId}`);
-  const deny = async (status: number, message: string, params?: Params, code?: string, details?: Record<string, unknown>): Promise<never> => {
+  // shown：给使用者看的参数（按请求语言）；审计里照旧记中文（params）
+  const deny = async (status: number, message: string, params?: Params, code?: string, details?: Record<string, unknown>, shown?: Params): Promise<never> => {
     await audit(ctx, "app.invoke", ref, { capability: name, ok: false, error: interpolate(message, params).slice(0, 200) });
-    fail(status, message, params, code ? { code, ...(details ? { details } : {}) } : {});
+    fail(status, message, shown ?? params, code ? { code, ...(details ? { details } : {}) } : {});
   };
   const scope = cap!.scope(parsed.data, app);
   let write: boolean | undefined;
@@ -133,9 +134,12 @@ export async function invokeLoaded(
   if (token && cap!.name === "agents.chat") await deny(403, msg("应用的工具里不能调用 Agent（会造成 Agent 与工具互相递归）；在应用页面里可以用 kumi.agents.chat"));
   if (token?.readOnly && (await isWrite())) await deny(403, msg("只读工具不能调用有副作用的能力（在 kumi-app.json 里把这个工具的 effect 改成 write）"));
   // 权限为空串的能力（tables.list：只返回应用自己的声明）不检查授权
-  if (scope && (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope))))
-    // details 给宿主（Kumi 页面）：缺的是哪项权限、应用有没有申请它——宿主据此给「授予」或「补上权限」的一键引导，而不是只报错
-    await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) }, "permission_denied", { scope, label: scopeLabel(scope, app.manifest, opts.locale ?? "zh"), declared: app.manifest.permissions.includes(scope) });
+  if (scope && (!effectiveScopes(app, install).includes(scope) || (token && !token.scopes.includes(scope)))) {
+    // details 给宿主（Kumi 页面）：缺的是哪项权限、应用有没有申请它——宿主据此给「授予」或「补上权限」的一键引导，而不是只报错。
+    // 错误文案里的权限名也按请求语言（英文 / 日文界面不夹中文；稳定性走查 P3-3）
+    const label = scopeLabel(scope, app.manifest, opts.locale ?? "zh");
+    await deny(403, msg("应用没有获得「{scope}」权限"), { scope: scopeLabel(scope, app.manifest) }, "permission_denied", { scope, label, declared: app.manifest.permissions.includes(scope) }, { scope: label });
+  }
   try {
     const value = await cap!.handler({ ctx, app, install, signal, readOnly: !!token?.readOnly, confirmed: !!token || opts.confirmed === true, ...(opts.locale ? { locale: opts.locale } : {}) }, parsed.data, emit);
     // 只审计有副作用的调用（读调用每分钟可达上百次，记下来只会淹没审计表）；被拒的调用在下面一律记

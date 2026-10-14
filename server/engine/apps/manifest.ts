@@ -190,6 +190,8 @@ export function scopeLabel(scope: string, m: Pick<AppManifest, "agents"> & { tab
   const slug = integrationSlugOf(scope);
   if (slug !== undefined) return translate(locale, "以你的身份调用系统集成（{slug}）", { slug });
   const onto = ontologyScopeOf(scope);
+  // 公共本体（core）固定叫「公共本体」：标识不给人看（稳定性走查 P3-3）
+  if (onto?.kind === "read" && onto.name === "core") return translate(locale, msg("读取公共本体（指标、对象）"));
   if (onto?.kind === "read") return translate(locale, msg("读取本体「{name}」（指标、对象）"), { name: names.ontologies?.[onto.name] || onto.name });
   if (onto?.kind === "action") return translate(locale, msg("执行本体动作「{name}」（每次会先请你确认）"), { name: names.actions?.[onto.name] || onto.name });
   const label = LABELS[scope as keyof typeof LABELS];

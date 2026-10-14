@@ -8,7 +8,7 @@ import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
-import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
+import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
@@ -56,7 +56,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     // 问的是当下（今天、本周、最近）：用公共本体的实时数据（场景本体是某次大促的复盘）
     if (relevant.length > 1 && !sceneAsk && nowIntent(userText) && !writeIntent(userText))
       // i18n-ignore：给模型看的提示
-      parts.push("这一条问的是当下的数（今天、本周、最近）：用公共本体（core，实时数据）取数，不用问哪个大促场景；回答写明取数时间。");
+      parts.push("这一条问的是当下或最近一段的数（今天、本周、上周、上个月、最近）：用公共本体（core，实时数据）按用户说的时间段取数，不用问哪个大促场景；回答写明取数时间。");
     // 只有一个场景可能相关（或这次对话已经在用其中一个）：照旧提示它
     else if (!sceneAsk && relevant.length) {
       const one = relevant.find((e) => tc.ontologyInUse?.has(e.id)) ?? (relevant.length === 1 ? relevant[0] : null);
@@ -83,12 +83,12 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
-      if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);
+      if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang, coreOption(tc));
       families.forEach((f, i) => (properties[families.length === 1 ? "basis" : `basis_${i + 1}`] = basisField(f, lang)));
       const args = { title: ASK_TITLE[lang], form: { type: "object", properties, required: Object.keys(properties) } };
       // i18n-ignore：给模型看的提示
       const why = [
-        sceneAsk ? sceneNote(sceneAsk) : "",
+        sceneAsk ? sceneNote(sceneAsk, coreOption(tc).core) : "",
         families.length
           ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",

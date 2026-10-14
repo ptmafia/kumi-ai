@@ -2,7 +2,7 @@
  * 发布门槛 A / D / J / K 类的确定性部分（Kumi 行为本身）：
  *   - 口径族（server/ontology/basis.ts）：同一指标多个口径、用户没指明 → 先问；说了口径 / 两种都要 / 选过 / 记忆里有 / 跳过 → 直接算并写明；
  *     提问表单按用户的语言（英文 Platform / Attributed，日文 プラットフォーム / アトリビューション）；
- *   - compute_metric 的服务端闸：没指明不算、返回现成的提问；在卡片上选了以后算、并写进个人记忆；跳过后按默认口径并写明「你没指定」；
+ *   - compute_metric 的服务端闸：没指明不算、返回现成的提问；在卡片上选了以后算（只记成会话偏好，不写个人记忆；用户说了「以后都按…」才写）；跳过后按默认口径并写明「你没指定」；
  *   - 一条消息开始时的隐藏提示带现成的 ask_user 参数；
  *   - 搭建意图（server/engine/build-modes.ts）：明确说法三语命中、反例不命中；成员没有 start_build、系统提示词说明请所有者；
  *   - 多场景先问（server/ontology/scene-ask.ts）：选项保留场景原名、三语。
@@ -177,7 +177,7 @@ async function start(input: string, as?: { cookie: string }, sessionId?: string)
   return { sessionId: sid as string, runId: r.body.runId as string };
 }
 
-test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐藏提示带同一张表单；选了 → 算，并写进个人记忆；下一句同会话不再问", async () => {
+test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐藏提示带同一张表单；选了 → 算（不写个人记忆，稳定性 S1）；下一句同会话不再问", async () => {
   const seen: ScriptInput[] = [];
   let step = 0;
   model.setScript("kumi-ask", (i) => {
@@ -210,10 +210,11 @@ test("口径闸：没指明 → compute_metric 不算、给现成的提问，隐
   assert.equal(done.status, "completed", JSON.stringify(done));
   const computed = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
   assert.ok(computed.metric?.name === "attributed_roas", JSON.stringify(computed).slice(0, 300));
-  assert.match(computed.answerNotes.join("\n"), /用户在提问卡上选了「归因口径」[\s\S]*个人记忆/);
+  assert.match(computed.answerNotes.join("\n"), /用户在提问卡上选了「归因口径」/);
+  assert.doesNotMatch(computed.answerNotes.join("\n"), /个人记忆|以后默认/, "一次性选择不写成长期偏好");
   const mems = await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } });
-  assert.ok(mems.some((m) => m.content === "说 ROAS 默认用归因口径"), mems.map((m) => m.content).join("|"));
-  // 同一会话再问：记忆 + 会话里选过 → 直接算
+  assert.equal(mems.length, 0, mems.map((m) => m.content).join("|"));
+  // 同一会话再问：会话里选过 → 直接算
   seen.length = 0;
   model.setScript("kumi-ask", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
@@ -529,4 +530,67 @@ test("日文 / 英文提问：describe_ontology 的结果附中文名 → 译名
   const zh = await start("各渠道花费多少");
   await app.waitRun(zh.runId);
   assert.doesNotMatch(results[0], /花费 → /);
+});
+
+// ---------------------------------------------------------------- 稳定性 S1：「上周 ROAS 最差 3 个」被当成大促复盘去问场景
+
+test("稳定性 S1：上周 / 上个月 / 近 7 天 / last week / 先週 算当下（不问场景）；去年、泛指大促、没有时间的说法不算", () => {
+  for (const s of ["上周 ROAS 最差的 3 个广告活动是哪些", "上个月花了多少", "上月的 CPA", "前天的转化", "近 7 天的花费", "过去 30 天的 ROAS", "What was our ROAS last week?", "spend in the last 7 days", "Show me last month", "先週の ROAS", "先月の広告費", "過去 7 日の売上"])
+    assert.equal(scene.nowIntent(s), true, s);
+  for (const s of ["去年双 11 的 ROAS", "上个月的大促 ROAS 怎么样", "哪个大促的 ROAS 最好", "双 11 一共花了多少", "ROAS 的口径是什么", "Double 11 total spend", "上周的促销活动效果"])
+    assert.equal(scene.nowIntent(s), false, s);
+  const rel = [
+    { id: "a", slug: "double11", title: "双 11 投放", description: "", layer: "scenario", v: 3, types: 2, triggers: [], terms: [], score: 1 },
+    { id: "b", slug: "promo618", title: "618 投放", description: "", layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score: 1 },
+  ] as never[];
+  const tc = (userText: string) => ({ ontologyCatalog: { entries: rel, relevant: rel }, ontologyInUse: new Set<string>(), askUser: "on", userText }) as never;
+  assert.equal(scene.needsSceneAsk(tc("上周 ROAS 最差的 3 个广告活动是哪些"), []), null, "上周：不问场景");
+  assert.ok(scene.needsSceneAsk(tc("ROAS 最差的 3 个广告活动是哪些"), []), "不该变：没说时间照旧问");
+  assert.ok(scene.needsSceneAsk(tc("上个月的大促 ROAS 怎么样"), []), "不该变：泛指大促照旧问");
+});
+
+test("稳定性 S1：场景题有公共本体时第一项是「最近的实时数据（公共本体）」，不是问大促时标推荐；没有公共本体不加；三语", () => {
+  const rel = [
+    { id: "a", slug: "double11", title: "双 11 投放", description: "", layer: "scenario", v: 3, types: 2, triggers: [], terms: [], score: 1 },
+    { id: "b", slug: "promo618", title: "618 投放", description: "", layer: "scenario", v: 1, types: 2, triggers: [], terms: [], score: 1 },
+  ] as never[];
+  const zh = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: { id: "c" } }, userText: "ROAS 最差的 3 个活动" } as never)) as any;
+  assert.equal(zh.oneOf[0].const, scene.SCENE_CORE);
+  assert.match(zh.oneOf[0].title, /实时数据[\s\S]*公共本体/);
+  assert.equal(zh.oneOf[0]["x-kumi-recommended"], true);
+  assert.deepEqual(zh.oneOf.slice(1).map((o: any) => o.const), ["double11", "promo618", scene.SCENE_ALL], "场景与「都看」照旧");
+  const promo = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: { id: "c" } }, userText: "哪个大促的 ROAS 最好" } as never)) as any;
+  assert.equal(promo.oneOf[0].const, scene.SCENE_CORE);
+  assert.equal(promo.oneOf[0]["x-kumi-recommended"], undefined, "问大促时不推荐实时数据");
+  const none = scene.sceneQuestionField(rel, "zh", scene.coreOption({ ontology: { core: null }, userText: "ROAS" } as never)) as any;
+  assert.ok(!none.oneOf.some((o: any) => o.const === scene.SCENE_CORE), "没有公共本体不加");
+  assert.match(JSON.stringify(scene.sceneQuestionField(rel, "en", { core: true })), /Latest live data/);
+  assert.match(JSON.stringify(scene.sceneQuestionField(rel, "ja", { core: true })), /リアルタイム/);
+  assert.match(scene.sceneNote(rel, true), /core/);
+  assert.doesNotMatch(scene.sceneNote(rel, false), /core/);
+});
+
+test("稳定性 S1：口径卡单次选择不写记忆；明确说「以后都按归因口径」才写；记忆偏好照旧生效", async () => {
+  for (const s of ["以后 ROAS 都按归因口径", "以后说 ROAS 一律用平台口径", "默认用归因口径", "记住：ROAS 用归因口径", "From now on use attributed ROAS", "今後は ROAS をアトリビューションで"]) assert.equal(basis.persistIntent(s), true, s);
+  for (const s of ["上周 ROAS 多少", "上线以后的 ROAS 怎么样", "ROAS（归因口径）是多少", "What was our ROAS last week?"]) assert.equal(basis.persistIntent(s), false, s);
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+  const seen: ScriptInput[] = [];
+  model.setScript("kumi-ask", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    seen.push(i);
+    return i.toolResults.length ? { text: "好" } : { calls: [{ id: "m1", name: "compute_metric", args: { metric: "attributed_roas", period: "last_7_days" } }] };
+  });
+  const { runId } = await start("以后 ROAS 都按归因口径，上周是多少");
+  await app.waitRun(runId);
+  const out = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
+  assert.match(out.answerNotes.join("\n"), /已记成偏好/);
+  const mems = await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } });
+  assert.deepEqual(mems.map((m) => m.content), ["说 ROAS 默认用归因口径"]);
+  // 只说了口径、没说以后：不写
+  await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
+  seen.length = 0;
+  const once = await start("上周归因口径的 ROAS 是多少");
+  await app.waitRun(once.runId);
+  assert.doesNotMatch(jsonOf(seen.at(-1)!.toolResults.at(-1)!.content).answerNotes.join("\n"), /已记成/);
+  assert.equal((await repo(UserMemories).find({ where: { workspaceId: ws, userId: owner.userId } })).length, 0);
 });

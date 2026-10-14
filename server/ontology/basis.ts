@@ -9,7 +9,8 @@
 //   - 用户在卡片上跳过：按默认口径算（平台口径优先，否则族里第一个），回答写明「按X（你没指定）」（结论在第一句，口径放括注或第二句，basisPlacement）。
 //   - 没人能回答（API、应用、评估）：同样按默认口径算并写明。
 // 两处落实：一条消息开始时的隐藏提示（basisHintText，模型在算之前就拿到现成的提问表单）；compute_metric 的服务端闸
-// （basisGate：没指明就不算，返回同一张表单）。用户在卡片上选了以后，记成会话偏好，个人记忆开着时也写进个人记忆。
+// （basisGate：没指明就不算，返回同一张表单）。用户在卡片上选了以后，记成会话偏好（只管这个会话）；
+// 用户明确说了「以后都按这个」才写进个人记忆（persistIntent，稳定性 S1）。
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Actions, Runs } from "../db/entities.ts";
@@ -283,7 +284,7 @@ export function resolvedNote(f: BasisFamily, r: BasisResolution, metric: string,
     case "said":
       return r.metrics.length > 1
         ? `用户要几个口径并列：用一张卡片（两列或两项，每个数字用 $ref 引用各自口径的 compute_metric 结果），每个数字旁边写它的口径名（${r.metrics.map((n) => label(f, n, lang)).join(" / ")}）。回答文字里只写各口径的值和谁高谁低；不要写分子分母（转化价值、花费）、差额、百分比差距这类拼出来或自己算的数，口径的算法用文字说`
-        : `用户指明了口径：回答里写明用的是「${l}」`;
+        : `用户指明了口径：回答里写明用的是「${l}」${remembered ? `；用户要以后都这样，已记成偏好（个人记忆「${remembered}」），回答末尾用一句话告诉用户、不对可以在个性化里改` : ""}`;
     case "answered":
       return `用户在提问卡上选了「${l}」：回答里写明用的是这个口径${remembered ? `；已记成用户的偏好（个人记忆「${remembered}」），回答末尾用一句话告诉用户以后默认用它、不对可以在个性化里改` : ""}`;
     case "memory":
@@ -346,8 +347,13 @@ export async function basisInputs(tc: ToolContext): Promise<BasisInputs> {
   return { questions, memories: await ownMemoryTexts(tc), nobody: tc.askUser !== "on" || !!tc.noOneToAnswer, lang: await basisLang(tc) };
 }
 
+/** 用户明确要求以后都这样（「以后都按平台口径」「默认用…」「from now on」「今後は」）：只有这时才把口径写成长期偏好 */
+// i18n-ignore：按用户的话认意图（三语）
+const PERSIST_INTENT = /(以后|今后|往后|从今往后)[^。？?！!]{0,12}(都|一律|默认|统一|就按|就用)|默认(用|按|都)|都按这个|记住|\b(from now on|going forward|by default|always use|remember)\b|今後|これから(は|も)|デフォルトで|いつも|覚えて/i;
+export const persistIntent = (text: string | undefined): boolean => PERSIST_INTENT.test(text ?? "");
+
 /**
- * 用户在卡片上选了口径：个人记忆开着、还没有同样的偏好时写一条（来源是这个会话）。返回写进去的那句；没写返回 null。
+ * 用户选了 / 说了口径、并明确要以后都这样：个人记忆开着、还没有同样的偏好时写一条（来源是这个会话）。返回写进去的那句；没写返回 null。
  */
 export async function rememberBasis(tc: ToolContext, rt: OntologyRuntime, f: BasisFamily, metric: string, lang: TermLang, memories: string[]): Promise<string | null> {
   if (!tc.ctx.userId || basisFromMemories(rt, f, memories)?.metric === metric) return null;
@@ -383,7 +389,9 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
     if (docIntent(tc.userText)) return { note: `用户问的是资产里写的标准：按资产里写明的口径算（资产没写就按「${f.variants.find((v) => v.name === f.fallback)?.label}」并写明）` };
     return { blocked: { needsBasis: true, term: f.term, question: basisQuestion([f], i.lang), note: blockedNote(f) } };
   }
-  const remembered = r.kind === "answered" && r.metric === metricName ? await rememberBasis(tc, rt, f, metricName, i.lang, i.memories) : null;
+  // 卡片上的选择只管这一次（会话里接着问也按它）；用户明确说了「以后都按这个」才写进个人记忆（稳定性 S1：一次性选择被写成长期偏好）
+  const chosen = r.kind === "answered" ? r.metric : r.kind === "said" && r.metrics.length === 1 ? r.metrics[0] : null;
+  const remembered = chosen === metricName && persistIntent(tc.userText) ? await rememberBasis(tc, rt, f, metricName, i.lang, i.memories) : null;
   return { note: resolvedNote(f, r, metricName, i.lang, remembered) };
 }
 

@@ -23,20 +23,20 @@ export function ReconnectingLine() {
   );
 }
 
-export const NoticeLine = memo(function NoticeLine({ tone, text }: { tone: "info" | "warn"; text: string }) {
+export const NoticeLine = memo(function NoticeLine({ tone, text, who }: { tone: "info" | "warn"; text: string; /** 回答者名：运行保护提示的主语 */ who?: string }) {
   if (tone === "info")
     return (
       <div
         role="note"
         className="flex items-center gap-3 text-caption text-ink-3 before:flex-1 before:border-t before:border-dashed before:border-border-strong after:flex-1 after:border-t after:border-dashed after:border-border-strong"
       >
-        {serverText(text)}
+        {serverText(text, who)}
       </div>
     );
   return (
     <div role="note" className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-      <span>{serverText(text)}</span>
+      <span>{serverText(text, who)}</span>
     </div>
   );
 });
@@ -57,11 +57,11 @@ export function InterruptedItem({ text, onContinue }: { text: string; onContinue
   );
 }
 
-export function RunErrorItem({ message, onRetry, retryLabel = t("重试") }: { message: string; onRetry?: () => void; retryLabel?: string }) {
+export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }: { message: string; onRetry?: () => void; retryLabel?: string; who?: string }) {
   return (
     <div role="alert" className="flex items-center gap-3 rounded-md border border-err-border bg-err-surface px-3 py-2 text-ui text-err-fg">
       <CircleAlert className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words">{serverText(message)}</span>
+      <span className="min-w-0 flex-1 break-words">{serverText(message, who)}</span>
       {onRetry && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
           <RotateCcw />

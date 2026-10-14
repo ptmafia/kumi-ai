@@ -2,7 +2,7 @@
 // 本地假平台（API Key 接口 + OAuth 授权 / 令牌端点 + Bearer 接口）用 ALLOW_PRIVATE_INTEGRATIONS 放行。
 // 空状态 →「接入数据」（单一主助手批 2：回首页、输入框预填「帮我接入数据：」、上方一行搭建意图；发第一条消息才建会话，
 // POST /sessions 带 build: { kind: "integration" }）→ 假模型（脚本里的 OpenAI 兼容服务，认「你是 Kumi」）调 save_integration →
-// 确认卡「允许」→ 页头「正在接入 Shopify」+「结束搭建」→ 经接口再建几个集成 → 列表 →
+// 确认卡「允许」→ 页头「正在接入 | Shopify」+「结束接入」→ 经接口再建几个集成 → 列表 →
 // API Key 集成：所有者填凭据、看动作、试调读操作 → OAuth 每个人集成：假 OAuth 服务授权后连接状态变已连接（落地页自动关闭）→
 // 「让 Kumi 完善」（回首页、搭建意图写「完善集成「Acme CRM」」）→ Agent 编辑页勾选集成（未连接标出来）→ 资产库点开集成 → 日文界面。
 // 每步检查界面上没有旧说法（构建助手 / 新建 Agent / 绑定到 Agent / 选一个 Agent）。逐步截图。
@@ -295,12 +295,14 @@ try {
     buildSid = page.url().split("#/c/")[1].split(/[/?]/)[0];
     const badge = page.locator("[data-build-badge]");
     await badge.waitFor({ timeout: 15000 });
-    await page.locator("[data-build-end]").filter({ hasText: "结束搭建" }).waitFor();
+    // 接入类的结束按钮写「结束接入」（UX 审查 #9）
+    await page.locator("[data-build-end]").filter({ hasText: "结束接入" }).waitFor();
     // 确认卡：保存集成（Kumi 的写操作每次确认）
     const card = page.locator("[data-approval]").filter({ hasText: "Shopify" }).last();
     await card.waitFor({ timeout: 30000 });
     await card.locator("[data-approval-allow]").click();
-    await page.waitForFunction(() => document.querySelector("[data-build-badge]")?.textContent?.includes("正在接入 Shopify"), null, { timeout: 30000 });
+    // 页头分两段（UX 审查 #9）：动作「正在接入」不截断，名字单独一段
+    await page.waitForFunction(() => document.querySelector("[data-build-badge] [data-build-action]")?.textContent === "正在接入" && document.querySelector("[data-build-badge] [data-build-name]")?.textContent?.includes("Shopify"), null, { timeout: 30000 });
     const s = (await api(page, "GET", `/sessions/${buildSid}`)).body;
     const b = s?.session?.build ?? s?.build;
     if (!b?.active || b.kind !== "integration" || b.target?.name !== "Shopify") throw new Error("会话的搭建标记不对：" + JSON.stringify(b));

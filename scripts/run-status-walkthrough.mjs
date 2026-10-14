@@ -727,8 +727,10 @@ try {
       await idle(sid);
       await until(async () => /客单价 40 元/.test(await lastTurnText()), 8000, "最终回答");
       const text = await lastTurnText();
-      check(/已提醒收尾：Agent 在重复同样的调用/.test(text), "没有「已提醒收尾」");
-      check(/已要求收尾：Agent 仍在重复调用/.test(text), "没有「已要求收尾」");
+      // UX 审查 #7：提醒收尾是平台内部机制，只在展开的运行详情里；转录里只有用户关心的结果，主语是回答者
+      check(!/已提醒收尾|提醒 \S+ 收尾/.test(text), "「提醒收尾」不该进转录");
+      check(/在重复同样的操作，已请它用现有结果回答/.test(text), "没有收尾提示");
+      check(!/Agent 在重复|请 Agent/.test(text), "运行保护提示的主语应是回答者名");
       check(/12 个重复调用已复用结果/.test(text), "步骤摘要没写复用：" + text.slice(0, 300));
       check(!/已停止|没能完成/.test(await p.locator("[data-agent-byline]").last().innerText()), "完成的运行不该写停止");
       await shot("重复调用-提醒收尾");
@@ -739,8 +741,8 @@ try {
       await shot("重复调用-步骤复用标记");
       await p.reload();
       await box().waitFor();
-      await until(async () => /已提醒收尾/.test(await lastTurnText()), 8000, "刷新后提示还在");
-      check(/已要求收尾/.test(await lastTurnText()), "刷新后「已要求收尾」不在");
+      await until(async () => /在重复同样的操作，已请它用现有结果回答/.test(await lastTurnText()), 8000, "刷新后提示还在");
+      check(!/已提醒收尾|提醒 \S+ 收尾/.test(await lastTurnText()), "刷新后「提醒收尾」也不该进转录");
       await shot("重复调用-刷新后");
     });
     await step("运行保护-达到最大轮数-给出总结-已达到上限", async () => {
@@ -754,7 +756,7 @@ try {
       await idle(zid);
       await until(async () => /已达到上限 · 已给出总结 · 用时/.test(await p.locator("[data-agent-byline]").last().innerText()), 8000, "已达到上限 · 已给出总结");
       check(/下一步建议/.test(await lastTurnText()), "没有总结");
-      check(/已达到最大轮数，最后一轮请 Agent 写出总结/.test(await lastTurnText()), "没有收尾提示");
+      check(/步骤数到了上限，\S+ 先用现有结果给出总结/.test(await lastTurnText()), "没有收尾提示");
       check((await loops()).count === 0, "结束后还有循环动画");
       await shot("达到上限-已给出总结");
       await p.reload();
@@ -780,7 +782,8 @@ try {
       await api("PATCH", "/auth/locale", { locale: "zh" });
       await p.evaluate(() => localStorage.setItem("kumi-locale", "zh"));
     });
-    // 第五轮真实模型走查：说要提问却没调 ask_user → 平台补一轮隐藏提醒 → 提问卡出现；会话里看不到提醒，只有「已提醒提问」
+    // 第五轮真实模型走查：说要提问却没调 ask_user → 平台补一轮隐藏提醒 → 提问卡出现；会话里看不到提醒，
+    // 「提醒 X 提问」是平台内部机制（UX 审查 #7），只在展开的运行详情里
     await step("运行保护-说要提问却没问-提醒后发出提问卡", async () => {
       await p.goto(base + `/#/?agent=${Z.id}`);
       await p.reload();
@@ -791,7 +794,7 @@ try {
       sidRef.id = qid;
       await p.locator("[data-question]").first().waitFor({ timeout: 15000 });
       const text = await lastTurnText();
-      check(/已提醒提问：Agent 说要先问清信息，但没有发出问题/.test(text), "没有「已提醒提问」：" + text.slice(0, 300));
+      check(!/已提醒提问|提醒 \S+ 提问/.test(text), "「提醒提问」不该进转录：" + text.slice(0, 300));
       check(/我用一张表单问齐/.test(text), "原来那句还在");
       check(!/提醒：你说要先问清信息/.test(await p.locator("[data-transcript]").innerText()), "隐藏提醒不该显示在会话里");
       await shot("说要提问-提醒后的提问卡");
@@ -800,7 +803,8 @@ try {
       await until(async () => /小红书 60%/.test(await lastTurnText()), 8000, "跳过后给出方案");
       await p.reload();
       await box().waitFor();
-      await until(async () => /已提醒提问/.test(await lastTurnText()), 8000, "刷新后提示还在");
+      await until(async () => /小红书 60%/.test(await lastTurnText()), 8000, "刷新后回答还在");
+      check(!/已提醒提问|提醒 \S+ 提问/.test(await lastTurnText()), "刷新后「提醒提问」也不该进转录");
       check(!/提醒：你说要先问清信息/.test(await p.locator("[data-transcript]").innerText()), "刷新后也看不到隐藏提醒");
       await shot("说要提问-刷新后");
     });
@@ -822,7 +826,8 @@ try {
       await idle(rid);
       await until(async () => /算出来是 40/.test(await lastTurnText()), 8000, "最终回答");
       check((await p.locator('[data-transcript] > section').last().locator('[data-step-status="error"]').count()) >= 1, "步骤列表里失败的那一步应仍标失败");
-      check(/1 个失败/.test(await lastTurnText()), "收起的步骤摘要仍写 1 个失败：" + (await lastTurnText()).slice(0, 200));
+      // UX 审查 #4：自己处理了的失败不计入摘要的失败数，摘要写「1 个已自行处理」（与底栏同一说法）
+      check(!/个失败/.test(await lastTurnText()) && /1 个已自行处理/.test(await lastTurnText()), "收起的步骤摘要应写 1 个已自行处理、不写失败：" + (await lastTurnText()).slice(0, 200));
       await shot("状态栏-已自行处理-步骤照实");
     });
   }

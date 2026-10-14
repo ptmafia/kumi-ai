@@ -38,6 +38,7 @@ import type { SourceRef } from "../../../shared/sources";
 import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
+import { isInternalNotice, serverText } from "./serverText";
 import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
 import { StepGroup } from "./Steps";
 import type { PendingApproval, Turn, TurnItem } from "./types";
@@ -309,10 +310,14 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const needs = connectionNeeds(t);
   const cards = integrationCards(t);
   const lastTextId = [...t.items].reverse().find((i) => i.type === "text" && !i.streaming)?.id;
-  // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）
-  const guardLines = (v.guardNotices ?? [])
-    .filter((text) => !t.items.some((i) => i.type === "notice" && i.text === text))
-    .map((text) => <NoticeLine key={"guard-" + text} tone="info" text={text} />);
+  // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
+  const who = v.bylineName ?? agent?.name ?? "Kumi";
+  // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）。
+  // 纯内部机制的（提醒 Kumi 提问、收尾…）不进转录，只在最后一组步骤的运行详情里（展开后）列出
+  const guardTexts = (v.guardNotices ?? []).filter((text) => !t.items.some((i) => i.type === "notice" && i.text === text));
+  const guardLines = guardTexts.filter((text) => !isInternalNotice(text)).map((text) => <NoticeLine key={"guard-" + text} tone="info" text={text} who={who} />);
+  const internalNotes = [...t.items.flatMap((i) => (i.type === "notice" && isInternalNotice(i.text) ? [i.text] : [])), ...guardTexts.filter(isInternalNotice)].map((text) => serverText(text, who));
+  const lastStepsId = [...t.items].reverse().find((i) => i.type === "steps")?.id;
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const card = (title: string, content: string, key: string) => (
     <ArtifactCard
@@ -350,7 +355,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "steps":
         return (
           <Fragment key={i.id}>
-            <StepGroup steps={i.steps} settled={settledAt(i.id)} />
+            <StepGroup steps={i.steps} settled={settledAt(i.id)} notes={i.id === lastStepsId && internalNotes.length ? internalNotes : undefined} />
             {stepCards(i.steps, stepEnv)}
           </Fragment>
         );
@@ -460,7 +465,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       case "rule_note":
         return <RuleNoteItem key={i.id} text={i.text} msg={i.msg} undo={i.undo} onUndo={cb.undoRule && i.ruleId && i.runId ? (oid) => cb.undoRule!(i.ruleId, i.runId, oid) : undefined} />;
       case "notice":
-        return <NoticeLine key={i.id} tone={i.tone} text={i.text} />;
+        return isInternalNotice(i.text) ? null : <NoticeLine key={i.id} tone={i.tone} text={i.text} who={who} />;
       case "interrupted":
         return <InterruptedItem key={i.id} text={i.text} onContinue={v.isLast && v.canContinue ? cb.continueRun : undefined} />;
       case "error":
@@ -468,7 +473,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           <RunErrorItem key={i.id} message={i.message} retryLabel={tr("重新连接")} onRetry={cb.reconnect} />
         ) : (
           // 重试重发的是最近一次的输入，只挂在最后一轮的错误上：更早的轮次重发它是错的
-          <RunErrorItem key={i.id} message={i.message} onRetry={v.isLast && v.canRetry ? cb.retry : undefined} />
+          <RunErrorItem key={i.id} message={i.message} who={who} onRetry={v.isLast && v.canRetry ? cb.retry : undefined} />
         );
     }
   };

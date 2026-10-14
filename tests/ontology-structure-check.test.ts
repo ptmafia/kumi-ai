@@ -103,7 +103,7 @@ test("补全（复测 P1-1）：按天分段写成 \"31\"、数据包版本写�
   const src = ((change as { value: { sources: Record<string, unknown>[] } }).value.sources)[0];
   assert.equal(src.rangeChunkDays, 31);
   assert.deepEqual(src.pack, { platform: "meta", version: "1" });
-  assert.equal(shapeProblems(kolDef(), with_(kolDef(), { types: [kolDef().types[0], (change as { value: never }).value] })).length, 0);
+  assert.equal(shapeProblems(kolDef(), with_(kolDef(), { types: [kolDef().types[0], (change as unknown as { value: never }).value] })).length, 0);
   // 3008 上真实的那条：op update、kind source（改一个数据源），value 是数据源本身
   const one = completeChange({ id: "3e22ff5b2ed4", op: "update", kind: "source", name: "meta_insights", type: "ad_spend_daily", value: { id: "meta_insights", integration: "meta-ads", action: "get_insights", input: {}, items: "/data", map: {}, rangeChunkDays: 31, pack: { platform: "meta", version: 1 } } } as unknown as ChangeOp, { draft: kolDef() });
   assert.deepEqual((one.change as { value: { pack: unknown } }).value.pack, { platform: "meta", version: "1" });

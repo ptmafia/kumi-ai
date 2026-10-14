@@ -169,6 +169,9 @@ export function listPath(o: { folderId?: string; scope: LibraryScope; kind: Libr
   return `/assets?${p.toString()}`;
 }
 
+/** 浏览目录时列表请求 404：目录不存在、进了回收站或没有分享给你（稳定性 M20）——不是一个空目录，也不是可以重试的错误 */
+export const folderMissing = (e: unknown, o: { folderId?: string; scope: LibraryScope; q: string }) => !!o.folderId && o.scope === "all" && !o.q.trim() && (e as { status?: number } | null)?.status === 404;
+
 /** GET /assets 的一页：目录在前、其余按更新时间倒序（服务端排好）；ancestors 只在第一页有 */
 export type LibraryPage = { items: LibraryItem[]; ancestors?: { id: string; name: string }[]; nextCursor: string | null; total?: number };
 

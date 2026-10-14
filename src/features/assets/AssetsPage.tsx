@@ -27,6 +27,7 @@ import { joinList } from "../connections/model";
 import { TransferDialog } from "./TransferDialog";
 import { useDialogGuard } from "@/components/useDialogGuard";
 import {
+  folderMissing,
   kindOptions,
   PERMISSION_LABEL,
   SCOPE_OPTIONS,
@@ -73,6 +74,8 @@ type Append = { status: "idle" } | { status: "loading" } | { status: "error"; me
 type Listing =
   | { status: "loading" }
   | { status: "error"; message: string }
+  /** 要打开的目录不存在（或进了回收站、没有分享给你） */
+  | { status: "missing" }
   | { status: "ready"; items: LibraryItem[]; ancestors: { id: string; name: string }[]; nextCursor: string | null; append: Append; total: number | null };
 type RowAction = "rename" | "share" | "delete" | "move" | "transfer";
 type Pending = { type: RowAction; item: LibraryItem } | { type: "folder" } | { type: "empty-trash"; before: number; count: number | null } | null;
@@ -116,7 +119,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
       const r = await api<LibraryPage>(listPath({ folderId, scope, kind, q, sort }));
       if (mine === seq.current) setListing({ status: "ready", items: withLocalNames(r.items), ancestors: r.ancestors ?? [], nextCursor: r.nextCursor, append: { status: "idle" }, total: r.total ?? null });
     } catch (e) {
-      if (mine === seq.current) setListing({ status: "error", message: (e as Error).message });
+      if (mine === seq.current) setListing(folderMissing(e, { folderId, scope, q }) ? { status: "missing" } : { status: "error", message: (e as Error).message });
     }
   }, [folderId, scope, kind, q, sort]);
   const cursor = listing.status === "ready" ? listing.nextCursor : null;
@@ -213,7 +216,7 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
                 {t("清空回收站")}
               </Button>
             )}
-            {canWrite && inFolder && (
+            {canWrite && inFolder && listing.status !== "missing" && (
               <Button variant="secondary" onClick={() => setPending({ type: "folder" })}>
                 <FolderPlus />
                 {t("新建目录")}
@@ -278,6 +281,18 @@ export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folde
           action={
             <Button variant="secondary" size="sm" onClick={() => void load()}>
               {t("重试")}
+            </Button>
+          }
+        />
+      ) : listing.status === "missing" ? (
+        <EmptyState
+          className="flex-none"
+          icon={Folder}
+          title={t("找不到这个目录")}
+          description={t("它可能已被删除，或者没有分享给你。")}
+          action={
+            <Button variant="secondary" onClick={() => go({ name: "assets" })}>
+              {t("返回资产库")}
             </Button>
           }
         />

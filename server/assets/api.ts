@@ -210,6 +210,13 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const sortParam = url.searchParams.get("sort") || "updated";
     if (!(LIST_SORTS as readonly string[]).includes(sortParam)) fail(400, "排序方式无效");
     // 资产库不列 Kumi 系统 Agent、工具（在技能里管）与内置技能（附录 A-1 / A-24）；按 id 查引用时照常返回
+    // 浏览目录：目录不存在、在回收站里、不是目录或看不到时说清楚（不是一个空列表，稳定性 M20）；看不到与不存在同样 404，不暴露存在与否
+    if (!flat && parentParam) {
+      await getAsset(ctx, parentParam, { kinds: ["folder"], withData: false }).catch((e) => {
+        if ((e as { status?: number }).status === 404) fail(404, "找不到这个目录", undefined, { code: "folder_not_found" });
+        throw e;
+      });
+    }
     const hideSystem = ids.length ? undefined : { agentIds: hiddenAgentIdsOf((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings) };
     const page = await pageAssets(ctx, {
       ...(ids.length ? { ids } : {}),

@@ -245,6 +245,9 @@ export type SessionBuild = {
   paused?: boolean;
   /** 新建场景本体、场景还没建（target.layer = scenario 且没有 id）时的构建进度（update_build_progress 先记在会话上，create_scenario 后并进场景草稿） */
   pendingProgress?: Record<string, unknown>;
+  /** 什么时候退出的（active=false 时）；endedBy = user：用户自己在页头点了「结束搭建」（这次运行里不再自己重新进入） */
+  endedAt?: number;
+  endedBy?: "user";
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。

@@ -50,6 +50,8 @@ export type RunRecord = {
   assistantBase?: number;
   /** durable 轨道：provider 层计量按价目表算出的参考成本（微美元）累计；连接上没填单价时 runs.cost 用它 */
   meterCostMicros?: number;
+  /** 运行登记的时间（判断「结束搭建」是不是这次运行中途点的，server/engine/tool-unavailable.ts） */
+  startedAt?: number;
   /** 这次运行在 durable 宿主里的把手（server/engine/durable/kumi-run.ts）；只登记不跑的运行（单测手搓）没有 */
   durable?: DurableRunHandle;
 };
@@ -85,6 +87,7 @@ const runs = new Map<string, RunRecord>();
 
 /** 登记一次运行；返回注销函数。注销只删除自己那次登记，避免误删同 runId 的后来者。 */
 export function registerRun(rec: RunRecord): () => void {
+  rec.startedAt ??= Date.now();
   runs.set(rec.runId, rec);
   return () => {
     if (runs.get(rec.runId) === rec) runs.delete(rec.runId);

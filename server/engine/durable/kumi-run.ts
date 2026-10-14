@@ -313,7 +313,7 @@ function runExtension(sessionId: string): Extension {
           if (!rec) return undefined;
           let messages = uiContextAfterInput(request.messages);
           // 调到这次没有的工具（搭建结束后接着调搭建工具等）：harness 的「Tool x is not available」换成能照着做的说明（只改这次请求）
-          messages = explainUnavailableTools(messages, rec.tc.build);
+          messages = explainUnavailableTools(messages, rec.tc.build, rec.startedAt);
           try {
             const r = await transform({ type: "transform_context", runId: rec.runId, lane: "main", messages } as never, cc as never);
             if ((r as { messages?: unknown } | undefined)?.messages) messages = (r as { messages: typeof messages }).messages;

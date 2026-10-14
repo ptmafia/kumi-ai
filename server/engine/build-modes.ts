@@ -224,10 +224,11 @@ export async function nameBuildSession(ctx: Context, sessionId: string, b: Sessi
 export type BuildOutcome = NonNullable<SessionBuild["outcome"]>;
 
 /** 退出搭建模式：标记留着（active=false，会话列表照旧显示「搭建 · X」）；不在搭建里时原样返回 */
-export async function endBuild(ctx: Context, sessionId: string, outcome: BuildOutcome, runId?: string, summary?: string): Promise<SessionBuild | null> {
+export async function endBuild(ctx: Context, sessionId: string, outcome: BuildOutcome, runId?: string, summary?: string, o: { byUser?: boolean } = {}): Promise<SessionBuild | null> {
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
   if (!cur?.active) return cur;
-  const next: SessionBuild = { ...withoutPause(cur), active: false, outcome, ...(outcome === "published" && cur.total ? { step: cur.total } : {}) };
+  const { endedBy: _e, ...rest } = withoutPause(cur);
+  const next: SessionBuild = { ...rest, active: false, outcome, endedAt: Date.now(), ...(o.byUser ? { endedBy: "user" as const } : {}), ...(outcome === "published" && cur.total ? { step: cur.total } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   await audit(ctx, "build.end", sessionId, { kind: cur.kind, outcome, ...(summary ? { summary: summary.slice(0, 500) } : {}) });
   if (runId) emit(ctx, runId, "build_mode", { build: next });
@@ -496,14 +497,30 @@ export function buildIntentHint(text: string, o: { role?: Context["role"]; build
 }
 
 /**
+ * 搭建已经结束、但这个对话搭过某个对象（应用、本体、集成、技能）：用户要改 / 修 / 调整它，或在说它的问题让你处理时，直接重新进入接着改，
+ * 不让用户再说一遍「接着改」（用户反馈 2026-10-14：应用发布后指出图谱空白，Kumi 分析出原因却说「搭建已结束，你说一声我就继续修」）。
+ * 用户刚在运行中途点「结束搭建」的那次运行不重新进入（tool-unavailable.ts 按 endedBy / endedAt 判断）。
+ */
+function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): string {
+  if (!b || b.active || !SESSION_BUILD_KINDS.includes(b.kind)) return "";
+  // 用户就在这次运行中途点了「结束搭建」：这次不提示重新进入
+  if (b.endedBy === "user" && (b.endedAt ?? 0) >= (runStartedAt ?? Infinity)) return "";
+  const what = b.target?.name ? `「${b.target.name}」` : "";
+  const id = b.target?.id ? `, id: "${b.target.id}"` : "";
+  const app = b.kind === "app" ? "已发布的应用进入后先用 open_app_project 恢复源码，在原基础上改好再发布新版本。" : "";
+  // i18n-ignore：给模型看的固定说明
+  return `\n这个对话之前搭过${KIND_TITLES[b.kind]}${what}（搭建已结束）。用户要修改、修复、调整它，或在描述它的问题（「图谱是空白的」「按钮点了没反应」「口径不对」）让你处理时，直接调用 start_build（kind: "${b.kind}"${id}）重新进入并接着改，不要请用户再说一遍「接着改」；${app}只是问问题、不需要改时照常回答。`;
+}
+
+/**
  * 系统提示词的「搭建模式」一节（section build-mode）：进行中时写这种搭建的做法；日常问答时只有一行怎么进入（只给 Kumi）。
  * 内容只随模式与目标变（不含步数），模式不切换时这一节不变，缓存照样命中。
  */
-export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"] }): string | undefined {
+export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"]; runStartedAt?: number }): string | undefined {
   const active = activeBuild(b);
   if (!active) {
     if (!o.kumi) return undefined;
-    return BUILD_INTENT_SECTION + roleBuildRule(o.role);
+    return BUILD_INTENT_SECTION + roleBuildRule(o.role) + resumeRule(b, o.runStartedAt);
   }
   const m = BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明

@@ -134,6 +134,8 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(b.outcome === "published" || b.outcome === "ended" || b.outcome === "idle" ? { outcome: b.outcome } : {}),
     ...(b.keepName === true ? { keepName: true } : {}),
     ...(b.paused === true ? { paused: true } : {}),
+    ...(num(b.endedAt) !== undefined ? { endedAt: num(b.endedAt) } : {}),
+    ...(b.endedBy === "user" ? { endedBy: "user" as const } : {}),
     ...(b.pendingProgress && typeof b.pendingProgress === "object" && !Array.isArray(b.pendingProgress) ? { pendingProgress: b.pendingProgress as Record<string, unknown> } : {}),
   };
 }

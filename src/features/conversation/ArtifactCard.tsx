@@ -76,8 +76,11 @@ export function FileArtifactCard({
   );
 }
 
-/** 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在右侧分栏里嵌入，「新窗口」直接打开公网地址。 */
-export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开预览") }: { title: string; url: string; active: boolean; onOpen: () => void; openLabel?: string }) {
+/**
+ * 沙箱里运行的应用的预览卡（preview_app）：「打开预览」在分栏里嵌入（宽屏在右、窄屏在上），「新窗口」直接打开。
+ * 不显示预览地址（内部地址，UX 审查 #22）；预览已经打开时按钮换成「已在上方 / 右侧打开」+「关闭预览」（#21）。
+ */
+export function PreviewCard({ title, url, active, onOpen, onClose, openLabel = t("打开预览") }: { title: string; url: string; active: boolean; onOpen: () => void; onClose?: () => void; openLabel?: string }) {
   // 窄屏（420 宽、或右侧分栏打开后会话栏变窄）：按钮组整体换到第二行，不被挤出卡片；图标框在窄时隐藏
   return (
     <div className={cn("flex max-w-md flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-surface px-3 py-2.5", active ? "border-ink" : "border-border-soft")} data-preview-card>
@@ -88,8 +91,15 @@ export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开�
         <p className="m-0 truncate text-ui font-medium text-ink" title={title}>
           {title}
         </p>
-        <p className="m-0 truncate font-mono text-caption text-ink-3" title={url}>
-          {url.replace(/^https:\/\//, "")}
+        <p className="m-0 truncate text-caption text-ink-3" data-preview-state>
+          {active ? (
+            <>
+              <span className="md:hidden">{t("已在上方打开")}</span>
+              <span className="hidden md:inline">{t("已在右侧打开")}</span>
+            </>
+          ) : (
+            t("应用预览")
+          )}
         </p>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -99,9 +109,15 @@ export function PreviewCard({ title, url, active, onOpen, openLabel = t("打开�
             {t("新窗口")}
           </a>
         </Button>
-        <Button variant="secondary" size="sm" onClick={onOpen} data-preview-open>
-          {openLabel}
-        </Button>
+        {active && onClose ? (
+          <Button variant="secondary" size="sm" onClick={onClose} data-preview-close>
+            {t("关闭预览")}
+          </Button>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={onOpen} data-preview-open>
+            {openLabel}
+          </Button>
+        )}
       </div>
     </div>
   );

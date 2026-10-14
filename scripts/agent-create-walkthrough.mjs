@@ -277,7 +277,7 @@ try {
     check(!(await again.locator("[data-trial-empty]").count()), "刷新后试用栏不该是空的");
     await again.getByText("帮我策划一次会员日活动").first().waitFor();
     await again.locator("[data-run-status]").waitFor();
-    check(/1 项等你处理|1 项待处理/.test(await again.locator("[data-run-status]").innerText()), "刷新后底栏应写 1 项等你处理");
+    check(/等你确认/.test(await again.locator("[data-run-status]").innerText()), "刷新后底栏应写「等你确认」（UX 审查 #23）");
   });
   // 试用栏底栏的运行状态：三种尺寸下各段不截断、不出输入框、不压停止键（第四轮走查：1280 宽时「运行中 · 1 …」「1 项等…」）
   for (const lang of ["zh", "en", "ja"])

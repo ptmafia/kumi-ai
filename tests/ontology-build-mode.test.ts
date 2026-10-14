@@ -17,7 +17,7 @@ import { coreDef } from "./helpers/ontology-defs.ts";
 (globalThis as any).localStorage ??= { getItem: () => null, setItem: () => {} };
 
 const { BUILD_PHASES, BUILD_STEPS, SCRATCH_STEPS, phaseOf, buildProgressData } = await import("../shared/ontology/build/progress.ts");
-const { buildBadge, buildListLabel } = await import("../src/features/conversation/buildBadge.ts");
+const { buildBadge, buildListLabel, buildListTag } = await import("../src/features/conversation/buildBadge.ts");
 
 test("BUILD_PHASES：5 大步；模板路 0–10、从零路 0–7 归并到 1–5，单调不减，首尾对齐", () => {
   assert.equal(BUILD_PHASES.length, 5);
@@ -36,21 +36,31 @@ test("BUILD_PHASES：5 大步；模板路 0–10、从零路 0–7 归并到 1�
 });
 
 test("页头标签：进行中 / 发布后 / 退出后；只有进行中才有「结束搭建」；会话列表「搭建 · X」", () => {
-  assert.deepEqual(buildBadge({ kind: "ontology", active: true, step: 2, total: 5 }), { text: "正在搭建本体 · 第 2/5 步", tone: "info", canEnd: true });
+  assert.deepEqual(buildBadge({ kind: "ontology", active: true, step: 2, total: 5 }), { text: "正在搭建本体 · 第 2/5 步", action: "正在搭建本体 · 第 2/5 步", tone: "info", canEnd: true, endLabel: "结束搭建" });
   assert.equal(buildBadge({ kind: "ontology", active: true })!.text, "正在搭建本体 · 第 1/5 步", "没有步数时从第 1 步");
   assert.equal(buildBadge({ kind: "app", active: true })!.text, "正在新建应用");
   assert.equal(buildBadge({ kind: "integration", active: true, target: { name: "Shopify" } })!.text, "正在接入 Shopify");
   assert.equal(buildBadge({ kind: "integration", active: true })!.text, "正在接入数据");
-  assert.deepEqual(buildBadge({ kind: "ontology", active: false, outcome: "published", step: 5, total: 5 }), { text: "本体已发布 · 5/5", tone: "ok", canEnd: false });
+  assert.deepEqual(buildBadge({ kind: "ontology", active: false, outcome: "published", step: 5, total: 5 }), { text: "本体已发布 · 5/5", action: "本体已发布 · 5/5", tone: "ok", canEnd: false });
   assert.equal(buildBadge({ kind: "ontology", active: false, outcome: "ended", step: 3, total: 5 }), null, "结束搭建后回到日常问答：页头只有会话名");
   assert.equal(buildBadge({ kind: "app", active: false, outcome: "idle" }), null);
-  assert.deepEqual(buildBadge({ kind: "app", active: false, outcome: "published", target: { id: "app_1", name: "周报" } }), { text: "应用已发布", tone: "ok", canEnd: false });
+  assert.deepEqual(buildBadge({ kind: "app", active: false, outcome: "published", target: { id: "app_1", name: "周报" } }), { text: "应用已发布", action: "应用已发布", tone: "ok", canEnd: false });
   assert.equal(buildBadge({ kind: "integration", active: false, outcome: "published", step: 5, total: 5 }), null, "接入不显示步数");
   assert.equal(buildBadge({ kind: "mcp", active: true } as any)!.text, "正在接入 MCP");
   assert.equal(buildBadge({ kind: "mcp", active: true, target: { name: "Notion" } } as any)!.text, "正在接入 Notion");
   assert.equal(buildBadge({ kind: "skill", active: true } as any)!.text, "正在新建技能");
   assert.equal(buildBadge({ kind: "whatever", active: true } as any)!.text, "正在搭建", "未知种类不报错");
   assert.equal(buildBadge(null), null);
+  // 页头分两段（UX 审查 #9）：接入类有名字时动作与名字分开（名字截断、动作不截），结束按钮写「结束接入」
+  const conn = buildBadge({ kind: "integration", active: true, target: { name: "Shopify 海外旗舰店" } })!;
+  assert.deepEqual([conn.action, conn.name, conn.endLabel], ["正在接入", "Shopify 海外旗舰店", "结束接入"]);
+  assert.equal(buildBadge({ kind: "mcp", active: true, target: { name: "Notion" } } as any)!.endLabel, "结束接入");
+  assert.equal(buildBadge({ kind: "app", active: true })!.endLabel, "结束搭建");
+  assert.equal(buildBadge({ kind: "integration", active: true })!.name, undefined, "没有名字时整句就是动作");
+  // 会话列表的标签（UX 审查 #10）：搭建中 / 搭建过
+  assert.equal(buildListTag({ kind: "ontology", active: true }), "搭建中");
+  assert.equal(buildListTag({ kind: "ontology", active: false, outcome: "ended" }), "搭建");
+  assert.equal(buildListTag(null), null);
 
   assert.equal(buildListLabel({ kind: "ontology", active: true, target: { name: "DTC 投放" } }), "搭建 · DTC 投放");
   assert.equal(buildListLabel({ kind: "ontology", active: false, outcome: "ended" }, "10 月复盘"), "搭建 · 10 月复盘", "侧栏没有名字时用会话名");
@@ -192,7 +202,7 @@ test("发布收尾：在搭这套本体的会话退出（published、5/5）；ta
     assert.equal(b.active, false, id);
     assert.equal(b.outcome, "published");
     assert.equal(b.step, 5);
-    assert.deepEqual(buildBadge(b), { text: "本体已发布 · 5/5", tone: "ok", canEnd: false });
+    assert.deepEqual(buildBadge(b), { text: "本体已发布 · 5/5", action: "本体已发布 · 5/5", tone: "ok", canEnd: false });
   }
   assert.equal((await buildOf(other)).active, true, "在搭别的本体");
   assert.equal((await buildOf(mid)).active, true, "搭建中途发布不算收尾");

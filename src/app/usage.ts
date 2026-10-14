@@ -18,6 +18,16 @@ export function agentsUsing(target: Pick<Resource, "id" | "kind">, resources: Re
 
 export const usageText = (count: number): string => (count === 1 ? t("1 个 Agent 使用") : count > 0 ? t("{n} 个 Agent 使用", { n: count }) : t("未使用"));
 
+/**
+ * 模型连接的「谁在用」（UX 审查 #29）：Kumi 用的那条写「Kumi 默认使用」，同时有专用 Agent 用时写「Kumi 和 N 个 Agent 使用」；
+ * 其余照旧（Kumi 的系统 Agent 行不算进 Agent 数）。kumiUses：Kumi 现在用的就是这条（「Kumi 助手」里选的，没选时工作空间默认）。
+ */
+export function providerUsageText(target: Pick<Resource, "id" | "kind">, resources: Resource[], kumiUses: boolean): string {
+  const n = agentsUsing(target, resources).filter((a) => (a.data as { system?: unknown } | undefined)?.system !== "kumi").length;
+  if (!kumiUses) return usageText(n);
+  return n ? t("Kumi 和 {n} 个 Agent 使用", { n }) : t("Kumi 默认使用");
+}
+
 /** 删除确认框里的禁用原因；没被使用时返回 null。 */
 export function inUseReason(agents: Pick<Resource, "name">[]): string | null {
   if (!agents.length) return null;

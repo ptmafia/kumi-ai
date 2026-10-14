@@ -16,7 +16,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
 import type { ChatMessage, SubRun } from "../../../shared/types";
 import type { Labeler } from "./labels";
-import { splitForwardedName, stepNameSaysAll } from "./labels";
+import { isBuiltinTool, splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
@@ -104,7 +104,9 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (toolName === "create_rule" || toolName === "update_rule" || toolName === "pause_rule" || toolName === "list_rules") return "";
   // 本体构建、变更清单、检查等：步骤名已经是人话（「保存本体变更（3 条）」），不跟原始参数（「changes: [{"op":…」）
   if (stepNameSaysAll(toolName)) return "";
-  if (toolName === "call_agent" && typeof args?.input === "string") return `“${short(args.input)}”`;
+  if (toolName === "call_agent") return typeof args?.input === "string" ? `“${short(args.input)}”` : "";
+  // 内置工具的步骤名已经是人话（「执行命令」「预览应用」「提问：…」）：原始参数只在展开后的「查看原始数据」里（UX 审查 #5）
+  if (isBuiltinTool(toolName)) return "";
   return Object.entries(args ?? {})
     .filter(([k]) => !SKIP_ARG_KEYS.has(k))
     .slice(0, 2)
@@ -505,6 +507,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (runError && !t.items.some((i) => i.type === "error")) t.items.push({ type: "error", id: "last-run-error", message: runError, kind: "run" });
   }
   if (running) current().running = true;
+  markRetried(turns);
   splitCardSteps(turns);
   markSupersededCards(turns);
   attachQuestions(turns, input.questions ?? [], running);
@@ -532,6 +535,19 @@ export const isCardResultTool = (name: string) => CARD_RESULT_TOOLS.has(name) ||
  * 交互卡片（spec §3.8）：show_card 的步骤从步骤列表里拿出来，作为独立的 card 项放在它原来的位置，
  * 前后的步骤各自成组。步骤对象不变（结果、状态照常由上面的逻辑填好）。
  */
+/**
+ * 内部重试（UX 审查 #4）：失败的一步之后，这一轮里同一个工具又成功了——多半是参数被退回、Kumi 照着改好再调——
+ * 标 retried，摘要不算它的失败、写「N 个已自行处理」（与底栏 RunStatus 同一条规则）。展开后那一步仍在，写明「已自行处理」。
+ */
+function markRetried(turns: Turn[]) {
+  for (const t of turns) {
+    const all = t.items.flatMap((i) => (i.type === "steps" ? i.steps : i.type === "card" || i.type === "question" || i.type === "app" ? (i.step ? [i.step] : []) : []));
+    all.forEach((s, k) => {
+      if (s.status === "error" && all.slice(k + 1).some((x) => x.toolName === s.toolName && x.status === "done")) s.retried = true;
+    });
+  }
+}
+
 function splitCardSteps(turns: Turn[]) {
   // 应用工具的界面（交互卡片 §5.5）同样从步骤列表里拿出来
   const standalone = (s: Step) => STANDALONE.has(s.toolName) || !!appUiOf(s) || (isCardResultTool(s.toolName) && !!cardOf(s));
@@ -720,9 +736,12 @@ export function summarizeSteps(steps: Step[]) {
   const durations = steps.map((s) => s.durationMs).filter((d): d is number => typeof d === "number");
   return {
     count: steps.length,
-    names: joinList(steps.slice(0, 2).map((s) => `${s.kindLabel} ${s.name}`)),
+    names: joinList(steps.slice(0, 2).map((s) => [s.kindLabel, s.name].filter(Boolean).join(" "))),
     durationMs: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
-    failed: steps.filter((s) => s.status === "error").length,
+    // Kumi 自己改好重试过的失败不算（retried，UX 审查 #4）：用户看到的失败只是真没做成的
+    failed: steps.filter((s) => s.status === "error" && !s.retried).length,
+    /** 失败后 Kumi 自己处理了的（与底栏「N 个已自行处理」同一条规则，RunStatus.runStatusCounts） */
+    recovered: steps.filter((s) => s.status === "error" && s.retried).length,
     /** 重复调用、平台直接复用了之前结果的步骤数（运行保护） */
     reused: steps.filter((s) => s.reused !== undefined).length,
   };

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Cpu } from "lucide-react";
 import { toast } from "sonner";
 import { api, apiFetch, post } from "@/api";
 import type { AgentConfig, Bootstrap, Resource, Session } from "../../../shared/types";
@@ -339,29 +340,44 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             </Button>
           </p>
         )}
-        {canEdit && home && (
+        {canEdit && (home || notice?.primary) && (
           <div className="mt-4 flex flex-col gap-4">
-            <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />
-            {onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
+            {home && <Suggestions items={suggestions} personalized={home.hasPublishedOntology} onPick={pick} />}
+            {/* 演示模式：「添加模型连接」是第 0 步，放在「先让 Kumi 认识你的业务」上方；一屏只有它一个主按钮（UX 审查 #30） */}
+            {notice?.primary && notice.link && <ModelStepCard text={notice.text} link={notice.link} />}
+            {home && onboarding && <OnboardingCard onOntology={() => openKumiBuild("ontology")} onConnect={() => openKumiBuild("integration")} />}
           </div>
         )}
       </div>
-      {notice && <DemoNotice {...notice} />}
+      {notice && !notice.primary && <DemoNotice {...notice} />}
       {buildGate.dialog}
     </div>
   );
 }
 
-function DemoNotice({ text, link, primary }: ReturnType<typeof demoNotice>) {
-  if (primary && link)
-    return (
-      <div role="note" className="mt-6 flex w-full max-w-[640px] items-center gap-3 rounded-lg border border-border-soft bg-surface px-4 py-3">
-        <p className="m-0 min-w-0 flex-1 text-ui text-ink-2">{text}</p>
-        <Button asChild size="sm" className="shrink-0">
-          <a href={link.href}>{link.label}</a>
-        </Button>
+/** 演示模式下的第 0 步：与「先让 Kumi 认识你的业务」同一种卡片，主按钮「添加模型连接」 */
+function ModelStepCard({ text, link }: { text: string; link: { label: string; href: string } }) {
+  return (
+    <section role="note" data-home-model-step aria-labelledby="home-model-step-title" className="flex gap-3 rounded-xl border border-border-soft bg-surface px-4 py-4">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface-2 text-ink-2" aria-hidden>
+        <Cpu className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 id="home-model-step-title" className="m-0 text-ui font-medium text-ink">
+          {t("先添加模型连接")}
+        </h2>
+        <p className="m-0 text-caption text-ink-2">{text}</p>
+        <div className="mt-2">
+          <Button asChild size="sm">
+            <a href={link.href}>{link.label}</a>
+          </Button>
+        </div>
       </div>
-    );
+    </section>
+  );
+}
+
+function DemoNotice({ text, link }: ReturnType<typeof demoNotice>) {
   return (
     <p className="absolute bottom-4 m-0 text-caption text-ink-3">
       {text}

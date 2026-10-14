@@ -198,12 +198,33 @@
   border-left: 3px solid var(--border-strong);
   color: var(--ink-2);
 }
+/*
+ * 回答里的表格（UX 审查 #8）：单元格不换行（数字、渠道名不在窄处断成两行）；首列是名称，可以换行、至少 8em；
+ * 放不下时整张表横向滚动，两端按滚动位置渐隐（与 scroll-fade-x 同一套，内容放得下时没有渐隐）。
+ */
 .prose-chat table {
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
   font-size: 13px;
   margin: 4px 0 12px;
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+}
+@supports (animation-timeline: scroll()) {
+  .prose-chat table {
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
+    animation-duration: auto !important;
+  }
+}
+.prose-chat th,
+.prose-chat td {
+  white-space: nowrap;
+}
+.prose-chat th:first-child,
+.prose-chat td:first-child {
+  white-space: normal;
+  min-width: 8em;
 }
 .prose-chat th {
   text-align: left;
@@ -226,7 +247,7 @@
 /*
  * 运行中的循环动效（docs/ui-patterns.md「运行中与等待」）：只有两种，同一时间全屏只有一处在动。
  *   breathe 1.8s：署名头像外圈、输出停顿时文字末尾的点
- *   shimmer 2.2s：署名后面那一行状态文字上缓慢扫过的光
+ *   shimmer 2.2s：署名后面那一行状态文字缓慢明暗起伏
  * 一次性的进出场仍然只用上面三档（文字块淡入 base、状态换字 fast、步骤组折叠 panel）。
  */
 :root {
@@ -236,17 +257,20 @@
 
 /*
  * 运行中与等待（docs/ui-patterns.md「运行中与等待」）。
- * run-breathe：署名头像外圈呼吸（box-shadow 一圈墨靛淡环）；run-shimmer：状态文字上的光扫（文字裁切渐变）；
+ * run-breathe：署名头像外圈呼吸（伪元素上一圈墨靛淡环，只动 transform / opacity）；run-shimmer：状态文字明暗起伏（伪元素叠一层深色同样的字，只动 opacity）；
  * chunk-in：流式文字新到的块淡入；stall-dot：输出停顿超过 1 秒时末尾的呼吸点。
  * 减少动态效果时：呼吸停在实心环 / 实心点，光扫变静态文字，淡入直接显示（见下面的 media 块）。
  */
+/* 外圈是伪元素上的一圈静态环，只动 transform / opacity（门槛 M09，UX 审查 #26） */
 @keyframes run-breathe-ring {
   0%,
   100% {
-    box-shadow: 0 0 0 0 var(--accent-ring);
+    opacity: 0;
+    transform: scale(0.8);
   }
   50% {
-    box-shadow: 0 0 0 4px var(--accent-ring);
+    opacity: 1;
+    transform: scale(1);
   }
 }
 @keyframes run-breathe-dot {
@@ -260,12 +284,14 @@
     transform: scale(1);
   }
 }
+/* 状态文字的明暗起伏：同一行字叠一层深色的伪元素，只动 opacity（不动 background-position，UX 审查 #26） */
 @keyframes run-shimmer {
-  from {
-    background-position: 100% 0;
+  0%,
+  100% {
+    opacity: 0;
   }
-  to {
-    background-position: -100% 0;
+  50% {
+    opacity: 0.85;
   }
 }
 @keyframes chunk-in {
@@ -277,15 +303,33 @@
   }
 }
 .run-breathe {
+  position: relative;
+  border-radius: 9999px;
+}
+.run-breathe::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--accent-ring);
+  pointer-events: none;
   animation: run-breathe-ring var(--loop-breathe) ease-in-out infinite;
 }
+/* 字是正常的灰色；上面叠一层同样的字（data-shimmer，深色），透明度缓慢起伏。截断方式与下层一致 */
 .run-shimmer {
-  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: run-shimmer var(--loop-shimmer) linear infinite;
+  position: relative;
+}
+.run-shimmer::after {
+  content: attr(data-shimmer);
+  position: absolute;
+  inset: 0;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  opacity: 0;
+  animation: run-shimmer var(--loop-shimmer) ease-in-out infinite;
 }
 .chunk-in {
   animation: chunk-in var(--transition-duration-base) var(--ease-standard) both;
@@ -302,14 +346,18 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .run-breathe {
+  .run-breathe::after {
     animation: none;
+    opacity: 1;
+    transform: none;
+    inset: -2px;
     box-shadow: 0 0 0 2px var(--accent-ring);
   }
-  .run-shimmer {
+  .run-shimmer::after {
     animation: none;
-    background: none;
-    -webkit-text-fill-color: currentColor;
+    display: none;
+  }
+  .run-shimmer {
     color: var(--ink-2);
   }
   .chunk-in,

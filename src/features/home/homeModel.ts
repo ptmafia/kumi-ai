@@ -24,7 +24,7 @@ export function routeTarget(agentId: string | undefined, o: { kumiId?: string; m
 const quoted = (names: string[]) => names.map((n) => t("「{name}」", { name: n })).join(locale() === "en" ? ", " : "");
 
 /**
- * 输入框下的一行（效果图 02）：「按本体「DTC 投放」「达人营销」回答」。本体多于 2 个只写前两个和总数；没有本体时 null。
+ * 输入框下的一行（效果图 02）：「会按本体「DTC 投放」「达人营销」回答」。本体多于 2 个只写前两个和总数（「会按「A」「B」等 4 套本体回答」）；没有本体时 null。
  * 不再写「可用 2 个系统集成、6 个技能、2 个工具」（一致性审查附录 A-9：露出实现细节，用户要的是「按什么回答」，不是 Kumi 手里有几样东西）。
  */
 export function scopeLine(scope: HomeScope | null | undefined): string | null {
@@ -34,8 +34,9 @@ export function scopeLine(scope: HomeScope | null | undefined): string | null {
     names.length === 0
       ? null
       : names.length <= 2
-        ? t("按本体{names}回答", { names: quoted(names) })
-        : t("按本体{names}等 {n} 个回答", { names: quoted(names.slice(0, 2)), n: names.length });
+        ? t("会按本体{names}回答", { names: quoted(names) })
+        : // 「等 4 个回答」读起来像「4 个回答」（UX 审查 #28）：写成「等 4 套本体」
+          t("会按{names}等 {n} 套本体回答", { names: quoted(names.slice(0, 2)), n: names.length });
   return onto;
 }
 

@@ -14,6 +14,8 @@ import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, MEMORY_CONTENT_MAX, type MemoryCategory, type PersonalMemoryItem, type PersonalMemorySettings } from "../../../shared/personal-memory.ts";
 import { LoadError, SettingsHeader } from "./SettingsHeader";
+import { MyAutoApprove } from "./assistant/MyAutoApprove";
+import type { Bootstrap } from "../../../shared/types";
 
 type Loaded = { settings: PersonalMemorySettings; items: PersonalMemoryItem[] };
 
@@ -141,7 +143,7 @@ export function WorkspaceMemorySwitch({ enabled, busy, onChange }: { enabled: bo
  * 所有者另有整个工作空间的开关（附录 A-7：个人记忆的入口都收在这一页；账号菜单的「个性化」也打开这一页）。
  * 所有角色都能进；只看得到、改得了自己的。工作空间所有者整体关闭时开关不能用，已有的记忆仍能查看、修改、删除。
  */
-export function PersonalizationPage({ owner = false, refresh }: { owner?: boolean; refresh?: () => Promise<void> }) {
+export function PersonalizationPage({ owner = false, refresh, data: boot }: { owner?: boolean; refresh?: () => Promise<void>; /** 自己的「以后自动执行」（UX 审查 #17）从 bootstrap 读 */ data?: Pick<Bootstrap, "assistant" | "resources"> }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -241,6 +243,7 @@ export function PersonalizationPage({ owner = false, refresh }: { owner?: boolea
             )}
             <p className="m-0 mt-1 text-caption text-ink-3">{t("Kumi 不会记住密钥和密码、邮箱手机号这类个人信息、别人的个人信息、会变的业务数字和一次性的请求。删除对话时它的摘要一起删除，由它整理出的记忆保留。")}</p>
           </section>
+          {boot && <MyAutoApprove data={boot} refresh={refresh} />}
           {owner && s && <WorkspaceMemorySwitch enabled={s.workspaceEnabled} busy={busy} onChange={(v) => void setWorkspace(v)} />}
         </div>
       )}

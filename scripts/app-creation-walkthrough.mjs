@@ -337,7 +337,8 @@ try {
   const previewCard = owner.locator("[data-preview-card]").filter({ hasText: "销售周报" }).first();
   const previewOpen = previewCard.locator("[data-preview-open]");
   const previewFrame = owner.frameLocator("iframe[title='销售周报']");
-  const closePreview = owner.getByRole("button", { name: "关闭预览" });
+  // 分栏右上角的关闭（预览卡在打开时也有一个「关闭预览」，UX 审查 #21，这里只量分栏的那个）
+  const closePreview = owner.locator("aside").getByRole("button", { name: "关闭预览" });
   const checkConnected = async () => {
     await previewFrame.locator("#status").filter({ hasText: /已连接 Kumi|无法连接 Kumi/ }).waitFor({ timeout: 30000 });
     const status = await previewFrame.locator("#status").textContent();

@@ -1,4 +1,4 @@
-import { canEdit, type Role } from "@/app/permissions";
+import type { Role } from "@/app/permissions";
 import { toHash } from "@/app/routes";
 import { t } from "@/lib/i18n";
 
@@ -13,9 +13,11 @@ export function demoNotice(o: { role: Role; hasProvider: boolean }): { text: str
   if (!o.hasProvider)
     return o.role === "owner"
       ? // 所有者、还没有模型连接：这是开始真实使用的第一步，做成显眼的按钮（走查 K-49），不再是页面最底部的一行小字
+        // 首页把它做成「先让 Kumi 认识你的业务」上方的第 0 步卡（UX 审查 #30）
         { text: t("现在是演示模式：回答来自固定流程，没有调用真实模型。添加模型连接后就能处理真实任务。"), link: { label: t("添加模型连接"), href: toHash({ name: "settings", tab: "models", add: true }) }, primary: true }
       : { text: t("演示模式 · 未连接真实模型，请联系工作空间所有者添加。") };
-  return canEdit(o.role)
+  // 「Kumi 助手」只有所有者能改（UX 审查 #19）：编辑者看得到但改不了，不给链接
+  return o.role === "owner"
     ? { text: t("演示模式 · Kumi 还没选模型。"), link: { label: t("去选择模型"), href: toHash({ name: "settings", tab: "assistant" }) } }
     : { text: t("演示模式 · Kumi 还没选模型。") };
 }

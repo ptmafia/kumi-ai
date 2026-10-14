@@ -37,8 +37,16 @@ export function BuildHeader({
   const detail = build?.active && build.kind === "ontology" && progress ? buildProgressText(progress, locale()) : null;
   const pill = (
     // 名字长（「正在接入 Shopify 海外旗舰店（日本站…）」）时标签自己省略、悬停看全文，不把「结束搭建」挤出窗口（420 宽走查）
+    // 动作与名字分两段（UX 审查 #9）：动作不截断；名字截断、悬停看全文
     <StatusPill tone={badge.tone} icon={badge.tone === "ok" ? CircleCheck : ListChecks} title={badge.text} className="max-w-full min-w-0 shrink whitespace-nowrap sm:max-w-80">
-      <span className="min-w-0 truncate">{badge.text}</span>
+      <span className={badge.name ? "shrink-0" : "min-w-0 truncate"} data-build-action>
+        {badge.action}
+      </span>
+      {badge.name && (
+        <span className="min-w-0 truncate" data-build-name title={badge.name}>
+          {badge.name}
+        </span>
+      )}
     </StatusPill>
   );
   /** 结束后提示里给「接着搭」：回到同一种搭建、同一个对象（步数由 Kumi 接着记），选错了点一下就撤回 */
@@ -82,7 +90,7 @@ export function BuildHeader({
       )}
       {badge.canEnd && canEdit && (
         <Button variant="secondary" size="sm" data-build-end className="h-6 shrink-0 px-2" disabled={ending} title={t("退出搭建，回到日常问答；之后在输入框「+」里还能再选")} onClick={() => void end()}>
-          {ending ? t("结束中…") : t("结束搭建")}
+          {ending ? t("结束中…") : (badge.endLabel ?? t("结束搭建"))}
         </Button>
       )}
     </div>

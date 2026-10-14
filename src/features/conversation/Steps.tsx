@@ -52,7 +52,7 @@ const MONO = new Set(["script"]);
 /** 等确认的步骤在等别人（只有运行发起人能确认，安全复审 K）：他的名字；会话页按这次运行提供 */
 export const StepWaitingForContext = createContext<string | null>(null);
 
-export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean }) {
+export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「模型回答」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
@@ -64,7 +64,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
   const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
   return (
     <>
-    {step.modelMs !== undefined && <ModelRow ms={step.modelMs} />}
+    {showModel && step.modelMs !== undefined && <ModelRow ms={step.modelMs} />}
     <li className="flex flex-col" data-step-status={step.status}>
       <button
         type="button"
@@ -79,6 +79,12 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
         </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
         {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>}
+        {/* Kumi 自己改好又调了一次：这一步的失败不算进摘要（UX 审查 #4） */}
+        {step.retried && (
+          <span className="shrink-0 text-caption text-ink-3" data-step-retried>
+            {t("已自行处理")}
+          </span>
+        )}
         {/* 运行保护：与之前某一步完全相同的调用没有再执行，平台直接复用了那一步的结果 */}
         {step.reused !== undefined && (
           <span className="shrink-0 text-caption text-ink-3" data-step-reused={step.reused}>
@@ -132,7 +138,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
       {step.children.length > 0 && (
         <ul className="my-0.5 ml-2 flex list-none flex-col border-l border-dashed border-border-strong p-0 pl-3">
           {step.children.map((c) => (
-            <StepRow key={c.id} step={c} />
+            <StepRow key={c.id} step={c} showModel={showModel} />
           ))}
         </ul>
       )}
@@ -185,9 +191,23 @@ function Collapse({ open, children, className }: { open: boolean; children: Reac
  * 折叠成一行摘要（摘要淡入、列表淡出，高度直接切换），点开能看每一步。
  * settled：后面已经有内容了，或这一轮已经结束。F6：steps 来自 stabilizeTurns，没变时是同一个数组，memo 跳过重渲染。
  */
-export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: Step[]; settled: boolean }) {
+export const StepGroup = memo(function StepGroup({
+  steps,
+  settled,
+  defaultExpanded,
+  notes,
+}: {
+  steps: Step[];
+  settled: boolean;
+  /** 初始就当作用户展开过（测试、截图用） */
+  defaultExpanded?: boolean;
+  /** 运行详情里的平台记录（提醒 Kumi 提问 / 收尾这类内部机制，UX 审查 #7）：只在用户展开后出现，不进转录正文 */
+  notes?: readonly string[];
+}) {
   const active = steps.some((s) => s.status === "running" || s.status === "awaiting");
-  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [expanded, setExpanded] = useState<boolean | null>(defaultExpanded ?? null);
+  // 用户自己点开的才是「运行详情」：模型回答的耗时、平台记录只在这里出现；运行中自动展开的列表只列步骤
+  const details = expanded === true;
   const open = expanded ?? (active || !settled);
   const sum = summarizeSteps(steps);
   const stopped = steps.filter((s) => s.status === "stopped").length;
@@ -199,6 +219,7 @@ export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: St
     sum.names,
     sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
     sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
+    sum.recovered ? t("{n} 个已自行处理", { n: sum.recovered }) : "",
     stopped ? t("{n} 个未完成", { n: stopped }) : "",
     sum.reused ? t("{n} 个重复调用已复用结果", { n: sum.reused }) : "",
   ].filter(Boolean);
@@ -230,8 +251,17 @@ export const StepGroup = memo(function StepGroup({ steps, settled }: { steps: St
           )}
           <ul className="m-0 ml-2 flex list-none flex-col border-l border-border-strong p-0 pl-3.5">
             {steps.map((s) => (
-              <StepRow key={s.id} step={s} />
+              <StepRow key={s.id} step={s} showModel={details} />
             ))}
+            {details &&
+              notes?.map((n) => (
+                <li key={n} data-step-note className="flex items-center gap-2 py-1 text-caption text-ink-3">
+                  <span className={DOT} aria-hidden>
+                    <span className="size-1.5 rounded-full bg-border-strong" />
+                  </span>
+                  <span className="min-w-0 break-words">{n}</span>
+                </li>
+              ))}
           </ul>
         </div>
       </Collapse>

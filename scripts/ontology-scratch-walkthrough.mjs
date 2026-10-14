@@ -692,7 +692,7 @@ try {
     const end = (await page.locator("[data-build-end]").first().innerText().catch(() => "")).trim();
     if (end !== "结束搭建") errors.push(`[W2] 页头没有「结束搭建」：${end}`);
     const listed = await page.locator("[data-session-build]").allTextContents();
-    if (!listed.some((x) => /^搭建 · /.test(x.trim()))) errors.push(`[W2] 会话列表没写「搭建 · X」：${JSON.stringify(listed)}`);
+    if (!listed.some((x) => /^搭建中$/.test(x.trim()))) errors.push(`[W2] 会话列表没有「搭建中」标签（UX 审查 #10）：${JSON.stringify(listed)}`);
     notes.push(`搭建页头：${badge}；会话列表：${listed.map((x) => x.trim()).join(" / ")}`);
     await convoViewports("W04-构建会话-第一句话与选择题", async () => q.scrollIntoViewIfNeeded());
     await q.locator("[data-accept-recommended]").click();

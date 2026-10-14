@@ -77,7 +77,7 @@ test("草稿：改没改、保存内容带版本号；开关一项", () => {
   assert.deepEqual(toggleOff(["a"], "a", false), ["a"]);
 });
 
-const boot = (role: string, over: Record<string, unknown> = {}) => ({ workspace: { id: "w", name: "林夏的工作空间", role }, resources: [own], settings: { defaultProviderId: null, ...over }, assistant: { agentId: "agent_kumi", canEdit: role === "owner" || role === "editor", version: 3 } }) as any;
+const boot = (role: string, over: Record<string, unknown> = {}) => ({ workspace: { id: "w", name: "林夏的工作空间", role }, resources: [own], settings: { defaultProviderId: null, ...over }, assistant: { agentId: "agent_kumi", canEdit: role === "owner", version: 3 } }) as any;
 const view = {
   settings: settings({ teamNote: "我们是 DTC 护肤品牌的增长团队。", version: 3, disabled: { skills: [], tools: ["t2"], mcps: [], integrations: [] } }),
   catalog: {
@@ -87,11 +87,12 @@ const view = {
     tools: [item("t1", "查汇率"), item("t2", "发通知")],
   },
   agents: [item("a1", "周报助手", "每周一汇总上周数据"), item("a2", "投放助手")],
-  canEdit: true,
+  // 编辑者看到的（UX 审查 #19：整页只读）
+  canEdit: false,
   canEditPermissions: false,
 } as any;
 
-test("设置页：四节（团队说明、默认模型、可用的连接与技能、权限与执行）；集成 / MCP 逐个开关，技能（含零散工具）一组一行带「逐个设置」；编辑者看得到权限、改不了", () => {
+test("设置页：四节（团队说明、默认模型、可用的连接与技能、权限与执行）；集成 / MCP 逐个开关，技能与工具各一行带「逐个设置」；编辑者整页只读（UX 审查 #14、#19）", () => {
   const data = boot("editor");
   const html = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: draftOf(data.resources, view.settings, true), onChange() {}, saving: false, dirty: false, onSave() {} }));
   for (const s of ["团队说明", "默认模型", "可用的连接与技能", "权限与执行"]) assert.match(html, new RegExp(`<h2[^>]*>${s}</h2>`));
@@ -101,9 +102,14 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.match(html, /系统集成 · 读取广告账户与花费/);
   assert.match(html, /团队文档/);
   assert.match(html, /MCP 服务/);
-  // 工具并进技能（一致性审查附录 A-10）：技能一组一行，没归到技能下的工具接在后面；不再有单独的「工具」组
-  assert.match(html, /4 个里开启 3 个 · 指标计算、落地页诊断…/);
-  assert.equal(html.match(/逐个设置/g)?.length, 1);
+  // 技能与工具分两行摘要（UX 审查 #14）：不再把「落地页诊断、指标计算器」混在一行
+  assert.match(html, /2 个全部开启 · 指标计算、落地页诊断/);
+  assert.match(html, /2 个里开启 1 个 · 查汇率/);
+  assert.equal(html.match(/逐个设置/g)?.length, 2);
+  // 整页只读（UX 审查 #19）：顶上一行说明，文本框只读，开关只读，没有保存栏
+  assert.match(html, /role="note"[\s\S]*?只有所有者能修改。/);
+  assert.match(html, /<textarea[^>]*readOnly=""|<textarea[^>]*readonly=""/);
+  assert.doesNotMatch(html, /data-assistant-savebar/);
   // 记忆收拢（附录 A-7）：个人记忆的总开关不在这里；团队说明下面是团队记忆
   assert.doesNotMatch(html, /记下每个人的偏好/);
   assert.match(html, /<h3[^>]*>团队记忆<\/h3>/);
@@ -111,7 +117,9 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   const perm = html.slice(html.indexOf("data-assistant-permissions"));
   for (const s of ["确认方式", "数据表写入", "保存到资产库", "交互卡片", "读取工作空间资产", "保存记忆", "自动执行的操作", "委派", "运行上限", "最大轮数", "运行超时（分钟）", "确认超时（分钟）", "思考等级"]) assert.ok(perm.includes(s), `权限与执行里有「${s}」`);
   for (const s of ["创建能力", "代码执行"]) assert.ok(!perm.includes(s), `权限与执行里没有「${s}」（搭建在输入框「+」里选；运行代码是内置能力）`);
-  assert.match(perm, /只有工作空间所有者可以改这一节/, "编辑者：只读说明");
+  assert.doesNotMatch(perm, /只有工作空间所有者可以改这一节/, "整页只读时页顶已经说了，这一节不重复");
+  // 执行能力首行：运行代码已开启（只读说明，UX 审查 #20）——测试数据没开执行服务时不显示
+  assert.doesNotMatch(perm, /data-run-code/);
   assert.match(perm, /role="switch"[^>]*aria-disabled="true"|aria-disabled="true"[^>]*role="switch"/, "编辑者：开关只读");
   // 指定 Agent：列出看得到的已发布 Agent
   const some = { ...draftOf(data.resources, view.settings, true) };
@@ -121,11 +129,16 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
   assert.match(withSome, /投放助手/);
   // 记忆总开关不在这里了（附录 A-7：只在「个性化」，只有所有者能改）
   assert.doesNotMatch(html, /只有所有者可以改/);
-  // 没改东西时保存按钮不可用
-  assert.match(html, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
+
   // 不出现厂商与协议
   assert.doesNotMatch(html, /OpenAI|Anthropic|兼容/);
-  const owner = renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner"), view: { ...view, canEditPermissions: true }, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: true, onSave() {} }));
+  const owner = renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner"), view: { ...view, canEdit: true, canEditPermissions: true }, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: true, onSave() {} }));
+  assert.doesNotMatch(owner, /只有所有者能修改/);
+  // 没改东西时保存按钮不可用
+  assert.match(renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner"), view: { ...view, canEdit: true, canEditPermissions: true }, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: false, onSave() {} })), /<button[^>]*disabled=""[^>]*>保存<\/button>/);
+  // 执行服务开通时：执行能力首行写「运行代码 · 已开启」
+  const sbx = renderToStaticMarkup(h(AssistantSettingsForm, { data: boot("owner", { sandboxReady: true }), view: { ...view, canEdit: true, canEditPermissions: true }, draft: draftOf([own], view.settings, true), onChange() {}, saving: false, dirty: false, onSave() {} }));
+  assert.match(sbx, /运行代码<\/p><p[^>]*>执行前是否询问跟着上面的确认方式。<\/p><\/div><span data-run-code[^>]*>已开启<\/span>/);
   assert.doesNotMatch(owner, /只有所有者可以改/);
   assert.doesNotMatch(owner, /只有工作空间所有者可以改这一节/);
   assert.doesNotMatch(owner, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
@@ -134,7 +147,7 @@ test("设置页：四节（团队说明、默认模型、可用的连接与技�
 test("团队说明超长：计数变红、写超出多少，保存不可用", () => {
   const data = boot("owner");
   const d = { ...draftOf(data.resources, view.settings, true), teamNote: "字".repeat(4005) };
-  const html = renderToStaticMarkup(h(AssistantSettingsForm, { data, view, draft: d, onChange() {}, saving: false, dirty: true, onSave() {} }));
+  const html = renderToStaticMarkup(h(AssistantSettingsForm, { data, view: { ...view, canEdit: true, canEditPermissions: true }, draft: d, onChange() {}, saving: false, dirty: true, onSave() {} }));
   assert.match(html, /超出 5 字，请删减/);
   assert.match(html, /aria-invalid="true"/);
   assert.match(html, /<button[^>]*disabled=""[^>]*>保存<\/button>/);
@@ -146,11 +159,12 @@ test("会话页头 Kumi 小卡片的团队说明：成员只读；能改的人�
   const member = renderToStaticMarkup(h(TeamNoteCard, { data: boot("member", withNote) }));
   assert.match(member, /团队说明/);
   assert.match(member, /先给结论，再给数据。/);
-  assert.match(member, /由所有者或编辑者维护/);
+  assert.match(member, /由所有者维护/);
   assert.doesNotMatch(member, /<button/);
   const editor = renderToStaticMarkup(h(TeamNoteCard, { data: boot("editor", withNote) }));
-  assert.match(editor, /修改团队说明/);
+  assert.doesNotMatch(editor, /修改团队说明/, "编辑者只读（UX 审查 #19）");
+  assert.match(renderToStaticMarkup(h(TeamNoteCard, { data: boot("owner", withNote) })), /修改团队说明/);
   const empty = renderToStaticMarkup(h(TeamNoteCard, { data: boot("member", { assistant: { agentId: "agent_kumi" } }) }));
-  assert.match(empty, /还没有团队说明。所有者或编辑者可以在「工作空间设置 → Kumi 助手」里写。/);
+  assert.match(empty, /还没有团队说明。所有者可以在「工作空间设置 → Kumi 助手」里写。/);
   assert.match(renderToStaticMarkup(h(TeamNoteCard, { data: boot("owner", { assistant: { agentId: "agent_kumi" } }) })), /写团队说明/);
 });

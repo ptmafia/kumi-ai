@@ -109,7 +109,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
         ) : shown === "audit" ? (
           <AuditPage data={data} />
         ) : shown === "personalization" ? (
-          <PersonalizationPage owner={isOwner(role)} refresh={refresh} />
+          <PersonalizationPage owner={isOwner(role)} refresh={refresh} data={data} />
         ) : (
           <DataPage data={data} />
         )}

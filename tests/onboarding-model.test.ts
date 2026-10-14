@@ -59,7 +59,7 @@ test("testSuccessText：成功提示不再是模型回复原文", () => {
 });
 
 test("demoNotice：「去选择模型」打开「Kumi 助手」设置；「添加模型连接」直接打开添加表单", () => {
-  assert.equal(demoNotice({ role: "editor", hasProvider: true }).link?.href, "#/settings/assistant");
+  assert.equal(demoNotice({ role: "owner", hasProvider: true }).link?.href, "#/settings/assistant");
   assert.equal(demoNotice({ role: "owner", hasProvider: false }).link?.href, "#/settings/models?add=1");
 });
 

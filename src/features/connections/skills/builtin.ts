@@ -15,33 +15,37 @@ import { BUILTIN_GROUPS, builtinGroupOf, builtinLockReason, builtinNamesFor, typ
 import { msg } from "../../../../shared/i18n/index.ts";
 import { t } from "@/lib/i18n";
 
+/**
+ * 内置技能的名字与说明（UX 审查 #12）：名字与「+」菜单、页面按钮同一组动词（新建本体 / 接入数据 / 新建应用 / 新建技能 / 接入 MCP），
+ * 说明末尾写「X 时 Kumi 自动用」——不再写已经删掉的 Agent 开关（「Agent 开启「本体构建」后自动带上」），不中英混写。
+ */
 export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: string }> = {
   "skill-creator": {
-    name: msg("技能构建"),
-    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。Agent 开启「技能构建」后自动带上。"),
+    name: msg("skill-title::新建技能"),
+    description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。新建技能时 Kumi 自动用。"),
   },
   "app-creator": {
-    name: msg("应用构建"),
-    description: msg("按需求做成 Kumi 应用并发布。Agent 开启「应用构建」后自动带上。"),
+    name: msg("skill-title::新建应用"),
+    description: msg("按需求做成 Kumi 应用并发布。新建应用时 Kumi 自动用。"),
   },
   "integration-creator": {
-    name: msg("集成构建"),
-    description: msg("查平台文档，起草接入外部平台的系统集成。Agent 开启「集成构建」后自动带上。"),
+    name: msg("skill-title::接入数据"),
+    description: msg("查平台文档，起草接入外部平台的系统集成。接入数据时 Kumi 自动用。"),
   },
   "mcp-creator": {
-    name: msg("MCP 构建"),
-    description: msg("找到 MCP 服务地址、建连接、授权并选好启用的工具。Kumi 接入 MCP 时自动带上。"),
+    name: msg("skill-title::接入 MCP"),
+    description: msg("找到 MCP 服务地址、建连接、授权并选好启用的工具。接入 MCP 时 Kumi 自动用。"),
   },
   "ontology-builder": {
-    name: msg("本体构建"),
-    description: msg("按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。Agent 开启「本体构建」后自动带上。"),
+    name: msg("skill-title::新建本体"),
+    description: msg("按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。新建本体时 Kumi 自动用。"),
   },
-  // 交互卡片的五个内置技能：Agent 的「交互卡片」开着（默认）时自动带上
+  // 交互卡片的五个内置技能：Kumi 在会话里展示数据、提问时自动用
   "kumi-cards": { name: msg("交互卡片"), description: msg("什么时候用哪种卡片、卡片里的数字怎么引用、什么时候用表单向你提问。") },
   "marketing-dashboard": { name: msg("营销看板"), description: msg("投放复盘、渠道分析、周报日报怎么组织：指标、趋势、明细与异常。") },
   "channel-preview": { name: msg("渠道预览"), description: msg("在 Meta、Google Ads、邮件上发布前怎么预览、怎么让你确认，各渠道的字数与审核规则。") },
   "creative-review": { name: msg("创意评审"), description: msg("多版文案怎么让你挑、什么时候请同事评审、评审意见回来后怎么改。") },
-  "campaign-brief": { name: msg("活动 brief"), description: msg("信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写 brief。") },
+  "campaign-brief": { name: msg("活动简报"), description: msg("信息不全时用一张表单问齐目标、预算、时间、人群和渠道，再写简报。") },
 };
 
 type SkillLike = Pick<Resource, "name" | "data">;
@@ -69,11 +73,12 @@ export function bindableSkills<T extends Resource>(skills: T[], selected: string
  * providedBy：名字和开关不同名时（交互卡片技能 ↔ 交互卡片），「已添加」里写明它随哪个开关提供，不让两者看着像两样东西（r7 走查）
  */
 export const BUILTIN_GROUP_TEXT: Record<BuiltinGroupId, { name: string; description: string; linked: string; providedBy?: string }> = {
-  skillCreator: { name: BUILTIN_SKILL_TEXT["skill-creator"].name, description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
-  appCreator: { name: BUILTIN_SKILL_TEXT["app-creator"].name, description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
-  integrationCreator: { name: BUILTIN_SKILL_TEXT["integration-creator"].name, description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
-  ontologyCreator: { name: BUILTIN_SKILL_TEXT["ontology-builder"].name, description: msg("盘点数据来源、取样核对数字，搭建和完善本体。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
-  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动 brief 五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关"), providedBy: msg("随「交互卡片」提供") },
+  // Agent 编辑页里一组一个开关：名字跟开关同名（「技能构建」…），与技能页的显示名分开
+  skillCreator: { name: msg("技能构建"), description: msg("把一套做法整理成技能包（说明、脚本、参考资料），保存到工作空间。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  appCreator: { name: msg("应用构建"), description: msg("按需求做成 Kumi 应用并发布。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  integrationCreator: { name: msg("集成构建"), description: msg("查平台文档，起草接入外部平台的系统集成。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  ontologyCreator: { name: msg("本体构建"), description: msg("盘点数据来源、取样核对数字，搭建和完善本体。"), linked: msg("与「高级 · 权限」里的同名开关一起开关") },
+  interactiveUi: { name: msg("交互卡片技能"), description: msg("交互卡片、营销看板、渠道预览、创意评审、活动简报五个技能，教 Agent 什么时候用哪种卡片。"), linked: msg("就是「内置能力」里的「交互卡片」，五个技能一起开关"), providedBy: msg("随「交互卡片」提供") },
 };
 
 /** 内置技能的显示名（按名字；不是内置技能时原样） */

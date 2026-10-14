@@ -304,9 +304,10 @@ try {
       await shot(page, `19-会话-发出后进入搭建-${width}`);
     }
 
-    // ---- 5. 会话列表「搭建 · X」
+    // ---- 5. 会话列表的搭建标签（UX 审查 #10：行文字是会话名，旁边小标签「搭建中 / 搭建」，悬停看「搭建 · X」）
     await page.goto(base + "/#/sessions");
-    await page.locator("main").getByText(/搭建 ·/).first().waitFor({ timeout: 10_000 }).catch(() => errors.push(`[${tag}] 会话页没有「搭建 · X」`));
+    await page.locator("main [data-session-build]").first().waitFor({ timeout: 10_000 }).catch(() => errors.push(`[${tag}] 会话页没有搭建标签`));
+    if (!/搭建 ·/.test((await page.locator("main [data-session-build]").first().getAttribute("title").catch(() => "")) ?? "")) errors.push(`[${tag}] 搭建标签悬停没有「搭建 · X」`);
     await shot(page, `20-全部会话-搭建标签-${width}`);
     await check(page, tag, ["main"]);
 

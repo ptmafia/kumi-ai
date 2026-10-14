@@ -194,19 +194,24 @@ test("run_wait 事件：等你时记下开始等的时刻（事件没到前先�
   assert.deepEqual([next.waitedMs, next.waitingSince], [0, null]);
 });
 
-test("底栏运行状态：等你时计时停住、悬停写「另等你 N」；窄处有短写法、各段不截断", async () => {
+test("底栏运行状态：等你确认时只写「等你确认」、不显示停住的计时（UX 审查 #23）；用时与「另等你 N」在悬停里；运行中有短写法、各段不截断", async () => {
   const { RunStatusBar } = await import("../src/features/conversation/RunStatus.tsx");
   const startedAt = Date.now() - 90_000;
   const html = renderToStaticMarkup(
     h(RunStatusBar, { running: true, counts: { running: 0, failed: 1, awaiting: 1 }, startedAt, waitedMs: 0, waitingSince: startedAt + 63_000, scrollRoot: null }),
   );
-  assert.match(html, /运行中 · 1 分 03 秒/, "停在开始等的那一刻（63 秒），不是 90 秒");
+  assert.doesNotMatch(html, />[^<]*1 分 03 秒[^<]*</, "等你时不显示计时");
+  assert.match(html, /data-run-status-part="awaiting"[\s\S]*等你确认/);
   assert.match(html, /data-waiting="true"/);
-  assert.match(html, /title="运行中 · 1 分 03 秒 · 1 个失败 · 1 项等你处理 · 另等你 \d+ 秒"/);
-  assert.match(html, /data-run-status-short="true">1 分 03 秒</);
-  assert.match(html, /data-run-status-short="true">1 项待处理</);
-  assert.doesNotMatch(html, /truncate/, "不截断：放不下时用短写法");
-  assert.match(html, /@min-\[520px\]:hidden/);
+  assert.match(html, /title="运行中 · 1 分 03 秒 · 1 个失败 · 等你确认 · 另等你 \d+ 秒"/);
+  const two = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 0, failed: 0, awaiting: 2 }, startedAt, waitedMs: 0, waitingSince: startedAt + 63_000, scrollRoot: null }));
+  assert.match(two, /2 项等你确认/);
+  // 运行中（没在等）：照旧「运行中 · 用时」，窄处短写法
+  const busy = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 1, failed: 0, awaiting: 0 }, startedAt, waitedMs: 0, waitingSince: null, scrollRoot: null }));
+  assert.match(busy, /运行中 · 1 分 30 秒/);
+  assert.match(busy, /data-run-status-short="true">1 分 30 秒</);
+  assert.doesNotMatch(busy, /truncate/, "不截断：放不下时用短写法");
+  assert.match(busy, /@min-\[520px\]:hidden/);
 });
 
 test("15 / 60 秒说明：看得见的一行（不是只给读屏），在输入框上方；等你、输出文字时没有", async () => {

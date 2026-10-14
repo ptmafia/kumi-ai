@@ -30,6 +30,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "agent.draft": msg("audit::起草 Agent"),
   // 单一主助手（docs/superpowers/specs/2026-10-12-single-assistant-design.md §3.6）
   "assistant.settings.update": msg("audit::修改 Kumi 助手设置"),
+  "assistant.autoapprove.update": msg("audit::修改自己的「以后自动执行」"),
   "build.start": msg("audit::开始搭建"),
   "build.end": msg("audit::结束搭建"),
   "agent.generate": msg("audit::自动生成 Agent"),

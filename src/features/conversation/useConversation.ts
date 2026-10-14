@@ -633,6 +633,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     mentionView,
     canEdit,
     canConfigure,
+    // Kumi 会话的「以后自动执行」按人生效：能运行的人都能给自己勾（UX 审查 #17）
+    canAutoApprove: isKumiConfig(agent?.data) ? canRun(data.workspace.role) : canConfigure,
     archived: !!session?.archived,
     running: live.running,
     liveRun: activity ? { activity, reasoningMs: live.reasoningMs } : live.reasoningMs ? { activity: null, reasoningMs: live.reasoningMs } : null,

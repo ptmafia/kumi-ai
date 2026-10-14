@@ -97,7 +97,8 @@ export function SearchDialog({ open, onClose, data }: { open: boolean; onClose: 
         <SearchInput
           value={q}
           onChange={setQ}
-          placeholder={t("搜索会话、Agent、页面与设置…")}
+          // 用户找的是会话、本体、资产（UX 审查 #31）；Agent 仍搜得到，但不写在占位里
+          placeholder={t("搜索会话、本体、资产与设置…")}
           autoFocus
           role="combobox"
           aria-autocomplete="list"

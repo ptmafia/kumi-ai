@@ -964,9 +964,12 @@ try {
     await page.reload();
     const row = page.locator("[data-session-build]").first();
     await row.waitFor({ timeout: 10000 });
+    // UX 审查 #10：行文字是会话名，搭建状态是旁边的小标签（与全部会话页一致）
     const rt = (await row.innerText()).trim();
-    notes.push(`会话列表：${rt}`);
-    if (rt !== "搭建 · DTC 投放") errors.push(`[N8] 会话列表应写「搭建 · DTC 投放」：${rt}`);
+    const rowText = (await row.locator("xpath=..").innerText()).trim();
+    notes.push(`会话列表：${rowText}`);
+    if (!/^搭建/.test(rt)) errors.push(`[N8] 会话列表的搭建标签应是「搭建中 / 搭建」：${rt}`);
+    if (!rowText.includes("DTC 投放")) errors.push(`[N8] 会话列表的行文字应是会话名「DTC 投放」：${rowText}`);
   });
 
   await journey("N9 点卡上的建议问题 → 带「用到」出处的回答（双 11 各渠道 ROAS）", 0, async () => {

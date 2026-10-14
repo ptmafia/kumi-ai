@@ -240,7 +240,7 @@ test("只读登记：全部免确认、幂等、只读；不在本体搭建里�
   const tcOf = async (kind: "ontology" | null) => {
     const sessionId = "sess_bt_" + Math.random().toString(36).slice(2, 8);
     await insertRow("sessions", { id: sessionId, workspaceId: ws, agentId, name: "s", createdAt: now(), updatedAt: now() });
-    return { ctx: { ...owner, trusted: true }, agentId, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], effectiveCfg: withBuildFlags(kumiCfg, kind) } as any;
+    return { ctx: { ...owner, trusted: true }, agentId, runId: "", sessionId, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], effectiveCfg: withBuildFlags(kumiCfg, kind, "owner") } as any;
   };
   const tc = await tcOf("ontology");
   const tools = Object.fromEntries((await compileTools(tc)).map((t) => [t.name, t] as const));

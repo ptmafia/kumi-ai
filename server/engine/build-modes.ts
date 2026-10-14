@@ -90,9 +90,14 @@ export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
 
 const ALL_FLAGS = { ontologyCreator: false, integrationCreator: false, appCreator: false, mcpCreator: false, skillCreator: false } as const;
 
-/** 有效配置按搭建模式开关：kind 为空 = 日常问答（三个开关都关） */
-export function withBuildFlags(cfg: AgentConfig, kind: SessionBuildKind | null | undefined): AgentConfig {
-  return { ...cfg, ...ALL_FLAGS, ...(kind ? BUILD_MODES[kind].flags : {}) };
+/**
+ * 有效配置按搭建模式开关：kind 为空 = 日常问答（开关都关）。
+ * 只有发起人的角色能进这种搭建（buildKindsFor(role) 包含 kind）时才打开——会话里留着的搭建标记（例如所有者开的接入 MCP、
+ * 被降成成员的人接着发消息）不能让没有这个权限的人拿到搭建工具。不给 role 时一律不开。
+ */
+export function withBuildFlags(cfg: AgentConfig, kind: SessionBuildKind | null | undefined, role?: Context["role"]): AgentConfig {
+  const on = kind && buildKindsFor(role).includes(kind) ? BUILD_MODES[kind].flags : {};
+  return { ...cfg, ...ALL_FLAGS, ...on };
 }
 
 /** 进行中的搭建模式（active）；没有 / 已退出返回 null */
@@ -245,7 +250,7 @@ export async function syncRunBuild(runId: string, b: SessionBuild | null): Promi
   const rec = runOf(runId);
   if (!rec || rec.parentRunId || !rec.tc.effectiveCfg) return;
   rec.tc.build = b;
-  rec.tc.effectiveCfg = withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind);
+  rec.tc.effectiveCfg = withBuildFlags(rec.tc.effectiveCfg, activeBuild(b)?.kind, rec.ctx.role);
   const { applyBuildTools } = await import("./tools.ts");
   await applyBuildTools(rec.tc).catch((e) => console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e))));
 }
@@ -468,7 +473,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
         b = (await readSessionBuild(t.ctx.workspaceId, t.sessionId)) ?? b;
       }
       const base = t.effectiveCfg;
-      if (base) t.effectiveCfg = withBuildFlags(base, kind);
+      if (base) t.effectiveCfg = withBuildFlags(base, kind, t.ctx.role);
       t.build = b;
       const applied = await kit.apply(t).catch((e) => {
         console.warn("[build-modes] 换搭建工具失败：" + (e instanceof Error ? e.message : String(e)));

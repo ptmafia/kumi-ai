@@ -37,9 +37,9 @@ const B = await app.addMember("editor");
 const userOf = async (as: { cookie: string }) => (await app.request("/bootstrap", "GET", undefined, as)).body.user.id as string;
 const ctxA: Ctx = { workspaceId: ws, userId: await userOf(A), role: "member" };
 const ctxB: Ctx = { workspaceId: ws, userId: await userOf(B), role: "editor" };
-void owner;
-void ctxA;
-void ctxB;
+
+
+
 
 const setPerm = async (permissions: Record<string, unknown> | undefined) => {
   const row = await repo(Workspaces).findOneByOrFail({ id: ws });
@@ -189,4 +189,24 @@ test("A（界面）：底栏只列不超过上限的档位，当前值超过上�
   assert.equal(approvalChoices("solo", true, "sandbox").shown, "sandbox");
   assert.equal(approvalChoices("solo", false, "sandbox").shown, "ask");
   assert.deepEqual(approvalChoices("ask", true).options.map((o) => o.value), ["ask", "sandbox", "solo"], "普通 Agent 没有上限");
+});
+
+test("C：问到的平台有没有接入按发起人看得到的系统集成算，不用运行内部的免检身份", async () => {
+  const { createAsset } = await import("../server/assets/repo.ts");
+  const { missingPlatforms } = await import("../server/engine/intent-hints.ts");
+  await createAsset(owner, "integration", "抖音广告", { slug: "douyin", description: "抖音的投放数据", status: "ready" }, { visibility: "private", ownerId: owner.userId });
+  assert.deepEqual(await missingPlatforms({ ctx: { ...ctxA, trusted: true } }, "抖音上周花了多少"), ["抖音"], "成员看不到所有者的私有集成：算没接");
+  assert.deepEqual(await missingPlatforms({ ctx: { ...owner, trusted: true } }, "抖音上周花了多少"), []);
+});
+
+test("E：搭建开关只在发起人的角色能进这种搭建时打开", async () => {
+  const { withBuildFlags } = await import("../server/engine/build-modes.ts");
+  const { defaultAgent } = await import("../shared/types.ts");
+  const cfg = { ...defaultAgent } as never;
+  assert.equal(withBuildFlags(cfg, "mcp", "editor").mcpCreator, false, "编辑者不能接入 MCP");
+  assert.equal(withBuildFlags(cfg, "mcp", "owner").mcpCreator, true);
+  assert.equal(withBuildFlags(cfg, "ontology", "member").ontologyCreator, false, "成员不能搭建");
+  assert.equal(withBuildFlags(cfg, "ontology", "member").integrationCreator, false);
+  assert.equal(withBuildFlags(cfg, "ontology", "editor").ontologyCreator, true);
+  assert.equal(withBuildFlags(cfg, "app", undefined).appCreator, false, "不给角色一律不开");
 });

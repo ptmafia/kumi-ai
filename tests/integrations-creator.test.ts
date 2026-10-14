@@ -385,7 +385,7 @@ test("Kumi 接入数据：POST /sessions 带 build 进接入模式，有效配�
   const daily = Object.keys(await toolsOf(kumiTc(withBuildFlags(base, null), r.body.id)));
   for (const n of CREATOR_TOOLS) assert.ok(!daily.includes(n), n);
   // 接入模式：有创建工具，保存后页头写上正在接入的集成
-  const tc = kumiTc(withBuildFlags(base, "integration"), r.body.id);
+  const tc = kumiTc(withBuildFlags(base, "integration", "owner"), r.body.id);
   const tools = await toolsOf(tc);
   for (const n of CREATOR_TOOLS) assert.ok(tools[n], n);
   const saved = json(await run(tools.save_integration, tc, { name: "Kumi 接入的平台", ...def() }));
@@ -397,7 +397,7 @@ test("Kumi 接入数据：POST /sessions 带 build 进接入模式，有效配�
   // 本体搭建里也能建集成，但不改本体搭建的目标
   const o = await call(ALICE, "/sessions", "POST", { build: { kind: "ontology", target: { name: "投放分析" } } });
   assert.equal(o.status, 201, JSON.stringify(o.body));
-  const otc = kumiTc(withBuildFlags(base, "ontology"), o.body.id);
+  const otc = kumiTc(withBuildFlags(base, "ontology", "owner"), o.body.id);
   const otools = await toolsOf(otc);
   json(await run(otools.save_integration, otc, { name: "本体里接的平台", ...def() }));
   assert.equal((await call(ALICE, `/sessions/${o.body.id}`)).body.session.build.target?.name, "投放分析");

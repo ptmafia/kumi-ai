@@ -79,7 +79,7 @@ import { kumiTurnHint } from "../intent-hints.ts";
 import { turnSources } from "../sources.ts";
 import { createUiContextBeforeRun, uiContextFor } from "../ui/context.ts";
 import { UI_CONTEXT_BLOCK_START } from "../../../shared/ui-context.ts";
-import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission, type KeepLoadedTools } from "./host.ts";
+import { DurableHost, SessionBusyError, type HostedSession, type HostedSubmission, type KeepLoadedTools, type SessionUse } from "./host.ts";
 import type { SettledSubmissionRecord } from "@earendil-works/pi-durable";
 import {
   KUMI_TOOLS,
@@ -282,7 +282,7 @@ function runExtension(sessionId: string): Extension {
       hook(ToolTask, {
         afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
           // 工具任务号：tool_finished 事件补任务的 startedAt / endedAt（deliver 里按它查任务记录）
-          toolTasks.set(`${sessionId}\0${call.id}`, api.taskId);
+          noteToolTask(sessionId, call.id, api.taskId);
           // 工具执行完：actions 行从 approved 推进到终态（旧 events.ts 的 tool_end 副作用，B5 遗留）
           const runId = runIdFor(sessionId, api.conversationId);
           const rec = runOf(runId);
@@ -391,9 +391,32 @@ function emitQueue(workspaceId: string, runId: string): void {
   emit({ workspaceId } as Context, runId, "queue_updated", { items });
 }
 
+/** afterTool 记下工具任务号（tool_finished 发出时取走；会话关闭时清掉这个会话的） */
+export function noteToolTask(sessionId: string, callId: string, taskId: TaskId): void {
+  toolTasks.set(`${sessionId}\0${callId}`, taskId);
+}
+
+/** 会话关闭：清掉它在本模块进程内表里的项（工作空间、装着的工具、钉住的工具、没取走的工具任务号） */
+function forgetSession(sessionId: string): void {
+  workspaceOf.delete(sessionId);
+  sessionTools.delete(sessionId);
+  pinned.delete(sessionId);
+  const prefix = `${sessionId}\0`;
+  for (const key of toolTasks.keys()) if (key.startsWith(prefix)) toolTasks.delete(key);
+}
+
+/** 测试用：进程内表的大小（会话开关之后应回到 0） */
+export function _durableRunTableSizes(): { workspaceOf: number; sessionTools: number; pinned: number; toolTasks: number } {
+  return { workspaceOf: workspaceOf.size, sessionTools: sessionTools.size, pinned: pinned.size, toolTasks: toolTasks.size };
+}
+
 async function deliver(sessionId: string, runId: string, events: KumiRunEvent[]): Promise<void> {
   const workspaceId = workspaceOf.get(sessionId);
-  if (!workspaceId || !runId) return;
+  if (!workspaceId || !runId) {
+    // 不发事件也要取走 tool_finished 对应的工具任务号，否则留在表里
+    for (const ev of events) if (ev.type === "tool_finished") toolTasks.delete(`${sessionId}\0${String(ev.data.callId ?? "")}`);
+    return;
+  }
   const ctx = { workspaceId } as Context;
   for (const ev of events) {
     if (ev.type === "message_saved" && ev.data.role === "user" && isNudgeText(String(ev.data.content ?? ""))) continue;
@@ -451,7 +474,7 @@ export function kumiHost(): DurableHost {
     labelFor: (name, sessionId) => currentRun(sessionId)?.tc.labels.get(name) ?? name,
     redactFor: (addr) => workspaceRedactor(addr.workspaceId),
     onReport: (sessionId, e) => warn(`会话 ${sessionId} 扩展出错`, e),
-    onClosed: (sessionId) => void workspaceOf.delete(sessionId),
+    onClosed: (sessionId) => forgetSession(sessionId),
   });
   host.startSweeper();
   return host;
@@ -469,6 +492,9 @@ export async function releaseAfterRun(sessionId: string): Promise<void> {
   if (!process.env.INSTANCE_ID) return;
   await host?.closeIfIdle(sessionId).catch((e) => warn("运行结束后释放会话失败", e));
 }
+
+/** 测试用：deliver（会话不在 / 没有运行号时的提前返回） */
+export const _deliverForTests = (sessionId: string, runId: string, events: KumiRunEvent[]) => deliver(sessionId, runId, events);
 
 /** 关掉这个会话的 Harness（会话删除 / 归档 / 强制收尾）；没开着时什么也不做 */
 export async function closeDurableSession(sessionId: string): Promise<void> {
@@ -786,15 +812,16 @@ export async function setDemoStream(ctx: Context, cfg: AgentConfig, tc: ToolCont
 const THINKING: readonly string[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunResult> {
-  const { ctx, runId, sessionId, agent, tc } = o;
-  const cfg = agent.data;
+  const { ctx, sessionId } = o;
+  const cfg = o.agent.data;
   // 选模型按发起人权限（与旧路径同一个 ctx 读连接；工作空间 Models 是系统身份注册的，B3 遗留）
   const provider = cfg.providerId === "demo" ? null : await resource(ctx, cfg.providerId, "provider");
-  let s: HostedSession;
+  let use: SessionUse;
   // 别的实例刚跑完这个会话、正在交出所有权（多实例下运行结束就释放，见 releaseAfterRun）：短暂重试，不直接失败
   for (let attempt = 0; ; attempt++) {
     try {
-      s = await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
+      // 持有到运行结束：期间空闲回收 / 驱逐 / closeIfIdle 不会把它关掉（host.ts 使用计数）
+      use = await kumiHost().use({ workspaceId: ctx.workspaceId, sessionId }, o.resume ? { resume: false } : {});
       break;
     } catch (e) {
       if (!(e instanceof SessionBusyError)) throw e;
@@ -802,6 +829,16 @@ export async function driveDurableRun(o: DurableRunInput): Promise<DurableRunRes
       await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
     }
   }
+  try {
+    return await driveOnSession(o, use.session, provider);
+  } finally {
+    use.release();
+  }
+}
+
+async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Resource | null): Promise<DurableRunResult> {
+  const { ctx, runId, sessionId, agent, tc } = o;
+  const cfg = agent.data;
   const wm = await workspaceModels(ctx.workspaceId);
   ensureDemoProvider(wm.models);
   const model = provider ? ensureAgentModel(wm.models, provider, cfg) : { provider: DEMO_PROVIDER_ID, modelId: DEMO_PROVIDER_ID };

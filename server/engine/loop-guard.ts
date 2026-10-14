@@ -712,7 +712,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   else if (cardTextProblem(rec.runId, text, st.question)) kind = "cardText";
-  else if (implementationLeaks(text, { tools, names: ontologyNames(rec), question: st.question }).length) kind = "leak";
+  else if (implementationLeaks(text, { tools, names: ontologyNames(rec), question: st.question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言

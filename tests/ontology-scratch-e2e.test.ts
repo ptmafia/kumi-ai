@@ -453,7 +453,7 @@ test("没有数据包的平台（假「小红书」）：同一个对话里用�
   steps = [
     () => call("x_skill", "load_skill", { name: "integration-creator" }),
     () => call("x_save", "save_integration", { name: "小红书", ...def }),
-    () => ({ text: "小红书的集成建好了（读动作 list_notes）。请点卡片上的「去连接」填令牌，然后发布，好了告诉我。" }),
+    () => ({ text: "小红书的集成建好了（能读笔记列表）。请点卡片上的「去连接」填令牌，然后发布，好了告诉我。" }),
   ];
   let runId = await send(sid, "我们还在小红书上发笔记，没有现成的数据包，也想放进本体");
   let d = await drive(runId);

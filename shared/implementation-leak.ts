@@ -42,9 +42,9 @@ const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
 /**
  * 正文里露出的实现细节（去重后的原词，最多 8 个）；没有返回 []。
  * tools：这次运行能用的工具名；names：本体里的英文名（类型、属性、指标……），中文 / 日文回答里紧贴汉字出现（「按community」）才算；
- * question：用户这次的问题（里面写了的词不算）。
+ * question：用户这次的问题（里面写了的词不算）；technical：在接入数据、建应用 / 技能、接 MCP（英文标识是在建的东西本身，不查）。
  */
-export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string } = {}): string[] {
+export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean } = {}): string[] {
   const t = strip(text ?? "");
   if (!t.trim()) return [];
   const asked = (o.question ?? "").toLowerCase();
@@ -66,7 +66,8 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
     if (m) add(m[0]);
   }
   if (cjk && CORE_CJK.test(t.replace(/[A-Za-z]+core|core[A-Za-z]+/gi, " "))) add("core");
-  for (const m of t.matchAll(IDENT)) {
+  // 接入数据、建应用 / 技能、接 MCP 时，动作名、字段名就是用户在建的东西（「读动作 list_notes」），不算外露
+  if (!o.technical) for (const m of t.matchAll(IDENT)) {
     const w = m[1];
     if (NOT_IDENT.test(w) || DOMAIN.test(w) || /^\d/.test(w)) continue;
     add(w);

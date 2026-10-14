@@ -39,3 +39,9 @@ test("日文回答里写中文的「本体」「公共本体」算；「本体�
   assert.deepEqual(implementationLeaks("本体の定義によると、新品グループが最も高いです。"), ["本体"]);
   assert.deepEqual(implementationLeaks("本体価格は 3,000 円です。"), []);
 });
+
+test("接入数据 / 建应用时，在建的动作名、字段名不算外露（工具名、core、路径照样算）", () => {
+  assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。", { technical: true }), []);
+  assert.deepEqual(implementationLeaks("小红书的集成建好了（读动作 list_notes）。"), ["list_notes"]);
+  assert.ok(implementationLeaks("我用 compute_metric 试了一下", { technical: true }).includes("compute_metric"));
+});

@@ -15,6 +15,7 @@ import { createAsset, getAsset, listAssets, updateAsset, workspaceOwner } from "
 import { lockTree } from "../assets/paths";
 import { workspaceDefaultProvider } from "../default-model.ts";
 import { platformSandbox } from "./sandbox";
+import { isBuiltinSkill } from "./builtin-skills.ts";
 import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf, defaultAssistantSettings, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, type AssistantCatalog, type AssistantCatalogItem, type AssistantDisabledKind, type AssistantSettingsView } from "../../shared/assistant.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
@@ -149,8 +150,7 @@ export async function ownerLocale(workspaceId: string): Promise<Locale> {
   return (LOCALES as readonly string[]).includes(String(u?.locale)) ? (u!.locale as Locale) : "zh";
 }
 
-/** 技能是不是内置技能（内置技能按开关随运行带上，不进 skillIds） */
-const isBuiltinSkill = (r: Resource): boolean => (r.data as { frontmatter?: { metadata?: { builtin?: unknown } } } | undefined)?.frontmatter?.metadata?.builtin === "true";
+// 技能是不是内置技能（内置技能按开关随运行带上，不进 skillIds）：与运行、前端同一个判定（名字在内置清单里，安全复审 M）
 
 /** Kumi 可能用到的技能 / 工具 / MCP / 系统集成（按 ctx 的权限、设置里关掉之前）：有效配置与「Kumi 助手」设置的清单共用 */
 async function kumiCandidates(me: Context): Promise<Record<AssistantDisabledKind, Resource[]>> {

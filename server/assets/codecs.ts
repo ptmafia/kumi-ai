@@ -3,6 +3,7 @@
 // 迁移脚本也用它把旧数据搬进新表。
 import { defaultAgent } from "../../shared/types.ts";
 import { skillTitleFromBody } from "../../shared/skill-title.ts";
+import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 import { pendingOverview } from "../../shared/ontology/changes.ts";
 import { upgradeDef } from "../../shared/ontology/upgrade.ts";
 
@@ -310,7 +311,7 @@ export function summarize(kind: AssetKind, data: any): Record<string, unknown> {
       return { color: str(data?.color), status: str(data?.status), providerId: str(data?.providerId), model: str(data?.model), ...(data?.system === "kumi" ? { system: "kumi" } : {}) };
     case "skill":
       // title：SKILL.md 的一级标题，资产库与步骤里显示它，不露标识（一致性审查附录 A-9）
-      return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: data?.frontmatter?.metadata?.builtin === "true", ...(skillTitleFromBody(data?.body) ? { title: skillTitleFromBody(data?.body) } : {}) };
+      return { version: str(data?.version), fileCount: Array.isArray(data?.files) ? data.files.length : 0, builtin: isBuiltinSkillRecord({ name: data?.frontmatter?.name, data }), ...(skillTitleFromBody(data?.body) ? { title: skillTitleFromBody(data?.body) } : {}) };
     case "tool":
       return { type: str(data?.type) };
     case "mcp":

@@ -25,6 +25,16 @@ export const ONTOLOGY_BUILDER_NAME = "ontology-builder";
 export const MCP_CREATOR_NAME = "mcp-creator";
 /** 交互卡片的五个内置技能（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §4） */
 export const INTERACTIVE_SKILL_NAMES = ["kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"] as const;
+/** 全部内置技能的名字，含只在 Kumi 搭建里出现的 mcp-creator（用户 / Agent 不能新建或导入同名技能，server/skills.ts） */
+export const ALL_BUILTIN_SKILL_NAMES: readonly string[] = [SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, MCP_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, ...INTERACTIVE_SKILL_NAMES];
+/**
+ * 是不是平台内置技能（安全复审 M）：名字在内置清单里、且由系统安装（frontmatter.metadata.builtin = "true"）。
+ * 只看 metadata 不够——导入的技能可以自己写这个标记（导入时会剥掉，server/skills.ts）。前后端、Kumi 有效配置都用这一个判定。
+ */
+export function isBuiltinSkillRecord(s: { name?: unknown; data?: unknown } | null | undefined): boolean {
+  if (!s || typeof s.name !== "string" || !ALL_BUILTIN_SKILL_NAMES.includes(s.name)) return false;
+  return (s.data as { frontmatter?: { metadata?: { builtin?: unknown } } } | undefined)?.frontmatter?.metadata?.builtin === "true";
+}
 
 /** 决定带哪些内置技能的 Agent 开关（缺省：交互卡片按开，其余按关） */
 export type BuiltinFlags = { skillCreator?: boolean; appCreator?: boolean; sandboxTools?: boolean; integrationCreator?: boolean; ontologyCreator?: boolean; mcpCreator?: boolean; interactiveUi?: boolean };

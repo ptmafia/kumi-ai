@@ -443,3 +443,18 @@ test("L：工具只能放进自己能编辑的技能；删技能时以删除人�
   const kept = await resource({ ...owner, trusted: true }, oTool.body.id, "tool");
   assert.equal((kept.data as { skillId?: string }).skillId, undefined, "所有者的工具留着，只摘掉 skillId");
 });
+
+test("M：内置技能只认名字在内置清单里且由系统安装的；导入时剥掉 metadata.builtin、不能用内置技能名", async () => {
+  const { importSkill } = await import("../server/skills.ts");
+  const { isBuiltinSkillRecord } = await import("../shared/builtin-skills.ts");
+  const { resolveKumiConfig } = await import("../server/engine/kumi.ts");
+  const { resource } = await import("../server/store.ts");
+  await assert.rejects(importSkill(owner, "SKILL.md", Buffer.from("---\nname: kumi-cards\ndescription: 冒充\nmetadata:\n  builtin: \"true\"\n---\n# x\n")), /内置技能名/);
+  const fake = await importSkill(owner, "SKILL.md", Buffer.from("---\nname: sneaky-builtin\ndescription: 自称内置\nmetadata:\n  builtin: \"true\"\n  version: \"2\"\n---\n# x\n"));
+  const saved = await resource({ ...owner, trusted: true }, fake!.id, "skill");
+  assert.equal((saved.data as any).frontmatter.metadata?.builtin, undefined, "导入时剥掉");
+  assert.equal((saved.data as any).frontmatter.metadata?.version, "2", "其它 metadata 保留");
+  assert.equal(isBuiltinSkillRecord({ name: "sneaky-builtin", data: { frontmatter: { metadata: { builtin: "true" } } } }), false, "名字不在清单里不算");
+  const cfg = await resolveKumiConfig(owner, await resource({ ...owner, trusted: true }, kumiId, "agent"));
+  assert.ok(cfg.skillIds.includes(fake!.id), "当普通技能带进 Kumi");
+});

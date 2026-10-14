@@ -2,6 +2,7 @@
 // 起草服务（server/engine/agent-draft.ts）按它给模型列能力目录；新建页摘要卡的「+ 添加」按它从 bootstrap 里算可选项——
 // 两边是同一个集合，模型推荐不出卡片上加不了的东西。
 import { msg, type Locale } from "./i18n/index.ts";
+import { isBuiltinSkillRecord } from "./builtin-skills.ts";
 
 export type CapabilityKind = "skill" | "tool" | "mcp" | "integration" | "ontology" | "agent" | "builtin";
 /**
@@ -88,7 +89,7 @@ export function allowedCapabilities(resources: ResourceLike[], o: { builderIds?:
     out.push({ kind, id: r.id, name: r.name, description: typeof description === "string" ? description : "", updatedAt: Number(r.updatedAt) || 0, ...(writes ? { writes: true } : {}) });
   for (const r of resources) {
     const d = r.data ?? {};
-    if (r.kind === "skill" && d?.frontmatter?.metadata?.builtin !== "true") add("skill", r, d.description ?? d?.frontmatter?.description);
+    if (r.kind === "skill" && !isBuiltinSkillRecord(r)) add("skill", r, d.description ?? d?.frontmatter?.description);
     else if (r.kind === "tool" && d.enabled !== false) add("tool", r, d.description, d.approval === true);
     else if (r.kind === "mcp" && d.status !== "error") add("mcp", r, d.description);
     else if (r.kind === "integration" && d.status === "ready") add("integration", r, d.description, Array.isArray(d.actions) && d.actions.some((a: { effect?: string }) => a?.effect === "write"));

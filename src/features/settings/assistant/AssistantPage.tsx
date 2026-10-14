@@ -248,7 +248,8 @@ export function AssistantSettingsForm({
             aria-label={t("团队说明")}
             aria-invalid={over || undefined}
             readOnly={readOnly}
-            placeholder={t("例如：我们是 DTC 护肤品牌的增长团队，主要渠道是 Meta、抖音、小红书。说 ROAS 时默认用平台口径；金额用人民币、保留整数。先给结论，再给数据。")}
+            // 只读时不放示例占位（看着像能填）
+            placeholder={readOnly ? t("还没有团队说明。") : t("例如：我们是 DTC 护肤品牌的增长团队，主要渠道是 Meta、抖音、小红书。说 ROAS 时默认用平台口径；金额用人民币、保留整数。先给结论，再给数据。")}
             onChange={(e) => onChange({ ...draft, teamNote: e.target.value })}
           />
           <p className={cn("m-0 self-end text-caption tabular-nums", over ? "text-err-fg" : "text-ink-3")} aria-live="polite">

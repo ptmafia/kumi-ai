@@ -486,5 +486,6 @@ const dict: Record<string, string> = {
   "Kumi 和 {n} 个 Agent 使用": "Used by Kumi and {n} agents",
   "Kumi 默认使用": "Kumi uses it by default",
   "audit::修改自己的「以后自动执行」": "Changed own \"run automatically\" actions",
+  "还没有团队说明。": "No team instructions yet.",
 };
 export default dict;

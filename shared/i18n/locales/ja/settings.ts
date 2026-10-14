@@ -486,5 +486,6 @@ const dict: Record<string, string> = {
   "Kumi 和 {n} 个 Agent 使用": "Kumi と {n} 個のエージェントが使用",
   "Kumi 默认使用": "Kumi が標準で使用",
   "audit::修改自己的「以后自动执行」": "自分の「今後は自動で実行」を変更",
+  "还没有团队说明。": "チーム向けの説明はまだありません。",
 };
 export default dict;

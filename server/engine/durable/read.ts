@@ -206,20 +206,29 @@ const VISIBLE = new Set<string>([...DEFAULT_VISIBLE_KINDS, KumiNoteEntry.kind]);
 const entryText = (m: any): string => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("") : "");
 
 /**
- * 被「重写整段回答」的提醒替换掉的回答（条目号）：紧挨在这种提醒（pi.user）前面的那条助手回答（门槛 H01：界面上出现两段一样的结论）。
- * 会话详情不显示它们；给模型的上下文照旧（模型要知道自己重写了什么）。
+ * 被「重写整段回答」的提醒替换掉的回答（条目号 → 怎么藏）：这种提醒（pi.user）之前的整段回答——从上一次取数之后起的助手消息
+ * （中间出卡片 show_card 不算取数）。没有调用的整条不显示（"all"）；带调用的（例如先写结论再出卡片）只去掉文字、卡片照旧（"text"）。
+ * 门槛 H01：重写后的回答和被重写的同时显示，界面上出现两段一样的结论。会话详情按它藏；给模型的上下文照旧（模型要知道自己重写了什么）。
  */
-export function supersededEntryIds(entries: readonly EntryRecord[]): Set<string> {
-  const out = new Set<string>();
-  let lastAnswer: string | null = null;
+export function supersededEntries(entries: readonly EntryRecord[]): Map<string, "all" | "text"> {
+  const out = new Map<string, "all" | "text">();
+  let segment: { id: string; calls: boolean }[] = [];
   for (const e of entries) {
-    if (e.kind === "pi.assistant") lastAnswer = String(e.id);
-    else if (e.kind === "pi.user") {
-      if (lastAnswer && isRewriteNudgeText(entryText(displayMessage(e)))) out.add(lastAnswer);
-      lastAnswer = null;
-    } else if (e.kind === "pi.tool-result") lastAnswer = null;
+    const m = displayMessage(e);
+    if (e.kind === "pi.assistant") segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall") });
+    else if (e.kind === "pi.tool-result") {
+      if (m?.toolName !== "show_card") segment = [];
+    } else if (e.kind === "pi.user") {
+      if (isRewriteNudgeText(entryText(m))) for (const x of segment) out.set(x.id, x.calls ? "text" : "all");
+      segment = [];
+    }
   }
   return out;
+}
+
+/** 去掉一条助手消息里的文字块（被重写替换、但带调用的那条：卡片照旧显示） */
+export function withoutText(message: any): any {
+  return Array.isArray(message?.content) ? { ...message, content: message.content.filter((b: any) => b?.type !== "text") } : message;
 }
 
 export function isVisibleEntry(entry: EntryRecord): boolean {

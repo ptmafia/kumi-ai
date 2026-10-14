@@ -9,7 +9,7 @@ import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
 import type { Context } from "../store";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntryIds } from "./durable/read.ts";
+import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntries, withoutText } from "./durable/read.ts";
 import { laneConversation } from "./durable/lanes.ts";
 import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
@@ -64,8 +64,8 @@ export function runIdForTimestamp(runs: { id: string; createdAt: number; finishe
 export async function durableMessages(ctx: Context, sessionId: string, runs: RunSpan[], from?: EntryRecord[]): Promise<DurableChatMessage[]> {
   const all = from ?? (await durableRootEntries({ workspaceId: ctx.workspaceId, sessionId }));
   // 被「重写整段回答」的提醒替换掉的回答不显示（门槛 H01：界面上出现两段一样的结论）
-  const superseded = supersededEntryIds(all);
-  const entries = all.filter((e) => isVisibleEntry(e) && !superseded.has(String(e.id)));
+  const superseded = supersededEntries(all);
+  const entries = all.filter((e) => isVisibleEntry(e) && superseded.get(String(e.id)) !== "all");
   if (!entries.length) return [];
   const runOfEntry = new Map<string, string>();
   if (runs.length) {
@@ -83,7 +83,7 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   }
   let lastTs = 0;
   return entries.map((e) => {
-    const m = displayMessage(e);
+    const m = superseded.get(String(e.id)) === "text" ? withoutText(displayMessage(e)) : displayMessage(e);
     // 从 messages 表迁来的条目（durable/migrate-sessions.ts）带原来的运行号与时间，与旧读法一致
     const legacy = legacyEntryInfo(e);
     const ts = legacy?.createdAt ?? (typeof m.timestamp === "number" ? m.timestamp : lastTs);

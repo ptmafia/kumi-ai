@@ -44,6 +44,14 @@ function metricParts(result: unknown): MetricParts | null {
   return out;
 }
 
+/**
+ * 比较里的阈值（「连续低于 1.5」「花费超过 ¥150」「ROAS ≥ 2」）不是指标值：核对前换成同样长的空格（运行保护用；评估的指标口径一致不变）。
+ * 门槛复跑 ds H01-3：规则建议里的「ROAS（平台口径）连续低于 1.5」被多口径核对判成数字没跟对口径，补一轮重写。
+ */
+export function maskThresholds(text: string): string {
+  return text.replace(/(低于|高于|超过|不到|不足|大于|小于|少于|多于|below|above|under|over|[<>≤≥]=?)(\s*[¥￥$]?\s*)(-?\d[\d,]*(?:\.\d+)?)/giu, (_m, w: string, gap: string, n: string) => w + " ".repeat(gap.length + n.length));
+}
+
 /** 度量名和它的数之间只能隔着这些（「花费 ¥31,500」「转化价值：66.05 万」「花费为 22.68 万」「花费合计 ¥54,600」） */
 const ADJACENT = /^[\s:：¥￥$€*为是约共计合总达到了]{0,6}$/u;
 
@@ -83,7 +91,7 @@ export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: s
   // 指标名当分隔：「转化价值 66.05 万元，ROAS 2.34」里 2.34 归 ROAS，不算转化价值的数
   const metricVocab = vocabOf(rt).filter((v) => !pools.has(v.name));
   const delimitOnly = new Set(metricVocab.map((v) => v.name));
-  const text = reply.replace(/-?\d+(?:\.\d+)?\s*[%％]/g, (x) => " ".repeat(x.length));
+  const text = maskThresholds(reply).replace(/-?\d+(?:\.\d+)?\s*[%％]/g, (x) => " ".repeat(x.length));
   const r = textMetricConsistency(text, [...vocab, ...metricVocab], [...pools].map(([name, numbers]) => ({ name, numbers })), { delimitOnly, adjacent: ADJACENT });
   return r.labeled > r.consistent ? r : null;
 }
@@ -125,6 +133,6 @@ export function multiBasisMismatch(rt: OntologyRuntime | null | undefined, reply
     const other = f?.variants.find((y) => y.name !== v.name)?.name;
     return other ? { ...v, counterpart: other } : v;
   });
-  const r = textMetricConsistency(reply, vocab, computed);
+  const r = textMetricConsistency(maskThresholds(reply), vocab, computed);
   return r.labeled > r.consistent ? r : null;
 }

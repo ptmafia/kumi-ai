@@ -116,3 +116,9 @@ test("卡片：标签写的是比率分子 / 分母那个度量的名字（「�
   assert.ok(p.ok);
   assert.deepEqual(cardMetricConsistency((p as any).spec, (id: string) => (id === "call_r" ? (step as never) : undefined), vocab as never), { labeled: 2, consistent: 1 }, "分子对上标签算一致；分母（花费）标成转化价值不算；「转化价值」没对上任何指标不计");
 });
+
+test("比较里的阈值不是指标值（「ROAS（平台口径）连续低于 1.5 就提醒」「花费超过 150 的活动」）：核对前抹掉（门槛复跑 ds H01-3：规则建议里的 1.5 触发了重写）", () => {
+  assert.equal(g.maskThresholds("ROAS（平台口径）连续低于 1.5 就提醒；花费超过 ¥150 的活动；ROAS ≥ 2"), "ROAS（平台口径）连续低于     就提醒；花费超过      的活动；ROAS ≥  ");
+  assert.equal(g.measureMismatch(rt, "建议：花费超过 150 的活动先看一眼。", "run-measures"), null);
+  assert.equal(g.maskThresholds("ROAS（平台口径）2.45，花费 194,400"), "ROAS（平台口径）2.45，花费 194,400", "不是比较的数照旧");
+});

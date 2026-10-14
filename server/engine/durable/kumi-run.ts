@@ -383,8 +383,8 @@ const workspaceOf = new Map<string, string>();
 const toolTasks = new Map<string, TaskId>();
 /** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
 const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
-/** 每个运行最近一条助手消息的条目号（要求重写的提醒到来时，界面去掉它） */
-const lastAnswerOf = new Map<string, string>();
+/** 每个运行这一段回答的助手消息（上一次取数之后起，出卡片不算取数）：要求重写的提醒到来时，界面去掉它们的文字 */
+const answerOf = new Map<string, { id: string; calls: boolean }[]>();
 /** nextRun（本次运行结束后作为新一轮开始）：inbox 没有这种模式，排在本进程，运行收尾时由 wiring 接力 */
 const nextRunQueues = new Map<string, { entryId: string; text: string; by: string }[]>();
 
@@ -400,14 +400,14 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
   for (const ev of events) {
     if (ev.type === "message_saved") {
       if (ev.data.role === "user" && isNudgeText(String(ev.data.content ?? ""))) {
-        // 「重写整段回答」的提醒：重写后的回答替换前面那条，界面当场去掉它（门槛 H01；会话详情由 supersededEntryIds 同样不显示）
-        const prev = lastAnswerOf.get(runId);
-        if (prev && isRewriteNudgeText(String(ev.data.content ?? ""))) emit(ctx, runId, "message_hidden", { id: prev });
-        lastAnswerOf.delete(runId);
+        // 「重写整段回答」的提醒：重写后的回答替换前面的整段，界面当场去掉（带调用的只去掉文字、卡片照旧；门槛 H01；会话详情由 supersededEntries 同样处理）
+        if (isRewriteNudgeText(String(ev.data.content ?? ""))) for (const x of answerOf.get(runId) ?? []) emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
+        answerOf.delete(runId);
         continue;
       }
-      if (ev.data.role === "assistant") lastAnswerOf.set(runId, String(ev.data.id));
-      else lastAnswerOf.delete(runId);
+      const msg = ev.data.data as { content?: { type?: string }[]; toolName?: string } | undefined;
+      if (ev.data.role === "assistant") answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall") }]);
+      else if (!(ev.data.role === "toolResult" && msg?.toolName === "show_card")) answerOf.delete(runId);
     }
     if (ev.type === "reasoning_finished") {
       const rec = runOf(runId);
@@ -552,7 +552,7 @@ export function drainDurableNextRun(runId: string): { text: string; by: string }
   const list = nextRunQueues.get(runId) ?? [];
   nextRunQueues.delete(runId);
   lastInbox.delete(runId);
-  lastAnswerOf.delete(runId);
+  answerOf.delete(runId);
   // 排这条的人：命令路径（steerKumiRun → applyRunCommand）把他登记在 nextRunQueuers
   return list.map((q) => {
     const by = nextRunQueuers.get(q.entryId) ?? q.by;

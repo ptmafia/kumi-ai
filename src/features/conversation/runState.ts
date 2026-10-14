@@ -223,7 +223,16 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       };
     }
     case "message_hidden":
-      // 运行保护让模型重写了整段回答：被替换的那条不再显示（服务端会话详情同样不返回它）
+      // 运行保护让模型重写了整段回答：被替换的那条不再显示；带调用的（先写结论再出卡片）只去掉文字，卡片照旧（服务端会话详情同样处理）
+      if (d.textOnly)
+        return {
+          ...s,
+          messages: s.messages.map((m) => {
+            if (m.id !== String(d.id)) return m;
+            const data = m.data as { content?: { type?: string }[] } | undefined;
+            return { ...m, content: "", ...(Array.isArray(data?.content) ? { data: { ...data, content: data.content.filter((b) => b?.type !== "text") } } : {}) } as typeof m;
+          }),
+        };
       return { ...s, messages: s.messages.filter((m) => m.id !== String(d.id)) };
     case "tool_started":
       return {

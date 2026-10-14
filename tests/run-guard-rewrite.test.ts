@@ -88,3 +88,38 @@ test("show_card 的说明：结论只写一遍——调用卡片之前写过结�
   assert.match(showCardTool().description, /结论只写一遍/);
   assert.match(showCardTool().description, /卡片之后不要再重复/);
 });
+
+test("回答分在卡片前后两段（先写结论、出卡片、再补一段）时被要求重写：整段回答的文字都换成重写后的，卡片照旧保留（门槛复跑 ds H01-3）", async () => {
+  let turn = 0;
+  const card = { type: "checklist", title: "要点", data: { items: [{ id: "a", text: "要点一" }] } };
+  script = () => {
+    turn++;
+    if (turn === 1) return { text: "结论 A：整体是赚的。", calls: [{ id: "call_card1", name: "show_card", args: card }] };
+    if (turn === 2) return { text: "下一步：全网最低价冲一波。" };
+    return { text: "结论 B：整体是赚的，下一步加预算。" };
+  };
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "整体怎么样" });
+  await app.waitRun(r.body.runId);
+  assert.equal(turn, 3);
+  const detail = await app.request(`/sessions/${s.body.id}`);
+  const assistants = detail.body.messages.filter((m: any) => m.role === "assistant");
+  assert.deepEqual(assistants.map(textOf).filter(Boolean), ["结论 B：整体是赚的，下一步加预算。"], "只剩重写后的文字");
+  assert.ok(assistants.some((m: any) => (m.data?.content ?? []).some((b: any) => b.type === "toolCall" && b.name === "show_card")), "出卡片的那条还在（卡片照旧显示）");
+  assert.ok(detail.body.messages.some((m: any) => m.role === "toolResult"), "卡片结果还在");
+  const hidden = (await eventsOfRun(r.body.runId, "message_hidden")).map((e: any) => JSON.parse(e.data));
+  assert.equal(hidden.length, 2);
+  assert.deepEqual(hidden.map((h: any) => !!h.textOnly), [true, false], "带调用的那条只去掉文字");
+});
+
+test("界面：message_hidden 带 textOnly 时只去掉那条的文字，调用（卡片）保留", async () => {
+  const { initialLive, liveReducer } = await import("../src/features/conversation/runState.ts");
+  let s = initialLive([], null);
+  s = liveReducer(s, { type: "sent", runId: "run_1", input: "整体怎么样" });
+  const ev = (id: number, type: string, data: unknown) => liveReducer(s, { type: "event", epoch: s.epoch, event: { id, type, data, createdAt: id } as any });
+  s = ev(1, "message_saved", { id: "11", role: "assistant", content: "结论 A", data: { role: "assistant", content: [{ type: "text", text: "结论 A" }, { type: "toolCall", id: "c1", name: "show_card", arguments: {} }] } });
+  s = ev(2, "message_hidden", { id: "11", textOnly: true });
+  assert.equal(s.messages.length, 1);
+  assert.equal(s.messages[0].content, "");
+  assert.deepEqual((s.messages[0] as any).data.content.map((b: any) => b.type), ["toolCall"]);
+});

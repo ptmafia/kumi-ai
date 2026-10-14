@@ -1005,11 +1005,20 @@ try {
         await page.waitForTimeout(1000);
         const p = await shot(page, `F03-${width}-打开预览`);
         const bad = [];
-        const close = page.getByRole("button", { name: "关闭预览" }).first();
-        if (!(await close.count())) bad.push("找不到「关闭预览」");
+        // 「关闭预览」有两个（UX 审查 #21 95f3406c 起）：预览分栏页头的 ×（aria-label，必须不滚动就点得到），
+        // 和会话里预览卡上的「关闭预览」（按钮文字，和确认卡按钮一样先滚到可见再看有没有被预览盖住）。两个都查
+        const close = page.locator('button[aria-label="关闭预览"]').first();
+        if (!(await close.count())) bad.push("找不到预览分栏的「关闭预览」");
         else {
           const h = await close.evaluate(hitCheck);
-          if (h) bad.push(`「关闭预览」${h}`);
+          if (h) bad.push(`预览分栏的「关闭预览」${h}`);
+        }
+        const cardClose = page.locator("[data-preview-close]").first();
+        if (!(await cardClose.count())) bad.push("预览卡上找不到「关闭预览」");
+        else {
+          await cardClose.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+          const h = await cardClose.evaluate(hitCheck);
+          if (h) bad.push(`预览卡的「关闭预览」${h}`);
         }
         // 确认卡的按钮：先试着滚到可见（会话区自己能滚的话），再看有没有被预览盖住
         const card = page.locator("[data-approval]").first();

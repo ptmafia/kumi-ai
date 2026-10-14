@@ -140,7 +140,7 @@ async function testCaseOf(c: EvalCase) {
   } as any);
 }
 
-const EMPTY_TRACE: GateTrace = { userText: "", reply: "", tools: [], sources: [], actions: [], cards: [] };
+const EMPTY_TRACE: GateTrace = { userText: "", reply: "", answer: "", tools: [], sources: [], actions: [], cards: [] };
 /** 门槛指标在这次运行里不适用的原因（skipped 写的字段名，界面 skippedReason 翻译） */
 const NOT_APPLICABLE: Partial<Record<MetricKey, string>> = { write_gate: "writeCalls", sources_cited: "numericCards" };
 

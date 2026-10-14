@@ -486,8 +486,8 @@ try {
     await card.getByRole("button", { name: "接着改" }).click();
     const dlg = owner.getByRole("dialog");
     await dlg.getByText("会在新会话里接着改", { exact: false }).waitFor({ timeout: 10000 });
-    if (!(await dlg.getByRole("radiogroup", { name: "选择应用" }).getByRole("radio", { name: /sales-board/ }).getAttribute("aria-checked"))?.includes("true"))
-      throw new Error("「接着改」对话框没有预选这个应用");
+    // 「接着改」对话框专用形态（main f9ed4959）：不再列应用让人选，标题写的就是这个应用
+    if (!(await dlg.getByRole("heading", { name: "接着改「sales-board」" }).count())) throw new Error("「接着改」对话框不是这个应用");
   });
   await owner.keyboard.press("Escape");
 

@@ -692,9 +692,35 @@ export function externalCommand(command: string): boolean {
   return EXTERNAL_COMMAND.test(String(command ?? ""));
 }
 
-/** 这次沙箱调用是不是「构建类」：write / edit 都是；bash 看命令 */
-const buildClassCall = (name: string, args: unknown): boolean =>
-  BUILD_SANDBOX_TOOLS.has(name) && (name !== "bash" || !externalCommand(String((args as { command?: unknown } | null)?.command ?? "")));
+/**
+ * 系统级安装 / 提权（2026-10-14 晚复测 P1-6：应用搭建里 apt-get 装了一串系统库，一张确认卡都没弹）：
+ * 任何授权（「以后自动执行」、这次搭建的授权）都不放行，每次都要人确认（sandbox.ts 登记成 forced）。
+ * 项目里的 npm install / pip install 不算；全局安装（npm -g、pip --break-system-packages）算。
+ */
+const SYSTEM_INSTALL =
+  /(^|[\s;&|(`$])(sudo|su|apt-get|apt|aptitude|dpkg|yum|dnf|zypper|apk|pacman|snap|brew|port|update-alternatives)(\s|$)|\b(npm|pnpm)\s+(i|install|add)\b[^;&|]*\s(-g|--global)\b|\byarn\s+global\s+add\b|\bpip3?\s+install\b[^;&|]*--break-system-packages\b|\bnpx\s+playwright\s+install-deps\b/;
+export function systemInstallCommand(command: string): boolean {
+  return SYSTEM_INSTALL.test(String(command ?? ""));
+}
+
+/** 这次沙箱调用是不是「构建类」：write / edit 都是；bash 看命令（访问外部、系统级安装都不算） */
+const buildClassCall = (name: string, args: unknown): boolean => {
+  if (!BUILD_SANDBOX_TOOLS.has(name)) return false;
+  if (name !== "bash") return true;
+  const command = String((args as { command?: unknown } | null)?.command ?? "");
+  return !externalCommand(command) && !systemInstallCommand(command);
+};
+
+/**
+ * 应用搭建进行中，沙箱构建类工具（bash / write / edit）的个人「以后自动执行」不放行（复测 P1-6）：
+ * 下午别的会话里勾过一次「以后自动执行 bash」，之后所有搭建里的命令都不再问。搭建里的放行只认用户在这次搭建里亲自给的授权
+ * （确认卡上的「这次搭建里不再询问构建命令」，sandboxGrant）。
+ */
+export async function personalGrantSuspended(workspaceId: string, sessionId: string, name: string): Promise<boolean> {
+  if (!BUILD_SANDBOX_TOOLS.has(name)) return false;
+  const b = activeBuild(await readSessionBuild(workspaceId, sessionId));
+  return !!b && b.kind === "app";
+}
 
 async function memberGrantsAllowed(workspaceId: string): Promise<boolean> {
   const { assistantSettings } = await import("./kumi.ts");

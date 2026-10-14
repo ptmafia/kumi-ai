@@ -19,7 +19,7 @@ import { skillFile } from "../skills";
 import { SANDBOX_SKILL_HINTS, skillMetadata } from "./skills-resources";
 import { captureExec, openSandboxEnv } from "./sandbox-env";
 import { sessionApprovalMode } from "./approval-mode";
-import { buildGrantCovers } from "./build-modes";
+import { buildGrantCovers, systemInstallCommand } from "./build-modes";
 import { platformCloudflareSandbox, type PlatformSandbox } from "./cloudflare-platform";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 import { unmaskInText, unmaskWith } from "../../shared/pii-text";
@@ -220,6 +220,9 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
     const name = native.name;
     tc.labels.set(name, SANDBOX_TOOL_LABELS[name] ?? name);
     tc.approvalPolicy.set(name, (args) => sandboxNeedsApproval(tc, name, args));
+    // 系统级安装 / 提权（apt-get、sudo、npm -g……）：「以后自动执行」、搭建授权、Solo 都不放行（复测 P1-6）
+    if (name === "bash")
+      (tc.forced ??= new Map()).set(name, async (args: unknown) => (systemInstallCommand(String((args as { command?: unknown } | null)?.command ?? "")) ? "系统级安装每次都要确认" : null));
     (tc.idempotent ??= new Map()).set(name, name === "read");
     const tool: SandboxTool = {
       name,

@@ -1,24 +1,25 @@
 /**
- * 工作卡片（docs/ui-patterns.md「工作卡片」，效果图 worklog.html）：一次运行里最终回答之前的过程——Kumi 的过程话与工具步骤——
- * 合成一张卡片。分组规则见 workLayout.ts（纯函数）。
- * - 进行中：标题是这次在做的事（set_task_title 的 doing；没有时「正在处理」），右侧「第 N 步 · 用时」；每一步一行人话，当前一步加深；
- *   两步之间在想下一步时，列表末尾一行「正在思考…」（取代署名后面的状态行：有卡片时活动只写在卡片里）。
- * - 等你确认 / 回答：卡片保持展开，右侧写「等你确认」，确认卡 / 提问卡在卡片下面的正文里。
- * - 完成后：收成一行「✓ <完成标题> · N 步 · 用时 ›」，点开每步一行；有步骤的那一行再点开是原来的步骤详情（命令、参数、原始输出）。
- * - 没做完（失败 / 停止 / 中断）：「没做完：<原因>」，已完成的步骤保留。
+ * 工作卡片（docs/ui-patterns.md「工作卡片」，轻量版效果图 worklight.html）：一次运行里最终回答之前的过程——Kumi 的过程话与工具步骤——
+ * 收成一块。分组规则见 workLayout.ts（纯函数）。外观不是卡片：没有外框、白底、圆角、分隔线，是一行浅色小字加一列细线串起的步骤。
+ * - 标题行：「<标题> · 第 N 步 · 用时 ›」，浅色常规字重（ink-3，悬停 ink-2）；进行中前面一个静态小点，完成一个低饱和的 ✓，
+ *   失败 / 没做完用语义色的小图标。标题是任务标题（set_task_title 的 doing / done；模型没给时服务端的兜底，autoTask.ts）。
+ * - 步骤：左侧 1px 细线串起，每步一行人话（ink-3，当前一步 ink-2、不加粗），右侧用时；不给每步挂图标，失败 / 等你确认写成文字；
+ *   系统小字（自动恢复这类）附在那一步下面。点一步才展开它的详情（原来的步骤详情：人话摘要、「查看原始数据」）。
+ * - 进行中展开、完成后收成一行；等你确认 / 回答时右侧写「等待你确认」（警示色），确认卡 / 提问卡在下面的正文里。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
-import { memo, useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { memo, useContext, useId, useState, type ReactNode } from "react";
+import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import type { TaskTitle } from "../../../shared/final-answer";
-import { Collapse, DOT, StatusDot, StepRow, stepDurationLabel } from "./Steps";
+import { Collapse, StepDetail, StepWaitingForContext, stepDurationLabel } from "./Steps";
 import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
 import { workLayout, workStepNumber, type WorkCardModel, type WorkRow } from "./workLayout";
+import type { Step, StepStatus } from "./types";
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
 export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: TaskTitle | undefined, who?: string): string {
@@ -46,56 +47,204 @@ function LiveElapsed({ startedAt, waitedMs, waitingSince }: { startedAt: number;
   return <>{formatElapsed(workingMs({ startedAt, now, waitedMs, waitingSince }))}</>;
 }
 
-function HeadIcon({ state }: { state: WorkCardModel["state"] }) {
-  // 进行中是静态小点（与步骤行同一个）：运行中在动的只有署名头像的呼吸（docs/ui-patterns.md「运行中与等待」）
-  return <StatusDot status={state === "running" ? "running" : state === "waiting" ? "awaiting" : state === "done" ? "done" : state === "failed" ? "error" : "stopped"} />;
+/** 标题前小标记的读屏文字 */
+const markText = (s: WorkCardModel["state"]): string =>
+  s === "running" ? t("进行中") : s === "waiting" ? t("等待确认") : s === "failed" ? t("失败") : s === "stopped" ? t("未完成") : t("完成");
+
+/** 标题前的小标记：进行中 / 等你确认是静态小点（运行中在动的只有署名头像的呼吸），完成低饱和 ✓，失败红 ×，没做完灰 − */
+function HeadMark({ state }: { state: WorkCardModel["state"] }) {
+  const box = "inline-flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5";
+  if (state === "running" || state === "waiting")
+    return (
+      <span className={box} role="img" aria-label={markText(state)} data-work-mark={state}>
+        <span className={cn("size-1.5 rounded-full", state === "waiting" ? "bg-warn-fg" : "bg-ink-4")} />
+      </span>
+    );
+  return (
+    <span className={cn(box, state === "failed" ? "text-err-fg" : state === "stopped" ? "text-ink-4" : "text-ok-mark")} role="img" aria-label={markText(state)} data-work-mark={state}>
+      {state === "failed" ? <X strokeWidth={2.5} /> : state === "stopped" ? <Minus strokeWidth={2.5} /> : <Check strokeWidth={2.5} />}
+    </span>
+  );
 }
 
-/** 一句过程话那一行：点开是它下面的工具步骤（原来的步骤详情） */
-function SentenceRow({ row, current, showModel }: { row: WorkRow; current: boolean; showModel: boolean }) {
+/** 一步右侧的那一格：等你确认（警示色）、失败（红）、进行中、没做完，其余是用时 */
+function StatusText({ status, current, retried, durationMs }: { status: StepStatus; current: boolean; retried?: boolean; durationMs?: number }) {
+  const waitingFor = useContext(StepWaitingForContext);
+  const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
+  if (status === "awaiting") return <span className={cn(base, "text-warn-fg")}>{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>;
+  if (status === "error" && !retried) return <span className={cn(base, "text-err-fg")}>{t("失败")}</span>;
+  if (current || status === "running") return <span className={cn(base, "text-ink-4")}>{t("进行中")}</span>;
+  if (status === "stopped") return <span className={cn(base, "text-ink-4")}>{t("未完成")}</span>;
+  const d = stepDurationLabel(durationMs);
+  return d ? <span className={cn(base, "text-ink-4")}>{d}</span> : null;
+}
+
+/**
+ * 一步：一行人话 + 右侧状态 / 用时，下面附系统小字；有详情时整行是按钮（aria-expanded + aria-controls），点开才出现详情。
+ * 行尾的小箭头只在悬停 / 键盘焦点 / 展开时出现（平时不占视觉）。
+ */
+function Line({
+  text,
+  status,
+  current,
+  retried,
+  reused,
+  durationMs,
+  notes,
+  detail,
+  attrs,
+}: {
+  text: string;
+  status: StepStatus;
+  current: boolean;
+  retried?: boolean;
+  reused?: boolean;
+  durationMs?: number;
+  notes?: readonly string[];
+  detail: (() => ReactNode) | null;
+  attrs: Record<string, string | undefined>;
+}) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const can = row.steps.length > 0;
   const body = (
     <>
-      <StatusDot status={row.status} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn("min-w-0 break-words", current ? "font-medium text-ink" : "text-ink-2")}>{row.text}</span>
-        {row.notes.map((n) => (
-          <span key={n} data-work-note className="text-caption text-ink-3">
+        <span className={cn("min-w-0 break-words transition-colors duration-fast", current || open ? "text-ink-2" : "text-ink-3", detail && "group-hover:text-ink-2")}>
+          {text}
+          {reused && (
+            <span className="text-caption text-ink-4" data-step-reused>
+              {" · "}
+              {t("重复调用，已复用结果")}
+            </span>
+          )}
+          {retried && (
+            <span className="text-caption text-ink-4" data-step-retried>
+              {" · "}
+              {t("已自行处理")}
+            </span>
+          )}
+        </span>
+        {notes?.map((n) => (
+          <span key={n} data-work-note className="text-caption text-ink-4">
             {serverText(n)}
           </span>
         ))}
       </span>
-      <span className="ml-auto shrink-0 self-start pt-px font-sans text-micro tabular-nums text-ink-3">
-        {current ? t("进行中") : stepDurationLabel(row.durationMs)}
-      </span>
-      {can ? <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 shrink-0 self-start text-ink-4 transition-transform duration-fast", open && "rotate-90")} /> : <span className="size-3.5 shrink-0" aria-hidden />}
+      <StatusText status={status} current={current} retried={retried} durationMs={durationMs} />
+      {detail ? (
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "mt-0.5 size-3.5 shrink-0 self-start text-ink-4 transition-[opacity,transform] duration-fast",
+            open ? "rotate-90 opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100",
+          )}
+        />
+      ) : (
+        <span className="size-3.5 shrink-0" aria-hidden />
+      )}
     </>
   );
-  const cls = "-ml-2 flex w-full min-w-0 items-start gap-2 rounded-md px-2 py-1 text-left text-ui";
+  const cls = "flex w-full min-w-0 items-start gap-2.5 rounded-md text-left text-ui";
   return (
-    <li className="flex flex-col" data-work-row={row.id} data-step-status={row.status} {...(current ? { "data-work-current": "" } : {})} data-step-group-ids={row.steps.map((s) => s.id).join(" ") || undefined}>
-      {can ? (
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(cls, "outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus")}>
+    <li className="flex min-w-0 flex-col" data-step-status={status} {...(current ? { "data-work-current": "" } : {})} {...attrs}>
+      {detail ? (
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(cls, "group outline-none focus-visible:shadow-focus")}>
           {body}
         </button>
       ) : (
         <div className={cls}>{body}</div>
       )}
-      {can && open && row.raw && (
-        <p data-work-raw className="m-0 ml-6 break-words text-caption text-ink-3">
-          {t("原话：{text}", { text: row.raw })}
-        </p>
-      )}
-      {can && open && (
-        <ul id={id} className="my-0.5 ml-2 flex list-none flex-col border-l border-dashed border-border-strong p-0 pl-3">
-          {row.steps.map((s) => (
-            <StepRow key={s.id} step={s} showModel={showModel} />
-          ))}
-        </ul>
+      {detail && open && (
+        <div id={id} data-work-detail className="mb-1 mt-1 flex min-w-0 flex-col gap-1.5">
+          {detail()}
+        </div>
       )}
     </li>
+  );
+}
+
+/** 一个工具步骤（没有过程话的那一行，或过程话下面的某一步）：步骤的人话标签；点开是原来的步骤详情，子步骤（子 Agent）接着串在下面 */
+function ToolLine({ step, current = false, notes, showModel }: { step: Step; current?: boolean; notes?: readonly string[]; showModel: boolean }) {
+  const model = showModel ? stepDurationLabel(step.modelMs) : "";
+  return (
+    <>
+      {model && (
+        <li data-step-model className="flex min-w-0 items-start gap-2.5 text-caption text-ink-4">
+          <span className="min-w-0 flex-1">{t("step::思考")}</span>
+          <span className="shrink-0 tabular-nums">{model}</span>
+          <span className="size-3.5 shrink-0" aria-hidden />
+        </li>
+      )}
+      <Line
+        text={step.name}
+        status={step.status}
+        current={current}
+        retried={step.retried}
+        reused={step.reused !== undefined}
+        durationMs={step.durationMs}
+        notes={notes}
+        attrs={{ "data-work-step": step.id }}
+        detail={() => (
+          <>
+            <StepDetail step={step} className="" />
+            {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
+          </>
+        )}
+      />
+    </>
+  );
+}
+
+/** 细线串起的一列（卡片的步骤、展开后的子步骤共用） */
+const THREAD = "m-0 ml-1.5 flex list-none flex-col border-l border-border-strong p-0 pl-4";
+
+function StepList({ steps, showModel }: { steps: readonly Step[]; showModel: boolean }) {
+  return (
+    <ul className={cn(THREAD, "gap-1")}>
+      {steps.map((s) => (
+        <ToolLine key={s.id} step={s} showModel={showModel} />
+      ))}
+    </ul>
+  );
+}
+
+/** 一句过程话那一行：点开是它下面的工具步骤（一步时直接是那一步的详情）；露了实现细节被改写过的，原话也在这里 */
+function SentenceLine({ row, current, showModel }: { row: WorkRow; current: boolean; showModel: boolean }) {
+  const only = row.steps.length === 1 && !row.steps[0].children.length ? row.steps[0] : null;
+  return (
+    <Line
+      text={row.text!}
+      status={row.status}
+      current={current}
+      durationMs={row.durationMs}
+      notes={row.notes}
+      attrs={{ "data-work-row": row.id, "data-step-group-ids": row.steps.map((s) => s.id).join(" ") || undefined }}
+      detail={
+        row.steps.length
+          ? () => (
+              <>
+                {row.raw && (
+                  <p data-work-raw className="m-0 break-words text-caption text-ink-4">
+                    {t("原话：{text}", { text: row.raw })}
+                  </p>
+                )}
+                {only ? (
+                  <>
+                    {showModel && stepDurationLabel(only.modelMs) && (
+                      <p data-step-model className="m-0 text-caption text-ink-4">
+                        {t("step::思考")} · {stepDurationLabel(only.modelMs)}
+                      </p>
+                    )}
+                    <StepDetail step={only} className="" />
+                  </>
+                ) : (
+                  <StepList steps={row.steps} showModel={showModel} />
+                )}
+              </>
+            )
+          : null
+      }
+    />
   );
 }
 
@@ -149,54 +298,49 @@ export const WorkCard = memo(function WorkCard({
       ) : null}
     </>
   ) : (
-    // 收起时也看得出有没做成的步骤（中性色，与原来步骤组的摘要同一规则：Kumi 自己改好重试过的不算）
+    // 收起时也看得出有没做成的步骤（与原来步骤组的摘要同一规则：Kumi 自己改好重试过的不算）
     [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;
   return (
-    <div data-work-card data-work-state={card.state} className={cn("flex min-w-0 flex-col rounded-lg border bg-surface", card.state === "failed" ? "border-err-border" : "border-border-soft")}>
+    <div data-work-card data-work-state={card.state} className="flex min-w-0 flex-col">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setExpanded(!open)}
         data-work-toggle
-        className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-left outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+        className="group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
       >
-        <HeadIcon state={card.state} />
-        <span data-work-title className={cn("min-w-0 flex-1 truncate text-ui font-medium", card.state === "failed" ? "text-err-fg" : "text-ink")} title={title}>
+        <HeadMark state={card.state} />
+        <span data-work-title className={cn("min-w-0 truncate transition-colors duration-fast", card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>
           {title}
         </span>
-        <span data-work-meta className="shrink-0 text-caption tabular-nums text-ink-3">
+        <span data-work-meta className="shrink-0 whitespace-nowrap text-ui tabular-nums text-ink-4">
+          {"· "}
           {meta}
         </span>
         <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />
       </button>
       <Collapse open={open}>
-        <ul id={listId} aria-label={title} className="m-0 flex list-none flex-col border-t border-border-soft px-3.5 py-1.5 pl-5">
+        <ul id={listId} aria-label={title} className={cn(THREAD, "mt-1.5 gap-1.5 pb-1 pr-1")}>
           {card.rows.map((r, k) =>
             r.text !== null ? (
-              <SentenceRow key={r.id} row={r} current={k === card.current} showModel={details} />
+              <SentenceLine key={r.id} row={r} current={k === card.current} showModel={details} />
             ) : (
-              <WorkStepRow key={r.id} row={r} current={k === card.current} showModel={details} />
+              <ToolLine key={r.id} step={r.steps[0]} current={k === card.current} notes={r.notes} showModel={details} />
             ),
           )}
           {thinking && (
-            <li data-work-thinking data-run-activity={thinking.kind} className="flex items-center gap-2 py-1 text-ui text-ink-3">
-              <span className={DOT} aria-hidden>
-                <span className="size-1.5 rounded-full bg-ink-3" />
-              </span>
-              <span className="min-w-0 truncate">{thinking.text}</span>
+            <li data-work-thinking data-run-activity={thinking.kind} className="min-w-0 truncate text-ui text-ink-3">
+              {thinking.text}
             </li>
           )}
           {details &&
             notes?.map((note) => (
-              <li key={note} data-step-note className="flex items-center gap-2 py-1 text-caption text-ink-3">
-                <span className={DOT} aria-hidden>
-                  <span className="size-1.5 rounded-full bg-border-strong" />
-                </span>
-                <span className="min-w-0 break-words">{note}</span>
+              <li key={note} data-step-note className="min-w-0 break-words text-caption text-ink-4">
+                {note}
               </li>
             ))}
         </ul>
@@ -204,20 +348,6 @@ export const WorkCard = memo(function WorkCard({
     </div>
   );
 });
-
-/** 没有过程话的工具步骤：就是原来的步骤行（人话标签、耗时、点开看详情），当前一步加深；运行提示附在下面 */
-function WorkStepRow({ row, current, showModel }: { row: WorkRow; current: boolean; showModel: boolean }) {
-  return (
-    <>
-      <StepRow step={row.steps[0]} showModel={showModel} current={current} />
-      {row.notes.map((n) => (
-        <li key={n} data-work-note className="ml-6 text-caption text-ink-3">
-          {serverText(n)}
-        </li>
-      ))}
-    </>
-  );
-}
 
 /** 输入框下的状态行（RunStatusBar）用的当前任务：最后一轮正在运行、有工作卡片时的标题与第几步；否则 null */
 export function liveWorkStatus(turns: readonly import("./types").Turn[]): { title: string; step: number } | null {

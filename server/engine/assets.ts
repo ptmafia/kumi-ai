@@ -91,6 +91,11 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
   return sha;
 }
 
+/** 存过的正文还在不在（应用版本「回到这个版本」要用那一版的构建产物：被清掉了就不给这个按钮） */
+export function storedBytesExist(ctx: Context, sha: string): boolean {
+  return /^[a-f0-9]{64}$/.test(sha) && existsSync(join(dirOf(ctx), sha));
+}
+
 /** 按 sha 读存过的正文（storeAssetBytes 的反操作）；不存在 404。 */
 export async function readStoredBytes(ctx: Context, sha: string, missing: string = msg("资产文件不存在")): Promise<Buffer> {
   const path = join(dirOf(ctx), sha);

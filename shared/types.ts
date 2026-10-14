@@ -647,7 +647,27 @@ export type AppCreateReadiness = {
 /** 制作中（GET /apps/builds）：还没发布的「做应用 / 迭代应用」会话 */
 export type AppBuild = { sessionId: string; title: string; mode: "describe" | "template" | "iterate"; appId: string | null; running: boolean; createdAt: number; updatedAt: number };
 /** 应用的一个发布版本（GET /apps/:ref/versions，新的在前） */
-export type AppVersion = { version: number; publishedAt: number; publishedBy: string; publishedByName: string; hasSource: boolean; note?: string; changes?: string; current: boolean };
+/** restorable：这一版的构建产物还在，可以「回到这个版本」 */
+export type AppVersion = { version: number; publishedAt: number; publishedBy: string; publishedByName: string; hasSource: boolean; restorable: boolean; note?: string; changes?: string; current: boolean };
+/** 应用设置的「谁能用」：仅自己 / 工作空间所有人 / 指定的人 */
+export type AppAccessMode = "private" | "workspace" | "people";
+/** 在应用设置里换的图标：内置图标或表情（带底色）、上传的图片 */
+export type AppCustomIcon = { kind: "glyph"; glyph: string; color: string } | { kind: "emoji"; emoji: string; color: string } | { kind: "image" };
+/** 应用设置页（GET /apps/:ref/settings） */
+export type AppSettings = {
+  detail: AppDetail;
+  /** 应用资产的更新时间：保存时带回来（baseUpdatedAt），别处改过就 409 */
+  updatedAt: number;
+  icon: AppCustomIcon | null;
+  /** 作者（工作空间角色不是查看者）：能改基本信息、谁能用，能停用 / 删除 */
+  canManage: boolean;
+  /** 已停用（下线） */
+  disabled: boolean;
+  /** 谁能用；作者才有 people（授权给了谁）与 folder（所在目录的分享也会生效） */
+  access: { mode: AppAccessMode; visibility: "private" | "view" | "edit"; people: { userId: string; name: string; email: string; permission: "view" | "edit" | "manage" }[]; folder: { name: string; visibility: string } | null } | null;
+  /** 应用在这个工作空间里的数据表（含键值存储）个数：删除时一起删 */
+  dataTables: number;
+};
 export type AppInstallState = {
   installed: boolean;
   pinned: boolean;

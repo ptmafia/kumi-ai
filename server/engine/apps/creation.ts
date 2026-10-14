@@ -21,6 +21,7 @@ import { createSession } from "../sessions";
 import { runWithHarness } from "../wiring";
 import { registerBuild, type BuildMode } from "./builds";
 import { claimHomeUploads, peekHomeUploads } from "../uploads";
+import { storedBytesExist } from "../assets";
 
 /** 这个 Agent 能不能做应用：开了「能做应用」（与内置技能 app-creator 的开关同一条规则，shared/builtin-skills.ts） */
 const canBuildApps = (cfg: AgentConfig): boolean => switchOn(cfg, "appCreator");
@@ -201,7 +202,8 @@ export async function saveAsTemplate(ctx: Context, appAssetId: string, b: { name
 }
 
 /** 应用的发布历史（新的在前），带发布人名字；只给能看到这个应用的人 */
-export async function appHistory(ctx: Context, appAssetId: string): Promise<{ version: number; publishedAt: number; publishedBy: string; publishedByName: string; hasSource: boolean; note?: string; changes?: string; current: boolean }[]> {
+/** restorable：这一版的构建产物还在（「回到这个版本」把它重新发布成新版本；被清掉了就不能回到它） */
+export async function appHistory(ctx: Context, appAssetId: string): Promise<{ version: number; publishedAt: number; publishedBy: string; publishedByName: string; hasSource: boolean; restorable: boolean; note?: string; changes?: string; current: boolean }[]> {
   const app = (await resource(ctx, appAssetId, "artifact")) as Resource<AppAssetData>;
   if (app.data.format !== "app") fail(400, "这不是应用");
   const history = [...(app.data.history ?? [])].reverse();
@@ -213,6 +215,7 @@ export async function appHistory(ctx: Context, appAssetId: string): Promise<{ ve
     publishedBy: h.publishedBy,
     publishedByName: names.get(h.publishedBy) ?? "",
     hasSource: !!h.sourceSha,
+    restorable: storedBytesExist(ctx, h.bundleSha),
     ...(h.note ? { note: h.note } : {}),
     ...(h.changes ? { changes: h.changes } : {}),
     current: h.version === app.data.version,

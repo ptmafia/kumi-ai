@@ -30,8 +30,6 @@ const dict: Record<string, string> = {
   "新建本体": "New ontology",
   "接入数据": "Connect data",
   "告诉 Kumi 你要分析什么，它会一步步问你。": "Tell Kumi what you want to analyze — it will walk you through it.",
-  "按本体{names}回答": "Answers with ontology {names}",
-  "按本体{names}等 {n} 个回答": "Answers with ontologies {names} and {n} in total",
   "帮我建一套投放分析的本体，看各渠道花了多少、回报多少": "Help me build an ontology for ad performance: how much each channel spends and what it returns",
   "上传文件": "Upload a file",
   "本体 · {name}": "Ontology · {name}",
@@ -105,5 +103,7 @@ const dict: Record<string, string> = {
   "你是查看者，可以浏览会话和本体": "You're a viewer: you can browse conversations and ontologies",
   "看本体": "View ontologies",
   "「试试」没能加载：{error}": "Couldn't load suggestions: {error}",
+  "会按本体{names}回答": "Kumi answers using ontology {names}",
+  "会按{names}等 {n} 套本体回答": "Kumi answers using {names} and {n} ontologies in total",
 };
 export default dict;

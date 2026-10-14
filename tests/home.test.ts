@@ -28,9 +28,9 @@ test("routeTarget：没给或是 Kumi → 问 Kumi；能 @ 的 → 预先 @ 它�
 });
 
 test("scopeLine：只写按本体「…」回答，不写可用几个技能、工具（一致性审查附录 A-9）；多于 2 个本体写总数；没有本体时 null", () => {
-  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "按本体「DTC 投放」「达人营销」回答");
+  assert.equal(scopeLine({ ontologies: [{ id: "o1", name: "DTC 投放" }, { id: "o2", name: "达人营销" }], integrations: 2, skills: 6, tools: 0 }), "会按本体「DTC 投放」「达人营销」回答");
   assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 6, tools: 2 }), null);
-  assert.equal(scopeLine({ ontologies: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }], integrations: 0, skills: 0, tools: 0 }), "按本体「A」「B」等 3 个回答");
+  assert.equal(scopeLine({ ontologies: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }], integrations: 0, skills: 0, tools: 0 }), "会按「A」「B」等 3 套本体回答", "UX 审查 #28");
   assert.equal(scopeLine({ ontologies: [], integrations: 0, skills: 0, tools: 0 }), null);
   assert.equal(scopeLine(null), null);
 });

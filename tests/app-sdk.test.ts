@@ -296,7 +296,7 @@ test("标准页头：结构与 Kumi 内置页头同款（标题 + 「应用」�
   const h = pageHeader({ title: "Ontology Atlas", description: "公共本体 v11 · 10 个对象类型", actions: [btn], locale: "ja", doc: doc as any });
   assert.equal(h.el.tagName, "HEADER");
   assert.equal(h.el.className, "kumi-page-header");
-  const [text, bar] = h.el.children;
+  const [text, bar] = (h.el as any).children;
   assert.equal(bar.className, "kumi-page-header-actions");
   assert.deepEqual(bar.children, [btn]);
   const [h1, desc] = text.children;

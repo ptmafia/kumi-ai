@@ -60,7 +60,7 @@ export function AppNavRow({
         }}
         aria-current={active ? "page" : undefined}
         aria-keyshortcuts="Shift+F10 ContextMenu"
-        className={cn(row, active && activeRow, temp && "border border-dashed border-border-strong", "pr-8")}
+        className={cn(row, active && activeRow, temp && "border border-dashed border-ink-4/50", "pr-8")}
       >
         <AppIcon name={app.name} iconUrl={app.iconUrl} />
         <span className="min-w-0 flex-1 truncate">{app.name}</span>

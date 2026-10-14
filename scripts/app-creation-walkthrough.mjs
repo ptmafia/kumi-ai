@@ -497,9 +497,10 @@ try {
   await api(owner, "POST", `/assets/${srcAsset.id}/publish`, { name: "sales-board" });
   await step(owner, "应用页-版本历史", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    await owner.getByRole("button", { name: "接着改" }).waitFor({ timeout: 15000 });
-    await owner.getByRole("button", { name: "应用操作", exact: true }).click();
-    await owner.getByRole("menuitem", { name: "版本历史" }).click();
+    // 应用页没有外框条：操作在侧边栏应用条目的 ⋯ 菜单里（docs/ui-patterns.md「应用页与侧边栏应用菜单」）
+    await owner.getByRole("button", { name: `应用操作 · ${app.name}` }).click({ timeout: 15000 });
+    await owner.getByRole("menuitem", { name: "接着改" }).waitFor();
+    await owner.getByRole("menuitem", { name: /^版本历史/ }).click();
     const list = owner.getByRole("dialog").getByRole("list", { name: "版本" });
     await list.getByText("v2").waitFor({ timeout: 10000 });
     await list.getByText("当前版本").waitFor();
@@ -521,9 +522,10 @@ try {
   // ---- 存为团队模板 → 资产库里能看到 → 从模板起步（Kumi 在应用搭建里做，进「制作中」）
   await step(owner, "存为团队模板", async () => {
     await owner.goto(base + `/#/apps/${encodeURIComponent(app.ref)}`);
-    await owner.getByRole("button", { name: "应用操作", exact: true }).click({ timeout: 15000 });
-    await owner.getByRole("menuitem", { name: "存为团队模板…" }).click();
-    const dlg = owner.getByRole("dialog");
+    await owner.getByRole("button", { name: `应用操作 · ${app.name}` }).click({ timeout: 15000 });
+    await owner.getByRole("menuitem", { name: "应用设置与权限" }).click();
+    await owner.getByRole("dialog").getByRole("button", { name: "存为团队模板…" }).click();
+    const dlg = owner.getByRole("dialog").filter({ has: owner.locator("textarea") });
     await dlg.locator("textarea").fill("销售团队的看板起点：换成自己的指标即可");
     await dlg.getByRole("button", { name: "保存" }).click();
     await owner.getByText("已存为团队模板").first().waitFor({ timeout: 10000 });

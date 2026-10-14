@@ -190,7 +190,7 @@ function RailApp({ app, active, temp = false, canEditWorkspace, refresh }: { app
         active={active}
         keyshortcuts="Shift+F10 ContextMenu"
         onClick={() => go({ name: "app", ref: app.ref })}
-        className={temp ? "border border-dashed border-border-strong" : undefined}
+        className={temp ? "border border-dashed border-ink-4/50" : undefined}
       >
         <AppIcon name={app.name} iconUrl={app.iconUrl} className="size-4" />
       </RailButton>

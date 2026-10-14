@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, useCallback, useRef, type ReactNode } from "react";
 import { ExternalLink, History, Pencil, Pin, PinOff, Settings, Users } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
@@ -44,21 +44,21 @@ export function AppItemMenu({
     else go(menuRoute(app, action));
   };
   const items = appMenuItems(app, { canEditWorkspace });
-  // 不管怎么打开（点 ⋯、右键、键盘），焦点都落在第一项上，方向键直接移动
-  useEffect(() => {
-    if (!open) return;
-    const id = requestAnimationFrame(() => content.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
-    return () => cancelAnimationFrame(id);
-  }, [open]);
+  // 不管怎么打开（点 ⋯、右键、键盘），焦点都落在第一项上，方向键直接移动：菜单挂上之后（Radix 先把焦点放在菜单本身）再移到第一项
+  const mountContent = useCallback((el: HTMLDivElement | null) => {
+    content.current = el;
+    if (el) requestAnimationFrame(() => el.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+  }, []);
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent
-        ref={content}
+        ref={mountContent}
         align={align}
         side={side}
         collisionPadding={8}
-        className="w-60"
+        // 宽度跟着最长的一项（英文、日文更长），不截断；窄屏不超出窗口
+        className="w-max min-w-60 max-w-[min(22rem,calc(100vw-16px))]"
         onCloseAutoFocus={(e) => {
           const el = returnFocus?.();
           if (!el) return;

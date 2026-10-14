@@ -128,3 +128,33 @@ test("说明的句子（三语）：作用在哪里 + 有触发词时加半句�
   assert.equal(triggersPhrase([], "zh"), null);
   assert.equal(say("ja", triggersPhrase(["返金"], "ja")!), "『返金』について聞かれたらエージェントに注意を促します");
 });
+
+// ── 稳定性 S6：英文问「Double 11」时「双 11」的时段说明不触发，按近 90 天算出 0 ──
+
+test("稳定性 S6：时段说明的触发词按多语写法认——Double 11、11.11、Singles' Day、独身の日、618、6.18；不该认的不认", async () => {
+  const { withNoteAliases } = await import("../server/ontology/notes.ts");
+  const rt = rtOf(withNotes([
+    { name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025-11-01 至 2025-11-11。", triggers: ["双 11", "双11", "大促"] },
+    { name: "p618_period", on: "ad_spend_daily", text: "这里的「618」指 2026-06-01 至 2026-06-18。", triggers: ["618", "年中大促"] },
+  ]));
+  const hit = (s: string) => names(notesFor(rt, { types: ["ad_spend_daily"], haystack: s }));
+  for (const s of ["What was the total ad spend for Double 11?", "Spend during 11.11", "Singles' Day ROAS", "Double Eleven spend", "独身の日の広告費は？", "ダブルイレブンの売上"]) assert.deepEqual(hit(s), ["d11_period"], s);
+  for (const s of ["618 spend", "spend for the 6.18 sale", "年中セールの広告費"]) assert.ok(hit(s).includes("p618_period"), s);
+  for (const s of ["What was the total ad spend last week?", "spend on 2025-11-12", "Top 11 campaigns", "1111 orders"]) assert.deepEqual(hit(s), [], `不该认：${s}`);
+  assert.equal(withNoteAliases("双 11 的花费"), "双 11 的花费", "中文照旧");
+});
+
+test("稳定性 S6：用户没说时间、按模型自己挑的期间算出 0 时提醒是时段不对（附上写了日期的说明）；有数、或用户说了时间时不提醒", async () => {
+  const { periodMismatchNote } = await import("../server/ontology/notes.ts");
+  const rt = rtOf(withNotes([{ name: "d11_period", on: "ad_spend_daily", text: "这里的「双 11」指 2025-11-01 至 2025-11-11。", triggers: ["双 11"] }, { name: "plain", on: "ad_spend_daily", text: "花费含税" }]));
+  rt.measures.set("spend", { name: "spend", onType: "ad_spend_daily", agg: "sum", property: "spend" } as never);
+  const m = rt.metrics.get("spend_total")!;
+  const zero = { total: { value: 0 }, rows: [], period: { from: "2026-07-16", to: "2026-10-14" } };
+  const note = periodMismatchNote(rt, m, zero, "What was the total ad spend for Double 11?");
+  assert.match(note ?? "", /时段不对，不是没有数据[\s\S]*2025-11-01 至 2025-11-11/);
+  assert.doesNotMatch(note ?? "", /花费含税/, "只附写了日期的说明");
+  assert.equal(periodMismatchNote(rt, m, { ...zero, total: { value: 291600 } }, "Double 11 spend"), null, "有数不提醒");
+  assert.equal(periodMismatchNote(rt, m, zero, "上周花了多少"), null, "用户说了时间：0 就是那段时间的结果");
+  assert.equal(periodMismatchNote(rt, m, zero, "2025 年 11 月花了多少"), null);
+  assert.match(periodMismatchNote(rtOf(withNotes([])), m, zero, "一共花了多少") ?? "", /先确认这份数据覆盖哪段时间/, "没有写日期的说明时给通用改法");
+});

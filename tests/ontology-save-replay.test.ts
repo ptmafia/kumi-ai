@@ -282,3 +282,34 @@ test("复测 deepseek D2：另立口径的指标——原因写在变更外层 /
   const fix = newStructureProblems(baseDef(), after, { layer: "core", slug: "core", checkExpr: lintExpr as never }).map((x) => x.fix).join("\n");
   assert.match(fix, /value 里写 variantLabel[\s\S]*变更外层的 reason 不算/);
 });
+
+test("复测 deepseek O1：一条扩展里写一组属性——参数整理时拆成每个属性一条；没拆就提交时退回说明写法，不再报服务端异常；group 写成中文时去掉不退回", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const { publish } = await import("../server/ontology/publish.ts");
+  const { ctx: o5 } = await seedWorkspace({ workspaceId: "ws_replay_ext2", userId: "u_replay_ext2", name: "R5" });
+  const c0 = await getOntology(o5, "core");
+  await saveDraft(o5, "core", { definition: baseDef(), expectedDraftHash: c0.data.draftHash });
+  await publish(o5, "core", { expectedDraftHash: ontologyData(await getOntology(o5, "core")).draftHash });
+  const sc = await createScenario(o5, { name: "活动复盘", slug: "ini_rv2", description: "复盘", uses: ["initiative"] });
+  const batch = { op: "add", kind: "extension", type: "initiative", name: "小红书复盘的成交与标题", group: "结构", value: { description: "补的字段", properties: [{ name: "revenue", title: "成交金额", type: "currency", currency: "CNY", description: "带来的成交" }, { name: "note_title", title: "笔记标题", type: "text", description: "标题" }] } };
+  const raw = await planChangeSet(o5, { target: sc.id, changes: [batch] });
+  assert.equal(raw.ok, false);
+  assert.match((raw as { refusal: string }).refusal, /扩展一条变更只写一个属性/);
+  const prepared = prepareChangeSetArgs({ target: sc.id, changes: [batch] }) as { changes: Record<string, any>[] };
+  assert.deepEqual(prepared.changes.map((c) => `${c.kind}:${c.name}`), ["extension:revenue", "extension:note_title"]);
+  assert.equal(prepared.changes[0].group, undefined, "group 写错时去掉");
+  const ok = await planChangeSet(o5, prepared as never);
+  assert.equal(ok.ok, true, (ok as { refusal?: string }).refusal);
+});
+
+test("复测 deepseek O1：表达式里 link. 后面写成对方类型名时换成两者之间唯一那条关系；没写 op 有 value 按新增；不该变：关系名照旧、两条关系时不猜", () => {
+  const def = { ...baseDef(), types: [...baseDef().types, { name: "kol", title: "达人" }, { name: "post", title: "笔记" }], links: [{ name: "post_kol", from: "post", to: "kol" }] } as unknown as OntologyDef;
+  const ctx = { draft: def };
+  const m = (filter: string, d = ctx) => (completeChange({ id: "", op: "add", kind: "measure", name: "x", value: { on: "post", agg: "count", title: "x", filter } } as ChangeOp, d).change.value as Record<string, unknown>).filter;
+  assert.equal(m("exists(link.kol) && name != 'link.kol'"), "exists(link.post_kol) && name != 'link.kol'");
+  assert.equal(m("exists(link.post_kol)"), "exists(link.post_kol)");
+  const two = { draft: { ...def, links: [...def.links, { name: "post_kol_2", from: "post", to: "kol" }] } as unknown as OntologyDef };
+  assert.equal(m("exists(link.kol)", two), "exists(link.kol)", "两条关系时不猜");
+  assert.equal((tidyChangeArg({ kind: "metric", name: "m", value: { measure: "x" } }, 0).value as Record<string, unknown>).op, "add");
+  assert.equal((tidyChangeArg({ kind: "metric", name: "m" }, 0).value as Record<string, unknown>).op, undefined, "没有 value 时不猜");
+});

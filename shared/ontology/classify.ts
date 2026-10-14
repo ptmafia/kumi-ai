@@ -27,7 +27,8 @@ const PII_PAIRS = [["first", "name"], ["last", "name"], ["full", "name"], ["real
 const PERSON_TYPE = /(person|people|customer|contact|member|user|lead|buyer|recipient|subscriber|patient|employee)/;
 
 function tokens(name: string): string[] {
-  return name
+  // 名字没写（形状不对的条目也会走到这里）：当成空，不抛错
+  return String(name ?? "")
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)

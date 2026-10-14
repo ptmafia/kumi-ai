@@ -14,7 +14,7 @@ import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, 
 import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import type { ExprCheck } from "../../shared/ontology/validate.ts";
-import { type StructureProblem, completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates } from "../../shared/ontology/structure-check.ts";
+import { type StructureProblem, completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -445,6 +445,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const checkExpr = lintExpr as unknown as ExprCheck;
   const structure = locate(
     [
+      ...extensionShapeProblems(draft, after),
       ...withoutDuplicates(shapeProblems(draft, after), newStructureProblems(draft, after, { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished, checkExpr })),
       ...(core ? withoutDuplicates(shapeProblems(core.before, core.after), newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })) : []),
     ],

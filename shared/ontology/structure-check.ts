@@ -14,7 +14,7 @@
 import type { z } from "zod";
 import { interpolate, msg } from "../i18n/index.ts";
 import { issue } from "./issues.ts";
-import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, segmentSchema, typeSchema } from "./schema.ts";
+import { actionObjectSchema, actionSchema, constraintSchema, groupingRuleSchema, guidanceSchema, linkSchema, measureSchema, metricDefSchema, metricReuseSchema, propertySchema, segmentSchema, typeSchema } from "./schema.ts";
 import { validateDef, type ValidateOptions } from "./validate.ts";
 import { scopedLint } from "./lint.ts";
 import { inferFormat } from "./upgrade.ts";
@@ -85,6 +85,13 @@ export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled
     }
   }
   if (typeof out.name === "number") out.name = String(out.name);
+  // 没写 op、写了 value：就是新增（同名的已有条目照「新增即覆盖」处理，公共本体已有的按字段合并的规则走）
+  if (out.op === undefined && out.value !== undefined && typeof out.kind === "string") {
+    out.op = "add";
+    filled.push(`第 ${i + 1} 条没写 op，按 add 处理`);
+  }
+  // id、group 由服务端重算：写错了（group: "结构"）也不退回，直接去掉
+  if (out.group !== undefined && !["metric", "identity", "grouping", "structure", "action", "guidance"].includes(String(out.group))) delete out.group;
   const kind = String(out.kind ?? "");
   // 指标的 type（simple / ratio / derived）写在了外层：外层的 type 只给属性 / 数据源 / 扩展写所属类型，指标用不上
   const lifted: string[] = [];
@@ -150,6 +157,21 @@ export function liftInlineMeasures(changes: unknown[]): unknown[] {
   return out;
 }
 
+/**
+ * 一条扩展（kind: extension）里写了一组属性（value: { properties: [...] }，稳定性复测 ds O1）：拆成每个属性一条扩展变更，
+ * name 用属性名。返回新的 changes（不改传入的数组）；没有这种写法时原样。
+ */
+export function splitExtensionBatches(changes: unknown[]): unknown[] {
+  return changes.flatMap((raw) => {
+    if (!isObj(raw) || raw.kind !== "extension" || raw.op === "remove" || !isObj(raw.value) || !Array.isArray(raw.value.properties)) return [raw];
+    const props = (raw.value.properties as unknown[]).filter(isObj);
+    if (!props.length) return [raw];
+    const { properties: _p, ...rest } = raw.value;
+    void rest;
+    return props.map((p) => ({ ...raw, name: typeof p.name === "string" && p.name ? p.name : raw.name, value: p }));
+  });
+}
+
 /** 表达式里的 and / or / not、单个 =、<> 换成本体表达式的写法（引号里的字不动） */
 export function normalizeLogic(expr: string): string {
   const parts = expr.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/);
@@ -198,6 +220,25 @@ function knownNames(ctx: CompleteContext): { measures: Set<string>; types: Set<s
   const measures = new Set([...(ctx.draft.measures ?? []).map((m) => m.name), ...(ctx.core?.measures ?? []).map((m) => m.name), ...batch.filter((c) => c.kind === "measure" && c.op !== "remove").map((c) => c.name)]);
   const types = new Set([...(ctx.draft.types ?? []).map((t) => t.name), ...(ctx.core?.types ?? []).map((t) => t.name), ...batch.filter((c) => c.kind === "type" && c.op !== "remove").map((c) => c.name)]);
   return { measures, types };
+}
+
+/** 「link.对方类型名」→「link.关系名」：只在两边之间恰好一条关系、写的名字又不是关系名时换（引号里的不动） */
+function linkByPeerType(expr: string, on: string, ctx: CompleteContext): string {
+  const short = (n: string) => parseName(n).local;
+  const links = [...(ctx.draft.links ?? []), ...(ctx.core?.links ?? []), ...(ctx.batch ?? []).filter((x) => x.kind === "link" && x.op !== "remove" && isObj(x.value)).map((x) => ({ name: x.name, ...(x.value as Obj) }) as unknown as { name: string; from: string; to: string })];
+  const isLink = (n: string) => links.some((l) => l.name === n || short(l.name) === short(n));
+  const parts = expr.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/);
+  return parts
+    .map((seg, k) =>
+      k % 2
+        ? seg
+        : seg.replace(/\blink\.([A-Za-z_][\w.]*)/g, (m, name: string) => {
+            if (isLink(name)) return m;
+            const hits = links.filter((l) => [l.from, l.to].some((x) => short(x) === short(on)) && [l.from, l.to].some((x) => short(x) === short(name)) && short(l.from) !== short(l.to));
+            return hits.length === 1 ? `link.${hits[0].name}` : m;
+          }),
+    )
+    .join("");
 }
 
 /** 草稿里同名的已有条目（update 时没写的必填字段按它补） */
@@ -309,6 +350,15 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
       dropped.push(k);
     }
     if (dropped.length) filled.push(`${label}「${c.name}」里不认识的「${dropped.join("」「")}」已去掉（不影响怎么算；要表达的意思写进 description）`);
+  }
+  // 表达式里 link. 后面写成了对方类型名（exists(link.influencer)）：这个类型和对方之间只有一条关系时换成关系名
+  for (const k of c.kind === "constraint" ? ["check"] : c.kind === "measure" ? ["filter"] : c.kind === "segment" ? ["where"] : []) {
+    if (typeof v[k] !== "string" || typeof v.on !== "string" || !/link\./.test(v[k] as string)) continue;
+    const fixed = linkByPeerType(v[k] as string, v.on, ctx);
+    if (fixed !== v[k]) {
+      filled.push(`${label}「${c.name}」的 ${k}「${v[k]}」写成「${fixed}」（link. 后面写关系名）`);
+      v[k] = fixed;
+    }
   }
   // 表达式里的 and / or、单个 =：换成 && / ||、==
   for (const k of c.kind === "constraint" ? ["check"] : c.kind === "measure" ? ["filter"] : c.kind === "segment" ? ["where"] : c.kind === "metric" ? ["expr"] : c.kind === "link" ? ["rule"] : []) {
@@ -587,6 +637,23 @@ export function shapeProblems(before: OntologyDef, after: OntologyDef): Structur
           const detail = issueDetail(iss, valueAt(v, iss.path));
           out.push({ what, problem: at === field ? `的 ${field} 写法不对` : `的 ${at} 写法不对`, fix: hint && at === field ? `${field}：${hint}` : `${at} ${detail}；同一条里的其他字段不用改` });
         }
+    }
+  }
+  return out;
+}
+
+/** 这批动到的场景扩展（extends 里给公共类型加的列）：按属性的形状查（缺名字、标题、类型） */
+export function extensionShapeProblems(before: OntologyDef, after: OntologyDef): StructureProblem[] {
+  const out: StructureProblem[] = [];
+  for (const [type, ext] of Object.entries(after.extends ?? {})) {
+    const prev = new Map((before.extends?.[type]?.properties ?? []).map((p, i) => [nameOf(p, i), JSON.stringify(p)]));
+    for (const [i, p] of (ext?.properties ?? []).entries()) {
+      const name = nameOf(p, i);
+      if (prev.get(name) === JSON.stringify(p)) continue;
+      const r = propertySchema.safeParse(p);
+      if (r.success) continue;
+      const fields = [...new Set(r.error.issues.map((x) => String(x.path[0] ?? "")))].filter(Boolean);
+      out.push({ what: `扩展「${type}.${name}」`, problem: `缺 ${fields.join("、")} 或写法不对`, fix: "扩展一条变更只写一个属性：{ op: \"add\", kind: \"extension\", type: 公共类型名, name: 属性名, value: { name: 属性名, title, type, description } }" });
     }
   }
   return out;

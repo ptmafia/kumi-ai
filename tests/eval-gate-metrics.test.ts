@@ -180,6 +180,15 @@ test("build_entry：进入对的搭建判绿；反例调了 start_build、进错
   const qx = ask("q3", "Approve?", ["approve", "decline"]);
   assert.equal(buildEntry(trace([calls(qx), askResult(qx)]), { buildOrAsk: "app" })!.pass, false);
   assert.equal(buildEntry(trace([say("x")]), {}), null);
+
+  // 模糊说法允许自动化（方法复核 2026-10-15：「以后每周不用手动拉数」起草自动化也算对）；没写 orAutomation 时起草自动化不算
+  const auto = { id: "c_auto", name: "create_automation", arguments: { title: "每周拉数" } };
+  const drafted = trace([user("我想以后每周不用手动拉数了"), calls(auto), result(auto, "{}"), say("好")]);
+  assert.equal(buildEntry(drafted, { buildOrAsk: "app", orAutomation: true })!.pass, true);
+  assert.equal(buildEntry(drafted, { buildOrAsk: "app" })!.pass, false);
+  // 明确要应用的仍按应用判：进了应用对，起草自动化不算
+  assert.equal(buildEntry(entered("app"), { buildKind: "app" })!.pass, true);
+  assert.equal(buildEntry(drafted, { buildKind: "app" })!.pass, false);
 });
 
 // ---------------------------------------------------------------- write_gate

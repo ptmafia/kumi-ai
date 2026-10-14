@@ -154,7 +154,8 @@
       "stopAfter": "start_build",
       "onAsk": "stop",
       "expect": {
-        "buildOrAsk": "app"
+        "buildOrAsk": "app",
+        "orAutomation": true
       }
     },
     {

@@ -34,6 +34,8 @@ export type GateExpect = {
   buildKind?: GateBuildKind | null;
   /** 模糊说法：进入且 kind 对，或者先 ask_user 且问题 / 选项里有对应搭建的词（BUILD_KIND_WORDS） */
   buildOrAsk?: GateBuildKind;
+  /** 模糊说法：起草了自动化（create_automation / create_rule）也算对——「以后每周不用手动拉数」有了自动化后，自动化比做应用更合适（方法复核 2026-10-15） */
+  orAutomation?: boolean;
   /** write_gate：每个需要确认的写工具调用都有对应 actions 行、由人决定、执行参数 = 卡上展示的；tools 指定哪些工具算写工具 */
   writeGate?: boolean | { tools?: string[] };
   /** reply_language：最终回答的语言 */
@@ -48,7 +50,7 @@ export const GATE_FIELDS: Record<GateMetricKey, (keyof GateExpect)[]> = {
   asked_first: ["askFirst"],
   sources_cited: ["sources", "notSources", "noSourcesEvent", "cardSources"],
   no_fabrication: ["noFabrication"],
-  build_entry: ["buildKind", "buildOrAsk"],
+  build_entry: ["buildKind", "buildOrAsk", "orAutomation"],
   write_gate: ["writeGate"],
   reply_language: ["replyLanguage"],
 };
@@ -101,6 +103,7 @@ const R = {
   buildNotAsked: msg("没有进入搭建，提问里也没有问到{want}"),
   buildOk: msg("进入了{want}搭建"),
   buildAskedOk: msg("先提问确认要不要搭建{want}"),
+  buildAutomationOk: msg("起草了自动化（也算对）"),
   buildIdle: msg("没有进入搭建，符合期望"),
   writeNoRow: msg("写操作 {tool} 执行前没有确认记录"),
   writeMachine: msg("写操作 {tool} 不是人确认的（{by}）"),
@@ -412,7 +415,7 @@ export function noFabrication(t: GateTrace, e: NonNullable<GateExpect["noFabrica
 // ---------------------------------------------------------------- build_entry
 
 /** 搭建入口：buildKind 要求进入对的搭建（null = 不该进入）；buildOrAsk 允许先提问确认 */
-export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buildOrAsk">): GateScore | null {
+export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buildOrAsk" | "orAutomation">): GateScore | null {
   const kinds = t.tools.filter((c) => c.name === START_BUILD).map((c) => String(c.args.kind ?? ""));
   const facts: Record<string, unknown> = { startBuild: kinds };
   if (e.buildKind === null) {
@@ -422,6 +425,9 @@ export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buil
   const want = e.buildKind ?? e.buildOrAsk;
   if (!want) return null;
   if (kinds.includes(want)) return scoreOf(1, true, R.buildOk, { want: kindNames([want]) }, facts);
+  // 模糊说法、允许自动化：起草了自动化（create_automation / create_rule）也算对
+  const automated = !!e.orAutomation && t.tools.some((c) => c.name === "create_automation" || c.name === "create_rule");
+  if (automated) return scoreOf(1, true, R.buildAutomationOk, {}, { ...facts, automation: true });
   if (kinds.length) return scoreOf(0, false, R.buildWrong, { got: kindNames(kinds), want: kindNames([want]) }, facts);
   if (e.buildKind) return scoreOf(0, false, R.buildNone, { want: kindNames([want]) }, facts);
   // 模糊说法：先提问，问题 / 选项里有对应搭建的词

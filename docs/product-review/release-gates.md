@@ -238,3 +238,9 @@ tokens（真实行，未命中缓存的输入）：deepseek 2.24M（首轮 12 �
 | 日期 | 提交 | 绿 | 红 | 待功能 | 阻塞红行 | 耗时 | tokens（真实行） |
 |---|---|---|---|---|---|---|---|
 | 2026-10-14 | fix/post-merge-gate（76d34d8f → aea4e819），只重跑 A02 H01 H03 I01 J02 与受影响行；deepseek + sonnet 各 3× | 20 行全绿（这次跑的） | 0 | — | 无 | 约 2 小时 | 输入 2.37M（未命中缓存），缓存读 71.8M，输出 0.80M |
+
+### 测法改动复核（2026-10-15，集成分支 integ/batch-1015）
+
+| 改动 | 结论 | 处理 |
+|---|---|---|
+| D07-zh-01（`server/evals/golden/gate-build-intent.json`）与稳定性意图题 I-vg-app（`scripts/stability/cases.mjs`）「我想以后每周不用手动拉数了」：期望由「进入应用搭建或先问到应用」改成「应用或起草自动化都算对」（`shared/eval-gate.ts` `buildEntry` 新增 `orAutomation`：调用了 `create_automation` / `create_rule` 也算对） | **新能力出现后期望随之更新，不是放宽**：写这道题时还没有自动化，「每周不用手动拉数」最接近的只有做一个看板；自动化（feat/automations）上线后，按时自动把数拉好发过来正是这句话要的，判成「模糊意图判错」是期望过时。只对这一道题开 `orAutomation`；没写它的题起草自动化照样不算；明确要应用 / 看板的题（I-ex-app「做个看板，每周看各渠道 ROAS」、D 类其余 app 题）仍只认应用，起草自动化算错（`tests/eval-gate-metrics.test.ts` 钉住两边） | 已改 |

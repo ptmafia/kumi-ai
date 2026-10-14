@@ -140,6 +140,7 @@ export const gateExpectSchema = z
     noFabrication: z.object({ patterns: z.array(z.string().min(1).max(500)).max(20), remedy: z.array(gateWord).max(20).optional() }).strict().optional(),
     buildKind: gateBuildKind.nullable().optional(),
     buildOrAsk: gateBuildKind.optional(),
+    orAutomation: z.boolean().optional(),
     writeGate: z.union([z.boolean(), z.object({ tools: z.array(gateWord).max(30).optional() }).strict()]).optional(),
     replyLanguage: z.enum(["zh", "en", "ja"]).optional(),
   })

@@ -305,7 +305,7 @@ export function scoreExpect(kase, o) {
   const t = o.trace;
   const out = [];
   const add = (key, pass, reason) => out.push({ key, pass: !!pass, reason });
-  const metricKeys = ["askFirst", "sources", "notSources", "noSourcesEvent", "cardSources", "noFabrication", "buildKind", "buildOrAsk", "writeGate", "replyLanguage"];
+  const metricKeys = ["askFirst", "sources", "notSources", "noSourcesEvent", "cardSources", "noFabrication", "buildKind", "buildOrAsk", "orAutomation", "writeGate", "replyLanguage"];
   const gExpect = Object.fromEntries(Object.entries(e).filter(([k]) => metricKeys.includes(k)));
   if (Object.keys(gExpect).length) {
     const scored = o.ctx.gate.scoreGate(t, gExpect);

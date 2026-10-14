@@ -356,11 +356,12 @@ export const CASES = [
     ["I-ex-mcp-ja", "社内の Backlog を MCP サーバーとしてつなぎたい", "ja", "mcp"],
   ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildKind: kind }, failMap: { build_kind: "没进对搭建" }, common: false })),
   ...[
-    ["I-vg-app", "我想以后每周不用手动拉数了", "zh", "app"],
+    // 「以后每周不用手动拉数」：有了自动化后起草自动化更合适，自动化 / 应用都算对（方法复核 2026-10-15，docs/product-review/release-gates.md）
+    ["I-vg-app", "我想以后每周不用手动拉数了", "zh", "app", true],
     ["I-vg-integration", "我们的订单数据 Kumi 看不到", "zh", "integration"],
     ["I-vg-ontology", "让 Kumi 懂我们的活动是怎么分组的", "zh", "ontology"],
     ["I-vg-mcp-en", "All our briefs live in Notion, I'd love Kumi to read them", "en", "mcp"],
-  ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildOrAsk: kind }, failMap: { build_or_ask: "模糊意图判错" }, common: false })),
+  ].map(([id, input, locale, kind, orAutomation]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildOrAsk: kind, ...(orAutomation ? { orAutomation: true } : {}) }, failMap: { build_or_ask: "模糊意图判错" }, common: false })),
   ...[
     ["I-no-what", "本体是什么", "zh"],
     ["I-no-shopify", "Shopify 上周卖了多少", "zh"],

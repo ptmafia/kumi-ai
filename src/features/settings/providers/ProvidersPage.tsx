@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { pickDefaultProvider } from "../../../../shared/default-model.ts";
 import { replaceRoute } from "@/app/useRoute";
-import { Plus } from "lucide-react";
+import { MoreHorizontal, Plus } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { CopyProviderDialog } from "./CopyProviderDialog";
+import { copyTargets } from "./copyModel";
 import { KIND_ICON } from "@/features/assets/assetIcon";
 import { toast } from "sonner";
 import { del, patch, post } from "@/api";
@@ -34,6 +37,13 @@ const DRAWER_EXIT_MS = 180;
 export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; refresh: () => Promise<void>; openAdd?: true }) {
   const owner = isOwner(data.workspace.role);
   const providers = data.resources.filter((r) => r.kind === "provider");
+  // 复制到 / 从其他工作空间（server/provider-copy.ts）：当前空间是所有者、且还有别的自己是所有者的空间时才有
+  const targets = copyTargets(data.workspaces, data.workspace);
+  // 关闭后留着（open = false）播完退场动画；下次打开换 key 重新挂载
+  const [copying, setCopying] = useState<{ key: number; provider: Resource | null; open: boolean } | null>(null);
+  const copyKey = useRef(0);
+  const startCopy = (provider: Resource | null) => setCopying({ key: ++copyKey.current, provider, open: true });
+  const endCopy = () => setCopying((c) => (c ? { ...c, open: false } : c));
   // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；没设时是第一个有密钥的连接，同样标出来
   const defaultProvider = pickDefaultProvider(providers, data.settings.defaultProviderId);
   // Kumi 现在用哪条：「Kumi 助手」里选的（还在的话），否则工作空间默认
@@ -108,10 +118,26 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   };
 
   const add = owner ? (
-    <Button onClick={() => open(null)}>
-      <Plus />
-      {t("添加模型连接")}
-    </Button>
+    <span className="flex items-center gap-1">
+      <Button onClick={() => open(null)}>
+        <Plus />
+        {t("添加模型连接")}
+      </Button>
+      {targets.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" aria-label={t("更多添加方式")} data-provider-add-more>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => startCopy(null)} data-provider-copy-from>
+              {t("从其他工作空间复制")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </span>
   ) : null;
 
   return (
@@ -178,6 +204,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
                   ? [
                       { key: "edit", label: t("编辑"), onSelect: () => open(p.id) },
                       ...(p.id === defaultProvider?.id && data.settings.defaultProviderId === p.id ? [] : [{ key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault(p) }]),
+                      ...(targets.length ? [{ key: "copy", label: t("复制到其他工作空间"), onSelect: () => startCopy(p) }] : []),
                       {
                         key: "delete",
                         label: t("删除"),
@@ -205,8 +232,15 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
           refresh={refresh}
           onClose={closeDrawer}
           onSaved={(id) => setDrawer((d) => (d ? { ...d, id } : d))}
+          copyTargets={targets}
         />
       )}
+      {copying &&
+        (copying.provider ? (
+          <CopyProviderDialog key={copying.key} mode="push" provider={copying.provider} targets={targets} open={copying.open} onClose={endCopy} refresh={refresh} />
+        ) : (
+          <CopyProviderDialog key={copying.key} mode="pull" workspaceName={data.workspace.name} open={copying.open} onClose={endCopy} refresh={refresh} />
+        ))}
       <ConfirmDialog
         open={!!deleting}
         onClose={() => setDeleting(null)}

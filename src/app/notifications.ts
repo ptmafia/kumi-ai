@@ -13,11 +13,11 @@ import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing" | "integration_copied";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing" | "integration_copied" | "provider_copied";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据 */ credentials?: boolean };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string; /** integration_copied：带走了工作空间凭据；provider_copied：带走了 API Key */ credentials?: boolean };
   createdAt: number;
   read: boolean;
 };
@@ -140,6 +140,13 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       if (n.data.credentials)
         return actor ? t("{actor} 把系统集成「{name}」连同工作空间凭据复制到了自己管理的工作空间「{workspace}」", { actor, name, workspace }) : t("系统集成「{name}」连同工作空间凭据被复制到了工作空间「{workspace}」", { name, workspace });
       return actor ? t("{actor} 把系统集成「{name}」复制到了自己管理的工作空间「{workspace}」", { actor, name, workspace }) : t("系统集成「{name}」被复制到了工作空间「{workspace}」", { name, workspace });
+    }
+    case "provider_copied": {
+      // 另一位所有者把模型连接复制到了自己管理的工作空间（server/provider-copy.ts）：点开回到模型连接
+      const workspace = n.data.wsName ?? "";
+      if (n.data.credentials)
+        return actor ? t("{actor} 把模型连接「{name}」连同 API Key 复制到了自己管理的工作空间「{workspace}」", { actor, name, workspace }) : t("模型连接「{name}」连同 API Key 被复制到了工作空间「{workspace}」", { name, workspace });
+      return actor ? t("{actor} 把模型连接「{name}」复制到了自己管理的工作空间「{workspace}」", { actor, name, workspace }) : t("模型连接「{name}」被复制到了工作空间「{workspace}」", { name, workspace });
     }
     case "billing":
       // 计费（计划 §A.6）：各事件的句子由 B3 / B5 / B10 补，其余先给通用句

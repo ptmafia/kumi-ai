@@ -527,5 +527,9 @@ const dict: Record<string, string> = {
   "AWS 访问密钥": "AWS アクセスキー",
   "1 个额外请求头": "追加リクエストヘッダー 1 件",
   "{n} 个额外请求头": "追加リクエストヘッダー {n} 件",
+  "{actor} 把模型连接「{name}」连同 API Key 复制到了自己管理的工作空间「{workspace}」": "{actor} がモデル接続「{name}」を API キーごと、自分が管理するワークスペース「{workspace}」にコピーしました",
+  "模型连接「{name}」连同 API Key 被复制到了工作空间「{workspace}」": "モデル接続「{name}」が API キーごとワークスペース「{workspace}」にコピーされました",
+  "{actor} 把模型连接「{name}」复制到了自己管理的工作空间「{workspace}」": "{actor} がモデル接続「{name}」を、自分が管理するワークスペース「{workspace}」にコピーしました",
+  "模型连接「{name}」被复制到了工作空间「{workspace}」": "モデル接続「{name}」がワークスペース「{workspace}」にコピーされました",
 };
 export default dict;

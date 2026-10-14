@@ -811,6 +811,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
       const settings = await workspaceData(ctx);
+      // Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示；与运行时同一个选择顺序）
+      const demoModel = kumiId ? await (await import("./engine/kumi.ts")).kumiUsesDemoModel(ctx.workspaceId).catch(() => false) : false;
       // @ 选择器「交给 Agent 回答」组的团队常用：Kumi 不列
       const builders = new Set(hiddenAgentIdsOf(settings));
       const { agentPicks } = await import("./recommend");
@@ -826,7 +828,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove, demoModel } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -1399,6 +1401,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const b = parse(z.object({ id: z.string().max(100).optional(), name: z.string().trim().min(1).max(80), data: z.any(), secret: z.string().max(12000).optional() }), await json(req, 150000));
       const { testProviderDraft } = await import("./runtime");
       return send(res, await testProviderDraft(ctx, b));
+    }
+    // 复制模型连接到调用者管理的另一个工作空间（server/provider-copy.ts）：两边都要是所有者；API Key 服务端重新加密，不进响应、日志、审计
+    if (parts[0] === "providers" && parts[1] === "copy-sources" && parts.length === 2 && method === "GET") {
+      const { providerCopySources } = await import("./provider-copy");
+      return send(res, await providerCopySources(ctx));
+    }
+    if (parts[0] === "providers" && parts[1] && parts[2] === "copy-preview" && parts.length === 3 && method === "GET") {
+      const { providerCopyPreview } = await import("./provider-copy");
+      return send(res, await providerCopyPreview(ctx, parts[1]));
+    }
+    if (parts[0] === "providers" && parts[1] && parts[2] === "copy" && parts.length === 3 && method === "POST") {
+      const b = parse(z.object({ workspaceId: z.string().trim().min(1).max(80), confirmCredentials: z.boolean().optional(), makeDefault: z.boolean().optional() }).strict(), await json(req, 5000));
+      const { copyProvider } = await import("./provider-copy");
+      return send(res, await copyProvider(ctx, parts[1], b.workspaceId, requestLocale(req), { confirmCredentials: b.confirmCredentials, makeDefault: b.makeDefault }), 201);
     }
     if (parts[0] === "providers" && parts[2] === "test" && method === "POST") {
       requireOwner(ctx);

@@ -12,6 +12,10 @@ import { useRemoteChange } from "@/components/useRemoteChange";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { ApplyModelDialog } from "./ApplyModelDialog";
+import { CopyProviderDialog } from "./CopyProviderDialog";
+import { Copy, MoreHorizontal } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import type { Workspace } from "../../../../shared/types";
 import { ProviderFields } from "./ProviderFields";
 import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider, providerSecretAfterSave } from "./providerForm";
 
@@ -42,7 +46,10 @@ export function ProviderDrawer({
   refresh,
   onClose,
   onSaved,
+  copyTargets = [],
 }: {
+  /** 能复制过去的工作空间（调用者是所有者、当前以外；copyModel.ts copyTargets）：空就不显示「⋯ → 复制到其他工作空间」 */
+  copyTargets?: Workspace[];
   provider: Resource | null;
   data: Bootstrap;
   /** 是否处于打开状态：抽屉关闭后调用方会继续渲染这个组件播完退场动画，这时 open 已经是 false。 */
@@ -60,6 +67,8 @@ export function ProviderDrawer({
   const [result, setResult] = useState<TestResult | null>(null);
   const [catalogue, setCatalogue] = useState<OpenRouterModel[]>([]);
   const [applying, setApplying] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyKey, setCopyKey] = useState(0);
   // open 参与判断：关闭后（哪怕还在播退场动画）不再算"脏"，关闭确认、canSubmit 都该立刻失效
   const dirty = !readOnly && open && JSON.stringify(draft) !== JSON.stringify(base);
   const latestDraft = useRef(draft);
@@ -225,7 +234,28 @@ export function ProviderDrawer({
         title={shown?.name ?? t("添加模型连接")}
         description={readOnly ? t("只有工作空间所有者可以修改模型连接。") : t("测试通过并保存后，可以让现有的 Agent 改用它。")}
         footerStart={
-          labels.start ? (
+          // 「⋯」：已保存、没有改动时的不常用操作（复制到其他工作空间）；有改动时这里是「仍然保存」
+          !labels.start && !readOnly && existing && !dirty && !deletedElsewhere && copyTargets.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label={t("更多操作 · {name}", { name: existing.name })} disabled={!!busy} data-provider-more>
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setCopyKey((k) => k + 1);
+                    setCopying(true);
+                  }}
+                  data-provider-copy
+                >
+                  <Copy />
+                  {t("复制到其他工作空间")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : labels.start ? (
             // 故意先不连通（服务还没部署好）时用：不测试，直接保存
             <Button type="submit" form="provider-form" variant="ghost" disabled={!canSubmit || !!busy}>
               {busy === "save" && <Spinner aria-hidden className="size-3.5" />}
@@ -304,6 +334,7 @@ export function ProviderDrawer({
       </Drawer>
       {guard.dialog}
       {remote.dialog}
+      {copyKey > 0 && existing && <CopyProviderDialog key={copyKey} mode="push" provider={existing} targets={copyTargets} open={copying} onClose={() => setCopying(false)} onSwitched={onClose} refresh={refresh} />}
       {applying && existing && <ApplyModelDialog provider={existing} data={data} refresh={refresh} onClose={() => setApplying(false)} onDone={() => {
         setApplying(false);
         onClose();

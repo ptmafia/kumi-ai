@@ -98,7 +98,7 @@ const T = {
   sessionName: msg("{title} · {date}"),
   reportName: msg("{title} {date}"),
   prompt: msg(
-    "这是定时自动化「{title}」这一次的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的自动运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。",
+    "这是定时自动化「{title}」这一次的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的定时运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。",
   ),
   mailSubject: msg("Kumi · 自动化「{title}」的结果"),
   mailBody: msg("自动化「{title}」这次运行完成了：\n\n{summary}\n\n在 Kumi 里查看：{link}"),

@@ -304,6 +304,17 @@
 
 叫法以附录 A.3 统一叫法表为准，文案守卫 `scripts/walkthrough-copy-guard.mjs` 与 `tests/gate-terms.test.ts`（门槛 M10）拦截「不用」那一列。
 
+## OAuth 授权回调页
+
+MCP 与系统集成的授权回调（`/api/mcp/oauth/callback`、`/api/integrations/oauth/callback`）都落到同一个服务端渲染的整页（`server/oauth-page.ts`），不是 SPA 页面：
+
+- **四种状态**：已连接（ok）、被取消（平台返回 `access_denied`）、链接失效（没有发起时的 state Cookie = 换了浏览器或超时；state 不存在 = 超过 10 分钟或已经用过，比如刷新了成功页）、出错（换 token 失败、平台返回其他 `error`、授权期间配置被改）。标题用真实的连接名「已连接 {name}」；方块用集成的图标（只认图片 data: URL），没有就用名字首字，不知道是哪个连接（失效页）时用通用图形。
+- **成功页三行只写拿得到的**：账号（令牌响应的 `id_token` 里的 email / preferred_username，或平台直接给的 email；没有就不出这一行）、可以做（集成按动作读写、MCP 按勾选的工具读写概括，写动作都要确认 / MCP 开着审批时补一句「会先问你」；一个都没有就不出）、谁能用（集成按凭据范围：个人 / 全工作空间；MCP 的凭据在连接上，全空间共用）。页脚按类型指向「连接与能力 → MCP」或「→ 系统集成」，失败页没有页脚。
+- **窗口由 Kumi 打开时**（发起授权的页面经同源 BroadcastChannel 回 ack，见 `src/features/connections/integrations/api.ts` 的 `expectOAuthWindow`）：成功页显示 3 秒倒计时（条用 `transform: scaleX`）后自己关掉，「回到 Kumi」直接关窗口；关不掉或不是 Kumi 打开的（没人回 ack），不显示倒计时，「回到 Kumi」跳回发起授权的会话或连接页（发起时把 `location.hash` 作为 `returnTo` 一起存进 state，只认站内 `#/…`）。
+- **失败页**：被取消 / 出错且知道是哪个连接时，主按钮「重新连接」是同源表单 `POST /api/oauth/restart`，服务端走同一个发起入口，303 到授权页，在这个窗口里接着授权；提交后按钮变成「正在打开授权页…」防重复。原因块里是脱敏（`redactSecrets`）、截断、转义后的平台返回，常见错误码配人话解释，下面一行告诉人该找谁。
+- **安全**：`Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'nonce-…'; script-src 'nonce-…'`，每次随机 nonce，没有内联 `style=` / 事件属性，只引用同源的 `/brand/*.svg`；所有插值转义；`Referrer-Policy: same-origin`（不能用 `no-referrer`：同源表单 POST 的 Origin 会变成 `null`，被 CSRF 检查拒掉）。色值抄自 `tokens.css`（服务端打包后拿不到 `src/`），`tests/oauth-page.test.ts` 逐个核对。
+- **几何与动效**：卡片最宽 420px，420 宽下左右各留 16px；三语长度下无横向滚动、按钮 ≥ 40px 高；主按钮 autofocus；卡片进场与勾的弹出只动 transform / opacity，减少动态时全部不动、倒计时条隐藏（文字照样显示）。
+
 ## 动效
 
 只有三档时长、一条缓动，定义在 `src/styles/tokens.css` 的 `@theme`，Tailwind 类直接用：

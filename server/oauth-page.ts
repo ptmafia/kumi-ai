@@ -216,13 +216,13 @@ h1{margin:0 0 6px;font-size:20px;line-height:1.35;font-weight:650;letter-spacing
 .facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .facts dd.acct{color:var(--ink);font-weight:600}
 .reason{margin:0 0 22px;padding:10px 12px;border-radius:10px;background:var(--err-bg);color:var(--err-fg);font-size:13px;text-align:left;overflow-wrap:anywhere}
-.reason span{display:block}
+.reason span{display:block}.reason span+span{margin-top:4px}
 .warn .reason{background:var(--warn-bg);color:var(--warn-fg)}
 .actions{display:flex;flex-direction:column;gap:8px}
 .actions form{display:contents}
 .btn{appearance:none;border:0;border-radius:10px;min-height:40px;padding:8px 16px;font:inherit;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none;transition:transform .12s,opacity .12s,background-color .12s,color .12s}
 .btn:active{transform:scale(.98)}
-.btn:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+.btn:focus-visible{outline:3px solid var(--accent-ring);outline-offset:2px}
 .btn[aria-disabled=true]{opacity:.6;cursor:progress}
 .primary{background:var(--ink);color:var(--ink-inverse)}
 .primary:hover{opacity:.92}
@@ -339,7 +339,7 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
 
   const html =
     `<!doctype html><html lang="${HTML_LANG[L]}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta name="referrer" content="no-referrer"><title>${esc(tr("{title} · Kumi", { title }))}</title>` +
+    `<meta name="referrer" content="same-origin"><title>${esc(tr("{title} · Kumi", { title }))}</title>` +
     `<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml"><style nonce="${nonce}">${CSS}</style></head>` +
     `<body data-state="${p.state}" data-kind="${p.kind}" data-id="${esc(svc?.id ?? "")}">` +
     `<div class="top"><img src="/brand/logo.svg" alt="Kumi" width="78" height="22"></div>` +
@@ -356,7 +356,8 @@ export function renderOAuthPage(p: OAuthPageInput): { html: string; headers: Rec
       "Content-Type": "text/html; charset=utf-8",
       "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`,
       "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer",
+      // 回调地址里有 code / state：不发给别的站；同源要保留——no-referrer 会让「重新连接」表单的 Origin 变成 null，被 CSRF 检查拒掉
+      "Referrer-Policy": "same-origin",
       "X-Content-Type-Options": "nosniff",
     },
   };

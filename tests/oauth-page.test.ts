@@ -108,6 +108,8 @@ test("CSP：nonce 每次不同，样式与脚本都带 nonce；default-src 'none
   assert.match(csp, /style-src 'nonce-[^']+'/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.equal(a.headers["Cache-Control"], "no-store");
+  // no-referrer 会让同源表单 POST 的 Origin 变成 null（CSRF 检查拒绝「重新连接」）；same-origin 只对外站隐去地址
+  assert.equal(a.headers["Referrer-Policy"], "same-origin");
   assert.equal(a.headers["Content-Type"], "text/html; charset=utf-8");
   const nonce = nonceOf(csp)!;
   assert.ok(nonce && nonce !== nonceOf(b.headers["Content-Security-Policy"]), "nonce 每次随机");

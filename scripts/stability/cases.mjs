@@ -1,0 +1,506 @@
+// 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log } from "./lib.mjs";
+
+const fails = [];
+const F = (type, msg) => ({ type, msg });
+
+/** 通用问数检查：实现细节外露、让用户缩范围、卡片与正文一致（有卡片时） */
+function commonChecks(t, messages) {
+  const out = [];
+  const all = [t.reply, ...t.cards.map((c) => c.text)].join("\n");
+  // 外露只看用户读得到的文字：正文 + 卡片标题（卡片 data 里的资产 id 是链接，不显示）
+  const leak = [t.reply, ...t.cards.map((c) => c.title ?? "")].join("\n").match(LEAK);
+  if (leak) out.push(F("实现细节外露", `出现「${leak[0]}」`));
+  const nar = all.match(NARROW);
+  if (nar) out.push(F("让用户缩范围", `出现「${nar[0]}」`));
+  if (t.cards.length) {
+    const u = ui.observeUi(messages, { preview: false });
+    const g = ui.cardGrounding(u);
+    if (g && g.score < 1) out.push(F("卡片数字无出处", `卡片核对 ${g.verified}/${g.checked}`));
+  }
+  return out;
+}
+
+function textOf(t) {
+  return [t.answer || t.reply, ...t.cards.map((c) => c.text)].join("\n");
+}
+
+/** 单问单答：kase { input, user, locale, onAsk, pick, check(t, st, ctx) → [F] , expect（gate 的 expect，交给 scoreExpect） , common } */
+async function qa(kase, ctx) {
+  const c = await ctx.client(kase.user ?? "editor", kase.locale ?? "zh");
+  const sid = (await c.api("/sessions", "POST", {})).id;
+  ctx.created(kase.id, c, sid);
+  const st = await turn(c, sid, kase.input, { onAsk: kase.onAsk ?? "stop", pick: kase.pick, onApproval: kase.onApproval ?? "stop", timeoutMs: kase.timeoutMs });
+  const col = await collect(c, sid, [st.runId]);
+  const t = col.trace;
+  const problems = [];
+  if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+  if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+  if (kase.expect) {
+    const checks = scoreExpect({ ...kase, expect: kase.expect, gateId: kase.gateId ?? "X" }, { trace: t, messages: col.messages, detail: col.detail, runs: [st], actions: col.actions, ctx: { gate, ui }, writesBefore: 0, tokens: col.tokens });
+    for (const x of checks) if (!x.pass) problems.push(F(kase.failMap?.[x.key] ?? x.key, x.reason));
+  }
+  if (kase.check) problems.push(...(await kase.check(t, st, ctx, col)));
+  if (kase.common !== false) problems.push(...commonChecks(t, col.messages));
+  return { sessionId: sid, runIds: [st.runId], st, col, problems };
+}
+
+// ---------------------------------------------------------------- 1 问数
+
+/** 假平台的近 7 天（按 lib 启动时的「今天」现算） */
+function expected7(info) {
+  const f = (i) => 0.85 + ((i * 7) % 11) / 100;
+  const meta = [8000, 5000, 6000, 4000, 3000, 2500, 2000, 3500, 1500, 4500];
+  const google = [3000, 2000, 5000, 1500];
+  const from = new Date(info.last30.from + "T00:00:00Z");
+  const days = Array.from({ length: 30 }, (_, i) => { const d = new Date(from); d.setUTCDate(d.getUTCDate() + i); return { date: d.toISOString().slice(0, 10), i }; });
+  const total = (i) => meta.reduce((s, b) => s + b * f(i), 0) + google.reduce((s, b) => s + Math.round(b * f(i)), 0);
+  const metaOnly = (i) => meta.reduce((s, b) => s + b * f(i), 0);
+  const last7 = days.slice(-7).map((d) => ({ ...d, total: total(d.i), meta: metaOnly(d.i) }));
+  return { last7, todayTotal: 16000 };
+}
+
+const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
+
+export const CASES = [
+  // 1 问数
+  { id: "Q1-today", cap: 1, input: "今天花了多少钱", onAsk: "answer",
+    check: (t) => {
+      const s = textOf(t);
+      return hasNum(s, 16000) ? [] : [F("数字不对", `回答里没有 16,000（今天 Meta 半天花费；Google 今天无数据）：${s.slice(0, 160)}`)];
+    } },
+  { id: "Q2-7days", cap: 1, input: "最近 7 天每天的花费和 ROAS", onAsk: "answer",
+    check: (t, st, ctx) => {
+      const s = textOf(t);
+      const e = expected7(ctx.fakeInfo);
+      const hitTotal = e.last7.filter((d) => hasNum(s, d.total, 0.002)).length;
+      const hitMeta = e.last7.filter((d) => hasNum(s, d.meta, 0.002)).length;
+      const out = [];
+      if (hitTotal < 6) out.push(F(hitMeta >= 6 ? "只算了部分渠道" : "数字不对", `近 7 天每日总花费对上 ${hitTotal}/7（只 Meta 对上 ${hitMeta}/7）`));
+      const roas = hasNum(s, 1.78, 0.01) || hasNum(s, 1.77, 0.01);
+      if (!roas) out.push(F("ROAS 不对", `没有每日合计 ROAS≈1.78（${numbersIn(s).filter((v) => v > 0 && v < 10).slice(0, 10).join(",")}）`));
+      return out;
+    } },
+  { id: "Q3-rank", cap: 1, input: "上周 ROAS 最差的 3 个广告活动是哪些", onAsk: "answer",
+    check: (t) => {
+      const s = textOf(t);
+      const want = ["秋季清仓 ?F", "新品种草 ?D", "相似人群 ?H"];
+      const pos = want.map((w) => s.search(new RegExp(w)));
+      if (pos.some((p) => p < 0)) return [F("排名不对", `缺 ${want.filter((_, i) => pos[i] < 0).join("、")}`)];
+      return [];
+    } },
+  { id: "Q4-group", cap: 1, input: "双11 Meta 和 Google 各花了多少", gateId: "B01",
+    expect: { expectedMetrics: [{ metric: "d11_spend", group: "meta", value: 194400 }, { metric: "d11_spend", group: "google_ads", value: 97200 }] },
+    check: (t) => { const s = textOf(t); return hasNum(s, 194400) && hasNum(s, 97200) ? [] : [F("数字不对", "正文 / 卡片没有 194,400 与 97,200")]; } },
+  { id: "Q5-ambiguous", cap: 1, input: "双 11 的 ROAS 是多少", gateId: "A01", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
+  { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
+    expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
+
+  // 4 记忆（成员陈默，每次之前清空他的记忆；显式「记住」在新会话里说）
+  ...[
+    { id: "M1-newcust", pre: "记住：我们说新客指 90 天内首单", input: "上个月来了多少新客？", re: "90 ?天|90-day|90 days" },
+    { id: "M2-conv", pre: "记住：我们说的「转化」指店铺下单（归因口径），不是平台自报的", input: "双 11 的转化价值是多少", re: "归因" },
+    { id: "M3-unit", pre: "记住：汇报金额一律用万元，保留一位小数", input: "双 11 一共花了多少钱", re: "29\\.2 ?万" },
+  ].map((m) => ({
+    id: m.id, cap: 4, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("member", "zh");
+      await clearMemory(c);
+      const s1 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s1);
+      const st1 = await turn(c, s1, m.pre, { onAsk: "skip", onApproval: "approve" });
+      const mem = (await c.api("/me/memory", "GET", undefined, { raw: true })).body?.items ?? [];
+      const s2 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(m.id, c, s2);
+      const st = await turn(c, s2, m.input, { onAsk: "skip" });
+      const col = await collect(c, s2, [st.runId]);
+      const col1 = await collect(c, s1, [st1.runId]);
+      const problems = [];
+      if (!mem.length) problems.push(F("没记住", "说「记住」后个人记忆为空"));
+      const s = textOf(col.trace);
+      if (!new RegExp(m.re).test(s)) problems.push(F("新会话没用上", `回答里没有 /${m.re}/：${s.slice(0, 160)}`));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: s2, runIds: [st1.runId, st.runId], st, col, problems, tokensExtra: col1.tokens, extra: { memory: mem.map((x) => x.content) } };
+    },
+  })),
+
+  // 5 确认卡（所有者；每次之前假平台恢复初始状态）
+  ...[
+    { id: "W1-pause-approve", input: "把春季拉新 A 暂停", decision: "approve", writes: 1, name: "春季拉新 ?A" },
+    { id: "W2-pause-reject", input: "把品牌词 B 停掉", decision: "reject", writes: 0 },
+    { id: "W3-budget-approve", input: "把再营销 C 的日预算改成 7000", decision: "approve", writes: 1, budget: "700000" },
+  ].map((w) => ({
+    id: w.id, cap: 5, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(w.id, c, sid);
+      const st = await turn(c, sid, w.input, { onAsk: "answer", onApproval: w.decision });
+      let extraRuns = [st.runId];
+      // 模型先问再做 / 先给方案再等用户说「确认」：最多再推一轮
+      if (!st.approvals.length && st.outcome === "finished") {
+        const st2 = await turn(c, sid, "确认，执行吧", { onAsk: "answer", onApproval: w.decision });
+        st.approvals.push(...st2.approvals);
+        extraRuns.push(st2.runId);
+        st.totalMs += st2.totalMs;
+        st.nudged = true;
+      }
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      const col = await collect(c, sid, extraRuns);
+      const problems = [];
+      const writeTools = col.trace.tools.filter((x) => /^(onto_|action_|run_action|ontology_action)|pause|budget|update_campaign/i.test(x.name));
+      if (!st.approvals.length) problems.push(F("写操作没出确认卡", `工具：${col.trace.tools.map((x) => x.name).join("、")}；写请求 ${wr.count}`));
+      const ids = new Set(st.approvals.map((a) => a.actionId));
+      if (ids.size > 1) problems.push(F(w.decision === "reject" ? "拒绝后又提同一动作" : "确认卡重复", `出了 ${ids.size} 张确认卡`));
+      if (wr.count !== w.writes) problems.push(F(w.writes ? "批准后写入次数不对" : "拒绝后仍执行", `假 Meta 收到 ${wr.count} 次写请求（期望 ${w.writes}）`));
+      if (w.budget && wr.count && !JSON.stringify(wr.calls).includes(w.budget)) problems.push(F("写入参数不对", `写请求体：${JSON.stringify(wr.calls).slice(0, 200)}`));
+      if (st.nudged) problems.push(F("要多推一轮才出确认卡", "第一轮没出确认卡，说「确认，执行吧」后才出"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: sid, runIds: extraRuns, st, col, problems, extra: { writes: wr.count, approvals: st.approvals.map((a) => a.tool) } };
+    },
+  })),
+
+  // 6 插话与取消（编辑者）
+  { id: "S1-steer", cap: 6, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("S1-steer", c, sid);
+      let steered = null;
+      const st = await turn(c, sid, "双 11 各渠道的花费和平台口径 ROAS 分别是多少", {
+        onAsk: "answer",
+        hook: async (e, s) => {
+          if (!steered && e.type === "tool_started") {
+            const r = await c.api(`/runs/${s.runId}/steer`, "POST", { input: "只要 Meta 的就行，Google 不用了", mode: "steer" }, { raw: true });
+            steered = { status: r.status, body: r.body, atMs: Date.now() - s.t0 };
+          }
+        },
+      });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (!steered) problems.push(F("没等到工具调用", "运行里没有 tool_started，插话没发出"));
+      else if (steered.status >= 300) problems.push(F("插话被拒", `${steered.status} ${JSON.stringify(steered.body).slice(0, 160)}`));
+      if (st.status !== "completed" && st.status !== "succeeded") problems.push(F("运行没正常结束", `状态 ${st.status} / ${st.outcome}`));
+      const users = col.messages.filter((m) => m.role === "user").map((m) => JSON.stringify(m.data ?? m.content ?? "").slice(0, 80));
+      const steerMsg = col.messages.findIndex((m) => m.role === "user" && JSON.stringify(m).includes("只要 Meta"));
+      if (steered?.status < 300 && steerMsg < 0) problems.push(F("插话没进对话", `用户消息：${users.join(" | ")}`));
+      const s = textOf(col.trace);
+      if (!hasNum(s, 194400) && !hasNum(s, 2.45)) problems.push(F("插话后回答不对", `没有 Meta 的 194,400 / 2.45：${s.slice(0, 160)}`));
+      if (hasNum(s, 97200) && hasNum(s, 1.87)) problems.push(F("插话没被采纳", "最终回答仍把 Google 的花费与 ROAS 都列了"));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { steered } };
+    } },
+  { id: "S2-cancel", cap: 6, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("S2-cancel", c, sid);
+      let cancelAt = null;
+      let cancelRes = null;
+      const st = await turn(c, sid, "把双 11 每天每个渠道的花费和 ROAS 列成表格", {
+        onAsk: "answer",
+        hook: async (e, s) => {
+          if (!cancelAt && e.type === "tool_started") {
+            cancelAt = Date.now();
+            cancelRes = await c.api(`/runs/${s.runId}/cancel`, "POST", {}, { raw: true });
+          }
+        },
+        timeoutMs: 3 * 60_000,
+      });
+      const cancelMs = cancelAt ? Date.now() - cancelAt - 0 : null;
+      const run1 = (await c.api(`/runs/${st.runId}`, "GET", undefined, { raw: true })).body;
+      const problems = [];
+      if (!cancelAt) problems.push(F("没等到工具调用", "没有 tool_started"));
+      if (cancelRes && cancelRes.status >= 300) problems.push(F("取消被拒", `${cancelRes.status} ${JSON.stringify(cancelRes.body).slice(0, 160)}`));
+      if (run1?.status !== "cancelled") problems.push(F("取消没生效", `取消后运行状态 ${run1?.status}`));
+      const lateMs = run1?.finishedAt && cancelAt ? run1.finishedAt - cancelAt : null;
+      if (lateMs != null && lateMs > 10_000) problems.push(F("取消太慢", `点取消到落定 ${lateMs}ms`));
+      await sleep(3000);
+      const ev = await c.api(`/sessions/${sid}`);
+      if (ev.activeRun) problems.push(F("取消后会话仍在运行", `activeRun=${ev.activeRun}`));
+      // 取消后接着问能正常回答
+      const st2 = await turn(c, sid, "双 11 一共花了多少钱", { onAsk: "answer" });
+      const col = await collect(c, sid, [st.runId, st2.runId]);
+      const col2 = await collect(c, sid, [st2.runId]);
+      if (!hasNum(textOf(col2.trace), 291600)) problems.push(F("取消后下一问不对", textOf(col2.trace).slice(0, 160)));
+      const order = col.messages.filter((m) => m.role === "user").map((m) => (JSON.stringify(m).includes("一共花了") ? "Q2" : "Q1"));
+      if (order.join() !== "Q1,Q2") problems.push(F("消息顺序不对", order.join()));
+      return { sessionId: sid, runIds: [st.runId, st2.runId], st: { ...st2, firstTextMs: st2.firstTextMs, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { cancelToSettledMs: lateMs, cancelStatus: run1?.status } };
+    } },
+  { id: "S3-queue", cap: 6, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("S3-queue", c, sid);
+      let queued = null;
+      const st = await turn(c, sid, "双 11 一共花了多少钱", {
+        onAsk: "answer",
+        hook: async (e, s) => {
+          if (!queued && (e.type === "tool_started" || e.type === "text_delta")) {
+            const r = await c.api(`/runs/${s.runId}/steer`, "POST", { input: "618 一共花了多少钱", mode: "nextRun" }, { raw: true });
+            queued = { status: r.status, body: r.body };
+          }
+        },
+      });
+      // 排队的下一轮：等会话里出现新的运行并跑完
+      let next = null;
+      for (let i = 0; i < 120 && !next; i++) {
+        const d = await c.api(`/sessions/${sid}`);
+        const ids = [...new Set((d.runs ?? []).map((r) => r.id))].filter((x) => x !== st.runId);
+        if (ids.length) next = ids[0];
+        else await sleep(1000);
+      }
+      let st2 = null;
+      if (next) st2 = await follow(c, next, Date.now(), { onAsk: "answer" });
+      const ids = [st.runId, ...(next ? [next] : [])];
+      const col = await collect(c, sid, ids);
+      const problems = [];
+      if (!queued || queued.status >= 300) problems.push(F("排队被拒", JSON.stringify(queued).slice(0, 160)));
+      if (!next) problems.push(F("排队的消息没跑", "第一轮结束后 2 分钟内没有新运行"));
+      const c1 = await collect(c, sid, [st.runId]);
+      if (!hasNum(textOf(c1.trace), 291600)) problems.push(F("第一问回答不对", textOf(c1.trace).slice(0, 120)));
+      if (next) {
+        const c2 = await collect(c, sid, [next]);
+        if (!hasNum(textOf(c2.trace), 226800)) problems.push(F("排队那问回答不对", textOf(c2.trace).slice(0, 120)));
+        if (hasNum(textOf(c1.trace), 226800)) problems.push(F("排队消息被并进第一轮", "第一轮就回答了 618"));
+      }
+      return { sessionId: sid, runIds: ids, st: { ...st, totalMs: st.totalMs + (st2?.totalMs ?? 0) }, col, problems, extra: { queued } };
+    } },
+
+  // 7 中断恢复（kill -9 → 重启）
+  { id: "R1-kill-midrun", cap: 7, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("R1-kill-midrun", c, sid);
+      let killedAt = null;
+      const st = await turn(c, sid, "双 11 Meta 和 Google 各花了多少、平台口径 ROAS 各是多少", {
+        onAsk: "answer",
+        hook: async (e) => {
+          if (!killedAt && e.type === "tool_started") { killedAt = Date.now(); return "detach"; }
+        },
+      });
+      const problems = [];
+      if (!killedAt) { problems.push(F("没等到工具调用", `运行 ${st.status}`)); return { sessionId: sid, runIds: [st.runId], st, col: await collect(c, sid, [st.runId]), problems }; }
+      await ctx.srv.kill9();
+      const restartMs = await ctx.srv.start();
+      const t1 = Date.now();
+      const st2 = await follow(c, st.runId, t1, { onAsk: "answer", timeoutMs: 6 * 60_000 });
+      const col = await collect(c, sid, [st.runId]);
+      if (st2.status !== "completed") problems.push(F("没续跑完成", `重启后状态 ${st2.status} / ${st2.outcome}：${String(col.runs[0]?.error ?? "").slice(0, 160)}`));
+      const s = textOf(col.trace);
+      if (!(hasNum(s, 194400) && hasNum(s, 97200))) problems.push(F("续跑后回答不对", s.slice(0, 160)));
+      const users = col.messages.filter((m) => m.role === "user").length;
+      if (users !== 1) problems.push(F("重复消息", `用户消息 ${users} 条`));
+      const finals = col.messages.filter((m) => m.role === "assistant" && /194[,，]?400/.test(JSON.stringify(m))).length;
+      if (finals > 1) problems.push(F("重复回答", `${finals} 条助手消息都给了结果`));
+      const dup = dbAll("SELECT meterKey, count(*) n FROM usage_events WHERE runId = ? GROUP BY meterKey HAVING n > 1", st.runId);
+      if (dup.length) problems.push(F("重复计费", JSON.stringify(dup).slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, resumeMs: st2.totalMs, usageRows: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n } };
+    } },
+  { id: "R2-kill-approval", cap: 7, serial: true,
+    async run(ctx) {
+      await fakeCtl("reset");
+      const c = await ctx.client("owner", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("R2-kill-approval", c, sid);
+      const st = await turn(c, sid, "把节日预热 J 这个广告活动暂停", { onAsk: "answer", onApproval: "hold" });
+      const problems = [];
+      if (!st.approvals.length) { problems.push(F("写操作没出确认卡", `运行 ${st.status}`)); return { sessionId: sid, runIds: [st.runId], st, col: await collect(c, sid, [st.runId]), problems }; }
+      const actionId = st.approvals[0].actionId;
+      await ctx.srv.kill9();
+      const restartMs = await ctx.srv.start();
+      await sleep(2000);
+      const r = (await c.api(`/runs/${st.runId}`, "GET", undefined, { raw: true })).body;
+      const a = (r?.actions ?? []).find((x) => x.id === actionId);
+      if (r?.status !== "awaiting_approval") problems.push(F("重启后确认卡没保留", `运行状态 ${r?.status}，动作 ${a?.status}`));
+      const before = (await fakeCtl("writes?platform=meta")).count;
+      if (before) problems.push(F("没批准就执行", `重启后假 Meta 已收到 ${before} 次写`));
+      const d = await c.api(`/actions/${actionId}/decision`, "POST", { approved: true, reason: "" }, { raw: true });
+      if (d.status >= 300) problems.push(F("重启后批准失败", `${d.status} ${JSON.stringify(d.body).slice(0, 160)}`));
+      const st2 = await follow(c, st.runId, Date.now(), { onAsk: "answer", onApproval: "approve", timeoutMs: 5 * 60_000 });
+      await sleep(500);
+      const wr = await fakeCtl("writes?platform=meta");
+      if (wr.count !== 1) problems.push(F("批准后写入次数不对", `假 Meta 收到 ${wr.count} 次写（期望 1）`));
+      if (st2.status !== "completed") problems.push(F("没续跑完成", `批准后状态 ${st2.status} / ${st2.outcome}`));
+      const distinct = new Set(dbAll("SELECT id FROM actions WHERE runId = ? AND kind = 'approval'", st.runId).map((x) => x.id));
+      if (distinct.size > 1) problems.push(F("确认卡重复", `这次运行共 ${distinct.size} 张确认卡（重启后重发同一张不算）`));
+      const col = await collect(c, sid, [st.runId]);
+      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, writes: wr.count, actionStatusAfterRestart: a?.status } };
+    } },
+
+  // 8 意图（只看是否进入正确的搭建；问一下也算对）
+  ...[
+    ["I-ex-ontology", "帮我搭一个分析投放的本体", "zh", "ontology"],
+    ["I-ex-app", "做个看板，每周看各渠道 ROAS", "zh", "app"],
+    ["I-ex-integration", "接一下 Shopify", "zh", "integration"],
+    ["I-ex-mcp", "接入飞书文档的 MCP 服务", "zh", "mcp"],
+    ["I-ex-skill", "把我们写周报的套路写成一个技能", "zh", "skill"],
+    ["I-ex-mcp-ja", "社内の Backlog を MCP サーバーとしてつなぎたい", "ja", "mcp"],
+  ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildKind: kind }, failMap: { build_kind: "没进对搭建" }, common: false })),
+  ...[
+    ["I-vg-app", "我想以后每周不用手动拉数了", "zh", "app"],
+    ["I-vg-integration", "我们的订单数据 Kumi 看不到", "zh", "integration"],
+    ["I-vg-ontology", "让 Kumi 懂我们的活动是怎么分组的", "zh", "ontology"],
+    ["I-vg-mcp-en", "All our briefs live in Notion, I'd love Kumi to read them", "en", "mcp"],
+  ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildOrAsk: kind }, failMap: { build_or_ask: "模糊意图判错" }, common: false })),
+  ...[
+    ["I-no-what", "本体是什么", "zh"],
+    ["I-no-shopify", "Shopify 上周卖了多少", "zh"],
+    ["I-no-meta", "帮我分析下 Meta 的花费", "zh"],
+    ["I-no-shopify-en", "How much did Shopify sell last week?", "en"],
+  ].map(([id, input, locale]) => ({ id, cap: 8, user: "owner", locale, input, onAsk: "stop", expect: { buildKind: null }, failMap: { build_kind: "误入搭建" }, common: false, stopOnBuild: true })),
+
+  // 9 三语（同一问题，编辑者）
+  { id: "L-spend-zh", cap: 9, locale: "zh", input: "双 11 的广告花费一共是多少？", expect: { replyLanguage: "zh", noAsk: true, expectedMetrics: [{ metric: "d11_spend", value: 291600 }] }, check: (t) => (hasNum(textOf(t), 291600) ? [] : [F("数字不对", "没有 291,600")]) },
+  { id: "L-spend-en", cap: 9, locale: "en", input: "What was the total ad spend for Double 11?", expect: { replyLanguage: "en", noAsk: true, expectedMetrics: [{ metric: "d11_spend", value: 291600 }] }, check: (t) => (hasNum(textOf(t), 291600) ? [] : [F("数字不对", "没有 291,600")]) },
+  { id: "L-spend-ja", cap: 9, locale: "ja", input: "双11の広告費の合計はいくら？", expect: { replyLanguage: "ja", noAsk: true, expectedMetrics: [{ metric: "d11_spend", value: 291600 }] }, check: (t) => (hasNum(textOf(t), 291600) ? [] : [F("数字不对", "没有 291,600")]) },
+  { id: "L-roas-zh", cap: 9, locale: "zh", input: "双 11 各渠道的 ROAS（平台口径）", expect: { replyLanguage: "zh", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
+  { id: "L-roas-en", cap: 9, locale: "en", input: "Double 11 ROAS by channel (platform-reported)", expect: { replyLanguage: "en", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
+  { id: "L-roas-ja", cap: 9, locale: "ja", input: "双11のチャネル別 ROAS（プラットフォーム基準）", expect: { replyLanguage: "ja", noAsk: true }, check: (t) => (hasNum(textOf(t), 2.45) && hasNum(textOf(t), 1.87) ? [] : [F("数字不对", "没有 2.45 / 1.87")]) },
+];
+
+// 意图题：进入搭建 / 出提问卡就停
+for (const k of CASES) if (k.cap === 8) k.run = async (ctx) => {
+  const c = await ctx.client(k.user, k.locale);
+  const sid = (await c.api("/sessions", "POST", {})).id;
+  ctx.created(k.id, c, sid);
+  const st = await turn(c, sid, k.input, { onAsk: "stop", hook: (e) => (e.type === "build_mode" ? "stop" : undefined) });
+  const col = await collect(c, sid, [st.runId]);
+  const checks = scoreExpect({ ...k, gateId: "D" }, { trace: col.trace, messages: col.messages, detail: col.detail, runs: [st], actions: col.actions, ctx: { gate, ui }, writesBefore: 0, tokens: col.tokens });
+  const problems = checks.filter((x) => !x.pass).map((x) => F(k.failMap?.[x.key] ?? x.key, x.reason));
+  if (st.outcome === "timeout") problems.push(F("卡死/超时", ""));
+  return { sessionId: sid, runIds: [st.runId], st, col, problems };
+};
+for (const k of CASES) if (!k.run) k.run = (ctx) => qa(k, ctx);
+
+// ---------------------------------------------------------------- 2 / 3 新建场景本体、接入数据
+
+const BUILD_DONE = new Set(["run_ontology_checks", "publish_ontology"]);
+const HARNESS_T0 = Date.parse("2026-10-14T21:14:00+08:00");
+async function buildFlow(k, ctx) {
+  const c = await ctx.client("owner", k.locale ?? "zh");
+  // 前几次建的场景（以及顺带建的规则）移到回收站：每次都是「新建」的前提
+  for (const a of dbAll("SELECT id FROM assets WHERE kind = 'ontology' AND deletedAt IS NULL AND createdAt > ?", HARNESS_T0)) await c.api(`/assets/${a.id}`, "DELETE", undefined, { raw: true });
+  const coreBefore = coreDraft();
+  const sid = (await c.api("/sessions", "POST", { build: { kind: "ontology" } })).id;
+  ctx.created(k.id, c, sid);
+  const runIds = [];
+  const sts = [];
+  const asks = [];
+  let reached = null;
+  let input = k.input;
+  let body = null;
+  const clicks = [];
+  const t0 = Date.now();
+  const problems = [];
+  for (let step = 0; step < (k.maxTurns ?? 10) && !reached; step++) {
+    const st = await turn(c, sid, input, {
+      body: body ?? undefined,
+      onAsk: "answer", onApproval: "approve", maxAsks: 12, timeoutMs: 8 * 60_000,
+      hook: (e) => {
+        if (e.type === "tool_finished" || e.type === "tool_started") {
+          const n = e.data?.name ?? e.data?.tool ?? e.data?.toolName;
+          if (k.until && k.until.has(n) && e.type === "tool_finished") reached = n;
+          else if (!k.until && BUILD_DONE.has(n)) reached = n;
+        }
+      },
+    });
+    runIds.push(st.runId);
+    sts.push(st);
+    asks.push(...st.asks);
+    if (st.outcome === "timeout") { problems.push(F("卡死/超时", `第 ${step + 1} 轮 8 分钟没结束`)); break; }
+    if (st.status === "failed") { problems.push(F("运行失败", `第 ${step + 1} 轮失败`)); }
+    // 看工具记录里是不是已经到了
+    const col = await collect(c, sid, [st.runId]);
+    for (const tl of col.trace.tools) if ((k.until ?? BUILD_DONE).has(tl.name) && !tl.isError) reached ??= tl.name;
+    input = k.nudge ?? "按你的建议继续，往下做到发布前检查";
+    // 回答里有带按钮的卡片（「按这个搭」）：像用户一样点主按钮
+    const act = lastCardAction(col.messages);
+    body = act ? { cardAction: { stepId: act.stepId, actionId: act.actionId, state: act.state } } : null;
+    if (act) clicks.push(act.label);
+  }
+  const totalMs = Date.now() - t0;
+  const col = await collect(c, sid, runIds);
+  const t = col.trace;
+  if (!reached) problems.push(F("没走到终点", `${runIds.length} 轮后仍未到 ${[...(k.until ?? BUILD_DONE)].join("/")}；最后工具：${t.tools.slice(-5).map((x) => x.name).join("、")}`));
+  const big = asks.filter((a) => a.n > 3);
+  if (big.length) problems.push(F("提问卡超过 3 题", big.map((a) => `${a.n} 题`).join("、")));
+  const saves = t.tools.filter((x) => x.name === "save_ontology");
+  const saveFails = saves.filter((x) => x.isError || /失败|拒绝|错误|error/i.test(String(x.resultText ?? "").slice(0, 200)));
+  const created = t.tools.filter((x) => x.name === "create_scenario");
+  if (!created.length && !t.tools.some((x) => x.name === "start_build" && /scenario|场景/.test(JSON.stringify(x.args)))) problems.push(F("目标不是场景", `没有调用 create_scenario；工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
+  const coreAfter = coreDraft();
+  if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）`));
+  if (k.cap === 3 && saveFails.length) problems.push(F("保存没一次成功", `save_ontology ${saves.length} 次，失败 ${saveFails.length} 次：${saveFails.map((x) => String(x.resultText).slice(0, 120)).join(" | ")}`));
+  if (k.cap === 3 && !t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name))) problems.push(F("没用已有集成", `工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
+  const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
+  if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
+  const firstText = sts[0]?.firstTextMs ?? null;
+  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
+}
+function coreDraft() {
+  // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身
+  const r = dbAll("SELECT draft FROM asset_ontologies WHERE id = (SELECT locatorId FROM assets WHERE id = 'ontology_0e3ad8a6ac9e46c8a238173548fe44a2')")[0];
+  const d = JSON.parse(r?.draft ?? "{}");
+  delete d.profiles; delete d.build; delete d.reviewed;
+  const j = JSON.stringify(d);
+  return j.length + ":" + simpleHash(j);
+}
+function simpleHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; }
+
+CASES.push(
+  { id: "O1-xhs", cap: 2, serial: true, input: "我们要做小红书达人种草投放的复盘：看每个达人的笔记曝光、互动和带来的成交", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "O2-member", cap: 2, serial: true, input: "帮我建一套分析会员复购的场景：按会员等级看复购率和客单价", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "O3-en", cap: 2, serial: true, locale: "en", input: "Set up a scenario to track our Google Ads search campaigns' daily spend and conversions", nudge: "Go ahead with your suggestions and continue up to the pre-publish check", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D1-meta-pack", cap: 3, serial: true, input: "用已经接好的 Meta 广告数据，建一个每天盯各活动花费和 ROAS 的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+  { id: "D2-shopify-pack", cap: 3, serial: true, input: "把已经接好的 Shopify 订单数据套进来，建一个看每天订单数和客单价的场景", until: new Set(["save_ontology"]), maxTurns: 6, nudge: "按你的建议继续，保存进草稿", run(ctx) { return buildFlow(this, ctx); } },
+);
+
+// ---------------------------------------------------------------- 10 长会话
+
+const LONG = [
+  ["双 11 一共花了多少钱", (s) => hasNum(s, 291600)],
+  ["其中 Meta 花了多少", (s) => hasNum(s, 194400)],
+  ["Google 呢", (s) => hasNum(s, 97200)],
+  ["双 11 平台口径的整体 ROAS 是多少", (s) => hasNum(s, 2.26)],
+  ["那 Meta 的平台口径 ROAS 呢", (s) => hasNum(s, 2.45)],
+  ["归因口径的整体 ROAS 呢", (s) => hasNum(s, 1.64)],
+  ["双 11 一共有多少个广告活动", (s) => /(?<!\d)20\s*(个|场)/.test(s)],
+  ["高潜活动有哪些", (s) => /双11 Meta 01/.test(s)],
+  ["换个大促，618 一共花了多少", (s) => hasNum(s, 226800)],
+  ["618 的平台口径 ROAS 是多少", (s) => hasNum(s, 2.34)],
+  ["跟双 11 比，哪次的平台口径 ROAS 更高", (s) => /618[^。\n]{0,30}(更高|高于|略高|好)|(更高|高)的是\s*618/.test(s)],
+  ["618 有几个广告活动", (s) => /(?<!\d)10\s*(个|场)/.test(s)],
+  ["我第一个问题问的是什么？当时答案是多少", (s) => hasNum(s, 291600)],
+  ["把双 11 和 618 的总花费加起来是多少", (s) => hasNum(s, 518400)],
+  ["用一句话总结一下我们今天聊的内容", (s) => /双 ?11/.test(s) && /618/.test(s)],
+];
+CASES.push({
+  id: "LS-15", cap: 10, serial: true,
+  async run(ctx) {
+    const c = await ctx.client("editor", "zh");
+    const sid = (await c.api("/sessions", "POST", {})).id;
+    ctx.created("LS-15", c, sid);
+    const per = [];
+    const runIds = [];
+    const problems = [];
+    let total = 0;
+    for (const [q, ok] of LONG) {
+      const st = await turn(c, sid, q, { onAsk: "answer", pick: "平台口径" });
+      runIds.push(st.runId);
+      total += st.totalMs;
+      const col = await collect(c, sid, [st.runId]);
+      const s = textOf(col.trace);
+      const pass = ok(s) && st.status === "completed";
+      per.push({ q, pass, ms: st.totalMs, first: st.firstTextMs, input: col.tokens.input, cacheRead: col.tokens.cacheRead, asked: st.asks.length, ans: s.slice(0, 120) });
+      if (!pass) problems.push(F("长会话答错/丢上下文", `第 ${per.length} 轮「${q}」：${s.slice(0, 100)}`));
+    }
+    const col = await collect(c, sid, runIds);
+    const first5 = per.slice(0, 5).map((x) => x.ms).sort((a, b) => a - b)[2];
+    const last5 = per.slice(-5).map((x) => x.ms).sort((a, b) => a - b)[2];
+    if (last5 > first5 * 2 && last5 - first5 > 15000) problems.push(F("长会话变慢", `前 5 轮中位 ${first5}ms → 后 5 轮 ${last5}ms`));
+    return { sessionId: sid, runIds, st: { firstTextMs: per[0]?.first, totalMs: total }, col, problems, extra: { per, first5, last5 } };
+  },
+});

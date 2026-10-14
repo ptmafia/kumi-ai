@@ -118,7 +118,8 @@ const geom = (sels) => {
         const cs = getComputedStyle(c);
         if (cs.display === "inline" || c.closest(".sr-only") || c.closest("svg") || c.closest("[inert]")) continue;
         const hasText = [...c.childNodes].some((x) => x.nodeType === 3 && x.textContent.trim());
-        if (!hasText || !c.clientWidth) continue;
+        // 窄处只留图标、文字给读屏的（1px 的 sr-only）不算被裁
+        if (!hasText || c.clientWidth <= 1) continue;
         const titled = c.getAttribute("title") || c.closest("[title]");
         if (c.scrollWidth > c.clientWidth + 1 && !(cs.textOverflow === "ellipsis" && titled) && !(cs.overflowX === "auto" || cs.overflowX === "scroll")) bad.push(`${sel} 里的文字被裁：「${c.textContent.trim().slice(0, 24)}」${c.scrollWidth}>${c.clientWidth}`);
       }
@@ -158,6 +159,8 @@ try {
 
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const open = async (width, locale, reducedMotion = "no-preference") => {
+    // 账号语言与本机一致，否则启动时按账号语言改回去、整页重载（与门槛走查同一做法）
+    await api("PATCH", "/auth/locale", { locale: locale.slice(0, 2) });
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale, reducedMotion });
     await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: base }]);
     await ctx.addInitScript(({ w, l }) => {
@@ -182,10 +185,16 @@ try {
     const { ctx, page } = await open(1280, locale);
     const s = await api("POST", "/sessions", {});
     await page.goto(`${base}/#/c/${s.id}`);
-    const box = page.locator("textarea").first();
-    await box.waitFor({ timeout: 20000 });
+    if (process.env.WORK_CARD_PROBE) {
+      await sleep(6000);
+      console.log("PROBE url", page.url());
+      console.log("PROBE text", (await page.evaluate(() => document.body.innerText)).slice(0, 800));
+      await page.screenshot({ path: join(out, "probe.png") });
+    }
+    const box = page.locator("[data-composer]");
+    await box.waitFor({ timeout: 30000 });
     await box.fill(L.ask);
-    await box.press("Enter");
+    await page.keyboard.press("Enter");
 
     // ---- 进行中：等到最后那句过程话成为当前一行
     const card = page.locator("[data-work-card]").last();

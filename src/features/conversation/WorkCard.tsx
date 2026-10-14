@@ -11,10 +11,9 @@
 import { memo, useId, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDuration } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import type { TaskTitle } from "../../../shared/final-answer";
-import { Collapse, DOT, StatusDot, StepRow } from "./Steps";
+import { Collapse, DOT, StatusDot, StepRow, stepDurationLabel } from "./Steps";
 import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
@@ -69,7 +68,7 @@ function SentenceRow({ row, current, showModel }: { row: WorkRow; current: boole
         ))}
       </span>
       <span className="ml-auto shrink-0 self-start pt-px font-sans text-micro tabular-nums text-ink-3">
-        {current ? t("进行中") : row.durationMs !== undefined ? formatDuration(row.durationMs) : ""}
+        {current ? t("进行中") : stepDurationLabel(row.durationMs)}
       </span>
       {can ? <ChevronRight aria-hidden className={cn("mt-0.5 size-3.5 shrink-0 self-start text-ink-4 transition-transform duration-fast", open && "rotate-90")} /> : <span className="size-3.5 shrink-0" aria-hidden />}
     </>

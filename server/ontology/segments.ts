@@ -242,7 +242,7 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
   const window = c.seg.def.window ?? SEGMENT_DEFAULT_WINDOW;
   const titles = new Map<string, string>();
   let truncated = false;
-  const range = (p: string): DateRange => resolvePeriod(p as Period, c.tz, c.now);
+  const range = (p: string): DateRange => resolvePeriod(p as Period, c.tz, c.now, { weekStart: c.rt.settings.weekStart });
   const byObject = async (metric: string, r: DateRange, grain?: "day") => {
     const pre = grain === "day" && c.daily ? await c.daily(full(metric), c.seg.on, r) : null;
     if (pre) {

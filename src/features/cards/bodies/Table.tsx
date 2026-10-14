@@ -36,6 +36,32 @@ export function visibleColumns(columns: TableColumn[], width: number, selectable
   return { shown: columns.filter((c) => keep.has(c.key)), hidden: columns.filter((c) => !keep.has(c.key)) };
 }
 
+/** 文字的显示宽度（中日韩全角字按 2 个半角算） */
+const textWidth = (v: unknown): number => {
+  let n = 0;
+  for (const ch of String(v ?? "")) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/.test(ch) ? 2 : 1;
+  return n;
+};
+
+/**
+ * 各列占多宽（百分比）：按表头与内容的长短分（复测 P2：活动名一列和「名次」一样宽，一个名字折 3–4 行，ROAS 列却很宽）。
+ * 每列取表头与前 50 行里第二长的格子（去掉一个特别长的），限制在 4–32 个半角字之间；数字列的表头按最多 8 个半角字算（可以折行）。纯函数。
+ */
+export function columnWidths(columns: TableColumn[], rows: TableRow[]): number[] {
+  const sample = rows.slice(0, 50);
+  const need = columns.map((c) => {
+    // 按显示出来的样子量（0.633702 显示成 0.63、137.2 显示成 ¥137.20）
+    const digits = NUMERIC.has(c.type) ? columnDigits(sample.map((r) => r[c.key]), c.type, c.unit) : undefined;
+    const cells = sample.map((r) => textWidth(NUMERIC.has(c.type) ? formatCell(r[c.key], c.type, c.unit, digits) : r[c.key])).sort((a, b) => b - a);
+    const body = cells[1] ?? cells[0] ?? 0;
+    const head = textWidth(c.label);
+    // 数字列的表头可以折行（「ROAS（平台口径）」），按 8 个半角字算；数字本身不折
+    return Math.max(4, Math.min(32, NUMERIC.has(c.type) ? Math.max(Math.min(head, 8), Math.min(body, 14)) : Math.max(head, body)));
+  });
+  const total = need.reduce((a, b) => a + b, 0) || 1;
+  return need.map((n) => Math.round((n / total) * 1000) / 10);
+}
+
 /** 没找到出处的格子：数字照常显示，旁边标一个提示（只标这几个格子，整张卡片照常显示来源） */
 function Unverified() {
   return (
@@ -68,6 +94,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
   const ids = useMemo(() => cardItems({ ...card, type: "table" } as typeof card).map((i) => i.id), [card]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const { shown, hidden } = visibleColumns(columns, width, select !== "none");
+  const widths = useMemo(() => columnWidths(shown, rows), [shown, rows]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -95,6 +122,13 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
     <div ref={ref} className="flex min-w-0 flex-col gap-2">
       {rows.length > 8 && <SearchInput value={q} onChange={setQ} placeholder={t("筛选这张表")} aria-label={t("筛选这张表")} />}
       <table className="w-full table-fixed border-collapse text-ui">
+        <colgroup>
+          {select !== "none" && <col className="w-9" />}
+          {shown.map((c, k) => (
+            <col key={c.key} style={{ width: `${widths[k]}%` }} />
+          ))}
+          {hidden.length > 0 && <col className="w-16" />}
+        </colgroup>
         <thead>
           <tr className="border-b border-divider">
             {select !== "none" && (

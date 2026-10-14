@@ -136,3 +136,68 @@ test("不放行的情况：没勾（只允许这一次）照旧逐条问；所�
   await app.waitRun(r3);
   assert.equal(await readSessionBuild(ws, plain.body.id), null);
 });
+
+// ---------------------------------------------------------------- 2026-10-14 晚复测 P1-6
+// 根因（3008 备份）：下午 16:29 在另一个会话的确认卡上勾了「以后自动执行」bash（settings.assistant.userAutoApprove[用户] 含 bash、write），
+// 之后所有会话的 bash 都按个人授权自动放行（actions.decidedBy = auto），晚上应用搭建里 apt-get / npm install 一张卡都没弹；
+// 那次搭建的会话标记里没有 sandboxGrant，不是「这次搭建里不再询问」延续下来的。
+
+test("systemInstallCommand：apt-get、sudo、全局安装认得出来；项目里的 npm / pip install 不算", async () => {
+  const { systemInstallCommand } = await import("../server/engine/build-modes.ts");
+  for (const c of ["apt-get install -y libnss3", "cd /tmp && (apt-get install -y a 2>&1 | tail -3) ; node x.mjs", "apt update", "sudo rm -rf /x", "dpkg -i a.deb", "apk add chromium", "npm install -g puppeteer", "pnpm add --global x", "yarn global add x", "pip install --break-system-packages pillow", "npx playwright install-deps"]) assert.equal(systemInstallCommand(c), true, c);
+  for (const c of ["npm install", "cd p && npm install --no-audit && npm run build", "pip install pillow", "pnpm add d3-force", "cat apt.txt", "echo aptitude-free"]) assert.equal(systemInstallCommand(c), false, c);
+});
+
+test("应用搭建里：个人「以后自动执行 bash」不放行，只认这次搭建里给的授权；apt-get 在任何授权下都要确认（不给自动执行选项）", { timeout: 120_000 }, async () => {
+  // 下午在别处勾过「以后自动执行」bash
+  assert.equal((await app.request(`/agents/${await kumiId()}/auto-approve`, "POST", { tool: "bash", enabled: true })).status, 200);
+  // 不在搭建里：个人授权照旧放行普通命令，但 apt-get 仍要确认
+  const plain = (await app.request("/sessions", "POST", { approvalMode: "ask" })).body.id as string;
+  const r0 = await runBash(plain, ["echo plain", "apt-get install -y libnss3 || true"]);
+  const seen0 = new Set<string>();
+  const apt0 = await nextApproval(r0, seen0);
+  assert.ok(apt0, "apt-get 要确认");
+  assert.match(JSON.stringify(apt0.args), /apt-get/, "第一条普通命令按个人授权放行，卡片是 apt-get 的");
+  assert.equal(apt0.alwaysAsk, true, "系统级安装不给「以后自动执行」");
+  await app.request(`/actions/${apt0.actionId}/decision`, "POST", { approved: false, reason: "" });
+  await app.waitRun(r0);
+
+  // 新的应用搭建：个人授权不算数，第一条构建命令就要确认、并给「这次搭建里不再询问」
+  const sid = (await app.request("/sessions", "POST", { approvalMode: "ask" })).body.id as string;
+  await writeSessionBuild(ws, sid, newBuild("app", { name: "复测应用" }));
+  const runId = await runBash(sid, ["cd /tmp && npm --version || true", "echo built", "apt-get install -y libnspr4 || true", "echo after"]);
+  const seen = new Set<string>();
+  const first = await nextApproval(runId, seen);
+  assert.ok(first, "搭建里个人授权不放行");
+  assert.equal(first.buildScope, "app");
+  assert.equal((await app.request(`/actions/${first.actionId}/decision`, "POST", { approved: true, reason: "", scope: "build" })).status, 200);
+  const apt = await nextApproval(runId, seen);
+  assert.ok(apt, "有了这次搭建的授权，apt-get 仍要确认");
+  assert.match(JSON.stringify(apt.args), /apt-get/);
+  assert.equal(apt.buildScope, undefined);
+  assert.equal(apt.alwaysAsk, true);
+  await app.request(`/actions/${apt.actionId}/decision`, "POST", { approved: false, reason: "" });
+  assert.equal(await nextApproval(runId, seen), null, "其余构建命令按这次搭建的授权放行");
+  await app.waitRun(runId);
+
+  // 搭建结束后重新进入（新的一次搭建）：上一次的授权不延续
+  await endBuild(owner, sid, "ended");
+  const { buildGrantCovers } = await import("../server/engine/build-modes.ts");
+  assert.ok((await readSessionBuild(ws, sid))?.sandboxGrant, "结束的搭建标记里还留着授权记录");
+  assert.equal(await buildGrantCovers(ws, sid, owner.userId, "bash", { command: "echo x" }), false, "搭建结束后不放行");
+  // 重新进入（start_build 走 newBuild，与 startBuild 里「不在同一种进行中的搭建」分支同一份）
+  await writeSessionBuild(ws, sid, { ...newBuild("app", { name: "复测应用" }), skillGiven: true });
+  assert.equal((await readSessionBuild(ws, sid))?.sandboxGrant, undefined, "重新进入是新的一次搭建，不带上一次的授权");
+  const again = await runBash(sid, ["echo again"]);
+  const card = await nextApproval(again, new Set());
+  assert.ok(card, "重新进入后又要在这次搭建里确认一次");
+  assert.equal(card.buildScope, "app");
+  await app.request(`/actions/${card.actionId}/decision`, "POST", { approved: false, reason: "" });
+  await app.waitRun(again);
+  await app.request(`/agents/${await kumiId()}/auto-approve`, "POST", { tool: "bash", enabled: false });
+});
+
+async function kumiId(): Promise<string> {
+  const { kumiAgentId } = await import("../server/engine/kumi.ts");
+  return kumiAgentId(owner);
+}

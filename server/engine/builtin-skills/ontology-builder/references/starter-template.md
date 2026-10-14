@@ -29,7 +29,7 @@
 | new_customer_definition | 新客怎么算（第一次下单 / 一年内第一次） | 第一次下单 |
 | reporting_timezone | 报表按哪个时区切日 | 和店铺后台一致 |
 | currency | 金额按哪个币种显示，多币种怎么办 | 按店铺币种；多币种分行，不换算 |
-| meta_conversion_action | Meta 的购买按哪种口径算 | omni_purchase（全渠道购买） |
+| meta_conversion_action | Meta 的购买按哪种口径算（选项写「全渠道购买 / 网站购买 / Pixel 购买」，不写字段名） | 全渠道购买 |
 | attribution_window | Meta 的归因窗口 | 按各广告组自己的设置 |
 | conversion_value_source | Google Ads 的转化价值取哪一列 | conversions_value |
 | ga4_key_events | GA4 里哪些事件算关键事件 | purchase |

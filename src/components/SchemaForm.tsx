@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "re
 import { ChoiceList } from "@/components/ChoiceList";
 import { Combobox } from "@/components/Combobox";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@/components/ui/button";
+import { Check } from "lucide-react";
 import { FieldDescription, FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -205,11 +207,23 @@ function FieldRow({
             {recommended && f.type === "string" ? t("推荐「{option}」：{reason}", { option: recommended.title ?? recommended.const, reason }) : t("推荐理由：{reason}", { reason })}
           </p>
         )}
+        {/* 是一个操作（填入推荐、记为待定），不是又一个选项：做成按钮，不和选项一样用复选框（复测 P2：多选里它像第 15 个选项） */}
         {onPending && (
-          <label data-pending-option className="flex min-w-0 cursor-pointer items-center gap-2 text-caption text-ink-2">
-            <Checkbox checked={pending === true} disabled={readOnly} onCheckedChange={(v) => onPending(v === true)} />
-            <span className="min-w-0">{t("先按推荐，之后再看")}</span>
-          </label>
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-pending-option
+              aria-pressed={pending === true}
+              disabled={readOnly}
+              onClick={() => onPending(pending !== true)}
+              className={cn("max-w-full", pending === true && "border-accent-ink/30 bg-accent-soft text-accent-ink hover:bg-accent-soft")}
+            >
+              {pending === true && <Check aria-hidden className="size-3.5 shrink-0" />}
+              <span className="min-w-0 truncate">{pending === true ? t("已按推荐，之后再看") : t("先按推荐，之后再看")}</span>
+            </Button>
+          </div>
         )}
       </div>
     ) : null;

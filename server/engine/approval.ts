@@ -215,6 +215,8 @@ export type ApprovalRunInfo = {
   noticeFor?: (toolName: string, args: unknown) => Promise<string | null>;
   /** 确认卡要不要给「这次搭建里不再询问构建命令」（走查 s4b，server/engine/build-modes.ts buildGrantOffer）：给时 approval_required.buildScope = "app" */
   buildScopeFor?: (toolName: string, args: unknown) => Promise<boolean>;
+  /** 这次调用不认个人「以后自动执行」（应用搭建里的沙箱构建类工具，build-modes.ts personalGrantSuspended）：true 时免确认名单不放行 */
+  personalGrantSuspendedFor?: (toolName: string) => Promise<boolean>;
 };
 /**
  * 预览函数（ToolContext.previews）抛出它表示「这次调用不能执行」：审批钩子不发确认卡、不等人，
@@ -370,7 +372,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       let grantBlocked = false;
       if (!solo && (cfg.autoApprove || []).includes(name)) {
         try {
-          grantBlocked = !!(await info.noticeFor?.(name, args));
+          grantBlocked = !!(await info.noticeFor?.(name, args)) || !!(await info.personalGrantSuspendedFor?.(name));
         } catch {
           grantBlocked = true;
         }

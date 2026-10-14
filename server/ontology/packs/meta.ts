@@ -38,7 +38,7 @@ export const metaPack: PlatformPack = {
     {
       key: "meta_conversion_action",
       title: msg("Meta 购买转化的统计口径"),
-      help: msg("按哪一种购买算转化：omni_purchase（全渠道购买，默认）、purchase 或 offsite_conversion.fb_pixel_purchase。只能选一种，几种不能相加。"),
+      help: msg("按哪一种购买算转化：全渠道购买（默认）、网站购买或 Pixel 购买。只能选一种，几种不能相加。"),
       required: true,
       default: "omni_purchase",
     },

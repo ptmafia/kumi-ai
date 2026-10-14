@@ -68,3 +68,36 @@ test("场景还没建时 save_ontology 往公共本体写指标 / 分群：在�
   await startBuild(ctx, other, "ontology", { name: "全团队口径", layer: "core" });
   assert.equal(await pendingScenarioCoreRefusal({ ctx, sessionId: other } as never, { changes: [metric] }), null, "明说改公共本体时不拦");
 });
+
+test("新建场景时卡片说到已有的同类场景（复测 P1-2）：没有「新开一个场景」选项就退回；有就放行；不在新建场景时不管", async () => {
+  const { newScenarioChoiceRefusal, hasNewScenarioOption } = await import("../server/ontology/scenario-choice.ts");
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_dl_choice", userId: "u_dl_choice" });
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def as never, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core", { kind: "auto_apply" } as never);
+  await createScenario(ctx, { name: "[走查] Meta 投放复盘", slug: "meta_review" });
+  const sid = await session(ctx, "choice");
+  await startBuild(ctx, sid, "ontology", { name: "Meta 复盘 1014" });
+  const tc = { ctx, sessionId: sid } as never;
+  // 3008 上那张卡：只问「这次想补哪些」，说明里写了已有场景
+  const extras = {
+    title: "这次想补哪些？",
+    description: "场景「[走查] Meta 投放复盘」已发布 v1。下面选这次要补的（可多选）。",
+    form: { type: "object", properties: { extras: { type: "array", title: "这次想补哪些", items: { oneOf: [{ const: "rule", title: "一条自动提醒" }, { const: "questions", title: "再补几道基准问题" }] } } } },
+  };
+  const r = await newScenarioChoiceRefusal(tc, extras);
+  assert.ok(r && /新开一个场景/.test(r) && /\[走查\] Meta 投放复盘/.test(r), String(r));
+  const which = {
+    title: "接着哪一套？",
+    form: { type: "object", properties: { which: { type: "string", title: "接着哪一套", oneOf: [{ const: "old", title: "接着完善场景「[走查] Meta 投放复盘」" }, { const: "new", title: "新开一个场景「Meta 复盘 1014」", "x-kumi-recommended": true }] } } },
+  };
+  assert.equal(await newScenarioChoiceRefusal(tc, which), null);
+  assert.equal(hasNewScenarioOption({ properties: { a: { oneOf: [{ const: "n", title: "Start a new scenario" }] } } }), true);
+  // 卡片没提已有场景：不管
+  assert.equal(await newScenarioChoiceRefusal(tc, { title: "口径", form: { type: "object", properties: { a: { type: "string", oneOf: [{ const: "x", title: "全渠道购买" }] } } } }), null);
+  // 改已有场景的对话（目标带 id）：不管
+  const other = await session(ctx, "choice2");
+  await startBuild(ctx, other, "ontology", { name: "全团队口径", layer: "core" });
+  assert.equal(await newScenarioChoiceRefusal({ ctx, sessionId: other } as never, extras), null);
+});

@@ -18,6 +18,11 @@ export type StandardActionSpec = {
   page: PageSpec;
   /** 建议按日期切块（每块算一页） */
   rangeChunkDays?: number;
+  /**
+   * 只要合计、不要按天拆时（指标不按日期分组、度量都是求和），把这个参数改成这个值，平台直接按整段日期汇总（复测 P2：30 天按活动
+   * 按天取约 1 万行、60 秒只取到 11%；按整段汇总是每个活动一行）。param 是 input 里的 JSON Pointer
+   */
+  aggregate?: { param: string; value: string; /** 汇总取数时的页大小（每行小，一页多取一些） */ pageSize?: number };
   /** 实时取数时同一个来源最多同时取几块日期（不写 = 全局上限 ONTOLOGY_LIVE_CONCURRENCY）：按平台限流定 */
   concurrency?: number;
   note?: string;
@@ -74,6 +79,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     // 按响应行数与算合计要用的数据点数），超时或超限时按日期范围拆小。一个月一块：长范围（例如 13 个月回看）不会一次要太多；
     // 再小会让每块都不满一页、白占实时查询的调用次数（每块至少一次）
     rangeChunkDays: 31,
+    aggregate: { param: "/time_increment", value: "all_days", pageSize: 500 },
     note: "time_range 是 JSON 串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；按 31 天切块",
   },
   { platform: "google_ads", name: "list_accessible_customers", method: "GET", path: "/customers:listAccessibleCustomers", inputs: [], page: NONE },

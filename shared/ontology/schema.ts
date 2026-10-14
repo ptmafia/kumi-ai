@@ -233,6 +233,7 @@ export const settingsSchema = z.object({
   values: z.record(z.string(), str).default({}),
   timezone: str.default("UTC"),
   currency: str.default("USD"),
+  weekStart: z.enum(["monday", "sunday"]).optional(),
   benchmarkSetId: str.optional(),
   piiAccess: strList.optional(),
   access: z.object({ mode: z.literal("all") }).optional(),

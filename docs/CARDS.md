@@ -41,7 +41,7 @@ show_card({
 |---|---|---|
 | `kpi` | `items[1..6]: { label, value: Value, unit?, compare?: { value: Value, label }, goodWhen?: "up" \| "down" }` | 指标块；有 `compare` 时算变化率，按 `goodWhen` 着色并带箭头 |
 | `table` | `columns[1..12]: { key, label, type: text\|number\|currency\|percent\|date\|link, priority?: 1..3, unit? }`；`rows`（≤ 200 行，或整行 `$ref`）；`select?: none\|single\|multi` | 排序、超过 8 行时可筛选、行选择；放不下的列收进每行「更多」，最多显示 6 列；挑列顺序：`priority`（用户问到的指标标 1）→ 第一列 → 数字列 → 其余；超过 20 行先显示 20 行 |
-| `chart` | `kind: line\|bar\|stacked_bar\|donut`；`x: { key, label, type: category\|time }`；`series[1..8]: { key, label }`；`rows`（≤ 366 个点，或整行 `$ref`）；`unit?` | 折线 / 柱状 / 堆叠柱 / 环形；悬停看数值；≥ 2 个系列时有图例，点击开关系列；随时可切到「表格」 |
+| `chart` | `kind: line\|bar\|stacked_bar\|donut`；`x: { key, label, type: category\|time }`；`series[1..8]: { key, label, unit? }`；`rows`（≤ 366 个点，或整行 `$ref`）；`unit?` | 折线 / 柱状 / 堆叠柱 / 环形；悬停看数值；≥ 2 个系列时有图例，点击开关系列；随时可切到「表格」。折线 / 柱状里可见系列量级差 10 倍以上时自动分左右纵轴（小的一组在右轴，图例写「· 右轴」，`src/features/cards/charts/axes.ts`）；副标题说了「对比上周」而卡片里没有对比数据时那一段被去掉（`shared/cards/comparison-claim.ts`） |
 | `compare` | `items[2..12]: { id, title, body（Markdown ≤ 2000）, image?, meta?: [{ label, value }], tags? }`；`select?: single\|multi`；`score?: none\|stars` | 选稿：选中、打星、逐条批注；正文列宽 < 560 时单列 |
 | `checklist` | `items[1..50]: { id, text, detail?, severity?: high\|medium\|low }` | 逐条「采纳 / 忽略」 |
 | `timeline` | `items[1..60]: { id, start, end?, title, channel?, status? }` | 排期，日期都认得时画出在整个周期里的位置 |

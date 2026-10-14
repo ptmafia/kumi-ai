@@ -2367,7 +2367,7 @@ export async function compileTools(
           if (found) {
             for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
             const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId);
-            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings }), name: found.manifest.name, permissions: found.manifest.permissions };
+            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings, port: params.port }), name: found.manifest.name, permissions: found.manifest.permissions };
           } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
         }
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title, ...(appPreview ? { app: { name: appPreview.name } } : {}) });
@@ -2379,7 +2379,9 @@ export async function compileTools(
           ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
           note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
         });
-        return appPreview ? ({ ...out, details: { appPreview } } as unknown as AgentToolResult<Record<string, never>>) : out;
+        // 普通网页预览也给一个只能查状态的凭据（没有项目目录、换不了令牌）：页面靠它心跳保活、发现服务停了时换成 Kumi 的说明页
+        const previewStatus = { handle: appPreview?.handle ?? previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: "", bindings: {}, port: params.port }) };
+        return { ...out, details: { ...(appPreview ? { appPreview } : {}), previewStatus } } as unknown as AgentToolResult<Record<string, never>>;
       },
     };
     tools.push(previewApp);

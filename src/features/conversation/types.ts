@@ -32,7 +32,7 @@ export type Step = {
   /** 集成动作因为没连接（connect）/ 授权失效（reauth）失败：会话里挂「需要连接」卡片（K-13） */
   needsConnection?: "connect" | "reauth";
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
-  preview?: { url: string; title: string; appHandle?: string };
+  preview?: { url: string; title: string; appHandle?: string; statusHandle?: string };
   /** 工具结果的 details（只给界面：show_card 的卡片规格与核对结果等） */
   details?: unknown;
   /** 运行保护（server/engine/loop-guard.ts）：这次调用与第 N 步完全相同，没有再执行，直接复用了那一步的结果 */

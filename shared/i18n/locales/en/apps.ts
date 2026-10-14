@@ -315,5 +315,18 @@ const dict: Record<string, string> = {
   "预览加载失败：{error}": "Couldn't load the preview: {error}",
   "应用有新的权限或设置要你确认，确认后这里就能预览。": "The app has new permissions or settings for you to confirm. Once you do, the preview shows here.",
   "在 Kumi 里打开一次这个应用（确认它能用的权限），这里就能预览。": "Open this app in Kumi once (to confirm its permissions) and the preview shows here.",
+  "执行环境空闲一段时间后被回收了，预览的项目要重新准备。点「重新打开预览」，Kumi 会把它重新搭起来并打开。": "The workspace was recycled after being idle, so the preview project needs to be set up again. Click \"Reopen preview\" and Kumi will rebuild it and open it.",
+  "预览服务停了。点「重新打开预览」，Kumi 会重新启动服务并打开。": "The preview server stopped. Click \"Reopen preview\" and Kumi will restart it and open it.",
+  "执行环境暂时连不上，稍后重新检查。": "Can't reach the workspace right now. Check again in a moment.",
+  "预览暂时打不开": "Preview unavailable",
+  "预览已暂停": "Preview paused",
+  "已请 Kumi 重新启动预览，好了以后会话里会出现新的预览卡片。": "Asked Kumi to restart the preview. A new preview card will appear in the conversation when it's ready.",
+  "重新打开预览": "Reopen preview",
+  "正在检查…": "Checking…",
+  "重新检查": "Check again",
+  "正在连接预览…": "Connecting to preview…",
+  "预览打不开了：请重新启动预览服务（项目不在了就重新准备好），然后再打开预览。": "The preview won't open. Please restart the preview server (set the project up again if it's gone), then open the preview again.",
+  "执行环境空闲一段时间后被回收了。等 Kumi 这一轮做完，在会话里请它重新启动预览。": "The workspace was recycled after being idle. When Kumi finishes this turn, ask it in the conversation to restart the preview.",
+  "预览服务停了。等 Kumi 这一轮做完，在会话里请它重新启动预览。": "The preview server stopped. When Kumi finishes this turn, ask it in the conversation to restart the preview.",
 };
 export default dict;

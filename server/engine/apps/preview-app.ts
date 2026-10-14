@@ -17,14 +17,15 @@ import { derivedKey, fail, ownSession, resources, sha, type Context } from "../.
 import { isKumi } from "../kumi.ts";
 import { readSandboxManifest } from "../cloudflare-publish";
 import { openSandboxFor } from "../sandbox";
+import { waitForHttp } from "../preview";
 import type { AppManifest } from "./manifest";
 import type { AppInstallState, LoadedApp } from "./installs";
 
 export type PreviewRef = `preview:${string}`;
 export const isPreviewRef = (ref: string): ref is PreviewRef => ref.startsWith("preview:");
 
-/** 预览凭据里的内容：发起人、工作空间、会话、项目目录（kumi-app.json 所在）、插槽绑定 */
-type HandleBody = { u: string; w: string; s: string; d: string; b: Record<string, string> };
+/** 预览凭据里的内容：发起人、工作空间、会话、项目目录（kumi-app.json 所在；普通网页预览为空串）、插槽绑定、预览的端口（状态检查用） */
+type HandleBody = { u: string; w: string; s: string; d: string; b: Record<string, string>; p?: number };
 type Signed = ({ k: "h" } & HandleBody) | ({ k: "t"; exp: number; j: string } & HandleBody);
 
 const PREFIX = "kpv1";
@@ -56,9 +57,37 @@ export const previewTokenTtlMs = () => Math.max(10_000, Number(process.env.APP_P
 
 export const previewRefOf = (workspaceId: string, sessionId: string, dir: string): PreviewRef => `preview:${sha(`${workspaceId}\0${sessionId}\0${dir}`).slice(0, 32)}`;
 
-/** preview_app 用：给这次预览签凭据（只在找到 kumi-app.json 时） */
-export function previewHandle(ctx: Context, o: { sessionId: string; dir: string; bindings: Record<string, string> }): string {
-  return sign({ k: "h", u: ctx.userId, w: ctx.workspaceId, s: o.sessionId, d: o.dir, b: o.bindings });
+/** preview_app 用：给这次预览签凭据。Kumi 应用（找到 kumi-app.json）给 dir 与插槽，能换令牌；普通网页预览 dir 为空串，只用来查状态、保活 */
+export function previewHandle(ctx: Context, o: { sessionId: string; dir: string; bindings: Record<string, string>; port?: number }): string {
+  return sign({ k: "h", u: ctx.userId, w: ctx.workspaceId, s: o.sessionId, d: o.dir, b: o.bindings, ...(o.port ? { p: o.port } : {}) });
+}
+
+export type PreviewStatus = { alive: true } | { alive: false; reason: "recycled" | "stopped" | "unavailable" };
+
+/**
+ * 预览打开期间的心跳（走查 s4c：首次握手成功，约 2 分钟后执行环境被回收，iframe 只剩浏览器错误页并露出供应商域名）：
+ * 页面每分钟调一次，在会话沙箱里执行一次检查——这本身就算沙箱的活动，预览开着时执行环境不会因空闲被回收；
+ * 同时告诉页面预览还在不在：项目目录没了（执行环境已被回收，磁盘不保留）= recycled，端口没有服务 = stopped，
+ * 执行服务打不开 = unavailable。页面据此换成 Kumi 自己的说明页，而不是让浏览器显示错误页。
+ */
+export async function previewStatus(ctx: Context, handle: unknown): Promise<PreviewStatus> {
+  const p = verify(handle);
+  if (!p || p.k !== "h") fail(400, "预览凭据无效");
+  checkOwner(ctx, p!);
+  await ownSession(ctx, p!.s, "edit");
+  let env;
+  try {
+    env = await openSandboxFor(ctx, p!.s);
+  } catch (e) {
+    if ((e as { status?: number }).status === 402) throw e;
+    return { alive: false, reason: "unavailable" };
+  }
+  if (p!.d) {
+    const found = await readSandboxManifest(env, p!.d, BACKGROUND_CONTEXT).catch(() => undefined);
+    if (!found || posix.normalize(found.dir) !== posix.normalize(p!.d)) return { alive: false, reason: "recycled" };
+  }
+  if (p!.p && !(await waitForHttp(env, p!.p, 0, BACKGROUND_CONTEXT))) return { alive: false, reason: "stopped" };
+  return { alive: true };
 }
 
 /** 发起人、工作空间与登录态一致：别的工作空间、别人都不能用 */

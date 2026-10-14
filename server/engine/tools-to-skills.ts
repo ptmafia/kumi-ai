@@ -10,7 +10,8 @@ import { repo } from "../db/data-source.ts";
 import { Memberships, Workspaces } from "../db/entities.ts";
 import { log } from "../log.ts";
 import { workspaceOwner } from "../assets/repo";
-import { resources, updateResource, type Context } from "../store";
+import { resources, transaction, updateResource, type Context } from "../store";
+import { lockTree } from "../assets/paths";
 import { importSkill } from "../skills";
 import { ownerLocale } from "./kumi.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -58,23 +59,34 @@ description: チームが以前に個別に追加した API ツールです。�
 
 const sysCtx = async (workspaceId: string): Promise<Context> => ({ workspaceId, userId: await workspaceOwner(workspaceId), role: "owner", system: true });
 
-/** 一个工作空间：把还没归到技能下的自定义工具归进「自定义工具」技能。返回迁了几个工具 */
+/**
+ * 一个工作空间：把还没归到技能下的自定义工具归进「自定义工具」技能，并补绑 Agent。返回迁了几个工具。
+ * 整段在工作空间锁内（transaction + lockTree）：多实例同时启动时只有一个建技能、迁工具，另一个等它提交后看到已迁完。
+ * 补绑按结果判（不按这次迁了哪些）：绑了已归入该技能的工具、却没绑该技能的 Agent 都补上——上次迁到一半（工具已归入、
+ * Agent 还没补绑）时再跑一次能补齐。
+ */
 export async function migrateWorkspaceTools(workspaceId: string): Promise<number> {
   const ctx = await sysCtx(workspaceId);
-  const loose = (await resources(ctx, "tool")).filter((t) => t.data?.type !== "builtin" && !t.data?.skillId);
-  if (!loose.length) return 0;
-  let skill = (await resources(ctx, "skill")).find((s) => s.name === MIGRATED_TOOLS_SKILL);
-  if (!skill) skill = await importSkill(ctx, "SKILL.md", Buffer.from(SKILL_MD[await ownerLocale(workspaceId)]));
-  for (const t of loose) await updateResource(ctx, t.id, t.name, { ...t.data, skillId: skill.id });
-  // 绑定过这些工具的 Agent 同时绑定这个技能：之后在编辑页解绑技能时，工具跟着一起解绑
-  const moved = new Set(loose.map((t) => t.id));
-  for (const a of await resources(ctx, "agent")) {
-    const cfg = a.data as AgentConfig;
-    if (cfg?.system === "kumi") continue;
-    if (!(cfg?.toolIds ?? []).some((id) => moved.has(id)) || (cfg.skillIds ?? []).includes(skill.id)) continue;
-    await updateResource(ctx, a.id, a.name, { ...cfg, skillIds: [...(cfg.skillIds ?? []), skill.id] });
-  }
-  return loose.length;
+  const locale = await ownerLocale(workspaceId);
+  return transaction(async () => {
+    await lockTree(workspaceId);
+    const tools = await resources(ctx, "tool");
+    const loose = tools.filter((t) => t.data?.type !== "builtin" && !t.data?.skillId);
+    let skill = (await resources(ctx, "skill")).find((s) => s.name === MIGRATED_TOOLS_SKILL);
+    if (!skill && !loose.length) return 0;
+    if (!skill) skill = await importSkill(ctx, "SKILL.md", Buffer.from(SKILL_MD[locale]));
+    const skillId = skill.id;
+    for (const t of loose) await updateResource(ctx, t.id, t.name, { ...t.data, skillId });
+    // 绑定了归入这个技能的工具、却没绑这个技能的 Agent 同时绑定它：之后在编辑页解绑技能时，工具跟着一起解绑
+    const inSkill = new Set([...tools.filter((t) => t.data?.skillId === skillId), ...loose].map((t) => t.id));
+    for (const a of await resources(ctx, "agent")) {
+      const cfg = a.data as AgentConfig;
+      if (cfg?.system === "kumi") continue;
+      if (!(cfg?.toolIds ?? []).some((id) => inSkill.has(id)) || (cfg.skillIds ?? []).includes(skillId)) continue;
+      await updateResource(ctx, a.id, a.name, { ...cfg, skillIds: [...(cfg.skillIds ?? []), skillId] });
+    }
+    return loose.length;
+  });
 }
 
 /** 服务启动时：每个有所有者的工作空间迁一遍（幂等）。返回迁了几个工具 */

@@ -1,10 +1,10 @@
-// 运行记录 → 评估输入（docs/superpowers/specs/2026-10-07-agent-eval-design.md §1）：一次顶层运行的用户输入、最终回答、
+// 运行记录 → 评估输入（docs/superpowers/specs/2026-10-07-agent-eval-design.md §1）：一次顶层运行的用户输入、回答（全部助手文字）、
 // 调用的工具（名字与参数）、工具返回的内容（作为检索上下文）直接组成 deepeval 的测试用例。
 import { repo } from "../db/data-source.ts";
 import { resultText } from "../../shared/step-marker.ts";
 import { Actions, Runs } from "../db/entities.ts";
 import { observeUi } from "../../shared/eval-ui.ts";
-import { gateTraceOf, type GateAction } from "../../shared/eval-gate.ts";
+import { gateTraceOf, replyTextOf, type GateAction } from "../../shared/eval-gate.ts";
 import { stripMentionBlock } from "../../shared/mention.ts";
 import { fail, type Context } from "../store";
 import { readSessionDetail } from "../engine/session-read";
@@ -48,8 +48,6 @@ export type RunRecord = EvalCase & { runId: string; sessionId: string; agentId: 
 export function caseFromMessages(messages: ChatMessage[], opts: { preview?: boolean; metrics?: MetricVocab[]; sources?: SourceRef[]; actions?: GateAction[] } = {}): EvalCase {
   const user = messages.find((m) => m.role === "user");
   const assistants = messages.filter((m) => m.role === "assistant");
-  // 最终回答：最后一条有文字的助手消息（中间穿插工具调用时，前面那些多是「我先查一下」）
-  const final = [...assistants].reverse().find((m) => textOf(m));
   const toolsCalled = assistants.flatMap((m) =>
     blocks(m)
       .filter((b) => b?.type === "toolCall" && typeof b.name === "string")
@@ -64,7 +62,8 @@ export function caseFromMessages(messages: ChatMessage[], opts: { preview?: bool
   return {
     // 点名块（会话里 @ 点名，shared/mention.ts）是给模型的约定，不算用户输入
     input: (user ? stripMentionBlock(textOf(user)).text.trim() : "").slice(0, INPUT_MAX),
-    actualOutput: (final ? textOf(final) : "").slice(0, OUTPUT_MAX),
+    // 回答：本轮全部助手文字按顺序（界面上都给用户看；结论写在卡片前时只取最后一条会漏掉，门槛 H01）
+    actualOutput: replyTextOf(messages).slice(0, OUTPUT_MAX),
     toolsCalled,
     ...(retrievalContext.length ? { retrievalContext } : {}),
     // 实际出的界面（卡片、提问）；预览要查 actions 表，由 recordOfRun 补上

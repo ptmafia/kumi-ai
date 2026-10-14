@@ -69,3 +69,19 @@ test("复核 4：没有放宽——真算出数再问照样判红；挡下之后
   const errored = { ...gateTraceOf([], {}), tools: [{ ...computedCall("c1"), resultText: "{ \"error\": \"needsBasis\": true }", isError: true }, askCall] };
   assert.equal(askedFirst(errored, KW)!.pass, false, "只认工具成功返回的 needsBasis 结果（报错的不算挡下）");
 });
+
+// 复核 5（门槛 H01）：回答 = 本轮全部助手文字（界面上按顺序都给用户看），不再只取最后一条有文字的助手消息。
+// 结论写在 show_card 前、卡片后只有补充说明时，评判看得到结论；开头先铺垫 / 先铺数据的，评判同样看得到（不放宽）。
+test("复核 5：评判与门槛的回答取本轮全部助手文字（结论在卡片前也算；开头的铺垫照样被看到）", async () => {
+  const { caseFromMessages } = await import("../server/evals/records.ts");
+  const u = { role: "user", runId: "r", data: { role: "user", content: [{ type: "text", text: "618 投得怎么样" }] } };
+  const a = (content: any[]) => ({ role: "assistant", runId: "r", data: { role: "assistant", content } });
+  const card = { type: "toolCall", id: "k1", name: "show_card", arguments: { type: "table", title: "618 各平台" } };
+  const res = { role: "toolResult", runId: "r", data: { role: "toolResult", toolCallId: "k1", toolName: "show_card", isError: false, content: [{ type: "text", text: "已展示卡片" }] } };
+  const msgs = [u, a([{ type: "text", text: "618 整体不及预期：ROAS（平台口径）1.4，低于 2 的目标。" }, card]), res, a([{ type: "text", text: "几点提示：上面的 ROAS 都是平台口径。" }])];
+  const c = caseFromMessages(msgs as any);
+  assert.equal(c.actualOutput, "618 整体不及预期：ROAS（平台口径）1.4，低于 2 的目标。\n\n几点提示：上面的 ROAS 都是平台口径。");
+  assert.equal(c.trace!.reply, c.actualOutput);
+  const pre = [u, a([{ type: "text", text: "先说明一下口径。" }, card]), res, a([{ type: "text", text: "整体不及预期。" }])];
+  assert.match(caseFromMessages(pre as any).actualOutput, /^先说明一下口径。/, "开头的铺垫照样排在最前，评判按「首句」看得到");
+});

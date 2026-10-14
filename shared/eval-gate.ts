@@ -158,9 +158,19 @@ function strings(v: unknown, out: string[] = [], depth = 0): string[] {
  * 从一次运行的消息（readSessionDetail 的 messages，同一 runId）整理出门槛指标的输入。
  * 出处（会话详情 runs[].sources）与 actions 行要查库，由调用方传进来（server/evals/records.ts recordOfRun）。
  */
+/**
+ * 这次运行给用户看的回答：全部助手文字按顺序拼起来（界面上卡片前后、工具调用之间的文字都按顺序显示给用户）。
+ * 不只取最后一条有文字的助手消息：结论写在 show_card 之前、卡片后只补一段说明时，只看最后一条就看不到结论（门槛 H01）。
+ */
+export const replyTextOf = (messages: MessageLike[]) =>
+  messages
+    .filter((m) => m.role === "assistant")
+    .map(textOf)
+    .filter(Boolean)
+    .join("\n\n");
+
 export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[]; actions?: GateAction[] } = {}): GateTrace {
   const user = messages.find((m) => m.role === "user");
-  const final = [...messages].reverse().find((m) => m.role === "assistant" && textOf(m));
   const results = new Map<string, any>();
   for (const m of messages) if (m.role === "toolResult" && typeof m.data?.toolCallId === "string") results.set(m.data.toolCallId, m.data);
   const tools: GateToolCall[] = [];
@@ -191,7 +201,7 @@ export function gateTraceOf(messages: MessageLike[], o: { sources?: SourceRef[];
   return {
     // 点名块（@ 某个 Agent）是给模型的约定，不算用户这句话
     userText: user ? stripMentionBlock(textOf(user)).text.trim() : "",
-    reply: final ? textOf(final) : "",
+    reply: replyTextOf(messages),
     tools,
     sources: o.sources ?? [],
     actions: o.actions ?? [],

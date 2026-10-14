@@ -155,11 +155,7 @@ export function IntegrationDrawer({
           {t("让 Kumi 完善")}
         </Button>
       )}
-      {can.remove && (
-        <Button variant="ghost" className="text-err-fg" onClick={() => onDelete(resource)}>
-          {t("删除")}
-        </Button>
-      )}
+      {/* 「⋯」：不常用的操作（复制到其他工作空间）；删除放最后 */}
       {copyTargets.length > 0 && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -177,6 +173,11 @@ export function IntegrationDrawer({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+      {can.remove && (
+        <Button variant="ghost" className="text-err-fg" onClick={() => onDelete(resource)}>
+          {t("删除")}
+        </Button>
       )}
     </>
   );

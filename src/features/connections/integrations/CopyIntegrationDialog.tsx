@@ -59,12 +59,14 @@ export function CopyIntegrationDialog({
     const prev = currentWorkspaceId;
     setSwitching(true);
     setWorkspace(result.workspaceId);
+    // 先换地址再刷新：刷新完列表里已经没有源集成，地址还指着它的话页面会当作「找不到」退回列表
+    go({ name: "connections", tab: "integrations", id: result.id });
     try {
       await refresh();
       onClose();
-      go({ name: "connections", tab: "integrations", id: result.id });
     } catch (e) {
       setWorkspace(prev);
+      go({ name: "connections", tab: "integrations", id: integration.id });
       setError(t("切换工作空间失败：{error}，请稍后重试或刷新页面。", { error: (e as Error).message }));
     } finally {
       setSwitching(false);

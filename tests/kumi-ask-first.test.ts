@@ -243,6 +243,10 @@ test("口径：个人记忆里有偏好时，隐藏提示直接点明按记忆�
   const hint = JSON.stringify(seen[0].messages);
   assert.doesNotMatch(hint, /第一步就调用 ask_user/, "记忆里有偏好：不给先问的表单");
   assert.match(hint, /ontology_hint[\s\S]*说 ROAS 默认用平台口径[\s\S]*不要再问/, "隐藏提示点明按记忆的口径算、不要问");
+  // 结论永远在第一句（门槛 H01「先给结论」与 A03「写明口径」同时成立）：口径说明放进同一句的括注或紧跟的第二句，不拿口径说明开头
+  assert.match(hint, /第一句先给结论/, "提示要求结论在第一句");
+  assert.match(hint, /括注[\s\S]*第二句/, "口径说明放括注或第二句");
+  assert.doesNotMatch(hint, /回答第一句写明「按/, "不再要求第一句写口径");
   await repo(UserMemories).delete({ workspaceId: ws, userId: owner.userId });
 });
 
@@ -271,7 +275,9 @@ test("口径闸：跳过 → 按默认口径算并写明「你没指定」；说
   await app.request(`/actions/${act.id}/answer`, "POST", { skipped: true });
   await app.waitRun(runId);
   const out = jsonOf(seen.at(-1)!.toolResults.at(-1)!.content);
-  assert.match(out.answerNotes.join("\n"), /按平台口径（你没指定）/);
+  assert.match(out.answerNotes.join("\n"), /按平台口径，你没指定/);
+  assert.match(out.answerNotes.join("\n"), /第一句先给结论/, "跳过时也是结论在第一句，口径说明放括注或第二句");
+  assert.doesNotMatch(out.answerNotes.join("\n"), /回答第一句写明「按/);
 
   seen.length = 0;
   model.setScript("kumi-ask", (i) => {

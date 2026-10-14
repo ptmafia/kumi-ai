@@ -1014,7 +1014,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           const { runOf } = await import("../engine/run-context.ts");
           const tz = runOf(toolContext.runId)?.timeZone || undefined;
           const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetched)).replace(", ", " ");
-          out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答第一句写明「截至 ${at} 实时查询」，出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
+          out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
         }
         // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
         if (lang !== "zh") {

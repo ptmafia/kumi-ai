@@ -7,7 +7,7 @@
 import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
-import { basisField, basisInputs, memoryResolvedFamilies, unresolvedFamilies } from "../ontology/basis.ts";
+import { basisField, basisInputs, basisPlacement, memoryResolvedFamilies, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
@@ -58,7 +58,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const remembered = docIntent(userText) ? [] : memoryResolvedFamilies(tc.ontology, userText, inputs, ids);
     for (const r of remembered)
       // i18n-ignore：给模型看的提示
-      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；回答第一句写明「按${r.label}（你之前说过默认用它）」。`);
+      parts.push(`「${r.family.term}」有 ${r.family.variants.length} 个口径（${r.family.variants.map((v) => v.label).join(" / ")}），用户的个人记忆里有偏好「${r.memory}」：直接按「${r.label}」算，不要再问口径，也不要几个口径都算；${basisPlacement(`按${r.label}，你之前说过默认用它`)}。`);
     if (sceneAsk || families.length) {
       const properties: Record<string, unknown> = {};
       if (sceneAsk) properties.scene = sceneQuestionField(sceneAsk, lang);
@@ -68,7 +68,7 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
       const why = [
         sceneAsk ? sceneNote(sceneAsk) : "",
         families.length
-          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，回答第一句写明「按…（你没指定）」。`
+          ? `${families.map((f) => `「${f.term}」有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}）`).join("；")}，用户没指明、会话里没选过、个人记忆里也没有偏好：先问再算，不要几个口径都算，也不要自己挑。用户跳过时按默认口径（${families.map((f) => f.variants.find((v) => v.name === f.fallback)?.label).join("、")}）算，${basisPlacement("按…，你没指定")}。`
           : "",
       ]
         .filter(Boolean)

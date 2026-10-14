@@ -6,7 +6,7 @@
 // 用户问到这个族、却没指明用哪个口径时，必须先用 ask_user 问一次（单选，选项是各口径名 + 一句说明，按用户的语言写）：
 //   - 「指明了」：这句话里说了某个口径（「平台口径」「归因 ROAS」「platform」），或说「两种口径都要」；
 //     本会话之前的提问卡选过（会话偏好，从 actions 表里读，重启也在）；个人记忆里有「说 ROAS 默认用平台口径」这类偏好。
-//   - 用户在卡片上跳过：按默认口径算（平台口径优先，否则族里第一个），回答首句写明「按X（你没指定）」。
+//   - 用户在卡片上跳过：按默认口径算（平台口径优先，否则族里第一个），回答写明「按X（你没指定）」（结论在第一句，口径放括注或第二句，basisPlacement）。
 //   - 没人能回答（API、应用、评估）：同样按默认口径算并写明。
 // 两处落实：一条消息开始时的隐藏提示（basisHintText，模型在算之前就拿到现成的提问表单）；compute_metric 的服务端闸
 // （basisGate：没指明就不算，返回同一张表单）。用户在卡片上选了以后，记成会话偏好，个人记忆开着时也写进个人记忆。
@@ -272,7 +272,7 @@ export function blockedNote(f: BasisFamily): string {
   return (
     `「${f.term}」在本体里有 ${f.variants.length} 个口径（${f.variants.map((v) => v.label).join(" / ")}），用户没指明、会话里没选过、个人记忆里也没有偏好：先调用 ask_user 问一次再算。` +
     "title 与 form 原样用 question 里的（选项已经按用户的语言写好，不要改成别的语言，也不要加推荐项）；用户选了哪个就只算哪个。" +
-    `用户在卡片上跳过时按「${f.variants.find((v) => v.name === f.fallback)?.label}」算，回答第一句写明「按${f.variants.find((v) => v.name === f.fallback)?.label}（你没指定）」。不要两个口径都算，也不要自己挑一个。`
+    `用户在卡片上跳过时按「${f.variants.find((v) => v.name === f.fallback)?.label}」算，${basisPlacement(`按${f.variants.find((v) => v.name === f.fallback)?.label}，你没指定`)}。不要两个口径都算，也不要自己挑一个。`
   );
 }
 
@@ -287,12 +287,20 @@ export function resolvedNote(f: BasisFamily, r: BasisResolution, metric: string,
     case "answered":
       return `用户在提问卡上选了「${l}」：回答里写明用的是这个口径${remembered ? `；已记成用户的偏好（个人记忆「${remembered}」），回答末尾用一句话告诉用户以后默认用它、不对可以在个性化里改` : ""}`;
     case "memory":
-      return `按用户个人记忆里的偏好「${r.memory}」用了「${l}」，没有再问：回答第一句写明「按${l}（你之前说过默认用它）」`;
+      return `按用户个人记忆里的偏好「${r.memory}」用了「${l}」，没有再问：${basisPlacement(`按${l}，你之前说过默认用它`)}`;
     case "skipped":
-      return `用户跳过了口径的选择：按「${l}」算，回答第一句写明「按${l}（你没指定）」，并说一句另一个口径也能算`;
+      return `用户跳过了口径的选择：按「${l}」算，${basisPlacement(`按${l}，你没指定`)}，并说一句另一个口径也能算`;
     case "nobody":
-      return `这次没人能回答提问：按「${l}」算，回答第一句写明「按${l}（没有指定口径，默认用它）」`;
+      return `这次没人能回答提问：按「${l}」算，${basisPlacement(`按${l}，没有指定口径，默认用它`)}`;
   }
+}
+
+/**
+ * 口径说明放哪儿（门槛 H01「先给结论」与 A03 / A10「写明口径」同时成立，2026-10-14 主线定）：结论永远在第一句，
+ * 口径说明放进这一句的括注，或紧跟的第二句；不拿口径说明开头。
+ */
+export function basisPlacement(phrase: string): string {
+  return `回答第一句先给结论，把「${phrase}」放进这一句的括注（例如「上周 ROAS 2.3（${phrase}）」）或紧跟的第二句；不要拿口径说明开头`;
 }
 
 /** 只有一个口径的指标：回答里写明用的是哪个口径 */

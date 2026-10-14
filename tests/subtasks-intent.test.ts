@@ -98,3 +98,19 @@ test("指令与结果：子任务不提问、不保存发布、数字只来自�
   assert.deepEqual(out.subtasks, [{ title: "A", status: "completed", result: "A 的结论" }, { title: "B", status: "failed", reason: "模型出错" }]);
   assert.match(out.next, /没做成的如实说明/);
 });
+
+test("核对：子任务算出的指标数也记到父运行上（父运行的回答引用子任务交回的数时照样核对）", async () => {
+  const { registerRun } = await import("../server/engine/run-context.ts");
+  const { noteComputed, computedOfRun } = await import("../server/ontology/grounding.ts");
+  const offP = registerRun({ runId: "run_gp_parent" } as never);
+  const offC = registerRun({ runId: "run_gp_child", parentRunId: "run_gp_parent" } as never);
+  try {
+    noteComputed("run_gp_child", { metric: { name: "spend", title: "花费" }, rows: [{ group: "meta", value: 253200 }], total: { value: 253200 } });
+    assert.ok(computedOfRun("run_gp_child").length === 1);
+    assert.ok(computedOfRun("run_gp_parent").length === 1, "父运行也记下了");
+    assert.equal(computedOfRun("run_gp_other").length, 0);
+  } finally {
+    offC();
+    offP();
+  }
+});

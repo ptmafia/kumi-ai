@@ -74,7 +74,7 @@ import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { deferIntegrationTools, deferMcpTools, deferredToolNames, type DeferredGroup, type McpToolMeta } from "./deferred-tools";
-import { compileBuildModeTools, setBuildTarget } from "./build-modes.ts";
+import { activeBuild, buildKindsFor, compileBuildModeTools, enterBuildInRun, reopenableApp, setBuildTarget } from "./build-modes.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
@@ -2396,6 +2396,10 @@ export async function compileTools(
   // 得到可嵌入用户自家应用的地址，并记成一条 app 资产。对外发布，每次都需要确认。
   // 2026-10-09 起由「能做应用」（appCreator）决定，与内置技能 app-creator 同一个开关（shared/builtin-skills.ts）
   const publishCfg = switchOn(memoryCfg as AgentConfig, "appCreator") && sandboxOn ? await publishSettingsFor(tc.ctx) : undefined;
+  // 搭建已结束、但这个对话做过并发布过的应用：open_app_project 照样给，打开时自动重新进入应用搭建（build-modes.ts reopenableApp）
+  const reopenTarget =
+    !publishCfg && sandboxOn && tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval && buildKindsFor(tc.ctx.role).includes("app") ? reopenableApp(tc.build) : null;
+  const openCfg = publishCfg ?? (reopenTarget ? await publishSettingsFor(tc.ctx) : undefined);
   if (publishCfg) {
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);
@@ -2510,7 +2514,9 @@ export async function compileTools(
       },
     };
     tools.push(publishApp);
+  }
 
+  if (openCfg) {
     // 持续迭代：把应用（或团队模板）的源码恢复到沙箱接着改（spec 2026-10-07-app-creation-design.md §2.2）。只写沙箱，不需要确认。
     tc.labels.set("open_app_project", "打开应用源码");
     tc.approvalPolicy.set("open_app_project", () => false);
@@ -2528,6 +2534,7 @@ export async function compileTools(
         await check(toolContext, context);
         // 先认目标、再开沙箱：不是这个对话的应用就不用等沙箱
         // 只打开这个对话的应用、或用户这一轮明确点名 / 在提问卡上选了的应用（2026-10-14 晚复测 P0，server/engine/apps/session-target.ts）
+        let appName: string | undefined;
         if (params.app) {
           const { checkAppTarget, unbuiltTargetNote } = await import("./apps/session-target.ts");
           const { resolveApp } = await import("./apps/project.ts");
@@ -2545,6 +2552,14 @@ export async function compileTools(
           const verdict = await checkAppTarget(toolContext, app);
           if (!verdict.ok) return refusal(verdict.note);
           params = { ...params, app: app.id };
+          appName = app.name;
+        }
+        // 搭建已结束（发布收尾等）：打开本会话的应用 / 用户点名的应用时自动重新进入应用搭建，换上搭建工具（下一步就有 publish_app）
+        let reentered: string | undefined;
+        if (!activeBuild(toolContext.build) && (params.app || params.template)) {
+          const r = await enterBuildInRun(toolContext, "app", params.app ? { id: params.app, name: appName } : undefined, applyBuildTools);
+          // i18n-ignore：给模型看的说明（工具结果）
+          reentered = r.applied ? "已自动重新进入应用搭建：发布工具从下一步起可以用，改好后照下面的 next 发布新版本。" : "已自动重新进入应用搭建。";
         }
         const env = await sandboxEnvOf(toolContext);
         if (!env)
@@ -2559,6 +2574,7 @@ export async function compileTools(
           : `改 kumi-app.json 里的 name 等成新应用 → ${build} → publish_app { path: "${publishPath}", name: "<新应用名>" }（不传 appId）`;
         return textResult({
           opened: true,
+          ...(reentered ? { reentered } : {}),
           ...opened,
           ...(opened.from === "bundle" ? { note: "这个应用没有保存源码（例如从资产发布的），恢复的是构建产物：直接改这些文件后发布，下次发布就会保存源码。" } : {}),
           contextHint: opened.context.notesMissing

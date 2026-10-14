@@ -114,3 +114,18 @@ test("核对：子任务算出的指标数也记到父运行上（父运行的�
     offP();
   }
 });
+
+test("交回的指标数：子任务里 compute_metric 成功的结果压成卡片能 $ref 的样子（指标、期间、分组、每行的值），失败与别的工具跳过", async () => {
+  const { metricNumbersOf } = await import("../server/engine/subtasks.ts");
+  const ok = { metric: { name: "spend", title: "花费" }, period: { from: "2026-10-05", to: "2026-10-11" }, groupBy: ["platform"], rows: [{ group: { platform: "meta" }, value: 253200, previous: 250000, numerator: 1 }], total: { value: 253200, previous: 250000, numerator: 9 } };
+  const msgs = [
+    { role: "toolResult", toolName: "describe_ontology", content: [{ type: "text", text: "{}" }] },
+    { role: "toolResult", toolName: "compute_metric", content: [{ type: "text", text: "[step:x]" }, { type: "text", text: JSON.stringify(ok) }] },
+    { role: "toolResult", toolName: "compute_metric", isError: true, content: [{ type: "text", text: JSON.stringify(ok) }] },
+    { role: "toolResult", toolName: "compute_metric", content: "不是 JSON" },
+  ];
+  assert.deepEqual(metricNumbersOf(msgs), [{ metric: "花费", period: ok.period, groupBy: ["platform"], rows: [{ group: { platform: "meta" }, value: 253200, previous: 250000 }], total: { value: 253200, previous: 250000 } }]);
+  const out = JSON.parse(subtaskResultFor({ subtasks: [{ index: 0, title: "A", goal: "a", status: "completed", tools: [] }], parallel: 1, budget: { tokens: 1, used: 0 } }, new Map([[0, "结论"]]), new Map([[0, metricNumbersOf(msgs)]])));
+  assert.equal(out.subtasks[0].numbers[0].total.value, 253200);
+  assert.match(out.next, /\$ref/);
+});

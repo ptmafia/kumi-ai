@@ -75,19 +75,58 @@ export function subtaskPrompt(p: Pick<SubtaskPlan, "title" | "output">, o: { tot
   ].join("\n");
 }
 
-/** 给模型的结果：每件的状态与交回的内容（没做成的写原因），加一句怎么汇总 */
-export function subtaskResultFor(details: SubtaskDetails, answers: ReadonlyMap<number, string>): string {
+/** 子任务算出的一个指标（compute_metric 的结果压缩成卡片能 $ref 的样子） */
+export type SubtaskNumber = { metric: string; period?: unknown; groupBy?: unknown; filters?: unknown; rows?: { group?: unknown; value?: unknown; previous?: unknown }[]; total?: { value?: unknown; previous?: unknown } };
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const blockText = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
+
+/**
+ * 子 conversation 里 compute_metric 成功的结果（按先后，最多 limit 个；每个最多 20 行）：交回给 Kumi，卡片用 $ref 引用这次 run_subtasks 的结果，
+ * 不用为了出卡片再算一遍。认不出 JSON 的结果跳过。
+ */
+export function metricNumbersOf(messages: readonly { role?: string; toolName?: string; isError?: boolean; content?: unknown }[], limit = 12): SubtaskNumber[] {
+  const out: SubtaskNumber[] = [];
+  for (const m of messages) {
+    if (out.length >= limit) break;
+    if (m.role !== "toolResult" || m.toolName !== "compute_metric" || m.isError) continue;
+    const text = blockText(m.content);
+    const at = text.indexOf("{");
+    if (at < 0) continue;
+    let r: unknown;
+    try {
+      r = JSON.parse(text.slice(at, text.lastIndexOf("}") + 1));
+    } catch {
+      continue;
+    }
+    if (!isObj(r) || !isObj(r.metric)) continue;
+    const pick = (x: unknown) => (isObj(x) ? { ...(x.group !== undefined ? { group: x.group } : {}), ...(x.value !== undefined ? { value: x.value } : {}), ...(x.previous !== undefined ? { previous: x.previous } : {}) } : {});
+    out.push({
+      metric: String(r.metric.title ?? r.metric.name ?? ""),
+      ...(r.period !== undefined ? { period: r.period } : {}),
+      ...(r.groupBy !== undefined ? { groupBy: r.groupBy } : {}),
+      ...(r.filters !== undefined ? { filters: r.filters } : {}),
+      ...(Array.isArray(r.rows) ? { rows: r.rows.slice(0, 20).map(pick) } : {}),
+      ...(isObj(r.total) ? { total: pick(r.total) } : {}),
+    });
+  }
+  return out;
+}
+
+/** 给模型的结果：每件的状态与交回的内容（没做成的写原因）、算出的指标数，加一句怎么汇总 */
+export function subtaskResultFor(details: SubtaskDetails, answers: ReadonlyMap<number, string>, numbers: ReadonlyMap<number, SubtaskNumber[]> = new Map()): string {
   const n = details.subtasks.length;
   const done = details.subtasks.filter((x) => x.status === "completed").length;
   const items = details.subtasks.map((x: SubtaskInfo) => ({
     title: x.title,
     status: x.status,
     ...(x.status === "completed" ? { result: cut(answers.get(x.index) ?? "", 12_000) } : { reason: x.error ?? "" }),
+    ...(numbers.get(x.index)?.length ? { numbers: numbers.get(x.index) } : {}),
   }));
   // i18n-ignore：给模型看的工具结果
   const note =
     done === n
-      ? "全部做完。把几件的结果汇总成一个回答给用户：第一句是总结论，再按件写要点；数字照各件结果原样引用，不要重新加减。要保存、发布、确认的由你来做。"
+      ? "全部做完。把几件的结果汇总成一个回答给用户：第一句是总结论，再按件写要点；数字照各件结果原样引用，不要重新加减，也不要为了出卡片再算一遍——卡片里的数用 $ref 引用这次结果里 subtasks[序号].numbers 的值（sources 写这次结果的 [step:…] id）。要保存、发布、确认的由你来做。"
       : done === 0
         ? "一件都没有做成：按原因判断——能自己做的就自己按顺序做，做不了的如实告诉用户缺什么。"
         : `${n} 件里做完 ${done} 件：先用做完的汇总回答；没做成的如实说明原因，能自己补做的就自己补，不要编没拿到的数。`;

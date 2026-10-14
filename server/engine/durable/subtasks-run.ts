@@ -32,7 +32,7 @@ import type { ToolContext } from "../tools.ts";
 import { currentToolApi } from "./tools.ts";
 import { kumiHost, usageOf } from "./kumi-run.ts";
 import { attachChildRun, ensureRunRow, finishChildRun, settledResult, type Attached, type ChildResult, type ContextAt } from "./subagent.ts";
-import { planSubtasks, subtaskPrompt, subtaskResultFor, type SubtaskPlan, type SubtaskSpec } from "../subtasks.ts";
+import { metricNumbersOf, planSubtasks, subtaskPrompt, subtaskResultFor, type SubtaskNumber, type SubtaskPlan, type SubtaskSpec } from "../subtasks.ts";
 import type { SubtaskDetails, SubtaskInfo, SubtaskLimits } from "../../../shared/subtasks.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -137,6 +137,7 @@ export async function runSubtasks(call: SubtasksCall): Promise<SubtasksOutcome |
 
   const infos: SubtaskInfo[] = plans.map((p) => ({ index: p.index, title: p.title, goal: p.goal, status: "queued", tools: p.tools, ...(p.denied.length ? { denied: p.denied } : {}) }));
   const answers = new Map<number, string>();
+  const numbers = new Map<number, SubtaskNumber[]>();
   const details = (): SubtaskDetails => ({ subtasks: infos, parallel, budget: { tokens: call.limits.tokenBudget, used: usedTokens }, ...(degraded ? { degraded } : {}) });
   const publish = () => void api.details(JSON.parse(JSON.stringify(details())), context).catch(() => undefined);
 
@@ -154,12 +155,12 @@ export async function runSubtasks(call: SubtasksCall): Promise<SubtasksOutcome |
   const stopped = () => !!(context as { abortSignal?: AbortSignal }).abortSignal?.aborted || harnessCancelReasons.has(parentRunId) || !!tc.abortSignal?.aborted;
   if (stopped()) {
     for (const x of infos) Object.assign(x, { status: "skipped", error: REASON.stopped });
-    return { text: subtaskResultFor(details(), answers), details: details() };
+    return { text: subtaskResultFor(details(), answers, numbers), details: details() };
   }
   if (parallel === 0) {
     for (const x of infos) Object.assign(x, { status: "skipped", error: REASON.busy });
     publish();
-    return { text: subtaskResultFor(details(), answers), details: details() };
+    return { text: subtaskResultFor(details(), answers, numbers), details: details() };
   }
 
   // 子 conversation：一次提交建好全部（重跑时按所有权索引找回同一批，按编号排序就是序号）；新建时工具换成这件声明的那几个
@@ -258,6 +259,10 @@ export async function runSubtasks(call: SubtasksCall): Promise<SubtasksOutcome |
       const finishedAt = Date.now();
       await finishChildRun({ s, ctx: tc.ctx, conversationId, childRunId, parentRunId, target: agent, result, extra: { subtask: { ...subtask, durationMs: finishedAt - startedAt } } });
       if (result.status === "completed") answers.set(i, result.answer);
+      // 它算出的指标数：交回给 Kumi（卡片 $ref 引用，不用再算一遍）
+      const view = await (await s.harness.conversation(conversationId, cc))?.context(cc).catch(() => null);
+      const nums = view ? metricNumbersOf(view.messages as never) : [];
+      if (nums.length) numbers.set(i, nums);
       Object.assign(info, { status: result.status, finishedAt, durationMs: finishedAt - startedAt, ...(result.status !== "completed" ? { error: redactSecrets(result.error) || result.status } : {}) });
     } catch (e) {
       // 这一件出错（建子运行、接计量、提交）：只影响它自己
@@ -303,7 +308,7 @@ export async function runSubtasks(call: SubtasksCall): Promise<SubtasksOutcome |
     clearInterval(budgetTimer);
   }
   publish();
-  return { text: subtaskResultFor(details(), answers), details: details() };
+  return { text: subtaskResultFor(details(), answers, numbers), details: details() };
 }
 
 /** 子运行行落定后的用量（界面按子任务列出） */

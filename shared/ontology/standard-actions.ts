@@ -25,6 +25,16 @@ export type StandardActionSpec = {
   aggregate?: { param: string; value: string; /** 汇总取数时的页大小（每行小，一页多取一些） */ pageSize?: number };
   /** 实时取数时同一个来源最多同时取几块日期（不写 = 全局上限 ONTOLOGY_LIVE_CONCURRENCY）：按平台限流定 */
   concurrency?: number;
+  /**
+   * 逗号分隔的字段列表在 input 的哪里（例如 Meta 的 /fields）：实时取数只请求这次用得到的字段（server/ontology/live.ts pruneFields）。
+   * 只给「字段多少不改变返回哪些行」的动作写（Meta insights 按投放对象与日期出行；GAQL、GA4 会省略所选指标全为 0 的行，不写）
+   */
+  fieldsParam?: string;
+  /**
+   * 动作接受的最大页大小：按日期逐日取数时用它，一块日期尽量一页取完——按「要几页」切块，不按天切（server/ontology/live.ts）。
+   * 不写 = 按页大小约定，切块按并发
+   */
+  pageMax?: number;
   note?: string;
   /** 参数 JSON Schema 片段（与 integration-creator 参考文件里的示例定义一致，去掉 description）；模块加载时从 STANDARD_INPUTS 填上 */
   input?: JsonSchemaFragment;
@@ -80,6 +90,8 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     // 再小会让每块都不满一页、白占实时查询的调用次数（每块至少一次）
     rangeChunkDays: 31,
     aggregate: { param: "/time_increment", value: "all_days", pageSize: 500 },
+    fieldsParam: "/fields",
+    pageMax: 500,
     note: "time_range 是 JSON 串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；按 31 天切块",
   },
   { platform: "google_ads", name: "list_accessible_customers", method: "GET", path: "/customers:listAccessibleCustomers", inputs: [], page: NONE },

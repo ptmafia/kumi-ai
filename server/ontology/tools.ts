@@ -1185,6 +1185,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           const tz = runOf(toolContext.runId)?.timeZone || undefined;
           const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetched)).replace(", ", " ");
           out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
+          // 短期缓存命中（server/ontology/live-cache.ts）：取数时间就是当初那次，如实说「数据取于 N 秒前」，不说成刚刚现取
+          const age = (out as { dataAgeSeconds?: number }).dataAgeSeconds;
+          if (age !== undefined) out!.answerNotes.push(`这次的数是 ${age} 秒前取的（同样的问题 2 分钟内直接复用，含今天的 1 分钟内），用户要最新的数可以过一会儿再问`);
         }
         // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
         if (lang !== "zh") {

@@ -18,6 +18,12 @@
 // 超出返回 truncated、覆盖率与停下的原因（deadline 到时限 / budget 调用次数 / rows 条数上限 / partial 有日期块没取到）。
 // 某块超时、连不上、平台 5xx / 429：在剩余时限内自动重试一次；仍失败就记下这一块、其余块照常取，结果标 partial（按取到的天数算覆盖率）。
 // 错误按来源记下（缺集成 → 引导到「集成构建」；没连接 / 凭据被拒 → 引导去连接），只有全部来源都失败才整次失败。
+// 提速（fix/stab-c1，3008 走查 P1-1）：
+//   - 字段按需：调用方给了要用的属性（LiveQuery.fields，指标计算按度量给），标准动作声明了字段列表参数（Meta insights 的 fields）时，
+//     只请求用得到的字段——只要花费时不带 actions / action_values（一页从 10–20 秒降到几秒）；只去掉只被没用到的数值属性引用的字段。
+//   - 逐日取数按页数切块：标准动作声明了 pageMax（Meta insights 500）时，一块日期尽量一页取完（按这个来源上次每天多少行估），
+//     不再把 7 天切成 7 个单天块；单次响应过大仍按上面的规则自动二分。
+//   - 缓存与合并、按平台限流与退避：见 live-cache.ts。
 import { ApiError, resources, type Context } from "../store";
 import { callIntegration, engineMaxResponseBytes, formatBytes, integrationTimeoutMs } from "../integrations/engine.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
@@ -36,6 +42,7 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, SourceBinding } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime } from "./runtime.ts";
+import { acquirePlatform, cacheGet, cacheKeyOf, cachePut, liveCacheTodayTtlMs, liveCacheTtlMs, liveGeneration, notePlatformOk, notePlatformThrottled, singleFlight } from "./live-cache.ts";
 
 /** 每次查询最多这么多条 */
 export const LIVE_MAX_ROWS = 1000;
@@ -73,6 +80,8 @@ function envNumber(name: string, fallback: number): number {
   const v = Number(process.env[name]);
   return Number.isFinite(v) && v > 0 ? v : fallback;
 }
+/** 开关（默认开，写 0 关掉）：ONTOLOGY_LIVE_PRUNE_FIELDS 字段按需、ONTOLOGY_LIVE_PAGE_CHUNKS 按页数切块。出问题时可以单独关掉回到原来的取法 */
+const switchOn = (name: string) => process.env[name] !== "0";
 
 /** 截断时停下的原因：deadline 到时限、budget 调用次数用完、rows 条数到上限、partial 有日期块（或页）重试后仍没取到 */
 export type LiveStop = "deadline" | "budget" | "rows" | "partial";
@@ -163,7 +172,10 @@ export function tooLargeError(name: string, o: { day?: string; size?: number }):
 
 export type LiveResult = {
   rows: LiveRow[];
+  /** 取数时刻（缓存命中时是当初取数的时刻） */
   fetchedAt: number;
+  /** 命中了短期缓存：数据是多少毫秒前取的（现取的没有这个字段） */
+  cacheAgeMs?: number;
   truncated: boolean;
   /** 实际查的日期范围（没给范围、调用又需要时是默认的最近 30 天） */
   range?: DateRange;
@@ -197,6 +209,10 @@ export type LiveQuery = {
    * 每块不再按天拆成多行，也不为并行再把日期切细（复测 P2）。行的日期是那一块的第一天
    */
   aggregate?: boolean;
+  /**
+   * 这次用得到的属性（指标计算按度量、筛选、分组给）：标准动作声明了字段列表参数时只请求用得到的字段。不给 = 全部字段
+   */
+  fields?: string[];
 };
 
 /** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状） */
@@ -299,6 +315,58 @@ export function metaTooMuchData(platform: Platform, status: number, data: unknow
   return !!err && (err.error_subcode === 1487534 || (typeof err.message === "string" && /reduce the amount of data/i.test(err.message)));
 }
 
+/**
+ * Meta 限流（https://developers.facebook.com/docs/graph-api/overview/rate-limiting ）：HTTP 400 / 403 带 code 4、17、32、613、80000–80014，
+ * 不是 429。按限流处理（退避后重试一次），不当成「动作有问题」。
+ */
+export function metaThrottled(platform: Platform, status: number, data: unknown): boolean {
+  if (platform !== "meta" || status < 400 || !data || typeof data !== "object") return false;
+  const code = Number((data as { error?: { code?: unknown } }).error?.code);
+  return [4, 17, 32, 613].includes(code) || (code >= 80000 && code <= 80014);
+}
+
+/** 从映射式里收集引用的 JSON Pointer（path / find.path 之外的常量不算） */
+function mapPointers(m: unknown): string[] {
+  if (typeof m === "string") return [m];
+  if (!m || typeof m !== "object" || "const" in m) return [];
+  const p = (m as { path?: unknown }).path;
+  return typeof p === "string" ? [p] : [];
+}
+
+const NUMERIC = new Set(["number", "currency", "percentage"]);
+
+/**
+ * 字段按需：input[param] 是逗号分隔的字段列表时，去掉只被「这次用不到的数值属性」引用的字段（例如只要花费时去掉 actions、action_values）。
+ * 没被任何属性引用的字段、被非数值属性（编号、名称、日期、币种）引用的字段一律保留（它们决定行与主键）；至少留一个字段。
+ * 列表里有模板（{{…}}）或不是字符串时原样返回。
+ */
+export function pruneFields(input: Record<string, unknown>, param: string, map: Record<string, unknown>, props: Pick<PropertyDef, "name" | "type">[], needed: Iterable<string>): Record<string, unknown> {
+  const list = getPointer(input, param);
+  if (typeof list !== "string" || list.includes("{{")) return input;
+  const need = new Set(needed);
+  const typeOf = new Map(props.map((p) => [p.name, p.type]));
+  /** 字段 → 引用它的属性 */
+  const users = new Map<string, string[]>();
+  for (const [prop, expr] of Object.entries(map))
+    for (const ptr of mapPointers(expr)) {
+      const head = ptr.split("/")[1];
+      if (head) users.set(head, [...(users.get(head) ?? []), prop]);
+    }
+  const tokens = list.split(",").map((x) => x.trim()).filter(Boolean);
+  const keep = tokens.filter((tok) => {
+    const by = users.get(tok);
+    if (!by?.length) return true;
+    return by.some((p) => need.has(p) || !NUMERIC.has(typeOf.get(p) ?? ""));
+  });
+  if (!keep.length || keep.length === tokens.length) return input;
+  return setPointer(input, param, keep.join(","));
+}
+
+/** 按页数切块时，不知道一个来源每天多少行时的估计 */
+const ROWS_PER_DAY_GUESS = 50;
+/** 每个来源上次每天多少行（工作空间 + 集成 + 来源）：按页数切块用；没有下推筛选的取数才记 */
+const rowsPerDay = new Map<string, number>();
+
 /** 一个来源要不要日期：调用参数里用了 {{range.x}} */
 const usesRange = (input: unknown) => templateVars(input).some((v) => v.startsWith("range."));
 
@@ -326,8 +394,8 @@ function constantsMatch(s: SourceBinding, conds: Condition[]): boolean {
   });
 }
 
-/** 一块日期（不按日期取数的来源只有一块、range 为空）：取到的行按块存，最后按日期顺序合并；failed = 重试后仍没取到 */
-type Job = { range?: DateRange; rows: LiveRow[]; done: boolean; failed?: boolean };
+/** 一块日期（不按日期取数的来源只有一块、range 为空）：取到的行按块存，最后按日期顺序合并；failed = 重试后仍没取到；items = 平台回了几条（筛选前） */
+type Job = { range?: DateRange; rows: LiveRow[]; done: boolean; failed?: boolean; items?: number };
 
 /** 重试一次可能就好的失败：超时、连不上、平台 5xx、限流 */
 const transient = (e: LiveSourceError) => e.code === "unreachable" || e.code === "rate_limited" || (e.code === "platform_error" && (e.status ?? 0) >= 500);
@@ -358,6 +426,7 @@ async function runSource(
     object?: Record<string, unknown>;
     params?: Record<string, unknown>;
     aggregate?: boolean;
+    fields?: string[];
   },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
@@ -394,13 +463,24 @@ async function runSource(
   const adjusted: LiveAdjusted = { retries: 0 };
   const props = t.properties.filter((p) => !p.retired);
   const byName = new Map(props.map((p) => [p.name, p]));
-  let base = pushDown(s, structuredClone(s.input ?? {}), o.conds);
+  const raw0 = structuredClone(s.input ?? {});
+  let base = pushDown(s, raw0, o.conds);
+  /** 有筛选下推（只取了一部分）：不记每天多少行 */
+  const narrowed = base !== raw0;
+  // 字段按需（调用方给了要用的属性、标准动作声明了字段列表参数）
+  if (o.fields && spec?.fieldsParam && switchOn("ONTOLOGY_LIVE_PRUNE_FIELDS")) base = pruneFields(base, spec.fieldsParam, s.map, props, o.fields);
   // 只要合计：按整段日期汇总（标准动作声明了怎么改、来源里本来就有这个参数时）
   const agg = o.aggregate && spec?.aggregate && getPointer(base, spec.aggregate.param) !== undefined ? spec.aggregate : null;
   if (agg) base = setPointer(base, agg.param, agg.value);
   // 汇总后每行很小（不再带每天的数组）：页大小放大，少翻几页（每页 10–20 秒）；响应仍过大时下面照样减半
   if (agg?.pageSize && curSize && sizeParam) curSize = Math.max(curSize, agg.pageSize);
   const needRange = usesRange(base);
+  // 按页数切块：逐日取数（不汇总）时页大小用动作接受的最大值，一块日期尽量一页取完
+  // （要的条数一页约定的页大小就装得下时不放大）
+  const dense = !agg && !!spec?.pageMax && !!sizeParam && !!curSize && needRange && o.share > curSize && switchOn("ONTOLOGY_LIVE_PAGE_CHUNKS");
+  if (dense) curSize = Math.max(curSize!, spec!.pageMax!);
+  const densityKey = `${ctx.workspaceId}|${integ.id}|${s.id}`;
+  const gateKey = `${ctx.workspaceId}|${integ.id}`;
   // 带时刻的时间属性：平台按它自己的时区理解日期，下推时两边各放宽一天，再在内存里按指标时区精确过滤
   const timeProp = t.timeProperty ? byName.get(t.timeProperty) : undefined;
   const pushRange = o.range && timeProp?.type === "datetime" ? { from: addDays(o.range.from, -1), to: addDays(o.range.to, 1) } : o.range;
@@ -412,7 +492,12 @@ async function runSource(
     // 来源没写时按标准动作的上限（复测 P1-1：套包保存失败的老本体没有 rangeChunkDays，长区间整段去取）
     let span = s.rangeChunkDays ?? spec?.rangeChunkDays ?? days;
     // 汇总取数每块只有「每个对象一行」，不为并行再切细（切细只会多出同样多的行和调用）
-    if (!agg && lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
+    // 按页数切块：每块的天数 = 一页能装下几天（按这个来源上次每天多少行估）；块多于一块时照常并行
+    if (dense) {
+      // 一页装得下几天；再把块分匀（11 天、一页装 10 天 → 6 + 5，不是 10 + 1）
+      const fit = Math.min(span, Math.max(1, Math.floor(curSize! / (rowsPerDay.get(densityKey) ?? ROWS_PER_DAY_GUESS))));
+      span = Math.ceil(days / Math.ceil(days / fit));
+    } else if (!agg && lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
     if (span < days) initial = chunkRange(pushRange, span);
   }
   const jobs: Job[] = initial.map((range) => ({ range, rows: [], done: false }));
@@ -475,9 +560,11 @@ async function runSource(
       const left = o.deadlineAt - Date.now();
       if (!retried && left > 0) {
         retried = true;
-        // 重试的这次不占预算；稍等一下（限流时多等一点），不超过剩下时限的四分之一
+        // 重试的这次不占预算；稍等一下，不超过剩下时限的四分之一。限流时这个集成进入退避（1、2、4、8 秒），
+        // 同一工作空间对它的其余调用也等退避结束（下一次调用前在 acquirePlatform 里等）
         budget = Math.min(o.maxCalls, budget + 1);
-        await new Promise((r) => setTimeout(r, Math.min(err.code === "rate_limited" ? 1000 : 200, left / 4)));
+        if (err.code === "rate_limited") notePlatformThrottled(gateKey);
+        else await new Promise((r) => setTimeout(r, Math.min(200, left / 4)));
         return !o.deadline.aborted;
       }
       job.failed = true;
@@ -492,12 +579,23 @@ async function runSource(
       const left = o.deadlineAt - Date.now();
       if (o.deadline.aborted || left <= 0) return stop("deadline");
       let res;
+      // 同一工作空间对同一个集成的在途调用有上限，限流退避期间先等（到时限或取消就停下）
+      const release = await acquirePlatform(gateKey, signal);
+      if (!release) {
+        if (o.signal?.aborted) throw o.signal.reason;
+        return stop("deadline");
+      }
+      const leftNow = o.deadlineAt - Date.now();
+      if (leftNow <= 0) {
+        release();
+        return stop("deadline");
+      }
       try {
         used++;
         report.calls++;
         // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB；
         // 单次时限按剩下的时限给：指标计算（60 秒）不被单次 30 秒卡住，交互式不超过 INTEGRATION_TIMEOUT_MS
-        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? left : Math.min(integrationTimeoutMs(), left) });
+        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? leftNow : Math.min(integrationTimeoutMs(), leftNow) });
       } catch (e) {
         if (o.signal?.aborted) throw e;
         // 单次时限就是剩下的时限：超时 = 到时限
@@ -507,15 +605,29 @@ async function runSource(
           return;
         }
         throw e;
+      } finally {
+        release();
       }
       if (report.error) return;
       const overLimit = res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data);
       if (!res.ok && !overLimit) {
-        if (await onError(errorOfStatus(res.status, integ))) continue;
+        if (await onError(metaThrottled(platform, res.status, res.data) ? errorOfStatus(429, integ) : errorOfStatus(res.status, integ))) continue;
         return;
       }
+      notePlatformOk(gateKey);
       retried = false;
       if (overLimit) {
+        // 按页数切块时放大的页太大：先退回约定的页大小（一次），再走下面的拆日期、减半
+        if (size && sizeParam && pageSize && size > pageSize) {
+          size = pageSize;
+          curSize = Math.min(curSize ?? size, size);
+          adjusted.retries++;
+          adjusted.pageSize = curSize;
+          input = setPointer(input, sizeParam, size);
+          if (style === "page") input = setPointer(input, s.page!.param, (pageNo = firstPage));
+          budget = Math.min(o.maxCalls, Math.max(budget + 1, used + Math.ceil((o.share - count) / size)));
+          continue;
+        }
         // 单次响应过大：系统自己拆小再取，不交给用户决定。先把这一块的日期二分，还没开始的块也按新跨度切（免得每块都再撞一次）……
         const days = job.range ? rangeDays(job.range) : 0;
         if (job.range && days > 1) {
@@ -552,6 +664,7 @@ async function runSource(
       // 没有记录时平台常常不给这个键（GA4 的 rows）：当空页；整个响应不是 JSON 对象才算读不懂
       const raw = data && typeof data === "object" ? getPointer(data, s.items ?? "") : undefined;
       const items: unknown[] | null = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : raw === undefined || raw === null ? [] : null;
+      if (items) job.items = (job.items ?? 0) + items.length;
       if (!data || typeof data !== "object" || items === null) {
         report.error ??= { code: "bad_response", message: msg("「{name}」的返回里找不到记录（{pointer}）：检查数据包的 items"), params: { name: integ.name, pointer: s.items }, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
         return;
@@ -608,6 +721,11 @@ async function runSource(
   // 一路先空闲退出、另一路后来又拆出新块时，再开一轮把队列跑完
   while (queue.length && !halted()) await Promise.all(Array.from({ length: Math.min(lanes, queue.length) }, lane));
 
+  // 记下每天多少行（按页数切块用）：取完的块里最密的那块；有筛选下推、汇总取数的不记
+  if (dense && !narrowed) {
+    const per = jobs.filter((j) => j.done && j.range).map((j) => (j.items ?? 0) / rangeDays(j.range!));
+    if (per.length) rowsPerDay.set(densityKey, Math.max(1, Math.ceil(Math.max(...per))));
+  }
   // 按日期顺序合并（并行时各块完成的先后不定）
   const ordered = [...jobs].sort((a, b) => (a.range && b.range ? (a.range.from < b.range.from ? -1 : a.range.from > b.range.from ? 1 : 0) : 0));
   const rows = ordered.flatMap((j) => j.rows);
@@ -651,10 +769,10 @@ export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string,
   // 可见范围（scope.ts，P1 恒为空）与负责人条件（虚拟属性 owner，P1 N2）：负责人不在来源里，取回来后在 Kumi 里算出来再筛
   const scoped = scopedWhere(ctx, type, q.where, "live");
   const { where, conds: ownerConds } = takeOwnerWhere(t, scoped, ctx.userId ?? "");
-  if (!ownerConds.length) return fetchLiveRaw(ctx, rt, t, { ...q, where });
+  if (!ownerConds.length) return fetchLiveCached(ctx, rt, t, { ...q, where });
   const max = maxRowsOf(q);
   const limit = Math.max(1, Math.min(max, Math.floor(q.limit ?? max)));
-  const r = await fetchLiveRaw(ctx, rt, t, { ...q, where, limit: max });
+  const r = await fetchLiveCached(ctx, rt, t, { ...q, where, limit: max });
   const { filterByOwner } = await import("./owners.ts");
   const rows = await filterByOwner(ctx, rt, type, r.rows, ownerConds);
   const cut = rows.length > limit;
@@ -664,7 +782,73 @@ export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string,
 /** 这次查询最多能要多少条：交互式 1,000；只进引擎的取数（指标）放宽到 liveEngineMaxRows() */
 const maxRowsOf = (q: LiveQuery) => (q.engine ? liveEngineMaxRows() : LIVE_MAX_ROWS);
 
-async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, q: LiveQuery): Promise<LiveResult> {
+/** 给每个调用方一份自己的结果（缓存里的那份不能被改） */
+function cloneLive(r: LiveResult): LiveResult {
+  return {
+    ...r,
+    rows: r.rows.map((x) => ({ ...x })),
+    ...(r.range ? { range: { ...r.range } } : {}),
+    coverage: structuredClone(r.coverage),
+    sources: structuredClone(r.sources),
+    platforms: [...r.platforms],
+    warnings: structuredClone(r.warnings),
+  };
+}
+
+/** 完整的结果才缓存：没截断、没有块没取到、每个来源都没报错 */
+const cacheable = (r: LiveResult) => !r.truncated && !r.coverage.failed?.length && r.sources.every((x) => !x.error && !x.failed);
+
+/**
+ * 短期缓存 + 同查询合并（live-cache.ts）：键是工作空间、调用者、规范化后的来源定义与设置、这次查询的全部参数、用到的集成的版本。
+ * 可见范围与负责人条件在这之前已经并进 where（负责人在 fetchLive 里按调用者再筛），凭据按调用者取——所以键里有调用者，不跨用户复用。
+ */
+async function fetchLiveCached(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, q: LiveQuery): Promise<LiveResult> {
+  const ttl = liveCacheTtlMs();
+  if (!ttl || !ctx.workspaceId) return fetchLiveRaw(ctx, rt, t, q);
+  const integrations = await integrationsBySlug(ctx);
+  const tz = q.timezone || rt.settings.timezone || "UTC";
+  const ws = ctx.workspaceId;
+  const key = cacheKeyOf({
+    v: 1,
+    ws,
+    user: ctx.userId ?? "",
+    type: t.name,
+    def: { sources: t.sources, properties: t.properties, primaryKey: t.primaryKey, timeProperty: t.timeProperty },
+    settings: rt.settings.values ?? {},
+    tz,
+    q: {
+      where: q.where ?? null,
+      range: q.range ?? null,
+      limit: q.limit ?? null,
+      engine: !!q.engine,
+      timeoutMs: q.timeoutMs ?? null,
+      sources: q.sources ?? null,
+      object: q.object ?? null,
+      params: q.params ?? null,
+      aggregate: !!q.aggregate,
+      fields: q.fields ? [...new Set(q.fields)].sort() : null,
+    },
+    integrations: (t.sources ?? []).map((s) => {
+      const i = integrations.get(s.integration);
+      return i ? [s.integration, i.id, i.updatedAt] : [s.integration, null];
+    }),
+  });
+  const hit = cacheGet<LiveResult>(key);
+  if (hit) return { ...cloneLive(hit.value), cacheAgeMs: Math.max(0, Date.now() - hit.at) };
+  const gen = liveGeneration(ws);
+  const r = await singleFlight(ws, key, q.signal, async (signal) => {
+    const res = await fetchLiveRaw(ctx, rt, t, { ...q, signal }, integrations);
+    if (cacheable(res)) {
+      // 日期范围含今天：今天的数还在变，缓存短一些
+      const today = dateInZone(Date.now(), tz);
+      cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen });
+    }
+    return res;
+  });
+  return cloneLive(r);
+}
+
+async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, q: LiveQuery, known?: Integrations): Promise<LiveResult> {
   const conds = liveConditions(t, q.where);
   const tz = q.timezone || rt.settings.timezone || "UTC";
   const max = maxRowsOf(q);
@@ -680,7 +864,7 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
     range = { from: addDays(today, -DEFAULT_RANGE_DAYS), to: addDays(today, -1) };
     warnings.push({ message: msg("没给日期范围，按最近 {days} 天查"), params: { days: DEFAULT_RANGE_DAYS } });
   }
-  const integrations = await integrationsBySlug(ctx);
+  const integrations = known ?? (await integrationsBySlug(ctx));
   const timeoutMs = q.timeoutMs ?? liveTimeoutMs();
   const deadlineAt = Date.now() + timeoutMs;
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -688,7 +872,7 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
     bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate }),
+      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate, fields: q.fields }),
     ),
   );
   const fetchedAt = Date.now();

@@ -4,6 +4,8 @@
 // - 有日期块最终没取到：truncated、coverage.reason = "partial"、按取到的天数算覆盖率，提醒与 answerNotes 写人话、不叫用户缩小范围；
 // - 排名问题（ROAS 最差的 3 个活动）：order + limit 由服务端排好、给 rank 与前 N 行的合计 topTotal。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+// 这里按块数、调用顺序验证切块、并行、降级与不完整的语义：固定用按天 / 按并发切块的取法；按页数切块（默认）见 tests/ontology-live-speed.test.ts
+process.env.ONTOLOGY_LIVE_PAGE_CHUNKS = "0";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

@@ -39,7 +39,8 @@ import { EndedStatus, LiveStatus, ReasoningLine } from "./RunStatus";
 import { CardPlaceholder } from "../cards/CardPlaceholder";
 import type { RunActivity } from "./runActivity";
 import { isInternalNotice, serverText } from "./serverText";
-import { InterruptedItem, NoticeLine, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
+import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
+import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
@@ -576,6 +577,16 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         </Fragment>
       ))}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
+      {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
+      {layout.unresolved.slice(-1).map((s) => (
+        <PublishFailedCard
+          key={`${s.id}-publish-failed`}
+          reason={publishFailureReason(s.result)}
+          version={typeof s.args.appId === "string" && !!s.args.appId}
+          who={who}
+          onRetry={v.isLast && v.canRetryConnected && !t.running ? () => cb.retryPublish() : undefined}
+        />
+      ))}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
           <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>

@@ -203,7 +203,9 @@ test("底栏运行状态：等你确认时只写「等你确认」、不显示�
   assert.doesNotMatch(html, />[^<]*1 分 03 秒[^<]*</, "等你时不显示计时");
   assert.match(html, /data-run-status-part="awaiting"[\s\S]*等你确认/);
   assert.match(html, /data-waiting="true"/);
-  assert.match(html, /title="运行中 · 1 分 03 秒 · 1 个失败 · 等你确认 · 另等你 \d+ 秒"/);
+  // 运行还在继续时的失败都是中途的（Kumi 会接着处理）：底栏不写「N 个失败」（2026-10-14 用户反馈「失败样式太重」）
+  assert.match(html, /title="运行中 · 1 分 03 秒 · 等你确认 · 另等你 \d+ 秒"/);
+  assert.doesNotMatch(html, /个失败/);
   const two = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 0, failed: 0, awaiting: 2 }, startedAt, waitedMs: 0, waitingSince: startedAt + 63_000, scrollRoot: null }));
   assert.match(two, /2 项等你确认/);
   // 运行中（没在等）：照旧「运行中 · 用时」，窄处短写法

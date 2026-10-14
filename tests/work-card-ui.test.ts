@@ -204,7 +204,7 @@ test("进行中：标题前是静态小点（不加动效），当前一步 ink-
   assert.match(html, /· <!-- -->第 3 步|· 第 3 步/);
 });
 
-test("步骤详情默认收起：「执行命令：成功」「查看原始数据」只在点开那一步后出现；每步是按钮（aria-expanded + aria-controls）", () => {
+test("步骤详情默认收起：「查看文件列表：成功」「查看原始数据」只在点开那一步后出现；每步是按钮（aria-expanded + aria-controls）", () => {
   const msgs = [
     user("看看数据"),
     asst(null, [{ id: "b1", name: "bash", args: { command: "ls /tmp" } }]),
@@ -216,7 +216,7 @@ test("步骤详情默认收起：「执行命令：成功」「查看原始数�
   const html = renderToStaticMarkup(h(WorkCard, { card, durationMs: 2000, defaultExpanded: true }));
   assert.match(html, /data-work-step="b1"/);
   assert.doesNotMatch(html, /查看原始数据|data-step-detail/);
-  assert.match(html, /<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?执行命令/);
+  assert.match(html, /<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>[\s\S]*?查看文件列表/);
   // 标题行：键盘可达的按钮，收起 / 展开状态写在 aria-expanded 上，控制列表
   assert.match(html, /<button type="button" aria-expanded="true" aria-controls="([^"]+)"[^>]*data-work-toggle/);
 });
@@ -251,7 +251,8 @@ test("用户截图那种过程话（sigma / WebGL / SVG 兜底 / 沙箱 / tmp）
   ];
   const [turn] = build(msgs);
   const card = workLayout(turn).card!;
-  assert.deepEqual(card.rows.map((r) => r.text), ["执行命令", "执行命令", "图形组件在部分电脑上画不出来，换成更稳的画法。"]);
+  // 步骤的人话标签按命令意图（npm i → 安装依赖、cp → 整理文件）
+  assert.deepEqual(card.rows.map((r) => r.text), ["安装依赖", "整理文件", "图形组件在部分电脑上画不出来，换成更稳的画法。"]);
   assert.match(card.rows[0].raw!, /sigma/);
   const html = renderToStaticMarkup(h(WorkCard, { card, durationMs: 21_000, defaultExpanded: true }));
   assert.doesNotMatch(html, /sigma|WebGL|沙箱|\/tmp/);

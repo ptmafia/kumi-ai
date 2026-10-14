@@ -32,7 +32,8 @@ test("注册表：11 种卡片都有正文组件；原来硬编码在 Transcript
   assert.deepEqual(Object.keys(CARD_BODIES).sort(), [...CARD_TYPES].sort());
   for (const tool of ["create_artifact", "save_asset", "publish_app", "preview_app", "save_integration", "test_integration"]) assert.ok(TOOL_CARDS[tool], tool);
   const transcript = readFileSync(new URL("../src/features/conversation/Transcript.tsx", import.meta.url), "utf8");
-  for (const name of ["PreviewCard", "AppPublishedCard", "IntegrationCard", "NeedsConnectionCard", "FileArtifactCard", "PublishFailedCard"]) assert.doesNotMatch(transcript, new RegExp(`<${name}\\b`), `${name} 应当从注册表渲染`);
+  // 发布失败的说明（PublishFailedCard）例外：不挂在步骤原位置，只在运行结束时仍没发布成功才出现在这一轮末尾（workLayout.unresolved）
+  for (const name of ["PreviewCard", "AppPublishedCard", "IntegrationCard", "NeedsConnectionCard", "FileArtifactCard"]) assert.doesNotMatch(transcript, new RegExp(`<${name}\\b`), `${name} 应当从注册表渲染`);
 });
 
 test("核对通过的 KPI：显示数值、变化率、出处；没有降级说明", () => {

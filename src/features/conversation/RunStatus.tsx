@@ -192,7 +192,9 @@ export function RunStatusBar({
       cls: "text-ink-3",
       go: task ? () => jump(scrollRoot, "[data-work-card]", true) : counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
         },
-    counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
+    // 运行还在继续时的失败都是中途的（Kumi 正在处理、会重试或换做法，workLayout.failureOutcomes）：不写红字「N 个失败」；
+    // 运行结束时仍没做成的写在工作卡片（「N 个失败」）与正文末尾的说明里
+    !running && counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
     // 失败后又用同一个工具成功了：不算失败，只如实说一句（灰色、不可点；步骤列表里那一步仍标失败）
     (counts.recovered ?? 0) > 0 && { key: "recovered", text: t("{n} 个已自行处理", { n: counts.recovered! }), short: t("{n} 个已自行处理", { n: counts.recovered! }), cls: "text-ink-3", go: undefined },
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项

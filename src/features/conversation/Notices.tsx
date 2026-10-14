@@ -72,19 +72,23 @@ export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }
   );
 }
 
-/** 发布应用没有成功（K-37）：原因 + 重试（让 Agent 修正后重新发布），代替发布卡片 */
-export function PublishFailedCard({ reason, onRetry }: { reason: string; onRetry?: () => void }) {
+/**
+ * 发布应用最终没做成（K-37；2026-10-14 按用户反馈「失败样式太重」改成轻量说明）：只在运行结束时最后一次发布仍没成功才出现，
+ * 放在这一轮正文的末尾（workLayout.unresolved）；中途失败、Kumi 后来又发布成功的不出现。不是红底告警卡：一行中性色的人话原因
+ * （publishFailure.ts，不露权限标识、沙箱路径、目录名；原始报错在工作卡片那一步的详情里）+ 下一步「让 Kumi 再试一次」。
+ */
+export function PublishFailedCard({ reason, version = false, who = "Kumi", onRetry }: { /** 人话原因（publishFailureReason） */ reason: string; /** 给已有应用发布新版本 */ version?: boolean; who?: string; onRetry?: () => void }) {
+  const what = version ? t("新版本还没发布：{reason}", { reason }) : t("应用还没发布：{reason}", { reason });
   return (
-    <div role="alert" className="flex max-w-xl items-center gap-3 rounded-lg border border-err-border bg-err-surface px-3 py-2.5 text-err-fg">
-      <CircleAlert className="size-4 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <p className="m-0 text-ui font-medium">{t("应用没有发布成功")}</p>
-        {reason && <p className="m-0 text-caption break-words">{serverText(reason)}</p>}
-      </div>
+    <div role="note" data-publish-unresolved className="flex max-w-xl flex-wrap items-center gap-x-3 gap-y-1.5 text-ui text-ink-2">
+      <span className="flex min-w-0 flex-[1_1_16rem] items-start gap-1.5">
+        <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-ink-3" />
+        <span className="min-w-0 break-words">{onRetry ? what : t("{what}，可以让 {who} 再试一次", { what, who })}</span>
+      </span>
       {onRetry && (
-        <Button variant="secondary" size="sm" onClick={onRetry}>
+        <Button variant="secondary" size="sm" onClick={onRetry} data-publish-retry>
           <RotateCcw />
-          {t("重试")}
+          {t("让 {who} 再试一次", { who })}
         </Button>
       )}
     </div>

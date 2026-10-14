@@ -83,9 +83,9 @@ test("failedPublishes：发布应用失败的步骤", () => {
   assert.deepEqual(failedPublishes(turn([failed])).map((s) => s.id), [failed.id]);
 });
 
-test("PublishFailedCard：写明没有发布成功与原因，可以重试", () => {
-  const html = renderToStaticMarkup(h(PublishFailedCard, { reason: "沙箱路径无效", onRetry: () => {} }));
-  assert.match(html, /应用没有发布成功/);
-  assert.match(html, /沙箱路径无效/);
-  assert.match(html, /重试/);
+test("PublishFailedCard：轻量说明「应用还没发布：原因」+「让 Kumi 再试一次」，不是红底告警卡（细节见 calm-failures.test.ts）", () => {
+  const html = renderToStaticMarkup(h(PublishFailedCard, { reason: "应用页面还没生成好", onRetry: () => {} }));
+  assert.match(html, /应用还没发布：应用页面还没生成好/);
+  assert.match(html, /让 Kumi 再试一次/);
+  assert.doesNotMatch(html, /role="alert"|err-fg|err-surface|err-border/);
 });

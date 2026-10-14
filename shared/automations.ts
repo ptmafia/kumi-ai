@@ -5,6 +5,7 @@
  * 本文件：按时间的计划（纯函数，前后端共用）与统一列表 / 详情的类型。
  */
 import type { BuildNote } from "./ontology/build/profile.ts";
+import { implementationLeaks } from "./implementation-leak.ts";
 
 export type AutomationFreq = "daily" | "weekly" | "monthly";
 /**
@@ -158,6 +159,15 @@ export function slotDecision(s: AutomationSchedule, tz: string, due: number, now
   }
   if (now - target <= catchupMs) return { run: target, skipped: null, missed };
   return { run: null, skipped: target, missed };
+}
+
+// ---------------------------------------------------------------- 原因是不是人话
+
+// i18n-ignore：按报错文字认
+const TECH = /https?:\/\/|(?<![\w])\/[\w.-]+\/[\w./-]+|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|[{}[\]<>]|\b(error|exception|failed|errno|econn\w*|etimedout|enotfound|status|stack|undefined|null|code\s*\d+|http\s*\d{3})\b/i;
+/** 原因里有实现细节（工具名、字段名、路径、端口、接口报错原文…）：界面与通知换成通用说法（复用 shared/implementation-leak.ts，再补接口报错的样子） */
+export function technicalReason(text: string): boolean {
+  return implementationLeaks(text, { process: true }).length > 0 || TECH.test(text);
 }
 
 // ---------------------------------------------------------------- 统一列表 / 详情（GET /api/automations）

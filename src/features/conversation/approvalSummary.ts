@@ -11,6 +11,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { joinList, t } from "@/lib/i18n";
 import type { OntologyChangesData } from "../../../shared/ontology/changes";
 import { appliesOnConfirm } from "../cards/bodies/ontologyChangesModel";
+import { automationSummary } from "../automations/cardSummary";
 import { isDefaultCoreName } from "../../../shared/ontology/core-titles.ts";
 
 /** label：代码块的无障碍名；toggle：折叠时展开按钮上的字（「查看内容（120 行）」） */
@@ -258,6 +259,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   create_rule: (a, _r, preview) => ruleSummary(preview, a, "create"),
   update_rule: (a, _r, preview) => ruleSummary(preview, a, "update"),
   pause_rule: (a, _r, preview) => ruleSummary(preview, a, a.resume === true ? "resume" : "pause"),
+  // 按时间的自动化（server/automations/tools.ts）：时间、每次做什么、发给谁在预览面板（AutomationCardView）里
+  create_automation: (a, _r, preview) => automationSummary(preview, a, "create"),
+  update_automation: (a, _r, preview) => automationSummary(preview, a, "update"),
   save_benchmark_questions: (_a, _resources, preview) => {
     // 只有会删掉已有的题时才要确认（server/ontology/checks.ts）：写明会删掉几道、是哪几道
     const p = preview?.component === "benchmark_save" ? (preview.data as BenchmarkSavePreviewData) : null;

@@ -29,6 +29,7 @@ import {
   nextSlot,
   normalizeSchedule,
   slotDecision,
+  technicalReason,
   validTimezone,
   ymdInZone,
   type AutomationDef,
@@ -38,7 +39,6 @@ import {
   type AutomationSchedule,
   type AutomationStatus,
 } from "../../shared/automations.ts";
-import { implementationLeaks } from "../../shared/implementation-leak.ts";
 import { consumeDailyQuota, ensureJob, registerJobKind, releaseDailyQuota, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { notify } from "../assets/notifications";
 import { createAsset, getAsset, onPurge, purgeAsset, shareAsset, type LoadedAsset } from "../assets/repo";
@@ -366,8 +366,10 @@ export async function setAutomationStatus(ctx: Context, id: string, status: "act
     let takeover = false;
     if (!creator || creator.role === "viewer") {
       const { asset } = await automationOrFail(ctx, id, "manage").catch(() => ({ asset: null }));
-      if (!asset || ctx.userId === rec.createdBy || ctx.role === "viewer")
-        fail(409, !creator ? "创建者已经离开工作空间：能管理这个自动化的人恢复后，改由他的身份运行" : "创建者现在只能查看：能管理这个自动化的人恢复后，改由他的身份运行");
+      if (!asset || ctx.userId === rec.createdBy || ctx.role === "viewer") {
+        if (!creator) fail(409, "创建者已经离开工作空间：能管理这个自动化的人恢复后，改由他的身份运行");
+        fail(409, "创建者现在只能查看：能管理这个自动化的人恢复后，改由他的身份运行");
+      }
       takeover = true;
     }
     const next = firstSlot(rec.schedule, rec.timezone, now, rec.startsAt, rec.endsAt);
@@ -531,7 +533,7 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
 export function humanReason(e: unknown): string {
   const raw = e instanceof ApiError ? translate("zh", e.source, e.params as never) : String(e instanceof Error ? e.message : e ?? "");
   const text = raw.replace(/\s+/g, " ").trim().slice(0, 200);
-  if (!text || implementationLeaks(text, { process: true }).length || /https?:\/\/|[{}[\]]|\b(error|exception|ECONN|ETIMEDOUT|status)\b/i.test(text)) return translate("zh", NOTE.generic);
+  if (!text || technicalReason(text)) return translate("zh", NOTE.generic);
   return text;
 }
 

@@ -70,10 +70,10 @@ const order = (html: string, labels: string[]) => {
 test("侧栏分组：标题栏（Kumi、通知铃铛、收起）→ 新会话、搜索 →「团队」→「应用」→「最近」→ 底部设置；不再有「构建」", async () => {
   const { Sidebar } = await import("../src/app/Sidebar.tsx");
   const html = renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner"), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
-  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "本体", "资产库", "连接与能力", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
+  order(html, ['aria-label="Kumi"', 'aria-label="通知"', 'aria-label="收起侧栏"', "新会话", "搜索", ">团队<", "本体", "资产库", "自动化", "连接与能力", ">应用<", "探索应用", ">最近<", "全部会话 ›", "真实会话", 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(html, />构建</);
-  // 单一主助手（设计 §4.5、效果图 07）：「团队」恰为本体、资产库、连接与能力，没有 Agent 入口；评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）
-  assert.deepEqual([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]), ["ontology", "assets", "connections"]);
+  // 单一主助手（设计 §4.5、效果图 07）：「团队」恰为本体、资产库、自动化（2026-10-15）、连接与能力，没有 Agent 入口；评估收进「Kumi 助手 → 质量」（一致性审查附录 A-6）
+  assert.deepEqual([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]), ["ontology", "assets", "automations", "connections"]);
   assert.doesNotMatch(html, /truncate">评估</);
   assert.doesNotMatch(html, /truncate">Agent</);
   // 「通知」不再是主菜单里的一行（只剩标题栏的铃铛）
@@ -107,18 +107,18 @@ test("侧栏「团队」所有角色一样（「连接与能力」对成员、�
     renderToStaticMarkup(tip(h(Sidebar, { data: fullBoot(role), route: { name: "home" }, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} })));
   for (const role of ["owner", "editor", "member", "viewer"]) {
     const html = render(role);
-    order(html, [">团队<", "本体", "资产库", "连接与能力"]);
+    order(html, [">团队<", "本体", "资产库", "自动化", "连接与能力"]);
     assert.doesNotMatch(html, /data-nav="agents"/, role);
   }
   // 门槛 M11：查看者不显示「新会话」（不再置灰 + 悬停说明）
   assert.doesNotMatch(render("viewer"), />新会话</);
 });
 
-test("收起的侧栏（图标栏）与展开时同一套分组：团队的三个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {
+test("收起的侧栏（图标栏）与展开时同一套分组：团队的四个入口、应用；底部是账号头像；Agent 编辑页归在「连接与能力」下高亮", async () => {
   const { SidebarRail } = await import("../src/app/SidebarRail.tsx");
   const rail = (role: string, route: any = { name: "agent", agentId: "a1" }) => renderToStaticMarkup(tip(h(SidebarRail, { data: fullBoot(role), route, refresh: noop, onExpand: () => {}, onSearch: () => {} })));
   const owner = rail("owner");
-  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="连接与能力"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
+  order(owner, ['aria-label="展开侧栏"', 'aria-label="通知"', 'aria-label="新会话"', 'aria-label="搜索"', 'aria-label="本体"', 'aria-label="资产库"', 'aria-label="自动化"', 'aria-label="连接与能力"', 'aria-label="探索应用"', 'aria-label="个人菜单 · 走查员"']);
   assert.doesNotMatch(owner, /aria-label="设置"/);
   assert.doesNotMatch(owner, /aria-label="Agent"/);
   const current = /aria-current="page"[^>]*aria-label="连接与能力"|aria-label="连接与能力"[^>]*aria-current="page"/;
@@ -251,4 +251,16 @@ test("「最近」：标题与「全部会话 ›」吸在滚动区顶部；滚�
   assert.match(html, /data-slot="recent-head" class="[^"]*sticky top-0[^"]*bg-surface-2/);
   assert.match(html, /data-slot="recent-fade-top"[^>]*class="[^"]*opacity-0/);
   assert.match(html, /data-slot="recent-fade-bottom"[^>]*class="[^"]*opacity-0/);
+});
+
+test("侧栏「自动化」：名字后面是数量（灰色数字，不是待办角标）；没有时不显示数字；在自动化列表 / 详情时高亮", async () => {
+  const { Sidebar } = await import("../src/app/Sidebar.tsx");
+  const render = (n: number | undefined, route: any = { name: "home" }) => renderToStaticMarkup(h(Sidebar, { data: fullBoot("owner", n === undefined ? {} : { automations: n }), route, refresh: noop, onCollapse: () => {}, onSignedOut: () => {}, onSearch: () => {} }));
+  const row = (html: string) => html.match(/<button[^>]*data-nav="automations"[\s\S]*?<\/button>/)![0];
+  assert.match(row(render(4)), /truncate">自动化<\/span><span class="text-caption text-ink-4 tabular-nums">4<\/span>/);
+  assert.doesNotMatch(row(render(4)), /bg-accent-ink|bg-warn-bg/);
+  assert.doesNotMatch(row(render(0)), /tabular-nums/);
+  assert.doesNotMatch(row(render(undefined)), /tabular-nums/);
+  assert.match(row(render(2, { name: "automation", id: "rule_x" })), /aria-current="page"/);
+  assert.match(row(render(2, { name: "automations", tab: "paused" })), /aria-current="page"/);
 });

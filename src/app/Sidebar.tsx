@@ -30,8 +30,9 @@ function NavItem({
   badge,
   badgeTone = "accent",
   hint,
+  count,
   ...rest
-}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string } & Omit<ComponentProps<"button">, "children">) {
+}: { active: boolean; icon: ReactNode; children: ReactNode; badge?: string; badgeTone?: "accent" | "warn"; hint?: string; /** 数量（不是待办角标：灰色数字，例如「自动化 4」） */ count?: number } & Omit<ComponentProps<"button">, "children">) {
   return (
     <button
       type="button"
@@ -51,6 +52,7 @@ function NavItem({
           {hint}
         </kbd>
       )}
+      {count !== undefined && count > 0 && <span className="text-caption text-ink-4 tabular-nums">{count}</span>}
       {badge && (
         <span
           className={cn(
@@ -126,7 +128,7 @@ export function Sidebar({
 
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{TEAM_SECTION}</p>
       {teamNav().map((item) => (
-        <NavItem key={item.key} data-nav={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} >
+        <NavItem key={item.key} data-nav={item.key} active={item.active(route)} onClick={() => go(item.route)} icon={<item.icon />} count={item.key === "automations" ? data.automations : undefined}>
           {item.label}
         </NavItem>
       ))}

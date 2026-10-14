@@ -8,14 +8,15 @@ import { assetRoute } from "./assetRoute";
 import type { Route } from "./routes";
 import { ROLE_LABEL, type Role } from "./permissions";
 import { upgradeRequestText } from "@/features/billing/billingCopy";
+import { noteText } from "@/features/automations/model";
 
 export type NotificationItem = {
   id: string;
-  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "billing";
+  kind: "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing";
   actorName: string;
   assetId: string | null;
   assetAvailable: boolean;
-  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string };
+  data: { name?: string; /** approval_pending：工具名（N9a-2，认得的工具按界面语言写名字） */ tool?: string; assetKind?: string; permission?: string; count?: number; viaLink?: boolean; role?: string; previous?: string; transfer?: boolean; topic?: string; settings?: string; workspace?: boolean; reason?: string; file?: string; rows?: number; v?: number; title?: string; ruleId?: string; outcome?: string; /** ontology_rule（P1 N5）：命中的对象（最多 20 个）与类型标题；ontology_rule_paused：暂停原因的句子 */ items?: { oid: string; title: string }[]; typeTitle?: string; sessionId?: string; note?: { message: string; params?: Record<string, string | number> }; /** ontology_rule（P1 N6）：这次除了通知还做了什么（只有创建者的那条有） */ response?: { prepared?: number; done?: number; review?: number; analysis?: boolean; action?: string; expired?: boolean }; /** billing 通知的事件（server/assets/notifications.ts 的 BillingNotificationEvent） */ event?: string; /** billing 的 invoice_overdue（B5）：付款通知书 14 天未到账、已回到原来的套餐 */ reverted?: boolean; /** billing 的 trial_ending（B10）：试用还剩几天 */ days?: number; /** billing 发给平台管理员的（B10：models_paused、reconcile_mismatch）：哪个工作空间 */ admin?: boolean; wsName?: string; workspaceId?: string; /** automation（按时间的自动化）：这次的结果 done / failed / skipped、摘要、存到资产库的报告 */ status?: string; summary?: string; reportId?: string };
   createdAt: number;
   read: boolean;
 };
@@ -109,6 +110,19 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
       const reason = n.data.note ? t(n.data.note.message, n.data.note.params) : "";
       return reason ? t("自动规则「{title}」已暂停：{reason}", { title, reason }) : t("自动规则「{title}」已暂停", { title });
     }
+    case "automation": {
+      // 按时间的自动化跑完了（server/automations/service.ts）：完成写摘要；没跑成写原因（人话，不露实现细节）
+      const reason = noteText(n.data.note ?? null);
+      const summary = (n.data.summary ?? "").slice(0, 120);
+      if (n.data.status === "done") return summary ? t("自动化「{name}」完成了：{summary}", { name, summary }) : t("自动化「{name}」完成了", { name });
+      if (n.data.status === "skipped") return reason ? t("自动化「{name}」这次没有运行：{reason}", { name, reason }) : t("自动化「{name}」这次没有运行", { name });
+      return reason ? t("自动化「{name}」这次没跑完：{reason}", { name, reason }) : t("自动化「{name}」这次没跑完", { name });
+    }
+    case "automation_paused": {
+      if (n.data.reason === "expired") return t("自动化「{name}」已过有效期，不再运行", { name });
+      const reason = noteText(n.data.note ?? null);
+      return reason ? t("自动化「{name}」已暂停：{reason}", { name, reason }) : t("自动化「{name}」已暂停", { name });
+    }
     case "setup_request":
       // 成员想做应用、前置条件没满足（K-38）
       if (n.data.topic === "apps") return actor ? t("{actor} 想新建应用，请你开启需要的设置", { actor }) : t("有成员想新建应用，请你开启需要的设置");
@@ -171,6 +185,8 @@ export function notificationTarget(n: Pick<NotificationItem, "kind" | "assetId" 
     if (n.data.sessionId) return { name: "chat", sessionId: n.data.sessionId };
     return { name: "ontologyScene", id: n.assetId, rules: n.data.ruleId };
   }
+  // 按时间的自动化：去详情（最近运行里有这次的结果、报告和过程）
+  if (n.kind === "automation" || n.kind === "automation_paused") return { name: "automation", id: n.assetId };
   return assetRoute(n.data.assetKind, n.assetId);
 }
 

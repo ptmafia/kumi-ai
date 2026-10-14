@@ -104,7 +104,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
  * 一个步骤点开后的详情：一句人话摘要（stepSummary）、HTTP 错误的平台说明、能打开的资产、本体的下一步、「查看原始数据」。
  * 步骤行（StepRow）与工作卡片（WorkCard.tsx）共用。className：外边距（步骤行缩进到图标后面，工作卡片里贴着这一步的文字）。
  */
-export function StepDetail({ step, defaultRaw = false, className = "my-1 ml-6" }: { step: Step; defaultRaw?: boolean; className?: string }) {
+export function StepDetail({ step, defaultRaw = false, className = "my-1 ml-6", quiet = false }: { step: Step; defaultRaw?: boolean; className?: string; /** 工作卡片里：摘要用小一号的浅色字，不和步骤行抢 */ quiet?: boolean }) {
   const [raw, setRaw] = useState(defaultRaw);
   const http = step.status === "error" ? parseHttpFailure(step.result) : null;
   // 本体步骤的下一步（缺设置 →「去填写」，没连接 →「去连接」，缺集成 →「让 Kumi 接入」）：读工具结果里结构化的 next.kind，不匹配句子
@@ -114,7 +114,7 @@ export function StepDetail({ step, defaultRaw = false, className = "my-1 ml-6" }
   const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
   return (
     <div data-step-detail className={cn("flex flex-col gap-1.5", className)}>
-      <p className={cn("m-0 text-ui break-words", step.status === "error" ? "text-err-fg" : "text-ink-2")}>{stepSummary(step)}</p>
+      <p className={cn("m-0 break-words", quiet ? "text-caption" : "text-ui", step.status === "error" ? "text-err-fg" : quiet ? "text-ink-3" : "text-ink-2")}>{stepSummary(step)}</p>
       {http?.platformMessage && <p className="m-0 text-caption break-words text-ink-3">{t("平台说明：{message}", { message: http.platformMessage })}</p>}
       {assets.length > 0 && (
         <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3" data-step-assets>

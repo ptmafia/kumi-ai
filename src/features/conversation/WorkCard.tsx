@@ -155,7 +155,7 @@ function Line({
         <div className={cls}>{body}</div>
       )}
       {detail && open && (
-        <div id={id} data-work-detail className="mb-1 mt-1 flex min-w-0 flex-col gap-1.5">
+        <div id={id} data-work-detail className="mb-1 mt-1 flex min-w-0 flex-col gap-1.5 pl-3">
           {detail()}
         </div>
       )}
@@ -186,7 +186,7 @@ function ToolLine({ step, current = false, notes, showModel }: { step: Step; cur
         attrs={{ "data-work-step": step.id }}
         detail={() => (
           <>
-            <StepDetail step={step} className="" />
+            <StepDetail step={step} className="" quiet />
             {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
           </>
         )}
@@ -235,7 +235,7 @@ function SentenceLine({ row, current, showModel }: { row: WorkRow; current: bool
                         {t("step::思考")} · {stepDurationLabel(only.modelMs)}
                       </p>
                     )}
-                    <StepDetail step={only} className="" />
+                    <StepDetail step={only} className="" quiet />
                   </>
                 ) : (
                   <StepList steps={row.steps} showModel={showModel} />

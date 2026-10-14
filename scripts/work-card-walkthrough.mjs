@@ -1,6 +1,7 @@
-// 工作卡片走查（docs/ui-patterns.md「工作卡片」，效果图 /tmp/kumi-appchrome-mock/worklog.html）：
+// 工作卡片走查（docs/ui-patterns.md「工作卡片」，轻量版效果图 /tmp/kumi-appchrome-mock/worklight.html）：
 // 生产构建 + 随机端口 + KUMI_SKIP_DOTENV=1（walkthroughEnv）+ 门槛种子（gate-walk-setup + gate/seed）+ 脚本模型，
-// 复现截图那种一次运行里多段过程话的情形（先说一句再动手、并行调用、不说话连调几步、最后写回答），中英日三语、1280 / 420 各截三个状态：
+// 复现截图那种一次运行里多段过程话的情形（先说一句再动手、并行调用、不说话连调几步、最后写回答；过程话里带 sigma / WebGL / SVG / 沙箱 / /tmp / 项目目录；
+// 中文那一套模型不调 set_task_title，看服务端的兜底标题），中英日三语、1280 / 420 各截三个状态：
 //   进行中（卡片展开、当前一步加深、输入框下「<标题> · 第 N 步 · 用时」）/ 完成后（收成一行，回答下操作只一次）/ 完成后·展开过程（每步一行，再展开一行看步骤详情）。
 // 断言：过程话不在正文、操作行只一次、复制的是最终回答；键盘（Tab 到标题行，Enter 展开 / 收起，焦点不丢）；
 // 减少动态效果（折叠没有过渡）；420 / 1280 下卡片、标题、操作行、底栏状态不出窗口、不横向滚动、文字不被裁（带悬停全文的省略号除外）。
@@ -51,19 +52,22 @@ const LINES = {
   zh: {
     ask: "图谱还是空白的，修一下",
     title: { doing: "正在修「图谱浏览器」", done: "修好了「图谱浏览器」" },
-    steps: ["我先看看图谱为什么是空白的。", "找到原因：图形组件在这个环境里画不出来。", "确认新版本的用法。", "做一个最小样机，在浏览器里实测能不能画出来。"],
+    steps: ["我先看看图谱为什么是空白的。", "找到原因了：sigma 在这个环境里 WebGL 画不出来，改用 SVG 兜底。", "沙箱被回收了，我把 /tmp 里的项目目录恢复一下。", "换成更稳的画法，画不出来时自动退回普通图形。"],
+    // 模型不给任务标题：服务端按用户请求兜底
+    noTitle: true,
+    auto: "图谱还是空白的，修一下",
     answer: "图谱现在能正常显示了，已发布为 **v5**。\n\n原因是原来的图形组件在部分电脑上画不出来；我换成了更稳的画法，节点和关系都保留，布局也更松一些，30 个指标不再挤在一起。\n\n打开应用看看效果；如果节点位置想固定成你摆好的样子，告诉我就行。",
   },
   en: {
     ask: "The graph is still blank, please fix it",
     title: { doing: "Fixing “Graph Explorer”", done: "Fixed “Graph Explorer”" },
-    steps: ["Let me check why the graph is blank.", "Found it: the drawing component can't render in this environment.", "Checking how the new version works.", "Building a small prototype to test drawing in the browser."],
+    steps: ["Let me check why the graph is blank.", "Found it: sigma can't draw with WebGL here, falling back to SVG.", "The sandbox was recycled; restoring the project directory from /tmp.", "Switching to a sturdier drawing approach that falls back to plain shapes."],
     answer: "The graph shows up now, published as **v5**.\n\nThe old drawing component couldn't render on some computers; I switched to a sturdier approach. Nodes and links are kept, and the layout is roomier so the 30 metrics no longer overlap.\n\nOpen the app to take a look; if you want the nodes pinned where you placed them, just tell me.",
   },
   ja: {
     ask: "グラフがまだ空白です。直してください",
     title: { doing: "「グラフブラウザ」を修正中", done: "「グラフブラウザ」を修正しました" },
-    steps: ["グラフが空白になる原因を確認します。", "原因が分かりました：描画コンポーネントがこの環境では描けません。", "新しいバージョンの使い方を確認します。", "小さな試作を作り、ブラウザで描けるか試します。"],
+    steps: ["グラフが空白になる原因を確認します。", "原因が分かりました：sigma がこの環境では WebGL で描けないので SVG に切り替えます。", "サンドボックスが回収されたので /tmp からプロジェクトを復元します。", "描き方を変え、描けないときは普通の図形に戻します。"],
     answer: "グラフが表示されるようになり、**v5** として公開しました。\n\n元の描画コンポーネントが一部のパソコンで描けなかったため、より安定した描き方に変えました。ノードと関係はそのままで、30 個の指標が重ならないようレイアウトにゆとりを持たせています。\n\nアプリを開いて確認してください。ノードの位置を固定したい場合はお知らせください。",
   },
 };
@@ -86,11 +90,11 @@ model.setScript("kumi-walk", (i) => {
   const call = (id, k) => ({ id, name: pick(k), args: args(pick(k)) });
   const n = i.toolResults.length;
   // 每次回复：过程话一句 + 调用；第 0 次带上任务标题（同一次回复）
-  if (n === 0) return { text: L.steps[0], calls: [{ id: "c_title", name: "set_task_title", args: L.title }, call("c1", 0)], delayMs: 400 };
-  if (n === 2) return { text: L.steps[1], calls: [call("c2", 1)], delayMs: 400 };
-  if (n === 3) return { text: L.steps[2], calls: [call("c3", 0), call("c4", 1)], delayMs: 400 };
-  if (n === 5) return { text: L.steps[3], calls: [call("c5", 0)], delayMs: 300, callsDelayMs: HOLD_MS };
-  if (n === 6) return { calls: [call("c6", 1)], delayMs: 300 };
+  if (n === 0) return { text: L.steps[0], calls: [...(L.noTitle ? [] : [{ id: "c_title", name: "set_task_title", args: L.title }]), call("c1", 0)], delayMs: 400 };
+  if (n === (L.noTitle ? 1 : 2)) return { text: L.steps[1], calls: [call("c2", 1)], delayMs: 400 };
+  if (n === (L.noTitle ? 2 : 3)) return { text: L.steps[2], calls: [call("c3", 0), call("c4", 1)], delayMs: 400 };
+  if (n === (L.noTitle ? 4 : 5)) return { text: L.steps[3], calls: [call("c5", 0)], delayMs: 300, callsDelayMs: HOLD_MS };
+  if (n === (L.noTitle ? 5 : 6)) return { calls: [call("c6", 1)], delayMs: 300 };
   return { text: L.answer, delayMs: 500 };
 });
 const fake = await startGateFakePlatforms();
@@ -202,10 +206,23 @@ try {
     await page.waitForFunction((t) => [...document.querySelectorAll("[data-work-current]")].some((e) => e.textContent.includes(t)), L.steps[3].slice(0, 8), { timeout: 30000 });
     await sleep(1200);
     check((await card.getAttribute("data-work-state")) === "running", `[${lang}] 进行中卡片状态不对：${await card.getAttribute("data-work-state")}`);
-    check((await card.locator("[data-work-title]").textContent()).includes(L.title.doing), `[${lang}] 进行中标题不是任务标题`);
+    const doing = L.noTitle ? L.auto : L.title.doing;
+    const doneTitle = L.noTitle ? L.auto : L.title.done;
+    check((await card.locator("[data-work-title]").textContent()).includes(doing), `[${lang}] 进行中标题不是任务标题：${await card.locator("[data-work-title]").textContent()}`);
+    // 轻量样式：没有外框、白底、圆角；标题常规字重
+    const look = await card.evaluate((e) => {
+      const cs = getComputedStyle(e);
+      const tt = getComputedStyle(e.querySelector("[data-work-title]"));
+      return { border: cs.borderTopWidth + cs.borderLeftWidth, bg: cs.backgroundColor, radius: cs.borderTopLeftRadius, weight: tt.fontWeight, size: tt.fontSize };
+    });
+    check(look.border === "0px0px" && /rgba\(0, 0, 0, 0\)|transparent/.test(look.bg) && look.radius === "0px", `[${lang}] 卡片还有外框 / 底色 / 圆角：${JSON.stringify(look)}`);
+    check(Number(look.weight) <= 400 && look.size === "14px", `[${lang}] 标题应 14px 常规字重：${JSON.stringify(look)}`);
+    // 过程话里的库名、渲染技术、沙箱、路径不出现在卡片上（换成步骤的人话标签）
+    const LEAK = /sigma|WebGL|SVG|沙箱|サンドボックス|sandbox|\/tmp|项目目录/i;
+    check(!LEAK.test(await card.innerText()), `[${lang}] 卡片上露了技术词：${(await card.innerText()).slice(0, 200)}`);
     check((await card.locator("[data-work-toggle]").getAttribute("aria-expanded")) === "true", `[${lang}] 进行中卡片应展开`);
     const status = (await page.locator("[data-run-status]").first().getAttribute("title")) ?? "";
-    check(status.includes(L.title.doing), `[${lang}] 输入框下的状态行没写任务标题：${status}`);
+    check(status.includes(doing), `[${lang}] 输入框下的状态行没写任务标题：${status}`);
     check((await page.locator("[data-message-actions='true']").count()) === 0, `[${lang}] 进行中不该有回答的操作行`);
     check((await page.locator("[data-run-activity='tool']").count()) === 0, `[${lang}] 有卡片时署名后不该再写状态行`);
     await shot(page, `${lang}-1280-1-进行中`);
@@ -220,7 +237,7 @@ try {
     await page.waitForSelector("[data-work-state='done']", { timeout: 60000 });
     await page.waitForSelector("[data-message-actions='true']", { timeout: 20000 });
     await sleep(800);
-    check((await card.locator("[data-work-title]").textContent()).includes(L.title.done), `[${lang}] 完成标题不对`);
+    check((await card.locator("[data-work-title]").textContent()).includes(doneTitle), `[${lang}] 完成标题不对：${await card.locator("[data-work-title]").textContent()}`);
     check((await card.locator("[data-work-toggle]").getAttribute("aria-expanded")) === "false", `[${lang}] 完成后卡片应收起`);
     const meta = await card.locator("[data-work-meta]").textContent();
     check(/4/.test(meta), `[${lang}] 完成后应写 4 步：${meta}`);
@@ -250,12 +267,16 @@ try {
     check(await toggle.evaluate((e) => e === document.activeElement), `[${lang}] 展开后焦点丢了`);
     const rows = await card.locator("[data-work-row]").count();
     check(rows === 4, `[${lang}] 展开后应 4 行，实际 ${rows}`);
+    check(!LEAK.test(await card.innerText()), `[${lang}] 展开后卡片上露了技术词`);
+    // 工具步骤的详情默认收起
+    check((await card.locator("[data-step-detail]").count()) === 0, `[${lang}] 步骤详情应默认收起`);
     // Tab 到第一行，Enter 展开它的步骤详情
     await page.keyboard.press("Tab");
     const firstRow = await page.evaluate(() => document.activeElement?.closest("[data-work-row]")?.getAttribute("data-work-row") ?? null);
     check(!!firstRow, `[${lang}] Tab 没到第一行`);
     await page.keyboard.press("Enter");
     await sleep(300);
+    check((await card.locator("[data-step-detail]").count()) >= 1, `[${lang}] Enter 没展开第一步的详情`);
     await shot(page, `${lang}-1280-3-展开过程`);
     await geomCheck(page, `${lang} 1280 展开过程`);
     await page.setViewportSize({ width: 420, height: 860 });

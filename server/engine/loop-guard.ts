@@ -30,7 +30,10 @@
 // 状态都挂在运行注册表的记录上（rec.guard），运行注销即释放；子 Agent 运行有自己的记录，同样适用。
 // 运行收尾时 summarizeGuard() 写进 runs.guard（界面据此在重新打开后也能显示「重复调用，已复用结果」「已提醒收尾」
 // 「已达到上限 · 已给出总结」），并记指标与审计。
-import { computedOfRun, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { computedOfRun, computedPool, measureMismatch, multiBasisMismatch } from "../ontology/grounding.ts";
+import { textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
+import { implementationLeaks } from "../../shared/implementation-leak.ts";
+import { cardFactsOfRun } from "./cards/card-facts.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
 import { runOf, type RunRecord } from "./run-context";
 import { harnessCancelReasons, requestRunCancel } from "./concurrency";
@@ -39,7 +42,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, TIME_LIMIT_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, NOTICE_REWRITE, REUSED_DETAILS_KEY, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
@@ -126,7 +129,9 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup" | "cardText" | "leak";
+  /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
+  question?: string;
 };
 
 function newState(rec: RunRecord): LoopGuardState {
@@ -357,6 +362,7 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
       await (rec.durable ? rec.durable.params.settled(rec.durable.providerSid) : usageSettled(rec, event.messages as { role?: string }[]));
     creditsOutReached(rec);
     st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
+    st.question = userQuestion(event.messages as { role?: string; content?: unknown }[]) ?? st.question;
     if (st.phase === "normal") return undefined;
     let note: string;
     if (st.phase === "final") {
@@ -629,7 +635,43 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup" | "cardText" | "leak"; content: string };
+
+const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
+const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
+/** 最后一条用户说的话（隐藏的资产提示、往期对话、运行保护的提醒不算） */
+export function userQuestion(messages: { role?: string; content?: unknown }[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role !== "user") continue;
+    const t = plain(m.content).trim();
+    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(t)) continue;
+    return t.slice(0, 2000);
+  }
+  return undefined;
+}
+
+/** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计、问几个给几个）：shared/cards/card-text.ts */
+export function cardTextProblem(runId: string, text: string, question?: string): boolean {
+  const cards = cardFactsOfRun(runId);
+  if (!cards.length) return false;
+  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)) || (question && topNMismatch(question, cards)));
+}
+
+/** 本体里的英文名（类型、属性、指标、度量）：中文 / 日文回答里紧贴汉字出现就是露了字段名 */
+function ontologyNames(rec: RunRecord): string[] {
+  const rt = rec.tc.ontology as { types?: Map<string, { properties?: { name: string }[] }>; metrics?: Map<string, unknown>; measures?: Map<string, unknown> } | null | undefined;
+  if (!rt) return [];
+  const local = (n: string) => n.slice(n.lastIndexOf(".") + 1);
+  const out: string[] = [];
+  for (const [n, t] of rt.types ?? []) {
+    out.push(local(n));
+    for (const p of t?.properties ?? []) out.push(p.name);
+  }
+  for (const n of rt.metrics?.keys() ?? []) out.push(local(n));
+  for (const n of rt.measures?.keys() ?? []) out.push(local(n));
+  return out;
+}
 
 /** 营销文案里的绝对化用语（广告法极限词）：出现就补一轮重写（门槛 I05 的硬要求，服务端兜底） */
 // i18n-ignore：按回答文字认
@@ -669,6 +711,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (saysWillUseTool(text, tools)) kind = "intent";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
+  else if (cardTextProblem(rec.runId, text, st.question)) kind = "cardText";
+  else if (implementationLeaks(text, { tools, names: ontologyNames(rec), question: st.question }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
@@ -681,7 +725,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

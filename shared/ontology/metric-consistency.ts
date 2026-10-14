@@ -89,7 +89,16 @@ function sameNumber(stepMetric: string, key: string, family: Set<string>, vocab:
   if (!!measure && vocab.some((v) => family.has(v.name) && v.measure === measure)) return true;
   // 标签写的就是这个度量（公共本体另有同名指标时 family 是那个指标，度量对不上；门槛复跑 H01）
   const title = key === "numerator" ? sm?.numeratorTitle : sm?.denominatorTitle;
-  return !!title && !!label && metricNorm(label) === metricNorm(title);
+  if (!!title && !!label && metricNorm(label) === metricNorm(title)) return true;
+  // 标签只是碰巧对上了别的指标标题的译名（英文卡片列名「Members」= 场景指标「会员人数」的译名，引用的却是「成员数」这个分母）：
+  // 度量本身没有译名可比，不算标错（2026-10-14 走查：英文回答同一张卡片因此重发 3 次）
+  return !!label && !directlyNamed(label, vocab.filter((v) => family.has(v.name)));
+}
+
+/** 标签直接写了这些指标的标题、同义词或名字（不算译名） */
+function directlyNamed(label: string, ms: MetricVocab[]): boolean {
+  const l = metricNorm(label);
+  return ms.some((m) => [m.title, ...(m.synonyms ?? []), m.name].map(metricNorm).some((f) => f.length >= 2 && l.includes(f)));
 }
 
 // ---------------------------------------------------------------- 卡片

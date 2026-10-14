@@ -101,7 +101,7 @@ import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration } from "./read.ts";
+import { resendNarration, wrongLanguageNarration } from "./read.ts";
 import { cardResendRequested } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 
@@ -443,7 +443,7 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
       if (ev.data.role === "assistant") {
         answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall") }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
-        if (cardResendOf.has(runId) && resendNarration(msg)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
+        if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {
         if (!(ev.data.role === "toolResult" && msg?.toolName === "show_card")) answerOf.delete(runId);
         if (ev.data.role === "toolResult" && cardResendRequested(msg)) cardResendOf.add(runId);

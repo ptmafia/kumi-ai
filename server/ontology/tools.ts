@@ -1051,7 +1051,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
         if (lang !== "zh") {
-          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang) };
+          const display = { title: displayName(out!.metric.title ?? out!.metric.name, lang), lang };
           out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
           out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
         }

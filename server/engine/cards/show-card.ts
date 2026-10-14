@@ -15,6 +15,8 @@ import { stepSourcesFor, SHOW_CARD } from "./sources";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
+import { cardFactsOf, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
 
@@ -124,6 +126,11 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId) && looksLikeChangeList(parsed.spec)) throw new Error(DUPLICATE_CHANGES_CARD);
       // i18n-ignore：给模型看的工具错误
       if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
+      const stepSources = await stepSourcesFor(toolContext, context);
+      // 一行的对象名和它引用的结果行对不上（数字挂到了别的对象名下）：当场退回，写明该引用哪一行（2026-10-14 走查 P0-2）
+      const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
@@ -132,7 +139,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
         async (span) => {
-          const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);
+          const { lookup, knownUrls } = stepSources;
           // sources 里写了卡片自己（或别的 show_card）的 id：静默忽略，不算无效出处（卡片不是数据，模型常顺手写上自己的 id）
           const isCard = (id: string) => id === toolCallId || !!lookup(id)?.card;
           const out = resolveCard(spec.sources?.some((x) => isCard(x.stepId)) ? { ...spec, sources: spec.sources.filter((x) => !isCard(x.stepId)) } : spec, lookup, { knownUrls });
@@ -154,6 +161,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
           return out;
         },
       );
+      const facts = cardFactsOf(card, verification.unverified);
+      if (facts) noteCardFacts(toolContext.runId, facts);
       // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
       if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;

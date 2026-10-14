@@ -99,7 +99,7 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
 /** 新建 Kumi 时的默认设置 */
 export const defaultAssistantSettings = (agentId: string): AssistantSettings => ({ agentId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
 
-export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill"];
+export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill", "agent"];
 
 /** sessions.build 列（JSON 文本）→ SessionBuild；空或坏了返回 null */
 export function parseSessionBuild(raw: unknown): SessionBuild | null {

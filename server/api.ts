@@ -1504,7 +1504,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
             build: z
               .object({
-                kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
               })
               .optional(),
@@ -1559,7 +1559,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 进入搭建（会话页输入框「+ → 让 Kumi 搭」选了一种再发送，2026-10-13 二）：只对 Kumi 会话；下一条消息起就在搭建模式里
       if (method === "POST" && parts[2] === "build" && parts[3] === "start" && parts.length === 4) {
         requireRun(ctx);
-        const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
+        const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
         const owner = await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null);
         if (!isKumiConfig(owner?.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         const { startBuild, syncRunBuild } = await import("./engine/build-modes.ts");

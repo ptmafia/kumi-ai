@@ -266,6 +266,31 @@ export type AppPublishPreviewData = {
   visibility: "private" | "workspace" | "folder";
 };
 
+/**
+ * 保存 Agent（Kumi 的「新建 Agent」搭建，save_agent）确认卡的数据（server/engine/agent-build-tools.ts agentSavePreview 生成，
+ * src/features/conversation/approvalSummary.ts 写成摘要）：引用的能力都换成名字，确认方式是按工作空间上限收紧后的值。
+ */
+export type AgentSavePreviewData = {
+  mode: "create" | "update";
+  name: string;
+  /** 更新时：现在的名字（改名时与 name 不同） */
+  currentName?: string;
+  description: string;
+  instructions: string;
+  /** 模型连接名（· 档位）；没有可用模型时空串 */
+  model: string;
+  /** 技能 / 工具 / MCP / 系统集成 / 本体 / 子 Agent 的名字 */
+  capabilities: { skills: string[]; tools: string[]; mcps: string[]; integrations: string[]; ontologies: string[]; agents: string[] };
+  approval: "ask" | "sandbox" | "solo";
+  /** 要的确认方式比工作空间上限宽：按上限保存（approval 已是收紧后的值） */
+  capped?: boolean;
+  visibility: "workspace" | "private";
+  /** 保存后直接发布（发布了才能 @ 它、被 Kumi 委派） */
+  publish: boolean;
+  /** 工作空间里另一个你看得到的 Agent 也叫这个名字（不拦，只提醒） */
+  sameName?: boolean;
+};
+
 /** 给 Agent 打开本体动作（enable_ontology_action）确认卡的数据：「给『投放分析』打开『暂停广告活动』」 */
 export type OntologyEnableActionData = { agentName: string; actionTitle: string; action: string };
 
@@ -309,7 +334,7 @@ export type PreviewView = {
    *  integration_save：保存系统集成（save_integration，data 是 IntegrationSavePreviewData：新建 / 更新、动作的增删改名与被删动作的使用方，确认卡写成摘要）；
    *  benchmark_save：保存基准问题时要删掉已有的题（save_benchmark_questions，data 是 BenchmarkSavePreviewData，确认卡写「会删掉 N 道」）；
    *  ontology_publish：在会话里发布本体（publish_ontology，data 是 server/ontology/checks.ts 的 OntologyPublishPreviewData，面板按它现取发布检查） */
-  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish";
+  component: PreviewComponent | "review" | "app_publish" | "ontology_changes" | "ontology_enable_action" | "ontology_rule" | "integration_save" | "benchmark_save" | "ontology_publish" | "agent_save";
   data: Record<string, unknown>;
   impact: { label: string; value: unknown; format?: PreviewImpactFormat; failed?: boolean }[];
   editable: string[];

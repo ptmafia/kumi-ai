@@ -211,18 +211,25 @@ export function providerPills(r: Resource, { withProtocol = true }: { withProtoc
  * 回复原文放进抽屉里可展开的「查看测试回复」。
  */
 export const testSuccessText = (_message: string) => t("连接成功，模型可以正常回答");
-export const testFailureText = (message: string) => t("连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性", { message });
+/** 失败原因是服务端给的一句人话（稳定性反馈 I7：已指出该改哪一项），这里只加「连接测试失败」；上游原文见 testFailureDetail */
+export const testFailureText = (message: string) => t("连接测试失败：{message}", { message });
+/** 上游原文（服务端已去 HTML、脱敏、截断，放在 details.detail）：抽屉里「查看详情」可展开 */
+export const testFailureDetail = (e: unknown): string | undefined => {
+  const d = (e as { details?: Record<string, unknown> } | null)?.details?.detail;
+  return typeof d === "string" && d.trim() ? d : undefined;
+};
 
 /**
  * 「测试并保存」（走查 K-32）：先用表单里的配置测试（POST /providers/test，不落库），通过了才保存。
  * 之前是先保存再测，测试失败也留下一条坏连接。error 为 null：测试通过了，但保存没成功（原因由 save 自己提示）。
  */
-export async function testThenSave<T>(deps: { test: () => Promise<{ message: string }>; save: () => Promise<T | null> }): Promise<{ ok: true; reply: string; saved: T } | { ok: false; error: string | null }> {
+export async function testThenSave<T>(deps: { test: () => Promise<{ message: string }>; save: () => Promise<T | null> }): Promise<{ ok: true; reply: string; saved: T } | { ok: false; error: string | null; detail?: string }> {
   let reply: string;
   try {
     reply = (await deps.test()).message;
   } catch (e) {
-    return { ok: false, error: (e as Error).message };
+    const detail = testFailureDetail(e);
+    return { ok: false, error: (e as Error).message, ...(detail ? { detail } : {}) };
   }
   const saved = await deps.save();
   return saved ? { ok: true, reply, saved } : { ok: false, error: null };

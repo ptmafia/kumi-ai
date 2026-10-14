@@ -95,7 +95,7 @@ const dict: Record<string, string> = {
   "请填写 API Key；无密钥的本地兼容服务可以填 local": "Enter an API key. For local compatible services without a key, enter local",
   "{n}k 上下文": "{n}k context",
   "内置服务商 · {provider}": "Built-in provider · {provider}",
-  "连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性": "Connection test failed: {message}. Check the Base URL, API key and network connectivity",
+  "连接测试失败：{message}": "Connection test failed: {message}",
   "这条模型连接已在别处被删除": "This model connection was deleted elsewhere",
   "正在测试「{name}」，一次只能测试一个连接。": "Testing \"{name}\". Only one connection can be tested at a time.",
   "添加模型连接后就能处理真实任务": "Add a model connection to work on real tasks",

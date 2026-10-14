@@ -47,6 +47,7 @@ export type BuildMode = {
 const ONTOLOGY_PROMPT =
   "帮营销团队搭建和完善本体——业务里有哪些东西、怎么连、指标怎么算——让大家问数时用同一套口径。\n" +
   "- 按内置技能 ontology-builder 做，一步一步来，每步开始前用 update_build_progress 记进度（页头按它显示「第 N/5 步」）。\n" +
+  "- 搭哪一套：复盘、某次活动、某个场景或某块业务（「我想复盘 Meta 广告投放效果」「双 11 复盘」「门店活动」）默认新建场景本体——公共本体里已有的平台对象用 uses 引用，场景在其上叠加自己的口径、分群、指标、基准问题；只有用户明确说要改公共本体、共用的对象或全团队口径时才改公共本体。\n" +
   "- 缺平台数据时不要让用户去别的页面：在这个对话里 load_skill integration-creator，按标准读动作建集成或给已有集成补动作，接通后回到本体搭建，从断点继续。\n" +
   "- 缺团队内部的数据（营销活动清单、预算等）时请用户在输入框上传表格；缺设置时用 ask_user 问。\n" +
   "- 你生成的每个类型、属性、关系、指标、验证规则都要写一句业务说明，让不懂技术的同事看得懂。\n" +
@@ -143,6 +144,21 @@ async function requireBuildable(ctx: Context, kind: SessionBuildKind, target?: B
 
 export type BuildTarget = NonNullable<SessionBuild["target"]>;
 
+/** 本体搭建的默认层：公共本体已发布且有类型 → 场景本体；否则（还没有公共本体、还是空的）→ 公共本体 */
+export async function defaultOntologyLayer(ctx: Context): Promise<"core" | "scenario"> {
+  try {
+    const { coreRow } = await import("../ontology/defs.ts");
+    const { AssetOntologies } = await import("../db/entities.ts");
+    const row = await coreRow(ctx);
+    if (!row || row.deletedAt || !row.locatorId) return "core";
+    const d = await repo(AssetOntologies).findOne({ where: { id: row.locatorId }, select: { id: true, published: true } });
+    const pub = typeof d?.published === "string" ? JSON.parse(d.published) : d?.published;
+    return Array.isArray(pub?.types) && pub.types.length > 0 ? "scenario" : "core";
+  } catch {
+    return "core";
+  }
+}
+
 /**
  * 能当搭建对象名字的（会话名、侧栏「搭建 · X」用它）：去掉空白；公共本体的默认名（「公共本体」）这类泛称不算——
  * 本体搭建的名字是业务名（「DTC 投放」），由 start_build / update_build_progress 的 name 给（走查 walk-final3）。
@@ -169,12 +185,16 @@ export function newBuild(kind: SessionBuildKind, target?: BuildTarget | null, at
 export async function startBuild(ctx: Context, sessionId: string, kind: SessionBuildKind, target?: BuildTarget | null, runId?: string): Promise<SessionBuild> {
   if (!SESSION_BUILD_KINDS.includes(kind)) fail(400, "不支持的搭建类型");
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  // 本体搭建没说改哪套、也没说层：公共本体已经发布过（有类型）时默认新建场景本体，在公共本体上叠加；公共本体还是空的才搭公共本体。
+  // 要改公共本体时模型带 layer: "core"（或本体 id）进来（2026-10-14 走查 P0-3：「+ → 新建本体 + 我想复盘 Meta」默认去改了公共本体）
+  const settled = cur?.active && cur.kind === "ontology" && (cur.target?.id || cur.target?.layer);
+  if (kind === "ontology" && !target?.id && !target?.layer && !settled) target = { ...(target ?? {}), layer: await defaultOntologyLayer(ctx) };
   // 已经在改某个应用（会话标记带着应用 id）时再进一次，不算新建
   await requireBuildable(ctx, kind, target?.id ? target : cur?.active && cur.kind === kind && cur.target?.id ? cur.target : target);
   const next: SessionBuild =
     cur?.active && cur.kind === kind
-      ? { ...cur, ...(target && (target.id || target.name || target.layer) ? { target: { ...cur.target, ...newBuild(kind, target).target } } : {}) }
-      : newBuild(kind, target);
+      ? { ...withoutPause(cur), ...(target && (target.id || target.name || target.layer) ? { target: { ...cur.target, ...newBuild(kind, target).target } } : {}) }
+      : { ...newBuild(kind, target), ...(cur?.kind === kind && cur.skillGiven ? { skillGiven: true } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (!(cur?.active && cur.kind === kind)) await audit(ctx, "build.start", sessionId, { kind, ...(next.target ? { target: next.target } : {}) });
   await nameBuildSession(ctx, sessionId, next);
@@ -204,10 +224,11 @@ export async function nameBuildSession(ctx: Context, sessionId: string, b: Sessi
 export type BuildOutcome = NonNullable<SessionBuild["outcome"]>;
 
 /** 退出搭建模式：标记留着（active=false，会话列表照旧显示「搭建 · X」）；不在搭建里时原样返回 */
-export async function endBuild(ctx: Context, sessionId: string, outcome: BuildOutcome, runId?: string, summary?: string): Promise<SessionBuild | null> {
+export async function endBuild(ctx: Context, sessionId: string, outcome: BuildOutcome, runId?: string, summary?: string, o: { byUser?: boolean } = {}): Promise<SessionBuild | null> {
   const cur = await readSessionBuild(ctx.workspaceId, sessionId);
   if (!cur?.active) return cur;
-  const next: SessionBuild = { ...cur, active: false, outcome, ...(outcome === "published" && cur.total ? { step: cur.total } : {}) };
+  const { endedBy: _e, ...rest } = withoutPause(cur);
+  const next: SessionBuild = { ...rest, active: false, outcome, endedAt: Date.now(), ...(o.byUser ? { endedBy: "user" as const } : {}), ...(outcome === "published" && cur.total ? { step: cur.total } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   await audit(ctx, "build.end", sessionId, { kind: cur.kind, outcome, ...(summary ? { summary: summary.slice(0, 500) } : {}) });
   if (runId) emit(ctx, runId, "build_mode", { build: next });
@@ -220,10 +241,87 @@ export async function setBuildStep(ctx: Context, sessionId: string, kind: Sessio
   if (!cur?.active || cur.kind !== kind) return null;
   const s = Math.max(1, Math.min(cur.total ?? step, Math.round(step)));
   const t = target && (target.id || target.name) ? { ...cur.target, ...newBuild(kind, target).target } : cur.target;
-  if (cur.step === s && JSON.stringify(t ?? null) === JSON.stringify(cur.target ?? null)) return cur;
-  const next: SessionBuild = { ...cur, step: s, ...(t ? { target: t } : {}) };
+  if (cur.step === s && !cur.paused && JSON.stringify(t ?? null) === JSON.stringify(cur.target ?? null)) return cur;
+  const next: SessionBuild = { ...withoutPause(cur), step: s, ...(t ? { target: t } : {}) };
   await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (next.target?.name !== cur.target?.name) await nameBuildSession(ctx, sessionId, next);
+  if (runId) emit(ctx, runId, "build_mode", { build: next });
+  return next;
+}
+
+const withoutPause = (b: SessionBuild): SessionBuild => {
+  const { paused: _p, ...rest } = b;
+  return rest;
+};
+
+/**
+ * 新建场景本体、场景还没建（会话目标是场景、还没有 id）：返回要建的场景名（可能是空串）；不是这种状态时 null。
+ * 这时不带 id 的搭建工具默认落到公共本体，进度不能写进公共本体草稿、会话目标也不能被改成公共本体（走查 10/14 P0-3）。
+ */
+export function pendingScenario(b: SessionBuild | null | undefined): { name: string } | null {
+  const a = activeBuild(b);
+  if (!a || a.kind !== "ontology" || a.target?.layer !== "scenario" || a.target.id) return null;
+  return { name: a.target.name ?? "" };
+}
+
+/** 给模型看的一句：这个对话在新建场景本体，先建场景再往下做 */
+export function pendingScenarioNote(name: string): string {
+  const n = name ? `「${name}」` : "";
+  // i18n-ignore：给模型看的说明
+  return `这个对话在新建场景本体${n}，场景还没建：先用选择题请用户确认场景名，再 create_scenario（uses 引用公共本体里已有的平台类型，例如广告活动、每日花费）；之后的改动——团队维护的类型、指标、口径、基准问题、构建进度——都写进场景，不写进公共本体。来自集成的类型（apply_platform_pack）只能放公共本体，套完数据包照样要建场景。对用户说「公共本体」「场景「名字」」，不写 core、id。`;
+}
+
+/**
+ * 新建场景本体、场景还没建时记进度（update_build_progress）：进度存在会话标记上（pendingProgress），页头步数照常更新，
+ * 会话目标还是场景（不改成公共本体）。不是这种状态时不动、返回 null。
+ */
+export async function setPendingProgress(ctx: Context, sessionId: string, progress: Record<string, unknown>, step: number, runId?: string, name?: string): Promise<SessionBuild | null> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!pendingScenario(cur) || !cur) return null;
+  const s = Math.max(1, Math.min(cur.total ?? step, Math.round(step)));
+  const n = buildTargetName("ontology", name);
+  const next: SessionBuild = { ...withoutPause(cur), step: s, pendingProgress: progress, ...(n ? { target: { ...cur.target, name: n } } : {}) };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (next.target?.name !== cur.target?.name) await nameBuildSession(ctx, sessionId, next);
+  if (runId) emit(ctx, runId, "build_mode", { build: next });
+  return next;
+}
+
+/**
+ * 这个会话建好了场景（create_scenario）：会话目标换成这个场景（带 id），取走记在会话上的进度（调用方并进场景草稿）。
+ * 不在本体搭建里时不动、返回 null。
+ */
+export async function adoptScenario(ctx: Context, sessionId: string, scenario: { id: string; name: string }, runId?: string): Promise<{ build: SessionBuild; progress: Record<string, unknown> | null } | null> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur?.active || cur.kind !== "ontology") return null;
+  const { pendingProgress, ...rest } = cur;
+  const name = buildTargetName("ontology", cur.target?.name) ?? buildTargetName("ontology", scenario.name);
+  const next: SessionBuild = { ...rest, target: { ...cur.target, id: scenario.id, layer: "scenario", ...(name ? { name } : {}) } };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (next.target?.name !== cur.target?.name) await nameBuildSession(ctx, sessionId, next);
+  if (runId) emit(ctx, runId, "build_mode", { build: next });
+  return { build: next, progress: pendingProgress ?? null };
+}
+
+/**
+ * 运行被停止或失败（runs.status cancelled / failed）时搭建还开着：记成暂停（侧栏「可继续」、页头「已暂停」），不结束搭建——
+ * 用户发消息就接着搭（下一次运行开始时 resumeBuild 清掉）。发 build_mode 事件。不在搭建里或已经暂停时不动。
+ */
+export async function pauseBuild(ctx: Context, sessionId: string, runId?: string): Promise<SessionBuild | null> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur?.active || cur.paused) return null;
+  const next: SessionBuild = { ...cur, paused: true };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  if (runId) emit(ctx, runId, "build_mode", { build: next });
+  return next;
+}
+
+/** 下一次运行开始：清掉暂停（发 build_mode，页头回到「正在搭建」）；没暂停时原样返回 */
+export async function resumeBuild(ctx: Context, sessionId: string, runId?: string): Promise<SessionBuild | null> {
+  const cur = await readSessionBuild(ctx.workspaceId, sessionId);
+  if (!cur?.paused) return cur;
+  const next = withoutPause(cur);
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
   if (runId) emit(ctx, runId, "build_mode", { build: next });
   return next;
 }
@@ -301,7 +399,7 @@ export const BUILD_INTENT_SECTION = [
   "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、表单、收集表、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「帮我做一个收集达人报价的表单」「Make a dashboard for weekly ROAS by channel」「Create a form where the team can log deals」「週次ダッシュボードを作って」「見積もりを集めるフォームを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。",
   "- integration 接入数据：把业务数据平台（广告、电商、分析、CRM 的结构化数据：Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告、小红书……）的数据接进来，作为本体的数据源。例：「接一下 Shopify」「把 Meta 广告账户的数据接进来」「抖音的数也想一起看」「Connect Shopify」「Pull in our Google Ads data」「Shopify をつないで」「Meta 広告のデータを取り込んで」。",
   "- mcp 接入 MCP：让 Kumi 在对话里直接用一个外部工具、文档或协作服务（Notion、飞书文档、Slack、HubSpot、Backlog、Linear、GitHub、Figma……）——翻文档、查线索、看聊天记录。例：「把我们的 Notion 连上」「连上我们的 Notion」「接入飞书文档的 MCP 服务」「Hook up our Notion」「Add the HubSpot MCP server」「Notion を接続して」「Backlog を MCP サーバーとしてつなぎたい」。这类服务即使工作空间里已经有同名的系统集成，用户说「连上 / 接入 / 想让 Kumi 能读、能查」时仍是 mcp（系统集成是给本体拉数用的）。",
-  "- ontology 本体：让 Kumi 懂业务——新建或完善本体、场景本体、对象类型、分组方式、口径、关系。例：「帮我搭一个分析投放的本体」「给会员运营建一个场景本体」「让 Kumi 懂我们的活动是怎么分组的」「Kumi 老是分不清 SKU 和商品系列」「Build me an ontology for ad spend」「商品とブランドの関係を Kumi がわかってくれない」。",
+  "- ontology 本体：让 Kumi 懂业务——新建或完善本体、场景本体、对象类型、分组方式、口径、关系。复盘、某次活动、某个场景 / 业务默认是新建场景本体（start_build 带 layer: \"scenario\"），只有明确要改公共本体、共用对象、全团队口径时才是 core。例：「帮我搭一个分析投放的本体」「给会员运营建一个场景本体」「让 Kumi 懂我们的活动是怎么分组的」「Kumi 老是分不清 SKU 和商品系列」「Build me an ontology for ad spend」「商品とブランドの関係を Kumi がわかってくれない」。",
   "- skill 技能：把一套做法、步骤、套路、检查清单存下来，以后照着做。例：「把刚才的复盘做法存成技能」「把我们写周报的套路写成一个技能」「每次复盘都要重新跟你讲一遍步骤」「以后做归因都照今天这个思路来」「Save this review method as a skill」「From now on, always do attribution the way we just did」「今日のやり方をこれからの標準にしたい」。技能存的是步骤；只是一句偏好（「先给结论」）用记忆。",
   "怎么判断：",
   "1. 明确说了要做 / 搭 / 建 / 接 / 连 / 存成技能（动词 + 对象），就直接调 start_build，不先问、不先查。",
@@ -399,18 +497,35 @@ export function buildIntentHint(text: string, o: { role?: Context["role"]; build
 }
 
 /**
+ * 搭建已经结束、但这个对话搭过某个对象（应用、本体、集成、技能）：用户要改 / 修 / 调整它，或在说它的问题让你处理时，直接重新进入接着改，
+ * 不让用户再说一遍「接着改」（用户反馈 2026-10-14：应用发布后指出图谱空白，Kumi 分析出原因却说「搭建已结束，你说一声我就继续修」）。
+ * 用户刚在运行中途点「结束搭建」的那次运行不重新进入（tool-unavailable.ts 按 endedBy / endedAt 判断）。
+ */
+function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): string {
+  if (!b || b.active || !SESSION_BUILD_KINDS.includes(b.kind)) return "";
+  // 用户就在这次运行中途点了「结束搭建」：这次不提示重新进入
+  if (b.endedBy === "user" && (b.endedAt ?? 0) >= (runStartedAt ?? Infinity)) return "";
+  const what = b.target?.name ? `「${b.target.name}」` : "";
+  const id = b.target?.id ? `, id: "${b.target.id}"` : "";
+  const app = b.kind === "app" ? "已发布的应用进入后先用 open_app_project 恢复源码，在原基础上改好再发布新版本。" : "";
+  // i18n-ignore：给模型看的固定说明
+  return `\n这个对话之前搭过${KIND_TITLES[b.kind]}${what}（搭建已结束）。用户要修改、修复、调整它，或在描述它的问题（「图谱是空白的」「按钮点了没反应」「口径不对」）让你处理时，直接调用 start_build（kind: "${b.kind}"${id}）重新进入并接着改，不要请用户再说一遍「接着改」；${app}只是问问题、不需要改时照常回答。`;
+}
+
+/**
  * 系统提示词的「搭建模式」一节（section build-mode）：进行中时写这种搭建的做法；日常问答时只有一行怎么进入（只给 Kumi）。
  * 内容只随模式与目标变（不含步数），模式不切换时这一节不变，缓存照样命中。
  */
-export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"] }): string | undefined {
+export function buildModeSectionText(b: SessionBuild | null | undefined, o: { kumi: boolean; role?: Context["role"]; runStartedAt?: number }): string | undefined {
   const active = activeBuild(b);
   if (!active) {
     if (!o.kumi) return undefined;
-    return BUILD_INTENT_SECTION + roleBuildRule(o.role);
+    return BUILD_INTENT_SECTION + roleBuildRule(o.role) + resumeRule(b, o.runStartedAt);
   }
   const m = BUILD_MODES[active.kind];
   // i18n-ignore：给模型看的固定说明
-  return `## 搭建模式：${m.title}\n这个对话现在在搭建${targetText(active)}。\n${m.prompt}\n- 还没加载内置技能 ${m.skill} 时先用 load_skill 加载（这个对话里加载过就不用再加载）。\n- 用户说先到这、不搭了，或者发布后的收尾说完了，调用 end_build 结束搭建模式。`;
+  const pending = pendingScenario(active);
+  return `## 搭建模式：${m.title}\n这个对话现在在搭建${targetText(active)}。${pending ? "\n" + pendingScenarioNote(pending.name) : ""}\n${m.prompt}\n- 还没加载内置技能 ${m.skill} 时先用 load_skill 加载（这个对话里加载过就不用再加载）。\n- 用户说先到这、不搭了，或者发布后的收尾说完了，调用 end_build 结束搭建模式。`;
 }
 
 // ---------------------------------------------------------------- 工具（只给 Kumi）
@@ -421,7 +536,11 @@ const startParams = Type.Object({
   }),
   name: Type.Optional(Type.String({ description: "搭建对象的名字：本体写业务名（例如「DTC 投放」「双 11 复盘」，不要写「公共本体」这种泛称），应用写应用名，接入写平台名。知道就写，页头、会话名和会话列表显示它" })),
   id: Type.Optional(Type.String({ description: "改已有的本体 / 应用 / 集成时，它的 id" })),
-  layer: Type.Optional(Type.Union([Type.Literal("core"), Type.Literal("scenario")], { description: "本体：core = 公共本体，scenario = 场景本体" })),
+  layer: Type.Optional(
+    Type.Union([Type.Literal("core"), Type.Literal("scenario")], {
+      description: "本体：scenario = 场景本体（复盘、某次活动、某个场景或业务时默认用它，公共本体已有的平台对象在场景里引用），core = 公共本体（只有用户明确要改公共本体、共用的对象或全团队口径时）",
+    }),
+  ),
 });
 const endParams = Type.Object({ summary: Type.Optional(Type.String({ description: "一句话总结这次搭建做到了哪里" })) });
 
@@ -464,6 +583,10 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
       await kit.check(t, context as never);
       const kind = params.kind as SessionBuildKind;
+      // 这个对话之前进过同一种搭建（重新进入接着改）：技能做法已经在上面那次的结果里，不再整篇附上（用户反馈 2026-10-14：
+      // 应用会话重新进入时又附了一份 24KB 的 app-creator 做法，一轮 165k tokens）
+      const before = await readSessionBuild(t.ctx.workspaceId, t.sessionId);
+      const reentry = !!before && before.kind === kind && before.skillGiven === true;
       let b = await startBuild(t.ctx, t.sessionId, kind, { id: params.id, name: params.name, layer: params.layer }, t.runId);
       // 做应用：登记「我的 → 制作中」（与创建入口一样；名字是应用名，没有时用会话名）
       if (kind === "app") {
@@ -481,6 +604,11 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
       });
       const m = BUILD_MODES[kind];
       const skill = await kit.skillBody(t, m.skill).catch(() => null);
+      if (skill && !reentry && !b.skillGiven) {
+        b = { ...b, skillGiven: true };
+        await writeSessionBuild(t.ctx.workspaceId, t.sessionId, b);
+        t.build = b;
+      }
       if (skill && !t.activated.has(skill.id)) {
         t.activated.set(skill.id, skill.body);
         emit(t.ctx, t.runId, "skill_loaded", { name: m.skill, skillId: skill.id });
@@ -489,7 +617,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
         ok: true,
         build: b,
         note: applied ? "已进入搭建模式，搭建工具从下一步起可以用。" : "已进入搭建模式，搭建工具从用户的下一条消息起可以用。",
-        ...(skill ? { skill: m.skill, instructions: skill.body } : {}),
+        ...(skill ? (reentry ? { skill: m.skill, skillNote: `这个对话之前进入过这种搭建，${m.skill} 的做法在上面那次的结果里，照它做；上面找不到时再 load_skill ${m.skill}。` } : { skill: m.skill, instructions: skill.body }) : {}),
       });
     },
   };

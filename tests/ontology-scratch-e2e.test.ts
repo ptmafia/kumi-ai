@@ -453,7 +453,7 @@ test("没有数据包的平台（假「小红书」）：同一个对话里用�
   steps = [
     () => call("x_skill", "load_skill", { name: "integration-creator" }),
     () => call("x_save", "save_integration", { name: "小红书", ...def }),
-    () => ({ text: "小红书的集成建好了（读动作 list_notes）。请点卡片上的「去连接」填令牌，然后发布，好了告诉我。" }),
+    () => ({ text: "小红书的集成建好了（能读笔记列表）。请点卡片上的「去连接」填令牌，然后发布，好了告诉我。" }),
   ];
   let runId = await send(sid, "我们还在小红书上发笔记，没有现成的数据包，也想放进本体");
   let d = await drive(runId);
@@ -514,7 +514,7 @@ test("变更条目原样交给 save_ontology：apply_platform_pack 与 propose_t
     (r) => call("p_save", "save_ontology", { summary: "原样提交", changes: [...r.p_pack.changes, ...kols.changes, metricWithFakeGroup] }),
     () => ({ text: "好了" }),
   ];
-  const sid = (await app.request("/sessions", "POST", { build: { kind: "ontology" } })).body.id;
+  const sid = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { layer: "core" } } })).body.id;
   const runId = await send(sid, "把 Meta 套上");
   const run = await app.waitRun(runId, pausedOrDone);
   assert.equal(run.status, "awaiting_approval", run.error ?? JSON.stringify(seen.p_save ?? seen.p_pack).slice(0, 400));
@@ -529,3 +529,24 @@ test("变更条目原样交给 save_ontology：apply_platform_pack 与 propose_t
   await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "只是验证" });
   await app.waitRun(runId);
 });
+
+test("新建场景本体、场景还没建时套 Meta 数据包：数据包给的条目照常提交到公共本体（出确认卡）；自己写的指标被退回、写明先建场景", async () => {
+  // Meta 集成上一条用例已经建好
+  const own = { op: "add", kind: "metric", name: "probe_metric_2", value: { ...CPE, name: "probe_metric_2", title: "探针指标 2" } };
+  steps = [
+    () => call("q_pack", "apply_platform_pack", { platform: "meta" }),
+    (r) => call("q_own", "save_ontology", { summary: "自己写的口径", changes: [own] }),
+    (r) => call("q_save", "save_ontology", { summary: "数据包", changes: r.q_pack.changes }),
+    () => ({ text: "好了" }),
+  ];
+  const sid = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { name: "Meta 投放复盘", layer: "scenario" } } })).body.id;
+  const runId = await send(sid, "把 Meta 套上");
+  const run = await app.waitRun(runId, pausedOrDone);
+  assert.match(JSON.stringify(seen.q_own), /create_scenario/, "自己写的指标在场景建好前退回");
+  assert.equal(run.status, "awaiting_approval", run.error ?? JSON.stringify(seen.q_save ?? seen.q_pack).slice(0, 400));
+  const act = run.actions.find((a: any) => a.toolCallId === "q_save");
+  assert.ok(act, "数据包的确认卡出来了");
+  await app.request(`/actions/${act.id}/decision`, "POST", { approved: false, reason: "只是验证" });
+  await app.waitRun(runId);
+});
+

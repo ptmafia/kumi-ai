@@ -59,10 +59,10 @@ test("Kumi 自己改好又调成功的失败（内部重试）不计入用户可
   assert.equal(summarizeSteps([step({ status: "error" })] as any).failed, 1);
 });
 
-test("「模型回答」只在用户展开的运行详情里出现：运行中自动展开的列表不显示（#5）", () => {
+test("「思考」这一行只在用户展开的运行详情里出现：运行中自动展开的列表不显示（#5）", () => {
   const steps = [step({ modelMs: 1200, durationMs: 300 })] as any;
-  assert.doesNotMatch(renderToStaticMarkup(h(StepGroup, { steps, settled: false })), /模型回答/);
-  assert.match(renderToStaticMarkup(h(StepGroup, { steps, settled: true, defaultExpanded: true })), /data-step-model[\s\S]*模型回答/);
+  assert.doesNotMatch(renderToStaticMarkup(h(StepGroup, { steps, settled: false })), /data-step-model/);
+  assert.match(renderToStaticMarkup(h(StepGroup, { steps, settled: true, defaultExpanded: true })), /data-step-model[\s\S]*思考/);
 });
 
 test("运行保护提示：主语写回答者（Kumi / 子 Agent 名）；纯内部机制的提醒只在运行详情里（#7）", () => {

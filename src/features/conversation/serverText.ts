@@ -5,7 +5,7 @@
  */
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
-import { LOOP_STOP_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL } from "../../../shared/run-guard.ts";
+import { LOOP_STOP_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, NOTICE_REWRITE } from "../../../shared/run-guard.ts";
 
 /**
  * 运行保护的提示（服务端落库的是写「Agent」的固定原文）：显示时主语换成这次的回答者（Kumi，或子 Agent 的名字），
@@ -22,10 +22,11 @@ const WHO: Record<string, string> = {
   [NOTICE_ASK]: msg("提醒 {name} 提问：说要先问清信息，但没有发出问题"),
   [NOTICE_TOOL]: msg("提醒 {name} 调用工具：说要出卡片或调用工具，但没有调用"),
   [NOTICE_SWALLOWED]: msg("请 {name} 重发工具调用：上一次的调用没有送达"),
+  [NOTICE_REWRITE]: msg("请 {name} 核对后重写回答：数字、卡片或说法有对不上的地方"),
 };
 
 /** 纯内部机制的提示（平台提醒 Kumi 提问、收尾、换做法、重发）：只记进运行详情（展开的步骤列表），不进转录正文 */
-const INTERNAL = new Set<string>([NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED]);
+const INTERNAL = new Set<string>([NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_ASK, NOTICE_TOOL, NOTICE_SWALLOWED, NOTICE_REWRITE]);
 
 /** 子 Agent 转发来的提示：「子 Agent 名 · 原文」 */
 const forwarded = (text: string): { agent: string; notice: string } | null => {

@@ -54,7 +54,7 @@ const jsonOf = (content: string) => JSON.parse(content.replace(/^\s*\[step:[^\]]
 
 async function start(agent: string, input: string, as?: { cookie: string }) {
   // Kumi：进入本体搭建；其他 Agent：普通会话
-  const s = await app.request("/sessions", "POST", agent === agentId ? { build: { kind: "ontology" } } : { agentId: agent }, as);
+  const s = await app.request("/sessions", "POST", agent === agentId ? { build: { kind: "ontology", target: { layer: "core" } } } : { agentId: agent }, as);
   assert.equal(s.status, 201, s.text);
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input }, as);
   assert.equal(r.status, 201, r.text);

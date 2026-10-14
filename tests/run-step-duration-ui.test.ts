@@ -10,7 +10,7 @@ import { initialLive, liveReducer, type LiveState, type RunEvent } from "../src/
 import { buildTurns } from "../src/features/conversation/model.ts";
 import { createLabeler } from "../src/features/conversation/labels.ts";
 import { isHiddenMessage, messageDurationMs } from "../src/features/conversation/messageMeta.ts";
-import { StepGroup } from "../src/features/conversation/Steps.tsx";
+import { StepGroup, stepDurationLabel } from "../src/features/conversation/Steps.tsx";
 import { Transcript } from "../src/features/conversation/Transcript.tsx";
 import en from "../shared/i18n/locales/en/conversation.ts";
 import ja from "../shared/i18n/locales/ja/conversation.ts";
@@ -65,7 +65,8 @@ test("事件流带 durationMs：模型回答一行 + 工具一行，各自显示
   assert.equal(steps[0].durationMs, 850, "运行时给的工具耗时优先，不是 9000-1000");
   const html = renderSteps(steps);
   assert.match(html, /data-step-model/);
-  assert.match(html, /模型回答/);
+  assert.match(html, />思考</);
+  assert.doesNotMatch(html, /模型回答/, "「模型回答」是检查标准禁用说法（走查 10b）");
   assert.match(html, /1\.2 秒/);
   assert.match(html, /0\.9 秒/);
   // 只加一列：模型回答行与工具行的耗时用同一个右对齐的列
@@ -95,7 +96,7 @@ test("旧运行时没有 durationMs：不出现模型回答行，工具耗时照
   assert.equal(steps[0].durationMs, 2000);
   const html = renderSteps(steps);
   assert.doesNotMatch(html, /data-step-model/);
-  assert.doesNotMatch(html, /模型回答/);
+  assert.doesNotMatch(html, />思考</);
   assert.equal((html.match(/ml-auto shrink-0 font-sans text-micro tabular-nums/g) ?? []).length, 1);
 
   const saved = buildTurns({ messages: [userMsg, assistantCall(), toolResult()] as any, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label });
@@ -136,8 +137,26 @@ test("kumi.hidden 与 display:false 的条目不渲染：实时事件不进消�
   assert.doesNotMatch(html, /说明/);
 });
 
-test("三语：模型回答的文案在 en / ja 字典里都有，且不出现底层服务 / 模型厂商名", () => {
-  assert.equal((en as Record<string, string>)["模型回答"], "Model response");
-  assert.equal((ja as Record<string, string>)["模型回答"], "モデルの応答");
-  for (const v of [(en as Record<string, string>)["模型回答"], (ja as Record<string, string>)["模型回答"]]) assert.doesNotMatch(v, /anthropic|openai|claude|gpt|pi-durable|durable/i);
+test("三语：思考这一行的文案在 en / ja 字典里都有，且不出现底层服务 / 模型厂商名", () => {
+  assert.equal((en as Record<string, string>)["step::思考"], "Thinking");
+  assert.equal((ja as Record<string, string>)["step::思考"], "思考");
+  for (const v of [(en as Record<string, string>)["step::思考"], (ja as Record<string, string>)["step::思考"]]) assert.doesNotMatch(v, /anthropic|openai|claude|gpt|pi-durable|durable|model/i);
+});
+
+test("不到 0.1 秒的步骤不显示时长（走查 10b：步骤行写「0.0 秒」）；思考不到 0.1 秒时整行不出现", () => {
+  assert.equal(stepDurationLabel(undefined), "");
+  assert.equal(stepDurationLabel(0), "");
+  assert.equal(stepDurationLabel(49), "");
+  assert.equal(stepDurationLabel(99), "");
+  assert.equal(stepDurationLabel(100), "0.1 秒");
+  assert.equal(stepDurationLabel(1500), "1.5 秒");
+  const s = play([
+    ev("message_saved", userMsg, 1000),
+    ev("message_saved", assistantCall(30), 1000),
+    ev("tool_started", { callId: "c1", name: "web_fetch", args: {} }, 1000),
+    ev("tool_finished", { callId: "c1", name: "web_fetch", isError: false, result: { content: [{ type: "text", text: "ok" }] }, durationMs: 20 }, 1020),
+  ]);
+  const html = renderSteps(stepsOf(s));
+  assert.doesNotMatch(html, /0\.0 秒/);
+  assert.doesNotMatch(html, /data-step-model/);
 });

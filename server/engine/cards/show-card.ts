@@ -15,6 +15,8 @@ import { stepSourcesFor, SHOW_CARD } from "./sources";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
+import { cardFactsOf, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
 
@@ -95,7 +97,7 @@ const DESCRIPTION = [
   "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示） }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
   "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label }, rows（≤366，可整行 $ref + map）, unit? }",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
-  "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low } }——问题清单，用户逐条采纳 / 忽略",
+  "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low|ok } }——问题清单，用户逐条采纳 / 忽略；已经通过、不用处理的项写 severity: ok（显示「通过」，不带采纳 / 忽略）",
   "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",
   "diff：{ rows[1..30]: { label, before, after, unit? } }——预算 / 出价 / 配置变更",
   "meta_ad：{ pageName, placement: feed|story, primaryText, headline?, description?, media[1..10]: 图片, cta, linkUrl, displayUrl? }",
@@ -124,6 +126,11 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (parsed.spec.type === "checklist" && changesShown.has(toolContext.runId) && looksLikeChangeList(parsed.spec)) throw new Error(DUPLICATE_CHANGES_CARD);
       // i18n-ignore：给模型看的工具错误
       if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
+      const stepSources = await stepSourcesFor(toolContext, context);
+      // 一行的对象名和它引用的结果行对不上（数字挂到了别的对象名下）：当场退回，写明该引用哪一行（2026-10-14 走查 P0-2）
+      const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
@@ -132,7 +139,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },
         async (span) => {
-          const { lookup, knownUrls } = await stepSourcesFor(toolContext, context);
+          const { lookup, knownUrls } = stepSources;
           // sources 里写了卡片自己（或别的 show_card）的 id：静默忽略，不算无效出处（卡片不是数据，模型常顺手写上自己的 id）
           const isCard = (id: string) => id === toolCallId || !!lookup(id)?.card;
           const out = resolveCard(spec.sources?.some((x) => isCard(x.stepId)) ? { ...spec, sources: spec.sources.filter((x) => !isCard(x.stepId)) } : spec, lookup, { knownUrls });
@@ -154,6 +161,8 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
           return out;
         },
       );
+      const facts = cardFactsOf(card, verification.unverified);
+      if (facts) noteCardFacts(toolContext.runId, facts);
       // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
       if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;

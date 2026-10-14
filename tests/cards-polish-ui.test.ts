@@ -68,6 +68,9 @@ test("9. 同一轮里降级的卡片后面又有同标题的（不论核对结�
   // 同标题、不同类型也算取代
   const same = turnsOf([...card("d1", "总览", "kpi", "degraded", 1), ...card("d2", "总览", "table", "verified", 3)])[0].items.filter((i) => i.type === "card") as any[];
   assert.deepEqual(same.map((i) => !!i.superseded), [true, false]);
+  // 数字都有出处（verified）、只是口径核对没过或缺一列又重发的同标题卡片：也只留最后一张（2026-10-14 走查：英文回答同一张卡片出现 3 次）
+  const again = turnsOf([...card("e1", "按社群", "table", "verified", 1), ...card("e2", "按社群", "table", "verified", 3), ...card("e3", "按社群", "table", "verified", 5)])[0].items.filter((i) => i.type === "card") as any[];
+  assert.deepEqual(again.map((i) => !!i.superseded), [true, true, false]);
 });
 
 test("9. 被取代的卡片默认收起成一行「已被下面的卡片取代」（带标题，可以展开），不渲染卡片正文", () => {

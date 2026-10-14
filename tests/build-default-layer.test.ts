@@ -1,0 +1,70 @@
+// 本体搭建没说改哪套、也没说层（「+ → 新建本体」+「我想复盘 Meta 广告投放效果」，模型 start_build 不带 layer）：
+// 公共本体已发布且有类型时默认新建场景本体；公共本体还是空的时搭公共本体；明说 layer: core 时改公共本体（2026-10-14 走查 P0-3）。
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
+
+await setupTestDb("build-default-layer");
+await import("../server/assets/hooks");
+after(teardownTestDb);
+const { startBuild } = await import("../server/engine/build-modes.ts");
+const { saveDraft, getOntology } = await import("../server/ontology/defs.ts");
+const { publish } = await import("../server/ontology/publish.ts");
+
+const def = {
+  types: [{ name: "store", title: "门店", description: "一家线下门店", kind: "entity", origin: "native", storage: "stored", primaryKey: ["code"], titleProperty: "name", properties: [{ name: "code", title: "门店编号", type: "identifier", required: true, description: "编号" }, { name: "name", title: "门店名", type: "text", required: true, description: "名字" }] }],
+  links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [],
+};
+let n = 0;
+/** 一个真的会话行（搭建标记写在 sessions.build 上） */
+const session = async (ctx: any, name: string) => {
+  const id = `s_dl_${++n}_${name}`;
+  await insertRow("sessions", { id, workspaceId: ctx.workspaceId, agentId: "a", name, createdAt: Date.now(), updatedAt: Date.now() });
+  return id;
+};
+
+test("公共本体还是空的：不带层的本体搭建搭公共本体", async () => {
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_dl_empty", userId: "u_dl_empty" });
+  const b = await startBuild(ctx, await session(ctx, "s"), "ontology", { name: "DTC 投放" });
+  assert.equal(b.target?.layer, "core");
+});
+
+test("公共本体已发布：不带层的本体搭建默认新建场景本体；明说 core 时改公共本体；带 id 的不动", async () => {
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_dl_pub", userId: "u_dl_pub" });
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def as never, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core", { kind: "auto_apply" } as never);
+  const a = await startBuild(ctx, await session(ctx, "a"), "ontology", { name: "Meta 投放复盘" });
+  assert.equal(a.target?.layer, "scenario");
+  assert.equal(a.target?.id, undefined);
+  // 「+ → 新建本体」先建会话（不带目标），模型再 start_build 不带层：仍是场景
+  const s2 = await session(ctx, "b");
+  await startBuild(ctx, s2, "ontology", null);
+  const b2 = await startBuild(ctx, s2, "ontology", { name: "Meta 投放复盘" });
+  assert.equal(b2.target?.layer, "scenario");
+  const c = await startBuild(ctx, await session(ctx, "c"), "ontology", { name: "全团队口径", layer: "core" });
+  assert.equal(c.target?.layer, "core");
+  const d = await startBuild(ctx, await session(ctx, "d"), "ontology", { id: cur.id });
+  assert.equal(d.target?.layer, undefined);
+});
+
+test("场景还没建时 save_ontology 往公共本体写指标 / 分群：在出确认卡之前退回，写明先 create_scenario；数据源、来自集成的类型照常", async () => {
+  const { pendingScenarioCoreRefusal } = await import("../server/ontology/change-tools.ts");
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_dl_refuse", userId: "u_dl_refuse" });
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def as never, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core", { kind: "auto_apply" } as never);
+  const sid = await session(ctx, "r");
+  await startBuild(ctx, sid, "ontology", { name: "Meta 投放复盘" });
+  const tc = { ctx, sessionId: sid } as never;
+  const metric = { op: "add", kind: "metric", name: "roas_x", value: { title: "ROAS" } };
+  for (const target of [undefined, "core", cur.id]) {
+    const r = await pendingScenarioCoreRefusal(tc, { target, changes: [metric] });
+    assert.ok(r && /create_scenario/.test(r) && /Meta 投放复盘/.test(r), String(r));
+  }
+  assert.equal(await pendingScenarioCoreRefusal(tc, { changes: [{ op: "add", kind: "source", name: "meta" }] }), null, "数据源照常写公共本体");
+  // 场景建好以后（会话目标带 id）不拦
+  const other = await session(ctx, "r2");
+  await startBuild(ctx, other, "ontology", { name: "全团队口径", layer: "core" });
+  assert.equal(await pendingScenarioCoreRefusal({ ctx, sessionId: other } as never, { changes: [metric] }), null, "明说改公共本体时不拦");
+});

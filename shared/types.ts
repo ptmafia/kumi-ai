@@ -241,6 +241,15 @@ export type SessionBuild = {
   outcome?: "published" | "ended" | "idle";
   /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
   keepName?: boolean;
+  /** 运行被停止或失败时搭建还没完：暂停（侧栏「可继续」，页头「已暂停」）；下一次运行开始或记进度时清掉。不结束搭建，用户发消息就接着搭 */
+  paused?: boolean;
+  /** 新建场景本体、场景还没建（target.layer = scenario 且没有 id）时的构建进度（update_build_progress 先记在会话上，create_scenario 后并进场景草稿） */
+  pendingProgress?: Record<string, unknown>;
+  /** 什么时候退出的（active=false 时）；endedBy = user：用户自己在页头点了「结束搭建」（这次运行里不再自己重新进入） */
+  endedAt?: number;
+  endedBy?: "user";
+  /** start_build 已经把这种搭建的技能做法整篇给过模型（重新进入时不再附上） */
+  skillGiven?: boolean;
   /**
    * 「这次搭建里不再询问构建命令」（应用搭建，走查 s4b）：谁、什么时候在确认卡上勾的。本次搭建内同一沙箱的构建 / 预览命令与文件读写
    * 不再逐条确认；访问外部、发布仍逐次确认。新的搭建（start_build 新开）不带它。
@@ -435,7 +444,7 @@ export type RunGuard = {
   wrapUp?: "max_turns" | "timeout" | "loop" | "credits";
   summarized?: boolean;
   askNudged?: boolean;
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "markup";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak";
 };
 export type Workspace = {
   id: string;

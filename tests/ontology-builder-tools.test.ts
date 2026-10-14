@@ -213,7 +213,7 @@ test("暂定项与对账进检查卡；对账超出容差时公共本体发布�
   assert.match(pending!.detail!, /收入按哪种口径算/);
   const rec = chk.items.find((x) => x.id === "reconcile");
   assert.match(rec!.text, /都在容差内/);
-  assert.equal(rec!.severity, "low");
+  assert.equal(rec!.severity, "ok", "对账都在容差内是通过项（不带采纳 / 忽略）");
 
   // 对账超出容差（模拟记下的结果）：检查卡标红、发布被拦
   const cur = (await getOntology(owner, "core")).data;

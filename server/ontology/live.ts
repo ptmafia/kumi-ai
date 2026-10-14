@@ -2,7 +2,8 @@
 // 流程（每个来源绑定一条线，多个来源并行、合并）：
 //   1. 能下推的筛选写进调用参数（PushDown：param 是 input 的 JSON Pointer，template 里用 {{value}}）；
 //   2. 渲染 input（{{setting.x}} {{range.from}} {{range.to}} {{page.size}} {{object.x}} {{params.x}}）；
-//   3. 按 page / 日期块调用 callIntegration（引擎不翻页；单次最多 engineMaxResponseBytes()（默认 8 MB）/ 30 秒）：
+//   3. 按 page / 日期块调用 callIntegration（引擎不翻页；单次最多 engineMaxResponseBytes()（默认 8 MB）；单次时限按这次查询剩下的时限给——
+//      交互式不超过 INTEGRATION_TIMEOUT_MS，指标计算直接用剩下的时限，不被 30 秒卡住）：
 //      带日期的来源把日期范围切成块（rangeChunkDays 为上限；要取不止一页时再按并发切细），块与块并行（每个来源最多
 //      liveConcurrency() 路，标准动作可以更低，例如 Shopify 按查询成本限流只走 1 路），块里的游标 / 页码串行；
 //      单次响应仍然过大时系统自己降级、不交给用户决定：带日期的来源把这一块日期二分重试（后面的块按学到的跨度切），
@@ -14,10 +15,11 @@
 // 上限（主会话裁定）：交互式每次查询最多 1,000 条、20 秒；只进引擎计算、不进模型的取数（指标）可以放宽到
 // liveEngineMaxRows() 条、liveSlowTimeoutMs() 秒（调用方传 engine / timeoutMs）。每个来源的调用次数 =
 // ceil(分到的条数 / 页大小) + 块数 − 1（每块至少一次；交互式最多 25 次，引擎取数最多 400 次）；
-// 超出返回 truncated、覆盖率与停下的原因（deadline 到时限 / budget 调用次数 / rows 条数上限）。
+// 超出返回 truncated、覆盖率与停下的原因（deadline 到时限 / budget 调用次数 / rows 条数上限 / partial 有日期块没取到）。
+// 某块超时、连不上、平台 5xx / 429：在剩余时限内自动重试一次；仍失败就记下这一块、其余块照常取，结果标 partial（按取到的天数算覆盖率）。
 // 错误按来源记下（缺集成 → 引导到「集成构建」；没连接 / 凭据被拒 → 引导去连接），只有全部来源都失败才整次失败。
 import { ApiError, resources, type Context } from "../store";
-import { callIntegration, engineMaxResponseBytes, formatBytes } from "../integrations/engine.ts";
+import { callIntegration, engineMaxResponseBytes, formatBytes, integrationTimeoutMs } from "../integrations/engine.ts";
 import { msg, type Params } from "../../shared/i18n/index.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import { getPointer, setPointer, applyMap } from "../../shared/ontology/map-expr.ts";
@@ -72,8 +74,8 @@ function envNumber(name: string, fallback: number): number {
   return Number.isFinite(v) && v > 0 ? v : fallback;
 }
 
-/** 截断时停下的原因：deadline 到时限、budget 调用次数用完、rows 条数到上限 */
-export type LiveStop = "deadline" | "budget" | "rows";
+/** 截断时停下的原因：deadline 到时限、budget 调用次数用完、rows 条数到上限、partial 有日期块（或页）重试后仍没取到 */
+export type LiveStop = "deadline" | "budget" | "rows" | "partial";
 /** 时限导致截断时的提醒（指标结果换成带覆盖率的说法，按这个文案认出来去重） */
 export const LIVE_SLOW_WARNING = msg("平台响应慢：{seconds} 秒内只取到一部分（{rows} 条），结果不完整");
 
@@ -92,8 +94,27 @@ export type LiveErrorCode = "integration_missing" | "action_missing" | "not_conn
 /** message 是 msg() 源文案（按 locale 翻译），params 不含个人信息 */
 export type LiveSourceError = { code: LiveErrorCode; message: string; params?: Params; status?: number; next?: LiveNext };
 
-/** 覆盖率：取到几条、日期（或总数）覆盖了多少、连续覆盖到哪天；截断时 reason 是停下的原因 */
-export type LiveCoverage = { rows: number; ratio: number | null; through?: string; reason?: LiveStop };
+/** 一个来源没取到的部分：几块、几天（不按日期取数时没有）、是不是平台超时 */
+export type LiveFailed = { source: string; chunks: number; days?: number; timeout: boolean };
+
+/** 覆盖率：取到几条、日期（或总数）覆盖了多少、连续覆盖到哪天；截断时 reason 是停下的原因；failed 是各来源没取到的部分 */
+export type LiveCoverage = { rows: number; ratio: number | null; through?: string; reason?: LiveStop; failed?: LiveFailed[] };
+
+const PARTIAL_DAYS_TIMEOUT = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台超时），数字偏小");
+const PARTIAL_DAYS_ERROR = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），数字偏小");
+const PARTIAL_SOME_TIMEOUT = msg("结果不完整：{platform} 有一部分数据这次没取到（平台超时），数字偏小");
+const PARTIAL_SOME_ERROR = msg("结果不完整：{platform} 有一部分数据这次没取到（平台报错），数字偏小");
+/** 有块没取到时的提醒（指标结果按这几句认出来去重） */
+export const LIVE_PARTIAL_WARNINGS: readonly string[] = [PARTIAL_DAYS_TIMEOUT, PARTIAL_DAYS_ERROR, PARTIAL_SOME_TIMEOUT, PARTIAL_SOME_ERROR];
+
+/** 有块没取到：说哪个平台少了几天、是超时还是报错、数字偏小（平台的问题，不叫用户缩小范围） */
+export function partialWarning(failed: LiveFailed[]): { message: string; params: Params } {
+  const platform = [...new Set(failed.map((f) => f.source))].join("、");
+  const timeout = failed.some((f) => f.timeout);
+  const days = failed.every((f) => f.days) ? failed.reduce((a, f) => a + f.days!, 0) : 0;
+  if (days) return { message: timeout ? PARTIAL_DAYS_TIMEOUT : PARTIAL_DAYS_ERROR, params: { platform, days } };
+  return { message: timeout ? PARTIAL_SOME_TIMEOUT : PARTIAL_SOME_ERROR, params: { platform } };
+}
 
 export type LiveSourceReport = {
   id: string;
@@ -112,6 +133,8 @@ export type LiveSourceReport = {
   mapIssues?: number;
   /** 单次响应过大时系统自动做的降级：重试了几次、日期块最后缩到几天、页大小最后减到几条（没降级就没有这个字段） */
   adjusted?: LiveAdjusted;
+  /** 重试后仍没取到的块（其余块照常取了；全部没取到时是 error） */
+  failed?: Omit<LiveFailed, "source">;
   error?: LiveSourceError;
 };
 
@@ -255,6 +278,8 @@ function errorOfStatus(status: number, integ: Resource<IntegrationConfig>): Live
   if (status === 401 || status === 403)
     return { code: "auth_failed", message: msg("「{name}」拒绝了这次查询（HTTP {status}）：凭据可能已失效或缺少权限，重新连接后再试"), params: { name, status }, status, next: { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) } };
   if (status === 429) return { code: "rate_limited", message: msg("「{name}」限流了（HTTP 429），稍后再试"), params: { name }, status, next: { kind: "retry" } };
+  // 5xx 是平台那边的问题（超时、过载）：不叫人去检查动作
+  if (status >= 500) return { code: "platform_error", message: msg("「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试"), params: { name, status }, status, next: { kind: "retry" } };
   return { code: "platform_error", message: msg("「{name}」返回了错误（HTTP {status}），稍后再试；一直这样就让 Kumi 检查这个动作"), params: { name, status }, status, next: { kind: "retry" } };
 }
 
@@ -296,8 +321,14 @@ function constantsMatch(s: SourceBinding, conds: Condition[]): boolean {
   });
 }
 
-/** 一块日期（不按日期取数的来源只有一块、range 为空）：取到的行按块存，最后按日期顺序合并 */
-type Job = { range?: DateRange; rows: LiveRow[]; done: boolean };
+/** 一块日期（不按日期取数的来源只有一块、range 为空）：取到的行按块存，最后按日期顺序合并；failed = 重试后仍没取到 */
+type Job = { range?: DateRange; rows: LiveRow[]; done: boolean; failed?: boolean };
+
+/** 重试一次可能就好的失败：超时、连不上、平台 5xx、限流 */
+const transient = (e: LiveSourceError) => e.code === "unreachable" || e.code === "rate_limited" || (e.code === "platform_error" && (e.status ?? 0) >= 500);
+const isTimeout = (e: LiveSourceError) => e.status === 504 || e.status === 408;
+/** 还没有一块取到、已经有这么多块重试后仍失败：整个来源按失败停下（平台整体不可用，不再一块块试） */
+const FAILED_JOBS_HALT = 3;
 
 /** 跑一个来源 */
 async function runSource(
@@ -306,7 +337,22 @@ async function runSource(
   t: ObjectTypeDef,
   s: SourceBinding,
   integ: Resource<IntegrationConfig> | undefined,
-  o: { conds: Condition[]; range?: DateRange; explicitRange: boolean; tz: string; share: number; maxCalls: number; deadline: AbortSignal; signal?: AbortSignal; object?: Record<string, unknown>; params?: Record<string, unknown> },
+  o: {
+    conds: Condition[];
+    range?: DateRange;
+    explicitRange: boolean;
+    tz: string;
+    share: number;
+    maxCalls: number;
+    deadline: AbortSignal;
+    /** 时限到点的时刻（单次调用的时限按剩下的给） */
+    deadlineAt: number;
+    /** 只进引擎的取数：单次调用直接用剩下的时限（不受 INTEGRATION_TIMEOUT_MS 限制） */
+    engine?: boolean;
+    signal?: AbortSignal;
+    object?: Record<string, unknown>;
+    params?: Record<string, unknown>;
+  },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
   const report: LiveSourceReport = { id: s.id, integration: s.integration, platform, label: platformLabel(platform, integ?.name || s.integration), calls: 0, rows: 0, truncated: false };
@@ -376,6 +422,8 @@ async function runSource(
   let count = 0;
   const seen = new Set<string>();
   const signal = o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline;
+  /** 重试后仍失败的块的错误（按发生顺序） */
+  const failures: LiveSourceError[] = [];
 
   /** 一块拆成几块：替换在 jobs 里、放回队列（队列按日期顺序，串行时仍从前往后取）；返回拆出来几块 */
   const split = (job: Job, span: number): number => {
@@ -403,22 +451,46 @@ async function runSource(
     let offset = Number(s.page?.style === "offset" ? (getPointer(input, s.page.param) ?? 0) : 0) || 0;
     const firstPage = Number(s.page?.style === "page" ? (getPointer(input, s.page.param) ?? 1) : 1) || 1;
     let pageNo = firstPage;
+    /** 这一次调用已经重试过了（每次调用最多重试一次，成功后清掉） */
+    let retried = false;
+    /** 失败了：能重试就在剩余时限内再试一次（返回 true = 接着循环）；不能重试的停下整个来源，重试过的只记下这一块 */
+    const onError = async (err: LiveSourceError): Promise<boolean> => {
+      if (!transient(err)) {
+        report.error ??= err;
+        return false;
+      }
+      const left = o.deadlineAt - Date.now();
+      if (!retried && left > 0) {
+        retried = true;
+        // 重试的这次不占预算；稍等一下（限流时多等一点），不超过剩下时限的四分之一
+        budget = Math.min(o.maxCalls, budget + 1);
+        await new Promise((r) => setTimeout(r, Math.min(err.code === "rate_limited" ? 1000 : 200, left / 4)));
+        return !o.deadline.aborted;
+      }
+      job.failed = true;
+      failures.push(err);
+      if (failures.length >= FAILED_JOBS_HALT && !jobs.some((j) => j.done)) report.error ??= err;
+      return false;
+    };
     for (;;) {
       if (halted()) return;
       if (count >= o.share) return stop("rows");
       if (used >= budget) return stop("budget");
-      if (o.deadline.aborted) return stop("deadline");
+      const left = o.deadlineAt - Date.now();
+      if (o.deadline.aborted || left <= 0) return stop("deadline");
       let res;
       try {
         used++;
         report.calls++;
-        // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB
-        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes() });
+        // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB；
+        // 单次时限按剩下的时限给：指标计算（60 秒）不被单次 30 秒卡住，交互式不超过 INTEGRATION_TIMEOUT_MS
+        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? left : Math.min(integrationTimeoutMs(), left) });
       } catch (e) {
         if (o.signal?.aborted) throw e;
-        if (o.deadline.aborted) return stop("deadline");
+        // 单次时限就是剩下的时限：超时 = 到时限
+        if (o.deadline.aborted || Date.now() >= o.deadlineAt - 50) return stop("deadline");
         if (e instanceof ApiError) {
-          report.error ??= errorOfApi(e, integ);
+          if (await onError(errorOfApi(e, integ))) continue;
           return;
         }
         throw e;
@@ -426,9 +498,10 @@ async function runSource(
       if (report.error) return;
       const overLimit = res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data);
       if (!res.ok && !overLimit) {
-        report.error ??= errorOfStatus(res.status, integ);
+        if (await onError(errorOfStatus(res.status, integ))) continue;
         return;
       }
+      retried = false;
       if (overLimit) {
         // 单次响应过大：系统自己拆小再取，不交给用户决定。先把这一块的日期二分，还没开始的块也按新跨度切（免得每块都再撞一次）……
         const days = job.range ? rangeDays(job.range) : 0;
@@ -525,6 +598,14 @@ async function runSource(
   // 按日期顺序合并（并行时各块完成的先后不定）
   const ordered = [...jobs].sort((a, b) => (a.range && b.range ? (a.range.from < b.range.from ? -1 : a.range.from > b.range.from ? 1 : 0) : 0));
   const rows = ordered.flatMap((j) => j.rows);
+  // 有块没取到：全部没取到是失败；取到了一部分 = 不完整（partial），记下少了几块、几天、是不是超时
+  if (failures.length && !rows.length && !jobs.some((j) => j.done)) report.error ??= failures[failures.length - 1];
+  else if (failures.length || (report.error && rows.length)) {
+    stop("partial");
+    const missing = ordered.filter((j) => j.failed || (report.error && !j.done));
+    const days = missing.every((j) => j.range) ? missing.reduce((a, j) => a + rangeDays(j.range!), 0) : 0;
+    report.failed = { chunks: missing.length, ...(days ? { days } : {}), timeout: failures.some(isTimeout) };
+  }
   if (stopped) {
     report.truncated = true;
     report.stopped = stopped;
@@ -588,12 +669,13 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   }
   const integrations = await integrationsBySlug(ctx);
   const timeoutMs = q.timeoutMs ?? liveTimeoutMs();
+  const deadlineAt = Date.now() + timeoutMs;
   const deadline = AbortSignal.timeout(timeoutMs);
   const share = Math.max(1, Math.ceil(limit / bindings.length));
   const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
     bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, signal: q.signal, object: q.object, params: q.params }),
+      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params }),
     ),
   );
   const fetchedAt = Date.now();
@@ -615,13 +697,20 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
     rows = rows.slice(0, limit);
     truncated = cut = true;
   }
-  // 停下的原因：任一来源到时限就算 deadline（平台慢，不是范围太大）；其次 budget、rows
+  // 停下的原因：任一来源到时限就算 deadline（平台慢，不是范围太大）；其次 budget、rows；都不是而有块没取到是 partial
   const stops = runs.map((r) => r.report.stopped).filter((x): x is LiveStop => !!x);
-  const reason: LiveStop | undefined = stops.includes("deadline") ? "deadline" : stops.includes("budget") ? "budget" : stops.includes("rows") || cut ? "rows" : undefined;
+  const reason: LiveStop | undefined = stops.includes("deadline") ? "deadline" : stops.includes("budget") ? "budget" : stops.includes("rows") || cut ? "rows" : stops.includes("partial") ? "partial" : undefined;
   if (reason === "deadline") warnings.push({ message: LIVE_SLOW_WARNING, params: { seconds: Math.round(timeoutMs / 1000), rows: rows.length } });
+  const failed: LiveFailed[] = runs.filter((r) => r.report.failed).map((r) => ({ source: r.report.label, ...r.report.failed! }));
+  if (failed.length) warnings.push(partialWarning(failed));
   for (const r of runs) if (r.report.error) warnings.push({ message: r.report.error.message, params: r.report.error.params });
   const ratios = runs.filter((r) => r.report.truncated).map((r) => r.report.coverage?.ratio ?? null);
-  const coverage: LiveCoverage = { rows: rows.length, ratio: !truncated ? 1 : ratios.length && ratios.every((x) => x !== null) ? Math.min(...(ratios as number[])) : null, ...(truncated && reason ? { reason } : {}) };
+  const coverage: LiveCoverage = {
+    rows: rows.length,
+    ratio: !truncated ? 1 : ratios.length && ratios.every((x) => x !== null) ? Math.min(...(ratios as number[])) : null,
+    ...(truncated && reason ? { reason } : {}),
+    ...(failed.length ? { failed } : {}),
+  };
   const through = runs.map((r) => r.report.coverage?.through).filter((x): x is string => !!x).sort()[0];
   if (through) coverage.through = through;
   // 计入「含哪些来源」：取到了记录，或者完整跑完（这段时间确实没有数据）

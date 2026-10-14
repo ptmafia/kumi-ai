@@ -8,12 +8,15 @@ const SEVERITY: Record<string, { tone: Tone; label: () => string }> = {
   high: { tone: "err", label: () => t("severity::高") },
   medium: { tone: "warn", label: () => t("severity::中") },
   low: { tone: "neutral", label: () => t("severity::低") },
+  ok: { tone: "ok", label: () => t("severity::通过") },
 };
 
-/** 清单：逐条「采纳 / 忽略」（随按钮发给 Agent）；只读时只列出来。 */
+/** 清单：逐条「采纳 / 忽略」（随按钮发给 Agent）；通过项（severity ok）只显示「通过」，不用处理；只读时只列出来。 */
 export function ChecklistBody({ card, state, setState, readOnly }: BodyProps<"checklist">) {
   const decided = state.decisions ?? {};
-  const counts = Object.values(decided);
+  // 只数要处理的条目（通过项没有采纳 / 忽略）
+  const actionable = new Set(card.data.items.filter((i) => i.severity !== "ok").map((i) => i.id));
+  const counts = Object.entries(decided).filter(([id]) => actionable.has(id)).map(([, v]) => v);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {!readOnly && counts.length > 0 && (
@@ -24,13 +27,14 @@ export function ChecklistBody({ card, state, setState, readOnly }: BodyProps<"ch
       <ul className="m-0 flex list-none flex-col p-0">
         {card.data.items.map((i) => {
           const sev = i.severity ? SEVERITY[i.severity] : null;
-          const d = decided[i.id];
+          const passed = i.severity === "ok";
+          const d = passed ? undefined : decided[i.id];
           return (
             <li key={i.id} className={cn("flex flex-wrap items-start gap-x-3 gap-y-1.5 border-b border-divider py-2 last:border-b-0", d === "ignore" && "opacity-60")}>
               <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
                 <span className="flex min-w-0 items-start gap-2">
                   {sev && (
-                    <StatusPill tone={sev.tone} icon={null} className="mt-0.5 shrink-0">
+                    <StatusPill tone={sev.tone} icon={passed ? undefined : null} className="mt-0.5 shrink-0">
                       {sev.label()}
                     </StatusPill>
                   )}
@@ -38,7 +42,7 @@ export function ChecklistBody({ card, state, setState, readOnly }: BodyProps<"ch
                 </span>
                 {i.detail && <span className="break-words text-caption text-ink-3">{i.detail}</span>}
               </div>
-              {!readOnly && (
+              {!readOnly && !passed && (
                 <Segmented
                   aria-label={t("处理「{name}」", { name: i.text.slice(0, 40) })}
                   value={(d ?? "") as "accept" | "ignore"}

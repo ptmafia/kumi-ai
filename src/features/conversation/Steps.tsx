@@ -52,7 +52,7 @@ const MONO = new Set(["script"]);
 /** 等确认的步骤在等别人（只有运行发起人能确认，安全复审 K）：他的名字；会话页按这次运行提供 */
 export const StepWaitingForContext = createContext<string | null>(null);
 
-export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false, current = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「模型回答」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean; /** 工作卡片里的当前一步：名字加深（WorkCard.tsx） */ current?: boolean }) {
+export function StepRow({ step, defaultOpen = false, defaultRaw = false, showModel = false, current = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean; /** 「思考」行只在用户自己展开的运行详情里出现（UX 审查 #5） */ showModel?: boolean; /** 工作卡片里的当前一步：名字加深（WorkCard.tsx） */ current?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
@@ -64,7 +64,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
   const assets = step.status === "done" ? stepAssets(step.toolName, step.result) : [];
   return (
     <>
-    {showModel && step.modelMs !== undefined && <ModelRow ms={step.modelMs} />}
+    {showModel && stepDurationLabel(step.modelMs) && <ModelRow ms={step.modelMs!} />}
     <li className="flex flex-col" data-step-status={step.status} {...(current ? { "data-work-current": "" } : {})}>
       <button
         type="button"
@@ -91,7 +91,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
             {t("重复调用，已复用结果")}
           </span>
         )}
-        <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{step.durationMs !== undefined ? formatDuration(step.durationMs) : ""}</span>
+        <span className="ml-auto shrink-0 font-sans text-micro tabular-nums text-ink-3">{stepDurationLabel(step.durationMs)}</span>
         <ChevronRight className={cn("size-3.5 shrink-0 text-ink-4 transition-transform duration-fast", open && "rotate-90")} />
       </button>
       {open && (
@@ -147,8 +147,13 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
   );
 }
 
+/** 步骤行的时长：不到 0.1 秒的不显示（「0.0 秒」没有信息量，走查 10b）；没有时长是空串 */
+export function stepDurationLabel(ms: number | undefined): string {
+  return ms === undefined || !(ms >= 100) ? "" : formatDuration(ms);
+}
+
 /**
- * 模型回答这一步（pi-durable R4）：发起下面这些调用之前，模型想了多久。与工具步骤同一列显示耗时、同样的缩进，
+ * 「思考」这一步（pi-durable R4；和思考等级同一叫法）：发起下面这些调用之前，模型想了多久。与工具步骤同一列显示耗时、同样的缩进，
  * 没有可展开的内容；只有运行时给出了耗时（durationMs）才出现，旧运行没有这一行。
  */
 function ModelRow({ ms }: { ms: number }) {
@@ -158,7 +163,7 @@ function ModelRow({ ms }: { ms: number }) {
         <span className={DOT} aria-hidden>
           <span className="size-1.5 rounded-full bg-border-strong" />
         </span>
-        <span className="min-w-0 truncate text-caption">{t("模型回答")}</span>
+        <span className="min-w-0 truncate text-caption">{t("step::思考")}</span>
         <span className="ml-auto shrink-0 font-sans text-micro tabular-nums">{formatDuration(ms)}</span>
         <span className="size-3.5 shrink-0" aria-hidden />
       </div>
@@ -206,7 +211,7 @@ export const StepGroup = memo(function StepGroup({
 }) {
   const active = steps.some((s) => s.status === "running" || s.status === "awaiting");
   const [expanded, setExpanded] = useState<boolean | null>(defaultExpanded ?? null);
-  // 用户自己点开的才是「运行详情」：模型回答的耗时、平台记录只在这里出现；运行中自动展开的列表只列步骤
+  // 用户自己点开的才是「运行详情」：「思考」的耗时、平台记录只在这里出现；运行中自动展开的列表只列步骤
   const details = expanded === true;
   const open = expanded ?? (active || !settled);
   const sum = summarizeSteps(steps);
@@ -217,7 +222,7 @@ export const StepGroup = memo(function StepGroup({
       : sum.count === 1 ? t("完成 1 个步骤") : t("完成 {n} 个步骤", { n: sum.count });
   const tail = [
     sum.names,
-    sum.durationMs !== null ? formatDuration(sum.durationMs) : "",
+    stepDurationLabel(sum.durationMs ?? undefined),
     sum.failed ? t("{n} 个失败", { n: sum.failed }) : "",
     sum.recovered ? t("{n} 个已自行处理", { n: sum.recovered }) : "",
     stopped ? t("{n} 个未完成", { n: stopped }) : "",

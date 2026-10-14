@@ -202,6 +202,10 @@ export async function startApp() {
   const { createServer: create } = await import("node:http");
   const { handleApi } = await import("../../server/api.ts");
   const app = create((req, res) => void handleApi(req, res));
+  // 与生产一致（server/index.ts 的 KEEP_ALIVE_TIMEOUT_MS 默认 65 秒）：服务端空闲连接比客户端（fetch 约 4 秒）活得久，
+  // 由客户端先关；Node 默认 5 秒时，机器忙、两次请求之间隔了好几秒（例如中间跑子进程）会复用到刚被服务端关掉的连接，报 ECONNRESET
+  app.keepAliveTimeout = 65_000;
+  app.headersTimeout = 66_000;
   await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(app.address() as any).port}`;
   let cookie = "";

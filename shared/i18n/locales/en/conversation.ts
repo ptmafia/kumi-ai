@@ -173,6 +173,8 @@ const dict: Record<string, string> = {
   "已排队，本次任务收尾后执行": "Queued — runs after the current task wraps up",
   "已排队，本次运行结束后作为新一轮开始": "Queued — starts as a new run after this one ends",
   "这条插话已经被读到，来不及取消了": "This message has already been read, so it can't be canceled",
+  "这条已经不在队列里了": "This message is no longer in the queue",
+  "正在取消": "Canceling",
   "图片 {n}": "Image {n}",
   "图片 {n} 载入中…": "Loading image {n}…",
   "下载附件 {name}": "Download attachment {name}",

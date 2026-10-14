@@ -103,6 +103,8 @@ export type LiveAction =
   | { type: "streamStatus"; reconnecting: boolean }
   | { type: "dismissApproval"; actionId: string }
   | { type: "dismissQuestion"; actionId: string }
+  /** 取消排队有了结果（撤回 / 已被读到 / 已不在队列）：当场从排队列表去掉，不等 queue_updated */
+  | { type: "dismissQueued"; entryId: string }
   | { type: "event"; event: RunEvent; epoch: number };
 
 export const initialLive = (messages: ChatMessage[], runId: string | null): LiveState => ({
@@ -150,6 +152,13 @@ export function lastUserText(messages: ChatMessage[]): string | null {
   return m ? splitUserContent(m.content ?? "").text.trim() : null;
 }
 
+/** 取消排队的服务端结果 → 界面怎么做：三种都从列表去掉（这条已经不会再被处理）；撤回成功不提示，另外两种说一句为什么 */
+export function cancelQueuedOutcome(kind: unknown): { dismiss: true; notice?: string } {
+  if (kind === "already_consumed") return { dismiss: true, notice: t("这条插话已经被读到，来不及取消了") };
+  if (kind === "not_found") return { dismiss: true, notice: t("这条已经不在队列里了") };
+  return { dismiss: true };
+}
+
 export function liveReducer(s: LiveState, a: LiveAction): LiveState {
   switch (a.type) {
     case "reset":
@@ -181,6 +190,8 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== a.actionId) };
     case "dismissQuestion":
       return { ...s, questions: s.questions.filter((x) => x.actionId !== a.actionId) };
+    case "dismissQueued":
+      return s.queue.some((q) => q.entryId === a.entryId) ? { ...s, queue: s.queue.filter((q) => q.entryId !== a.entryId) } : s;
     case "event":
       return a.epoch !== s.epoch ? s : reduceEvent({ ...s, cursor: Math.max(s.cursor, a.event.id) }, a.event);
   }

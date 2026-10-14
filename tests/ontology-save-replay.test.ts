@@ -255,3 +255,12 @@ test("复测 deepseek O1：场景里给引用的公共类型加新列——只�
   assert.equal(upd.ok, false);
   assert.match((upd as { refusal: string }).refusal, /改的是公共本体/);
 });
+
+test("复测 deepseek O2：场景里提交来自集成的新类型——没随场景保存，说明只能放公共本体、单独提交、发布后场景用 uses 引用（不说「不要顺手改公共本体」）", async () => {
+  const { heldCoreNote } = await import("../server/ontology/change-set.ts");
+  const integ = heldCoreNote({ coreId: "c", coreName: "公共本体", titles: ["member_order"], changes: [{ op: "add", kind: "type", name: "member_order", value: { origin: "source", title: "会员订单" } } as never] });
+  assert.match(integ, /来自集成的类型[\s\S]*只能放在公共本体[\s\S]*不传 target[\s\S]*publish_ontology[\s\S]*"kind": "uses"/);
+  assert.doesNotMatch(integ, /不要因为搭场景顺手改公共本体/);
+  const edit = heldCoreNote({ coreId: "c", coreName: "公共本体", titles: ["ROAS（平台口径）"], changes: [{ op: "update", kind: "metric", name: "platform_roas", value: {} } as never] });
+  assert.match(edit, /不要因为搭场景顺手改公共本体/, "不该变：改公共本体已有的定义照旧");
+});

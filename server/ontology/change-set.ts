@@ -563,6 +563,16 @@ function heldCoreOf(coreAsset: LoadedAsset, cs: ChangeOp[]): HeldCore {
 
 /** 给模型的话：这几条改公共本体、没随场景保存，用户明确要改时怎么单独提交 */
 export function heldCoreNote(h: HeldCore): string {
+  // 来自集成的新类型、数据源、ID 映射规则只能放公共本体（场景里放不了）：不是「顺手改」，是这条路本来的走法——单独提交、发布后场景引用
+  const integration = h.changes.filter((c) => c.kind === "source" || c.kind === "identityRule" || (c.kind === "type" && c.op === "add" && (c.value as { origin?: unknown } | undefined)?.origin === "source"));
+  if (integration.length === h.changes.length)
+    // i18n-ignore：给模型看的话
+    return (
+      `这批里 ${h.changes.length} 条是来自集成的类型 / 数据源（${h.titles.map((t) => `「${t}」`).join("、")}），只能放在公共本体里，场景里放不了：没有随场景保存。` +
+      "单独调 save_ontology（不传 target）提交它们，changes 照抄：" +
+      JSON.stringify(h.changes) +
+      "——系统会单独出一张「改公共本体（会影响所有场景）」的确认卡；用户确认后用 publish_ontology 发布公共本体，再在场景里用 { \"op\": \"add\", \"kind\": \"uses\", \"name\": 类型名 } 引用它，场景的度量、指标的 on 写这个类型名。（被拦下、说要先切到公共本体时，先 start_build（kind: \"ontology\", layer: \"core\"）再提交。）"
+    );
   // i18n-ignore：给模型看的话
   return (
     `这批里 ${h.changes.length} 条改的是公共本体（${h.titles.map((t) => `「${t}」`).join("、")}），会影响所有场景：没有随场景保存，也不在这张卡上。` +

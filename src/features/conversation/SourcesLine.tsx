@@ -22,6 +22,9 @@ export function chipLabel(c: SourceChip): string {
   return c.folded ? t("{kind}·{n} 个", { kind: t(KIND_LABEL[c.kind]), n: c.items.length }) : t("{kind}·{name}", { kind: t(KIND_LABEL[c.kind]), name: c.items[0].name });
 }
 
+/** 标签上的本体版本（UX 审查 #25）：单个本体标签带「v3」，与来源面板一致；折叠的、没有版本的不带 */
+export const chipVersion = (c: SourceChip): string | null => (!c.folded && c.kind === "ontology" && c.items[0].version ? `v${c.items[0].version}` : null);
+
 const ASSET_KIND: Record<string, string> = {
   page: msg("页面"),
   file: msg("文件"),
@@ -82,9 +85,12 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
                 </div>
               ))}
             </div>
-            <button type="button" className="shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
-              {s.kind === "memory" ? t("管理") : t("打开")}
-            </button>
+            {/* 会话主人的个人记忆（别人看时服务端已遮住，id 以 private: 开头）：没有可打开的 */}
+            {!(s.kind === "memory" && s.id.startsWith("private:")) && (
+              <button type="button" className="shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
+                {s.kind === "memory" ? t("管理") : t("打开")}
+              </button>
+            )}
           </li>
         );
       })}
@@ -102,8 +108,10 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
   const chips = sourceChips(sources);
   return (
     <div data-sources-line className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-ink-3">
-        <span className="shrink-0">{t("用到：")}</span>
+      {/* 「来源」与标签在同一行（UX 审查 #25）：标签多了在自己的区里换行，「来源」固定在第一行末尾 */}
+      <div className="flex min-w-0 items-start gap-1.5 text-caption text-ink-3">
+        <span className="shrink-0 py-0.5">{t("用到：")}</span>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {chips.map((c) => {
           const Icon = ICON[c.kind];
           return (
@@ -119,9 +127,15 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
               <span className="min-w-0 truncate" data-user-content>
                 {chipLabel(c)}
               </span>
+              {chipVersion(c) && (
+                <span className="shrink-0 tabular-nums text-ink-3" data-source-version>
+                  {chipVersion(c)}
+                </span>
+              )}
             </button>
           );
         })}
+        </span>
         <button
           type="button"
           aria-expanded={open}

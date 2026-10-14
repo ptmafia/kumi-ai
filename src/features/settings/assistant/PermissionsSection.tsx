@@ -9,8 +9,10 @@ import { Switch } from "@/components/ui/switch";
 import { t } from "@/lib/i18n";
 import { AppGapNote, SandboxGapNote, appGapOf } from "@/features/agents/appReadiness";
 import { FIELD_LABEL } from "@/features/agents/model";
+import { SwitchRow } from "@/features/agents/editor/FormField";
 import { reasoningHint } from "@/features/agents/runtime";
-import { AutoApproveItems, PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "@/features/agents/editor/PermissionControls";
+import { go } from "@/app/useRoute";
+import { PermissionSwitch, ReasoningPick, RunLimitInput, confirmAutoRun, permissionDescription } from "@/features/agents/editor/PermissionControls";
 import { assistantModelFromValue, limitError, type AssistantDraft, type PermissionsDraft } from "./model";
 
 /** 确认方式的三档：与会话输入框的「确认方式」同名同说明 */
@@ -54,7 +56,8 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
   return (
     <div data-assistant-permissions className="flex flex-col gap-5">
       {confirmEl}
-      {readOnly && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("只有工作空间所有者可以改这一节。")}</p>}
+      {/* 整页只读时页顶已经写了「只有所有者能修改」，这里不再重复 */}
+      {readOnly && view.canEdit && <p className="m-0 rounded-md bg-surface-2 px-3 py-2 text-caption text-ink-2">{t("只有工作空间所有者可以改这一节。")}</p>}
       <Block id="assistant-approval" title={t("确认方式")} description={t("Kumi 会话默认怎么确认；每个会话里还可以再换。")}>
         <div className="max-w-sm">
           <Pick
@@ -70,24 +73,42 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
             {...readOnlyGuard(readOnly)}
           />
         </div>
+        {/* 「以后自动执行」按人生效（UX 审查 #17）：每个人在「个性化」里管自己的，这里只有总开关，不列别人的。
+            个人授权在任何确认方式下都生效（上面的确认方式只管会话），所有者可以整体关掉（主控裁定 2026-10-14） */}
+        <div data-auto-approve-note className={box}>
+          <PermissionSwitch
+            id="assistant-member-auto-approve"
+            title={t("允许成员设置自动执行")}
+            description={t("打开后，每个人可以在确认卡上勾「以后自动执行」，之后他自己发起的同类操作不再询问；改团队记忆等操作仍每次确认。关掉后所有人（包括你）的都暂停，名单保留，重新打开即恢复。")}
+            note={
+              <button type="button" className="rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
+                {t("在「个性化」里查看我的")}
+              </button>
+            }
+            checked={p.memberAutoApprove}
+            onChange={(v) => set({ memberAutoApprove: v })}
+            readOnly={readOnly}
+          />
+        </div>
       </Block>
       <Block id="assistant-abilities" title={t("执行能力")}>
         {/* 运行代码是 Kumi 的内置能力、默认开启，不单独开关；执行前要不要确认跟着上面的确认方式。执行服务没开通时说明 */}
         {!sandboxReady && <SandboxGapNote data={data} kumi />}
         <div className={box}>
+          {/* 首行只读说明运行代码（UX 审查 #20）：内置能力、不单独开关，执行前问不问跟着上面的确认方式 */}
+          {sandboxReady && (
+            <SwitchRow title={t("运行代码")} description={t("执行前是否询问跟着上面的确认方式。")}>
+              <span data-run-code className="shrink-0 pt-0.5 text-caption text-ink-2">
+                {t("run-code::已开启")}
+              </span>
+            </SwitchRow>
+          )}
           <PermissionSwitch title={FIELD_LABEL.tableWrite} description={permissionDescription.tableWrite()} checked={p.tableWrite} onChange={(v) => set({ tableWrite: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.artifactEnabled} description={permissionDescription.artifactEnabled()} checked={p.artifactEnabled} onChange={(v) => set({ artifactEnabled: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.interactiveUi} description={permissionDescription.interactiveUi()} checked={p.interactiveUi} onChange={(v) => set({ interactiveUi: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.workspaceAssets} description={permissionDescription.workspaceAssets()} checked={p.workspaceAssets} onChange={(v) => set({ workspaceAssets: v })} readOnly={readOnly} />
           <PermissionSwitch title={FIELD_LABEL.memoryWrite} description={permissionDescription.memoryWrite()} checked={p.memoryWrite} onChange={(v) => set({ memoryWrite: v })} readOnly={readOnly} />
         </div>
-        <AutoApproveItems
-          list={p.autoApprove}
-          onRemove={(name) => set({ autoApprove: p.autoApprove.filter((x) => x !== name) })}
-          readOnly={readOnly}
-          resources={data.resources}
-          description={t("在会话的确认卡上勾「以后自动执行」后出现在这里，对工作空间里所有人和 Kumi 的会话生效；这里只能移除。")}
-        />
       </Block>
       <Block id="assistant-delegate" title={t("委派")} description={t("Kumi 遇到合适的任务时交给这些 Agent 处理。每个人只能委派给自己看得到的 Agent。")}>
         <div className="max-w-sm">

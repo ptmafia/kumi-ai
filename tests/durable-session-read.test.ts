@@ -8,7 +8,7 @@
  */
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows } from "./helpers/db.ts";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow, countRows, findRow } from "./helpers/db.ts";
 
 await setupTestDb("durable-session-read");
 after(async () => {
@@ -140,8 +140,12 @@ test("durable 会话：详情只读出可见消息（无隐藏提示）、runId 
   // 删除：先关宿主（调用方的职责），再删正文
   await t.host.close(sessionId);
   assert.equal(await countRows("session_owners", { sessionId }), 1);
+  const epochBefore = Number((await findRow("session_owners", { sessionId })).epoch);
   await deleteSessionStorage(ctx, sessionId);
-  assert.equal(await countRows("session_owners", { sessionId }), 0);
+  // 所有者行保留（删了 epoch 会从 1 重来）：租约清零、epoch 前进一代，旧 fence 一律失效（运行时审查第 5 条）
+  const owner = await findRow("session_owners", { sessionId });
+  assert.equal(Number(owner.leaseUntil), 0);
+  assert.equal(Number(owner.epoch), epochBefore + 1);
   assert.equal(await countRows("session_commits", { sessionId }), 0);
   assert.equal(await countRows("session_meta", { sessionId }), 0);
   await t.host.closeAll();

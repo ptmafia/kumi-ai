@@ -27,6 +27,7 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
     labelFor: (name) => rec.tc.labels.get(name) ?? name,
     previewFor: (name, args, context) => rec.tc.previews?.get(name)?.(args, context) ?? Promise.resolve(undefined),
     forcedFor: (name, args) => rec.tc.forced?.get(name)?.(args) ?? Promise.resolve(null),
+    noticeFor: (name, args) => rec.tc.approvalNotices?.get(name)?.(args) ?? Promise.resolve(null),
     retryGuard: {
       sessionId: rec.sessionId,
       isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,

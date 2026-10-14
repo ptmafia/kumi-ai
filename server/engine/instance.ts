@@ -9,17 +9,21 @@
 //
 // pi-durable 会话所有权租约（durable/ownership.ts）也挂在同一个进程心跳上：每拍续一次本进程持有的全部租约，
 // 丢失的回调 onLost（宿主关掉那个会话的 Harness）。租约时长 SESSION_LEASE_MS 不短于 INSTANCE_STALE_MS。
+//
+// 同一个 INSTANCE_ID 只能有一个进程：缺省 id 持久化在 DATA_DIR，多个进程共享数据卷（同机多进程、多实例共享卷）时会拿到同一个 id，
+// 两个进程会互相把对方的在途运行当成自己的遗留、争同一批会话租约。多实例必须给每个进程设唯一的 INSTANCE_ID。
+// 心跳顺带检查（detectDuplicateInstance）：本 id 名下、本进程不认识的运行心跳或会话租约在两次检查之间还在前进，就是另有活进程，告警。
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { In, LessThan } from "typeorm";
+import { In, LessThan, MoreThan } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Runs } from "../db/entities.ts";
+import { Runs, SessionOwners } from "../db/entities.ts";
 import { dataDir, now } from "../store";
 import { harnessRuns, requestRunCancel } from "./concurrency";
 import { inc } from "../metrics";
-import { DEFAULT_SESSION_LEASE_MS, renewHeldLeases, type LeaseOptions, type SessionLease } from "./durable/ownership";
+import { DEFAULT_SESSION_LEASE_MS, heldLeases, renewHeldLeases, type LeaseOptions, type SessionLease } from "./durable/ownership";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -134,6 +138,46 @@ export async function heartbeatSessionLeases(): Promise<{ renewed: number; lost:
   }
 }
 
+/** 本进程启动时刻：之后还在前进的心跳 / 租约不可能来自已经退出的上一代进程 */
+const processStartedAt = now();
+/** 上一次检查看到的、本 id 名下但不是本进程的运行心跳 / 会话租约（键 → 值） */
+let foreignSeen = new Map<string, number>();
+let duplicateWarned = false;
+
+/**
+ * 同一个 INSTANCE_ID 是否另有活着的进程：本 id 名下、本进程不认识的运行（不在 harnessRuns）的心跳，或本进程没持有的会话租约，
+ * 在两次检查之间还在前进——上一代已退出的进程留下的只会停着不动。发现时告警一次（并计数），返回这次是否发现。
+ */
+export async function detectDuplicateInstance(): Promise<boolean> {
+  const seen = new Map<string, number>();
+  let duplicate = false;
+  const note = (key: string, value: number) => {
+    const prev = foreignSeen.get(key);
+    if (prev !== undefined && value > prev) duplicate = true;
+    seen.set(key, value);
+  };
+  const runs = await repo(Runs).find({
+    where: { instanceId: INSTANCE_ID, status: In(RUNNING_STATUSES), heartbeatAt: MoreThan(processStartedAt) },
+    select: { id: true, heartbeatAt: true },
+  });
+  for (const r of runs) if (!harnessRuns.has(r.id)) note("run:" + r.id, Number(r.heartbeatAt));
+  const mine = new Set(heldLeases(INSTANCE_ID).map((l) => l.sessionId));
+  const leases = await repo(SessionOwners).find({ where: { ownerInstance: INSTANCE_ID, leaseUntil: MoreThan(now()) }, select: { sessionId: true, leaseUntil: true } });
+  for (const l of leases) if (!mine.has(l.sessionId)) note("lease:" + l.sessionId, Number(l.leaseUntil));
+  foreignSeen = seen;
+  if (duplicate) {
+    inc("instance_id_conflicts_total");
+    if (!duplicateWarned) {
+      duplicateWarned = true;
+      console.warn(
+        `[instance] 另有一个进程在用同一个 INSTANCE_ID（${INSTANCE_ID}）：它的运行心跳 / 会话租约还在更新。` +
+          "多实例（含同机多进程、共享 DATA_DIR 卷）必须给每个进程设唯一的 INSTANCE_ID，否则两个进程会互相中断运行、争同一批会话。",
+      );
+    }
+  }
+  return duplicate;
+}
+
 let timer: ReturnType<typeof setInterval> | undefined;
 /** 进程级心跳 + 回收计时器（server/index.ts 启动后调用一次）。unref：不阻止进程退出。 */
 export function startInstanceHeartbeat(): () => void {
@@ -141,6 +185,7 @@ export function startInstanceHeartbeat(): () => void {
     timer = setInterval(() => {
       void heartbeatOnce()
         .then(() => heartbeatSessionLeases())
+        .then(() => detectDuplicateInstance().catch((e) => console.warn("[instance] 检查实例 id 冲突失败：" + (e instanceof Error ? e.message : String(e)))))
         .then(() => reclaimStaleRuns().catch((e) => console.warn("[instance] 回收失联运行失败：" + (e instanceof Error ? e.message : String(e)))));
     }, HEARTBEAT_MS);
     timer.unref();

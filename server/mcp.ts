@@ -176,10 +176,15 @@ export async function connectMcp(
 
 // ---------------------------------------------------------------- 建 / 改连接、发现工具（连接页的接口与 Kumi 的「接入 MCP」共用）
 
+/** 地址的来源（协议 + 主机 + 端口）；解析不了时原样返回整串（不同就算变了） */
+// 地址来源变了清空凭据：判定在 shared/connection-secret.ts（HTTP 工具、模型连接同一条）
+export { mcpSecretOnSave } from "../shared/connection-secret.ts";
+import { mcpSecretOnSave } from "../shared/connection-secret.ts";
+
 /**
  * 建或改一个 MCP 连接：与 POST / PUT /resources（kind=mcp）同一套规则——只有工作空间所有者能做；地址要过出站检查；
  * 自定义请求头里不能放认证信息；工具清单只由「发现」写（保留原来的），勾选的工具只能是清单里有的；地址变了状态回到「未验证」；
- * OAuth 连接的密钥归授权流程管（改成 OAuth 时清空，一直是 OAuth 时不动）。写审计 resource.create / resource.update。
+ * 密钥栏按 mcpSecretOnSave（地址来源变了清空凭据）。写审计 resource.create / resource.update。
  */
 export async function saveMcpConnection(ctx: Context, input: { id?: string; name: string; data: unknown; secret?: string }): Promise<Resource> {
   requireOwner(ctx);
@@ -194,12 +199,7 @@ export async function saveMcpConnection(ctx: Context, input: { id?: string; name
   data.status = old?.data.url === data.url ? old?.data.status || "unverified" : "unverified";
   const names = new Set(data.tools.map((x: any) => x.name));
   data.enabledTools = data.enabledTools.filter((x: string) => names.has(x));
-  let secret = input.secret;
-  const wasOauth = old?.data.auth === "oauth";
-  const isOauth = data.auth === "oauth";
-  if (isOauth && wasOauth) secret = undefined;
-  else if (isOauth && !wasOauth) secret = "";
-  else if (!isOauth && wasOauth && secret === undefined) secret = "";
+  const secret = mcpSecretOnSave(old?.data ?? null, data, input.secret);
   const saved = old ? await updateResource(ctx, old.id, input.name, data, secret) : await addResource(ctx, "mcp", input.name, data, secret);
   await audit(ctx, old ? "resource.update" : "resource.create", saved.id, { kind: "mcp", name: input.name });
   if (!!data.uiEnabled !== !!old?.data.uiEnabled) await audit(ctx, "mcp.ui_enable", saved.id, { enabled: !!data.uiEnabled });

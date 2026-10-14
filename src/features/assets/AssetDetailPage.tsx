@@ -29,7 +29,7 @@ import { TransferDialog } from "./TransferDialog";
 import { TRASHABLE, canTransfer, publicLinksEnabled, trashWithoutConfirm, type LibraryItem } from "./library";
 import { ExposureLabel, NameChip, toastTrashed } from "./assetUi";
 import { formatBytes } from "../../../shared/attachments";
-import { assetAgentName, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
+import { assetSourceLabel, assetDescriptionUpdate, assetUpdateBaseBytes, currentVersion, sourceSessionPath, sourceSessionState, updateBlockedReason, updateBytesWith, type Asset } from "./model";
 import { t } from "@/lib/i18n";
 
 type Versions = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: ResourceVersion[] };
@@ -195,10 +195,10 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
   const options: VersionOption[] =
     versions.status === "ready"
       ? [
-          { value: "current", label: t("当前 · v{n}", { n: current }) },
-          ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }) })),
+          { value: "current", label: t("当前 · v{n}", { n: current }), short: `v${current}`, hint: t("当前") },
+          ...list.map((v) => ({ value: String(v.version), label: t("v{n} · 存档于 {time}", { n: v.version, time: formatTime(v.createdAt) }), short: `v${v.version}`, hint: t("存档于 {time}", { time: formatTime(v.createdAt) }) })),
         ]
-      : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本") }];
+      : [{ value: "current", label: versions.status === "loading" ? t("正在加载版本…") : t("当前版本"), short: versions.status === "loading" ? "…" : t("当前") }];
   const session = sourceSessionState(asset.data.sessionId, sourceSession);
 
   /** 发布 HTML 资产 / 项目包为应用（Cloudflare Workers for Platforms），成功后跳到那条已发布应用 */
@@ -285,7 +285,8 @@ function ArtifactDetail({ assetId, data, refresh, listed }: { assetId: string; d
     <div className="flex min-h-0 flex-1 flex-col">
       <AssetHeader
         name={shownName}
-        meta={[assetAgentName(asset, data.resources), versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
+        source={assetSourceLabel(asset, data.resources, data.assistant?.agentId)}
+        meta={[versions.status === "ready" ? `v${current}` : "", t("更新于 {time}", { time: formatTime(asset.updatedAt) })].filter(Boolean).join(" · ")}
         exposure={meta ? <ExposureLabel item={meta} /> : undefined}
         description={asset.data.description}
         canEdit={canEdit}

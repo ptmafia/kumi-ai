@@ -180,6 +180,9 @@ export type MemoryConfig = {
  *   - chain：调用链上的 agentId 列表，根在前、当前 agent 在最后。
  *   - mcpServers：这个 Agent 绑定的 MCP 服务器资源列表；Task 7-10 阶段恒为空数组。
  */
+/** 确认卡上说明的代码（src/features/conversation/ApprovalCard.tsx 出文案） */
+export type ApprovalNotice = "team_memory" | "external_content";
+
 export type ToolContext = {
   ctx: KumiContext;
   agentId: string;
@@ -278,6 +281,18 @@ export type ToolContext = {
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
    */
   forced?: Map<string, (args: unknown) => Promise<string | null>>;
+  /**
+   * 确认卡上的一句说明（人能读懂的「为什么要你确认」），按工具名登记：返回说明代码（approval_required.notice，前端按它出三语文案）或 null。
+   * 记忆写入（安全复审 H）：团队记忆 team_memory；这次运行读到过外部内容后写个人记忆 external_content。
+   */
+  approvalNotices?: Map<string, (args: unknown) => Promise<ApprovalNotice | null>>;
+  /**
+   * 这次运行读到过外部内容（MCP 结果、系统集成数据、沙箱输出、上传的文件、HTTP 工具；server/engine/external-content.ts）：
+   * 之后写记忆要先确认（防外部内容里夹带的指令悄悄改记忆）。子 Agent 读到的也算到父运行上。
+   */
+  externalSeen?: boolean;
+  /** 这次运行里会带回外部内容的工具名（编译时登记：HTTP 自定义工具；mcp_ / int_ 开头与沙箱工具按名字认） */
+  externalTools?: Set<string>;
   /** 当前 Agent 嵌套深度，根 Agent 为 0（Task 9 起真正被 call_agent 使用）。 */
   depth: number;
   /** 调用链上的 agentId 列表，根在前、当前 agent 在最后（Task 9 起真正被 call_agent
@@ -607,6 +622,37 @@ async function memoryList(tc: ToolContext): Promise<Resource<MemoryConfig>[]> {
       m.data.enabled &&
       (m.data.scope === "workspace" || (m.data.agentId === tc.agentId && m.ownerId === tc.ctx.userId)),
   );
+}
+
+/**
+ * 这次记忆写入的目标是不是团队（工作空间）记忆：按 id，或按标题（remember 按标题覆盖同名的，可能覆盖到团队记忆）。是就返回它，否则 null。
+ * 读不到（不存在、没权限）按不是：执行时 writableMemory 还会再查一次。
+ */
+async function teamMemoryTarget(tc: ToolContext, args: unknown, by: "id" | "title"): Promise<Resource<MemoryConfig> | null> {
+  const a = (args ?? {}) as { id?: unknown; title?: unknown };
+  try {
+    if (by === "id") {
+      const id = String(a.id ?? "");
+      if (!id || id.startsWith("um_")) return null;
+      const m = (await resource(tc.ctx, id, "memory")) as Resource<MemoryConfig>;
+      return m.data.scope === "workspace" ? m : null;
+    }
+    const title = String(a.title ?? "");
+    return (await memoryList(tc)).find((m) => m.name === title && m.data.scope === "workspace") ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 记忆写入的确认规则（安全复审 H）：team(args) 为真 = 改的是团队记忆，一律确认（forced：Solo、免确认名单都不放行，确认卡写「团队记忆」）；
+ * 否则默认免确认，这次运行读到过外部内容（tc.externalSeen）后要确认（确认卡写「这次对话读到了外部内容」）。
+ */
+function setMemoryWriteApproval(tc: ToolContext, name: string, team: (args: unknown) => Promise<boolean>): void {
+  tc.approvalPolicy.set(name, async (args) => !!tc.externalSeen || (await team(args)));
+  // i18n-ignore：给模型看的拦截说明（确认卡上的说明由 approvalNotices 给代码、前端出三语）
+  (tc.forced ??= new Map()).set(name, async (args: unknown) => ((await team(args)) ? "改的是团队共享的记忆" : null));
+  (tc.approvalNotices ??= new Map()).set(name, async (args: unknown): Promise<ApprovalNotice | null> => ((await team(args)) ? "team_memory" : tc.externalSeen ? "external_content" : null));
 }
 
 /** 与 runtime.ts 里 writableMemory() 逐行一致：写权限复核 + 这条记忆确实存在 +
@@ -1042,7 +1088,11 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
 
   const rememberParamsP = personalRememberParams(agentWrite && !!oldRemember);
   tc.labels.set("remember", "保存记忆");
-  tc.approvalPolicy.set("remember", () => false);
+  // 个人记忆默认免确认（润物细无声）；scope = agent 时按 Agent 记忆的规则（可能改到团队记忆，一律确认）；读到过外部内容后都要确认
+  setMemoryWriteApproval(tc, "remember", async (args) => {
+    const a = (args ?? {}) as { scope?: string; title?: string; content?: string };
+    return a.scope === "agent" && !!oldRemember ? (await teamMemoryTarget(tc, { title: a.title || String(a.content ?? "").slice(0, 40) }, "title")) !== null : false;
+  });
   markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
   tools.push({
     name: "remember",
@@ -1065,7 +1115,10 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
   } as KumiTool<ToolContext, typeof rememberParamsP, Record<string, never>>);
 
   tc.labels.set("forget_memory", "删除记忆");
-  tc.approvalPolicy.set("forget_memory", () => false);
+  setMemoryWriteApproval(tc, "forget_memory", async (args) => {
+    const id = String((args as { id?: unknown } | undefined)?.id ?? "");
+    return !id.startsWith("um_") && !!oldForget ? (await teamMemoryTarget(tc, { id }, "id")) !== null : false;
+  });
   markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
   tools.push({
     name: "forget_memory",
@@ -1239,11 +1292,13 @@ export async function compileTools(
     tc.labels.set("remember", "保存记忆");
     tc.labels.set("update_memory", "更新记忆");
     tc.labels.set("forget_memory", "停用记忆");
-    tc.approvalPolicy.set("remember", () => false);
+    // 记忆写入要不要确认（安全复审 H）：改团队（工作空间）记忆一律确认（Solo、免确认名单都不放行）；
+    // 这个 Agent 的记忆默认免确认，这次运行读到过外部内容后要确认
+    setMemoryWriteApproval(tc, "remember", async (args) => (await teamMemoryTarget(tc, args, "title")) !== null);
     markIdempotent(tc, "remember", staticToolIdempotency("remember")!);
-    tc.approvalPolicy.set("update_memory", () => false);
+    setMemoryWriteApproval(tc, "update_memory", async (args) => (await teamMemoryTarget(tc, args, "id")) !== null);
     markIdempotent(tc, "update_memory", staticToolIdempotency("update_memory")!);
-    tc.approvalPolicy.set("forget_memory", () => false);
+    setMemoryWriteApproval(tc, "forget_memory", async (args) => (await teamMemoryTarget(tc, args, "id")) !== null);
     markIdempotent(tc, "forget_memory", staticToolIdempotency("forget_memory")!);
 
     // 幂等性说明（invocation.getMemo/setMemo 没有在这三个写工具里使用，理由写在
@@ -1575,6 +1630,8 @@ export async function compileTools(
     // builtin 是纯函数；HTTP 按约定只把 GET 当作幂等（远端是否真的幂等无从核实）。
     // 编译期快照即可：execute() 里配置一变（updatedAt 不同）就拒绝执行。
     markIdempotent(tc, name, r.data.type === "builtin" || r.data.method === "GET");
+    // HTTP 工具带回的是外部服务的内容：之后写记忆要确认（server/engine/external-content.ts）
+    if (r.data.type === "http") (tc.externalTools ??= new Set()).add(name);
     // 运行保护：内置的纯函数（计算器、示例指标）结果确定；current_time 会变，不算；HTTP GET 是远端读
     if (r.data.type === "builtin" && r.data.builtin !== "current_time") markReadOnly(tc, name, "local");
     else if (r.data.type === "http" && r.data.method === "GET") markReadOnly(tc, name, "remote");

@@ -38,7 +38,8 @@ import { pageFooter } from "@/lib/pagedList";
 import { usePagedList } from "@/lib/usePagedList";
 import { t } from "@/lib/i18n";
 
-const ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
+/** 内置模板的图标（探索应用的空状态芯片也用） */
+export const TEMPLATE_ICONS: Record<string, LucideIcon> = { ClipboardList, LayoutDashboard, BadgeCheck, Contact, NotebookPen, KanbanSquare, ListChecks, BookOpenText };
 /** 「由谁来做」不选专用 Agent：Kumi 来做（应用搭建模式，服务端 startAppBuild） */
 const KUMI = "__kumi__";
 
@@ -406,7 +407,7 @@ function TemplatePicker({
         <h3 className="m-0 text-caption font-semibold text-ink-2">{t("常用例子")}</h3>
         <ul className="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
           {BUILTIN_TEMPLATES.map((tpl) => {
-            const Icon = ICONS[tpl.icon] ?? LayoutTemplate;
+            const Icon = TEMPLATE_ICONS[tpl.icon] ?? LayoutTemplate;
             return (
               <li key={tpl.id}>
                 <button

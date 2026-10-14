@@ -10,10 +10,10 @@
 //   6. 条件更新 session_digests.version（多实例下只有一个能提交）+ 同一事务里写记忆变更；规则不过的丢掉；
 //   7. 改了记忆就在摘要行上记「已更新记忆」的提示（用户下次打开这段对话时看到）。
 // 失败（模型报错、超时）抛出：调度器 1 分钟后重试，连续 3 次推迟 1 小时（scheduler.ts 的退避）。
-import { IsNull } from "typeorm";
+import { In, IsNull } from "typeorm";
 import { z } from "zod";
 import { getDataSource, repo } from "../db/data-source.ts";
-import { Memberships, Runs, SessionDigests, Sessions, UserMemories, type SessionDigestRow } from "../db/entities.ts";
+import { Events, Memberships, Runs, SessionDigests, Sessions, UserMemories, type SessionDigestRow } from "../db/entities.ts";
 import { now, resource, resourceSecret, resources, transaction, type Context } from "../store";
 import { durableMessages } from "../engine/session-read";
 import { ensureJob, type JobResult } from "../engine/scheduler";
@@ -25,7 +25,7 @@ import { workspaceDefaultProvider } from "../default-model.ts";
 import { safeFetch } from "../network";
 import { log } from "../log";
 import { MEMORY_CATEGORIES, memoryRejectReason, normalizeCategory, type MemoryCategory } from "../../shared/personal-memory.ts";
-import { memoryActive, ownMemories, writeMemory, type MemoryOwner } from "./store";
+import { lockMemoryOwner, memoryActive, ownMemories, writeMemory, type MemoryOwner } from "./store";
 import type { Resource } from "../../shared/types";
 import { splitUserContent } from "../../shared/references.ts";
 
@@ -191,6 +191,26 @@ export type ConsolidateOutcome =
  * 整理一段会话（定时任务的处理函数调它）。ctx 是工作空间的系统身份；now 是调度器的时钟（测试时钟可注入）。
  * 返回值给调度器：later → 到那个时间再来；其余 → 做完了（删掉任务），除非期间又有了新消息。
  */
+/** 这些顶层运行里由 owner 发起的（run_started.startedBy；老运行没记发起人的按会话主人算——会话主人就是 owner） */
+async function runsStartedBy(owner: MemoryOwner, runIds: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (!runIds.length) return out;
+  const evs = (await repo(Events).find({ where: { workspaceId: owner.workspaceId, runId: In(runIds), type: "run_started" }, select: { id: true, runId: true, data: true } })) as { runId: string; data: string }[];
+  const by = new Map<string, string | undefined>();
+  for (const e of evs) {
+    try {
+      by.set(e.runId, (JSON.parse(e.data) as { startedBy?: string }).startedBy);
+    } catch {
+      by.set(e.runId, undefined);
+    }
+  }
+  for (const id of runIds) {
+    const who = by.get(id);
+    if (who === owner.userId || (by.has(id) && who === undefined)) out.add(id);
+  }
+  return out;
+}
+
 export async function consolidateSession(ctx: Context, sessionId: string, at: number, signal: AbortSignal): Promise<ConsolidateOutcome> {
   const s = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, workspaceId: true, agentId: true, kind: true, createdBy: true, activeRun: true, lastFinishedAt: true, updatedAt: true, appRef: true } });
   if (!s) return { status: "skipped", reason: "session_gone" };
@@ -211,9 +231,11 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
 
   const runs = (await repo(Runs).find({ where: { workspaceId: owner.workspaceId, sessionId, lane: IsNull() }, select: { id: true, createdAt: true, finishedAt: true }, order: { createdAt: "ASC" } })) as { id: string; createdAt: number; finishedAt: number | null }[];
   const all = await durableMessages(ctx, sessionId, runs);
+  // 只读会话主人自己发起的那几轮（安全复审 J）：会话分享给别人编辑后，别人发的消息与给他的回答不进主人的记忆
+  const mine = await runsStartedBy(owner, runs.map((r) => r.id));
   // 只读用户与助手的文字：工具结果（含本体里标了个人信息的数据）、隐藏的系统说明一律不读
   const lines: Line[] = all
-    .filter((m) => (m.role === "user" || m.role === "assistant") && Number(m.createdAt) > upTo)
+    .filter((m) => (m.role === "user" || m.role === "assistant") && Number(m.createdAt) > upTo && mine.has(m.runId))
     .map((m) => ({ role: m.role, text: memoryLineText(m.role, m.content), at: Number(m.createdAt) }))
     .filter((l) => l.text);
   if (!lines.some((l) => l.role === "user")) return { status: "skipped", reason: "nothing_new" };
@@ -247,6 +269,8 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   let retired = 0;
   let rejected = 0;
   const committed = await transaction(async () => {
+    // 同一个人的记忆写入串行化：两段会话同时整理时，后一段等前一段提交后再判相似、算上限（store.ts writeMemory）
+    await lockMemoryOwner(owner);
     // 条件更新：version 还是读到的那个才提交（别的实例已经处理过这一段就放弃，记忆一条不写）
     const r = await repo(SessionDigests)
       .createQueryBuilder()

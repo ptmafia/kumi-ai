@@ -20,6 +20,7 @@ export function ProviderFields({
   onChange,
   isNew,
   hasSecret,
+  secretNote = null,
   readOnly,
   catalogue,
   builtinCatalog = [],
@@ -29,6 +30,8 @@ export function ProviderFields({
   onChange: (d: ProviderDraft) => void;
   isNew: boolean;
   hasSecret: boolean;
+  /** 保存时原来的 Key 会被清除的提示（换了服务地址，providerSecretAfterSave） */
+  secretNote?: string | null;
   readOnly: boolean;
   catalogue: OpenRouterModel[];
   /** pi-ai 内置目录（protocol=builtin 时用） */
@@ -120,6 +123,7 @@ export function ProviderFields({
         )}
       </FormRow>
       )}
+      {secretNote && !readOnly && <p className="m-0 rounded-md bg-warn-surface px-3 py-2 text-ui text-warn-fg">{secretNote}</p>}
       {readOnly ? (
         <p className="m-0 text-caption text-ink-3">{hasSecret ? t("API Key 已加密保存。") : t("还没有保存 API Key。")}</p>
       ) : (

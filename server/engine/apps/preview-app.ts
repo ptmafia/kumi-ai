@@ -148,6 +148,8 @@ export async function resolvePreview(ctx: Context, token: unknown): Promise<{ ap
   if (!p || p.k !== "t") fail(401, "预览令牌无效", undefined, { code: "preview_token_invalid" });
   if (p!.k === "t" && p!.exp <= Date.now()) fail(401, "预览令牌已过期", undefined, { code: "preview_token_expired" });
   checkOwner(ctx, p!);
+  // 每次调用都复核会话仍可编辑（安全复审 O）：令牌有效期内会话被删、被收回编辑权、发起人被降成查看者，预览里的 SDK 立即失效
+  await ownSession(ctx, p!.s, "edit");
   return previewApp(ctx, p!, await readManifest(ctx, p!));
 }
 

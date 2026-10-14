@@ -1,4 +1,5 @@
 import { Unzip, UnzipInflate, zipSync } from "fflate";
+import { ALL_BUILTIN_SKILL_NAMES } from "../shared/builtin-skills.ts";
 import { parseDocument } from "yaml";
 import { mkdirSync, writeFileSync, readFileSync, rmSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -175,11 +176,17 @@ const media = (name: string) =>
         ? "image/jpeg"
         : "application/octet-stream";
 /** 由解包结果构造 SkillConfig（导入与 Agent 自建技能共用）。 */
-function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Record<string, Uint8Array>): SkillConfig {
+/** builtin：系统安装内置技能时为真；其余（导入、Agent 建的）剥掉 frontmatter.metadata.builtin，不能自称内置技能（安全复审 M） */
+function skillConfigOf(meta: ReturnType<typeof unpackSkill>["meta"], files: Record<string, Uint8Array>, o: { builtin?: boolean } = {}): SkillConfig {
+  let frontmatter = meta.frontmatter;
+  if (!o.builtin && frontmatter?.metadata && "builtin" in frontmatter.metadata) {
+    const { builtin: _b, ...metadata } = frontmatter.metadata as Record<string, unknown>;
+    frontmatter = { ...frontmatter, metadata } as typeof frontmatter;
+  }
   return {
     description: meta.description,
     body: meta.body,
-    frontmatter: meta.frontmatter,
+    frontmatter,
     files: Object.entries(files).map(([path, b]) => ({
       path,
       size: b.length,
@@ -217,6 +224,7 @@ function writeSkillDir(dir: string, files: Record<string, Uint8Array>) {
 
 export async function importSkill(ctx: Context, filename: string, bytes: Uint8Array) {
   const { meta, files } = unpackSkill(filename, bytes);
+  if (RESERVED_SKILL_NAMES.has(meta.name)) fail(400, "「{name}」是内置技能名，请换一个名称", { name: meta.name });
   if ((await resources(ctx, "skill")).some((s) => s.name === meta.name))
     fail(409, "已有同名技能。请先移除旧版本，或使用新的技能名称");
   const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files));
@@ -234,7 +242,7 @@ export async function importSkill(ctx: Context, filename: string, bytes: Uint8Ar
 }
 
 /** 内置技能名：用户 / Agent 不能新建或覆盖同名技能。 */
-export const RESERVED_SKILL_NAMES = new Set(["skill-creator", "app-creator", "integration-creator", "mcp-creator", "ontology-builder", "kumi-cards", "marketing-dashboard", "channel-preview", "creative-review", "campaign-brief"]);
+export const RESERVED_SKILL_NAMES = new Set(ALL_BUILTIN_SKILL_NAMES);
 
 /**
  * 按文件表保存技能（Agent 的 create_skill 与内置技能安装共用）：
@@ -261,7 +269,7 @@ export async function saveSkillFiles(
   const { meta, files } = unpackSkill(`${name!}.zip`, zipSync(zipped));
   const existing = (await resources(ctx, "skill")).find((s) => s.name === meta.name);
   if (!existing) {
-    const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files));
+    const r = await addResource(ctx, "skill", meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved }));
     try {
       writeSkillDir(join(dataDir, "skills", ctx.workspaceId, r.id), files);
     } catch (e) {
@@ -272,7 +280,7 @@ export async function saveSkillFiles(
   }
   if (!o.replace) fail(409, "已有同名技能「{name}」。要更新它请带上 replace_existing=true，或换一个名称", { name: meta.name });
   writeSkillDir(join(dataDir, "skills", ctx.workspaceId, existing.id), files);
-  const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files));
+  const r = await updateResource(ctx, existing.id, meta.name, skillConfigOf(meta, files, { builtin: o.allowReserved }));
   return { resource: r, replaced: true };
 }
 export async function skillFile(ctx: Context, sid: string, path: string) {

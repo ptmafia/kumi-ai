@@ -7,7 +7,8 @@
 // - 记录模式不调集成。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
-process.env.INTEGRATION_TIMEOUT_MS = "1000";
+// 集成调用的时限只在「超时」那条用例里调短（INTEGRATION_TIMEOUT_MS 按调用现读）：全局 1 秒在全量并发负载下会让别的用例的
+// 正常调用也超时、记成结果不明（遗留 e：「本体集成动作也记 integration.call」单跑通过、全量偶发失败）
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
@@ -185,8 +186,14 @@ test("超时：结果不明，只调了一次、不重试；10 分钟内再计�
   const plan = await planAction(ctx, rt, pause, args);
   assert.deepEqual(plan.errors, []);
   fake.delayMs.meta = 1500;
-  const out = await executeAction(ctx, rt, pause, plan, args, { actionId: "t_unknown", via: "automation:r1" });
-  fake.delayMs.meta = 0;
+  process.env.INTEGRATION_TIMEOUT_MS = "1000";
+  let out: Awaited<ReturnType<typeof executeAction>>;
+  try {
+    out = await executeAction(ctx, rt, pause, plan, args, { actionId: "t_unknown", via: "automation:r1" });
+  } finally {
+    delete process.env.INTEGRATION_TIMEOUT_MS;
+    fake.delayMs.meta = 0;
+  }
   assert.equal(out.ok, false);
   assert.equal(out.unknown, true);
   assert.equal(posts("meta").length, 1, "只调了一次");
@@ -268,12 +275,14 @@ test("本体集成动作也记 integration.call（与 Agent / 应用调写动作
   fake.reset();
   const rt = await runtime();
   const pause = rt.actions.get("pause_campaign")!;
-  const calls = async () => (await repo(Audit).find({ where: { workspaceId: ws, action: "integration.call", target: metaInt.id }, order: { createdAt: "ASC" } })).map((r) => JSON.parse(r.detail));
-  const n0 = (await calls()).length;
+  // 按这条用例自己调的活动筛（不按条数切片）：前面用例的运行在全量负载下可能晚一点才落审计
+  const calls = async (campaign: string) =>
+    (await repo(Audit).find({ where: { workspaceId: ws, action: "integration.call", target: metaInt.id }, order: { createdAt: "ASC" } })).map((r) => JSON.parse(r.detail)).filter((d) => d.input?.campaign_id === metaCampaignId(campaign));
+  assert.equal((await calls("m7")).length, 0);
   const args = { object: metaOid("m7") };
   const plan = await planAction(ctx, rt, pause, args);
   await executeAction(ctx, rt, pause, plan, args, { actionId: "t_ic", via: "review:rv1" });
-  const ok = (await calls()).slice(n0);
+  const ok = await calls("m7");
   assert.equal(ok.length, 1);
   assert.equal(ok[0].action, "update_campaign_status");
   assert.equal(ok[0].ok, true);
@@ -287,7 +296,7 @@ test("本体集成动作也记 integration.call（与 Agent / 应用调写动作
   const p2 = await planAction(ctx, rt, pause, { object: metaOid("m8") });
   fake.fail.meta = { status: 403, times: 1 };
   await assert.rejects(executeAction(ctx, rt, pause, p2, { object: metaOid("m8") }, { actionId: "t_ic2" }));
-  const bad = (await calls()).slice(n0 + 1);
+  const bad = await calls("m8");
   assert.equal(bad.length, 1);
   assert.equal(bad[0].ok, false);
   assert.equal(bad[0].status, 403);

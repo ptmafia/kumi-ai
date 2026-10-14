@@ -355,3 +355,34 @@ test("toDurableTool 包原生工具：同名注册保留原生 outputLimits，re
   assert.match(JSON.stringify(none.content), /沙箱不可用/);
   await env.close();
 });
+
+test("沙箱 read 给模型的输出打了码，模型照着读到的行去 edit 也能对上原文；原值不出现在给模型的结果里（遗留 a）", async () => {
+  const { maskAwareEditTool } = await import("../server/engine/sandbox");
+  const { maskExternalResult } = await import("../server/engine/durable/external");
+  const env = await openSandboxEnv({ baseUrl: base, token: "secret", key: "ws1/sessPii" });
+  const original = "名单\n客户 李雷 13812345678 lilei@example.com 身份证 110101199003071234\n客户 韩梅 13900001111 hanmei@example.com\n";
+  assert.ok(!(await executeNativeTool(createWriteTool(), { path: "crm.txt", content: original }, env, ctx)).isError);
+  const read = await executeNativeTool(createReadTool(), { path: "crm.txt" }, env, ctx);
+  const seen = JSON.stringify(maskExternalResult("read", read as never)?.content);
+  assert.doesNotMatch(seen, /13812345678|lilei@example\.com/, "模型读到的是打码后的");
+  const line = "客户 李雷 ***5678 l***@example.com 身份证 ***";
+  assert.ok(seen.includes(line), seen);
+  // 原生 edit 照着打码的行匹配不上
+  const raw = await executeNativeTool(createEditTool(), { path: "crm.txt", edits: [{ oldText: line, newText: "x" }] }, env, ctx);
+  assert.equal(raw.isError, true);
+  // 打码感知的 edit：对上原文，新文字里同样的打码段还原成原值
+  const e = await executeNativeTool(maskAwareEditTool(), { path: "crm.txt", edits: [{ oldText: line, newText: "客户 李雷（金卡） ***5678 l***@example.com 身份证 ***" }] }, env, ctx);
+  assert.ok(!e.isError, JSON.stringify(e));
+  assert.doesNotMatch(JSON.stringify(maskExternalResult("edit", e as never) ?? e), /13812345678|lilei@example\.com|110101199003071234/, "edit 的结果（diff）给出去之前也打码");
+  const after = await executeNativeTool(createBashTool(), { command: "cat crm.txt" }, env, ctx);
+  const text = after.content.map((c: any) => c.text ?? "").join("");
+  assert.match(text, /客户 李雷（金卡） 13812345678 lilei@example\.com 身份证 110101199003071234\n客户 韩梅 13900001111/);
+  // 打码段对上不止一处（无法确定是哪一行）时不改，报错说明
+  await executeNativeTool(createWriteTool(), { path: "two.txt", content: "a 13812345678\na 13800005678\n" }, env, ctx);
+  const amb = await executeNativeTool(maskAwareEditTool(), { path: "two.txt", edits: [{ oldText: "a ***5678", newText: "b ***5678" }] }, env, ctx);
+  assert.equal(amb.isError, true);
+  // 原文本来就有的字面量照常编辑
+  const plain = await executeNativeTool(maskAwareEditTool(), { path: "crm.txt", edits: [{ oldText: "名单", newText: "客户名单" }] }, env, ctx);
+  assert.ok(!plain.isError, JSON.stringify(plain));
+  await env.close();
+});

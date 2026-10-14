@@ -1084,8 +1084,9 @@ try {
     await page.goto(base + `/#/c/${s}`);
     await page.reload();
     await page.locator("[data-question]").first().waitFor({ timeout: 15000 });
-    await page.getByRole("button", { name: "1 项等你处理" }).first().waitFor({ timeout: 10000 });
-    await page.locator("[data-run-status]").getByText("1 项等你处理").first().waitFor({ timeout: 10000 });
+    // 等你确认时底栏写「等你确认」、不显示计时（UX 审查 #23）
+    await page.getByRole("button", { name: "等你确认" }).first().waitFor({ timeout: 10000 });
+    await page.locator("[data-run-status]").getByText("等你确认").first().waitFor({ timeout: 10000 });
     if (await page.getByText("待确认", { exact: true }).count()) throw new Error("侧栏还在写「待确认」");
     // 标题规则（docs/ui-patterns.md「运行中与等待」）：等你处理在前；别的会话在你离开时跑完的，同一个括号里再写「M 个新结果」
     if (!/^（1 项等你处理(?: · \d+ 个新结果)?）/.test(await page.title())) throw new Error("标签页标题不对：" + (await page.title()));

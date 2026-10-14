@@ -43,6 +43,7 @@ import { computeActionId } from "../approval";
 import { MAX_SOURCES, type SourceRef } from "../../../shared/sources.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
 import { splitUserContent } from "../../../shared/references.ts";
+import { HIDDEN_OWNER_FIELD } from "./hidden-owner.ts";
 
 export const KUMI_TOOLS = "kumi-tools";
 export const KUMI_APPROVAL = "kumi-approval";
@@ -265,6 +266,8 @@ export type TurnPrelude = {
   uiContext?: Hint;
   /** 插话（steer / followUp 并进当前运行）：不清零本次运行的出处 */
   keepSources?: boolean;
+  /** 发起人的用户号：隐藏条目记在它名下，别人接着这个会话发消息时请求里不带（hidden-owner.ts） */
+  owner?: string;
 };
 
 /** 用户消息里 @ 的资产 → 出处 */
@@ -323,7 +326,15 @@ export async function submitKumiTurn(conversation: Conversation, input: TurnInpu
   if (input.whenBusy !== "reject")
     for (const h of hidden)
       await conversation.submit(
-        { type: "write", entry: { kind: KumiHiddenEntry.kind, model: [{ role: "user", content: [{ type: "text", text: h.text }], timestamp: Date.now() }], data: { type: h.type } } },
+        {
+          type: "write",
+          entry: {
+            kind: KumiHiddenEntry.kind,
+            // kumiOwner：这条隐藏提示属于谁（server/engine/durable/hidden-owner.ts 按它过滤别人的运行）
+            model: [{ role: "user", content: [{ type: "text", text: h.text }], timestamp: Date.now(), ...(prelude.owner ? { [HIDDEN_OWNER_FIELD]: prelude.owner } : {}) } as UserMessage],
+            data: { type: h.type, ...(prelude.owner ? { owner: prelude.owner } : {}) },
+          },
+        },
         context,
       );
   return conversation.submit(

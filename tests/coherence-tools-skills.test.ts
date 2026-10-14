@@ -83,3 +83,28 @@ test("A-1 / A-24 资产库：不列 Kumi 系统 Agent、工具、内置技能；
   const byId = (await app.request(`/assets?ids=${kumiId}`)).body.items as any[];
   assert.equal(byId.length, 1, "按 id 查（会话里的引用标签）照常返回");
 });
+
+// 运行时审查第 9 条：补绑按「绑了已归入该技能的工具却没绑该技能」判；整段在工作空间锁内，并发（多实例同时启动）不重复建技能
+test("A-10 并发迁移（多实例同时启动）只建一个「自定义工具」技能", async () => {
+  const t1 = await app.request("/resources", "POST", httpTool("查发票"));
+  const t2 = await app.request("/resources", "POST", httpTool("查物流"));
+  assert.equal(t1.status, 201, t1.text);
+  const results = await Promise.allSettled([migrateWorkspaceTools(ws), migrateWorkspaceTools(ws), migrateWorkspaceTools(ws)]);
+  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "fulfilled", "fulfilled"], JSON.stringify(results.map((r) => (r as PromiseRejectedResult).reason?.message)));
+  assert.equal((results as PromiseFulfilledResult<number>[]).reduce((n, r) => n + r.value, 0), 2, "两个工具只迁一次");
+  const b = await boot();
+  const skills = b.resources.filter((r: any) => r.kind === "skill" && r.name === MIGRATED_TOOLS_SKILL);
+  assert.equal(skills.length, 1, "只有一个「自定义工具」技能");
+  for (const id of [t1.body.id, t2.body.id]) assert.equal(b.resources.find((r: any) => r.id === id).data.skillId, skills[0].id);
+});
+
+test("A-10 补绑：Agent 绑了已归入技能的工具却没绑技能（上次迁到一半）→ 再跑一次补上技能", async () => {
+  const b = await boot();
+  const skill = b.resources.find((r: any) => r.kind === "skill" && r.name === MIGRATED_TOOLS_SKILL);
+  const tool = b.resources.find((r: any) => r.kind === "tool" && r.data.skillId === skill.id);
+  const agent = await app.request("/resources", "POST", { kind: "agent", name: "发票助手", data: { prompt: "查发票", toolIds: [tool.id] } });
+  assert.equal(agent.status, 201, agent.text);
+  assert.ok(!((await app.request(`/resources/${agent.body.id}`)).body.data.skillIds ?? []).includes(skill.id));
+  assert.equal(await migrateWorkspaceTools(ws), 0, "没有新的工具要迁");
+  assert.ok((await app.request(`/resources/${agent.body.id}`)).body.data.skillIds.includes(skill.id), "补绑了技能");
+});

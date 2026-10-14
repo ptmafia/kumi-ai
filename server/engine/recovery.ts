@@ -194,12 +194,25 @@ export async function initiatorContext(run: { id: string; workspaceId: string; s
 export async function abortDurableLeftover(workspaceId: string, sessionId: string): Promise<void> {
   const { kumiHost, closeDurableSession } = await import("./durable/kumi-run.ts");
   const { SessionBusyError } = await import("./durable/host.ts");
+  let use: Awaited<ReturnType<ReturnType<typeof kumiHost>["use"]>>;
   try {
-    const s = await kumiHost().open({ workspaceId, sessionId }, { resume: false, create: false });
-    await s.abort();
+    use = await kumiHost().use({ workspaceId, sessionId }, { resume: false, create: false });
   } catch (e) {
     if (e instanceof SessionBusyError) return;
     console.warn(`[recovery] 中止会话 ${sessionId} 剩下的任务失败：` + (e instanceof Error ? e.message : String(e)));
+    return;
+  }
+  // 会话本来就在本进程开着（别的运行 / 后台子 Agent 正在用，或合并进了别人正在进行的打开）：不是剩下的，不中止、不关
+  if (!use.created) {
+    use.release();
+    return;
+  }
+  try {
+    await use.session.abort();
+  } catch (e) {
+    console.warn(`[recovery] 中止会话 ${sessionId} 剩下的任务失败：` + (e instanceof Error ? e.message : String(e)));
+  } finally {
+    use.release();
   }
   await closeDurableSession(sessionId).catch(() => undefined);
 }

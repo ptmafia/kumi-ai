@@ -460,13 +460,18 @@ test("FileArtifactCard：会话里保存到资产库的文件显示名称、类�
   assert.match(html, /aria-label="下载 todo-app\.zip"/);
 });
 
-test("PreviewCard：显示标题与地址，「打开预览」「新窗口」两个操作", async () => {
+test("PreviewCard：显示标题，不显示内部预览地址（UX 审查 #22）；「打开预览」「新窗口」；打开后换成「已在上方 / 右侧打开」+「关闭预览」（#21）", async () => {
   const { PreviewCard } = await import("../src/features/conversation/ArtifactCard.tsx");
   const html = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: false, onOpen: () => {} }));
   assert.match(html, /待办应用/);
-  assert.match(html, /8000-x\.preview\.kumi\.example/);
+  assert.doesNotMatch(html, />[^<]*8000-x\.preview\.kumi\.example[^<]*</, "地址不作为文字显示");
+  assert.match(html, />应用预览</);
   assert.match(html, />打开预览</);
   assert.match(html, /href="https:\/\/8000-x\.preview\.kumi\.example\/"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+  const on = renderToStaticMarkup(h(PreviewCard, { title: "待办应用", url: "https://8000-x.preview.kumi.example/", active: true, onOpen: () => {}, onClose: () => {} }));
+  assert.match(on, /<span class="md:hidden">已在上方打开<\/span><span class="hidden md:inline">已在右侧打开<\/span>/);
+  assert.match(on, /data-preview-close[^>]*>关闭预览</);
+  assert.doesNotMatch(on, /data-preview-open/);
 });
 
 test("ArtifactSplit：预览类（url）用 PreviewFrame 嵌入，不出现「代码」切换与「保存到资产库」", async () => {
@@ -525,15 +530,16 @@ test("Transcript（运行保护）：达到上限后收尾轮给出了总结 →
   const guard = { repeats: 6, reused: 6, reminded: true, wrapUp: "max_turns", summarized: true };
   const html = transcript({ turns: [turn], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
   assert.match(html, /data-run-ended="limited"[\s\S]*已达到上限 · 已给出总结 · 用时 4 秒/);
-  assert.match(html, /已提醒收尾：Agent 在重复同样的调用/);
-  assert.match(html, /已达到最大轮数，最后一轮请 Agent 写出总结/);
+  // 主语写回答者；提醒收尾是平台内部机制，不进转录（UX 审查 #7）
+  assert.doesNotMatch(html, /提醒 落地页诊断助手 收尾|已提醒收尾/);
+  assert.match(html, /步骤数到了上限，落地页诊断助手 先用现有结果给出总结/);
   // 收尾没给出总结（被停止）：照旧「已停止」
   const stopped = transcript({ turns: [turn], runInfo: () => ({ status: "cancelled", durationMs: 4000, reasoningMs: 0, guard: { ...guard, summarized: false } }) });
   assert.match(stopped, /data-run-ended="stopped"/);
   // 实时事件流里已经有同一条提示：不重复
-  const live = { ...turnWith(text, { type: "notice", id: "n1", tone: "info", text: "已提醒收尾：Agent 在重复同样的调用" }), runId: "r1" };
+  const live = { ...turnWith(text, { type: "notice", id: "n1", tone: "info", text: "已达到最大轮数，最后一轮请 Agent 写出总结" }), runId: "r1" };
   const once = transcript({ turns: [live], runInfo: () => ({ status: "completed", durationMs: 4000, reasoningMs: 0, guard }) });
-  assert.equal(once.match(/已提醒收尾/g)?.length, 1);
+  assert.equal(once.match(/步骤数到了上限/g)?.length, 1);
 });
 
 test("StepGroup（运行保护）：复用之前结果的步骤标「重复调用，已复用结果」，摘要写复用了几个", () => {

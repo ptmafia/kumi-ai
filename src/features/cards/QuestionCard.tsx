@@ -42,12 +42,15 @@ export function QuestionCard({
   question,
   result,
   canAnswer,
+  waitingFor = null,
   onAnswer,
   answerer,
 }: {
   question: Question;
   result?: QuestionResult;
   canAnswer: boolean;
+  /** 只有运行发起人能回答、我不是他：他的名字（不给按钮，写「等待 <名字> 回答」） */
+  waitingFor?: string | null;
   onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome>;
   /** 这一轮由谁回答（Kumi，或 @ 的 Agent 的名字）：「跳过，让 Kumi 自己判断」按它写；不给时写 Agent */
   answerer?: string;
@@ -119,11 +122,11 @@ export function QuestionCard({
     }
   };
   return (
-    <section ref={root} aria-label={t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
+    <section ref={root} aria-label={waitingFor ? t("需要 {who} 回答：{title}", { who: waitingFor, title: question.title }) : t("需要你回答：{title}", { title: question.title })} data-question={question.actionId} className="flex w-full min-w-0 flex-col gap-3 rounded-lg border border-info-fg/30 bg-surface px-4 pt-3">
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone="info" icon={CircleHelp}>
-            {t("需要你回答")}
+            {waitingFor ? t("需要 {who} 回答", { who: waitingFor }) : t("需要你回答")}
           </StatusPill>
           {question.source && (
             <StatusPill tone="neutral" icon={null}>
@@ -173,6 +176,10 @@ export function QuestionCard({
               {question.submitLabel || t("提交")}
             </Button>
           </>
+        ) : waitingFor ? (
+          <p data-question-waiting className="m-0 mr-auto text-caption text-ink-3">
+            {t("等待 {name} 回答", { name: waitingFor })}
+          </p>
         ) : (
           <p className="m-0 mr-auto text-caption text-ink-3">{t("查看者无法回答问题。")}</p>
         )}

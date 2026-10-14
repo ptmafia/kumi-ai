@@ -426,8 +426,8 @@ try {
   await step("会话-运行状态条（待确认，点了跳过去）", async () => {
     await box().fill("调用工具");
     await box().press("Enter");
-    await p.locator("[data-run-status]").getByText(/项等你处理/).waitFor({ timeout: 20000 });
-    await p.locator("[data-run-status]").getByText(/项等你处理/).click();
+    await p.locator("[data-run-status]").getByText(/等你确认/).waitFor({ timeout: 20000 });
+    await p.locator("[data-run-status]").getByText(/等你确认/).click();
     await p.waitForTimeout(600);
     check(await p.locator("[data-approval]").first().isVisible(), "点了没有跳到确认卡片");
     await p.getByRole("button", { name: "拒绝" }).first().click().catch(() => {});

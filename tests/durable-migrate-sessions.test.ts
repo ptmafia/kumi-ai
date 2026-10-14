@@ -397,3 +397,66 @@ test("解析器不依赖旧 Core 包：子进程里禁掉它，照样解析样�
   assert.ok(out.compact.types.includes("compaction"));
   assert.deepEqual(out.compact.labels, ["重点"]);
 });
+
+// ---------- 多实例并发迁移、落库中途失败（代码质量审查 I-6） ----------
+
+/** 复制样本里的 db:// 旧会话（session_meta v1 + 旧提交日志）到一个新会话上 */
+async function legacyDbSession(): Promise<{ id: string; workspaceId: string; storagePath: string; migratedAt: null; createdAt: number }> {
+  const id = await newSession();
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const ds = getDataSource();
+  const rows: Record<string, any[]> = JSON.parse(remap(JSON.stringify(fixture.rows)));
+  const src = sessions.db;
+  const meta = rows.session_meta.filter((r) => r.sessionId === src).map((r) => ({ ...r, sessionId: id }));
+  const commits = rows.session_commits.filter((r) => r.sessionId === src).map((r) => ({ ...r, sessionId: id }));
+  assert.equal(meta.length, 1);
+  assert.ok(commits.length > 3);
+  const repoOf = (table: string) => ds.getRepository(ds.entityMetadatas.find((m) => m.tableName === table)!.target);
+  await repoOf("session_meta").insert(meta);
+  for (let i = 0; i < commits.length; i += 50) await repoOf("session_commits").insert(commits.slice(i, i + 50));
+  await updateRows("sessions", { id }, { storagePath: `db://${id}` });
+  const s = await findRow<any>("sessions", { id });
+  return { id, workspaceId: s.workspaceId, storagePath: s.storagePath, migratedAt: null, createdAt: Number(s.createdAt) };
+}
+
+test("两个实例同时迁同一个会话：一个迁成、一个跳过（不报唯一键冲突），旧提交日志只改挂一次", async () => {
+  const row = await legacyDbSession();
+  const oldCommits = await countRows("session_commits", { sessionId: row.id });
+  const results = await Promise.allSettled([M.migrateLegacySession(row), M.migrateLegacySession(row)]);
+  const errors = results.filter((r) => r.status === "rejected").map((r) => String((r as PromiseRejectedResult).reason));
+  assert.deepEqual(errors, []);
+  const statuses = results.map((r) => (r as PromiseFulfilledResult<{ status: string }>).value.status).sort();
+  assert.deepEqual(statuses, ["migrated", "skipped"]);
+  assert.equal(Number((await findRow<any>("session_meta", { sessionId: row.id })).storageVersion), 2);
+  assert.equal(await countRows("session_commits", { sessionId: M.legacyKey(row.id) }), oldCommits, "旧提交日志原样改挂到 ~legacy");
+  assert.equal(Number((await findRow<any>("session_meta", { sessionId: M.legacyKey(row.id) })).storageVersion), 1);
+  const d = await app.request(`/sessions/${row.id}`);
+  assert.equal(d.status, 200, d.text);
+  // 运行行没有复制过来，运行号对不上；其余与样本迁移前读出的一致
+  const noRun = (ms: any[]) => norm(ms).map(({ runId: _r, ...m }: any) => m);
+  assert.deepEqual(noRun(d.body.messages), noRun(before.db.detail.messages), "与样本迁移前读出的消息一致");
+});
+
+test("落库到第 N 批时失败：整体回滚到迁移前（旧元数据与提交日志不改挂、没有新存储），修好后可重试", async () => {
+  const row = await legacyDbSession();
+  const oldCommits = await countRows("session_commits", { sessionId: row.id });
+  let batches = 0;
+  M._setPersistHooksForTests({ batchSize: 1, beforeBatch: (n) => { batches = n; if (n === 3) throw new Error("注入：第 3 批插入失败"); } });
+  try {
+    await assert.rejects(M.migrateLegacySession(row), /第 3 批/);
+  } finally {
+    M._setPersistHooksForTests(undefined);
+  }
+  assert.equal(batches, 3, "确实在第 3 批失败（前两批已经插进去过）");
+  assert.equal(Number((await findRow<any>("session_meta", { sessionId: row.id })).storageVersion), 1, "元数据还是旧的");
+  assert.equal(await countRows("session_meta", { sessionId: M.legacyKey(row.id) }), 0, "没有改挂");
+  assert.equal(await countRows("session_commits", { sessionId: row.id }), oldCommits, "旧提交日志原样");
+  assert.equal(await countRows("session_commits", { sessionId: M.legacyKey(row.id) }), 0);
+  // 重试：成功，读得出来
+  assert.equal((await M.migrateLegacySession(row)).status, "migrated");
+  assert.equal(Number((await findRow<any>("session_meta", { sessionId: row.id })).storageVersion), 2);
+  assert.equal(await countRows("session_commits", { sessionId: M.legacyKey(row.id) }), oldCommits);
+  const d = await app.request(`/sessions/${row.id}`);
+  assert.equal(d.status, 200, d.text);
+  assert.ok(d.body.messages.length > 0);
+});

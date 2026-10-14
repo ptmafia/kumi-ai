@@ -3,7 +3,9 @@
  *
  * - 工作空间设置（workspaces.settings JSON）的 assistant 键：{ agentId, teamNote, providerId?, model?, disabled, version }。
  * - 「权限与执行」（permissions，2026-10-13 更正）：approval 是 Kumi 会话的默认确认方式（ask / sandbox / solo 都可以），
- *   会话里能再换（三种都允许，换成 solo 前端二次确认、每步审计）。
+ *   也是会话级确认方式的上限（会话里只能换成不比它宽的档位，换成 solo 前端二次确认、每步审计）。
+ * - 按人的「以后自动执行」（userAutoApprove，主控裁定 2026-10-14）：发起人对某类动作的显式同意，在任何上限下都生效；
+ *   所有者可以用 memberAutoApprove 关掉（所有人含所有者都不放行，名单照存）。
  */
 import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
 
@@ -38,14 +40,21 @@ export function assistantSettingsOf(settings: unknown): AssistantSettings | null
     disabled: { skills: strList(d.skills), mcps: strList(d.mcps), integrations: strList(d.integrations), tools: strList(d.tools) },
     version: typeof r.version === "number" && Number.isFinite(r.version) && r.version >= 1 ? Math.floor(r.version) : 1,
     ...(r.permissions !== undefined ? { permissions: kumiPermissionsOf(r.permissions) } : {}),
+    ...(r.userAutoApprove && typeof r.userAutoApprove === "object"
+      ? { userAutoApprove: Object.fromEntries(Object.entries(r.userAutoApprove as Record<string, unknown>).map(([u, v]) => [u, strList(v)]).filter(([, v]) => v.length)) }
+      : {}),
   };
 }
+
+/** 这个人自己的「以后自动执行」（UX 审查 #17：授权按人生效，只对他自己发起的 Kumi 运行） */
+export const userAutoApproveOf = (s: Pick<AssistantSettings, "userAutoApprove"> | null | undefined, userId: string): string[] => [...(s?.userAutoApprove?.[userId] ?? [])];
 
 /** 「权限与执行」的默认值（2026-10-13 更正）：每次确认、运行代码跟平台、委派全部已发布 Agent、运行上限取最大；
  * 等待确认超时与 Agent 的 approvalTimeoutSeconds 同一字段、同一范围（30 秒～1 小时，默认 30 分钟） */
 export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   approval: "ask",
   autoApprove: [],
+  memberAutoApprove: true,
   tableWrite: false,
   artifactEnabled: true,
   interactiveUi: true,
@@ -71,6 +80,7 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
   return {
     approval: r.approval === "ask" || r.approval === "sandbox" || r.approval === "solo" ? r.approval : d.approval,
     autoApprove: strList(r.autoApprove),
+    memberAutoApprove: bool(r.memberAutoApprove, d.memberAutoApprove),
     tableWrite: bool(r.tableWrite, d.tableWrite),
     artifactEnabled: bool(r.artifactEnabled, d.artifactEnabled),
     interactiveUi: bool(r.interactiveUi, d.interactiveUi),

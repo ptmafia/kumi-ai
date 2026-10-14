@@ -15,3 +15,14 @@ export function effectiveApprovalMode(mode: string | null | undefined, cfg: Part
   if (isApprovalMode(mode)) return mode;
   return cfg.soloMode === true ? "solo" : cfg.sandboxConfirm === true ? "ask" : "sandbox";
 }
+
+/** 宽松程度：ask < sandbox < solo（Kumi 会话的确认方式不能比所有者在「权限与执行」里设的更宽松） */
+export const APPROVAL_RANK: Record<ApprovalMode, number> = { ask: 0, sandbox: 1, solo: 2 };
+
+/** mode 比上限宽松时收紧到上限；没有上限原样返回 */
+export function capApprovalMode(mode: ApprovalMode, cap: ApprovalMode | null | undefined): ApprovalMode {
+  return cap && APPROVAL_RANK[mode] > APPROVAL_RANK[cap] ? cap : mode;
+}
+
+/** 不超过上限的档位（界面只列这些，更宽松的不显示） */
+export const approvalModesUpTo = (cap: ApprovalMode | null | undefined): ApprovalMode[] => APPROVAL_MODES.filter((m) => !cap || APPROVAL_RANK[m] <= APPROVAL_RANK[cap]);

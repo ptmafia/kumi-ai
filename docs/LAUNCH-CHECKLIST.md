@@ -26,6 +26,8 @@
 
 **重新部署执行服务 Worker（2026-10-13，pi-durable 迁移）**：`sandbox/cloudflare-executor` 的 `/env` 协议加了 `argv`、`spill`、`omitted`、`truncate`、`flush`、`scan`（[SANDBOX.md](SANDBOX.md)「新协议需要重新部署；没部署时自动降级」）。线上 Worker 还是旧版时 Kumi 自动降级、照常工作，服务端日志会有 warn「执行服务是旧协议，已自动降级」。按上面第 2 步重新部署后：在一个会话里跑一条输出很长的命令（例如 `seq 1 100000`），bash 工具的诊断（运行追踪）里应出现 `Full output: /tmp/output-….log`，服务端日志不再出现那条 warn。
 
+**重新部署执行服务 Worker（2026-10-14，安全复审 O）**：桥接 Worker 给预览的 HTML 响应加了 `Content-Security-Policy: connect-src 'self'`（`withPreviewPolicy`，[APPS.md](APPS.md)「预览里的 SDK」的「出网」）。线上 Worker 是旧版时预览照常工作、只是没有这条限制。按上面第 2 步重新部署后：打开一次应用预览，浏览器开发者工具里预览页面的响应头应带这条 CSP，页面里 `fetch("https://example.com")` 被拦下。
+
 **执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
 - **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
 
@@ -120,7 +122,7 @@
 ## 14. 本体：实时查询、真实平台与真实模型
 
 - 实时查询上限：现在每次查询最多 1,000 条、20 秒，每个来源最多调 `ceil(分到的条数 ÷ 页大小)` 次（Shopify 订单每页 40 条 → 25 次；`rangeChunkDays` 切块每块算一次），超出标「已截断」。上线定价时按套餐定这几个数；用真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示和回答里的「只算了前 1,000 条」。
-- 真实平台：走查与测试只用本地假平台（`tests/helpers/fake-ad-platforms.ts`）。上线前用真实的 Meta、Google Ads、Shopify、GA4 账号各跑一次首次使用旅程（README「本体 → 第一次使用怎么走」）：标准读动作、分页、币种、时区、单次 256 KB 上限；数据包落地前把设计 §2.5 列的未核实项（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。
+- 真实平台：走查与测试只用本地假平台（`tests/helpers/fake-ad-platforms.ts`）。上线前用真实的 Meta、Google Ads、Shopify、GA4 账号各跑一次首次使用旅程（README「本体 → 第一次使用怎么走」）：标准读动作、分页、币种、时区、单次响应过大时的自动拆小（日期二分、页大小减半）；数据包落地前把设计 §2.5 列的未核实项（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。
 - 真实模型：走查里的模型是脚本。上线前用真实模型复核：`resolve_entity` 唯一精确命中时直接用、回答里写明选了哪个（不追问）；回答里的指标数字能被「指标口径一致」认出来（回答文本匹配规则是按脚本回答写的，计划 M1-8 遗留）；动作只在确认后执行。
 - 个人信息：走查断言服务器日志里没有假 Shopify 订单里的邮箱；接真实店铺后再查一次日志、会话记录与导出的 CSV 都是打码后的值。
 
@@ -214,4 +216,4 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
 
 - **前提**：所有实例（3008 与正式环境）都已用新版本启动过、启动日志里「老会话迁移」那行 0 个失败（迁移在启动后于后台进行，不阻塞服务；还没轮到的会话被访问时按需先迁）；3008 库的副本先演练过一次（会话列表、详情、运行详情、子 Agent、兄弟分支逐项与迁移前一致）。
 - **删旧数据**：DATA_DIR/sessions 下的 JSONL 会话目录；`messages` 表；`session_commits` / `session_meta` 里 `<会话号>~legacy` 的行（迁移时改挂的旧 db:// 提交日志）；只为旧格式 / 旧运行时存在的列（`sessions.storagePath`、`sessions.migratedAt`、`sessions.needsResume`——旧运行时的「崩溃后懒收尾」标记，durable 下已不写——等）。删列要写一个新的数据库迁移。
-- **删代码**：`server/engine/durable/migrate-sessions.ts` 里的迁移部分（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData`，以及启动时的调用 `server/index.ts`、存储新建 / 打开前的补迁 `durable/storage.ts`、读路径的按需迁移 `durable/read.ts` 的 `migrateIfPending`）、`server/engine/durable/legacy-read.ts`、`tests/durable-migrate-sessions.test.ts` 与样本 `tests/fixtures/legacy-sessions/`。会话详情读迁来会话的 `kumi.legacy` 文档（子 Agent lane、兄弟分支、标签）与 `data.legacy`（messages 表来的运行号 / 时间）仍要保留，除非确认没有迁来的会话了。
+- **删代码**：`server/engine/durable/migrate-sessions.ts` 里的迁移部分（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData`，以及启动时的调用 `server/index.ts`、存储新建 / 打开前的补迁 `durable/storage.ts`、读路径的按需迁移 `durable/read.ts` 的 `migrateIfPending`）、`server/engine/durable/legacy-read.ts`、`tests/durable-migrate-sessions.test.ts` 与样本 `tests/fixtures/legacy-sessions/`；文档里同步删掉 `docs/DEPLOY.md`「其他调优项」的 `LEGACY_MIGRATION_DELAY_MS` 一行与 `.env.example` 里对应的那行。会话详情读迁来会话的 `kumi.legacy` 文档（子 Agent lane、兄弟分支、标签）与 `data.legacy`（messages 表来的运行号 / 时间）仍要保留，除非确认没有迁来的会话了。

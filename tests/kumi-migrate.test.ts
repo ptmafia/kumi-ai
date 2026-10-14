@@ -63,3 +63,32 @@ test("构建助手：会话改归 Kumi 并标成搭建，评估策略删除，�
   assert.equal((await migrateWorkspaceToKumi(ws)).builders, 0);
   assert.ok(!("ontologyBuilder" in JSON.parse((await repo(Workspaces).findOneByOrFail({ id: ws })).settings || "{}")));
 });
+
+// 运行时审查第 10 条：清设置键的读改写在工作空间锁内，不覆盖同时写进来的别的设置
+test("清构建助手设置键：与同时进行的别的设置写入不互相覆盖（工作空间锁内读改写）", async () => {
+  const { tx } = await import("../server/db/data-source.ts");
+  const { lockTree } = await import("../server/assets/paths.ts");
+  const { retireBuilderAgents } = await import("../server/engine/kumi-migrate.ts");
+  await setSettings({ ontologyBuilder: { agentId: "agent_gone_2" } });
+  let started!: () => void;
+  const startedP = new Promise<void>((r) => (started = r));
+  let go!: () => void;
+  const gate = new Promise<void>((r) => (go = r));
+  // 别的设置写入：先锁住工作空间行、读到旧设置，等一会儿再写（模拟同时进行的设置保存）
+  const other = tx(async () => {
+    await lockTree(ws);
+    const row = await repo(Workspaces).findOneByOrFail({ id: ws });
+    started();
+    await gate;
+    await repo(Workspaces).update({ id: ws }, { settings: JSON.stringify({ ...JSON.parse(row.settings || "{}"), concurrentKey: true }) });
+  });
+  await startedP;
+  const retiring = retireBuilderAgents(ws, kumiId);
+  await new Promise((r) => setTimeout(r, 150));
+  go();
+  await other;
+  await retiring;
+  const settings = JSON.parse((await repo(Workspaces).findOneByOrFail({ id: ws })).settings || "{}");
+  assert.equal(settings.concurrentKey, true, "同时写进来的设置没被覆盖");
+  assert.ok(!("ontologyBuilder" in settings), "设置键清掉了");
+});

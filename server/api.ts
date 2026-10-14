@@ -5,7 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { claimHomeUploads, deleteHomeUpload, deletePendingUpload, listHomeUploads, peekHomeUploads, readHomeUpload, readUpload, saveHomeUpload, saveUpload, FILE_MAX_BYTES } from "./engine/uploads";
 import { removeFromScope, scopeView } from "./engine/references";
 import { REFERENCE_MAX_COUNT } from "../shared/references";
-import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild } from "../shared/assistant.ts";
+import { hiddenAgentIdsOf, assistantSettingsOf, isKumiConfig, kumiApprovalFlags, kumiPermissionsOf, parseSessionBuild, userAutoApproveOf } from "../shared/assistant.ts";
 import { destroySessionSandbox, platformSandbox } from "./engine/sandbox";
 import { readAssetFile } from "./engine/assets";
 import { assetPreviewStatus, startAssetPreview } from "./engine/preview";
@@ -139,12 +139,14 @@ import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
 import { connectMcp } from "./mcp";
+import { connectionSecretOnSave } from "../shared/connection-secret.ts";
+import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
 import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
 import { workspaceRedactor } from "./redact";
 import type { AgentConfig, IntegrationConfig, Kind, Resource } from "../shared/types";
-import { APPROVAL_MODES, effectiveApprovalMode } from "../shared/approval-mode.ts";
+import { APPROVAL_MODES, APPROVAL_RANK, capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../shared/approval-mode.ts";
 
 /** API Key 不传有效期时的默认天数（界面上推荐的也是 90 天） */
 export const API_KEY_DEFAULT_DAYS = 90;
@@ -269,6 +271,8 @@ function streamRunEvents(
   res: ServerResponse,
   runId: string,
   after = 0,
+  /** 不是会话主人时遮住个人记忆（server/engine/private-memory.ts） */
+  mask: MemoryMask | null = null,
 ) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -285,7 +289,7 @@ function streamRunEvents(
   openRunStreams.add(closeForRestart);
   res.on("close", () => ac.abort());
   const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
-  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
+  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(mask ? maskEvent(e, mask) : e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {
       openRunStreams.delete(closeForRestart);
@@ -312,8 +316,17 @@ async function wireSessionWithMode<T extends Partial<SessionRow> & { agentId: st
   // 只读 Solo / 沙箱确认两个开关：用运行内部的只读免检读取（看得到会话但看不到 Agent 的人也要知道实际怎么确认）
   let cfg = agentCfg ?? (((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data ?? {}) as Partial<AgentConfig>);
   // Kumi：行上的开关不算数，没设确认方式的会话跟「权限与执行」的默认确认方式（server/engine/kumi.ts resolveKumiConfig 同一条）
-  if (isKumiConfig(cfg) && !s.approvalMode) cfg = { ...cfg, ...kumiApprovalFlags((await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval) };
+  // 会话设的比设置更宽松（设置后来收紧了）时按设置算（server/engine/approval-mode.ts sessionApprovalMode 同一条）
+  if (isKumiConfig(cfg)) {
+    const cap = (await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval;
+    return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: capApprovalMode(effectiveApprovalMode(s.approvalMode, { ...cfg, ...kumiApprovalFlags(cap) }), cap) };
+  }
   return { ...wireSession(s), approvalMode: s.approvalMode ?? null, effectiveApprovalMode: effectiveApprovalMode(s.approvalMode, cfg) };
+}
+/** Kumi 会话的确认方式不能比所有者在「Kumi 助手 → 权限与执行」里设的更宽松（ask < sandbox < solo；所有者自己也一样，要放宽先改设置） */
+async function requireWithinKumiCap(ctx: Context, mode: ApprovalMode): Promise<void> {
+  const cap = (await (await import("./engine/kumi.ts")).kumiPermissions(ctx.workspaceId)).approval;
+  if (APPROVAL_RANK[mode] > APPROVAL_RANK[cap]) fail(403, "这个确认方式比工作空间所有者在「Kumi 助手 → 权限与执行」里设的更宽松，不能选");
 }
 /** 改会话的确认方式要能编辑这个会话的 Agent（工作空间角色编辑者以上，且对这个 Agent 有编辑权限） */
 async function requireAgentEditable(ctx: Context, agentId: string): Promise<void> {
@@ -734,7 +747,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           ? (() => {
               const a = assistantSettingsOf(settings);
               const p = kumiPermissionsOf(a?.permissions);
-              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner" || ctx.role === "editor", version: a?.version ?? 1, approval: p.approval } };
+              return { assistant: { agentId: kumiId, canEdit: ctx.role === "owner", version: a?.version ?? 1, approval: p.approval, autoApprove: userAutoApproveOf(a, ctx.userId), memberAutoApprove: p.memberAutoApprove } };
             })()
           : {}),
         recentSessions: recent.items,
@@ -770,6 +783,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
               .object({
                 approval: z.enum(["ask", "sandbox", "solo"]),
                 autoApprove: z.array(z.string().min(1).max(80)).max(40),
+                memberAutoApprove: z.boolean(),
                 tableWrite: z.boolean(),
                 artifactEnabled: z.boolean(),
                 interactiveUi: z.boolean(),
@@ -1005,6 +1019,11 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // Agent 的草稿 / 已发布不经「保存」改（统一规范：发布、改回草稿是明确的操作，见 /agents/:id/publish）：新建一律草稿，保存保留原状态
         if (b.kind === "agent") data.status = old?.kind === "agent" ? (old.data?.status === "ready" ? "ready" : "draft") : "draft";
         if (b.kind === "provider") await validateUrl(data.baseUrl);
+        // 工具挂到哪个技能（skillId）：新挂上 / 改挂时调用者要能编辑那个技能——不能把工具塞进别人的技能
+        if (b.kind === "tool" && data.skillId && data.skillId !== old?.data?.skillId) {
+          const skill = await resource(ctx, data.skillId, "skill").catch(() => null);
+          if (!skill || (skill.permission !== "edit" && skill.permission !== "manage")) fail(403, "只能把工具放进你能编辑的技能里");
+        }
         if ((b.kind === "tool" && data.type === "http") || b.kind === "mcp") {
           await validateUrl(data.url);
           safeHeaders(data.headers);
@@ -1033,14 +1052,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // OAuth its secret is owned by the authorization flow, so an edit form
         // must never write it — clearing it would silently revoke the grant.
         // Switching auth mode does change ownership, so the secret is reset.
-        let secret = b.secret;
-        if (b.kind === "mcp") {
-          const wasOauth = old?.data.auth === "oauth";
-          const isOauth = data.auth === "oauth";
-          if (isOauth && wasOauth) secret = undefined;
-          else if (isOauth && !wasOauth) secret = "";
-          else if (!isOauth && wasOauth && secret === undefined) secret = "";
-        }
+        // 地址的来源（协议 / 主机 / 端口）变了也清空：凭据不能跟着地址去别的服务（shared/connection-secret.ts，MCP、HTTP 工具、模型连接与 save_mcp 同一条）
+        const secret = connectionSecretOnSave(b.kind, old?.data ?? null, data, b.secret);
         const saved =
           method === "POST"
             ? (await addResource(ctx, b.kind as Kind, b.name, data, secret))
@@ -1426,8 +1439,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 草稿只有对它有编辑权限的人（含管理）能用它开始会话（含调试）；发布后看得到它的成员都能用
         const agent = await resource(ctx, agentId, "agent");
         if (agent.data?.status !== "ready" && agent.permission !== "edit" && agent.permission !== "manage") fail(403, "这个 Agent 还是草稿，发布后才能用它开始会话");
-        // Kumi 会话的确认方式谁发起谁选（三种都行，2026-10-13 更正；自动运行由前端二次确认、每步审计）；普通 Agent 要能编辑它
+        // Kumi 会话的确认方式谁发起谁选，但不能比所有者在「权限与执行」里设的更宽松（自动运行由前端二次确认、每步审计）；普通 Agent 要能编辑它
         if (b.approvalMode && !isKumiConfig(agent.data)) await requireAgentEditable(ctx, agentId);
+        if (b.approvalMode && isKumiConfig(agent.data)) await requireWithinKumiCap(ctx, b.approvalMode);
         if (b.build && !isKumiConfig(agent.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         // 先校验附件（是自己的、没过期、没超限），不通过就不建会话
         if (b.attachments?.length) await peekHomeUploads(ctx, b.attachments);
@@ -1558,7 +1572,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         // 消息、分支树、子 Agent 共用一次只读打开（durable/read.ts shareDurableReader；会话由本进程宿主开着时直接读它的内存态）
         const { detail, tree } = await shareDurableReader({ workspaceId: ctx.workspaceId, sessionId: s.id }, async () => ({
-          detail: await readSessionDetail(ctx, s),
+          detail: await readSessionDetail(ctx, s, { locale: requestLocale(req) }),
           tree: await sessionTree(ctx, s.id),
         }));
         // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
@@ -1638,9 +1652,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         );
         if (b.archived && s.activeRun) fail(409, "请先停止运行再归档");
         if (b.approvalMode !== undefined && b.approvalMode !== (s.approvalMode ?? null)) {
-          // Kumi 会话：能编辑这个会话的人就能换（三种都行，含自动运行，2026-10-13 更正）；普通 Agent 的会话要能编辑那个 Agent
+          // Kumi 会话：能编辑这个会话的人就能换，但不能比「权限与执行」里设的更宽松；普通 Agent 的会话要能编辑那个 Agent
           const kumiSession = isKumiConfig((await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null))?.data);
           if (!kumiSession) await requireAgentEditable(ctx, s.agentId);
+          else if (b.approvalMode) await requireWithinKumiCap(ctx, b.approvalMode);
           await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { approvalMode: b.approvalMode });
           await audit(ctx, "session.approvalMode", s.id, { from: s.approvalMode ?? null, to: b.approvalMode, agentId: s.agentId });
         }
@@ -1812,7 +1827,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
       if (method === "DELETE" && parts[2] === "queue" && parts[3])
         return send(res, await cancelQueuedKumiRun(ctx, r.id, parts[3]));
-      if (method === "GET" && parts[2] === "events")
+      if (method === "GET" && parts[2] === "events") {
+        const owner = (await repo(Sessions).findOne({ where: { id: r.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy;
         return streamRunEvents(
           ctx,
           res,
@@ -1820,7 +1836,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           Number(
             url.searchParams.get("after") || req.headers["last-event-id"] || 0,
           ) || 0,
+          memoryMaskFor(ctx.userId, owner, requestLocale(req)),
         );
+      }
       if (method === "GET") {
         // 限制 F：actions.result 写入时已脱敏；actions.args 列保留原文（审批重试守卫
         // 要按原参数比对），这里读出时再遮一遍，两者一并脱敏（幂等）。
@@ -2032,7 +2050,6 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "auto-approve" &&
       method === "POST"
     ) {
-      requireEdit(ctx);
       requireAgentScope(ctx, parts[1]);
       const b = parse(
         z.object({
@@ -2042,11 +2059,12 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         await json(req, 5000),
       );
       const a = await resource(ctx, parts[1], "agent");
-      // Kumi 的行不能改：「以后自动允许」写进「Kumi 助手 → 权限与执行」的免确认名单（只有所有者）
+      // Kumi 的行不能改：「以后自动执行」按人生效（UX 审查 #17），写进这个人自己的名单；成员以上能给自己加
       if (isKumiConfig(a.data)) {
-        await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
-        return send(res, await resource(ctx, a.id, "agent"));
+        const autoApprove = await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
+        return send(res, { ...(await resource(ctx, a.id, "agent")), autoApprove });
       }
+      requireEdit(ctx);
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

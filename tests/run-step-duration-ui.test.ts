@@ -26,7 +26,8 @@ const play = (events: RunEvent[]): LiveState => {
 };
 const turnsOf = (s: LiveState) => buildTurns({ messages: s.messages, running: s.running, partial: s.partial, tools: s.tools, approvals: [], notices: [], error: null, label });
 const stepsOf = (s: LiveState): Step[] => turnsOf(s).flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
-const renderSteps = (steps: Step[]) => renderToStaticMarkup(h(StepGroup, { steps, settled: false }));
+// 「模型回答」只在用户展开的运行详情里（UX 审查 #5）：这里按展开渲染；运行中自动展开不显示的情形见 tests/ux-review-conversation.test.ts
+const renderSteps = (steps: Step[]) => renderToStaticMarkup(h(StepGroup, { steps, settled: false, defaultExpanded: true }));
 
 const userMsg = { id: "u1", role: "user", content: "查一下", data: { role: "user", content: [{ type: "text", text: "查一下" }] }, runId: "r1", createdAt: 1000 };
 const assistantCall = (durationMs?: number) => ({

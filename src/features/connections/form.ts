@@ -1,5 +1,6 @@
 import type { Resource } from "../../../shared/types";
 import { MAX_ENABLED_MCP_TOOLS } from "../../../shared/mcp-tools.ts";
+import { originOf } from "../../../shared/connection-secret.ts";
 import { t } from "@/lib/i18n";
 import type { ConnKind } from "./model";
 
@@ -109,9 +110,14 @@ export function savedSecretAfterSave(
   kind: ConnKind,
   saved: Pick<Resource, "data" | "hasSecret"> | null,
   auth: AuthMode,
+  url?: string,
 ): { keepsSecret: boolean; note: string | null } {
   const had = !!saved?.hasSecret;
-  if (kind !== "mcp" || !saved) return { keepsSecret: had, note: null };
+  if (!saved) return { keepsSecret: had, note: null };
+  // 服务地址换了来源（协议 / 域名 / 端口）：服务端保存时清掉原来的密钥与授权（shared/connection-secret.ts，MCP 与 HTTP 工具同一判定），凭据不跟着去别的服务
+  if (url !== undefined && had && originOf(url) !== originOf(saved.data?.url))
+    return { keepsSecret: false, note: kind === "mcp" && auth === "oauth" ? t("换了服务地址：原来的授权会在保存时清除，保存后请重新授权。") : t("换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。") };
+  if (kind !== "mcp") return { keepsSecret: had, note: null };
   const was = saved.data?.auth;
   if (was === "oauth" && auth !== "oauth")
     return {

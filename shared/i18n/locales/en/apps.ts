@@ -297,5 +297,7 @@ const dict: Record<string, string> = {
   "预览令牌已过期": "The preview token has expired",
   "{dir} 及其上两级目录里没有 kumi-app.json": "No kumi-app.json in {dir} or the two folders above it",
   "更多新建方式": "More ways to create",
+  "apps-tab::探索": "Explore",
+  "点「新建应用」告诉 Kumi 你要做什么，或从下面的例子开始。它会在会话里把应用做出来，发布后固定到侧边栏，之后随时可以接着改。": "Click \"New app\" and tell Kumi what you need, or start from an example below. Kumi builds the app in the conversation; once published it is pinned to the sidebar and you can keep improving it.",
 };
 export default dict;

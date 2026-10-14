@@ -21,6 +21,7 @@ const H = await import("../server/engine/durable/host");
 const { SessionSettings, kumiHarnessSettings, KUMI_CONTEXT_RETENTION_MS } = await import("../server/engine/durable/settings");
 const { SessionFencedError } = await import("../server/engine/durable/storage");
 const own = await import("../server/engine/durable/ownership");
+const { peekSessionState } = await import("../server/engine/durable/replay-cache");
 const X = await import("../server/engine/durable/extensions");
 const { deferMcpTools } = await import("../server/engine/deferred-tools");
 const piAi = await import("@earendil-works/pi-ai");
@@ -513,5 +514,99 @@ test("LRU：超过上限关最久没用的空闲会话并释放所有权；空�
   assert.equal(t.counters.slowRuns, 2, "safe 工具恢复后重跑");
   const kinds = visibleKinds(await allEntries(reopened));
   assert.deepEqual(kinds, ["pi.user", "pi.assistant", "pi.tool-result", "pi.assistant"]);
+  await t.host.closeAll();
+});
+
+// ---------- 运行时审查（fix/runtime-review）：回收与重新打开的竞态、使用计数、重开等旧会话关完 ----------
+
+test("竞态：closeIfIdle 判空闲（await busy）期间会话被 open 复用 → 不关，复用方照常提交（审查第 1 条）", async () => {
+  const t = makeHost("inst-race-reuse");
+  const address = newAddress();
+  await t.host.open(address);
+  const closing = t.host.closeIfIdle(address.sessionId);
+  const s = await t.host.open(address);
+  assert.equal(await closing, false, "判空闲期间被重新拿去用：不关");
+  assert.equal(s.closed, null);
+  t.faux.setResponses([DONE()]);
+  assert.equal((await (await s.submit({ content: "在吗", runId: "run_race" })).wait()).status, "done");
+  await t.host.closeAll();
+});
+
+test("使用计数：use() 持有到 release，期间 closeIfIdle / closeIdle / 驱逐都跳过；新打开的会话不被自己这次 open 的驱逐关掉（审查第 1 条）", async () => {
+  let clock = 2_000_000;
+  const t = makeHost("inst-hold", { maxOpen: 1, idleMs: 1000, now: () => clock });
+  const a = newAddress();
+  const b = newAddress();
+  const u = await t.host.use(a);
+  assert.equal(u.created, true);
+  assert.equal(await t.host.closeIfIdle(a.sessionId), false, "持有中不关");
+  clock += 5000;
+  assert.equal(await t.host.closeIdle(), 0, "持有中不做空闲回收");
+  const sb = await t.host.open(b);
+  assert.ok(t.host.get(a.sessionId), "持有中不驱逐");
+  assert.equal(sb.closed, null, "刚打开的会话不被同一次 open 的驱逐关掉");
+  u.release();
+  u.release(); // 重复 release 无害
+  assert.equal(await t.host.closeIfIdle(a.sessionId), true, "release 后空闲就关");
+  await t.host.closeAll();
+});
+
+test("created：并发 use 只有发起打开的那一个 created；已开着的复用 created = false（审查第 6 条）", async () => {
+  const t = makeHost("inst-created");
+  const a = newAddress();
+  const [x, y] = await Promise.all([t.host.use(a), t.host.use(a)]);
+  assert.equal(x.session, y.session);
+  assert.deepEqual([x.created, y.created].sort(), [false, true]);
+  const z = await t.host.use(a);
+  assert.equal(z.created, false);
+  for (const u of [x, y, z]) u.release();
+  await t.host.closeAll();
+});
+
+test("正在关闭的会话被重开：等旧会话关完才建新写者，新写者借到共享回放状态（审查第 8 条）", async () => {
+  const t = makeHost("inst-reopen-closing");
+  const a = newAddress();
+  const s1 = await t.host.open(a);
+  t.faux.setResponses([DONE("一")]);
+  await (await s1.submit({ content: "一", runId: "run_c1" })).wait();
+  // 旧会话关得慢（在途提交 / 任务收尾）：Harness.close 推迟 200ms
+  const origClose = s1.harness.close.bind(s1.harness);
+  (s1.harness as { close: typeof origClose }).close = async (c) => {
+    await sleep(200);
+    return origClose(c);
+  };
+  const closing = t.host.close(a.sessionId);
+  const s2 = await t.host.open(a);
+  await closing;
+  assert.notEqual(s2, s1);
+  assert.equal(s1.closed, "closed");
+  assert.equal(peekSessionState(a)?.writer, s2.storage, "旧写者先还回共享状态，新写者再借走");
+  t.faux.setResponses([DONE("二")]);
+  assert.equal((await (await s2.submit({ content: "二", runId: "run_c2" })).wait()).status, "done");
+  assert.equal(s2.storage.fencedError, null);
+  await t.host.closeAll();
+});
+
+test("存储标失效（插入失败、追平重试后仍失败）→ 宿主关掉会话，重开从库重放后照常（审查第 7 条）", async () => {
+  const { DurableDbStorage } = await import("../server/engine/durable/storage");
+  const t = makeHost("inst-failed-storage");
+  const address = newAddress();
+  const s = await t.host.open(address);
+  t.faux.setResponses([DONE("一")]);
+  await (await s.submit({ content: "一", runId: "run_f1" })).wait();
+  DurableDbStorage._setInsertFaultForTests(async () => {
+    throw new Error("数据库不可用");
+  });
+  try {
+    await assert.rejects(s.root.commit(async (tx) => void (await tx.doc(X.KumiSourcesDoc, s.root.id)).items.push({ id: "x" } as never), cc));
+    await until(() => s.closed !== null, "失效的会话被关掉");
+  } finally {
+    DurableDbStorage._setInsertFaultForTests(null);
+  }
+  assert.equal(t.host.get(address.sessionId), undefined);
+  const s2 = await t.host.open(address);
+  assert.deepEqual(visibleKinds(await allEntries(s2)), ["pi.user", "pi.assistant"]);
+  t.faux.setResponses([DONE("二")]);
+  assert.equal((await (await s2.submit({ content: "二", runId: "run_f2" })).wait()).status, "done");
   await t.host.closeAll();
 });

@@ -8,6 +8,10 @@
 //     截获，也看 onReport），就关闭这个会话的 Harness——它的内存态已经落后，不能再写。
 //   - 复用：同一会话的 open 返回同一个已开着的宿主会话；并发 open 合成一次。超过 maxOpen 时按最近使用顺序关掉空闲的；
 //     closeIdle 关掉空闲超过 idleMs 的（有运行、有排队的不关）。重开时 harness.resume() 接着跑没跑完的（恢复）。
+//   - 使用计数：use() 打开并持有（运行从 open 到结束、一次性写入从 open 到写完），release 之前 closeIfIdle / closeIdle / 驱逐
+//     一律跳过；回收判空闲要 await busy()，期间会话被 open 复用（touches 变了）或被持有也不关——否则复用方随后拿到已关的会话
+//     （SessionClosedError）。close() / closeAll() 是强制关闭，不看计数。
+//   - 正在关闭的会话被重开：等旧会话关完（Harness 落盘、共享回放状态还回、租约释放）再建新写者，不与旧写者并存。
 //   - 按需加载的工具：运行结束（run_end）、等待结束时会话空闲就 configure 回 initialTools（B4 的 initialToolSelection）；工具集没变
 //     就不写。运行中途排上的 followUp 会接着用已加载的工具，到它结束再复位。运行批给了 keepLoaded 时，已加载、这次运行仍可用的
 //     留着不撤（见 resetTools）。
@@ -107,6 +111,9 @@ export type OpenOptions = {
   resume?: boolean;
 };
 
+/** use() 的结果：created = 这次调用新建了宿主会话（不是复用已开着的、也不是并进别人正在进行的打开）；release 幂等 */
+export type SessionUse = { session: HostedSession; created: boolean; release: () => void };
+
 /** 别的实例持有这个会话、租约仍有效 */
 export class SessionBusyError extends Error {
   readonly code = "session_busy";
@@ -156,6 +163,10 @@ export class HostedSession {
   private closedReason: HostCloseReason | null = null;
   private closing: Promise<void> | null = null;
   lastUsedAt: number;
+  /** 正在使用的个数（DurableHost.use 持有到 release）；> 0 时回收 / 驱逐 / closeIfIdle 都跳过 */
+  holds = 0;
+  /** 每次被 open 复用 / use 加一：回收在 await busy() 期间会话被重新拿去用就不关 */
+  touches = 0;
 
   private stream: AgentEventStream | null = null;
   private sourcesWatch: DocumentWatch<{ items: SourceRef[] }> | null = null;
@@ -569,7 +580,9 @@ export class DurableHost {
   readonly options: DurableHostOptions;
   /** 开着的会话，按最近使用排序（Map 插入序，用一次挪到最后） */
   private readonly sessions = new Map<string, HostedSession>();
-  private readonly opening = new Map<string, Promise<HostedSession>>();
+  private readonly opening = new Map<string, { promise: Promise<HostedSession>; holds: number }>();
+  /** 正在关闭的会话（含 onClosed 回调）：重开同一会话先等它 */
+  private readonly closingSessions = new Map<string, Promise<void>>();
   private sweeper: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: DurableHostOptions) {
@@ -596,19 +609,51 @@ export class DurableHost {
 
   /** 打开（或复用已开着的）会话：取所有权 → 带 fence 打开存储 → Harness → resume → 接事件流 */
   async open(address: DurableStoreAddress, options: OpenOptions = {}): Promise<HostedSession> {
-    const existing = this.sessions.get(address.sessionId);
+    return (await this.openEx(address, options, false)).session;
+  }
+
+  /**
+   * 打开（或复用）并持有：release 之前回收 / 驱逐 / closeIfIdle 都不关它。运行从打开到结束、一次性写入从打开到写完都用它。
+   * created 告诉调用方会话是不是这次调用新建的——只该关自己建的（恢复路径），复用的会话可能正被别人用着。
+   */
+  async use(address: DurableStoreAddress, options: OpenOptions = {}): Promise<SessionUse> {
+    const { session, created } = await this.openEx(address, options, true);
+    let released = false;
+    return {
+      session,
+      created,
+      release: () => {
+        if (released) return;
+        released = true;
+        session.holds = Math.max(0, session.holds - 1);
+      },
+    };
+  }
+
+  private async openEx(address: DurableStoreAddress, options: OpenOptions, hold: boolean): Promise<{ session: HostedSession; created: boolean }> {
+    const sid = address.sessionId;
+    const existing = this.sessions.get(sid);
     if (existing && !existing.closed) {
       this.touch(existing);
-      return existing;
+      if (hold) existing.holds++;
+      return { session: existing, created: false };
     }
-    const inFlight = this.opening.get(address.sessionId);
-    if (inFlight) return inFlight;
-    const p = this.doOpen(address, options).finally(() => this.opening.delete(address.sessionId));
-    this.opening.set(address.sessionId, p);
-    return p;
+    const inFlight = this.opening.get(sid);
+    if (inFlight) {
+      // 并进正在进行的打开：计数记在这次打开上，会话建好时一并带上（同步，回收看不到没计数的窗口）
+      if (hold) inFlight.holds++;
+      return { session: await inFlight.promise, created: false };
+    }
+    const entry: { promise: Promise<HostedSession>; holds: number } = { promise: Promise.resolve(null as never), holds: hold ? 1 : 0 };
+    entry.promise = this.doOpen(address, options, entry).finally(() => {
+      if (this.opening.get(sid) === entry) this.opening.delete(sid);
+    });
+    this.opening.set(sid, entry);
+    return { session: await entry.promise, created: true };
   }
 
   private touch(s: HostedSession): void {
+    s.touches++;
     s.lastUsedAt = this.now();
     this.sessions.delete(s.sessionId);
     this.sessions.set(s.sessionId, s);
@@ -620,8 +665,10 @@ export class DurableHost {
     return sessionLeaseOptions(onLost);
   }
 
-  private async doOpen(address: DurableStoreAddress, options: OpenOptions): Promise<HostedSession> {
+  private async doOpen(address: DurableStoreAddress, options: OpenOptions, entry: { holds: number }): Promise<HostedSession> {
     const { sessionId } = address;
+    // 同一会话的旧宿主会话还在关：等它关完（共享回放状态还回、租约释放），新写者不与旧写者并存
+    for (let c = this.closingSessions.get(sessionId); c; c = this.closingSessions.get(sessionId)) await c;
     let session: HostedSession | null = null;
     const onLost = (lease: SessionLease) => {
       if (session && session.lease.epoch === lease.epoch) void this.lost(session, null);
@@ -674,9 +721,10 @@ export class DurableHost {
       session = new HostedSession(this, address, lease, harness, main, storage, setup, registry, settings);
       await session.attach();
       if (options.resume !== false) harness.resume();
+      session.holds = entry.holds;
       this.sessions.set(sessionId, session);
       void session.resetTools();
-      await this.evict();
+      await this.evict(session);
       return session;
     } catch (e) {
       if (session) await session.shutdown("closed");
@@ -688,7 +736,7 @@ export class DurableHost {
     }
   }
 
-  /** 截获存储提交上的 fencing 拒绝：会话已被接管，关掉它 */
+  /** 截获存储提交上的 fencing 拒绝（会话已被接管）与存储失效：关掉它 */
   private watchFencing(storage: DurableDbStorage, current: () => HostedSession | null): DurableDbStorage {
     return new Proxy(storage, {
       get: (target, prop) => {
@@ -698,6 +746,8 @@ export class DurableHost {
             target.commit(...args).catch((e: unknown) => {
               const s = current();
               if (isFenced(e) && s) void this.lost(s, e);
+              // 存储已标失效（插入结果不明、追平重试后仍失败，storage.ts）：内存态不可信，关掉，下次打开从库重放
+              else if (target.failedError && s) void this.closeSession(s, "closed");
               throw e;
             });
         return typeof v === "function" ? v.bind(target) : v;
@@ -710,17 +760,34 @@ export class DurableHost {
     await this.closeSession(session, "lost");
   }
 
-  private async closeSession(session: HostedSession, reason: HostCloseReason): Promise<void> {
-    if (this.sessions.get(session.sessionId) === session) this.sessions.delete(session.sessionId);
-    const first = !session.closed;
-    await session.shutdown(reason);
-    if (first) {
+  private closeSession(session: HostedSession, reason: HostCloseReason): Promise<void> {
+    const sid = session.sessionId;
+    if (this.sessions.get(sid) === session) this.sessions.delete(sid);
+    if (session.closed) return session.shutdown(reason);
+    const done = session.shutdown(reason).then(() => {
       try {
-        this.options.onClosed?.(session.sessionId, reason);
+        this.options.onClosed?.(sid, reason);
       } catch (e) {
         warn("onClosed 出错", e);
       }
-    }
+    });
+    this.closingSessions.set(sid, done);
+    const clear = () => {
+      if (this.closingSessions.get(sid) === done) this.closingSessions.delete(sid);
+    };
+    done.then(clear, clear);
+    return done;
+  }
+
+  /**
+   * 现在能不能回收：没被持有、没有活；判 busy 要 await，回来后再核对一次——期间被 open 复用（touches 变了）、被持有、
+   * 已被别人关掉或换成了新的宿主会话，都不关。核对与随后的关闭之间没有 await（closeSession 同步摘掉、标关闭）。
+   */
+  private async reclaimable(s: HostedSession): Promise<boolean> {
+    if (s.holds > 0 || s.closed) return false;
+    const touches = s.touches;
+    if (await s.busy().catch(() => true)) return false;
+    return s.holds === 0 && s.touches === touches && !s.closed && this.sessions.get(s.sessionId) === s;
   }
 
   /** 关闭一个会话（释放所有权） */
@@ -732,18 +799,18 @@ export class DurableHost {
   /** 会话开着且空闲（没有运行、没有排队）就关掉、释放所有权；返回关没关 */
   async closeIfIdle(sessionId: string): Promise<boolean> {
     const s = this.sessions.get(sessionId);
-    if (!s || (await s.busy().catch(() => true))) return false;
+    if (!s || !(await this.reclaimable(s))) return false;
     await this.closeSession(s, "idle");
     return true;
   }
 
-  /** 超过 maxOpen 时，从最久没用的开始关空闲会话 */
-  private async evict(): Promise<void> {
+  /** 超过 maxOpen 时，从最久没用的开始关空闲会话（刚打开、要交给调用方的 keep 不关） */
+  private async evict(keep?: HostedSession): Promise<void> {
     const max = this.options.maxOpen ?? 200;
     if (this.sessions.size <= max) return;
     for (const s of [...this.sessions.values()]) {
       if (this.sessions.size <= max) break;
-      if (await s.busy().catch(() => true)) continue;
+      if (s === keep || !(await this.reclaimable(s))) continue;
       await this.closeSession(s, "evicted");
     }
   }
@@ -755,7 +822,7 @@ export class DurableHost {
     let n = 0;
     for (const s of [...this.sessions.values()]) {
       if (s.lastUsedAt > cutoff) continue;
-      if (await s.busy().catch(() => true)) continue;
+      if (!(await this.reclaimable(s))) continue;
       await this.closeSession(s, "idle");
       n++;
     }

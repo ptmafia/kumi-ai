@@ -19,10 +19,23 @@ export function assetAgentName(a: Asset, resources: Resource[]): string {
 }
 
 /**
+ * 资产页头 / 卡片的来源段（UX 审查 #3）：没有来源返回 null（整段不显示，不写「没有来源 Agent」）；
+ * 来源是 Kumi（系统 Agent，或工作空间 Kumi 的 id）写「Kumi」；其他 Agent 写名字；来源已删除写明。
+ */
+export function assetSourceLabel(a: Asset, resources: Resource[], kumiAgentId?: string): string | null {
+  const id = a.data?.agentId;
+  if (!id) return null;
+  if (kumiAgentId && id === kumiAgentId) return "Kumi";
+  const ag = agentOf(a, resources);
+  if (!ag) return t("来源已删除");
+  return (ag.data as { system?: unknown } | undefined)?.system === "kumi" ? "Kumi" : ag.name;
+}
+
+/**
  * 卡片第二行："{Agent} · {日期}"。spec §11.1 写的是"{Agent} · v{N} · {日期}"，但版本号只能靠
  * GET /resources/:id/versions 拿，而它会把每个旧版本的完整 HTML 一起返回；列表页不为每张卡片发这个请求（裁定 M3-8）。
  */
-export const assetCardMeta = (a: Asset, resources: Resource[]) => `${assetAgentName(a, resources)} · ${formatDay(a.updatedAt)}`;
+export const assetCardMeta = (a: Asset, resources: Resource[], kumiAgentId?: string) => [assetSourceLabel(a, resources, kumiAgentId), formatDay(a.updatedAt)].filter(Boolean).join(" · ");
 
 export type AssetSource = "all" | "none" | `agent:${string}`;
 

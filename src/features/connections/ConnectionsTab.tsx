@@ -150,19 +150,19 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
         {add}
       </StickyBar>
       {!owner && <PermissionNote className="mx-4 md:mx-8 mb-3">{t("只有工作空间所有者可以修改连接。你可以查看配置、可用工具和历史版本。")}</PermissionNote>}
-      {kind === "mcp" && (
-        <p className="mx-4 md:mx-8 mt-0 mb-3 text-caption text-ink-3">{t("填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，之后 Kumi 就能用。只能在本机运行的服务，要请技术同事先部署成网络地址。")}</p>
-      )}
       {all.length === 0 ? (
         <EmptyState
           icon={KIND_ICON[kind]}
           title={kind === "tool" ? t("还没有工具") : t("还没有 MCP 服务")}
           description={
-            (kind === "tool"
-              ? t("添加一个带参数定义的 HTTP 工具，Agent 就能调用你的业务接口。")
-              : t("填好服务地址、连接方式和密钥，保存并测试连接后就能看到可用工具。")) + (owner ? "" : t("请联系工作空间所有者添加。"))
+            kind === "tool"
+              ? t("添加一个带参数定义的 HTTP 工具，Agent 就能调用你的业务接口。") + (owner ? "" : t("请联系工作空间所有者添加。"))
+              : owner
+                ? // MCP 空状态只说一句怎么开始，主按钮就在上面的工具栏里，不再重复（UX 审查 #15）
+                  t("点「接入 MCP」，告诉 Kumi 你要接哪个服务。")
+                : t("请联系工作空间所有者接入 MCP 服务。")
           }
-          action={add ?? undefined}
+          action={kind === "mcp" ? undefined : (add ?? undefined)}
         />
       ) : list.length === 0 ? (
         <EmptyState

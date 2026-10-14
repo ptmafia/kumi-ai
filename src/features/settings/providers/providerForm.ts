@@ -1,6 +1,7 @@
 import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../shared/types";
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
+import { connectionUrlOf, originOf } from "../../../../shared/connection-secret.ts";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
@@ -140,6 +141,18 @@ const RANGE_TEXT: Record<keyof typeof RANGE, string> = {
   maxRetries: t("请输入 0 到 5 之间的整数"),
 };
 
+/**
+ * 已保存的 API Key 在这次保存之后还在不在（与服务端 shared/connection-secret.ts 同一判定，遗留 b）：Base URL 换了来源
+ * （协议 / 主机 / 端口）或内置服务商换了，保存时清掉原来的 Key，表单提示并要求填新的。target 是这次要保存的 data（或只给 Base URL）。
+ */
+export function providerSecretAfterSave(saved: Pick<Resource, "data" | "hasSecret"> | null, target: string | { protocol?: string; baseUrl?: string; builtinProvider?: string }): { keepsSecret: boolean; note: string | null } {
+  const had = !!saved?.hasSecret;
+  if (!saved || !had) return { keepsSecret: had, note: null };
+  const next = typeof target === "string" ? { ...saved.data, baseUrl: target } : target;
+  if (originOf(connectionUrlOf("provider", next)) === originOf(connectionUrlOf("provider", saved.data))) return { keepsSecret: true, note: null };
+  return { keepsSecret: false, note: t("换了服务地址：原来的 API Key 会在保存时清除，请为新地址填写 API Key。") };
+}
+
 /** 与服务端 providerSchema 一致的校验；没有已存密钥时 API Key 必填（基线 §6）。 */
 export function validateProvider(d: ProviderDraft, { hasSecret }: { hasSecret: boolean }): ProviderErrors {
   const e: ProviderErrors = {};
@@ -181,10 +194,11 @@ export function toProviderPayload(d: ProviderDraft) {
 /** "128k 上下文"（spec §12.2 新增）。 */
 export const contextLabel = (n: number) => t("{n}k 上下文", { n: Math.round(n / 1000) });
 
-export function providerPills(r: Resource): Pill[] {
+/** withProtocol：列表里不显示协议标签（UX 审查 #29：协议是填表时选的，列表里是实现细节），详情里照旧 */
+export function providerPills(r: Resource, { withProtocol = true }: { withProtocol?: boolean } = {}): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    ...(withProtocol ? [{ tone: "neutral" as const, icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] }] : []),
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
     ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),

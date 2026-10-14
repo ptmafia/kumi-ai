@@ -75,6 +75,12 @@ test("维度叫法：度量类型的属性、对象类型、类型.属性、日�
   assert.equal(dimensionLabel(core, null, m, "marketing_initiative"), "营销活动");
   assert.equal(dimensionLabel(core, null, m, "date"), "日期");
   assert.match(dimensionLabel(core, null, m, "campaign.platform"), /^广告活动 · /);
+  // UX 审查 #11：完整的维度名先当类型名查（类型名本身可能带点）；查不到不输出原始标识
+  const dotted = { ...core, types: [...core.types, { name: "shop.region", title: "店铺地区", properties: [] }] } as any;
+  assert.equal(dimensionLabel(dotted, null, m, "shop.region"), "店铺地区");
+  assert.equal(dimensionLabel(core, null, m, "no_such_dim"), "分组");
+  assert.equal(dimensionLabel(core, null, m, "campaign.no_such_prop"), "广告活动");
+  assert.equal(dimensionLabel(core, null, m, "nope.x_y"), "分组");
   assert.deepEqual(tryOptionsOf(m), {
     dims: ["platform", "campaign", "marketing_initiative"],
     grains: ["day", "week", "month"],

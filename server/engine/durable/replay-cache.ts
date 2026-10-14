@@ -11,11 +11,14 @@
 //     私有回放，保证读不到落后的状态。
 //   - 回放已落库的提交走信任路径：日志里的每条提交在落库前已由 prepareCommit 校验过，回放时只检查 seq 严格递增，跳过
 //     逐条深拷贝 / 冻结 / 全局 id 与文档动作的重复校验（剖析里占回放的大头）。pi-durable 的内部方法缺失时退回 prepareCommit。
-//   - 没有写者的缓存按提交条数做 LRU（SESSION_REPLAY_CACHE_COMMITS，缺省 50000 条），宿主开着的会话不计入、不淘汰。
+//   - 没有写者的缓存做 LRU，按回放过的提交内容（writes 的 JSON）字节数近似计内存——提交大小差别很大（一条流式文字片段几十字节，
+//     一次工具结果可能几百 KB），按条数计会让少数大会话撑爆内存。预算沿用 SESSION_REPLAY_CACHE_COMMITS 这个名字，单位是
+//     「约 4 KB 的提交当量」（REPLAY_CACHE_UNIT_BYTES）：缺省 50000 ≈ 200 MB。宿主开着的会话不计入、不淘汰。
 import { MemoryStorage, type Seq, type StorageWrite } from "@earendil-works/pi-durable";
 import { MoreThanOrEqual } from "typeorm";
 import { repo } from "../../db/data-source.ts";
 import { SessionCommits } from "../../db/entities.ts";
+import { envNonNegativeInt } from "../../env-number.ts";
 
 export type CommitRow = { seq: number | string; writes: string };
 
@@ -50,6 +53,8 @@ export class SessionState {
   lastSeq = 0;
   /** lastSeq 那条提交的 writes 原文：再打开时核对它还在，确认库里还是同一份日志 */
   tail = "";
+  /** 已回放 / 已提交的 writes 原文的总长度（回放缓存预算按它近似计内存） */
+  bytes = 0;
   /** 借走这份状态的写者（宿主的存储）；有写者时由它推进，读路径直接读 */
   writer: { readonly fencedError: unknown } | null = null;
   /** 同一会话另外开着的私有写者个数（第二个写者不共享内存态） */
@@ -87,6 +92,7 @@ export class SessionState {
       replayCommit(this.memory, writes, seq);
       this.lastSeq = seq;
       this.tail = row.writes;
+      this.bytes += row.writes.length;
     }
   }
 
@@ -114,6 +120,14 @@ export class SessionState {
     this.memory = new MemoryStorage();
     this.lastSeq = 0;
     this.tail = "";
+    this.bytes = 0;
+  }
+
+  /** 写者落库了一条提交（storage.ts） */
+  noteCommitted(seq: number, writes: string): void {
+    this.lastSeq = seq;
+    this.tail = writes;
+    this.bytes += writes.length;
   }
 
   get commits(): number {
@@ -123,7 +137,10 @@ export class SessionState {
 
 const states = new Map<string, SessionState>();
 const keyOf = (k: DurableKey) => `${k.workspaceId}\u0000${k.sessionId}`;
-const budget = () => Math.max(0, Number(process.env.SESSION_REPLAY_CACHE_COMMITS ?? 50_000) || 0);
+/** 预算单位：SESSION_REPLAY_CACHE_COMMITS 的 1 = 约 4 KB 的提交内容（一条普通提交的量级） */
+export const REPLAY_CACHE_UNIT_BYTES = 4096;
+/** 回放缓存的字节预算（按 writes 原文长度近似） */
+const budget = () => envNonNegativeInt("SESSION_REPLAY_CACHE_COMMITS", 50_000) * REPLAY_CACHE_UNIT_BYTES;
 
 /** 取（没有就建）这个会话的回放状态；createdAt 对不上（同号重建）时换一份新的。用一次挪到 LRU 末尾。 */
 export function sessionState(key: DurableKey, createdAt: number): SessionState {
@@ -141,17 +158,17 @@ export function peekSessionState(key: DurableKey): SessionState | undefined {
   return states.get(keyOf(key));
 }
 
-/** 没有写者的状态按提交条数淘汰最久没用的 */
+/** 没有写者的状态按提交内容字节数淘汰最久没用的 */
 export function trimSessionStates(): void {
   const max = budget();
   let total = 0;
-  for (const st of states.values()) if (!st.writer) total += st.commits;
+  for (const st of states.values()) if (!st.writer) total += st.bytes;
   if (total <= max) return;
   for (const [k, st] of states) {
     if (total <= max) break;
     if (st.writer) continue;
     states.delete(k);
-    total -= st.commits;
+    total -= st.bytes;
   }
 }
 
@@ -170,8 +187,12 @@ export function dropSessionState(st: SessionState): void {
 export function _resetSessionStatesForTests(): void {
   states.clear();
 }
-export function _sessionStateStats(): { sessions: number; commits: number } {
+export function _sessionStateStats(): { sessions: number; commits: number; bytes: number } {
   let commits = 0;
-  for (const st of states.values()) commits += st.commits;
-  return { sessions: states.size, commits };
+  let bytes = 0;
+  for (const st of states.values()) {
+    commits += st.commits;
+    bytes += st.bytes;
+  }
+  return { sessions: states.size, commits, bytes };
 }

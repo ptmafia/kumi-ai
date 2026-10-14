@@ -462,7 +462,7 @@ export async function runWithHarness(
       await writeSessionBuild(ctx.workspaceId, sessionId, idle);
       build = idle;
     }
-    resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind) };
+    resolved = { ...resolved, data: withBuildFlags(resolved.data, activeBuild(build)?.kind, ctx.role) };
   }
   // 自动规则建的会话（本体 P1 N6，无人值守）：轮数取 min(Agent, 20)、超时取 min(Agent, 10 分钟)
   const agent = (session as { kind?: string }).kind === "automation" ? automationCapped(resolved) : resolved;
@@ -689,33 +689,62 @@ export async function resumeKumiRun(
   const runId = row.id;
   if (harnessRuns.has(runId)) return "busy";
   const run = await repo(Runs).findOne({ where: { id: runId, workspaceId: ctx.workspaceId }, select: { id: true, sessionId: true, status: true, snapshot: true } });
-  const session = await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true } });
+  const session = await repo(Sessions).findOne({ where: { id: row.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, agentId: true, activeRun: true, kind: true } });
   if (!run || !session || !RUNNING_STATUSES.includes(run.status)) return "gone";
   // 会话锁：这次运行仍占着（或已被释放、没人占）才接着跑；被别的运行占了说明会话已经往下走了
   if (session.activeRun && session.activeRun !== runId) return "gone";
-  const { kumiHost } = await import("./durable/kumi-run.ts");
-  const { SessionBusyError } = await import("./durable/host.ts");
-  try {
-    await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId: row.sessionId }, { resume: false });
-  } catch (e) {
-    if (e instanceof SessionBusyError) return "busy";
-    throw e;
-  }
-  const claimed = await repo(Runs).update(
-    { id: runId, status: In(RUNNING_STATUSES), ...(opts.staleBefore ? { heartbeatAt: LessThan(opts.staleBefore) } : {}) },
-    { instanceId: INSTANCE_ID, heartbeatAt: now() },
-  );
-  if (!claimed.affected) {
-    await closeDurableSession(row.sessionId).catch(() => undefined);
-    return "busy";
-  }
-  if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
   let agent: Resource<AgentConfig>;
   try {
     agent = JSON.parse(run.snapshot) as Resource<AgentConfig>;
   } catch {
     agent = (await resource(ctx, session.agentId, "agent")) as Resource<AgentConfig>;
   }
+  // Kumi 运行：不沿用快照里的能力清单，按发起人**现在**的角色与权限、会话**现在**的搭建标记重新算（重启期间被降级、
+  // 被收回的资产、退出的搭建都要生效）；ctx 是 initiatorContext 按 memberships 现读的。算不出来就不接着跑（按中断收尾）
+  if (agent.id === session.agentId) {
+    try {
+      const fresh = (await resource({ ...ctx, trusted: true }, session.agentId, "agent")) as Resource<AgentConfig>;
+      if (isKumi(fresh)) {
+        if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
+        const build = await readSessionBuild(ctx.workspaceId, row.sessionId);
+        agent = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh), activeBuild(build)?.kind, ctx.role) };
+        if (session.kind === "automation") agent = automationCapped(agent);
+      }
+    } catch (e) {
+      console.warn(`[recovery] 运行 ${runId} 重算 Kumi 的有效配置失败，不接着跑：` + (e instanceof Error ? e.message : String(e)));
+      return "gone";
+    }
+  }
+  const { kumiHost } = await import("./durable/kumi-run.ts");
+  const { SessionBusyError } = await import("./durable/host.ts");
+  // 认领期间持有会话，不被空闲回收关掉
+  let use: Awaited<ReturnType<ReturnType<typeof kumiHost>["use"]>>;
+  try {
+    use = await kumiHost().use({ workspaceId: ctx.workspaceId, sessionId: row.sessionId }, { resume: false });
+  } catch (e) {
+    if (e instanceof SessionBusyError) return "busy";
+    throw e;
+  }
+  let claimed: { affected?: number | null };
+  try {
+    claimed = await repo(Runs).update(
+      { id: runId, status: In(RUNNING_STATUSES), ...(opts.staleBefore ? { heartbeatAt: LessThan(opts.staleBefore) } : {}) },
+      { instanceId: INSTANCE_ID, heartbeatAt: now() },
+    );
+  } catch (e) {
+    use.release();
+    throw e;
+  }
+  if (!claimed.affected) {
+    use.release();
+    // 只关自己这次新打开的：会话原本就开着（本进程别的运行 / 后台子 Agent 在用）时不能关
+    if (use.created) await closeDurableSession(row.sessionId).catch(() => undefined);
+    return "busy";
+  }
+  // 认领到了：之后交给运行自己持有（driveDurableRun 的 use）。这里不留着，否则运行收尾时 releaseAfterRun 关不掉会话；
+  // 会话有未落定的输入时回收本来就不关，没有时被关了也无妨，运行会重新打开
+  use.release();
+  if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
   let resolveReserved: () => void = () => {};
   harnessRuns.set(runId, new Promise<void>((r) => (resolveReserved = r)));
   harnessTopLevelRuns.add(runId);
@@ -804,6 +833,8 @@ async function driveKumiRun(
     userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
+    // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
+    ...(resume ? { externalSeen: true } : {}),
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   if (isKumi(agent) && !mentioned) tc.build = await readSessionBuild(ctx.workspaceId, sessionId).catch(() => null);
@@ -1014,6 +1045,8 @@ async function driveKumiRun(
       }
       // 本条消息的附件清单拼到用户正文后面（图片写明模型已直接看到；文本类内联；其余给沙箱路径或写明无法读取）。
       if (request.kind !== "template" && request.uploads?.length) {
+        // 上传的文件是外部内容：这次运行之后写记忆要确认（server/engine/external-content.ts）
+        tc.externalSeen = true;
         const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
           ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
           seenImages: new Set(request.imageUploadIds ?? []),

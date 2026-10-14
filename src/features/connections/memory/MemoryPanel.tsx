@@ -83,7 +83,7 @@ export function MemoryPanel({ data, refresh, of, readOnly = false }: { data: Boo
         <div className="flex flex-wrap items-center gap-2">
           {memories.length === 0 ? (
             <p className="m-0 min-w-48 flex-1 text-caption text-ink-3">
-              {"agentId" in of ? t("还没有。这个 Agent 在对话里记下的、或你添加的，会列在这里。") : t("还没有。Kumi 在对话里记下的团队共识、或你添加的品牌背景与口径，会列在这里。")}
+              {"agentId" in of ? t("还没有。这个 Agent 在对话里记下的、或你添加的，会列在这里。") : t("还没有。") /* 上面的说明已经讲了会列什么（UX 审查 #32） */}
             </p>
           ) : memories.length > SEARCH_FROM ? (
             <SearchInput value={query} onChange={setQuery} placeholder={t("搜索记忆")} className="w-60 max-w-full" />

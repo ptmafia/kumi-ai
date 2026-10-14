@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BookOpen, Cable, ChevronRight, Server, type LucideIcon } from "lucide-react";
+import { BookOpen, Cable, ChevronRight, Server, Wrench, type LucideIcon } from "lucide-react";
+import { PermissionNote } from "@/components/PermissionNote";
+import { readOnlyGuard } from "@/components/readOnly";
 import { toast } from "sonner";
 import { api, patch, put } from "@/api";
 import { isOwner } from "@/app/permissions";
@@ -27,7 +29,8 @@ import { PermissionsSection } from "./PermissionsSection";
 
 /**
  * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、权限与执行（2026-10-13 更正）。
- * 所有者、编辑者能看能改（成员、查看者没有这个分区，团队说明在会话页头 Kumi 的小卡片里只读）；「权限与执行」只有所有者能改。
+ * 所有者能改，编辑者整页只读、顶上一行「只有所有者能修改」（UX 审查 #19、设计 §4.7；服务端同样拒绝）。成员、查看者没有这个分区，
+ * 团队说明在会话页头 Kumi 的小卡片里只读。
  * 保存一次 version + 1，下一次运行就生效。
  * 个人记忆的总开关不在这里（一致性审查附录 A-7：记忆收拢到「个性化」）；团队说明下面是团队记忆（立即生效）。
  * 页签：设置 / 质量（评估，附录 A-6）。Kumi 只在这里配置，资产库与 #/agents/<Kumi> 都转到这里（附录 A-1）。
@@ -163,7 +166,7 @@ function Row({ icon: Icon, title, detail, children, inset }: { icon?: LucideIcon
  * 不再单独一行；内置工具与没归到技能下的工具排在技能后面，单独开关（items 里 kind = tools）。
  */
 type GroupItem = AssistantCatalogItem & { kind: AssistantDisabledKind };
-function GroupRow({ id, icon, title, items, off, onToggle }: { id: string; icon: LucideIcon; title: string; items: GroupItem[]; off: (x: GroupItem) => boolean; onToggle: (x: GroupItem, on: boolean) => void }) {
+function GroupRow({ id, icon, title, items, off, onToggle, readOnly = false }: { id: string; icon: LucideIcon; title: string; items: GroupItem[]; off: (x: GroupItem) => boolean; onToggle: (x: GroupItem, on: boolean) => void; readOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const listId = `assistant-${id}-list`;
   return (
@@ -180,8 +183,8 @@ function GroupRow({ id, icon, title, items, off, onToggle }: { id: string; icon:
         <ul id={listId} aria-label={title} className="m-0 list-none border-t border-divider bg-surface-2/50 p-0">
           {items.map((x) => (
             <li key={`${x.kind}:${x.id}`}>
-              <Row title={x.name} detail={x.kind === "tools" ? [t("内置工具"), x.description].filter(Boolean).join(" · ") : x.description} inset>
-                <Switch checked={!off(x)} onCheckedChange={(v) => onToggle(x, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
+              <Row title={x.name} detail={x.description} inset>
+                <Switch checked={!off(x)} onCheckedChange={(v) => onToggle(x, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} {...readOnlyGuard(readOnly)} />
               </Row>
             </li>
           ))}
@@ -216,25 +219,27 @@ export function AssistantSettingsForm({
   onDiscard?: () => void;
 }) {
   const { catalog } = view;
+  // 只有所有者能改（UX 审查 #19）：其余角色整页只读，控件外观不变、可以聚焦，不能改值
+  const readOnly = !view.canEdit;
   const setOff = (kind: AssistantDisabledKind, id: string, on: boolean) => onChange({ ...draft, disabled: { ...draft.disabled, [kind]: toggleOff(draft.disabled[kind], id, on) } });
   const options = assistantModelOptions(data.resources, data.settings.defaultProviderId, view.settings);
   const over = draft.teamNote.length > ASSISTANT_TEAM_NOTE_MAX;
   // 技能显示 SKILL.md 的标题（附录 A-9）；附带在技能下的工具跟着技能走，只把内置的与零散的工具接在后面（附录 A-10）
   const byId = new Map(data.resources.map((r) => [r.id, r]));
   const attached = new Set(data.resources.filter((r) => r.kind === "tool" && r.data?.skillId && byId.has(String(r.data.skillId))).map((r) => r.id));
-  const skillItems: GroupItem[] = [
-    ...catalog.skills.map((x) => ({ ...x, name: byId.get(x.id) ? skillDisplayName(byId.get(x.id)!) : x.name, kind: "skills" as const })),
-    ...catalog.tools.filter((x) => !attached.has(x.id)).map((x) => ({ ...x, kind: "tools" as const })),
-  ];
+  // 技能与工具分两行摘要（UX 审查 #14）：一行里混着写「落地页诊断、指标计算器」分不清哪个是技能
+  const skillItems: GroupItem[] = catalog.skills.map((x) => ({ ...x, name: byId.get(x.id) ? skillDisplayName(byId.get(x.id)!) : x.name, kind: "skills" as const }));
+  const toolItems: GroupItem[] = catalog.tools.filter((x) => !attached.has(x.id)).map((x) => ({ ...x, kind: "tools" as const }));
   const single = (kind: "integrations" | "mcps", x: AssistantCatalogItem, icon: LucideIcon, label: string) => (
     <li key={x.id}>
       <Row icon={icon} title={x.name} detail={x.description ? `${label} · ${x.description}` : label}>
-        <Switch checked={!draft.disabled[kind].includes(x.id)} onCheckedChange={(v) => setOff(kind, x.id, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} />
+        <Switch checked={!draft.disabled[kind].includes(x.id)} onCheckedChange={(v) => setOff(kind, x.id, v)} aria-label={t("Kumi 使用「{name}」", { name: x.name })} {...readOnlyGuard(readOnly)} />
       </Row>
     </li>
   );
   return (
-    <div data-assistant-settings className="mx-4 md:mx-8 mb-8 flex max-w-2xl flex-col gap-5">
+    <div data-assistant-settings data-readonly={readOnly ? "" : undefined} className="mx-4 md:mx-8 mb-8 flex max-w-2xl flex-col gap-5">
+      {readOnly && <PermissionNote>{t("只有所有者能修改。")}</PermissionNote>}
       <Section id="assistant-note" title={t("团队说明")} description={t("Kumi 每次回答前都会读这段话：团队是谁、常用口径、回答习惯。相当于团队的自定义指令。")}>
         <div className="flex flex-col gap-1">
           <Textarea
@@ -242,7 +247,9 @@ export function AssistantSettingsForm({
             rows={5}
             aria-label={t("团队说明")}
             aria-invalid={over || undefined}
-            placeholder={t("例如：我们是 DTC 护肤品牌的增长团队，主要渠道是 Meta、抖音、小红书。说 ROAS 时默认用平台口径；金额用人民币、保留整数。先给结论，再给数据。")}
+            readOnly={readOnly}
+            // 只读时不放示例占位（看着像能填）
+            placeholder={readOnly ? t("还没有团队说明。") : t("例如：我们是 DTC 护肤品牌的增长团队，主要渠道是 Meta、抖音、小红书。说 ROAS 时默认用平台口径；金额用人民币、保留整数。先给结论，再给数据。")}
             onChange={(e) => onChange({ ...draft, teamNote: e.target.value })}
           />
           <p className={cn("m-0 self-end text-caption tabular-nums", over ? "text-err-fg" : "text-ink-3")} aria-live="polite">
@@ -253,12 +260,12 @@ export function AssistantSettingsForm({
         <div data-team-memory className="flex flex-col gap-2 pt-2">
           <h3 className="m-0 text-ui font-medium text-ink">{t("团队记忆")}</h3>
           <p className="m-0 text-caption text-ink-3">{t("Kumi 在对话里记下的团队共识，和你添加的品牌背景、口径。每次对话都会用上；改动立即生效，不用点保存。")}</p>
-          {refresh && <MemoryPanel data={data} refresh={refresh} of={{ team: true }} />}
+          {refresh && <MemoryPanel data={data} refresh={refresh} of={{ team: true }} readOnly={readOnly} />}
         </div>
       </Section>
       <Section id="assistant-model" title={t("默认模型")} description={t("Kumi 默认用它回答。选「工作空间默认」时跟着「工作空间设置 → 模型连接」里的默认模型走。")}>
         <div className="max-w-sm">
-          <Pick label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} />
+          <Pick label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} {...readOnlyGuard(readOnly)} />
         </div>
       </Section>
       <Section id="assistant-sources" title={t("可用的连接与技能")} description={t("默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。")}>
@@ -270,18 +277,20 @@ export function AssistantSettingsForm({
             title={t("技能")}
             items={skillItems}
             off={(x) => draft.disabled[x.kind].includes(x.id)}
-            onToggle={(x, on) =>
-              x.kind === "skills" ? onChange({ ...draft, disabled: { ...draft.disabled, ...kumiSkillToggle({ skills: draft.disabled.skills, tools: draft.disabled.tools }, data.resources, x.id, on) } }) : setOff("tools", x.id, on)
-            }
+            onToggle={(x, on) => onChange({ ...draft, disabled: { ...draft.disabled, ...kumiSkillToggle({ skills: draft.disabled.skills, tools: draft.disabled.tools }, data.resources, x.id, on) } })}
+            readOnly={readOnly}
           />
+          {toolItems.length > 0 && (
+            <GroupRow id="tools" icon={Wrench} title={t("工具")} items={toolItems} off={(x) => draft.disabled.tools.includes(x.id)} onToggle={(x, on) => setOff("tools", x.id, on)} readOnly={readOnly} />
+          )}
           {catalog.mcps.map((x) => single("mcps", x, Server, t("MCP 服务")))}
         </ul>
       </Section>
       <Section id="assistant-permissions" title={t("权限与执行")} description={t("Kumi 在每个人的会话里怎么执行：确认方式、能做什么、能交给哪些 Agent、最多跑多久。")}>
         <PermissionsSection data={data} view={view} draft={draft} onChange={onChange} />
       </Section>
-      {/* 吸底操作栏：页面再长，改完随时能保存；有改动时写明还没保存，可以放弃 */}
-      <div data-assistant-savebar className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
+      {/* 吸底操作栏：页面再长，改完随时能保存；有改动时写明还没保存，可以放弃。只读时没有 */}
+      {!readOnly && <div data-assistant-savebar className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
         {dirty && <span className="mr-auto text-caption text-ink-2" aria-live="polite">{t("有未保存的更改")}</span>}
         {dirty && onDiscard && (
           <Button variant="ghost" onClick={onDiscard} disabled={saving}>
@@ -292,7 +301,7 @@ export function AssistantSettingsForm({
           {saving && <Spinner className="size-3.5" />}
           {saving ? t("保存中…") : t("保存")}
         </Button>
-      </div>
+      </div>}
     </div>
   );
 }

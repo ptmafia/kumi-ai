@@ -263,7 +263,10 @@ export function AgentByline({ name, color, avatar, kumi, mentioned, live, status
         data-live={live ? "" : undefined}
         className="flex min-h-5 min-w-0 items-center gap-2 text-caption text-ink-3"
       >
-        <AgentAvatar name={name} color={color} avatar={avatar} kumi={kumi} size="xs" className={cn(live && "run-breathe")} />
+        {/* 呼吸环画在外面一层的伪元素上（头像本身 overflow-hidden 会裁掉外圈），只动 transform / opacity */}
+        <span className={cn("inline-flex shrink-0", live && "run-breathe")}>
+          <AgentAvatar name={name} color={color} avatar={avatar} kumi={kumi} size="xs" />
+        </span>
         <span className="max-w-[60%] min-w-0 shrink-0 truncate">{name}</span>
         {mentioned && (
           <span data-mention-tag title={t("由你提及回答")} className="shrink-0 rounded-xs bg-accent-soft px-1.5 text-micro text-accent-ink">

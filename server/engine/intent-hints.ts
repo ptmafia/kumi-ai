@@ -129,11 +129,11 @@ const PLATFORMS: [string, RegExp][] = [
   ["Amazon Ads", /amazon ads|亚马逊广告/i],
 ];
 
-/** 这句话提到、但工作空间里没有系统集成的平台 */
+/** 这句话提到、但发起人看得到的系统集成里没有的平台（按发起人本人的权限查，不用运行内部的免检身份：别人的私有集成不算接了） */
 export async function missingPlatforms(tc: { ctx: import("../store").Context }, text: string): Promise<string[]> {
   const hits = PLATFORMS.filter(([, re]) => re.test(text));
   if (!hits.length) return [];
   const { resources } = await import("../store.ts");
-  const have = (await resources(tc.ctx, "integration").catch(() => [])).map((r) => `${r.name} ${(r.data as { slug?: string; description?: string })?.slug ?? ""} ${(r.data as { description?: string })?.description ?? ""}`).join(" ");
+  const have = (await resources({ ...tc.ctx, trusted: false, system: false }, "integration").catch(() => [])).map((r) => `${r.name} ${(r.data as { slug?: string; description?: string })?.slug ?? ""} ${(r.data as { description?: string })?.description ?? ""}`).join(" ");
   return hits.filter(([, re]) => !re.test(have)).map(([n]) => n);
 }

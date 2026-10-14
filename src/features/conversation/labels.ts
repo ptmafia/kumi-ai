@@ -33,6 +33,15 @@ const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
 const sandbox = (name: string): ToolInfo => ({ kind: "script", kindLabel: t("执行环境"), name });
 
+/** start_build 按搭建种类的步骤名 */
+const START_BUILD_NAME: Record<string, () => string> = {
+  ontology: () => t("开始新建本体"),
+  integration: () => t("开始接入数据"),
+  app: () => t("开始新建应用"),
+  mcp: () => t("开始接入 MCP"),
+  skill: () => t("开始新建技能"),
+};
+
 const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
@@ -61,8 +70,15 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
   enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
   // 搭建模式（server/engine/build-modes.ts）
-  start_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("进入搭建模式") }),
-  end_build: () => ({ kind: "tool", kindLabel: t("kind::搭建"), name: t("结束搭建") }),
+  // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
+  start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),
+  end_build: () => ({ kind: "tool", kindLabel: "", name: t("结束搭建") }),
+  // 提问、卡片（交互卡片 §3.3 / §3.4）：写人话，不露 ask_user / show_card（UX 审查 #4）
+  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: str(a.title) ? t("提问：{title}", { title: str(a.title) }) : t("向你提问") }),
+  show_card: (a) => {
+    const title = str(a.title) || str((a.card as { title?: unknown } | undefined)?.title);
+    return { kind: "artifact", kindLabel: "", name: title ? t("整理成卡片：{title}", { title }) : t("整理成卡片") };
+  },
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
   // 会话里 @ 的资产：结果回来后 model.ts 再按结果换成「读取「名字」」「…：n 个结果」
   // 读取资产：@ 的内容，或（Agent 开着「读取工作空间资产」时）当前用户有权查看的任何资产
@@ -130,6 +146,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   start_review: () => ({ kind: "tool", kindLabel: t("评审单"), name: t("发起评审") }),
   run_skill_script: (a) => ({ kind: "script", kindLabel: t("脚本"), name: [str(a.name), str(a.path)].filter(Boolean).join(" / ") || t("执行技能脚本") }),
 };
+
+/** 平台内置的工具（有人话步骤名）：步骤行不跟原始参数（UX 审查 #5） */
+export const isBuiltinTool = (toolName: string): boolean => toolName in BUILTIN;
 
 /**
  * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：

@@ -103,7 +103,8 @@ export async function recordOfRun(ctx: Context, runId: string): Promise<RunRecor
     } catch {
       metrics = [];
     }
-  const detail = await readSessionDetail(ctx, run!.sessionId);
+  // 对话要交给评判模型：个人记忆一律遮住（安全复审 P，「数据处理说明」与质量页写明了）
+  const detail = await readSessionDetail(ctx, run!.sessionId, { maskMemory: true });
   const own = detail.messages.filter((m) => m.runId === runId);
   // 这次运行的 actions 行（确认与提问）：带预览的确认（等人确认、Solo 直接执行、评估里被拒绝的都算：预览已经生成给人看了）、
   // 门槛指标 write_gate 核对每个写调用有没有人确认（参数取库里的原文，不脱敏）

@@ -214,6 +214,8 @@ try {
   await step(page, "评估设置-每条用例时限", async () => {
     await page.goto(base + "/#/evals");
     await page.reload();
+    // 评判模型与时限收在「评估设置」里（UX 审查 #16）
+    await page.locator("[data-eval-settings]").click({ timeout: 10000 });
     await page.getByText("每条用例时限 30 分钟").first().waitFor({ timeout: 10000 });
     await page.getByRole("button", { name: "设置", exact: true }).click();
     const dlg = page.getByRole("dialog");
@@ -233,8 +235,11 @@ try {
     // 评估对象选客服助手（质量页默认是 Kumi）
     await page.goto(base + `/#/settings/assistant/quality?agent=${agent.id}`);
     await page.reload();
+    // 唯一的主操作「评估最近的记录」（UX 审查 #16）；评判模型在「评估设置」里，只写连接名
+    await page.locator("[data-eval-settings]").click({ timeout: 10000 });
     await page.getByText("评判模型：评判模型", { exact: false }).waitFor({ timeout: 10000 });
-    await page.getByRole("button", { name: "开始评估" }).click();
+    if (await page.getByText("judge-1").count()) throw new Error("质量页不该露出模型标识");
+    await page.getByRole("button", { name: "评估最近的记录" }).click();
     const dlg = page.getByRole("dialog");
     await dlg.getByRole("radio", { name: "运行记录" }).waitFor();
   });

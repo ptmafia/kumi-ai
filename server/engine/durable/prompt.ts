@@ -36,6 +36,7 @@ import type { RunRecord } from "../run-context.ts";
 import { agentMemories, systemPromptParts, type SystemPromptPartKey } from "../../runtime.ts";
 import { builtinSkillsFor, INTERACTIVE_SKILL_NAMES } from "../builtin-skills.ts";
 import { sessionApprovalMode } from "../approval-mode.ts";
+import { hiddenOwnerHook } from "./hidden-owner.ts";
 import { ontologyCatalog, ontologySummary } from "../../ontology/summary.ts";
 import { personalMemoryPrompt } from "../../memory/inject.ts";
 import { NO_ONE_TO_ANSWER_PROMPT } from "../interactive.ts";
@@ -98,7 +99,7 @@ export async function gatherPromptInputs(agent: Resource<AgentConfig>, ctx: Cont
   // 这次运行临时使用的技能（输入框 `/` 选的、没绑定在 Agent 上的）也列进技能目录
   for (const s of rec?.tc.skills ?? []) if (rec?.tc.adHocSkillIds?.has(s.id) && !sk.some((x) => x.name === s.name)) sk.push(s);
   // 会话的确认方式（server/engine/approval-mode.ts）决定要不要 Solo 一节；没设置时跟随 Agent
-  const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId) : null;
+  const mode = rec ? await sessionApprovalMode(c.workspaceId, rec.sessionId, rec.runId) : null;
   const cfg = mode ? { ...a.data, soloMode: mode === "solo" } : a.data;
   let memories: { name: string; content: string }[] = [];
   if (a.data.memoryEnabled) {
@@ -312,5 +313,6 @@ export function kumiLanguageHook(sessionId: string, now: () => Date = () => new 
 
 /** 系统提示词扩展：section + 语言钩子（宿主按会话装这一个，不再装 kumiPromptExtension 的 about-you） */
 export function kumiSystemPromptExtension(sessionId: string, now?: () => Date): Extension {
-  return defineExtension({ name: KUMI_SYSTEM_PROMPT, sections: kumiPromptSections(sessionId), hooks: [kumiLanguageHook(sessionId, now)] });
+  // 先去掉不属于这次发起人的隐藏提示（hidden-owner.ts），再按剩下的判断回复语言
+  return defineExtension({ name: KUMI_SYSTEM_PROMPT, sections: kumiPromptSections(sessionId), hooks: [hiddenOwnerHook(sessionId), kumiLanguageHook(sessionId, now)] });
 }

@@ -178,3 +178,32 @@ test("回收时驱动实例刚好续上心跳：这一行不改，审批与会�
   assert.equal((await findRow("actions", { runId: live.runId })).status, "awaiting_approval");
   assert.ok(!(await findRow("sessions", { id: live.sessionId })).needsResume);
 });
+
+// 运行时审查第 11 条：同一个 INSTANCE_ID 另有活着的进程（共享数据卷时缺省 id 相同）——它的心跳 / 租约在本进程启动后还在往前走
+test("同 id 的另一活跃进程：本进程不认识的运行心跳 / 会话租约在两次检查之间前进 → 告警；停着不动的（上一代遗留）不算", async () => {
+  const { detectDuplicateInstance } = await import("../server/engine/instance");
+  const { insertRow: ins, updateRows } = await import("./helpers/db.ts");
+  const warns: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...a: unknown[]) => void warns.push(a.map(String).join(" "));
+  try {
+    // 上一代进程遗留：心跳不再前进
+    await seedRun("dup_old", { instanceId: INSTANCE_ID, heartbeatAt: now() + 5 });
+    assert.equal(await detectDuplicateInstance(), false, "第一次只记下");
+    assert.equal(await detectDuplicateInstance(), false, "心跳没前进：不算");
+    // 另一个活进程在续它的运行心跳
+    const { runId } = await seedRun("dup_live", { instanceId: INSTANCE_ID, heartbeatAt: now() + 10 });
+    assert.equal(await detectDuplicateInstance(), false);
+    await updateRows("runs", { id: runId }, { heartbeatAt: now() + 20_000 });
+    assert.equal(await detectDuplicateInstance(), true, "心跳在前进、又不是本进程的运行");
+    assert.ok(warns.some((w) => w.includes("INSTANCE_ID")), warns.join("\n"));
+    for (const id of ["run_dup_old", runId]) await updateRows("runs", { id }, { status: "interrupted" });
+    // 会话租约同理：本进程没持有、租约在前进
+    await ins("session_owners", { sessionId: "s_dup_lease", ownerInstance: INSTANCE_ID, epoch: 1, leaseUntil: now() + 60_000, updatedAt: now() });
+    assert.equal(await detectDuplicateInstance(), false);
+    await updateRows("session_owners", { sessionId: "s_dup_lease" }, { leaseUntil: now() + 120_000 });
+    assert.equal(await detectDuplicateInstance(), true, "租约在前进、又不是本进程持有的");
+  } finally {
+    console.warn = origWarn;
+  }
+});

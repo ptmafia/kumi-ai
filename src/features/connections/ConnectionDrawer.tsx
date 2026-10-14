@@ -118,7 +118,7 @@ export function ConnectionDrawer({
   const all = validateConnection(kind, draft);
   const errors = Object.fromEntries(FIELD_ORDER.filter((f) => all[f] && (tried || LIVE.includes(f))).map((f) => [f, all[f]]));
   const formId = `${kind}-form`;
-  const carry = savedSecretAfterSave(kind, shown, draft.auth);
+  const carry = savedSecretAfterSave(kind, shown, draft.auth, draft.url);
   // 授权状态看"保存之后"（F8 抽成纯函数）：新建或者这次才切到 OAuth，都还没授权，不给连接测试
   const authState = drawerAuthState(kind, shown, draft.auth);
   const canTest = drawerCanTest(kind, authState, readOnly) && !!discover;
@@ -261,6 +261,12 @@ export function ConnectionDrawer({
             {history && <TabsTrigger value="history">{t("历史")}</TabsTrigger>}
           </TabsList>
           <TabsContent value="config">
+            {/* 手动填写的说明（UX 审查 #15：从 MCP 页挪到这里，只有手填的人才需要） */}
+            {kind === "mcp" && !shown && !readOnly && (
+              <p data-mcp-manual-note className="mt-0 mb-3 text-caption text-ink-3">
+                {t("填服务方给的 MCP 地址就能连。连上后先勾选允许使用的工具并保存，之后 Kumi 就能用。只能在本机运行的服务，要请技术同事先部署成网络地址。")}
+              </p>
+            )}
             <form
               id={formId}
               noValidate

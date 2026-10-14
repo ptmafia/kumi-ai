@@ -39,6 +39,8 @@ export type Step = {
   reused?: number;
   /** 工具结果在会话里的条目 id（已落库后才有）：卡片「存到资产库」按它存 */
   resultEntryId?: string;
+  /** 失败了、但这一轮后面同一个工具又成功了（Kumi 自己改好重试）：不算进用户看到的失败数（UX 审查 #4） */
+  retried?: boolean;
 };
 
 /** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
@@ -65,6 +67,14 @@ export type PendingApproval = {
   preview?: import("../../../shared/cards/types").PreviewView;
   /** 挂起的确认（自动规则准备好的动作，本体 P1 N6）：过期时间；没有运行在等，处理后重新读会话 */
   expiresAt?: number;
+  /** 为什么要你确认（服务端给代码，卡片出文案）：team_memory 改团队共享的记忆；external_content 这次对话读到过外部内容后写记忆 */
+  notice?: "team_memory" | "external_content";
+  /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */
+  alwaysAsk?: boolean;
+  /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
+  requestedBy?: { id: string; name: string };
+  /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */
+  timeoutSeconds?: number;
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */
@@ -82,6 +92,8 @@ export type PendingQuestion = {
   source?: string;
   /** 问题来自外部 MCP 服务（elicitation） */
   from?: { kind: "mcp"; name: string };
+  /** 发起这次运行的人：只有他能回答（别人看到「等待 <名字> 回答」） */
+  requestedBy?: { id: string; name: string };
 };
 
 export type LiveTool = {

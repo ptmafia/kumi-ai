@@ -44,7 +44,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
 | `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
-| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个实例稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例 |
+| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total` |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
@@ -189,7 +189,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 
 ### 其他调优项
 
-一般不用改，默认值见 `.env.example`。
+一般不用改，默认值见 `.env.example`。`LEGACY_MIGRATION_DELAY_MS`、`SESSION_REPLAY_CACHE_COMMITS` 写错（不是非负整数）时日志告警并用默认值。
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
@@ -197,16 +197,18 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `APPROVAL_POLL_MS` / `COMMAND_POLL_MS` / `COMMAND_WAIT_MS` | 1000 / 500 / 2000 | 跨实例的审批、插话 / 停止命令的轮询与等待 |
 | `SSE_HEARTBEAT_MS` | 15000 | 事件流心跳 |
 | `SESSION_LEASE_MS` | 60000 | 会话所有权租约时长（实际取它与 `INSTANCE_STALE_MS` 的较大者），随 `HEARTBEAT_MS` 续租。实例失联后，它的会话最长这么久后由别的实例接管 |
-| `SESSION_IDLE_MS` | 600000 | 会话空闲多久关掉它在本实例上的运行实例、释放租约（最小 60000）。多实例下，答完的会话在这段时间里只能由同一个实例接着跑新运行 |
+| `SESSION_IDLE_MS` | 600000 | 会话空闲多久关掉它在本实例上的运行实例、释放租约（最小 60000）。多实例（设了 `INSTANCE_ID`）下运行一结束就释放会话，下一次运行可以落在任何实例上；只有还有后台子 Agent 在跑（或还有排队输入）的会话留在本实例，等它们跑完、空闲满这段时间后再释放。单实例下答完的会话留在内存里这么久，再问不用重新打开 |
 | `SESSION_MAX_OPEN` | 200 | 每个实例同时开着的会话数上限，超出时按最近使用关掉空闲的 |
+| `SESSION_REPLAY_VALIDATE` | 不设 | 设为 `1` 时回放会话提交走存储库自带的逐条校验（慢，排查会话数据损坏时用）；不设时走信任回放（提交本就由本服务写入并校验过） |
 | `SESSION_PROGRESS_MS` | 250 | 流式文字、工具输出等部分输出合并提交进会话存储的间隔（最小 50）。流式文字的第一段不等，立即提交（首字快）。调小更实时，但每次提交都多一行会话日志 |
 | `LEGACY_MIGRATION_DELAY_MS` | 1000 | 服务就绪后等多久开始在后台迁移老会话（迁移前格式的会话正文）。迁移逐个进行、不阻塞请求；还没轮到的会话被访问时按需先迁 |
-| `SESSION_REPLAY_CACHE_COMMITS` | 50000 | 每个实例在内存里留着的已回放会话状态的总提交条数上限（按最近使用淘汰；本实例正开着的会话不计）。留着的会话再打开只追平新提交，不用整段回放。设 0 = 只留开着的会话 |
+| `SESSION_REPLAY_CACHE_COMMITS` | 50000 | 每个实例在内存里留着的已回放会话状态的预算（按最近使用淘汰；本实例正开着的会话不计）。名字沿用，但按提交日志 `writes` 的字节数近似计：1 个单位 ≈ 4 KB 提交内容，缺省 50000 ≈ 200 MB（提交大小差别很大，按条数计会让少数含大工具结果的会话撑爆内存）。留着的会话再打开只追平新提交，不用整段回放。设 0 = 只留开着的会话 |
 | `SANDBOX_PREP_WAIT_MS` | 1500 | 运行开始时等沙箱的时间；没就绪就先开始这一轮，沙箱在后台继续打开 |
 | `SANDBOX_RESPONSE_MAX_BYTES` | 4194304 | 执行服务单次响应体上限 |
 | `SANDBOX_WATCH_POLL_MS` | 500 | 监视沙箱文件变化（技能目录等）的轮询间隔 |
 | `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
 | `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
+| `INTEGRATION_ENGINE_MAX_BYTES` | 8388608 | 本体实时查询、取样、对账、漂移检查等引擎内部调用单次响应的上限（结果只进引擎计算、不进模型上下文）；仍过大时实时查询自动拆小日期 / 减小页大小重试。Agent / Kumi 工具、应用能力、试调用给模型看的结果固定 256 KB，不受它影响 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |
@@ -244,7 +246,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
    5. 通知打开着的事件流去别的实例续传，把沙箱分钟记到当下（沙箱在执行服务那边按会话保留到空闲休眠，下一次运行在任意实例上按同一个 key 打开），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
    - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
-   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套都要注意）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。
+   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套、同机多进程、多实例共享 `DATA_DIR` 卷却不设 `INSTANCE_ID` 都要注意，缺省 id 存在共享卷里会相同）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。每个进程设唯一的 `INSTANCE_ID`；运行中发现同 id 的另一活进程（它的运行心跳 / 会话租约还在更新）时，日志告警一次并计入 `kumi_instance_id_conflicts_total`（应为 0）。
    - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
 5. **验证**：`kumi_ready`、`kumi_http_requests_total{status="5xx"}`、`kumi_runs_finished_total{status="interrupted"}`（应接近 0）、`kumi_runs_reclaimed_total`（接不上而中断的失联运行，应为 0）。挂起交接的运行由新实例接着跑，计入 `kumi_runs_taken_over_total` 或启动日志「启动接管：N 个运行已接着进行」。
 6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
@@ -285,6 +287,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
+| `kumi_instance_id_conflicts_total` | 同一个 `INSTANCE_ID` 另有活进程（应为 0；不为 0 说明有进程没设唯一的 `INSTANCE_ID`） |
 | `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |

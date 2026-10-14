@@ -82,7 +82,7 @@ async function session(ctx: Context, existing?: string, o: { kumi?: boolean } = 
   if (!existing) await insertRow("sessions", { id: sid, workspaceId: ws, agentId: aid, name: "s", createdAt: now(), updatedAt: now() });
   await insertRow("runs", { id: `run_${sid}`, workspaceId: ws, sessionId: sid, status: "running", mode: "live", snapshot: "{}", createdAt: now() });
   const tc: ToolContext = { ctx, agentId: aid, runId: `run_${sid}`, sessionId: sid, skills: [], activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [aid], mcpServers: [], mcpConnections: [] };
-  if (o.kumi) tc.effectiveCfg = withBuildFlags(await resolveKumiConfig(ctx, await resource(ctx, aid, "agent")), "app");
+  if (o.kumi) tc.effectiveCfg = withBuildFlags(await resolveKumiConfig(ctx, await resource(ctx, aid, "agent")), "app", ctx.role);
   const setup = await prepareSandbox(ctx, sid, []);
   assert.ok("env" in setup);
   tc.env = setup.env;

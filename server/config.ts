@@ -5,6 +5,9 @@ import { stripeConfigErrors } from "./billing/stripe-config";
 
 type Env = Record<string, string | undefined>;
 
+/** 服务默认端口（没设 PORT 时）：本机地址兜底（OAuth 回调、外部 MCP 界面沙箱代理的父窗口源）也用它 */
+export const DEFAULT_PORT = 3008;
+
 /** 只接受正整数 / 非负整数的配置（毫秒、字节、个数） */
 const POSITIVE = [
   "PORT", "HEARTBEAT_MS", "INSTANCE_STALE_MS", "APPROVAL_POLL_MS", "COMMAND_POLL_MS", "COMMAND_WAIT_MS", "SSE_HEARTBEAT_MS",

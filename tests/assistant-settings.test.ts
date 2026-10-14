@@ -1,9 +1,9 @@
 /**
  * 「工作空间设置 → Kumi 助手」（docs/superpowers/specs/2026-10-12-single-assistant-design.md §4.7；计划 S1-5）：
- *   - GET / PUT /settings/assistant：编辑者及以上能看能改，成员、查看者 403；
+ *   - GET /settings/assistant：编辑者及以上能看；PUT 只有所有者能改（UX 审查 #19，设计 §4.7「所有者可改，其他角色只读」），成员、查看者 403；
  *   - 团队说明 ≤ 4,000 字，默认模型只接受工作空间里的模型连接，关掉的技能 / 工具 / MCP / 集成；
  *   - 保存 version + 1，写审计 assistant.settings.update；带上旧的版本号保存时冲突 409；
- *   - 编辑者看不到的项保留原来的开关（别人关掉的不会被他打开）；
+ *   - 保存只动保存的人看得到的项（服务端仍按可见性合并；所有者看得到全部）；
  *   - 下一次运行就生效：系统提示词带新的团队说明，关掉的工具不在这次运行的有效配置里；
  *   - bootstrap：assistant.canEdit 编辑者及以上为真；成员也读得到团队说明（会话页头的只读卡片）。三库都跑。
  *   - 「权限与执行」（2026-10-13 更正）：只有所有者能改（编辑者能看）；规范化（数字夹到范围、委派只收看得到的已发布 Agent）；
@@ -56,7 +56,7 @@ const waitRunRow = async (runId: string) => {
   throw new Error("运行没有结束");
 };
 
-test("权限：编辑者及以上能看能改；成员、查看者 403；bootstrap 的 canEdit 跟着角色", async () => {
+test("权限：编辑者及以上能看、只有所有者能改；成员、查看者 403；bootstrap 的 canEdit 只有所有者为真（UX 审查 #19）", async () => {
   const o = await app.request("/settings/assistant");
   assert.equal(o.status, 200, o.text);
   assert.equal(o.body.settings.agentId, kumiId);
@@ -68,16 +68,21 @@ test("权限：编辑者及以上能看能改；成员、查看者 403；bootstr
   const e = await app.request("/settings/assistant", "GET", undefined, editor);
   assert.equal(e.status, 200, e.text);
   assert.ok(!e.body.catalog.skills.some((x: any) => x.id === secret!.id), "编辑者看不到别人的私有技能");
+  assert.equal(e.body.canEdit, false, "编辑者整页只读");
+  const denied = await app.request("/settings/assistant", "PUT", { teamNote: "编辑者想改" }, editor);
+  assert.equal(denied.status, 403, denied.text);
+  assert.match(denied.text, /只有所有者/);
   for (const who of [member, viewer]) {
     assert.equal((await app.request("/settings/assistant", "GET", undefined, who)).status, 403);
     assert.equal((await app.request("/settings/assistant", "PUT", { teamNote: "x" }, who)).status, 403);
   }
-  assert.equal((await app.request("/bootstrap", "GET", undefined, editor)).body.assistant.canEdit, true);
+  assert.equal((await app.request("/bootstrap", "GET", undefined, editor)).body.assistant.canEdit, false);
+  assert.equal((await app.request("/bootstrap")).body.assistant.canEdit, true);
   assert.equal((await app.request("/bootstrap", "GET", undefined, member)).body.assistant.canEdit, false);
 });
 
 test("保存：version + 1、写审计；团队说明超长 400；模型连接不存在 400；版本号过期 409", async () => {
-  const r = await app.request("/settings/assistant", "PUT", { teamNote: "我们是 DTC 护肤品牌的增长团队。", disabled: { tools: [toolIds[0]] }, baseVersion: 1 }, editor);
+  const r = await app.request("/settings/assistant", "PUT", { teamNote: "我们是 DTC 护肤品牌的增长团队。", disabled: { tools: [toolIds[0]] }, baseVersion: 1 });
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.settings.version, 2);
   assert.equal(r.body.settings.teamNote, "我们是 DTC 护肤品牌的增长团队。");
@@ -103,15 +108,20 @@ test("保存：version + 1、写审计；团队说明超长 400；模型连接�
   assert.equal(await repo(Audit).countBy({ workspaceId: ws, action: "assistant.settings.update" }), 1);
 });
 
-test("编辑者看不到的项保留原来的开关", async () => {
-  const o = await app.request("/settings/assistant", "PUT", { disabled: { skills: [secret!.id], tools: [toolIds[0]] } });
-  assert.equal(o.status, 200, o.text);
-  const e = await app.request("/settings/assistant", "PUT", { disabled: { skills: [], tools: [] } }, editor);
-  assert.equal(e.status, 200, e.text);
-  assert.deepEqual(e.body.settings.disabled.skills, [secret!.id], "编辑者看不到的技能还是关着");
-  assert.deepEqual(e.body.settings.disabled.tools, [], "编辑者看得到的工具按他说的打开");
-  const back = await app.request("/settings/assistant", "PUT", { disabled: { tools: [toolIds[0]] } });
-  assert.equal(back.status, 200);
+test("保存只动看得到的项：所有者看得到所有人的私有技能（只有所有者能保存，UX 审查 #19）；关掉的工具按他说的", async () => {
+  const edRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "editor" });
+  const edCtx = { workspaceId: ws, userId: edRow.userId, role: "editor" } as Ctx;
+  const mine = await importSkill(edCtx, "SKILL.md", Buffer.from("---\nname: editor-private\ndescription: 编辑者自己的\n---\n# 做法\n"));
+  await shareAsset(edCtx, mine!.id, { visibility: "private", grants: [] });
+  const o = await app.request("/settings/assistant");
+  assert.ok(o.body.catalog.skills.some((x: any) => x.id === mine!.id), "所有者看得到编辑者的私有技能，能开关它");
+  const off = await app.request("/settings/assistant", "PUT", { disabled: { skills: [secret!.id, mine!.id], tools: [toolIds[0]] } });
+  assert.equal(off.status, 200, off.text);
+  assert.deepEqual([...off.body.settings.disabled.skills].sort(), [secret!.id, mine!.id].sort());
+  const back = await app.request("/settings/assistant", "PUT", { disabled: { skills: [], tools: [toolIds[0]] } });
+  assert.equal(back.status, 200, back.text);
+  assert.deepEqual(back.body.settings.disabled.skills, []);
+  assert.deepEqual(back.body.settings.disabled.tools, [toolIds[0]]);
 });
 
 test("下一次运行就生效：系统提示词带新的团队说明，关掉的工具不在有效配置里", async () => {
@@ -158,9 +168,9 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   assert.equal("sandboxTools" in e.body.settings.permissions, false, "运行代码是内置能力，不单独开关");
   const denied = await app.request("/settings/assistant", "PUT", { permissions: { approval: "solo" } }, editor);
   assert.equal(denied.status, 403, denied.text);
-  // 原样提交（没改权限）不算改权限：编辑者照样能保存团队说明
+  // 原样提交（没改权限）也不行：编辑者整页只读（UX 审查 #19）
   const same = await app.request("/settings/assistant", "PUT", { teamNote: "编辑者改的说明", permissions: e.body.settings.permissions }, editor);
-  assert.equal(same.status, 200, same.text);
+  assert.equal(same.status, 403, same.text);
 
   const before = (await app.request("/settings/assistant")).body.settings.version;
   const auditsBefore = await repo(Audit).countBy({ workspaceId: ws, action: "assistant.settings.update" });
@@ -194,11 +204,28 @@ test("权限与执行：只有所有者能改；规范化；version + 1、审计
   const build = await app.request("/sessions", "POST", { build: { kind: "ontology" } }, editor);
   assert.equal(build.status, 201, build.text);
 
-  // 确认卡上「以后自动允许」：Kumi 写进免确认名单（只有所有者）
-  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, editor)).status, 403);
-  const aa = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" });
-  assert.equal(aa.status, 200, aa.text);
-  assert.deepEqual((await app.request("/settings/assistant")).body.settings.permissions.autoApprove, ["table_insert"]);
-  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert", enabled: false })).status, 200);
-  assert.deepEqual((await app.request("/settings/assistant")).body.settings.permissions.autoApprove, []);
+});
+
+test("确认卡上「以后自动执行」按人生效（UX 审查 #17，用户拍板「授权按人生效」）：成员以上给自己加；只进自己的有效配置；查看者 403；可撤回；审计", async () => {
+  const { kumiAutoApproveFor, resolveKumiConfig } = await import("../server/engine/kumi.ts");
+  const memRow = await repo(Memberships).findOneByOrFail({ workspaceId: ws, role: "member" });
+  const add = await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, member);
+  assert.equal(add.status, 200, add.text);
+  assert.deepEqual(await kumiAutoApproveFor(ws, memRow.userId), ["table_insert"]);
+  assert.deepEqual(await kumiAutoApproveFor(ws, ownerRow.userId), [], "所有者没授权过：不受成员影响");
+  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert" }, viewer)).status, 403);
+  // 有效配置按发起人：成员的运行带上，所有者的不带
+  const { resource } = await import("../server/store.ts");
+  const row = await resource({ ...owner, trusted: true } as Ctx, kumiId, "agent");
+  assert.deepEqual((await resolveKumiConfig({ workspaceId: ws, userId: memRow.userId, role: "member" } as Ctx, row)).autoApprove, ["table_insert"]);
+  assert.deepEqual((await resolveKumiConfig(owner, row)).autoApprove, []);
+  // bootstrap 带自己的名单（「个性化」里管理），设置页不带别人的
+  assert.deepEqual((await app.request("/bootstrap", "GET", undefined, member)).body.assistant.autoApprove, ["table_insert"]);
+  assert.deepEqual((await app.request("/bootstrap")).body.assistant.autoApprove, []);
+  assert.equal("userAutoApprove" in (await app.request("/settings/assistant")).body.settings, false, "设置页不列别人的授权");
+  // 不改版本号（不是「Kumi 助手」的配置），写审计
+  assert.ok((await repo(Audit).countBy({ workspaceId: ws, action: "assistant.autoapprove.update" })) >= 1);
+  // 撤回
+  assert.equal((await app.request(`/agents/${kumiId}/auto-approve`, "POST", { tool: "table_insert", enabled: false }, member)).status, 200);
+  assert.deepEqual(await kumiAutoApproveFor(ws, memRow.userId), []);
 });

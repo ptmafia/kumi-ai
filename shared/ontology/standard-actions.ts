@@ -35,7 +35,8 @@ export const STANDARD_PLATFORMS: Record<StandardPlatform, { slug: string; baseUr
 
 const NONE: PageSpec = { style: "none", param: "" };
 const metaCursor: PageSpec = { style: "cursor", param: "/after", next: "/paging/cursors/after", hasNext: "/paging/next", size: { param: "/limit", value: 100 } };
-// 页大小：Graph API 与 GA4 单次响应读到 256 KB 为止（每行带 actions 数组时 100 行约几十 KB）；
+// 页大小：本体取数单次响应最多读 8 MB（server/integrations/engine.ts engineMaxResponseBytes；每行带很长的 actions 数组时 100 行可达几百 KB），
+// 仍然过大时 live 自动把日期二分、再把页大小减半（server/ontology/live.ts）；
 // Shopify 单次查询成本不能超过 1,000 点（列表按 first 乘）——订单每条约 21 点，最多 40 条；客户约 3 点、商品约 1 点，250 条
 const SHOPIFY_PAGE: Record<string, number> = { orders: 40, customers: 250, products: 250 };
 const shopifyCursor = (field: string): PageSpec => ({
@@ -65,7 +66,11 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     path: "/{ad_account_id}/insights",
     inputs: ["ad_account_id", "fields", "level", "time_range", "time_increment", "limit", "after", "filtering?"],
     page: metaCursor,
-    note: "time_range 是 JSON 串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}",
+    // 官方最佳实践（https://developers.facebook.com/docs/marketing-api/insights/best-practices ）：单次数据量有上限（code 100 / subcode 1487534，
+    // 按响应行数与算合计要用的数据点数），超时或超限时按日期范围拆小。一个月一块：长范围（例如 13 个月回看）不会一次要太多；
+    // 再小会让每块都不满一页、白占实时查询的调用次数（每块至少一次）
+    rangeChunkDays: 31,
+    note: "time_range 是 JSON 串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；按 31 天切块",
   },
   { platform: "google_ads", name: "list_accessible_customers", method: "GET", path: "/customers:listAccessibleCustomers", inputs: [], page: NONE },
   {
@@ -76,7 +81,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     inputs: ["customer_id", "query", "pageToken"],
     page: { style: "cursor", param: "/pageToken", next: "/nextPageToken", hasNext: "/nextPageToken" },
     rangeChunkDays: 7,
-    note: "query 是 GAQL；每页固定 10,000 行，按 7 天切块避免超过 256 KB",
+    note: "query 是 GAQL；每页固定 10,000 行、不能改页大小，按 7 天切块避免单次响应过大",
   },
   shopify("list_orders", "orders"),
   shopify("list_customers", "customers"),

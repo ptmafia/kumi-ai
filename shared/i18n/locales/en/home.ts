@@ -30,8 +30,6 @@ const dict: Record<string, string> = {
   "新建本体": "New ontology",
   "接入数据": "Connect data",
   "告诉 Kumi 你要分析什么，它会一步步问你。": "Tell Kumi what you want to analyze — it will walk you through it.",
-  "按本体{names}回答": "Answers with ontology {names}",
-  "按本体{names}等 {n} 个回答": "Answers with ontologies {names} and {n} in total",
   "帮我建一套投放分析的本体，看各渠道花了多少、回报多少": "Help me build an ontology for ad performance: how much each channel spends and what it returns",
   "上传文件": "Upload a file",
   "本体 · {name}": "Ontology · {name}",
@@ -59,7 +57,6 @@ const dict: Record<string, string> = {
   "地址、认证和动作请让 Kumi 修改（底部「让 Kumi 完善」）。": "Ask Kumi to change the address, authentication and actions (“Ask Kumi to refine” at the bottom).",
   "点「让 Kumi 完善」，让 Kumi 给这个集成加上需要的动作。": "Click “Ask Kumi to refine” to have Kumi add the actions this integration needs.",
   "告诉 Kumi 你们怎么看投放，它会把对象、指标和口径整理成一套本体，之后每个数字都按它算。": "Tell Kumi how your team looks at ad spend, and it organizes the objects, metrics and definitions into an ontology. From then on every number is calculated by it.",
-  "点「新建应用」，告诉 Kumi 你要做什么，它会一步步问你，在会话里把应用做出来；发布后自动固定到侧边栏，之后随时可以接着改。": "Click “New app” and tell Kumi what you want to make — it will walk you through it and build the app in a conversation. Once published, it's pinned to the sidebar and you can keep changing it anytime.",
   "告诉 Kumi 你要分析什么，它会一步步问你": "Tell Kumi what you want to analyze — it will walk you through it",
   "告诉 Kumi 你要改什么，它会一步步问你": "Tell Kumi what you want to change — it will walk you through it",
   "告诉 Kumi 你要接哪个平台，它会一步步问你": "Tell Kumi which platform you want to connect — it will walk you through it",
@@ -93,7 +90,6 @@ const dict: Record<string, string> = {
   "帮我把这套做法写成技能：": "Help me turn this practice into a skill: ",
   "完善技能「{name}」": "Improve skill “{name}”",
   "告诉 Kumi 这套做法用在哪、怎么做，它会一步步问你": "Tell Kumi when and how this practice is used — it will walk you through it",
-  "找到 MCP 服务地址、建连接、授权并选好启用的工具。Kumi 接入 MCP 时自动带上。": "Finds the MCP server address, creates the connection, authorizes it and picks the tools to enable. Kumi uses it automatically when connecting MCP.",
   "这条消息发出后，Kumi 进入「{name}」一步步带你做": "After you send this, Kumi switches to “{name}” and walks you through it",
   "取消「{name}」": "Remove “{name}”",
   "让 Kumi 搭": "Have Kumi build",
@@ -107,5 +103,8 @@ const dict: Record<string, string> = {
   "你是查看者，可以浏览会话和本体": "You're a viewer: you can browse conversations and ontologies",
   "看本体": "View ontologies",
   "「试试」没能加载：{error}": "Couldn't load suggestions: {error}",
+  "会按本体{names}回答": "Kumi answers using ontology {names}",
+  "会按{names}等 {n} 套本体回答": "Kumi answers using {names} and {n} ontologies in total",
+  "先添加模型连接": "Add a model connection first",
 };
 export default dict;

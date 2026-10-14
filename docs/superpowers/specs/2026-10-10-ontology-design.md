@@ -134,7 +134,7 @@
   },
   "page": { "style": "cursor", "param": "/after", "next": "/paging/cursors/after", "hasNext": "/paging/next", "size": { "param": "/limit", "value": 100 } },
                                             // cursor | page | offset | link_header | none；param 是指向 input 的 JSON Pointer（Shopify GraphQL 的游标在 /variables/after）
-  "rangeChunkDays": 7,                      // 可选：按日期切块调用（每块算一页、计入调用上限），Google Ads search 每页固定 10,000 行，切块避免单次响应超过 256 KB
+  "rangeChunkDays": 7,                      // 可选：按日期切块调用（每块算一页、计入调用上限），Google Ads search 每页固定 10,000 行，切块避免单次响应过大；Meta insights 按 31 天切块（官方最佳实践：单次数据量有上限，按日期范围拆小）
   "filters": { "name": { "contains": "filtering" } },  // 可以下推到来源的筛选（实时查询用）；没写的在 Kumi 里过滤
   "incremental": { "param": "updated_since", "from": "_sourceUpdatedAt", "lookbackDays": 0 },  // 增量同步，§2.2
   "deletes": "full_scan"                    // 来源删了怎么知道：full_scan（定期全量比对）| flag（记录里有删除标记，写 path）| none
@@ -350,7 +350,7 @@
 **live 的细节**（P0 实现，`server/ontology/live.ts` / `metrics.ts`）：
 - 来源映射里的常量（`platform: { const: "meta" }`）对不上筛选时，这个来源不调用（筛 Meta 时不调 Google Ads）；只支持 `in` 的下推会把 `eq` 包成数组。
 - 带时刻的时间属性（Shopify `createdAt`）下推日期时两边各放宽一天，再按指标时区在内存里精确过滤；平台按天报的日期原样当当地日期。
-- 一个来源失败（缺集成、没连接、401 / 429 / 5xx、单次响应超过 256 KB、缺设置）只记在这个来源上，并给出下一步（到「集成构建」建、去连接、让集成构建助手改、去填设置、稍后重试）；结果标「实时 · 只含」实际取到数据的来源。全部失败才整次失败。
+- 一个来源失败（缺集成、没连接、401 / 429 / 5xx、自动拆到单日并减小页大小后单次响应仍过大、缺设置）只记在这个来源上，并给出下一步（到「集成构建」建、去连接、让集成构建助手改、去填设置、稍后重试）；结果标「实时 · 只含」实际取到数据的来源。全部失败才整次失败。
 - 个人信息属性只能按完整值筛选（`eq` / `in` / `empty`），不能 `contains` 之类地试探。
 - 指标维度可以经两跳走到团队维护的类型：外键出方向直接从键算 `_oid`，手动关联查 `onto_links`；没关联的记录单独一行「（未关联）」。按营销活动筛选时先查关系、取广告活动的键，换成对每日花费的 `campaign_id in [...]` 下推；有活动取不到键就不下推（以免漏掉）。
 - 金额类度量在类型有 `currency` 属性时按每条记录的币种算（数据包要把账户币种映射到 `currency`）；出现多个币种按币种分行，不出跨币种合计。
@@ -640,7 +640,7 @@ B2B 团队决定数相近（多了生命周期阶段、交易阶段、首次 / �
 | 现有能力 | 在构建里的用途 |
 |---|---|
 | 构建助手框架 + 内置技能（`server/integrations/assistant.ts`、`integration-creator`） | 照着做本体构建助手与 `ontology-builder`；`meta.md`、`google.md` 扩成数据包说明 |
-| 系统集成读动作与试调用（`engine.ts`、`test_integration`） | 取样，用运行者凭据；256 KB / 30 秒对取样够用 |
+| 系统集成读动作与试调用（`engine.ts`、`test_integration`） | 取样，用运行者凭据；单次 8 MB（引擎内部上限）/ 30 秒；仍过大时保留最近一半日期、再减小页大小自动重取 |
 | `save_*` 需确认 + 草稿 / 已发布 / 版本 | `save_ontology`、`create_scenario` 同一模式；确认卡预览增 / 改 / 删 |
 | 表格附件结构化读取（`server/engine/tabular.ts`） | 读周报、活动映射表 |
 | 提问卡 `ask_user` | 选择题 + 预览数字 + 推荐项；评估运行里是记录模式 |

@@ -6,7 +6,7 @@
  *   - 运行：runs.snapshot 是解析后的配置，系统提示词带团队说明，工具按有效配置编译（记忆、技能）；
  *   - 「权限与执行」（2026-10-13 更正）：有效配置读设置——确认方式、免确认、读取工作空间资产、运行上限、委派 all / some / none
  *     （只算发起人看得到的已发布普通 Agent，不含 Kumi 与草稿），搭建开关一律关；
- *   - 确认方式：Kumi 会话三种都能选（含自动运行，新建、修改、运行），没设时跟设置里的默认；
+ *   - 确认方式：Kumi 会话能选到「权限与执行」设的那一档为止（含自动运行，新建、修改、运行），没设时跟设置里的默认；
  *   - 迁移：示例 Agent 的会话先改归 Kumi 再删行，会话保留；幂等；
  *   - API Key 默认不含 Kumi，显式勾选才行。三库都跑。
  */
@@ -92,7 +92,7 @@ test("新工作空间：有且只有一个 Kumi，记在设置与 bootstrap 里�
   assert.equal(agents[0].name, "Kumi");
   assert.equal(agents[0].data.system, "kumi");
   assert.equal(agents[0].data.status, "ready");
-  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, approval: "ask" });
+  assert.deepEqual(boot.assistant, { agentId: kumiId, canEdit: true, version: 1, approval: "ask", autoApprove: [], memberAutoApprove: true });
   const s = await settingsNow();
   assert.deepEqual(s, { agentId: kumiId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
   assert.ok(boot.resources.some((r: any) => r.kind === "skill" && r.name === EXAMPLE_SKILL_NAME), "示例技能还在");
@@ -217,13 +217,16 @@ test("有效配置读「权限与执行」：确认方式、免确认、读取�
     assert.deepEqual((await resolveKumiConfig(ctxB, row)).subAgentIds, [secret]);
     // 不委派；自动运行；免确认；关掉读取工作空间资产；运行上限与思考深度；搭建开关仍关
     await setSettings({
-      permissions: { approval: "solo", autoApprove: ["remember"], workspaceAssets: false, tableWrite: true, memoryWrite: false, delegate: { mode: "none", agentIds: [] }, limits: { maxTurns: 20, timeoutSeconds: 600, approvalTimeoutSeconds: 120, reasoningLevel: "high" }, creators: { app: false } },
+      // 工作空间级的 autoApprove 不再用于 Kumi（UX 审查 #17：授权按人生效，见 userAutoApprove）
+      userAutoApprove: { [ctxB.userId]: ["remember"] },
+      permissions: { approval: "solo", autoApprove: ["write"], workspaceAssets: false, tableWrite: true, memoryWrite: false, delegate: { mode: "none", agentIds: [] }, limits: { maxTurns: 20, timeoutSeconds: 600, approvalTimeoutSeconds: 120, reasoningLevel: "high" }, creators: { app: false } },
     });
     b = await resolveKumiConfig(ctxB, row);
     assert.deepEqual(b.subAgentIds, []);
     assert.equal(b.soloMode, true);
     assert.equal(b.sandboxConfirm, false);
-    assert.deepEqual(b.autoApprove, ["remember"]);
+    assert.deepEqual(b.autoApprove, ["remember"], "只用发起人自己的授权");
+    assert.deepEqual((await resolveKumiConfig(ctxA, row)).autoApprove, [], "别人的授权不影响 A");
     assert.equal(b.workspaceAssets, false);
     assert.equal(b.tableWrite, true);
     assert.equal(b.memoryWrite, false);
@@ -277,7 +280,10 @@ test("委派：Kumi 用 call_agent 交给已发布的 Agent，子 Agent 带着�
   }
 });
 
-test("确认方式：Kumi 会话三种都能选（含自动运行，新建、修改、运行）；没设时跟设置里的默认", async () => {
+test("确认方式：Kumi 会话能选到「权限与执行」设的那一档为止（含自动运行，新建、修改、运行）；没设时跟设置里的默认", async () => {
+  // 默认「始终询问」：更宽松的不能选（安全复审 A，tests/security-review.test.ts 细测）
+  assert.equal((await app.request("/sessions", "POST", { approvalMode: "solo" }, A)).status, 403);
+  await setSettings({ permissions: { approval: "solo" } });
   const solo = await app.request("/sessions", "POST", { approvalMode: "solo" }, A);
   assert.equal(solo.status, 201, solo.text);
   assert.equal(solo.body.effectiveApprovalMode, "solo");
@@ -290,6 +296,7 @@ test("确认方式：Kumi 会话三种都能选（含自动运行，新建、修
   const up = await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: "solo" }, A);
   assert.equal(up.status, 200, up.text);
   assert.equal(up.body.effectiveApprovalMode, "solo");
+  await setSettings({ permissions: undefined });
   const back = await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: null }, A);
   assert.equal(back.status, 200, back.text);
   assert.equal(back.body.effectiveApprovalMode, "ask", "没设 = 设置里的默认（默认始终询问）");

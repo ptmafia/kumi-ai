@@ -19,6 +19,8 @@ import ts from "typescript";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const LAYOUT = /^(all|width|height|min-width|max-width|min-height|max-height|top|left|right|bottom|inset(-[a-z-]+)?|margin(-[a-z-]+)?|padding(-[a-z-]+)?|grid-template-rows|grid-template-columns|flex-basis|block-size|inline-size)$/;
+/** 每帧重绘的属性（UX 审查 #26）：关键帧与 CSS transition 里也不许动——循环动效改用伪元素的 transform / opacity */
+const PAINT = /^(box-shadow|background-position|background-position-[xy]|background-size|background)$/;
 
 function walk(dir: string, re: RegExp, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -53,13 +55,13 @@ function cssHits(): string[] {
     for (const m of css.matchAll(/@keyframes\s+([\w-]+)\s*\{/g)) {
       const body = block(css, m.index! + m[0].length - 1);
       const props = new Set([...body.matchAll(/([a-z-]+)\s*:/g)].map((x) => x[1]).filter((p) => !p.startsWith("--")));
-      for (const p of props) if (LAYOUT.test(p)) bad.push(`${rel}:${lineAt(css, m.index!)} @keyframes ${m[1]} 动了 ${p}`);
+      for (const p of props) if (LAYOUT.test(p) || PAINT.test(p)) bad.push(`${rel}:${lineAt(css, m.index!)} @keyframes ${m[1]} 动了 ${p}`);
     }
     for (const m of css.matchAll(/(?:^|[;{\s])transition(-property)?\s*:\s*([^;}]+)/g)) {
       const value = m[2].trim();
       // transition: <prop> <duration> …, <prop> …；transition-property: a, b
       const props = value.split(",").map((part) => part.trim().split(/\s+/)[0]);
-      for (const p of props) if (LAYOUT.test(p)) bad.push(`${rel}:${lineAt(css, m.index!)} transition 含 ${p}`);
+      for (const p of props) if (LAYOUT.test(p) || PAINT.test(p)) bad.push(`${rel}:${lineAt(css, m.index!)} transition 含 ${p}`);
     }
   }
   return bad;
@@ -119,6 +121,9 @@ test("M09：扫描本身——关键帧、transition 声明、Tailwind 过渡类
   assert.ok([...body.matchAll(/([a-z-]+)\s*:/g)].some((x) => LAYOUT.test(x[1])));
   for (const p of ["width", "height", "top", "left", "margin-top", "grid-template-rows", "all"]) assert.ok(LAYOUT.test(p), p);
   for (const p of ["transform", "opacity", "translate", "scale", "colors", "box-shadow", "border-color"]) assert.ok(!LAYOUT.test(p), p);
+  // 扩到每帧重绘的属性（UX 审查 #26）：关键帧里的 box-shadow、background-position 也算违规
+  for (const p of ["box-shadow", "background-position", "background-size"]) assert.ok(PAINT.test(p), p);
+  for (const p of ["transform", "opacity", "--fade-start"]) assert.ok(!PAINT.test(p), p);
 });
 
 test("M09：样式与 keyframes 不过渡 / 动画 width、height、top、left 等布局属性（只动 transform / opacity）", () => {

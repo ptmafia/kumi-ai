@@ -410,7 +410,7 @@ pi-durable 负责模型与工具循环、会话持久化与崩溃后接着跑；
 
 ## 10. 版本与参考
 
-Pi SDK 固定为 `1.1.0`：`@earendil-works/pi-durable`（运行时）、`pi-ai`（模型适配）、`chord`、`pi-mcp`（MCP 客户端），都是精确版本。pi-durable 标为 Experimental，接触点都收在 `server/engine/durable/`；升级前先读上游 CHANGELOG，再跑 `tests/durable-*.test.ts`、协议和工具回归测试（迁移记录见 [docs/superpowers/plans/2026-10-13-pi-durable-migration.md](docs/superpowers/plans/2026-10-13-pi-durable-migration.md)）。评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。
+Pi SDK 固定为 `1.1.0`：`@earendil-works/pi-durable`（运行时）、`pi-ai`（模型适配）、`chord`、`pi-mcp`（MCP 客户端），都是精确版本。pi-durable 标为 Experimental，接触点收在 `server/engine/durable/`（例外：沙箱的 `server/engine/sandbox.ts`、`sandbox-env.ts` 直接用 `pi-durable/tools`、`pi-durable/env`，另有几个文件只 import 类型，见 [docs/known-limitations.md](docs/known-limitations.md)）；升级前先读上游 CHANGELOG，再跑 `tests/durable-*.test.ts`、协议和工具回归测试（迁移记录见 [docs/superpowers/plans/2026-10-13-pi-durable-migration.md](docs/superpowers/plans/2026-10-13-pi-durable-migration.md)）。评估用的 deepeval 固定为 `0.9.21`，依赖由锁文件固定。第三方许可声明 `THIRD_PARTY_NOTICES.txt` 由 `npm run gen:notices`（`scripts/gen-third-party-notices.mjs`）按已安装依赖的 `license` 字段与许可文件生成，依赖有增删或升级后重新生成并提交（`tests/third-party-notices.test.ts` 会检查直接依赖的版本对得上）；npm 包以外手抄的第三方内容写在 `scripts/third-party-notices/extra.txt`。
 
 搜索的拼音匹配用 `pinyin-pro`（MIT，固定 `3.29.4`）：只在第一次输入英文字母时按需加载，打成单独的分包，不进首屏。匹配规则见 [docs/API.md](docs/API.md)「搜索与匹配」，列表与选择器的规范见 [docs/ui-lists.md](docs/ui-lists.md)。
 

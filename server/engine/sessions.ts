@@ -11,15 +11,25 @@ import { repo as dbRepo } from "../db/data-source.ts";
 import { SessionCommits, SessionMeta, SessionOwners, Sessions } from "../db/entities.ts";
 
 /**
- * 删除一个会话的正文：durable 提交日志与 session_meta、所有权租约行，以及迁移前的旧格式正文（<id>~legacy 提交日志、JSONL 文件）。
- * 开着这个会话的宿主应先由调用方关掉（closeDurableSession），否则它之后的提交会因 fencing（所有者行已不在）被拒。
+ * 删除一个会话的正文：durable 提交日志与 session_meta（同一个事务），所有权租约清零、epoch + 1（行保留），以及迁移前的旧格式正文
+ * （<id>~legacy 提交日志、JSONL 文件）。开着这个会话的宿主应先由调用方关掉（closeDurableSession），否则它之后的提交会因
+ * fencing（epoch 已前进）被拒。
  * 必须在删除 sessions 行之前调用（旧正文的位置记在 sessions.storagePath）。
  */
 export async function deleteSessionStorage(ctx: Context, sessionId: string): Promise<void> {
   const workspaceId = ctx.workspaceId;
-  await dbRepo(SessionOwners).delete({ sessionId });
-  await dbRepo(SessionCommits).delete({ sessionId, workspaceId });
-  await dbRepo(SessionMeta).delete({ sessionId, workspaceId });
+  await transaction(async () => {
+    // 所有者行不删：删了 epoch 会从 1 重来，还开着的旧写者（别的实例）的 fence 可能又对得上、写进同号重建的新会话。
+    // 租约清零（谁都能立即取得）、epoch 前进一代（旧 fence 一律失效），与 ownership.ts 的 release 同一原则
+    await dbRepo(SessionOwners)
+      .createQueryBuilder()
+      .update()
+      .set({ leaseUntil: 0, epoch: () => `"epoch" + 1`, updatedAt: now() })
+      .where(`"sessionId" = :sessionId`, { sessionId })
+      .execute();
+    await dbRepo(SessionCommits).delete({ sessionId, workspaceId });
+    await dbRepo(SessionMeta).delete({ sessionId, workspaceId });
+  });
   (await import("./durable/replay-cache.ts")).forgetSessionState({ workspaceId, sessionId });
   const row = await dbRepo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, storagePath: true } });
   const { deleteLegacySessionData } = await import("./durable/migrate-sessions.ts");

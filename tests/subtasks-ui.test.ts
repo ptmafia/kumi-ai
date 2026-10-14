@@ -140,3 +140,15 @@ test("确认卡：来自子任务的写明「来自子任务 · <标题>」，�
   // 自己的调用（agentId 相同、没有 subtask）：名字原样
   assert.deepEqual(approvalOrigin({ ...a, subtask: undefined, name: "MCP · 查询" }, "kumi", () => "Kumi"), { source: null, label: "MCP · 查询" });
 });
+
+test("设置：「并行子任务」默认 4、夹到 1–8，草稿与保存来回不丢", async () => {
+  const { kumiPermissionsOf } = await import("../shared/assistant.ts");
+  const { permissionsDraftOf, permissionsPayload } = await import("../src/features/settings/assistant/model.ts");
+  assert.equal(kumiPermissionsOf(undefined).limits.parallelSubtasks, 4);
+  assert.equal(kumiPermissionsOf({ limits: { parallelSubtasks: 99 } }).limits.parallelSubtasks, 8);
+  assert.equal(kumiPermissionsOf({ limits: { parallelSubtasks: 0 } }).limits.parallelSubtasks, 1);
+  assert.equal(kumiPermissionsOf({ limits: { parallelSubtasks: "3" } }).limits.parallelSubtasks, 4, "不是数字按默认");
+  const d = permissionsDraftOf({ limits: { parallelSubtasks: 2 } });
+  assert.equal(d.limits.parallelSubtasks, 2);
+  assert.equal(permissionsPayload({ ...d, limits: { ...d.limits, parallelSubtasks: 6 } }).limits.parallelSubtasks, 6);
+});

@@ -424,3 +424,19 @@ test("意图提示：「分别分析 Meta、Google、Shopify…」这条消息�
     await setPermissions(undefined);
   }
 });
+
+test("设置接口：所有者能改「并行子任务」，超范围夹到 1–8；成员不能改", async () => {
+  try {
+    const put = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 2 } } });
+    assert.equal(put.status, 200, put.text);
+    assert.equal(put.body.settings.permissions.limits.parallelSubtasks, 2);
+    const big = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 50 } } });
+    assert.equal(big.body.settings.permissions.limits.parallelSubtasks, 8);
+    const member = await app.addMember("editor");
+    const denied = await app.request("/settings/assistant", "PUT", { permissions: { limits: { parallelSubtasks: 1 } } }, member);
+    assert.equal(denied.status, 403, denied.text);
+    assert.equal((await app.request("/settings/assistant")).body.settings.permissions.limits.parallelSubtasks, 8);
+  } finally {
+    await setPermissions(undefined);
+  }
+});

@@ -78,28 +78,68 @@ test("快捷键 E：不带修饰键、不在输入框 / iframe / 对话框 / 菜
   assert.equal(isMenuKey({ key: "F10", shiftKey: false }), false);
 });
 
-test("当前打开的应用：正打开着就直接执行；登记时有等着它的操作（侧边栏 / ⌘K 点进来的）马上执行", () => {
+test("当前打开的应用：「接着改」正打开着就直接执行；别的应用先打开它，详情加载完登记时马上执行（只一次）", () => {
   const calls: string[] = [];
-  setCurrentApp({ info: info(), handlers: { iterate: () => calls.push("iterate"), versions: () => calls.push("versions") } });
+  setCurrentApp({ info: info(), handlers: { iterate: () => calls.push("iterate") } });
   requestAppAction("res:atlas", "iterate");
   assert.deepEqual(calls, ["iterate"]);
-  // 别的应用：先跳过去（go），详情加载完登记时执行
   const g = globalThis as any;
   const saved = g.location;
   g.location = { hash: "#/apps/res%3Aatlas" };
   try {
-    requestAppAction("res:weekly", "versions");
+    requestAppAction("res:weekly", "iterate");
     assert.equal(g.location.hash, "#/apps/res%3Aweekly");
-    setCurrentApp({ info: info({ ref: "res:weekly", name: "周报助手" }), handlers: { versions: () => calls.push("weekly:versions") } });
-    assert.deepEqual(calls, ["iterate", "weekly:versions"]);
-    // 只执行一次
-    setCurrentApp({ info: info({ ref: "res:weekly", name: "周报助手" }), handlers: { versions: () => calls.push("again") } });
-    assert.deepEqual(calls, ["iterate", "weekly:versions"]);
+    setCurrentApp({ info: info({ ref: "res:weekly", name: "周报助手" }), handlers: { iterate: () => calls.push("weekly:iterate") } });
+    assert.deepEqual(calls, ["iterate", "weekly:iterate"]);
+    setCurrentApp({ info: info({ ref: "res:weekly", name: "周报助手" }), handlers: { iterate: () => calls.push("again") } });
+    assert.deepEqual(calls, ["iterate", "weekly:iterate"]);
+    // 打开后不能接着改（授权页上、没权限）：等着的操作丢掉，不会在之后误触发
+    requestAppAction("res:other", "iterate");
+    setCurrentApp({ info: info({ ref: "res:other" }), handlers: {} });
+    setCurrentApp({ info: info({ ref: "res:other" }), handlers: { iterate: () => calls.push("late") } });
+    assert.deepEqual(calls, ["iterate", "weekly:iterate"]);
   } finally {
     g.location = saved;
     setCurrentApp(null);
   }
   assert.equal(currentApp(), null);
+});
+
+test("菜单去哪：分享 → 应用设置 #sharing，版本历史 → #versions，应用设置与权限 → 应用设置页；只能用的人的「应用权限」→ #permissions", async () => {
+  const { menuRoute } = await import("../src/features/apps/appMenu.ts");
+  const { toHash, parseHash } = await import("../src/app/routes.ts");
+  assert.equal(toHash(menuRoute(info(), "share")), "#/apps/res%3Aatlas/settings#sharing");
+  assert.equal(toHash(menuRoute(info(), "versions")), "#/apps/res%3Aatlas/settings#versions");
+  assert.equal(toHash(menuRoute(info(), "settings")), "#/apps/res%3Aatlas/settings");
+  assert.equal(toHash(menuRoute(info({ canEdit: false }), "settings")), "#/apps/res%3Aatlas/settings#permissions");
+  assert.deepEqual(parseHash("#/apps/res%3Aatlas/settings#versions"), { name: "appSettings", ref: "res:atlas", section: "versions" });
+  assert.deepEqual(parseHash("#/apps/res%3Aatlas/settings"), { name: "appSettings", ref: "res:atlas" });
+  assert.deepEqual(parseHash("#/apps/res%3Aatlas/settings#nope"), { name: "appSettings", ref: "res:atlas" }, "不认识的锚点忽略");
+  assert.deepEqual(parseHash("#/apps/res%3Aatlas"), { name: "app", ref: "res:atlas" });
+});
+
+test("⌘K：「接着改「应用名」」——当前打开的应用排第一（提示 E）；空查询只给当前应用；按应用名或「接着改」匹配；只列能改的", async () => {
+  const { iterateItems } = await import("../src/app/search.ts");
+  const pinned = [
+    { ref: "res:weekly", name: "周报助手", position: 0, available: true, source: "workspace", version: 2, visibility: "workspace", canEdit: true, mine: true },
+    { ref: "res:ro", name: "只读看板", position: 1, available: true, source: "workspace", version: 1, visibility: "workspace", canEdit: false, mine: false },
+    { ref: "store:x", name: "商店应用", position: 2, available: true, source: "store", version: 1, visibility: "store", canEdit: false, mine: false },
+  ] as any;
+  const cur = info();
+  const all = iterateItems("接着改", pinned, cur, true);
+  assert.deepEqual(all.map((i) => i.label), ["接着改「Ontology Atlas」", "接着改「周报助手」"]);
+  assert.equal(all[0].hint, "E");
+  assert.equal(all[1].hint, undefined);
+  assert.ok(all.every((i) => i.group === "apps" && i.kind === "iterate"));
+  assert.deepEqual(iterateItems("", pinned, cur, true).map((i) => i.appRef), ["res:atlas"]);
+  assert.deepEqual(iterateItems("", pinned, null, true), []);
+  assert.deepEqual(iterateItems("周报", pinned, cur, true).map((i) => i.appRef), ["res:weekly"]);
+  assert.deepEqual(iterateItems("改 周报", pinned, null, true).map((i) => i.appRef), ["res:weekly"]);
+  assert.deepEqual(iterateItems("接着改", pinned, cur, false), [], "查看者不能接着改");
+  // 当前应用即使匹配分数更低也排第一（「周报助手」名字里有「助手」，当前应用只靠「改」匹配）
+  const both = iterateItems("改", [...pinned, { ...pinned[0], ref: "res:改版", name: "改版助手", position: 3 }], cur, true);
+  assert.equal(both[0].appRef, "res:atlas");
+  assert.equal(both[1].appRef, "res:改版", "名称命中的排在只靠动词命中的前面");
 });
 
 test("侧边栏：未固定的应用打开时临时出现（标「正在查看」、带同一 ⋯ 菜单）；离开应用页 / 固定后不再是临时条目", async () => {
@@ -134,4 +174,16 @@ test("侧边栏应用条目：每个条目都有 ⋯（悬停、获得焦点、�
   assert.equal(html.match(/aria-label="应用操作 · /g)!.length, 2);
   assert.match(html, /aria-keyshortcuts="Shift\+F10 ContextMenu"/);
   assert.match(html, /group-hover:opacity-100/);
+});
+
+test("应用页源码：没有外框条（AppBarView、固定开关、页头 page-bar），登记当前应用并接上 E；应用设置路由在应用页 key 不变", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("../src/features/apps/AppPage.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /<AppBarView|<Switch|data-slot="page-bar"/);
+  assert.match(page, /useAppPageChrome\(/);
+  assert.match(page, /<AppApprovalsBar /);
+  const view = readFileSync(new URL("../src/app/RouteView.tsx", import.meta.url), "utf8");
+  const keys = [...view.matchAll(/<AppPage key=\{([^}]+)\}/g)].map((m) => m[1]);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1], "应用页与它的设置用同一个 key：关掉设置回到应用页不重新加载应用");
 });

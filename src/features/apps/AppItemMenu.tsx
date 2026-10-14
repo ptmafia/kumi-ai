@@ -4,7 +4,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { toast } from "sonner";
 import { patch } from "@/api";
 import { t } from "@/lib/i18n";
-import { appMenuItems, openAppInNewWindow, requestAppAction, type AppMenuAction, type AppMenuInfo } from "./appMenu";
+import { go } from "@/app/useRoute";
+import { appMenuItems, menuRoute, openAppInNewWindow, requestAppAction, type AppMenuAction, type AppMenuInfo } from "./appMenu";
 
 const ICON: Record<AppMenuAction, typeof Pencil> = { iterate: Pencil, pin: Pin, unpin: PinOff, share: Users, versions: History, "open-window": ExternalLink, settings: Settings };
 
@@ -39,7 +40,8 @@ export function AppItemMenu({
   const run = (action: AppMenuAction) => {
     if (action === "pin" || action === "unpin") onPin(action === "pin");
     else if (action === "open-window") openAppInNewWindow(app.ref);
-    else requestAppAction(app.ref, action);
+    else if (action === "iterate") requestAppAction(app.ref, "iterate");
+    else go(menuRoute(app, action));
   };
   const items = appMenuItems(app, { canEditWorkspace });
   // 不管怎么打开（点 ⋯、右键、键盘），焦点都落在第一项上，方向键直接移动

@@ -7,7 +7,7 @@ import type { Route } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { AppIcon } from "./AppIcon";
 import { AppItemMenu } from "./AppItemMenu";
-import { isMenuKey, pinnedInfo, type AppMenuInfo } from "./appMenu";
+import { appRouteRef, isMenuKey, pinnedInfo, type AppMenuInfo } from "./appMenu";
 import { reorderRefs } from "./model";
 import { t } from "@/lib/i18n";
 
@@ -116,7 +116,8 @@ export function AppSidebarSection({
 }) {
   const sorted = [...pinned].sort((a, b) => a.position - b.position);
   // 固定得多时只放前 PINNED_VISIBLE 个，其余收进「更多（n）」；当前打开的应用在收起的那部分里时直接展开
-  const hiddenActive = route.name === "app" && sorted.findIndex((p) => p.ref === route.ref) >= PINNED_VISIBLE;
+  const openRef = appRouteRef(route);
+  const hiddenActive = !!openRef && sorted.findIndex((p) => p.ref === openRef) >= PINNED_VISIBLE;
   const [expanded, setExpanded] = useState(hiddenActive);
   const overflow = sorted.length - PINNED_VISIBLE;
   useEffect(() => {
@@ -124,7 +125,7 @@ export function AppSidebarSection({
   }, [hiddenActive]);
   const visible = overflow > 0 && !expanded ? sorted.slice(0, PINNED_VISIBLE) : sorted;
   // 正在看的应用没固定：临时出现在固定的应用后面；离开应用页、或固定之后（进了 pinned）就不再是临时条目
-  const temp = route.name === "app" && current && current.ref === route.ref && !sorted.some((p) => p.ref === route.ref) ? { ...current, pinned: false } : null;
+  const temp = openRef && current && current.ref === openRef && !sorted.some((p) => p.ref === openRef) ? { ...current, pinned: false } : null;
   const [dragging, setDragging] = useState<string | null>(null);
   const drop = (target: PinnedApp["ref"] | null) => {
     if (!dragging) return;
@@ -137,7 +138,7 @@ export function AppSidebarSection({
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("nav::应用")}</p>
       <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
         {visible.map((p) => {
-          const active = route.name === "app" && route.ref === p.ref;
+          const active = openRef === p.ref;
           return (
             <li
               key={p.ref}

@@ -3,11 +3,13 @@
  * 应用自己的页头（SDK 的标准页头）占满内容区；原来外框条上的操作都在侧边栏应用条目的 ⋯ / 右键菜单里，
  * 「接着改」另有快捷键 E 和 ⌘K。这里是纯逻辑（菜单项按权限显隐、可见范围的短标签、快捷键判断）和
  * 「当前打开的应用」的小仓库：应用页把详情与处理函数登记进来，侧边栏（临时条目、菜单）与 ⌘K 读它。
+ * 「分享与可见范围」「版本历史」「应用设置与权限」去应用设置页（#/apps/<ref>/settings，锚点 sharing / versions / permissions）；
+ * 「接着改」打开应用页上的同一个「接着改」对话框。
  */
-import { useSyncExternalStore } from "react";
-import type { AppRef, PinnedApp } from "../../../shared/types";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import type { AppDetail, AppRef, PinnedApp } from "../../../shared/types";
 import { go } from "@/app/useRoute";
-import { toHash } from "@/app/routes";
+import { toHash, type AppSettingsSection, type Route } from "@/app/routes";
 import { t } from "@/lib/i18n";
 
 /** 菜单要的应用信息：侧边栏固定的应用（bootstrap）或当前打开的应用（应用页的详情）都能给 */
@@ -49,13 +51,35 @@ export function appMenuItems(app: AppMenuInfo, opts: { canEditWorkspace: boolean
   return out;
 }
 
+/** 菜单项去哪：分享、版本、设置都是应用设置页（带锚点）；没装的人的「应用权限」也在那里 */
+export function menuRoute(app: Pick<AppMenuInfo, "ref" | "canEdit" | "source">, action: "share" | "versions" | "settings"): Route {
+  const section: AppSettingsSection | undefined = action === "share" ? "sharing" : action === "versions" ? "versions" : app.canEdit && app.source === "workspace" ? undefined : "permissions";
+  return { name: "appSettings", ref: app.ref, ...(section ? { section } : {}) };
+}
+
+/** 应用页的详情 → 菜单信息（当前打开的应用、临时条目用） */
+export const detailInfo = (d: AppDetail): AppMenuInfo => ({
+  ref: d.ref,
+  name: d.name,
+  ...(d.iconUrl ? { iconUrl: d.iconUrl } : {}),
+  source: d.source,
+  version: d.version,
+  visibility: d.visibility,
+  canEdit: d.canEdit,
+  mine: d.mine,
+  available: d.available,
+  ...(d.unavailable ? { unavailable: d.unavailable } : {}),
+  installed: d.install.installed,
+  pinned: d.install.pinned,
+});
+
 /** 固定的应用 → 菜单信息 */
 export const pinnedInfo = (p: PinnedApp): AppMenuInfo => ({ ...p, installed: true, pinned: true });
 
 // ---------- 当前打开的应用（应用页登记） ----------
 
-/** 应用页能就地做的事（对话框都在应用页里） */
-export type AppPageHandlers = { iterate?: () => void; share?: () => void; versions?: () => void; settings?: () => void };
+/** 应用页能就地做的事：「接着改」对话框在应用页里 */
+export type AppPageHandlers = { iterate?: () => void };
 type Current = { info: AppMenuInfo; handlers: AppPageHandlers } | null;
 
 let current: Current = null;
@@ -82,7 +106,7 @@ export const currentApp = (): Current => current;
 export const useCurrentApp = (): Current => useSyncExternalStore(subscribe, currentApp, currentApp);
 
 /**
- * 在某个应用上做需要应用页对话框的事（接着改、分享、版本历史、设置）：正打开着它就直接做；
+ * 在某个应用上「接着改」（菜单、⌘K、快捷键 E 都走这里）：正打开着它就直接打开对话框；
  * 否则先打开它的应用页，详情加载完由 setCurrentApp 接着做——和应用页上的同一个入口、同一个对话框。
  */
 export function requestAppAction(ref: AppRef, action: keyof AppPageHandlers): void {
@@ -119,3 +143,35 @@ export function isIterateShortcut(e: KeyLike, target: TargetLike): boolean {
 
 /** 打开条目菜单的键：Shift+F10、菜单键（ContextMenu） */
 export const isMenuKey = (e: Pick<KeyLike, "key" | "shiftKey">) => e.key === "ContextMenu" || (e.key === "F10" && !!e.shiftKey);
+
+/**
+ * 应用页登记自己（详情加载完）：侧边栏的临时条目与菜单、⌘K 读它；能接着改时登记处理函数并接上快捷键 E。
+ * 离开应用页（卸载）时清掉。iterate 不给 = 现在不能接着改（没权限、授权页上、不可用）。
+ */
+export function useAppPageChrome(detail: AppDetail | null, iterate: (() => void) | undefined): void {
+  const run = useRef(iterate);
+  run.current = iterate;
+  const info = detail ? detailInfo(detail) : null;
+  const key = info ? JSON.stringify(info) : "";
+  const can = !!iterate;
+  useEffect(() => {
+    if (!key) return;
+    setCurrentApp({ info: JSON.parse(key) as AppMenuInfo, handlers: can ? { iterate: () => run.current?.() } : {} });
+  }, [key, can]);
+  useEffect(() => () => setCurrentApp(null), []);
+  useEffect(() => {
+    if (!can) return;
+    const onKey = (e: KeyboardEvent) => {
+      // 焦点在应用的 iframe 里时按键到不了这里；activeElement 是 iframe 时（刚点过应用）也不算
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      if (document.activeElement?.tagName === "IFRAME" || !isIterateShortcut(e, target)) return;
+      e.preventDefault();
+      run.current?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [can]);
+}
+
+/** 路由在哪个应用上（应用页或它的设置）：侧边栏高亮、临时条目用 */
+export const appRouteRef = (route: Route): AppRef | null => (route.name === "app" || route.name === "appSettings" ? route.ref : null);

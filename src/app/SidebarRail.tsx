@@ -4,7 +4,7 @@ import { AppIcon } from "@/features/apps/AppIcon";
 import { KumiMark } from "@/components/brand/KumiLogo";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
 import { AppItemMenu, setAppPinned } from "@/features/apps/AppItemMenu";
-import { isMenuKey, pinnedInfo, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
+import { appRouteRef, isMenuKey, pinnedInfo, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
 import { canEdit } from "./permissions";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -96,7 +96,8 @@ export function SidebarRail({
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
   const current = useCurrentApp();
   const editor = canEdit(data.workspace.role);
-  const temp = route.name === "app" && current && current.info.ref === route.ref && !pinned.some((p) => p.ref === route.ref) ? { ...current.info, pinned: false } : null;
+  const openRef = appRouteRef(route);
+  const temp = openRef && current && current.info.ref === openRef && !pinned.some((p) => p.ref === openRef) ? { ...current.info, pinned: false } : null;
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
       {/* 收起时只放标志（展开时是标志 + 字标） */}
@@ -146,7 +147,7 @@ export function SidebarRail({
       ))}
       <Divider />
       {pinned.slice(0, PINNED_VISIBLE).map((p) => (
-        <RailApp key={p.ref} app={pinnedInfo(p)} active={route.name === "app" && route.ref === p.ref} canEditWorkspace={editor} refresh={refresh} />
+        <RailApp key={p.ref} app={pinnedInfo(p)} active={openRef === p.ref} canEditWorkspace={editor} refresh={refresh} />
       ))}
       {/* 正在看的未固定应用：和展开时一样临时出现（虚线框），离开就消失 */}
       {temp && <RailApp app={temp} active temp canEditWorkspace={editor} refresh={refresh} />}

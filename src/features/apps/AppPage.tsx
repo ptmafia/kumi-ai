@@ -4,12 +4,14 @@ import { toast } from "sonner";
 import { api, del, patch, post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { AppDetail, AppInstallState, AppRef } from "../../../shared/types";
-import { go } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
+import type { AppSettingsSection } from "@/app/routes";
 import { AppFrame } from "@/components/AppFrame";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AppBarView } from "./AppBarView";
+import { AppApprovalsBar, appMenuActions, type AppMenuAction as ManageAction } from "./AppBarView";
+import { canIterate, useAppPageChrome } from "./appMenu";
 import { AppConsentView } from "./AppConsentView";
 import { AppPermissionsView, MissingPermissionBar } from "./AppPermissionsView";
 import { AppToolAgentsView } from "./AppToolAgentsView";
@@ -25,7 +27,8 @@ import { fixAppPermission } from "./api";
 import { t } from "@/lib/i18n";
 
 /**
- * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用栏 + AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
+ * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用占满内容区（没有 Kumi 的外框条，应用用 SDK 的标准页头；
+ * 操作在侧边栏应用条目的 ⋯ 菜单里，接着改另有快捷键 E 与 ⌘K，见 docs/ui-patterns.md「应用页与侧边栏应用菜单」）+ AppFrame。MCP Apps 宿主（src/features/ui-host）只认这个 iframe、这个应用的源，
  * 把应用的调用转给 /api/apps/:ref/invoke；应用触发的需确认操作在应用栏里由用户批准或拒绝。
  */
 export function AppPage({
@@ -33,12 +36,18 @@ export function AppPage({
   refresh,
   isPlatformAdmin = false,
   canEditWorkspace = true,
+  settings,
 }: {
   appRef: AppRef;
   refresh: () => Promise<void>;
   isPlatformAdmin?: boolean;
   /** 工作空间角色不是查看者（查看者不能发起会话，也就不能迭代） */
   canEditWorkspace?: boolean;
+  /**
+   * 从侧边栏菜单进来的应用设置（#/apps/<ref>/settings[#锚点]）：独立的「应用设置」页合并前（feat/app-settings），
+   * 先打开应用页上对应的对话框（分享 / 版本历史 / 设置与权限），关掉后回到应用页地址。"all" = 没有锚点。
+   */
+  settings?: AppSettingsSection | "all";
 }) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
@@ -90,14 +99,6 @@ export function AppPage({
       runner.dropApproval(actionId);
     } catch (e) {
       toast.error(t("操作失败：{error}", { error: (e as Error).message }));
-    }
-  };
-  const togglePin = async (pinned: boolean) => {
-    try {
-      await patch(`/apps/${encodeURIComponent(appRef)}/install`, { pinned });
-      await Promise.all([load(), refresh().catch(() => {})]);
-    } catch (e) {
-      toast.error((e as Error).message);
     }
   };
   const changeScope = async (scope: string, grant: boolean) => {
@@ -166,6 +167,38 @@ export function AppPage({
       onConfirm: uninstall,
     });
 
+  // 应用页登记自己：侧边栏的临时条目与 ⋯ 菜单、⌘K 读它；能接着改时接上快捷键 E（与菜单、⌘K 同一个「接着改」对话框）
+  const ready = !!detail && detail.available && !needsConsent(detail);
+  useAppPageChrome(detail, ready && detail && canIterate(detail, canEditWorkspace) ? () => setIterating(true) : undefined);
+  useEffect(() => {
+    if (!ready || !settings || !detail) return;
+    if (settings === "versions" && detail.source === "workspace") setVersionsOpen(true);
+    else if (settings === "sharing" && detail.mine && appRef.startsWith("res:")) setSharing(true);
+    else setPermsOpen(true);
+  }, [ready, settings, detail, appRef]);
+  // 设置类对话框关掉后：地址回到应用页（不留历史）
+  const leaveSettings = () => {
+    if (settings) replaceRoute({ name: "app", ref: appRef });
+  };
+  const manage: Record<ManageAction, () => void> = {
+    permissions: () => {},
+    versions: () => setVersionsOpen(true),
+    rename: () => setRenaming(true),
+    address: () => setAddressing(true),
+    template: () => setTemplating(true),
+    share: () => setSharing(true),
+    list: () =>
+      ask({
+        title: t("上架到应用商店？"),
+        description: t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: detail?.name ?? "" }),
+        confirmLabel: t("上架"),
+        tone: "primary",
+        onConfirm: listInStore,
+      }),
+    manage: () => go({ name: "asset", assetId: appRef.slice(4) }),
+    uninstall: () => askUninstall(detail?.name ?? ""),
+  };
+
   if (error)
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
@@ -228,34 +261,19 @@ export function AppPage({
     );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <AppBarView
-        detail={detail}
-        approvals={runner.approvals}
-        onDecide={(id, ok) => void decide(id, ok)}
-        onTogglePin={(v) => void togglePin(v)}
-        onShare={() => setSharing(true)}
-        onUninstall={() => askUninstall(detail.name)}
-        isPlatformAdmin={isPlatformAdmin}
-        onListInStore={() =>
-          ask({
-            title: t("上架到应用商店？"),
-            description: t("「{name}」当前版本的快照会出现在所有工作空间的「探索应用」里，任何成员都能安装。之后作者再发布不会影响商店里的版本。", { name: detail.name }),
-            confirmLabel: t("上架"),
-            tone: "primary",
-            onConfirm: listInStore,
-          })
-        }
-        onManage={detail.source === "workspace" ? () => go({ name: "asset", assetId: appRef.slice(4) }) : undefined}
-        onPermissions={() => setPermsOpen(true)}
-        onVersions={() => setVersionsOpen(true)}
-        onSaveTemplate={() => setTemplating(true)}
-        onRename={() => setRenaming(true)}
-        onAddress={() => setAddressing(true)}
-        onIterate={detail.source === "workspace" && detail.canEdit && canEditWorkspace ? () => setIterating(true) : undefined}
-      />
+      <AppApprovalsBar approvals={runner.approvals} onDecide={(id, ok) => void decide(id, ok)} />
       {confirmEl}
       {runner.prompts}
-      {versionsOpen && <AppVersionsDialog detail={detail} onClose={() => setVersionsOpen(false)} onRolledBack={() => void load()} />}
+      {versionsOpen && (
+        <AppVersionsDialog
+          detail={detail}
+          onClose={() => {
+            setVersionsOpen(false);
+            leaveSettings();
+          }}
+          onRolledBack={() => void load()}
+        />
+      )}
       {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
@@ -274,17 +292,33 @@ export function AppPage({
           assetId={appRef.slice(4)}
           name={detail.name}
           kind="app"
-          onClose={() => setSharing(false)}
+          onClose={() => {
+            setSharing(false);
+            leaveSettings();
+          }}
           onSaved={() => void Promise.all([load(), refresh().catch(() => {})])}
         />
       )}
-      <Dialog open={permsOpen} onOpenChange={(o) => !o && setPermsOpen(false)}>
+      <Dialog
+        open={permsOpen}
+        onOpenChange={(o) => {
+          if (o) return;
+          setPermsOpen(false);
+          leaveSettings();
+        }}
+      >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("「{name}」的权限", { name: detail.name })}</DialogTitle>
-            <DialogDescription>{t("撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。")}</DialogDescription>
+            <DialogTitle>{detail.canEdit && detail.source === "workspace" ? t("「{name}」的设置与权限", { name: detail.name }) : t("「{name}」的权限", { name: detail.name })}</DialogTitle>
+            <DialogDescription>
+              {/* 原来外框条上的来源 / 版本 / 可见范围 */}
+              {detail.source === "store"
+                ? t("v{version} · 来自应用商店 · {author}", { version: detail.version, author: detail.ownerName || t("未知作者") })
+                : t("v{version} · {scope}", { version: detail.version, scope: detail.visibility === "workspace" ? t("已分享到工作空间") : detail.visibility === "folder" ? t("跟随目录") : t("仅自己可见") })}
+            </DialogDescription>
           </DialogHeader>
           <DialogBody>
+            <p className="m-0 text-caption text-ink-3">{t("撤销后马上生效：应用里用到这项权限的数字或按钮会不能用。应用以后更新也不会自动再拿回这项权限；撤销过的可以在这里恢复。")}</p>
             <AppPermissionsView detail={detail} busy={busy} onRevoke={(s) => void changeScope(s, false)} onGrant={(s) => void changeScope(s, true)} />
             {detail.manifest.tools.length > 0 && (
               <section className="mt-2 flex flex-col gap-2 border-t border-divider pt-3">
@@ -292,6 +326,26 @@ export function AppPage({
                 <AppToolAgentsView detail={detail} busy={busy} onChange={(ids) => void setToolAgents(ids)} />
               </section>
             )}
+            {/* 原来应用栏 ⋯ 里的管理操作（重命名、访问地址、存为模板、上架、资产详情、卸载） */}
+            <section aria-label={t("管理")} className="mt-2 flex flex-wrap gap-2 border-t border-divider pt-3">
+              {appMenuActions(detail, isPlatformAdmin && detail.source === "workspace")
+                .filter((m) => m.action !== "permissions" && m.action !== "versions" && m.action !== "share")
+                .map((m) => (
+                  <Button
+                    key={m.action}
+                    size="sm"
+                    variant={m.action === "uninstall" ? "ghost" : "secondary"}
+                    className={m.action === "uninstall" ? "text-err-fg" : undefined}
+                    onClick={() => {
+                      setPermsOpen(false);
+                      leaveSettings();
+                      manage[m.action]();
+                    }}
+                  >
+                    {m.label}
+                  </Button>
+                ))}
+            </section>
           </DialogBody>
         </DialogContent>
       </Dialog>

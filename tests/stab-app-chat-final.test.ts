@@ -46,7 +46,7 @@ test("text 只取最终回答、去掉调用标记 / 思考 / 步骤标记；流
   const chunks: any[] = [];
   const out: any = await invokeCapability(owner, ref, "agents.chat", { slot: "writer", input: "写周报" }, (c) => chunks.push(c));
   assert.equal(out.status, "completed", JSON.stringify(out));
-  assert.match(out.text, /^上周花费稳定 。/);
+  assert.match(out.text, /^上周花费稳定。/);
   assert.match(out.text, /const a_b = 1/);
   assert.doesNotMatch(out.text, /我先看一下数据|think|想一下|\[step:|string="|artifact_/);
   // 流式：增量里没有标记；过程话之后有一次撤回（reset），按 SDK 的做法拼出来的全文就是最终回答

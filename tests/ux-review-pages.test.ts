@@ -20,3 +20,14 @@ test("MCP 空状态只写一句「点「接入 MCP」，告诉 Kumi 你要接哪
   assert.match(member, /请联系工作空间所有者接入 MCP 服务。/);
   assert.doesNotMatch(member, /data-mcp-connect/);
 });
+
+test("质量页只有一个主操作「评估最近的记录」，「用评估集评估」在它的下拉里；评判模型收进「评估设置」且不显示模型标识（#16）", async () => {
+  const src = readFileSync(new URL("../src/features/evals/EvalsPage.tsx", import.meta.url), "utf8");
+  const quality = src.slice(src.indexOf("export function QualityTab"), src.indexOf("/** 当前评判模型"));
+  assert.doesNotMatch(quality, /t\("开始评估"\)/, "页签行不再有「开始评估」");
+  assert.match(quality, /judge=\{status\?\.available \? <JudgeLine/);
+  assert.doesNotMatch(src, /评判模型：\{name\}（\{model\}/, "评判模型不写模型标识");
+  const view = src.slice(src.indexOf("export function AgentQualityView"));
+  assert.match(view, /data-eval-primary[\s\S]*评估最近的记录[\s\S]*用评估集评估…/);
+  assert.match(view, /data-eval-settings-panel[\s\S]*\{judge\}/);
+});

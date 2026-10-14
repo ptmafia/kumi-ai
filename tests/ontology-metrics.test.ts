@@ -76,10 +76,13 @@ test("双 11：14 个活动人工关联，按渠道分组的平台口径 ROAS �
   assert.equal(metricSourceLabel(r.provenance), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
   // Meta 的花费调用带上了营销活动里 8 个活动的 id
   const insights = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
-  assert.equal(insights.length, 1);
-  const f = JSON.parse(insights[0].query.filtering);
-  // 键按 campaign_id 下推（不分平台）：14 个活动的 id，没有 m9
-  assert.deepEqual([...f[0].value].sort(), [...META_PROMO.map(metaCampaignId), ...GOOGLE_PROMO.map(googleCampaignId)].sort());
+  // 11 天按块并行取（server/ontology/live.ts）：每一块都带上下推的筛选
+  assert.ok(insights.length > 1);
+  for (const c of insights) {
+    const f = JSON.parse(c.query.filtering);
+    // 键按 campaign_id 下推（不分平台）：14 个活动的 id，没有 m9
+    assert.deepEqual([...f[0].value].sort(), [...META_PROMO.map(metaCampaignId), ...GOOGLE_PROMO.map(googleCampaignId)].sort());
+  }
 
   // 不筛：m9（每天 1000、没有转化）也进来
   const all = await computeMetric(ctx, rt, { metric: "platform_roas", period: NOV });
@@ -244,12 +247,16 @@ test("这批新客的复购（Shopify 客户，实时）：11 月新客 4 个、
   assert.ok(!JSON.stringify(r).includes("@example.com"));
 });
 
-test("截断：订单超过 1,000 条时结果标 truncated，第一条警告说明数字偏小", async () => {
+test("截断：订单超过指标计算的行上限时结果标 truncated（原因 rows），第一条警告说明数字偏小、建议缩小范围", async () => {
   fake.reset();
+  process.env.ONTOLOGY_LIVE_ENGINE_MAX_ROWS = "1000";
   fake.shopify.orders.splice(0, Infinity, ...Array.from({ length: 1100 }, (_, i) => ({ id: `gid://shopify/Order/${i}`, legacyResourceId: String(i), name: `#${i}`, createdAt: "2026-11-05T02:00:00Z", test: false, currencyCode: "CNY", totalPriceSet: { shopMoney: { amount: "1", currencyCode: "CNY" } }, customer: null })));
   const r = await computeMetric(ctx, rt, { metric: "orders", period: NOV });
   assert.equal(r.truncated, true);
   assert.equal(r.total.value, 1000);
   assert.equal(r.coverage?.rows, 1000);
+  assert.equal(r.coverage?.reason, "rows");
   assert.match(r.warnings[0].message, /结果被截断/);
+  assert.match(r.warnings[0].message, /缩小日期范围/);
+  delete process.env.ONTOLOGY_LIVE_ENGINE_MAX_ROWS;
 });

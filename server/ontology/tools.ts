@@ -27,7 +27,7 @@ import { computeMetric, dimensionTitle, findMetric, type MetricResult } from "./
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
-import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport } from "./live.ts";
+import { fetchLive, LIVE_MAX_ROWS, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
 import { traverse } from "./traverse.ts";
@@ -267,14 +267,23 @@ function explainText(e: ApiError, d: Record<string, any>): never {
 
 // ---------------------------------------------------------------- 结果里的说明
 
-function liveNotes(r: { truncated: boolean; rows: number; through?: string; sourceErrors?: { label: string; message: string; next?: LiveNext }[] }): string[] {
+function liveNotes(r: { truncated: boolean; rows: number; through?: string; reason?: LiveStop; ratio?: number | null; sourceErrors?: { label: string; message: string; next?: LiveNext }[] }): string[] {
   const out: string[] = [];
-  if (r.truncated)
-    out.push(
-      r.through
-        ? zh("结果被截断：实时查询最多取 1,000 条，数据只覆盖到 {through}。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { through: r.through })
-        : zh("结果被截断：只取到 {rows} 条。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { rows: r.rows }),
-    );
+  if (r.truncated) {
+    // 按停下的原因写：到时限是平台响应慢（系统已经按天并行取、放宽了时限），缩小范围不一定更快，不要叫用户缩小日期范围或加筛选
+    if (r.reason === "deadline")
+      out.push(
+        r.ratio
+          ? zh("结果不完整：平台响应慢，在时限内只取到约 {percent} 的数据（{rows} 条）。回答里要说明数字偏小（只算了已取到的部分）、原因是平台响应慢；不要建议用户缩小日期范围或加筛选，可以说稍后再问一次", { percent: `${Math.round(r.ratio * 100)}%`, rows: r.rows })
+          : zh("结果不完整：平台响应慢，在时限内只取到 {rows} 条。回答里要说明数字偏小（只算了已取到的部分）、原因是平台响应慢；不要建议用户缩小日期范围或加筛选，可以说稍后再问一次", { rows: r.rows }),
+      );
+    else
+      out.push(
+        r.through
+          ? zh("结果被截断：数据超过实时查询的上限，只覆盖到 {through}。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { through: r.through })
+          : zh("结果被截断：数据超过实时查询的上限，只取到 {rows} 条。回答里要说明数字偏小（只算了已取到的部分），建议缩小日期范围或加筛选", { rows: r.rows }),
+      );
+  }
   for (const s of r.sourceErrors ?? []) out.push(zh("来源「{source}」这次失败了（{reason}），结果不含它；回答里要说明。{next}", { source: s.label, reason: s.message, next: s.next ? "下一步：" + nextText(s.next) : "" }).trim());
   return out;
 }
@@ -287,6 +296,8 @@ export function metricAnswerNotes(r: MetricResult): string[] {
       truncated: r.truncated,
       rows: r.coverage?.rows ?? 0,
       through: r.coverage?.through,
+      reason: r.coverage?.reason,
+      ratio: r.coverage?.ratio,
       sourceErrors: (r.sourceErrors ?? []).map((s) => ({ label: s.source, message: zh(s.message, s.params), next: s.next })),
     }),
   );
@@ -616,6 +627,8 @@ async function query(ctx: Context, rt: OntologyRuntime, p: QueryArgs, signal?: A
         truncated: live.truncated,
         rows: live.rows.length,
         through: live.coverage.through,
+        reason: live.coverage.reason,
+        ratio: live.coverage.ratio,
         sourceErrors: live.sources.filter((s) => s.error && s.rows === 0).map((s) => ({ label: s.label, message: zh(s.error!.message, s.error!.params), next: s.error!.next })),
       }),
     );

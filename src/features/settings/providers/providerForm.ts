@@ -181,10 +181,11 @@ export function toProviderPayload(d: ProviderDraft) {
 /** "128k 上下文"（spec §12.2 新增）。 */
 export const contextLabel = (n: number) => t("{n}k 上下文", { n: Math.round(n / 1000) });
 
-export function providerPills(r: Resource): Pill[] {
+/** withProtocol：列表里不显示协议标签（UX 审查 #29：协议是填表时选的，列表里是实现细节），详情里照旧 */
+export function providerPills(r: Resource, { withProtocol = true }: { withProtocol?: boolean } = {}): Pill[] {
   const d = r.data ?? {};
   return [
-    { tone: "neutral", icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] },
+    ...(withProtocol ? [{ tone: "neutral" as const, icon: null, label: protocolOf(d.protocol) === "builtin" ? t("内置服务商 · {provider}", { provider: d.builtinProvider ?? "" }) : PROTOCOL_LABEL[protocolOf(d.protocol)] }] : []),
     r.hasSecret ? { tone: "ok", icon: "shield", label: t("API Key 已保存") } : { tone: "warn", icon: "alert", label: t("还没填 API Key") },
     ...(d.supportsReasoning ? [{ tone: "neutral" as const, icon: null, label: t("推理模型"), title: t("回答前会先思考；思考等级在「Kumi 助手 → 权限与执行」里设") }] : []),
     ...(d.supportsImages ? [{ tone: "neutral" as const, icon: null, label: t("能看图片"), title: t("会话里发的图片它能看懂") }] : []),

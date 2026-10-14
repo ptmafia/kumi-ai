@@ -38,3 +38,17 @@ test("探索应用：「新建应用」与 ⋯ 在页头同一行；「我的」
   assert.match(src, /data-apps-new[\s\S]*data-apps-more/, "同一组里，⋯ 紧跟在「新建应用」后面");
   assert.match(src, /data-apps-templates[\s\S]*TEMPLATE_ICONS\[tpl\.icon\][\s\S]*rounded-full border/);
 });
+
+test("模型连接：Kumi 用的那条写「Kumi 默认使用 / Kumi 和 N 个 Agent 使用」，Kumi 行不算进 Agent 数；列表不显示协议标签（#29）", async () => {
+  const { providerUsageText } = await import("../src/app/usage.ts");
+  const { providerPills } = await import("../src/features/settings/providers/providerForm.ts");
+  const p = { id: "p1", kind: "provider", name: "团队模型", data: { protocol: "openai", model: "m", contextWindow: 128000 }, hasSecret: true } as any;
+  const kumi = { id: "k", kind: "agent", name: "Kumi", data: { system: "kumi", providerId: "p1" } } as any;
+  const ag = { id: "a", kind: "agent", name: "周报助手", data: { providerId: "p1" } } as any;
+  assert.equal(providerUsageText(p, [kumi], true), "Kumi 默认使用");
+  assert.equal(providerUsageText(p, [kumi, ag], true), "Kumi 和 1 个 Agent 使用");
+  assert.equal(providerUsageText(p, [ag], false), "1 个 Agent 使用");
+  const labels = providerPills(p, { withProtocol: false }).map((x) => x.label);
+  assert.ok(!labels.some((l) => /OpenAI|Anthropic|兼容/.test(l)), labels.join(","));
+  assert.ok(providerPills(p).some((x) => /OpenAI/.test(x.label)), "详情里照旧");
+});

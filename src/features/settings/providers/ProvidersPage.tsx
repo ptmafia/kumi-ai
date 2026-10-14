@@ -9,7 +9,8 @@ import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import type { Bootstrap, Resource } from "../../../../shared/types";
 import { isOwner } from "@/app/permissions";
-import { agentsUsing, inUseReason, usageText } from "@/app/usage";
+import { agentsUsing, inUseReason, providerUsageText } from "@/app/usage";
+import { assistantSettingsOf } from "../../../../shared/assistant.ts";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { ResourceRow } from "@/components/ResourceRow";
@@ -35,6 +36,9 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   const providers = data.resources.filter((r) => r.kind === "provider");
   // 工作空间默认模型（走查 K-03）：新建 Agent 默认用它；没设时是第一个有密钥的连接，同样标出来
   const defaultProvider = pickDefaultProvider(providers, data.settings.defaultProviderId);
+  // Kumi 现在用哪条：「Kumi 助手」里选的（还在的话），否则工作空间默认
+  const kumiChosen = assistantSettingsOf(data.settings)?.providerId;
+  const kumiProviderId = kumiChosen && providers.some((p) => p.id === kumiChosen) ? kumiChosen : defaultProvider?.id;
   // key 只在打开抽屉时变：新建后第一次保存会把 id 换成新连接，抽屉不重新挂载（测试结果不丢）
   const [drawer, setDrawer] = useState<{ key: number; id: string | null } | null>(null);
   const opened = useRef(0);
@@ -149,7 +153,7 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
                   ...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []),
                   { tone: "neutral" as const, icon: null, label: t("{n} 个模型", { n: models.length }), title: models.join("、") },
                 ]}
-                usage={usageText(agentsUsing(p, data.resources).length)}
+                usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
                 primary={null}
                 menu={owner && !(p.id === defaultProvider?.id && data.settings.defaultProviderId === p.id) ? [{ key: "default", label: t("设为默认模型"), onSelect: () => void makeDefault({ ...p, name: t("Kumi 模型") }) }] : []}
                 menuLabel={t("更多操作 · {name}", { name: t("Kumi 模型") })}
@@ -162,8 +166,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
               icon={<KIND_ICON.provider />}
               name={p.name}
               description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
-              pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p)]}
-              usage={usageText(agentsUsing(p, data.resources).length)}
+              pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p, { withProtocol: false })]}
+              usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
               primary={
                 owner
                   ? { label: testing?.id === p.id ? t("测试中…") : t("测试"), busy: testing?.id === p.id, disabled: !!testing && testing.id !== p.id, onClick: () => void test(p) }

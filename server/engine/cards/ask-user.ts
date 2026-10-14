@@ -18,7 +18,7 @@ import { agentCfgOf } from "../agent-cfg.ts";
 import { uiAvailability } from "../interactive";
 import { coerceFormValues, fillMissingTypes, fixFormSchema, FORM_EXAMPLE, normalizeFormSchema, splitPending, validateFormValues, withPending, type FormError, type FormSchema, type FormValues } from "../../../shared/schema-form.ts";
 import { jsonErrorSpot, jsonStringError, parseJsonString, prepareJsonArgs, repairJson } from "../../../shared/tool-args.ts";
-import { DECISION_FALLBACK, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
+import { DECISION_FALLBACK, stripTechIds, decisionFormProblems, decisionProblemsText, exampleDecisionForm, exampleText, keepFieldOrder, repairDecisionForm } from "../../../shared/ontology/decisions.ts";
 import { buildStepOf } from "../../ontology/build/session-step.ts";
 import { coreSettingsSettled, decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
@@ -315,7 +315,9 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
       }
       rejections.delete(tc);
       lastOrders.delete(tc);
-      const q: QuestionArgs = { title: p.title, ...(p.description ? { description: p.description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
+      // 搭建的提问：说明里括号带的字段名去掉（复测 P1-3；选项里的挪进选项说明，repairDecisionForm）
+      const description = p.description && builder ? stripTechIds(p.description).text : p.description;
+      const q: QuestionArgs = { title: p.title, ...(description ? { description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
       return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));
     },

@@ -190,3 +190,10 @@ test("走查 s4b：应用搭建里的构建操作，确认卡默认勾上「这�
   await decideApproval(deps, { ...approval, buildScope: undefined }, { approved: true, reason: "", alwaysAllow: false, buildScope: true });
   assert.deepEqual(posts[1][1], { approved: true, reason: "" }, "卡片没给这个选项时不带");
 });
+
+test("新建场景的确认卡不显示内部标识（复测 P1-3：「标识：meta_review_1014」）", () => {
+  const s = summarizeApproval("create_scenario", { name: "[走查] Meta 复盘 1014", slug: "meta_review_1014", description: "复盘 Meta 广告投放效果", uses: ["ad_campaign", "ad_spend_daily"] })!;
+  assert.equal(s.title, "新建场景本体「[走查] Meta 复盘 1014」");
+  assert.doesNotMatch(JSON.stringify(s), /meta_review_1014|标识/);
+  assert.ok(s.facts.includes("引用公共本体的 2 个类型"));
+});

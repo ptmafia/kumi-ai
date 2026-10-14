@@ -110,6 +110,23 @@ export function decisionKindOf(form: FormSchema, key: string): DecisionKind | un
 // i18n-ignore：用来匹配的词表，不是界面文案
 const UNCOMPUTABLE = /(算不出|暂不可算|暂时做不到|做不出|算不了|没法算|无法计算|不能直接相除|暂时不能算|不支持跨)/;
 
+/** 技术标识：小写英文带下划线 / 点（omni_purchase、offsite_conversion.fb_pixel_purchase） */
+const TECH_ID = /^[a-z][a-z0-9]*(?:[_.][a-z0-9]+)+$/;
+/**
+ * 去掉文字里括号带的技术标识（「全渠道购买（omni_purchase）」→「全渠道购买」），返回去掉的标识。
+ * 只认整段括号里都是标识（可以用「、」「/」「,」隔开几个）；括号里有别的话（「近 7 天（10/07–10/13）」）不动。
+ */
+export function stripTechIds(text: string, known: string[] = []): { text: string; ids: string[] } {
+  const ids: string[] = [];
+  const out = text.replace(/\s*[（(]\s*([^（）()]{3,120}?)\s*[）)]/g, (m, inner: string) => {
+    const parts = inner.split(/\s*[、,，/]\s*/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length || !parts.every((x) => TECH_ID.test(x) || (/^[a-z][a-z0-9]+$/.test(x) && known.includes(x)))) return m;
+    ids.push(...parts);
+    return "";
+  });
+  return { text: out.trim(), ids };
+}
+
 /** 只有标识、没有给人看的文字的选项（q1、cost_total）：用户看不懂（真实模型走查 10 严重 6、一般） */
 const bareIdentifier = (o: { const: string; title?: string }) => {
   const shown = (o.title ?? o.const).trim();
@@ -184,6 +201,13 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
         field: key,
         problem: `${label}的选项「${bare.slice(0, 3).map((o) => o.const).join("」「")}」只有标识，用户看不懂`,
         fix: `每个选项写成 { "const": 标识, "title": 给人看的话 }：基准问题的 title 写题目原话（例如「上个月各渠道的每千次阅读成本」），指标写指标的中文名（例如「转化成本」）`,
+      });
+    const leaked = opts.filter((o) => o.title && o.title.split(/[\s（）()「」、，,/：:]+/).some((w) => TECH_ID.test(w)));
+    if (leaked.length)
+      out.push({
+        field: key,
+        problem: `${label}的选项「${leaked.slice(0, 3).map((o) => o.title).join("」「")}」写了字段名，用户看不懂`,
+        fix: "选项的 title 只写人话（例如「全渠道购买」「网站购买」「Pixel 购买」）；平台里的字段名不用写给用户，要写就放进这个选项的 description 末尾（「平台字段：omni_purchase」）",
       });
     for (const o of opts) {
       const name = o.title ?? o.const;
@@ -419,6 +443,22 @@ export function repairDecisionForm(
       );
     }
   }
+  // 选项、题目里括号带的平台字段名（「全渠道购买（omni_purchase）」）：标题只留人话，字段名挪到选项说明末尾（复测 P1-3）
+  for (const f of Object.values(props)) {
+    if (!isObj(f)) continue;
+    for (const k of ["title", "description"] as const) if (typeof f[k] === "string") f[k] = stripTechIds(f[k] as string).text;
+    const items = isObj(f.items) ? f.items : null;
+    for (const op of [...(Array.isArray(f.oneOf) ? f.oneOf : []), ...(items && Array.isArray(items.oneOf) ? items.oneOf : [])]) {
+      if (!isObj(op) || typeof op.title !== "string") continue;
+      const t = stripTechIds(op.title, [String(op.const ?? "")]);
+      if (!t.ids.length) continue;
+      op.title = t.text;
+      const d = typeof op.description === "string" ? stripTechIds(op.description).text : "";
+      op.description = `${d ? d + " · " : ""}平台字段：${t.ids.join("、")}`;
+      changes.push(`选项「${t.text}」的字段名挪到了说明里`);
+    }
+  }
+  if (typeof form.description === "string") form.description = stripTechIds(form.description).text;
   // 第 1 步：时区、币种这类题放到最后（其余按模型给的顺序）
   if (form["x-kumi-step"] === 1) {
     const keys = Object.keys(props);

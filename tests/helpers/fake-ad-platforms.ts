@@ -176,6 +176,33 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
           return page(rows.length ? [{ account_id: FAKE_IDS.metaAccount.slice(4), spend: spend.toFixed(2), account_currency: rows[0].account_currency, date_start: tr?.since, date_stop: tr?.until }] : []);
         }
         const pad = state.pad.meta ? { actions_pad: "x".repeat(state.pad.meta) } : {};
+        // time_increment=all_days：整段时间按活动汇总成一行（日期是整段的起止），与 Meta 一致
+        if (query.time_increment === "all_days") {
+          // 数字字段（花费、曝光、点击……写成字符串的数）相加；actions / action_values 这类 [{ action_type, value }] 按 action_type 相加
+          const by = new Map<string, Record<string, unknown>>();
+          const isNum = (v: unknown) => typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v);
+          for (const r of rows as unknown as Record<string, unknown>[]) {
+            const key = String(r.campaign_id);
+            const cur = by.get(key);
+            if (!cur) {
+              by.set(key, { ...structuredClone(r), date_start: tr?.since ?? r.date_start, date_stop: tr?.until ?? r.date_start });
+              continue;
+            }
+            for (const [k, v] of Object.entries(r)) {
+              if (k === "campaign_id" || k.startsWith("date_")) continue;
+              if (isNum(v) && isNum(cur[k])) cur[k] = String(Math.round((Number(cur[k]) + Number(v)) * 1e6) / 1e6);
+              else if (Array.isArray(v)) {
+                const list = (Array.isArray(cur[k]) ? cur[k] : (cur[k] = [])) as { action_type: string; value: string }[];
+                for (const a of v as { action_type: string; value: string }[]) {
+                  const hit = list.find((x) => x.action_type === a.action_type);
+                  if (hit) hit.value = String(Number(hit.value) + Number(a.value));
+                  else list.push({ ...a });
+                }
+              }
+            }
+          }
+          return page([...by.values()].map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), ...r, ...pad })));
+        }
         return page(rows.map((r) => ({ account_id: FAKE_IDS.metaAccount.slice(4), date_stop: r.date_start, ...r, ...pad })));
       }
       return json(400, { error: { message: "Unknown path", code: 100 } });

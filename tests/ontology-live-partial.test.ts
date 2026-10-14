@@ -109,7 +109,8 @@ test(
   "有一天平台报错（重试后仍失败）：不完整、reason partial、按取到的天数算覆盖率；提醒说哪天没取到、不叫缩小范围",
   withEnv({}, async () => {
     fake.fail.meta = { status: 504, match: firstDay };
-    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE });
+    // 按天看才按天取（只要合计时整段汇总成一块，见 ontology-live-parallel 的汇总用例）
+    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, grain: "day" });
     assert.equal(out.truncated, true);
     assert.equal(out.coverage.reason, "partial");
     assert.ok(Math.abs(out.coverage.ratio - 2 / 3) < 1e-9);

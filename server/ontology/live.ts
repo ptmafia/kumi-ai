@@ -192,6 +192,11 @@ export type LiveQuery = {
   object?: Record<string, unknown>;
   params?: Record<string, unknown>;
   signal?: AbortSignal;
+  /**
+   * 调用方只要合计（指标不按日期分组、度量都是求和）：标准动作声明了 aggregate 的来源（Meta insights）按整段日期汇总取，
+   * 每块不再按天拆成多行，也不为并行再把日期切细（复测 P2）。行的日期是那一块的第一天
+   */
+  aggregate?: boolean;
 };
 
 /** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状） */
@@ -352,6 +357,7 @@ async function runSource(
     signal?: AbortSignal;
     object?: Record<string, unknown>;
     params?: Record<string, unknown>;
+    aggregate?: boolean;
   },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
@@ -388,7 +394,12 @@ async function runSource(
   const adjusted: LiveAdjusted = { retries: 0 };
   const props = t.properties.filter((p) => !p.retired);
   const byName = new Map(props.map((p) => [p.name, p]));
-  const base = pushDown(s, structuredClone(s.input ?? {}), o.conds);
+  let base = pushDown(s, structuredClone(s.input ?? {}), o.conds);
+  // 只要合计：按整段日期汇总（标准动作声明了怎么改、来源里本来就有这个参数时）
+  const agg = o.aggregate && spec?.aggregate && getPointer(base, spec.aggregate.param) !== undefined ? spec.aggregate : null;
+  if (agg) base = setPointer(base, agg.param, agg.value);
+  // 汇总后每行很小（不再带每天的数组）：页大小放大，少翻几页（每页 10–20 秒）；响应仍过大时下面照样减半
+  if (agg?.pageSize && curSize && sizeParam) curSize = Math.max(curSize, agg.pageSize);
   const needRange = usesRange(base);
   // 带时刻的时间属性：平台按它自己的时区理解日期，下推时两边各放宽一天，再在内存里按指标时区精确过滤
   const timeProp = t.timeProperty ? byName.get(t.timeProperty) : undefined;
@@ -400,7 +411,8 @@ async function runSource(
     const days = rangeDays(pushRange);
     // 来源没写时按标准动作的上限（复测 P1-1：套包保存失败的老本体没有 rangeChunkDays，长区间整段去取）
     let span = s.rangeChunkDays ?? spec?.rangeChunkDays ?? days;
-    if (lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
+    // 汇总取数每块只有「每个对象一行」，不为并行再切细（切细只会多出同样多的行和调用）
+    if (!agg && lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
     if (span < days) initial = chunkRange(pushRange, span);
   }
   const jobs: Job[] = initial.map((range) => ({ range, rows: [], done: false }));
@@ -676,7 +688,7 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
     bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params }),
+      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate }),
     ),
   );
   const fetchedAt = Date.now();

@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 // 环境变量必须在导入数据库等模块之前加载。
 loadDotenv();
 const { validateConfig } = await import("./config");
-const { log, maskConsoleErrors } = await import("./log");
+const { log, maskConsoleErrors, guardStdio, isBrokenPipeError } = await import("./log");
+// 日志管道断开（日志采集 / 父进程挂掉）时写 stdout / stderr 的 EPIPE 静默丢弃，不变成未捕获异常（稳定性审查 I5）
+guardStdio();
 // 直接 console.warn / error 的报错也过密钥脱敏与个人信息打码（安全复审 Q）
 maskConsoleErrors();
 
@@ -298,6 +300,8 @@ async function stop(reason: string, exitCode = 0, drainMs = DRAIN_TIMEOUT_MS) {
 process.on("unhandledRejection", (reason) => log.error("未处理的 Promise 拒绝", { err: reason }));
 // 未捕获的同步异常说明进程状态可能已经不一致：记下后优雅停机（不等在途运行跑完，只做中止与落定），由编排系统重启
 process.on("uncaughtException", (e) => {
+  // 输出管道断了（没被 guardStdio 接住的流）：不是进程状态问题，也不能再写日志（写了又是一次 EPIPE，形成空转循环，I5）
+  if (isBrokenPipeError(e)) return;
   log.error("未捕获的异常，进程将重启", { err: e });
   void stop("uncaughtException", 1, 0);
 });

@@ -550,8 +550,15 @@ export type DurableLaneShim = {
   cancelQueued(entryId: string, _?: unknown): Promise<{ ok: true; value: { kind: "cancelled" | "already_consumed" | "not_found" } }>;
 };
 
-function laneShim(s: HostedSession, runId: string, workspaceId: string, by: string, extra: HostedSubmission[]): DurableLaneShim {
+/**
+ * mainPlaced：这次运行自己的那条消息已经进了会话（true）或这次运行在提交之前就结束了（false）。
+ * 运行中插话 / 追加要等它：运行登记好（lane 可用）到这条消息真正提交之间还要算隐藏提示（参考聊天记录、本体意图等，
+ * 可能要几秒），这期间到达的插话若先提交，会在空闲会话里直接开跑——插话排到了第一条消息前面、被当成孤立消息先回答，
+ * 第一条反而变成排队项（会话 session_67f72e70… 的事故）。以提交顺序为准：先放这次运行的消息，再放插话。
+ */
+function laneShim(s: HostedSession, runId: string, workspaceId: string, by: string, extra: HostedSubmission[], mainPlaced: Promise<boolean>): DurableLaneShim {
   const queue = async (input: string, whenBusy: "steer" | "followUp") => {
+    if (!(await mainPlaced)) return { ok: false as const, error: { _tag: "run_ended" } };
     try {
       const sub = await s.submit({ content: input, runId, whenBusy }, { keepSources: true });
       extra.push(sub);
@@ -593,6 +600,12 @@ function laneShim(s: HostedSession, runId: string, workspaceId: string, by: stri
       return { ok: true, value: { kind: r === "aborted" ? "cancelled" : "already_consumed" } };
     },
   };
+}
+
+/** 测试用：这次运行的消息提交之前停一下（模拟隐藏提示算得慢），用来复现「插话先于第一条消息到达」 */
+let beforeMainSubmit: ((runId: string) => Promise<void>) | undefined;
+export function _setBeforeMainSubmitForTests(fn: ((runId: string) => Promise<void>) | undefined): void {
+  beforeMainSubmit = fn;
 }
 
 /** 运行收尾：取出并清掉排着的 nextRun（wiring 接力） */
@@ -963,7 +976,9 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
   // 主分支是 fork 出来的 conversation（不是根）时，钩子 / section / 工具按 api.conversationId 取运行登记，也要登记在它上面
   const unsetMain = isRootConversation(s.root.id) ? () => {} : setConversationRun(sessionId, s.root.id, runId);
   const extra: HostedSubmission[] = [];
-  o.onLane(laneShim(s, runId, ctx.workspaceId, ctx.userId, extra));
+  let markPlaced!: (placed: boolean) => void;
+  const mainPlaced = new Promise<boolean>((r) => (markPlaced = r));
+  o.onLane(laneShim(s, runId, ctx.workspaceId, ctx.userId, extra, mainPlaced));
   const cleanup = () => {
     unregister();
     unsetActive();
@@ -987,7 +1002,10 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
     meterSettled: () => wm.params.settled(providerSid),
   });
   // 停止 / 超时发生在提交之前：不提交（与旧路径「拿到 lane 之前就有取消原因」一致）
-  if (harnessCancelReasons.has(runId)) return result("aborted", "", before);
+  if (harnessCancelReasons.has(runId)) {
+    markPlaced(false);
+    return result("aborted", "", before);
+  }
 
   // 一次性隐藏提示（第一类，进记录、前端不显示）：资产提示 → 参考聊天记录 → 本体意图 → 出处 → 界面状态
   const prelude: TurnPrelude = {
@@ -1011,6 +1029,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       if (!found) {
         // 运行行建好了、消息还没提交进会话就退出了：没有可接着跑的，如实告诉用户
         s.resume();
+        markPlaced(false);
         return result("failed", "服务在这条消息开始处理之前退出，消息没有发出，请重新发送。", before);
       }
       // 执行中被打断、不能重跑的工具调用：resume 后模型会拿到 interrupted 结果。先记下（审批记录改「结果未知」、中断记录给重试守卫）
@@ -1018,6 +1037,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       // 运行中排着的插话（steer / followUp）各自是一次提交，与这次运行一起等它们落定
       const live = (await s.harness.inspect(cc)).submissions.filter((x) => x.type === "input" && x.conversationId === s.root.id && x.id !== found.id);
       s.resume();
+      markPlaced(true);
       for (const x of live) {
         const h = await s.submission(x.id, runId).catch(() => undefined);
         if (h) extra.push(h);
@@ -1029,7 +1049,12 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
         rec2 = await h.wait();
       }
     } else {
-      const sub = await s.submit({ content: o.content as never, runId, requestId }, prelude);
+      await beforeMainSubmit?.(runId);
+      const sub = await s.submit({ content: o.content as never, runId, requestId }, prelude).catch((e) => {
+        markPlaced(false);
+        throw e;
+      });
+      markPlaced(true);
       rec2 = await sub.wait();
     }
     // 运行中插话（steer / followUp）各自是一次提交：等它们都落定，最后一个的结果就是这次运行的结果
@@ -1045,6 +1070,7 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       error = rec2.reason === "model_error" && typeof rec2.detail === "string" ? rec2.detail : rec2.reason === "no_model" ? msg("这个模型连接不可用，请检查配置后重试") : `运行未完成：${rec2.reason}`;
     }
   } catch (e) {
+    markPlaced(false);
     status = harnessCancelReasons.has(runId) ? "aborted" : "failed";
     error = e instanceof Error ? e.message : String(e);
   }

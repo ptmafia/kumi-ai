@@ -2091,9 +2091,21 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           reason: z.string().max(500).default(""),
           // 修改后执行（交互卡片 §3.7.3）：用户在确认卡上改过的参数，只在 approved 时有效
           args: z.record(z.unknown()).optional(),
+          // 「这次搭建里不再询问构建命令」（走查 s4b）：只在 approved 时有效，记在这次运行所在会话进行中的应用搭建上
+          scope: z.enum(["build"]).optional(),
         }),
         await json(req, 2 * 1024 * 1024),
       );
+      if (b.approved && b.scope === "build") {
+        const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true, status: true } });
+        const run = act?.status === "awaiting_approval" ? await repo(Runs).findOne({ where: { id: act.runId, workspaceId: ctx.workspaceId }, select: { id: true, sessionId: true } }) : null;
+        // 只有发起人能做决定（decideKumiAction 里同样复核）；先记授权再放行这次，运行接下来的构建命令就不再问
+        if (run) {
+          const { runInitiator } = await import("./engine/approval");
+          const { grantBuildSandbox } = await import("./engine/build-modes.ts");
+          if ((await runInitiator(ctx.workspaceId, run.id)) === ctx.userId) await grantBuildSandbox(ctx, run.sessionId);
+        }
+      }
       const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }

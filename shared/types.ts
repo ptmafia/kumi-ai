@@ -241,6 +241,11 @@ export type SessionBuild = {
   outcome?: "published" | "ended" | "idle";
   /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
   keepName?: boolean;
+  /**
+   * 「这次搭建里不再询问构建命令」（应用搭建，走查 s4b）：谁、什么时候在确认卡上勾的。本次搭建内同一沙箱的构建 / 预览命令与文件读写
+   * 不再逐条确认；访问外部、发布仍逐次确认。新的搭建（start_build 新开）不带它。
+   */
+  sandboxGrant?: { by: string; at: number };
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。

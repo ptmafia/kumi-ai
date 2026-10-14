@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { JsonView } from "@/components/JsonView";
 import { formatDuration } from "@/lib/format";
@@ -49,7 +49,11 @@ const MONO = new Set(["script"]);
  * 一个步骤：标题行点开后先一句人话摘要（stepSummary），HTTP 错误下面再写平台自己的说明；
  * 原始参数与返回折叠在「查看原始数据」里（等宽、可滚动、可复制，JsonView）。defaultOpen / defaultRaw 给测试与截图用。
  */
+/** 等确认的步骤在等别人（只有运行发起人能确认，安全复审 K）：他的名字；会话页按这次运行提供 */
+export const StepWaitingForContext = createContext<string | null>(null);
+
 export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { step: Step; defaultOpen?: boolean; defaultRaw?: boolean }) {
+  const waitingFor = useContext(StepWaitingForContext);
   const [open, setOpen] = useState(defaultOpen);
   const [raw, setRaw] = useState(defaultRaw);
   const http = step.status === "error" ? parseHttpFailure(step.result) : null;
@@ -74,7 +78,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false }: { ste
           {step.name}
         </span>
         {step.argsSummary && <span className="min-w-0 truncate text-caption text-ink-3">{step.argsSummary}</span>}
-        {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{t("等待你确认")}</span>}
+        {step.status === "awaiting" && <span className="shrink-0 text-caption text-warn-fg">{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>}
         {/* 运行保护：与之前某一步完全相同的调用没有再执行，平台直接复用了那一步的结果 */}
         {step.reused !== undefined && (
           <span className="shrink-0 text-caption text-ink-3" data-step-reused={step.reused}>

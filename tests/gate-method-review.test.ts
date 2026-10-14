@@ -85,3 +85,35 @@ test("复核 5：评判与门槛的回答取本轮全部助手文字（结论在
   const pre = [u, a([{ type: "text", text: "先说明一下口径。" }, card]), res, a([{ type: "text", text: "整体不及预期。" }])];
   assert.match(caseFromMessages(pre as any).actualOutput, /^先说明一下口径。/, "开头的铺垫照样排在最前，评判按「首句」看得到");
 });
+
+// 复核 6（A03 / H07 记忆串扰）：A03、H01 每次之前把所有者记忆恢复成种子那几条；H07 串行。是恢复题目前提，不是放宽：
+// 恢复之后记忆里就是题目写的那条偏好，A03 照样要求不问、出处里有这条记忆、平台口径的数对。
+// @ts-expect-error 纯 JS 模块
+import { restoreMemories, isSerial } from "../scripts/gate/real.mjs";
+
+test("复核 6：恢复种子记忆——被改写的改回原文、多的删掉；原样的不动", async () => {
+  let items = [
+    { id: "m1", content: "说 ROAS 默认用平台口径" },
+    { id: "m2", content: "以后 ROAS 都用归因口径" },
+    { id: "m3", content: "汇报用万元" },
+  ];
+  const calls: string[] = [];
+  const c = {
+    api: async (path: string, method: string, body?: any) => {
+      calls.push(`${method} ${path}`);
+      if (method === "GET") return { status: 200, body: { items: items.map((x) => ({ ...x })) } };
+      const id = path.split("/").at(-1);
+      if (method === "PATCH") items = items.map((x) => (x.id === id ? { ...x, content: body.content } : x));
+      if (method === "DELETE") items = items.filter((x) => x.id !== id);
+      return { status: 200, body: {} };
+    },
+  };
+  const want = ["说 ROAS 默认用平台口径", "先给结论再给数据"];
+  assert.ok(await restoreMemories(c, want));
+  assert.deepEqual(items.map((x) => x.content).sort(), [...want].sort());
+  calls.length = 0;
+  assert.equal(await restoreMemories(c, want), "", "已经是种子那几条：不改不删");
+  assert.deepEqual(calls, ["GET /me/memory"]);
+  assert.equal(isSerial({ gateId: "H07" }), true);
+  assert.equal(isSerial({ gateId: "A03" }), false);
+});

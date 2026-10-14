@@ -100,9 +100,19 @@ onPurge("agent", async (ctx, a) => {
 
 onPurge("skill", async (ctx, a) => {
   removeSkillFiles(ctx, a.id);
-  // 技能附带的工具（一致性审查附录 A-10：工具并进技能）跟着技能一起删
-  const { resources } = await import("../store");
-  for (const t of (await resources(sys(ctx), "tool")).filter((x) => x.data?.skillId === a.id)) await purgeAsset(sys(ctx), t.id);
+  // 技能附带的工具（一致性审查附录 A-10：工具并进技能）跟着技能一起删——以删除人的身份：他能管理的工具一起删，
+  // 管不了的（别人的工具挂在这个技能上）只摘掉 skillId，留给它的主人（安全复审 L）
+  const { resources, updateResource } = await import("../store");
+  const attached = (await resources(sys(ctx), "tool")).filter((x) => x.data?.skillId === a.id);
+  if (!attached.length) return;
+  const mine = ctx.system ? null : new Map((await resources({ ...ctx, trusted: false }, "tool").catch(() => [])).map((t) => [t.id, t.permission]));
+  for (const t of attached) {
+    if (!mine || mine.get(t.id) === "manage") await purgeAsset(ctx, t.id);
+    else {
+      const { skillId: _skill, ...rest } = t.data as Record<string, unknown>;
+      await updateResource(sys(ctx), t.id, t.name, rest);
+    }
+  }
 });
 
 /** 已发布的应用：先在 Cloudflare 上下线（墓碑），再删记录；下线失败就不删，免得留下没人管的线上应用 */

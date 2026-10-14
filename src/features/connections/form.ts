@@ -109,10 +109,14 @@ export function savedSecretAfterSave(
   kind: ConnKind,
   saved: Pick<Resource, "data" | "hasSecret"> | null,
   auth: AuthMode,
+  url?: string,
 ): { keepsSecret: boolean; note: string | null } {
   const had = !!saved?.hasSecret;
   if (kind !== "mcp" || !saved) return { keepsSecret: had, note: null };
   const was = saved.data?.auth;
+  // 服务地址换了来源（协议 / 域名 / 端口）：服务端保存时清掉原来的密钥与授权（server/mcp.ts mcpSecretOnSave），凭据不跟着去别的服务
+  if (url !== undefined && had && originOf(url) !== originOf(saved.data?.url))
+    return { keepsSecret: false, note: auth === "oauth" ? t("换了服务地址：原来的授权会在保存时清除，保存后请重新授权。") : t("换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。") };
   if (was === "oauth" && auth !== "oauth")
     return {
       keepsSecret: false,
@@ -121,6 +125,14 @@ export function savedSecretAfterSave(
   if (was !== "oauth" && auth === "oauth") return { keepsSecret: false, note: had ? t("切到 OAuth 后，已保存的 Bearer Token 会在保存时清除。") : null };
   return { keepsSecret: had, note: null };
 }
+/** 地址的来源（协议 + 主机 + 端口）；解析不了时原样（与服务端 mcpSecretOnSave 同一判定） */
+const originOf = (url: unknown): string => {
+  try {
+    return new URL(String(url ?? "")).origin;
+  } catch {
+    return String(url ?? "");
+  }
+};
 /** 勾选"移除已保存的密钥"时清掉这次填的新值：两者不能同时生效。 */
 export function withClearSecret(d: ConnectionDraft, clearSecret: boolean): ConnectionDraft {
   return { ...d, clearSecret, secret: clearSecret ? "" : d.secret };

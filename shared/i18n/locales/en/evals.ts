@@ -391,5 +391,6 @@ const dict: Record<string, string> = {
   "还不能检查质量：还没有模型连接": "Quality checks aren't available yet: there's no model connection",
   "添加模型连接后，就能给回答打分、看质量趋势。": "Add a model connection to score answers and see quality trends.",
   "请工作空间所有者添加模型连接后再来看。": "Ask the workspace owner to add a model connection, then come back.",
+  "评估会抽取成员的真实对话（个人记忆不发出），交给工作空间所有者选定的评判模型阅读打分。": "Evaluation samples members’ real conversations (personal memory is not sent) and gives them to the judge model chosen by the workspace owner for scoring.",
 };
 export default dict;

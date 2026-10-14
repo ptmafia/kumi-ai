@@ -21,8 +21,12 @@
 //     同一运行后面的请求不再问——运行中途余额过 0 不打断，靠透支额度把这一轮做完（与旧运行时一致）。没登记 runId 的每次都问。
 //   - 计量的扣减报告透支用光（out）后：清掉本运行的「已通过」，并回调 meter.onOut（运行层据此登记收尾轮 wrapUp）；
 //     下一次请求重新过闸，余额不足就 deny——不发请求，直接以一条 stopReason error 的消息结束，pi-durable 把它记成
-//     本轮回答并以 unanswered / model_error 干净结束运行。收尾轮（wrapUp）不过闸，照常记账（旧 loop-guard 语义）。
+//     本轮回答并以 unanswered / model_error 干净结束运行。收尾轮（wrapUp）不过闸、照常记账（旧 loop-guard 语义），只放一次：
+//     之后的请求（例如收尾回答后又续了一轮）照常过闸。
+//   - 计量记在请求开始时的 meter 名下（快照）：运行收尾（登记删掉）后才返回的后台压缩照样记，记在原发起人与原 runId 名下；
+//     幂等键见 meterKeyFor（崩溃恢复后重发的同一个请求只扣一次）。
 //   - 过闸前先等这个会话在途的计量写完（扣减落库后才知道 out）。
+import { createHash } from "node:crypto";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { UsageSource } from "../../../shared/billing/types.ts";
@@ -76,7 +80,7 @@ export type MeterSink = (m: {
   managed: boolean;
   usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
   at: number;
-  /** 幂等键：<runId>:<会话轨道>:<请求时上下文的消息数>（同一轮重放得到同一个键，server/billing/meter.ts 只记一次） */
+  /** 幂等键（meterKeyFor）：<runId>:<会话轨道>:g|cmp:<记录里已定上下文的哈希>（同一请求重放得到同一个键，server/billing/meter.ts 只记一次） */
   meterKey?: string;
 }) => Promise<MeterResult>;
 /** 积分闸：返回拒绝文案（不许发）或 undefined（放行）；抛错按拒绝处理（文案取错误信息） */
@@ -92,17 +96,25 @@ type StreamOptionsLike = {
 
 export type GenerationParamsLookup = (sessionId: string | undefined) => GenerationParams | undefined;
 
-type SessionState = { params: GenerationParams; passedRun?: string; pending?: Promise<void> };
+type SessionState = {
+  params: GenerationParams;
+  passedRun?: string;
+  /** 收尾轮的「不过积分闸」已经用掉（只放一次；wrapUp 撤掉或换了运行后重新给） */
+  wrapUpSpent?: boolean;
+};
 
 /** sessionId → 生成参数的进程内登记表；每份工作空间 Models 一份（server/engine/models.ts 的 workspaceModels）。 */
 export class GenerationParamsRegistry {
   private readonly bySession = new Map<string, SessionState>();
+  /** 在途计量按会话排队；与登记分开放：登记删了（运行收尾）之后才返回的请求（后台压缩）照样记完 */
+  private readonly pendingBy = new Map<string, Promise<void>>();
   constructor(readonly hooks: { meter?: MeterSink; gate?: CreditGate } = {}) {}
 
   /** 整体登记（运行开始 / 恢复时）。换了 meter.runId 就重新过一次积分闸 */
   set(sessionId: string, params: GenerationParams): void {
     const cur = this.bySession.get(sessionId);
-    this.bySession.set(sessionId, { params, pending: cur?.pending, passedRun: cur?.passedRun });
+    const sameRun = cur?.params.meter?.runId === params.meter?.runId;
+    this.bySession.set(sessionId, { params, passedRun: cur?.passedRun, wrapUpSpent: params.wrapUp && sameRun ? cur?.wrapUpSpent : false });
   }
   /** 改几项（收尾轮 wrapUp、deny 等），其余不变 */
   patch(sessionId: string, patch: Partial<GenerationParams>): void {
@@ -111,7 +123,7 @@ export class GenerationParamsRegistry {
   get(sessionId: string): GenerationParams | undefined {
     return this.bySession.get(sessionId)?.params;
   }
-  /** 会话关闭时清掉（在途计量照样写完） */
+  /** 会话关闭 / 运行收尾时清掉（在途计量照样写完，记在请求开始时的 meter 名下） */
   delete(sessionId: string): void {
     this.bySession.delete(sessionId);
   }
@@ -121,21 +133,25 @@ export class GenerationParamsRegistry {
   async settled(sessionId: string | undefined): Promise<void> {
     if (!sessionId) return;
     for (;;) {
-      const p = this.bySession.get(sessionId)?.pending;
+      const p = this.pendingBy.get(sessionId);
       if (!p) return;
       await p;
     }
   }
   /** 全部会话的计量写完 */
   async idle(): Promise<void> {
-    await Promise.all([...this.bySession.keys()].map((s) => this.settled(s)));
+    await Promise.all([...this.pendingBy.keys()].map((s) => this.settled(s)));
   }
 
   /** @internal provider 层用：这次请求要不要过闸 */
   needsGate(sessionId: string | undefined, managed: boolean): boolean {
     if (!managed || !this.hooks.gate) return false;
     const st = sessionId ? this.bySession.get(sessionId) : undefined;
-    if (st?.params.wrapUp) return false;
+    // 收尾轮只放一次：用掉之后（例如收尾回答后又被续了一轮）照常过闸
+    if (st?.params.wrapUp && !st.wrapUpSpent) {
+      st.wrapUpSpent = true;
+      return false;
+    }
     const run = st?.params.meter?.runId;
     return !(run && st?.passedRun === run);
   }
@@ -144,27 +160,27 @@ export class GenerationParamsRegistry {
     const st = sessionId ? this.bySession.get(sessionId) : undefined;
     if (st?.params.meter?.runId) st.passedRun = st.params.meter.runId;
   }
-  /** @internal 记一次用量（结果拿到后）；out 时清掉「已通过」并回调 onOut。同一会话按顺序写 */
-  track(sessionId: string, work: () => Promise<MeterResult | undefined>): void {
-    const st = this.bySession.get(sessionId);
-    if (!st) return;
-    const next: Promise<void> = (st.pending ?? Promise.resolve())
+  /**
+   * @internal 记一次用量（结果拿到后）；同一会话按顺序写。meter 是请求开始时的快照：积分累计（onMetered）回给发起这次请求的运行；
+   * out 时清掉当前登记的「已通过」（下一次请求重新过闸）并回调当前运行的 onOut（余额是工作空间的，谁在跑谁进收尾轮）。
+   */
+  track(sessionId: string, meter: SessionMeter, work: () => Promise<MeterResult | undefined>): void {
+    const next: Promise<void> = (this.pendingBy.get(sessionId) ?? Promise.resolve())
       .then(work)
       .then((r) => {
         if (!r) return;
-        const cur = this.bySession.get(sessionId);
-        cur?.params.meter?.onMetered?.(r);
+        meter.onMetered?.(r);
         if (r.out) {
+          const cur = this.bySession.get(sessionId);
           if (cur) cur.passedRun = undefined;
           cur?.params.meter?.onOut?.();
         }
       })
       .catch((e) => log.warn("计量写入失败", { sessionId, err: e }))
       .finally(() => {
-        const cur = this.bySession.get(sessionId);
-        if (cur?.pending === next) cur.pending = undefined;
+        if (this.pendingBy.get(sessionId) === next) this.pendingBy.delete(sessionId);
       });
-    st.pending = next;
+    this.pendingBy.set(sessionId, next);
   }
 }
 
@@ -210,7 +226,7 @@ export function withGenerationParams<M, C, O extends StreamOptionsLike, R>(
     if (first?.deny) return deniedStream(m, first.deny) as R;
     const call = (params: GenerationParams | undefined) => {
       const s = fn(model, context, mergeGenerationParams(options, params));
-      if (registry && sid && params?.meter) meterStream(registry, sid, s as unknown as AssistantMessageEventStream, m, managed, contextSize(context));
+      if (registry && sid && params?.meter) meterStream(registry, sid, params.meter, s as unknown as AssistantMessageEventStream, m, managed, context);
       return s;
     };
     // 不是 Kumi 模型（或没有闸）：同步直通，行为与没包时一样（同步抛错照样抛给调用方）
@@ -254,25 +270,63 @@ export function withProviderLayer<F extends (model: any, context: any, options?:
   return registry ? (withGenerationParams(fn, registry, layer) as F) : fn;
 }
 
-/** 拿到最终消息后记一行用量（与 meteredStream 同口径：全 0 不记；模型名取 model.id） */
-/** 请求时上下文里的消息数：同一会话轨道同一次运行里每个请求都不同；崩溃恢复后重放同一轮时相同（计费幂等键的序号） */
-function contextSize(context: unknown): number | undefined {
-  const n = (context as { messages?: unknown[] } | null)?.messages?.length;
-  return typeof n === "number" ? n : undefined;
+/** 压缩请求的系统提示词开头（pi-durable harness/compaction.js 的 SUMMARIZATION_SYSTEM_PROMPT） */
+const SUMMARIZATION_SYSTEM = "You are a context summarization assistant.";
+/** 压缩摘要条目在上下文里的开头（pi-durable harness/compaction.js 的 SUMMARY_PREFIX） */
+const SUMMARY_PREFIX = "The conversation history before this point was compacted";
+
+type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: boolean };
+const textOf = (c: unknown): string =>
+  typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "";
+const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 32);
+
+/**
+ * 计费幂等键：<runId>:<会话轨道>:g:<哈希>（生成请求）或 <runId>:<会话轨道>:cmp:<哈希>（压缩请求）。
+ *
+ * pi-durable 不把任务号 / 第几次尝试传给 provider（harness/generation.js、compaction.js 只给 sessionId），所以按请求内容算，
+ * 而且只算「记录里已经定下来的部分」——崩溃恢复后重放同一个请求时这部分逐字相同，逐次请求加的东西不进哈希：
+ *   - 系统消息（kumi-prompt 的 beforeRequest 在最前面加回复语言规则与今天的日期，跨零点重放会变）不算；
+ *   - 时间戳不算（逐次加的消息带 Date.now()）；
+ *   - 最后一条助手消息 / 工具结果之后的用户消息不算（本轮输入加了回复语言提醒、界面状态尾巴、运行保护提醒，都是逐次加的；
+ *     本轮输入本身由 runId 区分——一次运行里每个生成请求之前都至少多了一条新的助手消息）；
+ *   - 工具结果只算 toolCallId 与是否出错（最后一条工具结果的正文会被追加提醒）；
+ *   - 压缩摘要条目（用户消息）总算上，压缩前后条数相同也不撞。
+ * 压缩请求恒为 [system, user]：哈希取 user 的正文（被摘要范围的逐字转写，范围不同正文就不同），加 cmp: 前缀与生成请求分开。
+ */
+export function meterKeyFor(runId: string, sid: string, context: unknown): string | undefined {
+  const messages = (context as { messages?: Msg[] } | null)?.messages;
+  if (!Array.isArray(messages)) return undefined;
+  if (messages.some((m) => m?.role === "system" && textOf(m.content).startsWith(SUMMARIZATION_SYSTEM)))
+    return `${runId}:${sid}:cmp:${hash(messages.filter((m) => m?.role !== "system").map((m) => textOf(m.content)))}`;
+  let cut = -1;
+  messages.forEach((m, i) => {
+    if (m?.role === "assistant" || m?.role === "toolResult") cut = i;
+  });
+  const parts: unknown[] = [];
+  messages.forEach((m, i) => {
+    if (!m || m.role === "system") return;
+    if (m.role === "assistant") parts.push(["a", m.content]);
+    else if (m.role === "toolResult") parts.push(["t", m.toolCallId ?? "", !!m.isError]);
+    else if (i < cut) parts.push(["u", m.content]);
+    else if (textOf(m.content).startsWith(SUMMARY_PREFIX)) parts.push(["s", textOf(m.content)]);
+  });
+  return `${runId}:${sid}:g:${hash(parts)}`;
 }
 
-function meterStream(registry: GenerationParamsRegistry, sid: string, stream: AssistantMessageEventStream, model: ModelLike, managed: boolean, seq?: number) {
+/** 正常完成的响应才发幂等键：出错 / 中止结束的（带了部分用量）之后的重试是另一次真实请求，各自计 */
+const KEYED_STOPS = new Set(["stop", "toolUse", "length"]);
+
+/** 拿到最终消息后记一行用量（与 meteredStream 同口径：全 0 不记；模型名取 model.id）。meter 是请求开始时的快照 */
+function meterStream(registry: GenerationParamsRegistry, sid: string, meter: SessionMeter, stream: AssistantMessageEventStream, model: ModelLike, managed: boolean, context: unknown) {
   const sink = registry.hooks.meter;
   if (!sink || typeof stream?.result !== "function") return;
   const result = stream.result();
-  registry.track(sid, async () => {
+  const key = meter.runId ? meterKeyFor(meter.runId, sid, context) : undefined;
+  registry.track(sid, meter, async () => {
     const msg: AssistantMessage | undefined = await result.catch(() => undefined);
     const u = msg?.usage;
     if (!u || !(u.input || u.output || u.cacheRead || u.cacheWrite)) return undefined;
-    const meter = registry.get(sid)?.meter;
-    if (!meter) return undefined;
-    // 出错结束的响应（带了部分用量）不进幂等：之后的重试是另一次真实请求，各自计
-    const meterKey = meter.runId && seq !== undefined && msg?.stopReason !== "error" ? `${meter.runId}:${sid}:${seq}` : undefined;
+    const meterKey = key && KEYED_STOPS.has(String(msg?.stopReason)) ? key : undefined;
     return sink({
       ...(meterKey ? { meterKey } : {}),
       meter,

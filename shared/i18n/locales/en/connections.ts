@@ -483,5 +483,7 @@ const dict: Record<string, string> = {
   "删除工具失败：": "Couldn't delete the tool: ",
   "工具已删除": "Tool deleted",
   "更多添加方式": "More ways to add",
+  "换了服务地址：原来的授权会在保存时清除，保存后请重新授权。": "The server address changed: the existing authorization will be cleared when you save. Authorize again after saving.",
+  "换了服务地址：原来的密钥会在保存时清除，请为新地址填写密钥。": "The server address changed: the saved token will be cleared when you save. Enter a token for the new address.",
 };
 export default dict;

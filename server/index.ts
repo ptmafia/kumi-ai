@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 // 环境变量必须在导入数据库等模块之前加载。
 loadDotenv();
 const { validateConfig } = await import("./config");
-const { log } = await import("./log");
+const { log, maskConsoleErrors } = await import("./log");
+// 直接 console.warn / error 的报错也过密钥脱敏与个人信息打码（安全复审 Q）
+maskConsoleErrors();
 
 // ---------- 配置校验：配错就带着原因退出（生产部署见 docs/DEPLOY.md） ----------
 const config = validateConfig();

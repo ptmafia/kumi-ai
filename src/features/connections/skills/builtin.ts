@@ -5,11 +5,12 @@
  * - 内置技能由 Agent 的开关提供（「允许创建技能」「允许创建系统集成」、沙箱工具 + 应用发布、交互卡片）。编辑页「添加能力」里
  *   单独有一组「内置技能」，勾选框是开关的视图（shared/builtin-skills.ts，2026-10-09 取代 K-21「不在勾选列表里」）；
  *   普通技能列表里不列内置技能的资源，已经勾进 skillIds 的（老配置）仍列出来，好取消。
- * 判断与服务端 server/engine/builtin-skills.ts 的 isBuiltinSkill 一致：名字是内置的，且 frontmatter.metadata.builtin = "true"
- * （用户自己上传的同名技能不算）。
+ * 判断与服务端同一个（shared/builtin-skills.ts isBuiltinSkillRecord）：名字在内置清单里，且 frontmatter.metadata.builtin = "true"
+ * （导入时这个标记会被剥掉，也不能导入内置技能名）。
  */
 import type { Resource } from "../../../../shared/types";
 import { skillTitle } from "../../../../shared/skill-title.ts";
+import { isBuiltinSkillRecord } from "../../../../shared/builtin-skills.ts";
 import { BUILTIN_GROUPS, builtinGroupOf, builtinLockReason, builtinNamesFor, type BuiltinEnv, type BuiltinFlags, type BuiltinGroupId } from "../../../../shared/builtin-skills.ts";
 import { msg } from "../../../../shared/i18n/index.ts";
 import { t } from "@/lib/i18n";
@@ -45,8 +46,7 @@ export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: str
 
 type SkillLike = Pick<Resource, "name" | "data">;
 
-export const isBuiltinSkill = (s: SkillLike | undefined): boolean =>
-  !!s && s.name in BUILTIN_SKILL_TEXT && (s.data as { frontmatter?: { metadata?: { builtin?: string } } })?.frontmatter?.metadata?.builtin === "true";
+export const isBuiltinSkill = (s: SkillLike | undefined): boolean => !!s && s.name in BUILTIN_SKILL_TEXT && isBuiltinSkillRecord(s);
 
 /** 技能显示名：内置技能用本地化名字，其余用 SKILL.md 的一级标题（摘要里的 title），不露标识（一致性审查附录 A-9） */
 export const skillDisplayName = (s: SkillLike): string => (isBuiltinSkill(s) ? t(BUILTIN_SKILL_TEXT[s.name].name) : skillTitle({ name: s.name, title: (s.data as { title?: unknown } | undefined)?.title }));

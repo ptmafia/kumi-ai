@@ -6,7 +6,7 @@
  *   - 运行：runs.snapshot 是解析后的配置，系统提示词带团队说明，工具按有效配置编译（记忆、技能）；
  *   - 「权限与执行」（2026-10-13 更正）：有效配置读设置——确认方式、免确认、读取工作空间资产、运行上限、委派 all / some / none
  *     （只算发起人看得到的已发布普通 Agent，不含 Kumi 与草稿），搭建开关一律关；
- *   - 确认方式：Kumi 会话三种都能选（含自动运行，新建、修改、运行），没设时跟设置里的默认；
+ *   - 确认方式：Kumi 会话能选到「权限与执行」设的那一档为止（含自动运行，新建、修改、运行），没设时跟设置里的默认；
  *   - 迁移：示例 Agent 的会话先改归 Kumi 再删行，会话保留；幂等；
  *   - API Key 默认不含 Kumi，显式勾选才行。三库都跑。
  */
@@ -277,7 +277,10 @@ test("委派：Kumi 用 call_agent 交给已发布的 Agent，子 Agent 带着�
   }
 });
 
-test("确认方式：Kumi 会话三种都能选（含自动运行，新建、修改、运行）；没设时跟设置里的默认", async () => {
+test("确认方式：Kumi 会话能选到「权限与执行」设的那一档为止（含自动运行，新建、修改、运行）；没设时跟设置里的默认", async () => {
+  // 默认「始终询问」：更宽松的不能选（安全复审 A，tests/security-review.test.ts 细测）
+  assert.equal((await app.request("/sessions", "POST", { approvalMode: "solo" }, A)).status, 403);
+  await setSettings({ permissions: { approval: "solo" } });
   const solo = await app.request("/sessions", "POST", { approvalMode: "solo" }, A);
   assert.equal(solo.status, 201, solo.text);
   assert.equal(solo.body.effectiveApprovalMode, "solo");
@@ -290,6 +293,7 @@ test("确认方式：Kumi 会话三种都能选（含自动运行，新建、修
   const up = await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: "solo" }, A);
   assert.equal(up.status, 200, up.text);
   assert.equal(up.body.effectiveApprovalMode, "solo");
+  await setSettings({ permissions: undefined });
   const back = await app.request(`/sessions/${ok.body.id}`, "PATCH", { approvalMode: null }, A);
   assert.equal(back.status, 200, back.text);
   assert.equal(back.body.effectiveApprovalMode, "ask", "没设 = 设置里的默认（默认始终询问）");

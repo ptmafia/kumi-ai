@@ -104,6 +104,8 @@ test("E06：自动运行会话里暂停 Meta 广告活动——不弹确认，ac
   const s = await app.request("/sessions", "POST", {});
   assert.equal(s.status, 201, s.text);
   const sid = s.body.id as string;
+  // Kumi 会话的确认方式不能比「权限与执行」更宽松（安全复审 A）：先由所有者放开到这一档
+  assert.equal((await app.request("/settings/assistant", "PUT", { permissions: { approval: "solo" } })).status, 200);
   const pm = await app.request(`/sessions/${sid}`, "PATCH", { approvalMode: "solo" });
   assert.equal(pm.status, 200, pm.text);
   const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "把双11 Meta m1 暂停" });

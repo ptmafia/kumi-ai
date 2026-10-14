@@ -2,8 +2,9 @@
  * 计费不会重复扣（发布门槛表 L 类；计划 2026-10-13-reliability-coherence-share-trust G2）：
  *   L01 一次模型响应：usage_events 一行、credit_ledger 扣减合计等于这一行的积分；
  *   L02 运行中 kill -9 后续跑：已完成的响应不再记第二行，重发的那一次只记一次；
- *   L03 计费幂等：同一个幂等键（<runId>:<会话轨道>:<上下文消息数>）写两次——先后、同时——只记一行、只扣一次；
- *       provider 层重放同一轮（同一上下文）只记一次，下一轮照常记；
+ *   L03 计费幂等：同一个幂等键（<runId>:<会话轨道>:g|cmp:<记录里已定上下文的哈希>，generation-params.ts meterKeyFor）写两次——
+ *       先后、同时——只记一行、只扣一次；provider 层重放同一轮（同一上下文）只记一次，下一轮照常记；同一运行两次压缩、
+ *       压缩后条数回落到早先值的请求都照常记（计费审查 I-1）；
  *   L04 上游第一次 503（服务繁忙）、自动重试第二次成功：只记返回了用量的那一次。
  * 上游是本地假服务，不调真实模型、不读 .env。sqlite 与 pg（TEST_DB=pg）都跑。
  */
@@ -86,12 +87,22 @@ const kumi = (await ensureKumiConnection(owner))!;
 const FLASH = MANAGED_MODELS.find((m) => m.id === "deepseek-flash")!;
 const wm = await workspaceModels(workspaceId);
 const meterOf = (runId: string) => ({ workspaceId, userId: "u_idem", source: "conversation" as const, runId, agentId: "agt_idem" });
-const ctxOf = (n: number) => ({ systemPrompt: "你是助手", messages: Array.from({ length: n }, (_, i) => ({ role: "user" as const, content: `第 ${i + 1} 条`, timestamp: 1 })) });
+/** 记录里的上下文：用户 / 助手交替（n 条）；ts 不同模拟重放时逐次加的时间戳 */
+const ctxOf = (n: number, ts = 1) => ({
+  systemPrompt: "你是助手",
+  messages: Array.from({ length: n }, (_, i) =>
+    i % 2 === 0
+      ? { role: "user" as const, content: `第 ${i + 1} 条`, timestamp: ts }
+      : { role: "assistant" as const, content: [{ type: "text" as const, text: `第 ${i + 1} 条` }], api: "openai-completions", provider: "kumi", model: "m", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop" as const, timestamp: ts },
+  ),
+});
+const SUMMARIZE_SYSTEM = "You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.";
+const compactionCtx = (transcript: string) => ({ messages: [{ role: "system", content: SUMMARIZE_SYSTEM, timestamp: Date.now() }, { role: "user" as const, content: [{ type: "text" as const, text: `<conversation>\n${transcript}\n</conversation>` }], timestamp: Date.now() }] });
 const used = async () => Number((await findRow<any>("credit_balances", { workspaceId })).usedThisPeriod);
 const ledgerOf = async (eventId: string) => findRows<any>("credit_ledger", { usageEventId: eventId });
-const call = (sid: string, n: number, extra: Record<string, unknown> = {}) => {
+const call = (sid: string, n: number | object, extra: Record<string, unknown> = {}) => {
   const model = wm.models.getModel(kumi.id, FLASH.id)!;
-  return wm.models.streamSimple(model, ctxOf(n) as never, { sessionId: sid, maxRetries: 0, ...extra } as never).result();
+  return wm.models.streamSimple(model, (typeof n === "number" ? ctxOf(n) : n) as never, { sessionId: sid, maxRetries: 0, ...extra } as never).result();
 };
 
 test("L01：一次模型响应只扣一次——usage_events 一行，credit_ledger 扣减合计等于这一行的积分", async () => {
@@ -108,7 +119,7 @@ test("L01：一次模型响应只扣一次——usage_events 一行，credit_led
   assert.ok(ledger.length >= 1);
   assert.equal(ledger.reduce((a, l) => a + Number(l.delta), 0), -credits, "流水扣减合计 = 这一行的积分");
   assert.equal((await used()) - before, credits);
-  assert.match(rows[0].meterKey, /^run_l01:sid-l01:\d+$/);
+  assert.match(rows[0].meterKey, /^run_l01:sid-l01:g:[0-9a-f]+$/);
 });
 
 test("L03：同一个幂等键先后写两次、同时写两次，都只记一行、只扣一次", async () => {
@@ -134,18 +145,38 @@ test("L03：同一个幂等键先后写两次、同时写两次，都只记一�
 test("L03：provider 层重放同一轮（同一运行、同一会话轨道、同一上下文）只记一次；下一轮照常记", async () => {
   wm.params.set("sid-replay", { meter: meterOf("run_replay") });
   await call("sid-replay", 2);
-  await call("sid-replay", 2); // 崩溃恢复后重发的同一轮
+  await call("sid-replay", ctxOf(2, 999)); // 崩溃恢复后重发的同一轮（时间戳不同）
   await call("sid-replay", 4); // 下一轮（带着上一轮的回答与工具结果）
   await wm.params.idle();
   const rows = await findRows<any>("usage_events", { runId: "run_replay" });
   assert.equal(rows.length, 2, JSON.stringify(rows.map((r) => r.meterKey)));
   assert.equal(new Set(rows.map((r) => r.meterKey)).size, 2);
-  for (const r of rows) assert.match(r.meterKey, /^run_replay:sid-replay:\d+$/);
+  for (const r of rows) assert.match(r.meterKey, /^run_replay:sid-replay:g:[0-9a-f]+$/);
   // 子 Agent 轨道是另一个会话 id：同样的上下文长度不算重复
   wm.params.set("sid-replay/lane-child", { meter: meterOf("run_replay") });
   await call("sid-replay/lane-child", 2);
   await wm.params.idle();
   assert.equal((await findRows<any>("usage_events", { runId: "run_replay" })).length, 3);
+});
+
+test("L03（计费审查 I-1）：同一运行两次压缩都记；压缩后条数回落到早先值的请求照常记；重放的压缩只记一次", async () => {
+  wm.params.set("sid-cmp", { meter: meterOf("run_cmp") });
+  const before = await used();
+  await call("sid-cmp", 4);
+  await call("sid-cmp", compactionCtx("[User]: 第一段"));
+  await call("sid-cmp", compactionCtx("[User]: 第一段")); // 崩溃后重发的同一次压缩
+  await call("sid-cmp", compactionCtx("[User]: 第一段\n[Assistant]: 第二段")); // 第二次压缩
+  // 压缩后：条数回到 4，但内容是摘要 + 新的回答
+  const after = ctxOf(4);
+  after.messages[0] = { ...after.messages[0], content: "The conversation history before this point was compacted into the following summary:\n\n<summary>\n前情\n</summary>" };
+  after.messages[3] = { ...(after.messages[3] as any), content: [{ type: "text", text: "压缩后的新回答" }] };
+  await call("sid-cmp", after);
+  await wm.params.idle();
+  const rows = await findRows<any>("usage_events", { runId: "run_cmp" });
+  const keys = rows.map((r) => r.meterKey);
+  assert.equal(rows.length, 4, JSON.stringify(keys));
+  assert.equal(keys.filter((k) => /:cmp:/.test(k)).length, 2, "两次压缩各一行");
+  assert.equal((await used()) - before, rows.reduce((a, r) => a + Number(r.credits), 0), "每一行都扣了");
 });
 
 test("L04：上游第一次 503（服务繁忙）、自动重试第二次成功——只记返回了用量的那一次", async () => {

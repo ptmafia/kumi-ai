@@ -46,7 +46,7 @@ import { useToolLabeler } from "./useToolLabeler";
 import { forgetFolder, lastFolder } from "@/features/assets/library";
 import { summarizeApproval } from "./approvalSummary";
 import { t } from "@/lib/i18n";
-import { effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
+import { capApprovalMode, effectiveApprovalMode, type ApprovalMode } from "../../../shared/approval-mode";
 import { COMPOSER_PLACEHOLDER } from "./composerMode";
 import { APPROVAL_MODE_LABEL } from "./Composer";
 import type { SessionReview } from "../reviews/types";
@@ -493,11 +493,16 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     if (live.running) setFinishedAnnouncement(null);
     wasRunning.current = live.running;
   }, [live.running]);
+  // 等确认的写操作只有运行发起人能处理（服务端 decideApproval，安全复审 K）：「等你处理」只数我的；别人的写成「等待 <名字> 确认」
+  const mineApproval = (a: PendingApproval) => !a.requestedBy || a.requestedBy.id === data.user.id;
+  const myApprovals = live.approvals.filter(mineApproval).length;
+  const approvalWaitingFor = myApprovals === 0 ? (live.approvals.find((a) => !mineApproval(a))?.requestedBy?.name || (live.approvals.length ? t("发起人") : null)) : null;
   // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
   const rawActivity = runActivity({
     running: live.running,
     sending: !!live.pendingUser,
-    approvals: live.approvals.length,
+    approvals: myApprovals,
+    waitingFor: approvalWaitingFor,
     questions: live.questions.length,
     phase: live.phase,
     reasoning: live.reasoning,
@@ -549,6 +554,8 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
     timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
+    // 只有发起这次运行的人能确认（服务端 decideApproval 同一条）：别人看到「等待 <名字> 确认」
+    waitingFor: a.requestedBy && a.requestedBy.id !== data.user.id ? a.requestedBy.name || t("发起人") : null,
   });
   // 重新连接：以接口为准重置（有在途运行就重新订阅）；侧栏的运行状态也可能过期了（例如服务端重启过），一起刷新
   const reconnect = () =>
@@ -750,10 +757,12 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   // 确认方式：作用于这个会话；能改的是对这个 Agent 有编辑权限的人（工作空间编辑者以上 + Agent 的编辑权限）。
   // 会话没设置时跟随「这次运行的 Agent」：点名了别的 Agent 就显示它的实际值，悬停说明（at-agent 设计 §3.4）
   const sessionMode = detail?.session.effectiveApprovalMode ?? effectiveApprovalMode(detail?.session.approvalMode, agent?.data ?? {});
-  const responderMode = responderAgent && !detail?.session.approvalMode ? effectiveApprovalMode(null, responderAgent.data) : null;
+  // Kumi 会话：确认方式不能比「Kumi 助手 → 权限与执行」里设的更宽松（被点名的 Agent 也一样，服务端 approval-mode.ts 同一条）
+  const approvalCap = isKumiConfig(agent?.data) ? (data.assistant?.approval ?? "ask") : undefined;
+  const responderMode = responderAgent && !detail?.session.approvalMode ? capApprovalMode(effectiveApprovalMode(null, responderAgent.data), approvalCap) : null;
   const approvalMode = responderMode ?? sessionMode;
   const approvalNote = responderAgent && responderMode && responderMode !== sessionMode ? t("这条按「{name}」的设置：{mode}", { name: responderAgent.name, mode: APPROVAL_MODE_LABEL[responderMode] }) : undefined;
-  // Kumi 会话：能编辑这个会话的人就能换确认方式（三种都可以；2026-10-13 更正撤销了「不能自动运行」）
+  // Kumi 会话：能编辑这个会话的人就能换确认方式，最宽松到所有者在「权限与执行」里设的那一档（approvalCap）
   const kumiSession = isKumiConfig(agent?.data);
   const canChangeApproval = kumiSession || (canConfigure && !!agent && (agent.permission === undefined || agent.permission === "edit" || agent.permission === "manage"));
   const changeApproval = (mode: ApprovalMode) => {
@@ -839,7 +848,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
       return true;
     },
     reasoning: reasoningSupported && answering ? { value: reasoning, agentLevel: answering.data.reasoningLevel ?? "off", onChange: setReasoning } : undefined,
-    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
+    approval: detail && agent ? { value: approvalMode, canChange: canChangeApproval && canEdit, onChange: changeApproval, ...(approvalCap ? { cap: approvalCap } : {}), sandbox: builtinEnv.sandbox && ((kumiSession && !responderAgent) || (answering?.data as { sandboxTools?: boolean } | undefined)?.sandboxTools === true), ...(approvalNote ? { note: approvalNote } : {}) } : undefined,
     onSend: () => {
       const text = draft.trim();
       if (editing) {
@@ -931,6 +940,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     agent,
     canEdit,
     live,
+    /** 等我处理的确认与提问数（别人发起的运行里的确认不算，安全复审 K） */
+    myAwaiting: myApprovals + live.questions.length,
+    /** 等别人确认时那个人的名字（我这边没有要处理的确认时），步骤与状态行写「等待 <名字> 确认」 */
+    approvalWaitingFor,
     /** 展开给 <Transcript> */
     transcript,
     finishedAnnouncement,

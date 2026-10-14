@@ -11,10 +11,11 @@
  *   - 没配：https://<本 Worker 主机>/previews/<沙箱id>/<port>/ ，开箱即用；页面里以 / 开头的资源按同源 Referer 回到所属沙箱
  *     （previewTargetOf），但地址栏直接打开 /about 这类绝对链接（没有 Referer）仍会落空，前端路由最好用相对 base。
  * 预览请求不带 Kumi 的令牌（嵌在页面里）；沙箱 id 由工作空间与会话的随机 id 派生，不可枚举。
+ * 预览的 HTML 响应加 CSP connect-src 'self'（bridge.js withPreviewPolicy）：页面里的脚本不能直接把数据发到别的站点。
  */
 import { DurableObject } from "cloudflare:workers";
 import { Files } from "@cloudflare/sandbox";
-import { handleEnvRequest, previewTargetOf } from "./bridge.js";
+import { handleEnvRequest, previewTargetOf, withPreviewPolicy } from "./bridge.js";
 
 const INACTIVITY_MS = 10 * 60_000;
 
@@ -92,13 +93,13 @@ export default {
       const label = url.hostname.slice(0, -(host.length + 1));
       const m = /^(\d{4,5})-([a-z0-9-]{1,63})$/.exec(label);
       if (!m) return new Response("not found", { status: 404 });
-      return stub(m[2]).proxy(Number(m[1]), new Request(new URL(url.pathname + url.search, "http://container").toString(), request));
+      return withPreviewPolicy(await stub(m[2]).proxy(Number(m[1]), new Request(new URL(url.pathname + url.search, "http://container").toString(), request)));
     }
     // 预览：路径形式 /previews/<id>/<port>/...（以 / 开头的绝对路径按同源 Referer 回到所属沙箱）
     const pv = previewTargetOf(url, request.headers.get("referer"));
     if (pv) {
       if (pv.path === null) return Response.redirect(`${url.origin}/previews/${pv.id}/${pv.port}/`, 302);
-      return stub(pv.id).proxy(pv.port, new Request(new URL(pv.path + url.search, "http://container").toString(), request));
+      return withPreviewPolicy(await stub(pv.id).proxy(pv.port, new Request(new URL(pv.path + url.search, "http://container").toString(), request)));
     }
 
     const res = await handleEnvRequest(request, {

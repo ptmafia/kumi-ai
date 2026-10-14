@@ -99,6 +99,7 @@ export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
+import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 
 const cc = BACKGROUND_CONTEXT;
@@ -346,6 +347,8 @@ export function sessionExtensions(sessionId: string, promptExtensions: Extension
     kumiTelemetryExtension(sessionId),
     guardExtension(sessionId),
     kumiApprovalExtension(approvalPort(sessionId)),
+    // 外部内容：记下读到过（之后写记忆要确认，安全复审 H）；排在改动说明、[step] 之前，处理的是工具的原始结果
+    kumiExternalContentExtension(sessionId),
     editNoteExtension(sessionId),
     kumiSourcesExtension(),
     stepFirstExtension(),
@@ -933,6 +936,8 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
     ontologyHint: kumiTurnHint(runId),
     sources: async (text) => turnSources(rec, text),
     uiContext: hint(createUiContextBeforeRun() as never, runId),
+    // 隐藏提示记在发起人名下：会话分享给别人编辑后，别人的运行里不带（安全复审 F，hidden-owner.ts）
+    owner: rec.ctx.userId,
   };
   let status: DurableRunResult["status"] = "failed";
   let error = "";

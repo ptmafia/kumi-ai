@@ -560,5 +560,17 @@ const dict: Record<string, string> = {
   "approval-short::询问": "Ask",
   "approval-short::重要时问": "Ask (key)",
   "approval-short::自动运行": "Auto-run",
+  "更宽松的确认方式由工作空间所有者在「Kumi 助手 → 权限与执行」里开放": "Looser modes are unlocked by the workspace owner in Kumi assistant → Permissions & execution",
+  "这是团队共享的记忆：工作空间里每个人用 Kumi 时都会用到，所以每次改动都要确认。": "This is a shared team memory: everyone in the workspace gets it when they use Kumi, so every change needs your confirmation.",
+  "这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。": "This conversation has read outside content (a connected service, an uploaded file, or code output). To keep instructions hidden in it from quietly changing memory, check the content before saving.",
+  "保存一条记忆": "Save a memory",
+  "标题：{title}": "Title: {title}",
+  "内容：{content}": "Content: {content}",
+  "修改一条记忆": "Edit a memory",
+  "新标题：{title}": "New title: {title}",
+  "改成：{content}": "Change to: {content}",
+  "停用一条记忆（之后不再用到它）": "Turn off a memory (it won’t be used from now on)",
+  "等待 {name} 确认": "Waiting for {name} to confirm",
+  "发起人": "the person who started it",
 };
 export default dict;

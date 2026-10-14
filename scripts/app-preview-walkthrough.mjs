@@ -68,6 +68,8 @@ try {
   await api("POST", "/resources", { kind: "artifact", name: "10 月周报", data: { format: "html", content: "<h1>10 月周报</h1><p>本周完成了预览联调。</p>" } });
 
   // ---- 会话：模型起服务并预览
+  // Kumi 会话的确认方式不能比「权限与执行」更宽松：先放开到「重要操作时询问」
+  await api("PUT", "/settings/assistant", { permissions: { approval: "sandbox" } });
   const session = await api("POST", "/sessions", { approvalMode: "sandbox" });
   const proj = join(rootDir, ws, session.id, "projects", "weekly");
   mkdirSync(proj, { recursive: true });

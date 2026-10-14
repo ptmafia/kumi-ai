@@ -105,7 +105,16 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
   if (runIds.length)
     for (const r of await repo(Runs).find({ where: { workspaceId: ctx.workspaceId, id: In(runIds) }, select: { id: true, status: true } })) status.set(r.id, r.status);
   // 在等人的会话：数一下等你处理的确认与提问（这个会话里还在跑的运行上的，含子 Agent 的）——侧栏「等你处理 N」与会话里的运行状态条同一个数
-  const waitingIds = rows.filter((r) => r.activeRun && status.get(r.activeRun) === "awaiting_approval").map((r) => r.id);
+  // 只数我发起的运行：别人发起的运行在等的确认只有他能处理（安全复审 K，approval.ts decideApproval）
+  const { runInitiator } = await import("./approval.ts");
+  const waitingIds: string[] = [];
+  /** 在等别人处理的会话：pendingCount 明确给 0（前端不再按 1 算） */
+  const othersWaiting = new Set<string>();
+  for (const r of rows)
+    if (r.activeRun && status.get(r.activeRun) === "awaiting_approval") {
+      if ((await runInitiator(ctx.workspaceId, r.activeRun).catch(() => null)) === ctx.userId) waitingIds.push(r.id);
+      else othersWaiting.add(r.id);
+    }
   const pending = new Map<string, number>();
   if (waitingIds.length)
     for (const r of await repo(Actions)
@@ -130,7 +139,7 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     archived: r.archived ? 1 : 0,
     activeRun: r.activeRun,
     ...(r.activeRun ? { activeRunStatus: status.get(r.activeRun) ?? null } : {}),
-    ...(pending.has(r.id) ? { pendingCount: pending.get(r.id) } : {}),
+    ...(pending.has(r.id) ? { pendingCount: pending.get(r.id) } : othersWaiting.has(r.id) ? { pendingCount: 0 } : {}),
     createdAt: Number(r.createdAt),
     updatedAt: Number(r.updatedAt),
     appRef: r.appRef,

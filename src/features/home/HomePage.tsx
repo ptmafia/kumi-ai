@@ -318,6 +318,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
                     canChange: true,
                     onChange: setApproval,
                     sandbox: env.sandbox,
+                    // 不能比所有者在「权限与执行」里设的更宽松：更宽松的档位不列出
+                    cap: data.assistant?.approval ?? "ask",
                   }
                 : undefined
             }

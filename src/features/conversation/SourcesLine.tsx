@@ -82,9 +82,12 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
                 </div>
               ))}
             </div>
-            <button type="button" className="shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
-              {s.kind === "memory" ? t("管理") : t("打开")}
-            </button>
+            {/* 会话主人的个人记忆（别人看时服务端已遮住，id 以 private: 开头）：没有可打开的 */}
+            {!(s.kind === "memory" && s.id.startsWith("private:")) && (
+              <button type="button" className="shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
+                {s.kind === "memory" ? t("管理") : t("打开")}
+              </button>
+            )}
           </li>
         );
       })}

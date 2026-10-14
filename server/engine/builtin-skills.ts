@@ -23,11 +23,13 @@ import { publishSettingsFor } from "./cloudflare-publish";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 
 // 名字、分组与「哪个开关带哪些内置技能」在 shared/builtin-skills.ts（前端编辑页与输入框 `/` 用同一份）
+import { isBuiltinSkillRecord } from "../../shared/builtin-skills.ts";
 export { SKILL_CREATOR_NAME, APP_CREATOR_NAME, INTEGRATION_CREATOR_NAME, ONTOLOGY_BUILDER_NAME, MCP_CREATOR_NAME, INTERACTIVE_SKILL_NAMES } from "../../shared/builtin-skills.ts";
 export const BUILTIN_SKILLS: Record<string, Record<string, string>> = BUILTIN_SKILL_FILES;
 
+/** 是不是平台内置技能：名字在内置清单里且由系统安装（shared/builtin-skills.ts isBuiltinSkillRecord，前后端同一个判定） */
 export function isBuiltinSkill(s: Pick<Resource, "name" | "data"> | undefined): boolean {
-  return !!s && s.name in BUILTIN_SKILLS && (s.data as SkillConfig)?.frontmatter?.metadata?.builtin === "true";
+  return !!s && s.name in BUILTIN_SKILLS && isBuiltinSkillRecord(s);
 }
 
 function digestOf(files: Record<string, string>): string {

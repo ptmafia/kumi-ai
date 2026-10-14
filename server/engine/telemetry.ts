@@ -21,6 +21,7 @@ import { repo } from "../db/data-source.ts";
 import { Runs, Spans } from "../db/entities.ts";
 import { id as newId, ownRun, sha, type Context } from "../store";
 import { enqueueRunWrite, redactSecrets } from "../runtime";
+import { maskPersonalText } from "../../shared/pii-text.ts";
 
 // ---------------------------------------------------------------- 类型（与旧 pi TelemetryContext 同形，旧轨道删除前仍可传给它）
 
@@ -79,7 +80,8 @@ export type SpanWrite = {
 /** 写一个已结束的 span（起止时间由调用方给：任务记录的 startedAt / endedAt、回答的 durationMs）。返回 span id */
 export function recordSpan(meta: SpanMeta, span: SpanWrite): string {
   const id = span.id ?? newId("span");
-  const err = span.error ? redactSecrets(span.error).slice(0, 2000) : null;
+  // 错误文本：密钥脱敏 + 个人信息打码（手机号、邮箱、身份证号；安全复审 Q）
+  const err = span.error ? maskPersonalText(redactSecrets(span.error)).slice(0, 2000) : null;
   const startedAt = Math.round(span.startedAt);
   const row = {
     id,

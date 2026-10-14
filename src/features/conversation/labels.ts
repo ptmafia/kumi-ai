@@ -14,6 +14,7 @@ import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
 import { commandStepName } from "./commandIntent";
+import { subtaskStepName } from "./subtaskSteps";
 
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
@@ -109,6 +110,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   forget_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.id).startsWith("um_") ? t("删除记忆") : t("停用记忆") }),
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
+  // 临时子任务（server/engine/subtasks.ts）：「同时做 3 件事」，下面每件一行（subtaskSteps.ts）
+  run_subtasks: (a) => ({ kind: "subagent", kindLabel: t("kind::子任务"), name: subtaskStepName(Array.isArray(a.tasks) ? a.tasks.length : 0) }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
   // 只有 id（integration_ee33…）时不显示它：createLabeler 按资源换成集成名，找不到就写「读取系统集成」（走查 8）
   get_integration: () => ({ kind: "tool", kindLabel: t("系统集成"), name: t("读取系统集成") }),

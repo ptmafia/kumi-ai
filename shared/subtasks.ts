@@ -94,6 +94,18 @@ export const SUBTASK_DENIED: ReadonlySet<string> = new Set([
   "edit",
 ]);
 
+/** 子任务标题：去空白、截到 40 字，同名的依次加「 2」「 3」（服务端计划与界面同一套，界面按标题认转发来的步骤） */
+export function subtaskTitles(raw: readonly unknown[]): string[] {
+  const seen = new Map<string, number>();
+  return raw.map((x, i) => {
+    // i18n-ignore：兜底标题与服务端计划同一个写法（给模型与运行记录）
+    const base = String(x ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || `子任务 ${i + 1}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n > 1 ? `${base} ${n}` : base;
+  });
+}
+
 /** 这个工具能不能给子任务 */
 export const subtaskToolAllowed = (name: string): boolean => !SUBTASK_DENIED.has(name) && !/^(publish|save|start|end)_/.test(name);
 

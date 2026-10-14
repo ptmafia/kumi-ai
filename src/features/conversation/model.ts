@@ -20,7 +20,9 @@ import { isBuiltinTool, splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
-import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
+import type { ErrorKind, IntegrationRef, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
+import { attachSubtasks } from "./subtaskSteps";
+import { SUBTASK_TOOL } from "../../../shared/subtasks";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
@@ -66,6 +68,8 @@ export type BuildInput = {
   questions?: PendingQuestion[];
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
+  /** 本页面实时收到的临时子任务（run_subtasks）开始 / 结束（runState 的 subtasks） */
+  subtasks?: Record<string, LiveSubtask>;
   /** 模型没调 set_task_title 的运行：服务端给的兜底标题（runId → 已按当前语言写好的标题，autoTask.ts）；模型给了的以模型为准 */
   autoTasks?: ReadonlyMap<string, TaskTitle>;
 };
@@ -456,7 +460,8 @@ export function buildTurns(input: BuildInput): Turn[] {
   // 不重复挂。子转录本身递归用 buildTurns 归并，取其中全部步骤作为 children。
   for (const sub of input.subRuns ?? []) {
     const meta = sub.parentToolCallId ? stepById.get(sub.parentToolCallId) : undefined;
-    if (!meta || meta.step.children.length) continue;
+    // 临时子任务（run_subtasks）一次调用下有几个子运行：按件挂（attachSubtasks）
+    if (!meta || meta.step.children.length || meta.step.toolName === SUBTASK_TOOL) continue;
     // 递归时带上 subRuns：孙级子 Agent 的步骤也能挂回去（评审 M9）
     const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns });
     meta.step.children = childTurns.flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
@@ -471,6 +476,41 @@ export function buildTurns(input: BuildInput): Turn[] {
         if (s.result !== undefined || s.status === "done" || s.status === "error") continue;
         s.status = live ? "running" : "stopped";
       }
+    }
+  }
+
+  // 临时子任务（run_subtasks）：「同时做 N 件事」下面挂每件一行，每行挂它自己的步骤（subtaskSteps.ts）
+  for (const t of turns) {
+    const live = running && t === lastTurn;
+    for (const item of t.items) {
+      if (item.type !== "steps") continue;
+      for (const s of item.steps)
+        attachSubtasks(s, {
+          running: live,
+          tools: live ? tools : {},
+          subtasks: live ? input.subtasks : undefined,
+          subRuns: input.subRuns,
+          approvals: live ? approvals : [],
+          childSteps: (sub) => buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns }).flatMap((x) => x.items.flatMap((i) => (i.type === "steps" ? i.steps : []))),
+          forwardedStep: (tool, childName) => {
+            if (childName === TASK_TITLE_TOOL) return null;
+            const args = (tool.args ?? {}) as Record<string, unknown>;
+            const info = label(childName, args);
+            return {
+              id: tool.callId,
+              kind: info.kind,
+              kindLabel: info.kindLabel,
+              name: info.name,
+              toolName: childName,
+              args,
+              argsSummary: argsSummary(childName, args),
+              status: tool.status,
+              durationMs: tool.durationMs ?? (tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined),
+              result: liveResultText(tool.result),
+              children: [],
+            };
+          },
+        });
     }
   }
 

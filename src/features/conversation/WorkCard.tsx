@@ -22,8 +22,12 @@ import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
 import { groupSteps, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepStatus } from "./types";
+import { isSubtaskStep, subtaskDegradedText, type SubtaskStepDetails } from "./subtaskSteps";
+import { isSubtaskDetails, SUBTASK_TOOL } from "../../../shared/subtasks";
+import { totalTokens } from "../../../shared/billing/credits";
+import { runCreditsText } from "./stats";
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
 export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: TaskTitle | undefined, who?: string): string {
@@ -84,9 +88,10 @@ const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
 };
 
 /** 一步右侧的那一格：等你确认（警示色）、最终没做成（错误色）、中途失败（中性小字）、进行中、没做完，其余是用时 */
-function StatusText({ status, current, outcome, durationMs, total }: { status: StepStatus; current: boolean; outcome?: FailureOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean }) {
+function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: FailureOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
+  if (queued && status === "running") return <span className={cn(base, "text-ink-4")} data-step-queued>{t("排队中")}</span>;
   if (status === "awaiting") return <span className={cn(base, "text-warn-fg")}>{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>;
   if (status === "error") return <span className={cn(base, "text-err-fg")} data-step-outcome="final">{OUTCOME_TEXT.final()}</span>;
   if (current || status === "running") return <span className={cn(base, "text-ink-4")}>{t("进行中")}</span>;
@@ -123,6 +128,8 @@ function Line({
   notes,
   detail,
   attrs,
+  queued,
+  defaultOpen = false,
 }: {
   text: ReactNode;
   status: StepStatus;
@@ -134,8 +141,11 @@ function Line({
   notes?: readonly string[];
   detail: (() => ReactNode) | null;
   attrs: Record<string, string | undefined>;
+  queued?: boolean;
+  /** 一开始就展开（「同时做 N 件事」在做的时候直接看到每件的进度） */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   const body = (
     <>
@@ -155,7 +165,7 @@ function Line({
           </span>
         ))}
       </span>
-      <StatusText status={status} current={current} outcome={outcome} durationMs={durationMs} total={total} />
+      <StatusText status={status} current={current} outcome={outcome} durationMs={durationMs} total={total} queued={queued} />
       {detail ? (
         <ChevronRight
           aria-hidden
@@ -210,14 +220,57 @@ function ToolLine({ step, current = false, notes, showModel }: { step: Step; cur
         reused={step.reused !== undefined}
         durationMs={step.durationMs}
         notes={notes}
-        attrs={{ "data-work-step": step.id }}
-        detail={() => (
-          <>
-            <StepDetail step={step} className="" quiet calm={shown.outcome !== undefined && shown.outcome !== "final"} />
-            {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
-          </>
-        )}
+        queued={step.queued}
+        defaultOpen={step.toolName === SUBTASK_TOOL && (step.status === "running" || step.status === "awaiting")}
+        attrs={{ "data-work-step": step.id, ...(step.toolName === SUBTASK_TOOL ? { "data-work-subtasks": String(step.children.length) } : isSubtaskStep(step) ? { "data-work-subtask": step.name } : {}) }}
+        detail={() =>
+          step.toolName === SUBTASK_TOOL ? (
+            <SubtasksDetail step={step} showModel={showModel} />
+          ) : isSubtaskStep(step) ? (
+            <SubtaskDetail step={step} showModel={showModel} />
+          ) : (
+            <>
+              <StepDetail step={step} className="" quiet calm={shown.outcome !== undefined && shown.outcome !== "final"} />
+              {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
+            </>
+          )
+        }
       />
+    </>
+  );
+}
+
+/** 「同时做 N 件事」展开后：降级说明（名额不够按顺序做、用量到了上限）+ 每件一行 */
+function SubtasksDetail({ step, showModel }: { step: Step; showModel: boolean }) {
+  const note = subtaskDegradedText(isSubtaskDetails(step.details) ? step.details : null);
+  return (
+    <>
+      {note && (
+        <p data-work-subtasks-note className="m-0 break-words text-caption text-ink-4">
+          {note}
+        </p>
+      )}
+      {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
+    </>
+  );
+}
+
+/** 一件子任务展开后：它要做什么、没做成的原因、用量，再下面是它自己的步骤 */
+function SubtaskDetail({ step, showModel }: { step: Step; showModel: boolean }) {
+  const d = (step.details as SubtaskStepDetails | undefined)?.subtask;
+  const usage = d?.usage;
+  const credits = usage ? runCreditsText(usage.credits) : null;
+  const tokens = usage ? totalTokens(usage) : 0;
+  return (
+    <>
+      {d?.goal && <p className="m-0 break-words text-caption text-ink-3" data-subtask-goal>{d.goal}</p>}
+      {step.result && step.status !== "done" && <p className="m-0 break-words text-caption text-ink-3" data-subtask-reason>{step.result}</p>}
+      {(credits || tokens > 0) && (
+        <p className="m-0 text-caption tabular-nums text-ink-4" data-subtask-usage>
+          {t("用量：{usage}", { usage: credits ?? `${formatTokens(tokens)} tokens` })}
+        </p>
+      )}
+      {step.children.length > 0 ? <StepList steps={step.children} showModel={showModel} /> : step.queued ? <p className="m-0 text-caption text-ink-4">{t("轮到它时开始")}</p> : null}
     </>
   );
 }

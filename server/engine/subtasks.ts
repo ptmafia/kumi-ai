@@ -12,7 +12,7 @@ import type { OntologyToolKit } from "../ontology/tools.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { fail } from "../store.ts";
 import { toolJson } from "../../shared/tool-json.ts";
-import { SUBTASK_PARALLEL, SUBTASK_TOOL, subtaskLimits, subtaskToolAllowed, type SubtaskDetails, type SubtaskInfo } from "../../shared/subtasks.ts";
+import { SUBTASK_PARALLEL, SUBTASK_TOOL, subtaskLimits, subtaskTitles, subtaskToolAllowed, type SubtaskDetails, type SubtaskInfo } from "../../shared/subtasks.ts";
 
 export const SUBTASK_LABEL = "同时做几件事";
 
@@ -43,13 +43,10 @@ export type SubtaskPlan = { index: number; title: string; goal: string; output: 
 export function planSubtasks(tasks: readonly SubtaskSpec[], available: ReadonlySet<string>, maxTasks: number): SubtaskPlan[] | string {
   if (!Array.isArray(tasks) || tasks.length < 2) return "至少要两件相互独立的子任务；只有一件就自己直接做。";
   if (tasks.length > maxTasks) return `一次最多 ${maxTasks} 件子任务：把相近的合并，或分两批。`;
-  const seen = new Map<string, number>();
+  const titles = subtaskTitles(tasks.map((t) => t.title));
   const out: SubtaskPlan[] = [];
   for (const [i, t] of tasks.entries()) {
-    const base = String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 40) || `子任务 ${i + 1}`;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    const title = n > 1 ? `${base} ${n}` : base;
+    const title = titles[i];
     const want: string[] = [...new Set(((t.tools ?? []) as unknown[]).map((x) => String(x).trim()).filter(Boolean))];
     const tools = want.filter((x) => available.has(x) && subtaskToolAllowed(x));
     const denied = want.filter((x) => !tools.includes(x));

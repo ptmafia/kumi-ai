@@ -22,7 +22,7 @@ import { approvalOrigin } from "./ApprovalCard";
 import { localApprovalLabel } from "./labels";
 import { composerMode } from "./composerMode";
 import { decideApproval, needsTitleRefresh, openConversation, retryInputFor, retryReferencesFor, sendWithResync, type ApprovalDecision } from "./flows";
-import { INTERRUPTED_TEXT, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
+import { INTERRUPTED_TEXT, approvalTimeoutOf, buildTurns, lastSettledRun, stabilizeTurns, stepArtifactIds } from "./model";
 import { takeOutbox, takeOutboxExtras, takeOutboxReferences, type OutboxExtras } from "./outbox";
 import { addReference, rememberRefs, visibleRefsPath, type ReferenceRef } from "./references";
 import type { ScopeItem } from "./ReferenceScope";
@@ -552,7 +552,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const localLabel = (o: ReturnType<typeof approvalOrigin>, a: PendingApproval) => localApprovalLabel(o, a.tool, (a.args ?? {}) as Record<string, unknown>, label, a.preview);
   const approvalView = (a: PendingApproval): ApprovalView => ({
     ...localLabel(approvalOrigin(a, detail?.session.agentId ?? "", (id) => agentOf(id)?.name), a),
-    timeoutSeconds: agentOf(a.agentId)?.data.approvalTimeoutSeconds ?? 1800,
+    timeoutSeconds: approvalTimeoutOf(a, agentOf(a.agentId)?.data),
     summary: summarizeApproval(a.tool, a.args, data.resources, a.preview),
     // 只有发起这次运行的人能确认（服务端 decideApproval 同一条）：别人看到「等待 <名字> 确认」
     waitingFor: a.requestedBy && a.requestedBy.id !== data.user.id ? a.requestedBy.name || t("发起人") : null,

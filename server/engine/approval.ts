@@ -448,6 +448,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         // 确认卡上的说明代码（前端出三语文案）：团队记忆、读到过外部内容后写记忆
         ...(notice ? { notice } : {}),
         requestedBy,
+        // 这张卡多久没人处理会自动拒绝（Kumi 按「权限与执行」的确认超时现读）：卡片照它写，不用前端去猜 Agent 行上的值
+        timeoutSeconds: Math.round(windowMs / 1000),
         // 前端据此在审批卡片上写明"上次执行结果未知"。
         ...(isRetry
           ? {

@@ -403,6 +403,31 @@ const approvalEvent = async (runId: string) => {
   throw new Error("没有确认卡");
 };
 
+test("遗留 c：Kumi 确认卡的「N 分钟内未处理将自动拒绝」按服务端设置里的确认超时（事件带 timeoutSeconds，卡片优先用它）", async () => {
+  await setPerm({ limits: { approvalTimeoutSeconds: 120 } });
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "c1", name: confirmName, args: {} }] };
+  });
+  try {
+    const s = await app.request("/sessions", "POST", {}, A);
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "查一下" }, A);
+    const ev = await approvalEvent(r.body.runId);
+    assert.equal(ev.timeoutSeconds, 120, "事件带的是「权限与执行」里的确认超时，不是 Kumi 行上的默认值");
+    const detail = await app.request(`/sessions/${s.body.id}`, "GET", undefined, A);
+    const kumiRow = (await app.request("/bootstrap", "GET", undefined, A)).body.resources.find((x: any) => x.id === kumiId);
+    const { approvalTimeoutOf } = await import("../src/features/conversation/model.ts");
+    assert.equal(approvalTimeoutOf(ev, kumiRow?.data), 120);
+    assert.equal(approvalTimeoutOf({}, { approvalTimeoutSeconds: 600 }), 600, "老事件没带时按 Agent 的设置");
+    assert.equal(approvalTimeoutOf({}, undefined), 1800);
+    assert.ok(detail.status === 200);
+    assert.equal((await app.request(`/actions/${ev.actionId}/decision`, "POST", { approved: false, reason: "不用了" }, A)).status, 200);
+    await waitRunRow(r.body.runId);
+  } finally {
+    await setPerm(undefined);
+  }
+});
+
 test("H：个人记忆默认免确认；这次运行读到过外部内容后写记忆要确认（卡上写明原因）", async () => {
   const quiet = await runKumi(A, [{ name: "remember", args: { content: "我负责华东区的投放" } }]);
   assert.equal((await waitRunRow(quiet)).status, "completed");

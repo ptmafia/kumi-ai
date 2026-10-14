@@ -759,3 +759,8 @@ export function stepArtifactIds(turns: Turn[]): Set<string> {
       if (i.type === "steps") for (const s of i.steps) if (s.artifactId) ids.add(s.artifactId);
   return ids;
 }
+
+/** 确认卡上「N 分钟内未处理将自动拒绝」的 N：优先用服务端这次等待的时限（事件带的），老事件按 Agent 的设置，都没有时 1800 秒 */
+export function approvalTimeoutOf(a: { timeoutSeconds?: number }, agent: { approvalTimeoutSeconds?: number } | undefined | null): number {
+  return typeof a.timeoutSeconds === "number" && a.timeoutSeconds > 0 ? a.timeoutSeconds : (agent?.approvalTimeoutSeconds ?? 1800);
+}

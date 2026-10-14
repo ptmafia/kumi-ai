@@ -71,6 +71,8 @@ export type PendingApproval = {
   notice?: "team_memory" | "external_content";
   /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
   requestedBy?: { id: string; name: string };
+  /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */
+  timeoutSeconds?: number;
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */

@@ -553,19 +553,22 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
 
           {more.length > 0 && (
             <Section id="more" title={t("更多")}>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col">
                 {more.map((m) => (
-                  <Button
-                    key={m.action}
-                    size="sm"
-                    variant={m.action === "uninstall" ? "ghost" : "secondary"}
-                    onClick={() => (m.action === "template" ? setTemplating(true) : m.action === "list" ? setListing(true) : setUninstalling(true))}
-                  >
-                    {m.label}
-                  </Button>
+                  <div key={m.action} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider py-3 first:border-t-0 first:pt-0 last:pb-0">
+                    <p className="m-0 min-w-0 flex-1 basis-64 text-ui text-ink-2">
+                      {m.action === "template"
+                        ? t("把当前版本的源码存成团队模板，成员能从它起步做自己的应用；这个应用不受影响。")
+                        : m.action === "list"
+                          ? t("把当前版本的快照放进应用商店，所有工作空间的成员都能安装；之后再发布不影响商店里的那份。")
+                          : t("卸载只影响你自己：从侧边栏移除，清除你给它的授权；你在应用里的数据会保留。")}
+                    </p>
+                    <Button size="sm" variant="secondary" onClick={() => (m.action === "template" ? setTemplating(true) : m.action === "list" ? setListing(true) : setUninstalling(true))}>
+                      {m.label}
+                    </Button>
+                  </div>
                 ))}
               </div>
-              {more.some((m) => m.action === "uninstall") && <p className="m-0 mt-2 text-caption text-ink-3">{t("卸载只影响你自己：从侧边栏移除，清除你给它的授权；你在应用里的数据会保留。")}</p>}
             </Section>
           )}
 

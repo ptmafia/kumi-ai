@@ -138,6 +138,8 @@ try {
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   /** 一个浏览器页：登录、工作空间、界面语言；应用的子域名转到本地边缘 */
   const open = async (cookie, { width = 1280, height = 820, lang = "zh" } = {}) => {
+    // 界面语言以服务端的账号设置为准（本地与服务端不一致时页面会按服务端重载）
+    await apiAs(cookie)("PATCH", "/auth/locale", { locale: lang });
     const ctx = await browser.newContext({ viewport: { width, height }, locale: { zh: "zh-CN", en: "en-US", ja: "ja-JP" }[lang] });
     await ctx.addCookies([{ name: cookie.split("=")[0], value: cookie.split("=").slice(1).join("="), url: base }]);
     await ctx.addInitScript(([w, l]) => {
@@ -156,7 +158,7 @@ try {
     page.on("console", (m) => m.type() === "error" && !/status of (400|401|403|404|409)|ERR_/.test(m.text()) && errors.push(`[console] ${m.text()}`));
     return { ctx, page };
   };
-  const shot = (page, name) => page.screenshot({ path: join(out, `${String(++shots).padStart(2, "0")}-${name}.png`), fullPage: false });
+  const shot = async (page, name) => (await page.waitForTimeout(350), page.screenshot({ path: join(out, `${String(++shots).padStart(2, "0")}-${name}.png`), fullPage: false }));
   const step = async (name, fn, page) => {
     try {
       await fn();
@@ -168,10 +170,15 @@ try {
       if (page) await shot(page, `${name}-失败`).catch(() => {});
     }
   };
+  /** 只改 hash 的 goto 不会重新加载页面：先去地址再刷新，拿到服务端的最新状态 */
+  const visit = async (page, url) => {
+    await page.goto(url);
+    await page.reload();
+  };
   const settingsUrl = (section) => `${base}/#/apps/${encodeURIComponent(setup.ref)}/settings${section ? "#" + section : ""}`;
   const appUrl = `${base}/#/apps/${encodeURIComponent(setup.ref)}`;
   const gotoSettings = async (page, section) => {
-    await page.goto(settingsUrl(section));
+    await visit(page, settingsUrl(section));
     await page.locator("#basics").waitFor({ timeout: 20000 });
   };
   const saveBar = (page) => page.locator("[data-app-settings-savebar]");
@@ -216,8 +223,10 @@ try {
     async () => {
       await op.locator("[data-app-icon-trigger]").click();
       const picker = op.locator("[data-app-icon-picker]");
-      await picker.getByRole("radio", { name: "喇叭" }).check({ force: true });
-      await picker.getByRole("radio", { name: "青" }).check({ force: true });
+      await picker.waitFor();
+      await op.waitForTimeout(250);
+      await picker.locator('label[title="喇叭"]').click();
+      await picker.locator('label[title="青"]').click();
       await shot(op, "图标弹层-内置图标");
       await op.keyboard.press("Escape");
       if (!(await saveBar(op).innerText()).includes("1 处")) throw new Error("保存条没显示 1 处修改");
@@ -234,8 +243,10 @@ try {
     async () => {
       await op.locator("[data-app-icon-trigger]").click();
       const picker = op.locator("[data-app-icon-picker]");
+      await picker.waitFor();
+      await op.waitForTimeout(250);
       await picker.getByRole("tab", { name: "表情" }).click();
-      await picker.getByRole("radio", { name: "🎯" }).check({ force: true });
+      await picker.locator('label[title="🎯"]').click();
       await shot(op, "图标弹层-表情");
       await op.keyboard.press("Escape");
       await save(op);
@@ -302,10 +313,10 @@ try {
       await save(op, "让更多人能用");
       const s = await settingsOf(ownerApi);
       if (s.access.mode !== "people" || s.access.people.map((p) => p.userId).join() !== "u_walk_member") throw new Error("服务端不是指定张伟：" + JSON.stringify(s.access));
-      await mp.goto(appUrl);
+      await visit(mp, appUrl);
       await mp.getByRole("button", { name: /安装|打开|确认/ }).first().waitFor({ timeout: 15000 });
       await shot(mp, "张伟-授权页");
-      await xp.goto(appUrl);
+      await visit(xp, appUrl);
       await xp.getByText("找不到这个应用").waitFor({ timeout: 15000 });
       await shot(xp, "王芳-打不开");
     },
@@ -329,13 +340,13 @@ try {
       await row.getByRole("button", { name: "撤回" }).click();
       await row.getByText("已撤回").waitFor({ timeout: 5000 });
       await shot(mp, "张伟-撤回权限");
-      await mp.goto(appUrl);
+      await visit(mp, appUrl);
       await mp.frameLocator("iframe").getByText(/数据被拒：permission_denied/).waitFor({ timeout: 25000 });
       await shot(mp, "张伟-撤回后应用被拒");
       await gotoSettings(mp, "permissions");
       await mp.locator("#permissions li").filter({ hasText: "只属于你" }).getByRole("button", { name: "允许" }).click();
       await mp.locator("#permissions li").filter({ hasText: "只属于你" }).getByText("已允许").waitFor({ timeout: 5000 });
-      await mp.goto(appUrl);
+      await visit(mp, appUrl);
       await mp.frameLocator("iframe").getByText("数据可用").waitFor({ timeout: 25000 });
     },
     mp,
@@ -358,7 +369,7 @@ try {
       await gotoSettings(op, "sharing");
       await op.getByRole("radio", { name: /工作空间所有人/ }).check();
       await save(op, "让更多人能用");
-      await xp.goto(appUrl);
+      await visit(xp, appUrl);
       await xp.getByRole("button", { name: /安装|打开|确认/ }).first().waitFor({ timeout: 15000 });
       await shot(xp, "王芳-所有人后能打开");
     },
@@ -376,7 +387,7 @@ try {
       await op.locator("#versions li").filter({ hasText: "回到 v1 的内容" }).waitFor({ timeout: 15000 });
       const s = await settingsOf(ownerApi);
       if (s.detail.version !== 3) throw new Error("版本号不是 v3：" + s.detail.version);
-      await op.goto(appUrl);
+      await visit(op, appUrl);
       await op.frameLocator("iframe").getByText("版本 v1").waitFor({ timeout: 25000 });
       await shot(op, "回到v1-应用内容");
     },
@@ -404,12 +415,12 @@ try {
       await dlg.getByRole("button", { name: "停用" }).click();
       await op.getByText("应用已停用：大家暂时打不开").waitFor({ timeout: 15000 });
       await shot(op, "停用后-设置页");
-      await mp.goto(appUrl);
+      await visit(mp, appUrl);
       await mp.getByText("应用已停用").first().waitFor({ timeout: 15000 });
       await shot(mp, "张伟-停用后");
       await op.locator("#danger").getByRole("button", { name: "重新启用" }).click();
       await op.getByText("应用已停用：大家暂时打不开").waitFor({ state: "detached", timeout: 15000 });
-      await mp.goto(appUrl);
+      await visit(mp, appUrl);
       await mp.frameLocator("iframe").getByText("数据可用").waitFor({ timeout: 25000 });
     },
     op,
@@ -482,6 +493,7 @@ try {
       );
       await ctx.close();
     }
+  await ownerApi("PATCH", "/auth/locale", { locale: "zh" });
   {
     const { page, ctx } = await open(MEMBER, { width: 420, height: 860 });
     await step(
@@ -526,5 +538,6 @@ console.log(`\n通过 ${passed.length} 项；截图 ${shots} 张，在 ${out}`);
 if (errors.length) {
   console.log(`问题 ${errors.length} 个：`);
   for (const e of errors) console.log("  " + e);
-  process.exitCode = 1;
 }
+// 假平台、边缘、执行器里还有长连接：走完直接退出
+process.exit(errors.length ? 1 : 0);

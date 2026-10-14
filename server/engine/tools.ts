@@ -2525,10 +2525,30 @@ export async function compileTools(
       parameters: openAppProjectParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
+        await check(toolContext, context);
+        // 先认目标、再开沙箱：不是这个对话的应用就不用等沙箱
+        // 只打开这个对话的应用、或用户这一轮明确点名 / 在提问卡上选了的应用（2026-10-14 晚复测 P0，server/engine/apps/session-target.ts）
+        if (params.app) {
+          const { checkAppTarget, unbuiltTargetNote } = await import("./apps/session-target.ts");
+          const { resolveApp } = await import("./apps/project.ts");
+          const refusal = (text: string) => ({ content: [{ type: "text", text }], details: {}, isError: true }) as AgentToolResult<Record<string, never>>;
+          let app: Awaited<ReturnType<typeof resolveApp>>;
+          try {
+            app = await resolveApp(toolContext.ctx, params.app);
+          } catch (e) {
+            // 这个对话的应用还没建成（目标只有名字）：说明没有源码可恢复，不让模型改去搜别的应用
+            const b = toolContext.build ?? null;
+            const own = b?.kind === "app" && !b.target?.id && b.target?.name ? b.target.name : "";
+            if (own && e instanceof ApiError && e.status === 404) return refusal(unbuiltTargetNote(own));
+            throw e;
+          }
+          const verdict = await checkAppTarget(toolContext, app);
+          if (!verdict.ok) return refusal(verdict.note);
+          params = { ...params, app: app.id };
+        }
         const env = await sandboxEnvOf(toolContext);
         if (!env)
           return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
-        await check(toolContext, context);
         const opened = await openProject(toolContext.ctx, env, params, context);
         const build = opened.hasPackageJson ? `cd ${opened.path} && npm install && npm run build` : "（纯静态项目，不需要构建）";
         const publishPath = opened.hasPackageJson ? `${opened.path}/dist` : opened.path;

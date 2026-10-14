@@ -76,8 +76,9 @@ test("双 11：14 个活动人工关联，按渠道分组的平台口径 ROAS �
   assert.equal(metricSourceLabel(r.provenance), "ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta、Google Ads");
   // Meta 的花费调用带上了营销活动里 8 个活动的 id
   const insights = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
-  // 11 天按块并行取（server/ontology/live.ts）：每一块都带上下推的筛选
-  assert.ok(insights.length > 1);
+  // 按渠道分组、不按日期：按整段日期汇总取（time_increment=all_days，复测 P2），每次调用都带上下推的筛选
+  assert.ok(insights.length >= 1);
+  assert.ok(insights.every((c) => c.query.time_increment === "all_days"));
   for (const c of insights) {
     const f = JSON.parse(c.query.filtering);
     // 键按 campaign_id 下推（不分平台）：14 个活动的 id，没有 m9

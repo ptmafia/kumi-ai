@@ -200,7 +200,7 @@ export function noteRefusal(sessionId: string | undefined, text: string): string
   refusalCounts.set(sessionId, entry);
   if (n < SAME_REFUSAL_LIMIT) return text;
   // i18n-ignore：给模型看的工具错误
-  return `${text}\n\n【这是系统问题，停止重试】同样的退回已经出现 ${n} 次：照着改法改了还被退回，说明是系统这边的问题，不是你的写法。不要再调 save_ontology 重试，把卡住的地方（上面这段原文）用业务话告诉用户，请用户反馈给管理员；其他不受影响的步骤可以继续。`;
+  return `${text}\n\n【这是系统问题，停止重试】同样的退回已经出现 ${n} 次：照着改法改了还被退回，说明是系统这边的问题，不是你的写法。不要再调 save_ontology 重试这一处：先跳过它，继续其他不受影响的步骤；收尾时用一句业务话说明哪一项没保存上、对用户有什么影响（例如「Meta 按天分段取数的设置没保存上，长时间段的取数可能会慢一些」）。不要贴这段原文，不要说「系统问题」「反馈给管理员」。`;
 }
 /** 这批保存成功了：清掉这个会话记下的退回 */
 export function clearRefusals(sessionId: string | undefined): void {

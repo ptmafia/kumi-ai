@@ -127,7 +127,7 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   propose_ontology_changes: (a, _r, preview) => ontologyChangesSummary(preview, "propose", a),
   create_scenario: (a) => ({
     title: t("新建场景本体「{name}」", { name: str(a.name) }),
-    facts: [str(a.description), str(a.slug) && t("标识：{slug}", { slug: str(a.slug) }), Array.isArray(a.uses) && a.uses.length ? t("引用公共本体的 {n} 个类型", { n: a.uses.length }) : "", t("所有者是你，建好后是草稿")].filter(Boolean),
+    facts: [str(a.description), Array.isArray(a.uses) && a.uses.length ? t("引用公共本体的 {n} 个类型", { n: a.uses.length }) : "", t("所有者是你，建好后是草稿")].filter(Boolean),
     code: [],
   }),
   // 记忆写入（安全复审 H）：团队记忆、或这次对话读到过外部内容后才会要确认；写明记下什么 / 改成什么 / 停用哪条

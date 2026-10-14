@@ -100,7 +100,7 @@ export async function resolveApp(ctx: Context, ref: string): Promise<Resource<Ap
   }
   const key = raw.toLowerCase();
   const hits = (await workspaceAppAssets(ctx)).filter((a) => a.visible && (a.name.toLowerCase() === key || a.data.nameKey === key || a.data.manifest?.name?.toLowerCase() === key));
-  if (!hits.length) fail(404, "找不到应用「{name}」：传 publish_app 返回的 id，或在资产库里确认应用名", { name: ref });
+  if (!hits.length) fail(404, "找不到应用「{name}」：传 publish_app 返回的 id；不确定用户说的是哪个应用时先问用户，不要按名字猜", { name: ref });
   const mine = hits.filter((a) => a.data.ownerId === ctx.userId);
   if (hits.length > 1 && mine.length !== 1)
     fail(409, "有多个叫「{name}」的应用，请传应用 id：{ids}", { name: ref, ids: hits.map((a) => a.id).join(", ") });

@@ -15,6 +15,8 @@ import { SettingPicker } from "./SettingPicker";
 import { PICKABLE_SETTINGS } from "./templateModel";
 import type { OntologyDetail } from "./types";
 
+type WeekStart = "monday" | "sunday";
+
 const supported = (k: "timeZone" | "currency"): string[] => {
   try {
     return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf(k);
@@ -53,11 +55,13 @@ export function SettingsForm({
   values,
   timezone,
   currency,
+  weekStart = "monday",
   focus,
   canEdit,
   onValue,
   onTimezone,
   onCurrency,
+  onWeekStart,
 }: {
   fields: SettingField[];
   values: Record<string, string>;
@@ -68,6 +72,9 @@ export function SettingsForm({
   onValue: (key: string, value: string) => void;
   onTimezone: (v: string) => void;
   onCurrency: (v: string) => void;
+  /** 一周从哪天开始（「上周」「本周」按它切） */
+  weekStart?: WeekStart;
+  onWeekStart?: (v: WeekStart) => void;
 }) {
   const zones = useMemo(() => optionsOf(supported("timeZone"), timezone), [timezone]);
   const currencies = useMemo(() => optionsOf(supported("currency"), currency), [currency]);
@@ -137,6 +144,24 @@ export function SettingsForm({
         <FormRow id="ontology-setting-currency" label={t("币种")} help={t("指标没写币种时，Kumi 按这个币种理解金额。")}>
           {(a11y) => <Pick {...a11y} label={t("币种")} value={currency} options={currencies} onChange={onCurrency} disabled={!canEdit} data-ontology-setting="currency" />}
         </FormRow>
+        {onWeekStart && (
+          <FormRow id="ontology-setting-week-start" label={t("每周开始于")} help={t("问「上周」「本周」时按这天切自然周；「最近 7 天」不受影响。")}>
+            {(a11y) => (
+              <Pick
+                {...a11y}
+                label={t("每周开始于")}
+                value={weekStart}
+                options={[
+                  { value: "monday", label: t("周一") },
+                  { value: "sunday", label: t("周日") },
+                ]}
+                onChange={(v) => onWeekStart(v === "sunday" ? "sunday" : "monday")}
+                disabled={!canEdit}
+                data-ontology-setting="weekStart"
+              />
+            )}
+          </FormRow>
+        )}
       </section>
     </div>
   );
@@ -152,11 +177,12 @@ export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { de
   const [values, setValues] = useState<Record<string, string>>(() => ({ ...(saved?.values ?? {}) }));
   const [timezone, setTimezone] = useState(saved?.timezone || "UTC");
   const [currency, setCurrency] = useState(saved?.currency || "USD");
+  const [weekStart, setWeekStart] = useState<WeekStart>(saved?.weekStart === "sunday" ? "sunday" : "monday");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const fields = useMemo(() => settingFields([detail.data.draft, detail.data.published], saved?.values ?? {}, focus || undefined), [detail.data.draft, detail.data.published, saved, focus]);
   const clean = (v: Record<string, string>) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.trim()]).filter(([, x]) => x));
-  const dirty = JSON.stringify(clean(values)) !== JSON.stringify(clean(saved?.values ?? {})) || timezone !== (saved?.timezone || "UTC") || currency !== (saved?.currency || "USD");
+  const dirty = JSON.stringify(clean(values)) !== JSON.stringify(clean(saved?.values ?? {})) || timezone !== (saved?.timezone || "UTC") || currency !== (saved?.currency || "USD") || weekStart !== (saved?.weekStart === "sunday" ? "sunday" : "monday");
   const guard = useDiscardGuard({ active: dirty && !busy, onDiscard: onClose });
   const missing = fields.filter((f) => f.required && !(values[f.key] ?? "").trim()).length;
   // 定位的那一项滚进视野（抽屉内容区自己滚）
@@ -169,7 +195,7 @@ export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { de
     setBusy(true);
     setError("");
     try {
-      const d = await patchOntology("core", { settings: { values: clean(values), timezone, currency } });
+      const d = await patchOntology("core", { settings: { values: clean(values), timezone, currency, weekStart } });
       guard.release();
       toast.success(t("已保存本体设置，立即生效"));
       onSaved(d);
@@ -213,11 +239,13 @@ export function OntologySettingsDrawer({ detail, focus, onClose, onSaved }: { de
           values={values}
           timezone={timezone}
           currency={currency}
+          weekStart={weekStart}
           focus={focus || undefined}
           canEdit={detail.canEdit}
           onValue={(k, v) => setValues((cur) => ({ ...cur, [k]: v }))}
           onTimezone={setTimezone}
           onCurrency={setCurrency}
+          onWeekStart={setWeekStart}
         />
         {error && (
           <p role="alert" className="m-0 text-ui text-err-fg">

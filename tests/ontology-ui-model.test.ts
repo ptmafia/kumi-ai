@@ -234,3 +234,13 @@ test("变更列表里负责人、分群、引用的公共类型写业务名，�
   const sceneLabels = groupChanges(diffDefs(null, scene), scene, null, core).flatMap((g) => g.items.map((i) => i.label));
   assert.ok(sceneLabels.every((l) => !/\bstore\b/.test(l)), sceneLabels.join(" / "));
 });
+
+test("差异分组（复测 P2）：分群单独一组「分群」，不列在「指标」下面", () => {
+  const def = coreDef();
+  const next = mut(coreDef(), (d) => {
+    (d as { segments?: unknown[] }).segments = [{ name: "low_roas", title: "需要关注的 Meta 活动", on: "ad_campaign", where: "roas < 1.5", description: "ROAS 低于 1.5" }];
+  });
+  const groups = groupChanges(diffDefs(def, next), next, def);
+  assert.deepEqual(groups.map((g) => [g.section, g.label]), [["segments", "分群"]]);
+  assert.equal(groups.find((g) => g.section === "metrics"), undefined);
+});

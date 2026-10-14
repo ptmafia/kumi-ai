@@ -88,6 +88,7 @@ const dict: Record<string, string> = {
   "推荐「{option}」：{reason}": "Recommended: {option} · {reason}",
   "填写你自己的": "Enter your own",
   "推荐理由：{reason}": "Why we recommend it: {reason}",
+  "已按推荐，之后再看": "Using the recommendation, review later",
   "先按推荐，之后再看": "Use the recommendation for now, review later",
   "表单的步骤要是 1–11 的整数": "The form step must be a whole number from 1 to 11",
   "字段「{key}」的推荐理由太长（最多 {n} 个字）": "The reason for the recommendation in \"{key}\" is too long (up to {n} characters)",

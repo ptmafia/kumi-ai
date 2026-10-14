@@ -74,18 +74,33 @@ export function previousPeriod(r: DateRange): DateRange {
   return { from: addDays(r.from, -n), to: addDays(r.from, -1) };
 }
 
-/** 周一是这周的开始 */
-function mondayOf(ymd: string): string {
+/** 一周从哪天开始（本体设置 weekStart；默认周一） */
+export type WeekStart = "monday" | "sunday";
+/** 这周的第一天（按 weekStart） */
+function weekStartOf(ymd: string, ws: WeekStart = "monday"): string {
   const d = dayNo(ymd)!;
-  const dow = (new Date(d * DAY_MS).getUTCDay() + 6) % 7; // 周一 = 0
-  return ymdOf(d - dow);
+  const js = new Date(d * DAY_MS).getUTCDay(); // 周日 = 0
+  const back = ws === "sunday" ? js : (js + 6) % 7;
+  return ymdOf(d - back);
+}
+
+/**
+ * 用户话里的「上周 / 本周」（复测 P1-5：「上周 ROAS 最差的 3 个活动」被按最近 7 天算）：返回对应的预设；
+ * 「最近 7 天 / 过去一周 / 近 7 天」这类滚动说法不算。认不出返回 null。
+ */
+// i18n-ignore：按用户的话认（三语）
+export function weekWordOf(text: string): "last_week" | "this_week" | null {
+  const t = String(text ?? "");
+  if (/(上一?(个)?(周|星期|礼拜)|上週|\blast week\b|\bprevious week\b|先週)/i.test(t)) return "last_week";
+  if (/(本周|这周|這週|本星期|这个星期|这礼拜|\bthis week\b|今週)/i.test(t)) return "this_week";
+  return null;
 }
 
 /**
  * 期间 → 具体日期范围。预设按 tz 的「今天」算：last_N_days 不含今天；this_week / this_month 到今天为止。
  * 不合法（日期写错、开始晚于结束、超过 MAX_PERIOD_DAYS 天、不认识的预设）抛 ExprError（调用方转 400）。
  */
-export function resolvePeriod(p: Period, tz: string, now = Date.now()): DateRange {
+export function resolvePeriod(p: Period, tz: string, now = Date.now(), o: { weekStart?: WeekStart } = {}): DateRange {
   if (typeof p === "string") {
     const today = dateInZone(now, tz);
     const last = (n: number) => ({ from: addDays(today, -n), to: addDays(today, -1) });
@@ -103,9 +118,9 @@ export function resolvePeriod(p: Period, tz: string, now = Date.now()): DateRang
       case "last_90_days":
         return last(90);
       case "this_week":
-        return { from: mondayOf(today), to: today };
+        return { from: weekStartOf(today, o.weekStart), to: today };
       case "last_week": {
-        const from = addDays(mondayOf(today), -7);
+        const from = addDays(weekStartOf(today, o.weekStart), -7);
         return { from, to: addDays(from, 6) };
       }
       case "this_month":
@@ -143,6 +158,6 @@ export function localDate(v: unknown, tz: string): string | null {
 /** 时间桶：day = 日期，week = 那周的周一，month = YYYY-MM */
 export function bucketOf(date: string, grain: Grain): string {
   if (grain === "month") return date.slice(0, 7);
-  if (grain === "week") return mondayOf(date);
+  if (grain === "week") return weekStartOf(date, "monday");
   return date;
 }

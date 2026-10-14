@@ -61,6 +61,8 @@ export type MetricRow = {
   /** 排名问题（order）里的名次（1 起；值为 null 的行没有名次） */
   rank?: number;
 };
+/** 排名截断处的并列：第 firstRank 名起值都是 value，一共 total 个，前 N 里列了 shown 个 */
+export type RankTies = { value: number; total: number; shown: number; firstRank: number };
 export type MetricTotal = { value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
 
 /**
@@ -72,15 +74,24 @@ export type MetricTotal = { value: number | null; numerator?: number | null; den
 export function rankRows(
   rows: MetricRow[],
   o: { order: "asc" | "desc"; limit?: number; multiplier?: number; additive?: boolean },
-): { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal } {
+): { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal; ties?: RankTies } {
   const valued = rows.filter((r) => r.value !== null && r.value !== undefined);
   const empty = rows.filter((r) => r.value === null || r.value === undefined);
   const sign = o.order === "asc" ? 1 : -1;
-  valued.sort((a, b) => sign * (a.value! - b.value!));
+  // 同值时量大的在前（比率按分母：「ROAS 都是 0」时花钱最多的先列；复测 P1-5 第 2 名花费 105、第 3 名 112）
+  const weight = (r: MetricRow) => (typeof r.denominator === "number" ? r.denominator : 0);
+  valued.sort((a, b) => sign * (a.value! - b.value!) || weight(b) - weight(a));
   const ranked = valued.map((r, i) => ({ ...r, rank: i + 1 }));
   if (!o.limit) return { rows: [...ranked, ...empty.map((r) => ({ ...r }))], unranked: empty.length, of: rows.length };
   const top = ranked.slice(0, o.limit);
-  const out = { rows: top, unranked: empty.length, of: rows.length } as { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal };
+  const out = { rows: top, unranked: empty.length, of: rows.length } as { rows: MetricRow[]; unranked: number; of: number; topTotal?: MetricTotal; ties?: RankTies };
+  // 第 N 名和后面的同值（并列）：说清一共几个并列、这里列了几个（复测 P1-5：3 个 ROAS 都是 0，没说有多少个并列 0）
+  const lastValue = top.at(-1)?.value;
+  if (top.length && lastValue !== null && lastValue !== undefined) {
+    const total = ranked.filter((r) => r.value === lastValue).length;
+    const shown = top.filter((r) => r.value === lastValue).length;
+    if (total > shown) out.ties = { value: lastValue, total, shown, firstRank: top.find((r) => r.value === lastValue)!.rank! };
+  }
   if (!top.length || new Set(top.map((r) => r.currency ?? "")).size > 1) return out;
   const sum = (xs: (number | null | undefined)[]) => (xs.every((x) => typeof x === "number") ? tidy((xs as number[]).reduce((a, x) => a + x, 0)) : null);
   if (top.every((r) => r.denominator !== undefined)) {
@@ -432,10 +443,10 @@ export function truncationWarning(c: LiveCoverage | undefined): Note {
 
 type Fetched = { rows: Record<string, unknown>[]; mode: "live" | "stored"; fetchedAt?: number; asOf?: number; truncated: boolean; coverage?: LiveCoverage; platforms: string[]; warnings: Note[]; errors: (LiveSourceError & { source: string })[] };
 
-async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, where: Record<string, unknown>, range: DateRange, tz: string, signal?: AbortSignal): Promise<Fetched> {
+async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, where: Record<string, unknown>, range: DateRange, tz: string, signal?: AbortSignal, aggregate = false): Promise<Fetched> {
   if (t.origin === "source") {
     // 指标的行只进引擎聚合、不进模型：条数上限放宽（liveEngineMaxRows）；这一步本来就会提示「比较慢，可以先去做别的」，时限用慢步骤的（liveSlowTimeoutMs）
-    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal, engine: true, timeoutMs: liveSlowTimeoutMs() });
+    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal, engine: true, timeoutMs: liveSlowTimeoutMs(), ...(aggregate ? { aggregate: true } : {}) });
     return {
       rows: r.rows,
       mode: "live",
@@ -635,6 +646,19 @@ type BaseArgs = {
   crossSide?: boolean;
 };
 
+/**
+ * 这次计算能不能让平台直接按整段日期汇总（复测 P2，live.ts LiveQuery.aggregate）：不按日期分组、不按时间属性筛、度量都是不带筛选的求和、
+ * 度量都按类型自己的时间属性切期间（汇总后的行日期是那一块的第一天，仍落在期间里）。跨对象比率的分母一侧不用。
+ */
+function summable(rt: OntologyRuntime, t: RuntimeType, measures: RuntimeMeasure[], filters: Map<RuntimeMeasure, Expr | null>, a: BaseArgs, dimFilters: { dim: { kind: string; prop?: { name: string } | null } }[]): boolean {
+  // 时间属性要是日期（带时刻的下推时两边各放宽一天，汇总行的日期会落在期间外）
+  if (t.origin !== "source" || a.crossSide || !t.timeProperty || t.properties.find((p) => p.name === t.timeProperty)?.type !== "date") return false;
+  const timeDim = (d: { kind: string; prop?: { name: string } | null } | null | undefined) => !d || d.kind === "date" || (d.kind === "prop" && d.prop?.name === t.timeProperty);
+  if (a.groupBy.some((g) => timeDim(resolveDimension(rt, t.name, g) as never))) return false;
+  if (dimFilters.some((f) => timeDim(f.dim))) return false;
+  return measures.every((x) => x.agg === "sum" && !filters.get(x) && (x.time ?? t.timeProperty) === t.timeProperty);
+}
+
 /** 一个 simple / ratio 指标在一个期间上的结果 */
 async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
   const measures = [m.def.measure ?? m.def.numerator, m.def.type === "ratio" ? m.def.denominator : undefined].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n)!);
@@ -706,7 +730,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
 
   const fetched: Fetched = emptyByFilter
     ? { rows: [], mode: t.origin === "source" ? "live" : "stored", fetchedAt: Date.now(), truncated: false, platforms: [], warnings: pushNotes, errors: [] }
-    : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal);
+    : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal, summable(rt, t, measures, filters, a, dimFilters));
 
   // 维度取值
   const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
@@ -1024,7 +1048,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const tz = def.timezone || rt.settings.timezone || "UTC";
   let range: DateRange;
   try {
-    range = resolvePeriod(input.period, tz);
+    range = resolvePeriod(input.period, tz, Date.now(), { weekStart: rt.settings.weekStart });
   } catch (e) {
     if (e instanceof ExprError) throw new ApiError(400, e.message, { params: e.params, code: "bad_period" });
     throw e;

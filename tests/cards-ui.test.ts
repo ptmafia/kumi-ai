@@ -9,7 +9,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CardView, CARD_BODIES } from "../src/features/cards/CardView.tsx";
 import { CardEnvContext } from "../src/features/cards/CardImage.tsx";
-import { visibleColumns } from "../src/features/cards/bodies/Table.tsx";
+import { columnWidths, visibleColumns } from "../src/features/cards/bodies/Table.tsx";
 import { niceTicks, barPath, labelEvery } from "../src/features/cards/charts/scale.ts";
 import { TOOL_CARDS } from "../src/features/cards/registry.tsx";
 import { buildTurns } from "../src/features/conversation/model.ts";
@@ -242,4 +242,27 @@ test("服务端生成的卡片按界面语言重写标题（N9a-2）：本体动
   const card = (data: Record<string, unknown>) => ({ type: "ontology_action", title: "SERVER", data: { title: "调整日预算", ...data }, sources: [], actions: [], warnings: [] }) as any;
   assert.equal(localizeServerCard(card({ objectTitle: "品牌词 B" })).title, "调整日预算「品牌词 B」");
   assert.equal(localizeServerCard(card({})).title, "调整日预算");
+});
+
+test("表格列宽按内容分（复测 P2：活动名一列和「名次」一样宽，名字折 3–4 行）：名字列最宽，名次、金额列窄", () => {
+  const cols = [
+    { key: "rank", label: "名次", type: "number" as const },
+    { key: "campaign", label: "广告活动", type: "text" as const },
+    { key: "roas", label: "ROAS（平台口径）", type: "number" as const },
+    { key: "spend", label: "花费", type: "currency" as const },
+  ];
+  const rows = [
+    { rank: 1, campaign: "【常规】双十一预热-新客拉新-女装-ASC+", roas: 0, spend: 137.22 },
+    { rank: 2, campaign: "【测试】直播间引流-女装-再营销-08", roas: 0, spend: 111.96 },
+    { rank: 3, campaign: "【常规】秋冬新品-兴趣定向-广泛-02", roas: 0, spend: 105.41 },
+  ];
+  const w = columnWidths(cols, rows);
+  assert.equal(Math.round(w.reduce((a, b) => a + b, 0)), 100);
+  assert.ok(w[1] >= 50, `活动名占一半以上：${w}`);
+  assert.ok(w[0] < 10 && w[3] < 15, `名次、花费窄：${w}`);
+  // 渲染出 colgroup
+  assert.ok(w[2] < 20, `ROAS 列表头可以折行，不按整个表头算宽：${w}`);
+  const html = render(details({ type: "table", title: "t", data: { columns: cols, rows } }));
+  const cg = [...(html.match(/<colgroup>(.*?)<\/colgroup>/)?.[1] ?? "").matchAll(/width:([\d.]+)%/g)].map((m) => Number(m[1]));
+  assert.deepEqual(cg, w, "渲染出同样的 colgroup");
 });

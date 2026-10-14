@@ -341,7 +341,7 @@ const dict: Record<string, string> = {
   "请描述要做的应用": "Describe the app you want",
   "只有能编辑这个应用的人可以把它存为团队模板": "Only people who can edit this app can save it as a team template",
   "这个应用还没有保存源码（例如从资产发布的）：在会话里重新发布一次后再存为模板": "This app has no saved source yet (e.g. it was published from the library). Republish it from a conversation, then save it as a template",
-  "找不到应用「{name}」：传 publish_app 返回的 id，或在资产库里确认应用名": "App \"{name}\" not found. Pass the id returned by publish_app, or check the app name in the Library",
+  "找不到应用「{name}」：传 publish_app 返回的 id；不确定用户说的是哪个应用时先问用户，不要按名字猜": "App \"{name}\" not found. Pass the id returned by publish_app; if you are not sure which app the user means, ask them first instead of guessing by name",
   "有多个叫「{name}」的应用，请传应用 id：{ids}": "Several apps are named \"{name}\". Pass the app id: {ids}",
   "app 与 template 恰好给一个": "Pass exactly one of app or template",
   "这个模板没有源码": "This template has no source",

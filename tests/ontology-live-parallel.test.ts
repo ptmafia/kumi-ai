@@ -66,9 +66,10 @@ test(
   "每页慢、要多页：按天切开并行取（3 天 = 3 路），每天里游标串行；指标计算用长时限，取完不截断",
   withEnv({ ONTOLOGY_LIVE_TIMEOUT_MS: "1000", ONTOLOGY_LIVE_SLOW_TIMEOUT_MS: "8000" }, async () => {
     fake.delayMs.meta = 600;
-    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"] });
+    // 按天看（grain day）才按天取；只要合计时按整段汇总，见最后一个用例
+    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"], grain: "day" });
     assert.equal(out.truncated, false, "不再只取到第一页");
-    assert.equal(out.rows.length, CAMPAIGNS);
+    assert.equal(out.rows.length, CAMPAIGNS * DAYS.length);
     assert.equal(out.total.denominator, 10 * CAMPAIGNS * DAYS.length);
     assert.ok(!out.answerNotes.some((n: string) => n.includes("截断")));
     const calls = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
@@ -100,7 +101,7 @@ test(
   "指标计算到时限：answerNotes 说平台响应慢、在时限内只取到部分，不建议缩小日期范围或加筛选；来源报告给覆盖率",
   withEnv({ ONTOLOGY_LIVE_SLOW_TIMEOUT_MS: "1000" }, async () => {
     fake.delayMs.meta = 600;
-    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"] });
+    const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"], grain: "day" });
     assert.equal(out.truncated, true);
     assert.equal(out.coverage.reason, "deadline");
     assert.equal(out.coverage.rows, 300);
@@ -198,5 +199,44 @@ test(
       delete process.env.INTEGRATION_ENGINE_MAX_BYTES;
       fake.meta.insights.splice(CAMPAIGNS * DAYS.length);
     }
+  }),
+);
+
+test(
+  "来源没写 rangeChunkDays（套包保存失败的老本体，复测 P1-1）：按标准动作的上限（Meta insights 31 天）切块，不整段去取",
+  withEnv({ ONTOLOGY_LIVE_CONCURRENCY: "1" }, async () => {
+    const src = rt.types.get("ad_spend_daily")?.sources?.find((s: { id: string }) => s.id === "meta_insights") as { rangeChunkDays?: number } | undefined;
+    assert.ok(src, "DTC 公共本体有 meta_insights");
+    assert.equal(src!.rangeChunkDays, undefined, "夹具里的 Meta 来源没写 rangeChunkDays（和 3008 上的公共本体一样）");
+    await metricResult(ctx, rt, { metric: "platform_roas", period: { from: "2026-07-01", to: "2026-09-08" } });
+    const spans = fake
+      .callsOf("meta")
+      .filter((c) => c.path.endsWith("/insights"))
+      .map((c) => JSON.parse(c.query.time_range))
+      .map((r: { since: string; until: string }) => (Date.parse(r.until) - Date.parse(r.since)) / 86_400_000 + 1);
+    assert.ok(spans.length >= 3, `70 天至少切 3 块：${JSON.stringify(spans)}`);
+    assert.ok(spans.every((d: number) => d <= 31), `每块不超过 31 天：${JSON.stringify(spans)}`);
+  }),
+);
+
+test(
+  "只要合计（按活动、不按日期）时 Meta insights 按整段汇总取（time_increment=all_days）：调用少、不切块，数字和按天取的一样；按日期分组时照旧按天取（复测 P2）",
+  withEnv({}, async () => {
+    const byCampaign: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"] });
+    const calls = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
+    assert.ok(calls.length > 0 && calls.every((c) => c.query.time_increment === "all_days"), JSON.stringify(calls.map((c) => c.query.time_increment)));
+    assert.equal(new Set(calls.map((c) => c.query.time_range)).size, 1, "3 天一块，不为并行切细");
+    assert.equal(calls.length, 1, "150 个活动、汇总时每页 500：1 页（按天取 450 行、每页 100 要 6 页）");
+    assert.equal(calls[0].query.limit, "500");
+    assert.equal(byCampaign.truncated, false);
+    assert.equal(byCampaign.rows.length, CAMPAIGNS);
+    assert.equal(byCampaign.total.denominator, 10 * CAMPAIGNS * DAYS.length, "花费合计和按天取一样");
+    assert.equal(byCampaign.total.value, 3);
+    // 按日期分组：要按天的数，照旧 time_increment=1
+    fake.reset();
+    const byDay: any = await metricResult(ctx, rt, { metric: "spend", period: RANGE, grain: "day" });
+    const dayCalls = fake.callsOf("meta").filter((c) => c.path.endsWith("/insights"));
+    assert.ok(dayCalls.every((c) => c.query.time_increment === "1"));
+    assert.equal(byDay.rows.length, DAYS.length);
   }),
 );

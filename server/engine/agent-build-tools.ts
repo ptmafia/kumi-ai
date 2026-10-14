@@ -14,6 +14,7 @@ import { repo } from "../db/data-source.ts";
 import { Workspaces } from "../db/entities.ts";
 import { addResource, audit, fail, requireEdit, resource, resources, updateResource, validateResource, agentRefIds, type Context } from "../store";
 import { endBuild, readSessionBuild, setBuildTarget } from "./build-modes.ts";
+import { emit } from "../runtime.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 import { kumiApprovalCap } from "./approval-mode.ts";
 import { workspaceDefaultProvider } from "../default-model.ts";
@@ -395,6 +396,8 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
         }
       }
       await setBuildTarget(t.ctx, t.sessionId, "agent", { id: saved.id, name: saved.name }, t.runId);
+      // 页面刷新资源：@ 选择器、连接与能力里马上就有它
+      emit(t.ctx, t.runId, "agent_saved", { id: saved.id, name: saved.name, published });
       // 发布即收尾（与应用发布一致）：这次运行的工具不撤（收尾说完再结束），下一条消息起回到日常问答；要再改时重新 start_build（带 id）
       if (published && t.build?.active && t.build.kind === "agent") {
         try {

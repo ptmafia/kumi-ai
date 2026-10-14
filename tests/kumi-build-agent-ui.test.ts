@@ -19,6 +19,7 @@ import { buildTurns, type BuildInput } from "../src/features/conversation/model.
 import { createLabeler } from "../src/features/conversation/labels.ts";
 import { workLayout } from "../src/features/conversation/workLayout.ts";
 import { taskTitleOf } from "../shared/final-answer.ts";
+import { runEventEffect } from "../src/features/conversation/runEvents.ts";
 
 const noop = () => {};
 
@@ -105,6 +106,8 @@ test("结果卡：已新建 + 怎么 @ 它 +「打开 Agent」；草稿写发布
   assert.match(savedAgentText({ ...a, status: "draft" }).hint, /发布/);
   assert.equal(parseSavedAgent(JSON.stringify({ ok: false, note: "没有动" })), undefined);
   assert.equal(parseSavedAgent("<harness>error</harness>"), undefined);
+  // 保存后刷新资源：@ 选择器里马上就有它（回放时不重复）
+  assert.deepEqual(runEventEffect({ id: 9, type: "agent_saved", data: { id: "a1" }, createdAt: Date.now() } as any, { afterId: 5, replaySince: null }), { type: "artifactCreated" });
 });
 
 test("工作卡片：过程话与任务标题不露 Markdown 标记", () => {

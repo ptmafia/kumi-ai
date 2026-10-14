@@ -535,10 +535,10 @@ try {
     );
   const chipNames = () => p.locator('[data-composer-chip="attachment"]').evaluateAll((els) => els.map((e) => `${e.getAttribute("title")}:${e.getAttribute("data-attachment-status")}`));
   const allDone = (n) => until(async () => { const c = await chipNames(); return c.length === n && c.every((x) => x.endsWith(":done")); });
-  // ---- 「+」菜单的「让 Kumi 搭」（2026-10-13 二）：只放有权限的项（所有者：五项都有，接入 MCP 只给所有者）；选了是输入框里可移除的标签，
+  // ---- 「+」菜单的「让 Kumi 搭」（2026-10-13 二）：只放有权限的项（所有者：六项都有，接入 MCP 只给所有者）；选了是输入框里可移除的标签，
   //      占位写这种搭建怎么开口；会话页选了再发送 = 先 POST /sessions/:id/build/start，页头变成搭建标签
-  const BUILD_OPTIONS = ["ontology", "integration", "app", "skill", "mcp"];
-  const BUILD_LABELS = ["新建本体", "接入数据", "新建应用", "新建技能", "接入 MCP"];
+  const BUILD_OPTIONS = ["ontology", "integration", "app", "skill", "agent", "mcp"];
+  const BUILD_LABELS = ["新建本体", "接入数据", "新建应用", "新建技能", "新建 Agent", "接入 MCP"];
   /** 1280×800 与 420×800 各截一张到 shotsDir（prepare 在每个尺寸下把界面摆好） */
   const pairShots = async (name, prepare) => {
     for (const [w, h] of [
@@ -569,7 +569,7 @@ try {
     const menu = p.getByRole("menu");
     check((await menu.innerText()).includes("让 Kumi 搭"), "「+」菜单里没有「让 Kumi 搭」分组");
     const ids = await p.locator("[data-build-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-build-option")));
-    check(JSON.stringify(ids) === JSON.stringify(BUILD_OPTIONS), "「让 Kumi 搭」的项不对（所有者应有五项）：" + JSON.stringify(ids));
+    check(JSON.stringify(ids) === JSON.stringify(BUILD_OPTIONS), "「让 Kumi 搭」的项不对（所有者应有六项）：" + JSON.stringify(ids));
     const labels = (await p.locator("[data-build-option]").allInnerTexts()).map((x) => x.trim());
     check(JSON.stringify(labels) === JSON.stringify(BUILD_LABELS), "「让 Kumi 搭」的名字不对：" + JSON.stringify(labels));
     await geometry("首页 + 菜单 1280×800", '[role="menu"]');

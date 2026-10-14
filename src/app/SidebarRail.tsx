@@ -1,8 +1,11 @@
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Clock, Compass, MessagesSquare, MoreHorizontal, PanelLeftOpen, Search } from "lucide-react";
 import { AppIcon } from "@/features/apps/AppIcon";
 import { KumiMark } from "@/components/brand/KumiLogo";
 import { PINNED_VISIBLE } from "@/features/apps/AppSidebarSection";
+import { AppItemMenu, setAppPinned } from "@/features/apps/AppItemMenu";
+import { isMenuKey, pinnedInfo, useCurrentApp, type AppMenuInfo } from "@/features/apps/appMenu";
+import { canEdit } from "./permissions";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -26,6 +29,7 @@ export function RailButton({
   hint,
   active = false,
   toggle = false,
+  className,
 }: {
   label: string;
   onClick: () => void;
@@ -35,6 +39,7 @@ export function RailButton({
   active?: boolean;
   /** 展开 / 收起切换按钮（SidebarFrame 切换后把焦点交给它） */
   toggle?: boolean;
+  className?: string;
 }) {
   return (
     <Tooltip>
@@ -47,7 +52,7 @@ export function RailButton({
           aria-keyshortcuts={keyshortcuts}
           data-sidebar-toggle={toggle || undefined}
           onClick={onClick}
-          className={cn("relative", active && "bg-selected text-ink hover:bg-selected")}
+          className={cn("relative", active && "bg-selected text-ink hover:bg-selected", className)}
         >
           {children}
         </Button>
@@ -89,6 +94,9 @@ export function SidebarRail({
   // 新结果数与标签页标题同一个口径（正在看的、在等你处理的不算）
   const unread = unreadForTitle(data, currentSessionId);
   const pinned = [...(data.apps?.pinned ?? [])].sort((a, b) => a.position - b.position);
+  const current = useCurrentApp();
+  const editor = canEdit(data.workspace.role);
+  const temp = route.name === "app" && current && current.info.ref === route.ref && !pinned.some((p) => p.ref === route.ref) ? { ...current.info, pinned: false } : null;
   return (
     <aside className="flex h-full w-12 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-surface-2 py-2.5">
       {/* 收起时只放标志（展开时是标志 + 字标） */}
@@ -138,10 +146,10 @@ export function SidebarRail({
       ))}
       <Divider />
       {pinned.slice(0, PINNED_VISIBLE).map((p) => (
-        <RailButton key={p.ref} label={p.name} active={route.name === "app" && route.ref === p.ref} onClick={() => go({ name: "app", ref: p.ref })}>
-          <AppIcon name={p.name} iconUrl={p.iconUrl} className="size-4" />
-        </RailButton>
+        <RailApp key={p.ref} app={pinnedInfo(p)} active={route.name === "app" && route.ref === p.ref} canEditWorkspace={editor} refresh={refresh} />
       ))}
+      {/* 正在看的未固定应用：和展开时一样临时出现（虚线框），离开就消失 */}
+      {temp && <RailApp app={temp} active temp canEditWorkspace={editor} refresh={refresh} />}
       {pinned.length > PINNED_VISIBLE && (
         <RailButton label={t("更多应用（{n}）", { n: pinned.length - PINNED_VISIBLE })} onClick={() => go({ name: "apps", tab: "installed" })}>
           <MoreHorizontal />
@@ -155,5 +163,47 @@ export function SidebarRail({
         <AccountMenu data={data} refresh={refresh} onSignedOut={onSignedOut} compact />
       </div>
     </aside>
+  );
+}
+
+/** 图标栏里的一个应用：点开应用；右键、Shift+F10 / 菜单键打开与展开时同一个菜单（向右弹出） */
+function RailApp({ app, active, temp = false, canEditWorkspace, refresh }: { app: AppMenuInfo; active: boolean; temp?: boolean; canEditWorkspace: boolean; refresh: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      ref={wrap}
+      className="relative"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setOpen(true);
+      }}
+      onKeyDown={(e) => {
+        if (!isMenuKey(e)) return;
+        e.preventDefault();
+        setOpen(true);
+      }}
+    >
+      <RailButton
+        label={temp ? t("{name}（正在查看）", { name: app.name }) : app.name}
+        active={active}
+        keyshortcuts="Shift+F10 ContextMenu"
+        onClick={() => go({ name: "app", ref: app.ref })}
+        className={temp ? "border border-dashed border-border-strong" : undefined}
+      >
+        <AppIcon name={app.name} iconUrl={app.iconUrl} className="size-4" />
+      </RailButton>
+      <AppItemMenu
+        app={app}
+        canEditWorkspace={canEditWorkspace}
+        open={open}
+        onOpenChange={setOpen}
+        side="right"
+        onPin={(v) => void setAppPinned(app.ref, v, refresh)}
+        returnFocus={() => wrap.current?.querySelector("button") ?? null}
+      >
+        <span aria-hidden className="pointer-events-none absolute top-0 right-0 size-0" />
+      </AppItemMenu>
+    </div>
   );
 }

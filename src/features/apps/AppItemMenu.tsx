@@ -1,0 +1,103 @@
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { ExternalLink, History, Pencil, Pin, PinOff, Settings, Users } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
+import { patch } from "@/api";
+import { t } from "@/lib/i18n";
+import { appMenuItems, openAppInNewWindow, requestAppAction, type AppMenuAction, type AppMenuInfo } from "./appMenu";
+
+const ICON: Record<AppMenuAction, typeof Pencil> = { iterate: Pencil, pin: Pin, unpin: PinOff, share: Users, versions: History, "open-window": ExternalLink, settings: Settings };
+
+/**
+ * 应用条目的菜单（侧边栏固定的应用、临时出现的应用、收起时图标栏的应用都用这一个）：⋯ 点开，右键 / Shift+F10 / 菜单键也打开同一个菜单。
+ * 条目与顺序见 appMenuItems；没有权限的不显示。打开时焦点在第一项，方向键移动，Esc 关闭并把焦点还给打开它的地方（returnFocus）。
+ */
+export function AppItemMenu({
+  app,
+  canEditWorkspace,
+  open,
+  onOpenChange,
+  onPin,
+  returnFocus,
+  align = "start",
+  side,
+  children,
+}: {
+  app: AppMenuInfo;
+  canEditWorkspace: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPin: (pinned: boolean) => void;
+  /** 从条目本身打开（右键、Shift+F10）时，关闭后焦点回到条目；不给就回到 ⋯ 按钮 */
+  returnFocus?: () => HTMLElement | null;
+  align?: "start" | "end";
+  side?: "bottom" | "right";
+  /** 触发器（⋯ 按钮，或图标栏里看不见的锚点） */
+  children: ReactNode;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  const run = (action: AppMenuAction) => {
+    if (action === "pin" || action === "unpin") onPin(action === "pin");
+    else if (action === "open-window") openAppInNewWindow(app.ref);
+    else requestAppAction(app.ref, action);
+  };
+  const items = appMenuItems(app, { canEditWorkspace });
+  // 不管怎么打开（点 ⋯、右键、键盘），焦点都落在第一项上，方向键直接移动
+  useEffect(() => {
+    if (!open) return;
+    const id = requestAnimationFrame(() => content.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+    return () => cancelAnimationFrame(id);
+  }, [open]);
+  return (
+    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        ref={content}
+        align={align}
+        side={side}
+        collisionPadding={8}
+        className="w-60"
+        onCloseAutoFocus={(e) => {
+          const el = returnFocus?.();
+          if (!el) return;
+          e.preventDefault();
+          el.focus();
+        }}
+      >
+        {items.map((m) => {
+          const Icon = ICON[m.action];
+          return (
+            <Fragment key={m.action}>
+              {m.separated && <DropdownMenuSeparator />}
+              <DropdownMenuItem data-action={m.action} aria-keyshortcuts={m.action === "iterate" ? "E" : undefined} onSelect={() => run(m.action)}>
+                <Icon aria-hidden className="text-ink-2" />
+                <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                {m.hint && (
+                  <DropdownMenuShortcut aria-hidden={m.action === "iterate" || undefined} className="shrink-0 tabular-nums">
+                    {m.hint}
+                  </DropdownMenuShortcut>
+                )}
+              </DropdownMenuItem>
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * 固定 / 取消固定（菜单里的同一项）：立即生效，提示里给「撤销」。原来应用页外框条上的「固定到侧边栏」开关就是这一项。
+ */
+export async function setAppPinned(ref: AppMenuInfo["ref"], pinned: boolean, refresh: () => Promise<void>, undo = true): Promise<void> {
+  try {
+    await patch(`/apps/${encodeURIComponent(ref)}/install`, { pinned });
+    await refresh();
+    if (!undo) return;
+    toast.success(pinned ? t("已固定到侧边栏") : t("已从侧边栏取消固定"), {
+      action: { label: t("undo::撤销"), onClick: () => void setAppPinned(ref, !pinned, refresh, false) },
+    });
+  } catch (e) {
+    toast.error((e as Error).message);
+  }
+}

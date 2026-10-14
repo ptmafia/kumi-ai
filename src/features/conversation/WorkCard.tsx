@@ -48,14 +48,8 @@ function LiveElapsed({ startedAt, waitedMs, waitingSince }: { startedAt: number;
 }
 
 function HeadIcon({ state }: { state: WorkCardModel["state"] }) {
-  if (state === "running")
-    // 静态的墨靛点：运行中在动的只有署名头像的呼吸（docs/ui-patterns.md「运行中与等待」）
-    return (
-      <span className={DOT} role="img" aria-label={t("进行中")}>
-        <span className="size-2 rounded-full bg-accent-ink" />
-      </span>
-    );
-  return <StatusDot status={state === "waiting" ? "awaiting" : state === "done" ? "done" : state === "failed" ? "error" : "stopped"} />;
+  // 进行中是静态小点（与步骤行同一个）：运行中在动的只有署名头像的呼吸（docs/ui-patterns.md「运行中与等待」）
+  return <StatusDot status={state === "running" ? "running" : state === "waiting" ? "awaiting" : state === "done" ? "done" : state === "failed" ? "error" : "stopped"} />;
 }
 
 /** 一句过程话那一行：点开是它下面的工具步骤（原来的步骤详情） */
@@ -136,6 +130,7 @@ export const WorkCard = memo(function WorkCard({
   const listId = useId();
   const title = workTitle(card, task, who);
   const n = workStepNumber(card);
+  const failed = card.rows.reduce((k, r) => k + r.steps.filter((x) => x.status === "error" && !x.retried).length, 0);
   const waitText = activity?.kind === "question" ? activity.text : card.state === "waiting" ? (activity?.text ?? t("等待你确认")) : null;
   const meta = live ? (
     <>
@@ -150,7 +145,8 @@ export const WorkCard = memo(function WorkCard({
       ) : null}
     </>
   ) : (
-    [stepsText(card.rows.length), durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
+    // 收起时也看得出有没做成的步骤（中性色，与原来步骤组的摘要同一规则：Kumi 自己改好重试过的不算）
+    [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;

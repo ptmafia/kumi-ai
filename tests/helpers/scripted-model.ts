@@ -7,7 +7,7 @@ import { ASK_REMINDERS, CREDITS_REMINDERS, FAIL_REMINDERS, LOOP_REMINDERS, TOOL_
 export type ScriptedCall = { id: string; name: string | ((tools: string[]) => string | undefined); args: unknown };
 /** reasoning：OpenAI 兼容协议下先流一段 reasoning_content（推理块），用来验证跨服务商切换时的历史转换 */
 /** calls 可以同时带 text：先流文字再发调用（同一条回复里先写一段话再调工具） */
-export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: string }) & {
+export type ScriptedReply = ({ text: string } | { calls: ScriptedCall[]; text?: string; /** 先流文字、停这么久再发调用（毫秒）：模拟「写完一句过程话再动手」，工作卡片走查截进行中用 */ callsDelayMs?: number }) & {
   reasoning?: string;
   /** 报给 harness 的输入 tokens（默认 5）：测 compaction 阈值用 */ usage?: number;
   /** 报给 harness 的输出 tokens（默认 3）：重放「生成了工具调用、服务商却只送回文字」时用（第七轮真实模型走查） */ outputTokens?: number;
@@ -108,6 +108,7 @@ export async function startScriptedModel() {
     if (reply.reasoningDelayMs) await sleep(reply.reasoningDelayMs);
     if ("calls" in reply) {
       if (reply.text) chunk({ content: reply.text });
+      if (reply.callsDelayMs) await sleep(reply.callsDelayMs);
       reply.calls.forEach((c, index) => {
         const name = typeof c.name === "function" ? c.name(input.tools) : c.name;
         chunk({ tool_calls: [{ index, id: c.id, type: "function", function: { name, arguments: typeof c.args === "string" ? c.args : JSON.stringify(c.args) } }] });

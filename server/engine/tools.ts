@@ -22,7 +22,7 @@
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
 import { taskTitleTool } from "./task-title.ts";
-import { TASK_TITLE_TOOL } from "../../shared/final-answer.ts";
+import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
 import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
@@ -1593,12 +1593,6 @@ export async function compileTools(
     tools.push(createArtifact);
   }
 
-  // 任务标题（工作卡片的标题，server/engine/task-title.ts）：每次运行都有，不需要确认、幂等、不碰数据（本体评估只留白名单里的工具，不含它）
-  tc.labels.set(TASK_TITLE_TOOL, "任务标题");
-  tc.approvalPolicy.set(TASK_TITLE_TOOL, () => false);
-  markIdempotent(tc, TASK_TITLE_TOOL, true);
-  tools.push(taskTitleTool() as unknown as KumiTool<ToolContext>);
-
   // 交互卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）：show_card 纯展示，不需要确认、幂等。
   // 按运行的可用性提供（API Key、应用发起的运行没有；Agent 关了「交互卡片」也没有，server/engine/interactive.ts）。
   const ui = await uiAvailability(tc, memoryCfg);
@@ -2876,6 +2870,15 @@ export async function compileTools(
         tools.push(tableInsertTool, tableUpdateTool);
       }
     }
+  }
+
+  // 任务标题（工作卡片的标题，server/engine/task-title.ts）：有取数类工具时才有（一个工具都没有、只能展示的不需要），放在最后；
+  // 不需要确认、幂等、不碰数据（本体评估只留白名单里的工具，不含它）
+  if (tools.some((x) => isFetchTool(x.name)) && !tools.some((x) => x.name === TASK_TITLE_TOOL)) {
+    tc.labels.set(TASK_TITLE_TOOL, "任务标题");
+    tc.approvalPolicy.set(TASK_TITLE_TOOL, () => false);
+    markIdempotent(tc, TASK_TITLE_TOOL, true);
+    tools.push(taskTitleTool() as unknown as KumiTool<ToolContext>);
   }
 
   // 主助手 Kumi：集成动作改为按需加载（load_integration），首轮不激活；在这里做是为了搭建模式切换后重编译（applyBuildTools）时一并更新

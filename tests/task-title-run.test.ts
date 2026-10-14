@@ -80,7 +80,8 @@ test("set_task_title：每次运行都有；和第一个动作同一次回复不
 
   // 读这段会话（会话资产）只列最终回答，不列过程话
   const { conversationText } = await import("../server/engine/workspace-assets.ts");
-  const ctx = { workspaceId: app.workspace, userId: app.userId, role: "owner" as const };
+  const me = (await app.request("/bootstrap")).body.user.id as string;
+  const ctx = { workspaceId: app.workspace, userId: me, role: "owner" as const };
   const text = await conversationText(ctx as any, { id: sessionId, name: "报时", updatedAt: Date.now() } as any);
   assert.match(text, /现在是下午三点/);
   assert.doesNotMatch(text, /我先查一下/);

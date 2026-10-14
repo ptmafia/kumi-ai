@@ -1,7 +1,7 @@
 /**
  * K-37：工具失败在会话里要看得见——收起的摘要行用中性色写出失败数，展开后只有失败的那一步带失败标记、详情里写原因；发布失败给失败卡片。
  * 运行本身正常完成时，回答下方不再加运行级别的「N 个步骤失败」提示（用户反馈：会让人以为整个 Agent 运行失败了）；
- * 运行级别的错误只在运行失败 / 出错 / 超时时由署名后的「没能完成」说明。
+ * 运行级别的错误只在运行失败 / 出错 / 超时时说明：有工作卡片时写在卡片标题「没做完：原因」（docs/ui-patterns.md「工作卡片」），没有卡片时署名后「没能完成」。
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -69,11 +69,14 @@ test("运行正常完成、有回答时：回答下方不出现运行级别的�
   const html = render([step(), failed, step({ status: "error", result: "x" })], "completed");
   assert.doesNotMatch(html, /个步骤失败|以上面的步骤为准/);
   assert.doesNotMatch(html, /data-run-ended/);
-  assert.match(html, /3 个步骤 · [^<]*2 个失败/);
+  // 失败数在工作卡片收起的一行里（中性色），不是红色的运行级提示
+  assert.match(html, /data-work-state="done"[\s\S]*3 步 · 2 个失败/);
 });
 
-test("运行本身失败（出错、超时都记为 failed）：署名后仍写「没能完成」", () => {
-  assert.match(render([failed], "failed"), /data-run-ended="failed"[\s\S]*没能完成/);
+test("运行本身失败（出错、超时都记为 failed）：工作卡片写「没做完」（红色），署名后不重复", () => {
+  const html = render([failed], "failed");
+  assert.match(html, /data-work-state="failed"[\s\S]*没做完/);
+  assert.doesNotMatch(html, /data-run-ended/);
 });
 
 test("failedPublishes：发布应用失败的步骤", () => {

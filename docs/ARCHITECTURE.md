@@ -244,7 +244,8 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - 读资产的工具：`read_reference`、`query_table`、`search_assets`、`read_attachment`（工具里打码）；`@` 引用内联的正文（`references.ts`）；
 - 这条消息内联的文本附件正文（`uploads.ts` 的 `attachmentsBlock`）；
 - MCP 工具结果、沙箱 `bash` / `read` 的输出：统一的 afterTool（`server/engine/durable/external.ts` 的 `maskExternalResult`，只改文字块与 `details`，图片不动；沙箱里的文件本身不改，模型读到的是打码后的样子——按读到的内容 `edit` 含邮箱 / 电话的行会对不上）；
-- 本体对象读出按属性的 `pii` 打码（见「本体」）；运行追踪 / 日志里的错误文本同样过一遍（见「运行追踪」）。
+- 本体对象读出按属性的 `pii` 打码（见「本体」）；
+- 运行追踪的错误文本（`spans.error`，`server/engine/telemetry.ts` 的 `recordSpan`）、结构化日志的错误字段（`server/log.ts`，`err` / `error`）、服务端直接 `console.warn` / `console.error` 的报错（启动时 `maskConsoleErrors` 包一层）：密钥脱敏之外同样打码（安全复审 Q）。
 不在范围：系统集成动作的原始返回（`int_*`，本体实时查询按属性打码）、HTTP 自定义工具的返回、模型自己写出的文字。门槛 I07（文件里的手机号在回答里打码）的含义不变。
 
 ## 工作空间资产：按意图检索与读取

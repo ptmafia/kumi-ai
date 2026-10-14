@@ -497,3 +497,35 @@ test("P：评估读对话时一律遮住个人记忆（对话会发给评判模�
   assert.match(JSON.stringify(await readSessionDetail(ctxA, sid)), /SEC777/, "主人自己读得到");
   assert.doesNotMatch(JSON.stringify(await readSessionDetail(ctxA, sid, { maskMemory: true })), /SEC777/, "评估读的是遮住的");
 });
+
+test("Q：运行追踪的错误文本与日志里的错误过个人信息打码（同时保留密钥脱敏）", async () => {
+  const { recordSpan, readSpans } = await import("../server/engine/telemetry.ts");
+  const { createLogger, maskConsoleErrors } = await import("../server/log.ts");
+  const runId = await runKumi(A, []);
+  await waitRunRow(runId);
+  recordSpan({ workspaceId: ws, runId }, { parentId: null, name: "test.error", startedAt: Date.now(), endedAt: Date.now(), status: "error", error: "调用失败：客户 13812345678 / lilei@example.com" });
+  let spans: { name: string; error: string | null }[] = [];
+  for (let n = 0; n < 100 && !spans.some((s) => s.name === "test.error"); n++) {
+    spans = await readSpans(ctxA, runId);
+    await new Promise((res) => setTimeout(res, 20));
+  }
+  const err = spans.find((s) => s.name === "test.error")?.error ?? "";
+  assert.ok(err, "记下了错误");
+  assert.doesNotMatch(err, /13812345678|lilei@example\.com/);
+  const lines: string[] = [];
+  const log = createLogger({ format: "json", write: (l) => lines.push(l) });
+  log.error("外部服务报错", { err: new Error("手机号 13812345678 已存在 sk-abcdefghijklmnop") });
+  assert.doesNotMatch(lines.join("\n"), /13812345678|sk-abcdefghijklmnop/);
+  // 直接 console.warn 的报错：启动时包一层
+  const seen: unknown[][] = [];
+  const realWarn = console.warn;
+  console.warn = (...a: unknown[]) => void seen.push(a);
+  try {
+    delete (console as { __kumiMasked?: boolean }).__kumiMasked;
+    maskConsoleErrors();
+    console.warn("[tools] 失败：" + "邮箱 hanmei@example.com");
+    assert.doesNotMatch(String(seen[0]?.[0]), /hanmei@example\.com/);
+  } finally {
+    console.warn = realWarn;
+  }
+});

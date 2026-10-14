@@ -2525,10 +2525,8 @@ export async function compileTools(
       parameters: openAppProjectParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
-        const env = await sandboxEnvOf(toolContext);
-        if (!env)
-          return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         await check(toolContext, context);
+        // 先认目标、再开沙箱：不是这个对话的应用就不用等沙箱
         // 只打开这个对话的应用、或用户这一轮明确点名 / 在提问卡上选了的应用（2026-10-14 晚复测 P0，server/engine/apps/session-target.ts）
         if (params.app) {
           const { checkAppTarget, unbuiltTargetNote } = await import("./apps/session-target.ts");
@@ -2548,6 +2546,9 @@ export async function compileTools(
           if (!verdict.ok) return refusal(verdict.note);
           params = { ...params, app: app.id };
         }
+        const env = await sandboxEnvOf(toolContext);
+        if (!env)
+          return { content: [{ type: "text", text: "沙箱不可用，无法恢复源码。" }], details: {}, isError: true } as AgentToolResult<Record<string, never>>;
         const opened = await openProject(toolContext.ctx, env, params, context);
         const build = opened.hasPackageJson ? `cd ${opened.path} && npm install && npm run build` : "（纯静态项目，不需要构建）";
         const publishPath = opened.hasPackageJson ? `${opened.path}/dist` : opened.path;

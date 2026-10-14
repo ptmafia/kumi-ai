@@ -6,6 +6,7 @@ import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
 import type { AppSettings, AppSummary, AppVersion, Bootstrap } from "../../../../shared/types";
 import type { AppSettingsSection } from "@/app/routes";
 import { go } from "@/app/useRoute";
+import { usePageTitle } from "@/app/pageTitle";
 import { canRun } from "@/app/permissions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -109,6 +110,8 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
   const [adding, setAdding] = useState("");
   const headings = useRef<Record<string, HTMLHeadingElement | null>>({});
   const workspaceApp = appRef.startsWith("res:");
+  // 标签页标题：「应用设置 · <应用名> · Kumi」（名字没加载出来时用路由给的「应用设置」）
+  usePageTitle(settings ? t("应用设置 · {name}", { name: settings.detail.name }) : null);
   const canEditWorkspace = canRun(data.workspace.role);
 
   const loadVersions = useCallback(async () => {
@@ -236,7 +239,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
       if (grant) toast.success(t("已允许「{scope}」", { scope: label }));
       else
         toast.success(t("已撤回「{scope}」：应用再用到这项会被拒绝", { scope: label }), {
-          action: { label: t("撤销"), onClick: () => void setScope(scope, true, label) },
+          action: { label: t("undo::撤销"), onClick: () => void setScope(scope, true, label) },
         });
     } catch (e) {
       toast.error((e as Error).message);
@@ -582,7 +585,7 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
           ) : (
             <>
               <Button size="sm" variant="ghost" disabled={saving} onClick={() => setDraft(base)}>
-                {t("撤销")}
+                {t("undo::撤销")}
               </Button>
               <Button size="sm" disabled={saving || !!problem} onClick={() => void save()}>
                 {saving && <Spinner aria-hidden className="size-3.5" />}

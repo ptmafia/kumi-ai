@@ -50,6 +50,8 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "apps":
     case "app":
       return t("探索应用");
+    case "appSettings":
+      return t("应用设置");
     case "store":
       return PLATFORM_LABEL.store;
     case "subscriptions":

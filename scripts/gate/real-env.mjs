@@ -92,6 +92,17 @@ function usageSince(dbFile, since) {
   }
 }
 
+/** 这个工作空间的记忆整理任务：正在跑的、一分钟内到点（含已到点还没被认领的）的个数（scheduled_jobs，kind = memory） */
+function memoryJobsOf(dbFile, workspaceId) {
+  const db = new DatabaseSync(dbFile, { readOnly: true });
+  try {
+    const r = db.prepare("SELECT coalesce(sum(status = 'running'), 0) running, coalesce(sum(status = 'idle' AND nextRunAt <= ?), 0) dueSoon FROM scheduled_jobs WHERE workspaceId = ? AND kind = 'memory'").get(Date.now() + 60_000, workspaceId);
+    return { running: Number(r.running), dueSoon: Number(r.dueSoon) };
+  } finally {
+    db.close();
+  }
+}
+
 function providerName(dbFile, id) {
   if (!id) return undefined;
   const db = new DatabaseSync(dbFile, { readOnly: true });
@@ -219,6 +230,7 @@ export async function runRealRows({ rows, A, SRC, OUT, REPO, log, part }) {
     const { results, stopped } = await runAll(cases, {
       client, gate, ui, fake, assets: seed.assets ?? {}, ownerMemories: seed.memories?.ownerContents ?? [], dataNames: dataNamesOf(seed, fake), total: cases.length * (A.repeatOnly ? 1 : A.repeats), repeatOnly: A.repeatOnly, ratioIds: rows.filter((r) => r.ratio && r.ratio.kind !== "langGap").map((r) => r.id).concat(ids.has("K06") ? ["D06", "D07", "D08"] : []), repeats: A.repeats, concurrency: A.concurrency, maxInput: stopLine, timeoutMs: 6 * 60_000,
       usage: () => usageSince(dbFile, since),
+      memoryJobs: () => memoryJobsOf(dbFile, seed.workspaceId ?? WORKSPACE),
       onResult: (r, n, total) => {
         writeFileSync(join(root, "attempts.jsonl"), JSON.stringify(r) + "\n", { flag: "a" });
         if (r.pass) passed++;

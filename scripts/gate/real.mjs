@@ -178,7 +178,10 @@ export async function runAttempt(kase, ctx) {
   }
   // 靠所有者种子记忆的题（A03「说 ROAS 默认用平台口径」、H01「先给结论再给数据」）：每次之前把林夏的记忆恢复成种子那几条。
   // H07-3「别用平台口径了…」会被记忆整理成长期偏好、改写种子记忆，留着的话下一次 A03 的前提就不在了（2026-10-14 最终跑表 sonnet 第 3 轮）
-  if ((kase.asUser ?? "owner") === "owner" && (kase.expect?.sources ?? []).some((x) => x.kind === "memory") && ctx.ownerMemories?.length) {
+  // 恢复之前等记忆整理空闲（复核 8）：后台整理在别的运行结束 30 分钟后改写记忆，恢复与这次注入之间不能有它插进来
+  if (needsSeedMemory(kase) && ctx.ownerMemories?.length) {
+    const waited = await waitMemoryIdle(ctx.memoryJobs);
+    if (waited) notes.push(waited);
     const note = await restoreMemories(c, ctx.ownerMemories);
     if (note) notes.push(note);
   }
@@ -403,10 +406,33 @@ export async function restoreMemories(c, want) {
   return missing.length || spare.length ? `恢复种子记忆：改回 ${missing.length} 条、删掉 ${spare.length} 条（${spare.map((m) => m.content).join(" / ").slice(0, 160)}）` : "";
 }
 
+/**
+ * 靠所有者种子记忆当前提的题（复核 8）：所有者的、出处里要有记忆的（A03「说 ROAS 默认用平台口径」、H01「先给结论再给数据」），
+ * 以及前提是「种子记忆里是平台口径、这次明说归因口径」的 H07。每次之前恢复种子记忆，并且串行跑。
+ */
+export const needsSeedMemory = (k) => (k.asUser ?? "owner") === "owner" && ((k.expect?.sources ?? []).some((x) => x.kind === "memory") || k.gateId === "H07");
+
+/**
+ * 等这个工作空间的记忆整理空闲：没有正在跑的整理、一分钟内也没有到点要跑的（check 返回 { running, dueSoon }，由 real-env 读副本库的 scheduled_jobs）。
+ * 空闲直接返回 ""；等过返回说明；等到 timeoutMs 仍不空闲照样往下跑，返回说明（写进这次的 notes，复核时看得到）。
+ */
+export async function waitMemoryIdle(check, { sleepMs = 2000, timeoutMs = 5 * 60_000 } = {}) {
+  if (!check) return "";
+  const t0 = Date.now();
+  let waited = false;
+  for (;;) {
+    const s = await check();
+    if (!s.running && !s.dueSoon) return waited ? `等记忆整理空闲 ${Math.round((Date.now() - t0) / 1000)} 秒` : "";
+    if (Date.now() - t0 >= timeoutMs) return `等了 ${Math.round((Date.now() - t0) / 1000)} 秒记忆整理仍不空闲（正在跑 ${s.running}、即将跑 ${s.dueSoon}），照样恢复种子记忆后开始`;
+    waited = true;
+    await sleep(sleepMs);
+  }
+}
+
 /** 并发跑一组 (题, 次数)；预算到了就停（剩下的记「未跑：预算」） */
 /** 要串行、并在每次之前把假平台恢复成初始数据的题：会真的改假平台（E 类、带确认的）、会写 / 删同一个人的记忆（H03 / H04 / H07） */
-// H07 会把「这次用归因口径」整理进林夏的记忆：串行跑，不和靠种子记忆的 A03 / H01 同时进行
-export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04", "H07"].includes(k.gateId) || k.onApproval === "approve";
+// 读所有者种子记忆的题（A03 / H01 / H07）串行：别的运行里的 update_memory、remember 不能在恢复与注入之间改写它（复核 8）
+export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04", "H07"].includes(k.gateId) || k.onApproval === "approve" || needsSeedMemory(k);
 
 export async function runAll(cases, ctx) {
   const results = [];

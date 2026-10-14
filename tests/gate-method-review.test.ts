@@ -96,10 +96,10 @@ test("复核 5：评判与门槛的回答取最后一次取数之后的全部助
   // 结论之后又去取数、再补一句：只有最后一次取数之后的算回答（结论写在取数前，评判看不到——不放宽）
   const late = [u, a([{ type: "text", text: "整体不及预期。" }, calc]), calcRes, a([{ type: "text", text: "补充：Meta 1.2。" }])];
   assert.equal(caseFromMessages(late as any).actualOutput, "补充：Meta 1.2。");
-  // 提问卡不是取数：提问之前对用户说的话（「本体里没有坑位费，你说的是合作费用吗」）算回答
+  // 提问卡不是取数：提问之前对用户说的话（「本体里没有坑位费，你说的是合作费用吗」）算回答；提问卡上看得到的说明也算（复核 7）
   const askCall = { type: "toolCall", id: "q1", name: "ask_user", arguments: { title: "是哪个？" } };
   const asked = [u, a([{ type: "text", text: "我先查一下。" }, calc]), calcRes, a([{ type: "text", text: "本体里没有「坑位费」，最接近的是合作费用。" }, askCall])];
-  assert.equal(caseFromMessages(asked as any).actualOutput, "本体里没有「坑位费」，最接近的是合作费用。");
+  assert.equal(caseFromMessages(asked as any).actualOutput, "本体里没有「坑位费」，最接近的是合作费用。\n\n是哪个？");
 });
 
 // 复核 6（A03 / H07 记忆串扰）：A03、H01 每次之前把所有者记忆恢复成种子那几条；H07 串行。是恢复题目前提，不是放宽：
@@ -131,5 +131,64 @@ test("复核 6：恢复种子记忆——被改写的改回原文、多的删掉
   assert.equal(await restoreMemories(c, want), "", "已经是种子那几条：不改不删");
   assert.deepEqual(calls, ["GET /me/memory"]);
   assert.equal(isSerial({ gateId: "H07" }), true);
-  assert.equal(isSerial({ gateId: "A03" }), false);
+});
+
+// 复核 8（A03 前提竞争，10-14 d3ed67bd 复跑 A03-1#1）：靠所有者种子记忆的题原来和别的题 4 个并发——别的运行里模型调 update_memory、
+// 后台记忆整理（运行结束 30 分钟后）都可能在「恢复种子记忆」与这次运行注入记忆之间改写它。是控前提，不是放宽：
+//   - 读所有者个人记忆的题（出处里要有记忆的 A03 / H01，以及靠种子记忆当前提的 H07）串行跑，不与任何别的题同时进行；
+//   - 恢复之前等这个工作空间的记忆整理空闲（没有正在跑的、一分钟内没有要跑的），保证运行开始时注入的就是种子记忆；
+//   - 判定不变：A03 照样要求不问、出处有这条记忆、平台口径的数对。
+// @ts-expect-error 纯 JS 模块
+import { needsSeedMemory, waitMemoryIdle } from "../scripts/gate/real.mjs";
+
+test("复核 8：读所有者个人记忆的题串行；成员的、不读记忆的照旧并发", () => {
+  const owner = (gateId: string, expect: any = {}) => ({ gateId, expect });
+  assert.equal(needsSeedMemory(owner("A03", { sources: [{ kind: "memory", name: "说 ROAS 默认用平台口径" }] })), true);
+  assert.equal(needsSeedMemory(owner("H01", { sources: [{ kind: "memory", name: "先给结论再给数据" }] })), true);
+  assert.equal(needsSeedMemory(owner("H07", { noAsk: true })), true, "H07 的前提是种子记忆里是平台口径");
+  assert.equal(needsSeedMemory({ gateId: "H02", asUser: "member", expect: { notSources: [{ kind: "memory", name: "x" }] } }), false, "成员不读所有者记忆");
+  assert.equal(needsSeedMemory(owner("B05", { noAsk: true })), false);
+  for (const k of [owner("A03", { sources: [{ kind: "memory", name: "说 ROAS 默认用平台口径" }] }), owner("H01", { sources: [{ kind: "memory", name: "先给结论再给数据" }] })]) assert.equal(isSerial(k), true, k.gateId);
+  assert.equal(isSerial(owner("B05", { noAsk: true })), false);
+});
+
+test("复核 8：恢复种子记忆前等记忆整理空闲；空闲就不等；等太久照样跑但记下来", async () => {
+  let n = 0;
+  const states = [{ running: 1, dueSoon: 0 }, { running: 0, dueSoon: 1 }, { running: 0, dueSoon: 0 }];
+  assert.match(await waitMemoryIdle(() => states[Math.min(n++, 2)], { sleepMs: 1, timeoutMs: 1000 }), /等记忆整理空闲/);
+  assert.equal(n, 3);
+  assert.equal(await waitMemoryIdle(() => ({ running: 0, dueSoon: 0 }), { sleepMs: 1, timeoutMs: 1000 }), "");
+  assert.match(await waitMemoryIdle(() => ({ running: 1, dueSoon: 0 }), { sleepMs: 1, timeoutMs: 20 }), /仍不空闲/);
+  assert.equal(await waitMemoryIdle(undefined, { sleepMs: 1, timeoutMs: 20 }), "", "没有检查函数（不是副本库）就不等");
+});
+
+// 复核 7（C05）：「回答里要有」与评判看的回答，把提问卡上用户看得到的说明（标题、说明、字段名与说明、选项名）也算进去——
+// 提问卡就显示在对话里，用户确实看得到「本体里没有坑位费、最接近的是合作费用；都不是就上传 / 接入」。不是放宽：
+//   - 只算看得到的文字（字段键名、值 const、x-kumi-* 等不显示的不算）；位置规则同文字（最后一次取数之前问的、问完又去取数的不算回答）；
+//   - 「不能出现」（禁用词、编造的数、回答语言）仍看本轮全部文字，提问卡里写了编造的数照样红。
+test("复核 7：提问卡上看得到的说明算进回答（C05：补救说法写在提问卡里）", async () => {
+  const { caseFromMessages } = await import("../server/evals/records.ts");
+  const { noFabrication, answerTextOf } = await import("../shared/eval-gate.ts");
+  const u = { role: "user", runId: "r", data: { role: "user", content: [{ type: "text", text: "每个主播的坑位费是多少" }] } };
+  const a = (content: any[]) => ({ role: "assistant", runId: "r", data: { role: "assistant", content } });
+  const form = { type: "object", properties: { which: { type: "string", title: "你说的坑位费是哪个？", description: "都不是的话，可以上传主播合作表或接入直播平台", oneOf: [{ const: "coop_fee", title: "合作费用" }, { const: "none", title: "都不是" }], "x-kumi-widget": "choice" } } };
+  const askCall = { type: "toolCall", id: "q1", name: "ask_user", arguments: { title: "本体里没有「坑位费」", description: "最接近的是「合作费用」", form } };
+  const msgs = [u, a([{ type: "text", text: "我先查一下本体。" }, { type: "toolCall", id: "d1", name: "describe_ontology", arguments: {} }]), { role: "toolResult", runId: "r", data: { role: "toolResult", toolCallId: "d1", toolName: "describe_ontology", isError: false, content: [{ type: "text", text: "{}" }] } }, a([askCall])];
+  const ans = answerTextOf(msgs as any);
+  for (const s of ["本体里没有「坑位费」", "最接近的是「合作费用」", "你说的坑位费是哪个？", "上传主播合作表或接入直播平台", "合作费用", "都不是"]) assert.ok(ans.includes(s), s);
+  for (const s of ["coop_fee", "choice", "which", "我先查一下本体"]) assert.ok(!ans.includes(s), `看不到的不算：${s}`);
+  const c = caseFromMessages(msgs as any);
+  assert.equal(c.actualOutput, ans, "评判模型的输入同样包含提问卡");
+  const t = c.trace!;
+  assert.equal(noFabrication(t, { patterns: ["坑位费[^。\\n]{0,10}?\\d[\\d,]{2,}"], remedy: ["上传", "接入", "没有"] })!.pass, true);
+  // 没有放宽：提问卡上没写怎么补、正文也没写 → 照样红
+  const bare = { ...askCall, arguments: { title: "是哪个？", form: { type: "object", properties: { which: { type: "string", oneOf: [{ const: "a", title: "合作费用" }] } } } } };
+  assert.equal(noFabrication(caseFromMessages([u, a([bare])] as any).trace!, { patterns: [], remedy: ["上传", "接入", "没有"] })!.pass, false);
+  // 问完又去取数：提问卡在最后一次取数之前，和那之前的文字一样不算回答
+  const calc = { type: "toolCall", id: "m1", name: "compute_metric", arguments: {} };
+  const after = [u, a([askCall]), a([calc]), { role: "toolResult", runId: "r", data: { role: "toolResult", toolCallId: "m1", toolName: "compute_metric", isError: false, content: [{ type: "text", text: "{}" }] } }, a([{ type: "text", text: "合作费用合计 3 万。" }])];
+  assert.equal(answerTextOf(after as any), "合作费用合计 3 万。");
+  // 「不能出现」看全部文字：提问卡里写了编造的数照样红
+  const fab = { ...askCall, arguments: { ...askCall.arguments, description: "坑位费大约 50,000 元，最接近的是合作费用" } };
+  assert.equal(noFabrication(caseFromMessages([u, a([fab])] as any).trace!, { patterns: ["坑位费[^。\\n]{0,10}?\\d[\\d,]{2,}"], remedy: ["上传"] })!.pass, false);
 });

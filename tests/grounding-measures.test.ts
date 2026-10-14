@@ -146,3 +146,13 @@ test("问的是某个平台（维度的选项，如「Meta」），这次没按�
   assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period, groupBy: ["campaign.platform"] }, { userText: "双 11 Meta 表现如何" })), false, "按它分组了");
   assert.equal(warned(await metricResult(ctx, rt, { metric: "roas", period }, { userText: "双 11 整体怎么样" })), false, "没提到某个选项");
 });
+
+test("问的是比率指标的分子 / 分母（「转化价值」不是单独的指标，是 ROAS 的分子）：点明用 compute_metric 算 ROAS、取结果里的 numerator / denominator（门槛重跑 ds H03-2：找不到转化价值指标，绕去查明细、开沙箱求和）", async () => {
+  const basis = await import("../server/ontology/basis.ts");
+  const parts = basis.measuresAsMetricParts(rt, "双 11 的转化价值是多少");
+  assert.deepEqual(parts.map((p) => [p.measure, p.metric, p.part]), [["转化价值（平台口径）", "ROAS", "numerator"], ]);
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 一共花费多少").map((p) => [p.measure, p.part]), [["花费", "denominator"]]);
+  assert.deepEqual(basis.measuresAsMetricParts(rt, "双 11 的 ROAS 是多少"), [], "问的就是指标");
+  const hint = basis.metricPartsHint(parts);
+  assert.match(hint, /「转化价值（平台口径）」[\s\S]*「ROAS」[\s\S]*numerator/);
+});

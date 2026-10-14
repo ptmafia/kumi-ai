@@ -7,7 +7,7 @@
 import { runOf } from "./run-context.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
-import { basisField, basisInputs, basisPlacement, memoryResolvedFamilies, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
+import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
 import { buildIntentHint } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
@@ -68,6 +68,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     for (const n of scopeIds ? metricsNamedBySynonym(tc.ontology, userText, scopeIds) : [])
       // i18n-ignore：给模型看的提示
       parts.push(`用户说的「${n.term}」就是${n.metric.scenarioTitle ? `「${n.metric.scenarioTitle}」里` : "公共本体里"}的指标「${n.metric.def.title}」（${n.metric.name}，本体里登记的同义词）：直接用它算，不用问指的是哪个指标；回答里写明按「${n.metric.def.title}」算。`);
+    // 问的是比率指标的分子 / 分母（「转化价值」）：点明算哪个指标、取 numerator / denominator（门槛重跑 ds H03-2）
+    const partsAsked = measuresAsMetricParts(tc.ontology, userText, scopeIds ?? undefined);
+    if (partsAsked.length) parts.push(metricPartsHint(partsAsked));
     const cands = candidateScenes(tc);
     const ids = cands.length ? new Set([...cands.map((e) => e.id), ...(tc.ontology.core ? [tc.ontology.core.id] : [])]) : undefined;
     // 问的是资产里写的东西：先读资产（资产里多半写明了口径），不问口径

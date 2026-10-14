@@ -64,6 +64,12 @@ export function OntologyChangesView({
   const skipped = skippedOf(args);
   return (
     <div data-ontology-changes className="flex min-w-0 flex-col gap-3">
+      {/* 改公共本体：卡头先写清会影响所有场景（稳定性 S3：场景搭建顺带改公共本体，用户没意识到） */}
+      {data.layer === "core" && !!data.affectsScenarios && !saved && (
+        <p role="note" className="m-0 rounded-md bg-warn-surface px-3 py-2 text-caption break-words text-warn-fg">
+          {t("改的是公共本体：会影响所有场景（{n} 个）", { n: data.affectsScenarios })}
+        </p>
+      )}
       <p className="m-0 text-caption break-words text-ink-3">{countsLine(data.counts, { saved })}</p>
       {autoApplied && <p className="m-0 text-caption break-words text-ok-fg">{autoAppliedLine(data.saved!.autoApplied!.v, data.counts)}</p>}
       {data.segments?.map((p) => <SegmentBlock key={p.name} p={p} ontologyId={data.ontologyId} args={args} editing={editing} onArgs={onArgs} />)}
@@ -71,6 +77,11 @@ export function OntologyChangesView({
       {data.groups.map((g) => (
         <Group key={g.section} g={g} saved={saved} autoApplied={autoApplied} args={args} editing={editing} onArgs={onArgs} skipped={skipped} actions={actions} compare={g.section === compareAt ? compare : null} />
       ))}
+      {!!data.heldCore?.titles.length && (
+        <p className="m-0 text-caption break-words text-ink-3">
+          {t("另有 {n} 条改的是公共本体（{titles}），会影响所有场景，没放进这张卡：要改时会单独请你确认", { n: data.heldCore.titles.length, titles: data.heldCore.titles.join("、") })}
+        </p>
+      )}
       {data.split && (
         <section aria-label={t("拆出的公共本体变更")} className="flex min-w-0 flex-col gap-2 rounded-md border border-border-soft bg-surface-2 p-3">
           <p className="m-0 text-caption break-words text-ink-2">

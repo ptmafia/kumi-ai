@@ -252,7 +252,7 @@ async function propose(p: Static<typeof proposeParams>, t: ToolContext, context:
                   columns: unmarked.map((u) => `「${u.column}」→「${u.title}」`),
                   markChanges: unmarked.map((u) => ({ op: "update", kind: "property", type: twin.name, name: u.property, before: shell(u.property), value: { ...shell(u.property), pii: "personal" } })),
                   note: zh(
-                    "{cols} 看起来是个人信息，但公共本体「{title}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值。导入前用选择题问用户：要打码就先把 personalUnmarked.markChanges 交给 save_ontology（会拆进公共本体的待处理，通过并发布后再导入）；不打码就如实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
+                    "{cols} 看起来是个人信息，但公共本体「{title}」里对应的属性没标成个人信息：照现在导入，值按原样保存，界面和 Agent 都能看到原值。导入前用选择题问用户：要打码就先把 personalUnmarked.markChanges 交给 save_ontology（不传 target，单独提交给公共本体，会单独出一张「改公共本体」的确认卡；通过并发布后再导入）；不打码就如实告诉用户 Agent 能看到原值。不要说「Agent 只看到打码后的值」。",
                     { cols: unmarked.map((u) => `「${u.column}」`).join(""), title: twin.title || twin.name },
                   ),
                 },

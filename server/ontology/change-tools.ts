@@ -31,7 +31,7 @@ import { runOf } from "../engine/run-context";
 import { CallRefused } from "../engine/approval";
 import { checkScenarioInput, createScenario, getOntology, ontologyData } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
-import { planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan } from "./change-set.ts";
+import { heldCoreNote, planChangeSet, saveChangeSet, type ChangeSetArgs, type ChangeSetPlan, type HeldCore } from "./change-set.ts";
 import { approveConfirmedChanges, canPublishOntology, changeKey, changesCard } from "./change-review.ts";
 import { markUnverifiedPreviews, sessionScenario } from "./build/session-build.ts";
 import { sessionToolResults } from "../engine/cards/sources.ts";
@@ -114,7 +114,7 @@ export function prepareChangeSetArgs(raw: unknown): unknown {
   return { ...(v as object), changes: ((v as { changes: unknown[] }).changes).map((c, i) => tidyChangeArg(c, i).value) };
 }
 export const changeSetParams = Type.Object({
-  target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改公共本体的条目会自动拆成公共本体变更" })),
+  target: Type.Optional(Type.String({ description: "本体 id（ontology_…）；不传 = 公共本体。场景里改到公共本体的条目不随场景保存，要改公共本体就不传 target 单独提交（单独确认）" })),
   changes: Type.Array(changeParam, { minItems: 1, maxItems: 300 }),
   summary: Type.Optional(Type.String({ maxLength: 300, description: "这批改了什么，一句业务话（卡片副标题）" })),
   skip: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }), { maxItems: 300, description: "不用填：用户在确认卡上取消勾选的条目（changes 的序号）" })),
@@ -369,7 +369,7 @@ async function dropForeignPreviews(tc: ToolContext, changes: unknown[], context?
 }
 
 /** 结果里给模型看的话 */
-function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null }) {
+function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null; heldCore?: HeldCore }) {
   const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
   // 拆进公共本体的条目在公共本体的「待处理」里处理（下面单独写），这里只说本体自己的
@@ -402,6 +402,8 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
         "能发布公共本体的是工作空间所有者和公共本体的管理者；用户不能发布时，请他转给他们。",
     );
   }
+  // 场景保存时改到公共本体的条目没随场景保存（稳定性 S3）
+  if (extra.heldCore) next.push(heldCoreNote(extra.heldCore));
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);
@@ -516,7 +518,7 @@ export function compileOntologyChangeTools(tc: ToolContext, kit: OntologyToolKit
         "changes 用 apply_platform_pack 给的，或按 ChangeOp 自己写（type / property / link / metric / constraint …，value 是完整定义）；本体设置写 kind: \"setting\"（name 是 timezone、currency 或 values.<键>，value 是值）。" +
         "每个类型、属性、关系、指标、验证规则都必须有一句营销人员看得懂的业务说明（value.description），缺了会被拒绝。依据写进 evidence（画像、覆盖率、周报列、预览数字）。" +
         "分组规则（kind: groupingRule）的 value 要写 title：营销人员看得懂的名字（例如「双 11 的广告活动」），确认卡和待处理显示它。" +
-        "target 是场景时，改公共本体的条目会自动拆成公共本体变更。这个工具不发布：检查都过了以后用 publish_ontology 请用户确认发布。" +
+        "target 是场景时，改到公共本体已有条目的不随场景保存（结果里给出照抄的写法）：只有用户明确要改公共本体时才不传 target 单独提交，会单独出一张「改公共本体（会影响所有场景）」的确认卡。这个工具不发布：检查都过了以后用 publish_ontology 请用户确认发布。" +
         SEGMENT_HINT +
         OWNER_HINT,
       parameters: changeSetParams,

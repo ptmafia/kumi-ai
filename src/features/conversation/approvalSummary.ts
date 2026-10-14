@@ -321,6 +321,14 @@ function ruleSummary(preview: PreviewView | undefined, a: Record<string, unknown
 }
 
 function ontologyChangesSummary(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
+  const base = ontologyChangesSummaryBase(preview, kind, args);
+  // 改公共本体、工作空间里有场景：标题先写清会影响所有场景（稳定性 S3），原来的说法放进说明
+  const d = isObj(preview?.data) ? (preview!.data as Partial<OntologyChangesData>) : null;
+  if (d?.layer === "core" && d.affectsScenarios) return { ...base, title: t("改公共本体（会影响所有场景）"), facts: [base.title, ...base.facts] };
+  return base;
+}
+
+function ontologyChangesSummaryBase(preview: PreviewView | undefined, kind: "save" | "propose", args: Record<string, unknown>): ApprovalSummary {
   const d = isObj(preview?.data) ? (preview!.data as { ontologyName?: string }) : null;
   const name = str(d?.ontologyName);
   // 每一条都会直接生效（例如新增分群，P1 N1）：确认就是这次的评审，主按钮写「保存并生效」

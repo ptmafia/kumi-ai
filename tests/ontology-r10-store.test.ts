@@ -232,27 +232,31 @@ test("发布场景、绑定场景的 Agent：算得出各城市单客成本（�
   assert.ok(!/门店、门店活动、门店、门店活动/.test(sys));
 });
 
-test("场景里改公共指标：拆进公共本体草稿；能发布公共本体的人确认即评审通过，结果写清发布公共本体才生效", async () => {
+test("场景里改公共指标（稳定性 S3）：不随场景保存，给出照抄的写法；单独提交公共本体出「改公共本体（会影响所有场景）」卡，确认即评审通过，审计记在公共本体名下", async () => {
   // 场景发布后这个会话退出了本体搭建（发布收尾，S2-2）：要接着改，Kumi 先重新进入本体搭建
   assert.equal((await app.request(`/sessions/${session}`)).body.session.build.outcome, "published");
+  const change = { op: "update", kind: "metric", name: "cost_per_visitor", value: { ...cpv, description: "活动费用 ÷ 到店人数（按城市比效率）" }, reason: "说明写清按城市比" };
   steps = [
     () => call("sb", "start_build", { kind: "ontology" }),
-    () =>
-      call("sp", "save_ontology", {
-        target: scenarioId,
-        changes: [{ op: "update", kind: "metric", name: "cost_per_visitor", value: { ...cpv, description: "活动费用 ÷ 到店人数（按城市比效率）" }, reason: "说明写清按城市比" }],
-      }),
+    () => call("sp", "save_ontology", { target: scenarioId, changes: [change] }),
+    () => call("sb2", "start_build", { kind: "ontology", layer: "core" }),
+    () => call("sc", "save_ontology", { changes: [change] }),
     () => ({ text: "好了" }),
   ];
   const d = await drive(await send(session, "单客成本的说明改一下"));
   assert.equal(d.run.status, "completed", d.run.error);
-  assert.ok(seen.sp.split, errors.sp);
+  assert.match(errors.sp, /改的是公共本体[\s\S]*会影响所有场景[\s\S]*不传 target[\s\S]*cost_per_visitor/, "场景这边不保存，告诉模型单独提交");
+  assert.equal(d.approved.filter((a: any) => a.name === "保存本体变更").length, 1, JSON.stringify([d.approved.map((a: any) => [a.name, a.preview?.data?.layer]), errors.sc]).slice(0, 1500));
+  const card = d.approved.find((a: any) => a.name === "保存本体变更");
+  assert.equal(card.preview.data.layer, "core");
+  assert.ok(card.preview.data.affectsScenarios >= 1, "卡上写明会影响所有场景");
   // 所有者能发布公共本体：确认即评审通过（单一主助手 §3.3「同一张卡，不叠加」），不用去待处理，发布公共本体就生效
-  assert.match(seen.sp.next, /写进了公共本体的草稿并记为评审通过：要发布公共本体才生效/, "默认名不重复拼（走查 11 G6）");
-  assert.match(seen.sp.next, /publish_ontology/);
-  assert.doesNotMatch(seen.sp.next, /open=pending/, "不叫用户去待处理");
-  const detail = (await app.request(`/ontology/${scenarioId}`)).body;
-  assert.equal(detail.corePending, 0, JSON.stringify(Object.keys(detail)));
+  assert.match(seen.sc.next, /publish_ontology/);
+  const { Audit } = await import("../server/db/entities.ts");
+  const coreId = card.preview.data.ontologyId;
+  const audits = await repo(Audit).find({ where: { action: "ontology.changes.save" } as never });
+  assert.ok(audits.some((x: any) => x.target === coreId), "审计记在公共本体名下");
+  assert.ok(!audits.some((x: any) => x.target === scenarioId && JSON.parse(x.detail ?? "{}").core > 0), "场景名下没有夹带公共本体的改动");
 });
 
 test("场景设置里改时区被拒：场景用公共本体的时区、币种", async () => {

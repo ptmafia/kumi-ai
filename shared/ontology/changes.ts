@@ -679,8 +679,12 @@ export type OntologyChangesData = {
   summary?: string;
   groups: ChangeGroupView[];
   counts: ChangeCounts;
-  /** 场景变更集里拆出去的公共本体变更 */
+  /** 场景变更集里拆出去的公共本体变更（旧卡片；2026-10-15 起场景保存不再拆进公共本体，见 heldCore） */
   split?: { coreId: string; coreName: string; groups: ChangeGroupView[] };
+  /** 场景保存时改到公共本体的条目：没放进这张卡、没保存（稳定性 S3），要改时单独出「改公共本体」的确认卡 */
+  heldCore?: { coreId: string; coreName: string; titles: string[] };
+  /** 改的是公共本体、工作空间里有几个场景（确认卡写「会影响所有场景」） */
+  affectsScenarios?: number;
   /** 确认卡：被跳过的提交（参数 skip，提交里的序号） */
   skipped?: number[];
   /** 结果卡：已经写进草稿 / 已经自动应用（版本号） */

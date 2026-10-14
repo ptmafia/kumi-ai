@@ -34,7 +34,7 @@ import { coreEntryOf, mergeCoreEntries, type CoreMergeConflict } from "../../sha
 import { unbackedExclusionClaim } from "../../shared/ontology/constraint-claims.ts";
 import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
 import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
-import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
+import { coreSettings, getOntology, listOntologies, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
@@ -62,6 +62,8 @@ export type ChangeSetPlan =
       byArg: Map<number, ChangeOp>;
       /** 自动补上的（给模型的话） */
       filled: string[];
+      /** 场景保存时没随场景保存的公共本体条目（稳定性 S3） */
+      heldCore?: HeldCore;
     };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -364,9 +366,11 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const defs = submitted.filter((x) => x.c.kind !== "setting");
 
   // 场景里夹带的公共本体变更拆出来，另存进公共本体草稿（运行者要能编辑公共本体）
-  let corePart: { c: ChangeOp; i: number }[] = [];
+  // 公共本体那一侧（plan.core / data.split）保留给数据结构与已存的卡片；场景保存不再拆进公共本体（稳定性 S3），这里恒为空
+  const corePart: { c: ChangeOp; i: number }[] = [];
+  let held: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
-  let core: Side | null = null;
+  const core = null as Side | null;
   if (layer === "scenario") {
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
     // 公共本体里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了公共本体的门店活动，又从同一份表建了 store_event.store_event 并导入）
@@ -390,22 +394,11 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       coreDraft,
     );
     const coreIds = new Set(split.core);
-    corePart = defs.filter((x) => coreIds.has(x.c));
+    // 稳定性 S3：场景保存时改到公共本体的条目不再并进场景的确认卡一起批（用户在「新建场景」里点批准，其实也批准了改公共本体）。
+    // 这些条目这次不保存，告诉模型：用户明确要改公共本体时单独提交（target 不传），会单独出一张「改公共本体（会影响所有场景）」的确认卡、
+    // 审计记在公共本体名下；用户拒绝那张卡时场景的改动照常保存。
+    held = defs.filter((x) => coreIds.has(x.c));
     ownPart = defs.filter((x) => !coreIds.has(x.c));
-    if (corePart.length) {
-      let editable: LoadedAsset | null = null;
-      try {
-        editable = await getOntology(user, "core", { need: "edit" });
-      } catch {
-        editable = null;
-      }
-      const names = corePart.map((x) => (x.c.type ? `${x.c.type}.${x.c.name}` : x.c.name)).join("、");
-      if (!editable) return { ok: false, refusal: `这些变更改的是公共本体（${names}），要作为公共本体变更提交，但运行者不能编辑公共本体：从这批里去掉它们，告诉用户请公共本体的管理者来加。` };
-      const before = ontologyData(editable).draft ?? emptyDef();
-      const after = applyOrRefuse(before, corePart.map((x) => x.c), editable.name);
-      if (typeof after === "string") return { ok: false, refusal: after };
-      core = { a: editable, before, after, changes: [], args: corePart.map((x) => x.i) };
-    }
   }
 
   const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
@@ -511,7 +504,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   });
   const coreItems = core ? itemsOf(core, corePart, false) : null;
   if (core) core.changes = coreItems!.changes;
-  if (!own.items.length && !settingItems.length && !coreItems?.items.length) return { ok: false, refusal: "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
+  const heldCore = held.length && coreAsset ? heldCoreOf(coreAsset, held.map((x) => x.c)) : null;
+  if (!own.items.length && !settingItems.length && !coreItems?.items.length)
+    return { ok: false, refusal: heldCore ? heldOnlyText(heldCore) : "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
   // 场景里引用的公共类型、公共类型的负责人：用公共本体里的标题（走查 11 G6）
   const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
   const lintErrors = lintDef(after)
@@ -524,6 +519,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     lintErrors,
     byArg: new Map(submitted.map((x) => [x.i, x.c])),
     filled,
+    ...(heldCore ? { heldCore } : {}),
     data: {
       ontologyId: a!.id,
       ontologyName: a!.name,
@@ -534,11 +530,50 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       counts: changeCounts([...items, ...(coreItems?.items ?? [])]),
       ...(core && coreItems ? { split: { coreId: core.a.id, coreName: core.a.name, groups: groupItems(coreItems.items) } } : {}),
       ...(skip.size ? { skipped: [...skip].sort((x, y) => x - y) } : {}),
+      ...(heldCore ? { heldCore: { coreId: heldCore.coreId, coreName: heldCore.coreName, titles: heldCore.titles } } : {}),
+      ...(layer === "core" ? await scenarioCount(user).then((n) => (n ? { affectsScenarios: n } : {})) : {}),
     },
   };
 }
 
-export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[] };
+/** 场景保存时没随场景保存的公共本体条目（稳定性 S3）：标题给人看，changes 是按字段合并后的完整写法（单独提交时照抄） */
+export type HeldCore = { coreId: string; coreName: string; titles: string[]; changes: ChangeOp[] };
+function heldCoreOf(coreAsset: LoadedAsset, cs: ChangeOp[]): HeldCore {
+  const coreDraft = ontologyData(coreAsset).draft ?? emptyDef();
+  const titles = cs.map((c) => {
+    const e = coreEntryOf(coreDraft, c) as { title?: unknown } | undefined;
+    const t = typeof e?.title === "string" && e.title ? e.title : c.type ? `${c.type}.${c.name}` : c.name;
+    return t;
+  });
+  // id / group 服务端会重算，不给模型
+  return { coreId: coreAsset.id, coreName: coreAsset.name, titles, changes: cs.map(({ id: _i, group: _g, ...rest }) => rest as ChangeOp) };
+}
+
+/** 给模型的话：这几条改公共本体、没随场景保存，用户明确要改时怎么单独提交 */
+export function heldCoreNote(h: HeldCore): string {
+  // i18n-ignore：给模型看的话
+  return (
+    `这批里 ${h.changes.length} 条改的是公共本体（${h.titles.map((t) => `「${t}」`).join("、")}），会影响所有场景：没有随场景保存，也不在这张卡上。` +
+    "场景直接用公共本体现有的定义；不要因为搭场景顺手改公共本体。只有用户明确要改公共本体里的这些定义时，才单独调 save_ontology（不传 target），changes 照抄：" +
+    JSON.stringify(h.changes) +
+    "——系统会单独出一张「改公共本体（会影响所有场景）」的确认卡，用户拒绝的话场景照常可用（被拦下、说要先切到公共本体时，先 start_build（kind: \"ontology\", layer: \"core\"）再提交）。"
+  );
+}
+function heldOnlyText(h: HeldCore): string {
+  // i18n-ignore：给模型看的工具错误
+  return `这批要保存的全是公共本体里已有的条目，场景这边没有要保存的。${heldCoreNote(h)}`;
+}
+
+/** 工作空间里的场景本体数（公共本体的确认卡写「会影响所有场景」） */
+async function scenarioCount(ctx: Context): Promise<number> {
+  try {
+    return (await listOntologies(ctx)).scenarios.length;
+  } catch {
+    return 0;
+  }
+}
+
+export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore };
 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（搭建模式 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
@@ -593,5 +628,5 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   const groups = plan.data.groups.map((g) => ({ ...g, items: g.items.map((i) => (i.autoApply && !autoApplied ? (({ autoApply: _a, ...rest }) => rest)(i) : i)) }));
   const data: OntologyChangesData = { ...plan.data, groups, counts: changeCounts([...groups.flatMap((g) => g.items), ...(plan.data.split?.groups.flatMap((g) => g.items) ?? [])]), saved: autoApplied ? { autoApplied } : {} };
   delete data.skipped;
-  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors };
+  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}) };
 }

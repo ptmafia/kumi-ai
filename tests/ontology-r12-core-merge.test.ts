@@ -87,13 +87,17 @@ test("op: add 撞上公共本体已有、只是说明不同：退回，写明不
   }
 });
 
-test("op: update 公共本体已有的指标、漏写一个字段：按字段合并，只改说明，那个字段不变", async () => {
+test("op: update 公共本体已有的指标、漏写一个字段（稳定性 S3：场景里不保存）：给模型照抄的写法已按字段合并，那个字段不丢；按它单独提交公共本体只改说明", async () => {
   const p = await planChangeSet(owner, { target: sc.id, changes: [{ op: "update", kind: "metric", name: "budget_total", value: { ...budget(), description: "所有营销活动的预算加起来，按人民币" } }] });
-  assert.ok(p.ok, p.ok ? "" : p.refusal);
-  if (!p.ok) return;
-  const items = p.data.split!.groups.flatMap((g) => g.items);
+  assert.equal(p.ok, false);
+  if (p.ok) return;
+  assert.match(p.refusal, /改的是公共本体/);
+  const copied = JSON.parse(/changes 照抄：(\[.*?\])——/.exec(p.refusal)![1]);
+  assert.equal(copied[0].value.variantLabel, "人民币口径", "照抄的写法里没写的字段已按公共本体补上");
+  const q = await planChangeSet(owner, { changes: copied });
+  assert.ok(q.ok, q.ok ? "" : q.refusal);
+  if (!q.ok) return;
+  const items = q.data.groups.flatMap((g) => g.items);
   assert.equal(items.length, 1);
   assert.ok(!items[0].rows?.some((r) => r.field.includes("variantLabel") || r.before === "人民币口径"), JSON.stringify(items[0].rows));
-  const m = p.core!.after.metrics.find((x) => "name" in x && x.name === "budget_total") as unknown as Record<string, unknown>;
-  assert.equal(m.variantLabel, "人民币口径");
 });

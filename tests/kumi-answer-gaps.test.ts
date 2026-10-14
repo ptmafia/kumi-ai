@@ -73,6 +73,9 @@ test("运行保护：问某个指标的数、只看了本体说明没取数、�
   assert.match(n!.content, /compute_metric/);
   assert.ok(rs.isNudgeText(n!.content));
   assert.equal(rs.isRewriteNudgeText(n!.content), false);
+  // 门槛重跑 ds A02-4：收尾是「要我现在按 Meta 拆一下这个口径的 ROAS 吗」（拆一下，不是算一下）
+  const n2 = lg.askNudgeFor(rec("run-fetch-1b", "双 11 Meta 的归因口径 ROAS", ["describe_ontology", "describe_ontology"]), answer("「ROAS（归因口径）」：归因转化价值 ÷ 花费。要我现在按 Meta 拆一下这个口径的 ROAS 吗（整体和 / 或逐个活动）？"));
+  assert.equal(n2?.kind, "fetch");
 });
 
 test("运行保护（fetch）不误补：取过数、问过、问的是口径本身、说了没有数据、没有提出要算、没看本体的", () => {

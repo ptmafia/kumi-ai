@@ -689,7 +689,7 @@ const LOOK_ONLY = new Set(["describe_ontology", "resolve_entity", "report_ontolo
 /** 问的是口径、定义、算法本身，或要建议、原因（不是要数） */
 const ASKS_DEFINITION = /(怎么|如何)(算|计算|定义|统计|提升|提高|优化|改进)|是什么|什么意思|含义|定义|区别|差别|公式|算法|口径是|是指|为什么|为何|建议|\b(what does|what is the definition|how is .{0,30} (calculated|defined)|difference between|why|how (do|can|should) (i|we) (improve|increase|raise))\b|(とは|意味|定義|違い|計算方法|なぜ|改善)/i;
 /** 回答以「需要的话我现在就算」这类提议收尾 */
-const OFFER_TO_FETCH = /(需要的话|如果需要|要不要|要我|我可以|可以帮你|我现在就|现在就|我这就|这就)[^。！？!?\n]{0,30}(算|取数|取一下|查一下|拉一下|统计|调出)|\b(want me to|shall i|should i|i can|i could|let me know if)\b[^.?!\n]{0,50}\b(calculate|compute|pull|run|fetch|get|break)\b|(計算|集計|取得|算出)(しましょうか|しますか|できます)/i;
+const OFFER_TO_FETCH = /(需要的话|如果需要|要不要|要我|我可以|可以帮你|我现在就|现在就|我这就|这就)[^。！？!?\n]{0,30}(算|取数|取一下|查一下|拉一下|拆一下|拆开|跑一下|列出|列一下|统计|调出)|\b(want me to|shall i|should i|i can|i could|let me know if)\b[^.?!\n]{0,50}\b(calculate|compute|pull|run|fetch|get|break)\b|(計算|集計|取得|算出)(しましょうか|しますか|できます)/i;
 /** 回答说了没有这部分数据（没接入、缺数据）：不是没取数的问题 */
 const NO_DATA = /没有(这部分|相关|对应|这个|该)?[^。！？!?\n]{0,6}数据|还没(有)?接入|没(有)?接入|未接入|缺(少)?[^。！？!?\n]{0,6}数据|\bno data\b|not (yet )?connected|データ(が|は)(ありません|ない)|未接続/i;
 

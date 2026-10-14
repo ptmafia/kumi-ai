@@ -162,3 +162,19 @@ test("本体（P1 N8）：ontology.use / actions 换成权限 ontology.read:<标
   assert.equal(scopeLabel("ontology.read:promo", m, "ja", names), "オントロジー「大促复盘」を読み取る（指標、オブジェクト）");
   assert.equal(scopeLabel("ontology.action:pause_campaign", m, "ja", names), "オントロジーのアクション「暂停广告活动」を実行する（毎回確認します）");
 });
+
+test("undeclaredScopesInCode（走查周报助手：v5 的 kumi-app.json 漏了 data.user，代码照样调 kumi.data.user）：按构建产物找出用到却没申请的权限；注释与 SDK 自身不算", async () => {
+  const { undeclaredScopesInCode } = await import("../server/engine/apps/manifest");
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const files = {
+    "/index.html": enc("<script type=module src=/assets/index-1.js></script>"),
+    // 压缩后的应用代码：属性名不会被改名
+    "/assets/index-1.js": enc('const e=createKumi();async function d(){return e.data.user.get("draft")}e.data.shared.set("k",1);e.assets.save({name:"x",html:""});'),
+    // SDK 自己的注释里写着示例，不能算
+    "/assets/kumi-sdk.js": enc('// await kumi.data.user.set("draft", {})\nexport const x=1;'),
+    "/assets/other.js": enc('/* kumi.assets.list() */ const y = 2;'),
+  };
+  assert.deepEqual(undeclaredScopesInCode(files, ["data.shared"]), ["assets.write", "data.user"]);
+  assert.deepEqual(undeclaredScopesInCode(files, ["data.user", "data.shared", "assets.write"]), []);
+  assert.deepEqual(undeclaredScopesInCode({ "/a.js": enc("k.assets.search(q);k.assets.read(id)") }, []), ["assets.read"]);
+});

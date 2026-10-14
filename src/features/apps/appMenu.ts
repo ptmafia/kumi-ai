@@ -11,7 +11,7 @@ import { toHash } from "@/app/routes";
 import { t } from "@/lib/i18n";
 
 /** 菜单要的应用信息：侧边栏固定的应用（bootstrap）或当前打开的应用（应用页的详情）都能给 */
-export type AppMenuInfo = Pick<PinnedApp, "ref" | "name" | "iconUrl" | "source" | "version" | "visibility" | "canEdit" | "mine" | "available"> & {
+export type AppMenuInfo = Pick<PinnedApp, "ref" | "name" | "iconUrl" | "source" | "version" | "visibility" | "canEdit" | "mine" | "available" | "unavailable"> & {
   /** 装了才有固定 / 取消固定、权限（没装的在授权页里） */
   installed: boolean;
   pinned: boolean;

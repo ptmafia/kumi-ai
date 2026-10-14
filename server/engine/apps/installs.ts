@@ -6,11 +6,11 @@
 import { In } from "typeorm";
 import { isSerializationFailure, isUniqueViolation, repo } from "../../db/data-source.ts";
 import { AppInstalls, Assets, StoreListings, Users, type AppInstallRow } from "../../db/entities.ts";
-import { fail, id, now, requireAgentScope, requireEdit, resource, resources, sha, toResource, transaction, type Context } from "../../store";
+import { audit, fail, id, now, requireAgentScope, requireEdit, resource, resources, sha, toResource, transaction, updateResource, type Context } from "../../store";
 import { listAssets, shareAsset } from "../../assets/repo";
 import { atLeast, permissionOf, permissionsOf } from "../../assets/acl";
 import { dropAppTables } from "./app-data";
-import type { AppManifest } from "./manifest";
+import { KNOWN_SCOPES, type AppManifest } from "./manifest";
 import { ensureDeclaredTables } from "../tables/store";
 import type { AppAssetData } from "../cloudflare-publish";
 import type { PinnedApp, Resource } from "../../../shared/types";
@@ -97,6 +97,7 @@ export type AppSummary = {
   mine: boolean;
   available: boolean;
   unavailableReason?: string;
+  unavailable?: "offline" | "gone";
   /** 持续迭代与阶段（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：能不能发布新版本、有没有源码、
    * 已上架商店、版本数、最近一次发布所在的会话（自己看得到时才给） */
   canEdit: boolean;
@@ -189,15 +190,22 @@ export async function loadApp(ctx: Context, ref: AppRef): Promise<LoadedApp> {
   return fromAsset(ctx, { ...r, permission }, visible);
 }
 
-/** 插槽：manifest 声明的 agents。绑定指向已删除的 Agent、或指向 Kumi（不能当应用的回答者，单一主助手设计 §5.3）也算未绑定。 */
+/**
+ * 插槽：manifest 声明的 agents。绑定指向还在的 Agent（含 Kumi）才算数；没绑、或绑的 Agent 已被删除的插槽默认由 Kumi 回答
+ * （2026-10-14 走查：单一主助手迁移删了原搭建 / 示例 Agent 后，应用不该因此要求重新选 Agent）。只有工作空间里没有 Kumi 时才算未绑定。
+ */
 async function stateOf(ctx: Context, app: LoadedApp, row: AppInstallRow | null): Promise<AppInstallState> {
   const granted = row ? json<string[]>(row.grantedScopes, []) : [];
   const revoked = row ? json<string[]>(row.revokedScopes, []) : [];
   const bindings = row ? json<Record<string, string>>(row.agentBindings, {}) : {};
   const agents = await resources(ctx, "agent");
   const agentIds = new Set(agents.map((a) => a.id));
-  const slotAgentIds = new Set(agents.filter((a) => !isKumi(a)).map((a) => a.id));
-  const liveBindings = Object.fromEntries(Object.entries(bindings).filter(([slot, aid]) => app.manifest.agents[slot] && slotAgentIds.has(aid)));
+  const kumiId = agents.find((a) => isKumi(a))?.id;
+  const liveBindings = Object.fromEntries(
+    Object.keys(app.manifest.agents)
+      .map((slot) => [slot, bindings[slot] && agentIds.has(bindings[slot]) ? bindings[slot] : kumiId] as const)
+      .filter((e): e is readonly [string, string] => !!e[1]),
+  );
   return {
     installed: !!row,
     pinned: !!row?.pinned,
@@ -244,8 +252,7 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   const bindings = { ...(row ? json<Record<string, string>>(row.agentBindings, {}) : {}) };
   for (const [slot, agentId] of Object.entries(o.agentBindings ?? {})) {
     if (!app.manifest.agents[slot]) fail(400, "应用没有声明插槽「{slot}」", { slot });
-    // Kumi 不能当应用的回答者（单一主助手设计 §5.3）：应用里的 AI 由专用 Agent 回答
-    if (isKumi(await resource(ctx, agentId, "agent"))) fail(400, "Kumi 不能当应用的回答者，请选一个 Agent");
+    await resource(ctx, agentId, "agent");
     bindings[slot] = agentId;
   }
   const t = now();
@@ -285,14 +292,9 @@ export async function install(ctx: Context, ref: AppRef, o: { agentBindings?: Re
   return stateOf(ctx, app, await installRow(ctx, ref));
 }
 
-/** 作者发布后自动安装并固定，插槽绑定到创建时的 Agent；指向 Kumi 的跳过（留空，授权页再选），不让发布因此失败。 */
+/** 作者发布后自动安装并固定，插槽绑定到创建时的 Agent（Kumi 做的应用就绑 Kumi）。 */
 export async function autoInstallForCreator(ctx: Context, ref: AppRef, agentBindings: Record<string, string>): Promise<AppInstallState> {
-  const kept: Record<string, string> = {};
-  for (const [slot, agentId] of Object.entries(agentBindings)) {
-    const a = await resource(ctx, agentId, "agent").catch(() => null);
-    if (!isKumi(a)) kept[slot] = agentId;
-  }
-  return install(ctx, ref, { agentBindings: kept, pinned: true });
+  return install(ctx, ref, { agentBindings, pinned: true });
 }
 
 export async function uninstall(ctx: Context, ref: AppRef): Promise<void> {
@@ -331,6 +333,35 @@ export async function updateInstall(
     },
   );
   return stateOf(ctx, app, await installRow(ctx, ref));
+}
+
+/** 能在应用页一键补上的权限（不依赖别的声明：插槽、本体、集成要在 kumi-app.json 里另外声明，交给 Kumi 改） */
+export const declarableScope = (scope: string): boolean => (KNOWN_SCOPES as readonly string[]).includes(scope);
+
+/**
+ * 补上应用代码在用、但 kumi-app.json 没申请的权限，并为自己授予（2026-10-14 走查：周报助手 v5 的 manifest 漏了 data.user，
+ * 打开就 403）。只给能编辑这个空间应用的人，只限 declarableScope。写进当前版本的 manifest（版本历史最新一条也换成它，回滚到这一版不丢）；
+ * 其他使用者下次打开时照常在授权页确认「新版本申请了新的权限」。已经申请了的只做授予（撤销过的恢复）。
+ */
+export async function declareScope(ctx: Context, ref: AppRef, scope: string): Promise<AppInstallState> {
+  const app = await loadApp(ctx, ref);
+  if (!app.available) fail(403, app.unavailableReason!);
+  if (!app.manifest.permissions.includes(scope)) {
+    if (!declarableScope(scope)) fail(400, "这项权限要在 kumi-app.json 里声明，请让 Kumi 修改应用");
+    if (app.source !== "workspace" || !app.assetId) fail(400, "商店应用不能修改权限");
+    requireEdit(ctx);
+    if (app.permission !== "edit" && app.permission !== "manage") fail(403, "只有能编辑这个应用的人能补上权限，请联系应用作者");
+    const a = (await resource(ctx, app.assetId!, "artifact")) as Resource<AppAssetData>;
+    const manifest = { ...a.data.manifest, permissions: [...a.data.manifest.permissions, scope] };
+    const history = [...(a.data.history ?? [])];
+    const last = history.at(-1);
+    if (last && last.version === a.data.version) history[history.length - 1] = { ...last, manifest };
+    await updateResource(ctx, a.id, a.name, { ...a.data, manifest, ...(a.data.history ? { history } : {}) });
+    await audit(ctx, "app.permission.declare", ref, { scope, version: a.data.version });
+  }
+  const row = await installRow(ctx, ref);
+  if (!row) return install(ctx, ref, {});
+  return updateInstall(ctx, ref, { grant: [scope] });
 }
 
 /** 改分享状态：只有作者，只对空间应用。分享 = 资产对全体成员可查看（server/assets） */
@@ -376,6 +407,9 @@ async function visibleIds(ctx: Context, ids: string[], need: "view" | "edit" = "
   return new Set(live.filter((r) => atLeast(perms.get(r.id) ?? "none", need)).map((r) => r.id));
 }
 
+/** 不可用的原因分类：作者下线了（offline，能编辑的人可以重新上线）还是不再分享 / 下架（gone） */
+const unavailableKind = (app: LoadedApp): "offline" | "gone" => (app.source === "workspace" && app.unavailableReason === msg("应用已下线") ? "offline" : "gone");
+
 /** 把加载好的应用拼成目录条目（目录、详情、菜单共用） */
 async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstallRow[]): Promise<AppSummary[]> {
   if (!loaded.length) return [];
@@ -412,7 +446,7 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
       pinned: !!row?.pinned,
       mine: app.source === "workspace" && app.ownerId === ctx.userId,
       available: app.available,
-      ...(app.unavailableReason ? { unavailableReason: app.unavailableReason } : {}),
+      ...(app.unavailableReason ? { unavailableReason: app.unavailableReason, unavailable: unavailableKind(app) } : {}),
       canEdit: app.permission === "edit" || app.permission === "manage",
       hasSource: !!app.hasSource,
       listed: app.source === "store" || (!!app.assetId && listedIds.has(app.assetId)),
@@ -464,6 +498,7 @@ export async function pinnedApps(ctx: Context): Promise<PinnedApp[]> {
       visibility: app.visibility,
       canEdit: app.permission === "edit" || app.permission === "manage",
       mine: app.source === "workspace" && app.ownerId === ctx.userId,
+      ...(app.available ? {} : { unavailable: unavailableKind(app) }),
     });
   }
   return out;

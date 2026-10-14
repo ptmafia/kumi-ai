@@ -114,5 +114,6 @@ const dict: Record<string, string> = {
   "团队记忆": "Team memory",
   "Kumi 在对话里记下的团队共识，和你添加的品牌背景、口径。每次对话都会用上；改动立即生效，不用点保存。": "Team agreements Kumi notes in conversations, plus brand background and definitions you add. Used in every conversation; changes apply right away, no need to save.",
   "平台还没有开通执行服务，Kumi 暂时不能运行代码、处理文件。请联系平台管理员。": "The platform hasn't enabled the execution service yet, so Kumi can't run code or work with files for now. Contact your platform admin.",
+  "audit::这次搭建里不再询问构建命令": "Allowed build commands for this build",
 };
 export default dict;

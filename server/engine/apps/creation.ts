@@ -20,6 +20,7 @@ import { platformSandbox } from "../sandbox";
 import { createSession } from "../sessions";
 import { runWithHarness } from "../wiring";
 import { registerBuild, type BuildMode } from "./builds";
+import { claimHomeUploads, peekHomeUploads } from "../uploads";
 
 /** 这个 Agent 能不能做应用：开了「能做应用」（与内置技能 app-creator 的开关同一条规则，shared/builtin-skills.ts） */
 const canBuildApps = (cfg: AgentConfig): boolean => switchOn(cfg, "appCreator");
@@ -75,9 +76,16 @@ export const READINESS_MESSAGE: Record<CreateMissing, string> = {
  */
 export async function startAppBuild(
   ctx: Context,
-  b: { mode: BuildMode; description: string; name?: string; agentId?: string; appId?: string; templateId?: string; continueSession?: boolean },
+  b: { mode: BuildMode; description: string; name?: string; agentId?: string; appId?: string; templateId?: string; continueSession?: boolean; attachments?: string[]; references?: string[] },
   locale: Locale,
 ): Promise<AppBuildStart> {
+  // 附件（首页式上传，只属于自己、24 小时有效）先校验，不通过就不建会话、不发起；发起前认领进会话，随第一轮作为待发送附件发出
+  const uploads = b.attachments ?? [];
+  if (uploads.length) await peekHomeUploads(ctx, uploads);
+  const extras = async (sessionId: string) => {
+    if (uploads.length) await claimHomeUploads(ctx, sessionId, uploads);
+    return { ...(uploads.length ? { uploadIds: uploads } : {}), ...(b.references?.length ? { referenceIds: b.references } : {}), locale };
+  };
   const ready = await createReadiness(ctx);
   const roleMissing = ready.missing.find((m) => m === "viewer" || m === "member");
   if (roleMissing) fail(403, READINESS_MESSAGE[roleMissing]);
@@ -120,7 +128,7 @@ export async function startAppBuild(
         });
         // Kumi 的会话：先回到应用搭建（发布后可能已退出），这一轮的有效配置才有 app-creator 与发布工具
         const build = priorKumi ? await startBuild(ctx, prior.id, "app", { id: app.id, name: app.name }) : undefined;
-        const { runId } = await runWithHarness(ctx, prior.agentId, prior.id, { kind: "skill", name: "app-creator", additionalInstructions: input });
+        const { runId } = await runWithHarness(ctx, prior.agentId, prior.id, { kind: "skill", name: "app-creator", additionalInstructions: input, ...(await extras(prior.id)) });
         await registerBuild(ctx, { sessionId: prior.id, title, mode: "iterate", appId, reopen: true });
         return { sessionId: prior.id, runId, agentId: prior.agentId, continued: true, ...(build ? { build } : {}) };
       }
@@ -158,7 +166,7 @@ export async function startAppBuild(
   try {
     // Kumi：会话先进入「应用」搭建模式，再发第一轮（运行开始时按会话标记打开 appCreator）
     if (!chosen) build = await startBuild(ctx, s.id, "app", { ...(appId ? { id: appId } : {}), name: title });
-    ({ runId } = await runWithHarness(ctx, agentId, s.id, { kind: "skill", name: "app-creator", additionalInstructions: input }));
+    ({ runId } = await runWithHarness(ctx, agentId, s.id, { kind: "skill", name: "app-creator", additionalInstructions: input, ...(await extras(s.id)) }));
   } catch (e) {
     // 发起失败（并发上限、API Key 的 Agent 范围、技能不可用……）：不留一个空会话
     await purgeAsset({ ...ctx, system: true }, s.id).catch(() => undefined);

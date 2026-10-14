@@ -89,7 +89,7 @@ export function ApprovalCard({
   autoApproveNote?: string;
   /** 回答者名：理由「会一并告诉 Kumi」（UX 审查 #24） */
   answerer?: string;
-  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean }) => Promise<void>;
+  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean }) => Promise<void>;
 }) {
   const retry = approval.reason === "retry_after_interrupt";
   // 在等别人确认（只有运行发起人能确认）：标题不写「需要你确认」
@@ -99,6 +99,9 @@ export function ApprovalCard({
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [always, setAlways] = useState(false);
+  // 应用搭建里的构建操作（走查 s4b）：默认勾上「这次搭建里不再询问构建命令」，一次确认管到这次搭建结束
+  const buildOffer = approval.buildScope === "app" && !retry;
+  const [buildAll, setBuildAll] = useState(true);
   const [busy, setBusy] = useState<null | "allow" | "deny">(null);
   const entries = isPlainObject(approval.args) ? Object.entries(approval.args) : null;
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
@@ -117,7 +120,13 @@ export function ApprovalCard({
   const decide = async (approved: boolean) => {
     setBusy(approved ? "allow" : "deny");
     try {
-      await onDecide({ approved, reason: reason.trim(), alwaysAllow: approved && always && !retry && !!approval.tool && !changed, ...(approved && changed ? { args: edited } : {}) });
+      await onDecide({
+        approved,
+        reason: reason.trim(),
+        alwaysAllow: approved && always && !buildOffer && !retry && !!approval.tool && !changed,
+        ...(approved && changed ? { args: edited } : {}),
+        ...(approved && buildOffer && buildAll && !changed ? { buildScope: true } : {}),
+      });
     } finally {
       setBusy(null);
     }
@@ -269,7 +278,14 @@ export function ApprovalCard({
               {/* 自动规则（ontology_rule）建、改每次都要人确认：不给「以后自动允许」 */}
               {/* 发布本体（ontology_publish）每次都要人确认：也不给 */}
               {/* 团队记忆每次都要确认（免确认名单不放行）：也不给 */}
-              {approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && !approval.notice && !approval.alwaysAsk && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
+              {buildOffer && !changed && (
+                <label className="flex items-center gap-2 text-caption text-ink-2">
+                  <Checkbox checked={buildAll} onCheckedChange={(v) => setBuildAll(!!v)} />
+                  {t("这次搭建里不再询问构建命令")}
+                  <span className="text-ink-3">· {t("访问外部和发布仍会问")}</span>
+                </label>
+              )}
+              {!buildOffer && approval.tool && !retry && canAutoApprove && !changed && !approval.expiresAt && !approval.notice && !approval.alwaysAsk && preview?.component !== "ontology_rule" && preview?.component !== "ontology_publish" && (
                 <label className="flex items-center gap-2 text-caption text-ink-2">
                   <Checkbox checked={always} onCheckedChange={(v) => setAlways(!!v)} />
                   {t("以后自动执行「{name}」", { name })}
@@ -291,7 +307,7 @@ export function ApprovalCard({
               </Button>
               <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
                 {busy === "allow" && <Spinner label={t("处理中…")} />}
-                {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : (summary?.confirm ?? t("允许执行"))}
+                {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"))}
               </Button>
             </div>
           </div>

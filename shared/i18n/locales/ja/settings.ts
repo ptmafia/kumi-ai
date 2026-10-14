@@ -491,5 +491,6 @@ const dict: Record<string, string> = {
   "Kumi 默认使用": "Kumi が標準で使用",
   "audit::修改自己的「以后自动执行」": "自分の「今後は自動で実行」を変更",
   "还没有团队说明。": "チーム向けの説明はまだありません。",
+  "audit::给应用补上权限": "アプリに権限を追加",
 };
 export default dict;

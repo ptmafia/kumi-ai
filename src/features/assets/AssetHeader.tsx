@@ -67,7 +67,8 @@ export function AssetHeader({
   session: "none" | "ok" | "deleted" | "unknown";
   onOpenSession: () => void;
   versionValue: string;
-  versionOptions: VersionOption[];
+  /** 不给时不显示版本选择（已发布应用：版本是应用自己的发布版本，在应用页的「版本历史」里看和回滚） */
+  versionOptions?: VersionOption[];
   versionsLoading: boolean;
   onVersion: (value: string) => void;
   onBack: () => void;
@@ -131,9 +132,11 @@ export function AssetHeader({
             </span>
           </span>
         </div>
-        <div className="w-20 shrink-0 lg:w-52">
-          <VersionPick value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
-        </div>
+        {versionOptions && (
+          <div className="w-20 shrink-0 lg:w-52">
+            <VersionPick value={versionValue} onChange={onVersion} options={versionOptions} disabled={versionsLoading} />
+          </div>
+        )}
         {onShare && (
           <Button variant="ghost" size="sm" onClick={onShare} aria-label={t("分享")}>
             <Share2 />

@@ -241,6 +241,11 @@ export type SessionBuild = {
   outcome?: "published" | "ended" | "idle";
   /** 用户自己改过会话名：会话名不再跟着搭建对象的名字改（server/engine/build-modes.ts nameBuildSession） */
   keepName?: boolean;
+  /**
+   * 「这次搭建里不再询问构建命令」（应用搭建，走查 s4b）：谁、什么时候在确认卡上勾的。本次搭建内同一沙箱的构建 / 预览命令与文件读写
+   * 不再逐条确认；访问外部、发布仍逐次确认。新的搭建（start_build 新开）不带它。
+   */
+  sandboxGrant?: { by: string; at: number };
 };
 /**
  * 工作空间设置里的 Kumi 助手（workspaces.settings 的 assistant 键，设计 §4.7 / §7）。读取用 shared/assistant.ts assistantSettingsOf。
@@ -614,6 +619,8 @@ export type PinnedApp = {
   canEdit: boolean;
   /** 自己做的空间应用 */
   mine: boolean;
+  /** 不可用时：作者下线了（offline）还是不再分享 / 下架（gone） */
+  unavailable?: "offline" | "gone";
 };
 export type AppSummary = {
   ref: AppRef;
@@ -633,6 +640,8 @@ export type AppSummary = {
   mine: boolean;
   available: boolean;
   unavailableReason?: string;
+  /** 不可用时：作者下线了（offline）还是不再分享 / 下架（gone） */
+  unavailable?: "offline" | "gone";
   /** 持续迭代与阶段（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：能不能发布新版本、有没有源码快照、
    * 已上架商店、版本数、最近一次发布所在的会话（自己看得到时才有） */
   canEdit: boolean;
@@ -673,7 +682,7 @@ export type AppDetail = AppSummary & {
   manifest: AppManifest;
   permissions: { scope: string; label: string }[];
   install: AppInstallState;
-  /** 授权页给插槽选 Agent 的列表（不含 Kumi：Kumi 不能当应用的回答者） */
+  /** 授权页给插槽选 Agent 的列表（Kumi 在最前：插槽默认由 Kumi 回答） */
   agents: { id: string; name: string }[];
   /** 「可以调用这个应用的工具的 Agent」的可选项：Kumi 在首位 */
   toolAgentChoices?: { id: string; name: string }[];

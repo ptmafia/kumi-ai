@@ -83,3 +83,36 @@ test("运行保护：度量数对不上时补一轮重写（grounding），对�
   const ok = lg.askNudgeFor(rec("run-m3"), [{ role: "user", content: "整体怎么样" }, { role: "assistant", content: [{ type: "text", text: "整体是赚的：花费 200 元、转化价值 500 元，ROAS 2.5。" }], stopReason: "stop" }] as never);
   assert.equal(ok, null);
 });
+
+test("只核对紧跟在度量名后面的那一个数：括号里的花费后面接着写别的活动、别的数不算（门槛复跑 ds H01-2 的误报）", () => {
+  assert.equal(g.measureMismatch(rt, "Meta 1 最好（ROAS 3，花费 ¥100），Google 1 次之（2.00）；拖后腿的有 618 Meta 06（0.90）。", "run-measures"), null);
+  assert.equal(g.measureMismatch(rt, "花费的情况：这次一共 999 元。", "run-measures"), null, "离名字太远的数不当成它的值");
+  assert.ok(g.measureMismatch(rt, "Meta 1 最好（ROAS 3，花费 ¥150），Google 1 次之。", "run-measures"));
+});
+
+test("度量名和数之间隔着别的话就不当成它的值；「花费为 / 花费合计 / 花费：」照样核对", () => {
+  assert.equal(g.measureMismatch(rt, "它们各自的花费在本体里是 618 活动里较小的几笔。", "run-measures"), null);
+  assert.ok(g.measureMismatch(rt, "花费为 ¥150。", "run-measures"));
+  assert.ok(g.measureMismatch(rt, "花费合计 ¥150。", "run-measures"));
+  assert.ok(g.measureMismatch(rt, "转化价值：0.07 万。", "run-measures"));
+});
+
+test("带千分位的数后面跟计数单位（「5,400 分」）整个不算，不退回去只认开头的「5」", async () => {
+  const { textMetricConsistency } = await import("../shared/ontology/metric-consistency.ts");
+  const vocab = [{ name: "pts", title: "兑换积分", perspective: "ours" as const }];
+  assert.deepEqual(textMetricConsistency("兑换积分 5,400 分。", vocab, [{ name: "pts", numbers: [5400] }]), { labeled: 0, consistent: 0 });
+  assert.deepEqual(textMetricConsistency("兑换积分 5,400。", vocab, [{ name: "pts", numbers: [5400] }]), { labeled: 1, consistent: 1 });
+});
+
+test("卡片：标签写的是比率分子 / 分母那个度量的名字（「转化价值（平台口径）」引用 ROAS 结果的 numerator）算一致，即使公共本体另有同名指标（门槛复跑 H01：卡片被判口径不对、模型重发卡片）", async () => {
+  const { cardMetricConsistency } = await import("../shared/ontology/metric-consistency.ts");
+  const { parseCardSpec } = await import("../shared/cards/schema.ts");
+  const vocab = [
+    { name: "platform_value", title: "转化价值（平台口径）", perspective: "platform" as const, measure: "platform_value" },
+    { name: "p618.roas", title: "ROAS（平台口径）", perspective: "platform" as const, numerator: "p618.value", denominator: "p618.spend", numeratorTitle: "转化价值（平台口径）", denominatorTitle: "花费" },
+  ];
+  const step = { stepId: "call_r", label: "x", ok: true, text: "", value: { total: { value: 2.5, numerator: 500, denominator: 200 } }, metric: { name: "p618.roas", title: "ROAS（平台口径）", perspective: "platform", version: 1, scope: "p618", mode: "stored", platforms: [] } };
+  const p = parseCardSpec({ type: "kpi", title: "618", data: { items: [{ label: "转化价值（平台口径）", value: { $ref: "call_r#/total/numerator" } }, { label: "转化价值", value: { $ref: "call_r#/total/numerator" } }, { label: "转化价值（平台口径）", value: { $ref: "call_r#/total/denominator" } }] } });
+  assert.ok(p.ok);
+  assert.deepEqual(cardMetricConsistency((p as any).spec, (id: string) => (id === "call_r" ? (step as never) : undefined), vocab as never), { labeled: 2, consistent: 1 }, "分子对上标签算一致；分母（花费）标成转化价值不算；「转化价值」没对上任何指标不计");
+});

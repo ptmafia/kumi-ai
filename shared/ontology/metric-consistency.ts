@@ -26,6 +26,9 @@ export type MetricVocab = {
   measure?: string;
   numerator?: string;
   denominator?: string;
+  /** 分子 / 分母度量的显示名：卡片标签写的是度量本身（「转化价值（平台口径）」引用 ROAS 结果的 numerator）时认它 */
+  numeratorTitle?: string;
+  denominatorTitle?: string;
 };
 export type ConsistencyCount = { labeled: number; consistent: number };
 
@@ -73,11 +76,15 @@ const lastToken = (pointer: string) => pointer.split("/").pop() ?? "";
  * 引用的是结果里的哪个数，对不对得上标签的指标族：value / previous 要是族里的指标；
  * numerator / denominator（比率指标结果里的分子分母）是那个度量算出来的数——标签是同一度量的简单指标（度量和指标同名，走查 9）也算对得上。
  */
-function sameNumber(stepMetric: string, key: string, family: Set<string>, vocab: MetricVocab[]): boolean {
+function sameNumber(stepMetric: string, key: string, family: Set<string>, vocab: MetricVocab[], label?: string): boolean {
   if (VALUE_KEYS.has(key)) return family.has(stepMetric);
   if (key !== "numerator" && key !== "denominator") return false;
-  const measure = vocab.find((v) => v.name === stepMetric)?.[key];
-  return !!measure && vocab.some((v) => family.has(v.name) && v.measure === measure);
+  const sm = vocab.find((v) => v.name === stepMetric);
+  const measure = sm?.[key];
+  if (!!measure && vocab.some((v) => family.has(v.name) && v.measure === measure)) return true;
+  // 标签写的就是这个度量（公共本体另有同名指标时 family 是那个指标，度量对不上；门槛复跑 H01）
+  const title = key === "numerator" ? sm?.numeratorTitle : sm?.denominatorTitle;
+  return !!title && !!label && metricNorm(label) === metricNorm(title);
 }
 
 // ---------------------------------------------------------------- 卡片
@@ -135,7 +142,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
   let consistent = 0;
   if (!vocab.length) return { labeled, consistent };
   /** 一个值是不是指标族里 compute_metric 结果的 value / previous；同时记下引用的非指标步骤 */
-  const check = (v: unknown, family: Set<string>, refs: string[], depth = 0): boolean => {
+  const check = (v: unknown, family: Set<string>, refs: string[], depth = 0, label?: string): boolean => {
     if (depth > 8) return false;
     if (isRef(v)) {
       const { stepId, pointer } = splitRef(v.$ref);
@@ -145,7 +152,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
         refs.push(stepId);
         return false;
       }
-      return sameNumber(s.metric.name, lastToken(pointer), family, vocab);
+      return sameNumber(s.metric.name, lastToken(pointer), family, vocab, label);
     }
     if (isCalc(v)) {
       const args = Array.isArray(v.$calc.args) ? v.$calc.args : [];
@@ -159,7 +166,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     if (!ms.length) continue;
     labeled++;
     const refs: string[] = [];
-    if (check(c.value, familyOf(ms, vocab), refs)) consistent++;
+    if (check(c.value, familyOf(ms, vocab), refs, 0, c.label)) consistent++;
   }
   for (const r of rowRefs) {
     const ms = matchMetrics(r.label, vocab);
@@ -170,7 +177,7 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
     const n = Array.isArray(list) ? list.length : 1;
     labeled += n;
     const inner = r.ref.map ? r.ref.map[r.key] : `/${r.key}`;
-    if (s?.ok && s.metric && typeof inner === "string" && sameNumber(s.metric.name, lastToken(inner), familyOf(ms, vocab), vocab)) consistent += n;
+    if (s?.ok && s.metric && typeof inner === "string" && sameNumber(s.metric.name, lastToken(inner), familyOf(ms, vocab), vocab, r.label)) consistent += n;
   }
   return { labeled, consistent };
 }
@@ -243,8 +250,9 @@ export function platformReportedSteps(spec: CardSpec, lookup: SourceLookup, isPl
 
 /** 指标名后面紧跟的数字：到句末、下一个指标名或 60 个字为止；版本号（v1）、日期与计数（11 月、14 个）不算 */
 // 名字里的数（「双 11 投放」「618 大促」的 11、618）不是指标值：不算（门槛 B08 的误报）。
+// 带千分位的数后面跟着计数单位（「5,400 分」）时整个不算，不再退回去只认开头的「5」（门槛复跑扫描的误报）。
 // 日期（2025-11-01、11/11）在匹配前抹掉（DATE_SHAPE）；只抹日期的形状，「1.5-2.0」这样的小数区间照样核对（门槛复核 10-14：不放宽到所有带 - / 的数）。
-const NUMBER = /(?<![\w.])(?<!双\s?)(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.])/g;
+const NUMBER = /(?<![\w.,])(?<!双\s?)(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?(?!,\d))(\s*(?:%|％|万|亿|倍|x(?![a-z])))?(?!\s*[月日号年天周个条次期版点时分秒岁位家款])(?!\s*(?:投放|大促|口径|促销))(?![\w.])/g;
 const DATE_SHAPE = /\d{4}[-/]\d{1,2}[-/]\d{1,2}|(?<![\d.])\d{1,2}[-/]\d{1,2}(?![\d.])/g;
 const SENTENCE_END = /[。；;！？!?\n]/;
 
@@ -275,9 +283,11 @@ export function metricResultNumbers(result: unknown): MetricNumbers | null {
 
 /**
  * 回答的指标口径一致：指标名后面的数字几个、能在同一指标（或对照口径）的 compute_metric 结果里找到的几个。
- * opts.delimitOnly：这些名字只用来切分（它们后面的数不核对、不计数），例如核对度量时把指标名当分隔（server/ontology/grounding.ts）。
+ * opts.delimitOnly：这些名字只用来切分（它们后面的数不核对、不计数），例如核对度量时把指标名当分隔（server/ontology/grounding.ts）；
+ * opts.adjacent：只核对紧跟在名字后面的第一个数，且名字和数之间只隔着符合它的字（空格、冒号、币种符号、「为 / 是 / 共」这类），
+ *   后面别的数不算（「（花费 ¥31,500），618 Meta 01 次之（3.00）」「花费在本体里是 618 活动里较小的几笔」）。
  */
-export function textMetricConsistency(text: string, vocab: MetricVocab[], computed: MetricNumbers[], opts: { delimitOnly?: ReadonlySet<string> } = {}): ConsistencyCount {
+export function textMetricConsistency(text: string, vocab: MetricVocab[], computed: MetricNumbers[], opts: { delimitOnly?: ReadonlySet<string>; adjacent?: RegExp } = {}): ConsistencyCount {
   let labeled = 0;
   let consistent = 0;
   if (!text || !vocab.length) return { labeled, consistent };
@@ -312,10 +322,12 @@ export function textMetricConsistency(text: string, vocab: MetricVocab[], comput
     if (opts.delimitOnly && t.ms.every((m) => opts.delimitOnly!.has(m.name))) continue;
     const family = familyOf(t.ms, vocab);
     const pool = computed.filter((c) => family.has(c.name)).flatMap((c) => c.numbers);
+    let seen = 0;
     for (const m of window.matchAll(NUMBER)) {
       // 前面紧挨着 v（版本号）的不算
       const before = window[(m.index ?? 0) - 1] ?? "";
       if (/v/i.test(before)) continue;
+      if (opts.adjacent && (seen++ > 0 || !opts.adjacent.test(window.slice(0, m.index ?? 0)))) break;
       const raw = m[1].replace(/,/g, "");
       const unit = (m[2] ?? "").trim().replace(/^(倍|x)$/, "");
       const decimals = raw.includes(".") ? raw.length - raw.indexOf(".") - 1 : 0;

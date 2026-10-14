@@ -44,12 +44,15 @@ function metricParts(result: unknown): MetricParts | null {
   return out;
 }
 
+/** 度量名和它的数之间只能隔着这些（「花费 ¥31,500」「转化价值：66.05 万」「花费为 22.68 万」「花费合计 ¥54,600」） */
+const ADJACENT = /^[\s:：¥￥$€*为是约共计合总达到了]{0,6}$/u;
+
 /** 「转化价值（平台口径）」→「转化价值」：回答里常省掉括注 */
 const withoutNote = (t: string) => t.replace(/\s*[（(][^（）()]*[)）]\s*$/, "").trim();
 
 /**
  * 度量数的核对（门槛 H01-2：「转化价值 66.05 万元」不是这次算出的数）：这次运行算过的度量（比率指标结果的分子 / 分母、简单指标的值），
- * 回答里紧跟度量名（标题、去掉括注的标题、名字）的数必须是算出的某个数（万 / 亿按显示精度，与指标口径核对同一套）。
+ * 回答里紧跟度量名（标题、去掉括注的标题、名字）的那一个数（中间只隔着空格、冒号、币种符号、「为 / 共计」这类）必须是算出的某个数（万 / 亿按显示精度，与指标口径核对同一套）。
  * 指标名只用来切分（后面的数归指标核对，这里不管）；百分比（占比）不核对。对不上返回 { labeled, consistent }，否则 null。
  */
 export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: string, runId: string): { labeled: number; consistent: number } | null {
@@ -81,7 +84,7 @@ export function measureMismatch(rt: OntologyRuntime | null | undefined, reply: s
   const metricVocab = vocabOf(rt).filter((v) => !pools.has(v.name));
   const delimitOnly = new Set(metricVocab.map((v) => v.name));
   const text = reply.replace(/-?\d+(?:\.\d+)?\s*[%％]/g, (x) => " ".repeat(x.length));
-  const r = textMetricConsistency(text, [...vocab, ...metricVocab], [...pools].map(([name, numbers]) => ({ name, numbers })), { delimitOnly });
+  const r = textMetricConsistency(text, [...vocab, ...metricVocab], [...pools].map(([name, numbers]) => ({ name, numbers })), { delimitOnly, adjacent: ADJACENT });
   return r.labeled > r.consistent ? r : null;
 }
 export const computedOfRun = (runId: string): MetricNumbers[] => byRun.get(runId) ?? [];

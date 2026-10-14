@@ -101,6 +101,8 @@ export const ONTOLOGY_RESULT_BYTES = 64 * 1024;
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (message: string, params?: Params) => interpolate(message, params);
+/** report_ontology_gap 的结果说明（给模型看）：不用特意提「记下了」；本体里确实没有的先说缺什么、怎么补（门槛 C05） */
+export const REPORT_GAP_NOTE = zh("已记下。照常回答用户，不用特意提「记下了」这件事；问到的东西本体里确实没有（不只是叫法不同）时，回答或提问之前先说缺什么、怎么补（接入数据或上传表格）");
 
 /**
  * 按 Agent 的绑定装这次运行的本体运行时。没有绑定、全部看不到或都没发布、或者装出来没有任何类型时返回 null（不产生工具、不写摘要）。
@@ -129,6 +131,9 @@ export function metricVocab(rt: OntologyRuntime): MetricVocab[] {
     ...(m.def.measure ? { measure: measureFull(m, m.def.measure) } : {}),
     ...(m.def.numerator ? { numerator: measureFull(m, m.def.numerator) } : {}),
     ...(m.def.denominator ? { denominator: measureFull(m, m.def.denominator) } : {}),
+    // 分子分母度量的显示名：卡片标签写度量本身时认它（门槛复跑 H01）
+    ...(m.def.numerator && rt.measures.get(measureFull(m, m.def.numerator))?.title ? { numeratorTitle: rt.measures.get(measureFull(m, m.def.numerator))!.title } : {}),
+    ...(m.def.denominator && rt.measures.get(measureFull(m, m.def.denominator))?.title ? { denominatorTitle: rt.measures.get(measureFull(m, m.def.denominator))!.title } : {}),
   }));
 }
 
@@ -1053,7 +1058,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           await resolveGaps
             .record(toolContext, { ontologyId, kind: params.kind === "correction" ? "correction" : "resolve_none", term: params.term, ...(params.expected ? { detail: { expected: params.expected } } : {}) })
             .catch((e) => console.warn("[ontology] recordGap failed", e));
-        return kit.textResult({ recorded: true, note: zh("已记下。照常回答用户，不用特意提这件事") });
+        return kit.textResult({ recorded: true, note: REPORT_GAP_NOTE });
       },
     } as KumiTool<ToolContext, typeof reportGapParams, Record<string, never>> as never);
   }

@@ -21,3 +21,13 @@ test("resolve_entity 没找到：本体里根本没有这类数据时按缺数�
   assert.match(note, /本体里根本没有这类数据/);
   assert.match(note, /先说缺什么、怎么补/);
 });
+
+test("先给结论：出卡片、重发卡片前也不写过程话（门槛复跑 H01：「把两个指标合成一张表看更清楚」「上一张卡片…我重发一张」成了回答的第一句）", () => {
+  assert.match(KUMI_PROMPT, /出卡片前不写[^\n]*合成一张表/);
+  assert.match(KUMI_PROMPT, /重发卡片不用解释/);
+});
+
+test("report_ontology_gap 的结果：本体里确实没有时，回答或提问之前先说缺什么、怎么补（门槛复跑 C05-2：记完缺口直接问「坑位费按哪个口径」）", async () => {
+  const { REPORT_GAP_NOTE } = await import("../server/ontology/tools.ts");
+  assert.match(REPORT_GAP_NOTE, /回答或提问之前先说缺什么、怎么补/);
+});

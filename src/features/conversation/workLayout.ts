@@ -48,6 +48,8 @@ export type FailureOutcome = "retried" | "worked_around" | "pending" | "final";
 
 /** 目标类的工具：它最终没做成，这次运行要交付的东西就没交付（发布应用）——即使后面还有别的步骤，也算最终没做成 */
 export const GOAL_TOOLS: ReadonlySet<string> = new Set(["publish_app"]);
+/** 标签带参数（提问的标题、卡片标题）的工具：被系统按规则退回后改了参数再调，标签变了也算「又做了一次」 */
+const RETRY_BY_TOOL: ReadonlySet<string> = new Set([...GOAL_TOOLS, "ask_user", "show_card"]);
 
 /** running 进行中 · waiting 等你确认 / 回答 · done 完成 · failed 没做完（出错）· stopped 没做完（停止 / 中断）· limited 达到上限、给了总结 */
 export type WorkState = "running" | "waiting" | "done" | "failed" | "stopped" | "limited";
@@ -77,6 +79,8 @@ export type WorkLayout = {
   answerMarkdown: string;
   /** 运行结束时目标仍没达成的步骤（发布应用最后一次仍失败）：正文末尾一条克制的说明；运行中、运行出错 / 被停止时为空 */
   unresolved: Step[];
+  /** 这一轮失败的步骤后来怎样了（没有卡片的轮次也给：被退回的提问 / 卡片按它决定显不显示） */
+  outcomes: ReadonlyMap<string, FailureOutcome>;
 };
 
 /** 一句过程话：没有空行分段、没有列表 / 表格 / 标题 / 代码块，不太长 */
@@ -114,7 +118,7 @@ export function failureOutcomes(steps: readonly Step[], running: boolean): Map<s
     if (s.status !== "error") return;
     const later = steps.slice(k + 1);
     const goal = GOAL_TOOLS.has(s.toolName);
-    if (later.some((x) => x.toolName === s.toolName && (goal || x.name === s.name))) out.set(s.id, "retried");
+    if (later.some((x) => x.toolName === s.toolName && (RETRY_BY_TOOL.has(s.toolName) || x.name === s.name))) out.set(s.id, "retried");
     else if (running) out.set(s.id, goal || !later.length ? "pending" : "worked_around");
     else out.set(s.id, !goal && later.length ? "worked_around" : "final");
   });
@@ -193,7 +197,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const plainAnswer = (): WorkLayout => {
     // 没有取数：全部文字都是回答（卡片前的结论 + 卡片后的说明），操作行挂在最后一段
     const texts = turn.running ? [] : items.filter((i): i is Extract<TurnItem, { type: "text" }> => i.type === "text" && !i.streaming);
-    return { card: null, body: items, answerIds: texts.map((i) => i.id), answerMarkdown: texts.map((i) => i.markdown).join("\n\n"), unresolved };
+    return { card: null, body: items, answerIds: texts.map((i) => i.id), answerMarkdown: texts.map((i) => i.markdown).join("\n\n"), unresolved, outcomes };
   };
   if (lastFetch < 0) return plainAnswer();
 
@@ -218,6 +222,13 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
       place();
       open = { id: i.id, text: i.markdown.trim(), steps: [], status: "done", notes: [], ...(i.streaming ? { streaming: true } : {}) };
       rows.push(open);
+      return;
+    }
+    // 被系统按规则退回的提问 / 卡片（参数不合规、没有执行）：是过程里的一步，收进卡片，不在正文里单独挂一个失败的步骤
+    if ((i.type === "question" || i.type === "card") && i.step?.status === "error" && !(i.type === "question" && i.pending)) {
+      place();
+      if (open) open.steps.push(i.step);
+      else rows.push({ id: i.step.id, text: null, steps: [i.step], status: "done", notes: [] });
       return;
     }
     if (i.type === "steps" && (inProcess || !i.steps.some((s) => isFetchTool(s.toolName)))) {
@@ -284,6 +295,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
     answerIds: running ? [] : answer.map((i) => i.id),
     answerMarkdown: running ? "" : answer.map((i) => i.markdown).join("\n\n"),
     unresolved,
+    outcomes,
   };
 }
 

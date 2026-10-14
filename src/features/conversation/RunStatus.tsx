@@ -4,7 +4,7 @@
  * - LiveHint：15 / 60 秒的说明，在输入框正上方（署名滚出视野也看得见）；
  * - EndedStatus：没能完成 / 已停止 · 用时 N 秒（静止）；
  * - ReasoningLine：「思考了 N 秒」；
- * - RunStatusBar：输入框底栏里的「运行中 · 总时长 · N 个失败 · N 项等你处理」（静态，点了跳过去）；
+ * - RunStatusBar：输入框底栏里的「运行中 · 总时长 · N 个已自行处理 · N 项等你处理」（静态，点了跳过去；不写失败数，运行没结束时的失败都是中途的）；
  * - RunAnnouncer：读屏只播阶段变化（≥2 秒一条，排队只留最新；短于 1 秒的工具不播）。
  */
 import { useEffect, useRef, useState } from "react";
@@ -149,7 +149,7 @@ function jump(root: HTMLElement | null, selector: string, last = false) {
 
 /**
  * 输入框底栏的运行状态（取代原来输入框上方的状态条，也取代「Enter 发送」提示）：
- * 「运行中 · 1 分 03 秒 · 1 个失败 · 1 个已自行处理 · 1 项等你处理」。静态，不转圈；失败与等你处理点了滚到对应位置。
+ * 「运行中 · 1 分 03 秒 · 1 个已自行处理 · 1 项等你处理」。静态，不转圈；等你处理点了滚到对应位置。
  * - 计时不算等你的时间（第四轮走查后裁定）：等你确认 / 回答时停住，处理完接着走；悬停提示里写「另等你 N」。
  * - 窄处（输入框容器 < 520px，例如编辑页的试用栏、手机）用短写法：「1 分 03 秒 · 1 项待处理」，数字一直看得见；
  *   各段不截断（shrink-0），让底栏里的 Agent 名先缩；完整的一句在悬停提示里。
@@ -192,9 +192,9 @@ export function RunStatusBar({
       cls: "text-ink-3",
       go: task ? () => jump(scrollRoot, "[data-work-card]", true) : counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
         },
-    // 运行还在继续时的失败都是中途的（Kumi 正在处理、会重试或换做法，workLayout.failureOutcomes）：不写红字「N 个失败」；
-    // 运行结束时仍没做成的写在工作卡片（「N 个失败」）与正文末尾的说明里
-    !running && counts.failed > 0 && { key: "failed", text: t("{n} 个失败", { n: counts.failed }), short: t("{n} 个失败", { n: counts.failed }), cls: "text-err-fg", go: () => jump(scrollRoot, '[data-step-status="error"]') },
+    // 底栏只在运行没结束（在跑，或停在等你确认 / 回答）时出现，这时的失败都是中途的——Kumi 会重试、换做法，被系统按规则退回的
+    // 提问、打开应用源码也一样（workLayout.failureOutcomes）：不写红字「N 个失败」。运行结束时仍没做成的写在工作卡片（「N 个失败」）
+    // 与正文末尾的说明里
     // 失败后又用同一个工具成功了：不算失败，只如实说一句（灰色、不可点；步骤列表里那一步仍标失败）
     (counts.recovered ?? 0) > 0 && { key: "recovered", text: t("{n} 个已自行处理", { n: counts.recovered! }), short: t("{n} 个已自行处理", { n: counts.recovered! }), cls: "text-ink-3", go: undefined },
     // 待处理的确认与提问一起算（交互卡片 §15：文案统一为「N 项等你处理」），点了滚到最早的一项

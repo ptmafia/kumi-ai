@@ -41,7 +41,12 @@ export function QueuePanel({ items, onCancel, waitingOnYou = false }: { items: Q
     },
     [onCancel],
   );
-  return <QueueList items={items} pending={pending} onCancel={cancel} waitingOnYou={waitingOnYou} />;
+  // 插话 / 排队成功不再弹提示（会盖住窄屏上正在进行的内容）：这里一直挂着读屏的播报区，新的一条出现时播报
+  return (
+    <div aria-live="polite" aria-relevant="additions" data-queue-panel>
+      <QueueList items={items} pending={pending} onCancel={cancel} waitingOnYou={waitingOnYou} />
+    </div>
+  );
 }
 
 /** 排队列表的展示：pending 里的项正在取消 */

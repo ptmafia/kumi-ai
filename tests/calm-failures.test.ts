@@ -341,3 +341,54 @@ test("中途失败那一步的详情：原始错误在详情里，但摘要不�
   assert.match(calm, /沙箱里没有目录/);
   assert.match(renderToStaticMarkup(h(StepDetail, { step, quiet: true })), /err-fg/);
 });
+
+// ---------- 被系统按规则退回、模型随即改正（复测走查：被退回的打开应用源码、提问卡记成「N 个失败」） ----------
+
+test("被退回的提问随后又问了一次：收进工作卡片、写「没成功，已重试」，正文里不单独挂失败步骤；没有卡片的轮次直接不显示", () => {
+  const ASK_ERR = "提问的选项里要有「新开场景」：补上后再问。";
+  const msgs = [
+    user("帮我看看上周投放"),
+    asst(null, [{ id: "d1", name: "describe_ontology", args: {} }]),
+    result("d1", "describe_ontology", "{}"),
+    asst(null, [{ id: "q1", name: "ask_user", args: { title: "要看哪个场景？", form: { type: "object", properties: {} } } }]),
+    result("q1", "ask_user", ASK_ERR, { isError: true }),
+    asst(null, [{ id: "q2", name: "ask_user", args: { title: "要看哪个场景（或新开一个）？", form: { type: "object", properties: {} } } }]),
+  ];
+  const turns = build(msgs, { running: true });
+  const l = workLayout(turns[0]);
+  assert.equal(l.outcomes.get("q1"), "retried");
+  assert.ok(l.card!.rows.some((r) => r.steps.some((s) => s.id === "q1")), "被退回的提问收进卡片");
+  assert.ok(!l.body.some((i) => i.type === "question" && i.step?.id === "q1"));
+  const html = transcript(turns, { running: true, runInfo: () => undefined });
+  assert.doesNotMatch(html, RED);
+  assert.doesNotMatch(html, /个失败/);
+  assert.match(html, /没成功，已重试/);
+  // 没有取数的轮次（没有工作卡片）：被退回、又问了一次的那个提问不单独显示
+  const plain = build([msgs[0], ...msgs.slice(3)], { running: true });
+  assert.equal(workLayout(plain[0]).card, null);
+  const ph = transcript(plain, { running: true, runInfo: () => undefined });
+  assert.doesNotMatch(ph, RED);
+  assert.doesNotMatch(ph, /提问的选项里要有/);
+});
+
+test("被退回的打开应用源码（目标限制）随后改对了：已重试，不算失败", () => {
+  const [turn] = build([
+    user("改一下周报应用"),
+    asst(null, [{ id: "o1", name: "open_app_project", args: { app: "别人的应用" } }]),
+    result("o1", "open_app_project", "这个会话只能改本会话做的或你点名的应用。", { isError: true }),
+    asst(null, [{ id: "o2", name: "open_app_project", args: { app: "周报" } }]),
+    result("o2", "open_app_project", "ok"),
+    asst("已经打开了。"),
+  ]);
+  const l = workLayout(turn);
+  assert.equal(l.outcomes.get("o1"), "retried");
+  assert.equal(l.card!.failed, 0);
+});
+
+test("底栏：运行没结束（在跑、或停在等你回答）时都不写「N 个失败」", () => {
+  for (const running of [true, false]) {
+    const bar = renderToStaticMarkup(h(RunStatusBar, { running, counts: { running: 0, failed: 2, recovered: 1, awaiting: 1 }, startedAt: Date.now() - 5000, scrollRoot: null }));
+    assert.doesNotMatch(bar, /个失败|err-fg/);
+    assert.match(bar, /等你(确认|处理)/);
+  }
+});

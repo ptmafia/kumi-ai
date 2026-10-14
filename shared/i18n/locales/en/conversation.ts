@@ -170,8 +170,6 @@ const dict: Record<string, string> = {
   "已保存记忆：{name}": "Memory saved: {name}",
   "已更新技能「{name}」，并绑定到当前 Agent": "Updated skill \"{name}\" and attached it to this agent",
   "已创建技能「{name}」，并绑定到当前 Agent": "Created skill \"{name}\" and attached it to this agent",
-  "已插入本轮": "Added to the current run",
-  "已排队，本次任务收尾后执行": "Queued — runs after the current task wraps up",
   "已排队，本次运行结束后作为新一轮开始": "Queued — starts as a new run after this one ends",
   "已取消这条插话": "Message removed from the queue",
   "这条插话已经被读到，来不及取消了": "This message has already been read, so it can't be canceled",

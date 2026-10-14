@@ -743,13 +743,14 @@ export function connectionNeeds(turn: Turn): ConnectionNeed[] {
 }
 
 /**
- * buildTurns 的 lastRun 输入（I5）：最后一次运行已经结束（不在 running / awaiting_approval），
+ * buildTurns 的 lastRun 输入（I5）：最后一次运行已经结束（不在 running / awaiting_approval / queued），
  * 并且就是页面当前这一代的运行（liveRunId 为空——刚加载的页面——或者与它相同）时才返回。
  * 页面上刚结束的新运行还没重新拉取到 runs 时，runs 里最后一条还是上一次的：不能把它的结果挂到新一轮上。
  */
 export function lastSettledRun<R extends { id: string; status: string }>(runs: R[], liveRunId: string | null): R | undefined {
   const last = runs.at(-1);
-  if (!last || last.status === "running" || last.status === "awaiting_approval") return undefined;
+  // 排队中（server/engine/run-queue.ts）也还没结束
+  if (!last || last.status === "running" || last.status === "awaiting_approval" || last.status === "queued") return undefined;
   return liveRunId === null || liveRunId === last.id ? last : undefined;
 }
 

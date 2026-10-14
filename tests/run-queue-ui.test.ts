@@ -114,3 +114,11 @@ test("首页带来的第一条被排队已满拒绝：撤掉空会话；别的�
   assert.deepEqual(await open({ ok: false, status: 400, message: "坏请求" }), []);
   assert.deepEqual(await open({ ok: true }), []);
 });
+
+test("排队中的运行不算已经结束：不挂到最后一轮的结果上、不补刷新标题", async () => {
+  const { lastSettledRun } = await import("../src/features/conversation/model.ts");
+  const { needsTitleRefresh } = await import("../src/features/conversation/flows.ts");
+  assert.equal(lastSettledRun([{ id: "r1", status: "queued" }], null), undefined);
+  const detail = { session: { id: "s", agentId: "a", name: "看下昨天的花费", activeRun: "r1" }, messages: [{ id: "m", role: "user", content: "看下昨天的花费", data: {}, runId: "r1", createdAt: 1 }], runs: [{ id: "r1", status: "queued", mode: "live" }] } as any;
+  assert.equal(needsTitleRefresh(detail), false);
+});

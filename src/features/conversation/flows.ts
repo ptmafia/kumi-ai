@@ -166,7 +166,7 @@ const provisionalNames = (messages: ChatMessage[]): string[] => {
 export function needsTitleRefresh(detail: SessionDetail): boolean {
   const [first, ...rest] = detail.runs;
   if (!first || rest.length || first.mode !== "live") return false;
-  if (first.status === "running" || first.status === "awaiting_approval") return false;
+  if (first.status === "running" || first.status === "awaiting_approval" || first.status === "queued") return false;
   return provisionalNames(detail.messages).some((p) => !!p && detail.session.name === p);
 }
 

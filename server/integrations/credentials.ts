@@ -444,3 +444,33 @@ export async function withCredentialLock<T>(
   }
   return transaction(async () => fn((await readScopeLocked(ctx, integration.id, scope)).env));
 }
+
+/**
+ * 复制集成到调用者管理的另一个工作空间（server/integrations/copy.ts）用：读出源集成要带走的凭据——
+ * 全空间信封整份（属于集成本身：token / API Key / clientSecret / 共享请求头），每个人凭据只取调用者本人的那一份。
+ * 只在服务端内存里流转，调用方负责用目标工作空间的写入路径重新加密；不查权限（调用方已经确认是两边的所有者）。
+ * 客户端凭据换来的 token 是缓存，不带走（目标工作空间用自己的 Client Secret 按需重新换）。
+ */
+export async function credentialsForCopy(ctx: Context, integration: Resource<IntegrationConfig>): Promise<{ workspace: CredentialEnvelope | null; user: CredentialEnvelope | null }> {
+  const strip = (env: CredentialEnvelope | null): CredentialEnvelope | null => {
+    if (!env) return null;
+    const next: CredentialEnvelope = { ...env };
+    if (integration.data.auth?.oauth?.grantType === "client_credentials") {
+      delete next.oauth;
+      delete next.needsReauth;
+    }
+    return isEmpty(next) ? null : next;
+  };
+  const workspace = strip(await readWorkspace(ctx.workspaceId, integration.id));
+  const user = scopeOf(integration) === "user" ? strip(await readUser(ctx.workspaceId, integration.id, ctx.userId)) : null;
+  return { workspace, user };
+}
+
+/** 把调用者本人的个人凭据写进目标工作空间的集成（同样先锁再写；加密由 writeUser 用 encrypt 重新做，新的随机 IV） */
+export async function writeCopiedUserCredential(ctx: Context, integrationId: string, env: CredentialEnvelope): Promise<void> {
+  await transaction(async () => {
+    await readScopeLocked(ctx, integrationId, "user");
+    await writeUser(ctx.workspaceId, integrationId, ctx.userId, env);
+  });
+  invalidateWorkspaceSecrets(ctx.workspaceId);
+}

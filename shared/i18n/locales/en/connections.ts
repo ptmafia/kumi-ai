@@ -493,5 +493,23 @@ const dict: Record<string, string> = {
   "下载示例 SKILL.md": "Download sample SKILL.md",
   "点「接入 MCP」，告诉 Kumi 你要接哪个服务。": "Click \"Connect MCP\" and tell Kumi which service you want to connect.",
   "请联系工作空间所有者接入 MCP 服务。": "Ask the workspace owner to connect MCP services.",
+  // 复制系统集成到其他工作空间（server/integrations/copy.ts）
+  "已复制到「{workspace}」": "Copied to “{workspace}”",
+  "复制「{name}」到其他工作空间": "Copy “{name}” to another workspace",
+  "在你管理的另一个工作空间里直接用它，不用再填一遍凭据。": "Use it right away in another workspace you own, without entering the credentials again.",
+  "在那边是「已发布」：Kumi 可以直接用。": "It's published there: Kumi can use it right away.",
+  "在那边先放在草稿：{reason}": "Kept as a draft there: {reason}",
+  "在那边是草稿，和这里一样。": "It's a draft there, same as here.",
+  "复制到": "Copy to",
+  "选择工作空间": "Choose a workspace",
+  "· 一起带过去：地址、认证方式、全部动作、发布状态。": "· Copied along: address, authentication method, all actions, and publish status.",
+  "· 凭据：只带你自己的连接；其他成员要在那边各自连接。": "· Credentials: only your own connection is copied; other members connect their own there.",
+  "· 凭据：工作空间凭据一起带过去，在服务器上重新加密，不经过浏览器。": "· Credentials: the workspace credentials are copied and re-encrypted on the server; they never pass through your browser.",
+  "· 复制完会在那边试连一次，告诉你能不能直接用。两边以后各改各的，互不影响。": "· After copying, Kumi tests the connection there once and tells you whether it's ready. From then on the two copies are independent.",
+  "没能复制：{error}": "Couldn't copy: {error}",
+  "留在这里": "Stay here",
+  "切换过去查看": "Switch and view",
+  "复制并试连中…": "Copying and testing…",
+  "复制到其他工作空间": "Copy to another workspace",
 };
 export default dict;

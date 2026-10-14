@@ -114,7 +114,7 @@ const PAGE_CSP = "frame-ancestors 'self'";
 server.keepAliveTimeout = num("KEEP_ALIVE_TIMEOUT_MS", 65_000);
 server.headersTimeout = server.keepAliveTimeout + 1_000;
 
-const port = num("PORT", 3008);
+const port = num("PORT", (await import("./config")).DEFAULT_PORT);
 const host = config.host;
 // 本地开发：KUMI_PUBLIC_TUNNEL=cloudflared 且没配 KUMI_PUBLIC_URL 时，开 cloudflared 临时隧道给应用工具回调用
 let tunnel: { url: string; stop: () => void } | undefined;

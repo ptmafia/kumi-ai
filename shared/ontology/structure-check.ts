@@ -93,6 +93,17 @@ export function tidyChangeArg(raw: unknown, i: number): { value: unknown; filled
   // id、group 由服务端重算：写错了（group: "结构"）也不退回，直接去掉
   if (out.group !== undefined && !["metric", "identity", "grouping", "structure", "action", "guidance"].includes(String(out.group))) delete out.group;
   const kind = String(out.kind ?? "");
+  // AI 指令的名字写成了归属的写法（「metric/watch_roas」「type/campaign」，说明 / 同义词才这样写）：名字取后半段加 _note
+  const owner = kind === "guidance" && typeof out.name === "string" ? /^(metric|type)\/([A-Za-z_][\w.]*)$/.exec(out.name) : null;
+  if (owner) {
+    const target = owner[2];
+    const name = `${target.split(".").at(-1)!.toLowerCase().replace(/[^a-z0-9_]/g, "_")}_note`;
+    const v0: Obj = isObj(out.value) ? { ...out.value } : {};
+    if (v0.name === out.name || v0.name === undefined) v0.name = name;
+    filled.push(`第 ${i + 1} 条 AI 指令的名字「${out.name}」写成「${name}」（要挂在某个${owner[1] === "metric" ? "指标" : "类型"}上，value 里写 ${owner[1] === "metric" ? "metric" : "on"}）`);
+    out.name = name;
+    out.value = v0;
+  }
   // 指标的 type（simple / ratio / derived）写在了外层：外层的 type 只给属性 / 数据源 / 扩展写所属类型，指标用不上
   const lifted: string[] = [];
   const v: Obj | undefined = isObj(out.value) ? { ...out.value } : out.value === undefined ? {} : undefined;

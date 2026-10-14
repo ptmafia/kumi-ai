@@ -313,3 +313,13 @@ test("复测 deepseek O1：表达式里 link. 后面写成对方类型名时换�
   assert.equal((tidyChangeArg({ kind: "metric", name: "m", value: { measure: "x" } }, 0).value as Record<string, unknown>).op, "add");
   assert.equal((tidyChangeArg({ kind: "metric", name: "m" }, 0).value as Record<string, unknown>).op, undefined, "没有 value 时不猜");
 });
+
+test("复测 deepseek D1：AI 指令的名字写成归属写法（metric/watch_roas）——名字取后半段加 _note（不猜挂在哪个指标上）；不该变：正常名字不动", () => {
+  const t = tidyChangeArg({ op: "add", kind: "guidance", name: "metric/watch_roas", value: { name: "metric/watch_roas", text: "盯 ROAS 时先看花费" } }, 0).value as Record<string, any>;
+  assert.equal(t.name, "watch_roas_note");
+  assert.deepEqual([t.value.name, t.value.metric, t.value.text], ["watch_roas_note", undefined, "盯 ROAS 时先看花费"]);
+  const ok = tidyChangeArg({ op: "add", kind: "guidance", name: "roas_tip", value: { text: "x" } }, 0).value as Record<string, any>;
+  assert.equal(ok.name, "roas_tip");
+  const desc = tidyChangeArg({ op: "add", kind: "description", name: "metric/platform_roas", value: "说明" }, 0).value as Record<string, any>;
+  assert.equal(desc.name, "metric/platform_roas", "说明 / 同义词的归属写法照旧");
+});

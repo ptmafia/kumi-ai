@@ -83,7 +83,7 @@ export function AppNavRow({
           variant="ghost"
           size="icon-sm"
           aria-label={t("应用操作 · {name}", { name: app.name })}
-          className="absolute right-0.5 size-6 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 data-[state=open]:bg-surface data-[state=open]:opacity-100 data-[state=open]:shadow-[0_0_0_1px_var(--border-strong)] motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+          className="absolute right-0.5 size-6 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 data-[state=open]:bg-surface data-[state=open]:opacity-100 data-[state=open]:ring-1 data-[state=open]:ring-border-strong motion-reduce:transition-none [@media(hover:none)]:opacity-100"
         >
           <MoreHorizontal />
         </Button>

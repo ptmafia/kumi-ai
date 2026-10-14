@@ -250,3 +250,18 @@ test("附件：用户消息带附件清单块时，重新拉取的消息也算�
   const s1 = liveReducer(s0, { type: "messages", messages: [{ id: "u1", role: "user", content, data: {}, createdAt: 1 } as any] });
   assert.equal(s1.pendingUser, null);
 });
+
+test("取消排队：dismissQueued 当场去掉这一项；三种结果都去掉，not_found / already_consumed 各给一句说明，cancelled 不提示", async () => {
+  const { cancelQueuedOutcome } = await import("../src/features/conversation/runState.ts");
+  const items = [
+    { entryId: "58", kind: "steer", text: "顺便加急" },
+    { entryId: "59", kind: "followUp", text: "再看看" },
+  ];
+  const s = run([ev("queue_updated", { items })]);
+  const s2 = liveReducer(s, { type: "dismissQueued", entryId: "58" });
+  assert.deepEqual(s2.queue.map((q) => q.entryId), ["59"]);
+  assert.equal(liveReducer(s2, { type: "dismissQueued", entryId: "58" }), s2, "已经不在列表里：状态不变");
+  assert.deepEqual(cancelQueuedOutcome("cancelled"), { dismiss: true });
+  assert.deepEqual(cancelQueuedOutcome("not_found"), { dismiss: true, notice: "这条已经不在队列里了" });
+  assert.deepEqual(cancelQueuedOutcome("already_consumed"), { dismiss: true, notice: "这条插话已经被读到，来不及取消了" });
+});

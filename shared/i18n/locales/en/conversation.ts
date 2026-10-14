@@ -173,6 +173,8 @@ const dict: Record<string, string> = {
   "已排队，本次任务收尾后执行": "Queued — runs after the current task wraps up",
   "已排队，本次运行结束后作为新一轮开始": "Queued — starts as a new run after this one ends",
   "这条插话已经被读到，来不及取消了": "This message has already been read, so it can't be canceled",
+  "这条已经不在队列里了": "This message is no longer in the queue",
+  "正在取消": "Canceling",
   "图片 {n}": "Image {n}",
   "图片 {n} 载入中…": "Loading image {n}…",
   "下载附件 {name}": "Download attachment {name}",
@@ -603,5 +605,11 @@ const dict: Record<string, string> = {
   "应用预览": "App preview",
   "在执行环境里执行一条命令": "Run a command in the execution environment",
   "在执行环境里执行一段命令（{lines}）": "Run commands in the execution environment ({lines})",
+  "{name}没有执行：这个对话现在不在搭建里（或搭建已经结束）": "{name} didn't run: this conversation isn't in a build right now (or the build has ended)",
+  "{name}没有执行：这次对话里用不了这个工具": "{name} didn't run: this tool isn't available in this conversation",
+  "{name}失败：参数不对，Kumi 会改好再试": "{name} failed: the parameters were invalid; Kumi will fix them and retry",
+  "这次搭建里不再询问构建命令": "Don't ask again for build commands in this build",
+  "访问外部和发布仍会问": "external access and publishing still ask",
+  "允许构建命令": "Allow build commands",
 };
 export default dict;

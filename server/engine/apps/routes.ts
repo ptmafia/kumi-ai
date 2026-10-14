@@ -8,8 +8,8 @@ import { dismissBuild, listBuilds } from "./builds";
 import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, invokeLoaded, isConfirmationRequired, isStreamingCapability } from "./capabilities";
-import { grantPreview, resolvePreview } from "./preview-app";
-import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
+import { grantPreview, previewStatus, resolvePreview } from "./preview-app";
+import { catalog, declareScope, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { ontologyScopeNames } from "./ontology-capability";
 import { sseHeartbeatMs } from "../run-follow";
@@ -34,8 +34,8 @@ export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "
     manifest: app.manifest,
     permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale, names) })),
     install: await getInstall(ctx, ref),
-    // 授权页给插槽选 Agent 的列表：Kumi 不能当应用的回答者，不列（单一主助手设计 §5.3）
-    agents: agents.filter((a) => !isKumi(a)).map((a) => ({ id: a.id, name: a.name })),
+    // 授权页给插槽选 Agent 的列表：Kumi 是默认的回答者，列在最前
+    agents: [...agents.filter((a) => isKumi(a)), ...agents.filter((a) => !isKumi(a))].map((a) => ({ id: a.id, name: a.name })),
     // 「可以调用这个应用的工具的 Agent」的可选项：Kumi 也能用应用的工具，列在最前
     toolAgentChoices: [...agents.filter((a) => isKumi(a)), ...agents.filter((a) => !isKumi(a))].map((a) => ({ id: a.id, name: a.name })),
   };
@@ -110,6 +110,9 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
             appId: z.string().max(100).optional(),
             templateId: z.string().max(100).optional(),
             continueSession: z.boolean().optional(),
+            // 与会话输入框同一套附件与引用（用户反馈：「要改什么」只有纯文本框）：首页式上传（POST /uploads）的 id、@ 的资产 id
+            attachments: z.array(z.string().regex(/^up_[a-f0-9]{20}$/)).max(8).optional(),
+            references: z.array(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)).max(20).optional(),
           })
           .strict(),
         await h.json(req, 50_000),
@@ -132,8 +135,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   }
   // 发布前的预览（server/engine/apps/preview-app.ts）：Kumi 页面用 preview_app 给的凭据换短期令牌，再把预览里 SDK 的调用转过来。
   // 只给登录用户本人：应用令牌不能调（API Key 在 server/api.ts 已拦）
-  if (parts[1] === "preview" && parts.length === 3 && method === "POST" && (parts[2] === "grant" || parts[2] === "invoke")) {
+  if (parts[1] === "preview" && parts.length === 3 && method === "POST" && (parts[2] === "grant" || parts[2] === "invoke" || parts[2] === "status")) {
     if (limit) fail(403, "应用令牌不能调用这个接口");
+    // 预览打开期间的心跳：保活执行环境、报告预览还在不在（previewStatus）
+    if (parts[2] === "status") {
+      const b = parse(z.object({ handle: z.string().min(1).max(8000) }).strict(), await h.json(req, 10_000));
+      h.send(res, await previewStatus(ctx, b.handle));
+      return true;
+    }
     if (parts[2] === "grant") {
       const b = parse(z.object({ handle: z.string().min(1).max(8000) }).strict(), await h.json(req, 10_000));
       h.send(res, await grantPreview(ctx, b.handle));
@@ -199,6 +208,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       return true;
     }
     return false;
+  }
+  // 应用代码在用、却没得到的权限（走查周报助手）：授予已申请的，或由能编辑的人补上申请并授予自己
+  if (parts[2] === "permissions" && parts.length === 3 && method === "POST") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    const b = parse(z.object({ scope: z.string().min(1).max(100) }).strict(), await h.json(req, 1000));
+    await declareScope(ctx, ref, b.scope);
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
+    return true;
   }
   // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {

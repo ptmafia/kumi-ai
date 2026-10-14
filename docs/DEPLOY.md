@@ -62,7 +62,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `RUN_WATCHDOG_GRACE_MS` | 60000 | 运行超过 Agent 的时间上限后再等这么久仍未停止就强制收尾 |
 | `RUN_WRAPUP_TIMEOUT_MS` | 按时间上限算 | 达到最大轮数 / 时间上限后收尾轮（不带工具，写总结）的时限；不设时取时间上限的十分之一、夹在 15～45 秒（见 ARCHITECTURE「运行保护」） |
 | `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` | 60000 / 120000 | 模型请求的连接时限 / 流式输出空闲时限（没有总时限，长输出不会被截断） |
-| `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间 / 长连接空闲时限 |
+| `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间（没有缓存工具清单的在运行开始时连，有的按需连）/ 长连接空闲时限 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
 | `MCP_UI_RESOURCE_MAX_BYTES` | 2097152 | 外部 MCP 界面 HTML 的大小上限 |
 | `SANDBOX_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限 |
@@ -210,6 +210,10 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ASSET_FILE_MAX_BYTES` | 104857600 | 单个文件资产上限 |
 | `INTEGRATION_TIMEOUT_MS` | 30000 | 系统集成单次调用的时限 |
 | `INTEGRATION_ENGINE_MAX_BYTES` | 8388608 | 本体实时查询、取样、对账、漂移检查等引擎内部调用单次响应的上限（结果只进引擎计算、不进模型上下文）；仍过大时实时查询自动拆小日期 / 减小页大小重试。Agent / Kumi 工具、应用能力、试调用给模型看的结果固定 256 KB，不受它影响 |
+| `ONTOLOGY_LIVE_TIMEOUT_MS` | 20000 | 本体实时查询一次的总时长（交互式：对象列表、`query_objects`、解析对象等），到点返回已取到的部分并标「结果不完整」（原因 `deadline`） |
+| `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` | 60000 | 指标计算（`compute_metric`、应用的 `metric`）取实时数据的总时长。这一步界面本来就会提示「比较慢，可以先去做别的」；Meta insights 带 actions / action_values 时一页常要 10–20 秒，20 秒只够取第一页 |
+| `ONTOLOGY_LIVE_CONCURRENCY` | 4 | 带日期的来源把日期范围切块后，每个来源同时取几块（1–16；块里的游标翻页仍串行）。调高前看平台限流：Meta 按广告账户的调用分数、Google Ads 按开发者令牌的日配额；Shopify 的标准动作按查询成本限流，固定 1 |
+| `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 | 指标计算一次最多取多少行（只进引擎聚合、不进模型上下文；例如 300 个活动 × 30 天 = 9,000 行 campaign × 天）。交互式查询固定 1,000 条 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |

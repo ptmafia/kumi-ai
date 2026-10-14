@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { patch, post } from "@/api";
 import type { AppDetail } from "../../../shared/types";
+import { isVendorHostedUrl } from "../../../shared/hosted-url";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CopyButton } from "@/components/CopyButton";
 import { FormRow } from "@/components/FormRow";
@@ -31,10 +32,15 @@ export function AppAddressBody({ detail, value, onChange, error }: { detail: App
       <div className="flex flex-col gap-1">
         <span className="text-caption text-ink-3">{t("当前地址")}</span>
         <div className="flex items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-md bg-surface-2 px-2 py-1 font-mono text-caption text-ink-2" title={detail.url}>
-            {detail.url}
-          </code>
-          <CopyButton text={detail.url} />
+          {/* 供应商默认域名不露出（走查 s5，shared/hosted-url.ts）：只写「Kumi 托管地址」，复制时给真实地址 */}
+          {isVendorHostedUrl(detail.url) ? (
+            <span className="min-w-0 flex-1 truncate rounded-md bg-surface-2 px-2 py-1 text-caption text-ink-2">{t("Kumi 托管地址 · {address}", { address: detail.address ?? "" })}</span>
+          ) : (
+            <code className="min-w-0 flex-1 truncate rounded-md bg-surface-2 px-2 py-1 font-mono text-caption text-ink-2" title={detail.url}>
+              {detail.url}
+            </code>
+          )}
+          <CopyButton text={detail.url} label={t("复制地址")} />
         </div>
       </div>
       <FormRow id="app-address" label={t("地址标识")} error={value.trim() && value.trim() !== detail.address ? error : null} help={t("现在是 {address}。只能用小写英文字母、数字和 -。", { address: detail.address ?? "" })}>
@@ -83,7 +89,11 @@ export function AppAddressDialog({ detail, onClose, onChanged }: { detail: AppDe
         }}
         tone="primary"
         title={t("把地址改成「{address}」？", { address: value.trim() })}
-        description={t("旧地址 {url} 会立即失效，收藏或嵌入的旧链接都打不开。显示名、版本、分享和安装不变。", { url: detail.url })}
+        description={
+          isVendorHostedUrl(detail.url)
+            ? t("旧地址会立即失效，收藏或嵌入的旧链接都打不开。显示名、版本、分享和安装不变。")
+            : t("旧地址 {url} 会立即失效，收藏或嵌入的旧链接都打不开。显示名、版本、分享和安装不变。", { url: detail.url })
+        }
         confirmLabel={t("修改地址")}
         errorPrefix={t("没能修改地址：")}
         successMessage={t("地址已修改")}

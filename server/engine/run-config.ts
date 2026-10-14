@@ -7,6 +7,8 @@ import { streamOptionsFor } from "../runtime";
 import type { ApprovalRunInfo } from "./approval";
 import { runOf } from "./run-context";
 import { toolNeedsApproval } from "./tools";
+import { buildGrantOffer } from "./build-modes";
+import { isKumiConfig } from "../../shared/assistant.ts";
 import type { AgentConfig, Resource } from "../../shared/types";
 
 /** 会话级请求选项（durable 的 settings.stream 认的那几项） */
@@ -28,6 +30,8 @@ export function approvalInfoFromRegistry(runId: string): ApprovalRunInfo | undef
     previewFor: (name, args, context) => rec.tc.previews?.get(name)?.(args, context) ?? Promise.resolve(undefined),
     forcedFor: (name, args) => rec.tc.forced?.get(name)?.(args) ?? Promise.resolve(null),
     noticeFor: (name, args) => rec.tc.approvalNotices?.get(name)?.(args) ?? Promise.resolve(null),
+    // 只在 Kumi 会话的应用搭建里（会话标记 build.kind = app）；发起人自己的运行（子 Agent 的运行挂在同一会话下也一样）
+    buildScopeFor: (name, args) => (rec.tc.effectiveCfg && isKumiConfig(rec.tc.effectiveCfg) ? buildGrantOffer(rec.ctx.workspaceId, rec.sessionId, name, args) : Promise.resolve(false)),
     retryGuard: {
       sessionId: rec.sessionId,
       isIdempotent: (name) => rec.tc.idempotent?.get(name) ?? false,

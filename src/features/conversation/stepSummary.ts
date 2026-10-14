@@ -10,10 +10,12 @@ import { t } from "@/lib/i18n";
 import type { Step } from "./types";
 import { referenceStepSummary } from "./references";
 import { isOntologyActionTool, isOntologyStepTool } from "../../../shared/ontology/labels.ts";
+import { isInvalidArgumentsResult, unavailableToolName, unwrapHarness } from "../../../shared/harness-result.ts";
+import { buildKindsOfTool } from "../../../shared/build-tools.ts";
 
-/** 第一句（最多 120 字）：收起的步骤组、发布失败卡片写失败原因用 */
+/** 第一句（最多 120 字）：收起的步骤组、发布失败卡片写失败原因用。工具报错的诊断包装（<harness>…）先去掉 */
 export function firstSentence(text: string | undefined): string {
-  const s = (text ?? "").trim().split("\n")[0];
+  const s = unwrapHarness((text ?? "").trim()).split("\n")[0];
   const m = /^.*?[。！？.!?](?=\s|$|[^\d])/.exec(s);
   const one = (m ? m[0] : s).trim();
   return one.length > 120 ? one.slice(0, 119) + "…" : one;
@@ -82,6 +84,14 @@ export function stepSummary(step: Pick<Step, "name" | "status" | "result"> & { t
   }
   switch (step.status) {
     case "error": {
+      // 调到这次对话里没有的工具（搭建结束后接着调搭建工具等）：没有执行，写清为什么（3008 走查 2026-10-14）
+      const missing = unavailableToolName(step.result);
+      if (missing)
+        return buildKindsOfTool(step.toolName ?? missing).length
+          ? t("{name}没有执行：这个对话现在不在搭建里（或搭建已经结束）", { name: step.name })
+          : t("{name}没有执行：这次对话里用不了这个工具", { name: step.name });
+      // 参数校验失败（harness 的英文清单）：Kumi 会按清单改好再调
+      if (isInvalidArgumentsResult(step.result)) return t("{name}失败：参数不对，Kumi 会改好再试", { name: step.name });
       const http = parseHttpFailure(step.result);
       if (http) return t("{name}：{state}", { name: step.name, state: httpReason(http.status) });
       const reason = firstSentence(step.result);

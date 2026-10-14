@@ -171,3 +171,22 @@ test("ApprovalCard：命令卡主行是人话，命令不在摘要框里，在�
   assert.match(html, /data-approval-bar[^>]*flex-col[^>]*@\[36rem\]\/approval:flex-row/, "卡片窄时勾选一行、按钮一行（按卡片宽度）");
   assert.match(html, /@container\/approval/);
 });
+
+test("走查 s4b：应用搭建里的构建操作，确认卡默认勾上「这次搭建里不再询问构建命令」、主按钮写「允许构建命令」、不再给「以后自动执行」；提交时带 scope build", async () => {
+  const approval = { actionId: "a1", name: "执行命令", tool: "bash", agentId: "k", args: { command: "npm run build" }, buildScope: "app" } as any;
+  const html = renderToStaticMarkup(h(ApprovalCard, { approval, source: null, label: "执行命令", summary: summarizeApproval("bash", approval.args), timeoutSeconds: 300, canEdit: true, onDecide: noop }));
+  assert.match(html, /这次搭建里不再询问构建命令/);
+  assert.match(html, /访问外部和发布仍会问/);
+  assert.match(html, /data-state="checked"/, "默认勾上");
+  assert.match(html, />允许构建命令</);
+  assert.doesNotMatch(html, /以后自动执行/);
+  const plain = renderToStaticMarkup(h(ApprovalCard, { approval: { ...approval, buildScope: undefined }, source: null, label: "执行命令", summary: null, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
+  assert.doesNotMatch(plain, /这次搭建里不再询问/);
+  const { decideApproval } = await import("../src/features/conversation/flows.ts");
+  const posts: [string, any][] = [];
+  const deps = { post: async (p: string, b: unknown) => void posts.push([p, b]), dismiss: () => {}, refreshQuietly: () => {}, toastError: () => {} };
+  await decideApproval(deps, approval, { approved: true, reason: "", alwaysAllow: false, buildScope: true });
+  assert.deepEqual(posts[0], ["/actions/a1/decision", { approved: true, reason: "", scope: "build" }]);
+  await decideApproval(deps, { ...approval, buildScope: undefined }, { approved: true, reason: "", alwaysAllow: false, buildScope: true });
+  assert.deepEqual(posts[1][1], { approved: true, reason: "" }, "卡片没给这个选项时不带");
+});

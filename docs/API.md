@@ -183,8 +183,8 @@
 | GET | /skills/:id/file?path=… | 下载技能文件 |
 | GET | /skills/:id/download | 下载完整技能 ZIP |
 | POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者） |
-| POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者） |
-| GET | /mcp/oauth/callback | MCP OAuth 回调 |
+| POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者）；可带 `{ returnTo }`（站内 `#/…`，回调页「回到 Kumi」回到这里） |
+| GET | /mcp/oauth/callback | MCP OAuth 回调；结果是回调页（server/oauth-page.ts） |
 
 ## 系统集成
 
@@ -198,8 +198,9 @@
 | PUT | /integrations/:id/credentials/headers | `{ scope, headers: { 头名: 值 } }` 逐个设置额外请求头，空串清除；只接受定义里声明的头。头在哪个范围：工作空间凭据的集成、以及每个人凭据集成里 `shared: true` 的头是 `workspace`（所有者），其余 `user`（自己）。审计 `integration.credentials.headers` 只记头名（仅登录） |
 | DELETE | /integrations/:id/credentials?scope= | 清除凭据（仅登录） |
 | PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录）。客户端凭据（`client_credentials`）的集成带了 `clientSecret` 时立即向令牌地址换一次访问令牌：成功返回 `connected: true`；令牌地址拒绝时 409 `integration_not_connected`（Client ID / Secret 已保存，连接状态 `needsReauth: true`，重新填 Secret 后清除），连不上或 5xx 时 502 |
-| POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`；客户端凭据的集成 400，不需要授权） |
+| POST | /integrations/:id/oauth/start | `{ scope, returnTo? }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`；客户端凭据的集成 400，不需要授权） |
 | GET | /integrations/oauth/callback | OAuth 回调；地址是 `KUMI_PUBLIC_URL`（没配时按请求的 Host）加 `/api/integrations/oauth/callback` |
+| POST | /oauth/restart | 回调页的「重新连接」（同源表单，`kind`=mcp/integration、`id`、`ws`、`returnTo`）：用同一个发起入口重新拿授权地址，303 跳过去；出错时返回回调页 |
 | POST | /integrations/:id/setup-request | 非所有者请所有者完成设置（站内通知，未读期间不重复发） |
 | POST | /integrations/:id/test | `{ action, input, confirm? }` 试调用一个动作，返回 `{ ok, status, data, truncated }`；写操作要编辑者以上并带 `confirm: true` |
 | GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |
@@ -310,7 +311,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 来源类型（`origin: source`）不存对象，查询时按运行者的凭据调用来源集成的标准读动作（[ARCHITECTURE.md](ARCHITECTURE.md)「本体」→ 运行时、实时查询与指标）。Agent 的读工具（`query_objects` / `compute_metric` / `resolve_entity`）与指标试算接口返回下面的形状与错误码。
 
-- **实时查询**：`{ rows, fetchedAt, truncated, range?, coverage: { rows, ratio, through? }, sources: [{ id, integration, integrationId?, platform, label, calls, rows, truncated, timedOut?, coverage?, mapIssues?, adjusted?, error? }], platforms, warnings }`。行是属性加 `_oid, _key, _type, _origin: "source", _source, _platform`；`contact` 属性打码（`a***@example.com`、电话只留后 4 位），`personal` 属性是 `***`。上限每次 1,000 条、20 秒，超出 `truncated: true`，`coverage.ratio` 是覆盖比例（不知道总数时 `null`），`through` 是按日期切块时覆盖到的日期。`adjusted: { retries, rangeDays?, pageSize? }` 是单次响应过大时系统自动做的降级（日期块缩到几天、页大小减到几条），没降级就没有。`platforms` 是取到了数据的来源（显示名）。
+- **实时查询**：`{ rows, fetchedAt, truncated, range?, coverage: { rows, ratio, through?, reason? }, sources: [{ id, integration, integrationId?, platform, label, calls, rows, truncated, stopped?, coverage?, mapIssues?, adjusted?, error? }], platforms, warnings }`。行是属性加 `_oid, _key, _type, _origin: "source", _source, _platform`；`contact` 属性打码（`a***@example.com`、电话只留后 4 位），`personal` 属性是 `***`。上限每次 1,000 条、20 秒，超出 `truncated: true`，`coverage.ratio` 是覆盖比例（不知道总数时 `null`），`through` 是按日期切块时覆盖到的日期。`adjusted: { retries, rangeDays?, pageSize? }` 是单次响应过大时系统自动做的降级（日期块缩到几天、页大小减到几条），没降级就没有。`platforms` 是取到了数据的来源（显示名）。
 - **来源错误**（`sources[].error`，也出现在整次失败的 `details.sources`）：`{ code, message, params, status?, next? }`。`code`：`integration_missing`（还没有这个集成）、`action_missing`（集成缺标准读动作）、`not_connected`、`auth_failed`（401 / 403）、`rate_limited`（429）、`platform_error`、`too_large`（自动拆到单日、页大小减到最小后单次响应仍超过引擎内部上限，默认 8 MB）、`bad_response`、`input`（缺设置等）、`unreachable`。`next` 告诉界面与 Agent 下一步：`{ kind: "build_integration", integration, platform, actions? }`（打开 Kumi 接入数据的搭建模式新建，`actions` 是要建的标准读动作，用来预填）、`{ kind: "add_actions", integrationId, integration, name?, platform?, actions }`（集成已有、只少标准读动作：打开 Kumi 接入数据的搭建模式给这个集成补上，不另建；`action_missing` 给的是它）、`{ kind: "connect", integrationId, connectUrl }`、`{ kind: "fix_integration", integrationId, integration, action }`、`{ kind: "settings", setting }`（界面给「去填写」：打开 `#/ontology/core?settings=<setting>` 的本体设置抽屉并定位到这一项）、`{ kind: "retry" }`。
 - **整次失败**：全部来源都失败时 409 `integration_missing` / `integration_not_connected`（全部是缺集成 / 都要去连接），其余 502 `live_failed`；`details: { type, sources, next }`。团队维护的类型按实时查询 400 `not_live`；未知属性 400 `unknown_property`；对个人信息属性用 `eq` / `in` / `empty` 以外的条件 400 `pii_filter`。
 - **指标结果**：`{ metric: { name, version, title, summary, perspective, scope, scenarioTitle?, variantLabel?, format, type }, ontology: { id, v }, definitionHash, mode, fetchedAt | asOf, period, timezone, grain?, groupBy, sources, sourceLabel, provenance, truncated, coverage?, rows: [{ group, value, numerator?, denominator?, currency?, previous?, change? }], total: { value, numerator?, denominator? }, totals?, currency?, currencyWarning?, warnings, sourceErrors?, previous?, counterpart? }`。`group` 的值：属性维度与 `date` 是字符串，对象维度是 `{ id, title }`，没关联的是 `{ title: "（未关联）", unlinked: true }`。`provenance` 是卡片「来源：」用的 `{ title, perspective, version, scope, scenarioTitle?, variantLabel?, mode, fetchedAt | asOf, platforms }`。比率分母为 0 时 `value: null`；多个币种时按币种分行、`total.value: null`、`totals` 每个币种一行。截断时 `warnings[0]` 说明数字偏小。
@@ -437,7 +438,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 图片：`images: [{ data: base64, mimeType }]` 最多 4 张、单张 ≤ 5 MB、合计 ≤ 12 MB，类型限 png / jpeg / webp / gif；模型连接要勾选「支持图片输入」，否则 400。附件里的图片在连接支持图片时会同时作为图片内容发给模型，不支持时按普通文件处理。会话详情里的 image 内容块只回 `{ type, mimeType, size, index }`。
 
-`/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`、`already_consumed` 或 `not_found`。
+`/runs/:id/steer` 的 `mode`：`steer` 在当前这步之后进入本轮，`followUp` 排到整次任务收尾之后，`nextRun` 等本次运行结束后作为新一轮开始；返回 `{ ok, mode, entryId }`，运行已结束时 409。取消排队返回 `{ ok, kind }`，`kind` 为 `cancelled`（已撤回，随后的 `queue_updated` 不再含它）、`already_consumed`（已被读到，运行照常继续，不会因此停掉）或 `not_found`（已不在队列里）；`entryId` 用 `queue_updated` 里的那个（durable 下是提交号的十进制字符串）。三种结果页面都把这一项从排队列表去掉。
 
 会话的 `kind`：`conversation`（真实会话）、`debug`（编辑页的试用栏，界面上叫「试用」）、`eval`（评估任务为每条用例建的）、`app`（应用经 agents.chat 发起）、`api`（外部调用不带 sessionId 新建的）。建会话时写入，不看名称。会话行还带 `lastPreview`（最后一次提问的摘要，已脱敏）。
 

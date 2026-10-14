@@ -121,7 +121,7 @@
 
 ## 14. 本体：实时查询、真实平台与真实模型
 
-- 实时查询上限：现在每次查询最多 1,000 条、20 秒，每个来源最多调 `ceil(分到的条数 ÷ 页大小)` 次（Shopify 订单每页 40 条 → 25 次；`rangeChunkDays` 切块每块算一次），超出标「已截断」。上线定价时按套餐定这几个数；用真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示和回答里的「只算了前 1,000 条」。
+- 实时查询上限：现在交互式每次查询最多 1,000 条、20 秒，指标计算最多 20,000 条、60 秒（`ONTOLOGY_LIVE_*`），带日期的来源每个来源 4 路并行；每个来源最多调 `ceil(分到的条数 ÷ 页大小) + 块数 − 1` 次（交互式不超过 25、指标不超过 400），超出标「已截断」并写明原因。上线定价时按套餐定这几个数；用真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示和回答里的「只算了前 1,000 条」。
 - 真实平台：走查与测试只用本地假平台（`tests/helpers/fake-ad-platforms.ts`）。上线前用真实的 Meta、Google Ads、Shopify、GA4 账号各跑一次首次使用旅程（README「本体 → 第一次使用怎么走」）：标准读动作、分页、币种、时区、单次响应过大时的自动拆小（日期二分、页大小减半）；数据包落地前把设计 §2.5 列的未核实项（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。
 - 真实模型：走查里的模型是脚本。上线前用真实模型复核：`resolve_entity` 唯一精确命中时直接用、回答里写明选了哪个（不追问）；回答里的指标数字能被「指标口径一致」认出来（回答文本匹配规则是按脚本回答写的，计划 M1-8 遗留）；动作只在确认后执行。
 - 个人信息：走查断言服务器日志里没有假 Shopify 订单里的邮箱；接真实店铺后再查一次日志、会话记录与导出的 CSV 都是打码后的值。
@@ -217,3 +217,9 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
 - **前提**：所有实例（3008 与正式环境）都已用新版本启动过、启动日志里「老会话迁移」那行 0 个失败（迁移在启动后于后台进行，不阻塞服务；还没轮到的会话被访问时按需先迁）；3008 库的副本先演练过一次（会话列表、详情、运行详情、子 Agent、兄弟分支逐项与迁移前一致）。
 - **删旧数据**：DATA_DIR/sessions 下的 JSONL 会话目录；`messages` 表；`session_commits` / `session_meta` 里 `<会话号>~legacy` 的行（迁移时改挂的旧 db:// 提交日志）；只为旧格式 / 旧运行时存在的列（`sessions.storagePath`、`sessions.migratedAt`、`sessions.needsResume`——旧运行时的「崩溃后懒收尾」标记，durable 下已不写——等）。删列要写一个新的数据库迁移。
 - **删代码**：`server/engine/durable/migrate-sessions.ts` 里的迁移部分（`migrateLegacySessions` / `startLegacyMigration` / `assertMigrated` / `deleteLegacySessionData`，以及启动时的调用 `server/index.ts`、存储新建 / 打开前的补迁 `durable/storage.ts`、读路径的按需迁移 `durable/read.ts` 的 `migrateIfPending`）、`server/engine/durable/legacy-read.ts`、`tests/durable-migrate-sessions.test.ts` 与样本 `tests/fixtures/legacy-sessions/`；文档里同步删掉 `docs/DEPLOY.md`「其他调优项」的 `LEGACY_MIGRATION_DELAY_MS` 一行与 `.env.example` 里对应的那行。会话详情读迁来会话的 `kumi.legacy` 文档（子 Agent lane、兄弟分支、标签）与 `data.legacy`（messages 表来的运行号 / 时间）仍要保留，除非确认没有迁来的会话了。
+
+## 24. 应用发布换成自有域名
+
+- 现状（2026-10-14）：`CF_PUBLISH_URL_TEMPLATE` 还是供应商的默认域名（`kumi-dispatch.<子域>.workers.dev`）。用户可见处不能露出供应商域名，所以资产页、访问地址对话框里只写「Kumi 托管地址」，地址与嵌入代码只能复制（`shared/hosted-url.ts` 的 `isVendorHostedUrl`）；模型拿到的 `publish_app` 结果里也写明不要在回复里写出这个域名。在新窗口打开应用时，浏览器地址栏仍会显示这个域名。
+- 上线时：给分发 Worker 配一个自有域名（建议与 Kumi 不同站，子域名模式 `https://{name}.apps.<域名>/`，见 [DEPLOY.md](DEPLOY.md) 的说明），改 `CF_PUBLISH_URL_TEMPLATE`。不用改代码：地址不是供应商域名时界面自动照常显示地址与嵌入代码。已发布应用的地址要重新发布一次才会换到新域名。
+- 不做本站同源代理：应用的 iframe 带 `allow-scripts allow-same-origin`，与 Kumi 同源就等于没有沙箱（`src/components/AppFrame.tsx` 的 `isAppFrameUrl` 拒绝同源地址）。

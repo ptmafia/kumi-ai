@@ -19,6 +19,7 @@ import { skillFile } from "../skills";
 import { SANDBOX_SKILL_HINTS, skillMetadata } from "./skills-resources";
 import { captureExec, openSandboxEnv } from "./sandbox-env";
 import { sessionApprovalMode } from "./approval-mode";
+import { buildGrantCovers } from "./build-modes";
 import { platformCloudflareSandbox, type PlatformSandbox } from "./cloudflare-platform";
 import type { AgentConfig, Resource, SkillConfig } from "../../shared/types";
 import { unmaskInText, unmaskWith } from "../../shared/pii-text";
@@ -183,11 +184,13 @@ const CONFIRMABLE = new Set(["bash", "write", "edit"]);
  * 每次调用都读 Agent 最新配置（运行中改了设置，下一次调用就生效）；读不到 Agent 时按要确认处理。
  * 中断重试守卫排在这个判定之前（server/engine/approval.ts）：结果未知的同参数重调仍然先问人，Solo 下直接拒绝。
  */
-export async function sandboxNeedsApproval(tc: Pick<ToolContext, "ctx" | "agentId" | "sessionId"> & { runId?: string }, name: string): Promise<boolean> {
+export async function sandboxNeedsApproval(tc: Pick<ToolContext, "ctx" | "agentId" | "sessionId"> & { runId?: string }, name: string, args?: unknown): Promise<boolean> {
   if (!CONFIRMABLE.has(name)) return false;
   // 会话设置了确认方式就以它为准：逐次确认（ask）要问；沙箱内自动、全自动 Solo 不问（Kumi 会话总有值，按「权限与执行」收紧）
   const mode = await sessionApprovalMode(tc.ctx.workspaceId, tc.sessionId, tc.runId);
-  if (mode) return mode === "ask";
+  // 「这次搭建里不再询问构建命令」（走查 s4b，server/engine/build-modes.ts）：发起人在这次应用搭建里勾过，构建类调用不再问
+  if (mode === "ask") return !(await buildGrantCovers(tc.ctx.workspaceId, tc.sessionId, tc.ctx.userId, name, args).catch(() => false));
+  if (mode) return false;
   try {
     return ((await resource(tc.ctx, tc.agentId, "agent")).data as AgentConfig).sandboxConfirm === true;
   } catch {
@@ -216,7 +219,7 @@ export function createSandboxTools(tc: ToolContext): SandboxTool[] {
   return natives.map((native) => {
     const name = native.name;
     tc.labels.set(name, SANDBOX_TOOL_LABELS[name] ?? name);
-    tc.approvalPolicy.set(name, () => sandboxNeedsApproval(tc, name));
+    tc.approvalPolicy.set(name, (args) => sandboxNeedsApproval(tc, name, args));
     (tc.idempotent ??= new Map()).set(name, name === "read");
     const tool: SandboxTool = {
       name,

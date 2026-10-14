@@ -44,6 +44,7 @@ import { MAX_SOURCES, type SourceRef } from "../../../shared/sources.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
 import { splitUserContent } from "../../../shared/references.ts";
 import { HIDDEN_OWNER_FIELD } from "./hidden-owner.ts";
+import { startupStep } from "../run-startup.ts";
 
 export const KUMI_TOOLS = "kumi-tools";
 export const KUMI_APPROVAL = "kumi-approval";
@@ -307,7 +308,7 @@ export async function submitKumiTurn(conversation: Conversation, input: TurnInpu
   }
   for (const [what, run] of steps) {
     try {
-      await run();
+      await startupStep(what, run);
     } catch (e) {
       warn(`${what} 失败，本轮不带`, e);
     }

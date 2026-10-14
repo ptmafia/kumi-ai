@@ -18,6 +18,8 @@ export type StandardActionSpec = {
   page: PageSpec;
   /** 建议按日期切块（每块算一页） */
   rangeChunkDays?: number;
+  /** 实时取数时同一个来源最多同时取几块日期（不写 = 全局上限 ONTOLOGY_LIVE_CONCURRENCY）：按平台限流定 */
+  concurrency?: number;
   note?: string;
   /** 参数 JSON Schema 片段（与 integration-creator 参考文件里的示例定义一致，去掉 description）；模块加载时从 STANDARD_INPUTS 填上 */
   input?: JsonSchemaFragment;
@@ -53,6 +55,8 @@ const shopify = (name: string, field: string | null): StandardActionSpec => ({
   path: "/graphql.json",
   inputs: name === "get_shop" ? ["query (const)"] : ["query (const)", "variables"],
   page: field ? shopifyCursor(field) : NONE,
+  // 单次查询成本接近 1,000 点、桶按秒回补：并行取会被限流（THROTTLED），一块一块取
+  concurrency: 1,
   note: "query 在 input schema 里写成 const（固定查询），variables: { first, after, query }",
 });
 

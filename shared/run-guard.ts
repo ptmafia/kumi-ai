@@ -42,7 +42,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "count" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
-  else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
+  else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
@@ -105,12 +105,18 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts } = {
   // 问的是某个指标的数，这次只看了本体说明、没取数，回答以「需要的话我现在就算」收尾（门槛 A02-4）：现在就取数
   fetch: {
     zh: "（提醒：用户问的是这个指标的数，不是口径说明。现在就调用 compute_metric 把它算出来（用户已经说了的口径、范围、渠道照用，没说拆法就先给整体），再给出答案；不要再问要不要算。前面写过的文字用户已经看到了，不要重复。）",
     en: "(Reminder: the user asked for this metric's number, not an explanation of its definition. Call compute_metric now to calculate it, using the basis, scope and channel the user already gave (give the overall figure if no breakdown was asked for), then answer; do not ask whether to calculate it. The user has already seen the text you wrote; do not repeat it.)",
     ja: "（リマインダー：ユーザーが求めているのはこの指標の数値で、定義の説明ではありません。今すぐ compute_metric を呼んで計算し（ユーザーが指定した基準・範囲・チャネルをそのまま使い、内訳の指定がなければ全体を出す）、それから回答してください。計算するかどうかを聞き直さないでください。前に書いた文章はユーザーにもう表示されているので繰り返さないでください。）",
+  },
+  // 把工具调用标记（<invoke> / <parameter name=…> 之类）当文字写进了回答，没有真正调用（3008 走查 2026-10-14，DeepSeek 类模型）
+  markup: {
+    zh: "（提醒：你上一条回复把工具调用写成了 invoke、parameter name= 这类文字标记，系统没有收到调用，用户也看不到这些标记。请现在用真正的工具调用重新发出那次调用，不要再把调用标记写进回答；如果不需要调用，直接给出答案。）",
+    en: "(Reminder: your last reply wrote a tool call out as text markup such as invoke or parameter name=, so no call was made and the user does not see that markup. Make that call again now as a real tool call and do not put call markup in your answer; if no call is needed, give the answer directly.)",
+    ja: "（リマインダー：直前の返信でツール呼び出しを invoke や parameter name= のような文字のマークアップとして書いてしまいました。呼び出しは届いておらず、ユーザーにもそのマークアップは表示されません。今、本物のツール呼び出しとしてもう一度呼び出してください。回答に呼び出しのマークアップを書かないでください。呼び出しが不要なら、そのまま回答してください。）",
   },
   // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
   copyRule: {

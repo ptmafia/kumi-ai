@@ -17,6 +17,7 @@ import { AddToSetDialog, CompareChip, ComparisonSummary, PassRate, ScoreChip } f
 import { KIND_LABEL, STATUS_LABEL } from "./EvalsPage";
 import type { EvalResult, EvalRunDetail } from "./types";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 import { CASE_TIMEOUT_ERROR } from "../../../shared/eval-ui";
 
 const RESULT_STATUS: Record<EvalResult["status"], string> = { pending: t("排队中"), running: t("评估中"), done: t("完成"), error: t("出错"), cancelled: t("已取消") };
@@ -24,6 +25,7 @@ const RESULT_STATUS: Record<EvalResult["status"], string> = { pending: t("排队
 /** 评估任务详情 #/evals/runs/:id：进度、通过率与上一次对比、各指标平均、逐条结果。进行中时自动刷新。 */
 export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: boolean; me: { userId: string; isOwner: boolean } }) {
   const [run, setRun] = useState<EvalRunDetail | null>(null);
+  usePageTitle(run ? `${run.agentName} · ${KIND_LABEL[run.kind]}` : null);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<"all" | "failed">("all");

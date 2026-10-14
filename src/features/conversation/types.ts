@@ -32,7 +32,7 @@ export type Step = {
   /** 集成动作因为没连接（connect）/ 授权失效（reauth）失败：会话里挂「需要连接」卡片（K-13） */
   needsConnection?: "connect" | "reauth";
   /** preview_app 成功后的预览地址与标题（会话里挂预览卡片） */
-  preview?: { url: string; title: string; appHandle?: string };
+  preview?: { url: string; title: string; appHandle?: string; statusHandle?: string };
   /** 工具结果的 details（只给界面：show_card 的卡片规格与核对结果等） */
   details?: unknown;
   /** 运行保护（server/engine/loop-guard.ts）：这次调用与第 N 步完全相同，没有再执行，直接复用了那一步的结果 */
@@ -71,6 +71,8 @@ export type PendingApproval = {
   notice?: "team_memory" | "external_content";
   /** 这次调用永远要人确认（强制确认、自动规则会话、团队记忆等）：不给「以后自动执行」 */
   alwaysAsk?: boolean;
+  /** 应用搭建里的沙箱构建操作：确认卡给「这次搭建里不再询问构建命令」（走查 s4b，默认勾上） */
+  buildScope?: "app";
   /** 发起这次运行的人：只有他能确认（别人看到「等待 <名字> 确认」） */
   requestedBy?: { id: string; name: string };
   /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */

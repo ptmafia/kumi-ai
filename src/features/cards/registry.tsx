@@ -116,7 +116,17 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
         url={s.preview.url}
         active={env.activeArtifact === s.preview.url}
         // Kumi 应用的预览带预览凭据：分栏里起宿主，预览里的 SDK 以当前用户身份调 Kumi（ui-host/PreviewAppView.tsx）
-        onOpen={() => env.openArtifact({ title: s.preview!.title, content: "", url: s.preview!.url, ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}) })}
+        onOpen={() =>
+          env.openArtifact({
+            title: s.preview!.title,
+            content: "",
+            url: s.preview!.url,
+            ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}),
+            // 心跳保活与预览暂停时的说明页（走查 s4c）；「重新打开预览」= 在会话里请 Kumi 重新启动
+            ...(s.preview!.statusHandle ? { previewStatus: s.preview!.statusHandle } : {}),
+            ...(env.ask ? { reopenPreview: () => env.ask!(t("预览打不开了：请重新启动预览服务（项目不在了就重新准备好），然后再打开预览。")) } : {}),
+          })
+        }
         onClose={env.closeArtifact}
       />
     ) : null,

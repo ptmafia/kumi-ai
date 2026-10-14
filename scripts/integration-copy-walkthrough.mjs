@@ -115,7 +115,16 @@ try {
     await page.getByRole("option", { name: "演示 · Meta 投放盯盘" }).click();
     await page.getByRole("listbox").waitFor({ state: "detached" }).catch(() => {});
     await sleep(300);
+    // 带走工作空间凭据：列出类别，勾选确认之前「复制」不可点
+    const what = await page.locator("[data-integration-copy-what]").innerText();
+    check(/会带走工作空间凭据：访问令牌/.test(what), `${label}：列出会带走的凭据类别：${what.split("\n")[1] ?? what}`);
+    check(await submit.isDisabled(), `${label}：没勾选确认前「复制」不可点`);
+    await sleep(400);
     await page.screenshot({ path: join(out, `${label}-2-dialog.png`) });
+    await page.locator("[data-integration-copy-confirm]").click();
+    check(!(await submit.isDisabled()), `${label}：勾选确认后可以复制`);
+    await sleep(400); // 等颜色过渡结束再截图
+    await page.screenshot({ path: join(out, `${label}-2b-confirmed.png`) });
     const geom = async (what) => {
       const g = await page.evaluate(() => {
         const d = document.querySelector("[data-integration-copy-dialog]").getBoundingClientRect();

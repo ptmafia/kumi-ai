@@ -71,6 +71,8 @@ await insertRow("memberships", { workspaceId: C, userId: "u_cpy_u", role: "edito
 await addMember(A, "u_cpy_m", "member");
 await addMember(A, "u_cpy_e", "editor");
 await insertRow("memberships", { workspaceId: B, userId: "u_cpy_e", role: "owner" });
+// O2：A 的另一位所有者（复制后要收到站内通知）
+await addMember(A, "u_cpy_o2", "owner");
 const U = { workspaceId: A, userId: "u_cpy_u", role: "owner" as const };
 const UB = { workspaceId: B, userId: "u_cpy_u", role: "owner" as const };
 const cookieOf = async (userId: string) => {
@@ -110,7 +112,7 @@ const make = async (o: { slug?: string; name?: string; auth?: any; scope?: "work
   assert.equal(r.status, 201, r.text);
   return r.body.id as string;
 };
-const copy = (id: string, target: string, cookie = OWNER, ws = A) => call(cookie, `/integrations/${id}/copy`, "POST", { workspaceId: target }, ws);
+const copy = (id: string, target: string, cookie = OWNER, ws = A, confirm = true) => call(cookie, `/integrations/${id}/copy`, "POST", { workspaceId: target, ...(confirm ? { confirmCredentials: true } : {}) }, ws);
 
 /** 抓住这段时间里所有 console 输出（核对日志里没有凭据） */
 async function captureLogs<T>(fn: () => Promise<T>): Promise<{ out: T; logs: string }> {
@@ -262,18 +264,30 @@ test("每个人连自己账号的集成：只带调用者本人的连接，别�
   noSecret(String(rows[0]!.secret), "库里的密文");
 });
 
-test("OAuth：clientSecret 与 refresh token 一并带走并提示；客户端凭据的缓存 token 不带", async () => {
+test("授权码 OAuth：令牌不复制（只带 Client ID 与 Client Secret），目标是「还没授权」、要在那边授权一次；客户端凭据的缓存 token 不带", async () => {
   const oauthAuth = { type: "oauth2", oauth: { authorizeUrl: PLATFORM + "/authorize", tokenUrl: PLATFORM + "/token", scopes: ["ads_read"], clientId: "cid-1" } };
   const env = { clientSecret: CLIENT_SECRET, oauth: { accessToken: "oauth-access-1", refreshToken: REFRESH, expiresAt: Date.now() + 86_400_000 } };
   const src = await make({ auth: oauthAuth, envelope: env });
+  const preview = await call(OWNER, `/integrations/${src}/copy-preview`);
+  assert.equal(preview.status, 200, preview.text);
+  assert.deepEqual(preview.body, { workspace: { kinds: ["client_secret"], headers: 0 }, user: false, needsAuthorization: true });
+  seen.length = 0;
   const r = await copy(src, B);
   assert.equal(r.status, 201, r.text);
   noSecret(r.text, "响应");
-  assert.equal(r.body.test.ok, true, JSON.stringify(r.body.test));
-  assert.ok(r.body.notes.some((x: string) => x.includes("重新授权")));
+  assert.deepEqual(seen, [], "没拿任何令牌去调平台");
+  assert.equal(r.body.test.ok, false);
+  assert.equal(r.body.test.needsAuthorization, true);
+  assert.match(r.body.test.message, /授权一次/);
+  assert.equal(r.body.status, "draft", "还没授权，过不了发布前检查");
+  assert.match(r.body.publishProblem, /还没有授权/);
   const copied = await resource(UB, r.body.id, "integration");
   assert.equal(copied.data.auth.oauth.clientId, "cid-1");
-  assert.deepEqual(await getCredential(UB, copied as any), env);
+  assert.deepEqual(await getCredential(UB, copied as any), { clientSecret: CLIENT_SECRET }, "只有 Client Secret，没有 access / refresh token");
+  const conn = await call(OWNER, `/integrations/${r.body.id}/connection`, "GET", undefined, B);
+  assert.equal(conn.body.connected, false);
+  // 源的授权原样不动
+  assert.deepEqual(await getCredential(U, (await resource(U, src, "integration")) as any), env);
 
   const ccAuth = { type: "oauth2", oauth: { grantType: "client_credentials", tokenUrl: PLATFORM + "/token", scopes: [], clientId: "cid-2" } };
   const cc = await make({ auth: ccAuth, envelope: { clientSecret: CLIENT_SECRET, oauth: { accessToken: "cc-cached-token-1", expiresAt: Date.now() + 3600_000 } }, status: "draft" });
@@ -285,8 +299,78 @@ test("OAuth：clientSecret 与 refresh token 一并带走并提示；客户端�
   const env2 = await getCredential(UB, copied2 as any);
   assert.equal(env2?.clientSecret, CLIENT_SECRET);
   assert.equal(env2?.oauth?.accessToken, "cc-fresh-token", "缓存的 token 不带走：目标用自己的 Client Secret 换了新的");
-  assert.ok(!seen.includes("Bearer cc-cached-token-1"), "目标从没用过源的缓存 token");
+  assert.ok(!(seen as string[]).includes("Bearer cc-cached-token-1"), "目标从没用过源的缓存 token");
   assert.equal(r2.body.test.ok, true, JSON.stringify(r2.body.test));
+});
+
+test("带走全空间凭据要先确认：没确认 400 confirm_credentials（只给类别）、什么都不建；预览列出类别；没有全空间凭据的不用确认", async () => {
+  const src = await make({ envelope: { token: TOKEN, headers: { "x-extra": "h1" } } });
+  const before = (await findRows("assets", { kind: "integration", workspaceId: B })).length;
+  const r = await copy(src, B, OWNER, A, false);
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.body.code, "confirm_credentials");
+  noSecret(r.text, "错误");
+  assert.ok(!r.text.includes("h1"));
+  assert.equal((await findRows("assets", { kind: "integration", workspaceId: B })).length, before);
+  const p = await call(OWNER, `/integrations/${src}/copy-preview`);
+  assert.deepEqual(p.body, { workspace: { kinds: ["token", "headers"], headers: 1 }, user: false, needsAuthorization: false });
+  noSecret(p.text, "预览");
+  assert.ok(!p.text.includes("h1"));
+  // 预览同样只给源空间的所有者
+  assert.equal((await call(MEMBER, `/integrations/${src}/copy-preview`)).status, 403);
+  const bare = await make({ status: "draft" });
+  assert.equal((await copy(bare, B, OWNER, A, false)).status, 201);
+});
+
+test("复制后：源空间的其他所有者收到站内通知（不含凭据，操作者本人不收）；目标审计里有 resource.create", async () => {
+  const src = await make({ name: "Meta 通知", envelope: { token: TOKEN } });
+  const r = await copy(src, B);
+  assert.equal(r.status, 201, r.text);
+  const notes = await findRows("notifications", { workspaceId: A, kind: "integration_copied", assetId: src });
+  assert.deepEqual(notes.map((x: any) => x.userId), ["u_cpy_o2"]);
+  assert.equal(notes[0]!.actorId, "u_cpy_u");
+  assert.deepEqual(JSON.parse(notes[0]!.data), { name: "Meta 通知", assetKind: "integration", wsName: "演示 · Meta 投放盯盘", credentials: true });
+  noSecret(String(notes[0]!.data), "通知");
+  const created = await findRows("audit", { workspaceId: B, action: "resource.create", target: r.body.id });
+  assert.equal(created.length, 1);
+  assert.equal(JSON.parse(created[0]!.detail).kind, "integration");
+  noSecret(String(created[0]!.detail), "审计");
+});
+
+test("定义走与新建同一套校验：库里的定义坏了（地址不是 http）→ 400，什么都不建", async () => {
+  const src = await make({ envelope: { token: TOKEN } });
+  const a = await findRow("assets", { id: src });
+  const { repo } = await import("../server/db/data-source.ts");
+  const { AssetIntegrations } = await import("../server/db/entities.ts");
+  const row = await findRow("asset_integrations", { id: a!.locatorId });
+  await repo(AssetIntegrations).update({ id: a!.locatorId }, { config: JSON.stringify({ ...JSON.parse(row!.config), baseUrl: "ftp://evil.example/v1" }) } as never);
+  const before = (await findRows("assets", { kind: "integration", workspaceId: B })).length;
+  const r = await copy(src, B);
+  assert.equal(r.status, 400, r.text);
+  noSecret(r.text, "错误");
+  assert.equal((await findRows("assets", { kind: "integration", workspaceId: B })).length, before);
+});
+
+test("同时复制两次到同一个空间：标识不冲突，两份都建成", async () => {
+  const src = await make({ slug: "meta-race", envelope: { token: TOKEN } });
+  const [a, b] = await Promise.all([copy(src, B), copy(src, B)]);
+  assert.equal(a.status, 201, a.text);
+  assert.equal(b.status, 201, b.text);
+  assert.deepEqual([a.body.slug, b.body.slug].sort(), ["meta-race", "meta-race-2"]);
+});
+
+test("试连的文案经过脱敏：集成名里混进了令牌也不会原样出现在结果文案里", async () => {
+  const src = await make({ name: "坏名字 " + TOKEN, envelope: { token: TOKEN } });
+  // 指向一个没人听的端口：引擎报「无法连接「{name}」」
+  const a = await findRow("assets", { id: src });
+  const { repo } = await import("../server/db/data-source.ts");
+  const { AssetIntegrations } = await import("../server/db/entities.ts");
+  const row = await findRow("asset_integrations", { id: a!.locatorId });
+  await repo(AssetIntegrations).update({ id: a!.locatorId }, { config: JSON.stringify({ ...JSON.parse(row!.config), baseUrl: "http://127.0.0.1:9/v1" }) } as never);
+  const r = await copy(src, B);
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.body.test.ok, false);
+  assert.ok(!r.body.test.message.includes(TOKEN), r.body.test.message);
 });
 
 test("凭据已失效：复制照样完成，连接测试用人话说明，不带 token；没有能直接调的读取动作就说明没测", async () => {

@@ -328,9 +328,21 @@ export type CopyResult = {
   status: "draft" | "ready";
   publishProblem?: string;
   credentials: { workspace: boolean; user: boolean };
-  test: { ok: boolean | null; status?: number; action?: string; message: string };
+  test: { ok: boolean | null; needsAuthorization?: boolean; status?: number; action?: string; message: string };
   notes: string[];
 };
+
+/** GET /integrations/:id/copy-preview：会带走哪几类全空间凭据（只有类别）、带不带个人连接、目标要不要授权 */
+export type CopyCredentialKind = "api_key" | "token" | "basic" | "client_secret" | "aws" | "headers";
+export type CopyPreview = { workspace: { kinds: CopyCredentialKind[]; headers: number }; user: boolean; needsAuthorization: boolean };
+
+/** 复制对话框里「会带走的工作空间凭据」：按类别写，额外请求头带个数；没有就是 null（不用勾选确认） */
+export function copyCredentialList(p: Pick<CopyPreview, "workspace">): string | null {
+  if (!p.workspace.kinds.length) return null;
+  const label = (k: CopyCredentialKind) =>
+    k === "api_key" ? t("API Key") : k === "token" ? t("访问令牌") : k === "basic" ? t("用户名和密码") : k === "client_secret" ? t("Client Secret") : k === "aws" ? t("AWS 访问密钥") : p.workspace.headers === 1 ? t("1 个额外请求头") : t("{n} 个额外请求头", { n: p.workspace.headers });
+  return p.workspace.kinds.map(label).join(t("、"));
+}
 
 /** 复制结果的标题行：连接测试通过 / 没通过 / 没测 */
 export function copyResultTone(r: Pick<CopyResult, "test">): "ok" | "warn" | "neutral" {

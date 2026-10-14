@@ -627,11 +627,11 @@ const dict: Record<string, string> = {
   "请选另一个工作空间": "Choose a different workspace",
   "只能复制到你是所有者的工作空间": "You can only copy to workspaces you own",
   "目标工作空间里同名的系统集成太多了，请先整理一下再复制": "The target workspace has too many integrations with this name. Tidy them up before copying again.",
-  "发布前检查没通过": "Didn't pass the pre-publish check",
   "目标工作空间里已经有同名或同标识的集成，这份副本叫「{name}」（标识 {slug}）。": "The target workspace already has an integration with this name or identifier, so this copy is called “{name}” (identifier {slug}).",
-  "两个工作空间现在共用同一份 OAuth 授权：如果平台每次续期都会换新令牌，其中一边之后可能要重新授权。想彻底分开，可以在目标工作空间重新授权一次。": "Both workspaces now share the same OAuth authorization. If the platform issues a new token on every renewal, one side may need to reauthorize later. To separate them fully, reauthorize once in the target workspace.",
   "这个集成是每个人连自己的账号：只带过去了你自己的连接，其他成员要在目标工作空间里各自连接。": "Everyone connects their own account to this integration: only your connection was copied. Other members need to connect their own in the target workspace.",
   "audit::把系统集成复制到其他工作空间": "Copied integration to another workspace",
   "audit::从其他工作空间复制来系统集成": "Copied integration from another workspace",
+  "还要在「{workspace}」里授权一次：授权令牌不会复制（两边共用会互相顶掉），授权后就能用。": "Authorize once in “{workspace}”: authorization tokens aren't copied (sharing them would make the two copies invalidate each other). It's ready to use after that.",
+  "复制会带走这个集成的工作空间凭据，请先确认": "Copying takes this integration's workspace credentials along. Confirm first.",
 };
 export default dict;

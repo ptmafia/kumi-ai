@@ -371,7 +371,7 @@ async function prepare() {
       copies[key] = { reused: ok.id };
       continue;
     }
-    const c = await api(source.id, "POST", `/integrations/${src.id}/copy`, { workspaceId: ws });
+    const c = await api(source.id, "POST", `/integrations/${src.id}/copy`, { workspaceId: ws, confirmCredentials: true });
     state.metaIds[key] = c.id;
     copies[key] = { id: c.id, status: c.status, test: c.test, notes: c.notes };
     if (c.test.ok === false) throw new Error(`复制到「${state[key].name}」后试连没通过：${c.test.message}`);

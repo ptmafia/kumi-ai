@@ -1290,9 +1290,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
       // 复制到调用者管理的另一个工作空间（server/integrations/copy.ts）：两边都要是所有者；凭据服务端重新加密，不进响应、日志、审计
       if (parts[2] === "copy" && method === "POST") {
-        const b = parse(z.object({ workspaceId: z.string().trim().min(1).max(80) }).strict(), await json(req, 5000));
+        const b = parse(z.object({ workspaceId: z.string().trim().min(1).max(80), confirmCredentials: z.boolean().optional() }).strict(), await json(req, 5000));
         const { copyIntegration } = await import("./integrations/copy");
-        return send(res, await copyIntegration(ctx, parts[1], b.workspaceId, requestLocale(req)), 201);
+        return send(res, await copyIntegration(ctx, parts[1], b.workspaceId, requestLocale(req), { confirmCredentials: b.confirmCredentials }), 201);
+      }
+      // 复制前的预览：会带走哪几类全空间凭据（只有类别）、带不带个人连接、目标要不要授权
+      if (parts[2] === "copy-preview" && method === "GET") {
+        const { copyPreview } = await import("./integrations/copy");
+        return send(res, await copyPreview(ctx, parts[1]));
       }
       // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
       if (parts[2] === "setup-request" && method === "POST") {

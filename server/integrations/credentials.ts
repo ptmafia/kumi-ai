@@ -447,23 +447,36 @@ export async function withCredentialLock<T>(
 
 /**
  * 复制集成到调用者管理的另一个工作空间（server/integrations/copy.ts）用：读出源集成要带走的凭据——
- * 全空间信封整份（属于集成本身：token / API Key / clientSecret / 共享请求头），每个人凭据只取调用者本人的那一份。
+ * 全空间信封（属于集成本身：API Key / token / 用户名密码 / AWS / Client Secret / 额外请求头），每个人凭据只取调用者本人的那一份。
+ * OAuth 的令牌一律不带（安全复核 A/B）：授权码模式的 access / refresh token 两边共用的话，一边续期会让另一边失效
+ * （开了重用检测的平台还会两边一起吊销），源断开后副本也撤不回——目标空间要自己授权一次；客户端凭据换来的 token 只是缓存，
+ * 目标用自己的 Client Secret 按需重新换。「需要重新授权」的标记随令牌一起丢掉。
  * 只在服务端内存里流转，调用方负责用目标工作空间的写入路径重新加密；不查权限（调用方已经确认是两边的所有者）。
- * 客户端凭据换来的 token 是缓存，不带走（目标工作空间用自己的 Client Secret 按需重新换）。
  */
 export async function credentialsForCopy(ctx: Context, integration: Resource<IntegrationConfig>): Promise<{ workspace: CredentialEnvelope | null; user: CredentialEnvelope | null }> {
   const strip = (env: CredentialEnvelope | null): CredentialEnvelope | null => {
     if (!env) return null;
-    const next: CredentialEnvelope = { ...env };
-    if (integration.data.auth?.oauth?.grantType === "client_credentials") {
-      delete next.oauth;
-      delete next.needsReauth;
-    }
-    return isEmpty(next) ? null : next;
+    const { oauth: _token, needsReauth: _flag, ...rest } = env;
+    return isEmpty(rest) ? null : rest;
   };
   const workspace = strip(await readWorkspace(ctx.workspaceId, integration.id));
   const user = scopeOf(integration) === "user" ? strip(await readUser(ctx.workspaceId, integration.id, ctx.userId)) : null;
   return { workspace, user };
+}
+
+/** 一份信封里有哪几类凭据（只有类别，没有值）：复制对话框列给用户确认 */
+export type CredentialKind = "api_key" | "token" | "basic" | "client_secret" | "aws" | "headers";
+export function credentialKinds(env: CredentialEnvelope | null): { kinds: CredentialKind[]; headers: number } {
+  if (!env) return { kinds: [], headers: 0 };
+  const kinds: CredentialKind[] = [];
+  if (env.apiKey) kinds.push("api_key");
+  if (env.token) kinds.push("token");
+  if (env.username || env.password) kinds.push("basic");
+  if (env.clientSecret) kinds.push("client_secret");
+  if (env.aws?.accessKeyId || env.aws?.secretAccessKey) kinds.push("aws");
+  const headers = Object.values(env.headers ?? {}).filter(Boolean).length;
+  if (headers) kinds.push("headers");
+  return { kinds, headers };
 }
 
 /** 把调用者本人的个人凭据写进目标工作空间的集成（同样先锁再写；加密由 writeUser 用 encrypt 重新做，新的随机 IV） */

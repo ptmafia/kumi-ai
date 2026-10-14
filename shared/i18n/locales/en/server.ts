@@ -16,7 +16,7 @@ const dict: Record<string, string> = {
   "资产文件不存在": "Asset file not found",
   "会话不存在": "Conversation not found",
   "这条审批已经处理或已过期": "This approval was already handled or has expired",
-  "Kumi · 组建你的 Agent 团队": "Kumi · Build your agent team",
+  "Kumi · 让 AI 看懂你的业务": "Kumi · AI that understands your business",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "Build agents, connect tools and integrations, manage assets, run evaluations, and publish apps.",
   "请求太频繁，请稍后重试": "Too many requests. Try again in a moment.",
   "只有应用作者可以修改、下线或删除这个应用": "Only the app's author can edit, unpublish or delete this app",

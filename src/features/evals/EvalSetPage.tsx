@@ -28,10 +28,12 @@ import { DRAFT_CASE_TAG } from "../../../shared/agent-draft.ts";
 import { StatusPill } from "@/components/StatusPill";
 import type { EvalSet, EvalSetCase } from "./types";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 
 /** 评估集 #/evals/sets/:id：用例增删改、导入 JSON / CSV、导出、运行评估、分享与删除（评估集是资产）。 */
 export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap }) {
   const [set, setSet] = useState<EvalSet | null>(null);
+  usePageTitle(set?.name);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [editing, setEditing] = useState<EvalSetCase | "new" | null>(null);
   const [importing, setImporting] = useState(false);

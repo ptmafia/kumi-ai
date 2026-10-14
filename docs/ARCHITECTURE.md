@@ -285,6 +285,18 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **应用**：应用的 `kumi.assets.search / read / query / file` 以打开应用的用户的权限调同一组函数，见 [APPS.md](APPS.md)「读工作空间资产」；应用里 `kumi.agents.chat` 调的 Agent 同样按访问者的权限检索。
 - **界面**：步骤名「搜索资产「词」：n 个结果」「读取「名字」」（类型标签「资产」，三语），展开后列出能点开的资产链接（对话打开会话，其余打开资产详情；`src/features/conversation/references.ts` 的 `stepAssets`）。
 
+## 给人看的文字
+
+模型和工具写出来的文字，凡是要显示给人或交给别处给人看的，都从同一组函数出去（稳定性反馈 2026-10-14 第一节，`docs/product-review/2026-10-14-stability-feedback.md`）。分三层，不在单个出口打补丁：
+
+1. **统一出口 `shared/human-text.ts`**（前后端共用的纯函数）：`humanText(text)` 去掉模型当文字写出的工具调用标记（`<invoke>` / DSML / 只剩尾巴的 `app" string="true">…`）、各家原生调用记号（DeepSeek `<｜tool▁calls▁begin｜>`、Kimi `<|tool_calls_section_begin|>`、Llama `<|python_tag|>` 与 `<function=x>`、Mistral `[TOOL_CALLS]`、没有开头的 GLM `<arg_key>`）、整段正好是一次调用的 JSON 伪调用（工具名认得才算）、`<think>` 思考过程、`[step:…]` 步骤标记；`plainHumanText` 再去行内 Markdown（`plainTitle` 逐行），给只显示纯文字的地方用；`createHumanTextStream` 是流式版（跨分片先压住可能的标记开头，放出去的始终是整段结果的前缀）；`readableKey` 把表单键名、选项值这类标识符兜底转成可读文字。引擎在 `shared/tool-markup.ts`：代码块、空行后 4 空格缩进的代码块、行内代码里的一律不动（用户要的代码、示例照留）；`hasToolMarkup` 只对「没真正调用的工具调用」为真（思考、步骤标记、单独的特殊记号只是不显示，不请模型重发）。
+   出口：流式 `text_delta`（`durable/events-map.ts`）、前端会话正文（`model.ts`）、`MarkdownBody`（资产、公开链接、评估回答、子 Agent 结果）、最终回答（`shared/final-answer.ts` 的 `finalAnswerText / finalAnswerByMessage`——记忆整理输入、读会话资产、子 Agent 回答、应用 SDK 都用它）、评估回答（`answerTextOf`，自动化摘要同取法）、存消息成资产（按会话详情同一口径只取这条消息里的最终回答，再按工作空间密钥脱敏）、应用 SDK（`agents.chat`：结束时按 `durableMessages` 重建这次运行的最终回答；流式里过程话、被运行保护替换 / 隐藏的旧回答推过后发 `reset` 带当前全文撤回）、会话导出（助手文字过 `humanText`，思考块不导出）、会话列表预览（`shared/session-preview.ts`：去掉卡片动作 / 引用 / 附件等给模型的块）、过程话与任务标题（`plainHumanText`；还在写的过程话露了实现细节先写「正在处理」）、通知（名字、自动化摘要）、对话摘要。
+2. **外露核对前移到工具层 `server/engine/text-guard.ts`**：`show_card`（标题、副标题、列名按说法核对；表格行、图表点这类数据的值只认确定是实现细节的——工具名、`$ref` / `$calc` / `[step:]`、内部 id、路径、端口，活动名 `summer_sale`、产品名「Core Pro」不算）、`ask_user`（所有场景：标题、说明、字段名与说明、选项说明；选项名按数据的值）、`set_task_title`、`remember` / `update_memory`（Agent 记忆）露了实现细节就抛工具错误退回改写——第一句是人话（步骤行只显示它，不重复那些词），后面写要改的词与改法。这是工具自己的校验，不占运行保护每次运行一次的提醒名额；同一运行同一工具退回两次后放行，不卡死。核对规则在 `shared/implementation-leak.ts`（另认 `$ref` / `$calc` / `[step:]`、带 a–f 的内部 id `ontology_13317d…`；用户自己打的字里出现过的词不算，消息末尾给模型的引用 / 附件 / 点名块里的不算「问过」；搭建应用 / 技能 / 集成时在建的标识符放行，路径、端口、内部 id 仍拦）。个人记忆（`remember` 工具、后台整理）由 `memoryRejectReason(…, { agentWritten })` 拒收带实现细节的（用户在设置页自己写的不查）。运行保护的 `leak` 核对看的是 `humanText` 之后用户看得到的文字。
+3. **错误统一人话化**：`shared/tool-error.ts`——`unwrapToolError` 解 `<harness>` 包装（嵌套、没收尾、`[warn]`、命令输出在前取 `[error]`、MCP 内容块数组、`{error:{message}}`）；`firstSentence` 只在中文句末标点、或后跟空白的英文句号处断，括号里的不断（「data.user」「v1.2」不再截断）；`parseHttpFailure` 解包后再认 HTTP 失败；`toolFailure` 把 pi-durable 英文原生报错（调到没有的工具、参数校验、回答太长被截断、运行停止没跑完、用户拒绝）与英文 / JSON 原文归成固定人话，Kumi 自己写的中文提示照取第一句；`connectionFailureView` 给 MCP 连接失败原因。`shared/run-error.ts`——`runErrorView / humanRunError` 把供应商 / 运行时原文（4xx / 5xx、超长、过载、限流、认证、额度、模型名不对、请求设置不被接受、连不上、Harness 关闭）换成人话；Kumi 自己的中文提示返回 null 照原样。前端 `serverText` 认不出时先过 `runErrorView`，换了人话的在运行错误、子 Agent 后台失败上带「详情」折叠原文（`RawDetails`）；步骤的原文一直在「查看原始数据」。服务端：发布缺权限先写权限显示名（`scopeLabel`），沙箱打不开写固定的一句（原始报错只写日志），自动规则「检查出错」按种类写人话（原文记在 note 的 `detail`），MCP 连接失败的提示写人话原因，子 Agent 失败第一句人话、原文跟在「原始信息：」后给模型。
+4. **提示词与技能**：Kumi 提示词与 `kumi-cards` 技能写明 `$ref`、`$calc`、`[step:…]`、调用 id、内部 id 只写在工具参数里，不写进给人看的文字（任务标题、记忆也一样）。
+
+测试：`tests/human-text.test.ts`（每类形态整段 + 流式任意切分）、`tests/human-errors.test.ts`（3008 备份里的真实原文）、`tests/stab-tool-layer-leak.test.ts`（工具层退回、存资产）、`tests/stab-app-chat-final.test.ts`（应用 SDK）、`tests/stab-misfire.test.ts`（误伤清单）。
+
 ## 幂等、失败和恢复
 
 操作 ID 来自运行 ID、工具名称和规范化参数的摘要；同一次运行中的相同调用不会重复发出，已完成结果可复用。HTTP 工具将 ID 传为 X-Idempotency-Key，但远端仍需实现真正的幂等处理。MCP 无法统一保证外部系统幂等。

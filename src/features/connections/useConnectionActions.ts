@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { connectionFailureView } from "../../../shared/tool-error.ts";
 import { toast } from "sonner";
 import { post } from "@/api";
 import { LONG_TIMEOUT_MS } from "@/lib/apiClient";
@@ -69,7 +70,9 @@ export function useConnectionActions(refresh: () => Promise<void>) {
     } catch (e) {
       const message = (e as Error).message;
       setLastError((m) => ({ ...m, [r.id]: message }));
-      toast.error(t("连接测试失败：{error}", { error: message }));
+      // 提示里是人话原因（shared/tool-error.ts，稳定性反馈 M7）；原文留在抽屉的说明里（lastError）
+      const v = connectionFailureView(message);
+      toast.error(t("连接测试失败：{error}", { error: t(v.key, v.params) }));
       await refresh().catch(() => {});
       return { error: message };
     } finally {

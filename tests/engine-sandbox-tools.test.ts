@@ -191,7 +191,7 @@ test("沙箱不可用（tc.env 缺失）时内置工具返回 isError 结果，�
   const tools = await compileTools(tc);
   const b = await tools.find((t) => t.name === "bash")!.execute("c4", { command: "echo hi" }, () => {}, tc, invocation, BACKGROUND_CONTEXT);
   assert.equal((b as any).isError, true);
-  assert.match(JSON.stringify(b.content), /沙箱/);
+  assert.match(JSON.stringify(b.content), /执行环境暂时打不开/);
 });
 
 test("prepareSandbox：执行服务不可达时返回 error 而不是抛出", async () => {

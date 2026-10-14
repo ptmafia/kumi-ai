@@ -88,7 +88,7 @@ metadata:
 | `data.shared` | `kumi.tables.<共享表>.*`、`kumi.data.shared.*` | 工作空间里所有使用者共享的数据：`scope: "shared"` 的表（报名、线索、名单）与键值；查看者只能读 |
 | `assets.read` | `kumi.assets.search(词)` / `read(id)` / `query(表 id, 条件)` / `file(id)` | 以使用者的权限检索、读取工作空间里的资产：页面、文件、消息、数据表、应用、本体（元信息）、对话、目录（见下文「读工作空间资产」） |
 | `assets.write` | `kumi.assets.save({...})` | 把结果存成新资产 |
-| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onDelta})` | 以使用者身份让插槽选定的 Agent 干活，流式返回 |
+| `agents.chat:<插槽>` | `kumi.agents.chat(插槽, 输入, {onText})` | 以使用者身份让插槽选定的 Agent 干活，流式返回 |
 | `integrations.call:<集成标识>` | `kumi.integrations.call(集成标识, 动作, 参数)` | 以使用者身份调用工作空间里的一个系统集成（见下文「调用系统集成」） |
 | `ontology.read:<本体标识>`、`ontology.action:<动作>` | `kumi.ontology.*` | 不手写：在 `ontology` 里声明后自动加上（见下文「用本体取数」） |
 
@@ -347,10 +347,10 @@ export default {
 import { kumi } from "./kumi-sdk.js";
 await kumi!.ready();                                    // 先握手
 const r = await kumi!.agents.chat("writer", prompt, {
-  onDelta: (t) => (out.textContent += t),                 // 流式文本
+  onText: (t) => (out.textContent = t),                   // 当前回答全文（过程话、被替换的旧回答会撤回；不要用 onDelta 追加）
   onEvent: (e) => { if (e.kind === "approval_pending") showHint(`等你在 Kumi 顶部确认：${e.name}`); },
 });
-// r = { sessionId, runId, status, text }；继续同一段对话传 { sessionId: r.sessionId }
+// r = { sessionId, runId, status, text, error? }（error 是给人看的一句原因）；继续同一段对话传 { sessionId: r.sessionId }
 ```
 
 - SDK 是 v2（协议 MCP Apps 2026-01-26）：模板里的 `src/kumi-sdk.js` / `kumi-sdk.d.ts` 不要改，也不要换成旧版本，否则连不上 Kumi。应用页里还能用 `kumi.callTool(工具名, 参数)` 直接调本应用 `tools.js` 里的工具（写工具由使用者在 Kumi 里确认，拒绝时抛 `KumiError`，`code === "rejected"`），`kumi.openLink(url)` 打开外部链接（Kumi 先确认）。

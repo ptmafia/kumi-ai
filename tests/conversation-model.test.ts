@@ -65,8 +65,8 @@ test("splitForwardedName 拆出子 Agent 前缀", () => {
 });
 
 test("argsSummary：取前两个参数，跳过 content、draftId、more 这类大字段", () => {
-  assert.equal(argsSummary("tool_x", { range: "7d", breakdown: "device", extra: 1 }), "range: 7d, breakdown: device");
-  assert.equal(argsSummary("tool_x", { title: "报告", content: "<html>…", more: true }), "title: 报告");
+  assert.equal(argsSummary("tool_x", { range: "7d", breakdown: "device", extra: 1 }), "range：7d；breakdown：device");
+  assert.equal(argsSummary("tool_x", { title: "报告", content: "<html>…", more: true }), "title：报告");
   assert.equal(argsSummary("create_artifact", { title: "报告", content: "<html>…" }), "", "内置工具的步骤名已经是人话，不跟原始参数（UX 审查 #5）");
   assert.equal(argsSummary("call_agent", { name: "A", input: "将移动端出价下调 10%" }), "“将移动端出价下调 10%”");
   // 本体构建类工具：步骤名已经是人话，不跟原始参数（日文界面曾露出「changes: [{"op":…」）

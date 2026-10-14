@@ -2,6 +2,7 @@
 //   asked_first / sources_cited / no_fabrication / build_entry / write_gate / reply_language。
 // 不调评判模型，只按一次运行的记录（消息、出处、actions 行）算。纯函数，服务端（server/evals/metrics.ts、跑表脚本）与前端共用。
 // 每个指标返回 GateScore：reason 是一句中文（跑表报告直接用）；facts.why / facts.params 是 reason 的模板与参数，界面按语言翻译。
+import { humanText } from "./human-text.ts";
 import { interpolate, msg } from "./i18n/index.ts";
 import { stripMentionBlock } from "./mention.ts";
 import { PRESENT_TOOLS } from "./final-answer.ts";
@@ -206,7 +207,7 @@ export function askCardText(args: unknown): string {
 
 /** 一个内容块给用户看的文字：文字块原样，提问卡取看得到的说明，其余（调用、思考）没有 */
 function visibleTextOf(b: any): string {
-  if (b?.type === "text" && typeof b.text === "string") return b.text.trim();
+  if (b?.type === "text" && typeof b.text === "string") return humanText(b.text).trim();
   if (b?.type === "toolCall" && b.name === "ask_user") return askCardText(b.arguments);
   return "";
 }

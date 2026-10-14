@@ -1,10 +1,11 @@
 import { memo, useState } from "react";
-import { AlertTriangle, Bot, CircleAlert, Loader2, Play, RotateCcw, Undo2, Zap } from "lucide-react";
+import { AlertTriangle, Bot, ChevronDown, ChevronRight, CircleAlert, Loader2, Play, RotateCcw, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { INTERRUPTED_TEXT } from "./runState";
 import { t } from "@/lib/i18n";
-import { serverText } from "./serverText";
+import { isRewrittenServerText, serverText } from "./serverText";
+import { MarkdownBody } from "./Messages";
 import { SayMsg } from "@/features/ontology/parts";
 import type { TextMsg } from "@/features/ontology/readable";
 
@@ -57,11 +58,29 @@ export function InterruptedItem({ text, onContinue }: { text: string; onContinue
   );
 }
 
-export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }: { message: string; onRetry?: () => void; retryLabel?: string; who?: string }) {
+/** 失败说明换成了人话时，原文收在这里（「详情」，默认收起；稳定性反馈：所有失败处原文进详情） */
+export function RawDetails({ raw }: { raw: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div role="alert" className="flex items-center gap-3 rounded-md border border-err-border bg-err-surface px-3 py-2 text-ui text-err-fg">
-      <CircleAlert className="size-4 shrink-0" />
-      <span className="min-w-0 flex-1 break-words">{serverText(message, who)}</span>
+    <div className="flex min-w-0 flex-col gap-1">
+      <button type="button" data-raw-details aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 self-start rounded-xs text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus">
+        {open ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
+        {t("详情")}
+      </button>
+      {open && <pre className="m-0 max-h-48 overflow-auto rounded-xs bg-surface px-2 py-1.5 font-mono text-caption break-all whitespace-pre-wrap text-ink-2">{raw}</pre>}
+    </div>
+  );
+}
+
+export function RunErrorItem({ message, onRetry, retryLabel = t("重试"), who }: { message: string; onRetry?: () => void; retryLabel?: string; who?: string }) {
+  const rewritten = isRewrittenServerText(message);
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-md border border-err-border bg-err-surface px-3 py-2 text-ui text-err-fg">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <span className="flex min-w-0 flex-1 flex-col gap-1 break-words">
+        <span>{serverText(message, who)}</span>
+        {rewritten && <RawDetails raw={message} />}
+      </span>
       {onRetry && (
         <Button variant="secondary" size="sm" onClick={onRetry}>
           <RotateCcw />
@@ -122,10 +141,17 @@ export function SubagentReportItem({ agent, status, text }: { agent: string; sta
         {status === "completed" ? <Bot aria-hidden className="size-3.5" /> : <CircleAlert aria-hidden className="size-3.5" />}
         {title}
       </span>
-      {text && (
-        <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2" data-user-content>
-          {status === "completed" ? text : serverText(text)}
-        </p>
+      {/* 做完了：它的回答按 Markdown 显示（与回答同一套渲染，先去调用标记，稳定性反馈 I9）；没做成：一句人话，原文在「详情」 */}
+      {text && status === "completed" && (
+        <div className="text-ui break-words text-ink-2" data-user-content>
+          <MarkdownBody markdown={text} />
+        </div>
+      )}
+      {text && status !== "completed" && (
+        <div className="flex flex-col gap-1">
+          <p className="m-0 text-ui break-words whitespace-pre-line text-ink-2">{serverText(text)}</p>
+          {isRewrittenServerText(text) && <RawDetails raw={text} />}
+        </div>
       )}
     </div>
   );

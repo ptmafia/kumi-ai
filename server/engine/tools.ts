@@ -21,6 +21,8 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { connectionFailureView } from "../../shared/tool-error.ts";
+import { refuseLeaks } from "./text-guard.ts";
 import { taskTitleTool } from "./task-title.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
@@ -55,7 +57,7 @@ import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets"
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
-import { undeclaredScopesInCode } from "./apps/manifest";
+import { scopeLabel, undeclaredScopesInCode } from "./apps/manifest";
 import { isVendorHostedUrl } from "../../shared/hosted-url.ts";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
@@ -87,7 +89,7 @@ import { connectMcp, type McpConnectOptions } from "../mcp";
 import { computeActionId } from "./approval";
 import { runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
-import { msg, stripContext } from "../../shared/i18n/index.ts";
+import { msg, stripContext, translate } from "../../shared/i18n/index.ts";
 import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
@@ -1115,7 +1117,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       const p = params as { content: string; category?: string; title?: string; scope?: "personal" | "agent" };
       if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
       await recheck(context);
-      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90 }, Date.now());
+      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90, userText: toolContext.userText }, Date.now());
       if (!w.ok) return { ...textResult({ saved: false, reason: w.reason, message: store.rejectMessage(w.reason) }), isError: true };
       emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
       return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
@@ -1333,6 +1335,8 @@ export async function compileTools(
         context,
       ) {
         await checkMemoryWrite(toolContext, context);
+        // 记忆会显示给用户、也带进以后的对话：露了实现细节就退回改写（稳定性反馈 M5）
+        refuseLeaks(toolContext, "remember", "记忆", [{ text: params.title }, { text: params.content }]);
         const title = params.title;
         const existing = (await memoryList(toolContext)).find((x) => x.name === title);
         if (existing) {
@@ -1384,6 +1388,7 @@ export async function compileTools(
         context,
       ) {
         const m = await writableMemory(toolContext, context, params.id);
+        refuseLeaks(toolContext, "update_memory", "记忆", [{ text: params.title }, { text: params.content }]);
         const name = params.title || m.name;
         await updateResource(toolContext.ctx, m.id, name, {
           ...m.data,
@@ -2473,7 +2478,11 @@ export async function compileTools(
         // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发
         const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? []);
         if (undeclared.length)
-          fail(400, "应用代码里用到了 {scopes}，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", { scopes: undeclared.join("、") });
+          // 原因先写权限的显示名（步骤行、发布失败说明给人看的是它；稳定性反馈 C1），标识写在后面给模型照着补
+          fail(400, "应用用到的权限还没申请：{labels}。把这些权限（{scopes}）加进 kumi-app.json 的 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", {
+            labels: undeclared.map((sc) => `「${scopeLabel(sc, { agents: manifest?.agents ?? {}, tables: manifest?.tables })}」`).join("、"),
+            scopes: undeclared.join("、"),
+          });
         // 源码快照（持续迭代）：在改动发布文件之前取，项目根就是发布目录时直接复用
         const source = await captureSource(env, publishDir, found?.dir, files, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
@@ -3065,8 +3074,10 @@ function lazyMcpConnection(tc: ToolContext, r: Resource<McpConfig>, tools: McpCo
         if (closed) throw new Error("MCP 连接已关闭");
         const reason = redactSecrets(e instanceof Error ? e.message : String(e));
         console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败：` + reason);
-        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}` });
-        throw new Error(`MCP 服务「${r.name}」连接失败：${reason.slice(0, 500)}`);
+        // 给人看的原因是人话（shared/tool-error.ts connectionFailureView，稳定性反馈 M7）；原文只在日志与给模型的第二句里
+        const human = connectionReason(reason);
+        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${human}` });
+        throw new Error(`MCP 服务「${r.name}」连接失败：${human}。原始信息：${reason.slice(0, 500)}`);
       },
     );
     pending = p;
@@ -3141,7 +3152,7 @@ export async function compileAllTools(
       // 用户在会话里也要看到（与沙箱不可用同一种提示）；子 Agent 的工具集没有自己的 runId，只记日志
       if (tc.runId)
         emit(tc.ctx, tc.runId, "run_notice", {
-          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}`,
+          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${connectionReason(reason)}`,
         });
       continue;
     }
@@ -3282,4 +3293,10 @@ export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
 export function withJsonArgs<T extends KumiTool<ToolContext>>(tools: T[]): T[] {
   for (const t of tools) if (!t.prepareArguments) t.prepareArguments = (raw: unknown) => prepareJsonArgs(t.parameters, raw) as any;
   return tools;
+}
+
+/** 连接失败的原因 → 人话（简体中文原文，前端 serverText 按语言出；认不出的给通用一句） */
+function connectionReason(raw: string): string {
+  const v = connectionFailureView(raw);
+  return translate("zh", v.key, v.params);
 }

@@ -4,6 +4,8 @@
 //     本体里会变的业务数字（金额、百分比、ROAS 这类指标值，以本体为准）；一次性的临时请求；
 //   - 去重相似度（中文按字对、英文按词）、关键词切分与打分（参考聊天记录的关键词检索）、话题变化、注入时的裁剪。
 import { msg } from "./i18n/index.ts";
+import { implementationLeaks } from "./implementation-leak.ts";
+import { markupKinds } from "./tool-markup.ts";
 
 export const MEMORY_CATEGORIES = ["role", "project", "preference", "routine", "other"] as const;
 export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
@@ -50,7 +52,7 @@ export type PersonalMemoryItem = {
 /** 个性化的开关：workspaceEnabled = 工作空间所有者有没有整体打开 */
 export type PersonalMemorySettings = { workspaceEnabled: boolean; memory: boolean; chatHistory: boolean };
 
-export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off";
+export type MemoryRejectReason = "empty" | "too_long" | "secret" | "pii" | "others_pii" | "business_number" | "one_off" | "implementation";
 
 // i18n-ignore：以下都是匹配规则，不是界面文案
 const SECRET_PATTERNS: RegExp[] = [
@@ -90,8 +92,12 @@ const ONE_OFF: RegExp[] = [
   /(?:今回|今日|明日)/,
 ];
 
-/** 这条内容能不能进个人记忆：能记返回 null，否则返回原因 */
-export function memoryRejectReason(content: string): MemoryRejectReason | null {
+/**
+ * 这条内容能不能进个人记忆：能记返回 null，否则返回原因。
+ * agentWritten：Agent / 后台整理写的（不是用户自己在设置页写的）——另查实现细节（工具名、字段名、内部编号、路径；稳定性反馈 M5），
+ * 记忆会显示给用户、也会带进以后的对话。
+ */
+export function memoryRejectReason(content: string, o: { agentWritten?: boolean; /** 用户自己写过的话（里面的词不算外露） */ question?: string } = {}): MemoryRejectReason | null {
   const s = String(content ?? "").trim();
   if (!s) return "empty";
   if (s.length > MEMORY_CONTENT_MAX) return "too_long";
@@ -101,6 +107,7 @@ export function memoryRejectReason(content: string): MemoryRejectReason | null {
   if (PII_PATTERNS.some((r) => r.test(s))) return "pii";
   if (BUSINESS_NUMBER.some((r) => r.test(s))) return "business_number";
   if (ONE_OFF.some((r) => r.test(s))) return "one_off";
+  if (o.agentWritten && (implementationLeaks(s, { question: o.question }).length || markupKinds(s).size)) return "implementation";
   return null;
 }
 

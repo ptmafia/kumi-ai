@@ -115,9 +115,9 @@ export type WriteResult = { ok: true; id: string; action: "created" | "updated" 
  * 写一条记忆（后台整理的「新增」、remember 工具、设置页里手动加都走这里）。过规则；同类里有相似的就更新那条（新的为准，来源换成这次），
  * 没有就新建；超过每人上限时先删最久没确认、置信度最低的那条。
  */
-export async function writeMemory(o: MemoryOwner, m: { content: string; category: MemoryCategory | string; sourceSessionId?: string | null; origin: MemoryOrigin; confidence?: number }, at: number): Promise<WriteResult> {
+export async function writeMemory(o: MemoryOwner, m: { content: string; category: MemoryCategory | string; sourceSessionId?: string | null; origin: MemoryOrigin; confidence?: number; /** 用户自己写过的话（里面的词不算实现细节） */ userText?: string }, at: number): Promise<WriteResult> {
   const content = String(m.content ?? "").replace(/\s+/g, " ").trim();
-  const reason = memoryRejectReason(content);
+  const reason = memoryRejectReason(content, { agentWritten: m.origin !== "user", question: m.userText });
   if (reason) return { ok: false, reason };
   const category = normalizeCategory(m.category);
   const confidence = clampConfidence(m.confidence);
@@ -228,6 +228,8 @@ export function rejectMessage(reason: MemoryRejectReason): string {
       return msg("一次性的请求不保存到记忆里，写成长期的偏好或事实再保存");
     case "too_long":
       return msg("记忆太长，请精简到 300 字以内");
+    case "implementation":
+      return msg("记忆里不写工具名、字段名、内部编号这类实现细节：换成业务说法再保存");
     default:
       return msg("记忆内容不能为空");
   }

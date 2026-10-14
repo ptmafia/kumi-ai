@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { sessionPreview } from "../../shared/session-preview.ts";
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
 import { activeBuild, expireIdleBuild, pauseBuild, readSessionBuild, resumeBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
@@ -98,6 +99,8 @@ import { canStartWithProvider } from "../billing/credits.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { startupRunStarted, startupStep, withStartupTrace } from "./run-startup.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
+// i18n-ignore：服务端写进 run_notice 的固定句子（前端 serverText 按语言出）
+const SANDBOX_OPEN_FAILED = msg("执行环境暂时打不开，这次运行用不了文件和命令工具，可以稍后再试。");
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
@@ -638,7 +641,7 @@ async function startRun(
       const changed = await repo(Sessions).update(
         { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
         // lastPreview：最后一次提问（会话列表与搜索用，规模化审查 S-10）
-        { activeRun: runId, updatedAt: now(), lastPreview: runRequestSummary(request).replace(/\s+/g, " ").trim().slice(0, 200) || null },
+        { activeRun: runId, updatedAt: now(), lastPreview: sessionPreview(runRequestSummary(request)) || null },
       );
       if (!changed.affected)
         fail(409, "这个会话正在运行，请等待完成或停止当前任务");
@@ -1025,7 +1028,8 @@ async function driveKumiRun(
           if (!("env" in setup)) {
             if (setup.creditsOut) tc.sandboxError = setup.error;
             console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
-            if (!runEnded) emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
+            // 给人看的是固定的一句（稳定性反馈 I11）：执行服务的原始报错只写日志；积分用完是人话，照写
+            if (!runEnded) emit(ctx, runId, "run_notice", { text: setup.creditsOut ? `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` : SANDBOX_OPEN_FAILED });
             return;
           }
           // 运行已经结束（模型没用到沙箱）：直接关掉，服务端同 key 复用，下次运行再打开

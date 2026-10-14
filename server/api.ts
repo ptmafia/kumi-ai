@@ -1711,6 +1711,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             "Content-Disposition",
             `attachment; filename="${s.id}.json"`,
           );
+          // 导出给人带走的：助手的文字过「给人看的文字」（去调用标记、思考、步骤标记），思考块不导出（稳定性反馈 M7）
+          const { humanText } = await import("../shared/human-text.ts");
+          const forExport = (ms: any[]) =>
+            ms.map((m: any) => {
+              if (m.role !== "assistant") return m;
+              const blocks = Array.isArray(m.data?.content) ? m.data.content : null;
+              return {
+                ...m,
+                content: typeof m.content === "string" ? humanText(m.content) : m.content,
+                ...(blocks ? { data: { ...m.data, content: blocks.filter((b: any) => b?.type !== "thinking").map((b: any) => (b?.type === "text" && typeof b.text === "string" ? { ...b, text: humanText(b.text) } : b)) } } : {}),
+              };
+            });
+          return send(res, { ...result, messages: forExport(result.messages), subRuns: result.subRuns.map((sr: any) => ({ ...sr, messages: forExport(sr.messages) })) });
         }
         return send(res, result);
       }

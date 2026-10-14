@@ -8,6 +8,7 @@
  * - 系统集成动作 integrationToolName（"int_" + 集成 id 末 8 位 + "_" + 动作名），显示「集成名 · 动作标题」。
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
+import { plainHumanText } from "../../../shared/human-text.ts";
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
@@ -31,6 +32,8 @@ export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integr
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+/** 模型写的标题（提问卡、卡片）：步骤名里只要纯文字（shared/human-text.ts，「**上周** 渠道花费」→「上周 渠道花费」） */
+const plain = (v: unknown) => plainHumanText(str(v)).replace(/\s+/g, " ");
 
 const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
@@ -86,9 +89,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),
   end_build: () => ({ kind: "tool", kindLabel: "", name: t("结束搭建") }),
   // 提问、卡片（交互卡片 §3.3 / §3.4）：写人话，不露 ask_user / show_card（UX 审查 #4）
-  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: str(a.title) ? t("提问：{title}", { title: str(a.title) }) : t("向你提问") }),
+  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: plain(a.title) ? t("提问：{title}", { title: plain(a.title) }) : t("向你提问") }),
   show_card: (a) => {
-    const title = str(a.title) || str((a.card as { title?: unknown } | undefined)?.title);
+    const title = plain(a.title) || plain((a.card as { title?: unknown } | undefined)?.title);
     return { kind: "artifact", kindLabel: "", name: title ? t("整理成卡片：{title}", { title }) : t("整理成卡片") };
   },
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),

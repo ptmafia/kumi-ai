@@ -12,6 +12,8 @@ import { warningText } from "../../../shared/channel-rules.ts";
 import { stepMarker } from "../../../shared/step-marker.ts";
 import { isReviewableCard } from "../../../shared/reviews.ts";
 import { onRunFinished } from "../run-hooks";
+import { cardTexts, refuseLeaks } from "../text-guard.ts";
+import { plainHumanText } from "../../../shared/human-text.ts";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { metricVocab } from "../../ontology/tools.ts";
@@ -132,6 +134,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
       if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
+      // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
+      refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
+      // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）
+      plainCardLabels(parsed.spec);
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
@@ -191,4 +197,15 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
     },
   };
+}
+
+/** 卡片的标题、副标题、列名、系列名、坐标名改成纯文字（就地改） */
+function plainCardLabels(spec: { title: string; subtitle?: string; data: Record<string, unknown> }): void {
+  const plain = (v: unknown) => (typeof v === "string" ? plainHumanText(v).replace(/\s+/g, " ") || v : v);
+  spec.title = plain(spec.title) as string;
+  if (spec.subtitle !== undefined) spec.subtitle = plain(spec.subtitle) as string;
+  const d = spec.data as { columns?: { label?: unknown }[]; series?: { label?: unknown }[]; x?: { label?: unknown } };
+  for (const c of Array.isArray(d.columns) ? d.columns : []) if (c && typeof c === "object") c.label = plain(c.label);
+  for (const c of Array.isArray(d.series) ? d.series : []) if (c && typeof c === "object") c.label = plain(c.label);
+  if (d.x && typeof d.x === "object") d.x.label = plain(d.x.label);
 }

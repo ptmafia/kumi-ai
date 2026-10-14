@@ -4,13 +4,11 @@
 // 宁可漏判：代码块、链接、邮箱、文件名不算；用户自己的问题里写了的词不算（用户问「compute_metric 是什么」时可以照写）。
 // 纯函数，测试直接加载。
 
-/** 常见内部工具名（这次运行没装的也认） */
-const KNOWN_TOOLS = [
-  "compute_metric", "show_card", "ask_user", "get_ontology", "save_ontology", "describe_ontology", "query_objects", "resolve_entity",
-  "update_build_progress", "start_build", "end_build", "load_skill", "read_skill_file", "create_scenario", "publish_ontology", "sample_source",
-  "apply_platform_pack", "preview_metric", "run_ontology_checks", "save_benchmark_questions", "list_sources", "propose_type_from_data",
-  "report_ontology_gap", "search_assets", "read_reference", "query_table", "start_review",
-];
+/** 常见内部工具名（这次运行没装的也认）：与 JSON 伪调用同一份（shared/tool-markup.ts） */
+import { KNOWN_TOOLS } from "./tool-markup.ts";
+
+// i18n-ignore：按回答文字认
+const CORE_FIXED = /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジー|shared ontology)\s*[（(]?\s*core\b|\bcore\s*(本体|オントロジー)/i;
 // i18n-ignore：按回答文字认
 const FIXED: RegExp[] = [
   /\btruncated\s*[:=]\s*(true|false)\b|\b(truncated|fetchedAt|asOf|groupBy|groupByTitles|sourceErrors|answerNotes|definitionHash|sourceLabel|provenance)\b/,
@@ -19,8 +17,13 @@ const FIXED: RegExp[] = [
   /\/home\/user\b|\/workspace\/|\/tmp\/[\w-]+/,
   /\breferences\/[\w.-]+\.md\b|\bSKILL\.md\b|\b(ontology-builder|integration-creator|app-creator|kumi-cards|skill-creator)\b/,
   /\bkumi\.[a-z]+(\.[a-zA-Z]+)*\s*\(/,
+  // 卡片的内部语法与步骤标记（稳定性反馈 I6）：$ref / $calc、[step:调用号]
+  /\$(?:ref|calc)\b|\[step:[^\]\s]{0,200}\]?/,
+  // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
+  //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
+  /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/,
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
-  /`core`|\bcore\s*v\d+\b|(公共本体|共通オントロジー|shared ontology)\s*[（(]?\s*core\b|\bcore\s*(本体|オントロジー)/i,
+  CORE_FIXED,
 ];
 /**
  * 过程话（工作卡片里工具调用之间的那一句）另外认的技术词（2026-10-14 用户截图：「sigma 在 WebGL 下画不出来，改用 SVG 兜底」
@@ -49,8 +52,6 @@ const DOMAIN = /\.(com|cn|jp|io|net|org|app|dev|co|ai|me|tv)$/i;
 function strip(text: string): string {
   return text
     .replace(/```[\s\S]*?```/g, " ")
-    // 步骤标记「[step:…]」由系统处理（界面不显示），不归这里管
-    .replace(/\[step:[^\]]*\]/g, " ")
     .replace(/\]\([^)]*\)/g, "]")
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, " ");
@@ -62,12 +63,15 @@ const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
  * 正文里露出的实现细节（去重后的原词，最多 8 个）；没有返回 []。
  * tools：这次运行能用的工具名；names：本体里的英文名（类型、属性、指标……），中文 / 日文回答里紧贴汉字出现（「按community」）才算；
  * question：用户这次的问题（里面写了的词不算）；technical：在接入数据、建应用 / 技能、接 MCP（英文标识是在建的东西本身，不查）；
- * process：这是过程话（工作卡片里的一句），另外认库名、渲染技术词、文件路径、沙箱 / 容器 / 依赖安装类词（PROCESS_*）。
+ * process：这是过程话（工作卡片里的一句），另外认库名、渲染技术词、文件路径、沙箱 / 容器 / 依赖安装类词（PROCESS_*）；
+ * data：这是数据的值（卡片表格的文字格、选项里的业务名）——只认确定是实现细节的（工具名、内部语法、内部 id、路径、端口），
+ * 不认英文标识 / core / 本体名（「summer_sale」「Core Pro」可能就是用户的活动名、产品名）。
  */
-export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean } = {}): string[] {
+export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean; data?: boolean } = {}): string[] {
   const t = strip(text ?? "");
   if (!t.trim()) return [];
-  const asked = (o.question ?? "").toLowerCase();
+  // 用户问题里写了的词不算——只算用户自己打的字：消息末尾给模型的块（引用、附件、卡片动作、点名……里的内部 id）不算「问过」
+  const asked = (o.question ?? "").replace(/<(references|attachments|card_action|app_message|review_result)>[\s\S]*?(?:<\/\1>|$)/g, " ").replace(/<mention\b[^>]*>[^<]*<\/mention>/g, " ").toLowerCase();
   const out = new Set<string>();
   const add = (w: string) => {
     const k = w.trim();
@@ -76,9 +80,11 @@ export function implementationLeaks(text: string, o: { tools?: Iterable<string>;
   const tools = new Set([...KNOWN_TOOLS, ...[...(o.tools ?? [])].filter((x) => x.includes("_"))]);
   for (const m of t.matchAll(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g)) if (tools.has(m[0])) add(m[0]);
   for (const r of FIXED) {
+    if (o.data && r === CORE_FIXED) continue;
     const m = r.exec(t);
     if (m) add(m[0]);
   }
+  if (o.data) return [...out].slice(0, 8);
   if (o.process)
     for (const r of [PROCESS_LIBS, PROCESS_TECH, PROCESS_CJK, PROCESS_PATH]) {
       const g = new RegExp(r.source, r.flags.includes("g") ? r.flags : r.flags + "g");

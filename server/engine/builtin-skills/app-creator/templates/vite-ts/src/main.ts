@@ -35,15 +35,18 @@ async function main() {
     button.disabled = true;
     result.hidden = false;
     output.textContent = "";
+    let note = "";
     try {
       const r = await kumi!.agents.chat("assistant", text, {
-        onDelta: (t) => (output.textContent += t),
+        // onText 给的是当前回答全文（过程话、被替换的旧回答会撤回），直接整段显示
+        onText: (t) => (output.textContent = t + note),
         onEvent: (ev) => {
-          if (ev.kind === "approval_pending") output.textContent += `\n（等你在 Kumi 顶部确认：${ev.name}）\n`;
+          if (ev.kind === "approval_pending") output.textContent += (note = `\n（等你在 Kumi 顶部确认：${ev.name}）`);
+          if (ev.kind === "approval_decided") note = "";
         },
       });
-      if (r.status !== "completed") output.textContent += `\n（运行${r.status === "cancelled" ? "已取消" : "失败"}${r.error ? `：${r.error}` : ""}）`;
-      else if (!output.textContent) output.textContent = r.text;
+      if (r.status !== "completed") output.textContent = `${r.text ? r.text + "\n" : ""}（运行${r.status === "cancelled" ? "已取消" : "失败"}${r.error ? `：${r.error}` : ""}）`;
+      else output.textContent = r.text;
     } catch (err) {
       output.textContent = (err as Error).message;
     } finally {

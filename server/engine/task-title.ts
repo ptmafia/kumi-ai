@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import type { KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
 import { TASK_TITLE_TOOL, taskTitleOf } from "../../shared/final-answer.ts";
+import { refuseLeaks } from "./text-guard.ts";
 
 const params = Type.Object({
   doing: Type.String({ description: "正在做的事，用户的语言、业务话，15 字以内，例如「正在修「图谱浏览器」」「正在查上周的投放效果」" }),
@@ -24,9 +25,12 @@ export function taskTitleTool(): KumiTool<ToolContext, typeof params> {
     parameters: params,
     executionMode: "parallel",
     durableReplay: "safe",
-    async execute(_toolCallId, raw) {
+    async execute(_toolCallId, raw, _onUpdate, tc) {
       // i18n-ignore：给模型看的工具错误
       if (!taskTitleOf(raw)) throw new Error("doing 不能为空：写正在做的事");
+      // 标题露了实现细节（库名、工具名、字段名、路径……）：退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 M4）
+      const a = raw as { doing?: unknown; done?: unknown };
+      refuseLeaks(tc, TASK_TITLE_TOOL, "任务标题", [{ text: typeof a.doing === "string" ? a.doing : "" }, { text: typeof a.done === "string" ? a.done : "" }]);
       return { content: [{ type: "text", text: "ok" }], details: undefined };
     },
   };

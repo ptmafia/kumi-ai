@@ -19,8 +19,9 @@
  */
 import type { Step, StepStatus, Turn, TurnItem } from "./types";
 import { isFetchTool } from "../../../shared/final-answer";
-import { plainTitle } from "../../../shared/session-title";
+import { plainHumanText } from "../../../shared/human-text";
 import { isInternalNotice } from "./serverText";
+import { t } from "@/lib/i18n";
 import { implementationLeaks } from "../../../shared/implementation-leak";
 
 export type WorkRow = {
@@ -225,7 +226,8 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
     if (i.type === "text" && ((inProcess && isProcessText(i.markdown)) || trailingRow(k, i))) {
       place();
       // 过程话一行是纯文字（卡片里不渲染 Markdown）：去掉 **粗体**、`代码`、[链接](…) 这类标记，免得露出星号（用户截图 2026-10-14）
-      open = { id: i.id, text: plainTitle(i.markdown.trim()), steps: [], status: "done", notes: [], ...(i.streaming ? { streaming: true } : {}) };
+      // 多行、调用标记、步骤标记也一并处理：shared/human-text.ts plainHumanText（稳定性反馈 I5）
+      open = { id: i.id, text: plainHumanText(i.markdown), steps: [], status: "done", notes: [], ...(i.streaming ? { streaming: true } : {}) };
       rows.push(open);
       return;
     }
@@ -263,9 +265,10 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
 
   for (const r of rows) {
     // 过程话露了实现细节：卡片上写步骤的人话标签（「执行命令」「搜索资产」），原话收进这一行的详情
-    if (r.text !== null && r.steps.length && !r.streaming && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "", process: true }).length) {
+    // 还在写的一句也查（写到一半就露了的不先闪出来，稳定性反馈 I5）：还没有步骤时先写「正在处理」，写完、步骤到了再换成步骤名
+    if (r.text !== null && (r.steps.length || r.streaming) && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "", process: true }).length) {
       r.raw = r.text;
-      r.text = r.steps[0].name;
+      r.text = r.steps[0]?.name ?? t("正在处理");
     }
   }
   // 相邻的同一种步骤合成一行（在改写过程话之后：改写成步骤标签的那一行也能并进去）

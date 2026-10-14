@@ -5,6 +5,7 @@
  */
 import { locale, t } from "@/lib/i18n";
 import { msg } from "../../../shared/i18n/index.ts";
+import { runErrorView } from "../../../shared/run-error.ts";
 import { LOOP_STOP_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_SWALLOWED, NOTICE_TOOL, NOTICE_REWRITE } from "../../../shared/run-guard.ts";
 
 /**
@@ -50,6 +51,15 @@ const EXACT = new Set<string>([
   msg("这条审批已经处理或已过期"),
   msg("审批决策未能保存，本次工具调用已拒绝"),
   msg("工作空间没有配置执行服务"),
+  // MCP 连接失败的原因（shared/tool-error.ts connectionFailureView，作为 run_notice 的 {reason}）
+  msg("凭据无效或已过期，请重新授权"),
+  msg("找不到这个服务地址，请检查地址"),
+  msg("连接超时，请稍后重试"),
+  msg("连不上这个服务，请检查地址或稍后重试"),
+  msg("服务出错了，请稍后重试"),
+  msg("服务没有正常响应，请检查服务设置或稍后重试"),
+  // 执行环境打不开（server/engine/wiring.ts，稳定性反馈 I11：原始报错只写日志）
+  msg("执行环境暂时打不开，这次运行用不了文件和命令工具，可以稍后再试。"),
   msg("演示运行失败"),
   // 运行保护（server/engine/loop-guard.ts、shared/run-guard.ts）
   msg("Agent 一直在重复同样的调用，已停止"),
@@ -95,12 +105,18 @@ const PATTERNS: [RegExp, string][] = [
   [/^(?<agent>[^\n]+?) · (?<notice>已提醒收尾：Agent 在重复同样的调用|已提醒换个做法：Agent 反复遇到同一个错误|已要求收尾：Agent 仍在重复调用，最后一轮不再提供工具|已达到最大轮数，最后一轮请 Agent 写出总结|已达到运行时间上限，最后一轮请 Agent 写出总结|已提醒提问：Agent 说要先问清信息，但没有发出问题|已提醒调用工具：Agent 说要出卡片或调用工具，但这一轮没有调用|已请 Agent 重发工具调用：模型生成的调用没有送达，服务商只返回了文字|积分已用完，这一轮请 Agent 先写出总结)$/, msg("{agent} · {notice}")],
 ];
 
+/** 这段服务端文字显示时被换成了人话（原文该放进「详情」） */
+export const isRewrittenServerText = (text: string): boolean => !!text && !WHO[text] && !forwarded(text) && !!runErrorView(text);
+
 /** 把服务端产出的固定提示翻译成当前语言；认不出的文本原样返回。who：这次的回答者名（运行保护的提示用它作主语，默认 Kumi） */
 export function serverText(text: string, who?: string): string {
   if (!text) return text;
   if (WHO[text]) return t(WHO[text], { name: who || "Kumi" });
   const fw = forwarded(text);
   if (fw) return t(WHO[fw.notice], { name: fw.agent });
+  // 模型服务商 / 运行时的原文（「400: {…}」「AgentHarness was closed…」）：换成人话，原文在「详情」（shared/run-error.ts，稳定性反馈 I3）
+  const run = runErrorView(text);
+  if (run) return t(run.key, run.params);
   if (locale() === "zh") return text;
   if (EXACT.has(text)) return t(text);
   // 英文句子之间要空格；中文 / 日文直接相连

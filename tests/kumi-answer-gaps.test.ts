@@ -52,6 +52,8 @@ test("个人记忆里定义过的叫法：这句话里出现了就点明按记�
   assert.deepEqual(hints.memoryDefinitions(["用户团队的口径：新客 = 90 天内首单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
   assert.deepEqual(hints.memoryDefinitions(["用户团队口径：说「转化」指店铺下单（归因口径），不是平台自报的转化。"], "双 11 的转化价值是多少").map((d) => d.term), ["转化"]);
   assert.deepEqual(hints.memoryDefinitions(["说 ROAS 默认用平台口径", "用户要求：汇报金额一律用万元，保留一位小数。"], "双 11 的 ROAS 和花费是多少"), [], "偏好、写数要求不是定义");
+  // Kumi 用 remember 记成了 Agent 记忆（「已授权记忆」，门槛重跑 ds H03-1：个人记忆里没有，提示没出）：同样认
+  assert.deepEqual(hints.memoryDefinitions(["用户所在团队把「新客」定义为 90 天内首次下单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
   const t = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.match(t, /「新客」[\s\S]*我们说新客指 90 天内首单[\s\S]*按这个定义/);
 });
@@ -89,4 +91,17 @@ test("个人记忆里写数的要求（「汇报金额一律用万元，保留�
   assert.deepEqual(hints.memoryFormatRules(mem, "帮我写一条双 11 推送"), [], "不问数");
   assert.deepEqual(hints.memoryFormatRules(["先给结论再给数据"], "双 11 花了多少"), []);
   assert.match(hints.memoryFormatHint(["汇报金额一律用万元，保留一位小数"]), /汇报金额一律用万元，保留一位小数[\s\S]*照/);
+});
+
+test("提示用的记忆：个人记忆加上这次运行看得到的 Agent 记忆（已授权记忆，启用的）", async () => {
+  const { seedWorkspace } = await import("./helpers/db.ts");
+  const { addResource } = await import("../server/store.ts");
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_hint_mem", userId: "u_hint_mem" });
+  const owner = { ...ctx, role: "owner" as const };
+  await addResource(owner, "memory", "「新客」口径", { content: "用户所在团队把「新客」定义为 90 天内首次下单的客户。", enabled: true, scope: "workspace" } as never);
+  await addResource(owner, "memory", "停用的", { content: "我们说老客指 1 年以上", enabled: false, scope: "workspace" } as never);
+  const texts = await hints.hintMemories(owner, "agent_x", ["先给结论再给数据"]);
+  assert.ok(texts.includes("先给结论再给数据"));
+  assert.ok(texts.some((x) => x.includes("90 天内首次下单")));
+  assert.ok(!texts.some((x) => x.includes("老客")), "停用的不算");
 });

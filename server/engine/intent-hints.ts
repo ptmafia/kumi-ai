@@ -44,10 +44,11 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
     const inputs = await basisInputs(tc);
     const lang = inputs.lang;
     // 这句话里出现了个人记忆定义过的叫法：按记忆的定义答（门槛 H03-1）
-    const defs = memoryDefinitions(inputs.memories, userText);
+    const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hintMemories(tc.ctx, rec.agent.id, inputs.memories);
+    const defs = memoryDefinitions(memories, userText);
     if (defs.length) parts.push(memoryDefinitionHint(defs));
-    // 个人记忆里写数的要求（单位、小数位）：问数时点明照它写（门槛 H03-3）
-    const formats = memoryFormatRules(inputs.memories, userText);
+    // 记忆里写数的要求（单位、小数位）：问数时点明照它写（门槛 H03-3）
+    const formats = memoryFormatRules(memories, userText);
     if (formats.length) parts.push(memoryFormatHint(formats));
     const relevant = tc.ontologyCatalog?.relevant ?? [];
     const sceneAsk = needsSceneAsk(tc, inputs.questions);
@@ -144,13 +145,28 @@ export function memoryDefinitions(memories: string[], text: string): { term: str
   return out;
 }
 
+/**
+ * 提示里看的记忆：发起人的个人记忆，加上这次运行看得到的 Agent 记忆（系统提示词「已授权记忆」那一节，server/runtime.ts agentMemories）——
+ * 「记住…」时 Kumi 可能记成任一种（门槛重跑 ds H03-1：remember 写进了 Agent 记忆，个人记忆里没有，提示没出）。读失败按没有。
+ */
+export async function hintMemories(ctx: import("../store").Context, agentId: string | undefined, personal: string[]): Promise<string[]> {
+  if (!agentId) return personal;
+  try {
+    const { agentMemories } = await import("../runtime.ts");
+    const agent = (await agentMemories(ctx, agentId)).map((m) => String((m.data as { content?: unknown }).content ?? "")).filter(Boolean);
+    return [...personal, ...agent];
+  } catch {
+    return personal;
+  }
+}
+
 /** 给模型的提示：按个人记忆里的定义回答 */
 export function memoryDefinitionHint(defs: { term: string; memory: string }[]): string {
   // i18n-ignore：给模型看的提示
   return defs
     .map(
       (d) =>
-        `用户的个人记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。`,
+        `用户的记忆里定义过「${d.term}」：「${d.memory}」。这一条按这个定义回答：能按它算就按它算（例如用 query_objects / compute_metric 按定义里的条件筛）；本体里同名指标的口径不一样、按定义算不了时，照实说明两者的差别，回答里写出记忆里的这个定义，不要只按本体口径答。`,
     )
     .join("\n");
 }
@@ -168,7 +184,7 @@ export function memoryFormatRules(memories: string[], text: string): string[] {
 /** 给模型的提示：照个人记忆里写数的要求写 */
 export function memoryFormatHint(rules: string[]): string {
   // i18n-ignore：给模型看的提示
-  return `用户的个人记忆里有写数的要求：${rules.map((r) => `「${r}」`).join("、")}。这一条回答里的数（正文和卡片）照这个要求写：单位、小数位照做（例如要求万元、一位小数时，123,456 元写成 12.3 万元），不要沿用工具结果的原始写法。`;
+  return `用户的记忆里有写数的要求：${rules.map((r) => `「${r}」`).join("、")}。这一条回答里的数（正文和卡片）照这个要求写：单位、小数位照做（例如要求万元、一位小数时，123,456 元写成 12.3 万元），不要沿用工具结果的原始写法。`;
 }
 
 /** 这句话里说出了完整名字的数据表 / 文件（assetHints 判「完全对上」的，用户看得到的）；对话、本体、只是字面像的不算 */

@@ -3,6 +3,8 @@
 // 正文是 durable 会话存储（server/engine/durable/read.ts）：主转录读主分支的 conversation，子 Agent（call_agent 的任务拥有的
 // 子 conversation，runs.lane = conv:<号>；迁来的老会话的子 Agent lane 记在 kumi.legacy 文档里）另行以 subRuns 返回。
 // runs 只返回顶层运行（lane 为空）；子 Agent 的用量各自计量，顶层运行另带 subagents 合计。
+import { maskMessage, maskSources, memoryMaskFor } from "./private-memory.ts";
+import type { Locale } from "../../shared/i18n/index.ts";
 import { In, IsNull, Not } from "typeorm";
 import { getDataSource, repo } from "../db/data-source.ts";
 import { Events, Runs, Sessions } from "../db/entities.ts";
@@ -129,6 +131,25 @@ export async function readEntryImage(
 export type SessionDetailData = { messages: ChatMessage[]; runs: any[]; subRuns: SubRun[] };
 
 export async function readSessionDetail(
+  ctx: Context,
+  session: string | { id: string; storagePath?: string | null; migratedAt?: number | null },
+  o: { locale?: Locale } = {},
+): Promise<SessionDetailData> {
+  const d = await readSessionDetailRaw(ctx, session);
+  // 不是会话主人：遮住主人的个人记忆（「用到」里的记忆、search_memory 的结果；server/engine/private-memory.ts）
+  const id = typeof session === "string" ? session : session.id;
+  const owner = (await repo(Sessions).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy;
+  const mask = memoryMaskFor(ctx.userId, owner, o.locale);
+  if (!mask) return d;
+  return {
+    ...d,
+    messages: d.messages.map((m) => maskMessage(m, mask)),
+    runs: d.runs.map((r: any) => (Array.isArray(r.sources) ? { ...r, sources: maskSources(r.sources, mask) } : r)),
+    subRuns: d.subRuns.map((r) => ({ ...r, messages: r.messages.map((m) => maskMessage(m, mask)) })),
+  };
+}
+
+async function readSessionDetailRaw(
   ctx: Context,
   session: string | { id: string; storagePath?: string | null; migratedAt?: number | null },
 ): Promise<SessionDetailData> {

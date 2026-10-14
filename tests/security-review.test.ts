@@ -458,3 +458,24 @@ test("M：内置技能只认名字在内置清单里且由系统安装的；导�
   const cfg = await resolveKumiConfig(owner, await resource({ ...owner, trusted: true }, kumiId, "agent"));
   assert.ok(cfg.skillIds.includes(fake!.id), "当普通技能带进 Kumi");
 });
+
+test("N：共享会话里，非会话主人看不到「用到」里的个人记忆与 search_memory 的结果内容（显示「个人记忆（仅会话主人可见）」）", async () => {
+  const { writeMemory } = await import("../server/memory/store.ts");
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  await writeMemory({ workspaceId: ws, userId: ctxA.userId }, { content: "我偏好按周看预算 SEC777", category: "preference", origin: "user" }, Date.now());
+  const runId = await runKumi(A, [{ name: "search_memory", args: { query: "预算" } }]);
+  assert.equal((await waitRunRow(runId)).status, "completed");
+  const sid = (await repo(Runs).findOneByOrFail({ id: runId })).sessionId;
+  const mine = await app.request(`/sessions/${sid}`, "GET", undefined, A);
+  assert.match(mine.text, /SEC777/, "主人自己看得到");
+  await shareAsset({ ...ctxA, trusted: true }, sid, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "view" }] });
+  const theirs = await app.request(`/sessions/${sid}`, "GET", undefined, B);
+  assert.equal(theirs.status, 200, theirs.text);
+  assert.doesNotMatch(theirs.text, /SEC777/, "别人的会话详情里看不到");
+  assert.match(theirs.text, /个人记忆（仅会话主人可见）/);
+  // 事件流（回放）同样
+  const ev = await fetch(`${app.base}/api/runs/${runId}/events`, { headers: { cookie: B.cookie, "x-workspace-id": ws, origin: app.base } });
+  const text = await ev.text();
+  assert.equal(ev.status, 200);
+  assert.doesNotMatch(text, /SEC777/, "别人的事件流里看不到");
+});

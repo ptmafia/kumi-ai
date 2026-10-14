@@ -572,5 +572,6 @@ const dict: Record<string, string> = {
   "这个确认方式比工作空间所有者在「Kumi 助手 → 权限与执行」里设的更宽松，不能选": "This confirmation mode is looser than what the workspace owner set in Kumi assistant → Permissions & execution, so it can’t be chosen",
   "只有发起这次对话的人能确认这一步": "Only the person who started this run can confirm this step",
   "只能把工具放进你能编辑的技能里": "You can only attach a tool to a skill you can edit",
+  "个人记忆（仅会话主人可见）": "Personal memory (visible only to the conversation owner)",
 };
 export default dict;

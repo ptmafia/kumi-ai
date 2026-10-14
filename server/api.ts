@@ -139,6 +139,7 @@ import { closeDurableSession } from "./engine/durable/kumi-run.ts";
 import { maybeGenerateTitle, provisionalTitle } from "./engine/session-title";
 import { appBuildTitle } from "../shared/session-title.ts";
 import { connectMcp, mcpSecretOnSave } from "./mcp";
+import { maskEvent, memoryMaskFor, type MemoryMask } from "./engine/private-memory.ts";
 import { completeMcpAuthorization, hasOauthStateCookie, oauthStateCookie, publicBaseUrl, startMcpAuthorization, takePendingAuth } from "./oauth";
 import { validateUrl, safeHeaders } from "./network";
 import { OAuthIssuerMismatchError } from "@earendil-works/pi-mcp/oauth";
@@ -269,6 +270,8 @@ function streamRunEvents(
   res: ServerResponse,
   runId: string,
   after = 0,
+  /** 不是会话主人时遮住个人记忆（server/engine/private-memory.ts） */
+  mask: MemoryMask | null = null,
 ) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -285,7 +288,7 @@ function streamRunEvents(
   openRunStreams.add(closeForRestart);
   res.on("close", () => ac.abort());
   const heartbeat = setInterval(() => !res.writableEnded && !res.destroyed && res.write(": ping\n\n"), sseHeartbeatMs());
-  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(e)}\n\n`), { after, signal: ac.signal })
+  void followRunEvents(ctx, runId, (e) => res.write(`id: ${e.id}\ndata: ${JSON.stringify(mask ? maskEvent(e, mask) : e)}\n\n`), { after, signal: ac.signal })
     .catch(() => {})
     .finally(() => {
       openRunStreams.delete(closeForRestart);
@@ -1567,7 +1570,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 数据层在 server/engine/session-read.ts：主分支消息 + 顶层运行 + 子 Agent 运行（subRuns）。
         // 消息、分支树、子 Agent 共用一次只读打开（durable/read.ts shareDurableReader；会话由本进程宿主开着时直接读它的内存态）
         const { detail, tree } = await shareDurableReader({ workspaceId: ctx.workspaceId, sessionId: s.id }, async () => ({
-          detail: await readSessionDetail(ctx, s),
+          detail: await readSessionDetail(ctx, s, { locale: requestLocale(req) }),
           tree: await sessionTree(ctx, s.id),
         }));
         // 长会话分段（规模化审查 S-11）：?turns=N 最近 N 轮（&limit=M 消息够 M 条也停）；?before=<id> 再往前；?from=<id> 从这条起到最后
@@ -1822,7 +1825,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts[2] === "spans") return send(res, { spans: await readSpans(ctx, r.id) });
       if (method === "DELETE" && parts[2] === "queue" && parts[3])
         return send(res, await cancelQueuedKumiRun(ctx, r.id, parts[3]));
-      if (method === "GET" && parts[2] === "events")
+      if (method === "GET" && parts[2] === "events") {
+        const owner = (await repo(Sessions).findOne({ where: { id: r.sessionId, workspaceId: ctx.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy;
         return streamRunEvents(
           ctx,
           res,
@@ -1830,7 +1834,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           Number(
             url.searchParams.get("after") || req.headers["last-event-id"] || 0,
           ) || 0,
+          memoryMaskFor(ctx.userId, owner, requestLocale(req)),
         );
+      }
       if (method === "GET") {
         // 限制 F：actions.result 写入时已脱敏；actions.args 列保留原文（审批重试守卫
         // 要按原参数比对），这里读出时再遮一遍，两者一并脱敏（幂等）。

@@ -11,6 +11,7 @@
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
 import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
+import { cardResendRequested, isProcessNarration } from "../../../shared/run-guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type Storage, type UsageState } from "@earendil-works/pi-durable";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -213,17 +214,34 @@ const entryText = (m: any): string => (typeof m?.content === "string" ? m.conten
 export function supersededEntries(entries: readonly EntryRecord[]): Map<string, "all" | "text"> {
   const out = new Map<string, "all" | "text">();
   let segment: { id: string; calls: boolean }[] = [];
+  let resend = false;
   for (const e of entries) {
     const m = displayMessage(e);
-    if (e.kind === "pi.assistant") segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall") });
-    else if (e.kind === "pi.tool-result") {
+    if (e.kind === "pi.assistant") {
+      segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall") });
+      if (resend && resendNarration(m)) out.set(String(e.id), "text");
+    } else if (e.kind === "pi.tool-result") {
       if (m?.toolName !== "show_card") segment = [];
+      resend = cardResendRequested(m);
     } else if (e.kind === "pi.user") {
       if (isRewriteNudgeText(entryText(m))) for (const x of segment) out.set(x.id, x.calls ? "text" : "all");
       segment = [];
+      resend = false;
     }
   }
   return out;
+}
+
+/**
+ * 运行保护要求重发卡片（上一条工具结果是 show_card 且要求重发）之后，这条助手消息重发卡片、文字只有过程话（「我把卡片里的数字改成引用结果，重新发一次」）：
+ * 文字不显示，卡片照旧（门槛 H01-2：过程话顶掉了第一句结论）。带结论的文字照常显示（shared/run-guard.ts isProcessNarration）。
+ * 会话详情按它藏（supersededEntries），运行中由 kumi-run.ts 发 message_hidden { textOnly }。
+ */
+export function resendNarration(message: any): boolean {
+  const blocks: any[] = Array.isArray(message?.content) ? message.content : [];
+  if (!blocks.some((b) => b?.type === "toolCall" && b.name === "show_card")) return false;
+  const text = blocks.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n");
+  return isProcessNarration(text);
 }
 
 /** 去掉一条助手消息里的文字块（被重写替换、但带调用的那条：卡片照旧显示） */

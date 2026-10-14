@@ -147,3 +147,24 @@ export const CREDITS_REMINDERS: Texts = {
 };
 /** 停止文案（runs.error）：积分用完、收尾轮也没能写出总结；评估运行不进收尾轮，透支用光时直接按它停 */
 export const CREDITS_STOP_REASON = "积分已用完，运行已停止";
+
+/**
+ * 重发卡片前的过程话（门槛 H01）：一段文字的每个分句都是过程性说明（「我先…」「稍等」「重新发一次」「改成引用结果」）才算。
+ * 夹着结论、判断的（「618 整体是赚的，我重新发一下卡片」）不算——只藏没有信息的那种，不误藏回答。
+ */
+const PROCESS_CLAUSE =
+  /(我先|先(看|查|取|算|核对)|稍等|稍候|马上|这就|重新|重发|再发|再出|改成|换成|改为|改用|替换|更正|修正|补上|手填|手写|没有?引用|引用(取数)?结果|let me|i'?ll|i will|i'?m going to|re-?send|re-?do|re-?generate|replac|fix(ing)? the card|one moment|hold on|少々|改めて|再送|作り直|差し替え|修正し|置き換え|もう一度)/iu;
+export function isProcessNarration(text: string | undefined | null): boolean {
+  const t = (text ?? "").trim();
+  if (!t || t.length > 160) return false;
+  const clauses = t.split(/[。！？!?；;\n，,、]|\.(?:\s|$)/u).map((s) => s.trim()).filter(Boolean);
+  return clauses.length > 0 && clauses.length <= 4 && clauses.every((c) => PROCESS_CLAUSE.test(c));
+}
+
+/** show_card 的结果是不是要求重发（数字没有出处、标了指标名的数字不是 compute_metric 算的）：看结果 details.verification */
+export function cardResendRequested(message: unknown): boolean {
+  const m = message as { toolName?: string; isError?: boolean; details?: { verification?: { status?: string; metricConsistency?: { labeled: number; consistent: number } } } } | null | undefined;
+  if (m?.toolName !== "show_card" || m.isError) return false;
+  const v = m.details?.verification;
+  return v?.status === "degraded" || (!!v?.metricConsistency && v.metricConsistency.consistent < v.metricConsistency.labeled);
+}

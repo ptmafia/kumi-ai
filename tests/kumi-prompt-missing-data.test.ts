@@ -24,7 +24,7 @@ test("resolve_entity 没找到：本体里根本没有这类数据时按缺数�
 
 test("先给结论：出卡片、重发卡片前也不写过程话（门槛复跑 H01：「把两个指标合成一张表看更清楚」「上一张卡片…我重发一张」成了回答的第一句）", () => {
   assert.match(KUMI_PROMPT, /出卡片前不写[^\n]*合成一张表/);
-  assert.match(KUMI_PROMPT, /重发卡片不用解释/);
+  assert.match(KUMI_PROMPT, /被要求重发卡片时只补卡片、不写正文/);
 });
 
 test("report_ontology_gap 的结果：本体里确实没有时，回答或提问之前先说缺什么、怎么补（门槛复跑 C05-2：记完缺口直接问「坑位费按哪个口径」）", async () => {
@@ -36,7 +36,7 @@ test("叫法对不上去问之前，也先一句话说清本体里没有这个�
   assert.match(KUMI_PROMPT, /问之前用一句话说清本体里没有这个叫法、最接近的是哪个，都不是的话怎么补/);
 });
 
-test("show_card 的数字核对要求重发时写明直接重发、不用跟用户解释（门槛复跑 sonnet H01-2：「上一张卡片里的数字是我手填的…重发」成了第一句）", async () => {
+test("show_card 的数字核对要求重发时写明只重发卡片、不写正文（门槛复跑 sonnet H01-2：「上一张卡片里的数字是我手填的…重发」成了第一句）", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("../server/engine/cards/show-card.ts", import.meta.url), "utf8");
-  assert.equal(src.split("直接重发，不用跟用户解释").length - 1, 3, "表格、其他卡片、指标口径三处");
+  assert.equal(src.split("只重发卡片、不写正文").length - 1, 3, "表格、其他卡片、指标口径三处");
 });

@@ -35,7 +35,8 @@ const STRIP: [string, string, string][] = [
   ["think 没收尾", "ROAS 是 2.34。<think>再核对一下", "ROAS 是 2.34。"],
   ["单独的 </think>", "嗯</think>ROAS 是 2.34。", "嗯ROAS 是 2.34。"],
   // I6：步骤标记（3008 真实：卡片说明里带 [step:call_…]）
-  ["step", "花费 8,612 美元 [step:call_00_K3dX9pQ]，ROAS 2.34。", "花费 8,612 美元 ，ROAS 2.34。"],
+  ["step", "花费 8,612 美元 [step:call_00_K3dX9pQ]，ROAS 2.34。", "花费 8,612 美元，ROAS 2.34。"],
+  ["step 后跟文字", "见 [step:c1] 的结果", "见  的结果"],
   // C2 尾巴形态（已在主线修，回归）
   ["尾巴", "沙箱回收了，我先恢复源码。\n\napp\" string=\"true\">artifact_8c347125ae6341bd9d1c64f173bb78bf", "沙箱回收了，我先恢复源码。"],
 ];
@@ -108,7 +109,8 @@ test("流式：任意切分与整段结果一致，标记不先漏出来；正�
     for (const sizes of [[1], [2, 3], [5], [7, 1, 4], [64]]) {
       const out = streamed(input, sizes);
       assert.doesNotMatch(out, /tool▁|tool_call|python_tag|TOOL_CALLS|<function=|arg_key|<think>|\[step:|string="|"arguments"/, `${name} ${JSON.stringify(sizes)}`);
-      assert.equal(norm(out), humanText(input), `${name} ${JSON.stringify(sizes)}`);
+      // 整段版另把步骤标记前、中文标点前的空格收掉（流式不收：前面的空格可能已经放出去了）
+      assert.equal(norm(out).replace(/[ \t]+([，。、；：！？）」』])/g, "$1"), humanText(input).replace(/[ \t]+([，。、；：！？）」』])/g, "$1"), `${name} ${JSON.stringify(sizes)}`);
     }
   for (const [name, t] of KEEP) for (const sizes of [[1], [3], [5, 2]]) assert.equal(streamed(t, sizes), t, `${name} ${JSON.stringify(sizes)}`);
 });

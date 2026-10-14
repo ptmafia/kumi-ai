@@ -180,14 +180,18 @@ function hits(text: string, tools: ReadonlySet<string>): Hit[] {
 const DEFAULT_TOOLS: ReadonlySet<string> = new Set(KNOWN_TOOLS);
 const toolSet = (tools?: Iterable<string>): ReadonlySet<string> => (tools ? new Set([...KNOWN_TOOLS, ...tools]) : DEFAULT_TOOLS);
 
-/** 去掉标记，不整理空白（流式按前缀比较用）；kinds 收到去掉了哪几类 */
-function strip(text: string, tools: ReadonlySet<string>, kinds?: Set<MarkupKind>): string {
+/**
+ * 去掉标记；kinds 收到去掉了哪几类。tidy：步骤标记后面紧跟中文标点时，把标记前的空格一起去掉（「美元 [step:x]，」→「美元，」）——
+ * 只给整段用；流式不整理（放出去的必须始终是前缀，前面的空格可能已经放出去了）
+ */
+function strip(text: string, tools: ReadonlySet<string>, kinds?: Set<MarkupKind>, tidy = false): string {
   if (!MAYBE.test(text)) return text;
   let out = "";
   let from = 0;
   for (const h of hits(text, tools)) {
     if (h.start < from) continue;
     out += text.slice(from, h.start);
+    if (tidy && h.kind === "step" && /^[，。、；：！？）」』]/.test(text.slice(h.end))) out = out.replace(/[ \t]+$/, "");
     from = h.end;
     kinds?.add(h.kind);
   }
@@ -198,7 +202,7 @@ export type MarkupOptions = { tools?: Iterable<string> };
 
 /** 去掉回答里的工具调用标记、思考过程、步骤标记（代码里的不动）；去掉了东西时顺带把多出来的空行收一收 */
 export function stripToolMarkup(text: string, o: MarkupOptions = {}): string {
-  const out = strip(text, toolSet(o.tools));
+  const out = strip(text, toolSet(o.tools), undefined, true);
   return out === text ? text : out.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 

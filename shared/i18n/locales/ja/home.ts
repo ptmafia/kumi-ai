@@ -105,5 +105,6 @@ const dict: Record<string, string> = {
   "「试试」没能加载：{error}": "「試してみる」を読み込めませんでした：{error}",
   "会按本体{names}回答": "オントロジー{names}に沿って回答します",
   "会按{names}等 {n} 套本体回答": "{names}など {n} 個のオントロジーに沿って回答します",
+  "先添加模型连接": "まずモデル接続を追加",
 };
 export default dict;

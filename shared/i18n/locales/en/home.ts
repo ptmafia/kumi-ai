@@ -105,5 +105,6 @@ const dict: Record<string, string> = {
   "「试试」没能加载：{error}": "Couldn't load suggestions: {error}",
   "会按本体{names}回答": "Kumi answers using ontology {names}",
   "会按{names}等 {n} 套本体回答": "Kumi answers using {names} and {n} ontologies in total",
+  "先添加模型连接": "Add a model connection first",
 };
 export default dict;

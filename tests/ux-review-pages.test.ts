@@ -52,3 +52,12 @@ test("模型连接：Kumi 用的那条写「Kumi 默认使用 / Kumi 和 N 个 A
   assert.ok(!labels.some((l) => /OpenAI|Anthropic|兼容/.test(l)), labels.join(","));
   assert.ok(providerPills(p).some((x) => /OpenAI/.test(x.label)), "详情里照旧");
 });
+
+test("首页演示模式：「添加模型连接」作为第 0 步卡放在「先让 Kumi 认识你的业务」上方，一屏只有它一个主按钮（#30）", () => {
+  const src = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
+  const stack = src.slice(src.indexOf("<Suggestions items"), src.indexOf("{buildGate.dialog}"));
+  assert.ok(stack.indexOf("<ModelStepCard") > 0 && stack.indexOf("<ModelStepCard") < stack.indexOf("<OnboardingCard"), "第 0 步在上方");
+  assert.match(stack, /notice && !notice\.primary && <DemoNotice/, "页底小字只给非所有者");
+  const onboard = readFileSync(new URL("../src/features/home/Suggestions.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(onboard.slice(onboard.indexOf("export function OnboardingCard")), /<Button(?![^>]*variant=)[^>]*>/, "认识业务卡里没有主按钮");
+});

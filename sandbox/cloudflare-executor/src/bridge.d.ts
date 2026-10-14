@@ -5,6 +5,8 @@ export type SandboxAdapter = {
   readFile(path: string, o?: { encoding?: "base64" }): Promise<{ content: string; encoding?: string }>;
   writeFile(path: string, base64: string, o?: { encoding?: "base64" }): Promise<void>;
   destroy?(): Promise<void>;
+  /** 续期：容器在跑回 alive（并确保空闲回收时长已设），不在回 gone——不新建容器 */
+  keepalive?(): Promise<{ status: "alive" | "gone"; timeoutApplied?: boolean }>;
 };
 export declare function handleEnvRequest(
   request: Request,

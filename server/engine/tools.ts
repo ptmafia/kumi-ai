@@ -2409,14 +2409,18 @@ export async function compileTools(
         // （server/engine/apps/preview-app.ts）。凭据只放 details（给页面），不进模型看到的结果
         let appPreview: { handle: string; name: string; permissions: string[] } | undefined;
         let projectDir = params.project?.trim() ? await env.absolutePath(params.project.trim(), context).then((r) => (r.ok ? r.value : undefined)) : await servedDir(env, params.port, context);
+        let snapshot: { root: string; sha: string } | undefined;
         if (projectDir) {
           projectDir = projectDir.replace(/\/+$/, "") || "/";
           const found = await readSandboxManifest(env, projectDir, context);
+          if (!found && params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+          // 源码快照（2026-10-15 稳定性 P1-2）：执行环境被回收后「重新打开预览」先从它还原，不让 Kumi 凭记忆重写（apps/preview-source.ts）
+          snapshot = await (await import("./apps/preview-source.ts")).snapshotPreviewSource(toolContext.ctx, env, found?.dir ?? projectDir, context);
           if (found) {
             for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
             const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId);
-            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings, port: params.port }), name: found.manifest.name, permissions: found.manifest.permissions };
-          } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings, port: params.port, snapshot }), name: found.manifest.name, permissions: found.manifest.permissions };
+          }
         }
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title, ...(appPreview ? { app: { name: appPreview.name } } : {}) });
         const out = textResult({
@@ -2425,10 +2429,13 @@ export async function compileTools(
           port: params.port,
           title,
           ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
-          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
+          note: "预览地址在沙箱存活期间有效（预览开着时会自动续期，但沙箱仍可能被回收：页面长时间不在前台、或平台维护重启）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
+          ...(snapshot
+            ? { sourceSnapshot: `已为 ${snapshot.root} 存了源码快照：沙箱被回收后，用户点「重新打开预览」时会先把源码从快照还原到原目录，届时直接安装依赖、重新启动服务并预览，不要重写代码` }
+            : {}),
         });
         // 普通网页预览也给一个只能查状态的凭据（没有项目目录、换不了令牌）：页面靠它心跳保活、发现服务停了时换成 Kumi 的说明页
-        const previewStatus = { handle: appPreview?.handle ?? previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: "", bindings: {}, port: params.port }) };
+        const previewStatus = { handle: appPreview?.handle ?? previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: "", bindings: {}, port: params.port, snapshot }) };
         return { ...out, details: { ...(appPreview ? { appPreview } : {}), previewStatus } } as unknown as AgentToolResult<Record<string, never>>;
       },
     };

@@ -18,6 +18,7 @@ import { sandboxMeter } from "../billing/sandbox-meter";
 import { skillFile } from "../skills";
 import { SANDBOX_SKILL_HINTS, skillMetadata } from "./skills-resources";
 import { captureExec, openSandboxEnv } from "./sandbox-env";
+import { keepaliveSandbox, type KeepaliveResult } from "./sandbox-keepalive";
 import { sessionApprovalMode } from "./approval-mode";
 import { buildGrantCovers, systemInstallCommand } from "./build-modes";
 import { platformCloudflareSandbox, type PlatformSandbox } from "./cloudflare-platform";
@@ -101,6 +102,39 @@ export async function openSandboxFor(ctx: Context, sessionId: string, signal?: A
   if (!s) throw Object.assign(new Error(SANDBOX_NOT_ENABLED), { status: 400 });
   await sandboxGate(ctx);
   return metered(ctx, await openSandboxEnv({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${sessionId}`, signal }), sessionId, meta);
+}
+
+/** 续期句柄的计量（keepaliveSessionSandbox）：每个会话一个，alive 时算一次操作（容器因此再醒 10 分钟，与执行器一致） */
+const keepaliveMeters = new Map<string, { ping(): void; close(): Promise<void> }>();
+
+/**
+ * 续期这个会话的沙箱（预览心跳，server/engine/sandbox-keepalive.ts）：容器在跑 → alive（按醒着的分钟计量，与打开句柄同一规则）；
+ * 已回收 → gone（不新建容器）；执行服务是旧版、不支持续期 → unsupported（调用方退回旧探测）。先查积分（不够抛 402）。
+ */
+export async function keepaliveSessionSandbox(ctx: Context, sessionId: string): Promise<KeepaliveResult> {
+  const s = platformSandbox();
+  if (!s) throw Object.assign(new Error(SANDBOX_NOT_ENABLED), { status: 400 });
+  await sandboxGate(ctx);
+  const r = await keepaliveSandbox({ baseUrl: s.url, token: s.token, key: `${ctx.workspaceId}/${sessionId}` });
+  const k = `${ctx.workspaceId}\0${sessionId}`;
+  if (r === "alive") {
+    let m = keepaliveMeters.get(k);
+    if (!m) {
+      if (keepaliveMeters.size >= 1000) {
+        const [oldKey, old] = keepaliveMeters.entries().next().value!;
+        keepaliveMeters.delete(oldKey);
+        void old.close();
+      }
+      m = metered(ctx, { ping() {}, async close() {} }, sessionId);
+      keepaliveMeters.set(k, m);
+    }
+    m.ping();
+  } else if (r === "gone") {
+    const m = keepaliveMeters.get(k);
+    keepaliveMeters.delete(k);
+    await m?.close();
+  }
+  return r;
 }
 
 export type SandboxSetup = { env: SandboxEnv; skills: Skill[]; skillsDir: string };

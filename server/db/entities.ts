@@ -254,6 +254,13 @@ export type OntoRuleRow = {
 };
 export type OntoRuleStateRow = { id: string; workspaceId: string; ruleId: string; objectId: string; inSince: number | null; leftAt: number | null; lastFiredAt: number | null };
 /** status：ok / skipped / failed / paused / queued */
+/**
+ * 按时间的自动化（迁移 1758000060000-Automations，设计 docs/superpowers/specs/2026-10-15-automations-design.md）。
+ * automations：定义（id = 资产 id，资产类型 automation；名字、所有者、可见范围在 assets 表）；schedule / recipients / pausedReason 是 JSON。
+ * automation_runs：每次运行（slotAt = 应到时间；手动运行是点击时间），(automationId, slotAt) 唯一——同一次到点只跑一次。
+ */
+export type AutomationRow = { id: string; workspaceId: string; createdBy: string; instruction: string; schedule: string; timezone: string; recipients: string; saveToLibrary: number; writes: number; status: string; pausedReason: string | null; failures: number; startsAt: number | null; endsAt: number | null; nextRunAt: number | null; lastRunAt: number | null; createdAt: number; updatedAt: number };
+export type AutomationRunRow = { id: string; workspaceId: string; automationId: string; slotAt: number; manual: number; status: string; startedAt: number | null; finishedAt: number | null; sessionId: string | null; runId: string | null; summary: string | null; recipients: string | null; assetId: string | null; note: string | null; missed: number; cost: number | null; createdAt: number };
 export type OntoRuleRunRow = { id: string; workspaceId: string; ruleId: string; at: number; status: string; hits: number; fired: string; actions: string; sessionId: string | null; reviewIds: string | null; error: string | null; cost: number | null };
 /** kind：shared/ontology/gaps.ts GapKind；status：open / proposed / applied / dismissed */
 export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; kind: string; key: string; term: string; count: number; users: string; detail: string; status: string; firstSeenAt: number; lastSeenAt: number; processedAt: number | null; proposal: string | null; changeIds: string | null };
@@ -442,6 +449,8 @@ export let OntoOwners: EntitySchema<OntoOwnerRow>;
 export let OntoRules: EntitySchema<OntoRuleRow>;
 export let OntoRuleStates: EntitySchema<OntoRuleStateRow>;
 export let OntoRuleRuns: EntitySchema<OntoRuleRunRow>;
+export let Automations: EntitySchema<AutomationRow>;
+export let AutomationRuns: EntitySchema<AutomationRunRow>;
 export let OntoGaps: EntitySchema<OntoGapRow>;
 export let OntoAliases: EntitySchema<OntoAliasRow>;
 export let Sessions: EntitySchema<SessionRow>;
@@ -1262,6 +1271,58 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_onto_rule_runs_rule", columns: ["workspaceId", "ruleId", "at"] }],
   });
+  // 按时间的自动化（迁移 1758000060000-Automations）
+  Automations = new EntitySchema<AutomationRow>({
+    name: "automations",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      createdBy: key({ nullable: false, length: 64 }),
+      instruction: text({ nullable: false }),
+      schedule: text({ nullable: false }),
+      timezone: key({ nullable: false, length: 64 }),
+      recipients: text({ nullable: false }),
+      saveToLibrary: int({ nullable: false, default: 0 }),
+      writes: int({ nullable: false, default: 0 }),
+      status: key({ nullable: false, length: 16 }),
+      pausedReason: text({ nullable: true }),
+      failures: int({ nullable: false, default: 0 }),
+      startsAt: ms({ nullable: true }),
+      endsAt: ms({ nullable: true }),
+      nextRunAt: ms({ nullable: true }),
+      lastRunAt: ms({ nullable: true }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_automations_ws", columns: ["workspaceId", "createdBy"] }],
+  });
+  AutomationRuns = new EntitySchema<AutomationRunRow>({
+    name: "automation_runs",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      automationId: key({ nullable: false, length: 64 }),
+      slotAt: ms({ nullable: false }),
+      manual: int({ nullable: false, default: 0 }),
+      status: key({ nullable: false, length: 16 }),
+      startedAt: ms({ nullable: true }),
+      finishedAt: ms({ nullable: true }),
+      sessionId: key({ nullable: true, length: 64 }),
+      runId: key({ nullable: true, length: 64 }),
+      summary: text({ nullable: true }),
+      recipients: text({ nullable: true }),
+      assetId: key({ nullable: true, length: 64 }),
+      note: text({ nullable: true }),
+      missed: int({ nullable: false, default: 0 }),
+      cost: money({ nullable: true, default: undefined }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [
+      { name: "uq_automation_runs_slot", columns: ["automationId", "slotAt"], unique: true },
+      { name: "idx_automation_runs_list", columns: ["workspaceId", "automationId", "slotAt"] },
+      { name: "idx_automation_runs_run", columns: ["workspaceId", "runId"] },
+    ],
+  });
   OntoGaps = new EntitySchema<OntoGapRow>({
     name: "onto_gaps",
     columns: {
@@ -2020,6 +2081,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
-    ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases,
+    ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

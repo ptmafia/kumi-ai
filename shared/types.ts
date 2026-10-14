@@ -16,9 +16,10 @@ export type Kind =
   | "evalset"
   | "integration"
   | "review"
-  | "ontology";
+  | "ontology"
+  | "automation";
 /** 资产类型（docs/superpowers/specs/2026-10-07-asset-model-design.md）：artifact 类型族细分为 page / file / app */
-export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology";
+export type AssetKind = "folder" | "file" | "page" | "app" | "skill" | "agent" | "tool" | "mcp" | "provider" | "memory" | "conversation" | "message" | "table" | "template" | "evalset" | "integration" | "review" | "ontology" | "automation";
 export type AssetPermission = "none" | "view" | "edit" | "manage";
 export type AssetVisibility = "private" | "view" | "edit";
 export type Resource<T = any> = {
@@ -491,6 +492,8 @@ export type Bootstrap = {
   platformAdmin?: { via: "userId" | "email" | null; pendingEmail: boolean };
   /** 未读的站内通知数 */
   unreadNotifications?: number;
+  /** 侧栏「自动化」的数量：看得到的按时间的自动化 + 和自己有关的本体自动规则（server/automations/routes.ts automationsTotal） */
+  automations?: number;
   /** 有新结果的会话数（真实会话、未归档、你看得到的）：浏览器标签标题「（M 个新结果）」 */
   unreadSessions?: number;
   /** 自动规则的提醒同时发邮件（每天一封）：只在部署配了邮件服务、且这个工作空间有通知别人的规则时有，值是自己的开关（本体 P1 N5） */

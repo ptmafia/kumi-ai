@@ -20,7 +20,7 @@ const DAY_MS = 86_400_000;
 const DIGEST_MAX = 50;
 const NAMES_MAX = 5;
 
-async function workspaceTz(workspaceId: string): Promise<string> {
+export async function workspaceTz(workspaceId: string): Promise<string> {
   const row = await coreRow({ workspaceId });
   if (!row || row.deletedAt) return "UTC";
   try {

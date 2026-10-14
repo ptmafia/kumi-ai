@@ -179,6 +179,8 @@ await (await import("./engine/tools-to-skills")).migrateToolsIntoSkills().catch(
 const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 // 定时任务（server/engine/scheduler.ts）：本体的自动规则检查、每日任务、汇总邮件；多实例安全（条件更新认领 + 心跳），排空时停止认领
 await import("./ontology/jobs.ts");
+// 按时间的自动化（server/automations/service.ts）：登记定时任务种类 automation、运行结束钩子、成员离开钩子
+await import("./automations/service.ts");
 // 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
 (await import("./billing/tick")).startBillingTick();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）

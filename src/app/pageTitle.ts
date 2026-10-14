@@ -68,6 +68,9 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
       return t("公共本体");
     case "review":
       return t("评审单");
+    case "automations":
+    case "automation":
+      return t("kind::自动化");
   }
 }
 

@@ -104,3 +104,8 @@ test("M6：会话列表预览去掉卡片动作等 JSON 块（新旧两种写法
   assert.equal(sessionPreview("帮我看 **上周** 的 `ROAS`"), "帮我看 上周 的 ROAS");
   assert.equal(sessionPreview("x".repeat(300)).length, 200);
 });
+
+test("C1：括号里的英文句号不断句（真实：「第 1 条变更的格式不对（group：Invalid enum value. Expected …）」）", () => {
+  assert.equal(firstSentence("第 1 条变更的格式不对（group：Invalid enum value. Expected 'metric' | 'identity', received '口径'）"), "第 1 条变更的格式不对（group：Invalid enum value. Expected 'metric' | 'identity', received '口径'）");
+  assert.equal(firstSentence("找不到「a.b」。再试"), "找不到「a.b」。");
+});

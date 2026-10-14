@@ -67,9 +67,20 @@ export function unwrapToolError(text: string | undefined): string {
 
 /** 第一句（最多 max 字）：只在中文句末标点，或后面跟空白 / 结尾的英文句末标点处断（「data.user」「v1.2」不断） */
 export function firstSentence(text: string | undefined, max = 120): string {
-  const s = unwrapToolError(text).split("\n").find((l) => l.trim()) ?? "";
-  const m = /^.*?(?:[。！？]|[.!?](?=\s|$))/.exec(s.trim());
-  const one = (m ? m[0] : s).trim();
+  const s = (unwrapToolError(text).split("\n").find((l) => l.trim()) ?? "").trim();
+  // 括号里的句号不断（「格式不对（group：Invalid enum value. Expected …）」）
+  let depth = 0;
+  let end = s.length;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if ("（(「『【[".includes(c)) depth++;
+    else if ("）)」』】]".includes(c)) depth = Math.max(0, depth - 1);
+    else if (depth === 0 && ("。！？".includes(c) || (".!?".includes(c) && (i + 1 === s.length || /\s/.test(s[i + 1]))))) {
+      end = i + 1;
+      break;
+    }
+  }
+  const one = s.slice(0, end).trim();
   return Array.from(one).length > max ? Array.from(one).slice(0, max - 1).join("") + "…" : one;
 }
 

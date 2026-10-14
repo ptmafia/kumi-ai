@@ -71,3 +71,9 @@ test("记忆：用户自己说过的词能记；Agent 自己写的实现细节�
 test("plain 只去格式不丢字：表格竖线、数字、标点、下划线标识照留", () => {
   assert.equal(plainHumanText("ROAS 2.34 | CPA $12_5 · landing_page 与 a*b*c"), "ROAS 2.34 | CPA $12_5 · landing_page 与 a*b*c");
 });
+
+test("内部 id：纯数字的业务编号（Meta 广告账户 act_245270797688710）不算；引用块里带进来的内部 id 不算「用户问过」", () => {
+  assert.deepEqual(implementationLeaks("账户编号就用 act_245270797688710。"), []);
+  const q = "这里有啥\n\n<references>\n[{\"id\":\"folder_744102216c01494d825413c23ccde74e\"}]\n</references>";
+  assert.deepEqual(implementationLeaks("目录 test（folder_744102216c01494d825413c23ccde74e）", { question: q }), ["folder_744102216c01494d825413c23ccde74e"]);
+});

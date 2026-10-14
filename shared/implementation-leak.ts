@@ -20,7 +20,8 @@ const FIXED: RegExp[] = [
   // 卡片的内部语法与步骤标记（稳定性反馈 I6）：$ref / $calc、[step:调用号]
   /\$(?:ref|calc)\b|\[step:[^\]\s]{0,200}\]?/,
   // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
-  /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario)_[0-9a-f]{12,}\b|\b[a-z]{1,12}_[0-9a-f]{32}\b/,
+  //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
+  /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/,
   // 公共本体的内部标识：反引号里的、「core v11」、「公共本体 core」「core 本体」
   CORE_FIXED,
 ];
@@ -69,7 +70,8 @@ const isCjk = (s: string) => /[぀-ヿ㐀-鿿]/.test(s);
 export function implementationLeaks(text: string, o: { tools?: Iterable<string>; names?: Iterable<string>; question?: string; technical?: boolean; process?: boolean; data?: boolean } = {}): string[] {
   const t = strip(text ?? "");
   if (!t.trim()) return [];
-  const asked = (o.question ?? "").toLowerCase();
+  // 用户问题里写了的词不算——只算用户自己打的字：消息末尾给模型的块（引用、附件、卡片动作、点名……里的内部 id）不算「问过」
+  const asked = (o.question ?? "").replace(/<(references|attachments|card_action|app_message|review_result)>[\s\S]*?(?:<\/\1>|$)/g, " ").replace(/<mention\b[^>]*>[^<]*<\/mention>/g, " ").toLowerCase();
   const out = new Set<string>();
   const add = (w: string) => {
     const k = w.trim();

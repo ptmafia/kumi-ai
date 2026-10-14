@@ -890,7 +890,7 @@ const saveIntegrationParams = Type.Object({
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
 });
 const getIntegrationParams = Type.Object({
-  id: Type.String({ description: "集成 id 或 slug" }),
+  id: Type.String({ description: "集成 id 或 slug；也认显示名（同名的有多个时报歧义并列出候选 id）" }),
 });
 const testIntegrationParams = Type.Object({
   id: Type.String({ description: "集成 id 或 slug" }),
@@ -2189,7 +2189,7 @@ export async function compileTools(
       const cfgNow = (await agentCfgOf(t));
       if (cfgNow.integrationCreator !== true) fail(403, "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统");
     };
-    /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
+    /** id → slug（工作空间内唯一）→ 显示名（唯一匹配；多个同名报歧义并列出候选 id，不猜）→ 调用者看得到的集成 */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
       const key = String(ref ?? "").trim();
       try {
@@ -2197,7 +2197,9 @@ export async function compileTools(
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) throw e;
       }
-      const hit = (await resources(ctx, "integration")).find((r) => (r.data as IntegrationConfig)?.slug === key);
+      const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+      const { integrationByName } = await import("../ontology/build/custom-sources.ts");
+      const hit = all.find((r) => r.data?.slug === key) ?? integrationByName(all, key, () => true, () => fail(404, "找不到系统集成「{ref}」", { ref: key }));
       if (!hit) fail(404, "找不到系统集成「{ref}」", { ref: key });
       return hit as Resource<IntegrationConfig>;
     };
@@ -2275,7 +2277,7 @@ export async function compileTools(
     const getIntegration: KumiTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
-      description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
+      description: "按 id、slug 或显示名读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。同名的有多个时会报歧义并列出候选 id：不要猜，用 id 再读或问用户。",
       parameters: getIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {

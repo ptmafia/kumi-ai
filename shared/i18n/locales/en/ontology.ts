@@ -2821,6 +2821,8 @@ const dict: Record<string, string> = {
   "集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让 Kumi 给这个集成补上，不用另建": "The integration \"{name}\" is missing standard read actions the {platform} package needs: {actions}. Ask Kumi to add them to this integration — no need to create another",
   "集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让 Kumi 按标准改好": "The standard read actions {actions} in the integration \"{name}\" don't follow the convention (method, path, or parameters), so the platform package can't read data. Ask Kumi to fix them to the standard",
   "还没有集成「{integration}」：先让 Kumi 接入并连接": "There's no integration \"{integration}\" yet. Have Kumi set it up, then connect it",
+  "系统集成「{name}」还没发布：发布后才能在本体里取样": "Integration \"{name}\" isn't published yet. Publish it before sampling it in the ontology",
+  "有 {n} 个系统集成都叫「{name}」：{candidates}。用 id 指定是哪一个": "{n} integrations are named \"{name}\": {candidates}. Use the id to say which one",
   "还没有 {platform} 的集成：先让 Kumi 接入（带上写动作 {action}），再改": "There's no {platform} integration yet: have Kumi connect it first (including the write action {action}), then try again",
   "「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让 Kumi 在这个集成上补上（同一个对话里就能补），再改": "\"{name}\" is read-only: the integration has no write action {action} yet. Ask the user to have Kumi add it to this integration (it can be done in the same conversation), then try again",
   "还没有能用的平台：先让 Kumi 接入至少一个平台，再从模板起步": "No platform is ready yet: have Kumi connect at least one platform, then start from the template",

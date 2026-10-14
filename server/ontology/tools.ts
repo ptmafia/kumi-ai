@@ -13,7 +13,8 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { resolvePeriod, weekWordOf, type Period } from "../../shared/ontology/time.ts";
+import { addDays, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { emptyDef, type ObjectTypeDef } from "../../shared/ontology/types.ts";
@@ -909,6 +910,19 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
 }
 
 /**
+ * 实时查询结果的回答说明（门槛 B07：写明取数时间，按用户的时区）。期间含今天或昨天（用户时区）时再要一句「平台数据可能还在更新」：
+ * 平台当天与前一天的数据还会回填，几分钟后再问可能差几分钱（走查 2026-10-15 P3-5）。只加一句，不啰嗦。
+ */
+export function liveAnswerNote(fetchedAt: number, period: DateRange | undefined, tz?: string): string {
+  const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetchedAt)).replace(", ", " ");
+  const recent = !!period?.to && period.to >= addDays(dateInZone(fetchedAt, tz || "UTC"), -1);
+  return (
+    `这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）` +
+    (recent ? "；期间含今天或昨天，紧跟着加半句「平台数据可能还在更新」（只这一句，不展开）" : "")
+  );
+}
+
+/**
  * Agent 的读工具与应用的 kumi.ontology 共用的一组函数（P1 N8，设计 §5.1「同一套口径」）：describe / query / metric / resolve。
  * rt 由调用方按身份装好（Agent：绑定；应用：kumi-app.json 的 ontology.use ∩ 授权）；ctx 按使用者本人（去掉 trusted）读，实时查询用使用者的凭据。
  * 错误原样抛 ApiError（给人看的说明）；Agent 工具另外换成给模型的说明。
@@ -1182,9 +1196,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
         if (fetched) {
           const { runOf } = await import("../engine/run-context.ts");
-          const tz = runOf(toolContext.runId)?.timeZone || undefined;
-          const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetched)).replace(", ", " ");
-          out!.answerNotes.push(`这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）`);
+          out!.answerNotes.push(liveAnswerNote(fetched, (out as { period?: DateRange }).period, runOf(toolContext.runId)?.timeZone || undefined));
         }
         // 英文 / 日文提问：指标名、口径名、出处按用户的语言（本体只有中文名时按词典翻，翻不了注上原名；发布门槛 K05）
         if (lang !== "zh") {

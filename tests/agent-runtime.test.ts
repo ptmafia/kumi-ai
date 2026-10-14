@@ -104,5 +104,5 @@ test("组摘要：名字和值之间有分隔——「思考：中」不写成�
   assert.equal(DICTS.en["自动运行：开"], "Auto-run: on");
   // UX 审查 #18：会话级「自动运行」日文写「確認なしで実行」，与按动作授权的「自動で実行」区分开
   assert.equal(DICTS.ja["自动运行：关"], "確認なしで実行：オフ");
-  for (const [k, v] of Object.entries(DICTS.ja)) if (k.includes("自动运行")) assert.doesNotMatch(v, /自動実行|自動で実行/, k);
+  for (const [k, v] of Object.entries(DICTS.ja)) if (k.includes("自动运行")) assert.match(v, /確認なしで実行/, k);
 });

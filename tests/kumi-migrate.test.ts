@@ -92,3 +92,28 @@ test("清构建助手设置键：与同时进行的别的设置写入不互相�
   assert.equal(settings.concurrentKey, true, "同时写进来的设置没被覆盖");
   assert.ok(!("ontologyBuilder" in settings), "设置键清掉了");
 });
+
+test("应用插槽（2026-10-14 走查 VIVAIA）：绑着原搭建 Agent、或指向已删除 Agent 的插槽改绑 Kumi，toolAgents 去掉；绑着还在的 Agent 不动；幂等", async () => {
+  const { AppInstalls } = await import("../server/db/entities.ts");
+  const { rebindAppSlotsToKumi } = await import("../server/engine/kumi-migrate.ts");
+  const keep = await app.request("/resources", "POST", { kind: "agent", name: "还在的助手", data: { prompt: "x" } });
+  const builder = await app.request("/resources", "POST", { kind: "agent", name: "旧搭建助手", data: { prompt: "x" } });
+  await setSettings({ appBuilder: { agentId: builder.body.id } });
+  const userId = (await app.request("/bootstrap")).body.user.id;
+  const row = (appRef: string, bindings: Record<string, string>, toolAgents: string[]) => ({
+    id: `appinst_${appRef}`, workspaceId: ws, userId, appRef, pinned: true, position: 0, grantedScopes: "[]", revokedScopes: "[]", grantedVersion: 1,
+    toolsDigest: "", agentBindings: JSON.stringify(bindings), toolAgents: JSON.stringify(toolAgents), createdAt: 1, updatedAt: 1,
+  });
+  await repo(AppInstalls).insert([
+    row("res:mig_a", { writer: builder.body.id, reader: keep.body.id }, [builder.body.id, keep.body.id]),
+    row("res:mig_b", { analyst: "agent_deleted_long_ago" }, ["agent_deleted_long_ago"]),
+  ] as never);
+  await migrateWorkspaceToKumi(ws);
+  const a = await repo(AppInstalls).findOneByOrFail({ id: "appinst_res:mig_a" });
+  const b = await repo(AppInstalls).findOneByOrFail({ id: "appinst_res:mig_b" });
+  assert.deepEqual(JSON.parse(a.agentBindings), { writer: kumiId, reader: keep.body.id }, "原搭建 Agent 的插槽改绑 Kumi，别的不动");
+  assert.deepEqual(JSON.parse(a.toolAgents), [keep.body.id]);
+  assert.deepEqual(JSON.parse(b.agentBindings), { analyst: kumiId }, "指向已删除 Agent 的插槽改绑 Kumi");
+  assert.deepEqual(JSON.parse(b.toolAgents), []);
+  assert.equal(await rebindAppSlotsToKumi(ws, kumiId), 0, "幂等");
+});

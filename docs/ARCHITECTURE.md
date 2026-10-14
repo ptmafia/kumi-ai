@@ -199,7 +199,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 - **系统提示词**：section `build-mode`（`server/engine/durable/prompt.ts`），只在切换模式时变：搭建中是「## 搭建模式：本体」+ 这种搭建的做法（迁自原来三个内置助手的指令）+ 要按的内置技能；日常问答只有一行「需要搭建时先调 start_build」。`start_build` 的结果直接带上内置技能的 SKILL.md（记进 `tc.activated`、发 `skill_loaded`），省一轮 `load_skill`。
 - **其余跟着模式走的**：`ask_user` 的本体搭建规则（选择题、数字出自试算）读 `agentCfgOf(tc).ontologyCreator`；计量来源 `sourceOfRun` 在会话 `build.active` 时记 `builder`；事件 `build_mode { build }`（进入、步数、退出）驱动页头「正在搭建本体 · 第 2/5 步」与会话列表。
 - **退出**：发布成功后的收尾、页头「结束搭建」（`POST /sessions/:id/build/end`）、模型调 `end_build`、会话空闲 24 小时（下次发言前 `expireIdleBuild`，以及每小时一次的 `startBuildIdleSweep`）。
-- **旧的三个内置助手**：启动时 `ensureKumiAgents` → `retireBuilderAgents`（`server/engine/kumi-migrate.ts`）先把它们的会话改归 Kumi 并标成已结束的搭建，自动规则改指 Kumi、应用插槽绑定清掉、评估记录删除，再删行与工作空间设置键 `appBuilder / integrationBuilder / ontologyBuilder`。
+- **旧的三个内置助手**：启动时 `ensureKumiAgents` → `retireBuilderAgents`（`server/engine/kumi-migrate.ts`）先把它们的会话改归 Kumi 并标成已结束的搭建，自动规则改指 Kumi、应用插槽改绑 Kumi、评估记录删除，再删行与工作空间设置键 `appBuilder / integrationBuilder / ontologyBuilder`。之后 `rebindAppSlotsToKumi` 把所有指向已删除 Agent 的应用插槽改绑 Kumi（幂等）。
 
 ## 会话里 @ 点名 Agent
 

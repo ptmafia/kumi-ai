@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { invokeApp } from "./api";
 import { AppBarView, type PendingApproval } from "./AppBarView";
 import { AppConsentView } from "./AppConsentView";
-import { AppPermissionsView } from "./AppPermissionsView";
+import { AppPermissionsView, MissingPermissionBar } from "./AppPermissionsView";
 import { AppToolAgentsView } from "./AppToolAgentsView";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ShareDialog } from "../assets/ShareDialog";
@@ -23,7 +23,7 @@ import { useConfirm } from "@/components/useConfirm";
 import { AppVersionsDialog, SaveTemplateDialog } from "./AppIterationDialogs";
 import { AppAddressDialog, AppRenameDialog } from "./AppAddressDialog";
 import { CreateAppDialog } from "./CreateAppDialog";
-import { needsConsent } from "./model";
+import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { localeTag, t } from "@/lib/i18n";
 
 /**
@@ -55,6 +55,11 @@ export function AppPage({
   const [renaming, setRenaming] = useState(false);
   const [pin, setPin] = useState(true);
   const [addressing, setAddressing] = useState(false);
+  // 应用调用撞上的缺权限（走查周报助手）：提示条给一键的下一步；补好后重新加载应用（frameKey）
+  const [denied, setDenied] = useState<DeniedScope | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const [frameKey, setFrameKey] = useState(0);
+  const [iterateNote, setIterateNote] = useState<string | undefined>(undefined);
   const frame = useRef<HTMLIFrameElement>(null);
   const [confirmEl, ask] = useConfirm();
   const { prompts, confirmTool, confirmLink } = useUiPrompts();
@@ -71,6 +76,7 @@ export function AppPage({
     setDetail(null);
     setBindings({});
     setApprovals([]);
+    setDenied(null);
     void load();
   }, [load]);
 
@@ -112,7 +118,13 @@ export function AppPage({
             signal,
             // 系统集成的写动作：与 tools/call 同一张确认卡，使用者允许后才执行
             confirmTool,
-          ),
+          ).catch((e: unknown) => {
+            // 缺权限：应用照常收到 KumiError，Kumi 这边同时给出一键的下一步
+            const err = e as { code?: string; details?: { scope?: unknown; label?: unknown; declared?: unknown } };
+            if (err?.code === "permission_denied" && typeof err.details?.scope === "string")
+              setDenied({ scope: err.details.scope, label: typeof err.details.label === "string" ? err.details.label : err.details.scope, declared: err.details.declared === true });
+            throw e;
+          }),
         callTool: (name, args) => uiToolCall({ appRef }, name, args, confirmTool),
         openLink: async (link) => {
           let u: URL;
@@ -180,6 +192,25 @@ export function AppPage({
       setBusy(false);
     }
   };
+  const fixPermission = async (d: DeniedScope) => {
+    if (!detail) return;
+    if (permissionFixFor(detail, d, canEditWorkspace) === "iterate") {
+      setIterateNote(t("应用用到了「{scope}」，但 kumi-app.json 没有申请这项权限。请补上后重新发布，其他内容不用改。", { scope: d.label }));
+      setIterating(true);
+      return;
+    }
+    setFixing(true);
+    try {
+      setDetail(await post<AppDetail>(`/apps/${encodeURIComponent(appRef)}/permissions`, { scope: d.scope }));
+      setDenied(null);
+      setFrameKey((k) => k + 1);
+      toast.success(t("已授予「{scope}」，应用已重新加载", { scope: d.label }));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setFixing(false);
+    }
+  };
   const listInStore = async () => {
     try {
       await post("/store/listings", { ref: appRef });
@@ -223,25 +254,33 @@ export function AppPage({
         <Skeleton className="h-64 w-full" />
       </div>
     );
-  if (!detail.available)
+  if (!detail.available) {
+    // 作者自己下线的空间应用（走查 CSE「不可用」）：给能编辑的人一条回来的路——让 Kumi 重新发布上线，而不是只能卸载
+    const relaunch = detail.source === "workspace" && detail.unavailable === "offline" && detail.canEdit && canEditWorkspace;
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center">
         <EmptyState
           icon={AppWindow}
           title={detail.unavailableReason ? t(detail.unavailableReason) : t("应用不可用")}
-          description={t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
+          description={relaunch ? t("这个应用已下线，地址打不开。让 Kumi 重新发布后恢复访问，安装记录和数据都还在。") : t("安装记录和你的数据都还在，应用恢复后可以继续使用。")}
           action={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <Button variant="secondary" onClick={() => askUninstall(detail.name)}>
                 {t("卸载")}
               </Button>
-              <Button onClick={() => go({ name: "apps", tab: "installed" })}>{t("返回已安装")}</Button>
+              {relaunch ? (
+                <Button onClick={() => setIterating(true)}>{t("重新上线")}</Button>
+              ) : (
+                <Button onClick={() => go({ name: "apps", tab: "installed" })}>{t("返回已安装")}</Button>
+              )}
             </div>
           }
         />
         {confirmEl}
+        {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4), description: t("把这个应用重新发布上线，内容不用改。") }} onClose={() => setIterating(false)} />}
       </div>
     );
+  }
   if (needsConsent(detail))
     return (
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -290,7 +329,15 @@ export function AppPage({
       {renaming && <AppRenameDialog detail={detail} onClose={() => setRenaming(false)} onRenamed={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {addressing && <AppAddressDialog detail={detail} onClose={() => setAddressing(false)} onChanged={() => Promise.all([load(), refresh().catch(() => {})]).then(() => {})} />}
       {templating && <SaveTemplateDialog detail={detail} onClose={() => setTemplating(false)} />}
-      {iterating && <CreateAppDialog initial={{ mode: "iterate", appId: appRef.slice(4) }} onClose={() => setIterating(false)} />}
+      {iterating && (
+        <CreateAppDialog
+          initial={{ mode: "iterate", appId: appRef.slice(4), ...(iterateNote ? { description: iterateNote } : {}) }}
+          onClose={() => {
+            setIterating(false);
+            setIterateNote(undefined);
+          }}
+        />
+      )}
       {/* 分享：应用的可见性 / 授权即资产的（spec 2026-10-07-asset-governance-design.md §9.3）；商店应用（store:）不能分享 */}
       {sharing && appRef.startsWith("res:") && (
         <ShareDialog
@@ -318,8 +365,18 @@ export function AppPage({
           </DialogBody>
         </DialogContent>
       </Dialog>
+      {denied && (
+        <MissingPermissionBar
+          detail={detail}
+          denied={denied}
+          fix={permissionFixFor(detail, denied, canEditWorkspace)}
+          busy={fixing}
+          onAct={() => void fixPermission(denied)}
+          onDismiss={() => setDenied(null)}
+        />
+      )}
       <div className="min-h-0 flex-1">
-        <AppFrame key={`${appRef}@${version}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />
+        <AppFrame key={`${appRef}@${version}#${frameKey}`} ref={frame} url={new URL(detail.manifest.entry.replace(/^\//, ""), url).toString()} title={detail.name} />
       </div>
     </div>
   );

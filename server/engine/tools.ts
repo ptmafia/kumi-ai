@@ -53,6 +53,7 @@ import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets"
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
+import { undeclaredScopesInCode } from "./apps/manifest";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
 import { markBuildPublished } from "./apps/builds";
@@ -2364,7 +2365,7 @@ export async function compileTools(
           const found = await readSandboxManifest(env, projectDir, context);
           if (found) {
             for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
-            const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
+            const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId);
             appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings }), name: found.manifest.name, permissions: found.manifest.permissions };
           } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
         }
@@ -2432,6 +2433,10 @@ export async function compileTools(
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(env, publishDir, context);
+        // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发
+        const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? []);
+        if (undeclared.length)
+          fail(400, "应用代码里用到了 {scopes}，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", { scopes: undeclared.join("、") });
         // 源码快照（持续迭代）：在改动发布文件之前取，项目根就是发布目录时直接复用
         const source = await captureSource(env, publishDir, found?.dir, files, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
@@ -2453,9 +2458,8 @@ export async function compileTools(
           ...(context.abortSignal ? { signal: context.abortSignal } : {}),
         });
         const ref = refOf(app.id);
-        // Agent 插槽默认绑发布它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3）：Kumi 发布时只绑模型明确指定的、不是 Kumi 的，
-        // 其余留空，授权页提示选择（批 3 S3-3 改为自动生成应用专属 Agent）
-        const bindings = slotBindings(Object.keys(app.data.manifest.agents), params.agents, toolContext.agentId, isKumiConfig(toolContext.effectiveCfg));
+        // Agent 插槽默认绑发布它的 Agent（Kumi 发布就绑 Kumi；模型明确指定的优先），使用者可以在授权页换
+        const bindings = slotBindings(Object.keys(app.data.manifest.agents), params.agents, toolContext.agentId);
         await autoInstallForCreator(toolContext.ctx, ref, bindings);
         // 应用已经上线、版本已写库：登记失败只记日志，不能把这次发布报成失败（否则 Agent 会重发一版，终审 I5）
         await markBuildPublished(toolContext.ctx, toolContext.sessionId, app.id).catch((e) =>

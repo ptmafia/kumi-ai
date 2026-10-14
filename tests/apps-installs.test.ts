@@ -112,10 +112,14 @@ test("取消分享：安装者那边变为不可用（说明原因），数据�
 test("已下线的应用不可用", async () => {
   const app = await publishTestApp(a, "down-app");
   const ref = apps.refOf(app.id);
+  await apps.autoInstallForCreator(a, ref, {});
   await updateResource(a, app.id, app.name, { ...app.data, unpublishedAt: Date.now() });
   const l = await apps.loadApp(a, ref);
   assert.equal(l.available, false);
   assert.match(l.unavailableReason!, /下线/);
+  // 走查 CSE：侧栏与应用页分得清「作者下线了」（能编辑的人可以重新上线）和「不再分享」
+  assert.equal((await apps.pinnedApps(a)).find((p) => p.ref === ref)?.unavailable, "offline");
+  assert.equal((await apps.summaryOf(a, l)).unavailable, "offline");
 });
 
 test("目录：mine / installed / 安装数 / 作者名；看不到别人的私有应用", async () => {

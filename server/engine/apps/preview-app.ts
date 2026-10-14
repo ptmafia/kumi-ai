@@ -93,12 +93,17 @@ async function readManifest(ctx: Context, p: HandleBody, fresh = false): Promise
   return found!.manifest;
 }
 
-/** 预览的应用与「安装」：授权 = manifest 申请的全部权限（作者发布后自动安装就是这样）；插槽绑定只留仍存在、不是 Kumi 的 Agent */
+/** 预览的应用与「安装」：授权 = manifest 申请的全部权限（作者发布后自动安装就是这样）；插槽绑定只留仍存在的 Agent，其余由 Kumi 回答（与发布后相同） */
 async function previewApp(ctx: Context, p: HandleBody, manifest: AppManifest): Promise<{ app: LoadedApp; install: AppInstallState }> {
   const ref = previewRefOf(p.w, p.s, p.d);
   const agents = await resources(ctx, "agent");
-  const usable = new Set(agents.filter((a) => !isKumi(a)).map((a) => a.id));
-  const bindings = Object.fromEntries(Object.entries(p.b).filter(([slot, id]) => manifest.agents[slot] && usable.has(id)));
+  const usable = new Set(agents.map((a) => a.id));
+  const kumiId = agents.find((a) => isKumi(a))?.id;
+  const bindings = Object.fromEntries(
+    Object.keys(manifest.agents)
+      .map((slot) => [slot, p.b[slot] && usable.has(p.b[slot]) ? p.b[slot] : kumiId] as const)
+      .filter((e): e is readonly [string, string] => !!e[1]),
+  );
   const app: LoadedApp = {
     ref,
     source: "preview",
@@ -153,14 +158,9 @@ export async function resolvePreview(ctx: Context, token: unknown): Promise<{ ap
   return previewApp(ctx, p!, await readManifest(ctx, p!));
 }
 
-/**
- * 插槽绑定（预览与发布同一规则）：默认绑发布 / 预览它的 Agent；Kumi 不能当应用的回答者（单一主助手设计 §5.3），
- * Kumi 发起时只绑模型明确指定的、不是 Kumi 的，其余留空。
- */
-export function slotBindings(slots: string[], given: Record<string, string> | undefined, agentId: string, kumiPublisher: boolean): Record<string, string> {
-  return Object.fromEntries(
-    slots.map((slot) => [slot, given?.[slot] ?? (kumiPublisher ? "" : agentId)] as const).filter(([, id]) => !!id && !(kumiPublisher && id === agentId)),
-  );
+/** 插槽绑定（预览与发布同一规则）：模型明确指定的优先，其余绑发布 / 预览它的 Agent（Kumi 发起时就是 Kumi，2026-10-14 起插槽默认 Kumi） */
+export function slotBindings(slots: string[], given: Record<string, string> | undefined, agentId: string): Record<string, string> {
+  return Object.fromEntries(slots.map((slot) => [slot, given?.[slot] || agentId] as const).filter(([, id]) => !!id));
 }
 
 /**

@@ -600,7 +600,7 @@ export type AppToolSpec = {
 
 /** 应用标识：res:<应用资产 id>（空间内应用）或 store:<商店上架 id> */
 export type AppRef = `res:${string}` | `store:${string}`;
-export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean };
+export type PinnedApp = { ref: AppRef; name: string; iconUrl?: string; position: number; available: boolean; /** 不可用时：作者下线了（offline）还是不再分享 / 下架（gone） */ unavailable?: "offline" | "gone" };
 export type AppSummary = {
   ref: AppRef;
   /** 来源：本空间的应用，或应用商店 */
@@ -619,6 +619,8 @@ export type AppSummary = {
   mine: boolean;
   available: boolean;
   unavailableReason?: string;
+  /** 不可用时：作者下线了（offline）还是不再分享 / 下架（gone） */
+  unavailable?: "offline" | "gone";
   /** 持续迭代与阶段（docs/superpowers/specs/2026-10-07-app-creation-design.md §4）：能不能发布新版本、有没有源码快照、
    * 已上架商店、版本数、最近一次发布所在的会话（自己看得到时才有） */
   canEdit: boolean;
@@ -659,7 +661,7 @@ export type AppDetail = AppSummary & {
   manifest: AppManifest;
   permissions: { scope: string; label: string }[];
   install: AppInstallState;
-  /** 授权页给插槽选 Agent 的列表（不含 Kumi：Kumi 不能当应用的回答者） */
+  /** 授权页给插槽选 Agent 的列表（Kumi 在最前：插槽默认由 Kumi 回答） */
   agents: { id: string; name: string }[];
   /** 「可以调用这个应用的工具的 Agent」的可选项：Kumi 在首位 */
   toolAgentChoices?: { id: string; name: string }[];

@@ -9,7 +9,7 @@ import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-pub
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, invokeLoaded, isConfirmationRequired, isStreamingCapability } from "./capabilities";
 import { grantPreview, resolvePreview } from "./preview-app";
-import { catalog, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
+import { catalog, declareScope, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { ontologyScopeNames } from "./ontology-capability";
 import { sseHeartbeatMs } from "../run-follow";
@@ -34,8 +34,8 @@ export async function appDetail(ctx: Context, refRaw: string, locale: Locale = "
     manifest: app.manifest,
     permissions: app.manifest.permissions.map((scope) => ({ scope, label: scopeLabel(scope, app.manifest, locale, names) })),
     install: await getInstall(ctx, ref),
-    // 授权页给插槽选 Agent 的列表：Kumi 不能当应用的回答者，不列（单一主助手设计 §5.3）
-    agents: agents.filter((a) => !isKumi(a)).map((a) => ({ id: a.id, name: a.name })),
+    // 授权页给插槽选 Agent 的列表：Kumi 是默认的回答者，列在最前
+    agents: [...agents.filter((a) => isKumi(a)), ...agents.filter((a) => !isKumi(a))].map((a) => ({ id: a.id, name: a.name })),
     // 「可以调用这个应用的工具的 Agent」的可选项：Kumi 也能用应用的工具，列在最前
     toolAgentChoices: [...agents.filter((a) => isKumi(a)), ...agents.filter((a) => !isKumi(a))].map((a) => ({ id: a.id, name: a.name })),
   };
@@ -199,6 +199,14 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
       return true;
     }
     return false;
+  }
+  // 应用代码在用、却没得到的权限（走查周报助手）：授予已申请的，或由能编辑的人补上申请并授予自己
+  if (parts[2] === "permissions" && parts.length === 3 && method === "POST") {
+    if (limit) fail(403, "应用令牌不能调用这个接口");
+    const b = parse(z.object({ scope: z.string().min(1).max(100) }).strict(), await h.json(req, 1000));
+    await declareScope(ctx, ref, b.scope);
+    h.send(res, await appDetail(ctx, ref, requestLocale(req)));
+    return true;
   }
   // 应用的分享走统一的资产分享（PUT /assets/:id/sharing，docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.3）
   if (parts[2] === "install") {

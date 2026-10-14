@@ -284,7 +284,6 @@ const dict: Record<string, string> = {
   "目前只有你自己看得到，点「分享…」给工作空间成员": "Only you can see it for now. Click \"Share…\" to give it to workspace members",
   "插槽「{slot}」还没有选 Agent，请在应用的授权页里选择": "Slot \"{slot}\" doesn't have an agent yet. Choose one on the app's authorization page",
   "这个 Agent 还不能新建应用：在 Agent 设置里开启「应用构建」，或不选 Agent，让 Kumi 来做": "This agent can't build apps yet: turn on \"App builder\" in its settings, or don't choose an agent and let Kumi build it",
-  "Kumi 不能当应用的回答者，请选一个 Agent": "Kumi can't answer inside apps. Choose an agent",
   // 发布前的应用预览里调 Kumi（server/engine/apps/preview-app.ts、src/features/ui-host/PreviewAppView.tsx）
   "预览里的应用暂时调不了 Kumi：{reason}": "The app in this preview can't reach Kumi right now: {reason}",
   "正在连接 Kumi…": "Connecting to Kumi…",
@@ -299,5 +298,17 @@ const dict: Record<string, string> = {
   "更多新建方式": "More ways to create",
   "apps-tab::探索": "Explore",
   "点「新建应用」告诉 Kumi 你要做什么，或从下面的例子开始。它会在会话里把应用做出来，发布后固定到侧边栏，之后随时可以接着改。": "Click \"New app\" and tell Kumi what you need, or start from an example below. Kumi builds the app in the conversation; once published it is pinned to the sidebar and you can keep improving it.",
+  "这个应用已下线，地址打不开。让 Kumi 重新发布后恢复访问，安装记录和数据都还在。": "This app is unpublished, so its address doesn't open. Have Kumi republish it to restore access — installs and data are kept.",
+  "重新上线": "Bring back online",
+  "把这个应用重新发布上线，内容不用改。": "Republish this app so it's back online. No content changes needed.",
+  "「{app}」要用「{scope}」，你还没有授予这项权限。": "\"{app}\" needs \"{scope}\", but you haven't granted it.",
+  "「{app}」用到了「{scope}」，但应用还没有申请这项权限。请联系作者 {owner} 补上。": "\"{app}\" uses \"{scope}\", but the app hasn't requested this permission. Ask the author, {owner}, to add it.",
+  "「{app}」用到了「{scope}」，但应用还没有申请这项权限，所以这部分用不了。": "\"{app}\" uses \"{scope}\", but the app hasn't requested this permission, so that part doesn't work.",
+  "授予并重新加载": "Grant and reload",
+  "补上权限并重新加载": "Add permission and reload",
+  "让 Kumi 修好": "Have Kumi fix it",
+  "关闭提示": "Dismiss",
+  "应用用到了「{scope}」，但 kumi-app.json 没有申请这项权限。请补上后重新发布，其他内容不用改。": "The app uses \"{scope}\", but kumi-app.json doesn't request it. Add the permission and republish; nothing else needs to change.",
+  "已授予「{scope}」，应用已重新加载": "Granted \"{scope}\". The app has reloaded.",
 };
 export default dict;

@@ -31,7 +31,10 @@ export type ActivityInput = {
   approvals: number;
   /** 这一步在等别人确认（只有运行发起人能确认）：他的名字 */
   waitingFor?: string | null;
+  /** 等我回答的提问数（别人发起的运行里的不算） */
   questions: number;
+  /** 提问在等别人回答（只有运行发起人能回答）：他的名字 */
+  questionWaitingFor?: string | null;
   /** run_phase："sandbox" = 正在准备运行环境 */
   phase: string | null;
   reasoning: { since: number } | null;
@@ -55,6 +58,7 @@ export function runActivity(i: ActivityInput): RunActivity | null {
   if (!i.running && !i.sending) return null;
   if (i.approvals > 0) return { kind: "approval", text: t("等待你确认"), key: "approval", since: null, waiting: true };
   if (i.questions > 0) return { kind: "question", text: t("等待你回答"), key: "question", since: null, waiting: true };
+  if (i.questionWaitingFor) return { kind: "question", text: t("等待 {name} 回答", { name: i.questionWaitingFor }), key: "question", since: null, waiting: true };
   const running = i.steps.filter((s) => s.status === "running");
   const awaiting = i.steps.some((s) => s.status === "awaiting" || s.children.some((c) => c.status === "awaiting"));
   if (awaiting || i.waitingFor) return { kind: "approval", text: i.waitingFor ? t("等待 {name} 确认", { name: i.waitingFor }) : t("等待你确认"), key: "approval", since: null, waiting: true };

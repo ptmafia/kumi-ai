@@ -10,7 +10,7 @@ import { Actions, Runs } from "../../db/entities.ts";
 import { audit, authorize, fail, now, requireRun, resource, type Context } from "../../store";
 import { emit } from "../../runtime";
 import { liveRedactor } from "../../redact.ts";
-import { computeActionId } from "../approval";
+import { computeActionId, runInitiator, userName } from "../approval";
 import { openWait, takeWaiter, waitForHuman } from "../human-wait";
 import { rootRunOf } from "../run-tree";
 import { agentCfgOf } from "../agent-cfg.ts";
@@ -324,7 +324,10 @@ export async function askHuman(tc: ToolContext, aid: string, toolCallId: string,
     }
     const rid = tc.runId;
     const agent = await resource(ctx, tc.agentId, "agent");
-    const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q) };
+    // 发起这次运行的人（与写操作确认一致）：只有他能回答；别人看到「等待 <名字> 回答」
+    const by = (await runInitiator(ctx.workspaceId, rid).catch(() => null)) ?? ctx.userId;
+    const requestedBy = { id: by, name: await userName(by) };
+    const required = { actionId: aid, toolCallId, name: q.title, agentId: tc.agentId, ...liveRedactor(ctx.workspaceId)(q), requestedBy };
     if (!wait.settled) {
       emit(ctx, rid, "input_required", required);
       // 子 Agent 的提问与确认一样转发到顶层运行（前端只订阅顶层），名字加子 Agent 前缀
@@ -387,6 +390,9 @@ export async function answerQuestion(ctx: Context, actionId: string, body: { val
   const a = await repo(Actions).findOneBy({ id: actionId, workspaceId: ctx.workspaceId });
   if (!a || a.kind !== "question") fail(404, "这个问题不存在");
   if (a!.status !== "awaiting_input" || answering.has(actionId)) fail(409, "这个问题已经回答过或已过期");
+  // 只有发起这次运行的人能回答（与写操作确认一致，安全复审 K 的延伸）：会话分享给别人编辑，别人看得到问题、不能替他答
+  const by = await runInitiator(ctx.workspaceId, a!.runId);
+  if (by && by !== ctx.userId) fail(403, "只有发起这次对话的人能回答这个问题");
   const q = JSON.parse(a!.args) as QuestionArgs;
   let values: FormValues | undefined;
   let pending: string[] = [];

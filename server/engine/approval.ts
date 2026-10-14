@@ -526,7 +526,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
 }
 
 /** 用户的显示名（确认卡上「等待 <名字> 确认」）；读不到时空串 */
-async function userName(userId: string): Promise<string> {
+export async function userName(userId: string): Promise<string> {
   try {
     return (await repo(Users).findOne({ where: { id: userId }, select: { id: true, name: true } }))?.name ?? "";
   } catch {

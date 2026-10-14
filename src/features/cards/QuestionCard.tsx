@@ -42,12 +42,15 @@ export function QuestionCard({
   question,
   result,
   canAnswer,
+  waitingFor = null,
   onAnswer,
   answerer,
 }: {
   question: Question;
   result?: QuestionResult;
   canAnswer: boolean;
+  /** 只有运行发起人能回答、我不是他：他的名字（不给按钮，写「等待 <名字> 回答」） */
+  waitingFor?: string | null;
   onAnswer?: (body: AnswerBody) => Promise<AnswerOutcome>;
   /** 这一轮由谁回答（Kumi，或 @ 的 Agent 的名字）：「跳过，让 Kumi 自己判断」按它写；不给时写 Agent */
   answerer?: string;
@@ -173,6 +176,10 @@ export function QuestionCard({
               {question.submitLabel || t("提交")}
             </Button>
           </>
+        ) : waitingFor ? (
+          <p data-question-waiting className="m-0 mr-auto text-caption text-ink-3">
+            {t("等待 {name} 回答", { name: waitingFor })}
+          </p>
         ) : (
           <p className="m-0 mr-auto text-caption text-ink-3">{t("查看者无法回答问题。")}</p>
         )}

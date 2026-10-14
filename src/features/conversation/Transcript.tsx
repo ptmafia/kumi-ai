@@ -104,6 +104,8 @@ export type TranscriptData = {
   liveStepIds: ReadonlySet<string>;
   /** 审批卡的来源、标题里的工具名、超时（I1：来源按 agentId 判断） */
   approvalView: (a: PendingApproval) => ApprovalView;
+  /** 提问卡在等别人回答（只有运行发起人能回答）：他的名字；我自己的为 null */
+  questionWaitingFor?: (q: { requestedBy?: { id: string; name: string } }) => string | null;
   onDecide: (a: PendingApproval, d: ApprovalDecision) => Promise<void>;
   /** 自动规则会话里「撤回」一次自动执行（本体 P1 N6）；undefined：不给按钮（查看者、已归档） */
   onUndoRule?: (ruleId: string, runId: string, objectId: string) => Promise<void>;
@@ -223,6 +225,7 @@ type TurnCallbacks = {
   openArtifact: (a: OpenArtifact) => void;
   closeArtifact: () => void;
   approvalView: (a: PendingApproval) => ApprovalView;
+  questionWaitingFor: (q: { requestedBy?: { id: string; name: string } }) => string | null;
   decide: (a: PendingApproval, d: ApprovalDecision) => Promise<void>;
   retry: () => void;
   reconnect: () => void;
@@ -412,9 +415,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         const result: QuestionResult | undefined = !i.pending && d?.kind === "question" && d.status && d.status !== ("awaiting_input" as never) ? { status: d.status, values: d.values as never, ...(d.pending?.length ? { pending: d.pending } : {}) } : undefined;
         // 运行已结束、又没有结果（被中断）：按普通步骤显示
         if (!i.pending && !result && i.step && i.step.status !== "running") return <StepGroup key={i.id} steps={[i.step]} settled={settledAt(i.id)} />;
+        // 只有运行发起人能回答（服务端 answerQuestion 同一条）：别人看到「等待 <名字> 回答」
+        const waitingFor = i.pending ? cb.questionWaitingFor(i.pending) : null;
         return (
           <div key={i.id} {...(i.step ? { "data-step-id": i.step.id } : {})}>
-            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer} onAnswer={cb.answer && q.actionId ? (body) => cb.answer!(q.actionId!, body) : undefined} answerer={q.source ? undefined : (v.bylineName ?? v.agent?.name)} />
+            <QuestionCard question={q} result={result} canAnswer={canEdit && !!cb.answer && !waitingFor} waitingFor={waitingFor} onAnswer={cb.answer && q.actionId && !waitingFor ? (body) => cb.answer!(q.actionId!, body) : undefined} answerer={q.source ? undefined : (v.bylineName ?? v.agent?.name)} />
           </div>
         );
       }
@@ -559,6 +564,7 @@ export function Transcript(p: TranscriptProps) {
       openArtifact: (a) => latest.current.onOpenArtifact(a),
       closeArtifact: () => latest.current.onCloseArtifact?.(),
       approvalView: (a) => latest.current.approvalView(a),
+      questionWaitingFor: (q) => latest.current.questionWaitingFor?.(q) ?? null,
       decide: (a, d) => latest.current.onDecide(a, d),
       retry: () => latest.current.onRetry?.(),
       reconnect: () => latest.current.onReconnect(),

@@ -90,6 +90,8 @@ export type PendingQuestion = {
   source?: string;
   /** 问题来自外部 MCP 服务（elicitation） */
   from?: { kind: "mcp"; name: string };
+  /** 发起这次运行的人：只有他能回答（别人看到「等待 <名字> 回答」） */
+  requestedBy?: { id: string; name: string };
 };
 
 export type LiveTool = {

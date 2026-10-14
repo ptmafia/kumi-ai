@@ -40,7 +40,7 @@ import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo }
 import { limitedSummary } from "../../../shared/run-guard";
 import { formatElapsed, runActivity, workingMs } from "./runActivity";
 import { lastTurnSteps, usePhaseStart } from "./RunStatus";
-import type { PendingApproval, Turn } from "./types";
+import type { PendingApproval, PendingQuestion, Turn } from "./types";
 import { useRunStream, type SessionDetail } from "./useRunStream";
 import { useToolLabeler } from "./useToolLabeler";
 import { forgetFolder, lastFolder } from "@/features/assets/library";
@@ -497,13 +497,20 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   const mineApproval = (a: PendingApproval) => !a.requestedBy || a.requestedBy.id === data.user.id;
   const myApprovals = live.approvals.filter(mineApproval).length;
   const approvalWaitingFor = myApprovals === 0 ? (live.approvals.find((a) => !mineApproval(a))?.requestedBy?.name || (live.approvals.length ? t("发起人") : null)) : null;
+  // 提问同样只有运行发起人能回答：「等你回答」只数我的；别人的写成「等待 <名字> 回答」
+  const mineQuestion = (q: PendingQuestion) => !q.requestedBy || q.requestedBy.id === data.user.id;
+  const myQuestions = live.questions.filter(mineQuestion).length;
+  const questionWaitingFor = myQuestions === 0 ? (live.questions.find((q) => !mineQuestion(q))?.requestedBy?.name || (live.questions.length ? t("发起人") : null)) : null;
+  /** 这张提问卡在等别人回答：他的名字（我自己的为 null） */
+  const questionWaitingForOf = (q: { requestedBy?: { id: string; name: string } }): string | null => (q.requestedBy && q.requestedBy.id !== data.user.id ? q.requestedBy.name || t("发起人") : null);
   // 当前在做什么（署名后面的状态行）：发送的瞬间就是「正在思考…」，运行结束后为 null（docs/ui-patterns.md「运行中与等待」）
   const rawActivity = runActivity({
     running: live.running,
     sending: !!live.pendingUser,
     approvals: myApprovals,
     waitingFor: approvalWaitingFor,
-    questions: live.questions.length,
+    questions: myQuestions,
+    questionWaitingFor,
     phase: live.phase,
     reasoning: live.reasoning,
     steps: lastTurnSteps(turns),
@@ -643,6 +650,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     artifacts,
     liveStepIds,
     approvalView,
+    questionWaitingFor: questionWaitingForOf,
     onDecide: decide,
     onUndoRule: canEdit && !session?.archived ? undoRule : undefined,
     onRetry: retry,

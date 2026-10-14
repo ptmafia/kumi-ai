@@ -529,6 +529,56 @@ test("K：只有运行发起人能确认它挂起的写操作；会话分享给�
   await waitRunRow(r.body.runId);
 });
 
+test("遗留 d：提问卡也只有运行发起人能回答；会话分享给别人编辑，别人与所有者 403，卡片带发起人（「等待 X 回答」）", async () => {
+  const { shareAsset } = await import("../server/assets/repo.ts");
+  const { Events } = await import("../server/db/entities.ts");
+  const s = await app.request("/sessions", "POST", {}, A);
+  await shareAsset({ ...ctxA, trusted: true }, s.body.id, { visibility: "private", grants: [{ userId: ctxB.userId, permission: "edit" }] });
+  model.setScript("sec-kumi", (i) => {
+    if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+    return i.toolResults.length ? { text: "好了" } : { calls: [{ id: "q1", name: "ask_user", args: { title: "预算多少？", form: { type: "object", properties: { budget: { type: "number", title: "预算" } }, required: ["budget"] } } }] };
+  });
+  try {
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "帮我做个计划" }, A);
+    assert.equal(r.status, 201, r.text);
+    let ev: any;
+    for (let n = 0; n < 600 && !ev; n++) {
+      const row = await repo(Events).findOne({ where: { runId: r.body.runId, type: "input_required" } });
+      if (row) ev = JSON.parse(row.data);
+      else await new Promise((res) => setTimeout(res, 20));
+    }
+    assert.ok(ev, "发出了提问");
+    assert.equal(ev.requestedBy?.id, ctxA.userId);
+    assert.ok(ev.requestedBy?.name, "带发起人的名字");
+    const byB = await app.request(`/actions/${ev.actionId}/answer`, "POST", { values: { budget: 1 } }, B);
+    assert.equal(byB.status, 403, byB.text);
+    assert.equal((await app.request(`/actions/${ev.actionId}/answer`, "POST", { values: { budget: 1 } })).status, 403, "所有者也不能替发起人答");
+    const byA = await app.request(`/actions/${ev.actionId}/answer`, "POST", { values: { budget: 80000 } }, A);
+    assert.equal(byA.status, 200, byA.text);
+    assert.equal((await waitRunRow(r.body.runId)).status, "completed");
+  } finally {
+    model.setScript("sec-kumi", (i) => {
+      if (!/你是 Kumi/.test(i.system)) return { text: "标题" };
+      if (i.toolResults.length) return { text: "好了" };
+      return { calls: [{ id: "c1", name: confirmName, args: {} }] };
+    });
+  }
+});
+
+test("遗留 d（界面）：别人的提问卡只读、写「等待 X 回答」；状态行同样", async () => {
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { QuestionCard } = await import("../src/features/cards/QuestionCard.tsx");
+  const q = { actionId: "a1", title: "预算多少？", form: { type: "object", properties: { budget: { type: "number", title: "预算" } } }, allowSkip: true } as never;
+  const html = renderToStaticMarkup(h(QuestionCard, { question: q, canAnswer: false, waitingFor: "李雷", answerer: "Kumi" }));
+  assert.match(html, /等待 李雷 回答/);
+  assert.doesNotMatch(html, /提交|查看者无法回答/);
+  const { runActivity } = await import("../src/features/conversation/runActivity.ts");
+  const base = { running: true, approvals: 0, questions: 0, phase: null, reasoning: null, steps: [], streaming: false };
+  assert.equal(runActivity({ ...base, questionWaitingFor: "李雷" })?.text, "等待 李雷 回答");
+  assert.equal(runActivity({ ...base, questions: 1, questionWaitingFor: "李雷" })?.text, "等待你回答", "自己的提问优先");
+});
+
 test("L：工具只能放进自己能编辑的技能；删技能时以删除人的身份删附带的工具，管不了的只摘掉 skillId", async () => {
   const { importSkill } = await import("../server/skills.ts");
   const { shareAsset, purgeAsset } = await import("../server/assets/repo.ts");

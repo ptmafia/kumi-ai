@@ -288,7 +288,8 @@ test("QueuePanel：按类别标注排队项并给每项一个取消按钮；空�
   assert.match(html, /下一轮/);
   assert.match(html, /收尾后追问/);
   assert.equal((html.match(/aria-label="取消排队"/g) || []).length, 3);
-  assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), "");
+  // 空列表不渲染列表；读屏的播报区一直挂着（插话成功不再弹提示，新的一条出现时由它播报）
+  assert.equal(renderToStaticMarkup(h(QueuePanel, { items: [], onCancel: noop })), '<div aria-live="polite" aria-relevant="additions" data-queue-panel="true"></div>');
 });
 
 test("/ 选择列表：列出命令（名字、说明），按模板与技能分组，高亮当前项", async () => {

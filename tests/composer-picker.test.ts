@@ -119,7 +119,7 @@ test("带参数的模板：标签上有「填写参数」；没有参数的模�
   assert.doesNotMatch(render({ value: "/hello ", commands }), /aria-label="填写参数"/);
 });
 
-test("输入框底栏的运行状态：数失败、等你处理，写总时长；没有运行时不显示；静态（不转圈），不是 live region", () => {
+test("输入框底栏的运行状态：等你处理、总时长（不写失败数：运行没结束时的失败都是中途的）；没有运行时不显示；静态（不转圈），不是 live region", () => {
   const steps = [
     { id: "s1", status: "running", children: [] },
     { id: "s2", status: "error", children: [{ id: "s3", status: "running", children: [] }] },
@@ -129,9 +129,9 @@ test("输入框底栏的运行状态：数失败、等你处理，写总时长�
   assert.equal(renderToStaticMarkup(h(RunStatusBar, { running: false, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null })), "");
   const html = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 2, failed: 1, awaiting: 1 }, startedAt: Date.now() - 63_000, scrollRoot: null }));
   assert.match(html, /运行中 · 1 分 0[34] 秒/);
-  assert.match(html, /1 个失败/);
+  assert.doesNotMatch(html, /个失败/);
   assert.match(html, /1 项等你处理/, "确认与提问一起算（交互卡片 §15）");
-  assert.equal((html.match(/<button/g) ?? []).length, 3);
+  assert.equal((html.match(/<button/g) ?? []).length, 2);
   assert.doesNotMatch(html, /animate-spin|role="status"|aria-live/);
   const idle = renderToStaticMarkup(h(RunStatusBar, { running: true, counts: { running: 0, failed: 0, awaiting: 0 }, startedAt: null, scrollRoot: null }));
   assert.match(idle, /运行中/);

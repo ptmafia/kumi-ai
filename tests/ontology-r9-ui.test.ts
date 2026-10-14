@@ -44,8 +44,8 @@ test("输入框底栏：运行状态可以收缩，放不下时先截用时", as
   assert.ok(bar, html);
   assert.match(bar![1], /\bshrink\b/);
   assert.doesNotMatch(bar![1], /shrink-0/);
-  // 放不下时先截「运行中 · 用时」，失败、待处理不收缩
+  // 放不下时先截「运行中 · 用时」，待处理不收缩（底栏不写失败数：运行没结束时的失败都是中途的，calm-failures.test.ts）
   assert.match(html, /data-run-status-part="running" class="[^"]*min-w-0 shrink overflow-hidden/);
-  assert.match(html, /data-run-status-part="failed" class="[^"]*shrink-0/);
+  assert.doesNotMatch(html, /data-run-status-part="failed"/);
   assert.match(html, /data-run-status-part="awaiting" class="[^"]*shrink-0/);
 });

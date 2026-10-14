@@ -12,13 +12,16 @@ export function memoryNoticeText(count: number): string {
 /** 一行安静的提示（可静态渲染测试）：图标 + 已更新记忆 + 管理 */
 export function MemoryNoticeLine({ count, onManage }: { count: number; onManage: () => void }) {
   return (
-    <div role="status" data-memory-notice className="mb-2 flex items-center justify-center gap-1.5 text-caption text-ink-3">
-      <BookmarkCheck aria-hidden className="size-3.5 shrink-0" />
-      <span>{memoryNoticeText(count)}</span>
-      <span aria-hidden>·</span>
-      <button type="button" className="underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={onManage}>
-        {t("管理记忆")}
-      </button>
+    // 独立的小条（有底色和边框）：输入框上方紧挨着被裁掉的消息内容，没有底色时看起来像压在表格表头上（走查 s6）
+    <div role="status" data-memory-notice className="mt-2 mb-2 flex justify-center">
+      <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-full border border-border-soft bg-surface px-3 py-1 text-caption text-ink-3">
+        <BookmarkCheck aria-hidden className="size-3.5 shrink-0" />
+        <span>{memoryNoticeText(count)}</span>
+        <span aria-hidden>·</span>
+        <button type="button" className="rounded-sm underline-offset-2 outline-none hover:text-ink hover:underline focus-visible:shadow-focus" onClick={onManage}>
+          {t("管理记忆")}
+        </button>
+      </span>
     </div>
   );
 }

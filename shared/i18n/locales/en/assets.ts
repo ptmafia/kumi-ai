@@ -350,5 +350,6 @@ const dict: Record<string, string> = {
   "正在执行环境里启动项目…": "Starting the project in the execution environment…",
   "在执行环境里运行这个项目并预览，约 30 分钟没人查看会自动关闭。": "Runs this project in an execution environment for preview. It closes automatically after about 30 minutes without viewers.",
   "正在准备执行环境…": "Preparing the execution environment…",
+  "来源已删除": "Source deleted",
 };
 export default dict;

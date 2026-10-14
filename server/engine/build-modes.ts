@@ -18,7 +18,7 @@ import { audit, fail, type Context } from "../store";
 import { emit } from "../runtime.ts";
 import { parseSessionBuild, SESSION_BUILD_KINDS } from "../../shared/assistant.ts";
 import type { AgentConfig, SessionBuild, SessionBuildKind } from "../../shared/types.ts";
-import type { KumiTool } from "./agent-types.ts";
+import { SKILL_RESULT_LIMITS, type KumiTool } from "./agent-types.ts";
 import type { ToolContext } from "./tools";
 import { isDefaultCoreName } from "../../shared/ontology/core-titles.ts";
 
@@ -682,6 +682,7 @@ export function compileBuildModeTools(tc: ToolContext, kit: BuildToolKit): KumiT
   const start: KumiTool<ToolContext, typeof startParams, Record<string, never>> = {
     name: START_BUILD,
     label: "进入搭建模式",
+    outputLimits: SKILL_RESULT_LIMITS,
     description:
       START_BUILD_DESCRIPTION + (allowed.includes("mcp") ? "" : "这个用户不是工作空间所有者：mcp 调了也会被拒，遇到 mcp 类请求直接说明要请所有者来接入。"),
     parameters: startParams,

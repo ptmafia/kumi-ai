@@ -27,7 +27,7 @@ import { taskTitleTool } from "./task-title.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
-import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
+import { SKILL_RESULT_LIMITS, type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
@@ -1167,6 +1167,7 @@ export async function compileTools(
     > = {
       name: "load_skill",
       label: "加载技能",
+      outputLimits: SKILL_RESULT_LIMITS,
       description:
         "按名称读取已绑定技能的完整说明和文件列表。做相关任务前先加载对应的技能。",
       parameters: loadSkillParams,

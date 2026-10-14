@@ -33,6 +33,8 @@ export type KumiToolLike<TToolContext> = {
    * 但重跑会按任务拥有的子会话与 requestId 找回同一个子运行（恢复批 V3），不会再委派一次。
    */
   durableReplay?: "safe" | "unsafe";
+  /** 结果的大小上限（pi-durable 默认 50KB，超出从尾部截掉）：带整份技能说明的结果（start_build、load_skill）要放宽 */
+  outputLimits?: { maxBytes?: number; maxLines?: number };
   /** pi-durable 原生工具：用 registration，api.env 换成 env(toolContext)（{ error } 时返回 isError 结果） */
   durable?: { registration: ToolRegistration<any, any>; env(toolContext: TToolContext): Promise<ExecutionEnv | { error: string }> };
   label?: string;
@@ -137,6 +139,7 @@ export function toDurableTool<TToolContext>(
     parameters: tool.parameters as any,
     replay,
     ...(tool.executionMode ? { executionMode: tool.executionMode } : {}),
+    ...(tool.outputLimits ? { outputLimits: tool.outputLimits } : {}),
     ...(tool.prepareArguments ? { prepareArguments: tool.prepareArguments as (args: unknown) => any } : {}),
     async execute(args, api, context) {
       const tc = (options.contextFor ? await options.contextFor(String(api.conversationId), context) : undefined) ?? toolContext;

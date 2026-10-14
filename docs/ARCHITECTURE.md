@@ -115,7 +115,7 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 
 ## Agent Skills
 
-Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。
+Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。带整份技能正文的结果（`load_skill`、`start_build`）上限放宽到 256KB（`SKILL_RESULT_LIMITS`，pi-durable 默认 50KB 会从尾部截掉，ontology-builder 合流后超过了 50KB）。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。
 
 Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确保工作空间里装着内置技能 `skill-creator`（源文件在 `server/engine/builtin-skills/`，`npm run gen:skills` 内嵌进 `builtin-skills.generated.ts`，`frontmatter.metadata.builtin = "true"`，不进 Agent 的 `skillIds`、按开关授权；是不是内置技能前后端、Kumi 有效配置只用一个判定 `shared/builtin-skills.ts` 的 `isBuiltinSkillRecord`——名字在内置清单 `ALL_BUILTIN_SKILL_NAMES` 里且带这个标记；上传 / `create_skill` 保存的技能剥掉 `metadata.builtin`，也不能用内置技能名），并编译需确认的 `create_skill` 工具：从沙箱目录（`source_dir`）或直接给出的文件表打包，走与上传 ZIP 相同的校验（`saveSkillFiles`），同名可 `replace_existing` 覆盖（留版本），保存后绑定到当前 Agent，并更新本次运行的技能表、系统提示词与沙箱 `skills/` 目录，当场可用。
 

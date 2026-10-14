@@ -21,11 +21,13 @@
 // emit() 则不同——它已经是 server/engine/approval.ts（Task 6）在用的同一个从
 // ../runtime 导入的函数，事件层还没统一收编（计划里的 Task 12 才做），这里跟 Task 6
 // 保持一致的临时状态，而不是另起一份。
+import { connectionFailureView } from "../../shared/tool-error.ts";
+import { refuseLeaks } from "./text-guard.ts";
 import { taskTitleTool } from "./task-title.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
-import { type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
+import { SKILL_RESULT_LIMITS, type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
 import { prepareJsonArgs } from "../../shared/tool-args.ts";
@@ -55,7 +57,7 @@ import { readSandboxDirFiles, readSandboxPath, storeAssetBytes } from "./assets"
 import { planAppPublish, publishFilesAsApp, publishSettingsFor, readSandboxManifest, TOOLS_PATH } from "./cloudflare-publish";
 import { previewHandle, servedDir, slotBindings } from "./apps/preview-app";
 import { publishAppPreview } from "./apps/publish-preview";
-import { undeclaredScopesInCode } from "./apps/manifest";
+import { scopeLabel, undeclaredScopesInCode } from "./apps/manifest";
 import { isVendorHostedUrl } from "../../shared/hosted-url.ts";
 import { appsWithToolsFor, autoInstallForCreator, refOf } from "./apps/installs";
 import { captureSource, NOTES_FILE, openProject } from "./apps/project";
@@ -74,7 +76,7 @@ import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { deferIntegrationTools, deferMcpTools, deferredToolNames, type DeferredGroup, type McpToolMeta } from "./deferred-tools";
-import { compileBuildModeTools, setBuildTarget } from "./build-modes.ts";
+import { activeBuild, buildKindsFor, compileBuildModeTools, enterBuildInRun, reopenableAgent, reopenableApp, setBuildTarget } from "./build-modes.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
@@ -87,7 +89,7 @@ import { connectMcp, type McpConnectOptions } from "../mcp";
 import { computeActionId } from "./approval";
 import { runOf } from "./run-context";
 import { integrationToolName, type AgentConfig, type IntegrationConfig, type Resource, type SkillConfig } from "../../shared/types";
-import { msg, stripContext } from "../../shared/i18n/index.ts";
+import { msg, stripContext, translate } from "../../shared/i18n/index.ts";
 import { MEMORY_CATEGORIES, MEMORY_CATEGORY_LABEL, normalizeCategory } from "../../shared/personal-memory.ts";
 import { callIntegration, callIntegrationAudited } from "../integrations/engine";
 import { connectionOf } from "../integrations/credentials";
@@ -105,6 +107,7 @@ import { compileOntologyImportTools } from "../ontology/import-tools.ts";
 import { compileOntologyBuilderTools } from "../ontology/builder-tools.ts";
 import { compileOntologyProposeTools } from "../ontology/change-tools.ts";
 import { compileMcpBuildTools } from "./mcp-build-tools.ts";
+import { compileAgentBuildTools } from "./agent-build-tools.ts";
 import { startupStep } from "./run-startup.ts";
 
 
@@ -1114,7 +1117,7 @@ async function addPersonalMemoryTools(tc: ToolContext, cfg: AgentConfig, tools: 
       const p = params as { content: string; category?: string; title?: string; scope?: "personal" | "agent" };
       if (p.scope === "agent" && oldRemember) return oldRemember.execute(toolCallId, { title: p.title || p.content.slice(0, 40), content: p.content }, onUpdate, toolContext, invocation, context);
       await recheck(context);
-      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90 }, Date.now());
+      const w = await store.writeMemory(owner, { content: p.content, category: p.category ?? "other", sourceSessionId: tc.sessionId, origin: "agent", confidence: 90, userText: toolContext.userText }, Date.now());
       if (!w.ok) return { ...textResult({ saved: false, reason: w.reason, message: store.rejectMessage(w.reason) }), isError: true };
       emit(toolContext.ctx, toolContext.runId, "memory_saved", { id: w.id, name: p.content.slice(0, 40), personal: true, ...(w.action === "updated" ? { updated: true } : {}) });
       return textResult({ saved: true, scope: "personal", id: w.id, ...(w.action === "updated" ? { updated: true } : {}) });
@@ -1164,6 +1167,7 @@ export async function compileTools(
     > = {
       name: "load_skill",
       label: "加载技能",
+      outputLimits: SKILL_RESULT_LIMITS,
       description:
         "按名称读取已绑定技能的完整说明和文件列表。做相关任务前先加载对应的技能。",
       parameters: loadSkillParams,
@@ -1332,6 +1336,8 @@ export async function compileTools(
         context,
       ) {
         await checkMemoryWrite(toolContext, context);
+        // 记忆会显示给用户、也带进以后的对话：露了实现细节就退回改写（稳定性反馈 M5）
+        refuseLeaks(toolContext, "remember", "记忆", [{ text: params.title }, { text: params.content }]);
         const title = params.title;
         const existing = (await memoryList(toolContext)).find((x) => x.name === title);
         if (existing) {
@@ -1383,6 +1389,7 @@ export async function compileTools(
         context,
       ) {
         const m = await writableMemory(toolContext, context, params.id);
+        refuseLeaks(toolContext, "update_memory", "记忆", [{ text: params.title }, { text: params.content }]);
         const name = params.title || m.name;
         await updateResource(toolContext.ctx, m.id, name, {
           ...m.data,
@@ -1883,6 +1890,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 按时间的自动化（server/automations/tools.ts）：只给 Kumi 自己的顶层对话；建 / 改一律要确认（确认卡 automation）
+  try {
+    const { compileAutomationTools } = await import("../automations/tools.ts");
+    tools.push(...(await compileAutomationTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 自动化工具编译失败，这次运行不带自动化工具：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   // 搭建模式（server/engine/build-modes.ts）：只给 Kumi 自己回答的顶层运行（不是评估）；进入 / 退出时重编译并换工具集（applyBuildTools）
   if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval)
@@ -1897,6 +1911,14 @@ export async function compileTools(
         },
       }),
     );
+
+  // 临时子 Agent（server/engine/subtasks.ts）：Kumi 自己回答的顶层运行把相互独立的几件事同时交给临时助手做
+  try {
+    const { compileSubtaskTools } = await import("./subtasks.ts");
+    tools.push(...(await compileSubtaskTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 并行子任务工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   const subAgents = await subAgentList(tc);
   if (subAgents.length) {
@@ -2137,6 +2159,23 @@ export async function compileTools(
 
   // 接入 MCP（mcp-creator，单一主助手批 2 N2）：开了 mcpCreator 时提供（Kumi 在接入 MCP 的搭建里由有效配置打开）
   if ((memoryCfg as AgentConfig).mcpCreator === true) tools.push(...compileMcpBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 新建 Agent（agent-creator）：开了 agentCreator 时提供（Kumi 在新建 Agent 的搭建里由有效配置打开，server/engine/agent-build-tools.ts）
+  if ((memoryCfg as AgentConfig).agentCreator === true) tools.push(...compileAgentBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 搭建已结束、但这个对话建过 Agent：get_agent / save_agent 照样给，改本会话的 / 用户点名的 Agent 时自动重新进入 Agent 搭建（build-modes.ts reopenableAgent，与 open_app_project 一致）
+  else if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval && buildKindsFor(tc.ctx.role).includes("agent") && reopenableAgent(tc.build))
+    tools.push(
+      ...compileAgentBuildTools(tc, {
+        check,
+        markReadOnly,
+        markIdempotent,
+        textResult,
+        async reopen(t, target) {
+          const r = await enterBuildInRun(t, "agent", target, applyBuildTools);
+          // i18n-ignore：给模型看的说明（工具结果）
+          return r.applied ? "已自动重新进入 Agent 搭建：搭建工具从下一步起都可以用。" : "已自动重新进入 Agent 搭建。";
+        },
+      }),
+    );
 
   // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
   // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。
@@ -2396,6 +2435,10 @@ export async function compileTools(
   // 得到可嵌入用户自家应用的地址，并记成一条 app 资产。对外发布，每次都需要确认。
   // 2026-10-09 起由「能做应用」（appCreator）决定，与内置技能 app-creator 同一个开关（shared/builtin-skills.ts）
   const publishCfg = switchOn(memoryCfg as AgentConfig, "appCreator") && sandboxOn ? await publishSettingsFor(tc.ctx) : undefined;
+  // 搭建已结束、但这个对话做过并发布过的应用：open_app_project 照样给，打开时自动重新进入应用搭建（build-modes.ts reopenableApp）
+  const reopenTarget =
+    !publishCfg && sandboxOn && tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval && buildKindsFor(tc.ctx.role).includes("app") ? reopenableApp(tc.build) : null;
+  const openCfg = publishCfg ?? (reopenTarget ? await publishSettingsFor(tc.ctx) : undefined);
   if (publishCfg) {
     tc.labels.set("publish_app", "发布应用");
     tc.approvalPolicy.set("publish_app", () => true);
@@ -2444,7 +2487,11 @@ export async function compileTools(
         // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发
         const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? []);
         if (undeclared.length)
-          fail(400, "应用代码里用到了 {scopes}，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", { scopes: undeclared.join("、") });
+          // 原因先写权限的显示名（步骤行、发布失败说明给人看的是它；稳定性反馈 C1），标识写在后面给模型照着补
+          fail(400, "应用用到的权限还没申请：{labels}。把这些权限（{scopes}）加进 kumi-app.json 的 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", {
+            labels: undeclared.map((sc) => `「${scopeLabel(sc, { agents: manifest?.agents ?? {}, tables: manifest?.tables })}」`).join("、"),
+            scopes: undeclared.join("、"),
+          });
         // 源码快照（持续迭代）：在改动发布文件之前取，项目根就是发布目录时直接复用
         const source = await captureSource(env, publishDir, found?.dir, files, context);
         if (found?.tools !== undefined) files[TOOLS_PATH] = Buffer.from(found.tools, "utf8");
@@ -2510,7 +2557,9 @@ export async function compileTools(
       },
     };
     tools.push(publishApp);
+  }
 
+  if (openCfg) {
     // 持续迭代：把应用（或团队模板）的源码恢复到沙箱接着改（spec 2026-10-07-app-creation-design.md §2.2）。只写沙箱，不需要确认。
     tc.labels.set("open_app_project", "打开应用源码");
     tc.approvalPolicy.set("open_app_project", () => false);
@@ -2528,6 +2577,7 @@ export async function compileTools(
         await check(toolContext, context);
         // 先认目标、再开沙箱：不是这个对话的应用就不用等沙箱
         // 只打开这个对话的应用、或用户这一轮明确点名 / 在提问卡上选了的应用（2026-10-14 晚复测 P0，server/engine/apps/session-target.ts）
+        let appName: string | undefined;
         if (params.app) {
           const { checkAppTarget, unbuiltTargetNote } = await import("./apps/session-target.ts");
           const { resolveApp } = await import("./apps/project.ts");
@@ -2545,6 +2595,14 @@ export async function compileTools(
           const verdict = await checkAppTarget(toolContext, app);
           if (!verdict.ok) return refusal(verdict.note);
           params = { ...params, app: app.id };
+          appName = app.name;
+        }
+        // 搭建已结束（发布收尾等）：打开本会话的应用 / 用户点名的应用时自动重新进入应用搭建，换上搭建工具（下一步就有 publish_app）
+        let reentered: string | undefined;
+        if (reopenTarget && !activeBuild(toolContext.build) && (params.app || params.template)) {
+          const r = await enterBuildInRun(toolContext, "app", params.app ? { id: params.app, name: appName } : undefined, applyBuildTools);
+          // i18n-ignore：给模型看的说明（工具结果）
+          reentered = r.applied ? "已自动重新进入应用搭建：发布工具从下一步起可以用，改好后照下面的 next 发布新版本。" : "已自动重新进入应用搭建。";
         }
         const env = await sandboxEnvOf(toolContext);
         if (!env)
@@ -2559,6 +2617,7 @@ export async function compileTools(
           : `改 kumi-app.json 里的 name 等成新应用 → ${build} → publish_app { path: "${publishPath}", name: "<新应用名>" }（不传 appId）`;
         return textResult({
           opened: true,
+          ...(reentered ? { reentered } : {}),
           ...opened,
           ...(opened.from === "bundle" ? { note: "这个应用没有保存源码（例如从资产发布的），恢复的是构建产物：直接改这些文件后发布，下次发布就会保存源码。" } : {}),
           contextHint: opened.context.notesMissing
@@ -3024,8 +3083,10 @@ function lazyMcpConnection(tc: ToolContext, r: Resource<McpConfig>, tools: McpCo
         if (closed) throw new Error("MCP 连接已关闭");
         const reason = redactSecrets(e instanceof Error ? e.message : String(e));
         console.warn(`[mcp] 连接 MCP 服务器「${r.name}」失败：` + reason);
-        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}` });
-        throw new Error(`MCP 服务「${r.name}」连接失败：${reason.slice(0, 500)}`);
+        // 给人看的原因是人话（shared/tool-error.ts connectionFailureView，稳定性反馈 M7）；原文只在日志与给模型的第二句里
+        const human = connectionReason(reason);
+        if (tc.runId) emit(tc.ctx, tc.runId, "run_notice", { text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${human}` });
+        throw new Error(`MCP 服务「${r.name}」连接失败：${human}。原始信息：${reason.slice(0, 500)}`);
       },
     );
     pending = p;
@@ -3100,7 +3161,7 @@ export async function compileAllTools(
       // 用户在会话里也要看到（与沙箱不可用同一种提示）；子 Agent 的工具集没有自己的 runId，只记日志
       if (tc.runId)
         emit(tc.ctx, tc.runId, "run_notice", {
-          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${reason.slice(0, 300)}`,
+          text: `MCP 服务「${r.name}」连接失败，本次运行无法使用它的工具：${connectionReason(reason)}`,
         });
       continue;
     }
@@ -3241,4 +3302,10 @@ export async function applyBuildTools(tc: ToolContext): Promise<boolean> {
 export function withJsonArgs<T extends KumiTool<ToolContext>>(tools: T[]): T[] {
   for (const t of tools) if (!t.prepareArguments) t.prepareArguments = (raw: unknown) => prepareJsonArgs(t.parameters, raw) as any;
   return tools;
+}
+
+/** 连接失败的原因 → 人话（简体中文原文，前端 serverText 按语言出；认不出的给通用一句） */
+function connectionReason(raw: string): string {
+  const v = connectionFailureView(raw);
+  return translate("zh", v.key, v.params);
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
@@ -18,6 +18,7 @@ import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { useAppHost } from "./useAppHost";
 import { fixAppPermission } from "./api";
+import { watchNewerVersion } from "./appFreshness";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/app/pageTitle";
 
@@ -66,6 +67,24 @@ export function AppPage({
     setBindings({});
     void load();
   }, [load]);
+  // 在会话里发布了新版本、应用页一直开着：回到前台时取一次详情，版本变新就换上（AppFrame 的 key 带版本号，会重新加载）
+  const versionRef = useRef(0);
+  versionRef.current = detail?.version ?? 0;
+  useEffect(
+    () =>
+      watchNewerVersion({
+        fetch: () => api<AppDetail>(`/apps/${encodeURIComponent(appRef)}`),
+        current: () => versionRef.current,
+        onNewer: (d) => {
+          if (!versionRef.current) return;
+          setDetail(d);
+          toast.success(t("「{name}」已更新到 v{n}，已重新加载", { name: d.name, n: d.version }));
+        },
+        win: window,
+        doc: document,
+      }),
+    [appRef],
+  );
 
   const confirm = async () => {
     if (!detail) return;

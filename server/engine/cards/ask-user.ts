@@ -23,6 +23,7 @@ import { buildStepOf } from "../../ontology/build/session-step.ts";
 import { coreSettingsSettled, decisionNumberRefusal, sessionScenario } from "../../ontology/build/session-build.ts";
 import { translate } from "../../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../../shared/types";
+import { buildKindChoiceKey } from "../../../shared/assistant.ts";
 import type { ToolContext } from "../tools";
 
 export const ASK_USER = "ask_user";
@@ -60,6 +61,8 @@ const REPLY_KEY = "$reply";
 const PENDING_NOTE = "pending 里的题用户选了「先按推荐，之后再看」：按推荐值继续，记为待定（update_build_progress 里 pending: true），基准问题评估时标出受影响的题";
 // i18n-ignore：给模型看的固定句子（中文，模型按用户语言回复）
 const NOBODY = "没人回答：按最合理的假设继续，并在最终回复里列出你做的假设";
+// i18n-ignore：给模型看的说明
+const NOBODY_BUILD = "用户没有选做成哪一种：不要替他选、不要进入任何搭建，照常回答他能问的部分；他之后说了要哪一种再进入。";
 
 const params = Type.Object({
   title: Type.String({ maxLength: 80, description: "问题本身，例如「这次活动更看重什么？」" }),
@@ -197,7 +200,7 @@ function resultOf(actionId: string, q: QuestionArgs, o: Outcome | { kind: "eval"
   const pending = answered ? ((o as { pending?: string[] }).pending ?? []) : [];
   const content = answered
     ? { answered: true, values: (o as { values: FormValues }).values, ...(pending.length ? { pending, pendingNote: PENDING_NOTE } : {}) }
-    : { answered: false, reason, note: NOBODY };
+    : { answered: false, reason, note: buildKindChoiceKey(q.form) ? NOBODY_BUILD : NOBODY };
   const status: QuestionDetails["status"] = answered ? "answered" : o.kind === "skipped" ? "skipped" : o.kind === "timeout" || o.kind === "cancelled" ? "expired" : o.kind === "unavailable" ? "unavailable" : "expired";
   const details: QuestionDetails = {
     kind: "question",
@@ -313,10 +316,16 @@ export function askUserTool(): KumiTool<ToolContext, typeof params, QuestionDeta
           throw new Error(choice);
         }
       }
+      // 提问卡上给人看的文字露了实现细节（所有场景，稳定性反馈 I2）：当场退回改写（工具层，不占运行保护的提醒名额）
+      const { questionTexts, refuseLeaks } = await import("../text-guard.ts");
+      refuseLeaks(tc, ASK_USER, "提问卡", questionTexts({ title: p.title, description: p.description && builder ? stripTechIds(p.description).text : p.description, form: norm.schema }));
       rejections.delete(tc);
       lastOrders.delete(tc);
       // 搭建的提问：说明里括号带的字段名去掉（复测 P1-3；选项里的挪进选项说明，repairDecisionForm）
       const description = p.description && builder ? stripTechIds(p.description).text : p.description;
+      // 「做成哪一种搭建」：不预选（去掉 default），由用户自己点
+      const kindKey = buildKindChoiceKey(norm.schema);
+      if (kindKey) delete (norm.schema.properties[kindKey] as { default?: unknown }).default;
       const q: QuestionArgs = { title: p.title, ...(description ? { description } : {}), form: norm.schema, ...(p.submitLabel ? { submitLabel: p.submitLabel } : {}), allowSkip: p.allowSkip !== false };
       const aid = computeActionId(tc.runId, toolCallId, ASK_USER, p);
       return resultOf(aid, q, await askHuman(tc, aid, toolCallId, q));

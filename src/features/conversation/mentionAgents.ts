@@ -69,7 +69,8 @@ export function responderOf(o: {
   const name = live?.name ?? o.runAgent?.agentName ?? (o.mention?.id === id ? o.mention.name : undefined) ?? (o.main?.id === id ? o.main.name : undefined);
   if (!name) return null;
   // kumi：主助手 Kumi 回答，署名画品牌标志（一致性审查附录 A-16）
-  const kumi = (live?.data as { system?: string } | undefined)?.system === "kumi";
+  // 找不到这个 Agent（Kumi 不在可点名列表里）时按主助手判断：回答者就是主助手、且主助手是 Kumi
+  const kumi = ((live ?? (o.main?.id === id ? o.main : undefined))?.data as { system?: string } | undefined)?.system === "kumi";
   return { id, name, ...(live?.data?.color ? { color: live.data.color } : {}), ...(live?.data?.avatar ? { avatar: live.data.avatar } : {}), ...(kumi ? { kumi } : {}), mentioned: !!o.main && id !== o.main.id };
 }
 

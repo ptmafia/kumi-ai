@@ -244,6 +244,8 @@ export function runEventEffect(e: RunEvent, boundary: FreshBoundary): RunEventEf
   if (!isFresh(e, boundary)) return null;
   if (e.type === "memory_saved") return { type: "memorySaved", name: String(e.data?.name ?? "") };
   if (e.type === "artifact_created") return { type: "artifactCreated" };
+  // Kumi 新建 / 改了 Agent（save_agent）：刷新资源，@ 选择器里马上就有它（与产出资产同一个安静刷新）
+  if (e.type === "agent_saved") return { type: "artifactCreated" };
   if (e.type === "skill_created") return { type: "skillCreated", name: String(e.data?.name ?? ""), replaced: e.data?.replaced === true };
   return null;
 }

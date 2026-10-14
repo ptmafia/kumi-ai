@@ -11,6 +11,7 @@ import {
   BookOpen,
   Bot,
   Brain,
+  AlarmClock,
   Cable,
   ClipboardCheck,
   Cpu,
@@ -57,6 +58,7 @@ export const KIND_ICON: Record<AssetKind, LucideIcon> = {
   evalset: ListChecks,
   review: ClipboardCheck,
   ontology: Network,
+  automation: AlarmClock,
 };
 
 export type FileIconKind = "archive" | "pdf" | "document" | "spreadsheet" | "presentation" | "image" | "code" | "audio" | "video" | "text" | "generic";

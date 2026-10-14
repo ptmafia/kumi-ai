@@ -74,10 +74,13 @@ export type TableInfo = {
 export type TablesApi = { list(): Promise<TableInfo[]>; table<T = Record<string, unknown>>(name: string): TableApi<T> } & { [name: string]: TableApi<any> };
 export type ChatEvent =
   | { kind: "delta"; text: string }
+  /** 前面推过的文字作废，当前回答的全文是 text（过程话被撤回、旧回答被重写替换时） */
+  | { kind: "reset"; text: string }
   | { kind: "tool"; name: string; status: "started" | "finished"; isError?: boolean }
   | { kind: "approval_pending"; actionId: string; name: string }
   | { kind: "approval_decided"; actionId: string; approved: boolean };
-export type ChatResult = { sessionId: string; runId: string; status: "completed" | "failed" | "cancelled" | string; text: string; error?: string };
+/** text：最终回答（与 Kumi 界面同一口径）；error：给人看的一句原因，errorDetail：原始信息（排查用，不直接给使用者看） */
+export type ChatResult = { sessionId: string; runId: string; status: "completed" | "failed" | "cancelled" | string; text: string; error?: string; errorDetail?: string };
 export type AssetSummary = { id: string; name: string; format: "html" | "file" | "app"; mimeType?: string; size?: number; url?: string; updatedAt: number };
 /** kumi.assets.search 的一条结果 */
 export type AssetHit = { id: string; kind: AssetKind; name: string; folder?: string; updated: string; description?: string; snippet?: string; matched: string[] };
@@ -193,7 +196,8 @@ export type Kumi = {
   invoke<T = unknown>(capability: string, args?: unknown, o?: { onChunk?: (chunk: unknown) => void; signal?: AbortSignal }): Promise<T>;
   user: { get(): Promise<{ user: { id: string; name: string }; workspace: { id: string; name: string }; role: "owner" | "editor" | "viewer" }> };
   agents: {
-    chat(slot: string, input: string, o?: { sessionId?: string; onDelta?: (text: string) => void; onEvent?: (e: ChatEvent) => void; signal?: AbortSignal }): Promise<ChatResult>;
+    /** onText 收到当前回答的全文（会撤回过程话、被替换的旧回答，显示用它）；onDelta 只是追加的增量 */
+    chat(slot: string, input: string, o?: { sessionId?: string; onText?: (answer: string) => void; onDelta?: (text: string) => void; onEvent?: (e: ChatEvent) => void; signal?: AbortSignal }): Promise<ChatResult>;
   };
   data: { user: DataApi; shared: DataApi };
   /** 结构化数据表：kumi.tables.<表名>.insert / query / aggregate …（表在 kumi-app.json 的 tables 里声明） */

@@ -5,6 +5,7 @@ import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type Me
 import { countMismatch, type CountFact, type GroupValues } from "../../shared/ontology/count-claims.ts";
 import { basisFamilies } from "./basis.ts";
 import { measureOf, type OntologyRuntime } from "./runtime.ts";
+import { runOf } from "../engine/run-context.ts";
 
 type Msg = { role?: string; toolName?: string; content?: unknown };
 const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
@@ -12,6 +13,14 @@ const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArra
 /** 每次运行算过的指标数（compute_metric 成功后记；运行保护在回答结束时核对）。只留最近的 500 次运行 */
 const byRun = new Map<string, MetricNumbers[]>();
 export function noteComputed(runId: string, result: unknown): void {
+  // 子 Agent / 临时子任务（run_subtasks）算出的数也记到各级父运行上：父运行的回答引用子任务交回的数时照样能核对（不会因为父运行自己没算过而漏核或误判）
+  const seen = new Set<string>();
+  for (let id: string | undefined = runId; id && !seen.has(id); id = runOf(id)?.parentRunId) {
+    seen.add(id);
+    noteComputedOn(id, result);
+  }
+}
+function noteComputedOn(runId: string, result: unknown): void {
   const n = metricResultNumbers(result);
   if (!runId || !n) return;
   byRun.set(runId, [...(byRun.get(runId) ?? []), n]);

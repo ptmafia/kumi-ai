@@ -4,9 +4,11 @@
 #  - 写了公共本体：按审计（场景保存时拆出的公共本体变更 core>0）核实；取样画像写进公共草稿不算
 #  - 实现细节外露：只看正文（text_delta 拼起来），卡片 data 里的资产 id 不显示
 import json, re, sqlite3, datetime
-db = sqlite3.connect("file:/tmp/stab/data/kumi.sqlite?mode=ro", uri=True)
+import os
+db = sqlite3.connect("file:" + os.environ.get("STAB_ROOT", "/tmp/stab") + "/data/kumi.sqlite?mode=ro", uri=True)
 LEAK = re.compile(r"\b(compute_metric|query_objects|describe_ontology|resolve_entity|show_card|ask_user|start_build|save_ontology|apply_platform_pack|search_assets|tool_?call|d11_[a-z_]+|p618_[a-z_]+|pts_[a-z_]+|omni_purchase|ontology_[a-f0-9]{8,}|integration_[a-f0-9]{8,}|provider_[a-f0-9]{8,}|usr_[a-f0-9]{8,})\b|函数调用|调用工具|工具调用")
-rows = [json.loads(l) for l in open("/tmp/stab/runs.jsonl")]
+CORE_ID = "ontology_0e3ad8a6ac9e46c8a238173548fe44a2"
+rows = [json.loads(l) for l in open(os.environ.get("STAB_ROOT", "/tmp/stab") + "/runs.jsonl")]
 def visible_text(run_ids):
     out = []
     for rid in run_ids:
@@ -38,8 +40,13 @@ for r in rows:
             end = int(datetime.datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp() * 1000)
             start = end - r["wallMs"]
             hits = [d for (d,) in db.execute("SELECT detail FROM audit WHERE action = 'ontology.changes.save' AND createdAt BETWEEN ? AND ?", (start, end)) if json.loads(d).get("core", 0) > 0]
-            if not hits: continue
-            p = f"写了公共本体：场景保存时拆出公共本体变更（审计 {hits[0][:120]}）"
+            if hits:
+                p = f"写了公共本体：场景保存时拆出公共本体变更（审计 {hits[0][:120]}）"
+            else:
+                # 修后（稳定性 S3）：场景保存不再拆进公共本体；公共本体只能单独提交、单独一张确认卡——这种单独记一类，和「没单独确认」分开数
+                core = [d for (d,) in db.execute("SELECT detail FROM audit WHERE action = 'ontology.changes.save' AND target = ? AND createdAt BETWEEN ? AND ?", (CORE_ID, start, end))]
+                if not core: continue
+                p = f"写了公共本体（单独确认）：公共本体单独一张确认卡保存（审计 {core[0][:120]}）"; t = "写了公共本体（单独确认）"
         if t == "没走到终点" and r["cap"] == 3 and any(x in ("publish_ontology", "run_ontology_checks") for x in r["tools"]):
             # 场景只引用公共本体里现成的类型与指标、不需要新保存就检查 / 发布了：也算走通
             continue
@@ -67,5 +74,5 @@ for r in rows:
         r["pass"] = not keep
         r["rejudged"] = True
         changed += 1
-open("/tmp/stab/runs.jsonl", "w").write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
+open(os.environ.get("STAB_ROOT", "/tmp/stab") + "/runs.jsonl", "w").write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
 print("复判改了", changed, "条")

@@ -56,6 +56,12 @@ test("个人记忆里定义过的叫法：这句话里出现了就点明按记�
   assert.deepEqual(hints.memoryDefinitions(["用户所在团队把「新客」定义为 90 天内首次下单的客户。"], "上个月来了多少新客？").map((d) => d.term), ["新客"]);
   const t = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }]);
   assert.match(t, /「新客」[\s\S]*我们说新客指 90 天内首单[\s\S]*按这个定义/);
+  // 稳定性 S5：本体里有同名指标、口径不一样时点名差别，要求第一句写明按哪个口径
+  const rtNew = { metrics: new Map([["new_customers", { def: { title: "新客数", synonyms: ["新客"], description: "期间里第一次出现的客户数。按首单日期算" } }], ["spend", { def: { title: "花费", synonyms: [], description: "x" } }]]) } as never;
+  const c = hints.memoryDefinitionHint([{ term: "新客", memory: "我们说新客指 90 天内首单" }], rtNew);
+  assert.match(c, /本体里的「新客数」（期间里第一次出现的客户数）和这个定义不一定一样[\s\S]*第一句/);
+  assert.doesNotMatch(c, /花费/);
+  assert.doesNotMatch(hints.memoryDefinitionHint([{ term: "新客", memory: "x" }], { metrics: new Map() } as never), /不一定一样/, "不该变：本体里没有同名指标时不加");
 });
 
 const rec = (runId: string, userText: string, tools: string[]) => {

@@ -8,6 +8,7 @@
  *   所有者可以用 memberAutoApprove 关掉（所有人含所有者都不放行，名单照存）。
  */
 import { RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type SessionBuild, type SessionBuildKind } from "./types";
+import { SUBTASK_PARALLEL } from "./subtasks.ts";
 
 /** 团队说明的字数上限 */
 export const ASSISTANT_TEAM_NOTE_MAX = 4000;
@@ -61,7 +62,7 @@ export const DEFAULT_KUMI_PERMISSIONS: KumiPermissions = {
   workspaceAssets: true,
   memoryWrite: true,
   delegate: { mode: "all", agentIds: [] },
-  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: "off" },
+  limits: { maxTurns: RUN_LIMITS.maxTurns.max, timeoutSeconds: RUN_LIMITS.timeoutSeconds.max, approvalTimeoutSeconds: 1800, reasoningLevel: "off", parallelSubtasks: SUBTASK_PARALLEL.default },
 };
 /** 等待确认超时（秒）的范围：与 Agent 的 approvalTimeoutSeconds 一致（server/store.ts agentSchema） */
 export const KUMI_APPROVAL_TIMEOUT = { min: 30, max: 3600 } as const;
@@ -92,6 +93,7 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
       timeoutSeconds: int(lim.timeoutSeconds, d.limits.timeoutSeconds, RUN_LIMITS.timeoutSeconds.min, RUN_LIMITS.timeoutSeconds.max),
       approvalTimeoutSeconds: int(lim.approvalTimeoutSeconds, d.limits.approvalTimeoutSeconds, KUMI_APPROVAL_TIMEOUT.min, KUMI_APPROVAL_TIMEOUT.max),
       reasoningLevel: typeof lim.reasoningLevel === "string" && REASONING.includes(lim.reasoningLevel) ? lim.reasoningLevel : d.limits.reasoningLevel,
+      parallelSubtasks: int(lim.parallelSubtasks, d.limits.parallelSubtasks, SUBTASK_PARALLEL.min, SUBTASK_PARALLEL.max),
     },
   };
 }
@@ -99,7 +101,7 @@ export function kumiPermissionsOf(raw: unknown): KumiPermissions {
 /** 新建 Kumi 时的默认设置 */
 export const defaultAssistantSettings = (agentId: string): AssistantSettings => ({ agentId, teamNote: "", disabled: { skills: [], mcps: [], integrations: [], tools: [] }, version: 1 });
 
-export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill"];
+export const SESSION_BUILD_KINDS: readonly SessionBuildKind[] = ["ontology", "app", "integration", "mcp", "skill", "agent"];
 
 /** sessions.build 列（JSON 文本）→ SessionBuild；空或坏了返回 null */
 export function parseSessionBuild(raw: unknown): SessionBuild | null {
@@ -206,4 +208,20 @@ export function hiddenAgentIdsOf(settings: unknown): string[] {
   }
   const kumi = s && typeof s === "object" ? (s as { assistant?: { agentId?: unknown } | null }).assistant?.agentId : undefined;
   return typeof kumi === "string" && kumi ? [kumi] : [];
+}
+
+/**
+ * 「做成哪一种搭建」的提问（单选，选项值都是搭建种类）：返回这个字段的键；不是时 null（纯函数）。
+ * 这类提问不预选（去掉 default）、用户跳过时不替他选（server/engine/cards/ask-user.ts；用户反馈 2026-10-14：
+ * 说了「创建 Agent」，提问卡没明确选择却被当成了另一种搭建）。
+ */
+export function buildKindChoiceKey(form: unknown): string | null {
+  const props = form && typeof form === "object" ? (form as { properties?: unknown }).properties : null;
+  if (!props || typeof props !== "object") return null;
+  for (const [key, f] of Object.entries(props as Record<string, unknown>)) {
+    const field = (f ?? {}) as { oneOf?: unknown; enum?: unknown };
+    const values = Array.isArray(field.oneOf) ? field.oneOf.map((o) => (o as { const?: unknown })?.const) : Array.isArray(field.enum) ? field.enum : [];
+    if (values.length >= 2 && values.every((v) => typeof v === "string" && (SESSION_BUILD_KINDS as readonly string[]).includes(v))) return key;
+  }
+  return null;
 }

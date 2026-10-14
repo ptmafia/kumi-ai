@@ -19,8 +19,9 @@ import { Sessions } from "../db/entities.ts";
 import { runOf } from "../engine/run-context";
 import { schedulerNow } from "../engine/scheduler.ts";
 import { CallRefused } from "../engine/approval";
-import { boundAgents, getOntology, resolveOntologyId } from "./defs.ts";
-import { unitOf } from "./runtime.ts";
+import { boundAgents, getOntology, ontologyData, resolveOntologyId } from "./defs.ts";
+import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { unitOf, type OntologyRuntime } from "./runtime.ts";
 import { canNotifyOthers, checkRuleDraft, computeHits, createRule, getRule, rulesOf, setRuleStatus, updateRule, type RuleRecord } from "./rules.ts";
 import { previewBaseline, rulePreview } from "./rule-preview.ts";
 import type { OntologyToolKit } from "./tools.ts";
@@ -104,6 +105,12 @@ const updateParams = Type.Object({
   ...ruleFields,
 });
 const pauseParams = Type.Object({ id: Type.String({ description: "规则 id（list_rules 查）" }), resume: Type.Optional(Type.Boolean({ description: "true = 恢复运行" })) });
+/** 写规则句子用的目录：这个本体的单元定义（场景时带上公共本体）；运行时里没有它、也没有公共本体时用 fallback（再没有就空定义），不抛空指针 */
+export function ruleCatalog(rt: OntologyRuntime, id: string, fallback?: OntologyDef | null): { def: OntologyDef; core: OntologyDef | null } {
+  const u = unitOf(rt, id);
+  return { def: u?.def ?? rt.core?.def ?? fallback ?? emptyDef(), core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null };
+}
+
 const listParams = Type.Object({ ontology: Type.Optional(Type.String({ description: "本体 id、core 或场景标识；不写 = 绑定的全部" })) });
 
 type CreateArgs = Static<typeof createParams>;
@@ -350,8 +357,9 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
           } catch {
             continue;
           }
-          const u = unitOf(rt, id);
-          const cat = { def: u?.def ?? rt.core!.def, core: u?.layer === "scenario" ? (rt.core?.def ?? null) : null };
+          // 运行时里找不到这个单元、又没装公共本体（稳定性 S7：rt.core 为 null 时空指针）：按本体自己的定义写句子
+          const fallback = !unitOf(rt, id) && !rt.core ? await getOntology(asUser(t.ctx), id, { need: "view" }).then((a) => ontologyData(a).published ?? ontologyData(a).draft ?? null, () => null) : null;
+          const cat = ruleCatalog(rt, id, fallback);
           for (const r of await rulesOf(t.ctx.workspaceId, id)) {
             const mine = r.createdBy === t.ctx.userId;
             const forMe = r.followers.includes(t.ctx.userId);

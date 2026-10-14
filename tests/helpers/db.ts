@@ -228,6 +228,8 @@ const TABLE_ENTITY = {
   onto_rules: "OntoRules",
   onto_rule_states: "OntoRuleStates",
   onto_rule_runs: "OntoRuleRuns",
+  automations: "Automations",
+  automation_runs: "AutomationRuns",
   onto_gaps: "OntoGaps",
   onto_aliases: "OntoAliases",
 } as const;

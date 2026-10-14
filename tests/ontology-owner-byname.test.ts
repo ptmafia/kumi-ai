@@ -112,15 +112,16 @@ test("规则里写 me / me() / $me / 当前用户：认成提的这个人；对�
   assert.match(bad ?? "", /"me"/);
 });
 
-test("确认卡：场景里改公共类型的负责人（拆成公共本体变更）也有「会归给谁」的预览", async () => {
+test("确认卡：改公共类型的负责人（场景里提交的不随场景保存，单独提交公共本体）也有「会归给谁」的预览", async () => {
   const { publishPromo } = await import("./helpers/ontology-live.ts");
   const { changesPreview } = await import("../server/ontology/change-tools.ts");
   const promoId = await publishPromo(ctx);
-  const view: any = await changesPreview({ ctx, runId: "run_none", sessionId: "s_none" } as any, {
-    target: promoId,
-    changes: [{ op: "update", kind: "owner", type: "marketing_initiative", name: "marketing_initiative", value: { byName: "lead", rules: [{ match: { property: "name", prefix: "兜底" }, user: "me" }, { match: { property: "name", prefix: "海淀" }, user: "Chen Qiang" }] } }],
-  });
-  assert.ok(view.data.split, "拆成了公共本体变更");
+  const changes = [{ op: "update", kind: "owner", type: "marketing_initiative", name: "marketing_initiative", value: { byName: "lead", rules: [{ match: { property: "name", prefix: "兜底" }, user: "me" }, { match: { property: "name", prefix: "海淀" }, user: "Chen Qiang" }] } }];
+  // 场景里提交（稳定性 S3）：不随场景保存，退回写明单独提交公共本体
+  await assert.rejects(changesPreview({ ctx, runId: "run_none", sessionId: "s_none" } as any, { target: promoId, changes }), /改的是公共本体[\s\S]*不传 target/);
+  const view: any = await changesPreview({ ctx, runId: "run_none", sessionId: "s_none" } as any, { changes });
+  assert.equal(view.data.layer, "core");
+  assert.ok(view.data.affectsScenarios >= 1, "公共本体的卡写明会影响所有场景");
   const p = view.data.owners?.[0];
   assert.ok(p, JSON.stringify(view.data.owners));
   const ownName = (await repo(Users).findOneBy({ id: OWN }))!.name;

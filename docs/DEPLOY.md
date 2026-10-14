@@ -73,6 +73,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|---|
 | `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
 | `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
+| `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
@@ -279,6 +280,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 - 登录按真实客户端 IP 与邮箱双重限流（需要正确设置 `TRUST_PROXY`）。
 - 公开分享链接默认关闭，由工作空间所有者在「工作空间设置 → 分享」开启；访问按真实客户端 IP 限流（同样依赖 `TRUST_PROXY`），文件一律以附件下载。分享链接与邀请的令牌在访问日志里打码。
 - API Key：只有所有者能创建，角色可选编辑者 / 成员 / 查看者（默认编辑者），并按创建者当前的角色封顶。限定了 Agent 的 Key 只能访问这些 Agent；不限定的编辑者 Key 等同编辑者——可以确认工具调用、改免确认名单（这是 [API.md](API.md) 承诺给外部系统的集成能力），请按最小权限发放、只给需要的 Agent。
+- 系统集成「复制到其他工作空间」：只有源和目标都是调用者为所有者的工作空间才能复制，API Key 不能用；带走全空间凭据前要明确确认，源空间的其他所有者会收到通知；OAuth 令牌不复制（目标要自己授权）；凭据只在服务端解密、重新加密后写入目标，不出现在响应、日志、审计详情和错误里；个人凭据只复制调用者本人的。两边各记审计（源 `integration.copy_out`，目标 `resource.create` / `integration.copy_in`）。
 - 应用发布目前是路径模式（所有应用在同一个域名下），应用之间不是隔离的源；对外开放应用商店前建议改为子域名模式（`CF_PUBLISH_URL_TEMPLATE` 用 `https://{name}.apps.example.com/`，域名与 Kumi 不同站）。
 
 ## 9. 指标

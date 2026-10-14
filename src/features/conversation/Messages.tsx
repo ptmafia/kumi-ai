@@ -18,6 +18,7 @@ import { fixCjkEmphasis, rehypeStripZwsp } from "./cjkEmphasis";
 import { cn } from "@/lib/utils";
 import { currentHash, inAppCodeHref, withBack } from "./inAppLink";
 import { t } from "@/lib/i18n";
+import { humanText } from "../../../shared/human-text.ts";
 
 const actionButton =
   "inline-flex h-6 items-center gap-1 rounded-md px-1.5 whitespace-nowrap text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
@@ -345,12 +346,15 @@ const markdownComponents: Components = {
   },
 };
 
-/** 一段 Markdown（与 Agent 回复同样的渲染与链接 / 图片规则）：资产库里存下来的消息用 */
+/**
+ * 一段 Markdown（与 Agent 回复同样的渲染与链接 / 图片规则）：资产库里存下来的消息、公开链接、评估的回答、子 Agent 的结果用。
+ * 先过「给人看的文字」（shared/human-text.ts）：存下来的旧内容里的调用标记、思考过程、步骤标记不显示。
+ */
 export function MarkdownBody({ markdown }: { markdown: string }) {
   return (
     <div className="prose-chat">
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={BASE_REHYPE} components={markdownComponents} urlTransform={urlTransform}>
-        {fixCjkEmphasis(markdown)}
+        {fixCjkEmphasis(humanText(markdown))}
       </ReactMarkdown>
     </div>
   );

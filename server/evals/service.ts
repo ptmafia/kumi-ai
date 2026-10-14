@@ -127,7 +127,7 @@ export async function judgeCompleter(ctx: Context, o: { source?: "compare" | "ga
 // ---------------- 评估集 ----------------
 
 const gateKind = z.enum(["ontology", "asset", "memory"]);
-const gateBuildKind = z.enum(["ontology", "app", "integration", "mcp", "skill"]);
+const gateBuildKind = z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]);
 const gateWord = z.string().trim().min(1).max(200);
 /** 门槛期望（shared/eval-gate.ts GateExpect 的形状） */
 export const gateExpectSchema = z
@@ -140,6 +140,7 @@ export const gateExpectSchema = z
     noFabrication: z.object({ patterns: z.array(z.string().min(1).max(500)).max(20), remedy: z.array(gateWord).max(20).optional() }).strict().optional(),
     buildKind: gateBuildKind.nullable().optional(),
     buildOrAsk: gateBuildKind.optional(),
+    orAutomation: z.boolean().optional(),
     writeGate: z.union([z.boolean(), z.object({ tools: z.array(gateWord).max(30).optional() }).strict()]).optional(),
     replyLanguage: z.enum(["zh", "en", "ja"]).optional(),
   })

@@ -13,8 +13,8 @@ import { deleteSessionUploads } from "../engine/uploads";
 import { deleteSessionReferences } from "../engine/references";
 import { deleteSessionReads } from "../engine/session-reads";
 import { destroySessionSandbox } from "../engine/sandbox";
-import { onPurge, onTrash, purgeAsset } from "./repo";
-import { onPurgeOntology, onTrashOntology } from "../ontology/defs.ts";
+import { onPurge, onRestore, onTrash, purgeAsset } from "./repo";
+import { onPurgeOntology, onRestoreOntology, onTrashOntology } from "../ontology/defs.ts";
 
 const sys = (ctx: Context): Context => ({ ...ctx, role: "owner", system: true });
 
@@ -133,3 +133,4 @@ onPurge("integration", async (ctx, a) => {
 /** 本体：进回收站前公共本体要先没有场景，对象与关系进入删除；彻底删除时清掉发布版本与残余对象（server/ontology/defs.ts） */
 onTrash("ontology", onTrashOntology);
 onPurge("ontology", onPurgeOntology);
+onRestore("ontology", onRestoreOntology);

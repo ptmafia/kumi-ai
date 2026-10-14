@@ -106,5 +106,8 @@ const dict: Record<string, string> = {
   "会按本体{names}回答": "Kumi answers using ontology {names}",
   "会按{names}等 {n} 套本体回答": "Kumi answers using {names} and {n} ontologies in total",
   "先添加模型连接": "Add a model connection first",
+  "新建 Agent": "New agent",
+  "告诉 Kumi 这个 Agent 做什么、给谁用，它会一步步问你": "Tell Kumi what this agent should do and who it's for — it will walk you through it",
+  "修改 Agent「{name}」": "Change agent “{name}”",
 };
 export default dict;

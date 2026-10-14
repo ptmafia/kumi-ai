@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { readableKey } from "../../../shared/human-text.ts";
 import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
 import { PreviewPanel } from "../cards/PreviewPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -28,10 +29,15 @@ export function splitApprovalName(name: string): { source: string | null; name: 
  * - 找不到这个 Agent（例如已被删除）：才退回按名字拆。
  */
 export function approvalOrigin(
-  a: Pick<PendingApproval, "agentId" | "name">,
+  a: Pick<PendingApproval, "agentId" | "name" | "subtask">,
   sessionAgentId: string,
   agentName: (id: string) => string | undefined,
 ): { source: string | null; label: string } {
+  // 临时子任务的确认：执行的还是 Kumi 自己（agentId 相同），来源是子任务标题
+  if (a.subtask) {
+    const prefix = `${a.subtask} · `;
+    return { source: a.subtask, label: a.name.startsWith(prefix) ? a.name.slice(prefix.length) : a.name };
+  }
   if (a.agentId === sessionAgentId) return { source: null, label: a.name };
   const source = a.agentId ? agentName(a.agentId) : undefined;
   if (!source) {
@@ -62,8 +68,8 @@ function timeoutText(seconds: number) {
 export function ApprovalCard({
   approval,
   source,
-  label: name,
-  summary,
+  label: rawName,
+  summary: given,
   timeoutSeconds,
   canEdit,
   waitingFor = null,
@@ -91,6 +97,9 @@ export function ApprovalCard({
   answerer?: string;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean }) => Promise<void>;
 }) {
+  // 认不出的工具（MCP、自定义工具，稳定性反馈 I10）：标题是人话（标识符转成可读文字），参数收进「查看详情」，不默认摊开原始参数
+  const name = readableKey(rawName);
+  const summary: ApprovalSummary | null = given ?? { title: name, facts: [], code: [] };
   const retry = approval.reason === "retry_after_interrupt";
   // 在等别人确认（只有运行发起人能确认）：标题不写「需要你确认」
   const title = retry ? t("上次执行结果未知，确认再执行一次？") : waitingFor ? t("需要 {who} 确认：{name}", { who: waitingFor, name }) : t("需要你确认：{name}", { name });
@@ -107,7 +116,7 @@ export function ApprovalCard({
   // 修改后执行（交互卡片 §3.7.3）：预览声明了可修改的参数时，确认前可以改
   const preview = approval.preview;
   // 有单独的预览面板（发出去的样子）时，摘要只留一句标题；发布应用的预览直接写进摘要，没有面板
-  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "ontology_enable_action" && preview.component !== "integration_save" && preview.component !== "benchmark_save";
+  const panel = !!preview && preview.component !== "app_publish" && preview.component !== "ontology_enable_action" && preview.component !== "integration_save" && preview.component !== "benchmark_save" && preview.component !== "agent_save";
   const canModify = !!preview?.editable.length && !retry && canEdit;
   const [editing, setEditing] = useState(false);
   const original = isPlainObject(approval.args) ? approval.args : {};
@@ -170,7 +179,7 @@ export function ApprovalCard({
         <h3 className="m-0 text-ui font-semibold text-ink">{title}</h3>
         {source && (
           <StatusPill tone="warn" icon={null}>
-            {t("来自子 Agent · {source}", { source })}
+            {approval.subtask ? t("来自子任务 · {source}", { source }) : t("来自子 Agent · {source}", { source })}
           </StatusPill>
         )}
       </header>
@@ -331,7 +340,8 @@ function CodeBlock({ code }: { code: ApprovalCode }) {
         </Button>
       )}
       {open && (
-        <pre aria-label={code.label} className="m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 font-mono text-caption whitespace-pre text-ink-2">{code.text}</pre>
+        // 文字类（Agent 的指令）按正文字体换行，窄屏不横向滚动；命令、源码、修改内容照旧等宽不换行
+        <pre aria-label={code.label} className={`m-0 max-h-72 overflow-auto rounded-md border border-divider bg-surface-2 px-2.5 py-2 text-caption text-ink-2 ${code.prose ? "font-sans whitespace-pre-wrap break-words" : "font-mono whitespace-pre"}`}>{code.text}</pre>
       )}
     </div>
   );

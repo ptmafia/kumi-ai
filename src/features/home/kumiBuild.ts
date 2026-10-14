@@ -70,6 +70,12 @@ const COPY: Partial<Record<SessionBuildKind, KindCopy>> = {
     existing: (name) => t("完善 MCP 连接「{name}」", { name }),
     hint: () => t("告诉 Kumi 你要接哪个 MCP 服务，它会一步步问你"),
   },
+  agent: {
+    prefill: () => t("帮我新建一个 Agent，用来"),
+    action: () => t("新建 Agent"),
+    existing: (name) => t("修改 Agent「{name}」", { name }),
+    hint: () => t("告诉 Kumi 这个 Agent 做什么、给谁用，它会一步步问你"),
+  },
   skill: {
     prefill: () => t("帮我把这套做法写成技能："),
     action: () => t("新建技能"),
@@ -143,8 +149,11 @@ const BUILD_LABEL: Record<SessionBuildKind, () => string> = {
   app: () => t("entry::新建应用"),
   skill: () => t("新建技能"),
   mcp: () => t("接入 MCP"),
+  // 新建 Agent（2026-10-14 用户反馈：说了「创建 Agent」却被引去做了应用）：叫法与 ChatGPT「创建 GPT」、Copilot Studio「Create agent」、
+  // 本产品其余各项（新建本体 / 新建应用 / 新建技能）一致；谁能选与「连接与能力 → Agent」的「让 Kumi 新建」一致（编辑者以上）
+  agent: () => t("新建 Agent"),
 };
-const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "mcp"];
+const BUILD_ORDER: readonly SessionBuildKind[] = ["ontology", "integration", "app", "skill", "agent", "mcp"];
 
 /** 这个角色在「+」里能选的搭建（没权限的不放） */
 export function buildOptionsFor(role: Role): { id: SessionBuildKind; label: string }[] {

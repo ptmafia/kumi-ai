@@ -245,7 +245,7 @@ before(async () => {
       }
       if (String(user).includes("[update-memory]")) {
         name = "update_memory";
-        args = { id: memoryTargetId, content: "被 update_memory 改写的内容" };
+        args = { id: memoryTargetId, content: "被更新记忆改写的内容" };
       }
       if (String(user).includes("[forget-memory]")) {
         name = "forget_memory";
@@ -981,7 +981,7 @@ test("记忆可以被更新、软删除，同名 remember 转为更新而非新�
     "completed",
   );
   found = await memories();
-  assert.equal(found[0].data.content, "被 update_memory 改写的内容");
+  assert.equal(found[0].data.content, "被更新记忆改写的内容");
 
   assert.equal(
     (await waitRun(await begin(s.id, "[forget-memory]"))).status,
@@ -1001,7 +1001,7 @@ test("记忆可以被更新、软删除，同名 remember 转为更新而非新�
     .map((m: any) => m.content)
     .join("\n");
   assert.ok(
-    !searchResult.includes("被 update_memory 改写的内容"),
+    !searchResult.includes("被更新记忆改写的内容"),
     "软删除后不应再被检索到",
   );
 });

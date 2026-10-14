@@ -18,6 +18,7 @@
 //
 // 本文件必须逐条处理设计文档「接线必须处理的五个前置项」，每一条在代码里都有对应
 // 注释标注，测试见 tests/engine-wiring.test.ts。
+import { sessionPreview } from "../../shared/session-preview.ts";
 import { type Skill, formatPromptTemplateInvocation, formatSkillInvocation } from "./agent-types.ts";
 import { isKumi, resolveKumiConfig } from "./kumi.ts";
 import { activeBuild, expireIdleBuild, pauseBuild, readSessionBuild, resumeBuild, withBuildFlags, writeSessionBuild } from "./build-modes.ts";
@@ -98,6 +99,8 @@ import { canStartWithProvider } from "../billing/credits.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
 import { startupRunStarted, startupStep, withStartupTrace } from "./run-startup.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
+// i18n-ignore：服务端写进 run_notice 的固定句子（前端 serverText 按语言出）
+const SANDBOX_OPEN_FAILED = msg("执行环境暂时打不开，这次运行用不了文件和命令工具，可以稍后再试。");
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
  * 从未启动过、要么早就跑完了），返回 undefined——调用方应改为直接查 runs 表当前
@@ -638,7 +641,7 @@ async function startRun(
       const changed = await repo(Sessions).update(
         { id: sessionId, workspaceId: ctx.workspaceId, activeRun: IsNull() },
         // lastPreview：最后一次提问（会话列表与搜索用，规模化审查 S-10）
-        { activeRun: runId, updatedAt: now(), lastPreview: runRequestSummary(request).replace(/\s+/g, " ").trim().slice(0, 200) || null },
+        { activeRun: runId, updatedAt: now(), lastPreview: sessionPreview(runRequestSummary(request)) || null },
       );
       if (!changed.affected)
         fail(409, "这个会话正在运行，请等待完成或停止当前任务");
@@ -770,9 +773,29 @@ export async function resumeKumiRun(
   };
   const { RESUMED_NOTICE, TAKEOVER_NOTICE } = await import("./recovery");
   const notice = why === "takeover" ? TAKEOVER_NOTICE : RESUMED_NOTICE;
-  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice }).finally(release);
+  // 这次运行用户说的原话（工具上下文的 userText）：口径、场景、时段、提醒的判断都按它。续跑不重新提交消息，从这次运行记下的用户消息里取回
+  // （稳定性 S7：以前续跑时是空串，口径卡一直要问、ambiguous 来回撞，sonnet 续跑要多跑好几轮，约 40 秒）
+  const userText = await resumedUserText(ctx.workspaceId, runId).catch(() => "");
+  const driving = driveKumiRun(ctx, runId, row.sessionId, agent, { kind: "prompt", text: "" }, session.agentId, { notice, userText }).finally(release);
   harnessRuns.set(runId, driving);
   return "resumed";
+}
+
+/** 这次运行记下的用户消息（message_saved 事件里第一条 role 为 user 的）：去掉点名块；找不到时空串 */
+async function resumedUserText(workspaceId: string, runId: string): Promise<string> {
+  const rows = await repo(Events).find({ where: { workspaceId, runId, type: "message_saved" }, order: { id: "ASC" }, take: 20, select: { id: true, data: true } });
+  for (const r of rows) {
+    let d: { role?: string; content?: unknown };
+    try {
+      d = JSON.parse(r.data);
+    } catch {
+      continue;
+    }
+    if (d.role !== "user") continue;
+    const text = typeof d.content === "string" ? d.content : Array.isArray(d.content) ? (d.content as { type?: string; text?: string }[]).filter((b) => b?.type === "text").map((b) => b.text ?? "").join("") : "";
+    return stripMentionBlock(text).text;
+  }
+  return "";
 }
 
 /** 自动规则会话里的运行上限（设计 §4.5）：轮数 ≤ RULE_AGENT_MAX_TURNS、超时 ≤ RULE_AGENT_TIMEOUT_MS；Agent 自己的更小就用 Agent 的 */
@@ -806,8 +829,8 @@ async function driveKumiRun(
   request: RunRequest,
   /** 会话的主 Agent（sessions.agentId）；与 agent 不同 = 这次是被 @ 点名的 */
   mainAgentId: string = agent.id,
-  /** 恢复批 V1（durable 轨道）：接着跑重启 / 接管前没跑完的这次运行（不提交新消息）；notice 是会话里的提示 */
-  resume?: { notice: string },
+  /** 恢复批 V1（durable 轨道）：接着跑重启 / 接管前没跑完的这次运行（不提交新消息）；notice 是会话里的提示；userText 是这次运行用户的原话 */
+  resume?: { notice: string; userText?: string },
 ): Promise<void> {
   const cfg = agent.data;
   const mentioned = agent.id !== mainAgentId;
@@ -842,7 +865,7 @@ async function driveKumiRun(
     mcpServers: [],
     mcpConnections: [],
     // 本体工具匹配触发词用（P1 E3）：这次运行的用户输入，去掉 @ 点名块，截到 2,000 字
-    userText: runRequestSummary(request).slice(0, USER_TEXT_MAX),
+    userText: (resume?.userText || runRequestSummary(request)).slice(0, USER_TEXT_MAX),
     // 主助手 Kumi：工具的门控与复核读这次运行的有效配置（server/engine/agent-cfg.ts agentCfgOf），不读行上的空列表
     ...(isKumi(agent) ? { effectiveCfg: cfg } : {}),
     // 重启续跑：之前读没读到过外部内容已经不知道了，按读到过算（写记忆先确认，server/engine/external-content.ts）
@@ -1005,7 +1028,8 @@ async function driveKumiRun(
           if (!("env" in setup)) {
             if (setup.creditsOut) tc.sandboxError = setup.error;
             console.warn(`[wiring] 运行 ${runId} 沙箱不可用：${setup.error}`);
-            if (!runEnded) emit(ctx, runId, "run_notice", { text: `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` });
+            // 给人看的是固定的一句（稳定性反馈 I11）：执行服务的原始报错只写日志；积分用完是人话，照写
+            if (!runEnded) emit(ctx, runId, "run_notice", { text: setup.creditsOut ? `沙箱暂时不可用，这次运行用不了文件和命令工具：${setup.error}` : SANDBOX_OPEN_FAILED });
             return;
           }
           // 运行已经结束（模型没用到沙箱）：直接关掉，服务端同 key 复用，下次运行再打开

@@ -11,6 +11,7 @@
 //   7. 改了记忆就在摘要行上记「已更新记忆」的提示（用户下次打开这段对话时看到）。
 // 失败（模型报错、超时）抛出：调度器 1 分钟后重试，连续 3 次推迟 1 小时（scheduler.ts 的退避）。
 import { finalAnswerByMessage } from "../../shared/final-answer.ts";
+import { humanText } from "../../shared/human-text.ts";
 import { In, IsNull } from "typeorm";
 import { z } from "zod";
 import { getDataSource, repo } from "../db/data-source.ts";
@@ -242,6 +243,8 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
     .map((m) => ({ role: m.role, text: memoryLineText(m.role, m.role === "assistant" ? (answers.get(m.id) ?? m.content) : m.content), at: Number(m.createdAt) }))
     .filter((l) => l.text);
   if (!lines.some((l) => l.role === "user")) return { status: "skipped", reason: "nothing_new" };
+  // 用户自己说过的话：里面的词写进记忆不算实现细节（「记住我的账号叫 john_doe」）
+  const userSaid = lines.filter((l) => l.role === "user").map((l) => l.text).join("\n");
   const newUpTo = Math.max(upTo, ...lines.map((l) => l.at));
 
   let complete: MemoryCompleter | null;
@@ -265,7 +268,7 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
   const out = parseConsolidation(reply.text);
   if (!out) throw new Error("整理结果不是有效的 JSON");
 
-  const summary = active.chatHistory ? out.summary.trim().slice(0, SUMMARY_MAX) : "";
+  const summary = active.chatHistory ? humanText(out.summary).trim().slice(0, SUMMARY_MAX) : "";
   const keywords = active.chatHistory ? [...new Set(out.keywords.map((k) => k.trim()).filter(Boolean))].slice(0, 12).join(" ") : "";
   let added = 0;
   let updated = 0;
@@ -292,7 +295,7 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
         continue;
       }
       const content = String(op.content ?? "").trim();
-      if (memoryRejectReason(content)) {
+      if (memoryRejectReason(content, { agentWritten: true, question: userSaid })) {
         rejected++;
         continue;
       }
@@ -304,7 +307,7 @@ export async function consolidateSession(ctx: Context, sessionId: string, at: nu
         updated++;
         continue;
       }
-      const w = await writeMemory(owner, { content, category: op.category ?? "other", sourceSessionId: sessionId, origin: "auto", confidence: op.confidence }, at);
+      const w = await writeMemory(owner, { content, category: op.category ?? "other", sourceSessionId: sessionId, origin: "auto", confidence: op.confidence, userText: userSaid }, at);
       if (!w.ok) rejected++;
       else if (w.action === "created") added++;
       else updated++;

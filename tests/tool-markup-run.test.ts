@@ -84,3 +84,40 @@ test("流出来的调用标记：text_delta 与会话里都看不到；运行保
   assert.match(shown, /好，我先查一下记忆。/);
   assert.doesNotMatch(shown, /function_calls|invoke|parameter/, shown);
 });
+
+test("只剩尾巴的参数残片（Ontology Atlas 会话原文 `app\" string=\"true\">artifact_…`）跨分片流出：text_delta 与会话里都看不到，运行保护同样请模型重发", async () => {
+  const turns: ScriptInput[] = [];
+  model.setScript("kumi-markup", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    turns.push(i);
+    const nudged = i.messages.some((m) => textOf(m).includes(TOOL_REMINDERS.markup.zh));
+    if (!nudged)
+      return {
+        text: "沙箱回收了，我先恢复源码。\n",
+        chunks: [
+          { text: "\nap", delayMs: 5 },
+          { text: 'p" str', delayMs: 5 },
+          { text: 'ing="true">artifact_8c347125', delayMs: 5 },
+          { text: "ae6341bd9d1c64f173bb78bf", delayMs: 5 },
+        ],
+      };
+    return { text: "好了。" };
+  });
+  const sid = (await app.request("/sessions", "POST", {})).body.id as string;
+  const r = await app.request(`/sessions/${sid}/runs`, "POST", { input: "不显式了" });
+  assert.equal(r.status, 201, r.text);
+  const runId = r.body.runId as string;
+  const row = await waitRunRow(runId);
+  assert.equal(row.status, "completed", JSON.stringify(row));
+  const streamed = (await eventsOfRun(runId, "text_delta")).map((e) => JSON.parse(e.data).delta as string).join("");
+  assert.match(streamed, /沙箱回收了，我先恢复源码。/);
+  assert.doesNotMatch(streamed, /string=|artifact_|app"/, streamed);
+  assert.equal(turns.length, 2, "残片回答 → 提醒后收尾");
+  assert.equal(JSON.parse((await findRow<any>("runs", { id: runId })).guard).toolNudged, "markup");
+  const msgs = (await app.request(`/sessions/${sid}`)).body.messages as any[];
+  const label = (name: string) => ({ kind: "tool" as const, kindLabel: "工具", name });
+  const built = buildTurns({ messages: msgs, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label: label as any } as any);
+  const shown = built.flatMap((t) => t.items).filter((i: any) => i.type === "text").map((i: any) => i.markdown).join("\n");
+  assert.match(shown, /沙箱回收了/);
+  assert.doesNotMatch(shown, /string=|artifact_/, shown);
+});

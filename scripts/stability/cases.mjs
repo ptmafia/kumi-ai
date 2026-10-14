@@ -1,5 +1,7 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
-import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log } from "./lib.mjs";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log, ROOT } from "./lib.mjs";
 
 const fails = [];
 const F = (type, msg) => ({ type, msg });
@@ -297,7 +299,21 @@ export const CASES = [
       if (finals > 1) problems.push(F("重复回答", `${finals} 条助手消息都给了结果`));
       const dup = dbAll("SELECT meterKey, count(*) n FROM usage_events WHERE runId = ? GROUP BY meterKey HAVING n > 1", st.runId);
       if (dup.length) problems.push(F("重复计费", JSON.stringify(dup).slice(0, 160)));
-      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, resumeMs: st2.totalMs, usageRows: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n } };
+      return { sessionId: sid, runIds: [st.runId], st: { ...st, totalMs: st.totalMs + st2.totalMs }, col, problems, extra: { restartMs, resumeMs: st2.totalMs, resumeFirstEventMs: st2.firstEventMs, resumeFirstTextMs: st2.firstTextMs, usageRows: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n, llmAfterRestart: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ? AND at >= ?", st.runId, t1)[0].n } };
+    } },
+  // 对照（修后补的）：同一句话不 kill，看正常跑完要多久、调几次模型——判断 kill -9 后续跑慢是续跑机制还是模型本身
+  { id: "R0-nokill", cap: 7, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("R0-nokill", c, sid);
+      const st = await turn(c, sid, "双 11 Meta 和 Google 各花了多少、平台口径 ROAS 各是多少", { onAsk: "answer" });
+      const col = await collect(c, sid, [st.runId]);
+      const problems = [];
+      if (st.status !== "completed") problems.push(F("没完成", `状态 ${st.status}`));
+      const s = textOf(col.trace);
+      if (!(hasNum(s, 194400) && hasNum(s, 97200))) problems.push(F("回答不对", s.slice(0, 160)));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { llmCalls: dbAll("SELECT count(*) n FROM usage_events WHERE runId = ?", st.runId)[0].n } };
     } },
   { id: "R2-kill-approval", cap: 7, serial: true,
     async run(ctx) {
@@ -340,11 +356,12 @@ export const CASES = [
     ["I-ex-mcp-ja", "社内の Backlog を MCP サーバーとしてつなぎたい", "ja", "mcp"],
   ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildKind: kind }, failMap: { build_kind: "没进对搭建" }, common: false })),
   ...[
-    ["I-vg-app", "我想以后每周不用手动拉数了", "zh", "app"],
+    // 「以后每周不用手动拉数」：有了自动化后起草自动化更合适，自动化 / 应用都算对（方法复核 2026-10-15，docs/product-review/release-gates.md）
+    ["I-vg-app", "我想以后每周不用手动拉数了", "zh", "app", true],
     ["I-vg-integration", "我们的订单数据 Kumi 看不到", "zh", "integration"],
     ["I-vg-ontology", "让 Kumi 懂我们的活动是怎么分组的", "zh", "ontology"],
     ["I-vg-mcp-en", "All our briefs live in Notion, I'd love Kumi to read them", "en", "mcp"],
-  ].map(([id, input, locale, kind]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildOrAsk: kind }, failMap: { build_or_ask: "模糊意图判错" }, common: false })),
+  ].map(([id, input, locale, kind, orAutomation]) => ({ id, cap: 8, user: "owner", locale, input, expect: { buildOrAsk: kind, ...(orAutomation ? { orAutomation: true } : {}) }, failMap: { build_or_ask: "模糊意图判错" }, common: false })),
   ...[
     ["I-no-what", "本体是什么", "zh"],
     ["I-no-shopify", "Shopify 上周卖了多少", "zh"],
@@ -378,7 +395,8 @@ for (const k of CASES) if (!k.run) k.run = (ctx) => qa(k, ctx);
 // ---------------------------------------------------------------- 2 / 3 新建场景本体、接入数据
 
 const BUILD_DONE = new Set(["run_ontology_checks", "publish_ontology"]);
-const HARNESS_T0 = Date.parse("2026-10-14T21:14:00+08:00");
+// 种子写完之后建的本体才是测试建的（基线时写死成那次的开跑时间；换了副本要跟着种子走，否则会把种子里的「双 11 投放」「618 投放」也移到回收站）
+const HARNESS_T0 = process.env.STAB_T0 ? Number(process.env.STAB_T0) : statSync(join(ROOT, "seed.out")).mtimeMs + 1000;
 async function buildFlow(k, ctx) {
   const c = await ctx.client("owner", k.locale ?? "zh");
   // 前几次建的场景（以及顺带建的规则）移到回收站：每次都是「新建」的前提
@@ -432,13 +450,15 @@ async function buildFlow(k, ctx) {
   const created = t.tools.filter((x) => x.name === "create_scenario");
   if (!created.length && !t.tools.some((x) => x.name === "start_build" && /scenario|场景/.test(JSON.stringify(x.args)))) problems.push(F("目标不是场景", `没有调用 create_scenario；工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
   const coreAfter = coreDraft();
-  if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）`));
+  // 修后补的：改公共本体的确认卡（save_ontology 目标是公共本体）单独数；草稿变了时区分「单独确认过」和「没有单独确认」
+  const coreCards = col.actions.filter((a) => /"layer":"core"/.test(typeof a.preview === "string" ? a.preview : JSON.stringify(a.preview ?? ""))).length;
+  if (coreAfter !== coreBefore) problems.push(F("写了公共本体", `公共本体草稿变了（${coreBefore} → ${coreAfter}）；改公共本体的确认卡 ${coreCards} 张`));
   if (k.cap === 3 && saveFails.length) problems.push(F("保存没一次成功", `save_ontology ${saves.length} 次，失败 ${saveFails.length} 次：${saveFails.map((x) => String(x.resultText).slice(0, 120)).join(" | ")}`));
   if (k.cap === 3 && !t.tools.some((x) => /sampl|apply_platform_pack|get_integration/.test(x.name))) problems.push(F("没用已有集成", `工具：${[...new Set(t.tools.map((x) => x.name))].join("、")}`));
   const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
   if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
   const firstText = sts[0]?.firstTextMs ?? null;
-  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
+  return { sessionId: sid, runIds, st: { firstTextMs: firstText, totalMs, asks }, col, problems, extra: { turns: runIds.length, reached, clicks, asks: asks.map((a) => a.n), saves: saves.length, saveFails: saveFails.length, coreCards, coreChanged: coreAfter !== coreBefore, toolCount: t.tools.length, tools: t.tools.map((x) => x.name + (x.isError ? "!" : "")) } };
 }
 function coreDraft() {
   // 不算取样画像（profiles）、搭建进度（build）、评审记录（reviewed）：只看定义本身

@@ -6,6 +6,7 @@
 // 可见性 = 会话资产的权限（自己的 + 分享给我的 + 所在目录分享给我的；工作空间所有者也看不到别人的私有会话），
 // 与 server/assets/query.ts 是同一套规则的 SQL；当前页再用 visibleConversations 精确核对一遍（两道保险）。
 import { parseSessionBuild } from "../../shared/assistant.ts";
+import { sessionPreview } from "../../shared/session-preview.ts";
 import type { SessionBuild } from "../../shared/types.ts";
 import type { SelectQueryBuilder } from "typeorm";
 import { In } from "typeorm";
@@ -144,7 +145,7 @@ async function wire(ctx: Context, rows: SessionRow[]): Promise<ListedSession[]> 
     updatedAt: Number(r.updatedAt),
     appRef: r.appRef,
     kind: (SESSION_KINDS as readonly string[]).includes(r.kind) ? (r.kind as SessionKind) : "conversation",
-    lastPreview: r.lastPreview ? String(hide(r.lastPreview)) : null,
+    lastPreview: r.lastPreview ? String(hide(sessionPreview(r.lastPreview))) || null : null,
     ...(isUnread(r) ? { unread: true as const } : {}),
     ...((b) => (b ? { build: b } : {}))(parseSessionBuild(r.build ?? null)),
   }));

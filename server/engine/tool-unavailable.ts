@@ -15,7 +15,7 @@ export function unavailableToolOf(text: string): string | null {
 }
 
 // i18n-ignore：给模型看的说明（中文；回复语言由 language-reminder 提醒）
-const KIND_TITLE: Record<SessionBuildKind, string> = { ontology: "本体", integration: "接入数据", app: "应用", mcp: "接入 MCP", skill: "创建技能" };
+const KIND_TITLE: Record<SessionBuildKind, string> = { ontology: "本体", integration: "接入数据", app: "应用", mcp: "接入 MCP", skill: "创建技能", agent: "新建 Agent" };
 
 /** 给模型的说明：这是哪种搭建的工具、现在为什么用不了、该怎么做 */
 // i18n-ignore：给模型看的说明

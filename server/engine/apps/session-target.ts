@@ -39,7 +39,7 @@ const builtHere = (app: Resource<AppAssetData>, sessionId: string): boolean =>
   app.data?.sessionId === sessionId || (app.data?.history ?? []).some((h) => h.sessionId === sessionId);
 
 /** 这次运行里用户说的话：运行开始的那条（tc.userText）+ 运行中的插话（steered 事件） */
-async function userTextsOfRun(tc: Pick<ToolContext, "ctx" | "runId" | "userText">): Promise<string[]> {
+export async function userTextsOfRun(tc: Pick<ToolContext, "ctx" | "runId" | "userText">): Promise<string[]> {
   const runs = [...new Set([tc.runId, rootRunOf(tc.runId)])];
   const rows = await repo(Events).find({ where: { workspaceId: tc.ctx.workspaceId, runId: In(runs), type: "steered" }, select: { id: true, data: true } });
   const texts = tc.userText ? [tc.userText] : [];
@@ -56,6 +56,11 @@ async function userTextsOfRun(tc: Pick<ToolContext, "ctx" | "runId" | "userText"
 
 /** 用户在这次运行的提问卡上选了这个应用：回答的值、或选中选项的标题里有它 */
 async function answeredForApp(tc: Pick<ToolContext, "ctx" | "runId">, app: Resource<AppAssetData>): Promise<boolean> {
+  return answeredMatching(tc, (s) => mentionsApp(s, app));
+}
+
+/** 用户在这次运行的提问卡上的回答（值、或选中选项的标题）有一个满足 hit（应用、Agent 的「用户选了它」共用） */
+export async function answeredMatching(tc: Pick<ToolContext, "ctx" | "runId">, hit: (text: string) => boolean): Promise<boolean> {
   const runs = [...new Set([tc.runId, rootRunOf(tc.runId)])];
   const rows = await repo(Actions).find({ where: { workspaceId: tc.ctx.workspaceId, runId: In(runs), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true } });
   for (const r of rows) {
@@ -73,9 +78,9 @@ async function answeredForApp(tc: Pick<ToolContext, "ctx" | "runId">, app: Resou
       const options = prop?.oneOf ?? prop?.items?.oneOf ?? [];
       for (const c of chosen) {
         // 自由填写的回答、或选项的值本身写了应用名 / id
-        if (mentionsApp(c, app)) return true;
+        if (hit(c)) return true;
         const title = options.find((o) => String(o.const) === c)?.title;
-        if (title && mentionsApp(title, app)) return true;
+        if (title && hit(title)) return true;
       }
     }
   }

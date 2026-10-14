@@ -15,6 +15,8 @@
 // 后台（background: true）：子任务要做很久时用。子 conversation 由一个后台锚任务（Anchor）拥有，父 Agent 的停止与等待都到
 // 不了它；投递任务（Reporter，也是后台任务）把子任务交给它、等它答完，再把回答写回会话（kumi.subagent_report 说明，
 // requestId 保证只写一次）。call_agent 立即返回「已交给后台」。
+import { humanText } from "../../../shared/human-text.ts";
+import { humanRunError } from "../../../shared/run-error.ts";
 import { finalAnswerText } from "../../../shared/final-answer.ts";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Context as ChordContext } from "@earendil-works/chord";
@@ -77,14 +79,14 @@ export type SubagentCall = {
 export type SubagentOutcome = { agent: string; output: string };
 
 /** 子运行的推理深度：按子 Agent 自己的连接与设置（演示模型没有推理） */
-async function levelFor(ctx: Context, target: Resource<AgentConfig>): Promise<ModelThinkingLevel> {
+export async function levelFor(ctx: Context, target: Resource<AgentConfig>): Promise<ModelThinkingLevel> {
   if (target.data.providerId === "demo") return "off";
   const p = await resource(ctx, target.data.providerId, "provider");
   return (streamOptionsFor(p, target.data).reasoning ?? "off") as ModelThinkingLevel;
 }
 
 /** 子运行行：没有就建，重跑时把被打断的放回 running（返回是不是新建的） */
-async function ensureRunRow(o: { ctx: Context; sessionId: string; childRunId: string; target: Resource<AgentConfig>; conversationId: unknown; parentRunId: string; toolCallId: string }): Promise<boolean> {
+export async function ensureRunRow(o: { ctx: Context; sessionId: string; childRunId: string; target: Resource<AgentConfig>; conversationId: unknown; parentRunId: string; toolCallId: string }): Promise<boolean> {
   const existing = await repo(Runs).findOne({ where: { id: o.childRunId }, select: { id: true, status: true } });
   if (existing) {
     if (existing.status === "interrupted" || RUNNING_STATUSES.includes(existing.status))
@@ -121,7 +123,7 @@ function initialChildTools(s: HostedSession, sub: SubToolset, childTc: ToolConte
   return (s.registry.snapshot().extension(KUMI_TOOLS)?.tools ?? []).filter((t) => want.has(t.name));
 }
 
-type Attached = {
+export type Attached = {
   rec: RunRecord;
   /** 注销运行登记、子 conversation 登记、生成参数、级联中止登记、事件流 */
   detach: () => Promise<void>;
@@ -131,7 +133,7 @@ type Attached = {
  * 把一个子运行接到它的子 conversation 上：运行登记（钩子 / section / 工具上下文按 conversation 找到它）、生成参数与计量、
  * 级联中止（父运行停止 / 运行保护叫停子运行）、事件流（按子运行号写 events 表）。前台的 call_agent 与后台的投递任务共用。
  */
-async function attachChildRun(o: {
+export async function attachChildRun(o: {
   s: HostedSession;
   ctx: Context;
   conversationId: ConversationId;
@@ -195,13 +197,13 @@ async function attachChildRun(o: {
   };
 }
 
-type ChildResult = { status: "completed" | "failed" | "cancelled"; error: string; answer: string };
+export type ChildResult = { status: "completed" | "failed" | "cancelled"; error: string; answer: string };
 
 /** 读一个 conversation 到某个条目为止的模型上下文（pi 1.1.0 的 { at } 写法） */
-type ContextAt = (conversationId: ConversationId, at: EntryId) => Promise<{ messages: readonly { role: string; content?: unknown }[] }>;
+export type ContextAt = (conversationId: ConversationId, at: EntryId) => Promise<{ messages: readonly { role: string; content?: unknown }[] }>;
 
 /** 一次提交落定后：状态、错误、回答（取那次回答为止的上下文，拿最后一条助手消息的文字） */
-async function settledResult(read: ContextAt, conversationId: ConversationId, settled: SettledSubmissionRecord, childRunId: string): Promise<ChildResult> {
+export async function settledResult(read: ContextAt, conversationId: ConversationId, settled: SettledSubmissionRecord, childRunId: string): Promise<ChildResult> {
   if (settled.status === "done" && settled.type === "input" && settled.answer !== undefined) {
     const view = await read(conversationId, settled.answer);
     return { status: "completed", error: "", answer: answerText(view.messages) };
@@ -218,15 +220,16 @@ async function settledResult(read: ContextAt, conversationId: ConversationId, se
  */
 function answerText(messages: readonly { role: string; content?: unknown }[]): string {
   const from = messages.map((m) => m.role).lastIndexOf("user");
-  const final = finalAnswerText(messages.slice(from + 1));
+  // 给人看的文字（shared/human-text.ts）：去掉当文字写出的调用标记、思考过程、步骤标记（稳定性反馈 I9）
+  const final = humanText(finalAnswerText(messages.slice(from + 1)));
   if (final) return final;
   const last = [...messages].reverse().find((m) => m.role === "assistant");
   const blocks = Array.isArray(last?.content) ? (last!.content as { type?: string; text?: string }[]) : [];
-  return blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n").trim();
+  return humanText(blocks.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("\n").trim());
 }
 
 /** 子运行收尾：runs 行落终态与用量（子 conversation 的 pi.usage，各自计量、不上卷父运行），发 subagent_finished */
-async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationId: ConversationId; childRunId: string; parentRunId: string; target: Resource<AgentConfig>; result: ChildResult }): Promise<void> {
+export async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationId: ConversationId; childRunId: string; parentRunId: string; target: Resource<AgentConfig>; result: ChildResult; /** subagent_finished 事件另带的字段（临时子任务的序号、用时） */ extra?: Record<string, unknown> }): Promise<void> {
   const { childRunId } = o;
   const usage = await usageOf(o.s, o.conversationId).catch(() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }));
   await eventsFlushed(childRunId).catch(() => undefined);
@@ -252,7 +255,7 @@ async function finishChildRun(o: { s: HostedSession; ctx: Context; conversationI
       finishedAt: now(),
     },
   );
-  if (done.affected) emit(o.ctx, o.parentRunId, "subagent_finished", { agent: o.target.name, runId: childRunId, status: o.result.status });
+  if (done.affected) emit(o.ctx, o.parentRunId, "subagent_finished", { agent: o.target.name, runId: childRunId, status: o.result.status, ...o.extra });
   // 运行追踪：子运行的根 span（挂在父运行那次 call_agent 的 span 下；收尾批 E2）
   if (done.affected) subagentSpan({ workspaceId: o.ctx.workspaceId, childRunId, parentRunId: o.parentRunId, agent: o.target, status: o.result.status, error: o.result.error });
 }
@@ -333,7 +336,13 @@ export async function callSubagent(call: SubagentCall): Promise<SubagentOutcome>
       else result = { status: "failed", error: e instanceof Error ? e.message : String(e), answer: "" };
     }
     await finishChildRun({ s, ctx: tc.ctx, conversationId, childRunId, parentRunId, target: call.target, result });
-    if (result.status !== "completed") fail(409, "子 Agent「{name}」未能完成：{error}", { name: call.target.name, error: redactSecrets(result.error) || result.status });
+    if (result.status !== "completed") {
+      // 步骤行给人看第一句（人话，shared/run-error.ts）；服务商原文跟在后面（模型据此判断、详情里能看到；稳定性反馈 I9）
+      const raw = redactSecrets(result.error) || result.status;
+      const human = humanRunError(raw);
+      if (human !== raw) fail(409, "子 Agent「{name}」未能完成：{error}。原始信息：{raw}", { name: call.target.name, error: human, raw });
+      fail(409, "子 Agent「{name}」未能完成：{error}", { name: call.target.name, error: raw });
+    }
     return { agent: call.target.name, output: result.answer };
   } catch (e) {
     const changed = await repo(Runs).update({ id: childRunId, status: In(RUNNING_STATUSES) }, { status: "failed", error: redactSecrets(e instanceof Error ? e.message : String(e)), finishedAt: now() });

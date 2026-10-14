@@ -35,7 +35,7 @@ test("argsSummary：内置工具（执行命令、预览应用、提问…）不
   assert.equal(argsSummary("preview_app", { port: 8000, title: "周报看板", wait_seconds: 15 }), "");
   assert.equal(argsSummary("ask_user", { title: "x", form: {} }), "");
   assert.equal(argsSummary("create_artifact", { title: "报告", content: "<html>" }), "", "步骤名已经是标题");
-  assert.equal(argsSummary("tool_x", { range: "7d" }), "range: 7d", "自定义工具、集成动作的参数照旧（用户自己起的）");
+  assert.equal(argsSummary("tool_x", { range: "7d" }), "range：7d", "自定义工具、集成动作的参数：键名转可读文字，不摊原始 key: value（稳定性反馈 M7）");
 });
 
 test("Kumi 自己改好又调成功的失败（内部重试）不计入用户可见的失败数；展开后那一步写「已自行处理」（#4，与底栏同一说法）", () => {

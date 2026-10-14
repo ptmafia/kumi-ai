@@ -34,3 +34,15 @@ test("没有拆分：照旧写场景", () => {
   const s = summarizeApproval("save_ontology", {}, [], view([{ section: "metric", items: [item] }], null))!;
   assert.match(s.title, /写进本体「走查 12 · 门店活动」的草稿/);
 });
+
+test("稳定性 S3：改公共本体、工作空间里有场景时，卡尾先写「改公共本体（会影响所有场景）」，原来的说法放进说明；没有场景时照旧", () => {
+  const core = (affectsScenarios?: number) =>
+    ({ component: "ontology_changes", data: { ontologyId: "c1", ontologyName: "公共本体", layer: "core", target: "core", groups: [{ section: "metric", items: [item] }], counts: { total: 1, mustReview: 1, autoApply: 0, owner: 0, blocking: 0, reviewed: 0, rejected: 0 }, ...(affectsScenarios ? { affectsScenarios } : {}) }, impact: [], editable: [], schema: {}, fields: {}, warnings: [] }) as unknown as PreviewView;
+  const s = summarizeApproval("save_ontology", {}, [], core(3))!;
+  assert.equal(s.title, "改公共本体（会影响所有场景）");
+  assert.match(s.facts.join("\n"), /写进本体「公共本体」的草稿/);
+  const none = summarizeApproval("save_ontology", {}, [], core())!;
+  assert.match(none.title, /写进本体「公共本体」的草稿/, "不该变：没有场景时照旧");
+  const scen = summarizeApproval("save_ontology", {}, [], view([{ section: "metric", items: [item] }], null))!;
+  assert.doesNotMatch(scen.title, /会影响所有场景/, "不该变：场景的卡不写");
+});

@@ -13,6 +13,9 @@ import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Api, ImageContent, JsonValue, Message, Model, TextContent, Usage } from "@earendil-works/pi-ai";
 
+/** 带整份技能说明的工具结果的上限（内置技能接近 50KB，ontology-builder 合流后超过了默认上限、说明整段被截掉） */
+export const SKILL_RESULT_LIMITS = { maxBytes: 256 * 1024, maxLines: 20_000 } as const;
+
 export type { Context as ChordContext } from "@earendil-works/chord";
 export { BACKGROUND_CONTEXT, createContextKey, withContextValue } from "@earendil-works/chord/context";
 export type { JsonValue } from "@earendil-works/pi-ai";
@@ -52,6 +55,8 @@ export type KumiTool<TContext = unknown, TParameters extends TSchema = TSchema, 
   executionMode?: "parallel" | "sequential";
   /** 覆盖按 idempotent / readOnly 登记得出的 replay（call_agent 用 "safe"） */
   durableReplay?: "safe" | "unsafe";
+  /** 结果的大小上限（pi-durable 默认 50KB，超出从尾部截掉）：带整份技能说明的结果（start_build、load_skill）要放宽 */
+  outputLimits?: { maxBytes?: number; maxLines?: number };
   /**
    * pi-durable 原生工具（沙箱 bash / read / write / edit）：toDurableTool 直接用 registration，只把 api.env 换成
    * env(toolContext) 给的执行环境；给出 { error } 时返回 isError 结果。execute 仍是不经 Harness 的直接执行。

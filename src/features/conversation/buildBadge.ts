@@ -16,7 +16,7 @@ import { t } from "@/lib/i18n";
  */
 export type BuildBadge = { text: string; action: string; name?: string; tone: "info" | "ok" | "neutral"; canEnd: boolean; endLabel?: string; hint?: string };
 
-type Build = { kind: string; active: boolean; paused?: boolean; step?: number; total?: number; outcome?: string; target?: { name?: string; layer?: string } };
+type Build = { kind: string; active: boolean; paused?: boolean; step?: number; total?: number; outcome?: string; target?: { id?: string; name?: string; layer?: string } };
 type KindView = {
   /** 进行中的标签（name = 搭建对象的名字，可能为空） */
   active: (b: Build, name: string) => string;
@@ -26,8 +26,11 @@ type KindView = {
   published?: (b: Build) => string;
   /** 列表「搭建 · X」没有名字时的 X */
   word: () => string;
-  /** 有名字时页头分两段的动作（「正在接入」）；没有 = 名字不进标签 */
+  /** 有名字时页头分两段的动作（「正在接入」）；没有 = 名字不进标签。split 给了时只在它为真时分两段（例如只有改已有的才带名字） */
   action?: () => string;
+  split?: (b: Build) => boolean;
+  /** 分两段时名字怎么写（加书名号）；没有 = 原样 */
+  nameText?: (name: string) => string;
   /** 结束按钮；没有 = 「结束搭建」 */
   end?: () => string;
 };
@@ -49,6 +52,15 @@ const KINDS: Record<string, KindView> = {
   integration: { active: (_b, name) => (name ? t("正在接入 {name}", { name }) : t("正在接入数据")), word: () => t("build-kind::数据接入"), action: () => t("build-action::正在接入"), end: () => t("结束接入") },
   mcp: { active: (_b, name) => (name ? t("正在接入 {name}", { name }) : t("正在接入 MCP")), word: () => t("build-kind::MCP 接入"), action: () => t("build-action::正在接入"), end: () => t("结束接入") },
   skill: { active: () => t("正在新建技能"), word: () => t("build-kind::技能") },
+  // 新建 Agent：新建时「正在新建 Agent」；改已有的（目标带 id）「正在修改「X」」；发布收尾「Agent 已发布」
+  agent: {
+    active: (b, name) => (b.target?.id && name ? t("正在修改「{name}」", { name }) : t("正在新建 Agent")),
+    published: () => t("Agent 已发布"),
+    word: () => t("build-kind::Agent"),
+    action: () => t("build-action::正在修改"),
+    split: (b) => !!b.target?.id,
+    nameText: (name) => t("「{name}」", { name }),
+  },
 };
 const GENERIC: KindView = { active: () => t("正在搭建"), word: () => t("build-kind::搭建") };
 const viewOf = (kind: string): KindView => KINDS[kind] ?? GENERIC;
@@ -63,7 +75,8 @@ export function buildBadge(b: SessionBuild | Build | null | undefined): BuildBad
   if (b.active) {
     const name = b.target?.name?.trim() ?? "";
     const text = v.active(b, name);
-    return { text, ...(name && v.action ? { action: v.action(), name } : { action: text }), tone: "info", canEnd: true, endLabel: v.end?.() ?? t("结束搭建") };
+    const split = !!name && !!v.action && (v.split?.(b) ?? true);
+    return { text, ...(split ? { action: v.action!(), name: v.nameText?.(name) ?? name } : { action: text }), tone: "info", canEnd: true, endLabel: v.end?.() ?? t("结束搭建") };
   }
   if (b.outcome === "published" && v.published) {
     const text = v.published(b);

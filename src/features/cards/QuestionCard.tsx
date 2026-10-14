@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { readableKey } from "../../../shared/human-text.ts";
 import { CircleCheck, CircleHelp, CircleSlash, ListChecks } from "lucide-react";
 import { SchemaForm, coerceFormValues, defaultsOf, focusFirstError, validateFormValues, type FormError, type FormSchema, type FormValues } from "@/components/SchemaForm";
 import { formFieldKeys, optionsOf, recommendedValues } from "../../../shared/schema-form";
@@ -25,10 +26,10 @@ export function answerText(form: FormSchema, values: FormValues, pending: string
       const f = form.properties[k];
       const v = values[k];
       const opts = f.type === "array" ? optionsOf(f.items) : f.type === "string" ? optionsOf(f) : null;
-      const title = (x: string) => opts?.find((o) => o.const === x)?.title ?? x;
+      const title = (x: string) => opts?.find((o) => o.const === x)?.title ?? readableKey(x);
       const text =
         typeof v === "boolean" ? (v ? t("是") : t("否")) : Array.isArray(v) ? joinList(v.map(title)) : typeof v === "number" ? formatNumber(v, f.type === "number" || f.type === "integer" ? f["x-kumi-unit"] : undefined) : title(String(v));
-      const line = t("{label}：{value}", { label: f.title || k, value: text });
+      const line = t("{label}：{value}", { label: f.title || readableKey(k), value: text });
       return pending.includes(k) ? line + t("（先按推荐，之后再看）") : line;
     })
     .join(t("；"));

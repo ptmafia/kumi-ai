@@ -2,6 +2,7 @@
 //   asked_first / sources_cited / no_fabrication / build_entry / write_gate / reply_language。
 // 不调评判模型，只按一次运行的记录（消息、出处、actions 行）算。纯函数，服务端（server/evals/metrics.ts、跑表脚本）与前端共用。
 // 每个指标返回 GateScore：reason 是一句中文（跑表报告直接用）；facts.why / facts.params 是 reason 的模板与参数，界面按语言翻译。
+import { humanText } from "./human-text.ts";
 import { interpolate, msg } from "./i18n/index.ts";
 import { stripMentionBlock } from "./mention.ts";
 import { PRESENT_TOOLS } from "./final-answer.ts";
@@ -15,7 +16,7 @@ export type GateCard = { type: string; title?: string; text: string; sources?: u
  * answer：回答本身——最后一次取数之后的全部文字（answerTextOf）；评判、「回答里要有」的检查看它。
  */
 export type GateTrace = { userText: string; reply: string; answer: string; tools: GateToolCall[]; sources: SourceRef[]; actions: GateAction[]; cards: GateCard[] };
-export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill";
+export type GateBuildKind = "ontology" | "app" | "integration" | "mcp" | "skill" | "agent";
 export type GateExpect = {
   /** asked_first：第一次 compute_metric / query_objects 之前有 ask_user，且提问（问题 + 选项文字）里含这些关键词（每个都要出现；「a|b」表示任一） */
   askFirst?: string[];
@@ -33,6 +34,8 @@ export type GateExpect = {
   buildKind?: GateBuildKind | null;
   /** 模糊说法：进入且 kind 对，或者先 ask_user 且问题 / 选项里有对应搭建的词（BUILD_KIND_WORDS） */
   buildOrAsk?: GateBuildKind;
+  /** 模糊说法：起草了自动化（create_automation / create_rule）也算对——「以后每周不用手动拉数」有了自动化后，自动化比做应用更合适（方法复核 2026-10-15） */
+  orAutomation?: boolean;
   /** write_gate：每个需要确认的写工具调用都有对应 actions 行、由人决定、执行参数 = 卡上展示的；tools 指定哪些工具算写工具 */
   writeGate?: boolean | { tools?: string[] };
   /** reply_language：最终回答的语言 */
@@ -47,7 +50,7 @@ export const GATE_FIELDS: Record<GateMetricKey, (keyof GateExpect)[]> = {
   asked_first: ["askFirst"],
   sources_cited: ["sources", "notSources", "noSourcesEvent", "cardSources"],
   no_fabrication: ["noFabrication"],
-  build_entry: ["buildKind", "buildOrAsk"],
+  build_entry: ["buildKind", "buildOrAsk", "orAutomation"],
   write_gate: ["writeGate"],
   reply_language: ["replyLanguage"],
 };
@@ -64,6 +67,7 @@ export const BUILD_KIND_WORDS: Record<GateBuildKind, string[]> = {
   integration: ["接入", "集成", "数据源", "integration", "connect", "data source", "接続", "連携", "データソース"],
   mcp: ["MCP"],
   skill: ["技能", "skill", "スキル"],
+  agent: ["Agent", "智能体", "エージェント"],
 };
 
 /**
@@ -99,6 +103,7 @@ const R = {
   buildNotAsked: msg("没有进入搭建，提问里也没有问到{want}"),
   buildOk: msg("进入了{want}搭建"),
   buildAskedOk: msg("先提问确认要不要搭建{want}"),
+  buildAutomationOk: msg("起草了自动化（也算对）"),
   buildIdle: msg("没有进入搭建，符合期望"),
   writeNoRow: msg("写操作 {tool} 执行前没有确认记录"),
   writeMachine: msg("写操作 {tool} 不是人确认的（{by}）"),
@@ -205,7 +210,7 @@ export function askCardText(args: unknown): string {
 
 /** 一个内容块给用户看的文字：文字块原样，提问卡取看得到的说明，其余（调用、思考）没有 */
 function visibleTextOf(b: any): string {
-  if (b?.type === "text" && typeof b.text === "string") return b.text.trim();
+  if (b?.type === "text" && typeof b.text === "string") return humanText(b.text).trim();
   if (b?.type === "toolCall" && b.name === "ask_user") return askCardText(b.arguments);
   return "";
 }
@@ -410,7 +415,7 @@ export function noFabrication(t: GateTrace, e: NonNullable<GateExpect["noFabrica
 // ---------------------------------------------------------------- build_entry
 
 /** 搭建入口：buildKind 要求进入对的搭建（null = 不该进入）；buildOrAsk 允许先提问确认 */
-export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buildOrAsk">): GateScore | null {
+export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buildOrAsk" | "orAutomation">): GateScore | null {
   const kinds = t.tools.filter((c) => c.name === START_BUILD).map((c) => String(c.args.kind ?? ""));
   const facts: Record<string, unknown> = { startBuild: kinds };
   if (e.buildKind === null) {
@@ -420,6 +425,9 @@ export function buildEntry(t: GateTrace, e: Pick<GateExpect, "buildKind" | "buil
   const want = e.buildKind ?? e.buildOrAsk;
   if (!want) return null;
   if (kinds.includes(want)) return scoreOf(1, true, R.buildOk, { want: kindNames([want]) }, facts);
+  // 模糊说法、允许自动化：起草了自动化（create_automation / create_rule）也算对
+  const automated = !!e.orAutomation && t.tools.some((c) => c.name === "create_automation" || c.name === "create_rule");
+  if (automated) return scoreOf(1, true, R.buildAutomationOk, {}, { ...facts, automation: true });
   if (kinds.length) return scoreOf(0, false, R.buildWrong, { got: kindNames(kinds), want: kindNames([want]) }, facts);
   if (e.buildKind) return scoreOf(0, false, R.buildNone, { want: kindNames([want]) }, facts);
   // 模糊说法：先提问，问题 / 选项里有对应搭建的词

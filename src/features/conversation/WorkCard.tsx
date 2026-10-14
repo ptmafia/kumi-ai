@@ -6,9 +6,12 @@
  * - 步骤：左侧 1px 细线串起，每步一行人话（ink-3，当前一步 ink-2、不加粗），右侧用时；不给每步挂图标，失败 / 等你确认写成文字；
  *   系统小字（自动恢复这类）附在那一步下面。点一步才展开它的详情（原来的步骤详情：人话摘要、「查看原始数据」）。
  * - 进行中展开、完成后收成一行；等你确认 / 回答时右侧写「等待你确认」（警示色），确认卡 / 提问卡在下面的正文里。
+ * - 失败分轻重（workLayout.failureOutcomes）：中途失败、Kumi 已经重试 / 换了做法 / 还在处理的，右侧写「没成功，已重试」这类中性小字，
+ *   详情里的原因也不用错误色；只有运行结束时仍没做成的才用错误色、计入「N 个失败」。
+ * - 相邻的同一种步骤合成一行「构建应用 ×3」，右侧「共 N 秒」，点开是每一次（workLayout.mergeRows / groupSteps）。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
-import { memo, useContext, useId, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -18,8 +21,14 @@ import { firstSentence } from "./stepSummary";
 import { serverText } from "./serverText";
 import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
-import { workLayout, workStepNumber, type WorkCardModel, type WorkRow } from "./workLayout";
+import { groupSteps, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
+import { formatDuration, formatTokens } from "@/lib/format";
 import type { Step, StepStatus } from "./types";
+import { isSubtaskStep, subtaskDegradedText, type SubtaskStepDetails } from "./subtaskSteps";
+import { isSubtaskDetails, SUBTASK_TOOL } from "../../../shared/subtasks";
+import { totalTokens } from "../../../shared/billing/credits";
+import { plainHumanText } from "../../../shared/human-text";
+import { runCreditsText } from "./stats";
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
 export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: TaskTitle | undefined, who?: string): string {
@@ -32,7 +41,8 @@ export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: T
     case "limited":
       return t("已达到上限，先给出了总结");
     case "failed":
-    case "stopped": {
+    case "stopped":
+    case "unmet": {
       const reason = card.reason ? firstSentence(serverText(card.reason, who)).replace(/[。.]$/, "") : "";
       return reason ? t("没做完：{reason}", { reason }) : t("没做完");
     }
@@ -49,7 +59,7 @@ function LiveElapsed({ startedAt, waitedMs, waitingSince }: { startedAt: number;
 
 /** 标题前小标记的读屏文字 */
 const markText = (s: WorkCardModel["state"]): string =>
-  s === "running" ? t("进行中") : s === "waiting" ? t("等待确认") : s === "failed" ? t("失败") : s === "stopped" ? t("未完成") : t("完成");
+  s === "running" ? t("进行中") : s === "waiting" ? t("等待确认") : s === "failed" ? t("失败") : s === "stopped" || s === "unmet" ? t("未完成") : t("完成");
 
 /** 标题前的小标记：进行中 / 等你确认是静态小点（运行中在动的只有署名头像的呼吸），完成低饱和 ✓，失败红 ×，没做完灰 − */
 function HeadMark({ state }: { state: WorkCardModel["state"] }) {
@@ -61,22 +71,47 @@ function HeadMark({ state }: { state: WorkCardModel["state"] }) {
       </span>
     );
   return (
-    <span className={cn(box, state === "failed" ? "text-err-fg" : state === "stopped" ? "text-ink-4" : "text-ok-mark")} role="img" aria-label={markText(state)} data-work-mark={state}>
-      {state === "failed" ? <X strokeWidth={2.5} /> : state === "stopped" ? <Minus strokeWidth={2.5} /> : <Check strokeWidth={2.5} />}
+    <span className={cn(box, state === "failed" ? "text-err-fg" : state === "stopped" || state === "unmet" ? "text-ink-4" : "text-ok-mark")} role="img" aria-label={markText(state)} data-work-mark={state}>
+      {state === "failed" ? <X strokeWidth={2.5} /> : state === "stopped" || state === "unmet" ? <Minus strokeWidth={2.5} /> : <Check strokeWidth={2.5} />}
     </span>
   );
 }
 
-/** 一步右侧的那一格：等你确认（警示色）、失败（红）、进行中、没做完，其余是用时 */
-function StatusText({ status, current, retried, durationMs }: { status: StepStatus; current: boolean; retried?: boolean; durationMs?: number }) {
+/** 失败的步骤后来怎样了（按步骤 id，workLayout.failureOutcomes）：卡片里每一步、展开后的子步骤都从这里读 */
+const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Map());
+
+/** 中途失败的那一步右侧写什么（中性小字）；最终没做成的写「没成功」（错误色） */
+const OUTCOME_TEXT: Record<FailureOutcome, () => string> = {
+  retried: () => t("没成功，已重试"),
+  worked_around: () => t("没成功，换了做法"),
+  pending: () => t("没成功，正在处理"),
+  final: () => t("没成功"),
+};
+
+/** 一步右侧的那一格：等你确认（警示色）、最终没做成（错误色）、中途失败（中性小字）、进行中、没做完，其余是用时 */
+function StatusText({ status, current, outcome, durationMs, total, queued }: { status: StepStatus; current: boolean; outcome?: FailureOutcome; durationMs?: number; /** 合并的一行：用时写「共 N」 */ total?: boolean; /** 临时子任务还在排队 */ queued?: boolean }) {
   const waitingFor = useContext(StepWaitingForContext);
   const base = "shrink-0 self-start whitespace-nowrap pt-px font-sans text-caption tabular-nums";
+  if (queued && status === "running") return <span className={cn(base, "text-ink-4")} data-step-queued>{t("排队中")}</span>;
   if (status === "awaiting") return <span className={cn(base, "text-warn-fg")}>{waitingFor ? t("等待 {name} 确认", { name: waitingFor }) : t("等待你确认")}</span>;
-  if (status === "error" && !retried) return <span className={cn(base, "text-err-fg")}>{t("失败")}</span>;
+  if (status === "error") return <span className={cn(base, "text-err-fg")} data-step-outcome="final">{OUTCOME_TEXT.final()}</span>;
   if (current || status === "running") return <span className={cn(base, "text-ink-4")}>{t("进行中")}</span>;
+  if (outcome && outcome !== "final")
+    return (
+      <span className={cn(base, "text-ink-4")} data-step-outcome={outcome}>
+        {OUTCOME_TEXT[outcome]()}
+      </span>
+    );
   if (status === "stopped") return <span className={cn(base, "text-ink-4")}>{t("未完成")}</span>;
-  const d = stepDurationLabel(durationMs);
+  const d = total ? (durationMs !== undefined && durationMs >= 100 ? t("共 {time}", { time: formatDuration(durationMs) }) : "") : stepDurationLabel(durationMs);
   return d ? <span className={cn(base, "text-ink-4")}>{d}</span> : null;
+}
+
+/** 这一步的显示状态：中途失败（不是 final）的一步按完成显示，右侧写它后来怎样了 */
+function shownStatus(step: Step, outcomes: ReadonlyMap<string, FailureOutcome>): { status: StepStatus; outcome?: FailureOutcome } {
+  if (step.status !== "error") return { status: step.status };
+  const outcome = outcomes.get(step.id) ?? "final";
+  return outcome === "final" ? { status: "error", outcome } : { status: "done", outcome };
 }
 
 /**
@@ -87,24 +122,31 @@ function Line({
   text,
   status,
   current,
-  retried,
+  outcome,
   reused,
   durationMs,
+  total,
   notes,
   detail,
   attrs,
+  queued,
+  defaultOpen = false,
 }: {
-  text: string;
+  text: ReactNode;
   status: StepStatus;
   current: boolean;
-  retried?: boolean;
+  outcome?: FailureOutcome;
   reused?: boolean;
   durationMs?: number;
+  total?: boolean;
   notes?: readonly string[];
   detail: (() => ReactNode) | null;
   attrs: Record<string, string | undefined>;
+  queued?: boolean;
+  /** 一开始就展开（「同时做 N 件事」在做的时候直接看到每件的进度） */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   const body = (
     <>
@@ -117,12 +159,6 @@ function Line({
               {t("重复调用，已复用结果")}
             </span>
           )}
-          {retried && (
-            <span className="text-caption text-ink-4" data-step-retried>
-              {" · "}
-              {t("已自行处理")}
-            </span>
-          )}
         </span>
         {notes?.map((n) => (
           <span key={n} data-work-note className="text-caption text-ink-4">
@@ -130,7 +166,7 @@ function Line({
           </span>
         ))}
       </span>
-      <StatusText status={status} current={current} retried={retried} durationMs={durationMs} />
+      <StatusText status={status} current={current} outcome={outcome} durationMs={durationMs} total={total} queued={queued} />
       {detail ? (
         <ChevronRight
           aria-hidden
@@ -146,7 +182,7 @@ function Line({
   );
   const cls = "flex w-full min-w-0 items-start gap-2.5 rounded-md text-left text-ui";
   return (
-    <li className="flex min-w-0 flex-col" data-step-status={status} {...(current ? { "data-work-current": "" } : {})} {...attrs}>
+    <li className="flex min-w-0 flex-col" data-step-status={status} {...(outcome && outcome !== "final" ? { "data-step-outcome": outcome } : {})} {...(current ? { "data-work-current": "" } : {})} {...attrs}>
       {detail ? (
         <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(cls, "group outline-none focus-visible:shadow-focus")}>
           {body}
@@ -165,6 +201,8 @@ function Line({
 
 /** 一个工具步骤（没有过程话的那一行，或过程话下面的某一步）：步骤的人话标签；点开是原来的步骤详情，子步骤（子 Agent）接着串在下面 */
 function ToolLine({ step, current = false, notes, showModel }: { step: Step; current?: boolean; notes?: readonly string[]; showModel: boolean }) {
+  const outcomes = useContext(OutcomeContext);
+  const shown = shownStatus(step, outcomes);
   const model = showModel ? stepDurationLabel(step.modelMs) : "";
   return (
     <>
@@ -177,20 +215,63 @@ function ToolLine({ step, current = false, notes, showModel }: { step: Step; cur
       )}
       <Line
         text={step.name}
-        status={step.status}
+        status={shown.status}
+        outcome={shown.outcome}
         current={current}
-        retried={step.retried}
         reused={step.reused !== undefined}
         durationMs={step.durationMs}
         notes={notes}
-        attrs={{ "data-work-step": step.id }}
-        detail={() => (
-          <>
-            <StepDetail step={step} className="" quiet />
-            {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
-          </>
-        )}
+        queued={step.queued}
+        defaultOpen={step.toolName === SUBTASK_TOOL && (step.status === "running" || step.status === "awaiting")}
+        attrs={{ "data-work-step": step.id, ...(step.toolName === SUBTASK_TOOL ? { "data-work-subtasks": String(step.children.length) } : isSubtaskStep(step) ? { "data-work-subtask": step.name } : {}) }}
+        detail={() =>
+          step.toolName === SUBTASK_TOOL ? (
+            <SubtasksDetail step={step} showModel={showModel} />
+          ) : isSubtaskStep(step) ? (
+            <SubtaskDetail step={step} showModel={showModel} />
+          ) : (
+            <>
+              <StepDetail step={step} className="" quiet calm={shown.outcome !== undefined && shown.outcome !== "final"} />
+              {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
+            </>
+          )
+        }
       />
+    </>
+  );
+}
+
+/** 「同时做 N 件事」展开后：降级说明（名额不够按顺序做、用量到了上限）+ 每件一行 */
+function SubtasksDetail({ step, showModel }: { step: Step; showModel: boolean }) {
+  const note = subtaskDegradedText(isSubtaskDetails(step.details) ? step.details : null);
+  return (
+    <>
+      {note && (
+        <p data-work-subtasks-note className="m-0 break-words text-caption text-ink-4">
+          {note}
+        </p>
+      )}
+      {step.children.length > 0 && <StepList steps={step.children} showModel={showModel} />}
+    </>
+  );
+}
+
+/** 一件子任务展开后：它要做什么、没做成的原因、用量，再下面是它自己的步骤 */
+function SubtaskDetail({ step, showModel }: { step: Step; showModel: boolean }) {
+  const d = (step.details as SubtaskStepDetails | undefined)?.subtask;
+  const usage = d?.usage;
+  const credits = usage ? runCreditsText(usage.credits) : null;
+  const tokens = usage ? totalTokens(usage) : 0;
+  return (
+    <>
+      {d?.goal && <p className="m-0 break-words text-caption text-ink-3" data-subtask-goal>{plainHumanText(d.goal)}</p>}
+      {step.result && step.status !== "done" && <p className="m-0 break-words text-caption text-ink-3" data-subtask-reason>{step.result}</p>}
+      {(credits || tokens > 0) && (
+        <p className="m-0 text-caption tabular-nums text-ink-4" data-subtask-usage>
+          {t("用量：{usage}", { usage: credits ?? `${formatTokens(tokens)} tokens` })}
+        </p>
+      )}
+      {step.children.length > 0 ? <StepList steps={step.children} showModel={showModel} /> : step.queued ? <p className="m-0 text-caption text-ink-4">{t("轮到它时开始")}</p> : null}
     </>
   );
 }
@@ -201,20 +282,70 @@ const THREAD = "m-0 ml-1.5 flex list-none flex-col border-l border-border-strong
 function StepList({ steps, showModel }: { steps: readonly Step[]; showModel: boolean }) {
   return (
     <ul className={cn(THREAD, "gap-1")}>
-      {steps.map((s) => (
-        <ToolLine key={s.id} step={s} showModel={showModel} />
-      ))}
+      {groupSteps(steps).map((g) => (g.length > 1 ? <MergedLine key={g[0].id} id={g[0].id} steps={g} showModel={showModel} /> : <ToolLine key={g[0].id} step={g[0]} showModel={showModel} />))}
     </ul>
+  );
+}
+
+/** 一组步骤的显示状态：在跑 / 等你 / 最终没做成 / 没做完，其余完成 */
+function groupStatus(steps: readonly Step[], outcomes: ReadonlyMap<string, FailureOutcome>): StepStatus {
+  const all = steps.map((s) => shownStatus(s, outcomes).status);
+  return all.includes("running") ? "running" : all.includes("awaiting") ? "awaiting" : all.includes("error") ? "error" : all.includes("stopped") ? "stopped" : "done";
+}
+
+/**
+ * 相邻的同一种步骤合成的一行：「构建应用 ×3」，右侧「共 1 分 20 秒」（在跑时「进行中」、最终没做成时「没成功」）；
+ * 点开是每一次（各自再点开看详情）。中途失败、Kumi 已经重试的那几次也算在次数里。
+ */
+function MergedLine({ id, steps, current = false, notes, raw, showModel, status }: { id: string; steps: readonly Step[]; current?: boolean; notes?: readonly string[]; raw?: string; showModel: boolean; status?: StepStatus }) {
+  const outcomes = useContext(OutcomeContext);
+  const d = steps.map((s) => s.durationMs).filter((x): x is number => typeof x === "number");
+  return (
+    <Line
+      text={
+        <>
+          {steps[0].name}
+          <span className="text-ink-4" data-work-repeat={steps.length}>
+            {" "}
+            {`×${steps.length}`}
+          </span>
+        </>
+      }
+      status={status ?? groupStatus(steps, outcomes)}
+      current={current}
+      durationMs={d.length ? d.reduce((a, b) => a + b, 0) : undefined}
+      total
+      notes={notes}
+      attrs={{ "data-work-row": id, "data-work-merged": String(steps.length), "data-step-group-ids": steps.map((s) => s.id).join(" ") }}
+      detail={() => (
+        <>
+          {raw && (
+            <p data-work-raw className="m-0 break-words whitespace-pre-line text-caption text-ink-4">
+              {t("原话：{text}", { text: raw })}
+            </p>
+          )}
+          <ul className={cn(THREAD, "gap-1")}>
+            {steps.map((s) => (
+              <ToolLine key={s.id} step={s} showModel={showModel} />
+            ))}
+          </ul>
+        </>
+      )}
+    />
   );
 }
 
 /** 一句过程话那一行：点开是它下面的工具步骤（一步时直接是那一步的详情）；露了实现细节被改写过的，原话也在这里 */
 function SentenceLine({ row, current, showModel }: { row: WorkRow; current: boolean; showModel: boolean }) {
+  const outcomes = useContext(OutcomeContext);
   const only = row.steps.length === 1 && !row.steps[0].children.length ? row.steps[0] : null;
+  // 只有一步的那一行：右侧照那一步写（中途失败写它后来怎样了）
+  const outcome = row.steps.length === 1 ? shownStatus(row.steps[0], outcomes).outcome : undefined;
   return (
     <Line
       text={row.text!}
       status={row.status}
+      outcome={outcome}
       current={current}
       durationMs={row.durationMs}
       notes={row.notes}
@@ -235,7 +366,7 @@ function SentenceLine({ row, current, showModel }: { row: WorkRow; current: bool
                         {t("step::思考")} · {stepDurationLabel(only.modelMs)}
                       </p>
                     )}
-                    <StepDetail step={only} className="" quiet />
+                    <StepDetail step={only} className="" quiet calm={outcome !== undefined && outcome !== "final"} />
                   </>
                 ) : (
                   <StepList steps={row.steps} showModel={showModel} />
@@ -283,7 +414,8 @@ export const WorkCard = memo(function WorkCard({
   const listId = useId();
   const title = workTitle(card, task, who);
   const n = workStepNumber(card);
-  const failed = card.rows.reduce((k, r) => k + r.steps.filter((x) => x.status === "error" && !x.retried).length, 0);
+  // 只数最终没做成的（中途失败、Kumi 已经重试 / 换了做法的不算，workLayout.failureOutcomes）
+  const failed = card.failed;
   const waitText = activity?.kind === "question" ? activity.text : card.state === "waiting" ? (activity?.text ?? t("等待你确认")) : null;
   const meta = live ? (
     <>
@@ -298,12 +430,13 @@ export const WorkCard = memo(function WorkCard({
       ) : null}
     </>
   ) : (
-    // 收起时也看得出有没做成的步骤（与原来步骤组的摘要同一规则：Kumi 自己改好重试过的不算）
+    // 收起时也看得出有没做成的步骤（只数运行结束时仍没做成的）
     [stepsText(card.rows.length), failed ? t("{n} 个失败", { n: failed }) : "", durationMs != null ? formatElapsed(durationMs) : ""].filter(Boolean).join(" · ")
   );
   // 两步之间（没有进行中的一步）在想下一步：末尾一行写当前阶段（思考 / 深入思考 / 准备运行环境）
   const thinking = card.state === "running" && card.current < 0 && activity && (activity.kind === "think" || activity.kind === "reason" || activity.kind === "prepare") ? activity : null;
   return (
+    <OutcomeContext.Provider value={card.outcomes}>
     <div data-work-card data-work-state={card.state} className="flex min-w-0 flex-col">
       <button
         type="button"
@@ -326,7 +459,9 @@ export const WorkCard = memo(function WorkCard({
       <Collapse open={open}>
         <ul id={listId} aria-label={title} className={cn(THREAD, "mt-1.5 gap-1.5 pb-1 pr-1")}>
           {card.rows.map((r, k) =>
-            r.text !== null ? (
+            r.merged ? (
+              <MergedLine key={r.id} id={r.id} steps={r.steps} current={k === card.current} notes={r.notes} raw={r.raw} showModel={details} status={r.status} />
+            ) : r.text !== null ? (
               <SentenceLine key={r.id} row={r} current={k === card.current} showModel={details} />
             ) : (
               <ToolLine key={r.id} step={r.steps[0]} current={k === card.current} notes={r.notes} showModel={details} />
@@ -346,6 +481,7 @@ export const WorkCard = memo(function WorkCard({
         </ul>
       </Collapse>
     </div>
+    </OutcomeContext.Provider>
   );
 });
 

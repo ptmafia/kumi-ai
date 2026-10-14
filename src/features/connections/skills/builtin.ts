@@ -36,6 +36,10 @@ export const BUILTIN_SKILL_TEXT: Record<string, { name: string; description: str
     name: msg("skill-title::接入 MCP"),
     description: msg("找到 MCP 服务地址、建连接、授权并选好启用的工具。接入 MCP 时 Kumi 自动用。"),
   },
+  "agent-creator": {
+    name: msg("skill-title::新建 Agent"),
+    description: msg("问清用途，起草名称、指令、能力和确认方式，确认后保存成团队能 @ 的 Agent。新建 Agent 时 Kumi 自动用。"),
+  },
   "ontology-builder": {
     name: msg("skill-title::新建本体"),
     description: msg("按营销起步模板和你接入的平台搭建本体：盘点数据来源、取样核对、定口径、写基准问题。新建本体时 Kumi 自动用。"),

@@ -46,11 +46,15 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   enable_mcp_tools: ["mcp"],
   // 创建技能
   create_skill: ["skill"],
+  // 新建 Agent（server/engine/agent-build-tools.ts）
+  list_agent_options: ["agent"],
+  get_agent: ["agent"],
+  save_agent: ["agent"],
   // 应用（要执行服务）
   publish_app: ["app"],
   open_app_project: ["app"],
   // 退出搭建：哪种搭建里都有
-  end_build: ["ontology", "integration", "app", "mcp", "skill"],
+  end_build: ["ontology", "integration", "app", "mcp", "skill", "agent"],
 };
 
 /** 这个工具属于哪些搭建；不是搭建工具时返回空数组 */

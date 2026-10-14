@@ -328,7 +328,8 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
         try {
           // 附件（上传好的 id）随插话发出；只有附件时不带 input
           await post(`/runs/${runId}/steer`, { ...(input ? { input } : {}), mode, ...(attachments.length ? { attachments } : {}) });
-          toast.success(mode === "steer" ? t("已插入本轮") : mode === "followUp" ? t("已排队，本次任务收尾后执行") : t("已排队，本次运行结束后作为新一轮开始"));
+          // 成功不弹提示：输入框上方的排队列表当场出现这一条（「插话 / 排队」+ 内容 + 取消，读屏按 aria-live 播报），
+          // 被读到后出现在会话里。原来插话成功的提示在窄屏（420）压在输入框上方、盖住正在进行的工作卡片（复测走查）
           return true;
         } catch (e) {
           // 这一轮刚好结束（409：运行已经不在跑了，事件流还没送到）：交给调用方当成新消息发，不报错、不丢这句话

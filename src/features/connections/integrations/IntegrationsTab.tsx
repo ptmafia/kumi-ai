@@ -19,7 +19,7 @@ import { IntegrationDrawer } from "./IntegrationDrawer";
 import { scopedAgents } from "./scoped";
 import { useHiddenAgentIds } from "@/app/hiddenAgents";
 import { useFullResource } from "@/lib/useFullResource";
-import { configOf, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
+import { configOf, copyTargets, filterIntegrations, integrationAbilities, integrationPills, primaryIntegrationAction } from "./model";
 
 /** Sheet 的退场动画时长（同 ConnectionsTab） */
 const DRAWER_EXIT_MS = 180;
@@ -38,6 +38,10 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
   const all = data.resources.filter((r) => r.kind === "integration");
   const list = filterIntegrations(all, query);
   const conns = useIntegrationConnections(all.map((r) => r.id));
+  // 「复制到其他工作空间」：当前空间与目标空间都要是所有者
+  const targets = copyTargets(data.workspaces, data.workspace);
+  // 从列表的「⋯ → 复制到其他工作空间」来：打开详情后直接弹出复制对话框
+  const [copyFor, setCopyFor] = useState<string | null>(null);
 
   // 抽屉：开着的是路由里的 id；关掉后再留 180ms 播退场动画
   const current = routeId ? (all.find((r) => r.id === routeId) ?? null) : null;
@@ -133,6 +137,11 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
                 primary={{ label: primary === "connect" ? t("连接") : t("查看"), onClick: () => open(r.id), strong: primary === "connect" }}
                 menu={[
                   { key: "open", label: t("查看"), onSelect: () => open(r.id) },
+                  // 复制在详情里做（要看结果、可以切换过去）：从列表点了就打开详情
+                  ...(targets.length ? [{ key: "copy", label: t("复制到其他工作空间"), onSelect: () => {
+                            setCopyFor(r.id);
+                            open(r.id);
+                          } }] : []),
                   ...(can.remove ? [{ key: "delete", label: t("删除"), onSelect: () => setDeleting(r), destructive: true }] : []),
                 ].filter((m) => !(m.key === "open" && primary === "open"))}
                 menuLabel={t("更多操作 · {name}", { name: r.name })}
@@ -154,6 +163,9 @@ export function IntegrationsTab({ data, refresh, routeId, initialQuery = "", bac
           onDelete={(r) => setDeleting(r)}
           back={back}
           scoped={scopedAgents(data.resources, drawerResource.id, hidden)}
+          copyTargets={targets}
+          startCopy={copyFor === drawerResource.id}
+          onCopyStarted={() => setCopyFor(null)}
         />
       )}
       <ConfirmDialog

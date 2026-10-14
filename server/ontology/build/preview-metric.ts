@@ -56,9 +56,17 @@ export async function previewMetric(ctx: Context, input: PreviewInput): Promise<
   const def = withOption(base, input.metric, input.measures);
   const name = typeof input.metric === "string" ? input.metric : input.metric.name;
   const rt = await loadRuntime(ctx, { ids: [asset.id] }, { draft: true, drafts: { [asset.id]: def } });
+  const args = { metric: name, period: input.period, groupBy: input.groupBy, filters: input.filters, grain: input.grain, locale: input.locale, signal: input.signal };
   try {
-    const result = await computeMetric(ctx, rt, { metric: name, period: input.period, groupBy: input.groupBy, filters: input.filters, grain: input.grain, locale: input.locale, signal: input.signal });
-    return { metric: name, draft: true, result };
+    try {
+      return { metric: name, draft: true, result: await computeMetric(ctx, rt, args) };
+    } catch (e) {
+      // 场景里试算公共指标（稳定性 S7：只装了场景，报「没有指标 platform_roas」，模型只好绕去 compute_metric）：
+      // 场景自己没有这个指标时，再连同公共本体一起装一次（场景自己的同名指标照旧优先，只在找不到时才走这里）
+      if (!(e instanceof ApiError && e.code === "unknown_metric") || ontologyData(asset).layer !== "scenario" || typeof input.metric !== "string") throw e;
+      const withCore = await loadRuntime(ctx, { ids: ["core", asset.id] }, { draft: true, drafts: { [asset.id]: def } });
+      return { metric: name, draft: true, result: await computeMetric(ctx, withCore, args) };
+    }
   } catch (e) {
     if (e instanceof ApiError && e.code === "metric_unavailable") return { metric: name, draft: true, unavailable: { message: e.source, params: e.params, ...(e.details ? { details: e.details } : {}) } };
     throw e;

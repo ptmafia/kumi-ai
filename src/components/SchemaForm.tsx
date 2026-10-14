@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { readableKey } from "../../shared/human-text.ts";
 import { ChoiceList } from "@/components/ChoiceList";
 import { Combobox } from "@/components/Combobox";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -155,7 +156,7 @@ function FieldRow({
   pending?: boolean;
   onPending?: (on: boolean) => void;
 }) {
-  const label = f.title?.trim() || name;
+  const label = f.title?.trim() || readableKey(name);
   const showHelp = !!f.description && !compact;
   const note = error ? `${id}-error` : showHelp ? `${id}-help` : undefined;
   const a11y = { "aria-required": required || undefined, "aria-invalid": error ? (true as const) : undefined, "aria-describedby": note };
@@ -204,7 +205,7 @@ function FieldRow({
       <div className="flex flex-col gap-1">
         {reason && (
           <p data-recommend-reason className="m-0 text-caption break-words text-ink-3">
-            {recommended && f.type === "string" ? t("推荐「{option}」：{reason}", { option: recommended.title ?? recommended.const, reason }) : t("推荐理由：{reason}", { reason })}
+            {recommended && f.type === "string" ? t("推荐「{option}」：{reason}", { option: recommended.title ?? readableKey(recommended.const), reason }) : t("推荐理由：{reason}", { reason })}
           </p>
         )}
         {/* 是一个操作（填入推荐、记为待定），不是又一个选项：做成按钮，不和选项一样用复选框（复测 P2：多选里它像第 15 个选项） */}
@@ -234,7 +235,7 @@ function FieldRow({
       <fieldset className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0" data-field={name} aria-describedby={note} aria-invalid={error ? true : undefined}>
         <legend className="mb-1.5 p-0">{labelEl}</legend>
         {opts.length > RADIO_MAX ? (
-          <ChoiceList label={label} items={opts.map((o) => ({ id: o.const, label: o.title ?? o.const, checked: selected.includes(o.const), disabled: readOnly }))} onToggle={toggle} />
+          <ChoiceList label={label} items={opts.map((o) => ({ id: o.const, label: o.title ?? readableKey(o.const), checked: selected.includes(o.const), disabled: readOnly }))} onToggle={toggle} />
         ) : (
           <div className="flex flex-col gap-1">
             {opts.map((o, i) => (
@@ -266,7 +267,7 @@ function FieldRow({
             aria-describedby={note}
             aria-invalid={error ? true : undefined}
             label={label}
-            options={opts.map((o) => ({ value: o.const, label: o.title ?? o.const }))}
+            options={opts.map((o) => ({ value: o.const, label: o.title ?? readableKey(o.const) }))}
             value={current}
             onChange={(v) => onChange(v)}
             placeholder={t("请选择")}
@@ -283,7 +284,7 @@ function FieldRow({
         {otherPicked && (
           <Input
             data-other-input
-            aria-label={other!.title ?? other!.const}
+            aria-label={other!.title ?? readableKey(other!.const)}
             value={current === other!.const ? "" : current}
             maxLength={OTHER_MAX}
             readOnly={readOnly}
@@ -386,7 +387,7 @@ function OptionLabel({ o }: { o: FormOption }) {
         {/* 标题可以换行，不截断（走查 9：420 宽下「我们自己的表格（门店清单、活动表、销售流…」读不全） */}
         <span className="flex min-w-0 items-start gap-1.5">
           <span data-option-title className="min-w-0 break-words whitespace-normal">
-            {o.title ?? o.const}
+            {o.title ?? readableKey(o.const)}
           </span>
           {recommended && (
             <span data-recommended className="mt-px shrink-0 rounded-xs bg-accent-soft px-1 text-caption font-medium text-accent-ink">

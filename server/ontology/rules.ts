@@ -12,6 +12,7 @@
 //   5. 失败（缺集成、没授权、缺设置…）：这次记 failed；连续 3 次 → paused 并通知创建者下一步；用到的分群 / 指标被删或暂不可算 → 立即暂停；
 //      平台限流（429）只跳过、不重试、不计失败；
 //   6. 额度：每个工作空间每天最多 ONTOLOGY_RULE_CHECKS_PER_DAY 次查询（同查询合并后算一次），超了往后排 1 小时。
+import { toolFailure } from "../../shared/tool-error.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { In, IsNull, Like, MoreThan } from "typeorm";
 import { repo, tx } from "../db/data-source.ts";
@@ -508,6 +509,21 @@ export async function setRuleStatus(ctx: Context, id: string, status: "active" |
 }
 
 /**
+ * 立刻检查一次（自动化页「立刻检查一次」；创建者或本体编辑者）：只把这条规则的下一次检查挪到现在，交给定时任务照常检查——
+ * 同一套边沿、防抖、额度、通知与失败处理，不另走一条路。暂停 / 静默 / 到期的不检查（先恢复）。
+ */
+export async function checkRuleNow(ctx: Context, id: string, o: { now?: number } = {}): Promise<RuleRecord> {
+  const now = o.now ?? schedulerNow();
+  const { rule, asset } = await ruleOrFail(ctx, id);
+  await assertManage(ctx, rule, asset);
+  if (rule.status !== "active") fail(409, "规则没有在运行：先恢复再检查");
+  await repo(OntoRules).update({ id, status: "active" }, { nextCheckAt: now, updatedAt: now });
+  await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, now);
+  await audit(ctx, "ontology.rule.check", id, { ontologyId: rule.ontologyId });
+  return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
+}
+
+/**
  * 静默 days 天。self：只静默自己（收件人谁都可以，记在 snoozes[userId]）；否则静默整条（创建者或本体编辑者，status = snoozed）。
  * days = 0 取消静默。
  */
@@ -716,6 +732,8 @@ export type Hits = { oids: Set<string>; titles: Map<string, string>; values: Rec
 type Failure = { kind: "rate_limited" | "definition" | "failure"; note: BuildNote; next?: Record<string, unknown> };
 
 const GENERIC_FAILURE = msg("检查出错：{error}");
+const UNKNOWN_FAILURE = msg("检查出错了，下次会照常再查");
+const TIMEOUT_FAILURE = msg("检查超时了，下次会照常再查");
 const CHECKS_USED = msg("今天的检查次数用完了，1 小时后再查");
 const PAUSED_SKIP = msg("规则已暂停，这次没有检查");
 const RATE_LIMITED = msg("平台限流了，这次跳过，下次照常检查");
@@ -736,7 +754,17 @@ function classify(e: unknown): Failure {
     const next = details.next ?? sources.find((s) => s.error?.next)?.error?.next;
     return { kind: "failure", note, ...(next ? { next } : {}) };
   }
-  return { kind: "failure", note: { message: GENERIC_FAILURE, params: { error: String(e instanceof Error ? e.message : e).slice(0, 200) } } };
+  return { kind: "failure", note: failureNote(e) };
+}
+
+/** 「检查出错：原因」：原因是人话（shared/tool-error.ts；英文 / 堆栈这类原文不给人看，稳定性反馈 M7），原文记在 detail 里（排查用，界面不显示） */
+function failureNote(e: unknown): BuildNote {
+  const raw = String(e instanceof Error ? e.message : e).slice(0, 500);
+  const f = toolFailure(raw);
+  // Kumi 自己写的中文说明照写；超时、HTTP 失败、英文 / 堆栈这类原文换成固定的一句（按界面语言出）
+  if (f.kind === "message") return { message: GENERIC_FAILURE, params: { error: f.text.slice(0, 200), detail: raw } };
+  if (f.kind === "timeout") return { message: TIMEOUT_FAILURE, params: { detail: raw } };
+  return { message: UNKNOWN_FAILURE, params: { detail: raw } };
 }
 
 /** 一个查询的键（同一键、同一创建者的规则只算一次） */
@@ -1032,7 +1060,7 @@ async function processHits(rule: RuleRecord, hits: Hits, asset: LoadedAsset, env
     try {
       resp = await responder(env.ctx, rule, firedObjects, { id: runId, at: now });
     } catch (e) {
-      notes.push({ message: GENERIC_FAILURE, params: { error: String(e instanceof Error ? e.message : e).slice(0, 200) } });
+      notes.push(failureNote(e));
     }
   if (resp?.notes) notes.push(...resp.notes);
   const creatorExtra: Pick<RuleNoticeData, "sessionId" | "response"> = { ...(resp?.sessionId ? { sessionId: resp.sessionId } : {}), ...(resp?.notice ? { response: resp.notice } : {}) };

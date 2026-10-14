@@ -21,7 +21,7 @@
 
 内置技能 `app-creator`（`server/engine/builtin-skills/app-creator/`）：Agent 开了「能做应用」（`appCreator`，一并开着沙箱，`shared/agent-sandbox.ts`）、工作空间配好执行环境、平台与工作空间都开了应用发布时自动提供；`publish_app` 工具同一个条件。规则在 `shared/builtin-skills.ts`，前端编辑页与输入框 `/` 用同一份。2026-10-09 之前只看沙箱，迁移 `1758000037000-AppCreatorSwitch` 给开了沙箱、所在工作空间开了应用发布的已有 Agent 补上 `appCreator`。
 模板 `templates/vite-ts/` 带 `kumi-sdk.js`（及类型 `kumi-sdk.d.ts`）、`kumi-app.json`、相对路径构建。`publish_app` 读取项目里的 `kumi-app.json`（发布目录或上两级），
-发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent（Kumi 做的应用就绑 Kumi）。没绑、或绑的 Agent 已被删除的插槽由 Kumi 回答（`stateOf`），授权页的 Agent 列表里 Kumi 排在最前，使用者可以换成专用 Agent。
+发布后为作者自动安装并固定，作者的插槽默认绑定当前 Agent（Kumi 做的应用就绑 Kumi）。没绑、或绑的 Agent 已被删除的插槽由 Kumi 回答（`stateOf`），授权页的 Agent 列表里 Kumi 排在最前，使用者可以换成专用 Agent（专用 Agent 可以在任何对话里让 Kumi 新建：说「帮我建一个 Agent，…」或「+ → 新建 Agent」）。
 
 发布落到哪个应用（`planAppPublish`，`server/engine/cloudflare-publish.ts`；确认卡的预览与真正发布用同一个判定，发布时在锁里再算一次）：
 - 传 `appId`：更新这个应用，要有编辑权限（别人的应用也行，作者不变）；只有查看权限时拒绝。
@@ -31,12 +31,12 @@
 
 ## 运行与能力
 
-- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧边栏应用条目的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与侧边栏应用菜单」）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
+- 应用页 `#/apps/res:<id>`：授权页（权限说明、插槽绑定）→ `AppFrame` 占满内容区（`src/components/AppFrame.tsx`，固定 sandbox，只接受 https；发布前的预览见「预览里的 SDK」）。没有 Kumi 的外框条：应用自己用标准页头（见下文「标准页头」），操作在侧边栏应用条目的 ⋯ / 右键菜单里，接着改另有快捷键 E 与 ⌘K（[ui-patterns.md](ui-patterns.md)「应用页与侧边栏应用菜单」）。应用页开着时在会话里发布了新版本：回到前台（窗口获得焦点 / 页面重新可见）时重新取一次详情，版本变新就换上并提示「已更新到 vN」（`src/features/apps/appFreshness.ts`）。应用设置 `#/apps/res:<id>/settings`（锚点 `#sharing`、`#versions`、`#permissions`）。
 - 应用打不开时显示 Kumi 自己的状态页，可以重试或在新窗口打开。
 - 资产库里点开应用（资产详情 `#/assets/<id>`）就地换到应用设置页（`replaceRoute`），不再有单独的资产详情面板（以前的发布地址、iframe 嵌入代码、「已发布 · N 个文件」用户看不懂，见下「应用设置」）。缩略卡写「已发布 · vN」或「已停用」。
 - 发布地址是供应商默认域名时（`shared/hosted-url.ts`），缩略卡、应用设置的「嵌入到其他网站」、访问地址对话框只写「Kumi 托管地址」，「复制访问链接」「复制嵌入代码」给真实地址；配了自有域名后照常显示（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 24 节）。
 - SDK v2：ESM 模块 `kumi-sdk.js`（零依赖），`import { kumi, KumiError } from "./kumi-sdk.js"`。`kumi` 只在 iframe 里（被 Kumi 嵌入时）存在，否则是 `undefined`。
-  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onDelta?, onEvent?, signal? })`、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
+  - 原有方法不变：`ready()`、`user.get()`、`data.user.*` / `data.shared.*`（get / set / list / delete）、`assets.list / save`、`agents.chat(slot, input, { sessionId?, onText?, onDelta?, onEvent?, signal? })`（`onText` 收到当前回答的全文——工具调用之间的过程话、被重写替换掉的旧回答会撤回，显示用它；`onDelta` 只是追加的增量；流里多了 `{ kind: "reset", text }` 事件；返回的 `text` 与 Kumi 界面同一口径，只有最终回答、去掉调用标记，`error` 是给人看的一句、`errorDetail` 是原文）、`integrations.call(integration, action, input)`、底层的 `invoke(capability, args)`；失败抛 `KumiError { status, message, code?, details? }`。
   - 工作空间资产：`assets.search(query, { kind?, cursor? })`、`assets.read(id, { offset?, sheet? })`、`assets.query(表 id, { where, sort, limit, cursor, aggregate })`、`assets.file(id)`（原始内容）；`tools.js` 里的 `kumi` 同样有。见下文「读工作空间资产」。
   - 数据表：`tables.<表名>`（或 `tables.table(名字)`）的 `insert / insertMany / get / update / delete / query / count / aggregate`，`tables.list()`；`tools.js` 里的 `kumi` 同样有。见下文「数据表」。
   - 本体（P1 N8）：`ontology.describe(q?)`、`ontology.query(type, q)`、`ontology.metric(name, q)`、`ontology.resolve(text, q?)`、`ontology.action(name, { object?, toIds?, params? })`、`ontology.sourceLabel(result)`；`tools.js` 里的 `kumi` 同样有。见下文「读本体」。

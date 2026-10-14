@@ -1,6 +1,7 @@
-// 用法（cwd = worktree）：node --import tsx /tmp/stab/harness/stab.mjs --model ds|sonnet --repeats N [--cases id,id] [--caps 1,8] [--concurrency 3] [--max-input N]
+// 用法（cwd = worktree；环境搭建见 setup.mjs）：node --import tsx scripts/stability/stab.mjs --model ds|sonnet --repeats N [--cases id,id] [--caps 1,8] [--concurrency 3] [--max-input N]
 import { readFileSync } from "node:fs";
-import { Server, setModel, Client, log, appendRun, trash, fakeCtl, seedInfo, dbAll, sleep, clearMemory } from "./lib.mjs";
+import { join } from "node:path";
+import { Server, setModel, Client, log, appendRun, trash, fakeCtl, seedInfo, dbAll, sleep, clearMemory, W, ROOT } from "./lib.mjs";
 import { CASES } from "./cases.mjs";
 
 const argv = process.argv.slice(2);
@@ -20,8 +21,8 @@ const srv = new Server();
 setModel(model);
 log(`服务起来了（${await srv.start()}ms）：${srv.base}`);
 const seed = seedInfo();
-const { restoreMemories } = await import("/Users/nathan/Downloads/kumi-stability/scripts/gate/real.mjs");
-const pw = readFileSync("/tmp/stab/.onetime-pw", "utf8").trim();
+const { restoreMemories } = await import(W + "/scripts/gate/real.mjs");
+const pw = readFileSync(join(ROOT, ".onetime-pw"), "utf8").trim();
 const creds = { owner: { email: seed.users.owner.email, password: pw }, editor: seed.users.editor, member: seed.users.member, viewer: seed.users.viewer };
 class TzClient extends Client {
   headers() { return { ...super.headers(), "x-time-zone": "Asia/Shanghai" }; }

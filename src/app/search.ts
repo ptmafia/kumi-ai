@@ -15,7 +15,7 @@ export type PageHit = { key: string; label: string; route: Route; kind: "page" |
 /** 本地匹配的结果（会话走服务端，见 sessionSearchPath）：agentsTotal / integrationsTotal 是截断前的数量（「查看全部」用） */
 export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: PageHit[]; integrationsTotal: number };
 /** 每类最多列几个；被截断时末尾给「查看全部」 */
-export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5 } as const;
+export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5 } as const;
 
 /** 设置项的同义词：用户会按「要做的事」搜（邀请同事、改密钥），不一定知道页面叫什么 */
 const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
@@ -45,6 +45,7 @@ function pageEntries(role: Role): (PageHit & { keywords: string })[] {
     { key: "sessions", label: t("全部会话"), route: { name: "sessions" }, kind: "page", keywords: t("search::会话 归档") },
     { key: "assets", label: t("资产库"), route: { name: "assets" }, kind: "page", keywords: t("search::文件 页面 目录 回收站") },
     { key: "ontology", label: t("本体"), route: { name: "ontology" }, kind: "page", keywords: t("search::对象类型 指标 口径 场景 公共本体 对象") },
+    { key: "automations", label: t("kind::自动化"), route: { name: "automations" }, kind: "page", keywords: t("search::定时 每天 每周 每月 报告 盯盘 自动规则 提醒") },
     { key: "apps", label: t("探索应用"), route: { name: "apps", tab: "discover" }, kind: "page", keywords: t("search::应用 安装") },
     { key: "connections", label: connections, route: { name: "connections", tab: "integrations" }, kind: "page", keywords: "" },
     ...CONNECTION_TABS.map((tab) => ({
@@ -99,11 +100,14 @@ export function searchEverything(data: Pick<Bootstrap, "resources">, query: stri
 export const sessionSearchPath = (q: string) =>
   `/sessions?${new URLSearchParams({ kind: "conversation", archived: "all", limit: String(SEARCH_LIMITS.sessions), q: q.trim() })}`;
 
+/** ⌘K 里能搜到的自动化（GET /automations 的一行的子集） */
+export type AutomationHit = { id: string; title: string; description: string; trigger: "time" | "condition" };
+
 /** 结果列表里的一行：方向键在这些行之间移动（跳过组标题），回车打开 route */
 export type SearchItem = {
   id: string;
-  group: "apps" | "pages" | "sessions" | "agents";
-  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate";
+  group: "apps" | "pages" | "automations" | "sessions" | "agents";
+  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate" | "automation_time" | "automation_condition";
   label: string;
   route: Route;
   archived?: boolean;
@@ -152,12 +156,16 @@ export function iterateItems(query: string, pinned: PinnedApp[], current: AppMen
  * 扁平的结果列表：页面与设置（含系统集成）→ 会话 → Agent；被截断的类末尾加「查看全部」，带上搜索词跳到对应列表页。
  * sessions = 服务端搜索的结果（还没回来时 null：先不列会话，不显示上一次的旧结果）；空查询时会话取 bootstrap 的「最近」。
  */
-export function searchItems(query: string, local: SearchResult, sessions: { items: Session[]; total?: number } | null, recent: Session[]): SearchItem[] {
+export function searchItems(query: string, local: SearchResult, sessions: { items: Session[]; total?: number } | null, recent: Session[], automations: AutomationHit[] | null = null): SearchItem[] {
   const q = query.trim();
   const out: SearchItem[] = [];
   for (const p of local.pages) out.push({ id: p.key, group: "pages", kind: p.kind, label: p.label, route: p.route });
   if (q && local.integrationsTotal > SEARCH_LIMITS.integrations)
     out.push({ id: "more:integrations", group: "pages", kind: "more", label: t("查看全部 {n} 个系统集成", { n: local.integrationsTotal }), route: { name: "connections", tab: "integrations", q } });
+  // 自动化（按时间的 + 本体自动规则）：只在有搜索词时列，按名字与「做什么」匹配
+  const autos = q && automations ? matchItems(automations, q, (a) => ({ name: a.title, description: a.description })) : [];
+  for (const a of autos.slice(0, SEARCH_LIMITS.automations)) out.push({ id: `automation:${a.id}`, group: "automations", kind: a.trigger === "condition" ? "automation_condition" : "automation_time", label: a.title, route: { name: "automation", id: a.id } });
+  if (autos.length > SEARCH_LIMITS.automations) out.push({ id: "more:automations", group: "automations", kind: "more", label: t("查看全部 {n} 个自动化", { n: autos.length }), route: { name: "automations" } });
   const list = q ? (sessions?.items ?? []) : recent.filter((s) => !s.archived).slice(0, SEARCH_LIMITS.recent);
   for (const s of list) out.push({ id: `session:${s.id}`, group: "sessions", kind: "session", label: sessionDisplayName(s), route: { name: "chat", sessionId: s.id }, archived: !!s.archived });
   if (q && sessions && (sessions.total ?? 0) > sessions.items.length)

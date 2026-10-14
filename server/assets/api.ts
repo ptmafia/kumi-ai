@@ -262,7 +262,14 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const { cardDetailsOf } = await import("../engine/cards/actions");
     const card = cardDetailsOf(m);
     const { cardToMarkdown } = await import("../../shared/cards/text.ts");
-    const content = card ? cardToMarkdown(card.card) : String(m!.content || "").trim();
+    // 正文按界面同一口径重建（稳定性反馈 C4）：只取这条消息里属于最终回答的文字（取数前的过程话不存），过「给人看的文字」
+    // 去掉调用标记 / 思考 / 步骤标记，再按工作空间的密钥脱敏（存进资产库后可能被公开分享）
+    const { finalAnswerByMessage } = await import("../../shared/final-answer.ts");
+    const { humanText } = await import("../../shared/human-text.ts");
+    const { workspaceRedactor } = await import("../redact");
+    const hide = await workspaceRedactor(ctx.workspaceId);
+    const answer = card ? "" : finalAnswerByMessage(detail.messages as never).get(m!.id) || String(m!.content || "");
+    const content = String(hide(card ? cardToMarkdown(card.card) : humanText(answer).trim()));
     if (!content) fail(400, "这条消息没有文字内容");
     const name = b.name || (card ? card.card.title : messageAssetName(s.name, content, Date.now())) || "保存的消息";
     // 来源 Agent 是实际回答这条的那个（会话里 @ 点名时不是主 Agent）：按这条消息所属运行的 runs.agentId

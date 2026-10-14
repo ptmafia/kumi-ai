@@ -41,6 +41,8 @@ export type Step = {
   resultEntryId?: string;
   /** 失败了、但这一轮后面同一个工具又成功了（Kumi 自己改好重试）：不算进用户看到的失败数（UX 审查 #4） */
   retried?: boolean;
+  /** 临时子任务还在排队（同时做的件数到了上限，轮到它才开始）：右侧写「排队中」 */
+  queued?: boolean;
 };
 
 /** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
@@ -59,6 +61,8 @@ export type PendingApproval = {
   /** 原始工具名；"以后自动允许"写入的就是它 */
   tool?: string;
   agentId: string;
+  /** 来自临时子任务（run_subtasks）：子任务标题（名字前缀就是它） */
+  subtask?: string;
   args: unknown;
   /** "retry_after_interrupt"：上次执行到一半服务中断、结果未知的重试确认（并行分支 feat/orm-multi-database 引入） */
   reason?: string;
@@ -107,6 +111,19 @@ export type LiveTool = {
   startedAt: number;
   finishedAt?: number;
   /** 工具执行耗时（毫秒，tool_finished.durationMs）：有就用它，不再用事件时间相减 */
+  durationMs?: number;
+};
+
+/** 临时子任务（run_subtasks）的实时状态：subagent_started / subagent_finished 带的 subtask，按子运行号 */
+export type LiveSubtask = {
+  runId: string;
+  callId: string;
+  index: number;
+  title: string;
+  total: number;
+  parallel: number;
+  status: "running" | "completed" | "failed" | "cancelled";
+  startedAt: number;
   durationMs?: number;
 };
 

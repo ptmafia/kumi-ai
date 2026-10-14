@@ -69,8 +69,10 @@ test("运行正常完成、有回答时：回答下方不出现运行级别的�
   const html = render([step(), failed, step({ status: "error", result: "x" })], "completed");
   assert.doesNotMatch(html, /个步骤失败|以上面的步骤为准/);
   assert.doesNotMatch(html, /data-run-ended/);
-  // 失败数在工作卡片收起的一行里（中性色），不是红色的运行级提示
-  assert.match(html, /data-work-state="done"[\s\S]*3 步 · 2 个失败/);
+  // 失败数在工作卡片收起的一行里（中性色），不是红色的运行级提示。最后一次发布没成功＝主要目标没达成：卡片是未完成（不是 ✓，calm-failures.test.ts）
+  assert.match(html, /data-work-state="unmet"[\s\S]*没做完：发布「活动报名」[\s\S]*3 步 · 2 个失败/);
+  // 没有发布这类目标时，个别步骤最终失败不改卡片状态（两步同工具同标签，合成一行）
+  assert.match(render([step(), step({ status: "error", result: "x" })], "completed"), /data-work-state="done"[\s\S]*1 步 · 1 个失败/);
 });
 
 test("运行本身失败（出错、超时都记为 failed）：工作卡片写「没做完」（红色），署名后不重复", () => {
@@ -83,9 +85,9 @@ test("failedPublishes：发布应用失败的步骤", () => {
   assert.deepEqual(failedPublishes(turn([failed])).map((s) => s.id), [failed.id]);
 });
 
-test("PublishFailedCard：写明没有发布成功与原因，可以重试", () => {
-  const html = renderToStaticMarkup(h(PublishFailedCard, { reason: "沙箱路径无效", onRetry: () => {} }));
-  assert.match(html, /应用没有发布成功/);
-  assert.match(html, /沙箱路径无效/);
-  assert.match(html, /重试/);
+test("PublishFailedCard：轻量说明「应用还没发布：原因」+「让 Kumi 再试一次」，不是红底告警卡（细节见 calm-failures.test.ts）", () => {
+  const html = renderToStaticMarkup(h(PublishFailedCard, { reason: "应用页面还没生成好", onRetry: () => {} }));
+  assert.match(html, /应用还没发布：应用页面还没生成好/);
+  assert.match(html, /让 Kumi 再试一次/);
+  assert.doesNotMatch(html, /role="alert"|err-fg|err-surface|err-border/);
 });

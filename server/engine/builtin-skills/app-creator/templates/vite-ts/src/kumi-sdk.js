@@ -340,12 +340,22 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     onTeardown: (cb) => on(listeners.teardown, cb),
     user: { get: () => invoke("user.get", {}) },
     agents: {
-      chat(slot, input, { sessionId, onDelta, onEvent, signal } = {}) {
+      // onText(全文)：当前回答的全文——工具调用之间的过程话、被重写替换掉的旧回答会被撤回（reset），用它显示最稳；
+      // onDelta(增量)：只是追加的文字，遇到撤回不会删掉已经追加的
+      chat(slot, input, { sessionId, onDelta, onText, onEvent, signal } = {}) {
+        let answer = "";
         return invoke("agents.chat", sessionId ? { slot, input, sessionId } : { slot, input }, {
           signal,
           onChunk: (c) => {
             onEvent?.(c);
-            if (c?.kind === "delta" && typeof c.text === "string") onDelta?.(c.text);
+            if (c?.kind === "delta" && typeof c.text === "string") {
+              answer += c.text;
+              onDelta?.(c.text);
+              onText?.(answer);
+            } else if (c?.kind === "reset" && typeof c.text === "string") {
+              answer = c.text;
+              onText?.(answer);
+            }
           },
         });
       },

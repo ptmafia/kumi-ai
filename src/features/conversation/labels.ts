@@ -8,11 +8,14 @@
  * - 系统集成动作 integrationToolName（"int_" + 集成 id 末 8 位 + "_" + 动作名），显示「集成名 · 动作标题」。
  *   浏览器端用 Web Crypto 异步计算；非安全上下文里没有 crypto.subtle，就退回显示内部名。
  */
+import { plainHumanText } from "../../../shared/human-text.ts";
 import { integrationToolName, type IntegrationConfig, type Resource } from "../../../shared/types";
 import { skillTitle } from "../../../shared/skill-title.ts";
 import type { StepKind } from "./types";
 import { locale, t } from "@/lib/i18n";
 import { referenceStepName } from "./references";
+import { commandStepName } from "./commandIntent";
+import { subtaskStepName } from "./subtaskSteps";
 
 /** 内置技能的显示名 */
 const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
@@ -20,6 +23,8 @@ const BUILTIN_SKILL_TITLE: Record<string, () => string> = {
   "ontology-builder": () => t("skill-title::新建本体"),
   "app-creator": () => t("skill-title::新建应用"),
   "skill-creator": () => t("skill-title::新建技能"),
+  "agent-creator": () => t("skill-title::新建 Agent"),
+  "mcp-creator": () => t("skill-title::接入 MCP"),
 };
 import { isOntologyActionTool, ontologyStepName, platformLabel } from "../../../shared/ontology/labels.ts";
 
@@ -28,6 +33,8 @@ export type ToolInfo = { kind: StepKind; kindLabel: string; name: string; integr
 export type Labeler = (toolName: string, args: Record<string, unknown>) => ToolInfo;
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
+/** 模型写的标题（提问卡、卡片）：步骤名里只要纯文字（shared/human-text.ts，「**上周** 渠道花费」→「上周 渠道花费」） */
+const plain = (v: unknown) => plainHumanText(str(v)).replace(/\s+/g, " ");
 
 const base = (p: string) => p.replace(/\/+$/, "").split("/").pop() ?? "";
 /** 沙箱里的工具（K-35）：类型写「沙箱」，名字是人话 + 文件名 */
@@ -40,6 +47,7 @@ const START_BUILD_NAME: Record<string, () => string> = {
   app: () => t("开始新建应用"),
   mcp: () => t("开始接入 MCP"),
   skill: () => t("开始新建技能"),
+  agent: () => t("开始新建 Agent"),
 };
 
 const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: t("kind::技能"), name: title ? t("查看「{name}」的参考说明", { name: title }) : t("查看技能的参考说明") });
@@ -47,7 +55,8 @@ const skillFileStep = (title: string): ToolInfo => ({ kind: "skill", kindLabel: 
 const ontologyStep = (tool: string, a: Record<string, unknown>): ToolInfo => ({ kind: "ontology", kindLabel: t("本体"), name: ontologyStepName(tool, a, undefined, locale())! });
 
 const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
-  bash: () => sandbox(t("执行命令")),
+  // 从命令认出意图（安装依赖 / 构建应用 / 检查类型…），认不出写「执行命令」；命令原文在步骤详情里（commandIntent.ts）
+  bash: (a) => sandbox(commandStepName(a.command)),
   read: (a) => sandbox(str(a.path) ? t("读取 {file}", { file: base(str(a.path)) }) : t("读取文件")),
   write: (a) => sandbox(str(a.path) ? t("写入 {file}", { file: base(str(a.path)) }) : t("写入文件")),
   edit: (a) => sandbox(str(a.path) ? t("编辑 {file}", { file: base(str(a.path)) }) : t("编辑文件")),
@@ -72,14 +81,18 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   save_mcp: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.name) ? t("保存 MCP 连接「{name}」", { name: str(a.name) }) : t("保存 MCP 连接") }),
   list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
   enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
+  // 新建 Agent（server/engine/agent-build-tools.ts）
+  list_agent_options: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("查看可以给 Agent 用的能力") }),
+  get_agent: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("读取 Agent 的配置") }),
+  save_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: str(a.name) ? t("保存 Agent「{name}」", { name: str(a.name) }) : t("保存 Agent") }),
   // 搭建模式（server/engine/build-modes.ts）
   // 与「+」菜单、页面按钮同一组说法（UX 审查 #6）：开始新建本体 / 开始接入数据…，不写「进入搭建模式」
   start_build: (a) => ({ kind: "tool", kindLabel: "", name: (START_BUILD_NAME[str(a.kind)] ?? (() => t("开始搭建")))() }),
   end_build: () => ({ kind: "tool", kindLabel: "", name: t("结束搭建") }),
   // 提问、卡片（交互卡片 §3.3 / §3.4）：写人话，不露 ask_user / show_card（UX 审查 #4）
-  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: str(a.title) ? t("提问：{title}", { title: str(a.title) }) : t("向你提问") }),
+  ask_user: (a) => ({ kind: "tool", kindLabel: "", name: plain(a.title) ? t("提问：{title}", { title: plain(a.title) }) : t("向你提问") }),
   show_card: (a) => {
-    const title = str(a.title) || str((a.card as { title?: unknown } | undefined)?.title);
+    const title = plain(a.title) || plain((a.card as { title?: unknown } | undefined)?.title);
     return { kind: "artifact", kindLabel: "", name: title ? t("整理成卡片：{title}", { title }) : t("整理成卡片") };
   },
   search_memory: () => ({ kind: "memory", kindLabel: t("记忆"), name: t("检索记忆") }),
@@ -100,6 +113,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   forget_memory: (a) => ({ kind: "memory", kindLabel: t("记忆"), name: str(a.id).startsWith("um_") ? t("删除记忆") : t("停用记忆") }),
   create_artifact: (a) => ({ kind: "artifact", kindLabel: t("kind::资产"), name: str(a.title) || t("创建资产") }),
   call_agent: (a) => ({ kind: "subagent", kindLabel: t("kind::子 Agent"), name: str(a.name) || t("子 Agent") }),
+  // 临时子任务（server/engine/subtasks.ts）：「同时做 3 件事」，下面每件一行（subtaskSteps.ts）
+  run_subtasks: (a) => ({ kind: "subagent", kindLabel: t("kind::子任务"), name: subtaskStepName(Array.isArray(a.tasks) ? a.tasks.length : 0) }),
   save_integration: (a) => ({ kind: "tool", kindLabel: t("系统集成"), name: str(a.name) ? t("保存「{name}」", { name: str(a.name) }) : t("保存系统集成") }),
   // 只有 id（integration_ee33…）时不显示它：createLabeler 按资源换成集成名，找不到就写「读取系统集成」（走查 8）
   get_integration: () => ({ kind: "tool", kindLabel: t("系统集成"), name: t("读取系统集成") }),
@@ -143,6 +158,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   update_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("改自动规则「{title}」", { title: a.title }) : t("改自动规则") }),
   pause_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.resume === true ? t("恢复自动规则") : t("暂停自动规则") }),
   list_rules: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看自动规则") }),
+  // 按时间的自动化（server/automations/tools.ts）
+  create_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("新建自动化「{title}」", { title: str(a.title) }) : t("新建自动化") }),
+  update_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("修改自动化「{title}」", { title: str(a.title) }) : t("修改自动化") }),
   enable_ontology_action: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("打开本体动作") }),
   create_scenario: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.name) ? t("新建场景本体「{name}」", { name: str(a.name) }) : t("新建场景本体") }),
   // 评审单（交互卡片 §6.2）

@@ -11,6 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
+import { humanText, readableKey } from "../../../shared/human-text.ts";
 import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
@@ -20,7 +21,9 @@ import { isBuiltinTool, splitForwardedName, stepNameSaysAll } from "./labels";
 import { referenceStepName } from "./references";
 import { firstSentence } from "./stepSummary";
 import { interruptedText } from "./runState";
-import type { ErrorKind, IntegrationRef, LiveNotice, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
+import type { ErrorKind, IntegrationRef, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, Step, Turn, TurnItem } from "./types";
+import { attachSubtasks } from "./subtaskSteps";
+import { SUBTASK_TOOL } from "../../../shared/subtasks";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isOntologyActionTool, isOntologyStepTool, ontologyStepName } from "../../../shared/ontology/labels.ts";
 import { isEditNote, isStepMarker } from "../../../shared/step-marker";
@@ -30,7 +33,6 @@ import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../share
 import { isOntologyPublishedData, ONTOLOGY_PUBLISHED_TYPE } from "../../../shared/ontology/build/published";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isAbortedToolResult } from "../../../shared/harness-result.ts";
-import { stripToolMarkup } from "../../../shared/tool-markup.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 import { TASK_TITLE_TOOL, taskTitleOf, type TaskTitle } from "../../../shared/final-answer";
 
@@ -66,6 +68,8 @@ export type BuildInput = {
   questions?: PendingQuestion[];
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
+  /** 本页面实时收到的临时子任务（run_subtasks）开始 / 结束（runState 的 subtasks） */
+  subtasks?: Record<string, LiveSubtask>;
   /** 模型没调 set_task_title 的运行：服务端给的兜底标题（runId → 已按当前语言写好的标题，autoTask.ts）；模型给了的以模型为准 */
   autoTasks?: ReadonlyMap<string, TaskTitle>;
 };
@@ -112,11 +116,12 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (toolName === "call_agent") return typeof args?.input === "string" ? `“${short(args.input)}”` : "";
   // 内置工具的步骤名已经是人话（「执行命令」「预览应用」「提问：…」）：原始参数只在展开后的「查看原始数据」里（UX 审查 #5）
   if (isBuiltinTool(toolName)) return "";
+  // 别的工具（MCP、系统集成、自定义）：摘前两个文字 / 数字参数，键名转成可读文字、不摊 JSON（稳定性反馈 M7；原始参数在「查看原始数据」）
   return Object.entries(args ?? {})
-    .filter(([k]) => !SKIP_ARG_KEYS.has(k))
+    .filter(([k, v]) => !SKIP_ARG_KEYS.has(k) && ((typeof v === "string" && v.trim()) || typeof v === "number" || typeof v === "boolean"))
     .slice(0, 2)
-    .map(([k, v]) => `${k}: ${short(v)}`)
-    .join(", ");
+    .map(([k, v]) => t("{label}：{value}", { label: readableKey(k), value: short(String(v)) }))
+    .join(t("；"));
 }
 
 function blocks(m: ChatMessage): any[] {
@@ -304,8 +309,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       for (let i = 0; i < msgBlocks.length; i++) {
         const b = msgBlocks[i];
         if (b.type === "text") {
-          // 模型把工具调用标记当文字写进来的（DeepSeek 类模型）不显示（shared/tool-markup.ts）
-          const visible = stripToolMarkup(String(b.text ?? ""));
+          // 给人看的文字（shared/human-text.ts）：当文字写进来的调用标记（DeepSeek 类模型）、思考过程、步骤标记不显示
+          const visible = humanText(String(b.text ?? ""));
           if (visible) text += (text ? "\n\n" : "") + visible;
           lastTextBlockSeen = i;
         } else if (b.type === "toolCall" && b.name === TASK_TITLE_TOOL) {
@@ -456,7 +461,8 @@ export function buildTurns(input: BuildInput): Turn[] {
   // 不重复挂。子转录本身递归用 buildTurns 归并，取其中全部步骤作为 children。
   for (const sub of input.subRuns ?? []) {
     const meta = sub.parentToolCallId ? stepById.get(sub.parentToolCallId) : undefined;
-    if (!meta || meta.step.children.length) continue;
+    // 临时子任务（run_subtasks）一次调用下有几个子运行：按件挂（attachSubtasks）
+    if (!meta || meta.step.children.length || meta.step.toolName === SUBTASK_TOOL) continue;
     // 递归时带上 subRuns：孙级子 Agent 的步骤也能挂回去（评审 M9）
     const childTurns = buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns });
     meta.step.children = childTurns.flatMap((t) => t.items.flatMap((i) => (i.type === "steps" ? i.steps : [])));
@@ -471,6 +477,41 @@ export function buildTurns(input: BuildInput): Turn[] {
         if (s.result !== undefined || s.status === "done" || s.status === "error") continue;
         s.status = live ? "running" : "stopped";
       }
+    }
+  }
+
+  // 临时子任务（run_subtasks）：「同时做 N 件事」下面挂每件一行，每行挂它自己的步骤（subtaskSteps.ts）
+  for (const t of turns) {
+    const live = running && t === lastTurn;
+    for (const item of t.items) {
+      if (item.type !== "steps") continue;
+      for (const s of item.steps)
+        attachSubtasks(s, {
+          running: live,
+          tools: live ? tools : {},
+          subtasks: live ? input.subtasks : undefined,
+          subRuns: input.subRuns,
+          approvals: live ? approvals : [],
+          childSteps: (sub) => buildTurns({ messages: sub.messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, subRuns: input.subRuns }).flatMap((x) => x.items.flatMap((i) => (i.type === "steps" ? i.steps : []))),
+          forwardedStep: (tool, childName) => {
+            if (childName === TASK_TITLE_TOOL) return null;
+            const args = (tool.args ?? {}) as Record<string, unknown>;
+            const info = label(childName, args);
+            return {
+              id: tool.callId,
+              kind: info.kind,
+              kindLabel: info.kindLabel,
+              name: info.name,
+              toolName: childName,
+              args,
+              argsSummary: argsSummary(childName, args),
+              status: tool.status,
+              durationMs: tool.durationMs ?? (tool.finishedAt ? tool.finishedAt - tool.startedAt : undefined),
+              result: liveResultText(tool.result),
+              children: [],
+            };
+          },
+        });
     }
   }
 

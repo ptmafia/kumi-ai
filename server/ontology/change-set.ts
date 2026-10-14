@@ -11,10 +11,10 @@ import { ApiError, audit, type Context } from "../store";
 import { interpolate, translate, type Locale } from "../../shared/i18n/index.ts";
 import { changeOpSchema } from "../../shared/ontology/schema.ts";
 import { applyChanges, ChangeApplyError, diffDefs, normalizeChange, parseOwner, splitCoreChanges } from "../../shared/ontology/diff.ts";
-import { lintDef } from "../../shared/ontology/lint.ts";
+import { scopedLint } from "../../shared/ontology/lint.ts";
 import { lintExpr } from "../../shared/ontology/expr.ts";
 import type { ExprCheck } from "../../shared/ontology/validate.ts";
-import { completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText } from "../../shared/ontology/structure-check.ts";
+import { type StructureProblem, completeChange, entityDimensions, newStructureProblems, proposedTypesOf, shapeProblems, structureRefusalText, tidyChangeArg, withoutDuplicates, extensionShapeProblems } from "../../shared/ontology/structure-check.ts";
 import {
   changeCounts,
   changeItem,
@@ -28,19 +28,20 @@ import {
   type OntologyChangesData,
   type Proposal,
 } from "../../shared/ontology/changes.ts";
-import { emptyDef, type ChangeOp, type ConstraintDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { CHANGE_KINDS, emptyDef, type ChangeOp, type ConstraintDef, type MetricDef, type ObjectTypeDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { coreMetricsInScope, coreTwinOf } from "../../shared/ontology/scope.ts";
 import { coreEntryOf, mergeCoreEntries, type CoreMergeConflict } from "../../shared/ontology/core-merge.ts";
 import { unbackedExclusionClaim } from "../../shared/ontology/constraint-claims.ts";
 import { canonicalizeChanges } from "../../shared/ontology/change-names.ts";
 import { withCoreTitles } from "../../shared/ontology/core-titles.ts";
-import { coreSettings, getOntology, ontologyData, saveDraft } from "./defs.ts";
+import { coreSettings, getOntology, listOntologies, ontologyData, saveDraft } from "./defs.ts";
 import { consentCoverage } from "./consents.ts";
 import { writeBuildMeta } from "./builder-tools.ts";
 import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-build.ts";
 import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
 import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
 import { segmentPeriodRefusal } from "./build/segment-period.ts";
+import { autoNames } from "./build/auto-names.ts";
 import { autoApply } from "./auto-apply.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
@@ -62,17 +63,29 @@ export type ChangeSetPlan =
       byArg: Map<number, ChangeOp>;
       /** 自动补上的（给模型的话） */
       filled: string[];
+      /** 场景保存时没随场景保存的公共本体条目（稳定性 S3） */
+      heldCore?: HeldCore;
     };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const zh = (m: string, p?: Record<string, unknown>) => interpolate(m, p as never);
 
-/** 提交的第 i 条 → 规范化的变更（补 id 与 group）；形状不对返回原因 */
-function parseArg(raw: unknown, i: number): ChangeOp | string {
+/** 提交的第 i 条 → 规范化的变更（补 id 与 group）；先整理能确定的写法（tidyChangeArg），形状仍不对返回每一处的原因 */
+function parseArg(raw0: unknown, i: number, filled: string[] = []): ChangeOp | string {
+  const tidy = tidyChangeArg(raw0, i);
+  filled.push(...tidy.filled);
+  const raw = tidy.value;
   const r = changeOpSchema.safeParse(raw);
   if (!r.success) {
-    const issue = r.error.issues[0];
-    return `第 ${i + 1} 条变更的格式不对（${issue.path.join(".") || "/"}：${issue.message}）`;
+    // 一条里的每一处都列出来（路径、要什么、现在是什么），不再只报第一处（稳定性 S2）
+    const at = (path: (string | number)[]) => `changes[${i}]${path.map((x) => (typeof x === "number" ? `[${x}]` : `.${x}`)).join("")}`;
+    const shown = (path: (string | number)[]) => {
+      let cur: unknown = raw;
+      for (const k of path) cur = cur && typeof cur === "object" ? (cur as Record<string | number, unknown>)[k] : undefined;
+      return cur === undefined ? "没写" : JSON.stringify(cur).slice(0, 60);
+    };
+    const want: Record<string, string> = { op: "\"add\" / \"update\" / \"remove\"", kind: CHANGE_KINDS.join(" / "), name: "条目名（非空字符串）" };
+    return r.error.issues.map((x) => `第 ${i + 1} 条（${at(x.path)}）：要求 ${want[String(x.path[0])] ?? x.message}，现在是 ${shown(x.path)}`).join("\n");
   }
   // id、group 一律由服务端按 kind / type / name / op 重算：调用方照搬上一步的条目时带着也行，但不能靠它改分组绕过评审
   const { id: _id, group: _group, ...rest } = r.data as ChangeOp;
@@ -116,6 +129,25 @@ function applyOrRefuse(def: OntologyDef, cs: ChangeOp[], name: string): Ontology
     if (e instanceof ChangeApplyError) return `「${name}」的草稿套不上这些变更：${zh(e.message, e.params)}。先 get_ontology 读最新的草稿，按里面的名字改。`;
     throw e;
   }
+}
+
+/** 结构问题标上是第几条变更（changes[i]）：按问题里「……「名字」」对上提交的条目 */
+function locate(problems: StructureProblem[], submitted: { c: ChangeOp; i: number }[]): StructureProblem[] {
+  return problems.map((p) => {
+    const name = /「([^」]+)」/.exec(p.what)?.[1];
+    const hit = name ? submitted.find((x) => x.c.name === name || x.c.name.endsWith(`.${name}`) || name.endsWith(`.${x.c.name}`)) : undefined;
+    return hit ? { ...p, what: `第 ${hit.i + 1} 条（changes[${hit.i}]）${p.what}` } : p;
+  });
+}
+
+/** 一次退回列全：格式 / 名字问题、结构问题（每条：是哪条、什么问题、现在是什么、怎么改）、缺业务说明的条目（给模型看的中文） */
+function combinedRefusal(early: string[], structure: StructureProblem[], missing: ReturnType<typeof missingDescriptions>, filled: string[]): string {
+  const problems: StructureProblem[] = [...early.flatMap((t) => t.split("\n")).map((t) => ({ what: t, problem: "", fix: "" })), ...structure];
+  // i18n-ignore：给模型看的工具错误
+  const head = "这批变更还不能保存（没写进草稿，也没给用户出确认卡）。下面是这一批的全部问题，一次改完再用 save_ontology 整批重新提交：";
+  if (!problems.length) return [missingDescriptionsText(missing), ...(filled.length ? [`（这些已自动补上，不用改：${filled.join("；")}）`] : [])].join("\n");
+  const text = structureRefusalText(problems, filled, head);
+  return missing.length ? `${text}\n另外：${missingDescriptionsText(missing)}` : text;
 }
 
 /** 退回里字段的叫法 */
@@ -252,13 +284,17 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   if (!Array.isArray(args.changes) || !args.changes.length) return { ok: false, refusal: "changes 是空的：至少给一条变更。" };
   const skip = new Set(args.skip ?? []);
   const submitted: { c: ChangeOp; i: number }[] = [];
+  // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
+  const filled: string[] = [];
+  // 稳定性 S2：一批里的问题一次列全——格式、名字、业务说明、结构问题攒在一起退回，不再改完一层撞下一层
+  const early: string[] = [];
   for (const [i, raw] of args.changes.entries()) {
     if (skip.has(i)) continue;
-    const c = parseArg(raw, i);
-    if (typeof c === "string") return { ok: false, refusal: c };
-    submitted.push({ c, i });
+    const c = parseArg(raw, i, filled);
+    if (typeof c === "string") early.push(c);
+    else submitted.push({ c, i });
   }
-  if (!submitted.length) return { ok: false, refusal: "所有变更都被取消勾选了，没有要保存的。" };
+  if (!submitted.length) return { ok: false, refusal: early.length ? combinedRefusal(early, [], [], filled) : "所有变更都被取消勾选了，没有要保存的。" };
   // 负责人规则里的成员可以写名字或邮箱（P1 N2）：换成成员 id；对不上时拒绝并列出成员
   const ownerRefusal = await resolveOwnerUsers(ctx, submitted.map((x) => x.c));
   if (ownerRefusal) return { ok: false, refusal: ownerRefusal };
@@ -266,8 +302,6 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const data = ontologyData(a!);
   const layer = data.layer;
   const draft = data.draft ?? emptyDef();
-  // 能确定的先补上（propose_type_from_data 给过的类型、指标的时区 / 币种……），不退回（真实模型走查 8）
-  const filled: string[] = [];
   // 场景读公共本体（已发布版本）：名字解析、公共类型拆分都用它
   let coreAsset: LoadedAsset | null = null;
   if (layer === "scenario") {
@@ -283,6 +317,20 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     const rules = submitted.map((x) => x.c).filter((c) => c.kind === "groupingRule" && c.op !== "remove");
     if (rules.length) return { ok: false, refusal: scenarioGroupingRefusal(rules, coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : corePublished) };
   }
+  // 中文写成名字的度量 / 指标 / AI 指令 / 验证规则 / 分群（稳定性复测 ds）：换成英文 / 拼音名，同一批里的引用一起改，中文留作标题；
+  // 新名字避开草稿和公共本体里已有的名字
+  {
+    const coreDef = coreAsset ? (ontologyData(coreAsset).draft ?? corePublished) : null;
+    const taken = [draft, coreDef].flatMap((d) => (d ? [...d.measures, ...d.metrics, ...d.guidance, ...d.constraints, ...(d.segments ?? [])].map((x) => ("name" in x ? String(x.name) : "")) : []));
+    const auto = autoNames(submitted.map((x) => x.c), taken);
+    if (auto.renamed.length) {
+      auto.changes.forEach((c, k) => {
+        const { id: _i, group: _g, ...rest } = c as ChangeOp;
+        submitted[k].c = normalizeChange(rest);
+      });
+      filled.push(`中文写成了名字，换成了英文名（中文留作标题，之后引用写新名字）：${auto.renamed.map(([a, b]) => `「${a}」→ ${b}`).join("、")}`);
+    }
+  }
   // 名字统一换成草稿里存的写法（走查 11 X2：describe_ontology 给的全名、短名、引用的公共本体类型名都认；对不上的列出能写的名字）
   {
     const named = canonicalizeChanges(
@@ -291,7 +339,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished },
     );
     // i18n-ignore：给模型看的工具错误
-    if (named.problems.length) return { ok: false, refusal: ["这批变更里有名字对不上草稿（没写进草稿，也没给用户出确认卡）。按下面改好再整批重新提交：", ...named.problems.map((p, i) => `${i + 1}. ${p}`)].join("\n") };
+    early.push(...named.problems.map((p) => `名字对不上草稿：${p}`));
     submitted.forEach((x, i) => (x.c = named.changes[i]));
   }
   // 场景里夹带的公共本体条目（走查 12 N4）：按字段合并（没写 = 不改），和公共本体一样的丢掉，add 撞上不一样的退回
@@ -318,7 +366,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   }
   // 场景的时区、币种跟公共本体（场景建的时候抄过来，公共本体改了会同步）
   const cs = layer === "scenario" ? await coreSettings(ctx) : null;
-  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency };
+  const cctx = { draft, proposed: proposedTypesOf(draft.build), timezone: cs?.timezone ?? data.settings?.timezone, currency: cs?.currency ?? data.settings?.currency, batch: submitted.map((x) => x.c), core: layer === "scenario" ? corePublished : null };
   for (const x of submitted) {
     const r = completeChange(x.c, cctx);
     x.c = r.change;
@@ -333,9 +381,11 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   const defs = submitted.filter((x) => x.c.kind !== "setting");
 
   // 场景里夹带的公共本体变更拆出来，另存进公共本体草稿（运行者要能编辑公共本体）
-  let corePart: { c: ChangeOp; i: number }[] = [];
+  // 公共本体那一侧（plan.core / data.split）保留给数据结构与已存的卡片；场景保存不再拆进公共本体（稳定性 S3），这里恒为空
+  const corePart: { c: ChangeOp; i: number }[] = [];
+  let held: { c: ChangeOp; i: number }[] = [];
   let ownPart = defs;
-  let core: Side | null = null;
+  const core = null as Side | null;
   if (layer === "scenario") {
     const coreDraft = coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : emptyDef();
     // 公共本体里已经有的类型，场景里不再建一份（走查 10 严重 4：引用了公共本体的门店活动，又从同一份表建了 store_event.store_event 并导入）
@@ -359,26 +409,27 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       coreDraft,
     );
     const coreIds = new Set(split.core);
-    corePart = defs.filter((x) => coreIds.has(x.c));
+    // 稳定性 S3：场景保存时改到公共本体的条目不再并进场景的确认卡一起批（用户在「新建场景」里点批准，其实也批准了改公共本体）。
+    // 这些条目这次不保存，告诉模型：用户明确要改公共本体时单独提交（target 不传），会单独出一张「改公共本体（会影响所有场景）」的确认卡、
+    // 审计记在公共本体名下；用户拒绝那张卡时场景的改动照常保存。
+    held = defs.filter((x) => coreIds.has(x.c));
     ownPart = defs.filter((x) => !coreIds.has(x.c));
-    if (corePart.length) {
-      let editable: LoadedAsset | null = null;
-      try {
-        editable = await getOntology(user, "core", { need: "edit" });
-      } catch {
-        editable = null;
+    // 给引用的公共类型加新列（kind: property, op: add）：场景要的是这一列，不是改公共本体——换成只在这个场景里的扩展（kind: extension），
+    // 不进公共本体（稳定性复测 ds O1：想给「合作」加成交金额，被当成改公共本体扣下，模型反复撞）
+    const asExt = held.filter((x) => x.c.kind === "property" && x.c.op === "add" && !!x.c.type && (draft.uses ?? []).includes(x.c.type));
+    if (asExt.length) {
+      for (const x of asExt) {
+        const { id: _i, group: _g, kind: _k, ...rest } = x.c;
+        x.c = normalizeChange({ ...rest, kind: "extension" } as never);
       }
-      const names = corePart.map((x) => (x.c.type ? `${x.c.type}.${x.c.name}` : x.c.name)).join("、");
-      if (!editable) return { ok: false, refusal: `这些变更改的是公共本体（${names}），要作为公共本体变更提交，但运行者不能编辑公共本体：从这批里去掉它们，告诉用户请公共本体的管理者来加。` };
-      const before = ontologyData(editable).draft ?? emptyDef();
-      const after = applyOrRefuse(before, corePart.map((x) => x.c), editable.name);
-      if (typeof after === "string") return { ok: false, refusal: after };
-      core = { a: editable, before, after, changes: [], args: corePart.map((x) => x.i) };
+      held = held.filter((x) => !asExt.includes(x));
+      ownPart = [...ownPart, ...asExt].sort((a, b) => a.i - b.i);
+      filled.push(`${asExt.map((x) => `「${x.c.type}.${x.c.name}」`).join("、")}是给公共类型加的列：只加在这个场景里（场景扩展），不改公共本体`);
     }
   }
 
   const first = applyOrRefuse(draft, ownPart.map((x) => x.c), a!.name);
-  if (typeof first === "string") return { ok: false, refusal: first };
+  if (typeof first === "string") return { ok: false, refusal: early.length ? combinedRefusal([...early, first], [], [], filled) : first };
   // 按单个对象拆的维度由服务端兜底：指标的度量所在类型多对一指向实体类型（合作 → 达人），维度里没有它就加上，
   // 确认卡上写明，用户可以取消（参数 noAutoDimensions，按提交的序号）
   const offDims = new Set(args.noAutoDimensions ?? []);
@@ -403,16 +454,19 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
 
   // 本体也要给人看：这批带来的类型、属性、关系、指标、验证规则都要有业务说明
   const missing = [...missingDescriptions(draft, after, ownPart.map((x) => x.c)), ...(core ? missingDescriptions(core.before, core.after, corePart.map((x) => x.c)) : [])];
-  if (missing.length) return { ok: false, refusal: missingDescriptionsText(missing) };
 
   // 写入前跑和发布检查同一套结构校验：这批新带来的问题带改法退回，不出确认卡、不写草稿（真实模型走查 8）
+  // 缺业务说明、格式、名字和结构问题一次列全（稳定性 S2）
   const checkExpr = lintExpr as unknown as ExprCheck;
-  const structure = [
-    ...shapeProblems(draft, after),
-    ...newStructureProblems(draft, after, { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished, checkExpr }),
-    ...(core ? [...shapeProblems(core.before, core.after), ...newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })] : []),
-  ];
-  if (structure.length) return { ok: false, refusal: structureRefusalText(structure, filled) };
+  const structure = locate(
+    [
+      ...extensionShapeProblems(draft, after),
+      ...withoutDuplicates(shapeProblems(draft, after), newStructureProblems(draft, after, { layer, slug: layer === "core" ? "core" : data.slug, core: corePublished, checkExpr })),
+      ...(core ? withoutDuplicates(shapeProblems(core.before, core.after), newStructureProblems(core.before, core.after, { layer: "core", slug: "core", checkExpr })) : []),
+    ],
+    submitted,
+  );
+  if (early.length || missing.length || structure.length) return { ok: false, refusal: combinedRefusal(early, structure, missing, filled) };
 
   // 验证规则说「不算进统计」而度量没有筛选（走查 12 N15）：验证规则只在录入时检查，说法做不到
   const claimed = (part: { c: ChangeOp }[], def: OntologyDef, coreDef: OntologyDef | null) =>
@@ -478,10 +532,12 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   });
   const coreItems = core ? itemsOf(core, corePart, false) : null;
   if (core) core.changes = coreItems!.changes;
-  if (!own.items.length && !settingItems.length && !coreItems?.items.length) return { ok: false, refusal: "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
+  const heldCore = held.length && coreAsset ? heldCoreOf(coreAsset, held.map((x) => x.c)) : null;
+  if (!own.items.length && !settingItems.length && !coreItems?.items.length)
+    return { ok: false, refusal: heldCore ? heldOnlyText(heldCore) : "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
   // 场景里引用的公共类型、公共类型的负责人：用公共本体里的标题（走查 11 G6）
   const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
-  const lintErrors = lintDef(after)
+  const lintErrors = scopedLint(after, layer)
     .filter((i) => i.severity === "error")
     .map((i) => zh(i.message, i.params));
   return {
@@ -491,6 +547,7 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     lintErrors,
     byArg: new Map(submitted.map((x) => [x.i, x.c])),
     filled,
+    ...(heldCore ? { heldCore } : {}),
     data: {
       ontologyId: a!.id,
       ontologyName: a!.name,
@@ -501,11 +558,60 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       counts: changeCounts([...items, ...(coreItems?.items ?? [])]),
       ...(core && coreItems ? { split: { coreId: core.a.id, coreName: core.a.name, groups: groupItems(coreItems.items) } } : {}),
       ...(skip.size ? { skipped: [...skip].sort((x, y) => x - y) } : {}),
+      ...(heldCore ? { heldCore: { coreId: heldCore.coreId, coreName: heldCore.coreName, titles: heldCore.titles } } : {}),
+      ...(layer === "core" ? await scenarioCount(user).then((n) => (n ? { affectsScenarios: n } : {})) : {}),
     },
   };
 }
 
-export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[] };
+/** 场景保存时没随场景保存的公共本体条目（稳定性 S3）：标题给人看，changes 是按字段合并后的完整写法（单独提交时照抄） */
+export type HeldCore = { coreId: string; coreName: string; titles: string[]; changes: ChangeOp[] };
+function heldCoreOf(coreAsset: LoadedAsset, cs: ChangeOp[]): HeldCore {
+  const coreDraft = ontologyData(coreAsset).draft ?? emptyDef();
+  const titles = cs.map((c) => {
+    const e = coreEntryOf(coreDraft, c) as { title?: unknown } | undefined;
+    const t = typeof e?.title === "string" && e.title ? e.title : c.type ? `${c.type}.${c.name}` : c.name;
+    return t;
+  });
+  // id / group 服务端会重算，不给模型
+  return { coreId: coreAsset.id, coreName: coreAsset.name, titles, changes: cs.map(({ id: _i, group: _g, ...rest }) => rest as ChangeOp) };
+}
+
+/** 给模型的话：这几条改公共本体、没随场景保存，用户明确要改时怎么单独提交 */
+export function heldCoreNote(h: HeldCore): string {
+  // 来自集成的新类型、数据源、ID 映射规则只能放公共本体（场景里放不了）：不是「顺手改」，是这条路本来的走法——单独提交、发布后场景引用
+  const integration = h.changes.filter((c) => c.kind === "source" || c.kind === "identityRule" || (c.kind === "type" && c.op === "add" && (c.value as { origin?: unknown } | undefined)?.origin === "source"));
+  if (integration.length === h.changes.length)
+    // i18n-ignore：给模型看的话
+    return (
+      `这批里 ${h.changes.length} 条是来自集成的类型 / 数据源（${h.titles.map((t) => `「${t}」`).join("、")}），只能放在公共本体里，场景里放不了：没有随场景保存。` +
+      "单独调 save_ontology（不传 target）提交它们，changes 照抄：" +
+      JSON.stringify(h.changes) +
+      "——系统会单独出一张「改公共本体（会影响所有场景）」的确认卡；用户确认后用 publish_ontology 发布公共本体，再在场景里用 { \"op\": \"add\", \"kind\": \"uses\", \"name\": 类型名 } 引用它，场景的度量、指标的 on 写这个类型名。（被拦下、说要先切到公共本体时，先 start_build（kind: \"ontology\", layer: \"core\"）再提交。）"
+    );
+  // i18n-ignore：给模型看的话
+  return (
+    `这批里 ${h.changes.length} 条改的是公共本体（${h.titles.map((t) => `「${t}」`).join("、")}），会影响所有场景：没有随场景保存，也不在这张卡上。` +
+    "场景直接用公共本体现有的定义；不要因为搭场景顺手改公共本体。只有用户明确要改公共本体里的这些定义时，才单独调 save_ontology（不传 target），changes 照抄：" +
+    JSON.stringify(h.changes) +
+    "——系统会单独出一张「改公共本体（会影响所有场景）」的确认卡，用户拒绝的话场景照常可用（被拦下、说要先切到公共本体时，先 start_build（kind: \"ontology\", layer: \"core\"）再提交）。"
+  );
+}
+function heldOnlyText(h: HeldCore): string {
+  // i18n-ignore：给模型看的工具错误
+  return `这批要保存的全是公共本体里已有的条目，场景这边没有要保存的。${heldCoreNote(h)}`;
+}
+
+/** 工作空间里的场景本体数（公共本体的确认卡写「会影响所有场景」） */
+async function scenarioCount(ctx: Context): Promise<number> {
+  try {
+    return (await listOntologies(ctx)).scenarios.length;
+  } catch {
+    return 0;
+  }
+}
+
+export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore; renamed?: string };
 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（搭建模式 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
@@ -560,5 +666,6 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   const groups = plan.data.groups.map((g) => ({ ...g, items: g.items.map((i) => (i.autoApply && !autoApplied ? (({ autoApply: _a, ...rest }) => rest)(i) : i)) }));
   const data: OntologyChangesData = { ...plan.data, groups, counts: changeCounts([...groups.flatMap((g) => g.items), ...(plan.data.split?.groups.flatMap((g) => g.items) ?? [])]), saved: autoApplied ? { autoApplied } : {} };
   delete data.skipped;
-  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors };
+  const renamed = plan.filled.find((f) => f.startsWith("中文写成了名字"));
+  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}), ...(renamed ? { renamed } : {}) };
 }

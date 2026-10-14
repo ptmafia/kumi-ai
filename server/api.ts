@@ -785,6 +785,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     if (parts[0] === "evals" && (await handleEvalsApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 本体：定义（草稿 / 发布 / 回滚 / 版本）、场景（server/ontology/routes.ts）
     if (parts[0] === "ontology" && (await handleOntologyApi(req, res, ctx, parts, method!, url, { send, json }))) return;
+    // 自动化：按时间的 + 本体自动规则的统一列表与操作（server/automations/routes.ts）
+    if (parts[0] === "automations" && (await (await import("./automations/routes.ts")).handleAutomationsApi(req, res, ctx, parts, method!, requestLocale(req), { send, json }))) return;
     // 计费：套餐与账单、用量、平台管理「订阅」（server/billing/routes.ts，计费计划 §A.8）
     if (isBillingPath(parts) && (await handleBillingApi(req, res, ctx, parts, method!, url, { send, json }))) return;
     // 首页「试试」与输入框下的一行（单一主助手设计 §4.1）：按已有本体、最近的会话、自建的自动规则就地拼，不调模型
@@ -837,6 +839,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 账号设置里平台管理员身份的来源（按用户 ID / 按已验证的邮箱），或「验证邮箱后成为平台管理员」；不相干的人没有这个字段
         ...(await platformAdminStatus(user.id).then((p) => (p ? { platformAdmin: p } : {}))),
         unreadNotifications: await unreadCount(ctx),
+        // 侧栏「团队 → 自动化」的数量（与自动化列表的「全部」同一口径）
+        automations: await (await import("./automations/routes.ts")).automationsTotal(ctx).catch(() => 0),
         // 未读会话数（最近一次运行在我上次打开之后才结束），侧栏「最近」的提示
         unreadSessions: await unreadSessionCount(ctx),
         // 账户菜单「自动规则的提醒同时发邮件」：配了邮件服务、且有通知别人的规则时才有（本体 P1 N5）
@@ -867,7 +871,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 workspaceAssets: z.boolean(),
                 memoryWrite: z.boolean(),
                 delegate: z.object({ mode: z.enum(["all", "some", "none"]), agentIds: z.array(z.string().max(120)).max(200) }).partial(),
-                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]) }).partial(),
+                limits: z.object({ maxTurns: z.number().int(), timeoutSeconds: z.number().int(), approvalTimeoutSeconds: z.number().int(), reasoningLevel: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]), parallelSubtasks: z.number().int() }).partial(),
               })
               .partial()
               .optional(),
@@ -1288,6 +1292,17 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         if (r.data.status === status) return send(res, r);
         return send(res, await updateResource(ctx, r.id, r.name, { ...r.data, status }));
       }
+      // 复制到调用者管理的另一个工作空间（server/integrations/copy.ts）：两边都要是所有者；凭据服务端重新加密，不进响应、日志、审计
+      if (parts[2] === "copy" && method === "POST") {
+        const b = parse(z.object({ workspaceId: z.string().trim().min(1).max(80), confirmCredentials: z.boolean().optional() }).strict(), await json(req, 5000));
+        const { copyIntegration } = await import("./integrations/copy");
+        return send(res, await copyIntegration(ctx, parts[1], b.workspaceId, requestLocale(req), { confirmCredentials: b.confirmCredentials }), 201);
+      }
+      // 复制前的预览：会带走哪几类全空间凭据（只有类别）、带不带个人连接、目标要不要授权
+      if (parts[2] === "copy-preview" && method === "GET") {
+        const { copyPreview } = await import("./integrations/copy");
+        return send(res, await copyPreview(ctx, parts[1]));
+      }
       // 成员请所有者完成设置（K-02）：给每位所有者发一条站内通知，点开就是这个集成；同一个人对同一个集成的未读提醒不重复发
       if (parts[2] === "setup-request" && method === "POST") {
         requireInteractive(ctx);
@@ -1504,7 +1519,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             // 入口按钮（新建本体 / 新建场景本体 / 新建应用 / 接入数据）直接进搭建模式（server/engine/build-modes.ts）：只对 Kumi 会话
             build: z
               .object({
-                kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
+                kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]), // 与 shared/assistant.ts SESSION_BUILD_KINDS 一致
                 target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional(),
               })
               .optional(),
@@ -1559,7 +1574,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 进入搭建（会话页输入框「+ → 让 Kumi 搭」选了一种再发送，2026-10-13 二）：只对 Kumi 会话；下一条消息起就在搭建模式里
       if (method === "POST" && parts[2] === "build" && parts[3] === "start" && parts.length === 4) {
         requireRun(ctx);
-        const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
+        const b = parse(z.object({ kind: z.enum(["ontology", "app", "integration", "mcp", "skill", "agent"]), target: z.object({ id: z.string().max(80).optional(), name: z.string().max(120).optional(), layer: z.enum(["core", "scenario"]).optional() }).optional() }), await json(req, 5000));
         const owner = await resource({ ...ctx, trusted: true }, s.agentId, "agent").catch(() => null);
         if (!isKumiConfig(owner?.data)) fail(400, "只有 Kumi 的会话能进搭建模式");
         const { startBuild, syncRunBuild } = await import("./engine/build-modes.ts");
@@ -1696,6 +1711,19 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
             "Content-Disposition",
             `attachment; filename="${s.id}.json"`,
           );
+          // 导出给人带走的：助手的文字过「给人看的文字」（去调用标记、思考、步骤标记），思考块不导出（稳定性反馈 M7）
+          const { humanText } = await import("../shared/human-text.ts");
+          const forExport = (ms: any[]) =>
+            ms.map((m: any) => {
+              if (m.role !== "assistant") return m;
+              const blocks = Array.isArray(m.data?.content) ? m.data.content : null;
+              return {
+                ...m,
+                content: typeof m.content === "string" ? humanText(m.content) : m.content,
+                ...(blocks ? { data: { ...m.data, content: blocks.filter((b: any) => b?.type !== "thinking").map((b: any) => (b?.type === "text" && typeof b.text === "string" ? { ...b, text: humanText(b.text) } : b)) } } : {}),
+              };
+            });
+          return send(res, { ...result, messages: forExport(result.messages), subRuns: result.subRuns.map((sr: any) => ({ ...sr, messages: forExport(sr.messages) })) });
         }
         return send(res, result);
       }

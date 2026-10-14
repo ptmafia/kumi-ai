@@ -368,6 +368,7 @@ const dict: Record<string, string> = {
   "没有进入搭建（期望：{want}）": "Didn't start building (expected: {want})",
   "进入了错误的搭建：{got}（期望：{want}）": "Started the wrong build: {got} (expected: {want})",
   "不该进入搭建，却调用了 start_build（{got}）": "Shouldn't start building, but called start_build ({got})",
+  "起草了自动化（也算对）": "Drafted an automation (also counts)",
   "没有进入搭建，提问里也没有问到{want}": "Didn't start building, and the question didn't mention {want}",
   "进入了{want}搭建": "Started building: {want}",
   "先提问确认要不要搭建{want}": "Asked first whether to build: {want}",

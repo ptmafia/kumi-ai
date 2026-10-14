@@ -36,3 +36,15 @@ export const plainHumanText = (text: unknown, o: MarkupOptions = {}): string => 
 
 /** 流式版：push 原文增量，out 收到去掉标记后的增量（Markdown 照留；渲染层负责） */
 export const createHumanTextStream = createToolMarkupStream;
+
+/**
+ * 表单键名、选项值这类标识符的可读兜底（提问卡没写 title 时，稳定性反馈 I2）：「cost_basis」→「Cost basis」、「perMember」→「Per member」。
+ * 只改像标识符的（小写开头，带 _ . - 或驼峰）；普通文字、数字、品牌名原样。
+ */
+export function readableKey(key: string): string {
+  const k = String(key ?? "");
+  if (!/^[a-z][a-z0-9]*(?:[_.-][a-z0-9]+)+$|^[a-z]+(?:[A-Z][a-z0-9]*)+$/.test(k)) return k;
+  const words = k.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[_.\-\s]+/).filter(Boolean).map((w) => w.toLowerCase());
+  const s = words.join(" ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

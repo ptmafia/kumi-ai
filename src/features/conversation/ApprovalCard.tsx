@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { readableKey } from "../../../shared/human-text.ts";
 import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
 import { PreviewPanel } from "../cards/PreviewPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -62,8 +63,8 @@ function timeoutText(seconds: number) {
 export function ApprovalCard({
   approval,
   source,
-  label: name,
-  summary,
+  label: rawName,
+  summary: given,
   timeoutSeconds,
   canEdit,
   waitingFor = null,
@@ -91,6 +92,9 @@ export function ApprovalCard({
   answerer?: string;
   onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean }) => Promise<void>;
 }) {
+  // 认不出的工具（MCP、自定义工具，稳定性反馈 I10）：标题是人话（标识符转成可读文字），参数收进「查看详情」，不默认摊开原始参数
+  const name = readableKey(rawName);
+  const summary: ApprovalSummary | null = given ?? { title: name, facts: [], code: [] };
   const retry = approval.reason === "retry_after_interrupt";
   // 在等别人确认（只有运行发起人能确认）：标题不写「需要你确认」
   const title = retry ? t("上次执行结果未知，确认再执行一次？") : waitingFor ? t("需要 {who} 确认：{name}", { who: waitingFor, name }) : t("需要你确认：{name}", { name });

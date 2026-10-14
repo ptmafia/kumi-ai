@@ -46,6 +46,7 @@ import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
 import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
+import { humanText } from "../../shared/human-text.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -719,7 +720,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
-  else if (implementationLeaks(answer, { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
+  // 核对的是用户看得到的文字（shared/human-text.ts：步骤标记、思考、调用标记界面本来就不显示，不为它们重写整段）
+  else if (implementationLeaks(humanText(answer), { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
   // 「N 个…在 X 以上 / 以下」数错了（门槛 H01-2）：按结果数出的个数写进提醒，请模型照结果重写
   // 计数说法看这次回答的整段文字（结论常写在出卡片之前，收尾那条只剩「需要再看吗」）

@@ -4,6 +4,7 @@
 //
 // fixture 里的 HTTP 工具回显它收到的 Authorization 头（值来自工具资源的 bearer 密钥），
 // 这正是"工具输出里带出应用自己知道的密钥"的典型形态。
+import { humanText } from "../shared/human-text.ts";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -282,7 +283,8 @@ test("顶层运行：工具回显的密钥不进 events/SSE/actions/会话接口
     .at(-1)!;
   assert.ok(assistant.content.startsWith("工具结果："));
   assert.ok(assistant.content.includes(REDACTED));
-  assert.equal(joined.slice(joined.lastIndexOf("工具结果：")), assistant.content, "界面上的流式文本与落定消息一致");
+  // 界面显示落定消息时同样过「给人看的文字」（shared/human-text.ts：步骤标记等不显示），与流式一致
+  assert.equal(joined.slice(joined.lastIndexOf("工具结果：")), humanText(assistant.content), "界面上的流式文本与落定消息一致");
   // 模型原本输出的全文 = "工具结果：" + 它收到的原始工具结果（fixture 逻辑）；
   // 落定消息应恰好是它的脱敏版本
   const { makeRedactor } = await import("../server/redact.ts");
@@ -582,7 +584,7 @@ test("流式输出到密钥中间时插话（queue_update）：缓冲不被冲�
       .map((m) => m.content)
       .join("");
     assert.ok(assistantText.includes(REDACTED));
-    assert.equal(joined, assistantText, "流式文本与落定消息一致");
+    assert.equal(joined, humanText(assistantText), "流式文本与落定消息（界面显示的样子）一致");
   } finally {
     slowStream = false;
     (pausedMidSecret as (() => void) | null)?.();

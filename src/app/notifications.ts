@@ -1,4 +1,5 @@
 /** 站内通知（docs/superpowers/specs/2026-10-07-asset-governance-design.md §9.5）：类型、文案与去处，全部是纯函数。 */
+import { plainHumanText } from "../../shared/human-text.ts";
 import { t } from "@/lib/i18n";
 import { createLabeler, localApprovalLabel, type Labeler } from "@/features/conversation/labels";
 
@@ -30,7 +31,8 @@ const PERMISSION_LABEL: Record<string, string> = { view: t("可查看"), edit: t
  */
 export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" | "data">): string {
   const actor = (n.actorName ?? "").trim();
-  const name = n.data.name || t("未命名");
+  // 名字、摘要里可能是模型写的（提问卡标题、自动化回答的摘要）：只取纯文字（shared/human-text.ts，稳定性反馈「通知」）
+  const name = plainHumanText(n.data.name ?? "").replace(/\s+/g, " ") || t("未命名");
   const count = Number(n.data.count) || 0;
   switch (n.kind) {
     case "share": {
@@ -113,7 +115,7 @@ export function notificationText(n: Pick<NotificationItem, "kind" | "actorName" 
     case "automation": {
       // 按时间的自动化跑完了（server/automations/service.ts）：完成写摘要；没跑成写原因（人话，不露实现细节）
       const reason = noteText(n.data.note ?? null);
-      const summary = (n.data.summary ?? "").slice(0, 120);
+      const summary = plainHumanText(n.data.summary ?? "").replace(/\s+/g, " ").slice(0, 120);
       if (n.data.status === "done") return summary ? t("自动化「{name}」完成了：{summary}", { name, summary }) : t("自动化「{name}」完成了", { name });
       if (n.data.status === "skipped") return reason ? t("自动化「{name}」这次没有运行：{reason}", { name, reason }) : t("自动化「{name}」这次没有运行", { name });
       return reason ? t("自动化「{name}」这次没跑完：{reason}", { name, reason }) : t("自动化「{name}」这次没跑完", { name });

@@ -11,6 +11,7 @@
  * 挂到最后一次调用下。找不到区间匹配的步骤时，退回"名称匹配的最后一个"；完全匹配不到顶层步骤
  * （孙 Agent 转发）时丢弃。
  */
+import { humanText, readableKey } from "../../../shared/human-text.ts";
 import type { MentionRef } from "../../../shared/mention";
 import { splitUserContent, type ReferenceRef } from "../../../shared/references";
 import { appUiOf, viewKeyOf } from "../ui-host/inline";
@@ -30,7 +31,6 @@ import { SUBAGENT_REPORT_TYPE, type SubagentReportDetails } from "../../../share
 import { isOntologyPublishedData, ONTOLOGY_PUBLISHED_TYPE } from "../../../shared/ontology/build/published";
 import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isAbortedToolResult } from "../../../shared/harness-result.ts";
-import { stripToolMarkup } from "../../../shared/tool-markup.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 import { TASK_TITLE_TOOL, taskTitleOf, type TaskTitle } from "../../../shared/final-answer";
 
@@ -112,11 +112,12 @@ export function argsSummary(toolName: string, args: Record<string, unknown>): st
   if (toolName === "call_agent") return typeof args?.input === "string" ? `“${short(args.input)}”` : "";
   // 内置工具的步骤名已经是人话（「执行命令」「预览应用」「提问：…」）：原始参数只在展开后的「查看原始数据」里（UX 审查 #5）
   if (isBuiltinTool(toolName)) return "";
+  // 别的工具（MCP、系统集成、自定义）：摘前两个文字 / 数字参数，键名转成可读文字、不摊 JSON（稳定性反馈 M7；原始参数在「查看原始数据」）
   return Object.entries(args ?? {})
-    .filter(([k]) => !SKIP_ARG_KEYS.has(k))
+    .filter(([k, v]) => !SKIP_ARG_KEYS.has(k) && ((typeof v === "string" && v.trim()) || typeof v === "number" || typeof v === "boolean"))
     .slice(0, 2)
-    .map(([k, v]) => `${k}: ${short(v)}`)
-    .join(", ");
+    .map(([k, v]) => t("{label}：{value}", { label: readableKey(k), value: short(String(v)) }))
+    .join(t("；"));
 }
 
 function blocks(m: ChatMessage): any[] {
@@ -304,8 +305,8 @@ export function buildTurns(input: BuildInput): Turn[] {
       for (let i = 0; i < msgBlocks.length; i++) {
         const b = msgBlocks[i];
         if (b.type === "text") {
-          // 模型把工具调用标记当文字写进来的（DeepSeek 类模型）不显示（shared/tool-markup.ts）
-          const visible = stripToolMarkup(String(b.text ?? ""));
+          // 给人看的文字（shared/human-text.ts）：当文字写进来的调用标记（DeepSeek 类模型）、思考过程、步骤标记不显示
+          const visible = humanText(String(b.text ?? ""));
           if (visible) text += (text ? "\n\n" : "") + visible;
           lastTextBlockSeen = i;
         } else if (b.type === "toolCall" && b.name === TASK_TITLE_TOOL) {

@@ -4,6 +4,7 @@
  * 子 Agent 的结果、应用 SDK 的回答也都只取最终回答。评估的 answerTextOf（shared/eval-gate.ts）用同一份 PRESENT_TOOLS。
  */
 import { plainTitle } from "./session-title.ts";
+import { humanText } from "./human-text.ts";
 
 /** 任务标题（运行开始时 Kumi 给出的「正在做什么 / 做完了什么」）：不是步骤，界面拿它当工作卡片的标题 */
 export const TASK_TITLE_TOOL = "set_task_title";
@@ -36,9 +37,9 @@ const clip = (s: string, max = 60) => (s.length > max ? s.slice(0, max - 1) + "�
 export function taskTitleOf(args: unknown): TaskTitle | null {
   const a = (args ?? {}) as { doing?: unknown; done?: unknown };
   // 标题是纯文字：模型偶尔写成「正在做 **X**」，去掉 Markdown 标记（shared/session-title.ts plainTitle）
-  const doing = typeof a.doing === "string" ? plainTitle(a.doing) : "";
+  const doing = typeof a.doing === "string" ? plainTitle(humanText(a.doing, { plain: true }).replace(/\s+/g, " ")) : "";
   if (!doing) return null;
-  const done = typeof a.done === "string" ? plainTitle(a.done) : "";
+  const done = typeof a.done === "string" ? plainTitle(humanText(a.done, { plain: true }).replace(/\s+/g, " ")) : "";
   return { doing: clip(doing), ...(done ? { done: clip(done) } : {}) };
 }
 
@@ -51,7 +52,7 @@ function blocksOf(m: Msg): any[] {
 
 /**
  * 一次运行（同一 runId 的消息，按顺序）的最终回答：最后一次取数调用之后的全部助手文字，用空行连起来；一次取数都没有时是全部文字。
- * 只看文字块（提问卡的说明由评估另算，shared/eval-gate.ts answerTextOf）。
+ * 只看文字块（提问卡的说明由评估另算，shared/eval-gate.ts answerTextOf）；文字先过 humanText（去调用标记、思考、步骤标记）。
  */
 export function finalAnswerText(messages: readonly Msg[]): string {
   const segs: { text: string; at: number }[] = [];
@@ -61,7 +62,9 @@ export function finalAnswerText(messages: readonly Msg[]): string {
     if (m.role !== "assistant") continue;
     for (const b of blocksOf(m)) {
       pos++;
-      if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) segs.push({ text: b.text.trim(), at: pos });
+      // 给人看的文字（shared/human-text.ts）：当文字写出的调用标记、思考过程、步骤标记不算回答
+      const text = b?.type === "text" && typeof b.text === "string" ? humanText(b.text).trim() : "";
+      if (text) segs.push({ text, at: pos });
       else if (b?.type === "toolCall" && typeof b.name === "string" && isFetchTool(b.name)) lastFetch = pos;
     }
   }
@@ -100,7 +103,8 @@ export function finalAnswerByMessage<M extends Msg & { id: string; runId?: strin
       if (m.role !== "assistant") continue;
       for (const b of blocksOf(m)) {
         pos++;
-        if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) segs.push({ id: m.id, text: b.text.trim(), at: pos });
+        const text = b?.type === "text" && typeof b.text === "string" ? humanText(b.text).trim() : "";
+        if (text) segs.push({ id: m.id, text, at: pos });
         else if (b?.type === "toolCall" && typeof b.name === "string" && isFetchTool(b.name)) lastFetch = pos;
       }
     }

@@ -565,7 +565,9 @@ function resumeRule(b: SessionBuild | null | undefined, runStartedAt?: number): 
         ? "进入后先用 open_app_project 恢复这个应用的源码（传上面的 id；直接调 open_app_project 也会自动重新进入），在原基础上改好再发布新版本；不要去改别的应用。"
         : "这个对话的应用还没发布过（没有 id、没有源码可恢复）：进入后在这个对话里接着做它，不要用 search_assets 按名字去找别的应用来改；用户说的问题像是另一个已有应用的（例如名字对得上），先用 ask_user 问「是要改「X」吗？」并列出候选，用户选了再打开。"
       : b.target?.id
-        ? "只改这个对话搭过的那一个，不要换成别的对象。"
+        ? b.kind === "agent"
+          ? "只改这个对话建过的那一个 Agent，不要换成别的（直接调 get_agent / save_agent 改它也会自动重新进入）。"
+          : "只改这个对话搭过的那一个，不要换成别的对象。"
         : "这个对话搭的对象还没建成（没有 id）：不要按名字去找别的对象来改；名字对得上别的已有对象时，先用 ask_user 问用户是不是要改它（带候选）。";
   // i18n-ignore：给模型看的固定说明
   return `\n这个对话之前搭过${KIND_TITLES[b.kind]}${what}（搭建已结束）。用户要修改、修复、调整它，或在描述它的问题（「图谱是空白的」「按钮点了没反应」「口径不对」）让你处理时，直接调用 start_build（kind: "${b.kind}"${id}）重新进入并接着改，不要请用户再说一遍「接着改」；${app}只是问问题、不需要改时照常回答。`;
@@ -654,6 +656,15 @@ export async function enterBuildInRun(t: ToolContext, kind: SessionBuildKind, ta
  */
 export function reopenableApp(b: SessionBuild | null | undefined): BuildTarget | null {
   if (!b || b.active || b.kind !== "app" || !b.target?.id || b.endedBy === "user") return null;
+  return b.target;
+}
+
+/**
+ * 同一条规则用在 Agent 上：搭建已经结束、但这个对话建过并保存过的 Agent（标记 kind=agent 且带 id）。发布收尾后 get_agent / save_agent
+ * 照样给，调它们改本会话的 Agent（或用户这一轮点名的 Agent，checkAgentTarget）时自动重新进入 Agent 搭建；用户自己点「结束搭建」的不算。
+ */
+export function reopenableAgent(b: SessionBuild | null | undefined): BuildTarget | null {
+  if (!b || b.active || b.kind !== "agent" || !b.target?.id || b.endedBy === "user") return null;
   return b.target;
 }
 

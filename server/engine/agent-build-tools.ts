@@ -43,6 +43,11 @@ export type AgentBuildToolKit = {
   markReadOnly(tc: ToolContext, name: string, kind: "local" | "remote"): void;
   markIdempotent(tc: ToolContext, name: string, value: boolean): void;
   textResult(value: unknown): AgentToolResult<Record<string, never>>;
+  /**
+   * 搭建已结束、但这个对话建过 Agent（build-modes.ts reopenableAgent）：只编译 get_agent / save_agent，改的对象过了 checkAgentTarget 后
+   * 先调它自动重新进入 Agent 搭建（与 open_app_project 的 reopenableApp 一致）；返回给模型的说明。
+   */
+  reopen?: (t: ToolContext, target: { id: string; name: string }) => Promise<string>;
 };
 
 const idList = (description: string) => Type.Optional(Type.Array(Type.String(), { description }));
@@ -94,7 +99,8 @@ const asUser = (t: ToolContext): Context => ({ ...t.ctx, trusted: false });
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const ids = (v: unknown): string[] | undefined => (Array.isArray(v) ? [...new Set(v.map((x) => str(x)).filter(Boolean))] : undefined);
 
-async function creatorOn(t: ToolContext) {
+async function creatorOn(t: ToolContext, kit?: AgentBuildToolKit) {
+  if (kit?.reopen) return;
   if ((await agentCfgOf(t)).agentCreator !== true) fail(403, "这个对话不在新建 Agent 的搭建里");
 }
 
@@ -311,14 +317,16 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
     executionMode: "sequential",
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
       await kit.check(t, context as ChordContext);
-      await creatorOn(t);
+      await creatorOn(t, kit);
       const ctx = asUser(t);
       const r = await editableAgent(ctx, str(params.id));
       const verdict = await checkAgentTarget(t, r);
       if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
+      const reentered = kit.reopen && !t.build?.active ? await kit.reopen(t, { id: r.id, name: r.name }) : undefined;
       const d = r.data;
       await setBuildTarget(t.ctx, t.sessionId, "agent", { id: r.id, name: r.name }, t.runId);
       return kit.textResult({
+        ...(reentered ? { reentered } : {}),
         id: r.id,
         name: r.name,
         description: d.description ?? "",
@@ -352,7 +360,7 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
     executionMode: "sequential",
     async execute(_id, params, _u, t: ToolContext, _inv, context) {
       await kit.check(t, context as ChordContext);
-      await creatorOn(t);
+      await creatorOn(t, kit);
       const ctx = asUser(t);
       const a = params as SaveArgs;
       const old = str(a.id) ? await editableAgent(ctx, str(a.id)) : null;
@@ -360,6 +368,10 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
         const verdict = await checkAgentTarget(t, old);
         if (!verdict.ok) return { ...kit.textResult({ ok: false, note: verdict.note }), isError: true } as never;
       }
+      // 搭建外只能改已有的（重新进入）；新建要先 start_build（kind: "agent"）
+      // i18n-ignore：给模型看的说明（工具结果）
+      if (kit.reopen && !t.build?.active && !old) return { ...kit.textResult({ ok: false, note: "这个对话的 Agent 搭建已经结束：改本会话的 Agent 时传它的 id；要新建一个先调用 start_build（kind: \"agent\"）。" }), isError: true } as never;
+      const reentered = kit.reopen && !t.build?.active && old ? await kit.reopen(t, { id: old.id, name: old.name }) : undefined;
       // 谁能建、谁能改：与「连接与能力」里的 Agent 一样——新建要编辑者以上，改要对这个 Agent 有编辑权限（updateResource 按资产权限再查一次）
       if (!old) requireEdit(ctx);
       else if (old.permission !== "edit" && old.permission !== "manage") fail(403, "你没有这个 Agent 的编辑权限，请联系它的所有者");
@@ -407,6 +419,7 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
         }
       }
       return kit.textResult({
+        ...(reentered ? { reentered } : {}),
         saved: true,
         created: !old,
         agent: { id: saved.id, name: saved.name, status: published ? "published" : "draft", visibility: saved.visibility === "private" ? "private" : "workspace", url: agentUrl(saved.id) },
@@ -422,5 +435,5 @@ export function compileAgentBuildTools(tc: ToolContext, kit: AgentBuildToolKit):
     },
   };
 
-  return [list as never, get as never, save as never];
+  return kit.reopen ? [get as never, save as never] : [list as never, get as never, save as never];
 }

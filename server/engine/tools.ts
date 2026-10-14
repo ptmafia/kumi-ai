@@ -74,7 +74,7 @@ import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
 import { deferIntegrationTools, deferMcpTools, deferredToolNames, type DeferredGroup, type McpToolMeta } from "./deferred-tools";
-import { activeBuild, buildKindsFor, compileBuildModeTools, enterBuildInRun, reopenableApp, setBuildTarget } from "./build-modes.ts";
+import { activeBuild, buildKindsFor, compileBuildModeTools, enterBuildInRun, reopenableAgent, reopenableApp, setBuildTarget } from "./build-modes.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import {
   emit,
@@ -2140,6 +2140,21 @@ export async function compileTools(
   if ((memoryCfg as AgentConfig).mcpCreator === true) tools.push(...compileMcpBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
   // 新建 Agent（agent-creator）：开了 agentCreator 时提供（Kumi 在新建 Agent 的搭建里由有效配置打开，server/engine/agent-build-tools.ts）
   if ((memoryCfg as AgentConfig).agentCreator === true) tools.push(...compileAgentBuildTools(tc, { check, markReadOnly, markIdempotent, textResult }));
+  // 搭建已结束、但这个对话建过 Agent：get_agent / save_agent 照样给，改本会话的 / 用户点名的 Agent 时自动重新进入 Agent 搭建（build-modes.ts reopenableAgent，与 open_app_project 一致）
+  else if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval && buildKindsFor(tc.ctx.role).includes("agent") && reopenableAgent(tc.build))
+    tools.push(
+      ...compileAgentBuildTools(tc, {
+        check,
+        markReadOnly,
+        markIdempotent,
+        textResult,
+        async reopen(t, target) {
+          const r = await enterBuildInRun(t, "agent", target, applyBuildTools);
+          // i18n-ignore：给模型看的说明（工具结果）
+          return r.applied ? "已自动重新进入 Agent 搭建：搭建工具从下一步起都可以用。" : "已自动重新进入 Agent 搭建。";
+        },
+      }),
+    );
 
   // 创建系统集成（integration-creator，docs/superpowers/specs/2026-10-07-integrations-design.md §4）：Agent 开了 integrationCreator 时提供
   // （Kumi 在接入数据 / 本体的搭建里由有效配置打开，server/engine/build-modes.ts withBuildFlags）。

@@ -49,7 +49,7 @@ const result = (callId: string, name: string, text = "ok", o: { isError?: boolea
 });
 const build = (messages: M[], o: Partial<BuildInput> = {}) => buildTurns({ messages, running: false, partial: "", tools: {}, approvals: [], notices: [], error: null, label, ...o });
 
-const PERM_ERR = "应用代码里用到了 data.read、data.write，但 kumi-app.json 的 permissions 没有申请：把它们加进 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）";
+const PERM_ERR = "应用用到的权限还没申请：「保存你自己的数据」。把这些权限（data.user）加进 kumi-app.json 的 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）";
 const DIST_ERR = "沙箱里没有目录 /home/user/projects/ontology-atlas/dist";
 const pub = { name: "Ontology Atlas", path: "/home/user/projects/ontology-atlas/dist" };
 

@@ -200,7 +200,8 @@ export async function sandboxNeedsApproval(tc: Pick<ToolContext, "ctx" | "agentI
 
 /** 沙箱没开起来时给模型的话（工具结果 isError） */
 function sandboxUnavailable(tc: Pick<ToolContext, "sandboxError">, name: string): string {
-  return tc.sandboxError ?? "沙箱不可用：执行服务没有打开成功，本次运行无法使用 " + name + " 工具。";
+  // 第一句是固定人话（步骤行显示它）；原始报错不写进来（只在日志里，稳定性反馈 I11）
+  return tc.sandboxError ?? "执行环境暂时打不开，这一步没有执行。本次运行无法使用 " + name + " 工具。";
 }
 
 /** 这次调用要用的沙箱：后台打开的沙箱先等它就绪（含附件同步）；没开起来返回给模型的错误文字 */

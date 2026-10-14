@@ -5,12 +5,12 @@
  * 原始报错留在工作卡片里那一步的详情。纯函数，测试直接加载。
  */
 import { t } from "@/lib/i18n";
-import { unwrapHarness } from "../../../shared/harness-result.ts";
+import { unwrapToolError } from "../../../shared/tool-error.ts";
 
 // i18n-ignore：按服务端报错原文认
 const NO_OUTPUT = /沙箱里没有目录|沙箱里不存在|沙箱路径无效|是空的|no such file|not found|ENOENT|does not exist/i;
 // i18n-ignore：按服务端报错原文认
-const PERMISSIONS = /permissions\s*没有申请|没有申请|permissions/i;
+const PERMISSIONS = /permissions\s*没有申请|没有申请|还没申请|permissions/i;
 // i18n-ignore：按服务端报错原文认
 const TOO_BIG = /超过\s*\d+\s*(MB|个)|too large|exceeds/i;
 // i18n-ignore：按服务端报错原文认
@@ -19,7 +19,7 @@ const NOT_ENABLED = /发布配置已被移除/;
 const SERVICE = /HTTP\s*5\d\d|平台出错|timed? ?out|超时|ECONNRESET|ETIMEDOUT|503|502/i;
 
 export function publishFailureReason(result: string | undefined): string {
-  const r = unwrapHarness((result ?? "").trim());
+  const r = unwrapToolError(result);
   if (NOT_ENABLED.test(r)) return t("工作空间没有开通应用发布");
   if (PERMISSIONS.test(r)) return t("应用用到的权限还没申请");
   if (TOO_BIG.test(r)) return t("应用文件太大");

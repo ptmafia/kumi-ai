@@ -111,11 +111,12 @@ test("approvalOrigin：找不到对应的 Agent（例如已被删除）时才退
   assert.deepEqual(approvalOrigin(gone, "main", nameOf), { source: "旧助手", label: "查询" });
 });
 
-test("ApprovalCard：标题、来源标签、参数键值表、以后自动执行、允许执行按钮", () => {
+test("ApprovalCard：标题、来源标签、参数收进「查看详情」（认不出的工具不默认摊开原始参数，稳定性反馈 I10）、以后自动执行、允许执行按钮", () => {
   const html = renderToStaticMarkup(h(ApprovalCard, { approval, ...forwarded, timeoutSeconds: 300, canEdit: true, onDecide: noop }));
   assert.match(html, /需要你确认：ads \/ update_bid/);
   assert.match(html, /来自子 Agent · 投放执行员/);
-  assert.match(html, /campaign_id/);
+  assert.doesNotMatch(html, /campaign_id/);
+  assert.match(html, /查看详情/);
   assert.match(html, /以后自动执行/);
   assert.match(html, /允许执行/);
   assert.match(html, /5 分钟内未处理将自动拒绝/);

@@ -2679,7 +2679,9 @@ test("终审 I7：执行服务不可达时，开了沙箱工具的 Agent 运行�
     assert.equal(row.status, "completed", JSON.stringify(row));
     const notice = (await eventsOfRun(r.runId)).find((e) => e.type === "run_notice");
     assert.ok(notice, "应有 run_notice");
-    assert.match(JSON.parse(notice!.data).text, /沙箱暂时不可用/);
+    assert.match(JSON.parse(notice!.data).text, /执行环境暂时打不开/);
+    // 稳定性反馈 I11：执行服务的原始报错不进给人看的提示（只写日志）
+    assert.doesNotMatch(JSON.parse(notice!.data).text, /127\.0\.0\.1|ECONNREFUSED|fetch failed|HTTP/);
   } finally {
     delete process.env.CF_SANDBOX_URL;
     delete process.env.CF_SANDBOX_TOKEN;

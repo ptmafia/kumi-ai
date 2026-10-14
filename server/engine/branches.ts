@@ -21,6 +21,7 @@ import { displayMessage, isDurableSession, isVisibleEntry, withDurableReader } f
 import { KumiBranchDoc } from "./durable/branch-doc.ts";
 import { forkPointOf, isUserEntry, parseBranchTarget, readBranchTree, type BranchTree, type SessionTree } from "./durable/branch.ts";
 import type { KumiNoteMessage } from "./durable/write.ts";
+import type { HostedSession } from "./durable/host.ts";
 
 export type { SessionTree, SiblingInfo, TreeNode } from "./durable/branch.ts";
 
@@ -84,12 +85,15 @@ export async function sessionTree(ctx: Context, sessionId: string): Promise<Sess
   return Object.defineProperty({ tipId, nodes, siblings }, "otherUserMessages", { value: tree.otherUserMessages, enumerable: false });
 }
 
-/** 打开这个会话的宿主会话（拿所有权）；别的实例在跑时 409 */
-async function hosted(ctx: Context, sessionId: string) {
-  const { kumiHost } = await import("./durable/kumi-run.ts");
+/**
+ * 在这个会话的宿主会话上做一次性的事（拿所有权）：用完 release，多实例部署下随即交出所有权（durable/write.ts
+ * withOneShotSession）；别的实例在跑时 409
+ */
+async function withHosted<T>(ctx: Context, sessionId: string, fn: (s: HostedSession) => Promise<T>): Promise<T> {
+  const { withOneShotSession } = await import("./durable/write.ts");
   const { SessionBusyError } = await import("./durable/host.ts");
   try {
-    return await kumiHost().open({ workspaceId: ctx.workspaceId, sessionId });
+    return await withOneShotSession(ctx.workspaceId, sessionId, (s) => fn(s));
   } catch (e) {
     if (e instanceof SessionBusyError) fail(409, "会话正在运行，请先停止或等待它结束");
     throw e;
@@ -130,12 +134,13 @@ export async function navigateSession(ctx: Context, sessionId: string, targetId:
   const tree = (await branchTree(ctx, sessionId)) ?? fail(400, "这个会话还没有可以切换的分支");
   const action = navAction(tree, targetId);
   await withSessionLock(ctx, sessionId, async () => {
-    const s = await hosted(ctx, sessionId);
-    if ("switchTo" in action) await s.switchMain(action.switchTo);
-    else {
-      if (String(action.forkFrom) !== String(s.root.id)) await s.switchMain(action.forkFrom);
-      await s.forkMain(action.at);
-    }
+    await withHosted(ctx, sessionId, async (s) => {
+      if ("switchTo" in action) await s.switchMain(action.switchTo);
+      else {
+        if (String(action.forkFrom) !== String(s.root.id)) await s.switchMain(action.forkFrom);
+        await s.forkMain(action.at);
+      }
+    });
   });
   return { tipId: (await branchTree(ctx, sessionId))?.tipId ?? null };
 }
@@ -157,9 +162,8 @@ export async function resendPreview(
   const at = forkPointOf(main, i);
   const text = messageText(displayMessage(main[i]));
   if (at === null) return { at: null, text, messages: 0, visible: [] };
-  const s = await hosted(ctx, sessionId);
   // context({ at }) 给的就是 fork(at) 会带过去的上下文；分叉点不在主分支的历史里时它会报错
-  const view = await s.root.context(cc, { at: at.id });
+  const view = await withHosted(ctx, sessionId, (s) => s.root.context(cc, { at: at.id }));
   return {
     at: String(at.id),
     text,
@@ -221,9 +225,8 @@ export async function labelEntry(ctx: Context, sessionId: string, entryId: strin
   const trimmed = label?.trim() ?? "";
   if (trimmed.length > 60) fail(400, "标签最多 60 个字");
   await withSessionLock(ctx, sessionId, async () => {
-    const s = await hosted(ctx, sessionId);
     // 清除写空串：盖住迁来的同一条目的标签（branch-doc.ts 读时跳过空串）
-    await s.harness.commit(async (tx) => void ((await tx.doc(KumiBranchDoc)).labels[entryId] = trimmed), cc);
+    await withHosted(ctx, sessionId, (s) => s.harness.commit(async (tx) => void ((await tx.doc(KumiBranchDoc)).labels[entryId] = trimmed), cc));
   });
 }
 

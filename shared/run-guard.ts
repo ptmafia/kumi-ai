@@ -42,7 +42,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "grounding" || guard.toolNudged === "copyRule") out.push(NOTICE_TOOL);
-  else if (guard.toolNudged === "swallowed") out.push(NOTICE_SWALLOWED);
+  else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
   if (guard.wrapUp === "loop") out.push(NOTICE_FINAL_LOOP);
@@ -105,7 +105,13 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; markup: Texts } = {
+  // 把工具调用标记（<invoke> / <parameter name=…> 之类）当文字写进了回答，没有真正调用（3008 走查 2026-10-14，DeepSeek 类模型）
+  markup: {
+    zh: "（提醒：你上一条回复把工具调用写成了 invoke、parameter name= 这类文字标记，系统没有收到调用，用户也看不到这些标记。请现在用真正的工具调用重新发出那次调用，不要再把调用标记写进回答；如果不需要调用，直接给出答案。）",
+    en: "(Reminder: your last reply wrote a tool call out as text markup such as invoke or parameter name=, so no call was made and the user does not see that markup. Make that call again now as a real tool call and do not put call markup in your answer; if no call is needed, give the answer directly.)",
+    ja: "（リマインダー：直前の返信でツール呼び出しを invoke や parameter name= のような文字のマークアップとして書いてしまいました。呼び出しは届いておらず、ユーザーにもそのマークアップは表示されません。今、本物のツール呼び出しとしてもう一度呼び出してください。回答に呼び出しのマークアップを書かないでください。呼び出しが不要なら、そのまま回答してください。）",
+  },
   // 文案里有绝对化用语（全网最低、史上最……，广告法禁用）：去掉重写（门槛 I05）
   copyRule: {
     zh: "（提醒：回答里有「全网最低」「史上最」「第一」这类绝对化用语，营销文案不能用（广告法禁用，也不符合品牌语气）。请把这些说法换成具体、可证明的表达，重写整段回答，只输出重写后的回答。）",

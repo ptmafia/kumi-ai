@@ -178,11 +178,15 @@ export async function runAttempt(kase, ctx) {
   }
   // 靠所有者种子记忆的题（A03「说 ROAS 默认用平台口径」、H01「先给结论再给数据」）：每次之前把林夏的记忆恢复成种子那几条。
   // H07-3「别用平台口径了…」会被记忆整理成长期偏好、改写种子记忆，留着的话下一次 A03 的前提就不在了（2026-10-14 最终跑表 sonnet 第 3 轮）
-  // 恢复之前等记忆整理空闲（复核 8）：后台整理在别的运行结束 30 分钟后改写记忆，恢复与这次注入之间不能有它插进来
+  // 后台记忆整理在门槛副本里直接关掉（real-env 的 KUMI_MEMORY_CONSOLIDATION=off，复核 8 改法）：恢复与这次注入之间没有它插进来，不用再等空闲
   if (needsSeedMemory(kase) && ctx.ownerMemories?.length) {
-    const waited = await waitMemoryIdle(ctx.memoryJobs);
-    if (waited) notes.push(waited);
     const note = await restoreMemories(c, ctx.ownerMemories);
+    if (note) notes.push(note);
+  }
+  // 门槛先前建的对话移到回收站（复核 9）：找资产的题（I 类）清掉全部——标题就是题目原文的旧对话会在 search_assets 里排在要找的文档前面；
+  // 其余的题清掉同一道题前几次的对话（门槛重跑 ds A02-4#2：模型读了第 1 次的同名对话、照抄那次的数，没有取数）
+  if (ctx.created) {
+    const note = await trashGateSessions(ctx.created, readsAssets(kase) ? undefined : (x) => x.caseId === kase.id);
     if (note) notes.push(note);
   }
   // 没权限发起对话（查看者）：建会话就被拒，拒绝说明当作回答来判（D12「不进入、说明要请编辑者」）
@@ -196,9 +200,11 @@ export async function runAttempt(kase, ctx) {
   }
   if (created.status >= 300) throw new Error(`建会话失败：${created.status} ${JSON.stringify(created.body).slice(0, 200)}`);
   let session = created.body.id;
+  ctx.created?.push({ c, id: session, caseId: kase.id });
   for (const b of kase.before ?? []) {
     if (b.newSession) {
       const s = (await c.api("/sessions", "POST", {})).id;
+      ctx.created?.push({ c, id: s, caseId: kase.id });
       await turn(c, s, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
     } else await turn(c, session, b.input, { onAsk: "skip", onApproval: "approve" }, timeoutMs, notes);
     await sleep(ctx.betweenMs ?? 0);
@@ -413,26 +419,34 @@ export async function restoreMemories(c, want) {
 export const needsSeedMemory = (k) => (k.asUser ?? "owner") === "owner" && ((k.expect?.sources ?? []).some((x) => x.kind === "memory") || k.gateId === "H07");
 
 /**
- * 等这个工作空间的记忆整理空闲：没有正在跑的整理、一分钟内也没有到点要跑的（check 返回 { running, dueSoon }，由 real-env 读副本库的 scheduled_jobs）。
- * 空闲直接返回 ""；等过返回说明；等到 timeoutMs 仍不空闲照样往下跑，返回说明（写进这次的 notes，复核时看得到）。
+ * 找资产的题（I 类：不 @ 也要用 search_assets 找到复盘页、按名字找数据表 / 文件）：每次之前把门槛这次先前建的对话移到回收站，并且串行跑（复核 9）。
+ * 其余的题每次之前只移同一道题前几次的对话（同一道题的几次不会同时跑；别的题可能正在用自己的对话，不动）。
+ * 2026-10-14 最终门槛 ds I01-3#2：前几次留下的同名对话（标题就是题目原文）在 search_assets 里与复盘页同分、排在前面，模型读了旧对话。
+ * 是控前提，不是放宽：工作空间里仍有 3008 库副本原有的全部对话与资产，判定不变（要调 search_assets、出处有「双11复盘」）。
  */
-export async function waitMemoryIdle(check, { sleepMs = 2000, timeoutMs = 5 * 60_000 } = {}) {
-  if (!check) return "";
-  const t0 = Date.now();
-  let waited = false;
-  for (;;) {
-    const s = await check();
-    if (!s.running && !s.dueSoon) return waited ? `等记忆整理空闲 ${Math.round((Date.now() - t0) / 1000)} 秒` : "";
-    if (Date.now() - t0 >= timeoutMs) return `等了 ${Math.round((Date.now() - t0) / 1000)} 秒记忆整理仍不空闲（正在跑 ${s.running}、即将跑 ${s.dueSoon}），照样恢复种子记忆后开始`;
-    waited = true;
-    await sleep(sleepMs);
+export const readsAssets = (k) => k.gateId.startsWith("I");
+
+/**
+ * 把门槛先前建的对话（created：[{ c, id, caseId }]，各自用建它的账号）移到回收站；pick 给了就只移它挑中的。返回说明。
+ * 移不动的（还在运行）留到下次。
+ */
+export async function trashGateSessions(created, pick) {
+  const list = [];
+  for (let i = created.length - 1; i >= 0; i--) if (!pick || pick(created[i])) list.unshift(...created.splice(i, 1));
+  let moved = 0;
+  for (const s of list) {
+    const r = await s.c.api(`/sessions/${s.id}`, "DELETE", undefined, { raw: true });
+    if (r.status < 300 || r.status === 404) moved += r.status < 300 ? 1 : 0;
+    else created.push(s);
   }
+  return moved ? `门槛先前建的 ${moved} 个对话已移到回收站` : "";
 }
 
 /** 并发跑一组 (题, 次数)；预算到了就停（剩下的记「未跑：预算」） */
 /** 要串行、并在每次之前把假平台恢复成初始数据的题：会真的改假平台（E 类、带确认的）、会写 / 删同一个人的记忆（H03 / H04 / H07） */
 // 读所有者种子记忆的题（A03 / H01 / H07）串行：别的运行里的 update_memory、remember 不能在恢复与注入之间改写它（复核 8）
-export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04", "H07"].includes(k.gateId) || k.onApproval === "approve" || needsSeedMemory(k);
+// 找资产的题（I 类）串行：清掉先前的对话之后、这次运行之前，不能有别的题又建出同名对话（复核 9）
+export const isSerial = (k) => k.gateId.startsWith("E") || !!k.expect?.fakeWrites || ["H03", "H04", "H07"].includes(k.gateId) || k.onApproval === "approve" || needsSeedMemory(k) || readsAssets(k);
 
 export async function runAll(cases, ctx) {
   const results = [];

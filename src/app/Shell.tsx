@@ -17,6 +17,7 @@ import { SearchDialog } from "./SearchDialog";
 import { isSearchShortcut } from "./search";
 import { pendingApprovalCount, titleWithPending } from "./sessions";
 import { titleWith, unreadForTitle } from "./unread";
+import { documentTitle, routeTitleName, tagline, usePublishedTitle } from "./pageTitle";
 import { NotificationBell } from "./NotificationsPopover";
 import { toHash, type Route } from "./routes";
 import { readStorage, writeStorage } from "@/lib/storage";
@@ -83,10 +84,14 @@ function ShellLayout({
   const pendingApprovals = pendingApprovalCount(data.activeSessions);
   // 有新结果的会话（运行在你离开时结束了）也算进去：「（N 项等你处理 · M 个新结果）」，规则见 docs/ui-patterns.md「运行中与等待」
   const unreadResults = unreadForTitle(data, route.name === "chat" ? route.sessionId : null);
+  // 标签页标题「<页面或对象名> · Kumi」，首页是标语（src/app/pageTitle.ts）；对象名由详情页加载后报上来，之前用导航名
+  const published = usePublishedTitle();
+  const base = documentTitle(published ?? routeTitleName(route, data));
   useEffect(() => {
-    const base = t("Kumi · 组建你的 Agent 团队");
     document.title = unreadResults ? titleWith(base, pendingApprovals, unreadResults) : titleWithPending(base, pendingApprovals);
-  }, [pendingApprovals, unreadResults]);
+  }, [base, pendingApprovals, unreadResults]);
+  // 退出登录、去邀请页时外壳卸载：标题回到标语（登录页、注册页用标语）
+  useEffect(() => () => void (document.title = tagline()), []);
   // 窄屏顶部栏的通知铃铛（抽屉里的侧栏不再放一个）
   const bell = <NotificationBell unread={unread} refresh={refresh} align="end" />;
   const sidebar = (inDrawer: boolean) => (

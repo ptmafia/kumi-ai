@@ -74,6 +74,7 @@ export function metricSourceOf(value: unknown): CardSourceMetric | null {
     ...(typeof m.summary === "string" && m.summary ? { summary: m.summary } : {}),
     ...(v.truncated === true ? { truncated: true } : {}),
     ...(currencies.length > 1 ? { currencies } : {}),
+    ...(typeof v.display?.title === "string" && (v.display.lang === "en" || v.display.lang === "ja") ? { display: { title: v.display.title, lang: v.display.lang } } : {}),
   };
 }
 

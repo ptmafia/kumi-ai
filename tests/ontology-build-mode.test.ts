@@ -38,6 +38,7 @@ test("BUILD_PHASES：5 大步；模板路 0–10、从零路 0–7 归并到 1�
 test("页头标签：进行中 / 发布后 / 退出后；只有进行中才有「结束搭建」；会话列表「搭建 · X」", () => {
   assert.deepEqual(buildBadge({ kind: "ontology", active: true, step: 2, total: 5 }), { text: "正在搭建本体 · 第 2/5 步", action: "正在搭建本体 · 第 2/5 步", tone: "info", canEnd: true, endLabel: "结束搭建" });
   assert.equal(buildBadge({ kind: "ontology", active: true })!.text, "正在搭建本体 · 第 1/5 步", "没有步数时从第 1 步");
+  assert.equal(buildBadge({ kind: "ontology", active: true, step: 2, target: { name: "Meta 投放复盘", layer: "scenario" } })!.text, "正在搭建场景本体 · 第 2/5 步", "新建场景本体时页头写明场景本体");
   assert.equal(buildBadge({ kind: "app", active: true })!.text, "正在新建应用");
   assert.equal(buildBadge({ kind: "integration", active: true, target: { name: "Shopify" } })!.text, "正在接入 Shopify");
   assert.equal(buildBadge({ kind: "integration", active: true })!.text, "正在接入数据");
@@ -193,7 +194,7 @@ test("发布收尾：在搭这套本体的会话退出（published、5/5）；ta
   // 在搭别的本体的会话、接入数据的会话：不动
   const other = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { id: "onto_other", name: "别的" } } })).body.id as string;
   const integ = (await app.request("/sessions", "POST", { build: { kind: "integration", target: { name: "Shopify" } } })).body.id as string;
-  assert.equal((await buildOf(s2)).target, undefined);
+  assert.deepEqual((await buildOf(s2)).target, { layer: "core" }, "公共本体还是空的：不带目标的本体搭建默认搭公共本体（没有 id）");
 
   const r = await publish(owner, "core");
   assert.equal(r.v, 1);

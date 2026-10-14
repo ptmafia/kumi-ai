@@ -24,7 +24,8 @@ import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { useAppHost } from "./useAppHost";
 import { fixAppPermission } from "./api";
-import { t } from "@/lib/i18n";
+import { localeTag, t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 
 /**
  * 应用页 #/apps/:ref（spec 2026-10-06 §3）：授权页 → 应用占满内容区（没有 Kumi 的外框条，应用用 SDK 的标准页头；
@@ -50,6 +51,7 @@ export function AppPage({
   settings?: AppSettingsSection | "all";
 }) {
   const [detail, setDetail] = useState<AppDetail | null>(null);
+  usePageTitle(detail?.name);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);

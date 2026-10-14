@@ -74,7 +74,7 @@ const dict: Record<string, string> = {
   "{n} 个 Agent 使用": "Used by {n} agents",
   "未使用": "Not used",
   "{names}还在使用它。先在这些 Agent 的配置里解除绑定，再回来删除。": "This is still used by {names}. Detach it in those agents' settings first, then come back to delete it.",
-  "Kumi · 组建你的 Agent 团队": "Kumi · Build your agent team",
+  "Kumi · 让 AI 看懂你的业务": "Kumi · AI that understands your business",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "Build agents, connect tools and integrations, manage assets, run evaluations, and publish apps.",
   "nav::Agent": "Agents",
   "目录": "Folder",

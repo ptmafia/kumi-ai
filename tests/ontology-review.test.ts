@@ -63,7 +63,7 @@ model.setScript("rev-model", (i) => script(i));
 // 会话里的评审路径：由不能发布公共本体的编辑者在搭建模式里提交（能发布的人确认即评审通过，见 ontology-changes）
 async function run(input: string, calls: { id: string; name: string; args: unknown }[], approve = true, as: { cookie: string } = editor) {
   script = (i) => (i.toolResults.length < calls.length ? { calls: [calls[i.toolResults.length]] } : { text: "好" });
-  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology" } }, as)).body.id as string;
+  const s = (await app.request("/sessions", "POST", { build: { kind: "ontology", target: { layer: "core" } } }, as)).body.id as string;
   const r = await app.request(`/sessions/${s}/runs`, "POST", { input }, as);
   assert.equal(r.status, 201, r.text);
   const decided = new Set<string>();

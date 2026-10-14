@@ -59,3 +59,12 @@ test("确认卡标题的条数用确认卡清单里的条数（走查 11 G3：�
   // 没有清单（预览失败）时照参数数
   assert.equal(localApprovalLabel(o, "save_ontology", args, label).label, "保存本体变更（14 条）");
 });
+
+test("读技能参考文件：写「查看「技能显示名」的参考说明」，不露技能标识和文件路径（走查 6a）", () => {
+  const builtin = label("read_skill_file", { name: "ontology-builder", path: "references/definitions.md" });
+  assert.deepEqual(builtin, { kind: "skill", kindLabel: "技能", name: "查看「新建本体」的参考说明" });
+  const custom = createLabeler([{ id: "s1", kind: "skill", name: "landing-page-diagnosis", data: { title: "落地页诊断" } }] as any)("read_skill_file", { name: "landing-page-diagnosis", path: "references/checklist.md" });
+  assert.deepEqual(custom, { kind: "skill", kindLabel: "技能", name: "查看「落地页诊断」的参考说明" });
+  for (const x of [builtin, custom]) assert.doesNotMatch(x.name, /references|\.md|ontology-builder|landing-page/);
+  assert.equal(label("read_skill_file", {}).name, "查看技能的参考说明");
+});

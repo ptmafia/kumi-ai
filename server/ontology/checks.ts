@@ -82,7 +82,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   const problems = check.problems.filter((p) => !own(p.code)).map((p) => tr(p.message, p.params));
   const warnings = check.warnings.filter((w) => !own(w.code)).map((w) => tr(w.message, w.params));
   const items: ChecklistItem[] = [];
-  if (!problems.length) items.push({ id: "structure", text: tr(ITEM_STRUCTURE_OK), severity: "low" });
+  if (!problems.length) items.push({ id: "structure", text: tr(ITEM_STRUCTURE_OK), severity: "ok" });
   problems.slice(0, 15).forEach((p, i) => items.push({ id: `problem_${i}`, text: p.slice(0, 300), severity: "high" }));
   // 从零搭建这条路的步号不同（第 3 步长出类型、第 5 步定指标、第 6 步基准问题、第 7 步检查与发布）
   const scratch = buildStateOf(ontologyData(a).draft?.build)?.path === "scratch";
@@ -91,7 +91,7 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
   else if (r.rate !== null) {
     const below = r.rate < BENCHMARK_GATE;
     const detail = [below && layer === "core" ? tr(ITEM_BENCHMARK_GATE, { gate: ratePct(BENCHMARK_GATE) }) : "", r.excluded ? tr(ITEM_EXCLUDED, { n: r.excluded }) : "", ...r.byPlatform.map((x) => tr(GATE_PLATFORM, { n: x.n, platform: x.platform }))].filter(Boolean).join(tr("；"));
-    items.push({ id: "benchmark", text: tr(ITEM_BENCHMARK, { answerable: r.answerable, total: r.total, rate: ratePct(r.rate) }), ...(detail ? { detail } : {}), severity: below ? (layer === "core" ? "high" : "medium") : "low" });
+    items.push({ id: "benchmark", text: tr(ITEM_BENCHMARK, { answerable: r.answerable, total: r.total, rate: ratePct(r.rate) }), ...(detail ? { detail } : {}), severity: below ? (layer === "core" ? "high" : "medium") : "ok" });
   }
   // 对账（M2-4 reconcile_totals 记在草稿 build.reconcile）：只看公共本体；超出容差时公共本体拦发布
   const build = ontologyData(a).draft?.build;
@@ -106,14 +106,14 @@ export async function ontologyChecks(ctx: Context, ref: string, locale: Locale =
       const out = reconcileOutOfTolerance(rec);
       const stale = rec.draftHash !== ontologyData(a).draftHash;
       const detail = [out.length ? tr(ITEM_RECONCILE_GATE) : "", stale ? tr(ITEM_RECONCILE_STALE) : ""].filter(Boolean).join(tr("；"));
-      items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "low" });
+      items.push({ id: "reconcile", text: reconcileLine(rec, locale), ...(detail ? { detail } : {}), severity: out.length ? "high" : stale ? "medium" : "ok" });
     }
   }
   // 变更前后（P1 E2）：草稿里有口径 / 动作改动时一行，和评审卡、发布对话框同一个句子
   const cmp = await compareStatus(ctx, a.id, locale).catch(() => null);
   if (cmp?.needed && cmp.line) {
     const g = check.problems.find((p) => p.code.startsWith("compare_")) ?? check.warnings.find((w) => w.code.startsWith("compare_"));
-    items.push({ id: "compare", text: cmp.line, ...(g ? { detail: tr(g.message, g.params).slice(0, 300) } : {}), severity: cmp.bad ? (layer === "core" ? "high" : "medium") : cmp.status === "done" || cmp.status === "none" ? "low" : "medium" });
+    items.push({ id: "compare", text: cmp.line, ...(g ? { detail: tr(g.message, g.params).slice(0, 300) } : {}), severity: cmp.bad ? (layer === "core" ? "high" : "medium") : cmp.status === "done" || cmp.status === "none" ? "ok" : "medium" });
   }
   // 用户选了「先按推荐，之后再看」的决定（update_build_progress 记的 pending）
   const state = buildStateOf(build);

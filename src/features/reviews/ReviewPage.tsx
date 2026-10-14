@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { formatFullTime, formatListTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 import { cn } from "@/lib/utils";
 import { REVIEW_COMMENT_MAX, isServerReviewCard, type ReviewVerdict } from "../../../shared/reviews";
 import { CardView } from "../cards/CardView";
@@ -32,6 +33,7 @@ const READ_ONLY_ENV = { readOnly: true };
  */
 export function ReviewPage({ reviewId }: { reviewId: string }) {
   const [review, setReview] = useState<ReviewView | null>(null);
+  usePageTitle(review?.name);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [draft, setDraft] = useState<Draft>({});
   const [busy, setBusy] = useState(false);

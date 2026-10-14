@@ -260,6 +260,10 @@ test("积分闸：余额为 0 时 Kumi 模型 deny（不发请求），pi-durabl
   const last = page.items[0];
   const err = String((last.model?.[0] as { errorMessage?: string }).errorMessage ?? "");
   assert.ok(err.length > 0 && !/[一-鿿]/.test(err), `拒绝文案按登记的语言（en）：${err}`);
+  // 没有自带翻译函数的计费错误（积分用完）也要按语言翻译：原来把 ApiError.localized 摘下来单独调，this 丢了，文案成了
+  // 「Cannot read properties of undefined (reading 'source')」（同样没有中文，上一条断言看不出来）
+  assert.doesNotMatch(err, /Cannot read|undefined/, err);
+  assert.match(err, /credit/i, `是积分用完的拒绝文案：${err}`);
   assert.equal((await findRows<any>("usage_events", { runId: "run_gate_2" })).length, 0, "拒绝不计量");
 
   // 自带 Key 的模型不过闸
@@ -277,6 +281,8 @@ test("积分闸：余额为 0 时 Kumi 模型 deny（不发请求），pi-durabl
 });
 
 test("积分闸：同一运行中途透支用光 → onOut、下一次请求被拒；收尾轮（wrapUp）放行并记账", async () => {
+  // 上一个用例的计量是异步写的：等它落库再设余额，不然那一笔记到这里设的 1 积分上，第一次请求就被拒（偶发红）
+  await wm.params.idle();
   usage = { prompt_tokens: 2_000_000, completion_tokens: 10 };
   await setBalance(1, 0);
   let outs = 0;

@@ -370,7 +370,7 @@ async function dropForeignPreviews(tc: ToolContext, changes: unknown[], context?
 }
 
 /** 结果里给模型看的话 */
-function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null; heldCore?: HeldCore }) {
+function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; sole?: string | null; heldCore?: HeldCore; renamed?: string }) {
   const all = [...d.groups, ...(d.split?.groups ?? [])].flatMap((g) => g.items);
   const line = (i: ChangeItem) => `${i.owner ? `${i.owner} · ` : ""}${i.title}`;
   // 拆进公共本体的条目在公共本体的「待处理」里处理（下面单独写），这里只说本体自己的
@@ -405,6 +405,8 @@ function resultForModel(d: OntologyChangesData, extra: { autoApplied: { v: numbe
   }
   // 场景保存时改到公共本体的条目没随场景保存（稳定性 S3）
   if (extra.heldCore) next.push(heldCoreNote(extra.heldCore));
+  // 中文名换成了英文名：之后引用写新名字
+  if (extra.renamed) next.push(extra.renamed + "。");
   const dims = all.filter((i) => i.autoDimensions?.some((d) => !d.off));
   if (dims.length) next.push(`这些指标自动加上了按单个对象拆的维度（${dims.map((i) => `${i.title}：${i.autoDimensions!.filter((d) => !d.off).map((d) => d.title).join("、")}`).join("；")}），用户能按单个对象问（「哪个达人最贵」）。`);
   if (extra.lintErrors.length) next.push(`草稿还有结构问题（发布前要改）：${extra.lintErrors.slice(0, 10).join("；")}`);

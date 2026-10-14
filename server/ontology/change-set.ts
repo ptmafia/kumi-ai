@@ -41,6 +41,7 @@ import { sessionExcludeChoices, sessionMetricChoices } from "./build/session-bui
 import { choiceMismatchText, choiceMismatches, periodRenameText } from "../../shared/ontology/build/choice-check.ts";
 import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
 import { segmentPeriodRefusal } from "./build/segment-period.ts";
+import { autoNames } from "./build/auto-names.ts";
 import { autoApply } from "./auto-apply.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
@@ -315,6 +316,20 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   if (layer === "scenario") {
     const rules = submitted.map((x) => x.c).filter((c) => c.kind === "groupingRule" && c.op !== "remove");
     if (rules.length) return { ok: false, refusal: scenarioGroupingRefusal(rules, coreAsset ? (ontologyData(coreAsset).draft ?? emptyDef()) : corePublished) };
+  }
+  // 中文写成名字的度量 / 指标 / AI 指令 / 验证规则 / 分群（稳定性复测 ds）：换成英文 / 拼音名，同一批里的引用一起改，中文留作标题；
+  // 新名字避开草稿和公共本体里已有的名字
+  {
+    const coreDef = coreAsset ? (ontologyData(coreAsset).draft ?? corePublished) : null;
+    const taken = [draft, coreDef].flatMap((d) => (d ? [...d.measures, ...d.metrics, ...d.guidance, ...d.constraints, ...(d.segments ?? [])].map((x) => ("name" in x ? String(x.name) : "")) : []));
+    const auto = autoNames(submitted.map((x) => x.c), taken);
+    if (auto.renamed.length) {
+      auto.changes.forEach((c, k) => {
+        const { id: _i, group: _g, ...rest } = c as ChangeOp;
+        submitted[k].c = normalizeChange(rest);
+      });
+      filled.push(`中文写成了名字，换成了英文名（中文留作标题，之后引用写新名字）：${auto.renamed.map(([a, b]) => `「${a}」→ ${b}`).join("、")}`);
+    }
   }
   // 名字统一换成草稿里存的写法（走查 11 X2：describe_ontology 给的全名、短名、引用的公共本体类型名都认；对不上的列出能写的名字）
   {
@@ -596,7 +611,7 @@ async function scenarioCount(ctx: Context): Promise<number> {
   }
 }
 
-export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore };
+export type SaveResult = { data: OntologyChangesData; autoApplied: { v: number; count: number } | null; autoApplyError?: string; lintErrors: string[]; heldCore?: HeldCore; renamed?: string };
 
 /** 写进草稿（要先 planChangeSet 通过）。meta：谁提出的（搭建模式 / Agent）、在哪个会话 */
 export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omit<Proposal, "hash" | "at">, o: { locale?: Locale } = {}): Promise<SaveResult> {
@@ -651,5 +666,6 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
   const groups = plan.data.groups.map((g) => ({ ...g, items: g.items.map((i) => (i.autoApply && !autoApplied ? (({ autoApply: _a, ...rest }) => rest)(i) : i)) }));
   const data: OntologyChangesData = { ...plan.data, groups, counts: changeCounts([...groups.flatMap((g) => g.items), ...(plan.data.split?.groups.flatMap((g) => g.items) ?? [])]), saved: autoApplied ? { autoApplied } : {} };
   delete data.skipped;
-  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}) };
+  const renamed = plan.filled.find((f) => f.startsWith("中文写成了名字"));
+  return { data, autoApplied, ...(autoApplyError ? { autoApplyError } : {}), lintErrors: plan.lintErrors, ...(plan.heldCore ? { heldCore: plan.heldCore } : {}), ...(renamed ? { renamed } : {}) };
 }

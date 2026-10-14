@@ -323,3 +323,25 @@ test("复测 deepseek D1：AI 指令的名字写成归属写法（metric/watch_r
   const desc = tidyChangeArg({ op: "add", kind: "description", name: "metric/platform_roas", value: "说明" }, 0).value as Record<string, any>;
   assert.equal(desc.name, "metric/platform_roas", "说明 / 同义词的归属写法照旧");
 });
+
+test("复测 deepseek D2：中文写成度量 / 指标 / AI 指令的名字——换成英文名、同一批里的引用一起改、中文留作标题，一次通过；新名字避开公共本体已有的名字；不该变：合法名字、类型和属性不改", async () => {
+  const { autoNames } = await import("../server/ontology/build/auto-names.ts");
+  const r = autoNames([
+    { op: "add", kind: "measure", name: "订单笔数", value: { on: "order", agg: "count" } },
+    { op: "add", kind: "metric", name: "客单价", value: { type: "ratio", numerator: "budget_sum", denominator: "订单笔数" } },
+    { op: "add", kind: "metric", name: "double_aov", value: { type: "derived", expr: "metric('客单价') * 2" } },
+    { op: "add", kind: "type", name: "会员", value: {} },
+  ], ["avg_order_value"]);
+  const [m, k, d, t] = r.changes as Record<string, any>[];
+  assert.match(m.name, /^[a-z][a-z0-9_]*$/);
+  assert.equal(m.value.title, "订单笔数");
+  assert.notEqual(k.name, "avg_order_value", "避开已有的名字");
+  assert.match(k.name, /^avg_order_value_\d$/);
+  assert.equal(k.value.denominator, m.name);
+  assert.equal(d.value.expr, `metric('${k.name}') * 2`);
+  assert.equal(d.name, "double_aov");
+  assert.equal(t.name, "会员", "类型不改（名字连着数据）");
+  const p = await planChangeSet(owner, { changes: [{ op: "add", kind: "measure", name: "预算条数", value: { on: "initiative", agg: "count" } }, { op: "add", kind: "metric", name: "预算条数合计", value: { description: "活动条数", type: "simple", measure: "预算条数", dimensions: [], grains: ["day"] } }] });
+  assert.equal(p.ok, true, (p as { refusal?: string }).refusal);
+  if (p.ok) assert.ok(p.filled.some((f) => /中文写成了名字/.test(f)));
+});

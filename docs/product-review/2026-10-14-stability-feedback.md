@@ -111,6 +111,8 @@
 
 另：做应用 / 预览 SDK / 新建 Agent / 接入 MCP 需要真实执行环境，基线未覆盖，修复合并后在 3008 上用 [走查] 对象补测。
 
+**批 A 修后复测**（分支 `fix/stab-a`，2026-10-15）：同一套用例重跑，对比与每条根因见 `docs/product-review/stability-after-stab-a/report.md`。S1 两个模型全过（deepseek 4/5、sonnet 3/3），对比组没有能力下降，公共本体 0 次未经单独确认的写入，sonnet kill -9 续跑 40s → 21s（根因是续跑丢了用户原话）；deepseek 接入数据 4/6、save_ontology 一次成功率 27% → 42%，未到目标，原因与后续修复见报告。
+
 ---
 
 ## 三、修复顺序与验收

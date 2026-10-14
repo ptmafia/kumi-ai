@@ -135,7 +135,8 @@ test("EditorHeader：新建时显示「尚未保存」，没有历史版本和 �
   assert.match(removed, /<span[^>]*text-ink-3[^>]*>这个 Agent 已被删除，无法保存<\/span>/);
   const enabled = header();
   assert.match(enabled, /上次保存 [^<]*<\/span><span class="ml-auto"><\/span>/);
-  assert.doesNotMatch(enabled, /<span[^>]*title="[^"]*"[^>]*><button[^>]*>保存/);
+  // 能保存时外层 span 的悬停提示只写「上次保存」（中、窄两档页头不显示这行小字，界面扫描 I2），不写禁用原因
+  assert.match(enabled, /<span title="上次保存 [^"]*" class="inline-flex"><button[^>]*>保存/);
   // 查看者没有保存按钮，也就不显示禁用原因
   assert.doesNotMatch(header({ canEdit: false, saveDisabledReason: "没有需要保存的更改" }), /没有需要保存的更改/);
 });
@@ -163,7 +164,7 @@ test("BasicTab（可编辑）：头像按钮在名称左边；它负责做什么
   assert.match(one, /aria-label="更换头像".*id="agent-field-name"/s);
   for (const label of ["它负责做什么", "一句话介绍", "开场问题", "模型"]) assert.match(one, new RegExp(label));
   assert.match(one, /id="agent-field-starters"[\s\S]*data-starter-chips/);
-  assert.match(one, /title="点一下修改"[^>]*>诊断本周落地页的转化漏斗/);
+  assert.match(one, /title="点一下修改"[^>]*><span class="min-w-0 truncate">诊断本周落地页的转化漏斗/);
   assert.match(one, /删除开场问题 1/);
   assert.match(one, />添加</);
   form.draft.starters = ["1", "2", "3", "4"];
@@ -185,10 +186,27 @@ test("EditorTabs：页签单行、放不下时横向滚动（不折成两行）�
   assert.match(html, /<div[^>]*><button>试用<\/button><\/div>/);
 });
 
-test("EditorHeader 窄屏：能编辑时「开始会话 / 历史版本 / 分享」只在 sm 以上显示在页头，窄屏收进 ⋯（设计走查 C-01：420px 宽时「发布」被挤出屏幕）", () => {
+test("EditorHeader 窄屏：能编辑时「开始会话 / 历史版本 / 分享」只在页头宽 ≥ 40rem 时显示在页头，更窄收进 ⋯（设计走查 C-01：420px 宽时「发布」被挤出屏幕）", () => {
   const html = header({ status: "draft", onPublish() {}, onStart() {}, onShare() {} });
-  for (const name of ["开始会话", "历史版本", "分享"]) assert.match(html, new RegExp(`<button[^>]*class="[^"]*hidden sm:inline-flex[^"]*"[^>]*aria-label="${name}"`), name);
+  for (const name of ["开始会话", "历史版本", "分享"]) assert.match(html, new RegExp(`<button[^>]*class="[^"]*hidden @min-\\[40rem\\]:inline-flex[^"]*"[^>]*aria-label="${name}"`), name);
   // 查看者没有 ⋯：这几个按钮照常显示
   const viewer = header({ canEdit: false, onStart() {}, onShare() {} });
-  assert.doesNotMatch(viewer, /hidden sm:inline-flex/);
+  assert.doesNotMatch(viewer, /hidden @min-\[40rem\]:inline-flex/);
+});
+
+test("EditorHeader 中等宽度（界面扫描 I2：768 宽页头溢出、操作被挤出视口）：按页头自己的宽度分档——页头是容器；40–60rem 只留图标（有名字与悬停提示），「上次保存」收进保存按钮的悬停提示", async () => {
+  const { headerTier, HEADER_TIERS } = await import("../src/features/agents/editor/EditorHeader.tsx");
+  assert.equal(headerTier(380), "narrow");
+  assert.equal(headerTier(HEADER_TIERS.menu), "medium");
+  assert.equal(headerTier(720), "medium");
+  assert.equal(headerTier(HEADER_TIERS.labels), "wide");
+  const html = header({ status: "draft", onPublish() {}, onStart() {}, onShare() {}, savedAt: Date.now() });
+  assert.match(html, /<header[^>]*class="@container /);
+  for (const name of ["开始会话", "历史版本", "分享"]) {
+    assert.match(html, new RegExp(`aria-label="${name}" title="${name}"`), `${name}：只剩图标时悬停看得到名字`);
+    assert.match(html, new RegExp(`<span class="hidden @min-\\[60rem\\]:inline">${name}</span>`), `${name}：文字只在宽档显示`);
+  }
+  assert.match(html, /<span class="hidden shrink-0 whitespace-nowrap text-caption text-ink-3 @min-\[60rem\]:inline">上次保存 /);
+  assert.match(html, /<span title="上次保存 [^"]+" class="inline-flex"><button/, "没量到宽度之前（窄档）保存按钮的悬停提示里有「上次保存」");
+  assert.doesNotMatch(html, /\bsm:(inline|contents|hidden|gap|px)/, "不再按窗口宽度（sm:）分档");
 });

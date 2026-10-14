@@ -264,3 +264,21 @@ test("复测 deepseek O2：场景里提交来自集成的新类型——没随�
   const edit = heldCoreNote({ coreId: "c", coreName: "公共本体", titles: ["ROAS（平台口径）"], changes: [{ op: "update", kind: "metric", name: "platform_roas", value: {} } as never] });
   assert.match(edit, /不要因为搭场景顺手改公共本体/, "不该变：改公共本体已有的定义照旧");
 });
+
+test("复测 deepseek D2：另立口径的指标——原因写在变更外层 / 写成 variantReason 时搬进定义，口径名没写时用标题括号里的；还缺时改法写清写在 value 里", () => {
+  const ctx = { draft: baseDef() };
+  const base = { title: "客单价（店铺订单口径）", description: "d", type: "simple", measure: "budget_sum", dimensions: [], grains: ["day"], variantOf: "budget_total" };
+  const a = completeChange({ id: "", op: "add", kind: "metric", name: "aov2", reason: "按店铺订单算", value: { ...base } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.deepEqual([a.reason, a.variantLabel], ["按店铺订单算", "店铺订单口径"]);
+  const b = completeChange({ id: "", op: "add", kind: "metric", name: "aov3", value: { ...base, variantReason: "店铺订单更准" } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.equal(b.reason, "店铺订单更准");
+  assert.ok(!("variantReason" in b));
+  // 不该变：写了的不动；不是另立口径的指标不补 reason
+  const c = completeChange({ id: "", op: "add", kind: "metric", name: "aov4", reason: "外层", value: { ...base, reason: "里面", variantLabel: "我的口径" } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.deepEqual([c.reason, c.variantLabel], ["里面", "我的口径"]);
+  const d = completeChange({ id: "", op: "add", kind: "metric", name: "plain", reason: "外层", value: { title: "预算（测试）", description: "d", type: "simple", measure: "budget_sum", dimensions: [], grains: ["day"] } } as ChangeOp, ctx).change.value as Record<string, unknown>;
+  assert.equal(d.reason, undefined);
+  const after = { ...baseDef(), metrics: [...baseDef().metrics, { name: "aov5", title: "客单价", description: "d", type: "simple", measure: "budget_sum", dimensions: [], grains: ["day"], timezone: "UTC", perspective: "ours", format: "number", variantOf: "budget_total" }] } as unknown as OntologyDef;
+  const fix = newStructureProblems(baseDef(), after, { layer: "core", slug: "core", checkExpr: lintExpr as never }).map((x) => x.fix).join("\n");
+  assert.match(fix, /value 里写 variantLabel[\s\S]*变更外层的 reason 不算/);
+});

@@ -292,7 +292,7 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
   // 指标、度量里不认识的字段：同义的换成标准字段，不影响数字的去掉并告知；影响数字的留给形状检查退回
   if ((c.kind === "metric" && !("reuse" in v)) || c.kind === "measure") {
     const known = new Set(Object.keys(c.kind === "metric" ? metricDefSchema.shape : measureSchema.shape));
-    const alias: Record<string, string> = c.kind === "metric" ? { formula: "expr", expression: "expr", label: "title", display_name: "title", displayName: "title", summary: "description", desc: "description", note: "description", notes: "description" } : { where: "filter", condition_expr: "filter", label: "title", display_name: "title", summary: "description", desc: "description", note: "description", aggregation: "agg", aggregate: "agg", field: "property", column: "property" };
+    const alias: Record<string, string> = c.kind === "metric" ? { formula: "expr", expression: "expr", label: "title", display_name: "title", displayName: "title", summary: "description", desc: "description", note: "description", notes: "description", variantReason: "reason", variant_reason: "reason", overrideReason: "reason", variant_label: "variantLabel", variant_of: "variantOf" } : { where: "filter", condition_expr: "filter", label: "title", display_name: "title", summary: "description", desc: "description", note: "description", aggregation: "agg", aggregate: "agg", field: "property", column: "property" };
     const semantic = c.kind === "metric" ? METRIC_SEMANTIC : MEASURE_SEMANTIC;
     const dropped: string[] = [];
     for (const k of Object.keys(v)) {
@@ -317,6 +317,18 @@ export function completeChange(c: ChangeOp, ctx: CompleteContext): { change: Cha
     if (fixed !== v[k]) {
       filled.push(`${label}「${c.name}」的 ${k}「${v[k]}」写成「${fixed}」`);
       v[k] = fixed;
+    }
+  }
+  // 另立口径 / 覆盖公共口径的指标要在定义里写原因：原因写在了变更外层（reason）就搬进来；口径名没写、标题带括号时用括号里的（「客单价（店铺订单口径）」）
+  if (c.kind === "metric" && !("reuse" in v) && (v.variantOf || v.overrides)) {
+    if ((typeof v.reason !== "string" || !v.reason.trim()) && typeof c.reason === "string" && c.reason.trim()) {
+      v.reason = c.reason;
+      filled.push(`指标「${c.name}」的 reason（用这条变更的原因）`);
+    }
+    const paren = typeof v.title === "string" ? /[（(]([^（）()]{1,20})[）)]\s*$/.exec(v.title)?.[1] : undefined;
+    if (v.variantOf && (typeof v.variantLabel !== "string" || !v.variantLabel.trim()) && paren) {
+      v.variantLabel = paren;
+      filled.push(`指标「${c.name}」的口径名 variantLabel（标题括号里的「${paren}」）`);
     }
   }
   // 指标的 type 按写了哪些字段定：measure → simple，numerator + denominator → ratio，expr → derived
@@ -712,6 +724,10 @@ function fixFor(i: Issue, def: OntologyDef, scope: NameScope): string {
       const t = findType(def, scope, p.type);
       return t ? `「${p.type}」的属性有：${list((t.properties ?? []).map((x) => x.name), 30)}` : "写这个类型已有的属性名";
     }
+    case "variant_fields":
+      return "在这条指标的 value 里写 variantLabel（口径名，例如「店铺订单口径」）和 reason（为什么另立这个口径）——reason 要写在 value 里，变更外层的 reason 不算";
+    case "override_reason":
+      return "在这条指标的 value 里写 reason（为什么场景要用自己的口径）——写在 value 里，变更外层的 reason 不算";
     case "multiplier":
       return "multiplier 只写在 ratio 指标上，写正数（例如每千次写 1000）；simple / derived 指标不写它";
     case "metric_field":

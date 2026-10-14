@@ -212,7 +212,11 @@ test("中断后模型用同样参数重调非幂等工具：先问人（retry_af
     s.tool.setHang(false);
     await restart(runId);
     const card = await waitRow("actions", { runId }, (a) => a.status === "awaiting_approval");
-    const req = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).find((d) => d.actionId === card.id);
+    // 审批行先落库、approval_required 事件随后写入（事件链异步落库）：等事件到了再看（pg 门槛跑表里负载高时读早了）
+    let req: any;
+    for (const deadline = Date.now() + 10_000; !req && Date.now() < deadline; await new Promise((r) => setTimeout(r, 20)))
+      req = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).find((d) => d.actionId === card.id);
+    assert.ok(req, "发了审批卡");
     assert.equal(req.reason, "retry_after_interrupt", "平时不用确认的工具，中断后同参数重调也要问人");
     await decideKumiAction(ctx, card.id, false, "先别重复");
     const row = await settled(runId);

@@ -32,7 +32,7 @@ import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isAbortedToolResult } from "../../../shared/harness-result.ts";
 import { stripToolMarkup } from "../../../shared/tool-markup.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
-import { TASK_TITLE_TOOL, taskTitleOf } from "../../../shared/final-answer";
+import { TASK_TITLE_TOOL, taskTitleOf, type TaskTitle } from "../../../shared/final-answer";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -66,6 +66,8 @@ export type BuildInput = {
   questions?: PendingQuestion[];
   /** 子 Agent 的运行（会话详情的 subRuns）：刷新后用它重建 call_agent 步骤下的子步骤（按 parentToolCallId 挂）。 */
   subRuns?: SubRun[];
+  /** 模型没调 set_task_title 的运行：服务端给的兜底标题（runId → 已按当前语言写好的标题，autoTask.ts）；模型给了的以模型为准 */
+  autoTasks?: ReadonlyMap<string, TaskTitle>;
 };
 
 const SKIP_ARG_KEYS = new Set(["content", "draftId", "more"]);
@@ -534,6 +536,12 @@ export function buildTurns(input: BuildInput): Turn[] {
         const kind = st.integrationTool && st.status === "error" ? notConnectedKind(st.result) : null;
         if (kind) st.needsConnection = kind;
       }
+    }
+  // 模型没给任务标题的运行：用服务端的兜底标题（shared/auto-task-title.ts），不回落到「正在处理」
+  if (input.autoTasks?.size)
+    for (const turn of turns) {
+      const auto = !turn.task && turn.runId ? input.autoTasks.get(turn.runId) : undefined;
+      if (auto) turn.task = auto;
     }
   return turns;
 }

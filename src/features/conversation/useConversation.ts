@@ -59,6 +59,9 @@ import type { MentionRef } from "../../../shared/mention";
 import type { Turn as TurnT } from "./types";
 import type { SourceRef } from "../../../shared/sources";
 import { withSubagentUsage } from "../../../shared/run-usage.ts";
+import { parseAutoTaskTitle } from "../../../shared/auto-task-title";
+import type { TaskTitle } from "../../../shared/final-answer";
+import { autoTaskText } from "./autoTask";
 
 const contentOf = (r: Resource) => (r.data as { content: string }).content;
 
@@ -382,6 +385,16 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     const prepared = (detail?.prepared ?? []).filter((p) => !live.approvals.some((x) => x.actionId === p.actionId));
     return prepared.length ? [...live.approvals, ...prepared] : live.approvals;
   }, [detail?.prepared, live.approvals]);
+  // 任务标题的兜底（模型没调 set_task_title 时服务端按用户请求给的）：跑完的从会话详情 runs[].autoTask，正在跑的从 task_title 事件
+  const autoTasks = useMemo(() => {
+    const m = new Map<string, TaskTitle>();
+    for (const r of detail?.runs ?? []) {
+      const a = parseAutoTaskTitle((r as { autoTask?: unknown }).autoTask);
+      if (a) m.set(r.id, autoTaskText(a));
+    }
+    for (const [runId, a] of Object.entries(live.liveTasks)) m.set(runId, autoTaskText(a));
+    return m;
+  }, [detail?.runs, live.liveTasks]);
   // F6：内容没变的轮次 / 条目沿用上一次的对象（stabilizeTurns），流式输出时只有最后一轮重新渲染
   const prevTurns = useRef<Turn[] | undefined>(undefined);
   const turns = useMemo(
@@ -404,8 +417,9 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         lastRun,
         label,
         subRuns: detail?.subRuns,
+        autoTasks,
       }))),
-    [live, label, lastRun, detail?.subRuns, approvals],
+    [live, label, lastRun, detail?.subRuns, approvals, autoTasks],
   );
   // 资产卡片的位置（spec §7.5）：create_artifact 产出的挂在步骤下，消息里识别出的挂在消息下，其余（旧数据）放在末尾。
   // 已落库的文本项和步骤里的 artifactId 都只由 messages 决定（流式 partial 不参与检测），所以只在消息或资源变化时

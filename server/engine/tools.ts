@@ -280,7 +280,7 @@ export type ToolContext = {
   ontologyEval?: { id: string; draft: boolean };
   /**
    * 这次运行的用户输入（P1 E3，server/engine/wiring.ts 在运行开始时写入：去掉 @ 点名块，截到 2,000 字）。
-   * 只给本体工具匹配说明 / 验证规则的触发词、记改进建议时用（计划 §0.2 第 7 条），别的用途一律不读。
+   * 只给本体工具匹配说明 / 验证规则的触发词、记改进建议、运行保护核对回答、工作卡片的兜底标题（shared/auto-task-title.ts）用（计划 §0.2 第 7 条），别的用途一律不读。
    */
   userText?: string;
   /**

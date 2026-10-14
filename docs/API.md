@@ -183,8 +183,8 @@
 | GET | /skills/:id/file?path=… | 下载技能文件 |
 | GET | /skills/:id/download | 下载完整技能 ZIP |
 | POST | /mcp/:id/discover | 连接 MCP、发现工具（所有者） |
-| POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者） |
-| GET | /mcp/oauth/callback | MCP OAuth 回调 |
+| POST | /mcp/:id/authorize | 发起 MCP OAuth，返回授权地址（所有者）；可带 `{ returnTo }`（站内 `#/…`，回调页「回到 Kumi」回到这里） |
+| GET | /mcp/oauth/callback | MCP OAuth 回调；结果是回调页（server/oauth-page.ts） |
 
 ## 系统集成
 
@@ -198,8 +198,9 @@
 | PUT | /integrations/:id/credentials/headers | `{ scope, headers: { 头名: 值 } }` 逐个设置额外请求头，空串清除；只接受定义里声明的头。头在哪个范围：工作空间凭据的集成、以及每个人凭据集成里 `shared: true` 的头是 `workspace`（所有者），其余 `user`（自己）。审计 `integration.credentials.headers` 只记头名（仅登录） |
 | DELETE | /integrations/:id/credentials?scope= | 清除凭据（仅登录） |
 | PUT | /integrations/:id/oauth-app | `{ clientId, clientSecret? }` 登记 OAuth 应用；换 `clientId` 会清掉已有凭据（所有者，仅登录）。客户端凭据（`client_credentials`）的集成带了 `clientSecret` 时立即向令牌地址换一次访问令牌：成功返回 `connected: true`；令牌地址拒绝时 409 `integration_not_connected`（Client ID / Secret 已保存，连接状态 `needsReauth: true`，重新填 Secret 后清除），连不上或 5xx 时 502 |
-| POST | /integrations/:id/oauth/start | `{ scope }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`；客户端凭据的集成 400，不需要授权） |
+| POST | /integrations/:id/oauth/start | `{ scope, returnTo? }` 发起授权，返回 `{ authorizeUrl }`（PKCE，state 10 分钟有效；没登记 Client ID 时 409 `integration_setup_required`；客户端凭据的集成 400，不需要授权） |
 | GET | /integrations/oauth/callback | OAuth 回调；地址是 `KUMI_PUBLIC_URL`（没配时按请求的 Host）加 `/api/integrations/oauth/callback` |
+| POST | /oauth/restart | 回调页的「重新连接」（同源表单，`kind`=mcp/integration、`id`、`ws`、`returnTo`）：用同一个发起入口重新拿授权地址，303 跳过去；出错时返回回调页 |
 | POST | /integrations/:id/setup-request | 非所有者请所有者完成设置（站内通知，未读期间不重复发） |
 | POST | /integrations/:id/test | `{ action, input, confirm? }` 试调用一个动作，返回 `{ ok, status, data, truncated }`；写操作要编辑者以上并带 `confirm: true` |
 | GET | /integrations/:id/publish-check | 发布前检查：`{ problems, warnings, usage }` |

@@ -54,7 +54,7 @@ export function QueueList({ items, pending, onCancel, waitingOnYou = false }: { 
         const k = KIND[q.kind] ?? KIND.followUp;
         const busy = pending.has(q.entryId);
         return (
-          <li key={q.entryId} aria-busy={busy || undefined} className={`flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2 transition-opacity motion-reduce:transition-none ${busy ? "opacity-60" : ""}`}>
+          <li key={q.entryId} aria-busy={busy || undefined} className={`flex items-center gap-2 rounded-md bg-surface-2 px-3 py-1.5 text-caption text-ink-2 transition-opacity duration-fast motion-reduce:transition-none ${busy ? "opacity-60" : ""}`}>
             <k.Icon className="size-3.5 shrink-0 text-ink-3" />
             <span className="shrink-0 rounded-xs bg-surface px-1.5 py-0.5 text-micro text-ink-3">{k.label}</span>
             <span className="min-w-0 flex-1 truncate">{queueText(q.text)}</span>

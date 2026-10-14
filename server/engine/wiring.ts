@@ -96,6 +96,7 @@ import { inc } from "../metrics";
 import { runMeterFor } from "../billing/meter.ts";
 import { canStartWithProvider } from "../billing/credits.ts";
 import { msg, type Locale } from "../../shared/i18n/index.ts";
+import { startupRunStarted, startupStep, withStartupTrace } from "./run-startup.ts";
 import { defaultAgent, EVAL_CASE_LIMIT_MINUTES, type AgentConfig, type Resource, type SkillConfig } from "../../shared/types";
 
 /** 等待某次运行真正落定（成功/失败都算）。如果这个 runId 已经不在飞行中（要么
@@ -429,7 +430,17 @@ async function findAdHocSkill(sender: Context, name: string): Promise<{ id: stri
  * `lane.accept`/`lane.drive`（前置项 1）——次序不能反，否则 actions 表的外键仍会
  * 失败。
  */
-export async function runWithHarness(
+export function runWithHarness(
+  ctx: Context,
+  agentId: string,
+  sessionId: string,
+  input: string | RunRequest,
+): Promise<{ runId: string; status: string }> {
+  // 启动打点（server/engine/run-startup.ts）：从这里到第一条消息提交进会话
+  return withStartupTrace(() => startRun(ctx, agentId, sessionId, input));
+}
+
+async function startRun(
   ctx: Context,
   agentId: string,
   sessionId: string,
@@ -454,7 +465,7 @@ export async function runWithHarness(
   let resolved = loadedAgent;
   if (!mentioned && isKumi(loadedAgent)) {
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
-    resolved = { ...loadedAgent, data: await resolveKumiConfig(ctx, loadedAgent) };
+    resolved = { ...loadedAgent, data: await startupStep("resolveKumiConfig", () => resolveKumiConfig(ctx, loadedAgent)) };
     // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
     let build = parseSessionBuild((session as { build?: string | null }).build ?? null);
     const idle = expireIdleBuild(build, Number(session.updatedAt) || 0, Date.now());
@@ -814,6 +825,7 @@ async function driveKumiRun(
     reasoningLevel: request.reasoningLevel ?? "off",
     ...(request.kind === "skill" && request.adHoc ? { adHocSkill: request.adHoc } : {}),
   });
+  if (!resume) startupRunStarted(runId);
 
   const tc: ToolContext = {
     ctx,
@@ -838,7 +850,7 @@ async function driveKumiRun(
   };
   // 搭建模式标记（Kumi 自己回答时；被 @ 的 Agent 没有）：ask_user 的搭建规则、页头步数、start_build / end_build 读它
   // 上一次运行被停止 / 失败时暂停的搭建：这次运行开始就接着搭（清掉暂停，页头回到「正在搭建」）
-  if (isKumi(agent) && !mentioned) tc.build = await resumeBuild(ctx, sessionId, runId).catch(() => null);
+  if (isKumi(agent) && !mentioned) tc.build = await startupStep("readSessionBuild", () => resumeBuild(ctx, sessionId, runId).catch(() => null));
   // 运行的中止信号：取消 / 超时 / 排空中止时由 abortRunCascade 触发（MCP 连接等跟随它）
   const runAbort = new AbortController();
   runAbortControllers.set(runId, runAbort);
@@ -898,7 +910,7 @@ async function driveKumiRun(
   // releasePendingWaits 的注释）。
   // 配置里没有或不合法的时间上限（老数据、内部建的 Agent）回落到默认值：NaN 会让计时器立刻触发、运行一开始就被中止
   // 评估会话（评估集任务的一条用例）用评估设置里的每条用例时限（默认 30 分钟），不用 Agent 自己的（server/evals/case-limit.ts）
-  const sessionKindRow = await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }).catch(() => null);
+  const sessionKindRow = await startupStep("sessionKind", () => repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true } }).catch(() => null));
   const isEval = sessionKindRow?.kind === "eval";
   // 本体的基准问题评估（计划 M2-6）：这条用例只用评估配置里的本体回答（工具与系统提示词见 ToolContext.ontologyEval）
   if (isEval) {
@@ -951,23 +963,26 @@ async function driveKumiRun(
       // 释放。async 化时挪进 try：失败按普通运行失败落库，与其它异常同一条路径。
       // 技能绑定失效（资源被删、Agent 仍引用）不让整次运行失败：跳过并记日志，与
       // harness.ts 里 systemPrompt 回调的处理一致（评审 C2）。
-      for (const sid of tc.ontologyEval ? [] : cfg.skillIds || []) {
-        try {
-          tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
-        } catch (e) {
-          console.warn(`[wiring] 技能 ${sid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
+      await startupStep("skills", async () => {
+        for (const sid of tc.ontologyEval ? [] : cfg.skillIds || []) {
+          try {
+            tc.skills.push((await resource(ctx, sid, "skill")) as Resource<SkillConfig>);
+          } catch (e) {
+            console.warn(`[wiring] 技能 ${sid} 不可用，本次运行跳过：` + (e instanceof Error ? e.message : String(e)));
+          }
         }
-      }
+      });
       // 内置技能（skill-creator / app-creator）随运行带上：不进 skillIds，checkSkill 按 builtinSkillAllowed 放行
-      if (!tc.ontologyEval) for (const builtin of await builtinSkillsFor(ctx, cfg)) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
+      if (!tc.ontologyEval) for (const builtin of await startupStep("builtinSkills", () => builtinSkillsFor(ctx, cfg))) if (!tc.skills.some((s) => s.id === builtin.id)) tc.skills.push(builtin);
       // 临时使用的技能：只加进这次运行的可用技能（harness resources、沙箱同步、load_skill 授权都从 tc.skills 来），不改 Agent 配置
       const adHoc = request.kind === "skill" ? request.adHoc : undefined;
       if (adHoc && !tc.skills.some((s) => s.id === adHoc.id)) {
         tc.skills.push((await resource(ctx, adHoc.id, "skill")) as Resource<SkillConfig>);
         tc.adHocSkillIds = new Set([adHoc.id]);
       }
-      for (const mid of tc.ontologyEval ? [] : cfg.mcpIds || [])
-        tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
+      await startupStep("mcpResources", async () => {
+        for (const mid of tc.ontologyEval ? [] : cfg.mcpIds || []) tc.mcpServers.push((await resource(ctx, mid, "mcp")) as Resource<McpConfig>);
+      });
       // 预先上传的附件：认领（去掉待发送标记），之后才会被同步进沙箱
       if (request.kind !== "template" && request.uploadIds?.length) {
         const { uploadIds, ...rest } = request;
@@ -1054,7 +1069,7 @@ async function driveKumiRun(
         });
         request = appendBlock(request, block);
       }
-      let tools = await compileAllTools(tc);
+      let tools = await startupStep("compileAllTools", () => compileAllTools(tc));
       // 本体的基准问题评估：只留本体读工具与 show_card / ask_user，不委派子 Agent
       // 动作题（P1 E2）：本体动作工具留下，评估里是记录模式（只计划、不执行，server/ontology/action-tools.ts）
       if (tc.ontologyEval) {
@@ -1063,13 +1078,13 @@ async function driveKumiRun(
       }
       // Phase 4：可达子 Agent 的工具集也在父运行开始时编译好，一起装进会话的 kumi-tools（call_agent 的子 conversation
       // 用 configure 选自己的子集）；本 Agent 的 conversation 只开放自己的工具。
-      tc.subToolsets = tc.ontologyEval ? new Map() : await compileSubToolsets(tc);
+      tc.subToolsets = tc.ontologyEval ? new Map() : await startupStep("compileSubToolsets", () => compileSubToolsets(tc));
       const allTools = mergeTools(tools, tc.subToolsets);
       for (const _conn of tc.mcpConnections || []) notifyMcp("opened", runId);
 
       {
         // 交给 durable 宿主（server/engine/durable/kumi-run.ts）：会话所有权、提交、等运行落定
-        participants = await sessionParticipants(ctx, sessionId, mainAgentId, agent);
+        participants = await startupStep("participants", () => sessionParticipants(ctx, sessionId, mainAgentId, agent));
         // 消息正文：技能 / 模板在这里展开成普通消息（durable 没有技能 / 模板操作），附件、引用块已经拼好
         let text: string;
         if (request.kind === "prompt") text = request.text;
@@ -1089,8 +1104,8 @@ async function driveKumiRun(
         const content = images.length ? [{ type: "text" as const, text }, ...images.map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mimeType }))] : text;
         let mention: MentionPrompt | undefined;
         if (mentioned) mention = { role: "mentioned", mainAgentName: participants.find((p) => p.id === mainAgentId)?.name ?? "" };
-        else if ((await answeredAgentIds(ctx.workspaceId, sessionId)).some((id) => id !== mainAgentId)) mention = { role: "main" };
-        const meter = await runMeterFor(ctx, agent, sessionId).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
+        else if ((await startupStep("answeredAgents", () => answeredAgentIds(ctx.workspaceId, sessionId))).some((id) => id !== mainAgentId)) mention = { role: "main" };
+        const meter = await startupStep("meter", () => runMeterFor(ctx, agent, sessionId)).catch((e) => void console.warn("[wiring] 计量信息读取失败：" + (e instanceof Error ? e.message : String(e))));
         rootSpan = openRootSpan(
           { workspaceId: ctx.workspaceId, runId },
           { name: "kumi.run", attributes: { runId, sessionId, agentId: agent.id, agentName: agent.name, kind: request.kind, mainAgentId, mentioned } },
@@ -1108,7 +1123,7 @@ async function driveKumiRun(
           // 编辑重发 / 重新生成（收尾批 E1）：navigateTo 是 fork 点（branches.ts 的 resendFrom 算好的），在会话锁内、预检之后 fork
           ...(request.kind === "prompt" && request.navigateTo !== undefined ? { forkAt: request.navigateTo } : {}),
           reasoningLevel: request.reasoningLevel ?? "off",
-          compaction: compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants)),
+          compaction: await startupStep("compaction", async () => compactionForRun(await agentContextWindow(ctx, agent), await contextFloor(ctx, participants))),
           ...(meter ? { meter } : {}),
           ...(mention ? { mention } : {}),
           ...(request.locale ? { locale: request.locale } : {}),

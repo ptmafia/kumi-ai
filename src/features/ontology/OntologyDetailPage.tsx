@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TransferDialog } from "@/features/assets/TransferDialog";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/app/pageTitle";
 import type { ApiError } from "@/lib/apiClient";
 import type { Bootstrap } from "../../../shared/types";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
@@ -85,6 +86,7 @@ export function OntologyDetailPage({
   data: Bootstrap;
 }) {
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
+  usePageTitle(detail?.name);
   const [error, setError] = useState<{ status?: number; message: string } | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
   /** 场景页：公共本体的本体设置（来源参数在公共本体上） */

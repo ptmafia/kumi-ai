@@ -34,3 +34,22 @@ export function reorderRefs<T extends string>(refs: T[], dragging: T, target: T 
   rest.splice(i < 0 ? rest.length : i, 0, dragging);
   return rest;
 }
+
+/** 能在应用页一键补上的权限（与服务端 server/engine/apps/manifest.ts 的 KNOWN_SCOPES 一致，tests/apps-frontend.test.ts 守着） */
+export const DECLARABLE_SCOPES = ["user.read", "data.user", "data.shared", "assets.read", "assets.write"] as const;
+
+/** 应用调用时缺的权限（服务端 403 permission_denied 的 details） */
+export type DeniedScope = { scope: string; label: string; declared: boolean };
+
+/**
+ * 缺权限时给使用者的下一步（走查周报助手：只报错没有出路）：
+ *   grant     应用申请了，只是你没授予（撤销过 / 新版本待确认）→ 一键授予
+ *   declare   应用没申请、你能编辑这个应用、是能直接补的权限 → 一键补上申请并授予自己
+ *   iterate   应用没申请、你能编辑，但要在 kumi-app.json 里另外声明（插槽、本体、集成）→ 让 Kumi 修好
+ *   ask_owner 应用没申请、你不能编辑 → 告诉你找谁
+ */
+export function permissionFixFor(d: Pick<AppDetail, "source" | "canEdit">, denied: DeniedScope, canEditWorkspace: boolean): "grant" | "declare" | "iterate" | "ask_owner" {
+  if (denied.declared) return "grant";
+  if (d.source !== "workspace" || !d.canEdit || !canEditWorkspace) return "ask_owner";
+  return (DECLARABLE_SCOPES as readonly string[]).includes(denied.scope) ? "declare" : "iterate";
+}

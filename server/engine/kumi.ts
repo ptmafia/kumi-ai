@@ -20,6 +20,7 @@ import { ASSISTANT_DISABLED_KINDS, ASSISTANT_TEAM_NOTE_MAX, assistantSettingsOf,
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, RUN_LIMITS, type AgentConfig, type AssistantSettings, type KumiPermissions, type Resource } from "../../shared/types.ts";
 import { LOCALES, type Locale } from "../../shared/i18n/index.ts";
+import { startupStep } from "./run-startup.ts";
 
 /** 产品名即助手名（设计 §8：三语都写 Kumi） */
 export const KUMI_NAME = "Kumi";
@@ -204,21 +205,21 @@ export async function kumiPermissions(workspaceId: string): Promise<KumiPermissi
 export async function resolveKumiConfig(sender: Context, row: Resource): Promise<AgentConfig> {
   const me: Context = { ...sender, trusted: false, system: false };
   const base = row.data as AgentConfig;
-  const settings = (await assistantSettings(sender.workspaceId)) ?? defaultAssistantSettings(row.id);
+  const settings = (await startupStep("kumi.settings", () => assistantSettings(sender.workspaceId))) ?? defaultAssistantSettings(row.id);
   const perm = kumiPermissionsOf(settings.permissions);
   const off = settings.disabled;
-  const can = await kumiCandidates(me);
+  const can = await startupStep("kumi.candidates", () => kumiCandidates(me));
   const skills = can.skills.filter((r) => !off.skills.includes(r.id));
   const tools = can.tools.filter((r) => !off.tools.includes(r.id));
   const mcps = can.mcps.filter((r) => !off.mcps.includes(r.id));
   const integrations = can.integrations.filter((r) => !off.integrations.includes(r.id));
-  const ontologies = (await listAssets(me, { kinds: ["ontology"], withData: false })).filter((a) => Number((a.summary as { v?: unknown } | undefined)?.v) > 0);
+  const ontologies = (await startupStep("kumi.ontologies", () => listAssets(me, { kinds: ["ontology"], withData: false }))).filter((a) => Number((a.summary as { v?: unknown } | undefined)?.v) > 0);
   const editable = ontologies.filter((a) => a.permission === "edit" || a.permission === "manage").map((a) => a.id);
   let actions: string[] = [];
   if (editable.length && sender.role !== "viewer" && sender.role !== "member") {
     try {
       const { loadRuntime } = await import("../ontology/runtime.ts");
-      actions = [...(await loadRuntime(me, { ids: editable })).actions.keys()];
+      actions = [...(await startupStep("kumi.ontologyActions", () => loadRuntime(me, { ids: editable }))).actions.keys()];
     } catch (e) {
       console.warn("[kumi] 读取可执行的本体动作失败，这次运行不带本体动作：" + (e instanceof Error ? e.message : String(e)));
     }
@@ -259,7 +260,7 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
     ...kumiApprovalFlags(perm.approval),
     // 「以后自动执行」按人生效（UX 审查 #17）：只用发起人自己勾过的
     autoApprove: effectiveUserAutoApprove(settings, sender.userId),
-    subAgentIds: await delegateIds(me, perm),
+    subAgentIds: await startupStep("kumi.delegates", () => delegateIds(me, perm)),
     skillCreator: false,
     appCreator: false,
     integrationCreator: false,

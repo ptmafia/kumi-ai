@@ -9,6 +9,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Resource } from "../../shared/types";
 import { authorize, fail, requireOwner, resource, type Context } from "../store";
 import { rememberPendingAuth, type PendingAuth } from "../oauth";
+import { accountFromTokenResponse, integrationCapabilities, safeReturnHash } from "../oauth-page";
+import type { Locale } from "../../shared/i18n/index.ts";
 import { clientSecretOf, saveOAuthTokens, type CredentialScope } from "./credentials";
 import { tokenRequest, tokensFrom } from "./engine";
 import { originOf, secureUrl, type IntegrationConfig } from "./schema";
@@ -24,6 +26,8 @@ type IntegrationAuthData = {
   /** 发起时 baseUrl 的来源：token 会被带去这个主机 */
   baseOrigin: string;
   clientId: string;
+  /** 授权完成后「回到 Kumi」回到哪里（发起页面的站内 hash）；回调页用 */
+  returnTo?: string;
 };
 
 const b64url = (buf: Buffer) => buf.toString("base64url");
@@ -53,6 +57,7 @@ export async function startIntegrationAuth(
   id: string,
   scope: CredentialScope,
   redirectUri: string,
+  returnTo?: string,
 ): Promise<{ authorizeUrl: string; state: string }> {
   const integration = (await resource(ctx, id, "integration")) as Resource<IntegrationConfig>;
   assertCanAuthorize(ctx, integration, scope);
@@ -72,6 +77,7 @@ export async function startIntegrationAuth(
     tokenUrl: o.tokenUrl,
     baseOrigin: originOf(integration.data.baseUrl),
     clientId: o.clientId,
+    ...(safeReturnHash(returnTo) ? { returnTo: safeReturnHash(returnTo) } : {}),
   };
   await rememberPendingAuth(state, { workspaceId: ctx.workspaceId, resourceId: integration.id, userId: ctx.userId, data });
   // 先放平台要的额外参数，再放协议参数：authParams 不能覆盖 state / redirect_uri / PKCE
@@ -98,7 +104,10 @@ function authDataOf(entry: PendingAuth): IntegrationAuthData | null {
  * 回调：用授权码换 token 并存到发起时的范围。entry 是已经兑现（删除）的 state；code 是授权服务器给的授权码。
  * 返回发起人的上下文与集成（路由写审计用）。
  */
-export async function completeIntegrationAuth(entry: PendingAuth, code: string): Promise<{ ctx: Context; integration: Resource<IntegrationConfig>; scope: CredentialScope }> {
+export async function completeIntegrationAuth(
+  entry: PendingAuth,
+  code: string,
+): Promise<{ ctx: Context; integration: Resource<IntegrationConfig>; scope: CredentialScope; account?: string }> {
   const d = authDataOf(entry);
   if (!d) fail(400, "授权状态无效或已过期，请重新发起授权");
   if (!code) fail(400, "授权服务器未返回 code");
@@ -116,5 +125,10 @@ export async function completeIntegrationAuth(entry: PendingAuth, code: string):
   // 只给状态码：令牌端点的正文可能回显 client secret 或授权码
   if (!tokens) fail(502, "「{name}」的令牌地址拒绝了授权（HTTP {status}），请检查 Client ID、Client Secret 与回调地址后重新授权", { name: integration.name, status: r!.status });
   await saveOAuthTokens(ctx, integration, d!.scope, tokens!);
-  return { ctx, integration, scope: d!.scope };
+  // 回调页「账号」那一行：令牌响应里带了账号（id_token、email 等）才有，只用于显示
+  const account = accountFromTokenResponse(r!.json);
+  return { ctx, integration, scope: d!.scope, ...(account ? { account } : {}) };
 }
+
+/** 回调页「可以做」那一行（按集成的动作读写概括；没有动作时 undefined） */
+export const integrationCapabilitiesOf = (lang: Locale, integration: Resource<IntegrationConfig>) => integrationCapabilities(lang, integration.data ?? {});

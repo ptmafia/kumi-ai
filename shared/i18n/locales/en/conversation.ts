@@ -614,5 +614,8 @@ const dict: Record<string, string> = {
   "搭建已暂停": "Build paused",
   "搭建已暂停，发消息接着搭": "Build paused. Send a message to pick up where you left off",
   "build-tag::可继续": "Paused",
+  "这次搭建里不再询问构建命令": "Don't ask again for build commands in this build",
+  "访问外部和发布仍会问": "external access and publishing still ask",
+  "允许构建命令": "Allow build commands",
 };
 export default dict;

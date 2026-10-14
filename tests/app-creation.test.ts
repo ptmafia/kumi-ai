@@ -485,36 +485,35 @@ test("上下文延续：迭代默认回到最近一次发布所在的会话（�
   assert.equal(versions[0].changes, "首个版本");
 });
 
-test("Kumi 不当应用插槽的回答者：Kumi 发布后自动安装不绑 Kumi（明确传了也跳过）；授权页可选列表不含 Kumi，手动换绑 Kumi 被拒；专用 Agent 可以", async () => {
+test("插槽默认 Kumi（2026-10-14 走查）：Kumi 发布后自动安装绑 Kumi；授权页列表含 Kumi（最前）也能换专用 Agent；指向已删 Agent 的绑定按 Kumi 回答", async () => {
   const kumiId = await kumiAgentId(owner);
   const slotted = { ...manifest, name: "写作助手", agents: { writer: { description: "负责写周报的 Agent" } }, permissions: ["data.user", "agents.chat:writer"] };
   const s = await session(editor, undefined, { kumi: true });
-  for (const [dir, agents] of [["kw1", undefined], ["kw2", { writer: kumiId }]] as const) {
+  for (const [dir, agents, want] of [["kw1", undefined, kumiId], ["kw2", { writer: agent.id }, agent.id]] as const) {
     await s.env.writeFile(`/home/user/projects/${dir}/kumi-app.json`, JSON.stringify(slotted), cc);
     await s.env.writeFile(`/home/user/projects/${dir}/dist/index.html`, "<h1>w</h1>", cc);
     const out = await s.call("publish_app", { path: `/home/user/projects/${dir}/dist`, name: dir, ...(agents ? { agents } : {}) });
     assert.equal(out.published, true, JSON.stringify(out));
     const st = (await call(EDITOR, `/apps/res:${out.id}`)).body;
-    assert.deepEqual(st.install.agentBindings, {}, `${dir}：Kumi 不出现在 agentBindings`);
-    assert.deepEqual(st.install.unboundSlots, ["writer"], "插槽留空，授权页再选");
-    assert.ok(!st.agents.some((a: any) => a.id === kumiId), "授权页给插槽选 Agent 的列表不含 Kumi");
+    assert.deepEqual(st.install.agentBindings, { writer: want }, `${dir}：插槽绑 ${want === kumiId ? "Kumi" : "指定的 Agent"}`);
+    assert.deepEqual(st.install.unboundSlots, [], "不用再去授权页选");
+    assert.equal(st.agents[0]?.id, kumiId, "授权页给插槽选 Agent 的列表里 Kumi 在最前");
     assert.ok(st.agents.some((a: any) => a.id === agent.id));
-    assert.ok(st.toolAgentChoices.some((a: any) => a.id === kumiId), "「能用应用工具的 Agent」仍可选 Kumi");
-    const refused = await call(EDITOR, `/apps/res:${out.id}/install`, "POST", { agentBindings: { writer: kumiId } });
-    assert.equal(refused.status, 400);
-    assert.match(refused.body.error, /Kumi 不能当应用的回答者/);
+    const toKumi = await call(EDITOR, `/apps/res:${out.id}/install`, "POST", { agentBindings: { writer: kumiId } });
+    assert.equal(toKumi.status, 200, JSON.stringify(toKumi.body));
+    assert.deepEqual(toKumi.body.agentBindings, { writer: kumiId });
     const ok = await call(EDITOR, `/apps/res:${out.id}/install`, "POST", { agentBindings: { writer: agent.id } });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.deepEqual(ok.body.agentBindings, { writer: agent.id });
   }
-  // 早先存下的指向 Kumi 的绑定（迁移前的数据）也按未绑定处理
+  // 指向已经不存在的 Agent（迁移删掉的原搭建 Agent / 示例 Agent）：按 Kumi 回答，不要求重新选
   const { repo } = await import("../server/db/data-source.ts");
   const { AppInstalls } = await import("../server/db/entities.ts");
   const row = (await repo(AppInstalls).find({ where: { workspaceId: ws, userId: editor.userId } })).find((r) => r.agentBindings.includes(agent.id))!;
-  await repo(AppInstalls).update({ id: row.id }, { agentBindings: JSON.stringify({ writer: kumiId }) });
+  await repo(AppInstalls).update({ id: row.id }, { agentBindings: JSON.stringify({ writer: "agent_gone" }) });
   const st = (await call(EDITOR, `/apps/${encodeURIComponent(row.appRef)}`)).body;
-  assert.deepEqual(st.install.agentBindings, {});
-  assert.deepEqual(st.install.unboundSlots, ["writer"]);
+  assert.deepEqual(st.install.agentBindings, { writer: kumiId });
+  assert.deepEqual(st.install.unboundSlots, []);
 });
 
 test("接着改 Kumi 做的应用：回到原 Kumi 会话，重新进入应用搭建（目标是这个应用）；指定的 Agent 是 Kumi 时也走 Kumi", async () => {
@@ -656,4 +655,62 @@ test("第六轮走查：创建应用的会话名——给了应用名用应用�
   const name = (await call(EDITOR, `/sessions/${r.body.sessionId}`)).body.session.name as string;
   assert.ok(Array.from(name).length <= 24 && name.endsWith("…"), name);
   assert.ok(name.startsWith("活动报名表"), name);
+});
+
+test("走查周报助手：代码用 kumi.data.user、kumi-app.json 没申请——publish_app 拒发并说明；已发布的老应用里，作者在应用页一键补上权限并授予自己，别人下次打开按「新权限」确认", async () => {
+  const s = await session(editor);
+  const dir = "/home/user/projects/weekly-perm";
+  await s.env.writeFile(`${dir}/kumi-app.json`, JSON.stringify({ ...manifest, name: "周报权限", permissions: ["data.shared"] }), cc);
+  await s.env.writeFile(`${dir}/dist/index.html`, "<script>const k=window.kumi;k.data.user.get('draft')</script>", cc);
+  await assert.rejects(s.call("publish_app", { path: `${dir}/dist`, name: "weekly-perm" }), (e: any) => e.status === 400 && /data\.user/.test(e.message) && /permissions/.test(e.message));
+
+  // 已经发出去的老应用（发布检查之前）：直接造一个 manifest 缺 data.user 的
+  await s.env.writeFile(`${dir}/dist/index.html`, "<h1>ok</h1>", cc);
+  const out = await s.call("publish_app", { path: `${dir}/dist`, name: "weekly-perm" });
+  assert.equal(out.published, true, JSON.stringify(out));
+  const ref = `res:${out.id}`;
+  const denied = await call(EDITOR, `/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "draft" } });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.code, "permission_denied");
+  assert.deepEqual({ scope: denied.body.details.scope, declared: denied.body.details.declared }, { scope: "data.user", declared: false }, "宿主拿得到缺的是哪项、应用申请没申请");
+  assert.match(denied.body.details.label, /只属于你的应用数据/);
+
+  const fixed = await call(EDITOR, `/apps/${ref}/permissions`, "POST", { scope: "data.user" });
+  assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
+  assert.ok(fixed.body.manifest.permissions.includes("data.user"), "补进了当前版本的 manifest");
+  assert.ok(fixed.body.install.grantedScopes.includes("data.user"), "并授予了自己");
+  assert.equal((await call(EDITOR, `/apps/${ref}/invoke`, "POST", { capability: "data.get", args: { scope: "user", key: "draft" } })).status, 200, "补上后马上能用");
+  // 插槽、本体、集成这类要另外声明的权限不能一键补
+  assert.equal((await call(EDITOR, `/apps/${ref}/permissions`, "POST", { scope: "agents.chat:writer" })).status, 400);
+  // 看得到但不能编辑应用的人：不能补申请
+  const { shareAsset } = await import("../server/assets/repo");
+  await shareAsset(editor, out.id, { grants: [{ userId: other.userId, permission: "view" }] });
+  assert.equal((await call(OTHER, `/apps/${ref}/permissions`, "POST", { scope: "assets.read" })).status, 403);
+});
+
+test("接着改带附件与引用（用户反馈：「要改什么」只有纯文本框）：首页式上传的附件、@ 的资产随第一条进新会话 / 回到原会话", async () => {
+  const created = await call(EDITOR, "/sessions", "POST", { agentId: agent.id });
+  const s = await session(editor, created.body.id ?? created.body.session?.id);
+  await writeProject(s.env, "/home/user/projects/attach-it", "a1");
+  const out = await s.call("publish_app", { path: "/home/user/projects/attach-it/dist", name: "attach-it" });
+  await updateRows("runs", { id: `run_${s.sid}` }, { status: "completed" });
+  const up = async (name: string, body: string) => {
+    const r = await fetch(base + `/api/uploads?name=${encodeURIComponent(name)}`, { method: "POST", headers: { cookie: EDITOR, "x-workspace-id": ws, "content-type": "text/plain", origin: base }, body });
+    return ((await r.json()) as { id: string }).id;
+  };
+  const note = await addResource(editor, "artifact", "改版说明", { format: "html", content: "<p>REF-MARK 按钮改成蓝色</p>", description: "", agentId: "", sessionId: "" });
+  for (const continueSession of [false, true]) {
+    const file = await up("标注.txt", `UPLOAD-MARK-${continueSession}`);
+    const r = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "按附件改", continueSession, attachments: [file], references: [note.id] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.continued, continueSession);
+    await waitIdle(r.body.sessionId);
+    const msgs = JSON.stringify((await call(EDITOR, `/sessions/${r.body.sessionId}`)).body.messages);
+    assert.match(msgs, /标注\.txt/, `附件进了会话（continue=${continueSession}）`);
+    assert.match(msgs, /改版说明/, "引用的资产进了这条消息");
+    assert.deepEqual((await call(EDITOR, "/uploads")).body, [], "首页那份已认领走");
+  }
+  // 别人的 / 不存在的附件：不建会话、不发起
+  const bad = await call(EDITOR, "/apps/create", "POST", { mode: "iterate", appId: out.id, description: "x", continueSession: false, attachments: ["up_00000000000000000000"] });
+  assert.equal(bad.status, 400);
 });

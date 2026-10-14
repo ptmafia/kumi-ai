@@ -50,6 +50,9 @@ test("会话里「已更新记忆」：一行安静的状态 + 管理记忆", ()
   assert.match(html, /role="status"/);
   assert.match(html, /已更新记忆（3 条）/);
   assert.match(html, /<button[^>]*>管理记忆<\/button>/);
+  // 走查 s6：贴着被裁掉的消息内容（表格表头）时看起来像压在内容上——做成有底色、有边框的独立小条，和上方内容隔开
+  assert.match(html, /data-memory-notice[^>]*class="[^"]*\bmt-2\b/);
+  assert.match(html, /class="[^"]*rounded-full[^"]*border[^"]*bg-surface/);
 });
 
 test("工具步骤名：个人记忆的 remember 用内容开头；forget_memory 删个人记忆写「删除记忆」、Agent 记忆仍是「停用记忆」", () => {

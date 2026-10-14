@@ -198,3 +198,28 @@ export function scopeLabel(scope: string, m: Pick<AppManifest, "agents"> & { tab
   const tables = (m.tables ?? []).filter((t) => (scope === "data.user" && t.scope === "user") || (scope === "data.shared" && t.scope === "shared"));
   return tables.length ? translate(locale, "{label}（数据表：{tables}）", { label: translate(locale, label), tables: tables.map((t) => t.title).join("、") }) : translate(locale, label);
 }
+
+/** 构建产物里 SDK 调用的样子 → 需要的权限（压缩后属性名不变：`x.data.user.get(`）。只认能一键补上的简单权限 */
+const CODE_SCOPES: [RegExp, string][] = [
+  [/\.data\.user\.(?:get|set|list|delete)\(/, "data.user"],
+  [/\.data\.shared\.(?:get|set|list|delete)\(/, "data.shared"],
+  [/\.assets\.(?:list|search|read|query|file)\(/, "assets.read"],
+  [/\.assets\.save\(/, "assets.write"],
+];
+/** 粗略去掉 JS / HTML 注释（SDK 文件头的示例、开发者的注释不算用到） */
+const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
+
+/**
+ * 应用代码用到、kumi-app.json 却没申请的权限（2026-10-14 走查：周报助手 v5 漏了 data.user，打开就 403）：发布前查一遍，
+ * 让 Kumi 补上再发，而不是发出去让使用者撞错。只看 .js / .mjs / .html，跳过 SDK 本身（kumi-sdk*.js）。返回排好序的权限。
+ */
+export function undeclaredScopesInCode(files: Record<string, Uint8Array>, permissions: readonly string[]): string[] {
+  const dec = new TextDecoder();
+  const used = new Set<string>();
+  for (const [path, bytes] of Object.entries(files)) {
+    if (!/\.(m?js|html?)$/i.test(path) || /(^|\/)kumi-sdk[^/]*\.js$/i.test(path) || bytes.byteLength > 8 * 1024 * 1024) continue;
+    const text = stripComments(dec.decode(bytes));
+    for (const [re, scope] of CODE_SCOPES) if (!used.has(scope) && re.test(text)) used.add(scope);
+  }
+  return [...used].filter((s) => !permissions.includes(s)).sort();
+}

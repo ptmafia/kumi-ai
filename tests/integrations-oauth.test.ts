@@ -33,6 +33,8 @@ const fake = {
   valid: new Set<string>(),
   failWith: 0,
   delayMs: 0,
+  /** 令牌响应里附带的 id_token（回调页「账号」那一行） */
+  idToken: "",
   n: 0,
 };
 const readBody = (req: IncomingMessage) =>
@@ -46,7 +48,7 @@ const issue = (res: any) => {
   const access = `oauth-access-${n}-zz`;
   fake.valid.add(access);
   res.writeHead(200, { "content-type": "application/json" });
-  res.end(JSON.stringify({ access_token: access, refresh_token: `oauth-refresh-${n}-zz`, expires_in: 3600, token_type: "Bearer", scope: "read write" }));
+  res.end(JSON.stringify({ access_token: access, refresh_token: `oauth-refresh-${n}-zz`, expires_in: 3600, token_type: "Bearer", scope: "read write", ...(fake.idToken ? { id_token: fake.idToken } : {}) }));
 };
 const platform: Server = createServer(async (req, res) => {
   const u = new URL(req.url!, "http://x");
@@ -168,7 +170,7 @@ const start = async (cookie: string, id: string, scope: "workspace" | "user") =>
 };
 const callback = async (q: string, cookie?: string) => {
   const r = await fetch(base + "/api/integrations/oauth/callback?" + q, { redirect: "manual", headers: cookie ? { cookie } : {} });
-  return { status: r.status, text: await r.text(), type: r.headers.get("content-type") ?? "" };
+  return { status: r.status, text: await r.text(), type: r.headers.get("content-type") ?? "", csp: r.headers.get("content-security-policy") ?? "" };
 };
 
 test("发起：授权地址带齐协议参数、PKCE S256 与 authParams；state 与 verifier 存在 oauth_states（加密）；Cookie 只发给集成回调", async () => {
@@ -231,9 +233,11 @@ test("回调：没有 state Cookie 拒绝（不换 token、state 仍可用）；
 
   const ok = await callback(`code=${s.code}&state=${s.state}`, s.cookie);
   assert.equal(ok.status, 200, ok.text);
-  // 成功页经同源频道通知本站页面刷新（发起授权的页面回 ack 后自己关掉）；失败页不带脚本
+  // 成功页经同源频道通知本站页面刷新（发起授权的页面回 ack 后倒计时关掉）；别的浏览器打开的是「链接已失效」页（server/oauth-page.ts）
   assert.match(ok.text, /new BroadcastChannel\("kumi-integration-oauth"\)/);
-  assert.ok(!stranger.text.includes("<script>"));
+  assert.match(ok.text, /data-state="ok"/);
+  assert.match(stranger.text, /data-state="expired"/);
+  assert.ok(!stranger.text.includes("<script>"), "脚本只能是带 nonce 的那一段");
   assert.equal(fake.calls.length, before + 1);
   const tc = fake.calls.at(-1)!;
   assert.equal(tc.form.get("grant_type"), "authorization_code");
@@ -521,4 +525,95 @@ test("回调地址由服务端给：OAuth 集成的连接接口带 redirectUri�
   assert.equal(s.url.searchParams.get("redirect_uri"), conn.body.redirectUri);
   const bearer = await call(OWNER, "/resources", "POST", { kind: "integration", name: "Bearer R", data: { ...oauthDef({}, { slug: "bearer-r" }), auth: { type: "bearer" } } });
   assert.equal((await call(ALICE, `/integrations/${bearer.body.id}/connection`)).body.redirectUri, undefined);
+});
+
+// ---- 回调页（server/oauth-page.ts）：真实连接名、拿得到的事实、回跳地址、重新连接 ----------------------------
+const restart = async (cookie: string | null, fields: Record<string, string>, origin = base) =>
+  fetch(base + "/api/oauth/restart", {
+    method: "POST",
+    redirect: "manual",
+    headers: { ...(cookie ? { cookie } : {}), origin, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields).toString(),
+  });
+
+test("回调页：成功页用真实集成名、账号来自 id_token、可以做按动作概括、谁能用按范围；回到发起时的会话；带 CSP", async () => {
+  const id = await make({}, { credentialScope: "user" });
+  const r = await call(ALICE, `/integrations/${id}/oauth/start`, "POST", { scope: "user", returnTo: "#/c/sess_1" });
+  assert.equal(r.status, 200, r.text);
+  const url = new URL(r.body.authorizeUrl);
+  const state = url.searchParams.get("state")!;
+  fake.codes.set("code-page-1", url.searchParams.get("code_challenge")!);
+  fake.idToken = `h.${Buffer.from(JSON.stringify({ email: "alice@example.com" })).toString("base64url")}.s`;
+  let page: Awaited<ReturnType<typeof callback>>;
+  try {
+    page = await callback(`code=code-page-1&state=${state}`, r.setCookie.split(";")[0]);
+  } finally {
+    fake.idToken = "";
+  }
+  assert.equal(page.status, 200, page.text);
+  const name = (await load(owner, id)).name;
+  assert.match(page.text, new RegExp(`已连接 ${name}`));
+  assert.match(page.text, /<dd class="acct">alice@example.com<\/dd>/);
+  assert.match(page.text, /<dt>可以做<\/dt><dd>读取：我<\/dd>/);
+  assert.match(page.text, /只有你自己的对话会用这个连接/);
+  assert.match(page.text, /href="\/#\/c\/sess_1"/);
+  assert.match(page.csp, /default-src 'none'/);
+  assert.match(page.csp, /script-src 'nonce-/);
+});
+
+test("回调页：拒绝 → denied 页带「重新连接」；其他平台错误显示脱敏的错误码与说明；没有账号时不出「账号」行", async () => {
+  const id = await make();
+  const d = await start(OWNER, id, "workspace");
+  const denied = await callback(`error=access_denied&state=${d.state}`, d.cookie);
+  assert.equal(denied.status, 400);
+  assert.match(denied.text, /data-state="denied"/);
+  assert.match(denied.text, /action="\/api\/oauth\/restart"/);
+  assert.match(denied.text, new RegExp(`name="id" value="${id}"`));
+  // 没有回跳地址：回到这个集成的详情
+  assert.match(denied.text, new RegExp(`href="/#/connections/integrations\\?id=${id}"`));
+
+  const e = await start(OWNER, id, "workspace");
+  const err = await callback(`error=weird_thing&error_description=${encodeURIComponent("<b>x</b> Bearer sk-abcdefghijklmnop")}&state=${e.state}`, e.cookie);
+  assert.equal(err.status, 400);
+  assert.match(err.text, /data-state="error"/);
+  assert.match(err.text, /weird_thing/);
+  assert.ok(!err.text.includes("<b>x</b>") && !err.text.includes("sk-abcdefghijklmnop"));
+
+  const ok = await start(OWNER, id, "workspace");
+  const page = await callback(`code=${ok.code}&state=${ok.state}`, ok.cookie);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(page.text, /<dt>账号/);
+  assert.match(page.text, /工作空间里所有成员共用这个连接/);
+  // 再打开一次同一个回调（刷新页面）：state 已用过
+  const again = await callback(`code=${ok.code}&state=${ok.state}`, ok.cookie);
+  assert.equal(again.status, 400);
+  assert.match(again.text, /或者已经用过一次了/);
+});
+
+test("重新连接：同源表单 POST 用同一个发起入口，303 到授权地址并下发新的 state Cookie；回跳地址带过去；未登录 / 不是成员 / 跨站都不行", async () => {
+  const id = await make();
+  const r = await restart(OWNER, { kind: "integration", id, ws, returnTo: "#/c/sess_9" });
+  assert.equal(r.status, 303);
+  const loc = new URL(r.headers.get("location")!);
+  assert.equal(loc.origin + loc.pathname, PLATFORM + "/authorize");
+  const state = loc.searchParams.get("state")!;
+  assert.match(r.headers.get("set-cookie") ?? "", new RegExp(`^kumi_oauth_${state}=1;.*Path=/api/integrations/oauth;`));
+  assert.equal(JSON.parse(decrypt((await findRow("oauth_states", { state }))!.data)).returnTo, "#/c/sess_9");
+
+  const anon = await restart(null, { kind: "integration", id, ws });
+  assert.equal(anon.status, 401);
+  assert.match(await anon.text(), /登录已过期/);
+  const stranger = await restart(OWNER, { kind: "integration", id, ws: "ws_not_mine" });
+  assert.equal(stranger.status, 403);
+  assert.match(stranger.headers.get("content-type") ?? "", /text\/html/);
+  // 编辑者不能为全空间授权：错误页，不跳转
+  const editor = await restart(ALICE, { kind: "integration", id, ws });
+  assert.equal(editor.status, 403);
+  assert.equal(editor.headers.get("location"), null);
+  // 跨站表单：CSRF 检查拒绝
+  assert.equal((await restart(OWNER, { kind: "integration", id, ws }, "https://evil.example")).status, 403);
+  // 回跳地址不是站内 hash：丢掉
+  const bad = await restart(OWNER, { kind: "integration", id, ws, returnTo: "https://evil.example" });
+  const badState = new URL(bad.headers.get("location")!).searchParams.get("state")!;
+  assert.equal(JSON.parse(decrypt((await findRow("oauth_states", { state: badState }))!.data)).returnTo, undefined);
 });

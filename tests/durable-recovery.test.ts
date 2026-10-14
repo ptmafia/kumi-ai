@@ -135,6 +135,39 @@ test("等审批时服务重启：审批卡仍然有效，重启后批准，工�
   }
 });
 
+test("优雅停机（SIGTERM 走的同一串：排空第一阶段 → 交接 → 关会话）时在等审批：运行不取消、不中断，重启后确认卡仍可操作，批准后接着执行", async () => {
+  const { finishHarnessRuns, suspendHarnessRuns } = await import("../server/engine/concurrency.ts");
+  const { closeKumiHost } = await import("../server/engine/durable/kumi-run.ts");
+  const s = await scenario("approval-sigterm", {
+    approval: true,
+    reply: (r) => (toolResultText(r) ? { type: "text", text: "订单已记录" } : { type: "tool" }),
+  });
+  try {
+    const { runId } = await runWithHarness(ctx, s.agentId, s.sessionId, "帮我记一单");
+    const card = await waitRow("actions", { runId }, (a) => a.status === "awaiting_approval");
+    // server/index.ts stop()：开发环境 DRAIN_TIMEOUT_MS=0 → 第一阶段立刻结束（只在等人），第二阶段交接，最后关会话
+    const first = await finishHarnessRuns(0);
+    assert.equal(first.finished, false);
+    const handed = await suspendHarnessRuns(5_000);
+    assert.equal(handed.settled, true, "交接后运行落定（不挂住停机）");
+    await closeKumiHost();
+    const down = await findRow("runs", { id: runId });
+    assert.ok(!["cancelled", "interrupted", "failed"].includes(down.status), "停机没有把运行收尾：" + down.status + " " + (down.error ?? ""));
+    assert.equal((await findRow("actions", { id: card.id })).status, "awaiting_approval", "确认卡没有被强制拒绝");
+    assert.equal((await eventsOfRun(runId, "run_finished")).length, 0, "停机没有发 run_finished");
+
+    const r = await settleInterruptedRunsAtStartup();
+    assert.equal(r.resumed, 1, "启动接管接上了这次运行");
+    await decideKumiAction(ctx, card.id, true);
+    const row = await settled(runId);
+    assert.equal(row.status, "completed", row.error ?? "");
+    assert.equal(s.tool.calls(), 1, "批准后工具执行一次");
+    assert.equal((await findRow("actions", { id: card.id })).status, "completed");
+  } finally {
+    await s.close();
+  }
+});
+
 test("服务停着时有人批准了：重启后直接放行，不再等、不重复问，工具只执行一次", async () => {
   const s = await scenario("approved-while-down", {
     approval: true,

@@ -15,7 +15,7 @@ const dict: Record<string, string> = {
   "{n} 秒": "{n}s",
   "{m} 分 {s} 秒": "{m}m {s}s",
   // server/http-static.ts：按请求语言写进 index.html
-  "Kumi · 组建你的 Agent 团队": "Kumi · Build your agent team",
+  "Kumi · 让 AI 看懂你的业务": "Kumi · AI that understands your business",
   "构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。": "Build agents, connect tools and integrations, manage assets, run evaluations, and publish apps.",
   "排序": "Sort",
   "排序：{by}": "Sort: {by}",

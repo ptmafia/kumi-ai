@@ -138,6 +138,9 @@ export function parseSessionBuild(raw: unknown): SessionBuild | null {
     ...(b.endedBy === "user" ? { endedBy: "user" as const } : {}),
     ...(b.skillGiven === true ? { skillGiven: true } : {}),
     ...(b.pendingProgress && typeof b.pendingProgress === "object" && !Array.isArray(b.pendingProgress) ? { pendingProgress: b.pendingProgress as Record<string, unknown> } : {}),
+    ...(b.sandboxGrant && typeof (b.sandboxGrant as { by?: unknown }).by === "string" && num((b.sandboxGrant as { at?: unknown }).at) !== undefined
+      ? { sandboxGrant: { by: (b.sandboxGrant as { by: string }).by, at: (b.sandboxGrant as { at: number }).at } }
+      : {}),
   };
 }
 

@@ -1536,7 +1536,7 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   const start = await request(
     "/mcp/" + mcp.id + "/authorize",
     "POST",
-    {},
+    { returnTo: "#/connections/mcp" },
     accountA,
     workspaceA,
   );
@@ -1560,6 +1560,10 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
   const before = oauthTokenCalls;
   const stranger = await fetch(base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state, { redirect: "manual" });
   assert.equal(stranger.status, 403);
+  // 回调页（server/oauth-page.ts）：换了浏览器 = 链接失效页，不暴露连接名
+  const strangerBody = await stranger.text();
+  assert.match(strangerBody, /data-state="expired"/);
+  assert.ok(!strangerBody.includes("OAuth MCP"));
   assert.equal(oauthTokenCalls, before, "别的浏览器回调不能换 token");
   const callback = await fetch(
     base + "/api/mcp/oauth/callback?code=fixture-code&state=" + state,
@@ -1571,6 +1575,14 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
     "回调应成功，实际 " + callback.status + " " + callbackBody,
   );
   assert.equal(oauthTokenCalls, before + 1, "应调用一次 token 端点");
+  // 成功页：MCP 的真实名字、全空间共用、页脚指向 MCP 页签、回到发起页；没有账号信息时不出「账号」行
+  assert.match(callbackBody, /data-state="ok" data-kind="mcp"/);
+  assert.match(callbackBody, /已连接 OAuth MCP/);
+  assert.match(callbackBody, /工作空间里所有成员共用这个连接/);
+  assert.match(callbackBody, /连接与能力 → MCP/);
+  assert.match(callbackBody, /href="\/#\/connections\/mcp"/);
+  assert.doesNotMatch(callbackBody, /<dt>账号/);
+  assert.match(String(callback.headers.get("content-security-policy")), /script-src 'nonce-/);
 
   const row = (await assetSecretRow(mcp.id)) as any;
   assert.ok(row.secret, "凭证应落库");
@@ -1588,6 +1600,22 @@ test("MCP OAuth：发起授权、回调换取 token，凭证加密落库", async
     { redirect: "manual", headers: { cookie: "kumi_oauth_not-a-real-state=1" } },
   );
   assert.equal(unknownState.status, 400, "未知 state 必须被拒");
+  assert.match(await unknownState.text(), /data-state="expired"/);
+
+  // 回调页的「重新连接」（同源表单 POST /api/oauth/restart）：MCP 走同一个发起入口；已有令牌时直接给成功页，否则 303 到授权服务器
+  const again = await fetch(base + "/api/oauth/restart", {
+    method: "POST",
+    redirect: "manual",
+    headers: { cookie: accountA.cookie, origin: base, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ kind: "mcp", id: mcp.id, ws: workspaceA, returnTo: "#/c/x" }).toString(),
+  });
+  if (again.status === 303) {
+    assert.ok(String(again.headers.get("location")).startsWith(remote + "/oauth/authorize"));
+    assert.match(String(again.headers.get("set-cookie")), /kumi_oauth_[A-Za-z0-9_-]+=1; Path=\/api\/mcp\/oauth/);
+  } else {
+    assert.equal(again.status, 200);
+    assert.match(await again.text(), /data-state="ok"/);
+  }
 });
 test("运行中可以插话：steer 进入本轮，followUp 排到收尾之后", async () => {
   const p = await resource(
@@ -2128,7 +2156,9 @@ test("应用 API（spec 2026-10-06 §6/§4）：安装、分享、目录、调�
     assert.equal(encoded.status, 200, JSON.stringify(encoded.result));
     assert.equal(detail.status, 200, JSON.stringify(detail.result));
     assert.equal(detail.result.install.installed, false);
-    assert.deepEqual(detail.result.install.unboundSlots, ["writer"]);
+    // 插槽默认由 Kumi 回答（2026-10-14 走查），不再要求先选 Agent；Kumi 在可选列表最前
+    assert.deepEqual(detail.result.install.unboundSlots, []);
+    assert.equal(detail.result.install.agentBindings.writer, detail.result.agents[0].id);
     assert.ok(detail.result.permissions.some((p: any) => p.scope === "agents.chat:writer" && /写手/.test(p.label)));
     assert.ok(detail.result.agents.some((x: any) => x.id === demoAgent.id));
     assert.equal((await request(`/apps/${ref}/install`, "POST", { agentBindings: { writer: demoAgent.id } }, mate, workspaceA)).status, 200);

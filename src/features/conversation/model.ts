@@ -146,11 +146,16 @@ function liveResultText(result: unknown): string | undefined {
 }
 
 /** details.appPreview.handle：Kumi 应用的预览凭据（server/engine/apps/preview-app.ts），分栏里拿它换令牌、起宿主 */
-function parsePreview(resultText: string, details?: unknown): { url: string; title: string; appHandle?: string } | undefined {
+function parsePreview(resultText: string, details?: unknown): { url: string; title: string; appHandle?: string; statusHandle?: string } | undefined {
   try {
     const v = JSON.parse(resultText);
-    const handle = (details as { appPreview?: { handle?: unknown } } | undefined)?.appPreview?.handle;
-    return v && v.preview === true && typeof v.url === "string" ? { url: v.url, title: String(v.title ?? v.url), ...(typeof handle === "string" ? { appHandle: handle } : {}) } : undefined;
+    const d = details as { appPreview?: { handle?: unknown }; previewStatus?: { handle?: unknown } } | undefined;
+    const handle = d?.appPreview?.handle;
+    // 预览的状态凭据（心跳保活、预览没了时换成 Kumi 的说明页）；老结果没有时用应用预览的凭据
+    const status = d?.previewStatus?.handle ?? handle;
+    return v && v.preview === true && typeof v.url === "string"
+      ? { url: v.url, title: String(v.title ?? v.url), ...(typeof handle === "string" ? { appHandle: handle } : {}), ...(typeof status === "string" ? { statusHandle: status } : {}) }
+      : undefined;
   } catch {
     return undefined;
   }

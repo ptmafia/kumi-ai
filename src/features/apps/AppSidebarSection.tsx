@@ -68,7 +68,7 @@ export function AppSidebarSection({
               <button type="button" onClick={() => go({ name: "app", ref: p.ref })} aria-current={active ? "page" : undefined} className={cn(row, active && activeRow, "pr-8")}>
                 <AppIcon name={p.name} iconUrl={p.iconUrl} />
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                {!p.available && <span className="text-micro text-ink-3">{t("不可用")}</span>}
+                {!p.available && <span className="shrink-0 text-micro text-ink-3">{p.unavailable === "offline" ? t("已下线") : t("不可用")}</span>}
               </button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

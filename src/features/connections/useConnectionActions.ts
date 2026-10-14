@@ -6,6 +6,7 @@ import type { Resource } from "../../../shared/types";
 import { safeExternalUrl } from "@/lib/url";
 import { endBusy, startBusy, type BusyMap } from "./model";
 import { t } from "@/lib/i18n";
+import { expectOAuthWindow, useOAuthDone } from "./integrations/api";
 
 const without = <T>(m: Record<string, T>, id: string) => {
   if (!(id in m)) return m;
@@ -24,7 +25,8 @@ const DEFERRED_TOAST_MS = 60_000;
  * - 连接测试 POST /mcp/:id/discover：成功提示"已发现 N 个工具"，调用方可以传 showTools 切到「工具」页；失败的原因只有
  *   这次会话知道（服务端只记 status=error，不存原因），记在 lastError 里给行显示；
  * - 授权 POST /mcp/:id/authorize：已授权就提示；否则用 noopener 打开授权页，并记下地址——noopener 的 window.open 永远返回 null，
- *   看不出弹窗有没有被浏览器拦下，所以行里再给一个可点的链接（裁定 M3-3）。前端不轮询授权结果。
+ *   看不出弹窗有没有被浏览器拦下，所以行里再给一个可点的链接（裁定 M3-3）。前端不轮询授权结果：回调页经同源频道通知授权成功时
+ *   清掉「已打开授权页」并刷新列表（server/oauth-page.ts）。
  * busy 按动作记（F7）：同一行两个请求各自结束时只去掉自己那一项。
  */
 export function useConnectionActions(refresh: () => Promise<void>) {
@@ -75,10 +77,17 @@ export function useConnectionActions(refresh: () => Promise<void>) {
     }
   };
 
+  useOAuthDone((m) => {
+    if (m.kind !== "mcp") return;
+    if (m.id) setAuthStarted((s) => without(s, m.id!));
+    void refresh().catch(() => {});
+  });
+
   const authorize = async (r: Resource) => {
     setBusy((m) => startBusy(m, r.id, "authorize"));
     try {
-      const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`, {}, { timeoutMs: LONG_TIMEOUT_MS });
+      // returnTo：授权完成后回调页的「回到 Kumi」回到这里
+      const result = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${r.id}/authorize`, { returnTo: location.hash || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
       if (result.authorized) {
         setAuthStarted((m) => without(m, r.id));
         toast.success(t("这个连接已经授权过了"));
@@ -89,6 +98,7 @@ export function useConnectionActions(refresh: () => Promise<void>) {
         toast.error(t("授权服务器返回的跳转地址无效"));
         return;
       }
+      expectOAuthWindow();
       window.open(url, "_blank", "noopener,noreferrer");
       setAuthStarted((m) => ({ ...m, [r.id]: url }));
       toast(t("已打开授权页面，完成后回到这里点「连接测试」"));

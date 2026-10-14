@@ -655,3 +655,56 @@ export function startBuildIdleSweep(): () => void {
   if (!sweepTimer) schedule(10 * 60_000 + Math.random() * 600_000);
   return () => sweepTimer && clearTimeout(sweepTimer);
 }
+
+// ---------------------------------------------------------------- 「这次搭建里不再询问构建命令」（走查 s4b）
+//
+// 「始终询问」下做一个最小应用要点 9 次「允许执行」。应用搭建里沙箱的构建 / 预览命令（npm install、build、起预览服务、写项目文件）
+// 都在隔离的沙箱里，逐条问没有带来判断价值。第一次沙箱操作的确认卡给「这次搭建里不再询问构建命令」，发起人勾上允许后：
+//   - 本次搭建内（sessions.build.sandboxGrant，新搭建不带）bash / write / edit 不再逐条确认；
+//   - 访问外部、发布（externalCommand 认得出来的命令，publish_app 等写外部的工具本来就逐次确认）仍逐次确认；
+//   - 与「以后自动执行」同一条闸：所有者关了「允许成员设置自动执行」时不给选项、已有授权也不放行；只对勾选的人自己的运行生效；
+//   - 会话的确认方式不变（仍是「始终询问」），确认方式上限只管会话级档位——这是发起人对这次搭建的显式同意（主控裁定 2026-10-14 同理）。
+
+/** 沙箱里会被放行的工具（read 本来就不问） */
+export const BUILD_SANDBOX_TOOLS: ReadonlySet<string> = new Set(["bash", "write", "edit"]);
+
+/** 访问外部 / 发布 / 远程登录的命令：搭建授权不放行，仍逐次确认 */
+const EXTERNAL_COMMAND =
+  /(^|[\s;&|(`$])(curl|wget|ssh|scp|sftp|rsync|ftp|nc|ncat|telnet|wrangler|vercel|netlify|gh|aws|gcloud|az|kubectl|docker\s+push)(\s|$)|\bgit\s+(push|remote\s+add)\b|\b(npm|pnpm|yarn)\s+publish\b|\bfirebase\s+deploy\b|\b(requests|urllib|httpx|fetch)\b.*https?:\/\//;
+export function externalCommand(command: string): boolean {
+  return EXTERNAL_COMMAND.test(String(command ?? ""));
+}
+
+/** 这次沙箱调用是不是「构建类」：write / edit 都是；bash 看命令 */
+const buildClassCall = (name: string, args: unknown): boolean =>
+  BUILD_SANDBOX_TOOLS.has(name) && (name !== "bash" || !externalCommand(String((args as { command?: unknown } | null)?.command ?? "")));
+
+async function memberGrantsAllowed(workspaceId: string): Promise<boolean> {
+  const { assistantSettings } = await import("./kumi.ts");
+  const { kumiPermissionsOf } = await import("../../shared/assistant.ts");
+  return kumiPermissionsOf((await assistantSettings(workspaceId))?.permissions).memberAutoApprove;
+}
+
+/** 确认卡要不要给「这次搭建里不再询问构建命令」：进行中的应用搭建、构建类调用、还没授权、总开关开着 */
+export async function buildGrantOffer(workspaceId: string, sessionId: string, name: string, args: unknown): Promise<boolean> {
+  if (!buildClassCall(name, args)) return false;
+  const b = activeBuild(await readSessionBuild(workspaceId, sessionId));
+  return !!b && b.kind === "app" && !b.sandboxGrant && (await memberGrantsAllowed(workspaceId));
+}
+
+/** 这次沙箱调用被搭建授权放行：进行中的应用搭建、userId 勾过、构建类调用、总开关开着 */
+export async function buildGrantCovers(workspaceId: string, sessionId: string, userId: string, name: string, args: unknown): Promise<boolean> {
+  if (!buildClassCall(name, args)) return false;
+  const b = activeBuild(await readSessionBuild(workspaceId, sessionId));
+  return !!b && b.kind === "app" && b.sandboxGrant?.by === userId && (await memberGrantsAllowed(workspaceId));
+}
+
+/** 确认卡上勾了「这次搭建里不再询问构建命令」并允许：记在进行中的应用搭建上；不在应用搭建里、或总开关关着时什么也不做 */
+export async function grantBuildSandbox(ctx: Context, sessionId: string): Promise<SessionBuild | null> {
+  const cur = activeBuild(await readSessionBuild(ctx.workspaceId, sessionId));
+  if (!cur || cur.kind !== "app" || !(await memberGrantsAllowed(ctx.workspaceId))) return null;
+  const next: SessionBuild = { ...cur, sandboxGrant: { by: ctx.userId, at: Date.now() } };
+  await writeSessionBuild(ctx.workspaceId, sessionId, next);
+  await audit(ctx, "build.sandbox_grant", sessionId, { kind: cur.kind });
+  return next;
+}

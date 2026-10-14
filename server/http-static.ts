@@ -11,7 +11,7 @@ import { extname, join, resolve } from "node:path";
 import { COMPRESS_MIN_BYTES, compress, requestEncoding, type Encoding } from "./compress";
 import { LOCALE_TAG, msg, parseAcceptLanguage, pickLocale, translate, type Locale } from "../shared/i18n/index.ts";
 
-const TITLE = msg("Kumi · 组建你的 Agent 团队");
+const TITLE = msg("Kumi · 让 AI 看懂你的业务");
 const DESCRIPTION = msg("构建 Agent，连接工具和系统集成，管理资产，做评估，发布应用。");
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 

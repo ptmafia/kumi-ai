@@ -318,3 +318,30 @@ test("已发布应用（应用即扩展）：缩略卡用应用图标；详情�
   assert.match(other, />打开应用</);
   assert.doesNotMatch(other, />下线</);
 });
+
+test("走查 s5：发布地址是供应商默认域名时界面只写「Kumi 托管地址」、复制时才给真实地址；嵌入代码同样不露出；自有域名照常显示；状态标签不被挤成竖排；内嵌预览由页面传入（带宿主）", async () => {
+  const { isVendorHostedUrl } = await import("../shared/hosted-url.ts");
+  const { AppAssetThumb, AppAssetPanel } = await import("../src/features/assets/FileAsset.tsx");
+  assert.equal(isVendorHostedUrl("https://kumi-dispatch.administrator-828.workers.dev/a-1-weekly/"), true);
+  assert.equal(isVendorHostedUrl("https://a-1-shop.apps.acme.com/"), false);
+  assert.equal(isVendorHostedUrl("not a url"), false);
+  const vendor = appAsset({ url: "https://kumi-dispatch.administrator-828.workers.dev/a-1-weekly/" });
+  const panel = renderToStaticMarkup(h(AppAssetPanel, { asset: vendor, canEdit: true, onUnpublish: () => {}, onRepublish: () => {}, onOpenApp: () => {}, preview: h("div", { id: "hosted-preview" }) }));
+  assert.doesNotMatch(panel, /workers\.dev/, "面板里任何地方都不露出供应商域名");
+  assert.match(panel, /Kumi 托管地址/);
+  assert.match(panel, />复制地址</);
+  assert.match(panel, />复制嵌入代码</);
+  assert.match(panel, /id="hosted-preview"/, "内嵌预览用页面传入的（带 Kumi 宿主的运行窗口）");
+  assert.doesNotMatch(panel, /<object/);
+  assert.match(panel, /class="[^"]*shrink-0[^"]*whitespace-nowrap[^"]*"[^>]*>已发布</, "「已发布」不换行、不被挤压（420 宽竖排）");
+  assert.doesNotMatch(renderToStaticMarkup(h(AppAssetThumb, { asset: vendor })), /workers\.dev/);
+  assert.match(renderToStaticMarkup(h(AppAssetThumb, { asset: vendor })), /Kumi 托管/);
+  const own = renderToStaticMarkup(h(AppAssetPanel, { asset: appAsset(), canEdit: true, onUnpublish: () => {}, onRepublish: () => {} }));
+  assert.match(own, /a-1-shop\.apps\.acme\.com/, "自有域名照常显示");
+});
+
+test("走查 s5：已发布应用的版本号用应用自己的发布版本（与应用页一致），不是资产存档序号", async () => {
+  const { appVersionOf } = await import("../src/features/assets/model.ts");
+  assert.equal(appVersionOf(appAsset({ version: 5 })), 5);
+  assert.equal(appVersionOf({ data: { format: "html", content: "" } } as any), 0);
+});

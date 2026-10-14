@@ -352,7 +352,9 @@ export function useRunStream(opts: { sessionId: string; onFinished: () => void; 
           // 不等 queue_updated：三种结果这条都不会再被处理，当场从列表去掉；失败（网络 / 409）保留，按钮恢复可点
           const out = cancelQueuedOutcome(r?.kind);
           if (out.dismiss) dispatch({ type: "dismissQueued", entryId });
+          // 撤回成功也给一句轻提示（复测 P2：点了叉号没有任何反馈）
           if (out.notice) toast.info(out.notice);
+          else if (r?.kind === "cancelled") toast(t("已取消这条插话"));
         } catch (e) {
           toast.error((e as Error).message);
         }

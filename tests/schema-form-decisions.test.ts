@@ -99,6 +99,9 @@ test("提问卡：选项下方显示说明（数字），推荐项带「推荐�
   assert.match(html, /data-accept-recommended/);
   assert.match(html, /全部按推荐/);
   assert.match(html, /先按推荐，之后再看/);
+  // 复测 P2：它是一个按钮（aria-pressed），不是和选项长得一样的复选框
+  assert.match(html, /<button[^>]*data-pending-option[^>]*aria-pressed="false"|<button[^>]*aria-pressed="false"[^>]*data-pending-option/);
+  assert.doesNotMatch(html, /<label[^>]*data-pending-option/);
   // 没开「全部按推荐」的表单不出这个按钮
   const plain = renderToStaticMarkup(h(QuestionCard, { question: { actionId: "act_p", title: "x", form: { ...revenue, "x-kumi-accept-recommended": undefined }, allowSkip: true }, canAnswer: true, onAnswer: async () => ({ ok: true }) }));
   assert.doesNotMatch(plain, /data-accept-recommended/);

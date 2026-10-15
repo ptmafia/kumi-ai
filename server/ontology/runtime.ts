@@ -118,6 +118,18 @@ async function coreForScenarios(ctx: Context, draft: boolean, drafts?: DraftOver
 }
 
 /**
+ * 运行时用的设置（演示主线缺陷 4：广告账户写进了场景设置，运行时只读公共本体，问数答「本体设置里还没填」）：
+ * 时区、币种等跟公共本体；来源参数（values）= 数据包的默认值 ← 公共本体 ← 场景（场景覆盖，多个场景按顺序后者覆盖）。
+ */
+async function mergedSettings(core: Loaded | null, scenarios: Loaded[]): Promise<OntologySettings> {
+  const base = core?.settings ?? scenarios[0]?.settings ?? { ...DEFAULT_SETTINGS };
+  const { packSettingDefaultValues } = await import("./packs/index.ts");
+  const values = { ...packSettingDefaultValues(), ...(core?.settings.values ?? {}) };
+  for (const s of scenarios) for (const [k, v] of Object.entries(s.settings.values ?? {})) if (typeof v === "string" && v.trim()) values[k] = v;
+  return { ...base, values };
+}
+
+/**
  * 按绑定装运行时。binding.ids 是本体资产 id（ontology_…；"core" 指公共本体）；binding.actions 是允许的动作全名（不给 = 全部）。
  * 绑定为空或全部看不到时返回空运行时（core 为 null、没有类型）。
  */
@@ -159,7 +171,7 @@ export async function loadRuntime(ctx: Context, binding: { ids: string[]; action
     metrics: new Map(),
     actions: new Map(),
     segments: new Map(),
-    settings: core?.settings ?? loaded[0]?.settings ?? { ...DEFAULT_SETTINGS },
+    settings: await mergedSettings(core, loaded),
     skipped,
     draft,
     coreBound,

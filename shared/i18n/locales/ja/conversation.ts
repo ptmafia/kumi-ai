@@ -704,5 +704,6 @@ const dict: Record<string, string> = {
   "同时做 1 件事": "1 件を同時に進行",
   "同时做 {n} 件事": "{n} 件を同時に進行",
   "来自子任务 · {source}": "サブタスクから · {source}",
+  "发布「{core}」v{coreV} 和「{name}」v{v}": "「{core}」v{coreV} と「{name}」v{v} を公開",
 };
 export default dict;

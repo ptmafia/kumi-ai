@@ -65,6 +65,8 @@ export type ChangeSetPlan =
       filled: string[];
       /** 场景保存时没随场景保存的公共本体条目（稳定性 S3） */
       heldCore?: HeldCore;
+      /** 场景里提交、但属于公共本体来源的设置（数据包的广告账户等，演示主线缺陷 4）：写进公共本体的设置 */
+      coreSettings?: { a: LoadedAsset; settings: ChangeOp[]; args: number[] };
     };
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -266,6 +268,28 @@ export function scenarioGroupingRefusal(rules: ChangeOp[], core: Pick<OntologyDe
   ].join("\n");
 }
 
+/**
+ * 来源（kind: source）写的集成：标识（slug）、id、显示名都认，统一换成标识；对不上时退回并列出工作空间里的集成——不把不存在的集成写进来源。
+ * 只查明确改来源的条目（新增类型时带的来源照旧：数据包在还没接入时按建议标识先搭，接入后就能用）。
+ */
+async function resolveSourceIntegrations(ctx: Context, submitted: { c: ChangeOp; i: number }[]): Promise<string | null> {
+  const targets = submitted.filter((x) => x.c.kind === "source" && x.c.op !== "remove" && x.c.value && typeof x.c.value === "object" && typeof (x.c.value as { integration?: unknown }).integration === "string");
+  if (!targets.length) return null;
+  const { resources } = await import("../store");
+  const list = ((await resources(ctx, "integration")) as { id: string; name: string; data?: { slug?: string } }[]).filter((r) => typeof r.data?.slug === "string");
+  const norm = (v: string) => v.normalize("NFKC").trim().toLowerCase();
+  const bad: string[] = [];
+  for (const x of targets) {
+    const ref = String((x.c.value as { integration: string }).integration);
+    const hit = list.find((r) => r.data!.slug === ref) ?? list.find((r) => r.id === ref) ?? list.find((r) => norm(r.name) === norm(ref) || norm(r.data!.slug!) === norm(ref));
+    if (!hit) bad.push(ref);
+    else if (hit.data!.slug !== ref) x.c = { ...x.c, value: { ...(x.c.value as object), integration: hit.data!.slug } };
+  }
+  if (!bad.length) return null;
+  // i18n-ignore：给模型看的工具错误
+  return `来源要用的集成${[...new Set(bad)].map((b) => `「${b}」`).join("、")}在工作空间里不存在，没有保存（不把不存在的集成写进来源）。${list.length ? `工作空间里的集成：${list.map((r) => `「${r.name}」（标识 ${r.data!.slug}）`).join("、")}；integration 写其中一个的标识（复制来的集成标识可能不是标准的 meta-ads）。` : "工作空间里还没有集成：先接入数据（start_build，kind: \"integration\"）。"}`;
+}
+
 export async function planChangeSet(ctx: Context, args: ChangeSetArgs, o: { locale?: Locale; sessionId?: string } = {}): Promise<ChangeSetPlan> {
   const plan = await planChangeSetOnce(ctx, args, o);
   return plan.ok ? plan : { ...plan, refusal: noteRefusal(o.sessionId, plan.refusal) };
@@ -295,6 +319,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     else submitted.push({ c, i });
   }
   if (!submitted.length) return { ok: false, refusal: early.length ? combinedRefusal(early, [], [], filled) : "所有变更都被取消勾选了，没有要保存的。" };
+  // 改来源绑定的集成（演示主线缺陷 2：来源绑到了不存在的标准标识 meta-ads，要改回复制来的集成）：写的集成要存在，id、显示名换成标识
+  const sourceRefusal = await resolveSourceIntegrations(ctx, submitted);
+  if (sourceRefusal) return { ok: false, refusal: sourceRefusal };
   // 负责人规则里的成员可以写名字或邮箱（P1 N2）：换成成员 id；对不上时拒绝并列出成员
   const ownerRefusal = await resolveOwnerUsers(ctx, submitted.map((x) => x.c));
   if (ownerRefusal) return { ok: false, refusal: ownerRefusal };
@@ -379,6 +406,25 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   if (layer === "scenario" && settings.some((x) => x.c.name === "timezone" || x.c.name === "currency"))
     return { ok: false, refusal: "场景用公共本体的时区、币种，场景里改不了：这批变更里去掉 timezone / currency。确实要改，就改公共本体的设置（target 不传，kind: \"setting\"），所有场景跟着变。" };
   const defs = submitted.filter((x) => x.c.kind !== "setting");
+  // 数据包 / 公共本体来源要用的设置（values.meta_account_id 这类）属于公共本体：类型在公共本体，设置就写公共本体（演示主线缺陷 4：
+  // 账户写进了场景设置，运行时与发布检查都看公共本体）。场景自己的来源也用到的照旧写场景
+  let ownSettings = settings;
+  let coreSettingPart: { c: ChangeOp; i: number }[] = [];
+  if (layer === "scenario" && coreAsset) {
+    const { settingRefs } = await import("./publish.ts");
+    const { packSettingOf } = await import("./packs/index.ts");
+    const coreDraft = ontologyData(coreAsset).draft ?? emptyDef();
+    const coreKeys = settingRefs(coreDraft.types.map((t) => t.sources ?? []));
+    const ownKeys = settingRefs(draft.types.map((t) => t.sources ?? []));
+    const keyOf = (c: ChangeOp) => (c.name.startsWith("values.") ? c.name.slice(7) : "");
+    const belongsToCore = (c: ChangeOp) => {
+      const k = keyOf(c);
+      return !!k && (coreKeys.has(k) || !!packSettingOf(k)) && !ownKeys.has(k);
+    };
+    coreSettingPart = settings.filter((x) => belongsToCore(x.c));
+    ownSettings = settings.filter((x) => !belongsToCore(x.c));
+    if (coreSettingPart.length) filled.push(`${coreSettingPart.map((x) => `「${x.c.name}」`).join("、")}是公共本体里的数据来源要用的设置：写进公共本体的设置（场景查询时也用它）`);
+  }
 
   // 场景里夹带的公共本体变更拆出来，另存进公共本体草稿（运行者要能编辑公共本体）
   // 公共本体那一侧（plan.core / data.split）保留给数据结构与已存的卡片；场景保存不再拆进公共本体（稳定性 S3），这里恒为空
@@ -526,14 +572,21 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     const ok = new Set((fits(cand) ? cand : cand.filter((c) => fits([c]))).map((c) => c.id));
     own.items = own.items.map((i) => (i.autoApply && !ok.has(i.id) ? (({ autoApply: _a, ...rest }) => rest)(i) : i));
   }
-  const settingItems = settings.map((x) => {
+  const settingItems = ownSettings.map((x) => {
     const c = settingChangeWithBefore(x.c, data.settings);
     return { ...changeItem(c, { published: data.published, before: draft, after, layer }), arg: x.i };
   });
+  const coreSettingItems = coreSettingPart.length && coreAsset
+    ? coreSettingPart.map((x) => {
+        const cd = ontologyData(coreAsset!);
+        const c = settingChangeWithBefore(x.c, cd.settings);
+        return { ...changeItem(c, { published: cd.published, before: cd.draft ?? emptyDef(), after: cd.draft ?? emptyDef(), layer: "core" }), arg: x.i };
+      })
+    : [];
   const coreItems = core ? itemsOf(core, corePart, false) : null;
   if (core) core.changes = coreItems!.changes;
   const heldCore = held.length && coreAsset ? heldCoreOf(coreAsset, held.map((x) => x.c)) : null;
-  if (!own.items.length && !settingItems.length && !coreItems?.items.length)
+  if (!own.items.length && !settingItems.length && !coreItems?.items.length && !coreSettingItems.length)
     return { ok: false, refusal: heldCore ? heldOnlyText(heldCore) : "这些变更和草稿现在的内容一样，没有要保存的。先 get_ontology 看看草稿里已经有什么。" };
   // 场景里引用的公共类型、公共类型的负责人：用公共本体里的标题（走查 11 G6）
   const items = [...withCoreTitles(own.items, layer === "scenario" ? corePublished : null), ...settingItems];
@@ -542,8 +595,9 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
     .map((i) => zh(i.message, i.params));
   return {
     ok: true,
-    target: { a: a!, before: draft, after, changes: own.changes, args: ownPart.map((x) => x.i), settings: settings.map((x) => x.c), settingArgs: settings.map((x) => x.i) },
+    target: { a: a!, before: draft, after, changes: own.changes, args: ownPart.map((x) => x.i), settings: ownSettings.map((x) => x.c), settingArgs: ownSettings.map((x) => x.i) },
     core,
+    ...(coreSettingPart.length && coreAsset ? { coreSettings: { a: coreAsset, settings: coreSettingPart.map((x) => x.c), args: coreSettingPart.map((x) => x.i) } } : {}),
     lintErrors,
     byArg: new Map(submitted.map((x) => [x.i, x.c])),
     filled,
@@ -555,8 +609,8 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
       target: layer === "core" ? "core" : data.slug,
       ...(args.summary ? { summary: args.summary } : {}),
       groups: groupItems(items),
-      counts: changeCounts([...items, ...(coreItems?.items ?? [])]),
-      ...(core && coreItems ? { split: { coreId: core.a.id, coreName: core.a.name, groups: groupItems(coreItems.items) } } : {}),
+      counts: changeCounts([...items, ...(coreItems?.items ?? []), ...coreSettingItems]),
+      ...(core && coreItems ? { split: { coreId: core.a.id, coreName: core.a.name, groups: groupItems([...coreItems.items, ...coreSettingItems]) } } : coreSettingItems.length && coreAsset ? { split: { coreId: coreAsset.id, coreName: coreAsset.name, groups: groupItems(coreSettingItems) } } : {}),
       ...(skip.size ? { skipped: [...skip].sort((x, y) => x - y) } : {}),
       ...(heldCore ? { heldCore: { coreId: heldCore.coreId, coreName: heldCore.coreName, titles: heldCore.titles } } : {}),
       ...(layer === "core" ? await scenarioCount(user).then((n) => (n ? { affectsScenarios: n } : {})) : {}),
@@ -639,6 +693,8 @@ export async function saveChangeSet(ctx: Context, args: ChangeSetArgs, meta: Omi
     const c = await saveDraft(user, core.a.id, { changes: submitted(core.args) });
     await record(core.a.id, core.before, c.changes);
   }
+  // 属于公共本体来源的设置：写进公共本体的设置（设置保存即生效，不用发布）
+  if (plan.coreSettings) await saveDraft(user, plan.coreSettings.a.id, { changes: submitted(plan.coreSettings.args) });
   // 这个会话保存过带 filter 的度量：之前选的「排除 X」已经落到数字上
   if (meta.sessionId && [...plan.byArg.values()].some(hasFilter)) {
     const sid = meta.sessionId;

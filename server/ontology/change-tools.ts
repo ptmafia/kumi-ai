@@ -183,8 +183,12 @@ export async function changesPreview(tc: ToolContext, raw: unknown, via: "assist
 /** 同一批提交里的设置（还没保存）：预览按它们算，模板带着广告账户时不再报「本体设置里还没填」（走查 walk-final3） */
 function pendingSettings(plan: Extract<ChangeSetPlan, { ok: true }>): Record<string, Partial<OntologySettings>> | undefined {
   const cs = plan.target.settings ?? [];
-  if (!cs.length) return undefined;
-  return { [plan.target.a.id]: applySettingChanges(ontologyData(plan.target.a).settings, cs) };
+  const core = plan.coreSettings;
+  if (!cs.length && !core) return undefined;
+  return {
+    ...(cs.length ? { [plan.target.a.id]: applySettingChanges(ontologyData(plan.target.a).settings, cs) } : {}),
+    ...(core ? { [core.a.id]: applySettingChanges(ontologyData(core.a).settings, core.settings) } : {}),
+  };
 }
 
 /**

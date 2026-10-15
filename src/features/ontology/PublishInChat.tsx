@@ -14,7 +14,17 @@ import { LoadFailed } from "./parts";
 import type { OntologyDetail, PublishCheck } from "./types";
 
 /** publish_ontology 确认卡的数据（server/ontology/checks.ts OntologyPublishPreviewData） */
-export type OntologyPublishPreviewData = { ontologyId: string; ref: string; name: string; layer: "core" | "scenario"; v: number; draftHash: string; comparePending: boolean };
+export type OntologyPublishPreviewData = {
+  ontologyId: string;
+  ref: string;
+  name: string;
+  layer: "core" | "scenario";
+  v: number;
+  draftHash: string;
+  comparePending: boolean;
+  /** 场景是空的、这次搭的类型和指标都在公共本体草稿里：先发布公共本体，场景引用 titles 里的类型 */
+  withCore?: { ontologyId: string; name: string; v: number; draftHash: string; uses: string[]; titles: string[] };
+};
 
 /**
  * 会话里的发布确认卡正文（效果图 05：用户说「发布吧」或点确认卡上的「发布」）：和本体页的发布对话框同一套检查——
@@ -22,7 +32,9 @@ export type OntologyPublishPreviewData = { ontologyId: string; ref: string; name
  * 还不能发布时列出问题（确认后服务端会再查一次，不会发出去）。主按钮「发布」在确认卡的按钮栏（approvalSummary）。
  */
 export function OntologyPublishPreview({ data }: { data: OntologyPublishPreviewData }) {
-  const ref = data.ref;
+  // 一起发布公共本体时：检查与改了什么按公共本体写（场景是空的），上面一行写明两者
+  const ref = data.withCore ? "core" : data.ref;
+  const layer = data.withCore ? "core" : data.layer;
   const [detail, setDetail] = useState<OntologyDetail | null>(null);
   const [core, setCore] = useState<OntologyDef | null>(null);
   const [check, setCheck] = useState<PublishCheck | null>(null);
@@ -33,7 +45,7 @@ export function OntologyPublishPreview({ data }: { data: OntologyPublishPreviewD
   useEffect(() => {
     let live = true;
     setError("");
-    Promise.all([loadOntology(ref), loadPublishCheck(ref), data.layer === "scenario" ? loadOntology("core").then((c) => c.data.published, () => null) : Promise.resolve(null)]).then(
+    Promise.all([loadOntology(ref), loadPublishCheck(ref), layer === "scenario" ? loadOntology("core").then((c) => c.data.published, () => null) : Promise.resolve(null)]).then(
       ([d, c, coreDef]) => {
         if (!live) return;
         setDetail(d);
@@ -46,13 +58,18 @@ export function OntologyPublishPreview({ data }: { data: OntologyPublishPreviewD
     return () => {
       live = false;
     };
-  }, [ref, data.layer, n]);
+  }, [ref, layer, n]);
   if (error) return <LoadFailed message={error} onRetry={() => setN((x) => x + 1)} />;
   if (!detail || !check) return <Spinner label={t("正在检查…")} />;
   const problems = check.problems.filter((p) => p.code !== "compare_pending");
   const pending = check.problems.some((p) => p.code === "compare_pending");
   return (
     <div data-ontology-publish-preview className="flex min-w-0 flex-col gap-3 rounded-md border border-border-soft bg-surface p-3">
+      {data.withCore && (
+        <p data-ontology-publish-with-core className="m-0 text-ui break-words text-ink-2">
+          {t("会一起发布公共本体「{core}」：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的 {types}。", { core: data.withCore.name, name: data.name, types: joinList(data.withCore.titles.slice(0, 8)) + (data.withCore.titles.length > 8 ? t("等 {n} 个类型", { n: data.withCore.titles.length }) : "") })}
+        </p>
+      )}
       {problems.length ? (
         <>
           <p className="m-0 text-ui font-medium text-ink">{t("还不能发布")}</p>

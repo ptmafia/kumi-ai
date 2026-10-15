@@ -33,6 +33,8 @@ export type TemplateObject = { title: string; status: string | null };
 export type TemplateBuild = {
   /** 已就绪、要放进公共本体的平台 → 集成的 slug */
   platforms: Partial<Record<StandardPlatform, string>>;
+  /** 集成里没有的可选标准读动作（平台 → 动作名）：片段里不带用到它们的类型 */
+  skipActions?: Partial<Record<StandardPlatform, string[]>>;
   /** 本体设置（setting.*） */
   settings: Record<string, string>;
   locale: Locale;

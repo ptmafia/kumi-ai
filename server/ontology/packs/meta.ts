@@ -5,6 +5,7 @@ import { msg } from "../../../shared/i18n/index.ts";
 import { minorFactor, standardAction, ZERO_DECIMAL_CURRENCIES } from "../../../shared/ontology/standard-actions.ts";
 import type { MapExpr, SourceBinding } from "../../../shared/ontology/types.ts";
 import { adFragment } from "./ads.ts";
+import { prop, txOf, withPageSize } from "./build.ts";
 import type { PlatformPack } from "./types.ts";
 
 export const META_PACK_VERSION = "1";
@@ -16,6 +17,19 @@ const INSIGHTS_CHUNK_DAYS = standardAction("meta", "get_insights")!.rangeChunkDa
 /** Meta 预算的最小单位换算：这些币种的 offset 是 1（没有小数），其余是 100（https://developers.facebook.com/docs/marketing-api/currencies） */
 export const META_ZERO_DECIMAL = ZERO_DECIMAL_CURRENCIES;
 export const metaBudgetScale = (currency: string | undefined) => 1 / minorFactor(currency);
+
+/**
+ * 广告活动下前几条广告的创意（落地页链接、网址参数）：Graph API 的字段展开，跟着活动列表一起取，只在要「活动落地页」时请求
+ * （是单独一个类型，查活动、花费时不带）。link_data / video_data 的行动号召 / 动态素材的网址都在里面，取值时在整段创意里按规律找
+ */
+export const META_LANDING_FIELDS = "id,account_id,name,status,ads.limit(10){creative{link_url,url_tags,object_story_spec{link_data{link},video_data{call_to_action{value{link}}}},asset_feed_spec{link_urls{website_url}}}}";
+/** 每页活动数：每个活动带 10 条广告的创意，页小一些 */
+const LANDING_PAGE_SIZE = 25;
+/** 在整段创意（JSON）里找：第一个网址、商品页的链接名、网址参数 */
+const LINK_RE = '"(?:link|link_url|website_url)":"(https?://[^"\\s]+)"';
+export const PRODUCT_HANDLE_RE = "/products/([A-Za-z0-9][A-Za-z0-9_\\-.%]*)";
+const URL_TAGS_RE = '"url_tags":"([^"]*)"';
+const UTM_CAMPAIGN_RE = "utm_campaign=([^&\"#]+)";
 
 const conversion = (pointer: string): MapExpr => ({ path: pointer, find: { where: { action_type: "{{setting.meta_conversion_action}}" }, path: "/value" }, scale: 1, default: 0 });
 
@@ -52,7 +66,8 @@ export const metaPack: PlatformPack = {
   ],
   fragment(o) {
     const s = (x: Omit<SourceBinding, "integration" | "pack">): SourceBinding => ({ ...x, integration: o.integration, pack });
-    return adFragment("meta", o, {
+    const tx = txOf(o.locale);
+    const def = adFragment("meta", o, {
       accounts: s({
         id: "meta_accounts",
         action: "list_ad_accounts",
@@ -110,10 +125,63 @@ export const metaPack: PlatformPack = {
         filters: [{ property: "campaign_id", ops: ["in"], param: "/filtering", template: '[{"field":"campaign.id","operator":"IN","value":{{value}}}]' }],
       }),
     });
+    // 活动落地页（主推商品靠它对上 Shopify 商品）：只读活动下前 10 条广告的创意，按需请求
+    def.types.push({
+      name: "campaign_landing",
+      title: tx(msg("活动落地页")),
+      synonyms: ["落地页", "广告落地页", "landing page", "ランディングページ"],
+      description: tx(msg("Meta 广告活动里广告点进去的网页（取活动下前 10 条广告里第一个链接），以及从链接里认出的商品和网址参数。活动推的是哪件商品，先按它对到 Shopify 商品；对不上的用「活动主推商品」对照表补。")),
+      kind: "entity",
+      origin: "source",
+      storage: "live",
+      primaryKey: ["platform", "campaign_id"],
+      titleProperty: "campaign_name",
+      properties: [
+        prop(tx, "platform", "single_select", msg("平台"), msg("这条落地页来自哪个广告平台。"), { options: [{ value: "meta", label: "Meta" }] }),
+        prop(tx, "campaign_id", "identifier", msg("活动编号"), msg("广告平台给活动的编号，按它对到广告活动。")),
+        prop(tx, "campaign_name", "text", msg("活动名称"), msg("在广告平台后台看到的活动名称。")),
+        prop(tx, "landing_url", "link", msg("落地页"), msg("广告点进去的网址（活动下前 10 条广告里第一个链接）。")),
+        prop(tx, "product_handle", "identifier", msg("商品链接名"), msg("落地页是商品页（网址里有 /products/…）时，那一段商品链接名；按它对到 Shopify 商品。不是商品页时是空的。")),
+        prop(tx, "url_tags", "text", msg("网址参数"), msg("广告给落地页加的参数（例如 utm_source=facebook&utm_campaign=…）。")),
+        prop(tx, "utm_campaign", "text", msg("活动参数（UTM）"), msg("网址参数里的 utm_campaign，可以拿来对店铺订单上的活动参数。")),
+      ],
+      sources: [
+        s({
+          id: "meta_campaign_landing",
+          action: "list_campaigns",
+          input: { ad_account_id: "{{setting.meta_account_id}}", fields: META_LANDING_FIELDS, limit: "{{page.size}}" },
+          items: "/data",
+          map: {
+            platform: { const: "meta" },
+            campaign_id: "/id",
+            campaign_name: "/name",
+            landing_url: { path: "/ads", regex: LINK_RE },
+            product_handle: { path: "/ads", regex: PRODUCT_HANDLE_RE, lower: true },
+            url_tags: { path: "/ads", regex: URL_TAGS_RE },
+            utm_campaign: { path: "/ads", regex: UTM_CAMPAIGN_RE },
+          },
+          page: withPageSize(page, LANDING_PAGE_SIZE),
+          filters: [{ property: "campaign_id", ops: ["in"], param: "/filtering", template: '[{"field":"id","operator":"IN","value":{{value}}}]' }],
+        }),
+      ],
+    });
+    def.links.push({
+      name: "landing_campaign",
+      from: "campaign_landing",
+      to: "campaign",
+      title: tx(msg("link-verb::属于")),
+      inverseTitle: tx(msg("link-verb::有")),
+      cardinality: "many_to_one",
+      basis: "foreign_key",
+      foreignKey: { from: ["platform", "campaign_id"], to: ["platform", "external_id"] },
+      description: tx(msg("每条落地页按平台和活动编号自动对应到广告活动。")),
+    });
+    return def;
   },
   sampleChecks: [
     { source: "meta_accounts", items: "/data", required: ["/account_id", "/name", "/currency"], types: { "/account_id": "string", "/currency": "string" } },
     { source: "meta_campaigns", items: "/data", required: ["/id", "/name", "/status"], types: { "/id": "string" } },
+    { source: "meta_campaign_landing", items: "/data", required: ["/id", "/name"], types: { "/id": "string" } },
     { source: "meta_insights", items: "/data", required: ["/campaign_id", "/date_start", "/spend", "/account_currency"], types: { "/spend": "string", "/date_start": "string" } },
   ],
   reconcile: [

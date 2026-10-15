@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后，Kumi 就能用它（每个动作是一个工具），应用里也能调用。
 metadata:
   builtin: "true"
-  version: "1.10"
+  version: "1.11"
 ---
 
 # 接入数据：创建系统集成
@@ -156,7 +156,7 @@ Kumi 的本体（业务模型）通过集成实时读平台数据，它的数据
 |---|---|---|---|
 | Meta 广告 | `meta-ads` | `list_ad_accounts`、`list_campaigns`、`get_insights` | `references/meta.md` |
 | Google Ads | `google-ads` | `list_accessible_customers`、`search` | `references/google.md` |
-| Shopify | `shopify` | `get_shop`、`list_orders`、`list_customers`、`list_products`、`count_orders` | `references/shopify.md` |
+| Shopify | `shopify` | `get_shop`、`list_orders`、`list_customers`、`list_products`、`list_product_variants`、`count_orders` | `references/shopify.md` |
 | GA4 | `ga4` | `run_report` | `references/ga4.md` |
 
 - **动作名、路径、参数名照抄，不改名、不合并、不拆分**；`fields` 之类的默认值也照抄。改了名本体就认不出来，会提示「缺少标准动作」。

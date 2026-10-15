@@ -50,8 +50,13 @@ export type PlatformPack = {
   verifiedAt: string;
   /** 0–1 置信度：地址 + 动作指纹 */
   detect: (cfg: IntegrationConfig) => number;
-  /** 要用到的标准读动作（来源 + 设置候选 + 对账），由片段推出 */
+  /** 要用到的标准读动作（来源 + 设置候选 + 对账），由片段推出；不含 optionalActions */
   requiredActions: string[];
+  /**
+   * 可选的标准读动作：集成里没有时不挡套用，只是不带用到它们的类型（例如 Shopify 的商品与库存：老集成只有订单、客户）。
+   * 集成还没建时照样列进要建的动作里
+   */
+  optionalActions?: string[];
   /** 集成要有的权限（OAuth scope 或平台权限名） */
   scopes?: string[];
   settings: PackSetting[];

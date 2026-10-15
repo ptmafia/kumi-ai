@@ -1,4 +1,5 @@
-// Shopify 数据包（设计 §2.5；计划 M2-2）：店铺、订单、客户（Admin GraphQL 的五个固定查询，见 standard-actions.ts SHOPIFY_QUERIES）。
+// Shopify 数据包（设计 §2.5；计划 M2-2）：店铺、订单、客户，以及商品、商品款式与库存（Admin GraphQL 的固定查询，见 standard-actions.ts SHOPIFY_QUERIES）。
+// 商品与款式用的两个动作是可选的（optionalActions）：老集成只有订单、客户时照样套用，只是不带商品与库存。
 // 官方文档：Order https://shopify.dev/docs/api/admin-graphql/latest/objects/Order ，
 // CustomerJourneySummary https://shopify.dev/docs/api/admin-graphql/latest/objects/CustomerJourneySummary ，
 // 查询成本 https://shopify.dev/docs/api/usage/limits ，read_all_orders https://shopify.dev/docs/api/usage/access-scopes
@@ -15,6 +16,14 @@ const money = (field: string): MapExpr => ({ path: `/${field}/shopMoney/amount`,
 const utm = (k: string): string => `/customerJourneySummary/lastVisit/utmParameters/${k}`;
 /** 有效订单：不含测试单与已取消的单 */
 const VALID = "is_test == false && cancelled_at == null";
+/** 低库存阈值（本体设置 shopify_low_stock_threshold，默认 5）：可售数量 ≤ 它算低库存 */
+export const LOW_STOCK_DEFAULT = 5;
+export function lowStockThreshold(settings: Record<string, string | undefined> | undefined): number {
+  const n = Number(String(settings?.shopify_low_stock_threshold ?? "").trim());
+  return Number.isFinite(n) && n >= 0 && n <= 100000 && String(settings?.shopify_low_stock_threshold ?? "").trim() !== "" ? Math.floor(n) : LOW_STOCK_DEFAULT;
+}
+/** 在卖、跟踪库存的款式（不跟踪库存的款式数量恒为 0，不算缺货） */
+const SELLING = "product_status == 'active' && tracks_inventory == true";
 
 export const shopifyPack: PlatformPack = {
   platform: "shopify",
@@ -23,12 +32,29 @@ export const shopifyPack: PlatformPack = {
   verifiedAt: "2026-10-10",
   detect: () => 0,
   requiredActions: [],
-  scopes: ["read_orders", "read_customers"],
-  settings: [],
+  scopes: ["read_orders", "read_customers", "read_products"],
+  optionalActions: ["list_products", "list_product_variants"],
+  settings: [
+    {
+      key: "shopify_low_stock_threshold",
+      title: msg("低库存阈值"),
+      help: msg("一个款式的可售数量不高于这个数就算低库存（默认 5）。改了以后「低库存款数」和库存提醒都按新的数算。"),
+      required: false,
+      default: String(LOW_STOCK_DEFAULT),
+    },
+  ],
   fragment(o): OntologyDef {
     const tx = txOf(o.locale);
     const s = (x: Omit<SourceBinding, "integration" | "pack">): SourceBinding => ({ ...x, integration: o.integration, pack });
     const orderDims = ["date", "source_name", "utm_source", "utm_medium", "utm_campaign"];
+    const low = lowStockThreshold(o.settings);
+    const statusOptions = [
+      { value: "active", label: tx(msg("在售")) },
+      { value: "draft", label: tx(msg("草稿")) },
+      { value: "archived", label: tx(msg("已归档")) },
+      { value: "unlisted", label: tx(msg("不公开")) },
+    ];
+    const variantDims = ["product_title", "product_type"];
     return {
       types: [
         {
@@ -159,6 +185,100 @@ export const shopifyPack: PlatformPack = {
             }),
           ],
         },
+        {
+          name: "product",
+          title: tx(msg("商品")),
+          synonyms: ["商品", "产品", "货品", "product", "商品（Shopify）"],
+          description: tx(msg("店里卖的一件商品（例如「亚麻衬衫」），下面有不同尺码、颜色的款式。库存合计、在不在售都实时取自 Shopify；广告落地页按商品链接对到它。")),
+          kind: "entity",
+          origin: "source",
+          storage: "live",
+          primaryKey: ["handle"],
+          titleProperty: "title",
+          properties: [
+            prop(tx, "handle", "identifier", msg("商品链接名"), msg("商品网址里 /products/ 后面那一段（例如 linen-shirt），在店里唯一；广告落地页按它对到商品。")),
+            prop(tx, "product_id", "identifier", msg("商品编号"), msg("Shopify 给商品的编号。")),
+            prop(tx, "title", "text", msg("商品名称"), msg("商品在店里显示的名称。")),
+            prop(tx, "status", "single_select", msg("商品状态"), msg("在售、草稿、已归档或不公开；只有在售的商品顾客买得到。"), { options: statusOptions }),
+            prop(tx, "product_type", "text", msg("品类"), msg("商品在 Shopify 里填的类型，例如「衬衫」「连衣裙」；按品类看库存、对季节主题时用它。"), { synonyms: ["类目", "品类", "category"] }),
+            prop(tx, "vendor", "text", msg("品牌"), msg("商品在 Shopify 里填的品牌或供应商。")),
+            prop(tx, "total_inventory", "number", msg("库存合计"), msg("这件商品所有款式的可售数量加起来（实时）。"), { synonyms: ["库存", "存货", "inventory", "在庫"] }),
+            prop(tx, "created_at", "datetime", msg("上架时间"), msg("商品在 Shopify 里建好的时间。")),
+          ],
+          sources: [
+            s({
+              id: "shopify_products",
+              action: "list_products",
+              input: { variables: { first: "{{page.size}}" } },
+              items: "/data/products/nodes",
+              map: {
+                handle: "/handle",
+                product_id: "/legacyResourceId",
+                title: "/title",
+                status: { path: "/status", lower: true },
+                product_type: "/productType",
+                vendor: "/vendor",
+                total_inventory: { path: "/totalInventory", scale: 1 },
+                created_at: { path: "/createdAt", parseDate: "iso" },
+              },
+              page: standardAction("shopify", "list_products")!.page,
+            }),
+          ],
+        },
+        {
+          name: "product_variant",
+          title: tx(msg("商品款式")),
+          synonyms: ["款式", "SKU", "规格", "尺码", "variant", "バリエーション"],
+          description: tx(msg("商品下的一个款式（尺码、颜色等，例如「亚麻衬衫 / M / 白」），带现在的可售数量、在不在卖、价格、主图和商品链接。缺货、低库存按它算，实时取自 Shopify。")),
+          kind: "entity",
+          origin: "source",
+          storage: "live",
+          primaryKey: ["variant_id"],
+          titleProperty: "display_name",
+          properties: [
+            prop(tx, "variant_id", "identifier", msg("款式编号"), msg("Shopify 给款式的编号。")),
+            prop(tx, "display_name", "text", msg("款式全称"), msg("商品名加款式名，例如「亚麻衬衫 - M / 白」。")),
+            prop(tx, "variant_title", "text", msg("款式名"), msg("款式自己的名字，例如「M / 白」。")),
+            prop(tx, "sku", "identifier", msg("SKU"), msg("款式的货号。")),
+            prop(tx, "price", "currency", msg("售价"), msg("款式的售价，按店铺币种。")),
+            prop(tx, "available", "number", msg("可售数量"), msg("这个款式现在各个仓库加起来还能卖多少件（实时）；0 或负数就是缺货。"), { synonyms: ["库存", "可售库存", "inventory", "在庫数"] }),
+            prop(tx, "available_for_sale", "boolean", msg("能下单"), msg("顾客现在能不能买到这个款式（缺货但允许超卖时也能下单）。")),
+            prop(tx, "tracks_inventory", "boolean", msg("跟踪库存"), msg("这件商品在 Shopify 里有没有开库存跟踪；没开的款式数量恒为 0，不算缺货。")),
+            prop(tx, "product_id", "identifier", msg("商品编号"), msg("这个款式属于哪件商品。")),
+            prop(tx, "product_handle", "identifier", msg("商品链接名"), msg("所属商品网址里 /products/ 后面那一段，按它对到商品。")),
+            prop(tx, "product_title", "text", msg("商品名称"), msg("所属商品的名称。")),
+            prop(tx, "product_status", "single_select", msg("商品状态"), msg("所属商品在售、草稿、已归档还是不公开。"), { options: statusOptions }),
+            prop(tx, "product_type", "text", msg("品类"), msg("所属商品在 Shopify 里填的类型。"), { synonyms: ["类目", "category"] }),
+            prop(tx, "product_url", "link", msg("商品链接"), msg("商品在网店的地址；没发布到网店时是空的。")),
+            prop(tx, "image_url", "link", msg("主图"), msg("商品主图的地址。")),
+          ],
+          sources: [
+            s({
+              id: "shopify_variants",
+              action: "list_product_variants",
+              input: { variables: { first: "{{page.size}}" } },
+              items: "/data/productVariants/nodes",
+              map: {
+                variant_id: "/legacyResourceId",
+                display_name: "/displayName",
+                variant_title: "/title",
+                sku: "/sku",
+                price: { path: "/price", scale: 1 },
+                available: { path: "/inventoryQuantity", scale: 1, default: 0 },
+                available_for_sale: "/availableForSale",
+                tracks_inventory: "/product/tracksInventory",
+                product_id: "/product/legacyResourceId",
+                product_handle: "/product/handle",
+                product_title: "/product/title",
+                product_status: { path: "/product/status", lower: true },
+                product_type: "/product/productType",
+                product_url: "/product/onlineStoreUrl",
+                image_url: "/product/featuredMedia/preview/image/url",
+              },
+              page: standardAction("shopify", "list_product_variants")!.page,
+            }),
+          ],
+        },
       ],
       links: [
         {
@@ -172,11 +292,28 @@ export const shopifyPack: PlatformPack = {
           foreignKey: { from: ["customer_id"], to: ["customer_id"] },
           description: tx(msg("订单按客户编号自动对应到下单的客户；游客下的单没有客户。")),
         },
+        {
+          name: "variant_product",
+          from: "product_variant",
+          to: "product",
+          title: tx(msg("link-verb::属于")),
+          inverseTitle: tx(msg("link-verb::有")),
+          cardinality: "many_to_one",
+          basis: "foreign_key",
+          foreignKey: { from: ["product_handle"], to: ["handle"] },
+          description: tx(msg("每个款式按商品链接名自动对应到所属的商品。")),
+        },
       ],
       constraints: [],
       guidance: [
         { name: "shop_timezone_note", on: "shop", text: tx(msg("订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。")) },
         { name: "order_validity_note", on: "order", text: tx(msg("订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉，要看退款单独问。")) },
+        {
+          name: "stock_now_note",
+          on: "product_variant",
+          text: tx(msg("库存是现在的数（实时取自 Shopify），不按日期：问「上周缺不缺货」只能答现在的情况，并写明取数时间。缺货、低库存只算在售、开了库存跟踪的款式。")),
+          triggers: ["库存", "缺货", "断货", "补货", "stock", "inventory", "在庫", "欠品"],
+        },
       ],
       measures: [
         { name: "orders", on: "order", agg: "count", filter: VALID, title: tx(msg("订单数")) },
@@ -184,6 +321,9 @@ export const shopifyPack: PlatformPack = {
         { name: "first_orders", on: "order", agg: "count", filter: `${VALID} && customer_order_index == 1`, title: tx(msg("新客首单数")) },
         { name: "new_customers", on: "customer", agg: "count", title: tx(msg("新客数")) },
         { name: "returning_customers", on: "customer", agg: "count", filter: "orders_count >= 2", title: tx(msg("复购客户数")) },
+        { name: "stock_units", on: "product_variant", agg: "sum", property: "available", filter: `${SELLING} && available > 0`, title: tx(msg("可售库存")) },
+        { name: "out_of_stock_variants", on: "product_variant", agg: "count", filter: `${SELLING} && available <= 0`, title: tx(msg("缺货款数")) },
+        { name: "low_stock_variants", on: "product_variant", agg: "count", filter: `${SELLING} && available > 0 && available <= ${low}`, title: tx(msg("低库存款数")) },
       ],
       metrics: [
         metric(tx, o, { name: "orders", title: msg("订单数"), synonyms: ["单量", "orders", "注文数"], description: msg("期间里的有效订单数，不含测试单和已取消的单。"), type: "simple", measure: "orders", dimensions: orderDims, perspective: "ours", format: "number" }),
@@ -192,6 +332,9 @@ export const shopifyPack: PlatformPack = {
         metric(tx, o, { name: "first_orders", title: msg("新客首单数"), synonyms: ["首单", "first orders", "初回注文"], description: msg("期间里客户的第一笔订单有多少笔，看拉新带来多少新买家。"), type: "simple", measure: "first_orders", dimensions: orderDims, perspective: "ours", format: "number" }),
         metric(tx, o, { name: "new_customers", title: msg("新客数"), synonyms: ["新客", "new customers", "新規顧客"], description: msg("期间里第一次出现的客户数。"), type: "simple", measure: "new_customers", dimensions: ["date"], perspective: "ours", format: "number" }),
         metric(tx, o, { name: "returning_customers", title: msg("复购客户数"), synonyms: ["复购客户", "returning customers", "リピーター"], description: msg("期间里第一次出现、到现在下过至少 2 单的客户数。"), type: "simple", measure: "returning_customers", dimensions: ["date"], perspective: "ours", format: "number" }),
+        metric(tx, o, { name: "stock_units", title: msg("可售库存"), synonyms: ["库存", "库存量", "stock", "inventory", "在庫"], description: msg("在售商品现在还能卖的件数合计（各款式可售数量加起来，实时）。不按日期，问哪天都是现在的数。"), type: "simple", measure: "stock_units", dimensions: variantDims, perspective: "ours", format: "number" }),
+        metric(tx, o, { name: "out_of_stock_variants", title: msg("缺货款数"), synonyms: ["缺货", "断货款数", "out of stock", "欠品数"], description: msg("在售、开了库存跟踪的款式里，现在可售数量是 0 或更少的有几款（实时）。"), type: "simple", measure: "out_of_stock_variants", dimensions: variantDims, perspective: "ours", format: "number" }),
+        metric(tx, o, { name: "low_stock_variants", title: msg("低库存款数"), synonyms: ["低库存", "快断货", "low stock", "在庫僅少"], description: msg("在售、开了库存跟踪的款式里，现在还有货、但可售数量不高于低库存阈值（本体设置，默认 5）的有几款（实时）。"), type: "simple", measure: "low_stock_variants", dimensions: variantDims, perspective: "ours", format: "number" }),
         metric(tx, o, { name: "repeat_rate", title: msg("新客复购率"), synonyms: ["复购率", "repeat rate", "リピート率"], description: msg("期间里的新客有多少后来又买了：复购客户数 ÷ 新客数。"), type: "ratio", numerator: "returning_customers", denominator: "new_customers", dimensions: ["date"], perspective: "ours", format: "percent" }),
       ],
       actions: [],
@@ -201,6 +344,8 @@ export const shopifyPack: PlatformPack = {
     { source: "shopify_shop", items: "/data/shop", required: ["/id", "/ianaTimezone", "/currencyCode"], types: { "/currencyCode": "string" } },
     { source: "shopify_orders", items: "/data/orders/nodes", required: ["/legacyResourceId", "/name", "/createdAt", "/totalPriceSet/shopMoney/amount", "/currencyCode", "/test"], types: { "/totalPriceSet/shopMoney/amount": "string", "/test": "boolean" } },
     { source: "shopify_customers", items: "/data/customers/nodes", required: ["/legacyResourceId", "/createdAt", "/numberOfOrders"], types: { "/numberOfOrders": "string" } },
+    { source: "shopify_products", items: "/data/products/nodes", required: ["/handle", "/title", "/status"], types: { "/handle": "string", "/totalInventory": "number" } },
+    { source: "shopify_variants", items: "/data/productVariants/nodes", required: ["/legacyResourceId", "/product/handle"], types: { "/inventoryQuantity": "number" } },
   ],
   reconcile: [{ measure: "orders", action: "count_orders", input: { variables: { query: `${RANGE_QUERY} test:false -status:cancelled` } }, total: "/data/ordersCount/count", tolerance: 0.02 }],
   backfill: { days: 0, reason: msg("订单按实时读取；退款和取消会改动历史订单，旧日期的数字也可能变。") },
@@ -209,6 +354,7 @@ export const shopifyPack: PlatformPack = {
     { id: "query_cost", text: msg("单次查询成本不能超过 1,000 点，订单每页最多 40 条；一次实时查询最多取 1,000 条订单。") },
     { id: "test_cancelled", text: msg("测试订单和已取消的订单也在列表里，算销售额时要排除（数据包的度量已经排除）。") },
     { id: "pii", text: msg("邮箱等客户信息是个人信息，实时查询时打码，不落盘。") },
+    { id: "inventory", text: msg("商品与库存要 read_products 权限；库存是现在的数，不能按历史日期查；没开库存跟踪的款式数量恒为 0，不算缺货。") },
   ],
   decisions: ["order_revenue_basis", "exclude_test_and_cancelled"],
 };

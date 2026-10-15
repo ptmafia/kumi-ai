@@ -94,8 +94,34 @@ function finish(p: PlatformPack): PlatformPack {
   for (const t of sample.types) for (const s of t.sources ?? []) used.add(s.action);
   for (const s of p.settings) if (s.from) used.add(s.from.action);
   for (const r of p.reconcile ?? []) used.add(r.action);
-  p.requiredActions = [...used].sort();
+  const optional = new Set(p.optionalActions ?? []);
+  p.requiredActions = [...used].filter((a) => !optional.has(a)).sort();
   return p;
+}
+
+/**
+ * 片段里去掉用到这些动作的类型（以及连到它们的关系、挂在它们上的度量 / 指标 / 说明 / 验证规则）：
+ * 集成里没有可选动作时用（例如老的 Shopify 集成只有订单、客户，不带商品与库存）
+ */
+export function withoutActions(def: OntologyDef, actions: string[]): OntologyDef {
+  if (!actions.length) return def;
+  const drop = new Set(def.types.filter((t) => (t.sources ?? []).some((s) => actions.includes(s.action))).map((t) => t.name));
+  if (!drop.size) return def;
+  const measures = def.measures.filter((m) => !drop.has(m.on));
+  const kept = new Set(measures.map((m) => m.name));
+  const metricOk = (m: OntologyDef["metrics"][number]) => {
+    if ("reuse" in m) return true;
+    return [m.measure, m.numerator, m.denominator].every((x) => !x || kept.has(x) || def.metrics.some((o) => !("reuse" in o) && o.name === x && o.name !== m.name));
+  };
+  return {
+    ...def,
+    types: def.types.filter((t) => !drop.has(t.name)),
+    links: def.links.filter((l) => !drop.has(l.from) && !drop.has(l.to)),
+    measures,
+    metrics: def.metrics.filter(metricOk),
+    guidance: def.guidance.filter((g) => !g.on || !drop.has(g.on)),
+    constraints: def.constraints.filter((c) => !drop.has(c.on)),
+  };
 }
 
 export const PACKS: PlatformPack[] = [metaPack, googleAdsPack, shopifyPack, ga4Pack].map(finish);
@@ -127,6 +153,8 @@ export type ApplyPackResult = {
   /** 集成里缺的标准读动作、同名但写法不对的 */
   missing: string[];
   mismatched: StandardMismatch[];
+  /** 集成里没有、片段因此没带相应类型的可选动作（补上就能多带，例如 Shopify 的商品与库存） */
+  optionalMissing: string[];
   problems: PackProblem[];
 };
 
@@ -149,8 +177,10 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
   const slug = integration?.data.slug || STANDARD_PLATFORMS[platform].slug;
   const merged: Record<string, string> = { ...packSettingDefaults(platform) };
   for (const [k, v] of Object.entries(settings)) if (typeof v === "string" && v.trim()) merged[k] = v;
-  const fragment = pack.fragment({ integration: slug, settings: merged, locale, timezone: opts.timezone, currency: opts.currency });
+  let fragment = pack.fragment({ integration: slug, settings: merged, locale, timezone: opts.timezone, currency: opts.currency });
   const problems: PackProblem[] = [];
+  const optional = pack.optionalActions ?? [];
+  let optionalMissing: string[] = [];
   const actionsText = (xs: string[]) => xs.join(", ");
   let missing: string[] = [...pack.requiredActions];
   let mismatched: StandardMismatch[] = [];
@@ -159,11 +189,14 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
     problems.push({
       code: "integration_missing",
       message: msg("还没有接入 {platform}：让 Kumi 接入（按标准读动作 {actions} 建），连接账号后就能用"),
-      params: { platform: label, actions: actionsText(pack.requiredActions) },
-      next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions] },
+      params: { platform: label, actions: actionsText([...pack.requiredActions, ...optional]) },
+      next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions, ...optional] },
     });
   } else {
     const chk = checkStandardActions(platform, integration.data.actions ?? []);
+    // 可选动作缺了或写法不对：不挡套用，片段里不带用到它们的类型
+    optionalMissing = optional.filter((a) => chk.missing.includes(a) || chk.mismatched.some((m) => m.name === a)).sort();
+    fragment = withoutActions(fragment, optionalMissing);
     missing = chk.missing.filter((a) => pack.requiredActions.includes(a)).sort();
     mismatched = chk.mismatched.filter((m) => pack.requiredActions.includes(m.name));
     const name = integration.name;
@@ -207,7 +240,7 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
         params: { platform: label, setting: translate(locale, s.title), help: translate(locale, s.help) },
         next: { kind: "settings", setting: s.key },
       });
-  return { platform, fragment, settings: merged, missing, mismatched, problems };
+  return { platform, fragment, settings: merged, missing, mismatched, optionalMissing, problems };
 }
 
 // ---------------------------------------------------------------- 样本

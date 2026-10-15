@@ -42,6 +42,8 @@ export type PlatformSource = {
   /** 接通前还缺什么（按处理顺序）；空 = 已就绪 */
   problems: PackProblem[];
   ready: boolean;
+  /** 选中的集成里没有的可选标准读动作（不挡套用；用到它们的类型不放进本体，补上后再套一次就有） */
+  optionalMissing: string[];
 };
 
 type Integ = Resource<IntegrationConfig>;
@@ -124,6 +126,7 @@ export async function platformSources(ctx: Context, opts: PlatformSourcesOptions
       candidates,
       problems: r.problems,
       ready: r.problems.length === 0,
+      optionalMissing: r.optionalMissing,
     };
   });
 }

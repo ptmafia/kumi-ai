@@ -25,8 +25,8 @@ test("按钮文字：缺集成「接入数据」，只缺动作「让 Kumi 补�
 
 test("预填：缺集成时就是 integrationPrefill（数据包给的动作）；只缺动作时开头同「让 AI 接着完善」、写明在这个集成上补", () => {
   const miss = applyPack("shopify", null, {}).problems[0].next as { kind: "build_integration"; integration: string; actions: string[] };
-  assert.equal(buildPrefill(miss, null, null), integrationPrefill([{ slug: "shopify", actions: ["count_orders", "get_shop", "list_customers", "list_orders"] }]));
-  assert.equal(buildPrefill(miss, null, null), "接入 shopify，给本体用：按标准读动作 count_orders、get_shop、list_customers、list_orders 建");
+  assert.equal(buildPrefill(miss, null, null), integrationPrefill([{ slug: "shopify", actions: ["count_orders", "get_shop", "list_customers", "list_orders", "list_product_variants", "list_products"] }]));
+  assert.equal(buildPrefill(miss, null, null), "接入 shopify，给本体用：按标准读动作 count_orders、get_shop、list_customers、list_orders、list_product_variants、list_products 建");
   const text = addActionsPrefill({ integrationId: "integration_9", integration: "fb-xyz", name: "我们的脸书", actions: ["get_insights", "list_campaigns"] });
   assert.ok(text.startsWith(refinePrompt({ id: "integration_9", name: "我们的脸书" })));
   assert.match(text, /get_insights、list_campaigns/);

@@ -62,6 +62,20 @@ test("按最近使用淘汰：最多 100 个", () => {
   assert.equal(cacheGet("k0")?.value, 0);
 });
 
+test("内存上限：合计超过 10 万行时淘汰最久没用的；单个结果超过上限不缓存", () => {
+  const gen = liveGeneration("w");
+  cachePut("w", "a", 1, { at: Date.now(), ttlMs: 60_000, gen, rows: 60_000 });
+  cachePut("w", "b", 2, { at: Date.now(), ttlMs: 60_000, gen, rows: 30_000 });
+  assert.equal(cacheGet("a")?.value, 1);
+  cachePut("w", "c", 3, { at: Date.now(), ttlMs: 60_000, gen, rows: 30_000 });
+  assert.equal(cacheGet("b"), null, "b 最久没用，被淘汰");
+  assert.equal(cacheGet("a")?.value, 1);
+  assert.equal(cacheGet("c")?.value, 3);
+  cachePut("w", "huge", 4, { at: Date.now(), ttlMs: 60_000, gen, rows: 100_001 });
+  assert.equal(cacheGet("huge"), null);
+  assert.equal(cacheGet("a")?.value, 1, "超大的不挤掉别的");
+});
+
 test("同查询合并：并发 5 个只跑一次；一个调用方取消只让它自己退出，其余照常拿到结果", async () => {
   let runs = 0;
   let innerAborted = false;

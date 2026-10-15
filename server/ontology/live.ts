@@ -841,7 +841,7 @@ async function fetchLiveCached(ctx: Context, rt: OntologyRuntime, t: ObjectTypeD
     if (cacheable(res)) {
       // 日期范围含今天：今天的数还在变，缓存短一些
       const today = dateInZone(Date.now(), tz);
-      cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen });
+      cachePut(ws, key, res, { at: res.fetchedAt, ttlMs: res.range && res.range.to >= today ? liveCacheTodayTtlMs() : ttl, gen, rows: res.rows.length });
     }
     return res;
   });

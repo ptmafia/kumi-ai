@@ -314,7 +314,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const r = await createRule(asUser(t.ctx), prep.ontologyId, prep.draft, { mode: "tool", ...(baseline ? { baseline } : {}) });
         return done(r, {
           sentence: ruleSentence(r, { def: unitOf(prep.checked.rt, r.ontologyId)?.def ?? prep.checked.rt.core!.def, core: prep.checked.rt.core?.def ?? null }, localeOf(t), { agent: prep.agentName }),
-          next: "用户已在确认卡上确认，规则已建好并开始运行（不要再说「等你确认后生效」）。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
+          next: "用户已在确认卡上确认，规则已建好、已生效并开始运行（不要再说「等你确认后生效」「核对一下就能生效」）。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
         });
       },
     } as unknown as KumiTool<ToolContext>,
@@ -330,7 +330,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const rule = await getRule(asUser(t.ctx), p.id);
         const prep = await prepare(t, { ...p, when: p.when ?? rule.when }, { existing: rule });
         const r = await updateRule(asUser(t.ctx), rule.id, { title: p.title, when: prep.draft.when, check: prep.draft.check, then: prep.draft.then, ...(p.limits ? { limits: p.limits } : {}) });
-        return done(r, { next: "已改好。用一句话告诉用户改了什么。" });
+        return done(r, { next: "用户已在确认卡上确认，规则已改好并已生效（不要再说「确认后生效」「核对一下就能生效」）。用一句话告诉用户改了什么。" });
       },
     } as unknown as KumiTool<ToolContext>,
     {
@@ -343,7 +343,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         await kit.check(t, context);
         await refuseEval(t);
         const r = await setRuleStatus(asUser(t.ctx), p.id, p.resume ? "active" : "paused");
-        return done(r, { next: p.resume ? "已恢复运行。" : "已暂停：到点不再检查。要恢复可以在本体概览「管理 → 自动规则」里打开开关。" });
+        return done(r, { next: p.resume ? "用户已在确认卡上确认，已恢复运行、已生效（不要再说「确认后生效」）。" : "用户已在确认卡上确认，已暂停并已生效：到点不再检查（不要再说「确认后生效」）。要恢复可以在本体概览「管理 → 自动规则」里打开开关。" });
       },
     } as unknown as KumiTool<ToolContext>,
     {

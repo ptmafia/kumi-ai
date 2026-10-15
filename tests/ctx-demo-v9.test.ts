@@ -391,15 +391,47 @@ test("「如果主推商品「Regina…」缺货了就提醒我」：规则只�
   assert.match(msgSay(d.sentence, "zh"), /这件商品现在的可售库存/, msgSay(d.sentence, "zh"));
   assert.deepEqual(d.watching, [{ type: "商品", title: REGINA, key: "boots-reginapro-black", stock: 2583 }]);
   assert.equal(d.current.count, 0, "现在有货：没有符合的");
+  // 库存只有当前值：不按历史回测，写现在的状态
+  assert.ok(d.backtest && "currentOnly" in d.backtest, JSON.stringify(d.backtest));
+  assert.equal(msgSay(d.backtest.currentOnly, "zh"), "库存只有当前值，没法按历史回测；现在可售 2,583 件，不满足条件");
+  const { backtestLine } = await import("../src/features/cards/bodies/ontologyRuleModel.ts");
+  assert.doesNotMatch(backtestLine(d.backtest)!.text, /一次也不会提醒/);
   assert.equal(fullScans().length, 0, "不翻全店款式：" + JSON.stringify(shopifyCalls()));
   assert.ok(fake.callsOf("shopify").every((c) => /handle:boots-reginapro-black/.test(String(c.body?.variables?.query ?? ""))), JSON.stringify(shopifyCalls()));
   const ok = await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });
   assert.equal(ok.status, 200, ok.text);
   assert.equal((await app.waitRun(r.body.runId)).status, "completed");
-  assert.match(ruleResult.next, /已建好并开始运行/);
+  assert.match(ruleResult.next, /已生效并开始运行/);
   assert.match(ruleResult.next, /不要再说「等你确认后生效」/);
   const rule = (await repo(OntoRules).find({ where: { workspaceId: ws } })).map(R.ruleRecordOf).find((x) => "where" in x.when && x.when.type === "product")!;
   assert.ok(rule, "建好了只盯商品的规则");
+  // 改阈值、暂停：确认后的结果写明已经生效（回答不能再说「确认后生效」）
+  let upd: any = null;
+  let paused: any = null;
+  model.setScript("v9-model", (i: ScriptInput) => {
+    const n = i.toolResults.length;
+    if (n === 0) return { calls: [{ id: "u0", name: "update_rule", args: { id: rule.id, when: { type: "product", where: "handle == 'boots-reginapro-black' && stock() <= 10" } } }] };
+    if (n === 1) {
+      upd = jsonOf(i.toolResults[0].content);
+      return { calls: [{ id: "u1", name: "pause_rule", args: { id: rule.id } }] };
+    }
+    paused = jsonOf(i.toolResults[1].content);
+    return { text: "好的。" };
+  });
+  const r2 = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "阈值改成 10 件，然后先暂停" });
+  const w1 = await app.waitRun(r2.body.runId, (x: any) => x.status === "awaiting_approval" || !["running"].includes(x.status));
+  assert.equal(w1.status, "awaiting_approval", w1.error);
+  assert.ok("currentOnly" in w1.actions[0].preview.data.backtest, "改规则的卡也不按历史回测");
+  await app.request(`/actions/${w1.actions[0].id}/decision`, "POST", { approved: true });
+  const w2 = await app.waitRun(r2.body.runId, (x: any) => (x.status === "awaiting_approval" && x.actions.some((a: any) => a.id !== w1.actions[0].id)) || !["running", "awaiting_approval"].includes(x.status));
+  const pending = w2.actions.find((a: any) => a.id !== w1.actions[0].id);
+  assert.ok(pending, JSON.stringify(w2));
+  await app.request(`/actions/${pending.id}/decision`, "POST", { approved: true });
+  assert.equal((await app.waitRun(r2.body.runId)).status, "completed");
+  assert.match(upd.next, /已生效/);
+  assert.match(upd.next, /不要再说/);
+  assert.match(paused.next, /已生效/);
+  await app.request(`/ontology/rules/${rule.id}`, "PATCH", { status: "active" });
   // 别的商品缺货（棕色两款都 0）：不提醒；黑色全卖完：提醒这一件
   const setQty = (pid: string, q: number) => fake.shopify.variants.filter((v) => v.product.legacyResourceId === pid).forEach((v) => Object.assign(v, { inventoryQuantity: q, availableForSale: q > 0 }));
   const sys = { workspaceId: ws, userId: "system", role: "owner" as const, system: true };
@@ -417,4 +449,27 @@ test("「如果主推商品「Regina…」缺货了就提醒我」：规则只�
   assert.deepEqual(notes.at(-1).items.map((x: any) => x.title), [REGINA]);
   setQty("9101", 1000);
   setQty("9103", 3);
+});
+
+test("本轮的确认卡已经确认，回答却说「确认后生效」「核对一下就能生效」：运行保护请它改写；没确认过卡时不管", async () => {
+  const lg = await import("../server/engine/loop-guard.ts");
+  assert.ok(lg.claimsPendingConfirm("规则阈值已经改成 10 件了，你在确认卡上核对一下就能生效。"));
+  assert.ok(lg.claimsPendingConfirm("等你确认后，这条规则就会开始运行。"));
+  assert.ok(lg.claimsPendingConfirm("It will take effect once you confirm."));
+  assert.ok(lg.claimsPendingConfirm("確認後に有効になります。"));
+  assert.ok(!lg.claimsPendingConfirm("你已经确认，规则已生效，明天 9:00 第一次检查。"));
+  assert.ok(!lg.claimsPendingConfirm("阈值改成 10 件了，已生效。"));
+  const mk = (id: string) => ({ runId: id, tc: { labels: new Map([["update_rule", "x"]]), approvalPolicy: new Map([["update_rule", () => true]]), showCard: true, askUser: "on" }, locale: "zh" }) as never;
+  const msgs = [{ role: "user", content: "阈值改成 10" }, { role: "assistant", content: [{ type: "text", text: "阈值已改成 10 件，你在确认卡上核对一下就能生效。" }], stopReason: "stop" }] as never;
+  const rec = mk("r-confirmed");
+  lg.guardOf(rec).approved.add("call-1");
+  const n = lg.askNudgeFor(rec, msgs);
+  assert.equal(n?.kind, "confirmedCard");
+  assert.match(n!.content, /已经确认/);
+  const { isRewriteNudgeText } = await import("../server/engine/durable/run-state.ts");
+  assert.ok(isRewriteNudgeText(n!.content));
+  const { guardNotices, NOTICE_REWRITE } = await import("../shared/run-guard.ts");
+  assert.deepEqual(guardNotices({ toolNudged: "confirmedCard" }), [NOTICE_REWRITE]);
+  // 这一轮没有确认过卡：不按这条提醒
+  assert.notEqual(lg.askNudgeFor(mk("r-none"), msgs)?.kind, "confirmedCard");
 });

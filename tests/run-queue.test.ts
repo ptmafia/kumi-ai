@@ -189,13 +189,14 @@ test("重启后排队恢复：启动收尾不动排队中的运行，队列启�
   const unblock = block("ws_q_a");
   const s = await createSession(a.ctx, agentA, "restart");
   const r = await runWithHarness(a.ctx, agentA, s.id, "重启前排的", { queue: true });
-  unblock();
-  // 模拟进程重启：内存里的排队状态清空，再走一遍启动收尾
+  // 模拟进程重启：内存里的排队状态清空，再走一遍启动收尾。名额还占着时核对（先放开名额的话，前面用例留下的排队轮询
+  // 可能在核对前就把它开始了，pg 上偶发「running ≠ queued」）
   _resetRunQueueForTests();
   const { settleInterruptedRunsAtStartup } = await import("../server/engine/recovery");
   await settleInterruptedRunsAtStartup();
   assert.equal((await runRow(r.runId))?.status, "queued", "启动收尾不把排队中的运行当成中断");
   assert.equal((await repo(Sessions).findOneBy({ id: s.id }))?.activeRun, r.runId);
+  unblock();
   const stop = startRunQueue(50);
   try {
     await settle(r.runId);

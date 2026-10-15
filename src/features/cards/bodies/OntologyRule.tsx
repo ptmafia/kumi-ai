@@ -9,7 +9,7 @@ import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData } from "../../../../shared/ontology/rules";
-import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine } from "./ontologyRuleModel";
+import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine, watchingLine } from "./ontologyRuleModel";
 
 /**
  * 自动规则的确认卡（本体 P1 N7，tc.previews 的 ontology_rule）：一句话 → 试跑「按过去 30 天会提醒 2 次」与每次是谁 →
@@ -40,6 +40,15 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
       <p data-rule-sentence className="m-0 text-ui font-medium break-words text-ink">
         <SayMsg m={data.sentence} />
       </p>
+      {data.watching?.length ? (
+        <ul data-rule-watching className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption break-words text-ink-2">
+          {data.watching.map((w) => (
+            <li key={w.key} data-user-content>
+              {watchingLine(w)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {!pauseOnly && bt && (
         <section aria-label={t("试跑")} data-rule-backtest className="flex min-w-0 flex-col gap-1">
           <p className={cn("m-0 flex items-start gap-1.5 text-caption break-words", bt.failed ? "text-warn-fg" : "text-ink-2")}>

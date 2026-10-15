@@ -13,15 +13,19 @@ process.env.INTEGRATION_TIMEOUT_MS = "5000";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { setupTestDb, teardownTestDb } from "./helpers/db.ts";
-import { startApp } from "./helpers/scripted-model.ts";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
+import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { startFakePlatforms, FAKE_IDS } from "./helpers/fake-ad-platforms.ts";
 
 await setupTestDb("ctx-demo-v9");
+await import("../server/assets/hooks");
+const model = await startScriptedModel();
 const fake = await startFakePlatforms();
 const app = await startApp();
 after(async () => {
+  await stopInflightRuns();
   await app.close();
+  await model.close();
   await fake.close();
   await teardownTestDb();
 });
@@ -50,7 +54,7 @@ const products: P[] = [];
 for (let i = 0; i < 900; i++) products.push({ id: String(20000 + i), handle: `item-${i}`, title: `商品 ${i}`, status: "ACTIVE", qty: [i % 7, 3, 10, 20, 0, 6, 8, 9, 1] });
 // 同名五件排在第 700 位以后（不在商品第一页）
 const reginas: P[] = [
-  { id: "9101", handle: "boots-reginapro-black", title: REGINA, status: "ACTIVE", qty: [1000, 1000, 583, 0, 0] },
+  { id: "9101", handle: "boots-reginapro-black", title: REGINA, status: "ACTIVE", qty: [1000, 1000, 583] },
   { id: "9102", handle: "boots-reginapro-blackrubyred", title: REGINA, status: "ACTIVE", qty: [600, 735, 2, 4] },
   { id: "9103", handle: "boots-reginapro-brown", title: REGINA, status: "ACTIVE", qty: [3, 50] },
   { id: "9104", handle: "boots-reginapro-beige", title: REGINA, status: "ACTIVE", qty: [5, 0, 70] },
@@ -125,8 +129,8 @@ test("现象 1：resolve_entity 选定黑色 → compute_metric(filters: { produ
     const t0 = Date.now();
     const v = await three({ product: black._oid });
     const ms = Date.now() - t0;
-    // black：1000 + 1000 + 583 可售，两款缺货，没有低库存
-    assert.deepEqual(v, { stock_units: 2583, out_of_stock_variants: 2, low_stock_variants: 0 });
+    // black（和演示空间一样）：1000 + 1000 + 583 可售，没有缺货、没有低库存
+    assert.deepEqual(v, { stock_units: 2583, out_of_stock_variants: 0, low_stock_variants: 0 });
     assert.ok(ms < 5000, `要几秒内：${ms}ms`);
     assert.equal(fullScans().length, 0, "不能翻全店");
     assert.deepEqual(shopifyCalls(), ["inv:handle:boots-reginapro-black"], "三个指标只发一次请求：按链接名直接读库存");
@@ -137,7 +141,7 @@ test("现象 1：resolve_entity 选定黑色 → compute_metric(filters: { produ
     // query_objects(where: { product: 对象编号 })：换成外键条件下推，只取这一件的款式
     const q = await fetchLive(ctx, rt, "product_variant", { where: { product: black._oid } });
     assert.deepEqual([...new Set(q.rows.map((r) => r.product_handle))], ["boots-reginapro-black"]);
-    assert.equal(q.rows.length, 5);
+    assert.equal(q.rows.length, 3);
     assert.equal(q.sources[0].via, "get_product_inventory");
     assert.equal(fullScans().length, 0);
     assert.equal(variantCalls().length, 0, "不翻款式");
@@ -153,8 +157,8 @@ test("现象 2：按商品名算——商品里按名称找出五件，再一次
     const t0 = Date.now();
     const v = await three({ product_title: REGINA });
     assert.ok(Date.now() - t0 < 8000, `要几秒内：${Date.now() - t0}ms`);
-    // 在售四件：可售 2583 + 1341 + 53 + 75 = 4052；缺货 2 + 0 + 0 + 1 = 3；低库存 0 + 2（2、4）+ 1（3）+ 1（5）= 4
-    assert.deepEqual(v, { stock_units: 4052, out_of_stock_variants: 3, low_stock_variants: 4 });
+    // 在售四件：可售 2583 + 1341 + 53 + 75 = 4052；缺货 0 + 0 + 0 + 1 = 1；低库存 0 + 2（2、4）+ 1（3）+ 1（5）= 4
+    assert.deepEqual(v, { stock_units: 4052, out_of_stock_variants: 1, low_stock_variants: 4 });
     assert.equal(fullScans().length, 0, "不能翻全店");
     assert.equal(variantCalls().length, 0, "不翻款式");
     // 商品按名称在商品里找（名称不下推：Shopify 的名称搜索按词匹配会漏），找到的五件按编号一次直接读
@@ -171,7 +175,7 @@ test("现象 2（真实写法）：compute_metric(filters: { product: 商品名 
     const t0 = Date.now();
     const v = await three({ product: REGINA });
     assert.ok(Date.now() - t0 < 8000, `要几秒内：${Date.now() - t0}ms`);
-    assert.deepEqual(v, { stock_units: 4052, out_of_stock_variants: 3, low_stock_variants: 4 });
+    assert.deepEqual(v, { stock_units: 4052, out_of_stock_variants: 1, low_stock_variants: 4 });
     assert.equal(fullScans().length, 0, "不能翻全店");
     assert.equal(variantCalls().length, 0, "不翻款式");
     assert.equal(inventoryCalls().length, 1, "三个指标只发一次直接读");
@@ -208,7 +212,7 @@ test("集成里没有 get_product_inventory（老集成）：按商品编号下�
   fresh();
   process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "60000";
   try {
-    assert.deepEqual(await three({ product: black._oid }), { stock_units: 2583, out_of_stock_variants: 2, low_stock_variants: 0 });
+    assert.deepEqual(await three({ product: black._oid }), { stock_units: 2583, out_of_stock_variants: 0, low_stock_variants: 0 });
     assert.equal(inventoryCalls().length, 0);
     assert.equal(fullScans().length, 0, "不能翻全店");
     assert.deepEqual(variantCalls().map((c) => c.body.variables.query), ["product_ids:9101"]);
@@ -249,4 +253,168 @@ test("直接读：一件商品款式超过 100 个时整次改走下推（不拼
     fake.shopify.products.splice(fake.shopify.products.findIndex((p) => p.handle === big.handle), 1);
     fake.shopify.variants.splice(fake.shopify.variants.length - extra.length, extra.length);
   }
+});
+
+// ---------------------------------------------------------------- 只说「主推商品」：脚本化模型按真实复测里的几条路径走
+const created = async (kind: string, name: string, data: unknown, secret?: string) => {
+  const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
+  assert.equal(r.status, 201, r.text);
+  return r.body;
+};
+const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "v9-model", contextWindow: 32000, maxRetries: 0 }, "k");
+const agent = await created("agent", "库存助手", { prompt: "你是投放与库存助手", providerId: provider.id, model: "v9-model", memoryEnabled: false, status: "draft", ontology: { ids: [coreId], actions: [] } });
+const jsonOf = (content: string) => JSON.parse(content.replace(/^\[step:[^\]]+\]\s*/, ""));
+const QUESTION = "主推商品现在库存怎么样？";
+const P = { from: "2026-10-01", to: "2026-10-15" };
+const THREE = ["stock_units", "out_of_stock_variants", "low_stock_variants"];
+
+/** 跑一轮：steps 每一步按前面的工具结果给出要调的工具（一步一个），返回每步的结果 */
+async function run(steps: ((prev: any[]) => { name: string; args: Record<string, unknown> })[]) {
+  const results: any[] = [];
+  model.setScript("v9-model", (i: ScriptInput) => {
+    results.splice(0, Infinity, ...i.toolResults.map((r) => jsonOf(r.content)));
+    const n = i.toolResults.length;
+    if (n < steps.length) {
+      const c = steps[n](results);
+      return { calls: [{ id: `c${n}`, name: c.name, args: c.args }] };
+    }
+    return { text: "好的" };
+  });
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  assert.equal(s.status, 201, s.text);
+  const t0 = Date.now();
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: QUESTION });
+  assert.equal(r.status, 201, r.text);
+  const done = await app.waitRun(r.body.runId);
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  return { results, ms: Date.now() - t0 };
+}
+const totals = (rs: any[]) => Object.fromEntries(rs.map((r) => [r.metric.name, r.total.value]));
+
+test("只说「主推商品」：resolve_entity(「主推商品」) 按本月主推记录直接给出黑色那件（链接名 / 状态 / 库存），三个指标按它算——共 2 次 Shopify 调用、不翻全店，2583 / 0 / 0", async () => {
+  fresh();
+  process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "60000";
+  try {
+    const oid = (prev: any[]) => prev[0].candidates[0]._oid;
+    const { results, ms } = await run([
+      () => ({ name: "resolve_entity", args: { text: "主推商品", context: QUESTION } }),
+      ...THREE.map((m) => (prev: any[]) => ({ name: "compute_metric", args: { metric: m, period: P, filters: { product: oid(prev) } } })),
+    ]);
+    const res = results[0];
+    assert.equal(res.coverage, "full", JSON.stringify(res));
+    assert.equal(res.candidates.length, 1);
+    assert.equal(res.candidates[0].type, "product");
+    assert.equal(res.candidates[0].matchedBy, "context");
+    assert.equal(res.candidates[0].detail["商品链接名"], "boots-reginapro-black");
+    assert.equal(res.candidates[0].detail["商品状态"], "在售");
+    assert.ok(Object.values(res.candidates[0].detail).includes(2583), JSON.stringify(res.candidates[0].detail));
+    assert.match(res.note, /本月主推/);
+    assert.deepEqual(totals(results.slice(1)), { stock_units: 2583, out_of_stock_variants: 0, low_stock_variants: 0 });
+    assert.deepEqual(shopifyCalls(), ["products:handle:boots-reginapro-black", "inv:handle:boots-reginapro-black"]);
+    assert.equal(fullScans().length, 0);
+    assert.ok(ms < 10000, `${ms}ms`);
+  } finally {
+    process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "0";
+  }
+});
+
+test("真实复测的弯路也都快速收敛：按链接名找商品、按「本月主推商品」找主推记录、按主推记录筛、没加筛选直接算——每条都对上黑色那件，不翻全店", async () => {
+  fresh();
+  process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "60000";
+  try {
+    const { results } = await run([
+      // 1. 链接名是商品主键：按主键一次取到
+      () => ({ name: "resolve_entity", args: { text: "boots-reginapro-black", type: "product" } }),
+      // 2. 限定主推记录类型：同样给出记录关联的商品
+      () => ({ name: "resolve_entity", args: { text: "本月主推商品", type: "monthly_featured" } }),
+      // 3. 不限类型按链接名：商品本身排第一
+      () => ({ name: "resolve_entity", args: { text: "boots-reginapro-black" } }),
+      // 4. 按主推记录筛：换成按它关联的商品
+      () => ({ name: "compute_metric", args: { metric: "stock_units", period: P, filters: { monthly_featured: "本月" } } }),
+      // 5. 不加筛选：用户问的是主推商品，自动按主推那件算，不算全店
+      () => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", period: P } }),
+      () => ({ name: "compute_metric", args: { metric: "low_stock_variants", period: P } }),
+    ]);
+    const [byHandle, byRecord, untyped, viaRecord, auto1, auto2] = results;
+    assert.equal(byHandle.coverage, "full", JSON.stringify(byHandle));
+    assert.equal(byHandle.candidates[0].title, REGINA);
+    assert.equal(byHandle.candidates[0].matchedBy, "identifier");
+    assert.equal(byRecord.coverage, "full", JSON.stringify(byRecord));
+    assert.equal(byRecord.candidates[0]._oid, byHandle.candidates[0]._oid);
+    assert.equal(untyped.coverage, "full", JSON.stringify(untyped.candidates.map((c: any) => [c.type, c.title, c.exact])));
+    assert.equal(untyped.candidates[0]._oid, byHandle.candidates[0]._oid);
+    assert.equal(viaRecord.total.value, 2583, JSON.stringify(viaRecord));
+    assert.ok(JSON.stringify(viaRecord.warnings).includes("boots-reginapro-black") || JSON.stringify(viaRecord.warnings).includes("本月主推"), JSON.stringify(viaRecord.warnings));
+    assert.equal(auto1.total.value, 0);
+    assert.equal(auto2.total.value, 0);
+    assert.ok(auto1.answerNotes.some((x: string) => /主推/.test(x)), JSON.stringify(auto1.answerNotes));
+    assert.equal(fullScans().length, 0, "不能翻全店款式：" + JSON.stringify(shopifyCalls()));
+    assert.ok(inventoryCalls().every((q) => q === "handle:boots-reginapro-black"), JSON.stringify(shopifyCalls()));
+    assert.ok(fake.callsOf("shopify").length <= 8, JSON.stringify(shopifyCalls()));
+  } finally {
+    process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "0";
+  }
+});
+
+test("问的是全店（「全店缺货款数」）时照算全店，不被主推记录改掉", async () => {
+  const { metricResult } = await import("../server/ontology/tools.ts");
+  fresh();
+  fake.delayFn.shopify = () => 0;
+  const r = await metricResult(ctx, rt, { metric: "out_of_stock_variants", period: P } as never, { userText: "全店缺货款数是多少？主推商品先不管" });
+  assert.ok((r.total.value ?? 0) > 10);
+  assert.ok(!r.answerNotes.some((x: string) => /主推商品：已按/.test(x)));
+});
+
+test("「如果主推商品「Regina…」缺货了就提醒我」：规则只盯黑色那件（type product、按链接名），确认卡写明盯的是哪件、链接名与现在库存；确认后只在这件缺货时提醒，别的商品缺货不提醒", async () => {
+  await import("../server/ontology/instance-hooks.ts");
+  const { OntoRules, Notifications } = await import("../server/db/entities.ts");
+  const R = await import("../server/ontology/rules.ts");
+  const { msgSay } = await import("../shared/ontology/readable.ts");
+  fresh();
+  let ruleResult: any = null;
+  model.setScript("v9-model", (i: ScriptInput) => {
+    const n = i.toolResults.length;
+    if (n === 0) return { calls: [{ id: "r0", name: "resolve_entity", args: { text: "主推商品", context: i.lastUser } }] };
+    if (n === 1) {
+      const handle = jsonOf(i.toolResults[0].content).candidates[0].detail["商品链接名"];
+      return { calls: [{ id: "r1", name: "create_rule", args: { when: { type: "product", where: `handle == '${handle}' && stock() <= 0` } } }] };
+    }
+    ruleResult = jsonOf(i.toolResults[1].content);
+    return { text: "好的，已经开始盯着了。" };
+  });
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: `如果主推商品「${REGINA}」缺货了就提醒我` });
+  assert.equal(r.status, 201, r.text);
+  const w = await app.waitRun(r.body.runId, (x: any) => x.status === "awaiting_approval" || !["running"].includes(x.status));
+  assert.equal(w.status, "awaiting_approval", w.error);
+  const d = w.actions[0].preview.data;
+  assert.match(msgSay(d.sentence, "zh"), /这件商品现在的可售库存/, msgSay(d.sentence, "zh"));
+  assert.deepEqual(d.watching, [{ type: "商品", title: REGINA, key: "boots-reginapro-black", stock: 2583 }]);
+  assert.equal(d.current.count, 0, "现在有货：没有符合的");
+  assert.equal(fullScans().length, 0, "不翻全店款式：" + JSON.stringify(shopifyCalls()));
+  assert.ok(fake.callsOf("shopify").every((c) => /handle:boots-reginapro-black/.test(String(c.body?.variables?.query ?? ""))), JSON.stringify(shopifyCalls()));
+  const ok = await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal((await app.waitRun(r.body.runId)).status, "completed");
+  assert.match(ruleResult.next, /已建好并开始运行/);
+  assert.match(ruleResult.next, /不要再说「等你确认后生效」/);
+  const rule = (await repo(OntoRules).find({ where: { workspaceId: ws } })).map(R.ruleRecordOf).find((x) => "where" in x.when && x.when.type === "product")!;
+  assert.ok(rule, "建好了只盯商品的规则");
+  // 别的商品缺货（棕色两款都 0）：不提醒；黑色全卖完：提醒这一件
+  const setQty = (pid: string, q: number) => fake.shopify.variants.filter((v) => v.product.legacyResourceId === pid).forEach((v) => Object.assign(v, { inventoryQuantity: q, availableForSale: q > 0 }));
+  const sys = { workspaceId: ws, userId: "system", role: "owner" as const, system: true };
+  setQty("9103", 0);
+  invalidateLiveCache(ws);
+  let clock = Date.now() + 86_400_000;
+  await repo(OntoRules).update({ id: rule.id }, { nextCheckAt: clock });
+  assert.equal((await R.checkDueRules(sys, coreId, clock)).fired, 0, "别的商品缺货不提醒");
+  setQty("9101", 0);
+  invalidateLiveCache(ws);
+  clock += 86_400_000;
+  await repo(OntoRules).update({ id: rule.id }, { nextCheckAt: clock });
+  assert.equal((await R.checkDueRules(sys, coreId, clock)).fired, 1);
+  const notes = (await repo(Notifications).find({ where: { workspaceId: ws, kind: "ontology_rule" } })).map((n) => JSON.parse(n.data));
+  assert.deepEqual(notes.at(-1).items.map((x: any) => x.title), [REGINA]);
+  setQty("9101", 1000);
+  setQty("9103", 3);
 });

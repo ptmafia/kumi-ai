@@ -24,7 +24,7 @@ import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { computeMetric, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -758,6 +758,29 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
   const rolling = /(最近|过去|近)\s*(7|七)\s*天|\blast 7 days\b|直近\s*7\s*日/i.test(o.userText ?? "");
   const weekFixed = said === "last_week" && params.period === "last_7_days" && !rolling;
   if (weekFixed) params = { ...params, period: "last_week" };
+  // 用户问的是「主推商品」、模型却没加筛选（会去算全店）：按今天生效的主推记录自动换成按那件商品算。用户明说全店 / 所有商品时照算全店
+  let featuredAuto = false;
+  if (!params.filters && !params.groupBy?.length && o.userText && !/全店|全部商品|所有商品|整店|全体|全商品|all products|whole store|store-wide/i.test(o.userText)) {
+    const { featuredTypes, saysFeatured } = await import("./context/retrieve.ts");
+    if (saysFeatured(o.userText)) {
+      const onType = (() => {
+        try {
+          const m = findMetric(rt, params.metric);
+          return measureOf(rt, m, (m.def.measure ?? m.def.numerator)!)?.onType;
+        } catch {
+          return undefined;
+        }
+      })();
+      for (const ft of onType ? featuredTypes(rt) : []) {
+        const swap = await contextFilters(asUser(ctx), rt, onType!, { [ft.name]: true }, o.signal).catch(() => null);
+        if (swap) {
+          params = { ...params, filters: swap.filters };
+          featuredAuto = true;
+          break;
+        }
+      }
+    }
+  }
   const res = await computeMetric(asUser(ctx), rt, {
     metric: params.metric,
     period: params.period,
@@ -801,6 +824,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     source: metricSourceLabel(res.provenance, o.locale ?? "zh"),
     ...(valueRanks ?? {}),
     answerNotes: [
+      ...(featuredAuto ? [zh("用户问的是主推商品：已按今天生效的主推记录只算那件商品（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
       ...metricAnswerNotes(res),
       ...(params.period === "last_week" || params.period === "this_week"
         ? [
@@ -887,8 +911,63 @@ export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string
   return hit ? { slug: hit.slug, title: hit.title } : null;
 }
 
+/**
+ * 要找的文字本身说的是「主推」（主推商品、本月主推、今月の推し…）、类型没限定或限定的是主推记录 / 它关联的类型：
+ * 取今天还在生效的主推记录，返回记录关联的对象（商品）作候选。没有主推记录、也没对上任何对象时返回 null（照常按名称找）
+ */
+async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, signal?: AbortSignal) {
+  const { featuredObjects, featuredTypes, saysFeatured } = await import("./context/retrieve.ts");
+  if (!saysFeatured(params.text)) return null;
+  const fts = featuredTypes(rt);
+  if (!fts.length) return null;
+  const asked = params.type ? rt.types.get(params.type) : undefined;
+  const isFeaturedType = !!asked && fts.some((t) => t.name === asked.name);
+  const relatedTarget = !!asked && fts.some((t) => (t.context?.relates ?? []).some((r) => !r.match && r.type === asked.name));
+  if (params.type && !isFeaturedType && !relatedTarget) return null;
+  const objs = await featuredObjects(asUser(ctx), rt, { ...(isFeaturedType ? { contextType: asked!.name } : {}), ...(relatedTarget ? { targetType: asked!.name } : {}), signal });
+  // 主推的对象优先给商品这类实体（不是背景记录、不是广告活动），同一类型的放一起
+  const entities = objs.filter((x) => rt.types.get(x.type)?.kind === "entity");
+  const list = (entities.length ? entities : objs).slice(0, Math.max(1, Math.min(20, params.limit ?? 5)));
+  if (!list.length) return null;
+  const { detailOf } = await import("./resolve.ts");
+  const candidates = list.map((x) => {
+    const t = rt.types.get(x.type)!;
+    return { _oid: String(x.row._oid), type: t.name, typeTitle: t.title, title: String(x.row[t.titleProperty] ?? x.row._key ?? ""), score: 1, matchedBy: "context" as const, mode: (t.origin === "native" ? "stored" : "live") as "stored" | "live", exact: true, detail: detailOf(t, x.row) };
+  });
+  const one = candidates.length === 1;
+  const res: ResolveResult = { candidates, confident: one, coverage: one ? "full" : "partial", ambiguous: !one, warnings: [] };
+  const first = list[0];
+  return {
+    res,
+    scenario: null,
+    out: {
+      text: params.text,
+      candidates,
+      coverage: res.coverage,
+      ambiguous: res.ambiguous,
+      confident: res.confident,
+      featured: { record: first.record, cite: first.cite },
+      note: one
+        ? zh("「{text}」按{cite}是这件{type}：{title}（{detail}）。直接用它的 _oid 算（compute_metric 的 filters 写 { {type}: _oid }，query_objects 的 where 写 { _oid }），不要先算全店；回答里写明是按这条记录定的", {
+            text: params.text,
+            cite: first.cite,
+            type: candidates[0].type,
+            title: candidates[0].title,
+            detail: Object.values(candidates[0].detail ?? {}).join(" · "),
+          })
+        : zh("「{text}」按团队记下的主推记录对上了 {n} 件：用 ask_user 让用户选（选项照写 detail），选了以后用那件的 _oid 算；不要先算全店", { text: params.text, n: candidates.length }),
+    },
+  };
+}
+
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
 export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
+  // 「主推商品」「本月主推」「这个月主推的那款」：按团队记下的主推记录直接给出它关联的对象（带链接名、状态、库存），不按名称满库找
+  const direct = await featuredResolve(ctx, rt, params, o.signal).catch((e) => {
+    if (o.signal?.aborted) throw e;
+    return null;
+  });
+  if (direct) return direct;
   let res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
   // 同名分不出、用户说的是「主推」那件：按团队记下的主推记录定（记录里写了其中一件的链接名 / 编号），不再让用户选
   let featured: { oid: string; cite: string } | null = null;
@@ -1064,6 +1143,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
       "同名的候选带 detail（编号 / 链接名、状态、库存等区分字段）：提问卡每个选项照写 detail 里的这些（「boots-reginapro-black · 在售 · 库存 2583」），不要只写「第 1 个同名」；" +
       "用户选了以后一直用那个候选的 _oid（compute_metric 的 filters 写 { 类型名: _oid }，例如 { product: _oid }；query_objects 的 where 写 { _oid }），不要再按名称算，状态照 detail 写、不要猜。" +
+      "用户说「主推商品」「本月主推」「这个月主推的那款」时，text 直接写这句话（例如「主推商品」），会按团队记下的主推记录给出它关联的商品（matchedBy 为 context，带链接名、状态、库存）；链接名、编号也可以直接作 text 查。" +
       "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: withOntology(resolveParams),
     executionMode: "sequential",
@@ -1144,6 +1224,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     label: ONTOLOGY_TOOL_LABELS.compute_metric,
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
+      "问某件商品（或主推商品）的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）时自动换成按它关联的商品算。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +
       '卡片里的数字用 $ref 引用这次结果，例如 { "$ref": "<这次的 id>#/rows/0/value" }、{ "$ref": "<id>#/total/value" }。' +

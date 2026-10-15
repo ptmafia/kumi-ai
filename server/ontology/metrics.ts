@@ -1119,6 +1119,46 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
  * 算一个指标。period 是 { from, to }（YYYY-MM-DD，含两端，按指标时区）或预设（last_7_days…）；groupBy 只能用指标声明的维度；
  * grain 给了就按 date 分桶（自动加进 groupBy）。暂不可算的指标抛 400 metric_unavailable。
  */
+const CONTEXT_FILTER_NOTE = msg("按「{record}」换成按{type}「{title}」筛");
+
+/**
+ * 筛选写的是「主推」类背景记录（{ monthly_featured: <记录 _oid> }，或写 true / 「本月」表示今天还在生效的）：
+ * 换成按记录关联的对象筛（{ product: <商品 _oid> }），不报「不能按 monthly_featured 筛选」。没有可换的返回 null
+ */
+export async function contextFilters(
+  ctx: Context,
+  rt: OntologyRuntime,
+  onType: string,
+  filters: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<{ filters: Record<string, unknown>; notes: Note[] } | null> {
+  const { featuredObjects, featuredTypes } = await import("./context/retrieve.ts");
+  const fts = featuredTypes(rt);
+  if (!fts.length) return null;
+  let out: Record<string, unknown> | null = null;
+  const notes: Note[] = [];
+  for (const [k, v] of Object.entries(filters)) {
+    if (resolveDimension(rt, onType, k) || rt.types.get(onType)?.properties.some((p) => p.name === k)) continue;
+    const ft = fts.find((t) => t.name === k || t.title === k || (t.synonyms ?? []).includes(k));
+    if (!ft) continue;
+    const recordOids = filterValues(v).map(String).filter(isOid);
+    const objs = await featuredObjects(ctx, rt, { contextType: ft.name, ...(recordOids.length ? { recordOids } : {}), signal });
+    for (const target of [...new Set(objs.map((x) => x.type))]) {
+      const d = resolveDimension(rt, onType, target);
+      if (!d || d.kind !== "path") continue;
+      const hits = objs.filter((x) => x.type === target);
+      out = { ...(out ?? filters) };
+      delete out[k];
+      const ids = hits.map((x) => String(x.row._oid));
+      out[target] = ids.length === 1 ? ids[0] : ids;
+      const tt = rt.types.get(target)!;
+      notes.push({ message: CONTEXT_FILTER_NOTE, params: { record: hits[0].cite, type: tt.title || tt.name, title: hits.map((x) => String(x.row[tt.titleProperty] ?? x.row._key ?? "")).join("、") } });
+      break;
+    }
+  }
+  return out ? { filters: out, notes } : null;
+}
+
 export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: MetricInput): Promise<MetricResult> {
   const m = findMetric(rt, input.metric);
   assertAvailable(rt, m);
@@ -1159,6 +1199,9 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
       throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).join(", ") }, code: "bad_group_by" });
     if (!aligned(g)) throw crossDimError(rt, m, cross!, g, "group");
   }
+  // 筛选写的是主推记录：换成按它关联的商品筛
+  const ctxSwap = input.filters ? await contextFilters(ctx, rt, base.onType, input.filters, input.signal) : null;
+  if (ctxSwap) input = { ...input, filters: ctxSwap.filters };
   if (cross)
     for (const k of Object.keys(input.filters ?? {}))
       if (k !== "segment" && (k === "_oid" || !resolveDimension(rt, base.onType, k) || !aligned(k))) throw crossDimError(rt, m, cross, k, "filter");
@@ -1184,6 +1227,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const reason = f.truncated ? f.coverage?.reason : undefined;
   const warnings = f.warnings.filter((w) => !(reason === "deadline" && w.message === LIVE_SLOW_WARNING) && !(reason === "partial" && LIVE_PARTIAL_WARNINGS.includes(w.message)));
   if (seg?.truncated) warnings.push({ message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } });
+  if (ctxSwap) warnings.push(...ctxSwap.notes);
   if (f.truncated) warnings.unshift(truncationWarning(f.coverage));
   const out: MetricResult = {
     metric: { name: m.name, version: def.version ?? 1, title: def.title, summary: def.description, perspective: def.perspective, scope: m.scope, ...(m.scenarioTitle ? { scenarioTitle: m.scenarioTitle } : {}), ...(def.variantLabel ? { variantLabel: def.variantLabel } : {}), format: def.format, type: def.type },

@@ -37,6 +37,12 @@ export function currentLine(c: RulePreviewData["current"]): string | null {
 }
 
 /** 数据从哪来 */
+/** 盯的是哪件：「只盯这件商品：「[Regina Pro] …」（链接名 boots-reginapro-black），现在可售 2,583 件」 */
+export function watchingLine(w: NonNullable<RulePreviewData["watching"]>[number]): string {
+  const stock = w.stock === undefined ? "" : w.stock === null ? t("，现在的库存取不到") : t("，现在可售 {n} 件", { n: w.stock.toLocaleString() });
+  return t("只盯这件{type}：「{title}」（链接名 {key}）", { type: w.type, title: w.title, key: w.key }) + stock;
+}
+
 export function sourcesLine(s: RulePreviewData["sources"]): string | null {
   if (!s) return null;
   if ("native" in s) return t("读 Kumi 里的数据，不调用广告平台");

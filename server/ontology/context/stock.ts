@@ -216,6 +216,23 @@ export async function campaignStock(ctx: Context, rt: OntologyRuntime, campaigns
   return { items, threshold, fetchedAt: cat.fetchedAt, errors: [...new Set(errors)] };
 }
 
+/**
+ * 几件商品（按链接名）各自现在的库存：规则条件里商品自己的 stock()（「主推商品「…」缺货就提醒我」只盯这件）。
+ * 一次直接读这几件商品的款式（集成里有 get_product_inventory 时一次调用）；取不到的商品不在结果里
+ */
+export async function productStocks(ctx: Context, rt: OntologyRuntime, handles: string[], o: { signal?: AbortSignal } = {}): Promise<{ stocks: Map<string, ProductStock>; threshold: number; errors: string[] }> {
+  const threshold = lowStockThreshold(rt.settings.values);
+  const stocks = new Map<string, ProductStock>();
+  const want = [...new Set(handles.map(norm).filter(Boolean))];
+  if (!want.length || !stockReady(rt)) return { stocks, threshold, errors: [] };
+  const cat = await productCatalog(ctx, rt, { ...o, handles: want });
+  for (const h of want) {
+    const p = cat.products.find((x) => x.handle === h);
+    if (p) stocks.set(h, stockOf(p, cat.variants, threshold, "mapping", ""));
+  }
+  return { stocks, threshold, errors: cat.errors };
+}
+
 /** 给人和模型看的一句话：「新品种草 D」的主推商品「亚麻衬衫」现在缺货（2 个款式都是 0，按落地页对上） */
 export function stockSentence(s: CampaignStock, threshold: number): string | null {
   const bad = s.products.filter((p) => p.level === "out" || p.level === "low");

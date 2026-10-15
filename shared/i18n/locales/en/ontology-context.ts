@@ -197,8 +197,13 @@ const dict: Record<string, string> = {
   "目标类背景信息「{type}」要写哪个属性是指标、哪个是目标值": "Goal background info \"{type}\" must say which property is the metric and which is the target value",
   "背景信息「{type}」的同步来源不完整": "The sync source of background info \"{type}\" is incomplete",
   "segment::主推商品现在的可售库存": "segment::the featured product's current available stock",
+  "segment::这件商品现在的可售库存": "segment::the product's current available stock",
   "解释某段时间、某个地区的转化、花费为什么变了时，看同期的天气、节假日和热点；只当资料，写出处、说「可能有关」。": "When explaining why conversions or spend changed for a period or region, check the weather, holidays and trending topics at the same time; treat them as reference only, cite the source and say \"may be related\".",
   "背景信息「{type}」的出处链接属性「{name}」不存在": "Background info \"{type}\" has no source-link property \"{name}\"",
   "「{type}」没有属性「{name}」（可以按：{names}）": "\"{type}\" has no property \"{name}\" (you can use: {names})",
+  "按「{record}」换成按{type}「{title}」筛": "Per {record}, filtered by {type} \"{title}\" instead",
+  "，现在的库存取不到": "; current stock unavailable",
+  "，现在可售 {n} 件": "; {n} available now",
+  "只盯这件{type}：「{title}」（链接名 {key}）": "Watching only this {type}: \"{title}\" (handle {key})",
 };
 export default dict;

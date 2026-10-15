@@ -143,7 +143,7 @@ test("分类：新加一类背景信息（没有个人信息）是 auto；带个
   assert.equal(add({ ...plain, name: "plain_native" }), "review");
 });
 
-test("表达式 stock()：只在广告活动的分群 / 规则里能用；求值取预取的值，没有时是 null（比较为假）；句子写「主推商品现在的可售库存」", async () => {
+test("表达式 stock()：只在广告活动（主推商品的库存）与商品（这件商品的库存）的分群 / 规则里能用；求值取预取的值，没有时是 null（比较为假）；句子写「主推商品现在的可售库存」", async () => {
   const { lintExpr, parseExpr, evalBool } = await import("../shared/ontology/expr.ts");
   assert.deepEqual(lintExpr("stock() <= 0", { props: {}, stock: true }, "boolean"), []);
   assert.match(String(lintExpr("stock() <= 0", { props: {}, metrics: [] }, "boolean")[0]?.message), /这里不能用/);
@@ -155,10 +155,12 @@ test("表达式 stock()：只在广告活动的分群 / 规则里能用；求值
   const def = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", shopify: "shopify" }, settings: {}, locale: "zh", timezone: "UTC", currency: "USD" });
   assert.equal(segmentSentence({ on: "campaign", where: "stock() <= 0" }, { def, core: null }, "zh"), "主推商品现在的可售库存不高于 0 的广告活动");
   assert.deepEqual(segmentKnobs({ on: "campaign", where: "stock() <= 10" }, { def, core: null }, "zh").map((k) => [k.label, k.value]), [["主推商品现在的可售库存", 10]]);
-  // 分群定义：只有广告活动能写 stock()
-  const ok = { ...def, segments: [{ name: "oos", title: "缺货", on: "campaign", where: "stock() <= 0" }] };
+  // 商品上的 stock() 是这件商品自己的库存（规则只盯点名的那件）
+  assert.equal(segmentSentence({ on: "product", where: "stock() <= 0" }, { def, core: null }, "zh"), "这件商品现在的可售库存不高于 0 的商品");
+  // 分群定义：广告活动与商品能写 stock()，别的类型不能
+  const ok = { ...def, segments: [{ name: "oos", title: "缺货", on: "campaign", where: "stock() <= 0" }, { name: "oos_p", title: "商品缺货", on: "product", where: "handle == 'linen-shirt' && stock() <= 0" }] };
   assert.deepEqual(validateDef(ok).filter((i) => i.severity === "error"), []);
-  const wrong = { ...def, segments: [{ name: "oos", title: "缺货", on: "product", where: "stock() <= 0" }] };
+  const wrong = { ...def, segments: [{ name: "oos", title: "缺货", on: "order", where: "stock() <= 0" }] };
   assert.ok(validateDef(wrong).some((i) => i.severity === "error"));
 });
 

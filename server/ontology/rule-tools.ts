@@ -66,7 +66,8 @@ const whenSchema = Type.Unsafe<RuleWhen>({
   description:
     "触发条件，四种写一种：" +
     "① 进入 / 离开一个已有分群 { segment: \"分群名\", on: \"enter\" | \"leave\" }；" +
-    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；广告活动（type: \"campaign\"）还能用 stock() = 这个活动主推商品现在的可售库存（按落地页或「活动主推商品」对照表对上；对不上商品的活动不算），例如「主推款缺货就提醒」写 where: \"status == 'active' && stock() <= 0\"，「库存低于 10」写 stock() <= 10；" +
+    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；库存：用户点名某件商品，或说「主推商品」（先用 resolve_entity 定位到那件商品、拿到链接名）时，规则只盯这件商品——type: \"product\"，where: \"handle == '<链接名>' && stock() <= 0\"（商品的 stock() = 这件商品现在的可售库存；低于 10 写 stock() <= 10），确认卡会写出盯的是哪件、链接名和现在的库存；" +
+    "用户说的是「每个在投活动推的商品缺货」时才按活动写：type: \"campaign\"，where: \"status == 'active' && stock() <= 0\"（活动的 stock() = 这个活动主推商品的可售库存，按落地页或「活动主推商品」对照表对上；对不上商品的活动不算），不要拿它代替点名的那件商品；" +
     "③ 一个数越过阈值 { metric: { name: \"指标名\", period: \"today\" | \"yesterday\" | \"last_7_days\" | \"last_N_days\"（例如 last_3_days = 最近 3 天合计，不是连续 3 天）| \"this_month\" …, op: \">\" | \">=\" | \"<\" | \"<=\", value: 数字, of?: \"按哪个类型逐个看（不写 = 整体）\", segment?: \"只看这个分群\" } }；" +
     "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。",
   properties: {
@@ -313,7 +314,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const r = await createRule(asUser(t.ctx), prep.ontologyId, prep.draft, { mode: "tool", ...(baseline ? { baseline } : {}) });
         return done(r, {
           sentence: ruleSentence(r, { def: unitOf(prep.checked.rt, r.ontologyId)?.def ?? prep.checked.rt.core!.def, core: prep.checked.rt.core?.def ?? null }, localeOf(t), { agent: prep.agentName }),
-          next: "规则已建好并开始运行。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
+          next: "用户已在确认卡上确认，规则已建好并开始运行（不要再说「等你确认后生效」）。告诉用户：现在已经符合的不会补发通知；规则在本体概览「管理 → 自动规则」里，可以停、静默、改数字；通知里也能直接「静默 7 天」「不再提醒我」。",
         });
       },
     } as unknown as KumiTool<ToolContext>,

@@ -402,6 +402,8 @@ export type RulePreviewData = {
   sources: { platforms: string[]; calls: number } | { native: true } | null;
   /** 同一个对话里上一版（被拒绝或改过的）卡上的句子：条件不一样时写出来，用户看得出改了什么（真实模型走查 11 严重 3） */
   previous?: TextMsg;
+  /** 条件钉住了具体对象（商品链接名 == …）：盯的是哪几件（类型、名称、主键值；商品带现在的可售库存），卡上用业务话写出来 */
+  watching?: { type: string; title: string; key: string; stock?: number | null }[];
   /** 不能开始运行的原因（试跑没能完成）：确认按钮禁用 */
   blocked?: TextMsg;
   /** 费用上限（一句话）：这条规则每天最多请 Agent 分析几次、整个工作空间每天最多几次（按套餐，与执行时 takeAgentRun 用的同一个数；0 = 套餐不含请 Agent 分析） */

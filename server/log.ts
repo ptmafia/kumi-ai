@@ -2,21 +2,28 @@
 //   LOG_FORMAT=json|pretty  LOG_LEVEL=debug|info|warn|error（默认 info）
 // 所有输出过一遍密钥脱敏（sk- / Bearer token、平台模型 Key）。
 import { maskPersonalText } from "../shared/pii-text.ts";
+import { UPSTREAM_KEY_ENV } from "../shared/billing/models.ts";
 type Level = "debug" | "info" | "warn" | "error";
 const ORDER: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 type Fields = Record<string, unknown>;
 
 // 平台模型 Key（计费 B1：KUMI_MODEL_KEY_*）不一定是 sk- 开头，按已配置的明文精确替换。
-// 列表首次用到时从环境变量算一次并缓存（稳定性审查 M23：以前每写一行日志都枚举一遍全部环境变量）；
-// 平台 Key 只在启动时配置，运行中改了环境变量（测试）调 refreshLogRedaction() 重新读。
-let platformKeysCache: string[] | null = null;
-const platformKeys = (): string[] =>
-  (platformKeysCache ??= Object.entries(process.env)
-    .filter(([k, v]) => k.startsWith("KUMI_MODEL_KEY_") && String(v ?? "").trim().length >= 8)
-    .map(([, v]) => String(v).trim()));
-/** 环境变量里的平台模型 Key 变了之后调用：下一行日志重新读脱敏列表 */
+// 以前每写一行日志都枚举一遍全部环境变量（稳定性审查 M23）。现在：已知的上游 Key 变量名（UPSTREAM_KEY_ENV，6 个）每次按名直接读，
+// 其余 KUMI_MODEL_KEY_* 变量名只在首次用到时枚举一次并缓存；运行中新加了别的 KUMI_MODEL_KEY_* 变量（测试）调 refreshLogRedaction()。
+let extraKeyNames: string[] | null = null;
+const knownKeyNames = Object.values(UPSTREAM_KEY_ENV);
+const platformKeys = (): string[] => {
+  extraKeyNames ??= Object.keys(process.env).filter((k) => k.startsWith("KUMI_MODEL_KEY_") && !knownKeyNames.includes(k));
+  const out: string[] = [];
+  for (const k of knownKeyNames.concat(extraKeyNames)) {
+    const v = String(process.env[k] ?? "").trim();
+    if (v.length >= 8) out.push(v);
+  }
+  return out;
+};
+/** 运行中新加了 KUMI_MODEL_KEY_* 环境变量之后调用：下一行日志重新枚举变量名 */
 export function refreshLogRedaction(): void {
-  platformKeysCache = null;
+  extraKeyNames = null;
 }
 const redact = (s: string) => {
   for (const k of platformKeys()) s = s.split(k).join("[redacted]");

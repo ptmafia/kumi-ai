@@ -136,14 +136,46 @@ export async function applyPackFor(
   ctx: Context,
   platform: StandardPlatform,
   opts: Omit<ApplyPackOptions, "connected"> & { settings?: Record<string, string>; integrationId?: string } = {},
-): Promise<ApplyPackResult & { integration: PlatformCandidate | null }> {
+): Promise<ApplyPackResult & { integration: PlatformCandidate | null; integrationNote?: string }> {
   packOf(platform);
   const settings = opts.settings ?? (await coreSettingValues(ctx));
   const { byPlatform, integrations } = await platformCandidates(ctx);
   const candidates = byPlatform[platform];
-  const chosen = (opts.integrationId ? candidates.find((c) => c.id === opts.integrationId) : candidates[0]) ?? null;
+  const picked = opts.integrationId ? pickCandidate(candidates, opts.integrationId, platform) : { chosen: candidates[0] ?? null };
+  const chosen = picked.chosen;
   const integ = chosen ? integrations.get(chosen.id)! : null;
   const pi: PackIntegration | null = integ ? { id: integ.id, name: integ.name, data: integ.data } : null;
   const r = applyPack(platform, pi, settings, { ...opts, connected: chosen ? chosen.connected : null });
-  return { ...r, integration: chosen };
+  return { ...r, integration: chosen, ...(picked.note ? { integrationNote: picked.note } : {}) };
+}
+
+/** 指定的集成对不上（不是这个平台的集成、写错了）：不能套用，原因与候选交给调用方 */
+export class PackIntegrationRefused extends Error {
+  constructor(
+    message: string,
+    readonly candidates: { id: string; name: string; slug: string }[],
+  ) {
+    super(message);
+  }
+}
+
+const norm = (s: string) => s.normalize("NFKC").trim().toLowerCase();
+
+/**
+ * 按调用方给的集成（id、标识或显示名都认，演示主线缺陷 2：复制来的集成标识是 meta-ads-walkthrough8，只按 id 找不到就退回了标准标识 meta-ads，
+ * 来源绑到不存在的集成上）挑候选。对不上时：这个平台只有一个候选就用它（note 写明），有多个时拒绝并列出候选让模型选，一个都没有时拒绝——
+ * 不把不存在的集成标识写进来源。
+ */
+export function pickCandidate(candidates: PlatformCandidate[], ref: string, platform: StandardPlatform): { chosen: PlatformCandidate | null; note?: string } {
+  const r = norm(ref);
+  const hit = candidates.find((c) => c.id === ref) ?? candidates.find((c) => norm(c.slug) === r) ?? candidates.find((c) => norm(c.name) === r);
+  if (hit) return { chosen: hit };
+  const label = platformLabel(platform, platform);
+  const list = candidates.map((c) => ({ id: c.id, name: c.name, slug: c.slug }));
+  // i18n-ignore：给模型看的说明
+  if (candidates.length === 1) return { chosen: candidates[0], note: `没有叫「${ref}」的 ${label} 集成，用了工作空间里唯一的 ${label} 集成「${candidates[0].name}」（标识 ${candidates[0].slug}）。` };
+  // i18n-ignore：给模型看的工具错误
+  if (!candidates.length) throw new PackIntegrationRefused(`工作空间里没有「${ref}」这个集成，也没有别的 ${label} 集成：没有套用（不把不存在的集成写进来源）。先在这个对话里接入 ${label}（start_build，kind: "integration"），接好再套用；或者不传 integration，按数据包的建议标识先搭、接入后就能用。`, list);
+  // i18n-ignore：给模型看的工具错误
+  throw new PackIntegrationRefused(`工作空间里没有「${ref}」这个集成（id、标识、名字都对不上）；${label} 集成有 ${candidates.length} 个：${list.map((c) => `「${c.name}」（id ${c.id}，标识 ${c.slug}）`).join("、")}。按用户要用的那个重新调用（integration 写它的 id）；不确定是哪个就用 ask_user 让用户选。`, list);
 }

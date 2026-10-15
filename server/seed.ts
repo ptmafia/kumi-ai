@@ -7,6 +7,7 @@ import { translate, type Locale } from "../shared/i18n/index.ts";
 import { EXAMPLE_SKILL_DESCRIPTION, EXAMPLE_TOOLS } from "../shared/example-content.ts";
 import { ensureKumiAgent } from "./engine/kumi.ts";
 import { ensureKumiConnection } from "./billing/kumi-provider.ts";
+import { validTimeZone } from "./workspace-timezone.ts";
 
 export const exampleSkill = `---
 name: landing-page-diagnosis
@@ -86,7 +87,7 @@ export async function createWorkspace(
   locale: Locale = "zh",
   withExample = true,
   /** plan = "internal"：平台管理员建的工作空间直接进「内部」套餐（不是平台管理员时忽略，计费 B4） */
-  o: { plan?: "internal" } = {},
+  o: { plan?: "internal"; /** 创建者浏览器的时区（请求头 x-time-zone）：新公共本体、自动化按它（server/workspace-timezone.ts） */ timezone?: string } = {},
 ) {
   const tr = (s: string) => translate(locale, s);
   const wid = id("ws"),
@@ -97,7 +98,7 @@ export async function createWorkspace(
       id: wid,
       name,
       createdAt,
-      settings: "{}",
+      settings: JSON.stringify(o.timezone && validTimeZone(o.timezone) ? { timezone: o.timezone } : {}),
     });
     await repo(Memberships).insert({ workspaceId: wid, userId, role: "owner" });
     // 订阅与余额（计费 B4）：按 KUMI_BILLING_DEFAULT_PLAN（非生产默认「内部」）

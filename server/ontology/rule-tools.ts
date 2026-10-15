@@ -19,6 +19,7 @@ import { Sessions } from "../db/entities.ts";
 import { runOf } from "../engine/run-context";
 import { schedulerNow } from "../engine/scheduler.ts";
 import { CallRefused } from "../engine/approval";
+import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
 import { boundAgents, getOntology, ontologyData, resolveOntologyId } from "./defs.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
@@ -254,6 +255,9 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
 
   const previews = (tc.previews ??= new Map());
   previews.set("create_rule", async (raw: unknown, context?: ChordContext): Promise<PreviewView> => {
+    // 搭建里、用户没明确要条件提醒：不出卡，让模型回到搭建（演示主线缺陷 1）
+    const refused = automationRefusedInBuild(tc.userText ?? "", tc.build?.active ? tc.build.kind : null);
+    if (refused) throw new CallRefused(refused);
     const a = (raw ?? {}) as CreateArgs;
     const p = await prepare(tc, a);
     const previous = previousCard(tc.sessionId, p.ontologyId, p.draft.when);

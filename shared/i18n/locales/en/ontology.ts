@@ -2857,6 +2857,10 @@ const dict: Record<string, string> = {
   "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
   "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
   "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
+  "会一起发布公共本体：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的{types}。": "This also publishes the shared ontology: the types and metrics built this time live there, and the scenario \"{name}\" will reference {types} once published.",
+  "等 {n} 个类型": " and more ({n} types)",
+  "来源「{id}」要用设置「{setting}」，公共本体的设置里还没填：在本体设置里填上，或在对话里告诉 Kumi（它会写进公共本体的设置）": "Source \"{id}\" needs the setting \"{setting}\", which isn't filled in on the shared ontology yet. Fill it in under ontology settings, or tell Kumi in chat (it will save it to the shared ontology's settings)",
+  "用系统用户 token 连接时，/me/adaccounts（list_ad_accounts）常常返回空列表：这不是没有账户，是这个 token 不按「我」列账户。列表是空的就请用户直接填广告账户编号（act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到），写进本体设置「Meta 广告账户」。": "When connected with a system user token, /me/adaccounts (list_ad_accounts) often returns an empty list. That doesn't mean there are no accounts; the token just doesn't list accounts \"for me\". If the list is empty, ask the user for the ad account ID (starts with act_, shown in the ad account settings in Meta Business Manager) and save it to the ontology setting \"Meta ad account\".",
   "已不在工作空间的成员": "a former workspace member",
   "一位成员": "a member",
 };

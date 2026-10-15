@@ -16,6 +16,7 @@ import { atLeast } from "../assets/acl";
 import { checkDraft, createAutomation, recordOf, updateAutomation, type AutomationDraft } from "./service.ts";
 import { Automations } from "../db/entities.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
+import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
 import type { OntologyToolKit } from "../ontology/tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
 
@@ -114,7 +115,12 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
     (tc.forced ??= new Map()).set(k, async () => ALWAYS_CONFIRM);
   }
   const previews = (tc.previews ??= new Map());
-  previews.set("create_automation", async (raw: unknown) => card(tc.ctx, "create", draftOf((raw ?? {}) as CreateArgs)));
+  previews.set("create_automation", async (raw: unknown) => {
+    // 搭建里、用户没明确要定时发：不出卡，让模型回到搭建（演示主线缺陷 1）
+    const refused = automationRefusedInBuild(tc.userText ?? "", tc.build?.active ? tc.build.kind : null);
+    if (refused) throw new CallRefused(refused);
+    return card(tc.ctx, "create", draftOf((raw ?? {}) as CreateArgs));
+  });
   previews.set("update_automation", async (raw: unknown) => {
     const a = (raw ?? {}) as UpdateArgs;
     const t = await target(tc.ctx, a.automation);

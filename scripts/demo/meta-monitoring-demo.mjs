@@ -1,11 +1,12 @@
 // 演示案例「Meta 投放盯盘」自动化脚本（录屏 + 计时 + 截图 + 失败留现场），以及「用本体 vs 不用本体」对照。
 //
-// ⚠ 草稿：还没有在真实环境里跑过。自动化页面（侧栏「自动化」、确认卡「新建自动化」）按 feat/automations 的效果图
-//   （/tmp/kumi-appchrome-mock/automations.html）写，等那条分支合进来后联调。
+// 已在真实环境（3008、复制来的 Meta 集成、deepseek）跑通主线；问题与修法见 fix/demo-path。
 //
 // 五步（主线）：
 //   prepare   准备两个演示空间：「演示 · Meta 投放盯盘」「演示 · 不用本体（对照）」，从来源空间（默认名字含 Martech、你是所有者）
-//             把 Meta 集成连同凭据复制过去（POST /api/integrations/:id/copy；已经有已连接的 Meta 集成就不再复制）。
+//             把 Meta 集成连同凭据复制过去（POST /api/integrations/:id/copy；已经有已连接的 Meta 集成就不再复制）；
+//             空间里还没有模型连接时（--fresh 一定没有），把来源空间 Kumi 用的模型连接复制过去设成默认，Kumi 的模型与来源一致
+//             （POST /api/providers/:id/copy + PUT /api/settings/assistant）。
 //   build     ①「+ → 新建本体」：「我要每天盯 Meta 投放，钱花得值不值、哪些活动该停」
 //   questions ② 提问卡：全部按推荐（或提交），Kumi 列出要回答的问题
 //   skeleton  ③ 骨架：广告账户、活动、每日花费；花费 / ROAS / CPA；暂停活动 / 调日预算
@@ -29,8 +30,11 @@
 //     --repeat <n>            对照里每题问几遍（默认 2）
 //     --headed                显示浏览器
 //     --skip-automations      跳过 automate（自动化功能还没合进来时）
+//     --fresh                 用带时间戳的新空间名（「演示 · Meta 投放盯盘 10-15 09:30」），不复用旧空间与上次的 state.json；
+//                             prepare 时自动复制 Meta 集成与模型连接（新空间的时区按 DEMO_TZ）
 //   环境变量：WALK_EMAIL、WALK_PASSWORD（只从环境变量读，不写进文件）、CHROME_PATH、DEMO_TZ（默认 Asia/Shanghai）、
-//     DEMO_QUESTION_TIMEOUT_MS（每题等模型的上限，默认 6 分钟）。
+//     DEMO_QUESTION_TIMEOUT_MS（每题等模型的上限，默认 6 分钟）、META_ACCOUNT（Meta 广告账户编号 act_…：给了就写进接数据那句话，
+//     Kumi 用提问卡要账户编号时也填它；不给时由 Kumi 从账号里列出来选）、DEMO_BUILD_PROMPT（换掉第一句）。
 // 产出：<out>/run.json（每步起止、耗时、截图、结果）、<out>/shots/*.png、<out>/video/*.webm、有 ffmpeg 时 *.mp4 与剪掉等待段的 *-cut.mp4；
 //   对照：<out>/compare/compare.md、compare.html、compare.json、left.webm / right.webm、side-by-side.mp4（有 ffmpeg 时）。
 //   失败：<out>/failure/（截图、页面 HTML、最后一次的会话与运行 JSON），退出码 1。
@@ -67,12 +71,16 @@ for (const s of [FROM, ONLY].filter(Boolean)) if (!STEPS.includes(s)) {
 }
 const wanted = (step) => (ONLY ? step === ONLY || step === "prepare" : STEPS.indexOf(step) >= STEPS.indexOf(FROM) || step === "prepare") && !(step === "automate" && flag("skip-automations"));
 
-const DEMO_NAME = "演示 · Meta 投放盯盘";
-const CONTROL_NAME = "演示 · 不用本体（对照）";
+const META_ACCOUNT = process.env.META_ACCOUNT || "";
+const FRESH = flag("fresh");
+// --fresh：带时间戳的新空间名（按演示时区写「月-日 时:分」），每次都是干净的空间
+const STAMP = new Intl.DateTimeFormat("zh-CN", { timeZone: TZ, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date()).replace(/\//g, "-");
+const DEMO_NAME = FRESH ? `演示 · Meta 投放盯盘 ${STAMP}` : "演示 · Meta 投放盯盘";
+const CONTROL_NAME = FRESH ? `演示 · 不用本体（对照） ${STAMP}` : "演示 · 不用本体（对照）";
 const PROMPTS = {
-  build: "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
+  build: process.env.DEMO_BUILD_PROMPT || "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
   skeleton: "骨架就按这些来：对象是广告账户、广告活动、每日花费；指标要花费、ROAS、CPA；动作要暂停活动、调整日预算。",
-  data: "数据用已经接好的 Meta 集成，先取一批样本给我核对，没问题就发布。",
+  data: `数据用已经接好的 Meta 集成${META_ACCOUNT ? `，广告账户是 ${META_ACCOUNT}` : ""}，先取一批样本给我核对，没问题就发布。`,
   ask: ["今天花了多少", "最近 7 天每天的花费和 ROAS", "上周 ROAS 最差的 3 个活动"],
   automateCondition: "每天 9 点盯 Meta，ROAS 连续 2 天低于 1 就提醒我并建议暂停",
   automateTime: "每周一 10 点把上周投放复盘发给我",
@@ -103,7 +111,8 @@ let authState;
 let main; // { ctx, page }
 const state = { source: null, demo: null, control: null, metaIds: {} };
 const statePath = join(OUT, "state.json");
-if (existsSync(statePath)) Object.assign(state, JSON.parse(readFileSync(statePath, "utf8")));
+// --fresh 不读上次的状态（新空间、新会话）
+if (existsSync(statePath) && !FRESH) Object.assign(state, JSON.parse(readFileSync(statePath, "utf8")));
 const saveState = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
 
 async function login() {
@@ -132,7 +141,8 @@ async function api(ws, method, path, body) {
   apiCtx ??= await browser.newContext({ storageState: authState });
   const r = await apiCtx.request.fetch(BASE + "/api" + path, {
     method,
-    headers: { "content-type": "application/json", origin: BASE, ...(ws ? { "x-workspace-id": ws } : {}) },
+    // x-time-zone：和浏览器一样带上演示时区（新建的工作空间、公共本体按它定时区）
+    headers: { "content-type": "application/json", origin: BASE, "x-time-zone": TZ, ...(ws ? { "x-workspace-id": ws } : {}) },
     ...(body !== undefined ? { data: JSON.stringify(body) } : {}),
   });
   const text = await r.text();
@@ -231,19 +241,24 @@ const openRecs = [];
 // ---------------------------------------------------------------- 会话驱动
 const sessionIdOf = (page) => /#\/c\/([^/?]+)/.exec(page.url())?.[1] ?? null;
 /** 判断一张确认卡是不是真实写 Meta（暂停、改预算）：集成写动作、本体动作 */
+// action.name 是界面上的中文标签；真实工具名从会话消息里的 toolCall（按 toolCallId）找，放在 action.tool
 function isMetaWrite(action) {
-  const n = String(action.name || "");
-  if (/^int_/.test(n)) return true; // 集成工具：确认卡只出现在写动作上
-  if (/^onto_/.test(n)) return true; // 本体动作（暂停活动、调整日预算……）
-  return /pause|budget|update_campaign/i.test(n);
+  const n = String(action.tool || action.name || "");
+  if (/^onto_|^int_/i.test(n)) return true; // 本体动作（暂停活动、调整日预算……）、集成写动作
+  return /pause|budget|campaign|暂停|预算/i.test(n);
 }
-const isAutomationCard = (a) => /rule|automation|schedule/i.test(String(a.name || ""));
+const isAutomationCard = (a) => /^(create_rule|create_automation|update_rule|update_automation)$/.test(String(a.tool || a.name || ""));
 
 async function runsOf(ws, sid) {
   const s = await api(ws, "GET", `/sessions/${sid}`);
-  const ids = [...new Set([...(s.messages ?? []).map((m) => m.runId).filter(Boolean), ...(s.activeRun ? [s.activeRun] : [])])];
+  const active = s.session?.activeRun ?? s.activeRun ?? null;
+  s.activeRun = active;
+  const ids = [...new Set([...(s.runs ?? []).map((r) => r.id), ...(s.messages ?? []).map((m) => m.runId).filter(Boolean), ...(active ? [active] : [])])];
   const runs = [];
   for (const id of ids) runs.push(await api(ws, "GET", `/runs/${id}`));
+  const toolOf = {};
+  for (const m of s.messages ?? []) for (const c of Array.isArray(m.data?.content) ? m.data.content : []) if (c?.type === "toolCall") toolOf[c.id] = c.name;
+  for (const r of runs) for (const a of r.actions ?? []) a.tool = toolOf[a.toolCallId] ?? null;
   return { session: s, runs };
 }
 
@@ -257,7 +272,15 @@ async function say(rec, ws, text, o = {}) {
   const started = Date.now();
   if (o.build) {
     await page.getByRole("button", { name: /添加附件、引用资产、使用技能，或让 Kumi 搭/ }).first().click();
-    await page.locator(`[data-build-option="${o.build}"]`).click();
+    const opt = page.locator(`[data-build-option="${o.build}"]`);
+    await opt.waitFor({ timeout: 10000 });
+    if ((await opt.getAttribute("aria-checked")) !== "true") await opt.click();
+    else await page.keyboard.press("Escape");
+    await sleep(500);
+    await page.getByRole("button", { name: /添加附件、引用资产、使用技能，或让 Kumi 搭/ }).first().click();
+    const checked = await page.locator(`[data-build-option="${o.build}"]`).getAttribute("aria-checked");
+    await page.keyboard.press("Escape");
+    if (checked !== "true") throw new Error(`「+」菜单里的「${o.build}」没有选上`);
   }
   const box = page.getByRole("textbox", { name: "发送给 Agent 的消息" }).last();
   await box.click();
@@ -268,13 +291,14 @@ async function say(rec, ws, text, o = {}) {
   const sid = sessionIdOf(page);
   lastSession = { ws, id: sid };
   const seenDecisions = new Set();
+  const waitingTool = {};
   const cards = { questions: 0, approvals: [], rejected: [], allowed: [] };
   const endWait = mark("wait", text.slice(0, 24));
   try {
     for (;;) {
       if (Date.now() - started > (o.timeoutMs ?? Q_TIMEOUT)) throw new Error(`等了 ${Math.round((o.timeoutMs ?? Q_TIMEOUT) / 1000)} 秒还没答完：${text}`);
       const { session, runs } = await runsOf(ws, sid);
-      const pending = runs.flatMap((r) => r.actions ?? []).filter((a) => a.status === "pending" && !seenDecisions.has(a.id));
+      const pending = runs.flatMap((r) => r.actions ?? []).filter((a) => ["pending", "awaiting_approval", "awaiting_input"].includes(a.status) && !seenDecisions.has(a.id));
       for (const a of pending) {
         seenDecisions.add(a.id);
         if (a.kind === "question" || a.name === "ask_user") {
@@ -282,26 +306,39 @@ async function say(rec, ws, text, o = {}) {
           const card = page.locator(`[data-question="${a.id}"]`);
           await card.waitFor({ timeout: 20000 });
           await shot(`${o.tag ?? "say"}-question-${cards.questions}`, page);
+          // 填空题（Meta 账户列表为空时 Kumi 请你填广告账户编号）：有 META_ACCOUNT 就填上再提交
+          const blank = card.locator('input[type="text"], input:not([type]), textarea');
+          if (META_ACCOUNT && (await blank.count())) {
+            await blank.first().fill(META_ACCOUNT);
+            await card.getByRole("button", { name: /提交|确定|继续/ }).last().click();
+            continue;
+          }
           const rec2 = card.locator("[data-accept-recommended]");
           if (await rec2.count()) await rec2.click();
           else await card.getByRole("button", { name: /提交|确定|继续/ }).last().click();
           continue;
         }
-        const allow = await decide(a);
-        cards.approvals.push({ id: a.id, name: a.name, allow });
+        if (!a.tool && !a.unknownSince) a.unknownSince = Date.now();
+        if (!a.tool && Date.now() - (waitingTool[a.id] ??= Date.now()) < 30000) {
+          seenDecisions.delete(a.id);
+          continue;
+        }
+        const allow = a.tool ? await decide(a) : false;
+        cards.approvals.push({ id: a.id, name: a.tool ?? a.name, label: a.name, allow });
         const card = page.locator(`[data-approval="${a.id}"]`);
         await card.waitFor({ timeout: 20000 });
         await card.scrollIntoViewIfNeeded().catch(() => {});
         await shot(`${o.tag ?? "say"}-confirm-${a.name}`, page);
         if (allow) {
           await card.locator("[data-approval-allow]").click();
-          cards.allowed.push(a.name);
+          cards.allowed.push(a.tool ?? a.name);
         } else {
           await card.getByRole("button", { name: "拒绝" }).click();
-          cards.rejected.push(a.name);
+          cards.rejected.push(a.tool ?? a.name);
         }
       }
-      if (!session.activeRun && runs.length && Date.now() - started > 1500) {
+      const busy = runs.some((r) => !["completed", "done", "finished", "failed", "error", "cancelled", "interrupted"].includes(r.status));
+      if (!session.activeRun && !busy && runs.length && Date.now() - started > 4000) {
         const last = [...(session.messages ?? [])].reverse().find((m) => m.role === "assistant");
         const myRuns = runs.filter((r) => (r.createdAt ?? r.startedAt ?? 0) >= started - 2000);
         const sum = (k) => myRuns.reduce((n, r) => n + (Number(r[k]) || 0) + (Number(r.subagents?.[k]) || 0), 0);
@@ -312,7 +349,7 @@ async function say(rec, ws, text, o = {}) {
           inputTokens: sum("inputTokens"),
           outputTokens: sum("outputTokens"),
           toolCalls: myRuns.reduce((n, r) => n + (r.actions?.length ?? 0), 0),
-          tools: myRuns.flatMap((r) => (r.actions ?? []).map((a) => a.name)),
+          tools: myRuns.flatMap((r) => (r.actions ?? []).map((a) => a.tool ?? a.name)),
           status: myRuns.map((r) => r.status),
           cards,
         };
@@ -342,7 +379,7 @@ async function prepare() {
   if (source.role !== "owner") throw new Error(`你在来源空间「${source.name}」不是所有者，不能复制集成`);
   state.source = { id: source.id, name: source.name };
   const ensure = async (name) => {
-    const w = mine.find((x) => x.name === name);
+    const w = FRESH ? null : mine.find((x) => x.name === name);
     if (w) {
       if (w.role !== "owner") throw new Error(`你在「${name}」不是所有者`);
       return { id: w.id, name, created: false };
@@ -381,13 +418,37 @@ async function prepare() {
   const coreTypes = onto.core?.types ?? 0;
   const scenarios = onto.scenarios?.length ?? 0;
   if (coreTypes || scenarios || onto.core?.publishedAt) throw new Error(`对照空间「${CONTROL_NAME}」里已经有本体内容（公共本体类型 ${coreTypes}、场景 ${scenarios}）：请换一个干净的空间`);
+  // 模型连接：新空间里还没有（--fresh 一定没有）时，把来源空间 Kumi 用的模型连接复制过去设成默认，Kumi 的模型与来源一致
+  const kumiProvider = async (ws) => {
+    const a = (await api(ws, "GET", "/settings/assistant")).settings ?? {};
+    const boot = await api(ws, "GET", "/bootstrap");
+    const kumiRow = boot.resources.find((r) => r.kind === "agent" && r.id === a.agentId);
+    const pid = a.providerId || boot.settings?.defaultProviderId || kumiRow?.data?.providerId || null;
+    const p = boot.resources.find((r) => r.kind === "provider" && r.id === pid && !r.data?.managed) ?? null;
+    return { provider: p, model: a.model || null, all: boot.resources.filter((r) => r.kind === "provider") };
+  };
+  const srcModel = await kumiProvider(source.id);
+  const modelCopies = {};
+  for (const key of ["demo", "control"]) {
+    const ws = state[key].id;
+    const here = await kumiProvider(ws);
+    if (here.provider && !FRESH) continue;
+    if (!srcModel.provider) throw new Error(`来源空间「${source.name}」的 Kumi 没有可复制的模型连接：先在来源空间给 Kumi 选一个模型连接`);
+    const c = await api(source.id, "POST", `/providers/${srcModel.provider.id}/copy`, { workspaceId: ws, confirmCredentials: true, makeDefault: true });
+    const cur = (await api(ws, "GET", "/settings/assistant")).settings ?? {};
+    await api(ws, "PUT", "/settings/assistant", { providerId: c.id, model: srcModel.model ?? null, baseVersion: cur.version });
+    modelCopies[key] = { id: c.id, name: c.name, model: srcModel.model ?? null };
+  }
   // 两边 Kumi 的设置原样记录（不改）：对照要求同一模型、同一团队说明
   const settingsOf = async (ws) => {
     const a = (await api(ws, "GET", "/settings/assistant")).settings ?? {};
     const boot = await api(ws, "GET", "/bootstrap");
-    const pid = a.providerId || boot.settings?.defaultProviderId || null;
+    // 与 server/engine/kumi.ts 一致：设置里选的 → 工作空间默认 → Kumi 那一行；落到 demo（演示模型）就是没有真实模型
+    const kumiRow = boot.resources.find((r) => r.kind === "agent" && r.id === a.agentId);
+    const pid = a.providerId || boot.settings?.defaultProviderId || boot.resources.find((r) => r.kind === "provider")?.id || kumiRow?.data?.providerId || null;
     const p = boot.resources.find((r) => r.kind === "provider" && r.id === pid);
-    return { provider: p ? { name: p.name, protocol: p.data?.protocol ?? null } : null, model: a.model || p?.data?.defaultModel || p?.data?.model || null, teamNote: a.teamNote ?? "", approval: a.permissions?.approval ?? null };
+    if (!p) throw new Error(`「${boot.workspaces?.find?.((w) => w.id === ws)?.name ?? ws}」没有可用的模型连接（Kumi 会落到演示模型 ${pid ?? "demo"}），演示与对照都没有意义：先在两个空间加同一个模型连接`);
+    return { provider: { name: p.name, protocol: p.data?.protocol ?? null }, model: a.model || (a.providerId ? null : kumiRow?.data?.model) || p.data?.defaultModel || p.data?.model || null, teamNote: a.teamNote ?? "", approval: a.permissions?.approval ?? null };
   };
   state.settings = { demo: await settingsOf(state.demo.id), control: await settingsOf(state.control.id) };
   // 对照要诚实：两边的模型、团队说明、确认方式必须一样；不一样就停下让人处理（脚本不替你改设置）
@@ -396,7 +457,7 @@ async function prepare() {
   if (JSON.stringify([a.provider?.protocol, a.model, a.teamNote, a.approval]) !== JSON.stringify([b.provider?.protocol, b.model, b.teamNote, b.approval]))
     throw new Error(`两个演示空间的 Kumi 设置不一样（模型 / 团队说明 / 确认方式），对照不公平：${JSON.stringify(state.settings)}`);
   saveState();
-  return { source: state.source, demo: state.demo, control: state.control, copies, settings: state.settings };
+  return { source: state.source, demo: state.demo, control: state.control, copies, modelCopies, settings: state.settings };
 }
 
 async function mainFlow() {
@@ -417,7 +478,10 @@ async function mainFlow() {
   await step("build", "①「+ → 新建本体」说出要盯什么", async () => {
     await openHome(main);
     await shot("home");
-    return cont(PROMPTS.build, "build", { build: "ontology" });
+    const r = await cont(PROMPTS.build, "build", { build: "ontology" });
+    const s = await api(state.demo.id, "GET", `/sessions/${r.sessionId}`);
+    if (s.session?.build?.kind !== "ontology") throw new Error(`会话没有进入「新建本体」搭建（build = ${JSON.stringify(s.session?.build ?? null)}；工具：${r.tools.join("、")}）`);
+    return r;
   });
   await step("questions", "② 提问卡与 Kumi 列出要回答的问题", async () => {
     // 提问卡在 say() 里按推荐回答；这里确认 Kumi 列出了要回答的问题（回答里有编号或问号列出的问题）
@@ -428,19 +492,24 @@ async function mainFlow() {
   });
   await step("skeleton", "③ 骨架：广告账户、活动、每日花费；花费 / ROAS / CPA；暂停活动 / 调日预算", () => cont(PROMPTS.skeleton, "skeleton"));
   await step("data", "④ 接数据（复制来的 Meta 集成）取样核对、发布", async () => {
-    const r = await cont(PROMPTS.data, "data");
+    const r = process.env.DEMO_SKIP_DATA_PROMPT ? { skipped: true } : await cont(PROMPTS.data, "data");
     // 发布了没有：场景本体有发布时间
-    for (let i = 0; i < 3; i++) {
+    const nudges = [...(process.env.DEMO_DATA_NUDGE ? [process.env.DEMO_DATA_NUDGE] : []), "样本没问题，按你的建议继续搭，搭完就发布", "公共本体里搭好的对象、指标和动作还没发布，场景是空的：把公共本体也发布，场景引用上，再发布场景", "继续，按推荐的来", "继续", "没问题，发布吧", "发布吧", "继续把剩下的做完并发布"];
+    for (let i = 0; i < nudges.length; i++) {
       const onto = await api(state.demo.id, "GET", "/ontology");
-      const published = (onto.scenarios ?? []).filter((s) => s.publishedAt);
-      if (published.length || onto.core?.publishedAt) {
+      // 发布了而且真有内容：公共本体已发布且有类型，或场景已发布且有类型 / 引用（只发布了一个空场景不算）
+      const corePub = onto.core?.publishedAt && onto.core.v > 0 && onto.core.types > 0 && !onto.core.dirty;
+      const published = (onto.scenarios ?? []).filter((s) => s.publishedAt && (s.types > 0 || s.uses > 0 || corePub));
+      runLog.notes.push(`data 第 ${i} 次检查：公共本体 v${onto.core?.v} 类型 ${onto.core?.types} 未发布改动 ${onto.core?.dirty}；场景 ${JSON.stringify((onto.scenarios ?? []).map((s) => [s.name, s.v, s.types, s.uses]))}`);
+      const coreUnpublished = onto.core?.types > 0 && (onto.core.dirty || !onto.core.publishedAt);
+      if (published.length && !coreUnpublished) {
         state.ontology = published[0] ? { id: published[0].id, name: published[0].name } : { id: onto.core.id, name: onto.core.name };
         saveState();
         return { ...r, ontology: state.ontology };
       }
-      await cont("没问题，发布吧", `data-publish-${i}`);
+      await cont(nudges[i], `data-more-${i}`);
     }
-    throw new Error("说了三次「发布」，本体还是没有发布");
+    throw new Error(`推了 ${nudges.length} 次，本体还是没有发布`);
   });
   await step("ask", "⑤ 提问：今天花了多少 / 最近 7 天 / 上周最差 3 个", async () => {
     const out = [];
@@ -462,13 +531,27 @@ async function mainFlow() {
       await shot(`${tag}-done`);
     }
     // 效果图的交互：侧栏「自动化」→ 列表 → 点开盯盘看详情
-    await main.page.getByRole("link", { name: /^自动化/ }).or(main.page.getByRole("button", { name: /^自动化/ })).first().click();
-    await main.page.getByText("Meta", { exact: false }).first().waitFor({ timeout: 20000 });
+    const page = main.page;
+    const openList = async () => {
+      await page.getByRole("navigation").getByRole("link", { name: /自动化/ }).first().click().catch(() => page.goto(`${BASE}/#/automations`));
+      await page.locator("[data-automation]").first().waitFor({ timeout: 20000 });
+      await sleep(800);
+    };
+    await openList();
+    const n = await page.locator("[data-automation]").count();
+    if (n < 2) throw new Error(`自动化列表里只有 ${n} 条（应有条件类、时间类各一条）`);
     await shot("automations-list");
-    await main.page.getByText(/盯/).first().click();
-    await sleep(800);
-    await shot("automation-detail");
-    return out;
+    const items = [];
+    for (let i = 0; i < Math.min(n, 2); i++) {
+      if (i) await openList();
+      const row = page.locator("[data-automation]").nth(i);
+      items.push((await row.innerText()).replace(/\s+/g, " ").slice(0, 200));
+      await row.locator("a").first().click();
+      await page.waitForFunction(() => /#\/automations?\/[^/]+/.test(location.hash), null, { timeout: 15000 });
+      await sleep(1500);
+      await shot(`automation-detail-${i + 1}`);
+    }
+    return { cards: out, list: items };
   });
   const video = await finishVideo(main, "main");
   main = null;
@@ -488,12 +571,12 @@ function periods() {
 }
 async function metaRows(ws, intId, timeRange, level = "campaign") {
   const accounts = await api(ws, "POST", `/integrations/${intId}/test`, { action: "list_ad_accounts", input: {} });
-  const acct = process.env.META_ACCOUNT || accounts.data?.data?.[0]?.id;
+  const acct = accounts.data?.data?.[0]?.id || META_ACCOUNT;
   if (!acct) throw new Error("Meta 集成没有返回广告账户");
   const rows = [];
   let after;
   for (let i = 0; i < 20; i++) {
-    const r = await api(ws, "POST", `/integrations/${intId}/test`, { action: "get_insights", input: { ad_account_id: acct, level, time_range: JSON.stringify(timeRange), time_increment: "1", limit: 500, ...(after ? { after } : {}) } });
+    const r = await api(ws, "POST", `/integrations/${intId}/test`, { action: "get_insights", input: { ad_account_id: acct, level, time_range: JSON.stringify(timeRange), time_increment: "1", limit: 500, fields: "campaign_id,campaign_name,spend,action_values,purchase_roas,account_currency",  ...(after ? { after } : {}) } });
     if (!r.ok) throw new Error(`get_insights 返回 ${r.status}`);
     rows.push(...(r.data?.data ?? []));
     after = r.data?.paging?.next ? r.data?.paging?.cursors?.after : undefined;
@@ -591,6 +674,13 @@ async function compare() {
       refs.errors.push("本体引擎：" + e.message);
     }
   } else refs.errors.push("还没有发布的本体（先跑主线 data 步骤）：本体引擎核对跳过");
+  // 公平：本体空间在「接数据」那一步被告知了广告账户（存进了本体设置）；对照空间同样告诉一次（进 Kumi 记忆），之后各自新会话提问
+  if (!state.controlPrimed) {
+    await openHome(right);
+    const p = await say(right, state.control.id, META_ACCOUNT ? `我们的 Meta 广告账户是 ${META_ACCOUNT}（用已经接好的 Meta 集成取数），记住它，以后问 Meta 投放都用这个账户。` : "Meta 投放用已经接好的 Meta 集成取数，记住它，以后问 Meta 投放都用它。", { tag: "cmp-control-prime", decide: (a) => !isMetaWrite(a) && !isAutomationCard(a) });
+    state.controlPrimed = { sessionId: p.sessionId, answer: p.answer.slice(0, 400), tools: p.tools };
+    saveState();
+  }
   const rows = [];
   for (const q of COMPARE_QUESTIONS) {
     const sides = {};

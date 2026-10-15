@@ -126,7 +126,11 @@ export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<A
     await transaction(async () => {
       await lockTree(ctx.workspaceId);
       if (await coreRow(ctx)) return;
-      await createAsset(sys, "ontology", translate(locale, msg("公共本体")), initialData("core", CORE_SLUG), { ownerId });
+      // 时区按工作空间（创建者浏览器的时区，server/workspace-timezone.ts），没记的用 UTC
+      const { storedWorkspaceTimezone } = await import("../workspace-timezone.ts");
+      const tz = await storedWorkspaceTimezone(ctx.workspaceId);
+      const init = initialData("core", CORE_SLUG);
+      await createAsset(sys, "ontology", translate(locale, msg("公共本体")), tz ? { ...init, settings: { ...init.settings, timezone: tz } } : init, { ownerId });
     });
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;

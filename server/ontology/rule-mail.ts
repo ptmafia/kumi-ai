@@ -8,8 +8,6 @@ import { mailConfigured, sendNoticeMail } from "../mail.ts";
 import { msg, translate, type Locale, LOCALES } from "../../shared/i18n/index.ts";
 import type { RuleNoticeData } from "../../shared/ontology/rules.ts";
 import { ensureJob, registerJobKind } from "../engine/scheduler.ts";
-import { coreRow, ontologyData } from "./defs.ts";
-import { getAsset } from "../assets/repo";
 import { nextCheckAt, setDigestEnsurer } from "./rules.ts";
 
 export const DIGEST_JOB = "ontology_mail_digest";
@@ -20,15 +18,10 @@ const DAY_MS = 86_400_000;
 const DIGEST_MAX = 50;
 const NAMES_MAX = 5;
 
+/** 工作空间时区：公共本体的时区 → 工作空间记下的（创建者浏览器的时区）→ UTC（server/workspace-timezone.ts） */
 export async function workspaceTz(workspaceId: string): Promise<string> {
-  const row = await coreRow({ workspaceId });
-  if (!row || row.deletedAt) return "UTC";
-  try {
-    const a = await getAsset({ workspaceId, userId: "system", role: "owner", system: true }, row.id, { kinds: ["ontology"] });
-    return ontologyData(a).settings?.timezone || "UTC";
-  } catch {
-    return "UTC";
-  }
+  const { workspaceTimezone } = await import("../workspace-timezone.ts");
+  return workspaceTimezone(workspaceId);
 }
 
 /** 建规则时调用：配了邮件服务就确保这个工作空间有汇总任务（每天 18:00） */

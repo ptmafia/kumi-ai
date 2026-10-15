@@ -47,7 +47,8 @@ import { coreDisplayName } from "../../shared/ontology/core-titles.ts";
 import { loadRuntime } from "./runtime.ts";
 import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
-import { applyPackFor, platformSources } from "./packs/sources.ts";
+import { applyPackFor, PackIntegrationRefused, platformSources } from "./packs/sources.ts";
+import { noteCurrencies, rowCurrencies } from "./grounding.ts";
 import { sampleSource } from "./build/sample.ts";
 import { customSources } from "./build/custom-sources.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
@@ -302,7 +303,7 @@ const sampleParams = Type.Object({
 });
 const packParams = Type.Object({
   platform: platformParam,
-  integration: Type.Optional(Type.String({ description: "用哪个集成（id）；不传按 list_sources 选的那个" })),
+  integration: Type.Optional(Type.String({ description: "用哪个集成：id、标识（slug）或显示名都认（复制来的集成标识可能不是标准的 meta-ads，照 list_sources 给的写）；不传按 list_sources 选的那个。对不上时：这个平台只有一个集成就用它，有多个会列出候选让你选" })),
   settings: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "本体设置（例如 meta_account_id）；不传用已有的" })),
 });
 const reportParams = Type.Object({ file: fileParam, sheet: Type.Optional(Type.String({ description: "Excel 的工作表名（不传是第一个）" })), ontology: ontologyParam });
@@ -666,16 +667,26 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           ...(f.pii ? { personal: true } : {}),
           ...(f.notes?.length ? { notes: notes(f.notes, locale) } : {}),
         }));
+        // 样本里的币种（演示主线缺陷 6：账户是 USD，核对样本时写成了 ¥）：结果里写明，运行保护按它核对回答里的金额写法
+        const currencies = rowCurrencies(r!.rows);
+        noteCurrencies(t.runId, currencies);
         return fit(
           {
             integration: r!.integration,
             action: r!.action,
             count: r!.count,
             items: r!.items,
+            ...(currencies.length ? { currency: currencies.length === 1 ? currencies[0] : currencies } : {}),
             profileSaved: profile.source,
             fields,
             rows: r!.rows.slice(0, 10),
-            next: zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。"),
+            next:
+              zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。") +
+              (currencies.length ? zh("金额按 currency（{currency}）写，不要按界面语言写成别的币种符号。", { currency: currencies.join(" / ") }) : "") +
+              // 账户列表是空的（Meta 系统用户 token 常见，演示主线缺陷 8）：不要卡住，请用户填账户编号
+              (r!.count === 0 && /ad_?accounts|list_accounts|customers?$/i.test(r!.action)
+                ? zh("这次列出的账户是空的（用系统用户 token 连接时常见，不是没有账户）：用 ask_user 请用户直接填账户编号（字段名写设置键，例如 meta_account_id，type: string，说明里写「act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到」），拿到后用 save_ontology 写进公共本体的设置（target 不传，kind: setting，name: values.meta_account_id），再用这个账户取样。")
+                : ""),
           },
           "rows",
           "样本太长已截断",
@@ -693,7 +704,10 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
         // 新建场景本体：数据包照样进公共本体（来自集成的类型只能在公共本体），提交后要建场景，口径、指标、基准问题写进场景
         const pendingScn = await pendingScenarioOf(t);
         const settings = { ...core.settings, ...(p.settings ?? {}) };
-        const r = await applyPackFor(asUser(t.ctx), p.platform, { settings, integrationId: p.integration, locale, timezone: core.timezone, currency: core.currency });
+        const r = await applyPackFor(asUser(t.ctx), p.platform, { settings, integrationId: p.integration, locale, timezone: core.timezone, currency: core.currency }).catch((e) => {
+          if (e instanceof PackIntegrationRefused) throw new ApiError(400, e.message);
+          throw e;
+        });
         const changes = mergeFragment(core.draft, r.fragment);
         const pack = packOf(p.platform);
         const added = (kind: string) => changes.filter((c) => c.kind === kind && c.op === "add").map((c) => c.name);
@@ -701,6 +715,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           {
             platform: p.platform,
             integration: r.integration ? { id: r.integration.id, name: r.integration.name, slug: r.integration.slug, connected: r.integration.connected } : null,
+            ...(r.integrationNote ? { integrationNote: r.integrationNote } : {}),
             summary: { types: added("type"), properties: added("property").length, links: added("link"), metrics: added("metric"), measures: added("measure").length, total: changes.length },
             settings: r.settings,
             problems: r.problems.map((x) => ({ code: x.code, text: translate(locale, x.message, x.params), ...(x.next ? { next: x.next, handoff: handoffText(x.next) } : {}) })),
@@ -709,7 +724,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             changes,
             next:
               (r.problems.length
-              ? zh("先按 problems 的 handoff 把数据接通（变更集照样可以先提交：接通后就能用）。然后用 save_ontology 提交 changes，并把 settings 里还没写进本体设置的项一起写进去。")
+              ? zh("先按 problems 的 handoff 把数据接通（变更集照样可以先提交：接通后就能用）。然后用 save_ontology 提交 changes（target 不传 = 公共本体），并把 settings 里还没写进本体设置的项一起写进公共本体的设置（数据包的类型在公共本体，设置也在公共本体）。")
               : zh("用 save_ontology 提交 changes（target core）；向用户用一两句业务话说明加了哪些东西（summary），陷阱（pitfalls）在第 6 步出题时用上。")) +
               (pendingScn ? zh("数据包里的平台类型放公共本体；") + pendingScenarioNote(pendingScn.name) : ""),
           },

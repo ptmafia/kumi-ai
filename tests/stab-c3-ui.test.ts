@@ -141,11 +141,14 @@ test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 
 
 test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {
   const { searchBlocked } = await import("../src/app/Shell.tsx");
-  const doc = (pe: string, els: string[][]) => ({ body: { style: { pointerEvents: pe } }, querySelectorAll: () => els.map((attrs) => ({ hasAttribute: (n: string) => attrs.includes(n) })) });
+  const seen: string[] = [];
+  const doc = (pe: string, els: string[][]) => ({ body: { style: { pointerEvents: pe } }, querySelectorAll: (q: string) => (seen.push(q), els.map((attrs) => ({ hasAttribute: (n: string) => attrs.includes(n) }))) });
   assert.equal(searchBlocked(doc("none", [["role"]])), true, "确认框开着");
   assert.equal(searchBlocked(doc("", [["role"]])), false, "非模态（弹出框）");
   assert.equal(searchBlocked(doc("none", [["data-nav-drawer"]])), false, "只有导航抽屉");
   assert.equal(searchBlocked(doc("none", [])), false);
+  // 查的是开着的对话框与确认框（不是所有 role=dialog：弹出框也是 dialog，但不是模态）
+  assert.ok(seen.every((q) => q === '[role="dialog"][data-state="open"], [role="alertdialog"]'), seen.join(" | "));
 });
 
 test("I5 本体「动作」页签的评审线写成员名，不写 usr_… 内部 id；成员列表没取到时写「一位成员」，取到了对不上写「已不在工作空间的成员」", async () => {

@@ -104,7 +104,14 @@ function SessionRow({
   // 从会话行本身（Shift+F10 / 菜单键）打开的菜单，关上后焦点回到会话行，不落在不进 Tab 顺序的 ⋯ 上
   const fromRow = useRef(false);
   const rowButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    // → 移到这一行的 ⋯（它不进 Tab 顺序；Mac 没有菜单键，Shift+F10 也不好发现），← 回来
+    if (e.key === "ArrowRight" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      menuButton.current?.focus();
+      return;
+    }
     if (isMenuKey(e)) {
       e.preventDefault();
       fromRow.current = true;
@@ -149,9 +156,15 @@ function SessionRow({
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
+            ref={menuButton}
             variant="ghost"
             size="icon-sm"
             tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowLeft") return;
+              e.preventDefault();
+              rowButton.current?.focus();
+            }}
             aria-label={t("会话操作 · {name}", { name: sessionDisplayName(session) })}
             className="mr-0.5 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
           >

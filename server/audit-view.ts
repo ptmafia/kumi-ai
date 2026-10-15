@@ -103,8 +103,13 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     let targetAvailable = false;
     if (isRuleEntry(e) || isObjectEntry(e)) {
       const o = onto.get(e.id);
-      if (!o || !o.visible) return { ...e, detail: {}, actorName, targetName: null, targetKind: isRuleEntry(e) ? "ontology_rule" : "ontology_object", targetAvailable: false, targetHidden: true };
-      return { ...e, actorName, targetName: o.name, targetKind: isRuleEntry(e) ? "ontology_rule" : "ontology_object", targetAvailable: o.available, ...(o.type ? { targetType: o.type } : {}), ...(o.ontology ? { targetOntology: o.ontology } : {}) };
+      const kind = isRuleEntry(e) ? "ontology_rule" : "ontology_object";
+      // 看不到所在本体：与资产同一条规矩——工作空间所有者看得到名字（追溯要用）、打不开；其他人不给名字
+      if (!o || !o.visible) {
+        if (ctx.role === "owner") return { ...e, detail: {}, actorName, targetName: o?.name ?? (typeof d.title === "string" ? d.title : null), targetKind: kind, targetAvailable: false, targetPrivate: true, ...(o?.type ? { targetType: o.type } : {}) };
+        return { ...e, detail: {}, actorName, targetName: null, targetKind: kind, targetAvailable: false, targetHidden: true };
+      }
+      return { ...e, actorName, targetName: o.name, targetKind: kind, targetAvailable: o.available, ...(o.type ? { targetType: o.type } : {}), ...(o.ontology ? { targetOntology: o.ontology } : {}) };
     }
     const a = assetIdOf(e);
     if (a) {
@@ -187,7 +192,8 @@ async function describeOntologyTargets(
     const d = (e.detail ?? {}) as Record<string, unknown>;
     const oid = ontologyIdOf(e);
     const ont = oid ? ontologyOf.get(oid) : undefined;
-    const visible = !!ont && (perms.get(ont.id) ?? "none") !== "none";
+    // 本体已彻底删除（查不到行）时没有权限可比：只有操作者本人算看得到（与资产一致），所有者在上面按「非公开」给名字
+    const visible = ont ? (perms.get(ont.id) ?? "none") !== "none" : e.userId === ctx.userId;
     const ontology = ont ? { id: ont.id, layer: layerOf(ont) } : undefined;
     if (isRuleEntry(e)) {
       const r = ruleOf.get(e.target);

@@ -357,7 +357,8 @@ function ColorRow({ value, onChange }: { value: string; onChange: (c: string) =>
       <span id="avatar-color-label" className="text-caption text-ink-3">
         {t("底色")}
       </span>
-      <div role="radiogroup" aria-labelledby="avatar-color-label" className="flex gap-1.5">
+      {/* 间距 8px：每个色块的命中区（32px）不压到旁边那个 */}
+      <div role="radiogroup" aria-labelledby="avatar-color-label" className="flex gap-2">
         {COLOR_OPTIONS.map((c) => (
           <button
             key={c.value}

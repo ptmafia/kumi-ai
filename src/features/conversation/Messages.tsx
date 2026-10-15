@@ -440,7 +440,7 @@ export const AssistantText = memo(function AssistantText({
         aria-hidden={streaming || undefined}
         inert={streaming}
         className={cn(
-          "mt-0.5 flex h-8 flex-nowrap items-center gap-1 overflow-x-auto scroll-fade-x py-0.5 text-caption text-ink-3 transition-opacity duration-base ease-standard [scrollbar-width:none] *:shrink-0",
+          "mt-0.5 flex h-8 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden scroll-fade-x py-0.5 text-caption text-ink-3 transition-opacity duration-base ease-standard [scrollbar-width:none] *:shrink-0",
           streaming ? "invisible opacity-0" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100",
         )}
       >

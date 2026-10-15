@@ -69,7 +69,7 @@ export function EditorHeader(p: {
   const menu = p.canEdit && (p.onCopy || p.onDelete || unpublishable || p.onStart || p.onHistory || p.onShare);
   const wide = menu ? "hidden @min-[40rem]:inline-flex" : undefined;
   // 菜单里要不要列「开始会话 / 历史版本 / 分享」：按页头量到的宽度（没量到之前按窄的列，宁可多列不能少）
-  const bar = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [tier, setTier] = useState<"narrow" | "medium" | "wide">("narrow");
   useEffect(() => {
     const el = bar.current;
@@ -82,7 +82,9 @@ export function EditorHeader(p: {
   const inMenu = tier === "narrow";
   const saved = p.savedAt ? t("上次保存 {time}", { time: formatTime(p.savedAt) }) : t("尚未保存");
   return (
-    <header ref={bar} aria-label={t("编辑器页头")} data-slot="page-bar" className="@container flex h-14 shrink-0 items-center gap-1.5 border-b border-divider px-3 @min-[40rem]:gap-2.5 @min-[40rem]:px-5">
+    // 容器是外面这层：页头自己的内边距、间距也要跟着档位变（元素查询不到自己）；JS 量的也是这层的宽度，和容器查询同一个口径
+    <div ref={bar} className="@container shrink-0">
+    <header aria-label={t("编辑器页头")} data-slot="page-bar" className="flex h-14 items-center gap-1.5 border-b border-divider px-3 @min-[40rem]:gap-2.5 @min-[40rem]:px-5">
       <Button variant="ghost" size="icon-sm" aria-label={t("返回 Agent 列表")} onClick={p.onBack}>
         <ArrowLeft />
       </Button>
@@ -190,5 +192,6 @@ export function EditorHeader(p: {
         </DropdownMenu>
       )}
     </header>
+    </div>
   );
 }

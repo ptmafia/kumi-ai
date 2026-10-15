@@ -3,7 +3,7 @@ import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 /**
  * 列表的 roving tabindex（界面扫描 I4，docs/ui-patterns.md「键盘」）：整张列表只占一个 Tab 位——
  * Tab 进来落在当前项（preferred：正在看的会话 / 应用；没有时第一项），↑↓ 在项之间移动、Home / End 到头尾，
- * 再按 Tab 直接离开列表。每项的「操作」按钮不进 Tab 顺序，用 Shift+F10 / 菜单键从项本身打开（与侧栏应用菜单同一个约定）。
+ * 再按 Tab 直接离开列表。每项的「操作」按钮不进 Tab 顺序：→ 移到它（← 回来），或在项上按 Shift+F10 / 菜单键直接打开（与侧栏应用菜单同一个约定）。
  *
  * 用法：容器写 ref={container}；每项的主按钮写 {...itemProps(id)}（data-roving-id、tabIndex、onFocus、onKeyDown）。
  */

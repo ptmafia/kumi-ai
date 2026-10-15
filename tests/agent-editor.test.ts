@@ -201,7 +201,7 @@ test("EditorHeader 中等宽度（界面扫描 I2：768 宽页头溢出、操作
   assert.equal(headerTier(720), "medium");
   assert.equal(headerTier(HEADER_TIERS.labels), "wide");
   const html = header({ status: "draft", onPublish() {}, onStart() {}, onShare() {}, savedAt: Date.now() });
-  assert.match(html, /<header[^>]*class="@container /);
+  assert.match(html, /<div class="@container shrink-0"><header[^>]*class="flex h-14 items-center gap-1\.5 border-b border-divider px-3 @min-\[40rem\]:gap-2\.5 @min-\[40rem\]:px-5"/, "容器在页头外面一层：页头的内边距也按档位变");
   for (const name of ["开始会话", "历史版本", "分享"]) {
     assert.match(html, new RegExp(`aria-label="${name}" title="${name}"`), `${name}：只剩图标时悬停看得到名字`);
     assert.match(html, new RegExp(`<span class="hidden @min-\\[60rem\\]:inline">${name}</span>`), `${name}：文字只在宽档显示`);

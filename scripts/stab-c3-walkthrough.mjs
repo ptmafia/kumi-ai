@@ -371,6 +371,10 @@ try {
       await page.keyboard.press("Escape");
       await sleep(200);
       check(await page.evaluate(() => document.activeElement === document.querySelectorAll("[data-roving-id]")[1]), "[I4] 关菜单后焦点没回到会话行");
+      await page.keyboard.press("ArrowRight");
+      check(await page.evaluate(() => /会话操作/.test(document.activeElement?.getAttribute("aria-label") ?? "")), "[I4] → 没移到这一行的「会话操作」");
+      await page.keyboard.press("ArrowLeft");
+      check(await page.evaluate(() => document.activeElement === document.querySelectorAll("[data-roving-id]")[1]), "[I4] ← 没回到会话行");
     } else errors.push("[I4] 侧栏没有两条以上会话");
     await ctx.close();
   }

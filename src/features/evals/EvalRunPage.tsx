@@ -69,8 +69,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
   const [retrying, setRetrying] = useState(false);
   const retry = async () => {
     setRetrying(true);
-    setError(null);
-    await load();
+    await load(); // 成功时 load 清掉错误；失败时错误页留着，按钮上转圈
     setRetrying(false);
   };
   // 进行中：每 3 秒刷新一次（自动评估任务一直是进行中，按 15 秒刷新）

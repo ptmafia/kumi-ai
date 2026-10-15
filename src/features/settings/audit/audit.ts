@@ -95,9 +95,13 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   if (e.action === "settings.defaultModel" && !d.providerId) return { text: t("默认模型"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
   // 自动规则、本体对象（界面扫描 I5：不露出 rule_… 与对象编号）
-  if (e.targetKind === "ontology_rule") return { text: e.targetName ? t("自动规则「{name}」", { name: e.targetName }) : t("自动规则（非公开）"), mono: false };
+  if (e.targetKind === "ontology_rule") {
+    if (!e.targetName) return { text: t("自动规则（非公开）"), mono: false };
+    return { text: e.targetPrivate ? t("{kind}「{name}」（非公开）", { kind: t("自动规则"), name: e.targetName }) : t("自动规则「{name}」", { name: e.targetName }), mono: false };
+  }
   if (e.targetKind === "ontology_object") {
     if (!e.targetName) return { text: t("本体对象（非公开）"), mono: false };
+    if (e.targetPrivate) return { text: t("「{name}」（非公开）", { name: e.targetName }), mono: false };
     return { text: e.targetType ? t("{type}「{name}」", { type: e.targetType.title, name: e.targetName }) : t("「{name}」", { name: e.targetName }), mono: false };
   }
   // 看不到名字的私有资产（非所有者）：只写类型

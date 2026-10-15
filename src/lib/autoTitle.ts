@@ -6,7 +6,7 @@
  * 调用方自己写的 title（往往比显示的文字更完整，例如完整时间）一律不碰。
  *
  * 界面扫描 M4（502 处截断没有全文提示）：只在悬停时补，键盘用户（Tab 到截断的链接 / 按钮）与扫描都看不到。
- * 现在页面一变（增删节点、文字变化，攒 150ms）、窗口一变就把页面上截断的文字（truncate / line-clamp / 下拉里选中的值）都补上 title；
+ * 现在页面一变（增删节点、文字变化，停下来 200ms 后在空闲时）、窗口一变就把页面上截断的文字（truncate / line-clamp / 下拉里选中的值）都补上 title；
  * 悬停与获得焦点时再按当时的样子校一次。
  */
 /** 会截断文字的元素：truncate、line-clamp-N、下拉里选中的值（Radix Select 的 select-value 由触发按钮的类截断） */
@@ -25,13 +25,20 @@ export function truncatedText(box: Box, style: Style): boolean {
 }
 
 export function refreshAutoTitle(el: TitleEl, truncated: boolean): void {
-  const own = el.getAttribute("title") !== null && el.getAttribute(AUTO) === null;
-  if (own) return;
+  const title = el.getAttribute("title");
+  const auto = el.getAttribute(AUTO);
+  if (title !== null && auto === null) return; // 调用方自己写的
+  // 自动补过之后调用方又自己写了 title（和补的那份不一样）：交还给调用方，不再管
+  if (auto !== null && title !== auto) {
+    el.removeAttribute(AUTO);
+    return;
+  }
   const text = el.innerText.trim().replace(/\s+/g, " ");
   if (truncated && text) {
+    if (title === text) return; // 没变：不写（页面一变就扫，避免无谓的写）
     el.setAttribute("title", text);
-    el.setAttribute(AUTO, "");
-  } else if (el.getAttribute(AUTO) !== null) {
+    el.setAttribute(AUTO, text);
+  } else if (auto !== null) {
     el.removeAttribute("title");
     el.removeAttribute(AUTO);
   }
@@ -61,14 +68,17 @@ export function scanAutoTitles(root: ParentNode): number {
 }
 
 export function installAutoTitle(doc: Document = document): () => void {
-  // 页面变化后攒一会儿再扫（流式回复时每秒很多次变化，不能每次都量）
+  // 页面停下来 200ms 后再扫（防抖：流式回复时一直在变，等它停）；扫在浏览器空闲时做，不挡输入与动画
   let timer = 0;
+  const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+  const run = () => scanAutoTitles(doc.body);
   const schedule = () => {
-    if (timer) return;
+    if (timer) window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       timer = 0;
-      scanAutoTitles(doc.body);
-    }, 150);
+      if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 500 });
+      else run();
+    }, 200);
   };
   const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(schedule);
   if (doc.body && mo) mo.observe(doc.body, { childList: true, subtree: true, characterData: true });

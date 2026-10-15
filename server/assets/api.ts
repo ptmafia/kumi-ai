@@ -407,7 +407,8 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const a = await getAsset(ctx, id, { includeDeleted: inTrash, ...(inTrash ? { need: "manage" as const } : {}), ...(metaOnly ? { withData: false } : {}) });
     h.send(res, {
       asset: await presentOne(ctx, a),
-      ...(metaOnly ? {} : { data: a.data }),
+      // 模型连接的接口地址只给所有者（界面扫描 M3，与 bootstrap / GET /resources 一致）
+      ...(metaOnly ? {} : { data: a.kind === "provider" && ctx.role !== "owner" && !ctx.system && a.data && typeof a.data === "object" ? (({ baseUrl: _b, ...rest }) => rest)(a.data as Record<string, unknown>) : a.data }),
       ancestors: await ancestors(ctx, a.parentId),
       ...(a.permission === "manage" ? { sharing: await sharingOf(ctx, id) } : {}),
     });

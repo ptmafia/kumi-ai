@@ -59,6 +59,11 @@ export function AppNavRow({
           openFromRow();
         }}
         onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
+          // → 移到这一项的 ⋯（不进 Tab 顺序），← 回来
+          if (e.key === "ArrowRight" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault();
+            return void button.current?.parentElement?.querySelector<HTMLButtonElement>("[data-app-row-menu]")?.focus();
+          }
           if (!isMenuKey(e)) return roving?.onKeyDown(e);
           e.preventDefault();
           openFromRow();
@@ -88,6 +93,12 @@ export function AppNavRow({
           variant="ghost"
           size="icon-sm"
           tabIndex={roving ? -1 : undefined}
+          data-app-row-menu
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft") return;
+            e.preventDefault();
+            button.current?.focus();
+          }}
           aria-label={t("应用操作 · {name}", { name: app.name })}
           className="absolute right-0.5 size-6 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 data-[state=open]:bg-surface data-[state=open]:opacity-100 data-[state=open]:ring-1 data-[state=open]:ring-border-strong motion-reduce:transition-none [@media(hover:none)]:opacity-100"
         >

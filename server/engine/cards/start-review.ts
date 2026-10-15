@@ -58,6 +58,8 @@ export async function reviewBlocked(tc: ToolContext, raw: unknown): Promise<stri
   try {
     card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card as { type: string; title: string; data?: unknown };
   } catch (e) {
+    // 只有「确实没有这张卡片」（findCard 的 400）才在确认前拦；读库出错之类的临时错误照常走确认卡，执行时再查（不能因此跳过确认）
+    if ((e as { status?: number }).status !== 400) return null;
     // i18n-ignore：给模型看的工具错误
     return `找不到要评审的卡片（stepId「${String(args.stepId ?? "")}」）：stepId 用 show_card 结果开头 [step:…] 里的 id。${e instanceof Error ? e.message : ""}`.trim();
   }

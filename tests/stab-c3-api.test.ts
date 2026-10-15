@@ -164,3 +164,15 @@ test("M3 模型连接的接口地址只给所有者：成员的 bootstrap、GET 
   assert.equal(providerDraftFrom({ id, kind: "provider", name: "内网网关", data: { protocol: "openai", model: "gpt-x" } } as any).baseUrl, "");
   assert.equal(providerDraftFrom(null).baseUrl, "https://api.openai.com/v1", "新建照旧给默认地址");
 });
+
+test("I5 所在本体已彻底删除的自动规则：工作空间所有者照样看得到当时记下的标题（非公开、打不开），其他人不给", async () => {
+  const { audit } = await import("../server/store");
+  // 别人（编辑者）删的：所有者按「非公开」看名字；操作者本人看得到
+  await audit({ ...owner, userId: "u_c3_editor", role: "editor" }, "ontology.rule.delete", "rule_c3_gone00000000", { ontologyId: "ontology_c3_purged", title: "已删本体里的规则" });
+  const r = await call(OWNER, "/audit?limit=50");
+  const e = r.body.entries.find((x: any) => x.target === "rule_c3_gone00000000");
+  assert.deepEqual([e.targetName, e.targetPrivate, e.targetAvailable], ["已删本体里的规则", true, false]);
+  const { auditTarget, auditTargetRoute } = await import("../src/features/settings/audit/audit.ts");
+  assert.equal(auditTarget(e, { members: [], keys: [], resources: [] } as any).text, "自动规则「已删本体里的规则」（非公开）");
+  assert.equal(auditTargetRoute(e), null);
+});

@@ -36,10 +36,16 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
   const shown: SettingsPane = tab === "store" || tab === "subscriptions" ? tab : resolveSettingsTab(tab, role);
   // 刚才被挡下的子页：换成「模型连接」后在页顶说明；换到别的分区就不再显示
   const [blockedFrom, setBlockedFrom] = useState<SettingsTab | null>(null);
+  // 换过去的那一页：路由落到它时说明还在；之后从别处（⌘K、链接）去了别的分区就收起，不留一句过时的「已为你打开…」
+  const redirectedTo = useRef<SettingsPane | null>(null);
   useEffect(() => {
     if (shown !== tab && shown !== "store" && shown !== "subscriptions") {
       if (tab !== "store" && tab !== "subscriptions") setBlockedFrom(tab);
+      redirectedTo.current = shown;
       replaceRoute({ name: "settings", tab: shown });
+    } else if (redirectedTo.current && tab !== redirectedTo.current) {
+      redirectedTo.current = null;
+      setBlockedFrom(null);
     }
   }, [shown, tab]);
   // 窄屏的分区是一行横向滚动的页签：当前这一项滚进视野（排在后面的「数据与存储」「个性化」进来时看不见选中的是哪个）

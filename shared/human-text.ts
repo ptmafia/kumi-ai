@@ -48,3 +48,22 @@ export function readableKey(key: string): string {
   const s = words.join(" ");
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+
+/**
+ * 过程话 / 步骤摘要的语言和界面语言不一致（演示主线缺陷 7：中文界面里出现「I'll set up a daily rule…」）：
+ * 中文、日文界面里整句是英文（没有汉字、假名，至少两个带小写字母的英文词），英文界面里整句是中文 / 日文，日文界面里没有假名的中文句子、中文界面里带假名的日文句子。
+ * 夹在中文里的英文专名（Meta、ROAS）、太短的片段不算。工作卡片按它把这一行改写成步骤的人话标签（src/features/conversation/workLayout.ts）。
+ */
+export function offLanguage(text: string, lang: "zh" | "en" | "ja"): boolean {
+  const s = String(text ?? "")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/https?:\/\/\S+/g, " ");
+  const han = (s.match(/\p{Script=Han}/gu) ?? []).length;
+  const kana = (s.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) ?? []).length;
+  // 普通英文词（带小写字母；ROAS、CPA 这类全大写缩写不算）
+  const words = (s.match(/[A-Za-z][A-Za-z'’-]*/g) ?? []).filter((w) => /[a-z]/.test(w) && w.length > 1);
+  if (lang === "en") return han + kana >= 4;
+  if (!han && !kana) return words.length >= 2 && words.join("").length >= 8;
+  if (lang === "zh") return kana >= 2;
+  return kana === 0 && han >= 6;
+}

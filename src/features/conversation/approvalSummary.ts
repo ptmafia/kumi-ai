@@ -285,8 +285,10 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   },
   // 在会话里发布本体（server/ontology/checks.ts publish_ontology，效果图 05）：正文是发布检查（OntologyPublishPreview），主按钮「发布」
   publish_ontology: (_a, _resources, preview) => {
-    const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number }) : null;
+    const p = preview?.component === "ontology_publish" && isObj(preview.data) ? (preview.data as { name?: string; v?: number; withCore?: { name?: string; v?: number } }) : null;
     const name = str(p?.name);
+    // 场景是空的、这次搭的都在公共本体里：一起发布两者（标题写明两者）
+    if (name && p?.withCore) return { title: t("发布「{core}」v{coreV} 和「{name}」v{v}", { core: str(p.withCore.name) || t("公共本体"), coreV: p.withCore.v ?? 1, name, v: p.v ?? 1 }), facts: [], code: [], confirm: t("发布") };
     return { title: name ? t("发布「{name}」v{v}", { name, v: p?.v ?? 1 }) : t("发布本体"), facts: [], code: [], confirm: t("发布") };
   },
   publish_app: (a, _resources, preview) => {

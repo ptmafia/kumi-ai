@@ -362,6 +362,52 @@ async function integrationProblems(ctx: Context, def: OntologyDef): Promise<Issu
   return out;
 }
 
+/** 来源参数、取值映射里用到的设置键（{{setting.x}}） */
+export function settingRefs(v: unknown, out = new Set<string>()): Set<string> {
+  if (typeof v === "string") for (const m of v.matchAll(/\{\{\s*setting\.([\w.-]+)\s*\}\}/g)) out.add(m[1]);
+  else if (Array.isArray(v)) for (const x of v) settingRefs(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) settingRefs(x, out);
+  return out;
+}
+
+/**
+ * 将被用到的来源缺设置（演示主线缺陷 4：广告账户写进了场景，公共本体没有，发布检查没发现，问数时才报「本体设置里还没填」）：
+ * 公共本体里每个来源用到的 {{setting.x}} 都要有值（数据包有默认值的不算缺），缺了报错并给改法。
+ */
+async function settingProblems(types: ObjectTypeDef[], values: Record<string, string>): Promise<Issue[]> {
+  const { packSettingOf } = await import("./packs/index.ts");
+  const out: Issue[] = [];
+  const seen = new Set<string>();
+  for (const t of types)
+    for (const s of t.sources ?? [])
+      for (const key of settingRefs(s)) {
+        if (seen.has(key) || String(values[key] ?? "").trim()) continue;
+        const pack = packSettingOf(key);
+        if (pack?.default !== undefined) continue;
+        seen.add(key);
+        out.push(issue("setting_missing", `settings.values.${key}`, msg("来源「{id}」要用设置「{setting}」，公共本体的设置里还没填：在本体设置里填上，或在对话里告诉 Kumi（它会写进公共本体的设置）"), { id: s.id, setting: pack ? pack.title : key, key }, "warn"));
+      }
+  return out;
+}
+
+/**
+ * 发布后问数会用到、却还没填的设置：公共本体看草稿里全部来源；场景看它引用的公共类型（公共本体的草稿，和场景一起发布时也对）与自己的来源，
+ * 值按运行时的合并（公共本体 ← 场景）。给在对话里发布（publish_ontology）拦下用。
+ */
+export async function missingSettings(ctx: Context, ref: string): Promise<Issue[]> {
+  const id = await resolveOntologyId(ctx, ref);
+  const a = await getAsset(ctx, id, { kinds: ["ontology"] });
+  const d = ontologyData(a);
+  const draft = d.draft ?? emptyDef();
+  if (d.layer === "core") return settingProblems(draft.types, d.settings?.values ?? {});
+  const row = await coreRow(ctx);
+  const core = row?.id && !row.deletedAt ? ontologyData(await getAsset(ctx, row.id, { kinds: ["ontology"] })) : null;
+  const coreDef = core?.draft ?? core?.published ?? emptyDef();
+  const used = new Set(draft.uses ?? []);
+  const types = [...coreDef.types.filter((t) => used.has(t.name)), ...draft.types];
+  return settingProblems(types, { ...(core?.settings?.values ?? {}), ...(d.settings?.values ?? {}) });
+}
+
 async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ check: PublishCheck; next: OntologyDef }> {
   const changes = diffDefs(l.published, l.draft);
   const coreDef = l.core?.def ?? null;
@@ -371,6 +417,8 @@ async function runChecks(ctx: Context, l: Loaded, kind: PublishKind): Promise<{ 
   const warnings = [...base.warnings];
   const next = finalizeDefinition(l.published, l.draft, l.layer, l.slug, coreDef);
   problems.push(...(await integrationProblems(ctx, next)));
+  // 来源要用的设置没填：发布对话框、检查卡里提醒（接通前先发布是允许的）；在对话里发布时 publish_ontology 拦下并给改法（missingSettings）
+  if (l.layer === "core") warnings.push(...(await settingProblems(next.types, ontologyData(l.a).settings?.values ?? {})));
   let affectedScenarios: PublishPlan["affectedScenarios"] = [];
   if (l.layer === "core") {
     affectedScenarios = await scenarioImpact(ctx, l.published, next);

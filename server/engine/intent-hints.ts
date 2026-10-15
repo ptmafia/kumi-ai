@@ -10,7 +10,7 @@ import { isKumiConfig } from "../../shared/assistant.ts";
 import { ONTOLOGY_HINT_END, ONTOLOGY_HINT_START, ontologyHintText } from "../ontology/kumi-scope.ts";
 import { basisField, basisInputs, basisPlacement, measuresAsMetricParts, memoryResolvedFamilies, metricPartsHint, metricsNamedBySynonym, unresolvedFamilies } from "../ontology/basis.ts";
 import { candidateScenes, coreOption, docIntent, needsSceneAsk, nowIntent, sceneNote, sceneQuestionField, writeIntent } from "../ontology/scene-ask.ts";
-import { buildIntentHint, explicitBuildKind } from "./build-modes.ts";
+import { activeBuild, buildIntentHint, explicitBuildKind } from "./build-modes.ts";
 import { glossaryFor, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
@@ -119,7 +119,8 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   // 自动化（shared/automation-intent.ts）：「每周一 10 点把复盘发给我」→ create_automation；「低于 1 就提醒我」→ create_rule。
   // 只在这次运行有自动化工具时（Kumi 自己的顶层对话；自动化自己的会话、评估里没有）；命中时不再给搭建的提示（两者不叠加）
   // 明确说了新建 Agent / 智能体 / 助手时以新建 Agent 为准（搭建的强提示照常给），自动化提示降为一句补充（automationHintPlan）
-  const plan = kumi && tc.labels.has("create_automation") ? automationHintPlan(userText, { explicitBuild: explicitBuildKind(userText), hasRuleTools: tc.labels.has("create_rule") }) : { automation: null, build: true };
+  // 会话已在搭建里（用户用「+」选了新建本体 / 应用 / Agent）时以已选的搭建为准，话里没有「新建」也一样（演示主线缺陷 1）
+  const plan = kumi && tc.labels.has("create_automation") ? automationHintPlan(userText, { explicitBuild: explicitBuildKind(userText), activeBuild: activeBuild(tc.build)?.kind, hasRuleTools: tc.labels.has("create_rule") }) : { automation: null, build: true };
   let build: string | null = null;
   if (kumi && plan.build) {
     const { basisLang } = await import("../ontology/basis.ts");

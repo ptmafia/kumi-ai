@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "user.email.change": msg("audit::修改邮箱"),
   "settings.sharing": msg("audit::修改分享设置"),
   "settings.publish": msg("audit::修改应用发布设置"),
+  "settings.timezone": msg("audit::修改工作空间时区"),
   "settings.defaultModel": msg("audit::修改默认模型"),
   // 个人记忆（server/memory/store.ts）：只记开关与条数，不记内容
   "settings.personalMemory": msg("audit::修改个人记忆设置"),

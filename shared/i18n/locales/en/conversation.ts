@@ -710,6 +710,7 @@ const dict: Record<string, string> = {
   "同时做 1 件事": "Working on 1 thing at once",
   "同时做 {n} 件事": "Working on {n} things at once",
   "来自子任务 · {source}": "From subtask · {source}",
+  "发布「{core}」v{coreV} 和「{name}」v{v}": "Publish \"{core}\" v{coreV} and \"{name}\" v{v}",
   "排队中 · {time}": "Queued · {time}",
   "排队中，前面还有 {n} 个": "Queued · {n} ahead of you",
   "排队中，有空位就开始": "Queued · starts as soon as a slot frees up",

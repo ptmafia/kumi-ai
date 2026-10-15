@@ -14,7 +14,7 @@
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
 import { Check, ChevronRight, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import type { TaskTitle } from "../../../shared/final-answer";
 import { Collapse, StepDetail, StepWaitingForContext, stepDurationLabel } from "./Steps";
 import { firstSentence } from "./stepSummary";
@@ -27,7 +27,7 @@ import type { Step, StepStatus } from "./types";
 import { isSubtaskStep, subtaskDegradedText, type SubtaskStepDetails } from "./subtaskSteps";
 import { isSubtaskDetails, SUBTASK_TOOL } from "../../../shared/subtasks";
 import { totalTokens } from "../../../shared/billing/credits";
-import { plainHumanText } from "../../../shared/human-text";
+import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { runCreditsText } from "./stats";
 
 /** 卡片标题（进行中 / 完成 / 没做完），输入框下的状态行也用它 */
@@ -35,9 +35,10 @@ export function workTitle(card: Pick<WorkCardModel, "state" | "reason">, task: T
   switch (card.state) {
     case "running":
     case "waiting":
-      return task?.doing || t("正在处理");
+      // 任务标题的语言和界面语言不一致（中文界面里的英文标题，演示主线缺陷 7）：用通用的说法
+      return (task?.doing && !offLanguage(task.doing, locale()) ? task.doing : "") || t("正在处理");
     case "done":
-      return task?.done || t("已完成");
+      return (task?.done && !offLanguage(task.done, locale()) ? task.done : "") || t("已完成");
     case "limited":
       return t("已达到上限，先给出了总结");
     case "failed":

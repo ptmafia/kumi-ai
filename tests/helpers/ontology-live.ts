@@ -33,8 +33,9 @@ export async function publishDtcCore(ctx: Context, edit?: (d: OntologyDef) => vo
   edit?.(def);
   const cur = await getOntology(ctx, "core");
   await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
-  await publish(ctx, "core");
+  // 设置先填：发布前检查要求来源用到的设置都有值（演示主线缺陷 4）
   await patchOntology(ctx, "core", { settings: { values: DTC_SETTINGS, timezone: "Asia/Shanghai", currency: "CNY", ...settings } as never });
+  await publish(ctx, "core");
   return (await getOntology(ctx, "core")).id;
 }
 

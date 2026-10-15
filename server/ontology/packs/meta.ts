@@ -131,6 +131,7 @@ export const metaPack: PlatformPack = {
     { id: "view_windows", text: msg("自 2026-01-12 起 7d_view、28d_view 归因窗口不再返回数据（不报错、只是空），数据包不请求它们，按每个广告组自己的归因设置取数。") },
     { id: "budget_minor_units", text: msg("活动的 daily_budget 是最小货币单位（分），数据包乘 0.01；日元、韩元等没有小数的币种不除，按本体设置「Meta 广告账户币种」判断。") },
     { id: "history", text: msg("多数细分最多回看 13 个月，更早的数据查不到。") },
+    { id: "accounts_empty", text: msg("用系统用户 token 连接时，/me/adaccounts（list_ad_accounts）常常返回空列表：这不是没有账户，是这个 token 不按「我」列账户。列表是空的就请用户直接填广告账户编号（act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到），写进本体设置「Meta 广告账户」。") },
   ],
   decisions: ["meta_conversion_action", "attribution_window"],
 };

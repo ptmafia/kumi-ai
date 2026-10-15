@@ -16,7 +16,7 @@ import type { ChecklistItem } from "../../shared/cards/types.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import { BENCHMARK_GATE, BENCHMARK_MAX, ratePct } from "../../shared/ontology/answerability.ts";
 import { questionJargon } from "../../shared/ontology/decisions.ts";
-import { publish, publishCheck } from "./publish.ts";
+import { missingSettings, publish, publishCheck } from "./publish.ts";
 import { CallRefused } from "../engine/approval";
 import { canPublishOf } from "./defs.ts";
 import { publishedCardData } from "./build/published.ts";
@@ -146,7 +146,69 @@ const checksParams = Type.Object({ id: Type.Optional(Type.String({ description: 
 const publishParams = Type.Object({ id: Type.Optional(Type.String({ description: "要发布的本体 id（ontology_…）；不传 = 这个对话建的场景，没有场景就是公共本体" })) });
 
 /** 发布确认卡（publish_ontology 的预览，前端 OntologyPublishPreview 按它现取发布检查，和本体页的发布对话框同一套） */
-export type OntologyPublishPreviewData = { ontologyId: string; ref: string; name: string; layer: "core" | "scenario"; v: number; draftHash: string; comparePending: boolean };
+export type OntologyPublishPreviewData = {
+  ontologyId: string;
+  ref: string;
+  name: string;
+  layer: "core" | "scenario";
+  v: number;
+  draftHash: string;
+  comparePending: boolean;
+  /** 场景是空的、这次搭的东西都在公共本体草稿里：一起发布公共本体（先发），场景引用 uses 里的类型（titles 给人看） */
+  withCore?: { ontologyId: string; name: string; v: number; draftHash: string; uses: string[]; titles: string[] };
+};
+
+/** 缺设置时的改法（给模型看） */
+// i18n-ignore：给模型看的改法
+const SETTING_FIX = "缺设置时用 save_ontology 写进公共本体的设置（target 不传，{ \"op\": \"add\", \"kind\": \"setting\", \"name\": \"values.<键>\", \"value\": … }）；不知道值（例如广告账户编号）就用 ask_user 问用户，Meta 账户可以先用 sample_source 调 list_ad_accounts 列出来让用户选，列表是空的就请用户直接填 act_ 开头的编号";
+
+/** 场景要和公共本体一起发布时的计划（coreBundleFor） */
+export type CoreBundle = { core: { id: string; name: string; v: number; draftHash: string }; uses: string[]; titles: string[] };
+
+/**
+ * 首次搭建的场景是空的（没有类型、引用、指标、度量），而这次搭的类型、指标都在公共本体的草稿里、还没发布（演示主线缺陷 3：
+ * 只发布了空场景，公共本体还是 v0，之后问数「没有查数工具」）：返回一起发布的计划——公共本体先发，场景引用这次新加的类型（没有新加的就引用全部）。
+ * 不是这种情况返回 null。
+ */
+export async function coreBundleFor(ctx: Context, scenarioId: string): Promise<CoreBundle | null> {
+  const user = asUser(ctx);
+  const a = await getOntology(user, scenarioId, { need: "view" });
+  const d = ontologyData(a);
+  if (d.layer !== "scenario") return null;
+  const draft = d.draft;
+  const empty = !draft || (!draft.types.length && !(draft.uses ?? []).length && !draft.metrics.length && !draft.measures.length);
+  if (!empty) return null;
+  const core = await getOntology(user, "core", { need: "view" }).catch(() => null);
+  if (!core) return null;
+  const cd = ontologyData(core);
+  const coreDraft = cd.draft;
+  if (!coreDraft?.types.length) return null;
+  const dirty = !cd.v || cd.draftHash !== cd.publishedHash;
+  if (!dirty) return null;
+  const before = new Set((cd.published?.types ?? []).map((t) => t.name));
+  const fresh = coreDraft.types.filter((t) => !before.has(t.name));
+  const picked = fresh.length ? fresh : coreDraft.types;
+  return { core: { id: core.id, name: core.name, v: (cd.v ?? 0) + 1, draftHash: cd.draftHash }, uses: picked.map((t) => t.name), titles: picked.map((t) => t.title || t.name) };
+}
+
+/**
+ * 一起发布：先发布公共本体（草稿和确认时一样才发），再让场景引用 bundle.uses 里的类型并发布场景。
+ * 场景那一步失败时公共本体已经发布（问数照样能用公共本体），失败原因写在 scenarioError。
+ */
+export async function publishWithCore(ctx: Context, scenarioId: string, bundle: CoreBundle, o: { fromSession?: string }): Promise<{ core: { v: number }; scenario: { v: number } | null; scenarioError?: string }> {
+  const user = asUser(ctx);
+  const c = await publish(user, bundle.core.id, { expectedDraftHash: bundle.core.draftHash, fromSession: o.fromSession });
+  try {
+    const { saveDraft } = await import("./defs.ts");
+    const cur = ontologyData(await getOntology(user, scenarioId, { need: "edit" }));
+    const missing = bundle.uses.filter((n) => !(cur.draft?.uses ?? []).includes(n));
+    if (missing.length) await saveDraft(user, scenarioId, { changes: missing.map((name) => ({ op: "add", kind: "uses", name })) as never });
+    const r = await publish(user, scenarioId, { fromSession: o.fromSession });
+    return { core: { v: c.v }, scenario: { v: r.v } };
+  } catch (e) {
+    return { core: { v: c.v }, scenario: null, scenarioError: e instanceof ApiError ? translate("zh", e.message, e.params) : e instanceof Error ? e.message : String(e) };
+  }
+}
 
 /**
  * 在会话里发布前的检查（效果图 05：用户说「发布吧」或点确认卡上的「发布」）：能不能发布、有没有要发布的改动、发布检查过没过。
@@ -173,8 +235,31 @@ async function publishPlan(t: ToolContext, raw: unknown): Promise<{ data: Ontolo
   if (d.v > 0 && d.draftHash === d.publishedHash)
     // i18n-ignore：给模型看的工具错误
     throw new CallRefused(`没有要发布的改动：草稿和已发布的 v${d.v} 一样（基准问题、导入的数据保存后就生效，不用发布）。不要再调 publish_ontology，直接告诉用户现在就可以问。`);
+  // 场景是空的、这次搭的都在公共本体草稿里（首次搭建）：一起发布公共本体，确认卡写明两者（演示主线缺陷 3）
+  const bundle = d.layer === "scenario" ? await coreBundleFor(t.ctx, a.id) : null;
+  if (bundle) {
+    const core = await getOntology(user, bundle.core.id, { need: "view" });
+    if (!canPublishOf("core", core.permission))
+      // i18n-ignore：给模型看的工具错误
+      throw new CallRefused(`场景「${a.name}」还是空的：这次搭的类型、指标都在公共本体的草稿里，要先发布公共本体，场景才有内容；但用户不能发布公共本体（工作空间所有者和公共本体的管理者才能发）。不要只发布空场景：告诉用户请能发布公共本体的人来发布，把这个 Markdown 链接给用户（不要放进反引号）：[去发布](${ontologyLinks({ id: core.id, layer: "core" }).publish})。`);
+    const cc = await publishCheck(user, core.id);
+    const cp = [...cc.problems.filter((p) => p.code !== "compare_pending"), ...(await missingSettings(user, core.id))];
+    if (cp.length)
+      // i18n-ignore：给模型看的工具错误
+      throw new CallRefused(`场景「${a.name}」还是空的，这次搭的类型、指标都在公共本体的草稿里，要和公共本体一起发布；公共本体还不能发布，这些要先解决：${cp.map((p) => translate("zh", p.message, p.params)).join("；")}。按问题改好（${SETTING_FIX}），改好再调 publish_ontology。不要只发布空场景。`);
+    const name = (t.build?.kind === "ontology" && t.build.target?.id === a.id ? t.build.target.name : undefined) ?? a.name;
+    return {
+      data: { ontologyId: a.id, ref: a.id, name, layer: "scenario", v: (d.v ?? 0) + 1, draftHash: d.draftHash, comparePending: cc.problems.some((p) => p.code === "compare_pending"), withCore: { ontologyId: core.id, name: core.name, v: bundle.core.v, draftHash: bundle.core.draftHash, uses: bundle.uses, titles: bundle.titles } },
+      check: cc,
+    };
+  }
   const check = await publishCheck(user, a.id);
   const problems = check.problems.filter((p) => p.code !== "compare_pending");
+  // 发布后问数要用到的设置还没填（演示主线缺陷 4）：在对话里发布时拦下并给改法
+  const unset = await missingSettings(user, a.id);
+  if (unset.length && !problems.length)
+    // i18n-ignore：给模型看的工具错误
+    throw new CallRefused(`还不能发布：${unset.map((p) => translate("zh", p.message, p.params)).join("；")}。${SETTING_FIX}`);
   if (problems.length)
     // i18n-ignore：给模型看的工具错误
     throw new CallRefused(`还不能发布，这些要先解决：${problems.map((p) => translate("zh", p.message, p.params)).join("；")}。按问题回到对应的步骤改好草稿（run_ontology_checks 会写回到第几步），改好再调 publish_ontology。`);
@@ -376,17 +461,27 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         const user = asUser(t.ctx);
         let plan = await publishPlan(t, p);
         if (plan.data.comparePending) {
-          await waitCompare(user, plan.data.ontologyId, context?.abortSignal);
+          await waitCompare(user, plan.data.withCore?.ontologyId ?? plan.data.ontologyId, context?.abortSignal);
           plan = await publishPlan(t, p);
         }
-        const r = await publish(user, plan.data.ontologyId, { expectedDraftHash: plan.check.draftHash, fromSession: t.sessionId });
+        // 和公共本体一起发布（场景是空的）：先发公共本体，再让场景引用这次搭的类型并发布
+        const together = plan.data.withCore;
+        let r: { v: number };
+        let scenarioError: string | undefined;
+        if (together) {
+          const both = await publishWithCore(user, plan.data.ontologyId, { core: { id: together.ontologyId, name: together.name, v: together.v, draftHash: together.draftHash }, uses: together.uses, titles: together.titles }, { fromSession: t.sessionId });
+          r = both.scenario ?? both.core;
+          scenarioError = both.scenarioError;
+        } else r = await publish(user, plan.data.ontologyId, { expectedDraftHash: plan.check.draftHash, fromSession: t.sessionId });
+        const published = together && scenarioError ? together.ontologyId : plan.data.ontologyId;
         // 这次运行开始时装的本体是发布前的（一次运行内版本固定）：发布后重装，同一次运行里接着就能用新版本问、导入数据
         t.ontology = undefined;
         t.ontologyCatalog = undefined;
         // Kumi 的本体范围是运行开始时「已发布、看得到的」：第一次发布的这套补进来
         const scope = t.effectiveCfg?.ontology;
-        if (t.effectiveCfg && !(scope?.ids ?? []).includes(plan.data.ontologyId))
-          t.effectiveCfg = { ...t.effectiveCfg, ontology: { ...(scope ?? {}), ids: [...(scope?.ids ?? []), plan.data.ontologyId], actions: scope?.actions ?? [] } };
+        const added = [...new Set([...(together ? [together.ontologyId] : []), ...(scenarioError ? [] : [plan.data.ontologyId])])].filter((id) => !(scope?.ids ?? []).includes(id));
+        if (t.effectiveCfg && added.length)
+          t.effectiveCfg = { ...t.effectiveCfg, ontology: { ...(scope ?? {}), ids: [...(scope?.ids ?? []), ...added], actions: scope?.actions ?? [] } };
         // 在这个会话里发布就是收尾：还在本体搭建里（发布收尾没认出它，例如没记过进度）也退出，页头「本体已发布 · 5/5」
         if (t.build?.active && t.build.kind === "ontology") {
           const { endBuild, withBuildFlags } = await import("../engine/build-modes.ts");
@@ -395,12 +490,17 @@ export async function compileOntologyCheckTools(tc: ToolContext, kit: OntologyTo
         }
         const { applyBuildTools } = await import("../engine/tools.ts");
         await applyBuildTools(t).catch((e) => console.warn("[ontology] 发布后换本体工具失败：" + (e instanceof Error ? e.message : String(e))));
-        const card = await publishedCardData(user, plan.data.ontologyId, { name: plan.data.name });
+        const card = await publishedCardData(user, published, { name: scenarioError ? together!.name : plan.data.name });
         // i18n-ignore：给模型看的话
         const next =
-          "发布好了。「已发布，现在就可以问」卡和建议问题已经给用户看了（卡上能直接点）：不要再用 ask_user 或 show_card 列建议问题。" +
+          (together
+            ? scenarioError
+              ? `公共本体「${together.name}」已发布 v${together.v}（问数可以用了）；场景「${plan.data.name}」没发布上：${scenarioError}。用一句话告诉用户，按原因改好场景后再调 publish_ontology。`
+              : `公共本体「${together.name}」和场景「${plan.data.name}」都发布好了（场景引用了 ${together.titles.join("、")}）。`
+            : "发布好了。") +
+          "「已发布，现在就可以问」卡和建议问题已经给用户看了（卡上能直接点）：不要再用 ask_user 或 show_card 列建议问题。" +
           "用一两句话说检查结果和现在能问什么；用户上传过、还没导入的表格（例如营销活动清单）现在就导入（preview_import → import_objects）。之后在任何会话里问，Kumi 都按这套本体回答。";
-        return { content: [{ type: "text" as const, text: JSON.stringify({ published: true, ontology: { id: card.ontologyId, name: card.name }, v: r.v, questions: card.questions, next }) }], details: card };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ published: true, ontology: { id: card.ontologyId, name: card.name }, v: r.v, ...(together ? { core: { id: together.ontologyId, v: together.v } } : {}), questions: card.questions, next }) }], details: card };
       },
     } as unknown as KumiTool<ToolContext>,
   ];

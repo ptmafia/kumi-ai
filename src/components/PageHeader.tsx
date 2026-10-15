@@ -233,14 +233,19 @@ export function StickyBar({ className, children }: { className?: string; childre
 
 /**
  * 页头里的筛选 / 排序行：宽屏按需换行；窄屏（< 768px）排成一行、横向滑动，吸顶区不被几行筛选撑高。
+ * layout="grid"：筛选是几个表单控件（日期、下拉）时，窄屏改成两列网格——横向滑动里的下拉、日期框露一半或看不见，用户发现不了（稳定性 M18，操作审计）。
  */
-export function FilterRow({ className, children, ...props }: React.ComponentProps<"div">) {
+export function FilterRow({ className, children, layout = "scroll", ...props }: React.ComponentProps<"div"> & { layout?: "scroll" | "grid" }) {
   return (
     <div
+      data-layout={layout}
       className={cn(
-        // 窄屏横向滚动：纵向不滚（max-md:overflow-y-hidden）——里面按钮的命中区（hit-area）往上下多出几像素，不能因此多出一截纵向滚动；
-        // 上下各留 6px 内边距（再用负外边距抵掉，不改布局），触屏 40px 的命中区也不被裁
-        "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:-my-1.5 max-md:overflow-x-auto max-md:overflow-y-hidden max-md:py-1.5 max-md:scroll-fade-x max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
+        layout === "grid"
+          ? // 窄屏两列：每个控件占满一格（子元素自己写 max-md:w-full），按钮单独占一行
+            "grid grid-cols-2 gap-3 md:flex md:flex-wrap md:items-center"
+          : // 窄屏横向滚动：纵向不滚（max-md:overflow-y-hidden）——里面按钮的命中区（hit-area）往上下多出几像素，不能因此多出一截纵向滚动；
+            // 上下各留 6px 内边距（再用负外边距抵掉，不改布局），触屏 40px 的命中区也不被裁
+            "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:-my-1.5 max-md:overflow-x-auto max-md:overflow-y-hidden max-md:py-1.5 max-md:scroll-fade-x max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
         className,
       )}
       {...props}

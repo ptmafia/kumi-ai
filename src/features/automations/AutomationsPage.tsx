@@ -177,8 +177,8 @@ export function AttentionList({ items, onTakeover, onDelete }: { items: Automati
           return (
             <li key={a.id} data-attention={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-warn-border py-2.5 first:border-t-0">
               <span className="flex min-w-0 flex-1 basis-56 flex-col">
-                <a href={toHash({ name: "automation", id: a.id })} className="truncate text-ui font-semibold text-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" title={a.title} data-user-content>
-                  {a.title}
+                <a href={toHash({ name: "automation", id: a.id })} className="relative hit-area min-w-0 text-ui font-semibold text-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" title={a.title} data-user-content>
+                  <span className="block truncate">{a.title}</span>
                 </a>
                 <span className="text-caption break-words text-ink-3">
                   {[t("创建人 {name}", { name: a.createdByName || t("（已离开）") }), t("暂停于 {time}", { time: formatTime(a.pausedAt) })].join(" · ")}

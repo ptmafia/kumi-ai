@@ -5,6 +5,7 @@
 import { humanText } from "./human-text.ts";
 import { interpolate, msg } from "./i18n/index.ts";
 import { stripMentionBlock } from "./mention.ts";
+import { cjkLanguage } from "./cjk-language.ts";
 import { PRESENT_TOOLS } from "./final-answer.ts";
 import type { SourceKind, SourceRef } from "./sources.ts";
 
@@ -499,7 +500,7 @@ const HAN = /[㐀-䶿一-鿿]/g;
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 
 /**
- * 一段回答的语言：去掉代码块、行内代码、链接、数字后按字符集统计——有假名（≥2 个）是日文；
+ * 一段回答的语言：去掉代码块、行内代码、链接、数字后按字符集统计——是日文句子（≥2 个假名，且不是中文里夹日文商品名，shared/cjk-language.ts）是日文；
  * 汉字数不少于小写开头的英文词数是中文（大写开头的词多是专有名词 / 缩写：ROAS、Meta，不算英文的证据）；否则有拉丁字母是英文。认不出返回 null。
  */
 export function detectLanguage(text: string): "zh" | "en" | "ja" | null {
@@ -511,14 +512,15 @@ export function detectLanguage(text: string): "zh" | "en" | "ja" | null {
     .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, " ")
     .replace(/\d+/g, " ");
   const kana = count(s, KANA);
-  if (kana >= 2) return "ja";
+  const cjk = cjkLanguage(s);
+  if (kana >= 2 && cjk === "ja") return "ja";
   const han = count(s, HAN);
   const words = s.match(/[A-Za-z][A-Za-z'’-]*/g) ?? [];
   const plain = words.filter((w) => /^[a-z]/.test(w) && w.length >= 2).length;
   if (han && han >= plain) return "zh";
   if (words.length) return plain || !han ? "en" : "zh";
-  if (kana) return "ja";
-  return han ? "zh" : null;
+  if (kana && cjk === "ja") return "ja";
+  return han ? "zh" : kana ? "ja" : null;
 }
 
 const LANG_NAME: Record<"zh" | "en" | "ja", string> = { zh: msg("中文"), en: msg("英文"), ja: msg("日文") };

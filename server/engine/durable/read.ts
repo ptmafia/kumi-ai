@@ -10,6 +10,7 @@
 //   3. 没有 session_meta：sessions.storagePath 为空（从没写过 JSONL / 旧 db 正文）且 messages 表没有它的行
 //      （不是只在 messages 表的老会话）→ 按 durable 处理（还没跑过运行，读出来是空）；否则是还没迁移的旧格式
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
+import { cjkLanguage } from "../../../shared/cjk-language.ts";
 import { isFetchTool } from "../../../shared/final-answer.ts";
 import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
 import { cardResendRequested, isProcessNarration, repeatsAnswer } from "../../../shared/run-guard.ts";
@@ -268,9 +269,11 @@ export function wrongLanguageNarration(message: any, lang: string | null | undef
   return lang === "en" && cjk >= 2 && cjk >= latin;
 }
 
-/** 用户这句话的语言（与回复语言提醒同一判断：有假名是日文，汉字为主是中文，否则有字母是英文） */
+/** 用户这句话的语言（与回复语言提醒同一判断：日文句子是日文（中文里夹的日文商品名不算，shared/cjk-language.ts），汉字为主是中文，否则有字母是英文） */
 export function utteranceLanguage(text: string): "zh" | "en" | "ja" | null {
-  if (/[\u3040-\u30ff]/.test(text)) return "ja";
+  const cjk = cjkLanguage(text);
+  if (cjk === "ja") return "ja";
+  if (cjk === "mixed") return null;
   const han = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
   const latin = (text.match(/[A-Za-z]/g) ?? []).length;
   if (han > 0 && (han >= 2 || latin < 20)) return "zh";

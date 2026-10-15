@@ -1,7 +1,7 @@
 // 回复语言提醒（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §16.1）：系统提示词「运行约束」里那一句
 // 对有的模型（deepseek）不够——长上下文、工具结果多了以后，第一句常常换成中文 / 英文。transform_context 钩子在每次请求
 // 模型前，把一句很短的提醒追加到上下文最后一条消息末尾：「用户在用 X，从第一句起用 X 回复」。只改这次请求，不进会话记录。
-// 语言按最后一条用户消息判断（去掉引用、附件、卡片动作、点名、技能正文等给模型的块）：有假名是日文，有汉字是中文，
+// 语言按最后一条用户消息判断（去掉引用、附件、卡片动作、点名、技能正文等给模型的块）：日文句子（平假名等，中文里夹的日文商品名不算）是日文，有汉字是中文，
 // 否则有拉丁字母是英文；判断不了（只有数字、只发了附件）时按发送人的界面语言；连界面语言也没有（应用、API 发起）时用一句
 // 不指定语言的提醒。
 // 第三轮真实模型走查（2026-10-09）：第一次请求里提醒是在的，但 deepseek 在调用工具前写的那句说明（第一句话）仍是英文——
@@ -10,6 +10,7 @@
 // 英文用户点名或用技能时被判成中文——这两种块也不算用户的话。
 import { type HookHandler } from "./agent-types.ts";
 import { localizeSkillDirectory } from "./skills-resources";
+import { cjkLanguage } from "../../shared/cjk-language.ts";
 
 export type ReplyLanguage = "zh" | "en" | "ja";
 
@@ -26,7 +27,10 @@ const MODEL_BLOCKS = /<(references|attachments|card_action|file|ref|mention|skil
 
 export function detectLanguage(text: string): ReplyLanguage | null {
   const t = text.replace(MODEL_BLOCKS, " ");
-  if (/[぀-ヿ]/.test(t)) return "ja";
+  // 中文里夹日文商品名不算日文；片假名 + 汉字分不出时返回 null，按发送人的界面语言（shared/cjk-language.ts）
+  const cjk = cjkLanguage(t);
+  if (cjk === "ja") return "ja";
+  if (cjk === "mixed") return null;
   const han = (t.match(/[一-鿿]/g) ?? []).length;
   const latin = (t.match(/[A-Za-z]/g) ?? []).length;
   if (han > 0 && (han >= 2 || latin < 20)) return "zh";

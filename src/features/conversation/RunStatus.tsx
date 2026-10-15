@@ -193,7 +193,7 @@ export function RunStatusBar({
       text: queued
         ? elapsed ? t("排队中 · {time}", { time: elapsed }) : t("排队中")
         : task ? [task.title, t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : elapsed ? t("运行中 · {time}", { time: elapsed }) : t("运行中"),
-      short: queued ? (elapsed ?? t("排队中")) : task ? [t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : (elapsed ?? t("运行中")),
+      short: queued ? t("排队中") : task ? [t("第 {n} 步", { n: task.step }), elapsed].filter(Boolean).join(" · ") : (elapsed ?? t("运行中")),
       cls: "text-ink-3",
       go: task ? () => jump(scrollRoot, "[data-work-card]", true) : counts.running ? () => jump(scrollRoot, '[data-step-status="running"]', true) : undefined,
         },

@@ -706,7 +706,6 @@ const dict: Record<string, string> = {
   "同时做 {n} 件事": "Working on {n} things at once",
   "来自子任务 · {source}": "From subtask · {source}",
   "排队中 · {time}": "Queued · {time}",
-  "排队中": "Queued",
   "排队中，前面还有 {n} 个": "Queued · {n} ahead of you",
   "排队中，有空位就开始": "Queued · starts as soon as a slot frees up",
   "同时运行的任务满了，前面的完成后会自动开始。可以先去做别的，不想等可以停止。": "Too many tasks are running at once. This one starts automatically when one ahead of it finishes. You can do something else meanwhile, or stop it if you don't want to wait.",

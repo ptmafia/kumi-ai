@@ -11,7 +11,7 @@ import { ExplainPanel } from "../src/features/cards/ExplainPanel.tsx";
 import { dataText, formulaText, incompleteText, scopeParts, techLine } from "../src/features/cards/explain.ts";
 import { sourceNotes } from "../src/features/cards/sources.ts";
 import { Assumptions } from "../src/features/conversation/Assumptions.tsx";
-import { turnAssumptions } from "../src/features/conversation/assumptionView.ts";
+import { distinctParts, turnAssumptions } from "../src/features/conversation/assumptionView.ts";
 import { resolveCard } from "../shared/cards/resolve.ts";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import type { CardDetails, CardSourceMetric } from "../shared/cards/types.ts";
@@ -104,8 +104,8 @@ const roasStep = step({
   result: "[step:c1]\n" + JSON.stringify({ metric: { name: "platform_roas", format: "ratio" }, period: { from: "2026-10-08", to: "2026-10-14" }, timezone: "Asia/Shanghai", rows: [] }),
   details: { kind: "metric_trust", v: 1, period: { arg: "last_7_days", applies: true, weekStart: "monday", tzSource: "ontology" }, basis: { why: "memory", term: "ROAS", chosen: { name: "platform_roas", label: "平台口径" }, alternatives: [{ name: "attributed_roas", label: "归因口径" }] } },
 });
-const black = { oid: "oaaaaaaaaaaaaaaaaaaaa", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-black", 商品状态: "在售", 库存合计: 2583 } };
-const red = { oid: "obbbbbbbbbbbbbbbbbbbb", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-blackrubyred", 商品状态: "在售", 库存合计: 1341 } };
+const black = { oid: "oaaaaaaaaaaaaaaaaaaaa", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-black", 商品编号: "9101", 商品状态: "在售", 库存合计: 2583 }, handle: "boots-reginapro-black", status: "在售", stock: 2583 };
+const red = { oid: "obbbbbbbbbbbbbbbbbbbb", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-blackrubyred", 商品编号: "9102", 商品状态: "在售", 库存合计: 1341 }, handle: "boots-reginapro-blackrubyred", status: "在售", stock: 1341 };
 const featuredSteps = [
   step({ toolName: "resolve_entity", args: { text: "主推商品" }, result: "[step:c0]\n{}", details: { kind: "resolve_trust", v: 1, featured: { via: "pick", record: { title: "x", type: "本月主推", from: "2026-10-01", to: "2026-10-31", source: "对话录入" }, picked: [black], alternatives: [red] } } }),
   step({ toolName: "compute_metric", args: { metric: "stock_units", period: "today", filters: { product: black.oid } }, result: "[step:c1]\n" + JSON.stringify({ metric: { name: "stock_units" }, period: { from: "2026-10-16", to: "2026-10-16" }, rows: [] }), details: { kind: "metric_trust", v: 1, period: { arg: "today", applies: false, weekStart: "monday", tzSource: "metric" } } }),
@@ -141,7 +141,7 @@ test("选择块：按主推记录认的那件，写链接名与「按「本月�
   assert.equal(a.question, "同名的还有 1 件，要换成哪件？");
   assert.deepEqual(
     a.options.map((o) => o.label),
-    ["boots-reginapro-black · 在售 · 2,583", "boots-reginapro-blackrubyred · 在售 · 1,341", "不按主推，算全店"],
+    ["boots-reginapro-black · 在售 · 2,583 件", "boots-reginapro-blackrubyred · 在售 · 1,341 件", "不按主推，算全店"],
   );
   assert.equal(a.options[1].message, "把主推的那件换成「[Regina Pro] ブーツ」（boots-reginapro-blackrubyred），按这个重算");
 });
@@ -156,4 +156,36 @@ test("选择块的界面：标题、每条带「改」（aria-expanded=false，�
   const ro = renderToStaticMarkup(h(Assumptions, { items }));
   assert.doesNotMatch(ro, /aria-expanded/);
   assert.deepEqual(turnAssumptions([step({ toolName: "compute_metric", args: { metric: "spend", period: "today" }, result: "{}", details: undefined })]), []);
+});
+
+test("「改」的选项只写业务名 · 状态 · 件数（静态稿「黑色 · 在售 · 2,582 件」）：标题里能区分的那段优先，区分不出来再用链接名；不露编号、没有「现在」这类残词", () => {
+  assert.deepEqual(distinctParts(["[Regina Pro] ブーツ（ブラック）", "[Regina Pro] ブーツ（ブラックルビーレッド）", "[Regina Pro] ブーツ（ブラウン）"]), ["ブラック", "ブラックルビーレッド", "ブラウン"]);
+  assert.deepEqual(distinctParts(["亚麻衬衫 白 M", "亚麻衬衫 黑 M"]), ["白", "黑"]);
+  assert.deepEqual(distinctParts(["同名", "同名"]), ["", ""]);
+  const named = (o: typeof black, title: string) => ({ ...o, title });
+  const brown = { oid: "occcccccccccccccccccc", title: "x", type: "product", status: "草稿" };
+  const steps = [
+    step({ toolName: "resolve_entity", args: { text: "主推商品" }, result: "[step:c0]\n{}", details: { kind: "resolve_trust", v: 1, featured: { via: "pick", record: { title: "x", type: "本月主推" }, picked: [named(black, "[Regina Pro] ブーツ（ブラック）")], alternatives: [named(red, "[Regina Pro] ブーツ（ブラックレッド）"), { ...brown, title: "[Regina Pro] ブーツ（ブラウン）" }] } } }),
+    featuredSteps[1],
+  ];
+  const [a] = turnAssumptions(steps, "zh");
+  assert.deepEqual(
+    a.options.map((o) => o.label),
+    ["ブラック · 在售 · 2,583 件", "ブラックレッド · 在售 · 1,341 件", "ブラウン · 草稿", "不按主推，算全店"],
+  );
+  // 正文以商品名为主，链接名在后面
+  assert.equal(a.value, "[Regina Pro] ブーツ（ブラック）");
+  assert.equal(a.extra, " · boots-reginapro-black");
+  for (const lang of ["zh", "en", "ja"] as const)
+    for (const x of [...turnAssumptions(steps, lang), ...turnAssumptions([roasStep], lang)])
+      for (const o of x.options) {
+        assert.doesNotMatch(o.label, /\b9\d{3}\b|_roas|last_\d+_days|this_month|现在|current|現在/, `${lang}: ${o.label}`);
+      }
+  // 旧会话的对象没有 status / stock：只写能区分的那段，不拼 detail 里的编号
+  const old = { oid: "oddddddddddddddddddddd", title: "[Regina Pro] ブーツ", type: "product", detail: { 商品链接名: "boots-reginapro-beige", 商品编号: "9104" } };
+  const [b] = turnAssumptions([{ ...steps[0], details: { kind: "resolve_trust", v: 1, featured: { via: "pick", picked: [black], alternatives: [old] } } }, featuredSteps[1]], "zh");
+  assert.equal(b.options[1].label, "boots-reginapro-beige");
+  const html = renderToStaticMarkup(h(Assumptions, { items: [a], onAsk: () => {} }));
+  assert.doesNotMatch(html, /现在/);
+  assert.equal(turnAssumptions(steps, "en")[0].options[0].label, "ブラック · 在售 · 2,583 in stock");
 });

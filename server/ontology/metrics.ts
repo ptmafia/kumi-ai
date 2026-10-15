@@ -1138,6 +1138,7 @@ export async function contextFilters(
 ): Promise<{ filters: Record<string, unknown>; notes: Note[]; /** 换成了哪条记录关联的哪几个对象（只给界面的「我替你做了这些选择」） */ featured?: { record: TrustRecord; picked: TrustObject[] } } | null> {
   const { featuredObjects, featuredTypes } = await import("./context/retrieve.ts");
   const { detailOf } = await import("./resolve.ts");
+  const { objectFacts } = await import("./trust.ts");
   const fts = featuredTypes(rt);
   if (!fts.length) return null;
   let out: Record<string, unknown> | null = null;
@@ -1159,7 +1160,13 @@ export async function contextFilters(
       out[target] = ids.length === 1 ? ids[0] : ids;
       const tt = rt.types.get(target)!;
       notes.push({ message: CONTEXT_FILTER_NOTE, params: { record: hits[0].cite, type: tt.title || tt.name, title: hits.map((x) => String(x.row[tt.titleProperty] ?? x.row._key ?? "")).join("、") } });
-      featured ??= { record: hits[0].parts, picked: hits.map((x) => ({ oid: String(x.row._oid), title: String(x.row[tt.titleProperty] ?? x.row._key ?? ""), type: tt.name, detail: detailOf(tt, x.row) })) };
+      featured ??= {
+        record: hits[0].parts,
+        picked: hits.map((x) => {
+          const detail = detailOf(tt, x.row);
+          return { oid: String(x.row._oid), title: String(x.row[tt.titleProperty] ?? x.row._key ?? ""), type: tt.name, detail, ...objectFacts(tt, detail) };
+        }),
+      };
       break;
     }
   }

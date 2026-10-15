@@ -946,7 +946,7 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
   return {
     res,
     scenario: null,
-    trust: resolveTrustOf("record", first.parts, candidates),
+    trust: resolveTrustOf(rt, "record", first.parts, candidates),
     out: {
       text: params.text,
       candidates,
@@ -987,7 +987,7 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
     }
   }
   const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
-  const trust: ResolveTrustDetails | null = featured ? resolveTrustOf("pick", featured.parts, res.candidates) : null;
+  const trust: ResolveTrustDetails | null = featured ? resolveTrustOf(rt, "pick", featured.parts, res.candidates) : null;
   return {
     res,
     scenario,

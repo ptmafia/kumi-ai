@@ -45,15 +45,34 @@ const TZ_SOURCE: Record<string, string> = { metric: msg("指标定义的时区")
 const BASIS_WHY: Record<string, string> = { memory: msg("按你之前说的偏好"), skipped: msg("你跳过了选择，按默认口径"), nobody: msg("没有指定，按默认口径"), doc: msg("按资产里写的标准") };
 
 const HANDLE = /^[A-Za-z0-9][A-Za-z0-9_\-.]{2,}$/;
-/** 对象的编号 / 链接名（detail 里第一个像标识的值） */
-const handleOf = (o: TrustObject) => Object.values(o.detail ?? {}).find((v): v is string => typeof v === "string" && HANDLE.test(v) && /[-_]/.test(v));
-/** 区分同名对象的那几个值：「boots-reginapro-blackrubyred · 在售 · 1,341」 */
-function detailLine(o: TrustObject, loc: Locale): string {
-  const vals = Object.values(o.detail ?? {})
-    .filter((v) => (typeof v === "string" && v.trim()) || typeof v === "number")
-    .slice(0, 3)
-    .map((v) => (typeof v === "number" ? v.toLocaleString(LOCALE_TAG[loc]) : String(v)));
-  return vals.join(" · ");
+/** 对象的链接名：服务端认出的 handle；旧会话没有时从 detail 里找像链接名的值 */
+const handleOf = (o: TrustObject) => o.handle ?? Object.values(o.detail ?? {}).find((v): v is string => typeof v === "string" && HANDLE.test(v) && /[-_]/.test(v));
+
+/** 名字里的分隔处：同名几件只差颜色、款式时按词切开，不切到半个词 */
+const SEP = /[\s\-–—_/|・、，,（）()【】\[\]「」:：·]/;
+/**
+ * 几个对象标题里各自不同的那一段（「Regina ブーツ（黒）」「Regina ブーツ（黒赤）」→「黒」「黒赤」）：去掉共同的开头与结尾，
+ * 开头 / 结尾退到分隔处。标题完全相同时都是空串（界面再用链接名区分）
+ */
+export function distinctParts(titles: string[]): string[] {
+  if (titles.length < 2 || new Set(titles).size < 2) return titles.map(() => "");
+  const first = titles[0];
+  let pre = 0;
+  while (pre < first.length && titles.every((t) => t[pre] === first[pre])) pre++;
+  while (pre > 0 && !SEP.test(first[pre - 1])) pre--;
+  let suf = 0;
+  while (suf < first.length - pre && titles.every((t) => t.length - suf > pre && t[t.length - 1 - suf] === first[first.length - 1 - suf])) suf++;
+  while (suf > 0 && !SEP.test(first[first.length - suf])) suf--;
+  return titles.map((t) => t.slice(pre, t.length - suf).replace(new RegExp(`^${SEP.source}+|${SEP.source}+$`, "g"), "").trim());
+}
+
+/**
+ * 「改」里一件对象的说法（静态稿「黑色 · 在售 · 2,582 件」）：标题里能区分同名几件的那段，区分不出来时用链接名、再不行用标题；
+ * 后面跟状态与库存件数（拿不到就不写）。不写编号。
+ */
+function objectLabel(o: TrustObject, distinct: string, loc: Locale): string {
+  const name = distinct || handleOf(o) || o.title;
+  return [name, ...(o.status ? [o.status] : []), ...(typeof o.stock === "number" ? [translate(loc, msg("{n} 件"), { n: o.stock.toLocaleString(LOCALE_TAG[loc]) })] : [])].join(" · ");
 }
 
 function view(a: Assumption, loc: Locale): AssumptionView {
@@ -93,8 +112,10 @@ function view(a: Assumption, loc: Locale): AssumptionView {
     };
   }
   const picked = a.picked[0];
+  const all = [...a.picked, ...a.options];
+  const parts = distinctParts(all.map((o) => o.title));
   const sameName = a.options.length > 0 && a.options.every((o) => o.title === picked.title);
-  const label = (o: TrustObject) => (sameName ? detailLine(o, loc) || o.title : [o.title, detailLine(o, loc)].filter(Boolean).join(" · "));
+  const label = (o: TrustObject) => objectLabel(o, parts[all.indexOf(o)] ?? "", loc);
   const named = (o: TrustObject) => {
     const h = handleOf(o);
     return h ? tr(msg("把主推的那件换成「{title}」（{handle}），按这个重算"), { title: o.title, handle: h }) : tr(msg("把主推的那件换成「{title}」，按这个重算"), { title: o.title });
@@ -105,11 +126,12 @@ function view(a: Assumption, loc: Locale): AssumptionView {
     key: a.key,
     label: tr(msg("主推的是")),
     value: a.picked.map((p) => p.title).join(loc === "en" ? ", " : "、"),
+    // 正文写商品名，链接名放后面当次要信息
     ...(a.picked.length === 1 && handleOf(picked) ? { extra: ` · ${handleOf(picked)}` } : {}),
     why: [r ? tr(msg("按「{type}」记录"), { type: r.type }) : tr(msg("按团队记下的主推记录")), ...(when ? [when] : []), ...(r?.source ? [tr(msg("来源：{source}"), { source: r.source })] : [])].join(" · "),
     question: a.options.length ? (sameName ? tr(msg("同名的还有 {n} 件，要换成哪件？"), { n: a.options.length }) : tr(msg("要换成哪件？"))) : tr(msg("要不要改成按全店算？")),
     options: [
-      { id: "current", label: a.picked.length === 1 ? label(picked) || picked.title : tr(msg("现在这样")), current: true },
+      { id: "current", label: a.picked.length === 1 ? label(picked) : a.picked.map((p) => p.title).join(loc === "en" ? ", " : "、"), current: true },
       ...a.options.map((o) => ({ id: o.oid, label: label(o), message: named(o) })),
       { id: "store", label: tr(msg("不按主推，算全店")), message: tr(msg("不按主推的那件，按全店重新算")) },
     ],

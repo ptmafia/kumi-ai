@@ -238,6 +238,16 @@ test("同名几件按主推记录选了一件：details 列出其余同名的几
     f.alternatives.map((x: any) => x.detail["商品链接名"]),
     ["boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"],
   );
+  // 「改」的选项用的区分信息：链接名、状态、库存件数（按类型定义认出来，不靠编号）
+  assert.deepEqual([f.picked[0].handle, f.picked[0].status, f.picked[0].stock], ["boots-reginapro-black", "在售", 2583]);
+  assert.deepEqual(
+    f.alternatives.map((x: any) => [x.handle, x.status]),
+    [
+      ["boots-reginapro-blackrubyred", "在售"],
+      ["boots-reginapro-brown", "在售"],
+      ["boots-reginapro-richgreygreen", "草稿"],
+    ],
+  );
 });
 
 test("用户问主推、compute_metric 没加筛选：details 写自动按主推那件算（auto）", async () => {

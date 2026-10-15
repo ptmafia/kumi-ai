@@ -682,5 +682,7 @@ const dict: Record<string, string> = {
   "连接测试没通过，所以没有设为默认模型（免得 Kumi 用不了）；修好后在「{workspace}」的模型连接里点「设为默认模型」。": "The connection test failed, so it wasn't made the default model (to keep Kumi working). Once it's fixed, use “Set as default model” under Model connections in “{workspace}”.",
   "audit::把模型连接复制到其他工作空间": "Copied model connection to another workspace",
   "audit::从其他工作空间复制来模型连接": "Copied model connection from another workspace",
+  "只有所有者能改工作空间时区": "Only owners can change the workspace time zone",
+  "时区不对：要写成 Asia/Shanghai 这样的时区名": "Invalid time zone: use a name like Asia/Shanghai",
 };
 export default dict;

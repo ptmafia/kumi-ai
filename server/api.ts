@@ -518,7 +518,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const lang = requestLocale(req);
         if (parts[1] !== "login") await repo(Users).update({ id: user.id }, { locale: lang });
         if (!(await workspaces(user.id)).length)
-          await createWorkspace(user.id, translate(lang, "{name}的工作空间", { name: user.name }), lang);
+          await createWorkspace(user.id, translate(lang, "{name}的工作空间", { name: user.name }), lang, true, { timezone: requestTimeZone(req) });
         // 新账号：发验证邮件（没配发信时链接写进服务端日志）。不阻止使用、不加步骤（server/email-verify.ts）
         if (parts[1] !== "login") await sendEmailVerification(user.id, publicBaseUrl(req));
         await setLogin(res, user.id);
@@ -740,7 +740,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         z.object({ name: z.string().trim().min(1).max(60), plan: z.literal("internal").optional() }),
         await json(req, 5000),
       );
-      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, body.plan ? { plan: body.plan } : {})), 201);
+      return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, { ...(body.plan ? { plan: body.plan } : {}), timezone: requestTimeZone(req) })), 201);
     }
     const ctx = await requestContext(req);
     // 计费 402 时通知所有者要知道是谁发的请求（计费 B7，server/billing/upgrade-requests.ts）
@@ -810,6 +810,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       // 只带配置类（Agent、技能、工具、MCP、模型连接、记忆）：页面、文件、应用可以有成千上万个，
       // 资产库分页读、会话的产出按会话读（GET /sessions/:id/artifacts）、详情页按需 GET /resources/:id
       const resources = await listConfigResources(ctx);
+      // 工作空间还没记时区（脚本或旧客户端建的）：所有者第一次打开时记下他浏览器的时区（server/workspace-timezone.ts）
+      await (await import("./workspace-timezone.ts")).adoptCreatorTimezone(ctx, requestTimeZone(req)).catch((e) => console.warn("[bootstrap] 记工作空间时区失败：" + (e instanceof Error ? e.message : String(e))));
       const settings = await workspaceData(ctx);
       // Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示；与运行时同一个选择顺序）
       const demoModel = kumiId ? await (await import("./engine/kumi.ts")).kumiUsesDemoModel(ctx.workspaceId).catch(() => false) : false;
@@ -850,6 +852,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       });
     }
     // 「工作空间设置 → Kumi 助手」（server/engine/kumi.ts；单一主助手 S1-5）：编辑者及以上能看能改
+    // 工作空间时区（自动化、自动规则、提醒汇总与指标切日期都按它；server/workspace-timezone.ts）：所有者能改，其他人只读
+    if (parts[0] === "settings" && parts[1] === "timezone" && parts.length === 2) {
+      const tzm = await import("./workspace-timezone.ts");
+      if (method === "GET") return send(res, { timezone: await tzm.workspaceTimezone(ctx.workspaceId), canEdit: ctx.role === "owner" && !ctx.apiKeyId });
+      if (method === "PUT") {
+        if (ctx.role !== "owner" || ctx.apiKeyId) fail(403, "只有所有者能改工作空间时区");
+        const b = parse(z.object({ timezone: z.string().min(1).max(64) }), await json(req, 2000));
+        const timezone = await tzm.changeWorkspaceTimezone(ctx, b.timezone);
+        await audit(ctx, "settings.timezone", ctx.workspaceId, { timezone });
+        return send(res, { timezone, canEdit: true });
+      }
+    }
     if (parts[0] === "settings" && parts[1] === "assistant" && parts.length === 2) {
       const kumi = await import("./engine/kumi.ts");
       if (method === "GET") return send(res, await kumi.assistantSettingsView(ctx));

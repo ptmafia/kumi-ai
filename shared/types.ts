@@ -64,6 +64,8 @@ export type IntegrationAction = {
   query?: string[];
   /** 写操作的预览（交互卡片 §3.7.1）：确认卡上显示「发出去的样子」与影响面，editable 里的参数允许改了再执行 */
   preview?: import("./cards/types.ts").PreviewSpec;
+  /** 响应格式：不写 = JSON（解析不了按文字交回）；xml = RSS / Atom / XML 接口，引擎按 server/integrations/xml.ts 安全地转成 JSON（不支持 DTD） */
+  responseFormat?: "json" | "xml";
 };
 export type IntegrationAuthType = "none" | "api_key" | "bearer" | "basic" | "oauth2" | "aws_sigv4";
 export type IntegrationSecretHeader = { name: string; description?: string; required?: boolean; shared?: boolean };

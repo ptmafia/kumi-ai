@@ -77,6 +77,8 @@ export const integrationActionSchema = z.object({
     .max(50)
     .transform((names) => [...new Set(names)])
     .optional(),
+  /** 响应格式：xml = RSS / Atom / XML 接口，引擎安全地转成 JSON（server/integrations/xml.ts）；不写 = JSON */
+  responseFormat: z.enum(["json", "xml"]).optional(),
 });
 
 /** 集成定义。未知字段一律丢掉（不让密钥借别的字段名混进定义） */

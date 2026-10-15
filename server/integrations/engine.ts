@@ -21,6 +21,7 @@ import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
 import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
 import { signV4, strictUrl } from "./sigv4";
+import { parseXml } from "./xml.ts";
 import { invalidateLiveCache } from "../ontology/live-cache.ts";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
@@ -395,7 +396,8 @@ async function callOnce(
   if (!action) fail(404, "集成「{name}」没有动作「{action}」", { name: integration.name, action: actionName });
   const { url, body } = buildRequest(cfg, action!, input && typeof input === "object" ? input : {});
   const fixed = safeHeaders(cfg.headers ?? {});
-  if (!Object.keys(fixed).some((k) => k.toLowerCase() === "accept")) fixed.Accept = "application/json";
+  const xml = action!.responseFormat === "xml";
+  if (!Object.keys(fixed).some((k) => k.toLowerCase() === "accept")) fixed.Accept = xml ? "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8" : "application/json";
   if (body !== undefined) setHeader(fixed, "Content-Type", "application/json");
 
   let env = needsCredential(cfg) ? await getCredential(ctx, integration) : null;
@@ -469,6 +471,14 @@ async function callOnce(
       return text;
     }
   };
+  // XML 接口（动作声明 responseFormat: "xml"）：完整读到的才转成 JSON；转不了（格式不对、带 DTD、太大）按文字交回
+  if (res.ok && xml && !read.truncated) {
+    try {
+      return { status: res.status, ok: true, data: read.text ? parseXml(read.text) : null, truncated: false };
+    } catch {
+      return { status: res.status, ok: true, data: read.text, truncated: false };
+    }
+  }
   if (res.ok) return { status: res.status, ok: true, data: read.truncated ? read.text : parse(read.text), truncated: read.truncated };
   // 平台错误：截断后脱敏（平台可能把收到的凭据回显在错误里）
   const cut = read.text.length > MAX_ERROR_CHARS;

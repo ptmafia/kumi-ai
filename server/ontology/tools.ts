@@ -1207,6 +1207,17 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
           out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
         }
+        // 同期背景（server/ontology/signals）：用户问原因、这段时间有外部事件等背景信息时，提示去查；出错、超时都不影响结果
+        try {
+          const { backgroundMetricNote, asksWhy } = await import("./signals/tools.ts");
+          if (asksWhy(toolContext.userText ?? ""))
+          {
+            const note = await Promise.race([backgroundMetricNote(toolContext.ctx, r, out!.period), new Promise<null>((res) => setTimeout(() => res(null), 2000).unref())]);
+            if (note) out!.answerNotes.push(note);
+          }
+        } catch (e) {
+          console.warn("[ontology] 同期背景提示失败：" + (e instanceof Error ? e.message : String(e)));
+        }
         s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
         // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标
         const unit = gapUnit(r, r.metrics.get(out!.metric.name)?.ontologyId);

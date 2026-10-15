@@ -69,8 +69,13 @@ export async function objectsByIds(
   const limit = Math.min(o.limit ?? cap, cap);
   const truncatedIds = want.length > limit;
   const slice = new Set(want.slice(0, limit));
-  // 主键下推：每个主键属性取 in（组合主键各自 in，再按 _oid 精确匹配）
+  // 主键下推：每个主键属性取 in（组合主键各自 in，再按 _oid 精确匹配）；调用方没给键时用最近取到过的（resolve_entity 刚取过的商品）
   const where: Record<string, unknown> = {};
+  if (!o.keys?.length) {
+    const { keysOfOids } = await import("./live.ts");
+    const known = keysOfOids(ctx.workspaceId, type, [...slice]);
+    if (known) o = { ...o, keys: known };
+  }
   if (o.keys?.length)
     for (const k of t.primaryKey) {
       const vals = [...new Set(o.keys.map((x) => x[k]).filter((v) => v !== undefined && v !== null && v !== ""))];

@@ -97,7 +97,8 @@ test("只引用标准读动作：每个来源的动作都是这个平台的标�
     // 可选动作（Shopify 的商品与库存）不算必需：集成里没有时不挡套用
     const optional = new Set(pack.optionalActions ?? []);
     assert.deepEqual([...pack.requiredActions].sort(), [...used].filter((a) => !optional.has(a)).sort(), pack.platform);
-    for (const a of optional) assert.ok(used.has(a) && std.has(a), `${pack.platform} 可选动作 ${a}`);
+    // get_product_inventory 不是哪个来源的动作：款式来源按商品取时直接读用（live.ts directInventory）
+    for (const a of optional) assert.ok((used.has(a) || (pack.platform === "shopify" && a === "get_product_inventory")) && std.has(a), `${pack.platform} 可选动作 ${a}`);
     for (const a of pack.requiredActions) assert.ok(std.has(a));
   }
   // 集成标识跟着用户的集成走

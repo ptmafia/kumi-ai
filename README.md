@@ -145,7 +145,7 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 |---|---|---|
 | `ONTOLOGY_LIVE_CACHE_TTL_MS` / `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` | 120000 / 60000 | 实时取数短期缓存（0 = 不缓存） |
 | `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一集成同时在途的取数调用上限 |
-| `ONTOLOGY_LIVE_PRUNE_FIELDS` / `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 / 1 | 字段按需、按页数切块的开关 |
+| `ONTOLOGY_LIVE_PRUNE_FIELDS` / `ONTOLOGY_LIVE_PAGE_CHUNKS` / `ONTOLOGY_LIVE_DIRECT_INVENTORY` | 1 / 1 / 1 | 字段按需、按页数切块、按商品直接读库存的开关 |
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
 | `SIGNALS_*`（见 .env.example） | 官方地址 | 外部信号来源（天气、地名、节假日、新闻）的接口地址，测试或代理时改 |

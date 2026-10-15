@@ -722,7 +722,22 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             pitfalls: pack.pitfalls.map((x) => ({ id: x.id, text: translate(locale, x.text) })),
             decisions: pack.decisions,
             // 集成里没有的可选标准读动作（例如 Shopify 的商品与库存）：不挡套用，补上后再套一次就有
-            ...(r.optionalMissing.length ? { optionalMissing: r.optionalMissing, optionalNote: zh("集成里没有 {actions}，这次没带用到它们的类型（例如商品与库存）。要的话用 integration-creator 给这个集成补上这几个标准读动作，再套一次数据包。", { actions: r.optionalMissing.join("、") }) } : {}),
+            // get_product_inventory 只让按商品问库存更快（一次调用直接读），不影响带哪些类型：补上就生效，不用再套
+            ...(r.optionalMissing.length
+              ? {
+                  optionalMissing: r.optionalMissing,
+                  optionalNote: [
+                    r.optionalMissing.some((x) => x !== "get_product_inventory")
+                      ? zh("集成里没有 {actions}，这次没带用到它们的类型（例如商品与库存）。要的话用 integration-creator 给这个集成补上这几个标准读动作，再套一次数据包。", { actions: r.optionalMissing.filter((x) => x !== "get_product_inventory").join("、") })
+                      : "",
+                    r.optionalMissing.includes("get_product_inventory")
+                      ? zh("集成里没有 get_product_inventory（按商品直接读库存）：按商品问库存会多一次调用（先查商品编号再查款式）。用 integration-creator 给这个集成补上就生效，不用再套数据包。")
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" "),
+                }
+              : {}),
             changes,
             next:
               (r.problems.length

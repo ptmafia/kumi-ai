@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善公共本体或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套数据包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.8"
+  version: "1.9"
 ---
 
 # 本体构建
@@ -205,7 +205,7 @@ metadata:
 
 本体不只是平台上的数：「库存都没了你还投啥」「代言档期刚结束」「这季主推风衣」「Meta 占比不超过 60%」这类信息，Kumi 解释原因、给建议时都要用。平台数据接好后（有模板时第 5 步之后、从零搭建第 4 步之后），**主动问**，每张提问卡 ≤ 3 题、分几张问，都是选择题、有推荐项（`x-kumi-kind: "scope"`）：
 
-1. **库存**（接了 Shopify 时）：要不要看商品与库存（推荐要；数据包里的「商品」「商品款式」，指标可售库存 / 缺货款数 / 低库存款数）；低库存阈值（3 / 5 / 10，推荐 5，写进本体设置 `shopify_low_stock_threshold`）；广告活动推的是哪件商品怎么对（推荐「按落地页自动对，对不上的再补一张对照表」——Meta 的「活动落地页」按商品链接自动对；落地页是活动页、首页的用 `define_context_type { template: "campaign_featured_product" }` 建对照表）。Shopify 集成缺 `list_products` / `list_product_variants` 时（`apply_platform_pack` 结果的 `optionalMissing`），用 integration-creator 给它补上，补好再套一次数据包。
+1. **库存**（接了 Shopify 时）：要不要看商品与库存（推荐要；数据包里的「商品」「商品款式」，指标可售库存 / 缺货款数 / 低库存款数）；低库存阈值（3 / 5 / 10，推荐 5，写进本体设置 `shopify_low_stock_threshold`）；广告活动推的是哪件商品怎么对（推荐「按落地页自动对，对不上的再补一张对照表」——Meta 的「活动落地页」按商品链接自动对；落地页是活动页、首页的用 `define_context_type { template: "campaign_featured_product" }` 建对照表）。Shopify 集成缺 `list_products` / `list_product_variants` 时（`apply_platform_pack` 结果的 `optionalMissing`），用 integration-creator 给它补上，补好再套一次数据包；只缺 `get_product_inventory`（按商品直接读库存，一次调用）时也补上，补上就生效、不用再套。
 2. **团队知识**：要记哪些（多选）——代言人与档期（`spokesperson`）、季节主题与时尚导向（`season_theme`）、本月主推（`monthly_featured`）；平时怎么录（对话里说 / 上传表格 / 从 Google Sheets 同步）。
 3. **战略与内部信息**：目标与 KPI（`goal`：目标 ROAS、CPA 上限、预算上限、销售目标，可按渠道 / 活动）、策略与原则（`strategy`：品牌定位、目标人群、渠道策略、预算分配原则）、利润与成本（`unit_economics`：毛利率；给了平均毛利率 `defaultMargin` 就同时加「毛利 ROAS」）。
 4. 需要时再问一张：竞品动态（`competitor`）、决策记录（`decision_log`），以及「还有别的要考虑的吗」（可选的开放题：竞品价格、KOL 合作、门店活动、客服投诉热点……都能新加一类）。

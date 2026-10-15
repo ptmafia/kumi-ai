@@ -40,7 +40,7 @@ import { takeOwnerWhere } from "./owner-sql.ts";
 import { scopedWhere } from "./scope.ts";
 import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
-import { pageMaxFor, sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
+import { pageMaxFor, SHOPIFY_QUERIES, sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
 import { log } from "../log";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
@@ -155,6 +155,8 @@ export type LiveSourceReport = {
   /** 重试后仍没取到的块（其余块照常取了；全部没取到时是 error） */
   failed?: Omit<LiveFailed, "source">;
   error?: LiveSourceError;
+  /** 实际调用的不是来源自己的动作时写上（按商品直接读库存：get_product_inventory） */
+  via?: string;
 };
 
 export type LiveAdjusted = { retries: number; rangeDays?: number; pageSize?: number };
@@ -476,7 +478,8 @@ async function lookupValues(ctx: Context, rt: OntologyRuntime, s: SourceBinding,
     const values = (Array.isArray(c.value) ? c.value : [c.value]).filter((x) => x !== null && x !== undefined && x !== "");
     if (!values.length || values.length > PUSHDOWN_VALUES_MAX || !rt.types.has(f.lookup.type)) continue;
     try {
-      const r = await fetchLive(ctx, rt, f.lookup.type, { where: { [f.lookup.by]: { in: values } }, signal });
+      // 关联对象按名称找时（商品名不下推）要把关联类型整个看一遍：按引擎的条数上限取（商品一页 250 件，几页就完），不止交互式的 1,000 条
+      const r = await fetchLive(ctx, rt, f.lookup.type, { where: { [f.lookup.by]: { in: values } }, signal, engine: true });
       if (r.sources.some((x) => x.error) && !r.rows.length) continue;
       const took = [...new Set(r.rows.map((x) => x[f.lookup!.take]).filter((x) => x !== null && x !== undefined && x !== "").map(String))];
       if (took.length > PUSHDOWN_VALUES_MAX || (r.truncated && !took.length)) continue;
@@ -537,6 +540,120 @@ const heavyPageMax = () => {
 /** 还没有一块取到、已经有这么多块重试后仍失败：整个来源按失败停下（平台整体不可用，不再一块块试） */
 const FAILED_JOBS_HALT = 3;
 
+/** 按商品直接读库存的动作：一次最多几件商品（查询成本：每件 100 个款式，5 件约 500 多点，在 1,000 点以内） */
+const INVENTORY_ACTION = "get_product_inventory";
+const INVENTORY_BATCH = 5;
+/** 一次问的商品超过这么多件时不走直接读（照旧按商品编号下推款式） */
+const INVENTORY_MAX = 25;
+
+/** 映射里取自这个路径的属性名（例如 /product/handle → product_handle） */
+const mappedFrom = (s: SourceBinding, path: string): string | undefined =>
+  Object.entries(s.map).find(([, m]) => (typeof m === "string" ? m : m && typeof m === "object" && "path" in m ? (m as { path?: unknown }).path : undefined) === path)?.[0];
+
+/**
+ * 按商品直接读库存（Shopify 款式来源、条件里有商品链接名或商品编号、集成里有 get_product_inventory）：
+ * 一次调用取这几件商品连同各自的款式，拼成 list_product_variants 的节点形状、照来源的映射出行；
+ * 不翻全店款式，也不用先查商品编号。走不了（没有这个动作、没有按商品的条件、商品太多、某件商品款式超过 100 个、调用失败）时返回 null，照旧按下推取。
+ */
+async function directInventory(
+  ctx: Context,
+  rt: OntologyRuntime,
+  t: ObjectTypeDef,
+  s: SourceBinding,
+  integ: Resource<IntegrationConfig>,
+  report: LiveSourceReport,
+  o: { conds: Condition[]; deadlineAt: number; deadline: AbortSignal; engine?: boolean; signal?: AbortSignal; share: number },
+  /** 按商品名先查出来的商品编号（lookup）：没有链接名 / 编号条件时按它们读 */
+  lookedUp?: string[],
+): Promise<LiveRow[] | null> {
+  if (platformOf(s) !== "shopify" || s.action !== "list_product_variants" || s.items !== "/data/productVariants/nodes" || !switchOn("ONTOLOGY_LIVE_DIRECT_INVENTORY")) return null;
+  const action = integ.data.actions?.find((a) => a.name === INVENTORY_ACTION && (a.effect ?? "read") === "read");
+  if (!action) return null;
+  const constQuery = (action.input as { properties?: { query?: { const?: unknown } } } | undefined)?.properties?.query?.const;
+  if (constQuery !== undefined && constQuery !== SHOPIFY_QUERIES.get_product_inventory) return null;
+  const values = (prop: string | undefined): string[] | null => {
+    if (!prop) return null;
+    const c = o.conds.find((x) => x.property === prop && (x.op === "eq" || x.op === "in"));
+    if (!c) return null;
+    const list = [...new Set((Array.isArray(c.value) ? c.value : [c.value]).filter((x) => x !== null && x !== undefined && x !== "").map((x) => String(idValue(x))))];
+    return list.length && list.length <= INVENTORY_MAX ? list : null;
+  };
+  const handles = values(mappedFrom(s, "/product/handle"));
+  const ids = handles ? null : (values(mappedFrom(s, "/product/legacyResourceId")) ?? (lookedUp?.length && lookedUp.length <= INVENTORY_MAX ? lookedUp : null))?.filter((x) => /^\d+$/.test(x));
+  const keys = handles ?? (ids?.length ? ids : null);
+  if (!keys) return null;
+  const props = t.properties.filter((p) => !p.retired);
+  const setting = rt.settings.values ?? {};
+  const platform = platformOf(s);
+  const gateKey = `${ctx.workspaceId}|${integ.id}`;
+  const signal = o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline;
+  const rows: LiveRow[] = [];
+  const seen = new Set<string>();
+  let calls = 0;
+  for (let i = 0; i < keys.length; i += INVENTORY_BATCH) {
+    const part = keys.slice(i, i + INVENTORY_BATCH);
+    const query = handles ? `handle:${part.map((h) => searchValue(h, /[\s,:()"]/.test(h))).join(",")}` : `(${part.map((x) => `id:${x}`).join(" OR ")})`;
+    const leftNow = o.deadlineAt - Date.now();
+    if (leftNow <= 0) return null;
+    const release = await acquirePlatform(gateKey, signal);
+    if (!release) {
+      if (o.signal?.aborted) throw o.signal.reason;
+      return null;
+    }
+    let res;
+    try {
+      calls++;
+      res = await callIntegration(ctx, integ, INVENTORY_ACTION, { variables: { first: part.length, query } }, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? leftNow : Math.min(integrationTimeoutMs(), leftNow) });
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      log.info("[ontology] 按商品直接读库存失败，改按款式下推", { source: s.id, error: e instanceof Error ? e.message : String(e) });
+      report.calls += calls;
+      return null;
+    } finally {
+      release();
+    }
+    const products = res.ok ? getPointer(res.data, "/data/products/nodes") : undefined;
+    if (!Array.isArray(products)) {
+      log.info("[ontology] 按商品直接读库存没拿到商品，改按款式下推", { source: s.id, status: res.status });
+      report.calls += calls;
+      return null;
+    }
+    notePlatformOk(gateKey);
+    for (const p of products as Record<string, unknown>[]) {
+      const variants = (p?.variants ?? {}) as { nodes?: unknown; pageInfo?: { hasNextPage?: unknown } };
+      // 款式超过一页（100 个）：这件商品直接读不全，整次改走下推（不拼半截）
+      if (variants.pageInfo?.hasNextPage === true || !Array.isArray(variants.nodes)) {
+        report.calls += calls;
+        return null;
+      }
+      const { variants: _v, ...product } = p;
+      for (const v of variants.nodes as Record<string, unknown>[]) {
+        const { value } = applyMap({ ...v, product }, s.map, { setting });
+        const row: Record<string, unknown> = {};
+        for (const prop of props) row[prop.name] = coerceLive(prop, value[prop.name]);
+        const key = keyOf(t, row);
+        if (key === null) continue;
+        const oid = objectId(ctx.workspaceId, t.name, key);
+        if (seen.has(oid)) continue;
+        Object.assign(row, { _oid: oid, _key: key, _type: t.name, _origin: "source", _source: s.id, _platform: platform });
+        if (!o.conds.every((c) => matchCondition(row, c))) continue;
+        seen.add(oid);
+        rows.push(maskRecord(props, row) as LiveRow);
+      }
+    }
+  }
+  report.calls += calls;
+  report.via = INVENTORY_ACTION;
+  if (rows.length > o.share) {
+    rows.length = o.share;
+    report.truncated = true;
+    report.stopped = "rows";
+    report.coverage = { rows: rows.length, ratio: null, reason: "rows" };
+  }
+  report.rows = rows.length;
+  return rows;
+}
+
 /** 跑一个来源 */
 async function runSource(
   ctx: Context,
@@ -585,6 +702,12 @@ async function runSource(
     };
     return { report, rows: [] };
   }
+  // 按商品问库存：一次调用直接读这几件商品的款式（集成里有 get_product_inventory 时），不翻全店、不先查商品编号
+  const callsBefore = report.calls;
+  const direct = await directInventory(ctx, rt, t, s, integ, report, o);
+  if (direct) return { report, rows: direct };
+  /** 直接读试过、读不全（款式超过一页、调用失败）：下面不再按查出的编号重试直接读 */
+  const directTried = report.calls > callsBefore;
   const spec = standardAction(platform, s.action);
   const pageSize = s.page?.size?.value ?? spec?.page.size?.value;
   /** 页大小写在 input 的哪里（降级时减半要改它） */
@@ -600,6 +723,12 @@ async function runSource(
   const raw0 = structuredClone(s.input ?? {});
   // 条件写的是关联对象的属性（款式按商品链接名 / 商品名）：先查出关联对象的编号再下推，不翻全店
   const lookups = (s.filters ?? []).some((f) => f.lookup) ? await lookupValues(ctx, rt, s, o.conds, o.signal) : undefined;
+  // 按商品名查出了商品编号：同样一次直接读这几件（查商品那一步照旧，款式不再按编号翻）
+  if (lookups?.size && !directTried) {
+    const ids = [...new Set([...lookups.values()].flat().map(String))].filter((x) => x !== NO_MATCH);
+    const direct2 = ids.length ? await directInventory(ctx, rt, t, s, integ, report, o, ids) : null;
+    if (direct2) return { report, rows: direct2 };
+  }
   let base = pushDown(s, raw0, o.conds, lookups);
   /** 有筛选下推（只取了一部分）：不记每天多少行 */
   const narrowed = base !== raw0;
@@ -951,6 +1080,68 @@ async function runSource(
  */
 export async function fetchLive(ctx: Context, rt: OntologyRuntime, type: string, q: LiveQuery = {}): Promise<LiveResult> {
   const t = liveTypeOrFail(rt, type);
+  const where = await linkWhere(ctx, rt, t, q.where, q.signal);
+  const r = await fetchLiveOwned(ctx, rt, t, type, where === q.where ? q : { ...q, where });
+  rememberKeys(ctx.workspaceId, t, r.rows);
+  return r;
+}
+
+// ---------------------------------------------------------------- 对象编号 → 主键（实时对象的 _oid 是主键的哈希，反推不回来）
+
+/** 最近取到过的实时对象：工作空间|_oid → 主键的值。resolve_entity 刚取到的商品，接着按它的 _oid 筛时能直接按主键下推，不用翻 */
+const KNOWN_KEYS_MAX = 50_000;
+const knownKeys = new Map<string, { type: string; key: Record<string, unknown> }>();
+function rememberKeys(ws: string, t: ObjectTypeDef, rows: LiveRow[]): void {
+  if (!ws || !t.primaryKey.length) return;
+  for (const r of rows) {
+    if (typeof r._oid !== "string") continue;
+    const k = `${ws}|${r._oid}`;
+    knownKeys.delete(k);
+    knownKeys.set(k, { type: t.name, key: Object.fromEntries(t.primaryKey.map((p) => [p, r[p]])) });
+  }
+  while (knownKeys.size > KNOWN_KEYS_MAX) knownKeys.delete(knownKeys.keys().next().value!);
+}
+/** 这些 _oid 的主键（都认得才返回；有一个不认得就 null，调用方照旧取一页按 _oid 对） */
+export function keysOfOids(ws: string, type: string, oids: string[]): Record<string, unknown>[] | null {
+  const out: Record<string, unknown>[] = [];
+  for (const oid of oids) {
+    const hit = knownKeys.get(`${ws}|${oid}`);
+    if (!hit || hit.type !== type) return null;
+    out.push(hit.key);
+  }
+  return out;
+}
+
+/**
+ * where 里写的是关系那头的类型名或关系名、值是对象编号（{ product: "<商品 _oid>" }）：换成本类型外键属性的条件
+ * （款式的 product_handle in [...]），这样能下推；认不出的原样交回（之后按属性校验报错）
+ */
+async function linkWhere(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, where: unknown, signal?: AbortSignal): Promise<unknown> {
+  if (!where || typeof where !== "object" || Array.isArray(where)) return where;
+  const w = where as Record<string, unknown>;
+  const props = new Set(t.properties.filter((p) => !p.retired).map((p) => p.name));
+  let out: Record<string, unknown> | null = null;
+  for (const [k, v] of Object.entries(w)) {
+    if (props.has(k) || k.startsWith("_") || k === "owner") continue;
+    const l = [...rt.links.values()].find((x) => x.fromType === t.name && x.basis === "foreign_key" && x.foreignKey && (x.toType === k || x.toType.split(".").pop() === k || x.name === k));
+    if (!l) continue;
+    const raw = v && typeof v === "object" && !Array.isArray(v) && Array.isArray((v as { in?: unknown[] }).in) ? (v as { in: unknown[] }).in : Array.isArray(v) ? v : [v];
+    const ids = raw.filter((x): x is string => typeof x === "string" && /^o[a-z2-7]{20}$/.test(x));
+    if (!ids.length || ids.length !== raw.length) continue;
+    const { objectsByIds } = await import("./traverse.ts");
+    const got = await objectsByIds(ctx, rt, l.toType, ids, { signal, limit: ids.length, max: 500 });
+    if (got.objects.size !== new Set(ids).size) continue;
+    out ??= { ...w };
+    delete out[k];
+    l.foreignKey!.from.forEach((fromProp, i) => {
+      const vals = [...new Set([...got.objects.values()].map((o) => o[l.foreignKey!.to[i]]).filter((x) => x !== null && x !== undefined))];
+      out![fromProp] = { in: vals };
+    });
+  }
+  return out ?? where;
+}
+
+async function fetchLiveOwned(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef, type: string, q: LiveQuery): Promise<LiveResult> {
   // 可见范围（scope.ts，P1 恒为空）与负责人条件（虚拟属性 owner，P1 N2）：负责人不在来源里，取回来后在 Kumi 里算出来再筛
   const scoped = scopedWhere(ctx, type, q.where, "live");
   const { where, conds: ownerConds } = takeOwnerWhere(t, scoped, ctx.userId ?? "");

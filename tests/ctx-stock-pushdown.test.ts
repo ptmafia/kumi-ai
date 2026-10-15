@@ -1,6 +1,7 @@
 /**
  * 库存按商品查要快、要对（演示缺陷 10/15）：真实店铺 1000+ 款式时，按商品问库存不能翻全店。
- * - 款式按商品编号直接下推（product_ids:1,2）；按商品链接名 / 商品名先查出商品编号再下推；商品按链接名下推（handle:a,b）；
+ * - 按商品问库存一次 Shopify 调用直接读（get_product_inventory：handle:a,b 或 (id:1 OR id:2)，商品连同款式）；按商品名先在商品里找到这几件再直接读；
+ *   集成里没有这个动作时款式按商品编号下推（product_ids:1,2，见 ctx-demo-v9.test.ts）；
  * - 同名商品三件（在售 / 在售 / 草稿）：按名称算只算在售的两件；按其中一件（链接名、编号、商品 _oid）算只算那一件；
  * - 筛选属性写成标题或同义词（product_name、商品名）也认；商品编号写成数字或 gid 也认；
  * - 同名候选带区分字段（链接名、编号、状态、库存）；stock() 与主推商品库存只取相关商品的款式。
@@ -79,7 +80,10 @@ const coreId = (await getOntology(ctx, "core")).id;
 const rt = await loadRuntime(ctx, { ids: [coreId] });
 
 const variantCalls = () => fake.callsOf("shopify").filter((c) => /productVariants\(/.test(String(c.body?.query ?? "")));
-const productCalls = () => fake.callsOf("shopify").filter((c) => /\bproducts\(/.test(String(c.body?.query ?? "")));
+const isInventory = (c: { body?: { query?: unknown } }) => /KumiGetProductInventory/.test(String(c.body?.query ?? ""));
+const productCalls = () => fake.callsOf("shopify").filter((c) => /\bproducts\(/.test(String(c.body?.query ?? "")) && !isInventory(c));
+/** 按商品直接读库存（variables.query） */
+const inventoryCalls = () => fake.callsOf("shopify").filter(isInventory).map((c) => c.body.variables.query);
 const fresh = () => {
   fake.reset();
   invalidateLiveCache(ws);
@@ -88,30 +92,31 @@ const fresh = () => {
 const PERIOD = { from: "2026-10-01", to: "2026-10-15" };
 const stock = async (filters: Record<string, unknown>) => (await computeMetric(ctx, rt, { metric: "stock_units", period: PERIOD, filters })).total.value;
 
-test("按商品链接名算库存：先按 handle 查出商品编号，款式按 product_ids 下推，只翻这一件；几百毫秒内完成，数对（2583）", async () => {
+test("按商品链接名算库存：一次调用直接读这一件（handle:…），不查商品编号、不翻款式；几百毫秒内完成，数对（2583）", async () => {
   fresh();
   const t0 = Date.now();
   assert.equal(await stock({ product_handle: "boots-reginapro-black" }), 2583);
   const ms = Date.now() - t0;
   assert.ok(ms < 3000, `按商品查要快：${ms}ms`);
-  assert.deepEqual(productCalls().map((c) => c.body.variables.query), ["handle:boots-reginapro-black"]);
-  assert.deepEqual(variantCalls().map((c) => c.body.variables.query), ["product_ids:9101"]);
+  assert.deepEqual(inventoryCalls(), ["handle:boots-reginapro-black"]);
+  assert.equal(productCalls().length + variantCalls().length, 0);
 });
 
-test("按商品编号（数字、gid 都认）直接下推；同一批的三个库存指标共用一次取数（第二、三个命中缓存）", async () => {
+test("按商品编号（数字、gid 都认）直接读；同一批的三个库存指标共用一次取数（第二、三个命中缓存）", async () => {
   fresh();
   process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "60000";
   try {
     assert.equal(await stock({ product_id: 9102 }), 1335);
     assert.equal(await stock({ product_id: "gid://shopify/Product/9102" }), 1335);
-    assert.deepEqual([...new Set(variantCalls().map((c) => c.body.variables.query))], ["product_ids:9102"]);
+    assert.deepEqual([...new Set(inventoryCalls())], ["(id:9102)"]);
+    assert.equal(variantCalls().length, 0);
     // 同一个商品的三个库存指标：第一个取数，另外两个命中缓存
     fresh();
     const f = { product_id: "9102" };
     assert.equal(await stock(f), 1335);
     assert.equal((await computeMetric(ctx, rt, { metric: "out_of_stock_variants", period: PERIOD, filters: f })).total.value, 0);
     assert.equal((await computeMetric(ctx, rt, { metric: "low_stock_variants", period: PERIOD, filters: f })).total.value, 0);
-    assert.equal(variantCalls().length, 1, "同样的条件只取一次");
+    assert.equal(inventoryCalls().length, 1, "同样的条件只取一次");
   } finally {
     process.env.ONTOLOGY_LIVE_CACHE_TTL_MS = "0";
   }
@@ -120,8 +125,9 @@ test("按商品编号（数字、gid 都认）直接下推；同一批的三个�
 test("同名商品三件：按名称算只算在售的两件（2583 + 1335）、草稿不算；按其中一件（商品 _oid）算只算那一件", async () => {
   fresh();
   assert.equal(await stock({ product_title: REGINA }), 3918);
-  // 商品名不下推（Shopify 按词匹配可能漏）：商品取回来精确筛，款式只取这三件
-  assert.deepEqual(variantCalls().map((c) => c.body.variables.query), ["product_ids:9101,9102,9103"]);
+  // 商品名不下推（Shopify 按词匹配可能漏）：商品取回来精确筛，找到的三件一次直接读
+  assert.deepEqual(inventoryCalls(), ["(id:9101 OR id:9102 OR id:9103)"]);
+  assert.equal(variantCalls().length, 0);
   const status = await computeMetric(ctx, rt, { metric: "stock_units", period: PERIOD, filters: { product_title: REGINA }, groupBy: ["product_handle", "product_status"] });
   assert.deepEqual(
     status.rows.map((r) => [r.group.product_handle, r.group.product_status, r.value]).sort(),
@@ -133,7 +139,8 @@ test("同名商品三件：按名称算只算在售的两件（2583 + 1335）、
   fresh();
   const oid = objectId(ws, "product", "boots-reginapro-blackrubyred");
   assert.equal(await stock({ product: oid }), 1335);
-  assert.ok(variantCalls().every((c) => String(c.body.variables.query ?? "").trim()), "没有翻全店");
+  assert.equal(variantCalls().length, 0, "没有翻全店");
+  assert.equal(inventoryCalls().length, 1);
 });
 
 test("筛选属性写成标题或同义词（product_name、商品名）也认；写错了报错里列出能用的属性", async () => {
@@ -142,7 +149,9 @@ test("筛选属性写成标题或同义词（product_name、商品名）也认�
   assert.equal(new Set(r.rows.map((x) => x.product_handle)).size, 3);
   const r2 = await fetchLive(ctx, rt, "product_variant", { where: { 商品名: REGINA, product_status: "active" } });
   assert.equal(new Set(r2.rows.map((x) => x.product_handle)).size, 2);
-  assert.match(String(variantCalls().at(-1)?.body.variables.query), /product_ids:9101,9102,9103 product_status:active/);
+  // 商品状态在读回来的款式上筛（直接读按商品取全部款式）
+  assert.equal(inventoryCalls().at(-1), "(id:9101 OR id:9102 OR id:9103)");
+  assert.equal(variantCalls().length, 0);
   await assert.rejects(() => fetchLive(ctx, rt, "product_variant", { where: { colour: "红" } }), (e: { params?: Record<string, string> }) => /product_handle/.test(String(e.params?.names)));
 });
 
@@ -157,15 +166,16 @@ test("同名候选带区分字段：链接名、状态、库存（提问卡照�
   assert.equal(d["boots-reginapro-blackrubyred"]?.["库存合计"], 1335);
 });
 
-test("主推商品库存（stock() 与回答附带共用）：只取落地页对上的那一件的款式，不翻全店", async () => {
+test("主推商品库存（stock() 与回答附带共用）：落地页对上的那一件一次直接读，不另取商品、不翻全店", async () => {
   fresh();
   const t0 = Date.now();
   const r = await campaignStock(ctx, rt, [{ name: "双11 Meta m1", id: metaCampaignId("m1") }]);
   assert.ok(Date.now() - t0 < 3000);
   assert.equal(r.items[0].products[0]?.handle, "boots-reginapro-black");
   assert.equal(r.items[0].products[0]?.available, 2583);
-  assert.deepEqual(variantCalls().map((c) => c.body.variables.query), ["product_ids:9101"]);
-  assert.ok(productCalls().every((c) => /handle:/.test(String(c.body.variables.query))), "商品也只按链接名取");
+  assert.equal(r.items[0].products[0]?.title, REGINA);
+  assert.deepEqual(inventoryCalls(), ["handle:boots-reginapro-black"]);
+  assert.equal(productCalls().length + variantCalls().length, 0, "商品从直接读的结果拼，不另取");
 });
 
 test("大店整店的数照样对（不按商品筛时才翻全店）", async () => {

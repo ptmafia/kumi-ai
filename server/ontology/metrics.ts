@@ -20,7 +20,7 @@ import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../..
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
-import { fetchLive, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
+import { fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
@@ -416,6 +416,15 @@ async function targetValues(
       values.set(id, { key: `o:${id}`, value: { id, title } });
     }
   }
+  // 同名的对象（同一款鞋不同颜色的几件商品）：名称后面带上主键（链接名），分组结果里分得出谁是谁
+  const count = new Map<string, number>();
+  for (const v of values.values()) if (v.value && typeof v.value === "object" && !v.value.unlinked) count.set(v.value.title, (count.get(v.value.title) ?? 0) + 1);
+  for (const [id, v] of values) {
+    if (!v.value || typeof v.value !== "object" || v.value.unlinked || (count.get(v.value.title) ?? 0) < 2) continue;
+    const k = keysById.get(id) ?? (got.objects.get(id) ? Object.fromEntries(t.primaryKey.map((p) => [p, got.objects.get(id)![p]])) : null);
+    const tail = k ? Object.values(k).filter((x) => x !== null && x !== undefined && x !== "").join(" · ") : "";
+    if (tail) values.set(id, { ...v, value: { ...v.value, title: `${v.value.title}（${tail}）` } });
+  }
   return { values, truncated: got.truncated, failed };
 }
 
@@ -538,6 +547,8 @@ const oldestCache = (fs: Pick<Fetched, "cacheAgeMs">[]): { cacheAgeMs?: number }
   return ages.length ? { cacheAgeMs: Math.max(...ages) } : {};
 };
 
+/** 同名对象带上的主键后缀（「名称（链接名）」）去掉，得到原名 */
+const baseTitle = (t: string) => t.replace(/（[^（）]*）$/, "");
 const isOid = (s: unknown) => typeof s === "string" && /^o[a-z2-7]{20}$/.test(s);
 
 /** 维度筛选的值 → 允许的 key 集合（_oid、或标题 / 属性值，不分大小写） */
@@ -728,6 +739,28 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     for (const f of dimFilters) {
       const d = f.dim;
       if (d.kind !== "path" || d.hops[0].link.basis !== "foreign_key" || d.hops.length > 2 || d.prop) continue;
+      // 一跳外键、写的是对象的名称（「按商品名」）：先按名称查出对象、取它们的键再下推（同名的几件都算），不翻全店
+      if (d.hops.length === 1 && [...f.values].every((v) => !isOid(v))) {
+        const fk = d.hops[0].link;
+        const target = rt.types.get(fk.toType);
+        if (!target || target.origin !== "source" || f.values.size > 50) continue;
+        try {
+          // 名称不下推（平台的名称搜索按词匹配，可能漏）：整个类型取回来按名称对（商品一页 250 件；按引擎的条数上限取）
+          const got = await fetchLive(ctx, rt, target.name, { signal: a.signal, engine: true });
+          // 名称按不分大小写的完全相等认（filters 的值已转小写）
+          const hits = got.rows.filter((o) => f.values.has(lower(String(o[target.titleProperty] ?? ""))));
+          if (got.truncated || got.sources.some((x) => x.error)) continue;
+          if (!hits.length) continue;
+          fk.foreignKey!.from.forEach((fromProp, i) => {
+            if (where[fromProp] !== undefined) return;
+            const vals = [...new Set(hits.map((o) => o[fk.foreignKey!.to[i]]).filter((x) => x !== null && x !== undefined))];
+            if (vals.length) where[fromProp] = { in: vals };
+          });
+        } catch (e) {
+          if (a.signal?.aborted) throw e;
+        }
+        continue;
+      }
       const ids = [...f.values].filter(isOid);
       if (!ids.length || ids.length !== f.values.size) continue;
       let mids = ids;
@@ -744,6 +777,17 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       if (mids.length > LIVE_STEP_MAX) continue;
       const fk = d.hops[0].link;
       const midType = fk.toType;
+      // 一跳外键、外键指向对方的主键、这些对象的主键刚取到过（resolve_entity 选定的商品）：直接按主键下推，不再为确认对象先取一次
+      const midPk = rt.types.get(midType)?.primaryKey ?? [];
+      const known = d.hops.length === 1 && fk.foreignKey!.to.every((x) => midPk.includes(x)) ? keysOfOids(ctx.workspaceId, midType, mids) : null;
+      if (known && known.length === new Set(mids).size) {
+        fk.foreignKey!.from.forEach((fromProp, i) => {
+          if (where[fromProp] !== undefined) return;
+          const vals = [...new Set(known.map((k) => k[fk.foreignKey!.to[i]]).filter((x) => x !== null && x !== undefined))];
+          if (vals.length) where[fromProp] = { in: vals };
+        });
+        continue;
+      }
       const got = await objectsByIds(ctx, rt, midType, mids, { signal: a.signal });
       // 有对象没取到（某个平台出错、被截断）就不下推：下推会把取不到键的活动整个排除掉
       if (got.truncated || got.errors?.length || got.objects.size !== new Set(mids).size) continue;
@@ -775,7 +819,9 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
         if (tid) keysById.set(tid, foreignKeyValues(fk, r));
       }
     }
-    const tv = await targetValues(ctx, rt, d, ids, keysById, a.signal, a.locale);
+    // 只用来筛选（不按它分组）、筛选值都是对象编号：按编号比就够，不为取名称再请求一次对端（按商品问库存只发一次调用）
+    const idsOnly = !d.prop && !dims.some((x) => x.name === d.name) && dimFilters.filter((f) => f.dim.name === d.name).every((f) => [...f.values].every(isOid));
+    const tv = idsOnly ? { values: new Map(ids.map((id) => [id, { key: `o:${id}`, value: { id, title: id } } as DimValue])), truncated: false, failed: false } : await targetValues(ctx, rt, d, ids, keysById, a.signal, a.locale);
     if (tv.failed) fetched.warnings.push({ message: msg("「{dim}」的名称取不到，先用编号显示"), params: { dim: d.target.title || d.target.name } });
     const perRow = new Map<string, DimValue[]>();
     for (const [rowId, list] of targets) {
@@ -804,7 +850,8 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const passesDimFilters = (row: Record<string, unknown>, x: RuntimeMeasure) =>
     dimFilters.every((f) =>
       valuesOf(f.dim, row, x).some((v) => {
-        if (v.value && typeof v.value === "object") return (v.value.id && f.values.has(lower(v.value.id))) || f.values.has(lower(v.value.title));
+        // 同名对象的名称后面带了主键（「…（boots-reginapro-black）」）：按原名筛也算
+        if (v.value && typeof v.value === "object") return (v.value.id && f.values.has(lower(v.value.id))) || f.values.has(lower(v.value.title)) || f.values.has(lower(baseTitle(v.value.title)));
         return v.value !== null && f.values.has(lower(String(v.value)));
       }),
     );
@@ -889,6 +936,9 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
             if (v.value === null || v.value === undefined) continue;
             const s = typeof v.value === "object" ? String(v.value.title ?? v.value.id) : String(v.value);
             seen.set(lower(s), valueWithLabel(f.prop, s));
+            // 对象维度按对象编号筛时，编号对上了就不是「写法不对」（度量的条件把记录都排除了，是真的 0）
+            if (typeof v.value === "object" && v.value.id) seen.set(lower(String(v.value.id)), valueWithLabel(f.prop, s));
+            if (typeof v.value === "object") seen.set(lower(baseTitle(String(v.value.title))), valueWithLabel(f.prop, s));
           }
       if (!seen.size) for (const o of f.prop?.options ?? []) seen.set(lower(o.value), valueWithLabel(f.prop, o.value));
       if (!seen.size) continue;

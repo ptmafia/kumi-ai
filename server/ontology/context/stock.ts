@@ -60,7 +60,8 @@ type Variant = { handle: string; available: number; tracked: boolean; active: bo
 
 /**
  * 商品目录（按链接名、名称找）：实时取商品与款式。
- * 给了 handles / titles 时只取这几件商品（条件下推成 Shopify 的 handle:… / title:…，款式按商品编号 product_ids:… 取），不翻全店；
+ * 给了 handles / titles 时只取这几件商品，不翻全店：按链接名要款式时一次直接读这几件商品的款式（商品从款式拼，get_product_inventory；
+ * 集成里没有这个动作时按商品编号 product_ids:… 下推款式）；按名称时先在商品里找到链接名；
  * 名称对不上（对照表写的是商品名的一部分）时才退回取全部商品（只取商品、不取款式，商品一页 250 件）。
  * variants: false 只要商品（认品类用）。
  */
@@ -86,10 +87,11 @@ export async function productCatalog(
   const handles = [...new Set((o.handles ?? []).map(norm).filter((h) => /^[a-z0-9][a-z0-9\-_.]*$/.test(h)))];
   const titles = [...new Set((o.titles ?? []).map((x) => String(x).trim()).filter(Boolean))];
   const targeted = !!(o.handles || o.titles);
+  const withVariants = rt.types.has("product_variant") && o.variants !== false;
   if (rt.types.has("product")) {
     const fetchProducts = async (where?: Record<string, unknown>) => {
       try {
-        const r = await fetchLive(ctx, rt, "product", { ...(where ? { where } : {}), signal: o.signal });
+        const r = await fetchLive(ctx, rt, "product", { ...(where ? { where } : {}), signal: o.signal, engine: true });
         note(r);
         for (const x of r.rows) addProduct(x);
       } catch (e) {
@@ -98,13 +100,14 @@ export async function productCatalog(
     };
     if (!targeted) await fetchProducts();
     else {
-      if (handles.length) await fetchProducts({ handle: { in: handles } });
+      // 按链接名、又要款式：商品从款式拼（按商品直接读库存一次调用就带着商品名、状态、链接），不另取商品；款式没取到时再取商品
+      if (handles.length && !withVariants) await fetchProducts({ handle: { in: handles } });
       if (titles.length) await fetchProducts({ title: { in: titles } });
       // 对照表写的是商品名的一部分、按名称没对上：退回取全部商品再按包含找（只取商品）
       if (o.fallback !== false && titles.some((t) => !findProduct(products, t, true))) await fetchProducts();
     }
   }
-  if (rt.types.has("product_variant") && o.variants !== false) {
+  if (withVariants) {
     // 只取要看的商品的款式：targeted 时按商品链接名（下推成商品编号）；没指定商品时取全部（旧的调用方）
     const want = targeted ? [...new Set([...handles, ...titles.map((t) => findProduct(products, t)?.handle).filter((x): x is string => !!x)])] : null;
     if (!want || want.length) {
@@ -122,6 +125,17 @@ export async function productCatalog(
       } catch (e) {
         errors.push(e instanceof Error ? e.message : String(e));
       }
+    }
+  }
+  // 款式没取到（出错）的链接名：退回取商品（至少有库存合计）
+  const missing = withVariants && rt.types.has("product") && errors.length ? handles.filter((h) => !products.some((p) => p.handle === h)) : [];
+  if (missing.length) {
+    try {
+      const r = await fetchLive(ctx, rt, "product", { where: { handle: { in: missing } }, signal: o.signal, engine: true });
+      note(r);
+      for (const x of r.rows) addProduct(x);
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
     }
   }
   return { products, variants, fetchedAt, errors };
@@ -143,6 +157,9 @@ export function findProduct(products: Product[], name: string, exactOnly = false
   if (!n) return null;
   const exact = products.find((p) => p.handle === n || norm(p.title) === n);
   if (exact || exactOnly) return exact ?? null;
+  // 写法里带了链接名（「Regina …（ブラック、リンク名 boots-reginapro-black）」）：同名的几件里按链接名选
+  const byHandle = products.filter((p) => p.handle.length >= 3 && new RegExp(`(^|[^a-z0-9_\\-])${p.handle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9_\\-])`).test(n));
+  if (byHandle.length === 1) return byHandle[0];
   return n.length >= 2 ? (products.find((p) => norm(p.title).includes(n) || (norm(p.title).length >= 2 && n.includes(norm(p.title)))) ?? null) : null;
 }
 

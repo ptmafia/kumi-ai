@@ -889,7 +889,17 @@ export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string
 
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
 export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
-  const res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  let res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
+  // 同名分不出、用户说的是「主推」那件：按团队记下的主推记录定（记录里写了其中一件的链接名 / 编号），不再让用户选
+  let featured: { oid: string; cite: string } | null = null;
+  if (res.ambiguous) {
+    const { featuredPick } = await import("./context/retrieve.ts");
+    featured = await featuredPick(asUser(ctx), rt, res.candidates, `${params.text} ${params.context ?? ""}`).catch(() => null);
+    if (featured) {
+      const pick = res.candidates.find((c) => c._oid === featured!.oid)!;
+      res = { ...res, candidates: [pick, ...res.candidates.filter((c) => c !== pick)], coverage: "full", confident: true, ambiguous: false };
+    }
+  }
   const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
   return {
     res,
@@ -903,7 +913,9 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
       ...(scenario ? { scenario } : {}),
       note: scenario
         ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
-        : resolveNote(res),
+        : featured
+          ? zh("用户说的是主推的那件：按{cite}选了第一个候选（{detail}），直接用它的 _oid 算，回答里写明是按这条记录选的；同名的其他几件不算", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") })
+          : resolveNote(res),
       ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
     },
   };

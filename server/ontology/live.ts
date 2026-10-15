@@ -117,7 +117,17 @@ export type LiveSourceError = { code: LiveErrorCode; message: string; params?: P
 export type LiveFailed = { source: string; chunks: number; days?: number; timeout: boolean };
 
 /** 覆盖率：取到几条、日期（或总数）覆盖了多少、连续覆盖到哪天；截断时 reason 是停下的原因；failed 是各来源没取到的部分 */
-export type LiveCoverage = { rows: number; ratio: number | null; through?: string; reason?: LiveStop; failed?: LiveFailed[] };
+export type LiveCoverage = {
+  rows: number;
+  ratio: number | null;
+  through?: string;
+  reason?: LiveStop;
+  failed?: LiveFailed[];
+  /** 截断时只取到一部分的日期（那一块翻页翻到一半停了）：这些日期的数偏小，不能当完整的一天（按天的结果不给数） */
+  partialDays?: string[];
+  /** 截断时完全没取到的日期 */
+  missingDays?: string[];
+};
 
 const PARTIAL_DAYS_TIMEOUT = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台超时），数字偏小");
 const PARTIAL_DAYS_ERROR = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），数字偏小");
@@ -157,6 +167,8 @@ export type LiveSourceReport = {
   error?: LiveSourceError;
   /** 实际调用的不是来源自己的动作时写上（按商品直接读库存：get_product_inventory） */
   via?: string;
+  /** 截断时只取到一部分 / 完全没取到的日期（见 LiveCoverage） */
+  gaps?: { partialDays: string[]; missingDays: string[] };
 };
 
 export type LiveAdjusted = { retries: number; rangeDays?: number; pageSize?: number };
@@ -759,6 +771,21 @@ async function runSource(
   // 日期块：rangeChunkDays 是上限；要取的不止一页、又能并行时，再切成大约 2 × 并发数块（3 天 = 按天 3 块），
   // 每块的数据少、平台算得快，几块同时取。只要一页的小查询不切，免得白占调用次数
   let initial: (DateRange | undefined)[] = [needRange ? pushRange : undefined];
+  // 按天复用：这个来源、同样的参数与条件，最近取完的日期（单日结果按天进短期缓存）直接用，只取还没有的日期
+  // （真实复测 2026-10-16：30 天 ROAS 超时后模型再问一次，从头再取，覆盖率反而从 53% 降到 27%）
+  const setting0 = rt.settings.values ?? {};
+  /** 取数开始时的写操作代数：中途有写操作就不存 */
+  const gen0 = liveGeneration(ctx.workspaceId);
+  // 只有逐日取数才按天存（按整段汇总的一行算不到某一天头上）
+  const dayCache = !!(needRange && pushRange && !agg && timeProp?.type === "date" && liveCacheTtlMs() > 0 && switchOn("ONTOLOGY_LIVE_DAY_CACHE"));
+  // 同一个来源、同样参数的各天放在一个缓存项里（每天各自过期），不占满整次结果的缓存条目
+  const dayKey = cacheKeyOf(["liveDays", ctx.workspaceId, ctx.userId, integ.id, s.id, base, o.conds, setting0, !!o.explicitRange, curSize ?? null]);
+  type DayEntry = Record<string, { rows: LiveRow[]; expires: number }>;
+  const cachedDays = new Map<string, LiveRow[]>();
+  if (dayCache) {
+    const hit = cacheGet<DayEntry>(dayKey)?.value ?? {};
+    for (const d of daysIn(pushRange!)) if (hit[d] && hit[d].expires > Date.now()) cachedDays.set(d, hit[d].rows);
+  }
   if (needRange && pushRange) {
     const days = rangeDays(pushRange);
     // 来源没写时按标准动作的上限（复测 P1-1：套包保存失败的老本体没有 rangeChunkDays，长区间整段去取）
@@ -771,11 +798,17 @@ async function runSource(
       span = Math.ceil(days / Math.ceil(days / fit));
     } else if (!agg && lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
     if (span < days) initial = chunkRange(pushRange, span);
+    // 有按天缓存的日期：只取其余几段（每段照同样的跨度切块）
+    if (cachedDays.size) initial = uncachedRuns(pushRange, cachedDays).flatMap((r) => (span < rangeDays(r) ? chunkRange(r, span) : [r]));
   }
   const jobs: Job[] = initial.map((range) => ({ range, rows: [], done: false }));
+  /** 从按天缓存里直接拿的日期：当作已取完的块（不占调用） */
+  const reused: Job[] = [...cachedDays].map(([d, rows]) => ({ range: { from: d, to: d }, rows: structuredClone(rows), done: true, items: rows.length }));
   const queue: Job[] = [...jobs];
   /** 调用预算：每块至少一次，加上按条数估的页数（失败重试与降级拆出来的块另补，仍不超过上限） */
-  let budget = Math.max(1, Math.min(o.maxCalls, Math.ceil(o.share / unit) + jobs.length - 1));
+  // 有条件没下推、要取回来在内存里筛（例如商品链接名「包含」：Shopify 的搜索不支持子串）：取回来的大多不符合，按「要几条」估页数会翻几页就停、漏掉后面的；
+  // 这时按调用上限翻完（真实复测 2026-10-16：只翻了 1,000 件，同名 7 件只找到 3 件）
+  let budget = Math.max(1, Math.min(o.maxCalls, filteredInMemory(s, o.conds, lookups) ? o.maxCalls : Math.ceil(o.share / unit) + jobs.length - 1));
   let used = 0;
   /** 学到的跨度：一块过大二分后，还没开始的块也按这个跨度切 */
   let spanCap = Infinity;
@@ -791,6 +824,10 @@ async function runSource(
   const halted = () => stopped !== null || !!report.error;
   let count = 0;
   const seen = new Set<string>();
+  for (const j of reused) {
+    j.rows = j.rows.filter((r) => !seen.has(r._oid) && (seen.add(r._oid), true));
+    count += j.rows.length;
+  }
   const signal = o.signal ? AbortSignal.any([o.signal, o.deadline]) : o.deadline;
   /** 重试后仍失败的块的错误（按发生顺序） */
   const failures: LiveSourceError[] = [];
@@ -1040,6 +1077,24 @@ async function runSource(
     const per = jobs.filter((j) => j.done && j.range).map((j) => (j.items ?? 0) / rangeDays(j.range!));
     if (per.length) rowsPerDay.set(densityKey, Math.max(1, Math.ceil(Math.max(...per))));
   }
+  // 取完的日期按天进短期缓存（下一次同样的查询接着用）
+  if (dayCache && timeProp)
+    for (const j of jobs) {
+      if (!j.done || j.failed || !j.range) continue;
+      const by = new Map<string, LiveRow[]>();
+      for (const r of j.rows) {
+        const d = typeof r[timeProp.name] === "string" ? String(r[timeProp.name]).slice(0, 10) : null;
+        if (d) by.set(d, [...(by.get(d) ?? []), r]);
+      }
+      const today = dateInZone(Date.now(), o.tz);
+      const now = Date.now();
+      const entry: DayEntry = { ...(cacheGet<DayEntry>(dayKey)?.value ?? {}) };
+      for (const d of daysIn(j.range)) entry[d] = { rows: by.get(d) ?? [], expires: now + (d >= addDays(today, -1) ? liveCacheTodayTtlMs() : liveCacheTtlMs()) };
+      for (const [d, e] of Object.entries(entry)) if (e.expires <= now) delete entry[d];
+      const total = Object.values(entry).reduce((a, e) => a + e.rows.length, 0);
+      cachePut(ctx.workspaceId, dayKey, entry, { at: now, ttlMs: Math.max(0, ...Object.values(entry).map((e) => e.expires - now)), gen: gen0, rows: total });
+    }
+  jobs.push(...reused);
   // 按日期顺序合并（并行时各块完成的先后不定）
   const ordered = [...jobs].sort((a, b) => (a.range && b.range ? (a.range.from < b.range.from ? -1 : a.range.from > b.range.from ? 1 : 0) : 0));
   const rows = ordered.flatMap((j) => j.rows);
@@ -1055,6 +1110,14 @@ async function runSource(
     report.truncated = true;
     report.stopped = stopped;
   }
+  // 没取完的日期块：已经取到一些记录的是「只取到一部分」（翻页翻到一半），一条都没有的是「没取到」——按天写出来，按天的结果不能把它们当完整的一天
+  if (report.truncated) {
+    const inRange0 = (d: string) => !o.range || (d >= o.range.from && d <= o.range.to);
+    const daysOf = (got: boolean) => [...new Set(ordered.filter((j) => j.range && !j.done && (j.rows.length > 0 || (j.items ?? 0) > 0) === got).flatMap((j) => daysIn(j.range!)))].filter(inRange0).sort();
+    const partialDays = daysOf(true);
+    const missingDays = daysOf(false).filter((d) => !partialDays.includes(d));
+    if (partialDays.length || missingDays.length) report.gaps = { partialDays, missingDays };
+  }
   report.rows = rows.length;
   if (mapIssues) report.mapIssues = mapIssues;
   if (adjusted.retries) report.adjusted = adjusted;
@@ -1069,9 +1132,39 @@ async function runSource(
     }
     const doneDays = ordered.reduce((a, j) => a + (j.done && j.range ? rangeDays(j.range) : 0), 0);
     const ratio = total ? Math.min(1, doneDays / total) : knownTotal ? Math.min(1, rows.length / knownTotal) : null;
-    report.coverage = { rows: rows.length, ratio, ...(through ? { through } : {}), reason: stopped! };
+    report.coverage = { rows: rows.length, ratio, ...(through ? { through } : {}), reason: stopped!, ...(report.gaps?.partialDays.length ? { partialDays: report.gaps.partialDays } : {}), ...(report.gaps?.missingDays.length ? { missingDays: report.gaps.missingDays } : {}) };
   }
   return { report, rows };
+}
+
+/** 一段日期里的每一天 */
+function daysIn(r: DateRange): string[] {
+  const out: string[] = [];
+  for (let d = r.from; d <= r.to && out.length < 400; d = addDays(d, 1)) out.push(d);
+  return out;
+}
+
+/** 一段日期里没有缓存的连续几段 */
+function uncachedRuns(r: DateRange, cached: Map<string, unknown>): DateRange[] {
+  const out: DateRange[] = [];
+  let cur: DateRange | null = null;
+  for (const d of daysIn(r)) {
+    if (cached.has(d)) {
+      if (cur) out.push(cur);
+      cur = null;
+    } else cur = cur ? { from: cur.from, to: d } : { from: d, to: d };
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** 有条件没法下推（取回来在内存里筛）：映射成常量的属性不算（constantsMatch 已经判过） */
+function filteredInMemory(s: SourceBinding, conds: Condition[], lookups?: Map<number, unknown[]>): boolean {
+  return conds.some((c) => {
+    const m = s.map[c.property];
+    if (m && typeof m === "object" && "const" in m) return false;
+    return !(s.filters ?? []).some((f, i) => f.property === c.property && (f.lookup ? lookups?.has(i) : f.ops.includes(c.op) || (c.op === "eq" && f.ops.includes("in"))));
+  });
 }
 
 /**
@@ -1287,6 +1380,16 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   };
   const through = runs.map((r) => r.report.coverage?.through).filter((x): x is string => !!x).sort()[0];
   if (through) coverage.through = through;
+  // 按天的缺口：任一来源只取到一部分的日期是「一部分」；某个来源完全没取到、别的来源取到了的日期合起来也只是一部分
+  if (truncated) {
+    const partial = new Set(runs.flatMap((r) => r.report.gaps?.partialDays ?? []));
+    const missing = runs.flatMap((r) => r.report.gaps?.missingDays ?? []);
+    const others = runs.filter((r) => r.rows.length > 0).length;
+    for (const d of missing) if (others > 1 || runs.some((r) => !r.report.gaps?.missingDays.includes(d) && r.rows.length > 0)) partial.add(d);
+    const missingDays = [...new Set(missing)].filter((d) => !partial.has(d)).sort();
+    if (partial.size) coverage.partialDays = [...partial].sort();
+    if (missingDays.length) coverage.missingDays = missingDays;
+  }
   // 计入「含哪些来源」：取到了记录，或者完整跑完（这段时间确实没有数据）
   const platforms = [...new Set(runs.filter((r) => r.rows.length > 0 || (!r.report.error && !r.report.truncated)).map((r) => r.report.label))];
   return { rows, fetchedAt, truncated, ...(range ? { range } : {}), coverage, sources: runs.map((r) => r.report), platforms, warnings };

@@ -754,6 +754,22 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
+/** 截断时只取到一部分 / 没取到的日期（coverage.partialDays / missingDays）：给模型写明，这几天不给数、不能拿来说事 */
+function incompleteDayNotes(res: MetricResult): string[] {
+  const c = res.truncated ? res.coverage : undefined;
+  if (!c?.partialDays?.length && !c?.missingDays?.length) return [];
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const list = (ds: string[]) => (ds.length > 8 ? `${ds.slice(0, 8).map(md).join("、")} 等 ${ds.length} 天` : ds.map(md).join("、"));
+  const byDate = res.groupBy.includes("date");
+  const out: string[] = [];
+  if (c.partialDays?.length)
+    out.push(
+      zh(byDate ? "{days} 只取到一部分（平台没在时限内返回完）：这几天的行没给数（incomplete: partial），不是 0，也不能当完整的一天；回答里不要写这几天的数，写明这几天不完整" : "{days} 只取到一部分（平台没在时限内返回完）：合计偏小，回答里写明", { days: list(c.partialDays) }),
+    );
+  if (c.missingDays?.length) out.push(zh(byDate ? "{days} 没取到：这几天没有数（incomplete: missing），不是 0；回答里写明" : "{days} 没取到：合计不含这几天，回答里写明", { days: list(c.missingDays) }));
+  return out;
+}
+
 export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale; /** 记下替用户做的选择（只给界面，不进结果） */ trace?: MetricResultTrace } = {}) {
   // 用户说「上周」，模型传了 last_7_days（复测 P1-5）：按自然周算；用户同时说了「最近 7 天」这类滚动说法时照模型的
   const said = weekWordOf(o.userText ?? "");
@@ -832,6 +848,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     answerNotes: [
       ...(featuredAuto ? [zh("用户问的是主推商品：已按今天生效的主推记录只算那件商品（filters 见 warnings 里的说明），不是全店；回答写明是哪件、按哪条记录定的")] : []),
       ...metricAnswerNotes(res),
+      ...incompleteDayNotes(res),
       ...(params.period === "last_week" || params.period === "this_week"
         ? [
             zh("「{word}」按自然周算（{first}到{last}）：{from} 至 {to}{fixed}。回答和卡片副标题里写明这段日期", {

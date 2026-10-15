@@ -121,6 +121,8 @@ export type LoopGuardState = {
   toolFails: Map<string, number>;
   /** 人做了决定的调用（拒绝的结果不算失败） */
   human: Set<string>;
+  /** 人在确认卡上允许了的调用（这一轮的卡已经确认：回答不能再说「确认后生效」） */
+  approved: Set<string>;
   /** 提醒已经进过一次模型请求（之后的重复才算「提醒后仍重复」） */
   remindSeen: boolean;
   wrapUp?: Wrap;
@@ -132,7 +134,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak" | "phantomCard";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak" | "phantomCard" | "confirmedCard";
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
   /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
@@ -159,6 +161,7 @@ function newState(rec: RunRecord): LoopGuardState {
     fails: new Map(),
     toolFails: new Map(),
     human: new Set(),
+    approved: new Set(),
     remindSeen: false,
     finalRequested: false,
     summarized: false,
@@ -223,11 +226,12 @@ function progressed(st: LoopGuardState, o: { clearFails?: boolean } = {}): void 
 /**
  * 人对某个调用做了决定（确认卡的允许 / 拒绝，approval.ts 调）：算进展；拒绝的结果不算失败（拒绝后改了参数再调是正常的重试）。
  */
-export function noteHumanDecision(runId: string, toolCallId: string): void {
+export function noteHumanDecision(runId: string, toolCallId: string, approved?: boolean): void {
   const rec = runOf(runId);
   if (!rec) return;
   const st = guardOf(rec);
   st.human.add(toolCallId);
+  if (approved) st.approved.add(toolCallId);
   progressed(st, { clearFails: true });
 }
 
@@ -640,7 +644,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard" | "confirmedCard"; content: string };
 
 const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
 const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
@@ -710,6 +714,28 @@ export function claimsConfirmCard(text: string): boolean {
   return false;
 }
 
+/**
+ * 回答说还要确认才生效（「确认卡上核对一下就能生效」「等你确认后就会开始运行」）：这一轮的卡已经确认过时说错了（真实复测 2026-10-16：
+ * update_rule 已允许、工具已回「已改好」，回答最后一句仍写「核对一下就能生效」）。说已经生效的不算。
+ */
+// i18n-ignore：按回答文字认
+const PENDING_CONFIRM: RegExp[] = [
+  /(确认|核对|允许|同意|点)(一下|好|完)?(之后|以后|后)?[^。！？!?\n]{0,6}(就能|就会|才会|才能|即可|就可以|便会)[^。！？!?\n]{0,6}(生效|开始运行|启用|运行)/,
+  /(等|待)(你|您)[^。！？!?\n]{0,8}(确认|核对|允许|同意)/,
+  /(确认|允许)(之后|以后|后)[^。！？!?\n]{0,10}(生效|开始运行|启用)/,
+  /\b(once|after|when) you (confirm|approve|allow)\b|\bwill take effect (once|after|when)\b/i,
+  /確認(後|したら|すると|いただければ)[^。！？!?\n]{0,10}(有効|反映|開始)/,
+];
+const DONE_EFFECT = /(已经|已)(生效|开始运行|改好|暂停|恢复|建好)|\b(is|are) (now )?(active|in effect)\b|有効になりました/i;
+export function claimsPendingConfirm(text: string): boolean {
+  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
+    const t = sentence?.trim();
+    if (!t) continue;
+    if (PENDING_CONFIRM.some((r) => r.test(t)) && !(DONE_EFFECT.test(t) && !/(就能|就会|才会|才能|即可)/.test(t))) return true;
+  }
+  return false;
+}
+
 /** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
 function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
   return [...tools].some((n) => n.startsWith("onto_") && n !== "onto_" && rec.tc.approvalPolicy?.has(n));
@@ -739,6 +765,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (!canWrapUp(rec)) kind = null;
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";
+  // 这一轮的确认卡已经确认过，回答却说「确认后生效 / 核对一下就能生效」：请它改写成已经生效
+  else if (st.approved.size && claimsPendingConfirm(text)) kind = "confirmedCard";
   // 说「下面这张确认卡」却没有出卡：请它现在调用要确认的工具，或者删掉这个说法重写
   else if (claimsConfirmCard(text)) kind = "phantomCard";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
@@ -803,7 +831,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" || kind === "confirmedCard" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" || kind === "confirmedCard" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

@@ -15,6 +15,8 @@ const isFailed = (b: RulePreviewData["backtest"]): b is { failed: TextMsg } => !
 export function backtestLine(b: RulePreviewData["backtest"]): { text: string; failed: boolean } | null {
   if (!b) return null;
   if (isFailed(b)) return { text: msgSay(b.failed), failed: true };
+  // 库存只有当前值：不按历史回测，写现在的状态
+  if ("currentOnly" in b) return { text: msgSay(b.currentOnly), failed: false };
   const r = b as RuleBacktest;
   if (!r.days) return { text: t("规则建好后从下一次检查开始算，现在还没有可以试跑的数据"), failed: false };
   if (!r.count) return { text: t("按过去 {days} 天的数据，这条规则一次也不会提醒", { days: r.days }), failed: false };

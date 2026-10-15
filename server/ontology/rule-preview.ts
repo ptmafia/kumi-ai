@@ -48,6 +48,13 @@ const CURRENT_MAX = 5;
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
 const BACKTEST_FAILED = msg("试跑没能完成：{reason}");
+/** 带 stock() 的规则：库存只有当前值，不按历史回测，写现在的状态 */
+const STOCK_NOW = msg("库存只有当前值，没法按历史回测；{now}");
+const STOCK_NOW_UNITS = msg("现在可售 {n} 件，{state}");
+const STOCK_STATE_MET = msg("已满足条件");
+const STOCK_STATE_UNMET = msg("不满足条件");
+const STOCK_NOW_MATCHED = msg("现在符合条件的有 {n} 个");
+const STOCK_NOW_NONE = msg("现在没有符合条件的");
 
 // ---------------------------------------------------------------- 试跑
 
@@ -269,29 +276,47 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
 
   let backtest: RulePreviewData["backtest"] = null;
   let current: RulePreviewData["current"] = null;
+  const whereText = "where" in w ? w.where : null;
+  const whereType = "where" in w ? w.type : null;
+  const watching = whereText && whereType && !p.sentenceOnly ? await watchedObjects(asUser(ctx), p.rt, whereType, whereText, p.signal).catch(() => undefined) : undefined;
+  // 条件里有 stock()（库存只有当前值）：不按过去 30 天回放（回放出来永远是「一次也不会提醒」），写现在的状态
+  const condText = whereText ?? ("segment" in w ? (p.rt.segments?.get(w.segment)?.def.where ?? null) : null);
+  const condExpr = condText ? tryParseExpr(condText) : null;
+  const stockOnly = !!condExpr && "expr" in condExpr && exprCalls(condExpr.expr).stock;
   if (!p.sentenceOnly && !("gap" in w)) {
     const user = asUser(ctx);
     try {
       const hits = await computeHits(user, p.rt, { when: w, ontologyId: p.ontologyId, createdBy: p.createdBy, lastCheckAt: null }, p.tz, now, p.signal);
       current = { count: hits.oids.size, titles: [...hits.oids].slice(0, CURRENT_MAX).map((oid) => hits.titles.get(oid) ?? oid), truncated: hits.truncated };
       rememberBaseline(p.sessionId, p.ontologyId, w, [...hits.oids]);
-      const bt = await backtestRule(user, p.rt, { when: w, check: p.draft.check, ontologyId: p.ontologyId, createdBy: p.createdBy }, p.tz, now, { signal: p.signal });
-      const shown = bt.fires.slice(-FIRES_MAX).reverse();
-      const owners = notifies.includes("owner") && bt.type ? await ruleOwnersOf(user, p.rt, bt.type, [...new Set(shown.flatMap((f) => f.oids.slice(0, OBJECTS_PER_FIRE)))]).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
-      const ownerNames = await userNames([...owners.values()].filter((x): x is string => !!x));
-      const result: RuleBacktest = {
-        days: bt.days,
-        count: bt.fires.reduce((n, f) => n + f.oids.length, 0),
-        fires: shown.map((f) => ({
-          day: f.day,
-          objects: f.oids.slice(0, OBJECTS_PER_FIRE).map((oid) => {
-            const owner = owners.get(oid);
-            return { title: bt.titles.get(oid) ?? oid, ...(owner ? { owner: ownerNames.get(owner) ?? "" } : {}) };
-          }),
-          more: Math.max(0, f.oids.length - OBJECTS_PER_FIRE),
-        })),
-      };
-      backtest = result;
+      if (stockOnly) {
+        const one = watching?.length === 1 && typeof watching[0].stock === "number" ? watching[0] : null;
+        const met = hits.oids.size > 0;
+        const nowMsg: TextMsg = one
+          ? { message: STOCK_NOW_UNITS, params: { n: one.stock!.toLocaleString("en-US"), state: { message: met ? STOCK_STATE_MET : STOCK_STATE_UNMET } } }
+          : met
+            ? { message: STOCK_NOW_MATCHED, params: { n: hits.oids.size } }
+            : { message: STOCK_NOW_NONE };
+        backtest = { currentOnly: { message: STOCK_NOW, params: { now: nowMsg } } };
+      } else {
+        const bt = await backtestRule(user, p.rt, { when: w, check: p.draft.check, ontologyId: p.ontologyId, createdBy: p.createdBy }, p.tz, now, { signal: p.signal });
+        const shown = bt.fires.slice(-FIRES_MAX).reverse();
+        const owners = notifies.includes("owner") && bt.type ? await ruleOwnersOf(user, p.rt, bt.type, [...new Set(shown.flatMap((f) => f.oids.slice(0, OBJECTS_PER_FIRE)))]).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+        const ownerNames = await userNames([...owners.values()].filter((x): x is string => !!x));
+        const result: RuleBacktest = {
+          days: bt.days,
+          count: bt.fires.reduce((n, f) => n + f.oids.length, 0),
+          fires: shown.map((f) => ({
+            day: f.day,
+            objects: f.oids.slice(0, OBJECTS_PER_FIRE).map((oid) => {
+              const owner = owners.get(oid);
+              return { title: bt.titles.get(oid) ?? oid, ...(owner ? { owner: ownerNames.get(owner) ?? "" } : {}) };
+            }),
+            more: Math.max(0, f.oids.length - OBJECTS_PER_FIRE),
+          })),
+        };
+        backtest = result;
+      }
     } catch (raw) {
       log.warn("自动规则试跑失败", { err: raw });
       // 表达式 / 期间写错（ExprError，例如不认识的期间）：也是改得了的接口错误，参数要带上（走查 12 N5：原因里露出「{period}」占位符）
@@ -328,9 +353,6 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
         }))],
       }
     : undefined;
-  const whereText = "where" in w ? w.where : null;
-  const whereType = "where" in w ? w.type : null;
-  const watching = whereText && whereType && !p.sentenceOnly ? await watchedObjects(asUser(ctx), p.rt, whereType, whereText, p.signal).catch(() => undefined) : undefined;
   const data: RulePreviewData = {
     op: p.op,
     ...(p.ruleId ? { ruleId: p.ruleId } : {}),

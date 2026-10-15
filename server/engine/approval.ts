@@ -541,7 +541,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       );
 
     // 人做了决定：运行保护算进展；拒绝后改了参数再调是正常的重试，不算重复或反复出错（真实模型走查 10）
-    if (verdict.human) noteHumanDecision(rid, event.toolCallId);
+    if (verdict.human) noteHumanDecision(rid, event.toolCallId, verdict.approved);
     if (!verdict.approved) {
       await repo(Actions).update(
         { id: aid },

@@ -18,7 +18,7 @@ import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, qu
  */
 export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePreviewData; args: Record<string, unknown>; editing: boolean; onArgs: (next: Record<string, unknown>) => void }) {
   const bt = backtestLine(data.backtest);
-  const fires = data.backtest && !("failed" in data.backtest) ? (data.backtest as RuleBacktest).fires : [];
+  const fires = data.backtest && "fires" in data.backtest ? (data.backtest as RuleBacktest).fires : [];
   const current = currentLine(data.current);
   const sources = sourcesLine(data.sources);
   const agentNow = data.agent ? agentOn(args, data.agent.id) : false;

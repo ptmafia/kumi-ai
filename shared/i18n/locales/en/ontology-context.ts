@@ -208,5 +208,11 @@ const dict: Record<string, string> = {
   "删除背景信息": "Delete background info",
   "改背景信息": "Edit background info",
   "会删除 {n} 条：{titles}": "Will delete {n} entries: {titles}",
+  "库存只有当前值，没法按历史回测；{now}": "Stock only has a current value, so this rule can't be backtested on past data; {now}",
+  "现在可售 {n} 件，{state}": "{n} available now, {state}",
+  "已满足条件": "the condition is met",
+  "不满足条件": "the condition is not met",
+  "现在符合条件的有 {n} 个": "{n} currently match",
+  "现在没有符合条件的": "nothing matches right now",
 };
 export default dict;

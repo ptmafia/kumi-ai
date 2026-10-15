@@ -388,8 +388,8 @@ export type RulePreviewData = {
   knobs: (Omit<RuleKnob, "label"> & { label: TextMsg })[];
   /** 临时条件里每个数字的位置（改阈值时写回 /when/where，readable.ts writeKnobs） */
   where?: { text: string; knobs: { label: TextMsg; value: number; pos: number; len: number }[] };
-  /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译；原因是接口错误时也是结构） */
-  backtest: RuleBacktest | { failed: TextMsg } | null;
+  /** null：这类规则不试跑（缺口）；failed：试跑出错（说明按界面语言翻译；原因是接口错误时也是结构）；currentOnly：条件里有 stock()（库存只有当前值），不回放历史，写现在的状态 */
+  backtest: RuleBacktest | { failed: TextMsg } | { currentOnly: TextMsg } | null;
   /** 现在已经符合的（不补发通知，Q12） */
   current: { count: number; titles: string[]; truncated: boolean } | null;
   /** 收件人：能不能通知别人（编辑者）；现在是不是通知负责人 */

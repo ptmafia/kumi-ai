@@ -376,3 +376,13 @@ test("利润与成本：给了平均毛利率就加「毛利 ROAS」（能发布
   const { basisFamilies } = await import("../server/ontology/basis.ts");
   assert.ok(!basisFamilies(await rtNow()).some((f) => f.variants.some((v) => v.name === "profit_roas")));
 });
+
+test("套数据包时 integration 写成集成的标识或名字也认（不当成没有集成，不冒出改数据源的变更）", async () => {
+  const { applyPackFor } = await import("../server/ontology/packs/sources.ts");
+  const byId = await applyPackFor(ctx, "shopify", {});
+  for (const ref of ["shopify", "Shopify", byId.integration!.id]) {
+    const r = await applyPackFor(ctx, "shopify", { integrationId: ref });
+    assert.equal(r.integration?.id, byId.integration!.id, ref);
+    assert.ok(!r.problems.some((p) => p.code === "integration_missing"), ref);
+  }
+});

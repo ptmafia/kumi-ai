@@ -144,7 +144,10 @@ export async function applyPackFor(
   const settings = opts.settings ?? (await coreSettingValues(ctx));
   const { byPlatform, integrations } = await platformCandidates(ctx);
   const candidates = byPlatform[platform];
-  const chosen = (opts.integrationId ? candidates.find((c) => c.id === opts.integrationId) : candidates[0]) ?? null;
+  // 指定的集成：认 id，也认标识和名字（模型常把 list_sources 里的标识「shopify-gate」当成 id 传）——认不出时退回最合适的那个，
+  // 不当成「没有集成」（否则片段按默认标识引用，和已有来源对不上，冒出一堆改数据源的变更）
+  const ref = opts.integrationId?.trim();
+  const chosen = (ref ? (candidates.find((c) => c.id === ref) ?? candidates.find((c) => c.slug === ref) ?? candidates.find((c) => c.name === ref) ?? candidates[0]) : candidates[0]) ?? null;
   const integ = chosen ? integrations.get(chosen.id)! : null;
   const pi: PackIntegration | null = integ ? { id: integ.id, name: integ.name, data: integ.data } : null;
   const r = applyPack(platform, pi, settings, { ...opts, connected: chosen ? chosen.connected : null });

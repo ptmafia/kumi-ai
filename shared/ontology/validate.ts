@@ -29,7 +29,7 @@ export type ExprCheckScope = {
   metrics?: string[];
   me?: boolean;
   owner?: boolean;
-  /** 广告活动：stock()（主推商品现在的可售库存） */
+  /** 广告活动：stock()（主推商品现在的可售库存）；商品：stock()（这件商品现在的可售库存） */
   stock?: boolean;
 };
 export type ExprCheck = (src: string, scope: ExprCheckScope, expect?: "boolean" | "number") => { message: string; params?: Record<string, unknown> }[];
@@ -308,7 +308,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       add("segment_ref", `${p0}.where`, msg("分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标"), { name: g.name, other: segRef });
       return;
     }
-    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner, stock: t.name === "campaign" }, "boolean");
+    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner, stock: t.name === "campaign" || t.name === "product" }, "boolean");
     for (const n of new Set(refs)) {
       const m = usable.find((x) => x.name === n);
       if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name });

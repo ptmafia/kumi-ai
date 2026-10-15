@@ -958,7 +958,8 @@ function segmentCond(e: Expr, seg: Pick<SegmentDef, "on" | "window">, cat: Reada
     if (l.k === "call" && l.fn === "stock") {
       const value = litArg(r, null);
       if (value === null) return null;
-      return P(METRIC_CMP[op], { period: "", metric: P(msg("segment::主推商品现在的可售库存")), value });
+      // 商品自己的 stock()：这件商品现在的可售库存（规则只盯点名的那件商品）
+      return P(METRIC_CMP[op], { period: "", metric: P(seg.on === "product" || seg.on.endsWith(".product") ? msg("segment::这件商品现在的可售库存") : msg("segment::主推商品现在的可售库存")), value });
     }
     // metric('m'[, 'period']) 比较 值 / 属性 / 系数 × 属性
     if (l.k === "call" && l.fn === "metric") {
@@ -1043,7 +1044,7 @@ export function segmentKnobsPhrase(seg: Pick<SegmentDef, "on" | "where">, cat: R
       if (e.k !== "bin") return;
       const side = (x: Expr, other: Expr) => {
         if (x.k === "call" && x.fn === "metric") num(other, metricTitle(x.args[0]));
-        else if (x.k === "call" && x.fn === "stock") num(other, P(msg("segment::主推商品现在的可售库存")));
+        else if (x.k === "call" && x.fn === "stock") num(other, P(seg.on === "product" || seg.on.endsWith(".product") ? msg("segment::这件商品现在的可售库存") : msg("segment::主推商品现在的可售库存")));
         else if (x.k === "call" && x.fn === "daysInRow") {
           num(x.args[2], metricTitle(x.args[0]));
           num(other, P(msg("segment::连续天数")));

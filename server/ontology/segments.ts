@@ -154,10 +154,35 @@ async function nativeTitles(c: Ctx, oids: string[]): Promise<{ oid: string; titl
 // ---------------------------------------------------------------- 对象与求值
 
 /** 分群类型的对象：来源类型实时取（最多 1,000 条）；团队维护的读库（ids 给了只读这些） */
+/** 条件最外层「且」连着的 属性 == 常量 / 属性 in [常量…]（下推用）；没有时 undefined */
+export function pinnedWhere(e: Expr): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  const lit = (x: Expr) => (x.k === "lit" && x.v !== null && typeof x.v !== "boolean" ? x.v : undefined);
+  const walk = (x: Expr): void => {
+    if (x.k === "bin" && x.op === "&&") {
+      walk(x.l);
+      walk(x.r);
+      return;
+    }
+    if (x.k === "bin" && x.op === "==") {
+      const [p, v] = x.l.k === "prop" ? [x.l, lit(x.r)] : x.r.k === "prop" ? [x.r, lit(x.l)] : [null, undefined];
+      if (p && v !== undefined && !(p.name in out)) out[p.name] = v;
+      return;
+    }
+    if (x.k === "in" && x.x.k === "prop" && x.list.length && x.list.every((y) => lit(y) !== undefined) && !(x.x.name in out)) out[x.x.name] = { in: x.list.map(lit) };
+  };
+  walk(e);
+  return Object.keys(out).length ? out : undefined;
+}
+
 async function baseRecords(c: Ctx, ids: string[] | null): Promise<{ records: Record<string, unknown>[]; truncated: boolean }> {
   const t = c.rt.types.get(c.seg.on)!;
   if (t.origin === "source") {
-    const live = await fetchLive(c.ctx, c.rt, t.name, { limit: LIVE_MAX_ROWS, signal: c.signal });
+    // 条件里写死的属性值（handle == 'boots-reginapro-black'，或 in [...]）下推给来源：只盯一件商品时只取这一件
+    // 只在钉住了主键时下推（其余条件照旧取回来在内存里算，和原来一样）
+    const pinned = ids ? undefined : pinnedWhere(c.expr);
+    const where = pinned && t.primaryKey.some((k) => k in pinned) ? Object.fromEntries(Object.entries(pinned).filter(([k]) => t.primaryKey.includes(k))) : undefined;
+    const live = await fetchLive(c.ctx, c.rt, t.name, { limit: LIVE_MAX_ROWS, signal: c.signal, ...(where ? { where } : {}) });
     const records = ids ? live.rows.filter((r) => ids.includes(String(r._oid))) : live.rows;
     return { records, truncated: !ids && live.truncated };
   }
@@ -238,6 +263,13 @@ async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetc
 /** 每个广告活动主推商品的可售库存（server/ontology/context/stock.ts）：只有广告活动有；取不到的是 null */
 async function stockValues(c: Ctx, records: Record<string, unknown>[]): Promise<Map<string, number | null>> {
   const out = new Map<string, number | null>();
+  // 商品自己的 stock()：这件商品现在的可售库存（在售、跟踪库存的款式合计）；规则只盯点名的那件时一次直接读
+  if (c.rt.types.get(c.seg.on)?.name === "product" && records.length) {
+    const { productStocks } = await import("./context/stock.ts");
+    const r = await productStocks(c.ctx, c.rt, records.map((x) => String(x.handle ?? "")), { signal: c.signal });
+    for (const x of records) out.set(String(x._oid), r.stocks.get(String(x.handle ?? "").trim().toLowerCase())?.available ?? null);
+    return out;
+  }
   if (c.rt.types.get(c.seg.on)?.name !== "campaign" || !records.length) return out;
   const { campaignStock } = await import("./context/stock.ts");
   const r = await campaignStock(c.ctx, c.rt, records.map((x) => ({ oid: String(x._oid), id: x.external_id ? String(x.external_id) : null, name: String(x.name ?? "") })), { signal: c.signal });

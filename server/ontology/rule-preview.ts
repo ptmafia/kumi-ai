@@ -225,6 +225,36 @@ export type RulePreviewInput = {
   now?: number;
 };
 
+/** 条件按主键钉住的对象（「handle == 'boots-reginapro-black'」→ 商品「[Regina Pro] …」）：最多 5 件；商品带现在的可售库存 */
+async function watchedObjects(ctx: Context, rt: OntologyRuntime, type: string, where: string, signal?: AbortSignal): Promise<RulePreviewData["watching"]> {
+  const t = rt.types.get(type) ?? [...rt.types.values()].find((x) => x.name.endsWith(`.${type}`));
+  const parsed = tryParseExpr(where);
+  if (!t || !("expr" in parsed) || t.primaryKey.length !== 1) return undefined;
+  const pk = t.primaryKey[0];
+  const { pinnedWhere } = await import("./segments.ts");
+  const pinned = pinnedWhere(parsed.expr)?.[pk];
+  if (pinned === undefined) return undefined;
+  const keys = (pinned && typeof pinned === "object" && "in" in pinned ? (pinned as { in: unknown[] }).in : [pinned]).slice(0, 5);
+  let rows: Record<string, unknown>[];
+  if (t.origin === "native") {
+    const { queryObjects } = await import("./objects.ts");
+    rows = (await queryObjects(ctx, rt, t.name, { where: { [pk]: { in: keys } }, limit: 5 })).rows as Record<string, unknown>[];
+  } else {
+    const { fetchLive } = await import("./live.ts");
+    rows = (await fetchLive(ctx, rt, t.name, { where: { [pk]: keys.length === 1 ? keys[0] : { in: keys } }, signal })).rows;
+  }
+  let stocks: Map<string, { available: number | null }> | null = null;
+  if (t.name === "product" && exprCalls(parsed.expr).stock) {
+    const { productStocks } = await import("./context/stock.ts");
+    stocks = (await productStocks(ctx, rt, keys.map(String), { signal }).catch(() => null))?.stocks ?? null;
+  }
+  return keys.map((k) => {
+    const row = rows.find((r) => String(r[pk]).toLowerCase() === String(k).toLowerCase());
+    const st = stocks?.get(String(k).trim().toLowerCase());
+    return { type: t.title || t.name, title: row ? String(row[t.titleProperty] ?? k) : String(k), key: String(k), ...(stocks ? { stock: st?.available ?? null } : {}) };
+  });
+}
+
 export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<PreviewView> {
   const u = unitOf(p.rt, p.ontologyId);
   const cat: ReadableCatalog = { def: u?.def ?? { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [] }, core: u?.layer === "scenario" ? (p.rt.core?.def ?? null) : null };
@@ -300,6 +330,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     : undefined;
   const whereText = "where" in w ? w.where : null;
   const whereType = "where" in w ? w.type : null;
+  const watching = whereText && whereType && !p.sentenceOnly ? await watchedObjects(asUser(ctx), p.rt, whereType, whereText, p.signal).catch(() => undefined) : undefined;
   const data: RulePreviewData = {
     op: p.op,
     ...(p.ruleId ? { ruleId: p.ruleId } : {}),
@@ -316,6 +347,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
     ...(auto ? { auto } : {}),
     sources: sourcesOf(p.rt, cat, w),
     ...(p.previous && JSON.stringify(p.previous) !== JSON.stringify(sentence) ? { previous: p.previous } : {}),
+    ...(watching?.length ? { watching } : {}),
     // 试跑没能完成就不能开始运行：确认按钮禁用，写原因
     ...(backtest && "failed" in backtest ? { blocked: backtest.failed } : {}),
     ...(showQuota && workspaceRuns !== null ? { quota: { perRule, workspace: workspaceRuns } } : {}),

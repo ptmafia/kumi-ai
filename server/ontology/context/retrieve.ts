@@ -373,3 +373,107 @@ export async function featuredPick(
   const [oid, cite] = [...hits][0];
   return { oid, cite };
 }
+
+/** 「主推」类的背景信息类型：名字 / 标题 / 同义词里有「主推」等，或按「本月主推」「活动主推商品」模板建的 */
+export function featuredTypes(rt: OntologyRuntime): RuntimeType[] {
+  return [...rt.types.values()].filter((t) => {
+    const c = t.context;
+    if (!isContextType(t) || !c || (c.kind !== "fact" && c.kind !== "mapping")) return false;
+    if (c.template === "monthly_featured" || c.template === "campaign_featured_product") return true;
+    return [t.name, t.title, ...(t.synonyms ?? [])].some((w) => FEATURED.test(String(w ?? "")));
+  });
+}
+
+/** 用户的话在说「主推」那件 */
+export const saysFeatured = (s: string) => FEATURED.test(s);
+
+/** 一条主推记录指向的对象 */
+export type FeaturedObject = { type: string; row: Record<string, unknown>; cite: string; record: { type: string; oid: string } };
+
+/** 记录里写的编号 / 链接名（带连字符、下划线或数字的英数串，例如 boots-reginapro-black） */
+const handleTokens = (s: string) => [...new Set((s.match(/[A-Za-z0-9][A-Za-z0-9_\-.]{2,}/g) ?? []).filter((x) => /[-_\d]/.test(x)).map((x) => x.replace(/[.]+$/, "")))];
+/** 去掉名字后面括号里的补充（「Regina…（ブラック、リンク名 …）」→「Regina…」） */
+const bareName = (s: string) => s.replace(/[（(][^（）()]*[）)]\s*$/, "").trim();
+
+/**
+ * 主推记录 → 它关联的对象（商品）：今天还在生效的记录（或指定的几条记录），关联属性里写了对象的主键（链接名）就按主键取；
+ * 只写了名称时按名称精确找，同名的几件里按记录里的链接名定，定不了就都给（让用户选）。
+ * targetType 只要这个类型的对象（例如 product）；contextType / recordOids 限定记录
+ */
+export async function featuredObjects(
+  ctx: Context,
+  rt: OntologyRuntime,
+  o: { contextType?: string; recordOids?: string[]; targetType?: string; signal?: AbortSignal; now?: number } = {},
+): Promise<FeaturedObject[]> {
+  const tz = rt.settings.timezone || "UTC";
+  const today = dateInZone(o.now ?? Date.now(), tz);
+  const out: FeaturedObject[] = [];
+  const seen = new Set<string>();
+  const { fetchLive } = await import("../live.ts");
+  const { resolveEntity } = await import("../resolve.ts");
+  for (const t of featuredTypes(rt)) {
+    if (o.contextType && t.name !== o.contextType) continue;
+    const c = t.context!;
+    const rel = (c.relates ?? []).filter((r) => !r.match && (!o.targetType || r.type === o.targetType) && rt.types.has(r.type));
+    if (!rel.length) continue;
+    const { rows } = await rowsOf(ctx, rt, t).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    for (const r of rows) {
+      if (o.recordOids?.length) {
+        if (!o.recordOids.includes(String(r._oid))) continue;
+      } else {
+        const from = c.time ? ymd(r[c.time.from]) : null;
+        const to = c.time?.to ? ymd(r[c.time.to]) : null;
+        if ((from && from > today) || (to && to < today)) continue;
+      }
+      const from = c.time ? ymd(r[c.time.from]) : null;
+      const to = c.time?.to ? ymd(r[c.time.to]) : null;
+      const label = String(r[CONTEXT_SOURCE_PROP] ?? "").trim() || "团队录入";
+      const cite = `「${String(r[t.titleProperty] ?? "").slice(0, 80)}」（${t.title || t.name}${from ? `，${fmtDate(from)}${to ? `–${fmtDate(to)}` : " 起"}` : ""}；来源：${label}）`;
+      for (const x of rel) {
+        const target = rt.types.get(x.type)!;
+        const raw = r[x.property];
+        const texts = (Array.isArray(raw) ? raw : [raw]).map((v) => String(v ?? "").trim()).filter(Boolean);
+        for (const text of texts) {
+          const add = (row: Record<string, unknown>) => {
+            const k = `${target.name}|${row._oid}`;
+            if (seen.has(k)) return;
+            seen.add(k);
+            out.push({ type: target.name, row, cite, record: { type: t.name, oid: String(r._oid) } });
+          };
+          const pk = target.primaryKey.length === 1 && target.primaryKey[0] !== "_auto" ? target.primaryKey[0] : null;
+          const tokens = handleTokens(text);
+          let found = false;
+          // 记录里写了主键（链接名）：按主键取，一次调用
+          if (pk && tokens.length) {
+            try {
+              const got =
+                target.origin === "native"
+                  ? (await queryObjects(ctx, rt, target.name, { where: { [pk]: { in: tokens } }, limit: 20 })).rows
+                  : (await fetchLive(ctx, rt, target.name, { where: { [pk]: tokens.length === 1 ? tokens[0] : { in: tokens.slice(0, 20) } }, signal: o.signal })).rows;
+              for (const row of got as Record<string, unknown>[]) (add(row), (found = true));
+            } catch (e) {
+              if (o.signal?.aborted) throw e;
+            }
+          }
+          if (found) continue;
+          // 只写了名称：按名称精确找；同名的几件里按记录里的编号定
+          const name = bareName(text);
+          if (!name) continue;
+          try {
+            const res = await resolveEntity(ctx, rt, { text: name, type: target.name, signal: o.signal });
+            const exact = res.candidates.filter((cand) => cand.exact);
+            const pickByToken = exact.filter((cand) => tokens.some((tk) => Object.values(cand.detail ?? {}).some((v) => String(v) === tk)));
+            const chosen = pickByToken.length === 1 ? pickByToken : exact.length ? exact : res.coverage === "full" ? res.candidates.slice(0, 1) : [];
+            for (const cand of chosen) {
+              const row = target.origin === "native" ? null : (await fetchLive(ctx, rt, target.name, { where: { _oid: cand._oid }, signal: o.signal }).catch(() => null))?.rows[0];
+              add(row ?? { _oid: cand._oid, [target.titleProperty]: cand.title, ...(cand.detail ?? {}) });
+            }
+          } catch (e) {
+            if (o.signal?.aborted) throw e;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}

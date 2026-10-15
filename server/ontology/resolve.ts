@@ -32,7 +32,8 @@ export type Candidate = {
   title: string;
   score: number;
   /** alias：onto_aliases 的别名命中（P1 E1）；segment：分群名命中（P1 N1） */
-  matchedBy: "name" | "synonym" | "identifier" | "alias" | "segment";
+  /** context：团队记下的背景记录（本月主推）指向的对象 */
+  matchedBy: "name" | "synonym" | "identifier" | "alias" | "segment" | "context";
   mode: "live" | "stored";
   /** 精确命中：标题等于原文、规范化后相等，或标识相等（不是只包含） */
   exact: boolean;
@@ -95,7 +96,8 @@ export function disambiguate(top: Candidate[], profiles: Map<string, string>, co
   return best && !tie ? best : null;
 }
 
-const looksLikeId = (s: string) => /^#?[A-Za-z0-9_\-:/.]{2,80}$/.test(s.trim()) && /\d/.test(s);
+// 带数字的编号（订单号、外部 ID），或链接名这类用连字符 / 下划线连起来的英数串（boots-reginapro-black）
+const looksLikeId = (s: string) => /^#?[A-Za-z0-9_\-:/.]{2,80}$/.test(s.trim()) && (/\d/.test(s) || /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+$/.test(s.trim()));
 
 function score(title: string, raw: string, norm: string): { score: number; matchedBy: "name" | "synonym"; exact: boolean } | null {
   const t = title.toLowerCase();
@@ -195,13 +197,21 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     if (best) put({ _oid: `segment:${seg.name}`, type: t.name, typeTitle: t.title, title: seg.def.title, score: best.score, matchedBy: "segment", mode: t.origin === "native" ? "stored" : "live", exact: best.exact });
   }
 
-  for (const t of types) {
+  // 像编号 / 链接名：主键能下推的实时类型先查（商品按链接名一次就取到）；主键精确命中以后，别的实时类型不再按名称翻页（不限类型时省下十几秒）
+  const pkPushable = (t: RuntimeType) => t.origin !== "native" && t.primaryKey.some((p) => (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === p && (f.ops.includes("eq") || f.ops.includes("in")))));
+  const ordered0 = idText ? [...types].sort((a, b) => Number(pkPushable(b)) - Number(pkPushable(a))) : types;
+  for (const t of ordered0) {
+    if (idText && t.origin !== "native" && !pkPushable(t) && [...out.values()].some((c) => c.exact && c.matchedBy === "identifier")) continue;
     const titleOf = (r: Record<string, unknown>) => String(r[t.titleProperty] ?? r._key ?? "");
+    const fkProps = new Set([...rt.links.values()].flatMap((l) => (l.fromType === t.name && l.basis === "foreign_key" ? (l.foreignKey?.from ?? []) : [])));
     const idProps = [...new Set([...t.primaryKey.filter((k) => k !== "_auto"), ...t.properties.filter((p) => p.type === "identifier" && !p.retired).map((p) => p.name)])];
     const consider = (r: Record<string, unknown>, mode: "live" | "stored") => {
       const title = titleOf(r);
-      if (idText && idProps.some((p) => r[p] !== null && r[p] !== undefined && String(r[p]).toLowerCase() === idText.toLowerCase())) {
-        put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, score: 1, matchedBy: "identifier", mode, exact: true });
+      const idHit = idText ? idProps.find((p) => r[p] !== null && r[p] !== undefined && String(r[p]).toLowerCase() === idText.toLowerCase()) : undefined;
+      if (idHit) {
+        // 相等的是指向别的对象的外键（款式的「商品链接名」）时不算精确命中、排在后面，不和那个对象本身（商品）抢
+        const byKey = !fkProps.has(idHit);
+        put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, score: byKey ? 1 : 0.9, matchedBy: "identifier", mode, exact: byKey });
         profiles.set(String(r._oid), profileOf(t, r, title));
         rows.set(String(r._oid), { t, r });
         return;
@@ -220,10 +230,14 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
     // live：标识能下推 eq 的下推（订单号）；名称能下推 contains 的下推；否则实体类型取一页
     try {
       const idPush = idText ? idProps.find((p) => (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === p && f.ops.includes("eq")))) : undefined;
-      if (idPush) {
-        const r = await fetchLive(ctx, rt, t.name, { where: { [idPush]: idText }, limit: 20, signal: q.signal });
+      // 标识下推：主键能下推时按主键（商品按链接名一次就取到），否则按第一个能下推的标识
+      const pkPush = idText ? t.primaryKey.find((p) => (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === p && (f.ops.includes("eq") || f.ops.includes("in"))))) : undefined;
+      const push = pkPush ?? idPush;
+      if (push) {
+        const r = await fetchLive(ctx, rt, t.name, { where: { [push]: idText }, limit: 20, signal: q.signal });
         for (const row of r.rows) consider(row, "live");
-        continue;
+        // 按标识找到了就不再按名称翻；没找到（不是这个类型的编号）照旧按名称找
+        if (r.rows.length || t.kind !== "entity" || [...out.values()].some((c) => c.exact && c.matchedBy === "identifier")) continue;
       }
       if (t.kind !== "entity" || needsRange(t)) continue;
       const namePush = (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === t.titleProperty && f.ops.includes("contains")));

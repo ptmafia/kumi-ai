@@ -334,10 +334,11 @@ try {
     const { page, ctx } = await open("owner", 1280, "#/assets");
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press("Tab");
+    await sleep(300); // 滑进来的过渡
     const first = await page.evaluate(() => {
       const a = document.activeElement;
       const r = a.getBoundingClientRect();
-      return { skip: a.hasAttribute("data-skip-link"), visible: r.width > 20 && r.height > 20 && r.top >= 0, ring: getComputedStyle(a).boxShadow !== "none", text: a.textContent.trim() };
+      return { skip: a.hasAttribute("data-skip-link"), visible: r.width > 20 && r.height > 20 && r.top >= 0, ring: a.matches(":focus-visible") && getComputedStyle(a).boxShadow !== "none", text: a.textContent.trim() };
     });
     check(first.skip && first.visible && first.ring, `[I4] 第一个 Tab 不是看得见的「跳到主内容」：${JSON.stringify(first)}`);
     await shot(page, "i4-1280-skip-link");

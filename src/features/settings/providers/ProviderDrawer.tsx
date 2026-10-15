@@ -316,7 +316,7 @@ export function ProviderDrawer({
                 {result.detail && (
                   <details className="mt-1.5 text-caption" data-provider-test-detail>
                     <summary className="cursor-pointer select-none">{t("查看详情")}</summary>
-                    <p className="mt-1 mb-0 max-h-32 overflow-y-auto rounded bg-surface px-2 py-1.5 font-mono whitespace-pre-wrap break-all text-ink-2">{result.detail}</p>
+                    <p className="mt-1 mb-0 max-h-32 overflow-y-auto rounded-xs bg-surface px-2 py-1.5 font-mono whitespace-pre-wrap break-all text-ink-2">{result.detail}</p>
                   </details>
                 )}
               </div>

@@ -699,8 +699,16 @@ function runOutcome(status: string, error: string | null): { status: AutomationR
   return { status: "failed", note: { message: NOTE.generic } };
 }
 
-/** 摘要：回答的第一段结论（跳过标题、表格、代码块；表格压平后读不成句子），最多 SUMMARY_MAX 字 */
-export function summaryOf(text: string): string {
+// 回答里给指标标的口径版本括注：「（花费 · 平台口径 v1）」「（ROAS（平台口径）· 平台口径 v1）」「(Spend · Platform definition v1)」——
+// 括号里同时有「·」和版本号 vN（允许一层嵌套括号）。对话里有卡片「来源：」承接，摘要进通知 / 邮件正文时就是看不懂的内部标签（稳定性反馈 M26）
+// 每段限长（这种括注都很短），模型写出超长括号时不会回溯爆炸
+const PAREN_INNER = String.raw`(?:[^（）()\n]|[（(][^（）()\n]{0,40}[）)]){0,60}?`;
+const SOURCE_TAG = new RegExp(String.raw`\s?[（(]${PAREN_INNER}·${PAREN_INNER}\bv\d+${PAREN_INNER}[）)]`, "g");
+const stripSourceTags = (s: string) => s.replace(SOURCE_TAG, "");
+
+/** 摘要：回答的第一段结论（跳过标题、表格、代码块；表格压平后读不成句子；去掉口径版本括注），最多 SUMMARY_MAX 字 */
+export function summaryOf(answer: string): string {
+  const text = stripSourceTags(answer);
   const blocks = text.replace(/```[\s\S]*?```/g, "\n\n").split(/\n\s*\n/);
   for (const b of blocks) {
     const lines = b.split("\n").filter((l) => l.trim() && !/^\s*(#{1,6}\s|\||[-*_]{3,}\s*$)/.test(l));

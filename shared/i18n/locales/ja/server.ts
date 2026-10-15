@@ -112,7 +112,6 @@ const dict: Record<string, string> = {
   "这个 MCP 连接没有启用 OAuth": "この MCP 接続では OAuth が有効になっていません",
   "内置模型列表里没有「{model}」（服务商：{provider}）": "組み込みのモデル一覧に「{model}」がありません（プロバイダー：{provider}）",
   "请先保存模型 API Key": "先にモデルの API キーを保存してください",
-  "模型连接失败": "モデルに接続できませんでした",
   "技能包包含不安全的文件路径": "スキルパッケージに安全でないファイルパスが含まれています",
   "SKILL.md 需要以 YAML frontmatter 开头，包含 name 和 description": "SKILL.md は name と description を含む YAML frontmatter で始める必要があります",
   "SKILL.md 的 YAML 格式不正确": "SKILL.md の YAML の形式が正しくありません",

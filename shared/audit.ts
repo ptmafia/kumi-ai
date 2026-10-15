@@ -203,6 +203,18 @@ export const AUDIT_ACTIONS: Record<string, string> = {
 };
 
 /** 带细节的说法：公开 / 工作空间链接、开关打开 / 关闭分别说清楚 */
+/**
+ * 旧版本写下、现在已不再产生的动作代码（稳定性反馈 M26：审计页原样显示 settings.update / app.share）：只用来显示，不进筛选下拉。
+ * settings.update 是早先「执行环境」设置（2026-10 只保留平台托管后删除），app.share 是应用分享并入统一资产分享（asset.share）之前的记录。
+ */
+const LEGACY_AUDIT_ACTIONS: Record<string, string> = {
+  "settings.update": msg("audit::修改执行环境设置"),
+  "app.share": msg("audit::修改应用的分享设置"),
+};
+
+/** 认不出的动作代码（更新的服务端写的、或更早的旧数据）：不露代码，写「其他操作」，代码在审计页的悬停提示与 CSV 的代码列里 */
+export const OTHER_AUDIT_ACTION = msg("audit::其他操作");
+
 export function auditActionSource(action: string, detail: Record<string, unknown> | null | undefined): string | null {
   const d = detail ?? {};
   if (action === "asset.link.create") return d.audience === "public" ? msg("audit::创建公开链接") : msg("audit::创建工作空间链接");
@@ -210,7 +222,7 @@ export function auditActionSource(action: string, detail: Record<string, unknown
   if (action === "settings.publish" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启应用发布") : msg("audit::关闭应用发布");
   if (action === "settings.personalMemory" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启个人记忆") : msg("audit::关闭个人记忆");
   if (action === "mcp.ui_enable" && typeof d.enabled === "boolean") return d.enabled ? msg("audit::开启 MCP 界面") : msg("audit::关闭 MCP 界面");
-  return AUDIT_ACTIONS[action] ?? null;
+  return AUDIT_ACTIONS[action] ?? LEGACY_AUDIT_ACTIONS[action] ?? (action ? OTHER_AUDIT_ACTION : null);
 }
 
 /** 审计列表与导出的筛选条件（GET /audit 与 GET /audit/export.csv 共用） */

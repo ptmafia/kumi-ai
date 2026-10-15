@@ -23,6 +23,9 @@
 //     只请求用得到的字段——只要花费时不带 actions / action_values（一页从 10–20 秒降到几秒）；只去掉只被没用到的数值属性引用的字段。
 //   - 逐日取数按页数切块：标准动作声明了 pageMax（Meta insights 500）时，一块日期尽量一页取完（按这个来源上次每天多少行估），
 //     不再把 7 天切成 7 个单天块；单次响应过大仍按上面的规则自动二分。
+//     带重字段（actions / action_values，标准动作 heavyFields）时上限 100 = 不放大、照旧按并发切块（3008 真实 Meta：活动级 + 按天 +
+//     actions 时 limit=500 回 400 或 30 秒超时）。Meta 400 未知错误 / 让减少数据量 / 临时不可用、放大的页超时：退回小页 → 拆日期 → 页减半；
+//     权限 / 凭据 / 参数错误直接失败。失败时平台的 code / subcode / message 摘要进日志与 report.error.detail（fix/meta-day-400）。
 //   - 缓存与合并、按平台限流与退避：见 live-cache.ts。
 import { ApiError, resources, type Context } from "../store";
 import { callIntegration, engineMaxResponseBytes, formatBytes, integrationTimeoutMs } from "../integrations/engine.ts";
@@ -37,7 +40,8 @@ import { takeOwnerWhere } from "./owner-sql.ts";
 import { scopedWhere } from "./scope.ts";
 import { addDays, chunkRange, inRange, localDate, rangeDays, type DateRange } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
-import { sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
+import { pageMaxFor, sourcePlatform, standardAction } from "../../shared/ontology/standard-actions.ts";
+import { log } from "../log";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, SourceBinding } from "../../shared/ontology/types.ts";
@@ -101,7 +105,13 @@ export type LiveNext =
 
 export type LiveErrorCode = "integration_missing" | "action_missing" | "not_connected" | "auth_failed" | "rate_limited" | "platform_error" | "too_large" | "bad_response" | "input" | "unreachable";
 /** message 是 msg() 源文案（按 locale 翻译），params 不含个人信息 */
-export type LiveSourceError = { code: LiveErrorCode; message: string; params?: Params; status?: number; next?: LiveNext };
+/**
+ * 平台错误原文的摘要（引擎已脱敏，这里再截断）：只进日志与 report.error.detail（排查用），不进给用户的正文。
+ * code / subcode / type / trace 是平台给的（Meta：error.code、error_subcode、type、fbtrace_id；Google：error.code、error.status）
+ */
+export type PlatformErrorDetail = { status: number; code?: number | string; subcode?: number; type?: string; message?: string; trace?: string; timeout?: boolean };
+/** detail：平台错误原文的摘要（见 PlatformErrorDetail），不给用户看 */
+export type LiveSourceError = { code: LiveErrorCode; message: string; params?: Params; status?: number; next?: LiveNext; detail?: PlatformErrorDetail };
 
 /** 一个来源没取到的部分：几块、几天（不按日期取数时没有）、是不是平台超时 */
 export type LiveFailed = { source: string; chunks: number; days?: number; timeout: boolean };
@@ -315,6 +325,54 @@ export function metaTooMuchData(platform: Platform, status: number, data: unknow
   return !!err && (err.error_subcode === 1487534 || (typeof err.message === "string" && /reduce the amount of data/i.test(err.message)));
 }
 
+const DETAIL_MAX = 300;
+const cut = (v: unknown): string | undefined => (typeof v === "string" && v ? (v.length > DETAIL_MAX ? v.slice(0, DETAIL_MAX) + "…" : v) : undefined);
+
+/** 平台错误响应 → 摘要（只取 code、subcode、type、message、trace；响应体已由引擎脱敏） */
+export function platformErrorDetail(status: number, data: unknown): PlatformErrorDetail {
+  const d: PlatformErrorDetail = { status };
+  if (typeof data === "string") {
+    const m = cut(data);
+    if (m) d.message = m;
+    return d;
+  }
+  if (!data || typeof data !== "object") return d;
+  const top = data as Record<string, unknown>;
+  const err = (Array.isArray(top.errors) ? top.errors[0] : top.error && typeof top.error === "object" ? top.error : top) as Record<string, unknown> | undefined;
+  if (!err || typeof err !== "object") return d;
+  const code = typeof err.code === "number" || typeof err.code === "string" ? err.code : undefined;
+  if (code !== undefined) d.code = code;
+  const sub = Number(err.error_subcode);
+  if (Number.isFinite(sub) && err.error_subcode !== undefined) d.subcode = sub;
+  const type = cut(typeof err.type === "string" ? err.type : typeof err.status === "string" ? err.status : undefined);
+  if (type) d.type = type;
+  const m = cut(typeof err.message === "string" ? err.message : typeof top.error === "string" ? top.error : undefined);
+  if (m) d.message = m;
+  const trace = cut(err.fbtrace_id);
+  if (trace) d.trace = trace;
+  return d;
+}
+
+/** 来源失败时记日志：平台、动作、平台的 code / subcode / message（摘要），排查用 */
+function logSourceFailure(s: SourceBinding, platform: Platform, err: LiveSourceError, range?: DateRange, size?: number): void {
+  log.warn("[ontology] 实时取数失败", { source: s.id, integration: s.integration, action: s.action, platform, code: err.code, status: err.status, range: range ? `${range.from}~${range.to}` : undefined, pageSize: size, platformError: err.detail });
+}
+
+/**
+ * Meta 对「这次要的太重」常见的几种回法（不是权限 / 参数问题）：code 1「An unknown error occurred」/「Please reduce the amount of data…」、
+ * code 2 临时不可用、is_transient、消息里说超时；code 100 只在消息是这几种时算（code 100 本身是参数错误）。
+ * 凭据（190）、权限（10、200–299）、账号（803）一律不算——按「页减半 → 拆日期」降级没用，直接失败。
+ */
+export function metaHeavyRequest(platform: Platform, status: number, data: unknown): boolean {
+  if (platform !== "meta" || status < 400 || !data || typeof data !== "object") return false;
+  const err = (data as { error?: { code?: unknown; message?: unknown; is_transient?: unknown } }).error;
+  if (!err || typeof err !== "object") return false;
+  const code = Number(err.code);
+  if (code === 190 || code === 10 || code === 803 || (code >= 200 && code <= 299)) return false;
+  if (code === 1 || code === 2 || err.is_transient === true) return true;
+  return typeof err.message === "string" && /unknown error|reduce the amount of data|temporarily unavailable|time ?out|timed out|try again later/i.test(err.message);
+}
+
 /**
  * Meta 限流（https://developers.facebook.com/docs/graph-api/overview/rate-limiting ）：HTTP 400 / 403 带 code 4、17、32、613、80000–80014，
  * 不是 429。按限流处理（退避后重试一次），不当成「动作有问题」。
@@ -400,6 +458,13 @@ type Job = { range?: DateRange; rows: LiveRow[]; done: boolean; failed?: boolean
 /** 重试一次可能就好的失败：超时、连不上、平台 5xx、限流 */
 const transient = (e: LiveSourceError) => e.code === "unreachable" || e.code === "rate_limited" || (e.code === "platform_error" && (e.status ?? 0) >= 500);
 const isTimeout = (e: LiveSourceError) => e.status === 504 || e.status === 408;
+/** 「请求太重 / 超时」降级时页大小最小减到这么多（再小也没用，按平台问题算这一块没取到）；太大到读不了（too_large）仍可减到 1 */
+const HEAVY_MIN_PAGE = 25;
+/** 重字段时按页数切块的页大小上限覆盖值（不写 = 标准动作 heavyFields.pageMax，Meta insights 100） */
+const heavyPageMax = () => {
+  const v = Number(process.env.ONTOLOGY_LIVE_HEAVY_PAGE_MAX);
+  return Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined;
+};
 /** 还没有一块取到、已经有这么多块重试后仍失败：整个来源按失败停下（平台整体不可用，不再一块块试） */
 const FAILED_JOBS_HALT = 3;
 
@@ -481,8 +546,11 @@ async function runSource(
   const needRange = usesRange(base);
   // 按页数切块：逐日取数（不汇总）时页大小用动作接受的最大值，一块日期尽量一页取完
   // （要的条数一页约定的页大小就装得下时不放大）
-  const dense = !agg && !!spec?.pageMax && !!sizeParam && !!curSize && needRange && o.share > curSize && switchOn("ONTOLOGY_LIVE_PAGE_CHUNKS");
-  if (dense) curSize = Math.max(curSize!, spec!.pageMax!);
+  // 上限按这次实际请求的字段定：带重字段（Meta 的 actions / action_values）时小得多（标准动作 heavyFields）
+  const pageMax = pageMaxFor(spec, spec?.fieldsParam ? getPointer(base, spec.fieldsParam) : undefined, heavyPageMax());
+  // 上限不比约定的页大（重字段）：不按页数切块，照原来按并发切块（7 天 = 单天 7 块并行，每块按约定页大小翻页）
+  const dense = !agg && !!pageMax && !!sizeParam && !!curSize && pageMax > curSize && needRange && o.share > curSize && switchOn("ONTOLOGY_LIVE_PAGE_CHUNKS");
+  if (dense) curSize = Math.max(curSize!, pageMax!);
   const densityKey = `${ctx.workspaceId}|${integ.id}|${s.id}`;
   const gateKey = `${ctx.workspaceId}|${integ.id}`;
   // 带时刻的时间属性：平台按它自己的时区理解日期，下推时两边各放宽一天，再在内存里按指标时区精确过滤
@@ -571,11 +639,19 @@ async function runSource(
         else await new Promise((r) => setTimeout(r, Math.min(200, left / 4)));
         return !o.deadline.aborted;
       }
+      failJob(err);
+      return false;
+    };
+    /** 这一块重试 / 降级后仍没取到：记下、其余块照常取；还没有一块取到又失败了好几块时整个来源停下 */
+    const failJob = (err: LiveSourceError) => {
       job.failed = true;
       failures.push(err);
       if (failures.length >= FAILED_JOBS_HALT && !jobs.some((j) => j.done)) report.error ??= err;
-      return false;
     };
+    /** 页大小是按页数切块放大过的（比约定的页大） */
+    const enlarged = () => dense && !!size && !!pageSize && size > pageSize;
+    /** 超时了先缩小再取（不原样重试）：放大的页、多天的块；约定页大小的单日块超时照旧原样重试一次（多半是平台一时慢） */
+    const timeoutShrinkable = () => enlarged() || (!!job.range && rangeDays(job.range) > 1);
     for (;;) {
       if (halted()) return;
       if (count >= o.share) return stop("rows");
@@ -583,6 +659,10 @@ async function runSource(
       const left = o.deadlineAt - Date.now();
       if (o.deadline.aborted || left <= 0) return stop("deadline");
       let res;
+      /** 这次为什么要缩小再取：too_large 响应过大、heavy 平台嫌请求太重（Meta 400 未知错误等）、timeout 单次超时 */
+      let why: "too_large" | "heavy" | "timeout" | null = null;
+      /** heavy / timeout 降级用尽时按这个错误记这一块 */
+      let shrinkErr: LiveSourceError | null = null;
       // 同一工作空间对同一个集成的在途调用有上限，限流退避期间先等（到时限或取消就停下）
       const release = await acquirePlatform(gateKey, signal);
       if (!release) {
@@ -599,28 +679,48 @@ async function runSource(
         report.calls++;
         // 结果只进引擎计算、不进模型上下文：用引擎内部的单次上限（默认 8 MB），不用给模型看的 256 KB；
         // 单次时限按剩下的时限给：指标计算（60 秒）不被单次 30 秒卡住，交互式不超过 INTEGRATION_TIMEOUT_MS
-        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: o.engine ? leftNow : Math.min(integrationTimeoutMs(), leftNow) });
+        // 只进引擎的取数单次时限按剩下的时限给；但页是放大过的时不超过 INTEGRATION_TIMEOUT_MS，超时了退回约定页大小再取，
+        // 不把整次时限耗在一个太重的请求上（3008 真实 Meta：limit=500 带 actions 30 秒不回、limit=250 正常）
+        const callMs = !o.engine || enlarged() ? Math.min(integrationTimeoutMs(), leftNow) : leftNow;
+        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: callMs });
       } catch (e) {
         if (o.signal?.aborted) throw e;
         // 单次时限就是剩下的时限：超时 = 到时限
         if (o.deadline.aborted || Date.now() >= o.deadlineAt - 50) return stop("deadline");
-        if (e instanceof ApiError) {
-          if (await onError(errorOfApi(e, integ))) continue;
+        if (!(e instanceof ApiError)) throw e;
+        const err = errorOfApi(e, integ);
+        if (isTimeout(err) && timeoutShrinkable()) {
+          why = "timeout";
+          shrinkErr = { ...err, detail: { status: err.status ?? 504, timeout: true } };
+        } else {
+          logSourceFailure(s, platform, err, job.range, size);
+          if (await onError(err)) continue;
           return;
         }
-        throw e;
       } finally {
         release();
       }
       if (report.error) return;
-      const overLimit = res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data);
-      if (!res.ok && !overLimit) {
-        if (await onError(metaThrottled(platform, res.status, res.data) ? errorOfStatus(429, integ) : errorOfStatus(res.status, integ))) continue;
-        return;
+      if (res) {
+        if (res.ok ? res.truncated : metaTooMuchData(platform, res.status, res.data)) why = "too_large";
+        else if (!res.ok) {
+          const detail = platformErrorDetail(res.status, res.data);
+          const throttled = metaThrottled(platform, res.status, res.data);
+          const err: LiveSourceError = { ...errorOfStatus(throttled ? 429 : res.status, integ), detail };
+          if (!throttled && metaHeavyRequest(platform, res.status, res.data)) {
+            why = "heavy";
+            shrinkErr = err;
+          } else {
+            logSourceFailure(s, platform, err, job.range, size);
+            if (await onError(err)) continue;
+            return;
+          }
+        }
+        notePlatformOk(gateKey);
       }
-      notePlatformOk(gateKey);
       retried = false;
-      if (overLimit) {
+      if (why) {
+        if (shrinkErr) log.info("[ontology] 实时取数请求太重，缩小再取", { source: s.id, action: s.action, why, range: job.range ? `${job.range.from}~${job.range.to}` : undefined, pageSize: size, platformError: shrinkErr.detail });
         // 按页数切块时放大的页太大：先退回约定的页大小（一次），再走下面的拆日期、减半
         if (dense && size && sizeParam && pageSize && size > pageSize) {
           size = pageSize;
@@ -646,8 +746,10 @@ async function runSource(
           return;
         }
         // ……到单日（或不按日期取数）仍过大：页大小减半，游标 / 偏移不变（按页码翻页的回到这一块的第一页，重复的记录按主键去掉）
-        if (size && sizeParam && size > 1) {
-          size = Math.floor(size / 2);
+        // 请求太重 / 超时的减到 HEAVY_MIN_PAGE 为止
+        const floor = why === "too_large" ? 1 : Math.min(HEAVY_MIN_PAGE, pageSize ?? HEAVY_MIN_PAGE);
+        if (size && sizeParam && size > floor) {
+          size = Math.max(floor, Math.floor(size / 2));
           curSize = Math.min(curSize ?? size, size);
           adjusted.retries++;
           adjusted.pageSize = curSize;
@@ -656,10 +758,18 @@ async function runSource(
           budget = Math.min(o.maxCalls, Math.max(budget + 1, used + Math.ceil((o.share - count) / size)));
           continue;
         }
+        // 请求太重 / 超时：缩到单日最小页仍不行，按平台的问题记这一块没取到（其余块照常取）
+        if (shrinkErr) {
+          logSourceFailure(s, platform, shrinkErr, job.range, size);
+          if (why === "timeout" && (await onError(shrinkErr))) continue;
+          if (why !== "timeout") failJob(shrinkErr);
+          return;
+        }
         const e = tooLargeError(integ.name, { day: job.range && days === 1 ? job.range.from : undefined, size: size && sizeParam ? size : undefined });
         report.error ??= { code: "too_large", message: e.message, params: e.params, next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action } };
         return;
       }
+      if (!res) return;
       const data = res.data;
       if (style === "offset" && s.page!.total && data && typeof data === "object") {
         const total = Number(getPointer(data, s.page!.total));

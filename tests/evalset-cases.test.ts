@@ -80,3 +80,26 @@ test("并发：同时改 20 条不同的用例、同时删 5 条、同时追加 
   for (const id of ids.slice(25)) assert.ok(!after.some((c) => c.id === id));
   assert.deepEqual(after.filter((c) => c.input.startsWith("并发加")).map((c) => c.input).sort(), ["并发加 1", "并发加 2", "并发加 3"]);
 });
+
+test("重复题（稳定性 M21）：加一条已有的题 409 并说是第几条；导入时跳过重复（含批内重复）并返回跳过几条；全角 / 大小写 / 句末标点 / 多余空白算同一题", async () => {
+  const set = await newSet(2); // 问题 0、问题 1
+  const one = await call(EDITOR, `/evals/sets/${set.id}/cases`, "POST", { cases: [{ input: "  问题 1？ ", expectedOutput: "别的答案" }] });
+  assert.equal(one.status, 409, JSON.stringify(one.body));
+  assert.equal(one.body.code, "duplicate_case");
+  assert.match(one.body.error, /第 2 条/);
+  const batch = await call(EDITOR, `/evals/sets/${set.id}/cases`, "POST", { cases: [{ input: "问题 0" }, { input: "新题 A" }, { input: "新题 Ａ。" }, { input: "新题 B" }] });
+  assert.equal(batch.status, 200, JSON.stringify(batch.body));
+  assert.equal(batch.body.added, 2);
+  assert.equal(batch.body.skipped, 2);
+  assert.deepEqual(batch.body.data.cases.map((c: any) => c.input), ["问题 0", "问题 1", "新题 A", "新题 B"]);
+  // 全部重复：不报错，added 0（界面提示「都已经在评估集里」）
+  const allDup = await call(EDITOR, `/evals/sets/${set.id}/cases`, "POST", { cases: [{ input: "新题 A" }, { input: "新题 B" }] });
+  assert.equal(allDup.status, 200);
+  assert.equal(allDup.body.added, 0);
+  assert.equal(allDup.body.skipped, 2);
+  assert.equal((await call(EDITOR, `/evals/sets/${set.id}`)).body.data.cases.length, 4);
+  // 不同的题照常加
+  const ok = await call(EDITOR, `/evals/sets/${set.id}/cases`, "POST", { cases: [{ input: "问题 10" }] });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.added, 1);
+});

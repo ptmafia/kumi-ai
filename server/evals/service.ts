@@ -24,7 +24,7 @@ import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpe
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
-import { BENCHMARK_ORIGINS } from "../../shared/ontology/answerability.ts";
+import { BENCHMARK_ORIGINS, benchmarkKey } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { GATE_METRIC_KEYS, gateApplies } from "../../shared/eval-gate.ts";
@@ -242,15 +242,36 @@ export async function saveEvalSetCases(ctx: Context, id: string, cases: unknown[
   return toResource(await updateAsset(ctx, set.id, { data: { cases: normalizeCases(cases), description }, kind: "evalset" }, { need: "edit" }));
 }
 
-/** 追加用例：读改写在事务里、锁住工作空间行，并发的「加入评估集」不会互相覆盖 */
-export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[]): Promise<Resource> {
+/** 加一条已有的题（同 benchmarkKey：全角 / 大小写 / 句末标点 / 多余空白不算不同）：拒绝时的错误代码 */
+export const DUPLICATE_CASE = "duplicate_case";
+
+/**
+ * 追加用例：读改写在事务里、锁住工作空间行，并发的「加入评估集」不会互相覆盖。
+ * 重复题不静默加（稳定性 M21）：duplicates = "reject"（加一条 / 从运行记录加入）时 409 并说明是第几条；
+ * "skip"（导入多条、起草生成）跳过与已有题或批内前面重复的，返回 added / skipped 给界面提示。
+ */
+export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[], o: { duplicates?: "reject" | "skip" } = {}): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   return transaction(async () => {
     await lockTree(ctx.workspaceId);
     const set = await getEvalSet(ctx, id);
     const current = set.data.cases ?? [];
-    if (current.length + add.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
-    return saveEvalSetCases(ctx, id, [...current, ...add]);
+    const seen = new Map(current.map((c, i) => [benchmarkKey(c.input), i] as const));
+    const keep: unknown[] = [];
+    for (const c of add) {
+      const input = (c as { input?: unknown } | null)?.input;
+      const key = typeof input === "string" ? benchmarkKey(input) : "";
+      const at = key ? seen.get(key) : undefined;
+      if (at !== undefined) {
+        if (o.duplicates !== "skip") fail(409, "评估集里已经有这道题（第 {n} 条），可以直接编辑那一条", { n: at + 1 }, { code: DUPLICATE_CASE, details: { index: at, caseId: current[at]?.id ?? null } });
+        continue;
+      }
+      if (key) seen.set(key, current.length + keep.length);
+      keep.push(c);
+    }
+    if (current.length + keep.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
+    const saved = keep.length ? await saveEvalSetCases(ctx, id, [...current, ...keep]) : set;
+    return { ...saved, added: keep.length, skipped: add.length - keep.length };
   });
 }
 
@@ -912,7 +933,7 @@ export async function createDraftEvalSet(ctx: Context, agentId: string, cases: {
   const current = (await repo(EvalPolicies).findOne({ where: { agentId, workspaceId: ctx.workspaceId } }))?.defaultSetId;
   if (current) {
     const existing = await getEvalSet(ctx, current).catch(() => null);
-    if (existing) return appendEvalSetCases(ctx, current, list);
+    if (existing) return appendEvalSetCases(ctx, current, list, { duplicates: "skip" });
   }
   const set = await createEvalSet(ctx, { name: name.slice(0, 120), description, cases: list });
   await transaction(async () => {

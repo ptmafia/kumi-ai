@@ -183,10 +183,16 @@ test("闭环：评估结果 / 运行记录加入评估集——低分不把这�
   assert.equal(hi.body.data.cases[0].expectedOutput, high.actualOutput.trim(), "通过的回答可以作期望输出");
   assert.equal(hi.body.data.cases[0].baseline.passed, true);
   // 从会话里的运行记录加入：不知道好坏，不预填；这次运行评过分就用那次分数作基线
-  const plain = await call(EDITOR, `/evals/sets/${side.body.id}/cases`, "POST", { fromRunId: record1.runId });
+  // 同一道题（record1 就是「退货要多久到账？」）再加进旁路集：重复题 409，不静默加第二条（稳定性 M21）
+  const dup = await call(EDITOR, `/evals/sets/${side.body.id}/cases`, "POST", { fromRunId: record1.runId });
+  assert.equal(dup.status, 409, JSON.stringify(dup.body));
+  assert.equal(dup.body.code, "duplicate_case");
+  assert.equal((await call(EDITOR, `/evals/results/${high.id}/to-set`, "POST", { setId: side.body.id })).status, 409, "评估结果再加一次同样 409");
+  const side2 = await call(EDITOR, "/evals/sets", "POST", { name: "旁路集 2" });
+  const plain = await call(EDITOR, `/evals/sets/${side2.body.id}/cases`, "POST", { fromRunId: record1.runId });
   assert.equal(plain.status, 200, JSON.stringify(plain.body));
-  assert.equal(plain.body.data.cases[1].expectedOutput, undefined, "运行记录不预填期望输出");
-  assert.equal(plain.body.data.cases[1].baseline.evalRunId, recordsRunId, "用这次运行最近的评估分数作基线");
+  assert.equal(plain.body.data.cases[0].expectedOutput, undefined, "运行记录不预填期望输出");
+  assert.equal(plain.body.data.cases[0].baseline.evalRunId, recordsRunId, "用这次运行最近的评估分数作基线");
   const fromRun = await call(EDITOR, `/evals/sets/${setId}/cases`, "POST", { fromRunId: record1.runId, expectedOutput: "3–5 个工作日到账" });
   assert.equal(fromRun.body.data.cases.length, 3);
   assert.equal(fromRun.body.data.cases[2].expectedOutput, "3–5 个工作日到账");

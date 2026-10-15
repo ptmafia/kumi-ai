@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后，Kumi 就能用它（每个动作是一个工具），应用里也能调用。
 metadata:
   builtin: "true"
-  version: "1.12"
+  version: "1.13"
 ---
 
 # 接入数据：创建系统集成
@@ -71,7 +71,9 @@ metadata:
    - `needsConnection: true`：用户还没连接（或授权失效），把 `connectUrl` 再给用户。
    - 读操作多（4 个以上）、或一次接几个平台时，可以用 `run_subtasks` 同时试调（每个平台或每组读操作一件，工具只给 `test_integration`、`get_integration`），交回每个动作的状态码、返回的关键字段、要改的地方；改定义、保存（`save_integration`）由你在汇总后做。写操作不要放进子任务里试——先按下一步问过用户。
 7. **写操作先说明再试**：告诉用户这一步会在平台上实际做什么（例如「会在 #test 频道发一条测试消息」），用户同意后再调用 `test_integration`；尽量用测试数据、测试频道。
-8. **请用户发布**：所有动作都试过、结果对了，告诉用户到集成详情（`connectUrl`）里点「发布」——发布由人来决定，`save_integration` 只保存草稿，改已有集成时保持原来的状态。只有已发布的集成会提供工具；发布后 Kumi 马上就能用，不需要另外设置。
+8. **草稿请用户发布**：看 `save_integration` 结果里的 `published`。
+   - 还是草稿（`published: false`；新建的一律是草稿）：所有动作都试过、结果对了，告诉用户到集成详情（`connectUrl`）里点「发布」——发布由人来决定。只有已发布的集成会提供工具；发布后 Kumi 马上就能用，不需要另外设置。
+   - 改的是已发布的集成（`published: true`）：保存后马上按新定义生效，用它的 Agent 和应用立刻按新定义调用。告诉用户「已生效」，不要再请用户发布，也不要说成草稿。新加的动作照第 6、7 步试调。
 9. **告诉用户怎么用**：
    - 在对话里用：发布后直接问 Kumi 就行，Kumi 需要时按名称加载这个集成的动作（每个动作是一个工具）。其他 Agent 要用时，在它的编辑页「能力 → 系统集成」里勾选。`credentialScope: "user"` 时，每个人用的是自己连接的账号，没连接的人会被提示去连接。
    - 在应用里用：应用的 `kumi-app.json` 声明权限 `integrations.call:<slug>`，代码里调用 `kumi.integrations.call("<slug>", "<动作名>", { ...参数 })`，以使用者的身份和凭据执行。错误处理与权限限制见 app-creator 技能的「调用系统集成」一节。

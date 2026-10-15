@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Download, History, Sparkles, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, Eye, History, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
@@ -10,19 +10,23 @@ import { Button } from "@/components/ui/button";
 import { buildIntegration } from "@/features/connections/integrations/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatFullTime, formatListTime } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import type { Issue } from "../../../shared/ontology/issues.ts";
-import { downloadDefinition, errorCode, loadVersions, rollbackOntology } from "./api";
-import { COUNT, VERSION_KIND_LABEL, detailStatus, integrationIssues, integrationPrefill, issueText, rollbackCopy } from "./model";
-import { LoadFailed } from "./parts";
+import type { OntologyDef } from "../../../shared/ontology/types.ts";
+import { downloadDefinition, errorCode, exportOntology, loadVersions, rollbackOntology } from "./api";
+import { DraftDiff } from "./DraftDiff";
+import { ontologySummary } from "./readable";
+import { COUNT, VERSION_KIND_LABEL, defCountsLine, detailStatus, integrationIssues, integrationPrefill, issueText, rollbackCopy, versionCompare } from "./model";
+import { LoadFailed, Say } from "./parts";
 import type { OntologyDetail, Person, VersionEntry } from "./types";
 
 
 /**
  * 版本历史（计划 M1-9）：每个已发布版本（新的在前）——怎么来的（发布 / 自动应用 / 回滚）、谁、什么时候、几处变更；
- * 每个版本可以导出；能发布的人可以回滚到旧版本。回滚 = 把旧版本复制成草稿再发布（版本号继续递增），会替换未发布的草稿，所以先确认。
+ * 每个版本可以查看（这个版本里有什么 + 和当前版本比改了什么，稳定性 M22）、导出；能发布的人可以回滚到旧版本。
+ * 回滚 = 把旧版本复制成草稿再发布（版本号继续递增），会替换未发布的草稿，所以先确认。
  */
-export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { detail: OntologyDetail; people: Person[]; onClose: () => void; onRolledBack: (d: OntologyDetail) => void }) {
+export function VersionsDrawer({ detail, people, core = null, onClose, onRolledBack }: { detail: OntologyDetail; people: Person[]; /** 场景引用的公共本体（摘要与差异里写公共类型的标题） */ core?: OntologyDef | null; onClose: () => void; onRolledBack: (d: OntologyDetail) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [list, setList] = useState<VersionEntry[] | null>(null);
   const [error, setError] = useState("");
@@ -38,6 +42,15 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
     loadVersions(ref).then(setList, (e) => setError((e as Error).message));
   };
   useEffect(load, [ref]);
+  /** 正在查看的版本（null = 版本列表）；返回列表时焦点回到那个版本的「查看」 */
+  const [viewing, setViewing] = useState<VersionEntry | null>(null);
+  const backTo = useRef<number | null>(null);
+  useEffect(() => {
+    if (viewing || backTo.current === null) return;
+    document.querySelector<HTMLButtonElement>(`[data-ontology-version-view="${backTo.current}"]`)?.focus();
+    backTo.current = null;
+  }, [viewing, list]);
+  const exportVersion = (v: number) => void downloadDefinition(ref, detail.name, t("草稿"), v).catch((e) => toast.error(t("导出失败：{error}", { error: (e as Error).message })));
   const nameOf = (id: string) => (id === "system" ? t("系统") : (people.find((p) => p.id === id)?.name ?? ""));
   const current = detail.data.v;
   const dirty = detailStatus(detail).key === "dirty";
@@ -67,7 +80,23 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
           </AlertDescription>
         </Alert>
       )}
-      {error ? (
+      {viewing ? (
+        <VersionView
+          refId={ref}
+          entry={viewing}
+          current={current}
+          currentDef={detail.data.published}
+          core={core}
+          who={nameOf(viewing.publishedBy)}
+          canRollback={detail.canPublish && viewing.v !== current}
+          onBack={() => {
+            backTo.current = viewing.v;
+            setViewing(null);
+          }}
+          onExport={() => exportVersion(viewing.v)}
+          onRollback={() => setPending(viewing)}
+        />
+      ) : error ? (
         <LoadFailed message={error} onRetry={load} />
       ) : !list ? (
         <Skeleton className="h-32" />
@@ -94,7 +123,11 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
                   .flatMap((p, i) => (i ? [" · ", p] : [p]))}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="ghost" size="sm" onClick={() => void downloadDefinition(ref, detail.name, t("草稿"), x.v).catch((e) => toast.error(t("导出失败：{error}", { error: (e as Error).message })))}>
+                <Button variant="ghost" size="sm" onClick={() => setViewing(x)} data-ontology-version-view={x.v} aria-label={t("查看 v{v}", { v: x.v })}>
+                  <Eye />
+                  {t("查看")}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => exportVersion(x.v)}>
                   <Download />
                   {t("导出")}
                 </Button>
@@ -123,6 +156,7 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
               const next = await rollbackOntology(ref, pending.v);
               toast.success(t("已回滚：v{from} 的定义发布为 v{v}", { from: pending.v, v: next.v }));
               onRolledBack(next);
+              setViewing(null);
               load();
             } catch (e) {
               if (errorCode(e) === "publish_blocked") {
@@ -138,5 +172,106 @@ export function VersionsDrawer({ detail, people, onClose, onRolledBack }: { deta
         />
       )}
     </Drawer>
+  );
+}
+
+/**
+ * 查看一个已发布版本（稳定性 M22）：这个版本里有什么（几类东西 + 业务摘要），和当前生效的版本比改了什么
+ * （复用草稿差异：按对象类型 / 关系 / 指标 / 验证规则分组，写业务名，技术标识不出现）。定义从导出接口取（GET /ontology/:id/export?v=）。
+ */
+function VersionView({ refId, entry, current, currentDef, core, who, canRollback, onBack, onExport, onRollback }: { refId: string; entry: VersionEntry; current: number; currentDef: OntologyDef | null; core: OntologyDef | null; who: string; canRollback: boolean; onBack: () => void; onExport: () => void; onRollback: () => void }) {
+  const [def, setDef] = useState<OntologyDef | null>(null);
+  const [error, setError] = useState("");
+  const load = () => {
+    setError("");
+    setDef(null);
+    exportOntology(refId, entry.v).then((f) => setDef(f.definition), (e) => setError((e as Error).message));
+  };
+  useEffect(load, [refId, entry.v]);
+  const backRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => backRef.current?.focus(), []);
+  const isCurrent = entry.v === current;
+  const cmp = def && currentDef && !isCurrent ? versionCompare(def, currentDef) : null;
+  const lines = def ? ontologySummary(def, core) : [];
+  return (
+    <div className="flex flex-col gap-4" data-ontology-version-detail={entry.v}>
+      <Button ref={backRef} variant="ghost" size="sm" className="-ml-2 self-start" onClick={onBack}>
+        <ArrowLeft />
+        {t("返回版本列表")}
+      </Button>
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="m-0 font-mono text-ui font-semibold text-ink">v{entry.v}</h3>
+          <StatusPill tone="neutral" icon={null}>
+            {VERSION_KIND_LABEL[entry.kind]}
+          </StatusPill>
+          {isCurrent && (
+            <StatusPill tone="ok" icon={null}>
+              {t("当前")}
+            </StatusPill>
+          )}
+        </div>
+        <p className="m-0 text-caption text-ink-3">
+          {[who, <span key="t" title={formatFullTime(entry.publishedAt)}>{formatListTime(entry.publishedAt)}</span>].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p]))}
+        </p>
+      </div>
+      {error ? (
+        <LoadFailed message={error} onRetry={load} />
+      ) : !def ? (
+        <Skeleton className="h-32" />
+      ) : (
+        <>
+          <section className="flex flex-col gap-1" aria-labelledby="ontology-version-content">
+            <h4 id="ontology-version-content" className="m-0 text-caption font-medium text-ink-3">
+              {t("这个版本里有什么")}
+            </h4>
+            <p className="m-0 text-ui text-ink" data-ontology-version-counts>
+              {defCountsLine(def)}
+            </p>
+            {lines.length > 0 && (
+              <p className="m-0 text-ui text-ink-2">
+                {lines.map((l, i) => (
+                  <span key={i}>
+                    {i > 0 && locale() === "en" && " "}
+                    <Say p={l} />
+                  </span>
+                ))}
+              </p>
+            )}
+          </section>
+          {isCurrent ? (
+            <p className="m-0 text-ui text-ink-2">{t("这就是当前生效的版本，Kumi 用它回答。")}</p>
+          ) : (
+            <section className="flex flex-col gap-2" aria-labelledby="ontology-version-compare" data-ontology-version-compare>
+              <h4 id="ontology-version-compare" className="m-0 text-caption font-medium text-ink-3">
+                {t("从 v{from} 到当前的 v{to} 改了什么", { from: entry.v, to: current })}
+              </h4>
+              {!cmp ? (
+                <p className="m-0 text-ui text-ink-2">{t("还没有生效的版本可以对比。")}</p>
+              ) : cmp.same ? (
+                <p className="m-0 text-ui text-ink-2">{t("内容和当前版本一样。")}</p>
+              ) : (
+                <>
+                  <p className="m-0 text-ui text-ink-2">{cmp.summary}</p>
+                  <DraftDiff changes={cmp.changes} def={currentDef} before={def} core={core} hideSummary />
+                </>
+              )}
+            </section>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" size="sm" onClick={onExport}>
+          <Download />
+          {t("导出")}
+        </Button>
+        {canRollback && (
+          <Button variant="ghost" size="sm" onClick={onRollback} data-ontology-rollback={entry.v}>
+            <Undo2 />
+            {t("回滚到这个版本…")}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

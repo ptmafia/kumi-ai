@@ -31,7 +31,7 @@ const lookups = {
 };
 const entry = (action: string, target: string, detail: any = {}, userId = "usr_1") => ({ id: "aud_1", seq: 1, workspaceId: "w", userId, action, target, detail, createdAt: 1 });
 
-test("AUDIT_ACTION_LABEL：server/ 里每一处 audit(ctx, \"…\") 的动作代码都有可读标签（日文评审第 5 条）；带细节的说得更具体；未知的原样显示", () => {
+test("AUDIT_ACTION_LABEL：server/ 里每一处 audit(ctx, \"…\") 的动作代码都有可读标签（日文评审第 5 条）；带细节的说得更具体；旧代码也有人话、认不出的写「其他操作」", () => {
   const codes = new Set<string>();
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
@@ -51,7 +51,10 @@ test("AUDIT_ACTION_LABEL：server/ 里每一处 audit(ctx, \"…\") 的动作代
   assert.equal(AUDIT_ACTION_LABEL["asset.message.save"], "把消息存到资产库");
   assert.equal(auditActionLabel("asset.link.create", { audience: "public" }), "创建公开链接");
   assert.equal(auditActionLabel("settings.sharing", { publicLinks: false }), "关闭公开链接");
-  assert.equal(auditActionLabel("future.thing"), "future.thing");
+  // 稳定性反馈 M26：旧版本写下的动作代码（settings.update 执行环境设置、app.share 应用分享）也写人话；认不出的不露代码，写「其他操作」（代码在悬停提示里）
+  assert.equal(auditActionLabel("settings.update"), "修改执行环境设置");
+  assert.equal(auditActionLabel("app.share"), "修改应用的分享设置");
+  assert.equal(auditActionLabel("future.thing"), "其他操作");
 });
 
 test("auditTime：完整时间精确到秒；auditRange：结束日包含当天；auditUrl / auditExportUrl 带上筛选", () => {

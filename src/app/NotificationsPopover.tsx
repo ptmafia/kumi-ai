@@ -21,7 +21,7 @@ type Load = { status: "idle" | "loading" } | { status: "error"; message: string 
 
 /**
  * 通知面板（spec §9.5；触发按钮是标题栏的铃铛 NotificationBell）：未读数来自 bootstrap（随刷新与轮询更新），点开是一个浮层列表，不离开当前页面。
- * 点一条：标为已读并跳到资产；资产已删除的不能点。未读数先在本地扣掉，再 refresh() 拿服务端的数。
+ * 点一条：标为已读并跳到资产；资产已删除、现在看不到了的不能点。未读数先在本地扣掉，再 refresh() 拿服务端的数。
  * children 是触发按钮（拿到当前要显示的未读数）。
  */
 export function NotificationsPopover({
@@ -227,9 +227,9 @@ const RULE_ACTION_LABEL: Record<RuleNoticeAction, () => string> = { open: () => 
 export function NotificationRow({ item, onOpen }: { item: NotificationItem; onOpen: () => void }) {
   const target = notificationTarget(item);
   const kind = ASSET_KIND_LABEL[item.data.assetKind as AssetKind];
-  // 「已删除」只说资产：角色变化这类本来就没有去处的通知不算
+  // 「已删除」「无权限」只说资产：角色变化这类本来就没有去处的通知不算；现在看不到了（撤销了分享）写「无权限」，不写已删除
   const gone = !target && !!item.assetId;
-  const meta = [kind, formatTime(item.createdAt), gone ? t("state::已删除") : ""].filter(Boolean).join(" · ");
+  const meta = [kind, formatTime(item.createdAt), gone ? (item.unavailable === "no_access" ? t("无权限") : t("state::已删除")) : ""].filter(Boolean).join(" · ");
   return (
     <button
       type="button"

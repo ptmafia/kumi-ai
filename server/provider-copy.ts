@@ -96,9 +96,10 @@ async function testCopied(target: Context, id: string, hasKey: boolean, locale: 
     await testProvider(target, id);
     return { ok: true, message: say(msg("连接正常：模型回复了测试消息，可以直接用了。")) };
   } catch (e) {
-    // 上游原文可能回显请求头：只用来判断类别，给用户的话是固定句子 + 脱敏后的原文
+    // 测试失败时 testProvider 已把上游原文换成人话（稳定性反馈 I7），类别在 details.kind；没有类别（Kumi 自己的提示）时按文字认
     const raw = e instanceof ApiError ? e.localized(locale) : "";
-    if (raw && AUTH_ERROR.test(raw)) return { ok: false, message: say(msg("模型服务拒绝了这个 API Key（可能已过期或权限不够）：请在「{workspace}」的模型连接里重新填写。"), { workspace: workspaceName }) };
+    const kind = e instanceof ApiError ? e.details?.kind : undefined;
+    if (raw && (kind === "auth" || (kind === undefined && AUTH_ERROR.test(raw)))) return { ok: false, message: say(msg("模型服务拒绝了这个 API Key（可能已过期或权限不够）：请在「{workspace}」的模型连接里重新填写。"), { workspace: workspaceName }) };
     if (raw) return { ok: false, message: say(msg("连接测试没通过：{error}。可以稍后在「{workspace}」的模型连接里点「测试」再试一次。"), { error: raw, workspace: workspaceName }) };
     return { ok: false, message: say(msg("连接测试没通过：暂时连不上模型服务，可以稍后在「{workspace}」的模型连接里点「测试」再试一次。"), { workspace: workspaceName }) };
   }

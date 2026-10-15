@@ -132,3 +132,13 @@ export const EXAMPLES = [msg("每天早上 9 点帮我盯 Meta，ROAS 低于 1 �
 
 /** 在对话里修改：预填给 Kumi 的一句话 */
 export const editPrompt = (title: string) => t("修改自动化「{title}」：", { title });
+
+/** 接管「需要处理」里的自动化前的说明：会发生什么、对谁有影响 */
+export const takeoverText = (creator: string) =>
+  creator
+    ? t("接管后改由你的身份运行，你会看到并能修改它每次做什么；{name}会收到通知、保留查看。接管后它仍是暂停的，确认没问题再恢复。", { name: creator })
+    : t("接管后改由你的身份运行，你会看到并能修改它每次做什么。接管后它仍是暂停的，确认没问题再恢复。");
+
+/** 删除「需要处理」里的自动化前的说明 */
+export const orphanDeleteText = (creator: string) =>
+  creator ? t("这个自动化和它的运行记录会一起删掉；{name}会收到通知。已经存到资产库的结果保留。", { name: creator }) : t("这个自动化和它的运行记录会一起删掉。已经存到资产库的结果保留。");

@@ -16,6 +16,7 @@ import { displayMessage, durableConversationEntries, durableEntry, durableRootEn
 import { laneConversation } from "./durable/lanes.ts";
 import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
+import { supersededAborted } from "../../shared/aborted-answer.ts";
 import type { EntryRecord } from "@earendil-works/pi-durable";
 
 type RunSpan = { id: string; createdAt: number; finishedAt: number | null };
@@ -85,7 +86,7 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
     for (const e of ev) if (e.entryId !== undefined && e.entryId !== null) runOfEntry.set(String(e.entryId), e.runId);
   }
   let lastTs = 0;
-  return entries.map((e) => {
+  const mapped: DurableChatMessage[] = entries.map((e) => {
     const m = superseded.get(String(e.id)) === "text" ? withoutText(displayMessage(e)) : displayMessage(e);
     // 从 messages 表迁来的条目（durable/migrate-sessions.ts）带原来的运行号与时间，与旧读法一致
     const legacy = legacyEntryInfo(e);
@@ -102,6 +103,10 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
       ...((m.role === "assistant" || m.role === "toolResult") && typeof m.durationMs === "number" ? { durationMs: m.durationMs } : {}),
     };
   });
+  // 运行被接管 / 重试后重新生成了回答：同一运行里中断（aborted）的半截不再显示（稳定性审查 I3；运行中 model.ts 用同一个函数）
+  const aborted = supersededAborted(mapped);
+  if (!aborted.size) return mapped;
+  return mapped.filter((m) => aborted.get(m.id) !== "all").map((m) => (aborted.get(m.id) === "text" ? { ...m, content: "", data: withoutText(m.data) } : m));
 }
 
 /** 详情里不回传 base64 原图：image 块换成 { type, mimeType, size, index }，原图另走

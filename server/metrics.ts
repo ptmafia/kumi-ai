@@ -14,9 +14,30 @@ const counters = new Map<string, Map<string, number>>();
 const gauges = new Map<string, () => number>();
 const BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30];
 const histogram = { buckets: BUCKETS.map(() => 0), sum: 0, count: 0 };
+// 事件循环延迟（稳定性审查 M24）：monitorEventLoopDelay 的直方图从进程启动一直累计，P99 只升不降——启动时卡过一次就永远高。
+// 改成最近 1 分钟的滑动窗口：每 LOOP_WINDOW_MS 记下这一段的 P99 并清零直方图，保留最近 LOOP_WINDOWS 段；
+// 指标取这几段与正在累计的当前段 P99 的最大值（偏保守的上界：一分钟里任何一段卡过都看得到，过了一分钟就回落）。
 const loop = monitorEventLoopDelay({ resolution: 20 });
 loop.enable();
 const startedAt = Date.now();
+export const LOOP_WINDOW_MS = 10_000;
+export const LOOP_WINDOWS = 6;
+/** 最近几段的 P99（纳秒），新的在后 */
+const loopWindows: number[] = [];
+function rotateLoopWindow(): void {
+  loopWindows.push(loop.count > 0 ? loop.percentile(99) : 0);
+  while (loopWindows.length > LOOP_WINDOWS) loopWindows.shift();
+  loop.reset();
+}
+setInterval(rotateLoopWindow, LOOP_WINDOW_MS).unref();
+/** 最近 1 分钟（LOOP_WINDOWS × LOOP_WINDOW_MS）事件循环延迟的 P99，秒（各段 P99 的最大值）；还没有采样时为 0 */
+export function eventLoopLagP99Seconds(): number {
+  return Math.max(0, ...loopWindows, loop.count > 0 ? loop.percentile(99) : 0) / 1e9;
+}
+/** 测试用：模拟时间过去 n 段（当前段进窗口、最老的滑出） */
+export function _rotateLoopWindowForTests(n = 1): void {
+  for (let i = 0; i < n; i++) rotateLoopWindow();
+}
 
 const labelText = (l: Labels) => {
   const keys = Object.keys(l).sort();
@@ -63,7 +84,9 @@ function render(): string {
     `process_uptime_seconds ${((Date.now() - startedAt) / 1000).toFixed(0)}`,
     `process_resident_memory_bytes ${mem.rss}`,
     `nodejs_heap_used_bytes ${mem.heapUsed}`,
-    `nodejs_eventloop_lag_p99_seconds ${(loop.percentile(99) / 1e9).toFixed(4)}`,
+    "# HELP nodejs_eventloop_lag_p99_1m_seconds 最近 1 分钟事件循环延迟的 P99（滑动窗口：10 秒一段，取各段 P99 的最大值）",
+    "# TYPE nodejs_eventloop_lag_p99_1m_seconds gauge",
+    `nodejs_eventloop_lag_p99_1m_seconds ${eventLoopLagP99Seconds().toFixed(4)}`,
     `kumi_runs_in_flight ${totalRunCount()}`,
     `kumi_runs_max ${MAX_CONCURRENT_RUNS}`,
     `kumi_ready ${phase() === "ready" ? 1 : 0}`,

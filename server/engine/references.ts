@@ -20,7 +20,7 @@ import { getAsset, listAssets, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf } from "../assets/acl";
 import { readAssetFile } from "./assets";
 import { isTextLike, sanitizeFileName } from "./uploads";
-import { readTable, tableFormatOf, TABLE_MAX_FILE_BYTES } from "./tabular";
+import { inlineTableStats, readTable, tableFormatOf, TABLE_MAX_FILE_BYTES } from "./tabular";
 import type { SandboxEnv } from "./sandbox";
 import { formatBytes } from "../../shared/attachments";
 import { REFERENCE_KINDS, REFERENCE_MAX_COUNT, isReferenceKind, type ReferenceKind } from "../../shared/references";
@@ -268,7 +268,7 @@ export async function folderListing(ctx: Context, folder: { id: string; name: st
 export async function referencesBlock(
   ctx: Context,
   assets: LoadedAsset[],
-  o: { imageIds?: ReadonlySet<string>; supportsImages?: boolean; sandbox?: boolean } = {},
+  o: { imageIds?: ReadonlySet<string>; supportsImages?: boolean; sandbox?: boolean; onTableStats?: (result: unknown) => void } = {},
 ): Promise<string> {
   const lines: string[] = [
     "<references>",
@@ -287,6 +287,13 @@ export async function referencesBlock(
       else if (c.text.length <= cap) {
         body = c.text;
         used += c.text.length;
+        // 表格文件原文内联时附全表数值列统计（稳定性审查 I2），并交给运行保护核对回答里的合计
+        const f = a.kind === "file" ? fileMeta(a) : null;
+        const stats = f && tableFormatOf({ name: f.fileName, mimeType: f.mimeType }) ? inlineTableStats({ name: f.fileName, mimeType: f.mimeType, bytes: new TextEncoder().encode(c.text) }) : null;
+        if (stats) {
+          body += `\n${stats.text}`;
+          o.onTableStats?.(stats.result);
+        }
       } else if (cap >= 1024) {
         body = c.text.slice(0, cap) + `\n（已截断：全文 ${c.text.length} 字，这里是前 ${cap} 字。可用 read_reference 读取后续，offset=${cap}）`;
         used += cap;

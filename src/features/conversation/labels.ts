@@ -80,7 +80,12 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 接入 MCP（server/engine/mcp-build-tools.ts）
   save_mcp: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: str(a.name) ? t("保存 MCP 连接「{name}」", { name: str(a.name) }) : t("保存 MCP 连接") }),
   list_mcp_tools: () => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("查看 MCP 服务的工具") }),
-  enable_mcp_tools: (a) => ({ kind: "tool", kindLabel: t("MCP 服务"), name: t("启用 {n} 个 MCP 工具", { n: Array.isArray(a.tools) ? a.tools.length : 0 }) }),
+  // 0 个是「全部关掉」，不写「启用 0 个」；参数还没传完（没有 tools）时不写数量（稳定性反馈 M26）
+  enable_mcp_tools: (a) => ({
+    kind: "tool",
+    kindLabel: t("MCP 服务"),
+    name: !Array.isArray(a.tools) ? t("启用 MCP 工具") : a.tools.length === 1 ? t("启用 1 个 MCP 工具") : a.tools.length ? t("启用 {n} 个 MCP 工具", { n: a.tools.length }) : t("关掉这个 MCP 服务的全部工具"),
+  }),
   // 新建 Agent（server/engine/agent-build-tools.ts）
   list_agent_options: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("查看可以给 Agent 用的能力") }),
   get_agent: () => ({ kind: "subagent", kindLabel: t("kind::Agent"), name: t("读取 Agent 的配置") }),
@@ -170,6 +175,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
 
 /** 平台内置的工具（有人话步骤名）：步骤行不跟原始参数（UX 审查 #5） */
 export const isBuiltinTool = (toolName: string): boolean => toolName in BUILTIN;
+/** 有步骤名的内置工具名（与 shared/tool-names.ts 的 BUILTIN_TOOL_NAMES 同一份，测试核对） */
+export const builtinToolNames = (): string[] => Object.keys(BUILTIN);
 
 /**
  * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：

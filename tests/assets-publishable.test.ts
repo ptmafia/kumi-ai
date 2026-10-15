@@ -31,7 +31,12 @@ const get = async (tok: string, path: string) => {
   const r = await fetch(base + "/api" + path, { headers: { cookie: `kumi_session=${tok}`, "x-workspace-id": ws, origin: base } });
   return { status: r.status, body: (await r.json()) as any };
 };
-const file = (ctx: any, name: string, mimeType: string) => repo.createAsset(ctx, "file", name, { fileName: name, mimeType, size: 10, sha: "0".repeat(64) });
+// 正文持有人（产品稳定性审查 C1）：文件资产只能引用写入者存过的正文，这里直接登记，模拟 storeAssetBytes
+const { recordBlobHolder } = await import("../server/assets/blobs");
+const file = async (ctx: any, name: string, mimeType: string) => {
+  await recordBlobHolder(ctx, "0".repeat(64));
+  return repo.createAsset(ctx, "file", name, { fileName: name, mimeType, size: 10, sha: "0".repeat(64) });
+};
 // 佐藤自己的：页面 2 个、zip 1 个、普通文件 1 个
 const p1 = await repo.createAsset(sato, "page", "落地页 A", { content: "<p/>" });
 const p2 = await repo.createAsset(sato, "page", "活动页 B", { content: "<p/>" });

@@ -57,6 +57,7 @@ test("Kumi（含搭建）：新建时用工作空间默认模型（不是第一�
   const { resource } = await import("../server/store");
   const { kumiAgentId, resolveKumiConfig } = await import("../server/engine/kumi.ts");
   const row = await resource({ ...owner2, system: true }, await kumiAgentId(owner2), "agent");
-  assert.equal((row.data as any).providerId, second.id);
+  // Kumi 行上不存连接（稳定性反馈 I8），运行时按默认模型现算
+  assert.equal((row.data as any).providerId, "demo");
   assert.equal((await resolveKumiConfig(owner2, row)).providerId, second.id);
 });

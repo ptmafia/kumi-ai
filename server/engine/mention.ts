@@ -79,10 +79,13 @@ export async function sessionParticipants(ctx: Context, sessionId: string, mainA
 
 /** 一个 Agent 的模型上下文窗口（与 harness 的模型目录同一份算法：modelFor） */
 export async function agentContextWindow(ctx: Context, agent: Resource<AgentConfig>): Promise<number> {
-  if (agent.data.providerId === "demo") return DEMO_CONTEXT_WINDOW;
+  // Kumi 行上不写死连接（稳定性反馈 I8）：按设置现算
+  const { isKumi, kumiModelFor } = await import("./kumi");
+  const cfg = isKumi(agent) ? { ...agent.data, ...(await kumiModelFor(ctx.workspaceId, agent.data).catch(() => ({}))) } : agent.data;
+  if (cfg.providerId === "demo") return DEMO_CONTEXT_WINDOW;
   try {
-    const provider = await resource(ctx, agent.data.providerId, "provider");
-    return Number(modelFor(provider, agent.data.model, agent.data.maxTokens).contextWindow) || DEMO_CONTEXT_WINDOW;
+    const provider = await resource(ctx, cfg.providerId, "provider");
+    return Number(modelFor(provider, cfg.model, cfg.maxTokens).contextWindow) || DEMO_CONTEXT_WINDOW;
   } catch {
     return DEMO_CONTEXT_WINDOW;
   }

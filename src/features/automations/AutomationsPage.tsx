@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlarmClock, Radar, Sparkles } from "lucide-react";
-import { api } from "@/api";
+import { AlarmClock, Radar, Sparkles, Trash2, UserRoundCheck } from "lucide-react";
+import { toast } from "sonner";
+import { api, del, post } from "@/api";
 import { FilterRow, PageHeader } from "@/components/PageHeader";
 import { FilterChips } from "@/components/FilterChips";
 import { EmptyState } from "@/components/EmptyState";
 import { StatusPill } from "@/components/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useConfirm } from "@/components/useConfirm";
 import { askKumi } from "@/features/home/openKumi";
 import { go } from "@/app/useRoute";
 import { toHash, type AutomationTab } from "@/app/routes";
-import { formatFullTime } from "@/lib/format";
+import { formatFullTime, formatTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { AutomationList, AutomationListItem } from "../../../shared/automations";
-import { EXAMPLES, filterItems, lastText, sortItems, statusOf, triggerText, whenText } from "./model";
+import type { AutomationAttention, AutomationList, AutomationListItem } from "../../../shared/automations";
+import { EXAMPLES, filterItems, lastText, noteText, orphanDeleteText, sortItems, statusOf, takeoverText, triggerText, whenText } from "./model";
 
 type State = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; list: AutomationList };
 
@@ -35,6 +37,7 @@ export function TriggerTile({ trigger, className }: { trigger: AutomationListIte
  */
 export function AutomationsPage({ tab = "all" }: { tab?: AutomationTab }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [confirmEl, ask] = useConfirm();
   const load = useCallback(async () => {
     try {
       setState({ status: "ready", list: await api<AutomationList>("/automations") });
@@ -84,6 +87,36 @@ export function AutomationsPage({ tab = "all" }: { tab?: AutomationTab }) {
         </FilterRow>
       </PageHeader>
       <div className="mx-4 mt-1 mb-8 flex max-w-[1040px] flex-col gap-5 md:mx-8">
+        {!!list?.attention?.length && (
+          <AttentionList
+            items={list.attention}
+            onTakeover={(a) =>
+              ask({
+                title: t("接管「{name}」？", { name: a.title }),
+                description: takeoverText(a.createdByName),
+                confirmLabel: t("接管"),
+                tone: "primary",
+                onConfirm: async () => {
+                  await post(`/automations/${encodeURIComponent(a.id)}/takeover`, {});
+                  toast.success(t("已接管：看过每次做什么后点「恢复」"));
+                  go({ name: "automation", id: a.id });
+                },
+              })
+            }
+            onDelete={(a) =>
+              ask({
+                title: t("删除「{name}」？", { name: a.title }),
+                description: orphanDeleteText(a.createdByName),
+                confirmLabel: t("删除"),
+                onConfirm: async () => {
+                  await del(`/automations/${encodeURIComponent(a.id)}`);
+                  toast.success(t("已删除"));
+                  await load();
+                },
+              })
+            }
+          />
+        )}
         {state.status === "loading" ? (
           <div aria-busy className="flex flex-col gap-2 rounded-lg border border-border-soft bg-surface p-4">
             <span className="sr-only">{t("正在加载…")}</span>
@@ -120,7 +153,53 @@ export function AutomationsPage({ tab = "all" }: { tab?: AutomationTab }) {
           </>
         )}
       </div>
+      {confirmEl}
     </div>
+  );
+}
+
+/**
+ * 「需要你处理」（只有工作空间所有者看得到）：创建者不能再运行、也没人接手而暂停的私有自动化。
+ * 只有名字、创建人、暂停原因与时间（接管前看不到每次做什么）；每行「接管」「删除」。
+ */
+export function AttentionList({ items, onTakeover, onDelete }: { items: AutomationAttention[]; onTakeover: (a: AutomationAttention) => void; onDelete: (a: AutomationAttention) => void }) {
+  return (
+    <section aria-labelledby="automation-attention" className="flex flex-col gap-2 rounded-lg border border-warn-border bg-warn-surface px-4 py-3">
+      <div className="flex flex-col gap-0.5">
+        <h2 id="automation-attention" className="m-0 text-ui font-semibold text-ink">
+          {t("需要你处理")}
+        </h2>
+        <p className="m-0 text-caption text-ink-2">{t("这些自动化的创建人不能再运行它们，已经暂停。接管后改由你的身份运行；不需要了可以删除。")}</p>
+      </div>
+      <ul className="m-0 flex list-none flex-col p-0">
+        {items.map((a) => {
+          const reason = noteText(a.pausedReason);
+          return (
+            <li key={a.id} data-attention={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-warn-border py-2.5 first:border-t-0">
+              <span className="flex min-w-0 flex-1 basis-56 flex-col">
+                <a href={toHash({ name: "automation", id: a.id })} className="relative hit-area min-w-0 text-ui font-semibold text-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" title={a.title} data-user-content>
+                  <span className="block truncate">{a.title}</span>
+                </a>
+                <span className="text-caption break-words text-ink-3">
+                  {[t("创建人 {name}", { name: a.createdByName || t("（已离开）") }), t("暂停于 {time}", { time: formatTime(a.pausedAt) })].join(" · ")}
+                </span>
+                {reason && <span className="text-caption break-words text-warn-fg">{reason}</span>}
+              </span>
+              <span className="flex shrink-0 gap-2">
+                <Button size="sm" onClick={() => onTakeover(a)} aria-label={t("接管「{name}」", { name: a.title })}>
+                  <UserRoundCheck />
+                  {t("接管")}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => onDelete(a)} aria-label={t("删除「{name}」", { name: a.title })}>
+                  <Trash2 />
+                  {t("删除")}
+                </Button>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

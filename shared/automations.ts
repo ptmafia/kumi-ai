@@ -201,7 +201,16 @@ export type AutomationListItem = {
 };
 export type AutomationRunBrief = { at: number; status: AutomationRunStatus | "ok" | "paused" | "queued"; count?: number; summary?: string; note?: BuildNote | null };
 export type AutomationCounts = { all: number; mine: number; active: number; paused: number };
-export type AutomationList = { items: AutomationListItem[]; counts: AutomationCounts };
+/**
+ * 「需要处理」（只给工作空间所有者）：创建者不能运行（降为查看者 / 离开）、资产也没交给能运行的人而暂停的私有自动化。
+ * 只有元信息：名字、创建人、暂停原因与时间——看不到每次做什么；可以接管或删除（稳定性审查 I10）。
+ */
+export type AutomationAttention = { id: string; title: string; createdBy: string; createdByName: string; pausedReason: AutomationPausedReason | null; pausedAt: number };
+export type AutomationList = { items: AutomationListItem[]; counts: AutomationCounts; attention?: AutomationAttention[] };
+/** 详情：「需要处理」里的给工作空间所有者只有元信息 */
+export type AutomationRestricted = AutomationAttention & { trigger: "time"; status: "paused"; restricted: true };
+/** 立刻运行一次的返回：没跑成时带原因码与一句人话（按请求语言） */
+export type AutomationRunNowResult = { id: string; runId: string; status: AutomationRunStatus; reason?: "quota" | "credits" | "member_left" | "viewer" | "start_failed" | "failed"; message?: string };
 
 /** 按时间的一次运行（详情的「最近运行」） */
 export type AutomationRunView = {

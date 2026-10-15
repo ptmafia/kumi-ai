@@ -50,7 +50,8 @@ const data = { protocol: "openai", baseUrl: modelUrl, model: "m", contextWindow:
 test("POST /providers/test：用表单配置测试，失败回 400，不会建出连接", async () => {
   const bad = await call("/providers/test", "POST", { kind: "provider", name: "坏连接", data, secret: "sk-bad" });
   assert.equal(bad.status, 400, JSON.stringify(bad.body));
-  assert.match(bad.body.error, /Incorrect API key|401/);
+  assert.match(bad.body.error, /API Key/);
+  assert.equal(bad.body.details?.kind, "auth");
   assert.equal((await resources(owner, "provider")).length, 0, "测试失败不应留下连接");
 });
 

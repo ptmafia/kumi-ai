@@ -22,7 +22,9 @@ if (mode === "start") {
 } else if (mode === "restart") {
   const { settleInterruptedRunsAtStartup } = await import("../../server/engine/recovery.ts");
   const r = await settleInterruptedRunsAtStartup();
-  say({ resumed: r.resumed });
+  // 本实例号名下心跳还新鲜的运行要观察一个心跳周期才接管（稳定性审查 I4；server/index.ts 同样在后台等它）
+  const o = await r.observed;
+  say({ resumed: r.resumed + o.resumed });
   const { whenRunSettles } = await import("../../server/engine/wiring.ts");
   await whenRunSettles(cfg.runId!);
   const { allEventsFlushed } = await import("../../server/runtime.ts");

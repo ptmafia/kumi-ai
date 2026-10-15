@@ -29,3 +29,10 @@ test("EvalSetPage：增删改按条（POST / PATCH / DELETE …/cases），不�
   assert.match(src, /del\(`\$\{base\}\/cases\/\$\{/);
   assert.match(src, /post<[^>]*>\(`\$\{base\}\/cases`/);
 });
+
+test("importOutcome：导入后说清加了几条、跳过几条重复的；全部重复时不说「已导入」（稳定性 M21）", async () => {
+  const { importOutcome } = await import("../src/features/evals/model.ts");
+  assert.deepEqual(importOutcome({ added: 3, skipped: 0 }), { tone: "success", text: "已导入 3 条" });
+  assert.deepEqual(importOutcome({ added: 3, skipped: 2 }), { tone: "success", text: "已导入 3 条，跳过 2 条评估集里已有的题" });
+  assert.deepEqual(importOutcome({ added: 0, skipped: 4 }), { tone: "info", text: "没有导入：这 4 条题目评估集里都已经有了" });
+});

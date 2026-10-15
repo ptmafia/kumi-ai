@@ -125,22 +125,123 @@ export async function interruptRuns(runIds: string[], error: string, opts: { sta
   return changed;
 }
 
+/** 启动接管的结果：立即处理的个数，以及要观察一个心跳周期的那部分（observed 结束时给出它们的结果） */
+export type StartupSettle = {
+  resumed: number;
+  interrupted: number;
+  /** 本 id 名下心跳新鲜、但不是本进程驱动的运行：先观察，心跳停了才接管 */
+  observing: number;
+  /** 一开始就确定是同 id 另一个活进程在驱动、不接管的运行数 */
+  conflicts: number;
+  observed: Promise<{ resumed: number; interrupted: number; conflicts: number }>;
+};
+
 /**
- * 服务启动时调用（server/index.ts，在 server.listen 之前）：本实例上次没跑完的、没有实例号的、以及别的实例心跳过期的在途运行，
+ * 服务启动时调用（server/index.ts，在服务就绪之前）：本实例上次没跑完的、没有实例号的、以及别的实例心跳过期的在途运行，
  * 先拿会话所有权再 resume 接着跑（resumeDurableRuns）；接不上的落 interrupted（interruptRuns）。别的实例心跳新鲜的运行是活的，不碰。
+ *
+ * 本 id 名下心跳还新鲜的运行（稳定性审查 I4）：可能是上一代进程刚被杀（要尽快接着跑），也可能是 INSTANCE_ID 误配、另一个活进程
+ * 正在跑（不能抢）。分开处理：
+ *   - 本进程自己驱动过的（同进程里的重启模拟）、会话租约已释放 / 过期的（上一代优雅停机交接了）、最后一次心跳已经超过
+ *     「一个心跳间隔 + 余量」的（心跳停了）：立即接管；
+ *   - 心跳或会话租约是在本进程启动之后才更新的：一定是另一个活进程，不接管，立即告警并计入 kumi_instance_id_conflicts_total；
+ *   - 其余的异步观察到「最后一次心跳 + 一个心跳间隔 + 余量」：心跳前进了 = 另一个活进程（告警、不接管），没动 = 上一代已退出（接管）。
+ *     观察不阻塞服务就绪，结果在 observed 里。
  */
-export async function settleInterruptedRunsAtStartup(): Promise<{ resumed: number; interrupted: number }> {
-  const staleBefore = now() - INSTANCE_STALE_MS;
+export async function settleInterruptedRunsAtStartup(): Promise<StartupSettle> {
+  const { HEARTBEAT_MS, STARTUP_OBSERVE_GRACE_MS, SESSION_LEASE_MS, drivenByThisProcess, instanceProcessStartedAt, reportInstanceIdConflict, trackStartupObservation } = await import("./instance");
+  const { SessionOwners } = await import("../db/entities.ts");
+  const t0 = now();
+  const staleBefore = t0 - INSTANCE_STALE_MS;
+  const startedAt = instanceProcessStartedAt();
   const inFlight = await repo(Runs).find({
     where: { status: In(RUNNING_STATUSES) },
     select: { id: true, workspaceId: true, sessionId: true, instanceId: true, heartbeatAt: true, lane: true, parentRunId: true },
   });
-  const eligible = inFlight.filter(
-    (r) => !r.instanceId || r.instanceId === INSTANCE_ID || r.heartbeatAt == null || Number(r.heartbeatAt) < staleBefore,
-  );
-  const { rest, resumed } = await resumeDurableRuns(eligible, "restart");
-  const interrupted = await interruptRuns(rest.map((r) => r.id), "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。");
+  const ownFresh = inFlight.filter((r) => r.instanceId === INSTANCE_ID && r.heartbeatAt != null && Number(r.heartbeatAt) >= staleBefore && !drivenByThisProcess(r.id));
+  const leases = new Map<string, { ownerInstance: string; leaseUntil: number }>();
+  if (ownFresh.length) {
+    const rows = await repo(SessionOwners).find({ where: { sessionId: In([...new Set(ownFresh.map((r) => r.sessionId))]) }, select: { sessionId: true, ownerInstance: true, leaseUntil: true } });
+    for (const o of rows) leases.set(o.sessionId, { ownerInstance: o.ownerInstance, leaseUntil: Number(o.leaseUntil) });
+  }
+  const eligible: typeof inFlight = [];
+  const watch: { run: (typeof inFlight)[number]; heartbeatAt: number; leaseUntil: number }[] = [];
+  let conflicts = 0;
+  for (const r of inFlight) {
+    const hb = r.heartbeatAt == null ? null : Number(r.heartbeatAt);
+    if (!r.instanceId || hb == null || hb < staleBefore) {
+      eligible.push(r);
+      continue;
+    }
+    if (r.instanceId !== INSTANCE_ID) continue; // 别的实例心跳新鲜：它活着
+    if (drivenByThisProcess(r.id)) {
+      eligible.push(r);
+      continue;
+    }
+    // 最后一次心跳已经超过一个心跳间隔 + 余量：写它的进程不在跳了
+    if (hb + HEARTBEAT_MS + STARTUP_OBSERVE_GRACE_MS <= t0) {
+      eligible.push(r);
+      continue;
+    }
+    const lease = leases.get(r.sessionId);
+    const leaseHeld = !!lease && lease.ownerInstance === INSTANCE_ID && lease.leaseUntil > t0;
+    if (hb > startedAt || (leaseHeld && lease!.leaseUntil > startedAt + SESSION_LEASE_MS + 1000)) {
+      conflicts++;
+      continue;
+    }
+    // 会话租约已释放 / 过期：上一代优雅停机时交接了（或会话不在 durable 宿主里），直接接
+    if (!leaseHeld) eligible.push(r);
+    else watch.push({ run: r, heartbeatAt: hb, leaseUntil: lease!.leaseUntil });
+  }
+  if (conflicts) reportInstanceIdConflict("startup", `${conflicts} 个运行`);
+  const { resumed, interrupted } = await resumeAndSettle(eligible);
+  let observed: StartupSettle["observed"] = Promise.resolve({ resumed: 0, interrupted: 0, conflicts: 0 });
+  if (watch.length) {
+    const until = Math.max(...watch.map((w) => w.heartbeatAt)) + HEARTBEAT_MS + STARTUP_OBSERVE_GRACE_MS;
+    observed = new Promise<void>((r) => setTimeout(r, Math.max(0, until - now()))).then(() => settleObservedRuns(watch));
+    trackStartupObservation(observed);
+  }
+  return { resumed, interrupted, observing: watch.length, conflicts, observed };
+}
+
+async function resumeAndSettle(rows: InFlightRun[], opts: { staleBefore?: number } = {}): Promise<{ resumed: number; interrupted: number }> {
+  const { rest, resumed } = await resumeDurableRuns(rows, "restart", opts);
+  const interrupted = await interruptRuns(rest.map((r) => r.id), "服务在上次运行期间退出；外部动作不会自动重试，请核实执行记录。", opts);
   return { resumed, interrupted };
+}
+
+/** 观察期满：心跳 / 会话租约都没前进的接管（条件更新：只认观察时的那次心跳），前进了的是同 id 另一个活进程，告警、不动 */
+async function settleObservedRuns(watch: { run: InFlightRun; heartbeatAt: number; leaseUntil: number }[]): Promise<{ resumed: number; interrupted: number; conflicts: number }> {
+  const { reportInstanceIdConflict } = await import("./instance");
+  const { SessionOwners } = await import("../db/entities.ts");
+  try {
+    const all = await repo(Runs).find({ where: { id: In(watch.map((w) => w.run.id)) }, select: { id: true, heartbeatAt: true, status: true, instanceId: true } });
+    const rows = all.filter((r) => (RUNNING_STATUSES as readonly string[]).includes(r.status) && r.instanceId === INSTANCE_ID);
+    const hbNow = new Map(rows.map((r) => [r.id, Number(r.heartbeatAt ?? 0)] as const));
+    // 观察期内被落定（跑完 / 失败）的：本进程没有驱动它，上一代真死了也不可能落定它——是另一个活着的同号进程跑完的，同样算冲突。
+    // 用户在观察期内取消的（cancelled）不算：可能是本进程的接口直接落定的（稳定性 C4 复测：运行比观察期短时漏报）
+    const settledByOther = new Set(all.filter((r) => !rows.includes(r) && r.status !== "cancelled").map((r) => r.id));
+    const owners = await repo(SessionOwners).find({ where: { sessionId: In([...new Set(watch.map((w) => w.run.sessionId))]) }, select: { sessionId: true, ownerInstance: true, leaseUntil: true } });
+    const leaseNow = new Map(owners.map((o) => [o.sessionId, o.ownerInstance === INSTANCE_ID ? Number(o.leaseUntil) : 0] as const));
+    const stopped: InFlightRun[] = [];
+    let conflicts = 0;
+    for (const w of watch) {
+      if (!hbNow.has(w.run.id)) {
+        if (settledByOther.has(w.run.id)) conflicts++;
+        continue; // 期间已经落定
+      }
+      if (hbNow.get(w.run.id)! > w.heartbeatAt || (leaseNow.get(w.run.sessionId) ?? 0) > w.leaseUntil) conflicts++;
+      else stopped.push(w.run);
+    }
+    if (conflicts) reportInstanceIdConflict("startup", `${conflicts} 个运行`);
+    // 认领与落定都带「心跳没超过观察时的值」的条件：期间真有心跳写进来就不动
+    const staleBefore = Math.max(0, ...watch.filter((w) => stopped.includes(w.run)).map((w) => w.heartbeatAt)) + 1;
+    const r = stopped.length ? await resumeAndSettle(stopped, { staleBefore }) : { resumed: 0, interrupted: 0 };
+    return { ...r, conflicts };
+  } catch (e) {
+    console.warn("[recovery] 启动接管的观察收尾失败（活着的实例会在心跳过期后回收）：" + (e instanceof Error ? e.message : String(e)));
+    return { resumed: 0, interrupted: 0, conflicts: 0 };
+  }
 }
 
 // ================================================================ 接着跑（恢复批 V1 / V2 / V3）

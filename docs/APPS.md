@@ -227,7 +227,7 @@
 - 环境变量：`CF_DISPATCH_SECRET`（必填，工具验签）、`KUMI_PUBLIC_URL`（工具回调）、`PLATFORM_ADMIN_USER_IDS`、`APP_INVOKE_PER_MINUTE`、
   `APP_DATA_MAX_BYTES`、`APP_TABLE_MAX_ROWS`（每张数据表的行数上限，默认 50000）、`APP_TOOL_TIMEOUT_MS`、`SSE_HEARTBEAT_MS`（默认 15 秒）。改分发 Worker 的验签密钥时 Kumi 与分发 Worker 要同时换。
 - 速率限制按实例计数（与 API Key 的限流一致）；多实例部署时总上限约为「实例数 × APP_INVOKE_PER_MINUTE」。
-- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；应用设置写 `app.settings`、`app.disable` / `app.enable`，使用者允许 / 撤回权限写 `app.permission.grant` / `app.permission.revoke`；上架 / 下架写 `store.*`；分享写 `app.share`；数据表结构迁移写 `table.migrate`，资产库与 Agent 改行写 `table.row.*`，导出写 `table.export`。
+- 审计：有副作用的能力调用与被拒的调用写 `app.invoke`；应用设置写 `app.settings`、`app.disable` / `app.enable`，使用者允许 / 撤回权限写 `app.permission.grant` / `app.permission.revoke`；上架 / 下架写 `store.*`；分享走统一的资产分享，写 `asset.share`（旧数据里的 `app.share` 在审计页显示为「修改应用的分享设置」）；数据表结构迁移写 `table.migrate`，资产库与 Agent 改行写 `table.row.*`，导出写 `table.export`。
 - 应用与商店接口只接受登录用户（不接受 API Key）；应用工具的令牌只能调 invoke，不能调 `agents.chat`，只读工具的令牌只读，调用结束即作废。
 - 私有应用的公开地址会出现在发布它的那次会话里，会话分享给别人时对方也看得到（地址本身是公开的 Cloudflare 地址，不含凭据）。需要更强隔离时用子域名形式并配合 Cloudflare Access。
 - 应用由「作者 + 规范化的应用名」识别：同名重新发布更新原应用、沿用原脚本名；同一作者并发发布同名应用会排队。

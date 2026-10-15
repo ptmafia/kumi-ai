@@ -107,7 +107,10 @@ export async function maybeGenerateTitle(
   deps: TitleDeps = { complete: completeWithAgentModel },
 ): Promise<void> {
   try {
-    const agent = (await resource(ctx, agentId, "agent")).data as AgentConfig;
+    const row = await resource(ctx, agentId, "agent");
+    // Kumi 行上不写死连接（稳定性反馈 I8）：按「Kumi 助手」设置与工作空间默认现算，与运行同一条路径
+    const { isKumi, kumiModelFor } = await import("./kumi");
+    const agent = isKumi(row) ? { ...(row.data as AgentConfig), ...(await kumiModelFor(ctx.workspaceId, row.data as AgentConfig)) } : (row.data as AgentConfig);
     if (!agent.providerId || agent.providerId === "demo") return;
     const raw = await deps.complete(ctx, agent, input, { sessionId, agentId });
     const title = sanitizeTitle(raw, detectTextLocale(input));

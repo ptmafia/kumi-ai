@@ -108,3 +108,22 @@ test("邀请、改角色、API Key 支持成员；Key 的有效角色不高于�
   assert.equal((await contextForApiKey(key))!.role, "member", "编辑者 Key 在成员手里降为成员");
   await call(OWNER, "/members/u_m_viewer", "PATCH", { role: "viewer" });
 });
+
+test("被拒文案按实际角色写（稳定性反馈 M8：查看者新建场景被拒却写「你是成员」）", async () => {
+  const { createScenario } = await import("../server/ontology/defs.ts");
+  const viewerCtx = { workspaceId: ws, userId: "u_m_viewer", role: "viewer" as const };
+  const memberCtx = { workspaceId: ws, userId: "u_m_member", role: "member" as const };
+  await assert.rejects(createScenario(viewerCtx, { name: "看者场景", slug: "viewer_s" }), (e: any) => e.status === 403 && /你是查看者/.test(e.message) && !/成员/.test(e.message));
+  await assert.rejects(createScenario(memberCtx, { name: "成员场景", slug: "member_s" }), (e: any) => e.status === 403 && /你是成员/.test(e.message));
+  // 守护：服务端不再有「把查看者和成员合并判断、却只写一种角色」的拒绝文案
+  const { readFileSync, readdirSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => (statSync(join(dir, f)).isDirectory() ? walk(join(dir, f)) : f.endsWith(".ts") ? [join(dir, f)] : []));
+  const bad = walk("server").flatMap((f) =>
+    readFileSync(f, "utf8")
+      .split("\n")
+      .map((line, i) => ({ f, i: i + 1, line }))
+      .filter(({ line }) => /"viewer"/.test(line) && /"member"/.test(line) && /你是(成员|查看者)/.test(line)),
+  );
+  assert.deepEqual(bad.map((b) => `${b.f}:${b.i}`), []);
+});

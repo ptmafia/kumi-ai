@@ -142,3 +142,32 @@ test("暂停 / 恢复 / 删除与规则接口同一套：同样的状态、审�
   assert.ok(await repo(Audit).findOne({ where: { workspaceId: ws, action: "ontology.rule.delete", target: rule.id } }));
   assert.equal(await sched.getJob(ws, R.RULES_JOB, coreId), null, "本体下没有规则了，检查任务一起删");
 });
+
+test("存量的坏标题（7504743a 之前自动起的「00 检查：当出现…」）：迁移 1758000064500 修好，列表的标题与描述都不再带「00 检查：」", async () => {
+  clock = T;
+  const rule = await R.createRule(ctx, coreId, { title: "临时", when: { segment: "big_budget", on: "enter" }, then: [{ notify: ["creator"] }] }, { mode: "tool", baseline: [] });
+  await repo(OntoRules).update({ id: rule.id }, { title: "00 检查：当出现活动费用大于 50,000 的门店活动时，通知我" });
+  const before = (await A.listAutomations(ctx, "zh")).items.find((x) => x.id === rule.id)!;
+  assert.match(before.title, /^00 检查：/, "复现：存量标题是坏的");
+  const { getDataSource } = await import("../server/db/data-source.ts");
+  const { RuleTitleRepair1758000064500 } = await import("../server/db/migrations/1758000064500-RuleTitleRepair.ts");
+  const q = getDataSource().createQueryRunner();
+  try {
+    await new RuleTitleRepair1758000064500().up(q);
+    await new RuleTitleRepair1758000064500().up(q);
+  } finally {
+    await q.release();
+  }
+  assert.equal((await repo(OntoRules).findOneByOrFail({ id: rule.id })).title, "当出现活动费用大于 50,000 的门店活动时，通知我");
+  const after = (await A.listAutomations(ctx, "zh")).items.find((x) => x.id === rule.id)!;
+  assert.doesNotMatch(after.title + " " + after.description, /(^|\s)00 检查|检查：/, after.title + " | " + after.description);
+  // 正常标题（含时间、含「检查」字样但不是坏形状）不动
+  await repo(OntoRules).update({ id: rule.id }, { title: "每天 09:00 检查一下大预算" });
+  const q2 = getDataSource().createQueryRunner();
+  try {
+    await new RuleTitleRepair1758000064500().up(q2);
+  } finally {
+    await q2.release();
+  }
+  assert.equal((await repo(OntoRules).findOneByOrFail({ id: rule.id })).title, "每天 09:00 检查一下大预算");
+});

@@ -68,10 +68,23 @@ test("转移的权限与校验：别人 403 / 看不到 404、API Key 403、不�
   assert.equal(await status(transferAsset(alice, p.id, { toUserId: "u_own_vic" })), 400);
   assert.equal(await status(transferAsset(alice, p.id, { toUserId: "nobody" })), 400);
   assert.equal(await status(transferAsset(alice, p.id, { toUserId: "u_own_alice" })), 400);
-  // 工作空间所有者可以转别人的私有内容（管理操作），但不因此获得查看权
-  assert.equal(await status(transferAsset(owner, p.id, { toUserId: "u_own_bob", keepAccess: false })), 200);
-  assert.equal(await status(repo.getAsset(owner, p.id)), 404);
-  assert.equal(await status(repo.getAsset(alice, p.id)), 404, "keepAccess:false 不保留访问");
+  // 产品稳定性审查 I6：工作空间所有者不能把成员的私有内容转给第三人（转了第三人就能看到——借转移绕过隐私）；
+  // 私有内容只能作者本人转，或成员移出时在交接里转。所有者看得到的（分享出来的）仍可以转
+  assert.equal(await status(transferAsset(owner, p.id, { toUserId: "u_own_bob", keepAccess: false })), 403);
+  assert.equal(await status(repo.getAsset(bob, p.id)), 404, "第三人仍然看不到");
+  assert.equal((await repo.getAsset(alice, p.id, { withData: false })).permission, "manage", "原作者不受影响");
+  assert.equal(await status(transferAsset(owner, shared.id, { toUserId: "u_own_bob", keepAccess: false })), 200);
+  assert.equal(await status(repo.getAsset(alice, shared.id)), 200, "分享出来的照常可见");
+});
+
+test("I6：所有者转移成员的私有目录 403，里面的内容一起不动；作者本人照常可以转", async () => {
+  const f = await repo.createAsset(alice, "folder", "私人资料", {});
+  const inside = await page(alice, "里面的笔记", { parentId: f.id });
+  assert.equal(await status(transferAsset(owner, f.id, { toUserId: "u_own_bob", includeContents: true })), 403);
+  assert.equal((await repo.rowOf(owner, f.id))!.ownerId, "u_own_alice");
+  assert.equal((await repo.rowOf(owner, inside.id))!.ownerId, "u_own_alice");
+  assert.equal(await status(transferAsset(alice, f.id, { toUserId: "u_own_bob", includeContents: true })), 200);
+  assert.equal((await repo.rowOf(owner, inside.id))!.ownerId, "u_own_bob");
 });
 
 test("转移目录可以连同里面原所有者的内容一起转（别人放进去的不动）", async () => {

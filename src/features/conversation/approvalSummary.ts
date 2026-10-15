@@ -202,7 +202,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   enable_mcp_tools: (a, resources) => {
     const tools = Array.isArray(a.tools) ? (a.tools as unknown[]).map(String) : [];
     const name = resources.find((r) => r.kind === "mcp" && r.id === str(a.id))?.name ?? "MCP";
-    return { title: t("在「{name}」里启用 {n} 个工具", { name, n: tools.length }), facts: tools.length ? [joinList(tools)] : [], code: [] };
+    // 0 个是「全部关掉」（稳定性反馈 M26：以前写「启用 0 个工具」）
+    if (!tools.length) return { title: t("关掉「{name}」里的全部工具", { name }), facts: [], code: [] };
+    return { title: tools.length === 1 ? t("在「{name}」里启用 1 个工具", { name }) : t("在「{name}」里启用 {n} 个工具", { name, n: tools.length }), facts: [joinList(tools)], code: [] };
   },
   save_integration: (a, _resources, preview) => {
     const actions = Array.isArray(a.actions) ? (a.actions as unknown[]).filter(isObj) : [];

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ArrowLeft, MoreHorizontal, Pause, Pencil, Play, Share2, Network, Trash2, ExternalLink } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Pause, Pencil, Play, Share2, Network, Trash2, ExternalLink, UserRoundCheck } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
 import { StickyPageBar } from "@/components/PageHeader";
@@ -18,12 +18,13 @@ import { toHash } from "@/app/routes";
 import { formatFullTime, formatTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { AutomationDetail } from "../../../shared/automations";
+import type { AutomationDetail, AutomationRestricted, AutomationRunNowResult } from "../../../shared/automations";
 import type { RuleRunView } from "../../../shared/ontology/rules";
-import { checkText, editPrompt, runView, scheduleText, statusOf, whenText } from "./model";
+import { checkText, editPrompt, noteText, orphanDeleteText, runView, scheduleText, statusOf, takeoverText, whenText } from "./model";
 import { TriggerTile } from "./AutomationsPage";
 
-type State = { status: "loading" } | { status: "error"; message: string; notFound: boolean } | { status: "ready"; d: AutomationDetail };
+type State = { status: "loading" } | { status: "error"; message: string; notFound: boolean } | { status: "ready"; d: AutomationDetail | AutomationRestricted };
+const isRestricted = (d: AutomationDetail | AutomationRestricted): d is AutomationRestricted => "restricted" in d && d.restricted === true;
 const enc = encodeURIComponent;
 
 /**
@@ -38,7 +39,7 @@ export function AutomationDetailPage({ id, refresh }: { id: string; refresh?: ()
   const [confirmEl, ask] = useConfirm();
   const load = useCallback(async () => {
     try {
-      setState({ status: "ready", d: await api<AutomationDetail>(`/automations/${enc(id)}`) });
+      setState({ status: "ready", d: await api<AutomationDetail | AutomationRestricted>(`/automations/${enc(id)}`) });
     } catch (e) {
       setState({ status: "error", message: (e as Error).message, notFound: (e as { status?: number }).status === 404 });
     }
@@ -47,7 +48,7 @@ export function AutomationDetailPage({ id, refresh }: { id: string; refresh?: ()
   const d = state.status === "ready" ? state.d : null;
   usePageTitle(d?.title);
   // 正在运行时每 5 秒刷新一次（运行完写回摘要与状态）
-  const running = !!d && (d.runs ?? []).some((r) => r.status === "running" || r.status === "queued");
+  const running = !!d && !isRestricted(d) && (d.runs ?? []).some((r) => r.status === "running" || r.status === "queued");
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => void load(), 5000);
@@ -76,13 +77,49 @@ export function AutomationDetailPage({ id, refresh }: { id: string; refresh?: ()
         />
       </div>
     );
-  const it = d!;
+  if (isRestricted(d!)) {
+    const r = d!;
+    const takeover = () =>
+      ask({
+        title: t("接管「{name}」？", { name: r.title }),
+        description: takeoverText(r.createdByName),
+        confirmLabel: t("接管"),
+        tone: "primary",
+        onConfirm: async () => {
+          await post(`/automations/${enc(r.id)}/takeover`, {});
+          toast.success(t("已接管：看过每次做什么后点「恢复」"));
+          await load();
+          await refresh?.();
+        },
+      });
+    const removeOrphan = () =>
+      ask({
+        title: t("删除「{name}」？", { name: r.title }),
+        description: orphanDeleteText(r.createdByName),
+        confirmLabel: t("删除"),
+        onConfirm: async () => {
+          await del(`/automations/${enc(r.id)}`);
+          toast.success(t("已删除"));
+          await refresh?.();
+          go({ name: "automations" });
+        },
+      });
+    return (
+      <RestrictedAutomationView d={r} onTakeover={takeover} onDelete={removeOrphan}>
+        {confirmEl}
+      </RestrictedAutomationView>
+    );
+  }
+  const it = d as AutomationDetail;
   const cond = it.trigger === "condition";
   const act = async (kind: "run" | "toggle", path: string, ok: string) => {
     setBusy(kind);
     try {
-      await post(`/automations/${enc(it.id)}/${path}`, {});
-      toast.success(ok);
+      const res = await post<Partial<AutomationRunNowResult>>(`/automations/${enc(it.id)}/${path}`, {});
+      // 立刻运行没跑成（今天的次数用完、积分不足…）：如实说原因，不说「已开始运行」
+      if (kind === "run" && res?.status === "skipped") toast.warning(res.message ? t("这次没有运行：{reason}", { reason: res.message }) : t("这次没有运行"));
+      else if (kind === "run" && res?.status === "failed") toast.error(res.message || t("没能开始运行"));
+      else toast.success(ok);
       await load();
       await refresh?.();
     } catch (e) {
@@ -233,6 +270,58 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
             />
           </Card>
         </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * 「需要处理」里的自动化（工作空间所有者打开、还没接管）：只有名字、创建人、暂停原因与时间——看不到每次做什么。
+ * 操作：接管（改由你的身份运行，接管后能看到并修改要求，再决定恢复）或删除。
+ */
+export function RestrictedAutomationView({ d, onTakeover, onDelete, children }: { d: AutomationRestricted; onTakeover: () => void; onDelete: () => void; children?: ReactNode }) {
+  const reason = noteText(d.pausedReason);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <StickyPageBar className="flex flex-wrap items-center gap-2 px-4 py-3 md:px-6">
+        <Button variant="ghost" size="icon-sm" aria-label={t("返回")} onClick={() => (history.length > 1 ? history.back() : go({ name: "automations" }))}>
+          <ArrowLeft />
+        </Button>
+        <TriggerTile trigger="time" />
+        <div className="min-w-0 flex-1 basis-48">
+          <h1 className="m-0 truncate font-serif text-title-sm font-semibold text-ink" title={d.title} data-user-content>
+            {d.title}
+          </h1>
+          <p className="m-0 text-caption break-words text-ink-3">{t("按时间 · 暂停于 {time}", { time: formatTime(d.pausedAt) })}</p>
+        </div>
+        <StatusPill tone="warn" title={reason || undefined}>
+          {t("已暂停")}
+        </StatusPill>
+        <Button size="sm" onClick={onTakeover}>
+          <UserRoundCheck />
+          {t("接管")}
+        </Button>
+        <Button variant="secondary" size="sm" onClick={onDelete}>
+          <Trash2 />
+          {t("删除")}
+        </Button>
+      </StickyPageBar>
+      {reason && (
+        <p role="note" className="mx-4 mt-4 mb-0 max-w-[1040px] rounded-md border border-warn-border bg-warn-surface px-3 py-2 text-ui text-warn-fg md:mx-8">
+          {reason}
+        </p>
+      )}
+      <div className="mx-4 mt-4 mb-10 max-w-[640px] md:mx-8">
+        <Card title={t("需要你处理")}>
+          <p className="m-0 mb-3 text-ui text-ink-2">{t("这是成员的私有自动化，现在没人能运行它。接管前看不到它每次做什么。")}</p>
+          <KV
+            rows={[
+              [t("创建人"), <span data-user-content>{d.createdByName || t("（已离开）")}</span>],
+              [t("暂停于"), <span title={formatFullTime(d.pausedAt)}>{formatTime(d.pausedAt)}</span>],
+            ]}
+          />
+        </Card>
       </div>
       {children}
     </div>

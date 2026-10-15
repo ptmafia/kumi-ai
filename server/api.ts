@@ -115,6 +115,7 @@ import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
 import { registerAppBuildOnSend, registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
+import { clientFileData } from "./assets/blobs";
 import "./assets/hooks";
 // 个人记忆：整理任务、运行结束排整理、删会话时删摘要（server/memory/index.ts）
 import "./memory/index.ts";
@@ -1118,7 +1119,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
-        const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        const appInput = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        // 文件资产的正文只能由服务端路径存入（Agent / 应用保存）：通用接口不登记新文件，改的时候 sha 只能是原值或历史版本里的，
+        // 大小 / 类型 / 清单以那一版为准（产品稳定性审查 C1：知道 sha 就能借壳读到别人的文件）
+        const input = b.kind === "artifact" && (appInput as { format?: unknown } | null)?.format === "file" ? await clientFileData(ctx, old, appInput) : appInput;
         // 新建时不能直接给「已发布」（用户决定 2026-10-09）：以前静默改成草稿，调用方以为发布了；发布要经过发布前检查
         if (b.kind === "agent" && !old && (b.data as { status?: unknown })?.status === "ready")
           fail(400, "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）", undefined, { code: "use_publish" });
@@ -2212,11 +2216,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       );
       const a = await resource(ctx, parts[1], "agent");
       // Kumi 的行不能改：「以后自动执行」按人生效（UX 审查 #17），写进这个人自己的名单；成员以上能给自己加
+      // 只收存在的工具（稳定性反馈 M17）；撤回不校验（清掉旧的脏名字）。先过角色检查，查看者照旧 403
+      const { assertGrantableTool } = await import("./engine/grantable-tools.ts");
       if (isKumiConfig(a.data)) {
+        if (b.enabled !== false) {
+          requireRun(ctx);
+          await assertGrantableTool(ctx, a.id, b.tool);
+        }
         const autoApprove = await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
         return send(res, { ...(await resource(ctx, a.id, "agent")), autoApprove });
       }
       requireEdit(ctx);
+      if (b.enabled) await assertGrantableTool(ctx, a.id, b.tool);
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

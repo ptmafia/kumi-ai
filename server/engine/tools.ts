@@ -27,6 +27,7 @@ import { taskTitleTool } from "./task-title.ts";
 import { TASK_TITLE_TOOL, isFetchTool } from "../../shared/final-answer.ts";
 import { toolJson } from "../../shared/tool-json.ts";
 import { maskPersonalValues } from "../../shared/pii-text.ts";
+import { noteTableRead } from "../ontology/grounding.ts";
 import { SKILL_RESULT_LIMITS, type KumiTool, type AgentToolResult, type ChordContext } from "./agent-types.ts";
 import { agentCfgOf } from "./agent-cfg.ts";
 export { agentCfgOf } from "./agent-cfg.ts";
@@ -2756,6 +2757,7 @@ export async function compileTools(
       description:
         "把本会话里用户上传的 CSV / TSV / XLSX / JSON 附件解析成结构化的行：{ columns, rows: [{ 列名: 值 }], totalRows, truncated }，不需要沙箱。" +
         "一次默认 200 行、最多 500 行（结果不超过 64 KB），truncated 为 true 时按 note 用 offset 继续读；XLSX 默认读第一个工作表，用 sheet 选别的。" +
+        "结果里的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max，只读一页时也是全表）：合计、平均这类数字必须照抄 columnStats，不要自己把行加起来、不要心算。" +
         "要在 show_card 里用附件的数字，先调用它，再用 $ref 引用这次结果里的值，例如 { \"$ref\": \"<这次的 id>#/rows/3/revenue\" }（rows 的下标从 0 开始，相对这次返回的第一行；列名里的 / 写成 ~1）。\n本会话的附件：\n" +
         sentUploads
           .slice(-30)
@@ -2765,7 +2767,10 @@ export async function compileTools(
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
-        return textResult(maskPersonalValues(await readAttachment(toolContext.ctx, toolContext.sessionId, params)));
+        const out = await readAttachment(toolContext.ctx, toolContext.sessionId, params);
+        // 全表数值列统计记到这次运行上：回答里的合计 / 平均由运行保护核对（稳定性审查 I2）
+        noteTableRead(toolContext.runId, out);
+        return textResult(maskPersonalValues(out));
       },
     };
     tools.push(readAttachmentTool);
@@ -2799,12 +2804,14 @@ export async function compileTools(
         ? "读取工作空间里当前用户有权查看的一项资产：页面、文件、消息、数据表（结构 + 第一页）、应用（说明与它的数据表）、本体（只有元信息）、对话（文字记录）、目录（清单）。" +
           "id 来自 search_assets 的结果、「可能相关的资产」提示、引用块或目录清单。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；二进制文件在开启沙箱工具时放进沙箱并返回路径。" +
           "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+          "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
           "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。回答时写明出处（资产名）。" +
           "模型连接、集成、工具、MCP 的配置和记忆读不到；没有权限的内容读不到，也不要猜。" +
           (listed ? "\n用户在本会话里 @ 的内容（优先）：\n" + listed : "")
         : "读取用户在本会话里引用的资产（页面、文件、消息、目录）及被引用目录里的内容。文本按 offset（字符）分段返回，结果里有 nextOffset 时用它继续读；" +
           "目录返回清单；二进制文件在开启沙箱工具时放进沙箱并返回路径。只能读引用范围内的内容，子 Agent 在同一会话里也能用。" +
           "表格文件（CSV / TSV / XLSX / JSON）返回结构化的行 { columns, rows, totalRows, truncated }，offset 按行；卡片里用 $ref 引用某一格，例如 <这次的 id>#/rows/3/revenue。" +
+          "表格文件的 columnStats 是全表数值列的统计（sum 合计、avg 平均、min、max）：合计、平均这类数字必须照抄它，不要自己把行加起来、不要心算。" +
           "页面、正文是纯文本，$ref 指不进去：把原文里的数字直接写进 $calc 的参数，并在 sources 里写这次的 id。\n本会话的引用范围：\n" +
           listed,
       parameters: readReferenceParams,
@@ -2812,16 +2819,14 @@ export async function compileTools(
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
         await check(toolContext, context);
         // 资产里的个人信息（手机、邮箱、证件号）交给模型前打码，模型拿不到原值（门槛 I07，shared/pii-text.ts）
-        return textResult(
-          maskPersonalValues(
-            await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
-              env: () => sandboxEnvOf(toolContext),
-              context,
-              sheet: params.sheet,
-              access: await accessNow(toolContext, access),
-            }),
-          ),
-        );
+        const out = await readReference(toolContext.ctx, toolContext.sessionId, params.id, params.offset, {
+          env: () => sandboxEnvOf(toolContext),
+          context,
+          sheet: params.sheet,
+          access: await accessNow(toolContext, access),
+        });
+        noteTableRead(toolContext.runId, out);
+        return textResult(maskPersonalValues(out));
       },
     };
     tools.push(readReferenceTool);
@@ -2898,7 +2903,10 @@ export async function compileTools(
           await check(toolContext, context);
           const { a, h } = await openScoped(toolContext, params.id, "view");
           // 与应用的 kumi.assets.query 同一个函数（server/engine/workspace-assets.ts）
-          return textResult(maskPersonalValues(await queryTableOf(a, h, params)));
+          const out = await queryTableOf(a, h, params);
+          // 统计结果（groups）里的数：回答里的合计 / 平均写的是它们也算对（稳定性审查 I2）
+          noteTableRead(toolContext.runId, out);
+          return textResult(maskPersonalValues(out));
         },
       };
       tools.push(queryTableTool);

@@ -62,6 +62,7 @@ import {
   type DraftSuggestion,
 } from "../../shared/agent-draft.ts";
 import type { Resource } from "../../shared/types";
+import { ExpiringMap } from "../rate-window.ts";
 
 export const DRAFT_TOOL = "submit_agent_draft";
 export const MAX_ATTEMPTS = 3;
@@ -77,7 +78,8 @@ const SUGGESTION_MAX = 3;
 // ---- 限频（单实例内存窗口，与 API Key 限频同一做法；多实例时每个实例各算各的）
 /** 每人每分钟、每个工作空间每天的起草次数（AGENT_DRAFT_PER_MINUTE / AGENT_DRAFT_PER_DAY 可改） */
 export const draftLimits = () => ({ perMinute: Math.max(1, Number(process.env.AGENT_DRAFT_PER_MINUTE) || 6), perDay: Math.max(1, Number(process.env.AGENT_DRAFT_PER_DAY) || 300) });
-const windows = new Map<string, { count: number; resetAt: number }>();
+// 过期项定期清扫、条数有上限（server/rate-window.ts，稳定性审查 M25）
+const windows = new ExpiringMap<{ count: number; resetAt: number }>((v) => v.resetAt);
 function take(key: string, max: number, ms: number): boolean {
   const at = Date.now();
   const w = windows.get(key);

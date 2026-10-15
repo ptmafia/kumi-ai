@@ -166,7 +166,10 @@ function xlsx(rows: (string | number)[][], sheetName = "投放"): Uint8Array {
 test("4. 表格解析：CSV（引号、BOM）、TSV、XLSX（共享字符串、多工作表）、JSON；超过行数上限时截断并写明怎么继续读", async () => {
   const { readTable } = await import("../server/engine/tabular.ts");
   const csv = readTable({ name: "a.csv", mimeType: "text/csv", bytes: Buffer.from('﻿渠道,花费,备注\nMeta,52000,"含,逗号 ""引号"""\n') });
-  assert.deepEqual(csv, { type: "table", columns: ["渠道", "花费", "备注"], rows: [{ 渠道: "Meta", 花费: 52000, 备注: '含,逗号 "引号"' }], totalRows: 1, offset: 0, truncated: false });
+  // 数值列附全表统计（稳定性审查 I2，tests/table-stats.test.ts）
+  const { statsNote, ...csvRest } = csv as any;
+  assert.match(statsNote, /全表 1 行/);
+  assert.deepEqual(csvRest, { type: "table", columns: ["渠道", "花费", "备注"], columnStats: { 花费: { count: 1, sum: 52000, avg: 52000, min: 52000, max: 52000 } }, rows: [{ 渠道: "Meta", 花费: 52000, 备注: '含,逗号 "引号"' }], totalRows: 1, offset: 0, truncated: false });
   const tsv = readTable({ name: "a.tsv", mimeType: "text/tab-separated-values", bytes: Buffer.from("a\tb\n1\t2,5\n") });
   assert.deepEqual((tsv as any).rows, [{ a: 1, b: "2,5" }]);
   const x = readTable({ name: "a.xlsx", mimeType: "application/octet-stream", bytes: xlsx([["渠道", "花费"], ["Meta", 52000], ["Google", 61000.5]]) }) as any;

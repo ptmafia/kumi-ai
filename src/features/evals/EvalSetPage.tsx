@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import type { Bootstrap } from "../../../shared/types";
 import { ShareDialog } from "../assets/ShareDialog";
-import { CASE_PAGE, casePatch, filterCases, metricLabel, parseCases, toggleUi, UI_OPTIONS, uiNames } from "./model";
+import { CASE_PAGE, casePatch, filterCases, importOutcome, metricLabel, parseCases, toggleUi, UI_OPTIONS, uiNames } from "./model";
 import { ChoiceList } from "@/components/ChoiceList";
 
 /** 用例超过 8 条时出现搜索框 */
@@ -63,8 +63,22 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
     }
   };
   const base = `/evals/sets/${encodeURIComponent(setId)}`;
-  // 新建 / 导入：追加，id 由服务端生成；返回整个评估集
+  // 新建：追加，id 由服务端生成；返回整个评估集。和已有的题重复时服务端 409 并说是第几条（稳定性 M21），对话框保持打开
   const addCases = (added: Omit<EvalSetCase, "id">[], done: string) => attempt(async () => setSet(await post<EvalSet>(`${base}/cases`, { cases: added })), done);
+  // 导入多条：服务端跳过评估集里已有的题，提示里说清加了几条、跳过几条
+  const importCases = async (added: Omit<EvalSetCase, "id">[]) => {
+    try {
+      const r = await post<EvalSet & { added: number; skipped: number }>(`${base}/cases`, { cases: added });
+      setSet(r);
+      const out = importOutcome({ added: r.added ?? added.length, skipped: r.skipped ?? 0 });
+      if (out.tone === "info") toast.info(out.text);
+      else toast.success(out.text);
+      return true;
+    } catch (e) {
+      toast.error(t("保存失败：{error}", { error: (e as Error).message }));
+      return false;
+    }
+  };
   const updateCase = (c: EvalSetCase) =>
     attempt(async () => {
       const r = await patch<{ case: EvalSetCase }>(`${base}/cases/${encodeURIComponent(c.id)}`, casePatch(c));
@@ -288,7 +302,7 @@ export function EvalSetPage({ setId, data }: { setId: string; data: Bootstrap })
         <ImportDialog
           onClose={() => setImporting(false)}
           onImport={async (added) => {
-            if (await addCases(added, t("已导入 {n} 条", { n: added.length }))) setImporting(false);
+            if (await importCases(added)) setImporting(false);
           }}
         />
       )}

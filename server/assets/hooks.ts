@@ -2,8 +2,10 @@
 // 由 server/api.ts 在启动时导入一次完成登记；资产层（repo.ts）不直接依赖这些业务模块，避免循环引用。
 import { IsNull, Not } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { Assets, IntegrationCredentials, Sessions, TableRows } from "../db/entities.ts";
-import { fail, now, type Context } from "../store";
+import { Assets, IntegrationCredentials, Sessions, TableRows, Workspaces } from "../db/entities.ts";
+import { fail, now, transaction, type Context } from "../store";
+import { lockTree } from "./paths";
+import { assistantSettingsOf } from "../../shared/assistant.ts";
 import { removeSkillFiles } from "../skills";
 import { unpublishApp } from "../engine/cloudflare-publish";
 import { refOf, removeAppEverywhere } from "../engine/apps/installs";
@@ -128,6 +130,37 @@ onPurge("table", async (_ctx, a) => {
 /** 系统集成：每个人的凭据随集成一起删（全空间凭据在明细行的密钥列里，随明细删） */
 onPurge("integration", async (ctx, a) => {
   await repo(IntegrationCredentials).delete({ integrationId: a.id, workspaceId: ctx.workspaceId });
+});
+
+/**
+ * 模型连接：工作空间默认模型（defaultProviderId）与「Kumi 助手」里选的连接（assistant.providerId / model）指着它时清掉
+ * （稳定性反馈 I8 / M15）：之后默认模型回到「最早建的、有密钥的连接」，Kumi 跟着默认走；不留已删除的 id。
+ * Kumi 设置的版本号 +1（别人开着的旧设置页保存时会提示刷新）。
+ */
+onPurge("provider", async (ctx, a) => {
+  await transaction(async () => {
+    await lockTree(ctx.workspaceId);
+    const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
+    let settings: Record<string, unknown> = {};
+    try {
+      settings = JSON.parse(row?.settings || "{}") ?? {};
+    } catch {
+      return;
+    }
+    const next = { ...settings };
+    let changed = false;
+    if (next.defaultProviderId === a.id) {
+      delete next.defaultProviderId;
+      changed = true;
+    }
+    const assistant = assistantSettingsOf(row?.settings);
+    if (assistant?.providerId === a.id) {
+      const { providerId: _p, model: _m, ...kept } = settings.assistant as Record<string, unknown>;
+      next.assistant = { ...kept, version: assistant.version + 1 };
+      changed = true;
+    }
+    if (changed) await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify(next) });
+  });
 });
 
 /** 本体：进回收站前公共本体要先没有场景，对象与关系进入删除；彻底删除时清掉发布版本与残余对象（server/ontology/defs.ts） */

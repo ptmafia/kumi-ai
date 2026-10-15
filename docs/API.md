@@ -110,7 +110,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | /members | 成员列表 `[{ id, name, email, role }]` |
-| POST | /members | `{ email, role }` 邀请，`role` 为 `editor` / `member` / `viewer`；返回 `{ invite, inviteUrl, emailed }`，链接一次性、7 天有效。`emailed` 表示是否发了邮件（见 [DEPLOY.md](DEPLOY.md)「邀请邮件」，默认不发） |
+| POST | /members | `{ email, role }` 邀请，`role` 为 `editor` / `member` / `viewer`；返回 `{ invite, inviteUrl, emailed }`，链接一次性、7 天有效；邮箱格式不对、邀请为所有者、缺角色或角色不认识时 400（人话）。`emailed` 表示是否发了邮件（见 [DEPLOY.md](DEPLOY.md)「邀请邮件」，默认不发） |
 | GET | /members/invites | 待接受的邀请 |
 | POST | /members/invites/:id/reissue | 重新生成邀请链接，旧链接失效 |
 | DELETE | /members/invites/:id | 撤销邀请 |
@@ -142,6 +142,8 @@
 |---|---|---|
 | POST | /providers/test | 测试还没保存的表单配置 `{ id?, name, data, secret? }`，不落库；界面的「测试并保存」先调它，通过才保存（所有者） |
 | POST | /providers/:id/test | 测试已保存的连接（所有者） |
+
+两个测试接口失败时回 400，`error` 是一句人话（指出该检查 API Key / 模型 ID / Base URL 哪一项，不含上游原文），`code: "provider_test_failed"`，`details: { kind, detail? }`：`kind` 为 `auth` / `quota` / `rate` / `busy` / `model` / `gateway` / `timeout` / `network` / `setting` / `status` / `unknown`；`detail` 是上游原文去掉 HTML 标签、脱敏、截到 300 字（界面「查看详情」里展开），完整原文写服务端日志（`模型连接测试失败`）。
 | POST | /providers/:id/copy | `{ workspaceId, confirmCredentials?, makeDefault? }` 把这个模型连接复制到调用者管理的另一个工作空间（`server/provider-copy.ts`，与 `/integrations/:id/copy` 同一套规则）：仅登录（API Key 403）；源和目标都要是所有者，否则 403，不在目标里、空间不存在与不是所有者同一句话；同一个空间 400；平台托管的「Kumi 模型」400（每个空间自带）。定义按新建同一套校验（`validateResource` + `validateUrl`，私网地址照样拒绝），不过 400、什么都不建。有 API Key 时必须 `confirmCredentials: true`，否则 400 `confirm_credentials`。Key 在服务端解密后由主密钥 + 新 IV 重新加密写入，不出现在响应、日志、审计、通知、错误里。锁目标工作空间后算名称，重名换成「名称 (2)」，并发复制不撞名。复制后用目标里存好的那一份试连一次（与「测试」同一路径），结果是人话、经脱敏。`makeDefault: true` 且试连通过时：目标的默认模型与「Kumi 助手」用的模型都换成它（一个事务；审计 `settings.defaultModel`、`assistant.settings.update`）；没通过就不设并在 `notes` 说明。返回 201 `{ id, name, workspaceId, workspaceName, renamed, credentials: { apiKey }, madeDefault, test: { ok: true \| false \| null, message }, notes[] }`。审计：源 `provider.copy_out`；目标 `resource.create`（`copiedFrom`）与 `provider.copy_in`。源空间的其他所有者收到站内通知 `provider_copied` |
 | GET | /providers/:id/copy-preview | 复制对话框的预览 `{ credentials: { kinds: ["api_key"] \| [] } }`（只有类别；源空间所有者、仅登录） |
 | GET | /providers/copy-sources | 「从其他工作空间复制」的候选：调用者在当前空间是所有者时，列出他是所有者的其他工作空间里可复制的模型连接 `[{ workspaceId, workspaceName, providers: [{ id, name, model, hasSecret }] }]`（没有地址、没有 Key，不含 Kumi 模型）；复制时以来源空间的 `x-workspace-id` 调 `POST /providers/:id/copy`，`workspaceId` 填当前空间 |
@@ -158,7 +160,7 @@
 | POST | /resources/:id/rollback | `{ version }` 回滚 |
 | POST | /agents/:id/publish | 草稿 → 已发布。有缺项时 400，`code: "publish_blocked"` 并列出缺什么；记审计 `agent.publish`（仅登录，编辑者以上） |
 | POST | /agents/:id/unpublish | 改回草稿；记审计 `agent.unpublish`（仅登录，编辑者以上） |
-| POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单；Kumi 的按人生效：写进调用者自己的 `settings.assistant.userAutoApprove[userId]`（成员以上），只放行他自己发起的 Kumi 运行，在任何确认方式上限下都生效（上限只约束会话的确认方式）；团队记忆、读到外部内容后的记忆写入、自动规则会话、本体动作 `approval.when` 命中仍每次确认；所有者在「权限与执行」关掉「允许成员设置自动执行」（`permissions.memberAutoApprove: false`）时所有人（含所有者）的个人授权都不放行、`enabled: true` 返回 403（撤回照常），名单照存，重新打开恢复 |
+| POST | /agents/:id/auto-approve | `{ tool, enabled }` 把工具加入或移出免确认名单；Kumi 的按人生效：写进调用者自己的 `settings.assistant.userAutoApprove[userId]`（成员以上），只放行他自己发起的 Kumi 运行，在任何确认方式上限下都生效（上限只约束会话的确认方式）；团队记忆、读到外部内容后的记忆写入、自动规则会话、本体动作 `approval.when` 命中仍每次确认；所有者在「权限与执行」关掉「允许成员设置自动执行」（`permissions.memberAutoApprove: false`）时所有人（含所有者）的个人授权都不放行、`enabled: true` 返回 403（撤回照常），名单照存，重新打开恢复。`enabled: true` 只收存在的工具（`server/engine/grantable-tools.ts`：内置工具 `shared/tool-names.ts`、调用者看得到的自定义工具 / 系统集成动作 / MCP 服务、本体动作，或这个 Agent 最近运行的确认卡上出现过的），认不得的 400；撤回不校验 |
 | POST | /agents/draft | 新建页的起草（仅登录，编辑者以上）：`{ description (1–2000), refine? (≤ 200), previous?: { name, prompt } }` → `{ draft, suggestions, dropped, clamped, lang, provider }`。用工作空间默认模型一次结构化输出（强制调用 `submit_agent_draft` 工具，正文里的 JSON 也接受），服务端校验，不合格带原因重试，最多 3 次。`draft.capabilities` 只来自当前用户能用的（`shared/agent-draft.ts` 的 `allowedCapabilities`），越界的过滤并计入 `dropped`。描述里指定了名字（叫「…」/ named "…"）时 `draft.name` 就是它。本体不进 `capabilities`：只在描述提到本体里的类型、指标（或本体名、「口径」「本体」）时放进 `optional`（理由写相关的内容），无关的不推荐。默认只推荐只读能力：会写入外部系统或交出工作的（有写操作的系统集成、要确认的工具、其他 Agent）描述里没提到对应需要时放进 `draft.optional`（「可以再加」，默认不选）；模型推荐的 `alsoUseful`（适合这个角色、描述没要求的，至多 2 个）也进 `optional`；产出是方案 / 表格 / 报告、工作空间又连着能写的表格或文档（Sheets、Notion……）时，模型没推荐服务端也补进 `optional`。默认只开交互卡片；产出资产要描述或指令里有交付物（报告、文档、页面、文件、看板）且指令写明存什么，否则挪进 `optional`；记忆要模型推荐。指令里点名了没选的只读能力（或描述要求了的写操作）→ 直接选上；提到被挪进「可以再加」的写操作、把没接入的系统当成步骤（从它取数、往它写；只说「请用户提供」不算），或写了「所有数字都用 X 核算」这类绝对说法 → 带原因重试（最后一次照收）。中文 / 日文的指令里混进英文模板句（「call X when needed」）→ 带原因重试，最后一次换成起草语言的说法。系统提示词带今天的日期与时区（请求头 `x-time-zone`），开场问题等用相对时间或离今天近的日期。`draft.permissions` 是编辑页「高级 · 权限」那一组：`{ soloMode: false, memoryWrite, sandboxTools, sandboxConfirm: false, skillCreator, appCreator, integrationCreator, autoApprove: [] }`——模型只能给五个布尔值，描述里没有对应需要（跨会话记住、处理文件或代码、沉淀技能、要做应用或页面工具、对接新系统）的关掉并列在 `clamped`；`appCreator` 还要工作空间配好执行环境并开通应用发布，开了一并开 `sandboxTools`；Solo、免确认的工具永远不开。按意图初始化（2026-10-10）：`draft.templates`（0–2 个提示词模板，名字修成模板规则、修不出来的丢掉，参数与正文里的 `$N` 对齐、缺的补名字）、`draft.reasoning`（`{ level: "off" | "medium", reason }`，只在默认模型连接 `supportsReasoning` 时有，否则 `null`，工具里也不给模型看这个字段）、`draft.runLimit`（`{ tier: "light" | "analysis" | "long", reason }`，三档见 `shared/agent-draft.ts` 的 `RUN_TIERS`：20 轮 · 10 分钟 / 60 轮 · 1 小时 / 200 轮 · 6 小时，缺省长任务）、`draft.evalCases`（3–5 条 `{ input, expected }`，去重去空）。这几项类型不对的整项丢掉、越界的修正，不为它们重试；schema 里没有 Solo、运行轮数这类字段，描述里怎么写都到不了草稿。没有可用模型 409 `no_model`；限频 429（每人每分钟 6 次、每个工作空间每天 300 次，`AGENT_DRAFT_PER_MINUTE` / `AGENT_DRAFT_PER_DAY` 可改）；模型失败或一直不合格 502 `draft_failed`。写审计 `agent.draft`（次数、耗时 `ms`、每次被拒的规则 `rejections`（`schema` / `short` / `language` / `unpicked` / `unpicked_write` / `unconnected` / `absolute` / `english_template` / `residue`（指令里有描述、能力、本体都没提的 ROAS、订单、Google Analytics、Shopify）/ `confirm_first`（指令要求每次先确认一串事），可用 `+` 连）、自动选上的个数 `autoPicked`、软规则 `soft`（`artifact`；评估用例少于 3 条记 `evalCases`）、模板数 `templates`、评估用例数 `evalCases`、运行档位 `runTier`、推理 `reasoning`、token、费用、模型，不记描述原文） |
 
 创建格式：`{ "kind": "agent|tool|mcp|memory|provider|integration", "name": "名称", "data": {…}, "secret": "可选密钥" }`。技能必须走上传接口；应用只能经发布产生。规则：
@@ -176,6 +178,7 @@
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（公共本体或场景，最多 5 个；写 `"core"` 时换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
+- 文件资产（`kind: "artifact"`、`data.format: "file"`）的正文只能由服务端存入（Agent 的 `save_asset`、应用的 `assets.write`）：`POST /resources` 新建文件资产一律 400 `file_asset_server_only`；`PUT` 时 `data.sha` 只能省略（保持当前）或是这个资产当前 / 历史版本里的（否则 400 `file_sha_not_in_history`），`size`、`mimeType`、`entries` 以那一版服务端记下的为准，客户端给的忽略；文件名、描述照常可改。任何路径登记文件资产时，新出现的 sha 都要是写入者自己存过的正文（否则 400 `file_blob_not_held`）。
 - 模型连接（`kind: "provider"`）的接口地址 `data.baseUrl` 只给工作空间所有者：bootstrap、`GET /resources`、`GET /resources/:id` 给其他角色时去掉这个字段（运行时读连接不受影响）。
 
 ## 技能与 MCP
@@ -412,14 +415,15 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/automations` | `{ items: AutomationListItem[], counts: { all, mine, active, paused } }`：按时间的（看得到的 `automation` 资产）+ 和自己有关的自动规则。一行：`id`、`trigger`（time / condition）、`title`、`description`（每次做什么的第一行 / 规则句子去掉开头的「每天 09:00 检查：」整段，`shared/ontology/rules.ts` 的 `ruleConditionText`：时间里的冒号不算前缀结尾，全角 / 半角冒号都认）、`status`（active / paused / expired / snoozed）、`pausedReason`（BuildNote）、`schedule` + `timezone`（按时间）或 `check` + `ontologyId` + `ontologyName`（按条件）、`nextAt`、`last`（最近一次：`at`、`status`、`count` / `summary`、`note`）、`createdBy`、`createdByName`、`mine`、`canManage`、`recipients`（按时间：人数） |
-| GET | `/automations/:id` | 详情：列表一行 + 按时间的 `def`（`instruction`、`schedule`、`timezone`、`recipients` 与 `recipientNames`、`saveToLibrary`、`writes`、`startsAt` / `endsAt`）、`runs`（最近 30 次：`slotAt`、`status`、`manual`、`summary`、`recipients`、`assetId` / `assetName`（存进资产库的报告）、`sessionId`（只给创建者）、`note`、`waiting`（运行在等确认））、`visibility`、`sharedWith`、`canShare`；按条件的 `ruleRuns`（同 `GET /ontology/rules/:id/runs`）。看不到 404 |
-| POST | `/automations/:id/pause` · `/resume` | 暂停 / 恢复（按时间：要编辑权限；创建者离开或只能查看时，能管理的人恢复 = 接管，改由自己的身份运行；按条件：同 `PATCH /ontology/rules/:id { status }`）→ `{ id, status, nextAt }` |
-| POST | `/automations/:id/run` | 按时间：立刻运行一次（编辑权限；以创建者身份；计入每天的额度；上一次还在跑 409）→ `{ id, runId, status }`。按条件：立刻检查一次（创建者或本体编辑者；暂停的 409「先恢复再检查」）——把这条规则的下一次检查挪到现在，由定时任务照常检查 |
-| PATCH | `/automations/:id` | 改按时间的（编辑权限）：`{ title?, instruction?, schedule?, recipients?, saveToLibrary?, endsAt? }`；按条件的 400（在对话里修改） |
-| DELETE | `/automations/:id` | 按时间：彻底删除（管理权限；定义、运行记录与定时任务一起删，存进资产库的报告保留）。按条件：同 `DELETE /ontology/rules/:id` |
+| GET | `/automations` | `{ items: AutomationListItem[], counts: { all, mine, active, paused }, attention? }`：按时间的（看得到的 `automation` 资产）+ 和自己有关的自动规则。一行：`id`、`trigger`（time / condition）、`title`、`description`（每次做什么的第一行 / 规则句子去掉开头的「每天 09:00 检查：」整段，`shared/ontology/rules.ts` 的 `ruleConditionText`：时间里的冒号不算前缀结尾，全角 / 半角冒号都认）、`status`（active / paused / expired / snoozed）、`pausedReason`（BuildNote）、`schedule` + `timezone`（按时间）或 `check` + `ontologyId` + `ontologyName`（按条件）、`nextAt`、`last`（最近一次：`at`、`status`、`count` / `summary`、`note`）、`createdBy`、`createdByName`、`mine`、`canManage`、`recipients`（按时间：人数）。`attention`（只给工作空间所有者，有才带）：看不到、也没人能运行的暂停自动化（创建者降为查看者 / 离开、资产没交给能运行的人），每项只有 `id`、`title`、`createdBy`、`createdByName`、`pausedReason`、`pausedAt`——不含每次做什么 |
+| GET | `/automations/:id` | 详情：列表一行 + 按时间的 `def`（`instruction`、`schedule`、`timezone`、`recipients` 与 `recipientNames`、`saveToLibrary`、`writes`、`startsAt` / `endsAt`）、`runs`（最近 30 次：`slotAt`、`status`、`manual`、`summary`、`recipients`、`assetId` / `assetName`（存进资产库的报告）、`sessionId`（只给创建者）、`note`、`waiting`（运行在等确认））、`visibility`、`sharedWith`、`canShare`；按条件的 `ruleRuns`（同 `GET /ontology/rules/:id/runs`）。看不到 404；`attention` 里的给工作空间所有者返回只有元信息的 `{ …attention 一项, trigger: "time", status: "paused", restricted: true }` |
+| POST | `/automations/:id/pause` · `/resume` | 暂停 / 恢复（按时间：要编辑权限；创建者离开或只能查看时，能管理的人恢复 = 接管，改由自己的身份运行；已过有效期的在有效期内还有下一次时照常恢复，否则 409；`attention` 里的工作空间所有者恢复 409 `takeover_required`（先接管）；按条件：同 `PATCH /ontology/rules/:id { status }`）→ `{ id, status, nextAt }` |
+| POST | `/automations/:id/takeover` | 按时间：接管——资产所有者与运行身份换成自己，清掉「创建者离开 / 只能查看」的暂停原因（状态不变，看过要求再恢复）；原创建者 / 原所有者还在的保留查看、收到 `automation_takeover` 通知；审计 `automation.takeover`。谁能：能管理它的人（创建者不能运行它时，否则 409）；工作空间所有者（`attention` 里的）。查看者 403，看不到的 404 → `{ id, status, nextAt }` |
+| POST | `/automations/:id/run` | 按时间：立刻运行一次（编辑权限；以创建者身份；计入每天的额度——按自动化时区的本地日；上一次还在跑 409）→ `{ id, runId, status }`；没跑成（`status` 为 skipped / failed）时多 `reason`（quota / credits / member_left / viewer / start_failed / failed）与 `message`（按请求语言的一句话）。按条件：立刻检查一次（创建者或本体编辑者；暂停的 409「先恢复再检查」）——把这条规则的下一次检查挪到现在，由定时任务照常检查 |
+| PATCH | `/automations/:id` | 改按时间的（编辑权限）：`{ title?, instruction?, schedule?, recipients?, saveToLibrary?, endsAt? }`；已过有效期的延长 `endsAt` 后回到运行中（排好下一次），只改别的字段时有效期原样保留；按条件的 400（在对话里修改） |
+| DELETE | `/automations/:id` | 按时间：彻底删除（管理权限；工作空间所有者也能删 `attention` 里的，通知原创建者；定义、运行记录与定时任务一起删，存进资产库的报告保留）。按条件：同 `DELETE /ontology/rules/:id` |
 
-bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知多两种：`automation`（`data.status` done / failed / skipped、`summary`、`note`、`reportId`、创建者的带 `sessionId`）、`automation_paused`（`data.reason` failed / member_left / viewer / expired、`note`），`assetId` 是自动化 id。资产类型多 `automation`（`GET /assets?kind=automation`）。
+bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知多三种：`automation`（`data.status` done / failed / skipped / missed、`summary`、`note`（补跑完成的带「之前错过的 N 次没有补跑」）、`reportId`、创建者的带 `sessionId`）、`automation_paused`（`data.reason` failed / member_left / viewer / expired、`note`；第 3 次失败只发这一条）、`automation_takeover`（别人接管了你建的自动化；`data.deleted` 为 true 是工作空间所有者删除了它），`assetId` 是自动化 id。失败 / 跳过 / 错过 / 暂停发给资产当前所有者与创建者里还在工作空间的；没人能运行时暂停通知再发给工作空间所有者。资产类型多 `automation`（`GET /assets?kind=automation`）。
 
 ## 评审单（仅登录）
 
@@ -498,17 +502,17 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。`q` 匹配名称与描述，名称另按「去掉空格」再比一次（「双11」找得到「双 11 投放」）；⌘K 的资产结果就是 `q` 加 `kind=folder,page,file,app,message,table`、`limit=6`。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录（目录不存在、在回收站里、不是目录或看不到时 404「找不到这个目录」、`code: "folder_not_found"`，界面显示「找不到这个目录」与「返回资产库」）；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。`q` 匹配名称、描述、文件名、页面正文与存下的消息正文，名称另按「去掉空格」再比一次（「双11」找得到「双 11 投放」）；⌘K 的资产结果就是 `q` 加 `kind=folder,page,file,app,message,table`、`limit=6`。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
-| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent） |
+| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent）。同一条消息同一个人只存一份：已经存过且不在回收站时返回那一份（200），新存的是 201 |
 | GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
-| GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
+| GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除；已经在回收站里时普通 `DELETE` 是无操作（返回 `{ ok: true, purged: false }`，重复点、并发两次都不会变成彻底删除）；彻底删除目录只删目录本身与和它一起进回收站的内容，之前单独移进回收站的留在回收站、放回根目录 |
 | POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |
 | GET / DELETE | /assets/trash/count、/assets/trash | 回收站里自己的条数 / 清空 |
 | GET / PUT | /assets/:id/sharing | 分享设置（需要管理权限）：`{ visibility: "private" \| "view" \| "edit", grants: [{ userId, permission }], notifyMembers? }`，PUT 整体替换授权；目录上的授权对其中所有内容生效 |
-| POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权 |
-| GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启 |
+| POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权：资产所有者本人，或工作空间所有者转他看得到的（分享出来的、配置类）资产；成员的私有内容所有者转不了（403 `private_transfer_author_only`，成员离开时在「移出成员」里交接），目录连同内容转时所有者看不到的私有内容不跟着转；工作空间所有者不能把别人的资产转给自己 |
+| GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启；应用的链接只有作者能建、撤销（被授予管理权限的别人 403），别人以前建的应用链接打开时失效 |
 | DELETE | /assets/:id/links/:linkId | 撤销链接 |
 | GET | /assets/:id/rows?offset=&limit= | 应用键值存储的行（`{ key, value, size, updatedAt }`） |
 | GET | /assets/:id/table | 结构化数据表：`{ kind: "table", appRef, name, title, description, scope, primaryKey, rowPolicy, columns, unique, rows, maxRows, retired, canEdit, canEditAll }`（`unique` 是组合唯一 `[[列, 列], …]`，单列唯一在列上）；键值存储返回 `{ kind: "kv" }` |
@@ -516,15 +520,17 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | POST | /assets/:id/table/rows | `{ row }` 新增一行（编辑权限；按结构校验，`code` / `details` 同应用的 `tables.insert`；撞唯一约束 409 `unique_violation`、`details.columns`），审计 `table.row.insert` |
 | PATCH / DELETE | /assets/:id/table/rows/:rowId | `{ patch, expectedUpdatedAt? }` 修改 / 删除一行（编辑权限；`rowPolicy: creator` 的共享表只有管理者能改别人的行），审计 `table.row.update` / `table.row.delete` |
 | GET | /assets/:id/table/export.csv?q= | 导出 CSV：`q` 是 `{ where?, sort? }` 的 JSON；列头用列标题，UTF-8 带 BOM，最多 `APP_TABLE_MAX_ROWS` 行；审计 `table.export` |
-| GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本） |
+| GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本）。`sha` 只能是这个资产当前或历史版本里的；这一版的作者里要有人真的存过这份正文（`blob_holders`，见 [DATABASE.md](DATABASE.md)），否则 404——内容寻址存储里知道 sha 不等于能读 |
 | GET / POST | /assets/:id/preview | 项目预览状态 / 启动（`?restart=1` 重启） |
 | POST | /assets/:id/publish、/assets/:id/unpublish | 把 HTML 页面或项目包发布为应用 / 下线 |
 | POST | /links/:token/open | 登录用户打开工作空间链接，返回 `{ workspaceId, assetId, kind }` |
 | GET | /public/links/:token[/file] | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
 | GET | /workspace/people | 工作空间成员（分享选人用，仅登录） |
-| GET | /notifications?cursor=&limit= | 站内通知，新的在前 |
+| GET | /notifications?cursor=&limit= | 站内通知，新的在前。`assetAvailable` 按「当前用户此刻能不能打开」算；打不开时 `unavailable` 写原因：`deleted`（删了 / 在回收站）、`no_access`（撤销了分享、换了角色看不到了） |
 | GET | /notifications/unread-count | 未读数 |
 | POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |
+
+资产库搜索（`GET /assets?q=`）不分大小写比对名称、描述，以及文件资产的文件名、页面正文、存下的消息正文（`%`、`_` 按字面）；回收站里的、看不到的不出现。
 
 ## 评估
 
@@ -539,9 +545,9 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限）。GET 另带 `defaultSetId`：这个 Agent 的默认评估集（新建时起草生成的用例写在这里；没有时 `null`），PUT 不改它 |
 | POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的测试用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
-| POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404 |
+| POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404；给的题里有重复（口径同下面的追加）只留第一条，返回值另带 `added`、`skipped` |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
-| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |
+| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集，另带 `added`、`skipped`。重复题不静默加：只差全角半角、大小写、空白、句末标点的题算同一道（`benchmarkKey`）。只加一条（含 `fromRunId`、`POST /evals/results/:id/to-set`）时与已有的题重复 409、`code: "duplicate_case"`、`details: { index, caseId }`（「评估集里已经有这道题（第 N 条）」）；导入多条时跳过与已有题或批内前面重复的，`skipped` 是跳过的条数（界面提示「已导入 N 条，跳过 M 条评估集里已有的题」） |
 | PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, expectedUi?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
 | DELETE | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
 | GET | /evals/runs?agentId=&kind=&status=&cursor=&limit= | 评估任务（新的在前，游标分页）：`{ items, nextCursor, total? }`；`kind` 为 records / dataset / auto，`status` 为 running / completed / cancelled；`limit` 默认 50、最多 100 |
@@ -568,7 +574,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 - 归一化：NFKC（全角半角、兼容字符）、小写、平假名转片假名（「えいぎょう」找得到「エイギョウ」）、去掉空白与常见标点。
 - 拼音：只匹配**名称**的全拼与首字母（「客服助手」→ `kefuzhushou` / `kfzs`），描述与其他字段不走拼音。拼音库（`pinyin-pro`）按需加载：第一次输入英文字母时才下载（单独的分包，约 140KB gzip），加载完成前退回普通匹配。
 - 打分：名称 > 拼音 > 描述 > 其他关键词（邮箱、路径、标签）；同一字段里 完全相同 > 前缀 > 词首 > 包含。多个关键词用空格分开，全部命中才算（AND）。搜索时按得分排序，同分保持原来的顺序。
-- 服务端的资产库搜索（`GET /assets?q=`）仍是名称与描述的 `LIKE`（名称另按去掉空格比一次），不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
+- 服务端的资产库搜索（`GET /assets?q=`）是名称、描述、文件名、页面正文、消息正文的 `LIKE`（名称另按去掉空格比一次），不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
 
 ## 应用与商店（仅登录）
 

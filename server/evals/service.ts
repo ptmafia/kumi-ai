@@ -15,7 +15,7 @@ import { msg } from "../../shared/i18n/index.ts";
 import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
-import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
+import { INSTANCE_ID, RUNNING_STATUSES, instanceIdConflictSeen, instanceProcessStartedAt, startupObservationPending } from "../engine/instance";
 import { CREDITS_STOP_REASON, TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
@@ -24,7 +24,7 @@ import { casePassed, scoreCase, type EvalCase, type MetricResult, type MetricSpe
 import { recordOfRun } from "./records";
 import { baselineOf, compareScores, tallyTones, type CaseBaseline, type ScoreCompare, type ToneTally } from "../../shared/eval-compare.ts";
 import { EVAL_SESSION_PREFIX } from "../../shared/session-kind.ts";
-import { BENCHMARK_ORIGINS } from "../../shared/ontology/answerability.ts";
+import { BENCHMARK_ORIGINS, benchmarkKey } from "../../shared/ontology/answerability.ts";
 import { ASSUMPTION_DISCLOSURE, CASE_TIMEOUT_ERROR, EXPECTED_UI_MAX, expectedUiError, type UiObserved } from "../../shared/eval-ui.ts";
 import { GOLDEN_SETS, goldenSet } from "./golden";
 import { GATE_METRIC_KEYS, gateApplies } from "../../shared/eval-gate.ts";
@@ -219,15 +219,24 @@ const normalizeCases = (cases: unknown): EvalSetCase[] => {
 /** 范例评估集的列表（名称与说明是中文源文案，界面按语言显示） */
 export const listGoldenSets = () => GOLDEN_SETS.map((g) => ({ id: g.id, name: g.name, description: g.description, cases: g.cases.length }));
 
-export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[]; golden?: string }): Promise<Resource> {
+export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[]; golden?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   // 从范例导入：用例照抄范例（再走一遍同样的校验）
   const golden = b.golden ? goldenSet(b.golden) : undefined;
   if (b.golden && !golden) fail(404, "范例评估集不存在");
-  const cases = normalizeCases([...(golden?.cases ?? []), ...(b.cases ?? [])]);
+  const all = normalizeCases([...(golden?.cases ?? []), ...(b.cases ?? [])]);
+  // 同一题只留第一条（同 appendEvalSetCases 的 benchmarkKey 口径；稳定性 M21 复测：新建时给的题里有重复）
+  const seen = new Set<string>();
+  const cases = all.filter((c) => {
+    const key = benchmarkKey(c.input);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const a = await createAsset(ctx, "evalset", b.name.trim().slice(0, 120), { cases, description: (b.description ?? "").slice(0, 2000) });
   const { toResource } = await import("../store");
-  return toResource(a);
+  return { ...toResource(a), added: cases.length, skipped: all.length - cases.length };
 }
 
 export async function getEvalSet(ctx: Context, id: string): Promise<Resource & { data: { cases: EvalSetCase[] } }> {
@@ -242,15 +251,36 @@ export async function saveEvalSetCases(ctx: Context, id: string, cases: unknown[
   return toResource(await updateAsset(ctx, set.id, { data: { cases: normalizeCases(cases), description }, kind: "evalset" }, { need: "edit" }));
 }
 
-/** 追加用例：读改写在事务里、锁住工作空间行，并发的「加入评估集」不会互相覆盖 */
-export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[]): Promise<Resource> {
+/** 加一条已有的题（同 benchmarkKey：全角 / 大小写 / 句末标点 / 多余空白不算不同）：拒绝时的错误代码 */
+export const DUPLICATE_CASE = "duplicate_case";
+
+/**
+ * 追加用例：读改写在事务里、锁住工作空间行，并发的「加入评估集」不会互相覆盖。
+ * 重复题不静默加（稳定性 M21）：duplicates = "reject"（加一条 / 从运行记录加入）时 409 并说明是第几条；
+ * "skip"（导入多条、起草生成）跳过与已有题或批内前面重复的，返回 added / skipped 给界面提示。
+ */
+export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[], o: { duplicates?: "reject" | "skip" } = {}): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   return transaction(async () => {
     await lockTree(ctx.workspaceId);
     const set = await getEvalSet(ctx, id);
-    const current = set.data.cases ?? [];
-    if (current.length + add.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
-    return saveEvalSetCases(ctx, id, [...current, ...add]);
+    const current: EvalSetCase[] = set.data.cases ?? [];
+    const seen = new Map<string, number>(current.map((c, i) => [benchmarkKey(c.input), i] as const));
+    const keep: unknown[] = [];
+    for (const c of add) {
+      const input = (c as { input?: unknown } | null)?.input;
+      const key = typeof input === "string" ? benchmarkKey(input) : "";
+      const at = key ? seen.get(key) : undefined;
+      if (at !== undefined) {
+        if (o.duplicates !== "skip") fail(409, "评估集里已经有这道题（第 {n} 条），可以直接编辑那一条", { n: at + 1 }, { code: DUPLICATE_CASE, details: { index: at, caseId: current[at]?.id ?? null } });
+        continue;
+      }
+      if (key) seen.set(key, current.length + keep.length);
+      keep.push(c);
+    }
+    if (current.length + keep.length > CASES_MAX) fail(400, "评估集最多 {n} 条用例", { n: CASES_MAX });
+    const saved = keep.length ? await saveEvalSetCases(ctx, id, [...current, ...keep]) : set;
+    return { ...saved, added: keep.length, skipped: add.length - keep.length };
   });
 }
 
@@ -808,7 +838,7 @@ const baselineOfRow = (row: EvalResultRow): CaseBaseline | undefined =>
  * 闭环：一条评估结果变成评估集用例。没给期望输出时，只有这次评估通过才用这次回答当期望输出——
  * 低分回答当标准会让「正确性」奖励错误（K-16）。用例记下这次的分数，回归时逐条对比（K-18）。
  */
-export async function resultToSet(ctx: Context, resultId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
+export async function resultToSet(ctx: Context, resultId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   const row = await repo(EvalResults).findOne({ where: { id: resultId, workspaceId: ctx.workspaceId } });
   if (!row) fail(404, "评估结果不存在");
@@ -833,7 +863,7 @@ export async function resultToSet(ctx: Context, resultId: string, b: { setId: st
  * 闭环：直接把一次运行记录加入评估集。不知道这次回答好不好，所以不默认当期望输出（K-16）；
  * 这次运行评过分的话，用最近一次的分数作基线（K-18）。
  */
-export async function runToSet(ctx: Context, runId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
+export async function runToSet(ctx: Context, runId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   const rec = await recordOfRun(ctx, runId);
   if (!rec.input) fail(400, "这次运行没有用户输入");
@@ -912,7 +942,7 @@ export async function createDraftEvalSet(ctx: Context, agentId: string, cases: {
   const current = (await repo(EvalPolicies).findOne({ where: { agentId, workspaceId: ctx.workspaceId } }))?.defaultSetId;
   if (current) {
     const existing = await getEvalSet(ctx, current).catch(() => null);
-    if (existing) return appendEvalSetCases(ctx, current, list);
+    if (existing) return appendEvalSetCases(ctx, current, list, { duplicates: "skip" });
   }
   const set = await createEvalSet(ctx, { name: name.slice(0, 120), description, cases: list });
   await transaction(async () => {
@@ -1154,6 +1184,27 @@ export function startEvalRunner(): () => void {
   };
 }
 
+/** 本进程是否已经接管过本实例号上一代进程遗留的评估条目（每个进程启动后做一次） */
+let ownLeftoverReclaimed = false;
+
+/**
+ * 启动时立即接管本实例号上一代进程遗留的「处理中」条目（稳定性审查 M1）：以前要等心跳过期（EVAL_STALE_MS，缺省 3 分钟）才放回队列。
+ * 认得出是遗留的：instanceId 是本实例、心跳停在本进程启动之前（本进程认领的条目心跳都晚于启动时刻）。别的实例的不动；
+ * 发现同一个 INSTANCE_ID 另有活进程时（instance.ts）也不动——那些可能是它正在处理的，交给心跳过期回收。
+ * 返回放回队列的条数（重试次数用完的直接记为出错）。
+ */
+export async function reclaimOwnLeftoverEvals(): Promise<number> {
+  if (instanceIdConflictSeen()) return 0;
+  const leftover = { status: "running", instanceId: INSTANCE_ID, heartbeatAt: LessThan(instanceProcessStartedAt()) };
+  const r = await repo(EvalResults).update({ ...leftover, attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null, heartbeatAt: null });
+  const dead = await repo(EvalResults).find({ where: leftover, select: { id: true, evalRunId: true } });
+  for (const d of dead) {
+    const u = await repo(EvalResults).update({ id: d.id, ...leftover }, { status: "error", error: msg("多次中断，已放弃"), finishedAt: now() });
+    if (u.affected) await refreshRun(d.evalRunId);
+  }
+  return r.affected ?? 0;
+}
+
 async function tick(): Promise<void> {
   timer = undefined;
   // 同一时刻只跑一个 tick：并发的 tick 各自按旧的空位认领，会超出并发上限（终审 I6）
@@ -1165,6 +1216,12 @@ async function tick(): Promise<void> {
   const seq = ++tickSeq;
   try {
     // 心跳过期的（实例崩溃 / 重启）放回队列；重试次数用完的记为出错
+    // 本实例上一代进程遗留的：启动后立即放回队列（等启动接管的观察结束——确认没有同 id 的活进程——再做，只做一次）
+    if (!ownLeftoverReclaimed && !startupObservationPending()) {
+      const n = await reclaimOwnLeftoverEvals();
+      ownLeftoverReclaimed = true;
+      if (n) console.warn(`[evals] 接着处理上次退出时没做完的 ${n} 条评估`);
+    }
     const stale = now() - STALE_MS;
     await repo(EvalResults).update({ status: "running", heartbeatAt: LessThan(stale), attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null, heartbeatAt: null });
     const dead = await repo(EvalResults).find({ where: { status: "running", heartbeatAt: LessThan(stale) }, select: { id: true, evalRunId: true } });

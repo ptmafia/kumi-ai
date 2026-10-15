@@ -104,6 +104,10 @@ test("文件正文回收：没有任何资产（含历史版本、回收站）�
   for (const [name, age] of [[h("a"), 10], [h("b"), 10], [h("c"), 10], [h("d"), 1], [h("e"), 10]] as const) await blob(dir, name, age);
   await blob(dir, h("f") + ".tmp-1-abc", 3);
   await blob(storeDir, h("9"), 100);
+  // 正文是直接写进目录的（模拟 storeAssetBytes）：登记持有人，文件资产才能引用它（产品稳定性审查 C1）
+  const { recordBlobHolder } = await import("../server/assets/blobs");
+  const { countRows } = await import("./helpers/db.ts");
+  for (const c of ["a", "b", "c"]) await recordBlobHolder(ctx, h(c));
   const file = await addResource(ctx, "artifact", "报告.pdf", { format: "file", content: "", fileName: "报告.pdf", mimeType: "application/pdf", size: 1, sha: h("a"), description: "", agentId: "", sessionId: "" } as any);
   await updateResource(ctx, file.id, file.name, { ...file.data, sha: h("b") }); // h("a") 只在历史版本里
   const app = await addResource(ctx, "artifact", "应用", { format: "app", content: "", bundleSha: h("e"), description: "", agentId: "", sessionId: "" } as any);
@@ -117,4 +121,6 @@ test("文件正文回收：没有任何资产（含历史版本、回收站）�
   assert.ok(!existsSync(join(dir, h("f") + ".tmp-1-abc")), "残留的临时文件删除");
   assert.ok(existsSync(join(storeDir, h("9"))), "商店快照不动");
   assert.ok(r.blobs >= 2, JSON.stringify(r));
+  assert.equal(await countRows("blob_holders", { workspaceId: "ws_ret", sha: h("c") }), 0, "正文删了，持有记录一并删");
+  assert.equal(await countRows("blob_holders", { workspaceId: "ws_ret", sha: h("a") }), 1, "还在的正文持有记录保留");
 });

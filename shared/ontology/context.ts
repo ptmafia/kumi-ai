@@ -95,7 +95,17 @@ export type ContextEntry = {
   why: ContextWhy[];
   /** 引用写法：「…」（来源：…，10/12 录入） */
   cite: string;
+  /** 这一条是用哪种语言写的（看标题与文字：有假名 = ja，有汉字 = zh，只有拉丁字母 = en）：同一条的中日两版分得清，改、删时不选错 */
+  lang?: "zh" | "ja" | "en";
 };
+
+/** 一段文字的语言（粗分）：有假名 = ja，有汉字 = zh，有拉丁字母 = en，都没有 = undefined */
+export function textLang(text: string): "zh" | "ja" | "en" | undefined {
+  if (/[\u3040-\u30ff]/.test(text)) return "ja";
+  if (/[\u4e00-\u9fff]/.test(text)) return "zh";
+  if (/[A-Za-z]/.test(text)) return "en";
+  return undefined;
+}
 
 /** 两段日期有没有重叠（空的结束 = 一直有效；空的开始 = 一直以来） */
 export function overlaps(a: { from?: string | null; to?: string | null }, b: { from: string; to: string }): boolean {

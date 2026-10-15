@@ -174,8 +174,8 @@ test("edit_context：改一条（确认卡写改前 / 改后）、删一条（�
   const ja = rows.find((x) => x.product === "リネンシャツ")!;
   const goal = (await live("goal"))[0];
   const r = await kumi("日文那条删掉，中文那条理由改成「库存充足、毛利高」，到 11/5 结束", [
-    call("e0", "edit_context", { changes: [{ id: goal.id, set: { direction: "越高越好" } }, { id: "nope", delete: true }, { id: zh.id, set: { product: "亚麻衬衫" } }] }),
-    call("e1", "edit_context", { changes: [{ id: zh.id, set: { 理由: "库存充足、毛利高", end_date: "2026-11-05" } }, { id: ja.id, delete: true }] }),
+    call("e0", "edit_context", { changes: [{ id: goal.id, title: "10 月 ROAS", set: { direction: "越高越好" } }, { id: "nope", title: "x", delete: true }, { id: zh.id, title: "亚麻衬衫", set: { product: "亚麻衬衫" } }] }),
+    call("e1", "edit_context", { changes: [{ id: zh.id, title: "亚麻衬衫", set: { 理由: "库存充足、毛利高", end_date: "2026-11-05" } }, { id: ja.id, title: "リネンシャツ", delete: true }] }),
   ]);
   const e0 = resultText(r.messages, "e0");
   assert.match(e0, /没出确认卡/);
@@ -190,7 +190,7 @@ test("edit_context：改一条（确认卡写改前 / 改后）、删一条（�
   assert.deepEqual(shown, [
     ["#1 · 「亚麻衬衫」 · 理由", "新品首发", "库存充足、毛利高"],
     ["#1 · 「亚麻衬衫」 · 结束日期", "2026-10-31", "2026-11-05"],
-    ["#2 · 「リネンシャツ」 · 删除", "商品：リネンシャツ；理由：新作の発売；开始日期：2026-10-01；结束日期：2026-10-31", null],
+    ["#2 · 「リネンシャツ」（日文） · 删除", "商品：リネンシャツ；理由：新作の発売；开始日期：2026-10-01；结束日期：2026-10-31", null],
   ]);
   assert.match(JSON.stringify(p.data.ontologyAction.warnings), /会删除 \{n\} 条/);
   const out = jsonOf(resultText(r.messages, "e1"));
@@ -200,6 +200,47 @@ test("edit_context：改一条（确认卡写改前 / 改后）、删一条（�
   // 工具登记：步骤名、内置工具名单
   const { BUILTIN_TOOL_NAMES } = await import("../shared/tool-names.ts");
   assert.ok(BUILTIN_TOOL_NAMES.has("edit_context"));
+});
+
+test("按时间查：没填日期的条目当长期有效照样给（why standing）；每类的条数和实际返回的一致，没返回的写清原因（不在这个时间段的列出标题和档期）；条目带语言提示", async () => {
+  const r = await kumi("记季节主题和代言人", [
+    call("d1", "define_context_type", { template: "season_theme" }),
+    call("d2", "define_context_type", { template: "spokesperson" }),
+    call("s1", "record_context", { type: "季节主题", entries: [{ theme: "城市通勤的轻松感", season: "2026 秋冬", start_date: "2026-10-01", end_date: "2026-12-31" }] }),
+    // 日文旧版没填起止日期
+    call("s2", "record_context", { type: "季节主题", entries: [{ theme: "都会の通勤をもっと軽やかに", season: "2026 秋冬" }], keepBoth: true }),
+    call("p1", "record_context", { type: "代言人", entries: [{ name: "林夏", products: "亚麻衬衫", start_date: "2026-10-20", end_date: "2026-11-30" }] }),
+    call("f", "find_context", { period: { from: "2026-10-01", to: "2026-10-15" }, types: ["季节主题", "代言人"] }),
+  ]);
+  const found = jsonOf(resultText(r.messages, "f"));
+  const themes = found.entries.filter((e: any) => e.type === "季节主题");
+  assert.deepEqual(themes.map((e: any) => e.title).sort(), ["城市通勤的轻松感", "都会の通勤をもっと軽やかに"].sort(), JSON.stringify(found.entries));
+  const ja = themes.find((e: any) => e.title === "都会の通勤をもっと軽やかに");
+  assert.equal(ja.lang, "ja");
+  assert.ok(ja.why.includes("standing"), "没填日期 = 长期有效");
+  assert.equal(themes.find((e: any) => e.title === "城市通勤的轻松感").lang, "zh");
+  const tt = found.types.find((t: any) => t.type === "季节主题");
+  assert.equal(tt.entries, 2);
+  assert.equal(tt.returned, 2);
+  const sp = found.types.find((t: any) => t.type === "代言人");
+  assert.equal(sp.entries, 1);
+  assert.equal(sp.returned, 0);
+  assert.match(sp.notReturned, /1 条不在这个时间段：「林夏」（10\/20–11\/30）/);
+  assert.ok(found.answerNotes.some((n: string) => /returned.*notReturned.*不等于没有/.test(n)), JSON.stringify(found.answerNotes));
+});
+
+test("edit_context 要写条目标题核对：id 和标题对不上（把中文版的 id 当成日文版）不出卡，退回写明这个 id 实际是哪一条；对上了卡上标出语言", async () => {
+  const rows = await live("season_theme");
+  const zh = rows.find((x) => x.theme === "城市通勤的轻松感")!;
+  const ja = rows.find((x) => x.theme === "都会の通勤をもっと軽やかに")!;
+  const r = await kumi("把日文旧版删掉", [
+    call("e0", "edit_context", { changes: [{ id: zh.id, title: "都会の通勤をもっと軽やかに", delete: true }] }),
+    call("e1", "edit_context", { changes: [{ id: ja.id, title: "都会の通勤をもっと軽やかに", delete: true }] }),
+  ], { approve: false });
+  const e0 = resultText(r.messages, "e0");
+  assert.match(e0, /没出确认卡：第 1 条的 id 是「城市通勤的轻松感」（中文），不是「都会の通勤をもっと軽やかに」/);
+  assert.equal(r.previews.length, 1);
+  assert.deepEqual(r.previews[0].preview.data.rows.map((x: any) => x.label), ["「都会の通勤をもっと軽やかに」（日文） · 删除"]);
 });
 
 test("可能重复的判定：中日两版、同名、数值都一样算；不同渠道的同额目标、同一天同一商品上的两件竞品动态、期间不同都不算", async () => {

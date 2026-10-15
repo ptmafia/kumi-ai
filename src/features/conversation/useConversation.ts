@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { api, apiFetch, del, patch, post, workspaceId } from "@/api";
 import { buildChip, buildIntentHint, buildOptionsFor } from "@/features/home/kumiBuild";
 import { useBuildGate } from "@/features/home/useBuildGate";
+import { freshBuild, staleBuild } from "./buildBadge";
 import type { AttachmentRef } from "../../../shared/attachments";
 import { onAppEvent } from "@/lib/appEvents";
 import type { AgentConfig, Bootstrap, Resource, Session, SessionBuild, SessionBuildKind } from "../../../shared/types";
@@ -481,8 +482,18 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     if (staleBootName !== null && bootName !== staleBootName) setStaleBootName(null);
   }, [bootName, staleBootName]);
   const title = sessionTitle(bootSession, detail?.session, staleBootName);
+  // 搭建标记取会话页与侧栏里较新的一份（演示走查：别处退出了搭建，侧栏已是「搭建」、页头还停在「第 3/5 步」）
+  const build = freshBuild(detail?.session.build, bootSession?.build);
+  const buildStale = !!detail && !live.running && staleBuild(detail.session.build, bootSession?.build);
+  const staleKey = buildStale ? JSON.stringify(bootSession?.build ?? null) : "";
+  useEffect(() => {
+    // 会话页这份过期了：重新拉一次会话，接上在别处写进来的内容（从本体页发布时的「已发布，现在就可以问」卡）
+    if (!staleKey) return;
+    void stream.reload().then(setDetail).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在侧栏那份变新时拉一次
+  }, [staleKey]);
   // 名字与归档状态以 bootstrap 为准（侧栏改名、归档后会话页跟着变）
-  const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), name: title } : null;
+  const session: Session | null = detail ? { ...detail.session, ...(bootSession ? { archived: bootSession.archived } : {}), ...(build !== undefined ? { build } : {}), name: title } : null;
   const agentOf = (id: string) => data.resources.find((r) => r.id === id) as Resource<AgentConfig> | undefined;
   const rawAgent = detail ? agentOf(detail.session.agentId) : undefined;
   // Kumi 会话：技能与模型按运行时同一规则补上（kumiView），/ 选择与推理深度才和实际运行一致

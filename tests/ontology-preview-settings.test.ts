@@ -51,3 +51,43 @@ test("模板变更确认卡：分群预览按同一批提交里的设置算，�
   assert.equal(slump.error, undefined, JSON.stringify(slump.error));
   assert.equal(typeof slump.count, "number");
 });
+
+const settingItems = async (session: string, changes: unknown[]) => {
+  const tc = { ctx: { ...ctx, trusted: false }, sessionId: session, runId: "run_" + session, labels: new Map(), approvalPolicy: new Map() } as any;
+  const p = await changesPreview(tc, { changes });
+  return ((p.data as any).groups as { section: string; items: any[] }[]).flatMap((g) => g.items.map((i) => ({ ...i, group: g.section })));
+};
+
+test("数据包设置的确认卡：显示业务名、技术名收进技术细节；改口径的设置放进「口径」组并写清影响（演示走查）", async () => {
+  const all = await settingItems("session_prev_set2", [
+    { op: "update", kind: "setting", name: "values.meta_conversion_action", value: "offsite_conversion.fb_pixel_purchase" },
+    { op: "update", kind: "setting", name: "values.shopify_low_stock_threshold", value: "3" },
+    { op: "update", kind: "setting", name: "values.meta_account_currency", value: "JPY" },
+  ]);
+  const conv = all.find((i) => i.name === "values.meta_conversion_action");
+  assert.equal(conv.group, "metric", "口径改动放进「口径」组");
+  assert.equal(conv.title, "Meta 购买转化的统计口径");
+  assert.equal(conv.setting.key, "meta_conversion_action");
+  assert.match(conv.setting.impact, /ROAS/);
+  assert.equal(conv.setting.default, "omni_purchase", "原来没填，按默认值算");
+  const business = conv.rows.filter((r: any) => !r.tech);
+  assert.deepEqual(business.map((r: any) => r.words?.after), [["Pixel 购买"]]);
+  assert.deepEqual(conv.rows.filter((r: any) => r.tech).map((r: any) => [r.field, r.after]), [["meta_conversion_action", "offsite_conversion.fb_pixel_purchase"]]);
+  const low = all.find((i) => i.name === "values.shopify_low_stock_threshold");
+  assert.equal(low.group, "metric");
+  assert.equal(low.title, "低库存阈值");
+  assert.match(low.setting.impact, /低库存款数/);
+  // 不改口径的设置（账户币种）照旧在「设置」组，也用业务名
+  const cur = all.find((i) => i.name === "values.meta_account_currency");
+  assert.equal(cur.group, "setting");
+  assert.equal(cur.title, "Meta 广告账户币种");
+  assert.equal(cur.setting.impact, undefined);
+});
+
+test("数据包设置写的就是默认值（空 → 默认）：写明数字不变，不当成口径改动吓人", async () => {
+  const all = await settingItems("session_prev_set3", [{ op: "update", kind: "setting", name: "values.meta_conversion_action", value: "omni_purchase" }]);
+  const conv = all.find((i) => i.name === "values.meta_conversion_action");
+  assert.equal(conv.group, "metric");
+  assert.equal(conv.setting.unchanged, true);
+  assert.match(conv.setting.impact, /数字不变/);
+});

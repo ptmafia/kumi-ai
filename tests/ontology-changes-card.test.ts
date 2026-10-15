@@ -203,6 +203,21 @@ test("评审项按分组（含拆出去的公共本体变更）；评审汇总 �
   assert.deepEqual(all.get("metric"), { verdict: "approve" });
 });
 
+test("界面模型：数据包设置显示业务名与取值的业务话；原来没填的写「默认（…）」；不露技术名（演示走查）", async () => {
+  const { itemTitle, settingSide } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
+  const base = changeItem(normalizeChange({ op: "update", kind: "setting", name: "values.meta_conversion_action", value: "omni_purchase" }), { published: null, before: null, after: null, layer: "core" });
+  const i = {
+    ...base,
+    title: "Meta 购买转化的统计口径",
+    section: "metric" as const,
+    setting: { key: "meta_conversion_action", label: "Meta 购买转化的统计口径", default: "omni_purchase", words: { omni_purchase: "全渠道购买" }, impact: "和默认值一样，只是写明：数字不变", unchanged: true as const },
+  };
+  assert.equal(itemTitle(i), "设置 · Meta 购买转化的统计口径");
+  assert.equal(settingSide(i, "before"), "默认（全渠道购买）");
+  assert.equal(settingSide(i, "after"), "全渠道购买");
+  assert.doesNotMatch(itemTitle(i) + settingSide(i, "before") + settingSide(i, "after"), /meta_conversion_action|omni_purchase/);
+});
+
 test("界面模型：标记（必须评审 / 会自动应用 / 已自动应用 / 需要所有者同意 / 评审结论）、依据一行、计数一行、取消勾选", async () => {
   const { itemPills, evidenceText, countsLine, itemTitle, toggleSkip, reviewItemTitle } = await import("../src/features/cards/bodies/ontologyChangesModel.ts");
   const pub = base();

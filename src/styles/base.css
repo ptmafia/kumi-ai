@@ -226,6 +226,14 @@
   white-space: normal;
   min-width: 8em;
 }
+/* 长文字格子（商品名、活动名，Messages.tsx 标 data-long）不管在哪一列都可以换行（演示走查：长商品名把表格右侧挤出可见范围） */
+.prose-chat th[data-long],
+.prose-chat td[data-long] {
+  white-space: normal;
+  min-width: 10em;
+  max-width: 22em;
+  overflow-wrap: anywhere;
+}
 .prose-chat th {
   text-align: left;
   color: var(--ink-3);

@@ -47,9 +47,9 @@ const textWidth = (v: unknown): number => {
  * 各列占多宽（百分比）：按表头与内容的长短分（复测 P2：活动名一列和「名次」一样宽，一个名字折 3–4 行，ROAS 列却很宽）。
  * 每列取表头与前 50 行里第二长的格子（去掉一个特别长的），限制在 4–32 个半角字之间；数字列的表头按最多 8 个半角字算（可以折行）。纯函数。
  */
-export function columnWidths(columns: TableColumn[], rows: TableRow[]): number[] {
+export function columnNeeds(columns: TableColumn[], rows: TableRow[]): number[] {
   const sample = rows.slice(0, 50);
-  const need = columns.map((c) => {
+  return columns.map((c) => {
     // 按显示出来的样子量（0.633702 显示成 0.63、137.2 显示成 ¥137.20）
     const digits = NUMERIC.has(c.type) ? columnDigits(sample.map((r) => r[c.key]), c.type, c.unit) : undefined;
     const cells = sample.map((r) => textWidth(NUMERIC.has(c.type) ? formatCell(r[c.key], c.type, c.unit, digits) : r[c.key])).sort((a, b) => b - a);
@@ -58,8 +58,37 @@ export function columnWidths(columns: TableColumn[], rows: TableRow[]): number[]
     // 数字列的表头可以折行（「ROAS（平台口径）」），按 8 个半角字算；数字本身不折
     return Math.max(4, Math.min(32, NUMERIC.has(c.type) ? Math.max(Math.min(head, 8), Math.min(body, 14)) : Math.max(head, body)));
   });
+}
+
+/** 一个半角字大约多宽（px，text-ui 13–14px）与单元格左右内边距（px-2） */
+const HALF_PX = 7.5;
+const CELL_PAD = 16;
+/** 短列（状态、渠道这类，不超过 8 个半角字）：不换行，至少留出整段文字的宽度 */
+export const SHORT_COL = 8;
+
+/**
+ * width（表格可用宽度，px）给了时：每列至少留出 min(内容, 8 个半角字) 的宽度，其余按比例分（演示走查：长商品名一列占满，
+ * 「状态」列只剩一个字宽，「在售」竖着折成两行）。没量到宽度（服务端渲染）时只按比例分。
+ */
+export function columnWidths(columns: TableColumn[], rows: TableRow[], width = 0): number[] {
+  const need = columnNeeds(columns, rows);
   const total = need.reduce((a, b) => a + b, 0) || 1;
-  return need.map((n) => Math.round((n / total) * 1000) / 10);
+  const pct = (px: number[]) => {
+    const sum = px.reduce((a, b) => a + b, 0) || 1;
+    return px.map((p) => Math.round((p / sum) * 1000) / 10);
+  };
+  if (!(width > 0)) return pct(need);
+  const min = need.map((n) => Math.min(n, SHORT_COL) * HALF_PX + CELL_PAD);
+  const minSum = min.reduce((a, b) => a + b, 0);
+  if (minSum >= width) return pct(min);
+  let px = need.map((n, i) => Math.max(min[i], (n / total) * width));
+  const over = px.reduce((a, b) => a + b, 0) - width;
+  if (over > 0) {
+    const flex = px.map((p, i) => p - min[i]);
+    const room = flex.reduce((a, b) => a + b, 0) || 1;
+    px = px.map((p, i) => p - (flex[i] / room) * over);
+  }
+  return pct(px);
 }
 
 /** 没找到出处的格子：数字照常显示，旁边标一个提示（只标这几个格子，整张卡片照常显示来源） */
@@ -94,7 +123,11 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
   const ids = useMemo(() => cardItems({ ...card, type: "table" } as typeof card).map((i) => i.id), [card]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const { shown, hidden } = visibleColumns(columns, width, select !== "none");
-  const widths = useMemo(() => columnWidths(shown, rows), [shown, rows]);
+  // 可用宽度：去掉选择列（w-9）与「更多」列（w-16）
+  const avail = width - (select !== "none" ? 36 : 0) - (hidden.length ? 64 : 0);
+  const widths = useMemo(() => columnWidths(shown, rows, avail), [shown, rows, avail]);
+  // 短的文字列（状态、渠道）不换行；数字列照旧可以折（金额带单位、没找到出处时前面还有提示图标，不换行会被裁掉）
+  const short = useMemo(() => new Set(columnNeeds(shown, rows).flatMap((n, k) => (n <= SHORT_COL && shown[k].type !== "link" && !NUMERIC.has(shown[k].type) ? [shown[k].key] : []))), [shown, rows]);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -178,7 +211,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                     </td>
                   )}
                   {shown.map((c) => (
-                    <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums")}>
+                    <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums", short.has(c.key) && "whitespace-nowrap")}>
                       {bad(i, c.key) && <Unverified />}
                       <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} />
                     </td>

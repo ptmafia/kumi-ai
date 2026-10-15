@@ -89,8 +89,30 @@ export function buildBadge(b: SessionBuild | Build | null | undefined): BuildBad
 export function buildListTag(b: SessionBuild | Build | null | undefined): string | null {
   if (!b) return null;
   if (b.active && b.paused) return t("build-tag::可继续");
-  return b.active ? t("build-tag::搭建中") : t("build-tag::搭建");
+  if (b.active) return t("build-tag::搭建中");
+  // 发布收尾退出的写「已发布」（演示走查：发布后侧栏仍是「搭建」，看着像还没完），与页头「本体已发布 · 5/5」一致
+  return b.outcome === "published" && viewOf(b.kind).published ? t("build-tag::已发布") : t("build-tag::搭建");
 }
+
+type Stamped = { active: boolean; startedAt?: number };
+
+/**
+ * 会话页（会话详情 + 运行事件）与侧栏（bootstrap，轮询 / 聚焦 / 别的窗口广播时刷新）各有一份搭建标记，取较新的一份。
+ * 会话页只在自己订阅的运行里收到 build_mode 事件：别的窗口发起的运行、从本体页发布（发布收尾退出时会话没有在跑的运行，不发事件）、
+ * 空闲退出，会话页都收不到，页头会停在「第 3/5 步」，侧栏却已经是退出后的样子（演示走查）。
+ * 规则：开始时间更晚的是新的一次搭建；同一次搭建里，退出是终态——有一边已经退出就用退出的那份；其余用会话页的（步数按事件更新得更及时）。
+ */
+export function freshBuild<B extends Stamped>(page: B | null | undefined, list: B | null | undefined): B | null | undefined {
+  if (!list) return page;
+  if (!page) return list;
+  const a = page.startedAt ?? 0;
+  const b = list.startedAt ?? 0;
+  if (a !== b) return b > a ? list : page;
+  return page.active && !list.active ? list : page;
+}
+
+/** 会话页这份已经过期（侧栏那份更新）：要重新拉一次会话（接上「已发布」卡等在别处写进会话的内容） */
+export const staleBuild = <B extends Stamped>(page: B | null | undefined, list: B | null | undefined): boolean => !!list && freshBuild(page, list) === list && list !== page && JSON.stringify(list) !== JSON.stringify(page);
 
 /** 会话列表标签的悬停补充：暂停时「搭建已暂停，发消息接着搭」；其余 null */
 export function buildListHint(b: SessionBuild | Build | null | undefined): string | null {

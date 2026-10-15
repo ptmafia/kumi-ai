@@ -244,6 +244,36 @@ test("服务端生成的卡片按界面语言重写标题（N9a-2）：本体动
   assert.equal(localizeServerCard(card({})).title, "调整日预算");
 });
 
+test("表格的短列（状态）留够整段文字的宽度、不换行（演示走查：「在售」被竖着折成两行）；420 与 1280 宽都一样", () => {
+  const cols = [
+    { key: "title", label: "商品", type: "text" as const },
+    { key: "status", label: "状态", type: "text" as const },
+    { key: "price", label: "价格", type: "currency" as const },
+    { key: "qty", label: "可售数量", type: "number" as const },
+  ];
+  const rows = [
+    { title: "VIVAIA Regina Pro 尖头平底鞋（经典黑 · 防水再生材料 · 软底舒适）", status: "在售", price: 139, qty: 128 },
+    { title: "VIVAIA Margot 2.0 方头玛丽珍鞋（燕麦色 · 可机洗针织鞋面）", status: "在售", price: 129, qty: 4 },
+    { title: "VIVAIA Aria 5° 尖头单鞋（樱花粉 · 轻量防滑大底）", status: "草稿", price: 119, qty: 0 },
+  ];
+  for (const width of [340, 1100]) {
+    const w = columnWidths(cols, rows, width);
+    assert.equal(Math.round(w.reduce((a, b) => a + b, 0)), 100);
+    const statusPx = (w[1] / 100) * width;
+    // 「在售」两个全角字 ≈ 28px，加左右内边距 16px
+    assert.ok(statusPx >= 44, `${width} 宽时「状态」列只有 ${statusPx.toFixed(1)}px：${w}`);
+    assert.ok(w[0] > w[1], `商品名仍是最宽的列：${w}`);
+  }
+  // 短列不换行
+  const html = render(details({ type: "table", title: "t", data: { columns: cols, rows } }));
+  const statusCells = [...html.matchAll(/<td class="([^"]*)">(在售|草稿)<\/td>/g)].map((m) => m[1]);
+  assert.equal(statusCells.length, 3, html.slice(0, 400));
+  for (const c of statusCells) assert.match(c, /whitespace-nowrap/);
+  assert.doesNotMatch([...html.matchAll(/<td class="([^"]*)">VIVAIA/g)].map((m) => m[1]).join(" "), /whitespace-nowrap/, "长商品名照常换行");
+  // 数字列照旧可以折（带单位、没找到出处的提示图标，不换行会被裁掉）
+  for (const m of html.matchAll(/<td class="([^"]*tabular-nums[^"]*)"/g)) assert.doesNotMatch(m[1], /whitespace-nowrap/);
+});
+
 test("表格列宽按内容分（复测 P2：活动名一列和「名次」一样宽，名字折 3–4 行）：名字列最宽，名次、金额列窄", () => {
   const cols = [
     { key: "rank", label: "名次", type: "number" as const },

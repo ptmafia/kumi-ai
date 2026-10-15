@@ -385,3 +385,16 @@ test("集成动作（P1 N3）：两个广告包各带暂停 / 恢复 / 调整日
   // 再合并一次不重复绑定
   assert.equal(mergeDefs(merged, frag("meta")).actions.find((a) => a.name === "pause_campaign")!.integration!.length, 2);
 });
+
+test("广告包只带自己平台的字段（演示走查：只接了 Meta，重新套用时变更卡冒出「广告活动 · 预算编号（Google Ads）」）", () => {
+  const campaignProps = (d: OntologyDef) => d.types.find((t) => t.name === "campaign")!.properties.map((p) => p.name);
+  assert.ok(!campaignProps(frag("meta")).includes("budget_id"), "预算编号只有 Google Ads 有");
+  assert.ok(campaignProps(frag("google_ads")).includes("budget_id"));
+  // 只接 Meta 的公共本体（不带预算编号）：再套一次 Meta 包没有任何变更
+  const core = mergeDefs(emptyDef(), frag("meta"));
+  const camp = core.types.find((t) => t.name === "campaign")!;
+  camp.properties = camp.properties.filter((p) => p.name !== "budget_id");
+  assert.deepEqual(mergeFragment(core, frag("meta")), []);
+  // 两个都接时照样有（Google Ads 调整日预算要用）
+  assert.ok(campaignProps(mergeDefs(core, frag("google_ads"))).includes("budget_id"));
+});

@@ -30,6 +30,12 @@ export type PackSetting = {
   help: string;
   required: boolean;
   default?: string;
+  /** 改它会改指标的算法（口径）：确认卡把它放进「口径」组，写清影响 */
+  metric?: true;
+  /** 改了以后影响什么（msg 源文案，确认卡上写） */
+  impact?: string;
+  /** 取值的业务话（msg 源文案；确认卡不露平台字段名，原值收进技术细节） */
+  words?: Record<string, string>;
   /** 可以从标准读动作的结果里选：items 指向列表，value / label 是每一项上的取值 */
   from?: { action: string; items: string; value: MapExpr; label: MapExpr };
 };

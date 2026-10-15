@@ -55,6 +55,9 @@ export const metaPack: PlatformPack = {
       help: msg("按哪一种购买算转化：全渠道购买（默认）、网站购买或 Pixel 购买。只能选一种，几种不能相加。"),
       required: true,
       default: "omni_purchase",
+      metric: true,
+      impact: msg("Meta 的转化数、转化价值和 ROAS（平台口径）都按新的口径算，以前的数字也会跟着变"),
+      words: { omni_purchase: msg("全渠道购买"), purchase: msg("网站购买"), "offsite_conversion.fb_pixel_purchase": msg("Pixel 购买") },
     },
     {
       key: "meta_account_currency",

@@ -428,3 +428,33 @@ test("技能说明：应用授权按集成标识（slug）记录（删后同名�
   assert.match(app, /授权按集成标识记录（规则见 integration-creator 技能第 4 步）/);
   assert.match(creator, /`DELETE` \/ `PUT` \/ `PATCH` 必须是 `write`/);
 });
+
+test("save_integration 改已发布的集成：结果明确说已发布、保存即生效、不用再发布；草稿才提示去发布（演示走查：已发布的集成被说成草稿）", async () => {
+  const agent = await makeAgent(ALICE);
+  const tc = await runTc(alice, agent.id);
+  const { save_integration } = await toolsOf(tc);
+  const d = def();
+  const created = json(await run(save_integration, tc, { name: "已发布平台", ...d }));
+  assert.equal(created.published, false);
+  assert.match(created.note, /草稿/);
+  assert.match(created.note, /发布/);
+  // 人在界面里连好、发布
+  await setCredential(alice, created.id, "user", { token: "alice-t" });
+  const { updateResource } = await import("../server/store");
+  const r = await resource(alice, created.id, "integration");
+  await updateResource(alice, created.id, r.name, { ...r.data, status: "ready" });
+  const updated = json(await run(save_integration, tc, { id: created.id, ...d, description: "补了读取动作" }));
+  assert.equal(updated.status, "ready");
+  assert.equal(updated.published, true);
+  assert.match(updated.note, /已发布/);
+  assert.match(updated.note, /已生效/);
+  assert.match(updated.note, /不要再请用户发布/);
+  assert.doesNotMatch(updated.note, /是草稿|点「发布」/);
+});
+
+test("技能说明：请用户发布只针对草稿；改的是已发布的集成时，保存即生效，不要再请用户发布", () => {
+  const creator = BUILTIN_SKILLS[INTEGRATION_CREATOR_NAME]["SKILL.md"];
+  assert.match(creator, /改的是已发布的集成/);
+  assert.match(creator, /保存后马上按新定义生效/);
+  assert.doesNotMatch(creator, /`save_integration` 只保存草稿/);
+});

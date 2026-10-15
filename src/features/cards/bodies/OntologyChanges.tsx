@@ -18,7 +18,7 @@ import { CompareLine, useCompare } from "@/features/ontology/CompareLine";
 import { SayMsg } from "@/features/ontology/parts";
 import { msgSay } from "@/features/ontology/readable";
 import { useCardEnv } from "../CardImage";
-import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, ownerAssignLine, ownerUnmatchedLine, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
+import { autoAppliedLine, countsLine, evidenceParts, itemPills, itemTitle, markOf, measureText, rowSide, rowValue, sectionTitle, settingSide, ownerAssignLine, ownerUnmatchedLine, segmentHitLine, segmentUsageLine, sentenceWithKnobs, skippedOf, toggleAutoDimensions, toggleSkip, untitledConstraint } from "./ontologyChangesModel";
 import { PROPERTY_TYPE_LABEL } from "@/features/ontology/model";
 import { isDefaultCoreName } from "../../../../shared/ontology/core-titles.ts";
 import { segmentCount } from "@/features/ontology/api";
@@ -378,7 +378,13 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
                 <div key={r.field} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
                   <dt className="text-ink-3">{t(r.field)}</dt>
                   <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 break-words text-ink-2">
-                    {i.op === "update" ? (
+                    {i.setting ? (
+                      <>
+                        <span data-user-content className="text-ink-3 line-through">{settingSide(i, "before")}</span>
+                        <ArrowRight aria-hidden className="size-3 shrink-0 self-center text-ink-4" />
+                        <span data-user-content>{settingSide(i, "after")}</span>
+                      </>
+                    ) : i.op === "update" ? (
                       <>
                         <span data-user-content className="text-ink-3 line-through">{rowSide(r, "before")}</span>
                         <ArrowRight aria-hidden className="size-3 shrink-0 self-center text-ink-4" />
@@ -392,6 +398,12 @@ function Item({ i, saved, autoApplied, args, editing, onArgs, skipped, actions }
               ))}
             </dl>
           )
+        )}
+        {i.setting?.impact && (
+          <p data-change-setting-impact className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">
+            <span className="text-ink-3">{t("影响")}</span>
+            <span className={cn("break-words", i.setting.unchanged ? "text-ink-2" : "text-warn-fg")}>{t(i.setting.impact)}</span>
+          </p>
         )}
         {i.detail?.formula && (
           <p data-change-formula className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-caption">

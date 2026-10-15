@@ -2882,5 +2882,13 @@ const dict: Record<string, string> = {
   "用系统用户 token 连接时，/me/adaccounts（list_ad_accounts）常常返回空列表：这不是没有账户，是这个 token 不按「我」列账户。列表是空的就请用户直接填广告账户编号（act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到），写进本体设置「Meta 广告账户」。": "When connected with a system user token, /me/adaccounts (list_ad_accounts) often returns an empty list. That doesn't mean there are no accounts; the token just doesn't list accounts \"for me\". If the list is empty, ask the user for the ad account ID (starts with act_, shown in the ad account settings in Meta Business Manager) and save it to the ontology setting \"Meta ad account\".",
   "已不在工作空间的成员": "a former workspace member",
   "一位成员": "a member",
+  "影响": "Impact",
+  "默认（{value}）": "Default ({value})",
+  "和默认值一样，只是写明：数字不变": "Same as the default, just written down: numbers don't change",
+  "Meta 的转化数、转化价值和 ROAS（平台口径）都按新的口径算，以前的数字也会跟着变": "Meta conversions, conversion value and ROAS (platform-reported) are all counted the new way, including past numbers",
+  "全渠道购买": "Omni-channel purchases",
+  "网站购买": "Website purchases",
+  "Pixel 购买": "Pixel purchases",
+  "「低库存款数」和库存提醒都按新的数算": "“Low-stock variants” and stock alerts use the new number",
 };
 export default dict;

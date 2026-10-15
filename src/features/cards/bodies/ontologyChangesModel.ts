@@ -85,11 +85,11 @@ export function countsLine(c: ChangeCounts, o: { saved?: boolean } = {}): string
 const SETTING_LABEL: Record<string, string> = { timezone: CHANGE_FIELD_LABEL.timezone, currency: CHANGE_FIELD_LABEL.currency, autoApply: msg("自动应用"), piiAccess: msg("能查看个人信息的人") };
 
 /** 一条的标题：「指标 · 预算合计」「属性 · 营销活动 · 主推渠道」「设置 · 时区」 */
-export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail">, title?: string): string {
+export function itemTitle(i: Pick<ChangeItem, "kind" | "owner" | "title" | "name" | "detail" | "setting">, title?: string): string {
   // 关系写成完整的句子（「关系 · 每个合作属于一个达人」），不只写「属于」
   const link = i.kind === "link" && i.detail?.link ? linkSentence({ ...i.detail.link, title: title ?? i.detail.link.title }) : null;
   // 验证规则没写名字：显示「（未命名验证规则）」（确认卡上有改名入口），不拿英文名或整段提示语当标题（走查 9）
-  const own = link ?? (i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名验证规则）")) : (title ?? (i.title || i.name)));
+  const own = link ?? (i.kind === "setting" && i.setting ? t(i.setting.label) : i.kind === "setting" && SETTING_LABEL[i.name] ? t(SETTING_LABEL[i.name]) : i.kind === "constraint" ? (title?.trim() || i.title || t("（未命名验证规则）")) : (title ?? (i.title || i.name)));
   return [t(CHANGE_KIND_NOUN[i.kind]), i.owner, own].filter(Boolean).join(" · ");
 }
 
@@ -129,6 +129,17 @@ export const rowValue = (v: string | null) => v ?? t("（空）");
 export function rowSide(r: Pick<ChangeRow, "before" | "after" | "words">, side: "before" | "after"): string {
   const w = r.words?.[side];
   return w?.length ? w.map((x) => t(x)).join(t("、")) : rowValue(r[side]);
+}
+
+/**
+ * 数据包设置的取值（演示走查：卡上露出 omni_purchase）：有业务话用业务话；原来没填、按默认值算的写「默认（全渠道购买）」
+ */
+export function settingSide(i: Pick<ChangeItem, "rows" | "setting">, side: "before" | "after"): string {
+  const r = i.rows.find((x) => !x.tech);
+  const v = r?.[side] ?? null;
+  const word = (x: string) => (i.setting?.words?.[x] ? t(i.setting.words[x]) : x);
+  if (v === null && side === "before" && i.setting?.default !== undefined) return t("默认（{value}）", { value: word(i.setting.default) });
+  return v === null ? rowValue(null) : word(v);
 }
 
 /** 验证规则还没有名字（确认卡上提示改名） */

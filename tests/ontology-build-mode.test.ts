@@ -62,6 +62,9 @@ test("页头标签：进行中 / 发布后 / 退出后；只有进行中才有�
   assert.equal(buildListTag({ kind: "ontology", active: true }), "搭建中");
   assert.equal(buildListTag({ kind: "ontology", active: false, outcome: "ended" }), "搭建");
   assert.equal(buildListTag(null), null);
+  // 发布收尾退出的（演示走查：发布后侧栏仍是「搭建」，看着像还没完）：写「已发布」，与页头「本体已发布 · 5/5」一致
+  assert.equal(buildListTag({ kind: "ontology", active: false, outcome: "published", step: 5, total: 5 }), "已发布");
+  assert.equal(buildListTag({ kind: "app", active: false, outcome: "published" }), "已发布");
 
   assert.equal(buildListLabel({ kind: "ontology", active: true, target: { name: "DTC 投放" } }), "搭建 · DTC 投放");
   assert.equal(buildListLabel({ kind: "ontology", active: false, outcome: "ended" }, "10 月复盘"), "搭建 · 10 月复盘", "侧栏没有名字时用会话名");
@@ -121,6 +124,33 @@ const nativeDef = () => {
 };
 const core = await getOntology(owner, "core");
 await saveDraft(owner, "core", { definition: nativeDef() as never, expectedDraftHash: core.data.draftHash });
+
+test("页头的搭建标记取会话页与侧栏里较新的一份（演示走查：发布后侧栏已是「搭建」，页头还停在「第 3/5 步」）", async () => {
+  const { freshBuild } = await import("../src/features/conversation/buildBadge.ts");
+  type B = import("../shared/types.ts").SessionBuild;
+  const building: B = { kind: "ontology", active: true, step: 3, total: 5, startedAt: 100 };
+  const published: B = { kind: "ontology", active: false, step: 5, total: 5, outcome: "published", startedAt: 100, endedAt: 200 };
+  // 会话页没收到退出事件（别的窗口发起的运行、从本体页发布、空闲退出）：侧栏那份已经退出 → 用侧栏的
+  assert.deepEqual(freshBuild(building, published), published);
+  assert.equal(buildBadge(freshBuild(building, published))!.text, "本体已发布 · 5/5");
+  // 会话页自己收到了退出事件、侧栏还没刷新：用会话页的
+  assert.deepEqual(freshBuild(published, building), published);
+  // 同一次搭建、都在进行中：会话页按事件更新步数，用会话页的
+  assert.deepEqual(freshBuild({ ...building, step: 4 }, building), { ...building, step: 4 });
+  // 退出后又「接着搭」（新的一次搭建，开始时间更晚）：用新的那份
+  const again = { ...building, step: 1, startedAt: 300 };
+  assert.deepEqual(freshBuild(again, published), again);
+  assert.deepEqual(freshBuild(published, again), again);
+  // 只有一边有
+  assert.deepEqual(freshBuild(undefined, building), building);
+  assert.deepEqual(freshBuild(building, undefined), building);
+  assert.equal(freshBuild(null, undefined), null);
+  // 会话页这份已经过期（要重新拉一次会话，接上「已发布」卡）
+  const { staleBuild } = await import("../src/features/conversation/buildBadge.ts");
+  assert.equal(staleBuild(building, published), true);
+  assert.equal(staleBuild(published, building), false);
+  assert.equal(staleBuild(building, building), false);
+});
 
 test("POST /ontology/assistant 已删除（本体搭建在 Kumi 会话里）", async () => {
   const r = await app.request("/ontology/assistant", "POST", {});

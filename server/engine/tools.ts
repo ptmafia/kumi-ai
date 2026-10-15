@@ -2234,7 +2234,7 @@ export async function compileTools(
       description:
         "新建或更新一个系统集成（按 integration-creator 技能的流程起草）。参数就是集成定义；传 id 是更新已有集成（带上完整定义，不是只传改动），每次保存留版本历史。" +
         "定义里不能有任何密钥（Authorization / Cookie / token / secret / key / password 一类的请求头或参数默认值会被拒绝），凭据由用户在界面里填。" +
-        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。新建的集成是草稿，更新保持原来的状态；发布由用户在集成详情里点「发布」。需要用户确认。",
+        "返回 connectUrl：把它给用户，请用户去那里填凭据或授权。新建的集成是草稿，发布由用户在集成详情里点「发布」；更新保持原来的状态——更新已发布的集成保存即生效，不用再发布（结果里的 published 写明）。需要用户确认。",
       parameters: saveIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2264,10 +2264,21 @@ export async function compileTools(
         }
         const conn = await connectionOf(ctx, saved);
         const publicUrl = String(process.env.KUMI_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+        // 已发布还是草稿要明说（演示走查：改已发布的集成后，模型照技能里「请用户发布」的套话说成了草稿）
+        const published = saved.data.status === "ready";
+        const statusNote = published
+          ? "这个集成已发布，新定义保存即已生效：用它的 Agent 和应用马上按新定义调用。不要再请用户发布，也不要说成草稿。"
+          : "这个集成是草稿：试调通过后，请用户到 connectUrl 的集成详情里点「发布」，发布后 Agent 和应用才能用。";
+        const nextNote = conn.connected
+          ? "接下来用 test_integration 逐个试调动作。"
+          : saved.data.credentialScope === "user"
+            ? "请用户打开 connectUrl，用「连接我的账号」连接自己的账号；连好后再用 test_integration 试调。"
+            : "请工作空间所有者打开 connectUrl 填写凭据或授权；连好后再用 test_integration 试调。";
         return textResult({
           saved: true,
           created: !old,
           ...brief(saved),
+          published,
           version,
           actions: saved.data.actions.map((a) => ({ name: a.name, method: a.method, effect: a.effect })),
           auth: saved.data.auth.type,
@@ -2278,11 +2289,7 @@ export async function compileTools(
           connectUrl: integrationConnectUrl(saved.id),
           // 客户端凭据没有授权页，不需要回调地址
           ...(saved.data.auth.type === "oauth2" && saved.data.auth.oauth?.grantType !== "client_credentials" ? { redirectUri: `${publicUrl || "<Kumi 访问地址>"}/api/integrations/oauth/callback` } : {}),
-          note: conn.connected
-            ? "已保存。接下来用 test_integration 逐个试调动作。"
-            : saved.data.credentialScope === "user"
-              ? "已保存。请用户打开 connectUrl，用「连接我的账号」连接自己的账号；连好后再用 test_integration 试调。"
-              : "已保存。请工作空间所有者打开 connectUrl 填写凭据或授权；连好后再用 test_integration 试调。",
+          note: `已保存。${statusNote}${nextNote}`,
         });
       },
     };

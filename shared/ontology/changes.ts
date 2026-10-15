@@ -463,6 +463,11 @@ export type ChangeItem = {
   under?: string;
   /** 指标：服务端自动加上的「按单个对象拆」维度（off = 用户在确认卡上取消了，参数 noAutoDimensions） */
   autoDimensions?: { name: string; title: string; off?: true }[];
+  /**
+   * 数据包设置（values.*，服务端按数据包补上）：label / impact / words 是 msg 源文案，界面用业务名，技术名（key、原值）收进技术细节；
+   * default = 原来没填、运行时按的默认值；unchanged = 写的就是默认值，数字不变
+   */
+  setting?: { key: string; label: string; impact?: string; default?: string; words?: Record<string, string>; unchanged?: true };
 };
 
 /** 度量写成业务话：「合作」的「费用」求和（类型、属性取业务名） */

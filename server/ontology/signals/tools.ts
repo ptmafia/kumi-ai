@@ -71,7 +71,7 @@ function collectView(r: CollectReport) {
   };
 }
 
-/** 运行时里有没有背景信息类型（有才给 find_background_info） */
+/** 运行时里有没有外部事件这类背景表（有才在 compute_metric 的同期提示里数条数） */
 export function hasBackground(rt: OntologyRuntime | InstanceRuntime | null | undefined): boolean {
   if (!rt) return false;
   const units = [...(rt.core ? [rt.core.def] : []), ...rt.scenarios.map((s) => s.def)];

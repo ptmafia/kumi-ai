@@ -618,7 +618,7 @@ async function runSource(
       retried = false;
       if (overLimit) {
         // 按页数切块时放大的页太大：先退回约定的页大小（一次），再走下面的拆日期、减半
-        if (size && sizeParam && pageSize && size > pageSize) {
+        if (dense && size && sizeParam && pageSize && size > pageSize) {
           size = pageSize;
           curSize = Math.min(curSize ?? size, size);
           adjusted.retries++;

@@ -540,5 +540,21 @@ const dict: Record<string, string> = {
   "{type}「{name}」": "{type} \"{name}\"",
   "提问「{title}」": "Question \"{title}\"",
   "一次提问": "A question",
+  // 删除工作空间（server/workspace-delete.ts、src/features/settings/DeleteWorkspace.tsx）
+  "全部会话与运行记录": "All conversations and run history",
+  "资产库里的文件、页面、应用与数据表；已发布的应用会停用": "Files, pages, apps, and data tables in the Library; published apps are disabled",
+  "本体、自动规则与自动化": "Ontologies, automated rules, and automations",
+  "模型连接、系统集成与它们的凭据": "Model connections, integrations, and their credentials",
+  "成员、邀请与 API Key：成员会立即失去访问": "Members, invites, and API keys: members lose access immediately",
+  "用量、账单与操作审计记录": "Usage, billing, and audit log records",
+  "输入工作空间名称确认": "Type the workspace name to confirm",
+  "请输入「{name}」": "Enter \"{name}\"",
+  "已删除工作空间「{name}」": "Deleted workspace \"{name}\"",
+  "删除工作空间「{name}」？": "Delete workspace \"{name}\"?",
+  "删除后不能恢复，下面这些会一起删除：": "This can't be undone. The following will be deleted:",
+  "删除中…": "Deleting…",
+  "删除工作空间": "Delete workspace",
+  "删除这个工作空间和里面的全部内容，不能恢复。只有所有者能删除。": "Delete this workspace and everything in it. This can't be undone. Only owners can delete a workspace.",
+  "audit::删除工作空间": "Deleted workspace",
 };
 export default dict;

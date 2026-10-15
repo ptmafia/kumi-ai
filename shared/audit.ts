@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   // 邮箱验证（server/email-verify.ts）：每个所在的工作空间各记一条，目标是这个用户
   "user.email.verified": msg("audit::验证邮箱"),
   "user.email.change": msg("audit::修改邮箱"),
+  // 删除工作空间（server/workspace-delete.ts）：工作空间自己的审计一起删了，这一条记在平台级（workspaceId = "_platform"）
+  "workspace.delete": msg("audit::删除工作空间"),
   "settings.sharing": msg("audit::修改分享设置"),
   "settings.publish": msg("audit::修改应用发布设置"),
   "settings.timezone": msg("audit::修改工作空间时区"),

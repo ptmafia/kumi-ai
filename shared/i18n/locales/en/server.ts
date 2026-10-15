@@ -706,5 +706,11 @@ const dict: Record<string, string> = {
   "时区不对：要写成 Asia/Shanghai 这样的时区名": "Invalid time zone: use a name like Asia/Shanghai",
   "排队的任务已经有 {n} 个了，请等前面的完成后再发": "There are already {n} tasks queued. Please wait for some to finish before sending more.",
   "上一条消息还在排队，开始后才能补充；也可以先停止，再重新发送": "Your previous message is still queued. You can add to it once it starts, or stop it and send again.",
+  // 删除工作空间（server/workspace-delete.ts、src/features/settings/DeleteWorkspace.tsx）
+  "有 {n} 个会话正在运行或等待确认（{names}），请先在会话里停止，再删除工作空间": "{n} conversations are running or waiting for confirmation ({names}). Stop them in the conversation first, then delete the workspace.",
+  "工作空间里有后台任务正在执行（自动化、自动规则检查或评估），请过几分钟再删除": "A background task is running in this workspace (an automation, automated rule check, or evaluation). Try deleting again in a few minutes.",
+  "这个工作空间还有在线付款的订阅，请先在「工作空间设置 → 套餐与账单」里取消订阅，再删除工作空间": "This workspace still has an online subscription. Cancel it in \"Workspace settings → Plans & billing\" first, then delete the workspace.",
+  "应用「{name}」没能下线：{error}，请稍后重试": "Couldn't take app \"{name}\" offline: {error}. Try again later.",
+  "输入的名称和工作空间名称不一致": "The name you entered doesn't match the workspace name",
 };
 export default dict;

@@ -5,6 +5,8 @@ import { ROLE_LABEL } from "@/app/permissions";
 import { PI_CORE_VERSION } from "@/lib/buildInfo";
 import { t } from "@/lib/i18n";
 import { SettingsHeader } from "./SettingsHeader";
+import { DeleteWorkspaceSection } from "./DeleteWorkspace";
+import { isOwner } from "@/app/permissions";
 
 /** 服务端在 settings 里带的存储信息（server/api.ts workspaceData）；旧服务端没有时按默认值说 */
 type Storage = { database: "sqlite" | "postgres"; retentionDays: number };
@@ -64,8 +66,11 @@ export function SandboxSection({ ready }: { ready: boolean }) {
   );
 }
 
-/** 设置 · 数据与存储（所有人能看）。自建部署的运维说明只给平台管理员看；其他人看到的是数据处理说明。 */
-export function DataPage({ data }: { data: Bootstrap }) {
+/**
+ * 设置 · 数据与存储（所有人能看）。自建部署的运维说明只给平台管理员看；其他人看到的是数据处理说明。
+ * 底部「删除工作空间」只给所有者（server/workspace-delete.ts 同样只认所有者）。
+ */
+export function DataPage({ data, refresh }: { data: Bootstrap; refresh?: () => Promise<void> }) {
   const storage = storageOf(data.settings);
   const admin = data.isPlatformAdmin === true;
   const rows: [string, string][] = [
@@ -109,6 +114,7 @@ export function DataPage({ data }: { data: Bootstrap }) {
           <p className="m-0">{t("连接本地 MCP 或 Ollama 等服务时，在 .env 中设置 ALLOW_PRIVATE_INTEGRATIONS 与 PRIVATE_INTEGRATION_HOSTS 后重启。")}</p>
         </section>
       )}
+      {isOwner(data.workspace.role) && refresh && <DeleteWorkspaceSection workspace={{ id: data.workspace.id, name: data.workspace.name }} refresh={refresh} />}
     </>
   );
 }

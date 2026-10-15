@@ -56,6 +56,8 @@ export type SandboxMeter = {
   flush(): Promise<void>;
   /** 删除会话时：结束这个沙箱所有句柄的计时 */
   closeKey(workspaceId: string, key: string): Promise<void>;
+  /** 删除工作空间时：结束这个工作空间所有句柄的计时（server/workspace-delete.ts） */
+  closeWorkspace(workspaceId: string): Promise<void>;
   /** 停机时：全部记到当下并结束 */
   closeAll(): Promise<void>;
   /** 等在途的记账写完（测试用） */
@@ -153,6 +155,9 @@ export function createSandboxMeter(o: { clock?: () => number; idleMs?: number; i
     },
     async closeKey(workspaceId, key) {
       await Promise.all([...regs].filter((r) => r.t.workspaceId === workspaceId && r.t.key === key).map(close));
+    },
+    async closeWorkspace(workspaceId) {
+      await Promise.all([...regs].filter((r) => r.t.workspaceId === workspaceId).map(close));
     },
     async closeAll() {
       await Promise.all([...regs].map(close));

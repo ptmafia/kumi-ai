@@ -135,6 +135,11 @@ export async function kumiModelChoice(workspaceId: string, settings: Pick<Assist
   return { providerId, model };
 }
 
+/** Kumi 这次用哪条连接与模型（行上不写死，按「Kumi 助手」设置与工作空间默认现算）：会话标题、上下文窗口、积分判断等不走完整 resolveKumiConfig 的地方用 */
+export async function kumiModelFor(workspaceId: string, row: Pick<AgentConfig, "providerId" | "model">): Promise<{ providerId: string; model: string }> {
+  return kumiModelChoice(workspaceId, await assistantSettings(workspaceId), { providerId: row.providerId || "demo", model: row.model || "" });
+}
+
 /**
  * Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示，bootstrap 的 assistant.demoModel）：
  * 与运行时同一个选择顺序；Kumi 行还没建时按新建时的行（工作空间默认模型，没有就是演示模型）算。

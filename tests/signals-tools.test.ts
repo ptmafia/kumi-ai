@@ -213,3 +213,16 @@ test("对话里「现在去看看有没有相关热点」：要确认（卡上�
   assert.equal(n, 0, "拒绝后没有访问外部来源");
   assert.equal((await queryObjects(ctx, rt, "external_event", { limit: 200 })).rows.length, before);
 });
+
+test("只问数（没问原因）：compute_metric 不附同期背景提示", async () => {
+  let metricOut: any = null;
+  script = (i) => {
+    if (!i.toolResults.length) return { calls: [{ id: "m2", name: "compute_metric", args: { metric: "cvr", period: RANGE } }] };
+    metricOut = parse(i.toolResults[0].content);
+    return { text: "转化率如上。" };
+  };
+  const { runId } = await start("东京这段时间的转化率是多少");
+  const done = await app.waitRun(runId);
+  assert.equal(done.status, "completed", done.error);
+  assert.ok(metricOut && !metricOut.answerNotes.some((n: string) => /同期（/.test(n)), JSON.stringify(metricOut?.answerNotes));
+});

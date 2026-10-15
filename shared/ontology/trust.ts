@@ -20,7 +20,11 @@ export type TrustFormula =
 
 /** 主推这类背景记录（业务数据原样） */
 export type TrustRecord = { title: string; type: string; from?: string; to?: string; source?: string };
-export type TrustObject = { oid: string; title: string; type: string; detail?: Record<string, unknown> };
+/**
+ * 一个对象（商品等）。handle / status / stock 是服务端按类型定义从 detail 里认出来的：主键（链接名）、单选状态（在售）、
+ * 库存类数量（属性名带 inventory / stock / available / quantity）；界面「改」的选项只写业务名、状态和件数，不露编号
+ */
+export type TrustObject = { oid: string; title: string; type: string; detail?: Record<string, unknown>; handle?: string; status?: string; stock?: number };
 /**
  * 按主推记录认的对象：record = resolve_entity 直接按记录给出；pick = 同名几件里按记录选了一件；
  * auto = 用户问主推、compute_metric 没加筛选，自动换成主推那件；filter = 筛选写的是主推记录，换成它关联的对象

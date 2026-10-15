@@ -112,7 +112,6 @@ function EditChoice({ item, onCancel, onSend }: { item: AssumptionView; onCancel
               )}
             >
               {o.label}
-              {o.current && <span className="text-ink-4"> · {t("现在")}</span>}
             </button>
           );
         })}

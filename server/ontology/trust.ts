@@ -2,7 +2,7 @@
 // 本体定义与这次实际做的替换（主推记录、自然周、口径）确定地写出工具结果的 details（只给界面，不进模型上下文）。
 // 模型看到的结果文字不变：tests/trust-model-visible.test.ts 锁住改动前后逐字一致。
 import { baseMeasures, depsOf, dimensionTitle, type MetricTrace } from "./metrics.ts";
-import { measureOf, type OntologyRuntime, type RuntimeMetric } from "./runtime.ts";
+import { measureOf, type OntologyRuntime, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 import { filterValueList, type MetricTrustDetails, type ResolveTrustDetails, type TrustBasis, type TrustFeatured, type TrustFormula, type TrustObject, type TrustRecord } from "../../shared/ontology/trust.ts";
 import type { DateRange } from "../../shared/ontology/time.ts";
 
@@ -83,13 +83,34 @@ export function metricTrustOf(
 }
 
 type Candidate = { _oid: string; type: string; title: string; detail?: Record<string, unknown> };
-const asObject = (c: Candidate): TrustObject => ({ oid: c._oid, title: c.title, type: c.type, ...(c.detail ? { detail: c.detail } : {}) });
+
+const STOCK_PROP = /inventory|stock|available|quantity|qty/i;
+/**
+ * 对象的区分信息（按类型定义从 detail 里认，detail 的键是属性标题）：主键的值当链接名、第一个单选当状态、
+ * 名字像库存的数量属性当件数。认不出的不写（界面就只写状态或只写名字）
+ */
+export function objectFacts(t: RuntimeType | undefined, detail: Record<string, unknown> | undefined): Pick<TrustObject, "handle" | "status" | "stock"> {
+  if (!t || !detail) return {};
+  const valueOf = (p: { name: string; title?: string }) => detail[p.title || p.name];
+  const props = t.properties.filter((p) => !p.retired);
+  const pk = t.primaryKey.length === 1 ? props.find((p) => p.name === t.primaryKey[0]) : undefined;
+  const handle = pk ? valueOf(pk) : undefined;
+  const status = props.find((p) => p.type === "single_select" && typeof valueOf(p) === "string");
+  const stock = props.find((p) => p.type === "number" && STOCK_PROP.test(p.name) && typeof valueOf(p) === "number");
+  return {
+    ...(typeof handle === "string" && handle.trim() ? { handle } : {}),
+    ...(status ? { status: String(valueOf(status)) } : {}),
+    ...(stock ? { stock: valueOf(stock) as number } : {}),
+  };
+}
+
+const asObject = (rt: OntologyRuntime, c: Candidate): TrustObject => ({ oid: c._oid, title: c.title, type: c.type, ...(c.detail ? { detail: c.detail } : {}), ...objectFacts(rt.types.get(c.type), c.detail) });
 /** 同名的其他几件最多列这么多（改的时候给的选项） */
 const ALTERNATIVES_MAX = 6;
 
 /** resolve_entity 按主推记录认的对象：record = 直接按记录给出（只有一件时才算替用户定了）；pick = 同名几件里按记录选了一件 */
-export function resolveTrustOf(via: "record" | "pick", record: TrustRecord, candidates: Candidate[]): ResolveTrustDetails | null {
+export function resolveTrustOf(rt: OntologyRuntime, via: "record" | "pick", record: TrustRecord, candidates: Candidate[]): ResolveTrustDetails | null {
   if (!candidates.length) return null;
   if (via === "record" && candidates.length !== 1) return null;
-  return { kind: "resolve_trust", v: 1, featured: { via, record, picked: [asObject(candidates[0])], alternatives: via === "pick" ? candidates.slice(1, 1 + ALTERNATIVES_MAX).map(asObject) : [] } };
+  return { kind: "resolve_trust", v: 1, featured: { via, record, picked: [asObject(rt, candidates[0])], alternatives: via === "pick" ? candidates.slice(1, 1 + ALTERNATIVES_MAX).map((c) => asObject(rt, c)) : [] } };
 }

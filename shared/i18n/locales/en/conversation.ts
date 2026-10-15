@@ -725,8 +725,8 @@ const dict: Record<string, string> = {
   "收起「{label}」的选项": 'Hide options for "{label}"',
   "改「{label}」": 'Change "{label}"',
   "改": "Change",
-  "现在": "current",
   "选一个别的再重算": "Pick a different one to recalculate",
+  "{n} 件": "{n} in stock",
   "按这个重算": "Recalculate with this",
   "最近 14 天": "Last 14 days",
   "最近 90 天": "Last 90 days",
@@ -761,7 +761,6 @@ const dict: Record<string, string> = {
   "同名的还有 {n} 件，要换成哪件？": "There are {n} more with the same name. Which one instead?",
   "要换成哪件？": "Which one instead?",
   "要不要改成按全店算？": "Calculate for the whole store instead?",
-  "现在这样": "As is",
   "不按主推，算全店": "Whole store, not just featured",
   "不按主推的那件，按全店重新算": "Recalculate for the whole store instead of just the featured item",
 };

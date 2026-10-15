@@ -161,9 +161,9 @@ const dict: Record<string, string> = {
   "顾客现在能不能买到这个款式（缺货但允许超卖时也能下单）。": "Whether customers can buy this variant right now (it can still be purchasable when out of stock if overselling is allowed).",
   "跟踪库存": "Tracks inventory",
   "这件商品在 Shopify 里有没有开库存跟踪；没开的款式数量恒为 0，不算缺货。": "Whether inventory tracking is on for this product in Shopify; untracked variants always show 0 and don't count as out of stock.",
-  "这个款式属于哪件商品。": "Which product this variant belongs to.",
-  "所属商品网址里 /products/ 后面那一段，按它对到商品。": "The part after /products/ in the parent product's URL; used to match the product.",
-  "所属商品的名称。": "The parent product's name.",
+  "这个款式属于哪件商品（Shopify 的商品编号，纯数字）。按商品筛款式用它或商品链接名：同名商品会有好几件，按名称筛会混在一起。": "Which product this variant belongs to (Shopify's numeric product ID). Filter variants by product with this or the product handle: several products can share a name, so filtering by name mixes them together.",
+  "所属商品网址里 /products/ 后面那一段，按它对到商品；在店里唯一，按商品筛款式时最准。": "The part after /products/ in the parent product's URL; used to match the product. It's unique in the store, so it's the most precise way to filter variants by product.",
+  "所属商品的名称；可能有几件商品同名（颜色不同），要按某一件看用商品链接名或商品编号。": "The parent product's name; several products can share a name (different colors). To look at one of them, use the product handle or product ID.",
   "所属商品在售、草稿、已归档还是不公开。": "Whether the parent product is active, draft, archived or unlisted.",
   "所属商品在 Shopify 里填的类型。": "The product type of the parent product set in Shopify.",
   "商品链接": "Product link",
@@ -199,5 +199,6 @@ const dict: Record<string, string> = {
   "segment::主推商品现在的可售库存": "segment::the featured product's current available stock",
   "解释某段时间、某个地区的转化、花费为什么变了时，看同期的天气、节假日和热点；只当资料，写出处、说「可能有关」。": "When explaining why conversions or spend changed for a period or region, check the weather, holidays and trending topics at the same time; treat them as reference only, cite the source and say \"may be related\".",
   "背景信息「{type}」的出处链接属性「{name}」不存在": "Background info \"{type}\" has no source-link property \"{name}\"",
+  "「{type}」没有属性「{name}」（可以按：{names}）": "\"{type}\" has no property \"{name}\" (you can use: {names})",
 };
 export default dict;

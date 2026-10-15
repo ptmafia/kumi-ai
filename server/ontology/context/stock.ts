@@ -14,6 +14,8 @@ export type StockLevel = "out" | "low" | "ok" | "unknown";
 export type ProductStock = {
   handle: string;
   title: string;
+  /** 品类（Shopify 的商品类型） */
+  type?: string | null;
   /** 在售、跟踪库存的款式可售数量合计（没有款式数据时用商品的库存合计） */
   available: number | null;
   /** 款式数、其中缺货的、低库存的 */
@@ -56,8 +58,17 @@ export function mappingTypeOf(rt: OntologyRuntime): RuntimeType | null {
 type Product = { handle: string; title: string; type: string | null; status: string | null; total: number | null; url: string | null };
 type Variant = { handle: string; available: number; tracked: boolean; active: boolean };
 
-/** 商品目录（按链接名、名称找）：实时取商品与款式 */
-export async function productCatalog(ctx: Context, rt: OntologyRuntime, o: { signal?: AbortSignal } = {}): Promise<{ products: Product[]; variants: Variant[]; fetchedAt: number | null; errors: string[] }> {
+/**
+ * 商品目录（按链接名、名称找）：实时取商品与款式。
+ * 给了 handles / titles 时只取这几件商品（条件下推成 Shopify 的 handle:… / title:…，款式按商品编号 product_ids:… 取），不翻全店；
+ * 名称对不上（对照表写的是商品名的一部分）时才退回取全部商品（只取商品、不取款式，商品一页 250 件）。
+ * variants: false 只要商品（认品类用）。
+ */
+export async function productCatalog(
+  ctx: Context,
+  rt: OntologyRuntime,
+  o: { signal?: AbortSignal; handles?: string[]; titles?: string[]; variants?: boolean; /** false：名称没精确对上也不退回取全部商品 */ fallback?: boolean } = {},
+): Promise<{ products: Product[]; variants: Variant[]; fetchedAt: number | null; errors: string[] }> {
   const errors: string[] = [];
   let fetchedAt: number | null = null;
   const products: Product[] = [];
@@ -66,29 +77,51 @@ export async function productCatalog(ctx: Context, rt: OntologyRuntime, o: { sig
     fetchedAt = Math.max(fetchedAt ?? 0, r.fetchedAt);
     for (const s of r.sources) if (s.error) errors.push(`${s.label || s.integration}：${s.error.code}`);
   };
+  const addProduct = (x: Record<string, unknown>) => {
+    const handle = norm(x.handle);
+    if (!handle || products.some((p) => p.handle === handle)) return;
+    products.push({ handle, title: String(x.title ?? ""), type: x.product_type ? String(x.product_type) : null, status: x.status ? String(x.status) : null, total: typeof x.total_inventory === "number" ? x.total_inventory : null, url: null });
+  };
+  // 链接名只认写法像链接名的（字母、数字、连字符）：别的（商品名、活动名）不当链接名下推
+  const handles = [...new Set((o.handles ?? []).map(norm).filter((h) => /^[a-z0-9][a-z0-9\-_.]*$/.test(h)))];
+  const titles = [...new Set((o.titles ?? []).map((x) => String(x).trim()).filter(Boolean))];
+  const targeted = !!(o.handles || o.titles);
   if (rt.types.has("product")) {
-    try {
-      const r = await fetchLive(ctx, rt, "product", { signal: o.signal });
-      note(r);
-      for (const x of r.rows) products.push({ handle: norm(x.handle), title: String(x.title ?? ""), type: x.product_type ? String(x.product_type) : null, status: x.status ? String(x.status) : null, total: typeof x.total_inventory === "number" ? x.total_inventory : null, url: null });
-    } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
+    const fetchProducts = async (where?: Record<string, unknown>) => {
+      try {
+        const r = await fetchLive(ctx, rt, "product", { ...(where ? { where } : {}), signal: o.signal });
+        note(r);
+        for (const x of r.rows) addProduct(x);
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : String(e));
+      }
+    };
+    if (!targeted) await fetchProducts();
+    else {
+      if (handles.length) await fetchProducts({ handle: { in: handles } });
+      if (titles.length) await fetchProducts({ title: { in: titles } });
+      // 对照表写的是商品名的一部分、按名称没对上：退回取全部商品再按包含找（只取商品）
+      if (o.fallback !== false && titles.some((t) => !findProduct(products, t, true))) await fetchProducts();
     }
   }
-  if (rt.types.has("product_variant")) {
-    try {
-      const r = await fetchLive(ctx, rt, "product_variant", { signal: o.signal });
-      note(r);
-      for (const x of r.rows) {
-        const handle = norm(x.product_handle);
-        variants.push({ handle, available: typeof x.available === "number" ? x.available : 0, tracked: x.tracks_inventory !== false, active: !x.product_status || x.product_status === "active" });
-        // 只有款式、没有商品类型时，从款式拼出商品
-        let p = products.find((y) => y.handle === handle);
-        if (!p) products.push((p = { handle, title: String(x.product_title ?? handle), type: x.product_type ? String(x.product_type) : null, status: x.product_status ? String(x.product_status) : null, total: null, url: null }));
-        if (!p.url && x.product_url) p.url = String(x.product_url);
+  if (rt.types.has("product_variant") && o.variants !== false) {
+    // 只取要看的商品的款式：targeted 时按商品链接名（下推成商品编号）；没指定商品时取全部（旧的调用方）
+    const want = targeted ? [...new Set([...handles, ...titles.map((t) => findProduct(products, t)?.handle).filter((x): x is string => !!x)])] : null;
+    if (!want || want.length) {
+      try {
+        const r = await fetchLive(ctx, rt, "product_variant", { ...(want ? { where: { product_handle: { in: want } } } : {}), signal: o.signal });
+        note(r);
+        for (const x of r.rows) {
+          const handle = norm(x.product_handle);
+          variants.push({ handle, available: typeof x.available === "number" ? x.available : 0, tracked: x.tracks_inventory !== false, active: !x.product_status || x.product_status === "active" });
+          // 只有款式、没有商品类型时，从款式拼出商品
+          let p = products.find((y) => y.handle === handle);
+          if (!p) products.push((p = { handle, title: String(x.product_title ?? handle), type: x.product_type ? String(x.product_type) : null, status: x.product_status ? String(x.product_status) : null, total: null, url: null }));
+          if (!p.url && x.product_url) p.url = String(x.product_url);
+        }
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : String(e));
       }
-    } catch (e) {
-      errors.push(e instanceof Error ? e.message : String(e));
     }
   }
   return { products, variants, fetchedAt, errors };
@@ -101,14 +134,16 @@ export function stockOf(p: Product, variants: Variant[], threshold: number, via:
   const low = vs.filter((v) => v.available > 0 && v.available <= threshold).length;
   const available = vs.length ? vs.reduce((a, v) => a + Math.max(0, v.available), 0) : p.total;
   const level: StockLevel = available === null ? "unknown" : available <= 0 ? "out" : available <= threshold || out > 0 || low > 0 ? "low" : "ok";
-  return { handle: p.handle, title: p.title, available, variants: vs.length, outVariants: out, lowVariants: low, level, status: p.status, url: p.url, via, evidence };
+  return { handle: p.handle, title: p.title, type: p.type, available, variants: vs.length, outVariants: out, lowVariants: low, level, status: p.status, url: p.url, via, evidence };
 }
 
 /** 按名称或链接名找商品：完全相同优先，其次互相包含（至少 2 个字） */
-export function findProduct(products: Product[], name: string): Product | null {
+export function findProduct(products: Product[], name: string, exactOnly = false): Product | null {
   const n = norm(name);
   if (!n) return null;
-  return products.find((p) => p.handle === n || norm(p.title) === n) ?? (n.length >= 2 ? (products.find((p) => norm(p.title).includes(n) || (norm(p.title).length >= 2 && n.includes(norm(p.title)))) ?? null) : null);
+  const exact = products.find((p) => p.handle === n || norm(p.title) === n);
+  if (exact || exactOnly) return exact ?? null;
+  return n.length >= 2 ? (products.find((p) => norm(p.title).includes(n) || (norm(p.title).length >= 2 && n.includes(norm(p.title)))) ?? null) : null;
 }
 
 const worst = (ps: ProductStock[]): StockLevel => (ps.some((p) => p.level === "out") ? "out" : ps.some((p) => p.level === "low") ? "low" : ps.some((p) => p.level === "ok") ? "ok" : "unknown");
@@ -140,7 +175,12 @@ export async function campaignStock(ctx: Context, rt: OntologyRuntime, campaigns
     const { rows } = await queryObjects(ctx, rt, mt.name, { limit: 200 });
     for (const r of rows as Record<string, unknown>[]) mapping.push({ campaign: norm(r[campaignProp]), products: splitNames(r[productProp]), source: String(r.source ?? "") });
   }
-  const cat = await productCatalog(ctx, rt, o);
+  // 只取这些活动对得上的商品（落地页的链接名、对照表写的商品名）及其款式，不翻全店
+  const relevant = new Set(campaigns.map((c) => norm(c.name)));
+  const campaignIds = new Set(campaigns.map((c) => norm(c.id)).filter(Boolean));
+  const handles = [...byCampaign.values()].map((x) => x.handle);
+  const titles = mapping.filter((m) => m.campaign && (relevant.has(m.campaign) || campaignIds.has(m.campaign) || [...relevant].some((n) => m.campaign.length >= 2 && n.includes(m.campaign)))).flatMap((m) => m.products);
+  const cat = handles.length || titles.length ? await productCatalog(ctx, rt, { ...o, handles, titles }) : { products: [], variants: [], fetchedAt: null, errors: [] as string[] };
   errors.push(...cat.errors);
   const items: CampaignStock[] = campaigns.map((c) => {
     const out: ProductStock[] = [];

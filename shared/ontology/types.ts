@@ -159,8 +159,24 @@ export type PageSpec = {
   size?: { param: string; value: number };
 };
 
-/** template 里用 {{value}} */
-export type PushDown = { property: string; ops: FilterOp[]; param: string; template?: string };
+/**
+ * 条件下推：把 where 里这个属性的条件写进调用参数（template 里用 {{value}}）。
+ * 有 each / join / quote 时按「搜索语法」拼：每个值先按 each 写（默认就是值本身；quote 时加引号并转义），再用 join 连起来（默认「,」），
+ * 最后放进 template 的 {{value}}（例如 Shopify 的 product_ids:1,2、handle:a,b、(id:1 OR id:2)）；append：和这个参数里已有的条件并列（AND，空格隔开）。
+ * lookup：条件写的是关联对象的另一个属性（款式按商品链接名筛），先按它查出关联对象（lookup.type 按 lookup.by 筛），
+ * 取它们的 lookup.take 再下推（款式按商品编号查）；一个也没查到时下推一个不会命中的值。
+ */
+export type PushDown = {
+  property: string;
+  ops: FilterOp[];
+  param: string;
+  template?: string;
+  each?: string;
+  join?: string;
+  quote?: boolean;
+  append?: boolean;
+  lookup?: { type: string; by: string; take: string };
+};
 
 export const PLATFORMS = ["meta", "google_ads", "shopify", "ga4", "hubspot", "unknown"] as const;
 export type Platform = (typeof PLATFORMS)[number];

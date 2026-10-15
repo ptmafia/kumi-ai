@@ -113,14 +113,15 @@ async function expandObjects(ctx: Context, rt: OntologyRuntime, names: string[],
       errors.push(e instanceof Error ? e.message : String(e));
       return null;
     });
-    for (const c of stock?.items ?? []) for (const p of c.products) (out.add(norm(p.title)), out.add(p.handle));
+    for (const c of stock?.items ?? []) for (const p of c.products) (out.add(norm(p.title)), out.add(p.handle), p.type && out.add(norm(p.type)));
     for (const c of campaigns) out.add(norm(c.name));
   }
-  // 商品 → 品类（季节主题按品类对）
-  if (rt.types.has("product") || rt.types.has("product_variant")) {
-    const cat = await productCatalog(ctx, rt, o).catch(() => null);
-    for (const n of [...out]) {
-      const p = cat ? findProduct(cat.products, n) : null;
+  // 问题里直接提到的商品（不是活动）→ 品类（季节主题按品类对）：只按名称 / 链接名精确取这几件商品，不翻全店
+  const productNames = names.filter((n) => !campaigns.some((c) => norm(c.name) === norm(n)));
+  if (productNames.length && rt.types.has("product")) {
+    const cat = await productCatalog(ctx, rt, { signal: o.signal, handles: productNames, titles: productNames, variants: false, fallback: false }).catch(() => null);
+    for (const n of productNames) {
+      const p = cat ? findProduct(cat.products, n, true) : null;
       if (p?.type) out.add(norm(p.type));
       if (p) out.add(norm(p.title));
     }

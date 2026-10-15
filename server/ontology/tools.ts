@@ -1050,6 +1050,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "context 传用户的原话，用来分辨同名对象（「Meta 上的品牌词」「2026 年双 11」）。用户提到具体对象时先调它，不限定 type 也可以。" +
       "coverage 为 full 时直接用第一个候选的 _oid（compute_metric 的 filters、query_objects 的 where），并在回答里说明选的是哪个；" +
       "partial 时用 ask_user 让用户从前几个候选里选（最多 4 个），不要猜；none 时照实说没找到。" +
+      "同名的候选带 detail（编号 / 链接名、状态、库存等区分字段）：提问卡每个选项照写 detail 里的这些（「boots-reginapro-black · 在售 · 库存 2583」），不要只写「第 1 个同名」；" +
+      "用户选了以后一直用那个候选的 _oid（compute_metric 的 filters 写 { 类型名: _oid }，例如 { product: _oid }；query_objects 的 where 写 { _oid }），不要再按名称算，状态照 detail 写、不要猜。" +
       "matchedBy 为 segment 的候选是分群（一组对象，例如「高潜活动」），_oid 是「segment:<分群名>」：把分群名作 query_objects 的 segment 或 compute_metric 的 filters.segment。",
     parameters: withOntology(resolveParams),
     executionMode: "sequential",

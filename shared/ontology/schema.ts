@@ -78,7 +78,21 @@ export const sourceSchema = z.object({
   map: z.record(z.string(), mapExprSchema),
   page: pageSchema.optional(),
   rangeChunkDays: z.number().int().positive().optional(),
-  filters: z.array(z.object({ property: str, ops: z.array(z.enum(FILTER_OPS as [string, ...string[]])), param: str, template: str.optional() })).optional(),
+  filters: z
+    .array(
+      z.object({
+        property: str,
+        ops: z.array(z.enum(FILTER_OPS as [string, ...string[]])),
+        param: str,
+        template: str.optional(),
+        each: str.optional(),
+        join: str.optional(),
+        quote: z.boolean().optional(),
+        append: z.boolean().optional(),
+        lookup: z.object({ type: nonEmpty, by: nonEmpty, take: nonEmpty }).optional(),
+      }),
+    )
+    .optional(),
   pack: z.object({ platform: z.enum(PLATFORMS), version: str }).optional(),
   incremental: z.unknown().optional(),
   deletes: z.enum(["full_scan", "flag", "none"]).optional(),

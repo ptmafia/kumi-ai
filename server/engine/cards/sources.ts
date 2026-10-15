@@ -8,13 +8,15 @@ import { rootRunOf } from "../run-tree";
 import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
 import type { CardSourceMetric } from "../../../shared/cards/types.ts";
+import { metricExplainOf, type MetricExplain } from "../../../shared/ontology/trust.ts";
 import { resultText } from "../../../shared/step-marker.ts";
 import { durableConversationEntries, durableRootEntries, entryMessage } from "../durable/read.ts";
 import { laneConversation } from "../durable/lanes.ts";
 
 export const SHOW_CARD = "show_card";
 
-type ToolResultEntry = { toolCallId: string; toolName: string; isError: boolean; content: any[] };
+/** details：只给界面的那部分（compute_metric 的「怎么算的」，feat/trust-explain） */
+type ToolResultEntry = { toolCallId: string; toolName: string; isError: boolean; content: any[]; details?: unknown };
 
 const URL_RE = /https:\/\/[^\s"'<>)\]\\]+/g;
 
@@ -49,8 +51,11 @@ async function descendantLanes(tc: ToolContext): Promise<string[]> {
   return lanes;
 }
 
-/** compute_metric 的结果 → 卡片出处里的口径（字段对应 provenance）；不是指标结果返回 null */
-export function metricSourceOf(value: unknown): CardSourceMetric | null {
+/**
+ * compute_metric 的结果 → 卡片出处里的口径（字段对应 provenance）；不是指标结果返回 null。
+ * details 是那次结果只给界面的部分（MetricTrustDetails）：连同结果写成「怎么算的」（explain）；titleOf 把筛选里的对象编号换成名字
+ */
+export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid: string) => string | undefined): CardSourceMetric | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, any>;
   const p = v.provenance as Record<string, any> | undefined;
@@ -75,6 +80,32 @@ export function metricSourceOf(value: unknown): CardSourceMetric | null {
     ...(v.truncated === true ? { truncated: true } : {}),
     ...(currencies.length > 1 ? { currencies } : {}),
     ...(typeof v.display?.title === "string" && (v.display.lang === "en" || v.display.lang === "ja") ? { display: { title: v.display.title, lang: v.display.lang } } : {}),
+    ...explainOf(value, details, titleOf),
+  };
+}
+
+function explainOf(value: unknown, details: unknown, titleOf?: (oid: string) => string | undefined): { explain?: MetricExplain } {
+  try {
+    const explain = metricExplainOf(value, details, titleOf);
+    return explain ? { explain } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** 本会话 resolve_entity 结果里的对象编号 → 名字（「怎么算的」的筛选写名字，不写编号） */
+function oidTitles(results: Map<string, ToolResultEntry>): (oid: string) => string | undefined {
+  let map: Map<string, string> | null = null;
+  return (oid) => {
+    if (!map) {
+      map = new Map();
+      for (const r of results.values()) {
+        if (r.isError || r.toolName !== "resolve_entity") continue;
+        const v = parse(resultText(r.content)) as { candidates?: { _oid?: unknown; title?: unknown }[] } | undefined;
+        for (const c of Array.isArray(v?.candidates) ? v!.candidates : []) if (typeof c?._oid === "string" && typeof c.title === "string" && !map.has(c._oid)) map.set(c._oid, c.title);
+      }
+    }
+    return map.get(oid);
   };
 }
 
@@ -84,6 +115,7 @@ export async function stepSourcesFor(
 ): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string> }> {
   const { results, knownUrls } = await gather(tc);
   // 子 Agent 的工具名只登记在它自己的工具集里
+  const titleOf = oidTitles(results);
   const labelOf = (name: string) => tc.labels.get(name) ?? [...(tc.subToolsets?.values() ?? [])].map((s) => s.tc.labels.get(name)).find(Boolean) ?? name;
   const lookup = (stepId: string): StepSource | undefined => {
     const r = results.get(stepId);
@@ -92,7 +124,7 @@ export async function stepSourcesFor(
     const value = parse(text);
     // 本体指标（compute_metric）：来源写口径与范围「ROAS · 平台口径 v1 · 实时 · 只含 Meta」（结果里的 source，server/ontology/tools.ts）；
     // 结构化的口径出处给界面按语言渲染、悬停看口径、截断 / 多币种提示
-    const metric = r.toolName === "compute_metric" && !r.isError ? metricSourceOf(value) : null;
+    const metric = r.toolName === "compute_metric" && !r.isError ? metricSourceOf(value, r.details, titleOf) : null;
     const metricLabel = metric && typeof (value as { source?: unknown }).source === "string" ? (value as { source: string }).source : null;
     return {
       stepId,
@@ -125,7 +157,7 @@ async function gather(tc: ToolContext): Promise<{ results: Map<string, ToolResul
       const m = e?.message;
       if (!m) continue;
       if (m.role === "toolResult" && typeof m.toolCallId === "string") {
-        results.set(m.toolCallId, { toolCallId: m.toolCallId, toolName: m.toolName ?? "", isError: !!m.isError, content: Array.isArray(m.content) ? m.content : [] });
+        results.set(m.toolCallId, { toolCallId: m.toolCallId, toolName: m.toolName ?? "", isError: !!m.isError, content: Array.isArray(m.content) ? m.content : [], ...(m.details !== undefined ? { details: m.details } : {}) });
         if (!m.isError) for (const u of resultText(m.content).match(URL_RE) ?? []) knownUrls.add(u);
       } else if (m.role === "user") {
         const text = typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((b: any) => (b?.type === "text" ? b.text : "")).join("\n") : "";

@@ -183,3 +183,91 @@ test("模型看到的工具结果文字与改动前逐字一致（resolve_entity
   const want = JSON.parse(readFileSync(GOLDEN, "utf8")) as Record<string, string[]>;
   for (const name of Object.keys(want)) assert.deepEqual(got[name], want[name], name);
 });
+
+// ---------------------------------------------------------------- details 只给界面：怎么算的、替你做的选择
+const { assumptionsOf } = await import("../shared/ontology/trust.ts");
+const script = (name: string) => SCRIPTS.find((x) => x.name === name)!;
+
+test("主推商品（按记录直接给出）：resolve_entity 的 details 写按哪条记录认的；compute_metric 的 details 写口径算法、不按日期、筛选；卡片出处带「怎么算的」", async () => {
+  const s = script("featured-resolve-stock-card");
+  const { seen, details } = await runScript(s.input, s.steps);
+  const r = details.c0;
+  assert.equal(r?.kind, "resolve_trust", JSON.stringify(r));
+  assert.equal(r.featured.via, "record");
+  assert.equal(r.featured.picked[0].title, REGINA);
+  assert.equal(r.featured.picked[0].detail["商品链接名"], "boots-reginapro-black");
+  assert.equal(r.featured.record.type, "本月主推");
+  assert.equal(r.featured.record.source, "对话录入");
+  const m = details.c1;
+  assert.equal(m?.kind, "metric_trust", JSON.stringify(m));
+  assert.equal(m.period.applies, false, "库存不按日期");
+  // v9 的指标都在定义里写了时区
+  assert.equal(m.period.tzSource, "metric");
+  assert.equal(m.formula.kind, "agg");
+  assert.equal(m.formula.agg, "sum");
+  assert.equal(m.formula.measure, "可售库存");
+  assert.ok(m.formula.condition, JSON.stringify(m.formula));
+  assert.deepEqual(
+    m.filters.map((f: any) => f.title),
+    ["商品"],
+  );
+  const card = details.c2.card;
+  const e = card.sources[0].metric.explain;
+  assert.ok(e, JSON.stringify(card.sources));
+  assert.equal(e.current, true);
+  assert.equal(e.complete, true);
+  assert.deepEqual(e.filters, [{ title: "商品", values: [REGINA] }]);
+  // 这一轮替用户做的选择：按主推记录认的那件（后面按它算了）
+  const calls = [
+    { tool: "resolve_entity", args: s.steps[0]([]).args, result: seen[0].content, details: details.c0, ok: true },
+    { tool: "compute_metric", args: s.steps[1](seen).args, result: seen[1].content, details: details.c1, ok: true },
+  ];
+  assert.deepEqual(
+    assumptionsOf(calls).map((x) => x.kind),
+    ["featured"],
+  );
+});
+
+test("同名几件按主推记录选了一件：details 列出其余同名的几件（可换）", async () => {
+  const s = script("same-name-featured-pick");
+  const { details } = await runScript(s.input, s.steps);
+  const f = details.c0?.featured;
+  assert.equal(f?.via, "pick", JSON.stringify(details.c0));
+  assert.equal(f.picked[0].detail["商品链接名"], "boots-reginapro-black");
+  assert.deepEqual(
+    f.alternatives.map((x: any) => x.detail["商品链接名"]),
+    ["boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"],
+  );
+});
+
+test("用户问主推、compute_metric 没加筛选：details 写自动按主推那件算（auto）", async () => {
+  const s = script("featured-auto");
+  const { details } = await runScript(s.input, s.steps);
+  const f = details.c0?.featured;
+  assert.equal(f?.via, "auto", JSON.stringify(details.c0));
+  assert.equal(f.picked[0].title, REGINA);
+  assert.equal(f.record.type, "本月主推");
+});
+
+test("按天的 ROAS：比率口径（分子 ÷ 分母）、指标定义的时区；卡片出处带每天的结果行", async () => {
+  const s = script("roas-by-day-chart");
+  const { details } = await runScript(s.input, s.steps);
+  const m = details.c0;
+  assert.deepEqual(m?.formula, { kind: "ratio", numerator: "转化价值（平台自报）", denominator: "花费" });
+  assert.equal(m.period.applies, true);
+  assert.equal(m.period.tzSource, "metric");
+  const e = details.c1.card.sources[0].metric.explain;
+  assert.equal(e.rowCount, 11);
+  assert.equal(e.rows[0].label, "2026-11-01");
+  assert.deepEqual(e.period, { from: NOV.from, to: NOV.to });
+  assert.equal(e.grain, "day");
+});
+
+test("最近 7 天按活动分：替你选了时间（解析出的日期、时区）", async () => {
+  const s = script("relative-period-grouped");
+  const { seen, details } = await runScript(s.input, s.steps);
+  const a = assumptionsOf([{ tool: "compute_metric", args: s.steps[0]([]).args, result: seen[0].content, details: details.c0, ok: true }]);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].kind, "period");
+  assert.equal(a[0].kind === "period" && a[0].timezone, "Asia/Shanghai");
+});

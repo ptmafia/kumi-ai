@@ -24,6 +24,8 @@ import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
+import { metricTrustOf, newMetricTrace, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
+import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
 import { computeMetric, contextFilters, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
@@ -752,12 +754,13 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
-export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale } = {}) {
+export async function metricResult(ctx: Context, rt: OntologyRuntime, params: MetricArgs, o: { signal?: AbortSignal; userText?: string; locale?: Locale; /** 记下替用户做的选择（只给界面，不进结果） */ trace?: MetricResultTrace } = {}) {
   // 用户说「上周」，模型传了 last_7_days（复测 P1-5）：按自然周算；用户同时说了「最近 7 天」这类滚动说法时照模型的
   const said = weekWordOf(o.userText ?? "");
   const rolling = /(最近|过去|近)\s*(7|七)\s*天|\blast 7 days\b|直近\s*7\s*日/i.test(o.userText ?? "");
   const weekFixed = said === "last_week" && params.period === "last_7_days" && !rolling;
   if (weekFixed) params = { ...params, period: "last_week" };
+  if (weekFixed && o.trace) o.trace.weekFixed = true;
   // 用户问的是「主推商品」、模型却没加筛选（会去算全店）：按今天生效的主推记录自动换成按那件商品算。用户明说全店 / 所有商品时照算全店
   let featuredAuto = false;
   if (!params.filters && !params.groupBy?.length && o.userText && !/全店|全部商品|所有商品|整店|全体|全商品|all products|whole store|store-wide/i.test(o.userText)) {
@@ -776,6 +779,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
         if (swap) {
           params = { ...params, filters: swap.filters };
           featuredAuto = true;
+          if (swap.featured && o.trace) o.trace.featured = { via: "auto", record: swap.featured.record, picked: swap.featured.picked, alternatives: [] };
           break;
         }
       }
@@ -790,7 +794,9 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
     ...(params.compare ? { compare: params.compare } : {}),
     signal: o.signal,
     locale: "zh",
+    ...(o.trace ? { trace: o.trace.compute } : {}),
   });
+  if (o.trace?.compute.featured && !o.trace.featured) o.trace.featured = { via: "filter", ...o.trace.compute.featured, alternatives: [] };
   // 列名单（谁超过 1000）：服务端按值筛、从高到低排，模型照着列（走查 11 严重 4：从 20 行里自己挑，漏了 M1014 ¥1,009）
   const having = params.having && HAVING[params.having.op] && Number.isFinite(params.having.value) && params.groupBy?.length ? params.having : null;
   if (having) {
@@ -940,6 +946,7 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
   return {
     res,
     scenario: null,
+    trust: resolveTrustOf("record", first.parts, candidates),
     out: {
       text: params.text,
       candidates,
@@ -970,7 +977,7 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
   if (direct) return direct;
   let res = await resolveEntity(asUser(ctx), rt, { text: params.text, type: params.type, limit: params.limit, context: params.context, signal: o.signal });
   // 同名分不出、用户说的是「主推」那件：按团队记下的主推记录定（记录里写了其中一件的链接名 / 编号），不再让用户选
-  let featured: { oid: string; cite: string } | null = null;
+  let featured: { oid: string; cite: string; parts: import("../../shared/ontology/trust.ts").TrustRecord } | null = null;
   if (res.ambiguous) {
     const { featuredPick } = await import("./context/retrieve.ts");
     featured = await featuredPick(asUser(ctx), rt, res.candidates, `${params.text} ${params.context ?? ""}`).catch(() => null);
@@ -980,9 +987,11 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
     }
   }
   const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
+  const trust: ResolveTrustDetails | null = featured ? resolveTrustOf("pick", featured.parts, res.candidates) : null;
   return {
     res,
     scenario,
+    trust,
     out: {
       text: params.text,
       candidates: res.candidates,
@@ -1155,8 +1164,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         let res: ResolveResult;
         let out: Awaited<ReturnType<typeof resolveResult>>["out"];
         let scenario: Awaited<ReturnType<typeof resolveResult>>["scenario"] = null;
+        let trust: ResolveTrustDetails | null = null;
         try {
-          ({ res, out, scenario } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
+          ({ res, out, scenario, trust } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
         } catch (e) {
           explain(e);
         }
@@ -1177,7 +1187,9 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         }
         const top = res!.candidates[0];
         noteUse(toolContext, r, picked, (top ? r.types.get(top.type)?.ontologyId : undefined) ?? (params.type ? r.types.get(params.type)?.ontologyId : undefined), top ? [`type:${top.typeTitle}`] : []);
-        return kit.textResult(out!);
+        // 按主推记录认的对象：只给界面的「我替你做了这些选择」（details 不进模型上下文，结果文字不变）
+        const result = kit.textResult(out!);
+        return trust ? ({ ...result, details: trust } as unknown as typeof result) : result;
       });
     },
   } as KumiTool<ToolContext, typeof resolveParams, Record<string, never>> as never);
@@ -1253,6 +1265,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       }
       // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
       let basisNote = "";
+      let basisTrust: import("../../shared/ontology/trust.ts").TrustBasis | undefined;
       let lang: TermLang = "zh";
       if (!toolContext.ontologyEval) {
         const inputs = await basisInputs(toolContext);
@@ -1273,13 +1286,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           });
           if (gate && "blocked" in gate) return kit.textResult(gate.blocked);
           basisNote = gate?.note ?? "";
+          basisTrust = gate && "trust" in gate ? gate.trust : undefined;
         }
       }
       return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
+        const trace = newMetricTrace();
         try {
-          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}) });
+          out = await metricResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText, ...(lang !== "zh" ? { locale: lang } : {}), trace });
         } catch (e) {
           await recordMissingMetric(toolContext, r, e, params.metric);
           explain(e);
@@ -1317,7 +1332,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const unit = gapUnit(r, r.metrics.get(out!.metric.name)?.ontologyId);
         if (unit) await noteMetricComputed(toolContext, unit, out!.metric.name);
         noteUse(toolContext, r, picked, r.metrics.get(out!.metric.name)?.ontologyId ?? ontologyId, [`metric:${out!.metric.title ?? out!.metric.name}`]);
-        return kit.textResult(out!);
+        // 「怎么算的」「我替你做了这些选择」：只给界面（details 不进模型上下文，结果文字不变）；写不出来不影响数字
+        const result = kit.textResult(out!);
+        let trust: ReturnType<typeof metricTrustOf> = null;
+        try {
+          trust = metricTrustOf(r, out!.metric.name, trace.weekFixed ? "last_week" : (params.period as never), params.filters as Record<string, unknown> | undefined, trace, basisTrust);
+        } catch (e) {
+          console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
+        }
+        return trust ? ({ ...result, details: trust } as unknown as typeof result) : result;
       });
     },
   } as KumiTool<ToolContext, typeof metricParams, Record<string, never>> as never);

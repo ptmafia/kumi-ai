@@ -213,6 +213,8 @@ export type CardSourceMetric = {
   currencies?: string[];
   /** 英文 / 日文提问时指标名的译名（compute_metric 结果的 display）：界面是这个语言时「来源」写它（2026-10-14 走查：来源行指标名没翻译） */
   display?: { title: string; lang: "en" | "ja" };
+  /** 「怎么算的」：口径算法、范围（期间、时区、分组、筛选）、数据（取全了没有、取到多少）与结果行（feat/trust-explain；旧卡片没有） */
+  explain?: import("../ontology/trust.ts").MetricExplain;
 };
 /** 卡片的一个出处。platformReported：卡片上标了自有口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
 export type CardSourceInfo = { stepId: string; label: string; metric?: CardSourceMetric; platformReported?: true };

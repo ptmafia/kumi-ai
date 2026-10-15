@@ -17,6 +17,7 @@ import { whereConditions } from "../../shared/ontology/where.ts";
 import { scopedName } from "../../shared/ontology/names.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { liveSourceLabel, metricSourceLabel, type MetricProvenance } from "../../shared/ontology/labels.ts";
+import type { TrustObject, TrustRecord } from "../../shared/ontology/trust.ts";
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
@@ -45,7 +46,10 @@ export type MetricInput = {
   locale?: Locale;
   /** 分组最多几行（默认 METRIC_GROUPS_MAX；分群按对象取值时放宽，自己再挑花费最高的 500 个） */
   groupsMax?: number;
+  /** 记下这次替用户换了什么（筛选写的是主推记录 → 换成它关联的对象）；只给界面，不进结果 */
+  trace?: MetricTrace;
 };
+export type MetricTrace = { featured?: { record: TrustRecord; picked: TrustObject[] }; /** 实际用的筛选（换过主推记录之后） */ filters?: Record<string, unknown> };
 
 /** unlinked：沿关系对不上的那一组（target 是关系那头的类型标题，「（未关联到会员）」） */
 export type GroupValue = string | null | { id?: string; title: string; unlinked?: true; target?: string };
@@ -171,7 +175,7 @@ function unavailable(rt: OntologyRuntime, m: RuntimeMetric, reason: string): nev
 }
 
 /** derived 引用的指标（在它自己的单元里解析） */
-function depsOf(rt: OntologyRuntime, m: RuntimeMetric): RuntimeMetric[] {
+export function depsOf(rt: OntologyRuntime, m: RuntimeMetric): RuntimeMetric[] {
   const out: RuntimeMetric[] = [];
   for (const id of identifiersIn(m.def.expr ?? "")) {
     const dep = rt.metrics.get(id) ?? (m.scope !== "core" ? rt.metrics.get(scopedName("scenario", m.scope, id)) : undefined) ?? (rt.core ? findCoreMetric(rt, id) : undefined);
@@ -1131,12 +1135,14 @@ export async function contextFilters(
   onType: string,
   filters: Record<string, unknown>,
   signal?: AbortSignal,
-): Promise<{ filters: Record<string, unknown>; notes: Note[] } | null> {
+): Promise<{ filters: Record<string, unknown>; notes: Note[]; /** 换成了哪条记录关联的哪几个对象（只给界面的「我替你做了这些选择」） */ featured?: { record: TrustRecord; picked: TrustObject[] } } | null> {
   const { featuredObjects, featuredTypes } = await import("./context/retrieve.ts");
+  const { detailOf } = await import("./resolve.ts");
   const fts = featuredTypes(rt);
   if (!fts.length) return null;
   let out: Record<string, unknown> | null = null;
   const notes: Note[] = [];
+  let featured: { record: TrustRecord; picked: TrustObject[] } | undefined;
   for (const [k, v] of Object.entries(filters)) {
     if (resolveDimension(rt, onType, k) || rt.types.get(onType)?.properties.some((p) => p.name === k)) continue;
     const ft = fts.find((t) => t.name === k || t.title === k || (t.synonyms ?? []).includes(k));
@@ -1153,10 +1159,11 @@ export async function contextFilters(
       out[target] = ids.length === 1 ? ids[0] : ids;
       const tt = rt.types.get(target)!;
       notes.push({ message: CONTEXT_FILTER_NOTE, params: { record: hits[0].cite, type: tt.title || tt.name, title: hits.map((x) => String(x.row[tt.titleProperty] ?? x.row._key ?? "")).join("、") } });
+      featured ??= { record: hits[0].parts, picked: hits.map((x) => ({ oid: String(x.row._oid), title: String(x.row[tt.titleProperty] ?? x.row._key ?? ""), type: tt.name, detail: detailOf(tt, x.row) })) };
       break;
     }
   }
-  return out ? { filters: out, notes } : null;
+  return out ? { filters: out, notes, ...(featured ? { featured } : {}) } : null;
 }
 
 export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: MetricInput): Promise<MetricResult> {
@@ -1202,6 +1209,8 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   // 筛选写的是主推记录：换成按它关联的商品筛
   const ctxSwap = input.filters ? await contextFilters(ctx, rt, base.onType, input.filters, input.signal) : null;
   if (ctxSwap) input = { ...input, filters: ctxSwap.filters };
+  if (ctxSwap?.featured && input.trace) input.trace.featured = ctxSwap.featured;
+  if (input.trace) input.trace.filters = input.filters;
   if (cross)
     for (const k of Object.keys(input.filters ?? {}))
       if (k !== "segment" && (k === "_oid" || !resolveDimension(rt, base.onType, k) || !aligned(k))) throw crossDimError(rt, m, cross, k, "filter");

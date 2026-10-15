@@ -15,6 +15,7 @@ import { computeMetric, findMetric } from "../metrics.ts";
 import { queryObjects } from "../objects.ts";
 import type { OntologyRuntime, RuntimeType } from "../runtime.ts";
 import { duplicateGroups, SIMILAR_TEXT } from "./similar.ts";
+import type { TrustRecord } from "../../../shared/ontology/trust.ts";
 import { campaignStock, findProduct, productCatalog, splitNames, stockSentence, type CampaignRef, type StockResult } from "./stock.ts";
 
 /** 外部事件等其他来源（feat/ctx-signals）：给同一个查询，返回同一种条目 */
@@ -397,7 +398,7 @@ export async function featuredPick(
   candidates: { _oid: string; type: string; title: string; detail?: Record<string, unknown> }[],
   said: string,
   o: { now?: number } = {},
-): Promise<{ oid: string; cite: string } | null> {
+): Promise<{ oid: string; cite: string; parts: TrustRecord } | null> {
   if (!FEATURED.test(said) || candidates.length < 2) return null;
   const type = candidates[0].type;
   if (candidates.some((c) => c.type !== type)) return null;
@@ -405,6 +406,7 @@ export async function featuredPick(
   const today = dateInZone(o.now ?? Date.now(), tz);
   const marks = (c: (typeof candidates)[number]) => Object.values(c.detail ?? {}).filter((v): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_\-.]{2,}$/.test(v));
   const hits = new Map<string, string>();
+  const partsOf = new Map<string, TrustRecord>();
   for (const t of rt.types.values()) {
     const c = t.context;
     if (!isContextType(t) || !c || (c.kind !== "fact" && c.kind !== "mapping")) continue;
@@ -420,12 +422,13 @@ export async function featuredPick(
         if (!marks(cand).some((m) => new RegExp(`(^|[^A-Za-z0-9_\\-])${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_\\-])`).test(text))) continue;
         const label = String(r[CONTEXT_SOURCE_PROP] ?? "").trim() || "团队录入";
         hits.set(cand._oid, `「${String(r[t.titleProperty] ?? "").slice(0, 80)}」（${t.title || t.name}${from ? `，${fmtDate(from)}${to ? `–${fmtDate(to)}` : " 起"}` : ""}；来源：${label}）`);
+        partsOf.set(cand._oid, { title: String(r[t.titleProperty] ?? "").slice(0, 80), type: t.title || t.name, ...(from ? { from } : {}), ...(to ? { to } : {}), source: label });
       }
     }
   }
   if (hits.size !== 1) return null;
   const [oid, cite] = [...hits][0];
-  return { oid, cite };
+  return { oid, cite, parts: partsOf.get(oid)! };
 }
 
 /** 「主推」类的背景信息类型：名字 / 标题 / 同义词里有「主推」等，或按「本月主推」「活动主推商品」模板建的 */
@@ -442,7 +445,8 @@ export function featuredTypes(rt: OntologyRuntime): RuntimeType[] {
 export const saysFeatured = (s: string) => FEATURED.test(s);
 
 /** 一条主推记录指向的对象 */
-export type FeaturedObject = { type: string; row: Record<string, unknown>; cite: string; record: { type: string; oid: string } };
+/** parts：记录的业务字段（给界面写「按「本月主推」记录」，feat/trust-explain；不进给模型的结果） */
+export type FeaturedObject = { type: string; row: Record<string, unknown>; cite: string; record: { type: string; oid: string }; parts: TrustRecord };
 
 /** 记录里写的编号 / 链接名（带连字符、下划线或数字的英数串，例如 boots-reginapro-black） */
 const handleTokens = (s: string) => [...new Set((s.match(/[A-Za-z0-9][A-Za-z0-9_\-.]{2,}/g) ?? []).filter((x) => /[-_\d]/.test(x)).map((x) => x.replace(/[.]+$/, "")))];
@@ -483,6 +487,7 @@ export async function featuredObjects(
       const to = c.time?.to ? ymd(r[c.time.to]) : null;
       const label = String(r[CONTEXT_SOURCE_PROP] ?? "").trim() || "团队录入";
       const cite = `「${String(r[t.titleProperty] ?? "").slice(0, 80)}」（${t.title || t.name}${from ? `，${fmtDate(from)}${to ? `–${fmtDate(to)}` : " 起"}` : ""}；来源：${label}）`;
+      const parts: TrustRecord = { title: String(r[t.titleProperty] ?? "").slice(0, 80), type: t.title || t.name, ...(from ? { from } : {}), ...(to ? { to } : {}), source: label };
       for (const x of rel) {
         const target = rt.types.get(x.type)!;
         const raw = r[x.property];
@@ -492,7 +497,7 @@ export async function featuredObjects(
             const k = `${target.name}|${row._oid}`;
             if (seen.has(k)) return;
             seen.add(k);
-            out.push({ type: target.name, row, cite, record: { type: t.name, oid: String(r._oid) } });
+            out.push({ type: target.name, row, cite, record: { type: t.name, oid: String(r._oid) }, parts });
           };
           const pk = target.primaryKey.length === 1 && target.primaryKey[0] !== "_auto" ? target.primaryKey[0] : null;
           const tokens = handleTokens(text);

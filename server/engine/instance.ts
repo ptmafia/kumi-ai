@@ -23,7 +23,7 @@ import { Runs, SessionOwners } from "../db/entities.ts";
 import { dataDir, now } from "../store";
 import { harnessRuns, requestRunCancel } from "./concurrency";
 import { inc } from "../metrics";
-import { DEFAULT_SESSION_LEASE_MS, heldLeases, renewHeldLeases, type LeaseOptions, type SessionLease } from "./durable/ownership";
+import { DEFAULT_SESSION_LEASE_MS, heldLeases, renewHeldLeases, setSameInstanceLeaseConflictHandler, type LeaseOptions, type SessionLease } from "./durable/ownership";
 
 /** 缺省实例 id：DATA_DIR/.instance-id 里的值，没有就生成一个并写下（主机名-随机），重启后不变。 */
 export function resolveInstanceId(dir: string): string {
@@ -139,10 +139,67 @@ export async function heartbeatSessionLeases(): Promise<{ renewed: number; lost:
 }
 
 /** 本进程启动时刻：之后还在前进的心跳 / 租约不可能来自已经退出的上一代进程 */
-const processStartedAt = now();
+let processStartedAt = now();
+export const instanceProcessStartedAt = () => processStartedAt;
+/** 测试用：把「本进程启动时刻」挪到给定时间（模拟刚启动的新进程） */
+export const _setProcessStartedAtForTests = (t: number) => (processStartedAt = t);
 /** 上一次检查看到的、本 id 名下但不是本进程的运行心跳 / 会话租约（键 → 值） */
 let foreignSeen = new Map<string, number>();
 let duplicateWarned = false;
+let conflictSeen = false;
+
+/**
+ * 启动接管观察窗口的余量（稳定性审查 I4）：本 id 名下心跳新鲜、但不是本进程驱动的运行，要等到「最后一次心跳 + 一个心跳间隔 + 余量」
+ * 还没有新心跳，才认定上一代进程已经退出、可以接管；期间心跳前进了就是同 id 的另一个活进程。
+ */
+export const STARTUP_OBSERVE_GRACE_MS = Math.max(1000, Math.round(HEARTBEAT_MS / 2));
+
+/** 本进程驱动过的运行（新建、认领接着跑、子运行重跑时登记）：区分「本进程自己写的心跳」与「同 id 另一个进程写的」。只留最近的一批 */
+const drivenHere = new Set<string>();
+const DRIVEN_HERE_MAX = 20_000;
+export function noteDrivenHere(runId: string): void {
+  drivenHere.delete(runId);
+  drivenHere.add(runId);
+  if (drivenHere.size > DRIVEN_HERE_MAX) for (const id of drivenHere) {
+    drivenHere.delete(id);
+    if (drivenHere.size <= DRIVEN_HERE_MAX) break;
+  }
+}
+export const drivenByThisProcess = (runId: string): boolean => drivenHere.has(runId) || harnessRuns.has(runId);
+
+/** 是否发现过同 id 的另一个活进程（发现后本进程不再按「自己的遗留」接管同 id 名下的东西，例如评估任务） */
+export const instanceIdConflictSeen = (): boolean => conflictSeen;
+/** 测试用 */
+export const _resetInstanceConflictForTests = () => {
+  conflictSeen = false;
+  duplicateWarned = false;
+  foreignSeen = new Map();
+};
+
+/**
+ * 报告同一个 INSTANCE_ID 另有活进程：计数 kumi_instance_id_conflicts_total，第一次发现时告警（启动接管、心跳检查、会话租约三处共用）。
+ */
+export function reportInstanceIdConflict(where: "startup" | "heartbeat" | "lease", detail = ""): void {
+  conflictSeen = true;
+  inc("instance_id_conflicts_total");
+  if (duplicateWarned) return;
+  duplicateWarned = true;
+  const found =
+    where === "startup" ? "启动时发现它的在途运行心跳还在更新，本进程不接管这些运行" : where === "lease" ? "它持有的会话租约还在续，本进程不抢这些会话" : "它的运行心跳 / 会话租约还在更新";
+  console.warn(
+    `[instance] 另有一个进程在用同一个 INSTANCE_ID（${INSTANCE_ID}）：${found}${detail ? `（${detail}）` : ""}。` +
+      "多实例（含同机多进程、共享 DATA_DIR 卷）必须给每个进程设唯一的 INSTANCE_ID，否则两个进程会互相中断运行、争同一批会话。",
+  );
+}
+setSameInstanceLeaseConflictHandler((sessionId) => reportInstanceIdConflict("lease", `会话 ${sessionId}`));
+
+/** 启动接管的观察是否还没结束（评估运行器等它结束、确认没有同 id 的活进程后再接管本 id 名下遗留的评估任务） */
+let observing = 0;
+export const startupObservationPending = (): boolean => observing > 0;
+export function trackStartupObservation(p: Promise<unknown>): void {
+  observing++;
+  void p.finally(() => observing--).catch(() => undefined);
+}
 
 /**
  * 同一个 INSTANCE_ID 是否另有活着的进程：本 id 名下、本进程不认识的运行（不在 harnessRuns）的心跳，或本进程没持有的会话租约，
@@ -165,16 +222,7 @@ export async function detectDuplicateInstance(): Promise<boolean> {
   const leases = await repo(SessionOwners).find({ where: { ownerInstance: INSTANCE_ID, leaseUntil: MoreThan(now()) }, select: { sessionId: true, leaseUntil: true } });
   for (const l of leases) if (!mine.has(l.sessionId)) note("lease:" + l.sessionId, Number(l.leaseUntil));
   foreignSeen = seen;
-  if (duplicate) {
-    inc("instance_id_conflicts_total");
-    if (!duplicateWarned) {
-      duplicateWarned = true;
-      console.warn(
-        `[instance] 另有一个进程在用同一个 INSTANCE_ID（${INSTANCE_ID}）：它的运行心跳 / 会话租约还在更新。` +
-          "多实例（含同机多进程、共享 DATA_DIR 卷）必须给每个进程设唯一的 INSTANCE_ID，否则两个进程会互相中断运行、争同一批会话。",
-      );
-    }
-  }
+  if (duplicate) reportInstanceIdConflict("heartbeat");
   return duplicate;
 }
 

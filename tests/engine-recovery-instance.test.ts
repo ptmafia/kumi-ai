@@ -11,7 +11,7 @@ after(async () => {
   await teardownTestDb();
 });
 const { now } = await import("../server/store");
-const { INSTANCE_ID, INSTANCE_STALE_MS, heartbeatOnce, resolveInstanceId, reclaimStaleRuns } = await import("../server/engine/instance");
+const { INSTANCE_ID, INSTANCE_STALE_MS, HEARTBEAT_MS, STARTUP_OBSERVE_GRACE_MS, heartbeatOnce, resolveInstanceId, reclaimStaleRuns } = await import("../server/engine/instance");
 import { mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,8 +35,11 @@ test("INSTANCE_ID 非空且进程内稳定；INSTANCE_STALE_MS 有默认值", ()
   assert.ok(INSTANCE_STALE_MS >= 1000);
 });
 
-test("启动收尾：本实例的、遗留无 instanceId 的、别的实例但心跳过期的运行落为 interrupted；别的实例心跳新鲜的运行不动", async () => {
-  const mine = await seedRun("mine", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+// 本实例号名下的运行：上一代进程的心跳已停（超过一个心跳间隔 + 余量）才立即接管；还新鲜的要先观察（稳定性审查 I4，tests/instance-duplicate-startup.test.ts）
+const STOPPED_BEAT = () => now() - HEARTBEAT_MS - STARTUP_OBSERVE_GRACE_MS - 1000;
+
+test("启动收尾：本实例的（上一代心跳已停）、遗留无 instanceId 的、别的实例但心跳过期的运行落为 interrupted；别的实例心跳新鲜的运行不动", async () => {
+  const mine = await seedRun("mine", { instanceId: INSTANCE_ID, heartbeatAt: STOPPED_BEAT() });
   const legacy = await seedRun("legacy", {});
   const stale = await seedRun("stale", { instanceId: "other-instance", heartbeatAt: now() - INSTANCE_STALE_MS - 1000 });
   const alive = await seedRun("alive", { instanceId: "other-instance", heartbeatAt: now() });
@@ -93,7 +96,7 @@ test("终审 C2：活着的实例周期性回收心跳过期的运行（interrup
 test("终审 I1：启动收尾只释放被收尾运行占着的会话锁，导航锁与别的实例的锁不动", async () => {
   await insertRow("sessions", { id: "s_navlock", workspaceId, agentId: "agent_x", name: "nav", createdAt: now(), updatedAt: now(), activeRun: "nav:abc" });
   const alive = await seedRun("lock_alive", { instanceId: "other-instance", heartbeatAt: now() });
-  const mine = await seedRun("lock_mine", { instanceId: INSTANCE_ID, heartbeatAt: now() });
+  const mine = await seedRun("lock_mine", { instanceId: INSTANCE_ID, heartbeatAt: STOPPED_BEAT() });
   await settleInterruptedRunsAtStartup();
   assert.equal((await findRow("sessions", { id: "s_navlock" })).activeRun, "nav:abc", "导航锁不该被启动收尾清掉");
   assert.equal((await findRow("sessions", { id: alive.sessionId })).activeRun, alive.runId);
@@ -181,8 +184,10 @@ test("回收时驱动实例刚好续上心跳：这一行不改，审批与会�
 
 // 运行时审查第 11 条：同一个 INSTANCE_ID 另有活着的进程（共享数据卷时缺省 id 相同）——它的心跳 / 租约在本进程启动后还在往前走
 test("同 id 的另一活跃进程：本进程不认识的运行心跳 / 会话租约在两次检查之间前进 → 告警；停着不动的（上一代遗留）不算", async () => {
-  const { detectDuplicateInstance } = await import("../server/engine/instance");
+  const { detectDuplicateInstance, _resetInstanceConflictForTests } = await import("../server/engine/instance");
   const { insertRow: ins, updateRows } = await import("./helpers/db.ts");
+  // 告警只发一次（进程级）：前面用例里留下的本 id 运行可能已经触发过
+  _resetInstanceConflictForTests();
   const warns: string[] = [];
   const origWarn = console.warn;
   console.warn = (...a: unknown[]) => void warns.push(a.map(String).join(" "));

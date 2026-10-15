@@ -175,7 +175,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行开始前确
 评估（[设计](superpowers/specs/2026-10-07-agent-eval-design.md)）在服务进程里用 npm 包 `deepeval` 评判，评判模型是工作空间里的一个模型连接（`KumiJudge`，`server/evals/deepeval.ts`）。
 
 - 三种评估任务（`eval_runs`）：运行记录（`records`，挑已完成的运行）、评估集（`dataset`，对每条用例新开一个评估会话运行 Agent）、自动评估（`auto`，Agent 打开后按抽样比例评估完成的运行，每个 Agent 每天一个任务）。
-- 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。
+- 逐条结果 `eval_results` 兼作队列：各实例按条件更新认领，心跳过期的重新排队，最多试 3 次（`EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS`）。进程重启后本实例号上一代遗留的「处理中」（心跳停在本进程启动之前）启动时立即放回队列，不等心跳过期；别的实例的、发现同 id 另有活进程时不动（稳定性审查 M1）。
 - 交互界面（[CARDS.md 第 7 节](CARDS.md#7-评估)）：用例的 `expectedUi` 与实际出的卡片 / 提问 / 预览比（`ui_choice`）、卡片数字核对通过的比例（`card_grounding`）、标了本体指标名的数字与 `compute_metric` 结果一致的比例（`metric_consistency`，见「本体 → Agent 消费」）、custom 预置标准「写明假设」；评估运行里 `ask_user` 是记录模式，带预览的写操作被拒绝不执行；范例评估集在 `server/evals/golden/`。
 - 评估集任务有自己的时限：每条用例的 Agent 运行默认 30 分钟（工作空间所有者在评估设置里改，1–120 分钟，存在 `workspaces.settings.eval.caseTimeoutMinutes`，`server/evals/case-limit.ts`），只算 Agent 干活的时间（评估里需要确认的写操作自动拒绝，不等人），不用 Agent 自己的运行时间上限；最大轮数用 Agent 自己的。到时限的用例记为「超时」（结果行出错、不计入通过率，`summary.timeouts` 单独计数），不影响其他用例，任务照常完成。
 - 评估运行照上限打分：达到最大轮数 / 每条用例时限直接停，不进运行保护的收尾轮（收尾轮的总结不算在上限内完成）；重复调用复用结果与提醒收尾照常生效（线上真实行为），见「运行保护」。
@@ -684,7 +684,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 单实例是默认形态（sqlite、一个进程）。sqlite 只支持一个实例：不要在同一个 `DATA_DIR` 上同时起两个进程（不再有目录锁拦着）。要横向扩展成多个应用实例共用一个数据库，需要同时满足：
 
 1. `DATABASE_URL` 指向 PostgreSQL（会话正文本来就在 `session_meta` / `session_commits`，不落在某台机器的文件里）；
-2. 每个实例显式设置 `INSTANCE_ID`（容器编排里用 StatefulSet 序号这类**重启后不变**的名字；不设时缺省值持久化在 `DATA_DIR/.instance-id`，多实例共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。**每个进程**的 `INSTANCE_ID` 都必须唯一——同机起多个进程、或多个实例共享数据卷时也一样：同一个 id 的两个进程会互相把对方的在途运行当成自己的遗留、争同一批会话租约。进程心跳顺带检查：本 id 名下、本进程不认识的运行心跳或会话租约在两次心跳之间还在前进，就记 `kumi_instance_id_conflicts_total` 并在日志里告警一次（上一代已退出的进程留下的只会停着不动，不算）；`DATA_DIR` 挂同一个共享卷（技能包文件、文件资产、附件与加密主密钥在那里）；
+2. 每个实例显式设置 `INSTANCE_ID`（容器编排里用 StatefulSet 序号这类**重启后不变**的名字；不设时缺省值持久化在 `DATA_DIR/.instance-id`，多实例共享卷时所有实例会共用一个 id，所以生产多实例不设会拒绝启动）。**每个进程**的 `INSTANCE_ID` 都必须唯一——同机起多个进程、或多个实例共享数据卷时也一样：同一个 id 的两个进程会互相把对方的在途运行当成自己的遗留、争同一批会话租约。进程心跳顺带检查：本 id 名下、本进程不认识的运行心跳或会话租约在两次心跳之间还在前进，就记 `kumi_instance_id_conflicts_total` 并在日志里告警一次（上一代已退出的进程留下的只会停着不动，不算）。误配时新进程也不会抢另一个活进程的东西（稳定性审查 I4）：启动收尾对本 id 名下心跳还新鲜的运行先分辨死活（见下表「启动收尾」），会话租约同实例号但在本进程启动之后才续上的拿不到（`durable/ownership.ts`），评估的遗留条目在确认没有同 id 活进程后才接（`evals/service.ts` 的 `reclaimOwnLeftoverEvals`）；`DATA_DIR` 挂同一个共享卷（技能包文件、文件资产、附件与加密主密钥在那里）；
 3. 执行服务（若启用沙箱工具）对所有实例可达。
 
 在此前提下，各实例之间靠数据库协调：
@@ -693,14 +693,14 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 |---|---|
 | 谁在驱动哪次运行 | `runs.instanceId`，每 `HEARTBEAT_MS`（默认 15s）刷新 `runs.heartbeatAt`（`server/engine/instance.ts`） |
 | 谁能写哪个会话 | 会话所有权租约 `session_owners`（`server/engine/durable/ownership.ts`）：打开会话前先拿租约，租约随实例心跳续，时长 `SESSION_LEASE_MS`（默认 60s，至少 `INSTANCE_STALE_MS`）；别的实例租约还有效就拿不到，过期则接管、`epoch + 1`。每次提交在同一个事务里按 `(sessionId, ownerInstance, epoch)` 条件更新租约行，影响 0 行就拒绝——旧所有者的下一次提交一定被拒，宿主随即关掉它的 Harness。会话锁（`sessions.activeRun`）仍然保证同一会话同时只有一次运行 |
-| 启动收尾 | 本实例上次退出时还在途的运行（以及心跳超过 `INSTANCE_STALE_MS`、默认 60s 的失联实例的运行）先拿会话所有权、再 `resume()` 接着跑，会话里提示一句；发起人已不是成员、Key 吊销、会话已删等接不上的才落 `interrupted`、释放会话锁。活着的实例正在驱动的运行（租约有效）一律不动（`server/engine/recovery.ts`） |
+| 启动收尾 | 本实例上次退出时还在途的运行（以及心跳超过 `INSTANCE_STALE_MS`、默认 60s 的失联实例的运行）先拿会话所有权、再 `resume()` 接着跑，会话里提示一句；发起人已不是成员、Key 吊销、会话已删等接不上的才落 `interrupted`、释放会话锁。活着的实例正在驱动的运行（租约有效）一律不动（`server/engine/recovery.ts`）。本 id 名下心跳还新鲜的运行分开处理（稳定性审查 I4）：会话租约已释放（上一代优雅停机交接了）或最后一次心跳已超过「一个心跳间隔 + 余量」（`HEARTBEAT_MS` + `max(1s, HEARTBEAT_MS/2)`）的立即接；心跳 / 租约在本进程启动之后还更新过的是同 id 的另一个活进程，不接并告警、计数；其余在后台观察到「最后一次心跳 + 一个心跳间隔 + 余量」，没动才接（kill -9 后重启最多晚这么久接上），观察不阻塞就绪。评估队列里本 id 上一代遗留的「处理中」条目在观察结束后立即放回队列，不等 `EVAL_STALE_MS` |
 | 失联实例的运行 | 活着的实例每次心跳后找心跳过期的运行（`reclaimStaleRuns`），等失联实例的租约过期后接管所有权、`resume()` 接着跑（`takeOverStaleRuns`，指标 `kumi_runs_taken_over_total`），会话里提示「已由当前实例接着运行」；接不上的落 `interrupted`（`kumi_runs_reclaimed_total`）。自己心跳最近失败过的实例不回收别人 |
 | 审批 | 决策写 `actions` 行；驱动实例的 `beforeTool` 钩子每 `APPROVAL_POLL_MS`（默认 1s）轮询落定，任何实例都能做决定，跨重启有效（`server/engine/approval.ts`） |
 | 插话 / 停止 / 取消排队 | 非驱动实例写 `run_commands`，驱动实例每 `COMMAND_POLL_MS`（默认 500ms）认领执行；API 最多等 `COMMAND_WAIT_MS`（默认 2s）拿结果，否则返回 `queued:true`（`server/engine/commands.ts`） |
 | 读会话 | 会话详情、运行详情任何实例都能读：只读打开提交日志，不拿租约 |
 | SSE 事件流 | 事件是 `events` 表的行，任一实例都能按序号回放给页面 |
 
-仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、宿主里开着的会话数（`SESSION_MAX_OPEN`）。这些是容量与防护参数，多实例时按实例数折算即可。多实例（设了 `INSTANCE_ID`）下一次运行结束、会话空闲就关掉并释放租约（服务端往会话追加说明、切分支、打标签这类一次性操作也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，别的实例先重试约 2.5 秒；见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
+仍按实例计、不跨实例汇总的：并发上限 `MAX_CONCURRENT_RUNS`、按 API Key 限流与登录失败计数、宿主里开着的会话数（`SESSION_MAX_OPEN`）。进程内的限流 / 失败计数表（API Key、登录 IP / 邮箱、改密码、起草、应用调用）统一用 `server/rate-window.ts` 的 `ExpiringMap`：取时过期即删、每分钟清扫一次（定时器 unref）、每张表最多 10 万条，超出先清过期再丢最老的（稳定性审查 M25）。这些是容量与防护参数，多实例时按实例数折算即可。多实例（设了 `INSTANCE_ID`）下一次运行结束、会话空闲就关掉并释放租约（服务端往会话追加说明、切分支、打标签这类一次性操作也是用完就释放），下一条消息分到哪个实例都能接着跑（还在跑后台子 Agent 的会话除外，别的实例先重试约 2.5 秒；见 [known-limitations.md](known-limitations.md)）。单实例保留开着的会话，空闲 `SESSION_IDLE_MS` 后关。
 
 发布时可以滚动、零停机（完整手册见 [DEPLOY.md](DEPLOY.md)）：新实例启动收尾不会碰旧实例正在驱动的运行（租约有效）；旧实例收到 SIGTERM 后先把 `/api/readyz` 变成 503、不再接新运行：
 

@@ -164,6 +164,14 @@ const { startInstanceHeartbeat } = await import("./engine/instance");
 startInstanceHeartbeat();
 if (settled.resumed) log.info(`启动接管：${settled.resumed} 个运行已接着进行`);
 if (settled.interrupted) log.info(`启动接管：${settled.interrupted} 个运行接不上，已标为中断`);
+// 本实例号名下心跳还新鲜的运行（稳定性审查 I4）：在后台观察一个心跳周期，确认上一代进程已退出再接管；不阻塞就绪
+if (settled.observing) {
+  log.info(`启动接管：${settled.observing} 个运行的心跳还新鲜，观察一个心跳周期确认上一代进程已退出后再接管`);
+  void settled.observed.then((o) => {
+    if (o.resumed) log.info(`启动接管：${o.resumed} 个运行已接着进行（观察期满）`);
+    if (o.interrupted) log.info(`启动接管：${o.interrupted} 个运行接不上，已标为中断（观察期满）`);
+  });
+}
 // 价目表（计费 B2，server/billing/meter.ts）：把 Kumi 模型目录的单价同步进 model_prices（价格变了插新行、带生效时间）。失败只记日志：计量照常，成本按库里已有的价算
 await (await import("./billing/meter")).syncModelPrices().catch((e) => log.error("价目表同步失败", { err: e }));
 // Kumi 模型（计费 B1，server/billing/kumi-provider.ts）：平台配了托管模型时，给还没有「Kumi 模型」连接的工作空间补建（幂等；一个都没配时什么都不做）

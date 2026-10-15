@@ -89,7 +89,8 @@ async function startChat(reply: (r: Req, n: { parent: number; child: number }) =
 type Child = { proc: ChildProcess; next: (pred: (m: any) => boolean, timeoutMs?: number) => Promise<any>; exited: Promise<number | null>; stderr: () => string };
 
 function startChild(mode: "start" | "restart", cfg: Record<string, unknown>, script = CHILD): Child {
-  const env: NodeJS.ProcessEnv = { ...process.env, CRASH_CHILD: JSON.stringify(cfg), INSTANCE_ID: "sub-kill9-instance" };
+  // HEARTBEAT_MS=1000：重启进程对本实例号名下心跳还新鲜的运行要观察一个心跳周期（稳定性审查 I4），缩短心跳让用例不白等
+  const env: NodeJS.ProcessEnv = { ...process.env, CRASH_CHILD: JSON.stringify(cfg), INSTANCE_ID: "sub-kill9-instance", HEARTBEAT_MS: "1000" };
   delete env.NODE_TEST_CONTEXT;
   const proc = spawn(process.execPath, ["--import", "tsx", script, mode], { env, stdio: ["ignore", "pipe", "pipe"] });
   children.push(proc);

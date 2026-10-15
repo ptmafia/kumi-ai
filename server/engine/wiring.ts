@@ -69,7 +69,7 @@ import { noteTableRead } from "../ontology/grounding.ts";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
-import { INSTANCE_ID, RUNNING_STATUSES } from "./instance";
+import { INSTANCE_ID, RUNNING_STATUSES, noteDrivenHere } from "./instance";
 import { ONTOLOGY_READ_TOOLS } from "../ontology/tools.ts";
 import { evalActionToolNames } from "../ontology/action-tools.ts";
 import { USER_TEXT_MAX } from "../ontology/notes.ts";
@@ -685,6 +685,8 @@ async function startRun(
   );
   // 用真正的驱动 Promise 替换占位；此前已拿到占位的等待方由 release 一并放行。
   harnessRuns.set(runId, driving);
+  // 本进程驱动的运行：启动接管与同 id 冲突检查据此认出「自己写的心跳」（instance.ts，稳定性审查 I4）
+  noteDrivenHere(runId);
 
   return { runId, status: "running" };
 }
@@ -759,6 +761,7 @@ export async function resumeKumiRun(
   // 认领到了：之后交给运行自己持有（driveDurableRun 的 use）。这里不留着，否则运行收尾时 releaseAfterRun 关不掉会话；
   // 会话有未落定的输入时回收本来就不关，没有时被关了也无妨，运行会重新打开
   use.release();
+  noteDrivenHere(runId);
   if (!session.activeRun) await repo(Sessions).update({ id: row.sessionId, activeRun: IsNull() }, { activeRun: runId });
   let resolveReserved: () => void = () => {};
   harnessRuns.set(runId, new Promise<void>((r) => (resolveReserved = r)));

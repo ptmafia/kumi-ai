@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Download, Eye, History, Sparkles, Undo2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ClipboardCheck, Download, Eye, History, Sparkles, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Drawer } from "@/components/Drawer";
@@ -18,6 +18,7 @@ import { DraftDiff } from "./DraftDiff";
 import { ontologySummary } from "./readable";
 import { COUNT, VERSION_KIND_LABEL, defCountsLine, detailStatus, integrationIssues, integrationPrefill, issueText, rollbackCopy, versionCompare } from "./model";
 import { LoadFailed, Say } from "./parts";
+import { versionReviewLine } from "./reviewLogModel";
 import type { OntologyDetail, Person, VersionEntry } from "./types";
 
 
@@ -88,6 +89,7 @@ export function VersionsDrawer({ detail, people, core = null, onClose, onRolledB
           currentDef={detail.data.published}
           core={core}
           who={nameOf(viewing.publishedBy)}
+          nameOf={nameOf}
           canRollback={detail.canPublish && viewing.v !== current}
           onBack={() => {
             backTo.current = viewing.v;
@@ -122,6 +124,7 @@ export function VersionsDrawer({ detail, people, core = null, onClose, onRolledB
                   .filter(Boolean)
                   .flatMap((p, i) => (i ? [" · ", p] : [p]))}
               </p>
+              <ReviewedLine entry={x} nameOf={nameOf} />
               <div className="flex flex-wrap gap-2">
                 <Button variant="ghost" size="sm" onClick={() => setViewing(x)} data-ontology-version-view={x.v} aria-label={t("查看 v{v}", { v: x.v })}>
                   <Eye />
@@ -175,11 +178,23 @@ export function VersionsDrawer({ detail, people, core = null, onClose, onRolledB
   );
 }
 
+/** 这一版里的改动由谁评审 / 确认（一行；没有要评审的改动时不显示） */
+function ReviewedLine({ entry, nameOf }: { entry: VersionEntry; nameOf: (id: string) => string }) {
+  const line = versionReviewLine(entry.reviews, nameOf);
+  if (!line) return null;
+  return (
+    <p className="m-0 flex items-start gap-1.5 text-caption text-ink-2" data-ontology-version-reviews={entry.v}>
+      <ClipboardCheck className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0 break-words">{line}</span>
+    </p>
+  );
+}
+
 /**
  * 查看一个已发布版本（稳定性 M22）：这个版本里有什么（几类东西 + 业务摘要），和当前生效的版本比改了什么
  * （复用草稿差异：按对象类型 / 关系 / 指标 / 验证规则分组，写业务名，技术标识不出现）。定义从导出接口取（GET /ontology/:id/export?v=）。
  */
-function VersionView({ refId, entry, current, currentDef, core, who, canRollback, onBack, onExport, onRollback }: { refId: string; entry: VersionEntry; current: number; currentDef: OntologyDef | null; core: OntologyDef | null; who: string; canRollback: boolean; onBack: () => void; onExport: () => void; onRollback: () => void }) {
+function VersionView({ refId, entry, current, currentDef, core, who, nameOf, canRollback, onBack, onExport, onRollback }: { refId: string; entry: VersionEntry; current: number; currentDef: OntologyDef | null; core: OntologyDef | null; who: string; nameOf: (id: string) => string; canRollback: boolean; onBack: () => void; onExport: () => void; onRollback: () => void }) {
   const [def, setDef] = useState<OntologyDef | null>(null);
   const [error, setError] = useState("");
   const load = () => {
@@ -214,6 +229,7 @@ function VersionView({ refId, entry, current, currentDef, core, who, canRollback
         <p className="m-0 text-caption text-ink-3">
           {[who, <span key="t" title={formatFullTime(entry.publishedAt)}>{formatListTime(entry.publishedAt)}</span>].filter(Boolean).flatMap((p, i) => (i ? [" · ", p] : [p]))}
         </p>
+        <ReviewedLine entry={entry} nameOf={nameOf} />
       </div>
       {error ? (
         <LoadFailed message={error} onRetry={load} />

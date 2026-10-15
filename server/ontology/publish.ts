@@ -8,7 +8,8 @@
  *   4. registerPublishCheck 注册的检查（M1-5 的数据检查、M2-6 的门槛）；
  *   5. 分配槽位（去掉的属性改成停用）、指标版本、每个指标的 availability；
  *   6. 写 onto_versions、asset_ontologies.published / v；
- *   7. 审计 ontology.publish / ontology.rollback / ontology.auto_apply。
+ *   7. 审计 ontology.publish / ontology.rollback / ontology.auto_apply（detail.reviewed：这一版用到的评审结论——草稿里的结论发布后清掉，
+ *      评审记录与版本历史靠它对上「哪条评审在哪个版本发布」，review-log.ts）。
  * 回滚 = 把旧版本复制成草稿再发布，v 继续递增。
  * 注册的检查与发布后钩子在发布事务里执行：只做数据库操作（sqlite 的事务持进程锁，不能 await 网络等）。
  */
@@ -34,6 +35,8 @@ import { validateDef, type ExprCheck } from "../../shared/ontology/validate.ts";
 import { shapeIssues } from "../../shared/ontology/structure-check.ts";
 import { bumpMetricVersions, definitionHash, referencedMetrics } from "../../shared/ontology/version.ts";
 import { consentCoverage } from "./consents.ts";
+import { publishedReviews, versionReviews } from "./review-log.ts";
+import type { VersionReview } from "../../shared/ontology/review-log.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
 
 export type PublishKind = "publish" | "auto_apply" | "rollback";
@@ -487,7 +490,7 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   const v = check.v;
   const t = now();
   const hash = definitionHash(next);
-  const { profiles: _p, reviewed: _r, ...publishedDef } = next;
+  const { profiles: _p, reviewed, ...publishedDef } = next;
   const metricVersions = Object.fromEntries(Object.entries(check.plan.metricVersions).map(([k, x]) => [k, x.to]));
   await repo(OntoVersions).insert({
     id: `ontov_${randomUUID().replaceAll("-", "")}`,
@@ -517,6 +520,10 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
     ...(o.fromV !== undefined ? { from: o.fromV } : {}),
     changes: check.plan.changes.length,
     ...(Object.keys(bumped).length ? { metrics: bumped } : {}),
+    ...(() => {
+      const r = publishedReviews(reviewed, check.plan.changes);
+      return r.length ? { reviewed: r } : {};
+    })(),
   });
   return { v, asset, check };
 }
@@ -557,13 +564,15 @@ export async function rollback(ctx: Context, ref: string, v: number) {
   return transaction(() => publishLocked(ctx, id, { kind: "rollback", draft, fromV: v }));
 }
 
-export type VersionEntry = { v: number; kind: PublishKind; definitionHash: string; publishedBy: string; publishedAt: number; changes: number; metricVersions: Record<string, number> };
+/** reviews：这一版里的改动由谁评审 / 确认（没有要评审的改动时没有） */
+export type VersionEntry = { v: number; kind: PublishKind; definitionHash: string; publishedBy: string; publishedAt: number; changes: number; metricVersions: Record<string, number>; reviews?: VersionReview[] };
 
 /** 版本列表（新的在前） */
 export async function versions(ctx: Context, ref: string): Promise<VersionEntry[]> {
   const id = await resolveOntologyId(ctx, ref);
   await getAsset(ctx, id, { kinds: ["ontology"], withData: false });
   const rows = await repo(OntoVersions).find({ where: { workspaceId: ctx.workspaceId, ontologyId: id }, order: { v: "DESC" }, select: { v: true, kind: true, definitionHash: true, publishedBy: true, publishedAt: true, changes: true, metricVersions: true } });
+  const reviews = await versionReviews(ctx, id);
   const parse = <T>(s: string, d: T): T => {
     try {
       return JSON.parse(s) as T;
@@ -579,6 +588,7 @@ export async function versions(ctx: Context, ref: string): Promise<VersionEntry[
     publishedAt: Number(r.publishedAt),
     changes: parse<unknown[]>(r.changes, []).length,
     metricVersions: parse<Record<string, number>>(r.metricVersions, {}),
+    ...(reviews.has(Number(r.v)) ? { reviews: reviews.get(Number(r.v)) } : {}),
   }));
 }
 

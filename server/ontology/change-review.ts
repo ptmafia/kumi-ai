@@ -6,6 +6,7 @@
  *   POST /ontology/:id/changes/review              { reviewerIds, dueAt?, instructions? } 把必须评审、还没通过的条目整理成本体变更清单，发起评审
  *   POST /ontology/:id/changes/decide              { ids, verdict, comment? } 能发布的人直接通过 / 退回（记在草稿 reviewed）
  *   POST /ontology/:id/changes/revert              { ids } 撤回这些修改：草稿恢复成已发布的样子（编辑者以上）
+ *   GET  /ontology/:id/changes/history             评审记录：最近的通过 / 退回，谁、何时、怎么评审的、在哪个版本发布（review-log.ts）
  *
  * 评审单关闭钩子（卡片 ontology_changes，来自会话里的 save_ontology / propose_ontology_changes / show_ontology_changes，或本页发起）：
  *   每组结论写进草稿 reviewed（不依赖模型）；只写内容没变的条目（哈希对得上）。退回的批注一起记下；来自会话的，结论照常写回会话。
@@ -42,6 +43,7 @@ import { getAsset } from "../assets/repo";
 import { registerPublishCheck } from "./publish.ts";
 import type { CompareView } from "./compare.ts";
 import { registerReviewCloseHook, startCardReview, type ReviewClosedInfo } from "../engine/reviews.ts";
+import { logReview, reviewHistory, reviewHistoryCount, type ReviewMeta, type Verdict } from "./review-log.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 
@@ -100,6 +102,8 @@ export type ChangeListView = {
   findings: { id: string; text: string; next?: unknown }[];
   /** 和总览公共本体卡「待处理 N 项」同一个数 */
   pending: number;
+  /** 评审记录有几条（待处理空的时候选哪句说明、给不给「查看评审记录」） */
+  history: number;
   /** 本页发起的、进行中的评审单 */
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
@@ -127,6 +131,7 @@ export async function changeList(ctx: Context, ref: string, locale: Locale): Pro
     counts: changeCounts(p.items),
     findings: p.drift.map((x) => ({ id: x.id, text: noteText(x.text, locale), ...(x.next ? { next: x.next } : {}) })),
     pending: p.count,
+    history: await reviewHistoryCount(ctx, a.id),
     review,
     can: { review: canEdit && !ctx.apiKeyId, decide: canPublishOf(d.layer, a.permission), revert: canEdit, consent: isConsentOwner(ctx) },
     compare: await compareOf(ctx, a.id, locale),
@@ -156,22 +161,36 @@ async function startPageReview(ctx: Context, ref: string, b: { reviewerIds: stri
   return review;
 }
 
-/** 写评审结论进草稿（只写内容没变的条目） */
-async function writeVerdicts(ctx: Context, ontologyId: string, verdicts: { id: string; hash: string; verdict: "approve" | "reject"; comment?: string }[], by: string, reviewId?: string): Promise<number> {
-  let n = 0;
-  await updateDraft(ctx, ontologyId, (draft, d) => {
+/**
+ * 写评审结论进草稿（只写内容没变的条目），并记一条评审记录（审计 ontology.review，review-log.ts）：
+ * 谁、何时、怎么评审的（确认卡 + 会话 / 评审单 / 本页）、改了什么。草稿里的结论发布后会清掉，评审记录留着。
+ */
+async function writeVerdicts(ctx: Context, ontology: { id: string; name: string }, verdicts: Verdict[], by: string, meta: Omit<ReviewMeta, "at">): Promise<number> {
+  const written: Verdict[] = [];
+  const at = Date.now();
+  await updateDraft(ctx, ontology.id, (draft, d) => {
+    written.length = 0;
     const current = new Map(diffDefs(d.published, draft).map((c) => [c.id, changeHash(c)]));
     const reviewed = { ...(draft.reviewed ?? {}) };
-    const at = Date.now();
     for (const v of verdicts) {
-      if (current.get(v.id) !== v.hash) continue;
-      reviewed[v.id] = { by, at, verdict: v.verdict, hash: v.hash, ...(v.comment ? { comment: v.comment } : {}), ...(reviewId ? { reviewId } : {}) };
-      n++;
+      if (current.get(v.item.id) !== v.item.hash) continue;
+      reviewed[v.item.id] = {
+        by,
+        at,
+        verdict: v.verdict,
+        hash: v.item.hash,
+        via: meta.via,
+        ...(v.comment ? { comment: v.comment } : {}),
+        ...(meta.reviewId ? { reviewId: meta.reviewId } : {}),
+        ...(meta.sessionId ? { sessionId: meta.sessionId } : {}),
+      };
+      written.push(v);
     }
     for (const id of Object.keys(reviewed)) if (!current.has(id)) delete reviewed[id];
     return { ...draft, ...(Object.keys(reviewed).length ? { reviewed } : {}) };
   });
-  return n;
+  if (written.length) await logReview(ctx, ontology, written, { ...meta, at });
+  return written.length;
 }
 
 /** 能发布的人直接通过 / 退回 */
@@ -182,8 +201,7 @@ async function decide(ctx: Context, ref: string, b: { ids: string[]; verdict: "a
   const items = draftChangeItems({ published: d.published, draft: d.draft ?? emptyDef(), layer: d.layer });
   const pick = items.filter((i) => b.ids.includes(i.id));
   if (!pick.length) fail(400, "这些条目已经不在草稿里了，请刷新");
-  const n = await writeVerdicts(ctx, a.id, pick.map((i) => ({ id: i.id, hash: i.hash, verdict: b.verdict, ...(b.comment ? { comment: b.comment } : {}) })), ctx.userId);
-  await audit(ctx, "ontology.review", a.id, { name: a.name, verdict: b.verdict, items: n, via: "direct" });
+  const n = await writeVerdicts(ctx, a, pick.map((item) => ({ item, verdict: b.verdict, ...(b.comment ? { comment: b.comment } : {}) })), ctx.userId, { via: "direct" });
   return { updated: n };
 }
 
@@ -204,15 +222,15 @@ export async function canPublishOntology(ctx: Context, ref: string): Promise<boo
  * 搭建模式里，能发布这个本体的人在确认卡上点了允许（save_ontology）：这次写进草稿的必须评审条目直接记为评审通过——
  * 确认卡就是评审，不再到本体页「待处理」里再通过一次（单一主助手设计 §3.3「同一张卡，不叠加」）。
  * 不能发布的人照常走评审；含个人信息、要所有者同意的不在这里（同意另算）。返回记为通过的条目身份（changeKey）。
+ * 评审记录写明是在哪个会话的确认卡上确认的（sessionId），发布后也查得到。
  */
-export async function approveConfirmedChanges(ctx: Context, ref: string, keys: Set<string>): Promise<Set<string>> {
+export async function approveConfirmedChanges(ctx: Context, ref: string, keys: Set<string>, o: { sessionId?: string } = {}): Promise<Set<string>> {
   const a = await getOntology(ctx, ref, { need: "edit" });
   const d = ontologyData(a);
   if (!canPublishOf(d.layer, a.permission)) return new Set();
   const pick = draftChangeItems({ published: d.published, draft: d.draft ?? emptyDef(), layer: d.layer }).filter((i) => keys.has(changeKey(i)) && i.mustReview && i.classification !== "owner" && i.review?.verdict !== "approve");
   if (!pick.length) return new Set();
-  const n = await writeVerdicts(ctx, a.id, pick.map((i) => ({ id: i.id, hash: i.hash, verdict: "approve" as const })), ctx.userId);
-  await audit(ctx, "ontology.review", a.id, { name: a.name, verdict: "approve", items: n, via: "confirmed" });
+  await writeVerdicts(ctx, a, pick.map((item) => ({ item, verdict: "approve" as const })), ctx.userId, { via: "confirmed", ...(o.sessionId ? { sessionId: o.sessionId } : {}) });
   return new Set(pick.map(changeKey));
 }
 
@@ -243,20 +261,21 @@ async function onReviewClosed(info: ReviewClosedInfo) {
   const data = info.card.card.data as OntologyChangesData;
   const verdicts = groupVerdicts(info.summary);
   const sys: Context = { workspaceId: info.workspaceId, userId: info.createdBy, role: "owner", system: true };
-  const write = async (ontologyId: string, groups: OntologyChangesData["groups"], prefix: string) => {
+  // 每个本体各记一条评审记录（场景里拆进公共本体的部分记在公共本体上）
+  const write = async (ontology: { id: string; name: string }, groups: OntologyChangesData["groups"], prefix: string) => {
     const list = groups.flatMap((g) => {
       const v = verdicts.get(prefix + g.section);
-      return v ? g.items.map((i) => ({ id: i.id, hash: i.hash, verdict: v.verdict, ...(v.comment ? { comment: v.comment } : {}) })) : [];
+      return v ? g.items.map((item) => ({ item, verdict: v.verdict, ...(v.comment ? { comment: v.comment } : {}) })) : [];
     });
     if (!list.length) return 0;
     try {
-      return await writeVerdicts(sys, ontologyId, list, "review", info.id);
+      return await writeVerdicts(sys, ontology, list, "review", { via: "review", reviewId: info.id });
     } catch {
       return 0; // 本体已经删了
     }
   };
-  const n = (await write(data.ontologyId, data.groups, "")) + (data.split ? await write(data.split.coreId, data.split.groups, "core:") : 0);
-  await audit(sys, "ontology.review", data.ontologyId, { name: data.ontologyName, reviewId: info.id, items: n, via: "review" });
+  await write({ id: data.ontologyId, name: data.ontologyName }, data.groups, "");
+  if (data.split) await write({ id: data.split.coreId, name: data.split.coreName }, data.split.groups, "core:");
 }
 registerReviewCloseHook("ontology_changes", onReviewClosed);
 
@@ -290,6 +309,10 @@ export async function handleChangesApi(req: IncomingMessage, res: ServerResponse
   const locale = requestLocale(req);
   if (parts.length === 3 && method === "GET") {
     h.send(res, await changeList(ctx, ref, locale));
+    return true;
+  }
+  if (parts[3] === "history" && parts.length === 4 && method === "GET") {
+    h.send(res, { entries: await reviewHistory(ctx, ref) });
     return true;
   }
   if (parts[3] === "review" && parts.length === 4 && method === "POST") {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCheck, ClipboardCheck, ExternalLink, Sparkles } from "lucide-react";
+import { CheckCheck, ClipboardCheck, ExternalLink, History, Sparkles } from "lucide-react";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,9 @@ import { SectionHead } from "./parts";
 import { typeConsentLines } from "./ConsentsPanel";
 import { notifyConsentChanged, ONTOLOGY_CONSENT_EVENT } from "./importModel";
 import { ONTOLOGY_PENDING_EVENT, pendingFindingsLine } from "./driftModel";
-import type { OntologyDetail } from "./types";
+import type { OntologyDetail, Person } from "./types";
+import { ReviewLogDrawer } from "./ReviewLogDrawer";
+import { pendingEmptyLine } from "./reviewLogModel";
 import type { CompareView } from "../../../shared/ontology/compare";
 
 /** GET /ontology/:id/changes（server/ontology/change-review.ts） */
@@ -30,6 +32,8 @@ export type ChangeListView = {
   counts: ChangeCounts;
   findings: { id: string; text: string; next?: { kind: string; prefill?: BuildNote } }[];
   pending: number;
+  /** 评审记录有几条（空的时候选哪句说明、给不给「查看评审记录」） */
+  history: number;
   review: { id: string; status: string; responded: number; total: number; dueAt: number } | null;
   can: { review: boolean; decide: boolean; revert: boolean; consent: boolean };
   /** 变更前后（P1 E2）：口径 / 动作分组下的一行；没有要比较的变更时 null */
@@ -40,12 +44,14 @@ export type ChangeListView = {
  * 概览「待处理」（计划 M2-5，设计 §3.8）：要人处理的本体变更——助手提出的口径等必须评审通过才能发布；含个人信息的要工作空间所有者同意保存；
  * 被退回的带着意见。每条用业务语言写、带依据。可以整批「发起评审」（复用评审单），能发布的人可以直接「通过」，编辑者可以「撤回修改」；
  * 所有者就地「同意保存」，其他人「请所有者同意」（复用个人信息同意，M2-10）。和总览公共本体卡「待处理 N 项」是同一个数。
+ * 没有要处理的也不整块消失：一行说明（确认卡上确认过的已记为评审通过 / 还没有要评审的），有评审记录时给「查看评审记录」。
  */
-export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: OntologyDetail; me: string; onChanged: () => void; onBlocking?: (n: number, consent: number) => void }) {
+export function ChangesSection({ detail, me, people = [], onChanged, onBlocking }: { detail: OntologyDetail; me: string; people?: Person[]; onChanged: () => void; onBlocking?: (n: number, consent: number) => void }) {
   const ref = detail.data.layer === "core" ? "core" : detail.id;
   const [view, setView] = useState<ChangeListView | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
   const [confirmEl, ask] = useConfirm();
   const reload = () => api<ChangeListView>(`/ontology/${encodeURIComponent(ref)}/changes`).then(setView, () => setView(null));
   useEffect(() => {
@@ -86,11 +92,29 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
         </Button>
       </div>
     ) : null;
-  if (!view || (!view.groups.length && !view.review && !view.findings.length))
+  const logButton =
+    view && view.history > 0 ? (
+      <Button size="sm" variant="ghost" onClick={() => setLogOpen(true)} data-ontology-review-log-open>
+        <History />
+        {t("查看评审记录")}
+      </Button>
+    ) : null;
+  const logDrawer = logOpen && <ReviewLogDrawer refId={ref} name={detail.name} people={people} onClose={() => setLogOpen(false)} />;
+  if (!view) return <>{confirmEl}{coreNote}</>;
+  if (!view.groups.length && !view.review && !view.findings.length)
     return (
       <>
         {confirmEl}
         {coreNote}
+        {/* 空的时候也留着入口（方案 A）：确认卡上确认过的口径改动已记为评审通过，谁、何时都查得到 */}
+        <section data-ontology-changes-empty aria-labelledby="ontology-pending-empty" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-divider bg-surface px-4 py-3">
+          <h2 id="ontology-pending-empty" className="m-0 shrink-0 text-ui font-semibold text-ink">
+            {t("待处理")}
+          </h2>
+          <p className="m-0 min-w-0 flex-[1_1_16rem] text-caption text-ink-3">{pendingEmptyLine(view.history)}</p>
+          {logButton}
+        </section>
+        {logDrawer}
       </>
     );
 
@@ -197,15 +221,16 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
         title={t("待处理 · {n} 项", { n: view.pending })}
         description={view.groups.length > 0 || view.review ? t("要人处理的本体变更：助手提出的指标口径、对象识别、分组和动作，评审通过才能发布；含个人信息的要工作空间所有者同意保存。") : undefined}
         actions={
-          reviewable.length > 0 && !view.review && (view.can.review || view.can.decide) ? (
+          (reviewable.length > 0 && !view.review && (view.can.review || view.can.decide)) || logButton ? (
             <>
-              {view.can.decide && (
+              {logButton}
+              {reviewable.length > 0 && !view.review && view.can.decide && (
                 <Button size="sm" disabled={!!busy} onClick={approveAll} data-ontology-approve-all>
                   <CheckCheck />
                   {t("全部通过（{n} 条）", { n: reviewable.length })}
                 </Button>
               )}
-              {view.can.review && (
+              {reviewable.length > 0 && !view.review && view.can.review && (
                 <Button size="sm" variant={view.can.decide ? "secondary" : "primary"} onClick={() => setReviewing(true)} data-ontology-start-review>
                   <ClipboardCheck />
                   {t("发起评审（{n} 条）", { n: reviewable.length })}
@@ -244,6 +269,7 @@ export function ChangesSection({ detail, me, onChanged, onBlocking }: { detail: 
         </div>
       )}
       {view.groups.length > 0 && <OntologyChangesView data={{ ontologyId: view.id, ontologyName: view.name, layer: view.layer, target: ref, groups: view.groups, counts: view.counts }} actions={actions} compare={view.compare} />}
+      {logDrawer}
       {reviewing && <StartReviewDialog ontology={ref} title={detail.name} me={me} onClose={() => setReviewing(false)} onStarted={() => void reload()} />}
     </section>
   );

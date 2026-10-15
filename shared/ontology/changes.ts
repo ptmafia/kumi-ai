@@ -27,7 +27,7 @@ export const changeHash = (c: Pick<ChangeOp, "op" | "kind" | "type" | "name" | "
 /** Agent 提出的变更（草稿 build.proposed，按变更 id） */
 export type Proposal = { hash: string; at: number; by: string; via: "assistant" | "agent"; sessionId?: string };
 /** 评审结论（草稿 reviewed，按变更 id）；hash 对不上当前内容就当没评审 */
-export type ReviewRecord = { by: string; at: number; verdict: "approve" | "reject"; hash?: string; comment?: string; reviewId?: string };
+export type ReviewRecord = NonNullable<OntologyDef["reviewed"]>[string];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 

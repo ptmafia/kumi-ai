@@ -119,7 +119,7 @@ export function OntologyDetailPage({
     if (open === "publish") {
       if (detail?.canPublish) setPending("publish");
     }
-    else setTimeout(() => document.querySelector("[data-ontology-changes-pending]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }), 300);
+    else setTimeout(() => document.querySelector("[data-ontology-changes-pending], [data-ontology-changes-empty]")?.scrollIntoView({ block: "start", behavior: scrollMotion() }), 300);
     replaceRoute(ontologyRef === "core" ? { name: "ontologyCore" } : { name: "ontologyScene", id: ontologyRef });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 详情第一次读到时做一次
   }, [open, loaded, ontologyRef]);
@@ -343,7 +343,7 @@ export function OntologyDetailPage({
                 onSettings={() => (isCore ? settingsRoute(true) : go({ name: "ontologyCore", settings: "" }))}
                 onPublish={publishable ? () => setPending("publish") : undefined}
                 onImportData={onImportData}
-                pending={<ChangesSection detail={detail} me={data.user.id} onChanged={load} onBlocking={(n, consent) => (setBlocking(n), setConsentPending(consent))} />}
+                pending={<ChangesSection detail={detail} me={data.user.id} people={people} onChanged={load} onBlocking={(n, consent) => (setBlocking(n), setConsentPending(consent))} />}
                 blocking={blocking}
                 consentPending={consentPending}
                 manage={

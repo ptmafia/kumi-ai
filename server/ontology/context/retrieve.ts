@@ -8,7 +8,7 @@
 import type { Context } from "../../store";
 import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
 import { dateInZone } from "../../../shared/ontology/expr.ts";
-import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, isContextType, overlaps, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
+import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, isContextType, overlaps, textLang, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
 import { maskRecord } from "../../../shared/ontology/pii.ts";
 import { pickName } from "../rt-names.ts";
 import { computeMetric, findMetric } from "../metrics.ts";
@@ -51,7 +51,20 @@ export type GoalProgress = {
 export type ContextResult = {
   entries: ContextEntry[];
   /** 本体里有哪几类背景信息（含没命中的，方便说「代言人里没有这段时间的记录」） */
-  types: { name: string; title: string; kind: string; usage: string; count: number }[];
+  types: {
+    name: string;
+    title: string;
+    kind: string;
+    usage: string;
+    /** 这一类的全部条数 */
+    count: number;
+    /** 这次返回了几条（和 entries 里这一类的条数一致） */
+    returned: number;
+    /** 没返回的：不在这个时间段（带标题与日期，最多 3 条）、和问到的对象 / 关键词无关、超出一次最多几条 */
+    outside?: { n: number; samples: string[] };
+    unrelated?: number;
+    overLimit?: number;
+  }[];
   goals: GoalProgress[];
   stock: StockResult | null;
   stockNotes: string[];
@@ -225,7 +238,15 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
       return { rows: [] as Record<string, unknown>[], truncated: false };
     });
     truncated ||= cut;
-    types.push({ name: t.name, title: t.title || t.name, kind: c.kind, usage: c.usage, count: rows.length });
+    const tinfo: ContextResult["types"][number] = { name: t.name, title: t.title || t.name, kind: c.kind, usage: c.usage, count: rows.length, returned: 0 };
+    types.push(tinfo);
+    // 没返回的条目记下原因（演示复测：代言档期 10/20 起，按本月至今查时模型不知道还有这一条）
+    const outsideOf = (r: Record<string, unknown>, from: string | null, to: string | null) => {
+      tinfo.outside ??= { n: 0, samples: [] };
+      tinfo.outside.n++;
+      if (tinfo.outside.samples.length < 3) tinfo.outside.samples.push(`「${String(r[t.titleProperty] ?? "").slice(0, 40)}」（${from ? fmtDate(from) : ""}${to && to !== from ? `–${fmtDate(to)}` : from && c.time?.to ? " 起" : ""}${!from && to ? `到 ${fmtDate(to)}` : ""}）`);
+    };
+    const unrelated = () => (tinfo.unrelated = (tinfo.unrelated ?? 0) + 1);
     for (const g of duplicateGroups(t, rows))
       if (duplicates.length < 5) duplicates.push({ type: t.name, typeTitle: t.title || t.name, why: SIMILAR_TEXT[g.reason], entries: g.rows.map((r) => ({ id: String(r._oid), title: String(r[t.titleProperty] ?? "").slice(0, 80) })) });
     if (c.kind === "mapping" && !q.types?.length) continue; // 对照表只用来对活动 → 商品（库存里已经体现）
@@ -243,18 +264,33 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
       const standing = c.kind === "strategy" || c.kind === "goal";
       // 策略：还在生效（或问的期间里生效）就给；目标：期间和问题（没给就是今天）重叠
       const activeNow = !c.time || ((!from || from <= (period?.to ?? today)) && (!to || to >= (period?.from ?? today)));
+      // 有时间字段、却一个日期都没填：当长期有效（演示复测：日文版季节主题没填起止日期，按时间查就漏了）
+      const undated = !!c.time && !from && !to;
       if (standing) {
-        if (!activeNow) continue;
+        if (!activeNow) {
+          outsideOf(r, from, to);
+          continue;
+        }
         why.push("standing");
       } else {
-        if (!timeOk) continue;
+        if (!timeOk) {
+          outsideOf(r, from, to);
+          continue;
+        }
         if (window && c.time && (from || to)) why.push("time");
         const narrowed = (q.objects?.length ?? 0) > 0 || !!about;
         // 问到了具体对象：只给对得上的，和没有关联的（例如全局的竞品动态）
-        if (narrowed && !why.includes("object") && !why.includes("keyword") && relVals.length) continue;
+        if (narrowed && !why.includes("object") && !why.includes("keyword") && relVals.length) {
+          unrelated();
+          continue;
+        }
+        if (undated && !why.length) why.push("standing");
         if (!why.length && !narrowed && !window) why.push("time");
       }
-      if (!why.length) continue;
+      if (!why.length) {
+        unrelated();
+        continue;
+      }
       const fields: Record<string, unknown> = {};
       for (const p of props) if (p.name !== CONTEXT_SOURCE_PROP && r[p.name] !== null && r[p.name] !== undefined && r[p.name] !== "") fields[p.title || p.name] = r[p.name];
       const at = typeof r._createdAt === "number" ? (r._createdAt as number) : null;
@@ -272,6 +308,10 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
         ...(relates.length ? { relates } : {}),
         source: { label, at },
         why,
+        ...(() => {
+          const lang = textLang([title, ...props.filter((p) => (p.type === "text" || p.type === "long_text") && p.name !== CONTEXT_SOURCE_PROP).map((p) => String(r[p.name] ?? ""))].join(" "));
+          return lang ? { lang } : {};
+        })(),
         cite: `「${title}」（${t.title || t.name}${when ? `，${when}` : ""}；来源：${label}${at ? `，${fmtDate(dateInZone(at, tz))} 录入` : ""}）`,
         score: (why.includes("object") ? 4 : 0) + (why.includes("keyword") ? 2 : 0) + (why.includes("time") ? 1 : 0) + (standing ? 3 : 0),
         sortDate: span.to || from || "",
@@ -296,7 +336,7 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
     if (got) {
       signalSettings = got.settings;
       truncated ||= got.truncated;
-      for (const t of got.types) if (!types.some((x) => x.name === t.name)) types.push({ name: t.name, title: t.title, kind: "signal", usage: rt.types.get(t.name)?.context?.usage ?? "", count: t.count });
+      for (const t of got.types) if (!types.some((x) => x.name === t.name)) types.push({ name: t.name, title: t.title, kind: "signal", usage: rt.types.get(t.name)?.context?.usage ?? "", count: t.count, returned: 0 });
       for (const e of got.entries) {
         external ||= !!e.external;
         entries.push({ ...e, score: (e.why.includes("keyword") ? 2 : 0) + (e.why.includes("object") ? 3 : 0) + 1, sortDate: e.time?.to || e.time?.from || "" });
@@ -315,9 +355,16 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   entries.sort((a, b) => b.score - a.score || b.sortDate.localeCompare(a.sortDate));
   const limit = Math.max(1, Math.min(q.limit ?? CONTEXT_ENTRIES_MAX, CONTEXT_ENTRIES_MAX));
   const stock = expanded.stock;
+  const picked = entries.slice(0, limit).map(({ score: _s, sortDate: _d, ...e }) => e);
+  // 每类实际返回了几条；被一次最多几条截掉的写清
+  for (const t of types) {
+    t.returned = picked.filter((e) => e.type === t.name).length;
+    const selected = entries.filter((e) => e.type === t.name).length;
+    if (selected > t.returned) t.overLimit = selected - t.returned;
+  }
   const stockNotes = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
   return {
-    entries: entries.slice(0, limit).map(({ score: _s, sortDate: _d, ...e }) => e),
+    entries: picked,
     types,
     goals,
     stock,

@@ -15,6 +15,7 @@
  * 前后端共用，不引用 server/。
  */
 import { msg } from "../i18n/index.ts";
+import { cjkLanguage } from "../cjk-language.ts";
 import type { ObjectTypeDef } from "./types.ts";
 
 /** signal：外部事件（天气、节假日、热点……，server/ontology/signals 采集），按时间、地区、关键词检索，带出处链接，只当资料 */
@@ -95,7 +96,26 @@ export type ContextEntry = {
   why: ContextWhy[];
   /** 引用写法：「…」（来源：…，10/12 录入） */
   cite: string;
+  /** 这一条是用哪种语言写的（看标题与文字，textLang；mixed = 片假名商品名加汉字、分不出来，要看内容）：同一条的中日两版分得清，改、删时不选错 */
+  lang?: "zh" | "ja" | "en" | "mixed";
 };
+
+/**
+ * 一段文字的语言（粗分，用 shared/cjk-language.ts 的 cjkLanguage：平假名才算日文句子，只有片假名时比简体专用字和日本新字体）。
+ * 不能「有假名就是日文」：中文版主推的标题里常夹着片假名商品名（「[Regina Pro] スクエアトゥ…（黑色，链接名 …）」），标成 ja 的话
+ * 用户说「删日文版」就会删错。cjkLanguage 分不出来（"mixed"）时：片假名远多于汉字（至少 2 倍）算 ja（「（ブラック、リンク名 …）」），
+ * 否则标 mixed；没有汉字和假名、有拉丁字母算 en
+ */
+export function textLang(text: string): "zh" | "ja" | "en" | "mixed" | undefined {
+  const r = cjkLanguage(text);
+  if (r === "ja" || r === "zh") return r;
+  if (r === "mixed") {
+    const kata = (text.match(/[\u30a0-\u30ff]/g) ?? []).length;
+    const han = (text.match(/[\u3400-\u4dbf\u4e00-\u9fff]/g) ?? []).length;
+    return kata >= 2 * han ? "ja" : "mixed";
+  }
+  return /[A-Za-z]/.test(text) ? "en" : undefined;
+}
 
 /** 两段日期有没有重叠（空的结束 = 一直有效；空的开始 = 一直以来） */
 export function overlaps(a: { from?: string | null; to?: string | null }, b: { from: string; to: string }): boolean {

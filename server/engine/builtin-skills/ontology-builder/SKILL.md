@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善公共本体或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套数据包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.11"
+  version: "1.12"
 ---
 
 # 本体构建
@@ -213,7 +213,7 @@ metadata:
 用户选了的，用 `define_context_type { template }` 逐个建（确认卡是本体变更清单，只新增的确认即生效）。**先对内置模板**：用户说「策略原则」「品牌定位」→ `strategy`，「毛利率」「成本」「利润」→ `unit_economics`（说了平均毛利率就带 `defaultMargin`，「毛利 ROAS」只有这样才会加），「目标」「KPI」→ `goal`，「主推」→ `monthly_featured`，「竞品动作」→ `competitor`；不要自己写同名的一类（会被退回）。内置模板之外的，写 `name`、`title`、`description`、`usage`（Kumi 什么时候用它）、`fields`、`timeFrom` / `timeTo`、`relates`（哪个字段写的是商品 / 广告活动）、`feeds`、`maintainer`。字段不放个人信息。建好后：
 
 - 用户在对话里说了具体的事（「林夏代言亚麻衬衫，档期到 11/5」）→ `record_context`；单选字段只能写可选值（`define_context_type` 的结果、`find_context` 的 types 里有），不合法会退回、不出卡。退回「已有类似条目」时先问用户要不要替换，不要自己换个写法再记；
-- 要改、要删已有的条目（「那条记错了」「两条重复了，留中文那条」）→ 先 `find_context` 拿到条目 id，再 `edit_context`（改写写 `set`，删除写 `delete: true`）；不要再记一条新的。确认卡由系统弹出：没调工具就不要说「下面这张确认卡」；
+- 要改、要删已有的条目（「那条记错了」「两条重复了，留中文那条」）→ 先 `find_context` 拿到条目 id，再 `edit_context`（改写写 `set`，删除写 `delete: true`；每一项都照抄这条的 `title`，和 id 对不上会退回）。删之前核对这条的 title、`lang`（zh 中文 / ja 日文）和内容：用户说「删日文版」就选 lang 是 ja 的那条；不要再记一条新的。确认卡由系统弹出：没调工具就不要说「下面这张确认卡」；
 - 有表格 → `preview_import` / `import_objects`（背景信息就是团队维护的类型，没映射来源列时自动记文件名）；
 - 在 Google Sheets 里维护 → `sync_context`（第一行是表头）；一页战略文档（例如 Notion 页面，集成里要有读页面内容的读动作）→ `sync_context { mode: "document" }` 记成一条策略。没有这个集成时先用 integration-creator 接上，接不了就照实说。
 

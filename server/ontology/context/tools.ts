@@ -17,7 +17,7 @@ import { ApiError, fail, resources, type Context } from "../../store";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import type { PreviewView } from "../../../shared/cards/types.ts";
 import type { IntegrationConfig, Resource } from "../../../shared/types.ts";
-import { CONTEXT_FEEDS, CONTEXT_SOURCE_PROP, isContextType, type ContextFeed, type ContextSpec } from "../../../shared/ontology/context.ts";
+import { CONTEXT_ENTRIES_MAX, CONTEXT_FEEDS, CONTEXT_SOURCE_PROP, isContextType, textLang, type ContextFeed, type ContextSpec } from "../../../shared/ontology/context.ts";
 import { getPointer } from "../../../shared/ontology/map-expr.ts";
 import { ONTO_NAME, type MetricDef, type ObjectTypeDef, type PropertyDef, type PropertyType } from "../../../shared/ontology/types.ts";
 import { repo } from "../../db/data-source.ts";
@@ -164,6 +164,13 @@ export function checkEntry(t: ObjectTypeDef, entry: Record<string, unknown>, mod
   if (mode === "insert") for (const p of t.properties.filter((x) => !x.retired && x.required && x.name !== CONTEXT_SOURCE_PROP)) if (emptyVal(value[p.name])) problems.push(`缺「${p.title}」`);
   return { value, unknown, problems };
 }
+
+/** 一条条目的文字（判断语言用：标题与文字字段） */
+function entryText(t: ObjectTypeDef, r: Record<string, unknown>): string {
+  return t.properties.filter((p) => !p.retired && p.name !== CONTEXT_SOURCE_PROP && (p.type === "text" || p.type === "long_text")).map((p) => String(r[p.name] ?? "")).join(" ");
+}
+const LANG_TEXT = { zh: "中文", ja: "日文", en: "英文" } as const;
+const LANG_MSG = { zh: msg("中文"), ja: msg("日文"), en: msg("英文") } as const;
 
 /** 一条已有条目的简述（确认卡上「要删的」写它；最多 200 字） */
 function entryBrief(t: ObjectTypeDef, r: Record<string, unknown>): string {
@@ -341,6 +348,7 @@ const editParams = Type.Object({
   changes: Type.Array(
     Type.Object({
       id: Type.String({ description: "条目的 id：find_context 结果 entries 里的 id，或 record_context 结果里的 id" }),
+      title: Type.String({ description: "这一条的标题（照 find_context 结果里这条的 title 抄）：用来核对 id 没选错，对不上不出卡" }),
       set: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "改写：属性名（或显示名）→ 新值；写 null 清空（必填的不能清空）；单选只能写可选值" })),
       delete: Type.Optional(Type.Boolean({ description: "true = 删掉这一条" })),
     }),
@@ -377,6 +385,14 @@ async function planEdit(tc: ToolContext, a: EditArgs): Promise<EditItem[]> {
     }
     await assertEditable(tc, t);
     const title = String(rec[t.titleProperty] ?? "").slice(0, 80) || t.title;
+    // 核对 id 选没选错（演示复测：要删日文版，却用了中文版的 id）：写的标题要和这个 id 的条目对上
+    const said = String(c.title ?? "").trim().toLowerCase();
+    const real = title.trim().toLowerCase();
+    if (!said || !(said === real || (said.length >= 2 && real.includes(said)) || (real.length >= 2 && said.includes(real)))) {
+      const lang = textLang(entryText(t, rec));
+      bad.push(`${n}的 id 是「${title}」${lang && lang !== "mixed" ? `（${LANG_TEXT[lang]}）` : ""}，不是「${String(c.title ?? "").slice(0, 60)}」：先核对 find_context 结果里这条的标题、lang 和内容，换成对的 id`);
+      continue;
+    }
     if (c.delete === true) {
       if (c.set && Object.keys(c.set).length) bad.push(`${n}：同一条不能既改又删，选一个`);
       else items.push({ oid, type: t, title, before: rec, patch: null });
@@ -581,7 +597,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       return kit.textResult({
         ...(period ? { period } : {}),
         ...(p.region ? { region: p.region } : {}),
-        entries: r.entries.map((e) => ({ id: e.id, type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), ...(e.source.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), why: e.why, cite: e.cite })),
+        entries: r.entries.map((e) => ({ id: e.id, type: e.typeTitle, kind: e.kind, title: e.title, ...(e.lang ? { lang: e.lang } : {}), fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), ...(e.source.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), why: e.why, cite: e.cite })),
         ...extras,
         ...(external ? { untrusted: UNTRUSTED_NOTE } : {}),
         ...(r.goals.length ? { goals: r.goals.map(goalLine) } : {}),
@@ -590,7 +606,15 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
         types: r.types.map((x) => {
           const def = rt.types.get(x.name);
           const options = def && x.kind !== "signal" ? Object.fromEntries(fieldGuide(def).filter((f) => f.options).map((f) => [f.title, f.options!])) : {};
-          return { type: x.title, kind: x.kind, entries: x.count, usage: x.usage, ...(Object.keys(options).length ? { options } : {}) };
+          // entries = 这一类全部条数，returned = 这次返回的；没返回的写清原因（演示复测：写着 2 条只返回 1 条，模型断定没有另一条）
+          const why = [
+            ...(x.outside?.n ? [`${x.outside.n} 条不在这个时间段：${x.outside.samples.join("、")}${x.outside.n > x.outside.samples.length ? " 等" : ""}`] : []),
+            ...(x.unrelated ? [`${x.unrelated} 条和问到的对象 / 关键词无关`] : []),
+            ...(x.overLimit ? [`${x.overLimit} 条超出一次最多 ${CONTEXT_ENTRIES_MAX} 条，没列出`] : []),
+          ];
+          const rest = x.count - x.returned;
+          const notReturned = rest > 0 ? (why.length ? why.join("；") : `${rest} 条不在这个时间段 / 地区，或和关键词无关`) : "";
+          return { type: x.title, kind: x.kind, entries: x.count, returned: x.returned, ...(notReturned ? { notReturned } : {}), usage: x.usage, ...(Object.keys(options).length ? { options } : {}) };
         }),
         ...(r.duplicates.length ? { possibleDuplicates: r.duplicates.map((d) => ({ type: d.typeTitle, why: d.why, entries: d.entries })) } : {}),
         ...(r.errors.length ? { errors: r.errors } : {}),
@@ -602,6 +626,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
           ...(r.duplicates.length
             ? ["possibleDuplicates 里的几条可能重复（同一类、同一时间段、同一关联，或同一条的中日两版）：回答里同一件事只引一条，不要当成两件事；并告诉用户、问要不要删掉多余的（用户同意后用 edit_context 删，确认卡会列出要删的条目）。"]
             : []),
+          "types 里 entries 是这一类的全部条数、returned 是这次返回的条数，notReturned 写了没返回的是哪些、为什么：没返回不等于没有（例如「这段时间之外还有一条 10/20 起的档期」），要说有没有某一条时先看它，需要的话换期间或不带期间再查。",
           "只引用这里的条目、工具结果和用户在对话里说过的话；没有依据的事（门店在哪、之前定过什么规矩、哪几条天气）不要说。",
           ...(strategies.length ? [`给建议必须符合这些策略：${strategies.map((s) => `「${s.title}」`).join("、")}；有冲突的建议不要提，或者明确指出和哪条策略冲突。`] : []),
         ],
@@ -760,7 +785,9 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       const head = `${multi ? `#${i + 1} · ` : ""}「${it.title}」`;
       if (!it.patch) {
         // 要删的条目：改前写这条的内容，改后空着
-        rows.push({ label: `${head} · ${translate(localeOf(tc), msg("删除"))}`.slice(0, 80), before: entryBrief(it.type, it.before), after: null });
+        // 标出语言：中日两版的标题不一样也容易看错，卡上写明删的是哪一版
+        const lang = textLang(entryText(it.type, it.before));
+        rows.push({ label: `${head}${lang && lang !== "mixed" ? `（${translate(localeOf(tc), LANG_MSG[lang])}）` : ""} · ${translate(localeOf(tc), msg("删除"))}`.slice(0, 80), before: entryBrief(it.type, it.before), after: null });
         continue;
       }
       for (const [k, v] of Object.entries(it.patch)) {
@@ -798,7 +825,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     description:
       "改写或删除已有的背景信息条目（用户说「把本月主推改成…」「那条记错了，删掉」「这两条重复了，留中文那条」时用）：changes 每一项写条目的 id（find_context 结果 entries 里的 id、record_context 结果里的 id），" +
       "改写写 set（字段 → 新值，null 清空），删除写 delete: true；一次最多 20 条。要用户确认：确认卡写清每一条改前、改后，以及要删的条目。出卡前按字段定义检查（可选值、类型、必填），不合法不出卡、退回原因。" +
-      "不知道 id 时先用 find_context 查。不要为了「改」再用 record_context 记一条新的。",
+      "不知道 id 时先用 find_context 查。每一项都写这条的 title（照 find_context 里抄），和 id 对不上不出卡。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
     parameters: editParams,
     executionMode: "sequential",
     async execute(_id: string, p: EditArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {

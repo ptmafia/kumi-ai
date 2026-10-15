@@ -227,7 +227,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   /** 「+ → 让 Kumi 搭」选中的搭建（发送时先进入它；发出去就清掉） */
   const [buildChoice, setBuildChoice] = useState<SessionBuildKind | null>(null);
   /** 选「做应用」先查前置条件（与应用页「新建应用」同一个说明对话框） */
-  const buildGate = useBuildGate();
+  const buildGate = useBuildGate(buildOptionsFor(data.workspace.role).some((o) => o.id === "app"));
   /** 刚才的发送被 402 credits_exhausted 拒绝（CreditsBar） */
   const [creditsRejected, setCreditsRejected] = useState(false);
   /** 发一条输入：opts.command 是解析好的 / 技能或模板（与引用、附件可以同用），reasoningLevel 是这一条的推理深度 */

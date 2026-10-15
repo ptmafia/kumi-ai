@@ -196,6 +196,11 @@ export function localApprovalLabel<O extends { source: string | null; label: str
     const prefix = "本体动作 · "; // i18n-ignore：服务端标签的固定前缀（server/ontology/action-tools.ts）
     return o.label.startsWith(prefix) ? { ...o, label: t("本体动作 · {name}", { name: o.label.slice(prefix.length) }) } : o;
   }
+  // MCP 工具：服务端存的是「服务名 / 远端工具名」（ask_wiki_question），写成「服务名 · 工具标题」（界面扫描 M7：通知中心原样显示工具名）
+  if (tool.startsWith("mcp_")) {
+    const i = o.label.lastIndexOf(" / ");
+    return i > 0 ? { ...o, label: `${o.label.slice(0, i)} · ${mcpToolTitle({ name: o.label.slice(i + 3) })}` } : o;
+  }
   if (!(tool in BUILTIN)) return o;
   return { ...o, label: label(tool, args ?? {}).name };
 }

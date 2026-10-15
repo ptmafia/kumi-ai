@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { ArrowLeft, Check, CircleAlert, Star } from "lucide-react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
@@ -64,13 +65,36 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   }, [review?.status, load]);
 
   const responded = useMemo(() => review?.reviewers.filter((r) => r.respondedAt).length ?? 0, [review]);
-  if (error)
+  // 重新加载（界面扫描 M5：加载失败时只有「去资产库」，没有重试）
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    const r = await load();
+    setRetrying(false);
+    if (r) setDraft(r.me.isReviewer ? mine(r) : {});
+  };
+  // 已经显示着的评审单刷新失败（进行中每 20 秒刷新一次）：保留页面，下一次再试；只有还没加载出来时才显示错误页
+  if (error && !review)
     return (
       <EmptyState
         icon={CircleAlert}
         title={error.status === 404 ? t("评审单不存在或你没有权限查看") : t("加载失败")}
         description={error.status === 404 ? t("它可能已被删除，或没有邀请你评审。") : error.message}
-        action={<Button onClick={() => go({ name: "assets" })}>{t("去资产库")}</Button>}
+        action={
+          error.status === 404 ? (
+            <Button onClick={() => go({ name: "assets" })}>{t("去资产库")}</Button>
+          ) : (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => void retry()} disabled={retrying}>
+                {retrying && <Spinner aria-hidden />}
+                {retrying ? t("正在加载…") : t("重试")}
+              </Button>
+              <Button variant="secondary" onClick={() => go({ name: "assets" })}>
+                {t("去资产库")}
+              </Button>
+            </div>
+          )
+        }
       />
     );
   if (!review)

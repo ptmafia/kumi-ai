@@ -162,3 +162,41 @@ test("I5 本体「动作」页签的评审线写成员名，不写 usr_… 内�
   assert.match(renderToStaticMarkup(h(ActionsTab, { def, marks, typeTitle: (x: string) => x, people: [] })), /评审人：一位成员、工作空间所有者、ops@kumi\.test/);
   assert.match(renderToStaticMarkup(h(ActionsTab, { def, marks, typeTitle: (x: string) => x, people: [people[1]] })), /评审人：已不在工作空间的成员、/);
 });
+
+test("M7 通知中心与确认卡不露 MCP 工具原名：「服务名 / ask_wiki_question」写成「服务名 · ask wiki question」；内置工具照旧按界面语言", async () => {
+  const { notificationText } = await import("../src/app/notifications.ts");
+  const n = (outcome: string) => ({ kind: "approval_pending", actorName: null, data: { name: "[走查] DeepWiki 3 / ask_wiki_question", tool: "mcp_1a2b3c4d_9f8e7d6c", outcome } }) as any;
+  assert.equal(notificationText(n("expired")), "超时没有确认，已自动拒绝：[走查] DeepWiki 3 · ask wiki question");
+  assert.equal(notificationText(n("approved")), "已同意：[走查] DeepWiki 3 · ask wiki question");
+  const { localApprovalLabel, createLabeler } = await import("../src/features/conversation/labels.ts");
+  assert.equal(localApprovalLabel({ source: null, label: "服务 / read-file" }, "mcp_x_y", {}, createLabeler([])).label, "服务 · read file");
+  assert.equal(localApprovalLabel({ source: null, label: "没有分隔" }, "mcp_x_y", {}, createLabeler([])).label, "没有分隔");
+});
+
+test("M14 即时反馈：「新建应用」的前置检查在首页空闲时先取好（60 秒内直接用）；会话页分块在首页空闲时先取，发第一条消息后立即上屏", async () => {
+  const { freshReadiness, READINESS_TTL_MS } = await import("../src/features/home/useBuildGate.tsx");
+  const ready = { canCreate: true } as any;
+  assert.equal(freshReadiness(null, 1000), null);
+  assert.equal(freshReadiness({ at: 1000, value: ready }, 1000 + READINESS_TTL_MS - 1), ready);
+  assert.equal(freshReadiness({ at: 1000, value: ready }, 1000 + READINESS_TTL_MS), null, "过期了重新取");
+  const { readFileSync } = await import("node:fs");
+  const home = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
+  assert.match(home, /useEffect\(\(\) => whenIdle\(preloadConversationPage\), \[\]\)/);
+  assert.match(home, /useBuildGate\(buildOptionsFor\(data\.workspace\.role\)\.some\(\(o\) => o\.id === "app"\)\)/, "只有能做应用的人才预取");
+  const preload = readFileSync(new URL("../src/app/preload.ts", import.meta.url), "utf8");
+  const route = readFileSync(new URL("../src/app/RouteView.tsx", import.meta.url), "utf8");
+  // 预取与路由用同一个模块（同一个 import 路径），只执行一次
+  assert.match(preload, /import\("@\/features\/conversation\/ConversationPage"\)/);
+  assert.match(route, /import\("@\/features\/conversation\/ConversationPage"\)/);
+});
+
+test("M5 加载态与错误态：首页「试试」取的时候有占位（aria-busy）；评审单、评估任务加载失败时有「重试」", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+  assert.match(src("features/home/HomePage.tsx"), /canEdit && !home && !homeError && \(\s*<div data-home-loading aria-busy="true"/);
+  for (const p of ["features/reviews/ReviewPage.tsx", "features/evals/EvalRunPage.tsx"]) {
+    const s = src(p);
+    assert.match(s, /onClick=\{\(\) => void retry\(\)\} disabled=\{retrying\}/, p);
+    assert.match(s, /error\.status === 404 \?/, `${p}：不存在时不给重试，只给返回`);
+  }
+});

@@ -76,7 +76,7 @@ test("I4 外壳：第一个可聚焦的是「跳到主内容」，平时视觉�
   const shell = readFileSync(new URL("../src/app/Shell.tsx", import.meta.url), "utf8");
   const body = shell.slice(shell.indexOf("return (\n    <div className={cn(\"flex h-dvh"));
   assert.ok(body.indexOf("data-skip-link") > 0 && body.indexOf("data-skip-link") < body.indexOf("<header"), "跳过链接在最前面");
-  assert.match(body, /data-skip-link[\s\S]*?className="sr-only[^"]*focus-visible:not-sr-only/);
+  assert.match(body, /data-skip-link[\s\S]*?className="fixed top-2 left-2 z-50 -translate-y-20 [^"]*focus-visible:translate-y-0/, "平时在窗口外、获得焦点时滑进来，不在布局里占位");
   assert.match(body, /<main ref=\{mainRef\} id="kumi-main" tabIndex=\{-1\}/);
 });
 

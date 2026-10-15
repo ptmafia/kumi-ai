@@ -138,7 +138,8 @@ function ShellLayout({
         type="button"
         data-skip-link
         onClick={skipToMain}
-        className="sr-only z-50 rounded-md bg-surface px-3 py-2 text-ui font-medium text-ink shadow-pop outline-none focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:left-2 focus-visible:shadow-focus"
+        // 平时停在窗口上方外面（读屏照常读得到、Tab 照常到），获得焦点时滑进来；不用 sr-only + not-sr-only（会在布局里占位、把侧栏挤开）
+        className="fixed top-2 left-2 z-50 -translate-y-20 rounded-md bg-surface px-3 py-2 text-ui font-medium text-ink shadow-pop outline-none focus-visible:translate-y-0 focus-visible:shadow-focus motion-safe:transition-transform motion-safe:duration-fast"
       >
         {t("跳到主内容")}
       </button>

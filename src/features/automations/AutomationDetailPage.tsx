@@ -279,12 +279,12 @@ function TimeRuns({ d }: { d: AutomationDetail }) {
               <span className="flex flex-wrap gap-x-3 text-caption text-ink-3">
                 {r.recipients.length > 0 && <span data-user-content>{t("发给 {names}", { names: joinList(r.recipients.map((x) => x.name)) })}</span>}
                 {r.assetId && (
-                  <a href={toHash({ name: "asset", assetId: r.assetId })} className="text-ink-2 underline-offset-2 hover:underline">
+                  <a href={toHash({ name: "asset", assetId: r.assetId })} className="relative hit-area text-ink-2 underline-offset-2 hover:underline">
                     {t("看报告「{name}」", { name: r.assetName ?? "" })}
                   </a>
                 )}
                 {r.sessionId && (
-                  <a href={toHash({ name: "chat", sessionId: r.sessionId })} className={cn("underline-offset-2 hover:underline", r.waiting ? "font-medium text-info-fg" : "text-ink-2")}>
+                  <a href={toHash({ name: "chat", sessionId: r.sessionId })} className={cn("relative hit-area underline-offset-2 hover:underline", r.waiting ? "font-medium text-info-fg" : "text-ink-2")}>
                     {r.waiting ? t("去确认") : t("看过程")}
                   </a>
                 )}

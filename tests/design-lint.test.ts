@@ -11,6 +11,8 @@
  *      底栏里不写 ml-auto 占位、justify-between / justify-start、w-full 包一层（docs/ui-patterns.md「按钮位置」）
  *  10. 动效时长只用 tokens：duration-fast / base / panel（与 animation-duration-*），不写 duration-150、duration-[250ms] 这类数字
  *  15. 资产类型处只用 assetIcon.ts 的类型图标，不放 Agent 头像或表情（规则 11–14 见各自的注释）
+ *  16. 点击目标至少 32×32（触屏 40×40）：基础按钮自带 hit-area，自己写的小按钮 / 链接加 hit-area（界面扫描 I7）
+ *  17. 吸底的操作区（sticky / fixed + bottom-*）标 data-sticky-actions，提示（toast）才会避开它（界面扫描 I1）
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,6 +20,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { smallTargets, unmarkedStickyBottoms } from "./helpers/hit-area.ts";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 const SRC = join(ROOT, "src");
@@ -582,4 +585,55 @@ test("规则 15：资产类型处只用 assetIcon.ts 的类型图标，不放 Ag
   assert.match(byPath.get("src/features/assets/AssetsPage.tsx")!.s, /<AssetTypeIcon\b/);
   const maps = code.filter((f) => f.p !== "src/features/assets/assetIcon.ts" && /Record<(?:AssetKind|ReferenceKind),\s*(?:LucideIcon|typeof \w+|ComponentType)/.test(f.s)).map((f) => f.p);
   assert.deepEqual(maps, [], "类型 → 图标的对照只在 src/features/assets/assetIcon.ts 里定义");
+});
+
+/**
+ * 规则 16：点击目标（界面扫描 I7，docs/ui-patterns.md「点击目标」）。视觉尺寸可以小，命中区不能小：
+ *   - 基础按钮（Button 的全部尺寸）、分段控件、开关自带 relative hit-area（src/styles/base.css：::before 撑到 32×32，pointer: coarse 下 40×40）；
+ *   - 自己写的 <button>、排成块的 <a>、tabIndex={0} 与 role=button / tab / radio / option … 的元素，按类名估出来小于 32px 的要加 hit-area，
+ *     用了 hit-area 的要是定位元素、不能再用 before:、不能自己裁内容（truncate / overflow-* 会把伪元素一起裁掉，裁切放到里面的 span 上）；
+ *   - 确实不需要的写 data-hit-exempt="<英文短标识>" 并在旁边注释原因。
+ */
+test("规则 16 的匹配器：小按钮拦住，加了 hit-area / 够大 / 写了豁免的放过，hit-area 用错的拦住", () => {
+  const v = (jsx: string) => smallTargets("x.tsx", `export const X = () => (${jsx});`);
+  assert.equal(v('<button className="size-6 rounded-md">x</button>').length, 1);
+  assert.equal(v('<button className="rounded-xs px-1 text-caption">x</button>').length, 1, "没写高度：按行高估 18px");
+  assert.equal(v('<div role="radio" className="h-7 px-2">x</div>').length, 1);
+  assert.equal(v('<a href="#" className="flex text-ui">x</a>').length, 1);
+  assert.equal(v('<span tabIndex={0} className="rounded-md">x</span>').length, 1);
+  assert.equal(v('<button className={cn(row, "text-ink-3")}>x</button>'.replace("row", "ROW")).length, 1);
+  assert.deepEqual(smallTargets("x.tsx", 'const ROW = "flex h-8 w-full"; export const X = () => <button className={cn(ROW, "text-ink-3")}>x</button>;'), [], "常量里的 h-8 认得出");
+  assert.deepEqual(v('<button className="relative hit-area size-6">x</button>'), []);
+  assert.deepEqual(v('<button className="flex h-8 w-full px-2">x</button>'), []);
+  assert.deepEqual(v('<button className="px-3 py-1.5 text-ui">x</button>'), [], "20 + 2×6 = 32");
+  assert.deepEqual(v('<button data-hit-exempt="thumbnail" className="overflow-hidden">x</button>'), []);
+  assert.deepEqual(v('<a href="#" className="text-accent-ink underline">x</a>'), [], "句子里的行内链接不算");
+  assert.deepEqual(v("<Button size=\"icon-sm\">x</Button>"), [], "组件在自己的文件里管");
+  assert.equal(v('<button className="hit-area size-6">x</button>').length, 1, "不是定位元素");
+  assert.equal(v('<button className="relative hit-area truncate">x</button>').length, 1, "自己裁内容");
+  assert.equal(v('<button className="relative hit-area size-6 before:absolute">x</button>').length, 1, "又用 before:");
+});
+
+test("规则 16：基础按钮、分段控件、开关自带命中区；自己写的小点击目标都加了 hit-area", () => {
+  const css = readFileSync(join(SRC, "styles/base.css"), "utf8");
+  assert.match(css, /@utility hit-area \{[\s\S]*?--hit-min: 32px;[\s\S]*?&::before \{[\s\S]*?width: max\(100%, var\(--hit-min\)\);[\s\S]*?height: max\(100%, var\(--hit-min\)\);[\s\S]*?@media \(pointer: coarse\) \{\s*--hit-min: 40px;/);
+  for (const [p, re] of [
+    ["src/components/ui/button.tsx", /buttonVariants = cva\(\s*"relative hit-area /],
+    ["src/components/ui/segmented.tsx", /"relative hit-area rounded-xs/],
+    ["src/components/ui/switch.tsx", /"peer relative hit-area /],
+  ] as const)
+    assert.match(readFileSync(join(ROOT, p), "utf8"), re, p);
+  const bad = code.filter((f) => f.p.endsWith(".tsx")).flatMap((f) => smallTargets(f.p, f.s));
+  assert.deepEqual(bad, [], "加 relative hit-area（docs/ui-patterns.md「点击目标」），确实不需要的写 data-hit-exempt=\"<英文短标识>\" 并注释原因");
+});
+
+test("规则 17：吸底的操作区（sticky / fixed + bottom-*）都标了 data-sticky-actions，提示会避开它（界面扫描 I1）", () => {
+  const v = (jsx: string) => unmarkedStickyBottoms("x.tsx", `export const X = () => (${jsx});`);
+  assert.equal(v('<div className="sticky bottom-0 flex">x</div>').length, 1);
+  assert.equal(v('<div className={cn("flex", s && "fixed bottom-4")}>x</div>').length, 1);
+  assert.deepEqual(v('<div data-sticky-actions className="sticky bottom-0">x</div>'), []);
+  assert.deepEqual(v('<div className="sticky top-0">x</div>'), []);
+  assert.deepEqual(v('<div className="fixed inset-0 motion-safe:slide-in-from-bottom-4">x</div>'), []);
+  const bad = code.filter((f) => f.p.endsWith(".tsx")).flatMap((f) => unmarkedStickyBottoms(f.p, f.s));
+  assert.deepEqual(bad, [], "吸底的操作区标 data-sticky-actions（src/components/ui/sonner.tsx 的 BARS 认它）");
 });

@@ -104,5 +104,6 @@ const dict: Record<string, string> = {
   "新建 Agent": "エージェントを作成",
   "告诉 Kumi 这个 Agent 做什么、给谁用，它会一步步问你": "このエージェントの役割と利用者を Kumi に伝えると、順を追って質問します",
   "修改 Agent「{name}」": "エージェント「{name}」を変更",
+  "正在加载「试试」": "「試してみる」を読み込んでいます",
 };
 export default dict;

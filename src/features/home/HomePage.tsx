@@ -30,6 +30,8 @@ import type { SessionBuildKind } from "../../../shared/types";
 import { openKumiBuild } from "./openKumi";
 import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { OnboardingCard, Suggestions } from "./Suggestions";
+import { Skeleton } from "@/components/ui/skeleton";
+import { preloadConversationPage, whenIdle } from "@/app/preload";
 import { KumiMark } from "@/components/brand/KumiLogo";
 
 const storageIO = { read: readStorage, write: writeStorage };
@@ -105,6 +107,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   }, []);
 
   // 「试试」与输入框下的一行：查看者没有输入框，不取
+  // 会话页的分块在首页空闲时先取好：发第一条消息后立即上屏（界面扫描 M14）
+  useEffect(() => whenIdle(preloadConversationPage), []);
   const [home, setHome] = useState<HomeSuggestions | null>(null);
   // 取不到时就地说明原因并给「重试」（门槛 M01：错误 / 无权限两态不能只是少了一块）
   const [homeError, setHomeError] = useState("");
@@ -186,7 +190,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     setDraft(draftAfterCancel(draft, intent));
     cancelIntent();
   };
-  const buildGate = useBuildGate();
+  const buildGate = useBuildGate(buildOptionsFor(data.workspace.role).some((o) => o.id === "app"));
   /** 「+ → 让 Kumi 搭」选了一种：同一个搭建意图（与入口按钮带来的一样），发第一条时会话带 build；做应用先查前置条件 */
   const chooseBuild = (kind: SessionBuildKind) =>
     buildGate.gate(kind, () => {
@@ -336,6 +340,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
               {t("重试")}
             </Button>
           </p>
+        )}
+        {/* 「试试」还在取（界面扫描 M5：以前加载时直接空着）：占位与加载好后同样的两列格子，不跳动 */}
+        {canEdit && !home && !homeError && (
+          <div data-home-loading aria-busy="true" aria-label={t("正在加载「试试」")} className="mt-4 flex flex-col gap-2">
+            <Skeleton className="mx-1 h-4 w-16" />
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-2">
+              <Skeleton className="h-16 rounded-lg" />
+              <Skeleton className="h-16 rounded-lg" />
+            </div>
+          </div>
         )}
         {canEdit && home && (
           <div className="mt-4 flex flex-col gap-4">

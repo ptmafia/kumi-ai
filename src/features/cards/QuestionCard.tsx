@@ -159,7 +159,7 @@ export function QuestionCard({
         {...(acceptRecommended ? { pending: pendingKeys, onPendingChange: setPendingKeys } : {})}
       />
       {failed && <p className="m-0 text-caption text-err-fg">{failed}</p>}
-      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-divider bg-surface px-4 py-2.5">
+      <div data-sticky-actions className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-end gap-2 rounded-b-lg border-t border-divider bg-surface px-4 py-2.5">
         {canAnswer ? (
           <>
             {question.allowSkip && (

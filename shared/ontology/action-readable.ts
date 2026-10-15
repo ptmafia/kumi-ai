@@ -1,6 +1,6 @@
 /**
  * 动作的句子（P1 设计 §3.2；计划 N3）：前置条件、强制确认、集成动作写成人话。确定性纯函数，前后端共用，不依赖 src/、server/。
- * - preconditionSentence：「只在状态不是 paused 时才能执行」（认得的形态：属性和值比较、没填 / 已填、取值列表、并且 / 或者；认不出来返回 null，调用方不显示）
+ * - preconditionSentence：「只在状态不是已暂停时才能执行」（认得的形态：属性和值比较、没填 / 已填、取值列表、并且 / 或者；认不出来返回 null，调用方不显示）
  * - approvalSentence：「调整超过 20% 时先请你确认（自动运行也不跳过）」——note 是本体作者写的
  * - integrationActionSentence：「会改 Meta 广告里的设置」
  * - automatableSentence：「可在自动规则里自动执行」
@@ -19,6 +19,8 @@ const SEP: Record<Locale, string> = { zh: "、", ja: "、", en: ", " };
 /** 中文、日文里半角英数和汉字假名相邻时补一个半角空格（copy-style 第 9 条） */
 const spaced = (s: string, lang: Locale) =>
   lang === "en" ? s : s.replace(/([A-Za-z0-9%])([぀-ヿ㐀-鿿])/g, "$1 $2").replace(/([぀-ヿ㐀-鿿])([A-Za-z0-9])/g, "$1 $2");
+/** 「」两边不留空格（模板里给英文与数字留的空格对加了「」的词多余） */
+const unspaceQuotes = (s: string) => s.replace(/ +(?=「)/g, "").replace(/(?<=」) +/g, "");
 const FLIP: Record<string, string> = { "<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!=" };
 
 function propOf(e: Expr, props: PropLite[]): PropLite | null {
@@ -32,7 +34,27 @@ function lit(e: Expr, p: PropLite | null, lang: Locale): string | null {
   if (e.k !== "lit" || e.v === null) return null;
   if (typeof e.v === "number") return new Intl.NumberFormat(LOCALE_TAG[lang]).format(e.v);
   if (typeof e.v === "boolean") return translate(lang, e.v ? msg("是") : msg("否"));
-  return p?.options?.find((o) => o.value === e.v)?.label || String(e.v);
+  return p?.options?.find((o) => o.value === e.v)?.label || statusValueLabel(p, String(e.v), lang) || String(e.v);
+}
+
+/**
+ * 状态类属性的平台原值（界面扫描 M8：「只在状态不是 paused 时才能执行」）：属性没写选项标签、值是广告平台常见的状态词时写成人话。
+ * 只认状态类属性（标识里有 status / state，或标题里有「状态」），别的属性里同样的词不动。
+ */
+const STATUS_VALUE_LABEL: Record<string, ReturnType<typeof msg>> = {
+  active: msg("投放中"),
+  enabled: msg("投放中"),
+  paused: msg("已暂停"),
+  archived: msg("已归档"),
+  deleted: msg("已删除"),
+  removed: msg("已删除"),
+};
+function statusValueLabel(p: PropLite | null, v: string, lang: Locale): string | null {
+  if (!p || !(/(^|_)(status|state)$/i.test(p.name) || /状态|状態|status/i.test(p.title ?? ""))) return null;
+  const m = STATUS_VALUE_LABEL[v.toLowerCase()];
+  if (!m) return null;
+  // 中文、日文里加「」：和句子里的其他字区分开（「只在状态不是「已暂停」时才能执行」），前后不留模板里给英文数字留的空格
+  return lang === "en" ? translate(lang, m) : `「${translate(lang, m)}」`;
 }
 
 /** 同一个属性的若干个「== 值」用「或者」连起来：当成取值列表 */
@@ -54,7 +76,10 @@ function sameEqList(e: Expr, props: PropLite[], lang: Locale): { p: PropLite; va
 export function conditionText(e: Expr, props: PropLite[], lang: Locale): string | null {
   const tr = (s: string, p: Record<string, string | number>) => translate(lang, s, p);
   const list = sameEqList(e, props, lang);
-  if (list && list.values.length > 1) return tr(msg("{prop}是 {values} 之一"), { prop: list.p.title || list.p.name, values: list.values.join(SEP[lang]) });
+  // 不同的原值可能是同一个说法（active / enabled 都是「投放中」）：去重，只剩一个时就是「是 …」
+  const values = list ? [...new Set(list.values)] : [];
+  if (list && values.length > 1) return tr(msg("{prop}是 {values} 之一"), { prop: list.p.title || list.p.name, values: values.join(SEP[lang]) });
+  if (list && list.values.length > 1) return tr(msg("{prop}是 {value}"), { prop: list.p.title || list.p.name, value: values[0] });
   if (e.k === "bin" && (e.op === "&&" || e.op === "||")) {
     const a = conditionText(e.l, props, lang);
     const b = conditionText(e.r, props, lang);
@@ -91,7 +116,7 @@ export function preconditionSentence(src: string, props: PropLite[], lang: Local
   const parsed = tryParseExpr(src);
   if (!("expr" in parsed)) return null;
   const c = conditionText(parsed.expr, props, lang);
-  return c ? spaced(translate(lang, msg("只在{condition}时才能执行"), { condition: c }), lang) : null;
+  return c ? unspaceQuotes(spaced(translate(lang, msg("只在{condition}时才能执行"), { condition: c }), lang)) : null;
 }
 
 /** 强制确认：「调整超过 20% 时先请你确认（自动运行也不跳过）」 */

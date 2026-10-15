@@ -371,7 +371,7 @@ function TypeObjects({
               <span className="max-w-60 truncate">
                 {col.title} {c.op === "empty" ? (c.value === "false" ? t("filter-op::不为空") : OP_LABEL.empty) : OP_LABEL[c.op]} {c.value}
               </span>
-              <button type="button" className="rounded-xs p-0.5 text-ink-3 hover:bg-hover hover:text-ink" aria-label={t("去掉这个条件")} onClick={() => setConds(conds.filter((_, j) => j !== i))}>
+              <button type="button" className="relative hit-area rounded-xs p-0.5 text-ink-3 hover:bg-hover hover:text-ink" aria-label={t("去掉这个条件")} onClick={() => setConds(conds.filter((_, j) => j !== i))}>
                 <X className="size-3" aria-hidden />
               </button>
             </Badge>
@@ -678,7 +678,7 @@ function ObjectTable({
                     {sortable(c.type) && !noSort?.has(c.name) ? (
                       <button
                         type="button"
-                        className={cn("flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")}
+                        className={cn("relative hit-area flex w-full items-center rounded-xs hover:text-ink focus-visible:outline-2", alignRight(c.type) && "justify-end")}
                         onClick={() => onSort(c.name)}
                       >
                         {head}

@@ -59,7 +59,7 @@ export function AutomationsPage({ tab = "all" }: { tab?: AutomationTab }) {
       <ul aria-label={t("例子")} className="m-0 flex list-none flex-wrap gap-2 p-0">
         {EXAMPLES.map((e) => (
           <li key={e}>
-            <button type="button" onClick={() => askKumi(t(e))} className="rounded-full border border-border-strong bg-surface px-3 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus">
+            <button type="button" onClick={() => askKumi(t(e))} className="relative hit-area rounded-full border border-border-strong bg-surface px-3 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus">
               {t(e)}
             </button>
           </li>

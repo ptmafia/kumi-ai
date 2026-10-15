@@ -102,7 +102,7 @@ export function ManageRow({
           aria-expanded={body ? open : undefined}
           disabled={!body}
           onClick={() => setOpen(!open)}
-          className="-mx-1 flex min-w-0 flex-[1_1_14rem] items-start gap-2 rounded-md px-1 py-0.5 text-left outline-none focus-visible:shadow-focus disabled:cursor-default"
+          className="relative hit-area -mx-1 flex min-w-0 flex-[1_1_14rem] items-start gap-2 rounded-md px-1 py-0.5 text-left outline-none focus-visible:shadow-focus disabled:cursor-default"
         >
           <ChevronRight aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-ink-3 transition-transform duration-fast", open && body && "rotate-90", !body && "invisible")} />
           <span className="flex min-w-0 flex-col gap-0.5">
@@ -176,7 +176,7 @@ export function TechDetails({ rows, children, className }: { rows?: { label: str
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+        className="relative hit-area -ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
       >
         <ChevronRight aria-hidden className={cn("size-3.5 transition-transform duration-fast", open && "rotate-90")} />
         {t("技术细节")}

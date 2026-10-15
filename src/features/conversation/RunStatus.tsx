@@ -226,7 +226,7 @@ export function RunStatusBar({
           <span key={p.key} data-run-status-part={p.key} className={cn("inline-flex items-center gap-1", p.key === "running" ? "min-w-0 shrink overflow-hidden" : "shrink-0")}>
             {i > 0 && <span aria-hidden className="text-ink-4">·</span>}
             {p.go ? (
-              <button type="button" onClick={p.go} title={[full, t("跳到对应位置")].join("\n")} aria-label={p.text} className={cn("rounded-xs px-0.5 tabular-nums outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}>
+              <button type="button" onClick={p.go} title={[full, t("跳到对应位置")].join("\n")} aria-label={p.text} className={cn("relative hit-area rounded-xs px-0.5 tabular-nums outline-none hover:bg-hover focus-visible:shadow-focus", p.cls)}>
                 {label}
               </button>
             ) : (

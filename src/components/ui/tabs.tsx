@@ -6,7 +6,7 @@ export function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPr
   return <TabsPrimitive.Root data-slot="tabs" className={cn("flex flex-col", className)} {...props} />;
 }
 export function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
-  return <TabsPrimitive.List data-slot="tabs-list" className={cn("flex items-center gap-1 overflow-x-auto scroll-fade-x border-b border-border-soft [scrollbar-width:none]", className)} {...props} />;
+  return <TabsPrimitive.List data-slot="tabs-list" className={cn("flex items-center gap-1 overflow-x-auto overflow-y-hidden scroll-fade-x border-b border-border-soft [scrollbar-width:none]", className)} {...props} />;
 }
 export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
   return (

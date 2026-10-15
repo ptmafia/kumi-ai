@@ -76,7 +76,7 @@ export function BuildHeader({
       {detail ? (
         <Popover>
           <PopoverTrigger asChild>
-            <button type="button" data-build-badge title={[detail.line, detail.pending].filter(Boolean).join("\n")} className="flex min-w-0 items-center rounded-full outline-none focus-visible:shadow-focus">
+            <button type="button" data-build-badge title={[detail.line, detail.pending].filter(Boolean).join("\n")} className="relative hit-area flex min-w-0 items-center rounded-full outline-none focus-visible:shadow-focus">
               {pill}
             </button>
           </PopoverTrigger>

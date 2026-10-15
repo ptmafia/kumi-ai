@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Menu } from "lucide-react";
 import type { Bootstrap } from "../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,15 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { t } from "@/lib/i18n";
 
 const KEY = "kumi-sidebar-collapsed";
+
+/**
+ * ⌘K 现在能不能打开：开着模态的对话框 / 确认框时不能（界面扫描 M6：曾经叠在「放弃未保存的更改?」上面）。
+ * 模态层打开时 Radix 给 body 设 pointer-events: none；弹出框（Popover，也是 role=dialog）不是模态，不拦；窄屏的导航抽屉也不拦（关掉它再打开搜索）。
+ */
+export function searchBlocked(doc: { body: { style: { pointerEvents: string } } | null; querySelectorAll: (s: string) => ArrayLike<{ hasAttribute: (n: string) => boolean }> }): boolean {
+  if (doc.body?.style.pointerEvents !== "none") return false;
+  return Array.from(doc.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"]')).some((el) => !el.hasAttribute("data-nav-drawer"));
+}
 
 /** 外壳：不当普通 Agent 列出的 id（Kumi）放进上下文，再渲染侧栏与主区 */
 export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
@@ -59,6 +68,8 @@ function ShellLayout({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isSearchShortcut(e, e.target instanceof HTMLElement ? e.target : null)) return;
+      // 开着别的对话框 / 确认框（比如「放弃未保存的更改?」）时不叠一层搜索（界面扫描 M6）；窄屏的导航抽屉除外（关掉它再打开搜索）
+      if (searchBlocked(document)) return;
       e.preventDefault();
       setDrawer(false);
       setSearching(true);
@@ -112,10 +123,26 @@ function ShellLayout({
     </Boundary>
   );
   const narrow = viewport === "narrow";
+  // 「跳到主内容」（界面扫描 I4）：键盘用户第一个 Tab 就看得到，回车把焦点放进主区，下一个 Tab 就是页头的操作。
+  // 用按钮而不是 href="#…"：地址栏的 # 是路由
+  const mainRef = useRef<HTMLElement>(null);
+  const skipToMain = () => {
+    // 焦点放在主区本身（tabIndex=-1、不画焦点环）：下一个 Tab 落在页头的第一个操作上
+    mainRef.current?.focus();
+  };
   // 宽窄两种布局用同一棵树：页面（main 里的 children）在每一档的位置都一样，窗口跨过 768px 时不会被卸载重建
   // ——否则正在写的草稿、卡片上的选择都会丢（交互卡片走查）
   return (
     <div className={cn("flex h-dvh overflow-hidden bg-canvas text-ink", narrow && "flex-col")}>
+      <button
+        type="button"
+        data-skip-link
+        onClick={skipToMain}
+        // 平时停在窗口上方外面（读屏照常读得到、Tab 照常到），获得焦点时滑进来；不用 sr-only + not-sr-only（会在布局里占位、把侧栏挤开）
+        className="fixed top-2 left-2 z-50 -translate-y-20 rounded-md bg-surface px-3 py-2 text-ui font-medium text-ink shadow-pop outline-none focus-visible:translate-y-0 focus-visible:shadow-focus motion-safe:transition-transform motion-safe:duration-fast"
+      >
+        {t("跳到主内容")}
+      </button>
       {narrow ? (
         <header className="flex h-12 shrink-0 items-center gap-1 border-b border-divider bg-surface-2 px-2">
           <Button variant="ghost" size="icon-sm" aria-label={t("打开菜单")} aria-expanded={drawer} onClick={() => setDrawer(true)}>
@@ -130,7 +157,7 @@ function ShellLayout({
       ) : null}
       {narrow ? (
         <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[85vw] border-r-0">
+          <SheetContent side="left" showCloseButton={false} data-nav-drawer className="w-auto max-w-[85vw] border-r-0">
             <SheetTitle className="sr-only">{t("导航菜单")}</SheetTitle>
             <SheetDescription className="sr-only">{t("页面导航、最近会话与账号")}</SheetDescription>
             {sidebar(true)}
@@ -144,7 +171,7 @@ function ShellLayout({
           rail={<SidebarRail data={data} route={route} refresh={refresh} onExpand={() => set(false)} onSearch={() => setSearching(true)} onSignedOut={onSignedOut} />}
         />
       )}
-      <main className={cn("relative flex min-w-0 flex-1 flex-col overflow-y-auto", narrow && "min-h-0 overflow-x-hidden")}>
+      <main ref={mainRef} id="kumi-main" tabIndex={-1} className={cn("relative flex min-w-0 flex-1 flex-col overflow-y-auto outline-none", narrow && "min-h-0 overflow-x-hidden")}>
         <ErrorBoundary resetKey={hash}>{children}</ErrorBoundary>
       </main>
       {search}

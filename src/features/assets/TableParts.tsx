@@ -53,8 +53,8 @@ export function Cell({ col, value, users }: { col: TableColumn; value: unknown; 
     );
   if (col.type === "link")
     return (
-      <a href={String(value)} target="_blank" rel="noopener noreferrer" title={text} className="block truncate text-accent-ink hover:underline" onClick={(e) => e.stopPropagation()}>
-        {text}
+      <a href={String(value)} target="_blank" rel="noopener noreferrer" title={text} className="relative hit-area flex min-w-0 text-accent-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+        <span className="min-w-0 truncate">{text}</span>
       </a>
     );
   if (col.type === "datetime")

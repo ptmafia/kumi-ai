@@ -92,7 +92,7 @@ function RouteSwitch({
     case "connections":
       return <ConnectionsPage key={`${ws}/${route.q ?? ""}`} tab={route.tab} id={route.id} q={route.q} back={route.back} data={data} refresh={refresh} />;
     case "assets":
-      return <AssetsPage key={route.folderId ?? "root"} data={data} folderId={route.folderId} refresh={refresh} />;
+      return <AssetsPage key={`${route.folderId ?? "root"}:${route.q ?? ""}`} data={data} folderId={route.folderId} initialQuery={route.q} refresh={refresh} />;
     case "asset":
       return <AssetDetailPage key={route.assetId} assetId={route.assetId} data={data} refresh={refresh} />;
     case "settings":

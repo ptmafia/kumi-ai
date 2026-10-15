@@ -186,7 +186,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
         </p>
       )}
       {(showSources || actions.length > 0) && (
-        <footer className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5", sticky && "sticky bottom-0 rounded-b-lg bg-surface")}>
+        <footer data-sticky-actions={sticky ? "" : undefined} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5", sticky && "sticky bottom-0 rounded-b-lg bg-surface")}>
           {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} />}
           {pickHint && <p className="m-0 min-w-0 flex-1 basis-40 text-caption text-ink-3">{pickHint}</p>}
           {actions.length > 0 && (
@@ -257,7 +257,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
             <span key={s.stepId}>
               {i > 0 && sep}
               {open ? (
-                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className="rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
+                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className="relative hit-area rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
                   {label}
                 </button>
               ) : (

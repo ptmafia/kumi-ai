@@ -95,5 +95,11 @@ const dict: Record<string, string> = {
   "新闻热点要按关键词找：至少给一个品牌、品类或商品的关键词": "News trends are found by keyword: give at least one brand, category, or product keyword",
   "每天采集外部信号": "Collect external signals daily",
   "投放地区（来自 Meta 广告组的定向）：{regions}": "Ad regions (from Meta ad set targeting): {regions}",
+  "天气取到了（{regions}，{from} 至 {to} 共 {days} 天的日值），这段时间没有值得注意的天气：没有连续降雨、暴雨、高温、低温、大风、降雪或雷暴": "Weather was fetched ({regions}, daily values for {days} days from {from} to {to}); nothing notable in this period: no multi-day rain, heavy rain, heat, cold, strong wind, snow or thunderstorms",
+  "新闻取到了，最近 {days} 天没有和关注词有关的新闻": "News was fetched; no news about the watched keywords in the last {days} days",
+  "{keywords} 个关注词共读到 {n} 条": "Read {n} items for {keywords} keywords",
+  "每个关注词只看最新的 {max} 条：没看的 {n} 条": "Only the latest {max} items per keyword are read: {n} not read",
+  "不在最近 {days} 天、或没有日期 / 链接、或同一链接重复的 {n} 条": "{n} outside the last {days} days, without a date or link, or repeating the same link",
+  "每个关注词最多留 {max} 条：多出的 {n} 条": "At most {max} items are kept per keyword: {n} over the limit",
 };
 export default dict;

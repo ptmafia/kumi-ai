@@ -121,7 +121,12 @@ export async function ensureEventType(ctx: Context, locale: Locale = "zh"): Prom
 export type SourceReport = {
   source: SignalSource;
   status: "ok" | "skipped" | "failed" | "degraded";
+  /** 这个来源转出的事件条数（去重前） */
   events: number;
+  /** 和前面的来源 / 关键词是同一个链接、同一件事，只记一次的条数（events − duplicates = 这个来源实际写入的） */
+  duplicates?: number;
+  /** 取数与筛掉的明细（给人看：读到几条、为什么少了几条；msg 源文案 + 参数） */
+  details?: { message: string; params?: Params }[];
   /** 给人看的情况（msg 源文案 + 参数，按语言翻译） */
   message?: string;
   params?: Params;
@@ -144,6 +149,10 @@ export type CollectOptions = {
   /** 测试用：今天（工作空间时区的日期） */
   today?: string;
 };
+
+/** 新闻：每个关注词看最新的几条、最多留几条 */
+export const NEWS_READ_PER_KEYWORD = 30;
+export const NEWS_KEEP_PER_KEYWORD = 10;
 
 /** 往回看 / 往后看几天 */
 export const COLLECT_WINDOW = { weatherPast: 14, weatherAhead: 3, holidayPast: 30, holidayAhead: 60, newsDays: 7 } as const;
@@ -174,8 +183,11 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
   const reports: SourceReport[] = [];
   const events: SignalEvent[] = [];
   const W = COLLECT_WINDOW;
+  const bySource: { report: SourceReport; events: SignalEvent[] }[] = [];
   const add = (r: SourceReport, es: SignalEvent[]) => {
-    reports.push({ ...r, events: es.length });
+    const report = { ...r, events: es.length };
+    reports.push(report);
+    bySource.push({ report, events: es });
     events.push(...es);
   };
 
@@ -185,10 +197,12 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
       const range = { from: addDaysUtc(today, -W.weatherPast), to: addDaysUtc(today, W.weatherAhead) };
       const got: SignalEvent[] = [];
       const failed: string[] = [];
+      let fetchedDays = 0;
       for (const r of settings.regions) {
         try {
           const url = weatherUrl(r, range, today);
           const days = weatherDays(await fetchWeather(url, o.signal));
+          fetchedDays += days.length;
           got.push(...weatherEvents(r, days, url, keywords, locale).map((e) => (e.start_date > today ? { ...e, title: `${e.title}${translate(locale, msg("（预报）"))}` } : e)));
         } catch (e) {
           if (o.signal?.aborted) throw e;
@@ -200,7 +214,16 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
           ? { source: "weather", status: "failed", events: 0, message: msg("天气没取到：{detail}"), params: { detail: failed.join("、") } }
           : failed.length
             ? { source: "weather", status: "degraded", events: 0, message: msg("部分地区的天气没取到：{detail}"), params: { detail: failed.join("、") } }
-            : { source: "weather", status: "ok", events: 0 },
+            : got.length
+              ? { source: "weather", status: "ok", events: 0 }
+              : // 取到了、只是没有值得注意的天气：和「没取到」分开说（演示走查：被说成「天气这次没取到内容」）
+                {
+                  source: "weather",
+                  status: "ok",
+                  events: 0,
+                  message: msg("天气取到了（{regions}，{from} 至 {to} 共 {days} 天的日值），这段时间没有值得注意的天气：没有连续降雨、暴雨、高温、低温、大风、降雪或雷暴"),
+                  params: { regions: settings.regions.map((r) => r.name).join("、"), from: range.from, to: range.to, days: fetchedDays },
+                },
         got,
       );
     }
@@ -261,6 +284,8 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
     else {
       const got: SignalEvent[] = [];
       const failed: string[] = [];
+      // 读到几条、为什么少了（演示走查：Google News 读到 63 条只写入 56 条，没说少的 7 条去哪了）
+      const n = { fetched: 0, unread: 0, outside: 0, capped: 0 };
       for (const k of keywords) {
         try {
           // 这个国家没有新闻版本（重定向 / 404）：退回国际版
@@ -268,7 +293,12 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
             if (e instanceof SignalFetchError && e.status !== null && e.status >= 300 && e.status < 500 && country !== "US") return fetchNews(newsUrl(k, "US"), o.signal);
             throw e;
           });
-          got.push(...newsEvents(items.slice(0, 30), { keyword: k, region: regionLabel, country, range: range7, tz, terms: keywords, sourceName: "Google News" }).slice(0, 10));
+          const conv = newsEvents(items.slice(0, NEWS_READ_PER_KEYWORD), { keyword: k, region: regionLabel, country, range: range7, tz, terms: keywords, sourceName: "Google News" });
+          n.fetched += items.length;
+          n.unread += Math.max(0, items.length - NEWS_READ_PER_KEYWORD);
+          n.outside += Math.min(items.length, NEWS_READ_PER_KEYWORD) - conv.length;
+          n.capped += Math.max(0, conv.length - NEWS_KEEP_PER_KEYWORD);
+          got.push(...conv.slice(0, NEWS_KEEP_PER_KEYWORD));
         } catch (e) {
           if (o.signal?.aborted) throw e;
           failed.push(`${k}（${errText(e)}）`);
@@ -279,20 +309,36 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
           ? { source: "news", status: "failed", events: 0, message: msg("新闻没取到：{detail}"), params: { detail: failed.join("、") } }
           : failed.length
             ? { source: "news", status: "degraded", events: 0, message: msg("部分关键词的新闻没取到：{detail}"), params: { detail: failed.join("、") } }
-            : { source: "news", status: "ok", events: 0 },
+            : got.length
+              ? { source: "news", status: "ok", events: 0 }
+              : { source: "news", status: "ok", events: 0, message: msg("新闻取到了，最近 {days} 天没有和关注词有关的新闻"), params: { days: W.newsDays } },
         got,
       );
+      const details: { message: string; params?: Params }[] = [{ message: msg("{keywords} 个关注词共读到 {n} 条"), params: { keywords: keywords.length - failed.length, n: n.fetched } }];
+      if (n.unread) details.push({ message: msg("每个关注词只看最新的 {max} 条：没看的 {n} 条"), params: { max: NEWS_READ_PER_KEYWORD, n: n.unread } });
+      if (n.outside) details.push({ message: msg("不在最近 {days} 天、或没有日期 / 链接、或同一链接重复的 {n} 条"), params: { days: W.newsDays, n: n.outside } });
+      if (n.capped) details.push({ message: msg("每个关注词最多留 {max} 条：多出的 {n} 条"), params: { max: NEWS_KEEP_PER_KEYWORD, n: n.capped } });
+      reports[reports.length - 1].details = details;
     }
   }
 
-  // 同一个来源链接只留一条（X 与新闻、不同关键词搜到同一篇）
+  // 同一个来源链接只留一条（X 与新闻、不同关键词搜到同一篇）；每个来源记下因此少了几条，结果里写明
   const seen = new Set<string>();
-  const unique = events.filter((e) => {
-    const k = e.kind === "weather" || e.kind === "holiday" ? e.event_key : e.source_url;
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
+  const unique: SignalEvent[] = [];
+  for (const { report, events: es } of bySource) {
+    let dup = 0;
+    for (const e of es) {
+      const keys = e.kind === "weather" || e.kind === "holiday" ? [e.event_key] : [e.source_url, e.event_key];
+      if (keys.some((k) => seen.has(k))) {
+        dup++;
+        continue;
+      }
+      keys.forEach((k) => seen.add(k));
+      unique.push(e);
+    }
+    if (dup) report.duplicates = dup;
+  }
+  void events;
   const written = await upsertBackground(ctx, rt, t.name, unique);
   const all = [range7.from, addDaysUtc(today, -W.weatherPast), addDaysUtc(today, -W.holidayPast)].sort()[0];
   return { target: t.name, range: { from: all, to: addDaysUtc(today, W.holidayAhead) }, sources: reports, written, events: unique };

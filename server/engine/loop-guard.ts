@@ -132,7 +132,7 @@ export type LoopGuardState = {
   /** 说要提问却没调 ask_user，补过一轮提醒（每次运行最多一次，与 toolNudged 共用这一次） */
   askNudged: boolean;
   /** 补过一轮调用工具的提醒：说要出卡片 / 调工具却没调（intent），或模型生成的调用没有送达（swallowed） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak" | "phantomCard";
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
   /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
@@ -640,7 +640,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard"; content: string };
 
 const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
 const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
@@ -688,6 +688,28 @@ const CONFIRM_ASK: RegExp[] = [
   /\b(shall i|should i|do you want me to|want me to)\b[^.?!\n]{0,30}\b(pause|proceed|go ahead|apply|change|update|enable|resume|publish|send)\b|\bplease confirm\b|\bconfirm (whether|if|that)\b/i,
   /(一時停止|停止|実行|変更|公開|送信)(して|しても)(よろしい|いい)(です)?か|確認(して|を)ください/,
 ];
+/**
+ * 回答声称有一张确认卡（「下面这张确认卡」「卡上列出了要删的…」「点下面的允许」）：运行就要结束时这一轮一定没有待确认的卡
+ * （有卡的话运行停在等确认，不会走到这里），说了就是假的（演示走查 2026-10-15）。说的是已经确认过的卡（「你刚才在确认卡上允许了」）不算。
+ */
+// i18n-ignore：按回答文字认
+const PHANTOM_CARD: RegExp[] = [
+  /(下面|下方|下边|以下|下列)的?(这|那)?(一)?(张|个|份)?[^。！？!?\n]{0,6}确认卡/,
+  /(这|那)(一)?张确认卡(里|上|中)[^。！？!?\n]{0,24}(列|写|标|会|有|勾|选)/,
+  /(在|到)?(下面|下方|确认卡上)[^。！？!?\n]{0,6}点[「“"]?(允许|确认|同意)/,
+  /\b(the|this) confirmation card (below|above)\b|\bconfirmation card below\b|\bthe card below (lists|shows)\b|\bclick (allow|approve) (below|on the card)\b/i,
+  /下(の|にある)確認カード|確認カード(に|で)[^。！？!?\n]{0,12}(表示|記載|一覧|許可)/,
+];
+const PAST_CARD = /(已经|已|刚才|刚刚|之前)[^。！？!?\n]{0,8}(确认|允许|同意|点了)|\b(already|earlier|you (approved|allowed))\b|(しました|済み)/i;
+export function claimsConfirmCard(text: string): boolean {
+  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
+    const t = sentence?.trim();
+    if (!t || PAST_CARD.test(t)) continue;
+    if (PHANTOM_CARD.some((r) => r.test(t))) return true;
+  }
+  return false;
+}
+
 /** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
 function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
   return [...tools].some((n) => n.startsWith("onto_") && n !== "onto_" && rec.tc.approvalPolicy?.has(n));
@@ -717,6 +739,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (!canWrapUp(rec)) kind = null;
   else if (rec.tc.askUser === "on" && !rec.tc.noOneToAnswer && saysWillAsk(text)) kind = "ask";
   else if (saysWillUseTool(text, tools)) kind = "intent";
+  // 说「下面这张确认卡」却没有出卡：请它现在调用要确认的工具，或者删掉这个说法重写
+  else if (claimsConfirmCard(text)) kind = "phantomCard";
   else if (hasWriteTool(rec, tools) && CONFIRM_ASK.some((r) => r.test(text))) kind = "confirm";
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   // 金额写法和这次取到的数据币种对不上（账户是 USD，回答写 ¥；演示主线缺陷 6）：和 grounding 同一种重写提醒，正文写明数据的币种
@@ -779,7 +803,7 @@ export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

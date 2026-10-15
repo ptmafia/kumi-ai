@@ -225,6 +225,8 @@ test("自定义一类「竞品价格」：自己写字段、时间、关联到�
       relates: [{ field: "product", type: "product" }],
       feeds: ["chat", "upload"],
       maintainer: "投放组",
+      // 和内置模板「竞品动态」名字接近，但是另一类（售价，不是动态）
+      custom: true,
     }),
     call("r2", "record_context", { type: "competitor_price", entries: [{ competitor: "B 品牌", product: "羊毛围巾", price: 99, seen_on: "2026-11-06" }, { 竞品: "C 品牌", 对标商品: "真丝连衣裙", 价格: 459, 日期: "2026-10-01" }] }),
   ]);

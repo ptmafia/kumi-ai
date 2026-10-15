@@ -17,7 +17,7 @@ import { isKumiConfig } from "../../../shared/assistant.ts";
 import { translate, type Locale, type Params } from "../../../shared/i18n/index.ts";
 import { backgroundRoles, backgroundTypes } from "./background.ts";
 import { collectSignals, readSignalSettings, setupSignals, sourceHosts, SIGNAL_SOURCES, type CollectReport, type SignalSource } from "./service.ts";
-import { findXSearch, metaTargetRegions } from "./providers.ts";
+import { findXSearch, metaTargetRegions, regionKey, regionMentioned } from "./providers.ts";
 import type { InstanceRuntime } from "../catalog.ts";
 import type { OntologyRuntime } from "../runtime.ts";
 
@@ -52,6 +52,77 @@ const localeOf = async (tc: ToolContext): Promise<Locale> => {
 const zh = (m: string, p?: Params) => translate("zh", m, p);
 const errZh = (e: unknown) => (e instanceof ApiError ? zh(e.source, e.params as Params) : e instanceof Error ? e.message : String(e));
 
+/** 这个对话里用户说过的话：最近的用户消息、这次运行的输入、这个对话里提问卡上的回答（选中的值与选项标题） */
+async function sessionUserTexts(tc: ToolContext): Promise<string[]> {
+  const texts: string[] = tc.userText ? [tc.userText] : [];
+  const { recentUserTexts } = await import("../../engine/durable/read.ts");
+  texts.push(...(await recentUserTexts({ workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId }, 40).catch(() => [] as string[])));
+  const { In } = await import("typeorm");
+  const { Runs, Actions } = await import("../../db/entities.ts");
+  const runs = await repo(Runs).find({ where: { workspaceId: tc.ctx.workspaceId, sessionId: tc.sessionId }, select: { id: true } });
+  if (runs.length) {
+    const rows = await repo(Actions).find({ where: { workspaceId: tc.ctx.workspaceId, runId: In(runs.map((r) => r.id)), kind: "question", status: "answered" }, select: { id: true, args: true, answer: true } });
+    for (const r of rows) {
+      try {
+        const values = (JSON.parse(r.answer || "{}") ?? {}) as Record<string, unknown>;
+        const form = ((JSON.parse(r.args || "{}") as { form?: { properties?: Record<string, { oneOf?: { const?: unknown; title?: string }[]; items?: { oneOf?: { const?: unknown; title?: string }[] } }> } }).form ?? {}) as { properties?: Record<string, { oneOf?: { const?: unknown; title?: string }[]; items?: { oneOf?: { const?: unknown; title?: string }[] } }> };
+        for (const [k, v] of Object.entries(values)) {
+          const prop = form.properties?.[k];
+          const options = prop?.oneOf ?? prop?.items?.oneOf ?? [];
+          for (const c of (Array.isArray(v) ? v : [v]).filter((x) => typeof x === "string" || typeof x === "number").map(String)) {
+            texts.push(c);
+            const title = options.find((o) => String(o.const) === c)?.title;
+            if (title) texts.push(title);
+          }
+        }
+      } catch {
+        /* 坏数据跳过 */
+      }
+    }
+  }
+  return texts;
+}
+
+export type RegionFrom = "user" | "meta" | "previous";
+
+/**
+ * 投放地区不能超出用户说过的（这个对话里的话、提问卡上的回答）、Meta 广告组定向里读到的、之前设置里已有的
+ * （演示走查：用户只说了日本 / 东京，Kumi 自己加了「大阪」）。超出的退回：要扩大范围先问用户。返回每个地区的来源。
+ */
+export async function checkRegionScope(tc: ToolContext, names: string[]): Promise<Record<string, RegionFrom>> {
+  const from: Record<string, RegionFrom> = {};
+  if (!names.length) return from;
+  const texts = await sessionUserTexts(tc);
+  const rest = names.filter((n) => {
+    if (!regionMentioned(n, texts)) return true;
+    from[n] = "user";
+    return false;
+  });
+  if (rest.length) {
+    const prev = await readSignalSettings(tc.ctx).catch(() => null);
+    const prevKeys = new Set((prev?.regions ?? []).map((r) => regionKey(r.name)));
+    let meta: Set<string> | null = null;
+    for (const n of rest) {
+      if (prevKeys.has(regionKey(n))) {
+        from[n] = "previous";
+        continue;
+      }
+      if (!meta) {
+        const { coreSettings } = await import("../defs.ts");
+        const m = await metaTargetRegions(tc.ctx, (await coreSettings(tc.ctx))?.values?.meta_account_id).catch(() => null);
+        meta = new Set((m?.regions ?? []).map(regionKey));
+      }
+      if (meta.has(regionKey(n))) from[n] = "meta";
+    }
+  }
+  const outside = names.filter((n) => !from[n]);
+  if (outside.length)
+    throw new CallRefused(
+      `没出确认卡：地区「${outside.join("、")}」用户没说过，Meta 广告组的定向里也没有。只用用户说过的地区${Object.keys(from).length ? `（${Object.keys(from).join("、")}）` : ""}；要扩大范围（加别的城市），先用 ask_user 问用户，用户选了再调。`,
+    );
+  return from;
+}
+
 /** 确认卡数据（component external_signals：没有面板，摘要见 src/features/conversation/approvalSummary.ts） */
 export type ExternalSignalsCardData = { mode: "setup" | "collect"; hosts: string[]; regions: string[]; regionsFrom?: "meta"; keywords: string[]; sources: SignalSource[]; time?: string; target?: string };
 
@@ -60,11 +131,26 @@ function card(data: ExternalSignalsCardData): PreviewView {
 }
 
 /** 采集结果给模型看的样子：每个来源的情况（中文）、写了几条、事件（最多 15 条，带出处） */
+/** 每个来源的情况写成一句（给模型照说）：取到了没有、几条、少了几条为什么 */
+const STATUS_TEXT: Record<CollectReport["sources"][number]["status"], string> = { ok: "取到了", degraded: "部分取到（已降级）", failed: "没取到", skipped: "没去取" };
+
 function collectView(r: CollectReport) {
+  const duplicates = r.sources.reduce((n, s) => n + (s.duplicates ?? 0), 0);
   return {
     target: r.target,
-    sources: r.sources.map((s) => ({ source: s.source, status: s.status, events: s.events, ...(s.message ? { note: zh(s.message, s.params) } : {}) })),
+    sources: r.sources.map((s) => ({
+      source: s.source,
+      status: s.status,
+      fetched: STATUS_TEXT[s.status],
+      events: s.events,
+      ...(s.duplicates ? { duplicates: s.duplicates, written: s.events - s.duplicates } : {}),
+      ...(s.message ? { note: zh(s.message, s.params) } : {}),
+      ...(s.details?.length ? { details: s.details.map((d) => zh(d.message, d.params)) } : {}),
+    })),
     written: { inserted: r.written.inserted, updated: r.written.updated, unchanged: r.written.unchanged, failed: r.written.failed },
+    // 各来源的条数加起来比写入的多：同一个链接（不同关注词、X 与新闻搜到同一篇）只记一次
+    ...(duplicates ? { duplicatesNote: `各来源合计 ${r.sources.reduce((n, s) => n + s.events, 0)} 条，其中 ${duplicates} 条和别的关注词 / 来源是同一篇（同一链接），只记一次；实际写入 ${r.events.length} 条（新增 ${r.written.inserted}、更新 ${r.written.updated}、没变 ${r.written.unchanged}${r.written.failed ? `、失败 ${r.written.failed}` : ""}）。` } : {}),
+    reading: "status 是 ok、events 是 0 的来源是「取到了、没有值得注意的」，不是没取到；只有 status 是 failed / skipped 才说没取到。条数照 events、duplicates、written 和 details 说，不要自己估。",
     events: r.events.slice(0, 15).map((e) => ({ kind: e.kind, title: e.title, start: e.start_date, end: e.end_date, region: e.region, source: { name: e.source_name, url: e.source_url } })),
     ...(r.events.length > 15 ? { more: r.events.length - 15 } : {}),
     untrusted: UNTRUSTED_NOTE,
@@ -106,7 +192,10 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
       if (!sources.length) throw new CallRefused("sources 至少选一种（weather / holidays / news / x）。");
       let regions = (a.regions ?? []).filter((r) => r.trim());
       let regionsFrom: "user" | "meta" = "user";
-      if (!regions.length) {
+      if (regions.length) {
+        const from = await checkRegionScope(tc, regions);
+        if (Object.values(from).every((f) => f === "meta")) regionsFrom = "meta";
+      } else {
         const { coreSettings } = await import("../defs.ts");
         const meta = await metaTargetRegions(tc.ctx, (await coreSettings(tc.ctx))?.values?.meta_account_id).catch(() => null);
         if (meta?.regions.length) {
@@ -126,12 +215,17 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
       description:
         "接入外部信号（天气、公共节假日、新闻热点、X 帖子），回答「为什么转化低」这类问题时能对照同期的外部情况。用户说「接入天气 / 节假日 / 热点」「把天气和节假日也考虑进来」时用它。" +
         "要用户确认：确认卡写明会访问哪些外部来源、投放地区、关键词、每天几点自动采集。确认后：公共本体里加「外部事件」类型、记下设置、建一个每天采集的自动化，并马上采一次。" +
-        "投放地区和关键词用户没说时先用 ask_user 问（一张卡最多 3 题），不要猜。参数不合法时不会出卡，按原因改好再调。",
+        "投放地区和关键词用户没说时先用 ask_user 问（一张卡最多 3 题），不要猜。regions 只写用户说过的城市（或 Meta 广告组定向里的）：用户说「日本、东京」就只写东京，不要自己加大阪等别的城市；想扩大范围先问用户。参数不合法时不会出卡，按原因改好再调。",
       parameters: setupParams,
       executionMode: "sequential",
       async execute(_id: string, p: SetupArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);
         const locale = await localeOf(t);
+        // 地区不超出用户说过的（预览时核对过；这里再核一次，自动允许时不经过预览）
+        const regionFrom = await checkRegionScope(t, (p.regions ?? []).map((x) => x.trim()).filter(Boolean)).catch((e) => {
+          // i18n-ignore：给模型看的工具错误
+          throw new Error(e instanceof CallRefused ? e.message : String(e));
+        });
         let r;
         try {
           r = await setupSignals({ ...t.ctx, trusted: false }, { sources: p.sources as SignalSource[], regions: p.regions ?? [], country: p.country ?? null, keywords: p.keywords ?? [], time: p.time, locale, signal: context.abortSignal });
@@ -152,7 +246,7 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
                 : "「外部事件」已放进公共本体草稿，但这次没能直接生效（发布检查没过），请用户在本体页处理后发布"
             : "公共本体里已有「外部事件」（已生效）";
         return kit.textResult({
-          regions: r.regions.map((g) => ({ name: g.name, resolvedAs: g.label, country: g.country })),
+          regions: r.regions.map((g) => ({ name: g.name, resolvedAs: g.label, country: g.country, from: r.regionsFrom === "meta" ? "Meta 广告组的定向" : regionFrom[g.name] === "meta" ? "Meta 广告组的定向" : regionFrom[g.name] === "previous" ? "之前的设置" : "用户说的" })),
           ...(r.regionsFrom === "meta" ? { regionsFrom: "来自 Meta 广告组的定向地区" } : {}),
           ...(r.unresolved.length ? { unresolved: r.unresolved } : {}),
           country: r.country,

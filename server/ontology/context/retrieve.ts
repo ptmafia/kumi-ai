@@ -14,6 +14,7 @@ import { pickName } from "../rt-names.ts";
 import { computeMetric, findMetric } from "../metrics.ts";
 import { queryObjects } from "../objects.ts";
 import type { OntologyRuntime, RuntimeType } from "../runtime.ts";
+import { duplicateGroups, SIMILAR_TEXT } from "./similar.ts";
 import { campaignStock, findProduct, productCatalog, splitNames, stockSentence, type CampaignRef, type StockResult } from "./stock.ts";
 
 /** 外部事件等其他来源（feat/ctx-signals）：给同一个查询，返回同一种条目 */
@@ -60,6 +61,8 @@ export type ContextResult = {
   external: boolean;
   /** 外部信号设置（实时天气按它的地区坐标查） */
   signalSettings: unknown;
+  /** 可能重复的几组（同一类、同一时间段、同一关联……，server/ontology/context/similar.ts）：引用时只引一条，并问用户要不要删掉多余的 */
+  duplicates: { type: string; typeTitle: string; why: string; entries: { id: string; title: string }[] }[];
 };
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
@@ -75,7 +78,7 @@ function fmtDate(d: string | null | undefined): string {
 }
 
 /** 一类背景信息的全部条目（最多 500 条） */
-async function rowsOf(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }> {
+export async function rowsOf(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }> {
   const rows: Record<string, unknown>[] = [];
   let cursor: string | null = null;
   do {
@@ -211,6 +214,7 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   const entries: (ContextEntry & { score: number; sortDate: string })[] = [];
   const types: ContextResult["types"] = [];
   const goals: GoalProgress[] = [];
+  const duplicates: ContextResult["duplicates"] = [];
   let truncated = false;
   for (const t of wanted) {
     const c = t.context!;
@@ -222,6 +226,8 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
     });
     truncated ||= cut;
     types.push({ name: t.name, title: t.title || t.name, kind: c.kind, usage: c.usage, count: rows.length });
+    for (const g of duplicateGroups(t, rows))
+      if (duplicates.length < 5) duplicates.push({ type: t.name, typeTitle: t.title || t.name, why: SIMILAR_TEXT[g.reason], entries: g.rows.map((r) => ({ id: String(r._oid), title: String(r[t.titleProperty] ?? "").slice(0, 80) })) });
     if (c.kind === "mapping" && !q.types?.length) continue; // 对照表只用来对活动 → 商品（库存里已经体现）
     const props = t.properties.filter((p) => !p.retired);
     for (const r of rows) {
@@ -320,6 +326,7 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
     errors: [...new Set(errors)],
     external,
     signalSettings,
+    duplicates,
   };
 }
 

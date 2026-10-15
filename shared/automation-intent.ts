@@ -57,8 +57,21 @@ export function automationIntentHint(kind: AutomationIntent, o: { hasRuleTools: 
  * 搭建的强提示照常给，自动化只补一句「Agent 建好后要定时运行再建自动化」（按时间时）或不给（按条件时）；没提 Agent 时照旧走自动化。
  * 返回 automation = 要给的自动化提示（null = 不给），build = 要不要再给搭建的提示。
  */
-export function automationHintPlan(text: string, o: { explicitBuild: string | null; hasRuleTools: boolean }): { automation: string | null; build: boolean } {
+export function automationHintPlan(text: string, o: { explicitBuild: string | null; activeBuild?: string | null; hasRuleTools: boolean }): { automation: string | null; build: boolean } {
   const kind = automationIntent(text);
+  // 用户已经用「+」选了搭建（会话 build 激活，演示主线缺陷 1）：以它为准——话里没有「新建 / 搭」也是在描述要搭的东西，
+  // 「每天盯…」说的是它要看什么；用户明确要定时发 / 提醒时搭完再建，否则只在结尾建议
+  if (o.activeBuild) {
+    if (!kind) return { automation: null, build: true };
+    const tool = kind === "condition" ? "create_rule" : "create_automation";
+    // i18n-ignore：给模型看的提示
+    return {
+      automation: ASKED.test(text)
+        ? `（补充）用户已经在搭建里（用「+」选的），这句话是在描述要搭的东西：按搭建流程接着做；搭完再按用户说的用 ${tool} 建${kind === "condition" ? "一条自动规则" : "一个自动化"}（出确认卡），不要用它代替搭建。`
+        : "（补充）用户已经在搭建里（用「+」选的），这句话是在描述要搭的东西：按搭建流程接着做。「每天 / 每周…」说的是搭出来的东西要看什么，不是要你现在定时做：不要调用 create_automation，也不要建规则（create_rule）；搭完在回答结尾提一句「需要的话可以让它每天自动检查」就够。",
+      build: true,
+    };
+  }
   if (o.explicitBuild === "agent")
     // i18n-ignore：给模型看的提示
     return { automation: kind === "schedule" ? "（补充）用户要的是新建 Agent，先按上面进入新建 Agent 的搭建；这个 Agent 建好后，如果要它每天 / 每周按时运行，再用 create_automation 建一个自动化，不要用自动化代替新建 Agent。" : null, build: true };
@@ -76,4 +89,14 @@ export function automationHintPlan(text: string, o: { explicitBuild: string | nu
   }
   if (!kind) return { automation: null, build: true };
   return { automation: automationIntentHint(kind, { hasRuleTools: o.hasRuleTools }), build: false };
+}
+
+/**
+ * 搭建里（会话 build 激活）调 create_automation / create_rule 的服务端闸：用户这条消息没明确要定时发给谁 / 条件提醒时拒绝，
+ * 返回给模型的原因（演示主线缺陷 1：「+ → 新建本体」后说「我要每天盯 Meta 投放…」，模型起草了自动化而不进搭建）。不在搭建里、或用户明确要了时返回 null。
+ */
+export function automationRefusedInBuild(text: string, activeBuild: string | null | undefined): string | null {
+  if (!activeBuild || ASKED.test(String(text ?? ""))) return null;
+  // i18n-ignore：给模型看的拒绝原因
+  return "用户正在搭建里（用「+」选的），这句话是在描述要搭的东西，没有要你现在建自动化或规则：先按搭建流程接着做（问清要回答的问题、搭骨架、接数据、发布）；搭完在回答结尾提一句「需要的话可以让它每天自动检查」，用户说要了再建。";
 }

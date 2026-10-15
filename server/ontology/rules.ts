@@ -276,7 +276,24 @@ async function validateDraft(ctx: Context, ontologyId: string, draft: RuleDraft)
     const seg = adHocSegment(rt, ontologyId, when.where, when.type);
     perObjectCheck(rt, ontologyId, seg);
   }
-  return { when, check, then: draft.then, rt };
+  // 动作：认动作名、场景里的本地名，也认工具名（onto_pause_campaign——模型从本体摘要里看到的是工具名）；存运行时里的动作名，
+  // 确认卡、规则说明按它找显示名（3008 演示：卡上露出「onto_pause_campaign」）；本体里没有的动作在出卡前退回
+  const then = draft.then.map((t) => {
+    if (!("action" in t)) return t;
+    const a = findRuleAction(rt, String(t.action));
+    if (!a) {
+      const titles = [...rt.actions.values()].map((x) => x.title || x.name).slice(0, 12);
+      fail(400, "本体里没有这个动作；能用的动作：{actions}", { actions: titles.join("、") || "—" }, { code: "unknown_action", details: { actions: [...rt.actions.keys()].slice(0, 40) } });
+    }
+    return { ...t, action: a!.name };
+  });
+  return { when, check, then, rt };
+}
+
+/** 规则里的动作引用 → 运行时里的动作：动作名、场景本地名（slug.name 的 name）、工具名（onto_ + 名字里的点换成下划线） */
+export function findRuleAction(rt: OntologyRuntime, ref: string): (OntologyRuntime["actions"] extends Map<string, infer V> ? V : never) | undefined {
+  const all = [...rt.actions.values()];
+  return rt.actions.get(ref) ?? all.find((a) => a.name.endsWith(`.${ref}`)) ?? all.find((a) => `onto_${a.name.replace(/\./g, "_")}` === ref) ?? (ref.startsWith("onto_") ? all.find((a) => a.name.split(".").pop() === ref.slice(5)) : undefined);
 }
 
 /**

@@ -32,6 +32,7 @@ import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { atLeast, permissionOf, permissionsOf, rank, type Level } from "./acl";
+import { assertBlobWritable } from "./blobs";
 import { notify } from "./notifications";
 import { deletePaths, insertPaths, isWithin, lockTree, moveSubtree, subtree } from "./paths";
 import { countVisible, findVisible, pageVisible, type ListFilter, type ListScope, type ListSort } from "./query";
@@ -234,6 +235,8 @@ export async function createAsset(
     if (!FOLDERABLE.has(kind)) fail(400, "这类资产不能放进目录");
     await requireFolder(ctx, o.parentId, "edit");
   }
+  // 文件正文：sha 必须是写入者自己存过的（产品稳定性审查 C1，server/assets/blobs.ts）
+  if (kind === "file") await assertBlobWritable(ctx, data);
   const t = now();
   const aid = o.id ?? assetId(kind);
   const detail = encodeDetail(kind, withWorkspace(ctx, kind, data));
@@ -311,6 +314,8 @@ export async function updateAsset(
     if (o.touch !== false) fields.updatedAt = now();
     if (patch.name !== undefined) fields.name = patch.name;
     if (patch.data !== undefined) {
+      // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
+      if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
       if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
       const detail = encodeDetail(kind, withWorkspace(ctx, kind, patch.data));
       if (kind !== old.kind) {
@@ -601,7 +606,7 @@ export function assertNotPlatformManaged(ctx: Context, a: Pick<AssetMeta, "kind"
 }
 
 /** 应用只有作者能改名、分享、删除（下线影响所有安装者；与 guardAppUpdate、setVisibility 一致） */
-function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): void {
+export function assertAppAuthor(ctx: Context, a: Pick<AssetMeta, "kind" | "ownerId">): void {
   if (a.kind === "app" && !ctx.system && a.ownerId !== ctx.userId) fail(403, "应用只有作者能修改、分享或删除");
 }
 
@@ -625,7 +630,9 @@ export function onTrash(kind: AssetKind, hook: (ctx: Context, a: AssetMeta) => P
  * 不跟着进回收站，移回根目录——删目录不能顺带删掉自己无权删除的东西。
  */
 export async function trashAsset(ctx: Context, id: string): Promise<void> {
-  const a = await getAsset(ctx, id, { need: "manage", withData: false });
+  // 已经在回收站里：无操作（并发的两次「移到回收站」，后一次不报错、也不会变成别的操作——产品稳定性审查 I1）
+  const a = await getAsset(ctx, id, { need: "manage", withData: false, includeDeleted: true });
+  if (a.deletedAt) return;
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a);
   // 目录结构锁内算「目录里有什么、谁能删」：期间不会有内容被移进 / 移出这个目录
@@ -639,8 +646,10 @@ export async function trashAsset(ctx: Context, id: string): Promise<void> {
     assertNoStuck(ctx, inside, perms);
     const keep = inside.filter((r) => !canRemove(ctx, r, perms) || (!r.deletedAt && hiddenFromLibrary(r)));
     const keepIds = new Set(keep.map((r) => r.id));
-    const self = await rowOf(ctx, a.id);
+    const self = await rowOf(ctx, a.id, true);
     if (!self) fail(404, NOT_FOUND);
+    // 锁内重读：同时的另一次已经把它移进回收站了
+    if (self!.deletedAt) return;
     const doomed = [metaOf(self!), ...inside.filter((r) => !keepIds.has(r.id)).map(metaOf)];
     for (const d of doomed) for (const hook of trashHooks.get(d.kind) ?? []) await hook(ctx, d);
     // 留下的内容里，上级目录也要进回收站的那些移回根目录
@@ -706,7 +715,21 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
   const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true });
   assertAppAuthor(ctx, a);
   assertNotPlatformManaged(ctx, a);
-  const inside = a.kind === "folder" ? await descendantRows(ctx, a.id, true) : [];
+  const all = a.kind === "folder" ? await descendantRows(ctx, a.id, true) : [];
+  // 之前单独移进回收站的（删除时间与目录这一批不同）不属于这次删除：连同它下面的内容放回根目录、留在回收站，
+  // 之后还能单独恢复或彻底删除（产品稳定性审查 M3）。同一批进回收站的时间戳相同（trashAsset），目录没进回收站时一批也没有
+  const separate = new Set(all.filter((r) => r.deletedAt && Number(r.deletedAt) !== Number(a.deletedAt ?? NaN)).map((r) => r.id));
+  const byId = new Map(all.map((r) => [r.id, r]));
+  const underSeparate = (r: AssetRow): boolean => {
+    for (let p = r.parentId; p && p !== a.id; p = byId.get(p)?.parentId ?? null) if (separate.has(p)) return true;
+    return false;
+  };
+  const inside: AssetRow[] = [];
+  for (const r of all) {
+    if (underSeparate(r)) continue;
+    if (separate.has(r.id)) await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
+    else inside.push(r);
+  }
   const perms = ctx.system ? null : await permissionsOf(ctx, inside);
   if (!ctx.system) assertNoStuck(ctx, inside, perms);
   for (const r of inside.reverse()) {

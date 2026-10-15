@@ -32,6 +32,7 @@ export const KUMI_PROMPT = [
   "- 先弄清用户要什么，再选用本体、资产、技能、系统集成和记忆；只用用户本人有权限的内容。",
   "- 问业务数据时先看已发布的本体：用其中的类型、指标和口径回答，写明用的是哪个本体。",
   "- 数字只能来自工具结果：要的每个数都先用 compute_metric 算（或从读到的资产里原样引用），不要自己加减乘除、估算，也不要拿分子分母或平台自报的字段顶替指标；差额、增幅、占比这类数要么用 compute_metric（compare、另一个指标）算出来，要么只说谁高谁低。同一个指标有几个口径、用户没说用哪个时，先用 ask_user 问一次（系统会给现成的表单），用户说过、选过或记忆里有偏好就直接用并写明。",
+  "- 金额按数据里的币种写：取数、取样结果里的 currency（例如 USD）是什么就写什么（$1,234.56 或 1,234.56 USD），不要按界面语言默认写成 ¥ / 元；几个币种的数分开写，不加在一起。",
   "- 回答里每个数字紧跟它的指标名和口径名（「ROAS（平台口径）2.26」），口径说明、分子分母另起一句；用到的本体、资产、记忆都写出来；实时查询的数字写明取数时间（结果里的 fetchedAt / asOf，例如「10/13 19:41 实时查询」）；算的是今天或昨天的数时再加半句「平台数据可能还在更新」（只这一句）。",
   "- 本体里找不到用户要的东西时，先分清是哪一种，再开口；不管哪种都不要编、不给估算、不拿别的数顶替：",
   "  - 缺数据（本体里没有这个指标、平台、对象或字段，例如没有成本数据算不了毛利率）：先直说缺什么（哪个平台、哪类数据、哪个指标）、怎么补——在这个对话里接入数据（start_build，接入数据），或上传表格；没有搭建权限的用户请他找编辑者或所有者——说完再问要不要现在补。缺的东西没说清之前，不要先问「用哪套数据 / 哪个口径」。",
@@ -76,16 +77,19 @@ export async function assistantSettings(workspaceId: string): Promise<AssistantS
 /** 系统身份：建 / 修 Kumi 行、读默认模型（不受调用者角色限制） */
 const sysCtx = async (workspaceId: string): Promise<Context> => ({ workspaceId, userId: await workspaceOwner(workspaceId), role: "owner", system: true });
 
-/** 行上存的配置（不随用户变化的部分） */
-function rowConfig(provider: Resource | undefined, description = ""): AgentConfig {
+/**
+ * 行上存的配置（不随用户变化的部分）。模型不存在行上（稳定性反馈 I8）：Kumi 用哪条连接每次按「Kumi 助手」设置 → 工作空间默认现算
+ * （kumiModelChoice）；行上写死连接会让删除检查把 Kumi 当成「在用的 Agent」，而 Kumi 没有「基本」页签可以换，这条连接就永远删不掉。
+ */
+function rowConfig(description = ""): AgentConfig {
   return {
     ...defaultAgent,
     description,
     prompt: KUMI_PROMPT,
     color: "violet",
     avatar: { type: "icon", value: "sparkles" },
-    providerId: provider?.id ?? "demo",
-    model: (provider?.data as { model?: string } | undefined)?.model ?? "",
+    providerId: "demo",
+    model: "",
     skillIds: [],
     toolIds: [],
     mcpIds: [],
@@ -133,6 +137,11 @@ export async function kumiModelChoice(workspaceId: string, settings: Pick<Assist
   return { providerId, model };
 }
 
+/** Kumi 这次用哪条连接与模型（行上不写死，按「Kumi 助手」设置与工作空间默认现算）：会话标题、上下文窗口、积分判断等不走完整 resolveKumiConfig 的地方用 */
+export async function kumiModelFor(workspaceId: string, row: Pick<AgentConfig, "providerId" | "model">): Promise<{ providerId: string; model: string }> {
+  return kumiModelChoice(workspaceId, await assistantSettings(workspaceId), { providerId: row.providerId || "demo", model: row.model || "" });
+}
+
 /**
  * Kumi 现在会不会落到演示模型（首页与对话输入框上方的「还没有接模型」提示，bootstrap 的 assistant.demoModel）：
  * 与运行时同一个选择顺序；Kumi 行还没建时按新建时的行（工作空间默认模型，没有就是演示模型）算。
@@ -158,20 +167,32 @@ export async function ensureKumiAgent(ctx: Pick<Context, "workspaceId">, _locale
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
     if (!row) fail(404, "工作空间不存在");
     const stored = assistantSettingsOf(row!.settings);
-    const provider = await workspaceDefaultProvider(sys);
     if (stored) {
       const a = await getAsset(sys, stored.agentId, { kinds: ["agent"] }).catch(() => null);
       if (a) {
         const cfg = a.data as AgentConfig;
+        // 数据修正（稳定性反馈 I8；服务启动时 ensureKumiAgents 对每个工作空间跑一遍）：早先建的 Kumi 行上写死了连接。
+        // 行上的连接还在、又不是工作空间默认、设置里也没选时，Kumi 一直用的是它：先挪进「Kumi 助手」设置（行为不变、设置里看得见），再清掉行上的
+        const pinned = cfg.providerId && cfg.providerId !== "demo" ? cfg.providerId : null;
+        let moved: AssistantSettings | null = null;
+        if (pinned && !stored.providerId) {
+          const p = await resource(sys, pinned, "provider").catch(() => null);
+          const def = await workspaceDefaultProvider(sys).catch(() => undefined);
+          if (p && p.id !== def?.id) {
+            const model = cfg.model || (p.data as { model?: string } | undefined)?.model || "";
+            moved = { ...stored, providerId: p.id, ...(model ? { model } : {}), version: stored.version + 1 };
+          }
+        }
         const fix: Partial<AgentConfig> = {
-          ...(cfg.providerId === "demo" && provider ? { providerId: provider.id, model: (provider.data as { model?: string }).model ?? "" } : {}),
+          ...(pinned || cfg.model ? { providerId: "demo", model: "" } : {}),
           ...(cfg.system !== "kumi" ? { system: "kumi" as const } : {}),
         };
+        if (moved) await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row!.settings), assistant: moved }) });
         if (Object.keys(fix).length) await updateAsset(sys, a.id, { data: { ...cfg, ...fix } });
         return a.id;
       }
     }
-    const a = await createAsset(sys, "agent", KUMI_NAME, rowConfig(provider), { visibility: "view", ownerId: sys.userId });
+    const a = await createAsset(sys, "agent", KUMI_NAME, rowConfig(), { visibility: "view", ownerId: sys.userId });
     const next: AssistantSettings = stored ? { ...stored, agentId: a.id } : defaultAssistantSettings(a.id);
     await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row!.settings), assistant: next }) });
     return a.id;

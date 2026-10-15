@@ -112,7 +112,7 @@ test("canSubmitProvider：没打开（含退场动画）、只读、忙碌中、
 
 test("测试结果文案：成功只给一句结论，回复原文在抽屉里展开看（走查 K-04）", () => {
   assert.equal(testSuccessText("O".repeat(100)), "连接成功，模型可以正常回答");
-  assert.equal(testFailureText("请先保存模型 API Key"), "连接测试失败：请先保存模型 API Key，请检查 Base URL、API Key 与网络连通性");
+  assert.equal(testFailureText("请先保存模型 API Key"), "连接测试失败：请先保存模型 API Key");
 });
 
 const fields = (over: any = {}) =>

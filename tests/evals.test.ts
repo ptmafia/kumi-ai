@@ -183,10 +183,16 @@ test("闭环：评估结果 / 运行记录加入评估集——低分不把这�
   assert.equal(hi.body.data.cases[0].expectedOutput, high.actualOutput.trim(), "通过的回答可以作期望输出");
   assert.equal(hi.body.data.cases[0].baseline.passed, true);
   // 从会话里的运行记录加入：不知道好坏，不预填；这次运行评过分就用那次分数作基线
-  const plain = await call(EDITOR, `/evals/sets/${side.body.id}/cases`, "POST", { fromRunId: record1.runId });
+  // 同一道题（record1 就是「退货要多久到账？」）再加进旁路集：重复题 409，不静默加第二条（稳定性 M21）
+  const dup = await call(EDITOR, `/evals/sets/${side.body.id}/cases`, "POST", { fromRunId: record1.runId });
+  assert.equal(dup.status, 409, JSON.stringify(dup.body));
+  assert.equal(dup.body.code, "duplicate_case");
+  assert.equal((await call(EDITOR, `/evals/results/${high.id}/to-set`, "POST", { setId: side.body.id })).status, 409, "评估结果再加一次同样 409");
+  const side2 = await call(EDITOR, "/evals/sets", "POST", { name: "旁路集 2" });
+  const plain = await call(EDITOR, `/evals/sets/${side2.body.id}/cases`, "POST", { fromRunId: record1.runId });
   assert.equal(plain.status, 200, JSON.stringify(plain.body));
-  assert.equal(plain.body.data.cases[1].expectedOutput, undefined, "运行记录不预填期望输出");
-  assert.equal(plain.body.data.cases[1].baseline.evalRunId, recordsRunId, "用这次运行最近的评估分数作基线");
+  assert.equal(plain.body.data.cases[0].expectedOutput, undefined, "运行记录不预填期望输出");
+  assert.equal(plain.body.data.cases[0].baseline.evalRunId, recordsRunId, "用这次运行最近的评估分数作基线");
   const fromRun = await call(EDITOR, `/evals/sets/${setId}/cases`, "POST", { fromRunId: record1.runId, expectedOutput: "3–5 个工作日到账" });
   assert.equal(fromRun.body.data.cases.length, 3);
   assert.equal(fromRun.body.data.cases[2].expectedOutput, "3–5 个工作日到账");
@@ -385,6 +391,31 @@ test("续跑：心跳过期的「处理中」放回队列重新处理；多次�
   const gave = await call(EDITOR, `/evals/runs/${r2.body.id}`);
   assert.equal(gave.body.results[0].status, "error");
   assert.match(gave.body.results[0].error, /多次中断/);
+});
+
+test("稳定性审查 M1：本实例上一代进程遗留的「处理中」启动时立即放回队列（不等心跳过期）；别的实例的、同 id 冲突时都不动", async () => {
+  const inst: any = await import("../server/engine/instance");
+  const startedAt = inst.instanceProcessStartedAt?.() ?? Date.now();
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+  const rowId = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body.results[0].id;
+  const p = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+  const peerRow = (await call(EDITOR, `/evals/runs/${p.body.id}`)).body.results[0].id;
+  await evals._drainEvals();
+  // 上一代进程（同一个 INSTANCE_ID）认领后被杀：心跳停在本进程启动之前，但还没过 EVAL_STALE_MS
+  await updateRows("eval_results", { id: rowId }, { status: "running", heartbeatAt: startedAt - 1000, instanceId: inst.INSTANCE_ID, attempts: 1 });
+  // 别的实例正在处理
+  await updateRows("eval_results", { id: peerRow }, { status: "running", heartbeatAt: Date.now(), instanceId: "peer-live", attempts: 1 });
+  // 同 id 另有活进程时不接管
+  inst.reportInstanceIdConflict("heartbeat");
+  assert.equal(await evals.reclaimOwnLeftoverEvals?.(), 0);
+  assert.equal((await findRow("eval_results", { id: rowId })).status, "running");
+  inst._resetInstanceConflictForTests();
+  await evals.reclaimOwnLeftoverEvals?.();
+  await evals._drainEvals();
+  const done = await call(EDITOR, `/evals/runs/${r.body.id}`);
+  assert.equal(done.body.results[0].status, "done", "启动后立即续跑完");
+  assert.equal((await findRow("eval_results", { id: peerRow })).status, "running", "别的实例在处理的不动");
+  await updateRows("eval_results", { id: peerRow }, { status: "cancelled", finishedAt: Date.now() });
 });
 
 test("数据库并发冲突（pg 序列化失败 / 死锁）：这一行放回队列重新处理，不记成出错、不算一次尝试", async () => {

@@ -5,9 +5,10 @@ import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users, Workspaces } from "../db/entities.ts";
-import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
+import { hiddenAgentIdsOf, isKumiConfig } from "../../shared/assistant.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
-import { audit, fail, parse, requireEdit, requireRun, type Context } from "../store";
+import { audit, fail, parse, requireEdit, requireRun, transaction, type Context } from "../store";
+import { lockTree } from "./paths";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
 import { transferAsset } from "./ownership";
 import { createLink, exposureOf, listLinks, revokeLink, type Exposure } from "./links";
@@ -25,8 +26,10 @@ const BLOCKING_REF_LISTS = ["skillIds", "toolIds", "mcpIds", "integrationIds"] a
  */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
   const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
+  // Kumi 不算引用（稳定性反馈 I8）：它的模型按「Kumi 助手」设置现算，行上的 providerId 不作数；删掉它在用的连接后
+  // 设置里的选择由 onPurge("provider")（server/assets/hooks.ts）清掉，Kumi 改用工作空间默认（删除确认框里写明改用哪条）
   const refs = agents.filter(
-    (a) => a.id !== id && (a.data?.providerId === id || BLOCKING_REF_LISTS.some((key) => Array.isArray(a.data?.[key]) && a.data[key].includes(id))),
+    (a) => a.id !== id && !isKumiConfig(a.data) && (a.data?.providerId === id || BLOCKING_REF_LISTS.some((key) => Array.isArray(a.data?.[key]) && a.data[key].includes(id))),
   );
   if (!refs.length) return;
   const perms = await permissionsOf(ctx, refs);
@@ -210,6 +213,13 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const sortParam = url.searchParams.get("sort") || "updated";
     if (!(LIST_SORTS as readonly string[]).includes(sortParam)) fail(400, "排序方式无效");
     // 资产库不列 Kumi 系统 Agent、工具（在技能里管）与内置技能（附录 A-1 / A-24）；按 id 查引用时照常返回
+    // 浏览目录：目录不存在、在回收站里、不是目录或看不到时说清楚（不是一个空列表，稳定性 M20）；看不到与不存在同样 404，不暴露存在与否
+    if (!flat && parentParam) {
+      await getAsset(ctx, parentParam, { kinds: ["folder"], withData: false }).catch((e) => {
+        if ((e as { status?: number }).status === 404) fail(404, "找不到这个目录", undefined, { code: "folder_not_found" });
+        throw e;
+      });
+    }
     const hideSystem = ids.length ? undefined : { agentIds: hiddenAgentIdsOf((await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } }))?.settings) };
     const page = await pageAssets(ctx, {
       ...(ids.length ? { ids } : {}),
@@ -274,9 +284,22 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     const name = b.name || (card ? card.card.title : messageAssetName(s.name, content, Date.now())) || "保存的消息";
     // 来源 Agent 是实际回答这条的那个（会话里 @ 点名时不是主 Agent）：按这条消息所属运行的 runs.agentId
     const answeredBy = (detail.runs as { id: string; agentId?: string | null }[]).find((r) => r.id === m!.runId)?.agentId || s.agentId;
-    const a = await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: answeredBy, ...(card ? { card: { card: card.card, verification: card.verification } } : {}) }, { parentId: b.parentId ?? null });
-    await audit(ctx, "asset.message.save", a.id, { sessionId: s.id });
-    h.send(res, await presentOne(ctx, a), 201);
+    // 同一条消息只存一份（产品稳定性审查 M5：重复点「存到资产库」、并发两次都不再生成重复）：这个人存过、还不在回收站的那份直接返回。
+    // 查重与新建在同一事务、同一把工作空间锁下（sqlite 的事务本身串行）
+    const out = await transaction(async () => {
+      await lockTree(ctx.workspaceId);
+      const existing = await repo(Assets)
+        .createQueryBuilder("a")
+        .innerJoin("asset_messages", "m", "m.id = a.locatorId")
+        .where("a.workspaceId = :ws AND a.kind = 'message' AND a.deletedAt IS NULL AND a.ownerId = :me", { ws: ctx.workspaceId, me: ctx.userId })
+        .andWhere("m.sessionId = :sid AND m.entryId = :eid", { sid: s.id, eid: b.entryId })
+        .orderBy("a.createdAt", "ASC")
+        .getOne();
+      if (existing) return { a: await getAsset(ctx, existing.id), fresh: false };
+      return { a: await createAsset(ctx, "message", name, { content, sessionId: s.id, entryId: b.entryId, agentId: answeredBy, ...(card ? { card: { card: card.card, verification: card.verification } } : {}) }, { parentId: b.parentId ?? null }), fresh: true };
+    });
+    if (out.fresh) await audit(ctx, "asset.message.save", out.a.id, { sessionId: s.id });
+    h.send(res, await presentOne(ctx, out.a), out.fresh ? 201 : 200);
     return true;
   }
 
@@ -442,11 +465,16 @@ export async function handleAssetsApi(req: IncomingMessage, res: ServerResponse,
     return true;
   }
 
-  // DELETE /assets/:id：可恢复的类型进回收站，?purge=1 或其他类型彻底删除
+  // DELETE /assets/:id：可恢复的类型进回收站，?purge=1 或其他类型彻底删除。
+  // 已经在回收站里的，普通 DELETE 是无操作（双击、过期列表、并发两次都不会变成彻底删除）——彻底删除只经 ?purge=1（产品稳定性审查 I1）
   if (method === "DELETE") {
     const a = await getAsset(ctx, id, { need: "manage", includeDeleted: true, withData: false });
     assertNotPlatformManaged(ctx, a);
-    const purge = url.searchParams.get("purge") === "1" || !TRASHABLE.has(a.kind) || !!a.deletedAt;
+    const purge = url.searchParams.get("purge") === "1" || !TRASHABLE.has(a.kind);
+    if (!purge && a.deletedAt) {
+      h.send(res, { ok: true, purged: false });
+      return true;
+    }
     if (!TRASHABLE.has(a.kind)) await assertUnreferenced(ctx, id);
     if (purge) await purgeAsset(ctx, id);
     else await trashAsset(ctx, id);

@@ -17,10 +17,10 @@ import { Copy, MoreHorizontal } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { Workspace } from "../../../../shared/types";
 import { ProviderFields } from "./ProviderFields";
-import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureText, testSuccessText, toProviderPayload, validateProvider, providerSecretAfterSave } from "./providerForm";
+import { PROVIDER_FIELD_DOM, canSubmitProvider, providerFooter, newProviderDraft, providerDraftFrom, testThenSave, testFailureDetail, testFailureText, testSuccessText, toProviderPayload, validateProvider, providerSecretAfterSave } from "./providerForm";
 
 /** reply：测试时模型的回复原文（成功时放进可展开的「查看测试回复」，走查 K-04） */
-type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string; unsaved?: boolean };
+type TestResult = { ok: true; text: string; reply: string } | { ok: false; text: string; unsaved?: boolean; detail?: string };
 
 /**
  * 模型连接抽屉（spec §12.2）。「测试并保存」：先用表单里的配置测试（POST /providers/test），通过了才保存，失败时不留下坏连接
@@ -206,14 +206,14 @@ export function ProviderDrawer({
           })
         : await post<{ message: string }>(`/providers/${target!.id}/test`, {}, { timeoutMs: LONG_TIMEOUT_MS }).then(
             (r) => ({ ok: true as const, reply: r.message, saved: target }),
-            (e) => ({ ok: false as const, error: (e as Error).message }),
+            (e) => ({ ok: false as const, error: (e as Error).message, detail: testFailureDetail(e) }),
           );
       if (outcome.ok) {
         setResult({ ok: true, text: testSuccessText(outcome.reply), reply: outcome.reply });
         toast.success(testSuccessText(outcome.reply));
       } else if (outcome.error !== null) {
         const text = testFailureText(outcome.error);
-        setResult({ ok: false, text, unsaved: testSaves });
+        setResult({ ok: false, text, unsaved: testSaves, ...(outcome.detail ? { detail: outcome.detail } : {}) });
         toast.error(text);
       }
     } finally {
@@ -312,6 +312,13 @@ export function ProviderDrawer({
               <div className="rounded-md bg-err-surface px-3 py-2 text-ui text-err-fg">
                 <p className="m-0">{result.text}</p>
                 {result.unsaved && <p className="mt-1 mb-0 text-caption">{t("测试没通过，这次没有保存，填的内容都还在。改好后再试一次；如果是故意先不连通，可以点「仍然保存」。")}</p>}
+                {/* 上游原文（已去 HTML、脱敏、截断）：排查用，默认收起（稳定性反馈 I7） */}
+                {result.detail && (
+                  <details className="mt-1.5 text-caption" data-provider-test-detail>
+                    <summary className="cursor-pointer select-none">{t("查看详情")}</summary>
+                    <p className="mt-1 mb-0 max-h-32 overflow-y-auto rounded-xs bg-surface px-2 py-1.5 font-mono whitespace-pre-wrap break-all text-ink-2">{result.detail}</p>
+                  </details>
+                )}
               </div>
             )}
           </div>

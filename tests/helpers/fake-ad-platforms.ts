@@ -30,7 +30,8 @@ const SHOPIFY_CLIENT = { id: "shop-client-id", secret: "shpss_fake-secret-1" };
 
 export type FakePlatforms = {
   url: string;
-  meta: { campaigns: MetaCampaign[]; insights: MetaInsight[] };
+  /** accounts：/me/adaccounts 返回的列表（不给 = 默认一个 Fake Meta 账户；空数组 = system user token 常见的空列表） */
+  meta: { campaigns: MetaCampaign[]; insights: MetaInsight[]; accounts?: Record<string, unknown>[] };
   google: { campaigns: GoogleCampaign[]; rows: GoogleRow[]; pageSize: number };
   shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; products: ShopifyProduct[]; variants: ShopifyVariant[]; tokensIssued: number };
   ga4: { rows: Ga4Row[] };
@@ -98,7 +99,7 @@ function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
 export async function startFakePlatforms(): Promise<FakePlatforms> {
   const inFlight: Partial<Record<FakePlatform, number>> = {};
   const state = {
-    meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[] },
+    meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[], accounts: undefined as Record<string, unknown>[] | undefined },
     google: { campaigns: [] as GoogleCampaign[], rows: [] as GoogleRow[], pageSize: 10_000 },
     shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], products: [] as ShopifyProduct[], variants: [] as ShopifyVariant[], tokensIssued: 0 },
     ga4: { rows: [] as Ga4Row[] },
@@ -180,7 +181,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
         if (body?.daily_budget !== undefined) c.daily_budget = String(body.daily_budget);
         return json(200, { success: true });
       }
-      if (path === "/me/adaccounts") return page([{ id: FAKE_IDS.metaAccount, account_id: FAKE_IDS.metaAccount.slice(4), name: "Fake Meta", currency: "CNY", timezone_name: "Asia/Shanghai", account_status: 1 }]);
+      if (path === "/me/adaccounts") return page(state.meta.accounts ?? [{ id: FAKE_IDS.metaAccount, account_id: FAKE_IDS.metaAccount.slice(4), name: "Fake Meta", currency: "CNY", timezone_name: "Asia/Shanghai", account_status: 1 }]);
       if (path === `/${FAKE_IDS.metaAccount}/campaigns`) return page(state.meta.campaigns.filter((c) => passFilter(c.id)));
       if (path === `/${FAKE_IDS.metaAccount}/insights`) {
         const tr = query.time_range ? (JSON.parse(query.time_range) as { since: string; until: string }) : null;

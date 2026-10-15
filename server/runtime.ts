@@ -25,6 +25,8 @@ import {
   type Context,
 } from "./store";
 import { safeFetch, readLimited } from "./network";
+import { log } from "./log";
+import { errorDetailText, providerTestErrorView } from "../shared/run-error.ts";
 import { withMandatoryReasoningRetry } from "./engine/model-retry";
 import type { AgentConfig, OpenRouterModel, Resource, SkillConfig } from "../shared/types";
 
@@ -508,9 +510,15 @@ async function testProviderConfig(p: Resource, apiKey: string) {
     },
   ).result();
   if (["error", "aborted"].includes(result.stopReason)) {
-    // 上游给的错误原文原样返回（不翻译）；没有原文时用固定文案
-    if (result.errorMessage) fail(400, result.errorMessage);
-    fail(400, "模型连接失败");
+    // 稳定性反馈 I7：上游原文（401 JSON、网关的 HTML 页、模型不存在）不直接给人看——换成一句人话（指出该改哪一项），
+    // 原文去标签、脱敏、截断后放进 details.detail（界面「详情」里可展开）并写服务端日志；details.kind 给程序判断类别
+    // 上游可能把密钥回显在错误里（「Incorrect API key provided: sk-…」）：先按这次用的密钥精确替换，再走通用脱敏
+    const echoed = result.errorMessage ?? "";
+    const raw = redactSecrets(apiKey.length >= 4 ? echoed.split(apiKey).join("[redacted]") : echoed);
+    const view = providerTestErrorView(raw);
+    if (!view) fail(400, raw);
+    log.warn("模型连接测试失败", { providerId: p.id, workspaceId: p.workspaceId, kind: view.kind, upstream: raw.slice(0, 2000) });
+    fail(400, view.key, view.params, { code: "provider_test_failed", details: { kind: view.kind, ...(raw ? { detail: errorDetailText(raw) } : {}) } });
   }
   return { ok: true, message: messageText(result), usage: result.usage };
 }

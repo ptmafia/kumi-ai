@@ -9,7 +9,7 @@
 import { In, IsNull } from "typeorm";
 import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetAgents, AssetOntologies, Assets, OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoVersions, OntoViolations } from "../db/entities.ts";
-import { ApiError, audit, fail, now, transaction, type Context } from "../store";
+import { ApiError, audit, fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset, listAssets, metaOf, patchAsset, trashAsset, updateAsset, workspaceOwner, type AssetMeta, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { lockTree } from "../assets/paths";
@@ -126,7 +126,11 @@ export async function ensureCore(ctx: Context, locale: Locale = "zh"): Promise<A
     await transaction(async () => {
       await lockTree(ctx.workspaceId);
       if (await coreRow(ctx)) return;
-      await createAsset(sys, "ontology", translate(locale, msg("公共本体")), initialData("core", CORE_SLUG), { ownerId });
+      // 时区按工作空间（创建者浏览器的时区，server/workspace-timezone.ts），没记的用 UTC
+      const { storedWorkspaceTimezone } = await import("../workspace-timezone.ts");
+      const tz = await storedWorkspaceTimezone(ctx.workspaceId);
+      const init = initialData("core", CORE_SLUG);
+      await createAsset(sys, "ontology", translate(locale, msg("公共本体")), tz ? { ...init, settings: { ...init.settings, timezone: tz } } : init, { ownerId });
     });
   } catch (e) {
     if (!isUniqueViolation(e)) throw e;
@@ -551,7 +555,8 @@ export async function checkScenarioInput(ctx: Context, input: ScenarioInput): Pr
 }
 
 export async function createScenario(ctx: Context, input: ScenarioInput, locale: Locale = "zh"): Promise<LoadedAsset> {
-  if (ctx.role === "viewer" || ctx.role === "member") fail(403, "你是成员，可以使用 Agent，但不能修改配置；需要编辑权限请联系所有者。");
+  // 按实际角色出拒绝文案（稳定性反馈 M8：以前查看者也写「你是成员」）
+  requireEdit(ctx);
   const name = input.name.trim();
   const uses = [...new Set(input.uses ?? [])];
   await ensureCore(ctx, locale);

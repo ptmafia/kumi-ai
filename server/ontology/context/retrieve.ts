@@ -56,6 +56,10 @@ export type ContextResult = {
   stockNotes: string[];
   truncated: boolean;
   errors: string[];
+  /** 结果里有外部来源的内容（只当资料；之后写记忆要确认） */
+  external: boolean;
+  /** 外部信号设置（实时天气按它的地区坐标查） */
+  signalSettings: unknown;
 };
 
 const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
@@ -209,6 +213,8 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
   let truncated = false;
   for (const t of wanted) {
     const c = t.context!;
+    // 外部事件（kind signal）按地区、关键词检索，在下面和没写说明的事件型背景表一起查
+    if (c.kind === "signal") continue;
     const { rows, truncated: cut } = await rowsOf(ctx, rt, t).catch((e) => {
       errors.push(e instanceof Error ? e.message : String(e));
       return { rows: [] as Record<string, unknown>[], truncated: false };
@@ -270,11 +276,31 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
       }
     }
   }
-  // 外部事件等其他来源
+  // 外部事件（天气、节假日、热点……；server/ontology/signals/find.ts）：按期间、地区、关键词（问到的对象与展开出的商品、品类）
+  let external = false;
+  let signalSettings: unknown = null;
+  {
+    const { signalEntries } = await import("../signals/find.ts");
+    const names = [...new Set([...(q.objects ?? []), ...expanded.names])].filter((x) => x.trim().length >= 2);
+    const got = await signalEntries(ctx, rt, q, { names, today, limit: CONTEXT_ENTRIES_MAX }).catch((e) => {
+      errors.push(e instanceof Error ? e.message : String(e));
+      return null;
+    });
+    if (got) {
+      signalSettings = got.settings;
+      truncated ||= got.truncated;
+      for (const t of got.types) if (!types.some((x) => x.name === t.name)) types.push({ name: t.name, title: t.title, kind: "signal", usage: rt.types.get(t.name)?.context?.usage ?? "", count: t.count });
+      for (const e of got.entries) {
+        external ||= !!e.external;
+        entries.push({ ...e, score: (e.why.includes("keyword") ? 2 : 0) + (e.why.includes("object") ? 3 : 0) + 1, sortDate: e.time?.to || e.time?.from || "" });
+      }
+    }
+  }
+  // 其他来源（registerContextProvider）
   for (const p of providers.values()) {
     try {
       const got = await p.find(ctx, rt, q, { signal: o.signal, today });
-      for (const e of got) entries.push({ ...e, score: (e.why.includes("object") ? 4 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+      for (const e of got) (external ||= !!e.external), entries.push({ ...e, score: (e.why.includes("object") ? 4 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
     } catch (e) {
       errors.push(`${p.title}：${e instanceof Error ? e.message : String(e)}`);
     }
@@ -291,6 +317,8 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
     stockNotes,
     truncated: truncated || entries.length > limit,
     errors: [...new Set(errors)],
+    external,
+    signalSettings,
   };
 }
 

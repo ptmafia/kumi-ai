@@ -41,7 +41,7 @@ import { fail, id, now, resource, type Context } from "../../store.ts";
 import type { AgentConfig, Resource } from "../../../shared/types.ts";
 import { registerRun, runOf, type RunRecord } from "../run-context.ts";
 import { cascadeLanes, cascadeParent, harnessCancelReasons, harnessRuns, MAX_CONCURRENT_RUNS, totalRunCount } from "../concurrency.ts";
-import { INSTANCE_ID, RUNNING_STATUSES } from "../instance.ts";
+import { INSTANCE_ID, RUNNING_STATUSES, noteDrivenHere } from "../instance.ts";
 import { initialActiveTools } from "../deferred-tools.ts";
 import { summarizeGuard } from "../loop-guard.ts";
 import { runMeterFor, type RunMeter } from "../../billing/meter.ts";
@@ -88,6 +88,7 @@ export async function levelFor(ctx: Context, target: Resource<AgentConfig>): Pro
 /** 子运行行：没有就建，重跑时把被打断的放回 running（返回是不是新建的） */
 export async function ensureRunRow(o: { ctx: Context; sessionId: string; childRunId: string; target: Resource<AgentConfig>; conversationId: unknown; parentRunId: string; toolCallId: string }): Promise<boolean> {
   const existing = await repo(Runs).findOne({ where: { id: o.childRunId }, select: { id: true, status: true } });
+  noteDrivenHere(o.childRunId);
   if (existing) {
     if (existing.status === "interrupted" || RUNNING_STATUSES.includes(existing.status))
       await repo(Runs).update({ id: o.childRunId }, { status: "running", finishedAt: null, error: null, instanceId: INSTANCE_ID, heartbeatAt: now() });

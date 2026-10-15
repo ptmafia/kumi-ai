@@ -43,26 +43,36 @@ async function campaignsOf(ctx: Context, rt: OntologyRuntime, out: MetricOut, fi
  * 不改数字；出错、超时都不附带。
  */
 export async function attachContext(ctx: Context, rt: OntologyRuntime, out: MetricOut, o: { filters?: Record<string, unknown>; groupBy?: string[]; userText?: string; signal?: AbortSignal; timeoutMs?: number }): Promise<void> {
+  const ms = o.timeoutMs ?? ATTACH_TIMEOUT_MS;
   const m = rt.metrics.get(out.metric.name);
   const dims = m?.def.dimensions ?? [];
   const byCampaign = dims.includes("campaign") && ((o.groupBy ?? []).includes("campaign") || o.filters?.campaign !== undefined);
-  if (byCampaign && stockReady(rt) && rt.types.has("campaign")) {
-    const got = await withTimeout(
-      (async () => {
-        const cs = await campaignsOf(ctx, rt, out, o.filters, o.signal);
-        return cs.length ? campaignStock(ctx, rt, cs, { signal: o.signal }) : null;
-      })(),
-      o.timeoutMs ?? ATTACH_TIMEOUT_MS,
-    );
-    const lines = (got?.items ?? []).map((s) => stockSentence(s, got!.threshold)).filter((x): x is string => !!x);
-    if (lines.length) {
-      out.stock = lines;
-      out.answerNotes.push(`库存提醒（实时取自 Shopify）：${lines.join("；")}。回答花费 / ROAS 时点明这一点（商品没货还在花钱），建议先补货或暂停对应活动（暂停要用户确认），不要只报数字。`);
-    }
+  const { asksWhy, backgroundMetricNote } = await import("../signals/tools.ts");
+  const why = WHY.test(o.userText ?? "") || asksWhy(o.userText ?? "");
+  const period = (out as { period?: { from: string; to: string } }).period;
+  // 两件事并行、各自限时（总时长不叠加）：主推商品库存；同期外部事件等背景的条数（只数条数，不读内容）
+  const [stock, bgNote] = await Promise.all([
+    byCampaign && stockReady(rt) && rt.types.has("campaign")
+      ? withTimeout(
+          (async () => {
+            const cs = await campaignsOf(ctx, rt, out, o.filters, o.signal);
+            return cs.length ? campaignStock(ctx, rt, cs, { signal: o.signal }) : null;
+          })(),
+          ms,
+        )
+      : Promise.resolve(null),
+    why && period ? withTimeout(backgroundMetricNote(ctx as never, rt, period), ms) : Promise.resolve(null),
+  ]);
+  const lines = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
+  if (lines.length) {
+    out.stock = lines;
+    out.answerNotes.push(`库存提醒（实时取自 Shopify）：${lines.join("；")}。回答花费 / ROAS 时点明这一点（商品没货还在花钱），建议先补货或暂停对应活动（暂停要用户确认），不要只报数字。`);
   }
-  const hasContext = [...rt.types.values()].some((t) => isContextType(t));
-  if (hasContext && WHY.test(o.userText ?? ""))
-    out.answerNotes.push("用户在问原因或要建议：先调 find_context（期间、提到的活动 / 商品、用户原话）看团队记下的背景信息（代言档期、季节主题、竞品、决策、目标与策略），引用时照 cite 写来源和日期；没有相关条目就别推测。");
+  if (!why) return;
+  // 一条就够：有同期外部事件等背景时用它（带条数）；否则有团队记的背景信息时提示去查
+  if (bgNote) out.answerNotes.push(bgNote);
+  else if ([...rt.types.values()].some((t) => isContextType(t)))
+    out.answerNotes.push("用户在问原因或要建议：先调 find_context（期间、提到的活动 / 商品、地区、用户原话）看团队记下的背景信息（代言档期、季节主题、竞品、决策、目标与策略）和外部事件，引用时照 cite 写来源和日期；没有相关条目就别推测。");
 }
 
 /**

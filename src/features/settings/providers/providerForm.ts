@@ -2,6 +2,8 @@ import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../sha
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
 import { connectionUrlOf, originOf } from "../../../../shared/connection-secret.ts";
+import { pickDefaultProvider } from "../../../../shared/default-model.ts";
+import { assistantSettingsOf } from "../../../../shared/assistant.ts";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
@@ -212,18 +214,25 @@ export function providerPills(r: Resource, { withProtocol = true }: { withProtoc
  * 回复原文放进抽屉里可展开的「查看测试回复」。
  */
 export const testSuccessText = (_message: string) => t("连接成功，模型可以正常回答");
-export const testFailureText = (message: string) => t("连接测试失败：{message}，请检查 Base URL、API Key 与网络连通性", { message });
+/** 失败原因是服务端给的一句人话（稳定性反馈 I7：已指出该改哪一项），这里只加「连接测试失败」；上游原文见 testFailureDetail */
+export const testFailureText = (message: string) => t("连接测试失败：{message}", { message });
+/** 上游原文（服务端已去 HTML、脱敏、截断，放在 details.detail）：抽屉里「查看详情」可展开 */
+export const testFailureDetail = (e: unknown): string | undefined => {
+  const d = (e as { details?: Record<string, unknown> } | null)?.details?.detail;
+  return typeof d === "string" && d.trim() ? d : undefined;
+};
 
 /**
  * 「测试并保存」（走查 K-32）：先用表单里的配置测试（POST /providers/test，不落库），通过了才保存。
  * 之前是先保存再测，测试失败也留下一条坏连接。error 为 null：测试通过了，但保存没成功（原因由 save 自己提示）。
  */
-export async function testThenSave<T>(deps: { test: () => Promise<{ message: string }>; save: () => Promise<T | null> }): Promise<{ ok: true; reply: string; saved: T } | { ok: false; error: string | null }> {
+export async function testThenSave<T>(deps: { test: () => Promise<{ message: string }>; save: () => Promise<T | null> }): Promise<{ ok: true; reply: string; saved: T } | { ok: false; error: string | null; detail?: string }> {
   let reply: string;
   try {
     reply = (await deps.test()).message;
   } catch (e) {
-    return { ok: false, error: (e as Error).message };
+    const detail = testFailureDetail(e);
+    return { ok: false, error: (e as Error).message, ...(detail ? { detail } : {}) };
   }
   const saved = await deps.save();
   return saved ? { ok: true, reply, saved } : { ok: false, error: null };
@@ -239,4 +248,28 @@ export function providerFooter(s: { readOnly: boolean; testSaves: boolean; done:
   if (s.done) return { primary: t("让 Kumi 用它"), secondary: t("完成"), start: null };
   if (s.testSaves) return { primary: t("测试并保存"), secondary: t("取消"), start: t("仍然保存") };
   return { primary: t("测试"), secondary: t("关闭"), start: null };
+}
+
+/**
+ * 删除确认框里的影响说明（稳定性反馈 M15）：删的是工作空间默认模型、或 Kumi 正在用的连接时，说清删后改用哪条。
+ * 与服务端同一个选取规则：删后 defaultProviderId 清掉（server/assets/hooks.ts onPurge("provider")），默认回到最早建的、有密钥的连接；
+ * Kumi 在「Kumi 助手」里选的就是这条时也清掉，改跟默认走。无关的连接返回 []。
+ */
+export function providerDeleteImpact(target: Resource, providers: Resource[], settings: unknown): string[] {
+  const nameOf = (p: Resource) => ((p.data as { protocol?: string } | undefined)?.protocol === "kumi" ? t("Kumi 模型") : p.name);
+  const s = (settings && typeof settings === "object" ? settings : {}) as { defaultProviderId?: string | null };
+  const def = pickDefaultProvider(providers, s.defaultProviderId);
+  const chosen = assistantSettingsOf(settings)?.providerId;
+  const kumiNow = (chosen && providers.find((p) => p.id === chosen)) || def;
+  const isDefault = def?.id === target.id;
+  const kumiUses = kumiNow?.id === target.id;
+  if (!isDefault && !kumiUses) return [];
+  const next = pickDefaultProvider(
+    providers.filter((p) => p.id !== target.id),
+    s.defaultProviderId === target.id ? null : s.defaultProviderId,
+  );
+  if (isDefault && kumiUses)
+    return [next ? t("这是工作空间的默认模型，Kumi 也在用它。删除后默认模型与 Kumi 都改用「{name}」。", { name: nameOf(next) }) : t("这是工作空间的默认模型，Kumi 也在用它。删除后没有可用的模型连接，Kumi 只能用演示模式回答。")];
+  if (isDefault) return [next ? t("这是工作空间的默认模型。删除后默认模型改为「{name}」。", { name: nameOf(next) }) : t("这是工作空间的默认模型。删除后没有可用的默认模型，新建 Agent 时要自己选连接。")];
+  return [next ? t("Kumi 正在用它。删除后 Kumi 改用工作空间默认模型「{name}」。", { name: nameOf(next) }) : t("Kumi 正在用它。删除后没有可用的模型连接，Kumi 只能用演示模式回答。")];
 }

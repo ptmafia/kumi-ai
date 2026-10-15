@@ -1207,10 +1207,15 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           out = { ...out!, display, source: translateTerms(out!.source, lang) } as typeof out;
           out!.answerNotes.unshift(`用户用${lang === "en" ? "英文" : "日文"}提问：指标名、口径名、渠道名写 display 与 source 里的叫法（「${display.title}」），回答与卡片里不要出现中文的指标名或口径名`);
         }
-        // 背景（server/ontology/context/attach.ts）：按广告活动看时附带主推商品的库存；问原因时提示查背景信息。只读、限时，出错不影响数字
+        // 背景（server/ontology/context/attach.ts）：按广告活动看时附带主推商品的库存；问原因时提示用 find_context 查同期背景
+        // （团队记的背景信息与外部事件一起，只数条数）。只读、两件事并行、总共限时 4 秒，出错不影响数字
         if (!toolContext.ontologyEval) {
-          const { attachContext } = await import("./context/attach.ts");
-          await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, userText: toolContext.userText, signal: context.abortSignal }).catch((e) => console.warn("[ontology] 附带背景失败：" + (e instanceof Error ? e.message : String(e))));
+          try {
+            const { attachContext } = await import("./context/attach.ts");
+            await attachContext(asUser(toolContext.ctx), r, out! as never, { filters: params.filters as Record<string, unknown> | undefined, groupBy: params.groupBy, userText: toolContext.userText, signal: context.abortSignal });
+          } catch (e) {
+            console.warn("[ontology] 附带背景失败：" + (e instanceof Error ? e.message : String(e)));
+          }
         }
         s.setAttributes({ type: out!.metric.name, mode: out!.mode, rows: out!.rows.length, ms: Date.now() - started });
         // 成功的提问（P1 E1 → E5 补基准题）：运行结束时只记问题哈希与算过的指标

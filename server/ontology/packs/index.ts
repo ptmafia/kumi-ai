@@ -132,6 +132,15 @@ export function packOf(platform: Platform): PlatformPack {
   return p;
 }
 
+/** 所有数据包里有默认值的设置（运行时补上没填的，server/ontology/runtime.ts） */
+export const packSettingDefaultValues = (): Record<string, string> => Object.fromEntries(PACKS.flatMap((p) => p.settings.filter((s) => s.default !== undefined).map((s) => [s.key, s.default!] as const)));
+
+/** 数据包设置项的标题（msg 源文案；发布前检查写「Meta 广告账户」而不是键名） */
+export const packSettingOf = (key: string): { title: string; help: string; default?: string } | null => {
+  for (const p of PACKS) for (const s of p.settings) if (s.key === key) return { title: s.title, help: s.help, ...(s.default !== undefined ? { default: s.default } : {}) };
+  return null;
+};
+
 /** 有默认值的设置（例如 meta_conversion_action = omni_purchase） */
 export const packSettingDefaults = (platform: Platform): Record<string, string> =>
   Object.fromEntries(packOf(platform).settings.filter((s) => s.default !== undefined).map((s) => [s.key, s.default!]));

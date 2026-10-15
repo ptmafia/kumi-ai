@@ -62,3 +62,45 @@ export function humanRunError(raw: string | null | undefined, locale: Locale = "
   const v = runErrorView(raw);
   return v ? translate(locale, v.key, v.params) : (raw ?? "").trim();
 }
+
+/** 模型连接「测试」失败的类别（给程序判断用：复制连接时 auth 要换一种说法） */
+export type ProviderTestErrorKind = "auth" | "quota" | "rate" | "busy" | "model" | "gateway" | "timeout" | "network" | "setting" | "status" | "unknown";
+
+// i18n-ignore：按服务商原文认
+const TIMEOUT = /timed? ?out|timeout|ETIMEDOUT/i;
+// i18n-ignore：按服务商原文认（OpenAI 兼容 SDK 连不上时是「Connection error.」）
+const CONNECT = /connection error|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|fetch failed|socket hang up|network error|getaddrinfo/i;
+
+/**
+ * 模型连接「测试」失败 → 人话（稳定性反馈 2026-10-14 I7）。和 runErrorView 用同一套认法，但说给正在填表的管理员听：
+ * 指出该改哪一项（API Key / 模型 ID / Base URL），不说「请联系管理员」。上游原文（JSON、网关的 HTML 页）只进「详情」与服务端日志。
+ * 本来就是 Kumi 自己的中文提示（内网地址、没填密钥）时返回 null，照原样显示。
+ */
+export function providerTestErrorView(raw: string | null | undefined): (ErrorView & { kind: ProviderTestErrorKind }) | null {
+  const text = (raw ?? "").trim();
+  if (!text) return { kind: "unknown", key: msg("模型服务没有给出原因，请检查 Base URL 与网络后再试") };
+  const status = statusOf(text);
+  if (hasCjk(text) && status === null && !/[{<]/.test(text)) return null;
+  if (QUOTA.test(text) || status === 402) return { kind: "quota", key: msg("这个 API Key 的账户额度不足，请到模型服务那边充值，或换一个 API Key") };
+  if (status === 401 || status === 403 || AUTH.test(text)) return { kind: "auth", key: msg("模型服务拒绝了这个 API Key（填错、已过期或没有权限），请检查 API Key") };
+  if (status === 429 || RATE.test(text)) return { kind: "rate", key: msg("模型服务说请求太频繁，请稍后再测") };
+  if (MODEL.test(text)) return { kind: "model", key: msg("模型服务不认这个模型 ID，请检查「模型 ID」是否写对、这个 API Key 能不能用它") };
+  if (status === 529 || status === 503 || OVERLOAD.test(text)) return { kind: "busy", key: msg("模型服务繁忙，请稍后再测") };
+  if (status === 404) return { kind: "model", key: msg("这个地址上找不到模型接口（404），请检查 Base URL（常见是少了 /v1）和模型 ID") };
+  if (status !== null && status >= 500) return { kind: "gateway", key: msg("模型服务或中间的网关出错了（{status}），请稍后再测，或检查 Base URL 是否写对"), params: { status } };
+  if (TIMEOUT.test(text)) return { kind: "timeout", key: msg("模型服务太久没有回应，请检查 Base URL 与网络后再试") };
+  if (CONNECT.test(text)) return { kind: "network", key: msg("连不上模型服务，请检查 Base URL 与网络连通性") };
+  if (CONTEXT.test(text) || SETTING.test(text) || status === 400 || status === 422) return { kind: "setting", key: msg("模型服务不接受这组设置，请检查模型 ID 与高级设置") };
+  if (status !== null) return { kind: "status", key: msg("模型服务返回了错误（{status}），请检查 Base URL、API Key 与模型 ID"), params: { status } };
+  return { kind: "unknown", key: msg("模型服务返回了无法识别的错误，可以展开详情查看原文") };
+}
+
+/** 上游原文给「详情」看：去掉 HTML 标签、压成一行、截断（不负责脱敏，调用方先 redactSecrets） */
+export function errorDetailText(raw: string, max = 300): string {
+  const text = raw
+    .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text.length > max ? text.slice(0, max - 1) + "…" : text;
+}

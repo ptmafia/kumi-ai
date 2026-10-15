@@ -407,6 +407,27 @@ export function publishBlockedReason(d: Pick<OntologyDetail, "data" | "canPublis
 }
 
 /** 回滚确认：回滚会替换掉未发布的草稿，要写清后果 */
+/** 一个版本里有什么（版本历史「查看」，稳定性 M22）：「8 个对象类型 · 14 条关系 · 9 个指标 · 3 条验证规则」；什么都没有时「还没有内容」 */
+export function defCountsLine(def: Pick<OntologyDef, "types" | "links" | "metrics" | "constraints">): string {
+  const parts = [
+    [def.types.filter((x) => !x.retired).length, KIND_NOUN.type],
+    [def.links.length, KIND_NOUN.link],
+    [def.metrics.length, KIND_NOUN.metric],
+    [def.constraints.length, KIND_NOUN.constraint],
+  ] as const;
+  const shown = parts.filter(([n]) => n > 0).map(([n, noun]) => noun(n));
+  return shown.length ? shown.join(" · ") : t("还没有内容");
+}
+
+/**
+ * 旧版本与当前版本对比（稳定性 M22）：从旧版本到当前版本改了什么（复用草稿差异 diffDefs / changeSummary / DraftDiff 的分组），
+ * 「新增」= 当前版本有、旧版本没有。same = 两个版本内容一样（例如回滚出来的版本）。
+ */
+export function versionCompare(old: OntologyDef, current: OntologyDef): { changes: ChangeOp[]; summary: string; same: boolean } {
+  const changes = diffDefs(old, current);
+  return { changes, summary: changeSummary(changes), same: !changes.length };
+}
+
 export function rollbackCopy(o: { from: number; next: number; dirty: boolean }): { title: string; description: string; confirmLabel: string } {
   return {
     title: t("回滚到 v{v}？", { v: o.from }),

@@ -2,12 +2,15 @@
 // 多个任务并行追加：只在末尾追加，不重排。
 import templates from "./ontology-templates.ts";
 import context from "./ontology-context.ts";
+import signals from "./ontology-signals.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
   ...templates,
   // 背景信息与库存（feat/ctx-inventory，单独一个文件）
   ...context,
+  // 外部信号与背景信息（单独一个文件）
+  ...signals,
   // ── P1 E1：改进建议（依据句子、处理结果、同义词、记下要改进的地方） ──
   "记下了「{term}」，之后用来改进本体": "Noted \"{term}\" to improve the ontology later",
   "记下本体要改进的地方": "Note something the ontology should improve",
@@ -1009,6 +1012,18 @@ const dict: Record<string, string> = {
   "这套本体覆盖 {n} 类业务对象：{types}。": "This ontology covers {n} kinds of business objects: {types}.",
   "{sources}，都是实时查询，不保存副本。": "{sources}. All of it is fetched live; no copies are stored.",
   "{types}由团队在 Kumi 里维护。": "{types}: maintained by your team in Kumi.",
+  "查看 v{v}": "View v{v}",
+  "返回版本列表": "Back to versions",
+  "这个版本里有什么": "What's in this version",
+  "从 v{from} 到当前的 v{to} 改了什么": "What changed from v{from} to the current v{to}",
+  "这就是当前生效的版本，Kumi 用它回答。": "This is the version in effect. Kumi answers with it.",
+  "还没有生效的版本可以对比。": "There's no version in effect to compare with yet.",
+  "内容和当前版本一样。": "Same content as the current version.",
+  "还没有内容": "Nothing defined yet",
+  "这套本体覆盖 {n} 类业务对象：{types}，还有 {more} 类。": "This ontology covers {n} kinds of business objects: {types}, and {more} more.",
+  "这些业务对象都由团队在 Kumi 里维护。": "All of these are maintained by your team in Kumi.",
+  "{types}等 {n} 类由团队在 Kumi 里维护。": "{types} and others ({n} in total): maintained by your team in Kumi.",
+  "显示全部 {n} 类": "Show all {n}",
   "定义了 {n} 个指标，例如 {examples}。": "It defines {n} metrics, such as {examples}.",
   "最近 7 天各平台的{metric}是多少？": "What was {metric} by platform over the last 7 days?",
   "各{type}的{metric}分别是多少？": "What's {metric} for each {type}?",
@@ -2251,6 +2266,7 @@ const dict: Record<string, string> = {
   "没有这个本体": "This ontology doesn't exist",
   "通知别人、请 Agent 分析或执行动作需要这个本体的编辑权限；只提醒自己的规则谁都可以建": "Notifying others, asking an agent to analyze, or running actions requires edit access to this ontology. Anyone can create rules that only alert themselves",
   "动作「{action}」没有标「可在自动规则里自动执行」，只能准备好等人确认": "The action \"{action}\" isn't marked \"can run automatically in automated rules\", so it can only be prepared for someone to confirm",
+  "本体里没有这个动作；能用的动作：{actions}": "The ontology has no such action. Available actions: {actions}",
   "这条规则已到期，续期后才能恢复": "This rule has expired. Renew it to resume",
   "创建者已经离开工作空间：接管后才能恢复": "The creator has left the workspace. Take it over to resume",
   "只有能编辑这个本体的人可以接管自动规则": "Only people who can edit this ontology can take over automated rules",
@@ -2442,6 +2458,7 @@ const dict: Record<string, string> = {
   "rule::准备好「{action}」等你确认": "prepare “{action}” for approval",
   "rule::自动执行「{action}」": "run “{action}” automatically",
   "rule::（每次最多 {run} 个，每天最多 {day} 次）": " (up to {run} per check, {day} a day)",
+  "rule::这个动作": "this action",
   "rule::，并": ", and ",
   "rule::，": ", ",
   "rule::、": ", ",
@@ -2859,6 +2876,10 @@ const dict: Record<string, string> = {
   "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
   "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
   "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
+  "会一起发布公共本体：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的{types}。": "This also publishes the shared ontology: the types and metrics built this time live there, and the scenario \"{name}\" will reference {types} once published.",
+  "等 {n} 个类型": " and more ({n} types)",
+  "来源「{id}」要用设置「{setting}」，公共本体的设置里还没填：在本体设置里填上，或在对话里告诉 Kumi（它会写进公共本体的设置）": "Source \"{id}\" needs the setting \"{setting}\", which isn't filled in on the shared ontology yet. Fill it in under ontology settings, or tell Kumi in chat (it will save it to the shared ontology's settings)",
+  "用系统用户 token 连接时，/me/adaccounts（list_ad_accounts）常常返回空列表：这不是没有账户，是这个 token 不按「我」列账户。列表是空的就请用户直接填广告账户编号（act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到），写进本体设置「Meta 广告账户」。": "When connected with a system user token, /me/adaccounts (list_ad_accounts) often returns an empty list. That doesn't mean there are no accounts; the token just doesn't list accounts \"for me\". If the list is empty, ask the user for the ad account ID (starts with act_, shown in the ad account settings in Meta Business Manager) and save it to the ontology setting \"Meta ad account\".",
   "已不在工作空间的成员": "a former workspace member",
   "一位成员": "a member",
 };

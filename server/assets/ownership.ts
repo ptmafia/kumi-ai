@@ -65,6 +65,9 @@ export async function transferAsset(ctx: Context, id: string, o: { toUserId: str
   if (o.toUserId === row!.ownerId) fail(400, "接收人已经是所有者");
   // 工作空间所有者替别人转移是管理操作，不能借此把别人的内容转给自己（转了就能看到——违背隐私优先）
   if (!isOwner && o.toUserId === ctx.userId) fail(403, "不能把别人的资产转给自己");
+  // 成员的私有内容（工作空间所有者看不到的）不能由所有者转给别人：转了第三人就能看到，等于借转移绕过隐私（产品稳定性审查 I6）。
+  // 只能作者本人转；成员离开工作空间时在「移出成员」的交接里转（removeMember）
+  if (!isOwner && (await permissionOf(ctx, row!)) === "none") fail(403, "成员的私有内容只能由作者本人转移；成员离开工作空间时，在「移出成员」里交接", undefined, { code: "private_transfer_author_only" });
   // 个人 Agent 记忆按用户隔离，不能转给别人
   if (row!.kind === "memory" && (await personalMemoryIds(ctx.workspaceId, row!.ownerId)).includes(row!.id)) fail(400, "个人的 Agent 记忆不能转移");
   await assertSuccessor(ctx.workspaceId, o.toUserId);
@@ -75,6 +78,12 @@ export async function transferAsset(ctx: Context, id: string, o: { toUserId: str
     for (let i = 0; i < ids.length; i += CHUNK) targets.push(...(await repo(Assets).find({ where: { id: In(ids.slice(i, i + CHUNK)), workspaceId: ctx.workspaceId, ownerId: from } })));
   }
   targets = targets.filter((a) => a.ownerId === from);
+  // 所有者替别人转目录：目录里所有者看不到的私有内容不跟着转（同上）
+  if (!isOwner) {
+    const seen: AssetRow[] = [];
+    for (const a of targets) if (a.id === row!.id || (await permissionOf(ctx, a)) !== "none") seen.push(a);
+    targets = seen;
+  }
   const conflicts = await appConflicts(ctx.workspaceId, targets.filter((a) => a.kind === "app"), o.toUserId);
   if (conflicts.length) fail(409, "接收人已有同名应用：{names}。请先改名再转移", { names: conflicts.join("、") });
   // 原所有者已经不是成员时（离职交接后的补转）不保留访问

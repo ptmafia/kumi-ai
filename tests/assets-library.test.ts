@@ -262,3 +262,12 @@ test("本体（公共本体、场景）：能按类型筛选；删除进回收�
   assert.match(deleteCopy({ kind: "ontology", name: "大促复盘", deletedAt: null }).description, /对象和关系一起删除/);
   assert.deepEqual(openRoute({ id: "ontology_1", kind: "ontology" }), { name: "ontologyScene", id: "ontology_1" });
 });
+
+test("folderMissing：浏览目录时 404 = 目录不存在（显示「找不到这个目录」+ 回到资产库），其他错误照常重试（稳定性 M20）", async () => {
+  const { folderMissing } = await import("../src/features/assets/library.ts");
+  const notFound = Object.assign(new Error("找不到这个目录"), { status: 404 });
+  assert.equal(folderMissing(notFound, { folderId: "folder_x", scope: "all", q: "" }), true);
+  assert.equal(folderMissing(notFound, { scope: "all", q: "" }), false, "根目录没有「目录不存在」");
+  assert.equal(folderMissing(notFound, { folderId: "folder_x", scope: "all", q: "报告" }), false, "搜索不按目录");
+  assert.equal(folderMissing(Object.assign(new Error("x"), { status: 500 }), { folderId: "folder_x", scope: "all", q: "" }), false);
+});

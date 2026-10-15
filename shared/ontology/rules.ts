@@ -105,6 +105,7 @@ const RS = {
   prepare: msg("rule::准备好「{action}」等你确认"),
   auto: msg("rule::自动执行「{action}」"),
   autoLimit: msg("rule::（每次最多 {run} 个，每天最多 {day} 次）"),
+  actionFallback: msg("rule::这个动作"),
   and: msg("rule::，并"),
   sep: msg("rule::，"),
   whoSep: msg("rule::、"),
@@ -140,6 +141,16 @@ function whenPhrase(w: RuleWhen, cat: ReadableCatalog): Phrase {
   return w.gap.min > 1 ? P(RS.gapMin, { n: w.gap.min }) : P(RS.gap);
 }
 
+/** 规则里动作的显示名：动作名 / 全名 / 工具名（onto_ + 名字里的点换成下划线）都认；本体里没有返回 undefined */
+function actionTitle(cat: ReadableCatalog, ref: string): string | undefined {
+  const found = byName(cat.def.actions, ref) ?? byName(cat.core?.actions, ref);
+  if (found) return found.title || undefined;
+  if (!ref.startsWith("onto_")) return undefined;
+  const tail = ref.slice(5);
+  const all = [...(cat.def.actions ?? []), ...(cat.core?.actions ?? [])];
+  return all.find((a) => a.name.replace(/\./g, "_") === tail || tail.endsWith(`_${a.name.replace(/\./g, "_")}`))?.title || undefined;
+}
+
 function thenPhrases(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): Phrase[] {
   const out: Phrase[] = [];
   const limits = { ...RULE_DEFAULTS.limits, ...(r.limits ?? {}) };
@@ -156,7 +167,8 @@ function thenPhrases(r: RuleDraft, cat: ReadableCatalog, names: RuleNames): Phra
       const ask = t.ask?.trim().replace(/\s+/g, " ").slice(0, 120);
       out.push(cat2(ask ? P(RS.agent, { agent, ask }) : P(RS.agentPlain, { agent }), P(RS.agentLimit, { n: limits.agentRunsPerDay })));
     } else if ("action" in t) {
-      const action = (byName(cat.def.actions, t.action) ?? byName(cat.core?.actions, t.action))?.title || t.action;
+      // 动作名、场景本地名、工具名（onto_…）都认；找不到时不露内部标识，写「这个动作」
+      const action = actionTitle(cat, String(t.action)) || P(RS.actionFallback);
       out.push(t.mode === "auto" ? cat2(P(RS.auto, { action }), P(RS.autoLimit, { run: limits.actionsPerRun, day: limits.actionsPerDay })) : P(RS.prepare, { action }));
     }
   }

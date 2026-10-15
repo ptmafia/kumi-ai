@@ -223,3 +223,9 @@ export function filterCases(cases: EvalSetCase[], query: string): { c: EvalSetCa
 export function casePatch(c: EvalSetCase): { input: string; expectedOutput: string; expectedTools: string[]; context: string[]; expectedUi: string[] } {
   return { input: c.input.trim(), expectedOutput: c.expectedOutput ?? "", expectedTools: c.expectedTools ?? [], context: c.context ?? [], expectedUi: c.expectedUi ?? [] };
 }
+
+/** 导入多条用例后的提示（稳定性 M21）：服务端跳过评估集里已有的题（全角 / 大小写 / 句末标点不算不同），这里说清加了几条、跳过几条 */
+export function importOutcome(r: { added: number; skipped: number }): { tone: "success" | "info"; text: string } {
+  if (!r.added) return { tone: "info", text: t("没有导入：这 {n} 条题目评估集里都已经有了", { n: r.skipped }) };
+  return { tone: "success", text: r.skipped ? t("已导入 {n} 条，跳过 {skipped} 条评估集里已有的题", { n: r.added, skipped: r.skipped }) : t("已导入 {n} 条", { n: r.added }) };
+}

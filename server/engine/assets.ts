@@ -3,7 +3,8 @@
 //   - 正文按 sha256 内容寻址存在 DATA_DIR/artifacts/<workspaceId>/<sha>：资产更新（新版本）不覆盖旧文件，
 //     版本历史里的每一版都能下载；同样内容只存一份。
 //   - 资源 data 只记元数据（文件名 / MIME / 大小 / sha / zip 清单），资源表不膨胀。
-//   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产。
+//   - 读取必须经过资产资源本身（readAssetFile）：sha 必须是该资产当前或历史版本里出现过的，防止拿任意 sha 读别的资产；
+//     且这一版的作者里要有这份正文的持有人（server/assets/blobs.ts），借壳登记的记录读不到。
 import { type ChordContext } from "./agent-types.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -12,6 +13,7 @@ import { join } from "node:path";
 import { zipSync } from "fflate";
 import { repo } from "../db/data-source.ts";
 import { assetVersions } from "../assets/repo";
+import { assertBlobReadable, recordBlobHolder } from "../assets/blobs";
 import { dataDir, fail, resource, type Context } from "../store";
 import type { ArtifactConfig, Resource } from "../../shared/types";
 import { msg } from "../../shared/i18n/index.ts";
@@ -88,6 +90,8 @@ export async function storeAssetBytes(ctx: Context, bytes: Uint8Array): Promise<
     await writeFile(tmp, bytes, { mode: 0o600 });
     await rename(tmp, target);
   }
+  // 记下持有人：之后登记 / 读取文件资产时，凭这个确认 sha 不是猜来或记下来的（产品稳定性审查 C1，server/assets/blobs.ts）
+  await recordBlobHolder(ctx, sha);
   return sha;
 }
 
@@ -113,6 +117,8 @@ export async function readAssetFile(ctx: Context, assetId: string, sha?: string)
     meta = versions.map((v) => v.data as ArtifactConfig).find((d) => d.format === "file" && d.sha === sha);
   }
   if (!meta || meta.format !== "file" || !meta.sha) fail(404, "资产文件不存在");
+  // 纵深防御：这一版的作者里要有人真的存过这份正文，库里万一有借壳登记的记录也读不到别人的文件
+  await assertBlobReadable(ctx.workspaceId, a.id, meta!.sha!);
   return { bytes: await readStoredBytes(ctx, meta!.sha!), fileName: meta!.fileName || a.name, mimeType: meta!.mimeType || "application/octet-stream" };
 }
 

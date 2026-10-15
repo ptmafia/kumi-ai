@@ -229,3 +229,18 @@ test("清空回收站：只删自己的、确认时刻之前进回收站的；�
   const { emptyTrash } = await import("../server/assets/api.ts");
   await assert.rejects(emptyTrash({ ...owner, apiKeyId: "k" } as any, Date.now()), (e: any) => e.status === 403);
 });
+
+test("打开不存在的目录：404「找不到这个目录」，不是一个空列表；别人的私有目录、回收站里的目录同样 404（稳定性 M20）", async () => {
+  const ghost = await call(ALICE, "/assets?parentId=folder_doesnotexist0000");
+  assert.equal(ghost.status, 404, JSON.stringify(ghost.body));
+  assert.match(ghost.body.error, /找不到这个目录/);
+  const mine = await call(ALICE, "/assets/folders", "POST", { name: "Alice 私有目录" });
+  const hidden = await call(BOB, `/assets?parentId=${mine.body.id}`);
+  assert.equal(hidden.status, 404, "看不到的目录不暴露存在与否");
+  assert.equal((await call(ALICE, `/assets?parentId=${mine.body.id}`)).status, 200);
+  const page = await call(ALICE, "/assets/folders", "POST", { name: "要删的目录" });
+  await call(ALICE, `/assets/${page.body.id}`, "DELETE");
+  assert.equal((await call(ALICE, `/assets?parentId=${page.body.id}`)).status, 404, "回收站里的目录不能当成目录浏览");
+  // 搜索 / 其他范围不按目录过滤：parentId 被忽略，不报错
+  assert.equal((await call(ALICE, "/assets?parentId=folder_doesnotexist0000&q=x")).status, 200);
+});

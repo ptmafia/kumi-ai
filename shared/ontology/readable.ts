@@ -702,18 +702,37 @@ const GROUP_SOURCE: Record<Exclude<DataGroup, "team">, string> = {
   other: msg("其他数据来自 {platforms}"),
 };
 
+/** 概览摘要里最多列这么多个类型名，其余写「还有 N 类」（用户会有 40+ 个类型，稳定性 I12：45 个类型时摘要是文字墙） */
+export const SUMMARY_NAMES = 8;
+
+/** 摘要覆盖的类型（场景自己的 + 引用的公共类型，不含已停用的）与去重后的标题 */
+function summaryTypes(def: OntologyDef, core: OntologyDef | null) {
+  const types = [...def.types.filter((x) => !x.retired), ...(def.uses ?? []).map((n) => core?.types.find((x) => x.name === n)).filter((x): x is ObjectTypeDef => !!x && !x.retired)];
+  // 同一个标题只写一次（场景引用的公共类型和场景自己的类型同名时，走查 10：「门店、门店活动、门店、门店活动」）
+  return { types, titles: [...new Set(types.map((x) => x.title || x.name))] };
+}
+
+/** 摘要第一句没列出来的类型个数（界面据此给「显示全部」） */
+export function summaryHiddenTypes(def: OntologyDef, core: OntologyDef | null = null): number {
+  return Math.max(0, summaryTypes(def, core).titles.length - SUMMARY_NAMES);
+}
+
 /**
  * 几句业务摘要（确定性模板）：覆盖哪些业务对象、数据从哪来（按来源分组）、团队维护哪些、有哪些指标。
  * 「这套本体覆盖 8 类业务对象：…」「广告数据来自 Meta、Google Ads；店铺数据来自 Shopify；网站访问数据来自 GA4，都是实时查询。」
  * 「营销活动由团队在 Kumi 里维护。」「定义了 9 个指标，例如 ROAS（平台口径）、ROAS、新客复购率。」
+ * 类型多时（超过 SUMMARY_NAMES）只列前几个 +「还有 N 类」；全部是团队维护的不再把同一串名字列第二遍。full = 列全（界面「显示全部」）。
  */
-export function ontologySummary(def: OntologyDef, core: OntologyDef | null = null): Phrase[] {
-  const types = [...def.types.filter((x) => !x.retired), ...(def.uses ?? []).map((n) => core?.types.find((x) => x.name === n)).filter((x): x is ObjectTypeDef => !!x && !x.retired)];
+export function ontologySummary(def: OntologyDef, core: OntologyDef | null = null, o: { full?: boolean } = {}): Phrase[] {
+  const { types, titles } = summaryTypes(def, core);
   const out: Phrase[] = [];
   if (!types.length) return out;
-  // 同一个标题只写一次（场景引用的公共类型和场景自己的类型同名时，走查 10：「门店、门店活动、门店、门店活动」）
-  const titles = [...new Set(types.map((x) => x.title || x.name))];
-  out.push(P(msg("这套本体覆盖 {n} 类业务对象：{types}。"), { n: titles.length, types: joinList(titles) }));
+  const cut = !o.full && titles.length > SUMMARY_NAMES;
+  out.push(
+    cut
+      ? P(msg("这套本体覆盖 {n} 类业务对象：{types}，还有 {more} 类。"), { n: titles.length, types: joinList(titles.slice(0, SUMMARY_NAMES)), more: titles.length - SUMMARY_NAMES })
+      : P(msg("这套本体覆盖 {n} 类业务对象：{types}。"), { n: titles.length, types: joinList(titles) }),
+  );
   const sources: string[] = [];
   for (const g of DATA_GROUPS) {
     if (g === "team") continue;
@@ -723,8 +742,10 @@ export function ontologySummary(def: OntologyDef, core: OntologyDef | null = nul
   // 英文里这半句在句首（「Ad data comes from …」），首字母大写（P1 营销人员通读）
   const joined = sources.join(locale() === "en" ? "; " : "；"); // i18n-ignore
   if (sources.length) out.push(P(msg("{sources}，都是实时查询，不保存副本。"), { sources: locale() === "en" ? joined.charAt(0).toUpperCase() + joined.slice(1) : joined }));
-  const team = types.filter((x) => x.origin === "native").map((x) => x.title || x.name);
-  if (team.length) out.push(P(msg("{types}由团队在 Kumi 里维护。"), { types: joinList(team) }));
+  const team = [...new Set(types.filter((x) => x.origin === "native").map((x) => x.title || x.name))];
+  if (team.length && team.length === titles.length && titles.length > 1) out.push(P(msg("这些业务对象都由团队在 Kumi 里维护。")));
+  else if (team.length && !o.full && team.length > SUMMARY_NAMES) out.push(P(msg("{types}等 {n} 类由团队在 Kumi 里维护。"), { types: joinList(team.slice(0, SUMMARY_NAMES)), n: team.length }));
+  else if (team.length) out.push(P(msg("{types}由团队在 Kumi 里维护。"), { types: joinList(team) }));
   const metrics = def.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[];
   const reused = def.metrics.length - metrics.length;
   const all = [...metrics, ...((def.metrics.filter(isMetricReuse) as { reuse: string }[]).map((r) => core?.metrics.find((m) => !isMetricReuse(m) && m.name === r.reuse)).filter(Boolean) as MetricDef[])];

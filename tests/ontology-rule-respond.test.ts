@@ -421,3 +421,25 @@ test("单一主助手 S1-4：不依赖绑定——交给 Kumi 分析不要求绑
   const { Workspaces } = await import("../server/db/entities.ts");
   assert.equal(JSON.parse((await repo(Workspaces).findOneBy({ id: ws }))!.settings || "{}").ontologyBuilder, undefined, "没有建本体构建助手");
 });
+
+test("动作写成工具名（onto_pause_campaign）：建规则时认成本体动作、存动作名；确认卡与规则说明里写显示名，不露内部标识；没有的动作直接退回", async () => {
+  const { ruleSentence } = await import("../shared/ontology/rules.ts");
+  const { loadRuntime } = await import("../server/ontology/runtime.ts");
+  const rule = await makeRule({ when: WHERE, then: [{ action: "onto_pause_campaign", mode: "prepare" }] });
+  assert.deepEqual(rule.then, [{ action: "pause_campaign", mode: "prepare" }]);
+  const rt = await loadRuntime(ctx, { ids: [coreId] });
+  const title = rt.actions.get("pause_campaign")!.title;
+  assert.ok(title && !/pause_campaign/.test(title));
+  const cat = { def: rt.core!.def, core: null };
+  for (const action of ["pause_campaign", "onto_pause_campaign"]) {
+    const s = ruleSentence({ when: WHERE as never, then: [{ action, mode: "prepare" }] }, cat, "zh");
+    assert.ok(s.includes(`「${title}」`), s);
+    assert.doesNotMatch(s, /onto_|pause_campaign/);
+  }
+  // 本体里没有的动作：句子里也不露标识
+  assert.doesNotMatch(ruleSentence({ when: WHERE as never, then: [{ action: "onto_no_such_action", mode: "prepare" }] }, cat, "zh"), /onto_|no_such/);
+  const e = await makeRule({ when: WHERE, then: [{ action: "onto_no_such_action", mode: "prepare" }] }).catch((x) => x);
+  assert.equal(e.code, "unknown_action", String(e));
+  assert.doesNotMatch(String(e.message), /onto_/);
+  await R.setRuleStatus(ctx, rule.id, "paused");
+});

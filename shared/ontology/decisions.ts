@@ -137,6 +137,9 @@ const optionsOfField = (f: FormField) => (f.type === "array" ? optionsOf(f.items
 
 // i18n-ignore：以下都是给模型看的改法（中文）
 /** 检查一张提问表单是否符合选择题规则；合规时返回空数组 */
+/** 能用填空题问的设置值（数据包的账户编号；列表取不到时请用户填） */
+export const ACCOUNT_SETTING_KEYS: ReadonlySet<string> = new Set(["meta_account_id", "google_customer_id", "ga4_property_id"]);
+
 export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
   const out: DecisionProblem[] = [];
   const keys = formFieldKeys(form);
@@ -153,6 +156,10 @@ export function decisionFormProblems(form: FormSchema): DecisionProblem[] {
     const title = f.title || key;
     const opts = optionsOfField(f);
     if (!opts) {
+      // 平台账户编号这类设置值（Meta 广告账户、Google Ads 客户编号、GA4 媒体资源）：账号能看到的列表是空的（系统用户 token 常见）时只能请用户填，
+      // 可以是填空题（演示主线缺陷 8）
+      const settingValue = f.type === "string" && (ACCOUNT_SETTING_KEYS.has(key) || ACCOUNT_SETTING_KEYS.has(String((f as { "x-kumi-setting"?: unknown })["x-kumi-setting"] ?? "")));
+      if (settingValue) continue;
       const open = scope && f.type === "string" && f["x-kumi-widget"] === "textarea" && !required.has(key);
       if (!open)
         out.push({
@@ -326,6 +333,8 @@ export function repairDecisionForm(
     scenario?: boolean;
     /** 公共本体的时区、币种已经定了（用模板起步或公共本体已有内容；门槛 A09），不再问 */
     settingsKnown?: boolean;
+    /** 公共本体还是空的（工作空间第一次搭本体）：搭场景也要确认一次时区（演示主线缺陷 5），时区题不去掉 */
+    coreEmpty?: boolean;
   } = {},
 ): { form: unknown; changes: string[] } {
   if (!isObj(raw) || !isObj(raw.properties)) return { form: raw, changes: [] };
@@ -431,7 +440,7 @@ export function repairDecisionForm(
   // 搭场景时不问时区、币种：场景跟公共本体的设置走，场景里改不了（真实模型走查 11 一般 8）。在搭场景 = 这个对话建了场景，或这张表单在问场景名
   const tzKeys = (p: Obj) => Object.keys(p).filter((k) => isObj(p[k]) && isTimezoneOrCurrencyField(k, p[k] as Obj, (rawOptions(p[k] as Obj) ?? []).map((op) => op.const)));
   const asksScenario = o.scenario || Object.entries(props).some(([k, f]) => isObj(f) && isNameField(k, f));
-  if (asksScenario || o.settingsKnown) {
+  if ((asksScenario || o.settingsKnown) && !o.coreEmpty) {
     const drop = tzKeys(props);
     if (drop.length && drop.length < Object.keys(props).length) {
       for (const k of drop) delete props[k];
@@ -494,7 +503,7 @@ export type DecisionExample = { form: Obj; changes: string[]; remaining: Decisio
  * - 选项没写说明的：第 1 步与多选用选项标题，其余要模型补数字（remaining）。
  * remaining 是还要模型补内容的地方（数字依据、建模术语）；为空时照抄就能通过。
  */
-export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?: boolean; settingsKnown?: boolean } = {}): DecisionExample | null {
+export function exampleDecisionForm(raw: unknown, o: { step?: number; scenario?: boolean; settingsKnown?: boolean; coreEmpty?: boolean } = {}): DecisionExample | null {
   const r = repairDecisionForm(raw, o);
   if (!isObj(r.form) || !isObj(r.form.properties)) return null;
   // 先按通用规则改对格式；改不对（例如题太多、有嵌套题）就从修补后的原样开始，叠加完选择题规则后再改一次

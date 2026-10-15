@@ -447,7 +447,9 @@ async function analysisAgent(ctx: Ctx, rule: RuleRecord, agentId: string): Promi
 export async function creditsExhaustedFor(ctx: Context, agentId: string): Promise<boolean> {
   try {
     const a = await resource({ ...ctx, trusted: true }, agentId, "agent");
-    const cfg = a.data as AgentConfig;
+    // Kumi 行上不写死连接（稳定性反馈 I8）：按设置现算
+    const { isKumi, kumiModelFor } = await import("../engine/kumi");
+    const cfg = isKumi(a) ? { ...(a.data as AgentConfig), ...(await kumiModelFor(ctx.workspaceId, a.data as AgentConfig)) } : (a.data as AgentConfig);
     if (!cfg.providerId || cfg.providerId === "demo") return false;
     const provider = await resource({ ...ctx, trusted: true }, cfg.providerId, "provider");
     await canStartWithProvider(ctx, provider, cfg.model);

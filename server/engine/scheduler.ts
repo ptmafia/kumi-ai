@@ -266,16 +266,26 @@ export async function _tickSchedulerOnce(now?: number, o: { instanceId?: string 
 // ---------------------------------------------------------------- 每日额度
 
 const DAY_MS = 86_400_000;
-const dayOf = (t: number) => new Date(t).toISOString().slice(0, 10);
+/** 额度的「一天」：给了时区按那个时区的本地日（自动化按自己的时区计，稳定性审查 M11），否则按 UTC 日 */
+const dayOf = (t: number, tz?: string) => {
+  if (tz && tz !== "UTC") {
+    try {
+      return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+    } catch {
+      /* 时区不认识：按 UTC */
+    }
+  }
+  return new Date(t).toISOString().slice(0, 10);
+};
 const quotaId = (workspaceId: string, key: string) => `jq_${createHash("sha256").update(`${workspaceId}|${key}`).digest("hex").slice(0, 48)}`;
 
 /**
- * 用掉一次今天（UTC 日）的额度：没超过 limit 返回 true 并加一，超过返回 false。name 例：`rule_checks`、`rule_agent`、`rule_agent:<ruleId>`。
+ * 用掉一次今天（UTC 日；给了 tz 按那个时区的本地日）的额度：没超过 limit 返回 true 并加一，超过返回 false。name 例：`rule_checks`、`rule_agent`、`rule_agent:<ruleId>`。
  * 计数行两天后清掉。多实例安全（条件更新）。
  */
-export async function consumeDailyQuota(workspaceId: string, name: string, limit: number, now = clock()): Promise<boolean> {
+export async function consumeDailyQuota(workspaceId: string, name: string, limit: number, now = clock(), tz?: string): Promise<boolean> {
   if (limit <= 0) return false;
-  const key = `${name}@${dayOf(now)}`.slice(0, 120);
+  const key = `${name}@${dayOf(now, tz)}`.slice(0, 120);
   const id = quotaId(workspaceId, key);
   await repo(ScheduledJobs)
     .createQueryBuilder()
@@ -293,8 +303,8 @@ export async function consumeDailyQuota(workspaceId: string, name: string, limit
 }
 
 /** 退回一次今天的额度（占了额度但没真正用上时） */
-export async function releaseDailyQuota(workspaceId: string, name: string, now = clock()): Promise<void> {
-  const id = quotaId(workspaceId, `${name}@${dayOf(now)}`.slice(0, 120));
+export async function releaseDailyQuota(workspaceId: string, name: string, now = clock(), tz?: string): Promise<void> {
+  const id = quotaId(workspaceId, `${name}@${dayOf(now, tz)}`.slice(0, 120));
   await repo(ScheduledJobs)
     .createQueryBuilder()
     .update()
@@ -304,7 +314,7 @@ export async function releaseDailyQuota(workspaceId: string, name: string, now =
 }
 
 /** 今天已经用了几次 */
-export async function dailyQuotaUsed(workspaceId: string, name: string, now = clock()): Promise<number> {
-  const r = await repo(ScheduledJobs).findOne({ where: { id: quotaId(workspaceId, `${name}@${dayOf(now)}`.slice(0, 120)) }, select: { id: true, attempts: true } });
+export async function dailyQuotaUsed(workspaceId: string, name: string, now = clock(), tz?: string): Promise<number> {
+  const r = await repo(ScheduledJobs).findOne({ where: { id: quotaId(workspaceId, `${name}@${dayOf(now, tz)}`.slice(0, 120)) }, select: { id: true, attempts: true } });
   return r?.attempts ?? 0;
 }

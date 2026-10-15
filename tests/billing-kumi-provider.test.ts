@@ -175,7 +175,10 @@ test("新工作空间：建「Kumi 模型」连接、设成默认、示例 Agent
   assert.equal(kumi.hasSecret, true, "列表上算「有密钥」：默认模型的选取与「还没填 API Key」都按它");
   assert.equal(await storedDefaultProviderId(ws.id), kumi.id);
   const agents = await resources(ctx, "agent");
-  assert.equal(agents[0].data.providerId, kumi.id);
+  // Kumi 行上不写死连接（稳定性反馈 I8）：用哪条按设置现算——没选时是工作空间默认，即「Kumi 模型」
+  const { kumiModelChoice } = await import("../server/engine/kumi");
+  assert.equal(agents[0].data.providerId, "demo");
+  assert.equal((await kumiModelChoice(ws.id, null, { providerId: agents[0].data.providerId, model: "" })).providerId, kumi.id);
   assert.equal(kumi.data.model, "deepseek-flash");
   assert.deepEqual(
     kumi.data.models.map((m: { id: string; tier: string; estimate: number; allowed: boolean }) => [m.id, m.tier, m.estimate, m.allowed]),
@@ -351,7 +354,8 @@ test("harness 真跑：不填 Key，示例 Agent 用 Kumi 模型回答（runs.mo
   const agents = ((await app.request("/resources")).body as Resource[]).filter((r) => r.kind === "agent");
   const example = agents.find((a) => a.data.status === "ready")!;
   const k = ((await app.request("/resources")).body as Resource[]).find((r) => r.data?.protocol === "kumi")!;
-  assert.equal(example.data.providerId, k.id, "示例 Agent 默认用 Kumi 模型");
+  const { kumiModelChoice } = await import("../server/engine/kumi");
+  assert.equal((await kumiModelChoice(example.workspaceId, null, { providerId: example.data.providerId, model: "" })).providerId, k.id, "示例 Agent（Kumi）默认用 Kumi 模型（按设置现算，稳定性反馈 I8）");
   const s = await app.request("/sessions", "POST", { agentId: example.id });
   const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "你好" });
   assert.equal(r.status, 201, r.text);

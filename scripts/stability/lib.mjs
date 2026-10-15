@@ -11,7 +11,8 @@ export const ROOT = process.env.STAB_ROOT || "/tmp/stab";
 export const DATA = join(ROOT, "data");
 export const DB = join(DATA, "kumi.sqlite");
 export const WS = "ws_083e2f4b988b46a2a2f4077b5920c8b6";
-export const FAKE = process.env.GATE_FAKE_URL || "http://127.0.0.1:47311";
+// 假平台地址：别的分支同时在跑稳定性时换一个端口（fake.mjs 的 FAKE_PORT、setup.mjs 的 GATE_FAKE_URL 同一个；STAB_FAKE_URL 也认）
+export const FAKE = process.env.STAB_FAKE_URL || process.env.GATE_FAKE_URL || "http://127.0.0.1:47311";
 export const PROVIDERS = { ds: "provider_617f8b25af064e0a95283d3ad53f2b04", sonnet: "provider_783d893213474f6d8cafea9441ce6e51" };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const log = (...s) => console.error(`[${new Date().toLocaleTimeString("zh-CN", { hour12: false })}]`, ...s);

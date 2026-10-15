@@ -346,8 +346,12 @@ const periodParam = Type.Union([Type.String({ description: "预设：today / yes
 const findParams = Type.Object({
   period: Type.Optional(periodParam),
   objects: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "问题里提到的广告活动、商品、品类（写名称）" })),
+  keywords: Type.Optional(Type.Array(Type.String({ maxLength: 60 }), { maxItems: 20, description: "其他关键词：品牌、品类、热点词（外部事件按它对标题、摘要、关键词）" })),
   about: Type.Optional(Type.String({ description: "用户的原话（用来对关键词）" })),
   types: Type.Optional(Type.Array(Type.String(), { maxItems: 10, description: "只看这几类（类型名或显示名）" })),
+  region: Type.Optional(Type.String({ maxLength: 60, description: "地区（用户问到的城市 / 地区，例如「东京」）：外部事件按它对，同一国家的全国性事件（节假日）也会给出" })),
+  kinds: Type.Optional(Type.Array(Type.String({ maxLength: 30 }), { maxItems: 6, description: "外部事件只看哪些类别：weather / holiday / hot_topic / local_event" })),
+  weather: Type.Optional(Type.Boolean({ description: "同时实时查这个地区这段时间的每日天气（气温、降水），默认 false；只在用户问天气或要逐日对照时用" })),
 });
 type FindArgs = Static<typeof findParams>;
 
@@ -382,20 +386,34 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     name: "find_context",
     label: CONTEXT_TOOL_LABELS.find_context,
     description:
-      "查团队记下的背景信息（代言人档期、季节主题、本月主推、目标与 KPI、策略与原则、利润与成本、竞品动态、决策记录，以及用户新加的各类）和外部事件，" +
-      "按期间（往前多看 14 天）、提到的对象（广告活动会展开成它的主推商品和品类）、关键词找相关条目；附带这些活动主推商品现在的库存、进行中目标的实际值 / 达成率 / 差距、要遵守的策略。" +
-      "用户问「为什么」（ROAS / 转化 / 花费为什么变了）、「该怎么调」「离目标还差多少」时，算完数后调它。回答里引用条目时照 cite 写（含来源和日期）；没有相关条目就说没有记录，不推测、不编。",
+      "查背景信息（唯一的入口）：团队记下的（代言人档期、季节主题、本月主推、目标与 KPI、策略与原则、利润与成本、竞品动态、决策记录，以及用户新加的各类）" +
+      "和外部事件（天气、节假日、新闻 / X 热点、地区事件，带出处链接）。按期间（团队条目往前多看 14 天）、提到的对象（广告活动会展开成它的主推商品和品类）、地区（region）、关键词找相关条目；" +
+      "附带这些活动主推商品现在的库存、进行中目标的实际值 / 达成率 / 差距、要遵守的策略，以及期间里的大促时段；weather: true 时附这个地区每天的天气（实时查）。" +
+      "用户问「为什么」（ROAS / 转化 / 花费为什么变了，「上周东京为什么转化低」）、「该怎么调」「离目标还差多少」时，先用 compute_metric 算出数，再用同一段期间调它。回答里引用条目时照 cite 写（含来源、日期、出处链接）；外部事件只说「可能有关」；没有相关条目就说没有记录，不推测、不编。",
     parameters: findParams,
     executionMode: "sequential",
     async execute(_id: string, p: FindArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
       await kit.check(t, context);
       const rt = await runtimeOf(t);
       const period = contextPeriod(rt, p.period as never);
-      const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length ? { objects: p.objects } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}) }, { signal: context?.abortSignal });
+      const r = await findContext(asUser(t.ctx), rt, { ...(period ? { period } : {}), ...(p.objects?.length || p.keywords?.length ? { objects: [...(p.objects ?? []), ...(p.keywords ?? [])] } : {}), ...(p.about ? { about: p.about } : {}), ...(p.types?.length ? { types: p.types } : {}), ...(p.region?.trim() ? { region: p.region.trim() } : {}), ...(p.kinds?.length ? { kinds: p.kinds } : {}) }, { signal: context?.abortSignal });
       const strategies = r.entries.filter((e) => e.kind === "strategy");
+      // 外部信号才有的：大促时段、实时天气（server/ontology/signals/find.ts）
+      const { signalExtras, UNTRUSTED_NOTE } = await import("../signals/find.ts");
+      const today = new Date().toISOString().slice(0, 10);
+      const extras = await signalExtras(rt, period ?? { from: today, to: today }, { region: p.region, weather: p.weather === true, settings: r.signalSettings as never, signal: context?.abortSignal });
+      const external = r.external || "weather" in extras;
+      // 读到外部内容：之后写记忆要确认（和外部信号的工具同一条规则）
+      if (external) {
+        const { markExternalSeen } = await import("../../engine/external-content.ts");
+        markExternalSeen(t.runId);
+      }
       return kit.textResult({
         ...(period ? { period } : {}),
-        entries: r.entries.map((e) => ({ type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), why: e.why, cite: e.cite })),
+        ...(p.region ? { region: p.region } : {}),
+        entries: r.entries.map((e) => ({ type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), ...(e.source.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), why: e.why, cite: e.cite })),
+        ...extras,
+        ...(external ? { untrusted: UNTRUSTED_NOTE } : {}),
         ...(r.goals.length ? { goals: r.goals.map(goalLine) } : {}),
         ...(r.stockNotes.length ? { stock: r.stockNotes, stockThreshold: r.stock?.threshold } : {}),
         types: r.types.map((x) => ({ type: x.title, kind: x.kind, entries: x.count, usage: x.usage })),

@@ -126,8 +126,8 @@ export async function handleEvalsApi(req: IncomingMessage, res: ServerResponse, 
         z.union([z.object({ cases: z.array(evalCaseSchema).min(1).max(500) }).strict(), z.object({ fromRunId: z.string().min(1).max(64), expectedOutput: z.string().max(20_000).optional() }).strict()]),
         await h.json(req, 8_000_000),
       );
-      const set = "fromRunId" in b ? await runToSet(ctx, b.fromRunId, { setId: id, expectedOutput: b.expectedOutput }) : await appendEvalSetCases(ctx, id, b.cases);
-      await audit(ctx, "eval.set.update", id, "fromRunId" in b ? { fromRun: b.fromRunId } : { added: b.cases.length });
+      const set = "fromRunId" in b ? await runToSet(ctx, b.fromRunId, { setId: id, expectedOutput: b.expectedOutput }) : await appendEvalSetCases(ctx, id, b.cases, { duplicates: b.cases.length > 1 ? "skip" : "reject" });
+      await audit(ctx, "eval.set.update", id, "fromRunId" in b ? { fromRun: b.fromRunId } : { added: set.added, ...(set.skipped ? { skipped: set.skipped } : {}) });
       return h.send(res, set), true;
     }
     return false;

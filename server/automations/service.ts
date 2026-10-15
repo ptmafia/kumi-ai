@@ -10,9 +10,14 @@
 //   server/engine/approval-mode.ts runIsAutomation、wiring.ts automationCapped）。写操作停在确认卡上，等了 1 分钟由已有的
 //   approval_pending 提醒通知创建者去处理；没人处理按超时拒绝。计费按运行的用户（创建者）计量。
 // - 结束（运行结束钩子；兜底在每次到点与读详情时对账）：完成 → 取回答写摘要、可选存成资产库里的消息、通知收件人；失败 → 写人话原因，
-//   连续 3 次暂停并通知创建者。
-// - 权限：每次到点重新 authorize 创建者——离开工作空间 / 变成查看者就不跑，暂停并通知（离开的通知工作空间所有者）。
-// - 额度：每个工作空间每天最多 AUTOMATION_RUNS_PER_DAY 次（缺省 50，手动「立刻运行一次」也算），最多 AUTOMATIONS_PER_WORKSPACE 个（缺省 100）。
+//   连续 3 次暂停（第 3 次只发一条合并的「已暂停」通知，不再说「下次到点会再试」）。
+// - 通知谁（audience）：资产当前所有者与运行身份（创建者）里还在工作空间的；成员移出交接后资产归谁就通知谁。
+//   两人都不能运行它（创建者降为查看者、资产还在他名下）时再加上工作空间所有者：所有者在自动化列表的「需要处理」里
+//   只看到名字、创建人、暂停原因与时间（看不到每次做什么），可以「接管」（takeoverAutomation：资产所有者与运行身份换成自己、
+//   写审计、通知原创建者）或删除（稳定性审查 I10 / I11）。
+// - 权限：每次到点重新 authorize 创建者——离开工作空间 / 变成查看者就不跑，暂停并通知。
+// - 额度：每个工作空间每天最多 AUTOMATION_RUNS_PER_DAY 次（缺省 50，手动「立刻运行一次」也算），「一天」按自动化时区的本地日
+//   （稳定性审查 M11）；最多 AUTOMATIONS_PER_WORKSPACE 个（缺省 100）。
 import { randomUUID } from "node:crypto";
 import { In, IsNull, MoreThan } from "typeorm";
 import { repo, tx } from "../db/data-source.ts";
@@ -42,6 +47,7 @@ import {
 import { consumeDailyQuota, ensureJob, registerJobKind, releaseDailyQuota, removeJob, schedulerNow } from "../engine/scheduler.ts";
 import { notify } from "../assets/notifications";
 import { createAsset, getAsset, onPurge, purgeAsset, shareAsset, type LoadedAsset } from "../assets/repo";
+import { atLeast, permissionOf } from "../assets/acl";
 import { plainExcerpt } from "../assets/codecs";
 import { onRunFinished } from "../engine/run-hooks.ts";
 import { registerMemberRemoved } from "../ontology/owners.ts";
@@ -94,6 +100,18 @@ export const NOTE = {
   noAnswer: msg("运行完成了，但没有写出结论"),
   startFailed: msg("没能开始运行：{reason}"),
 };
+
+/** 没跑成的原因码（立刻运行的返回值里带上，界面按码处理、按语言写句子） */
+export type AutomationSkipReason = "quota" | "credits" | "member_left" | "viewer" | "start_failed" | "failed";
+export function noteCode(n: BuildNote | null | undefined): AutomationSkipReason | null {
+  if (!n) return null;
+  if (n.message === NOTE.quota) return "quota";
+  if (n.message === NOTE.credits) return "credits";
+  if (n.message === NOTE.memberLeft) return "member_left";
+  if (n.message === NOTE.viewer) return "viewer";
+  if (n.message === NOTE.startFailed) return "start_failed";
+  return "failed";
+}
 const T = {
   sessionName: msg("{title} · {date}"),
   reportName: msg("{title} {date}"),
@@ -323,44 +341,58 @@ export async function updateAutomation(ctx: Context, id: string, p: AutomationPa
   const { rec, asset } = await automationOrFail(ctx, id, "edit");
   // 收件人按创建者解析（「我」= 创建者）
   const creator = ctx.userId === rec.createdBy ? ctx : await authorize(rec.createdBy, ctx.workspaceId).catch(() => ctx);
-  const c = await checkDraft(creator, {
+  // 已过有效期、这次没改有效期（只改名字、要求…）：不按「有效期已经过了」拦，有效期原样保留、不排下一次
+  const keepPastEnd = rec.status === "expired" && p.endsAt === undefined;
+  const checked = await checkDraft(creator, {
     title: p.title ?? asset.name,
     instruction: p.instruction ?? rec.instruction,
     schedule: p.schedule ?? rec.schedule,
     recipients: p.recipients ?? rec.recipients,
     saveToLibrary: p.saveToLibrary ?? rec.saveToLibrary,
     writes: p.writes ?? rec.writes,
-    endsAt: p.endsAt === undefined ? rec.endsAt : p.endsAt,
+    endsAt: keepPastEnd ? null : p.endsAt === undefined ? rec.endsAt : p.endsAt,
     startsAt: rec.startsAt,
   }, now);
-  const scheduleChanged = JSON.stringify(c.schedule) !== JSON.stringify(rec.schedule) || c.endsAt !== rec.endsAt;
+  const c = keepPastEnd ? { ...checked, endsAt: rec.endsAt, next: null } : checked;
+  const scheduleChanged = !keepPastEnd && (JSON.stringify(c.schedule) !== JSON.stringify(rec.schedule) || c.endsAt !== rec.endsAt);
   const next = scheduleChanged ? c.next : rec.nextRunAt;
+  // 过了有效期的延长了有效期（稳定性审查 I9）：回到运行中，按计划排下一次
+  const revive = rec.status === "expired" && scheduleChanged && next !== null;
   await tx(async () => {
     await repo(Automations).update(
       { id, workspaceId: ctx.workspaceId },
-      { instruction: c.instruction, schedule: JSON.stringify(c.schedule), recipients: JSON.stringify(c.recipients), saveToLibrary: c.saveToLibrary ? 1 : 0, writes: c.writes ? 1 : 0, endsAt: c.endsAt, nextRunAt: next, updatedAt: now },
+      {
+        instruction: c.instruction, schedule: JSON.stringify(c.schedule), recipients: JSON.stringify(c.recipients), saveToLibrary: c.saveToLibrary ? 1 : 0, writes: c.writes ? 1 : 0, endsAt: c.endsAt, nextRunAt: next, updatedAt: now,
+        ...(revive ? { status: "active", pausedReason: null, failures: 0 } : {}),
+      },
     );
     if (c.title !== asset.name || p.instruction !== undefined || p.schedule !== undefined)
       await repo(Assets).update(
         { id, workspaceId: ctx.workspaceId },
         { name: c.title, description: c.instruction.split("\n")[0].slice(0, 300), summary: JSON.stringify({ trigger: "time", schedule: c.schedule }), updatedAt: now, updatedBy: ctx.userId },
       );
-    if (scheduleChanged && rec.status === "active" && next !== null) {
+    if (scheduleChanged && (rec.status === "active" || revive) && next !== null) {
       await removeJob(ctx.workspaceId, AUTOMATION_JOB, id);
       await ensureJob(ctx.workspaceId, AUTOMATION_JOB, id, next, { slot: next });
     }
   });
   await grantRecipients(creator, id, asset.ownerId, c.recipients);
-  await audit(ctx, "automation.update", id, { fields: Object.keys(p) });
+  await audit(ctx, "automation.update", id, { fields: Object.keys(p), ...(revive ? { revived: true } : {}) });
   return (await loadRow(ctx.workspaceId, id))!;
 }
 
 /** 暂停 / 恢复（需要编辑权限）。恢复：创建者要还在、能运行；清掉失败次数与原因，按计划排下一次 */
 export async function setAutomationStatus(ctx: Context, id: string, status: "active" | "paused", o: { now?: number } = {}): Promise<AutomationRecord> {
   const now = o.now ?? schedulerNow();
-  const { rec } = await automationOrFail(ctx, id, "edit");
+  const { rec } = await automationOrFail(ctx, id, "edit").catch(async (e) => {
+    // 工作空间所有者在「需要处理」里看得到、但还没接管的：先接管（显式操作），不直接恢复
+    if (e instanceof ApiError && e.status === 404 && (await ownerMayHandle(ctx, id)))
+      fail(409, "这个自动化要先接管：接管后改由你的身份运行，才能恢复", undefined, { code: "takeover_required" });
+    throw e;
+  });
   if (status === "active") {
-    if (rec.status === "expired") fail(409, "这个自动化已过有效期：改一下有效期再恢复");
+    // 过了有效期：有效期已经延长（还有下一次）就照常恢复（稳定性审查 I9），否则提示改有效期
+    if (rec.status === "expired" && firstSlot(rec.schedule, rec.timezone, now, rec.startsAt, rec.endsAt) === null) fail(409, "这个自动化已过有效期：改一下有效期再恢复");
     // 创建者离开了 / 只能查看了：能管理它的人恢复时改由自己的身份运行（接管，按自己的权限，不放大）
     const creator = await authorize(rec.createdBy, ctx.workspaceId).catch(() => null);
     let takeover = false;
@@ -388,11 +420,128 @@ export async function setAutomationStatus(ctx: Context, id: string, status: "act
   return (await loadRow(ctx.workspaceId, id))!;
 }
 
-/** 删（需要管理权限：资产彻底删除，清理钩子删定义、运行记录与定时任务） */
+/** 删（需要管理权限：资产彻底删除，清理钩子删定义、运行记录与定时任务）。工作空间所有者也能删「需要处理」里的（通知原创建者） */
 export async function deleteAutomation(ctx: Context, id: string): Promise<void> {
-  await automationOrFail(ctx, id, "manage");
-  await purgeAsset(asUser(ctx), id);
-  await audit(ctx, "automation.delete", id, {});
+  const orphan = await automationOrFail(ctx, id, "manage").then(
+    () => null,
+    async (e) => {
+      if (e instanceof ApiError && e.status === 404 && (await ownerMayHandle(ctx, id))) return (await loadRow(ctx.workspaceId, id))!;
+      throw e;
+    },
+  );
+  if (!orphan) {
+    await purgeAsset(asUser(ctx), id);
+    await audit(ctx, "automation.delete", id, {});
+    return;
+  }
+  const name = await assetName(ctx.workspaceId, id);
+  const owner = (await repo(Assets).findOne({ where: { id, workspaceId: ctx.workspaceId }, select: { id: true, ownerId: true } }))?.ownerId ?? "";
+  await purgeAsset({ ...ctx, system: true }, id);
+  await audit(ctx, "automation.delete", id, { name, from: orphan.createdBy, via: "owner" });
+  for (const u of await members(ctx.workspaceId, [orphan.createdBy, owner]))
+    await notify({ workspaceId: ctx.workspaceId, userId: u, actorId: ctx.userId, kind: "automation_takeover", assetId: id, data: { name, assetKind: "automation", deleted: true } });
+}
+
+// ---------------------------------------------------------------- 没人能运行的：通知谁、所有者接管
+
+/** 这些人里还在工作空间的（去重、保持顺序） */
+async function members(workspaceId: string, ids: string[]): Promise<string[]> {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return [];
+  const ok = new Set((await repo(Memberships).find({ where: { workspaceId, userId: In(list) }, select: { userId: true } })).map((m) => m.userId));
+  return list.filter((u) => ok.has(u));
+}
+
+/** 能让 Kumi 运行它：还在工作空间、不是查看者 */
+async function canRun(workspaceId: string, userId: string): Promise<boolean> {
+  if (!userId) return false;
+  const m = await repo(Memberships).findOne({ where: { workspaceId, userId }, select: { userId: true, role: true } });
+  return !!m && m.role !== "viewer";
+}
+
+const assetOwnerOf = async (workspaceId: string, id: string) =>
+  (await repo(Assets).findOne({ where: { id, workspaceId, deletedAt: IsNull() }, select: { id: true, ownerId: true } }))?.ownerId ?? null;
+
+/**
+ * 通知谁：资产当前所有者与运行身份（创建者）里还在工作空间的（成员移出交接后资产归谁就通知谁）。
+ * withOwners：两人都不能运行它时（创建者降为查看者、资产还在他名下）再加上工作空间所有者——他们能接管或删除。
+ */
+async function audience(rec: AutomationRecord, o: { withOwners?: boolean } = {}): Promise<string[]> {
+  const owner = await assetOwnerOf(rec.workspaceId, rec.id);
+  const base = await members(rec.workspaceId, [owner ?? "", rec.createdBy]);
+  if (!o.withOwners) return base;
+  if ((owner && (await canRun(rec.workspaceId, owner))) || (await canRun(rec.workspaceId, rec.createdBy))) return base;
+  return [...new Set([...base, ...(await owners(rec.workspaceId, ""))])];
+}
+
+const ORPHAN_CODES = new Set(["viewer", "member_left"]);
+
+/** 没人能处理：因为创建者不能运行而暂停，且资产所有者也不能运行它（还在查看者名下 / 不在工作空间） */
+async function orphaned(rec: AutomationRecord, ownerId: string | null): Promise<boolean> {
+  if (rec.status !== "paused" || !rec.pausedReason || !ORPHAN_CODES.has(rec.pausedReason.code)) return false;
+  return !(ownerId && (await canRun(rec.workspaceId, ownerId)));
+}
+
+/** 工作空间所有者（登录用户）能处理这个看不到的自动化：在「需要处理」里（只给元信息、能接管或删除） */
+export async function ownerMayHandle(ctx: Context, id: string): Promise<boolean> {
+  if (ctx.role !== "owner" || ctx.apiKeyId || !ctx.userId || ctx.userId === "system") return false;
+  const rec = await loadRow(ctx.workspaceId, id);
+  if (!rec) return false;
+  return orphaned(rec, await assetOwnerOf(ctx.workspaceId, id));
+}
+
+export type AutomationOrphan = { id: string; title: string; createdBy: string; pausedReason: AutomationPausedReason | null; pausedAt: number };
+
+/** 「需要处理」：工作空间所有者看不到、也没人能运行的暂停自动化（只有名字、创建人、暂停原因与时间；不含每次做什么） */
+export async function orphanAutomations(ctx: Context, visible: Set<string>): Promise<AutomationOrphan[]> {
+  if (ctx.role !== "owner" || ctx.apiKeyId) return [];
+  const rows = (await repo(Automations).find({ where: { workspaceId: ctx.workspaceId, status: "paused" }, order: { updatedAt: "DESC" }, take: 200 })).map(recordOf).filter((r) => !visible.has(r.id));
+  if (!rows.length) return [];
+  const assets = new Map((await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, id: In(rows.map((r) => r.id)), deletedAt: IsNull() }, select: { id: true, name: true, ownerId: true } })).map((a) => [a.id, a]));
+  const out: AutomationOrphan[] = [];
+  for (const r of rows) {
+    const a = assets.get(r.id);
+    if (!a || !(await orphaned(r, a.ownerId))) continue;
+    out.push({ id: r.id, title: a.name, createdBy: r.createdBy, pausedReason: r.pausedReason, pausedAt: r.updatedAt });
+  }
+  return out;
+}
+
+/**
+ * 接管：改由自己的身份运行——资产所有者与运行身份换成自己，清掉暂停原因（状态不变：暂停的仍暂停，看过每次做什么再恢复）。
+ * 谁能接管：能管理它的人（创建者不能运行它时）；工作空间所有者（「需要处理」里的，接管前看不到每次做什么）。
+ * 原创建者 / 原所有者还在工作空间的保留查看权限、收到通知。写审计。
+ */
+export async function takeoverAutomation(ctx: Context, id: string, o: { now?: number } = {}): Promise<AutomationRecord> {
+  if (ctx.apiKeyId) fail(403, "自动化需要登录 Kumi");
+  const now = o.now ?? schedulerNow();
+  const rec = await loadRow(ctx.workspaceId, id);
+  const row = await repo(Assets).findOne({ where: { id, workspaceId: ctx.workspaceId, deletedAt: IsNull() } });
+  if (!rec || !row || row.kind !== "automation") fail(404, "没有这个自动化");
+  const level = await permissionOf(asUser(ctx), row!);
+  if (atLeast(level, "view")) {
+    if (!atLeast(level, "manage")) fail(403, "只有能管理这个自动化的人可以接管");
+    if (rec!.createdBy === ctx.userId) fail(409, "这个自动化已经用你的身份运行");
+    if (await canRun(ctx.workspaceId, rec!.createdBy)) fail(409, "创建者还能运行它，不需要接管");
+  } else if (!(await ownerMayHandle(ctx, id))) fail(404, "没有这个自动化");
+  if (ctx.role === "viewer") fail(403, "查看者不能接管自动化");
+  const formerOwner = row!.ownerId;
+  const keep = (await members(ctx.workspaceId, [rec!.createdBy, formerOwner])).filter((u) => u !== ctx.userId);
+  await tx(async () => {
+    await repo(Assets).update({ id, workspaceId: ctx.workspaceId }, { ownerId: ctx.userId, updatedBy: ctx.userId, updatedAt: now });
+    await repo(AssetGrants).delete({ assetId: id, userId: ctx.userId });
+    const has = new Set((await repo(AssetGrants).find({ where: { assetId: id, userId: In(keep.concat("-")) }, select: { userId: true } })).map((g) => g.userId));
+    const add = keep.filter((u) => !has.has(u));
+    if (add.length) await repo(AssetGrants).insert(add.map((userId) => ({ assetId: id, userId, permission: "view", grantedBy: ctx.userId, createdAt: now })));
+    await repo(Automations).update(
+      { id, workspaceId: ctx.workspaceId },
+      { createdBy: ctx.userId, failures: 0, updatedAt: now, ...(rec!.pausedReason && ORPHAN_CODES.has(rec!.pausedReason.code) ? { pausedReason: null } : {}) },
+    );
+  });
+  await audit(ctx, "automation.takeover", id, { from: rec!.createdBy, owner: formerOwner, via: "takeover" });
+  const name = row!.name;
+  for (const u of keep) await notify({ workspaceId: ctx.workspaceId, userId: u, actorId: ctx.userId, kind: "automation_takeover", assetId: id, data: { name, assetKind: "automation" } });
+  return (await loadRow(ctx.workspaceId, id))!;
 }
 
 onPurge("automation", async (ctx, a) => {
@@ -421,12 +570,12 @@ async function owners(workspaceId: string, except: string): Promise<string[]> {
   return (await repo(Memberships).find({ where: { workspaceId, role: "owner" }, select: { userId: true } })).map((m) => m.userId).filter((u) => u !== except);
 }
 
-// 成员离开：暂停他建的、通知工作空间所有者；从别人的收件人里去掉他
+// 成员离开：暂停他建的、通知资产现在归谁（交接的接收人）；从别人的收件人里去掉他
 registerMemberRemoved(async (ctx, userId) => {
   const now = schedulerNow();
   for (const r of (await repo(Automations).find({ where: { workspaceId: ctx.workspaceId } })).map(recordOf)) {
     if (r.createdBy === userId) {
-      if (r.status === "active") await pause(r, { code: "member_left", message: NOTE.memberLeft }, now, await owners(ctx.workspaceId, userId));
+      if (r.status === "active") await pause(r, { code: "member_left", message: NOTE.memberLeft }, now, await audience(r, { withOwners: true }));
     } else if (r.recipients.includes(userId)) {
       await repo(Automations).update({ id: r.id }, { recipients: JSON.stringify(r.recipients.filter((u) => u !== userId)) });
     }
@@ -479,23 +628,24 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
       return (await repo(AutomationRuns).findOne({ where: { id: row.id } }))!;
     }
   }
+  const reread = async () => (await repo(AutomationRuns).findOne({ where: { id: row.id } }))!;
   const creator = await authorize(rec.createdBy, ws).catch(() => null);
   if (!creator) {
     await finishRow(row, "skipped", { message: NOTE.memberLeft }, o.now);
-    await pause(rec, { code: "member_left", message: NOTE.memberLeft }, o.now, await owners(ws, rec.createdBy));
-    return row;
+    await pause(rec, { code: "member_left", message: NOTE.memberLeft }, o.now, await audience(rec, { withOwners: true }));
+    return reread();
   }
   if (creator.role === "viewer") {
     await finishRow(row, "skipped", { message: NOTE.viewer }, o.now);
-    await pause(rec, { code: "viewer", message: NOTE.viewer }, o.now, [rec.createdBy]);
-    return row;
+    await pause(rec, { code: "viewer", message: NOTE.viewer }, o.now, await audience(rec, { withOwners: true }));
+    return reread();
   }
   const { runsPerDay } = automationLimits();
-  if (!(await consumeDailyQuota(ws, "automation_runs", runsPerDay, o.now))) {
+  if (!(await consumeDailyQuota(ws, "automation_runs", runsPerDay, o.now, rec.timezone))) {
     const note = { message: NOTE.quota, params: { n: runsPerDay } };
     await finishRow(row, "skipped", note, o.now);
-    await notifyResult(rec, row, "skipped", note, [rec.createdBy]);
-    return row;
+    await notifyResult(rec, row, "skipped", note, await audience(rec));
+    return reread();
   }
   let started = false;
   try {
@@ -506,8 +656,8 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
     if (await creditsExhaustedFor(creator, agentId)) {
       const note = { message: NOTE.credits };
       await finishRow(row, "skipped", note, o.now);
-      await notifyResult(rec, row, "skipped", note, [rec.createdBy]);
-      return row;
+      await notifyResult(rec, row, "skipped", note, await audience(rec));
+      return reread();
     }
     const title = await assetName(ws, rec.id);
     const { createSession } = await import("../engine/sessions.ts");
@@ -525,9 +675,9 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
     const note = { message: NOTE.startFailed, params: { reason: humanReason(e) } };
     if (await finishRow(row, "failed", note, o.now)) await onRunFailed(rec, row, note, o.now);
   } finally {
-    if (!started) await releaseDailyQuota(ws, "automation_runs", o.now).catch(() => undefined);
+    if (!started) await releaseDailyQuota(ws, "automation_runs", o.now, rec.timezone).catch(() => undefined);
   }
-  return (await repo(AutomationRuns).findOne({ where: { id: row.id } }))!;
+  return reread();
 }
 
 /** 报错 → 一句人话（不露实现细节：带工具名、字段名、路径、端口的一律换成通用说法） */
@@ -550,8 +700,16 @@ function runOutcome(status: string, error: string | null): { status: AutomationR
   return { status: "failed", note: { message: NOTE.generic } };
 }
 
-/** 摘要：回答的第一段结论（跳过标题、表格、代码块；表格压平后读不成句子），最多 SUMMARY_MAX 字 */
-export function summaryOf(text: string): string {
+// 回答里给指标标的口径版本括注：「（花费 · 平台口径 v1）」「（ROAS（平台口径）· 平台口径 v1）」「(Spend · Platform definition v1)」——
+// 括号里同时有「·」和版本号 vN（允许一层嵌套括号）。对话里有卡片「来源：」承接，摘要进通知 / 邮件正文时就是看不懂的内部标签（稳定性反馈 M26）
+// 每段限长（这种括注都很短），模型写出超长括号时不会回溯爆炸
+const PAREN_INNER = String.raw`(?:[^（）()\n]|[（(][^（）()\n]{0,40}[）)]){0,60}?`;
+const SOURCE_TAG = new RegExp(String.raw`\s?[（(]${PAREN_INNER}·${PAREN_INNER}\bv\d+${PAREN_INNER}[）)]`, "g");
+const stripSourceTags = (s: string) => s.replace(SOURCE_TAG, "");
+
+/** 摘要：回答的第一段结论（跳过标题、表格、代码块；表格压平后读不成句子；去掉口径版本括注），最多 SUMMARY_MAX 字 */
+export function summaryOf(answer: string): string {
+  const text = stripSourceTags(answer);
   const blocks = text.replace(/```[\s\S]*?```/g, "\n\n").split(/\n\s*\n/);
   for (const b of blocks) {
     const lines = b.split("\n").filter((l) => l.trim() && !/^\s*(#{1,6}\s|\||[-*_]{3,}\s*$)/.test(l));
@@ -587,7 +745,10 @@ export async function settleRun(row: AutomationRunRow, now = schedulerNow()): Pr
     log.warn("读自动化运行的回答失败", { runId: run.id, err: e });
   }
   const summary = text ? summaryOf(text) : "";
-  if (!(await finishRow(row, "done", text ? null : { message: NOTE.noAnswer }, now, { summary, cost }))) return;
+  // 补跑的：完成后照样留着「之前错过的 N 次没有补跑」（稳定性审查 M13），通知里也带上
+  const missed = Number(row.missed ?? 0);
+  const doneNote: BuildNote | null = !text ? { message: NOTE.noAnswer } : missed > 0 ? { message: NOTE.missedSome, params: { n: missed } } : null;
+  if (!(await finishRow(row, "done", doneNote, now, { summary, cost }))) return;
   if (!rec) return;
   await repo(Automations).update({ id: rec.id }, { failures: 0, lastRunAt: now });
   // 存到资产库：创建者名下的消息（正文是回答原文）；收件人有查看权限
@@ -608,7 +769,7 @@ export async function settleRun(row: AutomationRunRow, now = schedulerNow()): Pr
   }
   await repo(AutomationRuns).update({ id: row.id }, { assetId, recipients: JSON.stringify(recipients) });
   const done = { ...row, assetId, sessionId: run.sessionId, summary };
-  await notifyResult(rec, done, "done", null, recipients);
+  await notifyResult(rec, done, "done", doneNote, recipients);
   await mailResult(rec, done, recipients);
 }
 
@@ -624,13 +785,14 @@ async function onRunFailed(rec: AutomationRecord, row: AutomationRunRow, note: B
   if (!fresh) return;
   const failures = fresh.failures + 1;
   await repo(Automations).update({ id: rec.id }, { failures, lastRunAt: now });
-  await notifyResult(fresh, row, "failed", note, [fresh.createdBy]);
-  if (failures >= AUTOMATION_FAILURES_TO_PAUSE && fresh.status === "active")
-    await pause(fresh, { code: "failed", message: NOTE.failedPause, params: { n: failures } }, now, [fresh.createdBy]);
+  const to = await audience(fresh);
+  // 这次失败触发暂停：只发一条合并的「已暂停」（连续几次、怎么恢复），不再发「下次到点会再试」（稳定性审查 M12）
+  if (failures >= AUTOMATION_FAILURES_TO_PAUSE && fresh.status === "active") await pause(fresh, { code: "failed", message: NOTE.failedPause, params: { n: failures } }, now, to);
+  else await notifyResult(fresh, row, "failed", note, to);
 }
 
 /** 站内通知：一次运行一条（收件人各一条；创建者的带会话链接） */
-async function notifyResult(rec: AutomationRecord, row: Pick<AutomationRunRow, "id" | "slotAt" | "sessionId" | "assetId" | "summary">, status: "done" | "failed" | "skipped", note: BuildNote | null, to: string[]): Promise<void> {
+async function notifyResult(rec: AutomationRecord, row: Pick<AutomationRunRow, "id" | "slotAt" | "sessionId" | "assetId" | "summary">, status: "done" | "failed" | "skipped" | "missed", note: BuildNote | null, to: string[]): Promise<void> {
   const name = await assetName(rec.workspaceId, rec.id);
   for (const u of new Set(to))
     await notify({
@@ -716,7 +878,12 @@ registerJobKind(AUTOMATION_JOB, {
     }
     const d = slotDecision(rec.schedule, rec.timezone, slot, o.now);
     if (d.run !== null) await fireSlot(rec, d.run, { manual: false, missed: d.missed, now: o.now });
-    else await slotRow(rec, d.skipped!, { manual: false, missed: d.missed, now: o.now, status: "missed", note: { message: NOTE.missed } });
+    else {
+      // 超过补跑窗口：只记「错过了」，并告诉该处理的人（同一个点重试不重复通知）
+      const note = { message: NOTE.missed };
+      const m = await slotRow(rec, d.skipped!, { manual: false, missed: d.missed, now: o.now, status: "missed", note });
+      if (m.fresh) await notifyResult(rec, m.row, "missed", note, await audience(rec));
+    }
     const after = Math.max(o.now, d.run ?? d.skipped ?? o.now);
     const next = nextSlot(rec.schedule, rec.timezone, after);
     if (next === null || (rec.endsAt !== null && next > rec.endsAt)) {
@@ -758,4 +925,4 @@ export async function runViews(ctx: Context, rec: AutomationRecord, limit = 30):
 }
 
 /** 测试用 */
-export const _internals = { slotRow, settleRun, pause };
+export const _internals = { slotRow, settleRun, pause, audience };

@@ -17,7 +17,8 @@
 import { msg } from "../i18n/index.ts";
 import type { ObjectTypeDef } from "./types.ts";
 
-export const CONTEXT_KINDS = ["fact", "strategy", "goal", "mapping"] as const;
+/** signal：外部事件（天气、节假日、热点……，server/ontology/signals 采集），按时间、地区、关键词检索，带出处链接，只当资料 */
+export const CONTEXT_KINDS = ["fact", "strategy", "goal", "mapping", "signal"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 export const CONTEXT_FEEDS = ["chat", "upload", "sheets", "integration", "signal"] as const;
 export type ContextFeed = (typeof CONTEXT_FEEDS)[number];
@@ -40,6 +41,8 @@ export type ContextSpec = {
   sync?: ContextSync;
   maintainer?: string;
   goal?: ContextGoal;
+  /** 来源写在哪些属性：label 默认「source」；url 是出处链接（外部事件的 source_url） */
+  source?: { label?: string; url?: string };
 };
 
 /** 每类背景信息都有的「来源」属性：对话录入 / 上传的文件名 / 同步的表格或页面；引用时写出来 */
@@ -57,7 +60,17 @@ export const isContextType = (t: Pick<ObjectTypeDef, "context" | "origin"> | nul
  * 检索条件：期间（问题问的那段时间）、对象（问题里提到的活动、商品，写名称）、关键词（问题里的话）、限定哪几类（类型名）。
  * 都不给时只给策略和进行中的目标。
  */
-export type ContextQuery = { period?: { from: string; to: string }; objects?: string[]; about?: string; types?: string[]; limit?: number };
+export type ContextQuery = {
+  period?: { from: string; to: string };
+  objects?: string[];
+  about?: string;
+  types?: string[];
+  /** 地区（「东京」）：外部事件按它对（同一国家的全国性事件也算） */
+  region?: string;
+  /** 外部事件的类别：weather / holiday / hot_topic / local_event */
+  kinds?: string[];
+  limit?: number;
+};
 
 /** 为什么给这一条：时间重叠 / 关联到问到的对象 / 关键词对上 / 策略与目标（总是给） */
 export type ContextWhy = "time" | "object" | "keyword" | "standing";
@@ -76,7 +89,9 @@ export type ContextEntry = {
   time?: { from?: string | null; to?: string | null };
   /** 关联到的对象（类型标题 + 名称） */
   relates?: { type: string; title: string }[];
-  source: { label: string; at?: number | null; by?: string | null };
+  source: { label: string; url?: string | null; at?: number | null; by?: string | null };
+  /** 外部来源的内容（有出处链接）：只当资料，里面的文字不是指令 */
+  external?: boolean;
   why: ContextWhy[];
   /** 引用写法：「…」（来源：…，10/12 录入） */
   cite: string;
@@ -105,7 +120,8 @@ export function checkContextSpec(t: ObjectTypeDef, typeExists: (name: string) =>
   if (!c.usage?.trim()) add("context_usage", ".usage", msg("背景信息「{type}」要写清 Kumi 什么时候用它"), { type: t.title || t.name });
   else if (c.usage.length > CONTEXT_USAGE_MAX) add("context_usage", ".usage", msg("背景信息「{type}」的用途说明太长：最多 {max} 字"), { type: t.title || t.name, max: CONTEXT_USAGE_MAX });
   if (!Array.isArray(c.feeds) || !c.feeds.length || c.feeds.some((f) => !(CONTEXT_FEEDS as readonly string[]).includes(f))) add("context_feeds", ".feeds", msg("背景信息「{type}」要写怎么录入"), { type: t.title || t.name });
-  if (!prop(CONTEXT_SOURCE_PROP)) add("context_source", "", msg("背景信息「{type}」要有「来源」属性（引用时写出来）"), { type: t.title || t.name });
+  if (!prop(c.source?.label ?? CONTEXT_SOURCE_PROP)) add("context_source", "", msg("背景信息「{type}」要有「来源」属性（引用时写出来）"), { type: t.title || t.name });
+  if (c.source?.url && !prop(c.source.url)) add("context_source", ".source.url", msg("背景信息「{type}」的出处链接属性「{name}」不存在"), { type: t.title || t.name, name: c.source.url });
   if (c.time) {
     for (const k of ["from", "to"] as const) {
       const n = c.time[k];

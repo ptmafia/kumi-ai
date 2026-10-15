@@ -244,3 +244,26 @@ test("差异分组（复测 P2）：分群单独一组「分群」，不列在�
   assert.deepEqual(groups.map((g) => [g.section, g.label]), [["segments", "分群"]]);
   assert.equal(groups.find((g) => g.section === "metrics"), undefined);
 });
+
+test("看旧版本与对比（稳定性 M22）：defCountsLine 写清几类东西；versionCompare 给从旧版本到当前版本的增删改，按页签分组、用业务名", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { defCountsLine, versionCompare } = await import("../src/features/ontology/model.ts");
+  const dtc = JSON.parse(readFileSync(new URL("./fixtures/ontology/dtc-core.json", import.meta.url), "utf8"));
+  assert.equal(defCountsLine(dtc), `${dtc.types.length} 个对象类型 · ${dtc.links.length} 条关系 · ${dtc.metrics.length} 个指标 · ${dtc.constraints.length} 条验证规则`);
+  assert.equal(defCountsLine({ types: [], links: [], constraints: [], metrics: [] }), "还没有内容");
+  // v1：少一个指标、第一个类型叫旧名字；当前（v2）= dtc
+  const v1 = structuredClone(dtc);
+  const gone = v1.metrics.pop();
+  v1.types[0].title = "旧的类型名";
+  const same = versionCompare(dtc, dtc);
+  assert.equal(same.changes.length, 0);
+  assert.equal(same.summary, "");
+  const cmp = versionCompare(v1, dtc);
+  assert.match(cmp.summary, /新增 1 个指标/);
+  assert.match(cmp.summary, /修改 1 个对象类型/);
+  const groups = groupChanges(cmp.changes, dtc, v1);
+  const metrics = groups.find((g) => g.section === "metrics")!;
+  assert.ok(metrics.items.some((x) => x.mark === "added" && x.label.includes(gone.title)), JSON.stringify(metrics));
+  const types = groups.find((g) => g.section === "types")!;
+  assert.ok(types.items.some((x) => x.mark === "changed" && x.label.includes(dtc.types[0].title)), JSON.stringify(types));
+});

@@ -386,3 +386,33 @@ test("套数据包时 integration 写成集成的标识或名字也认（不当�
     assert.ok(!r.problems.some((p) => p.code === "integration_missing"), ref);
   }
 });
+
+test("统一检索：外部事件（kind signal，带出处链接）和团队记的背景信息一起出现在 find_context 里；外接的来源（registerContextProvider）也并进来", async () => {
+  const { externalEventType } = await import("../server/ontology/signals/background.ts");
+  const { autoApply } = await import("../server/ontology/auto-apply.ts");
+  const { normalizeChange } = await import("../shared/ontology/diff.ts");
+  const { registerContextProvider } = await import("../server/ontology/context/retrieve.ts");
+  const t = externalEventType("zh");
+  assert.equal(t.context?.kind, "signal");
+  const r = await autoApply(ctx, coreId, [normalizeChange({ op: "add", kind: "type", name: t.name, value: t } as never)]);
+  assert.equal(r.status, "applied", "外部事件带背景信息说明、没有个人信息：只新增，自动生效");
+  const { loadInstanceRuntime } = await import("../server/ontology/catalog.ts");
+  const { insertObject } = await import("../server/ontology/objects.ts");
+  await insertObject(ctx, await loadInstanceRuntime(ws), "external_event", { event_key: "n1", title: "亚麻衬衫被曝起球", kind: "hot_topic", start_date: "2026-11-06", end_date: "2026-11-06", keywords: "亚麻衬衫", summary: "联系 090-1234-5678 了解详情", source_url: "https://news.example.com/a", source_name: "示例新闻" });
+  const off = registerContextProvider({ id: "test.local", title: "门店活动", find: async () => [{ type: "test.local", typeTitle: "门店活动", kind: "signal", id: "x1", title: "旗舰店装修闭店", fields: {}, time: { from: "2026-11-07", to: "2026-11-09" }, source: { label: "门店系统" }, why: ["time"], cite: "「旗舰店装修闭店」（门店活动，11/7–11/9；来源：门店系统）" }] });
+  try {
+    const res = await findContext(ctx, await rtNow(), { period: { from: "2026-11-05", to: "2026-11-11" }, objects: ["双11 Meta m1"] }, { now: clock });
+    const byTitle = new Map(res.entries.map((e) => [e.title, e]));
+    assert.ok(byTitle.has("林夏"), "团队记的代言档期");
+    const news = byTitle.get("亚麻衬衫被曝起球")!;
+    assert.ok(news, res.entries.map((e) => e.title).join(","));
+    assert.equal(news.kind, "signal");
+    assert.equal(news.external, true);
+    assert.match(news.cite, /\[示例新闻\]\(https:\/\/news\.example\.com\/a\)/);
+    assert.doesNotMatch(JSON.stringify(news), /090-1234-5678/, "外部内容的联系方式打码");
+    assert.ok(byTitle.has("旗舰店装修闭店"), "外接来源并进来");
+    assert.equal(res.external, true);
+  } finally {
+    off();
+  }
+});

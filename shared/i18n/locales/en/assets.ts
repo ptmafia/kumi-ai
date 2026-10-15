@@ -5,6 +5,7 @@ const dict: Record<string, string> = {
   "资产不存在": "Asset not found",
   "它可能已被删除。": "It may have been deleted.",
   "返回资产库": "Back to Library",
+  "找不到这个目录": "Folder not found",
   "当前 · v{n}": "Current · v{n}",
   "v{n} · 存档于 {time}": "v{n} · Saved {time}",
   "正在加载版本…": "Loading versions…",

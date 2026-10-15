@@ -44,7 +44,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
-  else if (guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "cardText" || guard.toolNudged === "leak" || guard.toolNudged === "count") out.push(NOTICE_REWRITE);
+  else if (guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "cardText" || guard.toolNudged === "leak" || guard.toolNudged === "count" || guard.toolNudged === "total") out.push(NOTICE_REWRITE);
   else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -198,10 +198,46 @@ export function countReminder(lang: "zh" | "en" | "ja", facts: CountFactLike[]):
     .join("");
   return COUNT_REMINDERS[lang].head + body + COUNT_REMINDERS[lang].tail;
 }
-/** 这段文字是不是计数重写提醒 */
+/**
+ * 合计 / 平均对不上读表统计时的重写提醒（稳定性审查 I2：13 行金额合计 25467 答成 24646，server/ontology/grounding.ts 的 totalMismatchOfRun）。
+ * 中间是这次读到的全表统计，外形与计数提醒相同（按开头 + 结尾认，isCountReminder 一并认）。
+ */
+export const TOTAL_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: {
+    head: "（提醒：回答里的合计 / 平均和这次读表工具给出的全表统计 columnStats 对不上，不要自己把行加起来。全表统计：",
+    tail: "如果说的是其中一部分，比如某个渠道、某几行，写明是哪部分，并说明不是全表合计。请照统计重写整段回答，只输出重写后的回答。）",
+  },
+  en: {
+    head: "(Reminder: the total / average in the answer does not match the whole-table statistics, columnStats, returned by the table tool in this run; do not add up rows yourself. Whole-table statistics: ",
+    tail: "If you meant a subset, such as one channel or some rows, say which subset and that it is not the whole-table total. Rewrite the whole answer from the statistics; output only the rewritten answer.)",
+  },
+  ja: {
+    head: "（リマインダー：回答の合計 / 平均が、今回の表読み取りツールの全表統計 columnStats と合っていません。行を自分で足さないでください。全表統計：",
+    tail: "あるチャネルや特定の行など一部のことなら、どの部分かと全表の合計ではないことを書いてください。統計どおりに回答全体を書き直し、書き直した回答だけを出力してください。）",
+  },
+};
+type TableFactLike = { source: string; column: string; totalRows: number; stat: { count: number; sum: number; avg: number; min: number; max: number } };
+/** 读表统计 → 提醒中间那段（「「流水.csv」金额：全表 13 行，13 个数字，合计 25467，平均 1959，最小 1500，最大 2404。」） */
+export function totalReminder(lang: "zh" | "en" | "ja", facts: TableFactLike[]): string {
+  // 提醒整段是一个括号：名字里的括号换掉，不提前合上（走查的假模型按括号整段剥掉）
+  const flat = (t: string) => t.replace(/[（(]/g, "·").replace(/[)）]/g, "");
+  const body = facts
+    .slice(0, 12)
+    .map((f) => ({ ...f, source: flat(f.source), column: flat(f.column) }))
+    .map((f) =>
+      lang === "en"
+        ? `${f.source ? `"${f.source}" ` : ""}${f.column}: ${f.totalRows} rows, ${f.stat.count} numbers, sum ${f.stat.sum}, average ${f.stat.avg}, min ${f.stat.min}, max ${f.stat.max}. `
+        : lang === "ja"
+          ? `${f.source ? `「${f.source}」` : ""}${f.column}：全 ${f.totalRows} 行、数値 ${f.stat.count} 件、合計 ${f.stat.sum}、平均 ${f.stat.avg}、最小 ${f.stat.min}、最大 ${f.stat.max}。`
+          : `${f.source ? `「${f.source}」` : ""}${f.column}：全表 ${f.totalRows} 行，${f.stat.count} 个数字，合计 ${f.stat.sum}，平均 ${f.stat.avg}，最小 ${f.stat.min}，最大 ${f.stat.max}。`,
+    )
+    .join("");
+  return TOTAL_REMINDERS[lang].head + body + TOTAL_REMINDERS[lang].tail;
+}
+/** 这段文字是不是计数 / 合计重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && Object.values(COUNT_REMINDERS).some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**
@@ -247,4 +283,13 @@ export function answerHead(text: string | undefined | null): string {
 export function repeatsAnswer(earlier: string | undefined | null, later: string | undefined | null): boolean {
   const a = answerHead(earlier);
   return a.length >= 12 && a === answerHead(later);
+}
+
+/** 回答里的金额写法和数据币种对不上（演示主线缺陷 6：账户币种 USD，回答写「¥8,614.03」）：请模型按数据的币种重写（和 grounding 同一种「重写回答」） */
+export function currencyReminder(lang: "zh" | "en" | "ja", o: { data: string[]; wrong: string[] }): string {
+  const data = o.data.join(" / ");
+  const wrong = o.wrong.map((w) => `「${w}」`).join("");
+  if (lang === "en") return `(Reminder: the data in this run is in ${data}, but the answer writes amounts as ${wrong}. Rewrite the answer with the data's currency (for USD write $1,234.56 or 1,234.56 USD); do not convert the numbers, and keep different currencies apart. Output only the rewritten answer.)`;
+  if (lang === "ja") return `（リマインダー：今回のデータの通貨は ${data} ですが、回答では金額を${wrong}で書いています。データの通貨で書き直してください（USD なら $1,234.56 または 1,234.56 USD）。数値は換算せず、通貨が違うものは分けて書きます。書き直した回答だけを出力してください。）`;
+  return `（提醒：这次取到的数据币种是 ${data}，回答里的金额却写成了${wrong}。请按数据的币种重写（USD 写 $1,234.56 或 1,234.56 USD），不要换算数字，不同币种分开写。只输出重写后的回答。）`;
 }

@@ -44,6 +44,36 @@ const heldKey = (instance: string, sessionId: string) => `${instance}\u0000${ses
 
 const MAX_ATTEMPTS = 5;
 
+/**
+ * 同一个实例号、但不是本进程拿的租约（稳定性审查 I4）：INSTANCE_ID 误配给两个进程时，两边的 ownerInstance 一样，
+ * 原来「自己持有就直接拿」会把另一个活进程正在用的会话抢过来。这一代（epoch）不是本进程拿的、租约还没过期、而且是在本进程启动之后才续上的
+ * （leaseUntil 超过「本进程启动时刻 + 租约时长」）——只可能是同 id 的另一个活进程，拿不到并报告冲突。
+ * 上一代进程（已退出）最后一次续租一定早于本进程启动，它留下的租约照旧可以直接接过来，崩溃重启不用等租约过期。
+ */
+let processStartedAt = clockNow();
+/** 续租时刻的判定余量：本进程启动前后一瞬间的续租不算 */
+const RENEWED_AFTER_START_SLACK_MS = 1000;
+let onSameInstanceConflict: ((sessionId: string) => void) | undefined;
+/** 本进程拿到过的每个会话的最近一代 epoch（释放写库失败、登记被清掉时也认得出「这是自己的」）；只留最近的一批 */
+const acquiredHere = new Map<string, number>();
+const ACQUIRED_HERE_MAX = 50_000;
+function noteAcquired(key: string, epoch: number): void {
+  acquiredHere.delete(key);
+  acquiredHere.set(key, epoch);
+  if (acquiredHere.size > ACQUIRED_HERE_MAX) for (const k of acquiredHere.keys()) {
+    acquiredHere.delete(k);
+    if (acquiredHere.size <= ACQUIRED_HERE_MAX) break;
+  }
+}
+/** instance.ts 登记：发现同 id 另一个活进程持有会话租约时回调（计数、告警） */
+export function setSameInstanceLeaseConflictHandler(fn: (sessionId: string) => void): void {
+  onSameInstanceConflict = fn;
+}
+/** 测试用：模拟刚启动的新进程 */
+export function _setLeaseProcessStartedAtForTests(t: number): void {
+  processStartedAt = t;
+}
+
 async function claim(sessionId: string, opts: LeaseOptions, force: boolean): Promise<AcquireResult> {
   const leaseMs = opts.leaseMs ?? DEFAULT_SESSION_LEASE_MS;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -65,6 +95,16 @@ async function claim(sessionId: string, opts: LeaseOptions, force: boolean): Pro
       const expired = leaseUntil <= ts;
       if (row.ownerInstance !== opts.instance && !expired && !force)
         return { ok: false, heldBy: { ownerInstance: row.ownerInstance, epoch, leaseUntil } };
+      if (
+        row.ownerInstance === opts.instance &&
+        !expired &&
+        !force &&
+        acquiredHere.get(heldKey(opts.instance, sessionId)) !== epoch &&
+        leaseUntil > processStartedAt + leaseMs + RENEWED_AFTER_START_SLACK_MS
+      ) {
+        onSameInstanceConflict?.(sessionId);
+        return { ok: false, heldBy: { ownerInstance: row.ownerInstance, epoch, leaseUntil } };
+      }
       lease = { sessionId, ownerInstance: opts.instance, epoch: epoch + 1, leaseUntil: ts + leaseMs };
       // 条件更新：读到的那一代还在才写，期间被别人抢先改过就重读再判
       const r = await repo(SessionOwners).update(
@@ -75,6 +115,7 @@ async function claim(sessionId: string, opts: LeaseOptions, force: boolean): Pro
       previous = { ownerInstance: row.ownerInstance, epoch, leaseUntil, expired };
     }
     held.set(heldKey(opts.instance, sessionId), { lease, leaseMs, onLost: opts.onLost });
+    noteAcquired(heldKey(opts.instance, sessionId), lease.epoch);
     return { ok: true, lease, previous };
   }
   throw new Error(`会话 ${sessionId} 的所有权争用过于频繁，请稍后重试`);

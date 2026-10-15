@@ -3,7 +3,7 @@ name: integration-creator
 description: 创建或完善系统集成（连接外部平台的 HTTP 接口，例如 Google Sheets、Meta 广告、Google Ads、Shopify、GA4、Slack、GitHub、Notion）。当用户要求"连上某个平台 / 接入某个 API / 让 Agent 能读写某个系统 / 给某个集成加动作、改参数"时使用。用 save_integration 保存后，请用户在界面里填凭据或授权，再用 test_integration 逐个试调动作；用户在界面里发布后，Kumi 就能用它（每个动作是一个工具），应用里也能调用。
 metadata:
   builtin: "true"
-  version: "1.11"
+  version: "1.12"
 ---
 
 # 接入数据：创建系统集成
@@ -48,6 +48,7 @@ metadata:
    - `path` 以 `/` 开头，路径参数写成 `{参数名}`，并且必须在 `input.properties` 里声明；不能带查询串、`//`、`..`、协议或主机。
    - 参数去向：路径参数替换进路径（会编码）；其余参数 GET / DELETE 放进查询串，POST / PUT / PATCH 作为 JSON 请求体。
    - 写接口还要查询参数（例如 Google Sheets 追加行要 `?valueInputOption=USER_ENTERED`）：把这些参数名写进动作的 `query`，例如 `"query": ["valueInputOption"]`。列在 `query` 里的参数不论什么方法都进查询串，其余照旧进请求体。`query` 里的名字必须在 `input.properties` 里声明，不能是路径参数，也不能和 API Key 的查询参数同名。
+   - 接口返回的是 RSS / Atom / XML（新闻源、博客订阅、部分老接口）：动作上写 `"responseFormat": "xml"`，引擎会安全地转成 JSON（同名子元素变数组、属性键是 `@名字`、文字是 `#text`），试调用和工具结果里看到的就是 JSON。不支持带 DTD 的 XML。
    - `input` 是 JSON Schema，根类型必须是 object；写上 `required`、`enum`、`description`，能减少模型填错。
    - `effect`：只读的 `read`，会改外部数据的 `write`（写操作在 Agent 里和应用里默认都要用户确认，`approval: false` 两处都免确认）。读操作也想在 Agent 里确认时设 `approval: true`（应用里的读操作不弹确认）。`DELETE` / `PUT` / `PATCH` 必须是 `write`（否则保存时报错）；`POST` 的查询类接口可以是 `read`。
    - `headers` 只放固定的非敏感头（API 版本之类）。

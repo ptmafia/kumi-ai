@@ -136,20 +136,20 @@ export function AuditPage({ data }: { data: Bootstrap }) {
           </Button>
         }
       >
-        <FilterRow role="group" aria-label={t("筛选")} className="items-end">
-          <label className="flex flex-col gap-1 text-caption text-ink-3">
+        <FilterRow role="group" aria-label={t("筛选")} layout="grid" className="items-end">
+          <label className="flex min-w-0 flex-col gap-1 text-caption text-ink-3">
             {t("开始日期")}
-            <Input type="date" className="w-40 tabular-nums" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.target.value)} />
+            <Input type="date" className="w-full tabular-nums md:w-40" value={fromDay} max={toDay || undefined} onChange={(e) => setFromDay(e.target.value)} />
           </label>
-          <label className="flex flex-col gap-1 text-caption text-ink-3">
+          <label className="flex min-w-0 flex-col gap-1 text-caption text-ink-3">
             {t("结束日期")}
-            <Input type="date" className="w-40 tabular-nums" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} />
+            <Input type="date" className="w-full tabular-nums md:w-40" value={toDay} min={fromDay || undefined} onChange={(e) => setToDay(e.target.value)} />
           </label>
-          <div className="flex w-48 flex-col gap-1 text-caption text-ink-3">
+          <div className="flex min-w-0 flex-col gap-1 text-caption text-ink-3 md:w-48">
             {t("操作人")}
             <Pick label={t("操作人")} value={actor} onChange={setActor} {...auditActorOptions(lookups)} />
           </div>
-          <div className="flex w-56 flex-col gap-1 text-caption text-ink-3">
+          <div className="flex min-w-0 flex-col gap-1 text-caption text-ink-3 md:w-56">
             {t("操作")}
             <Pick
               label={t("操作")}
@@ -161,6 +161,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
           {filtered && (
             <Button
               variant="ghost"
+              className="max-md:col-span-2 max-md:justify-self-start"
               onClick={() => {
                 setFromDay("");
                 setToDay("");

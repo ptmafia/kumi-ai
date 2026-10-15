@@ -73,3 +73,28 @@ test("同一邮箱重新邀请：旧链接作废，只有最新的有效；列�
 test("只有所有者能邀请", async () => {
   await assert.rejects(inv.createInvite({ ...owner, role: "editor" }, { email: "x@example.com", role: "editor" }), (e: any) => e.status === 403);
 });
+
+test("参数不对回 400 人话（稳定性反馈 M7：以前 ZodError 冒成 500）：邮箱格式、邀请为所有者、缺角色、乱写角色、邮箱不是字符串", async () => {
+  const bad = async (input: any) => {
+    try {
+      await inv.createInvite(owner, input);
+    } catch (e: any) {
+      return e;
+    }
+    assert.fail("应该拒绝：" + JSON.stringify(input));
+  };
+  const cases: [any, RegExp][] = [
+    [{ email: "not-an-email", role: "viewer" }, /邮箱/],
+    [{ email: "a@b.com", role: "owner" }, /所有者/],
+    [{ email: "a@b.com" }, /角色/],
+    [{ email: "a@b.com", role: "admin" }, /角色/],
+    [{ email: 42, role: "viewer" }, /邮箱/],
+    [{ role: "viewer" }, /邮箱/],
+  ];
+  for (const [input, re] of cases) {
+    const e = await bad(input);
+    assert.equal(e.status, 400, `${JSON.stringify(input)} → ${e.status} ${e.message}`);
+    assert.match(e.message, re);
+    assert.doesNotMatch(e.message, /String|enum|Expected|Invalid/);
+  }
+});

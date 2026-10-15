@@ -26,6 +26,7 @@ import { personalMemoryEnabled } from "../DataPage";
 import { LoadError, SettingsHeader } from "../SettingsHeader";
 import { assistantModelOptions, draftChanged, draftOf, groupSummary, permissionsValid, savePayload, toggleOff, type AssistantDraft } from "./model";
 import { PermissionsSection } from "./PermissionsSection";
+import { TimezoneSection } from "./TimezoneSection";
 
 /**
  * 工作空间设置 → Kumi 助手（设计 §4.7、效果图 10-settings-kumi；计划 S1-5）：团队说明、默认模型、可用的连接与技能、权限与执行（2026-10-13 更正）。
@@ -267,6 +268,9 @@ export function AssistantSettingsForm({
         <div className="max-w-sm">
           <Pick label={t("默认模型")} value={draft.model} onChange={(v) => onChange({ ...draft, model: v === "__none" ? "" : v })} options={options} {...readOnlyGuard(readOnly)} />
         </div>
+      </Section>
+      <Section id="assistant-timezone" title={t("时区")} description={t("自动化、自动规则的时间和报表切日期都按这个时区。新工作空间按创建者浏览器的时区设好。")}>
+        <TimezoneSection />
       </Section>
       <Section id="assistant-sources" title={t("可用的连接与技能")} description={t("默认全开。关掉后 Kumi 不再使用它，专用 Agent 不受影响。每个人仍然只能用到自己有权限的内容。")}>
         <ul aria-labelledby="assistant-sources" className="m-0 list-none divide-y divide-divider overflow-hidden rounded-lg border border-border-soft bg-surface p-0">

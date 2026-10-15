@@ -349,3 +349,18 @@ test("摘要：取回答的第一段结论，跳过标题、表格、代码块",
   assert.equal(S.summaryOf(text), "结论：上周整体 ROAS 1.62，比前一周低 0.21。");
   assert.equal(S.summaryOf("| a | b |\n| --- | --- |\n| 1 | 2 |\n\n只有这一句。"), "只有这一句。");
 });
+
+test("摘要：去掉回答里给指标标的口径版本括注（稳定性反馈 M26：通知正文里出现「（花费 · 平台口径 v1）」）", () => {
+  const text = "结论：双 11 大促（2025-11-01 至 2025-11-11，含预热）全部广告活动总花费 29.16 万元（花费 · 平台口径 v1），平台口径 ROAS 2.26（ROAS（平台口径）· 平台口径 v1）。";
+  assert.equal(S.summaryOf(text), "结论：双 11 大促（2025-11-01 至 2025-11-11，含预热）全部广告活动总花费 29.16 万元，平台口径 ROAS 2.26。");
+  assert.equal(S.summaryOf("Total spend was $291.6k (Spend · Platform definition v1)."), "Total spend was $291.6k.");
+  // 普通括注不动
+  assert.equal(S.summaryOf("ROAS 2.26（比上周高 0.1）。"), "ROAS 2.26（比上周高 0.1）。");
+});
+
+test("摘要：超长、不闭合的括号不会让去括注的正则回溯爆炸", () => {
+  const t0 = Date.now();
+  S.summaryOf("开头（" + "a · v1 · ".repeat(5000) + "结尾。");
+  S.summaryOf(("（" + "x·v1".repeat(30)).repeat(300));
+  assert.ok(Date.now() - t0 < 500, `用了 ${Date.now() - t0}ms`);
+});

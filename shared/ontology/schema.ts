@@ -106,6 +106,7 @@ export const contextSchema = z.object({
   sync: z.object({ integration: nonEmpty, action: nonEmpty, input: z.record(z.string(), z.unknown()).optional(), mode: z.enum(["table", "document"]), items: str.optional() }).optional(),
   maintainer: str.optional(),
   goal: z.object({ metric: nonEmpty, target: nonEmpty, direction: str.optional(), channel: str.optional(), campaign: str.optional(), category: str.optional() }).optional(),
+  source: z.object({ label: str.optional(), url: str.optional() }).optional(),
 });
 
 export const typeSchema = z.object({

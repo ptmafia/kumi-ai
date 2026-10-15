@@ -44,7 +44,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
 | `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
-| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total` |
+| `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total`，新进程也不接管它在跑的运行、不抢它的会话租约 |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
 | `KUMI_ENCRYPTION_KEY` | 警告 | 主密钥：`openssl rand -base64 32`。放在密钥管理服务里注入；**丢了它，库里所有模型连接、工具、MCP、系统集成的密钥都解不开** |
@@ -222,9 +222,10 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一工作空间对同一个集成同时在途的实时取数调用上限（1–32；缓存没命中、几个问题同时来时不一起打爆平台）。平台限流（429、Meta 的 code 4/17/32/613/80000–80014）后这个集成退避 1/2/4/8 秒再发，成功一次清零 |
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` | 1 | 字段按需：指标计算只请求用得到的字段（只要花费时 Meta insights 不带 actions / action_values）。`0` = 关掉，回到请求全部字段 |
 | `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 | 逐日取数按页数切块：Meta insights 一块尽量一页（500 行）取完，按这个来源上次每天多少行估块数。`0` = 关掉，回到按天 / 按并发切块 |
+| `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 请求带重字段（Meta insights 的 actions / action_values 等，见 `shared/ontology/standard-actions.ts` 的 `heavyFields`）时页大小上限：100 = 不放大，照旧按并发切块。Meta 回 400 未知错误 / 让减少数据量 / 临时不可用，或放大的页超时，都自动退回小页、拆日期、页减半（最小 25 条）再取；权限、凭据、无效字段直接失败。失败时平台的 code / subcode / message 摘要记进日志与来源报告的 `error.detail`（不给用户看） |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
-| `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队 / 运行并发满或排空时延后多久 |
+| `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队（别的实例崩溃时；本实例重启后自己遗留的条目启动时立即重新排队，不等它）/ 运行并发满或排空时延后多久 |
 | `EVAL_JUDGE_TIMEOUT_MS` / `EVAL_JUDGE_RETRY_BACKOFF_MS` | 180000 / 2000 | 评判模型单次调用的总时限（到时该指标记「评判超时（N 秒）」，不重试）/ 连接中断、5xx、429 时重试 2 次的退避基数。评判与 Agent 生成一样走流式出站：连接与流式空闲另按 `LLM_CONNECT_TIMEOUT_MS` / `LLM_IDLE_TIMEOUT_MS` |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter 模型列表地址 |
 | `KUMI_CLIENT_DIR` | `dist/client` | 前端构建产物目录 |
@@ -259,7 +260,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
    5. 通知打开着的事件流去别的实例续传，把沙箱分钟记到当下（沙箱在执行服务那边按会话保留到空闲休眠，下一次运行在任意实例上按同一个 key 打开），刷完事件、关库、退出。
    - `terminationGracePeriodSeconds` 必须 ≥ `PRESTOP_DELAY_MS + DRAIN_TIMEOUT_MS + SHUTDOWN_GRACE_MS + 30s`；整个停机有硬截止，不会无限挂住。
    - StatefulSet 一次换一个实例，被换的实例排空期间不在服务内：建议至少 3 个副本（排空期间只少三分之一的容量）。
-   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套、同机多进程、多实例共享 `DATA_DIR` 卷却不设 `INSTANCE_ID` 都要注意，缺省 id 存在共享卷里会相同）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。每个进程设唯一的 `INSTANCE_ID`；运行中发现同 id 的另一活进程（它的运行心跳 / 会话租约还在更新）时，日志告警一次并计入 `kumi_instance_id_conflicts_total`（应为 0）。
+   - 同一个 `INSTANCE_ID` 绝不能同时有两个进程（蓝绿发布、手动并行起新旧两套、同机多进程、多实例共享 `DATA_DIR` 卷却不设 `INSTANCE_ID` 都要注意，缺省 id 存在共享卷里会相同）：新进程的启动收尾会把旧进程的在途运行当成自己的遗留来接管，两个进程会争同一批会话的租约。每个进程设唯一的 `INSTANCE_ID`；运行中发现同 id 的另一活进程（它的运行心跳 / 会话租约还在更新）时，日志告警一次并计入 `kumi_instance_id_conflicts_total`（应为 0）。误配时新进程启动不会抢走在途运行：本 id 名下心跳还新鲜的运行，若上一代是优雅停机（会话租约已释放）或心跳早已停，立即接着跑；否则在后台观察一个心跳周期（`HEARTBEAT_MS` 加一半余量，缺省约 22 秒），心跳仍在前进就不接管并告警，没动才接管——所以 kill -9 后重启，在途运行最多晚这么久接上，服务就绪不受影响。同实例号但在新进程启动后才续上的会话租约也拿不到。
    - 迁移 Job 的模板不可修改：每次发布用新的 Job 名（例如带版本号），或先删除上一次的 Job。
 5. **验证**：`kumi_ready`、`kumi_http_requests_total{status="5xx"}`、`kumi_runs_finished_total{status="interrupted"}`（应接近 0）、`kumi_runs_reclaimed_total`（接不上而中断的失联运行，应为 0）。挂起交接的运行由新实例接着跑，计入 `kumi_runs_taken_over_total` 或启动日志「启动接管：N 个运行已接着进行」。
 6. **回滚**：重新部署上一个镜像即可（expand-only 的迁移保证旧代码能跑在新 schema 上）。
@@ -307,4 +308,4 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |
 | `kumi_http_requests_total{method,status}` / `kumi_http_request_duration_seconds` | 请求量、错误率、耗时 |
 | `kumi_sse_streams_open` | 打开着的事件流 |
-| `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_seconds` | 内存与事件循环延迟 |
+| `process_resident_memory_bytes` / `nodejs_eventloop_lag_p99_1m_seconds` | 内存与最近 1 分钟的事件循环延迟 P99（滑动窗口：10 秒一段，取各段 P99 的最大值；卡顿过去一分钟后回落，不从进程启动累计） |

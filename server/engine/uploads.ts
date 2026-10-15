@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
-import { tableFormatOf } from "./tabular";
+import { inlineTableStats, tableFormatOf } from "./tabular";
 
 export type RunFile = { name: string; mimeType: string; data: string };
 /** pending：已上传、还没随消息发出（输入框里的附件）；发出时 claimUploads 去掉这个标记 */
@@ -366,7 +366,7 @@ export async function attachmentsBlock(
   ctx: Context,
   sessionId: string,
   uploads: UploadMeta[],
-  o: { sandboxDir?: string; lazySandbox?: boolean; seenImages?: ReadonlySet<string> },
+  o: { sandboxDir?: string; lazySandbox?: boolean; seenImages?: ReadonlySet<string>; onTableStats?: (result: unknown) => void },
 ): Promise<string> {
   const lines: string[] = ["<attachments>"];
   let inlined = 0;
@@ -378,8 +378,15 @@ export async function attachmentsBlock(
       body = `（${fmtSize(u.size)}，已作为图片内容直接发给你${o.sandboxDir ? `；需要用工具处理（裁剪、转换、识别文字等）时，文件在 path 所示的沙箱路径${lazy}` : ""}）`;
     } else if (isTextLike(u) && u.size <= INLINE_MAX_BYTES && inlined + u.size <= INLINE_TOTAL_MAX_BYTES) {
       // 个人信息打码（手机号、邮箱、身份证号；shared/pii-text.ts）：内联进用户消息的文本附件与读资产的工具同一套，模型拿不到原值
-      body = maskPersonalText((await readUpload(ctx, sessionId, u.id)).bytes.toString("utf8"));
+      const { bytes } = await readUpload(ctx, sessionId, u.id);
+      body = maskPersonalText(bytes.toString("utf8"));
       inlined += u.size;
+      // 表格附件原文内联时附全表数值列统计（稳定性审查 I2：模型自己把行加起来常加错），并交给运行保护核对回答里的合计
+      const stats = inlineTableStats({ name: u.name, mimeType: u.mimeType, bytes });
+      if (stats) {
+        body += `\n${stats.text}`;
+        o.onTableStats?.(stats.result);
+      }
     } else if (o.sandboxDir) {
       body = `（${fmtSize(u.size)}，文件在 path 所示的沙箱路径${lazy}，可用 bash / read 等工具按路径处理）`;
     } else if (tableFormatOf(u)) {

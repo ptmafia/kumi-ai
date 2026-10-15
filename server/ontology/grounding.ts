@@ -3,6 +3,7 @@
 // 对不上（数字没跟口径名、写了分子分母、差额这类拼出来的数）时由运行保护补一轮，让模型按口径名重写回答。
 import { metricResultNumbers, textMetricConsistency, type MetricNumbers, type MetricVocab } from "../../shared/ontology/metric-consistency.ts";
 import { countMismatch, type CountFact, type GroupValues } from "../../shared/ontology/count-claims.ts";
+import { tableFacts, totalClaimMismatch, type TableFact } from "../../shared/table-claims.ts";
 import { basisFamilies } from "./basis.ts";
 import { measureOf, type OntologyRuntime } from "./runtime.ts";
 import { runOf } from "../engine/run-context.ts";
@@ -46,6 +47,43 @@ function groupValues(result: unknown): GroupValues | null {
 /** 回答里的计数说法与这次运行的分组结果对不上：返回按结果数出的个数；对得上或没法核对返回 null */
 export function countMismatchOfRun(reply: string, runId: string): CountFact[] | null {
   return countMismatch(reply, groupsByRun.get(runId) ?? [])?.facts ?? null;
+}
+
+/**
+ * 每次运行读到的表格统计（read_attachment / read_reference 的 columnStats，以及 @ / 附件内联时算的统计）与 query_table 的统计结果里的数：
+ * 核对回答里「合计 / 平均」的数用（稳定性审查 I2，shared/table-claims.ts）。与 noteComputed 一样记到各级父运行上；只留最近的 500 次运行。
+ */
+const tablesByRun = new Map<string, { facts: TableFact[]; pool: number[] }>();
+export function noteTableRead(runId: string, result: unknown): void {
+  const facts = tableFacts(result);
+  const pool = queryNumbers(result);
+  if (!runId || (!facts.length && !pool.length)) return;
+  const seen = new Set<string>();
+  for (let id: string | undefined = runId; id && !seen.has(id); id = runOf(id)?.parentRunId) {
+    seen.add(id);
+    const cur = tablesByRun.get(id) ?? { facts: [], pool: [] };
+    tablesByRun.set(id, { facts: [...cur.facts, ...facts].slice(-200), pool: [...cur.pool, ...pool].slice(-2000) });
+    if (tablesByRun.size > 500) tablesByRun.delete(tablesByRun.keys().next().value as string);
+  }
+}
+/** query_table 的统计结果（{ groups: [{ sum_amount: … }] }）里的数 */
+function queryNumbers(result: unknown): number[] {
+  if (!isObj(result) || !Array.isArray(result.groups)) return [];
+  return result.groups.flatMap((g) => (isObj(g) ? Object.values(g).filter((v): v is number => typeof v === "number" && Number.isFinite(v)) : []));
+}
+
+/** 回答里的合计 / 平均与这次读表的统计对不上：返回这次读到的统计（提醒里照着写）；对得上或没法核对返回 null */
+export function totalMismatchOfRun(reply: string, runId: string): TableFact[] | null {
+  const t = tablesByRun.get(runId);
+  if (!t?.facts.length) return null;
+  const bad = totalClaimMismatch(reply, t.facts, [...t.pool, ...computedPool(runId)]);
+  if (!bad) return null;
+  // 同一份表同一列读过几次只列一次
+  const seen = new Set<string>();
+  return t.facts.filter((f) => {
+    const k = `${f.source}\0${f.column}`;
+    return !seen.has(k) && !!seen.add(k);
+  });
 }
 
 /** 每次运行算过的指标结果里的分子 / 分母 / 值（核对度量名后面的数用；只留最近的 500 次运行） */

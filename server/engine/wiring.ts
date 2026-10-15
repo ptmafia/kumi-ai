@@ -65,6 +65,7 @@ import { mergeSkillLists, platformSandbox, prepareSandbox } from "./sandbox";
 import { builtinNamesFor, builtinSkillsFor, isBuiltinSkill } from "./builtin-skills";
 import { listAssets } from "../assets/repo";
 import { attachmentsBlock, claimUploads, peekPendingUploads, readUpload, saveUploads, syncUploadsToEnv, validateRunFiles, SANDBOX_UPLOADS_DIR, type RunFile, type UploadMeta } from "./uploads";
+import { noteTableRead } from "../ontology/grounding.ts";
 import { addToScope, isImageReference, referenceImage, referenceSize, referencesBlock, resolveReferences } from "./references";
 import type { LoadedAsset } from "../assets/repo";
 import { applyRunCommand, enqueueRunCommand, pollRunCommands, recordHandledCommand, waitForCommandResult } from "./commands";
@@ -1080,6 +1081,7 @@ async function driveKumiRun(
           imageIds: new Set(request.imageReferenceIds ?? []),
           supportsImages: request.supportsImages,
           sandbox: sandboxPlanned,
+          onTableStats: (r) => noteTableRead(runId, r),
         });
         request = appendBlock(request, block);
       }
@@ -1090,6 +1092,7 @@ async function driveKumiRun(
         const block = await attachmentsBlock(ctx, sessionId, request.uploads, {
           ...(sandboxPlanned ? { sandboxDir: SANDBOX_UPLOADS_DIR, lazySandbox } : {}),
           seenImages: new Set(request.imageUploadIds ?? []),
+          onTableStats: (r) => noteTableRead(runId, r),
         });
         request = appendBlock(request, block);
       }

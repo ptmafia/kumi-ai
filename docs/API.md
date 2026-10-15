@@ -541,7 +541,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | GET | /evals/golden | 范例评估集：`{ items: [{ id, name, description, cases }] }`（`name` / `description` 是中文源文案） |
 | GET / PUT | /evals/agents/:agentId/policy | 自动评估设置 `{ enabled, samplePercent, metrics?, judge? }`（改需要对 Agent 有编辑权限）。GET 另带 `defaultSetId`：这个 Agent 的默认评估集（新建时起草生成的用例写在这里；没有时 `null`），PUT 不改它 |
 | POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的测试用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
-| POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404 |
+| POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404；给的题里有重复（口径同下面的追加）只留第一条，返回值另带 `added`、`skipped` |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
 | POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集，另带 `added`、`skipped`。重复题不静默加：只差全角半角、大小写、空白、句末标点的题算同一道（`benchmarkKey`）。只加一条（含 `fromRunId`、`POST /evals/results/:id/to-set`）时与已有的题重复 409、`code: "duplicate_case"`、`details: { index, caseId }`（「评估集里已经有这道题（第 N 条）」）；导入多条时跳过与已有题或批内前面重复的，`skipped` 是跳过的条数（界面提示「已导入 N 条，跳过 M 条评估集里已有的题」） |
 | PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, expectedUi?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |

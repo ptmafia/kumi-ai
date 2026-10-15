@@ -219,15 +219,24 @@ const normalizeCases = (cases: unknown): EvalSetCase[] => {
 /** 范例评估集的列表（名称与说明是中文源文案，界面按语言显示） */
 export const listGoldenSets = () => GOLDEN_SETS.map((g) => ({ id: g.id, name: g.name, description: g.description, cases: g.cases.length }));
 
-export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[]; golden?: string }): Promise<Resource> {
+export async function createEvalSet(ctx: Context, b: { name: string; description?: string; cases?: unknown[]; golden?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   // 从范例导入：用例照抄范例（再走一遍同样的校验）
   const golden = b.golden ? goldenSet(b.golden) : undefined;
   if (b.golden && !golden) fail(404, "范例评估集不存在");
-  const cases = normalizeCases([...(golden?.cases ?? []), ...(b.cases ?? [])]);
+  const all = normalizeCases([...(golden?.cases ?? []), ...(b.cases ?? [])]);
+  // 同一题只留第一条（同 appendEvalSetCases 的 benchmarkKey 口径；稳定性 M21 复测：新建时给的题里有重复）
+  const seen = new Set<string>();
+  const cases = all.filter((c) => {
+    const key = benchmarkKey(c.input);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   const a = await createAsset(ctx, "evalset", b.name.trim().slice(0, 120), { cases, description: (b.description ?? "").slice(0, 2000) });
   const { toResource } = await import("../store");
-  return toResource(a);
+  return { ...toResource(a), added: cases.length, skipped: all.length - cases.length };
 }
 
 export async function getEvalSet(ctx: Context, id: string): Promise<Resource & { data: { cases: EvalSetCase[] } }> {

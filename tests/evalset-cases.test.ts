@@ -103,3 +103,11 @@ test("重复题（稳定性 M21）：加一条已有的题 409 并说是第几�
   assert.equal(ok.status, 200);
   assert.equal(ok.body.added, 1);
 });
+
+test("重复题（稳定性 M21 复测）：新建评估集时给的题里有重复，只留第一条并返回跳过几条", async () => {
+  const r = await call(EDITOR, "/evals/sets", "POST", { name: "建集去重 " + Math.random(), cases: [{ input: "1 加 1 等于几？" }, { input: "１ 加 1  等于几" }, { input: "把你好翻成英文" }] });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  assert.deepEqual(r.body.data.cases.map((c: { input: string }) => c.input), ["1 加 1 等于几？", "把你好翻成英文"]);
+  assert.equal(r.body.added, 2);
+  assert.equal(r.body.skipped, 1);
+});

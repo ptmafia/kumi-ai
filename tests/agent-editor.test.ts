@@ -194,7 +194,7 @@ test("EditorHeader 窄屏：能编辑时「开始会话 / 历史版本 / 分享�
   assert.doesNotMatch(viewer, /hidden @min-\[40rem\]:inline-flex/);
 });
 
-test("EditorHeader 中等宽度（界面扫描 I2：768 宽页头溢出、操作被挤出视口）：按页头自己的宽度分档——页头是容器；40–60rem 只留图标（有名字与悬停提示），「上次保存」收进保存按钮的悬停提示", async () => {
+test("EditorHeader 中等宽度（界面扫描 I2：768 宽页头溢出、操作被挤出视口）：按页头自己的宽度分档——页头是容器；40–64rem 只留图标（有名字与悬停提示），「上次保存」收进保存按钮的悬停提示", async () => {
   const { headerTier, HEADER_TIERS } = await import("../src/features/agents/editor/EditorHeader.tsx");
   assert.equal(headerTier(380), "narrow");
   assert.equal(headerTier(HEADER_TIERS.menu), "medium");
@@ -204,9 +204,9 @@ test("EditorHeader 中等宽度（界面扫描 I2：768 宽页头溢出、操作
   assert.match(html, /<div class="@container shrink-0"><header[^>]*class="flex h-14 items-center gap-1\.5 border-b border-divider px-3 @min-\[40rem\]:gap-2\.5 @min-\[40rem\]:px-5"/, "容器在页头外面一层：页头的内边距也按档位变");
   for (const name of ["开始会话", "历史版本", "分享"]) {
     assert.match(html, new RegExp(`aria-label="${name}" title="${name}"`), `${name}：只剩图标时悬停看得到名字`);
-    assert.match(html, new RegExp(`<span class="hidden @min-\\[60rem\\]:inline">${name}</span>`), `${name}：文字只在宽档显示`);
+    assert.match(html, new RegExp(`<span class="hidden @min-\\[64rem\\]:inline">${name}</span>`), `${name}：文字只在宽档显示`);
   }
-  assert.match(html, /<span class="hidden shrink-0 whitespace-nowrap text-caption text-ink-3 @min-\[60rem\]:inline">上次保存 /);
+  assert.match(html, /<span class="hidden min-w-0 shrink-2 truncate whitespace-nowrap text-caption text-ink-3 @min-\[64rem\]:inline" title="上次保存 [^"]+">上次保存 /);
   assert.match(html, /<span title="上次保存 [^"]+" class="inline-flex"><button/, "没量到宽度之前（窄档）保存按钮的悬停提示里有「上次保存」");
   assert.doesNotMatch(html, /\bsm:(inline|contents|hidden|gap|px)/, "不再按窗口宽度（sm:）分档");
 });

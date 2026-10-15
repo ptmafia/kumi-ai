@@ -24,12 +24,12 @@ import { AgentStatusPill } from "../AgentStatusPill";
  * 外层 span 的 title 只作兜底：按钮带 disabled:pointer-events-none，悬停不到它自己的 title（spec §14.1 规则 2）。
  *
  * 按页头自己的宽度分三档（容器查询，界面扫描 I2：768 宽时页头溢出、右侧操作被挤出视口）：
- *   - 宽（≥ 60rem）：「开始会话 / 历史版本 / 分享」带文字，显示「上次保存」与禁用原因；
- *   - 中（40–60rem，768 宽的窗口）：这三个只留图标（悬停与读屏仍有名字），「上次保存」收进保存按钮的悬停提示；
+ *   - 宽（≥ 64rem）：「开始会话 / 历史版本 / 分享」带文字，显示「上次保存」与禁用原因；
+ *   - 中（40–64rem，768 宽的窗口）：这三个只留图标（悬停与读屏仍有名字），「上次保存」收进保存按钮的悬停提示；
  *   - 窄（< 40rem）：这三个收进 ⋯ 菜单。菜单在页头外面（弹层），容器查询管不到，用量到的宽度决定列不列这几项。
  */
-/** 页头宽度的两个分界（与类名里的 @min-[40rem] / @min-[60rem] 一致） */
-export const HEADER_TIERS = { menu: 640, labels: 960 } as const;
+/** 页头宽度的两个分界（与类名里的 @min-[40rem] / @min-[64rem] 一致） */
+export const HEADER_TIERS = { menu: 640, labels: 1024 } as const;
 export function headerTier(width: number): "narrow" | "medium" | "wide" {
   return width < HEADER_TIERS.menu ? "narrow" : width < HEADER_TIERS.labels ? "medium" : "wide";
 }
@@ -97,10 +97,13 @@ export function EditorHeader(p: {
       </h1>
       <AgentStatusPill status={p.status} />
       {/* 中、窄两档只留名称、状态与操作：「上次保存」与禁用原因让位给名称（保存按钮的悬停提示里有） */}
-      <span className="hidden shrink-0 whitespace-nowrap text-caption text-ink-3 @min-[60rem]:inline">{saved}</span>
+      {/* 放不下时先截断它（悬停看全文），不把页头撑出横向滚动（英文的按钮文字长，1024 宽时差 50px） */}
+      <span className="hidden min-w-0 shrink-2 truncate whitespace-nowrap text-caption text-ink-3 @min-[64rem]:inline" title={saved}>
+        {saved}
+      </span>
       {/* 英文 / 日文的原因更长：可以截断（悬停看全文），收缩得比名称快，不把名称挤没 */}
       {p.canEdit && p.saveDisabledReason && (
-        <span className="hidden min-w-0 shrink-4 truncate text-caption text-ink-3 @min-[60rem]:inline" title={p.saveDisabledReason}>
+        <span className="hidden min-w-0 shrink-4 truncate text-caption text-ink-3 @min-[64rem]:inline" title={p.saveDisabledReason}>
           {p.saveDisabledReason}
         </span>
       )}
@@ -108,19 +111,19 @@ export function EditorHeader(p: {
       {p.onStart && (
         <Button variant="ghost" size="sm" className={wide} onClick={p.onStart} aria-label={t("开始会话")} title={p.dirty ? t("用已保存的配置开始会话") : t("开始会话")}>
           <MessageSquarePlus />
-          <span className="hidden @min-[60rem]:inline">{t("开始会话")}</span>
+          <span className="hidden @min-[64rem]:inline">{t("开始会话")}</span>
         </Button>
       )}
       {p.onHistory && (
         <Button variant="ghost" size="sm" className={wide} onClick={p.onHistory} aria-label={t("历史版本")} title={t("历史版本")}>
           <History />
-          <span className="hidden @min-[60rem]:inline">{t("历史版本")}</span>
+          <span className="hidden @min-[64rem]:inline">{t("历史版本")}</span>
         </Button>
       )}
       {p.onShare && (
         <Button variant="ghost" size="sm" className={wide} onClick={p.onShare} aria-label={t("分享")} title={t("分享")}>
           <Share2 />
-          <span className="hidden @min-[60rem]:inline">{t("分享")}</span>
+          <span className="hidden @min-[64rem]:inline">{t("分享")}</span>
         </Button>
       )}
       {p.canEdit && (

@@ -98,7 +98,11 @@ const DANGER_BUTTON = /\bvariant(?:=\{[^}]*|=|:\s*)["'](?:danger|danger-soft)["'
  * 文件路径 → 不需要 ConfirmDialog 的原因。只放确实命中 DANGER_BUTTON 的文件（下面的用例会检查）。
  * button.tsx 以前在这里，但 cva 的定义写的是 `danger: DANGER`，本来就不命中，豁免不起作用（修复 F3）。
  */
-const CONFIRM_EXEMPT: Record<string, string> = {};
+const CONFIRM_EXEMPT: Record<string, string> = {
+  // 删除工作空间要输入工作空间名才能确认：输入框不能放进确认框的描述（读屏会把它当描述读），回车要能提交、服务端拒绝的原因要留在弹窗里，
+  // 所以用表单对话框；按钮位置、danger 样式、删除中不能关与 ConfirmDialog 一致（tests/workspace-delete-ui.test.ts）
+  "src/features/settings/DeleteWorkspace.tsx": "输入名称确认的删除，用表单对话框代替确认框",
+};
 
 test("规则 4 的匹配器：认得出 JSX、三元表达式与 cva 几种写法，不误伤 destructive 菜单项", () => {
   for (const s of [

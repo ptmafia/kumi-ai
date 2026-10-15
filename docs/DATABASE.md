@@ -127,6 +127,9 @@ esbuild 打包，glob 字符串在打包后找不到迁移文件所在目录）�
 会话列表（`GET /sessions`，`server/engine/session-list.ts`）是 `sessions` 连上会话资产（`assets`），可见性与资产库同一套 SQL 规则
 （自己的、授权给我的、所在目录授权给我的、对全员可见的），按 `(updatedAt, id)` 倒序做游标分页；搜索是 `LOWER(name)` / `LOWER(lastPreview)`
 的 `LIKE`（转义 `% _ !`）。`lastPreview` 在每次运行开始时写入（最后一次提问的前 200 字）。
+
+**新加表要在删除工作空间里归类**（`server/workspace-delete.ts`）：删除工作空间按实体元数据逐张删——带 `workspaceId` 列的按列删（`RETAINED` 里的保留，写明理由，目前只有 `trial_claims`）；没有 `workspaceId` 的要写进 `VIA_PARENT`（经哪张父表的哪一列找到）或 `NOT_WORKSPACE_DATA`（不属于任何工作空间）。`tests/workspace-delete.test.ts` 检查每张表都归了类，并给每张表造数据核对「删的工作空间一行不剩、另一个一行不动」。平台级审计记在 `audit` 表 `workspaceId = "_platform"` 的行里（工作空间自己的审计随工作空间删除）。
+
 ### 存量 sqlite 升级注意事项
 
 只有当 `showMigrations()` 判断确实有待执行的迁移时，`initDb()` 才会在跑迁移之前对 sqlite

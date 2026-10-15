@@ -753,6 +753,13 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       );
       return send(res, (await createWorkspace(user.id, body.name, requestLocale(req), true, { ...(body.plan ? { plan: body.plan } : {}), timezone: requestTimeZone(req) })), 201);
     }
+    // 删除工作空间（server/workspace-delete.ts）：只有所有者、请求体 confirmName 与工作空间名完全一致；有运行在跑时 409。
+    // 按路径里的 id 判定，不看 x-workspace-id；API Key 不能删（先校验 Key：无效的回 401，有效的回 403）
+    if (parts[0] === "workspaces" && method === "DELETE" && parts.length === 2) {
+      if (viaApiKey) requireInteractive(await requestContext(req));
+      const { deleteWorkspace } = await import("./workspace-delete.ts");
+      return send(res, await deleteWorkspace(user.id, parts[1], await json(req, 5000), { lang: requestLocale(req), timezone: requestTimeZone(req) }));
+    }
     const ctx = await requestContext(req);
     // 计费 402 时通知所有者要知道是谁发的请求（计费 B7，server/billing/upgrade-requests.ts）
     rememberRequestContext(req, ctx);

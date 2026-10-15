@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { UserMessage, AssistantText } from "../src/features/conversation/Messages.tsx";
@@ -16,6 +17,17 @@ test("UserMessage 用用户气泡底色，保留换行", () => {
   const html = renderToStaticMarkup(h(UserMessage, { text: "第一行\n第二行", createdAt: 0 }));
   assert.match(html, /bg-user-bubble/);
   assert.match(html, /whitespace-pre-wrap/);
+});
+
+test("回答里的表格：长文字格子（商品名）标 data-long 可以换行，短的（状态、数字）不标；样式里有对应规则（演示走查：长商品名把表格右侧挤出可见范围）", () => {
+  const md = "| 排名 | 商品 | 状态 | 可售 |\n|---|---|---|---|\n| 1 | VIVAIA Regina Pro 尖头平底鞋（经典黑 · 防水再生材料 · 软底） | 在售 | 128 |";
+  const html = renderToStaticMarkup(h(AssistantText, { markdown: md, streaming: false, createdAt: 0, showTokens: false }));
+  const cells = [...html.matchAll(/<td([^>]*)>([^<]*)<\/td>/g)].map((m) => ({ attrs: m[1], text: m[2] }));
+  assert.equal(cells.length, 4, html);
+  assert.match(cells.find((c) => c.text.startsWith("VIVAIA"))!.attrs, /data-long/);
+  for (const c of cells.filter((c) => !c.text.startsWith("VIVAIA"))) assert.doesNotMatch(c.attrs, /data-long/, c.text);
+  const css = readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8");
+  assert.match(css, /\.prose-chat td\[data-long\][^{]*\{[^}]*white-space: normal/);
 });
 
 test("AssistantText 渲染 Markdown 表格；流式中没有竖线光标、文字按块淡入，操作行占位但不可见、不显示复制按钮", () => {

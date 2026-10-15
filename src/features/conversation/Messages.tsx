@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { AgentAvatar as AvatarValue } from "../../../shared/agent-avatar.ts";
 import { formatBytes, isPreviewImage } from "../../../shared/attachments";
 import { AppWindow, BookOpen, BookmarkCheck, BookmarkPlus, CornerDownRight, Download, ListPlus, RotateCcw } from "lucide-react";
@@ -311,8 +311,38 @@ const REMARK_PLUGINS = [remarkGfm];
 /** 中文全角标点挨着 ** 时的粗体（走查 12 N10）：渲染前插零宽空格，渲染后删掉 */
 const BASE_REHYPE = [rehypeStripZwsp];
 
+/** hast 节点里的纯文字（表格单元格量长短用） */
+function hastText(n: unknown): string {
+  const x = n as { type?: string; value?: unknown; children?: unknown[] } | null;
+  if (!x) return "";
+  if (x.type === "text") return String(x.value ?? "");
+  return (x.children ?? []).map(hastText).join("");
+}
+
+/** 显示宽度（中日韩全角字按 2 个半角算） */
+const cellWidth = (s: string): number => {
+  let n = 0;
+  for (const ch of s) n += /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/.test(ch) ? 2 : 1;
+  return n;
+};
+
+/**
+ * 回答里表格的长文字格子（商品名、活动名，超过 24 个半角字）可以换行（演示走查：长商品名不在第一列时整行不换，表格右侧被挤出可见范围）；
+ * 短的（数字、状态、渠道名）照旧不换行。放不下时整张表仍然横向滚动。
+ */
+export const LONG_CELL = 24;
+const tableCell =
+  (Tag: "td" | "th") =>
+  ({ node, children, ...rest }: ComponentProps<"td"> & { node?: unknown }) => (
+    <Tag {...rest} {...(cellWidth(hastText(node)) > LONG_CELL ? { "data-long": "" } : {})}>
+      {children}
+    </Tag>
+  );
+
 const markdownComponents: Components = {
-  img: ({ node: _node, src, alt, ...rest }) => {
+  td: tableCell("td"),
+  th: tableCell("th"),
+  img:({ node: _node, src, alt, ...rest }) => {
     const url = typeof src === "string" ? src : "";
     if (INLINE_IMAGE.test(url)) return <img src={url} alt={alt ?? ""} {...rest} />;
     if (!url) return null;

@@ -411,14 +411,15 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/automations` | `{ items: AutomationListItem[], counts: { all, mine, active, paused } }`：按时间的（看得到的 `automation` 资产）+ 和自己有关的自动规则。一行：`id`、`trigger`（time / condition）、`title`、`description`（每次做什么的第一行 / 规则句子去掉检查时间）、`status`（active / paused / expired / snoozed）、`pausedReason`（BuildNote）、`schedule` + `timezone`（按时间）或 `check` + `ontologyId` + `ontologyName`（按条件）、`nextAt`、`last`（最近一次：`at`、`status`、`count` / `summary`、`note`）、`createdBy`、`createdByName`、`mine`、`canManage`、`recipients`（按时间：人数） |
-| GET | `/automations/:id` | 详情：列表一行 + 按时间的 `def`（`instruction`、`schedule`、`timezone`、`recipients` 与 `recipientNames`、`saveToLibrary`、`writes`、`startsAt` / `endsAt`）、`runs`（最近 30 次：`slotAt`、`status`、`manual`、`summary`、`recipients`、`assetId` / `assetName`（存进资产库的报告）、`sessionId`（只给创建者）、`note`、`waiting`（运行在等确认））、`visibility`、`sharedWith`、`canShare`；按条件的 `ruleRuns`（同 `GET /ontology/rules/:id/runs`）。看不到 404 |
-| POST | `/automations/:id/pause` · `/resume` | 暂停 / 恢复（按时间：要编辑权限；创建者离开或只能查看时，能管理的人恢复 = 接管，改由自己的身份运行；按条件：同 `PATCH /ontology/rules/:id { status }`）→ `{ id, status, nextAt }` |
-| POST | `/automations/:id/run` | 按时间：立刻运行一次（编辑权限；以创建者身份；计入每天的额度；上一次还在跑 409）→ `{ id, runId, status }`。按条件：立刻检查一次（创建者或本体编辑者；暂停的 409「先恢复再检查」）——把这条规则的下一次检查挪到现在，由定时任务照常检查 |
-| PATCH | `/automations/:id` | 改按时间的（编辑权限）：`{ title?, instruction?, schedule?, recipients?, saveToLibrary?, endsAt? }`；按条件的 400（在对话里修改） |
-| DELETE | `/automations/:id` | 按时间：彻底删除（管理权限；定义、运行记录与定时任务一起删，存进资产库的报告保留）。按条件：同 `DELETE /ontology/rules/:id` |
+| GET | `/automations` | `{ items: AutomationListItem[], counts: { all, mine, active, paused }, attention? }`：按时间的（看得到的 `automation` 资产）+ 和自己有关的自动规则。一行：`id`、`trigger`（time / condition）、`title`、`description`（每次做什么的第一行 / 规则句子去掉检查时间）、`status`（active / paused / expired / snoozed）、`pausedReason`（BuildNote）、`schedule` + `timezone`（按时间）或 `check` + `ontologyId` + `ontologyName`（按条件）、`nextAt`、`last`（最近一次：`at`、`status`、`count` / `summary`、`note`）、`createdBy`、`createdByName`、`mine`、`canManage`、`recipients`（按时间：人数）。`attention`（只给工作空间所有者，有才带）：看不到、也没人能运行的暂停自动化（创建者降为查看者 / 离开、资产没交给能运行的人），每项只有 `id`、`title`、`createdBy`、`createdByName`、`pausedReason`、`pausedAt`——不含每次做什么 |
+| GET | `/automations/:id` | 详情：列表一行 + 按时间的 `def`（`instruction`、`schedule`、`timezone`、`recipients` 与 `recipientNames`、`saveToLibrary`、`writes`、`startsAt` / `endsAt`）、`runs`（最近 30 次：`slotAt`、`status`、`manual`、`summary`、`recipients`、`assetId` / `assetName`（存进资产库的报告）、`sessionId`（只给创建者）、`note`、`waiting`（运行在等确认））、`visibility`、`sharedWith`、`canShare`；按条件的 `ruleRuns`（同 `GET /ontology/rules/:id/runs`）。看不到 404；`attention` 里的给工作空间所有者返回只有元信息的 `{ …attention 一项, trigger: "time", status: "paused", restricted: true }` |
+| POST | `/automations/:id/pause` · `/resume` | 暂停 / 恢复（按时间：要编辑权限；创建者离开或只能查看时，能管理的人恢复 = 接管，改由自己的身份运行；已过有效期的在有效期内还有下一次时照常恢复，否则 409；`attention` 里的工作空间所有者恢复 409 `takeover_required`（先接管）；按条件：同 `PATCH /ontology/rules/:id { status }`）→ `{ id, status, nextAt }` |
+| POST | `/automations/:id/takeover` | 按时间：接管——资产所有者与运行身份换成自己，清掉「创建者离开 / 只能查看」的暂停原因（状态不变，看过要求再恢复）；原创建者 / 原所有者还在的保留查看、收到 `automation_takeover` 通知；审计 `automation.takeover`。谁能：能管理它的人（创建者不能运行它时，否则 409）；工作空间所有者（`attention` 里的）。查看者 403，看不到的 404 → `{ id, status, nextAt }` |
+| POST | `/automations/:id/run` | 按时间：立刻运行一次（编辑权限；以创建者身份；计入每天的额度——按自动化时区的本地日；上一次还在跑 409）→ `{ id, runId, status }`；没跑成（`status` 为 skipped / failed）时多 `reason`（quota / credits / member_left / viewer / start_failed / failed）与 `message`（按请求语言的一句话）。按条件：立刻检查一次（创建者或本体编辑者；暂停的 409「先恢复再检查」）——把这条规则的下一次检查挪到现在，由定时任务照常检查 |
+| PATCH | `/automations/:id` | 改按时间的（编辑权限）：`{ title?, instruction?, schedule?, recipients?, saveToLibrary?, endsAt? }`；已过有效期的延长 `endsAt` 后回到运行中（排好下一次），只改别的字段时有效期原样保留；按条件的 400（在对话里修改） |
+| DELETE | `/automations/:id` | 按时间：彻底删除（管理权限；工作空间所有者也能删 `attention` 里的，通知原创建者；定义、运行记录与定时任务一起删，存进资产库的报告保留）。按条件：同 `DELETE /ontology/rules/:id` |
 
-bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知多两种：`automation`（`data.status` done / failed / skipped、`summary`、`note`、`reportId`、创建者的带 `sessionId`）、`automation_paused`（`data.reason` failed / member_left / viewer / expired、`note`），`assetId` 是自动化 id。资产类型多 `automation`（`GET /assets?kind=automation`）。
+bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知多三种：`automation`（`data.status` done / failed / skipped / missed、`summary`、`note`（补跑完成的带「之前错过的 N 次没有补跑」）、`reportId`、创建者的带 `sessionId`）、`automation_paused`（`data.reason` failed / member_left / viewer / expired、`note`；第 3 次失败只发这一条）、`automation_takeover`（别人接管了你建的自动化；`data.deleted` 为 true 是工作空间所有者删除了它），`assetId` 是自动化 id。失败 / 跳过 / 错过 / 暂停发给资产当前所有者与创建者里还在工作空间的；没人能运行时暂停通知再发给工作空间所有者。资产类型多 `automation`（`GET /assets?kind=automation`）。
 
 ## 评审单（仅登录）
 
@@ -521,7 +522,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | POST | /links/:token/open | 登录用户打开工作空间链接，返回 `{ workspaceId, assetId, kind }` |
 | GET | /public/links/:token[/file] | 公开链接（无需登录、按 IP 限流）：内容 / 文件下载（一律 attachment） |
 | GET | /workspace/people | 工作空间成员（分享选人用，仅登录） |
-| GET | /notifications?cursor=&limit= | 站内通知，新的在前 |
+| GET | /notifications?cursor=&limit= | 站内通知，新的在前。`assetAvailable` 按「当前用户此刻能不能打开」算；打不开时 `unavailable` 写原因：`deleted`（删了 / 在回收站）、`no_access`（撤销了分享、换了角色看不到了） |
 | GET | /notifications/unread-count | 未读数 |
 | POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |
 

@@ -97,7 +97,7 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
             <th scope="col" className="px-2 py-1 text-left font-semibold break-words">
               {groupLabel || t("分组")}
             </th>
-            <th scope="col" className="px-2 py-1 text-right font-semibold break-words">
+            <th scope="col" className="w-1/3 @md/explain:w-auto px-2 py-1 text-right font-semibold break-words">
               {valueLabel}
             </th>
             {ratio && (
@@ -116,7 +116,7 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
           {rows.map((r, i) => (
             <tr key={i} className="border-t border-divider text-ink-2">
               <td className="min-w-0 px-2 py-1 break-words">{label(r)}</td>
-              <td className="w-px px-2 py-1 text-right whitespace-nowrap tabular-nums">{value(r)}</td>
+              <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{value(r)}</td>
               {ratio && (
                 <>
                   <td className={side}>{part(r, r.numerator, parts!.money?.numerator)}</td>

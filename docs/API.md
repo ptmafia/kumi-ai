@@ -498,7 +498,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录（目录不存在、在回收站里、不是目录或看不到时 404「找不到这个目录」、`code: "folder_not_found"`，界面显示「找不到这个目录」与「返回资产库」）；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
 | POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent）。同一条消息同一个人只存一份：已经存过且不在回收站时返回那一份（200），新存的是 201 |
@@ -543,7 +543,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | POST | /evals/agents/:agentId/draft-set | 新建 Agent 时起草生成的测试用例：`{ cases: [{ input (1–2000), expected? (≤ 2000) }] }`（1–20 条）。写进这个 Agent 的默认评估集——没有就新建一份（名字「「Agent 名」的测试用例」、说明「起草生成，可修改。…」，按发起人的语言），记进策略的 `defaultSetId`，不打开自动评估；已有时追加进去。用例带 `tags: ["draft"]`，评估集页标「起草生成，可修改」。要能编辑这个 Agent。审计 `eval.set.create`（`{ cases, agentId, fromDraft: true }`） |
 | POST | /evals/sets | `{ name, description?, cases?, golden? }` 新建评估集（编辑者以上）；`golden` 是范例 id（如 `interactive-ui`），用例照抄范例，不存在 404 |
 | GET / PUT | /evals/sets/:id | 读取；PUT `{ cases }` 整体替换用例（最多 500 条，导入脚本用；界面不再用它） |
-| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集 |
+| POST | /evals/sets/:id/cases | 追加用例 `{ cases }`，或把一条运行记录加进来 `{ fromRunId, expectedOutput? }`；返回整个评估集，另带 `added`、`skipped`。重复题不静默加：只差全角半角、大小写、空白、句末标点的题算同一道（`benchmarkKey`）。只加一条（含 `fromRunId`、`POST /evals/results/:id/to-set`）时与已有的题重复 409、`code: "duplicate_case"`、`details: { index, caseId }`（「评估集里已经有这道题（第 N 条）」）；导入多条时跳过与已有题或批内前面重复的，`skipped` 是跳过的条数（界面提示「已导入 N 条，跳过 M 条评估集里已有的题」） |
 | PATCH | /evals/sets/:id/cases/:caseId | 改一条用例：`{ input?, expectedOutput?, expectedTools?, context?, expectedUi?, tags? }`，不带的字段不变，空值清除；返回 `{ case }`。用例不存在 404 |
 | DELETE | /evals/sets/:id/cases/:caseId | 删一条用例，返回 `{ count }`（剩余条数）。用例不存在 404 |
 | GET | /evals/runs?agentId=&kind=&status=&cursor=&limit= | 评估任务（新的在前，游标分页）：`{ items, nextCursor, total? }`；`kind` 为 records / dataset / auto，`status` 为 running / completed / cancelled；`limit` 默认 50、最多 100 |

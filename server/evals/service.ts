@@ -255,8 +255,8 @@ export async function appendEvalSetCases(ctx: Context, id: string, add: unknown[
   return transaction(async () => {
     await lockTree(ctx.workspaceId);
     const set = await getEvalSet(ctx, id);
-    const current = set.data.cases ?? [];
-    const seen = new Map(current.map((c, i) => [benchmarkKey(c.input), i] as const));
+    const current: EvalSetCase[] = set.data.cases ?? [];
+    const seen = new Map<string, number>(current.map((c, i) => [benchmarkKey(c.input), i] as const));
     const keep: unknown[] = [];
     for (const c of add) {
       const input = (c as { input?: unknown } | null)?.input;
@@ -829,7 +829,7 @@ const baselineOfRow = (row: EvalResultRow): CaseBaseline | undefined =>
  * 闭环：一条评估结果变成评估集用例。没给期望输出时，只有这次评估通过才用这次回答当期望输出——
  * 低分回答当标准会让「正确性」奖励错误（K-16）。用例记下这次的分数，回归时逐条对比（K-18）。
  */
-export async function resultToSet(ctx: Context, resultId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
+export async function resultToSet(ctx: Context, resultId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   const row = await repo(EvalResults).findOne({ where: { id: resultId, workspaceId: ctx.workspaceId } });
   if (!row) fail(404, "评估结果不存在");
@@ -854,7 +854,7 @@ export async function resultToSet(ctx: Context, resultId: string, b: { setId: st
  * 闭环：直接把一次运行记录加入评估集。不知道这次回答好不好，所以不默认当期望输出（K-16）；
  * 这次运行评过分的话，用最近一次的分数作基线（K-18）。
  */
-export async function runToSet(ctx: Context, runId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource> {
+export async function runToSet(ctx: Context, runId: string, b: { setId: string; expectedOutput?: string }): Promise<Resource & { added: number; skipped: number }> {
   requireEdit(ctx);
   const rec = await recordOfRun(ctx, runId);
   if (!rec.input) fail(400, "这次运行没有用户输入");

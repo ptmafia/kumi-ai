@@ -44,6 +44,8 @@ import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
+import { Assumptions } from "./Assumptions";
+import { turnAssumptions } from "./assumptionView";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
@@ -331,6 +333,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const work = layout.card;
   // 最终回答的最后一段：操作行（时间、复制、存到资产库、重新生成、加入评估集）只挂在它上面，一轮一次
   const lastTextId = layout.answerIds.at(-1);
+  // 「我替你做了这些选择」（feat/trust-explain）：这一轮 compute_metric / resolve_entity 替用户做的选择，放在最终回答（没有文字时第一张卡片）上面；
+  // 只在最后一轮、运行结束、能发消息时给「改」（替用户发一句「按 xx 重算」）
+  const assumptions = useMemo(() => turnAssumptions(t.items.flatMap((i) => (i.type === "steps" ? i.steps : []))), [t.items]);
+  const assumeAt = assumptions.length && !t.running ? layout.body.find((i) => i.type === "card" || layout.answerIds.includes(i.id))?.id : undefined;
+  const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
   const who = v.bylineName ?? agent?.name ?? "Kumi";
   // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）。
@@ -577,6 +584,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         <Fragment key={i.id}>
           {/* 运行保护的提示排在停止原因前面（发生的先后），没有停止原因时排在最后 */}
           {i.id === "last-run-notice" && guardLines}
+          {i.id === assumeAt && <Assumptions items={assumptions} onAsk={assumeAsk} />}
           <MessageBoundary raw={i.type === "work" ? workTitle(work!, t.task, who) : i.type === "step_outputs" ? "" : rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
         </Fragment>
       ))}

@@ -1,0 +1,273 @@
+/**
+ * 「怎么算的」「我替你做了这些选择」（feat/trust-explain）只给界面、不改模型看到的内容：
+ * 同一组工具调用（resolve_entity / compute_metric / show_card）给模型的结果文字，和改动前逐字一致。
+ * 基准文件 tests/fixtures/trust/model-visible.json 是在改动前的代码上生成的（UPDATE_TRUST_GOLDEN=1 重新生成）；
+ * 只把每次都会变的部分（取数时间戳、对象编号、相对日期）换成占位符再比。
+ * 演示空间 v9 公共本体（tests/fixtures/ontology/demo-core-v9.json）+ 假 Shopify / Meta。sqlite / pg 都跑。
+ */
+process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
+process.env.INTEGRATION_TIMEOUT_MS = "5000";
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
+import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
+import { startFakePlatforms, FAKE_IDS, seedDouble11 } from "./helpers/fake-ad-platforms.ts";
+
+await setupTestDb("trust-model-visible");
+await import("../server/assets/hooks");
+const model = await startScriptedModel();
+const fake = await startFakePlatforms();
+const app = await startApp();
+after(async () => {
+  await stopInflightRuns();
+  await app.close();
+  await model.close();
+  await fake.close();
+  await teardownTestDb();
+});
+
+const { repo } = await import("../server/db/data-source.ts");
+const { Memberships } = await import("../server/db/entities.ts");
+const { addResource } = await import("../server/store.ts");
+const { saveDraft, getOntology, patchOntology } = await import("../server/ontology/defs.ts");
+const { publish } = await import("../server/ontology/publish.ts");
+const { loadInstanceRuntime } = await import("../server/ontology/catalog.ts");
+const { insertObject } = await import("../server/ontology/objects.ts");
+const { invalidateLiveCache } = await import("../server/ontology/live-cache.ts");
+
+const ws = app.workspace;
+const owner = (await repo(Memberships).findOneBy({ workspaceId: ws, role: "owner" }))!.userId;
+const ctx = { workspaceId: ws, userId: owner, role: "owner" as const };
+
+const REGINA = "[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ";
+const reginas = [
+  { id: "9101", handle: "boots-reginapro-black", status: "ACTIVE", qty: [1000, 1000, 583] },
+  { id: "9102", handle: "boots-reginapro-blackrubyred", status: "ACTIVE", qty: [600, 735, 2, 4] },
+  { id: "9103", handle: "boots-reginapro-brown", status: "ACTIVE", qty: [3, 50] },
+  { id: "9105", handle: "boots-reginapro-richgreygreen", status: "DRAFT", qty: [0, 0] },
+];
+const others = Array.from({ length: 30 }, (_, i) => ({ id: String(20000 + i), handle: `item-${i}`, title: `商品 ${i}`, status: "ACTIVE", qty: [i % 4, 3] }));
+const products = [...others, ...reginas.map((r) => ({ ...r, title: REGINA }))];
+fake.shopify.products.splice(0, Infinity, ...products.map((p) => ({ id: `gid://shopify/Product/${p.id}`, legacyResourceId: p.id, title: p.title, handle: p.handle, status: p.status, productType: "ブーツ", vendor: "K", createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", totalInventory: p.qty.reduce((a, b) => a + b, 0) })));
+fake.shopify.variants.splice(
+  0,
+  Infinity,
+  ...products.flatMap((p) => p.qty.map((q, i) => ({ id: `gid://shopify/ProductVariant/${p.id}${i}`, legacyResourceId: `${p.id}${i}`, title: `${22 + i}cm`, displayName: `${p.title} - ${22 + i}cm`, sku: `${p.handle}-${i}`, price: "9900", availableForSale: q > 0, inventoryQuantity: q, product: { id: `gid://shopify/Product/${p.id}`, legacyResourceId: p.id, title: p.title, handle: p.handle, status: p.status, productType: "ブーツ", tracksInventory: true, onlineStoreUrl: null, featuredMedia: null } }))),
+);
+seedDouble11(fake);
+
+const defs = fake.integrations();
+await addResource(ctx, "integration", defs.shopify.name, defs.shopify.data, defs.shopify.secret);
+await addResource(ctx, "integration", defs.meta.name, { ...defs.meta.data, slug: "meta-ads-walkthrough8" }, defs.meta.secret);
+{
+  const def = JSON.parse(readFileSync(new URL("./fixtures/ontology/demo-core-v9.json", import.meta.url), "utf8"));
+  delete def._note;
+  const cur = await getOntology(ctx, "core");
+  await saveDraft(ctx, "core", { definition: def, expectedDraftHash: cur.data.draftHash });
+  await publish(ctx, "core");
+  await patchOntology(ctx, "core", { settings: { values: { meta_account_id: FAKE_IDS.metaAccount, meta_conversion_action: "omni_purchase" }, timezone: "Asia/Shanghai", currency: "USD" } as never });
+}
+const coreId = (await getOntology(ctx, "core")).id;
+await insertObject(ctx, await loadInstanceRuntime(ws), "monthly_featured", { product: `${REGINA}（ブラック、リンク名 boots-reginapro-black）`, reason: "本月主推", start_date: "2026-10-01", end_date: "2099-12-31", source: "对话录入" });
+
+const created = async (kind: string, name: string, data: unknown, secret?: string) => {
+  const r = await app.request("/resources", "POST", { kind, name, data, ...(secret ? { secret } : {}) });
+  assert.equal(r.status, 201, r.text);
+  return r.body;
+};
+const provider = await created("provider", "Scripted", { protocol: "openai", baseUrl: model.base, model: "trust-model", contextWindow: 64000, maxRetries: 0 }, "k");
+const agent = await created("agent", "投放与库存助手", { prompt: "你是投放与库存助手", providerId: provider.id, model: "trust-model", memoryEnabled: false, status: "draft", ontology: { ids: [coreId], actions: [] } });
+const jsonOf = (content: string) => JSON.parse(content.replace(/^\[step:[^\]]+\]\s*/, ""));
+
+type Step = (prev: { id: string; content: string }[]) => { name: string; args: Record<string, unknown> };
+/** 跑一轮：每步按前面的结果给出要调的工具；返回模型看到的每个工具结果文字（和 details，给功能测试用） */
+async function runScript(input: string, steps: Step[]) {
+  const seen: { id: string; content: string }[] = [];
+  model.setScript("trust-model", (i: ScriptInput) => {
+    seen.splice(0, Infinity, ...i.toolResults);
+    const n = i.toolResults.length;
+    if (n < steps.length) {
+      const c = steps[n](i.toolResults);
+      return { calls: [{ id: `c${n}`, name: c.name, args: c.args }] };
+    }
+    return { text: "好的" };
+  });
+  invalidateLiveCache(ws);
+  fake.reset();
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  assert.equal(s.status, 201, s.text);
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input });
+  assert.equal(r.status, 201, r.text);
+  const done = await app.waitRun(r.body.runId);
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  const messages = (await app.request(`/sessions/${s.body.id}`)).body.messages as any[];
+  const details = Object.fromEntries(messages.filter((m) => m.role === "toolResult").map((m) => [m.data.toolCallId, m.data.details]));
+  return { seen: [...seen], details };
+}
+
+const oidOf = (prev: { content: string }[]) => jsonOf(prev[0].content).candidates[0]._oid;
+const NOV = { from: "2026-11-01", to: "2026-11-11" };
+const SEP = { from: "2026-09-01", to: "2026-09-30" };
+
+/** 固定的几组调用：主推（按记录直接给出）、同名按主推记录选、没加筛选自动按主推、按天的 ROAS、相对日期 + 分组 */
+const SCRIPTS: { name: string; input: string; steps: Step[] }[] = [
+  {
+    name: "featured-resolve-stock-card",
+    input: "主推商品现在库存怎么样？",
+    steps: [
+      () => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推商品现在库存怎么样？" } }),
+      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+      () => ({ name: "show_card", args: { type: "kpi", title: "主推商品可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c1#/total/value" } }] }, sources: [{ stepId: "c1" }] } }),
+    ],
+  },
+  {
+    name: "same-name-featured-pick",
+    input: `主推商品「${REGINA}」现在库存怎么样？`,
+    steps: [
+      () => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` } }),
+      (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+    ],
+  },
+  {
+    name: "featured-auto",
+    input: "主推商品现在缺货的有几款？",
+    steps: [() => ({ name: "compute_metric", args: { metric: "out_of_stock_variants", period: SEP } })],
+  },
+  {
+    name: "roas-by-day-chart",
+    input: "双 11 期间每天的 ROAS",
+    steps: [
+      () => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["date"], grain: "day" } }),
+      () => ({
+        name: "show_card",
+        args: { type: "chart", title: "双 11 每天 ROAS", data: { kind: "line", x: { key: "date", label: "日期", type: "time" }, series: [{ key: "roas", label: "ROAS" }], rows: { $ref: "c0#/rows", map: { date: "/group/date", roas: "/value" } } }, sources: [{ stepId: "c0" }] },
+      }),
+    ],
+  },
+  {
+    name: "relative-period-grouped",
+    input: "最近 7 天各广告活动的花费",
+    steps: [() => ({ name: "compute_metric", args: { metric: "spend", period: "last_7_days", groupBy: ["campaign"] } })],
+  },
+];
+
+const FIXED_DATES = new Set([SEP.from, SEP.to]);
+/** 每次都会变的：取数时间、缓存年龄、对象编号、相对日期、取数时刻 */
+function normalize(text: string): string {
+  return text
+    .replace(/"(fetchedAt|asOf|at)":\s*\d{10,}/g, '"$1":<ts>')
+    .replace(/"dataAgeSeconds":\s*\d+/g, '"dataAgeSeconds":<n>')
+    .replace(/\bo[a-z2-7]{20}\b/g, "<oid>")
+    .replace(/\d{1,2}\/\d{1,2} \d{2}:\d{2}/g, "<when>")
+    .replace(/\bontology_[0-9a-f]{32}\b/g, "<ontology>")
+    .replace(/\b20\d\d-\d\d-\d\d\b/g, (d) => (FIXED_DATES.has(d) || (d >= NOV.from && d <= NOV.to) ? d : "<date>"))
+    .replace(/这次的数是 \d+ 秒前取的/g, "这次的数是 <n> 秒前取的");
+}
+
+const GOLDEN = new URL("./fixtures/trust/model-visible.json", import.meta.url);
+
+test("模型看到的工具结果文字与改动前逐字一致（resolve_entity / compute_metric / show_card）", async () => {
+  const got: Record<string, string[]> = {};
+  for (const s of SCRIPTS) {
+    const { seen } = await runScript(s.input, s.steps);
+    assert.equal(seen.length, s.steps.length, s.name);
+    got[s.name] = seen.map((x) => normalize(x.content));
+  }
+  if (process.env.UPDATE_TRUST_GOLDEN === "1") {
+    mkdirSync(new URL("./fixtures/trust/", import.meta.url), { recursive: true });
+    writeFileSync(GOLDEN, JSON.stringify(got, null, 2) + "\n");
+    return;
+  }
+  const want = JSON.parse(readFileSync(GOLDEN, "utf8")) as Record<string, string[]>;
+  for (const name of Object.keys(want)) assert.deepEqual(got[name], want[name], name);
+});
+
+// ---------------------------------------------------------------- details 只给界面：怎么算的、替你做的选择
+const { assumptionsOf } = await import("../shared/ontology/trust.ts");
+const script = (name: string) => SCRIPTS.find((x) => x.name === name)!;
+
+test("主推商品（按记录直接给出）：resolve_entity 的 details 写按哪条记录认的；compute_metric 的 details 写口径算法、不按日期、筛选；卡片出处带「怎么算的」", async () => {
+  const s = script("featured-resolve-stock-card");
+  const { seen, details } = await runScript(s.input, s.steps);
+  const r = details.c0;
+  assert.equal(r?.kind, "resolve_trust", JSON.stringify(r));
+  assert.equal(r.featured.via, "record");
+  assert.equal(r.featured.picked[0].title, REGINA);
+  assert.equal(r.featured.picked[0].detail["商品链接名"], "boots-reginapro-black");
+  assert.equal(r.featured.record.type, "本月主推");
+  assert.equal(r.featured.record.source, "对话录入");
+  const m = details.c1;
+  assert.equal(m?.kind, "metric_trust", JSON.stringify(m));
+  assert.equal(m.period.applies, false, "库存不按日期");
+  // v9 的指标都在定义里写了时区
+  assert.equal(m.period.tzSource, "metric");
+  assert.equal(m.formula.kind, "agg");
+  assert.equal(m.formula.agg, "sum");
+  assert.equal(m.formula.measure, "可售库存");
+  assert.ok(m.formula.condition, JSON.stringify(m.formula));
+  assert.deepEqual(
+    m.filters.map((f: any) => f.title),
+    ["商品"],
+  );
+  const card = details.c2.card;
+  const e = card.sources[0].metric.explain;
+  assert.ok(e, JSON.stringify(card.sources));
+  assert.equal(e.current, true);
+  assert.equal(e.complete, true);
+  assert.deepEqual(e.filters, [{ title: "商品", values: [REGINA] }]);
+  // 这一轮替用户做的选择：按主推记录认的那件（后面按它算了）
+  const calls = [
+    { tool: "resolve_entity", args: s.steps[0]([]).args, result: seen[0].content, details: details.c0, ok: true },
+    { tool: "compute_metric", args: s.steps[1](seen).args, result: seen[1].content, details: details.c1, ok: true },
+  ];
+  assert.deepEqual(
+    assumptionsOf(calls).map((x) => x.kind),
+    ["featured"],
+  );
+});
+
+test("同名几件按主推记录选了一件：details 列出其余同名的几件（可换）", async () => {
+  const s = script("same-name-featured-pick");
+  const { details } = await runScript(s.input, s.steps);
+  const f = details.c0?.featured;
+  assert.equal(f?.via, "pick", JSON.stringify(details.c0));
+  assert.equal(f.picked[0].detail["商品链接名"], "boots-reginapro-black");
+  assert.deepEqual(
+    f.alternatives.map((x: any) => x.detail["商品链接名"]),
+    ["boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"],
+  );
+});
+
+test("用户问主推、compute_metric 没加筛选：details 写自动按主推那件算（auto）", async () => {
+  const s = script("featured-auto");
+  const { details } = await runScript(s.input, s.steps);
+  const f = details.c0?.featured;
+  assert.equal(f?.via, "auto", JSON.stringify(details.c0));
+  assert.equal(f.picked[0].title, REGINA);
+  assert.equal(f.record.type, "本月主推");
+});
+
+test("按天的 ROAS：比率口径（分子 ÷ 分母）、指标定义的时区；卡片出处带每天的结果行", async () => {
+  const s = script("roas-by-day-chart");
+  const { details } = await runScript(s.input, s.steps);
+  const m = details.c0;
+  assert.deepEqual(m?.formula, { kind: "ratio", numerator: "转化价值（平台自报）", denominator: "花费" });
+  assert.equal(m.period.applies, true);
+  assert.equal(m.period.tzSource, "metric");
+  const e = details.c1.card.sources[0].metric.explain;
+  assert.equal(e.rowCount, 11);
+  assert.equal(e.rows[0].label, "2026-11-01");
+  assert.deepEqual(e.period, { from: NOV.from, to: NOV.to });
+  assert.equal(e.grain, "day");
+});
+
+test("最近 7 天按活动分：替你选了时间（解析出的日期、时区）", async () => {
+  const s = script("relative-period-grouped");
+  const { seen, details } = await runScript(s.input, s.steps);
+  const a = assumptionsOf([{ tool: "compute_metric", args: s.steps[0]([]).args, result: seen[0].content, details: details.c0, ok: true }]);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].kind, "period");
+  assert.equal(a[0].kind === "period" && a[0].timezone, "Asia/Shanghai");
+});

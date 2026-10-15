@@ -1,0 +1,252 @@
+/**
+ * 让结果看得懂、核得了（feat/trust-explain，静态稿 kumi-mockups/trust-explain.html）：前后端共用的纯函数与类型。
+ *
+ * - 「怎么算的」：compute_metric 工具结果的 details（MetricTrustDetails，只给界面、不进模型上下文）+ 结果本身 → show_card 出处里的
+ *   MetricExplain（口径 · 范围 · 数据；没有独立核对，不写「核对」）。
+ * - 「我替你做了这些选择」：同一轮里 compute_metric / resolve_entity 的参数、结果与 details → 最多 4 条 Assumption。
+ *   只在真的替用户做了选择时出现：相对日期解析成具体日期、多个口径里按偏好 / 默认选了一个、按主推记录认了商品。
+ *
+ * 全部从工具调用的参数和服务端算出的结果确定地推出来，不让模型写；模型看到的工具结果文字不变（tests/trust-model-visible.test.ts）。
+ */
+import type { DateRange } from "./time.ts";
+
+// ---------------------------------------------------------------- compute_metric / resolve_entity 的 details
+
+/** 指标的算法（业务名，不含表达式）：比率 = 分子 ÷ 分母；简单指标 = 某类对象某个属性的合计 / 个数；派生 = 由哪些指标算出 */
+export type TrustFormula =
+  | { kind: "ratio"; numerator: string; denominator: string; multiplier?: number }
+  | { kind: "agg"; agg: string; measure: string; on: string; property?: string; /** 度量的业务说明（含筛选条件的人话） */ condition?: string }
+  | { kind: "derived"; parts: string[] };
+
+/** 主推这类背景记录（业务数据原样） */
+export type TrustRecord = { title: string; type: string; from?: string; to?: string; source?: string };
+export type TrustObject = { oid: string; title: string; type: string; detail?: Record<string, unknown> };
+/**
+ * 按主推记录认的对象：record = resolve_entity 直接按记录给出；pick = 同名几件里按记录选了一件；
+ * auto = 用户问主推、compute_metric 没加筛选，自动换成主推那件；filter = 筛选写的是主推记录，换成它关联的对象
+ */
+export type TrustFeatured = { via: "record" | "pick" | "auto" | "filter"; record?: TrustRecord; picked: TrustObject[]; alternatives: TrustObject[] };
+/** 口径族里替用户选了一个：memory 个人记忆里的偏好 · skipped 用户跳过了选择 · nobody 没人能回答 · doc 按资产里写的标准 */
+export type TrustBasis = { why: "memory" | "skipped" | "nobody" | "doc"; term: string; chosen: { name: string; label: string }; alternatives: { name: string; label: string }[] };
+
+export type MetricTrustDetails = {
+  kind: "metric_trust";
+  v: 1;
+  formula?: TrustFormula;
+  period: {
+    /** 模型传的期间：预设名（last_7_days…）或 { from, to } */
+    arg: string | DateRange;
+    /** 期间对这个指标有没有用（库存这类「现在的数」不按日期） */
+    applies: boolean;
+    weekStart: "monday" | "sunday";
+    /** 用户说「上周」、模型传了最近 7 天：已改成上一个自然周 */
+    weekFixed?: true;
+    /** 时区从哪来：指标定义 / 本体设置 / 没设置（UTC） */
+    tzSource: "metric" | "ontology" | "default";
+  };
+  /** 这次的筛选（维度标题 + 原始值；对象编号在出处里换成名字） */
+  filters?: { key: string; title: string; values: string[] }[];
+  featured?: TrustFeatured;
+  basis?: TrustBasis;
+};
+export type ResolveTrustDetails = { kind: "resolve_trust"; v: 1; featured: TrustFeatured };
+
+const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === "object" && !Array.isArray(x);
+export const isMetricTrust = (x: unknown): x is MetricTrustDetails => isObj(x) && x.kind === "metric_trust" && x.v === 1 && isObj(x.period);
+export const isResolveTrust = (x: unknown): x is ResolveTrustDetails => isObj(x) && x.kind === "resolve_trust" && x.v === 1 && isObj(x.featured);
+
+/** 筛选值 → 字符串列表（"<oid>"、["a","b"]、{ in: [...] }、{ eq: x }） */
+export function filterValueList(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(String);
+  if (isObj(v)) {
+    if (Array.isArray(v.in)) return v.in.map(String);
+    if (v.eq !== undefined) return [String(v.eq)];
+    return [];
+  }
+  return v === null || v === undefined ? [] : [String(v)];
+}
+
+// ---------------------------------------------------------------- 「怎么算的」（show_card 出处里）
+
+export type ExplainRow = { label: string; value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
+export type MetricExplain = {
+  formula?: TrustFormula;
+  /** 期间（对这个指标有用时） */
+  period?: DateRange & { arg?: string; weekFixed?: true };
+  /** 现在的数（库存这类，不按日期） */
+  current?: true;
+  timezone?: string;
+  grain?: string;
+  /** 分组维度的标题 */
+  groupBy?: string[];
+  filters?: { title: string; values: string[] }[];
+  featured?: TrustFeatured;
+  /** 取全了：没被截断、没有来源失败 */
+  complete: boolean;
+  coverage?: { rows: number; ratio: number | null; through?: string; reason?: string };
+  /** 这次失败、结果里不含的来源 */
+  failedSources?: string[];
+  /** 短期缓存：数据是多少秒前取的 */
+  cacheAgeSeconds?: number;
+  /** 参与计算的结果行（按天 / 按分组；最多 EXPLAIN_ROWS_MAX 行） */
+  rows?: ExplainRow[];
+  rowCount?: number;
+  format?: string;
+  currency?: string;
+  /** 分子、分母的叫法（结果行表格的列名） */
+  parts?: { numerator: string; denominator: string };
+};
+
+export const EXPLAIN_ROWS_MAX = 30;
+
+/** 结果行的分组值 → 一段文字（对象写标题，日期原样，多个维度用 · 连） */
+function groupLabel(g: unknown): string {
+  if (!isObj(g)) return "";
+  return Object.values(g)
+    .map((v) => (isObj(v) ? String(v.title ?? v.id ?? "") : v === null || v === undefined ? "—" : String(v)))
+    .join(" · ");
+}
+
+/**
+ * compute_metric 的结果（模型看到的那份 JSON 解析后）+ details → 「怎么算的」。titleOf：对象编号 → 名字（本会话 resolve_entity / query_objects 的结果里有的）。
+ * 结果不是指标结果时返回 null。
+ */
+export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: string) => string | undefined = () => undefined): MetricExplain | null {
+  if (!isObj(value) || !isObj(value.metric) || !isObj(value.period)) return null;
+  const t = isMetricTrust(trust) ? trust : null;
+  const applies = t ? t.period.applies : true;
+  const coverage = isObj(value.coverage) ? value.coverage : null;
+  const failed = Array.isArray(value.sourceErrors) ? value.sourceErrors.map((e: any) => String(e?.source ?? "")).filter(Boolean) : [];
+  const rows = Array.isArray(value.rows) ? (value.rows as any[]) : [];
+  const groupTitles = isObj(value.groupByTitles) ? value.groupByTitles : {};
+  const groupBy = Array.isArray(value.groupBy) ? (value.groupBy as unknown[]).map((g) => String(groupTitles[String(g)] ?? g)) : [];
+  const f = t?.formula;
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : x === null ? null : undefined);
+  const out: MetricExplain = {
+    ...(f ? { formula: f } : {}),
+    ...(applies && typeof value.period.from === "string" ? { period: { from: value.period.from, to: String(value.period.to), ...(t && typeof t.period.arg === "string" ? { arg: t.period.arg } : {}), ...(t?.period.weekFixed ? { weekFixed: true as const } : {}) } } : { current: true as const }),
+    ...(typeof value.timezone === "string" ? { timezone: value.timezone } : {}),
+    ...(typeof value.grain === "string" ? { grain: value.grain } : {}),
+    ...(groupBy.length ? { groupBy } : {}),
+    ...(t?.filters?.length
+      ? {
+          filters: t.filters.map((x) => ({
+            title: x.title,
+            values: x.values.map((v) => titleOf(v) ?? t.featured?.picked.find((p) => p.oid === v)?.title ?? v),
+          })),
+        }
+      : {}),
+    ...(t?.featured ? { featured: t.featured } : {}),
+    complete: value.truncated !== true && !failed.length,
+    ...(value.truncated === true && coverage ? { coverage: { rows: Number(coverage.rows) || 0, ratio: typeof coverage.ratio === "number" ? coverage.ratio : null, ...(typeof coverage.through === "string" ? { through: coverage.through } : {}), ...(typeof coverage.reason === "string" ? { reason: coverage.reason } : {}) } } : {}),
+    ...(failed.length ? { failedSources: failed } : {}),
+    ...(typeof value.dataAgeSeconds === "number" ? { cacheAgeSeconds: value.dataAgeSeconds } : {}),
+    ...(typeof value.metric.format === "string" ? { format: value.metric.format } : {}),
+    ...(typeof value.currency === "string" ? { currency: value.currency } : {}),
+    ...(f?.kind === "ratio" ? { parts: { numerator: f.numerator, denominator: f.denominator } } : {}),
+  };
+  // 按天 / 按分组的结果行（单个数没有分组时就一行合计，不列）
+  if (rows.length && (groupBy.length || rows.length > 1)) {
+    out.rowCount = rows.length;
+    out.rows = rows.slice(0, EXPLAIN_ROWS_MAX).map((r) => {
+      const n = num(r.numerator);
+      const d = num(r.denominator);
+      return { label: groupLabel(r.group), value: num(r.value) ?? null, ...(n !== undefined ? { numerator: n } : {}), ...(d !== undefined ? { denominator: d } : {}), ...(typeof r.currency === "string" ? { currency: r.currency } : {}) };
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 「我替你做了这些选择」
+
+/** 算作「替你选了时间」的期间预设：滚动的最近 N 天（不含今天）、本周 / 上周（一周从哪天起）、本月（到今天为止） */
+export function periodIsChoice(arg: unknown): arg is string {
+  if (typeof arg !== "string") return false;
+  if (arg === "this_week" || arg === "last_week" || arg === "this_month") return true;
+  const m = /^last_(\d{1,3})_days$/.exec(arg);
+  return !!m && Number(m[1]) >= 2;
+}
+/** 改时间时给的几个选项（按顺序，去掉当前这个） */
+export const PERIOD_OPTIONS = ["last_7_days", "last_14_days", "last_30_days", "last_week", "this_month"] as const;
+/** 这个预设含不含今天（最近 N 天不含；本周、本月到今天为止） */
+export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_days$/.test(arg) ? false : arg === "this_week" || arg === "this_month" ? true : null);
+
+export type Assumption =
+  | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
+  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; options: string[] }
+  | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] };
+
+/** 一次工具调用（界面上的步骤）：结果是模型看到的那段文字（开头可能有 [step:…]），details 只给界面 */
+export type TrustCall = { tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
+
+export const ASSUMPTIONS_MAX = 4;
+
+function parseResult(text: string | undefined): Record<string, any> | null {
+  if (!text) return null;
+  try {
+    const v = JSON.parse(text.replace(/^\[step:[^\]]+\]\s*/, ""));
+    return isObj(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 一次调用的参数里用到了哪些对象编号（compute_metric 的 filters、query_objects 的 where） */
+function oidsUsed(c: TrustCall): Set<string> {
+  const out = new Set<string>();
+  const take = (o: unknown) => {
+    if (!isObj(o)) return;
+    for (const v of Object.values(o)) for (const s of filterValueList(v)) out.add(s);
+  };
+  take(c.args.filters);
+  take(c.args.where);
+  return out;
+}
+
+/**
+ * 这一轮替用户做的选择（最多 4 条，口径 → 认成的对象 → 时间）。同一件事只写一次；没有选择时是空数组。
+ * 按主推记录认的对象只在后面真的按它算了（筛选里用了它的编号）时才算。
+ */
+export function assumptionsOf(calls: TrustCall[]): Assumption[] {
+  const ok = calls.filter((c) => c.ok);
+  const metrics = ok.filter((c) => c.tool === "compute_metric").map((c) => ({ c, trust: isMetricTrust(c.details) ? c.details : null, value: parseResult(c.result) }));
+  const used = new Set(ok.flatMap((c) => (c.tool === "compute_metric" || c.tool === "query_objects" ? [...oidsUsed(c)] : [])));
+  const basis: Assumption[] = [];
+  const featured: Assumption[] = [];
+  const period: Assumption[] = [];
+  const seen = new Set<string>();
+  const add = (list: Assumption[], a: Assumption) => {
+    if (seen.has(a.key)) return;
+    seen.add(a.key);
+    list.push(a);
+  };
+  for (const { trust, value } of metrics) {
+    if (!trust || !value) continue;
+    if (trust.basis) add(basis, { kind: "basis", key: `basis:${trust.basis.term}:${trust.basis.chosen.name}`, term: trust.basis.term, chosen: trust.basis.chosen.label, why: trust.basis.why, options: trust.basis.alternatives.map((a) => a.label) });
+    if (trust.featured?.picked.length) {
+      const f = trust.featured;
+      add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
+    }
+    const arg = trust.period.arg;
+    if (trust.period.applies && (periodIsChoice(arg) || trust.period.weekFixed) && typeof arg === "string" && isObj(value.period))
+      add(period, {
+        kind: "period",
+        key: `period:${arg}:${value.period.from}:${value.period.to}`,
+        arg,
+        from: String(value.period.from),
+        to: String(value.period.to),
+        ...(typeof value.timezone === "string" ? { timezone: value.timezone } : {}),
+        tzSource: trust.period.tzSource,
+        weekStart: trust.period.weekStart,
+        ...(trust.period.weekFixed ? { weekFixed: true as const } : {}),
+        options: PERIOD_OPTIONS.filter((p) => p !== arg),
+      });
+  }
+  for (const c of ok) {
+    if (c.tool !== "resolve_entity" || !isResolveTrust(c.details)) continue;
+    const f = c.details.featured;
+    if (!f.picked.length || !f.picked.some((p) => used.has(p.oid))) continue;
+    add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
+  }
+  return [...basis, ...featured, ...period].slice(0, ASSUMPTIONS_MAX);
+}

@@ -18,6 +18,7 @@ import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { displayName, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import { measureOf, type OntologyRuntime, type RuntimeMetric } from "./runtime.ts";
 import type { ToolContext } from "../engine/tools.ts";
+import type { TrustBasis } from "../../shared/ontology/trust.ts";
 
 export type BasisVariant = {
   /** 指标全名 */
@@ -370,7 +371,15 @@ export async function rememberBasis(tc: ToolContext, rt: OntologyRuntime, f: Bas
   }
 }
 
-export type BasisGate = { blocked: { needsBasis: true; term: string; question: { title: string; form: Record<string, unknown> }; note: string } } | { note: string };
+/** trust：替用户选了口径（按记忆里的偏好、用户跳过、没人能回答、按资产里的标准）——只给界面的「我替你做了这些选择」 */
+export type BasisGate = { blocked: { needsBasis: true; term: string; question: { title: string; form: Record<string, unknown> }; note: string } } | { note: string; trust?: TrustBasis };
+
+/** 族里替用户选了 metric 这个口径：选中的与其余能换的口径（口径名） */
+function basisTrust(f: BasisFamily, metric: string, why: TrustBasis["why"]): TrustBasis | undefined {
+  const chosen = f.variants.find((v) => v.name === metric);
+  if (!chosen) return undefined;
+  return { why, term: f.term, chosen: { name: chosen.name, label: chosen.label }, alternatives: f.variants.filter((v) => v.name !== metric).map((v) => ({ name: v.name, label: v.label })) };
+}
 
 /**
  * compute_metric 的口径闸：这个指标有多个口径、用户没指明时不算，返回现成的提问；能算时返回写进 answerNotes 的一句。
@@ -386,13 +395,17 @@ export async function basisGate(tc: ToolContext, rt: OntologyRuntime, metricName
     // 问的是资产里写的标准（「按复盘里的及格线」）：资产里一般写明了口径，照资产的口径算，不再问（门槛 B04 / I01）
     const { docIntent } = await import("./scene-ask.ts");
     // i18n-ignore：给模型看的说明
-    if (docIntent(tc.userText)) return { note: `用户问的是资产里写的标准：按资产里写明的口径算（资产没写就按「${f.variants.find((v) => v.name === f.fallback)?.label}」并写明）` };
+    if (docIntent(tc.userText)) {
+      const trust = basisTrust(f, metricName, "doc");
+      return { note: `用户问的是资产里写的标准：按资产里写明的口径算（资产没写就按「${f.variants.find((v) => v.name === f.fallback)?.label}」并写明）`, ...(trust ? { trust } : {}) };
+    }
     return { blocked: { needsBasis: true, term: f.term, question: basisQuestion([f], i.lang), note: blockedNote(f) } };
   }
   // 卡片上的选择只管这一次（会话里接着问也按它）；用户明确说了「以后都按这个」才写进个人记忆（稳定性 S1：一次性选择被写成长期偏好）
   const chosen = r.kind === "answered" ? r.metric : r.kind === "said" && r.metrics.length === 1 ? r.metrics[0] : null;
   const remembered = chosen === metricName && persistIntent(tc.userText) ? await rememberBasis(tc, rt, f, metricName, i.lang, i.memories) : null;
-  return { note: resolvedNote(f, r, metricName, i.lang, remembered) };
+  const trust = r.kind === "memory" || r.kind === "skipped" || r.kind === "nobody" ? basisTrust(f, metricName, r.kind) : undefined;
+  return { note: resolvedNote(f, r, metricName, i.lang, remembered), ...(trust ? { trust } : {}) };
 }
 
 /**

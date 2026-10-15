@@ -1,0 +1,149 @@
+/**
+ * 卡片出处的「怎么算的」（feat/trust-explain，静态稿 kumi-mockups/trust-explain.html）：口径 · 范围 · 数据三行的文字（纯函数，便于测试）。
+ * 数据来自 show_card 出处的 metric.explain（compute_metric 结果 + 只给界面的 details，shared/ontology/trust.ts）。
+ * 没有独立核对的结果，所以不写「核对」这一行；技术标识只放最底下一行灰字。loc 默认是界面语言（测试里可以指定）。
+ */
+import type { CardSourceInfo } from "../../../shared/cards/types";
+import type { MetricExplain, TrustFormula } from "../../../shared/ontology/trust.ts";
+import { perspectiveLabel } from "../../../shared/ontology/labels.ts";
+import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
+import { locale } from "@/lib/i18n";
+
+type Metric = NonNullable<CardSourceInfo["metric"]>;
+const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
+
+/** 2026-10-08 → 10/8（不是今年的带年份） */
+export function shortDate(ymd: string, loc: Locale = locale(), now = Date.now()): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const sameYear = Number(m[1]) === new Date(now).getUTCFullYear();
+  try {
+    return new Intl.DateTimeFormat(LOCALE_TAG[loc], { ...(sameYear ? {} : { year: "numeric" }), month: "numeric", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+  } catch {
+    return ymd;
+  }
+}
+
+/** 时区的叫法（Asia/Shanghai → 中国标准时间 / China Standard Time）；认不出时原样 */
+export function timeZoneName(tz: string, loc: Locale = locale()): string {
+  try {
+    const part = new Intl.DateTimeFormat(LOCALE_TAG[loc], { timeZone: tz, timeZoneName: "long" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName");
+    return part?.value || tz;
+  } catch {
+    return tz;
+  }
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86_400_000) + 1;
+
+/** 10/8–10/14（7 天） */
+export function periodRange(p: { from: string; to: string }, loc: Locale = locale()): string {
+  if (p.from === p.to) return shortDate(p.from, loc);
+  return translate(loc, msg("{from}–{to}（{n} 天）"), { from: shortDate(p.from, loc), to: shortDate(p.to, loc), n: daysBetween(p.from, p.to) });
+}
+
+const AGG: Record<string, string> = {
+  sum: msg("{metric} = 「{on}」的「{property}」之和"),
+  avg: msg("{metric} = 「{on}」的「{property}」平均值"),
+  min: msg("{metric} = 「{on}」的「{property}」最小值"),
+  max: msg("{metric} = 「{on}」的「{property}」最大值"),
+  count_distinct: msg("{metric} = 「{on}」的「{property}」有几种"),
+};
+
+/** 口径的算法：「ROAS = 转化价值 ÷ 花费」「可售库存 = 「商品款式」的「可售数量」之和」 */
+export function formulaText(f: TrustFormula, metric: string, loc: Locale = locale()): string {
+  if (f.kind === "ratio") return translate(loc, f.multiplier === 100 ? msg("{metric} = {numerator} ÷ {denominator} × 100") : msg("{metric} = {numerator} ÷ {denominator}"), { metric, numerator: f.numerator, denominator: f.denominator });
+  if (f.kind === "derived") return translate(loc, msg("{metric} 由 {parts} 算出"), { metric, parts: list(f.parts, loc) });
+  if (f.agg === "count" || !f.property) return translate(loc, msg("{metric} = 「{on}」的个数"), { metric, on: f.on });
+  return translate(loc, AGG[f.agg] ?? msg("{metric} = 按「{on}」的「{property}」汇总"), { metric, on: f.on, property: f.property });
+}
+
+/** 口径这一行算法后面的那半句：数是谁报的（平台口径 / 自有口径）+ 度量或指标的业务说明 */
+export function basisSentence(m: Metric, loc: Locale = locale()): string {
+  const who =
+    m.perspective === "platform"
+      ? translate(loc, msg("数字是平台自己报的（{label}）"), { label: perspectiveLabel(m, loc) })
+      : translate(loc, msg("按我们自己的数据算（{label}）"), { label: perspectiveLabel(m, loc) });
+  const f = m.explain?.formula;
+  const why = f?.kind === "agg" && f.condition ? f.condition : m.summary;
+  // i18n-ignore：句号按语言（中日「。」、英文「. 」）
+  return why ? `${who}${loc === "en" ? ". " : "。"}${why}` : who;
+}
+
+const GRAIN: Record<string, string> = { day: msg("每天一行"), week: msg("每周一行"), month: msg("每月一行") };
+
+/** 范围这一行：期间（或「现在的数」）、时区、分组、筛选 */
+export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
+  const out: string[] = [];
+  if (e.current) out.push(translate(loc, msg("现在的数（不按日期）")));
+  else if (e.period) out.push(periodRange(e.period, loc));
+  if (e.grain && GRAIN[e.grain]) out.push(translate(loc, GRAIN[e.grain]));
+  if (e.timezone && !e.current) out.push(timeZoneName(e.timezone, loc));
+  if (e.groupBy?.length) out.push(translate(loc, msg("按「{dims}」分组"), { dims: list(e.groupBy, loc) }));
+  const featured = e.featured?.picked.length ? e.featured : null;
+  if (featured) out.push(translate(loc, msg("按「{record}」记录只算「{title}」"), { record: featured.record?.type ?? "", title: list(featured.picked.map((p) => p.title), loc) }));
+  for (const f of e.filters ?? []) {
+    if (featured && f.values.every((v) => featured.picked.some((p) => p.oid === v || p.title === v))) continue;
+    out.push(translate(loc, msg("只算{title}「{values}」"), { title: f.title === "segment" ? translate(loc, msg("分群")) : f.title, values: list(f.values, loc) }));
+  }
+  if (!featured && !e.filters?.length) out.push(translate(loc, msg("没有别的筛选")));
+  return out;
+}
+
+/** 时间 → 11:58（不是今天的带日期） */
+export function clock(ms: number, loc: Locale = locale(), now = Date.now()): string {
+  const d = new Date(ms);
+  const today = new Date(now).toDateString() === d.toDateString();
+  try {
+    return new Intl.DateTimeFormat(LOCALE_TAG[loc], { ...(today ? {} : { month: "numeric", day: "numeric" }), hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+  } catch {
+    return d.toISOString();
+  }
+}
+
+/** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null */
+export function incompleteText(m: Metric, loc: Locale = locale()): string | null {
+  const e = m.explain;
+  if (!e) return m.truncated ? translate(loc, msg("没取全，数字偏小")) : null;
+  if (e.complete) return null;
+  const parts: string[] = [];
+  const c = e.coverage;
+  if (c) {
+    const rows = c.rows.toLocaleString(LOCALE_TAG[loc]);
+    if (c.reason === "partial") parts.push(translate(loc, msg("没取全：有一部分数据这次没取到，数字偏小")));
+    else if (c.reason === "deadline" && c.ratio) parts.push(translate(loc, msg("没取全：时限内只取到约 {percent}（{rows} 条），数字偏小"), { percent: `${Math.round(c.ratio * 100)}%`, rows }));
+    else if (c.through) parts.push(translate(loc, msg("没取全：只覆盖到 {through}，数字偏小"), { through: shortDate(c.through, loc) }));
+    else parts.push(translate(loc, msg("没取全：只取到 {rows} 条，数字偏小"), { rows }));
+  } else if (m.truncated) parts.push(translate(loc, msg("没取全，数字偏小")));
+  if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
+  return parts.length ? parts.join(translate(loc, msg("；"))) : null;
+}
+
+/** 数据这一行：从哪取的、什么时候取的、取全了没有、是不是缓存 */
+export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): { text: string; warn: string | null } {
+  const parts: string[] = [];
+  if (m.mode === "live") {
+    parts.push(m.platforms.length ? translate(loc, msg("实时从 {platforms} 取"), { platforms: list(m.platforms, loc) }) : translate(loc, msg("实时取")));
+    if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
+  } else {
+    parts.push(translate(loc, msg("团队维护的数据")));
+    if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
+  }
+  const warn = incompleteText(m, loc);
+  if (!warn && m.explain?.complete) parts.push(translate(loc, msg("取全了")));
+  if (m.explain?.cacheAgeSeconds !== undefined) parts.push(translate(loc, msg("{n} 秒前取的，2 分钟内同样的问题直接复用"), { n: m.explain.cacheAgeSeconds }));
+  return { text: parts.join(" · "), warn };
+}
+
+/** 最底下一行灰字：技术标识（指标名、口径版本、本体版本、时区标识） */
+export function techLine(m: Metric, loc: Locale = locale()): string {
+  return [
+    translate(loc, msg("技术细节：指标 {name}"), { name: m.name }),
+    translate(loc, msg("口径 v{v}"), { v: m.version }),
+    ...(m.ontologyV ? [translate(loc, msg("本体 v{v}"), { v: m.ontologyV })] : []),
+    ...(m.explain?.timezone ? [m.explain.timezone] : []),
+  ].join(" · ");
+}
+
+/** 出处那一行要不要变成提醒色：有指标没取全 */
+export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric && incompleteText(s.metric) !== null);

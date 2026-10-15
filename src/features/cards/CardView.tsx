@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type ComponentType } from "react";
+import { lazy, Suspense, useId, useMemo, useState, type ComponentType } from "react";
 import { AlertTriangle, Bookmark, BookmarkCheck, ClipboardList, ExternalLink, MoreHorizontal } from "lucide-react";
 import { isReviewableCard, isServerReviewCard } from "../../../shared/reviews";
 import type { CardActionState } from "../../../shared/card-action";
@@ -26,6 +26,8 @@ import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
+import { anyIncomplete } from "./explain";
+import { ExplainPanel } from "./ExplainPanel";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -114,6 +116,10 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
     }
   };
   const showSources = !degraded && card.sources.length > 0;
+  // 「怎么算的」（feat/trust-explain）：出处里有本体指标时，出处那一行加开关，默认收起，展开在卡片底部
+  const canExplain = showSources && card.sources.some((s) => !!s.metric);
+  const [explaining, setExplaining] = useState(false);
+  const explainId = useId();
   // 要先选择才能点的按钮：不可点的原因写成一行字（docs/ui-patterns.md「状态」），不只放在 title 里
   const pickFirst = actions.find((a) => a.requires === "selection" && !state.selected?.length);
   const pickHint = pickFirst ? t("先在卡片上选择，再点「{label}」", { label: pickFirst.label }) : null;
@@ -187,7 +193,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       )}
       {(showSources || actions.length > 0) && (
         <footer data-sticky-actions={sticky ? "" : undefined} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5", sticky && "sticky bottom-0 rounded-b-lg bg-surface")}>
-          {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} />}
+          {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} explain={canExplain ? { open: explaining, toggle: () => setExplaining((x) => !x), controls: explainId } : undefined} />}
           {pickHint && <p className="m-0 min-w-0 flex-1 basis-40 text-caption text-ink-3">{pickHint}</p>}
           {actions.length > 0 && (
             <div className={cn("flex flex-wrap items-center gap-2", !showSources && "ml-auto")}>
@@ -220,6 +226,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           )}
         </footer>
       )}
+      {canExplain && explaining && <ExplainPanel id={explainId} sources={card.sources} onOpenStep={env.onOpenStep} />}
       {naming && (
         <NameDialog
           title={t("存到资产库")}
@@ -239,14 +246,18 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
  * 「来源：A、B」：每个出处可以点，滚到会话里对应的步骤；本体指标的出处点开只读的指标抽屉看口径（抽屉里「查看步骤」再滚到步骤）。本体指标的出处按界面语言写口径「ROAS（平台口径）· 平台口径 v1 · 实时 · 含 Meta、Google Ads」，
  * 悬停看口径一句话；标了自有口径指标名却引用平台自报字段的出处加「平台口径」；结果被截断、含多个币种时下面另起一行提示。
  */
-function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void }) {
+function Sources({ sources, onOpen, explain }: { sources: CardSourceInfo[]; onOpen?: (stepId: string) => void; explain?: { open: boolean; toggle: () => void; controls: string } }) {
   const [before, after] = t("来源：{sources}", { sources: "\u0000" }).split("\u0000");
   const sep = joinList(["", ""]);
   const notes = sourceNotes(sources);
   const [metric, setMetric] = useState<(MetricDrawerTarget & { stepId: string }) | null>(null);
+  // 数据没取全：出处这一行本身变成提醒色，不用展开也看得到（下面一行写取到多少）
+  const incomplete = anyIncomplete(sources);
   return (
     <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-      <p className="m-0 text-caption break-words text-ink-3">
+      <div className="flex min-w-0 items-baseline justify-between gap-x-3 gap-y-1">
+      <p data-card-sources className={cn("m-0 min-w-0 text-caption break-words", incomplete ? "text-warn-fg" : "text-ink-3")}>
+        {incomplete && <span className="font-semibold">{t("没取全")} · </span>}
         {before}
         {uniqueSources(sources).map((s, i) => {
           const label = sourceLabel(s);
@@ -257,7 +268,7 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
             <span key={s.stepId}>
               {i > 0 && sep}
               {open ? (
-                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className="relative hit-area rounded-xs text-ink-2 underline decoration-border-strong underline-offset-2 outline-none hover:text-ink focus-visible:shadow-focus">
+                <button type="button" title={hint} onClick={open} data-card-source={target ? "metric" : "step"} className={cn("relative hit-area rounded-xs underline decoration-border-strong underline-offset-2 outline-none focus-visible:shadow-focus", incomplete ? "text-warn-fg" : "text-ink-2 hover:text-ink")}>
                   {label}
                 </button>
               ) : (
@@ -270,6 +281,12 @@ function Sources({ sources, onOpen }: { sources: CardSourceInfo[]; onOpen?: (ste
         })}
         {after}
       </p>
+      {explain && (
+        <button type="button" aria-expanded={explain.open} aria-controls={explain.controls} onClick={explain.toggle} data-card-explain-toggle className="relative hit-area shrink-0 rounded-xs text-caption whitespace-nowrap text-accent-ink outline-none hover:underline focus-visible:shadow-focus">
+          {explain.open ? t("收起「怎么算的」") : t("怎么算的")}
+        </button>
+      )}
+      </div>
       {notes.map((n) => (
         <p key={n} className="m-0 flex items-start gap-1 text-caption break-words text-warn-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3 shrink-0" />

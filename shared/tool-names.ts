@@ -59,7 +59,6 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "apply_platform_pack",
   "setup_external_signals",
   "collect_external_signals",
-  "find_background_info",
   "read_weekly_report",
   "propose_type_from_data",
   "propose_mapping",
@@ -80,11 +79,9 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "create_scenario",
   "start_review",
   "run_skill_script",
-  // 背景信息（server/ontology/context/tools.ts）与外部信号（server/ontology/signals/tools.ts）
+  // 背景信息（server/ontology/context/tools.ts；find_context 是查背景信息的唯一入口，外部事件也在里面）
   "define_context_type",
   "record_context",
   "sync_context",
   "find_context",
-  "setup_external_signals",
-  "collect_external_signals",
 ]);

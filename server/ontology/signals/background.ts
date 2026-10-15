@@ -1,7 +1,7 @@
 // 背景信息（通用接口）：带「时间 + 关联（地区 / 关键词）+ 来源」的团队维护类型——外部事件（天气、节假日、热点）只是其中一种，
 // 用户新建的背景信息类型（竞品新品、门店活动、行业新闻……）同样能被采集写入、被 Kumi 按时间 / 地区 / 关联检索并注明出处。
 //
-// 一个类型算「背景信息」：团队维护（origin native）、有时间（事件时间或日期属性）、有标题。各字段的「角色」按属性名认
+// 一个类型算「背景信息」：团队维护（origin native）、事件型（kind event）、有时间（事件时间或日期属性）、有标题。各字段的「角色」按属性名认
 // （backgroundRoles；属性名用约定写法即可，不用额外配置）：
 //   time  事件时间 / 开始日期（timeProperty，否则 start_date / date / 第一个日期属性）
 //   end   结束日期（end_date / end / until）            summary 摘要（summary / description / content / detail / note）
@@ -131,7 +131,8 @@ const DATE = new Set(["date", "datetime"]);
 
 /** 这个类型能不能当背景信息、各字段是哪个属性；不能返回 null */
 export function backgroundRoles(def: ObjectTypeDef): BackgroundRoles | null {
-  if (def.origin !== "native" || def.retired) return null;
+  // 背景信息是发生在某段时间的事：只认事件型（门店、会员这类长期存在的东西即使有开业日期、城市也不算）
+  if (def.origin !== "native" || def.retired || def.kind !== "event") return null;
   const props = def.properties.filter((x) => !x.retired);
   const byName = new Map(props.map((x) => [x.name, x]));
   const time =

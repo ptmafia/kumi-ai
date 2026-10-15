@@ -144,6 +144,8 @@ test("背景信息角色：外部事件、带日期 + 标题 + 地区 / 摘要�
   const plain = { ...custom, properties: [{ name: "headline", title: "标题", type: "text" }, { name: "date", title: "日期", type: "date" }] };
   assert.equal(bg.backgroundRoles(plain), null);
   assert.equal(bg.backgroundRoles({ ...custom, origin: "source" }), null);
+  // 长期存在的东西（门店：开业日期 + 城市）不算背景信息
+  assert.equal(bg.backgroundRoles({ ...custom, kind: "entity" }), null);
 });
 
 test("接入：地区按中文别名解析、外部事件生效且草稿里别的改动留着、写设置、建每天的自动化、先采一次", async () => {

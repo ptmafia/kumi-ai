@@ -7,6 +7,7 @@ import type { CardSourceInfo } from "../../../shared/cards/types";
 import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
+import { incompleteText } from "./explain";
 
 /** 出处标「平台口径」 */
 const PLATFORM_TAG = msg("平台口径");
@@ -39,7 +40,14 @@ export function uniqueSources(sources: CardSourceInfo[], loc: Locale = locale())
 /** 截断、多币种的提示（按指标去重） */
 export function sourceNotes(sources: CardSourceInfo[], loc: Locale = locale()): string[] {
   const out: string[] = [];
-  const truncated = [...new Set(sources.filter((s) => s.metric?.truncated).map((s) => metricTitle(s.metric!, loc)))];
+  // 带「怎么算的」的出处（feat/trust-explain）：写明取到多少（「没取全：时限内只取到约 40%（3,300 条），数字偏小」）
+  const explained = sources.filter((s) => s.metric?.explain);
+  for (const s of explained) {
+    const why = incompleteText(s.metric!, loc);
+    const line = why ? `${metricTitle(s.metric!, loc)} · ${why}` : null;
+    if (line && !out.includes(line)) out.push(line);
+  }
+  const truncated = [...new Set(sources.filter((s) => s.metric?.truncated && !s.metric.explain).map((s) => metricTitle(s.metric!, loc)))];
   if (truncated.length) out.push(translate(loc, msg("{metrics} 的数据被截断（实时查询有上限），数字偏小"), { metrics: list(truncated, loc) }));
   for (const s of sources.filter((x) => (x.metric?.currencies?.length ?? 0) > 1))
     out.push(translate(loc, msg("{metric} 含多个币种（{currencies}），按币种分别计算，没有合计"), { metric: metricTitle(s.metric!, loc), currencies: list(s.metric!.currencies!, loc) }));

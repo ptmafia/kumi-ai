@@ -69,14 +69,14 @@ async function notifyEditors(ctx: Context, assetId: string, data: Record<string,
  * 自动应用一批变更（相对当前已发布版本）。notes：每条变更给人看的句子（按变更 id；没有的用通用句子）。
  * 返回发布了哪个版本，或者为什么放进了草稿。
  */
-export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], o: { notes?: Map<string, BuildNote>; force?: "pending" } = {}): Promise<AutoApplyResult> {
+export async function autoApply(ctx: Context, ref: string, changes: ChangeOp[], o: { notes?: Map<string, BuildNote>; force?: "pending"; /** 能发布的人在确认卡上确认过（确认卡就是评审，§3.3）：不再按分类挡 */ approved?: boolean } = {}): Promise<AutoApplyResult> {
   if (!changes.length) return { status: "noop", changes: [] };
   const id = await resolveOntologyId(ctx, ref);
   const a = await getAsset(ctx, id, { need: "edit", kinds: ["ontology"] });
   const data = ontologyData(a);
   const published = data.published;
   const classified = changes.map((c) => ({ ...c, class: classifyChange(c, published, data.layer) }));
-  const allAuto = !!published && classified.every((c) => c.class === "auto");
+  const allAuto = !!published && (o.approved === true ? classified.every((c) => c.class !== "owner") : classified.every((c) => c.class === "auto"));
   const on = data.settings?.autoApply !== false;
   if (!allAuto || !on || o.force === "pending") {
     // 待评审：写进草稿（已经在草稿里的不重复写）

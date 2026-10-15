@@ -125,6 +125,8 @@ export function classifyChange(c: ChangeOp, published: OntologyDef | null, layer
 
   // ── review：删除、必须评审的 ──
   if (c.op === "remove") return "review";
+  // 背景信息（shared/ontology/context.ts）：新加一类团队维护的定性信息（没有个人信息，上面已经判过）只新增、不改任何口径，确认即生效
+  if (c.kind === "type" && c.op === "add" && (c.value as ObjectTypeDef | undefined)?.context && (c.value as ObjectTypeDef).origin === "native") return "auto";
   // 分群（P1 N1）：新增只加不改口径，确认即生效；改、删会影响用到它的自动规则和应用，要评审
   if (c.kind === "segment") return c.op === "add" ? "auto" : "review";
   // 负责人（P1 N2）：新增负责人、只追加规则 → 确认即生效；改、删要评审

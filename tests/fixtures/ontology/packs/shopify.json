@@ -63,5 +63,11 @@
       }
     },
     { "data": { "customers": { "nodes": [], "pageInfo": { "hasNextPage": false, "endCursor": null } } } }
+  ],
+  "shopify_products": [
+    {"data": {"products": {"nodes": [{"id": "gid://shopify/Product/9001", "legacyResourceId": "9001", "title": "亚麻衬衫", "handle": "linen-shirt", "status": "ACTIVE", "productType": "衬衫", "vendor": "Kumi Wear", "createdAt": "2026-08-01T02:00:00Z", "updatedAt": "2026-10-10T02:00:00Z", "totalInventory": 0}, {"id": "gid://shopify/Product/9002", "legacyResourceId": "9002", "title": "羊毛围巾", "handle": "wool-scarf", "status": "ACTIVE", "productType": "配饰", "vendor": "Kumi Wear", "createdAt": "2026-09-01T02:00:00Z", "updatedAt": "2026-10-10T02:00:00Z", "totalInventory": 42}], "pageInfo": {"hasNextPage": false, "endCursor": "eyJsYXN0X2lkIjo5MDAyfQ=="}}}, "extensions": {"cost": {"requestedQueryCost": 252}}}
+  ],
+  "shopify_variants": [
+    {"data": {"productVariants": {"nodes": [{"id": "gid://shopify/ProductVariant/7001", "legacyResourceId": "7001", "title": "M / 白", "displayName": "亚麻衬衫 - M / 白", "sku": "LS-M-W", "price": "299.00", "availableForSale": false, "inventoryQuantity": 0, "product": {"id": "gid://shopify/Product/9001", "legacyResourceId": "9001", "title": "亚麻衬衫", "handle": "linen-shirt", "status": "ACTIVE", "productType": "衬衫", "tracksInventory": true, "onlineStoreUrl": "https://shop.example.com/products/linen-shirt", "featuredMedia": {"preview": {"image": {"url": "https://cdn.shopify.com/linen.jpg"}}}}}, {"id": "gid://shopify/ProductVariant/7002", "legacyResourceId": "7002", "title": "Default Title", "displayName": "羊毛围巾 - Default Title", "sku": null, "price": "159.00", "availableForSale": true, "inventoryQuantity": 42, "product": {"id": "gid://shopify/Product/9002", "legacyResourceId": "9002", "title": "羊毛围巾", "handle": "wool-scarf", "status": "ACTIVE", "productType": "配饰", "tracksInventory": true, "onlineStoreUrl": null, "featuredMedia": null}}], "pageInfo": {"hasNextPage": false, "endCursor": "eyJsYXN0X2lkIjo3MDAyfQ=="}}}, "extensions": {"cost": {"requestedQueryCost": 502}}}
   ]
 }

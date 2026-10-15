@@ -1,11 +1,14 @@
 // 英文：本体（docs/superpowers/specs/2026-10-10-ontology-design.md）的译文（键 = 简体中文源文案）。
 // 多个任务并行追加：只在末尾追加，不重排。
 import templates from "./ontology-templates.ts";
+import context from "./ontology-context.ts";
 import signals from "./ontology-signals.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
   ...templates,
+  // 背景信息与库存（feat/ctx-inventory，单独一个文件）
+  ...context,
   // 外部信号与背景信息（单独一个文件）
   ...signals,
   // ── P1 E1：改进建议（依据句子、处理结果、同义词、记下要改进的地方） ──
@@ -2150,7 +2153,6 @@ const dict: Record<string, string> = {
   "预算编号": "Budget ID",
   "Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。": "The ID of the budget this campaign uses in Google Ads; adjusting the daily budget changes this budget. Meta campaigns don't have a separate budget ID.",
   "暂停广告活动": "Pause campaign",
-  "在广告平台上暂停这个活动，暂停后不再花钱；可以再恢复。": "Pauses this campaign on the ad platform so it stops spending. You can resume it later.",
   "恢复广告活动": "Resume campaign",
   "在广告平台上恢复投放一个已暂停的活动。": "Resumes a paused campaign on the ad platform.",
   "调整日预算": "Adjust daily budget",

@@ -60,8 +60,9 @@ const NONE: PageSpec = { style: "none", param: "" };
 const metaCursor: PageSpec = { style: "cursor", param: "/after", next: "/paging/cursors/after", hasNext: "/paging/next", size: { param: "/limit", value: 100 } };
 // 页大小：本体取数单次响应最多读 8 MB（server/integrations/engine.ts engineMaxResponseBytes；每行带很长的 actions 数组时 100 行可达几百 KB），
 // 仍然过大时 live 自动把日期二分、再把页大小减半（server/ontology/live.ts）；
-// Shopify 单次查询成本不能超过 1,000 点（列表按 first 乘）——订单每条约 21 点，最多 40 条；客户约 3 点、商品约 1 点，250 条
-const SHOPIFY_PAGE: Record<string, number> = { orders: 40, customers: 250, products: 250 };
+// Shopify 单次查询成本不能超过 1,000 点（列表按 first 乘）——订单每条约 21 点，最多 40 条；客户约 3 点、商品约 1 点，250 条；
+// 商品款式每条约 5 点（款式、所属商品、主图三层），100 条
+const SHOPIFY_PAGE: Record<string, number> = { orders: 40, customers: 250, products: 250, productVariants: 100 };
 const shopifyCursor = (field: string): PageSpec => ({
   style: "cursor",
   param: "/variables/after",
@@ -115,6 +116,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
   shopify("list_orders", "orders"),
   shopify("list_customers", "customers"),
   shopify("list_products", "products"),
+  shopify("list_product_variants", "productVariants"),
   shopify("get_shop", null),
   shopify("count_orders", null),
   {
@@ -143,12 +145,15 @@ export function pageMaxFor(spec: Pick<StandardActionSpec, "pageMax" | "heavyFiel
 export const standardAction = (platform: Platform, name: string) => STANDARD_ACTIONS.find((a) => a.platform === platform && a.name === name);
 export const standardActionNames = (platform: Platform) => STANDARD_ACTIONS.filter((a) => a.platform === platform).map((a) => a.name);
 
-/** Shopify 五个标准动作的固定查询（input 里 query 的 const；与 references/shopify.md 的原文一致，经 Shopify 官方 schema 校验） */
+/** Shopify 六个标准动作的固定查询（input 里 query 的 const；与 references/shopify.md 的原文一致，经 Shopify 官方 schema 校验） */
 export const SHOPIFY_QUERIES = {
   get_shop: "query KumiGetShop { shop { id name myshopifyDomain ianaTimezone currencyCode } }",
   list_orders: "query KumiListOrders($first: Int!, $after: String, $query: String) { orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) { nodes { id legacyResourceId name createdAt processedAt updatedAt test cancelledAt currencyCode presentmentCurrencyCode sourceName email totalPriceSet { shopMoney { amount currencyCode } } currentTotalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount currencyCode } } totalTaxSet { shopMoney { amount currencyCode } } totalShippingPriceSet { shopMoney { amount currencyCode } } totalDiscountsSet { shopMoney { amount currencyCode } } totalRefundedSet { shopMoney { amount currencyCode } } customer { id } customerJourneySummary { ready customerOrderIndex daysToConversion firstVisit { source landingPage occurredAt utmParameters { source medium campaign content term } } lastVisit { source landingPage occurredAt utmParameters { source medium campaign content term } } } } pageInfo { hasNextPage endCursor } } }",
   list_customers: "query KumiListCustomers($first: Int!, $after: String, $query: String) { customers(first: $first, after: $after, query: $query) { nodes { id legacyResourceId createdAt updatedAt state numberOfOrders amountSpent { amount currencyCode } defaultEmailAddress { emailAddress } } pageInfo { hasNextPage endCursor } } }",
   list_products: "query KumiListProducts($first: Int!, $after: String, $query: String) { products(first: $first, after: $after, query: $query) { nodes { id legacyResourceId title handle status productType vendor createdAt updatedAt totalInventory } pageInfo { hasNextPage endCursor } } }",
+  // 商品款式与库存（inventoryQuantity = 各地点可售数量合计）；主图用商品的 featuredMedia（款式上的 image 已弃用）
+  list_product_variants:
+    "query KumiListProductVariants($first: Int!, $after: String, $query: String) { productVariants(first: $first, after: $after, query: $query) { nodes { id legacyResourceId title displayName sku price availableForSale inventoryQuantity product { id legacyResourceId title handle status productType tracksInventory onlineStoreUrl featuredMedia { preview { image { url } } } } } pageInfo { hasNextPage endCursor } } }",
   count_orders: "query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) { count precision } }",
 } as const;
 
@@ -230,6 +235,14 @@ export const STANDARD_INPUTS: Record<string, JsonSchemaFragment> = {
     properties: {
       query: { type: "string", const: SHOPIFY_QUERIES.list_products },
       variables: { type: "object", properties: { first: { type: "integer", minimum: 1, maximum: 250, default: 250 }, after: { type: "string" }, query: { type: "string" } }, required: ["first"] },
+    },
+    required: ["variables"],
+  },
+  "shopify.list_product_variants": {
+    type: "object",
+    properties: {
+      query: { type: "string", const: SHOPIFY_QUERIES.list_product_variants },
+      variables: { type: "object", properties: { first: { type: "integer", minimum: 1, maximum: 100, default: 100 }, after: { type: "string" }, query: { type: "string" } }, required: ["first"] },
     },
     required: ["variables"],
   },

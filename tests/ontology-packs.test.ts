@@ -94,7 +94,10 @@ test("只引用标准读动作：每个来源的动作都是这个平台的标�
       }
     for (const st of pack.settings) if (st.from) used.add(st.from.action);
     for (const r of pack.reconcile ?? []) used.add(r.action);
-    assert.deepEqual([...pack.requiredActions].sort(), [...used].sort(), pack.platform);
+    // 可选动作（Shopify 的商品与库存）不算必需：集成里没有时不挡套用
+    const optional = new Set(pack.optionalActions ?? []);
+    assert.deepEqual([...pack.requiredActions].sort(), [...used].filter((a) => !optional.has(a)).sort(), pack.platform);
+    for (const a of optional) assert.ok(used.has(a) && std.has(a), `${pack.platform} 可选动作 ${a}`);
     for (const a of pack.requiredActions) assert.ok(std.has(a));
   }
   // 集成标识跟着用户的集成走
@@ -334,7 +337,7 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   for (const p of ["shopify", "ga4"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "customer", "landing_page_daily", "order", "session_daily", "shop"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "customer", "landing_page_daily", "order", "product", "product_variant", "session_daily", "shop"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {

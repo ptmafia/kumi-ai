@@ -111,7 +111,7 @@ export async function applyTemplate(ctx: Context, id: string, input: ApplyTempla
   if (!usable.length) fail(400, "还没有能用的平台：先让 Kumi 接入至少一个平台，再从模板起步", undefined, { code: "no_platform" });
   // 平台的默认设置（例如 Meta 的购买转化口径）；用户已经填过的不动
   for (const s of usable) for (const [k, v] of Object.entries(packSettingDefaults(s.platform))) if (!values[k]) values[k] = v;
-  const build: TemplateBuild = { platforms: Object.fromEntries(usable.map((s) => [s.platform, s.integration!.slug])), settings: values, locale, timezone, currency };
+  const build: TemplateBuild = { platforms: Object.fromEntries(usable.map((s) => [s.platform, s.integration!.slug])), skipActions: Object.fromEntries(usable.map((s) => [s.platform, s.optionalMissing ?? []])), settings: values, locale, timezone, currency };
   const fragment = templateCore(t, build);
 
   // 设置先写（时区 / 币种要先合法；保存后立即生效，不进草稿）
@@ -370,7 +370,7 @@ export async function dataAccess(ctx: Context, locale: Locale): Promise<{ items:
       const present = sources.filter((x) => inCore(x.platform)).map((x) => x.platform);
       const settings = { ...core.values, ...packSettingDefaults(p) };
       const extra = t
-        ? templateCore(t, { platforms: Object.fromEntries([...present, p].map((x) => [x, sources.find((y) => y.platform === x)?.integration?.slug ?? x])), settings, locale, timezone: core.timezone, currency: core.currency })
+        ? templateCore(t, { platforms: Object.fromEntries([...present, p].map((x) => [x, sources.find((y) => y.platform === x)?.integration?.slug ?? x])), skipActions: Object.fromEntries([...present, p].map((x) => [x, sources.find((y) => y.platform === x)?.optionalMissing ?? []])), settings, locale, timezone: core.timezone, currency: core.currency })
         : packOf(p).fragment({ integration: s.integration?.slug ?? p, settings, locale, timezone: core.timezone, currency: core.currency });
       const merged = mergeDefs(def, extra);
       const after = verdicts(merged);

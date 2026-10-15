@@ -1,6 +1,6 @@
 /**
  * 来源记录 → 本体属性的取值（计划 §A.3、§0.1「map 增加 find」）：JSON Pointer、常量、少量变换。不执行任意代码。
- * 变换顺序：取值（path）→ find → regex（取第一个分组）→ split → trim → lower → parseDate → scale → default。
+ * 变换顺序：取值（path）→ find → regex（取第一个分组；取到的是对象或数组时在它的 JSON 里找）→ split → trim → lower → parseDate → scale → default。
  */
 import { msg, type Params } from "../i18n/index.ts";
 import { checkRegex, ExprError, type ExprIssue } from "./expr.ts";
@@ -104,7 +104,9 @@ export function applyMapExpr(record: unknown, m: MapExpr, env: MapEnv = {}): unk
     if (m.regex !== undefined) {
       const bad = checkRegex(m.regex);
       if (bad) throw new ExprError(bad.message, bad.params);
-      const r = new RegExp(m.regex, "u").exec(String(v).slice(0, 10_000));
+      // 对象、数组按 JSON 找（例如 Meta 活动下几条广告的创意：落地页链接可能在 link_data、视频的行动号召或动态素材里）
+      const text = typeof v === "object" ? JSON.stringify(v) : String(v);
+      const r = new RegExp(m.regex, "u").exec(text.slice(0, 20_000));
       v = r ? (r[1] ?? r[0]) : null;
     }
     if (v !== null && m.split) {

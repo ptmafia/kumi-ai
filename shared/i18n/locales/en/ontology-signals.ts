@@ -18,7 +18,6 @@ const dict: Record<string, string> = {
   "外部信号": "External signals",
   "采集外部信号": "Collect external signals",
   "查「{region}」同期的背景信息": "Look up context for \"{region}\" in the same period",
-  "查同期的背景信息": "Look up context for the same period",
   "外部事件": "External events",
   "环境信号": "Environment signals",
   "节假日": "Holidays",

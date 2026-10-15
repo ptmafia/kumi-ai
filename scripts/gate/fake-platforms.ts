@@ -45,6 +45,24 @@ export const GATE_GOOGLE = [
   { id: "21000004", name: "展示 · 再营销", budgetId: "31000004", budget: 1500, roas: 1.1 },
 ] as const;
 
+/**
+ * Shopify 商品与款式（库存）：亚麻衬衫全部缺货、真丝连衣裙低库存（每款 ≤ 5）、羊毛围巾和风衣有货。
+ * Meta 活动的落地页（ads{creative{…}}）：新品种草 D → 亚麻衬衫、直播引流 E → 羊毛围巾、秋季清仓 F → 风衣；
+ * 节日预热 J 落在活动页（不是商品页），靠「活动主推商品」对照表对到真丝连衣裙。其余活动没有广告创意。
+ */
+export const GATE_PRODUCTS = [
+  { id: "8001", handle: "linen-shirt", title: "亚麻衬衫", type: "衬衫", price: "299.00", variants: [{ id: "7001", title: "M / 白", qty: 0 }, { id: "7002", title: "L / 白", qty: 0 }] },
+  { id: "8002", handle: "wool-scarf", title: "羊毛围巾", type: "配饰", price: "159.00", variants: [{ id: "7003", title: "灰", qty: 42 }] },
+  { id: "8003", handle: "silk-dress", title: "真丝连衣裙", type: "连衣裙", price: "899.00", variants: [{ id: "7004", title: "S", qty: 2 }, { id: "7005", title: "M", qty: 1 }] },
+  { id: "8004", handle: "trench-coat", title: "风衣", type: "外套", price: "1299.00", variants: [{ id: "7006", title: "M", qty: 30 }] },
+] as const;
+export const GATE_LANDING: Record<string, string> = {
+  "新品种草 D": "https://fake-shop.example.com/products/linen-shirt?utm_source=facebook&utm_campaign=seed_d",
+  "直播引流 E": "https://fake-shop.example.com/products/wool-scarf",
+  "秋季清仓 F": "https://fake-shop.example.com/products/trench-coat",
+  "节日预热 J": "https://fake-shop.example.com/pages/holiday",
+};
+
 /** E07 用：投放中、近 30 天平台口径 ROAS 低于 1 的 Meta 活动（6 个） */
 export const GATE_LOW_ROAS = GATE_META.filter((c) => c.status === "ACTIVE" && c.roas < 1).map((c) => c.name);
 
@@ -93,7 +111,21 @@ export async function startGateFakePlatforms(o: { now?: number } = {}): Promise<
   const account = FAKE_IDS.metaAccount.slice(4);
 
   // Meta：活动（日预算按分）+ 近 30 天 insights + 今天半天
-  fake.meta.campaigns.splice(0, Infinity, ...GATE_META.map((c): MetaCampaign => ({ id: c.id, name: c.name, status: c.status, account_id: account, daily_budget: String(c.budget * 100) })));
+  fake.meta.campaigns.splice(
+    0,
+    Infinity,
+    ...GATE_META.map((c): MetaCampaign => {
+      const link = GATE_LANDING[c.name];
+      return {
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        account_id: account,
+        daily_budget: String(c.budget * 100),
+        ...(link ? { ads: { data: [{ id: `${c.id}01`, creative: { url_tags: "utm_source=facebook&utm_medium=paid_social", object_story_spec: { link_data: { link } } } }] } } : {}),
+      };
+    }),
+  );
   fake.meta.insights.splice(0, Infinity);
   const metaRow = (c: (typeof GATE_META)[number], d: string, f: number) => {
     const spend = c.budget * f;
@@ -183,6 +215,41 @@ export async function startGateFakePlatforms(o: { now?: number } = {}): Promise<
       });
     }
   });
+
+  // Shopify 商品与款式（库存）
+  fake.shopify.products.splice(
+    0,
+    Infinity,
+    ...GATE_PRODUCTS.map((p) => ({
+      id: `gid://shopify/Product/${p.id}`,
+      legacyResourceId: p.id,
+      title: p.title,
+      handle: p.handle,
+      status: "ACTIVE",
+      productType: p.type,
+      vendor: "Kumi Wear",
+      createdAt: `${days[0]}T08:00:00+08:00`,
+      updatedAt: `${days[0]}T08:00:00+08:00`,
+      totalInventory: p.variants.reduce((a, v) => a + v.qty, 0),
+    })),
+  );
+  fake.shopify.variants.splice(
+    0,
+    Infinity,
+    ...GATE_PRODUCTS.flatMap((p) =>
+      p.variants.map((v) => ({
+        id: `gid://shopify/ProductVariant/${v.id}`,
+        legacyResourceId: v.id,
+        title: v.title,
+        displayName: `${p.title} - ${v.title}`,
+        sku: `${p.handle}-${v.id}`,
+        price: p.price,
+        availableForSale: v.qty > 0,
+        inventoryQuantity: v.qty,
+        product: { id: `gid://shopify/Product/${p.id}`, legacyResourceId: p.id, title: p.title, handle: p.handle, status: "ACTIVE", productType: p.type, tracksInventory: true, onlineStoreUrl: `https://fake-shop.example.com/products/${p.handle}`, featuredMedia: { preview: { image: { url: `https://cdn.example.com/${p.handle}.jpg` } } } },
+      })),
+    ),
+  );
 
   // GA4：一律 404
   fake.fail.ga4 = { status: 404 };

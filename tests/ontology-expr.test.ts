@@ -449,7 +449,9 @@ test("分群函数：exprCalls 列出用到的指标调用（预取用）", asyn
     daysInRow: [{ name: "roas", op: "<", value: 1.5 }],
     me: true,
     owner: true,
+    stock: false,
   });
+  assert.equal(exprCalls(parseExpr("stock() <= 0")).stock, true);
 });
 
 test("SQL 编译：me() 编成参数；metric() / daysInRow() 不能下推", () => {

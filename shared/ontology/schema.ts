@@ -8,6 +8,7 @@ import { issue, type Issue } from "./issues.ts";
 import { ACTION_KINDS, AGGS, CHANGE_KINDS, EXTRA_PROPERTY_TYPES, OWNER_FROM, PII_LEVELS, PLATFORMS, SEGMENT_DESCRIPTION_MAX, TRIGGER_LEN_MAX, TRIGGERS_MAX, type ChangeSet, type OntologyDef, type OntologySettings } from "./types.ts";
 import { PERIOD_PRESETS } from "./time.ts";
 import { GAP_KINDS } from "./gaps.ts";
+import { CONTEXT_FEEDS, CONTEXT_KINDS, CONTEXT_RELATES_MAX, CONTEXT_USAGE_MAX, RELATE_MATCH } from "./context.ts";
 
 const str = z.string();
 const nonEmpty = z.string().min(1);
@@ -94,6 +95,20 @@ export const ownerSchema = z.object({
   rules: z.array(z.object({ match: groupingMatchSchema, user: nonEmpty })).optional(),
 });
 
+/** 背景信息（shared/ontology/context.ts） */
+export const contextSchema = z.object({
+  kind: z.enum(CONTEXT_KINDS),
+  template: str.optional(),
+  usage: z.string().trim().min(1).max(CONTEXT_USAGE_MAX),
+  time: z.object({ from: nonEmpty, to: str.optional() }).optional(),
+  relates: z.array(z.object({ property: nonEmpty, type: nonEmpty, match: z.enum(RELATE_MATCH).optional() })).max(CONTEXT_RELATES_MAX).optional(),
+  feeds: z.array(z.enum(CONTEXT_FEEDS)).min(1).max(CONTEXT_FEEDS.length),
+  sync: z.object({ integration: nonEmpty, action: nonEmpty, input: z.record(z.string(), z.unknown()).optional(), mode: z.enum(["table", "document"]), items: str.optional() }).optional(),
+  maintainer: str.optional(),
+  goal: z.object({ metric: nonEmpty, target: nonEmpty, direction: str.optional(), channel: str.optional(), campaign: str.optional(), category: str.optional() }).optional(),
+  source: z.object({ label: str.optional(), url: str.optional() }).optional(),
+});
+
 export const typeSchema = z.object({
   name: nonEmpty,
   title: nonEmpty,
@@ -113,6 +128,7 @@ export const typeSchema = z.object({
   renamedFrom: str.optional(),
   retired: z.boolean().optional(),
   owner: ownerSchema.optional(),
+  context: contextSchema.optional(),
 });
 
 export const linkSchema = z.object({

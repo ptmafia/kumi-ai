@@ -6,6 +6,7 @@ import type { ColumnType, SelectOption, FilterOp } from "../tables.ts";
 import type { Params } from "../i18n/index.ts";
 import type { PeriodPreset } from "./time.ts";
 import type { GapKind } from "./gaps.ts";
+import type { ContextSpec } from "./context.ts";
 
 export type { SelectOption, FilterOp };
 
@@ -99,6 +100,8 @@ export type ObjectTypeDef = {
   retired?: boolean;
   /** 负责人怎么定（P1 计划 §A.2；server/ontology/owners.ts 的 ownerOf） */
   owner?: OwnerDef;
+  /** 背景信息（shared/ontology/context.ts）：团队维护的定性信息，Kumi 解释「为什么」、给建议时按时间、关联、来源引用 */
+  context?: ContextSpec;
 };
 
 // ── P1 §A.2 负责人 ──

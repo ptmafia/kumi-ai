@@ -55,5 +55,8 @@
       "paging": { "cursors": { "before": "MQ", "after": "Mg" } }
     },
     { "data": [], "paging": { "cursors": {} } }
+  ],
+  "meta_campaign_landing": [
+    {"data": [{"id": "120210000000001", "account_id": "1001", "name": "秋季上新-亚麻衬衫", "status": "ACTIVE", "ads": {"data": [{"creative": {"url_tags": "utm_source=facebook&utm_medium=paid_social&utm_campaign=fall_linen", "object_story_spec": {"link_data": {"link": "https://shop.example.com/products/linen-shirt?variant=7001"}}}, "id": "1"}]}}, {"id": "120210000000002", "account_id": "1001", "name": "品牌视频", "status": "PAUSED", "ads": {"data": [{"creative": {"object_story_spec": {"video_data": {"call_to_action": {"value": {"link": "https://shop.example.com/pages/about"}}}}}, "id": "2"}]}}, {"id": "120210000000003", "account_id": "1001", "name": "还没建广告", "status": "ACTIVE"}], "paging": {"cursors": {"before": "QVFI", "after": "QVFJ"}}}
   ]
 }

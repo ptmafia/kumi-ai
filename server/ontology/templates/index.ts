@@ -6,11 +6,12 @@
  * 再合并模板自己的部分（营销活动、关系、验证规则、说明、动作、自有口径的指标）；广告平台的指标加上「按营销活动」分组。
  * 没就绪的平台不放进公共本体：它们的集成还不存在，放进去发布检查会拦住；界面在「数据接入」里写接通后能多回答哪些问题。
  */
-import { translate, type Locale } from "../../../shared/i18n/index.ts";
+import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
+import { txOf } from "../packs/build.ts";
 import { mergeDefs } from "../../../shared/ontology/merge.ts";
 import type { StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
-import { packOf } from "../packs/index.ts";
+import { packOf, withoutActions } from "../packs/index.ts";
 import { b2bTemplate } from "./b2b.ts";
 import { dtcTemplate } from "./dtc.ts";
 import type { ActionPick, MarketingTemplate, PlatformRole, TemplateBuild, TemplateId, TemplateObject, TemplateQuestion } from "./types.ts";
@@ -53,11 +54,30 @@ function withInitiativeDimension(def: OntologyDef): OntologyDef {
 export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDef {
   const platforms = t.platforms.map((p) => p.platform).filter((p) => b.platforms[p]);
   let def = emptyDef();
-  for (const p of platforms) def = mergeDefs(def, packOf(p).fragment({ integration: b.platforms[p]!, settings: b.settings, locale: b.locale, timezone: b.timezone, currency: b.currency }));
+  for (const p of platforms) def = mergeDefs(def, withoutActions(packOf(p).fragment({ integration: b.platforms[p]!, settings: b.settings, locale: b.locale, timezone: b.timezone, currency: b.currency }), b.skipActions?.[p] ?? []));
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withCampaignOwner(withInitiativeDimension(def));
+  return withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale);
+}
+
+/** 广告落地页 → Shopify 商品（两个平台都接了才有）：落地页是商品页时按商品链接名对上，活动推的是哪件商品、有没有货就看得到 */
+export function withLandingProduct(def: OntologyDef, locale?: Locale): OntologyDef {
+  const has = (n: string) => def.types.some((t) => t.name === n);
+  if (!has("campaign_landing") || !has("product") || def.links.some((l) => l.name === "landing_product")) return def;
+  const tx = txOf(locale);
+  def.links.push({
+    name: "landing_product",
+    from: "campaign_landing",
+    to: "product",
+    title: tx(msg("link-verb::推的是")),
+    inverseTitle: tx(msg("link-verb::被推广于")),
+    cardinality: "many_to_one",
+    basis: "foreign_key",
+    foreignKey: { from: ["product_handle"], to: ["handle"] },
+    description: tx(msg("落地页是商品页时，按网址里的商品链接名自动对应到 Shopify 商品；这样就知道广告活动推的是哪件商品、现在有没有货。")),
+  });
+  return def;
 }
 
 /** 负责人（P1 N2）：广告活动默认跟着所属营销活动的负责人（营销活动的负责人默认是建它的人），用户什么都不用做 */

@@ -51,6 +51,14 @@ export function externalEventType(locale: Locale = "zh"): ObjectTypeDef {
     primaryKey: ["event_key"],
     titleProperty: "title",
     timeProperty: "start_date",
+    // 一类背景信息（shared/ontology/context.ts）：种类 signal，Kumi 用 find_context 和团队记的背景一起查
+    context: {
+      kind: "signal",
+      usage: T(msg("解释某段时间、某个地区的转化、花费为什么变了时，看同期的天气、节假日和热点；只当资料，写出处、说「可能有关」。")),
+      time: { from: "start_date", to: "end_date" },
+      feeds: ["signal"],
+      source: { label: "source_name", url: "source_url" },
+    },
     properties: [
       p(locale, "event_key", "identifier", msg("事件编号"), msg("采集时按来源和内容生成的编号，同一件事重复采集只更新不重复。"), { required: true }),
       p(locale, "title", "text", msg("标题"), msg("一句话说清发生了什么，例如「东京连续 4 天降雨」。"), { required: true, index: true }),
@@ -133,6 +141,8 @@ const DATE = new Set(["date", "datetime"]);
 export function backgroundRoles(def: ObjectTypeDef): BackgroundRoles | null {
   // 背景信息是发生在某段时间的事：只认事件型（门店、会员这类长期存在的东西即使有开业日期、城市也不算）
   if (def.origin !== "native" || def.retired || def.kind !== "event") return null;
+  // 写了背景信息说明的按说明走（shared/ontology/context.ts）：只有外部事件这一种（signal）按地区 / 关键词检索、能当采集目标；没写说明的按属性名兜底认
+  if (def.context && def.context.kind !== "signal") return null;
   const props = def.properties.filter((x) => !x.retired);
   const byName = new Map(props.map((x) => [x.name, x]));
   const time =

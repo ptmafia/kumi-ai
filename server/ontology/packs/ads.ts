@@ -183,7 +183,7 @@ export function adActions(tx: Tx, p: AdPlatform): OntologyDef["actions"] {
     {
       name: "pause_campaign",
       title: tx(msg("暂停广告活动")),
-      description: tx(msg("在广告平台上暂停这个活动，暂停后不再花钱；可以再恢复。")),
+      description: tx(msg("在广告平台上暂停这个活动，暂停后不再花钱；可以再恢复。活动的主推商品缺货时先暂停（确认卡上会提醒对应商品缺货），补货后再恢复。")),
       on: "campaign",
       kind: "integration",
       op: "update",

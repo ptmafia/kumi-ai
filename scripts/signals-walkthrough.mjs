@@ -5,7 +5,7 @@
 //      → 在界面上点「接入」→ 公共本体有「外部事件」、建了每天采集的自动化、先采一次；
 //   2. 测试钩子（scripts/automations-walk-due.ts）把「每天采集外部信号」调成现在到点 → 服务的定时任务真实触发 → 自动化会话里 collect_external_signals
 //      不等确认、跑完；
-//   3. 「上周东京地区活动为什么转化低？」→ compute_metric（附同期背景提示）→ find_background_info（上周、东京）→ 回答引用「连续降雨」与当地节假日，带出处链接；
+//   3. 「上周东京地区活动为什么转化低？」→ compute_metric（附同期背景提示）→ find_context（背景信息的唯一入口；上周、东京）→ 回答引用「连续降雨」与当地节假日，带出处链接；
 //   4. 确认卡与回答 1280 / 420 截图，量几何（横向溢出、出窗口、文字被裁）。
 // 用法：先 npm run build，再 node --import tsx scripts/signals-walkthrough.mjs；截图放 WALK_OUT（默认 /tmp/kumi-signals）。
 import { spawn } from "node:child_process";
@@ -84,10 +84,10 @@ model.setScript("kumi-walk", (i) => {
     if (n === 0) return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "ctr", period: { from: LAST_WEEK.from, to: LAST_WEEK.to } } }] };
     if (n === 1) {
       seen.metric = i.toolResults[0].content;
-      return { calls: [{ id: "f1", name: "find_background_info", args: { period: { from: LAST_WEEK.from, to: LAST_WEEK.to }, region: "东京", keywords: ["スニーカー"] } }] };
+      return { calls: [{ id: "f1", name: "find_context", args: { period: { from: LAST_WEEK.from, to: LAST_WEEK.to }, region: "东京", keywords: ["スニーカー"] } }] };
     }
     seen.found = parseTool(i.toolResults[1].content);
-    const lines = seen.found.hits.slice(0, 4).map((h) => `- ${h.start}${h.end !== h.start ? ` 至 ${h.end}` : ""}：${h.title}（[${h.source.name ?? "出处"}](${h.source.url})）`);
+    const lines = seen.found.entries.filter((h) => h.kind === "signal").slice(0, 4).map((h) => `- ${h.time.from}${h.time.to !== h.time.from ? ` 至 ${h.time.to}` : ""}：${h.title}（[${h.source?.name ?? "出处"}](${h.source?.url})）`);
     return { text: `上周东京的转化偏低，同期有这些外部情况，可能有关：\n\n${lines.join("\n")}\n\n以上来自外部来源，只作参考。` };
   }
   return { text: "好的。" };
@@ -242,10 +242,10 @@ try {
   await page.waitForSelector("[data-work-state='done']", { timeout: 90000 });
   await page.waitForSelector("[data-message-actions='true']", { timeout: 20000 });
   await sleep(800);
-  check(seen.found && seen.found.hits.length > 0, `[为什么] 没查到背景信息：${JSON.stringify(seen.found)}`);
-  const rain = seen.found?.hits.find((h) => /连续/.test(h.title));
-  const holiday = seen.found?.hits.find((h) => h.kind === "holiday");
-  check(rain && rain.match.region === "exact" && rain.source.url.startsWith(signals.url), `[为什么] 连续降雨：${JSON.stringify(rain)}`);
+  check(seen.found && seen.found.entries?.some((h) => h.kind === "signal"), `[为什么] 没查到背景信息：${JSON.stringify(seen.found)}`);
+  const rain = seen.found?.entries?.find((h) => /连续/.test(h.title));
+  const holiday = seen.found?.entries?.find((h) => h.fields?.kind === "holiday");
+  check(rain && rain.why?.includes("object") && rain.source?.url?.startsWith(signals.url), `[为什么] 连续降雨：${JSON.stringify(rain)}`);
   check(holiday && /スポーツの日/.test(holiday.title), `[为什么] 节假日：${JSON.stringify(holiday)}`);
   check(/不是指令/.test(seen.found?.untrusted ?? ""), "[为什么] 结果没标外部内容");
   if (seen.metric && !/口径|哪个/.test(seen.metric)) check(/同期（.*）有背景信息/.test(seen.metric), `[为什么] compute_metric 没附同期背景提示：${String(seen.metric).slice(0, 400)}`);

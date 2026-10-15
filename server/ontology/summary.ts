@@ -57,9 +57,10 @@ export function ontologySummary(rt: OntologyRuntime | null | undefined, lang: Lo
   const titleOf = (t: RuntimeType) =>
     (titleCount.get(t.title) ?? 0) > 1 ? `${t.title}（${rt.core?.id === t.ontologyId ? tr(msg("公共本体")) : rt.scenarios.find((s) => s.id === t.ontologyId)?.title ?? ""}）` : t.title;
   for (const [name, t] of byName([...rt.types])) {
-    const mode = t.origin === "source" ? tr(msg("实时")) : tr(msg("团队维护"));
+    const mode = t.origin === "source" ? tr(msg("实时")) : t.context ? tr(msg("背景信息")) : tr(msg("团队维护"));
     const syn = t.synonyms?.length ? tr(msg("（同义词：{list}）"), { list: list([...t.synonyms].sort()) }) : "";
-    const desc = firstSentence(t.description);
+    // 背景信息写「什么时候用」（Kumi 据此决定要不要查）
+    const desc = t.context ? firstSentence(t.context.usage) : firstSentence(t.description);
     types.full.push(`- ${titleOf(t)} \`${name}\`${syn} · ${mode}${desc ? colon + desc : ""}`);
     types.names.push(`${titleOf(t)} \`${name}\``);
   }
@@ -182,6 +183,10 @@ export function summaryRules(rt: OntologyRuntime | null, o: { reportGaps?: boole
     // 改进建议（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
     // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
     ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。"), msg("用户给了规则的名字 / 标题时，原样写进 create_rule 的 title 并带 titleFromUser: true。")] : []),
+    // 背景信息（feat/ctx-inventory）：有标了背景信息的类型时才写
+    ...(rt && [...rt.types.values()].some((t) => t.context && t.origin === "native")
+      ? [msg("对象类型里标了「背景信息」的是团队记下的定性信息（代言人、季节主题、目标、策略、竞品、决策……）：解释原因、给建议、对目标前用 find_context 查，引用时写来源和日期；建议要符合「策略与原则」，冲突的要指出；没有相关记录就照实说，不推测。用户说「以后把 X 也记进来」时用 define_context_type 新加一类，说了具体的事就用 record_context 记。")]
+      : []),
     ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
     ];
 }

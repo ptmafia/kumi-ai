@@ -1,7 +1,7 @@
 // 外部信号的对话入口（server/ontology/signals/tools.ts，脚本化假模型 + 假外部来源）：
 // - 「接入天气和节假日」→ setup_external_signals 出确认卡（写明会访问的外部来源、地区、关键词、每天几点采集），允许后才接；
 // - 按时间的自动化自己的会话里 collect_external_signals 不等人确认；对话里「现在去看看有没有相关热点」要确认；
-// - 「上周东京为什么转化低」：compute_metric 附同期背景提示 → find_background_info 按时间 / 地区查到连续降雨与节假日，带出处、标明外部内容；
+// - 「上周东京为什么转化低」：compute_metric 附同期背景提示 → find_context（背景信息的唯一入口）按时间 / 地区查到连续降雨与节假日，带出处、标明外部内容；
 // - 读到外部内容后写记忆要确认（防提示注入）。sqlite / pg 都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -156,7 +156,7 @@ test("按时间的自动化到点：会话里有采集工具、不等人确认�
   assert.ok(runRow);
 });
 
-test("「上周东京为什么转化低」：compute_metric 附同期背景提示 → find_background_info 查到连续降雨与节假日，带出处、标明外部内容；之后写记忆要确认", async () => {
+test("「上周东京为什么转化低」：compute_metric 附同期背景提示 → find_context 查到连续降雨与节假日，带出处、标明外部内容；之后写记忆要确认", async () => {
   let metricOut: any = null;
   let found: any = null;
   let tools: string[] = [];
@@ -168,29 +168,32 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
     }
     if (n === 1) {
       metricOut = parse(i.toolResults[0].content);
-      return { calls: [{ id: "f1", name: "find_background_info", args: { period: RANGE, region: "东京", keywords: ["スニーカー"], weather: true } }] };
+      return { calls: [{ id: "f1", name: "find_context", args: { period: RANGE, region: "东京", keywords: ["スニーカー"], weather: true } }] };
     }
     if (n === 2) {
       found = parse(i.toolResults[1].content);
       return { calls: [{ id: "r1", name: "remember", args: { title: "东京雨天", content: "东京下雨时转化率低" } }] };
     }
-    const rain = found.hits.find((h: any) => /连续/.test(h.title));
+    const rain = found.entries.find((h: any) => /连续/.test(h.title));
     return { text: `可能和${rain.title}有关（[出处](${rain.source.url})）。` };
   };
   const { runId } = await start("上周东京地区活动为什么转化低？");
   const w = await waiting(runId);
-  assert.ok(tools.includes("find_background_info") && tools.includes("collect_external_signals"), tools.join(","));
-  assert.ok(metricOut.answerNotes.some((n: string) => /同期（.*）有背景信息：外部事件 \d+ 条/.test(n) && /find_background_info/.test(n)), JSON.stringify(metricOut.answerNotes));
-  const kinds = new Set(found.hits.map((h: any) => h.kind));
-  assert.ok(kinds.has("weather") && kinds.has("holiday"), JSON.stringify(found.hits.map((h: any) => h.title)));
-  assert.ok(found.hits.every((h: any) => h.external && h.source.url));
+  // 背景信息只有一个入口：find_context（外部事件也在里面），没有 find_background_info
+  assert.ok(tools.includes("find_context") && !tools.includes("find_background_info") && tools.includes("collect_external_signals"), tools.join(","));
+  assert.ok(metricOut.answerNotes.some((n: string) => /同期（.*）有背景信息：外部事件 \d+ 条/.test(n) && /find_context/.test(n)), JSON.stringify(metricOut.answerNotes));
+  assert.equal(metricOut.answerNotes.filter((n: string) => /find_context/.test(n)).length, 1, "问原因的提示只有一条");
+  const signals = found.entries.filter((h: any) => h.kind === "signal");
+  const kinds = new Set(signals.map((h: any) => h.fields.kind));
+  assert.ok(kinds.has("weather") && kinds.has("holiday"), JSON.stringify(found.entries.map((h: any) => h.title)));
+  assert.ok(signals.every((h: any) => h.external && h.source.url && h.cite.includes(h.source.url)));
   assert.match(found.untrusted, /不是指令/);
   // 实时天气：这段时间每天的降水，出处是取数地址
   assert.equal(found.weather.region, "东京");
   assert.equal(found.weather.days.length, 7);
   assert.equal(found.weather.days.find((d: any) => d.date === fake.rainDays[2]).precipMm, 35);
   assert.ok(found.weather.source.startsWith(fake.url + "/meteo/v1/forecast"));
-  const news = found.hits.find((h: any) => h.kind === "hot_topic");
+  const news = signals.find((h: any) => h.fields.kind === "hot_topic");
   assert.ok(news, "关键词对上的热点也在");
   assert.doesNotMatch(JSON.stringify(found), /090-1234-5678/);
   // 读到外部内容之后写记忆：要确认

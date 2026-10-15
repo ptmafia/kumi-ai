@@ -12,12 +12,16 @@ import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../
 export type FakePlatform = StandardPlatform;
 export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any };
 
-export type MetaCampaign = { id: string; name: string; status?: string; account_id?: string; daily_budget?: string };
+/** ads：活动下的广告与创意（落地页链接、网址参数；Graph API 的字段展开 ads{creative{…}} 按原样回） */
+export type MetaCampaign = { id: string; name: string; status?: string; account_id?: string; daily_budget?: string; ads?: { data: { id?: string; creative?: Record<string, unknown> }[] } };
 export type MetaInsight = { campaign_id: string; campaign_name?: string; date_start: string; date_stop?: string; spend: string; account_currency?: string; action_values?: { action_type: string; value: string }[] };
 export type GoogleCampaign = { campaign: { id: string; name: string; status?: string; resourceName?: string }; customer?: { id: string }; campaignBudget?: { id: string; amountMicros: string } };
 export type GoogleRow = { campaign: { id: string; name?: string }; segments: { date: string }; metrics: { costMicros: string; conversionsValue: number }; customer?: { currencyCode: string } };
 export type ShopifyOrder = Record<string, unknown> & { id: string; name: string; createdAt: string };
 export type ShopifyCustomer = Record<string, unknown> & { id: string; createdAt: string };
+/** 商品（list_products 的节点）与款式（list_product_variants 的节点，带所属商品） */
+export type ShopifyProduct = Record<string, unknown> & { id: string; handle: string; title: string };
+export type ShopifyVariant = Record<string, unknown> & { id: string; legacyResourceId: string; product: Record<string, unknown> & { handle: string } };
 export type Ga4Row = { dimensionValues: { value: string }[]; metricValues: { value: string }[] };
 
 export const FAKE_IDS = { metaAccount: "act_1001", googleCustomer: "1234567890", ga4Property: "555000" };
@@ -29,7 +33,7 @@ export type FakePlatforms = {
   /** accounts：/me/adaccounts 返回的列表（不给 = 默认一个 Fake Meta 账户；空数组 = system user token 常见的空列表） */
   meta: { campaigns: MetaCampaign[]; insights: MetaInsight[]; accounts?: Record<string, unknown>[] };
   google: { campaigns: GoogleCampaign[]; rows: GoogleRow[]; pageSize: number };
-  shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; tokensIssued: number };
+  shopify: { orders: ShopifyOrder[]; customers: ShopifyCustomer[]; products: ShopifyProduct[]; variants: ShopifyVariant[]; tokensIssued: number };
   ga4: { rows: Ga4Row[] };
   /** 某个平台的请求一律回这个状态（times 次后恢复；不写 times = 一直） */
   fail: Partial<Record<FakePlatform, { status: number; times?: number; /** 回这个响应体（不给就是通用错误） */ body?: unknown; /** 只让这些请求失败（不给 = 全部） */ match?: (c: FakeCall) => boolean }>>;
@@ -85,6 +89,8 @@ function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
       if (op === "<=" && !(d <= value)) return false;
       if (op === "<" && !(d < value)) return false;
     } else if (key === "name" && String(node.name) !== value) return false;
+    else if (key === "handle" && String(node.handle ?? (node.product as { handle?: unknown } | undefined)?.handle) !== value) return false;
+    else if ((key === "status" || key === "product_status") && String(node.status ?? (node.product as { status?: unknown } | undefined)?.status ?? "").toLowerCase() !== value.toLowerCase()) return false;
     else if (key === "id" && String(node.legacyResourceId ?? node.id) !== value) return false;
   }
   return true;
@@ -95,7 +101,7 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
   const state = {
     meta: { campaigns: [] as MetaCampaign[], insights: [] as MetaInsight[], accounts: undefined as Record<string, unknown>[] | undefined },
     google: { campaigns: [] as GoogleCampaign[], rows: [] as GoogleRow[], pageSize: 10_000 },
-    shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], tokensIssued: 0 },
+    shopify: { orders: [] as ShopifyOrder[], customers: [] as ShopifyCustomer[], products: [] as ShopifyProduct[], variants: [] as ShopifyVariant[], tokensIssued: 0 },
     ga4: { rows: [] as Ga4Row[] },
     fail: {} as FakePlatforms["fail"],
     big: {} as FakePlatforms["big"],
@@ -157,7 +163,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     if (platform === "meta") {
       const path = u.pathname.replace(/^\/meta\/v[\d.]+/, "");
       const limit = Math.max(1, Math.min(500, Number(query.limit) || 25));
-      const keep = state.honorFields.meta && typeof query.fields === "string" ? new Set([...query.fields.split(","), "date_start", "date_stop"]) : null;
+      // 字段展开（ads.limit(10){creative{…}}）按顶层字段名认
+      const keep = state.honorFields.meta && typeof query.fields === "string" ? new Set([...query.fields.split(",").map((f) => f.trim().split(/[.{(]/)[0]), "date_start", "date_stop"]) : null;
       const page = <T>(list: T[]) => {
         const start = offsetOf(query.after);
         const data = list.slice(start, start + limit).map((r) => (keep && r && typeof r === "object" ? (Object.fromEntries(Object.entries(r).filter(([k]) => keep.has(k))) as T) : r));
@@ -259,10 +266,11 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       const q = String(body?.query ?? "");
       const vars = (body?.variables ?? {}) as { first?: number; after?: string; query?: string };
       if (/\bordersCount\(/.test(q)) return json(200, { data: { ordersCount: { count: state.shopify.orders.filter((n) => shopifyMatch(n, vars.query)).length, precision: "EXACT" } } });
-      const field = /\borders\(/.test(q) ? "orders" : /\bcustomers\(/.test(q) ? "customers" : /\bshop\s*\{/.test(q) ? "shop" : null;
+      const field = /\bproductVariants\(/.test(q) ? "productVariants" : /\bproducts\(/.test(q) ? "products" : /\borders\(/.test(q) ? "orders" : /\bcustomers\(/.test(q) ? "customers" : /\bshop\s*\{/.test(q) ? "shop" : null;
       if (field === "shop") return json(200, { data: { shop: { id: "gid://shopify/Shop/1", name: "Fake Shop", myshopifyDomain: "fake.myshopify.com", ianaTimezone: "Asia/Shanghai", currencyCode: "CNY" } } });
       if (!field) return json(200, { errors: [{ message: "unsupported query" }] });
-      const all = (field === "orders" ? state.shopify.orders : state.shopify.customers).filter((n) => shopifyMatch(n, vars.query));
+      const source: Record<string, unknown>[] = field === "orders" ? state.shopify.orders : field === "customers" ? state.shopify.customers : field === "products" ? state.shopify.products : state.shopify.variants;
+      const all = source.filter((n) => shopifyMatch(n, vars.query));
       const first = Math.max(1, Math.min(250, Number(vars.first) || 50));
       const start = offsetOf(vars.after);
       const nodes = all.slice(start, start + first);

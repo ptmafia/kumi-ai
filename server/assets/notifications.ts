@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { In, IsNull, LessThan, Like } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { Assets, Memberships, Notifications, Users } from "../db/entities.ts";
+import { atLeast, permissionsOf } from "./acl";
 import { fail, now, type Context } from "../store";
 import { log } from "../log";
 
@@ -14,9 +15,9 @@ import { log } from "../log";
 /** review_requested / review_responded（10 分钟内合并）/ review_closed：评审单（交互卡片 §6.3） */
 /** ontology_auto_apply：本体自动应用了只新增的变更（计划 M2-7），通知能编辑的人，点了去本体概览（可以撤销） */
 /** ontology_rule：自动规则的提醒；ontology_rule_paused：自动规则暂停了（data.reason = "expiring" 是快到期的提醒）（本体 P1） */
-/** automation：按时间的自动化运行完了（或没跑成）；automation_paused：按时间的自动化暂停了（server/automations/service.ts） */
+/** automation：按时间的自动化运行完了（或没跑成、错过了）；automation_paused：按时间的自动化暂停了；automation_takeover：别人接管 / 删除了你建的自动化（data.deleted）（server/automations/service.ts） */
 /** billing：套餐与账单的提醒（计费计划 §A.6），data.event 见 BillingNotificationEvent，点了去「套餐与账单」 */
-export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "billing" | "integration_copied" | "provider_copied";
+export type NotificationKind = "share" | "transfer" | "handover" | "role" | "setup_request" | "approval_pending" | "question_pending" | "review_requested" | "review_responded" | "review_closed" | "ontology_auto_apply" | "ontology_rule" | "ontology_rule_paused" | "automation" | "automation_paused" | "automation_takeover" | "billing" | "integration_copied" | "provider_copied";
 /** billing 通知的 data.event（计费计划 §A.6；各任务发的时候用这里的值） */
 export type BillingNotificationEvent =
   | "credits_80" | "credits_100" | "credits_out" | "trial_ending" | "trial_ended" | "payment_failed" | "renewal_due"
@@ -67,8 +68,18 @@ export async function listNotifications(ctx: Context, o: { cursor?: string | nul
   const rows = await qb.orderBy("n.createdAt", "DESC").addOrderBy("n.id", "DESC").take(limit + 1).getMany();
   const page = rows.slice(0, limit);
   const actors = new Map((await repo(Users).find({ where: { id: In([...new Set(page.map((r) => r.actorId))].concat("-")) }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-  // 资产已被删除的，前端显示为不可打开
-  const alive = new Set((await repo(Assets).find({ where: { id: In(page.map((r) => r.assetId).filter((x): x is string => !!x).concat("-")), deletedAt: IsNull() }, select: { id: true } })).map((a) => a.id));
+  // 能不能点开按「当前用户此刻能不能打开」算（稳定性审查 M14）：资产删了 → deleted；撤销了分享、换了角色看不到了 → no_access
+  const ids = [...new Set(page.map((r) => r.assetId).filter((x): x is string => !!x))];
+  const assets = ids.length ? await repo(Assets).find({ where: { id: In(ids), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, kind: true, ownerId: true, visibility: true, summary: true } }) : [];
+  const perms = await permissionsOf(ctx, assets);
+  const open = new Set(assets.filter((a) => atLeast(perms.get(a.id) ?? "none", "view")).map((a) => a.id));
+  const alive = new Set(assets.map((a) => a.id));
+  // 工作空间所有者看不到、但能在「需要处理」里接管或删除的自动化：点开是只有元信息的详情
+  for (const id of alive)
+    if (!open.has(id) && page.some((r) => r.assetId === id && r.kind === "automation_paused")) {
+      const { ownerMayHandle } = await import("../automations/service.ts");
+      if (await ownerMayHandle(ctx, id)) open.add(id);
+    }
   const last = page[page.length - 1];
   return {
     items: page.map((r) => ({
@@ -76,7 +87,8 @@ export async function listNotifications(ctx: Context, o: { cursor?: string | nul
       kind: r.kind,
       actorName: actors.get(r.actorId) ?? "",
       assetId: r.assetId,
-      assetAvailable: !!r.assetId && alive.has(r.assetId),
+      assetAvailable: !!r.assetId && open.has(r.assetId),
+      ...(r.assetId && !open.has(r.assetId) ? { unavailable: alive.has(r.assetId) ? ("no_access" as const) : ("deleted" as const) } : {}),
       data: safeJson(r.data),
       createdAt: Number(r.createdAt),
       read: r.readAt != null,

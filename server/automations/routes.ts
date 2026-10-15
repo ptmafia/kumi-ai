@@ -1,16 +1,17 @@
 // 自动化的统一列表与详情（设计 docs/superpowers/specs/2026-10-15-automations-design.md）：按时间的（server/automations/service.ts）
 // 与按条件的（本体自动规则，server/ontology/rules.ts）放在一起呈现与操作。按条件的操作一律调规则自己的服务函数（与 /api/ontology/rules 同一套），
 // 不改规则的语义。
-//   GET    /api/automations                 列表 + 计数（全部 / 我建的 / 运行中 / 已暂停）
-//   GET    /api/automations/:id             详情（按时间：定义 + 最近运行；按条件：规则 + 运行记录）
-//   POST   /api/automations/:id/pause | resume | run   暂停 / 恢复 / 立刻运行一次（按条件：立刻检查一次）
+//   GET    /api/automations                 列表 + 计数（全部 / 我建的 / 运行中 / 已暂停）+ 工作空间所有者的「需要处理」（attention）
+//   GET    /api/automations/:id             详情（按时间：定义 + 最近运行；按条件：规则 + 运行记录）；「需要处理」里的给所有者只有元信息（restricted）
+//   POST   /api/automations/:id/pause | resume | run   暂停 / 恢复 / 立刻运行一次（按条件：立刻检查一次）；run 被跳过时如实返回 skipped + 原因
+//   POST   /api/automations/:id/takeover    接管（按时间的：改由自己的身份运行）
 //   PATCH  /api/automations/:id             改按时间的（名字、要求、计划、收件人、存资产库、有效期）
 //   DELETE /api/automations/:id
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { In } from "typeorm";
 import { z } from "zod";
 import { fail, parse, requireInteractive, type Context } from "../store";
-import type { Locale } from "../../shared/i18n/index.ts";
+import { translate, type Locale } from "../../shared/i18n/index.ts";
 import { repo } from "../db/data-source.ts";
 import { AutomationRuns, Automations, OntoRuleRuns, OntoRules, Users } from "../db/entities.ts";
 import { listAssets } from "../assets/repo";
@@ -18,8 +19,22 @@ import { atLeast, type Level } from "../assets/acl";
 import { sharingOf } from "../assets/repo";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import { ruleSentence, type RuleRunDetail } from "../../shared/ontology/rules.ts";
-import type { AutomationCounts, AutomationDetail, AutomationList, AutomationListItem, AutomationRunBrief } from "../../shared/automations.ts";
-import { automationOrFail, deleteAutomation, recordOf, runAutomationNow, runViews, reconcileRuns, setAutomationStatus, updateAutomation, type AutomationRecord } from "./service.ts";
+import type { AutomationAttention, AutomationCounts, AutomationDetail, AutomationList, AutomationListItem, AutomationRestricted, AutomationRunBrief } from "../../shared/automations.ts";
+import {
+  automationOrFail,
+  deleteAutomation,
+  noteCode,
+  orphanAutomations,
+  ownerMayHandle,
+  recordOf,
+  runAutomationNow,
+  runViews,
+  reconcileRuns,
+  setAutomationStatus,
+  takeoverAutomation,
+  updateAutomation,
+  type AutomationRecord,
+} from "./service.ts";
 
 type Helpers = { send: (res: ServerResponse, data: unknown, status?: number) => void; json: (req: IncomingMessage, max?: number) => Promise<any> };
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -165,7 +180,16 @@ export async function listAutomations(ctx: Context, locale: Locale): Promise<Aut
   const [time, cond] = await Promise.all([timeItems(ctx), conditionItems(ctx, locale)]);
   // 最近动过的在前：按时间的按创建顺序（资产列表的顺序），按条件的接在后面；前端再按状态分组
   const items = [...time, ...cond.items];
-  return { items, counts: counts(items) };
+  const attention = await attentionItems(ctx, new Set(time.map((x) => x.id)));
+  return { items, counts: counts(items), ...(attention.length ? { attention } : {}) };
+}
+
+/** 工作空间所有者的「需要处理」：看不到、也没人能运行的暂停自动化（只有元信息） */
+async function attentionItems(ctx: Context, visible: Set<string>): Promise<AutomationAttention[]> {
+  const rows = await orphanAutomations(ctx, visible);
+  if (!rows.length) return [];
+  const people = await names(rows.map((r) => r.createdBy));
+  return rows.map((r) => ({ ...r, createdByName: people.get(r.createdBy) ?? "" }));
 }
 
 /** 侧栏数量（与列表的「全部」同一口径，不拼句子） */
@@ -218,6 +242,22 @@ export async function automationDetail(ctx: Context, id: string, locale: Locale)
   };
 }
 
+/** 详情；「需要处理」里的给工作空间所有者只有元信息（接管前看不到每次做什么） */
+async function detailOrRestricted(ctx: Context, id: string, locale: Locale): Promise<AutomationDetail | AutomationRestricted> {
+  try {
+    return await automationDetail(ctx, id, locale);
+  } catch (e) {
+    if (!isRule(id) && (e as { status?: number })?.status === 404 && (await ownerMayHandle(ctx, id))) return restricted(ctx, id);
+    throw e;
+  }
+}
+
+async function restricted(ctx: Context, id: string): Promise<AutomationRestricted> {
+  const item = (await attentionItems(ctx, new Set())).find((x) => x.id === id);
+  if (!item) fail(404, "没有这个自动化");
+  return { ...item!, trigger: "time", status: "paused", restricted: true };
+}
+
 const patchBody = z
   .object({
     title: z.string().trim().min(1).max(120).optional(),
@@ -237,7 +277,14 @@ export async function handleAutomationsApi(req: IncomingMessage, res: ServerResp
   const id = parts[1];
   if (!id) return false;
   if (parts.length === 2 && method === "GET") {
-    h.send(res, await automationDetail(ctx, id, locale));
+    h.send(res, await detailOrRestricted(ctx, id, locale));
+    return true;
+  }
+  if (parts.length === 3 && method === "POST" && parts[2] === "takeover") {
+    requireInteractive(ctx);
+    if (isRule(id)) fail(400, "自动规则在本体的「自动规则」里接管");
+    const r = await takeoverAutomation(ctx, id);
+    h.send(res, { id: r.id, status: r.status, nextAt: r.status === "active" ? r.nextRunAt : null });
     return true;
   }
   if (parts.length === 3 && method === "POST" && ["pause", "resume", "run"].includes(parts[2])) {
@@ -250,7 +297,10 @@ export async function handleAutomationsApi(req: IncomingMessage, res: ServerResp
     }
     if (parts[2] === "run") {
       const run = await runAutomationNow(ctx, id);
-      h.send(res, { id, runId: run.id, status: run.status });
+      // 没跑成（额度用完、积分不足、没能开始…）如实返回原因码与一句人话（稳定性审查 M10）
+      const note = j<BuildNote | null>(run.note, null);
+      const off = run.status === "skipped" || run.status === "failed";
+      h.send(res, { id, runId: run.id, status: run.status, ...(off && note ? { reason: noteCode(note), message: translate(locale, note.message, note.params as never) } : {}) });
       return true;
     }
     const r = await setAutomationStatus(ctx, id, parts[2] === "pause" ? "paused" : "active");

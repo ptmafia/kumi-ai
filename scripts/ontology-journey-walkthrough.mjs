@@ -968,7 +968,7 @@ try {
     const rt = (await row.innerText()).trim();
     const rowText = (await row.locator("xpath=..").innerText()).trim();
     notes.push(`会话列表：${rowText}`);
-    if (!/^搭建/.test(rt)) errors.push(`[N8] 会话列表的搭建标签应是「搭建中 / 搭建」：${rt}`);
+    if (rt !== "已发布") errors.push(`[N8] 发布后会话列表的搭建标签应是「已发布」：${rt}`);
     if (!rowText.includes("DTC 投放")) errors.push(`[N8] 会话列表的行文字应是会话名「DTC 投放」：${rowText}`);
   });
 

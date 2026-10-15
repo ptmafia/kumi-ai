@@ -158,6 +158,11 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   update_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: typeof a.title === "string" && a.title ? t("改自动规则「{title}」", { title: a.title }) : t("改自动规则") }),
   pause_rule: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: a.resume === true ? t("恢复自动规则") : t("暂停自动规则") }),
   list_rules: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查看自动规则") }),
+  // 背景信息（server/ontology/context/tools.ts）
+  define_context_type: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.title) ? t("新加背景信息「{title}」", { title: str(a.title) }) : t("新加一类背景信息") }),
+  record_context: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("记进背景信息") }),
+  sync_context: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("同步背景信息") }),
+  find_context: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("查背景信息") }),
   // 按时间的自动化（server/automations/tools.ts）
   create_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("新建自动化「{title}」", { title: str(a.title) }) : t("新建自动化") }),
   update_automation: (a) => ({ kind: "tool", kindLabel: t("kind::自动化"), name: str(a.title) ? t("修改自动化「{title}」", { title: str(a.title) }) : t("修改自动化") }),

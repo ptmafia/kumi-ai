@@ -218,6 +218,8 @@ async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetc
     await attachOwners(c.ctx, c.rt, t.name, records);
   }
   const peers = await peersOf(c, records);
+  // stock()：广告活动主推商品现在的可售库存（几件取最少；对不上商品是 null）
+  const stockVals = exprCalls(c.expr).stock ? await stockValues(c, records) : null;
   return records.filter((r) => {
     const oid = String(r._oid);
     return evalBool(c.expr, {
@@ -228,8 +230,22 @@ async function evaluate(c: Ctx, records: Record<string, unknown>[], pre: Prefetc
       userId: c.userId,
       ...(pre.metric ? { metric: (n, p) => pre.metric!(oid, n, p) } : {}),
       ...(pre.daysInRow ? { daysInRow: (n, op, v) => pre.daysInRow!(oid, n, op, v) } : {}),
+      ...(stockVals ? { stock: () => stockVals.get(oid) ?? null } : {}),
     });
   });
+}
+
+/** 每个广告活动主推商品的可售库存（server/ontology/context/stock.ts）：只有广告活动有；取不到的是 null */
+async function stockValues(c: Ctx, records: Record<string, unknown>[]): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>();
+  if (c.rt.types.get(c.seg.on)?.name !== "campaign" || !records.length) return out;
+  const { campaignStock } = await import("./context/stock.ts");
+  const r = await campaignStock(c.ctx, c.rt, records.map((x) => ({ oid: String(x._oid), id: x.external_id ? String(x.external_id) : null, name: String(x.name ?? "") })), { signal: c.signal });
+  r.items.forEach((it, i) => {
+    const vals = it.products.map((p) => p.available).filter((v): v is number => typeof v === "number");
+    out.set(String(records[i]._oid), vals.length ? Math.min(...vals) : null);
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------- 用到指标
@@ -331,7 +347,7 @@ async function byMetrics(c: Ctx, calls: ReturnType<typeof exprCalls>): Promise<O
 
   // 对象的属性：条件里用到属性、关系或负责人时才取
   const refs = exprRefs(c.expr);
-  const needRecords = refs.props.length > 0 || refs.links.length > 0;
+  const needRecords = refs.props.length > 0 || refs.links.length > 0 || calls.stock;
   const records: Record<string, unknown>[] = [];
   if (needRecords) {
     const got = await baseRecords(c, population);

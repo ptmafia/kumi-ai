@@ -6,7 +6,8 @@
  * 语法：字面量（数字、'字符串' / "字符串"、true、false、null）| 属性名 | this.x | old.x | params.x | object.x
  *       == != < <= > >= | && || ! | + - * / | x in [..] | 括号
  * 函数：len lower contains startsWith now today daysBetween coalesce abs
- * 分群专用（P1 §A.1，作用域给了才能用）：metric('指标'[, '期间']) daysInRow('指标', '<', 1.5) me()，以及虚拟属性 owner。
+ * 分群专用（P1 §A.1，作用域给了才能用）：metric('指标'[, '期间']) daysInRow('指标', '<', 1.5) me()，以及虚拟属性 owner；
+ *   广告活动的分群与自动规则还能用 stock()：这个活动主推商品现在的可售库存（按落地页或「活动主推商品」对照表对上，server/ontology/context/stock.ts）。
  *   metric / daysInRow 不在表达式里算：segments.ts 先按对象预取，求值时从环境取（ExprEnv.metric / daysInRow）；SQL 不能下推。
  * 一跳聚合：count(link.r[, 条件]) | exists(link.r[, 条件]) | sum / min / max(link.r, 属性[, 条件])
  *   聚合的属性与条件里，裸属性名指关系对端的对象；this.x 仍指当前对象。
@@ -28,7 +29,7 @@ import { isPeriodName } from "./time.ts";
 export type BinOp = "==" | "!=" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "+" | "-" | "*" | "/";
 export type RefRoot = "this" | "old" | "params" | "object";
 export type AggFn = "count" | "sum" | "min" | "max" | "exists";
-export type FnName = "len" | "lower" | "contains" | "startsWith" | "now" | "today" | "daysBetween" | "coalesce" | "abs" | "metric" | "daysInRow" | "me";
+export type FnName = "len" | "lower" | "contains" | "startsWith" | "now" | "today" | "daysBetween" | "coalesce" | "abs" | "metric" | "daysInRow" | "me" | "stock";
 
 export type Expr =
   | { k: "lit"; v: string | number | boolean | null; pos: number }
@@ -71,9 +72,10 @@ const FNS: Record<FnName, [number, number]> = {
   metric: [1, 2],
   daysInRow: [3, 3],
   me: [0, 0],
+  stock: [0, 0],
 };
 /** 分群专用的函数：作用域没给就不能用 */
-const SEGMENT_FNS = new Set<FnName>(["metric", "daysInRow", "me"]);
+const SEGMENT_FNS = new Set<FnName>(["metric", "daysInRow", "me", "stock"]);
 /** daysInRow 的比较符 */
 export const DAYS_IN_ROW_OPS = ["<", "<=", ">", ">="] as const;
 export type DaysInRowOp = (typeof DAYS_IN_ROW_OPS)[number];
@@ -364,14 +366,15 @@ export function exprRefs(e: Expr): { props: string[]; old: string[]; params: str
 }
 
 /** 分群预取用：表达式里的 metric() / daysInRow() 调用（去重、按出现顺序）、有没有用 me() 和 owner */
-export type ExprCalls = { metrics: { name: string; period: string | null }[]; daysInRow: { name: string; op: string; value: number }[]; me: boolean; owner: boolean };
+export type ExprCalls = { metrics: { name: string; period: string | null }[]; daysInRow: { name: string; op: string; value: number }[]; me: boolean; owner: boolean; stock: boolean };
 export function exprCalls(e: Expr): ExprCalls {
-  const out: ExprCalls = { metrics: [], daysInRow: [], me: false, owner: false };
+  const out: ExprCalls = { metrics: [], daysInRow: [], me: false, owner: false, stock: false };
   const seen = new Set<string>();
   walkExpr(e, (n, inAgg) => {
     if (n.k === "prop" && n.name === "owner" && !inAgg) out.owner = true;
     if (n.k !== "call" || inAgg) return;
     if (n.fn === "me") out.me = true;
+    if (n.fn === "stock") out.stock = true;
     const lit = (i: number) => (n.args[i]?.k === "lit" ? (n.args[i] as { v: unknown }).v : undefined);
     if (n.fn === "metric" && typeof lit(0) === "string") {
       const period = typeof lit(1) === "string" ? (lit(1) as string) : null;
@@ -411,6 +414,8 @@ export type ExprScope = {
   me?: boolean;
   /** 分群：能用虚拟属性 owner（对象的负责人；类型自己有 owner 属性时仍指那个属性） */
   owner?: boolean;
+  /** 广告活动的分群与自动规则：能用 stock()（主推商品现在的可售库存） */
+  stock?: boolean;
 };
 
 const TYPE_OF: Record<string, ExprType> = {
@@ -624,11 +629,11 @@ export function checkExpr(e: Expr, scope: ExprScope, expect?: ExprType): ExprIss
       add(n, msg("第 {pos} 个字符：关系对端不能用 {fn}()"), { fn: n.fn });
       return out;
     }
-    if (n.fn === "me" ? !scope.me : !scope.metrics) {
+    if (n.fn === "me" ? !scope.me : n.fn === "stock" ? !scope.stock : !scope.metrics) {
       add(n, msg("第 {pos} 个字符：这里不能用 {fn}()"), { fn: n.fn });
       return out;
     }
-    if (n.fn === "me") return out;
+    if (n.fn === "me" || n.fn === "stock") return out;
     const name = n.args[0];
     if (name.k !== "lit" || typeof name.v !== "string") add(name, msg("第 {pos} 个字符：{fn} 的第 {n} 个参数要写成带引号的名字"), { fn: n.fn, n: 1 });
     else if (!scope.metrics!.includes(name.v)) add(name, msg("第 {pos} 个字符：没有指标「{name}」"), { name: name.v });
@@ -677,6 +682,8 @@ export type ExprEnv = {
   metric?: (name: string, period: string | null) => number | null;
   /** daysInRow(name, op, value)：当前对象到昨天为止连续满足条件的天数 */
   daysInRow?: (name: string, op: string, value: number) => number;
+  /** stock()：当前广告活动主推商品现在的可售库存（几件商品取最少的；对不上商品时是 null，比较为假） */
+  stock?: () => number | null;
 };
 
 const norm = (v: unknown) => (v === undefined ? null : v);
@@ -810,6 +817,8 @@ function ev(e: Expr, env: ExprEnv, cur: ExprRecord): unknown {
           if (typeof a[0] !== "string" || typeof a[1] !== "string" || typeof a[2] !== "number" || !env.daysInRow) return 0;
           return env.daysInRow(a[0], a[1], a[2]);
         }
+        case "stock":
+          return env.stock ? asNum(env.stock()) : null;
       }
       return null;
     }

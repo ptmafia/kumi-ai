@@ -65,7 +65,7 @@ const whenSchema = Type.Unsafe<RuleWhen>({
   description:
     "触发条件，四种写一种：" +
     "① 进入 / 离开一个已有分群 { segment: \"分群名\", on: \"enter\" | \"leave\" }；" +
-    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；" +
+    "② 临时条件（本体里没有现成分群时）{ type: \"对象类型名\", where: \"分群同样的表达式，例如 daysInRow('platform_roas', '<', 1.5) >= 3\" }（type 就是「按什么逐个看」：用户说按门店看就写门店的类型，用到的指标要能按它拆）；广告活动（type: \"campaign\"）还能用 stock() = 这个活动主推商品现在的可售库存（按落地页或「活动主推商品」对照表对上；对不上商品的活动不算），例如「主推款缺货就提醒」写 where: \"status == 'active' && stock() <= 0\"，「库存低于 10」写 stock() <= 10；" +
     "③ 一个数越过阈值 { metric: { name: \"指标名\", period: \"today\" | \"yesterday\" | \"last_7_days\" | \"last_N_days\"（例如 last_3_days = 最近 3 天合计，不是连续 3 天）| \"this_month\" …, op: \">\" | \">=\" | \"<\" | \"<=\", value: 数字, of?: \"按哪个类型逐个看（不写 = 整体）\", segment?: \"只看这个分群\" } }；" +
     "④ 本体出现新的待处理（Agent 答不上的叫法、缺的指标）{ gap: { min: 1 } }。",
   properties: {

@@ -208,6 +208,7 @@ export function compileExprSql(e: Expr, s: SqlBuilder, target: SqlTarget): strin
         return { sql: param(target.userId), t: "text" };
       case "metric":
       case "daysInRow":
+      case "stock":
         return bad(n, msg("第 {pos} 个字符：{fn}() 要先算指标，不能下推到数据库"), { fn: n.fn });
     }
   };

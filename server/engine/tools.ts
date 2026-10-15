@@ -1895,6 +1895,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 自动规则工具编译失败，这次运行不带规则工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 背景信息（server/ontology/context/tools.ts）：新加一类 / 对话录入 / 同步要确认，检索只读；绑定了本体的 Agent 与 Kumi，评估运行没有
+  try {
+    const { compileContextTools } = await import("../ontology/context/tools.ts");
+    tools.push(...(await compileContextTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 背景信息工具编译失败，这次运行不带背景信息工具：` + (e instanceof Error ? e.message : String(e)));
+  }
   // 按时间的自动化（server/automations/tools.ts）：只给 Kumi 自己的顶层对话；建 / 改一律要确认（确认卡 automation）
   try {
     const { compileAutomationTools } = await import("../automations/tools.ts");

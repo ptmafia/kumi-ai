@@ -144,6 +144,15 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
       if (plan.errors.length) throw new CallRefused(refusalText(action, plan));
       const view =
         action.kind === "integration" && plan.integrationRef ? await integrationActionPreview(asUser(tc.ctx), action, plan, actionType(fresh, action), schema as unknown as Record<string, unknown>) : actionPreview(action, plan, schema as unknown as Record<string, unknown>);
+      // 广告活动的主推商品缺货 / 库存低：卡上提醒（server/ontology/context/attach.ts；只读、限时，取不到就不提醒）
+      if (plan.object && tc.ontology) {
+        const { campaignActionWarnings } = await import("./context/attach.ts");
+        const extra = await campaignActionWarnings(asUser(tc.ctx), tc.ontology, action.name, plan.object._oid).catch(() => []);
+        if (extra.length) {
+          const oa = view.data.ontologyAction as { warnings?: unknown[] } | undefined;
+          if (oa) view.data = { ...view.data, ontologyAction: { ...oa, warnings: [...(oa.warnings ?? []), ...extra] } };
+        }
+      }
       // 定义要求评审、但没有别的评审人：改为本人确认，卡上写明
       const route = await reviewRoute(asUser(tc.ctx), action, plan);
       if (route && "self" in route) view.data = { ...view.data, ontologyAction: { ...(view.data.ontologyAction as object), selfReview: route.self } };

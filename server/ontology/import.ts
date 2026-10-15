@@ -48,6 +48,7 @@ import { getOntology } from "./defs.ts";
 import { catalogOf, loadInstanceRuntime, type Catalog, type CatType, type InstanceRuntime } from "./catalog.ts";
 import { checkObject, insertObject, typeOrFail, updateObject } from "./objects.ts";
 import { normalizeObject, valueHash } from "./normalize.ts";
+import { CONTEXT_SOURCE_PROP } from "../../shared/ontology/context.ts";
 import { consentCoverage, grantConsent, isConsentOwner } from "./consents.ts";
 
 // ---------------------------------------------------------------- 读文件
@@ -613,6 +614,14 @@ async function dropStoredFile(ctx: Context, run: ImportRun, reason: "done" | "re
   await audit(ctx, "ontology.data_import.file_removed", run.ontologyId, { importId: run.id, file: run.file.name, reason, removed });
 }
 
+/** 背景信息（shared/ontology/context.ts）没映射「来源」列时记上文件名：Kumi 引用时写「来源：上传 xxx.xlsx」 */
+function withImportSource(def: { context?: unknown; properties: { name: string; retired?: boolean }[] }, value: Record<string, unknown>, file: string): Record<string, unknown> {
+  if (!def.context || !def.properties.some((p) => p.name === CONTEXT_SOURCE_PROP && !p.retired)) return value;
+  const cur = value[CONTEXT_SOURCE_PROP];
+  // i18n-ignore：写进数据的来源说明（团队内容，和文件名一起显示）
+  return cur === undefined || cur === null || cur === "" ? { ...value, [CONTEXT_SOURCE_PROP]: `上传：${file}`.slice(0, 200) } : value;
+}
+
 /** 还在跑但这么久没动静的导入，算中断了（可以续传） */
 export const IMPORT_STALE_MS = 2 * 60_000;
 
@@ -656,7 +665,7 @@ export async function runImport(ctx: Context, id: string): Promise<ImportRun> {
               for (const p of props.values()) if (p.type === "user" && Object.hasOwn(patch, p.name)) { if (Object.hasOwn(e.value, p.name)) patch[p.name] = e.value[p.name]; else delete patch[p.name]; }
               await updateObject(ctx, tg.rt, e.oid, patch, { via: { import: id } });
             }
-            else await insertObject(ctx, tg.rt, tg.ct.name, e.value, { via: { import: id } });
+            else await insertObject(ctx, tg.rt, tg.ct.name, withImportSource(def, e.value, run.file.name), { via: { import: id } });
             run.counts[e.action]++;
           } catch (err) {
             if (!(err instanceof ApiError)) throw err;

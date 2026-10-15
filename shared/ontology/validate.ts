@@ -4,6 +4,7 @@
  * 表达式的解析与类型检查由调用方注入（opts.checkExpr，签名与 expr.ts 的 lintExpr 兼容）；不注入时只查长度。
  */
 import { msg } from "../i18n/index.ts";
+import { checkContextSpec } from "./context.ts";
 import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
 import { standardWriteAction } from "./standard-actions.ts";
@@ -28,6 +29,8 @@ export type ExprCheckScope = {
   metrics?: string[];
   me?: boolean;
   owner?: boolean;
+  /** 广告活动：stock()（主推商品现在的可售库存） */
+  stock?: boolean;
 };
 export type ExprCheck = (src: string, scope: ExprCheckScope, expect?: "boolean" | "number") => { message: string; params?: Record<string, unknown> }[];
 
@@ -147,6 +150,8 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       for (const p of t.properties)
         if (!p.retired && (p.pii === "contact" || p.pii === "personal") && !opts.piiConsented?.(t.name, p.name))
           add("native_pii", `${p0}.properties.${p.name}`, msg("团队维护的类型「{type}」有个人信息属性「{name}」：要工作空间所有者先同意保存"), { type: t.name, name: p.name });
+    // 背景信息（shared/ontology/context.ts）：团队维护、有「来源」属性、时间与关联属性存在
+    for (const x of checkContextSpec(t, (n) => !!typeOf(n), p0)) add(x.code, x.path, x.message, x.params);
     const ids = new Set<string>();
     for (const s of t.sources ?? []) {
       const sp = `${p0}.sources.${s.id}`;
@@ -303,7 +308,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       add("segment_ref", `${p0}.where`, msg("分群「{name}」不能引用别的分群「{other}」：要复用就把条件写成指标"), { name: g.name, other: segRef });
       return;
     }
-    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner }, "boolean");
+    checkExpr(g.where, `${p0}.where`, { props: propTypes(t), links: linksScope(t), metrics: usable.map((m) => m.name), me: true, owner: !!t.owner, stock: t.name === "campaign" }, "boolean");
     for (const n of new Set(refs)) {
       const m = usable.find((x) => x.name === n);
       if (m && !(m.dimensions ?? []).includes(g.on)) add("segment_metric_dimension", `${p0}.where`, msg("分群「{name}」用到的指标「{metric}」不能按「{type}」分组：在指标的维度里加上它"), { name: g.name, metric: m.title || m.name, type: t.title || t.name });

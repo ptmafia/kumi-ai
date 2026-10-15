@@ -1,0 +1,296 @@
+// 背景信息的检索与引用（feat/ctx-inventory）：按「时间 + 关联 + 来源」从团队维护的背景信息里找出和问题有关的条目，
+// 外部事件（feat/ctx-signals：天气、节假日、热点）通过 registerContextProvider 接进同一个接口。
+// - 时间：条目的生效期间和问题的期间（往前多看 14 天：档期刚结束、竞品刚降价都算）有重叠；
+// - 关联：条目关联的商品 / 活动 / 品类和问题里提到的对象对得上（活动会先展开成它的主推商品和品类）；
+// - 关键词：条目的标题或关联值出现在问题里；
+// - 策略、进行中的目标：总是给（给建议必须符合策略；目标给出实际值、达成率和差距）。
+// 只读；每条都带来源（对话录入 / 上传的文件 / 同步的表格或页面）和录入时间，Kumi 引用时照写，没有条目就不说。
+import type { Context } from "../../store";
+import { addDays, resolvePeriod, type DateRange, type Period } from "../../../shared/ontology/time.ts";
+import { dateInZone } from "../../../shared/ontology/expr.ts";
+import { CONTEXT_ENTRIES_MAX, CONTEXT_SOURCE_PROP, isContextType, overlaps, type ContextEntry, type ContextQuery, type ContextWhy } from "../../../shared/ontology/context.ts";
+import { maskRecord } from "../../../shared/ontology/pii.ts";
+import { pickName } from "../rt-names.ts";
+import { computeMetric, findMetric } from "../metrics.ts";
+import { queryObjects } from "../objects.ts";
+import type { OntologyRuntime, RuntimeType } from "../runtime.ts";
+import { campaignStock, findProduct, productCatalog, splitNames, stockSentence, type CampaignRef, type StockResult } from "./stock.ts";
+
+/** 外部事件等其他来源（feat/ctx-signals）：给同一个查询，返回同一种条目 */
+export type ContextProvider = { id: string; title: string; find: (ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; today: string }) => Promise<ContextEntry[]> };
+const providers = new Map<string, ContextProvider>();
+export function registerContextProvider(p: ContextProvider): () => void {
+  providers.set(p.id, p);
+  return () => providers.delete(p.id);
+}
+export const contextProviders = () => [...providers.values()];
+
+export type GoalProgress = {
+  goal: string;
+  metric: string;
+  period: DateRange;
+  /** 到今天为止（期间还没结束时截到今天） */
+  measured: DateRange;
+  target: number;
+  direction: "at_least" | "at_most";
+  actual: number | null;
+  /** 实际 ÷ 目标 */
+  attainment: number | null;
+  /** 不低于：还差多少（目标 − 实际，已达成为 0）；不高于：还剩多少空间（目标 − 实际，超了是负数） */
+  gap: number | null;
+  /** 期间过了多少（0–1）；可加总的指标按这个进度推到期末 */
+  elapsed: number;
+  projected: number | null;
+  status: "met" | "on_track" | "behind" | "exceeded" | "unknown";
+  scope: string[];
+  currency?: string;
+  error?: string;
+};
+
+export type ContextResult = {
+  entries: ContextEntry[];
+  /** 本体里有哪几类背景信息（含没命中的，方便说「代言人里没有这段时间的记录」） */
+  types: { name: string; title: string; kind: string; usage: string; count: number }[];
+  goals: GoalProgress[];
+  stock: StockResult | null;
+  stockNotes: string[];
+  truncated: boolean;
+  errors: string[];
+};
+
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+const LOOKBACK_DAYS = 14;
+const ROWS_PER_TYPE = 500;
+
+function fmtDate(d: string | null | undefined): string {
+  if (!d) return "";
+  const [, m, day] = d.split("-");
+  return `${Number(m)}/${Number(day)}`;
+}
+
+/** 一类背景信息的全部条目（最多 500 条） */
+async function rowsOf(ctx: Context, rt: OntologyRuntime, t: RuntimeType): Promise<{ rows: Record<string, unknown>[]; truncated: boolean }> {
+  const rows: Record<string, unknown>[] = [];
+  let cursor: string | null = null;
+  do {
+    const r = await queryObjects(ctx, rt, t.name, { limit: 200, ...(cursor ? { cursor } : {}) });
+    rows.push(...(r.rows as Record<string, unknown>[]));
+    cursor = r.nextCursor;
+  } while (cursor && rows.length < ROWS_PER_TYPE);
+  return { rows: maskRecordList(t, rows), truncated: !!cursor };
+}
+const maskRecordList = (t: RuntimeType, rows: Record<string, unknown>[]) => rows.map((r) => maskRecord(t.properties, r));
+
+/** 问题里提到的对象 → 用来对条目的名字（活动展开成主推商品与品类） */
+async function expandObjects(ctx: Context, rt: OntologyRuntime, names: string[], o: { signal?: AbortSignal }): Promise<{ names: Set<string>; campaigns: CampaignRef[]; stock: StockResult | null; errors: string[] }> {
+  const out = new Set(names.map(norm).filter(Boolean));
+  const errors: string[] = [];
+  const campaigns: CampaignRef[] = [];
+  if (!names.length) return { names: out, campaigns, stock: null, errors };
+  // 哪些名字是广告活动：实时取活动列表按名称对（最多 1,000 个）
+  if (rt.types.has("campaign")) {
+    try {
+      const { fetchLive } = await import("../live.ts");
+      const r = await fetchLive(ctx, rt, "campaign", { signal: o.signal });
+      for (const n of names) {
+        const k = norm(n);
+        const hit = r.rows.find((x) => norm(x.name) === k || norm(x.external_id) === k) ?? (k.length >= 2 ? r.rows.find((x) => norm(x.name).includes(k)) : undefined);
+        if (hit) campaigns.push({ oid: String(hit._oid), id: String(hit.external_id ?? ""), name: String(hit.name ?? n) });
+      }
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  let stock: StockResult | null = null;
+  if (campaigns.length) {
+    stock = await campaignStock(ctx, rt, campaigns, o).catch((e) => {
+      errors.push(e instanceof Error ? e.message : String(e));
+      return null;
+    });
+    for (const c of stock?.items ?? []) for (const p of c.products) (out.add(norm(p.title)), out.add(p.handle));
+    for (const c of campaigns) out.add(norm(c.name));
+  }
+  // 商品 → 品类（季节主题按品类对）
+  if (rt.types.has("product") || rt.types.has("product_variant")) {
+    const cat = await productCatalog(ctx, rt, o).catch(() => null);
+    for (const n of [...out]) {
+      const p = cat ? findProduct(cat.products, n) : null;
+      if (p?.type) out.add(norm(p.type));
+      if (p) out.add(norm(p.title));
+    }
+  }
+  return { names: out, campaigns, stock, errors };
+}
+
+/** 条目关联值里有没有对上的名字（互相包含，至少 2 个字） */
+const matches = (values: string[], names: Set<string>) =>
+  values.some((v) => {
+    const k = norm(v);
+    if (!k) return false;
+    for (const n of names) if (n === k || (n.length >= 2 && k.includes(n)) || (k.length >= 2 && n.includes(k))) return true;
+    return false;
+  });
+
+/** 目标：按目标期间（截到今天）算实际值，和目标比 */
+async function goalProgress(ctx: Context, rt: OntologyRuntime, t: RuntimeType, r: Record<string, unknown>, today: string, o: { signal?: AbortSignal }): Promise<GoalProgress | null> {
+  const g = t.context?.goal;
+  const time = t.context?.time;
+  if (!g) return null;
+  const metricName = String(r[g.metric] ?? "").trim();
+  const target = Number(r[g.target]);
+  if (!metricName || !Number.isFinite(target)) return null;
+  const from = ymd(time ? r[time.from] : null) ?? today.slice(0, 8) + "01";
+  const to = ymd(time?.to ? r[time.to] : null) ?? today;
+  const measuredTo = to < today ? to : today;
+  const direction = String(r[g.direction ?? ""] ?? "") === "at_most" ? "at_most" : "at_least";
+  const scope: string[] = [];
+  const out: GoalProgress = { goal: String(r[t.titleProperty] ?? metricName), metric: metricName, period: { from, to }, measured: { from, to: measuredTo }, target, direction, actual: null, attainment: null, gap: null, elapsed: 0, projected: null, status: "unknown", scope };
+  const total = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1;
+  out.elapsed = from > today ? 0 : Math.min(1, total(from, measuredTo) / total(from, to));
+  if (from > today) return out;
+  try {
+    const m = findMetric(rt, metricName);
+    out.metric = m.def.title || m.name;
+    const filters: Record<string, unknown> = {};
+    const channel = g.channel ? String(r[g.channel] ?? "").trim() : "";
+    if (channel && m.def.dimensions.includes("platform")) {
+      const v = /meta|facebook|fb|instagram/i.test(channel) ? "meta" : /google/i.test(channel) ? "google_ads" : channel;
+      filters.platform = v;
+      scope.push(channel);
+    }
+    const campaign = g.campaign ? String(r[g.campaign] ?? "").trim() : "";
+    if (campaign && m.def.dimensions.includes("campaign")) {
+      filters.campaign = campaign;
+      scope.push(campaign);
+    }
+    const res = await computeMetric(ctx, rt, { metric: m.name, period: { from, to: measuredTo }, ...(Object.keys(filters).length ? { filters } : {}), signal: o.signal });
+    const actual = res.total.value;
+    out.actual = actual;
+    if (res.total.currency) out.currency = res.total.currency;
+    if (actual !== null && target) {
+      out.attainment = Math.round((actual / target) * 1000) / 1000;
+      out.gap = Math.round((target - actual) * 100) / 100;
+      // 可加总的（花费、订单金额）按进度推到期末；比率（ROAS、CPA）不推
+      if (m.def.type === "simple" && out.elapsed > 0 && out.elapsed < 1) out.projected = Math.round((actual / out.elapsed) * 100) / 100;
+      const done = measuredTo >= to;
+      const basis = out.projected ?? actual;
+      if (direction === "at_least") out.status = actual >= target ? "met" : done ? "behind" : basis >= target ? "on_track" : "behind";
+      else out.status = actual > target ? "exceeded" : basis > target && !done ? "behind" : done ? "met" : "on_track";
+      if (direction === "at_least" && out.gap < 0) out.gap = 0;
+    }
+  } catch (e) {
+    out.error = e instanceof Error ? e.message : String(e);
+  }
+  return out;
+}
+
+/** 检索：给 Kumi 的 find_context、回答附带、外部事件共用 */
+export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQuery, o: { signal?: AbortSignal; now?: number; withGoals?: boolean } = {}): Promise<ContextResult> {
+  const tz = rt.settings.timezone || "UTC";
+  const today = dateInZone(o.now ?? Date.now(), tz);
+  const period = q.period ?? null;
+  const window = period ? { from: addDays(period.from, -LOOKBACK_DAYS), to: period.to } : null;
+  const errors: string[] = [];
+  const all = [...rt.types.values()].filter((t) => isContextType(t));
+  const wanted = q.types?.length
+    ? all.filter((t) => q.types!.some((n) => n === t.name || pickName(new Map([[t.name, t]]), n, (x) => [x.title, ...(x.synonyms ?? [])]) === t.name))
+    : all;
+  const expanded = await expandObjects(ctx, rt, q.objects ?? [], o);
+  errors.push(...expanded.errors);
+  const about = norm(q.about);
+  const entries: (ContextEntry & { score: number; sortDate: string })[] = [];
+  const types: ContextResult["types"] = [];
+  const goals: GoalProgress[] = [];
+  let truncated = false;
+  for (const t of wanted) {
+    const c = t.context!;
+    const { rows, truncated: cut } = await rowsOf(ctx, rt, t).catch((e) => {
+      errors.push(e instanceof Error ? e.message : String(e));
+      return { rows: [] as Record<string, unknown>[], truncated: false };
+    });
+    truncated ||= cut;
+    types.push({ name: t.name, title: t.title || t.name, kind: c.kind, usage: c.usage, count: rows.length });
+    if (c.kind === "mapping" && !q.types?.length) continue; // 对照表只用来对活动 → 商品（库存里已经体现）
+    const props = t.properties.filter((p) => !p.retired);
+    for (const r of rows) {
+      const from = c.time ? ymd(r[c.time.from]) : null;
+      const to = c.time?.to ? ymd(r[c.time.to]) : null;
+      const span = { from, to: c.time?.to ? to : from };
+      const timeOk = !c.time || !window ? true : !from && !to ? true : overlaps(c.time.to ? { from, to } : { from, to: from }, window);
+      const relVals = (c.relates ?? []).flatMap((x) => splitNames(r[x.property]));
+      const title = String(r[t.titleProperty] ?? "");
+      const why: ContextWhy[] = [];
+      if (relVals.length && matches(relVals, expanded.names)) why.push("object");
+      if (about && [title, ...relVals].some((v) => norm(v).length >= 2 && about.includes(norm(v)))) why.push("keyword");
+      const standing = c.kind === "strategy" || c.kind === "goal";
+      // 策略：还在生效（或问的期间里生效）就给；目标：期间和问题（没给就是今天）重叠
+      const activeNow = !c.time || ((!from || from <= (period?.to ?? today)) && (!to || to >= (period?.from ?? today)));
+      if (standing) {
+        if (!activeNow) continue;
+        why.push("standing");
+      } else {
+        if (!timeOk) continue;
+        if (window && c.time && (from || to)) why.push("time");
+        const narrowed = (q.objects?.length ?? 0) > 0 || !!about;
+        // 问到了具体对象：只给对得上的，和没有关联的（例如全局的竞品动态）
+        if (narrowed && !why.includes("object") && !why.includes("keyword") && relVals.length) continue;
+        if (!why.length && !narrowed && !window) why.push("time");
+      }
+      if (!why.length) continue;
+      const fields: Record<string, unknown> = {};
+      for (const p of props) if (p.name !== CONTEXT_SOURCE_PROP && r[p.name] !== null && r[p.name] !== undefined && r[p.name] !== "") fields[p.title || p.name] = r[p.name];
+      const at = typeof r._createdAt === "number" ? (r._createdAt as number) : null;
+      const label = String(r[CONTEXT_SOURCE_PROP] ?? "").trim() || "团队录入";
+      const when = from ? (span.to && span.to !== from ? `${fmtDate(from)}–${fmtDate(span.to)}` : c.time?.to ? `${fmtDate(from)} 起` : fmtDate(from)) : "";
+      const relates = (c.relates ?? []).flatMap((x) => splitNames(r[x.property]).map((v) => ({ type: rt.types.get(x.type)?.title || x.type, title: v })));
+      entries.push({
+        type: t.name,
+        typeTitle: t.title || t.name,
+        kind: c.kind,
+        id: String(r._oid),
+        title,
+        fields,
+        ...(c.time ? { time: { from, to: span.to } } : {}),
+        ...(relates.length ? { relates } : {}),
+        source: { label, at },
+        why,
+        cite: `「${title}」（${t.title || t.name}${when ? `，${when}` : ""}；来源：${label}${at ? `，${fmtDate(dateInZone(at, tz))} 录入` : ""}）`,
+        score: (why.includes("object") ? 4 : 0) + (why.includes("keyword") ? 2 : 0) + (why.includes("time") ? 1 : 0) + (standing ? 3 : 0),
+        sortDate: span.to || from || "",
+      });
+      if (c.kind === "goal" && o.withGoals !== false) {
+        const gp = await goalProgress(ctx, rt, t, r, today, o);
+        if (gp) goals.push(gp);
+      }
+    }
+  }
+  // 外部事件等其他来源
+  for (const p of providers.values()) {
+    try {
+      const got = await p.find(ctx, rt, q, { signal: o.signal, today });
+      for (const e of got) entries.push({ ...e, score: (e.why.includes("object") ? 4 : 0) + (e.why.includes("time") ? 1 : 0), sortDate: e.time?.to || e.time?.from || "" });
+    } catch (e) {
+      errors.push(`${p.title}：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  entries.sort((a, b) => b.score - a.score || b.sortDate.localeCompare(a.sortDate));
+  const limit = Math.max(1, Math.min(q.limit ?? CONTEXT_ENTRIES_MAX, CONTEXT_ENTRIES_MAX));
+  const stock = expanded.stock;
+  const stockNotes = (stock?.items ?? []).map((s) => stockSentence(s, stock!.threshold)).filter((x): x is string => !!x);
+  return {
+    entries: entries.slice(0, limit).map(({ score: _s, sortDate: _d, ...e }) => e),
+    types,
+    goals,
+    stock,
+    stockNotes,
+    truncated: truncated || entries.length > limit,
+    errors: [...new Set(errors)],
+  };
+}
+
+/** Kumi 工具参数里的期间（预设或 {from,to}）→ 日期范围 */
+export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = Date.now()): DateRange | undefined {
+  if (!p) return undefined;
+  return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
+}

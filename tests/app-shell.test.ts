@@ -82,7 +82,7 @@ test("页面错误边界：出错时显示「页面出错了」、错误信息�
   assert.doesNotMatch(html, /正常内容/);
 });
 
-test("⌘K / Ctrl+K 打开搜索：两种修饰键都认；焦点在输入框、文本框、可编辑区域里不抢；带 Shift / Alt、输入法变换中不算", async () => {
+test("⌘K / Ctrl+K 打开搜索：两种修饰键都认；输入框、文本框里也能唤起（只认本平台主修饰键、对话框里不抢），可编辑区域里不抢；带 Shift / Alt、输入法变换中不算", async () => {
   const { isSearchShortcut, searchShortcut } = await import("../src/app/search.ts");
   const k = (o: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; isComposing: boolean }>) => ({ key: "k", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
   const body = { tagName: "BODY" };
@@ -93,8 +93,16 @@ test("⌘K / Ctrl+K 打开搜索：两种修饰键都认；焦点在输入框、
   assert.equal(isSearchShortcut(k({ metaKey: true, shiftKey: true }), body), false);
   assert.equal(isSearchShortcut(k({ ctrlKey: true, altKey: true }), body), false);
   assert.equal(isSearchShortcut(k({ metaKey: true, isComposing: true }), body), false);
-  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName }), false, tagName);
-  assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName: "DIV", isContentEditable: true }), false);
+  // 输入框 / 文本框里也能唤起（稳定性 M16：首页一打开焦点就在输入框，按 ⌘K 没反应）：只认本平台的主修饰键——
+  // Mac 上文本框里的 Ctrl+K 是「删到行尾」，不抢；其他系统认 Ctrl+K。对话框里的输入框不抢（不在对话框上再叠一层搜索）
+  for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) {
+    assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName }, true), true, tagName);
+    assert.equal(isSearchShortcut(k({ ctrlKey: true }), { tagName }, true), false, `Mac ${tagName} 里的 Ctrl+K 留给系统`);
+    assert.equal(isSearchShortcut(k({ ctrlKey: true }), { tagName }, false), true, `其他系统 ${tagName} 里的 Ctrl+K`);
+    assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName, closest: (s: string) => (s.includes("dialog") ? {} : null) }, true), false, `对话框里的 ${tagName}`);
+  }
+  assert.equal(isSearchShortcut(k({ ctrlKey: true }), body, true), true, "不在输入框时 Mac 上 Ctrl+K 也认");
+  assert.equal(isSearchShortcut(k({ metaKey: true }), { tagName: "DIV", isContentEditable: true }), false, "可编辑区域（富文本）里 ⌘K 常是插入链接，不抢");
   assert.deepEqual(searchShortcut(true), { aria: "Meta+K", hint: "⌘K" });
   assert.deepEqual(searchShortcut(false), { aria: "Control+K", hint: "Ctrl K" });
 });

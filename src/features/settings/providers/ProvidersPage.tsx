@@ -20,7 +20,7 @@ import { ResourceRow } from "@/components/ResourceRow";
 import { Button } from "@/components/ui/button";
 import { SettingsHeader } from "../SettingsHeader";
 import { ProviderDrawer } from "./ProviderDrawer";
-import { providerPills, testFailureText, testSuccessText } from "./providerForm";
+import { providerDeleteImpact, providerPills, testFailureText, testSuccessText } from "./providerForm";
 import { isKumiProvider } from "@/features/agents/runtime";
 import type { KumiModelOption } from "../../../../shared/billing/models.ts";
 
@@ -245,7 +245,18 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
         open={!!deleting}
         onClose={() => setDeleting(null)}
         title={t("删除模型连接「{name}」？", { name: target?.name ?? "" })}
-        description={t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「基本」页签里换成其他连接。")}
+        description={
+          <>
+            <p className="m-0">{t("删除后无法恢复。仍有 Agent 在用这个连接时不能删除，需要先在它们的「基本」页签里换成其他连接。")}</p>
+            {/* 删的是默认模型 / Kumi 在用的：说清删后改用哪条（稳定性反馈 M15） */}
+            {target &&
+              providerDeleteImpact(target, providers, data.settings).map((line) => (
+                <p key={line} className="mt-2 mb-0 font-medium text-ink" data-provider-delete-impact>
+                  {line}
+                </p>
+              ))}
+          </>
+        }
         blockedReason={target ? inUseReason(agentsUsing(target, data.resources)) : null}
         errorPrefix={t("删除模型连接失败：")}
         successMessage={t("模型连接已删除")}

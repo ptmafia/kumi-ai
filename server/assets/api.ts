@@ -5,7 +5,7 @@ import { z } from "zod";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
 import { AssetGrants, AssetMessages, Assets, Memberships, Sessions, Users, Workspaces } from "../db/entities.ts";
-import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
+import { hiddenAgentIdsOf, isKumiConfig } from "../../shared/assistant.ts";
 import { detectTextLocale, NEW_SESSION_NAMES } from "../../shared/i18n/index.ts";
 import { audit, fail, parse, requireEdit, requireRun, type Context } from "../store";
 import { ASSET_KINDS, stripInlineMarkdown, type AssetKind } from "./codecs";
@@ -25,8 +25,10 @@ const BLOCKING_REF_LISTS = ["skillIds", "toolIds", "mcpIds", "integrationIds"] a
  */
 export async function assertUnreferenced(ctx: Context, id: string): Promise<void> {
   const agents = await listAssets({ ...ctx, trusted: true }, { kinds: ["agent"], withData: true });
+  // Kumi 不算引用（稳定性反馈 I8）：它的模型按「Kumi 助手」设置现算，行上的 providerId 不作数；删掉它在用的连接后
+  // 设置里的选择由 onPurge("provider")（server/assets/hooks.ts）清掉，Kumi 改用工作空间默认（删除确认框里写明改用哪条）
   const refs = agents.filter(
-    (a) => a.id !== id && (a.data?.providerId === id || BLOCKING_REF_LISTS.some((key) => Array.isArray(a.data?.[key]) && a.data[key].includes(id))),
+    (a) => a.id !== id && !isKumiConfig(a.data) && (a.data?.providerId === id || BLOCKING_REF_LISTS.some((key) => Array.isArray(a.data?.[key]) && a.data[key].includes(id))),
   );
   if (!refs.length) return;
   const perms = await permissionsOf(ctx, refs);

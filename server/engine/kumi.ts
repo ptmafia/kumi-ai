@@ -75,16 +75,19 @@ export async function assistantSettings(workspaceId: string): Promise<AssistantS
 /** 系统身份：建 / 修 Kumi 行、读默认模型（不受调用者角色限制） */
 const sysCtx = async (workspaceId: string): Promise<Context> => ({ workspaceId, userId: await workspaceOwner(workspaceId), role: "owner", system: true });
 
-/** 行上存的配置（不随用户变化的部分） */
-function rowConfig(provider: Resource | undefined, description = ""): AgentConfig {
+/**
+ * 行上存的配置（不随用户变化的部分）。模型不存在行上（稳定性反馈 I8）：Kumi 用哪条连接每次按「Kumi 助手」设置 → 工作空间默认现算
+ * （kumiModelChoice）；行上写死连接会让删除检查把 Kumi 当成「在用的 Agent」，而 Kumi 没有「基本」页签可以换，这条连接就永远删不掉。
+ */
+function rowConfig(description = ""): AgentConfig {
   return {
     ...defaultAgent,
     description,
     prompt: KUMI_PROMPT,
     color: "violet",
     avatar: { type: "icon", value: "sparkles" },
-    providerId: provider?.id ?? "demo",
-    model: (provider?.data as { model?: string } | undefined)?.model ?? "",
+    providerId: "demo",
+    model: "",
     skillIds: [],
     toolIds: [],
     mcpIds: [],
@@ -157,20 +160,32 @@ export async function ensureKumiAgent(ctx: Pick<Context, "workspaceId">, _locale
     const row = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
     if (!row) fail(404, "工作空间不存在");
     const stored = assistantSettingsOf(row!.settings);
-    const provider = await workspaceDefaultProvider(sys);
     if (stored) {
       const a = await getAsset(sys, stored.agentId, { kinds: ["agent"] }).catch(() => null);
       if (a) {
         const cfg = a.data as AgentConfig;
+        // 数据修正（稳定性反馈 I8；服务启动时 ensureKumiAgents 对每个工作空间跑一遍）：早先建的 Kumi 行上写死了连接。
+        // 行上的连接还在、又不是工作空间默认、设置里也没选时，Kumi 一直用的是它：先挪进「Kumi 助手」设置（行为不变、设置里看得见），再清掉行上的
+        const pinned = cfg.providerId && cfg.providerId !== "demo" ? cfg.providerId : null;
+        let moved: AssistantSettings | null = null;
+        if (pinned && !stored.providerId) {
+          const p = await resource(sys, pinned, "provider").catch(() => null);
+          const def = await workspaceDefaultProvider(sys).catch(() => undefined);
+          if (p && p.id !== def?.id) {
+            const model = cfg.model || (p.data as { model?: string } | undefined)?.model || "";
+            moved = { ...stored, providerId: p.id, ...(model ? { model } : {}), version: stored.version + 1 };
+          }
+        }
         const fix: Partial<AgentConfig> = {
-          ...(cfg.providerId === "demo" && provider ? { providerId: provider.id, model: (provider.data as { model?: string }).model ?? "" } : {}),
+          ...(pinned || cfg.model ? { providerId: "demo", model: "" } : {}),
           ...(cfg.system !== "kumi" ? { system: "kumi" as const } : {}),
         };
+        if (moved) await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row!.settings), assistant: moved }) });
         if (Object.keys(fix).length) await updateAsset(sys, a.id, { data: { ...cfg, ...fix } });
         return a.id;
       }
     }
-    const a = await createAsset(sys, "agent", KUMI_NAME, rowConfig(provider), { visibility: "view", ownerId: sys.userId });
+    const a = await createAsset(sys, "agent", KUMI_NAME, rowConfig(), { visibility: "view", ownerId: sys.userId });
     const next: AssistantSettings = stored ? { ...stored, agentId: a.id } : defaultAssistantSettings(a.id);
     await repo(Workspaces).update({ id: ctx.workspaceId }, { settings: JSON.stringify({ ...settingsOf(row!.settings), assistant: next }) });
     return a.id;

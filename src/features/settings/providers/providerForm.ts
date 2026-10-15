@@ -2,6 +2,8 @@ import type { CatalogProvider, OpenRouterModel, Resource } from "../../../../sha
 import type { Pill } from "@/components/ResourceRow";
 import { t } from "@/lib/i18n";
 import { connectionUrlOf, originOf } from "../../../../shared/connection-secret.ts";
+import { pickDefaultProvider } from "../../../../shared/default-model.ts";
+import { assistantSettingsOf } from "../../../../shared/assistant.ts";
 
 /** 模型连接（spec §12.2、基线 §6）：列表标签与抽屉表单。数字字段在表单里存文本，保存时才转成数字，清空不会变成 0。 */
 export type Protocol = "openai" | "anthropic" | "openrouter" | "builtin";
@@ -245,4 +247,28 @@ export function providerFooter(s: { readOnly: boolean; testSaves: boolean; done:
   if (s.done) return { primary: t("让 Kumi 用它"), secondary: t("完成"), start: null };
   if (s.testSaves) return { primary: t("测试并保存"), secondary: t("取消"), start: t("仍然保存") };
   return { primary: t("测试"), secondary: t("关闭"), start: null };
+}
+
+/**
+ * 删除确认框里的影响说明（稳定性反馈 M15）：删的是工作空间默认模型、或 Kumi 正在用的连接时，说清删后改用哪条。
+ * 与服务端同一个选取规则：删后 defaultProviderId 清掉（server/assets/hooks.ts onPurge("provider")），默认回到最早建的、有密钥的连接；
+ * Kumi 在「Kumi 助手」里选的就是这条时也清掉，改跟默认走。无关的连接返回 []。
+ */
+export function providerDeleteImpact(target: Resource, providers: Resource[], settings: unknown): string[] {
+  const nameOf = (p: Resource) => ((p.data as { protocol?: string } | undefined)?.protocol === "kumi" ? t("Kumi 模型") : p.name);
+  const s = (settings && typeof settings === "object" ? settings : {}) as { defaultProviderId?: string | null };
+  const def = pickDefaultProvider(providers, s.defaultProviderId);
+  const chosen = assistantSettingsOf(settings)?.providerId;
+  const kumiNow = (chosen && providers.find((p) => p.id === chosen)) || def;
+  const isDefault = def?.id === target.id;
+  const kumiUses = kumiNow?.id === target.id;
+  if (!isDefault && !kumiUses) return [];
+  const next = pickDefaultProvider(
+    providers.filter((p) => p.id !== target.id),
+    s.defaultProviderId === target.id ? null : s.defaultProviderId,
+  );
+  if (isDefault && kumiUses)
+    return [next ? t("这是工作空间的默认模型，Kumi 也在用它。删除后默认模型与 Kumi 都改用「{name}」。", { name: nameOf(next) }) : t("这是工作空间的默认模型，Kumi 也在用它。删除后没有可用的模型连接，Kumi 只能用演示模式回答。")];
+  if (isDefault) return [next ? t("这是工作空间的默认模型。删除后默认模型改为「{name}」。", { name: nameOf(next) }) : t("这是工作空间的默认模型。删除后没有可用的默认模型，新建 Agent 时要自己选连接。")];
+  return [next ? t("Kumi 正在用它。删除后 Kumi 改用工作空间默认模型「{name}」。", { name: nameOf(next) }) : t("Kumi 正在用它。删除后没有可用的模型连接，Kumi 只能用演示模式回答。")];
 }

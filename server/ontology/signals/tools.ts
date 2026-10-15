@@ -18,7 +18,7 @@ import { resolvePeriod, type Period } from "../../../shared/ontology/time.ts";
 import { localDate } from "../../../shared/ontology/time.ts";
 import { backgroundRoles, backgroundTypes, promoPeriods, searchBackground, type BackgroundHit } from "./background.ts";
 import { collectSignals, readSignalSettings, setupSignals, sourceHosts, SIGNAL_SOURCES, type CollectReport, type SignalSource } from "./service.ts";
-import { addDaysUtc, fetchWeather, findXSearch, FORECAST_PAST_DAYS, signalHost, weatherUrl } from "./providers.ts";
+import { addDaysUtc, fetchWeather, findXSearch, FORECAST_PAST_DAYS, metaTargetRegions, signalHost, weatherUrl } from "./providers.ts";
 import { weatherDays } from "./events.ts";
 import type { InstanceRuntime } from "../catalog.ts";
 import type { OntologyRuntime } from "../runtime.ts";
@@ -36,7 +36,7 @@ export const UNTRUSTED_NOTE =
 const sourceEnum = Type.Union(SIGNAL_SOURCES.map((s) => Type.Literal(s)), { description: "weather 天气；holidays 公共节假日；news 新闻热点（无需密钥）；x 用工作空间里已有的 X 集成搜近期帖子（权限不够会自动改用新闻）" });
 const setupParams = Type.Object({
   sources: Type.Array(sourceEnum, { minItems: 1, maxItems: 4, description: "要接哪些外部信号；用户没说就用 weather、holidays、news（有 X 集成时加 x）" }),
-  regions: Type.Array(Type.String({ maxLength: 60 }), { maxItems: 5, description: "投放地区（城市名，用当地写法或英文更准：東京 / Tokyo、上海）。用户没说就先用 ask_user 问，不要猜" }),
+  regions: Type.Array(Type.String({ maxLength: 60 }), { maxItems: 5, description: "投放地区（城市名，用当地写法或英文更准：東京 / Tokyo、上海）。用户没说时传空数组：先用 Meta 广告组的定向地区，读不到会退回、再用 ask_user 问，不要猜" }),
   country: Type.Optional(Type.String({ maxLength: 2, description: "节假日按哪个国家（两位代码，例如 JP、CN、US）；不写 = 第一个地区所在的国家" })),
   keywords: Type.Array(Type.String({ maxLength: 40 }), { maxItems: 8, description: "找热点用的关键词：品牌、品类、主推商品（例如「运动鞋」「スニーカー」）。用户没说就先问" }),
   time: Type.Optional(Type.String({ description: "每天几点自动采集（工作空间时区 HH:mm），默认 07:30" })),
@@ -70,7 +70,7 @@ const zh = (m: string, p?: Params) => translate("zh", m, p);
 const errZh = (e: unknown) => (e instanceof ApiError ? zh(e.source, e.params as Params) : e instanceof Error ? e.message : String(e));
 
 /** 确认卡数据（component external_signals：没有面板，摘要见 src/features/conversation/approvalSummary.ts） */
-export type ExternalSignalsCardData = { mode: "setup" | "collect"; hosts: string[]; regions: string[]; keywords: string[]; sources: SignalSource[]; time?: string; target?: string };
+export type ExternalSignalsCardData = { mode: "setup" | "collect"; hosts: string[]; regions: string[]; regionsFrom?: "meta"; keywords: string[]; sources: SignalSource[]; time?: string; target?: string };
 
 function card(data: ExternalSignalsCardData): PreviewView {
   return { component: "external_signals", data: data as unknown as Record<string, unknown>, impact: [], editable: [], schema: {}, fields: {}, warnings: [] };
@@ -121,11 +121,21 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
       const a = (raw ?? {}) as SetupArgs;
       const sources = ((a.sources ?? []) as string[]).filter((s): s is SignalSource => (SIGNAL_SOURCES as readonly string[]).includes(s));
       if (!sources.length) throw new CallRefused("sources 至少选一种（weather / holidays / news / x）。");
-      if (sources.includes("weather") && !(a.regions ?? []).some((r) => r.trim())) throw new CallRefused("要天气就要有投放地区：先用 ask_user 问用户在哪些城市投放，再调用。");
+      let regions = (a.regions ?? []).filter((r) => r.trim());
+      let regionsFrom: "user" | "meta" = "user";
+      if (!regions.length) {
+        const { coreSettings } = await import("../defs.ts");
+        const meta = await metaTargetRegions(tc.ctx, (await coreSettings(tc.ctx))?.values?.meta_account_id).catch(() => null);
+        if (meta?.regions.length) {
+          regions = meta.regions;
+          regionsFrom = "meta";
+        }
+      }
+      if (sources.includes("weather") && !regions.length) throw new CallRefused("要天气就要有投放地区：Meta 广告组里读不到定向地区，先用 ask_user 问用户在哪些城市投放，再调用。");
       if ((sources.includes("news") || sources.includes("x")) && !(a.keywords ?? []).some((k) => k.trim())) throw new CallRefused("找热点要关键词：先用 ask_user 问用户关注的品牌、品类或商品，再调用。");
       const x = sources.includes("x") ? await findXSearch(tc.ctx).catch(() => null) : null;
       const hosts = [...new Set(sourceHosts(sources, x ? x.integration.name : null).map((h) => h.host))];
-      return card({ mode: "setup", hosts, regions: a.regions ?? [], keywords: a.keywords ?? [], sources, time: a.time || "07:30" });
+      return card({ mode: "setup", hosts, regions, ...(regionsFrom === "meta" ? { regionsFrom } : {}), keywords: a.keywords ?? [], sources, time: a.time || "07:30" });
     });
     tools.push({
       name,
@@ -160,6 +170,7 @@ export async function compileSignalTools(tc: ToolContext, kit: OntologyToolKit):
             : "公共本体里已有「外部事件」（已生效）";
         return kit.textResult({
           regions: r.regions.map((g) => ({ name: g.name, resolvedAs: g.label, country: g.country })),
+          ...(r.regionsFrom === "meta" ? { regionsFrom: "来自 Meta 广告组的定向地区" } : {}),
           ...(r.unresolved.length ? { unresolved: r.unresolved } : {}),
           country: r.country,
           keywords: r.keywords,

@@ -247,3 +247,38 @@ export async function searchX(ctx: Context, x: { integration: Resource<Integrati
     return { ok: false, status: e instanceof ApiError ? e.status : null, reason: "failed" };
   }
 }
+
+// ---------------------------------------------------------------- Meta 广告组的定向地区（投放地区的默认来源）
+
+/**
+ * 从 Meta 集成读广告组的定向地区（targeting.geo_locations）：集成里要有读广告组的动作（GET …/adsets），账户编号用公共本体设置
+ * meta_account_id。城市优先，其次省 / 州，国家代码单独给（节假日用）。没有这样的动作、没连接、调不通都返回 null（调用方再问用户）。
+ */
+export async function metaTargetRegions(ctx: Context, account: string | undefined, signal?: AbortSignal): Promise<{ regions: string[]; countries: string[]; integration: string } | null> {
+  const list = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+  for (const r of list) {
+    const cfg = r.data;
+    if (!cfg || cfg.status !== "ready") continue;
+    const a = (cfg.actions ?? []).find((x) => String(x.method).toUpperCase() === "GET" && x.effect !== "write" && /\/adsets\/?$/.test(x.path));
+    if (!a) continue;
+    const params = [...a.path.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]);
+    if (params.length && !account) continue;
+    const id = String(account ?? "").replace(/^act_/, "");
+    const input: Record<string, unknown> = { fields: "name,targeting", limit: 100 };
+    for (const p of params) input[p] = /act_\{/.test(a.path) ? id : `act_${id}`;
+    try {
+      const res = await callIntegration(ctx, r, a.name, input, { signal, timeoutMs: TIMEOUT_MS });
+      if (!res.ok) continue;
+      const rows = ((res.data as { data?: { targeting?: { geo_locations?: Record<string, unknown> } }[] } | null)?.data ?? []).map((x) => x?.targeting?.geo_locations ?? {});
+      const names = (k: string) => rows.flatMap((g) => (Array.isArray(g[k]) ? (g[k] as { name?: unknown }[]) : [])).map((x) => (typeof x?.name === "string" ? x.name.trim() : "")).filter(Boolean);
+      const cities = names("cities");
+      const regions = names("regions");
+      const countries = rows.flatMap((g) => (Array.isArray(g.countries) ? (g.countries as unknown[]) : [])).filter((c): c is string => typeof c === "string" && /^[A-Za-z]{2}$/.test(c)).map((c) => c.toUpperCase());
+      const picked = [...new Set(cities.length ? cities : regions)].slice(0, 5);
+      if (picked.length || countries.length) return { regions: picked, countries: [...new Set(countries)], integration: r.name };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+  }
+  return null;
+}

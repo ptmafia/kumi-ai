@@ -15,7 +15,7 @@ import { localDate } from "../../../shared/ontology/time.ts";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
 import { backgroundTypes, EXTERNAL_EVENT_GUIDANCE, EXTERNAL_EVENT_TYPE, externalEventGuidance, externalEventType, upsertBackground, type UpsertReport } from "./background.ts";
 import { holidayEvents, newsEvents, tweetEvents, weatherDays, weatherEvents, type SignalEvent } from "./events.ts";
-import { addDaysUtc, fetchHolidays, fetchNews, fetchWeather, findXSearch, geocode, holidaysUrl, newsUrl, searchX, signalHost, SignalFetchError, weatherUrl, type GeoRegion } from "./providers.ts";
+import { addDaysUtc, fetchHolidays, fetchNews, fetchWeather, findXSearch, geocode, holidaysUrl, metaTargetRegions, newsUrl, searchX, signalHost, SignalFetchError, weatherUrl, type GeoRegion } from "./providers.ts";
 
 export const SIGNAL_SOURCES = ["weather", "holidays", "news", "x"] as const;
 export type SignalSource = (typeof SIGNAL_SOURCES)[number];
@@ -298,6 +298,7 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
 
 export type SetupInput = {
   sources: SignalSource[];
+  /** 投放地区；空 = 用 Meta 广告组的定向地区（读得到时） */
   regions: string[];
   country?: string | null;
   keywords: string[];
@@ -338,6 +339,8 @@ export function automationInstruction(locale: Locale): string {
 
 export type SetupResult = {
   regions: GeoRegion[];
+  /** 地区从哪来：用户给的 / Meta 广告组的定向地区 */
+  regionsFrom: "user" | "meta" | null;
   unresolved: string[];
   country: string | null;
   keywords: string[];
@@ -359,8 +362,19 @@ export async function setupSignals(ctx: Context, input: SetupInput): Promise<Set
   const sources = [...new Set(input.sources)].filter((s) => (SIGNAL_SOURCES as readonly string[]).includes(s));
   if (!sources.length) throw new ApiError(400, msg("至少要选一种外部信号（天气、节假日、新闻热点、X）"), { code: "signals_no_source" });
   const keywords = [...new Set(input.keywords.map((k) => k.trim()).filter((k) => k.length >= 1 && k.length <= 40))].slice(0, MAX_KEYWORDS);
-  const country = input.country && /^[A-Za-z]{2}$/.test(input.country.trim()) ? input.country.trim().toUpperCase() : null;
-  const { resolved, unresolved, failed } = await resolveRegions(input.regions, country, input.signal);
+  let country = input.country && /^[A-Za-z]{2}$/.test(input.country.trim()) ? input.country.trim().toUpperCase() : null;
+  // 没给投放地区：用 Meta 广告组的定向地区（有读广告组的动作时）
+  let regionNames = input.regions.map((x) => x.trim()).filter(Boolean);
+  let regionsFrom: SetupResult["regionsFrom"] = regionNames.length ? "user" : null;
+  if (!regionNames.length) {
+    const meta = await metaTargetRegions(ctx, (await coreSettings(ctx))?.values?.meta_account_id, input.signal).catch(() => null);
+    if (meta) {
+      regionNames = meta.regions;
+      country ??= meta.countries[0] ?? null;
+      regionsFrom = "meta";
+    }
+  }
+  const { resolved, unresolved, failed } = await resolveRegions(regionNames, country, input.signal);
   if (failed.length && !resolved.length) throw new ApiError(502, msg("地区解析服务这会儿连不上（{host}），稍后再试"), { params: { host: signalHost("geocoding") }, code: "signals_geocode_failed" });
   if ((sources.includes("weather") || (sources.includes("holidays") && !country)) && !resolved.length)
     throw new ApiError(400, msg("没认出投放地区「{names}」：换成城市的当地写法或英文再试（例如 東京 / Tokyo）"), { params: { names: [...unresolved, ...failed].join("、") || "-" }, code: "signals_region_unknown" });
@@ -403,5 +417,5 @@ export async function setupSignals(ctx: Context, input: SetupInput): Promise<Set
       collectError = e instanceof ApiError ? translate(locale, e.source, e.params as Params) : e instanceof Error ? e.message : String(e);
     }
   }
-  return { regions: resolved, unresolved: [...unresolved, ...failed], country: settings.country, keywords, sources, type, automation, ...(automationError ? { automationError } : {}), collected, ...(collectError ? { collectError } : {}) };
+  return { regions: resolved, regionsFrom, unresolved: [...unresolved, ...failed], country: settings.country, keywords, sources, type, automation, ...(automationError ? { automationError } : {}), collected, ...(collectError ? { collectError } : {}) };
 }

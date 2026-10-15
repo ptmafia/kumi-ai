@@ -90,6 +90,9 @@ export async function startFakeSignals(o: { today: string }): Promise<FakeSignal
         : "";
       return send(200, `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${kw}</title>${items}</channel></rss>`, "application/rss+xml");
     }
+    // Meta 广告组（定向地区）：GET /meta/act_123/adsets
+    if (u.pathname === "/meta/act_123/adsets")
+      return send(200, JSON.stringify({ data: [{ id: "1", name: "关西", targeting: { geo_locations: { countries: ["JP"], cities: [{ key: "2", name: "Osaka", country: "JP" }] } } }, { id: "2", name: "全国", targeting: { geo_locations: { countries: ["JP"] } } }] }));
     if (u.pathname === "/x/2/tweets/search/recent") {
       if (xMode === "forbidden") return send(403, JSON.stringify({ title: "Forbidden", detail: "When authenticating requests to the Twitter API v2 endpoints, you must use keys and tokens from a Twitter developer App that is attached to a Project." }));
       if (xMode === "none") return send(404, "{}");

@@ -95,5 +95,6 @@ const dict: Record<string, string> = {
   "没认出投放地区「{names}」：换成城市的当地写法或英文再试（例如 東京 / Tokyo）": "Couldn't recognize the ad region \"{names}\". Try the city's local or English name (e.g. Tokyo)",
   "新闻热点要按关键词找：至少给一个品牌、品类或商品的关键词": "News trends are found by keyword: give at least one brand, category, or product keyword",
   "每天采集外部信号": "Collect external signals daily",
+  "投放地区（来自 Meta 广告组的定向）：{regions}": "Ad regions (from Meta ad set targeting): {regions}",
 };
 export default dict;

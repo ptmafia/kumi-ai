@@ -391,7 +391,7 @@ const SIGNAL_SOURCE_TEXT: Record<string, () => string> = { weather: () => t("天
 
 /** 外部信号的确认卡：做什么、会访问的外部来源（主机名）、地区、关键词、每天几点自动采集 */
 function externalSignalsSummary(preview: PreviewView | undefined, a: Record<string, unknown>, mode: "setup" | "collect"): ApprovalSummary {
-  const d = preview?.component === "external_signals" && isObj(preview.data) ? (preview.data as { hosts?: string[]; regions?: string[]; keywords?: string[]; sources?: string[]; time?: string; target?: string }) : null;
+  const d = preview?.component === "external_signals" && isObj(preview.data) ? (preview.data as { hosts?: string[]; regions?: string[]; regionsFrom?: string; keywords?: string[]; sources?: string[]; time?: string; target?: string }) : null;
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : []);
   const sources = strs(d?.sources ?? a.sources);
   const regions = strs(d?.regions ?? a.regions);
@@ -400,7 +400,7 @@ function externalSignalsSummary(preview: PreviewView | undefined, a: Record<stri
   const kinds = joinList(sources.map((s) => SIGNAL_SOURCE_TEXT[s]?.() ?? s));
   const facts = [
     hosts.length ? t("会访问这些外部来源：{hosts}", { hosts: joinList(hosts) }) : "",
-    regions.length ? t("投放地区：{regions}", { regions: joinList(regions) }) : "",
+    regions.length ? (d?.regionsFrom === "meta" ? t("投放地区（来自 Meta 广告组的定向）：{regions}", { regions: joinList(regions) }) : t("投放地区：{regions}", { regions: joinList(regions) })) : "",
     keywords.length ? t("关键词：{keywords}", { keywords: joinList(keywords) }) : "",
     mode === "setup" ? t("公共本体里加「外部事件」，每天 {time} 自动采集一次（在「自动化」里能暂停）", { time: str(d?.time) || str(a.time) || "07:30" }) : "",
     t("只读取公开信息，不会发布或修改任何外部内容"),

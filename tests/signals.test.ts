@@ -274,42 +274,50 @@ test("接入时地区一个都认不出：拒绝（不猜）；新闻没有关�
   await assert.rejects(svc.setupSignals({ ...ctx, trusted: false } as any, { sources: ["news"], regions: ["东京"], keywords: [] }), (e: any) => e.code === "signals_no_keywords");
 });
 
+test("没给投放地区：用 Meta 广告组的定向地区（城市优先、国家给节假日）", async () => {
+  await addIntegration({ slug: "meta-ads", name: "Meta", baseUrl: fake.url + "/meta", auth: { type: "bearer" }, actions: [{ name: "list_adsets", title: "广告组", description: "", method: "GET", path: "/{ad_account_id}/adsets", input: { type: "object", properties: { ad_account_id: { type: "string" }, fields: { type: "string" } } }, effect: "read" }] }, { token: "meta-token" });
+  const cur = (await getOntology(ctx, "core")).data.settings.values;
+  await patchOntology(ctx, "core", { settings: { values: { ...cur, meta_account_id: "act_123" } } as never });
+  const r = await svc.setupSignals({ ...ctx, trusted: false } as any, { sources: ["weather", "holidays"], regions: [], keywords: [] });
+  assert.equal(r.regionsFrom, "meta");
+  assert.deepEqual(r.regions.map((g) => g.name), ["Osaka"]);
+  assert.equal(r.country, "JP");
+  assert.equal(r.automation?.status, "updated", "已有的每天采集自动化只更新、不再建一个");
+});
+
 // X 集成（工作空间里已有的，近期搜索动作；经接口建，带全空间 Bearer 凭据）
 async function xIntegration() {
   return {
-    createIntegrationFor: async () => {
-      const { createServer } = await import("node:http");
-      const { handleApi } = await import("../server/api.ts");
-      const { sha } = await import("../server/store");
-      const { insertRow } = await import("./helpers/db.ts");
-      const server = createServer((req, res) => void handleApi(req, res));
-      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-      const base = "http://127.0.0.1:" + (server.address() as any).port;
-      try {
-        await insertRow("auth_sessions", { token: sha("tok_sig_owner"), userId: ctx.userId, expiresAt: Date.now() + 3600_000 });
-        const r = await fetch(base + "/api/resources", {
-          method: "POST",
-          headers: { cookie: "kumi_session=tok_sig_owner", "x-workspace-id": ctx.workspaceId, "content-type": "application/json", origin: base },
-          body: JSON.stringify({
-            kind: "integration",
-            name: "X",
-            data: {
-              slug: "x-api",
-              description: "X API v2",
-              baseUrl: fake.url + "/x/2",
-              auth: { type: "bearer" },
-              credentialScope: "workspace",
-              status: "ready",
-              actions: [{ name: "search_recent", title: "近期搜索", description: "", method: "GET", path: "/tweets/search/recent", input: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }, effect: "read" }],
-            },
-            secret: JSON.stringify({ token: "x-bearer-token-1" }),
-          }),
-        });
-        assert.equal(r.status, 201, await r.text());
-      } finally {
-        server.closeAllConnections();
-        server.close();
-      }
-    },
+    createIntegrationFor: () =>
+      addIntegration(
+        { slug: "x-api", name: "X", baseUrl: fake.url + "/x/2", auth: { type: "bearer" }, actions: [{ name: "search_recent", title: "近期搜索", description: "", method: "GET", path: "/tweets/search/recent", input: { type: "object", properties: { query: { type: "string" } }, required: ["query"] }, effect: "read" }] },
+        { token: "x-bearer-token-1" },
+      ),
   };
+}
+async function addIntegration(d: { slug: string; name: string; baseUrl: string; auth: unknown; actions: unknown[] }, secret: object) {
+  const { createServer } = await import("node:http");
+  const { handleApi } = await import("../server/api.ts");
+  const { sha } = await import("../server/store");
+  const { insertRow } = await import("./helpers/db.ts");
+  const server = createServer((req, res) => void handleApi(req, res));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = "http://127.0.0.1:" + (server.address() as any).port;
+  try {
+    await insertRow("auth_sessions", { token: sha("tok_sig_owner_" + d.slug), userId: ctx.userId, expiresAt: Date.now() + 3600_000 });
+    const r = await fetch(base + "/api/resources", {
+      method: "POST",
+      headers: { cookie: "kumi_session=tok_sig_owner_" + d.slug, "x-workspace-id": ctx.workspaceId, "content-type": "application/json", origin: base },
+      body: JSON.stringify({
+        kind: "integration",
+        name: d.name,
+        data: { slug: d.slug, description: d.name, baseUrl: d.baseUrl, auth: d.auth, credentialScope: "workspace", status: "ready", actions: d.actions },
+        secret: JSON.stringify(secret),
+      }),
+    });
+    assert.equal(r.status, 201, await r.text());
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 }

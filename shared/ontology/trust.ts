@@ -14,7 +14,7 @@ import type { DateRange } from "./time.ts";
 
 /** 指标的算法（业务名，不含表达式）：比率 = 分子 ÷ 分母；简单指标 = 某类对象某个属性的合计 / 个数；派生 = 由哪些指标算出 */
 export type TrustFormula =
-  | { kind: "ratio"; numerator: string; denominator: string; multiplier?: number }
+  | { kind: "ratio"; numerator: string; denominator: string; multiplier?: number; /** 分子 / 分母是金额（结果行的分子、分母带币种） */ money?: { numerator?: true; denominator?: true } }
   | { kind: "agg"; agg: string; measure: string; on: string; property?: string; /** 度量的业务说明（含筛选条件的人话） */ condition?: string }
   | { kind: "derived"; parts: string[] };
 
@@ -87,6 +87,8 @@ export type MetricExplain = {
   featured?: TrustFeatured;
   /** 取全了：没被截断、没有来源失败 */
   complete: boolean;
+  /** 合计类（求和、计数）：取不全时数字偏小；比率、平均这类只是按取到的部分算，不一定偏小（旧卡片没有，按合计类说） */
+  summable?: boolean;
   coverage?: { rows: number; ratio: number | null; through?: string; reason?: string };
   /** 这次失败、结果里不含的来源 */
   failedSources?: string[];
@@ -97,8 +99,10 @@ export type MetricExplain = {
   rowCount?: number;
   format?: string;
   currency?: string;
-  /** 分子、分母的叫法（结果行表格的列名） */
-  parts?: { numerator: string; denominator: string };
+  /** 分子、分母的叫法（结果行表格的列名）与是不是金额 */
+  parts?: { numerator: string; denominator: string; money?: { numerator?: true; denominator?: true } };
+  /** 按日期分组（结果行的分组是日期，界面按范围同样的「10/9」写） */
+  byDate?: true;
 };
 
 export const EXPLAIN_ROWS_MAX = 30;
@@ -142,12 +146,14 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
       : {}),
     ...(t?.featured ? { featured: t.featured } : {}),
     complete: value.truncated !== true && !failed.length,
+    summable: value.metric.type === "simple" && (!f || (f.kind === "agg" && (f.agg === "sum" || f.agg === "count"))),
     ...(value.truncated === true && coverage ? { coverage: { rows: Number(coverage.rows) || 0, ratio: typeof coverage.ratio === "number" ? coverage.ratio : null, ...(typeof coverage.through === "string" ? { through: coverage.through } : {}), ...(typeof coverage.reason === "string" ? { reason: coverage.reason } : {}) } } : {}),
     ...(failed.length ? { failedSources: failed } : {}),
     ...(typeof value.dataAgeSeconds === "number" ? { cacheAgeSeconds: value.dataAgeSeconds } : {}),
     ...(typeof value.metric.format === "string" ? { format: value.metric.format } : {}),
     ...(typeof value.currency === "string" ? { currency: value.currency } : {}),
-    ...(f?.kind === "ratio" ? { parts: { numerator: f.numerator, denominator: f.denominator } } : {}),
+    ...(f?.kind === "ratio" ? { parts: { numerator: f.numerator, denominator: f.denominator, ...(f.money ? { money: f.money } : {}) } } : {}),
+    ...(Array.isArray(value.groupBy) && value.groupBy.length === 1 && value.groupBy[0] === "date" ? { byDate: true as const } : {}),
   };
   // 按天 / 按分组的结果行（单个数没有分组时就一行合计，不列）
   if (rows.length && (groupBy.length || rows.length > 1)) {

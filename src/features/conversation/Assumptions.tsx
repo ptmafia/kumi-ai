@@ -1,8 +1,18 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import type { AssumptionView } from "./assumptionView";
+import { Spinner } from "@/components/ui/spinner";
+import { api } from "@/api";
+import type { TrustObject } from "../../../shared/ontology/trust.ts";
+import { withAlternatives, type AssumptionView } from "./assumptionView";
+
+/** 同名的其他几件（GET /ontology/same-name；只读、服务端限时）。取不到就是空列表 */
+const sameName = (l: NonNullable<AssumptionView["lazy"]>) =>
+  api<{ alternatives: TrustObject[] }>(`/ontology/same-name/${encodeURIComponent(l.type)}?${new URLSearchParams({ title: l.title, oid: l.oid })}`, { timeoutMs: 15_000 }).then(
+    (r) => r.alternatives ?? [],
+    () => [] as TrustObject[],
+  );
 
 /**
  * 回答里的「我替你做了这些选择」（feat/trust-explain，静态稿 kumi-mockups/trust-explain.html）：列出 Kumi 替用户做的选择——
@@ -11,6 +21,8 @@ import type { AssumptionView } from "./assumptionView";
  */
 export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?: (text: string) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
+  // 点「改」后取到同名几件的那几条（按 key）
+  const [loaded, setLoaded] = useState<Record<string, AssumptionView>>({});
   const toggles = useRef(new Map<string, HTMLButtonElement | null>());
   const close = (key: string) => {
     setEditing(null);
@@ -23,9 +35,10 @@ export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?:
         {onAsk && <span className="hidden text-right @md/assume:inline">{t("不对就改，我按新的重算")}</span>}
       </div>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {items.map((a) => {
+        {items.map((given) => {
+          const a = loaded[given.key] ?? given;
           const open = editing === a.key;
-          const canEdit = !!onAsk && a.options.some((o) => !o.current);
+          const canEdit = !!onAsk && (a.options.some((o) => !o.current) || !!a.lazy);
           return (
             <li key={a.key} data-assumption className="min-w-0">
               <div className="flex items-baseline gap-2 text-ui text-ink-2">
@@ -52,7 +65,9 @@ export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?:
               </div>
               {open && onAsk && (
                 <EditChoice
+                  key={a.lazy ? "lazy" : "ready"}
                   item={a}
+                  onLoaded={(v) => setLoaded((x) => ({ ...x, [a.key]: v }))}
                   onCancel={() => close(a.key)}
                   onSend={(text) => {
                     setEditing(null);
@@ -69,8 +84,24 @@ export function Assumptions({ items, onAsk }: { items: AssumptionView[]; onAsk?:
 }
 
 /** 就地展开的选项：单选（方向键在选项间移动），「按这个重算」发一句话；当前这个不能发 */
-function EditChoice({ item, onCancel, onSend }: { item: AssumptionView; onCancel: () => void; onSend: (text: string) => void }) {
+function EditChoice({ item, onCancel, onSend, onLoaded }: { item: AssumptionView; onCancel: () => void; onSend: (text: string) => void; onLoaded: (v: AssumptionView) => void }) {
   const qid = useId();
+  // 按记录认出、这一轮没有同名几件：展开时再去取（加载中一行字；取不到就只留现有的选项）
+  const [loading, setLoading] = useState(!!item.lazy);
+  useEffect(() => {
+    if (!item.lazy) return;
+    let live = true;
+    void sameName(item.lazy).then((alts) => {
+      if (!live) return;
+      setLoading(false);
+      onLoaded(withAlternatives(item, alts));
+    });
+    return () => {
+      live = false;
+    };
+    // 只在展开时取一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [sel, setSel] = useState(item.options.find((o) => o.current)?.id ?? item.options[0]?.id);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const picked = item.options.find((o) => o.id === sel);
@@ -90,6 +121,12 @@ function EditChoice({ item, onCancel, onSend }: { item: AssumptionView; onCancel
       <p id={qid} className="m-0 mb-1.5 text-caption text-ink-3">
         {item.question}
       </p>
+      {loading && (
+        <p role="status" className="m-0 mb-1.5 flex items-center gap-1.5 text-caption text-ink-3">
+          <Spinner aria-hidden />
+          {t("正在找同名的其他几件…")}
+        </p>
+      )}
       <div role="radiogroup" aria-labelledby={qid} className="flex flex-wrap gap-1.5">
         {item.options.map((o, i) => {
           const on = o.id === sel;

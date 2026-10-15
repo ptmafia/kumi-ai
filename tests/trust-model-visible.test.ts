@@ -263,7 +263,7 @@ test("按天的 ROAS：比率口径（分子 ÷ 分母）、指标定义的时�
   const s = script("roas-by-day-chart");
   const { details } = await runScript(s.input, s.steps);
   const m = details.c0;
-  assert.deepEqual(m?.formula, { kind: "ratio", numerator: "转化价值（平台自报）", denominator: "花费" });
+  assert.deepEqual(m?.formula, { kind: "ratio", numerator: "转化价值（平台自报）", denominator: "花费", money: { numerator: true, denominator: true } });
   assert.equal(m.period.applies, true);
   assert.equal(m.period.tzSource, "metric");
   const e = details.c1.card.sources[0].metric.explain;
@@ -280,4 +280,34 @@ test("最近 7 天按活动分：替你选了时间（解析出的日期、时�
   assert.equal(a.length, 1);
   assert.equal(a[0].kind, "period");
   assert.equal(a[0].kind === "period" && a[0].timezone, "Asia/Shanghai");
+});
+
+// ---------------------------------------------------------------- 真实模型走查 10-16（fix/trust-real-1016）
+test("按记录认出黑色那件后点「改」：GET /ontology/same-name 只读取到同名的其他几件（链接名、状态、件数），不含这件自己；名字为空时是空列表", async () => {
+  const s = script("featured-resolve-stock-card");
+  const { details } = await runScript(s.input, s.steps);
+  const black = details.c0.featured.picked[0];
+  assert.equal(details.c0.featured.alternatives.length, 0, "这一轮结果里没有同名几件：界面点「改」时再取");
+  const r = await app.request(`/ontology/same-name/product?${new URLSearchParams({ title: black.title, oid: black.oid })}`);
+  assert.equal(r.status, 200, r.text);
+  assert.deepEqual(
+    r.body.alternatives.map((x: any) => [x.handle, x.status, typeof x.stock]),
+    [
+      ["boots-reginapro-blackrubyred", "在售", "number"],
+      ["boots-reginapro-brown", "在售", "number"],
+      ["boots-reginapro-richgreygreen", "草稿", "number"],
+    ],
+  );
+  const empty = await app.request(`/ontology/same-name/product?title=`);
+  assert.deepEqual(empty.body, { alternatives: [] });
+});
+
+test("同名几件里按记录选了黑色、按它算库存出卡：「怎么算的」的范围里商品带链接名，看得出是哪件", async () => {
+  const { seen, details } = await runScript(`主推商品「${REGINA}」现在库存怎么样？`, [
+    () => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推商品「${REGINA}」现在库存怎么样？` } }),
+    (prev) => ({ name: "compute_metric", args: { metric: "stock_units", period: SEP, filters: { product: oidOf(prev) } } }),
+    () => ({ name: "show_card", args: { type: "kpi", title: "主推商品可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c1#/total/value" } }] }, sources: [{ stepId: "c1" }] } }),
+  ]);
+  assert.equal(seen.length, 3);
+  assert.deepEqual(details.c2.card.sources[0].metric.explain.filters, [{ title: "商品", values: [`${REGINA}（boots-reginapro-black）`] }]);
 });

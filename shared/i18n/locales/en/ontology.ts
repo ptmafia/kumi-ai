@@ -2918,5 +2918,6 @@ const dict: Record<string, string> = {
   "{who} 在评审单里通过了 1 项改动": "{who} approved 1 change in a review",
   "{who} 在本体页直接通过了 1 项改动": "{who} approved 1 change on the ontology page",
   "1 项改动（这条记录没有写具体是哪一项）": "1 change (this record doesn't say which one)",
+  "同名 · 第 {n} 个": "same name · #{n}",
 };
 export default dict;

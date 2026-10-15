@@ -5,6 +5,7 @@ import { baseMeasures, depsOf, dimensionTitle, type MetricTrace } from "./metric
 import { measureOf, type OntologyRuntime, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 import { filterValueList, type MetricTrustDetails, type ResolveTrustDetails, type TrustBasis, type TrustFeatured, type TrustFormula, type TrustObject, type TrustRecord } from "../../shared/ontology/trust.ts";
 import type { DateRange } from "../../shared/ontology/time.ts";
+import type { Context } from "../store";
 
 /** metricResult 记下的替换：用户说「上周」改成自然周、自动按主推那件算；compute 是 computeMetric 记的（筛选写主推记录时换成的对象、实际筛选） */
 export type MetricResultTrace = { weekFixed?: true; featured?: TrustFeatured; compute: MetricTrace };
@@ -17,7 +18,9 @@ export function formulaOf(rt: OntologyRuntime, m: RuntimeMetric): TrustFormula |
     const num = measureOf(rt, m, def.numerator);
     const den = measureOf(rt, m, def.denominator);
     if (!num || !den) return undefined;
-    return { kind: "ratio", numerator: num.title || num.name, denominator: den.title || den.name, ...(def.multiplier && def.multiplier !== 1 ? { multiplier: def.multiplier } : {}) };
+    const money = (x: typeof num) => !!x.property && rt.types.get(x.onType)?.properties.find((p) => p.name === x.property)?.type === "currency";
+    const mon = { ...(money(num) ? { numerator: true as const } : {}), ...(money(den) ? { denominator: true as const } : {}) };
+    return { kind: "ratio", numerator: num.title || num.name, denominator: den.title || den.name, ...(def.multiplier && def.multiplier !== 1 ? { multiplier: def.multiplier } : {}), ...(Object.keys(mon).length ? { money: mon } : {}) };
   }
   if (def.type === "derived") {
     const parts = depsOf(rt, m).map((d) => d.def.title || d.name);
@@ -107,6 +110,33 @@ export function objectFacts(t: RuntimeType | undefined, detail: Record<string, u
 const asObject = (rt: OntologyRuntime, c: Candidate): TrustObject => ({ oid: c._oid, title: c.title, type: c.type, ...(c.detail ? { detail: c.detail } : {}), ...objectFacts(rt.types.get(c.type), c.detail) });
 /** 同名的其他几件最多列这么多（改的时候给的选项） */
 const ALTERNATIVES_MAX = 6;
+
+/** 同名的其他几件最多等这么久（点「改」时才取，只读；超时、出错就不列，不影响回答） */
+export const SAME_NAME_TIMEOUT_MS = 8000;
+
+/**
+ * 按主推记录认出一件后，同名的其他几件（「改」里能换成哪件；真实模型走查 10-16：按记录认出时「改」里只有全店）：
+ * 按标题在同一类型里只读找一次，只留标题完全相同的。超时或出错返回空数组。
+ */
+export async function sameNameAlternatives(ctx: Context, rt: OntologyRuntime, picked: TrustObject, signal?: AbortSignal): Promise<TrustObject[]> {
+  if (!picked.title.trim()) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { resolveEntity } = await import("./resolve.ts");
+    const limit = AbortSignal.timeout(SAME_NAME_TIMEOUT_MS);
+    const s = signal ? AbortSignal.any([signal, limit]) : limit;
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error("timeout")), SAME_NAME_TIMEOUT_MS + 100)));
+    const r = await Promise.race([resolveEntity(ctx, rt, { text: picked.title, type: picked.type, limit: ALTERNATIVES_MAX + 2, signal: s }), late]);
+    return r.candidates
+      .filter((c) => c._oid !== picked.oid && c.type === picked.type && c.title === picked.title)
+      .slice(0, ALTERNATIVES_MAX)
+      .map((c) => asObject(rt, c));
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /** resolve_entity 按主推记录认的对象：record = 直接按记录给出（只有一件时才算替用户定了）；pick = 同名几件里按记录选了一件 */
 export function resolveTrustOf(rt: OntologyRuntime, via: "record" | "pick", record: TrustRecord, candidates: Candidate[]): ResolveTrustDetails | null {

@@ -335,6 +335,10 @@ function rankingNotes(r: { order: "asc" | "desc"; limit?: number; of: number; un
 export function metricAnswerNotes(r: MetricResult): string[] {
   const out: string[] = [];
   out.push(zh("回答里写明口径：{label}", { label: metricSourceLabel(r.provenance) }));
+  // 比率、派生指标（ROAS、CPA）取不全时不一定偏小：只是按取到的部分算的（真实模型走查 10-16）；合计类才是偏小
+  const share = r.metric.type !== "simple";
+  // i18n-ignore：给模型看的说明
+  const shareText = (x: string) => (share ? x.replace(/数字偏小/g, "比率只按取到的部分算、可能和全量有出入（不一定偏小，不要说偏小）") : x);
   out.push(
     ...liveNotes({
       truncated: r.truncated,
@@ -345,7 +349,7 @@ export function metricAnswerNotes(r: MetricResult): string[] {
       failed: r.coverage?.failed,
       tool: "compute_metric",
       sourceErrors: (r.sourceErrors ?? []).map((s) => ({ label: s.source, message: zh(s.message, s.params), next: s.next })),
-    }),
+    }).map(shareText),
   );
   if (r.totals?.length) out.push(zh("数据里有多个币种，已按币种分行（totals），没有跨币种合计：按币种分别报，不要自己相加或换算"));
   if (r.counterpart?.unavailable) out.push(zh("对照指标「{title}」算不了：{reason}", { title: r.counterpart.title, reason: zh(r.counterpart.unavailable.message, r.counterpart.unavailable.params) }));

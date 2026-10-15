@@ -531,5 +531,14 @@ const dict: Record<string, string> = {
   "模型连接「{name}」连同 API Key 被复制到了工作空间「{workspace}」": "The model connection “{name}”, including its API key, was copied to the workspace “{workspace}”",
   "{actor} 把模型连接「{name}」复制到了自己管理的工作空间「{workspace}」": "{actor} copied the model connection “{name}” to a workspace they own: “{workspace}”",
   "模型连接「{name}」被复制到了工作空间「{workspace}」": "The model connection “{name}” was copied to the workspace “{workspace}”",
+  // MCP 工具的确认方式（走查 2026-10-15 P3-2）
+  "标「只读」的工具调用前不用确认。": "Tools marked “Read-only” run without approval.",
+  "服务声明为只读": "Server declares it read-only",
+  "服务没有声明只读": "Server doesn't declare it read-only",
+  "只读，免确认": "Read-only, no approval",
+  "每次确认": "Always ask",
+  "按服务声明": "As declared by server",
+  "{name} 的确认方式": "Approval for {name}",
+  "默认打开：调用前先在会话里给你看工具名和参数，你确认后才执行。标「只读」的工具不用确认；关掉后，除了在「工具」页设为「每次确认」的，都直接调用。": "On by default: before a call, the conversation shows you the tool name and parameters, and it runs only after you approve. Tools marked “Read-only” don't need approval. If off, everything runs directly except tools set to “Always ask” on the Tools tab.",
 };
 export default dict;

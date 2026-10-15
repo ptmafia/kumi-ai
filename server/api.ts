@@ -1129,6 +1129,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           data.enabledTools = data.enabledTools.filter((x: string) =>
             names.has(x),
           );
+          // 按工具的确认方式只留服务现有的工具（与 server/mcp.ts saveMcpConnection 同一条）
+          data.toolApproval = Object.fromEntries(Object.entries(data.toolApproval ?? {}).filter(([k]) => names.has(k)));
         }
         // The OAuth envelope (tokens, client info, PKCE verifier) lives in the
         // same secret column as a bearer token. While a connection stays on

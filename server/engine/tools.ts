@@ -72,6 +72,7 @@ import { normalizeFormSchema } from "../../shared/schema-form.ts";
 import { reviewBlocked, startReviewPreview, startReviewTool } from "./cards/start-review";
 import { appToolPreview, integrationPreview } from "./cards/preview";
 import { BUILTIN_SKILL_ID_PREFIX, builtinSkill, builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
+import { mcpToolNeedsApproval } from "./mcp-approval";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
@@ -132,6 +133,8 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+  /** 按工具的确认方式（read = 只读免确认，ask = 每次确认；没设按服务声明，server/engine/mcp-approval.ts） */
+  toolApproval?: Record<string, "read" | "ask">;
   description?: string;
   /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
   uiEnabled?: boolean;
@@ -3208,10 +3211,9 @@ export async function compileAllTools(
       // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
       // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
       // MCP 资源的 approval，下一次调用就该立即生效。
-      tc.approvalPolicy.set(
-        name,
-        async () => (await resource(tc.ctx, mid, "mcp")).data.approval,
-      );
+      // 只读的（服务声明 readOnlyHint 且不带 destructiveHint，或所有者按工具标了只读）免确认，与读数据的集成动作同一条规则
+      //（server/engine/mcp-approval.ts，走查 2026-10-15 P3-2）。只看服务声明与所有者设置，不看调用参数
+      tc.approvalPolicy.set(name, () => mcpToolNeedsApproval(tc, mid, mt));
       // MCP 工具的幂等性只能信远端自己的声明（tools/list 的 annotations）；
       // 两个提示都没有就按非幂等处理。
       markIdempotent(

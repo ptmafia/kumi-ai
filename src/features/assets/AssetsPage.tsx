@@ -83,12 +83,12 @@ type Person = { id: string; name: string; email: string; role: string };
  * 目录（可嵌套）、页面、文件、应用、存下来的消息、应用数据表、会话、Agent、技能。
  * 按「全部 / 我的 / 共享给我 / 回收站」和类型筛选、搜索；改名、移动、分享、删除、恢复都在每行的 ⋯ 菜单里。
  */
-export function AssetsPage({ data, folderId, refresh }: { data: Bootstrap; folderId?: string; refresh: () => Promise<void> }) {
+export function AssetsPage({ data, folderId, initialQuery, refresh }: { data: Bootstrap; folderId?: string; /** ⌘K「查看全部资产」带过来的搜索词 */ initialQuery?: string; refresh: () => Promise<void> }) {
   const [scope, setScope] = useState<LibraryScope>("all");
   const [kind, setKind] = useState<LibraryKindFilter>("all");
   const [sort, setSort] = useState<LibrarySort>("updated");
-  const [query, setQuery] = useState("");
-  const [q, setQ] = useState("");
+  const [query, setQuery] = useState(initialQuery ?? "");
+  const [q, setQ] = useState(initialQuery ?? "");
   const [listing, setListing] = useState<Listing>({ status: "loading" });
   const [pending, setPending] = useState<Pending>(null);
   const canWrite = canEditRole(data.workspace.role);

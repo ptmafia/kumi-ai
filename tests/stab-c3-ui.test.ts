@@ -79,3 +79,71 @@ test("I4 外壳：第一个可聚焦的是「跳到主内容」，平时视觉�
   assert.match(body, /data-skip-link[\s\S]*?className="sr-only[^"]*focus-visible:not-sr-only/);
   assert.match(body, /<main ref=\{mainRef\} id="kumi-main" tabIndex=\{-1\}/);
 });
+
+test("I3 ⌘K 本体结果：本体、对象类型、指标一起按共用匹配排序（去空格、同义词、标识），各自打开对的页签；没有搜索词不列", async () => {
+  const { ontologyItems, searchItems, searchEverything, SEARCH_LIMITS } = await import("../src/app/search.ts");
+  const index = {
+    ontologies: [
+      { id: "ontology_core", name: "公共本体", layer: "core" as const, description: "" },
+      { id: "ontology_d11", name: "双 11 投放", layer: "scenario" as const, description: "大促" },
+      { id: "ontology_pts", name: "会员积分", layer: "scenario" as const, description: "" },
+    ],
+    types: [
+      { ontologyId: "ontology_core", ontologyName: "公共本体", layer: "core" as const, name: "campaign", title: "广告活动", synonyms: ["投放计划"], description: "" },
+      { ontologyId: "ontology_pts", ontologyName: "会员积分", layer: "scenario" as const, name: "points.member", title: "会员", synonyms: [], description: "" },
+    ],
+    metrics: [{ ontologyId: "ontology_core", ontologyName: "公共本体", layer: "core" as const, name: "roas", title: "ROAS", synonyms: ["广告支出回报率"], description: "" }],
+  };
+  const d11 = ontologyItems("双11", index);
+  assert.equal(d11[0]?.label, "双 11 投放", "去空格：「双11」找得到「双 11 投放」");
+  assert.deepEqual(d11[0]?.route, { name: "ontologyScene", id: "ontology_d11" });
+  assert.equal(d11[0]?.meta, "场景本体");
+  const plan = ontologyItems("投放计划", index).find((x) => x.kind === "ontology_type");
+  assert.deepEqual(plan?.route, { name: "ontologyCore", tab: "objects", type: "campaign" }, "按同义词找到对象类型，打开对象页签并选中");
+  assert.equal(plan?.meta, "公共本体 · 对象类型");
+  const roas = ontologyItems("roas", index)[0];
+  assert.deepEqual([roas.kind, roas.route], ["ontology_metric", { name: "ontologyCore", tab: "metrics" }]);
+  const member = ontologyItems("会员积分", index);
+  assert.equal(member[0].label, "会员积分", "名称完全相同的本体排最前");
+  assert.deepEqual(ontologyItems("", index), []);
+  assert.deepEqual(ontologyItems("双11", null), [], "索引还没回来：不列");
+  const many = { ...index, types: Array.from({ length: 40 }, (_, i) => ({ ontologyId: "ontology_core", ontologyName: "公共本体", layer: "core" as const, name: `t${i}`, title: `会员类型 ${i}`, synonyms: [], description: "" })) };
+  assert.equal(ontologyItems("会员", many).length, SEARCH_LIMITS.ontology, "40+ 类型时只列前几个");
+  // 在结果列表里的位置：页面与设置之后、会话之前
+  const local = searchEverything({ resources: [] } as any, "会员积分", { role: "owner" });
+  const all = searchItems("会员积分", local, { items: [{ id: "s1", name: "会员积分怎么算", agentId: "a", archived: 0 } as any], total: 1 }, [], null, { ontology: member });
+  assert.deepEqual([...new Set(all.map((x) => x.group))], ["ontology", "sessions"]);
+});
+
+test("I3 ⌘K 资产结果：类型写在右侧；被截断时「查看全部 n 个资产」带上搜索词去资产库；资产库路由认 q", async () => {
+  const { assetItems, assetSearchPath, SEARCH_LIMITS } = await import("../src/app/search.ts");
+  const { parseHash, toHash } = await import("../src/app/routes.ts");
+  const page = { items: [{ id: "artifact_1", kind: "page", name: "双11复盘" }, { id: "folder_1", kind: "folder", name: "大促" }], total: 9 };
+  const items = assetItems("双11", page, (k) => (k === "page" ? "页面" : "目录"));
+  assert.deepEqual(
+    items.map((x) => [x.kind, x.label, x.meta ?? null]),
+    [
+      ["asset", "双11复盘", "页面"],
+      ["asset", "大促", "目录"],
+      ["more", "查看全部 9 个资产", null],
+    ],
+  );
+  assert.deepEqual(items[0].route, { name: "asset", assetId: "artifact_1" });
+  assert.deepEqual(items[1].route, { name: "assets", folderId: "folder_1" });
+  assert.deepEqual(items[2].route, { name: "assets", q: "双11" });
+  assert.equal(toHash({ name: "assets", q: "双11" }), "#/assets?q=%E5%8F%8C11");
+  assert.deepEqual(parseHash("#/assets?q=%E5%8F%8C11"), { name: "assets", q: "双11" });
+  assert.deepEqual(parseHash("#/assets?folder=f1"), { name: "assets", folderId: "f1" });
+  assert.equal(toHash({ name: "assets", folderId: "f1" }), "#/assets?folder=f1");
+  assert.deepEqual(assetItems("", page, String), []);
+  assert.match(assetSearchPath(" 双11 "), new RegExp(`^/assets\\?q=%E5%8F%8C11&limit=${SEARCH_LIMITS.assets}&kind=folder%2Cpage%2Cfile%2Capp%2Cmessage%2Ctable$`));
+});
+
+test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这类确认框 / 对话框时不打开；弹出框、窄屏导航抽屉不拦", async () => {
+  const { searchBlocked } = await import("../src/app/Shell.tsx");
+  const doc = (pe: string, els: string[][]) => ({ body: { style: { pointerEvents: pe } }, querySelectorAll: () => els.map((attrs) => ({ hasAttribute: (n: string) => attrs.includes(n) })) });
+  assert.equal(searchBlocked(doc("none", [["role"]])), true, "确认框开着");
+  assert.equal(searchBlocked(doc("", [["role"]])), false, "非模态（弹出框）");
+  assert.equal(searchBlocked(doc("none", [["data-nav-drawer"]])), false, "只有导航抽屉");
+  assert.equal(searchBlocked(doc("none", [])), false);
+});

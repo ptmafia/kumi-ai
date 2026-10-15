@@ -25,6 +25,15 @@ import { t } from "@/lib/i18n";
 
 const KEY = "kumi-sidebar-collapsed";
 
+/**
+ * ⌘K 现在能不能打开：开着模态的对话框 / 确认框时不能（界面扫描 M6：曾经叠在「放弃未保存的更改?」上面）。
+ * 模态层打开时 Radix 给 body 设 pointer-events: none；弹出框（Popover，也是 role=dialog）不是模态，不拦；窄屏的导航抽屉也不拦（关掉它再打开搜索）。
+ */
+export function searchBlocked(doc: { body: { style: { pointerEvents: string } } | null; querySelectorAll: (s: string) => ArrayLike<{ hasAttribute: (n: string) => boolean }> }): boolean {
+  if (doc.body?.style.pointerEvents !== "none") return false;
+  return Array.from(doc.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"]')).some((el) => !el.hasAttribute("data-nav-drawer"));
+}
+
 /** 外壳：不当普通 Agent 列出的 id（Kumi）放进上下文，再渲染侧栏与主区 */
 export function Shell(props: { data: Bootstrap; route: Route; refresh: () => Promise<void>; onSignedOut: () => void; children: ReactNode }) {
   const settings = props.data.settings;
@@ -59,6 +68,8 @@ function ShellLayout({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isSearchShortcut(e, e.target instanceof HTMLElement ? e.target : null)) return;
+      // 开着别的对话框 / 确认框（比如「放弃未保存的更改?」）时不叠一层搜索（界面扫描 M6）；窄屏的导航抽屉除外（关掉它再打开搜索）
+      if (searchBlocked(document)) return;
       e.preventDefault();
       setDrawer(false);
       setSearching(true);
@@ -145,7 +156,7 @@ function ShellLayout({
       ) : null}
       {narrow ? (
         <Sheet open={drawer} onOpenChange={setDrawer}>
-          <SheetContent side="left" showCloseButton={false} className="w-auto max-w-[85vw] border-r-0">
+          <SheetContent side="left" showCloseButton={false} data-nav-drawer className="w-auto max-w-[85vw] border-r-0">
             <SheetTitle className="sr-only">{t("导航菜单")}</SheetTitle>
             <SheetDescription className="sr-only">{t("页面导航、最近会话与账号")}</SheetDescription>
             {sidebar(true)}

@@ -220,5 +220,13 @@ const dict: Record<string, string> = {
   "search::评估 评估集 评分 通过率": "evaluation eval set score pass rate quality",
   "搜索会话、本体、资产与设置…": "Search conversations, ontologies, assets and settings…",
   "跳到主内容": "Skip to main content",
+  "搜索会话、本体、资产与设置": "Search conversations, ontologies, assets and settings",
+  "{ontology} · 对象类型": "{ontology} · Object type",
+  "{ontology} · 指标": "{ontology} · Metric",
+  "查看全部 {n} 个资产": "View all {n} assets",
+  "正在搜索会话与资产…": "Searching conversations and assets…",
+  "资产搜索失败，请稍后重试": "Asset search failed. Try again later.",
+  "layer::公共本体": "Shared ontology",
+  "layer::场景本体": "Scenario ontology",
 };
 export default dict;

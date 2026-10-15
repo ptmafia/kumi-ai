@@ -2298,6 +2298,7 @@ const dict: Record<string, string> = {
   "用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。": "When the user says \"mine\" or \"ones I own\", set query_objects' where to { \"owner\": \"me\" }; for someone else's, use their name. ownerName in the results is the owner.",
   // ── P1 N8：应用读本体 ──
   "读取本体「{name}」（指标、对象）": "Read the ontology \"{name}\" (metrics, objects)",
+  "读取公共本体（指标、对象）": "Read the shared ontology (metrics, objects)",
   "执行本体动作「{name}」（每次会先请你确认）": "Run the ontology action \"{name}\" (asks you to confirm every time)",
   "kumi-app.json 不合法：权限 {permission} 要在 ontology.use / ontology.actions 里声明": "kumi-app.json is invalid: the permission {permission} must be declared in ontology.use / ontology.actions",
   // ── 变更前后（P1 E2） ──
@@ -2450,6 +2451,7 @@ const dict: Record<string, string> = {
   "这个本体还没发布，不能改自动规则": "This ontology isn't published yet, so its automated rules can't be changed",
   "数字不对：阈值要写数字，检查时间写成 HH:mm（例如 09:00）": "Invalid number: thresholds must be numbers and the check time must be HH:mm (for example 09:00)",
   "用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。": "When the user wants to be alerted or to keep an eye on a number, use create_rule. Check for an existing segment first (use when.segment if there is one); otherwise put the condition in when.where — don't require defining a segment first.",
+  "用户给了规则的名字 / 标题时，原样写进 create_rule 的 title 并带 titleFromUser: true。": "When the user gives the rule a name or title, put it into create_rule's title exactly as given and set titleFromUser: true.",
   "{n} 条已暂停": "{n} paused",
   "{n} 条在运行": "{n} running",
   "{name} 建的": "Created by {name}",
@@ -2819,6 +2821,8 @@ const dict: Record<string, string> = {
   "集成「{name}」还少 {platform} 数据包要用的标准读动作：{actions}。让 Kumi 给这个集成补上，不用另建": "The integration \"{name}\" is missing standard read actions the {platform} package needs: {actions}. Ask Kumi to add them to this integration — no need to create another",
   "集成「{name}」的标准读动作 {actions} 和约定的写法不一样（方法、路径或参数），数据包取不到数。让 Kumi 按标准改好": "The standard read actions {actions} in the integration \"{name}\" don't follow the convention (method, path, or parameters), so the platform package can't read data. Ask Kumi to fix them to the standard",
   "还没有集成「{integration}」：先让 Kumi 接入并连接": "There's no integration \"{integration}\" yet. Have Kumi set it up, then connect it",
+  "系统集成「{name}」还没发布：发布后才能在本体里取样": "Integration \"{name}\" isn't published yet. Publish it before sampling it in the ontology",
+  "有 {n} 个系统集成都叫「{name}」：{candidates}。用 id 指定是哪一个": "{n} integrations are named \"{name}\": {candidates}. Use the id to say which one",
   "还没有 {platform} 的集成：先让 Kumi 接入（带上写动作 {action}），再改": "There's no {platform} integration yet: have Kumi connect it first (including the write action {action}), then try again",
   "「{name}」能读，不能改：集成里还没有写动作 {action}。请用户让 Kumi 在这个集成上补上（同一个对话里就能补），再改": "\"{name}\" is read-only: the integration has no write action {action} yet. Ask the user to have Kumi add it to this integration (it can be done in the same conversation), then try again",
   "还没有能用的平台：先让 Kumi 接入至少一个平台，再从模板起步": "No platform is ready yet: have Kumi connect at least one platform, then start from the template",
@@ -2853,5 +2857,7 @@ const dict: Record<string, string> = {
   "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
   "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
   "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
+  "已不在工作空间的成员": "a former workspace member",
+  "一位成员": "a member",
 };
 export default dict;

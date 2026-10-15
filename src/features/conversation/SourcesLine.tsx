@@ -87,7 +87,7 @@ export function SourcesPanel({ sources, onOpen = openSource }: { sources: Source
             </div>
             {/* 会话主人的个人记忆（别人看时服务端已遮住，id 以 private: 开头）：没有可打开的 */}
             {!(s.kind === "memory" && s.id.startsWith("private:")) && (
-              <button type="button" className="shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
+              <button type="button" className="relative hit-area shrink-0 rounded-xs px-1.5 py-0.5 text-caption text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus" onClick={() => onOpen(s)}>
                 {s.kind === "memory" ? t("管理") : t("打开")}
               </button>
             )}
@@ -120,7 +120,7 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
               type="button"
               data-source-chip={c.kind}
               title={c.folded ? joinList(c.items.map((s) => s.name)) : undefined}
-              className="inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs bg-surface-2 px-1.5 py-0.5 text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
+              className="relative hit-area inline-flex max-w-[16rem] min-w-0 items-center gap-1 rounded-xs bg-surface-2 px-1.5 py-0.5 text-ink-2 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus"
               onClick={() => setOpen(true)}
             >
               <Icon aria-hidden className="size-3.5 shrink-0" />
@@ -140,7 +140,7 @@ export function SourcesLine({ sources: raw, defaultOpen = false }: { sources: So
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
-          className={cn("inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus")}
+          className={cn("relative hit-area inline-flex shrink-0 items-center gap-0.5 rounded-xs px-1 py-0.5 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus")}
           onClick={() => setOpen((v) => !v)}
         >
           {open ? t("收起来源") : t("来源")}

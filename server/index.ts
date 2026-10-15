@@ -171,6 +171,8 @@ await (await import("./billing/kumi-provider")).ensureKumiConnections().catch((e
 await (await import("./engine/kumi-migrate")).ensureKumiAgents().catch((e) => log.error("迁到单一主助手失败", { err: e }));
 // 工具并进技能（一致性审查附录 A-10）：还没归到技能下的自定义工具归进「自定义工具」技能（幂等）
 await (await import("./engine/tools-to-skills")).migrateToolsIntoSkills().catch((e) => log.error("工具并进技能失败", { err: e }));
+// 内置技能不落库（server/engine/builtin-skills-cleanup.ts）：删掉旧版装进工作空间、没被人动过的内置技能副本（幂等）
+await (await import("./engine/builtin-skills-cleanup")).cleanupInstalledBuiltinSkills().catch((e) => log.error("清理内置技能旧副本失败", { err: e }));
 // 数据保留期清理（server/engine/retention.ts）：过期运行的事件 / 追踪等明细、过期令牌
 (await import("./engine/retention")).startRetention();
 // 搭建模式空闲 24 小时自动退出（server/engine/build-modes.ts）
@@ -189,6 +191,8 @@ await import("./billing/risk");
 const { startScheduler, schedulerSettled } = await import("./engine/scheduler");
 const stopScheduler = startScheduler();
 lifecycle.markReady();
+// 运行排队（server/engine/run-queue.ts）：名额满时排进来的运行，有空位就按先后开始；重启前排着的接着开始（就绪后再泵，排空中不开始新的）
+(await import("./engine/run-queue")).startRunQueue();
 // 老会话的后台迁移：服务就绪后再等一会儿（LEGACY_MIGRATION_DELAY_MS，缺省 1 秒）才开始，不和启动收尾、就绪探活抢事件循环；
 // 这期间被访问的旧会话照样按需迁
 {

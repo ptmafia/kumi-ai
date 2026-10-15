@@ -11,7 +11,10 @@
  *   POST /env/exec {envId, command | argv, cwd?, env?, timeout?, maxOutputBytes?, spill?}
  *   POST /env/fs   {envId, op, path, …}       fs 失败用 200 + {ok:false, error:{code,message,path}}
  *   POST /env/expose {envId, port} → {url}
- *   POST /env/close {envId}                   不销毁（SDK 的 sleepAfter 负责休眠回收）；destroy:true 才销毁
+ *   POST /env/close {envId}                   不销毁（容器按空闲回收时长自己停，见 container.js）；destroy:true 才销毁
+ *   POST /env/keepalive {key} → {status: "alive" | "gone", timeoutApplied}
+ *                                             续期：容器在跑就续上空闲回收时长；不在（已回收）回 gone，不新建容器。
+ *                                             适配对象没有 keepalive 时 501。旧版执行器没有这条路径（404），Kumi 据此退回旧探测。
  */
 export const HOME = "/workspace";
 const MAX_OUT = 120 * 1024;
@@ -317,6 +320,15 @@ export async function handleEnvRequest(request, deps) {
     return json(400, { error: "请求正文非法" });
   }
   try {
+    if (url.pathname === "/env/keepalive") {
+      // 按 key 找沙箱（与 /env/open 同一规则），但不经过 open：open 会在容器里 mkdir，等于拉起容器
+      const id = sandboxIdOf(body.key);
+      if (!id) return json(400, { error: "key 非法" });
+      const sb = deps.getSandbox(id);
+      if (typeof sb.keepalive !== "function") return json(501, { error: "这个执行服务不支持续期" });
+      const r = await sb.keepalive();
+      return json(200, { status: r?.status === "alive" ? "alive" : "gone", timeoutApplied: !!r?.timeoutApplied });
+    }
     if (url.pathname === "/env/open") {
       const id = sandboxIdOf(body.key);
       if (!id) return json(400, { error: "key 非法" });

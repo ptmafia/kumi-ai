@@ -46,6 +46,12 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     h.send(res, await listOntologies(ctx, locale));
     return true;
   }
+  // ⌘K 的本体搜索索引（界面扫描 I3）：看得到的本体、对象类型与指标的名字（server/ontology/search-index.ts），只读
+  if (parts[1] === "search-index" && parts.length === 2 && method === "GET") {
+    const { ontologySearchIndex } = await import("./search-index.ts");
+    h.send(res, await ontologySearchIndex(ctx, locale));
+    return true;
+  }
   if (parts[1] === "scenarios" && parts.length === 2 && method === "POST") {
     const b = parse(z.object({ name: z.string().trim().min(1).max(80), slug: z.string().max(40), description: z.string().max(2000).optional(), uses: z.array(z.string().max(80)).max(200).optional() }), await h.json(req, 20_000));
     const a = await createScenario(ctx, b, locale);

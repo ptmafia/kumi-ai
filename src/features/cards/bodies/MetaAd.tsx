@@ -62,7 +62,7 @@ export function MetaAdBody({ card, warnAt }: BodyProps<"meta_ad">) {
           <p className="m-0 px-3 py-2 text-ui break-words whitespace-pre-wrap text-ink">
             <Warned w={warnAt?.("primaryText")}>{text}</Warned>
             {long && (
-              <button type="button" onClick={() => setMore(!more)} className="ml-1 rounded-xs text-ink-3 outline-none hover:underline focus-visible:shadow-focus">
+              <button type="button" onClick={() => setMore(!more)} className="relative hit-area ml-1 rounded-xs text-ink-3 outline-none hover:underline focus-visible:shadow-focus">
                 {more ? t("收起") : t("查看更多")}
               </button>
             )}
@@ -73,7 +73,7 @@ export function MetaAdBody({ card, warnAt }: BodyProps<"meta_ad">) {
           {d.media.length > 1 && (
             <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1">
               {d.media.map((_, i) => (
-                <button key={i} type="button" aria-label={t("第 {n} 张", { n: i + 1 })} aria-pressed={i === slide} onClick={() => setSlide(i)} className={cn("size-2 rounded-full outline-none focus-visible:shadow-focus", i === slide ? "bg-surface" : "bg-surface/50")} />
+                <button key={i} type="button" aria-label={t("第 {n} 张", { n: i + 1 })} aria-pressed={i === slide} onClick={() => setSlide(i)} className={cn("relative hit-area size-2 rounded-full outline-none focus-visible:shadow-focus", i === slide ? "bg-surface" : "bg-surface/50")} />
               ))}
             </div>
           )}

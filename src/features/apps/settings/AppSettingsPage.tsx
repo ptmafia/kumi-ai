@@ -299,8 +299,8 @@ export function AppSettingsPage({ appRef, section, data, refresh }: { appRef: `r
       <header data-slot="page-bar" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-divider px-4 py-3 sm:px-6">
         <div className="min-w-0 flex-1">
           <nav aria-label={t("所在位置")} className="flex min-w-0 items-center text-caption text-ink-3">
-            <button type="button" className="min-w-0 truncate rounded-xs text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "app", ref: appRef })} title={d.name}>
-              {d.name}
+            <button type="button" className="relative hit-area flex min-w-0 rounded-xs text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" onClick={() => go({ name: "app", ref: appRef })} title={d.name}>
+              <span className="min-w-0 truncate">{d.name}</span>
             </button>
             <ChevronRight aria-hidden className="size-3.5 shrink-0" />
           </nav>

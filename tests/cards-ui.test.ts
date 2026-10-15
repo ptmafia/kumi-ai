@@ -215,7 +215,7 @@ test("真实模型走查 #5：有动作的卡片，动作栏吸在滚动区底�
   const d = details({ type: "compare", title: "选稿", data: { items: [{ id: "A", title: "A", body: "x" }, { id: "B", title: "B", body: "y" }], select: "single" }, actions: [{ id: "use", label: "用这个", kind: "reply", requires: "selection" }] });
   const html = render(d, { onAction: async () => true });
   assert.match(html, /<section[^>]*data-card-actions=""/);
-  assert.match(html, /<footer class="[^"]*sticky bottom-0[^"]*"/);
+  assert.match(html, /<footer data-sticky-actions="" class="[^"]*sticky bottom-0[^"]*"/, "吸底的按钮行标了 data-sticky-actions：提示（toast）会避开它（界面扫描 I1）");
   // 只读（存下来的卡片、查看者）没有动作：不吸底
   const ro = render(details({ type: "kpi", title: "k", sources: [{ stepId: "call_m" }], data: { items: [{ label: "a", value: { $ref: "call_m#/a" } }] } }), {}, { readOnly: true });
   assert.doesNotMatch(ro, /sticky bottom-0/);

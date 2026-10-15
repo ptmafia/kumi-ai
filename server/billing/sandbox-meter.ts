@@ -21,7 +21,7 @@ import { Idempotency } from "../db/entities.ts";
 import { log } from "../log.ts";
 import { meterSandboxMinutes } from "./meter.ts";
 
-/** 没有操作多久算睡着（与 sandbox/cloudflare-executor/src/index.js 的 INACTIVITY_MS 一致；改了两边一起改） */
+/** 没有操作多久算睡着（与 sandbox/cloudflare-executor/src/container.js 的 INACTIVITY_MS 一致；改了两边一起改） */
 export const SANDBOX_METER_IDLE_MS = 10 * 60_000;
 const MINUTE = 60_000;
 /** idempotency 表里认领行的键前缀 */

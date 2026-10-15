@@ -71,6 +71,12 @@ test("列表：自己建的按条件规则带句子、本体名、下一次检�
   assert.equal(item.ontologyId, coreId);
   assert.ok(item.ontologyName);
   assert.match(item.description, /大预算营销活动/);
+  // 描述去掉「每天 09:00 检查：」整段，不在时间的冒号处截断成「00 检查：…」（走查 P2-6）；三种语言都是
+  assert.doesNotMatch(item.description, /^00|检查/, item.description);
+  for (const locale of ["en", "ja"] as const) {
+    const d = (await A.listAutomations(ctx, locale)).items.find((x) => x.id === rule.id)!.description;
+    assert.doesNotMatch(d, /^00|09:00|Checked|チェック/, `${locale}: ${d}`);
+  }
   assert.equal(item.status, "active");
   assert.equal(item.nextAt, rule.nextCheckAt);
   assert.equal(item.canManage, true);

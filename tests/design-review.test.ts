@@ -102,6 +102,14 @@ test("悬停补全文：截断且没有 title 时补上；文字变了或不再�
   attrs.set("title", "调用方写的");
   refreshAutoTitle(el, true);
   assert.equal(attrs.get("title"), "调用方写的");
+  // 自动补过之后调用方又写了自己的 title：交还给调用方，之后不再改它（界面扫描 M4 改成页面一变就扫之后）
+  attrs.clear();
+  refreshAutoTitle(el, true);
+  attrs.set("title", "调用方后来写的完整说明");
+  refreshAutoTitle(el, true);
+  refreshAutoTitle(el, false);
+  assert.equal(attrs.get("title"), "调用方后来写的完整说明");
+  assert.equal(attrs.has("data-auto-title"), false);
 });
 
 test("日文界面的词组断行只管界面文案：模型 / 用户写的内容（data-content、.prose-chat）恢复普通断行（设计走查 C-06）", () => {

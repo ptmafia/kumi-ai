@@ -8,7 +8,7 @@ import { dismissBuild, listBuilds } from "./builds";
 import { APP_ADDRESS_RE, changeAppAddress, rollbackApp } from "../cloudflare-publish";
 import { createListing, delistListing, isPlatformAdmin, listStore, relistListing, updateListing } from "./store";
 import { invokeCapability, invokeLoaded, isConfirmationRequired, isStreamingCapability } from "./capabilities";
-import { grantPreview, previewStatus, resolvePreview } from "./preview-app";
+import { grantPreview, previewStatus, resolvePreview, restorePreview } from "./preview-app";
 import { catalog, declareScope, getInstall, install, loadApp, parseAppRef, reorderPinned, summaryOf, uninstall, updateInstall } from "./installs";
 import { scopeLabel } from "./manifest";
 import { appSettingsOf, disableAppSettings, enableAppSettings, updateAppSettings } from "./settings";
@@ -137,12 +137,18 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
   }
   // 发布前的预览（server/engine/apps/preview-app.ts）：Kumi 页面用 preview_app 给的凭据换短期令牌，再把预览里 SDK 的调用转过来。
   // 只给登录用户本人：应用令牌不能调（API Key 在 server/api.ts 已拦）
-  if (parts[1] === "preview" && parts.length === 3 && method === "POST" && (parts[2] === "grant" || parts[2] === "invoke" || parts[2] === "status")) {
+  if (parts[1] === "preview" && parts.length === 3 && method === "POST" && (parts[2] === "grant" || parts[2] === "invoke" || parts[2] === "status" || parts[2] === "restore")) {
     if (limit) fail(403, "应用令牌不能调用这个接口");
     // 预览打开期间的心跳：保活执行环境、报告预览还在不在（previewStatus）
     if (parts[2] === "status") {
       const b = parse(z.object({ handle: z.string().min(1).max(8000) }).strict(), await h.json(req, 10_000));
       h.send(res, await previewStatus(ctx, b.handle));
+      return true;
+    }
+    // 回收后「重新打开预览」的第一步：从 preview_app 存的源码快照还原项目（restorePreview），再请 Kumi 重启服务
+    if (parts[2] === "restore") {
+      const b = parse(z.object({ handle: z.string().min(1).max(8000) }).strict(), await h.json(req, 10_000));
+      h.send(res, await restorePreview(ctx, b.handle));
       return true;
     }
     if (parts[2] === "grant") {

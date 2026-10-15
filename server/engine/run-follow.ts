@@ -73,7 +73,8 @@ export async function followRunEvents(
         }
       for (const id of recent.keys()) if (id <= stable) recent.delete(id);
       const full = events.length >= BATCH + recent.size;
-      if (!["running", "awaiting_approval"].includes(run?.status as string) && !full) return;
+      // 排队中（server/engine/run-queue.ts）也还没结束：跟着等它开始
+      if (!["running", "awaiting_approval", "queued"].includes(run?.status as string) && !full) return;
       if (full) continue;
       // 有新事件时保持快速轮询；空闲时逐步放慢到 maxIntervalMs，减轻数据库压力
       interval = fresh ? base : Math.min(maxInterval, Math.round(interval * 1.5));

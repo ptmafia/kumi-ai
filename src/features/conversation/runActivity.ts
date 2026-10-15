@@ -7,9 +7,10 @@ import { t } from "@/lib/i18n";
 
 /**
  * think 正在思考 · prepare 正在准备运行环境 · reason 模型在推理 · tool 调用工具 · sub 子 Agent 在工作 ·
- * approval 等你确认 · question 等你回答 · answer 正在输出文字（状态行让位给文字本身）
+ * approval 等你确认 · question 等你回答 · answer 正在输出文字（状态行让位给文字本身）·
+ * queue 排队中（工作空间同时运行的任务满了，有空位自动开始，server/engine/run-queue.ts）
  */
-export type ActivityKind = "think" | "prepare" | "reason" | "tool" | "sub" | "approval" | "question" | "answer";
+export type ActivityKind = "think" | "prepare" | "reason" | "tool" | "sub" | "approval" | "question" | "answer" | "queue";
 
 export type RunActivity = {
   kind: ActivityKind;
@@ -49,6 +50,8 @@ export type ActivityInput = {
   thinkSince?: number | null;
   /** 工具开始的时间（实时事件里的 startedAt），按步骤 id 查 */
   toolStartedAt?: (stepId: string) => number | undefined;
+  /** 排队中：前面还有几个、从什么时候开始排 */
+  queued?: { position: number; since: number } | null;
 };
 
 /** 步骤的名字：系统集成的动作只写集成名（「正在调用 Google Analytics…」），其余写步骤名 */
@@ -56,6 +59,8 @@ const stepTarget = (s: Step) => s.integrationTool?.name ?? s.name;
 
 export function runActivity(i: ActivityInput): RunActivity | null {
   if (!i.running && !i.sending) return null;
+  // 排队中：还没开始，没有步骤与确认；计时从开始排算（位置变了不重新计时）
+  if (i.queued) return { kind: "queue", text: queueText(i.queued.position), key: "queue", since: i.queued.since, waiting: false };
   if (i.approvals > 0) return { kind: "approval", text: t("等待你确认"), key: "approval", since: null, waiting: true };
   if (i.questions > 0) return { kind: "question", text: t("等待你回答"), key: "question", since: null, waiting: true };
   if (i.questionWaitingFor) return { kind: "question", text: t("等待 {name} 回答", { name: i.questionWaitingFor }), key: "question", since: null, waiting: true };
@@ -81,6 +86,11 @@ export function runActivity(i: ActivityInput): RunActivity | null {
   return { kind: "think", text: t("正在思考…"), key: "think", since, waiting: false };
 }
 
+/** 排队中的一句：前面还有 N 个 / 下一个就是你 */
+export function queueText(position: number): string {
+  return position > 0 ? t("排队中，前面还有 {n} 个", { n: position }) : t("排队中，有空位就开始");
+}
+
 /** 长等待的阈值：≥3 秒出现计时，≥15 秒一行说明，≥60 秒换一句 */
 export const TIMER_AFTER_MS = 3_000;
 export const HINT_SLOW_MS = 15_000;
@@ -91,6 +101,11 @@ export function waitHint(ms: number): string | null {
   if (ms >= HINT_LONG_MS) return t("已经等了 1 分多钟。可以继续等，也可以停止后换个问法。");
   if (ms >= HINT_SLOW_MS) return t("这一步比较慢。可以先去做别的，运行会在后台继续，完成后侧栏会标出来。");
   return null;
+}
+
+/** 排队等了 15 秒以上时的说明（不到 15 秒没有） */
+export function queueHint(ms: number): string | null {
+  return ms >= HINT_SLOW_MS ? t("同时运行的任务满了，前面的完成后会自动开始。可以先去做别的，不想等可以停止。") : null;
 }
 
 /** 计时的写法：59 秒以内「N 秒」，之后「N 分 MM 秒」 */
@@ -139,6 +154,8 @@ export function announcementOf(a: RunActivity, agentName: string): string | null
       return t("需要你确认");
     case "question":
       return t("需要你回答");
+    case "queue":
+      return a.text;
     case "answer":
       return null;
   }

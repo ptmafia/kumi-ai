@@ -216,7 +216,7 @@ export function IntegrationDrawer({
                   <code className="font-mono">{d.baseUrl}</code>
                 </p>
                 {docs && (
-                  <a href={docs} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
+                  <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
                     {t("平台文档")}
                     <ArrowUpRight className="size-3" />
                   </a>
@@ -268,7 +268,7 @@ export function IntegrationDrawer({
                       {scoped.map((a, i) => (
                         <span key={a.id}>
                           {i > 0 && t("、")}
-                          <button type="button" className="rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-user-content>
+                          <button type="button" className="relative hit-area rounded-xs text-ink-2 underline underline-offset-2 outline-none focus-visible:shadow-focus" onClick={() => go({ name: "agent", agentId: a.id, tab: "scope" })} data-user-content>
                             {a.name}
                           </button>
                         </span>

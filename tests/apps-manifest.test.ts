@@ -156,7 +156,11 @@ test("本体（P1 N8）：ontology.use / actions 换成权限 ontology.read:<标
   const names = { ontologies: { promo: "大促复盘" }, actions: { pause_campaign: "暂停广告活动" } };
   assert.equal(scopeLabel("ontology.read:promo", m, "zh", names), "读取本体「大促复盘」（指标、对象）");
   assert.equal(scopeLabel("ontology.action:pause_campaign", m, "zh", names), "执行本体动作「暂停广告活动」（每次会先请你确认）");
-  assert.equal(scopeLabel("ontology.read:core", m), "读取本体「core」（指标、对象）");
+  // 公共本体（core）给人看「公共本体」，不露标识（稳定性走查 P3-3：权限被拒写成「读取本体「core」」）；授权页查到的本体名也不替换这个叫法
+  assert.equal(scopeLabel("ontology.read:core", m), "读取公共本体（指标、对象）");
+  assert.equal(scopeLabel("ontology.read:core", m, "zh", { ontologies: { core: "core" } }), "读取公共本体（指标、对象）");
+  assert.equal(scopeLabel("ontology.read:core", m, "en"), "Read the shared ontology (metrics, objects)");
+  assert.equal(scopeLabel("ontology.read:core", m, "ja"), "共通オントロジーを読み取る（指標、オブジェクト）");
   assert.equal(scopeLabel("ontology.read:promo", m, "en", names), 'Read the ontology "大促复盘" (metrics, objects)');
   assert.equal(scopeLabel("ontology.action:pause_campaign", m, "en", names), 'Run the ontology action "暂停广告活动" (asks you to confirm every time)');
   assert.equal(scopeLabel("ontology.read:promo", m, "ja", names), "オントロジー「大促复盘」を読み取る（指標、オブジェクト）");
@@ -177,4 +181,35 @@ test("undeclaredScopesInCode（走查周报助手：v5 的 kumi-app.json 漏了 
   assert.deepEqual(undeclaredScopesInCode(files, ["data.shared"]), ["assets.write", "data.user"]);
   assert.deepEqual(undeclaredScopesInCode(files, ["data.user", "data.shared", "assets.write"]), []);
   assert.deepEqual(undeclaredScopesInCode({ "/a.js": enc("k.assets.search(q);k.assets.read(id)") }, []), ["assets.read"]);
+});
+
+test("undeclaredScopesInCode 只看实际会加载的入口（稳定性走查 P2-1：模板把没用到的 ui/tool-view.html 一起构建，它用了 kumi.data.user，首次发布被误报缺权限）", async () => {
+  const { undeclaredScopesInCode } = await import("../server/engine/apps/manifest");
+  const enc = (s: string) => new TextEncoder().encode(s);
+  // Vite 多页面构建的产物：应用页与工具界面各一个入口 chunk，共用一个 chunk
+  const files = {
+    "/index.html": enc('<script type="module" crossorigin src="./assets/main-Ab12.js"></script><link rel="modulepreload" href="./assets/shared-Cd34.js">'),
+    "/assets/main-Ab12.js": enc('import{k as e}from"./shared-Cd34.js";e.agents.chat("assistant","hi");'),
+    "/assets/shared-Cd34.js": enc("export const k=createKumi();"),
+    "/ui/tool-view.html": enc('<!-- 工具界面示例 --><script type="module" crossorigin src="../assets/tool-view-Ef56.js"></script>'),
+    "/assets/tool-view-Ef56.js": enc('import{k as e}from"./shared-Cd34.js";await e.data.user.get("tool-view:selected");'),
+  };
+  const noTools = { entry: "/", tools: [] };
+  // 没有工具声明这个界面、应用页也不引用它：不会被加载，不算
+  assert.deepEqual(undeclaredScopesInCode(files, [], noTools), []);
+  // 工具的 ui.entry 声明了它：会在会话里加载，要申请
+  const withUi = { entry: "/", tools: [{ ui: { entry: "/ui/tool-view.html" } }] };
+  assert.deepEqual(undeclaredScopesInCode(files, [], withUi), ["data.user"]);
+  // 应用页链接过去（或代码里跳转）也算会加载
+  const linked = { ...files, "/assets/main-Ab12.js": enc('import{k as e}from"./shared-Cd34.js";location.href="./ui/tool-view.html";') };
+  assert.deepEqual(undeclaredScopesInCode(linked, [], noTools), ["data.user"]);
+  // 共用 chunk 里用到的照样算（应用页会加载它）
+  const sharedUse = { ...files, "/assets/shared-Cd34.js": enc('export const k=createKumi();k.assets.save({name:"x"});') };
+  assert.deepEqual(undeclaredScopesInCode(sharedUse, [], noTools), ["assets.write"]);
+  // 没人引用的 JS（例如运行时按名字加载的）保守地照样检查
+  const orphanJs = { ...files, "/sw.js": enc('self.k.data.shared.get("x")') };
+  assert.deepEqual(undeclaredScopesInCode(orphanJs, [], noTools), ["data.shared"]);
+  // 应用入口不是根目录：/app/ → /app/index.html
+  const sub = { "/app/index.html": enc('<script src="./a-1.js"></script>'), "/app/a-1.js": enc("k.data.user.set('a',1)") };
+  assert.deepEqual(undeclaredScopesInCode(sub, [], { entry: "/app/", tools: [] }), ["data.user"]);
 });

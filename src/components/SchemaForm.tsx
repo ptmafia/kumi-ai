@@ -450,7 +450,7 @@ function RadioOptions({
             onKeyDown={(e) => move(e, i)}
             title={checked && clearable ? t("再点一次取消选择") : undefined}
             className={cn(
-              "min-w-0 outline-none transition-colors duration-fast focus-visible:shadow-focus",
+              "relative hit-area min-w-0 outline-none transition-colors duration-fast focus-visible:shadow-focus",
               buttons
                 ? cn("rounded-md border px-2.5 py-1 text-left text-ui", checked ? "border-accent-ink bg-accent-soft text-accent-ink" : "border-border-strong text-ink-2 hover:bg-hover")
                 : cn("flex items-center gap-2 rounded-md px-1 py-1 text-left text-ui", checked ? "text-ink" : "text-ink-2 hover:bg-hover"),

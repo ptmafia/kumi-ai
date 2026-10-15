@@ -518,5 +518,13 @@ const dict: Record<string, string> = {
   "已设为「{workspace}」的默认模型，Kumi 会用它回答。": "Now the default model in “{workspace}”. Kumi will use it to answer.",
   "这个工作空间还没有接模型，Kumi 只能回示例话术。": "This workspace isn't connected to a model yet, so Kumi can only give sample replies.",
   "这个工作空间还没有接模型，Kumi 只能回示例话术。请联系所有者添加模型连接。": "This workspace isn't connected to a model yet, so Kumi can only give sample replies. Ask an owner to add a model connection.",
+  "自动规则「{name}」": "Automated rule \"{name}\"",
+  "自动规则（非公开）": "Automated rule (private)",
+  "本体对象（非公开）": "Ontology object (private)",
+  "「{page}」只有工作空间所有者可以打开，已为你打开「{shown}」。需要的话请联系所有者。": "Only the workspace owner can open \"{page}\", so \"{shown}\" is shown instead. Ask the owner if you need it.",
+  "「{page}」只有工作空间所有者和编辑者可以打开，已为你打开「{shown}」。需要的话请联系所有者。": "Only the workspace owner and editors can open \"{page}\", so \"{shown}\" is shown instead. Ask the owner if you need it.",
+  "{type}「{name}」": "{type} \"{name}\"",
+  "提问「{title}」": "Question \"{title}\"",
+  "一次提问": "A question",
 };
 export default dict;

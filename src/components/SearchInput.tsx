@@ -38,7 +38,7 @@ export function SearchInput({
           type="button"
           aria-label={t("清空搜索")}
           onClick={() => onChange("")}
-          className="absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
+          className="hit-area absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
         >
           <X className="size-3.5" />
         </button>

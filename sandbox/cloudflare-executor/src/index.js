@@ -16,22 +16,30 @@
 import { DurableObject } from "cloudflare:workers";
 import { Files } from "@cloudflare/sandbox";
 import { handleEnvRequest, previewTargetOf, withPreviewPolicy } from "./bridge.js";
-
-const INACTIVITY_MS = 10 * 60_000;
+import { ContainerControl } from "./container.js";
 
 export class Sandbox extends DurableObject {
+  /** 容器生命周期与空闲回收时长（INACTIVITY_MS = 10 分钟，见 container.js 的说明：每个 DO 实例都要自己设） */
+  #ctl;
+
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.#ctl = new ContainerControl(() => this.ctx.container);
+    // DO 重启（重新部署、被驱逐后再唤醒）时容器可能还在跑：新实例不带之前的回收时长，先补设再处理请求
+    if (ctx.container?.running) ctx.blockConcurrencyWhile(() => this.#ctl.applyTimeout());
+  }
+
   #container() {
-    const c = this.ctx.container;
-    if (!c) throw new Error("容器绑定没有配置（wrangler.jsonc 的 containers）");
-    if (!c.running) {
-      c.start({ enableInternet: true });
-      c.setInactivityTimeout(INACTIVITY_MS).catch(() => {});
-    }
-    return c;
+    return this.#ctl.ensureRunning();
+  }
+
+  /** 续期（/env/keepalive）：容器在跑 → alive；不在 → gone，不新建容器 */
+  async keepalive() {
+    return this.#ctl.keepalive();
   }
 
   async run(command, cwd, env, timeoutMs) {
-    const c = this.#container();
+    const c = await this.#container();
     // 超时在容器里用 coreutils timeout 执行（超时退出码 124，再过 2 秒仍不退就 KILL）；外面再加一个计时器兜底。
     // 实测只把 AbortSignal 交给 container.exec 不会按时杀进程，结束后还会以 137 当作正常结果返回。
     const secs = Math.max(1, Math.ceil((timeoutMs || 600_000) / 1000));
@@ -58,7 +66,7 @@ export class Sandbox extends DurableObject {
   }
 
   async readB64(path) {
-    const res = await new Files(this.#container()).readFile(path);
+    const res = await new Files(await this.#container()).readFile(path);
     const bytes = new Uint8Array(await res.arrayBuffer());
     let bin = "";
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -69,7 +77,7 @@ export class Sandbox extends DurableObject {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    await new Files(this.#container()).writeFile(path, bytes);
+    await new Files(await this.#container()).writeFile(path, bytes);
   }
 
   async destroyContainer() {
@@ -78,7 +86,7 @@ export class Sandbox extends DurableObject {
 
   /** 预览：把请求转给容器里监听 port 的服务（path 已去掉预览前缀） */
   async proxy(port, request) {
-    return this.#container().getTcpPort(port).fetch(request);
+    return (await this.#container()).getTcpPort(port).fetch(request);
   }
 }
 
@@ -112,6 +120,7 @@ export default {
           readFile: async (path) => ({ content: await s.readB64(path), encoding: "base64" }),
           writeFile: (path, b64) => s.writeB64(path, b64),
           destroy: () => s.destroyContainer(),
+          keepalive: () => s.keepalive(),
         };
       },
     });

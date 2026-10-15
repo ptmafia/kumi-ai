@@ -20,7 +20,7 @@ export function AppEmbedPanel({ url, open, onToggle, onCopy, onChangeAddress }: 
         aria-expanded={open}
         aria-controls="app-settings-embed"
         onClick={onToggle}
-        className="flex items-center gap-1.5 rounded-xs text-ui text-ink-2 outline-none hover:text-ink focus-visible:shadow-focus"
+        className="relative hit-area flex items-center gap-1.5 rounded-xs text-ui text-ink-2 outline-none hover:text-ink focus-visible:shadow-focus"
       >
         <ChevronRight aria-hidden className={cn("size-4 transition-transform duration-fast ease-standard", open && "rotate-90")} />
         {t("嵌入到其他网站")}

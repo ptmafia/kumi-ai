@@ -184,7 +184,7 @@ function Line({
   return (
     <li className="flex min-w-0 flex-col" data-step-status={status} {...(outcome && outcome !== "final" ? { "data-step-outcome": outcome } : {})} {...(current ? { "data-work-current": "" } : {})} {...attrs}>
       {detail ? (
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(cls, "group outline-none focus-visible:shadow-focus")}>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn(cls, "relative hit-area group outline-none focus-visible:shadow-focus")}>
           {body}
         </button>
       ) : (
@@ -444,7 +444,7 @@ export const WorkCard = memo(function WorkCard({
         aria-controls={listId}
         onClick={() => setExpanded(!open)}
         data-work-toggle
-        className="group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
+        className="relative hit-area group flex max-w-full min-w-0 items-center gap-2 self-start rounded-md text-left text-body outline-none focus-visible:shadow-focus"
       >
         <HeadMark state={card.state} />
         <span data-work-title className={cn("min-w-0 truncate transition-colors duration-fast", card.state === "failed" ? "text-err-fg" : "text-ink-3 group-hover:text-ink-2")} title={title}>

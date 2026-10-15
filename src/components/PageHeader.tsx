@@ -238,7 +238,9 @@ export function FilterRow({ className, children, ...props }: React.ComponentProp
   return (
     <div
       className={cn(
-        "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:overflow-x-auto max-md:scroll-fade-x max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
+        // 窄屏横向滚动：纵向不滚（max-md:overflow-y-hidden）——里面按钮的命中区（hit-area）往上下多出几像素，不能因此多出一截纵向滚动；
+        // 上下各留 6px 内边距（再用负外边距抵掉，不改布局），触屏 40px 的命中区也不被裁
+        "flex items-center gap-3 md:flex-wrap max-md:-mx-4 max-md:-my-1.5 max-md:overflow-x-auto max-md:overflow-y-hidden max-md:py-1.5 max-md:scroll-fade-x max-md:px-4 max-md:[scrollbar-width:none] max-md:*:shrink-0",
         className,
       )}
       {...props}

@@ -29,7 +29,7 @@ export function SelectTrigger({
       data-size={size}
       className={cn(
         controlClass,
-        "flex items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-ink-4 data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+        "relative hit-area flex items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-ink-4 data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 [&_svg]:pointer-events-none [&_svg]:shrink-0",
         className,
       )}
       {...props}

@@ -103,7 +103,7 @@ function CompareItem({
                   aria-label={t("{n} 星", { n })}
                   disabled={readOnly}
                   onClick={() => setState((s) => ({ ...s, scores: { ...s.scores, [item.id]: score === n ? 0 : n } }))}
-                  className="rounded-xs p-0.5 text-ink-4 outline-none transition-colors duration-fast hover:text-warn-fg focus-visible:shadow-focus disabled:pointer-events-none"
+                  className="relative hit-area rounded-xs p-0.5 text-ink-4 outline-none transition-colors duration-fast hover:text-warn-fg focus-visible:shadow-focus disabled:pointer-events-none"
                 >
                   <Star aria-hidden className={cn("size-4", n <= score && "fill-current text-warn-fg")} />
                 </button>

@@ -199,6 +199,8 @@ export async function saveMcpConnection(ctx: Context, input: { id?: string; name
   data.status = old?.data.url === data.url ? old?.data.status || "unverified" : "unverified";
   const names = new Set(data.tools.map((x: any) => x.name));
   data.enabledTools = data.enabledTools.filter((x: string) => names.has(x));
+  // 按工具的确认方式只留服务现有的工具（发现到的清单最多 MAX_ENABLED_MCP_TOOLS 个，这里也就有了上限）
+  data.toolApproval = Object.fromEntries(Object.entries(data.toolApproval ?? {}).filter(([k]) => names.has(k)));
   const secret = mcpSecretOnSave(old?.data ?? null, data, input.secret);
   const saved = old ? await updateResource(ctx, old.id, input.name, data, secret) : await addResource(ctx, "mcp", input.name, data, secret);
   await audit(ctx, old ? "resource.update" : "resource.create", saved.id, { kind: "mcp", name: input.name });

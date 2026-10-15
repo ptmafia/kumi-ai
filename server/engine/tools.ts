@@ -71,7 +71,8 @@ import { fetchUiResource, mcpToolResult, toolUiMeta, visibleToModel } from "./ui
 import { normalizeFormSchema } from "../../shared/schema-form.ts";
 import { reviewBlocked, startReviewPreview, startReviewTool } from "./cards/start-review";
 import { appToolPreview, integrationPreview } from "./cards/preview";
-import { builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
+import { BUILTIN_SKILL_ID_PREFIX, builtinSkill, builtinSkillAllowed, builtinSkillsFor } from "./builtin-skills";
+import { mcpToolNeedsApproval } from "./mcp-approval";
 import { switchOn } from "../../shared/builtin-skills.ts";
 import { safeFetch, safeHeaders, readLimited } from "../network";
 import { createSandboxTools, openSandboxFor, platformSandbox, runSkillScriptInEnv } from "./sandbox";
@@ -132,6 +133,8 @@ export type McpConfig = {
   headers?: Record<string, string>;
   enabledTools: string[];
   approval: boolean;
+  /** 按工具的确认方式（read = 只读免确认，ask = 每次确认；没设按服务声明，server/engine/mcp-approval.ts） */
+  toolApproval?: Record<string, "read" | "ask">;
   description?: string;
   /** 在会话里显示这个 MCP 服务自带的界面（交互卡片 §5.7） */
   uiEnabled?: boolean;
@@ -591,9 +594,11 @@ async function checkSkill(
 ) {
   await check(tc, context);
   const cfg = (await agentCfgOf(tc));
-  const skill = await resource(tc.ctx, skillId, "skill");
+  // 内置技能不落库（builtin:<名字>，builtin-skills.ts）：取内存里的一份，下面照常按开关授权
+  const skill = skillId.startsWith(BUILTIN_SKILL_ID_PREFIX) ? builtinSkill(tc.ctx, skillId.slice(BUILTIN_SKILL_ID_PREFIX.length)) : await resource(tc.ctx, skillId, "skill");
+  if (!skill) fail(403, "技能权限已撤销");
   // 内置技能不进 skillIds：提供条件满足就算授权（builtin-skills.ts 的 builtinSkillAllowed）
-  if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill))) fail(403, "技能权限已撤销");
+  if (!cfg.skillIds.includes(skillId) && !tc.adHocSkillIds?.has(skillId) && !(await builtinSkillAllowed(tc.ctx, cfg, skill!))) fail(403, "技能权限已撤销");
 }
 
 /**
@@ -888,7 +893,7 @@ const saveIntegrationParams = Type.Object({
   actions: Type.Array(integrationActionParam, { maxItems: 50, description: "动作列表，每个动作是一个 HTTP 接口" }),
 });
 const getIntegrationParams = Type.Object({
-  id: Type.String({ description: "集成 id 或 slug" }),
+  id: Type.String({ description: "集成 id 或 slug；也认显示名（同名的有多个时报歧义并列出候选 id）" }),
 });
 const testIntegrationParams = Type.Object({
   id: Type.String({ description: "集成 id 或 slug" }),
@@ -2187,7 +2192,7 @@ export async function compileTools(
       const cfgNow = (await agentCfgOf(t));
       if (cfgNow.integrationCreator !== true) fail(403, "这个对话不在接入数据的搭建里，或这个 Agent 没有开启接入新系统");
     };
-    /** id 或 slug → 调用者看得到的集成（slug 在工作空间内唯一） */
+    /** id → slug（工作空间内唯一）→ 显示名（唯一匹配；多个同名报歧义并列出候选 id，不猜）→ 调用者看得到的集成 */
     const findIntegration = async (ctx: KumiContext, ref: string): Promise<Resource<IntegrationConfig>> => {
       const key = String(ref ?? "").trim();
       try {
@@ -2195,7 +2200,9 @@ export async function compileTools(
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) throw e;
       }
-      const hit = (await resources(ctx, "integration")).find((r) => (r.data as IntegrationConfig)?.slug === key);
+      const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+      const { integrationByName } = await import("../ontology/build/custom-sources.ts");
+      const hit = all.find((r) => r.data?.slug === key) ?? integrationByName(all, key, () => true, () => fail(404, "找不到系统集成「{ref}」", { ref: key }));
       if (!hit) fail(404, "找不到系统集成「{ref}」", { ref: key });
       return hit as Resource<IntegrationConfig>;
     };
@@ -2273,7 +2280,7 @@ export async function compileTools(
     const getIntegration: KumiTool<ToolContext, typeof getIntegrationParams, Record<string, never>> = {
       name: "get_integration",
       label: "读取系统集成",
-      description: "按 id 或 slug 读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。",
+      description: "按 id、slug 或显示名读出一个系统集成的完整定义与当前用户的连接状态（不含任何凭据）。改已有集成前先读它。同名的有多个时会报歧义并列出候选 id：不要猜，用 id 再读或问用户。",
       parameters: getIntegrationParams,
       executionMode: "sequential",
       async execute(_toolCallId, params, _onUpdate, toolContext, _invocation, context) {
@@ -2405,14 +2412,18 @@ export async function compileTools(
         // （server/engine/apps/preview-app.ts）。凭据只放 details（给页面），不进模型看到的结果
         let appPreview: { handle: string; name: string; permissions: string[] } | undefined;
         let projectDir = params.project?.trim() ? await env.absolutePath(params.project.trim(), context).then((r) => (r.ok ? r.value : undefined)) : await servedDir(env, params.port, context);
+        let snapshot: { root: string; sha: string } | undefined;
         if (projectDir) {
           projectDir = projectDir.replace(/\/+$/, "") || "/";
           const found = await readSandboxManifest(env, projectDir, context);
+          if (!found && params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+          // 源码快照（2026-10-15 稳定性 P1-2）：执行环境被回收后「重新打开预览」先从它还原，不让 Kumi 凭记忆重写（apps/preview-source.ts）
+          snapshot = await (await import("./apps/preview-source.ts")).snapshotPreviewSource(toolContext.ctx, env, found?.dir ?? projectDir, context);
           if (found) {
             for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
             const bindings = slotBindings(Object.keys(found.manifest.agents), params.agents, toolContext.agentId);
-            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings, port: params.port }), name: found.manifest.name, permissions: found.manifest.permissions };
-          } else if (params.project?.trim()) fail(400, "{dir} 及其上两级目录里没有 kumi-app.json", { dir: projectDir });
+            appPreview = { handle: previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: found.dir, bindings, port: params.port, snapshot }), name: found.manifest.name, permissions: found.manifest.permissions };
+          }
         }
         emit(toolContext.ctx, toolContext.runId, "preview_ready", { url, port: params.port, title, ...(appPreview ? { app: { name: appPreview.name } } : {}) });
         const out = textResult({
@@ -2421,10 +2432,13 @@ export async function compileTools(
           port: params.port,
           title,
           ...(appPreview ? { kumiApp: { name: appPreview.name, permissions: appPreview.permissions, note: "预览里的应用以用户身份调用 Kumi（权限与发布后相同）" } } : {}),
-          note: "预览地址在沙箱存活期间有效（空闲一段时间后沙箱会被回收，届时需要重新启动服务）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
+          note: "预览地址在沙箱存活期间有效（预览开着时会自动续期，但沙箱仍可能被回收：页面长时间不在前台、或平台维护重启）。预览已经在会话里打开，回复用户时不要写出预览地址、端口或沙箱路径。",
+          ...(snapshot
+            ? { sourceSnapshot: `已为 ${snapshot.root} 存了源码快照：沙箱被回收后，用户点「重新打开预览」时会先把源码从快照还原到原目录，届时直接安装依赖、重新启动服务并预览，不要重写代码` }
+            : {}),
         });
         // 普通网页预览也给一个只能查状态的凭据（没有项目目录、换不了令牌）：页面靠它心跳保活、发现服务停了时换成 Kumi 的说明页
-        const previewStatus = { handle: appPreview?.handle ?? previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: "", bindings: {}, port: params.port }) };
+        const previewStatus = { handle: appPreview?.handle ?? previewHandle(toolContext.ctx, { sessionId: toolContext.sessionId, dir: "", bindings: {}, port: params.port, snapshot }) };
         return { ...out, details: { ...(appPreview ? { appPreview } : {}), previewStatus } } as unknown as AgentToolResult<Record<string, never>>;
       },
     };
@@ -2484,8 +2498,9 @@ export async function compileTools(
         // 插槽绑定在发布前校验：Agent id 不存在时不能先把线上应用改了再报错
         for (const agentId of Object.values(params.agents ?? {})) await resource(toolContext.ctx, agentId, "agent");
         const files = await readSandboxDirFiles(env, publishDir, context);
-        // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发
-        const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? []);
+        // 代码用到、kumi-app.json 却没申请的权限（走查周报助手 v5）：发出去使用者一打开就 403，先让模型补上再发。
+        // 只看实际会加载的页面（应用入口、工具声明的 ui.entry 及其引用的代码；稳定性走查 P2-1）
+        const undeclared = undeclaredScopesInCode(files, manifest?.permissions ?? [], manifest ?? {});
         if (undeclared.length)
           // 原因先写权限的显示名（步骤行、发布失败说明给人看的是它；稳定性反馈 C1），标识写在后面给模型照着补
           fail(400, "应用用到的权限还没申请：{labels}。把这些权限（{scopes}）加进 kumi-app.json 的 permissions、重新构建后再发布（不加的话使用者打开应用会报「没有获得权限」）", {
@@ -3196,10 +3211,9 @@ export async function compileAllTools(
       // approval 按这个 MCP 资源自己的字段实时判定，不在编译期固化成快照——见
       // approvalPolicy 字段注释；与自定义工具 tool_* 用同一个模式，运行时改了这个
       // MCP 资源的 approval，下一次调用就该立即生效。
-      tc.approvalPolicy.set(
-        name,
-        async () => (await resource(tc.ctx, mid, "mcp")).data.approval,
-      );
+      // 只读的（服务声明 readOnlyHint 且不带 destructiveHint，或所有者按工具标了只读）免确认，与读数据的集成动作同一条规则
+      //（server/engine/mcp-approval.ts，走查 2026-10-15 P3-2）。只看服务声明与所有者设置，不看调用参数
+      tc.approvalPolicy.set(name, () => mcpToolNeedsApproval(tc, mid, mt));
       // MCP 工具的幂等性只能信远端自己的声明（tools/list 的 annotations）；
       // 两个提示都没有就按非幂等处理。
       markIdempotent(

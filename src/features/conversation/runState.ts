@@ -92,6 +92,8 @@ export type LiveState = {
   liveTasks: Record<string, AutoTaskTitle>;
   /** 这次运行里临时子任务（run_subtasks）的开始 / 结束：子运行号 → 状态（model.ts 画「同时做 N 件事」下面的每一行） */
   subtasks: Record<string, LiveSubtask>;
+  /** 排队中（名额满了，server/engine/run-queue.ts）：前面还有几个、从什么时候开始排；开始（run_started）或结束后为 null */
+  queued: { position: number; since: number } | null;
 };
 
 export type LiveAction =
@@ -100,7 +102,8 @@ export type LiveAction =
   /** 长会话往上滚取到的更早消息：拼到前面（去重），实时状态不动 */
   | { type: "prepend"; messages: ChatMessage[] }
   | { type: "sending"; input: string; attachments?: AttachmentRef[]; references?: ReferenceRef[]; mention?: MentionRef | null }
-  | { type: "sent"; runId: string; input: string }
+  /** queued：发出时服务端说排进了队列，前面还有几个（不给 = 已经开始） */
+  | { type: "sent"; runId: string; input: string; queued?: number }
   | { type: "sendFailed"; input: string; message: string }
   /** 发送被积分拦下（402 credits_exhausted，计费 B11）：这条没发出去——撤掉乐观显示的提问，不出错误卡片；原因由输入框上方的提示条说，文字留在输入框 */
   | { type: "sendBlocked" }
@@ -148,6 +151,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   liveSources: null,
   liveTasks: {},
   subtasks: {},
+  queued: null,
 });
 
 const COMPACTED = t("较早的对话已压缩为摘要");
@@ -184,7 +188,7 @@ export function liveReducer(s: LiveState, a: LiveAction): LiveState {
       // 上一次运行的回答者也清掉：发送瞬间就画出的署名按这一条的点名（没有就是主 Agent），不能沿用上一次的
       return { ...s, liveSources: null, pendingUser: a.input, pendingAttachments: a.attachments?.length ? a.attachments : null, pendingReferences: a.references?.length ? a.references : null, lastReferences: a.references?.length ? a.references : null, pendingMention: a.mention ?? null, lastMention: a.mention ?? null, runAgent: null, error: null, errorKind: null, notices: [], interrupted: null, phase: null, runStartedAt: Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, finishedStatus: null, finishedGuard: null };
     case "sent":
-      return { ...s, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
+      return { ...s, queued: a.queued !== undefined ? { position: a.queued, since: Date.now() } : null, runId: a.runId, running: true, runAgent: s.pendingMention ? { runId: a.runId, agentId: s.pendingMention.id, agentName: s.pendingMention.name, mentioned: true } : null, partial: "", tools: {}, subtasks: {}, approvals: [], questions: [], notices: [], queue: [], runStartedAt: s.runStartedAt ?? Date.now(), waitedMs: 0, waitingSince: null, reasoning: null, reasoningMs: 0, error: null, errorKind: null, lastInput: a.input, cursor: 0, epoch: s.epoch + 1, reconnecting: false, interrupted: null, replay: false };
     case "sendFailed":
       return { ...s, running: false, error: a.message, errorKind: "send", lastInput: a.input };
     case "sendBlocked":
@@ -211,9 +215,22 @@ function addNotice(s: LiveState, id: string, tone: LiveNotice["tone"], text: str
 function reduceEvent(s: LiveState, e: RunEvent): LiveState {
   const d = e.data ?? {};
   switch (e.type) {
+    case "run_queued": {
+      // 排队中的消息还没提交进会话：刷新后从头回放时，按事件里的原文乐观显示这条消息（开始后 message_saved 照常替换它）
+      const input = typeof d.input === "string" ? d.input : null;
+      const landed = s.messages.some((m) => m.role === "user" && !!m.runId && m.runId === s.runId);
+      const show = !!input && s.pendingUser === null && !landed;
+      return {
+        ...s,
+        running: true,
+        queued: { position: Math.max(0, Number(d.position) || 0), since: s.queued?.since ?? (e.createdAt || Date.now()) },
+        ...(show ? { pendingUser: input, pendingMention: d.mentioned && typeof d.agentId === "string" ? { id: d.agentId, name: String(d.agentName ?? "") } : s.pendingMention } : {}),
+      };
+    }
     case "run_started":
       return {
         ...s,
+        queued: null,
         running: true,
         error: null,
         errorKind: null,
@@ -336,7 +353,7 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, running: false, waitingSince: null, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
+      const base = { ...s, queued: null, running: false, waitingSince: null, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

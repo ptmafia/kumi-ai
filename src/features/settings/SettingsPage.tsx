@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Bootstrap } from "../../../shared/types";
 import { isOwner, ROLE_LABEL } from "@/app/permissions";
 import { go, replaceRoute } from "@/app/useRoute";
@@ -18,12 +18,14 @@ import { StorePage } from "@/features/apps/StorePage";
 import { SubscriptionsPage } from "@/features/billing/admin/SubscriptionsPage";
 import { UsagePage } from "@/features/billing/UsagePage";
 import { BillingPage } from "@/features/billing/BillingPage";
-import { paneLabel, resolveSettingsTab, settingsSections, type SettingsPane } from "./nav";
-import type { EvalTab } from "@/app/routes";
+import { paneLabel, resolveSettingsTab, settingsSections, SETTINGS_LABEL, type SettingsPane } from "./nav";
+import { Lock } from "lucide-react";
+import type { EvalTab, SettingsTab } from "@/app/routes";
 
 /**
  * 工作空间设置 #/settings/:tab（spec §12.1）：左侧二级导航，顶部是工作空间名称。
- * 非所有者只看得到"模型连接"、"用量"和"数据与存储"（编辑者另有"Kumi 助手"），页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史）。
+ * 非所有者只看得到"模型连接"、"用量"和"数据与存储"（编辑者另有"Kumi 助手"），页顶有一条说明；直接访问其他子页时就地换成"模型连接"（不留历史），
+ * 并在页顶写明刚才要去的那页为什么打不开（界面扫描 M2：以前静默跳走，只剩角色横幅）。
  * 平台管理员多一个「平台管理」分区：商店管理（#/store，路由不变，feat/sidebar 从主导航移到这里）。
  */
 export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace }: { tab: SettingsPane; add?: true; /** 「Kumi 助手 → 质量」页签 */ quality?: { tab: EvalTab; agentId?: string }; data: Bootstrap; refresh: () => Promise<void>; /** 「订阅」：直接打开这个工作空间的抽屉 */ focusWorkspace?: string }) {
@@ -32,8 +34,19 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
   const sections = settingsSections(role, admin);
   // 平台管理的分区（商店管理、订阅）不按工作空间角色收口
   const shown: SettingsPane = tab === "store" || tab === "subscriptions" ? tab : resolveSettingsTab(tab, role);
+  // 刚才被挡下的子页：换成「模型连接」后在页顶说明；换到别的分区就不再显示
+  const [blockedFrom, setBlockedFrom] = useState<SettingsTab | null>(null);
+  // 换过去的那一页：路由落到它时说明还在；之后从别处（⌘K、链接）去了别的分区就收起，不留一句过时的「已为你打开…」
+  const redirectedTo = useRef<SettingsPane | null>(null);
   useEffect(() => {
-    if (shown !== tab && shown !== "store" && shown !== "subscriptions") replaceRoute({ name: "settings", tab: shown });
+    if (shown !== tab && shown !== "store" && shown !== "subscriptions") {
+      if (tab !== "store" && tab !== "subscriptions") setBlockedFrom(tab);
+      redirectedTo.current = shown;
+      replaceRoute({ name: "settings", tab: shown });
+    } else if (redirectedTo.current && tab !== redirectedTo.current) {
+      redirectedTo.current = null;
+      setBlockedFrom(null);
+    }
   }, [shown, tab]);
   // 窄屏的分区是一行横向滚动的页签：当前这一项滚进视野（排在后面的「数据与存储」「个性化」进来时看不见选中的是哪个）
   const navRef = useRef<HTMLElement>(null);
@@ -45,6 +58,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
     return () => window.removeEventListener("resize", reveal);
   }, [shown]);
   const open = (p: SettingsPane) => {
+    setBlockedFrom(null);
     if (p === "store") go({ name: "store" });
     else if (p === "subscriptions") go({ name: "subscriptions" });
     else go({ name: "settings", tab: p });
@@ -78,6 +92,16 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
         ))}
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+        {blockedFrom && shown !== blockedFrom && (
+          <p role="status" data-settings-blocked={blockedFrom} className="m-0 mx-4 mt-6 flex items-start gap-2 rounded-md bg-warn-bg px-3 py-2 text-ui text-warn-fg md:mx-8">
+            <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>
+              {blockedFrom === "assistant"
+                ? t("「{page}」只有工作空间所有者和编辑者可以打开，已为你打开「{shown}」。需要的话请联系所有者。", { page: SETTINGS_LABEL[blockedFrom], shown: paneLabel(shown) })
+                : t("「{page}」只有工作空间所有者可以打开，已为你打开「{shown}」。需要的话请联系所有者。", { page: SETTINGS_LABEL[blockedFrom], shown: paneLabel(shown) })}
+            </span>
+          </p>
+        )}
         {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && shown !== "assistant" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}

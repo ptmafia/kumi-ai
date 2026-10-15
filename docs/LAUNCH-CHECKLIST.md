@@ -28,6 +28,12 @@
 
 **重新部署执行服务 Worker（2026-10-14，安全复审 O）**：桥接 Worker 给预览的 HTML 响应加了 `Content-Security-Policy: connect-src 'self'`（`withPreviewPolicy`，[APPS.md](APPS.md)「预览里的 SDK」的「出网」）。线上 Worker 是旧版时预览照常工作、只是没有这条限制。按上面第 2 步重新部署后：打开一次应用预览，浏览器开发者工具里预览页面的响应头应带这条 CSP，页面里 `fetch("https://example.com")` 被拦下。
 
+**重新部署执行服务 Worker（2026-10-15，稳定性 P1-2：预览开着约 2 分钟就被回收）**：`sandbox/cloudflare-executor` 修了空闲回收时长（每个 Durable Object 实例都设、失败重试，`src/container.js`），并加了续期接口 `/env/keepalive`（[SANDBOX.md](SANDBOX.md)「空闲回收与续期」）。**不重新部署时**：Kumi 发现 `/env/keepalive` 回 404，自动退回旧探测（服务端日志 warn「执行服务不支持续期」，每 10 分钟重试一次新接口），预览照样约 2 分钟就被回收；回收后对这个预览只探测一次、不再每分钟拉起空容器；「重新打开预览」仍会先从源码快照还原项目（这部分在 Kumi 服务端，不依赖 Worker）。部署步骤（顺序不能反：先 Worker、后验证，Kumi 服务端不用改配置、不用重启）：
+1. `cd sandbox/cloudflare-executor && npm install && npx wrangler deploy`（本机要有 Docker；镜像没变时只更新 Worker 代码，容器会滚动替换几分钟，期间命令可能被中断，等 Containers 控制台里实例都 healthy）。`EXECUTOR_TOKEN` 不用重设。
+2. 验证新接口（替换成 `.env` 里的地址与 Token）：`curl -s -X POST "$CF_SANDBOX_URL/env/keepalive" -H "Authorization: Bearer $CF_SANDBOX_TOKEN" -H 'content-type: application/json' -d '{"key":"probe/none"}'` 应返回 `{"status":"gone","timeoutApplied":false}`（不存在的沙箱，不会新建容器）；旧版会回 404 `envId 不存在`。
+3. 验证保活：在一个会话里让 Kumi 起一个预览，保持页面在前台 **15 分钟以上**，预览一直可用、不出现「预览已暂停」；服务端日志不再有「执行服务不支持续期」（部署前已记住「不支持」的实例最多 10 分钟后自动用上新接口）。Worker 日志（`npx wrangler tail`）里不应出现「设置容器空闲回收时长失败」，出现说明平台拒绝了设置，要看具体原因。
+4. 验证回收行为：关掉预览、离开页面 **12 分钟以上**再回来打开预览卡片，应显示「预览已暂停」；点「重新打开预览」后项目源码从快照还原，Kumi 只重启服务（会话里的消息写明「源码已从快照恢复…不要重写代码」）。
+
 **执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
 - **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
 
@@ -102,7 +108,7 @@
 | 运行计时器 | `server/engine/wiring.ts` 的 `armTimeout` / 看门狗用 `setTimeout`，21600000 ms 在 2³¹ 以内；到点先扣掉等你的时间再判断 | 够，不用改 |
 | 实例心跳与租约 | `server/engine/instance.ts` 每 15 秒刷新 `heartbeatAt`，失联 60 秒才被别的实例回收，与运行长短无关 | 够 |
 | SSE / 长连接 | `server/api.ts` 定时发 `: ping`；`keepAliveTimeout` 65 秒；断线后前端按游标续上 | 够；**负载均衡 / 反向代理的空闲超时要 ≥ 心跳间隔**（Nginx `proxy_read_timeout`、ALB idle timeout 默认 60 秒，保持默认即可，别调低） |
-| 沙箱（平台托管，唯一的执行服务） | 容器无操作 10 分钟（`INACTIVITY_MS`）休眠，休眠后磁盘不保留；执行器没有续期接口（原来给 E2B 用的运行期续期定时器已随 E2B 删除） | **待做**：执行器 Worker 加 `POST /env/keepalive`（调用 `setInactivityTimeout` 延长或保持容器），服务端在运行期间定时调它（间隔取休眠时间的一半）；做之前，长任务若中途 10 分钟以上不碰沙箱（长时间思考、等你回答），沙箱里的文件可能丢。续期期间沙箱分钟照计（`SANDBOX_METER_IDLE_MS` 要同步看） |
+| 沙箱（平台托管，唯一的执行服务） | 容器无操作 10 分钟（`INACTIVITY_MS`）休眠，休眠后磁盘不保留；执行器已有续期接口 `POST /env/keepalive`（2026-10-15，目前只有预览心跳在用；原来给 E2B 用的运行期续期定时器已随 E2B 删除） | **待做**：服务端在运行期间也定时调 `keepaliveSessionSandbox`（`server/engine/sandbox.ts`，间隔取休眠时间的一半）；做之前，长任务若中途 10 分钟以上不碰沙箱（长时间思考、等你回答），沙箱里的文件可能丢。续期期间沙箱分钟照计（`SANDBOX_METER_IDLE_MS` 要同步看） |
 | 单条命令 | `bash` 工具单条命令上限 15 分钟（`SANDBOX_EXEC_MAX_TIMEOUT_MS`），与运行上限无关 | 够；长处理拆成多条命令 |
 | API Key 运行 | 与界面同一条运行链路，异步：`POST /sessions/:id/runs` 立即返回 runId，调用方轮询或订阅事件；没有同步等待的接口 | 够；调用方的 HTTP 客户端不需要长超时 |
 | 评估运行 | `server/evals/service.ts` 每条用例等到 Agent 的运行时间上限 + 30 秒 | 一批用例最长可能等很久：**上线前考虑给评估单独的上限**（例如每条 15 分钟），或评估时覆盖运行限制 |
@@ -173,7 +179,7 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
   - 上游地址：Moonshot 用中国站 `api.moonshot.cn`、DashScope 用北京地域；境外部署要换国际站时改 `UPSTREAM_BASE_URL`。
   - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
   - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。
-- **沙箱计费**（所有沙箱分钟都计，执行服务只剩平台托管）：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
+- **沙箱计费**（所有沙箱分钟都计，执行服务只剩平台托管）：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/container.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
 
 ## 19. 计费上线：收款（B5）
 

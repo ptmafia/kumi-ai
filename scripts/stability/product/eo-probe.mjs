@@ -1,0 +1,28 @@
+// 小探针：420 宽切到关系图后 1 秒再截图，看分段控件的选中态
+import { makeCopy, Server, roles, seed, ownerPw, WS, sleep, PROOT } from "./plib.mjs";
+import { scaleDef } from "./eo-defs.mjs";
+import { chromium } from "playwright-core";
+const srv = new Server(makeCopy("eo-probe"));
+await srv.start();
+const { owner: O } = await roles(srv.base);
+const sc = await O.ok("/ontology/scenarios", "POST", { name: "45 类型规模场景", slug: "scale45" });
+const imp = await O.ok(`/ontology/${sc.id}/import`, "POST", { definition: scaleDef("scale45", { native: true }), expectedDraftHash: sc.data.draftHash });
+await O.ok(`/ontology/${sc.id}/publish`, "POST", { expectedDraftHash: imp.data.draftHash });
+const b = await chromium.launch({ executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+const p = await (await b.newContext({ viewport: { width: 420, height: 860 }, locale: "zh-CN" })).newPage();
+await p.goto(srv.base);
+const S = seed();
+await p.locator('input[type="email"]').fill(S.users.owner.email);
+await p.locator('input[type="password"]').fill(ownerPw());
+await p.locator('button[type="submit"]').click();
+await p.waitForURL(/#\//).catch(() => {});
+await p.evaluate((w) => localStorage.setItem("kumi-workspace", w), WS);
+await p.goto(`${srv.base}/#/ontology/${sc.id}?tab=links`); await p.reload();
+await p.getByRole("radio").first().waitFor();
+await sleep(800);
+console.log("默认", JSON.stringify(await p.evaluate(() => [...document.querySelectorAll("[role=radio]")].map((r) => r.textContent + ":" + r.getAttribute("aria-checked")))));
+await p.getByRole("radio").first().click();
+await sleep(1000);
+console.log("点关系图后", JSON.stringify(await p.evaluate(() => [...document.querySelectorAll("[role=radio]")].map((r) => r.textContent + ":" + r.getAttribute("aria-checked")))));
+await p.screenshot({ path: `${PROOT}/eo-shots/probe-420-segmented.png` });
+await b.close(); await srv.stop();

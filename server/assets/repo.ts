@@ -727,7 +727,7 @@ export async function purgeAsset(ctx: Context, id: string): Promise<void> {
   const inside: AssetRow[] = [];
   for (const r of all) {
     if (underSeparate(r)) continue;
-    if (separate.has(r.id)) await moveSubtree(ctx.workspaceId, r.id, null);
+    if (separate.has(r.id)) await transaction(() => moveSubtree(ctx.workspaceId, r.id, null));
     else inside.push(r);
   }
   const perms = ctx.system ? null : await permissionsOf(ctx, inside);

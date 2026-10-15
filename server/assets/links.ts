@@ -8,7 +8,7 @@ import { In, IsNull, LessThan } from "typeorm";
 import { isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetGrants, AssetLinks, Assets, Memberships, Workspaces, type AssetLinkRow } from "../db/entities.ts";
 import { decrypt, encrypt, fail, now, sha, type Context } from "../store";
-import { getAsset } from "./repo";
+import { assertAppAuthor, getAsset } from "./repo";
 
 export type Audience = "workspace" | "public";
 export const PUBLIC_KINDS = new Set(["page", "file", "message"]);
@@ -44,6 +44,8 @@ const active = (l: AssetLinkRow, at = now()) => !l.revokedAt && (l.expiresAt == 
 export async function createLink(ctx: Context, assetId: string, o: { audience: Audience; expiresInDays?: number | null }) {
   if (ctx.apiKeyId) fail(403, "API Key 不能创建分享链接");
   const a = await getAsset(ctx, assetId, { need: "manage", withData: false });
+  // 应用的分享只有作者能做（与改名、分享设置、删除同一规则）：被授予管理权限的别人也不能建链接（产品稳定性审查 M6）
+  assertAppAuthor(ctx, a);
   if (o.audience === "public") {
     if (!PUBLIC_KINDS.has(a.kind)) fail(400, "只有页面、文件和存下来的消息可以公开分享");
     if (!(await publicLinksAllowed(ctx.workspaceId))) fail(403, "工作空间未开启公开链接，请联系工作空间所有者");
@@ -74,7 +76,7 @@ export async function listLinks(ctx: Context, assetId: string) {
 }
 
 export async function revokeLink(ctx: Context, assetId: string, linkId: string): Promise<void> {
-  await getAsset(ctx, assetId, { need: "manage", withData: false });
+  assertAppAuthor(ctx, await getAsset(ctx, assetId, { need: "manage", withData: false }));
   const r = await repo(AssetLinks).update({ id: linkId, assetId, workspaceId: ctx.workspaceId, revokedAt: IsNull() }, { revokedAt: now() });
   if (!r.affected) fail(404, "链接不存在或已撤销");
 }
@@ -85,11 +87,12 @@ async function resolve(token: string): Promise<AssetLinkRow> {
   if (!l || !active(l)) fail(404, "链接无效或已失效");
   // 链接跟着创建者走：创建者已离开空间、或对这个资产不再有管理权限（被降级、授权被收回、资产转走了）时失效，
   // 并顺手撤销，之后不再查
+  // 应用的链接只有作者建的作数（M6 收紧前别人建的，打开时失效）
   const creator = await repo(Memberships).findOneBy({ workspaceId: l!.workspaceId, userId: l!.createdBy });
   const still =
     !!creator &&
     (await getAsset({ workspaceId: l!.workspaceId, userId: l!.createdBy, role: creator.role as Context["role"] }, l!.assetId, { need: "manage", withData: false }).then(
-      () => true,
+      (a) => a.kind !== "app" || a.ownerId === l!.createdBy,
       () => false,
     ));
   if (!still) {

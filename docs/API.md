@@ -501,14 +501,14 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
-| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent） |
+| POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent）。同一条消息同一个人只存一份：已经存过且不在回收站时返回那一份（200），新存的是 201 |
 | GET | /assets/messages?sessionId= | 这个会话里哪些回复已经存过 |
-| GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除 |
+| GET / PATCH / DELETE | /assets/:id | 详情 `{ asset, data, ancestors, sharing? }`；改名 / 描述 / 移动（`parentId`，防成环，`dryRun` 预览移动后的分享变化）；删除：目录、页面、文件、消息、会话进回收站，`?purge=1` 或其他类型彻底删除；已经在回收站里时普通 `DELETE` 是无操作（返回 `{ ok: true, purged: false }`，重复点、并发两次都不会变成彻底删除）；彻底删除目录只删目录本身与和它一起进回收站的内容，之前单独移进回收站的留在回收站、放回根目录 |
 | POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |
 | GET / DELETE | /assets/trash/count、/assets/trash | 回收站里自己的条数 / 清空 |
 | GET / PUT | /assets/:id/sharing | 分享设置（需要管理权限）：`{ visibility: "private" \| "view" \| "edit", grants: [{ userId, permission }], notifyMembers? }`，PUT 整体替换授权；目录上的授权对其中所有内容生效 |
 | POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权 |
-| GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启 |
+| GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启；应用的链接只有作者能建、撤销（被授予管理权限的别人 403），别人以前建的应用链接打开时失效 |
 | DELETE | /assets/:id/links/:linkId | 撤销链接 |
 | GET | /assets/:id/rows?offset=&limit= | 应用键值存储的行（`{ key, value, size, updatedAt }`） |
 | GET | /assets/:id/table | 结构化数据表：`{ kind: "table", appRef, name, title, description, scope, primaryKey, rowPolicy, columns, unique, rows, maxRows, retired, canEdit, canEditAll }`（`unique` 是组合唯一 `[[列, 列], …]`，单列唯一在列上）；键值存储返回 `{ kind: "kv" }` |
@@ -525,6 +525,8 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | GET | /notifications?cursor=&limit= | 站内通知，新的在前。`assetAvailable` 按「当前用户此刻能不能打开」算；打不开时 `unavailable` 写原因：`deleted`（删了 / 在回收站）、`no_access`（撤销了分享、换了角色看不到了） |
 | GET | /notifications/unread-count | 未读数 |
 | POST | /notifications/read | `{ ids? }` 标为已读，不带 ids 为全部 |
+
+资产库搜索（`GET /assets?q=`）不分大小写比对名称、描述，以及文件资产的文件名、页面正文、存下的消息正文（`%`、`_` 按字面）；回收站里的、看不到的不出现。
 
 ## 评估
 

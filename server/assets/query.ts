@@ -43,7 +43,18 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
   const q = f.q?.trim();
-  if (q) qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!')", { q: likePattern(q) });
+  if (q) {
+    // 名称、描述，以及文件名、页面正文、存下的消息正文（产品稳定性审查 M4）：明细表按 locatorId 关联，只在有搜索词时比对
+    const detail = (table: string, alias: string, col: string) =>
+      qb.subQuery().select("1").from(table, alias).where(`${alias}.id = a.locatorId`).andWhere(`LOWER(${alias}.${col}) LIKE :q ESCAPE '!'`).getQuery();
+    qb.andWhere(
+      `(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!'` +
+        ` OR (a.kind = 'file' AND EXISTS ${detail("asset_files", "qf", "fileName")})` +
+        ` OR (a.kind = 'page' AND EXISTS ${detail("asset_pages", "qp", "content")})` +
+        ` OR (a.kind = 'message' AND EXISTS ${detail("asset_messages", "qm", "content")}))`,
+      { q: likePattern(q) },
+    );
+  }
   if (f.publishable) qb.andWhere(`(a.kind = 'page' OR (a.kind = 'file' AND a.summary LIKE :zip))`, { zip: '%"mimeType":"application/zip"%' });
   if (f.hideSystem) {
     qb.andWhere("a.kind <> 'tool'");

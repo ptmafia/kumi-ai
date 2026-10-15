@@ -182,6 +182,13 @@ type Popup =
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // 自动聚焦时光标放到末尾：从别处进来带着草稿时接着往后写，而不是停在第一个字前面
+  useEffect(() => {
+    const el = ref.current;
+    if (p.autoFocus && el && document.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    // 只在挂载时处理一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -531,6 +538,11 @@ export function Composer(p: Props) {
         value={text}
         disabled={readonly}
         autoFocus={p.autoFocus}
+        onFocus={(e) => {
+          // 程序聚焦（自动聚焦、从别处跳回来）时光标停在第一个字前：挪到末尾。点击聚焦随后由鼠标定位，不受影响
+          const el = e.currentTarget;
+          if (el.value && el.selectionStart === 0 && el.selectionEnd === 0) el.setSelectionRange(el.value.length, el.value.length);
+        }}
         aria-label={t("发送给 Agent 的消息")}
         aria-expanded={inlinePicker ? true : undefined}
         placeholder={readonly ? p.readonlyText : chosen ? chipPlaceholder(chosen.command, !!formSchema) : p.placeholder}

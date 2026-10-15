@@ -359,7 +359,8 @@ function goalLine(g: GoalProgress): string {
   const dir = g.direction === "at_most" ? "不高于" : "不低于";
   const pct = g.attainment === null ? "" : `，达成率 ${Math.round(g.attainment * 1000) / 10}%`;
   const gap = g.gap === null ? "" : g.direction === "at_least" ? (g.gap > 0 ? `，还差 ${fmt(g.gap)}` : "，已达成") : g.gap >= 0 ? `，还剩 ${fmt(g.gap)} 的空间` : `，已超出 ${fmt(-g.gap)}`;
-  const proj = g.projected !== null ? `；按目前进度（期间过了 ${Math.round(g.elapsed * 100)}%）到期末约 ${fmt(g.projected)}` : "";
+  const pace = g.projected === null ? "" : g.direction === "at_most" ? (g.projected > g.target ? "，会超出目标" : "，在目标内") : g.projected >= g.target ? "，能达成" : "，达不成";
+  const proj = g.projected !== null ? `；按目前进度（期间过了 ${Math.round(g.elapsed * 100)}%）到期末约 ${fmt(g.projected)}${pace}` : "";
   return `目标「${g.goal}」${scope}：${g.metric} ${dir} ${fmt(g.target)}，${g.measured.from}–${g.measured.to} 实际 ${fmt(g.actual)}${g.currency ? ` ${g.currency}` : ""}${pct}${gap}${proj}`;
 }
 

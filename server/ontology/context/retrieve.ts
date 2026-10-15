@@ -150,7 +150,10 @@ async function goalProgress(ctx: Context, rt: OntologyRuntime, t: RuntimeType, r
   out.elapsed = from > today ? 0 : Math.min(1, total(from, measuredTo) / total(from, to));
   if (from > today) return out;
   try {
-    const m = findMetric(rt, metricName);
+    // 先在目标所在的本体（一般是公共本体）里按名字、标题、同义词找：场景里同名的「花费」不算歧义
+    const n = metricName.trim().toLowerCase();
+    const own = [...rt.metrics.values()].filter((x) => x.ontologyId === t.ontologyId && [x.name, x.def.title, ...(x.def.synonyms ?? [])].some((v) => String(v ?? "").trim().toLowerCase() === n));
+    const m = own.length === 1 ? own[0] : findMetric(rt, metricName);
     out.metric = m.def.title || m.name;
     const filters: Record<string, unknown> = {};
     const channel = g.channel ? String(r[g.channel] ?? "").trim() : "";

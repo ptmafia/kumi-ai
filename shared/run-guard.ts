@@ -248,3 +248,12 @@ export function repeatsAnswer(earlier: string | undefined | null, later: string 
   const a = answerHead(earlier);
   return a.length >= 12 && a === answerHead(later);
 }
+
+/** 回答里的金额写法和数据币种对不上（演示主线缺陷 6：账户币种 USD，回答写「¥8,614.03」）：请模型按数据的币种重写（和 grounding 同一种「重写回答」） */
+export function currencyReminder(lang: "zh" | "en" | "ja", o: { data: string[]; wrong: string[] }): string {
+  const data = o.data.join(" / ");
+  const wrong = o.wrong.map((w) => `「${w}」`).join("");
+  if (lang === "en") return `(Reminder: the data in this run is in ${data}, but the answer writes amounts as ${wrong}. Rewrite the answer with the data's currency (for USD write $1,234.56 or 1,234.56 USD); do not convert the numbers, and keep different currencies apart. Output only the rewritten answer.)`;
+  if (lang === "ja") return `（リマインダー：今回のデータの通貨は ${data} ですが、回答では金額を${wrong}で書いています。データの通貨で書き直してください（USD なら $1,234.56 または 1,234.56 USD）。数値は換算せず、通貨が違うものは分けて書きます。書き直した回答だけを出力してください。）`;
+  return `（提醒：这次取到的数据币种是 ${data}，回答里的金额却写成了${wrong}。请按数据的币种重写（USD 写 $1,234.56 或 1,234.56 USD），不要换算数字，不同币种分开写。只输出重写后的回答。）`;
+}

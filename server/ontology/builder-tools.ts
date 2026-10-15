@@ -48,6 +48,7 @@ import { loadRuntime } from "./runtime.ts";
 import type { Period } from "../../shared/ontology/time.ts";
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, PackIntegrationRefused, platformSources } from "./packs/sources.ts";
+import { noteCurrencies, rowCurrencies } from "./grounding.ts";
 import { sampleSource } from "./build/sample.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
 import { metricFormula } from "../../shared/ontology/build/choice-check.ts";
@@ -660,16 +661,22 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           ...(f.pii ? { personal: true } : {}),
           ...(f.notes?.length ? { notes: notes(f.notes, locale) } : {}),
         }));
+        // 样本里的币种（演示主线缺陷 6：账户是 USD，核对样本时写成了 ¥）：结果里写明，运行保护按它核对回答里的金额写法
+        const currencies = rowCurrencies(r!.rows);
+        noteCurrencies(t.runId, currencies);
         return fit(
           {
             integration: r!.integration,
             action: r!.action,
             count: r!.count,
             items: r!.items,
+            ...(currencies.length ? { currency: currencies.length === 1 ? currencies[0] : currencies } : {}),
             profileSaved: profile.source,
             fields,
             rows: r!.rows.slice(0, 10),
-            next: zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。"),
+            next:
+              zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。") +
+              (currencies.length ? zh("金额按 currency（{currency}）写，不要按界面语言写成别的币种符号。", { currency: currencies.join(" / ") }) : ""),
           },
           "rows",
           "样本太长已截断",

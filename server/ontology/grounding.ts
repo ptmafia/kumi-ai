@@ -21,6 +21,7 @@ export function noteComputed(runId: string, result: unknown): void {
   }
 }
 function noteComputedOn(runId: string, result: unknown): void {
+  noteCurrenciesOn(runId, resultCurrencies(result));
   const n = metricResultNumbers(result);
   if (!runId || !n) return;
   byRun.set(runId, [...(byRun.get(runId) ?? []), n]);
@@ -167,4 +168,71 @@ export function multiBasisMismatch(rt: OntologyRuntime | null | undefined, reply
   });
   const r = textMetricConsistency(maskThresholds(reply), vocab, computed);
   return r.labeled > r.consistent ? r : null;
+}
+
+// ---------------------------------------------------------------- 币种（演示主线缺陷 6：账户币种是 USD，回答写成了「¥8,614.03」）
+
+/** 每次运行取到的数据币种（取数结果的 currency、取样里的币种列）；只留最近的 500 次运行 */
+const currenciesByRun = new Map<string, Set<string>>();
+const CODE = /^[A-Z]{3}$/;
+
+/** 取数结果里的币种：currency、totals[].currency、rows[].currency */
+export function resultCurrencies(result: unknown): string[] {
+  if (!isObj(result)) return [];
+  const out = new Set<string>();
+  const add = (v: unknown) => typeof v === "string" && CODE.test(v.toUpperCase()) && out.add(v.toUpperCase());
+  add(result.currency);
+  for (const t of Array.isArray(result.totals) ? result.totals : []) if (isObj(t)) add(t.currency);
+  for (const r of Array.isArray(result.rows) ? result.rows : []) if (isObj(r)) add(r.currency);
+  return [...out];
+}
+
+/** 样本行里的币种列（currency、account_currency、currency_code、currencyCode 这类） */
+export function rowCurrencies(rows: unknown[]): string[] {
+  const out = new Set<string>();
+  for (const r of rows.slice(0, 200))
+    if (isObj(r)) for (const [k, v] of Object.entries(r)) if (/currency/i.test(k) && typeof v === "string" && CODE.test(v.trim().toUpperCase())) out.add(v.trim().toUpperCase());
+  return [...out];
+}
+
+/** 记下这次运行（和各级父运行）取到的数据币种 */
+export function noteCurrencies(runId: string, codes: string[]): void {
+  const seen = new Set<string>();
+  for (let id: string | undefined = runId; id && !seen.has(id); id = runOf(id)?.parentRunId) {
+    seen.add(id);
+    noteCurrenciesOn(id, codes);
+  }
+}
+function noteCurrenciesOn(runId: string, codes: string[]): void {
+  if (!runId || !codes.length) return;
+  const set = currenciesByRun.get(runId) ?? new Set<string>();
+  for (const c of codes) set.add(c);
+  currenciesByRun.set(runId, set);
+  if (currenciesByRun.size > 500) currenciesByRun.delete(currenciesByRun.keys().next().value as string);
+}
+export const currenciesOfRun = (runId: string): string[] => [...(currenciesByRun.get(runId) ?? [])];
+
+// i18n-ignore：按回答文字认金额的写法（紧挨数字的符号、币种名、三个字母的代码）
+const MARKS: { re: RegExp; codes: string[] }[] = [
+  { re: /[¥￥]\s*\d|\d[\d,.]*\s*[万亿]?\s*(元|人民币)|人民币|\bRMB\b|\bCNY\b/i, codes: ["CNY", "JPY"] },
+  { re: /\d[\d,.]*\s*[万億]?\s*円|日元|\bJPY\b/, codes: ["JPY"] },
+  { re: /(?<![A-Z])\$\s*\d|美元|\bUSD\b|\bUS\$/, codes: ["USD", "CAD", "AUD", "HKD", "SGD", "TWD", "NZD", "MXN"] },
+  { re: /€\s*\d|\d\s*€|欧元|\bEUR\b/, codes: ["EUR"] },
+  { re: /£\s*\d|英镑|\bGBP\b/, codes: ["GBP"] },
+  { re: /₩\s*\d|韩元|\bKRW\b/, codes: ["KRW"] },
+];
+
+/**
+ * 回答里的金额写法和这次运行取到的数据币种对不上（数据只有 USD，回答写了 ¥ / 元）：返回数据的币种与回答里用错的写法；对得上或没法核对返回 null。
+ * 运行保护按它补一轮重写（和 grounding 同一种提醒，复用 loop-guard 的「重写回答」）。
+ */
+export function currencyMismatch(reply: string, runId: string): { data: string[]; wrong: string[] } | null {
+  const data = currenciesOfRun(runId);
+  if (!data.length) return null;
+  const wrong: string[] = [];
+  for (const m of MARKS) {
+    const hit = reply.match(m.re);
+    if (hit && !m.codes.some((c) => data.includes(c))) wrong.push(hit[0].replace(/\d[\d,.]*/g, "").trim() || hit[0]);
+  }
+  return wrong.length ? { data, wrong } : null;
 }

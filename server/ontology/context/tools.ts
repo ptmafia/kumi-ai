@@ -1,7 +1,7 @@
 // 背景信息的 Kumi 工具（feat/ctx-inventory）：用户在对话里说「以后把 X 也记进来」就能新加一类，三种录入方式都在同一个对话里完成，
 // 回答「为什么」、给建议时按「时间 + 关联 + 来源」检索并引用。
 // - define_context_type（要确认，确认卡是本体变更清单）：新加一类背景信息（内置示例模板或自定义字段），建在公共本体里；
-//   只新增、没有个人信息的直接生效；带着「ROAS（毛利口径）」这类新指标时，能发布的人确认即生效，否则进草稿待评审。
+//   只新增、没有个人信息的直接生效；带着「毛利 ROAS」这类新指标时，能发布的人确认即生效，否则进草稿待评审。
 // - record_context（要确认，确认卡列出要记的每一条）：在对话里录入几条；来源记「对话录入」。
 // - sync_context（要确认）：从已连接的集成读一次（Google Sheets 的表格：第一行是表头；Notion 等的一页文档：整页文字记成一条），
 //   替换上次从同一来源同步的条目；只用读动作。
@@ -132,7 +132,7 @@ const defineParams = Type.Object({
   feeds: Type.Optional(Type.Array(Type.Union(CONTEXT_FEEDS.map((x) => Type.Literal(x))), { description: "怎么录入：chat 对话 / upload 上传表格 / sheets Google Sheets 同步 / integration 已有集成的读动作 / signal 外部采集" })),
   maintainer: Type.Optional(Type.String({ description: "谁维护（成员姓名或角色）" })),
   sync: Type.Optional(Type.Object({ integration: Type.String({ description: "集成的 id 或标识" }), action: Type.String({ description: "读动作名" }), input: Type.Optional(Type.Record(Type.String(), Type.Unknown())), mode: Type.Union([Type.Literal("table"), Type.Literal("document")]), items: Type.Optional(Type.String()) })),
-  defaultMargin: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99, description: "利润与成本模板：平均毛利率（0–1，例如 0.45），给了就同时加「ROAS（毛利口径）」指标" })),
+  defaultMargin: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99, description: "利润与成本模板：平均毛利率（0–1，例如 0.45），给了就同时加「毛利 ROAS」指标" })),
 });
 type DefineArgs = Static<typeof defineParams>;
 
@@ -196,7 +196,7 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
   if (pub.types.some((t) => t.name === type.name) || (d.draft?.types ?? []).some((t) => t.name === type.name))
     throw new CallRefused(`公共本体里已经有「${type.name}」了：直接用 record_context 记，或者换一个 name。`);
   const changes: Record<string, unknown>[] = [{ op: "add", kind: "type", name: type.name, value: type, reason: "背景信息" }];
-  // 利润与成本：给了平均毛利率就加「ROAS（毛利口径）」（平台自报的转化价值 × 毛利率 ÷ 花费）
+  // 利润与成本：给了平均毛利率就加「毛利 ROAS」（平台自报的转化价值 × 毛利率 ÷ 花费）
   if (a.template === "unit_economics" && a.defaultMargin) {
     const base = pub.metrics.find((m) => "name" in m && m.name === "platform_roas") as MetricDef | undefined;
     if (base && !pub.metrics.some((m) => "name" in m && m.name === "profit_roas")) {
@@ -204,8 +204,9 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
       const tx = txOf(locale);
       const metric: MetricDef = {
         name: "profit_roas",
-        title: tx(msg("ROAS（毛利口径）")),
-        synonyms: ["毛利 ROAS", "利润 ROAS", "profit ROAS", "POAS", "粗利 ROAS"],
+        title: tx(msg("毛利 ROAS")),
+        // 不和「ROAS（平台口径）」共用叫法、不写对照口径：这是另一个指标（按毛利算），不是 ROAS 的另一种口径，问 ROAS 时不用先问口径
+        synonyms: ["利润 ROAS", "毛利回报", "profit ROAS", "POAS", "粗利 ROAS"],
         description: translate(locale, msg("每花 1 块钱带回多少毛利：平台自报的转化价值 × 平均毛利率 {pct}%（来自「利润与成本」）÷ 花费。按平均毛利率算，没按单个商品的毛利拆；毛利率变了要改这个指标。"), { pct }),
         type: "ratio",
         numerator: base.numerator,
@@ -215,7 +216,6 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
         grains: base.grains,
         timezone: base.timezone,
         perspective: "platform",
-        counterpart: "platform_roas",
         format: "ratio",
       };
       changes.push({ op: "add", kind: "metric", name: "profit_roas", value: metric, reason: "利润口径的 ROAS" });

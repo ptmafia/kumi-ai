@@ -107,7 +107,7 @@ const dict: Record<string, string> = {
   "和哪个广告活动有关（可选）。": "Which ad campaign it relates to (optional).",
   "还没有已发布的本体：先搭建公共本体，再记背景信息": "There's no published ontology yet: set up the shared ontology first, then record background info",
   "没有背景信息「{name}」：已有的是 {types}；要新加一类先用 define_context_type": "No background info \"{name}\": existing ones are {types}; to add a new kind, use define_context_type first",
-  "ROAS（毛利口径）": "ROAS (gross profit)",
+  "毛利 ROAS": "Gross-profit ROAS",
   "每花 1 块钱带回多少毛利：平台自报的转化价值 × 平均毛利率 {pct}%（来自「利润与成本」）÷ 花费。按平均毛利率算，没按单个商品的毛利拆；毛利率变了要改这个指标。": "Gross profit returned per 1 spent: platform-reported conversion value × average gross margin {pct}% (from \"Margins & costs\") ÷ spend. Uses the average margin, not per-product margins; update this metric when the margin changes.",
   "找不到集成「{name}」：先在这个对话里接入（Google Sheets、Notion 等），连接账号后再同步": "Couldn't find the integration \"{name}\": connect it in this conversation first (Google Sheets, Notion, etc.), then sync after connecting the account",
   "从「{source}」读到 {n} 条，替换上次从这里同步的 {old} 条": "Read {n} rows from \"{source}\", replacing the {old} rows synced from there last time",

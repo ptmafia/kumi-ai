@@ -357,3 +357,22 @@ test("自动规则「主推款缺货就提醒」：where stock() <= 0；确认�
   assert.deepEqual(fired, ["双11 Meta m2"], JSON.stringify(runs.map((x) => [x.status, x.error, x.fired])));
   seedShop();
 });
+
+test("利润与成本：给了平均毛利率就加「毛利 ROAS」（能发布的人确认即生效），数 = 平台 ROAS × 毛利率，口径写在说明里", async () => {
+  const r = await kumi("把毛利也记进来，平均毛利率 40%", [call("u1", "define_context_type", { template: "unit_economics", defaultMargin: 0.4 })]);
+  const items = r.previews[0].preview.data.groups.flatMap((g: any) => g.items).map((i: any) => i.title);
+  assert.ok(items.some((x: string) => /毛利 ROAS/.test(x)), items.join(","));
+  assert.equal(jsonOf(resultText(r.messages, "u1")).published, true);
+  const m = ontologyData(await getOntology(ctx, "core")).published!.metrics.find((x) => "name" in x && x.name === "profit_roas") as any;
+  assert.equal(m.multiplier, 0.4);
+  assert.match(m.description, /平均毛利率 40%/);
+  // 下一条消息就能问（同一个会话）
+  const q = await kumi("双11 Meta m1 按毛利算 ROAS 多少", [call("m2", "compute_metric", { metric: "profit_roas", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } }), call("m3", "compute_metric", { metric: "platform_roas", period: { from: "2026-11-01", to: "2026-11-11" }, filters: { campaign: "双11 Meta m1" } })], { sessionId: r.sessionId });
+  const profit = jsonOf(resultText(q.messages, "m2")).total.value;
+  const platform = jsonOf(resultText(q.messages, "m3")).total.value;
+  assert.equal(platform, 3);
+  assert.equal(Math.round(profit * 1000) / 1000, 1.2);
+  // 不是 ROAS 的另一种口径：问 ROAS 时不先问口径
+  const { basisFamilies } = await import("../server/ontology/basis.ts");
+  assert.ok(!basisFamilies(await rtNow()).some((f) => f.variants.some((v) => v.name === "profit_roas")));
+});

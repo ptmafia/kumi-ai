@@ -3,7 +3,7 @@ name: ontology-builder
 description: 搭建或完善 Kumi 的本体（团队业务里有哪些东西、怎么连、指标怎么算），给营销团队用。当用户要求"搭建本体 / 用营销起步模板开始 / 我的场景没有合适的模板、从零搭建 / 完善公共本体或场景 / 新建场景 / 定口径 / 写基准问题 / 检查本体能不能发布"时使用。有匹配的模板按第 0–10 步走（盘点来源、取样画像、套数据包、对周报、算覆盖率、出选择题定口径、写基准问题、检查与对账、提交评审）；没有模板（达人营销、私域社群、线下门店、小红书 / 抖音、内部 CRM……）走「从零搭建」：访谈定范围、从上传的表格或集成样本长出类型、按覆盖率连关系、从问题推指标。缺平台数据时在同一个对话里用 integration-creator 接通。
 metadata:
   builtin: "true"
-  version: "1.6"
+  version: "1.7"
 ---
 
 # 本体构建
@@ -199,6 +199,23 @@ metadata:
   - 先请本人确认：`approval: { when, note }`，例如 `{ "when": "abs(params.daily_budget - object.daily_budget) > 0.2 * object.daily_budget", "note": "调整超过 20% 时先请你确认" }`。
   - 先请别人评审：`review: { when, note, reviewers }`，例如 `{ "when": "params.daily_budget > 10000", "note": "调整后的日预算超过 1 万时先请主管评审", "reviewers": ["wang@example.com"] }`。`reviewers` 写成员的邮箱（或名字），也可以写 `role:core_maintainer`（公共本体的管理者，不知道找谁时用它）、`role:owner`（工作空间所有者）、`role:scenario_owner`（这个本体的所有者）。金额按本体的主单位写（元，不是分）。
   - `note` 是一句给营销人员看的话（会出现在动作页签和评审卡上），写成「…时先请主管评审」。之后 Agent 做这个动作时会自动提交评审，通过后服务端执行，不用你再管；评审人不能改参数。改动作属于必须评审的变更，能发布的人可以直接「通过并发布」。
+
+## 定性信息：库存、团队知识与战略（搭建时主动问）
+
+本体不只是平台上的数：「库存都没了你还投啥」「代言档期刚结束」「这季主推风衣」「Meta 占比不超过 60%」这类信息，Kumi 解释原因、给建议时都要用。平台数据接好后（有模板时第 5 步之后、从零搭建第 4 步之后），**主动问**，每张提问卡 ≤ 3 题、分几张问，都是选择题、有推荐项（`x-kumi-kind: "scope"`）：
+
+1. **库存**（接了 Shopify 时）：要不要看商品与库存（推荐要；数据包里的「商品」「商品款式」，指标可售库存 / 缺货款数 / 低库存款数）；低库存阈值（3 / 5 / 10，推荐 5，写进本体设置 `shopify_low_stock_threshold`）；广告活动推的是哪件商品怎么对（推荐「按落地页自动对，对不上的再补一张对照表」——Meta 的「活动落地页」按商品链接自动对；落地页是活动页、首页的用 `define_context_type { template: "campaign_featured_product" }` 建对照表）。Shopify 集成缺 `list_products` / `list_product_variants` 时（`apply_platform_pack` 结果的 `optionalMissing`），用 integration-creator 给它补上，补好再套一次数据包。
+2. **团队知识**：要记哪些（多选）——代言人与档期（`spokesperson`）、季节主题与时尚导向（`season_theme`）、本月主推（`monthly_featured`）；平时怎么录（对话里说 / 上传表格 / 从 Google Sheets 同步）。
+3. **战略与内部信息**：目标与 KPI（`goal`：目标 ROAS、CPA 上限、预算上限、销售目标，可按渠道 / 活动）、策略与原则（`strategy`：品牌定位、目标人群、渠道策略、预算分配原则）、利润与成本（`unit_economics`：毛利率；给了平均毛利率 `defaultMargin` 就同时加「毛利 ROAS」）。
+4. 需要时再问一张：竞品动态（`competitor`）、决策记录（`decision_log`），以及「还有别的要考虑的吗」（可选的开放题：竞品价格、KOL 合作、门店活动、客服投诉热点……都能新加一类）。
+
+用户选了的，用 `define_context_type { template }` 逐个建（确认卡是本体变更清单，只新增的确认即生效）；内置模板之外的，写 `name`、`title`、`description`、`usage`（Kumi 什么时候用它）、`fields`、`timeFrom` / `timeTo`、`relates`（哪个字段写的是商品 / 广告活动）、`feeds`、`maintainer`。字段不放个人信息。建好后：
+
+- 用户在对话里说了具体的事（「林夏代言亚麻衬衫，档期到 11/5」）→ `record_context`；
+- 有表格 → `preview_import` / `import_objects`（背景信息就是团队维护的类型，没映射来源列时自动记文件名）；
+- 在 Google Sheets 里维护 → `sync_context`（第一行是表头）；一页战略文档（例如 Notion 页面，集成里要有读页面内容的读动作）→ `sync_context { mode: "document" }` 记成一条策略。没有这个集成时先用 integration-creator 接上，接不了就照实说。
+
+这些都不挡发布：用户说「先不记」就跳过，进度里记下。规则「主推款缺货就提醒」写 `when: { type: "campaign", where: "status == 'active' && stock() <= 0" }`。
 
 ## 自动规则：用户明确要提醒时
 

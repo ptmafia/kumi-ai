@@ -706,6 +706,8 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             problems: r.problems.map((x) => ({ code: x.code, text: translate(locale, x.message, x.params), ...(x.next ? { next: x.next, handoff: handoffText(x.next) } : {}) })),
             pitfalls: pack.pitfalls.map((x) => ({ id: x.id, text: translate(locale, x.text) })),
             decisions: pack.decisions,
+            // 集成里没有的可选标准读动作（例如 Shopify 的商品与库存）：不挡套用，补上后再套一次就有
+            ...(r.optionalMissing.length ? { optionalMissing: r.optionalMissing, optionalNote: zh("集成里没有 {actions}，这次没带用到它们的类型（例如商品与库存）。要的话用 integration-creator 给这个集成补上这几个标准读动作，再套一次数据包。", { actions: r.optionalMissing.join("、") }) } : {}),
             changes,
             next:
               (r.problems.length

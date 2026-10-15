@@ -111,3 +111,65 @@ test("DTC 模板：Meta 与 Shopify 都接了时，落地页按商品链接名�
   assert.ok(!old.types.some((x) => x.name === "product"));
   assert.ok(!old.links.some((x) => x.name === "landing_product"));
 });
+
+// ---------------------------------------------------------------- 背景信息：定义校验、分类、表达式、同步解析
+
+test("背景信息的定义：模板产出的类型过校验；不是团队维护的、缺来源属性、时间不是日期、关联到不存在的类型都报出来", async () => {
+  const { CONTEXT_TEMPLATES, contextTypeFromTemplate } = await import("../server/ontology/context/templates.ts");
+  const base = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", shopify: "shopify" }, settings: { meta_account_id: "act_1" }, locale: "zh", timezone: "Asia/Shanghai", currency: "CNY" });
+  for (const tpl of CONTEXT_TEMPLATES) {
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const t = contextTypeFromTemplate(tpl, { locale, has: (n) => base.types.some((x) => x.name === n) });
+      const def = { ...base, types: [...base.types, t] };
+      assert.deepEqual(validateDef(def).filter((i) => i.severity === "error"), [], `${tpl.id}/${locale}`);
+    }
+  }
+  const t = contextTypeFromTemplate(CONTEXT_TEMPLATES[0], { has: () => true });
+  const bad = { ...t, origin: "source" as const, storage: "live" as const, properties: t.properties.filter((p) => p.name !== "source"), context: { ...t.context!, time: { from: "name" }, relates: [{ property: "products", type: "nope" }] } };
+  const codes = validateDef({ ...base, types: [...base.types, bad] }).filter((i) => i.severity === "error").map((i) => i.code);
+  for (const c of ["context_native", "context_source", "context_time", "context_relates"]) assert.ok(codes.includes(c), `${c}：${codes.join(",")}`);
+});
+
+test("分类：新加一类背景信息（没有个人信息）是 auto；带个人信息的要所有者；普通团队维护类型照旧要评审", async () => {
+  const { classifyChange } = await import("../shared/ontology/classify.ts");
+  const { normalizeChange } = await import("../shared/ontology/diff.ts");
+  const { CONTEXT_TEMPLATES, contextTypeFromTemplate } = await import("../server/ontology/context/templates.ts");
+  const t = contextTypeFromTemplate(CONTEXT_TEMPLATES[0], { has: () => true });
+  const pub = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads" }, settings: {}, locale: "zh", timezone: "UTC", currency: "USD" });
+  const add = (v: unknown) => classifyChange(normalizeChange({ op: "add", kind: "type", name: (v as { name: string }).name, value: v } as never), pub, "core");
+  assert.equal(add(t), "auto");
+  assert.equal(add({ ...t, properties: [...t.properties, { name: "phone", title: "电话", type: "phone", pii: "contact" }] }), "owner");
+  const { context: _c, ...plain } = t;
+  assert.equal(add({ ...plain, name: "plain_native" }), "review");
+});
+
+test("表达式 stock()：只在广告活动的分群 / 规则里能用；求值取预取的值，没有时是 null（比较为假）；句子写「主推商品现在的可售库存」", async () => {
+  const { lintExpr, parseExpr, evalBool } = await import("../shared/ontology/expr.ts");
+  assert.deepEqual(lintExpr("stock() <= 0", { props: {}, stock: true }, "boolean"), []);
+  assert.match(String(lintExpr("stock() <= 0", { props: {}, metrics: [] }, "boolean")[0]?.message), /这里不能用/);
+  const e = parseExpr("stock() <= 5");
+  assert.equal(evalBool(e, { this: {}, stock: () => 3 }), true);
+  assert.equal(evalBool(e, { this: {}, stock: () => null }), false);
+  assert.equal(evalBool(e, { this: {} }), false);
+  const { segmentSentence, segmentKnobs } = await import("../shared/ontology/readable.ts");
+  const def = templateCore(templateOf("dtc"), { platforms: { meta: "meta-ads", shopify: "shopify" }, settings: {}, locale: "zh", timezone: "UTC", currency: "USD" });
+  assert.equal(segmentSentence({ on: "campaign", where: "stock() <= 0" }, { def, core: null }, "zh"), "主推商品现在的可售库存不高于 0 的广告活动");
+  assert.deepEqual(segmentKnobs({ on: "campaign", where: "stock() <= 10" }, { def, core: null }, "zh").map((k) => [k.label, k.value]), [["主推商品现在的可售库存", 10]]);
+  // 分群定义：只有广告活动能写 stock()
+  const ok = { ...def, segments: [{ name: "oos", title: "缺货", on: "campaign", where: "stock() <= 0" }] };
+  assert.deepEqual(validateDef(ok).filter((i) => i.severity === "error"), []);
+  const wrong = { ...def, segments: [{ name: "oos", title: "缺货", on: "product", where: "stock() <= 0" }] };
+  assert.ok(validateDef(wrong).some((i) => i.severity === "error"));
+});
+
+test("同步解析：表格按表头对字段（属性名、标题都认），空行跳过、对不上的列列出来；文档取 Notion 的 plain_text（不重复 text.content）", async () => {
+  const { tableRows, documentText } = await import("../server/ontology/context/tools.ts");
+  const { CONTEXT_TEMPLATES, contextTypeFromTemplate } = await import("../server/ontology/context/templates.ts");
+  const t = contextTypeFromTemplate(CONTEXT_TEMPLATES.find((x) => x.id === "competitor")!, { has: () => true });
+  const r = tableRows(t, [["竞品", "动态", "日期", "备注列"], ["B", "降价", "2026-11-08", "x"], ["", "", "", ""]]);
+  assert.deepEqual(r.rows, [{ competitor: "B", event: "降价", event_date: "2026-11-08" }]);
+  assert.deepEqual(r.unmatched, ["备注列"]);
+  assert.deepEqual(tableRows(t, [{ competitor: "C", event: "上新" }]).rows, [{ competitor: "C", event: "上新" }]);
+  const text = documentText({ results: [{ paragraph: { rich_text: [{ text: { content: "拉新优先" }, plain_text: "拉新优先" }] } }, { paragraph: { rich_text: [{ plain_text: "Meta ≤ 60%" }] } }] });
+  assert.equal(text, "拉新优先\nMeta ≤ 60%");
+});

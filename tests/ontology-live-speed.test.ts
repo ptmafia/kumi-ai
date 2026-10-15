@@ -91,7 +91,7 @@ const W30 = { from: "2026-09-13", to: "2026-10-12" };
 const daySpend = (d: number) => Array.from({ length: CAMPAIGNS }, (_, i) => i + 1 + 0.25 * d).reduce((a, x) => a + x, 0);
 const dIndex = (date: string) => Math.round((Date.parse(date + "T00:00:00Z") - Date.parse("2026-09-08T00:00:00Z")) / 86_400_000);
 
-const ENV = ["ONTOLOGY_LIVE_CACHE_TTL_MS", "ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS", "ONTOLOGY_LIVE_PRUNE_FIELDS", "ONTOLOGY_LIVE_PAGE_CHUNKS", "ONTOLOGY_LIVE_PLATFORM_CONCURRENCY", "ONTOLOGY_LIVE_TIMEOUT_MS", "ONTOLOGY_LIVE_SLOW_TIMEOUT_MS", "INTEGRATION_ENGINE_MAX_BYTES"];
+const ENV = ["ONTOLOGY_LIVE_HEAVY_PAGE_MAX", "ONTOLOGY_LIVE_CACHE_TTL_MS", "ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS", "ONTOLOGY_LIVE_PRUNE_FIELDS", "ONTOLOGY_LIVE_PAGE_CHUNKS", "ONTOLOGY_LIVE_PLATFORM_CONCURRENCY", "ONTOLOGY_LIVE_TIMEOUT_MS", "ONTOLOGY_LIVE_SLOW_TIMEOUT_MS", "INTEGRATION_ENGINE_MAX_BYTES"];
 beforeEach(() => {
   clearLiveCache();
   fake.reset();
@@ -198,6 +198,8 @@ test("按页数切块：按这个来源上次每天多少行估块数——每�
 
 test("按页数切块：一页太大（每行带很长的 actions）→ 先退回约定的 100 条一页，结果完整、数字不变", async () => {
   process.env.INTEGRATION_ENGINE_MAX_BYTES = "2000000";
+  // 带 action_values 时页大小上限本来就是 100（fix/meta-day-400）；这里模拟放大到 500 的老配置，验证退回
+  process.env.ONTOLOGY_LIVE_HEAVY_PAGE_MAX = "500";
   fake.honorFields.meta = false; // 加长的 actions 用 actions_pad 模拟，不在 fields 里
   fake.pad.meta = 8_000; // 每行约 8 KB：280 行 ≈ 2.2 MB 超限，100 行 ≈ 0.8 MB 装得下
   const out = await computeMetric(ctx, rt, { metric: "platform_roas", period: W7, grain: "day", filters: { platform: "meta" } });
@@ -285,11 +287,13 @@ test("含今天的查询缓存得更短（默认 60 秒，可配）：过期后�
   await new Promise((r) => setTimeout(r, 90));
   await fetchLive(ctx, rt, "ad_spend_daily", { range, sources: ["meta_insights"] });
   assert.equal(insightCalls().length, 2, "过期后重新取");
-  // 不含今天的仍按 120 秒
+  // 不含今天的仍按 120 秒（整行带 actions：按 100 条一页分块取，调用不止一次）
   await fetchLive(ctx, rt, "ad_spend_daily", { range: W7, sources: ["meta_insights"] });
+  const n = insightCalls().length;
+  assert.ok(n > 2);
   await new Promise((r) => setTimeout(r, 90));
   await fetchLive(ctx, rt, "ad_spend_daily", { range: W7, sources: ["meta_insights"] });
-  assert.equal(insightCalls().length, 3);
+  assert.equal(insightCalls().length, n);
 });
 
 test("写操作后失效：调用了集成的写动作（例如暂停活动）之后，同样的问题重新取数", async () => {
@@ -332,6 +336,11 @@ test("429 限流：退避约 1 秒后重试，结果完整；Meta 的限流码�
   assert.equal(r.truncated, false);
   assert.equal(r.rows.length, CAMPAIGNS * 7);
   assert.ok(Date.now() - t0 >= 900, "退避了");
+  // 不出错时要几次调用（整行带 actions：按 100 条一页分块取）
+  clearLiveCache();
+  fake.reset();
+  await fetchLive(ctx, rt, "ad_spend_daily", { range: W7, sources: ["meta_insights"] });
+  const clean = insightCalls().length;
   clearLiveCache();
   fake.reset();
   fake.fail.meta = { status: 400, times: 1, body: { error: { message: "(#17) User request limit reached", type: "OAuthException", code: 17 } } };
@@ -339,7 +348,7 @@ test("429 限流：退避约 1 秒后重试，结果完整；Meta 的限流码�
   r = await fetchLive(ctx, rt, "ad_spend_daily", { range: W7, sources: ["meta_insights"] });
   assert.equal(r.truncated, false);
   assert.equal(r.rows.length, CAMPAIGNS * 7);
-  assert.equal(insightCalls().length, 2);
+  assert.equal(insightCalls().length, clean + 1, "限流的那次重试一次");
   // 一直限流：如实报限流（不是平台错误）
   clearLiveCache();
   fake.reset();

@@ -35,6 +35,12 @@ export type StandardActionSpec = {
    * 不写 = 按页大小约定，切块按并发
    */
   pageMax?: number;
+  /**
+   * 请求里带这些「重字段」时（例如 Meta insights 的 actions / action_values：每行一串数组，平台按天、按活动逐个算），按页数切块的页大小上限
+   * 降到 pageMax（不写 = 用上面的 pageMax）。3008 真实 Meta：活动级 + 按天 + actions/action_values 时 limit=500 30 秒超时或回 400，
+   * limit=250 正常；只取花费等轻字段时 500 没问题。实时取数按实际请求的字段（字段按需之后）判断，见 pageMaxFor
+   */
+  heavyFields?: { fields: string[]; pageMax: number };
   note?: string;
   /** 参数 JSON Schema 片段（与 integration-creator 参考文件里的示例定义一致，去掉 description）；模块加载时从 STANDARD_INPUTS 填上 */
   input?: JsonSchemaFragment;
@@ -92,6 +98,7 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     aggregate: { param: "/time_increment", value: "all_days", pageSize: 500 },
     fieldsParam: "/fields",
     pageMax: 500,
+    heavyFields: { fields: ["actions", "action_values", "conversions", "conversion_values", "cost_per_action_type", "cost_per_conversion", "purchase_roas", "website_purchase_roas", "video_play_actions"], pageMax: 100 },
     note: "time_range 是 JSON 串 {\"since\":\"YYYY-MM-DD\",\"until\":\"YYYY-MM-DD\"}；按 31 天切块",
   },
   { platform: "google_ads", name: "list_accessible_customers", method: "GET", path: "/customers:listAccessibleCustomers", inputs: [], page: NONE },
@@ -119,6 +126,19 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
     page: { style: "offset", param: "/offset", total: "/rowCount", size: { param: "/limit", value: 1000 } },
   },
 ];
+
+/**
+ * 这次请求按页数切块时页大小最多放到多少：fields 是实际请求的字段列表（逗号分隔；不是字符串或带模板时按重字段算，宁可小页）。
+ * heavyMax 覆盖重字段时的上限（ONTOLOGY_LIVE_HEAVY_PAGE_MAX）。没声明 pageMax 时返回 undefined
+ */
+export function pageMaxFor(spec: Pick<StandardActionSpec, "pageMax" | "heavyFields"> | undefined, fields: unknown, heavyMax?: number): number | undefined {
+  if (!spec?.pageMax) return undefined;
+  const h = spec.heavyFields;
+  if (!h) return spec.pageMax;
+  const list = typeof fields === "string" && !fields.includes("{{") ? fields.split(",").map((x) => x.trim()) : null;
+  const isHeavy = !list || list.some((f) => h.fields.includes(f));
+  return isHeavy ? Math.min(spec.pageMax, heavyMax && heavyMax > 0 ? heavyMax : h.pageMax) : spec.pageMax;
+}
 
 export const standardAction = (platform: Platform, name: string) => STANDARD_ACTIONS.find((a) => a.platform === platform && a.name === name);
 export const standardActionNames = (platform: Platform) => STANDARD_ACTIONS.filter((a) => a.platform === platform).map((a) => a.name);

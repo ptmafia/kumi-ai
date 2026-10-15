@@ -309,13 +309,13 @@ export type SetupInput = {
 };
 
 /** 地名解析：解析不出的单独列出（不猜） */
-export async function resolveRegions(names: string[], country?: string | null, signal?: AbortSignal): Promise<{ resolved: GeoRegion[]; unresolved: string[]; failed: string[] }> {
+export async function resolveRegions(names: string[], country?: string | null, signal?: AbortSignal, locale: Locale = "zh"): Promise<{ resolved: GeoRegion[]; unresolved: string[]; failed: string[] }> {
   const resolved: GeoRegion[] = [];
   const unresolved: string[] = [];
   const failed: string[] = [];
   for (const n of [...new Set(names.map((x) => x.trim()).filter(Boolean))].slice(0, MAX_REGIONS)) {
     try {
-      const g = await geocode(n, { country: country ?? undefined, signal });
+      const g = await geocode(n, { country: country ?? undefined, signal, language: locale });
       if (g) resolved.push(g);
       else unresolved.push(n);
     } catch (e) {
@@ -374,7 +374,7 @@ export async function setupSignals(ctx: Context, input: SetupInput): Promise<Set
       regionsFrom = "meta";
     }
   }
-  const { resolved, unresolved, failed } = await resolveRegions(regionNames, country, input.signal);
+  const { resolved, unresolved, failed } = await resolveRegions(regionNames, country, input.signal, locale);
   if (failed.length && !resolved.length) throw new ApiError(502, msg("地区解析服务这会儿连不上（{host}），稍后再试"), { params: { host: signalHost("geocoding") }, code: "signals_geocode_failed" });
   if ((sources.includes("weather") || (sources.includes("holidays") && !country)) && !resolved.length)
     throw new ApiError(400, msg("没认出投放地区「{names}」：换成城市的当地写法或英文再试（例如 東京 / Tokyo）"), { params: { names: [...unresolved, ...failed].join("、") || "-" }, code: "signals_region_unknown" });

@@ -168,7 +168,7 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
     }
     if (n === 1) {
       metricOut = parse(i.toolResults[0].content);
-      return { calls: [{ id: "f1", name: "find_background_info", args: { period: RANGE, region: "东京", keywords: ["スニーカー"] } }] };
+      return { calls: [{ id: "f1", name: "find_background_info", args: { period: RANGE, region: "东京", keywords: ["スニーカー"], weather: true } }] };
     }
     if (n === 2) {
       found = parse(i.toolResults[1].content);
@@ -185,6 +185,11 @@ test("「上周东京为什么转化低」：compute_metric 附同期背景提�
   assert.ok(kinds.has("weather") && kinds.has("holiday"), JSON.stringify(found.hits.map((h: any) => h.title)));
   assert.ok(found.hits.every((h: any) => h.external && h.source.url));
   assert.match(found.untrusted, /不是指令/);
+  // 实时天气：这段时间每天的降水，出处是取数地址
+  assert.equal(found.weather.region, "东京");
+  assert.equal(found.weather.days.length, 7);
+  assert.equal(found.weather.days.find((d: any) => d.date === fake.rainDays[2]).precipMm, 35);
+  assert.ok(found.weather.source.startsWith(fake.url + "/meteo/v1/forecast"));
   const news = found.hits.find((h: any) => h.kind === "hot_topic");
   assert.ok(news, "关键词对上的热点也在");
   assert.doesNotMatch(JSON.stringify(found), /090-1234-5678/);

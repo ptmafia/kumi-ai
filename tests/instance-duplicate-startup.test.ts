@@ -77,6 +77,23 @@ test("心跳新鲜、看不出死活：观察一个心跳周期，期间心跳�
   await updateRows("runs", { id: r.runId }, { status: "completed" });
 });
 
+test("观察期内运行被别人落定（另一个活进程把它跑完了）：同样算同实例号冲突，告警并计数（稳定性 C4 复测：运行比观察期短时漏报）", async () => {
+  restart(now() + 60_000);
+  inst._resetInstanceConflictForTests?.();
+  const before = counterValue("instance_id_conflicts_total");
+  const r = await seedRun("finished_meanwhile", now() - 200, { leaseUntil: now() + 30_000 });
+  const s = await settleInterruptedRunsAtStartup();
+  assert.equal(s.observing, 1);
+  // 另一个进程在观察期内把运行跑完了（上一代真死了的话不可能有人落定它）
+  setTimeout(() => void updateRows("runs", { id: r.runId }, { status: "completed", heartbeatAt: now() }), 300);
+  const o = await s.observed;
+  assert.equal(o.conflicts, 1);
+  assert.equal(o.resumed + o.interrupted, 0);
+  assert.equal((await findRow("runs", { id: r.runId })).status, "completed", "不动别人落定的结果");
+  assert.ok(counterValue("instance_id_conflicts_total") > before);
+  assert.equal(inst.instanceIdConflictSeen(), true);
+});
+
 test("心跳新鲜但观察期内没动（上一代刚被 kill -9）：观察期满后接管", async () => {
   restart(now() + 60_000);
   inst._resetInstanceConflictForTests?.();

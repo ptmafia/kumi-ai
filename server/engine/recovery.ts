@@ -215,14 +215,21 @@ async function settleObservedRuns(watch: { run: InFlightRun; heartbeatAt: number
   const { reportInstanceIdConflict } = await import("./instance");
   const { SessionOwners } = await import("../db/entities.ts");
   try {
-    const rows = await repo(Runs).find({ where: { id: In(watch.map((w) => w.run.id)), status: In(RUNNING_STATUSES), instanceId: INSTANCE_ID }, select: { id: true, heartbeatAt: true } });
+    const all = await repo(Runs).find({ where: { id: In(watch.map((w) => w.run.id)) }, select: { id: true, heartbeatAt: true, status: true, instanceId: true } });
+    const rows = all.filter((r) => (RUNNING_STATUSES as readonly string[]).includes(r.status) && r.instanceId === INSTANCE_ID);
     const hbNow = new Map(rows.map((r) => [r.id, Number(r.heartbeatAt ?? 0)] as const));
+    // 观察期内被落定（跑完 / 失败）的：本进程没有驱动它，上一代真死了也不可能落定它——是另一个活着的同号进程跑完的，同样算冲突。
+    // 用户在观察期内取消的（cancelled）不算：可能是本进程的接口直接落定的（稳定性 C4 复测：运行比观察期短时漏报）
+    const settledByOther = new Set(all.filter((r) => !rows.includes(r) && r.status !== "cancelled").map((r) => r.id));
     const owners = await repo(SessionOwners).find({ where: { sessionId: In([...new Set(watch.map((w) => w.run.sessionId))]) }, select: { sessionId: true, ownerInstance: true, leaseUntil: true } });
     const leaseNow = new Map(owners.map((o) => [o.sessionId, o.ownerInstance === INSTANCE_ID ? Number(o.leaseUntil) : 0] as const));
     const stopped: InFlightRun[] = [];
     let conflicts = 0;
     for (const w of watch) {
-      if (!hbNow.has(w.run.id)) continue; // 期间已经落定
+      if (!hbNow.has(w.run.id)) {
+        if (settledByOther.has(w.run.id)) conflicts++;
+        continue; // 期间已经落定
+      }
       if (hbNow.get(w.run.id)! > w.heartbeatAt || (leaseNow.get(w.run.sessionId) ?? 0) > w.leaseUntil) conflicts++;
       else stopped.push(w.run);
     }

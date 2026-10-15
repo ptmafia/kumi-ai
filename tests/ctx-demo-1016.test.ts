@@ -243,6 +243,16 @@ test("edit_context 要写条目标题核对：id 和标题对不上（把中文�
   assert.deepEqual(r.previews[0].preview.data.rows.map((x: any) => x.label), ["「都会の通勤をもっと軽やかに」（日文） · 删除"]);
 });
 
+test("条目的语言提示：中文版标题里夹着片假名商品名也是 zh（不能「有假名就是日文」）；日文版写 ja；分不出来的标 mixed", async () => {
+  const { textLang } = await import("../shared/ontology/context.ts");
+  assert.equal(textLang("[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ（黑色，链接名 boots-reginapro-black）"), "zh");
+  assert.equal(textLang("[Regina Pro] スクエアトゥ 撥水加工 ショートブーツ（ブラック、リンク名 boots-reginapro-black）"), "ja");
+  assert.equal(textLang("佐藤 美咲（架空の人物）"), "ja");
+  assert.equal(textLang("城市通勤的轻松感"), "zh");
+  assert.equal(textLang("撥水加工 スクエアトゥ"), "mixed", "片假名 + 汉字、各占一半、没有简体 / 日本新字体：分不出来");
+  assert.equal(textLang("Linen shirt"), "en");
+});
+
 test("可能重复的判定：中日两版、同名、数值都一样算；不同渠道的同额目标、同一天同一商品上的两件竞品动态、期间不同都不算", async () => {
   const { similarReason } = await import("../server/ontology/context/similar.ts");
   const { contextTypeFromTemplate, contextTemplateOf } = await import("../server/ontology/context/templates.ts");

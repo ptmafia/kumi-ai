@@ -390,7 +390,7 @@ async function planEdit(tc: ToolContext, a: EditArgs): Promise<EditItem[]> {
     const real = title.trim().toLowerCase();
     if (!said || !(said === real || (said.length >= 2 && real.includes(said)) || (real.length >= 2 && said.includes(real)))) {
       const lang = textLang(entryText(t, rec));
-      bad.push(`${n}的 id 是「${title}」${lang ? `（${LANG_TEXT[lang]}）` : ""}，不是「${String(c.title ?? "").slice(0, 60)}」：先核对 find_context 结果里这条的标题、lang 和内容，换成对的 id`);
+      bad.push(`${n}的 id 是「${title}」${lang && lang !== "mixed" ? `（${LANG_TEXT[lang]}）` : ""}，不是「${String(c.title ?? "").slice(0, 60)}」：先核对 find_context 结果里这条的标题、lang 和内容，换成对的 id`);
       continue;
     }
     if (c.delete === true) {
@@ -787,7 +787,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
         // 要删的条目：改前写这条的内容，改后空着
         // 标出语言：中日两版的标题不一样也容易看错，卡上写明删的是哪一版
         const lang = textLang(entryText(it.type, it.before));
-        rows.push({ label: `${head}${lang ? `（${translate(localeOf(tc), LANG_MSG[lang])}）` : ""} · ${translate(localeOf(tc), msg("删除"))}`.slice(0, 80), before: entryBrief(it.type, it.before), after: null });
+        rows.push({ label: `${head}${lang && lang !== "mixed" ? `（${translate(localeOf(tc), LANG_MSG[lang])}）` : ""} · ${translate(localeOf(tc), msg("删除"))}`.slice(0, 80), before: entryBrief(it.type, it.before), after: null });
         continue;
       }
       for (const [k, v] of Object.entries(it.patch)) {
@@ -825,7 +825,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     description:
       "改写或删除已有的背景信息条目（用户说「把本月主推改成…」「那条记错了，删掉」「这两条重复了，留中文那条」时用）：changes 每一项写条目的 id（find_context 结果 entries 里的 id、record_context 结果里的 id），" +
       "改写写 set（字段 → 新值，null 清空），删除写 delete: true；一次最多 20 条。要用户确认：确认卡写清每一条改前、改后，以及要删的条目。出卡前按字段定义检查（可选值、类型、必填），不合法不出卡、退回原因。" +
-      "不知道 id 时先用 find_context 查。每一项都写这条的 title（照 find_context 里抄），和 id 对不上不出卡。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
+      "不知道 id 时先用 find_context 查。每一项都写这条的 title（照 find_context 里抄），和 id 对不上不出卡。删除前先核对：find_context 结果里这条的 title、lang（zh 中文 / ja 日文；mixed 是片假名商品名加汉字、分不出来，要看 fields 里的文字）和 fields 确实是用户要删的那一条（例如「删日文版」就选 lang 是 ja 的）。不要为了「改」再用 record_context 记一条新的。",
     parameters: editParams,
     executionMode: "sequential",
     async execute(_id: string, p: EditArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {

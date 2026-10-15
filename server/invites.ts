@@ -27,8 +27,15 @@ export async function createInvite(
   o: { ttlMs?: number; reissuedFrom?: string } = {},
 ): Promise<{ token: string; invite: PendingInvite }> {
   requireOwner(ctx);
-  const email = emailSchema.parse(input.email);
-  const role = roleSchema.parse(input.role);
+  // 参数不对给 400 人话（稳定性反馈 M7：以前 schema.parse 抛 ZodError，冒成 500「服务出错了」）
+  const body = (input && typeof input === "object" ? input : {}) as { email?: unknown; role?: unknown };
+  const parsedEmail = emailSchema.safeParse(body.email);
+  if (!parsedEmail.success) fail(400, "邮箱格式不对，请检查后再试");
+  if (body.role === "owner") fail(400, "不能邀请为所有者：每个工作空间只有一位所有者。请选编辑者、成员或查看者");
+  const parsedRole = roleSchema.safeParse(body.role);
+  if (!parsedRole.success) fail(400, "请选择角色：编辑者、成员或查看者");
+  const email = parsedEmail.data!;
+  const role = parsedRole.data!;
   const existing = await repo(Users).findOne({ where: { email }, select: { id: true } });
   if (existing && (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: existing.id }))) fail(409, "这个用户已经是成员");
   // 套餐（计费 B4，设计 6.4）：邀请编辑者占一个编辑者席位，邀请成员 / 查看者占一个成员名额；同一邮箱的旧邀请会作废，不重复算

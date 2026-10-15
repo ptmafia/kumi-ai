@@ -1,6 +1,7 @@
 /**
  * 本体界面用到的接口形状（与 server/ontology/defs.ts、publish.ts 的返回一致）。定义本身的类型在 shared/ontology/types.ts。
  */
+import type { VersionReview } from "../../../shared/ontology/review-log.ts";
 import type { AssetPermission } from "../../../shared/types";
 import type { Issue } from "../../../shared/ontology/issues.ts";
 import type { ChangeClass, ChangeOp, Grain, Layer, OntologyAssetData } from "../../../shared/ontology/types.ts";
@@ -80,6 +81,8 @@ export type VersionEntry = {
   publishedAt: number;
   changes: number;
   metricVersions: Record<string, number>;
+  /** 这一版里的改动由谁评审 / 确认（server/ontology/review-log.ts） */
+  reviews?: VersionReview[];
 };
 
 export type Person = { id: string; name: string; email: string; role: string };

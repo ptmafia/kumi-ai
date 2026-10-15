@@ -397,8 +397,11 @@ export type OntologyDef = {
   extends?: Record<string, { properties: PropertyDef[] }>;
   profiles?: Record<string, SourceProfile>;
   /** 键是 changeId */
-  /** 评审结论（键是变更 id；hash 是评审时的变更内容哈希，内容改了就作废；comment 是退回的批注；计划 M2-5） */
-  reviewed?: Record<string, { by: string; at: number; verdict: "approve" | "reject"; hash?: string; comment?: string; reviewId?: string }>;
+  /**
+   * 评审结论（键是变更 id；hash 是评审时的变更内容哈希，内容改了就作废；comment 是退回的批注；计划 M2-5）。
+   * via / sessionId：怎么评审的（确认卡 + 会话、评审单、本页直接）；发布时随版本记进发布审计，评审记录与版本历史按它对上
+   */
+  reviewed?: Record<string, { by: string; at: number; verdict: "approve" | "reject"; hash?: string; comment?: string; reviewId?: string; via?: "confirmed" | "review" | "direct"; sessionId?: string }>;
   build?: BuildProgress;
 };
 

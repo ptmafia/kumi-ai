@@ -466,8 +466,10 @@ async function execChangeSet(t: ToolContext, p: ChangeSetParams, via: "assistant
   const who = via === "assistant" ? await confirmer(t, toolCallId) : null;
   if (who) {
     const keysOf = (gs: OntologyChangesData["groups"]) => new Set(gs.flatMap((g) => g.items).filter((i) => i.mustReview).map(changeKey));
-    const own = await approveConfirmedChanges(who, saved.data.ontologyId, keysOf(saved.data.groups)).catch(() => new Set<string>());
-    const core = saved.data.split ? await approveConfirmedChanges(who, saved.data.split.coreId, keysOf(saved.data.split.groups)).catch(() => new Set<string>()) : new Set<string>();
+    // 评审记录写明在哪个会话的确认卡上确认的（发布后草稿里的结论清掉，记录还在）
+    const from = { sessionId: t.sessionId };
+    const own = await approveConfirmedChanges(who, saved.data.ontologyId, keysOf(saved.data.groups), from).catch(() => new Set<string>());
+    const core = saved.data.split ? await approveConfirmedChanges(who, saved.data.split.coreId, keysOf(saved.data.split.groups), from).catch(() => new Set<string>()) : new Set<string>();
     if (own.size || core.size) {
       const groups = withApproved(saved.data.groups, own, who.userId);
       const split = saved.data.split ? { ...saved.data.split, groups: withApproved(saved.data.split.groups, core, who.userId) } : undefined;

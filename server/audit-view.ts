@@ -3,15 +3,31 @@
 //   - CSV 导出：与列表同样的筛选，UTF-8 带 BOM（Excel 直接打开不乱码），最多 50,000 行。
 import { In } from "typeorm";
 import { repo } from "./db/data-source.ts";
-import { ApiKeys, Assets, Invites, StoreListings, Users } from "./db/entities.ts";
+import { ApiKeys, AssetOntologies, Assets, Invites, OntoObjects, OntoRules, StoreListings, Users } from "./db/entities.ts";
 import { auditEntries, type Context } from "./store";
 import { permissionsOf } from "./assets/acl";
 import { auditActionSource, type AuditFilter } from "../shared/audit.ts";
 import { translate, type Locale } from "../shared/i18n/index.ts";
+import { parseStoredDef } from "../shared/ontology/upgrade.ts";
 
 type Entry = Awaited<ReturnType<typeof auditEntries>>["entries"][number];
-/** targetAvailable：对象是资产且还在（没进回收站、没被删）——界面据此决定能不能点开 */
-export type DescribedEntry = Entry & { actorName: string | null; targetName: string | null; targetKind: string | null; targetAvailable: boolean; targetHidden?: boolean; targetPrivate?: boolean };
+/**
+ * targetAvailable：对象还在（没进回收站、没被删）、看得到——界面据此决定能不能点开。
+ * targetId：点开时用的资产 id（运行记录的对象是它所在的会话），没有就用 target。
+ * 自动规则（targetKind ontology_rule）、本体对象（ontology_object）不是资产：名字按所在本体的查看权限给（界面扫描 I5：以前直接显示 rule_… 与对象编号）；
+ * 对象另给类型标题（targetType）与所在本体（targetOntology），界面据此打开对象。
+ */
+export type DescribedEntry = Entry & {
+  actorName: string | null;
+  targetName: string | null;
+  targetKind: string | null;
+  targetAvailable: boolean;
+  targetHidden?: boolean;
+  targetPrivate?: boolean;
+  targetId?: string;
+  targetType?: { name: string; title: string };
+  targetOntology?: { id: string; layer: "core" | "scenario" };
+};
 
 const API_KEY_ACTOR = "api-key:";
 const assetIdOf = (e: Entry): string | null => {
@@ -23,8 +39,16 @@ const assetIdOf = (e: Entry): string | null => {
   if (e.action.startsWith("integration.") || e.action === "app.build.start") return e.target || null;
   // 本体（公共本体、场景）的发布、回滚、设置、场景的增改删：对象是本体资产（对象、关系的写入对象是对象，不在这里）
   if (e.action.startsWith("ontology.") && e.target.startsWith("ontology_")) return e.target;
+  // 评审单、自动化本身是资产（界面扫描 I5）
+  if ((e.action.startsWith("review.") && e.target.startsWith("review_")) || (e.action.startsWith("automation.") && e.target.startsWith("automation_"))) return e.target;
+  // 运行记录（run.guard…）：对象是它所在的会话
+  if (e.action.startsWith("run.") && typeof (e.detail as Record<string, unknown> | null)?.sessionId === "string") return (e.detail as { sessionId: string }).sessionId;
   return null;
 };
+/** 自动规则的条目（对象是 rule_…） */
+const isRuleEntry = (e: Entry) => e.action.startsWith("ontology.rule.") && e.target.startsWith("rule_");
+/** 本体对象的写入（对象是对象编号，detail 里记了所在本体与类型） */
+const isObjectEntry = (e: Entry) => e.action.startsWith("ontology.object.") && typeof (e.detail as Record<string, unknown> | null)?.ontologyId === "string";
 
 /**
  * 按批补名字。查不到（已彻底删除、已移出）时用条目自己记下的名字（detail.name / email），再查不到就是 null，界面显示 ID。
@@ -41,6 +65,8 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
   const assetIds = new Set<string>();
   const inviteIds = new Set<string>();
   const listingIds = new Set<string>();
+  const ruleIds = new Set<string>();
+  const objectIds = new Set<string>();
   for (const e of entries) {
     if (e.userId.startsWith(API_KEY_ACTOR)) keyIds.add(e.userId.slice(API_KEY_ACTOR.length));
     else if (e.userId) userIds.add(e.userId);
@@ -51,6 +77,8 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     else if (e.action.startsWith("apikey.")) keyIds.add(e.target);
     else if (e.action.startsWith("store.")) listingIds.add(e.target);
     else if (e.action.startsWith("app.") && e.target.startsWith("store:")) listingIds.add(e.target.slice(6));
+    else if (isRuleEntry(e)) ruleIds.add(e.target);
+    else if (isObjectEntry(e)) objectIds.add(e.target);
   }
   const ids = (s: Set<string>) => [...s].filter(Boolean);
   const [users, keys, assets, invites, listings] = await Promise.all([
@@ -66,12 +94,18 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
   const seeable = await permissionsOf(ctx, assets);
   const inviteEmail = new Map(invites.map((i) => [i.id, i.email]));
   const listingName = new Map(listings.map((l) => [l.id, l.name]));
+  const onto = await describeOntologyTargets(ctx, entries, ids(ruleIds), ids(objectIds));
   return entries.map((e) => {
     const d = (e.detail ?? {}) as Record<string, unknown>;
     const actorName = e.userId.startsWith(API_KEY_ACTOR) ? (keyName.get(e.userId.slice(API_KEY_ACTOR.length)) ?? null) : (userName.get(e.userId) ?? null);
     let targetName: string | null = null;
     let targetKind: string | null = null;
     let targetAvailable = false;
+    if (isRuleEntry(e) || isObjectEntry(e)) {
+      const o = onto.get(e.id);
+      if (!o || !o.visible) return { ...e, detail: {}, actorName, targetName: null, targetKind: isRuleEntry(e) ? "ontology_rule" : "ontology_object", targetAvailable: false, targetHidden: true };
+      return { ...e, actorName, targetName: o.name, targetKind: isRuleEntry(e) ? "ontology_rule" : "ontology_object", targetAvailable: o.available, ...(o.type ? { targetType: o.type } : {}), ...(o.ontology ? { targetOntology: o.ontology } : {}) };
+    }
     const a = assetIdOf(e);
     if (a) {
       const row = asset.get(a);
@@ -82,8 +116,9 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
         return { ...e, detail: {}, actorName, targetName: null, targetKind: row?.kind ?? null, targetAvailable: false, targetHidden: true };
       }
       targetAvailable = !!row && row.deletedAt == null;
-      targetName = row?.name ?? (typeof d.name === "string" ? d.name : null);
+      targetName = row?.name ?? (typeof d.name === "string" ? d.name : typeof d.title === "string" ? d.title : null);
       targetKind = row?.kind ?? (typeof d.kind === "string" ? d.kind : null);
+      if (a !== e.target) return { ...e, actorName, targetName, targetKind, targetAvailable, targetId: a };
     } else if (MEMBER_TARGET.has(e.action)) targetName = userName.get(e.target) ?? null;
     else if (e.action.startsWith("member.invite")) targetName = inviteEmail.get(e.target) ?? (typeof d.email === "string" ? d.email : null);
     else if (e.action.startsWith("apikey.")) targetName = keyName.get(e.target) ?? (typeof d.name === "string" ? d.name : null);
@@ -91,6 +126,93 @@ export async function describeAuditEntries(ctx: Context, entries: Entry[]): Prom
     else if (e.action.startsWith("app.") && e.target.startsWith("store:")) targetName = listingName.get(e.target.slice(6)) ?? null;
     return { ...e, actorName, targetName, targetKind, targetAvailable };
   });
+}
+
+/**
+ * 自动规则与本体对象的名字（按批）：规则用标题，对象用所属类型的标题属性（已发布定义里的 titleProperty，查不到用对象的键）。
+ * 权限跟着所在本体：看不到那个本体的人看不到名字。已删除的规则 / 对象用条目里记下的标题，不给打开。
+ */
+async function describeOntologyTargets(
+  ctx: Context,
+  entries: Entry[],
+  ruleIds: string[],
+  objectIds: string[],
+): Promise<Map<string, { visible: boolean; available: boolean; name: string | null; type?: { name: string; title: string }; ontology?: { id: string; layer: "core" | "scenario" } }>> {
+  const out = new Map<string, { visible: boolean; available: boolean; name: string | null; type?: { name: string; title: string }; ontology?: { id: string; layer: "core" | "scenario" } }>();
+  if (!ruleIds.length && !objectIds.length) return out;
+  const ws = ctx.workspaceId;
+  const [rules, objects] = await Promise.all([
+    ruleIds.length ? repo(OntoRules).find({ where: { id: In(ruleIds), workspaceId: ws }, select: { id: true, title: true, ontologyId: true } }) : [],
+    objectIds.length ? repo(OntoObjects).find({ where: { id: In(objectIds), workspaceId: ws }, select: { id: true, ontologyId: true, type: true, key: true, value: true, deletedAt: true } }) : [],
+  ]);
+  const ruleOf = new Map(rules.map((r) => [r.id, r]));
+  const objectOf = new Map(objects.map((o) => [o.id, o]));
+  const ontologyIdOf = (e: Entry): string | null => {
+    const d = (e.detail ?? {}) as Record<string, unknown>;
+    if (isRuleEntry(e)) return ruleOf.get(e.target)?.ontologyId ?? (typeof d.ontologyId === "string" ? d.ontologyId : null);
+    return objectOf.get(e.target)?.ontologyId ?? (typeof d.ontologyId === "string" ? d.ontologyId : null);
+  };
+  const ontologyIds = [...new Set(entries.map((e) => (isRuleEntry(e) || isObjectEntry(e) ? ontologyIdOf(e) : null)).filter((x): x is string => !!x))];
+  const ontologies = ontologyIds.length ? await repo(Assets).find({ where: { id: In(ontologyIds), workspaceId: ws }, select: { id: true, name: true, kind: true, deletedAt: true, ownerId: true, visibility: true, summary: true, locatorId: true } }) : [];
+  const perms = await permissionsOf(ctx, ontologies);
+  const ontologyOf = new Map(ontologies.map((a) => [a.id, a]));
+  // 对象的标题属性：所在本体已发布的定义（没发布过用草稿）里类型的 titleProperty 与标题
+  const typeInfo = new Map<string, { titleProperty: string; title: string }>();
+  if (objects.length) {
+    const locators = ontologies.filter((a) => objects.some((o) => o.ontologyId === a.id) && a.locatorId).map((a) => a.locatorId!);
+    const defs = locators.length ? await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, draft: true, published: true, settings: true } }) : [];
+    for (const a of ontologies) {
+      const row = defs.find((d) => d.id === a.locatorId);
+      if (!row) continue;
+      try {
+        for (const ty of parseStoredDef(row.published ?? row.draft, row.settings).types) typeInfo.set(`${a.id}:${ty.name}`, { titleProperty: ty.titleProperty, title: ty.title || ty.name });
+      } catch {
+        /* 定义坏了：只用对象的键 */
+      }
+    }
+  }
+  const layerOf = (a: { summary?: unknown }): "core" | "scenario" => {
+    let sum = a.summary;
+    if (typeof sum === "string") {
+      try {
+        sum = JSON.parse(sum);
+      } catch {
+        sum = null;
+      }
+    }
+    return (sum as { layer?: string } | null)?.layer === "core" ? "core" : "scenario";
+  };
+  for (const e of entries) {
+    if (!isRuleEntry(e) && !isObjectEntry(e)) continue;
+    const d = (e.detail ?? {}) as Record<string, unknown>;
+    const oid = ontologyIdOf(e);
+    const ont = oid ? ontologyOf.get(oid) : undefined;
+    const visible = !!ont && (perms.get(ont.id) ?? "none") !== "none";
+    const ontology = ont ? { id: ont.id, layer: layerOf(ont) } : undefined;
+    if (isRuleEntry(e)) {
+      const r = ruleOf.get(e.target);
+      out.set(e.id, { visible, available: !!r && !!ont && ont.deletedAt == null, name: r?.title ?? (typeof d.title === "string" ? d.title : null), ...(ontology ? { ontology } : {}) });
+      continue;
+    }
+    const o = objectOf.get(e.target);
+    const typeName = o?.type ?? (typeof d.type === "string" ? d.type : "");
+    const info = oid ? typeInfo.get(`${oid}:${typeName}`) : undefined;
+    let value: Record<string, unknown> = {};
+    try {
+      value = o?.value ? (JSON.parse(o.value) as Record<string, unknown>) : {};
+    } catch {
+      /* 值坏了：用键 */
+    }
+    const title = info && value[info.titleProperty] != null && value[info.titleProperty] !== "" ? String(value[info.titleProperty]) : (o?.key ?? (typeof d.title === "string" ? d.title : null));
+    out.set(e.id, {
+      visible,
+      available: !!o && o.deletedAt == null && !!ont && ont.deletedAt == null,
+      name: title,
+      ...(typeName ? { type: { name: typeName, title: info?.title ?? typeName } } : {}),
+      ...(ontology ? { ontology } : {}),
+    });
+  }
+  return out;
 }
 
 /** 查询串 → 筛选条件；非法值忽略（不报错，等于不筛） */

@@ -92,3 +92,51 @@ test("I3 资产检索按名称去空格再比一次：「双11」找得到「双
   const pct = await call(EDITOR, `/assets?q=${encodeURIComponent("双%")}&limit=10`);
   assert.deepEqual(ids(pct), []);
 });
+
+test("I5 操作审计的对象列：评审单、自动化、运行（所在会话）、自动规则、本体对象都给名字，不露出内部 id；点开去对的地方", async () => {
+  const { audit } = await import("../server/store");
+  const core = (await call(OWNER, "/ontology")).body.core;
+  const t0 = Date.now();
+  // 资产：评审单、自动化
+  const review = await insertAsset("review", "投放前检查清单");
+  const auto = await insertAsset("automation", "每日花费播报");
+  await insertRow("sessions", { id: "session_c3_run", workspaceId: ws, agentId: "agent_x", name: "双 11 复盘会话", createdAt: t0, updatedAt: t0 });
+  await insertRow("onto_rules", { id: "rule_c3_roas", workspaceId: ws, ontologyId: core.id, createdBy: "u_c3_owner", title: "ROAS 连续 3 天低于 1.5", when: "{}", check: "daily@09:00", then: "[]", limits: "{}", status: "active", followers: "[]", muted: "[]", snoozes: "[]", nextCheckAt: t0, createdAt: t0, updatedAt: t0 });
+  const def = (await call(OWNER, "/ontology/core")).body.data.published;
+  const ty = def.types[0];
+  await insertRow("onto_objects", { id: "oc3object0000000000001", workspaceId: ws, ontologyId: core.id, type: ty.name, key: "k1", value: JSON.stringify({ [ty.titleProperty]: "双11 Meta 01" }), valueHash: "h", origin: "native", sources: "[]", version: 1, createdAt: t0, updatedAt: t0, createdBy: "u_c3_owner", updatedBy: "u_c3_owner" });
+  const o = { ...owner, role: "owner" as const };
+  await audit(o, "review.create", review, { reviewId: review });
+  await audit(o, "automation.create", auto, { title: "每日花费播报" });
+  await audit(o, "run.guard", "run_c3_0000000000000000", { sessionId: "session_c3_run", status: "completed" });
+  await audit(o, "ontology.rule.create", "rule_c3_roas", { ontologyId: core.id, title: "ROAS 连续 3 天低于 1.5" });
+  await audit(o, "ontology.object.insert", "oc3object0000000000001", { type: ty.name, ontologyId: core.id });
+  const r = await call(OWNER, "/audit?limit=20");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const by = (action: string) => r.body.entries.find((e: any) => e.action === action);
+  assert.deepEqual([by("review.create").targetName, by("review.create").targetKind, by("review.create").targetAvailable], ["投放前检查清单", "review", true]);
+  assert.deepEqual([by("automation.create").targetName, by("automation.create").targetKind], ["每日花费播报", "automation"]);
+  const run = by("run.guard");
+  assert.deepEqual([run.targetName, run.targetKind, run.targetId, run.targetAvailable], ["双 11 复盘会话", "conversation", "session_c3_run", true], "运行记录的对象是所在会话");
+  const rule = by("ontology.rule.create");
+  assert.deepEqual([rule.targetName, rule.targetKind, rule.targetAvailable, rule.targetOntology], ["ROAS 连续 3 天低于 1.5", "ontology_rule", true, { id: core.id, layer: "core" }]);
+  const obj = by("ontology.object.insert");
+  assert.deepEqual([obj.targetName, obj.targetKind, obj.targetType, obj.targetOntology], ["双11 Meta 01", "ontology_object", { name: ty.name, title: ty.title }, { id: core.id, layer: "core" }]);
+  // 界面：对象列写名字，点开去对的地方
+  const { auditTarget, auditTargetRoute } = await import("../src/features/settings/audit/audit.ts");
+  const lookups = { members: [], keys: [], resources: [] } as any;
+  assert.equal(auditTarget(rule, lookups).text, "自动规则「ROAS 连续 3 天低于 1.5」");
+  assert.equal(auditTarget(obj, lookups).text, `${ty.title}「双11 Meta 01」`);
+  assert.equal(auditTarget(run, lookups).text, "会话「双 11 复盘会话」");
+  for (const e of [rule, obj, run, by("review.create"), by("automation.create")]) assert.doesNotMatch(auditTarget(e, lookups).text, /(rule|run|review|automation|session)_[a-z0-9]|oc3object/, e.action);
+  assert.deepEqual(auditTargetRoute(rule), { name: "automation", id: "rule_c3_roas" });
+  assert.deepEqual(auditTargetRoute(obj), { name: "ontologyCore", tab: "objects", type: ty.name, oid: "oc3object0000000000001" });
+  assert.deepEqual(auditTargetRoute(run), { name: "chat", sessionId: "session_c3_run" });
+});
+
+async function insertAsset(kind: string, name: string) {
+  const id = `${kind}_c3${Math.random().toString(16).slice(2, 12)}`;
+  const t = Date.now();
+  await insertRow("assets", { id, workspaceId: ws, kind, locatorId: null, parentId: null, name, description: "", ownerId: "u_c3_owner", visibility: "workspace", summary: "{}", size: 0, hasSecret: false, version: 0, createdBy: "u_c3_owner", updatedBy: "u_c3_owner", createdAt: t, updatedAt: t, deletedAt: null });
+  return id;
+}

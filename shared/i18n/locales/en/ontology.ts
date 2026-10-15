@@ -2853,5 +2853,7 @@ const dict: Record<string, string> = {
   "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
   "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
   "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
+  "已不在工作空间的成员": "a former workspace member",
+  "一位成员": "a member",
 };
 export default dict;

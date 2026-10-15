@@ -8,7 +8,6 @@ import { Pick } from "@/components/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { assetRoute } from "@/app/assetRoute";
 import { go } from "@/app/useRoute";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
@@ -26,6 +25,7 @@ import {
   auditExportUrl,
   auditRange,
   auditTarget,
+  auditTargetRoute,
   auditTime,
   auditUrl,
   firstAuditPage,
@@ -224,7 +224,7 @@ export function AuditPage({ data }: { data: Bootstrap }) {
               {load.entries.map((e) => {
                 const who = auditActor(e.userId, lookups, e.actorName);
                 const target = auditTarget(e, lookups);
-                const open = e.targetAvailable && e.targetKind ? assetRoute(e.targetKind, e.target) : null;
+                const open = auditTargetRoute(e);
                 return (
                   <TableRow key={e.id}>
                     <TableCell className="whitespace-nowrap text-ink-3 tabular-nums" title={formatFullTime(e.createdAt)}>

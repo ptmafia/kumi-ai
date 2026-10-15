@@ -427,7 +427,7 @@ export function OntologyDetailPage({
           )}
           {tab === "actions" && (
             <SectionBoundary source="ontology:actions" resetKey={sectionKey}>
-              <ActionsTab def={detail.data.draft} core={core} marks={marks} typeTitle={typeTitle} />
+              <ActionsTab def={detail.data.draft} core={core} marks={marks} typeTitle={typeTitle} people={people} />
             </SectionBoundary>
           )}
           {tab === "objects" && (

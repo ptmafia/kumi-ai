@@ -147,3 +147,18 @@ test("M6 ⌘K 不叠在模态框上：开着「放弃未保存的更改?」这�
   assert.equal(searchBlocked(doc("none", [["data-nav-drawer"]])), false, "只有导航抽屉");
   assert.equal(searchBlocked(doc("none", [])), false);
 });
+
+test("I5 本体「动作」页签的评审线写成员名，不写 usr_… 内部 id；成员列表没取到时写「一位成员」，取到了对不上写「已不在工作空间的成员」", async () => {
+  const { ActionsTab } = await import("../src/features/ontology/tabs/ActionsTab.tsx");
+  const def = { types: [], links: [], constraints: [], guidance: [], measures: [], metrics: [], actions: [{ name: "adjust", title: "调整日预算", op: "update", on: "campaign", kind: "internal", review: { when: "params.daily_budget > 10000", note: "日预算超过 1 万要主管评审", reviewers: ["usr_d01553e7102d4b80b8892313fb58aabe", "role:owner", "ops@kumi.test"] } }] } as any;
+  const marks = { types: new Map(), links: new Map(), constraints: new Map(), metrics: new Map(), actions: new Map() } as any;
+  const people = [
+    { id: "usr_d01553e7102d4b80b8892313fb58aabe", name: "王主管", email: "wang@kumi.test", role: "viewer" },
+    { id: "usr_2", name: "运营小李", email: "ops@kumi.test", role: "editor" },
+  ];
+  const html = renderToStaticMarkup(h(ActionsTab, { def, marks, typeTitle: (x: string) => x, people }));
+  assert.match(html, /日预算超过 1 万要主管评审（评审人：王主管、工作空间所有者、运营小李）/);
+  assert.doesNotMatch(html.replace(/data-ontology-action="[^"]*"/g, ""), /usr_[0-9a-f]{8}/);
+  assert.match(renderToStaticMarkup(h(ActionsTab, { def, marks, typeTitle: (x: string) => x, people: [] })), /评审人：一位成员、工作空间所有者、ops@kumi\.test/);
+  assert.match(renderToStaticMarkup(h(ActionsTab, { def, marks, typeTitle: (x: string) => x, people: [people[1]] })), /评审人：已不在工作空间的成员、/);
+});

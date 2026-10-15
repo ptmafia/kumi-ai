@@ -385,7 +385,7 @@ async function settingProblems(types: ObjectTypeDef[], values: Record<string, st
         const pack = packSettingOf(key);
         if (pack?.default !== undefined) continue;
         seen.add(key);
-        out.push(issue("setting_missing", `settings.values.${key}`, msg("来源「{id}」要用设置「{setting}」，公共本体的设置里还没填：在本体设置里填上，或在对话里告诉 Kumi（它会写进公共本体的设置）"), { id: s.id, setting: pack ? pack.title : key, key }, "warning"));
+        out.push(issue("setting_missing", `settings.values.${key}`, msg("来源「{id}」要用设置「{setting}」，公共本体的设置里还没填：在本体设置里填上，或在对话里告诉 Kumi（它会写进公共本体的设置）"), { id: s.id, setting: pack ? pack.title : key, key }, "warn"));
       }
   return out;
 }

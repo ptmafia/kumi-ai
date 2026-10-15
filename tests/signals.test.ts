@@ -123,6 +123,17 @@ test("新闻：去重、丢掉 javascript: 链接和范围外的、文字打码�
   assert.match(tw[0].summary, /点赞 100/);
 });
 
+test("新闻地址的 ceid 用 Google News 的语言写法（写错会被重定向）；国家名按语言写", async () => {
+  const p = await import("../server/ontology/signals/providers.ts");
+  assert.match(p.newsUrl("运动鞋", "CN"), /hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans/);
+  assert.match(p.newsUrl("x", "TW"), /ceid=TW%3Azh-Hant/);
+  assert.match(p.newsUrl("x", "JP"), /hl=ja&gl=JP&ceid=JP%3Aja/);
+  assert.match(p.newsUrl("x", "ZZ"), /hl=en-US&gl=US&ceid=US%3Aen/);
+  assert.match(p.newsUrl("x", "JP"), /q=x\+when%3A7d/);
+  assert.equal(p.countryName("JP", "en"), "Japan");
+  assert.equal(p.countryName("JP", "zh"), "日本");
+});
+
 test("背景信息角色：外部事件、带日期 + 标题 + 地区 / 摘要的自建类型都认；只有日期和名字的不认", () => {
   const r = bg.backgroundRoles(bg.externalEventType())!;
   assert.deepEqual([r.time, r.end, r.title, r.region, r.sourceUrl, r.kind, r.impact], ["start_date", "end_date", "title", "region", "source_url", "kind", "impact"]);

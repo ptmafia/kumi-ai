@@ -263,7 +263,11 @@ export async function collectSignals(ctx: Context, o: CollectOptions = {}): Prom
       const failed: string[] = [];
       for (const k of keywords) {
         try {
-          const items = await fetchNews(newsUrl(k, country), o.signal);
+          // 这个国家没有新闻版本（重定向 / 404）：退回国际版
+          const items = await fetchNews(newsUrl(k, country), o.signal).catch((e) => {
+            if (e instanceof SignalFetchError && e.status !== null && e.status >= 300 && e.status < 500 && country !== "US") return fetchNews(newsUrl(k, "US"), o.signal);
+            throw e;
+          });
           got.push(...newsEvents(items.slice(0, 30), { keyword: k, region: regionLabel, country, range: range7, tz, terms: keywords, sourceName: "Google News" }).slice(0, 10));
         } catch (e) {
           if (o.signal?.aborted) throw e;

@@ -113,35 +113,48 @@ const CITY_ALIASES: Record<string, string> = {
   马尼拉: "Manila", 多伦多: "Toronto", 温哥华: "Vancouver", 迪拜: "Dubai", 台北: "Taipei", 香港: "Hong Kong", 澳门: "Macau",
 };
 
-/** 地名 → 经纬度：先查常见中文写法，再按人口最多的那个；给了国家代码只在那个国家里找。找不到返回 null */
+/** 国家代码 → 按语言的国家名（不访问网络） */
+export function countryName(code: string, language = "zh"): string {
+  try {
+    return new Intl.DisplayNames([language], { type: "region" }).of(code.toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * 地名 → 经纬度：常见城市的中文写法先换成英文；英文 / 拉丁字母的地名按英文查（地名库按别的语言查英文名会认错），其余按给的语言查；
+ * 按人口最多、再按首都 / 省会挑；给了国家代码只在那个国家里找。国家名按 language 写。找不到返回 null
+ */
 export async function geocode(name: string, o: { country?: string; language?: string; signal?: AbortSignal } = {}): Promise<GeoRegion | null> {
   const q = name.trim();
   if (!q) return null;
   const query = CITY_ALIASES[q] ?? q;
+  const latin = /^[\x20-\x7e\u00c0-\u024f]+$/.test(query);
   const u = new URL(signalBase("geocoding") + "/search");
   u.searchParams.set("name", query);
   u.searchParams.set("count", "10");
-  u.searchParams.set("language", o.language ?? "zh");
+  u.searchParams.set("language", latin ? "en" : (o.language ?? "zh"));
   u.searchParams.set("format", "json");
   if (o.country && /^[A-Za-z]{2}$/.test(o.country)) u.searchParams.set("countryCode", o.country.toUpperCase());
   const data = json(await fetchPublic(u.toString(), { signal: o.signal })) as { results?: Record<string, unknown>[] };
   const list = (data.results ?? []).filter((r) => typeof r.latitude === "number" && typeof r.longitude === "number");
   if (!list.length) return null;
-  const rank = (r: Record<string, unknown>) => [r.feature_code === "PPLC" ? 2 : String(r.feature_code ?? "").startsWith("PPLA") ? 1 : 0, Number(r.population ?? 0)];
+  const rank = (r: Record<string, unknown>) => [Number(r.population ?? 0), r.feature_code === "PPLC" ? 2 : String(r.feature_code ?? "").startsWith("PPLA") ? 1 : 0];
   const best = [...list].sort((a, b) => {
     const ra = rank(a);
     const rb = rank(b);
     return rb[0] - ra[0] || rb[1] - ra[1];
   })[0];
   const country = String(best.country_code ?? "").toUpperCase();
-  const countryName = String(best.country ?? country);
+  const cname = country ? countryName(country, o.language ?? "zh") : String(best.country ?? "");
   return {
     name: q,
     lat: Math.round(Number(best.latitude) * 1e4) / 1e4,
     lon: Math.round(Number(best.longitude) * 1e4) / 1e4,
     country,
-    countryName,
-    label: [best.name, best.admin1, countryName].filter((x, i, a) => x && a.indexOf(x) === i).join(", "),
+    countryName: cname,
+    label: [best.name, best.admin1, cname].filter((x, i, a) => x && a.indexOf(x) === i).join(", "),
   };
 }
 
@@ -197,14 +210,17 @@ export async function fetchHolidays(url: string, signal?: AbortSignal): Promise<
 const NEWS_LANG: Record<string, string> = { JP: "ja", CN: "zh-CN", TW: "zh-TW", HK: "zh-HK", KR: "ko", US: "en-US", GB: "en-GB", AU: "en-AU", CA: "en-CA", SG: "en-SG", DE: "de", FR: "fr", ES: "es", IT: "it", TH: "th", VN: "vi", ID: "id", MY: "ms" };
 
 export function newsUrl(keyword: string, country: string): string {
-  const gl = /^[A-Z]{2}$/.test(country) ? country : "US";
+  // 只用有新闻版本的国家（表里的）；别的用国际版
+  const gl = NEWS_LANG[country] ? country : "US";
   const hl = NEWS_LANG[gl] ?? "en-US";
   const u = new URL(signalBase("news") + "/search");
   // 只要最近 7 天的
   u.searchParams.set("q", `${keyword} when:7d`);
   u.searchParams.set("hl", hl);
   u.searchParams.set("gl", gl);
-  u.searchParams.set("ceid", `${gl}:${hl.split("-")[0]}`);
+  // ceid 的语言用 Google News 自己的写法（简体 zh-Hans、繁体 zh-Hant、英文 en）；写错会被 302 重定向（不跟随，等于取不到）
+  const lang = hl === "zh-CN" ? "zh-Hans" : hl.startsWith("zh-") ? "zh-Hant" : hl.split("-")[0];
+  u.searchParams.set("ceid", `${gl}:${lang}`);
   return u.toString();
 }
 

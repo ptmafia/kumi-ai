@@ -31,7 +31,7 @@
 //     --headed                显示浏览器
 //     --skip-automations      跳过 automate（自动化功能还没合进来时）
 //     --fresh                 用带时间戳的新空间名（「演示 · Meta 投放盯盘 10-15 09:30」），不复用旧空间与上次的 state.json；
-//                             prepare 时自动复制 Meta 集成与模型连接（新空间的时区按 DEMO_TZ）
+//                             prepare 时自动复制 Meta、Shopify 集成与模型连接（新空间的时区按 DEMO_TZ）
 //   环境变量：WALK_EMAIL、WALK_PASSWORD（只从环境变量读，不写进文件）、CHROME_PATH、DEMO_TZ（默认 Asia/Shanghai）、
 //     DEMO_QUESTION_TIMEOUT_MS（每题等模型的上限，默认 6 分钟）、META_ACCOUNT（Meta 广告账户编号 act_…：给了就写进接数据那句话，
 //     Kumi 用提问卡要账户编号时也填它；不给时由 Kumi 从账号里列出来选）、DEMO_BUILD_PROMPT（换掉第一句）。
@@ -80,7 +80,7 @@ const CONTROL_NAME = FRESH ? `演示 · 不用本体（对照） ${STAMP}` : "�
 const PROMPTS = {
   build: process.env.DEMO_BUILD_PROMPT || "我要每天盯 Meta 投放，钱花得值不值、哪些活动该停",
   skeleton: "骨架就按这些来：对象是广告账户、广告活动、每日花费；指标要花费、ROAS、CPA；动作要暂停活动、调整日预算。",
-  data: `数据用已经接好的 Meta 集成${META_ACCOUNT ? `，广告账户是 ${META_ACCOUNT}` : ""}，先取一批样本给我核对，没问题就发布。`,
+  data: `数据用已经接好的 Meta 集成${META_ACCOUNT ? `，广告账户是 ${META_ACCOUNT}` : ""}；Shopify 也已经接好了，把订单和客户也接进来。先取一批样本给我核对，没问题就发布。`,
   ask: ["今天花了多少", "最近 7 天每天的花费和 ROAS", "上周 ROAS 最差的 3 个活动"],
   automateCondition: "每天 9 点盯 Meta，ROAS 连续 2 天低于 1 就提醒我并建议暂停",
   automateTime: "每周一 10 点把上周投放复盘发给我",
@@ -339,7 +339,10 @@ async function say(rec, ws, text, o = {}) {
       }
       const busy = runs.some((r) => !["completed", "done", "finished", "failed", "error", "cancelled", "interrupted"].includes(r.status));
       if (!session.activeRun && !busy && runs.length && Date.now() - started > 4000) {
-        const last = [...(session.messages ?? [])].reverse().find((m) => m.role === "assistant");
+        // 这一轮的完整回答：最后一条用户消息之后的所有助手文字（结论常在前面几段，最后一段只是追问）
+        const msgs = session.messages ?? [];
+        const lastUser = msgs.map((m) => m.role).lastIndexOf("user");
+        const last = { content: msgs.slice(lastUser + 1).filter((m) => m.role === "assistant").map((m) => textOf(m)).filter((x) => x.trim()).join("\n\n") };
         const myRuns = runs.filter((r) => (r.createdAt ?? r.startedAt ?? 0) >= started - 2000);
         const sum = (k) => myRuns.reduce((n, r) => n + (Number(r[k]) || 0) + (Number(r.subagents?.[k]) || 0), 0);
         return {
@@ -412,6 +415,30 @@ async function prepare() {
     state.metaIds[key] = c.id;
     copies[key] = { id: c.id, status: c.status, test: c.test, notes: c.notes };
     if (c.test.ok === false) throw new Error(`复制到「${state[key].name}」后试连没通过：${c.test.message}`);
+  }
+  // Shopify（用户 10/15 追加）：来源里已发布、已连接、不是走查留下的 Shopify 集成；正好一个才复制，多个或没有就列出候选停下
+  const shopCands = srcInts.filter((r) => /^shopify/i.test(r.data?.slug ?? "") || /shopify/i.test(r.name));
+  const shops = shopCands.filter((r) => r.data?.status === "ready" && conns[r.id]?.connected && !/走查|walkthrough/i.test(`${r.name} ${r.data?.slug ?? ""}`));
+  const listShops = () => shopCands.map((r) => `${r.name}（${r.id}，${r.data?.slug}，${r.data?.status === "ready" ? "已发布" : "草稿"}，${conns[r.id]?.connected ? "已连接" : "未连接"}）`).join("；");
+  if (shops.length !== 1) throw new Error(`来源空间的 Shopify 集成拿不准（已发布、已连接、非走查的有 ${shops.length} 个）：${listShops() || "一个都没有"}`);
+  const shop = shops[0];
+  state.sourceShopify = { id: shop.id, name: shop.name, slug: shop.data?.slug };
+  state.shopifyIds ??= {};
+  for (const key of ["demo", "control"]) {
+    const ws = state[key].id;
+    const there = (await api(ws, "GET", "/bootstrap")).resources.filter((r) => r.kind === "integration" && (r.data?.slug ?? "").startsWith(shop.data?.slug ?? "shopify"));
+    const thereConns = there.length ? await api(ws, "GET", "/integrations/connections") : {};
+    const ok = there.find((r) => thereConns[r.id]?.connected);
+    if (ok) {
+      state.shopifyIds[key] = ok.id;
+      copies[`${key}Shopify`] = { reused: ok.id };
+      continue;
+    }
+    const c = await api(source.id, "POST", `/integrations/${shop.id}/copy`, { workspaceId: ws, confirmCredentials: true });
+    state.shopifyIds[key] = c.id;
+    copies[`${key}Shopify`] = { id: c.id, status: c.status, test: c.test, notes: c.notes };
+    // 复制后的试连就是一次只读试调用（第一个不需要参数的读取动作）；必须通过
+    if (c.test.ok !== true) throw new Error(`Shopify 复制到「${state[key].name}」后试连没通过：${c.test.message}`);
   }
   // 对照空间：不建本体、没有公共本体内容（只检查，不动它）
   const onto = await api(state.control.id, "GET", "/ontology");

@@ -676,7 +676,11 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             rows: r!.rows.slice(0, 10),
             next:
               zh("画像已存进草稿。看 fields 里的空值率和格式：和数据包的预期不一样的（字段缺失、类型不对）记下来，套模板（apply_platform_pack）后在说明里写清；样本行不要原样贴给用户。") +
-              (currencies.length ? zh("金额按 currency（{currency}）写，不要按界面语言写成别的币种符号。", { currency: currencies.join(" / ") }) : ""),
+              (currencies.length ? zh("金额按 currency（{currency}）写，不要按界面语言写成别的币种符号。", { currency: currencies.join(" / ") }) : "") +
+              // 账户列表是空的（Meta 系统用户 token 常见，演示主线缺陷 8）：不要卡住，请用户填账户编号
+              (r!.count === 0 && /ad_?accounts|list_accounts|customers?$/i.test(r!.action)
+                ? zh("这次列出的账户是空的（用系统用户 token 连接时常见，不是没有账户）：用 ask_user 请用户直接填账户编号（字段名写设置键，例如 meta_account_id，type: string，说明里写「act_ 开头，在 Meta 商务管理平台的广告账户设置里能看到」），拿到后用 save_ontology 写进公共本体的设置（target 不传，kind: setting，name: values.meta_account_id），再用这个账户取样。")
+                : ""),
           },
           "rows",
           "样本太长已截断",

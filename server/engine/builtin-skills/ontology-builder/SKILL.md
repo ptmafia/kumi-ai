@@ -174,6 +174,7 @@ metadata:
 
 - 能从平台列出候选的（`list_sources` 里 `settings[].from` 有动作）：先 `sample_source` 调那个动作取出账户列表，做成选择题；
 - 问到之后用 `save_ontology` 的设置变更（`kind: "setting"`）写进本体设置。
+- 账户列表取不到（`list_ad_accounts` 返回空列表，用系统用户 token 连接时常见）：不要卡住，也不要猜编号；用 `ask_user` 出一道填空题请用户填（字段名就写设置键，例如 `meta_account_id`，`type: "string"`，说明里写去哪找），拿到后写进公共本体的设置。
 
 ## 各工具怎么用
 

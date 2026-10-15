@@ -130,7 +130,7 @@
 | GET / PATCH | /settings/sharing | `{ publicLinks }` 是否允许公开链接；关闭后已有公开链接立即失效 |
 | GET / PUT | /settings/assistant | 「工作空间设置 → Kumi 助手」（编辑者及以上；成员、查看者、API Key 403）。返回 `{ settings: { agentId, teamNote, providerId?, model?, disabled: { skills, tools, mcps, integrations }, version, permissions }, catalog: { integrations, mcps, skills, tools: [{ id, name, description }] }, agents: [{ id, name, description }], canEdit, canEditPermissions }`——`permissions` 是规范化过的「权限与执行」（`{ approval: ask\|sandbox\|solo, autoApprove, memberAutoApprove, tableWrite, artifactEnabled, interactiveUi, workspaceAssets, memoryWrite, delegate: { mode: all\|some\|none, agentIds }, limits: { maxTurns, timeoutSeconds, approvalTimeoutSeconds, reasoningLevel } }`，没设过 = 默认），`agents` 是调用者看得到的已发布普通 Agent（委派「指定 Agent」的选项），`canEditPermissions` 只有所有者为真；——`catalog` 按调用者自己的权限列出能开关的项（与 Kumi 有效配置同一套筛选：非内置技能、启用中的工具、选了工具的 MCP、已发布的系统集成）。`PUT` 的 body 全部可选：`teamNote`（≤4,000 字，超了 400）、`providerId`（`null` = 跟工作空间默认模型；不存在的连接 400）、`model`、`disabled`（每一类给的是调用者看得到的项里关掉的那些，看不到的项保留原来的开关）、`baseVersion`（打开页面时的版本号，之后别人保存过就 409）、`permissions`（部分字段即可，与原来的合并后规范化：数字夹到允许范围，`delegate.agentIds` 只收调用者看得到的已发布普通 Agent、看不到的保留原样；真有改动而调用者不是所有者时 403）。有改动才 `version + 1`，审计 `assistant.settings.update`（版本号、改了哪几项、团队说明字数、各类关掉的个数；改了权限时带 `permissions`（改了的键）与 `approval`，默认确认方式改成自动运行时 `soloEnabled: true`）；下一次运行就按新设置解析 |
 | PATCH | /settings/personal-memory | `{ enabled }` 工作空间整体打开 / 关闭个人记忆（默认开；存在 `settings.personalMemory`，bootstrap 的 `settings` 里能读到）；关掉后不整理、不注入，已有条目保留。审计 `settings.personalMemory` |
-| GET | /audit?limit=&before=&… | 操作审计（默认 100 条、最多 500），可按动作、操作人等筛选 |
+| GET | /audit?limit=&before=&… | 操作审计（默认 100 条、最多 500），可按动作、操作人等筛选。每条带服务端补好的 `actorName`、`targetName`、`targetKind`、`targetAvailable`：资产（含评审单 `review`、自动化 `automation`）按查看权限给名字；运行记录（`run.*`）的对象是它所在的会话（`targetId` 是会话 id）；自动规则（`targetKind: "ontology_rule"`）给标题、本体对象（`ontology_object`）给标题属性的值与 `targetType: { name, title }`，两者都带 `targetOntology: { id, layer }`、按所在本体的查看权限给名字 |
 | GET | /audit/export.csv?…&tz= | 审计导出 CSV（最多 5 万行） |
 | GET / POST | /api-keys | 列出 / 创建 API Key（明文只回一次）：`{ name, role?, agentIds?, expiresInDays? }`。`role` 为 `editor`（默认）/ `member` / `viewer`；`expiresInDays` 不传默认 90 天，传 `null` 长期有效 |
 | DELETE | /api-keys/:id | 吊销 |
@@ -175,6 +175,7 @@
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（公共本体或场景，最多 5 个；写 `"core"` 时换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
+- 模型连接（`kind: "provider"`）的接口地址 `data.baseUrl` 只给工作空间所有者：bootstrap、`GET /resources`、`GET /resources/:id` 给其他角色时去掉这个字段（运行时读连接不受影响）。
 
 ## 技能与 MCP
 
@@ -240,6 +241,7 @@ OAuth 2.0 的两个选项（`auth.oauth`）：
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
+| GET | /ontology/search-index | ⌘K 的本体索引（只读，不补建公共本体）：`{ ontologies: [{ id, name, layer, description }], types: [{ ontologyId, ontologyName, layer, name, title, synonyms, description }], metrics: [同 types] }`。只列调用者能查看的本体；类型与指标取已发布的定义，没发布过的草稿只给能编辑的人；不带属性与数据来源。界面用共用匹配函数（拼音、去空格、同义词）在本地匹配 |
 | GET | /ontology | 总览：`{ core, coreTrashed, scenarios }`。`core` 没有时自动建一个空的；公共本体在回收站里时 `core: null`、`coreTrashed: { id, name, deletedAt }`，不另建。每项是摘要 `{ id, name, description, ownerId, layer, slug, v, dirty, types, metrics, actions, uses, publishedAt, updatedAt, permission }` |
 | POST | /ontology/scenarios | `{ name, slug, description?, uses? }` 新建场景（编辑者以上）。`slug` 小写字母开头、2–24 个字、不能是 `core`，工作空间内唯一（回收站里的也算，重复 409）；`uses` 只能是公共本体已发布的类型（否则 400）。记审计 `ontology.scenario.create` |
 | GET | /ontology/:id | `{ id, name, description, ownerId, updatedAt, permission, data, canEdit, canPublish, counts, boundAgents, core }`（`boundAgents` = 范围里有这套本体的专用 Agent，界面上叫「限定使用它的 Agent」，只读；Kumi 不在其中）。`data` 是 `OntologyAssetData`（`layer, slug, draft, published, v, draftHash, publishedHash, settings, publishedAt`）；`counts` 是草稿里的类型 / 关系 / 验证规则 / 指标 / 动作数和对象数；`boundAgents` 是绑定了它、你看得到的 Agent；场景的 `core` 是引用的公共本体与它的已发布版本 |
@@ -494,7 +496,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
+| GET | /assets?parentId=&kind=&q=&scope=&flat=&sort=&need=&publishable=&cursor=&limit= | 资产库的一页：`{ items, ancestors, nextCursor, total? }`（`total` 只在第一页给）。`need=edit` 只列我能编辑的；`publishable=1` 只列能发布成应用的素材（HTML 页面与 zip 项目包，新建应用「选素材」用）。目录在前；`sort=updated`（默认，更新时间倒序）/ `name`（名称 A→Z，不分大小写，按数据库排序规则）/ `size`（大的在前），翻页游标带着排序方式，换排序要从第一页重新取，其他值 400；每页默认 50、最多 200。默认列根目录一层，`parentId` 进目录；`q`、`scope=mine\|shared\|trash`、`flat=1` 时不分目录；`kind` 逗号分隔。`q` 匹配名称与描述，名称另按「去掉空格」再比一次（「双11」找得到「双 11 投放」）；⌘K 的资产结果就是 `q` 加 `kind=folder,page,file,app,message,table`、`limit=6`。每项带 `permission`（view / edit / manage）、`ownerName`、`visibility`、`grants`、`summary` |
 | POST | /assets/folders | `{ name, parentId? }` 新建目录 |
 | GET | /assets/folder-options?q= | 移动对话框的目录候选：当前用户能编辑的全部目录 `{ items: [{ id, name, parentId, path }], total, truncated }`。`path` 是从根到上级目录的名称，看不到的上级写成 `"…"`；最多 2000 个（超过时 `truncated: true`，带 `q` 按名称与路径先筛） |
 | POST | /assets/messages | `{ sessionId, entryId, name?, parentId? }` 把会话里的一条回复存成资产；`entryId` 是 `show_card` 的结果条目时存的是交互卡片（正文是卡片的文字版，`data.card` 是卡片与核对结果，名称默认取卡片标题）；来源 Agent（`data.agentId`）是实际回答这条的 Agent（这条所属运行的 `runs.agentId`，会话里 @ 点名时不是主 Agent） |
@@ -564,7 +566,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 - 归一化：NFKC（全角半角、兼容字符）、小写、平假名转片假名（「えいぎょう」找得到「エイギョウ」）、去掉空白与常见标点。
 - 拼音：只匹配**名称**的全拼与首字母（「客服助手」→ `kefuzhushou` / `kfzs`），描述与其他字段不走拼音。拼音库（`pinyin-pro`）按需加载：第一次输入英文字母时才下载（单独的分包，约 140KB gzip），加载完成前退回普通匹配。
 - 打分：名称 > 拼音 > 描述 > 其他关键词（邮箱、路径、标签）；同一字段里 完全相同 > 前缀 > 词首 > 包含。多个关键词用空格分开，全部命中才算（AND）。搜索时按得分排序，同分保持原来的顺序。
-- 服务端的资产库搜索（`GET /assets?q=`）仍是名称与描述的 `LIKE`，不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
+- 服务端的资产库搜索（`GET /assets?q=`）仍是名称与描述的 `LIKE`（名称另按去掉空格比一次），不认拼音；`GET /assets/folder-options?q=` 用同一套匹配函数。
 
 ## 应用与商店（仅登录）
 

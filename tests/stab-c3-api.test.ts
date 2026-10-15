@@ -140,3 +140,27 @@ async function insertAsset(kind: string, name: string) {
   await insertRow("assets", { id, workspaceId: ws, kind, locatorId: null, parentId: null, name, description: "", ownerId: "u_c3_owner", visibility: "workspace", summary: "{}", size: 0, hasSecret: false, version: 0, createdBy: "u_c3_owner", updatedBy: "u_c3_owner", createdAt: t, updatedAt: t, deletedAt: null });
   return id;
 }
+
+test("M3 模型连接的接口地址只给所有者：成员的 bootstrap、GET /resources、GET /resources/:id 里没有 baseUrl；所有者照旧有", async () => {
+  const created = await addResource(owner, "provider", "内网网关", { protocol: "openai", baseUrl: "https://gw.example.com/v1", model: "gpt-x" }, "k");
+  const id = created.id;
+  const pick = (list: any[]) => list.find((r: any) => r.id === id);
+  assert.equal(pick((await call(OWNER, "/resources")).body).data.baseUrl, "https://gw.example.com/v1");
+  assert.equal((await call(OWNER, `/resources/${id}`)).body.data.baseUrl, "https://gw.example.com/v1");
+  for (const who of [MEMBER, EDITOR]) {
+    const list = pick((await call(who, "/resources")).body);
+    assert.ok(list, "连接本身照样列出");
+    assert.equal(list.data.model, "gpt-x");
+    assert.equal("baseUrl" in list.data, false);
+    const one = await call(who, `/resources/${id}`);
+    assert.equal(one.status, 200);
+    assert.equal("baseUrl" in one.body.data, false);
+    const boot = await call(who, "/bootstrap");
+    assert.equal("baseUrl" in pick(boot.body.resources).data, false);
+    assert.doesNotMatch(JSON.stringify(boot.body), /gw\.example\.com/);
+  }
+  // 界面：只读打开时没有地址就不冒出默认地址
+  const { providerDraftFrom } = await import("../src/features/settings/providers/providerForm.ts");
+  assert.equal(providerDraftFrom({ id, kind: "provider", name: "内网网关", data: { protocol: "openai", model: "gpt-x" } } as any).baseUrl, "");
+  assert.equal(providerDraftFrom(null).baseUrl, "https://api.openai.com/v1", "新建照旧给默认地址");
+});

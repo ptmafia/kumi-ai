@@ -361,7 +361,7 @@ export function OntologyDetailPage({
                     )}
                     {isCore && detail.data.v > 0 && <GroupingSection detail={detail} onChanged={load} open={grouping} onOpenChange={setGrouping} />}
                     {detail.data.v > 0 && <RulesRow ontologyRef={ref} ontologyName={detail.name} focus={rules} onFocusDone={() => replaceRoute(routeOf("overview"))} />}
-                    <ConsentsSection isOwner={isOwner} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} propMarked={propMarked} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
+                    <ConsentsSection isOwner={isOwner} canImport={data.workspace.role !== "viewer"} ontologyId={detail.id} ontologyRef={ref} ontologyTitle={detail.name} def={detail.data.draft} propTitle={propTitle} propMarked={propMarked} core={!isCore && detail.core ? { id: detail.core.id, types: detail.data.draft.uses ?? [] } : null} onChanged={load} />
                   </>
                 }
               />

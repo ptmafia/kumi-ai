@@ -68,7 +68,8 @@ export function providerDraftFrom(r: Resource | null): ProviderDraft {
     name: r?.name ?? "",
     protocol: protocolOf(d.protocol),
     builtinProvider: typeof d.builtinProvider === "string" ? d.builtinProvider : "",
-    baseUrl: d.baseUrl ?? BASE_URL.openai,
+    // 新建时给默认地址；已有的连接没带地址（非所有者拿不到，界面扫描 M3）时留空，不能冒出一个默认地址
+    baseUrl: d.baseUrl ?? (r ? "" : BASE_URL.openai),
     model: d.model ?? "",
     secret: "",
     contextWindow: String(d.contextWindow ?? 128000),

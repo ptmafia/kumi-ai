@@ -397,7 +397,17 @@ async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
   const { summarizeResource } = await import("./resource-summary");
-  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource);
+  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource).map((r) => withoutProviderEndpoint(ctx, r));
+}
+
+/**
+ * 模型连接的接口地址只给工作空间所有者（界面扫描 M3：查看者、成员在「模型连接」里看得到 http://127.0.0.1:端口/v1、第三方网关域名，
+ * 对他们没有用处）。只在给界面的出口（bootstrap、GET /resources、GET /resources/:id）去掉；运行时读连接走 resource()，不受影响。
+ */
+function withoutProviderEndpoint<T extends { kind: string; data?: unknown }>(ctx: Context, r: T): T {
+  if (r.kind !== "provider" || ctx.role === "owner" || ctx.system || !r.data || typeof r.data !== "object" || !("baseUrl" in (r.data as object))) return r;
+  const { baseUrl: _b, ...data } = r.data as Record<string, unknown>;
+  return { ...r, data };
 }
 
 /** bootstrap 的 settings（导出给测试：前端的内置技能条件按它算，tests/engine-app-creator.test.ts 校验与服务端一致） */
@@ -1052,7 +1062,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts.length === 1)
         return send(res, await listConfigResources(ctx));
       if (method === "GET" && parts[1])
-        return send(res, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]);
+        return send(res, withoutProviderEndpoint(ctx, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]!));
       requireEdit(ctx);
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
       if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "这个 API Key 不能修改这个资产");

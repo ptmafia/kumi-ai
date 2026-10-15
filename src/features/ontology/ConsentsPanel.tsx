@@ -105,6 +105,7 @@ export function PiiConsentActions({ problems, ontologyRef, ontologyTitle, def, i
  */
 export function ConsentsSection({
   isOwner,
+  canImport = true,
   ontologyId,
   ontologyRef,
   ontologyTitle,
@@ -115,6 +116,8 @@ export function ConsentsSection({
   onChanged,
 }: {
   isOwner: boolean;
+  /** 能不能看上传导入（查看者不能：GET /ontology/imports 对查看者是 403，不去请求它；界面扫描 M1） */
+  canImport?: boolean;
   /** 本体资产 id（同意记录里的 ontologyId） */
   ontologyId: string;
   ontologyRef: string;
@@ -136,9 +139,10 @@ export function ConsentsSection({
   const load = useCallback(() => {
     // 只列当前本体的条目（走查 11 S5：场景页列出了别的本体的同意）
     const scope = { ontologyId, core: coreId ? { id: coreId, types: coreTypes.split("\n") } : null };
-    listImports({ status: "pending_consent" }).then((r) => setPending(r.imports.filter((x) => consentInScope(x, scope))), () => setPending([]));
+    if (canImport) listImports({ status: "pending_consent" }).then((r) => setPending(r.imports.filter((x) => consentInScope(x, scope))), () => setPending([]));
+    else setPending([]);
     listConsents().then((r) => setConsents(r.consents.filter((c) => !c.revokedAt && consentInScope(c.scope, scope))), () => setConsents([]));
-  }, [ontologyId, coreId, coreTypes]);
+  }, [ontologyId, coreId, coreTypes, canImport]);
   useEffect(load, [load]);
   // 别处（「待处理」的同意保存、发布对话框）同意或撤回后立即重新查
   useEffect(() => {

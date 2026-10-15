@@ -521,5 +521,7 @@ const dict: Record<string, string> = {
   "自动规则「{name}」": "Automated rule \"{name}\"",
   "自动规则（非公开）": "Automated rule (private)",
   "本体对象（非公开）": "Ontology object (private)",
+  "「{page}」只有工作空间所有者可以打开，已为你打开「{shown}」。需要的话请联系所有者。": "Only the workspace owner can open \"{page}\", so \"{shown}\" is shown instead. Ask the owner if you need it.",
+  "「{page}」只有工作空间所有者和编辑者可以打开，已为你打开「{shown}」。需要的话请联系所有者。": "Only the workspace owner and editors can open \"{page}\", so \"{shown}\" is shown instead. Ask the owner if you need it.",
 };
 export default dict;

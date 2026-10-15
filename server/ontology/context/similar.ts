@@ -1,8 +1,8 @@
 // 背景信息的「可能重复」（fix/ctx-demo-1016，演示走查：同一时间段里「本月主推」中日两版并存，回答里被重复引用）。
 // 同一类、生效期间一样（开始 / 结束都相同，都没写也算），再满足下面任意一条，就算可能重复：
-//   - 关联到同一个对象（商品、广告活动、品类……，名字对上）；
+//   - 标题就是关联的对象（本月主推的商品、对照表的活动），且对上同一个；
 //   - 标题一样；
-//   - 数字、单选这类字段（目标值、方向、毛利率……）都一样，且至少有一个数字有值（只有单选一样不算）；
+//   - 数字、单选这类字段（目标值、方向、毛利率……）都一样，且至少有一个数字有值（只有单选一样不算），两条都写了的短文字（渠道、活动）也一样；
 //   - 一条有日文假名、另一条没有（多半是同一条的中文版和日文版），且期间写了或单选一样。
 // 纯函数：find_context 用它提示「这几条可能重复」，record_context 录入前用它问「已有类似条目，要替换吗」。
 import { CONTEXT_SOURCE_PROP, type ContextSpec } from "../../../shared/ontology/context.ts";
@@ -16,7 +16,7 @@ export type SimilarReason = "relates" | "title" | "values" | "language";
 
 const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
 const ymd = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "");
-const KANA = /[぀-ヿ]/;
+const KANA = /[\u3040-\u30ff]/;
 const VALUE_TYPES = new Set(["number", "currency", "percentage", "boolean", "single_select"]);
 
 function span(t: CtxType, r: Row): string {
@@ -28,18 +28,22 @@ function span(t: CtxType, r: Row): string {
 /** 两条是不是可能重复：是的话返回理由，不是返回 null */
 export function similarReason(t: CtxType, a: Row, b: Row): SimilarReason | null {
   if (span(t, a) !== span(t, b)) return null;
-  const rel = (r: Row) => new Set((t.context?.relates ?? []).flatMap((x) => splitNames(r[x.property]).map(norm)).filter((x) => x.length >= 1));
-  const ra = rel(a);
-  const rb = rel(b);
-  if ([...ra].some((x) => rb.has(x))) return "relates";
+  const relates = t.context?.relates ?? [];
+  // 关联对上只在「标题就是关联的对象」时算（本月主推的商品、对照表的活动）：竞品动态里同一天、同一件商品上的两件事不算重复
+  if (relates.some((x) => x.property === t.titleProperty)) {
+    const rel = (r: Row) => new Set(relates.flatMap((x) => splitNames(r[x.property]).map(norm)).filter(Boolean));
+    const rb = rel(b);
+    if ([...rel(a)].some((x) => rb.has(x))) return "relates";
+  }
   const ta = norm(a[t.titleProperty]);
   if (ta && ta === norm(b[t.titleProperty])) return "title";
   const props = t.properties.filter((p) => !p.retired && p.name !== CONTEXT_SOURCE_PROP);
   const vals = props.filter((p) => VALUE_TYPES.has(p.type));
-  // 只有单选（例如策略的「方面」）一样不算：同一方面可以有好几条原则；要有数字（目标值、毛利率……）
+  // 只有单选（例如策略的「方面」）一样不算：同一方面可以有好几条原则；要有数字（目标值、毛利率……）。
+  // 两条都写了的短文字（渠道、活动、指标）也要一样：Meta 和 Google 各一个 ROAS ≥ 3 的目标不算重复
   const filled = vals.filter((p) => p.type !== "single_select" && p.type !== "boolean" && a[p.name] !== undefined && a[p.name] !== null && a[p.name] !== "");
-  const valuesSame = filled.length > 0 && vals.every((p) => JSON.stringify(a[p.name] ?? null) === JSON.stringify(b[p.name] ?? null));
-  if (valuesSame) return "values";
+  const shortSame = props.filter((p) => p.type === "text" && p.name !== t.titleProperty).every((p) => !norm(a[p.name]) || !norm(b[p.name]) || norm(a[p.name]) === norm(b[p.name]));
+  if (filled.length > 0 && shortSame && vals.every((p) => JSON.stringify(a[p.name] ?? null) === JSON.stringify(b[p.name] ?? null))) return "values";
   const text = (r: Row) => props.filter((p) => p.type === "text" || p.type === "long_text").map((p) => String(r[p.name] ?? "")).join(" ");
   const ka = KANA.test(text(a));
   const kb = KANA.test(text(b));

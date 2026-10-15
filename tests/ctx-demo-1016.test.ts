@@ -202,6 +202,26 @@ test("edit_context：改一条（确认卡写改前 / 改后）、删一条（�
   assert.ok(BUILTIN_TOOL_NAMES.has("edit_context"));
 });
 
+test("可能重复的判定：中日两版、同名、数值都一样算；不同渠道的同额目标、同一天同一商品上的两件竞品动态、期间不同都不算", async () => {
+  const { similarReason } = await import("../server/ontology/context/similar.ts");
+  const { contextTypeFromTemplate, contextTemplateOf } = await import("../server/ontology/context/templates.ts");
+  const T = (id: string) => contextTypeFromTemplate(contextTemplateOf(id)!, { has: () => true });
+  const featured = T("monthly_featured");
+  const oct = { start_date: "2026-10-01", end_date: "2026-10-31" };
+  assert.equal(similarReason(featured, { product: "亚麻衬衫", ...oct }, { product: "リネンシャツ", ...oct }), "language");
+  assert.equal(similarReason(featured, { product: "亚麻衬衫", ...oct }, { product: "亚麻衬衫、风衣", ...oct }), "relates");
+  assert.equal(similarReason(featured, { product: "亚麻衬衫", ...oct }, { product: "风衣", ...oct }), null);
+  assert.equal(similarReason(featured, { product: "亚麻衬衫", ...oct }, { product: "亚麻衬衫", start_date: "2026-11-01", end_date: "2026-11-30" }), null, "期间不同");
+  const goal = T("goal");
+  const g = { metric: "ROAS", target_value: 3, direction: "at_least", ...oct };
+  assert.equal(similarReason(goal, { name: "10 月 Meta ROAS", channel: "Meta", ...g }, { name: "Meta ROAS 10 月", channel: "Meta", ...g }), "values");
+  assert.equal(similarReason(goal, { name: "10 月 Meta ROAS", channel: "Meta", ...g }, { name: "10 月 Google ROAS", channel: "Google", ...g }), null, "不同渠道的同额目标");
+  const comp = T("competitor");
+  assert.equal(similarReason(comp, { event: "B 品牌风衣降价", product: "风衣", event_date: "2026-11-08" }, { event: "C 品牌风衣上新", product: "风衣", event_date: "2026-11-08" }), null, "同一天同一商品上的两件事");
+  const strat = T("strategy");
+  assert.equal(similarReason(strat, { principle: "Meta 占比不超过 60%", area: "budget" }, { principle: "拉新优先", area: "budget" }), null, "同一方面的两条原则");
+});
+
 // ---------------------------------------------------------------- 假的确认卡
 
 test("回答说「下面这张确认卡」这一轮却没出卡：运行保护补一轮提醒（调工具出卡，或删掉这个说法重写）；说的是已经确认过的卡不算", async () => {

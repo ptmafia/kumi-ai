@@ -468,7 +468,11 @@ async function runSource(
   /** 有筛选下推（只取了一部分）：不记每天多少行 */
   const narrowed = base !== raw0;
   // 字段按需（调用方给了要用的属性、标准动作声明了字段列表参数）
-  if (o.fields && spec?.fieldsParam && switchOn("ONTOLOGY_LIVE_PRUNE_FIELDS")) base = pruneFields(base, spec.fieldsParam, s.map, props, o.fields);
+  // 主键、时间、标题属性与关系外键用到的属性一律当作要用（即使写成了数值类型），不能因为字段按需丢掉行
+  if (o.fields && spec?.fieldsParam && switchOn("ONTOLOGY_LIVE_PRUNE_FIELDS")) {
+    const always = [...(t.primaryKey ?? []), t.timeProperty, t.titleProperty, ...[...rt.links.values()].flatMap((l) => (l.fromType === t.name ? (l.foreignKey?.from ?? []) : l.toType === t.name ? (l.foreignKey?.to ?? []) : []))];
+    base = pruneFields(base, spec.fieldsParam, s.map, props, [...o.fields, ...always.filter((x): x is string => !!x)]);
+  }
   // 只要合计：按整段日期汇总（标准动作声明了怎么改、来源里本来就有这个参数时）
   const agg = o.aggregate && spec?.aggregate && getPointer(base, spec.aggregate.param) !== undefined ? spec.aggregate : null;
   if (agg) base = setPointer(base, agg.param, agg.value);

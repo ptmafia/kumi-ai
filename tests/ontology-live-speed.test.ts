@@ -139,6 +139,17 @@ test("字段按需：不给要用的属性（交互式查询把整行给模型�
   assert.ok(g.length && g.every((q) => q.includes("metrics.conversions_value") && q.includes("metrics.clicks")), "GAQL 原样");
 });
 
+test("字段按需：主键、时间、标题与关系外键用到的属性即使写成数值类型也照样请求（不会因此丢行）", async () => {
+  const t = rt.types.get("ad_spend_daily")!;
+  const types = new Map(rt.types);
+  types.set("ad_spend_daily", { ...t, properties: t.properties.map((p) => (p.name === "campaign_id" ? { ...p, type: "number" as const } : p)) });
+  const r = await fetchLive(ctx, { ...rt, types } as never, "ad_spend_daily", { range: W7, sources: ["meta_insights"], fields: ["spend"], engine: true });
+  const f = fieldsOf(insightCalls()[0]);
+  assert.ok(f.includes("campaign_id"));
+  assert.ok(!f.includes("actions"));
+  assert.equal(r.rows.length, CAMPAIGNS * 7);
+});
+
 test("pruneFields：只去掉只被没用到的数值属性引用的字段；没被引用的字段、非数值属性的字段、带模板的列表都保留", () => {
   const props = [
     { name: "spend", type: "currency" },

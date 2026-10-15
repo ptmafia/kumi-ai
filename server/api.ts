@@ -1977,8 +1977,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 select: { id: true, lane: true, parentRunId: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, cost: true, credits: true },
               })).filter((x) => laneConversation(x.lane) !== undefined) as { id: string; parentRunId: string | null }[],
             ).get(r.id);
+        // queued：排队中的运行开始要用的请求与发起人（server/engine/run-queue.ts），内部数据，不对外
+        const { queued: _queued, ...row } = r;
         return send(res, {
-          ...r,
+          ...row,
           ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (

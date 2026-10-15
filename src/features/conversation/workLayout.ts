@@ -19,9 +19,9 @@
  */
 import type { Step, StepStatus, Turn, TurnItem } from "./types";
 import { isFetchTool } from "../../../shared/final-answer";
-import { plainHumanText } from "../../../shared/human-text";
+import { offLanguage, plainHumanText } from "../../../shared/human-text";
 import { isInternalNotice } from "./serverText";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { implementationLeaks } from "../../../shared/implementation-leak";
 
 export type WorkRow = {
@@ -266,7 +266,8 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   for (const r of rows) {
     // 过程话露了实现细节：卡片上写步骤的人话标签（「执行命令」「搜索资产」），原话收进这一行的详情
     // 还在写的一句也查（写到一半就露了的不先闪出来，稳定性反馈 I5）：还没有步骤时先写「正在处理」，写完、步骤到了再换成步骤名
-    if (r.text !== null && (r.steps.length || r.streaming) && implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "", process: true }).length) {
+    // 过程话的语言和界面语言不一致（中文界面里的英文句子，演示主线缺陷 7）：同样改写步骤的人话标签
+    if (r.text !== null && (r.steps.length || r.streaming) && (offLanguage(r.text, locale()) || implementationLeaks(r.text, { tools: r.steps.map((x) => x.toolName), question: turn.user?.text ?? "", process: true }).length)) {
       r.raw = r.text;
       r.text = r.steps[0]?.name ?? t("正在处理");
     }

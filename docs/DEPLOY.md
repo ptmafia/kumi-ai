@@ -117,6 +117,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（内部：不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产环境 `trial`，其他环境 `internal` |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | 海外（`KUMI_REGION=global`）的银行卡付款。**不设 = 打桩**：「去付款」打开 Kumi 自己的测试付款页，不发生任何收款（本地开发、测试、走查的默认）。`sk_test_…` = Stripe test mode；`sk_live_…` 只有 `NODE_ENV=production` 且 `BILLING_LIVE=1` 时接受，否则启动报错。配了密钥必须同时配 webhook 签名密钥（`whsec_…`）。见下文「Stripe」 |
 | `BILLING_LIVE` | 设为 `1` 才允许 live 密钥（只在生产）。上线收款前的最后一个开关 |
+| `BILLING_FAKE_ALLOWED` | 生产环境（`NODE_ENV=production`）没配 Stripe 时默认**不开放打桩**：发起付款提示「线上付款还没有开通」，`/api/billing/stripe/webhook` 与模拟付款页返回 404。只有预发环境要演示付款流程时设为 `1`。打桩的 webhook 签名密钥是进程内随机值，外部无法伪造事件 |
 | `STRIPE_PORTAL_CONFIGURATION` | 可选：Customer Portal 的配置 id（`bpc_…`）；不设用 Stripe 后台的默认配置 |
 | `BILLING_BANK_ACCOUNT_CN` / `BILLING_BANK_ACCOUNT_JP` | 线下收款账户（JSON：`{"name":"户名","bank":"开户行","account":"账号","branch":"支行 / 支店（可选）","type":"普通 / 当座（可选）"}`），印在付款通知书上；没配时通知书写「请联系我们获取收款账户」 |
 | `JP_INVOICE_REGISTRATION_NO` | 日本適格請求書発行事業者の登録番号（`T` + 13 位），印在日元账单上 |

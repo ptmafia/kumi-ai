@@ -191,7 +191,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
               key={p.id}
               icon={<KIND_ICON.provider />}
               name={p.name}
-              description={{ text: `${p.data?.model ?? ""} · ${p.data?.baseUrl ?? ""}`, tone: "muted", mono: true }}
+              // 接口地址只给所有者看（非所有者拿到的数据里没有它，界面扫描 M3）
+              description={{ text: [p.data?.model, p.data?.baseUrl].filter(Boolean).join(" · "), tone: "muted", mono: true }}
               pills={[...(p.id === defaultProvider?.id ? [{ tone: "ok" as const, icon: "check" as const, label: t("默认模型") }] : []), ...providerPills(p, { withProtocol: false })]}
               usage={providerUsageText(p, data.resources, p.id === kumiProviderId)}
               primary={

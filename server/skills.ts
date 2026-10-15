@@ -16,6 +16,31 @@ import {
 import type { SkillConfig } from "../shared/types";
 import { repo } from "./db/data-source.ts";
 import { purgeAsset } from "./assets/repo";
+import { BUILTIN_SKILL_FILES } from "./engine/builtin-skills.generated";
+
+/**
+ * 平台内置技能不落库（走查 2026-10-15 P3-6）：运行时用构建时内嵌的一份（builtin-skills.generated.ts），id 是 builtin:<名字>。
+ * 这个前缀不会与资产 id 撞（资产 id 由 store 生成，不含冒号），按 id 查资源（resource()）查不到——内置技能不能被绑定、分享或删除。
+ */
+export const BUILTIN_SKILL_ID_PREFIX = "builtin:";
+const builtinFilesOf = (sid: string): Record<string, string> | undefined => {
+  const name = sid.slice(BUILTIN_SKILL_ID_PREFIX.length);
+  return Object.hasOwn(BUILTIN_SKILL_FILES, name) ? BUILTIN_SKILL_FILES[name] : undefined;
+};
+const builtinConfigs = new Map<string, SkillConfig>();
+/** 内置技能的配置（与上传技能同一套解析与校验：打成 ZIP 走 unpackSkill；按名字缓存，内嵌文件进程内不变）。没有这个内置技能返回 undefined */
+export function builtinSkillConfig(name: string): SkillConfig | undefined {
+  const files = builtinFilesOf(BUILTIN_SKILL_ID_PREFIX + name);
+  if (!files) return undefined;
+  let cfg = builtinConfigs.get(name);
+  if (!cfg) {
+    const zipped: Record<string, Uint8Array> = {};
+    for (const [p, c] of Object.entries(files)) zipped[`${name}/${p}`] = Buffer.from(c, "utf8");
+    const { meta, files: unpacked } = unpackSkill(`${name}.zip`, zipSync(zipped));
+    builtinConfigs.set(name, (cfg = skillConfigOf(meta, unpacked, { builtin: true })));
+  }
+  return cfg;
+}
 
 export function safePath(path: string) {
   const p = path.replaceAll("\\", "/");
@@ -284,6 +309,12 @@ export async function saveSkillFiles(
   return { resource: r, replaced: true };
 }
 export async function skillFile(ctx: Context, sid: string, path: string) {
+  if (sid.startsWith(BUILTIN_SKILL_ID_PREFIX)) {
+    const files = builtinFilesOf(sid);
+    const p = safePath(path);
+    if (!files || !Object.hasOwn(files, p)) fail(404, "技能文件不存在");
+    return { bytes: Buffer.from(files![p], "utf8"), type: media(p) };
+  }
   const s = await resource(ctx, sid, "skill");
   const p = safePath(path);
   const f = s.data.files.find((x: any) => x.path === p);

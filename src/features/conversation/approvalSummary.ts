@@ -191,9 +191,13 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
     const name = str(a.name);
     const id = str(a.id);
     const update = !!id && resources.some((r) => r.kind === "mcp" && r.id === id);
+    // 没带 id、同一地址已有连接：服务端更新那个连接、名字不变（mcp-build-tools.ts save_mcp），卡上照实写
+    const url = str(a.url).trim();
+    const sameUrl = !id && url ? resources.find((r) => r.kind === "mcp" && String(r.data?.url ?? "").trim() === url) : undefined;
     const auth = str(a.auth);
     const authText = auth === "oauth" ? t("OAuth 登录授权") : auth === "bearer" ? t("密钥（之后在 MCP 连接页面填）") : t("不需要");
-    return { title: update ? t("更新 MCP 连接「{name}」", { name }) : t("新建 MCP 连接「{name}」", { name }), facts: [t("地址：{url}", { url: str(a.url) }), t("授权方式：{auth}", { auth: authText }), str(a.description)].filter(Boolean), code: [] };
+    const title = sameUrl ? t("更新已有 MCP 连接「{name}」（同一地址，不新建、不改名）", { name: sameUrl.name }) : update ? t("更新 MCP 连接「{name}」", { name }) : t("新建 MCP 连接「{name}」", { name });
+    return { title, facts: [t("地址：{url}", { url: str(a.url) }), t("授权方式：{auth}", { auth: authText }), str(a.description)].filter(Boolean), code: [] };
   },
   enable_mcp_tools: (a, resources) => {
     const tools = Array.isArray(a.tools) ? (a.tools as unknown[]).map(String) : [];

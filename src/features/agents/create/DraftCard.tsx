@@ -161,7 +161,7 @@ export function DraftCard({
                     type="button"
                     aria-label={t("移除「{name}」", { name })}
                     onClick={() => onChange(toggleCapability(card, ref))}
-                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
+                    className="relative hit-area inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
                   >
                     <X aria-hidden className="size-3" />
                   </button>
@@ -187,7 +187,7 @@ export function DraftCard({
                     aria-label={t("添加「{name}」", { name })}
                     title={[KIND_TITLE[ref.kind], reason, t("适合这个 Agent，但描述里没提到，所以没有默认选上；点一下加上。")].filter(Boolean).join(" · ")}
                     onClick={() => onChange(toggleCapability(card, ref))}
-                    className="inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2.5 text-caption text-ink-2 outline-none hover:bg-hover focus-visible:shadow-focus"
+                    className="relative hit-area inline-flex h-7 max-w-full min-w-0 items-center gap-1 rounded-full border border-dashed border-border-strong bg-transparent px-2.5 text-caption text-ink-2 outline-none hover:bg-hover focus-visible:shadow-focus"
                   >
                     <Plus aria-hidden className="size-3 shrink-0" />
                     <Icon aria-hidden className="size-3.5 shrink-0" />

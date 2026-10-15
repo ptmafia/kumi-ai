@@ -9,8 +9,14 @@ const props: PropLite[] = [
 ];
 
 test("前置条件：比较、或者连起来的取值、没填 / 已填；认不出来是 null", () => {
-  assert.equal(preconditionSentence("status != 'paused'", props, "zh"), "只在状态不是 paused 时才能执行");
-  assert.equal(preconditionSentence("status == 'active' || status == 'enabled'", props, "zh"), "只在状态是 active、enabled 之一时才能执行");
+  // 状态类属性的平台原值写成人话（界面扫描 M8），中文、日文加「」
+  assert.equal(preconditionSentence("status != 'paused'", props, "zh"), "只在状态不是「已暂停」时才能执行");
+  assert.equal(preconditionSentence("status == 'active' || status == 'enabled'", props, "zh"), "只在状态是「投放中」时才能执行", "active / enabled 是同一个说法：去重");
+  assert.equal(preconditionSentence("status == 'paused' || status == 'archived'", props, "zh"), "只在状态是「已暂停」、「已归档」之一时才能执行");
+  assert.equal(preconditionSentence("status != 'paused'", props, "en"), "Only when 状态 isn't Paused");
+  assert.equal(preconditionSentence("status == 'paused'", props, "ja"), "状态が「停止中」のときだけ実行できます");
+  // 不认识的值、不是状态类的属性：原样
+  assert.equal(preconditionSentence("status == 'learning'", props, "zh"), "只在状态是 learning 时才能执行");
   assert.equal(preconditionSentence("daily_budget != null", props, "zh"), "只在日预算已填时才能执行");
   assert.equal(preconditionSentence("daily_budget > 1000", props, "en"), "Only when 日预算 is over 1,000");
   assert.equal(preconditionSentence("abs(daily_budget) > 1", props, "zh"), null);

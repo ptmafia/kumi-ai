@@ -50,14 +50,14 @@ export function StarterChips({ id, starters, onChange, error, emptyHint, readOnl
             />
           ) : (
             <span key={i} className="inline-flex h-7 max-w-full min-w-0 items-center rounded-full border border-border-strong bg-surface text-caption text-ink-2">
-              <button type="button" title={t("点一下修改")} onClick={() => setEditing(i)} className="min-w-0 truncate rounded-full py-1 pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus">
-                {s}
+              <button type="button" title={t("点一下修改")} onClick={() => setEditing(i)} className="relative hit-area flex min-w-0 rounded-full py-1 pr-1 pl-2.5 text-left outline-none focus-visible:shadow-focus">
+                <span className="min-w-0 truncate">{s}</span>
               </button>
               <button
                 type="button"
                 aria-label={t("删除开场问题 {n}", { n: i + 1 })}
                 onClick={() => onChange(starters.filter((_, j) => j !== i))}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
+                className="relative hit-area inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
               >
                 <X aria-hidden className="size-3" />
               </button>

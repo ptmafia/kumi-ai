@@ -72,7 +72,9 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `MAX_CONCURRENT_RUNS` | 12 | 每个实例同时在途的运行数 |
-| `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的运行数（一个租户不能占满实例） |
+| `MAX_RUNS_PER_WORKSPACE` | 实例上限的一半 | 每个工作空间在每个实例上同时在途的**顶层**运行数（一个租户不能占满实例）。顶层运行 = 会话消息、按时间的自动化、自动规则的分析、评估、应用里调 Agent 等；子 Agent（call_agent）与临时子任务只占实例名额、不占工作空间名额；排队中的运行不占名额 |
+| `MAX_QUEUED_PER_WORKSPACE` | 20 | 名额满时，会话页发的消息与自动化不再 429，而是排队（`runs.status = queued`，界面显示「排队中，前面还有 N 个」，有空位按先后自动开始，刷新、重启都不丢；多实例下任意实例有空位就认领，同一条只开始一次）。每个工作空间最多排这么多，再多才拒绝（429，`code: queue_full`，首页带来的空会话会撤掉、输入留在输入框）。外部 API、评估等其他入口名额满时照旧 429 + `Retry-After` |
+| `RUN_QUEUE_POLL_MS` | 2000 | 定时检查队列的间隔（运行结束释放名额时会立即检查一次，这个只兜底子运行释放名额、别的实例的运行结束等情况） |
 | `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
@@ -215,6 +217,11 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` | 60000 | 指标计算（`compute_metric`、应用的 `metric`）取实时数据的总时长。这一步界面本来就会提示「比较慢，可以先去做别的」；Meta insights 带 actions / action_values 时一页常要 10–20 秒，20 秒只够取第一页 |
 | `ONTOLOGY_LIVE_CONCURRENCY` | 4 | 带日期的来源把日期范围切块后，每个来源同时取几块（1–16；块里的游标翻页仍串行）。调高前看平台限流：Meta 按广告账户的调用分数、Google Ads 按开发者令牌的日配额；Shopify 的标准动作按查询成本限流，固定 1 |
 | `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 | 指标计算一次最多取多少行（只进引擎聚合、不进模型上下文；例如 300 个活动 × 30 天 = 9,000 行 campaign × 天）。交互式查询固定 1,000 条 |
+| `ONTOLOGY_LIVE_CACHE_TTL_MS` | 120000 | 实时结果短期缓存：同一工作空间、同一个人、同一个查询在这段时间内直接复用（同时来的同样查询合并成一次）；结果带「数据取于 N 秒前」。不完整的结果不缓存；任何集成写动作（含本体动作）前后清掉这个工作空间的缓存。缓存在进程内存里，多实例部署时各实例各一份。`0` = 不缓存 |
+| `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` | 60000 | 日期范围含今天时缓存多久（今天的数还在变；不超过上一项） |
+| `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一工作空间对同一个集成同时在途的实时取数调用上限（1–32；缓存没命中、几个问题同时来时不一起打爆平台）。平台限流（429、Meta 的 code 4/17/32/613/80000–80014）后这个集成退避 1/2/4/8 秒再发，成功一次清零 |
+| `ONTOLOGY_LIVE_PRUNE_FIELDS` | 1 | 字段按需：指标计算只请求用得到的字段（只要花费时 Meta insights 不带 actions / action_values）。`0` = 关掉，回到请求全部字段 |
+| `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 | 逐日取数按页数切块：Meta insights 一块尽量一页（500 行）取完，按这个来源上次每天多少行估块数。`0` = 关掉，回到按天 / 按并发切块 |
 | `DNS_LOOKUP_TIMEOUT_MS` | 10000 | 出站请求的 DNS 解析上限 |
 | `PUBLISH_LOCK_WAIT_MS` | 120000 | 同一应用正在别处发布时最多等多久 |
 | `EVAL_CONCURRENCY` / `EVAL_STALE_MS` / `EVAL_RETRY_BACKOFF_MS` | 3 / 180000 / 30000 | 评估：每个实例同时执行的条目数 / 卡住多久重新排队（别的实例崩溃时；本实例重启后自己遗留的条目启动时立即重新排队，不等它）/ 运行并发满或排空时延后多久 |
@@ -294,6 +301,7 @@ Kubernetes 示例见 [`deploy/k8s/kumi.yaml`](../deploy/k8s/kumi.yaml)（Statefu
 | `kumi_runs_in_flight` / `kumi_runs_max` | 在途运行与上限（接近上限就该扩容） |
 | `kumi_runs_finished_total{status}` | 运行结束计数（关注 `failed`、`interrupted`） |
 | `kumi_runs_rejected_total{reason}` | 因实例 / 工作空间上限被拒（429） |
+| `kumi_runs_queued_total` | 因名额满排进队列的运行（会话消息、自动化）；排队数到上限的拒绝不在这里，看 HTTP 429 |
 | `kumi_runs_taken_over_total` / `kumi_runs_reclaimed_total` / `kumi_heartbeat_failures_total` | 失联实例的运行被接着跑 / 接不上而中断；数据库可用性 |
 | `kumi_instance_id_conflicts_total` | 同一个 `INSTANCE_ID` 另有活进程（应为 0；不为 0 说明有进程没设唯一的 `INSTANCE_ID`） |
 | `kumi_billing_meter_duplicates_total{managed}` | 计量去重命中：同一个模型请求已经记过（崩溃恢复后重发、多实例同时写），这次不再记、不再扣。崩溃后真实重发的上游请求也计在这里——上游收了两次，用户只扣一次，差额由平台承担；持续走高说明重启 / 接管频繁 |

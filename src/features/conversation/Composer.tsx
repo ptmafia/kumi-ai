@@ -182,6 +182,13 @@ type Popup =
 
 export function Composer(p: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // 自动聚焦时光标放到末尾：从别处进来带着草稿时接着往后写，而不是停在第一个字前面
+  useEffect(() => {
+    const el = ref.current;
+    if (p.autoFocus && el && document.activeElement === el) el.setSelectionRange(el.value.length, el.value.length);
+    // 只在挂载时处理一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const fileInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -531,6 +538,11 @@ export function Composer(p: Props) {
         value={text}
         disabled={readonly}
         autoFocus={p.autoFocus}
+        onFocus={(e) => {
+          // 程序聚焦（自动聚焦、从别处跳回来）时光标停在第一个字前：挪到末尾。点击聚焦随后由鼠标定位，不受影响
+          const el = e.currentTarget;
+          if (el.value && el.selectionStart === 0 && el.selectionEnd === 0) el.setSelectionRange(el.value.length, el.value.length);
+        }}
         aria-label={t("发送给 Agent 的消息")}
         aria-expanded={inlinePicker ? true : undefined}
         placeholder={readonly ? p.readonlyText : chosen ? chipPlaceholder(chosen.command, !!formSchema) : p.placeholder}
@@ -703,9 +715,9 @@ export function Composer(p: Props) {
               type="button"
               onClick={toggleSendKey}
               title={t("点击切换发送键")}
-              className="hidden min-w-0 shrink truncate rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:block"
+              className="relative hit-area hidden min-w-0 shrink rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:flex"
             >
-              {hint}
+              <span className="min-w-0 truncate">{hint}</span>
             </button>
           ) : (
             <span className={cn("min-w-0 shrink truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")} title={hint}>
@@ -912,7 +924,7 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
 
 /** 标签的外观（命令、引用、附件共用）：同样的高度、圆角、边框、字号；可移除 */
 const CHIP = "inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border pr-1 pl-2 text-caption";
-const CHIP_X = "flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+const CHIP_X = "relative hit-area flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 /** 选定的 / 技能或模板：图标 + /名字；没绑定的技能标「本次临时使用」；带参数的模板可以打开表单 */
 function CommandChip({ command, onEdit, onRemove }: { command: SlashCommand; onEdit?: () => void; onRemove?: () => void }) {

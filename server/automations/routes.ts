@@ -18,7 +18,7 @@ import { listAssets } from "../assets/repo";
 import { atLeast, type Level } from "../assets/acl";
 import { sharingOf } from "../assets/repo";
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
-import { ruleSentence, type RuleRunDetail } from "../../shared/ontology/rules.ts";
+import { ruleConditionText, ruleSentence, type RuleRunDetail } from "../../shared/ontology/rules.ts";
 import type { AutomationAttention, AutomationCounts, AutomationDetail, AutomationList, AutomationListItem, AutomationRestricted, AutomationRunBrief } from "../../shared/automations.ts";
 import {
   automationOrFail,
@@ -144,7 +144,7 @@ async function conditionItems(ctx: Context, locale: Locale, only?: string): Prom
       /* 句子拼不出来时用标题 */
     }
     // 句子开头的「每天 09:00 检查：」和时间那一列重复：去掉（三种语言都是「检查时间 + 冒号」开头）
-    const condition = sentence.replace(/^[^：:]{1,48}[：:]\s*/, "");
+    const condition = ruleConditionText(sentence);
     items.push({
       id: r.id,
       trigger: "condition",

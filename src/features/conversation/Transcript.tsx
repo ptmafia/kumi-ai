@@ -593,7 +593,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       ))}
       {canRegen && !lastTextId && (
         <div className="flex justify-start">
-          <button type="button" className="rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
+          <button type="button" className="relative hit-area rounded-xs px-1 text-caption text-ink-3 hover:bg-surface-2 hover:text-ink-2" onClick={() => cb.regenerate(t)}>
             {tr("重新生成")}
           </button>
         </div>

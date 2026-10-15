@@ -181,7 +181,7 @@ export function summaryRules(rt: OntologyRuntime | null, o: { reportGaps?: boole
     ...(rt && [...rt.types.values()].some((t) => t.owner) ? [msg("用户说「我负责的」时，query_objects 的 where 写 { \"owner\": \"me\" }；问某人负责的写他的名字。结果里 ownerName 是负责人。")] : []),
     // 改进建议（P1 E1）：有 report_ontology_gap 工具时才写（基准问题评估里没有）
     // 自动规则（P1 N7）：有 create_rule 时才写；不列出现有规则（会变，破坏提示缓存）
-    ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。")] : []),
+    ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。"), msg("用户给了规则的名字 / 标题时，原样写进 create_rule 的 title 并带 titleFromUser: true。")] : []),
     ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
     ];
 }

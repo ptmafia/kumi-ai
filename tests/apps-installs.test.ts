@@ -216,3 +216,14 @@ test("侧边栏固定的应用带菜单要的信息：来源、版本、可见�
   const theirs = (await apps.pinnedApps(b)).find((p) => p.ref === ref)!;
   assert.deepEqual({ visibility: theirs.visibility, canEdit: theirs.canEdit, mine: theirs.mine }, { visibility: "workspace", canEdit: false, mine: false }, "成员只能查看：没有编辑权，不是作者");
 });
+
+test("应用摘要带当前版本的发布时间（应用页等新版本在线上生效后再换，稳定性走查 P2-4）", async () => {
+  const before = Date.now();
+  const app = await publishTestApp(a, "published-at", { permissions: ["data.user"] });
+  const ref = apps.refOf(app.id);
+  await apps.install(a, ref, {});
+  // 应用详情（GET /apps/:ref）与目录用同一份摘要
+  const s = (await apps.catalog(a)).find((p) => p.ref === ref)!;
+  assert.equal(typeof s.publishedAt, "number");
+  assert.ok(s.publishedAt! >= before && s.publishedAt! <= Date.now(), String(s.publishedAt));
+});

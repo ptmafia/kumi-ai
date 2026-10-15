@@ -159,20 +159,45 @@ test("接入 MCP：save_mcp 确认后建连接 → list_mcp_tools 列工具与�
   const b = await buildOf(s.body.id);
   assert.deepEqual({ id: b.target?.id, name: b.target?.name, active: b.active }, { id: saved.mcp.id, name: "图表服务", active: true });
 
-  // 同一地址再存：更新，不重复建
+  // 同一地址再存（没带 id，换了个名字）：更新已有的连接、不重复建，也不悄悄改掉用户起的名字（走查 2026-10-15 P2-5）；
+  // 结果明确写「已更新已有的连接「图表服务」（未新建）」，让 Kumi 告诉用户
   model.setScript("kumi-n2", (i) => {
     if (!kumiTurn(i)) return { text: "标题" };
     turns.push(i);
-    if (!i.toolResults.length) return { calls: [{ id: "m4", name: "save_mcp", args: { name: "图表服务 2", url: ui.url, auth: "none" } }] };
+    if (!i.toolResults.length) return { calls: [{ id: "m4", name: "save_mcp", args: { name: "图表服务 2", url: `${ui.url} `, auth: "none", description: "新说明" } }] };
     return { text: "改好了" };
   });
   turns.length = 0;
-  await send(s.body.id, "改个名字");
+  await send(s.body.id, "再接一次图表服务");
   const again = resultOf(turns[1], 0);
   assert.equal(again.created, false);
+  assert.equal(again.updatedExisting, true);
   assert.equal(again.mcp.id, saved.mcp.id);
-  const mine = (await app.request("/resources")).body.filter((x: any) => x.kind === "mcp" && x.data?.url === ui.url);
+  assert.equal(again.mcp.name, "图表服务", "同一地址命中已有连接时不改名");
+  assert.match(again.notice, /已更新已有的连接「图表服务」（未新建）/);
+  assert.match(again.notice, /告诉用户/);
+  let mine = (await app.request("/resources")).body.filter((x: any) => x.kind === "mcp" && x.data?.url === ui.url);
   assert.equal(mine.length, 1);
+  assert.equal(mine[0].name, "图表服务");
+  assert.equal(mine[0].data.description, "新说明", "地址、授权方式、说明照常更新");
+  assert.deepEqual(mine[0].data.enabledTools, ["show_chart"], "已启用的工具不丢");
+  assert.equal((await buildOf(s.body.id)).target?.name, "图表服务");
+
+  // 明确改名（带 id）：照用户说的改
+  model.setScript("kumi-n2", (i) => {
+    if (!kumiTurn(i)) return { text: "标题" };
+    turns.push(i);
+    if (!i.toolResults.length) return { calls: [{ id: "m5", name: "save_mcp", args: { id: saved.mcp.id, name: "指标图表", url: ui.url, auth: "none" } }] };
+    return { text: "改好了" };
+  });
+  turns.length = 0;
+  await send(s.body.id, "把它改名叫指标图表");
+  const renamed = resultOf(turns[1], 0);
+  assert.equal(renamed.created, false);
+  assert.equal(renamed.mcp.name, "指标图表");
+  assert.equal(renamed.updatedExisting, undefined, "带 id 的修改不是「撞上同一地址」");
+  mine = (await app.request("/resources")).body.filter((x: any) => x.kind === "mcp" && x.data?.url === ui.url);
+  assert.deepEqual(mine.map((x: any) => x.name), ["指标图表"]);
 
   // 日常问答：没有这三件工具；Kumi 的有效配置带上了这个 MCP（按需加载）
   turns.length = 0;

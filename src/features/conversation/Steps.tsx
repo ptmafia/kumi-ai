@@ -63,7 +63,7 @@ export function StepRow({ step, defaultOpen = false, defaultRaw = false, showMod
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="-ml-2 flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
+        className="relative hit-area -ml-2 flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-ui text-ink-2 outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus"
       >
         <StatusDot status={step.status} />
         <span className="shrink-0 text-caption text-ink-3">{step.kindLabel}</span>
@@ -134,8 +134,8 @@ export function StepDetail({
         <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-3" data-step-assets>
           <span>{t("打开：")}</span>
           {assets.map((a) => (
-            <a key={a.id} href={stepAssetHref(a)} className="max-w-full truncate text-accent-ink underline-offset-2 hover:underline" data-step-asset={a.id}>
-              {a.name}
+            <a key={a.id} href={stepAssetHref(a)} className="relative hit-area inline-flex max-w-full min-w-0 text-accent-ink underline-offset-2 hover:underline" data-step-asset={a.id}>
+              <span className="min-w-0 truncate">{a.name}</span>
             </a>
           ))}
         </p>
@@ -154,7 +154,7 @@ export function StepDetail({
         type="button"
         aria-expanded={raw}
         onClick={() => setRaw(!raw)}
-        className="-ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+        className="relative hit-area -ml-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-0.5 text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
       >
         <ChevronRight className={cn("size-3 transition-transform duration-fast", raw && "rotate-90")} />
         {t("查看原始数据")}
@@ -260,7 +260,7 @@ export const StepGroup = memo(function StepGroup({
             type="button"
             aria-expanded={false}
             onClick={() => setExpanded(true)}
-            className="-ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
+            className="relative hit-area -ml-1.5 inline-flex max-w-full items-center gap-2 self-start rounded-md px-1.5 py-1 text-ui text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus"
           >
             {/* 摘要统一中性色：「N 个失败」与其他计数同色同字重，不让人以为整个运行失败了；失败标记与原因在展开后那一步上 */}
             <StatusDot status={stopped ? "stopped" : active ? "running" : "done"} neutral={!!sum.failed && !stopped && !active} />
@@ -272,7 +272,7 @@ export const StepGroup = memo(function StepGroup({
       <Collapse open={open}>
         <div className="flex flex-col gap-1">
           {!active && settled && (
-            <button type="button" onClick={() => setExpanded(false)} className="self-start text-caption text-ink-3 hover:text-ink-2">
+            <button type="button" onClick={() => setExpanded(false)} className="relative hit-area self-start text-caption text-ink-3 hover:text-ink-2">
               {t("收起步骤")}
             </button>
           )}

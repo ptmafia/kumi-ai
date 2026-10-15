@@ -398,7 +398,17 @@ async function listConfigResources(ctx: Context) {
   const { listAssets } = await import("./assets/repo");
   const { toResource } = await import("./store");
   const { summarizeResource } = await import("./resource-summary");
-  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource);
+  return (await withKumiAccess(ctx, await withHiddenRefs(ctx, (await listAssets(ctx, { kinds: CONFIG_LIST_KINDS, withData: true, pageContent: false })).map(toResource)))).map(summarizeResource).map((r) => withoutProviderEndpoint(ctx, r));
+}
+
+/**
+ * 模型连接的接口地址只给工作空间所有者（界面扫描 M3：查看者、成员在「模型连接」里看得到 http://127.0.0.1:端口/v1、第三方网关域名，
+ * 对他们没有用处）。只在给界面的出口（bootstrap、GET /resources、GET /resources/:id）去掉；运行时读连接走 resource()，不受影响。
+ */
+function withoutProviderEndpoint<T extends { kind: string; data?: unknown }>(ctx: Context, r: T): T {
+  if (r.kind !== "provider" || ctx.role === "owner" || ctx.system || !r.data || typeof r.data !== "object" || !("baseUrl" in (r.data as object))) return r;
+  const { baseUrl: _b, ...data } = r.data as Record<string, unknown>;
+  return { ...r, data };
 }
 
 /** bootstrap 的 settings（导出给测试：前端的内置技能条件按它算，tests/engine-app-creator.test.ts 校验与服务端一致） */
@@ -1053,7 +1063,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       if (method === "GET" && parts.length === 1)
         return send(res, await listConfigResources(ctx));
       if (method === "GET" && parts[1])
-        return send(res, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]);
+        return send(res, withoutProviderEndpoint(ctx, (await withHiddenRefs(ctx, [await resource(ctx, parts[1])]))[0]!));
       requireEdit(ctx);
       // 限定了 Agent 的 API Key 只能改自己范围内的 Agent，不能建 / 改 / 删其他资源
       if (ctx.agentScope?.length && !(method !== "POST" && parts[1] && ctx.agentScope.includes(parts[1]))) fail(403, "这个 API Key 不能修改这个资产");
@@ -1133,6 +1143,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           data.enabledTools = data.enabledTools.filter((x: string) =>
             names.has(x),
           );
+          // 按工具的确认方式只留服务现有的工具（与 server/mcp.ts saveMcpConnection 同一条）
+          data.toolApproval = Object.fromEntries(Object.entries(data.toolApproval ?? {}).filter(([k]) => names.has(k)));
         }
         // The OAuth envelope (tokens, client info, PKCE verifier) lives in the
         // same secret column as a bearer token. While a connection stays on
@@ -1893,7 +1905,9 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 ...extras,
               };
         const summary = runRequestSummary(request);
-        const runId = await dispatchRun(ctx, b.agentId ?? s.agentId, s.id, request);
+        // 名额满了排队（server/engine/run-queue.ts）：消息不丢，前端显示「排队中，前面还有 N 个」，有空位自动开始
+        const started = await runWithHarness(ctx, b.agentId ?? s.agentId, s.id, request, { queue: true });
+        const runId = started.runId;
         // 应用搭建里的会话（首页「新建应用」、会话页「+ → 做应用」）：第一条消息发出时登记「制作中」，名字是要做的应用（去掉入口预填）；
         // 登记失败不影响运行（参考 server/engine/apps/creation.ts 的创建入口）
         if (!b.skill && b.input) await registerAppBuildOnSend(ctx, s.id, s.name, b.input).catch((e) => console.warn("[apps] 登记制作中失败：" + (e instanceof Error ? e.message : String(e))));
@@ -1914,7 +1928,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         }
         // spec §15.2：运行已成功发起后，异步生成标题；不 await，失败只记日志
         if (provisional) void maybeGenerateTitle(ctx, s.id, s.agentId, summary, provisional);
-        return send(res, { runId }, 201);
+        return send(res, { runId, status: started.status, ...(started.position !== undefined ? { position: started.position } : {}) }, 201);
       }
     }
     if (parts[0] === "runs") {
@@ -1977,8 +1991,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
                 select: { id: true, lane: true, parentRunId: true, inputTokens: true, outputTokens: true, cacheReadTokens: true, cacheWriteTokens: true, cost: true, credits: true },
               })).filter((x) => laneConversation(x.lane) !== undefined) as { id: string; parentRunId: string | null }[],
             ).get(r.id);
+        // queued：排队中的运行开始要用的请求与发起人（server/engine/run-queue.ts），内部数据，不对外
+        const { queued: _queued, ...row } = r;
         return send(res, {
-          ...r,
+          ...row,
           ...(subagents ? { subagents } : {}),
           snapshot: JSON.parse(r.snapshot),
           actions: (

@@ -20,6 +20,7 @@ import { isOntologyPublishedData } from "../../../shared/ontology/build/publishe
 import { ASSET_KIND_LABEL, assetKind, type Asset } from "../assets/model";
 import { go } from "@/app/useRoute";
 import { t } from "@/lib/i18n";
+import { reopenPreviewMessage } from "@/features/ui-host/PreviewLive";
 
 /** 渲染工具卡片时需要的这一轮上下文 */
 export type StepCardEnv = {
@@ -120,7 +121,8 @@ export const TOOL_CARDS: Record<string, (s: Step, env: StepCardEnv) => ReactNode
             ...(s.preview!.appHandle ? { appPreview: s.preview!.appHandle } : {}),
             // 心跳保活与预览暂停时的说明页（走查 s4c）；「重新打开预览」= 在会话里请 Kumi 重新启动
             ...(s.preview!.statusHandle ? { previewStatus: s.preview!.statusHandle } : {}),
-            ...(env.ask ? { reopenPreview: () => env.ask!(t("预览打不开了：请重新启动预览服务（项目不在了就重新准备好），然后再打开预览。")) } : {}),
+            // 回收时先从源码快照恢复项目（PreviewLive），恢复了就明确告诉 Kumi 不要重写
+            ...(env.ask ? { reopenPreview: (restored: boolean) => env.ask!(reopenPreviewMessage(restored)) } : {}),
           })
         }
         onClose={env.closeArtifact}

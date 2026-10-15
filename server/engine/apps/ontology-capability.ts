@@ -105,7 +105,10 @@ async function appOntology(c: InvokeContext): Promise<AppOntology> {
   if (!reads.length) {
     const declared = c.app.manifest.ontology?.use?.[0];
     if (!declared) throw new ApiError(403, msg("应用没有在 kumi-app.json 里声明 ontology.use，不能读取本体"), { code: "permission_denied" });
-    throw new ApiError(403, msg("应用没有获得「{scope}」权限"), { params: { scope: scopeLabel(`ontology.read:${declared}`, c.app.manifest) }, code: "permission_denied" });
+    // 权限名按请求语言（稳定性走查 P3-3）；details 与能力入口的权限拒绝同形，宿主据此给「授予并重新加载」
+    const scope = `ontology.read:${declared}`;
+    const label = scopeLabel(scope, c.app.manifest, c.locale ?? "zh");
+    throw new ApiError(403, msg("应用没有获得「{scope}」权限"), { params: { scope: label }, code: "permission_denied", details: { scope, label, declared: c.app.manifest.permissions.includes(scope) } });
   }
   const user = asUser(c.ctx);
   const ids: string[] = [];

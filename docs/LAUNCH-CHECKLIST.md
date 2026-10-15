@@ -28,6 +28,12 @@
 
 **重新部署执行服务 Worker（2026-10-14，安全复审 O）**：桥接 Worker 给预览的 HTML 响应加了 `Content-Security-Policy: connect-src 'self'`（`withPreviewPolicy`，[APPS.md](APPS.md)「预览里的 SDK」的「出网」）。线上 Worker 是旧版时预览照常工作、只是没有这条限制。按上面第 2 步重新部署后：打开一次应用预览，浏览器开发者工具里预览页面的响应头应带这条 CSP，页面里 `fetch("https://example.com")` 被拦下。
 
+**重新部署执行服务 Worker（2026-10-15，稳定性 P1-2：预览开着约 2 分钟就被回收）**：`sandbox/cloudflare-executor` 修了空闲回收时长（每个 Durable Object 实例都设、失败重试，`src/container.js`），并加了续期接口 `/env/keepalive`（[SANDBOX.md](SANDBOX.md)「空闲回收与续期」）。**不重新部署时**：Kumi 发现 `/env/keepalive` 回 404，自动退回旧探测（服务端日志 warn「执行服务不支持续期」，每 10 分钟重试一次新接口），预览照样约 2 分钟就被回收；回收后对这个预览只探测一次、不再每分钟拉起空容器；「重新打开预览」仍会先从源码快照还原项目（这部分在 Kumi 服务端，不依赖 Worker）。部署步骤（顺序不能反：先 Worker、后验证，Kumi 服务端不用改配置、不用重启）：
+1. `cd sandbox/cloudflare-executor && npm install && npx wrangler deploy`（本机要有 Docker；镜像没变时只更新 Worker 代码，容器会滚动替换几分钟，期间命令可能被中断，等 Containers 控制台里实例都 healthy）。`EXECUTOR_TOKEN` 不用重设。
+2. 验证新接口（替换成 `.env` 里的地址与 Token）：`curl -s -X POST "$CF_SANDBOX_URL/env/keepalive" -H "Authorization: Bearer $CF_SANDBOX_TOKEN" -H 'content-type: application/json' -d '{"key":"probe/none"}'` 应返回 `{"status":"gone","timeoutApplied":false}`（不存在的沙箱，不会新建容器）；旧版会回 404 `envId 不存在`。
+3. 验证保活：在一个会话里让 Kumi 起一个预览，保持页面在前台 **15 分钟以上**，预览一直可用、不出现「预览已暂停」；服务端日志不再有「执行服务不支持续期」（部署前已记住「不支持」的实例最多 10 分钟后自动用上新接口）。Worker 日志（`npx wrangler tail`）里不应出现「设置容器空闲回收时长失败」，出现说明平台拒绝了设置，要看具体原因。
+4. 验证回收行为：关掉预览、离开页面 **12 分钟以上**再回来打开预览卡片，应显示「预览已暂停」；点「重新打开预览」后项目源码从快照还原，Kumi 只重启服务（会话里的消息写明「源码已从快照恢复…不要重写代码」）。
+
 **执行服务只剩平台托管（2026-10-12）**：E2B 与自建执行服务已删除，`CF_SANDBOX_URL` / `CF_SANDBOX_TOKEN` 是唯一的执行服务，所有工作空间继承（工作空间里只读）。没配就是所有工作空间都没有沙箱，上线前必须配好。已有库跑迁移 `1758000052000-SandboxPlatformOnly` 会删掉 `session_sandboxes` 与 `workspaces.secret`（存过的 E2B Key / 自建 Token 不再保留）。
 - **出站白名单（待定）**：容器启动时 `enableInternet: true`，沙箱能访问任意外网地址、没有白名单（见 [SANDBOX.md](SANDBOX.md)「网络」）。上线前决定是否在桥接 Worker 里加出站限制（例如只放行 npm / PyPI 等包源与客户明确需要的域名），或者接受现状并写进对客户的说明。
 
@@ -102,7 +108,7 @@
 | 运行计时器 | `server/engine/wiring.ts` 的 `armTimeout` / 看门狗用 `setTimeout`，21600000 ms 在 2³¹ 以内；到点先扣掉等你的时间再判断 | 够，不用改 |
 | 实例心跳与租约 | `server/engine/instance.ts` 每 15 秒刷新 `heartbeatAt`，失联 60 秒才被别的实例回收，与运行长短无关 | 够 |
 | SSE / 长连接 | `server/api.ts` 定时发 `: ping`；`keepAliveTimeout` 65 秒；断线后前端按游标续上 | 够；**负载均衡 / 反向代理的空闲超时要 ≥ 心跳间隔**（Nginx `proxy_read_timeout`、ALB idle timeout 默认 60 秒，保持默认即可，别调低） |
-| 沙箱（平台托管，唯一的执行服务） | 容器无操作 10 分钟（`INACTIVITY_MS`）休眠，休眠后磁盘不保留；执行器没有续期接口（原来给 E2B 用的运行期续期定时器已随 E2B 删除） | **待做**：执行器 Worker 加 `POST /env/keepalive`（调用 `setInactivityTimeout` 延长或保持容器），服务端在运行期间定时调它（间隔取休眠时间的一半）；做之前，长任务若中途 10 分钟以上不碰沙箱（长时间思考、等你回答），沙箱里的文件可能丢。续期期间沙箱分钟照计（`SANDBOX_METER_IDLE_MS` 要同步看） |
+| 沙箱（平台托管，唯一的执行服务） | 容器无操作 10 分钟（`INACTIVITY_MS`）休眠，休眠后磁盘不保留；执行器已有续期接口 `POST /env/keepalive`（2026-10-15，目前只有预览心跳在用；原来给 E2B 用的运行期续期定时器已随 E2B 删除） | **待做**：服务端在运行期间也定时调 `keepaliveSessionSandbox`（`server/engine/sandbox.ts`，间隔取休眠时间的一半）；做之前，长任务若中途 10 分钟以上不碰沙箱（长时间思考、等你回答），沙箱里的文件可能丢。续期期间沙箱分钟照计（`SANDBOX_METER_IDLE_MS` 要同步看） |
 | 单条命令 | `bash` 工具单条命令上限 15 分钟（`SANDBOX_EXEC_MAX_TIMEOUT_MS`），与运行上限无关 | 够；长处理拆成多条命令 |
 | API Key 运行 | 与界面同一条运行链路，异步：`POST /sessions/:id/runs` 立即返回 runId，调用方轮询或订阅事件；没有同步等待的接口 | 够；调用方的 HTTP 客户端不需要长超时 |
 | 评估运行 | `server/evals/service.ts` 每条用例等到 Agent 的运行时间上限 + 30 秒 | 一批用例最长可能等很久：**上线前考虑给评估单独的上限**（例如每条 15 分钟），或评估时覆盖运行限制 |
@@ -122,7 +128,8 @@
 ## 14. 本体：实时查询、真实平台与真实模型
 
 - 实时查询上限：现在交互式每次查询最多 1,000 条、20 秒，指标计算最多 20,000 条、60 秒（`ONTOLOGY_LIVE_*`），带日期的来源每个来源 4 路并行；每个来源最多调 `ceil(分到的条数 ÷ 页大小) + 块数 − 1` 次（交互式不超过 25、指标不超过 400），超出标「已截断」并写明原因。上线定价时按套餐定这几个数；用真实店铺压一次「双 11 订单超过 1,000 条」，确认截断提示和回答里的「只算了前 1,000 条」。
-- 真实平台：走查与测试只用本地假平台（`tests/helpers/fake-ad-platforms.ts`）。上线前用真实的 Meta、Google Ads、Shopify、GA4 账号各跑一次首次使用旅程（README「本体 → 第一次使用怎么走」）：标准读动作、分页、币种、时区、单次响应过大时的自动拆小（日期二分、页大小减半）；数据包落地前把设计 §2.5 列的未核实项（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。
+- 实时取数缓存与限流（2026-10-15）：缓存（`ONTOLOGY_LIVE_CACHE_TTL_MS`，默认 120 秒）与按平台限流（`ONTOLOGY_LIVE_PLATFORM_CONCURRENCY`，默认 6）都在进程内存里；多实例部署前改成共享存储（或按工作空间粘到同一实例），否则写动作只清本实例的缓存、限流按实例各算。用真实 Meta 大账户核一次按页数切块（500 行一页）与字段按需后的耗时、单页响应大小。
+- 真实平台：走查与测试只用本地假平台（`tests/helpers/fake-ad-platforms.ts`）。上线前用真实的 Meta、Google Ads、Shopify、GA4 账号各跑一次首次使用旅程（`scripts/ontology-journey-walkthrough.mjs` 的 12 步，逐步说明见 [product-review/2026-10-10-acceptance.md](product-review/2026-10-10-acceptance.md)）：标准读动作、分页、币种、时区、单次响应过大时的自动拆小（日期二分、页大小减半）；数据包落地前把设计 §2.5 列的未核实项（Meta `url_tags`、Shopify 新归因字段等）按官方文档核完。
 - 真实模型：走查里的模型是脚本。上线前用真实模型复核：`resolve_entity` 唯一精确命中时直接用、回答里写明选了哪个（不追问）；回答里的指标数字能被「指标口径一致」认出来（回答文本匹配规则是按脚本回答写的，计划 M1-8 遗留）；动作只在确认后执行。
 - 个人信息：走查断言服务器日志里没有假 Shopify 订单里的邮箱；接真实店铺后再查一次日志、会话记录与导出的 CSV 都是打码后的值。
 
@@ -137,7 +144,7 @@
 
 本体的上线待办集中在这里，细节见上面第 13–15 节。
 
-- **非开发人员实测（人工验收）**：找一位不写代码的营销同事，在真实账号上从空工作空间按 README「本体 → 第一次使用怎么走」走到问出「双 11 各渠道 ROAS」，记录用时（设计要求人工 ≤ 2 小时）、卡住的地方和要想一下才知道下一步的地方。脚本走查（`scripts/ontology-journey-walkthrough.mjs`）是 12 步、约 36 次点击、8 个决定（去掉把本体绑定给 Agent 那一步后），没算等待和阅读。
+- **非开发人员实测（人工验收）**：找一位不写代码的营销同事，在真实账号上从空工作空间按 `scripts/ontology-journey-walkthrough.mjs` 的 12 步，逐步说明见 [product-review/2026-10-10-acceptance.md](product-review/2026-10-10-acceptance.md)走到问出「双 11 各渠道 ROAS」，记录用时（设计要求人工 ≤ 2 小时）、卡住的地方和要想一下才知道下一步的地方。脚本走查（`scripts/ontology-journey-walkthrough.mjs`）是 12 步、约 36 次点击、8 个决定（去掉把本体绑定给 Agent 那一步后），没算等待和阅读。
 - **真实模型跑一次搭建对话**：走查里 Kumi 的本体搭建模式和「投放分析」都是脚本模型。上线前用真实模型各跑一次：同一个搭建对话里接入数据、建集成、等用户连接后继续；`apply_platform_pack` 的变更原样交给 `save_ontology`（d63bc87a 起带 `id` / `group` 也接受）；请用户上传、预览、导入；回答里遇到「双 11 还没开始」这类未来日期时照实说，不硬算。
 - **真实平台**：第 14 节。Shopify 的 Client ID / Client Secret 对营销人员是陌生词：上线前在集成详情的第 1 步补上真实后台的路径说明（Shopify 后台 → 设置 → 应用 → 开发应用），并考虑「发给店铺管理员代办」的转发说明；连接成功后要不要再点「发布」集成，按真实用户反馈再定。
 - **个人信息加密存储**：第 15 节，上线前必须做。
@@ -172,7 +179,7 @@ P1（分群、负责人、写广告平台与主管评审、自动规则、应用
   - 上游地址：Moonshot 用中国站 `api.moonshot.cn`、DashScope 用北京地域；境外部署要换国际站时改 `UPSTREAM_BASE_URL`。
   - 中国区（`KUMI_REGION=cn`）只放运营主体实际拿到备案 / 接入的国产模型：没拿到的那家不要配它的 Key（不配就不出现）。
   - 已有工作空间：服务启动时自动补建「Kumi 模型」连接；只有原来没有可用默认模型的工作空间会把它设成默认。
-- **沙箱计费**（所有沙箱分钟都计，执行服务只剩平台托管）：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/index.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
+- **沙箱计费**（所有沙箱分钟都计，执行服务只剩平台托管）：`shared/billing/types.ts` 的 `SANDBOX_COST_MICROS_PER_MINUTE`（1,200 微美元 / 分钟）按 Cloudflare Containers standard-1 目录价估，上线前按实际账单核对（改了实例规格或 Cloudflare 调价时同步改）；`server/billing/sandbox-meter.ts` 的 `SANDBOX_METER_IDLE_MS` 必须与桥接 Worker（`sandbox/cloudflare-executor/src/container.js`）的 `INACTIVITY_MS` 一致（都是 10 分钟），改一边要改另一边。
 
 ## 19. 计费上线：收款（B5）
 

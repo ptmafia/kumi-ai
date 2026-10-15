@@ -669,6 +669,8 @@ export type AppSummary = {
   buildSessionId?: string;
   /** 地址标识（K-14）：访问地址里的英文标识；只给能编辑的人 */
   address?: string;
+  /** 当前版本的发布时间（空间应用才有）：应用页回前台换新版本时，刚发布的先等线上生效（稳定性走查 P2-4） */
+  publishedAt?: number;
 };
 /** 做应用的前置条件（GET /apps/create/readiness） */
 export type AppCreateReadiness = {

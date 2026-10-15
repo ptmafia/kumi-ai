@@ -9,13 +9,30 @@ import { canRun, type Role } from "./permissions";
 import { canStartWith } from "@/features/agents/publish";
 import { sessionDisplayName } from "./sessions";
 import { searchItems as matchItems } from "../../shared/match.ts";
+import { assetRoute } from "./assetRoute";
 
 /** 页面、设置项、系统集成（走查 K-06）：label 是界面上的真实名字（设置项写成「工作空间设置 → 模型连接」），keywords 是同义词 */
 export type PageHit = { key: string; label: string; route: Route; kind: "page" | "setting" | "integration" };
 /** 本地匹配的结果（会话走服务端，见 sessionSearchPath）：agentsTotal / integrationsTotal 是截断前的数量（「查看全部」用） */
 export type SearchResult = { agents: Resource[]; agentsTotal: number; pages: PageHit[]; integrationsTotal: number };
 /** 每类最多列几个；被截断时末尾给「查看全部」 */
-export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5 } as const;
+export const SEARCH_LIMITS = { sessions: 8, agents: 6, pages: 8, integrations: 5, recent: 5, automations: 5, ontology: 6, assets: 6 } as const;
+
+/** ⌘K 里搜的资产类型（内容类）：会话、Agent 各有自己的组，本体走本体索引，配置类在「连接与能力」 */
+export const SEARCH_ASSET_KINDS = ["folder", "page", "file", "app", "message", "table"] as const;
+/** ⌘K 的资产检索：服务端按名称 / 说明匹配（去空格再比一次）、按权限过滤，最多 SEARCH_LIMITS.assets 个 */
+export const assetSearchPath = (q: string) =>
+  `/assets?${new URLSearchParams({ q: q.trim(), limit: String(SEARCH_LIMITS.assets), kind: SEARCH_ASSET_KINDS.join(",") })}`;
+/** GET /assets 的一行里 ⌘K 用到的部分 */
+export type AssetHit = { id: string; kind: string; name: string; description?: string; summary?: Record<string, unknown> };
+
+/** GET /ontology/search-index（server/ontology/search-index.ts）：看得到的本体、对象类型与指标的名字 */
+export type OntologyIndex = {
+  ontologies: { id: string; name: string; layer: "core" | "scenario"; description: string }[];
+  types: OntologyIndexEntry[];
+  metrics: OntologyIndexEntry[];
+};
+type OntologyIndexEntry = { ontologyId: string; ontologyName: string; layer: "core" | "scenario"; name: string; title: string; synonyms: string[]; description: string };
 
 /** 设置项的同义词：用户会按「要做的事」搜（邀请同事、改密钥），不一定知道页面叫什么 */
 const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
@@ -106,8 +123,8 @@ export type AutomationHit = { id: string; title: string; description: string; tr
 /** 结果列表里的一行：方向键在这些行之间移动（跳过组标题），回车打开 route */
 export type SearchItem = {
   id: string;
-  group: "apps" | "pages" | "automations" | "sessions" | "agents";
-  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate" | "automation_time" | "automation_condition";
+  group: "apps" | "pages" | "ontology" | "assets" | "automations" | "sessions" | "agents";
+  kind: PageHit["kind"] | "session" | "agent" | "more" | "iterate" | "automation_time" | "automation_condition" | "ontology" | "ontology_type" | "ontology_metric" | "asset";
   label: string;
   route: Route;
   archived?: boolean;
@@ -119,6 +136,10 @@ export type SearchItem = {
   appName?: string;
   iconUrl?: string;
   hint?: string;
+  /** 右侧的小字：本体结果写「在哪个本体 · 是什么」，资产写类型 */
+  meta?: string;
+  /** 资产结果：类型图标用（assetIcon） */
+  asset?: AssetHit;
 };
 
 /** ⌘K 里「接着改」最多列几个应用 */
@@ -153,15 +174,24 @@ export function iterateItems(query: string, pinned: PinnedApp[], current: AppMen
 }
 
 /**
- * 扁平的结果列表：页面与设置（含系统集成）→ 会话 → Agent；被截断的类末尾加「查看全部」，带上搜索词跳到对应列表页。
+ * 扁平的结果列表：页面与设置（含系统集成）→ 本体 → 资产 → 自动化 → 会话 → Agent；被截断的类末尾加「查看全部」，带上搜索词跳到对应列表页。
  * sessions = 服务端搜索的结果（还没回来时 null：先不列会话，不显示上一次的旧结果）；空查询时会话取 bootstrap 的「最近」。
  */
-export function searchItems(query: string, local: SearchResult, sessions: { items: Session[]; total?: number } | null, recent: Session[], automations: AutomationHit[] | null = null): SearchItem[] {
+export function searchItems(
+  query: string,
+  local: SearchResult,
+  sessions: { items: Session[]; total?: number } | null,
+  recent: Session[],
+  automations: AutomationHit[] | null = null,
+  more: { ontology?: SearchItem[]; assets?: SearchItem[] } = {},
+): SearchItem[] {
   const q = query.trim();
   const out: SearchItem[] = [];
   for (const p of local.pages) out.push({ id: p.key, group: "pages", kind: p.kind, label: p.label, route: p.route });
   if (q && local.integrationsTotal > SEARCH_LIMITS.integrations)
     out.push({ id: "more:integrations", group: "pages", kind: "more", label: t("查看全部 {n} 个系统集成", { n: local.integrationsTotal }), route: { name: "connections", tab: "integrations", q } });
+  // 本体（本体、对象类型、指标）与资产：只在有搜索词时列（界面扫描 I3）
+  if (q) out.push(...(more.ontology ?? []), ...(more.assets ?? []));
   // 自动化（按时间的 + 本体自动规则）：只在有搜索词时列，按名字与「做什么」匹配
   const autos = q && automations ? matchItems(automations, q, (a) => ({ name: a.title, description: a.description })) : [];
   for (const a of autos.slice(0, SEARCH_LIMITS.automations)) out.push({ id: `automation:${a.id}`, group: "automations", kind: a.trigger === "condition" ? "automation_condition" : "automation_time", label: a.title, route: { name: "automation", id: a.id } });
@@ -173,6 +203,52 @@ export function searchItems(query: string, local: SearchResult, sessions: { item
   for (const a of local.agents) out.push({ id: `agent:${a.id}`, group: "agents", kind: "agent", label: a.name, route: { name: "home", agentId: a.id }, color: (a.data as any)?.color, avatar: (a.data as any)?.avatar });
   if (q && local.agentsTotal > local.agents.length)
     out.push({ id: "more:agents", group: "agents", kind: "more", label: t("查看全部 {n} 个 Agent", { n: local.agentsTotal }), route: { name: "connections", tab: "agents", q } });
+  return out;
+}
+
+/**
+ * ⌘K 的本体结果（界面扫描 I3）：本体、对象类型、指标一起按共用匹配函数（名称 > 拼音 > 说明 > 标识与同义词）排序，最多 SEARCH_LIMITS.ontology 个。
+ * 本体打开概览；对象类型打开「对象」页签并选中这个类型；指标打开「指标」页签。只在有搜索词时列。
+ */
+export function ontologyItems(query: string, index: OntologyIndex | null): SearchItem[] {
+  const q = query.trim();
+  if (!q || !index) return [];
+  const where = (layer: "core" | "scenario", id: string) => (layer === "core" ? ({ name: "ontologyCore" } as const) : ({ name: "ontologyScene", id } as const));
+  const layerLabel = (layer: "core" | "scenario") => (layer === "core" ? t("layer::公共本体") : t("layer::场景本体"));
+  const candidates: (SearchItem & { description: string; keywords: string[] })[] = [
+    ...index.ontologies.map((o) => ({ id: `ontology:${o.id}`, group: "ontology" as const, kind: "ontology" as const, label: o.name, meta: layerLabel(o.layer), route: where(o.layer, o.id), description: o.description, keywords: [] })),
+    ...index.types.map((ty) => ({
+      id: `ontology_type:${ty.ontologyId}:${ty.name}`,
+      group: "ontology" as const,
+      kind: "ontology_type" as const,
+      label: ty.title,
+      meta: t("{ontology} · 对象类型", { ontology: ty.ontologyName }),
+      route: { ...where(ty.layer, ty.ontologyId), tab: "objects" as const, type: ty.name },
+      description: ty.description,
+      keywords: [ty.name, ...ty.synonyms],
+    })),
+    ...index.metrics.map((m) => ({
+      id: `ontology_metric:${m.ontologyId}:${m.name}`,
+      group: "ontology" as const,
+      kind: "ontology_metric" as const,
+      label: m.title,
+      meta: t("{ontology} · 指标", { ontology: m.ontologyName }),
+      route: { ...where(m.layer, m.ontologyId), tab: "metrics" as const },
+      description: m.description,
+      keywords: [m.name, ...m.synonyms],
+    })),
+  ];
+  return matchItems(candidates, q, (c) => ({ name: c.label, description: c.description, keywords: c.keywords }))
+    .slice(0, SEARCH_LIMITS.ontology)
+    .map(({ description: _d, keywords: _k, ...it }) => it);
+}
+
+/** ⌘K 的资产结果：服务端检索的这一页，被截断时末尾「查看全部 n 个资产」带上搜索词去资产库 */
+export function assetItems(query: string, page: { items: AssetHit[]; total?: number } | null, kindLabel: (kind: string) => string): SearchItem[] {
+  const q = query.trim();
+  if (!q || !page) return [];
+  const out: SearchItem[] = page.items.slice(0, SEARCH_LIMITS.assets).map((a) => ({ id: `asset:${a.id}`, group: "assets", kind: "asset", label: a.name, meta: kindLabel(a.kind), route: assetRoute(a.kind, a.id), asset: a }));
+  if ((page.total ?? 0) > out.length) out.push({ id: "more:assets", group: "assets", kind: "more", label: t("查看全部 {n} 个资产", { n: page.total ?? 0 }), route: { name: "assets", q } });
   return out;
 }
 

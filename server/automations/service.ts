@@ -666,7 +666,8 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
     await repo(AutomationRuns).update({ id: row.id }, { sessionId: s.id });
     const text = translate(locale, T.prompt, { title: title.slice(0, 80), when: whenText(rec, slotAt, locale), instruction: rec.instruction });
     const { runWithHarness } = await import("../engine/wiring.ts");
-    const r = await runWithHarness(asUser(creator), agentId, s.id, { kind: "prompt", text, locale });
+    // 名额满了排队（server/engine/run-queue.ts），不因为同一时刻别的运行多就失败；有空位时自动开始
+    const r = await runWithHarness(asUser(creator), agentId, s.id, { kind: "prompt", text, locale }, { queue: true });
     started = true;
     await repo(AutomationRuns).update({ id: row.id, status: "queued" }, { status: "running", runId: r.runId, startedAt: o.now });
   } catch (e) {
@@ -722,7 +723,8 @@ export function summaryOf(answer: string): string {
 export async function settleRun(row: AutomationRunRow, now = schedulerNow()): Promise<void> {
   if (!row.runId) return;
   const run = await repo(Runs).findOne({ where: { id: row.runId, workspaceId: row.workspaceId }, select: { id: true, status: true, error: true, cost: true, sessionId: true } });
-  if (!run || run.status === "running" || run.status === "awaiting_approval") return;
+  // 还在排队（server/engine/run-queue.ts）或在跑：等它结束
+  if (!run || run.status === "running" || run.status === "awaiting_approval" || run.status === "queued") return;
   const rec = await loadRow(row.workspaceId, row.automationId);
   const outcome = runOutcome(run.status, run.error);
   const cost = Number(run.cost ?? 0);

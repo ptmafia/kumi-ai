@@ -310,6 +310,18 @@ test("get_integration：id 或 slug 读出定义与连接状态，不含任何�
   const moved = await call(OWNER, `/assets/${hidden.id}`, "PATCH", { parentId: folder.body.id });
   assert.equal(moved.status, 200, JSON.stringify(moved.body));
   await assert.rejects(run(get_integration, tc, { id: hidden.id }), (e: any) => e instanceof ApiError && e.status === 404);
+  await assert.rejects(run(get_integration, tc, { id: "藏起来的" }), (e: any) => e instanceof ApiError && e.status === 404, "按名字也读不到看不到的");
+
+  // 按显示名（走查 2026-10-15 P2-3）：唯一匹配时读得到；多个同名报歧义并列出候选 id，不猜
+  assert.equal(json(await run(get_integration, tc, { id: "读取测试" })).id, saved.id);
+  const twinA = json(await run(save_integration, tc, { name: "同名集成", ...def() }));
+  const twinB = json(await run(save_integration, tc, { name: "同名集成", ...def() }));
+  await assert.rejects(run(get_integration, tc, { id: "同名集成" }), (e: any) => {
+    assert.ok(e instanceof ApiError && e.code === "integration_ambiguous", String(e));
+    assert.match(String(e.params?.candidates), new RegExp(`${twinA.id}.*${twinB.id}|${twinB.id}.*${twinA.id}`));
+    return true;
+  });
+  assert.equal(json(await run(get_integration, tc, { id: twinB.id })).id, twinB.id);
   await assert.rejects(run(get_integration, tc, { id: hidden.slug }), (e: any) => e instanceof ApiError && e.status === 404);
 });
 

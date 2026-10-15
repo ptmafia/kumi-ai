@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { ArrowLeft, Check, CircleAlert, Star } from "lucide-react";
 import { toast } from "sonner";
 import { api, post, put } from "@/api";
@@ -64,13 +65,36 @@ export function ReviewPage({ reviewId }: { reviewId: string }) {
   }, [review?.status, load]);
 
   const responded = useMemo(() => review?.reviewers.filter((r) => r.respondedAt).length ?? 0, [review]);
-  if (error)
+  // 重新加载（界面扫描 M5：加载失败时只有「去资产库」，没有重试）
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    const r = await load();
+    setRetrying(false);
+    if (r) setDraft(r.me.isReviewer ? mine(r) : {});
+  };
+  // 已经显示着的评审单刷新失败（进行中每 20 秒刷新一次）：网络抖动保留页面，下一次再试；被删 / 没权限了（404、403）照样换成错误页
+  if (error && (!review || error.status === 404 || error.status === 403))
     return (
       <EmptyState
         icon={CircleAlert}
         title={error.status === 404 ? t("评审单不存在或你没有权限查看") : t("加载失败")}
         description={error.status === 404 ? t("它可能已被删除，或没有邀请你评审。") : error.message}
-        action={<Button onClick={() => go({ name: "assets" })}>{t("去资产库")}</Button>}
+        action={
+          error.status === 404 ? (
+            <Button onClick={() => go({ name: "assets" })}>{t("去资产库")}</Button>
+          ) : (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => void retry()} disabled={retrying}>
+                {retrying && <Spinner aria-hidden />}
+                {retrying ? t("正在加载…") : t("重试")}
+              </Button>
+              <Button variant="secondary" onClick={() => go({ name: "assets" })}>
+                {t("去资产库")}
+              </Button>
+            </div>
+          )
+        }
       />
     );
   if (!review)
@@ -239,7 +263,8 @@ function ItemOpinion({ title, overall, stars, decisive, value, onChange }: { tit
                 aria-checked={score === n}
                 aria-label={t("{n} 星", { n })}
                 onClick={() => onChange({ score: score === n ? null : n })}
-                className="rounded-xs p-0.5 text-ink-4 outline-none transition-colors duration-fast hover:text-warn-fg focus-visible:shadow-focus"
+                // 星星挨着排：撑出去的命中区会盖住下一颗（点第 2 颗右边变成 3 星），所以按钮本身就做到 32px，不用 hit-area
+                className="rounded-xs p-2 text-ink-4 outline-none transition-colors duration-fast hover:text-warn-fg focus-visible:shadow-focus"
               >
                 <Star aria-hidden className={cn("size-4", n <= score && "fill-current text-warn-fg")} />
               </button>

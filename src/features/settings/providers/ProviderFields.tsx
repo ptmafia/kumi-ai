@@ -81,7 +81,8 @@ export function ProviderFields({
             )}
           </FormRow>
         </>
-      ) : (
+      ) : readOnly && !d.baseUrl ? null : (
+      // 非所有者拿不到接口地址（服务端不给，界面扫描 M3）：只读时没有地址就不显示这一行
       <FormRow id="provider-baseurl" label="Base URL" help={t("OpenAI 兼容接口通常以 /v1 结尾。")} error={errors.baseUrl}>
         {(a) => <Input {...a} type="url" className="font-mono" value={d.baseUrl} readOnly={readOnly} onChange={(e) => set("baseUrl", e.target.value)} />}
       </FormRow>

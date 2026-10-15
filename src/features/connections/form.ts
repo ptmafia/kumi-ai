@@ -1,5 +1,5 @@
 import type { Resource } from "../../../shared/types";
-import { MAX_ENABLED_MCP_TOOLS } from "../../../shared/mcp-tools.ts";
+import { MAX_ENABLED_MCP_TOOLS, type McpToolApproval } from "../../../shared/mcp-tools.ts";
 import { originOf } from "../../../shared/connection-secret.ts";
 import { t } from "@/lib/i18n";
 import type { ConnKind } from "./model";
@@ -29,6 +29,8 @@ export type ConnectionDraft = {
   enabledTools: string[];
   /** 在会话里显示它的界面（MCP Apps） */
   uiEnabled: boolean;
+  /** 按工具的确认方式（只有设过的项；没设 = 按服务声明，shared/mcp-tools.ts） */
+  toolApproval: Record<string, McpToolApproval>;
 };
 export type ConnField = "name" | "description" | "url" | "headersText" | "schemaText";
 export type ConnErrors = Partial<Record<ConnField, string>>;
@@ -80,6 +82,7 @@ export function draftFromResource(kind: ConnKind, r: Resource | null): Connectio
     uiEnabled: d.uiEnabled === true,
     auth: d.auth === "oauth" || d.auth === "none" ? d.auth : "bearer",
     enabledTools: [...(d.enabledTools ?? [])],
+    toolApproval: { ...(d.toolApproval ?? {}) },
   };
 }
 
@@ -130,6 +133,11 @@ export function savedSecretAfterSave(
 /** 勾选"移除已保存的密钥"时清掉这次填的新值：两者不能同时生效。 */
 export function withClearSecret(d: ConnectionDraft, clearSecret: boolean): ConnectionDraft {
   return { ...d, clearSecret, secret: clearSecret ? "" : d.secret };
+}
+/** 设一个工具的确认方式；null = 回到按服务声明 */
+export function setToolApproval(d: ConnectionDraft, name: string, v: McpToolApproval | null): ConnectionDraft {
+  const { [name]: _old, ...rest } = d.toolApproval;
+  return { ...d, toolApproval: v ? { ...rest, [name]: v } : rest };
 }
 export function toggleTool(d: ConnectionDraft, name: string): ConnectionDraft {
   return { ...d, enabledTools: d.enabledTools.includes(name) ? d.enabledTools.filter((n) => n !== name) : [...d.enabledTools, name] };
@@ -264,6 +272,7 @@ export function toConnectionPayload(kind: ConnKind, d: ConnectionDraft, original
           headers,
           approval: d.approval,
           enabledTools: d.enabledTools,
+          toolApproval: d.toolApproval,
           uiEnabled: d.uiEnabled,
           ...(original?.data?.lastChecked ? { lastChecked: original.data.lastChecked } : {}),
         };

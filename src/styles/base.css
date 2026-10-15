@@ -422,3 +422,22 @@
 [data-sonner-toast] {
   pointer-events: auto;
 }
+
+/* 命中区（界面扫描 I7，docs/ui-patterns.md「点击目标」）：视觉尺寸不变，用 ::before 把可点的范围撑到至少 32×32，触屏（pointer: coarse）40×40。
+   元素本身要是定位元素（relative / absolute / sticky…）；用了 hit-area 的元素不要再用 before: 画别的东西（design-lint 规则 16）。
+   伪元素没有底色，看不见；比 32 大的元素伪元素就是 100%，不额外扩大。 */
+@utility hit-area {
+  --hit-min: 32px;
+  &::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--hit-min));
+    height: max(100%, var(--hit-min));
+    translate: -50% -50%;
+  }
+  @media (pointer: coarse) {
+    --hit-min: 40px;
+  }
+}

@@ -140,7 +140,11 @@ export function postMessageTransport({ self = globalThis.window, target = global
   };
 }
 
-export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo = { name: "kumi-app", version: "1.0.0" }, autoResize = true } = {}) {
+/** 只读、不会弹确认卡的能力（本体的查询 / 指标 / 解析 / 概览）默认等这么久（毫秒）：Kumi 实时取数最长 60 秒，留出余量 */
+const READ_TIMEOUT_MS = 90000;
+const readCapability = (c) => typeof c === "string" && c.startsWith("ontology.") && c !== "ontology.action";
+
+export function createKumi({ transport, self, target, timeoutMs = 10000, invokeTimeoutMs = READ_TIMEOUT_MS, appInfo = { name: "kumi-app", version: "1.0.0" }, autoResize = true } = {}) {
   const t = transport ?? postMessageTransport({ ...(self ? { self } : {}), ...(target ? { target } : {}) });
   const pending = new Map();
   let seq = 0;
@@ -201,17 +205,27 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     else req.resolve(m.result);
   });
 
-  function request(method, params, { onChunk, signal, handshake } = {}) {
+  // limit：最多等多少毫秒（0 = 一直等）；到点发 notifications/cancelled（Kumi 停下这次调用），以 KumiError(504, code "timeout") 结束
+  function request(method, params, { onChunk, signal, handshake, limit = 0 } = {}) {
     if (signal?.aborted) return Promise.reject(abortError());
     const id = `k${++seq}`;
     return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        pending.delete(id);
-        t.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "aborted" } });
-        reject(abortError());
+      let timer = null;
+      const cleanup = () => {
+        signal?.removeEventListener("abort", onAbort);
+        if (timer) clearTimeout(timer);
       };
+      const cancel = (reason, err) => {
+        if (!pending.has(id)) return;
+        pending.delete(id);
+        cleanup();
+        t.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason } });
+        reject(err);
+      };
+      const onAbort = () => cancel("aborted", abortError());
       signal?.addEventListener("abort", onAbort, { once: true });
-      pending.set(id, { resolve, reject, onChunk, handshake, cleanup: () => signal?.removeEventListener("abort", onAbort) });
+      if (limit > 0) timer = setTimeout(() => cancel("timeout", new KumiError(504, `Kumi 超过 ${Math.round(limit / 1000)} 秒没有返回，已取消这次调用；稍后再试`, "timeout")), limit);
+      pending.set(id, { resolve, reject, onChunk, handshake, cleanup });
       t.send({ jsonrpc: "2.0", id, method, params });
     });
   }
@@ -276,7 +290,10 @@ export function createKumi({ transport, self, target, timeoutMs = 10000, appInfo
     if (!welcome) await ready();
     return request(method, params, o);
   }
-  const invoke = (capability, args = {}, { onChunk, signal } = {}) => call("kumi/invoke", { capability, args }, { onChunk, signal });
+  // timeoutMs：最多等多久（毫秒，0 = 一直等）。不写时本体的只读能力（ontology.query / metric / resolve / describe）默认 90 秒，其余一直等
+  // （ontology.action、写数据可能要等使用者在确认卡上点允许）
+  const invoke = (capability, args = {}, { onChunk, signal, timeoutMs: limit } = {}) =>
+    call("kumi/invoke", { capability, args }, { onChunk, signal, limit: limit ?? (readCapability(capability) ? invokeTimeoutMs : 0) });
 
   const data = (scope) => ({
     get: (key) => invoke("data.get", { scope, key }),

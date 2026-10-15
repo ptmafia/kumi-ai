@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronUp, Compass, MoreHorizontal } from "lucide-react";
 import type { PinnedApp } from "../../../shared/types";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { AppItemMenu } from "./AppItemMenu";
 import { appRouteRef, isMenuKey, pinnedInfo, type AppMenuInfo } from "./appMenu";
 import { reorderRefs } from "./model";
 import { t } from "@/lib/i18n";
+import { useRovingFocus } from "@/lib/useRovingFocus";
 
 /** 固定的应用最多直接显示几个（其余收进「更多」；收起的图标栏同样） */
 export const PINNED_VISIBLE = 5;
@@ -28,12 +29,15 @@ export function AppNavRow({
   temp = false,
   canEditWorkspace,
   onPin,
+  roving,
 }: {
   app: AppMenuInfo;
   active: boolean;
   temp?: boolean;
   canEditWorkspace: boolean;
   onPin: (pinned: boolean) => void;
+  /** 应用列表只占一个 Tab 位（界面扫描 I4）：↑↓ 在应用之间移动；⋯ 不进 Tab 顺序，用 Shift+F10 / 菜单键打开 */
+  roving?: ReturnType<ReturnType<typeof useRovingFocus>["itemProps"]>;
 }) {
   const [open, setOpen] = useState(false);
   // 从条目本身打开（右键、键盘）时，关闭后焦点回到条目
@@ -48,13 +52,19 @@ export function AppNavRow({
       <button
         ref={button}
         type="button"
+        {...roving}
         onClick={() => go({ name: "app", ref: app.ref })}
         onContextMenu={(e) => {
           e.preventDefault();
           openFromRow();
         }}
-        onKeyDown={(e) => {
-          if (!isMenuKey(e)) return;
+        onKeyDown={(e: KeyboardEvent<HTMLButtonElement>) => {
+          // → 移到这一项的 ⋯（不进 Tab 顺序），← 回来
+          if (e.key === "ArrowRight" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault();
+            return void button.current?.parentElement?.querySelector<HTMLButtonElement>("[data-app-row-menu]")?.focus();
+          }
+          if (!isMenuKey(e)) return roving?.onKeyDown(e);
           e.preventDefault();
           openFromRow();
         }}
@@ -82,6 +92,13 @@ export function AppNavRow({
         <Button
           variant="ghost"
           size="icon-sm"
+          tabIndex={roving ? -1 : undefined}
+          data-app-row-menu
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft") return;
+            e.preventDefault();
+            button.current?.focus();
+          }}
           aria-label={t("应用操作 · {name}", { name: app.name })}
           className="absolute right-0.5 size-6 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 data-[state=open]:bg-surface data-[state=open]:opacity-100 data-[state=open]:ring-1 data-[state=open]:ring-border-strong motion-reduce:transition-none [@media(hover:none)]:opacity-100"
         >
@@ -126,6 +143,9 @@ export function AppSidebarSection({
   const visible = overflow > 0 && !expanded ? sorted.slice(0, PINNED_VISIBLE) : sorted;
   // 正在看的应用没固定：临时出现在固定的应用后面；离开应用页、或固定之后（进了 pinned）就不再是临时条目
   const temp = openRef && current && current.ref === openRef && !sorted.some((p) => p.ref === openRef) ? { ...current, pinned: false } : null;
+  // 固定的应用与临时条目是一组 roving 列表（界面扫描 I4）
+  const ids = useMemo(() => [...visible.map((p) => p.ref as string), ...(temp ? [temp.ref as string] : [])], [visible, temp]);
+  const roving = useRovingFocus(ids, openRef ?? null);
   const [dragging, setDragging] = useState<string | null>(null);
   const drop = (target: PinnedApp["ref"] | null) => {
     if (!dragging) return;
@@ -136,29 +156,31 @@ export function AppSidebarSection({
   return (
     <>
       <p className="m-0 px-2.5 pt-3 pb-1 text-micro text-ink-3">{t("nav::应用")}</p>
-      <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
-        {visible.map((p) => {
-          const active = openRef === p.ref;
-          return (
-            <li
-              key={p.ref}
-              draggable
-              onDragStart={() => setDragging(p.ref)}
-              onDragEnd={() => setDragging(null)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => drop(p.ref)}
-              className={cn("group relative flex items-center", dragging === p.ref && "opacity-50")}
-            >
-              <AppNavRow app={pinnedInfo(p)} active={active} canEditWorkspace={canEditWorkspace} onPin={(v) => (v ? onPin(p.ref) : onUnpin(p.ref))} />
-            </li>
-          );
-        })}
-      </ul>
-      {temp && (
-        <div data-temp-app={temp.ref} className="group relative mt-px flex items-center">
-          <AppNavRow app={temp} active temp canEditWorkspace={canEditWorkspace} onPin={(v) => (v ? onPin(temp.ref) : onUnpin(temp.ref))} />
-        </div>
-      )}
+      <div ref={roving.container} className="flex flex-col">
+        <ul aria-label={t("固定的应用")} className="m-0 flex list-none flex-col gap-px p-0">
+          {visible.map((p) => {
+            const active = openRef === p.ref;
+            return (
+              <li
+                key={p.ref}
+                draggable
+                onDragStart={() => setDragging(p.ref)}
+                onDragEnd={() => setDragging(null)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => drop(p.ref)}
+                className={cn("group relative flex items-center", dragging === p.ref && "opacity-50")}
+              >
+                <AppNavRow app={pinnedInfo(p)} active={active} canEditWorkspace={canEditWorkspace} onPin={(v) => (v ? onPin(p.ref) : onUnpin(p.ref))} roving={roving.itemProps(p.ref)} />
+              </li>
+            );
+          })}
+        </ul>
+        {temp && (
+          <div data-temp-app={temp.ref} className="group relative mt-px flex items-center">
+            <AppNavRow app={temp} active temp canEditWorkspace={canEditWorkspace} onPin={(v) => (v ? onPin(temp.ref) : onUnpin(temp.ref))} roving={roving.itemProps(temp.ref)} />
+          </div>
+        )}
+      </div>
       {overflow > 0 &&
         (visible.length < sorted.length ? (
           <button type="button" aria-expanded={false} onClick={() => setExpanded(true)} className={cn(row, "text-ink-3")}>

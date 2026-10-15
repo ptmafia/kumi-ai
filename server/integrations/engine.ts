@@ -21,6 +21,7 @@ import { invalidateWorkspaceSecrets, workspaceRedactor } from "../redact";
 import { applyConstInputs, safeActionPath, secureUrl, type CredentialEnvelope, type IntegrationAction, type IntegrationConfig } from "./schema";
 import { clientSecretOf, getCredential, markNeedsReauth, needsCredential, saveOAuthTokens, secretHeaderValues, withCredentialLock, type OAuthTokens } from "./credentials";
 import { signV4, strictUrl } from "./sigv4";
+import { invalidateLiveCache } from "../ontology/live-cache.ts";
 
 export type IntegrationCallResult = { status: number; ok: boolean; data: unknown; truncated: boolean };
 
@@ -371,6 +372,23 @@ export async function callIntegration(
   actionName: string,
   input: Record<string, unknown>,
   o: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number } = {},
+): Promise<IntegrationCallResult> {
+  // 写动作（暂停活动、改预算……）前后都让这个工作空间的实时取数缓存失效（server/ontology/live-cache.ts）：之后的问数重新取
+  if (integration.data.actions?.find((a) => a.name === actionName)?.effect !== "write") return callOnce(ctx, integration, actionName, input, o);
+  invalidateLiveCache(ctx.workspaceId);
+  try {
+    return await callOnce(ctx, integration, actionName, input, o);
+  } finally {
+    invalidateLiveCache(ctx.workspaceId);
+  }
+}
+
+async function callOnce(
+  ctx: Context,
+  integration: Resource<IntegrationConfig>,
+  actionName: string,
+  input: Record<string, unknown>,
+  o: { signal?: AbortSignal; maxBytes?: number; timeoutMs?: number },
 ): Promise<IntegrationCallResult> {
   const cfg = integration.data;
   const action = cfg.actions?.find((a) => a.name === actionName);

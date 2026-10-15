@@ -16,7 +16,7 @@ export function ReviewStatusLine({ review }: { review: SessionReview }) {
       type="button"
       data-review-status={review.status}
       onClick={() => go({ name: "review", reviewId: review.id })}
-      className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-xs text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
+      className="relative hit-area mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-xs text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus"
     >
       <ClipboardList aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate" title={text}>

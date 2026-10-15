@@ -43,15 +43,35 @@ export function registerReviewGuard(cardType: string, fn: ReviewGuard): void {
   guards.set(cardType, fn);
 }
 
-/** 这张卡片现在不该发起评审的原因（没有时 null）；卡片找不到也是 null（执行时照常报错） */
+/**
+ * 这次 start_review 现在不该发起的原因（没有时 null）：确认卡出来之前就判定得了的都在这里拦（界面扫描 I6：以前对 table 卡片先弹确认卡，
+ * 用户点了允许才报「不能评审」，白确认一次）。拦下时不弹确认卡，执行时把原因作为工具错误交给模型。
+ *   - 找不到这张卡片（stepId 不对）；
+ *   - 卡片类型不能评审；
+ *   - 截止时间不是合法时间；
+ *   - 按卡片类型登记的检查（本体变更清单：只有运行者自己能发布时评审没人可找）。
+ * 评审人不认识 / 没写不在这里拦：确认卡里能选。
+ */
 export async function reviewBlocked(tc: ToolContext, raw: unknown): Promise<string | null> {
   const args = (raw ?? {}) as Args;
+  let card: { type: string; title: string; data?: unknown };
   try {
-    const card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card as { type: string; title: string; data?: unknown };
-    const g = guards.get(card.type);
+    card = (await findCard(tc.ctx, tc.sessionId, args.stepId)).details.card as { type: string; title: string; data?: unknown };
+  } catch (e) {
+    // 只有「确实没有这张卡片」（findCard 的 400）才在确认前拦；读库出错之类的临时错误照常走确认卡，执行时再查（不能因此跳过确认）
+    if ((e as { status?: number }).status !== 400) return null;
+    // i18n-ignore：给模型看的工具错误
+    return `找不到要评审的卡片（stepId「${String(args.stepId ?? "")}」）：stepId 用 show_card 结果开头 [step:…] 里的 id。${e instanceof Error ? e.message : ""}`.trim();
+  }
+  // i18n-ignore：给模型看的工具错误
+  if (!isReviewableCard(card.type)) return `「${card.title}」是 ${card.type} 卡片，不能评审；只有 compare、checklist、渠道预览卡片与本体变更清单能评审`;
+  // i18n-ignore：给模型看的工具错误
+  if (args.dueAt && !Number.isFinite(Date.parse(args.dueAt))) return `截止时间「${args.dueAt}」不是合法的时间，用 ISO 8601（例如 2026-10-10T18:00:00+08:00）`;
+  const g = guards.get(card.type);
+  try {
     return g ? await g(tc, card) : null;
   } catch {
-    return null;
+    return null; // 检查本身出错：不拦，执行时照常校验
   }
 }
 
@@ -115,16 +135,11 @@ export function startReviewTool(): KumiTool<ToolContext, typeof params> {
       const blocked = await reviewBlocked(tc, p);
       // i18n-ignore：给模型看的工具错误
       if (blocked) throw new Error(blocked);
-      const { details } = await findCard(tc.ctx, tc.sessionId, p.stepId);
-      if (!isReviewableCard(details.card.type)) throw new Error(`「${details.card.title}」是 ${details.card.type} 卡片，不能评审；只有 compare、checklist、渠道预览卡片与本体变更清单能评审`);
       const { found, unknown } = resolveReviewers(await membersOf(tc.ctx.workspaceId), p.reviewerIds ?? []);
       if (unknown.length) throw new Error(`这些评审人不是工作空间成员：${unknown.join("、")}。请用户在确认卡里选评审人后再试`);
       if (!found.length) throw new Error("还没有选评审人：请用户在确认卡里选好评审人后再发起");
-      let dueAt: number | undefined;
-      if (p.dueAt) {
-        dueAt = Date.parse(p.dueAt);
-        if (!Number.isFinite(dueAt)) throw new Error(`截止时间「${p.dueAt}」不是合法的时间，用 ISO 8601（例如 2026-10-10T18:00:00+08:00）`);
-      }
+      // 卡片类型、截止时间在 reviewBlocked 里查过（确认前）；确认卡里改过的截止时间同样过了一遍（执行用的是改后的参数）
+      const dueAt = p.dueAt ? Date.parse(p.dueAt) : undefined;
       const review = await startReview(tc.ctx, { sessionId: tc.sessionId, stepId: p.stepId, reviewers: found.map((m) => ({ userId: m.id, required: true })), dueAt: dueAt ?? Date.now() + REVIEW_DEFAULT_DUE_MS, instructions: p.instructions ?? "" }, "tool");
       const out = {
         started: true,

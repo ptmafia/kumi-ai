@@ -18,7 +18,7 @@ import { CreateAppDialog } from "./CreateAppDialog";
 import { needsConsent, permissionFixFor, type DeniedScope } from "./model";
 import { useAppHost } from "./useAppHost";
 import { fixAppPermission } from "./api";
-import { watchNewerVersion } from "./appFreshness";
+import { APP_SETTLE_MS, watchNewerVersion } from "./appFreshness";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/app/pageTitle";
 
@@ -67,24 +67,48 @@ export function AppPage({
     setBindings({});
     void load();
   }, [load]);
-  // 在会话里发布了新版本、应用页一直开着：回到前台时取一次详情，版本变新就换上（AppFrame 的 key 带版本号，会重新加载）
+  // 在会话里发布了新版本、应用页一直开着：回到前台时取一次详情，版本变新就换上（AppFrame 的 key 带版本号，会重新加载）。
+  // 刚发布的版本先等线上生效（APP_SETTLE_MS）再换，否则 iframe 可能加载到上一版、停在旧页面（稳定性走查 P2-4）
   const versionRef = useRef(0);
   versionRef.current = detail?.version ?? 0;
-  useEffect(
-    () =>
-      watchNewerVersion({
-        fetch: () => api<AppDetail>(`/apps/${encodeURIComponent(appRef)}`),
-        current: () => versionRef.current,
-        onNewer: (d) => {
-          if (!versionRef.current) return;
-          setDetail(d);
-          toast.success(t("「{name}」已更新到 v{n}，已重新加载", { name: d.name, n: d.version }));
-        },
-        win: window,
-        doc: document,
-      }),
-    [appRef],
-  );
+  useEffect(() => {
+    const toastId = `app-newer-${appRef}`;
+    const url = `/apps/${encodeURIComponent(appRef)}`;
+    let waiting = false;
+    let live = true;
+    const stop = watchNewerVersion({
+      fetch: () => api<AppDetail>(url),
+      current: () => versionRef.current,
+      onPending: (d) => {
+        if (!versionRef.current) return;
+        waiting = true;
+        toast.loading(t("「{name}」的 v{n} 正在上线，稍后自动换上", { name: d.name, n: d.version }), { id: toastId });
+      },
+      onNewer: async (d) => {
+        if (!versionRef.current) return;
+        // 等过线上生效的话 d 是之前取的：换之前再取一次，不拿旧详情盖掉这段时间里的改动（授权、绑定）
+        const fresh = waiting ? await api<AppDetail>(url).catch(() => d) : d;
+        waiting = false;
+        if (!live) return;
+        if (fresh.version <= versionRef.current) return void toast.dismiss(toastId);
+        setDetail(fresh);
+        toast.success(t("「{name}」已更新到 v{n}，已重新加载", { name: fresh.name, n: fresh.version }), { id: toastId });
+      },
+      onSkip: () => {
+        waiting = false;
+        toast.dismiss(toastId);
+      },
+      win: window,
+      doc: document,
+      settleMs: APP_SETTLE_MS,
+    });
+    return () => {
+      live = false;
+      stop();
+      // 离开应用页时还在等：收起「正在上线」的提示（不然会一直转）
+      if (waiting) toast.dismiss(toastId);
+    };
+  }, [appRef]);
 
   const confirm = async () => {
     if (!detail) return;

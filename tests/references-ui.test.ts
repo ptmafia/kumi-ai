@@ -256,7 +256,8 @@ test("搜索资产 / 读取资产的步骤：名字写搜了什么、读了哪�
     h(StepRow, { step: { id: "s1", kind: "reference", kindLabel: "资产", name: "读取「双 11 复盘」", toolName: "read_reference", args: { id: "artifact_p" }, argsSummary: "", result: JSON.stringify({ id: "artifact_p", kind: "page", name: "双 11 复盘", offset: 0, length: 10, content: "预算 120 万" }), status: "done", children: [] }, defaultOpen: true }),
   );
   assert.match(html, /data-step-assets/);
-  assert.match(html, /href="#\/assets\/artifact_p"[^>]*>双 11 复盘<\/a>/);
+  // 链接文字放在里面的 span 上截断，链接本身不裁内容（命中区的伪元素不被裁掉，界面扫描 I7）
+  assert.match(html, /href="#\/assets\/artifact_p"[^>]*><span class="min-w-0 truncate">双 11 复盘<\/span><\/a>/);
 });
 
 test("首页也能 @：引用随第一条输入放进 outbox，会话页取出后一起发送（取一次就没了）", async () => {

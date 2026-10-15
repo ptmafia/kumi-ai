@@ -271,15 +271,23 @@ export async function initiatorContext(run: { id: string; workspaceId: string; s
   } catch {
     by = {};
   }
+  return contextFor(run.workspaceId, run.sessionId, by);
+}
+
+/**
+ * 按发起人重建运行的权限上下文：角色按 memberships 现读（期间被降级的按降级后算），发起人已不是成员、API Key 吊销 / 过期时返回 null。
+ * 没记发起人时按会话创建人。重启续跑（initiatorContext）与排队的运行开始（wiring.ts startQueuedRun）共用。
+ */
+export async function contextFor(workspaceId: string, sessionId: string, by: { startedBy?: string; apiKeyId?: string }): Promise<Context | null> {
   let userId = by.startedBy;
-  if (!userId) userId = (await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId: run.workspaceId }, select: { id: true, createdBy: true } }))?.createdBy ?? undefined;
+  if (!userId) userId = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId }, select: { id: true, createdBy: true } }))?.createdBy ?? undefined;
   if (!userId) return null;
-  const member = await repo(Memberships).findOneBy({ workspaceId: run.workspaceId, userId });
+  const member = await repo(Memberships).findOneBy({ workspaceId, userId });
   if (!member) return null;
   let role = member.role as Context["role"];
-  const ctx: Context = { workspaceId: run.workspaceId, userId, role, trusted: true };
+  const ctx: Context = { workspaceId, userId, role, trusted: true };
   if (by.apiKeyId) {
-    const key = await repo(ApiKeys).findOneBy({ id: by.apiKeyId, workspaceId: run.workspaceId });
+    const key = await repo(ApiKeys).findOneBy({ id: by.apiKeyId, workspaceId });
     if (!key || key.revokedAt || (key.expiresAt && Number(key.expiresAt) < now())) return null;
     const keyRole = key.role as Context["role"];
     if ((ROLE_RANK[keyRole] ?? 0) < (ROLE_RANK[role] ?? 0)) role = keyRole;

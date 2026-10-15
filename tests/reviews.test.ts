@@ -273,6 +273,30 @@ test("start_review：需要确认，确认卡是评审单预览；评审人 / �
   assert.ok(await findRow("audit", { action: "action.edit", target: act.id }));
 });
 
+test("start_review：确认之前就判定得了的错（卡片不能评审、stepId 不对、截止时间不合法）不弹确认卡，直接把原因告诉模型（界面扫描 I6）", async () => {
+  for (const [args, re] of [
+    [{ stepId: "call_kpi", reviewerIds: ["u_rev_member"] }, /不能评审/],
+    [{ stepId: "call_nope", reviewerIds: ["u_rev_member"] }, /找不到要评审的卡片/],
+    [{ stepId: "call_cmp", reviewerIds: ["u_rev_member"], dueAt: "下周五" }, /不是合法的时间/],
+  ] as const) {
+    const s = await sessionWithCards();
+    let seen = "";
+    script = (i) => {
+      if (i.toolResults.length) {
+        seen = String(i.toolResults[0].content);
+        return { text: "好的，换一张卡片" };
+      }
+      return { calls: [{ id: "call_sr_bad", name: "start_review", args }] };
+    };
+    const run = await app.request(`/sessions/${s}/runs`, "POST", { input: "请王五评审一下" });
+    const done = await app.waitRun(run.body.runId);
+    assert.equal(done.status, "completed", `${args.stepId}：没有停下来等确认`);
+    assert.deepEqual(done.actions ?? [], [], "没有确认卡");
+    assert.match(seen, re);
+    assert.equal((await findRows("asset_reviews", { sessionId: s })).length, 0);
+  }
+});
+
 test("没有人能回答的运行（Solo）里没有 start_review", async () => {
   const solo = await created("agent", "Solo 选稿", { prompt: "x", providerId: provider.id, model: "rev-model", memoryEnabled: false, status: "draft", soloMode: true });
   const s = await app.request("/sessions", "POST", { agentId: solo.id });

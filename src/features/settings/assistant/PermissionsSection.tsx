@@ -85,7 +85,7 @@ export function PermissionsSection({ data, view, draft, onChange }: { data: Boot
             title={t("允许成员设置自动执行")}
             description={t("打开后，每个人可以在确认卡上勾「以后自动执行」，之后他自己发起的同类操作不再询问；改团队记忆等操作仍每次确认。关掉后所有人（包括你）的都暂停，名单保留，重新打开即恢复。")}
             note={
-              <button type="button" className="rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
+              <button type="button" className="relative hit-area rounded-xs text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:shadow-focus" onClick={() => go({ name: "settings", tab: "personalization" })}>
                 {t("在「个性化」里查看我的")}
               </button>
             }

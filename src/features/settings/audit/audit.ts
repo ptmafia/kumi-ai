@@ -1,6 +1,7 @@
 import type { Resource } from "../../../../shared/types";
 import { AUDIT_ACTIONS, auditActionSource, type AuditFilter } from "../../../../shared/audit";
-import { ASSET_KIND_LABEL } from "@/app/assetRoute";
+import { ASSET_KIND_LABEL, assetRoute } from "@/app/assetRoute";
+import type { Route } from "@/app/routes";
 import { ROLE_LABEL, type Role } from "@/app/permissions";
 import { t } from "@/lib/i18n";
 
@@ -25,6 +26,12 @@ export type AuditEntry = {
   targetHidden?: boolean;
   /** 所有者看不到内容的私有资产：有名字、打不开（K-19） */
   targetPrivate?: boolean;
+  /** 点开时用的资产 id（运行记录的对象是它所在的会话）；没有就用 target */
+  targetId?: string;
+  /** 本体对象：所属类型（标识与标题） */
+  targetType?: { name: string; title: string };
+  /** 自动规则、本体对象所在的本体 */
+  targetOntology?: { id: string; layer: "core" | "scenario" };
 };
 
 /** action 代码 → 可读标签（shared/audit.ts 列出 server/ 里每一处 audit(...) 的代码，日文评审第 5 条）。 */
@@ -63,6 +70,19 @@ export function auditActor(userId: string, l: AuditLookups, serverName?: string 
   return name ? { text: name, mono: false } : { text: userId, mono: true };
 }
 
+/** 审计条目的对象点开去哪（对象还在、看得到才给）：资产按类型，自动规则去它的详情，本体对象去所在本体的「对象」页签并打开它 */
+export function auditTargetRoute(e: AuditEntry): Route | null {
+  if (!e.targetAvailable || !e.targetKind) return null;
+  if (e.targetKind === "ontology_rule") return { name: "automation", id: e.target };
+  if (e.targetKind === "ontology_object") {
+    const o = e.targetOntology;
+    if (!o || !e.targetType) return null;
+    const at = { tab: "objects" as const, type: e.targetType.name, oid: e.target };
+    return o.layer === "core" ? { name: "ontologyCore", ...at } : { name: "ontologyScene", id: o.id, ...at };
+  }
+  return assetRoute(e.targetKind, e.targetId ?? e.target);
+}
+
 /** 操作对象：尽量写成人能看懂的名字，查不到时退回 target 原文（等宽）。 */
 export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mono: boolean } {
   const d = e.detail ?? {};
@@ -74,6 +94,18 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   // 清空默认模型时没有具体的连接
   if (e.action === "settings.defaultModel" && !d.providerId) return { text: t("默认模型"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
+  // 回答 Agent 的提问：对象是那张提问卡（act_…），写它的标题
+  if (e.action === "question.answer") return { text: typeof d.title === "string" && d.title ? t("提问「{title}」", { title: d.title }) : t("一次提问"), mono: false };
+  // 自动规则、本体对象（界面扫描 I5：不露出 rule_… 与对象编号）
+  if (e.targetKind === "ontology_rule") {
+    if (!e.targetName) return { text: t("自动规则（非公开）"), mono: false };
+    return { text: e.targetPrivate ? t("{kind}「{name}」（非公开）", { kind: t("自动规则"), name: e.targetName }) : t("自动规则「{name}」", { name: e.targetName }), mono: false };
+  }
+  if (e.targetKind === "ontology_object") {
+    if (!e.targetName) return { text: t("本体对象（非公开）"), mono: false };
+    if (e.targetPrivate) return { text: t("「{name}」（非公开）", { name: e.targetName }), mono: false };
+    return { text: e.targetType ? t("{type}「{name}」", { type: e.targetType.title, name: e.targetName }) : t("「{name}」", { name: e.targetName }), mono: false };
+  }
   // 看不到名字的私有资产（非所有者）：只写类型
   if (e.targetHidden) {
     const kind = KIND_LABEL[e.targetKind ?? ""];

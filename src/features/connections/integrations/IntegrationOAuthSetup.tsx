@@ -122,7 +122,7 @@ function ClientCredentialsSteps({ resource, connection, owner, busy, onSaveApp, 
           {t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，勾选需要的权限，安装到你自己的账号或店铺。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。不需要回调地址。", { name: resource.name })}
         </p>
         {docs && (
-          <a href={docs} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
+          <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
             {t("平台文档")}
             <ArrowUpRight className="size-3" />
           </a>
@@ -190,7 +190,7 @@ function AuthorizationCodeSteps({
       <Step n={1} title={t("在平台创建 OAuth 应用")} done={steps.app} active={steps.current === "app"}>
         <p className="m-0 text-caption text-ink-2">{t("这一步在「{name}」的开发者后台完成（通常要平台管理员）：新建一个应用，把下面的「回调地址」原样粘贴进去，勾选下面列出的权限。完成后平台会给出 Client ID 和 Client Secret，填到第 2 步。", { name: resource.name })}</p>
         {docs && (
-          <a href={docs} target="_blank" rel="noopener noreferrer" className="inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
+          <a href={docs} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex w-fit items-center gap-0.5 text-caption text-accent-ink underline underline-offset-4">
             {t("平台文档")}
             <ArrowUpRight className="size-3" />
           </a>

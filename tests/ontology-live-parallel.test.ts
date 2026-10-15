@@ -3,6 +3,8 @@
 // - 指标计算（只进引擎、不进模型）用更长的时限（ONTOLOGY_LIVE_SLOW_TIMEOUT_MS）与更高的行上限（ONTOLOGY_LIVE_ENGINE_MAX_ROWS）；
 // - 截断原因分 deadline / budget / rows 写进来源报告与覆盖率；时限导致的截断不建议用户缩小日期范围。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+// 这里按块数、调用顺序验证切块、并行、降级与不完整的语义：固定用按天 / 按并发切块的取法；按页数切块（默认）见 tests/ontology-live-speed.test.ts
+process.env.ONTOLOGY_LIVE_PAGE_CHUNKS = "0";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";

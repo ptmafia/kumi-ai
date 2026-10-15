@@ -67,7 +67,7 @@ export function Chart({ data: raw, title }: { data: ChartData; title: string }) 
                       return n;
                     })
                   }
-                  className={cn("inline-flex max-w-full items-center gap-1.5 rounded-xs px-1 text-caption outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus", off ? "text-ink-4 line-through" : "text-ink-2")}
+                  className={cn("relative hit-area inline-flex max-w-full items-center gap-1.5 rounded-xs px-1 text-caption outline-none transition-colors duration-fast hover:bg-hover focus-visible:shadow-focus", off ? "text-ink-4 line-through" : "text-ink-2")}
                 >
                   <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: off ? "var(--border-strong)" : seriesColor(s.i) }} />
                   <span className="break-words">{s.label}</span>

@@ -9,8 +9,10 @@ const FILLED_DISABLED = "disabled:bg-selected disabled:text-ink-3 disabled:opaci
 const INK = `bg-ink text-ink-inverse hover:bg-ink/90 ${FILLED_DISABLED}`;
 const DANGER = `bg-err-fg text-ink-inverse hover:bg-err-fg/90 ${FILLED_DISABLED}`;
 
+// relative hit-area：视觉尺寸不变，命中区至少 32×32、触屏 40×40（src/styles/base.css 的 hit-area，界面扫描 I7）。
+// 调用方写 absolute / sticky 会盖掉 relative（twMerge 同组后者生效），伪元素照样以按钮为基准
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-fast focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "relative hit-area inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent font-medium outline-none transition-colors duration-fast focus-visible:shadow-focus disabled:pointer-events-none disabled:opacity-60 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

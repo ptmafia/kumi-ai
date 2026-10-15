@@ -16,7 +16,8 @@ import { BACKGROUND_CONTEXT } from "../agent-types.ts";
 import { derivedKey, fail, ownSession, resources, sha, type Context } from "../../store";
 import { isKumi } from "../kumi.ts";
 import { readSandboxManifest } from "../cloudflare-publish";
-import { openSandboxFor } from "../sandbox";
+import { keepaliveSessionSandbox, openSandboxFor } from "../sandbox";
+import { restorePreviewSource, type RestoreResult } from "./preview-source";
 import { waitForHttp } from "../preview";
 import type { AppManifest } from "./manifest";
 import type { AppInstallState, LoadedApp } from "./installs";
@@ -24,8 +25,11 @@ import type { AppInstallState, LoadedApp } from "./installs";
 export type PreviewRef = `preview:${string}`;
 export const isPreviewRef = (ref: string): ref is PreviewRef => ref.startsWith("preview:");
 
-/** 预览凭据里的内容：发起人、工作空间、会话、项目目录（kumi-app.json 所在；普通网页预览为空串）、插槽绑定、预览的端口（状态检查用） */
-type HandleBody = { u: string; w: string; s: string; d: string; b: Record<string, string>; p?: number };
+/**
+ * 预览凭据里的内容：发起人、工作空间、会话、项目目录（kumi-app.json 所在；普通网页预览为空串）、插槽绑定、预览的端口（状态检查用）、
+ * 源码快照（r = 项目根目录，z = 快照正文的 sha；preview_app 存的，回收后「重新打开预览」用它还原，server/engine/apps/preview-source.ts）
+ */
+type HandleBody = { u: string; w: string; s: string; d: string; b: Record<string, string>; p?: number; r?: string; z?: string };
 type Signed = ({ k: "h" } & HandleBody) | ({ k: "t"; exp: number; j: string } & HandleBody);
 
 const PREFIX = "kpv1";
@@ -58,23 +62,54 @@ export const previewTokenTtlMs = () => Math.max(10_000, Number(process.env.APP_P
 export const previewRefOf = (workspaceId: string, sessionId: string, dir: string): PreviewRef => `preview:${sha(`${workspaceId}\0${sessionId}\0${dir}`).slice(0, 32)}`;
 
 /** preview_app 用：给这次预览签凭据。Kumi 应用（找到 kumi-app.json）给 dir 与插槽，能换令牌；普通网页预览 dir 为空串，只用来查状态、保活 */
-export function previewHandle(ctx: Context, o: { sessionId: string; dir: string; bindings: Record<string, string>; port?: number }): string {
-  return sign({ k: "h", u: ctx.userId, w: ctx.workspaceId, s: o.sessionId, d: o.dir, b: o.bindings, ...(o.port ? { p: o.port } : {}) });
+export function previewHandle(ctx: Context, o: { sessionId: string; dir: string; bindings: Record<string, string>; port?: number; snapshot?: { root: string; sha: string } }): string {
+  // 这个会话刚起好一个预览：之前在旧执行器上记住的「已回收」作废（凭据内容相同时字符串也相同）
+  forgetRecycled(ctx.workspaceId, o.sessionId);
+  return sign({ k: "h", u: ctx.userId, w: ctx.workspaceId, s: o.sessionId, d: o.dir, b: o.bindings, ...(o.port ? { p: o.port } : {}), ...(o.snapshot ? { r: o.snapshot.root, z: o.snapshot.sha } : {}) });
 }
+
+// ---- 旧执行器（不支持续期）上记住的「已回收」：旧执行器收到任何探测都会先拉起容器，回收后每分钟心跳就会拉起一个空容器。
+//      探测到回收后对这个预览记住结果，后续心跳直接回 recycled、不再碰执行器；这个会话再 preview_app 时作废。
+//      这样一个回收的预览在旧执行器上最多拉起一个容器——就是之后「重新打开预览」要用的那个（同一个会话沙箱）。 ----
+const recycledPreviews = new Map<string, Set<string>>();
+const sessionKey = (w: string, s: string) => `${w}\0${s}`;
+function forgetRecycled(w: string, s: string) {
+  recycledPreviews.delete(sessionKey(w, s));
+}
+function rememberRecycled(w: string, s: string, handle: string) {
+  if (recycledPreviews.size > 1000) recycledPreviews.clear();
+  const k = sessionKey(w, s);
+  const set = recycledPreviews.get(k) ?? new Set<string>();
+  set.add(sha(handle));
+  recycledPreviews.set(k, set);
+}
+const knownRecycled = (w: string, s: string, handle: string) => !!recycledPreviews.get(sessionKey(w, s))?.has(sha(handle));
 
 export type PreviewStatus = { alive: true } | { alive: false; reason: "recycled" | "stopped" | "unavailable" };
 
 /**
  * 预览打开期间的心跳（走查 s4c：首次握手成功，约 2 分钟后执行环境被回收，iframe 只剩浏览器错误页并露出供应商域名）：
- * 页面每分钟调一次，在会话沙箱里执行一次检查——这本身就算沙箱的活动，预览开着时执行环境不会因空闲被回收；
- * 同时告诉页面预览还在不在：项目目录没了（执行环境已被回收，磁盘不保留）= recycled，端口没有服务 = stopped，
- * 执行服务打不开 = unavailable。页面据此换成 Kumi 自己的说明页，而不是让浏览器显示错误页。
+ * 页面每分钟调一次。第一步是执行服务的续期（/env/keepalive，2026-10-15 稳定性 P1-2：只读一次文件续不住容器，
+ * 回收后还会拉起空容器）：容器在跑 → 续上空闲回收时长；已回收 → recycled，不新建容器、不再往下探测。
+ * 容器在跑时再看预览还在不在：项目目录没了 = recycled，端口没有服务 = stopped；执行服务打不开 = unavailable。
+ * 执行服务是旧版（不支持续期）时退回旧的只读探测，探测到回收后记住（见 recycledPreviews）。
+ * 页面据此换成 Kumi 自己的说明页，而不是让浏览器显示错误页。
  */
 export async function previewStatus(ctx: Context, handle: unknown): Promise<PreviewStatus> {
   const p = verify(handle);
   if (!p || p.k !== "h") fail(400, "预览凭据无效");
   checkOwner(ctx, p!);
   await ownSession(ctx, p!.s, "edit");
+  let kept;
+  try {
+    kept = await keepaliveSessionSandbox(ctx, p!.s);
+  } catch (e) {
+    if ((e as { status?: number }).status === 402) throw e;
+    return { alive: false, reason: "unavailable" };
+  }
+  if (kept === "gone") return { alive: false, reason: "recycled" };
+  const legacy = kept === "unsupported";
+  if (legacy && knownRecycled(p!.w, p!.s, handle as string)) return { alive: false, reason: "recycled" };
   let env;
   try {
     env = await openSandboxFor(ctx, p!.s);
@@ -84,10 +119,41 @@ export async function previewStatus(ctx: Context, handle: unknown): Promise<Prev
   }
   if (p!.d) {
     const found = await readSandboxManifest(env, p!.d, BACKGROUND_CONTEXT).catch(() => undefined);
-    if (!found || posix.normalize(found.dir) !== posix.normalize(p!.d)) return { alive: false, reason: "recycled" };
+    if (!found || posix.normalize(found.dir) !== posix.normalize(p!.d)) {
+      if (legacy) rememberRecycled(p!.w, p!.s, handle as string);
+      return { alive: false, reason: "recycled" };
+    }
   }
   if (p!.p && !(await waitForHttp(env, p!.p, 0, BACKGROUND_CONTEXT))) return { alive: false, reason: "stopped" };
   return { alive: true };
+}
+
+/**
+ * 回收后「重新打开预览」的第一步（POST /apps/preview/restore）：把 preview_app 存的源码快照还原到原目录，Kumi 只需重启服务，
+ * 不用凭记忆重写。项目还在（没被回收）就不动；没有快照 / 快照已过保留期如实返回。会打开会话沙箱（用户点了按钮，要恢复的就是它）。
+ */
+export async function restorePreview(ctx: Context, handle: unknown): Promise<RestoreResult> {
+  const p = verify(handle);
+  if (!p || p.k !== "h") fail(400, "预览凭据无效");
+  checkOwner(ctx, p!);
+  await ownSession(ctx, p!.s, "edit");
+  if (!p!.r) return { restored: false, reason: "no_snapshot" };
+  let env;
+  try {
+    env = await openSandboxFor(ctx, p!.s);
+  } catch (e) {
+    if ((e as { status?: number }).status === 402) throw e;
+    fail(409, "执行环境暂时连不上，请稍后重试");
+  }
+  try {
+    const r = await restorePreviewSource(ctx, env!, { root: p!.r, sha: p!.z }, BACKGROUND_CONTEXT);
+    // 还原了：之前记住的「已回收」作废，心跳重新探测
+    if (r.restored) forgetRecycled(p!.w, p!.s);
+    return r;
+  } catch (e) {
+    if ((e as { status?: number }).status === 409) fail(409, "没能从快照还原源码，请稍后重试");
+    throw e;
+  }
 }
 
 /** 发起人、工作空间与登录态一致：别的工作空间、别人都不能用 */

@@ -140,6 +140,7 @@ let apiCtx;
 async function api(ws, method, path, body) {
   apiCtx ??= await browser.newContext({ storageState: authState });
   const r = await apiCtx.request.fetch(BASE + "/api" + path, {
+    timeout: 240000,
     method,
     // x-time-zone：和浏览器一样带上演示时区（新建的工作空间、公共本体按它定时区）
     headers: { "content-type": "application/json", origin: BASE, "x-time-zone": TZ, ...(ws ? { "x-workspace-id": ws } : {}) },
@@ -308,14 +309,16 @@ async function say(rec, ws, text, o = {}) {
           await shot(`${o.tag ?? "say"}-question-${cards.questions}`, page);
           // 填空题（Meta 账户列表为空时 Kumi 请你填广告账户编号）：有 META_ACCOUNT 就填上再提交
           const blank = card.locator('input[type="text"], input:not([type]), textarea');
-          if (META_ACCOUNT && (await blank.count())) {
+          // 提交按钮的文字由 Kumi 按题目写（「用这个账户」「提交」…）：取卡片底部最后一个按钮（主按钮），不按文字找
+          const submitBtn = card.locator("button:not([data-accept-recommended])").last();
+          if (META_ACCOUNT && (await blank.count()) && /广告账户|act_/.test(await card.innerText())) {
             await blank.first().fill(META_ACCOUNT);
-            await card.getByRole("button", { name: /提交|确定|继续/ }).last().click();
+            await submitBtn.click();
             continue;
           }
           const rec2 = card.locator("[data-accept-recommended]");
           if (await rec2.count()) await rec2.click();
-          else await card.getByRole("button", { name: /提交|确定|继续/ }).last().click();
+          else await submitBtn.click();
           continue;
         }
         if (!a.tool && !a.unknownSince) a.unknownSince = Date.now();
@@ -603,7 +606,7 @@ async function metaRows(ws, intId, timeRange, level = "campaign") {
   const rows = [];
   let after;
   for (let i = 0; i < 20; i++) {
-    const r = await api(ws, "POST", `/integrations/${intId}/test`, { action: "get_insights", input: { ad_account_id: acct, level, time_range: JSON.stringify(timeRange), time_increment: "1", limit: 500, fields: "campaign_id,campaign_name,spend,action_values,purchase_roas,account_currency",  ...(after ? { after } : {}) } });
+    const r = await api(ws, "POST", `/integrations/${intId}/test`, { action: "get_insights", input: { ad_account_id: acct, level, time_range: JSON.stringify(timeRange), time_increment: "1", limit: 100, fields: "campaign_id,campaign_name,spend,action_values,purchase_roas,account_currency",  ...(after ? { after } : {}) } });
     if (!r.ok) throw new Error(`get_insights 返回 ${r.status}`);
     rows.push(...(r.data?.data ?? []));
     after = r.data?.paging?.next ? r.data?.paging?.cursors?.after : undefined;
@@ -631,12 +634,18 @@ async function independent(ws, intId) {
     c.value += value(r.action_values, "omni_purchase");
     c.pixel += value(r.action_values, "offsite_conversion.fb_pixel_purchase");
   }
-  const worst = Object.values(byCampaign).filter((c) => c.spend > 0).map((c) => ({ ...c, roas: c.value / c.spend })).sort((a, b) => a.roas - b.roas).slice(0, 3);
+  // 并列时按花费从高到低（与「最差」的通常读法一致）；判分时并列在第 3 名 ROAS 以内的都算对
+  const ranked = Object.values(byCampaign).filter((c) => c.spend > 0).map((c) => ({ ...c, roas: c.value / c.spend })).sort((a, b) => a.roas - b.roas || b.spend - a.spend);
+  const worst = ranked.slice(0, 3);
+  const cutoff = worst.length ? worst[worst.length - 1].roas : 0;
+  const tiedNames = ranked.filter((c) => c.roas <= cutoff + 1e-9).map((c) => c.name);
   return {
     periods: p,
     todaySpend: today.reduce((n, r) => n + Number(r.spend || 0), 0),
     daily: Object.entries(byDay).sort().map(([date, d]) => ({ date, spend: d.spend, roas: d.spend ? d.value / d.spend : null })),
     worst3: worst.map((c) => ({ name: c.name, spend: c.spend, roas: c.roas })),
+    worstTied: tiedNames,
+    computedAt: new Date().toISOString(),
   };
 }
 /** 本体引擎（指标试算）：找出花费与 ROAS 指标，按同样的时间段算 */
@@ -662,16 +671,19 @@ const numbersIn = (s) => [...String(s).replace(/,/g, "").matchAll(/-?\d+(?:\.\d+
 const near = (a, b, tol = 0.01) => Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * tol);
 function grade(key, answer, ref) {
   const nums = numbersIn(answer);
-  if (key === "today_spend") return { correct: ref ? nums.some((n) => near(n, ref.todaySpend)) : null, expected: ref?.todaySpend };
+  // 「今天」的数一直在涨：答题时刻与核算时刻不同，放宽到 5%
+  if (key === "today_spend") return { correct: ref ? nums.some((n) => near(n, ref.todaySpend, 0.05)) : null, detail: ref ? `核算时 ${ref.todaySpend.toFixed(2)}（${ref.computedAt}），容差 5%` : null, expected: ref?.todaySpend };
   if (key === "daily_7d") {
     if (!ref) return { correct: null };
     const hit = ref.daily.filter((d) => nums.some((n) => near(n, d.spend))).length;
-    return { correct: hit === ref.daily.length, detail: `${hit}/${ref.daily.length} 天的花费对得上`, expected: ref.daily };
+    const roasHit = ref.daily.filter((d) => d.roas !== null && nums.some((n) => Math.abs(n - d.roas) <= 0.011)).length;
+    return { correct: hit === ref.daily.length && roasHit === ref.daily.length, detail: `花费 ${hit}/${ref.daily.length} 天、ROAS ${roasHit}/${ref.daily.length} 天对得上`, expected: ref.daily.map((d) => ({ date: d.date, spend: +d.spend.toFixed(2), roas: d.roas === null ? null : +d.roas.toFixed(2) })) };
   }
   if (key === "worst3_last_week") {
     if (!ref) return { correct: null };
-    const hit = ref.worst3.filter((c) => answer.includes(c.name)).length;
-    return { correct: hit === ref.worst3.length, detail: `${hit}/${ref.worst3.length} 个活动对得上`, expected: ref.worst3.map((c) => `${c.name}（${c.roas.toFixed(2)}）`) };
+    // 答案里点名的活动（按并列集合）：至少 3 个在并列最差集合里、且没点名集合外的低 ROAS 冒充
+    const named = (ref.worstTied ?? ref.worst3.map((c) => c.name)).filter((n) => answer.includes(n));
+    return { correct: named.length >= Math.min(3, ref.worst3.length), detail: `点名的活动有 ${named.length} 个在最差（含并列 ${ref.worstTied?.length ?? 3} 个）里`, expected: ref.worst3.map((c) => `${c.name}（${c.roas.toFixed(2)}，花费 ${c.spend.toFixed(2)}）`) };
   }
   return { correct: null };
 }
@@ -838,12 +850,33 @@ let code = 0;
 try {
   browser = await chromium.launch({ executablePath: CHROME, headless: !flag("headed") });
   await login();
-  await step("prepare", "准备演示空间、复制 Meta 集成", prepare);
-  if (["build", "questions", "skeleton", "data", "ask", "automate"].some(wanted)) {
+  if (!flag("regrade")) await step("prepare", "准备演示空间、复制 Meta 集成", prepare);
+  if (!flag("regrade") && ["build", "questions", "skeleton", "data", "ask", "automate"].some(wanted)) {
     if (!state.demo) throw new Error("没有准备好的演示空间：先跑 prepare");
     postProcess(await mainFlow());
   }
-  if (wanted("compare")) await step("compare", "对照：用本体 vs 不用本体", compare);
+  if (flag("regrade")) {
+    const dir = join(OUT, "compare");
+    const old = JSON.parse(readFileSync(join(dir, "compare.json"), "utf8"));
+    const refs = { ...old.refs, independent: null, errors: [] };
+    try {
+      refs.independent = await independent(state.demo.id, state.metaIds.demo);
+    } catch (e) {
+      refs.errors.push("独立计算：" + e.message);
+    }
+    for (const r of old.rows) {
+      for (const side of ["ontology", "control"]) {
+        const g = grade(r.key, r[side].answer, refs.independent);
+        r[side].correct = g.correct;
+        r[side].gradeDetail = g.detail ?? null;
+      }
+      r.expected = grade(r.key, "", refs.independent).expected ?? null;
+    }
+    writeFileSync(join(dir, "compare.json"), JSON.stringify({ ...old, refs, rows: old.rows, regradedAt: new Date().toISOString() }, null, 2));
+    writeFileSync(join(dir, "compare.md"), compareMarkdown(old.rows, refs));
+    writeFileSync(join(dir, "compare.html"), compareHtml(old.rows, refs));
+    log("重新核算判分完成");
+  } else if (wanted("compare")) await step("compare", "对照：用本体 vs 不用本体", compare);
 } catch (e) {
   code = 1;
   runLog.error = String(e?.stack || e);

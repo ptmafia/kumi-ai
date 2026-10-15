@@ -314,6 +314,9 @@ export type OAuthStateRow = { state: string; workspaceId: string; resourceId: st
 export type IntegrationCredentialRow = { integrationId: string; userId: string; workspaceId: string; secret: string; updatedAt: number };
 export type AuditRow = { seq: number; id: string; workspaceId: string; userId: string; action: string; target: string; detail: string; createdAt: number };
 export type AssetVersionRow = { id: string; assetId: string; workspaceId: string; version: number; name: string; snapshot: string; createdAt: number; createdBy: string };
+/** 文件正文的持有人（迁移 1758000064000-BlobHolders）：谁真的把这份内容存进过本空间的文件存储（storeAssetBytes）。
+ * 登记 / 改写文件资产时新出现的 sha 必须是写入者持有的；读文件时这一版的作者里要有持有人（产品稳定性审查 C1） */
+export type BlobHolderRow = { workspaceId: string; sha: string; userId: string; createdAt: number };
 export type InviteRow = { id: string; workspaceId: string; email: string; role: string; tokenHash: string; invitedBy: string; createdAt: number; expiresAt: number; acceptedAt: number | null; acceptedBy: string | null; revokedAt: number | null };
 /** 邮箱验证链接（迁移 1758000051000-EmailVerifications，server/email-verify.ts）：id 是链接里的查找键，tokenHash 是密文部分的 sha256；绑定发出时的邮箱，24 小时过期，用过即作废 */
 export type EmailVerificationRow = { id: string; userId: string; email: string; tokenHash: string; createdAt: number; expiresAt: number; usedAt: number | null };
@@ -462,6 +465,7 @@ export let ApiKeys: EntitySchema<ApiKeyRow>;
 export let OAuthStates: EntitySchema<OAuthStateRow>;
 export let Audit: EntitySchema<AuditRow>;
 export let AssetVersions: EntitySchema<AssetVersionRow>;
+export let BlobHolders: EntitySchema<BlobHolderRow>;
 export let Idempotency: EntitySchema<IdempotencyRow>;
 export let InterruptedEffects: EntitySchema<InterruptedEffectRow>;
 export let Spans: EntitySchema<SpanRow>;
@@ -1574,6 +1578,15 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "uq_asset_versions", columns: ["assetId", "version"], unique: true }],
   });
+  BlobHolders = new EntitySchema<BlobHolderRow>({
+    name: "blob_holders",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      sha: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      createdAt: ms({ nullable: false }),
+    },
+  });
 
   Idempotency = new EntitySchema<IdempotencyRow>({
     name: "idempotency",
@@ -2077,7 +2090,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
     InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
-    Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
+    Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,

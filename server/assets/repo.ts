@@ -32,6 +32,7 @@ import { invalidateWorkspaceSecrets } from "../redact.ts";
 import { decrypt, encrypt, fail, now, transaction, type Context } from "../store";
 import { msg } from "../../shared/i18n/index.ts";
 import { atLeast, permissionOf, permissionsOf, rank, type Level } from "./acl";
+import { assertBlobWritable } from "./blobs";
 import { notify } from "./notifications";
 import { deletePaths, insertPaths, isWithin, lockTree, moveSubtree, subtree } from "./paths";
 import { countVisible, findVisible, pageVisible, type ListFilter, type ListScope, type ListSort } from "./query";
@@ -234,6 +235,8 @@ export async function createAsset(
     if (!FOLDERABLE.has(kind)) fail(400, "这类资产不能放进目录");
     await requireFolder(ctx, o.parentId, "edit");
   }
+  // 文件正文：sha 必须是写入者自己存过的（产品稳定性审查 C1，server/assets/blobs.ts）
+  if (kind === "file") await assertBlobWritable(ctx, data);
   const t = now();
   const aid = o.id ?? assetId(kind);
   const detail = encodeDetail(kind, withWorkspace(ctx, kind, data));
@@ -311,6 +314,8 @@ export async function updateAsset(
     if (o.touch !== false) fields.updatedAt = now();
     if (patch.name !== undefined) fields.name = patch.name;
     if (patch.data !== undefined) {
+      // 文件正文：新出现的 sha 必须是这个资产已有的版本，或写入者自己存过的（产品稳定性审查 C1）
+      if (kind === "file") await assertBlobWritable(ctx, patch.data, old.id, old.kind === "file" ? old.data?.sha : undefined);
       if (VERSIONED_KINDS.has(old.kind)) fields.version = (await archive(ctx, old)) as number;
       const detail = encodeDetail(kind, withWorkspace(ctx, kind, patch.data));
       if (kind !== old.kind) {

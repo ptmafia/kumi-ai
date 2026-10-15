@@ -1,0 +1,55 @@
+/**
+ * 文件正文持有人迁移（1758000064000-BlobHolders，产品稳定性审查 C1）：建表；可重复执行；up → down → up；
+ * 回填：已有文件资产的当前正文与历史版本正文，按创建人 / 最后修改人 / 版本记录人登记为持有人，迁移后照常可读；坏快照不让迁移失败。
+ */
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { setupTestDb, teardownTestDb, seedWorkspace, insertRow } from "./helpers/db.ts";
+
+await setupTestDb("blob-holders-migration");
+after(async () => {
+  await teardownTestDb();
+});
+const { getDataSource, repo } = await import("../server/db/data-source.ts");
+const E = await import("../server/db/entities.ts");
+const { BlobHolders1758000064000 } = await import("../server/db/migrations/1758000064000-BlobHolders.ts");
+const { storeAssetBytes, readAssetFile } = await import("../server/engine/assets");
+const { addResource, updateResource } = await import("../server/store");
+
+const withRunner = async <T>(fn: (q: import("typeorm").QueryRunner) => Promise<T>): Promise<T> => {
+  const q = getDataSource().createQueryRunner();
+  try {
+    return await fn(q);
+  } finally {
+    await q.release();
+  }
+};
+
+test("建表；up 可重复执行；down 后再 up", async () => {
+  assert.ok(await withRunner((q) => q.hasTable("blob_holders")));
+  await withRunner((q) => new BlobHolders1758000064000().up(q));
+  await withRunner((q) => new BlobHolders1758000064000().down(q));
+  assert.equal(await withRunner((q) => q.hasTable("blob_holders")), false);
+  await withRunner((q) => new BlobHolders1758000064000().up(q));
+  await withRunner((q) => new BlobHolders1758000064000().up(q));
+  assert.ok(await withRunner((q) => q.hasTable("blob_holders")));
+});
+
+test("回填：迁移前就有的文件资产（当前与历史版本）迁移后照常可读；坏快照跳过", async () => {
+  const { ctx } = await seedWorkspace({ workspaceId: "ws_bh_mig", userId: "u_bh_mig" });
+  const v1 = Buffer.from("第一版");
+  const s1 = await storeAssetBytes(ctx, v1);
+  const a = await addResource(ctx, "artifact", "报表.csv", { format: "file", content: "", fileName: "报表.csv", mimeType: "text/csv", size: v1.byteLength, sha: s1, description: "", agentId: "", sessionId: "" });
+  const v2 = Buffer.from("第二版");
+  const s2 = await storeAssetBytes(ctx, v2);
+  await updateResource(ctx, a.id, a.name, { ...a.data, sha: s2, size: v2.byteLength });
+  await insertRow("asset_versions", { id: "ver_bad", assetId: a.id, workspaceId: ctx.workspaceId, version: 99, name: "坏", snapshot: "{不是 JSON", createdAt: 1, createdBy: "u_bh_mig" });
+  // 模拟迁移前：持有表是空的
+  await withRunner((q) => new BlobHolders1758000064000().down(q));
+  await withRunner((q) => new BlobHolders1758000064000().up(q));
+  const holders = await repo(E.BlobHolders).find({ where: { workspaceId: ctx.workspaceId } });
+  assert.deepEqual(new Set(holders.map((h) => h.sha)), new Set([s1, s2]));
+  assert.ok(holders.every((h) => h.userId === "u_bh_mig" && typeof h.createdAt === "number"));
+  assert.equal((await readAssetFile(ctx, a.id)).bytes.toString(), "第二版");
+  assert.equal((await readAssetFile(ctx, a.id, s1)).bytes.toString(), "第一版");
+});

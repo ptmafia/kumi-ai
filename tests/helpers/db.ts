@@ -177,6 +177,7 @@ const TABLE_ENTITY = {
   asset_links: "AssetLinks",
   notifications: "Notifications",
   asset_versions: "AssetVersions",
+  blob_holders: "BlobHolders",
   asset_agents: "AssetAgents",
   asset_skills: "AssetSkills",
   asset_tools: "AssetTools",

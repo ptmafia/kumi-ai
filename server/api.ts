@@ -115,6 +115,7 @@ import { appMessageInput, appMessageSourceSchema } from "./engine/ui/messages";
 import { registerAppBuildOnSend, registerBuild } from "./engine/apps/builds";
 import { log } from "./log";
 import { getAsset, patchAsset, purgeAsset, trashAsset } from "./assets/repo";
+import { clientFileData } from "./assets/blobs";
 import "./assets/hooks";
 // 个人记忆：整理任务、运行结束排整理、删会话时删摘要（server/memory/index.ts）
 import "./memory/index.ts";
@@ -1094,7 +1095,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         // 应用资产只能经发布产生（publish_app / 资产库「发布为应用」），不能手工建
         if (b.kind === "artifact" && (b.data as { format?: string })?.format === "app" && !old) fail(400, "应用只能通过发布创建");
         // 应用资产经通用接口只能改名称与描述；地址、脚本名、作者、manifest 等由发布 / 分享 / 下线接口维护
-        const input = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        const appInput = old?.kind === "artifact" && old.data?.format === "app" ? { ...old.data, description: String(b.data?.description ?? old.data.description) } : b.data;
+        // 文件资产的正文只能由服务端路径存入（Agent / 应用保存）：通用接口不登记新文件，改的时候 sha 只能是原值或历史版本里的，
+        // 大小 / 类型 / 清单以那一版为准（产品稳定性审查 C1：知道 sha 就能借壳读到别人的文件）
+        const input = b.kind === "artifact" && (appInput as { format?: unknown } | null)?.format === "file" ? await clientFileData(ctx, old, appInput) : appInput;
         // 新建时不能直接给「已发布」（用户决定 2026-10-09）：以前静默改成草稿，调用方以为发布了；发布要经过发布前检查
         if (b.kind === "agent" && !old && (b.data as { status?: unknown })?.status === "ready")
           fail(400, "新建的 Agent 是草稿，不能直接设为已发布：先创建，再调用 POST /agents/:id/publish 发布（会做发布前检查）", undefined, { code: "use_publish" });

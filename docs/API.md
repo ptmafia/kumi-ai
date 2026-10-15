@@ -177,6 +177,7 @@
 - Agent 的 `data.ontology`（绑定的本体，默认 `{ ids: [], actions: [] }`）：`ids` 是本体资产 id（公共本体或场景，最多 5 个；写 `"core"` 时换成公共本体的 id），新绑定的要调用者能查看，不存在 404，超过上限 400；已经绑定着的只要求还存在（看不到也保留，与其他引用一样标在 `hiddenRefs`）。`actions` 是允许执行的本体动作全名（公共本体原名，场景 `slug.name`，最多 30 个，默认空）。运行时只用运行者能查看、已发布的本体：系统提示词有一节 `<ontology>` 摘要，工具有 `describe_ontology` / `resolve_entity` / `query_objects` / `compute_metric`（免确认，结果形状见「本体的实时查询与指标结果」），`actions` 里选上、运行者能编辑的动作各一个 `onto_<全名，点换成下划线>`（要确认，见「本体动作」）。这是「资产只通过 @ 给 Agent」的唯一例外。
 - bootstrap 与 `GET /resources` 的配置类资产是**摘要**（`data._summary: true`）：Agent 不带 `prompt`、图片头像只带 64px 的 `thumb`（不带 `data`），技能不带 `body` 与 `digest`，系统集成的每个动作只有 `name / title / method / path / effect / approval`。编辑页、抽屉要全文时 `GET /resources/:id`。
 - `/resources` 返回值带 `assetKind`、`ownerId`、`visibility`、`parentId`、`permission`。看不到的资产一律 404，有查看权限但没有编辑 / 管理权限时 403。
+- 文件资产（`kind: "artifact"`、`data.format: "file"`）的正文只能由服务端存入（Agent 的 `save_asset`、应用的 `assets.write`）：`POST /resources` 新建文件资产一律 400 `file_asset_server_only`；`PUT` 时 `data.sha` 只能省略（保持当前）或是这个资产当前 / 历史版本里的（否则 400 `file_sha_not_in_history`），`size`、`mimeType`、`entries` 以那一版服务端记下的为准，客户端给的忽略；文件名、描述照常可改。任何路径登记文件资产时，新出现的 sha 都要是写入者自己存过的正文（否则 400 `file_blob_not_held`）。
 
 ## 技能与 MCP
 
@@ -514,7 +515,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | POST | /assets/:id/table/rows | `{ row }` 新增一行（编辑权限；按结构校验，`code` / `details` 同应用的 `tables.insert`；撞唯一约束 409 `unique_violation`、`details.columns`），审计 `table.row.insert` |
 | PATCH / DELETE | /assets/:id/table/rows/:rowId | `{ patch, expectedUpdatedAt? }` 修改 / 删除一行（编辑权限；`rowPolicy: creator` 的共享表只有管理者能改别人的行），审计 `table.row.update` / `table.row.delete` |
 | GET | /assets/:id/table/export.csv?q= | 导出 CSV：`q` 是 `{ where?, sort? }` 的 JSON；列头用列标题，UTF-8 带 BOM，最多 `APP_TABLE_MAX_ROWS` 行；审计 `table.export` |
-| GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本） |
+| GET | /assets/:id/file?sha= | 下载文件资产（可指定历史版本）。`sha` 只能是这个资产当前或历史版本里的；这一版的作者里要有人真的存过这份正文（`blob_holders`，见 [DATABASE.md](DATABASE.md)），否则 404——内容寻址存储里知道 sha 不等于能读 |
 | GET / POST | /assets/:id/preview | 项目预览状态 / 启动（`?restart=1` 重启） |
 | POST | /assets/:id/publish、/assets/:id/unpublish | 把 HTML 页面或项目包发布为应用 / 下线 |
 | POST | /links/:token/open | 登录用户打开工作空间链接，返回 `{ workspaceId, assetId, kind }` |

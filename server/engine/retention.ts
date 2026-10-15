@@ -15,6 +15,7 @@ import { repo } from "../db/data-source.ts";
 import { AppTokens, AssetApps, AssetFiles, AssetTemplates, Assets, AssetVersions, AuthSessions, EmailVerifications, Events, Idempotency, Invites, OAuthStates, OntoSyncRuns, RunCommands, Runs, Spans, SystemMeta } from "../db/entities.ts";
 import { dataDir, now, type Context } from "../store";
 import { expiredTrash, purgeAsset } from "../assets/repo";
+import { forgetBlob } from "../assets/blobs";
 import { pruneNotifications } from "../assets/notifications";
 import { pruneLinks } from "../assets/links";
 import { pruneEvalResults } from "../evals/service";
@@ -147,7 +148,11 @@ async function collectBlobs(): Promise<number> {
       // 删之前再看一次修改时间：扫描引用期间可能刚有人存了同样的内容（storeAssetBytes 会刷新修改时间）
       const again = await stat(join(dir, name)).catch(() => null);
       if (!again || again.mtimeMs >= cutoff) continue;
-      if (await unlink(join(dir, name)).then(() => true, () => false)) removed++;
+      if (await unlink(join(dir, name)).then(() => true, () => false)) {
+        removed++;
+        // 正文没了，持有记录一并删（server/assets/blobs.ts）；之后再存同样内容会重新登记
+        await forgetBlob(ws, name).catch(() => undefined);
+      }
     }
   }
   return removed;

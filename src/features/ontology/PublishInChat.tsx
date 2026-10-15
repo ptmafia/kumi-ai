@@ -67,7 +67,7 @@ export function OntologyPublishPreview({ data }: { data: OntologyPublishPreviewD
     <div data-ontology-publish-preview className="flex min-w-0 flex-col gap-3 rounded-md border border-border-soft bg-surface p-3">
       {data.withCore && (
         <p data-ontology-publish-with-core className="m-0 text-ui break-words text-ink-2">
-          {t("会一起发布公共本体「{core}」：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的 {types}。", { core: data.withCore.name, name: data.name, types: joinList(data.withCore.titles.slice(0, 8)) + (data.withCore.titles.length > 8 ? t("等 {n} 个类型", { n: data.withCore.titles.length }) : "") })}
+          {t("会一起发布公共本体：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的{types}。", { name: data.name, types: joinList(data.withCore.titles.slice(0, 8)) + (data.withCore.titles.length > 8 ? t("等 {n} 个类型", { n: data.withCore.titles.length }) : "") })}
         </p>
       )}
       {problems.length ? (

@@ -333,3 +333,36 @@ test("「应用」标记跟着 Kumi 的语言：握手时按 hostContext.locale 
     g.document = saved;
   }
 });
+
+test("超时（fix/stab-c1）：本体只读能力默认有上限，到点发 notifications/cancelled、宿主中止请求，以 KumiError 504 timeout 结束；其余能力默认一直等，可以自己给 timeoutMs", async () => {
+  let aborted = 0;
+  const w = windowPair();
+  createUiHost({
+    win: w.host,
+    frameWindow: () => w.app,
+    origin: APP,
+    view: "inline",
+    context: () => ({ theme: "light", locale: "zh-CN" }),
+    app: { appRef: "res:artifact_1", appVersion: 3, scopes: ["data.user"] },
+    handlers: { invoke: (_c, _a, _o, signal) => new Promise((_r, reject) => signal.addEventListener("abort", () => (aborted++, reject(new Error("x"))))) },
+  });
+  const kumi = createKumi({ self: w.app as any, target: w.host as any, timeoutMs: 500, invokeTimeoutMs: 60 });
+  await kumi.ready();
+  const t0 = Date.now();
+  await assert.rejects(kumi.ontology.metric("spend", { period: "last_7_days" }), (e: any) => e instanceof KumiError && e.status === 504 && e.code === "timeout");
+  assert.ok(Date.now() - t0 >= 55);
+  await tick();
+  assert.ok(w.sent.some((s) => s.msg.method === "notifications/cancelled" && s.msg.params.reason === "timeout"));
+  assert.equal(aborted, 1, "宿主中止了请求");
+  // ontology.action 可能要等确认卡：默认不限时
+  let settled = false;
+  const act = kumi.ontology.action("pause_campaign", {}).then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(settled, false, "100ms 后还在等");
+  // 自己给 timeoutMs
+  await assert.rejects(kumi.invoke("data.get", { scope: "user", key: "x" }, { timeoutMs: 30 }), (e: any) => e.code === "timeout");
+  void act;
+});

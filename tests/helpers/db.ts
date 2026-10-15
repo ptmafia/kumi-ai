@@ -50,6 +50,9 @@ let createdDataDir: string | null = null;
 export async function setupTestDb(label: string): Promise<void> {
   // DATA_DIR 一律 mkdtemp：pg 下 JSONL 会话文件等仍写 DATA_DIR，不能落进真实 ./data
   process.env.DATA_DIR = createdDataDir = mkdtempSync(join(tmpdir(), `kumi-${label}-`));
+  // 实时取数的短期缓存（server/ontology/live-cache.ts）默认关：测试会在两次查询之间改假平台的数据。
+  // 要验缓存的测试自己设 ONTOLOGY_LIVE_CACHE_TTL_MS（tests/ontology-live-speed.test.ts）
+  process.env.ONTOLOGY_LIVE_CACHE_TTL_MS ??= "0";
   const url = testDbUrl();
   if (url) process.env.DATABASE_URL = url;
   // sqlite：testDbUrl 已保证 DATABASE_URL 未设置或是 file:，删掉它让 sqlite 落进临时 DATA_DIR

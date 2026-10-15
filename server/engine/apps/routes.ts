@@ -298,9 +298,16 @@ export async function handleAppsApi(req: IncomingMessage, res: ServerResponse, c
  */
 async function sendInvoke(res: ServerResponse, h: Helpers, capability: string, run: (emit: (chunk: unknown) => void, signal?: AbortSignal) => Promise<unknown>): Promise<void> {
   if (!isStreamingCapability(capability)) {
+    // 应用那边取消（kumi.invoke 的 signal、SDK 超时）或页面关了：连接断开，把取消传给能力（实时取数停下、不再白占平台调用）
+    const ac = new AbortController();
+    const onClose = () => {
+      if (!res.writableFinished) ac.abort(new Error("应用取消了这次调用"));
+    };
+    res.on("close", onClose);
     try {
-      h.send(res, { value: await run(() => {}) });
+      h.send(res, { value: await run(() => {}, ac.signal) });
     } catch (e) {
+      if (ac.signal.aborted && !isConfirmationRequired(e)) return; // 连接已经断了，没有人收结果
       // 需要使用者确认：不是错误，返回 { confirm }（与界面 tools/call 的 status: "confirm" 同一流程），宿主弹确认卡后带 confirmed 再发
       if (!isConfirmationRequired(e)) throw e;
       h.send(res, { confirm: e.details.confirm });

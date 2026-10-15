@@ -135,6 +135,8 @@ export type MetricResult = {
   warnings: Note[];
   /** 有来源失败（其余来源照常算了） */
   sourceErrors?: (LiveSourceError & { source: string })[];
+  /** 实时数据来自短期缓存（同样的查询 2 分钟内、含今天的 1 分钟内直接复用）：数据取于多少秒前。现取的没有这个字段 */
+  dataAgeSeconds?: number;
   previous?: { period: DateRange; total: MetricTotal; totals?: MetricTotal[]; truncated: boolean };
   counterpart?: { name: string; title: string; perspective: "ours" | "platform"; version: number; total?: MetricTotal; totals?: MetricTotal[]; rows?: MetricRow[]; unavailable?: Note };
 };
@@ -441,16 +443,18 @@ export function truncationWarning(c: LiveCoverage | undefined): Note {
     : { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { max, rows } };
 }
 
-type Fetched = { rows: Record<string, unknown>[]; mode: "live" | "stored"; fetchedAt?: number; asOf?: number; truncated: boolean; coverage?: LiveCoverage; platforms: string[]; warnings: Note[]; errors: (LiveSourceError & { source: string })[] };
+type Fetched = { rows: Record<string, unknown>[]; mode: "live" | "stored"; fetchedAt?: number; asOf?: number; /** 实时数据来自短期缓存：多少毫秒前取的 */ cacheAgeMs?: number; truncated: boolean; coverage?: LiveCoverage; platforms: string[]; warnings: Note[]; errors: (LiveSourceError & { source: string })[] };
 
-async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, where: Record<string, unknown>, range: DateRange, tz: string, signal?: AbortSignal, aggregate = false): Promise<Fetched> {
+async function fetchRows(ctx: Context, rt: OntologyRuntime, t: RuntimeType, where: Record<string, unknown>, range: DateRange, tz: string, signal?: AbortSignal, aggregate = false, fields?: string[]): Promise<Fetched> {
   if (t.origin === "source") {
     // 指标的行只进引擎聚合、不进模型：条数上限放宽（liveEngineMaxRows）；这一步本来就会提示「比较慢，可以先去做别的」，时限用慢步骤的（liveSlowTimeoutMs）
-    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal, engine: true, timeoutMs: liveSlowTimeoutMs(), ...(aggregate ? { aggregate: true } : {}) });
+    // fields：只请求这次用得到的字段（只要花费时不带 actions / action_values）
+    const r = await fetchLive(ctx, rt, t.name, { where, range, timezone: tz, signal, engine: true, timeoutMs: liveSlowTimeoutMs(), ...(aggregate ? { aggregate: true } : {}), ...(fields ? { fields } : {}) });
     return {
       rows: r.rows,
       mode: "live",
       fetchedAt: r.fetchedAt,
+      ...(r.cacheAgeMs !== undefined ? { cacheAgeMs: r.cacheAgeMs } : {}),
       truncated: r.truncated,
       coverage: r.coverage,
       platforms: r.platforms,
@@ -525,7 +529,13 @@ type Computed = {
   totals?: MetricTotal[];
   currency?: string;
   currencyWarning?: Note;
-  fetched: Pick<Fetched, "mode" | "fetchedAt" | "asOf" | "truncated" | "coverage" | "platforms" | "warnings" | "errors">;
+  fetched: Pick<Fetched, "mode" | "fetchedAt" | "asOf" | "cacheAgeMs" | "truncated" | "coverage" | "platforms" | "warnings" | "errors">;
+};
+
+/** 几次取数里有来自缓存的：取最旧的那份（「数据取于 N 秒前」按最旧的说） */
+const oldestCache = (fs: Pick<Fetched, "cacheAgeMs">[]): { cacheAgeMs?: number } => {
+  const ages = fs.map((f) => f.cacheAgeMs).filter((x): x is number => x !== undefined);
+  return ages.length ? { cacheAgeMs: Math.max(...ages) } : {};
 };
 
 const isOid = (s: unknown) => typeof s === "string" && /^o[a-z2-7]{20}$/.test(s);
@@ -659,6 +669,22 @@ function summable(rt: OntologyRuntime, t: RuntimeType, measures: RuntimeMeasure[
   return measures.every((x) => x.agg === "sum" && !filters.get(x) && (x.time ?? t.timeProperty) === t.timeProperty);
 }
 
+/**
+ * 字段按需（live.ts LiveQuery.fields）：度量都是带属性的求和时，给出这次可能用到的属性——度量的属性、度量筛选里的属性、
+ * 筛选与分组里出现的每一段名字（宁多勿少）。有计数、去重计数、平均、最大最小时不给（字段少了平台可能少回全为 0 的行，计数会变），取全部字段。
+ */
+function neededFields(measures: RuntimeMeasure[], filters: Map<RuntimeMeasure, Expr | null>, where: Record<string, unknown>, a: BaseArgs): string[] | undefined {
+  if (!measures.every((x) => x.agg === "sum" && x.property)) return undefined;
+  const out = new Set<string>();
+  for (const x of measures) {
+    out.add(x.property!);
+    const f = filters.get(x);
+    if (f) for (const p of exprRefs(f).props) out.add(p);
+  }
+  for (const k of [...Object.keys(where), ...Object.keys(a.filters), ...a.groupBy]) for (const seg of k.split(".")) out.add(seg);
+  return [...out];
+}
+
 /** 一个 simple / ratio 指标在一个期间上的结果 */
 async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a: BaseArgs): Promise<Computed> {
   const measures = [m.def.measure ?? m.def.numerator, m.def.type === "ratio" ? m.def.denominator : undefined].filter((x): x is string => !!x).map((n) => measureOf(rt, m, n)!);
@@ -730,7 +756,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
 
   const fetched: Fetched = emptyByFilter
     ? { rows: [], mode: t.origin === "source" ? "live" : "stored", fetchedAt: Date.now(), truncated: false, platforms: [], warnings: pushNotes, errors: [] }
-    : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal, summable(rt, t, measures, filters, a, dimFilters));
+    : await fetchRows(ctx, rt, t, where, a.range, a.tz, a.signal, summable(rt, t, measures, filters, a, dimFilters), neededFields(measures, filters, where, a));
 
   // 维度取值
   const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
@@ -976,6 +1002,7 @@ async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric,
     fetched: {
       mode: num.fetched.mode === "live" || den.fetched.mode === "live" ? "live" : "stored",
       fetchedAt: Math.max(num.fetched.fetchedAt ?? 0, den.fetched.fetchedAt ?? 0) || undefined,
+      ...oldestCache([num.fetched, den.fetched]),
       asOf: num.fetched.asOf ?? den.fetched.asOf,
       truncated: num.fetched.truncated || den.fetched.truncated,
       coverage: (num.fetched.truncated ? num.fetched.coverage : den.fetched.truncated ? den.fetched.coverage : undefined) ?? num.fetched.coverage ?? den.fetched.coverage,
@@ -1020,6 +1047,7 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
   const fetched = {
     mode: parts.some((p) => p.fetched.mode === "live") ? ("live" as const) : ("stored" as const),
     fetchedAt: Math.max(0, ...parts.map((p) => p.fetched.fetchedAt ?? 0)) || undefined,
+    ...oldestCache(parts.map((p) => p.fetched)),
     asOf: parts.map((p) => p.fetched.asOf).find(Boolean),
     truncated: parts.some((p) => p.fetched.truncated),
     coverage: parts.map((p) => p.fetched.coverage).find((c) => c && c.ratio !== 1),
@@ -1130,6 +1158,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(now.currencyWarning ? { currencyWarning: now.currencyWarning } : {}),
     warnings,
     ...(f.errors.length ? { sourceErrors: f.errors } : {}),
+    ...(f.mode === "live" && f.cacheAgeMs !== undefined ? { dataAgeSeconds: Math.round(f.cacheAgeMs / 1000) } : {}),
   };
   if (input.compare === "previous_period") {
     const prevRange = previousPeriod(range);

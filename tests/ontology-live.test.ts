@@ -3,6 +3,8 @@
 // 截断与覆盖率（1,000 条 / 每个来源 ceil(条数 / 页大小) 次调用 / 20 秒）、个人信息打码、
 // 一个来源失败其余照常、401 / 5xx / 429 / 超过 256 KB、缺集成引导到「集成构建」、没连接引导去连接、缺设置。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+// 这里按块数、调用顺序验证切块、并行、降级与不完整的语义：固定用按天 / 按并发切块的取法；按页数切块（默认）见 tests/ontology-live-speed.test.ts
+process.env.ONTOLOGY_LIVE_PAGE_CHUNKS = "0";
 // 这里验证逐块串行时的翻页、切块、降级与上限；按块并行取在 tests/ontology-live-parallel.test.ts
 process.env.ONTOLOGY_LIVE_CONCURRENCY = "1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";

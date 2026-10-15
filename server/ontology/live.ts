@@ -44,7 +44,7 @@ import { pageMaxFor, sourcePlatform, standardAction } from "../../shared/ontolog
 import { log } from "../log";
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
-import type { ObjectTypeDef, Platform, PropertyDef, SourceBinding } from "../../shared/ontology/types.ts";
+import type { ObjectTypeDef, Platform, PropertyDef, PushDown, SourceBinding } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime } from "./runtime.ts";
 import { acquirePlatform, cacheGet, cacheKeyOf, cachePut, liveCacheTodayTtlMs, liveCacheTtlMs, liveGeneration, notePlatformOk, notePlatformThrottled, singleFlight } from "./live-cache.ts";
 
@@ -276,12 +276,28 @@ export function liveConditions(t: ObjectTypeDef, where: unknown): Condition[] {
     throw e;
   }
   const props = new Map(t.properties.filter((p) => !p.retired).map((p) => [p.name, p]));
+  // 属性写成了标题或同义词（「商品名」「product_name」）：认成那个属性，不报「没有属性」
+  const alias = new Map<string, string>();
+  for (const p of props.values()) for (const w of [p.title, ...(p.synonyms ?? [])]) if (w && !props.has(w) && !alias.has(w.toLowerCase())) alias.set(w.toLowerCase(), p.name);
+  conds = conds.map((c) => (props.has(c.property) || c.property === "_oid" || c.property === "_key" || !alias.has(c.property.toLowerCase()) ? c : { ...c, property: alias.get(c.property.toLowerCase())! }));
   for (const c of conds) {
     if (!props.has(c.property) && c.property !== "_oid" && c.property !== "_key")
-      throw new ApiError(400, msg("「{type}」没有属性「{name}」"), { params: { type: t.title || t.name, name: c.property.slice(0, 60) }, code: "unknown_property" });
+      throw new ApiError(400, msg("「{type}」没有属性「{name}」（可以按：{names}）"), { params: { type: t.title || t.name, name: c.property.slice(0, 60), names: [...props.values()].filter((p) => !isPiiProperty(p)).map((p) => p.name).slice(0, 30).join(", ") }, code: "unknown_property" });
     if (isPrivateCond(props, c)) throw new ApiError(400, msg("「{name}」是个人信息，只能按完整值筛选"), { params: { name: props.get(c.property)!.title || c.property }, code: "pii_filter" });
   }
-  return conds;
+  // 编号属性的值一律按文字比（模型常把商品编号写成数字，或写成 gid://shopify/Product/123）
+  return conds.map((c) => (props.get(c.property)?.type === "identifier" ? { ...c, value: idValue(c.value) } : c));
+}
+
+/** 编号的写法统一：数字转文字，gid://平台/类型/123 取末尾的编号 */
+function idValue(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(idValue);
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  if (typeof v === "string") {
+    const m = /^gid:\/\/[a-z]+\/[A-Za-z]+\/(\d+)$/.exec(v.trim());
+    return m ? m[1] : v;
+  }
+  return v;
 }
 
 type Integrations = Map<string, Resource<IntegrationConfig>>;
@@ -428,15 +444,68 @@ const rowsPerDay = new Map<string, number>();
 /** 一个来源要不要日期：调用参数里用了 {{range.x}} */
 const usesRange = (input: unknown) => templateVars(input).some((v) => v.startsWith("range."));
 
-/** 下推：把能下推的条件写进 input（还没渲染的模板），返回新的 input */
-function pushDown(s: SourceBinding, input: Record<string, unknown>, conds: Condition[]): Record<string, unknown> {
-  let out = input;
-  for (const f of s.filters ?? []) {
-    const c = conds.find((x) => x.property === f.property && (f.ops.includes(x.op) || (x.op === "eq" && f.ops.includes("in"))));
+/** 一次最多下推这么多个值（Shopify 搜索语法的长度有限；更多时不下推，取回来在内存里筛） */
+export const PUSHDOWN_VALUES_MAX = 50;
+/** lookup 一个也没对上时下推的值：编号查不到任何对象 */
+const NO_MATCH = "0";
+
+/** 搜索语法里的值：quote 时加双引号（里面的 \ 与 " 转义） */
+const searchValue = (v: unknown, quote?: boolean) => {
+  const s = String(v);
+  return quote ? `"${s.replace(/[\\"]/g, (c) => "\\" + c)}"` : s;
+};
+
+/** 一个条件下推后的写法：按 each / join / quote 拼成字符串（没有这些时照旧按 template 渲染） */
+function renderPush(f: PushDown, value: unknown): unknown {
+  if (f.each === undefined && f.join === undefined && !f.quote) return f.template ? renderString(f.template, { value }) : value;
+  const list = (Array.isArray(value) ? value : [value]).filter((x) => x !== null && x !== undefined && String(x) !== "");
+  const joined = list.map((x) => (f.each ?? "{{value}}").split("{{value}}").join(searchValue(x, f.quote))).join(f.join ?? ",");
+  return f.template ? f.template.split("{{value}}").join(joined) : joined;
+}
+
+/**
+ * lookup 下推的准备：条件写的是关联对象的属性（款式按商品链接名 / 商品名筛）时，先按它查出关联对象，取它们的编号。
+ * 返回 filters 的下标 → 要下推的值；查不了（值太多、出错）的不放（不下推，照旧取回来在内存里筛）
+ */
+async function lookupValues(ctx: Context, rt: OntologyRuntime, s: SourceBinding, conds: Condition[], signal?: AbortSignal): Promise<Map<number, unknown[]>> {
+  const out = new Map<number, unknown[]>();
+  for (const [i, f] of (s.filters ?? []).entries()) {
+    if (!f.lookup) continue;
+    const c = conds.find((x) => x.property === f.property && (x.op === "eq" || x.op === "in") && f.ops.includes(x.op));
     if (!c) continue;
-    const value = c.op === "eq" && !f.ops.includes("eq") ? [c.value] : c.value;
-    if (value === null || value === undefined || (Array.isArray(value) && !value.length)) continue;
-    out = setPointer(out, f.param, f.template ? renderString(f.template, { value }) : value);
+    const values = (Array.isArray(c.value) ? c.value : [c.value]).filter((x) => x !== null && x !== undefined && x !== "");
+    if (!values.length || values.length > PUSHDOWN_VALUES_MAX || !rt.types.has(f.lookup.type)) continue;
+    try {
+      const r = await fetchLive(ctx, rt, f.lookup.type, { where: { [f.lookup.by]: { in: values } }, signal });
+      if (r.sources.some((x) => x.error) && !r.rows.length) continue;
+      const took = [...new Set(r.rows.map((x) => x[f.lookup!.take]).filter((x) => x !== null && x !== undefined && x !== "").map(String))];
+      if (took.length > PUSHDOWN_VALUES_MAX || (r.truncated && !took.length)) continue;
+      out.set(i, took.length ? took : [NO_MATCH]);
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+  }
+  return out;
+}
+
+/** 下推：把能下推的条件写进 input（还没渲染的模板），返回新的 input；lookups 是 lookupValues 查好的值 */
+function pushDown(s: SourceBinding, input: Record<string, unknown>, conds: Condition[], lookups?: Map<number, unknown[]>): Record<string, unknown> {
+  let out = input;
+  for (const [i, f] of (s.filters ?? []).entries()) {
+    let value: unknown;
+    if (f.lookup) {
+      const got = lookups?.get(i);
+      if (!got) continue;
+      value = got;
+    } else {
+      const c = conds.find((x) => x.property === f.property && (f.ops.includes(x.op) || (x.op === "eq" && f.ops.includes("in"))));
+      if (!c) continue;
+      value = c.op === "eq" && !f.ops.includes("eq") ? [c.value] : c.value;
+    }
+    if (value === null || value === undefined || (Array.isArray(value) && (!value.length || value.length > PUSHDOWN_VALUES_MAX))) continue;
+    const rendered = renderPush(f, value);
+    const prev = getPointer(out, f.param);
+    out = setPointer(out, f.param, f.append && typeof prev === "string" && prev.trim() ? `${prev} ${rendered}` : rendered);
   }
   return out;
 }
@@ -529,7 +598,9 @@ async function runSource(
   const props = t.properties.filter((p) => !p.retired);
   const byName = new Map(props.map((p) => [p.name, p]));
   const raw0 = structuredClone(s.input ?? {});
-  let base = pushDown(s, raw0, o.conds);
+  // 条件写的是关联对象的属性（款式按商品链接名 / 商品名）：先查出关联对象的编号再下推，不翻全店
+  const lookups = (s.filters ?? []).some((f) => f.lookup) ? await lookupValues(ctx, rt, s, o.conds, o.signal) : undefined;
+  let base = pushDown(s, raw0, o.conds, lookups);
   /** 有筛选下推（只取了一部分）：不记每天多少行 */
   const narrowed = base !== raw0;
   // 字段按需（调用方给了要用的属性、标准动作声明了字段列表参数）
@@ -940,7 +1011,8 @@ async function fetchLiveCached(ctx: Context, rt: OntologyRuntime, t: ObjectTypeD
       object: q.object ?? null,
       params: q.params ?? null,
       aggregate: !!q.aggregate,
-      fields: q.fields ? [...new Set(q.fields)].sort() : null,
+      // 只有来源按字段按需取数时（Meta insights）字段才影响结果；别的来源（Shopify 款式）不同的指标共用同一次取数
+      fields: q.fields && (t.sources ?? []).some((s) => standardAction(platformOf(s), s.action)?.fieldsParam) ? [...new Set(q.fields)].sort() : null,
     },
     integrations: (t.sources ?? []).map((s) => {
       const i = integrations.get(s.integration);

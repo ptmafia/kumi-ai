@@ -72,28 +72,67 @@ const offsetOf = (c: unknown) => {
   return m ? Number(m[1]) : 0;
 };
 
-/** Shopify 搜索语法的一小部分：created_at:>=YYYY-MM-DD、created_at:<=…、created_at:<…、name:#1001、id:… */
+/** 把搜索语法切成词：空白分开，引号里的、括号里的算一个词 */
+function searchTerms(q: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < q.length; i++) {
+    const ch = q[i];
+    if (ch === "\\" && quoted && i + 1 < q.length) {
+      cur += ch + q[++i];
+      continue;
+    }
+    if (ch === '"') quoted = !quoted;
+    else if (!quoted && ch === "(") depth++;
+    else if (!quoted && ch === ")") depth--;
+    if (!quoted && depth === 0 && /\s/.test(ch)) {
+      if (cur) out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+const unquote = (v: string) => (v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, "$1") : v);
+
+/** 一个词：key:值（值可以是 a,b 列表、"带空格的值"）；括号里 OR 连起来的是一组 */
+function shopifyTerm(node: Record<string, unknown>, term: string): boolean {
+  if (term.startsWith("(") && term.endsWith(")")) return term.slice(1, -1).split(/\s+OR\s+/).some((t) => shopifyMatch(node, t));
+  // 对账用的两个排除：test:false、-status:cancelled
+  if (term === "test:false") return node.test !== true;
+  if (term === "-status:cancelled") return !node.cancelledAt;
+  const m = /^([a-z_]+):(>=|<=|>|<)?(.+)$/s.exec(term);
+  if (!m) return true;
+  const [, key, op, raw] = m;
+  const value = unquote(raw);
+  const list = raw.startsWith('"') ? [value] : value.split(",");
+  const product = (node.product as Record<string, unknown> | undefined) ?? {};
+  if (key === "created_at") {
+    const d = String(node.createdAt).slice(0, 10);
+    if (op === ">=") return d >= value;
+    if (op === ">") return d > value;
+    if (op === "<=") return d <= value;
+    if (op === "<") return d < value;
+    return true;
+  }
+  if (key === "name") return String(node.name) === value;
+  if (key === "handle") return list.includes(String(node.handle ?? product.handle));
+  if (key === "status" || key === "product_status") return list.map((x) => x.toLowerCase()).includes(String(node.status ?? product.status ?? "").toLowerCase());
+  if (key === "id") return list.includes(String(node.legacyResourceId ?? node.id));
+  if (key === "product_id" || key === "product_ids") return list.includes(String(product.legacyResourceId ?? ""));
+  if (key === "sku") return list.includes(String(node.sku ?? ""));
+  if (key === "title") return String(node.title ?? "").toLowerCase().includes(value.toLowerCase());
+  return true;
+}
+
+/** Shopify 搜索语法的一部分：created_at 比较、name、handle:a,b、status / product_status 列表、id、product_id(s)、sku、title、(a OR b)、"带引号的值"；词之间是 AND */
 function shopifyMatch(node: Record<string, unknown>, q: unknown): boolean {
   if (typeof q !== "string" || !q.trim()) return true;
-  for (const term of q.trim().split(/\s+/)) {
-    // 对账用的两个排除：test:false、-status:cancelled
-    if (term === "test:false" && node.test === true) return false;
-    if (term === "-status:cancelled" && node.cancelledAt) return false;
-    const m = /^([a-z_]+):(>=|<=|>|<)?(.+)$/.exec(term);
-    if (!m) continue;
-    const [, key, op, value] = m;
-    if (key === "created_at") {
-      const d = String(node.createdAt).slice(0, 10);
-      if (op === ">=" && !(d >= value)) return false;
-      if (op === ">" && !(d > value)) return false;
-      if (op === "<=" && !(d <= value)) return false;
-      if (op === "<" && !(d < value)) return false;
-    } else if (key === "name" && String(node.name) !== value) return false;
-    else if (key === "handle" && String(node.handle ?? (node.product as { handle?: unknown } | undefined)?.handle) !== value) return false;
-    else if ((key === "status" || key === "product_status") && String(node.status ?? (node.product as { status?: unknown } | undefined)?.status ?? "").toLowerCase() !== value.toLowerCase()) return false;
-    else if (key === "id" && String(node.legacyResourceId ?? node.id) !== value) return false;
-  }
-  return true;
+  return searchTerms(q.trim()).every((t) => shopifyTerm(node, t));
 }
 
 export async function startFakePlatforms(): Promise<FakePlatforms> {

@@ -54,7 +54,8 @@ export const shopifyPack: PlatformPack = {
       { value: "archived", label: tx(msg("已归档")) },
       { value: "unlisted", label: tx(msg("不公开")) },
     ];
-    const variantDims = ["product_title", "product_type"];
+    // 按商品看：product（商品，按 resolve_entity 给的商品 _oid 筛最准，同名商品也分得开）、商品链接名、商品编号、商品名、品类、商品状态
+    const variantDims = ["product", "product_handle", "product_id", "product_title", "product_type", "product_status"];
     return {
       types: [
         {
@@ -222,6 +223,13 @@ export const shopifyPack: PlatformPack = {
                 created_at: { path: "/createdAt", parseDate: "iso" },
               },
               page: standardAction("shopify", "list_products")!.page,
+              // 按商品筛时把条件写进 Shopify 的搜索语法（只取这几件，不翻全店）：handle:a,b、(id:1 OR id:2)、status:active。
+              // 商品名不下推：Shopify 的 title 搜索按词匹配，日文、带括号的名字可能对不上，漏掉就错了；商品一页 250 件，取回来按名称精确筛
+              filters: [
+                { property: "handle", ops: ["eq", "in"], param: "/variables/query", template: "handle:{{value}}", join: ",", append: true },
+                { property: "product_id", ops: ["eq", "in"], param: "/variables/query", template: "({{value}})", each: "id:{{value}}", join: " OR ", append: true },
+                { property: "status", ops: ["eq", "in"], param: "/variables/query", template: "status:{{value}}", join: ",", append: true },
+              ],
             }),
           ],
         },
@@ -244,9 +252,9 @@ export const shopifyPack: PlatformPack = {
             prop(tx, "available", "number", msg("可售数量"), msg("这个款式现在各个仓库加起来还能卖多少件（实时）；0 或负数就是缺货。"), { synonyms: ["库存", "可售库存", "inventory", "在庫数"] }),
             prop(tx, "available_for_sale", "boolean", msg("能下单"), msg("顾客现在能不能买到这个款式（缺货但允许超卖时也能下单）。")),
             prop(tx, "tracks_inventory", "boolean", msg("跟踪库存"), msg("这件商品在 Shopify 里有没有开库存跟踪；没开的款式数量恒为 0，不算缺货。")),
-            prop(tx, "product_id", "identifier", msg("商品编号"), msg("这个款式属于哪件商品。")),
-            prop(tx, "product_handle", "identifier", msg("商品链接名"), msg("所属商品网址里 /products/ 后面那一段，按它对到商品。")),
-            prop(tx, "product_title", "text", msg("商品名称"), msg("所属商品的名称。")),
+            prop(tx, "product_id", "identifier", msg("商品编号"), msg("这个款式属于哪件商品（Shopify 的商品编号，纯数字）。按商品筛款式用它或商品链接名：同名商品会有好几件，按名称筛会混在一起。"), { synonyms: ["商品 ID", "product id"] }),
+            prop(tx, "product_handle", "identifier", msg("商品链接名"), msg("所属商品网址里 /products/ 后面那一段，按它对到商品；在店里唯一，按商品筛款式时最准。"), { synonyms: ["handle", "商品链接"] }),
+            prop(tx, "product_title", "text", msg("商品名称"), msg("所属商品的名称；可能有几件商品同名（颜色不同），要按某一件看用商品链接名或商品编号。"), { synonyms: ["商品", "商品名", "product", "product_name", "product title"] }),
             prop(tx, "product_status", "single_select", msg("商品状态"), msg("所属商品在售、草稿、已归档还是不公开。"), { options: statusOptions }),
             prop(tx, "product_type", "text", msg("品类"), msg("所属商品在 Shopify 里填的类型。"), { synonyms: ["类目", "category"] }),
             prop(tx, "product_url", "link", msg("商品链接"), msg("商品在网店的地址；没发布到网店时是空的。")),
@@ -276,6 +284,15 @@ export const shopifyPack: PlatformPack = {
                 image_url: "/product/featuredMedia/preview/image/url",
               },
               page: standardAction("shopify", "list_product_variants")!.page,
+              // 按商品筛款式：商品编号直接下推（product_ids:1,2）；商品链接名、商品名先查出商品编号再下推（款式的搜索不认 handle）
+              filters: [
+                { property: "product_id", ops: ["eq", "in"], param: "/variables/query", template: "product_ids:{{value}}", join: ",", append: true },
+                { property: "product_handle", ops: ["eq", "in"], param: "/variables/query", template: "product_ids:{{value}}", join: ",", append: true, lookup: { type: "product", by: "handle", take: "product_id" } },
+                { property: "product_title", ops: ["eq", "in"], param: "/variables/query", template: "product_ids:{{value}}", join: ",", append: true, lookup: { type: "product", by: "title", take: "product_id" } },
+                { property: "variant_id", ops: ["eq", "in"], param: "/variables/query", template: "({{value}})", each: "id:{{value}}", join: " OR ", append: true },
+                { property: "sku", ops: ["eq", "in"], param: "/variables/query", template: "({{value}})", each: "sku:{{value}}", join: " OR ", quote: true, append: true },
+                { property: "product_status", ops: ["eq", "in"], param: "/variables/query", template: "product_status:{{value}}", join: ",", append: true },
+              ],
             }),
           ],
         },

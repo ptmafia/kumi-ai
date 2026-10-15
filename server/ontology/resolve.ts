@@ -36,6 +36,8 @@ export type Candidate = {
   mode: "live" | "stored";
   /** 精确命中：标题等于原文、规范化后相等，或标识相等（不是只包含） */
   exact: boolean;
+  /** 同名的候选才有：区分它们的字段（属性标题 → 值：编号、链接名、状态、库存……），提问卡的选项照写 */
+  detail?: Record<string, unknown>;
 };
 /** 解析三档（P1 E4）：full = 整句都对上了；partial = 只对上一部分；none = 一个也没对上 */
 export type Coverage = "full" | "partial" | "none";
@@ -49,6 +51,7 @@ export const RESOLVE_CONTEXT_MAX = 300;
 
 export const RESOLVE_SCAN_MAX = 2000;
 const LIVE_PAGE = 200;
+const LIVE_PAGE_BIG = 1000;
 
 // normalizeText / cnNumber 挪到了 shared/ontology/normalize-text.ts（P1：缺口、别名、前端共用），这里再导出
 export { normalizeText };
@@ -140,6 +143,8 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
   };
   const idText = looksLikeId(text) ? text.trim() : null;
   const profiles = new Map<string, string>();
+  /** 候选的原始行（同名时取区分字段） */
+  const rows = new Map<string, { t: RuntimeType; r: Record<string, unknown> }>();
   const profileOf = (t: RuntimeType, r: Record<string, unknown>, title: string) => {
     const parts = [title, t.title];
     const platform = r.platform ?? r._platform;
@@ -198,12 +203,14 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       if (idText && idProps.some((p) => r[p] !== null && r[p] !== undefined && String(r[p]).toLowerCase() === idText.toLowerCase())) {
         put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, score: 1, matchedBy: "identifier", mode, exact: true });
         profiles.set(String(r._oid), profileOf(t, r, title));
+        rows.set(String(r._oid), { t, r });
         return;
       }
       const s = score(title, text, norm);
       if (s) {
         put({ _oid: String(r._oid), type: t.name, typeTitle: t.title, title, ...s, mode });
         profiles.set(String(r._oid), profileOf(t, r, title));
+        rows.set(String(r._oid), { t, r });
       }
     };
     if (t.origin === "native") {
@@ -220,7 +227,9 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
       }
       if (t.kind !== "entity" || needsRange(t)) continue;
       const namePush = (t.sources ?? []).some((s) => (s.filters ?? []).some((f) => f.property === t.titleProperty && f.ops.includes("contains")));
-      const r = await fetchLive(ctx, rt, t.name, { ...(namePush ? { where: { [t.titleProperty]: { contains: text } } } : {}), limit: LIVE_PAGE, signal: q.signal });
+      // 一页就很大的（Shopify 商品一页 250 件）多看几页：大店的商品不在第一页时也找得到
+      const big = (t.sources ?? []).some((x) => (x.page?.size?.value ?? 0) >= 200);
+      const r = await fetchLive(ctx, rt, t.name, { ...(namePush ? { where: { [t.titleProperty]: { contains: text } } } : {}), limit: big ? LIVE_PAGE_BIG : LIVE_PAGE, signal: q.signal });
       for (const row of r.rows) consider(row, "live");
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
@@ -236,6 +245,27 @@ export async function resolveEntity(ctx: Context, rt: OntologyRuntime, q: { text
   if (!chosen && all.length > 1 && q.context) chosen = disambiguate(exact.length ? exact : all, profiles, q.context, raw);
   const coverage: Coverage = !all.length ? "none" : chosen ? "full" : "partial";
   const ordered = chosen ? [chosen, ...all.filter((c) => c !== chosen)] : all;
-  const candidates = ordered.slice(0, limit).map((c) => ({ ...c, score: Math.round(c.score * 100) / 100 }));
+  const sameTitle = new Map<string, number>();
+  for (const c of ordered.slice(0, limit)) sameTitle.set(`${c.type}\u0000${normalizeText(c.title)}`, (sameTitle.get(`${c.type}\u0000${normalizeText(c.title)}`) ?? 0) + 1);
+  const candidates = ordered.slice(0, limit).map((c) => {
+    const row = rows.get(c._oid);
+    const dup = (sameTitle.get(`${c.type}\u0000${normalizeText(c.title)}`) ?? 0) > 1;
+    return { ...c, score: Math.round(c.score * 100) / 100, ...(dup && row ? { detail: detailOf(row.t, row.r) } : {}) };
+  });
   return { candidates, confident: coverage === "full", coverage, ambiguous: coverage === "partial", warnings };
+}
+
+/** 同名对象的区分字段：主键 / 编号（最多 2 个）、单选（按选项名，最多 2 个）、数值（最多 2 个）、短文字（最多 1 个）；不含个人信息与标题 */
+export function detailOf(t: RuntimeType, r: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const props = t.properties.filter((p) => !p.retired && p.name !== t.titleProperty && (!p.pii || p.pii === "none"));
+  const has = (v: unknown) => v !== null && v !== undefined && v !== "";
+  const take = (list: typeof props, n: number, value: (p: (typeof props)[number]) => unknown) => {
+    for (const p of list.filter((x) => has(r[x.name])).slice(0, n)) out[p.title || p.name] = value(p);
+  };
+  take(props.filter((p) => t.primaryKey.includes(p.name) || p.type === "identifier"), 2, (p) => r[p.name]);
+  take(props.filter((p) => p.type === "single_select"), 2, (p) => p.options?.find((o) => o.value === r[p.name])?.label ?? r[p.name]);
+  take(props.filter((p) => p.type === "number" || p.type === "currency"), 2, (p) => r[p.name]);
+  take(props.filter((p) => p.type === "text" && !(p.title in out)), 1, (p) => String(r[p.name]).slice(0, 60));
+  return out;
 }

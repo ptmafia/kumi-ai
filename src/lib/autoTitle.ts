@@ -19,7 +19,8 @@ const AUTO = "data-auto-title";
 
 export function truncatedText(box: Box, style: Style): boolean {
   const clamp = !!style.webkitLineClamp && style.webkitLineClamp !== "none";
-  if (clamp) return box.scrollHeight > box.clientHeight + 1;
+  // 多行截断与单行省略可能同时写着（line-clamp-2 + 宽屏 truncate）：哪个方向被裁了都算
+  if (clamp && box.scrollHeight > box.clientHeight + 1) return true;
   return style.textOverflow === "ellipsis" && (style.overflowX === "hidden" || style.overflowX === "clip") && box.scrollWidth > box.clientWidth + 1;
 }
 

@@ -534,6 +534,8 @@ export function BusinessMap({
                   onKeyDown={key(() => onEdge(e.id))}
                 >
                   <title>{e.title}</title>
+                  {/* 命中区（界面扫描 I7）：缩小后标签只有十几像素高，透明的框撑到屏幕上至少 32px；放在组里第一个（看得见的标签框下面）、无描边 */}
+                  <HitRect box={e.labelBox!} scale={v.scale} />
                   <rect x={e.labelBox!.x} y={e.labelBox!.y} width={e.labelBox!.w} height={e.labelBox!.h} rx={4} strokeWidth={0} style={{ fill: "var(--surface)", stroke: "var(--border-strong)" }} />
                   <text x={e.labelX} y={e.labelBox!.y + e.labelBox!.h / 2} dy="0.35em" textAnchor="middle" className="fill-ink-2" style={{ fontSize: EDGE_LABEL_SIZE }}>
                     <tspan data-user-content>{e.shown}</tspan>
@@ -550,6 +552,7 @@ export function BusinessMap({
                 faded={faded(n.id)}
                 active={n.id === (hover ?? selected)}
                 selected={selected === n.id}
+                scale={v.scale}
                 onHover={setHover}
                 onOpen={openNode}
               />
@@ -644,10 +647,13 @@ function MapNodeShape({
   faded,
   active,
   selected,
+  scale,
   onHover,
   onOpen,
 }: {
   n: PlacedMapNode;
+  /** 画布当前的缩放：指标胶囊缩小后不到 32px 高时用透明框撑命中区 */
+  scale: number;
   multi: boolean;
   lit: boolean;
   focused: boolean;
@@ -744,8 +750,22 @@ function MapNodeShape({
           )}
         </>
       )}
+      {metric && <HitRect box={{ x: n.x, y: n.y, w: n.w, h: n.h }} scale={scale} last />}
     </g>
   );
+}
+
+/**
+ * SVG 里的命中区（界面扫描 I7，docs/ui-patterns.md「点击目标」）：以框为中心、屏幕上至少 32px（触屏也按 32，缩放由画布控制）的透明矩形，
+ * 没有描边、看不见；放在组里第一个（关系标签）或最后一个（节点：第一个 rect 是看得见的外框，焦点描边选它）。
+ */
+const HIT_PX = 32;
+function HitRect({ box, scale, last = false }: { box: { x: number; y: number; w: number; h: number }; scale: number; last?: boolean }) {
+  const min = HIT_PX / Math.max(scale, 0.05);
+  const w = Math.max(box.w, min);
+  const h = Math.max(box.h, min);
+  if (w === box.w && h === box.h) return null;
+  return <rect data-hit-rect={last ? "last" : "first"} x={box.x + box.w / 2 - w / 2} y={box.y + box.h / 2 - h / 2} width={w} height={h} style={{ fill: "transparent", stroke: "none" }} />;
 }
 
 /** 小地图：块的轮廓 + 当前视口；点一下把那里移到画布中间 */

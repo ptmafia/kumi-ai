@@ -200,3 +200,11 @@ test("M5 加载态与错误态：首页「试试」取的时候有占位（aria-
     assert.match(s, /error\.status === 404 \?/, `${p}：不存在时不给重试，只给返回`);
   }
 });
+
+test("M4 截断判断：line-clamp 与宽屏 truncate 同时写着时横向被裁也算；下拉选中的值、truncate、line-clamp 都在扫的范围里", async () => {
+  const { truncatedText, TRUNCATING } = await import("../src/lib/autoTitle.ts");
+  const box = (sw: number, cw: number, sh = 20, ch = 20) => ({ scrollWidth: sw, clientWidth: cw, scrollHeight: sh, clientHeight: ch });
+  assert.equal(truncatedText(box(394, 388), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "2" }), true, "自动化列表的描述：宽屏是单行省略");
+  assert.equal(truncatedText(box(100, 100, 20, 20), { textOverflow: "ellipsis", overflowX: "hidden", webkitLineClamp: "2" }), false);
+  for (const sel of [".truncate", '[class*="line-clamp-"]', '[data-slot="select-value"]']) assert.ok(TRUNCATING.includes(sel), sel);
+});

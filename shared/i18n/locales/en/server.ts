@@ -87,6 +87,7 @@ const dict: Record<string, string> = {
   "邮箱或密码不正确": "Incorrect email or password",
   "服务正在启动，请稍后重试": "The service is starting. Try again shortly",
   "这个用户已经是成员": "This user is already a member",
+  "没有这个工具，不能加进自动执行名单；请在确认卡上勾选「以后自动执行」": "There's no such tool, so it can't be added to the auto-run list. Choose “Run automatically from now on” on a confirmation card instead",
   "邮箱格式不对，请检查后再试": "That email address doesn't look right. Check it and try again",
   "不能邀请为所有者：每个工作空间只有一位所有者。请选编辑者、成员或查看者": "You can't invite someone as owner: each workspace has one owner. Choose editor, member or viewer",
   "请选择角色：编辑者、成员或查看者": "Choose a role: editor, member or viewer",

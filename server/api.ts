@@ -2186,11 +2186,18 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       );
       const a = await resource(ctx, parts[1], "agent");
       // Kumi 的行不能改：「以后自动执行」按人生效（UX 审查 #17），写进这个人自己的名单；成员以上能给自己加
+      // 只收存在的工具（稳定性反馈 M17）；撤回不校验（清掉旧的脏名字）。先过角色检查，查看者照旧 403
+      const { assertGrantableTool } = await import("./engine/grantable-tools.ts");
       if (isKumiConfig(a.data)) {
+        if (b.enabled !== false) {
+          requireRun(ctx);
+          await assertGrantableTool(ctx, a.id, b.tool);
+        }
         const autoApprove = await (await import("./engine/kumi.ts")).setKumiAutoApprove(ctx, b.tool, b.enabled !== false);
         return send(res, { ...(await resource(ctx, a.id, "agent")), autoApprove });
       }
       requireEdit(ctx);
+      if (b.enabled) await assertGrantableTool(ctx, a.id, b.tool);
       const current: string[] = a.data.autoApprove || [];
       const next = b.enabled
         ? [...new Set([...current, b.tool])].slice(0, 40)

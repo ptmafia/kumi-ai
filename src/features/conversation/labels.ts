@@ -170,6 +170,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
 
 /** 平台内置的工具（有人话步骤名）：步骤行不跟原始参数（UX 审查 #5） */
 export const isBuiltinTool = (toolName: string): boolean => toolName in BUILTIN;
+/** 有步骤名的内置工具名（与 shared/tool-names.ts 的 BUILTIN_TOOL_NAMES 同一份，测试核对） */
+export const builtinToolNames = (): string[] => Object.keys(BUILTIN);
 
 /**
  * 步骤名已经用人话写清做了什么的本体类工具（本体构建、变更清单、检查与基准问题、导入、自动规则…）：

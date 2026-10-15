@@ -147,7 +147,7 @@ test("缺什么连什么：没有 Shopify → 用集成构建助手接入（预�
   assert.equal((by.google_ads.problems[0].next as { integrationId: string }).integrationId, google.id);
 
   assert.equal(by.shopify.integration, null);
-  assert.deepEqual(by.shopify.problems.map((p) => p.next), [{ kind: "build_integration", integration: "shopify", platform: "shopify", actions: ["count_orders", "get_shop", "list_customers", "list_orders", "list_products", "list_product_variants"] }]);
+  assert.deepEqual(by.shopify.problems.map((p) => p.next), [{ kind: "build_integration", integration: "shopify", platform: "shopify", actions: ["count_orders", "get_shop", "list_customers", "list_orders", "list_products", "list_product_variants", "get_product_inventory"] }]);
 
   assert.deepEqual(by.ga4.problems.map((p) => p.next), [{ kind: "settings", setting: "ga4_property_id" }]);
   assert.equal(by.ga4.problems[0].params?.setting, "GA4 媒体资源编号");

@@ -60,7 +60,7 @@ test("可选动作：老的 Shopify 集成只有订单 / 客户时照样套用�
   const old = { id: "i1", name: "Shopify", data: { slug: "shopify", status: "ready", baseUrl: "https://x.myshopify.com/admin/api/2026-10", actions: actionsOf(["get_shop", "list_orders", "list_customers", "count_orders"]) } as never };
   const r = applyPack("shopify", old, {});
   assert.deepEqual(r.problems.map((p) => p.code), []);
-  assert.deepEqual(r.optionalMissing, ["list_product_variants", "list_products"]);
+  assert.deepEqual(r.optionalMissing, ["get_product_inventory", "list_product_variants", "list_products"]);
   assert.deepEqual(r.fragment.types.map((t) => t.name).sort(), ["customer", "order", "shop"]);
   assert.ok(!r.fragment.links.some((l) => l.name === "variant_product"));
   assert.ok(!r.fragment.measures.some((m) => m.on === "product_variant"));
@@ -70,7 +70,7 @@ test("可选动作：老的 Shopify 集成只有订单 / 客户时照样套用�
   assert.deepEqual(full.optionalMissing, []);
   assert.ok(full.fragment.types.some((t) => t.name === "product_variant"));
   const none = applyPack("shopify", null, {});
-  assert.deepEqual((none.problems[0].next as { actions: string[] }).actions.slice(-2), ["list_products", "list_product_variants"]);
+  assert.deepEqual((none.problems[0].next as { actions: string[] }).actions.slice(-3), ["list_products", "list_product_variants", "get_product_inventory"]);
 });
 
 test("Meta 活动落地页：在活动下几条广告的创意里找第一个链接、商品链接名、网址参数；视频广告、没有广告也不出错", () => {

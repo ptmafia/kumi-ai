@@ -308,6 +308,22 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       const field = /\bproductVariants\(/.test(q) ? "productVariants" : /\bproducts\(/.test(q) ? "products" : /\borders\(/.test(q) ? "orders" : /\bcustomers\(/.test(q) ? "customers" : /\bshop\s*\{/.test(q) ? "shop" : null;
       if (field === "shop") return json(200, { data: { shop: { id: "gid://shopify/Shop/1", name: "Fake Shop", myshopifyDomain: "fake.myshopify.com", ianaTimezone: "Asia/Shanghai", currencyCode: "CNY" } } });
       if (!field) return json(200, { errors: [{ message: "unsupported query" }] });
+      // get_product_inventory：商品连同各自的款式（variants(first: 100)）一次返回；只在款式里出现过的商品也算（和真实店一样，款式一定有所属商品）
+      if (field === "products" && /\bvariants\(first:\s*(\d+)\)/.test(q)) {
+        const per = Number(/\bvariants\(first:\s*(\d+)\)/.exec(q)![1]);
+        const byHandle = new Map<string, Record<string, unknown>>();
+        for (const v of state.shopify.variants) if (!byHandle.has(v.product.handle)) byHandle.set(v.product.handle, { ...v.product });
+        for (const p of state.shopify.products) byHandle.set(p.handle, { ...(byHandle.get(p.handle) ?? {}), ...p });
+        const first = Math.max(1, Math.min(250, Number(vars.first) || 50));
+        const nodes = [...byHandle.values()]
+          .filter((n) => shopifyMatch(n, vars.query))
+          .slice(0, first)
+          .map((p) => {
+            const vs = state.shopify.variants.filter((v) => v.product.handle === p.handle).map(({ product: _p, ...v }) => v);
+            return { ...p, variants: { nodes: vs.slice(0, per), pageInfo: { hasNextPage: vs.length > per } } };
+          });
+        return json(200, { data: { products: { nodes } }, extensions: { cost: { requestedQueryCost: first * (per + 2) } } });
+      }
       const source: Record<string, unknown>[] = field === "orders" ? state.shopify.orders : field === "customers" ? state.shopify.customers : field === "products" ? state.shopify.products : state.shopify.variants;
       const all = source.filter((n) => shopifyMatch(n, vars.query));
       const first = Math.max(1, Math.min(250, Number(vars.first) || 50));

@@ -143,7 +143,7 @@ test("checkStandardActions：参考定义全部符合；缺动作、方法 / 路
   const shop = standardExample("shopify").actions.map((a: any) => (a.name === "list_orders" ? { ...a, input: { ...a.input, properties: { ...a.input.properties, query: { type: "string" } } } } : a));
   assert.deepEqual(checkStandardActions("shopify", shop).mismatched, [{ name: "list_orders", reason: "query" }]);
   assert.deepEqual(checkStandardActions("ga4", [{ ...standardExample("ga4").actions[0], effect: "write" }]).mismatched, [{ name: "run_report", reason: "effect" }]);
-  assert.equal(Object.keys(SHOPIFY_QUERIES).length, 6);
+  assert.equal(Object.keys(SHOPIFY_QUERIES).length, 7);
 });
 
 test("本体标准写动作（P1 N3）：Meta / Google Ads 的参考文件与 SKILL.md 写齐；示例与 STANDARD_WRITE_ACTIONS 一致（方法、路径、参数、写操作、带预览），并入标准定义后能过结构校验与规则", () => {

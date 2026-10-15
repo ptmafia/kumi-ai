@@ -1,0 +1,2692 @@
+{
+ "types": [
+  {
+   "name": "ad_account",
+   "title": "广告账户",
+   "synonyms": [
+    "广告账户",
+    "ad account",
+    "広告アカウント"
+   ],
+   "description": "在广告平台上投放用的账户。花费按账户的币种和时区记账，一个账户下有多个广告活动。",
+   "kind": "entity",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "platform",
+    "external_id"
+   ],
+   "titleProperty": "name",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "平台",
+     "description": "这条数据来自哪个广告平台，例如 Meta 或 Google Ads。问「各渠道」时就按它分。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      }
+     ],
+     "synonyms": [
+      "渠道",
+      "平台",
+      "广告平台",
+      "channel",
+      "platform",
+      "ad platform",
+      "チャネル",
+      "媒体",
+      "広告媒体"
+     ],
+     "slot": "t1"
+    },
+    {
+     "name": "external_id",
+     "title": "账户编号",
+     "description": "广告平台给账户的编号，用来把广告活动和花费对到这个账户。",
+     "type": "identifier",
+     "slot": "t2"
+    },
+    {
+     "name": "name",
+     "title": "账户名称",
+     "description": "在广告平台后台看到的账户名称。",
+     "type": "text",
+     "slot": "t3"
+    },
+    {
+     "name": "currency",
+     "title": "币种",
+     "description": "账户记账用的币种，花费和转化价值都按它记。",
+     "type": "text"
+    },
+    {
+     "name": "account_timezone",
+     "title": "账户时区",
+     "description": "账户所在的时区，平台按它划分每一天。",
+     "type": "text"
+    }
+   ],
+   "sources": [
+    {
+     "id": "meta_accounts",
+     "integration": "meta-ads-walkthrough8",
+     "action": "list_ad_accounts",
+     "input": {
+      "fields": "id,account_id,name,currency,timezone_name,account_status",
+      "limit": "{{page.size}}"
+     },
+     "items": "/data",
+     "map": {
+      "platform": {
+       "const": "meta"
+      },
+      "external_id": "/account_id",
+      "name": "/name",
+      "currency": "/currency",
+      "account_timezone": "/timezone_name"
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/after",
+      "next": "/paging/cursors/after",
+      "hasNext": "/paging/next",
+      "size": {
+       "param": "/limit",
+       "value": 100
+      }
+     },
+     "pack": {
+      "platform": "meta",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "campaign",
+   "title": "广告活动",
+   "synonyms": [
+    "广告活动",
+    "活动",
+    "campaign",
+    "キャンペーン"
+   ],
+   "description": "在广告平台上建的一个投放活动，每天的花费和转化都记在活动上。Meta 和 Google Ads 的活动都在这里。",
+   "kind": "entity",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "platform",
+    "external_id"
+   ],
+   "titleProperty": "name",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "平台",
+     "description": "这条数据来自哪个广告平台，例如 Meta 或 Google Ads。问「各渠道」时就按它分。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      }
+     ],
+     "synonyms": [
+      "渠道",
+      "平台",
+      "广告平台",
+      "channel",
+      "platform",
+      "ad platform",
+      "チャネル",
+      "媒体",
+      "広告媒体"
+     ],
+     "slot": "t1"
+    },
+    {
+     "name": "external_id",
+     "title": "活动编号",
+     "description": "广告平台给活动的编号，每天的花费按它对到活动。",
+     "type": "identifier",
+     "slot": "t2"
+    },
+    {
+     "name": "account_id",
+     "title": "所属账户编号",
+     "description": "这个活动属于哪个广告账户。",
+     "type": "identifier"
+    },
+    {
+     "name": "name",
+     "title": "活动名称",
+     "description": "在广告平台后台看到的活动名称。",
+     "type": "text",
+     "slot": "t3"
+    },
+    {
+     "name": "status",
+     "title": "状态",
+     "description": "活动现在是否在投放。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "active",
+       "label": "投放中"
+      },
+      {
+       "value": "paused",
+       "label": "已暂停"
+      },
+      {
+       "value": "archived",
+       "label": "已归档"
+      },
+      {
+       "value": "deleted",
+       "label": "已被删除"
+      }
+     ]
+    },
+    {
+     "name": "daily_budget",
+     "title": "日预算",
+     "description": "活动每天最多花多少钱，按账户币种；按总预算投放的活动这里是空的。",
+     "type": "currency"
+    },
+    {
+     "name": "budget_id",
+     "title": "预算编号",
+     "description": "Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。",
+     "type": "identifier"
+    }
+   ],
+   "sources": [
+    {
+     "id": "meta_campaigns",
+     "integration": "meta-ads-walkthrough8",
+     "action": "list_campaigns",
+     "input": {
+      "ad_account_id": "{{setting.meta_account_id}}",
+      "fields": "id,account_id,name,status,daily_budget",
+      "limit": "{{page.size}}"
+     },
+     "items": "/data",
+     "map": {
+      "platform": {
+       "const": "meta"
+      },
+      "external_id": "/id",
+      "account_id": "/account_id",
+      "name": "/name",
+      "status": {
+       "path": "/status",
+       "lower": true
+      },
+      "daily_budget": {
+       "path": "/daily_budget",
+       "scale": 0.01
+      }
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/after",
+      "next": "/paging/cursors/after",
+      "hasNext": "/paging/next",
+      "size": {
+       "param": "/limit",
+       "value": 100
+      }
+     },
+     "filters": [
+      {
+       "property": "external_id",
+       "ops": [
+        "in"
+       ],
+       "param": "/filtering",
+       "template": "[{\"field\":\"id\",\"operator\":\"IN\",\"value\":{{value}}}]"
+      }
+     ],
+     "pack": {
+      "platform": "meta",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "ad_spend_daily",
+   "title": "每日广告花费",
+   "synonyms": [
+    "广告花费",
+    "投放数据",
+    "ad spend",
+    "広告費"
+   ],
+   "description": "每个广告活动每天的花费、曝光、点击和平台自报的转化，一天一条。ROAS（平台口径）就从这里算。",
+   "kind": "event",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "platform",
+    "campaign_id",
+    "spend_date"
+   ],
+   "titleProperty": "campaign_name",
+   "timeProperty": "spend_date",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "平台",
+     "description": "这条数据来自哪个广告平台，例如 Meta 或 Google Ads。问「各渠道」时就按它分。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      }
+     ],
+     "synonyms": [
+      "渠道",
+      "平台",
+      "广告平台",
+      "channel",
+      "platform",
+      "ad platform",
+      "チャネル",
+      "媒体",
+      "広告媒体"
+     ],
+     "slot": "t1"
+    },
+    {
+     "name": "account_id",
+     "title": "所属账户编号",
+     "description": "这笔花费属于哪个广告账户。",
+     "type": "identifier"
+    },
+    {
+     "name": "campaign_id",
+     "title": "活动编号",
+     "description": "这笔花费属于哪个广告活动。",
+     "type": "identifier",
+     "slot": "t2"
+    },
+    {
+     "name": "campaign_name",
+     "title": "活动名称",
+     "description": "在广告平台后台看到的活动名称。",
+     "type": "text",
+     "slot": "t3"
+    },
+    {
+     "name": "spend_date",
+     "title": "日期",
+     "description": "花费发生在哪一天，按广告账户的时区划分。",
+     "type": "date",
+     "slot": "d1"
+    },
+    {
+     "name": "spend",
+     "title": "花费",
+     "description": "当天在这个活动上花的钱，按账户币种。",
+     "type": "currency",
+     "synonyms": [
+      "消耗",
+      "cost",
+      "広告費"
+     ]
+    },
+    {
+     "name": "impressions",
+     "title": "曝光",
+     "description": "广告当天被展示的次数。",
+     "type": "number"
+    },
+    {
+     "name": "clicks",
+     "title": "点击",
+     "description": "广告当天被点击的次数。",
+     "type": "number"
+    },
+    {
+     "name": "conversions",
+     "title": "转化数（平台自报）",
+     "description": "平台按自己的归因规则算出的购买次数；各平台的归因窗口不同，只做参考。",
+     "type": "number"
+    },
+    {
+     "name": "conversion_value",
+     "title": "转化价值（平台自报）",
+     "description": "平台按自己的归因规则算出的购买金额，按账户币种。",
+     "type": "currency"
+    },
+    {
+     "name": "currency",
+     "title": "币种",
+     "description": "这一条的金额用的币种。不同币种不会加在一起。",
+     "type": "text"
+    }
+   ],
+   "sources": [
+    {
+     "id": "meta_insights",
+     "integration": "meta-ads-walkthrough8",
+     "action": "get_insights",
+     "input": {
+      "ad_account_id": "{{setting.meta_account_id}}",
+      "fields": "account_id,account_currency,campaign_id,campaign_name,date_start,spend,impressions,clicks,actions,action_values",
+      "level": "campaign",
+      "time_range": "{\"since\":\"{{range.from}}\",\"until\":\"{{range.to}}\"}",
+      "time_increment": "1",
+      "limit": "{{page.size}}"
+     },
+     "items": "/data",
+     "map": {
+      "platform": {
+       "const": "meta"
+      },
+      "account_id": "/account_id",
+      "campaign_id": "/campaign_id",
+      "campaign_name": "/campaign_name",
+      "spend_date": {
+       "path": "/date_start",
+       "parseDate": "ymd"
+      },
+      "spend": {
+       "path": "/spend",
+       "scale": 1
+      },
+      "impressions": {
+       "path": "/impressions",
+       "scale": 1,
+       "default": 0
+      },
+      "clicks": {
+       "path": "/clicks",
+       "scale": 1,
+       "default": 0
+      },
+      "conversions": {
+       "path": "/actions",
+       "find": {
+        "where": {
+         "action_type": "{{setting.meta_conversion_action}}"
+        },
+        "path": "/value"
+       },
+       "scale": 1,
+       "default": 0
+      },
+      "conversion_value": {
+       "path": "/action_values",
+       "find": {
+        "where": {
+         "action_type": "{{setting.meta_conversion_action}}"
+        },
+        "path": "/value"
+       },
+       "scale": 1,
+       "default": 0
+      },
+      "currency": "/account_currency"
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/after",
+      "next": "/paging/cursors/after",
+      "hasNext": "/paging/next",
+      "size": {
+       "param": "/limit",
+       "value": 100
+      }
+     },
+     "rangeChunkDays": 31,
+     "filters": [
+      {
+       "property": "campaign_id",
+       "ops": [
+        "in"
+       ],
+       "param": "/filtering",
+       "template": "[{\"field\":\"campaign.id\",\"operator\":\"IN\",\"value\":{{value}}}]"
+      }
+     ],
+     "pack": {
+      "platform": "meta",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "description": "你的 Shopify 店铺。订单按店铺的时区划分日期、按店铺币种记金额。",
+   "kind": "entity",
+   "name": "shop",
+   "origin": "source",
+   "primaryKey": [
+    "shop_id"
+   ],
+   "properties": [
+    {
+     "description": "Shopify 给店铺的编号。",
+     "name": "shop_id",
+     "title": "店铺编号",
+     "type": "identifier",
+     "slot": "t1"
+    },
+    {
+     "description": "店铺在 Shopify 后台的名称。",
+     "name": "name",
+     "title": "店铺名称",
+     "type": "text",
+     "slot": "t2"
+    },
+    {
+     "description": "店铺在 Shopify 的固定地址（xxx.myshopify.com）。",
+     "name": "domain",
+     "title": "店铺域名",
+     "type": "text"
+    },
+    {
+     "description": "店铺设置的时区，订单按它划分每一天。",
+     "name": "shop_timezone",
+     "title": "店铺时区",
+     "type": "text"
+    },
+    {
+     "description": "店铺记账用的币种。",
+     "name": "currency",
+     "title": "店铺币种",
+     "type": "text"
+    }
+   ],
+   "sources": [
+    {
+     "action": "get_shop",
+     "id": "shopify_shop",
+     "input": {},
+     "integration": "shopify",
+     "items": "/data/shop",
+     "map": {
+      "currency": "/currencyCode",
+      "domain": "/myshopifyDomain",
+      "name": "/name",
+      "shop_id": {
+       "path": "/id",
+       "regex": "(\\d+)$"
+      },
+      "shop_timezone": "/ianaTimezone"
+     },
+     "pack": {
+      "platform": "shopify",
+      "version": "1"
+     }
+    }
+   ],
+   "storage": "live",
+   "synonyms": [
+    "店铺",
+    "网店",
+    "shop",
+    "store",
+    "ストア"
+   ],
+   "title": "店铺",
+   "titleProperty": "name"
+  },
+  {
+   "description": "顾客在 Shopify 店铺下的一笔订单。订单数、销售额、客单价、新客首单都从这里算。",
+   "kind": "event",
+   "name": "order",
+   "origin": "source",
+   "primaryKey": [
+    "order_id"
+   ],
+   "properties": [
+    {
+     "description": "Shopify 给订单的编号。",
+     "name": "order_id",
+     "title": "订单编号",
+     "type": "identifier",
+     "slot": "t1"
+    },
+    {
+     "description": "顾客和客服看到的订单号，例如 #1001。",
+     "name": "order_name",
+     "title": "订单号",
+     "type": "identifier",
+     "slot": "t2"
+    },
+    {
+     "description": "顾客下单的时间。",
+     "name": "created_at",
+     "title": "下单时间",
+     "type": "datetime",
+     "slot": "d1"
+    },
+    {
+     "description": "顾客实际支付的总额，含运费和税、扣了折扣，按店铺币种。",
+     "name": "total",
+     "synonyms": [
+      "销售额",
+      "实付",
+      "revenue"
+     ],
+     "title": "订单金额",
+     "type": "currency"
+    },
+    {
+     "description": "商品金额合计，扣了折扣，不含运费和税。",
+     "name": "subtotal",
+     "title": "商品小计",
+     "type": "currency"
+    },
+    {
+     "description": "这笔订单用掉的折扣金额。",
+     "name": "discounts",
+     "title": "折扣",
+     "type": "currency"
+    },
+    {
+     "description": "顾客付的运费。",
+     "name": "shipping",
+     "title": "运费",
+     "type": "currency"
+    },
+    {
+     "description": "订单里的税费。",
+     "name": "tax",
+     "title": "税费",
+     "type": "currency"
+    },
+    {
+     "description": "这笔订单已经退给顾客的金额。",
+     "name": "refunded",
+     "title": "已退款",
+     "type": "currency"
+    },
+    {
+     "description": "订单金额用的币种（店铺币种）。",
+     "name": "currency",
+     "title": "币种",
+     "type": "text"
+    },
+    {
+     "description": "下单客户的编号；游客下单时是空的。",
+     "name": "customer_id",
+     "title": "客户编号",
+     "type": "identifier"
+    },
+    {
+     "description": "这是该客户的第几笔订单，1 表示首单。",
+     "name": "customer_order_index",
+     "title": "第几单",
+     "type": "number"
+    },
+    {
+     "description": "下单时留的邮箱。是个人信息，Agent 只能看到打码后的值。",
+     "name": "email",
+     "pii": "contact",
+     "title": "邮箱",
+     "type": "email"
+    },
+    {
+     "description": "是不是测试时下的单；算销售额时排除。",
+     "name": "is_test",
+     "title": "测试订单",
+     "type": "boolean"
+    },
+    {
+     "description": "订单被取消的时间；没取消是空的。算销售额时排除已取消的单。",
+     "name": "cancelled_at",
+     "title": "取消时间",
+     "type": "datetime"
+    },
+    {
+     "description": "订单从哪里下的，例如 web（网店）、pos（门店）。",
+     "name": "source_name",
+     "title": "下单渠道",
+     "type": "text"
+    },
+    {
+     "description": "顾客下单前最后一次访问带的 utm_source，例如 facebook。",
+     "name": "utm_source",
+     "title": "来源（UTM）",
+     "type": "text"
+    },
+    {
+     "description": "顾客下单前最后一次访问带的 utm_medium，例如 paid_social。",
+     "name": "utm_medium",
+     "title": "媒介（UTM）",
+     "type": "text"
+    },
+    {
+     "description": "顾客下单前最后一次访问带的 utm_campaign，可以用来对到广告活动。",
+     "name": "utm_campaign",
+     "title": "活动（UTM）",
+     "type": "text"
+    }
+   ],
+   "sources": [
+    {
+     "id": "shopify_orders",
+     "action": "list_orders",
+     "input": {
+      "variables": {
+       "first": "{{page.size}}",
+       "query": "created_at:>={{range.from}} created_at:<={{range.to}}"
+      }
+     },
+     "items": "/data/orders/nodes",
+     "map": {
+      "order_id": "/legacyResourceId",
+      "order_name": "/name",
+      "created_at": {
+       "path": "/createdAt",
+       "parseDate": "iso"
+      },
+      "total": {
+       "path": "/totalPriceSet/shopMoney/amount",
+       "scale": 1
+      },
+      "subtotal": {
+       "path": "/subtotalPriceSet/shopMoney/amount",
+       "scale": 1
+      },
+      "discounts": {
+       "path": "/totalDiscountsSet/shopMoney/amount",
+       "scale": 1
+      },
+      "shipping": {
+       "path": "/totalShippingPriceSet/shopMoney/amount",
+       "scale": 1
+      },
+      "tax": {
+       "path": "/totalTaxSet/shopMoney/amount",
+       "scale": 1
+      },
+      "refunded": {
+       "path": "/totalRefundedSet/shopMoney/amount",
+       "scale": 1
+      },
+      "currency": "/currencyCode",
+      "customer_id": {
+       "path": "/customer/id",
+       "regex": "(\\d+)$"
+      },
+      "customer_order_index": "/customerJourneySummary/customerOrderIndex",
+      "email": "/email",
+      "is_test": "/test",
+      "cancelled_at": {
+       "path": "/cancelledAt",
+       "parseDate": "iso"
+      },
+      "source_name": "/sourceName",
+      "utm_source": "/customerJourneySummary/lastVisit/utmParameters/source",
+      "utm_medium": "/customerJourneySummary/lastVisit/utmParameters/medium",
+      "utm_campaign": "/customerJourneySummary/lastVisit/utmParameters/campaign"
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/variables/after",
+      "next": "/data/orders/pageInfo/endCursor",
+      "hasNext": "/data/orders/pageInfo/hasNextPage",
+      "size": {
+       "param": "/variables/first",
+       "value": 40
+      }
+     },
+     "filters": [
+      {
+       "property": "order_name",
+       "ops": [
+        "eq"
+       ],
+       "param": "/variables/query",
+       "template": "name:{{value}}"
+      }
+     ],
+     "integration": "shopify",
+     "pack": {
+      "platform": "shopify",
+      "version": "1"
+     }
+    }
+   ],
+   "storage": "live",
+   "synonyms": [
+    "订单",
+    "order",
+    "注文"
+   ],
+   "timeProperty": "created_at",
+   "title": "订单",
+   "titleProperty": "order_name"
+  },
+  {
+   "description": "在店铺注册或下过单的顾客。新客数和新客复购率从这里算。",
+   "kind": "entity",
+   "name": "customer",
+   "origin": "source",
+   "primaryKey": [
+    "customer_id"
+   ],
+   "properties": [
+    {
+     "description": "Shopify 给客户的编号。",
+     "name": "customer_id",
+     "title": "客户编号",
+     "type": "identifier",
+     "slot": "t1"
+    },
+    {
+     "description": "客户在店铺第一次出现（注册或第一次下单）的时间。",
+     "name": "created_at",
+     "title": "首次出现时间",
+     "type": "datetime"
+    },
+    {
+     "description": "客户到现在一共下过几单。",
+     "name": "orders_count",
+     "title": "累计订单数",
+     "type": "number"
+    },
+    {
+     "description": "客户到现在一共花了多少钱，按店铺币种。",
+     "name": "amount_spent",
+     "title": "累计消费",
+     "type": "currency"
+    },
+    {
+     "description": "累计消费用的币种。",
+     "name": "currency",
+     "title": "币种",
+     "type": "text"
+    },
+    {
+     "description": "客户的邮箱。是个人信息，Agent 只能看到打码后的值。",
+     "name": "email",
+     "pii": "contact",
+     "title": "邮箱",
+     "type": "email"
+    }
+   ],
+   "sources": [
+    {
+     "action": "list_customers",
+     "id": "shopify_customers",
+     "input": {
+      "variables": {
+       "first": "{{page.size}}",
+       "query": "created_at:>={{range.from}} created_at:<={{range.to}}"
+      }
+     },
+     "integration": "shopify",
+     "items": "/data/customers/nodes",
+     "map": {
+      "amount_spent": {
+       "path": "/amountSpent/amount",
+       "scale": 1
+      },
+      "created_at": {
+       "parseDate": "iso",
+       "path": "/createdAt"
+      },
+      "currency": "/amountSpent/currencyCode",
+      "customer_id": "/legacyResourceId",
+      "email": "/defaultEmailAddress/emailAddress",
+      "orders_count": {
+       "path": "/numberOfOrders",
+       "scale": 1
+      }
+     },
+     "page": {
+      "hasNext": "/data/customers/pageInfo/hasNextPage",
+      "next": "/data/customers/pageInfo/endCursor",
+      "param": "/variables/after",
+      "size": {
+       "param": "/variables/first",
+       "value": 250
+      },
+      "style": "cursor"
+     },
+     "pack": {
+      "platform": "shopify",
+      "version": "1"
+     }
+    }
+   ],
+   "storage": "live",
+   "synonyms": [
+    "客户",
+    "顾客",
+    "customer",
+    "顧客"
+   ],
+   "timeProperty": "created_at",
+   "title": "客户",
+   "titleProperty": "customer_id"
+  },
+  {
+   "name": "product",
+   "title": "商品",
+   "synonyms": [
+    "商品",
+    "产品",
+    "货品",
+    "product",
+    "商品（Shopify）"
+   ],
+   "description": "店里卖的一件商品（例如「亚麻衬衫」），下面有不同尺码、颜色的款式。库存合计、在不在售都实时取自 Shopify；广告落地页按商品链接对到它。",
+   "kind": "entity",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "handle"
+   ],
+   "titleProperty": "title",
+   "properties": [
+    {
+     "name": "handle",
+     "title": "商品链接名",
+     "description": "商品网址里 /products/ 后面那一段（例如 linen-shirt），在店里唯一；广告落地页按它对到商品。",
+     "type": "identifier",
+     "slot": "t1"
+    },
+    {
+     "name": "product_id",
+     "title": "商品编号",
+     "description": "Shopify 给商品的编号。",
+     "type": "identifier"
+    },
+    {
+     "name": "title",
+     "title": "商品名称",
+     "description": "商品在店里显示的名称。",
+     "type": "text",
+     "slot": "t2"
+    },
+    {
+     "name": "status",
+     "title": "商品状态",
+     "description": "在售、草稿、已归档或不公开；只有在售的商品顾客买得到。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "active",
+       "label": "在售"
+      },
+      {
+       "value": "draft",
+       "label": "草稿"
+      },
+      {
+       "value": "archived",
+       "label": "已归档"
+      },
+      {
+       "value": "unlisted",
+       "label": "不公开"
+      }
+     ]
+    },
+    {
+     "name": "product_type",
+     "title": "品类",
+     "description": "商品在 Shopify 里填的类型，例如「衬衫」「连衣裙」；按品类看库存、对季节主题时用它。",
+     "type": "text",
+     "synonyms": [
+      "类目",
+      "category",
+      "品类"
+     ]
+    },
+    {
+     "name": "vendor",
+     "title": "品牌",
+     "description": "商品在 Shopify 里填的品牌或供应商。",
+     "type": "text"
+    },
+    {
+     "name": "total_inventory",
+     "title": "库存合计",
+     "description": "这件商品所有款式的可售数量加起来（实时）。",
+     "type": "number",
+     "synonyms": [
+      "库存",
+      "存货",
+      "inventory",
+      "在庫"
+     ]
+    },
+    {
+     "name": "created_at",
+     "title": "上架时间",
+     "description": "商品在 Shopify 里建好的时间。",
+     "type": "datetime"
+    }
+   ],
+   "sources": [
+    {
+     "id": "shopify_products",
+     "action": "list_products",
+     "input": {
+      "variables": {
+       "first": "{{page.size}}"
+      }
+     },
+     "items": "/data/products/nodes",
+     "map": {
+      "handle": "/handle",
+      "product_id": "/legacyResourceId",
+      "title": "/title",
+      "status": {
+       "path": "/status",
+       "lower": true
+      },
+      "product_type": "/productType",
+      "vendor": "/vendor",
+      "total_inventory": {
+       "path": "/totalInventory",
+       "scale": 1
+      },
+      "created_at": {
+       "path": "/createdAt",
+       "parseDate": "iso"
+      }
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/variables/after",
+      "next": "/data/products/pageInfo/endCursor",
+      "hasNext": "/data/products/pageInfo/hasNextPage",
+      "size": {
+       "param": "/variables/first",
+       "value": 250
+      }
+     },
+     "filters": [
+      {
+       "property": "handle",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "handle:{{value}}",
+       "join": ",",
+       "append": true
+      },
+      {
+       "property": "product_id",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "({{value}})",
+       "each": "id:{{value}}",
+       "join": " OR ",
+       "append": true
+      },
+      {
+       "property": "status",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "status:{{value}}",
+       "join": ",",
+       "append": true
+      }
+     ],
+     "integration": "shopify",
+     "pack": {
+      "platform": "shopify",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "product_variant",
+   "title": "商品款式",
+   "synonyms": [
+    "款式",
+    "SKU",
+    "规格",
+    "尺码",
+    "variant",
+    "バリエーション"
+   ],
+   "description": "商品下的一个款式（尺码、颜色等，例如「亚麻衬衫 / M / 白」），带现在的可售数量、在不在卖、价格、主图和商品链接。缺货、低库存按它算，实时取自 Shopify。",
+   "kind": "entity",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "variant_id"
+   ],
+   "titleProperty": "display_name",
+   "properties": [
+    {
+     "name": "variant_id",
+     "title": "款式编号",
+     "description": "Shopify 给款式的编号。",
+     "type": "identifier",
+     "slot": "t1"
+    },
+    {
+     "name": "display_name",
+     "title": "款式全称",
+     "description": "商品名加款式名，例如「亚麻衬衫 - M / 白」。",
+     "type": "text",
+     "slot": "t2"
+    },
+    {
+     "name": "variant_title",
+     "title": "款式名",
+     "description": "款式自己的名字，例如「M / 白」。",
+     "type": "text"
+    },
+    {
+     "name": "sku",
+     "title": "SKU",
+     "description": "款式的货号。",
+     "type": "identifier"
+    },
+    {
+     "name": "price",
+     "title": "售价",
+     "description": "款式的售价，按店铺币种。",
+     "type": "currency"
+    },
+    {
+     "name": "available",
+     "title": "可售数量",
+     "description": "这个款式现在各个仓库加起来还能卖多少件（实时）；0 或负数就是缺货。",
+     "type": "number",
+     "synonyms": [
+      "库存",
+      "可售库存",
+      "inventory",
+      "在庫数"
+     ]
+    },
+    {
+     "name": "available_for_sale",
+     "title": "能下单",
+     "description": "顾客现在能不能买到这个款式（缺货但允许超卖时也能下单）。",
+     "type": "boolean"
+    },
+    {
+     "name": "tracks_inventory",
+     "title": "跟踪库存",
+     "description": "这件商品在 Shopify 里有没有开库存跟踪；没开的款式数量恒为 0，不算缺货。",
+     "type": "boolean"
+    },
+    {
+     "name": "product_id",
+     "title": "商品编号",
+     "description": "这个款式属于哪件商品。",
+     "type": "identifier",
+     "synonyms": [
+      "商品 ID",
+      "product id"
+     ]
+    },
+    {
+     "name": "product_handle",
+     "title": "商品链接名",
+     "description": "所属商品网址里 /products/ 后面那一段，按它对到商品。",
+     "type": "identifier",
+     "synonyms": [
+      "handle",
+      "商品链接"
+     ]
+    },
+    {
+     "name": "product_title",
+     "title": "商品名称",
+     "description": "所属商品的名称。",
+     "type": "text",
+     "synonyms": [
+      "商品",
+      "商品名",
+      "product",
+      "product_name",
+      "product title"
+     ]
+    },
+    {
+     "name": "product_status",
+     "title": "商品状态",
+     "description": "所属商品在售、草稿、已归档还是不公开。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "active",
+       "label": "在售"
+      },
+      {
+       "value": "draft",
+       "label": "草稿"
+      },
+      {
+       "value": "archived",
+       "label": "已归档"
+      },
+      {
+       "value": "unlisted",
+       "label": "不公开"
+      }
+     ]
+    },
+    {
+     "name": "product_type",
+     "title": "品类",
+     "description": "所属商品在 Shopify 里填的类型。",
+     "type": "text",
+     "synonyms": [
+      "类目",
+      "category"
+     ]
+    },
+    {
+     "name": "product_url",
+     "title": "商品链接",
+     "description": "商品在网店的地址；没发布到网店时是空的。",
+     "type": "link"
+    },
+    {
+     "name": "image_url",
+     "title": "主图",
+     "description": "商品主图的地址。",
+     "type": "link"
+    }
+   ],
+   "sources": [
+    {
+     "id": "shopify_variants",
+     "action": "list_product_variants",
+     "input": {
+      "variables": {
+       "first": "{{page.size}}"
+      }
+     },
+     "items": "/data/productVariants/nodes",
+     "map": {
+      "variant_id": "/legacyResourceId",
+      "display_name": "/displayName",
+      "variant_title": "/title",
+      "sku": "/sku",
+      "price": {
+       "path": "/price",
+       "scale": 1
+      },
+      "available": {
+       "path": "/inventoryQuantity",
+       "scale": 1,
+       "default": 0
+      },
+      "available_for_sale": "/availableForSale",
+      "tracks_inventory": "/product/tracksInventory",
+      "product_id": "/product/legacyResourceId",
+      "product_handle": "/product/handle",
+      "product_title": "/product/title",
+      "product_status": {
+       "path": "/product/status",
+       "lower": true
+      },
+      "product_type": "/product/productType",
+      "product_url": "/product/onlineStoreUrl",
+      "image_url": "/product/featuredMedia/preview/image/url"
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/variables/after",
+      "next": "/data/productVariants/pageInfo/endCursor",
+      "hasNext": "/data/productVariants/pageInfo/hasNextPage",
+      "size": {
+       "param": "/variables/first",
+       "value": 100
+      }
+     },
+     "filters": [
+      {
+       "property": "product_id",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "product_ids:{{value}}",
+       "join": ",",
+       "append": true
+      },
+      {
+       "property": "product_handle",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "product_ids:{{value}}",
+       "join": ",",
+       "append": true,
+       "lookup": {
+        "type": "product",
+        "by": "handle",
+        "take": "product_id"
+       }
+      },
+      {
+       "property": "product_title",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "product_ids:{{value}}",
+       "join": ",",
+       "append": true,
+       "lookup": {
+        "type": "product",
+        "by": "title",
+        "take": "product_id"
+       }
+      },
+      {
+       "property": "variant_id",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "({{value}})",
+       "each": "id:{{value}}",
+       "join": " OR ",
+       "append": true
+      },
+      {
+       "property": "sku",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "({{value}})",
+       "each": "sku:{{value}}",
+       "join": " OR ",
+       "quote": true,
+       "append": true
+      },
+      {
+       "property": "product_status",
+       "ops": [
+        "eq",
+        "in"
+       ],
+       "param": "/variables/query",
+       "template": "product_status:{{value}}",
+       "join": ",",
+       "append": true
+      }
+     ],
+     "integration": "shopify",
+     "pack": {
+      "platform": "shopify",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "campaign_landing",
+   "title": "活动落地页",
+   "synonyms": [
+    "落地页",
+    "广告落地页",
+    "landing page",
+    "ランディングページ"
+   ],
+   "description": "Meta 广告活动里广告点进去的网页（取活动下前 10 条广告里第一个链接），以及从链接里认出的商品和网址参数。活动推的是哪件商品，先按它对到 Shopify 商品；对不上的用「活动主推商品」对照表补。",
+   "kind": "entity",
+   "origin": "source",
+   "storage": "live",
+   "primaryKey": [
+    "platform",
+    "campaign_id"
+   ],
+   "titleProperty": "campaign_name",
+   "properties": [
+    {
+     "name": "platform",
+     "title": "平台",
+     "description": "这条落地页来自哪个广告平台。",
+     "type": "single_select",
+     "options": [
+      {
+       "value": "meta",
+       "label": "Meta"
+      }
+     ],
+     "slot": "t1"
+    },
+    {
+     "name": "campaign_id",
+     "title": "活动编号",
+     "description": "广告平台给活动的编号，按它对到广告活动。",
+     "type": "identifier",
+     "slot": "t2"
+    },
+    {
+     "name": "campaign_name",
+     "title": "活动名称",
+     "description": "在广告平台后台看到的活动名称。",
+     "type": "text",
+     "slot": "t3"
+    },
+    {
+     "name": "landing_url",
+     "title": "落地页",
+     "description": "广告点进去的网址（活动下前 10 条广告里第一个链接）。",
+     "type": "link"
+    },
+    {
+     "name": "product_handle",
+     "title": "商品链接名",
+     "description": "落地页是商品页（网址里有 /products/…）时，那一段商品链接名；按它对到 Shopify 商品。不是商品页时是空的。",
+     "type": "identifier"
+    },
+    {
+     "name": "url_tags",
+     "title": "网址参数",
+     "description": "广告给落地页加的参数（例如 utm_source=facebook&utm_campaign=…）。",
+     "type": "text"
+    },
+    {
+     "name": "utm_campaign",
+     "title": "活动参数（UTM）",
+     "description": "网址参数里的 utm_campaign，可以拿来对店铺订单上的活动参数。",
+     "type": "text"
+    }
+   ],
+   "sources": [
+    {
+     "id": "meta_campaign_landing",
+     "action": "list_campaigns",
+     "input": {
+      "ad_account_id": "{{setting.meta_account_id}}",
+      "fields": "id,account_id,name,status,ads.limit(10){creative{link_url,url_tags,object_story_spec{link_data{link},video_data{call_to_action{value{link}}}},asset_feed_spec{link_urls{website_url}}}}",
+      "limit": "{{page.size}}"
+     },
+     "items": "/data",
+     "map": {
+      "platform": {
+       "const": "meta"
+      },
+      "campaign_id": "/id",
+      "campaign_name": "/name",
+      "landing_url": {
+       "path": "/ads",
+       "regex": "\"(?:link|link_url|website_url)\":\"(https?://[^\"\\s]+)\""
+      },
+      "product_handle": {
+       "path": "/ads",
+       "regex": "/products/([A-Za-z0-9][A-Za-z0-9_\\-.%]*)",
+       "lower": true
+      },
+      "url_tags": {
+       "path": "/ads",
+       "regex": "\"url_tags\":\"([^\"]*)\""
+      },
+      "utm_campaign": {
+       "path": "/ads",
+       "regex": "utm_campaign=([^&\"#]+)"
+      }
+     },
+     "page": {
+      "style": "cursor",
+      "param": "/after",
+      "next": "/paging/cursors/after",
+      "hasNext": "/paging/next",
+      "size": {
+       "param": "/limit",
+       "value": 25
+      }
+     },
+     "filters": [
+      {
+       "property": "campaign_id",
+       "ops": [
+        "in"
+       ],
+       "param": "/filtering",
+       "template": "[{\"field\":\"id\",\"operator\":\"IN\",\"value\":{{value}}}]"
+      }
+     ],
+     "integration": "meta-ads-walkthrough8",
+     "pack": {
+      "platform": "meta",
+      "version": "1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "monthly_featured",
+   "title": "本月主推",
+   "synonyms": [
+    "本月主推",
+    "主推",
+    "主推款",
+    "featured",
+    "hero product",
+    "今月の推し"
+   ],
+   "description": "一段时间里重点推的商品和理由。",
+   "kind": "entity",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "_auto"
+   ],
+   "titleProperty": "product",
+   "properties": [
+    {
+     "name": "product",
+     "title": "商品",
+     "description": "主推的商品名称（或商品链接名）。",
+     "type": "text",
+     "required": true,
+     "slot": "t1"
+    },
+    {
+     "name": "reason",
+     "title": "理由",
+     "description": "为什么主推它，例如「新品首发」「库存充足、毛利高」。",
+     "type": "long_text"
+    },
+    {
+     "name": "start_date",
+     "title": "开始日期",
+     "description": "从哪一天开始。",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "title": "结束日期",
+     "description": "到哪一天结束；还没定可以空着（一直有效）。",
+     "type": "date"
+    },
+    {
+     "name": "campaign",
+     "title": "主推活动",
+     "description": "推它的广告活动名称（可选）。",
+     "type": "text"
+    },
+    {
+     "name": "source",
+     "title": "来源",
+     "description": "这条是从哪来的：对话里录入、上传的哪个表格、同步的哪张表或哪一页；Kumi 引用时写出来。",
+     "type": "text"
+    }
+   ],
+   "context": {
+    "kind": "fact",
+    "template": "monthly_featured",
+    "usage": "回答「该推什么」「为什么这个商品花费多」时引用；主推商品缺货时提醒。",
+    "time": {
+     "from": "start_date",
+     "to": "end_date"
+    },
+    "relates": [
+     {
+      "property": "product",
+      "type": "product"
+     },
+     {
+      "property": "campaign",
+      "type": "campaign"
+     }
+    ],
+    "feeds": [
+     "chat",
+     "upload",
+     "sheets"
+    ]
+   }
+  },
+  {
+   "name": "spokesperson",
+   "title": "代言人",
+   "synonyms": [
+    "代言人",
+    "代言",
+    "明星",
+    "KOL 代言",
+    "spokesperson",
+    "ambassador",
+    "アンバサダー"
+   ],
+   "description": "品牌的代言人与档期：谁、代言哪些商品或品类、从哪天到哪天、在哪些渠道露出。",
+   "kind": "entity",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "_auto"
+   ],
+   "titleProperty": "name",
+   "properties": [
+    {
+     "name": "name",
+     "title": "代言人",
+     "description": "代言人的名字（公众人物的艺名）。",
+     "type": "text",
+     "required": true,
+     "slot": "t1"
+    },
+    {
+     "name": "products",
+     "title": "代言商品 / 品类",
+     "description": "代言的商品或品类，几个用顿号隔开，例如「亚麻衬衫、真丝连衣裙」。",
+     "type": "text"
+    },
+    {
+     "name": "start_date",
+     "title": "档期开始",
+     "description": "从哪一天开始。",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "title": "档期结束",
+     "description": "到哪一天结束；还没定可以空着（一直有效）。",
+     "type": "date"
+    },
+    {
+     "name": "channels",
+     "title": "渠道",
+     "description": "在哪些渠道露出，例如「Meta、小红书、门店」。",
+     "type": "text"
+    },
+    {
+     "name": "note",
+     "title": "备注",
+     "description": "补充说明，例如合约限制、素材使用期限。",
+     "type": "long_text"
+    },
+    {
+     "name": "source",
+     "title": "来源",
+     "description": "这条是从哪来的：对话里录入、上传的哪个表格、同步的哪张表或哪一页；Kumi 引用时写出来。",
+     "type": "text"
+    }
+   ],
+   "context": {
+    "kind": "fact",
+    "template": "spokesperson",
+    "usage": "解释某段时间、某些商品或活动的效果为什么变了时，看那段时间有没有代言人档期开始或结束。",
+    "time": {
+     "from": "start_date",
+     "to": "end_date"
+    },
+    "relates": [
+     {
+      "property": "products",
+      "type": "product"
+     }
+    ],
+    "feeds": [
+     "chat",
+     "upload",
+     "sheets"
+    ]
+   }
+  },
+  {
+   "name": "season_theme",
+   "title": "季节主题",
+   "synonyms": [
+    "季节主题",
+    "时尚导向",
+    "当季主题",
+    "season theme",
+    "trend",
+    "シーズンテーマ"
+   ],
+   "description": "每一季的主题与时尚导向：季节、主题、关键词、主推品类、起止日期。",
+   "kind": "entity",
+   "origin": "native",
+   "storage": "stored",
+   "primaryKey": [
+    "_auto"
+   ],
+   "titleProperty": "theme",
+   "properties": [
+    {
+     "name": "theme",
+     "title": "主题",
+     "description": "这一季的主题，例如「城市通勤的轻松感」。",
+     "type": "text",
+     "required": true,
+     "slot": "t1"
+    },
+    {
+     "name": "season",
+     "title": "季节",
+     "description": "哪一季，例如「2026 秋冬」。",
+     "type": "text"
+    },
+    {
+     "name": "keywords",
+     "title": "关键词",
+     "description": "主题的关键词、风格词，几个用顿号隔开。",
+     "type": "text"
+    },
+    {
+     "name": "categories",
+     "title": "主推品类",
+     "description": "这一季主推的品类，几个用顿号隔开，例如「风衣、针织」。",
+     "type": "text"
+    },
+    {
+     "name": "start_date",
+     "title": "开始日期",
+     "description": "从哪一天开始。",
+     "type": "date"
+    },
+    {
+     "name": "end_date",
+     "title": "结束日期",
+     "description": "到哪一天结束；还没定可以空着（一直有效）。",
+     "type": "date"
+    },
+    {
+     "name": "note",
+     "title": "备注",
+     "description": "补充说明。",
+     "type": "long_text"
+    },
+    {
+     "name": "source",
+     "title": "来源",
+     "description": "这条是从哪来的：对话里录入、上传的哪个表格、同步的哪张表或哪一页；Kumi 引用时写出来。",
+     "type": "text"
+    }
+   ],
+   "context": {
+    "kind": "fact",
+    "template": "season_theme",
+    "usage": "给投放、选品、素材建议时，先看当季主题和主推品类；解释某个品类卖得好不好时也看它。",
+    "time": {
+     "from": "start_date",
+     "to": "end_date"
+    },
+    "relates": [
+     {
+      "property": "categories",
+      "type": "product",
+      "match": "category"
+     }
+    ],
+    "feeds": [
+     "chat",
+     "upload",
+     "sheets"
+    ]
+   }
+  }
+ ],
+ "links": [
+  {
+   "name": "spend_campaign",
+   "from": "ad_spend_daily",
+   "to": "campaign",
+   "title": "属于",
+   "inverseTitle": "有",
+   "cardinality": "many_to_one",
+   "basis": "foreign_key",
+   "foreignKey": {
+    "from": [
+     "platform",
+     "campaign_id"
+    ],
+    "to": [
+     "platform",
+     "external_id"
+    ]
+   },
+   "description": "每天的花费按平台和活动编号自动对应到广告活动，所以可以按活动看花费。"
+  },
+  {
+   "name": "campaign_account",
+   "from": "campaign",
+   "to": "ad_account",
+   "title": "属于",
+   "inverseTitle": "包含",
+   "cardinality": "many_to_one",
+   "basis": "foreign_key",
+   "foreignKey": {
+    "from": [
+     "platform",
+     "account_id"
+    ],
+    "to": [
+     "platform",
+     "external_id"
+    ]
+   },
+   "description": "广告活动按平台和账户编号自动对应到所属的广告账户。"
+  },
+  {
+   "basis": "foreign_key",
+   "cardinality": "many_to_one",
+   "description": "订单按客户编号自动对应到下单的客户；游客下的单没有客户。",
+   "foreignKey": {
+    "from": [
+     "customer_id"
+    ],
+    "to": [
+     "customer_id"
+    ]
+   },
+   "from": "order",
+   "inverseTitle": "下了",
+   "name": "order_customer",
+   "title": "属于",
+   "to": "customer"
+  },
+  {
+   "name": "variant_product",
+   "from": "product_variant",
+   "to": "product",
+   "title": "属于",
+   "inverseTitle": "有",
+   "cardinality": "many_to_one",
+   "basis": "foreign_key",
+   "foreignKey": {
+    "from": [
+     "product_handle"
+    ],
+    "to": [
+     "handle"
+    ]
+   },
+   "description": "每个款式按商品链接名自动对应到所属的商品。"
+  },
+  {
+   "name": "landing_campaign",
+   "from": "campaign_landing",
+   "to": "campaign",
+   "title": "属于",
+   "inverseTitle": "有",
+   "cardinality": "many_to_one",
+   "basis": "foreign_key",
+   "foreignKey": {
+    "from": [
+     "platform",
+     "campaign_id"
+    ],
+    "to": [
+     "platform",
+     "external_id"
+    ]
+   },
+   "description": "每条落地页按平台和活动编号自动对应到广告活动。"
+  }
+ ],
+ "constraints": [],
+ "guidance": [
+  {
+   "name": "platform_reported_note",
+   "on": "ad_spend_daily",
+   "text": "平台口径的转化和 ROAS 是各广告平台按自己的归因规则自报的，各平台的归因窗口不同，加起来会比店铺的实际订单多。回答时写明「平台口径」。",
+   "triggers": [
+    "ROAS",
+    "转化",
+    "转化价值",
+    "平台口径",
+    "conversion",
+    "ROAS 平台"
+   ]
+  },
+  {
+   "name": "shop_timezone_note",
+   "on": "shop",
+   "text": "订单的日期按店铺时区划分；和广告账户的时区不一样时，同一天的数字会有出入。",
+   "triggers": [
+    "时区",
+    "同一天",
+    "对不上",
+    "timezone",
+    "日期差"
+   ]
+  },
+  {
+   "name": "order_validity_note",
+   "on": "order",
+   "text": "订单数和销售额只算有效订单：不含测试单和已取消的单。已退款的金额没有扣掉，要看退款单独问。",
+   "triggers": [
+    "销售额",
+    "GMV",
+    "收入",
+    "退款",
+    "测试单",
+    "取消"
+   ]
+  },
+  {
+   "name": "stock_now_note",
+   "on": "product_variant",
+   "text": "库存是现在的数（实时取自 Shopify），不按日期：问「上周缺不缺货」只能答现在的情况，并写明取数时间。缺货、低库存只算在售、开了库存跟踪的款式。",
+   "triggers": [
+    "库存",
+    "缺货",
+    "断货",
+    "补货",
+    "stock",
+    "inventory",
+    "在庫",
+    "欠品"
+   ]
+  }
+ ],
+ "measures": [
+  {
+   "name": "spend",
+   "on": "ad_spend_daily",
+   "agg": "sum",
+   "property": "spend",
+   "title": "花费",
+   "description": "每个活动每天的花费加起来，就是这段时间一共花了多少钱。"
+  },
+  {
+   "name": "impressions",
+   "on": "ad_spend_daily",
+   "agg": "sum",
+   "property": "impressions",
+   "title": "曝光",
+   "description": "广告当天被展示的次数合计。"
+  },
+  {
+   "name": "clicks",
+   "on": "ad_spend_daily",
+   "agg": "sum",
+   "property": "clicks",
+   "title": "点击",
+   "description": "广告当天被点击的次数合计。"
+  },
+  {
+   "name": "platform_conversions",
+   "on": "ad_spend_daily",
+   "agg": "sum",
+   "property": "conversions",
+   "title": "转化数（平台自报）",
+   "description": "平台按自己的归因规则算出的购买次数合计。"
+  },
+  {
+   "name": "conversion_value",
+   "on": "ad_spend_daily",
+   "agg": "sum",
+   "property": "conversion_value",
+   "title": "转化价值（平台自报）",
+   "description": "平台按自己的归因规则算出的购买金额合计。"
+  },
+  {
+   "agg": "count",
+   "description": "有效订单的笔数（不含测试单和已取消的单）。",
+   "filter": "is_test == false && cancelled_at == null",
+   "name": "orders",
+   "on": "order",
+   "title": "订单数"
+  },
+  {
+   "agg": "sum",
+   "description": "有效订单的实付金额合计（不含测试单和已取消的单）。",
+   "filter": "is_test == false && cancelled_at == null",
+   "name": "order_total",
+   "on": "order",
+   "property": "total",
+   "title": "订单金额"
+  },
+  {
+   "agg": "count",
+   "description": "客户的第一笔订单笔数（不含测试单和已取消的单）。",
+   "filter": "is_test == false && cancelled_at == null && customer_order_index == 1",
+   "name": "first_orders",
+   "on": "order",
+   "title": "新客首单数"
+  },
+  {
+   "agg": "count",
+   "description": "期间第一次出现的客户数。",
+   "name": "new_customers",
+   "on": "customer",
+   "title": "新客数"
+  },
+  {
+   "agg": "count",
+   "description": "期间第一次出现、到现在下过至少 2 单的客户数。",
+   "filter": "orders_count >= 2",
+   "name": "returning_customers",
+   "on": "customer",
+   "title": "复购客户数"
+  },
+  {
+   "name": "stock_units",
+   "on": "product_variant",
+   "agg": "sum",
+   "property": "available",
+   "filter": "product_status == 'active' && tracks_inventory == true && available > 0",
+   "title": "可售库存",
+   "description": "在售、开了库存跟踪的款式，现在还能卖的件数加起来。"
+  },
+  {
+   "name": "out_of_stock_variants",
+   "on": "product_variant",
+   "agg": "count",
+   "filter": "product_status == 'active' && tracks_inventory == true && available <= 0",
+   "title": "缺货款数",
+   "description": "在售、开了库存跟踪的款式里，现在可售数量是 0 或更少的有几款。"
+  },
+  {
+   "name": "low_stock_variants",
+   "on": "product_variant",
+   "agg": "count",
+   "filter": "product_status == 'active' && tracks_inventory == true && available > 0 && available <= 5",
+   "title": "低库存款数",
+   "description": "在售、开了库存跟踪的款式里，还有货但可售数量不高于低库存阈值的有几款。"
+  }
+ ],
+ "metrics": [
+  {
+   "name": "spend",
+   "title": "花费",
+   "synonyms": [
+    "广告花费",
+    "消耗",
+    "ad spend",
+    "cost",
+    "広告費"
+   ],
+   "description": "各广告平台自报的花费合计，回答「花了多少钱」。",
+   "type": "simple",
+   "measure": "spend",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "currency": "USD",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "impressions",
+   "title": "曝光",
+   "synonyms": [
+    "展示",
+    "impressions",
+    "インプレッション"
+   ],
+   "description": "广告被展示的总次数，回答「广告被看到了多少次」。",
+   "type": "simple",
+   "measure": "impressions",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "clicks",
+   "title": "点击",
+   "synonyms": [
+    "点击量",
+    "clicks",
+    "クリック"
+   ],
+   "description": "广告被点击的总次数。",
+   "type": "simple",
+   "measure": "clicks",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "platform_conversions",
+   "title": "转化数（平台口径）",
+   "synonyms": [
+    "平台转化",
+    "conversions",
+    "コンバージョン"
+   ],
+   "description": "各广告平台自报的购买次数合计。各平台归因规则不同，和店铺订单数对不上是正常的。",
+   "type": "simple",
+   "measure": "platform_conversions",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "platform_conversion_value",
+   "title": "转化价值（平台口径）",
+   "synonyms": [
+    "平台转化价值",
+    "conversion value"
+   ],
+   "description": "各广告平台自报的购买金额合计。",
+   "type": "simple",
+   "measure": "conversion_value",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "currency": "USD",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "platform_roas",
+   "title": "ROAS（平台口径）",
+   "synonyms": [
+    "平台 ROAS",
+    "广告支出回报（平台）",
+    "platform ROAS"
+   ],
+   "description": "每花 1 块钱带回多少转化价值：平台自报的转化价值 ÷ 花费。同一条记录里的两个数相除，多个平台合并后再算。",
+   "type": "ratio",
+   "numerator": "conversion_value",
+   "denominator": "spend",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "ratio",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "cpc",
+   "title": "单次点击成本",
+   "synonyms": [
+    "CPC",
+    "点击单价",
+    "クリック単価"
+   ],
+   "description": "平均每次点击花多少钱：花费 ÷ 点击。",
+   "type": "ratio",
+   "numerator": "spend",
+   "denominator": "clicks",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "currency": "USD",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "ctr",
+   "title": "点击率",
+   "synonyms": [
+    "CTR",
+    "クリック率"
+   ],
+   "description": "看到广告的次数里有多少次点了进来：点击 ÷ 曝光。",
+   "type": "ratio",
+   "numerator": "clicks",
+   "denominator": "impressions",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "percent",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "platform_cpa",
+   "title": "单次转化成本（平台口径）",
+   "synonyms": [
+    "CPA",
+    "获客成本（平台）",
+    "顧客獲得単価"
+   ],
+   "description": "平均每次转化花多少钱：花费 ÷ 平台自报的转化数。",
+   "type": "ratio",
+   "numerator": "spend",
+   "denominator": "platform_conversions",
+   "dimensions": [
+    "platform",
+    "campaign",
+    "date"
+   ],
+   "perspective": "platform",
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "currency": "USD",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "description": "期间里的有效订单数，不含测试单和已取消的单。",
+   "dimensions": [
+    "date",
+    "source_name",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "customer"
+   ],
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "measure": "orders",
+   "name": "orders",
+   "perspective": "ours",
+   "synonyms": [
+    "单量",
+    "orders",
+    "注文数"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "订单数",
+   "type": "simple",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "currency": "USD",
+   "description": "期间里有效订单的实付金额合计（含运费和税），不含测试单和已取消的单。",
+   "dimensions": [
+    "date",
+    "source_name",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "customer"
+   ],
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "measure": "order_total",
+   "name": "order_total",
+   "perspective": "ours",
+   "synonyms": [
+    "销售额",
+    "GMV",
+    "收入",
+    "revenue",
+    "sales",
+    "売上"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "订单金额",
+   "type": "simple",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "currency": "USD",
+   "denominator": "orders",
+   "description": "平均每笔订单多少钱：订单金额 ÷ 订单数。",
+   "dimensions": [
+    "date",
+    "source_name",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "customer"
+   ],
+   "format": "currency",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "name": "aov",
+   "numerator": "order_total",
+   "perspective": "ours",
+   "synonyms": [
+    "AOV",
+    "平均订单金额",
+    "客単価"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "客单价",
+   "type": "ratio",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "description": "期间里客户的第一笔订单有多少笔，看拉新带来多少新买家。",
+   "dimensions": [
+    "date",
+    "source_name",
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "customer"
+   ],
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "measure": "first_orders",
+   "name": "first_orders",
+   "perspective": "ours",
+   "synonyms": [
+    "首单",
+    "first orders",
+    "初回注文"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "新客首单数",
+   "type": "simple",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "description": "期间里第一次出现的客户数。",
+   "dimensions": [
+    "date"
+   ],
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "measure": "new_customers",
+   "name": "new_customers",
+   "perspective": "ours",
+   "synonyms": [
+    "新客",
+    "new customers",
+    "新規顧客"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "新客数",
+   "type": "simple",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "description": "期间里第一次出现、到现在下过至少 2 单的客户数。",
+   "dimensions": [
+    "date"
+   ],
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "measure": "returning_customers",
+   "name": "returning_customers",
+   "perspective": "ours",
+   "synonyms": [
+    "复购客户",
+    "returning customers",
+    "リピーター"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "复购客户数",
+   "type": "simple",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "denominator": "new_customers",
+   "description": "期间里的新客有多少后来又买了：复购客户数 ÷ 新客数。",
+   "dimensions": [
+    "date"
+   ],
+   "format": "percent",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "name": "repeat_rate",
+   "numerator": "returning_customers",
+   "perspective": "ours",
+   "synonyms": [
+    "复购率",
+    "repeat rate",
+    "リピート率"
+   ],
+   "timezone": "Asia/Shanghai",
+   "title": "新客复购率",
+   "type": "ratio",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "stock_units",
+   "title": "可售库存",
+   "synonyms": [
+    "库存",
+    "库存量",
+    "stock",
+    "inventory",
+    "在庫"
+   ],
+   "description": "在售商品现在还能卖的件数合计（各款式可售数量加起来，实时）。不按日期，问哪天都是现在的数。",
+   "type": "simple",
+   "measure": "stock_units",
+   "dimensions": [
+    "product_title",
+    "product_type",
+    "product"
+   ],
+   "perspective": "ours",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "out_of_stock_variants",
+   "title": "缺货款数",
+   "synonyms": [
+    "缺货",
+    "断货款数",
+    "out of stock",
+    "欠品数"
+   ],
+   "description": "在售、开了库存跟踪的款式里，现在可售数量是 0 或更少的有几款（实时）。",
+   "type": "simple",
+   "measure": "out_of_stock_variants",
+   "dimensions": [
+    "product_title",
+    "product_type",
+    "product"
+   ],
+   "perspective": "ours",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  },
+  {
+   "name": "low_stock_variants",
+   "title": "低库存款数",
+   "synonyms": [
+    "低库存",
+    "快断货",
+    "low stock",
+    "在庫僅少"
+   ],
+   "description": "在售、开了库存跟踪的款式里，现在还有货、但可售数量不高于低库存阈值（本体设置，默认 5）的有几款（实时）。",
+   "type": "simple",
+   "measure": "low_stock_variants",
+   "dimensions": [
+    "product_title",
+    "product_type",
+    "product"
+   ],
+   "perspective": "ours",
+   "format": "number",
+   "grains": [
+    "day",
+    "week",
+    "month"
+   ],
+   "timezone": "Asia/Shanghai",
+   "version": 1,
+   "availability": {
+    "live": true
+   }
+  }
+ ],
+ "actions": [
+  {
+   "name": "pause_campaign",
+   "title": "暂停广告活动",
+   "description": "在广告平台上暂停这个活动，暂停后不再花钱；可以再恢复。",
+   "on": "campaign",
+   "kind": "integration",
+   "op": "update",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   },
+   "preconditions": [
+    "status != 'paused'"
+   ],
+   "effects": [
+    {
+     "set": {
+      "status": "'paused'"
+     }
+    }
+   ],
+   "integration": [
+    {
+     "when": "platform == 'meta'",
+     "standard": "meta.update_campaign_status",
+     "input": {
+      "campaign_id": "{{object.external_id}}",
+      "status": "PAUSED"
+     }
+    }
+   ],
+   "inverse": "resume_campaign",
+   "automatable": false
+  },
+  {
+   "name": "resume_campaign",
+   "title": "恢复广告活动",
+   "description": "在广告平台上恢复投放一个已暂停的活动。",
+   "on": "campaign",
+   "kind": "integration",
+   "op": "update",
+   "parameters": {
+    "type": "object",
+    "properties": {}
+   },
+   "preconditions": [
+    "status == 'paused'"
+   ],
+   "integration": [
+    {
+     "when": "platform == 'meta'",
+     "standard": "meta.update_campaign_status",
+     "input": {
+      "campaign_id": "{{object.external_id}}",
+      "status": "ACTIVE"
+     }
+    }
+   ],
+   "inverse": "pause_campaign",
+   "automatable": false
+  },
+  {
+   "name": "adjust_campaign_budget",
+   "title": "调整日预算",
+   "description": "改广告活动每天最多花多少钱（按账户币种）。",
+   "on": "campaign",
+   "kind": "integration",
+   "op": "update",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "daily_budget": {
+      "type": "number",
+      "title": "新的日预算",
+      "minimum": 1,
+      "maximum": 10000000
+     }
+    },
+    "required": [
+     "daily_budget"
+    ]
+   },
+   "preconditions": [
+    "daily_budget != null"
+   ],
+   "approval": {
+    "when": "abs(params.daily_budget - object.daily_budget) > 0.2 * object.daily_budget",
+    "note": "调整超过 20% 时先请你确认"
+   },
+   "integration": [
+    {
+     "when": "platform == 'meta'",
+     "standard": "meta.update_campaign_budget",
+     "input": {
+      "campaign_id": "{{object.external_id}}",
+      "daily_budget": "{{params.daily_budget}}"
+     }
+    }
+   ],
+   "inverse": "adjust_campaign_budget",
+   "automatable": false
+  }
+ ],
+ "_note": "演示空间（ws_0915…）公共本体 v9 的已发布定义，2026-10-15 只读导出（better-sqlite3 readonly，不含数据与设置）。用来按真实本体复现库存问题。"
+}

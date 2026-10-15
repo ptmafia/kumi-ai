@@ -328,3 +328,48 @@ export function contextPeriod(rt: OntologyRuntime, p: Period | undefined, now = 
   if (!p) return undefined;
   return resolvePeriod(p, rt.settings.timezone || "UTC", now, { weekStart: rt.settings.weekStart });
 }
+
+/** 用户在说「主推」的那件（主推商品、主推款……）：同名候选要按团队记下的主推记录定 */
+const FEATURED = /主推|主打|推し|イチオシ|featured|hero product/i;
+
+/**
+ * 同名候选分不出时，看团队记下的背景信息（本月主推、活动主推商品……，关联到这个类型、今天还在生效的）写的是哪一件：
+ * 记录里写了某个候选的编号 / 链接名（「…（ブラック、リンク名 boots-reginapro-black）」）就选它。用户的话里提到「主推」才用。
+ * 只有一件对得上时返回它和引用；对不上、对上好几件都返回 null（照旧让用户选）
+ */
+export async function featuredPick(
+  ctx: Context,
+  rt: OntologyRuntime,
+  candidates: { _oid: string; type: string; title: string; detail?: Record<string, unknown> }[],
+  said: string,
+  o: { now?: number } = {},
+): Promise<{ oid: string; cite: string } | null> {
+  if (!FEATURED.test(said) || candidates.length < 2) return null;
+  const type = candidates[0].type;
+  if (candidates.some((c) => c.type !== type)) return null;
+  const tz = rt.settings.timezone || "UTC";
+  const today = dateInZone(o.now ?? Date.now(), tz);
+  const marks = (c: (typeof candidates)[number]) => Object.values(c.detail ?? {}).filter((v): v is string => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_\-.]{2,}$/.test(v));
+  const hits = new Map<string, string>();
+  for (const t of rt.types.values()) {
+    const c = t.context;
+    if (!isContextType(t) || !c || (c.kind !== "fact" && c.kind !== "mapping")) continue;
+    const rel = (c.relates ?? []).filter((r) => r.type === type);
+    if (!rel.length) continue;
+    const { rows } = await rowsOf(ctx, rt, t).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    for (const r of rows) {
+      const from = c.time ? ymd(r[c.time.from]) : null;
+      const to = c.time?.to ? ymd(r[c.time.to]) : null;
+      if ((from && from > today) || (to && to < today)) continue;
+      const text = rel.map((x) => String(r[x.property] ?? "")).join(" ");
+      for (const cand of candidates) {
+        if (!marks(cand).some((m) => new RegExp(`(^|[^A-Za-z0-9_\\-])${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9_\\-])`).test(text))) continue;
+        const label = String(r[CONTEXT_SOURCE_PROP] ?? "").trim() || "团队录入";
+        hits.set(cand._oid, `「${String(r[t.titleProperty] ?? "").slice(0, 80)}」（${t.title || t.name}${from ? `，${fmtDate(from)}${to ? `–${fmtDate(to)}` : " 起"}` : ""}；来源：${label}）`);
+      }
+    }
+  }
+  if (hits.size !== 1) return null;
+  const [oid, cite] = [...hits][0];
+  return { oid, cite };
+}

@@ -83,20 +83,21 @@ Kumi 会用存好的 Client ID 与 Client Secret 自动换令牌、过期前续�
 | `list_customers` | 客户（订单数、累计消费） | 游标 |
 | `list_products` | 商品（链接名、状态、品类、库存合计） | 游标 |
 | `list_product_variants` | 商品款式与库存（可售数量、能不能下单、价格、主图、商品链接） | 游标 |
+| `get_product_inventory` | 按商品直接读库存：几件商品（按链接名 / 编号）连同各自的款式与可售数量，一次调用 | 无（一次最多 5 件商品） |
 | `count_orders` | 订单数（对账用） | 无 |
 
-`list_products`、`list_product_variants` 是可选的：集成里没有时，本体照样能用订单和客户，只是没有商品与库存（看不到「主推款缺货」）。新建集成时一起建上。
+`list_products`、`list_product_variants`、`get_product_inventory` 是可选的：集成里没有前两个时，本体照样能用订单和客户，只是没有商品与库存（看不到「主推款缺货」）；没有 `get_product_inventory` 时，问某件商品的库存要多调一次（先查商品编号再查款式）。新建集成时一起建上。
 
 规则：
 
 - **不建通用的 `graphql` 读动作**（让调用方自己传任意查询）。GraphQL 的 mutation 也走 `POST /graphql.json`，一个「读」动作如果能传任意查询，就能被拿去发 mutation（取消订单、改价格），而读动作不需要用户确认。所以每个动作的 `query` 参数写成 **`const`**（固定查询），调用时 Kumi 一律按 `const` 发出，传别的也会被覆盖。
 - 可变的只有 `variables`：`first`（每页条数，见下一条）、`after`（游标）、`query`（Shopify 搜索语法，例如 `created_at:>=2026-11-01 created_at:<2026-11-12`）。
 - 分页（游标）：响应 `data.<连接>.pageInfo.endCursor` 填回 `variables.after`，`pageInfo.hasNextPage` 为 `true` 才有下一页。
-- 要别的字段或别的对象时，**另建一个固定查询的动作**（例如 `list_refunds`），不要改这六个的查询。
+- 要别的字段或别的对象时，**另建一个固定查询的动作**（例如 `list_refunds`），不要改这些动作的查询。
 - 金额是 `MoneyBag`：`shopMoney`（店铺币种）与 `presentmentMoney`（顾客付款币种）；`amount` 是字符串。
-- 查询有成本上限：按请求的字段算，每个对象 1 点、列表按 `first` 乘，**单次不能超过 1,000 点**（超了直接报错，不执行）。`list_orders` 每条约 21 点，所以 `first` **最多 40**；`list_customers` 每条约 3 点、`list_products` 每条约 1 点，`first` 可以到 250；`list_product_variants` 每条约 5 点，`first` **最多 100**。
+- 查询有成本上限：按请求的字段算，每个对象 1 点、列表按 `first` 乘，**单次不能超过 1,000 点**（超了直接报错，不执行）。`list_orders` 每条约 21 点，所以 `first` **最多 40**；`list_customers` 每条约 3 点、`list_products` 每条约 1 点，`first` 可以到 250；`list_product_variants` 每条约 5 点，`first` **最多 100**；`get_product_inventory` 每件商品带 100 个款式，`first` **最多 5**（`variables.query` 写 `handle:a,b` 或 `(id:1 OR id:2)`，一次最多 5 件）。
 
-六个查询的原文（`query` 参数的 `const` 值；写进定义时是一行 JSON 字符串，换行写成空格即可）：
+七个查询的原文（`query` 参数的 `const` 值；写进定义时是一行 JSON 字符串，换行写成空格即可）：
 
 `get_shop`：
 
@@ -170,6 +171,23 @@ query KumiListProductVariants($first: Int!, $after: String, $query: String) {
       }
     }
     pageInfo { hasNextPage endCursor }
+  }
+}
+```
+
+`get_product_inventory`：
+
+```graphql
+query KumiGetProductInventory($first: Int!, $query: String!) {
+  products(first: $first, query: $query) {
+    nodes {
+      id legacyResourceId title handle status productType tracksInventory totalInventory onlineStoreUrl
+      featuredMedia { preview { image { url } } }
+      variants(first: 100) {
+        nodes { id legacyResourceId title displayName sku price availableForSale inventoryQuantity inventoryPolicy }
+        pageInfo { hasNextPage }
+      }
+    }
   }
 }
 ```
@@ -305,6 +323,29 @@ query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) 
               "query": { "type": "string" }
             },
             "required": ["first"]
+          }
+        },
+        "required": ["variables"]
+      },
+      "effect": "read"
+    },
+    {
+      "name": "get_product_inventory",
+      "title": "按商品读库存",
+      "description": "按商品直接读库存：一次取几件商品（最多 5 件）连同各自的款式（可售数量 inventoryQuantity、能不能下单、缺货后是否继续卖 inventoryPolicy）。variables.query 用 Shopify 搜索语法，例如 handle:boots-a,boots-b 或 (id:101 OR id:102)；variables.first 填商品件数（最多 5）。每件商品最多返回 100 个款式，variants.pageInfo.hasNextPage 为 true 时改用 list_product_variants 逐页取。",
+      "method": "POST",
+      "path": "/graphql.json",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "const": "query KumiGetProductInventory($first: Int!, $query: String!) { products(first: $first, query: $query) { nodes { id legacyResourceId title handle status productType tracksInventory totalInventory onlineStoreUrl featuredMedia { preview { image { url } } } variants(first: 100) { nodes { id legacyResourceId title displayName sku price availableForSale inventoryQuantity inventoryPolicy } pageInfo { hasNextPage } } } } }" },
+          "variables": {
+            "type": "object",
+            "properties": {
+              "first": { "type": "integer", "minimum": 1, "maximum": 5, "default": 5 },
+              "query": { "type": "string" }
+            },
+            "required": ["first", "query"]
           }
         },
         "required": ["variables"]

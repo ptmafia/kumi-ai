@@ -117,6 +117,8 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
   shopify("list_customers", "customers"),
   shopify("list_products", "products"),
   shopify("list_product_variants", "productVariants"),
+  // 按商品直接读库存：一次调用取几件商品（按链接名 / 编号）连同它们的款式与可售数量，不翻全店款式
+  { ...shopify("get_product_inventory", null), inputs: ["query (const)", "variables"], note: "variables: { first（≤ 5）, query（handle:a,b 或 (id:1 OR id:2)）}；每件商品最多 100 个款式" },
   shopify("get_shop", null),
   shopify("count_orders", null),
   {
@@ -145,7 +147,7 @@ export function pageMaxFor(spec: Pick<StandardActionSpec, "pageMax" | "heavyFiel
 export const standardAction = (platform: Platform, name: string) => STANDARD_ACTIONS.find((a) => a.platform === platform && a.name === name);
 export const standardActionNames = (platform: Platform) => STANDARD_ACTIONS.filter((a) => a.platform === platform).map((a) => a.name);
 
-/** Shopify 六个标准动作的固定查询（input 里 query 的 const；与 references/shopify.md 的原文一致，经 Shopify 官方 schema 校验） */
+/** Shopify 七个标准动作的固定查询（input 里 query 的 const；与 references/shopify.md 的原文一致，经 Shopify 官方 schema 校验） */
 export const SHOPIFY_QUERIES = {
   get_shop: "query KumiGetShop { shop { id name myshopifyDomain ianaTimezone currencyCode } }",
   list_orders: "query KumiListOrders($first: Int!, $after: String, $query: String) { orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT) { nodes { id legacyResourceId name createdAt processedAt updatedAt test cancelledAt currencyCode presentmentCurrencyCode sourceName email totalPriceSet { shopMoney { amount currencyCode } } currentTotalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount currencyCode } } totalTaxSet { shopMoney { amount currencyCode } } totalShippingPriceSet { shopMoney { amount currencyCode } } totalDiscountsSet { shopMoney { amount currencyCode } } totalRefundedSet { shopMoney { amount currencyCode } } customer { id } customerJourneySummary { ready customerOrderIndex daysToConversion firstVisit { source landingPage occurredAt utmParameters { source medium campaign content term } } lastVisit { source landingPage occurredAt utmParameters { source medium campaign content term } } } } pageInfo { hasNextPage endCursor } } }",
@@ -154,6 +156,9 @@ export const SHOPIFY_QUERIES = {
   // 商品款式与库存（inventoryQuantity = 各地点可售数量合计）；主图用商品的 featuredMedia（款式上的 image 已弃用）
   list_product_variants:
     "query KumiListProductVariants($first: Int!, $after: String, $query: String) { productVariants(first: $first, after: $after, query: $query) { nodes { id legacyResourceId title displayName sku price availableForSale inventoryQuantity product { id legacyResourceId title handle status productType tracksInventory onlineStoreUrl featuredMedia { preview { image { url } } } } } pageInfo { hasNextPage endCursor } } }",
+  // 按商品读库存：一页最多 5 件商品、每件 100 个款式（查询成本约 5 ×（100 + 5）点，在 1,000 点以内）；款式超过 100 个时 hasNextPage 为 true，调用方改走逐页
+  get_product_inventory:
+    "query KumiGetProductInventory($first: Int!, $query: String!) { products(first: $first, query: $query) { nodes { id legacyResourceId title handle status productType tracksInventory totalInventory onlineStoreUrl featuredMedia { preview { image { url } } } variants(first: 100) { nodes { id legacyResourceId title displayName sku price availableForSale inventoryQuantity inventoryPolicy } pageInfo { hasNextPage } } } } }",
   count_orders: "query KumiCountOrders($query: String) { ordersCount(query: $query, limit: null) { count precision } }",
 } as const;
 
@@ -243,6 +248,14 @@ export const STANDARD_INPUTS: Record<string, JsonSchemaFragment> = {
     properties: {
       query: { type: "string", const: SHOPIFY_QUERIES.list_product_variants },
       variables: { type: "object", properties: { first: { type: "integer", minimum: 1, maximum: 100, default: 100 }, after: { type: "string" }, query: { type: "string" } }, required: ["first"] },
+    },
+    required: ["variables"],
+  },
+  "shopify.get_product_inventory": {
+    type: "object",
+    properties: {
+      query: { type: "string", const: SHOPIFY_QUERIES.get_product_inventory },
+      variables: { type: "object", properties: { first: { type: "integer", minimum: 1, maximum: 5, default: 5 }, query: { type: "string" } }, required: ["first", "query"] },
     },
     required: ["variables"],
   },

@@ -33,7 +33,8 @@ export const shopifyPack: PlatformPack = {
   detect: () => 0,
   requiredActions: [],
   scopes: ["read_orders", "read_customers", "read_products"],
-  optionalActions: ["list_products", "list_product_variants"],
+  // get_product_inventory：按商品直接读库存（一次调用），集成里没有时按商品筛款式照样下推（多一次查商品编号的调用）
+  optionalActions: ["list_products", "list_product_variants", "get_product_inventory"],
   settings: [
     {
       key: "shopify_low_stock_threshold",

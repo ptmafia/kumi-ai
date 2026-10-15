@@ -268,7 +268,7 @@ export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; 
 export type OntoAliasRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; type: string; alias: string; aliasNorm: string; source: string; gapId: string | null; by: string; at: number };
 export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null; /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild；迁移 1758000057000） */ build?: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
-export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number };
+export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number; /** 排队中的运行开始时要用的请求与发起人（JSON），开始时清空；迁移 1758000062000-RunQueue */ queued?: string | null };
 /**
  * 计费（迁移 1758000050000-Billing，设计 docs/superpowers/specs/2026-10-11-billing-design.md 第 10 节）。
  * 积分列（credit_* 的数值列、usage_events.credits、runs.credits）是毫积分；costMicros 是微美元；账单金额是最小货币单位。全是整数。
@@ -1444,9 +1444,12 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       cacheReadTokens: int({ nullable: false, default: 0 }),
       cacheWriteTokens: int({ nullable: false, default: 0 }),
       credits: ms({ nullable: false, default: 0 }),
+      // 排队（迁移 1758000062000-RunQueue，server/engine/run-queue.ts）：status = queued 时开始要用的请求与发起人（JSON），开始时清空
+      queued: text({ nullable: true }),
     },
     indices: [
       { name: "idx_runs_workspace", columns: ["workspaceId", "createdAt"] },
+      { name: "idx_runs_status_created", columns: ["status", "createdAt"] },
       { name: "idx_runs_agent", columns: ["workspaceId", "agentId", "createdAt"] },
       { name: "idx_runs_parent", columns: ["parentRunId"] },
       { name: "idx_runs_status_heartbeat", columns: ["status", "heartbeatAt"] },

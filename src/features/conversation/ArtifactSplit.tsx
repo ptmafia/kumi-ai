@@ -21,8 +21,8 @@ export type OpenArtifact = {
   appPreview?: string;
   /** 预览的状态凭据（preview_app 的 details.previewStatus）：心跳保活、预览没了时换成 Kumi 的说明页 */
   previewStatus?: string;
-  /** 请 Kumi 重新启动预览（在会话里发一条消息）；不能发时不给 */
-  reopenPreview?: () => void;
+  /** 请 Kumi 重新启动预览（在会话里发一条消息；restored = 源码已从快照恢复）；不能发时不给 */
+  reopenPreview?: (restored: boolean) => void;
 };
 
 /** 资产分栏（spec §7.5）：右侧打开（窄屏在会话上方），对话区收窄但仍可滚动、确认和输入。Esc 关闭。 */

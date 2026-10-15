@@ -22,6 +22,7 @@ import { formatOf } from "../../../shared/ontology/build/values.ts";
 import { envelopeOf } from "../../../shared/ontology/build/grow-type.ts";
 import type { MapExpr, PropertyDef } from "../../../shared/ontology/types.ts";
 import type { IntegrationConfig, Resource } from "../../../shared/types";
+import { integrationByName, refuseUnpublished, sampleable } from "./custom-sources.ts";
 
 export const SAMPLE_ROWS_MAX = 20;
 
@@ -42,6 +43,8 @@ export type SampleInput = {
   range?: { from: string; to: string };
   timezone?: string;
   signal?: AbortSignal;
+  /** 取样工具（sample_source）用：未发布的自定义集成不取样（平台集成照旧，见 custom-sources.ts） */
+  publishedOnly?: boolean;
   /** 从零搭建（M2-11）用：另外返回原始记录、响应里除记录以外的字段、动作参数名——只在服务端用，不给模型、不落盘 */
   raw?: boolean;
 };
@@ -64,9 +67,11 @@ export type SampleResult = {
   inputKeys?: string[];
 };
 
+/** id → slug → 显示名（唯一匹配、取样用得了的；多个同名报歧义，未发布的自定义集成说清要先发布），都在调用者看得到的里面找 */
 async function findIntegration(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
   const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
-  const hit = all.find((r) => r.id === ref) ?? all.find((r) => r.data?.slug === ref);
+  const key = String(ref ?? "").trim();
+  const hit = all.find((r) => r.id === key) ?? all.find((r) => r.data?.slug === key) ?? integrationByName(all, key, sampleable, refuseUnpublished);
   if (!hit) fail(404, "还没有集成「{integration}」：先让 Kumi 接入并连接", { integration: ref }, { code: "integration_missing" });
   return hit!;
 }
@@ -95,6 +100,7 @@ function maskFlat(rec: Record<string, unknown>): Record<string, unknown> {
 
 export async function sampleSource(ctx: Context, o: SampleInput): Promise<SampleResult> {
   const integ = await findIntegration(ctx, o.integration);
+  if (o.publishedOnly && !sampleable(integ)) refuseUnpublished(integ);
   if (!integ.data.actions?.some((a) => a.name === o.action)) fail(400, "集成「{name}」没有读动作「{action}」：让 Kumi 补上", { name: integ.name, action: o.action }, { code: "action_missing" });
   let range = o.range;
   if (!range && templateVars(o.input ?? {}).some((v) => v.startsWith("range."))) {

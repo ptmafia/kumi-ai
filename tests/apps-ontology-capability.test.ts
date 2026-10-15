@@ -96,7 +96,7 @@ test("注册了 kumi.ontology 的能力；授权页多两行：读取本体「�
   for (const n of ["ontology.describe", "ontology.query", "ontology.metric", "ontology.resolve", "ontology.action"]) assert.ok(capabilityNames().includes(n), n);
   const d = await appDetail(owner, coreApp, "zh");
   const labels = d.permissions.map((p: any) => p.label);
-  assert.ok(labels.includes("读取本体「公共本体」（指标、对象）") || labels.some((l: string) => /^读取本体「.+」（指标、对象）$/.test(l)), labels.join(" | "));
+  assert.ok(labels.includes("读取公共本体（指标、对象）"), labels.join(" | "));
   assert.ok(labels.includes("执行本体动作「改预算」（每次会先请你确认）"), labels.join(" | "));
   const en = await appDetail(owner, coreApp, "en");
   assert.ok(en.permissions.some((p: any) => p.label === 'Run the ontology action "改预算" (asks you to confirm every time)'));
@@ -126,7 +126,10 @@ test("describe：只看声明并授权的本体（场景只带它用到的公共
 
 test("没授权：403 permission_denied；本体没发布 / 被删：describe 空和原因，读 409 ontology_unavailable", async () => {
   await apps.updateInstall(member, coreApp, { revoke: ["ontology.read:core"] });
-  await assert.rejects(call(member, coreApp, "ontology.describe"), (e: any) => e.status === 403 && e.code === "permission_denied" && /读取本体/.test(e.message));
+  await assert.rejects(call(member, coreApp, "ontology.describe"), (e: any) => e.status === 403 && e.code === "permission_denied" && e.localized("zh") === "应用没有获得「读取公共本体（指标、对象）」权限");
+  // 英文 / 日文界面：权限名跟着请求语言，不夹中文（稳定性走查 P3-3）
+  await assert.rejects(call(member, coreApp, "ontology.describe", {}, { locale: "en" }), (e: any) => e.localized("en") === 'The app hasn\'t been granted the "Read the shared ontology (metrics, objects)" permission' && e.details?.label === "Read the shared ontology (metrics, objects)");
+  await assert.rejects(call(member, coreApp, "ontology.describe", {}, { locale: "ja" }), (e: any) => e.localized("ja") === "アプリには「共通オントロジーを読み取る（指標、オブジェクト）」の権限が付与されていません");
   await apps.updateInstall(member, coreApp, { grant: ["ontology.read:core"] });
   const gone = await appWith("onto-gone", { use: ["nope_scene"] });
   await apps.install(owner, gone, {});

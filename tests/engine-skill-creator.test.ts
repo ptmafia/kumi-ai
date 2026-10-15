@@ -14,7 +14,7 @@ after(async () => {
 });
 const { addResource, resource, resources, now } = await import("../server/store");
 const { parseSkill } = await import("../server/skills");
-const { BUILTIN_SKILLS, ensureBuiltinSkill, SKILL_CREATOR_NAME } = await import("../server/engine/builtin-skills");
+const { BUILTIN_SKILLS, builtinSkill, SKILL_CREATOR_NAME } = await import("../server/engine/builtin-skills");
 const { compileTools, toolNeedsApproval } = await import("../server/engine/tools");
 const { prepareSandbox } = await import("../server/engine/sandbox");
 const { captureExec } = await import("../server/engine/sandbox-env");
@@ -46,7 +46,7 @@ async function tcFor(agentId: string): Promise<ToolContext> {
   const agent = await resource(ctx, agentId, "agent");
   const skills: any[] = [];
   for (const sid of agent.data.skillIds) skills.push(await resource(ctx, sid, "skill"));
-  if (agent.data.skillCreator) skills.push(await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME));
+  if (agent.data.skillCreator) skills.push(builtinSkill(ctx, SKILL_CREATOR_NAME));
   return { ctx, agentId, runId: "run_sc", sessionId, skills, activated: new Map(), labels: new Map(), approvalPolicy: new Map(), idempotent: new Map(), depth: 0, chain: [agentId], mcpServers: [], mcpConnections: [] };
 }
 const tool = async (tc: ToolContext, name: string) => (await compileTools(tc)).find((t) => t.name === name)!;
@@ -65,13 +65,13 @@ test("内置 skill-creator：SKILL.md 符合平台规范，带 init / validate �
   assert.match(files["SKILL.md"], /create_skill/);
 });
 
-test("ensureBuiltinSkill：工作空间里安装一次（metadata.builtin=true），再次调用复用同一个资源", async () => {
-  const a = (await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME))!;
-  const b = (await ensureBuiltinSkill(ctx, SKILL_CREATOR_NAME))!;
+test("builtinSkill：内置技能只在内存里（metadata.builtin=true），再次调用同一个 id，工作空间里不落库", async () => {
+  const a = builtinSkill(ctx, SKILL_CREATOR_NAME)!;
+  const b = builtinSkill(ctx, SKILL_CREATOR_NAME)!;
   assert.equal(a.id, b.id);
   assert.equal(a.data.frontmatter.metadata.builtin, "true");
   assert.ok(a.data.files.some((f: any) => f.path === "scripts/init_skill.py"));
-  assert.equal((await resources(ctx, "skill")).filter((s) => s.name === "skill-creator").length, 1);
+  assert.equal((await resources(ctx, "skill")).filter((s) => s.name === "skill-creator").length, 0);
 });
 
 test("开启 skillCreator：编译出 create_skill（需审批）；未绑定的内置 skill-creator 也能 load_skill；关闭时没有 create_skill", async () => {

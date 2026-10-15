@@ -33,3 +33,17 @@ test("走查 s4c：预览暂停时是 Kumi 自己的说明页（不露出地址�
   assert.match(renderToStaticMarkup(h(PreviewPaused, { reason: "recycled", onReopen: () => {}, onRecheck: () => {}, reopened: true })), /新的预览卡片/);
   assert.doesNotMatch(renderToStaticMarkup(h(PreviewPaused, { reason: "unavailable", onReopen: () => {}, onRecheck: () => {} })), /重新打开预览/);
 });
+
+test("稳定性 P1-2：回收提示如实——一直开着也会被回收，不说「空闲一段时间后」；恢复项目时按钮转圈且不能重复点；恢复了源码时请 Kumi 不要重写", async () => {
+  const { PreviewPaused, reopenPreviewMessage } = await import("../src/features/ui-host/PreviewLive.tsx");
+  for (const onReopen of [() => {}, undefined]) {
+    const html = renderToStaticMarkup(h(PreviewPaused, { reason: "recycled", onReopen, onRecheck: () => {} }));
+    assert.doesNotMatch(html, /空闲/);
+    assert.match(html, /已被回收（运行时长有上限）/);
+  }
+  const busy = renderToStaticMarkup(h(PreviewPaused, { reason: "recycled", onReopen: () => {}, onRecheck: () => {}, reopening: true }));
+  assert.match(busy, /<button[^>]*disabled=""[^>]*aria-busy="true"[^>]*>[\s\S]*?正在恢复项目…[\s\S]*?重新打开预览/);
+  assert.match(reopenPreviewMessage(true), /快照恢复/);
+  assert.match(reopenPreviewMessage(true), /不要重写代码/);
+  assert.doesNotMatch(reopenPreviewMessage(false), /快照/);
+});

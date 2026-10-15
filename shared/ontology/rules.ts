@@ -172,6 +172,14 @@ export function ruleSentence(r: RuleDraft, rt: ReadableCatalog, locale: Locale, 
   return inLocale(locale, () => say(rulePhrase(r, rt, names)));
 }
 
+/**
+ * 去掉规则句子开头的「检查时间 + 冒号」（「每天 09:00 检查：」「Checked daily at 09:00: 」「毎日 09:00 にチェック：」「每小时检查：」），
+ * 只留条件与响应（自动化列表的描述、规则的自动标题）。时间里的冒号（两边都是数字）不算前缀的结尾；没有前缀时原样返回。
+ */
+export function ruleConditionText(sentence: string): string {
+  return sentence.replace(/^(?:[^：:]|(?<=\d)[：:](?=\d)){1,48}(?:(?<!\d)[：:]|[：:](?!\d))\s*/, "");
+}
+
 /** 同一句话的结构（不绑语言，N9a-2）：确认卡落库存它（toMsg），显示时按界面语言翻 */
 export function rulePhrase(r: RuleDraft, rt: ReadableCatalog, names: RuleNames = {}): Phrase {
   const when = whenPhrase(r.when, rt);

@@ -46,7 +46,17 @@ CF_SANDBOX_TOKEN=<同一个 EXECUTOR_TOKEN>
 
 - `src/bridge.js`：`/env` 协议处理（与 Workers 运行时无关）。仓库的 `tests/cloudflare-executor-bridge.test.ts` 用 Docker 里的
   Linux 容器模拟沙箱、让 Kumi 的 `SandboxExecutionEnv` 连上去跑完整套操作。
-- `src/index.js`：Durable Object（启动容器、执行命令、`Files` 读写、`getTcpPort` 转发预览）与 Worker 路由。命令超时用容器里的
+- `src/index.js`：Durable Object（启动容器、执行命令、`Files` 读写、`getTcpPort` 转发预览、续期）与 Worker 路由。命令超时用容器里的
   coreutils `timeout` 执行（实测只把 AbortSignal 交给 `container.exec` 不会按时杀进程）。
+- `src/container.js`：容器生命周期与空闲回收时长（`INACTIVITY_MS` = 10 分钟）。`setInactivityTimeout` 每个 Durable Object 实例都要自己设：
+  DO 构造时容器已在跑就先补设，之后每次接触容器检查一次，失败记日志、下次重试（旧版只在 start 时设一次且吞掉失败，实测约 2 分钟就回收）。
+  `tests/cloudflare-executor-keepalive.test.ts` 用假的 container 测它。
+
+## 续期（`/env/keepalive`）
+
+`POST /env/keepalive {key}` → `{status: "alive" | "gone", timeoutApplied}`：容器在跑就续上（这次请求让 DO 保持活动，并确认回收时长已设），
+容器不在回 `gone`、**不新建容器**。Kumi 的预览心跳每分钟调一次；其他 `/env/*` 请求与预览请求都会先 start 容器，所以心跳不能用它们。
+没有这条路径的旧版 Worker 回 404，Kumi 自动退回旧探测（[`docs/SANDBOX.md`](../../docs/SANDBOX.md)「空闲回收与续期」）。改了这里要重新部署
+（[`docs/LAUNCH-CHECKLIST.md`](../../docs/LAUNCH-CHECKLIST.md)「重新部署执行服务 Worker（2026-10-15）」）。
 - `Dockerfile`：Python 3.12（含 pip / venv）+ 从官方 node 镜像复制的 Node 22，加上 `Files` 需要的 `sandbox-shim`（从 `cloudflare/sandbox:1.0.0`
   拷贝，版本与 package.json 对齐）。构建不用 apt，只拉 Docker Hub 镜像。

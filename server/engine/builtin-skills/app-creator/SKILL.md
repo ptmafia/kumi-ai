@@ -297,7 +297,7 @@ export default {
    { "name": "plan_budget", "description": "按渠道分配预算并预估效果", "parameters": { "type": "object", "properties": { "total": { "type": "number" } }, "required": ["total"] }, "effect": "read",
      "ui": { "entry": "/ui/plan.html", "prefersBorder": true, "height": 420 } }
    ```
-   `entry` 是构建产物里的页面（模板已经配好多页面构建：`ui/tool-view.html` + `src/ui/tool-view.ts` 是示例，复制一份改名，在 `vite.config.ts` 的 `input` 里加一项）。`publish_app` 会检查这个页面在不在产物里。会话里显示界面需要子域名形式发布（路径形式只显示文字结果）。
+   `entry` 是构建产物里的页面（`ui/tool-view.html` + `src/ui/tool-view.ts` 是示例，复制一份改名即可；模板的 `vite.config.ts` 会把 `kumi-app.json` 里工具声明的 `ui.entry` 自动加进构建，没声明的页面不打包，也就不会让发布检查多要权限）。`publish_app` 会检查这个页面在不在产物里。会话里显示界面需要子域名形式发布（路径形式只显示文字结果）。
 2. **数据给界面、摘要给模型**：`tools.js` 返回 `{ content: [{ type: "text", text: "一句摘要" }], structuredContent: { ...给界面的数据 } }`。Agent 只看到 `content`（省上下文），界面从 `kumi.onToolResult` 拿到完整结果。`_meta` 也只给界面。
 3. 界面里（`kumi-sdk.js` v2）：
    - `await kumi.ready()`，`kumi.toolInput()` 拿这次调用的参数，`kumi.onToolResult(r => …)` 拿结果；

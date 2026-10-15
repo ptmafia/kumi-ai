@@ -35,6 +35,8 @@ export type ChoiceItem = {
   hint?: ReactNode;
   /** 属于哪个分组（groups 里的 key）；不填在最前面、没有分组标题 */
   group?: string;
+  /** 行尾的控件（例如 MCP 工具的确认方式）：按钮类控件点了不会勾选 / 取消这一行 */
+  trailing?: ReactNode;
 };
 
 export const SEARCH_THRESHOLD = 8;
@@ -102,7 +104,10 @@ export function ChoiceList({
   // 捕获阶段处理方向键：只读的勾选框会在自己的捕获阶段拦下按键，这里先处理，键盘用户照样能在列表里移动
   const onKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>) => {
     const boxes = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="checkbox"]:not([disabled])') ?? []);
-    const next = moveFocusIndex(boxes.indexOf(document.activeElement as HTMLElement), e.key, boxes.length);
+    // 焦点在行尾控件（下拉框等）上时不接管：方向键归那个控件
+    const current = boxes.indexOf(document.activeElement as HTMLElement);
+    if (current < 0) return;
+    const next = moveFocusIndex(current, e.key, boxes.length);
     if (next === null) return;
     e.preventDefault();
     e.stopPropagation();
@@ -152,7 +157,7 @@ export function ChoiceList({
                   <Checkbox className="mt-0.5" checked={it.checked} disabled={it.disabled} aria-label={it.label} onCheckedChange={(v) => onToggle(it.id, !!v)} {...checkboxProps} />
                   {it.leading}
                   <span className="min-w-0 flex-1">
-                    <span className={cn("flex flex-wrap items-center gap-1.5 text-ui font-medium", it.disabled && !it.checked ? "text-ink-3" : "text-ink")}>
+                    <span className={cn("flex flex-wrap items-center gap-1.5 text-ui font-medium [overflow-wrap:anywhere]", it.disabled && !it.checked ? "text-ink-3" : "text-ink")}>
                       {it.label}
                       {it.tags}
                     </span>
@@ -164,6 +169,7 @@ export function ChoiceList({
                     {it.hint}
                   </span>
                   {it.reason && <span className="shrink-0 pt-0.5 text-caption text-ink-3">{it.reason}</span>}
+                  {it.trailing && <span className="shrink-0">{it.trailing}</span>}
                 </label>
               ))}
             </div>

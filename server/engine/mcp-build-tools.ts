@@ -43,7 +43,7 @@ const saveParams = Type.Object({
     description: "授权方式：none = 不需要；bearer = 要密钥（用户之后在 MCP 连接页面填，不在对话里收）；oauth = 用户在新窗口登录授权",
   }),
   description: Type.Optional(Type.String({ description: "一句话说明这个服务是做什么的，团队里的人看得懂" })),
-  id: Type.Optional(Type.String({ description: "改已有的连接时它的 id；不填时同一地址的已有连接会被更新，不会重复建" })),
+  id: Type.Optional(Type.String({ description: "改已有的连接（包括改名）时它的 id；不填时同一地址的已有连接会被更新、不会重复建，名字保持原来的" })),
 });
 const listParams = Type.Object({
   id: Type.String({ description: "MCP 连接的 id（save_mcp 的结果里有）" }),
@@ -149,6 +149,7 @@ export function compileMcpBuildTools(tc: ToolContext, kit: McpBuildToolKit): Kum
     label: MCP_BUILD_TOOL_LABELS.save_mcp,
     description:
       "新建或修改一个 MCP 连接（地址 + 授权方式），需要用户确认。地址要用户提供或确认，不要编。" +
+      "同一地址已有连接时更新那个连接（不新建、不改它的名字），结果里 updatedExisting: true 和 notice 写明，要照实告诉用户；改名要带 id。" +
       "保存后：不需要授权的直接 list_mcp_tools；要 OAuth 的返回 needsAuthorization，会话里有授权卡，等用户授权完再 list_mcp_tools；" +
       "要密钥的返回 needsSecret，请用户到 MCP 连接页面填密钥（不在对话里收）。只有工作空间所有者能建 MCP 连接。",
     parameters: saveParams,
@@ -162,18 +163,28 @@ export function compileMcpBuildTools(tc: ToolContext, kit: McpBuildToolKit): Kum
       let old: Resource | null = null;
       if (params.id) old = await resource(ctx, params.id, "mcp");
       else old = (await resources(ctx, "mcp")).find((r) => String(r.data?.url ?? "").trim() === url) ?? null;
+      // 没带 id、按同一地址撞上已有连接：更新它（不重复建），但名字保持用户起的（走查 2026-10-15 P2-5：曾被悄悄改名）；改名要带 id
+      const sameUrl = !params.id && !!old;
       const data = {
         ...(old?.data ?? {}),
         url,
         auth: params.auth,
         description: (params.description ?? old?.data?.description ?? "").slice(0, 1000),
       };
-      const saved = await saveMcpConnection(ctx, { ...(old ? { id: old.id } : {}), name: params.name.trim().slice(0, 80) || old?.name || "MCP", data });
+      const name = sameUrl ? old!.name : params.name.trim().slice(0, 80) || old?.name || "MCP";
+      const saved = await saveMcpConnection(ctx, { ...(old ? { id: old.id } : {}), name, data });
       await setBuildTarget(t.ctx, t.sessionId, "mcp", { id: saved.id, name: saved.name }, t.runId);
       const need = await missingAccess(saved);
+      const asked = params.name.trim();
       return kit.textResult({
         saved: true,
         created: !old,
+        ...(sameUrl
+          ? {
+              updatedExisting: true,
+              notice: `同一地址已经有连接「${saved.name}」：已更新已有的连接「${saved.name}」（未新建），名字保持「${saved.name}」${asked && asked !== saved.name ? `，没有改成「${asked}」` : ""}。回复里要明确告诉用户这一点；用户要改名时带上 id: "${saved.id}" 再调 save_mcp。`,
+            }
+          : {}),
         authMode: authText(saved.data.auth),
         ...(need ? accessNeeded(saved, need) : { mcp: brief(saved), next: "调用 list_mcp_tools 连上服务、看看有哪些工具。" }),
       });

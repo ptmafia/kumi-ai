@@ -34,7 +34,7 @@ import { enableRouteFor } from "./enableBuiltin";
 import { builtinEnvOf } from "../../../shared/builtin-skills.ts";
 import { attachmentsBlocker, type ComposerAttachment } from "./Composer";
 import { useComposerAttachments } from "./useComposerAttachments";
-import { draftKey, usePersistentDraft } from "./drafts";
+import { draftKey, saveDraft, usePersistentDraft } from "./drafts";
 import { useEntryImages, useUploadPreviews } from "./useEntryImages";
 import type { ApprovalView, ConversationArtifacts, TranscriptData, TurnRunInfo } from "./Transcript";
 import { limitedSummary } from "../../../shared/run-guard";
@@ -366,13 +366,26 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         if (sentAttachments?.length) seedAttachments(sentAttachments);
         return doSend(input, sentAttachments?.length ? sentAttachments : undefined, outboxRefs.current ?? undefined, outboxExtras.current ?? {});
       },
+      // 首页发来的第一条被排队已满拒绝：这个会话是为它新建的、还是空的——彻底删掉（不进回收站），输入还回首页输入框；
+      // 带了附件时附件已经认领进这个会话，不删，留在这里（输入框里文字和附件都在）
+      discardEmpty: async (input) => {
+        if (outboxExtras.current?.attachments?.length) return;
+        try {
+          await del(`/sessions/${sessionId}?purge=1`);
+        } catch {
+          return;
+        }
+        saveDraft(draftKey(data.workspace.id, "home"), input);
+        go({ name: "home" });
+        quietRefresh();
+      },
       onLoaded: setDetail,
       onNotFound: () => setNotFound(true),
       onForbidden: setForbidden,
       onError: setLoadError,
       isStale: () => openGen.current !== gen,
     });
-  }, [load, sessionId, doSend, seedAttachments]);
+  }, [load, sessionId, doSend, seedAttachments, data.workspace.id, quietRefresh]);
   useEffect(() => {
     openSession();
     return () => void openGen.current++;
@@ -538,6 +551,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
         ) || null
       : null,
     toolStartedAt: (id) => live.tools[id]?.startedAt,
+    queued: live.queued,
   });
   // 阶段开始时刻只在这里定一次：署名计时与输入框上方的 15 / 60 秒说明读同一个 since（RunStatus.usePhaseStart）
   const phaseStart = usePhaseStart(rawActivity);

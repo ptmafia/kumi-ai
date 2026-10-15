@@ -94,6 +94,8 @@ export function auditTarget(e: AuditEntry, l: AuditLookups): { text: string; mon
   // 清空默认模型时没有具体的连接
   if (e.action === "settings.defaultModel" && !d.providerId) return { text: t("默认模型"), mono: false };
   if (e.action === "asset.trash.empty") return { text: t("回收站"), mono: false };
+  // 回答 Agent 的提问：对象是那张提问卡（act_…），写它的标题
+  if (e.action === "question.answer") return { text: typeof d.title === "string" && d.title ? t("提问「{title}」", { title: d.title }) : t("一次提问"), mono: false };
   // 自动规则、本体对象（界面扫描 I5：不露出 rule_… 与对象编号）
   if (e.targetKind === "ontology_rule") {
     if (!e.targetName) return { text: t("自动规则（非公开）"), mono: false };

@@ -135,7 +135,7 @@ test("I5 操作审计的对象列：评审单、自动化、运行（所在会�
 });
 
 async function insertAsset(kind: string, name: string) {
-  const id = `${kind}_c3${Math.random().toString(16).slice(2, 12)}`;
+  const id = `${kind}_${crypto.randomUUID().replace(/-/g, "")}`; // 与真实资产 id 同形：前缀 + 32 位十六进制
   const t = Date.now();
   await insertRow("assets", { id, workspaceId: ws, kind, locatorId: null, parentId: null, name, description: "", ownerId: "u_c3_owner", visibility: "workspace", summary: "{}", size: 0, hasSecret: false, version: 0, createdBy: "u_c3_owner", updatedBy: "u_c3_owner", createdAt: t, updatedAt: t, deletedAt: null });
   return id;
@@ -175,4 +175,21 @@ test("I5 所在本体已彻底删除的自动规则：工作空间所有者照�
   const { auditTarget, auditTargetRoute } = await import("../src/features/settings/audit/audit.ts");
   assert.equal(auditTarget(e, { members: [], keys: [], resources: [] } as any).text, "自动规则「已删本体里的规则」（非公开）");
   assert.equal(auditTargetRoute(e), null);
+});
+
+test("I5 其余对象是资产 id 的条目（Kumi 助手设置、搭建、点名 Agent…）也给名字；回答提问写提问的标题，不露 act_…", async () => {
+  const { audit } = await import("../server/store");
+  const agentId = await insertAsset("agent", "渠道周报助手");
+  await insertRow("sessions", { id: "session_c3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", workspaceId: ws, agentId, name: "搭本体的会话", createdAt: Date.now(), updatedAt: Date.now() });
+  const o = { ...owner, role: "owner" as const };
+  await audit(o, "assistant.settings.update", agentId, { changed: ["teamNote"] });
+  await audit(o, "build.start", "session_c3aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", { kind: "ontology" });
+  await audit(o, "question.answer", "act_c3000000000000000000000000000000000000", { title: "这次活动的目标是什么？", skipped: true });
+  const r = await call(OWNER, "/audit?limit=20");
+  const by = (action: string) => r.body.entries.find((e: any) => e.action === action);
+  const { auditTarget } = await import("../src/features/settings/audit/audit.ts");
+  const l = { members: [], keys: [], resources: [] } as any;
+  assert.equal(auditTarget(by("assistant.settings.update"), l).text, "Agent「渠道周报助手」");
+  assert.equal(auditTarget(by("build.start"), l).text, "会话「搭本体的会话」");
+  assert.equal(auditTarget(by("question.answer"), l).text, "提问「这次活动的目标是什么？」");
 });

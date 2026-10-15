@@ -43,8 +43,12 @@ const assetIdOf = (e: Entry): string | null => {
   if ((e.action.startsWith("review.") && e.target.startsWith("review_")) || (e.action.startsWith("automation.") && e.target.startsWith("automation_"))) return e.target;
   // 运行记录（run.guard…）：对象是它所在的会话
   if (e.action.startsWith("run.") && typeof (e.detail as Record<string, unknown> | null)?.sessionId === "string") return (e.detail as { sessionId: string }).sessionId;
+  // 其余对象长得像资产 id 的（Agent、会话、Kumi 助手设置、搭建、点名 Agent…）：一律按资产补名字、按权限给（界面扫描 I5：不露出 agent_… / session_…）
+  if (ASSET_ID.test(e.target)) return e.target;
   return null;
 };
+/** 资产 id 的样子：类型前缀 + 32 位十六进制（会话 session_、Agent agent_、页面 / 文件 artifact_…）；确认卡 act_、运行 run_、成员 usr_ 等不是资产 */
+const ASSET_ID = /^(?!act_|run_|rrun_|usr_|inv_|lnk_|rule_|evrun_|key_)[a-z]+_[0-9a-f]{32}$/;
 /** 自动规则的条目（对象是 rule_…） */
 const isRuleEntry = (e: Entry) => e.action.startsWith("ontology.rule.") && e.target.startsWith("rule_");
 /** 本体对象的写入（对象是对象编号，detail 里记了所在本体与类型） */

@@ -15,7 +15,7 @@ import { msg } from "../../shared/i18n/index.ts";
 import { DRAFT_CASE_TAG } from "../../shared/agent-draft.ts";
 import { hiddenAgentIdsOf } from "../../shared/assistant.ts";
 import { defaultAgent, type AgentConfig, type Resource } from "../../shared/types";
-import { INSTANCE_ID, RUNNING_STATUSES } from "../engine/instance";
+import { INSTANCE_ID, RUNNING_STATUSES, instanceIdConflictSeen, instanceProcessStartedAt, startupObservationPending } from "../engine/instance";
 import { CREDITS_STOP_REASON, TIME_LIMIT_REASON } from "../../shared/run-guard.ts";
 import { isDraining } from "../lifecycle";
 import { onRunFinished } from "../engine/run-hooks";
@@ -1175,6 +1175,27 @@ export function startEvalRunner(): () => void {
   };
 }
 
+/** 本进程是否已经接管过本实例号上一代进程遗留的评估条目（每个进程启动后做一次） */
+let ownLeftoverReclaimed = false;
+
+/**
+ * 启动时立即接管本实例号上一代进程遗留的「处理中」条目（稳定性审查 M1）：以前要等心跳过期（EVAL_STALE_MS，缺省 3 分钟）才放回队列。
+ * 认得出是遗留的：instanceId 是本实例、心跳停在本进程启动之前（本进程认领的条目心跳都晚于启动时刻）。别的实例的不动；
+ * 发现同一个 INSTANCE_ID 另有活进程时（instance.ts）也不动——那些可能是它正在处理的，交给心跳过期回收。
+ * 返回放回队列的条数（重试次数用完的直接记为出错）。
+ */
+export async function reclaimOwnLeftoverEvals(): Promise<number> {
+  if (instanceIdConflictSeen()) return 0;
+  const leftover = { status: "running", instanceId: INSTANCE_ID, heartbeatAt: LessThan(instanceProcessStartedAt()) };
+  const r = await repo(EvalResults).update({ ...leftover, attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null, heartbeatAt: null });
+  const dead = await repo(EvalResults).find({ where: leftover, select: { id: true, evalRunId: true } });
+  for (const d of dead) {
+    const u = await repo(EvalResults).update({ id: d.id, ...leftover }, { status: "error", error: msg("多次中断，已放弃"), finishedAt: now() });
+    if (u.affected) await refreshRun(d.evalRunId);
+  }
+  return r.affected ?? 0;
+}
+
 async function tick(): Promise<void> {
   timer = undefined;
   // 同一时刻只跑一个 tick：并发的 tick 各自按旧的空位认领，会超出并发上限（终审 I6）
@@ -1186,6 +1207,12 @@ async function tick(): Promise<void> {
   const seq = ++tickSeq;
   try {
     // 心跳过期的（实例崩溃 / 重启）放回队列；重试次数用完的记为出错
+    // 本实例上一代进程遗留的：启动后立即放回队列（等启动接管的观察结束——确认没有同 id 的活进程——再做，只做一次）
+    if (!ownLeftoverReclaimed && !startupObservationPending()) {
+      const n = await reclaimOwnLeftoverEvals();
+      ownLeftoverReclaimed = true;
+      if (n) console.warn(`[evals] 接着处理上次退出时没做完的 ${n} 条评估`);
+    }
     const stale = now() - STALE_MS;
     await repo(EvalResults).update({ status: "running", heartbeatAt: LessThan(stale), attempts: LessThan(MAX_ATTEMPTS) }, { status: "pending", instanceId: null, heartbeatAt: null });
     const dead = await repo(EvalResults).find({ where: { status: "running", heartbeatAt: LessThan(stale) }, select: { id: true, evalRunId: true } });

@@ -393,6 +393,31 @@ test("续跑：心跳过期的「处理中」放回队列重新处理；多次�
   assert.match(gave.body.results[0].error, /多次中断/);
 });
 
+test("稳定性审查 M1：本实例上一代进程遗留的「处理中」启动时立即放回队列（不等心跳过期）；别的实例的、同 id 冲突时都不动", async () => {
+  const inst: any = await import("../server/engine/instance");
+  const startedAt = inst.instanceProcessStartedAt?.() ?? Date.now();
+  const r = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+  const rowId = (await call(EDITOR, `/evals/runs/${r.body.id}`)).body.results[0].id;
+  const p = await call(EDITOR, "/evals/runs", "POST", { kind: "records", agentId: agent.id, runIds: [record1.runId] });
+  const peerRow = (await call(EDITOR, `/evals/runs/${p.body.id}`)).body.results[0].id;
+  await evals._drainEvals();
+  // 上一代进程（同一个 INSTANCE_ID）认领后被杀：心跳停在本进程启动之前，但还没过 EVAL_STALE_MS
+  await updateRows("eval_results", { id: rowId }, { status: "running", heartbeatAt: startedAt - 1000, instanceId: inst.INSTANCE_ID, attempts: 1 });
+  // 别的实例正在处理
+  await updateRows("eval_results", { id: peerRow }, { status: "running", heartbeatAt: Date.now(), instanceId: "peer-live", attempts: 1 });
+  // 同 id 另有活进程时不接管
+  inst.reportInstanceIdConflict("heartbeat");
+  assert.equal(await evals.reclaimOwnLeftoverEvals?.(), 0);
+  assert.equal((await findRow("eval_results", { id: rowId })).status, "running");
+  inst._resetInstanceConflictForTests();
+  await evals.reclaimOwnLeftoverEvals?.();
+  await evals._drainEvals();
+  const done = await call(EDITOR, `/evals/runs/${r.body.id}`);
+  assert.equal(done.body.results[0].status, "done", "启动后立即续跑完");
+  assert.equal((await findRow("eval_results", { id: peerRow })).status, "running", "别的实例在处理的不动");
+  await updateRows("eval_results", { id: peerRow }, { status: "cancelled", finishedAt: Date.now() });
+});
+
 test("数据库并发冲突（pg 序列化失败 / 死锁）：这一行放回队列重新处理，不记成出错、不算一次尝试", async () => {
   let thrown = 0;
   evals._setCompleterForTests(async () => {

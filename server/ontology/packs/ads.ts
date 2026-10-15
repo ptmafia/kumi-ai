@@ -71,7 +71,8 @@ export function adFragment(p: AdPlatform, o: PackFragmentInput, src: { accounts:
           // 单选带选项（门槛 E10）：确认卡的前后值、前置条件写「投放中 / 已暂停」，不写平台原始取值；取值已在取数时转成小写
           prop(tx, "status", "single_select", msg("状态"), msg("活动现在是否在投放。"), { options: statusOptions(tx, p) }),
           prop(tx, "daily_budget", "currency", msg("日预算"), msg("活动每天最多花多少钱，按账户币种；按总预算投放的活动这里是空的。")),
-          prop(tx, "budget_id", "identifier", msg("预算编号"), msg("Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。")),
+          // 只有 Google Ads 包带（演示走查：只接 Meta 时，重新套用的变更卡冒出「预算编号」）；两个都接时合并后照样有
+          ...(p === "google_ads" ? [prop(tx, "budget_id", "identifier", msg("预算编号"), msg("Google Ads 里这个活动用的预算的编号，调整日预算时改的就是它；Meta 的活动没有单独的预算编号。"))] : []),
         ],
         sources: [src.campaigns],
       },

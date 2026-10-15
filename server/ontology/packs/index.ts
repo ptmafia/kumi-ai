@@ -12,6 +12,7 @@ import { applyMap, getPointer } from "../../../shared/ontology/map-expr.ts";
 import { checkStandardActions, SHOPIFY_QUERIES, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
+import { CHANGE_FIELD_LABEL, type ChangeItem } from "../../../shared/ontology/changes.ts";
 import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../../../shared/types.ts";
 import { coerceLive, connectUrlOf } from "../live.ts";
@@ -140,6 +141,41 @@ export const packSettingOf = (key: string): { title: string; help: string; defau
   for (const p of PACKS) for (const s of p.settings) if (s.key === key) return { title: s.title, help: s.help, ...(s.default !== undefined ? { default: s.default } : {}) };
   return null;
 };
+
+/**
+ * 确认卡上的数据包设置（values.<key>）：标题用业务名，取值写业务话，技术名与原值收进技术细节；
+ * 改口径的设置（metric）放进「口径」组并写清影响；写的就是默认值时说明数字不变（演示走查：卡上露出 meta_conversion_action、「空 → omni_purchase」放在「设置」里）
+ */
+export function withPackSetting(item: ChangeItem, locale: Locale = "zh"): ChangeItem {
+  if (item.kind !== "setting" || !item.name.startsWith("values.")) return item;
+  const key = item.name.slice("values.".length);
+  const s = PACKS.flatMap((p) => p.settings).find((x) => x.key === key);
+  if (!s) return item;
+  const row = item.rows.find((r) => !r.tech);
+  const before = row?.before ?? null;
+  const after = row?.after ?? null;
+  const unchanged = before === null && s.default !== undefined && s.default === after;
+  const word = (v: string | null) => (v !== null && s.words?.[v] ? [s.words[v]] : undefined);
+  const words = { ...(word(before) ? { before: word(before) } : {}), ...(word(after) ? { after: word(after) } : {}) };
+  const impact = unchanged ? msg("和默认值一样，只是写明：数字不变") : s.impact;
+  return {
+    ...item,
+    title: translate(locale, s.title),
+    section: s.metric ? "metric" : "setting",
+    rows: [
+      { field: CHANGE_FIELD_LABEL.value, before, after, ...(words.before || words.after ? { words } : {}) },
+      { field: key, tech: true, before, after },
+    ],
+    setting: {
+      key,
+      label: s.title,
+      ...(impact ? { impact } : {}),
+      ...(before === null && s.default !== undefined ? { default: s.default } : {}),
+      ...(s.words ? { words: s.words } : {}),
+      ...(unchanged ? { unchanged: true as const } : {}),
+    },
+  };
+}
 
 /** 有默认值的设置（例如 meta_conversion_action = omni_purchase） */
 export const packSettingDefaults = (platform: Platform): Record<string, string> =>

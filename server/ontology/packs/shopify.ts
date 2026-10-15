@@ -41,6 +41,8 @@ export const shopifyPack: PlatformPack = {
       help: msg("一个款式的可售数量不高于这个数就算低库存（默认 5）。改了以后「低库存款数」和库存提醒都按新的数算。"),
       required: false,
       default: String(LOW_STOCK_DEFAULT),
+      metric: true,
+      impact: msg("「低库存款数」和库存提醒都按新的数算"),
     },
   ],
   fragment(o): OntologyDef {

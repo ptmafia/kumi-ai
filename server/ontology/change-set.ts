@@ -43,6 +43,7 @@ import { hardcodedUnmatchedRefusal } from "./build/unmatched-filter.ts";
 import { segmentPeriodRefusal } from "./build/segment-period.ts";
 import { autoNames } from "./build/auto-names.ts";
 import { autoApply } from "./auto-apply.ts";
+import { withPackSetting } from "./packs/index.ts";
 import { resolveOwnerUsers } from "./owners.ts";
 import type { LoadedAsset } from "../assets/repo";
 
@@ -582,13 +583,13 @@ async function planChangeSetOnce(ctx: Context, args: ChangeSetArgs, o: { locale?
   }
   const settingItems = ownSettings.map((x) => {
     const c = settingChangeWithBefore(x.c, data.settings);
-    return { ...changeItem(c, { published: data.published, before: draft, after, layer }), arg: x.i };
+    return { ...withPackSetting(changeItem(c, { published: data.published, before: draft, after, layer }), o.locale), arg: x.i };
   });
   const coreSettingItems = coreSettingPart.length && coreAsset
     ? coreSettingPart.map((x) => {
         const cd = ontologyData(coreAsset!);
         const c = settingChangeWithBefore(x.c, cd.settings);
-        return { ...changeItem(c, { published: cd.published, before: cd.draft ?? emptyDef(), after: cd.draft ?? emptyDef(), layer: "core" }), arg: x.i };
+        return { ...withPackSetting(changeItem(c, { published: cd.published, before: cd.draft ?? emptyDef(), after: cd.draft ?? emptyDef(), layer: "core" }), o.locale), arg: x.i };
       })
     : [];
   const coreItems = core ? itemsOf(core, corePart, false) : null;

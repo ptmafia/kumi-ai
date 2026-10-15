@@ -17,7 +17,7 @@ const ROWS_SHOWN = 5;
 export function ExplainPanel({ id, sources, onOpenStep }: { id: string; sources: CardSourceInfo[]; onOpenStep?: (stepId: string) => void }) {
   const metrics = uniqueSources(sources).filter((s) => s.metric);
   return (
-    <div id={id} role="region" aria-label={t("怎么算的")} data-card-explain className="flex flex-col gap-4 rounded-b-lg border-t border-divider bg-canvas px-4 pt-3 pb-3.5">
+    <div id={id} role="region" aria-label={t("怎么算的")} data-card-explain className="@container/explain flex flex-col gap-4 rounded-b-lg border-t border-divider bg-canvas px-4 pt-3 pb-3.5">
       {metrics.map((s) => (
         <MetricExplainView key={s.stepId} source={s} heading={metrics.length > 1} onOpenStep={onOpenStep} />
       ))}
@@ -76,7 +76,7 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
   );
 }
 
-/** 参与计算的结果行：分组 · 值（比率另列分子、分母） */
+/** 参与计算的结果行：分组 · 值（比率另列分子、分母；展开区窄于 28rem 时只列分组与值，不横向滚动） */
 function RowsTable({ rows, parts, format, currency, groupLabel, valueLabel }: { rows: ExplainRow[]; parts?: { numerator: string; denominator: string }; format?: string; currency?: string; groupLabel?: string; valueLabel: string }) {
   const unitOf = (r: ExplainRow, f?: string) => (f === "currency" ? `currency:${r.currency ?? currency ?? ""}` : f === "percent" ? "percent" : undefined);
   const value = (r: ExplainRow) => formatNumber(r.value, unitOf(r, format), format === "ratio" ? { digits: 2 } : {});
@@ -91,8 +91,8 @@ function RowsTable({ rows, parts, format, currency, groupLabel, valueLabel }: { 
             <th scope="col" className="px-2 py-1 text-right font-semibold whitespace-nowrap">{valueLabel}</th>
             {ratio && (
               <>
-                <th scope="col" className="px-2 py-1 text-right font-semibold whitespace-nowrap">{parts!.numerator}</th>
-                <th scope="col" className="px-2 py-1 text-right font-semibold whitespace-nowrap">{parts!.denominator}</th>
+                <th scope="col" className="hidden px-2 py-1 text-right font-semibold whitespace-nowrap @md/explain:table-cell">{parts!.numerator}</th>
+                <th scope="col" className="hidden px-2 py-1 text-right font-semibold whitespace-nowrap @md/explain:table-cell">{parts!.denominator}</th>
               </>
             )}
           </tr>
@@ -104,8 +104,8 @@ function RowsTable({ rows, parts, format, currency, groupLabel, valueLabel }: { 
               <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{value(r)}</td>
               {ratio && (
                 <>
-                  <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{plain(r.numerator)}</td>
-                  <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{plain(r.denominator)}</td>
+                  <td className="hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell">{plain(r.numerator)}</td>
+                  <td className="hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell">{plain(r.denominator)}</td>
                 </>
               )}
             </tr>

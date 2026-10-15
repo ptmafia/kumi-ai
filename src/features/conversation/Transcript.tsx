@@ -336,7 +336,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 「我替你做了这些选择」（feat/trust-explain）：这一轮 compute_metric / resolve_entity 替用户做的选择，放在最终回答（没有文字时第一张卡片）上面；
   // 只在最后一轮、运行结束、能发消息时给「改」（替用户发一句「按 xx 重算」）
   const assumptions = useMemo(() => turnAssumptions(t.items.flatMap((i) => (i.type === "steps" ? i.steps : []))), [t.items]);
-  const assumeAt = assumptions.length ? (layout.answerIds[0] ?? (t.running ? undefined : layout.body.find((i) => i.type === "card")?.id)) : undefined;
+  const assumeAt = assumptions.length && !t.running ? layout.body.find((i) => i.type === "card" || layout.answerIds.includes(i.id))?.id : undefined;
   const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
   const who = v.bylineName ?? agent?.name ?? "Kumi";

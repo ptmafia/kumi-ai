@@ -62,6 +62,7 @@ const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 const ymd = (v: unknown): string | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
 const LOOKBACK_DAYS = 14;
 const ROWS_PER_TYPE = 500;
+const GOALS_MAX = 8;
 
 function fmtDate(d: string | null | undefined): string {
   if (!d) return "";
@@ -262,7 +263,8 @@ export async function findContext(ctx: Context, rt: OntologyRuntime, q: ContextQ
         score: (why.includes("object") ? 4 : 0) + (why.includes("keyword") ? 2 : 0) + (why.includes("time") ? 1 : 0) + (standing ? 3 : 0),
         sortDate: span.to || from || "",
       });
-      if (c.kind === "goal" && o.withGoals !== false) {
+      // 目标逐条实时算实际值：一次最多算 GOALS_MAX 条（再多的只列条目，不算）
+      if (c.kind === "goal" && o.withGoals !== false && goals.length < GOALS_MAX) {
         const gp = await goalProgress(ctx, rt, t, r, today, o);
         if (gp) goals.push(gp);
       }

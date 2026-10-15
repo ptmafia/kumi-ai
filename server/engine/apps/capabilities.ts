@@ -18,6 +18,7 @@ import type { PreviewView } from "../../../shared/cards/types.ts";
 import { ACTION_NAME, INTEGRATION_SLUG } from "../../integrations/schema";
 import type { ArtifactConfig, IntegrationConfig, Resource } from "../../../shared/types";
 import { interpolate, msg, type Locale, type Params } from "../../../shared/i18n/index.ts";
+import { ExpiringMap } from "../../rate-window.ts";
 
 export type InvokeContext = {
   ctx: Context;
@@ -57,8 +58,8 @@ export const capabilityNames = () => [...registry.keys()];
 export const isStreamingCapability = (name: string) => !!registry.get(name)?.stream;
 
 // ---- 速率：每应用每用户每分钟 APP_INVOKE_PER_MINUTE 次（默认 120），进程内计数 ----
-const windows = new Map<string, { count: number; resetAt: number }>();
-let lastPrune = 0;
+// 过期项定期清扫、条数有上限（server/rate-window.ts，稳定性审查 M25）
+const windows = new ExpiringMap<{ count: number; resetAt: number }>((v) => v.resetAt);
 export function _resetInvokeRateForTests() {
   windows.clear();
 }
@@ -66,11 +67,6 @@ export function _resetInvokeRateForTests() {
 export function takeRate(key: string) {
   const limit = Math.max(1, Number(process.env.APP_INVOKE_PER_MINUTE) || 120);
   const t = Date.now();
-  // 过期窗口每分钟最多清一次，Map 不随用户与应用数无限增长，也不会每次调用都全量遍历
-  if (t - lastPrune > 60_000) {
-    lastPrune = t;
-    for (const [k, w] of windows) if (w.resetAt <= t) windows.delete(k);
-  }
   const w = windows.get(key);
   if (!w || w.resetAt <= t) {
     windows.set(key, { count: 1, resetAt: t + 60_000 });

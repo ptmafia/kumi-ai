@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { LessThan, Not } from "typeorm";
 import { repo, isUniqueViolation, isSerializationFailure } from "./db/data-source.ts";
+import { ExpiringMap } from "./rate-window.ts";
 import { Users, AuthSessions } from "./db/entities.ts";
 import {
   id,
@@ -62,7 +63,8 @@ export async function requireUser(req: IncomingMessage) {
   return u!;
 }
 export const RATE_LIMIT_PER_MINUTE = 60;
-const rateWindows = new Map<string, { count: number; resetAt: number }>();
+// 限流 / 失败计数表：过期项定期清扫、条数有上限（server/rate-window.ts，稳定性审查 M25）
+const rateWindows = new ExpiringMap<{ count: number; resetAt: number }>((v) => v.resetAt);
 /** Returns false once a key exceeds its per-minute request budget. */
 export function checkRateLimit(keyId: string) {
   const at = now();
@@ -144,19 +146,16 @@ export function clientIp(req: Pick<IncomingMessage, "headers" | "socket">): stri
 const LOGIN_PER_IP_PER_MINUTE = 30;
 const EMAIL_FAILURES_MAX = 10;
 const EMAIL_WINDOW_MS = 15 * 60_000;
-const attempts = new Map<string, { count: number; since: number }>();
-const emailFailures = new Map<string, { count: number; since: number }>();
+const attempts = new ExpiringMap<{ count: number; since: number }>((v) => v.since + 60_000 + 1);
+const emailFailures = new ExpiringMap<{ count: number; since: number }>((v) => v.since + EMAIL_WINDOW_MS + 1);
 export function _resetLoginLimitsForTests() {
   attempts.clear();
   emailFailures.clear();
 }
-// 限流表定期清理过期项（否则每个来过的 IP / 邮箱 / Key 都永久占一条）
-setInterval(() => {
-  const t = now();
-  for (const [k, v] of attempts) if (t - v.since > 60_000) attempts.delete(k);
-  for (const [k, v] of emailFailures) if (t - v.since > EMAIL_WINDOW_MS) emailFailures.delete(k);
-  for (const [k, v] of rateWindows) if (v.resetAt <= t) rateWindows.delete(k);
-}, 5 * 60_000).unref();
+/** 测试用：各限流表现在的条数 */
+export function _rateLimitTableSizesForTests() {
+  return { apiKeys: rateWindows.size, loginIps: attempts.size, emails: emailFailures.size, passwords: passwordFailures.size };
+}
 
 /** 登录 / 注册 / 接受邀请的入口限流：按真实客户端 IP，每分钟 30 次。 */
 export function limitLogin(req: Pick<IncomingMessage, "headers" | "socket">) {
@@ -257,7 +256,7 @@ export async function updateProfile(userId: string, input: unknown): Promise<{ n
  */
 const PASSWORD_WINDOW_MS = 15 * 60_000;
 const PASSWORD_MAX_FAILURES = 10;
-const passwordFailures = new Map<string, { count: number; since: number }>();
+const passwordFailures = new ExpiringMap<{ count: number; since: number }>((v) => v.since + PASSWORD_WINDOW_MS);
 
 /**
  * 核对当前密码（改密码、改邮箱共用）。按账号计失败次数（会话被盗时换 IP 猜当前密码也会被挡住）：15 分钟内 10 次失败就暂停。

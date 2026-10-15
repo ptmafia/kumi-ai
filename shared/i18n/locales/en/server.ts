@@ -684,5 +684,7 @@ const dict: Record<string, string> = {
   "audit::从其他工作空间复制来模型连接": "Copied model connection from another workspace",
   "只有所有者能改工作空间时区": "Only owners can change the workspace time zone",
   "时区不对：要写成 Asia/Shanghai 这样的时区名": "Invalid time zone: use a name like Asia/Shanghai",
+  "排队的任务已经有 {n} 个了，请等前面的完成后再发": "There are already {n} tasks queued. Please wait for some to finish before sending more.",
+  "上一条消息还在排队，开始后才能补充；也可以先停止，再重新发送": "Your previous message is still queued. You can add to it once it starts, or stop it and send again.",
 };
 export default dict;

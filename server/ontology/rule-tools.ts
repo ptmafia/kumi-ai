@@ -12,7 +12,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { translate, type Locale } from "../../shared/i18n/index.ts";
 import type { AgentConfig } from "../../shared/types.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
-import { ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
+import { ruleConditionText, ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
 import type { TextMsg } from "../../shared/ontology/readable.ts";
 import { repo } from "../db/data-source.ts";
 import { Sessions } from "../db/entities.ts";
@@ -89,7 +89,8 @@ const thenSchema = Type.Unsafe<RuleThen[]>({
   items: { type: "object" },
 });
 const ruleFields = {
-  title: Type.Optional(Type.String({ maxLength: 80, description: "规则的短名（「ROAS 连续走低」）；不写用条件生成" })),
+  title: Type.Optional(Type.String({ maxLength: 80, description: "规则的短名。用户给了名字 / 标题（「这条规则叫「X」」）就原样写进来并带 titleFromUser: true；用户没给时可以不写（按条件生成），或写一个短名（「ROAS 连续走低」）" })),
+  titleFromUser: Type.Optional(Type.Boolean({ description: "title 是用户亲口给的名字时写 true：照原样用，不会按条件改写；是你自己起的名字时不写" })),
   check: Type.Optional(Type.String({ description: "检查时间：daily@HH:mm（本体时区，默认 daily@09:00）；只有「今天」的整体指标可以 hourly" })),
   limits: Type.Optional(Type.Object({ agentRunsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 3 })), actionsPerRun: Type.Optional(Type.Integer({ minimum: 0, maximum: 5 })), actionsPerDay: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })) })),
 };
@@ -170,7 +171,7 @@ const agentNameOf = (t: ToolContext) => {
 };
 
 /** 建 / 改规则的准备：检查（失败交给模型，不发卡）→ 规范化的草稿 → 确认卡要的东西 */
-async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; check?: string; limits?: RuleDraft["limits"] }, o: { existing?: RuleRecord } = {}) {
+async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen; then?: RuleThen[]; title?: string; titleFromUser?: boolean; check?: string; limits?: RuleDraft["limits"] }, o: { existing?: RuleRecord } = {}) {
   const cfg = (await agentCfgOf(t));
   const ontologyId = o.existing ? o.existing.ontologyId : await targetOf(t, cfg, args.ontology);
   const user = asUser(t.ctx);
@@ -195,9 +196,12 @@ async function prepare(t: ToolContext, args: { ontology?: string; when: RuleWhen
   }
   const normalized: RuleDraft & { title: string } = { ...draft, when: checked.when, check: checked.check, then: checked.then };
   const u = unitOf(checked.rt, ontologyId);
-  const generated = u ? ruleSentence({ when: checked.when, then: [] }, { def: u.def, core: u.layer === "scenario" ? (checked.rt.core?.def ?? null) : null }, "zh").replace(/^[^：:]*[：:]\s*/, "").replace(/[。.]$/, "").slice(0, 80) : "";
-  // 标题跟着条件：没写、或标题里的数字条件里没有（「连续 3 天」改成「最近 7 天」标题没跟着改，真实模型走查 11 严重 3）就用条件生成
-  if (!normalized.title || (generated && staleTitle(normalized.title, generated))) normalized.title = generated || normalized.title;
+  // 去掉「每天 09:00 检查：」整段（不在时间的冒号处截断成「00 检查：…」，走查 2026-10-15 P2-6）
+  const generated = u ? ruleConditionText(ruleSentence({ when: checked.when, then: [] }, { def: u.def, core: u.layer === "scenario" ? (checked.rt.core?.def ?? null) : null }, "zh")).replace(/[。.]$/, "").slice(0, 80) : "";
+  // 标题跟着条件：没写、或模型自己起的标题里的数字条件里没有（「连续 3 天」改成「最近 7 天」标题没跟着改，真实模型走查 11 严重 3）就用条件生成；
+  // 用户亲口给的标题（titleFromUser）照用，不按条件改写（「[走查] ROAS 预警 3」里的 3 不是条件）
+  const fromUser = !!args.titleFromUser && !!args.title?.trim();
+  if (!normalized.title || (!fromUser && generated && staleTitle(normalized.title, generated))) normalized.title = generated || normalized.title;
   const names = await agentNameOf(t)([...then.filter((x): x is { agent: string; ask: string } => "agent" in x).map((x) => x.agent)]);
   return { ontologyId, ontologyName: (await getOntology(user, ontologyId).catch(() => null))?.name ?? "", draft: normalized, checked, agent, agentName: (id: string) => names(id) ?? (agent?.id === id ? agent.name : undefined) };
 }
@@ -292,6 +296,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         "用最近 30 天的数据试跑（「过去 30 天会提醒 2 次」），列出现在已经符合的（不补发通知），阈值、检查时间、收件人、要不要请 Agent 分析都能在卡上改。" +
         "先看本体里有没有现成的分群（describe_ontology），有就用 when.segment；没有就把条件写进 when.where（同分群的表达式），不要先去定义分群。" +
         "试跑报错不会出卡：按原因改好再调。用户纠正条件时照用户说的改，不要换成别的条件。" +
+        "用户给了规则的名字 / 标题时，原样写进 title 并带 titleFromUser: true（照用，不会按条件改写）。" +
         "默认每天 9:00 检查、只通知；只有用户要求时才加请 Agent 分析或动作。建好后告诉用户：规则在本体概览「管理 → 自动规则」里，通知里也能直接静默或停掉。",
       parameters: createParams,
       executionMode: "sequential",
@@ -315,7 +320,7 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
     {
       name: "update_rule",
       label: RULE_TOOL_LABELS.update_rule,
-      description: "改一条自动规则（条件、检查时间、响应、标题）。要用户确认，确认卡写改之前和改之后的句子并重新试跑。只改要改的字段；改了条件后，已经符合的对象重新记基线、不补发通知。",
+      description: "改一条自动规则（条件、检查时间、响应、标题）。要用户确认，确认卡写改之前和改之后的句子并重新试跑。只改要改的字段（用户给了新标题时写 title 并带 titleFromUser: true）；改了条件后，已经符合的对象重新记基线、不补发通知。",
       parameters: updateParams,
       executionMode: "sequential",
       async execute(_id: string, p: UpdateArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {

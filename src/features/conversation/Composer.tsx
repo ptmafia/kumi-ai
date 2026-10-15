@@ -703,9 +703,9 @@ export function Composer(p: Props) {
               type="button"
               onClick={toggleSendKey}
               title={t("点击切换发送键")}
-              className="hidden min-w-0 shrink truncate rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:block"
+              className="relative hit-area hidden min-w-0 shrink rounded-xs px-1 text-left text-caption text-ink-3 outline-none hover:bg-hover hover:text-ink-2 focus-visible:shadow-focus @min-[560px]:flex"
             >
-              {hint}
+              <span className="min-w-0 truncate">{hint}</span>
             </button>
           ) : (
             <span className={cn("min-w-0 shrink truncate text-caption", limitHint || attachments.some((x) => x.status === "error") ? "text-err-fg" : "text-ink-3")} title={hint}>
@@ -912,7 +912,7 @@ function PrimaryAction(p: Props & { tooLong: boolean }) {
 
 /** 标签的外观（命令、引用、附件共用）：同样的高度、圆角、边框、字号；可移除 */
 const CHIP = "inline-flex h-7 max-w-64 min-w-0 items-center gap-1.5 rounded-md border pr-1 pl-2 text-caption";
-const CHIP_X = "flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
+const CHIP_X = "relative hit-area flex size-5 shrink-0 items-center justify-center rounded-xs text-ink-3 outline-none hover:bg-hover hover:text-ink focus-visible:shadow-focus";
 
 /** 选定的 / 技能或模板：图标 + /名字；没绑定的技能标「本次临时使用」；带参数的模板可以打开表单 */
 function CommandChip({ command, onEdit, onRemove }: { command: SlashCommand; onEdit?: () => void; onRemove?: () => void }) {

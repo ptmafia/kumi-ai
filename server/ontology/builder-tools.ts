@@ -50,6 +50,7 @@ import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, PackIntegrationRefused, platformSources } from "./packs/sources.ts";
 import { noteCurrencies, rowCurrencies } from "./grounding.ts";
 import { sampleSource } from "./build/sample.ts";
+import { customSources } from "./build/custom-sources.ts";
 import { previewMetric, withOption } from "./build/preview-metric.ts";
 import { metricFormula } from "../../shared/ontology/build/choice-check.ts";
 import { CROSS_TYPE_REASON } from "./publish.ts";
@@ -175,7 +176,7 @@ function explainFailure(e: unknown, o: { integration?: string; action?: string; 
   let next: StepNext | undefined;
   if (code === "integration_missing" && o.platform) next = { kind: "build_integration", integration: STANDARD_PLATFORMS[o.platform].slug, platform: o.platform, actions: packOf(o.platform).requiredActions };
   else if (code === "integration_missing") next = undefined;
-  const how = next ? handoffText(next) : code === "integration_not_connected" ? zh("请用户连接这个集成的账号（list_sources 里有连接链接），连接后再取样。") : code === "action_missing" ? zh("调 list_sources 看缺哪些标准读动作，按里面的 handoff 让集成构建补上。") : code === "missing_setting" ? zh("用 ask_user 问用户这个设置，再用 save_ontology 的设置变更写进本体设置。") : "";
+  const how = next ? handoffText(next) : code === "integration_not_connected" ? zh("请用户连接这个集成的账号（list_sources 里有连接链接），连接后再取样。") : code === "action_missing" ? zh("调 list_sources 看缺哪些标准读动作，按里面的 handoff 让集成构建补上。") : code === "missing_setting" ? zh("用 ask_user 问用户这个设置，再用 save_ontology 的设置变更写进本体设置。") : code === "integration_ambiguous" ? zh("不要猜：按 list_sources 的 customIntegrations 里对应的 id 再取样；分不清是哪一个时用 ask_user 请用户选。") : code === "integration_unpublished" ? zh("请用户到集成详情里点「发布」（只有能编辑这个集成的人能发布），发布好了再取样；不要改用别的集成顶替。") : "";
   throw new ApiError(e.status, how ? `${message}\n${how}` : message, { code });
 }
 
@@ -292,7 +293,7 @@ const periodParam = (d: string) =>
 const getParams = Type.Object({ id: ontologyParam });
 const listParams = Type.Object({});
 const sampleParams = Type.Object({
-  integration: Type.String({ description: "集成的 id 或 slug（list_sources 里的 integration）" }),
+  integration: Type.String({ description: "集成的 id 或 slug（list_sources 里 platforms 的 integration 或 customIntegrations 的 id）；也认显示名，但同名的有多个时会报歧义，优先写 id" }),
   action: Type.String({ description: "读动作名（标准读动作，例如 get_insights、list_orders）" }),
   input: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "动作参数；可以用 {{setting.x}}、{{range.from}}、{{range.to}}。不传时按本体草稿里这个来源的参数" })),
   type: Type.Optional(Type.String({ description: "按这个对象类型的来源映射画像（属性名为列）；不传按原始字段画像" })),
@@ -588,7 +589,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
     ),
     tool(
       "list_sources",
-      "第 2 步盘点：四个平台（Meta 广告、Google Ads、Shopify、GA4）各有没有接入、连没连接、缺哪些标准读动作和本体设置，以及本会话里用户上传的表格附件。" +
+      "第 2 步盘点：四个平台（Meta 广告、Google Ads、Shopify、GA4）各有没有接入、连没连接、缺哪些标准读动作和本体设置；工作空间里已发布的自定义集成（customIntegrations：你看得到的、四个平台以外的，带读动作，可以直接 sample_source 取样）；以及本会话里用户上传的表格附件。" +
         "每个平台的 problems 按处理顺序列出，handoff 写了怎么在这个对话里补上（缺集成 / 缺动作 → load_skill integration-creator；没连接 → 给用户连接链接；缺设置 → ask_user）。",
       listParams,
       async (_p, t) => {
@@ -605,9 +606,13 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
           problems: s.problems.map((x) => ({ code: x.code, text: translate(locale, x.message, x.params), ...(x.next ? { next: x.next, handoff: handoffText(x.next) } : {}) })),
         }));
         const missing = platforms.filter((x) => !x.ready);
+        // 四个平台以外、已发布的自定义集成（走查 2026-10-15 P2-3：以前不列，取样报「还没有集成」）
+        const customIntegrations = await customSources(asUser(t.ctx));
         return {
           platforms,
+          customIntegrations,
           attachments: ups.map((u) => ({ id: u.id, name: u.name })),
+          ...(customIntegrations.length ? { customNote: zh("用户要用的数据在自定义集成里时，直接用 sample_source { integration: id, action: 读动作名 } 取样；它们不需要四个平台的标准读动作和本体设置。") } : {}),
           next: missing.length
             ? zh("还没就绪的平台：{list}。用户要用到的平台按 handoff 在这个对话里接通（一次一个），不用跳页面；暂时不用的可以先跳过，先用已就绪的平台往下走。", { list: missing.map((x) => x.label).join("、") })
             : zh("四个平台都已就绪：进入第 3 步，用 sample_source 给每个平台的关键读动作各取一页。"),
@@ -637,6 +642,7 @@ export async function compileOntologyBuilderTools(tc: ToolContext, kit: Ontology
             timezone: o.timezone,
             ...(p.range ? { range: p.range } : {}),
             signal: context.abortSignal,
+            publishedOnly: true,
           });
         } catch (e) {
           explainFailure(e, { integration: p.integration, action: p.action });

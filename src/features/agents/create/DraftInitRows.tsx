@@ -45,7 +45,7 @@ export function TemplatesRow({ templates, error, onChange }: { templates: DraftT
               type="button"
               aria-label={t("移除「{name}」", { name: `/${tpl.name}` })}
               onClick={() => onChange(templates.filter((_, j) => j !== i))}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
+              className="relative hit-area inline-flex size-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-hover focus-visible:shadow-focus"
             >
               <X aria-hidden className="size-3" />
             </button>

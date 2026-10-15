@@ -42,6 +42,10 @@ export type FakePlatforms = {
   delaySeq: Partial<Record<FakePlatform, number[]>>;
   /** 同时在处理的请求最多有几个（按平台；reset 清零）：验证并发上限 */
   maxInFlight: Partial<Record<FakePlatform, number>>;
+  /** 按请求算延迟（优先于 delaySeq / delayMs）：模拟「带 actions 的一页 10 秒」这类和请求内容有关的耗时 */
+  delayFn: Partial<Record<FakePlatform, (c: FakeCall) => number>>;
+  /** Meta insights 只回 fields 里列的字段（和真实平台一样；date_start / date_stop 总是带）。默认关：老测试的数据里有 fields 没列的键 */
+  honorFields: Partial<Record<FakePlatform, boolean>>;
   calls: FakeCall[];
   callsOf(p: FakePlatform): FakeCall[];
   /** 清掉调用记录与注入的失败（数据不动） */
@@ -99,6 +103,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     delayMs: {} as FakePlatforms["delayMs"],
     delaySeq: {} as FakePlatforms["delaySeq"],
     maxInFlight: {} as FakePlatforms["maxInFlight"],
+    delayFn: {} as FakePlatforms["delayFn"],
+    honorFields: {} as FakePlatforms["honorFields"],
     calls: [] as FakeCall[],
   };
   const shopTokens = new Set<string>();
@@ -129,7 +135,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       shopTokens.add(token);
       return json(200, { access_token: token, scope: "read_orders,read_customers", expires_in: 86399 });
     }
-    const delay = state.delaySeq[platform]?.length ? state.delaySeq[platform]!.shift() : state.delayMs[platform];
+    const fn = state.delayFn[platform];
+    const delay = fn ? fn(state.calls[state.calls.length - 1]) : state.delaySeq[platform]?.length ? state.delaySeq[platform]!.shift() : state.delayMs[platform];
     inFlight[platform] = (inFlight[platform] ?? 0) + 1;
     state.maxInFlight[platform] = Math.max(state.maxInFlight[platform] ?? 0, inFlight[platform]!);
     if (delay) await new Promise((r) => setTimeout(r, delay));
@@ -150,9 +157,10 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     if (platform === "meta") {
       const path = u.pathname.replace(/^\/meta\/v[\d.]+/, "");
       const limit = Math.max(1, Math.min(500, Number(query.limit) || 25));
+      const keep = state.honorFields.meta && typeof query.fields === "string" ? new Set([...query.fields.split(","), "date_start", "date_stop"]) : null;
       const page = <T>(list: T[]) => {
         const start = offsetOf(query.after);
-        const data = list.slice(start, start + limit);
+        const data = list.slice(start, start + limit).map((r) => (keep && r && typeof r === "object" ? (Object.fromEntries(Object.entries(r).filter(([k]) => keep.has(k))) as T) : r));
         const more = start + limit < list.length;
         return json(200, { data, paging: { cursors: { before: cursor(start), after: cursor(start + data.length) }, ...(more ? { next: `https://graph.facebook.com/next?after=${cursor(start + data.length)}` } : {}) } });
       };
@@ -287,6 +295,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
     delayMs: state.delayMs,
     delaySeq: state.delaySeq,
     maxInFlight: state.maxInFlight,
+    delayFn: state.delayFn,
+    honorFields: state.honorFields,
     calls: state.calls,
     callsOf: (p) => state.calls.filter((c) => c.platform === p),
     reset() {
@@ -297,6 +307,8 @@ export async function startFakePlatforms(): Promise<FakePlatforms> {
       for (const k of Object.keys(state.delayMs)) delete state.delayMs[k as FakePlatform];
       for (const k of Object.keys(state.delaySeq)) delete state.delaySeq[k as FakePlatform];
       for (const k of Object.keys(state.maxInFlight)) delete state.maxInFlight[k as FakePlatform];
+      for (const k of Object.keys(state.delayFn)) delete state.delayFn[k as FakePlatform];
+      for (const k of Object.keys(state.honorFields)) delete state.honorFields[k as FakePlatform];
     },
     integrations() {
       const base = (p: FakePlatform, path: string, auth: Record<string, unknown>) => ({

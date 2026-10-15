@@ -587,7 +587,7 @@ function AliasRow({ oid }: { oid: string }) {
               {a.alias}
             </span>
             {a.canRemove && (
-              <button type="button" className="rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉同义词「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
+              <button type="button" className="relative hit-area rounded-xs p-0.5 text-ink-3 outline-none hover:text-ink focus-visible:shadow-focus" aria-label={t("删掉同义词「{alias}」", { alias: a.alias })} onClick={() => void remove(a)} data-ontology-alias-remove>
                 <X aria-hidden className="size-3.5" />
               </button>
             )}

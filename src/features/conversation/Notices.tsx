@@ -63,7 +63,7 @@ export function RawDetails({ raw }: { raw: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <button type="button" data-raw-details aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center gap-0.5 self-start rounded-xs text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus">
+      <button type="button" data-raw-details aria-expanded={open} onClick={() => setOpen(!open)} className="relative hit-area inline-flex items-center gap-0.5 self-start rounded-xs text-caption text-ink-3 outline-none hover:text-ink-2 focus-visible:shadow-focus">
         {open ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
         {t("详情")}
       </button>

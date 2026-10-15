@@ -194,7 +194,7 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
                   [
                     t("本体"),
                     it.ontologyId ? (
-                      <a href={toHash({ name: "ontologyScene", id: it.ontologyId, rules: it.id })} className="inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline">
+                      <a href={toHash({ name: "ontologyScene", id: it.ontologyId, rules: it.id })} className="relative hit-area inline-flex items-center gap-1 text-ink underline-offset-2 hover:underline">
                         {it.ontologyName}
                         <ExternalLink aria-hidden className="size-3.5 text-ink-3" />
                       </a>
@@ -279,12 +279,12 @@ function TimeRuns({ d }: { d: AutomationDetail }) {
               <span className="flex flex-wrap gap-x-3 text-caption text-ink-3">
                 {r.recipients.length > 0 && <span data-user-content>{t("发给 {names}", { names: joinList(r.recipients.map((x) => x.name)) })}</span>}
                 {r.assetId && (
-                  <a href={toHash({ name: "asset", assetId: r.assetId })} className="text-ink-2 underline-offset-2 hover:underline">
+                  <a href={toHash({ name: "asset", assetId: r.assetId })} className="relative hit-area text-ink-2 underline-offset-2 hover:underline">
                     {t("看报告「{name}」", { name: r.assetName ?? "" })}
                   </a>
                 )}
                 {r.sessionId && (
-                  <a href={toHash({ name: "chat", sessionId: r.sessionId })} className={cn("underline-offset-2 hover:underline", r.waiting ? "font-medium text-info-fg" : "text-ink-2")}>
+                  <a href={toHash({ name: "chat", sessionId: r.sessionId })} className={cn("relative hit-area underline-offset-2 hover:underline", r.waiting ? "font-medium text-info-fg" : "text-ink-2")}>
                     {r.waiting ? t("去确认") : t("看过程")}
                   </a>
                 )}

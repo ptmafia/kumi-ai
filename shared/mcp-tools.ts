@@ -38,3 +38,22 @@ export function estimateAgentToolCount(
   }
   return n;
 }
+
+/**
+ * MCP 工具的确认方式（所有者在 MCP 详情「工具」里按工具设，存在连接配置 toolApproval 里；没设 = 按服务声明）：
+ *   read  只读，免确认
+ *   ask   每次确认（盖过服务声明的只读）
+ */
+export const MCP_TOOL_APPROVALS = ["read", "ask"] as const;
+export type McpToolApproval = (typeof MCP_TOOL_APPROVALS)[number];
+export type McpToolAnnotations = { readOnlyHint?: unknown; destructiveHint?: unknown };
+
+/** 服务在 tools/list 里声明的只读：readOnlyHint 为 true 且 destructiveHint 不为 true（自相矛盾的声明不信） */
+export const mcpDeclaredReadOnly = (annotations: McpToolAnnotations | undefined | null): boolean => annotations?.readOnlyHint === true && annotations?.destructiveHint !== true;
+
+/** 这个工具算不算只读（免确认）：所有者的设置优先，没设时按服务声明。只看服务声明与所有者设置，不看模型给的调用参数 */
+export function mcpToolReadOnly(tool: { annotations?: McpToolAnnotations | null }, override?: McpToolApproval | null): boolean {
+  if (override === "ask") return false;
+  if (override === "read") return true;
+  return mcpDeclaredReadOnly(tool.annotations);
+}

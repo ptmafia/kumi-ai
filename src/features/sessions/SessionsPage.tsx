@@ -143,7 +143,7 @@ export function SessionsPage({ data, refresh, q: initialQ = "", kind: initialKin
               const b = sessionBadges({ ...(live.get(s.id) ?? { ...s, activeRun: null }), unread: s.unread && !readIds.has(s.id) });
               return (
                 <li key={s.id} className="flex items-center gap-2 border-b border-divider px-4 py-2.5 last:border-0 hover:bg-hover">
-                  <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">
+                  <button type="button" onClick={() => go({ name: "chat", sessionId: s.id })} className="relative hit-area flex min-w-0 flex-1 items-center gap-3 text-left outline-none focus-visible:shadow-focus">
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <SessionBadges badges={b}>

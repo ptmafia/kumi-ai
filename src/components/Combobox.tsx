@@ -204,7 +204,7 @@ export function ComboboxPanel({
               type="button"
               aria-label={t("清空搜索")}
               onClick={() => onQuery("")}
-              className="absolute top-1/2 right-3.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
+              className="hit-area absolute top-1/2 right-3.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 hover:bg-hover"
             >
               <X className="size-3.5" />
             </button>
@@ -225,7 +225,7 @@ export function ComboboxPanel({
           <div className="px-3 py-5 text-center">
             <p className="m-0 text-ui text-ink-2">{emptyText ? emptyText(query.trim()) : t("没有匹配「{q}」的项", { q: query.trim() })}</p>
             {query.trim() && (
-              <button type="button" onClick={() => onQuery("")} className="mt-1 text-caption text-accent-ink hover:underline">
+              <button type="button" onClick={() => onQuery("")} className="relative hit-area mt-1 text-caption text-accent-ink hover:underline">
                 {t("清空搜索")}
               </button>
             )}

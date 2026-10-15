@@ -17,7 +17,6 @@ const { handleApi } = await import("../server/api.ts");
 const { sha, resource, updateResource, now, id } = await import("../server/store");
 const { createAsset } = await import("../server/assets/repo");
 const { saveSkillFiles } = await import("../server/skills");
-const { ensureBuiltinSkill } = await import("../server/engine/builtin-skills");
 const { whenRunSettles, effectiveReasoningLevel } = await import("../server/engine/wiring");
 const { effectiveApprovalMode } = await import("../shared/approval-mode.ts");
 const { createApprovalHook, decideApproval } = await import("../server/engine/approval");
@@ -118,7 +117,6 @@ test("临时使用技能：发送人看不到的技能（别人的私有技能�
 });
 
 test("临时使用技能：内置技能不能临时使用（Agent 没开对应开关时仍 404）", async () => {
-  assert.ok(await ensureBuiltinSkill(alice, "skill-creator"), "内置技能已装进工作空间");
   const { id: sid } = await newSession(ALICE);
   const r = await call(ALICE, `/sessions/${sid}/runs`, "POST", { skill: "skill-creator" });
   assert.equal(r.status, 404);

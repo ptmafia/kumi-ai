@@ -128,7 +128,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   const responder = lastTurn ? c.transcript.bylineOf?.(lastTurn)?.name : undefined;
   // 输入框底栏的运行状态（查看者处理不了确认，不显示）
   const status = canEdit ? (
-    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), c.myAwaiting)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} />
+    <RunStatusBar running={live.running} counts={runStatusCounts(lastTurnSteps(c.transcript.turns), c.myAwaiting)} startedAt={live.runStartedAt} waitedMs={live.waitedMs} waitingSince={live.waitingSince} scrollRoot={scrollEl} task={liveWorkStatus(c.transcript.turns)} queued={!!live.queued} />
   ) : null;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col md:flex-row">

@@ -61,6 +61,8 @@ export type LoadedApp = {
   hasSource?: boolean;
   versions?: number;
   sessionId?: string;
+  /** 当前版本的发布时间（应用页据此等新版本在线上生效后再加载，稳定性走查 P2-4） */
+  publishedAt?: number;
 };
 
 export type AppInstallState = {
@@ -107,6 +109,8 @@ export type AppSummary = {
   buildSessionId?: string;
   /** 地址标识（K-14）：只给能编辑的人（改地址要编辑权限） */
   address?: string;
+  /** 当前版本的发布时间（空间应用才有） */
+  publishedAt?: number;
 };
 
 const json = <T>(s: string | null | undefined, d: T): T => {
@@ -143,6 +147,7 @@ function fromAsset(ctx: Context, asset: Resource<AppAssetData>, visible: boolean
     hasSource: !!d.sourceSha,
     versions: d.version,
     ...(d.sessionId ? { sessionId: d.sessionId } : {}),
+    ...(d.publishedAt ? { publishedAt: d.publishedAt } : {}),
   };
 }
 
@@ -453,6 +458,7 @@ async function summarize(ctx: Context, loaded: LoadedApp[], mineRows: AppInstall
       versions: app.versions ?? app.version,
       ...(app.address && (app.permission === "edit" || app.permission === "manage") ? { address: app.address } : {}),
       ...(app.sessionId && visibleSessions.has(app.sessionId) ? { buildSessionId: app.sessionId } : {}),
+      ...(app.publishedAt ? { publishedAt: app.publishedAt } : {}),
     };
   });
 }

@@ -92,8 +92,15 @@ EXECUTOR_TOKEN=dev-token node sandbox/local-executor/server.mjs   # 从仓库根
 | `/env/fs {envId, op, path, …}` | `op` ∈ `read` / `readLines` / `readBinary` / `write` / `append` / `truncate {size}` / `flush` / `rename` / `info` / `list` / `scan` / `exists` / `mkdir` / `remove` / `tempDir` / `tempFile` / `canonical` / `absolute` / `join`。失败 `{ok:false, error:{code, message, path?}}`，`code` 取 pi 的 `FileErrorCode`。`scan {targets:[{path, recursive?, exclude?:{hidden?, names?}}], maxEntries?}` → `{entries:[{path, kind, size, mtimeMs, ino}], truncated}`：目标本身跟随符号链接，是目录时列出其下条目（`recursive` 时整棵树、不跟随下面的符号链接，`exclude` 的名字与隐藏条目不列）；Kumi 的 `watch` 每 `SANDBOX_WATCH_POLL_MS`（默认 500ms）用它取一次快照比对。 |
 | `/env/expose {envId, port}` → `{url}` | 沙箱里监听 `port`（绑定 0.0.0.0）的服务的预览地址。 |
 | `/env/close {envId, destroy?}` | 释放本次运行的句柄；`destroy: true` 立即销毁容器。 |
+| `/env/keepalive {key}` → `{status: "alive" \| "gone", timeoutApplied}` | 续期（预览心跳用）。`key` 与 `/env/open` 相同（不需要先 open）。容器在跑 → `alive`，并确认这个 Durable Object 实例设上了空闲回收时长（`timeoutApplied`）；容器不在（已回收、从没起过）→ `gone`，**不新建容器**。适配对象不支持时 501；旧版执行器没有这条路径（404）。 |
 
 鉴权失败 401、`envId` 不存在 404、参数非法 400、沙箱创建失败 5xx；Kumi 侧把它们映射成工具结果里的错误，不让运行崩掉。单次响应体上限 `SANDBOX_RESPONSE_MAX_BYTES`。
+
+### 空闲回收与续期（2026-10-15）
+
+容器无操作 **10 分钟**回收（`sandbox/cloudflare-executor/src/container.js` 的 `INACTIVITY_MS`，与计量的 `SANDBOX_METER_IDLE_MS` 一致）。平台的规则是：`setInactivityTimeout` 决定「Durable Object 不再活动之后容器还留多久」，**每个 DO 实例都要自己设**，DO 重启后的新实例不带之前的设置，没设时 DO 不活动后容器很快就停。旧版执行器只在自己 start 容器时设一次、失败被吞掉，DO 重启后也不补设，实测预览开着约 2 分钟就被回收；现在每次接触容器都检查这个实例设过没有，没设或上次失败就再设（失败记日志）。
+
+除了 `/env/keepalive`，执行服务收到任何命令、文件、预览请求都会先确保容器在跑——容器已回收时会拉起一个**空**容器（磁盘不保留）。所以预览心跳（`POST /api/apps/preview/status`，[APPS.md](APPS.md)「保活与失效」）只用 `/env/keepalive`：`gone` 直接报预览已回收，不再 open / 读文件。执行服务是旧版（`/env/keepalive` 回 404 / 405 / 501）时 Kumi 按执行服务地址记住「不支持」10 分钟（`server/engine/sandbox-keepalive.ts`），退回旧的只读探测，并记一条 warn「执行服务不支持续期」；探测到回收后对这个预览记住结果、不再探测（旧版上探测必然拉起容器，这样一个回收的预览最多拉起一个容器，正是之后「重新打开预览」要用的那个）。
 
 ### 新协议需要重新部署；没部署时自动降级
 

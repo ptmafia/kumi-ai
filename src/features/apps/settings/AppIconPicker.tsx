@@ -138,7 +138,7 @@ export function AppIconPicker({ name, iconUrl, draft, current, hasCustom, onChan
             type="button"
             aria-label={t("更换图标")}
             data-app-icon-trigger
-            className="group relative rounded-xl outline-none transition-transform duration-fast ease-standard focus-visible:shadow-focus motion-safe:active:scale-95"
+            className="hit-area group relative rounded-xl outline-none transition-transform duration-fast ease-standard focus-visible:shadow-focus motion-safe:active:scale-95"
           >
             <AppIcon name={name} iconUrl={iconUrl} className="size-[72px] rounded-xl text-display" />
             <span aria-hidden className="absolute -right-1.5 -bottom-1.5 flex size-6 items-center justify-center rounded-full border border-border-strong bg-surface text-ink-2 group-hover:text-ink">

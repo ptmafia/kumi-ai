@@ -43,7 +43,12 @@ export function scopedBase(ctx: Context, f: ListFilter): SelectQueryBuilder<Asse
   if (scope === "mine") qb.andWhere("a.ownerId = :me", { me: ctx.userId });
   if (scope === "shared") qb.andWhere("a.ownerId <> :me", { me: ctx.userId });
   const q = f.q?.trim();
-  if (q) qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!')", { q: likePattern(q) });
+  // 名称再按「去掉空格」比一次：「双11」找得到「双 11 投放」，「双 11」也找得到「双11复盘」（界面扫描 I3，与 shared/match.ts 的归一化一致）
+  if (q)
+    qb.andWhere("(LOWER(a.name) LIKE :q ESCAPE '!' OR LOWER(a.description) LIKE :q ESCAPE '!' OR REPLACE(LOWER(a.name), ' ', '') LIKE :qc ESCAPE '!')", {
+      q: likePattern(q),
+      qc: likePattern(q.replace(/\s+/g, "")),
+    });
   if (f.publishable) qb.andWhere(`(a.kind = 'page' OR (a.kind = 'file' AND a.summary LIKE :zip))`, { zip: '%"mimeType":"application/zip"%' });
   if (f.hideSystem) {
     qb.andWhere("a.kind <> 'tool'");

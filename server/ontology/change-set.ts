@@ -277,11 +277,19 @@ async function resolveSourceIntegrations(ctx: Context, submitted: { c: ChangeOp;
   if (!targets.length) return null;
   const { resources } = await import("../store");
   const list = ((await resources(ctx, "integration")) as { id: string; name: string; data?: { slug?: string } }[]).filter((r) => typeof r.data?.slug === "string");
-  const norm = (v: string) => v.normalize("NFKC").trim().toLowerCase();
+  // 按显示名找与取样（sample_source）同一套：唯一匹配才用，同名多个报歧义（server/ontology/build/custom-sources.ts）
+  const { integrationByName } = await import("./build/custom-sources.ts");
   const bad: string[] = [];
   for (const x of targets) {
-    const ref = String((x.c.value as { integration: string }).integration);
-    const hit = list.find((r) => r.data!.slug === ref) ?? list.find((r) => r.id === ref) ?? list.find((r) => norm(r.name) === norm(ref) || norm(r.data!.slug!) === norm(ref));
+    const ref = String((x.c.value as { integration: string }).integration).trim();
+    let hit: (typeof list)[number] | null | undefined = list.find((r) => r.data!.slug === ref) ?? list.find((r) => r.id === ref);
+    if (!hit)
+      try {
+        hit = integrationByName(list as never, ref, () => true, (r) => r as never) as never;
+      } catch (e) {
+        if (e instanceof ApiError) return translate("zh", e.message, e.params);
+        throw e;
+      }
     if (!hit) bad.push(ref);
     else if (hit.data!.slug !== ref) x.c = { ...x.c, value: { ...(x.c.value as object), integration: hit.data!.slug } };
   }

@@ -206,6 +206,46 @@ test("修改后执行：卡上把阈值改成 1.2、检查时间改成 10:00，�
   assert.equal(await repo(OntoRules).countBy({ id: rule.id }), 0);
 });
 
+test("规则标题：用户给的标题照用（titleFromUser，标题里的数字和条件对不上也不改写）；没给时按条件生成，不在「09:00」的冒号处截断（走查 P2-6）", async () => {
+  clock = T0;
+  let def: any = null;
+  let system = "";
+  const build = async (args: Record<string, unknown>) => {
+    script = (i) => {
+      if (i.toolResults.length) return { text: "好" };
+      def = i.toolDefs.find((t: any) => (t.function?.name ?? t.name) === "create_rule");
+      system = i.system;
+      return { calls: [{ id: `c_t${Math.random().toString(36).slice(2, 8)}`, name: "create_rule", args: { when: { type: "campaign", where: WHERE }, then: [{ notify: ["creator"] }], ...args } }] };
+    };
+    const { runId } = await start("ROAS 连续 3 天低于 1.5 提醒我");
+    const w = await waiting(runId);
+    assert.equal(w.status, "awaiting_approval", w.error);
+    const before = new Set((await repo(OntoRules).find({ where: { workspaceId: ws } })).map((x) => x.id));
+    const r = await app.request(`/actions/${w.actions[0].id}/decision`, "POST", { approved: true });
+    assert.equal(r.status, 200, r.text);
+    assert.equal((await app.waitRun(runId)).status, "completed");
+    const fresh = (await repo(OntoRules).find({ where: { workspaceId: ws } })).filter((x) => !before.has(x.id)).map(R.ruleRecordOf);
+    assert.equal(fresh.length, 1);
+    return fresh[0];
+  };
+  // 用户说「这条规则的标题叫「[走查] ROAS 预警 7」」：7 不在条件里，旧逻辑当成过时标题换掉了
+  const named = await build({ title: "[走查] ROAS 预警 7", titleFromUser: true });
+  assert.equal(named.title, "[走查] ROAS 预警 7");
+  // 参数、工具描述、系统提示词都写清：用户给了标题就照用
+  const fn = def?.function ?? def;
+  assert.ok(fn?.parameters?.properties?.titleFromUser, JSON.stringify(fn?.parameters?.properties ?? {}));
+  assert.match(fn.description, /用户给了.*标题/);
+  assert.match(system, /titleFromUser/);
+  // 没给标题：按条件生成，开头不是「00 检查：」
+  const auto = await build({});
+  assert.doesNotMatch(auto.title, /^00|检查/, auto.title);
+  assert.match(auto.title, /^当出现 ROAS/);
+  // 模型自己写的、数字和条件对不上的标题（没标 titleFromUser）照旧按条件改写
+  const stale = await build({ title: "ROAS 连续 5 天走低" });
+  assert.match(stale.title, /^当出现 ROAS/);
+  for (const x of [named, auto, stale]) await R.deleteRule(ctx, x.id);
+});
+
 test("建不了的规则不发确认卡，原因交给模型：自动执行要动作标了可自动执行；成员只能建只提醒自己的", async () => {
   let refusal = "";
   script = (i) => {

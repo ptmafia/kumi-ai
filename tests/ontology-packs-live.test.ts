@@ -2,6 +2,8 @@
 // 分页（Meta cursor 两页、Google 按 7 天切块且每块翻页、Shopify /variables/after 三页、GA4 offset 三页）、日期切块、
 // 币种（Meta CNY、Google Ads USD 分行不合计），指标数值与手算一致；平台识别与「缺什么连什么」的下一步。三库都跑。
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
+// 这里按块数、调用顺序验证切块、并行、降级与不完整的语义：固定用按天 / 按并发切块的取法；按页数切块（默认）见 tests/ontology-live-speed.test.ts
+process.env.ONTOLOGY_LIVE_PAGE_CHUNKS = "0";
 // 这里验证逐块串行时的翻页、切块、降级与上限；按块并行取在 tests/ontology-live-parallel.test.ts
 process.env.ONTOLOGY_LIVE_CONCURRENCY = "1";
 process.env.INTEGRATION_TIMEOUT_MS = "5000";

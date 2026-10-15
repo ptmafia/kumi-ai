@@ -34,7 +34,7 @@ export function EditorTabs({ active, counts, onChange, trailing }: { active: Tab
             tabIndex={active === id ? 0 : -1}
             onClick={() => onChange(id)}
             className={cn(
-              "inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink focus-visible:shadow-focus",
+              "relative hit-area inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-caption text-ink-3 outline-none transition-colors duration-fast hover:bg-hover hover:text-ink focus-visible:shadow-focus",
               active === id && "bg-selected font-medium text-ink hover:bg-selected",
             )}
           >

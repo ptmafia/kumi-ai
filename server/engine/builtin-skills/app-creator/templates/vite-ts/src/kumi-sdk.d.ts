@@ -193,7 +193,8 @@ export type Kumi = {
   openLink(url: string): Promise<void>;
   /** 界面被收起或卸载前调用（最多等 0.5 秒）：把草稿存进 kumi.data.user */
   onTeardown(cb: () => void | Promise<void>): () => void;
-  invoke<T = unknown>(capability: string, args?: unknown, o?: { onChunk?: (chunk: unknown) => void; signal?: AbortSignal }): Promise<T>;
+  /** timeoutMs：最多等多久（毫秒，0 = 一直等）；不写时本体的只读能力默认 90 秒，其余一直等。超时以 KumiError（status 504、code "timeout"）结束 */
+  invoke<T = unknown>(capability: string, args?: unknown, o?: { onChunk?: (chunk: unknown) => void; signal?: AbortSignal; timeoutMs?: number }): Promise<T>;
   user: { get(): Promise<{ user: { id: string; name: string }; workspace: { id: string; name: string }; role: "owner" | "editor" | "viewer" }> };
   agents: {
     /** onText 收到当前回答的全文（会撤回过程话、被替换的旧回答，显示用它）；onDelta 只是追加的增量 */
@@ -240,5 +241,5 @@ export type Kumi = {
 };
 export type Transport = { start(onMessage: (m: any, origin?: string) => void): void; send(m: any): void; lock?(origin: string): void; stop?(): void };
 export declare function postMessageTransport(o?: { self?: Window; target?: Window }): Transport;
-export declare function createKumi(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number; appInfo?: { name: string; version: string }; /** 自动把内容高度告诉宿主（默认 true） */ autoResize?: boolean }): Kumi;
+export declare function createKumi(o?: { transport?: Transport; self?: Window; target?: Window; timeoutMs?: number; /** 本体只读能力默认等多久（毫秒，默认 90000） */ invokeTimeoutMs?: number; appInfo?: { name: string; version: string }; /** 自动把内容高度告诉宿主（默认 true） */ autoResize?: boolean }): Kumi;
 export declare const kumi: Kumi | undefined;

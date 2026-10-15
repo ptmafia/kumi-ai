@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Spinner } from "@/components/ui/spinner";
 import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { api, del, post } from "@/api";
@@ -65,6 +66,12 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
     }
   }, [runId]);
   useEffect(() => void load(), [load]);
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    setRetrying(true);
+    await load(); // 成功时 load 清掉错误；失败时错误页留着，按钮上转圈
+    setRetrying(false);
+  };
   // 进行中：每 3 秒刷新一次（自动评估任务一直是进行中，按 15 秒刷新）
   useEffect(() => {
     if (!run || run.status !== "running") return;
@@ -78,7 +85,22 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
         icon={CircleAlert}
         title={error.status === 404 ? t("评估任务不存在") : t("加载失败")}
         description={error.status === 404 ? t("它可能已被删除。") : error.message}
-        action={<Button onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "runs" } })}>{t("返回评估任务")}</Button>}
+        action={
+          error.status === 404 ? (
+            <Button onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "runs" } })}>{t("返回评估任务")}</Button>
+          ) : (
+            // 界面扫描 M5：加载失败时给「重试」
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => void retry()} disabled={retrying}>
+                {retrying && <Spinner aria-hidden />}
+                {retrying ? t("正在加载…") : t("重试")}
+              </Button>
+              <Button variant="secondary" onClick={() => go({ name: "settings", tab: "assistant", quality: { tab: "runs" } })}>
+                {t("返回评估任务")}
+              </Button>
+            </div>
+          )
+        }
       />
     );
   if (!run)
@@ -169,7 +191,7 @@ export function EvalRunPage({ runId, canEdit, me }: { runId: string; canEdit: bo
               {run.previous && (
                 <>
                   {" · "}
-                  <button type="button" className="underline-offset-2 hover:underline" onClick={() => go({ name: "evalRun", runId: run.previous!.id })}>
+                  <button type="button" className="relative hit-area underline-offset-2 hover:underline" onClick={() => go({ name: "evalRun", runId: run.previous!.id })}>
                     {t("上一次：{time}", { time: formatListTime(run.previous.createdAt) })}
                   </button>
                 </>

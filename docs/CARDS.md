@@ -176,7 +176,7 @@ Value 有三种写法：
 
 本体 P1 N7（设计 §4.2）。`create_rule` / `update_rule` / `pause_rule`（`server/ontology/rule-tools.ts`）的预览组件（`PreviewView.component: "ontology_rule"`，`data` 是 `shared/ontology/rules.ts` 的 `RulePreviewData`，`server/ontology/rule-preview.ts` 生成，前端 `src/features/cards/bodies/OntologyRule.tsx`）。不是结果卡片，只在确认卡上出现；和其他确认卡同一个框架。从上到下：
 
-- **一句话**（`sentence`，`ruleSentence` 按这次运行的语言；改规则时上面一行「改之前：…」；同一个对话里上一张建规则卡的条件不一样时上面一行「上一版：…」（`previous`，按会话 + 本体记 30 分钟）。标题没写、或标题里的数字条件里没有（「连续 3 天」改成「最近 7 天」标题没跟着改）时按条件生成（`staleTitle`））；
+- **一句话**（`sentence`，`ruleSentence` 按这次运行的语言；改规则时上面一行「改之前：…」；同一个对话里上一张建规则卡的条件不一样时上面一行「上一版：…」（`previous`，按会话 + 本体记 30 分钟）。标题没写、或模型自己起的标题里的数字条件里没有（「连续 3 天」改成「最近 7 天」标题没跟着改）时按条件生成（`staleTitle`；生成时用 `ruleConditionText` 去掉「每天 09:00 检查：」整段）；用户亲口给的标题（`titleFromUser: true`）照用，不改写）；
 - **期间写法**：指标条件、`metric('…', '期间')` 里可以写预设或 `last_N_days`（`last_3_days` = 最近 3 天合计，句子写「最近 3 天」，不露 `last_3_days`；「连续 3 天」用 `daysInRow`）。试跑遇到表达式 / 期间写错（`ExprError`）按接口错误处理：原因带参数（不露「{period}」占位符），交给模型先改好、不出卡（走查 12 N5）。
 - **试跑**（`backtest`）：最近 30 天、每天在规则的检查时间（本体时区）回放一次，和真实检查同一套求值（`computeHits`）、边沿与防抖（`ruleEdges`），第一天只记基线；daysInRow 用的按天指标一次取够、按天切。写「按过去 30 天的数据，这条规则会提醒 2 次：」和最近 10 次（每次最多 5 个对象，通知负责人时带负责人）；超过 40 秒只报看过的天数；出错写原因（`failed`，参数里的类型 / 属性标识换成显示名，`readableParams`）。改得了的错（接口 4xx：分组、条件写错）不出卡，原因交给模型先改好（`onFixable` → 拒绝调用）；其余出错时卡上带 `blocked`，确认按钮禁用并写「试跑没通过，不能开始运行」。本体出现新的待处理（`when.gap`）不试跑；
 - **现在符合的**（`current`）：「现在符合的 1 个不会再补发通知：品牌词 B」（Q12）。确认时把这批对象记成基线（预览时算好、按会话缓存 30 分钟；卡上改过条件就按改后的重算）；

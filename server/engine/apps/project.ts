@@ -29,7 +29,7 @@ export function projectRootOf(publishDir: string, manifestDir?: string): string 
 }
 
 /** 根目录范围太大（根、home、放所有项目的目录、沙箱工作目录或它们的上级）时不存源码：会把无关文件、别的项目都打进去 */
-function tooBroad(root: string, cwd: string): boolean {
+export function tooBroad(root: string, cwd: string): boolean {
   const c = cwd.replace(/\/+$/, "") || "/";
   return root === "/" || root === "/home" || root === "/home/user" || root === PROJECTS_ROOT || root === c || c.startsWith(`${root}/`);
 }

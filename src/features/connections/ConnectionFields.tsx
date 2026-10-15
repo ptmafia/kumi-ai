@@ -210,7 +210,14 @@ export function ConnectionFields({
         </FormRow>
       )}
 
-      <SwitchRow title={t("调用前确认")} description={t("默认打开：每次调用前先在会话里给你看工具名和参数，你确认后才执行。关掉后 Agent 会直接调用，会写入、删除数据的接口建议保持打开。")}>
+      <SwitchRow
+        title={t("调用前确认")}
+        description={
+          kind === "mcp"
+            ? t("默认打开：调用前先在会话里给你看工具名和参数，你确认后才执行。标「只读」的工具不用确认；关掉后，除了在「工具」页设为「每次确认」的，都直接调用。")
+            : t("默认打开：每次调用前先在会话里给你看工具名和参数，你确认后才执行。关掉后 Agent 会直接调用，会写入、删除数据的接口建议保持打开。")
+        }
+      >
         <Switch {...guard} aria-label={t("调用前确认")} checked={d.approval} onCheckedChange={(v) => set("approval", v)} />
       </SwitchRow>
       {kind === "mcp" && (

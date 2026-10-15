@@ -294,7 +294,7 @@ export function AssistantSettingsForm({
         <PermissionsSection data={data} view={view} draft={draft} onChange={onChange} />
       </Section>
       {/* 吸底操作栏：页面再长，改完随时能保存；有改动时写明还没保存，可以放弃。只读时没有 */}
-      {!readOnly && <div data-assistant-savebar className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
+      {!readOnly && <div data-assistant-savebar data-sticky-actions className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-divider bg-canvas/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8">
         {dirty && <span className="mr-auto text-caption text-ink-2" aria-live="polite">{t("有未保存的更改")}</span>}
         {dirty && onDiscard && (
           <Button variant="ghost" onClick={onDiscard} disabled={saving}>

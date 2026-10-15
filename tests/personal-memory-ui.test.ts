@@ -35,7 +35,7 @@ test("一条记忆：类别、内容、来源是能点的链接、更新时间�
   assert.match(html, /data-memory-item/);
   assert.match(html, /偏好/);
   assert.match(html, /用户的周报喜欢用表格/);
-  assert.match(html, /<button[^>]*>来自「投放周报」<\/button>/);
+  assert.match(html, /<button[^>]*><span class="min-w-0 truncate">来自「投放周报」<\/span><\/button>/);
   assert.match(html, /更新于/);
   assert.match(html, /aria-label="修改这条记忆"/);
   assert.match(html, /aria-label="删除这条记忆"/);

@@ -1,0 +1,117 @@
+{
+ "model": "fields",
+ "pageMs": 10000,
+ "lightMs": 2000,
+ "results": [
+  {
+   "name": "7 天逐日花费（spend, grain=day）",
+   "ms": 20035,
+   "calls": 7,
+   "maxInFlight": 4,
+   "value": {
+    "value": {
+     "total": 7910,
+     "rows": 7,
+     "first": 1100,
+     "last": 1160
+    },
+    "truncated": false
+   }
+  },
+  {
+   "name": "7 天花费合计",
+   "ms": 10006,
+   "calls": 1,
+   "maxInFlight": 1,
+   "value": {
+    "value": 7910,
+    "truncated": false
+   }
+  },
+  {
+   "name": "单日 10/12 花费",
+   "ms": 10007,
+   "calls": 1,
+   "maxInFlight": 1,
+   "value": {
+    "value": 1160,
+    "truncated": false
+   }
+  },
+  {
+   "name": "7 天 ROAS（平台口径）按活动",
+   "ms": 10009,
+   "calls": 1,
+   "maxInFlight": 1,
+   "value": {
+    "value": {
+     "total": 3,
+     "rows": 40,
+     "first": 3,
+     "last": 3
+    },
+    "truncated": false
+   }
+  },
+  {
+   "name": "7 天 ROAS（平台口径）逐日",
+   "ms": 20022,
+   "calls": 7,
+   "maxInFlight": 4,
+   "value": {
+    "value": {
+     "total": 3,
+     "rows": 7,
+     "first": 3,
+     "last": 3
+    },
+    "truncated": false
+   }
+  },
+  {
+   "name": "30 天逐日花费",
+   "ms": 40041,
+   "calls": 15,
+   "maxInFlight": 4,
+   "value": {
+    "value": {
+     "total": 30450,
+     "rows": 30,
+     "first": 870,
+     "last": 1160
+    },
+    "truncated": false
+   }
+  },
+  {
+   "name": "重复：7 天逐日花费（第二次问）",
+   "ms": 20014,
+   "calls": 7,
+   "maxInFlight": 4,
+   "value": {
+    "value": {
+     "total": 7910,
+     "rows": 7,
+     "first": 1100,
+     "last": 1160
+    },
+    "truncated": false
+   }
+  },
+  {
+   "name": "并发 5 个相同查询：7 天逐日花费",
+   "ms": 20052,
+   "calls": 35,
+   "maxInFlight": 20,
+   "value": {
+    "value": {
+     "total": 7910,
+     "rows": 7,
+     "first": 1100,
+     "last": 1160
+    },
+    "truncated": false
+   }
+  }
+ ]
+}

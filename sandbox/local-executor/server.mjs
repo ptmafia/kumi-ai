@@ -1,7 +1,7 @@
 /**
  * Kumi 执行服务 —— 本地开发 / 走查用的替身（**仅限开发机**）
  *
- * 实现与平台执行服务（sandbox/cloudflare-executor 桥接 Worker）相同的 `POST /env/open|exec|fs|expose|close` 协议
+ * 实现与平台执行服务（sandbox/cloudflare-executor 桥接 Worker）相同的 `POST /env/open|exec|fs|expose|close|keepalive` 协议
  * （docs/SANDBOX.md），本机开发与走查时把 CF_SANDBOX_URL / CF_SANDBOX_TOKEN 指向它。
  *
  * 它直接用宿主机的 node fs / bash 跑命令，没有任何隔离，只做了两件事兜底：
@@ -445,6 +445,21 @@ export function createLocalExecutor(o) {
             return send(res, 200, resultJson(r));
           }
           return send(res, 200, resultJson(await env.exec({ ...body, maxOutputBytes: body.maxOutputBytes ?? maxOutputBytes }, ac.signal)));
+        }
+        case "/env/keepalive": {
+          // 续期（docs/SANDBOX.md）：不新建环境。旧协议没有这条路径
+          if (legacy) return send(res, 404, { error: `未知路径 ${url}` });
+          const key = safeKey(body.key);
+          if (!key) throw badRequest("key 非法");
+          const id = byKey.get(key);
+          const e = id ? envs.get(id) : undefined;
+          if (e) {
+            e.lastUsed = Date.now();
+            return send(res, 200, { status: "alive", timeoutApplied: true });
+          }
+          // 本地实现的文件就在磁盘上，空闲清掉的只是内存里的句柄：目录还在就算 alive（下次 open 重建句柄），不在算 gone
+          const alive = await stat(join(rootDir, ...key.split("/"))).then((st) => st.isDirectory(), () => false);
+          return send(res, 200, { status: alive ? "alive" : "gone", timeoutApplied: alive });
         }
         default:
           return send(res, 404, { error: `未知路径 ${url}` });

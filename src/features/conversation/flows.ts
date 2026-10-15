@@ -27,8 +27,10 @@ const NETWORK_LOAD_FAILED = t("网络连接失败，请检查网络后重试。"
 export async function openConversation(deps: {
   load: () => Promise<SessionDetail>;
   takeOutbox: () => string | null;
-  /** 不会 reject（发送失败在 sendWithResync 里处理） */
-  send: (input: string) => Promise<void>;
+  /** 不会 reject（发送失败在 sendWithResync 里处理）；带回发送结果 */
+  send: (input: string) => Promise<SendResult | void>;
+  /** 首页带来的第一条被硬拒绝（排队已满）、会话还是空的：撤掉这个为它新建的空会话，输入还回首页输入框 */
+  discardEmpty?: (input: string) => Promise<void> | void;
   onLoaded: (d: SessionDetail) => void;
   onNotFound: () => void;
   /** 403：会话在、但我没有权限看（走查 K-27），message 是服务端的说明（可以请谁分享） */
@@ -50,8 +52,16 @@ export async function openConversation(deps: {
   if (deps.isStale()) return;
   deps.onLoaded(d);
   const pending = deps.takeOutbox();
-  if (pending && shouldSendOutbox(d)) await deps.send(pending);
+  if (!pending || !shouldSendOutbox(d)) return;
+  const r = await deps.send(pending);
+  if (r && rejectedForGood(r) && !deps.isStale()) await deps.discardEmpty?.(pending);
 }
+
+/**
+ * 发送被真正的硬上限拒绝（排队已满，server/engine/run-queue.ts 的 queue_full）：这条消息没有发出、也不会自动开始。
+ * 不出错误卡片（「重试」马上点也还是满的），输入还回输入框，提示原因。
+ */
+export const rejectedForGood = (r: SendResult): boolean => !r.ok && r.status === 429 && r.code === "queue_full";
 
 /**
  * 发送一条输入。成功 → 清空草稿、安静刷新侧栏。
@@ -71,21 +81,26 @@ export async function sendWithResync(
     toastError: (message: string) => void;
   },
   input: string,
-): Promise<void> {
+): Promise<SendResult> {
   deps.setSending(true);
   const r = await deps.send(input);
   deps.setSending(false);
   if (r.ok) {
     deps.setDraft(() => "");
     deps.refreshQuietly();
-    return;
+    return r;
   }
-  if (r.status !== 409 && r.status !== undefined) return;
+  if (rejectedForGood(r)) {
+    deps.setDraft((v) => v || input);
+    deps.toastError(r.message);
+    return r;
+  }
+  if (r.status !== 409 && r.status !== undefined) return r;
   let d: SessionDetail;
   try {
     d = await deps.load();
   } catch {
-    return;
+    return r;
   }
   deps.onResynced(d);
   deps.refreshQuietly();
@@ -97,6 +112,7 @@ export async function sendWithResync(
     deps.setDraft((v) => v || input);
     deps.toastError(r.message);
   }
+  return r;
 }
 
 /** args：修改后执行时改过的参数（只在 approved 时有效） */
@@ -150,7 +166,7 @@ const provisionalNames = (messages: ChatMessage[]): string[] => {
 export function needsTitleRefresh(detail: SessionDetail): boolean {
   const [first, ...rest] = detail.runs;
   if (!first || rest.length || first.mode !== "live") return false;
-  if (first.status === "running" || first.status === "awaiting_approval") return false;
+  if (first.status === "running" || first.status === "awaiting_approval" || first.status === "queued") return false;
   return provisionalNames(detail.messages).some((p) => !!p && detail.session.name === p);
 }
 

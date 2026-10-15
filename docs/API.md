@@ -507,7 +507,7 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 | POST | /assets/:id/restore | 从回收站恢复（上级目录已不在时放回根目录） |
 | GET / DELETE | /assets/trash/count、/assets/trash | 回收站里自己的条数 / 清空 |
 | GET / PUT | /assets/:id/sharing | 分享设置（需要管理权限）：`{ visibility: "private" \| "view" \| "edit", grants: [{ userId, permission }], notifyMembers? }`，PUT 整体替换授权；目录上的授权对其中所有内容生效 |
-| POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权 |
+| POST | /assets/:id/transfer | `{ toUserId, keepAccess?, includeContents? }` 转移所有权：资产所有者本人，或工作空间所有者转他看得到的（分享出来的、配置类）资产；成员的私有内容所有者转不了（403 `private_transfer_author_only`，成员离开时在「移出成员」里交接），目录连同内容转时所有者看不到的私有内容不跟着转；工作空间所有者不能把别人的资产转给自己 |
 | GET / POST | /assets/:id/links | 分享链接：`{ audience: "workspace" \| "public", expiresInDays? }`。公开链接只用于页面、文件、消息，需要工作空间所有者开启；应用的链接只有作者能建、撤销（被授予管理权限的别人 403），别人以前建的应用链接打开时失效 |
 | DELETE | /assets/:id/links/:linkId | 撤销链接 |
 | GET | /assets/:id/rows?offset=&limit= | 应用键值存储的行（`{ key, value, size, updatedAt }`） |

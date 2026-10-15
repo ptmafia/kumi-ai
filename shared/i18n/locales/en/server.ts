@@ -72,6 +72,7 @@ const dict: Record<string, string> = {
   "只能分享给当前工作空间的成员": "You can only share with members of this workspace",
   "权限只能是查看、编辑或管理": "Permission must be view, edit or manage",
   "应用只有作者能修改、分享或删除": "Only the app's author can edit, share or delete it",
+  "成员的私有内容只能由作者本人转移；成员离开工作空间时，在「移出成员」里交接": "A member's private content can only be transferred by its author. When a member leaves the workspace, hand it over when removing them",
   "文件内容无效：只能保存你自己上传或 Agent 产出的文件": "Invalid file content: you can only save files you uploaded or an agent produced",
   "文件资产只能由 Agent 或应用保存产生，不能直接登记": "File assets can only be created when an agent or app saves a file; they can't be registered directly",
   "文件内容只能换成这个资产已有的版本": "The file content can only be switched to one of this asset's existing versions",

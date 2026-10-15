@@ -46,6 +46,8 @@ import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
 import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
+import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
+export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
 import { humanText } from "../../shared/human-text.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
@@ -692,49 +694,6 @@ const CONFIRM_ASK: RegExp[] = [
   /\b(shall i|should i|do you want me to|want me to)\b[^.?!\n]{0,30}\b(pause|proceed|go ahead|apply|change|update|enable|resume|publish|send)\b|\bplease confirm\b|\bconfirm (whether|if|that)\b/i,
   /(一時停止|停止|実行|変更|公開|送信)(して|しても)(よろしい|いい)(です)?か|確認(して|を)ください/,
 ];
-/**
- * 回答声称有一张确认卡（「下面这张确认卡」「卡上列出了要删的…」「点下面的允许」）：运行就要结束时这一轮一定没有待确认的卡
- * （有卡的话运行停在等确认，不会走到这里），说了就是假的（演示走查 2026-10-15）。说的是已经确认过的卡（「你刚才在确认卡上允许了」）不算。
- */
-// i18n-ignore：按回答文字认
-const PHANTOM_CARD: RegExp[] = [
-  /(下面|下方|下边|以下|下列)的?(这|那)?(一)?(张|个|份)?[^。！？!?\n]{0,6}确认卡/,
-  /(这|那)(一)?张确认卡(里|上|中)[^。！？!?\n]{0,24}(列|写|标|会|有|勾|选)/,
-  /(在|到)?(下面|下方|确认卡上)[^。！？!?\n]{0,6}点[「“"]?(允许|确认|同意)/,
-  /\b(the|this) confirmation card (below|above)\b|\bconfirmation card below\b|\bthe card below (lists|shows)\b|\bclick (allow|approve) (below|on the card)\b/i,
-  /下(の|にある)確認カード|確認カード(に|で)[^。！？!?\n]{0,12}(表示|記載|一覧|許可)/,
-];
-const PAST_CARD = /(已经|已|刚才|刚刚|之前)[^。！？!?\n]{0,8}(确认|允许|同意|点了)|\b(already|earlier|you (approved|allowed))\b|(しました|済み)/i;
-export function claimsConfirmCard(text: string): boolean {
-  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
-    const t = sentence?.trim();
-    if (!t || PAST_CARD.test(t)) continue;
-    if (PHANTOM_CARD.some((r) => r.test(t))) return true;
-  }
-  return false;
-}
-
-/**
- * 回答说还要确认才生效（「确认卡上核对一下就能生效」「等你确认后就会开始运行」）：这一轮的卡已经确认过时说错了（真实复测 2026-10-16：
- * update_rule 已允许、工具已回「已改好」，回答最后一句仍写「核对一下就能生效」）。说已经生效的不算。
- */
-// i18n-ignore：按回答文字认
-const PENDING_CONFIRM: RegExp[] = [
-  /(确认|核对|允许|同意|点)(一下|好|完)?(之后|以后|后)?[^。！？!?\n]{0,6}(就能|就会|才会|才能|即可|就可以|便会)[^。！？!?\n]{0,6}(生效|开始运行|启用|运行)/,
-  /(等|待)(你|您)[^。！？!?\n]{0,8}(确认|核对|允许|同意)/,
-  /(确认|允许)(之后|以后|后)[^。！？!?\n]{0,10}(生效|开始运行|启用)/,
-  /\b(once|after|when) you (confirm|approve|allow)\b|\bwill take effect (once|after|when)\b/i,
-  /確認(後|したら|すると|いただければ)[^。！？!?\n]{0,10}(有効|反映|開始)/,
-];
-const DONE_EFFECT = /(已经|已)(生效|开始运行|改好|暂停|恢复|建好)|\b(is|are) (now )?(active|in effect)\b|有効になりました/i;
-export function claimsPendingConfirm(text: string): boolean {
-  for (const sentence of text.split(/[。！？!?\n]|\.(\s|$)/)) {
-    const t = sentence?.trim();
-    if (!t) continue;
-    if (PENDING_CONFIRM.some((r) => r.test(t)) && !(DONE_EFFECT.test(t) && !/(就能|就会|才会|才能|即可)/.test(t))) return true;
-  }
-  return false;
-}
 
 /** 这次运行里有没有可调的写工具（本体动作 onto_…；集成的写动作按确认登记） */
 function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {

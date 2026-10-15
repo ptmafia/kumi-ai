@@ -1902,6 +1902,13 @@ export async function compileTools(
   } catch (e) {
     console.warn(`[tools] 自动化工具编译失败，这次运行不带自动化工具：` + (e instanceof Error ? e.message : String(e)));
   }
+  // 外部信号与背景信息（server/ontology/signals/tools.ts）：接入（确认）、现在采集（对话里确认，自动化会话里不等人）、按时间 / 地区 / 关联查
+  try {
+    const { compileSignalTools } = await import("../ontology/signals/tools.ts");
+    tools.push(...(await compileSignalTools(tc, { check, markReadOnly, markIdempotent, textResult })));
+  } catch (e) {
+    console.warn(`[tools] 外部信号工具编译失败，这次运行不带它：` + (e instanceof Error ? e.message : String(e)));
+  }
 
   // 搭建模式（server/engine/build-modes.ts）：只给 Kumi 自己回答的顶层运行（不是评估）；进入 / 退出时重编译并换工具集（applyBuildTools）
   if (tc.effectiveCfg && isKumiConfig(tc.effectiveCfg) && !tc.ontologyEval)

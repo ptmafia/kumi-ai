@@ -1,10 +1,13 @@
 // 英文：本体（docs/superpowers/specs/2026-10-10-ontology-design.md）的译文（键 = 简体中文源文案）。
 // 多个任务并行追加：只在末尾追加，不重排。
 import templates from "./ontology-templates.ts";
+import signals from "./ontology-signals.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
   ...templates,
+  // 外部信号与背景信息（单独一个文件）
+  ...signals,
   // ── P1 E1：改进建议（依据句子、处理结果、同义词、记下要改进的地方） ──
   "记下了「{term}」，之后用来改进本体": "Noted \"{term}\" to improve the ontology later",
   "记下本体要改进的地方": "Note something the ontology should improve",

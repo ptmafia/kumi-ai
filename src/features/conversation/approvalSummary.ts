@@ -267,6 +267,9 @@ const BUILTIN: Record<string, (a: Record<string, unknown>, resources: Resource[]
   update_rule: (a, _r, preview) => ruleSummary(preview, a, "update"),
   pause_rule: (a, _r, preview) => ruleSummary(preview, a, a.resume === true ? "resume" : "pause"),
   // 按时间的自动化（server/automations/tools.ts）：时间、每次做什么、发给谁在预览面板（AutomationCardView）里
+  // 外部信号（server/ontology/signals/tools.ts）：会访问哪些外部来源、地区、关键词、每天几点采集
+  setup_external_signals: (a, _r, preview) => externalSignalsSummary(preview, a, "setup"),
+  collect_external_signals: (a, _r, preview) => externalSignalsSummary(preview, a, "collect"),
   create_automation: (a, _r, preview) => automationSummary(preview, a, "create"),
   update_automation: (a, _r, preview) => automationSummary(preview, a, "update"),
   save_benchmark_questions: (_a, _resources, preview) => {
@@ -382,6 +385,29 @@ export function summarizeApproval(tool: string | undefined, args: unknown, resou
     }
   }
   return null;
+}
+
+const SIGNAL_SOURCE_TEXT: Record<string, () => string> = { weather: () => t("天气"), holidays: () => t("公共节假日"), news: () => t("新闻热点"), x: () => t("X 帖子") };
+
+/** 外部信号的确认卡：做什么、会访问的外部来源（主机名）、地区、关键词、每天几点自动采集 */
+function externalSignalsSummary(preview: PreviewView | undefined, a: Record<string, unknown>, mode: "setup" | "collect"): ApprovalSummary {
+  const d = preview?.component === "external_signals" && isObj(preview.data) ? (preview.data as { hosts?: string[]; regions?: string[]; keywords?: string[]; sources?: string[]; time?: string; target?: string }) : null;
+  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && !!x.trim()) : []);
+  const sources = strs(d?.sources ?? a.sources);
+  const regions = strs(d?.regions ?? a.regions);
+  const keywords = strs(d?.keywords ?? a.keywords);
+  const hosts = strs(d?.hosts);
+  const kinds = joinList(sources.map((s) => SIGNAL_SOURCE_TEXT[s]?.() ?? s));
+  const facts = [
+    hosts.length ? t("会访问这些外部来源：{hosts}", { hosts: joinList(hosts) }) : "",
+    regions.length ? t("投放地区：{regions}", { regions: joinList(regions) }) : "",
+    keywords.length ? t("关键词：{keywords}", { keywords: joinList(keywords) }) : "",
+    mode === "setup" ? t("公共本体里加「外部事件」，每天 {time} 自动采集一次（在「自动化」里能暂停）", { time: str(d?.time) || str(a.time) || "07:30" }) : "",
+    t("只读取公开信息，不会发布或修改任何外部内容"),
+  ].filter(Boolean);
+  return mode === "setup"
+    ? { title: kinds ? t("接入外部信号：{kinds}", { kinds }) : t("接入外部信号"), facts, code: [], confirm: t("接入") }
+    : { title: kinds ? t("现在采集外部信号：{kinds}", { kinds }) : t("现在采集外部信号"), facts, code: [], confirm: t("采集") };
 }
 
 const APPROVAL_TEXT = { ask: () => t("始终询问"), sandbox: () => t("重要操作时询问"), solo: () => t("自动运行") } as const;

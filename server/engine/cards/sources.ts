@@ -109,11 +109,10 @@ function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime |
           if (typeof c?._oid === "string" && typeof c.title === "string" && !seen.has(c._oid))
             seen.set(c._oid, { title: c.title, type: String(c.type ?? ""), ...(c.detail && typeof c.detail === "object" ? { detail: c.detail as Record<string, unknown> } : {}) });
       }
-      // 同名的几件（同一款鞋的几个颜色）：名字后面带链接名，「范围」里看得出是哪件（真实模型走查 10-16）
-      const count = new Map<string, number>();
-      for (const c of seen.values()) count.set(c.title, (count.get(c.title) ?? 0) + 1);
+      // 商品这类有链接名的：名字后面带链接名，「范围」里看得出是哪件（同一款鞋的几个颜色同名；真实模型走查 10-16）。编号是长串数字的不带
       for (const [id, c] of seen) {
-        const handle = (count.get(c.title) ?? 0) > 1 && rt ? objectFacts(rt.types.get(c.type), c.detail).handle : undefined;
+        const h = rt ? objectFacts(rt.types.get(c.type), c.detail).handle : undefined;
+        const handle = h && !/^\d{6,}$/.test(h) && h !== c.title ? h : undefined;
         map.set(id, handle ? `${c.title}（${handle}）` : c.title);
       }
     }

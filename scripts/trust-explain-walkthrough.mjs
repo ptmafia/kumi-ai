@@ -83,6 +83,13 @@ model.setScript("trust-walk", (i) => {
     if (n === 2) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · 主推的黑色款", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
     return { text: "主推的黑色款（boots-reginapro-black）现在可售 **2,583 件**，3 个尺码都没缺货（按本月主推记录选的这件，同名的其他几件没算）。" };
   }
+  // D. 只说「主推商品」：按本月主推记录直接认出黑色那件（这一轮结果里没有同名几件，「改」点开时再取）
+  if (/^主推商品现在/.test(q)) {
+    if (n === 0) return call("c_res", "resolve_entity", { text: "主推商品", context: q });
+    if (n === 1) return call("c_stock", "compute_metric", { metric: "stock_units", period: "today", filters: { product: jsonOf(i.toolResults[0].content).candidates[0]._oid } });
+    if (n === 2) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · 主推商品", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
+    return { text: "主推的黑色款现在可售 **2,583 件**。" };
+  }
   if (/全店/.test(q)) {
     if (n === 0) return call("c_out", "compute_metric", { metric: "out_of_stock_variants", period: "today" });
     if (n === 1) return call("c_card", "show_card", { type: "kpi", title: "缺货款数 · 全店", data: { items: [{ label: "缺货款数", value: { $ref: "c_out#/total/value" } }] }, sources: [{ stepId: "c_out" }] });
@@ -151,6 +158,7 @@ try {
   const sidA = await ask(`主推商品「${REGINA}」现在库存怎么样？`);
   const sidB = await ask("最近 7 天每天的 ROAS 怎么样？");
   const sidC = await ask("全店现在缺货的有多少款？");
+  const sidD = await ask("主推商品现在库存怎么样？");
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN", deviceScaleFactor: 2 });
   await ctx.addCookies([{ name: cookieName, value: cookieValue, url: base }]);
@@ -310,6 +318,24 @@ try {
       await shot(`C-没取全-展开-${w}`, card);
     });
   }
+
+  for (const w of [1280, 420])
+    await step(`D 按记录认出 · 改里取同名几件 ${w}`, async () => {
+      await open(sidD, w);
+      const block = page.locator("[data-assumptions]");
+      await block.waitFor({ timeout: 10000 });
+      await block.locator("[data-assumption]", { hasText: "主推的是" }).locator("button[aria-expanded]").click();
+      await block.getByRole("radio", { name: /boots-reginapro-blackrubyred · 在售 · 1,341 件/ }).waitFor({ timeout: 15000 });
+      const opts = await block.getByRole("radio").allInnerTexts();
+      if (opts.some((o) => /\b9\d{3}\b|现在/.test(o))) throw new Error("选项露了编号或残词：" + opts.join(" | "));
+      const card = page.locator("[data-card]").first();
+      await toggle(card).click();
+      const pt = await card.locator("[data-card-explain]").innerText();
+      if (!pt.includes("boots-reginapro-black")) throw new Error("范围里看不出是哪件：" + pt.slice(0, 300));
+      await geom(`D ${w}`);
+      await block.scrollIntoViewIfNeeded();
+      await shot(`D-按记录认出-改里同名几件-${w}`);
+    });
 
   await step("B 改时间范围 → 按这个重算", async () => {
     await open(sidB, 1280);

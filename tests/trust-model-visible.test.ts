@@ -216,7 +216,7 @@ test("主推商品（按记录直接给出）：resolve_entity 的 details 写�
   assert.ok(e, JSON.stringify(card.sources));
   assert.equal(e.current, true);
   assert.equal(e.complete, true);
-  assert.deepEqual(e.filters, [{ title: "商品", values: [REGINA] }]);
+  assert.deepEqual(e.filters, [{ title: "商品", values: [`${REGINA}（boots-reginapro-black）`] }]);
   // 这一轮替用户做的选择：按主推记录认的那件（后面按它算了）
   const calls = [
     { tool: "resolve_entity", args: s.steps[0]([]).args, result: seen[0].content, details: details.c0, ok: true },

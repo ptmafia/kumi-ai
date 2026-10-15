@@ -673,7 +673,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | session_owners           | 会话所有权租约：当前持有的实例、`epoch`（单调递增，fencing 用）、租约到期时间（见「多实例部署」） |
 | workspaces.settings      | 应用发布开关、公开链接开关、默认模型（`defaultProviderId`）、评判模型（`eval`）、Kumi 主助手（`assistant`：Agent id、团队说明、模型、关掉的连接与技能、权限与执行）。发布的应用记为 `format: "app"` 的资产（地址、脚本名、文件数、下线时间），执行服务与发布的平台凭据来自服务端环境变量（`server/engine/cloudflare-platform.ts`） |
 | data/artifacts           | 文件资产正文（按工作空间、按 sha256 内容寻址；`asset_files` 只记文件名 / MIME / 大小 / sha / zip 清单，历史版本按 sha 读取；没有任何资产引用且超过 7 天的正文由保留期任务回收） |
-| data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据；`.pending/<用户>/` 是首页还没发出的附件） |
+| data/uploads             | 消息附件（按工作空间 / 会话分目录，index.json 记元数据；`.pending/<用户>/` 是首页还没发出的附件）。index.json 的读改写进程内排队、再拿 `<目录>.lock` 跨进程锁（多实例共用 DATA_DIR；崩溃留下的锁 30 秒后拆掉）；待发送上限 32 在同一把锁里数（稳定性审查 M2） |
 | data/sessions            | 迁移前旧格式的会话正文 JSONL，只供启动时迁移老会话读取，新会话不再写；上线前删除 |
 | data/skills              | 原始技能包文件                             |
 

@@ -13,9 +13,9 @@
 //   - 图片：模型连接支持图片时照旧另作为图片块发给模型（wiring.ts）；不支持时只当普通文件，不再 400。
 import { maskPersonalText } from "../../shared/pii-text.ts";
 import { type ChordContext, BACKGROUND_CONTEXT } from "./agent-types.ts";
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { dataDir, fail, type Context } from "../store";
 import type { SandboxEnv } from "./sandbox";
@@ -80,9 +80,39 @@ function homeDirOf(ctx: Context): string {
   return join(dataDir, "uploads", ctx.workspaceId, HOME_DIR, ctx.userId);
 }
 
-/** 同一会话的 index.json 读改写串行化 */
+/**
+ * 同一目录的 index.json 读改写串行化：进程内按目录排队，再拿一把跨进程的文件锁（多实例共用 DATA_DIR 时，
+ * 两个进程同时读改写会互相覆盖、越过待发送上限——稳定性审查 M2）。文件锁是 <目录>.lock（mkdir 是原子的）；
+ * 持有者崩溃留下的锁超过 LOCK_STALE_MS 视为过期、拆掉重来。
+ */
 const locks = new Map<string, Promise<unknown>>();
-async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+const LOCK_STALE_MS = 30_000;
+async function withFileLock<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const lock = `${dir}.lock`;
+  await mkdir(dirname(lock), { recursive: true, mode: 0o700 });
+  // 一直等到拿到：持有者的临界区很短（读清单、写一个文件、写清单）；崩溃留下的锁 LOCK_STALE_MS 后拆掉，不会永远等
+  for (;;) {
+    try {
+      await mkdir(lock, { mode: 0o700 });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const held = await stat(lock).then((x) => Date.now() - x.mtimeMs, () => 0);
+      if (held > LOCK_STALE_MS) {
+        await rm(lock, { recursive: true, force: true });
+        continue;
+      }
+      await new Promise((r) => setTimeout(r, 5 + Math.random() * 20));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+async function withLock<T>(key: string, fn0: () => Promise<T>): Promise<T> {
+  const fn = () => withFileLock(key, fn0);
   const prev = locks.get(key) ?? Promise.resolve();
   const run = prev.then(fn, fn);
   const settled = run.then(
@@ -116,11 +146,12 @@ function uniqueSandboxName(name: string, taken: Set<string>): string {
   }
 }
 
-/** 存盘并返回元数据（按传入顺序）。 */
-async function storeFiles(dir: string, files: { name: string; mimeType: string; bytes: Buffer }[], pending: boolean): Promise<UploadMeta[]> {
+/** 存盘并返回元数据（按传入顺序）。check：在锁里、写入之前看一眼现有清单（待发送上限：计数与写入同一把锁，稳定性审查 M2） */
+async function storeFiles(dir: string, files: { name: string; mimeType: string; bytes: Buffer }[], pending: boolean, check?: (index: UploadMeta[]) => void): Promise<UploadMeta[]> {
   return withLock(dir, async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const index = await readIndex(dir);
+    check?.(index);
     const taken = new Set(index.map((u) => u.sandboxName));
     const out: UploadMeta[] = [];
     for (const f of files) {
@@ -158,10 +189,11 @@ export async function saveUpload(ctx: Context, sessionId: string, file: { name: 
 async function savePending(dir: string, file: { name: string; mimeType: string; bytes: Buffer }, alive: (u: UploadMeta) => boolean = () => true): Promise<UploadMeta> {
   if (!file.bytes.length) fail(400, "附件「{name}」内容为空", { name: file.name });
   if (file.bytes.length > FILE_MAX_BYTES) fail(400, "单个文件不能超过 {mb} MB（{name}）", { mb: FILE_MAX_BYTES / 1024 / 1024, name: file.name });
-  const index = await readIndex(dir);
-  // 待发送的附件有上限：防止反复上传不发、把磁盘塞满（发出去的随会话保留）
-  if (index.filter((u) => u.pending && alive(u)).length >= PENDING_MAX_COUNT) fail(400, "待发送的附件太多了，请先发送或移除一些");
-  return (await storeFiles(dir, [file], true))[0];
+  // 待发送的附件有上限：防止反复上传不发、把磁盘塞满（发出去的随会话保留）。在写入的同一把锁里数（并发上传不会一起越过上限）
+  const check = (index: UploadMeta[]) => {
+    if (index.filter((u) => u.pending && alive(u)).length >= PENDING_MAX_COUNT) fail(400, "待发送的附件太多了，请先发送或移除一些");
+  };
+  return (await storeFiles(dir, [file], true, check))[0];
 }
 
 // ---- 首页附件（还没有会话时上传的）

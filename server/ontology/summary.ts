@@ -185,7 +185,7 @@ export function summaryRules(rt: OntologyRuntime | null, o: { reportGaps?: boole
     ...(o.rules ? [msg("用户想被提醒、想盯一个数时用 create_rule；先看有没有现成的分群（有就用 when.segment），没有就把条件写进 when.where，不要求先定义分群。"), msg("用户给了规则的名字 / 标题时，原样写进 create_rule 的 title 并带 titleFromUser: true。")] : []),
     // 背景信息（feat/ctx-inventory）：有标了背景信息的类型时才写
     ...(rt && [...rt.types.values()].some((t) => t.context && t.origin === "native")
-      ? [msg("对象类型里标了「背景信息」的是团队记下的定性信息（代言人、季节主题、目标、策略、竞品、决策……）：解释原因、给建议、对目标前用 find_context 查，引用时写来源和日期；建议要符合「策略与原则」，冲突的要指出；没有相关记录就照实说，不推测。用户说「以后把 X 也记进来」时用 define_context_type 新加一类，说了具体的事就用 record_context 记。")]
+      ? [msg("对象类型里标了「背景信息」的是团队记下的定性信息（代言人、季节主题、目标、策略、竞品、决策……）：解释原因、给建议、对目标前用 find_context 查，引用时写来源和日期；建议要符合「策略与原则」，冲突的要指出；没有相关记录就照实说，不推测。只引用工具结果、背景条目和用户在这个对话里说过的话，没有依据的事（「按你之前定的规矩」、门店在哪、哪几条天气）不要说。用户说「以后把 X 也记进来」时用 define_context_type 新加一类（说法接近内置模板的就用模板），说了具体的事就用 record_context 记，要改、要删已有的条目用 edit_context。")]
       : []),
     ...(o.reportGaps ? [msg("用户纠正你对本体数据的理解（叫法、口径、范围），或问到本体里没有的概念时，调 report_ontology_gap 记一笔，然后照常回答。")] : []),
     ];

@@ -166,6 +166,8 @@ const BUILTIN: Record<string, (a: Record<string, unknown>) => ToolInfo> = {
   // 背景信息（server/ontology/context/tools.ts）
   define_context_type: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.title) ? t("新加背景信息「{title}」", { title: str(a.title) }) : t("新加一类背景信息") }),
   record_context: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("记进背景信息") }),
+  // 改写 / 删除已有条目：全是删除时写「删除背景信息」
+  edit_context: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: Array.isArray(a.changes) && a.changes.length && a.changes.every((c) => !!c && typeof c === "object" && (c as { delete?: unknown }).delete === true) ? t("删除背景信息") : t("改背景信息") }),
   sync_context: () => ({ kind: "ontology", kindLabel: t("本体"), name: t("同步背景信息") }),
   // 背景信息的唯一入口：团队记的与外部事件一起查（问到地区时写地区）
   find_context: (a) => ({ kind: "ontology", kindLabel: t("本体"), name: str(a.region) ? t("查「{region}」同期的背景信息", { region: str(a.region) }) : t("查背景信息") }),

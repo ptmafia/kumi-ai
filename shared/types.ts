@@ -453,7 +453,7 @@ export type RunGuard = {
   summarized?: boolean;
   askNudged?: boolean;
   /** count = 计数对不上分组结果；total = 合计 / 平均对不上读表的全表统计（稳定性审查 I2） */
-  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak";
+  toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak" | "phantomCard";
 };
 export type Workspace = {
   id: string;

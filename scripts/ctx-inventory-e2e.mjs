@@ -115,6 +115,7 @@ flow("以后把竞品价格也记进来", [
     relates: [{ field: "product", type: "product" }],
     feeds: ["chat", "upload", "sheets"],
     maintainer: "投放组",
+    custom: true,
   }),
   T("r4", "record_context", { type: "竞品价格", entries: [{ competitor: "C 品牌", product: "亚麻衬衫", price: 199, seen_on: addDays(lastMonday, 1) }, { competitor: "B 品牌", product: "风衣", price: 599, seen_on: addDays(lastMonday, 3) }] }),
   { text: "竞品价格建好了，记了两条。" },

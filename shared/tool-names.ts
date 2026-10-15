@@ -82,6 +82,7 @@ export const BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   // 背景信息（server/ontology/context/tools.ts；find_context 是查背景信息的唯一入口，外部事件也在里面）
   "define_context_type",
   "record_context",
+  "edit_context",
   "sync_context",
   "find_context",
 ]);

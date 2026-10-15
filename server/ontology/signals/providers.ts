@@ -113,6 +113,26 @@ const CITY_ALIASES: Record<string, string> = {
   马尼拉: "Manila", 多伦多: "Toronto", 温哥华: "Vancouver", 迪拜: "Dubai", 台北: "Taipei", 香港: "Hong Kong", 澳门: "Macau",
 };
 
+/** 日文写法（和中文简体不同的）→ 英文 */
+// i18n-ignore：地名
+const JA_CITY_ALIASES: Record<string, string> = { 東京: "Tokyo", 横浜: "Yokohama", 神戸: "Kobe", 福岡: "Fukuoka", 沖縄: "Okinawa", 那覇: "Naha", 釜山: "Busan", 台北: "Taipei", 香港: "Hong Kong" };
+
+/** 地名的规范写法（同一座城市的中文、日文、英文写法对成一个）：常见城市换成英文、小写 */
+export function regionKey(name: string): string {
+  const q = name.trim();
+  return (CITY_ALIASES[q] ?? JA_CITY_ALIASES[q] ?? q).toLowerCase();
+}
+
+/** 这个地名（任何一种写法）在这些话里出现过没有 */
+export function regionMentioned(name: string, texts: string[]): boolean {
+  const key = regionKey(name);
+  if (!key) return false;
+  const forms = new Set([name.trim().toLowerCase(), key]);
+  for (const [k, v] of [...Object.entries(CITY_ALIASES), ...Object.entries(JA_CITY_ALIASES)]) if (v.toLowerCase() === key) forms.add(k.toLowerCase());
+  const all = texts.join("\n").toLowerCase();
+  return [...forms].some((f) => f.length >= 2 && all.includes(f));
+}
+
 /** 国家代码 → 按语言的国家名（不访问网络） */
 export function countryName(code: string, language = "zh"): string {
   try {

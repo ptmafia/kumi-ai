@@ -5,7 +5,10 @@
 // - record_context（要确认，确认卡列出要记的每一条）：在对话里录入几条；来源记「对话录入」。
 // - sync_context（要确认）：从已连接的集成读一次（Google Sheets 的表格：第一行是表头；Notion 等的一页文档：整页文字记成一条），
 //   替换上次从同一来源同步的条目；只用读动作。
-// - find_context（只读）：按期间、对象、关键词找相关条目，附带主推商品库存、目标的实际值与达成率、策略。
+// - edit_context（要确认，确认卡写清每一条改前 / 改后，以及要删的条目）：改写、删除已有的条目（按 find_context / record_context 给的 id）。
+// - find_context（只读）：按期间、对象、关键词找相关条目，附带主推商品库存、目标的实际值与达成率、策略；同一类、同一时间段、
+//   同一关联的条目提示「可能重复」。
+// 出卡前按类型定义校验（可选值、类型、必填），不合法直接退回给模型、不出卡；单选写了显示名（「不低于」）也认。
 // 上传表格走已有的 preview_import / import_objects（背景信息就是团队维护的类型；没映射「来源」列时记上文件名）。
 import { type KumiTool, type ChordContext } from "../../engine/agent-types.ts";
 import { agentCfgOf } from "../../engine/agent-cfg.ts";
@@ -28,17 +31,20 @@ import { saveChangeSet } from "../change-set.ts";
 import { autoApply } from "../auto-apply.ts";
 import { canPublishOntology } from "../change-review.ts";
 import { loadInstanceRuntime } from "../catalog.ts";
-import { deleteObject, insertObject, queryObjects } from "../objects.ts";
+import { deleteObject, getObject, insertObject, queryObjects, updateObject } from "../objects.ts";
+import { normalizeProp } from "../normalize.ts";
 import { loadRuntime, type OntologyRuntime } from "../runtime.ts";
 import type { OntologyToolKit } from "../tools.ts";
 import type { ToolContext } from "../../engine/tools.ts";
 import { contextTemplateOf, contextTypeFromTemplate, CONTEXT_TEMPLATES, contextSourceProp } from "./templates.ts";
-import { contextPeriod, findContext, type GoalProgress } from "./retrieve.ts";
+import { contextPeriod, findContext, rowsOf, type GoalProgress } from "./retrieve.ts";
+import { similarTo, SIMILAR_TEXT } from "./similar.ts";
 import { txOf } from "../packs/build.ts";
 
 export const CONTEXT_TOOL_LABELS = {
   define_context_type: "新加一类背景信息",
   record_context: "记进背景信息",
+  edit_context: "改背景信息",
   sync_context: "同步背景信息",
   find_context: "查背景信息",
 } as const;
@@ -100,6 +106,73 @@ function valuesOf(t: ObjectTypeDef, entry: Record<string, unknown>): { value: Re
 }
 
 const cell = (v: unknown): string | number | null => (v === null || v === undefined || v === "" ? null : typeof v === "number" || typeof v === "string" ? v : typeof v === "boolean" ? String(v) : JSON.stringify(v));
+const emptyVal = (v: unknown) => v === undefined || v === null || (typeof v === "string" && v.trim() === "") || (Array.isArray(v) && !v.length);
+
+/** 单选 / 多选的可选值（给模型看）：值（显示名） */
+export function optionsText(p: Pick<PropertyDef, "options">): string {
+  return (p.options ?? []).map((o) => (o.label && o.label !== o.value ? `${o.value}（${o.label}）` : o.value)).join(" / ");
+}
+
+/** 一类背景信息的字段（给模型看：属性名、显示名、类型、必填、可选值）；「来源」自动记，不列 */
+export function fieldGuide(t: Pick<ObjectTypeDef, "properties">): { name: string; title: string; type: string; required?: true; options?: string }[] {
+  return t.properties
+    .filter((p) => !p.retired && p.name !== CONTEXT_SOURCE_PROP)
+    .map((p) => ({ name: p.name, title: p.title, type: p.type, ...(p.required ? { required: true as const } : {}), ...(p.options?.length ? { options: optionsText(p) } : {}) }));
+}
+const fieldsText = (t: Pick<ObjectTypeDef, "properties">) => fieldGuide(t).map((f) => `${f.title}（${f.name}${f.required ? "，必填" : ""}${f.options ? `，可选：${f.options}` : ""}）`).join("、");
+
+/** 单选 / 多选：写了显示名（「不低于」）、大小写不同时换成值 */
+function selectValue(p: PropertyDef, v: unknown): unknown {
+  if (!p.options?.length || (p.type !== "single_select" && p.type !== "multi_select")) return v;
+  const one = (x: unknown) => {
+    if (typeof x !== "string") return x;
+    const k = x.trim().toLowerCase();
+    const o = p.options!.find((o) => o.value.toLowerCase() === k) ?? p.options!.find((o) => (o.label ?? "").trim().toLowerCase() === k);
+    return o ? o.value : x;
+  };
+  return Array.isArray(v) ? v.map(one) : one(v);
+}
+
+/** 卡片上显示的值：单选写显示名 */
+function shown(p: PropertyDef | undefined, v: unknown): string | number | null {
+  if (p?.options?.length && typeof v === "string") return p.options.find((o) => o.value === v)?.label || v;
+  return cell(v);
+}
+
+/**
+ * 出卡前按类型定义检查一条（演示走查：「方向」填了「越高越好」，点了允许才退回，连出 3 张卡）：对不上的键、类型、可选值、必填。
+ * insert 检查必填都有；patch 只看写了的字段（必填的不能清空）。返回规范后的值（单选换成值）和问题。
+ */
+export function checkEntry(t: ObjectTypeDef, entry: Record<string, unknown>, mode: "insert" | "patch"): { value: Record<string, unknown>; unknown: string[]; problems: string[] } {
+  const { value, unknown } = valuesOf(t, entry);
+  delete value[CONTEXT_SOURCE_PROP];
+  const problems: string[] = [];
+  for (const [k, raw] of Object.entries(value)) {
+    const p = t.properties.find((x) => x.name === k)!;
+    const v = selectValue(p, raw);
+    value[k] = v;
+    if (emptyVal(v)) {
+      if (mode === "patch" && p.required) problems.push(`「${p.title}」是必填的，不能清空`);
+      continue;
+    }
+    try {
+      normalizeProp(p, v);
+    } catch (e) {
+      problems.push(`${zh(e)}${p.options?.length ? `（可选：${optionsText(p)}）` : ""}`);
+    }
+  }
+  if (mode === "insert") for (const p of t.properties.filter((x) => !x.retired && x.required && x.name !== CONTEXT_SOURCE_PROP)) if (emptyVal(value[p.name])) problems.push(`缺「${p.title}」`);
+  return { value, unknown, problems };
+}
+
+/** 一条已有条目的简述（确认卡上「要删的」写它；最多 200 字） */
+function entryBrief(t: ObjectTypeDef, r: Record<string, unknown>): string {
+  return t.properties
+    .filter((p) => !p.retired && p.name !== CONTEXT_SOURCE_PROP && !emptyVal(r[p.name]))
+    .map((p) => `${p.title}：${String(shown(p, r[p.name]) ?? "")}`)
+    .join("；")
+    .slice(0, 200);
+}
 
 /** 「对话录入 · 10/15」：来源写清怎么来的 */
 function chatSource(): string {
@@ -117,8 +190,11 @@ const fieldParam = Type.Object({
   required: Type.Optional(Type.Boolean()),
   options: Type.Optional(Type.Array(Type.String(), { description: "单选的选项", maxItems: 20 })),
 });
+/** 内置模板一览（给模型看：id = 显示名，常见叫法） */
+const TEMPLATE_GUIDE = CONTEXT_TEMPLATES.map((t) => `${t.id} =「${translate("zh", t.title)}」（${t.synonyms.slice(0, 4).join("、")}）`).join("；");
 const defineParams = Type.Object({
-  template: Type.Optional(Type.String({ description: `内置示例模板：${CONTEXT_TEMPLATES.map((t) => t.id).join(" / ")}。用模板时其余参数都可以不写` })),
+  template: Type.Optional(Type.String({ description: `内置模板（用户的说法接近其中一个就用它，不要自己写同一类）：${TEMPLATE_GUIDE}。用模板时其余参数都可以不写` })),
+  custom: Type.Optional(Type.Boolean({ description: "自己写的一类和某个内置模板名字相近、但确实是另一类东西时写 true（例如「竞品价格」不是「竞品动态」）；默认会先退回、建议用模板" })),
   name: Type.Optional(Type.String({ description: "类型名（小写英文、下划线，例如 competitor_price）；用模板时不写" })),
   title: Type.Optional(Type.String({ description: "显示名，例如「竞品价格」" })),
   description: Type.Optional(Type.String({ description: "一句话说明这类信息是什么" })),
@@ -135,6 +211,22 @@ const defineParams = Type.Object({
   defaultMargin: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99, description: "利润与成本模板：平均毛利率（0–1，例如 0.45），给了就同时加「毛利 ROAS」指标" })),
 });
 type DefineArgs = Static<typeof defineParams>;
+
+/**
+ * 自己写的一类和哪个内置模板对上：strong = 类型名就是模板的名字 / id，或显示名就是模板的显示名 / 常见叫法；
+ * 否则显示名、类型名里含模板的常见叫法（两个字以上）算接近。都没有返回 null
+ */
+export function templateFor(a: { name?: string; title?: string }): { tpl: (typeof CONTEXT_TEMPLATES)[number]; strong: boolean } | null {
+  const n = String(a.name ?? "").trim().toLowerCase();
+  const title = String(a.title ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  const names = (t: (typeof CONTEXT_TEMPLATES)[number]) => [...(["zh", "en", "ja"] as const).map((l) => translate(l, t.title)), ...t.synonyms].map((x) => x.toLowerCase().replace(/\s+/g, ""));
+  for (const t of CONTEXT_TEMPLATES) if ((n && (n === t.name || n === t.id)) || (title && names(t).includes(title))) return { tpl: t, strong: true };
+  for (const t of CONTEXT_TEMPLATES) {
+    const words = names(t).filter((w) => w.length >= 2);
+    if (words.some((w) => (title && title.includes(w)) || (n && /^[a-z]/.test(w) && n.includes(w.replace(/[^a-z0-9]/g, "_"))))) return { tpl: t, strong: false };
+  }
+  return null;
+}
 
 /** 定义 → 要提交的变更（新类型 + 可能的新指标） */
 async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes: Record<string, unknown>[]; type: ObjectTypeDef; coreId: string }> {
@@ -155,6 +247,16 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
     if (a.title) type.title = a.title;
     if (a.usage) type.context!.usage = a.usage;
   } else {
+    // 用户的说法接近内置模板（「策略原则」「毛利率」）：建议用模板（演示走查：自己建了 strategy、unit_economics，「毛利 ROAS」没加上）
+    const tpl = templateFor(a);
+    if (tpl && (tpl.strong || a.custom !== true)) {
+      const tt = translate(locale, tpl.tpl.title);
+      throw new CallRefused(
+        tpl.strong
+          ? `没出确认卡：「${a.title || a.name}」就是内置模板「${tt}」：改用 template: "${tpl.tpl.id}"（其余参数不用写${tpl.tpl.id === "unit_economics" ? "；用户说了平均毛利率就带 defaultMargin，会同时加「毛利 ROAS」" : ""}）。`
+          : `没出确认卡：「${a.title || a.name}」和内置模板「${tt}」（${tpl.tpl.id}）很接近：是同一类就改用 template: "${tpl.tpl.id}"；确实是另一类东西，再调时带 custom: true。`,
+      );
+    }
     if (!a.name || !ONTO_NAME.test(a.name)) throw new CallRefused("name 要写小写英文、数字、下划线（以字母开头，最多 40 个字符），例如 competitor_price。");
     if (!a.title?.trim() || !a.description?.trim() || !a.usage?.trim()) throw new CallRefused("自定义的一类要写 title、description（是什么）和 usage（Kumi 什么时候用它）。");
     if (!a.fields?.length) throw new CallRefused("自定义的一类要写 fields（至少一个字段）。");
@@ -228,9 +330,76 @@ async function defineChanges(tc: ToolContext, a: DefineArgs): Promise<{ changes:
 
 const recordParams = Type.Object({
   type: Type.String({ description: "背景信息的类型名（或显示名）" }),
-  entries: Type.Array(Type.Record(Type.String(), Type.Unknown()), { minItems: 1, maxItems: RECORD_MAX, description: "要记的条目：属性名（或显示名）→ 值；日期写 YYYY-MM-DD；不写「来源」" }),
+  entries: Type.Array(Type.Record(Type.String(), Type.Unknown()), { minItems: 1, maxItems: RECORD_MAX, description: "要记的条目：属性名（或显示名）→ 值；日期写 YYYY-MM-DD；单选只能写可选值（值或显示名）；不写「来源」" }),
+  keepBoth: Type.Optional(Type.Boolean({ description: "已有类似条目、用户说两条都留时才写 true（默认会先退回，让你问用户要不要替换）" })),
 });
 type RecordArgs = Static<typeof recordParams>;
+
+// ---------------------------------------------------------------- edit_context
+
+const editParams = Type.Object({
+  changes: Type.Array(
+    Type.Object({
+      id: Type.String({ description: "条目的 id：find_context 结果 entries 里的 id，或 record_context 结果里的 id" }),
+      set: Type.Optional(Type.Record(Type.String(), Type.Unknown(), { description: "改写：属性名（或显示名）→ 新值；写 null 清空（必填的不能清空）；单选只能写可选值" })),
+      delete: Type.Optional(Type.Boolean({ description: "true = 删掉这一条" })),
+    }),
+    { minItems: 1, maxItems: RECORD_MAX },
+  ),
+});
+type EditArgs = Static<typeof editParams>;
+type EditItem = { oid: string; type: ObjectTypeDef & { ontologyId: string }; title: string; before: Record<string, unknown>; patch: Record<string, unknown> | null };
+
+/** 改 / 删之前核对：条目在、是背景信息、能编辑、改的值合法、确实有变化；有问题就退回（不出卡） */
+async function planEdit(tc: ToolContext, a: EditArgs): Promise<EditItem[]> {
+  const changes = Array.isArray(a.changes) ? a.changes.slice(0, RECORD_MAX) : [];
+  if (!changes.length) throw new CallRefused("changes 是空的：至少写一条（id + set 或 delete: true）。");
+  const rt = await runtimeOf(tc).catch((e) => {
+    throw new CallRefused(zh(e));
+  });
+  const irt = await loadInstanceRuntime(tc.ctx.workspaceId);
+  const items: EditItem[] = [];
+  const bad: string[] = [];
+  const seen = new Set<string>();
+  for (const [i, c] of changes.entries()) {
+    const n = `第 ${i + 1} 条`;
+    const oid = String(c?.id ?? "").trim();
+    if (!oid || seen.has(oid)) {
+      bad.push(oid ? `${n}和前面的 id 重复` : `${n}没写 id`);
+      continue;
+    }
+    seen.add(oid);
+    const rec = await getObject(asUser(tc.ctx), irt, oid).catch(() => null);
+    const t = rec ? [...rt.types.values()].find((x) => x.name === rec._type && isContextType(x)) : undefined;
+    if (!rec || !t) {
+      bad.push(`${n}：找不到背景信息条目「${oid.slice(0, 60)}」（先用 find_context 查到它的 id）`);
+      continue;
+    }
+    await assertEditable(tc, t);
+    const title = String(rec[t.titleProperty] ?? "").slice(0, 80) || t.title;
+    if (c.delete === true) {
+      if (c.set && Object.keys(c.set).length) bad.push(`${n}：同一条不能既改又删，选一个`);
+      else items.push({ oid, type: t, title, before: rec, patch: null });
+      continue;
+    }
+    if (t.context?.kind === "signal") {
+      bad.push(`${n}：「${title}」是自动采集的外部事件，只能删（delete: true），不能改`);
+      continue;
+    }
+    if (!c.set || !Object.keys(c.set).length) {
+      bad.push(`${n}：要改就写 set（字段 → 新值），要删就写 delete: true`);
+      continue;
+    }
+    const { value, unknown, problems } = checkEntry(t, c.set, "patch");
+    if (unknown.length) bad.push(`${n}的 ${unknown.join("、")} 对不上「${t.title}」的字段（${fieldsText(t)}）`);
+    problems.forEach((p) => bad.push(`${n}：${p}`));
+    const patch = Object.fromEntries(Object.entries(value).filter(([k, v]) => JSON.stringify(emptyVal(v) ? null : v) !== JSON.stringify(emptyVal(rec[k]) ? null : rec[k])));
+    if (!unknown.length && !problems.length && !Object.keys(patch).length) bad.push(`${n}：「${title}」和现在一样，没有要改的`);
+    else items.push({ oid, type: t, title, before: rec, patch });
+  }
+  if (bad.length) throw new CallRefused(`没出确认卡：${bad.join("；")}。按原因改好再调。`);
+  return items;
+}
 
 // ---------------------------------------------------------------- sync_context
 
@@ -389,7 +558,8 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       "查背景信息（唯一的入口）：团队记下的（代言人档期、季节主题、本月主推、目标与 KPI、策略与原则、利润与成本、竞品动态、决策记录，以及用户新加的各类）" +
       "和外部事件（天气、节假日、新闻 / X 热点、地区事件，带出处链接）。按期间（团队条目往前多看 14 天）、提到的对象（广告活动会展开成它的主推商品和品类）、地区（region）、关键词找相关条目；" +
       "附带这些活动主推商品现在的库存、进行中目标的实际值 / 达成率 / 差距、要遵守的策略，以及期间里的大促时段；weather: true 时附这个地区每天的天气（实时查）。" +
-      "用户问「为什么」（ROAS / 转化 / 花费为什么变了，「上周东京为什么转化低」）、「该怎么调」「离目标还差多少」时，先用 compute_metric 算出数，再用同一段期间调它。回答里引用条目时照 cite 写（含来源、日期、出处链接）；外部事件只说「可能有关」；没有相关条目就说没有记录，不推测、不编。",
+      "用户问「为什么」（ROAS / 转化 / 花费为什么变了，「上周东京为什么转化低」）、「该怎么调」「离目标还差多少」时，先用 compute_metric 算出数，再用同一段期间调它。回答里引用条目时照 cite 写（含来源、日期、出处链接）；外部事件只说「可能有关」；没有相关条目就说没有记录，不推测、不编。" +
+      "结果里每条带 id（改写、删除用 edit_context）；types 里写了单选字段的可选值；possibleDuplicates 是可能重复的条目。",
     parameters: findParams,
     executionMode: "sequential",
     async execute(_id: string, p: FindArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -411,18 +581,28 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       return kit.textResult({
         ...(period ? { period } : {}),
         ...(p.region ? { region: p.region } : {}),
-        entries: r.entries.map((e) => ({ type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), ...(e.source.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), why: e.why, cite: e.cite })),
+        entries: r.entries.map((e) => ({ id: e.id, type: e.typeTitle, kind: e.kind, title: e.title, fields: e.fields, ...(e.time ? { time: e.time } : {}), ...(e.relates ? { relates: e.relates } : {}), ...(e.source.url ? { source: { name: e.source.label, url: e.source.url } } : {}), ...(e.external ? { external: true } : {}), why: e.why, cite: e.cite })),
         ...extras,
         ...(external ? { untrusted: UNTRUSTED_NOTE } : {}),
         ...(r.goals.length ? { goals: r.goals.map(goalLine) } : {}),
         ...(r.stockNotes.length ? { stock: r.stockNotes, stockThreshold: r.stock?.threshold } : {}),
-        types: r.types.map((x) => ({ type: x.title, kind: x.kind, entries: x.count, usage: x.usage })),
+        // 单选字段的可选值（record_context / edit_context 只能写这些值，演示走查：「方向」填了「越高越好」）
+        types: r.types.map((x) => {
+          const def = rt.types.get(x.name);
+          const options = def && x.kind !== "signal" ? Object.fromEntries(fieldGuide(def).filter((f) => f.options).map((f) => [f.title, f.options!])) : {};
+          return { type: x.title, kind: x.kind, entries: x.count, usage: x.usage, ...(Object.keys(options).length ? { options } : {}) };
+        }),
+        ...(r.duplicates.length ? { possibleDuplicates: r.duplicates.map((d) => ({ type: d.typeTitle, why: d.why, entries: d.entries })) } : {}),
         ...(r.errors.length ? { errors: r.errors } : {}),
         answerNotes: [
           "引用背景信息时照 cite 原样写（「…」（类别，日期；来源：…）），不改日期、不补没写的细节；没有命中的类别就说「没有这段时间的记录」。",
           "解释原因时把「数据显示」（compute_metric 算出的）和「可能的原因」（这里的条目、库存）分开写；条目只说明同时发生了什么，不要说成已经证实的因果。",
           ...(r.stockNotes.length ? ["主推商品缺货 / 库存低要在回答里点明（「库存都没了还在投」），并建议先补货或暂停对应活动；暂停要用户确认。"] : []),
           ...(r.goals.length ? ["目标对比照 goals 里的实际值、达成率和差距写，不要自己重算。"] : []),
+          ...(r.duplicates.length
+            ? ["possibleDuplicates 里的几条可能重复（同一类、同一时间段、同一关联，或同一条的中日两版）：回答里同一件事只引一条，不要当成两件事；并告诉用户、问要不要删掉多余的（用户同意后用 edit_context 删，确认卡会列出要删的条目）。"]
+            : []),
+          "只引用这里的条目、工具结果和用户在对话里说过的话；没有依据的事（门店在哪、之前定过什么规矩、哪几条天气）不要说。",
           ...(strategies.length ? [`给建议必须符合这些策略：${strategies.map((s) => `「${s.title}」`).join("、")}；有冲突的建议不要提，或者明确指出和哪条策略冲突。`] : []),
         ],
       });
@@ -442,9 +622,9 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     name: "define_context_type",
     label: CONTEXT_TOOL_LABELS.define_context_type,
     description:
-      "新加一类背景信息（用户说「以后把 X 也记进来」「这类信息也要考虑」时用）：内置示例模板 template = " +
-      CONTEXT_TEMPLATES.map((x) => x.id).join(" / ") +
-      "；别的（竞品价格、KOL 合作、门店活动、客服投诉热点……）自己写 name、title、description、usage（Kumi 什么时候用它）、fields、时间字段（timeFrom / timeTo）、关联（relates：哪个字段写的是商品 / 广告活动）、录入方式（feeds）、谁维护（maintainer）。" +
+      "新加一类背景信息（用户说「以后把 X 也记进来」「这类信息也要考虑」时用）。先看内置模板，用户的说法接近其中一个就用 template（不要自己写同名的一类；「毛利 ROAS」只有用 unit_economics 模板并带 defaultMargin 才会加）：" +
+      TEMPLATE_GUIDE +
+      "。别的（竞品价格、KOL 合作、门店活动、客服投诉热点……）自己写 name、title、description、usage（Kumi 什么时候用它）、fields、时间字段（timeFrom / timeTo）、关联（relates：哪个字段写的是商品 / 广告活动）、录入方式（feeds）、谁维护（maintainer）。" +
       "要用户确认（确认卡是本体变更清单），建在公共本体里、确认后马上能记。字段一律不放个人信息（手机号、邮箱、顾客姓名）。建好后告诉用户三种录入方式：在对话里说、上传表格、从 Google Sheets 同步。",
     parameters: defineParams,
     executionMode: "sequential",
@@ -472,7 +652,8 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       }
       void id;
       return kit.textResult({
-        type: { name: type.name, title: type.title, kind: type.context!.kind, usage: type.context!.usage, fields: type.properties.map((x) => ({ name: x.name, title: x.title, type: x.type })) },
+        // 字段带必填与单选的可选值：之后 record_context 只能写这些值
+        type: { name: type.name, title: type.title, kind: type.context!.kind, usage: type.context!.usage, fields: fieldGuide(type) },
         published,
         ...(pendingNote ? { pending: pendingNote } : {}),
         next: published
@@ -501,15 +682,27 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     if (!entries.length) throw new CallRefused("entries 是空的：至少写一条。");
     const rows: { label: string; before: null; after: string | number | null }[] = [];
     const bad: string[] = [];
-    entries.forEach((e, i) => {
-      const { value, unknown } = valuesOf(t, e);
-      if (unknown.length) bad.push(`第 ${i + 1} 条的 ${unknown.join("、")}`);
-      for (const p of t.properties.filter((x) => !x.retired && x.name !== CONTEXT_SOURCE_PROP)) {
-        if (p.required && (value[p.name] === undefined || value[p.name] === null || value[p.name] === "")) bad.push(`第 ${i + 1} 条缺「${p.title}」`);
-        if (value[p.name] !== undefined && value[p.name] !== null && value[p.name] !== "") rows.push({ label: `${entries.length > 1 ? `#${i + 1} · ` : ""}${p.title}`.slice(0, 80), before: null, after: cell(value[p.name]) });
-      }
+    const checked = entries.map((e, i) => {
+      const r = checkEntry(t, e, "insert");
+      if (r.unknown.length) bad.push(`第 ${i + 1} 条的 ${r.unknown.join("、")}`);
+      r.problems.forEach((x) => bad.push(`第 ${i + 1} 条${x.startsWith("缺") ? "" : "："}${x}`));
+      for (const p of t.properties.filter((x) => !x.retired && x.name !== CONTEXT_SOURCE_PROP))
+        if (!emptyVal(r.value[p.name])) rows.push({ label: `${entries.length > 1 ? `#${i + 1} · ` : ""}${p.title}`.slice(0, 80), before: null, after: shown(p, r.value[p.name]) });
+      return r.value;
     });
-    if (bad.length) throw new CallRefused(`没出确认卡：${bad.join("；")}。「${t.title}」的字段是 ${t.properties.filter((x) => !x.retired && x.name !== CONTEXT_SOURCE_PROP).map((x) => `${x.title}（${x.name}${x.required ? "，必填" : ""}）`).join("、")}；按字段改好再调。`);
+    if (bad.length) throw new CallRefused(`没出确认卡：${bad.join("；")}。「${t.title}」的字段是 ${fieldsText(t)}；按字段改好再调。`);
+    // 已有类似条目（同一时间段、同一关联……）：先问用户要不要替换，不悄悄并存（演示走查：中日两版并存，被重复引用）
+    if (a.keepBoth !== true) {
+      const { rows: existing } = await rowsOf(asUser(tc.ctx), rt, t).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      const dup: string[] = [];
+      checked.forEach((v, i) => {
+        for (const s of similarTo(t, existing, v)) dup.push(`第 ${i + 1} 条和已有的「${String(s.row[t.titleProperty] ?? "").slice(0, 60)}」（id ${String(s.row._oid)}；${SIMILAR_TEXT[s.reason]}）`);
+      });
+      if (dup.length)
+        throw new CallRefused(
+          `没出确认卡：已有类似条目——${dup.slice(0, 5).join("；")}。先问用户「已有类似条目，要替换吗」：要替换就用 edit_context 改那一条（或删掉它再记）；用户说两条都留，再调 record_context 并带 keepBoth: true。`,
+        );
+    }
     return {
       component: "diff",
       data: { rows: rows.slice(0, 60), ontologyAction: { name: "record_context", title: CONTEXT_TOOL_LABELS.record_context, op: "create", typeTitle: t.title, object: null, linksAdded: [], linksRemoved: [], warnings: [] } },
@@ -525,7 +718,8 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
     label: CONTEXT_TOOL_LABELS.record_context,
     description:
       "把用户在对话里说的背景信息记进对应的一类（例如「代言人张三的档期到 10 月 10 日结束」→ 代言人；「A 品牌风衣降到 599」→ 竞品价格）。" +
-      "要用户确认（确认卡列出每一条要记的字段）。键写属性名或显示名，日期写 YYYY-MM-DD，不写「来源」（自动记成对话录入）。一次最多 20 条，更多的请用户上传表格。没有合适的一类时先 define_context_type。",
+      "要用户确认（确认卡列出每一条要记的字段）。键写属性名或显示名，日期写 YYYY-MM-DD，单选只能写可选值（可选值见 find_context 结果 types 里的 fields，或退回说明里的「可选：…」），不写「来源」（自动记成对话录入）。" +
+      "出卡前按字段定义检查，不合法、或已有类似条目（同一时间段、同一关联）时不出卡、退回原因。一次最多 20 条，更多的请用户上传表格。改写、删除已有的条目用 edit_context，不要再记一条。没有合适的一类时先 define_context_type。",
     parameters: recordParams,
     executionMode: "sequential",
     async execute(_id: string, p: RecordArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
@@ -541,7 +735,7 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
       const done: { id: string; title: string }[] = [];
       const errors: string[] = [];
       for (const [i, e] of p.entries.slice(0, RECORD_MAX).entries()) {
-        const { value } = valuesOf(ty, e);
+        const { value } = checkEntry(ty, e, "insert");
         try {
           const r = await insertObject(asUser(t.ctx), irt, ty.name, { ...value, [CONTEXT_SOURCE_PROP]: chatSource() });
           done.push({ id: String(r.object._oid), title: String(value[ty.titleProperty] ?? "") });
@@ -549,7 +743,93 @@ export async function compileContextTools(tc: ToolContext, kit: OntologyToolKit)
           errors.push(`第 ${i + 1} 条：${zh(err)}`);
         }
       }
-      return kit.textResult({ type: ty.title, recorded: done.length, entries: done.map((d) => d.title), ...(errors.length ? { errors } : {}), note: `记进了「${ty.title}」${done.length} 条（来源：对话录入）。之后解释原因、给建议时会按时间和关联引用它们。` });
+      return kit.textResult({ type: ty.title, recorded: done.length, entries: done, ...(errors.length ? { errors } : {}), note: `记进了「${ty.title}」${done.length} 条（来源：对话录入）。之后解释原因、给建议时会按时间和关联引用它们；要改、要删用 edit_context（带上面的 id）。` });
+    },
+  } as unknown as KumiTool<ToolContext>);
+
+  // —— edit_context ——
+  tc.approvalPolicy.set("edit_context", () => true);
+  kit.markIdempotent(tc, "edit_context", false);
+  tc.previews.set("edit_context", async (raw: unknown): Promise<PreviewView> => {
+    const items = await planEdit(tc, (raw ?? {}) as EditArgs).catch((e) => {
+      throw e instanceof CallRefused ? e : new CallRefused(zh(e));
+    });
+    const multi = items.length > 1;
+    const rows: { label: string; before: string | number | null; after: string | number | null }[] = [];
+    for (const [i, it] of items.entries()) {
+      const head = `${multi ? `#${i + 1} · ` : ""}「${it.title}」`;
+      if (!it.patch) {
+        // 要删的条目：改前写这条的内容，改后空着
+        rows.push({ label: `${head} · ${translate(localeOf(tc), msg("删除"))}`.slice(0, 80), before: entryBrief(it.type, it.before), after: null });
+        continue;
+      }
+      for (const [k, v] of Object.entries(it.patch)) {
+        const p = it.type.properties.find((x) => x.name === k);
+        rows.push({ label: `${head} · ${p?.title ?? k}`.slice(0, 80), before: shown(p, it.before[k]), after: emptyVal(v) ? null : shown(p, v) });
+      }
+    }
+    const deletes = items.filter((x) => !x.patch);
+    const types = [...new Set(items.map((x) => x.type.title))];
+    return {
+      component: "diff",
+      data: {
+        rows: rows.slice(0, 60),
+        ontologyAction: {
+          name: "edit_context",
+          title: CONTEXT_TOOL_LABELS.edit_context,
+          op: deletes.length === items.length ? "delete" : "update",
+          typeTitle: types.join("、"),
+          object: items.length === 1 ? { _oid: items[0].oid, title: items[0].title } : null,
+          linksAdded: [],
+          linksRemoved: [],
+          warnings: deletes.length && items.length > 1 ? [{ message: msg("会删除 {n} 条：{titles}"), params: { n: deletes.length, titles: deletes.map((d) => `「${d.title}」`).join("、") } }] : [],
+        },
+      },
+      impact: [],
+      editable: [],
+      schema: editParams as unknown as Record<string, unknown>,
+      fields: {},
+      warnings: [],
+    };
+  });
+  tools.push({
+    name: "edit_context",
+    label: CONTEXT_TOOL_LABELS.edit_context,
+    description:
+      "改写或删除已有的背景信息条目（用户说「把本月主推改成…」「那条记错了，删掉」「这两条重复了，留中文那条」时用）：changes 每一项写条目的 id（find_context 结果 entries 里的 id、record_context 结果里的 id），" +
+      "改写写 set（字段 → 新值，null 清空），删除写 delete: true；一次最多 20 条。要用户确认：确认卡写清每一条改前、改后，以及要删的条目。出卡前按字段定义检查（可选值、类型、必填），不合法不出卡、退回原因。" +
+      "不知道 id 时先用 find_context 查。不要为了「改」再用 record_context 记一条新的。",
+    parameters: editParams,
+    executionMode: "sequential",
+    async execute(_id: string, p: EditArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
+      await kit.check(t, context);
+      if (await isEvalSession(t)) fail(403, "评估运行：写操作不执行。不要重试，直接说明你本来要做什么。");
+      let items: EditItem[];
+      try {
+        items = await planEdit(t, p);
+      } catch (e) {
+        // i18n-ignore：给模型看的工具错误
+        throw new Error(e instanceof CallRefused ? e.message : zh(e));
+      }
+      const irt = await loadInstanceRuntime(t.ctx.workspaceId);
+      const updated: string[] = [];
+      const deleted: string[] = [];
+      const errors: string[] = [];
+      for (const [i, it] of items.entries()) {
+        try {
+          if (!it.patch) {
+            if (await deleteObject(asUser(t.ctx), irt, it.oid, "user")) deleted.push(it.title);
+            else errors.push(`第 ${i + 1} 条：「${it.title}」已经被删了`);
+          } else {
+            const patch = Object.fromEntries(Object.entries(it.patch).map(([k, v]) => [k, emptyVal(v) ? null : v]));
+            await updateObject(asUser(t.ctx), irt, it.oid, patch);
+            updated.push(it.title);
+          }
+        } catch (err) {
+          errors.push(`第 ${i + 1} 条：${zh(err)}`);
+        }
+      }
+      return kit.textResult({ updated, deleted, ...(errors.length ? { errors } : {}), note: `改了 ${updated.length} 条、删了 ${deleted.length} 条。照这里的结果告诉用户，不要说成别的。` });
     },
   } as unknown as KumiTool<ToolContext>);
 

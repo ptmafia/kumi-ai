@@ -180,7 +180,7 @@ const dict: Record<string, string> = {
   "在售、开了库存跟踪的款式里，现在还有货、但可售数量不高于低库存阈值（本体设置，默认 5）的有几款（实时）。": "How many active, inventory-tracked variants are still in stock but at or below the low stock threshold (ontology setting, default 5) now (live).",
   "商品与库存要 read_products 权限；库存是现在的数，不能按历史日期查；没开库存跟踪的款式数量恒为 0，不算缺货。": "Products and stock need the read_products permission; stock is the current number and can't be queried for past dates; untracked variants always show 0 and don't count as out of stock.",
   "背景信息": "Background info",
-  "对象类型里标了「背景信息」的是团队记下的定性信息（代言人、季节主题、目标、策略、竞品、决策……）：解释原因、给建议、对目标前用 find_context 查，引用时写来源和日期；建议要符合「策略与原则」，冲突的要指出；没有相关记录就照实说，不推测。用户说「以后把 X 也记进来」时用 define_context_type 新加一类，说了具体的事就用 record_context 记。": "Object types marked \"background info\" hold qualitative information the team has recorded (spokespeople, seasonal themes, goals, strategy, competitors, decisions…): look them up with find_context before explaining causes, giving suggestions or comparing against goals, and cite the source and date; suggestions must follow \"Strategy & principles\" and any conflict must be called out; if nothing relevant is recorded, say so instead of guessing. When the user says \"also record X from now on\", add a kind with define_context_type; when they state specific facts, record them with record_context.",
+  "对象类型里标了「背景信息」的是团队记下的定性信息（代言人、季节主题、目标、策略、竞品、决策……）：解释原因、给建议、对目标前用 find_context 查，引用时写来源和日期；建议要符合「策略与原则」，冲突的要指出；没有相关记录就照实说，不推测。只引用工具结果、背景条目和用户在这个对话里说过的话，没有依据的事（「按你之前定的规矩」、门店在哪、哪几条天气）不要说。用户说「以后把 X 也记进来」时用 define_context_type 新加一类（说法接近内置模板的就用模板），说了具体的事就用 record_context 记，要改、要删已有的条目用 edit_context。": "Object types marked \"background info\" hold qualitative information the team has recorded (spokespeople, seasonal themes, goals, strategy, competitors, decisions…): look them up with find_context before explaining causes, giving suggestions or comparing against goals, and cite the source and date; suggestions must follow \"Strategy & principles\" and any conflict must be called out; if nothing relevant is recorded, say so instead of guessing. Only cite what the tool results, the background entries and the user's own messages in this conversation say; do not state anything without a basis (\"per the rule you set earlier\", where the stores are, which weather events). When the user says \"also record X from now on\", add a kind with define_context_type (use the built-in template when the wording is close to one); when they state specific facts, record them with record_context; to change or delete existing entries, use edit_context.",
   "link-verb::推的是": "link-verb::promotes",
   "link-verb::被推广于": "link-verb::is promoted by",
   "落地页是商品页时，按网址里的商品链接名自动对应到 Shopify 商品；这样就知道广告活动推的是哪件商品、现在有没有货。": "When the landing page is a product page, it's matched to the Shopify product automatically by the product handle in the URL, so you can see which product a campaign pushes and whether it's in stock.",
@@ -205,5 +205,8 @@ const dict: Record<string, string> = {
   "，现在的库存取不到": "; current stock unavailable",
   "，现在可售 {n} 件": "; {n} available now",
   "只盯这件{type}：「{title}」（链接名 {key}）": "Watching only this {type}: \"{title}\" (handle {key})",
+  "删除背景信息": "Delete background info",
+  "改背景信息": "Edit background info",
+  "会删除 {n} 条：{titles}": "Will delete {n} entries: {titles}",
 };
 export default dict;

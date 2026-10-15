@@ -44,7 +44,7 @@ export function guardNotices(guard: { reminded?: boolean; remindedFail?: boolean
   const out: string[] = [];
   if (guard.askNudged) out.push(NOTICE_ASK);
   if (guard.toolNudged === "intent" || guard.toolNudged === "confirm" || guard.toolNudged === "fetch") out.push(NOTICE_TOOL);
-  else if (guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "cardText" || guard.toolNudged === "leak" || guard.toolNudged === "count" || guard.toolNudged === "total") out.push(NOTICE_REWRITE);
+  else if (guard.toolNudged === "grounding" || guard.toolNudged === "copyRule" || guard.toolNudged === "cardText" || guard.toolNudged === "leak" || guard.toolNudged === "count" || guard.toolNudged === "total" || guard.toolNudged === "phantomCard") out.push(NOTICE_REWRITE);
   else if (guard.toolNudged === "swallowed" || guard.toolNudged === "markup") out.push(NOTICE_SWALLOWED);
   if (guard.reminded) out.push(NOTICE_REMIND);
   if (guard.remindedFail) out.push(NOTICE_REMIND_FAIL);
@@ -108,7 +108,13 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts; phantomCard: Texts } = {
+  // 回答说「下面这张确认卡」，这一轮却没有出卡（演示走查 2026-10-15：说卡里列了要删的旧条目，其实没调任何工具）
+  phantomCard: {
+    zh: "（提醒：回答里说「下面这张确认卡」「点允许」，但这一轮没有发出要确认的调用，用户看不到任何确认卡。要改、要删、要记的话，现在就调用对应的工具（例如 edit_context、record_context），确认卡由系统弹出；不需要的话，重写回答，删掉关于确认卡的说法。只说工具结果和用户说过的话里有的事。）",
+    en: "(Reminder: the answer mentions a confirmation card below or asks the user to click Allow, but this turn made no call that needs confirmation, so the user sees no card. If something should be changed, deleted or recorded, call the matching tool now (for example edit_context or record_context) and the system will show the card; otherwise rewrite the answer without the claims about a card. Only state what the tool results or the user's own messages say.)",
+    ja: "（リマインダー：回答で「下の確認カード」「許可を押して」と書いていますが、このターンでは確認が必要な呼び出しをしておらず、ユーザーには確認カードが表示されていません。変更・削除・記録が必要なら、今すぐ対応するツール（edit_context、record_context など）を呼んでください。確認カードはシステムが出します。不要なら、確認カードについての記述を消して回答を書き直してください。ツールの結果とユーザー自身の発言にあることだけを書いてください。）",
+  },
   // 正文里关于卡片上某个对象的数和卡片不一致、卡片没取到数的对象正文却给了数、合计不是算出来的数、问「最差 3 个」卡片却写 Top 7（2026-10-14 走查 P0-2、复测 13）
   cardText: {
     zh: "（提醒：回答正文和卡片对不上：正文里某个对象的数字不是卡片上这一行的数，或者卡片上这一行没取到数（显示「—」）正文却给了数，或者合计不是工具算出的数，或者卡片写的个数和用户问的个数不一样。请重写回答：每个对象的数字只照卡片上那一行写；卡片上没取到数的对象写「这次没取到」；合计只用工具结果里的合计（不要自己加）；用户问几个就给几个，第一句直接列出来。卡片本身有错时先用同一个标题重新调用 show_card。只输出重写后的回答。）",

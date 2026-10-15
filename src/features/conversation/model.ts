@@ -35,6 +35,7 @@ import { isFinalBlockText, reusedStepOf } from "../../../shared/run-guard";
 import { isAbortedToolResult } from "../../../shared/harness-result.ts";
 import { isHiddenMessage, messageDurationMs } from "./messageMeta";
 import { TASK_TITLE_TOOL, taskTitleOf, type TaskTitle } from "../../../shared/final-answer";
+import { supersededAborted } from "../../../shared/aborted-answer.ts";
 
 export { INTERRUPTED_TEXT, interruptedText } from "./runState";
 
@@ -246,9 +247,11 @@ export function buildTurns(input: BuildInput): Turn[] {
     else t.items.push({ type: "steps", id: nextId("steps"), steps: [step] });
   };
 
+  // 运行被接管 / 重试后重新生成了回答：同一运行里中断的半截收起（稳定性审查 I3；会话详情 session-read.ts 用同一个函数，运行中也一致）
+  const abortedHidden = supersededAborted(messages);
   for (const m of messages) {
     // 只给模型看的条目（kumi.hidden、display:false 的说明）不渲染（服务端读详情时已过滤，这里兜底）
-    if (isHiddenMessage(m)) continue;
+    if (isHiddenMessage(m) || abortedHidden.get(m.id) === "all") continue;
     if (m.role === "user") {
       const parts = splitUserContent(m.content || textOf(m));
       turns.push({
@@ -297,7 +300,7 @@ export function buildTurns(input: BuildInput): Turn[] {
     if (!t.runId && m.runId) t.runId = m.runId;
     if (m.role === "assistant") {
       const ts = (m.data?.timestamp as number) ?? m.createdAt;
-      const msgBlocks = blocks(m);
+      const msgBlocks = abortedHidden.get(m.id) === "text" ? blocks(m).filter((b) => b.type !== "text") : blocks(m);
       // fix F8：这条消息的 tokens 挂在它产出的最后一个文本项上，不管这段文本在 toolCall 前面还是后面。
       let lastTextIdx = -1;
       for (let i = 0; i < msgBlocks.length; i++) if (msgBlocks[i].type === "text") lastTextIdx = i;

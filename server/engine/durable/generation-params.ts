@@ -65,6 +65,11 @@ export type GenerationParams = {
    * （utils/retry.js RETRYABLE_PROVIDER_ERROR_PATTERN：429 / 500 / overloaded / rate limit …），否则会被当成临时错误重试。
    */
   deny?: string;
+  /**
+   * 代答（单指标问数的快速通道，server/engine/fast-answer.ts）：看这次请求的上下文，返回要直接给出的工具调用时不发请求、
+   * 以这条只含工具调用的回答结束本次生成（没有用量、不过积分闸、不计量）；返回 null 照常发请求。
+   */
+  prefill?: (context: unknown) => { id: string; name: string; arguments: Record<string, unknown> }[] | null;
   /** 计量：不登记就不计（运行外的调用继续走 meteredStream） */
   meter?: SessionMeter;
   /** 拒绝文案的语言（积分闸的 402 文案按它翻译） */
@@ -224,6 +229,8 @@ export function withGenerationParams<M, C, O extends StreamOptionsLike, R>(
     const m = model as ModelLike;
     const first = lookup(sid);
     if (first?.deny) return deniedStream(m, first.deny) as R;
+    const pre = first?.prefill ? first.prefill(context) : null;
+    if (pre?.length) return prefilledStream(m, pre) as R;
     const call = (params: GenerationParams | undefined) => {
       const s = fn(model, context, mergeGenerationParams(options, params));
       if (registry && sid && params?.meter) meterStream(registry, sid, params.meter, s as unknown as AssistantMessageEventStream, m, managed, context);
@@ -355,6 +362,28 @@ function errorMessage(model: ModelLike, reason: string): AssistantMessage {
 
 function pushDenied(out: AssistantMessageEventStream, model: ModelLike, reason: string) {
   out.push({ type: "error", reason: "error", error: errorMessage(model, reason) });
+}
+
+/** 代答：不发请求，直接给出一条只含这些工具调用的回答（stopReason toolUse、没有用量），与真实模型的流同一组事件 */
+function prefilledStream(model: ModelLike, calls: { id: string; name: string; arguments: Record<string, unknown> }[]) {
+  const stream = new AssistantMessageEventStream();
+  const m: AssistantMessage = {
+    ...errorMessage(model, ""),
+    content: calls.map((c) => ({ type: "toolCall" as const, id: c.id, name: c.name, arguments: c.arguments as never })),
+    stopReason: "toolUse",
+    timestamp: Date.now(),
+  };
+  delete (m as { errorMessage?: string }).errorMessage;
+  queueMicrotask(() => {
+    stream.push({ type: "start", partial: structuredClone({ ...m, content: [] }) });
+    m.content.forEach((block, i) => {
+      stream.push({ type: "toolcall_start", contentIndex: i, partial: structuredClone({ ...m, content: m.content.slice(0, i + 1) }) });
+      stream.push({ type: "toolcall_end", contentIndex: i, toolCall: block as never, partial: structuredClone({ ...m, content: m.content.slice(0, i + 1) }) });
+    });
+    stream.push({ type: "done", reason: "toolUse", message: m });
+    stream.end(m);
+  });
+  return stream;
 }
 
 /** 不发请求的错误结束：stopReason error、没有用量，pi-durable 把它记成本轮回答并以 model_error 结束运行。 */

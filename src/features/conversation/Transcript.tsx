@@ -54,6 +54,8 @@ import { joinList, t as tr } from "@/lib/i18n";
 import { guardNotices as noticesOfGuard, limitedSummary } from "../../../shared/run-guard";
 import type { RunGuard } from "../../../shared/types";
 import { scrollMotion } from "@/lib/motion";
+import type { FastAnswerInfo, FastNextStep } from "../../../shared/fast-answer";
+import { NextSteps } from "./NextSteps";
 
 // 同一份 runs.guard 给同一个数组：TurnView 是 memo 的，每次渲染新建数组会让所有轮次重渲染
 const noticeCache = new WeakMap<RunGuard, readonly string[]>();
@@ -79,7 +81,7 @@ export type ConversationArtifacts = {
 
 /** 一轮所属运行的结果（GET /sessions/:id 的 runs[]） */
 /** durationMs 不算等你的时间；waitedMs 是等你确认 / 回答的时间（「另等你 N」） */
-export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[] };
+export type TurnRunInfo = { status: string; durationMs: number | null; reasoningMs: number; waitedMs?: number; guard?: RunGuard; /** 用 Kumi 模型扣的毫积分（计费 B8：「约 X 积分」） */ credits?: number; /** 用到的本体、资产、记忆（回答上方「用到：」，SourcesLine） */ sources?: SourceRef[]; /** 单指标问数的快速通道：首张卡片的时间、回答下面的下一步（shared/fast-answer.ts） */ fast?: FastAnswerInfo };
 
 /** waitingFor：这一步只有发起人能确认、而我不是他时，他的名字（卡片上写「等待 <名字> 确认」，不给按钮） */
 export type ApprovalView = { source: string | null; label: string; timeoutSeconds: number; summary?: ApprovalSummary | null; waitingFor?: string | null };
@@ -317,6 +319,8 @@ type TurnViewProps = {
   credits?: number;
   /** 这一轮用到的出处（回答上方「用到：」）：同一份数组（运行结束前每次事件换一份，结束后来自会话详情） */
   sources?: SourceRef[];
+  /** 快速通道给的下一步（同一份数组：来自会话详情或运行事件） */
+  nextSteps?: readonly FastNextStep[];
   reviews?: ReadonlyMap<string, SessionReview>;
   cb: TurnCallbacks;
 };
@@ -342,7 +346,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 「我替你做了这些选择」（feat/trust-explain）：这一轮 compute_metric / resolve_entity 替用户做的选择，放在最终回答（没有文字时第一张卡片）上面；
   // 只在最后一轮、运行结束、能发消息时给「改」（替用户发一句「按 xx 重算」）
   const assumptions = useMemo(() => turnAssumptions(turnSteps(t.items)), [t.items]);
-  const assumeAt = assumptions.length && !t.running ? layout.body.find((i) => i.type === "card" || layout.answerIds.includes(i.id))?.id : undefined;
+  // 卡片先出（单指标问数的快速通道）时，选择块跟卡片一起出现、挂在卡片上面：等运行结束才插进去，卡片会在说明写完的那一刻往下跳。
+  // 运行中只挂在卡片上；没有卡片时照旧等回答写完再挂在回答上面
+  const assumeAt = assumptions.length ? layout.body.find((i) => i.type === "card" || (!t.running && layout.answerIds.includes(i.id)))?.id : undefined;
   const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
@@ -635,6 +641,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {/* 卡片刚出来、下一段还没开始：在想下一步写在卡片下面（不回到上面那段里） */}
       {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
+      {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!v.nextSteps?.length && <NextSteps steps={v.nextSteps} onAsk={cb.ask} />}
       {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
       {layout.unresolved.slice(-1).map((s) => (
         <PublishFailedCard
@@ -723,6 +731,7 @@ export function Transcript(p: TranscriptProps) {
           waitedMs={info?.waitedMs ?? 0}
           credits={info?.credits}
           sources={info?.sources}
+          nextSteps={info?.fast?.nextSteps}
           agent={agent}
           bylineName={by?.name}
           bylineColor={by?.color}

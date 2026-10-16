@@ -10,6 +10,7 @@ import { getDataSource, repo } from "../db/data-source.ts";
 import { Events, Runs, Sessions } from "../db/entities.ts";
 import { parseSources } from "../../shared/sources.ts";
 import { TASK_TITLE_EVENT, parseAutoTaskTitle } from "../../shared/auto-task-title.ts";
+import { FAST_ANSWER_EVENT, parseFastAnswer } from "../../shared/fast-answer.ts";
 import type { Context } from "../store";
 import type { ChatMessage, SubRun } from "../../shared/types";
 import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntries, withoutCardClaims, withoutText } from "./durable/read.ts";
@@ -185,10 +186,22 @@ async function readSessionDetailRaw(
   // 回答的出处（server/engine/sources.ts）：每次运行取最后一条 sources_used 事件（带这次运行的全部出处）
   if (runs.length) {
     // 同一次查询顺带取任务标题的兜底（task_title 事件，server/engine/durable/kumi-run.ts noteTaskTitle）：runs[].autoTask
-    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: In(["sources_used", TASK_TITLE_EVENT]) }, select: { id: true, runId: true, type: true, data: true } });
+    // 快速通道的记录（fast_answer 事件，server/engine/fast-answer.ts）：runs[].fast（首张卡片的时间、回答下面的下一步）
+    const ev = await repo(Events).find({ where: { workspaceId: ctx.workspaceId, runId: In(runs.map((r) => r.id)), type: In(["sources_used", TASK_TITLE_EVENT, FAST_ANSWER_EVENT]) }, select: { id: true, runId: true, type: true, data: true } });
     const last = new Map<string, string>();
     const autoTask = new Map<string, string>();
-    for (const e of ev.sort((a, b) => a.id - b.id)) (e.type === TASK_TITLE_EVENT ? autoTask : last).set(e.runId, e.data);
+    const fast = new Map<string, string>();
+    for (const e of ev.sort((a, b) => a.id - b.id)) (e.type === TASK_TITLE_EVENT ? autoTask : e.type === FAST_ANSWER_EVENT ? fast : last).set(e.runId, e.data);
+    for (const r of runs) {
+      const raw = fast.get(r.id);
+      if (!raw) continue;
+      try {
+        const f = parseFastAnswer(JSON.parse(raw));
+        if (f) r.fast = f;
+      } catch {
+        /* 坏数据：不带 */
+      }
+    }
     for (const r of runs) {
       const raw = autoTask.get(r.id);
       if (!raw) continue;

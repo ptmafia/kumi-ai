@@ -45,7 +45,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
@@ -663,7 +663,7 @@ function poolOfMessages(messages: Msg[]): NumberPool {
       const text = plain(m.content);
       // 运行保护自己的提醒、往期对话参考不算出处
       const entry: PoolEntry | null =
-        m.role === "user" ? (/^<(chat_history|asset_hints|ontology_hint)>/.test(text.trim()) || REMINDER_TEXTS.has(text.trim()) || isCountReminder(text) ? null : { role: "user", text }) : { role: "tool", tool: (m as { toolName?: string }).toolName, text, details: (m as { details?: unknown }).details };
+        m.role === "user" ? (/^<(chat_history|asset_hints|ontology_hint)>/.test(text.trim()) || REMINDER_TEXTS.has(text.trim()) || isCountReminder(text) || isCurrencyReminder(text) ? null : { role: "user", text }) : { role: "tool", tool: (m as { toolName?: string }).toolName, text, details: (m as { details?: unknown }).details };
       got = entry ? numberPool([entry]) : { pool: [], heads: [], tools: 0 };
       poolCache.set(m, got);
     }
@@ -723,7 +723,7 @@ export function userQuestion(messages: { role?: string; content?: unknown }[]): 
     const m = messages[i];
     if (m?.role !== "user") continue;
     const t = plain(m.content).trim();
-    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(t) || isCountReminder(t)) continue;
+    if (!t || /^<(asset_hints|chat_history|ontology_hint)>/.test(t) || REMINDER_TEXTS.has(t) || isCountReminder(t) || isCurrencyReminder(t)) continue;
     return t.slice(0, 2000);
   }
   return undefined;

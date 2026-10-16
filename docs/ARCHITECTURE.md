@@ -132,6 +132,16 @@ OAuth（`server/oauth.ts`）：`KumiOAuthProvider` 实现 pi-mcp 的 `OAuthClien
 
 上下文超过阈值时由 pi-durable 的压缩（后台任务）把早前对话压成摘要条目，原始条目仍在会话的提交日志里。当前提示词与已加载 Skill 大小需要合理控制。
 
+### 单指标问数的快速通道（2026-10-17，feat/ux-fast-answer）
+
+体验北极星「快」：「今天花了多少」这种一个数的问题不再等模型从头规划（describe_ontology → compute_metric → show_card → 回答，要走 4 轮），而是先出数字卡片、说明随后补上。
+
+- **识别只走确定的规则**（`shared/fast-answer.ts` 的 `recognizeFastQuestion`，纯函数，中英日）：一个、且只有一个能换成期间预设的时间说法（今天 / 昨天 / 本周 / 上周 / 本月 / 上个月 / 最近 N 天，N ≤ 90）；话里的指标叫法（标题、标题主干、同义词、译名、「花了 / spent / 使った」）只对上公共本体里的指标；最多一个维度选项（「Meta」）；其余的字只能是问数的虚词（「是多少」「how much」「いくら」），多出任何别的词（每天、各、按、最差、为什么、活动名……）都不走。还要满足（`server/engine/fast-answer.ts` 的 `planFastAnswer`）：Kumi 自己的顶层对话（不是 @ 点名、不是子运行、评估、搭建）；纯文字（没有附件、@ 引用）；没有相关场景，或几个场景都相关而问的是当下（与隐藏提示的规则相同，用公共本体）；不用先问场景；对上的指标不在口径族里，或同一族、话里（或本会话的选择、个人记忆）定了一个口径——「本月 ROAS」有平台 / 归因两种就照常先问；个人记忆里没有这句话里叫法的定义、也没有写数的要求；期间对这个指标有用（库存这类「现在的数」不走）。有任何一条不满足都照原路径；没走的原因记进运行速度 span（`fastSkip`）。
+- **怎么快**：认出来时，provider 层（`durable/generation-params.ts` 的 `prefill`，与积分闸的 `deny` 同一层）代答这次运行的头两轮，不发模型请求、不计量：第 1 轮给一次 `compute_metric`（参数是这里定好的，目录模式下写明 `ontology: core`），第 2 轮看到它算成了（有一个数、取全了、没有来源出错、只有一个币种）就给一次 `show_card`（kpi，数字 `$ref` 引用这次结果，副标题「上周 · 10/5–10/11」）。工具照常由 harness 执行：口径闸、场景闸、实时取数进度、「怎么算的」「我替你做了这些选择」、出处、运行保护、卡片核对都是原来那一套；会话记录里就是这两次普通的工具调用。之后照常交给模型：隐藏提示（`<ontology_hint>` 里一段）说明前两轮是系统做的、卡片用户已经看到，直接用两三句话写结论和值得注意的；模型可以照常追问、深入，正文数字核对（出处、口径、计数）照常生效。没算成就不出卡片，模型按结果处理。代答只看请求里的消息、同一状态给同一个答案（调用号按运行号固定），重启续跑时没有计划、照常交给模型。`KUMI_FAST_ANSWER=off` 关掉。
+- **卡片先出**：卡片的结果一到（`durable/kumi-run.ts` 的 deliver），发运行事件 `fast_answer`：`{ v: 1, firstCardMs, nextSteps }`（首张卡片离用户发出消息多久、2–3 个下一步）；会话详情 `runs[].fast` 是同一份（`session-read.ts` 读最后一条事件）。
+- **下一步**（`fastNextSteps`，规则，不让模型写）：按第一个还没用上的维度拆开（对象维度优先，「按广告活动拆开」）；多天的期间看每天、只有一天的看最近 7 天；本体里有目标类背景信息就「和目标比」，否则和紧挨着的上一期比（本周、本月还没过完不给）。文案按提问的语言（`shared/i18n/locales/{en,ja}/fastAnswer.ts`），界面（`src/features/conversation/NextSteps.tsx`）挂在最后一轮回答下面、运行结束后出现，点一下就是一句普通消息。
+- **速度度量**：每次顶层运行结束记一个 span `kumi.run.speed`（`fast`、`fastCard`、`fastStopped` / `fastSkip`、`firstCardMs`、`firstTextMs`、`totalMs`，起止按运行行），会话页「运行追踪」里看得到，也方便按周统计首个有用内容时间与完成时间。稳定性用例 `S-*`（`scripts/stability/cases.mjs`，`--cases` 点名跑）记首张卡片时间（`firstCardMs`）。
+
 ## Agent Skills
 
 Skill 元数据先进入提示词，正文通过 load_skill 按需加载，引用文件通过 read_skill_file 读取。带整份技能正文的结果（`load_skill`、`start_build`）上限放宽到 256KB（`SKILL_RESULT_LIMITS`，pi-durable 默认 50KB 会从尾部截掉，ontology-builder 合流后超过了 50KB）。已激活 Skill 在当前运行中持续注入。路径规范化与 ZIP 解压大小检查在保存前执行。Skill ID 和文件列表都由服务端解析，不能读取技能包之外的宿主机文件。

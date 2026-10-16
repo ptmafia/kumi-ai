@@ -87,6 +87,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_SKIP_DOTENV` | — | 设为 `1` 时服务与迁移都不读工作目录下的 `.env`。走查脚本（`scripts/*-walkthrough.mjs`）都这样启动，并且只传白名单里的系统变量（`scripts/walkthrough-env.mjs`），开发者的真实凭据不会进走查服务 |
+| `KUMI_FAST_ANSWER` | — | 设为 `off` 时关掉单指标问数的快速通道（[ARCHITECTURE.md](ARCHITECTURE.md)「单指标问数的快速通道」）：「今天花了多少」也照常由模型从头规划。排查与做对照时用，生产不用设 |
 | `KUMI_MEMORY_CONSOLIDATION` | — | 设为 `off` 时不做后台记忆整理（运行结束后不排整理任务，也不认领已有的）。只给发布门槛的数据副本用（`scripts/gate/real-env.mjs`），生产不要设；个人记忆的注入与「记住…」当场写入不受影响 |
 
 ### 邀请邮件

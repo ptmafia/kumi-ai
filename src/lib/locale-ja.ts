@@ -26,4 +26,5 @@ import automations from "../../shared/i18n/locales/ja/automations.ts";
 import mcp from "../../shared/i18n/locales/ja/mcp.ts";
 import mcpUi from "../../shared/i18n/locales/ja/mcpUi.ts";
 import today from "../../shared/i18n/locales/ja/today.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today) as Record<string, string>;
+import fastAnswer from "../../shared/i18n/locales/ja/fastAnswer.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi, today, fastAnswer) as Record<string, string>;

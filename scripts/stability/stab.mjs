@@ -71,7 +71,7 @@ async function attempt(k, r) {
   const rec = {
     at: new Date().toISOString(), tag, cap: k.cap, caseId: k.id, model, repeat: r, pass: !p.length,
     failTypes: [...new Set(p.map((x) => x.type))], reason: p.map((x) => `${x.type}：${x.msg}`).join("；").slice(0, 1200),
-    firstTextMs: res.st?.firstTextMs ?? null, totalMs: res.st?.totalMs ?? Date.now() - t0, wallMs: Date.now() - t0,
+    firstTextMs: res.st?.firstTextMs ?? null, firstCardMs: res.st?.firstCardMs ?? null, totalMs: res.st?.totalMs ?? Date.now() - t0, wallMs: Date.now() - t0,
     tokens: { input: (tokens.input ?? 0) + (res.tokensExtra?.input ?? 0), cacheRead: (tokens.cacheRead ?? 0) + (res.tokensExtra?.cacheRead ?? 0), output: (tokens.output ?? 0) + (res.tokensExtra?.output ?? 0) },
     sessionId: res.sessionId ?? null, runIds: res.runIds ?? [], asks: (res.st?.asks ?? []).map((a) => a.n),
     tools: res.col?.trace?.tools?.map((x) => x.name + (x.isError ? "!" : "")).slice(0, 40) ?? [],
@@ -79,7 +79,7 @@ async function attempt(k, r) {
   };
   appendRun(rec);
   const u = usage();
-  log(`${rec.pass ? "通过" : "失败"} ${k.id}#${r} ${model} ${Math.round(rec.totalMs / 1000)}s 首字 ${rec.firstTextMs ?? "—"} in ${rec.tokens.input} | 累计 in ${u.i} cr ${u.cr} out ${u.o}${rec.pass ? "" : " | " + rec.reason.slice(0, 300)}`);
+  log(`${rec.pass ? "通过" : "失败"} ${k.id}#${r} ${model} ${Math.round(rec.totalMs / 1000)}s 首字 ${rec.firstTextMs ?? "—"} 首卡 ${rec.firstCardMs ?? "—"} in ${rec.tokens.input} | 累计 in ${u.i} cr ${u.cr} out ${u.o}${rec.pass ? "" : " | " + rec.reason.slice(0, 300)}`);
   return u.i;
 }
 

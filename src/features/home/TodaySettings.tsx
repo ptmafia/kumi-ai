@@ -5,7 +5,7 @@ import { SwitchRow } from "@/components/FormRow";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { t } from "@/lib/i18n";
+import { locale, t } from "@/lib/i18n";
 import { TODAY_KIND_HELP, TODAY_KIND_LABEL, type TodayKind, type TodayPrefsView } from "../../../shared/today.ts";
 import { takeTodaySettingsFocus } from "./todayModel";
 
@@ -80,7 +80,7 @@ export function TodaySettings() {
                 {t(TODAY_KIND_HELP[k.kind])}
                 {slow && !k.muted && (
                   <>
-                    {" "}
+                    {locale() === "en" ? " " : ""}
                     {slow}
                     {" · "}
                     <Button variant="link" size="sm" className="h-auto p-0 text-caption" disabled={busy === k.kind} onClick={() => void send(k.kind, "reset")}>

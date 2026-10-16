@@ -342,7 +342,7 @@ async function detectStock(ctx: Context, rt: OntologyRuntime, o: { signal?: Abor
   for (const f of featured) {
     const s = stocks.get(String(f.row.handle ?? "").toLowerCase());
     if (!s || (s.level !== "out" && s.level !== "low")) continue;
-    out.push({ kind: "stock", ontologyId: rt.types.get(f.record.type)?.ontologyId ?? "", product: s.title, handle: s.handle, level: s.level, available: s.available, variants: s.variants, outVariants: s.outVariants, threshold, record: f.parts.title, at: o.now });
+    out.push({ kind: "stock", ontologyId: rt.types.get(f.record.type)?.ontologyId ?? "", product: s.title, handle: s.handle, level: s.level, available: s.available, variants: s.variants, outVariants: s.outVariants, threshold, record: f.parts.type, at: o.now });
   }
 }
 

@@ -38,8 +38,15 @@ const MODEL_VISIBLE = [
   "shared/run-guard.ts",
 ];
 
-test("生成 Kumi 模型可见内容的源文件与 main 逐字一致", () => {
+// 只在 MCP 相关分支上检查（证明「MCP 服务端不改 Kumi 内部」）。合进 main 之后，别的分支正常改这些文件
+// （按稳定性规则跑对照）不该被它拦下——模型可见内容的回归由 trust-model-visible 等基准与稳定性对照负责。
+test("生成 Kumi 模型可见内容的源文件与 main 逐字一致（只在 MCP 分支上）", (t) => {
   const root = new URL("..", import.meta.url).pathname;
+  let branch = "";
+  try {
+    branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+  } catch {}
+  if (!/mcp/i.test(branch)) return t.skip(`当前分支 ${branch || "未知"} 不是 MCP 分支`);
   let base = "";
   try {
     base = execFileSync("git", ["merge-base", "HEAD", "main"], { cwd: root, encoding: "utf8" }).trim();

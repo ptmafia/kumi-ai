@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { pickDefaultProvider } from "../../../../shared/default-model.ts";
-import { replaceRoute } from "@/app/useRoute";
+import { go, replaceRoute } from "@/app/useRoute";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CopyProviderDialog } from "./CopyProviderDialog";
@@ -89,6 +89,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
   }, [drawer?.id, current, owner]);
   const target = deleting ?? shown.current;
   // 首页「去添加模型」带 ?add=1：直接打开添加表单（走查 K-05），然后把参数去掉，刷新页面不会再弹
+  const fromHome = useRef(!!openAdd);
+  const firstProvider = useRef(providers.length === 0);
   useEffect(() => {
     if (!openAdd) return;
     if (owner) open(null);
@@ -233,6 +235,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
           refresh={refresh}
           onClose={closeDrawer}
           onSaved={(id) => setDrawer((d) => (d ? { ...d, id } : d))}
+          // 从首页「添加模型连接」来、这是工作空间的第一个模型连接（Kumi 默认就用它）：测试通过就回首页接着问
+          onTestedNew={fromHome.current && firstProvider.current ? () => go({ name: "home" }) : undefined}
           copyTargets={targets}
         />
       )}

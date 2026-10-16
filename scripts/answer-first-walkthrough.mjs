@@ -226,12 +226,8 @@ try {
     await shot("A2-接模型");
     await page.getByRole("button", { name: "测试并保存" }).click();
     act("确认", "接模型：测试并保存");
-    await page.getByText("连接成功，模型可以正常回答").first().waitFor({ timeout: 20000 });
-    await shot("A2-接模型-测试通过");
-    // 存好后抽屉停在详情（「完成 / 让 Kumi 用它」）：第一个模型已经是默认模型，回首页这一下是多出来的
-    act("多余", "接模型：存好后自己点「完成」、再点侧栏「新会话」回首页");
-    await page.getByRole("button", { name: "完成", exact: true }).click();
-    await page.getByText("新会话", { exact: true }).first().click();
+    // 第一个模型、从首页来的：测试通过就自动回首页（不用点「完成」再找回去）
+    await page.waitForURL((u) => u.hash === "" || u.hash === "#/" || u.hash.startsWith("#/?"), { timeout: 20000 });
     await page.locator("[data-composer-root]").waitFor({ timeout: 10000 });
     await shot("A2-首页-接上平台卡");
   });

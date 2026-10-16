@@ -52,6 +52,8 @@ const NUMBER_LIKE = /^\s*[+-]?\s*[$¥￥€£₩]?\s*(\d{1,3}(?:,\d{3})+|\d+)?(\
 export function parseNumberLike(v: unknown): { value: number; percent: boolean; decimals: number } | null {
   if (typeof v === "number") return Number.isFinite(v) ? { value: v, percent: false, decimals: decimalsOf(v) } : null;
   if (typeof v !== "string") return null;
+  // 一个数写出来不会这么长：长串（命令输出、大段文字）不整段去试——NUMBER_LIKE 里几个相邻的 \s* 在长空白串上会回溯到卡死
+  if (v.length > 64) return null;
   const m = NUMBER_LIKE.exec(v);
   if (!m || (m[1] === undefined && m[2] === undefined)) return null;
   const neg = /^\s*-/.test(v);

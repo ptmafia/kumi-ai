@@ -26,8 +26,12 @@ function scrub(s: string): string {
       .replace(/\d{1,2}月\d{1,2}[日号]?/g, " ")
       .replace(/\b\d{1,2}[/:]\d{1,2}(?:[/:]\d{1,2})?\b/g, " ")
       // 带字母、连字符、下划线的编号与版本（JP-22.5、EU-35.5、v13、boots-reginapro-black、#/rows/3）
-      .replace(/[A-Za-z_#/][A-Za-z0-9_.#/-]*\d[A-Za-z0-9_.#/-]*/g, " ")
+      // 先整段取出由字母、数字和 _ . # / - 组成的串，带数字的才抹掉：一次扫过去（不写成「…*\d…*」——长串上会回溯到卡死，
+      // 出处池要扫工具结果里很长的命令输出、路径）
+      .replace(/[A-Za-z_#/][A-Za-z0-9_.#/-]*/g, (tok) => (/\d/.test(tok) ? " " : tok))
       .replace(/\d+[A-Za-z_][A-Za-z0-9_-]*/g, " ")
+      // 抹掉的地方连成一大片空白：收成一个空格
+      .replace(/\s{2,}/g, " ")
   );
 }
 
@@ -140,7 +144,7 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
  */
 function scrubDeep(v: unknown, depth = 0): unknown {
   if (depth > 40) return v;
-  if (typeof v === "string") return scrub(v);
+  if (typeof v === "string") return scrub(cap(v));
   if (Array.isArray(v)) return v.map((x) => scrubDeep(x, depth + 1));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, scrubDeep(x, depth + 1)]));
   return v;
@@ -155,11 +159,15 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
   const pool: number[] = [];
   const heads: number[] = [];
   let tools = 0;
+  // 很大的工具结果（几 MB 的命令输出）：每条最多收这么多数——不用「...展开」往数组里塞（几十万个数会把调用栈撑爆、运行卡住）
+  const take = (from: number[], into: number[]) => {
+    for (let i = 0; i < from.length && i < POOL_PER_ENTRY; i++) into.push(from[i]);
+  };
   for (const e of entries) {
     if (e.role === "user") {
-      const before = pool.length;
-      collectNumbers(scrub(e.text ?? ""), pool);
-      heads.push(...pool.slice(before));
+      const got = collectNumbers(scrub(cap(e.text ?? "")));
+      take(got, pool);
+      take(got, heads);
       continue;
     }
     if (e.tool && NOT_SOURCES.has(e.tool)) continue;
@@ -174,9 +182,14 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
         v = t;
       }
     }
-    collectNumbers(scrubDeep(v), pool);
-    headlineNumbers(v, heads);
-    if (e.details !== undefined) collectNumbers(scrubDeep(e.details), pool);
+    take(collectNumbers(scrubDeep(v)), pool);
+    take(headlineNumbers(v), heads);
+    if (e.details !== undefined) take(collectNumbers(scrubDeep(e.details)), pool);
   }
   return { pool, heads, tools };
 }
+
+/** 每条出处最多收多少个数、每段文字最多看多长（真实业务结果远小于此；超大的命令输出只看开头） */
+const POOL_PER_ENTRY = 20_000;
+const TEXT_MAX = 400_000;
+const cap = (s: string) => (s.length > TEXT_MAX ? s.slice(0, TEXT_MAX) : s);

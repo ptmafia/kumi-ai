@@ -664,8 +664,8 @@ function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; too
       got = entry ? numberPool([entry]) : { pool: [], heads: [], tools: 0 };
       poolCache.set(m, got);
     }
-    pool.push(...got.pool);
-    heads.push(...got.heads);
+    for (const x of got.pool) pool.push(x);
+    for (const x of got.heads) heads.push(x);
     tools += got.tools;
   }
   return { pool, heads, tools };

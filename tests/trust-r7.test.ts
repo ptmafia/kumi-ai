@@ -77,3 +77,15 @@ test("5. q9：卡片说明里的「（tool total）」算露了实现细节（sh
   assert.ok(implementationLeaks(note, {}).length > 0);
   assert.equal(implementationLeaks("6 个在售配色加起来一共 4,688 件", {}).length, 0);
 });
+
+test("出处池扫很长的工具结果（命令输出、长路径）也是线性的：不在正则上卡住", async () => {
+  const { numberPool, ungroundedNumbers } = await import("../shared/cards/text-grounding.ts");
+  // 「row-3000」一行一个的命令输出：编号抹掉后剩一大片空白（parseNumberLike 的正则曾在这里回溯到卡死，engine-sandbox-env-legacy 的大输出用例跑不完）
+  const rows = Array.from({ length: 5000 }, (_, i) => `row-${i}`).join("\n");
+  const big = "库存 1,341 件\n" + rows + "\n" + "a".repeat(300_000) + " /tmp/" + "x/".repeat(80_000) + " boots-reginapro-black-" + "y".repeat(100_000);
+  const t0 = Date.now();
+  const p = numberPool([{ role: "tool", tool: "exec", text: big }]);
+  ungroundedNumbers(big.slice(0, 200_000) + " 1,341 件", p.pool, p.heads);
+  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0}ms`);
+  assert.ok(p.pool.includes(1341));
+});

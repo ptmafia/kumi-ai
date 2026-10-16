@@ -32,6 +32,13 @@ test("XLSX 压缩炸弹：几百 KB 的包声明解压后上百 MB，读目录�
   assert.throws(() => readTable({ name: "炸弹.xlsx", mimeType: "application/octet-stream", bytes: zip }), /文件太大或格式异常/);
 });
 
+test("本体建模读整张表：超限给业务语言的「太大或格式异常」（file_too_large）；不是 ZIP 的照旧「读不出来」", async () => {
+  const { readFullTable } = await import("../server/ontology/build/read-table.ts");
+  const zip = xlsx(new Uint8Array(160 * MB).fill(32));
+  assert.throws(() => readFullTable({ name: "炸弹.xlsx", mimeType: "", bytes: zip } as never), (e: any) => e.status === 400 && e.code === "file_too_large" && /太大或格式异常/.test(e.message));
+  assert.throws(() => readFullTable({ name: "坏.xlsx", mimeType: "", bytes: new Uint8Array([1, 2, 3]) } as never), (e: any) => e.code === "unreadable");
+});
+
 /** 把 ZIP 里某个条目在本地头与中央目录里写的「解压后大小」改小（伪造目录） */
 function lieAboutSize(zip: Uint8Array, name: string, fake: number): Uint8Array {
   const out = zip.slice();

@@ -6,6 +6,7 @@
  * 读不了时抛 ApiError（业务语言，三语）。
  */
 import { fail } from "../../store";
+import { ZipLimitError } from "../../engine/safe-zip.ts";
 import { pageOfParsed, parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES, TABLE_MAX_ROWS, type Cell, type ParsedTableFile } from "../../engine/tabular.ts";
 
 export type TableEncoding = "utf-8" | "utf-16le" | "utf-16be" | "gb18030" | "shift_jis";
@@ -85,7 +86,8 @@ export function readFullTable(file: UploadedFile, o: { sheet?: string; maxRows?:
   } catch (e) {
     const m = (e as Error).message;
     if (/工作表/.test(m) && o.sheet) fail(400, "「{name}」里没有工作表「{sheet}」", { name: file.name, sheet: o.sheet }, { code: "no_sheet" });
-    if (/文件太大或格式异常/.test(m)) fail(400, "「{name}」太大或格式异常，没法读取：请拆成几个小文件，或另存为标准的 .xlsx / .csv 再上传", { name: file.name }, { code: "file_too_large" });
+    // 超过解压上限 / 解析超时才算「太大」；ZIP 目录读不懂（不是 ZIP、损坏）照旧按读不出来
+    if ((e instanceof ZipLimitError && e.reason !== "format") || /表格解析超时/.test(m)) fail(400, "「{name}」太大或格式异常，没法读取：请拆成几个小文件，或另存为标准的 .xlsx / .csv 再上传", { name: file.name }, { code: "file_too_large" });
     fail(400, "「{name}」读不出来：文件可能损坏，或者不是它的扩展名所说的格式", { name: file.name }, { code: "unreadable" });
   }
   const first = pageOfParsed(parsed!, { limit: TABLE_MAX_ROWS });

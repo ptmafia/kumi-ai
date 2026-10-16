@@ -4893,7 +4893,7 @@ the full license text.
 
 
 ======================================================================
-@modelcontextprotocol/sdk 1.27.1
+@modelcontextprotocol/sdk 1.32.1
 License metadata: MIT
 LICENSE
 MIT License
@@ -18514,7 +18514,7 @@ For more information, please refer to <http://unlicense.org>
 
 
 ======================================================================
-fast-uri 3.1.7
+fast-uri 3.1.8
 License metadata: BSD-3-Clause
 LICENSE
 Copyright (c) 2011-2021, Gary Court until https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
@@ -18590,12 +18590,12 @@ SOFTWARE.
 
 
 ======================================================================
-fflate 0.8.2
+fflate 0.8.3
 License metadata: MIT
 LICENSE
 MIT License
 
-Copyright (c) 2023 Arjun Barrett
+Copyright (c) 2026 Arjun Barrett
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20696,7 +20696,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 
 ======================================================================
-ip-address 10.7.0
+ip-address 10.7.4
 License metadata: MIT
 LICENSE
 Copyright (C) 2011 by Beau Gunderson
@@ -26850,7 +26850,7 @@ support library is itself covered by the above license.
 
 
 ======================================================================
-proxy-addr 2.0.7
+proxy-addr 2.0.8
 License metadata: MIT
 LICENSE
 (The MIT License)
@@ -31958,7 +31958,7 @@ THIS SOFTWARE.
 
 
 ======================================================================
-yaml 2.8.2
+yaml 2.9.1
 License metadata: ISC
 LICENSE
 Copyright Eemeli Aro <eemeli@gmail.com>

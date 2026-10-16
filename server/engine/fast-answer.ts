@@ -321,11 +321,13 @@ export function fastCard(plan: FastPlan): Record<string, unknown> | null {
   if (typeof r.total?.value !== "number" || !Number.isFinite(r.total.value)) return stop(plan, "no_value");
   if (r.truncated || r.sourceErrors?.length || r.totals?.length) return stop(plan, "incomplete");
   const lang = plan.lang;
-  const title = r.display?.title || plan.metric.title;
+  // 英文卡片的标题、项名、副标题句首大写（词典里的译名是小写的「spend」）
+  const cap = (x: string) => (lang === "en" && x ? x[0].toUpperCase() + x.slice(1) : x);
+  const title = cap(r.display?.title || plan.metric.title);
   const currency = r.total.currency ?? r.currency;
   const unit = plan.metric.format === "currency" && currency ? `currency:${currency}` : plan.metric.format === "percent" ? "percent" : undefined;
   const filter = plan.filter ? displayName(plan.filter.label, lang) : "";
-  const subtitle = [periodPhrase(plan.period, lang), r.period ? dateSpan(r.period) : ""].filter(Boolean).join(" · ");
+  const subtitle = [cap(periodPhrase(plan.period, lang)), r.period ? dateSpan(r.period) : ""].filter(Boolean).join(" · ");
   return {
     type: "kpi",
     title: filter ? `${title} · ${filter}` : title,

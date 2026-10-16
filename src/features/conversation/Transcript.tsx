@@ -346,7 +346,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 「我替你做了这些选择」（feat/trust-explain）：这一轮 compute_metric / resolve_entity 替用户做的选择，放在最终回答（没有文字时第一张卡片）上面；
   // 只在最后一轮、运行结束、能发消息时给「改」（替用户发一句「按 xx 重算」）
   const assumptions = useMemo(() => turnAssumptions(turnSteps(t.items)), [t.items]);
-  const assumeAt = assumptions.length && !t.running ? layout.body.find((i) => i.type === "card" || layout.answerIds.includes(i.id))?.id : undefined;
+  // 卡片先出（单指标问数的快速通道）时，选择块跟卡片一起出现、挂在卡片上面：等运行结束才插进去，卡片会在说明写完的那一刻往下跳。
+  // 运行中只挂在卡片上；没有卡片时照旧等回答写完再挂在回答上面
+  const assumeAt = assumptions.length ? layout.body.find((i) => i.type === "card" || (!t.running && layout.answerIds.includes(i.id)))?.id : undefined;
   const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);

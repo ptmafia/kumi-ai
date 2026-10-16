@@ -166,7 +166,8 @@ test("英文、日文的问法：卡片与下一步按提问的语言", async ()
   const en = await ask("How much did we spend yesterday?", () => ({ text: "Here it is." }));
   assert.equal(en.seen[0].toolResults.length, 2);
   const enCard = en.messages.find((m) => m.role === "toolResult" && m.data?.toolName === "show_card").data.details.card;
-  assert.match(enCard.subtitle, /^yesterday · \d+\/\d+$/);
+  assert.match(enCard.subtitle, /^Yesterday · \d+\/\d+$/);
+  assert.match(enCard.title, /^[A-Z]/, "英文标题句首大写");
   assert.doesNotMatch(enCard.title, /[一-鿿]/, enCard.title);
   const enRun = en.detail.runs.find((r: any) => r.id === en.runId);
   assert.ok(enRun.fast.nextSteps.some((s: any) => s.label === "Last 7 days trend"), JSON.stringify(enRun.fast));

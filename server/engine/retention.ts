@@ -87,6 +87,8 @@ export async function runRetention(o: { days?: number; batch?: number } = {}): P
   // 首页附件（还没有会话时上传、24 小时内没认领的）：server/engine/uploads.ts
   const { pruneHomeUploads } = await import("./uploads");
   expired += await pruneHomeUploads(t).catch(() => 0);
+  // 首页「今天」：90 天没打开首页的人的检测结果与偏好
+  expired += await (await import("../today/service.ts")).pruneToday(t).catch(() => 0);
   // 起运行前就中断留下的幂等空占位
   expired += (await repo(Idempotency).delete({ runId: IsNull(), createdAt: LessThan(t - 3600_000) })).affected ?? 0;
   return { runs, expired, trash: await purgeExpiredTrash(), blobs: await collectBlobs() };

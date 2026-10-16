@@ -1,12 +1,12 @@
 /**
- * 读整张上传的表格（计划 M2-3；§F.2 上传导入复用）：复用 server/engine/tabular.ts 的 readTable，补两件事：
+ * 读整张上传的表格（计划 M2-3；§F.2 上传导入复用）：复用 server/engine/tabular.ts 的解析与分页（只解析一次），补两件事：
  * - 编码：CSV / TSV 不一定是 UTF-8。Excel「另存为 CSV」在中文 Windows 上是 GBK、日文 Windows 上是 Shift_JIS，
- *   「Unicode 文字」是 UTF-16。按 BOM → 严格 UTF-8 → GB18030 / Shift_JIS 打分的顺序认出来，转成 UTF-8 再交给 readTable。
- * - 整张读：readTable 一次最多 500 行、64 KB；这里按 offset 接着读，最多 maxRows 行（默认 10,000），超出标 truncated。
+ *   「Unicode 文字」是 UTF-16。按 BOM → 严格 UTF-8 → GB18030 / Shift_JIS 打分的顺序认出来，转成 UTF-8 再解析。
+ * - 整张读：一页最多 500 行、64 KB；这里按 offset 接着读，最多 maxRows 行（默认 10,000），超出标 truncated。
  * 读不了时抛 ApiError（业务语言，三语）。
  */
 import { fail } from "../../store";
-import { readTable, tableFormatOf, TABLE_MAX_FILE_BYTES, TABLE_MAX_ROWS, type Cell } from "../../engine/tabular.ts";
+import { pageOfParsed, parseTableFile, tableFormatOf, TABLE_MAX_FILE_BYTES, TABLE_MAX_ROWS, type Cell, type ParsedTableFile } from "../../engine/tabular.ts";
 
 export type TableEncoding = "utf-8" | "utf-16le" | "utf-16be" | "gb18030" | "shift_jis";
 export type UploadedFile = { name: string; mimeType: string; bytes: Uint8Array };
@@ -78,19 +78,22 @@ export function readFullTable(file: UploadedFile, o: { sheet?: string; maxRows?:
   const src = { ...file, bytes };
   const max = Math.max(1, Math.floor(o.maxRows ?? FULL_TABLE_MAX_ROWS));
   const rows: Record<string, Cell>[] = [];
-  let first;
+  // 只解析一次（以前每页都重新解析整个文件，安全审计 F-1），再按页取
+  let parsed: ParsedTableFile;
   try {
-    first = readTable(src, { sheet: o.sheet, limit: TABLE_MAX_ROWS });
+    parsed = parseTableFile(src, { sheet: o.sheet });
   } catch (e) {
     const m = (e as Error).message;
     if (/工作表/.test(m) && o.sheet) fail(400, "「{name}」里没有工作表「{sheet}」", { name: file.name, sheet: o.sheet }, { code: "no_sheet" });
+    if (/文件太大或格式异常/.test(m)) fail(400, "「{name}」太大或格式异常，没法读取：请拆成几个小文件，或另存为标准的 .xlsx / .csv 再上传", { name: file.name }, { code: "file_too_large" });
     fail(400, "「{name}」读不出来：文件可能损坏，或者不是它的扩展名所说的格式", { name: file.name }, { code: "unreadable" });
   }
+  const first = pageOfParsed(parsed!, { limit: TABLE_MAX_ROWS });
   if (first.type === "json") fail(400, "「{name}」不是表格形状：JSON 要是一组记录（对象数组）", { name: file.name }, { code: "not_a_table" });
   rows.push(...first.rows);
   let offset = first.offset + first.rows.length;
   while (offset < first.totalRows && rows.length < max) {
-    const next = readTable(src, { sheet: o.sheet, offset, limit: TABLE_MAX_ROWS });
+    const next = pageOfParsed(parsed!, { offset, limit: TABLE_MAX_ROWS });
     if (next.type !== "table" || !next.rows.length) break;
     rows.push(...next.rows);
     offset += next.rows.length;

@@ -1,8 +1,10 @@
 // 表格类文件 → 结构化的行（read_attachment、read_reference 共用；spec 2026-10-08-interactive-ui-design.md §16.1 第 8 条）。
-// 不需要沙箱：CSV / TSV 按 RFC 4180 解析，XLSX 用 fflate 解压后读 sharedStrings 与工作表 XML，JSON 直接解析。
+// 不需要沙箱：CSV / TSV 按 RFC 4180 解析，XLSX 限量解压（safe-zip.ts）后读 sharedStrings 与工作表 XML，JSON 直接解析。
 // 结果是 { columns, rows: [{ 列名: 值 }] }，模型用 $ref 精确引用（`<id>#/rows/3/revenue`）。行数、字节数都有上限，截断时明写。
-import { unzipSync, strFromU8 } from "fflate";
+// 在主进程里同步执行、所有租户共用（安全审计 F-1 / F-2）：解压按实际字节限量，XML 用 indexOf 线性扫描（不用会回溯的正则），整体有时限。
+import { strFromU8 } from "fflate";
 import { personalColumn } from "../../shared/pii-text.ts";
+import { safeUnzip } from "./safe-zip.ts";
 
 /** 一次最多返回的行数（默认）与上限；单次结果的 JSON 字节上限 */
 export const TABLE_DEFAULT_ROWS = 200;
@@ -12,6 +14,24 @@ export const TABLE_MAX_BYTES = 64 * 1024;
 export const TABLE_MAX_COLUMNS = 60;
 /** 解析的文件大小上限 */
 export const TABLE_MAX_FILE_BYTES = 20 * 1024 * 1024;
+const envInt = (k: string, d: number) => {
+  const n = Number(process.env[k]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : d;
+};
+/** XLSX 里要读的部分（工作簿、关系、共享字符串、工作表）解压后的合计上限：默认是文件上限的 5 倍 */
+export const TABLE_MAX_EXPANDED_BYTES = envInt("TABLE_MAX_EXPANDED_BYTES", 5 * TABLE_MAX_FILE_BYTES);
+/** 解析一个表格文件的整体时限 */
+export const TABLE_PARSE_TIMEOUT_MS = envInt("TABLE_PARSE_TIMEOUT_MS", 15_000);
+
+/** 整体时限：循环里隔一阵查一次钟，过了就报错（同步解析没法从外面打断） */
+type Deadline = () => void;
+function deadlineOf(timeoutMs: number): Deadline {
+  const end = Date.now() + timeoutMs;
+  let n = 0;
+  return () => {
+    if ((++n & 255) === 0 && Date.now() > end) throw new Error(`表格解析超时（超过 ${Math.round(timeoutMs / 1000)} 秒）：文件太大或格式异常`);
+  };
+}
 
 export type TableFormat = "csv" | "tsv" | "xlsx" | "json";
 export type Cell = string | number | boolean | null;
@@ -37,13 +57,14 @@ function cellValue(s: string): Cell {
 }
 
 /** RFC 4180：引号包起来的字段可以有分隔符、换行、"" 转义 */
-export function parseDelimited(text: string, delimiter: string): string[][] {
+export function parseDelimited(text: string, delimiter: string, tick?: Deadline): string[][] {
   const out: string[][] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
   const s = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   for (let i = 0; i < s.length; i++) {
+    if (tick && (i & 255) === 0) tick();
     const c = s[i];
     if (quoted) {
       if (c === '"') {
@@ -87,8 +108,78 @@ const unxml = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) =>
     e[0] === "#" ? String.fromCodePoint(e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (XML_ENTITIES[e] ?? m),
   );
+const isWordChar = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+
+/**
+ * 线性扫描 `<tag …>内容</tag>` 与 `<tag …/>`（tag 后面紧跟的不能是字母数字，同正则的 `\b`）。
+ * 不用 `/<row\b[^>]*>([\s\S]*?)<\/row>/g` 这类正则：只有开头没有结尾时，每个开头都要扫到文件末尾，耗时随长度平方增长（审计 F-2）。
+ * 这里某个开头找不到结尾时，后面的开头也不可能找到，记下来不再找；开头标签没写完（没有 >）直接结束。
+ */
+function eachElement(xml: string, tag: string, fn: (attrs: string, inner: string) => void, tick?: Deadline) {
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  let i = 0;
+  let noClose = false;
+  for (;;) {
+    tick?.();
+    const s = xml.indexOf(open, i);
+    if (s < 0) return;
+    const a = s + open.length;
+    if (a < xml.length && isWordChar(xml.charCodeAt(a))) {
+      i = a;
+      continue;
+    }
+    const gt = xml.indexOf(">", a);
+    if (gt < 0) return;
+    if (gt > a && xml.charCodeAt(gt - 1) === 47 /* / */) {
+      fn(xml.slice(a, gt - 1), "");
+      i = gt + 1;
+      continue;
+    }
+    const e = noClose ? -1 : xml.indexOf(close, gt + 1);
+    if (e < 0) {
+      noClose = true;
+      i = gt + 1;
+      continue;
+    }
+    fn(xml.slice(a, gt), xml.slice(gt + 1, e));
+    i = e + close.length;
+  }
+}
+
+/** 线性扫描开头标签 `<tag …>`，回调拿到整个标签文字（属性用小正则在这一段里取） */
+function eachOpenTag(xml: string, tag: string, fn: (tagText: string) => void) {
+  const open = `<${tag}`;
+  let i = 0;
+  for (;;) {
+    const s = xml.indexOf(open, i);
+    if (s < 0) return;
+    const a = s + open.length;
+    if (a < xml.length && isWordChar(xml.charCodeAt(a))) {
+      i = a;
+      continue;
+    }
+    const gt = xml.indexOf(">", a);
+    if (gt < 0) return;
+    fn(xml.slice(s, gt + 1));
+    i = gt + 1;
+  }
+}
+
+/** 第一个 <v>…</v> 的内容；没有返回 undefined */
+function firstValue(inner: string): string | undefined {
+  const s = inner.indexOf("<v>");
+  if (s < 0) return undefined;
+  const e = inner.indexOf("</v>", s + 3);
+  return e < 0 ? undefined : inner.slice(s + 3, e);
+}
+
 /** <si> / <is> 里所有 <t> 的文字（富文本有多段） */
-const textRuns = (xml: string) => [...xml.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map((m) => unxml(m[1])).join("");
+function textRuns(xml: string): string {
+  let out = "";
+  eachElement(xml, "t", (_, inner) => (out += unxml(inner)));
+  return out;
+}
 
 /** "BC12" → 列序号 54（从 0 开始） */
 function columnIndex(ref: string): number {
@@ -98,44 +189,51 @@ function columnIndex(ref: string): number {
   return n - 1;
 }
 
-export function parseXlsx(bytes: Uint8Array, sheet?: string): ParsedTable {
-  const files = unzipSync(bytes, { filter: (f) => f.name.startsWith("xl/") && (f.name.endsWith(".xml") || f.name.endsWith(".rels")) });
-  const read = (p: string) => (files[p] ? strFromU8(files[p]) : "");
+/** 只解压要读的部分（xl/ 下的 .xml 与 .rels），条目数与解压后大小都限量；超了报「文件太大或格式异常」 */
+const XLSX_PART = (f: { name: string }) => f.name.startsWith("xl/") && (f.name.endsWith(".xml") || f.name.endsWith(".rels"));
+
+export function parseXlsx(bytes: Uint8Array, sheet?: string, o: { timeoutMs?: number } = {}): ParsedTable {
+  const tick = deadlineOf(o.timeoutMs ?? TABLE_PARSE_TIMEOUT_MS);
+  const files = safeUnzip(bytes, { filter: XLSX_PART, maxEntryBytes: TABLE_MAX_EXPANDED_BYTES, maxTotalBytes: TABLE_MAX_EXPANDED_BYTES });
+  const read = (p: string) => (Object.hasOwn(files, p) ? strFromU8(files[p]) : "");
   const workbook = read("xl/workbook.xml");
   if (!workbook) throw new Error("不是有效的 XLSX 文件");
-  const rels = new Map([...read("xl/_rels/workbook.xml.rels").matchAll(/<Relationship\b[^>]*>/g)].map((m) => [/\bId="([^"]+)"/.exec(m[0])?.[1] ?? "", /\bTarget="([^"]+)"/.exec(m[0])?.[1] ?? ""]));
-  const sheets = [...workbook.matchAll(/<sheet\b[^>]*>/g)].map((m) => ({
-    name: unxml(/\bname="([^"]*)"/.exec(m[0])?.[1] ?? ""),
-    target: rels.get(/\br:id="([^"]+)"/.exec(m[0])?.[1] ?? "") ?? "",
-  }));
+  const rels = new Map<string, string>();
+  eachOpenTag(read("xl/_rels/workbook.xml.rels"), "Relationship", (t) => rels.set(/\bId="([^"]+)"/.exec(t)?.[1] ?? "", /\bTarget="([^"]+)"/.exec(t)?.[1] ?? ""));
+  const sheets: { name: string; target: string }[] = [];
+  eachOpenTag(workbook, "sheet", (t) => sheets.push({ name: unxml(/\bname="([^"]*)"/.exec(t)?.[1] ?? ""), target: rels.get(/\br:id="([^"]+)"/.exec(t)?.[1] ?? "") ?? "" }));
   if (!sheets.length) throw new Error("XLSX 里没有工作表");
   const pick = sheet === undefined ? sheets[0] : sheets.find((s) => s.name === sheet);
   if (!pick) throw new Error(`没有名为「${sheet}」的工作表。工作表：${sheets.map((s) => s.name).join("、")}`);
   const path = pick.target.startsWith("/") ? pick.target.slice(1) : `xl/${pick.target.replace(/^\.\//, "")}`;
   const xml = read(path);
-  const shared = [...read("xl/sharedStrings.xml").matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => textRuns(m[1]));
+  const shared: string[] = [];
+  eachElement(read("xl/sharedStrings.xml"), "si", (_, inner) => shared.push(textRuns(inner)), tick);
   const matrix: Cell[][] = [];
-  for (const r of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
-    const row: Cell[] = [];
-    for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const attrs = c[1];
-      const inner = c[2] ?? "";
-      const ref = /\br="([A-Z]+\d+)"/.exec(attrs)?.[1];
-      const idx = ref ? columnIndex(ref) : row.length;
-      if (idx >= TABLE_MAX_COLUMNS) continue;
-      const type = /\bt="([^"]+)"/.exec(attrs)?.[1] ?? "n";
-      const v = /<v>([\s\S]*?)<\/v>/.exec(inner)?.[1];
-      let value: Cell = null;
-      if (type === "s") value = v !== undefined ? (shared[Number(v)] ?? null) : null;
-      else if (type === "inlineStr") value = textRuns(inner);
-      else if (type === "b") value = v === "1";
-      else if (type === "str" || type === "e") value = v !== undefined ? unxml(v) : null;
-      else value = v !== undefined ? cellValue(unxml(v)) : null;
-      while (row.length < idx) row.push(null);
-      row[idx] = typeof value === "string" ? (value.trim() === "" ? null : value) : value;
-    }
-    if (row.some((x) => x !== null && x !== "")) matrix.push(row);
-  }
+  eachElement(
+    xml,
+    "row",
+    (_, rowXml) => {
+      const row: Cell[] = [];
+      eachElement(rowXml, "c", (attrs, inner) => {
+        const ref = /\br="([A-Z]+\d+)"/.exec(attrs)?.[1];
+        const idx = ref ? columnIndex(ref) : row.length;
+        if (idx >= TABLE_MAX_COLUMNS) return;
+        const type = /\bt="([^"]+)"/.exec(attrs)?.[1] ?? "n";
+        const v = firstValue(inner);
+        let value: Cell = null;
+        if (type === "s") value = v !== undefined ? (shared[Number(v)] ?? null) : null;
+        else if (type === "inlineStr") value = textRuns(inner);
+        else if (type === "b") value = v === "1";
+        else if (type === "str" || type === "e") value = v !== undefined ? unxml(v) : null;
+        else value = v !== undefined ? cellValue(unxml(v)) : null;
+        while (row.length < idx) row.push(null);
+        row[idx] = typeof value === "string" ? (value.trim() === "" ? null : value) : value;
+      });
+      if (row.some((x) => x !== null && x !== "")) matrix.push(row);
+    },
+    tick,
+  );
   return { ...fromMatrix(matrix), sheet: pick.name, ...(sheets.length > 1 ? { sheets: sheets.map((s) => s.name) } : {}) };
 }
 
@@ -172,17 +270,22 @@ export type TableResult =
  * JSON 不是表格形状时返回 { type: "json", value }（超过 64 KB 截断成文字并注明）。
  */
 export function readTable(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string; offset?: number; limit?: number } = {}): TableResult {
-  const parsed = parseTableFile(file, o);
+  return pageOfParsed(parseTableFile(file, o), o);
+}
+
+export type ParsedTableFile = { type: "table"; table: ParsedTable; rawColumns: number } | { type: "json"; result: TableResult };
+
+/** 已经解析好的表格取一页（与 readTable 同样的结果）：要连着读很多页的（本体建模读整张表）只解析一次 */
+export function pageOfParsed(parsed: ParsedTableFile, o: { offset?: number; limit?: number } = {}): TableResult {
   if (parsed.type === "json") return parsed.result;
-  const { table, rawColumns } = parsed;
-  return pageOf(table, rawColumns, o);
+  return pageOf(parsed.table, parsed.rawColumns, o);
 }
 
 /**
  * 整个表格解析出来（不分页、不按字节收紧）：上传导入（server/ontology/import.ts）要读全部行。
  * JSON 不是表格形状时 type: "json"（readTable 原样给出）。
  */
-export function parseTableFile(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string } = {}): { type: "table"; table: ParsedTable; rawColumns: number } | { type: "json"; result: TableResult } {
+export function parseTableFile(file: { name: string; mimeType: string; bytes: Uint8Array }, o: { sheet?: string; timeoutMs?: number } = {}): ParsedTableFile {
   const format = tableFormatOf(file);
   if (!format) throw new Error("不是表格类文件（CSV / TSV / XLSX / JSON）");
   if (file.bytes.length > TABLE_MAX_FILE_BYTES) throw new Error(`文件超过 ${TABLE_MAX_FILE_BYTES / 1024 / 1024} MB，没法直接解析`);
@@ -203,10 +306,11 @@ export function parseTableFile(file: { name: string; mimeType: string; bytes: Ui
     }
     table = t;
   } else if (format === "xlsx") {
-    table = parseXlsx(file.bytes, o.sheet);
+    table = parseXlsx(file.bytes, o.sheet, o);
   } else {
     const text = Buffer.from(file.bytes).toString("utf8");
-    const m = parseDelimited(text, format === "tsv" ? "\t" : text.split(/\r?\n/, 1)[0].split(";").length > text.split(/\r?\n/, 1)[0].split(",").length ? ";" : ",");
+    const tick = deadlineOf(o.timeoutMs ?? TABLE_PARSE_TIMEOUT_MS);
+    const m = parseDelimited(text, format === "tsv" ? "\t" : text.split(/\r?\n/, 1)[0].split(";").length > text.split(/\r?\n/, 1)[0].split(",").length ? ";" : ",", tick);
     rawColumns = m[0]?.length ?? 0;
     table = fromMatrix(m.map((r) => r.map(cellValue)));
   }

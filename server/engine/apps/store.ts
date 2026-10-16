@@ -13,7 +13,7 @@ import { readStoredBytes, storeAssetBytes } from "../assets";
 import { everyoneVisibility } from "../../assets/repo";
 import { platformPublishConfig } from "../cloudflare-platform";
 import { publishedUrl, publishStaticSite, readAppBundle, unpublishScript, type AppAssetData } from "../cloudflare-publish";
-import { unzipSync } from "fflate";
+import { safeUnzipFiles } from "../safe-zip.ts";
 import type { AppManifest } from "./manifest";
 import { checkTablesForPublish } from "../tables/store";
 import type { Resource } from "../../../shared/types";
@@ -86,7 +86,7 @@ async function saveSnapshot(files: Record<string, Uint8Array>): Promise<string> 
 }
 async function loadSnapshot(bundleSha: string): Promise<Record<string, Uint8Array>> {
   const zip = await readStoredBytes(STORE_CTX, bundleSha, msg("商店快照丢失"));
-  return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
+  return safeUnzipFiles(zip);
 }
 
 /** 上架：管理员能看到的应用（自己的或空间里分享的）。同一个应用只能有一个上架项。 */

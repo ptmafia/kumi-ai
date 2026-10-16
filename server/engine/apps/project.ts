@@ -2,7 +2,7 @@
 // 在新会话里把应用（或团队模板）的源码恢复到沙箱接着改。
 import { type ChordContext } from "../agent-types.ts";
 import { posix } from "node:path";
-import { unzipSync } from "fflate";
+import { safeUnzip } from "../safe-zip.ts";
 import { fail, resource, type Context } from "../../store";
 import { msg } from "../../../shared/i18n/index.ts";
 import type { Resource } from "../../../shared/types.ts";
@@ -155,7 +155,7 @@ export async function openProject(
     const t = await resource(ctx, o.template, "template");
     const sha = String((t.data as { sourceSha?: string }).sourceSha ?? "");
     if (!sha) fail(400, "这个模板没有源码");
-    files = unzipSync(new Uint8Array(await readStoredBytes(ctx, sha, msg("找不到模板的源码"))));
+    files = safeUnzip(new Uint8Array(await readStoredBytes(ctx, sha, msg("找不到模板的源码"))));
     from = "template";
     name = t.name;
     template = { id: t.id, name: t.name };
@@ -166,7 +166,7 @@ export async function openProject(
     app = { id: a.id, name: a.name, version: a.data.version, canPublish: a.permission === "edit" || a.permission === "manage" };
     history = a.data.history ?? [];
     if (a.data.sourceSha) {
-      files = unzipSync(new Uint8Array(await readStoredBytes(ctx, a.data.sourceSha, msg("找不到应用的源码快照"))));
+      files = safeUnzip(new Uint8Array(await readStoredBytes(ctx, a.data.sourceSha, msg("找不到应用的源码快照"))));
       from = "source";
     } else {
       // 没有源码：构建产物 + manifest + tools.js 作为起点（发布目录 = 项目根）

@@ -78,6 +78,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
+| `ZIP_MAX_ENTRIES` / `ZIP_MAX_ENTRY_BYTES` / `ZIP_MAX_EXPANDED_BYTES` | 10000 / 104857600 / 209715200 | 服务端读 ZIP（发布的项目包、应用源码快照与构建产物、XLSX）的上限：条目数、单个条目解压后、合计解压后。先只读中央目录核对，再流式解压并按**实际**解压出来的字节计数（目录里写的大小可以造假，实际比目录多也当格式异常），超了立即停、报「文件太大或格式异常」（安全审计 F-1 / F-3，`server/engine/safe-zip.ts`）。技能包上传另有更小的上限（解压后单文件 1 MB、合计 8 MB） |
+| `TABLE_MAX_EXPANDED_BYTES` / `TABLE_PARSE_TIMEOUT_MS` | 104857600 / 15000 | 表格文件（附件、引用、本体导入与建模读表）：XLSX 里要读的部分解压后的合计上限（默认是表格文件上限 20 MB 的 5 倍），与解析一个文件的整体时限。解析在主进程里同步执行、所有租户共用，这两项防止一个精心构造的文件拖垮进程 |
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_SKIP_DOTENV` | — | 设为 `1` 时服务与迁移都不读工作目录下的 `.env`。走查脚本（`scripts/*-walkthrough.mjs`）都这样启动，并且只传白名单里的系统变量（`scripts/walkthrough-env.mjs`），开发者的真实凭据不会进走查服务 |

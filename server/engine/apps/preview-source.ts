@@ -8,7 +8,8 @@
 // （server/engine/retention.ts）删掉；每次 preview_app 都会刷新。
 import { posix } from "node:path";
 import { randomBytes } from "node:crypto";
-import { unzipSync, zipSync } from "fflate";
+import { zipSync } from "fflate";
+import { safeUnzipFiles } from "../safe-zip.ts";
 import type { ChordContext } from "../agent-types.ts";
 import type { Context } from "../../store";
 import { ASSET_ZIP_MAX_FILES, PROJECT_SKIP_DIRS, PROJECT_SKIP_FILES, readStoredBytes, storeAssetBytes, storedBytesExist } from "../assets";
@@ -79,7 +80,7 @@ export async function snapshotPreviewSource(ctx: Context, env: SandboxEnv, proje
     if (!zip.ok) return undefined;
     // 再过一遍凭据过滤（与发布的源码快照同一规则），重新打包后存
     const files: Record<string, Uint8Array> = {};
-    for (const [p, b] of Object.entries(unzipSync(new Uint8Array(zip.value)))) if (!p.endsWith("/")) files[`/${p}`] = b;
+    Object.assign(files, safeUnzipFiles(new Uint8Array(zip.value)));
     const kept = withoutSecrets(files);
     const count = Object.keys(kept).length;
     if (!count) return undefined;

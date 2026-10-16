@@ -11,7 +11,8 @@
 // Cloudflare API 地址是固定的官方域名（CF_API_BASE 只给测试用），不是租户可配置的 URL，所以直接用 fetch
 // （safeFetch 的 2 MB 请求体上限也不适合上传静态资源）。脚本名按工作空间隔离（publishScriptName）。
 import { createHash } from "node:crypto";
-import { unzipSync, zipSync } from "fflate";
+import { zipSync } from "fflate";
+import { safeUnzip, safeUnzipFiles, ZipLimitError } from "./safe-zip.ts";
 import { randomBytes } from "node:crypto";
 import { LessThan } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
@@ -728,7 +729,7 @@ export async function readAppBundle(ctx: Context, assetId: string, sha?: string)
   const a = (await resource(ctx, assetId, "artifact", { includeHidden: true })) as Resource<AppAssetData>;
   if (a.data.format !== "app") fail(400, "这不是应用");
   const zip = await readStoredBytes(ctx, sha ?? a.data.bundleSha, msg("找不到应用的构建产物"));
-  return Object.fromEntries(Object.entries(unzipSync(zip)).filter(([p]) => !p.endsWith("/")).map(([p, b]) => [`/${p}`, b]));
+  return safeUnzipFiles(zip);
 }
 
 /**
@@ -807,7 +808,14 @@ export async function publishAsset(ctx: Context, assetId: string, o: { name?: st
   let source: Record<string, Uint8Array> | undefined;
   if (a.data.format === "html") source = files = { "/index.html": Buffer.from(a.data.content, "utf8") };
   else if (a.data.format === "file" && a.data.mimeType === "application/zip") {
-    const unzipped = unzipSync(new Uint8Array((await readAssetFile(ctx, assetId)).bytes));
+    const zipBytes = new Uint8Array((await readAssetFile(ctx, assetId)).bytes);
+    let unzipped: Record<string, Uint8Array>;
+    try {
+      unzipped = safeUnzip(zipBytes);
+    } catch (e) {
+      if (e instanceof ZipLimitError) fail(400, "这个压缩包太大或格式异常，没法发布");
+      throw e;
+    }
     // save_asset 打的包有一个顶层目录（<项目名>/...）
     const tops = new Set(Object.keys(unzipped).map((p) => p.split("/")[0]));
     const rel: Record<string, Uint8Array> = {};

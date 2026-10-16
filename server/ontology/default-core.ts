@@ -12,7 +12,7 @@
  *   - 发布的定义只有数据包片段（Kumi 维护的确定性规格），不带助手提出的改动；change-review 的「助手提出、必须评审」检查对 default 照跑；
  *   - 只有能发布公共本体的人（manage）触发时才发，确认也一样；之后任何口径改动走原来的草稿 → 评审 → 发布。
  */
-import { audit, fail, transaction, type Context } from "../store";
+import { ApiError, audit, fail, transaction, type Context } from "../store";
 import { log } from "../log";
 import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import { platformLabel } from "../../shared/ontology/labels.ts";
@@ -20,7 +20,7 @@ import { mergeDefs } from "../../shared/ontology/merge.ts";
 import { applyMap, getPointer } from "../../shared/ontology/map-expr.ts";
 import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 import { emptyDef, type DefaultBasis, type OntologyDef } from "../../shared/ontology/types.ts";
-import type { AnswerFirstChoice, AnswerFirstState, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
+import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
 import { canPublishOf, getOntology, lockOntology, ontologyData, patchOntology, writeOntology } from "./defs.ts";
 import { PACKS, packOf } from "./packs/index.ts";
 import { applyPackFor, platformCandidates, platformSources, type PlatformSource } from "./packs/sources.ts";
@@ -64,40 +64,110 @@ const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || (c.basis?.s
 /** 接好了、能直接取数的平台：数据包能用（集成存在、已发布、动作齐）而且连上了 */
 const connectedUsable = (s: PlatformSource) => platformUsable(s) && !s.problems.some((p) => p.code === "not_connected");
 
-/** 一个平台必填、还没值的设置：能从平台里选的列出候选（只有一个就直接用）；选不了的（没有候选、取不到）让这个平台先不进默认本体 */
-async function resolveSettings(
-  ctx: Context,
-  platform: StandardPlatform,
-  values: Record<string, string>,
-  picks: Record<string, string>,
-  locale: Locale,
-): Promise<{ ok: true } | { ok: false; choice?: AnswerFirstChoice; reason?: string }> {
+/** 规范化人填的编号：Meta 广告账户只写数字时补上 act_；去掉首尾空白 */
+export function normalizeManual(value: string, how?: "meta_act"): string {
+  const v = value.trim();
+  if (how === "meta_act" && /^[0-9]+$/.test(v)) return `act_${v}`;
+  return v;
+}
+
+/**
+ * 人填的设置值先用一次只读试调用验证：数据包里用到这个设置的来源（例如 Meta 的广告活动列表 list_campaigns），按这个值、页大小 1 调一次。
+ * 通过返回 null；没通过返回给人看的原因（按语言）
+ */
+async function verifyManual(ctx: Context, platform: StandardPlatform, key: string, value: string, values: Record<string, string>, locale: Locale): Promise<string | null> {
+  const { renderInput } = await import("../../shared/ontology/template.ts");
   const pack = packOf(platform);
+  const { byPlatform, integrations } = await platformCandidates(ctx);
+  const cand = byPlatform[platform].find((c) => c.ready) ?? byPlatform[platform][0];
+  const integ = cand ? integrations.get(cand.id) : undefined;
+  if (!integ) return translate(locale, msg("还没有能用的 {platform} 集成"), { platform: platformLabel(platform, platform) });
+  const frag = pack.fragment({ integration: integ.data.slug, settings: { ...values, [key]: value } });
+  const ref = `{{setting.${key}}}`;
+  const src = frag.types.flatMap((t) => t.sources ?? []).find((x) => JSON.stringify(x.input ?? {}).includes(ref) && !/\{\{range\./.test(JSON.stringify(x.input ?? {})));
+  if (!src) return null;
+  let input: Record<string, unknown>;
+  try {
+    input = renderInput(structuredClone(src.input ?? {}), { setting: { ...values, [key]: value }, page: { size: 1 } }) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  try {
+    const res = await callSource(ctx, integ, src.action, input, { maxBytes: engineMaxResponseBytes() });
+    if (res.ok) return null;
+    const detail = (res.data as { error?: { message?: unknown } } | undefined)?.error?.message;
+    return translate(locale, msg("用「{value}」试调用没通过（平台返回 {status}{detail}）：请核对编号，并确认这个令牌能访问这个账户"), {
+      value,
+      status: res.status,
+      detail: typeof detail === "string" && detail ? `：${detail.slice(0, 160)}` : "",
+    });
+  } catch (e) {
+    return translate(locale, msg("用「{value}」试调用没通过：{error}"), { value, error: e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e) });
+  }
+}
+
+type Resolved = { ok: true } | { ok: false; choice?: AnswerFirstChoice; block?: AnswerFirstBlock };
+
+/**
+ * 一个平台必填、还没值的设置：能从平台里选的列出候选（只有一个就直接用，多个让人选）；
+ * 列不出候选（列表是空的、取不到）时让人直接填（manual，格式校验 + 只读试调用验证）；都不行就如实给出卡在哪里（block），不悄悄跳过。
+ */
+async function resolveSettings(ctx: Context, platform: StandardPlatform, values: Record<string, string>, picks: Record<string, string>, locale: Locale): Promise<Resolved> {
+  const pack = packOf(platform);
+  const label = platformLabel(platform, platform);
   for (const s of pack.settings) {
     if (values[s.key]?.trim()) continue;
     if (!s.required && !s.from) continue;
     if (!s.from) {
       if (s.default !== undefined) values[s.key] = s.default;
-      else if (s.required) return { ok: false, reason: "setting" };
+      else if (s.required)
+        return { ok: false, block: { platform, label, message: translate(locale, msg("{platform} 还要填「{setting}」：{help}"), { platform: label, setting: translate(locale, s.title), help: translate(locale, s.help) }), next: { kind: "settings", setting: s.key } } };
       continue;
     }
     // 可选、能选的设置（例如 Meta 账户币种）通常跟着必填的那一项一起带上（also），这里不单独问
     if (!s.required) continue;
-    let opts: SettingOption[];
+    let opts: SettingOption[] = [];
+    let listError: string | null = null;
     try {
       opts = (await settingOptions(ctx, s.key, values, locale)).options;
     } catch (e) {
-      return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+      listError = e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
     }
     const take = (o: SettingOption) => {
       values[s.key] = o.value;
       for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
     };
-    const picked = picks[s.key] ? opts.find((o) => o.value === picks[s.key]) : undefined;
+    const base: AnswerFirstChoice = { key: s.key, platform, label, title: translate(locale, s.title), options: opts };
+    const manualChoice = (extra: { error?: string; value?: string } = {}): Resolved =>
+      s.manual
+        ? {
+            ok: false,
+            choice: {
+              ...base,
+              manual: {
+                reason: listError ? "unavailable" : "empty",
+                example: s.manual.example,
+                pattern: s.manual.pattern,
+                help: translate(locale, s.manual.help),
+                ...(listError ? { detail: listError } : {}),
+                ...extra,
+              },
+            },
+          }
+        : { ok: false, block: { platform, label, message: listError ?? translate(locale, msg("{platform} 列不出可选的「{setting}」，请在本体设置里填写"), { platform: label, setting: translate(locale, s.title) }), next: { kind: "settings", setting: s.key } } };
+    const pick = picks[s.key]?.trim();
+    const picked = pick ? opts.find((o) => o.value === pick) : undefined;
     if (picked) take(picked);
-    else if (opts.length === 1) take(opts[0]);
-    else if (!opts.length) return { ok: false, reason: "no_options" };
-    else return { ok: false, choice: { key: s.key, platform, label: platformLabel(platform, platform), title: translate(locale, s.title), options: opts } };
+    else if (pick && s.manual) {
+      // 人填的：先查格式，再只读试调用验证，通过了才用
+      const v = normalizeManual(pick, s.manual.normalize);
+      if (!new RegExp(s.manual.pattern).test(v)) return manualChoice({ value: pick, error: translate(locale, msg("格式不对：要写成 {example} 这样"), { example: s.manual.example }) });
+      const bad = await verifyManual(ctx, platform, s.key, v, values, locale);
+      if (bad) return manualChoice({ value: v, error: bad });
+      values[s.key] = v;
+    } else if (opts.length === 1) take(opts[0]);
+    else if (!opts.length) return manualChoice();
+    else return { ok: false, choice: base };
   }
   return { ok: true };
 }
@@ -244,43 +314,50 @@ export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: bo
 
   let created: AnswerFirstState["published"];
   let choices: AnswerFirstChoice[] = [];
+  let blocked: AnswerFirstBlock[] | null = null;
   let snap = c;
   if (o.ensure && c.canPublish && eligible(c)) {
     const r = await ensureDefault(ctx, c, o.picks ?? {}, locale);
     choices = r.choices;
+    blocked = r.blocked;
     if (r.published) {
       created = r.published;
       snap = (await snapshot(ctx)) ?? c;
     }
   }
+  const sources = await platformSources(ctx, { settings: snap.values, locale });
+  // 没走生成（只读查看、不能发布的人）时也照实写出接了但用不了的平台
+  blocked ??= sourceBlocks(sources, locale);
+  const extra = { ...(choices.length ? { choices } : {}), ...(blocked.length ? { blocked } : {}) };
   if (snap.basis?.state === "default") {
     const platforms = ordered(snap.basis.platforms as StandardPlatform[]);
-    return withAnswer({ state: "default", canConfirm: snap.canPublish, platforms: labelled(platforms), ...(choices.length ? { choices } : {}), ...(created ? { published: created } : {}), ontologyId: snap.id }, platforms, snap);
+    return withAnswer({ state: "default", canConfirm: snap.canPublish, platforms: labelled(platforms), ...extra, ...(created ? { published: created } : {}), ontologyId: snap.id }, platforms, snap);
   }
-  if (choices.length) return { state: "choose", canConfirm: c.canPublish, platforms: [], choices, ontologyId: c.id };
-  // 还没生成：有没有接好的平台
-  const sources = await platformSources(ctx, { settings: c.values, locale });
+  if (choices.length) return { state: "choose", canConfirm: c.canPublish, platforms: [], ...extra, ontologyId: c.id };
+  // 还没生成：有没有接好的平台；接了却生成不了的写明卡在哪里（blocked），不悄悄停在「接上平台」
   const usable = sources.filter(connectedUsable);
+  if (blocked.length && (!usable.length || o.ensure)) return { state: "blocked", canConfirm: c.canPublish, platforms: labelled(blocked.map((b) => b.platform)), blocked, ontologyId: c.id };
   if (!usable.length) return { state: "no_platform", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
   return { state: c.canPublish ? "ready" : "waiting", canConfirm: c.canPublish, platforms: labelled(usable.map((s) => s.platform)), ontologyId: c.id };
 }
 
 /** 生成并发布默认本体（调用方已判断 eligible、能发布）。要人选的设置先返回候选，选好的平台照样先发 */
-async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string, string>, locale: Locale): Promise<{ choices: AnswerFirstChoice[]; published?: { v: number; created: boolean } }> {
+async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string, string>, locale: Locale): Promise<{ choices: AnswerFirstChoice[]; blocked: AnswerFirstBlock[]; published?: { v: number; created: boolean } }> {
   const values = { ...c.values };
   const sources = await platformSources(ctx, { settings: values, locale });
   const choices: AnswerFirstChoice[] = [];
+  const blocked: AnswerFirstBlock[] = sourceBlocks(sources, locale);
   const ready: StandardPlatform[] = [];
   for (const s of sources.filter(connectedUsable)) {
     const r = await resolveSettings(ctx, s.platform, values, picks, locale);
     if (r.ok) ready.push(s.platform);
     else if (r.choice) choices.push(r.choice);
-    else log.warn("先答后建：平台先不进默认本体", { platform: s.platform, reason: r.reason });
+    else if (r.block) blocked.push(r.block);
   }
-  if (!ready.length) return { choices };
+  if (!ready.length) return { choices, blocked };
   const platforms = ordered(ready);
   // 已经是默认本体、平台和设置都没变：不用再发一版
-  if (c.basis?.state === "default" && platforms.join() === ordered(c.basis.platforms as StandardPlatform[]).join() && JSON.stringify(values) === JSON.stringify(c.values)) return { choices };
+  if (c.basis?.state === "default" && platforms.join() === ordered(c.basis.platforms as StandardPlatform[]).join() && JSON.stringify(values) === JSON.stringify(c.values)) return { choices, blocked };
   const { storedWorkspaceTimezone, validTimeZone } = await import("../workspace-timezone.ts");
   // 时区取创建者的（建工作空间时记下的浏览器时区）；公共本体已经改过时区就用它
   const tz0 = c.timezone !== "UTC" ? c.timezone : ((await storedWorkspaceTimezone(ctx.workspaceId)) ?? "UTC");
@@ -294,12 +371,30 @@ async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string
     if (settingsChanged) await patchOntology(ctx, "core", { settings: { values, timezone, currency } });
     const { publishDefault } = await import("./publish.ts");
     const r = await publishDefault(ctx, def, { platforms, expectV: c.v });
-    return { choices, published: { v: r.v, created: c.v === 0 } };
+    return { choices, blocked, published: { v: r.v, created: c.v === 0 } };
   } catch (e) {
-    // 并发的另一次已经发了（conflict）、发布检查拦下：照实记日志，状态按库里的给
-    log.warn("先答后建：默认本体没有发布", { err: e instanceof Error ? e.message : String(e), code: (e as { code?: string }).code });
-    return { choices };
+    // 并发的另一次已经发了（conflict）：按库里的状态给；发布检查拦下：写明卡在哪里，不悄悄吞掉
+    const code = (e as { code?: string }).code;
+    log.warn("先答后建：默认本体没有发布", { err: e instanceof Error ? e.message : String(e), code });
+    if (code === "conflict") return { choices, blocked };
+    const problems = ((e as { details?: { problems?: { message?: string; params?: Record<string, string | number> }[] } }).details?.problems ?? []).map((p) => translate(locale, p.message ?? "", p.params));
+    const why = problems.length ? problems.slice(0, 3).join("；") : e instanceof ApiError ? e.localized(locale) : e instanceof Error ? e.message : String(e);
+    for (const p of platforms) blocked.push({ platform: p, label: platformLabel(p, p), message: translate(locale, msg("按默认口径生成本体没通过检查：{why}"), { why }) });
+    return { choices, blocked };
   }
+}
+
+/** 接了但还不能用的平台（没连上、集成是草稿、缺动作）：写成给人看的一句话和下一步 */
+function sourceBlocks(sources: PlatformSource[], locale: Locale): AnswerFirstBlock[] {
+  const out: AnswerFirstBlock[] = [];
+  for (const s of sources) {
+    if (!s.integration || connectedUsable(s)) continue;
+    const p = s.problems.find((x) => x.code !== "setting_missing");
+    if (!p) continue;
+    const id = s.integration.id;
+    out.push({ platform: s.platform, label: s.label, message: translate(locale, p.message, p.params), next: p.code === "not_connected" ? { kind: "connect", integrationId: id } : { kind: "integration", integrationId: id } });
+  }
+  return out;
 }
 
 /** 确认默认口径：能发布公共本体的人；只改口径状态（定义不变，版本不变），记审计 */

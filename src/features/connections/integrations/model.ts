@@ -328,7 +328,7 @@ export type CopyResult = {
   status: "draft" | "ready";
   publishProblem?: string;
   credentials: { workspace: boolean; user: boolean };
-  test: { ok: boolean | null; needsAuthorization?: boolean; status?: number; action?: string; message: string };
+  test: { ok: boolean | null; needsAuthorization?: boolean; status?: number; action?: string; message: string; /** 调通了但列表是空的（还要人填账户） */ empty?: true };
   notes: string[];
 };
 
@@ -346,5 +346,6 @@ export function copyCredentialList(p: Pick<CopyPreview, "workspace">): string | 
 
 /** 复制结果的标题行：连接测试通过 / 没通过 / 没测 */
 export function copyResultTone(r: Pick<CopyResult, "test">): "ok" | "warn" | "neutral" {
-  return r.test.ok === true ? "ok" : r.test.ok === false ? "warn" : "neutral";
+  // 调通了但列不出账户：还要人填，按提醒色
+  return r.test.ok === true && !r.test.empty ? "ok" : r.test.ok === false || r.test.empty ? "warn" : "neutral";
 }

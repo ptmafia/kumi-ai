@@ -69,12 +69,15 @@ export type GenerationParams = {
    * 代答（单指标问数的快速通道，server/engine/fast-answer.ts）：看这次请求的上下文，返回要直接给出的工具调用时不发请求、
    * 以这条只含工具调用的回答结束本次生成（没有用量、不过积分闸、不计量）；返回 null 照常发请求。
    */
-  prefill?: (context: unknown) => { id: string; name: string; arguments: Record<string, unknown> }[] | null;
+  prefill?: (context: unknown) => PrefillReply | null;
   /** 计量：不登记就不计（运行外的调用继续走 meteredStream） */
   meter?: SessionMeter;
   /** 拒绝文案的语言（积分闸的 402 文案按它翻译） */
   locale?: Locale;
 };
+
+/** 代答的内容：一组工具调用，或一段收尾的话（先接后答：停在人要填令牌那一步时的说明，server/engine/connect-first.ts） */
+export type PrefillReply = { id: string; name: string; arguments: Record<string, unknown> }[] | { text: string };
 
 export type MeterResult = { eventId?: string; credits: number; out: boolean; costMicros?: number };
 /** 计量写入（工作空间 Models 接 server/billing/meter.ts 的 meterModelUsage） */
@@ -230,7 +233,8 @@ export function withGenerationParams<M, C, O extends StreamOptionsLike, R>(
     const first = lookup(sid);
     if (first?.deny) return deniedStream(m, first.deny) as R;
     const pre = first?.prefill ? first.prefill(context) : null;
-    if (pre?.length) return prefilledStream(m, pre) as R;
+    if (pre && !Array.isArray(pre) && pre.text) return prefilledTextStream(m, pre.text) as R;
+    if (Array.isArray(pre) && pre.length) return prefilledStream(m, pre) as R;
     const call = (params: GenerationParams | undefined) => {
       const s = fn(model, context, mergeGenerationParams(options, params));
       if (registry && sid && params?.meter) meterStream(registry, sid, params.meter, s as unknown as AssistantMessageEventStream, m, managed, context);
@@ -381,6 +385,23 @@ function prefilledStream(model: ModelLike, calls: { id: string; name: string; ar
       stream.push({ type: "toolcall_end", contentIndex: i, toolCall: block as never, partial: structuredClone({ ...m, content: m.content.slice(0, i + 1) }) });
     });
     stream.push({ type: "done", reason: "toolUse", message: m });
+    stream.end(m);
+  });
+  return stream;
+}
+
+/** 代答一段话（stopReason stop、没有用量）：和真实模型的流同一组事件，本轮回答就是这段话 */
+function prefilledTextStream(model: ModelLike, text: string) {
+  const stream = new AssistantMessageEventStream();
+  const m: AssistantMessage = { ...errorMessage(model, ""), content: [{ type: "text" as const, text }], stopReason: "stop", timestamp: Date.now() };
+  delete (m as { errorMessage?: string }).errorMessage;
+  queueMicrotask(() => {
+    const empty = structuredClone({ ...m, content: [] });
+    stream.push({ type: "start", partial: empty });
+    stream.push({ type: "text_start", contentIndex: 0, partial: structuredClone({ ...m, content: [{ type: "text" as const, text: "" }] }) });
+    stream.push({ type: "text_delta", contentIndex: 0, delta: text, partial: structuredClone(m) });
+    stream.push({ type: "text_end", contentIndex: 0, content: text, partial: structuredClone(m) });
+    stream.push({ type: "done", reason: "stop", message: m });
     stream.end(m);
   });
   return stream;

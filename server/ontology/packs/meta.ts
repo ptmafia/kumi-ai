@@ -48,6 +48,7 @@ export const metaPack: PlatformPack = {
       help: msg("Meta 广告账户编号（act_ 开头）。可以从连接的账号能看到的广告账户里选。"),
       required: true,
       from: { action: "list_ad_accounts", items: "/data", value: "/id", label: "/name" },
+      manual: { pattern: "^act_[0-9]{1,20}$", example: "act_1234567890", normalize: "meta_act", help: msg("在 Meta 广告管理工具（Ads Manager）左上角的账户名下面，或网址里的 act= 后面；只写数字也行，会自动补上 act_。用系统用户令牌时，要先在 Business Manager 里把这个广告账户分配给系统用户。") },
     },
     {
       key: "meta_conversion_action",

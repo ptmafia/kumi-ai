@@ -41,6 +41,11 @@ export type PackSetting = {
    * input 是调这个动作的参数（可以引用别的设置，例如 Ptengine 的目标列表要先有站点 {{setting.ptengine_profile_id}}），不给就用数据包里同一个动作的来源参数
    */
   from?: { action: string; items: string; value: MapExpr; label: MapExpr; input?: Record<string, unknown> };
+  /**
+   * 列不出候选时（令牌没分配账户、列表接口返回空的或报错）让人直接填：格式（正则，填之前先按 normalize 规范化）、示例与在哪里找（msg 源文案）。
+   * 填好后先用一次只读试调用验证（server/ontology/default-core.ts），通过了才用
+   */
+  manual?: { pattern: string; example: string; help: string; normalize?: "meta_act" };
 };
 
 /** 样本校验：原始记录里必须有的字段（JSON Pointer，相对每条记录）与类型 */

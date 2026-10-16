@@ -2,7 +2,7 @@
 // 工具结果里的「审批超时未处理」显示成「确认已过期，这一步没有执行」（不是「你拒绝了」）
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerFirstView, choiceOptionLine, periodText } from "../src/features/home/answerFirstModel.ts";
+import { answerFirstView, choiceOptionLine, manualValueOk, periodText } from "../src/features/home/answerFirstModel.ts";
 import { sourceLabel } from "../src/features/cards/sources.ts";
 import { setBasisConfirmed } from "../src/features/cards/basisState.ts";
 import { toolFailure, toolFailureView } from "../shared/tool-error.ts";
@@ -25,11 +25,14 @@ const st = (o: Partial<AnswerFirstState>): AnswerFirstState => ({ state: "defaul
 
 test("answerFirstView：要选账户 → 选择卡；默认口径 → 数字卡 + 提示；刚确认过还有数 → 只留数字卡；其余不占首页", () => {
   const choices = [{ key: "meta_account_id", platform: "meta" as const, label: "Meta", title: "Meta 广告账户", options: [{ value: "act_1", label: "国内" }, { value: "act_2", label: "日本" }] }];
-  assert.deepEqual(answerFirstView(st({ state: "choose", choices })), { kind: "choose", choices });
-  assert.deepEqual(answerFirstView(st({ answer })), { kind: "default", answer });
-  assert.deepEqual(answerFirstView(st({ state: "default" })), { kind: "default", answer: null }, "没取到数也给提示（带原因）");
-  assert.deepEqual(answerFirstView(st({ state: "confirmed", answer })), { kind: "confirmed", answer });
-  for (const s of ["confirmed", "custom", "no_platform", "ready", "building", "unavailable", "waiting"] as const) assert.equal(answerFirstView(st({ state: s })), null, s);
+  assert.deepEqual(answerFirstView(st({ state: "choose", choices })), { kind: "choose", choices, blocked: [] });
+  assert.deepEqual(answerFirstView(st({ answer })), { kind: "default", answer, blocked: [] });
+  assert.deepEqual(answerFirstView(st({ state: "default" })), { kind: "default", answer: null, blocked: [] }, "没取到数也给提示（带原因）");
+  assert.deepEqual(answerFirstView(st({ state: "confirmed", answer })), { kind: "confirmed", answer, blocked: [] });
+  // 接了却生成不了：写明卡在哪里（r11 A：原来停在「接上平台」什么都不说）
+  const blocked = [{ platform: "meta" as const, label: "Meta", message: "还没有连接集成「Meta」的账号", next: { kind: "connect" as const, integrationId: "i1" } }];
+  assert.deepEqual(answerFirstView(st({ state: "blocked", blocked })), { kind: "blocked", blocked });
+  for (const s of ["confirmed", "custom", "no_platform", "ready", "building", "unavailable", "waiting", "blocked"] as const) assert.equal(answerFirstView(st({ state: s })), null, s);
   assert.equal(answerFirstView(null), null);
 });
 
@@ -53,4 +56,12 @@ test("确认卡超时的工具结果：显示成「确认已过期，这一步�
   const f = toolFailure("审批超时未处理：确认卡等到时限也没有人点，这一步没有执行，要保存的内容也没有保存。");
   assert.deepEqual(f, { kind: "expired" });
   assert.equal(toolFailureView(f).key, "确认已过期，这一步没有执行");
+});
+
+test("填账户编号的格式：act_ 加数字，只写数字也认（服务端会补 act_ 并试调用验证）", () => {
+  const c = { key: "meta_account_id", platform: "meta" as const, label: "Meta", title: "Meta 广告账户", options: [], manual: { reason: "empty" as const, example: "act_1234567890", pattern: "^act_[0-9]{1,20}$", help: "" } };
+  assert.equal(manualValueOk(c, "act_245270797688710"), true);
+  assert.equal(manualValueOk(c, " 245270797688710 "), true);
+  assert.equal(manualValueOk(c, "act_12ab"), false);
+  assert.equal(manualValueOk(c, ""), false);
 });

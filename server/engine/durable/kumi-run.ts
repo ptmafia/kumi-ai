@@ -1126,6 +1126,12 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
       const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
       if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
+      // 先接后答（server/engine/connect-first.ts）：问到的数要的平台还没接，按确定规则直接发起接入，不交给模型决定要不要反问
+      else {
+        const { planConnectFirst, connectPrefill } = await import("../connect-first.ts");
+        const connect = await startupStep("connectFirst", () => planConnectFirst(rec, o.content, new Set(initial.map((t) => t.name))));
+        if (connect) wm.params.patch(providerSid, { prefill: connectPrefill(connect) });
+      }
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

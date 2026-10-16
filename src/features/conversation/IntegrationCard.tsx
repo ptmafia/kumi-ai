@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
-import { ChoicePicker } from "@/features/home/AnswerFirst";
-import type { AnswerFirstChoice, AnswerFirstState } from "../../../shared/ontology/answer-first.ts";
+import { BlockedPanel, ChoicePicker } from "@/features/home/AnswerFirst";
+import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstState } from "../../../shared/ontology/answer-first.ts";
 import { go } from "@/app/useRoute";
 import {
   requestIntegrationSetup,
@@ -177,6 +177,11 @@ export function IntegrationCard({
           <ChoicePicker choices={continued.choices} busy={continued.busy} onPick={continued.pick} />
         </div>
       )}
+      {continued.blocked && (
+        <div className="w-full">
+          <BlockedPanel blocked={continued.blocked} />
+        </div>
+      )}
     </div>
   );
 }
@@ -190,6 +195,7 @@ const waitingKey = (id: string) => `kumi.answerFirst.waiting.${id}`;
  */
 function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolean; ready: boolean; onContinue?: (text: string) => void }) {
   const [choices, setChoices] = useState<AnswerFirstChoice[] | null>(null);
+  const [blocked, setBlocked] = useState<AnswerFirstBlock[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const fired = useRef(false);
   const cont = useRef(o.onContinue);
@@ -221,6 +227,7 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
     void post<AnswerFirstState>("/ontology/answer-first", {})
       .then((s) => {
         if (s.state === "choose" && s.choices?.length) setChoices(s.choices);
+        else if (s.state === "blocked" && s.blocked?.length) setBlocked(s.blocked);
         else say();
       })
       .catch(() => say());
@@ -228,14 +235,16 @@ function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolea
   const pick = (c: AnswerFirstChoice, value: string) => {
     setBusy(value);
     void post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value } })
-      .then(() => {
+      .then((s) => {
+        // 填的编号没通过（格式 / 试调用）：卡片留着、写明原因，改了再试
+        if (s.state === "choose" && s.choices?.length) return setChoices(s.choices);
         setChoices(null);
         say();
       })
       .catch((e) => toast.error((e as Error).message))
       .finally(() => setBusy(null));
   };
-  return { choices, busy, pick };
+  return { choices, blocked, busy, pick };
 }
 
 /**

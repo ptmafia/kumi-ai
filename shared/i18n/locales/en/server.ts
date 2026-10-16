@@ -715,5 +715,7 @@ const dict: Record<string, string> = {
   "应用「{name}」没能下线：{error}，请稍后重试": "Couldn't take app \"{name}\" offline: {error}. Try again later.",
   "输入的名称和工作空间名称不一致": "The name you entered doesn't match the workspace name",
   "确认已过期，这一步没有执行": "The confirmation expired, so this step didn't run",
+  "「{name}」建好了，只差你来做一步：在上面的卡片上点「去连接」，填 {platform} 的访问令牌（系统用户令牌、只读权限就够；只在集成页面里填，我看不到）。接好后我会直接把「{question}」答完。\n\n手上只有花费表的话，也可以先在输入框上传表格，我按表算。": "“{name}” is set up — there's one step only you can do: click “Connect” on the card above and enter your {platform} access token (a system user token with read-only access is enough; it's entered on the integration page and I never see it). Once it's connected I'll go straight on and answer “{question}”.\n\nIf all you have is a spend sheet, you can also upload it in the message box and I'll work from that.",
+  "好，先不接 {platform}。「{question}」要 {platform} 的数据：之后想接时说一声就行；手上有花费表的话，也可以在输入框上传，我按表算。": "OK, I won't connect {platform} for now. “{question}” needs {platform} data — just say when you'd like to connect it. If you have a spend sheet, you can upload it in the message box and I'll work from that.",
 };
 export default dict;

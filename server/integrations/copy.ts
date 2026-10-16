@@ -24,6 +24,8 @@ import type { IntegrationAction, IntegrationConfig } from "./schema";
 export type CopyTestResult = {
   /** true：调通了；false：调了但没成功，或者还要先授权；null：没有测（没有能直接调的读取动作） */
   ok: boolean | null;
+  /** 调通了，但列不出要选的东西（例如广告账户列表是空的）：问数前还要人填 */
+  empty?: true;
   /** 授权码 OAuth：令牌没有复制，要在目标空间授权一次 */
   needsAuthorization?: boolean;
   status?: number;
@@ -95,6 +97,20 @@ export function probeAction(cfg: IntegrationConfig): IntegrationAction | null {
   return null;
 }
 
+/**
+ * 试调用的动作正是数据包里「从平台里选设置」用的列表（Meta 的广告账户列表），而返回的列表是空的：返回那个设置的标题（msg 源文案），否则 null
+ */
+async function emptyListSetting(cfg: IntegrationConfig, actionName: string, data: unknown): Promise<string | null> {
+  const { detectPlatform, packOf } = await import("../ontology/packs/index.ts");
+  const { getPointer } = await import("../../shared/ontology/map-expr.ts");
+  const d = detectPlatform(cfg);
+  if (d.platform === "unknown") return null;
+  const s = packOf(d.platform).settings.find((x) => x.required && x.from?.action === actionName);
+  if (!s?.from) return null;
+  const items = data && typeof data === "object" ? getPointer(data, s.from.items) : undefined;
+  return Array.isArray(items) && items.length === 0 ? s.title : null;
+}
+
 async function testConnection(ctx: Context, integration: Resource<IntegrationConfig>, locale: Locale, workspaceName: string): Promise<CopyTestResult> {
   const say = (s: string, p?: Params) => translate(locale, s, p);
   if (needsAuthorization(integration.data))
@@ -106,7 +122,13 @@ async function testConnection(ctx: Context, integration: Resource<IntegrationCon
   try {
     const out = await callIntegration(ctx, integration, action.name, {});
     await audit(ctx, "integration.call", integration.id, { action: action.name, status: out.status });
-    if (out.ok) return { ok: true, status: out.status, action: action.name, message: say(msg("连接正常：用「{action}」试调用成功，可以直接用了。"), { action: title }) };
+    if (out.ok) {
+      // 试调用成功、但列表是空的（例如 Meta 的系统用户令牌没分配广告账户）：照实写出来，不说「可以直接用了」
+      const empty = await emptyListSetting(integration.data, action.name, out.data);
+      if (empty)
+        return { ok: true, empty: true, status: out.status, action: action.name, message: say(msg("连接正常，但用「{action}」列不出任何 {setting}（返回的是空列表）：这个令牌可能还没分配 {setting}。问数前要填「{setting}」——首页或本体设置里会请你填，填好验证通过就能问。"), { action: title, setting: say(empty) }) };
+      return { ok: true, status: out.status, action: action.name, message: say(msg("连接正常：用「{action}」试调用成功，可以直接用了。"), { action: title }) };
+    }
     if (out.status === 401 || out.status === 403)
       return { ok: false, status: out.status, action: action.name, message: say(msg("平台拒绝了这份凭据（{status}）：令牌可能已过期或权限不够，请在目标工作空间重新填写或授权。"), { status: out.status }) };
     return { ok: false, status: out.status, action: action.name, message: say(msg("平台返回了 {status}，连接还没确认：可以稍后在「试调用」里再试一次。"), { status: out.status }) };

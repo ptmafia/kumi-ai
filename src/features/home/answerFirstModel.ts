@@ -1,8 +1,12 @@
 // 首页「接上就答」的纯函数（AnswerFirst.tsx 用，便于测试）
 import { localeTag, t } from "@/lib/i18n";
-import type { AnswerFirstChoice, AnswerFirstOption, AnswerFirstState, FirstAnswer } from "../../../shared/ontology/answer-first.ts";
+import type { AnswerFirstBlock, AnswerFirstChoice, AnswerFirstOption, AnswerFirstState, FirstAnswer } from "../../../shared/ontology/answer-first.ts";
 
-export type AnswerFirstView = { kind: "choose"; choices: AnswerFirstChoice[] } | { kind: "default" | "confirmed"; answer: FirstAnswer | null } | null;
+export type AnswerFirstView =
+  | { kind: "choose"; choices: AnswerFirstChoice[]; blocked: AnswerFirstBlock[] }
+  | { kind: "blocked"; blocked: AnswerFirstBlock[] }
+  | { kind: "default" | "confirmed"; answer: FirstAnswer | null; blocked: AnswerFirstBlock[] }
+  | null;
 
 /**
  * 要显示什么：要人选一个（choose）→ 选择卡；默认本体已生效（default）→ 数字卡 + 口径提示；刚在这里确认过（confirmed、手上还有数）→ 只留数字卡。
@@ -10,9 +14,12 @@ export type AnswerFirstView = { kind: "choose"; choices: AnswerFirstChoice[] } |
  */
 export function answerFirstView(s: AnswerFirstState | null): AnswerFirstView {
   if (!s) return null;
-  if (s.state === "choose" && s.choices?.length) return { kind: "choose", choices: s.choices };
-  if (s.state === "default") return { kind: "default", answer: s.answer ?? null };
-  if (s.state === "confirmed" && s.answer) return { kind: "confirmed", answer: s.answer };
+  const blocked = s.blocked ?? [];
+  if (s.state === "choose" && s.choices?.length) return { kind: "choose", choices: s.choices, blocked };
+  // 接了平台却生成不了：写明卡在哪里、要做什么（不悄悄停在「接上平台」）
+  if (s.state === "blocked" && blocked.length) return { kind: "blocked", blocked };
+  if (s.state === "default") return { kind: "default", answer: s.answer ?? null, blocked };
+  if (s.state === "confirmed" && s.answer) return { kind: "confirmed", answer: s.answer, blocked };
   return null;
 }
 
@@ -25,4 +32,12 @@ export function periodText(a: Pick<FirstAnswer, "period" | "periodLabel">): stri
   if (!y || !m || !d) return a.periodLabel;
   const date = new Intl.DateTimeFormat(localeTag(), { month: "numeric", day: "numeric", timeZone: "UTC" }).format(Date.UTC(y, m - 1, d));
   return t("{label}（{date}）", { label: a.periodLabel, date });
+}
+
+/** 人填的编号先在界面上按同样的规则查一遍格式（服务端会再查一次并试调用验证）：只写数字的 Meta 账户补上 act_ */
+export function manualValueOk(c: AnswerFirstChoice, raw: string): boolean {
+  if (!c.manual) return false;
+  const v = raw.trim();
+  const norm = c.manual.example.startsWith("act_") && /^[0-9]+$/.test(v) ? `act_${v}` : v;
+  return new RegExp(c.manual.pattern).test(norm);
 }

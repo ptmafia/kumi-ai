@@ -51,8 +51,8 @@ import en_mcp from "./en/mcp.ts";
 import ja_mcp from "./ja/mcp.ts";
 import en_mcpUi from "./en/mcpUi.ts";
 import ja_mcpUi from "./ja/mcpUi.ts";
-import en_fastAnswer from "./en/fast-answer.ts";
-import ja_fastAnswer from "./ja/fast-answer.ts";
+import en_fastAnswer from "./en/fastAnswer.ts";
+import ja_fastAnswer from "./ja/fastAnswer.ts";
 
 const merge = (...ds: Record<string, string>[]) => Object.assign({}, ...ds) as Record<string, string>;
 export const MODULES = ["common", "app", "components", "auth", "home", "sessions", "conversation", "agents", "connections", "assets", "apps", "settings", "server", "evals", "cards", "reviews", "mention", "agentCreate", "tables", "ontology", "billing", "memory", "assistant", "automations", "mcp", "mcpUi", "fastAnswer"] as const;

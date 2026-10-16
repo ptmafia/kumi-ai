@@ -176,6 +176,11 @@ async function decide(rec: RunRecord, content: unknown, tools: ReadonlySet<strin
   const basis = await import("../ontology/basis.ts");
   const inputs = await basis.basisInputs(tc);
   if (needsSceneAsk({ ...tc, userText: text }, inputs.questions)) return skip("scene_ask");
+  // 隐藏提示会要求先问口径（与 intent-hints.ts 同一个判断：候选场景 + 公共本体，没有候选时看全部）：照原路径先问
+  const { candidateScenes, docIntent } = await import("../ontology/scene-ask.ts");
+  const cands = candidateScenes({ ...tc, userText: text });
+  const ids = cands.length ? new Set([...cands.map((e) => e.id), core.id]) : undefined;
+  if (!docIntent(text) && basis.unresolvedFamilies(full, text, inputs, ids).length) return skip("basis_ask");
   // 个人记忆里定义过这句话里的叫法、或有写数的要求：按记忆答要模型拿主意
   const { hintMemories, memoryDefinitions, memoryFormatRules } = await import("./intent-hints.ts");
   const memories = rec.agent.data.memoryEnabled === false ? inputs.memories : await hintMemories(tc.ctx, rec.agent.id, inputs.memories);

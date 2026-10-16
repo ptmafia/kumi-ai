@@ -320,6 +320,16 @@ export function repeatsAnswer(earlier: string | undefined | null, later: string 
   return a.length >= 12 && a === answerHead(later);
 }
 
+/** 这段文字是不是币种重写提醒（currencyReminder 的输出；中间的币种是动态的，按开头 + 结尾认）：会话里不显示，重写后的回答替换前一段 */
+export function isCurrencyReminder(text: string | undefined | null): boolean {
+  const t = (text ?? "").trim();
+  return (
+    (t.startsWith("（提醒：这次取到的数据币种是 ") && t.endsWith("只输出重写后的回答。）")) ||
+    (t.startsWith("(Reminder: the data in this run is in ") && t.endsWith("Output only the rewritten answer.)")) ||
+    (t.startsWith("（リマインダー：今回のデータの通貨は ") && t.endsWith("書き直した回答だけを出力してください。）"))
+  );
+}
+
 /** 回答里的金额写法和数据币种对不上（演示主线缺陷 6：账户币种 USD，回答写「¥8,614.03」）：请模型按数据的币种重写（和 grounding 同一种「重写回答」） */
 export function currencyReminder(lang: "zh" | "en" | "ja", o: { data: string[]; wrong: string[] }): string {
   const data = o.data.join(" / ");

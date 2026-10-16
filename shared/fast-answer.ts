@@ -10,7 +10,7 @@
  * 认不出就返回 { ok: false, reason }，照原路径交给模型（模型先规划、该问就问）。
  *
  * 另有：期间的说法（卡片副标题、下一步建议的句子）与回答下面「顺手的下一步」的确定规则（fastNextSteps）。
- * 文案是 msg() 源文案，按提问的语言 translate（译文在 shared/i18n/locales/{en,ja}/fast-answer.ts）。
+ * 文案是 msg() 源文案，按提问的语言 translate（译文在 shared/i18n/locales/{en,ja}/fastAnswer.ts）。
  */
 import { cnNumber } from "./ontology/normalize-text.ts";
 import { msg, translate, type Locale } from "./i18n/index.ts";

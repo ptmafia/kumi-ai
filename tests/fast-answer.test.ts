@@ -143,3 +143,14 @@ test("记录解析：坏数据不带", () => {
   assert.equal(parseFastAnswer({ v: 2 }), null);
   assert.deepEqual(parseFastAnswer({ v: 1, firstCardMs: 1234.4, nextSteps: [{ label: "a", prompt: "b" }, { label: "", prompt: "x" }, 3] }), { v: 1, firstCardMs: 1234, nextSteps: [{ label: "a", prompt: "b" }] });
 });
+
+test("币种重写提醒（快速通道走查里露成了用户气泡）：按开头 + 结尾认成隐藏的重写提醒，三语", async () => {
+  const { currencyReminder, isCurrencyReminder } = await import("../shared/run-guard.ts");
+  const { isNudgeText, isRewriteNudgeText } = await import("../server/engine/durable/run-state.ts");
+  for (const lang of ["zh", "en", "ja"] as const) {
+    const t = currencyReminder(lang, { data: ["CNY"], wrong: ["USD"] });
+    assert.ok(isCurrencyReminder(t), t);
+    assert.ok(isNudgeText(t) && isRewriteNudgeText(t), t);
+  }
+  assert.equal(isCurrencyReminder("（提醒：这次取到的数据币种是 CNY"), false);
+});

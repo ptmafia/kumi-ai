@@ -99,7 +99,9 @@ test("公共本体 + 一个场景：照旧放完整摘要，没有目录；问�
     if (step++ === 0) return { calls: [{ id: "m1", name: "compute_metric", args: { metric: "spend", period: "last_7_days" } }] };
     return { text: "花了这么多" };
   });
-  const { runId, sessionId } = await ask("上周花费多少");
+  // 这条看的是摘要与出处，不是单指标问数的快速通道（它会代答头两轮，tests/fast-answer-run.test.ts 另测）：这一条关掉
+  process.env.KUMI_FAST_ANSWER = "off";
+  const { runId, sessionId } = await ask("上周花费多少").finally(() => delete process.env.KUMI_FAST_ANSWER);
   assert.ok(seen);
   assert.match(seen!.system, /<ontology core="v1" scenarios="promo@1">/, "完整摘要");
   assert.doesNotMatch(seen!.system, /<ontology_catalog/);

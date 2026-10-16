@@ -59,7 +59,13 @@ function expected7(info) {
   const total = (i) => meta.reduce((s, b) => s + b * f(i), 0) + google.reduce((s, b) => s + Math.round(b * f(i)), 0);
   const metaOnly = (i) => meta.reduce((s, b) => s + b * f(i), 0);
   const last7 = days.slice(-7).map((d) => ({ ...d, total: total(d.i), meta: metaOnly(d.i) }));
-  return { last7, todayTotal: 16000 };
+  // 上一个自然周（周一开始）每天只 Meta 的花费合计、昨天的总花费（快速通道的速度用例）
+  const dayNo = (d) => Math.round(Date.parse(d + "T00:00:00Z") / 86_400_000);
+  const t = dayNo(info.today);
+  const monday = t - ((new Date(t * 86_400_000).getUTCDay() + 6) % 7) - 7;
+  const lastWeekMeta = days.filter((d) => dayNo(d.date) >= monday && dayNo(d.date) <= monday + 6).reduce((a, d) => a + metaOnly(d.i), 0);
+  const yesterday = days.find((d) => dayNo(d.date) === t - 1);
+  return { last7, todayTotal: 16000, lastWeekMeta, yesterdayTotal: yesterday ? total(yesterday.i) : null };
 }
 
 /**
@@ -283,6 +289,19 @@ export const CASES = [
   // T-30d：最近 30 天每天——回答里的数都要有出处；只取到一部分的日子不能和取全的混成「N 天合计」
   { id: "T-30d", cap: 1, only: true, input: "最近 30 天每天的 ROAS（平台口径）列成表，再告诉我这段时间合计的 ROAS", onAsk: "answer", timeoutMs: 300000,
     check: async (t, st, ctx, col) => groundProblems(col) },
+  // 单指标问数的速度用例（feat/ux-fast-answer，only：--cases 点名跑）：数要对、卡片有出处；记首张卡片 / 完成的时间。
+  // 「本月 ROAS」有两个口径，要先问（快速通道退回原路径）
+  { id: "S-today", cap: 1, only: true, input: "今天花了多少", onAsk: "answer",
+    check: (t) => (hasNum(textOf(t), 16000) ? [] : [F("数字不对", `回答里没有 16,000：${textOf(t).slice(0, 160)}`)]) },
+  { id: "S-yesterday", cap: 1, only: true, input: "昨天花了多少钱", onAsk: "answer",
+    check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).yesterdayTotal; return v === null || hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答里没有昨天的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)]; } },
+  { id: "S-meta-week", cap: 1, only: true, input: "上周 Meta 花费", onAsk: "answer",
+    check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答里没有上周 Meta 的 ${Math.round(v)}：${textOf(t).slice(0, 160)}`)]; } },
+  { id: "S-today-en", cap: 1, only: true, locale: "en", input: "How much did we spend today?", onAsk: "answer",
+    check: (t) => (hasNum(textOf(t), 16000) ? [] : [F("数字不对", `no 16,000 in the answer: ${textOf(t).slice(0, 160)}`)]) },
+  { id: "S-week-ja", cap: 1, only: true, locale: "ja", input: "先週の Meta の広告費は？", onAsk: "answer",
+    check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答に先週 Meta の ${Math.round(v)} がない：${textOf(t).slice(0, 160)}`)]; } },
+  { id: "S-roas-month", cap: 1, only: true, input: "本月 ROAS", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

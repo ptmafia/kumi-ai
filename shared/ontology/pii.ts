@@ -35,6 +35,20 @@ export function maskRecord<T extends Record<string, unknown>>(props: Pick<Proper
   return (out ?? rec) as T;
 }
 
+/**
+ * 直接从原始 value 取对象的显示名时（不经 target.ts recordOf 的地方：审计页、分组规则）：标题属性是个人信息就打码；
+ * 标题为空退回主键时，主键含个人信息也打码（与 recordOf 的 _key 同一规则）。
+ */
+export function maskedTitle(t: { properties: Pick<PropertyDef, "name" | "pii" | "type">[]; titleProperty?: string; primaryKey?: string[] }, value: Record<string, unknown>, key: string): string {
+  const v = t.titleProperty ? value[t.titleProperty] : undefined;
+  const raw = typeof v === "string" && v.trim() ? v : typeof v === "number" ? String(v) : "";
+  if (raw) {
+    const p = t.properties.find((x) => x.name === t.titleProperty);
+    return p && isMasked(p) ? String(maskPii(p, raw)) : raw;
+  }
+  return (t.primaryKey ?? []).some((k) => t.properties.some((x) => x.name === k && isMasked(x))) ? MASK : key;
+}
+
 /** 类型里有没有要打码的属性 */
 export const hasPii = (props: Pick<PropertyDef, "pii">[]) => props.some(isMasked);
 export const isPiiProperty = isMasked;

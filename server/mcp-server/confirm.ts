@@ -17,7 +17,7 @@ import { audit, fail, id as newId, ownRun, ownSession, type Context } from "../s
 import { decideApproval, registerPreparedDecider, type PreparedDecider } from "../engine/approval.ts";
 import { liveRedactor } from "../redact.ts";
 import { log } from "../log.ts";
-import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { LOCALES, msg, translate, type Locale } from "../../shared/i18n/index.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import { sha256 } from "../oauth-server/common.ts";
 import { confirmUrl, fence, result, type ToolResult } from "./format.ts";
@@ -27,7 +27,9 @@ import { externalStatus } from "./tools/read.ts";
 
 export type Risk = "low" | "medium" | "high";
 /** 挂起的确认行上的 MCP 标记（actions.result.mcp） */
-export type McpMeta = { grantId: string; clientId: string; clientName: string; userId: string; tool: string; risk: Risk; summary: string };
+/** 每种语言的标题、说明与预览（提交时按三种语言各计划一次；确认页按打开的人的语言取，取不到用提交时的） */
+export type McpTexts = Partial<Record<Locale, { label: string; summary: string; preview: PreviewView }>>;
+export type McpMeta = { grantId: string; clientId: string; clientName: string; userId: string; tool: string; risk: Risk; summary: string; texts?: McpTexts };
 
 /** detached 确认 24 小时；确认凭据 10 分钟（设计 D10） */
 export const CONFIRM_TTL_MS = 24 * 3_600_000;
@@ -148,7 +150,16 @@ export async function createConfirmation(c: ToolCall, tool: string, planned: Pla
   const runId = await hostRun(c.ctx, sessionId);
   const actionId = newId("act");
   const t = Date.now();
-  const meta: McpMeta = { grantId: c.ctx.mcp!.grantId, clientId: c.ctx.mcp!.clientId, clientName: c.ctx.mcp!.clientName, userId: c.ctx.userId, tool, risk: planned.risk, summary: planned.summary.slice(0, 500) };
+  const hide = liveRedactor(c.ctx.workspaceId);
+  const texts: McpTexts = { [c.lang]: { label: planned.label.slice(0, 200), summary: planned.summary.slice(0, 500), preview: hide(planned.preview) } };
+  const kind = kinds.get(tool);
+  for (const lang of LOCALES) {
+    if (lang === c.lang || !kind) continue;
+    // 同一份参数按别的语言再计划一次（只读，不执行）；失败就只留提交时的语言
+    const other = await kind.plan(writerCtx(c.ctx), planned.args, lang).catch(() => null);
+    if (other) texts[lang] = { label: other.label.slice(0, 200), summary: other.summary.slice(0, 500), preview: hide(other.preview) };
+  }
+  const meta: McpMeta = { grantId: c.ctx.mcp!.grantId, clientId: c.ctx.mcp!.clientId, clientName: c.ctx.mcp!.clientName, userId: c.ctx.userId, tool, risk: planned.risk, summary: planned.summary.slice(0, 500), texts };
   await repo(Actions).insert({
     id: actionId,
     workspaceId: c.ctx.workspaceId,
@@ -159,7 +170,7 @@ export async function createConfirmation(c: ToolCall, tool: string, planned: Pla
     status: "awaiting_approval",
     result: JSON.stringify({ mcp: meta }),
     kind: "approval",
-    preview: JSON.stringify(liveRedactor(c.ctx.workspaceId)(planned.preview)),
+    preview: JSON.stringify(hide(planned.preview)),
     decidedBy: null,
     reason: null,
     createdAt: t,
@@ -385,7 +396,7 @@ export type ConfirmPageView = {
   sessionId: string;
 };
 
-export async function confirmPageView(ctx: Context, actionId: string): Promise<ConfirmPageView> {
+export async function confirmPageView(ctx: Context, actionId: string, lang?: Locale): Promise<ConfirmPageView> {
   if (ctx.apiKeyId || ctx.mcp) fail(403, "这个页面需要登录使用");
   const row = await repo(Actions).findOne({ where: { id: actionId, workspaceId: ctx.workspaceId } });
   if (!row || row.kind !== "approval") fail(404, "找不到这个确认请求");
@@ -415,14 +426,16 @@ export async function confirmPageView(ctx: Context, actionId: string): Promise<C
     clientName = session.name;
   }
   const hide = liveRedactor(ctx.workspaceId);
+  const local = lang ? meta?.texts?.[lang] : undefined;
+  if (local) summary = local.summary;
   return {
     actionId: row!.id,
     status: externalStatus(row!.status),
-    name: row!.name,
+    name: local?.label ?? row!.name,
     tool: meta?.tool ?? "",
     agentId: run.agentId ?? session.agentId,
     args: hide(json(row!.args, {})),
-    ...(row!.preview ? { preview: json(row!.preview, null) } : {}),
+    ...(local ? { preview: local.preview } : row!.preview ? { preview: json(row!.preview, null) } : {}),
     risk,
     summary,
     expiresAt: row!.expiresAt == null ? null : Number(row!.expiresAt),

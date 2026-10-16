@@ -797,7 +797,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     // 「在 Kumi 里确认」页的数据（MCP 服务端设计 §7.4）：登录 Cookie，必须是授权这个连接的人；决定走现有的 POST /actions/:id/decision
     if (parts[0] === "mcp" && parts[1] === "confirm" && parts[2] && parts.length === 3 && method === "GET") {
       const { confirmPageView } = await import("./mcp-server/confirm.ts");
-      return send(res, await confirmPageView(ctx, parts[2]));
+      return send(res, await confirmPageView(ctx, parts[2], requestLocale(req)));
     }
     if (parts[0] === "apps" || parts[0] === "store") {
       // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批

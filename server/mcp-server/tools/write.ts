@@ -22,6 +22,12 @@ import { confirmChannel, createConfirmation, registerWriteKind, resumeConfirmati
 import type { McpTool, ToolCall } from "../types.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+/** 给人看的时间：工作空间时区、按语言的写法（带时区缩写）；结构化结果里仍是毫秒时间戳 */
+async function localTime(workspaceId: string, at: number, lang: Locale): Promise<string> {
+  const { workspaceTimezone } = await import("../../workspace-timezone.ts");
+  const tz = await workspaceTimezone(workspaceId).catch(() => "UTC");
+  return new Intl.DateTimeFormat(lang === "zh" ? "zh-CN" : lang === "ja" ? "ja-JP" : "en-US", { timeZone: tz, year: "numeric", month: "short", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(new Date(at));
+}
 const T = (lang: Locale, s: string, p?: Record<string, string | number>) => translate(lang, s, p);
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.source, e.params) : e instanceof Error ? e.message : String(e));
 
@@ -115,7 +121,7 @@ const createAutomationKind: WriteKind = {
   async execute(ctx, raw, lang) {
     const { createAutomation } = await import("../../automations/service.ts");
     const r = await createAutomation(ctx, draftOf(raw as AutoArgs), { via: "tool" });
-    return { status: "done", message: T(lang, msg("已建好自动化「{title}」，下次运行：{next}"), { title: String((raw as AutoArgs).title ?? ""), next: r.nextRunAt ? new Date(Number(r.nextRunAt)).toISOString() : "—" }), data: { id: r.id, status: r.status, nextRunAt: r.nextRunAt } };
+    return { status: "done", message: T(lang, msg("已建好自动化「{title}」，下次运行：{next}"), { title: String((raw as AutoArgs).title ?? ""), next: r.nextRunAt ? await localTime(ctx.workspaceId, Number(r.nextRunAt), lang) : "—" }), data: { id: r.id, status: r.status, nextRunAt: r.nextRunAt } };
   },
 };
 

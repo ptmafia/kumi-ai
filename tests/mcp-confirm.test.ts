@@ -82,10 +82,20 @@ test("写工具只生成确认、不执行；没有 elicitation 也没有界面�
   assert.equal(view.status, "awaiting_confirmation");
   assert.equal(view.source.clientName, "Test Client");
   assert.equal(view.risk, "medium");
+  assert.match(view.name, /^新建自动化「/);
+  // 换语言打开：标题、说明按打开的人的语言（提交时三种语言各计划一次），不混排
+  for (const [lang, re] of [["en", /^Create automation|automation/i], ["ja", /オートメーション/]] as const) {
+    const v = await (await fetch(`${base}/api/mcp/confirm/${sc.actionId}`, { headers: { cookie: OWNER, "x-workspace-id": ws, "x-locale": lang } })).json();
+    assert.match(v.name, re, lang);
+    assert.doesNotMatch(v.name + v.summary, /新建|按时运行/, `${lang} 不混中文`);
+  }
   assert.equal((await decideRest(sc.actionId, OWNER)).status, 200);
   assert.equal(await automations(), before + 1, "确认后执行一次");
   const done = await findRow("actions", { id: sc.actionId });
   assert.equal(done.status, "completed");
+  // 执行结果里给人看的时间按工作空间时区与语言写，不是 ISO 原文
+  const outcome = JSON.parse(done.result).outcome;
+  assert.doesNotMatch(outcome.message, /\d{4}-\d\d-\d\dT\d\d:/);
   const audit = (await findRows("audit", { workspaceId: ws, action: "mcp.action.decide", target: sc.actionId }))[0];
   assert.equal(JSON.parse(audit.detail).channel, "kumi_page");
   // 再点一次：已处理

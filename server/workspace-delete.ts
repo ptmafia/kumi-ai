@@ -33,6 +33,7 @@ import {
   EvalResults,
   IntegrationCredentials,
   Memberships,
+  OAuthGrants,
   Runs,
   ScheduledJobs,
   Sessions,
@@ -73,6 +74,8 @@ export const VIA_PARENT: Record<string, string> = {
   table_rows: "asset_tables.id → tableId（应用数据表的行）",
   review_reviewers: "asset_reviews.id → reviewId",
   review_responses: "asset_reviews.id → reviewId",
+  oauth_tokens: "oauth_grants.id → grantId（外部 AI 客户端的访问 / 刷新令牌，只存哈希）",
+  mcp_confirmations: "oauth_grants.id → grantId（外部 AI 客户端的一次性确认凭据，只存哈希）",
 };
 
 /** 不属于任何工作空间的表 */
@@ -85,6 +88,8 @@ export const NOT_WORKSPACE_DATA: Record<string, string> = {
   billing_catalog: "平台套餐目录",
   publish_locks: "应用发布的短期锁（带过期时间）",
   store_listings: "应用商店的上架快照：平台级，源应用删了照常可用（server/engine/apps/store.ts）",
+  oauth_clients: "外部 AI 客户端的登记（动态注册 / 客户端元数据地址）：平台级，不属于哪个工作空间",
+  oauth_requests: "外部 AI 客户端的授权请求（同意之前还没选工作空间，10 分钟过期）",
 };
 
 /** 按工作空间分目录存的文件 */
@@ -197,6 +202,7 @@ async function deleteRows(ws: { id: string; name: string }, actor: string, meta:
       const sessionIds = (await repo(Sessions).find({ where: { workspaceId }, select: { id: true } })).map((s) => s.id);
       const tableIds = (await repo(AssetTables).find({ where: { workspaceId }, select: { id: true } })).map((t) => t.id);
       const reviewIds = (await repo(AssetReviews).find({ where: { workspaceId }, select: { id: true } })).map((r) => r.id);
+      const grantIds = (await repo(OAuthGrants).find({ where: { workspaceId }, select: { id: true } })).map((g) => g.id);
       const del = async (table: string, col: string, ids: string[]) => {
         const target = metaOf(table).target;
         for (const part of chunks(ids)) await m.getRepository(target).delete({ [col]: In(part) } as never);
@@ -221,6 +227,8 @@ async function deleteRows(ws: { id: string; name: string }, actor: string, meta:
       await del("table_rows", "tableId", tableIds);
       await del("review_reviewers", "reviewId", reviewIds);
       await del("review_responses", "reviewId", reviewIds);
+      await del("oauth_tokens", "grantId", grantIds);
+      await del("mcp_confirmations", "grantId", grantIds);
       // 3. 带 workspaceId 的表：父表（会话、资产、成员）放最后，外键级联前子表已经空了
       const last = ["sessions", "assets", "memberships"];
       const ordered = [...wsMetas.filter((x) => !last.includes(x.tableName)), ...last.map(metaOf)];

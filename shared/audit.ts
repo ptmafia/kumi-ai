@@ -114,6 +114,18 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "ui.message": msg("audit::界面发消息到会话"),
   "ui.model_context": msg("audit::界面更新给 Agent 的状态"),
   "mcp.ui_enable": msg("audit::切换 MCP 界面开关"),
+  // Kumi 作为 MCP 服务端（docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md）
+  "mcp.tool.call": msg("audit::外部 AI 客户端调用 Kumi 工具"),
+  "mcp.ask.start": msg("audit::外部 AI 客户端把任务交给 Kumi"),
+  "mcp.action.submit": msg("audit::外部 AI 客户端提交待确认的改动"),
+  "mcp.action.decide": msg("audit::确认外部 AI 客户端提交的改动"),
+  "mcp.confirm.reject": msg("audit::拒绝无效的确认凭据"),
+  "mcp.settings.update": msg("audit::修改外部 AI 客户端的连接设置"),
+  "oauth.grant.create": msg("audit::授权外部应用"),
+  "oauth.grant.update": msg("audit::更改外部应用的授权"),
+  "oauth.grant.revoke": msg("audit::断开外部应用"),
+  "oauth.code.reuse": msg("audit::拦截重复使用的授权码"),
+  "oauth.refresh.reuse": msg("audit::拦截重复使用的刷新令牌"),
   // 本体（设计 §6.3）
   "ontology.publish": msg("audit::发布本体"),
   "ontology.rollback": msg("audit::回滚本体"),

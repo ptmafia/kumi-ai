@@ -68,7 +68,8 @@ async function legacy(request: Request, parsedBody: unknown, authInfo: Parameter
     sessions.set(sid, s);
     return s.transport.handleRequest(request, { parsedBody, authInfo });
   }
-  if (request.method !== "POST") return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Bad Request: Mcp-Session-Id header is required" }, id: null }), { status: 400, headers: { "Content-Type": "application/json" } });
+  // 没有会话号的 GET / DELETE：2026-07-28 不再有 GET 推送流（405）；旧版没有会话也就没有可以打开的流
+  if (request.method !== "POST") return new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null }), { status: 405, headers: { "Content-Type": "application/json", Allow: "POST" } });
   const server = buildServer("legacy");
   const transport: WebStandardStreamableHTTPServerTransport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),

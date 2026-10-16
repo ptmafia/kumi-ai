@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { addDays, relativePhrasesOf, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, relativePhrasesOf, relativeRangeOf, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -777,16 +777,18 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
 /** 用户说的相对期间里，和这次的具体日期前后差不超过 2 天的那个（预设名）；都对不上返回 null */
-export function saidAsOf(userText: string, range: DateRange, tz: string, weekStart?: "monday" | "sunday"): string | null {
+export function saidAsOf(userText: string, range: DateRange, tz: string, weekStart?: "monday" | "sunday", now = Date.now()): string | null {
   const day = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
-  for (const p of relativePhrasesOf(userText)) {
-    try {
-      const r = resolvePeriod(p as Period, tz, Date.now(), weekStart ? { weekStart } : {});
-      if (Math.abs(day(r.from) - day(range.from)) <= 2 && Math.abs(day(r.to) - day(range.to)) <= 2) return p;
-    } catch {
-      // 不认识的说法：跳过
+  const near = (r: DateRange) => Math.abs(day(r.from) - day(range.from)) <= 2 && Math.abs(day(r.to) - day(range.to)) <= 2;
+  const said = relativePhrasesOf(userText);
+  const ranges = said.map((p) => ({ p, r: relativeRangeOf(p, tz, now, weekStart ? { weekStart } : {}) })).filter((x): x is { p: string; r: DateRange } => !!x.r);
+  for (const x of ranges) if (near(x.r)) return x.p;
+  // 两个说法的日期正好前后相接、合起来就是这段（「上周和上上周」写成 9/28–10/11）：按先后写成「上上周 + 上周」
+  for (const a of ranges)
+    for (const b of ranges) {
+      if (a === b || addDays(a.r.to, 1) !== b.r.from) continue;
+      if (near({ from: a.r.from, to: b.r.to })) return `${a.p}+${b.p}`;
     }
-  }
   return null;
 }
 

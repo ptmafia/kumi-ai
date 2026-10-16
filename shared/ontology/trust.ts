@@ -222,10 +222,15 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
 /** 算作「替你选了时间」的期间预设：滚动的最近 N 天（不含今天）、本周 / 上周（一周从哪天起）、本月（到今天为止） */
 export function periodIsChoice(arg: unknown): arg is string {
   if (typeof arg !== "string") return false;
+  // 用户说的相对期间、模型自己换算成的具体日期（saidAs）：上上周、上上个月、两个自然周，或两段拼起来的「上上周 + 上周」（真实复测 r9）
+  if (arg.includes("+")) return arg.split("+").every((x) => periodIsChoice(x) || x === "last_month");
+  if (SAID_ONLY.has(arg)) return true;
   if (arg === "this_week" || arg === "last_week" || arg === "this_month") return true;
   const m = /^last_(\d{1,3})_days$/.exec(arg);
   return !!m && Number(m[1]) >= 2;
 }
+/** 只会出现在 saidAs 里的说法（不是 compute_metric 的预设）：上上周、上上个月、两个自然周 */
+const SAID_ONLY = new Set(["week_before_last", "month_before_last", "last_2_weeks"]);
 /** 改时间时给的几个选项（按顺序，去掉当前这个） */
 export const PERIOD_OPTIONS = ["last_7_days", "last_14_days", "last_30_days", "last_week", "this_month"] as const;
 /** 这个预设含不含今天（最近 N 天不含；本周、本月到今天为止） */

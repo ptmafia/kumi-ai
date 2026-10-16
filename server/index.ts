@@ -63,6 +63,9 @@ const clientDir = production ? process.env.KUMI_CLIENT_DIR || fileURLToPath(new 
 configureHealth({ clientDir });
 const vite = production ? null : await (await import("vite")).createServer({ server: { middlewareMode: true }, appType: "spa" });
 const { handleSandboxProxy } = await import("./engine/ui/proxy");
+// Kumi 作为 MCP 服务端（docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md）：授权服务与 /mcp 不经 handleApi（那里有 Cookie 鉴权、CSRF、API Key 逻辑）
+const { handleOAuthServer } = await import("./oauth-server/http.ts");
+const { handleMcp, isMcpPath } = await import("./mcp-server/http.ts");
 const server = createServer((req, res) => {
   void (async () => {
     // 外部 MCP 界面的沙箱代理（Host 是 <h>.<MCP_APPS_SANDBOX_DOMAIN>）：只有一个静态页，不带 Cookie，要能被 Kumi 嵌入
@@ -81,6 +84,19 @@ const server = createServer((req, res) => {
     if (lifecycle.phase() === "starting") {
       res.writeHead(503, { "Content-Type": "application/json; charset=utf-8", "Retry-After": "2" });
       res.end(JSON.stringify({ error: translate(requestLocale(req), "服务正在启动，请稍后重试") }));
+      return;
+    }
+    if (await handleOAuthServer(req, res)) return;
+    if (isMcpPath(req.url)) {
+      await handleMcp(req, res);
+      return;
+    }
+    // 同意页（外部 AI 客户端连接 Kumi）与「在 Kumi 里确认」页：不许任何站点嵌入（防点击劫持代点「允许」）；页面本身是 SPA
+    if (/^\/(oauth\/consent|confirm\/[A-Za-z0-9_-]+)\/?(\?|$)/.test(req.url ?? "")) {
+      res.setHeader("X-Frame-Options", "DENY");
+      res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+      if (vite) return void vite.middlewares(req, res);
+      serveStatic(req, res, clientDir!);
       return;
     }
     if (req.url?.startsWith("/api/")) {

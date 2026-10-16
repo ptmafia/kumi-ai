@@ -266,7 +266,23 @@ export type OntoRuleRunRow = { id: string; workspaceId: string; ruleId: string; 
 export type OntoGapRow = { id: string; workspaceId: string; ontologyId: string; kind: string; key: string; term: string; count: number; users: string; detail: string; status: string; firstSeenAt: number; lastSeenAt: number; processedAt: number | null; proposal: string | null; changeIds: string | null };
 /** source：gap / user */
 export type OntoAliasRow = { id: string; workspaceId: string; ontologyId: string; objectId: string; type: string; alias: string; aliasNorm: string; source: string; gapId: string | null; by: string; at: number };
-export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null; /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild；迁移 1758000057000） */ build?: string | null };
+/**
+ * Kumi 作为 MCP 服务端的授权服务（迁移 1758000070000-McpServer，设计 docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md §4）。
+ * oauth_clients：外部客户端。kind = dcr（POST /oauth/register 注册，id 是 kc_…）/ cimd（client_id 是 https 地址，id 是 cimd_ + 地址的 sha256 前 40 位，
+ * clientUrl 是原地址，文档按缓存头最多缓存 24 小时）。redirectUris / metadata 是 JSON 文本。
+ */
+export type OAuthClientRow = { id: string; kind: string; clientUrl: string | null; name: string; redirectUris: string; applicationType: string; metadata: string; registrationIp: string | null; createdAt: number; fetchedAt: number | null; expiresAt: number | null; lastUsedAt: number | null };
+/** 同意请求（/oauth/authorize 存下、同意页读取）：10 分钟、一次性；browserHash 是绑定浏览器的 Cookie 的 sha256 */
+export type OAuthRequestRow = { id: string; clientId: string; redirectUri: string; state: string | null; codeChallenge: string; scope: string; resource: string; browserHash: string; createdAt: number; expiresAt: number; usedAt: number | null; userId: string | null };
+/** 授权码：库里只存 sha256；60 秒、一次性（重放 → 撤销整个 grant） */
+export type OAuthCodeRow = { hash: string; grantId: string; clientId: string; userId: string; workspaceId: string; redirectUri: string; codeChallenge: string; scope: string; resource: string; createdAt: number; expiresAt: number; usedAt: number | null };
+/** 一次授权 = 用户 × 工作空间 × 客户端；scopes 空格分隔；180 天绝对寿命；revokedBy：user / owner / client / system */
+export type OAuthGrantRow = { id: string; workspaceId: string; userId: string; clientId: string; clientName: string; scopes: string; createdAt: number; updatedAt: number; expiresAt: number; lastUsedAt: number | null; revokedAt: number | null; revokedBy: string | null };
+/** 访问令牌 / 刷新令牌（kind = access / refresh）：库里只存 sha256；刷新令牌每次刷新轮换，usedAt 不为空的再被用 = 泄露 */
+export type OAuthTokenRow = { hash: string; grantId: string; kind: string; clientId: string; resource: string; createdAt: number; expiresAt: number; usedAt: number | null; lastUsedAt: number | null; revokedAt: number | null };
+/** MCP Apps 确认卡的一次性确认凭据（只存 sha256）：绑定 actionId + grantId + 参数哈希，10 分钟，用过即作废 */
+export type McpConfirmationRow = { actionId: string; grantId: string; tokenHash: string; argsHash: string; createdAt: number; expiresAt: number; usedAt: number | null };
+export type SessionRow = { id: string; workspaceId: string; agentId: string; name: string; archived: boolean; activeRun: string | null; createdAt: number; updatedAt: number; storagePath: string | null; activeBranch: string | null; lastPreview: string | null; needsResume: boolean; migratedAt: number | null; appRef: string | null; appUserId: string | null; kind: string; createdBy: string | null; approvalMode: string | null; /** 最近一次顶层运行结束的时间（未读判断用，不对外） */ lastFinishedAt: number | null; /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild；迁移 1758000057000） */ build?: string | null; /** 会话从哪来（迁移 1758000070000）：mcp = 外部 AI 客户端经 Kumi 的 MCP 服务发起；NULL = Kumi 界面 / API */ source?: string | null };
 /** lane / parentRunId / parentToolCallId：子 Agent 运行（跑在父会话 harness 的 `sub:<runId>` lane 上）才有值，顶层运行为 null。 */
 export type RunRow = { id: string; workspaceId: string; sessionId: string; status: string; mode: string; snapshot: string; inputTokens: number; outputTokens: number; turns: number; toolCalls: number; error: string | null; createdAt: number; finishedAt: number | null; lane: string | null; parentRunId: string | null; parentToolCallId: string | null; cost: number; instanceId: string | null; heartbeatAt: number | null; /** 这次运行实际回答的 Agent（@ 点名时 ≠ sessions.agentId），迁移 1758000029100-RunAgent */ agentId: string; /** 模型推理累计时长（毫秒），迁移 1758000033000-RunStatus */ reasoningMs: number; /** 等人确认 / 回答的累计时长（毫秒，重叠只算一次），迁移 1758000034500-RunWait */ waitedMs: number; /** 运行保护摘要（JSON，shared/types.ts 的 RunGuard），迁移 1758000034700-RunGuard */ guard: string | null; /** 缓存读 / 写 tokens 与这次运行扣的毫积分，迁移 1758000050000-Billing */ cacheReadTokens: number; cacheWriteTokens: number; credits: number; /** 排队中的运行开始时要用的请求与发起人（JSON），开始时清空；迁移 1758000062000-RunQueue */ queued?: string | null };
 /**
@@ -456,6 +472,12 @@ export let Automations: EntitySchema<AutomationRow>;
 export let AutomationRuns: EntitySchema<AutomationRunRow>;
 export let OntoGaps: EntitySchema<OntoGapRow>;
 export let OntoAliases: EntitySchema<OntoAliasRow>;
+export let OAuthClients: EntitySchema<OAuthClientRow>;
+export let OAuthRequests: EntitySchema<OAuthRequestRow>;
+export let OAuthCodes: EntitySchema<OAuthCodeRow>;
+export let OAuthGrants: EntitySchema<OAuthGrantRow>;
+export let OAuthTokens: EntitySchema<OAuthTokenRow>;
+export let McpConfirmations: EntitySchema<McpConfirmationRow>;
 export let Sessions: EntitySchema<SessionRow>;
 export let Runs: EntitySchema<RunRow>;
 export let Messages: EntitySchema<MessageRow>;
@@ -1372,6 +1394,113 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     ],
   });
 
+  // Kumi 作为 MCP 服务端（迁移 1758000070000-McpServer）：列定义与迁移必须一致，改列时两处同改
+  OAuthClients = new EntitySchema<OAuthClientRow>({
+    name: "oauth_clients",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      kind: key({ nullable: false, length: 8 }),
+      clientUrl: text({ nullable: true }),
+      name: text({ nullable: false }),
+      redirectUris: text({ nullable: false }),
+      applicationType: key({ nullable: false, length: 8 }),
+      metadata: text({ nullable: false }),
+      registrationIp: key({ nullable: true, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      fetchedAt: ms({ nullable: true }),
+      expiresAt: ms({ nullable: true }),
+      lastUsedAt: ms({ nullable: true }),
+    },
+  });
+  OAuthRequests = new EntitySchema<OAuthRequestRow>({
+    name: "oauth_requests",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      clientId: key({ nullable: false, length: 64 }),
+      redirectUri: text({ nullable: false }),
+      state: text({ nullable: true }),
+      codeChallenge: key({ nullable: false, length: 128 }),
+      scope: text({ nullable: false }),
+      resource: text({ nullable: false }),
+      browserHash: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      usedAt: ms({ nullable: true }),
+      userId: key({ nullable: true, length: 64 }),
+    },
+    indices: [{ name: "idx_oauth_requests_expires", columns: ["expiresAt"] }],
+  });
+  OAuthCodes = new EntitySchema<OAuthCodeRow>({
+    name: "oauth_codes",
+    columns: {
+      hash: key({ primary: true, length: 64 }),
+      grantId: key({ nullable: false, length: 64 }),
+      clientId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      redirectUri: text({ nullable: false }),
+      codeChallenge: key({ nullable: false, length: 128 }),
+      scope: text({ nullable: false }),
+      resource: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      usedAt: ms({ nullable: true }),
+    },
+    indices: [{ name: "idx_oauth_codes_expires", columns: ["expiresAt"] }],
+  });
+  OAuthGrants = new EntitySchema<OAuthGrantRow>({
+    name: "oauth_grants",
+    columns: {
+      id: key({ primary: true, length: 64 }),
+      workspaceId: key({ nullable: false, length: 64 }),
+      userId: key({ nullable: false, length: 64 }),
+      clientId: key({ nullable: false, length: 64 }),
+      clientName: text({ nullable: false }),
+      scopes: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      updatedAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      lastUsedAt: ms({ nullable: true }),
+      revokedAt: ms({ nullable: true }),
+      revokedBy: key({ nullable: true, length: 16 }),
+    },
+    indices: [
+      { name: "uq_oauth_grants_user_ws_client", columns: ["userId", "workspaceId", "clientId"], unique: true },
+      { name: "idx_oauth_grants_ws", columns: ["workspaceId"] },
+    ],
+  });
+  OAuthTokens = new EntitySchema<OAuthTokenRow>({
+    name: "oauth_tokens",
+    columns: {
+      hash: key({ primary: true, length: 64 }),
+      grantId: key({ nullable: false, length: 64 }),
+      kind: key({ nullable: false, length: 8 }),
+      clientId: key({ nullable: false, length: 64 }),
+      resource: text({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      usedAt: ms({ nullable: true }),
+      lastUsedAt: ms({ nullable: true }),
+      revokedAt: ms({ nullable: true }),
+    },
+    indices: [
+      { name: "idx_oauth_tokens_grant", columns: ["grantId"] },
+      { name: "idx_oauth_tokens_expires", columns: ["expiresAt"] },
+    ],
+  });
+  McpConfirmations = new EntitySchema<McpConfirmationRow>({
+    name: "mcp_confirmations",
+    columns: {
+      actionId: key({ primary: true, length: 64 }),
+      grantId: key({ nullable: false, length: 64 }),
+      tokenHash: key({ nullable: false, length: 64 }),
+      argsHash: key({ nullable: false, length: 64 }),
+      createdAt: ms({ nullable: false }),
+      expiresAt: ms({ nullable: false }),
+      usedAt: ms({ nullable: true }),
+    },
+  });
+
   Sessions = new EntitySchema<SessionRow>({
     name: "sessions",
     columns: {
@@ -1405,6 +1534,8 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       lastFinishedAt: ms({ nullable: true }),
       /** 搭建模式标记（JSON，shared/assistant.ts parseSessionBuild）：NULL = 日常问答（单一主助手设计 §3.3） */
       build: text({ nullable: true }),
+      /** 会话从哪来：mcp = 外部 AI 客户端经 Kumi 的 MCP 服务发起（确认方式固定「始终询问」）；NULL = Kumi 界面 / API（迁移 1758000070000） */
+      source: key({ length: 16, nullable: true }),
     },
     indices: [
       { name: "idx_sessions_workspace", columns: ["workspaceId", "updatedAt"] },
@@ -2098,5 +2229,6 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,
     OntoIdentities, OntoSyncStates, OntoSyncRuns, OntoQuarantine, OntoConsents, OntoSuppressions,
     ScheduledJobs, OntoOwners, OntoRules, OntoRuleStates, OntoRuleRuns, OntoGaps, OntoAliases, Automations, AutomationRuns,
+    OAuthClients, OAuthRequests, OAuthCodes, OAuthGrants, OAuthTokens, McpConfirmations,
     BillingSubscriptions, CreditBalances, CreditGrants, CreditLedger, UsageEvents, ModelPrices, BillingInvoices, TrialClaims, BillingCatalog];
 }

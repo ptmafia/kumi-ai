@@ -236,6 +236,12 @@ const TABLE_ENTITY = {
   automation_runs: "AutomationRuns",
   onto_gaps: "OntoGaps",
   onto_aliases: "OntoAliases",
+  oauth_clients: "OAuthClients",
+  oauth_requests: "OAuthRequests",
+  oauth_codes: "OAuthCodes",
+  oauth_grants: "OAuthGrants",
+  oauth_tokens: "OAuthTokens",
+  mcp_confirmations: "McpConfirmations",
 } as const;
 export type TableName = keyof typeof TABLE_ENTITY;
 

@@ -169,6 +169,11 @@ export type Context = {
   trusted?: boolean;
   /** 系统内部维护（清理钩子、应用模块判断可用性等）：读取完全不检查权限 */
   system?: boolean;
+  /**
+   * 外部 AI 客户端经 Kumi 的 MCP 服务调用（server/oauth-server/grants.ts contextForMcpToken）：只用来区分审计、限流与确认通道，业务代码不按它分支。
+   * 这时 apiKeyId 也是 grant id（非登录凭据：现有「需要登录」的判断与 ACL 的凭据上限照样生效）。
+   */
+  mcp?: { grantId: string; clientId: string; clientName: string; scopes: string[]; channel?: "elicitation_form" | "elicitation_url" | "mcp_app" };
 };
 export async function authorize(userId: string, workspaceId: string): Promise<Context> {
   const row = await repo(Memberships).findOneBy({ workspaceId, userId });

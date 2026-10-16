@@ -51,13 +51,16 @@ export async function runApprovalMode(workspaceId: string, runId: string): Promi
   }
 }
 
-/** 这次运行在自动规则建的会话（kind = automation，本体 P1 N6）里：确认方式固定「始终询问」，Solo、免确认名单都不放行 */
+/**
+ * 这次运行在无人值守的会话里：自动规则建的会话（kind = automation，本体 P1 N6），或外部 AI 客户端经 Kumi 的 MCP 服务发起的会话
+ * （source = mcp，MCP 服务端设计 §7.7、§10）。确认方式固定「始终询问」，Solo、免确认名单都不放行。
+ */
 export async function runIsAutomation(workspaceId: string, runId: string): Promise<boolean> {
   try {
     const run = await repo(Runs).findOne({ where: { id: runId, workspaceId }, select: { id: true, sessionId: true } });
     if (!run) return false;
-    const row = await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId }, select: { id: true, kind: true } });
-    return row?.kind === "automation";
+    const row = await repo(Sessions).findOne({ where: { id: run.sessionId, workspaceId }, select: { id: true, kind: true, source: true } });
+    return row?.kind === "automation" || row?.source === "mcp";
   } catch {
     return false;
   }

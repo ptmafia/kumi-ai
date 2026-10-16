@@ -63,6 +63,7 @@ const SOURCE_LABEL: Record<UsageSource, string> = {
   compare: msg("usage::变更前后对比"),
   gap: msg("usage::整理没对上的叫法"),
   memory: msg("usage::记忆整理"),
+  mcp: msg("usage::外部 AI 客户端"),
 };
 const SANDBOX_LABEL = msg("执行服务（分钟）");
 const NO_AGENT_LABEL = msg("usage::不属于某个 Agent");

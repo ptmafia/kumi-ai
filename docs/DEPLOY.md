@@ -43,7 +43,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 缺了 | 说明 |
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
-| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`，客户端信息与令牌绑定发给它们的授权服务器，MCP 服务器改指别的授权服务器时不发出去、要用户重新授权；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
 | `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total`，新进程也不接管它在跑的运行、不抢它的会话租约 |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |

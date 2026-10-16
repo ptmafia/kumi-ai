@@ -337,6 +337,16 @@ npm run test:all  # 依次跑完上面两条
 
 多实例只处理一次：`UPDATE session_digests SET version = version + 1, … WHERE sessionId = ? AND version = ?`，影响 0 行就放弃（两种数据库都按「改了的行数」判断；version 每次都变）。
 
+### 首页「今天」的表（迁移 `1758000071500-HomeToday`）
+
+`server/today/service.ts`。一人一个工作空间一行；JSON 存文本；时间是毫秒 BIGINT（sqlite `INTEGER`）。工作空间删除时按 `workspaceId` 一起删，成员离开时由成员移除钩子删，90 天没打开首页的行由保留期任务删。
+
+| 表 | 用途 | 主键 | 普通索引 |
+|---|---|---|---|
+| `home_today` | `items`：后台检测出的候选（`shared/today.ts` `TodayItem[]`，已排序，最多 12 条）；`prefs`：降频与关掉的类（`TodayPrefs`：`muted`、每类的连续忽略次数与上次出现的日子、今天先不看的键）；`partial`（INT 0/1）：有的检测没取到数据；`computedAt` 最近一次检测（整点增量也算）、`fullAt` 最近一次全量；`seenAt` 最近一次打开首页（只给 14 天内打开过的人检测；最多 10 分钟写一次）；`createdAt` | `(workspaceId, userId)` | `idx_home_today_seen (workspaceId, seenAt)` |
+
+后台任务只改 `items` / `partial` / `computedAt` / `fullAt`，接口只改 `prefs` / `seenAt`（各自按列更新，不整行覆盖），两边并发互不覆盖。第一次打开时用 `INSERT … ON CONFLICT DO NOTHING`（`orIgnore`）建行。
+
 ### 其他差异
 
 - **大 JSON / 正文列在两种方言下都是普通 `text`**：运行快照、消息、事件、工具参数与结果、

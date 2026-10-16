@@ -209,6 +209,8 @@ const stopEvalRunner = (await import("./evals/service")).startEvalRunner();
 await import("./ontology/jobs.ts");
 // 按时间的自动化（server/automations/service.ts）：登记定时任务种类 automation、运行结束钩子、成员离开钩子
 await import("./automations/service.ts");
+// 首页「今天」（server/today/service.ts）：登记定时任务种类 home_today（每天全量 + 整点增量）、成员离开钩子
+await import("./today/service.ts");
 // 计费的每小时检查（server/billing/tick.ts，B5）：登记成通用定时任务的一种（不另起定时器），确保平台级任务在
 (await import("./billing/tick")).startBillingTick();
 // 试用与风控（B10）：登记 billingTick 的 trial / velocity / reconcile 步骤、试用中付费、拒付与绑卡的处理（server/billing/trial.ts、risk.ts）

@@ -848,6 +848,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       const { homeSuggestions } = await import("./home-suggestions");
       return send(res, await homeSuggestions(ctx));
     }
+    // 首页「今天」（server/today/service.ts）：只读后台检测好的结果，不现算；反馈（看了 / 今天先不看 / 不再提醒这类）与每类的开关
+    if (parts[0] === "home" && parts[1] === "today") {
+      const today = await import("./today/service.ts");
+      if (parts.length === 2 && method === "GET") return send(res, await today.todayFor(ctx));
+      if (parts[2] === "seen" && parts.length === 3 && method === "POST") return send(res, await today.todayShown(ctx, ((await json(req, 16 * 1024)) as { keys?: unknown }).keys));
+      if (parts[2] === "feedback" && parts.length === 3 && method === "POST") return send(res, await today.todayFeedbackFor(ctx, (await json(req, 4 * 1024)) as Record<string, unknown>));
+      if (parts[2] === "prefs" && parts.length === 3 && method === "GET") return send(res, await today.todayPrefsFor(ctx));
+    }
     if (parts[0] === "bootstrap" && method === "GET") {
       const list = await workspaces(user.id);
       // 会话不再全量下发（规模化审查 S-04 / S-05）：只带侧边栏「最近」（真实会话、未归档、最近 30 个）与运行中的会话；

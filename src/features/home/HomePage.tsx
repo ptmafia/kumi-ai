@@ -30,6 +30,7 @@ import type { SessionBuildKind } from "../../../shared/types";
 import { openKumiBuild } from "./openKumi";
 import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { OnboardingCard, Suggestions } from "./Suggestions";
+import { TodaySection } from "./Today";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
 import { KumiMark } from "@/components/brand/KumiLogo";
@@ -208,6 +209,25 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     if (s.action.kind === "upload") document.querySelector<HTMLInputElement>('[data-composer-root] input[type="file"]')?.click();
   };
 
+  /**
+   * 首页「今天」里点「看原因」「准备暂停」这类：直接用这句话在 Kumi 名下开一个新会话（不动输入框里的草稿、附件和引用），
+   * 确认卡在会话里出。失败照「发送」一样提示（402 由外壳弹升级对话框）
+   */
+  const askNow = async (text: string) => {
+    if (busy || !text.trim()) return;
+    setBusy(true);
+    try {
+      const s = await post<Session>("/sessions", { ...(kumiId ? { agentId: kumiId } : {}) });
+      setOutbox(s.id, text, [], { reasoningLevel: null });
+      go({ name: "chat", sessionId: s.id });
+      void refresh().catch(() => {});
+    } catch (e) {
+      const err = e as { status?: number; code?: unknown };
+      if (!(err?.status === 402 && isBillingErrorCode(err.code))) toast.error(t("新建会话失败：{message}", { message: (e as Error).message }));
+      setBusy(false);
+    }
+  };
+
   const send = async () => {
     const input = draft.trim();
     if (!input || busy) return;
@@ -333,6 +353,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
             </p>
           )}
         </div>
+        {/* 首页「今天」（体验北极星 ④）：输入框下最多 3 条值得看的事，只来自后台的确定检测；没有就整块不显示 */}
+        {canEdit && <TodaySection onAsk={(text) => void askNow(text)} busy={busy} />}
         {canEdit && homeError && !home && (
           <p role="alert" data-home-error className="m-0 mt-4 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
             {t("「试试」没能加载：{error}", { error: homeError })}

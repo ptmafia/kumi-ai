@@ -49,6 +49,11 @@ const kinds = new Map<string, WriteKind>();
 export function registerWriteKind(k: WriteKind): void {
   kinds.set(k.tool, k);
 }
+/**
+ * 计划与执行写操作用的上下文：grant 用户本人（角色已按 scope 收紧），不带凭据标记。写操作只在人确认后执行，
+ * 服务层「需要登录」的判断（自动化、规则、背景信息）针对的是无人确认的凭据调用，这里不适用。
+ */
+export const writerCtx = (ctx: Context): Context => ({ workspaceId: ctx.workspaceId, userId: ctx.userId, role: ctx.role, ...(ctx.agentScope ? { agentScope: ctx.agentScope } : {}) });
 
 const T = (lang: Locale, s: string, p?: Record<string, string | number>) => translate(lang, s, p);
 const json = <V>(s: string | null | undefined, d: V): V => {
@@ -310,7 +315,7 @@ const decideMcp: PreparedDecider = async (ctx, row, d) => {
   const kind = kinds.get(meta!.tool);
   if (!kind) fail(409, "这条审批已经处理或已过期");
   const args = (d.args ?? json<Record<string, unknown>>(row.args, {})) as Record<string, unknown>;
-  const user: Context = { ...ctx, trusted: false };
+  const user: Context = writerCtx(ctx);
   const settle = (status: string, outcome: WriteOutcome) => repo(Actions).update({ id: row.id }, { status, result: JSON.stringify({ mcp: meta, outcome }), updatedAt: Date.now() });
   // 以点按钮的人的身份重新计划（权限、参数、对象现在的样子）；不合格不执行
   try {
@@ -340,6 +345,8 @@ const decideMcp: PreparedDecider = async (ctx, row, d) => {
   }
 };
 registerPreparedDecider("mcp", decideMcp);
+/** 测试用：重新登记（测试里会先拿掉它，验证认不出种类时 409） */
+export const _registerForTests = () => registerPreparedDecider("mcp", decideMcp);
 
 async function userLang(userId: string): Promise<Locale> {
   const { Users } = await import("../db/entities.ts");

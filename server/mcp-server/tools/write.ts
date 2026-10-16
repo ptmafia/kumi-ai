@@ -18,7 +18,7 @@ import { findEntry } from "../../ontology/kumi-scope.ts";
 import { fence, result, table } from "../format.ts";
 import { loadCatalog } from "../ontology.ts";
 import { takeWrite } from "../rate.ts";
-import { confirmChannel, createConfirmation, registerWriteKind, resumeConfirmation, type PlannedWrite, type Risk, type WriteKind } from "../confirm.ts";
+import { confirmChannel, createConfirmation, registerWriteKind, resumeConfirmation, writerCtx, type PlannedWrite, type Risk, type WriteKind } from "../confirm.ts";
 import type { McpTool, ToolCall } from "../types.ts";
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
@@ -36,7 +36,7 @@ function writeTool(def: Omit<McpTool, "run" | "scope" | "annotations"> & { kind:
       if (c.state?.k === "confirm") return resumeConfirmation(c, c.state);
       const over = takeWrite(c.ctx.mcp!.grantId);
       if (over) fail(429, "这个连接每小时最多提交 {n} 个写操作，请稍后再试", { n: over.limit }, { code: "mcp_rate_limited" });
-      const planned = await def.kind.plan(asUser(c.ctx), c.args, c.lang);
+      const planned = await def.kind.plan(writerCtx(c.ctx), c.args, c.lang);
       const { actionId } = await createConfirmation(c, def.name, planned);
       return confirmChannel(c, def.name, actionId, planned);
     },
@@ -211,6 +211,8 @@ async function rulePlan(ctx: Context, a: RuleArgs, lang: Locale, op: "create" | 
   const { rulePreview } = await import("../../ontology/rule-preview.ts");
   const { ruleConditionText, ruleSentence } = await import("../../../shared/ontology/rules.ts");
   const { unitOf } = await import("../../ontology/runtime.ts");
+  // 先拦自动执行（设计 D8）：不论本体在不在、规则合不合法
+  if (a.then !== undefined) normalizeThen(a.then, "");
   const existing = op === "update" ? await rules.getRule(ctx, String(a.id ?? "")) : null;
   const ontologyId = existing ? existing.ontologyId : await ruleOntology(ctx, a.ontology);
   const kumiId = ctx.agentScope?.[0] ?? "";
@@ -465,7 +467,7 @@ const listActionsTool: McpTool = {
   annotations: { readOnlyHint: true, openWorldHint: false, idempotentHint: true },
   scope: "kumi:write",
   async run(c) {
-    const rt = await actionRuntime(c.ctx);
+    const rt = await actionRuntime(writerCtx(c.ctx));
     const { actionType } = await import("../../ontology/actions.ts");
     const want = String(c.args.type ?? "").toLowerCase();
     const oid = String(c.args.object ?? "");

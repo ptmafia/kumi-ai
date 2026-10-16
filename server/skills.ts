@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import {
   dataDir,
   fail,
+  ApiError,
   resource,
   resources,
   addResource,
@@ -63,9 +64,16 @@ export function parseSkill(text: string) {
       400,
       "SKILL.md 需要以 YAML frontmatter 开头，包含 name 和 description",
     );
-  const doc = parseDocument(match![1], { uniqueKeys: true });
-  if (doc.errors.length) fail(400, "SKILL.md 的 YAML 格式不正确");
-  const meta = doc.toJS({ maxAliasCount: 20 });
+  // 解析器本身出错（嵌套太深的栈溢出等，安全审计 §4.10 yaml GHSA-48c2-rrv3-qjmp）也按格式不正确拒绝，不让异常带出调用栈
+  let meta: any;
+  try {
+    const doc = parseDocument(match![1], { uniqueKeys: true });
+    if (doc.errors.length) fail(400, "SKILL.md 的 YAML 格式不正确");
+    meta = doc.toJS({ maxAliasCount: 20 });
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    fail(400, "SKILL.md 的 YAML 格式不正确");
+  }
   if (!meta || typeof meta !== "object" || Array.isArray(meta))
     fail(400, "技能元信息必须是对象");
   if (

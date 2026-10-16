@@ -240,6 +240,7 @@ const dict: Record<string, string> = {
   "应用「{name}」与这个工作空间里其他成员的应用冲突，请换个名字": "App \"{name}\" conflicts with another member's app in this workspace. Choose a different name",
   "找不到应用的构建产物": "Couldn't find the app's build output",
   "应用发布还没开启：在「工作空间设置 → 应用发布」里打开": "App publishing is turned off. Turn it on in \"Workspace settings → App publishing\"",
+  "这个压缩包太大或格式异常，没法发布": "This zip is too large or malformed to publish",
   "这个项目里没有可直接发布的 index.html（dist / build / out / 根目录）。需要先构建：让 Agent 在沙箱里构建后用 publish_app 发布，或保存构建产物后再发布": "This project has no index.html ready to publish (dist / build / out / root). Build it first: have the agent build it in the sandbox and publish with publish_app, or save the build output and publish that",
   "只有 HTML 资产和项目包（zip）可以发布": "Only HTML assets and project packages (zip) can be published",
   "kumi-app.json 不是合法的 JSON（{path}）": "kumi-app.json isn't valid JSON ({path})",

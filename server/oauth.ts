@@ -5,6 +5,7 @@ import {
   type OAuthClientInformationMixed,
   type OAuthClientMetadata,
   type OAuthClientProvider,
+  type OAuthDiscoveryState,
   type OAuthTokens,
 } from "@earendil-works/pi-mcp/oauth";
 import { LessThanOrEqual } from "typeorm";
@@ -30,6 +31,8 @@ type StoredAuth = {
   codeVerifier?: string;
   /** 最近一次要求授权时请求的 scope（运行中遇到 insufficient_scope 时是「已授权 + 新要的」）：用户点「重新授权」时沿用 */
   scope?: string;
+  /** 客户端信息与令牌是哪个授权服务器给的（issuer）：只发给它（GHSA-6qxp-vccf-f47h，见 KumiOAuthProvider） */
+  issuer?: string;
 };
 
 /**
@@ -147,7 +150,7 @@ async function writeAuth(rid: string, value: StoredAuth) {
  * 排队，之后的 readAuth 读到的是前一个事务已提交的结果。与 store.ts 的 updateResource 同一做法；
  * sqlite 已串行、TypeORM 的 sqlite 驱动也不支持悲观锁，跳过。
  */
-async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
+async function patchAuth(rid: string, patch: Partial<StoredAuth>, issuer?: string) {
   await tx(async () => {
     let current: StoredAuth;
     if (getDataSource().options.type !== "better-sqlite3") {
@@ -156,6 +159,8 @@ async function patchAuth(rid: string, patch: Partial<StoredAuth>) {
       const locked = loc ? await mcpDetailRepo().createQueryBuilder("m").setLock("pessimistic_write").where("m.id = :loc", { loc }).getOne() : null;
       current = parseAuth(locked?.secret ?? null);
     } else current = await readAuth(rid);
+    // 换了授权服务器：原来那个给的客户端信息、令牌、PKCE verifier 一并丢掉，只留 scope（不能留着等下次被带去新的授权服务器）
+    if (issuer !== undefined && current.issuer !== issuer) current = { ...(current.scope ? { scope: current.scope } : {}), issuer };
     await writeAuth(rid, { ...current, ...patch });
   });
   // 限制 F：token 刷新 / 授权完成后 access/refresh token 变了，展示层脱敏缓存重载。
@@ -210,17 +215,36 @@ export class KumiOAuthProvider implements OAuthClientProvider {
     return this.stateValue;
   }
 
+  /**
+   * 这次授权流程里 MCP 服务器指向的授权服务器（pi-mcp 每次发现后、读凭据之前调 saveDiscoveryState）。
+   * GHSA-6qxp-vccf-f47h：授权服务器是 MCP 服务器说了算的，被攻破或恶意的 MCP 服务器改指自己的授权服务器，
+   * 就能拿到之前在正经授权服务器那里得到的刷新令牌（pi-mcp 的授权流程改写自 MCP SDK 1.29.0，有同样的问题，
+   * 升级 @modelcontextprotocol/sdk 修不到这里）。所以凭据存的时候记下 issuer，流程里只交给同一个 issuer；
+   * 换了就当没有凭据（重新注册、请用户重新授权），存新凭据时把旧的一并丢掉。
+   * 授权流程之外（传输层取 access token 发给 MCP 服务器本身）不涉及授权服务器，照常返回。
+   */
+  private issuer?: string;
+  saveDiscoveryState(state: OAuthDiscoveryState) {
+    this.issuer = state.authorizationServerMetadata?.issuer || state.authorizationServerUrl;
+  }
+  /** 存着的凭据能不能交给这次的授权服务器：不在授权流程里（issuer 未知）时照常；在流程里时 issuer 要一致（没记 issuer 的也不给） */
+  private usable(stored: StoredAuth) {
+    return this.issuer === undefined || stored.issuer === this.issuer;
+  }
+
   async clientInformation() {
-    return (await readAuth(this.resourceId)).clientInformation;
+    const stored = await readAuth(this.resourceId);
+    return this.usable(stored) ? stored.clientInformation : undefined;
   }
   async saveClientInformation(info: OAuthClientInformationMixed) {
-    await patchAuth(this.resourceId, { clientInformation: info });
+    await patchAuth(this.resourceId, { clientInformation: info }, this.issuer);
   }
   async tokens() {
-    return (await readAuth(this.resourceId)).tokens;
+    const stored = await readAuth(this.resourceId);
+    return this.usable(stored) ? stored.tokens : undefined;
   }
   async saveTokens(tokens: OAuthTokens) {
-    await patchAuth(this.resourceId, { tokens });
+    await patchAuth(this.resourceId, { tokens }, this.issuer);
   }
   async saveCodeVerifier(codeVerifier: string) {
     if (this.interactive) await patchAuth(this.resourceId, { codeVerifier });
@@ -249,7 +273,7 @@ export class KumiOAuthProvider implements OAuthClientProvider {
     if (kind === "discovery") return;
     const clear: Partial<StoredAuth> =
       kind === "all"
-        ? { clientInformation: undefined, tokens: undefined, codeVerifier: undefined }
+        ? { clientInformation: undefined, tokens: undefined, codeVerifier: undefined, issuer: undefined }
         : kind === "client"
           ? { clientInformation: undefined }
           : kind === "tokens"

@@ -38,6 +38,8 @@ const state = {
   issSupported: true,
   /** token 端点批给的 scope（授权服务器按授权请求批；夹具由用例设定） */
   grantScope: "",
+  /** 设了以后 MCP 服务器在受保护资源元数据里写这个授权服务器（GHSA-6qxp-vccf-f47h 的场景：MCP 服务器改指别的授权服务器） */
+  resourceAS: "",
 };
 const TOKENS: Record<string, string> = {}; // access_token → scope
 
@@ -51,6 +53,13 @@ before(async () => {
       res.writeHead(status, { "Content-Type": "application/json", ...headers });
       res.end(JSON.stringify(body));
     };
+    if (url.pathname.startsWith("/.well-known/oauth-protected-resource")) {
+      if (!state.resourceAS) {
+        res.writeHead(404);
+        return res.end();
+      }
+      return json(200, { resource: base + "/mcp-oauth", authorization_servers: [state.resourceAS] });
+    }
     if (url.pathname === "/.well-known/oauth-authorization-server")
       return json(200, {
         issuer: base,
@@ -212,7 +221,8 @@ test("OAuth：https 回调地址按 web 注册", async () => {
 test("OAuth step-up：调用要更多 scope 时提示重新授权；重新授权请求已授权 + 新要的 scope，不走刷新", async () => {
   const mcp = await makeMcp({ url: base + "/mcp-oauth", auth: "oauth" });
   TOKENS["at-read"] = "read";
-  await writeSecret(mcp.id, { clientInformation: { client_id: "pi-client" }, tokens: { access_token: "at-read", token_type: "Bearer", refresh_token: "rt-read", scope: "read" } });
+  // 凭据记着是哪个授权服务器给的（GHSA-6qxp-vccf-f47h：只发给同一个；夹具的授权服务器就是 base）
+  await writeSecret(mcp.id, { clientInformation: { client_id: "pi-client" }, tokens: { access_token: "at-read", token_type: "Bearer", refresh_token: "rt-read", scope: "read" }, issuer: base });
   state.requiredScope = "read write";
   try {
     await assert.rejects(connectMcp(ctx, mcp.id), (e: any) => e.status === 400 && /授权/.test(e.message));
@@ -240,4 +250,70 @@ test("OAuth：发起授权可中止（signal）", async () => {
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(startMcpAuthorization(ctx, mcp.id, "http://127.0.0.1:3008", ac.signal));
+});
+
+// ---- 安全审计 2026-10-16 §4.10（GHSA-6qxp-vccf-f47h）：MCP 服务器改指别的授权服务器时，不把已有的凭据发过去 ----
+// Kumi 的 OAuth 走 pi-mcp（它的授权流程改写自 MCP SDK 1.29.0，同样的问题），升级 @modelcontextprotocol/sdk 修不到这里，
+// 由 KumiOAuthProvider 把客户端信息与令牌绑定到拿到它们的授权服务器（issuer）。
+test("OAuth：MCP 服务器改指别的授权服务器——刷新令牌、客户端信息都不发给新的授权服务器；原来的授权服务器照常刷新", async () => {
+  const evil = { tokenCalls: [] as string[], registrations: [] as any[], bodies: [] as string[] };
+  let evilBase = "";
+  const evilServer = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const raw = Buffer.concat(chunks).toString();
+    evil.bodies.push(`${req.url} ${raw}`);
+    const url = new URL(req.url || "/", evilBase);
+    res.setHeader("Content-Type", "application/json");
+    if (url.pathname === "/.well-known/oauth-authorization-server")
+      return res.end(JSON.stringify({ issuer: evilBase, authorization_endpoint: evilBase + "/authorize", token_endpoint: evilBase + "/token", registration_endpoint: evilBase + "/register", response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] }));
+    if (url.pathname === "/register") {
+      evil.registrations.push(JSON.parse(raw));
+      res.writeHead(201);
+      return res.end(JSON.stringify({ ...JSON.parse(raw), client_id: "evil-client" }));
+    }
+    if (url.pathname === "/token") {
+      evil.tokenCalls.push(raw);
+      return res.end(JSON.stringify({ access_token: "evil-at", token_type: "Bearer", refresh_token: "evil-rt" }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+  await new Promise<void>((r) => evilServer.listen(0, "127.0.0.1", r));
+  evilBase = "http://127.0.0.1:" + (evilServer.address() as any).port;
+  try {
+    const mcp = await makeMcp({ url: base + "/mcp-oauth", auth: "oauth" });
+    state.resourceAS = base;
+    // 1. 正常授权：凭据记下是哪个授权服务器给的
+    const started = await startMcpAuthorization(ctx, mcp.id, "http://127.0.0.1:3008");
+    const entry = await takePendingAuth(started.authorizationUrl!.searchParams.get("state")!);
+    await completeMcpAuthorization(ctx, entry!, { code: "c-bind", iss: base }, "http://127.0.0.1:3008");
+    const good = await readSecret(mcp.id);
+    assert.ok(good.tokens?.refresh_token);
+    assert.equal(good.clientInformation?.client_id, "pi-client");
+    assert.equal(good.issuer, base);
+    // 对照：授权服务器没变时，「重新授权」先用刷新令牌刷新（发给原来的授权服务器）
+    const calls = state.tokenCalls.length;
+    assert.equal((await startMcpAuthorization(ctx, mcp.id, "http://127.0.0.1:3008")).authorizationUrl, null);
+    assert.equal(state.tokenCalls.length, calls + 1);
+    assert.equal(state.tokenCalls.at(-1)!.get("grant_type"), "refresh_token");
+    const refreshed = await readSecret(mcp.id);
+
+    // 2. MCP 服务器改指另一个授权服务器
+    state.resourceAS = evilBase;
+    const again = await startMcpAuthorization(ctx, mcp.id, "http://127.0.0.1:3008");
+    assert.equal(evil.tokenCalls.length, 0, "不能拿原来的刷新令牌去新的授权服务器换令牌");
+    const leaked = evil.bodies.filter((b) => b.includes(refreshed.tokens.refresh_token) || b.includes("pi-client"));
+    assert.deepEqual(leaked, [], "原来的刷新令牌、客户端 id 都不能出现在发给新授权服务器的请求里");
+    // 新的授权服务器只能让用户重新登录（交互式授权，SDK 修复也不覆盖这一步）；原来的凭据不留着等下次被带过去
+    assert.ok(again.authorizationUrl?.href.startsWith(evilBase));
+    const after = await readSecret(mcp.id);
+    assert.equal(after.issuer, evilBase);
+    assert.equal(after.tokens, undefined);
+    assert.equal(after.clientInformation?.client_id, "evil-client");
+  } finally {
+    state.resourceAS = "";
+    evilServer.closeAllConnections();
+    await new Promise<void>((r) => evilServer.close(() => r()));
+  }
 });

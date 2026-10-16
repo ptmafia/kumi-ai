@@ -16,6 +16,7 @@ import { groupingRuleSentence, planGrouping, ruleEnds, ruleMatchProblem, ruleNam
 import type { BuildNote } from "../../shared/ontology/build/profile.ts";
 import { groupingRuleSchema } from "../../shared/ontology/schema.ts";
 import { emptyDef, type GroupingRuleDef, type OntologyDef } from "../../shared/ontology/types.ts";
+import { isPiiProperty, maskPii, maskedTitle } from "../../shared/ontology/pii.ts";
 import { applyChanges } from "../../shared/ontology/diff.ts";
 import { normalizeChange } from "../../shared/ontology/diff.ts";
 import { loadInstanceRuntime } from "./catalog.ts";
@@ -43,6 +44,9 @@ const titleOf = (value: Record<string, unknown>, prop: string, fallback: string)
   return typeof v === "string" && v.trim() ? v : typeof v === "number" ? String(v) : fallback;
 };
 
+/** 团队维护对象的显示名：标题 / 主键是个人信息时打码（安全审计 P-1 复核；匹配规则仍按原值在服务端判断，只是不把原值带出去） */
+const storedTitle = maskedTitle;
+
 /** 成员（实时取，或团队维护的对象） */
 async function membersOf(ctx: Context, l: Loaded, ends: RuleEnds): Promise<{ members: GroupingMember[]; truncated: boolean; errors: LiveSourceReport[] }> {
   const m = ends.member;
@@ -55,7 +59,14 @@ async function membersOf(ctx: Context, l: Loaded, ends: RuleEnds): Promise<{ mem
     };
   }
   const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, type: m.name, deletedAt: IsNull() }, take: 1000, select: { id: true, key: true, value: true } });
-  return { members: rows.map((r) => ({ oid: r.id, title: titleOf(JSON.parse(r.value || "{}"), m.titleProperty, r.key), record: JSON.parse(r.value || "{}") })), truncated: rows.length >= 1000, errors: [] };
+  return {
+    members: rows.map((r) => {
+      const record = JSON.parse(r.value || "{}");
+      return { oid: r.id, title: storedTitle(m, record, r.key), record };
+    }),
+    truncated: rows.length >= 1000,
+    errors: [],
+  };
 }
 
 /** 规则里的目标（团队维护的对象）：key → oid / 标题 */
@@ -64,7 +75,7 @@ async function targetsOf(ctx: Context, ends: RuleEnds, keys: string[]): Promise<
   const rows = ids.size ? await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In([...ids.keys()]), deletedAt: IsNull() }, select: { id: true, key: true, value: true } }) : [];
   const out = new Map<string, GroupingTarget>();
   for (const k of keys) out.set(k, { key: k, oid: null, title: k });
-  for (const r of rows) out.set(r.key, { key: r.key, oid: r.id, title: titleOf(JSON.parse(r.value || "{}"), ends.target.titleProperty, r.key) });
+  for (const r of rows) out.set(r.key, { key: r.key, oid: r.id, title: storedTitle(ends.target, JSON.parse(r.value || "{}"), r.key) });
   return out;
 }
 
@@ -76,7 +87,7 @@ async function currentOf(ctx: Context, ends: RuleEnds, members: GroupingMember[]
 async function titlesOf(ctx: Context, ends: RuleEnds, ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
   const rows = await repo(OntoObjects).find({ where: { workspaceId: ctx.workspaceId, id: In([...new Set(ids)]) }, select: { id: true, key: true, value: true } });
-  return new Map(rows.map((r) => [r.id, titleOf(JSON.parse(r.value || "{}"), ends.target.titleProperty, r.key)]));
+  return new Map(rows.map((r) => [r.id, storedTitle(ends.target, JSON.parse(r.value || "{}"), r.key)]));
 }
 
 async function plan(ctx: Context, l: Loaded, ends: RuleEnds, rules: GroupingRuleDef[]) {
@@ -84,7 +95,14 @@ async function plan(ctx: Context, l: Loaded, ends: RuleEnds, rules: GroupingRule
   const targets = await targetsOf(ctx, ends, [...new Set(rules.map((r) => r.target.key))]);
   const current = await currentOf(ctx, ends, members);
   const titles = await titlesOf(ctx, ends, [...current.values()].flat());
-  return { plan: planGrouping(rules, members, targets, current, (oid) => titles.get(oid) ?? oid), truncated, errors, targets };
+  const planned = planGrouping(rules, members, targets, current, (oid) => titles.get(oid) ?? oid);
+  // 命中的值（预览里显示、写进关联依据）：规则按个人信息属性匹配时打码
+  const matchProp = new Map(rules.map((r) => [r.name, ends.member.properties.find((x) => x.name === r.match.property)]));
+  planned.link = planned.link.map((x) => {
+    const p = matchProp.get(x.rule);
+    return p && isPiiProperty(p) ? { ...x, value: String(maskPii(p, x.value)) } : x;
+  });
+  return { plan: planned, truncated, errors, targets };
 }
 
 async function linkAll(ctx: Context, ends: RuleEnds, items: GroupingPlan["link"]): Promise<{ linked: GroupingPlan["link"]; failed: { title: string; reason: string }[] }> {

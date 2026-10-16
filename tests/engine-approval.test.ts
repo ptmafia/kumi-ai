@@ -998,3 +998,82 @@ test("稳定性 S4 不该拦：参数改了、换了工具、别的运行、超�
   await decideApproval(ctx, fifth.id, true, "");
   assert.equal((await p5)?.block, undefined);
 });
+
+// ============================================================
+// 安全审计 2026-10-16 AI-4：「必须确认」排在所有自动放行之前
+// 复现（/tmp/kumi-audit-ai/forced.mts）：沙箱内自动 / Solo 下 needsApproval 为 false，钩子在读 forcedFor 之前就放行了，
+// 系统级安装（apt-get、sudo、npm -g）不出确认卡直接执行。
+// ============================================================
+function forcedHook(agent: any, needsApproval: boolean, forced: string | null) {
+  return createApprovalHook(() => ({
+    ctx,
+    agent,
+    needsApproval: () => needsApproval,
+    labelFor: (n) => n,
+    forcedFor: async () => forced,
+  }));
+}
+
+test("AI-4：沙箱内自动（这个工具平时不用确认）时，必须确认的调用照样出确认卡（不给「以后自动执行」）", { timeout: 5000 }, async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent();
+  const p = forcedHook(agent, false, "系统级安装每次都要确认").handler({ lane: "main", runId, toolCallId: "tc_forced_auto", toolName: "bash", args: { command: "apt-get install -y x" } }, chordContext);
+  const pending = await waitForAwaitingApproval(runId);
+  const ev = (await eventsOfRun(runId, "approval_required")).map((e) => JSON.parse(e.data)).find((d) => d.actionId === pending.id);
+  assert.equal(ev.alwaysAsk, true, "确认卡不给「以后自动执行」");
+  await decideApproval(ctx, pending.id, false, "不装");
+  assert.equal((await p)?.block?.reason, "不装");
+});
+
+test("AI-4：Solo 下必须确认的调用也不自动放行（平时不用确认 / 要确认两种都一样）", { timeout: 8000 }, async () => {
+  const agent = await makeAgent({ soloMode: true } as any);
+  for (const needs of [false, true]) {
+    const runId = id("run");
+    await makeRun(runId);
+    const p = forcedHook(agent, needs, "系统级安装每次都要确认").handler({ lane: "main", runId, toolCallId: "tc_forced_solo", toolName: "bash", args: { command: "sudo npm i -g x" } }, chordContext);
+    const pending = await waitForAwaitingApproval(runId);
+    await decideApproval(ctx, pending.id, true);
+    assert.equal(await p, undefined);
+    assert.notEqual(((await actionsOfRun(runId))[0] as any).decidedBy, "solo");
+  }
+});
+
+test("AI-4：免确认名单里的工具遇到必须确认的调用也出卡；不是必须确认、平时不用确认的照常直接放行、不写 actions", { timeout: 8000 }, async () => {
+  const agent = await makeAgent({ autoApprove: ["bash"] });
+  const runId = id("run");
+  await makeRun(runId);
+  const p = forcedHook(agent, true, "系统级安装每次都要确认").handler({ lane: "main", runId, toolCallId: "tc_forced_grant", toolName: "bash", args: { command: "apt-get install x" } }, chordContext);
+  const pending = await waitForAwaitingApproval(runId);
+  await decideApproval(ctx, pending.id, false, "no");
+  assert.equal((await p)?.block?.reason, "no");
+
+  const runId2 = id("run");
+  await makeRun(runId2);
+  const r = await forcedHook(agent, false, null).handler({ lane: "main", runId: runId2, toolCallId: "tc_not_forced", toolName: "bash", args: { command: "ls" } }, chordContext);
+  assert.equal(r, undefined);
+  assert.equal((await actionsOfRun(runId2)).length, 0);
+});
+
+test("AI-4：真实的沙箱工具登记——Agent 没开 sandboxConfirm（沙箱内自动）时 apt-get 出卡，ls 直接执行", { timeout: 8000 }, async () => {
+  const { createSandboxTools } = await import("../server/engine/sandbox");
+  const agent = await makeAgent({ sandboxTools: true } as any);
+  const runId = id("run");
+  await makeRun(runId);
+  const tc = { ctx, agentId: agent.id, sessionId: "session_for_" + runId, runId, labels: new Map(), approvalPolicy: new Map() } as any;
+  createSandboxTools(tc);
+  const hook = createApprovalHook(() => ({
+    ctx,
+    agent,
+    needsApproval: (n, a) => tc.approvalPolicy.get(n)?.(a) ?? true,
+    labelFor: (n) => n,
+    forcedFor: (n, a) => tc.forced?.get(n)?.(a) ?? Promise.resolve(null),
+  }));
+  assert.equal(await tc.approvalPolicy.get("bash")({ command: "apt-get install -y curl" }), false, "前提：沙箱内自动，bash 平时不用确认");
+  assert.equal(await hook.handler({ lane: "main", runId, toolCallId: "tc_ls", toolName: "bash", args: { command: "ls -la" } }, chordContext), undefined);
+  const p = hook.handler({ lane: "main", runId, toolCallId: "tc_apt", toolName: "bash", args: { command: "apt-get install -y curl" } }, chordContext);
+  const pending = await waitForAwaitingApproval(runId);
+  assert.equal(pending.toolCallId, "tc_apt");
+  await decideApproval(ctx, pending.id, false, "不装");
+  assert.equal((await p)?.block?.reason, "不装");
+});

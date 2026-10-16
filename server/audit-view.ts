@@ -9,6 +9,8 @@ import { permissionsOf } from "./assets/acl";
 import { auditActionSource, type AuditFilter } from "../shared/audit.ts";
 import { translate, type Locale } from "../shared/i18n/index.ts";
 import { parseStoredDef } from "../shared/ontology/upgrade.ts";
+import { maskedTitle } from "../shared/ontology/pii.ts";
+import type { PropertyDef } from "../shared/ontology/types.ts";
 
 type Entry = Awaited<ReturnType<typeof auditEntries>>["entries"][number];
 /**
@@ -166,7 +168,7 @@ async function describeOntologyTargets(
   const perms = await permissionsOf(ctx, ontologies);
   const ontologyOf = new Map(ontologies.map((a) => [a.id, a]));
   // 对象的标题属性：所在本体已发布的定义（没发布过用草稿）里类型的 titleProperty 与标题
-  const typeInfo = new Map<string, { titleProperty: string; title: string }>();
+  const typeInfo = new Map<string, { titleProperty: string; title: string; properties: PropertyDef[]; primaryKey?: string[] }>();
   if (objects.length) {
     const locators = ontologies.filter((a) => objects.some((o) => o.ontologyId === a.id) && a.locatorId).map((a) => a.locatorId!);
     const defs = locators.length ? await repo(AssetOntologies).find({ where: { id: In(locators) }, select: { id: true, draft: true, published: true, settings: true } }) : [];
@@ -174,7 +176,7 @@ async function describeOntologyTargets(
       const row = defs.find((d) => d.id === a.locatorId);
       if (!row) continue;
       try {
-        for (const ty of parseStoredDef(row.published ?? row.draft, row.settings).types) typeInfo.set(`${a.id}:${ty.name}`, { titleProperty: ty.titleProperty, title: ty.title || ty.name });
+        for (const ty of parseStoredDef(row.published ?? row.draft, row.settings).types) typeInfo.set(`${a.id}:${ty.name}`, { titleProperty: ty.titleProperty, title: ty.title || ty.name, properties: ty.properties, primaryKey: ty.primaryKey });
       } catch {
         /* 定义坏了：只用对象的键 */
       }
@@ -213,7 +215,8 @@ async function describeOntologyTargets(
     } catch {
       /* 值坏了：用键 */
     }
-    const title = info && value[info.titleProperty] != null && value[info.titleProperty] !== "" ? String(value[info.titleProperty]) : (o?.key ?? (typeof d.title === "string" ? d.title : null));
+    // 标题属性 / 主键是个人信息时打码（与 target.ts recordOf 同一规则，安全审计 P-1 复核：审计页以前直接显示原值）
+    const title = info && o ? maskedTitle(info, value, o.key) : (o?.key ?? (typeof d.title === "string" ? d.title : null));
     out.set(e.id, {
       visible,
       available: !!o && o.deletedAt == null && !!ont && ont.deletedAt == null,

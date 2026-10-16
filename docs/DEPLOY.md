@@ -43,7 +43,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 缺了 | 说明 |
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
-| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`，客户端信息与令牌绑定发给它们的授权服务器，MCP 服务器改指别的授权服务器时不发出去、要用户重新授权；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
 | `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total`，新进程也不接管它在跑的运行、不抢它的会话租约 |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
@@ -78,6 +78,8 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_SUBTASK_MAX_TASKS` / `KUMI_SUBTASK_MAX_TURNS` / `KUMI_SUBTASK_TIMEOUT_SECONDS` / `KUMI_SUBTASK_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务（Kumi 把一件事拆成几件同时做）：一次最多几件、每件最多几轮、每件最长秒数（不算等人确认）、一次合计 tokens 预算。子任务的运行与顶层运行共用 `MAX_CONCURRENT_RUNS`，名额不够时按顺序做；同时做几件在「Kumi 助手 → 权限与执行」里设（默认 4） |
 | `TRUST_PROXY` | 0 | 前面有几层可信代理；按 `X-Forwarded-For` 取真实客户端 IP（登录限流、公开分享链接限流用）。在负载均衡后面必须设，否则所有人共享一个限流额度 |
 | `DB_POOL_MAX` / `DB_CONNECT_TIMEOUT_MS` / `DB_STATEMENT_TIMEOUT_MS` | 10 / 10000 / 60000 | 连接池与超时（pg 另有 2 分钟的事务空闲超时） |
+| `ZIP_MAX_ENTRIES` / `ZIP_MAX_ENTRY_BYTES` / `ZIP_MAX_EXPANDED_BYTES` | 10000 / 104857600 / 209715200 | 服务端读 ZIP（发布的项目包、应用源码快照与构建产物、XLSX）的上限：条目数、单个条目解压后、合计解压后。先只读中央目录核对，再流式解压并按**实际**解压出来的字节计数（目录里写的大小可以造假，实际比目录多也当格式异常），超了立即停、报「文件太大或格式异常」（安全审计 F-1 / F-3，`server/engine/safe-zip.ts`）。技能包上传另有更小的上限（解压后单文件 1 MB、合计 8 MB） |
+| `TABLE_MAX_EXPANDED_BYTES` / `TABLE_PARSE_TIMEOUT_MS` | 104857600 / 15000 | 表格文件（附件、引用、本体导入与建模读表）：XLSX 里要读的部分解压后的合计上限（默认是表格文件上限 20 MB 的 5 倍），与解析一个文件的整体时限。解析在主进程里同步执行、所有租户共用，这两项防止一个精心构造的文件拖垮进程 |
 | `RETENTION_DAYS` | 90 | 结束了的运行，其事件 / 追踪 / 命令明细保留多久（运行记录本身与审计日志不删） |
 | `MIGRATE_ON_START` | true | 多实例设 `false`，迁移由发布流程单独执行（见第 5 节） |
 | `KUMI_SKIP_DOTENV` | — | 设为 `1` 时服务与迁移都不读工作目录下的 `.env`。走查脚本（`scripts/*-walkthrough.mjs`）都这样启动，并且只传白名单里的系统变量（`scripts/walkthrough-env.mjs`），开发者的真实凭据不会进走查服务 |

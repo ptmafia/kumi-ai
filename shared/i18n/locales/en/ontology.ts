@@ -1359,6 +1359,7 @@ const dict: Record<string, string> = {
   "文件超过 {mb} MB，请拆成几个小文件再上传": "The file is larger than {mb} MB. Split it into smaller files and upload again",
   "「{name}」里没有工作表「{sheet}」": "\"{name}\" has no sheet named \"{sheet}\"",
   "「{name}」读不出来：文件可能损坏，或者不是它的扩展名所说的格式": "Couldn't read \"{name}\": the file may be damaged, or it isn't the format its extension says",
+  "「{name}」太大或格式异常，没法读取：请拆成几个小文件，或另存为标准的 .xlsx / .csv 再上传": "Couldn't read \"{name}\": it's too large or malformed. Split it into smaller files, or save it as a standard .xlsx / .csv and upload again",
   "「{name}」不是表格形状：JSON 要是一组记录（对象数组）": "\"{name}\" isn't shaped like a table: the JSON needs to be a list of records (an array of objects)",
   "「{name}」还没连接，连接后才能对账": "\"{name}\" isn't connected yet. Connect it to reconcile",
   "「{name}」返回了错误（HTTP {status}），这次没对上账": "\"{name}\" returned an error (HTTP {status}), so this reconciliation didn't run",

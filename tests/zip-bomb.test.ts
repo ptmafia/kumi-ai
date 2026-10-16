@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { zipSync, unzipSync, strToU8 } from "fflate";
 import { parseXlsx, readTable, parseTableFile, TABLE_MAX_FILE_BYTES } from "../server/engine/tabular.ts";
@@ -160,4 +161,33 @@ test("服务端所有解压都走 safe-zip（技能包另有流式限量）：�
     .filter((f) => !f.endsWith("server/engine/safe-zip.ts"))
     .filter((f) => /\bunzipSync\s*\(|\bunzip\s*\(|\bgunzipSync\s*\(|\bdecompressSync\s*\(/.test(readFileSync(f, "utf8")));
   assert.deepEqual(offenders.map((f) => f.slice(root.length)), []);
+});
+
+test("fflate ZIP64 死循环（GHSA-px8p-9vwx-vf98）：目录里压缩后大小写成 0xFFFFFFFF 又没有 ZIP64 扩展字段：报格式异常、不卡死", () => {
+  // 在子进程里跑：回退到有漏洞的版本时同步死循环会卡住整个测试进程，子进程可以按时限杀掉
+  const root = new URL("..", import.meta.url).pathname;
+  const script = `
+    import { zipSync, strToU8 } from "fflate";
+    import { safeUnzip } from "./server/engine/safe-zip.ts";
+    const plain = zipSync({ "a.txt": strToU8("hello") });
+    const e = plain.length - 22;
+    const pv = new DataView(plain.buffer);
+    const cdSize = pv.getUint32(e + 12, true), cdOff = pv.getUint32(e + 16, true);
+    // 在 EOCD 前面插入 ZIP64 EOCD 记录与定位器，让解析器按 ZIP64 读中央目录
+    const z64 = new Uint8Array(56 + 20);
+    const zv = new DataView(z64.buffer);
+    zv.setUint32(0, 0x06064b50, true); zv.setBigUint64(4, 44n, true); zv.setUint16(12, 45, true); zv.setUint16(14, 45, true);
+    zv.setBigUint64(24, 1n, true); zv.setBigUint64(32, 1n, true); zv.setBigUint64(40, BigInt(cdSize), true); zv.setBigUint64(48, BigInt(cdOff), true);
+    zv.setUint32(56, 0x07064b50, true); zv.setBigUint64(64, BigInt(e), true); zv.setUint32(72, 1, true);
+    const zip = new Uint8Array(plain.length + z64.length);
+    zip.set(plain.subarray(0, e)); zip.set(z64, e); zip.set(plain.subarray(e), e + z64.length);
+    const dv = new DataView(zip.buffer);
+    // 中央目录里压缩后大小写成 ZIP64 哨兵值，但没有 ZIP64 扩展字段
+    dv.setUint32(cdOff + 20, 0xffffffff, true);
+    try { safeUnzip(zip); console.log("parsed"); } catch (err) { console.log(err.name + ":" + err.reason); }
+  `;
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { cwd: root, timeout: 10_000, encoding: "utf8" });
+  assert.equal(r.signal, null, "子进程超时被杀：解压卡死了");
+  // 0.8.3 发现缺 ZIP64 扩展字段就报 invalid zip data（0.8.2 在扩展字段里越界乱找：可能死循环，这个样本是读出错位的数据）
+  assert.equal(r.stdout.trim(), "ZipLimitError:format", r.stderr);
 });

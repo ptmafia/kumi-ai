@@ -130,7 +130,7 @@ function fit<T extends Record<string, unknown>>(out: T, key: keyof T & string, n
 
 // ---------------------------------------------------------------- 交接给集成构建
 
-const REFERENCE_FILE: Record<StandardPlatform, string> = { meta: "references/meta.md", google_ads: "references/google.md", shopify: "references/shopify.md", ga4: "references/ga4.md" };
+const REFERENCE_FILE: Record<StandardPlatform, string> = { meta: "references/meta.md", google_ads: "references/google.md", shopify: "references/shopify.md", ga4: "references/ga4.md", ptengine: "references/ptengine.md" };
 
 /**
  * 「下一步」写成给模型的做法：缺平台数据交给集成构建（同一个对话里 load_skill integration-creator），没连接请用户点链接，
@@ -152,13 +152,22 @@ export function handoffText(next: StepNext | undefined): string {
         "在这个对话里补：load_skill integration-creator，先 get_integration（id {id}）读出集成「{name}」，在原定义上补上标准读动作 {actions}（照 references 里「本体标准读动作」抄，原有动作保留，不要另建集成）→ save_integration（用户确认）→ test_integration 试调新动作。补好后回来调 list_sources 确认，再从当前步骤继续。",
         { id: next.integrationId, name: next.name ?? next.integration, actions: next.actions.join("、") },
       );
+    case "build_mcp":
+      // 走 MCP 的平台（Ptengine）：接平台官方的 MCP 服务，不建系统集成
+      return zh(
+        "在这个对话里接（只有工作空间所有者能接；不是所有者就如实说明、请所有者来接）：load_skill mcp-creator，按它的 references/{slug}.md 建 MCP 连接（官方地址照抄，授权方式 oauth）→ save_mcp（用户确认）→ 请用户在授权卡上点「去授权」登录一次 → list_mcp_tools → enable_mcp_tools（读工具全开）。接通后回来调 list_sources 确认，再从当前步骤继续。",
+        { slug: next.integration },
+      );
     case "fix_integration":
+      if (next.integrationId.startsWith("mcp_"))
+        return zh("MCP 连接「{integration}」上次连接测试没通过或工具清单里没有「{action}」：请所有者在 MCP 连接页对它点「连接测试」刷新工具；还是没有就说明这个账号没开通这项能力。", { integration: next.integration, action: next.action });
       return zh("集成「{integration}」还是草稿或动作调不通：load_skill integration-creator，get_integration（id {id}）看定义、test_integration 试调「{action}」，调通后请用户在集成页面点发布，再回来继续。", {
         integration: next.integration,
         id: next.integrationId,
         action: next.action,
       });
     case "connect":
+      if (next.integrationId.startsWith("mcp_")) return zh("把这个 Markdown 链接原样写给用户，请所有者点它去 MCP 连接页授权（登录一次）：[去授权]({url})（不要放进反引号）。授权后再调 list_sources 确认。", { url: next.connectUrl });
       // 站内链接写成 Markdown 链接（会话里渲染成能点的链接；放进反引号就成了不能点的代码）
       return zh("把这个 Markdown 链接原样写给用户，请用户点它连接账号：[去连接账号]({url})（不要放进反引号；凭据只在集成页面填，不在对话里要）。连接后再调 list_sources 确认。", { url: next.connectUrl });
     case "settings":

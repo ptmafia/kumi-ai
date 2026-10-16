@@ -124,6 +124,7 @@ export function SettingsForm({
                       settingKey={f.key}
                       value={value}
                       label={f.key}
+                      context={values}
                       onPick={(v, also) => {
                         onValue(f.key, v);
                         for (const [k, x] of Object.entries(also)) onValue(k, x);

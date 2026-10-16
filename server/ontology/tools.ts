@@ -228,11 +228,15 @@ export function nextText(next: LiveNext | undefined): string {
   switch (next.kind) {
     case "build_integration":
       return zh("请用户让 Kumi 接入「{platform}」（说「帮我接入 {platform}」即可进入接入数据的搭建，集成标识 {integration}），连接账号后再问", { platform: platformLabel(next.platform, next.integration), integration: next.integration });
+    case "build_mcp":
+      return zh("请用户让 Kumi 接入「{platform}」（说「接上 {platform}」即可：接的是它官方的 MCP 服务，所有者登录授权一次），接好后再问", { platform: platformLabel(next.platform, next.integration) });
     case "connect":
+      if (next.integrationId.startsWith("mcp_")) return zh("把这个 Markdown 链接原样写给用户：[去授权]({url})（不要放进反引号），请工作空间所有者在 MCP 连接页授权后再问", { url: next.connectUrl });
       return zh("把这个 Markdown 链接原样写给用户：[去连接账号]({url})（不要放进反引号），请用户连接自己的账号后再问", { url: next.connectUrl });
     case "add_actions":
       return zh("请用户让 Kumi 给集成「{integration}」补上标准读动作 {actions}（在这个集成上补，不另建）", { integration: next.name || next.integration, actions: next.actions.join(", ") });
     case "fix_integration":
+      if (next.integrationId.startsWith("mcp_")) return zh("请工作空间所有者在 MCP 连接页对「{integration}」点「连接测试」刷新工具清单（要用「{action}」），再问", { integration: next.integration, action: next.action });
       return zh("请用户让 Kumi 检查集成「{integration}」的动作「{action}」", { integration: next.integration, action: next.action });
     case "settings":
       return zh("请有编辑权限的人在本体设置里填上「{setting}」", { setting: next.setting });

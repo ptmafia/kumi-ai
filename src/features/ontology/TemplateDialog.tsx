@@ -242,7 +242,7 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
         <div key={f.key} className="flex flex-col gap-1 rounded-md bg-surface-2 p-2">
           <span className="text-caption font-medium text-ink-2">{f.title}</span>
           {f.from && s.integration?.connected ? (
-            <SettingPicker settingKey={f.key} value={values[f.key] ?? ""} label={f.title} onPick={(v, also) => {
+            <SettingPicker settingKey={f.key} value={values[f.key] ?? ""} label={f.title} context={values} onPick={(v, also) => {
               onValue(f.key, v);
               for (const [k, x] of Object.entries(also)) onValue(k, x);
             }} />

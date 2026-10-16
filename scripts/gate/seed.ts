@@ -4,6 +4,8 @@
  * 在一份数据目录（3008 库的副本）里、服务**没启动**时，直接按林夏（工作空间所有者）的身份把门槛数据写进指定工作空间：
  *   成员：周岚（编辑者）、陈默（成员）、王主管（查看者）——新用户，经邀请加入，密码随机生成，只打到标准输出；
  *   系统集成：假 Meta 广告、假 Google Ads、假 Shopify、假 GA4（固定 404），都指向 GATE_FAKE_URL（scripts/gate/fake-platforms.ts）；
+ *   MCP 连接：假 Ptengine（GATE_FAKE_URL/ptengine/…，scripts/stability/fake.mjs 转给 tests/helpers/fake-ptengine-mcp.ts；连不上就不建）——营销起步模板的网站分析平台；
+ *     副本里原有的、真的 Ptengine MCP 连接移到回收站（只在副本里）：副本带着 3008 的 OAuth 令牌，续期会让 3008 那边的令牌失效；
  *   公共本体：在已有公共本体上套用营销起步模板 DTC（applyTemplate("dtc")），「调整日预算」加评审线（日预算 > 1 万，评审人王主管），发布；
  *   场景本体：「双 11 投放」v3（ROAS 平台口径 / 归因口径两个指标、分群「高潜活动」、规则「ROAS 连续 3 天低于 1.5」、20 个广告活动）、
  *             「618 投放」v1、「会员积分」v4（姓名 / 手机已同意存储；「普通会员人均…」两种分母各一个指标）；
@@ -129,6 +131,18 @@ const trashed: string[] = [];
     await trashAsset(owner, a.id);
     trashed.push(`接了 MCP 的 Agent「${a.name}」（N04 的前提：由 Kumi 自己加载）`);
   }
+  // 真的 Ptengine MCP 连接（营销起步模板的网站分析平台）：副本里的 OAuth 令牌和 3008 是同一份，副本里刷新 / 续期会让 3008 那边失效——移到回收站，换成假的
+  {
+    const { mcpPlatformOf } = await import("../../shared/ontology/standard-actions.ts");
+    const mcps = await repo(E.Assets).find({ where: { workspaceId: WS, kind: "mcp", deletedAt: IsNull() } });
+    const cfgs = mcps.length ? await repo(E.AssetMcps).find({ where: { id: In(mcps.map((a) => a.locatorId!).filter(Boolean)) } }) : [];
+    const platformOf = new Map(cfgs.map((r) => [r.id, mcpPlatformOf(JSON.parse(r.config || "{}"))]));
+    for (const a of mcps) {
+      if (!platformOf.get(a.locatorId!)) continue;
+      await trashAsset(owner, a.id);
+      trashed.push(`MCP 连接「${a.name}」（真的平台连接，换成假的）`);
+    }
+  }
   const mems = await ownMemories(owner);
   for (const m of mems) await deleteMemory(owner, m.id);
   if (mems.length) trashed.push(`林夏原有的 ${mems.length} 条个人记忆（删除）`);
@@ -186,13 +200,31 @@ integrations.shopify = (
 integrations.ga4 = (await addResource(owner as never, "integration", "GA4", integration("ga4", "/ga4/v1beta", { type: "bearer" }), JSON.stringify({ token: TOKENS.ga4 }))).id;
 log("集成：Meta 广告、Google Ads、Shopify、GA4");
 
+// 假 Ptengine（MCP）：营销起步模板的网站分析平台。假平台（scripts/stability/fake.mjs）没有 /ptengine 时不建，模板照旧起步
+let ptengineSite: string | null = null;
+{
+  const { saveMcpConnection, discoverMcp } = await import("../../server/mcp.ts");
+  const m = await saveMcpConnection(owner as never, { name: "Ptengine", data: { url: FAKE + "/ptengine/open-api/v1/mcp", transport: "streamable-http", auth: "none", headers: {}, enabledTools: [], approval: false, description: "网站访问、来源、落地页、留资（门槛假平台）" } });
+  try {
+    const found = await discoverMcp(owner as never, m.id);
+    const tools = ((found.data as { tools?: { name: string }[] }).tools ?? []).map((t) => t.name);
+    const { saveMcpConnection: save } = await import("../../server/mcp.ts");
+    await save(owner as never, { id: m.id, name: m.name, data: { ...(found.data as object), enabledTools: tools } });
+    ptengineSite = "pt_demo01";
+    log("MCP：假 Ptengine");
+  } catch (e) {
+    await trashAsset(owner, m.id);
+    notes.push(`假平台没有 Ptengine（${e instanceof Error ? e.message : String(e)}）：不建 Ptengine 的 MCP 连接`);
+  }
+}
+
 // ---------------------------------------------------------------- 4. 公共本体：套 DTC 模板、加评审线、发布
 
 const coreBefore = ontologyData(await getOntology(owner, "core")).v;
 const applied = await applyTemplate(
   owner as never,
   "dtc",
-  { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: "act_1001", meta_account_currency: "CNY", google_customer_id: "1234567890", ga4_property_id: "555000" } },
+  { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: "act_1001", meta_account_currency: "CNY", google_customer_id: "1234567890", ga4_property_id: "555000", ...(ptengineSite ? { ptengine_profile_id: ptengineSite, ptengine_goal_id: "goal-buy-1" } : {}) } },
   "zh",
 );
 {

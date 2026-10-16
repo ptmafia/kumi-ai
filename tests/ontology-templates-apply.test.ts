@@ -25,13 +25,17 @@ await import("../server/ontology/benchmark.ts");
 const { ctx } = await seedWorkspace({ workspaceId: "ws_onto_tpl", userId: "u_tpl", name: "Tpl" });
 const code = async (p: Promise<unknown>) => p.then(() => null, (e: { code?: string; status?: number }) => e.code ?? e.status);
 
-test("空工作空间：四个平台都没有集成，每个都给「用集成构建助手接入」（预填标准读动作）；一个平台都没有时不能起步", async () => {
+test("空工作空间：平台都没有集成，每个都给「用集成构建助手接入」（预填标准读动作）；Ptengine（走 MCP）给「交给 Kumi 接入 MCP」；一个平台都没有时不能起步", async () => {
   const o = await templatesOverview(ctx, "zh");
   assert.deepEqual(o.templates.map((t) => t.id), ["dtc", "b2b"]);
   assert.equal(o.core.empty, true);
   for (const s of o.sources) {
     assert.equal(s.usable, false, s.platform);
     const next = s.problems[0].next!;
+    if (s.platform === "ptengine") {
+      assert.deepEqual(next, { kind: "build_mcp", integration: "ptengine", platform: "ptengine" });
+      continue;
+    }
     assert.equal(next.kind, "build_integration");
     assert.ok((next as { actions?: string[] }).actions!.length > 0);
   }
@@ -58,7 +62,7 @@ test("起步：公共本体草稿 = 模板 + 已就绪平台的数据包；设�
   fake.meta.campaigns.splice(0, Infinity, { id: "238500000101", name: "秋季拉新", status: "ACTIVE" }, { id: "238500000102", name: "品牌词", status: "ACTIVE" }, { id: "238500000103", name: "清仓", status: "PAUSED" });
   const r = await applyTemplate(ctx, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
   assert.deepEqual(r.included.sort(), ["meta", "shopify"]);
-  assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ga4", "build_integration"]]);
+  assert.deepEqual(r.missing.map((m) => [m.platform, m.next?.kind]), [["google_ads", "build_integration"], ["ptengine", "build_mcp"]]);
   assert.ok(r.changes > 20);
   assert.deepEqual(r.questions, { added: 15, total: 15 }, "12 道问答题 + 3 道动作题（P1 E2）");
   {
@@ -89,13 +93,13 @@ test("发布检查通过（Meta + Shopify 时基准问题可答率过 80%，没�
   const chk = await publishCheck(ctx, "core");
   assert.deepEqual(chk.problems.map((p) => p.code), []);
   const bs = await benchmarkStatus(ctx, "core", { draft: true });
-  // GA4 还没接入：它的 2 道题「接入 GA4 后可答」，和「同意存储后可答」的 1 道一样不计入分母（主会话裁定 2026-10-11）
+  // Ptengine 还没接入：它的 2 道题「接入 Ptengine 后可答」，和「同意存储后可答」的 1 道一样不计入分母（主会话裁定 2026-10-11）
   assert.equal(bs.answerability.total, 12, "含 3 道动作题（广告活动在）");
   assert.equal(bs.answerability.excluded, 1);
   assert.equal(bs.answerability.awaitingPlatform, 2);
-  assert.deepEqual(bs.answerability.byPlatform, [{ platform: "GA4", n: 2 }]);
+  assert.deepEqual(bs.answerability.byPlatform, [{ platform: "Ptengine", n: 2 }]);
   assert.equal(bs.answerability.answerable, 12);
-  assert.ok(chk.warnings.some((w) => w.code === "benchmark_platform" && w.params?.platform === "GA4" && w.params?.n === 2));
+  assert.ok(chk.warnings.some((w) => w.code === "benchmark_platform" && w.params?.platform === "Ptengine" && w.params?.n === 2));
   const r = await publish(ctx, "core");
   assert.equal(r.v, 1);
   const promo = (await listOntologies(ctx, "zh")).scenarios.find((x) => x.slug === "promo")!;
@@ -121,15 +125,15 @@ test("本体检查卡片：结构检查通过、基准问题达标这类通过�
   assert.ok(!c.items.some((i) => i.severity === "low"), JSON.stringify(c.items));
 });
 
-test("数据接入清单：按接通后能多回答的题排序——接入 GA4（2 道，用集成构建助手接入）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
+test("数据接入清单：按接通后能多回答的题排序——接入 Ptengine（2 道，交给 Kumi 接入 MCP）在前；营销活动还没有数据（上传文件）；Google Ads 多不了题排在后面", async () => {
   const d = await dataAccess(ctx, "zh");
   assert.equal(d.questions, 15);
   const keys = d.items.map((x) => x.key);
-  assert.equal(keys[0], "platform:ga4");
-  const ga4 = d.items[0];
-  assert.equal(ga4.status, "missing_integration");
-  assert.equal(ga4.next?.kind, "build_integration");
-  assert.deepEqual(ga4.questions, ["上周网站的访问从哪些来源来？", "哪个落地页的转化最好？"]);
+  assert.equal(keys[0], "platform:ptengine");
+  const pt = d.items[0];
+  assert.equal(pt.status, "missing_integration");
+  assert.equal(pt.next?.kind, "build_mcp");
+  assert.deepEqual(pt.questions, ["上周网站的访问从哪些来源来？", "上周各广告活动带来了多少访问？"]);
   const up = d.items.find((x) => x.key === "upload:marketing_initiative")!;
   assert.equal(up.status, "empty");
   assert.deepEqual(up.next, { kind: "upload", type: "marketing_initiative" });
@@ -171,19 +175,30 @@ test("能读，不能改：只在有 Agent 打开了（或自动规则用到）�
   assert.ok(!(await dataAccess(ctx, "zh")).items.some((x) => x.key === "platform:meta"));
 });
 
-test("GA4 接通后清单写「再套一次模板」；再套一次：只补 GA4 的部分，已有的题和场景不重复建", async () => {
-  await addFakeIntegrations(ctx, fake, ["ga4"]);
-  const d = await dataAccess(ctx, "zh");
-  const ga4 = d.items.find((x) => x.key === "platform:ga4")!;
-  assert.equal(ga4.status, "not_in_core");
-  assert.deepEqual(ga4.next, { kind: "template", template: "dtc" });
-  const r = await applyTemplate(ctx, "dtc", { settings: { ga4_property_id: FAKE_IDS.ga4Property } }, "zh");
-  assert.deepEqual(r.included.sort(), ["ga4", "meta", "shopify"]);
-  assert.equal(r.questions.added, 0);
-  assert.equal(r.scenario?.created, false);
-  assert.ok(r.detail.data.draft.types.some((t) => t.name === "session_daily"));
-  const again = await applyTemplate(ctx, "dtc", {}, "zh");
-  assert.equal(again.changes, 0);
+test("Ptengine（MCP）接通后清单写「再套一次模板」；再套一次：只补 Ptengine 的部分（含和 Meta、Shopify 之间的关系），已有的题和场景不重复建", async () => {
+  const { startFakePtengine } = await import("./helpers/fake-ptengine-mcp.ts");
+  const { saveMcpConnection, discoverMcp } = await import("../server/mcp.ts");
+  const pt = await startFakePtengine();
+  try {
+    const m = await saveMcpConnection(ctx, { name: "Ptengine", data: { url: pt.url, transport: "streamable-http", auth: "none", headers: {}, enabledTools: [], approval: true } });
+    await discoverMcp(ctx, m.id);
+    const d = await dataAccess(ctx, "zh");
+    const item = d.items.find((x) => x.key === "platform:ptengine")!;
+    assert.equal(item.status, "not_in_core");
+    assert.deepEqual(item.next, { kind: "template", template: "dtc" });
+    const r = await applyTemplate(ctx, "dtc", { settings: { ptengine_profile_id: "pt_demo01" } }, "zh");
+    assert.deepEqual(r.included.sort(), ["meta", "ptengine", "shopify"]);
+    assert.equal(r.questions.added, 0);
+    assert.equal(r.scenario?.created, false);
+    const draft = r.detail.data.draft;
+    assert.ok(draft.types.some((t) => t.name === "site_visit_daily"));
+    assert.ok(draft.links.some((l) => l.name === "landing_visit_product"), "落地页访问 → Shopify 商品");
+    assert.ok(draft.links.some((l) => l.name === "landing_campaign_param"), "Meta 活动落地页 → 活动参数（UTM）");
+    const again = await applyTemplate(ctx, "dtc", {}, "zh");
+    assert.equal(again.changes, 0);
+  } finally {
+    await pt.close();
+  }
 });
 
 test("DTC 只接 Meta 也能发布：Shopify / GA4 的题「接入后可答」不计入分母，发布确认写清另有几道接入哪个平台后可答", async () => {
@@ -207,7 +222,7 @@ test("DTC 只接 Meta 也能发布：Shopify / GA4 的题「接入后可答」�
   assert.equal(pub.v, 1);
 });
 
-test("数据接入：之后用构建助手只放进了 Shopify 的数据包——GA4 / Google Ads 一项不把「上个月净销售额」这类和它们无关的题算在自己头上", async () => {
+test("数据接入：之后用构建助手只放进了 Shopify 的数据包——Ptengine / Google Ads 一项不把「上个月净销售额」这类和它们无关的题算在自己头上", async () => {
   const { ctx: c3 } = await seedWorkspace({ workspaceId: "ws_onto_tpl_meta2", userId: "u_tpl_meta2", name: "Meta then Shopify" });
   await addFakeIntegrations(c3, fake, ["meta"]);
   await applyTemplate(c3, "dtc", { timezone: "Asia/Shanghai", currency: "CNY", settings: { meta_account_id: FAKE_IDS.metaAccount, meta_account_currency: "CNY" } }, "zh");
@@ -221,7 +236,7 @@ test("数据接入：之后用构建助手只放进了 Shopify 的数据包—�
   await saveDraft(c3, "core", { changes: mergeFragment((core.data as any).draft, r.fragment), expectedDraftHash: (core.data as any).draftHash });
   await publish(c3, "core");
   const d = await dataAccess(c3, "zh");
-  for (const p of ["platform:ga4", "platform:google_ads"]) {
+  for (const p of ["platform:ptengine", "platform:google_ads"]) {
     const it = d.items.find((x) => x.key === p);
     assert.ok(!it || !it.questions.includes("上个月净销售额是多少？"), `${p}：${JSON.stringify(it?.questions)}`);
   }

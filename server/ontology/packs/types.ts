@@ -36,8 +36,11 @@ export type PackSetting = {
   impact?: string;
   /** 取值的业务话（msg 源文案；确认卡不露平台字段名，原值收进技术细节） */
   words?: Record<string, string>;
-  /** 可以从标准读动作的结果里选：items 指向列表，value / label 是每一项上的取值 */
-  from?: { action: string; items: string; value: MapExpr; label: MapExpr };
+  /**
+   * 可以从标准读动作的结果里选：items 指向列表，value / label 是每一项上的取值；
+   * input 是调这个动作的参数（可以引用别的设置，例如 Ptengine 的目标列表要先有站点 {{setting.ptengine_profile_id}}），不给就用数据包里同一个动作的来源参数
+   */
+  from?: { action: string; items: string; value: MapExpr; label: MapExpr; input?: Record<string, unknown> };
 };
 
 /** 样本校验：原始记录里必须有的字段（JSON Pointer，相对每条记录）与类型 */

@@ -126,6 +126,13 @@ export function applyMapExpr(record: unknown, m: MapExpr, env: MapEnv = {}): unk
       if (n === null) throw new ExprError(msg("「{value}」不是数字"), { value: String(v).slice(0, 60) });
       v = scaled(n, m.scale);
     }
+    // 乘以同一条记录里的另一个数（比例 × 次数 → 次数）；另一个数缺了是 null，不报错
+    if (v !== null && m.times !== undefined) {
+      const n = toNumber(v);
+      if (n === null) throw new ExprError(msg("「{value}」不是数字"), { value: String(v).slice(0, 60) });
+      const k = toNumber(getPointer(record, m.times));
+      v = k === null ? null : scaled(n, k);
+    }
   }
   if ((v === undefined || v === null) && m.default !== undefined) return m.default;
   return v ?? null;
@@ -165,6 +172,7 @@ export function checkMapExpr(m: unknown): ExprIssue[] {
     const bad = checkRegex(x.regex);
     if (bad) issues.push(bad);
   }
+  if (x.times !== undefined) ptr(x.times);
   if (x.scale !== undefined && (typeof x.scale !== "number" || !Number.isFinite(x.scale) || x.scale === 0)) issues.push({ message: msg("scale 要是不为 0 的数字") });
   if (x.split !== undefined && (typeof x.split?.sep !== "string" || !x.split.sep || !Number.isInteger(x.split.index))) issues.push({ message: msg("split 要写成 { sep: 分隔符, index: 第几段 }") });
   if (x.find !== undefined) {

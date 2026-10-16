@@ -16,7 +16,8 @@
 import { randomUUID } from "node:crypto";
 import { In, IsNull } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { AssetIntegrations, AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
+import { AssetIntegrations, AssetMcps, AssetOntologies, Assets, OntoVersions } from "../db/entities.ts";
+import { mcpPlatformOf, STANDARD_PLATFORMS } from "../../shared/ontology/standard-actions.ts";
 import { audit, fail, now, transaction, type Context } from "../store";
 import { getAsset, type LoadedAsset } from "../assets/repo";
 import type { Level } from "../assets/acl";
@@ -322,10 +323,32 @@ async function scenarioImpact(ctx: Context, published: OntologyDef | null, next:
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** 来源用的系统集成要存在、已发布、有这个动作（是否已连接因人而异，不在这里查） */
+/** 走 MCP 的平台（Ptengine）：地址对得上的 MCP 连接按平台标识登记，动作 = 发现到的工具名（mcp-source.ts） */
+async function mcpSourcesBySlug(workspaceId: string): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  const rows = await repo(Assets).find({ where: { workspaceId, kind: "mcp", deletedAt: IsNull() }, select: { id: true, locatorId: true } });
+  for (const r of rows) {
+    if (!r.locatorId) continue;
+    const d = await repo(AssetMcps).findOne({ where: { id: r.locatorId }, select: { id: true, config: true } });
+    try {
+      const cfg = JSON.parse(d?.config || "{}");
+      const p = mcpPlatformOf(cfg);
+      if (!p || cfg.status === "error") continue;
+      const names = Array.isArray(cfg.tools) ? cfg.tools.map((x: { name?: unknown }) => String(x?.name ?? "")) : [];
+      const slug = STANDARD_PLATFORMS[p].slug;
+      out.set(slug, new Set([...(out.get(slug) ?? []), ...names]));
+    } catch {
+      /* 坏数据跳过 */
+    }
+  }
+  return out;
+}
+
+/** 来源用的系统集成（或走 MCP 的平台的 MCP 连接）要存在、已发布、有这个动作（是否已连接因人而异，不在这里查） */
 async function integrationProblems(ctx: Context, def: OntologyDef): Promise<Issue[]> {
   const sources = def.types.flatMap((t) => (t.sources ?? []).map((s) => ({ t, s })));
   if (!sources.length) return [];
+  let mcps: Map<string, Set<string>> | null = null;
   const rows = await repo(Assets).find({ where: { workspaceId: ctx.workspaceId, kind: "integration", deletedAt: IsNull() }, select: { id: true, locatorId: true, summary: true } });
   const bySlug = new Map<string, { locatorId: string | null; status: string }>();
   for (const r of rows) {
@@ -342,6 +365,12 @@ async function integrationProblems(ctx: Context, def: OntologyDef): Promise<Issu
     const path = `types.${t.name}.sources.${s.id}`;
     const hit = bySlug.get(s.integration);
     if (!hit) {
+      mcps ??= await mcpSourcesBySlug(ctx.workspaceId);
+      const tools = mcps.get(s.integration);
+      if (tools) {
+        if (!tools.has(s.action)) out.push(issue("integration_action", path, msg("来源「{id}」用的 MCP 连接「{slug}」的工具清单里没有「{action}」"), { id: s.id, slug: s.integration, action: s.action }));
+        continue;
+      }
       out.push(issue("integration_missing", path, msg("来源「{id}」用的系统集成「{slug}」不存在"), { id: s.id, slug: s.integration }));
       continue;
     }

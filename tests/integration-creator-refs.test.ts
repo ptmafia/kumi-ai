@@ -15,7 +15,10 @@ import { parse } from "../server/store";
 
 const DIR = join(import.meta.dirname, "../server/engine/builtin-skills/integration-creator");
 const read = (f: string) => readFileSync(join(DIR, f), "utf8");
-const REF: Record<StandardPlatform, string> = { meta: "references/meta.md", google_ads: "references/google.md", shopify: "references/shopify.md", ga4: "references/ga4.md" };
+// 走 MCP 的平台（Ptengine）不建系统集成，不在 integration-creator 的参考里（接入走 mcp-creator 的 references/ptengine.md）
+type RestPlatform = Exclude<StandardPlatform, "ptengine">;
+const REF: Record<RestPlatform, string> = { meta: "references/meta.md", google_ads: "references/google.md", shopify: "references/shopify.md", ga4: "references/ga4.md" };
+const REST_ACTIONS = STANDARD_ACTIONS.filter((a): a is typeof a & { platform: RestPlatform } => a.method !== "MCP");
 const FILES = ["SKILL.md", "references/meta.md", "references/google.md", "references/shopify.md", "references/ga4.md", "references/email.md", "references/slack.md", "references/github.md", "references/notion.md"];
 
 /** 文件里的完整集成定义（```json 代码块里带 slug 与 actions 的对象） */
@@ -29,7 +32,7 @@ const examples = (file: string) =>
       }
     })
     .filter((d) => d && typeof d === "object" && typeof d.slug === "string" && Array.isArray(d.actions));
-const standardExample = (p: StandardPlatform) => {
+const standardExample = (p: RestPlatform) => {
   const all = examples(REF[p]).filter((d) => d.slug === STANDARD_PLATFORMS[p].slug && d.actions.length);
   assert.equal(all.length, 1, `${REF[p]} 里应有一份 ${STANDARD_PLATFORMS[p].slug} 的标准定义`);
   return all[0];
@@ -48,7 +51,7 @@ test("每个标准读动作都写进了对应平台的参考文件与 SKILL.md�
   const skill = read("SKILL.md");
   const version = /version: "(\d+)\.(\d+)"/.exec(skill);
   assert.ok(version && (Number(version[1]) > 1 || Number(version[2]) >= 7), `SKILL.md 版本至少 1.7：${version?.[0]}`);
-  for (const a of STANDARD_ACTIONS) {
+  for (const a of REST_ACTIONS) {
     assert.ok(read(REF[a.platform]).includes("`" + a.name + "`"), `${REF[a.platform]} 缺 ${a.name}`);
     assert.ok(skill.includes("`" + a.name + "`"), `SKILL.md 缺 ${a.name}`);
   }
@@ -67,9 +70,9 @@ test("参考文件里的示例定义都能过结构校验与规则", () => {
 });
 
 test("每个平台的标准定义带齐标准动作：方法、路径、关键入参、分页参数都对得上，且都是读操作", () => {
-  for (const p of Object.keys(REF) as StandardPlatform[]) {
+  for (const p of Object.keys(REF) as RestPlatform[]) {
     const d = standardExample(p);
-    for (const spec of STANDARD_ACTIONS.filter((a) => a.platform === p)) {
+    for (const spec of REST_ACTIONS.filter((a) => a.platform === p)) {
       const a = d.actions.find((x: any) => x.name === spec.name);
       assert.ok(a, `${p} 缺动作 ${spec.name}`);
       assert.equal(a.method, spec.method, spec.name);
@@ -129,7 +132,7 @@ test("内置技能的生成文件与源文件同步（gen:skills --check）", ()
 });
 
 test("checkStandardActions：参考定义全部符合；缺动作、方法 / 路径 / 写操作 / 少参数 / Shopify 换了查询都能指出来", () => {
-  for (const p of Object.keys(REF) as StandardPlatform[]) assert.deepEqual(checkStandardActions(p, standardExample(p).actions), { missing: [], mismatched: [] }, p);
+  for (const p of Object.keys(REF) as RestPlatform[]) assert.deepEqual(checkStandardActions(p, standardExample(p).actions), { missing: [], mismatched: [] }, p);
   const meta = standardExample("meta").actions;
   assert.deepEqual(checkStandardActions("meta", meta.slice(0, 1)).missing, ["list_campaigns", "get_insights"]);
   const bad = meta.map((a: any) =>

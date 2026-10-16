@@ -38,7 +38,7 @@ const DRAWER_EXIT_MS = 180;
  * 连接与能力页的「工具」「MCP」两个 Tab（spec §10.1–§10.5）。只有所有者能改；其他人看到页顶说明和只读抽屉。
  * 两个 Tab 各挂一个实例（ConnectionsPage 用 key={tab}）：路由离开不调 onDiscard，草稿靠卸载丢掉。
  */
-export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: Bootstrap; refresh: () => Promise<void> }) {
+export function ConnectionsTab({ kind, data, refresh, routeId }: { kind: ConnKind; data: Bootstrap; refresh: () => Promise<void>; /** 地址里带的 id：打开这一条的详情（本体的「去授权」「去检查连接」） */ routeId?: string }) {
   const role = data.workspace.role;
   const owner = isOwner(role);
   const [query, setQuery] = useState("");
@@ -111,6 +111,14 @@ export function ConnectionsTab({ kind, data, refresh }: { kind: ConnKind; data: 
       setDeleting(r);
     } else openDrawer(r.id, "config");
   };
+
+  // 从别处带 id 进来（本体里 Ptengine 来源的「去授权」）：打开这一条的详情，一次
+  const routed = useRef(false);
+  useEffect(() => {
+    if (routed.current || !routeId || !all.some((r) => r.id === routeId)) return;
+    routed.current = true;
+    openDrawer(routeId, "config");
+  }, [routeId, all.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const target = deleting ?? shown.current;
   // MCP：唯一的主入口是「接入 MCP」，让 Kumi 一步步接（找地址 → 建连接 → 授权 → 选工具）；手动填表收进「⋯ → 手动填写」

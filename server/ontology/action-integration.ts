@@ -1,4 +1,6 @@
-// 集成动作（设计 §3.1；计划 N3）：本体动作经集成改广告平台的设置。集成本身由集成构建（integration-creator）做出来，
+// 集成动作（设计 §3.1；计划 N3）：本体动作经集成改广告平台的设置。
+// 走 MCP 的平台（Ptengine）：绑定写成 "<platform>.<MCP 工具名>"（shared/ontology/standard-actions.ts mcpWriteRef），不预先约定——
+// 平台在 MCP 里新加了写类工具，MCP 连接「连接测试」刷新工具清单后就能绑；执行时调 MCP 连接的这个工具（同一套确认卡、评审、审计、不重试、结果不明）。集成本身由集成构建（integration-creator）做出来，
 // 本体只绑定它的标准写动作（shared/ontology/standard-actions.ts 的 STANDARD_WRITE_ACTIONS）。
 // - 计划：读对象（来源类型实时取）→ 前置条件 → 前后对比（只用来给人看）→ 按 integration[].when 选绑定 → 找集成
 //   （绑定写了集成 id 用它，否则按平台找已发布的）→ 有没有按约定建的写动作、授权范围够不够 → 渲染入参、金额换成平台单位。
@@ -16,7 +18,9 @@ import { evalBool, parseExpr, ExprError, type ExprRecord } from "../../shared/on
 import { platformLabel } from "../../shared/ontology/labels.ts";
 import { getPointer, setPointer } from "../../shared/ontology/map-expr.ts";
 import { renderInput } from "../../shared/ontology/template.ts";
-import { STANDARD_PLATFORMS, hasStandardWriteAction, sourcePlatform, standardWriteAction, toPlatformAmount, writeScopeGranted, type StandardWriteSpec } from "../../shared/ontology/standard-actions.ts";
+import { STANDARD_PLATFORMS, hasStandardWriteAction, mcpWriteRef, sourcePlatform, standardWriteAction, toPlatformAmount, writeScopeGranted, type StandardPlatform, type StandardWriteSpec } from "../../shared/ontology/standard-actions.ts";
+import { auditIntegrationCall } from "../integrations/engine.ts";
+import { callSource, isMcpId, mcpSourceById, mcpSourceIntegrations } from "./mcp-source.ts";
 import type { StepNext } from "../../shared/ontology/step-next.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import { repo } from "../db/data-source.ts";
@@ -30,9 +34,10 @@ export const RECENT_UNKNOWN_MS = 10 * 60_000;
 
 /** 计划里要调的集成动作 */
 export type IntegrationRef = {
+  /** 系统集成 id；走 MCP 的平台是 MCP 连接 id（mcp_ 开头） */
   integrationId: string;
   integrationName: string;
-  platform: StandardWriteSpec["platform"];
+  platform: StandardPlatform;
   /** 标准写动作 "<platform>.<name>" */
   standard: string;
   /** 集成里的动作名（= 标准写动作名） */
@@ -55,7 +60,7 @@ const holds = (src: string, env: { self: ExprRecord; params: ExprRecord; object:
 export const platformName = (p: string) => platformLabel(p, p);
 
 /** 动作作用的类型在这个平台上的来源用哪个集成标识；没有来源时按标准平台的建议标识 */
-function slugFor(t: CatType, platform: StandardWriteSpec["platform"]): string {
+function slugFor(t: CatType, platform: StandardPlatform): string {
   const s = (t.def.sources ?? []).find((x) => sourcePlatform(x) === platform);
   return s?.integration ?? STANDARD_PLATFORMS[platform].slug;
 }
@@ -107,6 +112,8 @@ export async function planIntegration(
     return out;
   }
   const spec = standardWriteAction(binding.standard);
+  const mref = spec ? null : mcpWriteRef(binding.standard);
+  if (mref) return planMcp(ctx, rt, t, binding, mref, env, out);
   if (!spec) {
     errors.push({ code: "no_binding", message: msg("集成动作「{name}」绑定的「{standard}」不是标准写动作"), params: { name: a.title, standard: binding.standard } });
     return out;
@@ -175,6 +182,56 @@ export async function planIntegration(
   return out;
 }
 
+/**
+ * 走 MCP 的平台的写类工具：找 MCP 连接（绑定写了连接 id 用它，否则按平台找）→ 工具在不在、是不是写类 → 授权了没有 → 渲染入参。
+ * 缺连接引导接入 MCP；缺工具引导去 MCP 连接页连接测试刷新（平台开放了才有）；没授权去授权。
+ */
+async function planMcp(
+  ctx: Context,
+  rt: OntologyRuntime,
+  t: CatType,
+  binding: { standard: string; integration?: string; input: Record<string, unknown> },
+  mref: { platform: StandardPlatform; tool: string },
+  env: { before: ExprRecord; params: ExprRecord },
+  out: { ref: IntegrationRef | null; errors: IntegrationIssue[]; warnings: IntegrationIssue[] },
+): Promise<typeof out> {
+  const label = platformName(mref.platform);
+  const slug = slugFor(t, mref.platform);
+  const conn = binding.integration && isMcpId(binding.integration) ? await mcpSourceById(ctx, binding.integration) : ((await mcpSourceIntegrations(ctx)).find((x) => x.data.slug === slug) ?? null);
+  if (!conn) {
+    out.errors.push({ code: "integration_missing", message: msg("还没有接入 {platform}：先让 Kumi 接入它的 MCP 服务，再改"), params: { platform: label }, next: { kind: "build_mcp", integration: slug, platform: mref.platform } });
+    return out;
+  }
+  const tool = conn.data.actions?.find((a) => a.name === mref.tool);
+  const fix: StepNext = { kind: "fix_integration", integrationId: conn.id, integration: slug, action: mref.tool };
+  if (conn.data.status !== "ready") {
+    out.errors.push({ code: "integration_draft", message: msg("MCP 连接「{name}」上次连接测试没通过：重新连接测试后才能改"), params: { name: conn.name }, next: fix });
+    return out;
+  }
+  if (!tool) {
+    out.errors.push({ code: "write_action_missing", message: msg("「{name}」能读，不能改：MCP 连接的工具清单里还没有「{action}」。{platform} 开放这个能力后，在 MCP 连接页点「连接测试」刷新工具，再改"), params: { name: conn.name, action: mref.tool, platform: label }, next: fix });
+    return out;
+  }
+  if (tool.effect !== "write") {
+    out.errors.push({ code: "no_binding", message: msg("「{action}」是读取工具，不能绑成修改动作"), params: { action: mref.tool } });
+    return out;
+  }
+  if (!conn.connected) {
+    out.errors.push({ code: "write_scope_missing", message: msg("还没有授权 MCP 连接「{name}」：在 MCP 连接页授权后再改"), params: { name: conn.name }, next: { kind: "connect", integrationId: conn.id, connectUrl: connectUrlOf(conn.id) } });
+    return out;
+  }
+  let input: Record<string, unknown>;
+  try {
+    input = renderInput(structuredClone(binding.input ?? {}), { object: env.before as Record<string, unknown>, params: env.params as Record<string, unknown>, setting: rt.settings.values ?? {} });
+  } catch (e) {
+    if (!(e instanceof ExprError)) throw e;
+    out.errors.push({ code: "input", message: e.message, params: e.params });
+    return out;
+  }
+  out.ref = { integrationId: conn.id, integrationName: conn.name, platform: mref.platform, standard: binding.standard, action: mref.tool, input };
+  return out;
+}
+
 /** 同一对象同一动作 10 分钟内有没有「结果不明」的执行 */
 export async function recentUnknown(ctx: Context, oid: string, action: string): Promise<boolean> {
   const runs = await recentRuns(ctx, Date.now() - RECENT_UNKNOWN_MS);
@@ -190,6 +247,7 @@ export type IntegrationCallOutcome = { ok: true; status: number; ms: number; dat
 export async function callOnce(ctx: Context, ref: IntegrationRef, o: { signal?: AbortSignal; action?: string; via?: string } = {}): Promise<IntegrationCallOutcome> {
   const started = Date.now();
   const ms = () => Date.now() - started;
+  if (isMcpId(ref.integrationId)) return callMcpOnce(ctx, ref, o, started);
   let integ: Resource<IntegrationConfig>;
   try {
     integ = (await resource(ctx, ref.integrationId, "integration")) as Resource<IntegrationConfig>;
@@ -226,5 +284,46 @@ export async function callOnce(ctx: Context, ref: IntegrationRef, o: { signal?: 
       : res.status === 429
         ? new ApiError(429, msg("「{name}」限流了（HTTP 429），这次没有修改，稍后再试"), { params: { name }, code: "rate_limited" })
         : new ApiError(400, msg("「{name}」没有接受这次修改（HTTP {status}）：{detail}"), { params: { name, status: res.status, detail }, code: "platform_rejected" });
+  return { ok: false, unknown: false, status: res.status, ms: ms(), error };
+}
+
+/**
+ * 走 MCP 的平台：调一次 MCP 连接的写类工具，只调一次、不重试（工具没声明幂等）。连不上、超时、运行被停 → 结果不明；
+ * 工具报错（isError）按平台没接受算；记 integration.call 审计（来源 via = ontology，参数经工作空间脱敏器），写前写后让实时取数缓存失效。
+ */
+async function callMcpOnce(ctx: Context, ref: IntegrationRef, o: { signal?: AbortSignal; action?: string; via?: string }, started: number): Promise<IntegrationCallOutcome> {
+  const ms = () => Date.now() - started;
+  const conn = await mcpSourceById(ctx, ref.integrationId);
+  if (!conn) return { ok: false, unknown: false, status: null, ms: ms(), error: new ApiError(403, msg("你已经看不到 MCP 连接「{name}」了"), { params: { name: ref.integrationName }, code: "integration_missing" }) };
+  if (conn.data.actions?.find((x) => x.name === ref.action)?.effect !== "write")
+    return { ok: false, unknown: false, status: null, ms: ms(), error: new ApiError(409, msg("MCP 连接「{name}」的工具 {action} 已经不在了，请重新发起"), { params: { name: conn.name, action: ref.action }, code: "write_action_missing" }) };
+  const source = { via: "ontology" as const, ontologyAction: o.action ?? "", origin: o.via ?? "agent" };
+  const { invalidateLiveCache } = await import("./live-cache.ts");
+  invalidateLiveCache(ctx.workspaceId);
+  let res;
+  try {
+    res = await callSource(ctx, conn, ref.action, ref.input, { signal: o.signal, timeoutMs: 45_000 });
+  } catch (e) {
+    await auditIntegrationCall(ctx, conn, ref.action, ref.input, { error: e }, source as never).catch(() => undefined);
+    if (o.signal?.aborted) return { ok: false, unknown: true, status: null, ms: ms() };
+    if (e instanceof ApiError && e.code === "integration_not_connected") {
+      e.details = { ...(e.details ?? {}), next: { kind: "connect", integrationId: conn.id, connectUrl: connectUrlOf(conn.id) } satisfies StepNext };
+      return { ok: false, unknown: false, status: null, ms: ms(), error: e };
+    }
+    // 超时、连不上：请求可能已经到了平台
+    return { ok: false, unknown: true, status: null, ms: ms() };
+  } finally {
+    invalidateLiveCache(ctx.workspaceId);
+  }
+  await auditIntegrationCall(ctx, conn, ref.action, ref.input, { result: res }, source as never).catch(() => undefined);
+  if (res.ok) return { ok: true, status: res.status, ms: ms(), data: res.data };
+  if (res.status >= 500) return { ok: false, unknown: true, status: res.status, ms: ms() };
+  const detail = (typeof res.data === "string" ? res.data : JSON.stringify(res.data ?? null)).slice(0, 500);
+  const error =
+    res.status === 401 || res.status === 403
+      ? new ApiError(403, msg("「{name}」拒绝了这次修改：授权可能过期或这个账号没开通这项能力，在 MCP 连接页重新授权后再试"), { params: { name: conn.name }, code: "write_scope_missing", details: { next: { kind: "connect", integrationId: conn.id, connectUrl: connectUrlOf(conn.id) } satisfies StepNext } })
+      : res.status === 429
+        ? new ApiError(429, msg("「{name}」限流了（HTTP 429），这次没有修改，稍后再试"), { params: { name: conn.name }, code: "rate_limited" })
+        : new ApiError(400, msg("「{name}」没有接受这次修改（HTTP {status}）：{detail}"), { params: { name: conn.name, status: res.status, detail }, code: "platform_rejected" });
   return { ok: false, unknown: false, status: res.status, ms: ms(), error };
 }

@@ -9,7 +9,7 @@
  */
 import { msg, translate, type Locale, type Params } from "../../../shared/i18n/index.ts";
 import { applyMap, getPointer } from "../../../shared/ontology/map-expr.ts";
-import { checkStandardActions, SHOPIFY_QUERIES, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { checkStandardActions, isMcpPlatform, SHOPIFY_QUERIES, STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import { CHANGE_FIELD_LABEL, type ChangeItem } from "../../../shared/ontology/changes.ts";
@@ -17,6 +17,7 @@ import type { OntologyDef, Platform } from "../../../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../../../shared/types.ts";
 import { coerceLive, connectUrlOf } from "../live.ts";
 import { ga4Pack } from "./ga4.ts";
+import { ptenginePack } from "./ptengine.ts";
 import { googleAdsPack } from "./google-ads.ts";
 import { metaPack } from "./meta.ts";
 import { shopifyPack } from "./shopify.ts";
@@ -32,6 +33,8 @@ const HOSTS: Record<StandardPlatform, RegExp> = {
   google_ads: /^googleads\.googleapis\.com$/i,
   shopify: /\.myshopify\.com$/i,
   ga4: /^analyticsdata\.googleapis\.com$/i,
+  // 走 MCP：地址是 MCP 服务的（server/ontology/mcp-source.ts 把 MCP 连接当成集成）
+  ptengine: /^mcp\.ptengine\.com$/i,
 };
 const HOST_WEIGHT = 0.6;
 const ACTION_WEIGHT = 0.4;
@@ -125,7 +128,7 @@ export function withoutActions(def: OntologyDef, actions: string[]): OntologyDef
   };
 }
 
-export const PACKS: PlatformPack[] = [metaPack, googleAdsPack, shopifyPack, ga4Pack].map(finish);
+export const PACKS: PlatformPack[] = [metaPack, googleAdsPack, shopifyPack, ga4Pack, ptenginePack].map(finish);
 
 export function packOf(platform: Platform): PlatformPack {
   const p = PACKS.find((x) => x.platform === platform);
@@ -230,13 +233,40 @@ export function applyPack(platform: StandardPlatform, integration: PackIntegrati
   let missing: string[] = [...pack.requiredActions];
   let mismatched: StandardMismatch[] = [];
 
-  if (!integration) {
+  if (!integration && isMcpPlatform(platform)) {
+    // 走 MCP 的平台：接的是平台官方的 MCP 服务（OAuth 授权一次），不建系统集成
+    problems.push({
+      code: "integration_missing",
+      message: msg("还没有接入 {platform}：让 Kumi 接入它的 MCP 服务（登录授权一次就行），接好就能用"),
+      params: { platform: label },
+      next: { kind: "build_mcp", integration: slug, platform },
+    });
+  } else if (!integration) {
     problems.push({
       code: "integration_missing",
       message: msg("还没有接入 {platform}：让 Kumi 接入（按标准读动作 {actions} 建），连接账号后就能用"),
       params: { platform: label, actions: actionsText([...pack.requiredActions, ...optional]) },
       next: { kind: "build_integration", integration: slug, platform, actions: [...pack.requiredActions, ...optional] },
     });
+  } else if (integration.data.transport === "mcp") {
+    // MCP 连接（mcp-source.ts 当成集成）：没有草稿、不用补动作——工具清单由「连接测试」从服务拿；授权在 MCP 连接页
+    const chk = checkStandardActions(platform, integration.data.actions ?? []);
+    optionalMissing = optional.filter((a) => chk.missing.includes(a)).sort();
+    fragment = withoutActions(fragment, optionalMissing);
+    missing = chk.missing.filter((a) => pack.requiredActions.includes(a)).sort();
+    const name = integration.name;
+    const fix = (action: string): StepNext => ({ kind: "fix_integration", integrationId: integration.id, integration: slug, action });
+    if (integration.data.status !== "ready")
+      problems.push({ code: "integration_draft", message: msg("MCP 连接「{name}」上次连接测试没通过：在 MCP 连接页重新连接测试，通过后本体才能用"), params: { name }, next: fix(pack.requiredActions[0]) });
+    if (missing.length)
+      problems.push({
+        code: "actions_missing",
+        message: msg("MCP 连接「{name}」的工具清单里还没有 {actions}：在 MCP 连接页点「连接测试」刷新工具；还是没有就说明这个账号没开通"),
+        params: { name, actions: actionsText(missing) },
+        next: fix(missing[0]),
+      });
+    if (opts.connected === false)
+      problems.push({ code: "not_connected", message: msg("还没有授权 MCP 连接「{name}」：在 MCP 连接页点「授权」登录一次，之后就能实时查询"), params: { name }, next: { kind: "connect", integrationId: integration.id, connectUrl: connectUrlOf(integration.id) } });
   } else {
     const chk = checkStandardActions(platform, integration.data.actions ?? []);
     // 可选动作缺了或写法不对：不挡套用，片段里不带用到它们的类型

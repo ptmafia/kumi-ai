@@ -10,17 +10,17 @@
  */
 import { joinList, t } from "@/lib/i18n";
 import type { Tone } from "@/components/StatusPill";
-import { sourcePlatform } from "../../../shared/ontology/standard-actions.ts";
+import { isMcpPlatform, sourcePlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { ActionDef, MetricDef, ObjectTypeDef, OntologyDef } from "../../../shared/ontology/types.ts";
 import type { LiveNext } from "./metricsModel";
 import { metricTypes, sourceName } from "./readable";
 import { settingKeysOfSource } from "./settingsModel";
 
-/** 集成的「去连接」地址（与服务端 live.ts 的 connectUrlOf 同一个形状） */
-const connectUrlOf = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
+/** 集成的「去连接」地址（与服务端 live.ts 的 connectUrlOf 同一个形状）；MCP 连接（mcp_ 开头）去 MCP 连接页 */
+const connectUrlOf = (id: string) => (id.startsWith("mcp_") ? `#/connections/mcp?id=${encodeURIComponent(id)}` : `#/connections/integrations?id=${encodeURIComponent(id)}`);
 
-/** writes：按约定建好、授权也够的标准写动作（"<platform>.<name>"）；不给 = 不判断能不能改 */
-export type IntegrationLite = { id: string; slug: string; ready: boolean; actions: string[]; writes?: string[] };
+/** writes：按约定建好、授权也够的标准写动作（"<platform>.<name>"）；不给 = 不判断能不能改。mcp：走 MCP 的平台（Ptengine）的 MCP 连接 */
+export type IntegrationLite = { id: string; slug: string; ready: boolean; actions: string[]; writes?: string[]; mcp?: boolean };
 
 export type DataStatusKey = "live" | "read_only" | "missing_integration" | "not_connected" | "missing_settings" | "has_data" | "empty" | "unavailable";
 
@@ -72,7 +72,19 @@ const status = (key: DataStatusKey, detail: string, next?: LiveNext): DataStatus
 function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: StatusEnv, writes: string[] = []): DataStatus {
   const name = sourceName(s);
   const integ = env.integrations!.find((x) => x.slug === s.integration);
-  if (!integ) return status("missing_integration", t("还没有接入 {platform}", { platform: name }), { kind: "build_integration", integration: s.integration, platform: sourcePlatform(s) });
+  if (!integ)
+    return status(
+      "missing_integration",
+      t("还没有接入 {platform}", { platform: name }),
+      isMcpPlatform(sourcePlatform(s)) ? { kind: "build_mcp", integration: s.integration, platform: sourcePlatform(s) } : { kind: "build_integration", integration: s.integration, platform: sourcePlatform(s) },
+    );
+  // MCP 连接（Ptengine）：没有草稿、不用补动作——连接测试刷新工具、在 MCP 连接页授权
+  if (integ.mcp) {
+    const fix = { kind: "fix_integration" as const, integrationId: integ.id, integration: s.integration, action: s.action };
+    if (!integ.ready) return status("missing_integration", t("{platform} 的 MCP 连接上次连接测试没通过，重新连接测试后才能用", { platform: name }), fix);
+    if (!integ.actions.includes(s.action)) return status("missing_integration", t("{platform} 的 MCP 连接里还没有这份数据要用的工具，连接测试刷新一下", { platform: name }), fix);
+    if (env.connections[integ.id]?.connected === false) return status("not_connected", t("还没有授权 {platform} 的 MCP 连接", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) });
+  }
   if (!integ.ready) return status("missing_integration", t("{platform} 的集成还是草稿，发布后才能用", { platform: name }), { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action });
   // 集成已有、只是少了标准读动作：让 Kumi 给这个集成补上，不另建（M2-2）
   if (!integ.actions.includes(s.action)) return status("missing_integration", t("{platform} 的集成里还没有这份数据要用的动作", { platform: name }), { kind: "add_actions", integrationId: integ.id, integration: s.integration, platform: sourcePlatform(s), actions: [s.action] });
@@ -86,6 +98,7 @@ function sourceStatus(s: NonNullable<ObjectTypeDef["sources"]>[number], env: Sta
   if (lacking.length) {
     const names = lacking.map((w) => w.slice(platform.length + 1));
     const built = names.filter((n) => integ.actions.includes(n));
+    if (integ.mcp) return status("read_only", t("{platform} 能读，不能改：MCP 连接里还没有这个动作要用的工具，平台开放后在 MCP 连接页连接测试刷新一下", { platform: name }), { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: names[0] });
     return built.length === names.length
       ? status("read_only", t("{platform} 能读，不能改：授权范围里没有改广告的权限，重新授权后本体动作才能改那里的设置", { platform: name }), { kind: "connect", integrationId: integ.id, connectUrl: connectUrlOf(integ.id) })
       : status("read_only", t("{platform} 能读，不能改：集成里还没有写动作，补上后本体动作才能改那里的设置", { platform: name }), { kind: "add_actions", integrationId: integ.id, integration: s.integration, platform, actions: names, write: true });

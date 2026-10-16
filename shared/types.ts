@@ -108,6 +108,11 @@ export type IntegrationConfig = {
   headers: Record<string, string>;
   actions: IntegrationAction[];
   status: "draft" | "ready";
+  /**
+   * 只在服务端内存里出现、从不保存：平台走 MCP（Ptengine）时，MCP 连接被当作本体来源用（server/ontology/mcp-source.ts mcpAsIntegration），
+   * actions 是它的工具清单。集成的校验（validateIntegration）不认这个字段，存不进去。
+   */
+  transport?: "mcp";
 };
 /**
  * 集成动作在 Agent 里的工具名：int_<集成 id 后 8 位>_<动作名>。资产 id 是 <前缀>_<32 位 hex>、动作名 ^[a-z][a-z0-9_]{0,39}$，

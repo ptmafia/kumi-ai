@@ -40,10 +40,10 @@ export const BUILD_TOOL_KINDS: Readonly<Record<string, readonly SessionBuildKind
   save_integration: ["integration", "ontology"],
   get_integration: ["integration", "ontology"],
   test_integration: ["integration", "ontology"],
-  // 接入 MCP（server/engine/mcp-build-tools.ts）
-  save_mcp: ["mcp"],
-  list_mcp_tools: ["mcp"],
-  enable_mcp_tools: ["mcp"],
+  // 接入 MCP（server/engine/mcp-build-tools.ts）；本体搭建里也开着（Ptengine 这类走 MCP 的平台在同一个对话里接，只给所有者）
+  save_mcp: ["mcp", "ontology"],
+  list_mcp_tools: ["mcp", "ontology"],
+  enable_mcp_tools: ["mcp", "ontology"],
   // 创建技能
   create_skill: ["skill"],
   // 新建 Agent（server/engine/agent-build-tools.ts）

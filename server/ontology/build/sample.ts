@@ -7,7 +7,8 @@
  * 带日期的保留最近的一半日期重取（直到单日），再把页大小减半（动作支持页大小时），记在 narrowed 里；用尽才报 too_large。
  */
 import { ApiError, fail, resources, type Context } from "../../store";
-import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
+import { engineMaxResponseBytes } from "../../integrations/engine.ts";
+import { callSource, mcpSourceIntegrations } from "../mcp-source.ts";
 import { tooLargeError } from "../live.ts";
 import { msg, type Params } from "../../../shared/i18n/index.ts";
 import { ExprError } from "../../../shared/ontology/expr.ts";
@@ -69,7 +70,8 @@ export type SampleResult = {
 
 /** id → slug → 显示名（唯一匹配、取样用得了的；多个同名报歧义，未发布的自定义集成说清要先发布），都在调用者看得到的里面找 */
 async function findIntegration(ctx: Context, ref: string): Promise<Resource<IntegrationConfig>> {
-  const all = (await resources(ctx, "integration")) as Resource<IntegrationConfig>[];
+  // 走 MCP 的平台（Ptengine）：地址对得上的 MCP 连接当成集成（mcp-source.ts），按平台标识或连接 id 都认
+  const all = [...((await resources(ctx, "integration")) as Resource<IntegrationConfig>[]), ...(await mcpSourceIntegrations(ctx))];
   const key = String(ref ?? "").trim();
   const hit = all.find((r) => r.id === key) ?? all.find((r) => r.data?.slug === key) ?? integrationByName(all, key, sampleable, refuseUnpublished);
   if (!hit) fail(404, "还没有集成「{integration}」：先让 Kumi 接入并连接", { integration: ref }, { code: "integration_missing" });
@@ -127,7 +129,7 @@ export async function sampleSource(ctx: Context, o: SampleInput): Promise<Sample
   for (;;) {
     const input = render(range, size);
     try {
-      res = await callIntegration(ctx, integ, o.action, input, { signal: o.signal, maxBytes: engineMaxResponseBytes() });
+      res = await callSource(ctx, integ, o.action, input, { signal: o.signal, maxBytes: engineMaxResponseBytes() });
     } catch (e) {
       if (e instanceof ApiError && e.code === "integration_not_connected") fail(409, "「{name}」还没连接：连接账号后再取样", { name: integ.name }, { code: "integration_not_connected" });
       throw e;

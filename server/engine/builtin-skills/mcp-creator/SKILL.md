@@ -3,7 +3,7 @@ name: mcp-creator
 description: 接入 MCP 服务（Model Context Protocol）。当用户要求"接入某个 MCP / 连上某个服务的 MCP / 让 Kumi 能用 Notion、GitHub、Linear 等服务的工具"时使用。找到服务地址 → save_mcp 建连接（用户确认）→ 需要时请用户授权或填密钥 → list_mcp_tools 列出工具并推荐 → enable_mcp_tools 保存启用的工具（用户确认）。
 metadata:
   builtin: "true"
-  version: "1.0"
+  version: "1.1"
 ---
 
 # 接入 MCP 服务
@@ -29,6 +29,14 @@ MCP 连接是工作空间里的一种资产：一个 MCP 服务地址、授权�
    - 返回 `needsSecret`：请用户打开 MCP 连接页面，在这个连接里填密钥并保存，好了说一声。
 4. **看工具、给推荐**：`list_mcp_tools`，`goal` 写用户想做的事。用一两句话说明推荐哪些、为什么：只读的先开；会改外部数据的工具说清楚它会改什么，用户要了再开。工具多时用 `ask_user` 多选让用户挑。
 5. **保存**：`enable_mcp_tools`，传用户选定的工具。保存后告诉用户从下一条消息起就能用，问要不要现在试一下；接入完成后调用 `end_build`。
+
+## 常见平台
+
+- **Ptengine**（网站访问、来源、落地页、留资、热图、A/B 测试结果）：`references/ptengine.md`。官方 MCP 地址与授权方式写在里面，可以直接用，不用再问用户要地址。
+
+## 在本体搭建里接（Ptengine 这类给本体用的平台）
+
+本体搭建里 `list_sources` / `apply_platform_pack` 给的下一步是 `build_mcp` 时，在同一个对话里按上面的做法接：`save_mcp` → 授权卡 → `list_mcp_tools` → `enable_mcp_tools`。接好后**不要调 `end_build`**（会结束本体搭建），回到本体搭建：再调一次 `list_sources` 确认已接通，从断点继续。
 
 ## 规则
 

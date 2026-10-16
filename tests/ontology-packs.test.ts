@@ -12,6 +12,7 @@ import { validateDef } from "../shared/ontology/validate.ts";
 import { lintDef } from "../shared/ontology/lint.ts";
 import { lintExpr } from "../shared/ontology/expr.ts";
 import { isStepNext } from "../shared/ontology/step-next.ts";
+import { flattenTabular } from "../server/ontology/mcp-source.ts";
 import { STANDARD_ACTIONS, STANDARD_PLATFORMS, standardActionNames, type StandardPlatform } from "../shared/ontology/standard-actions.ts";
 import { emptyDef, isMetricReuse, type MetricDef, type OntologyDef } from "../shared/ontology/types.ts";
 import type { IntegrationConfig } from "../shared/types.ts";
@@ -19,12 +20,13 @@ import type { Locale } from "../shared/i18n/index.ts";
 
 const FIX = join(import.meta.dirname, "fixtures/ontology/packs");
 const sample = (file: string) => JSON.parse(readFileSync(join(FIX, file), "utf8")) as Record<string, unknown[]>;
-const PLATFORMS: StandardPlatform[] = ["meta", "google_ads", "shopify", "ga4"];
+const PLATFORMS: StandardPlatform[] = ["meta", "google_ads", "shopify", "ga4", "ptengine"];
 const SETTINGS: Record<StandardPlatform, Record<string, string>> = {
   meta: { meta_account_id: "act_1001" },
   google_ads: { google_customer_id: "1234567890" },
   shopify: {},
   ga4: { ga4_property_id: "555000" },
+  ptengine: { ptengine_profile_id: "pt_demo01", ptengine_goal_id: "goal-lead-1" },
 };
 const frag = (p: StandardPlatform, locale: Locale = "zh", settings: Record<string, string> = SETTINGS[p]) =>
   packOf(p).fragment({ integration: STANDARD_PLATFORMS[p].slug, settings: { ...packSettingDefaults(p), ...settings }, locale, timezone: "Asia/Shanghai", currency: "CNY" });
@@ -47,7 +49,7 @@ function texts(d: OntologyDef): string[] {
 
 const validate = (d: OntologyDef) => validateDef(d, { layer: "core", slug: "core", checkExpr: lintExpr as never }).filter((i) => i.severity === "error");
 
-test("四个包都在：平台、版本、API 版本、核对日期、维护节奏（每季度核一次）", () => {
+test("五个包都在：平台、版本、API 版本、核对日期、维护节奏（每季度核一次）", () => {
   assert.deepEqual(PACKS.map((p) => p.platform), PLATFORMS);
   for (const p of PACKS) {
     assert.match(p.version, /^\d+$/);
@@ -205,10 +207,11 @@ test("GA4：日期 YYYYMMDD → YYYY-MM-DD；来源 / 媒介拆成两列；(not 
 });
 
 test("样本校验：录制样本全过；字段缺了、类型不对时按来源指出（只给字段和条数，不带值）", () => {
-  const files: Record<StandardPlatform, string> = { meta: "meta.json", google_ads: "google-ads.json", shopify: "shopify.json", ga4: "ga4.json" };
+  const files: Record<StandardPlatform, string> = { meta: "meta.json", google_ads: "google-ads.json", shopify: "shopify.json", ga4: "ga4.json", ptengine: "ptengine.json" };
   for (const p of PLATFORMS) {
     const s = sample(files[p]);
-    for (const chk of packOf(p).sampleChecks) assert.deepEqual(runSampleChecks(p, chk.source, s[chk.source][0]), [], `${p} ${chk.source}`);
+    // Ptengine（MCP）：表格形状的返回由 mcp-source.ts 摊成 records 再交给数据包
+    for (const chk of packOf(p).sampleChecks) assert.deepEqual(runSampleChecks(p, chk.source, p === "ptengine" ? flattenTabular(s[chk.source][0]) : s[chk.source][0]), [], `${p} ${chk.source}`);
   }
   const bad = { data: [{ campaign_id: "1", date_start: "2026-11-01", spend: 12 }, { campaign_id: "2", date_start: "2026-11-01" }] };
   const issues = runSampleChecks("meta", "meta_insights", bad);
@@ -334,11 +337,11 @@ test("合并两个广告包：campaign 只有一个类型、两个来源；平�
   const names = metricsOf(d).map((m) => m.name);
   assert.equal(new Set(names).size, names.length);
   assert.equal(new Set(d.links.map((l) => l.name)).size, d.links.length);
-  // 四个包全合并
-  for (const p of ["shopify", "ga4"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
+  // 全部包合并（GA4 与 Ptengine 同时在也不撞名）
+  for (const p of ["shopify", "ga4", "ptengine"] as StandardPlatform[]) d = mergeDefs(d, frag(p));
   assert.deepEqual(validate(d), []);
   assert.deepEqual(lintDef(d).filter((i) => i.severity === "error" || i.code === "lint_no_description"), []);
-  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "customer", "landing_page_daily", "order", "product", "product_variant", "session_daily", "shop"]);
+  assert.deepEqual(d.types.map((t) => t.name).sort(), ["ad_account", "ad_spend_daily", "campaign", "campaign_landing", "campaign_param", "campaign_visit_daily", "channel_visit_daily", "customer", "goal_conversion_daily", "landing_page_daily", "landing_page_visit_daily", "order", "product", "product_variant", "session_daily", "shop", "site_visit_daily"]);
 });
 
 test("合并进已有公共本体：不改用户写的标题和说明、已有指标不覆盖；只补缺的属性、来源、选项；产出变更（ChangeOp）", () => {
@@ -398,4 +401,86 @@ test("广告包只带自己平台的字段（演示走查：只接了 Meta，重
   assert.deepEqual(mergeFragment(core, frag("meta")), []);
   // 两个都接时照样有（Google Ads 调整日预算要用）
   assert.ok(campaignProps(mergeDefs(core, frag("google_ads"))).includes("budget_id"));
+});
+
+// ---------------------------------------------------------------- Ptengine（走 MCP）
+
+test("Ptengine：表格（columns + rows）摊成按列名取值的记录；按天的来源日期取自 time_range；比例按访问次数折算成次数；留资按设置里的目标列取", () => {
+  const s = sample("ptengine.json");
+  const d = frag("ptengine");
+  const rows = (src: string) => mapResponse(d, src, flattenTabular(s[src][0]), SETTINGS.ptengine).rows;
+  assert.deepEqual(rows("ptengine_site_daily"), [
+    { visit_date: "2026-11-02", sessions: 1200, visitors: 1000, bounced_sessions: 720, pageviews: 3600, clicks: 3610, duration_seconds: 108000 },
+    { visit_date: "2026-11-01", sessions: 1000, visitors: 800, bounced_sessions: 500, pageviews: 3000, clicks: 3010, duration_seconds: 60000 },
+  ]);
+  const ch = rows("ptengine_channel_daily");
+  assert.deepEqual(
+    ch.map((r) => [r.visit_date, r.source_channel, r.channel_type, r.source, r.sessions, r.bounced_sessions]),
+    [
+      ["2026-11-01", "Campaign $$ facebook", "Campaign", "facebook", 600, 420],
+      ["2026-11-01", "Direct", "Direct", null, 300, 120],
+      ["2026-11-01", "Search $$ google", "Search", "google", 100, 50],
+    ],
+  );
+  // 没带活动参数（平台回空串）记成 (not set)：也是主键的一部分，不然整组被丢掉
+  assert.deepEqual(rows("ptengine_campaign_daily").map((r) => [r.visit_date, r.utm_campaign, r.sessions]), [["2026-11-01", "2611_retarget", 400], ["2026-11-01", "(not set)", 600]]);
+  // 商品页的落地页认出商品链接名（小写）；首页没有
+  assert.deepEqual(rows("ptengine_landing_daily").map((r) => [r.landing_page, r.product_handle]), [["/products/Kumi-Tee", "kumi-tee"], ["/", null]]);
+  assert.deepEqual(rows("ptengine_goal_daily").map((r) => [r.utm_campaign, r.converters, r.active_visitors]), [["2611_retarget", 17, 340], ["(not set)", 4, 440]]);
+  assert.deepEqual(rows("ptengine_utm_campaigns").map((r) => [r.utm_campaign, r.sessions_90d]), [["2611_retarget", 8000], ["2611_prospecting", 5000]]);
+  // 来源的入参：站点来自设置、按天的来源一块一天，日期写进 customStart / customEnd；留资带上目标
+  const src = (id: string) => d.types.flatMap((t) => t.sources ?? []).find((x) => x.id === id)!;
+  assert.deepEqual(src("ptengine_channel_daily").input, { queryType: "traffic_insight", profileId: "{{setting.ptengine_profile_id}}", params: { dimension: "source_channel", customStart: "{{range.from}}", customEnd: "{{range.to}}", limit: 500 } });
+  assert.equal(src("ptengine_channel_daily").rangeChunkDays, 1);
+  assert.deepEqual((src("ptengine_goal_daily").input.params as { conversions: string[] }).conversions, ["{{setting.ptengine_goal_id}}"]);
+  assert.equal(src("ptengine_site_daily").rangeChunkDays, undefined, "按日期分组的整段取（标准动作 31 天一块）");
+});
+
+test("Ptengine：业务名指标（访问次数、跳出率按访问加权、留资数 / 留资率）；活动参数（UTM）是实体，按天的活动访问与留资都连到它；没有预设写动作", () => {
+  const d = frag("ptengine");
+  const m = (n: string) => metricsOf(d).find((x) => x.name === n)!;
+  assert.deepEqual([m("site_bounce_rate").numerator, m("site_bounce_rate").denominator], ["site_bounced", "site_visits"]);
+  assert.equal(m("site_bounce_rate").format, "percent");
+  assert.deepEqual([m("goal_conversion_rate").numerator, m("goal_conversion_rate").denominator], ["goal_converters", "goal_active_visitors"]);
+  assert.ok(m("goal_conversions").dimensions.includes("utm_campaign"));
+  assert.ok(m("campaign_visits").synonyms!.some((x) => /UTM/.test(x)));
+  assert.equal(d.types.find((t) => t.name === "campaign_param")!.kind, "entity");
+  assert.deepEqual(d.links.map((l) => [l.from, l.to, l.foreignKey]), [
+    ["campaign_visit_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
+    ["goal_conversion_daily", "campaign_param", { from: ["utm_campaign"], to: ["utm_campaign"] }],
+  ]);
+  assert.deepEqual(d.actions, [], "Ptengine MCP 只开放读取：不预设动作");
+  // 站点从 List-Profiles 里选；目标从 List-Catalog(goals) 里选，参数要先有站点
+  const site = packOf("ptengine").settings.find((x) => x.key === "ptengine_profile_id")!;
+  assert.equal(site.required, true);
+  assert.equal(site.from?.action, "List-Profiles");
+  const goal = packOf("ptengine").settings.find((x) => x.key === "ptengine_goal_id")!;
+  assert.equal(goal.required, false);
+  assert.deepEqual(goal.from?.input, { kind: "goals", profileId: "{{setting.ptengine_profile_id}}" });
+  assert.deepEqual(packOf("ptengine").requiredActions, ["List-Catalog", "List-Profiles", "Run-Query"]);
+});
+
+test("Ptengine 套用：没有 MCP 连接 → 交给 Kumi 接入 MCP（build_mcp，不建系统集成）；连接没授权 → 去 MCP 连接页授权；工具清单缺了 → 去连接测试刷新；全齐时只差设置", () => {
+  const none = applyPack("ptengine", null, {});
+  assert.equal(none.problems[0].code, "integration_missing");
+  assert.deepEqual(none.problems[0].next, { kind: "build_mcp", integration: "ptengine", platform: "ptengine" });
+  assert.ok(isStepNext(none.problems[0].next));
+  const mcp = (tools: string[], over: Partial<IntegrationConfig> = {}) => ({
+    id: "mcp_pt1",
+    name: "ptengine",
+    data: { ...cfg("https://mcp.ptengine.com/open-api/v1/mcp", tools.map((n) => action(n, "MCP", "", STANDARD_ACTIONS.find((a) => a.platform === "ptengine" && a.name === n)?.input)), "ptengine"), transport: "mcp" as const, ...over },
+  });
+  const all = ["Run-Query", "List-Profiles", "List-Catalog", "Get-Query-Schema"];
+  const off = applyPack("ptengine", mcp(all), SETTINGS.ptengine, { connected: false });
+  assert.deepEqual(off.problems.map((p) => [p.code, p.next]), [["not_connected", { kind: "connect", integrationId: "mcp_pt1", connectUrl: "#/connections/mcp?id=mcp_pt1" }]]);
+  const lacking = applyPack("ptengine", mcp(["List-Profiles"]), SETTINGS.ptengine, { connected: true });
+  assert.deepEqual(lacking.problems.map((p) => [p.code, p.next?.kind]), [["actions_missing", "fix_integration"]]);
+  assert.ok(!lacking.problems.some((p) => p.next?.kind === "add_actions" || p.next?.kind === "build_integration"), "MCP 不让集成构建去补");
+  const broken = applyPack("ptengine", mcp(all, { status: "draft" }), SETTINGS.ptengine, { connected: true });
+  assert.equal(broken.problems[0].code, "integration_draft");
+  const noSite = applyPack("ptengine", mcp(all), {}, { connected: true });
+  assert.deepEqual(noSite.problems.map((p) => [p.code, p.next]), [["setting_missing", { kind: "settings", setting: "ptengine_profile_id" }]]);
+  assert.deepEqual(applyPack("ptengine", mcp(all), SETTINGS.ptengine, { connected: true }).problems, []);
+  // 平台识别：MCP 地址的主机
+  assert.equal(detectPlatform(cfg("https://mcp.ptengine.com/open-api/v1/mcp", [])).platform, "ptengine");
 });

@@ -114,8 +114,10 @@ function seed(f: FakePlatforms) {
 // ---------------------------------------------------------------- 识别与下一步
 
 test("平台识别：四个假平台的集成按动作指纹认出来（地址是 127.0.0.1、名字不标准也行）；全都就绪时没有问题", async () => {
-  const list = await platformSources(ctx, { settings: SETTINGS });
-  assert.deepEqual(list.map((s) => s.platform), PLATFORMS);
+  const all = await platformSources(ctx, { settings: SETTINGS });
+  // Ptengine 走 MCP（这里没有 MCP 连接，见 tests/ontology-ptengine.test.ts）：只看四个走集成的平台
+  assert.deepEqual(all.map((s) => s.platform), [...PLATFORMS, "ptengine"]);
+  const list = all.filter((s) => s.platform !== "ptengine");
   for (const s of list) {
     assert.equal(s.integration?.id, ids[s.platform], s.platform);
     assert.equal(s.integration?.connected, true);

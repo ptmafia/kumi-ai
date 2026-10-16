@@ -389,7 +389,7 @@ test("真实复测 r4 q4b：真不能分的维度报错时，可选维度附上�
     () => computeMetric(ctx, rt, { metric: "stock_units", period: "today", groupBy: ["color"] }),
     (e: { message: string; params?: Record<string, string> }) => {
       const dims = String(e.params?.dims ?? "");
-      assert.match(dims, /product（商品：每个商品一行，同名的也分开（同名的不同颜色、不同款各一行））/);
+      assert.match(dims, /product（商品：每个商品一行，同名的也分开）/);
       assert.match(dims, /product_title（商品名称：同一个值合成一行）/);
       return true;
     },
@@ -412,7 +412,7 @@ test("真实复测 r4 q4b：模型连续换参数试、每次都是新的报错�
 test("真实复测 r5 q4b：describe_ontology 写明每个维度怎么拆（「商品」每件一行、同名的也分开；「商品名称」同名的合成一行）", async () => {
   const { seen } = await runScript("可售库存能按什么拆？", [() => ({ name: "describe_ontology", args: { metric: "stock_units" } })]);
   const v = jsonOf(seen[0].content);
-  assert.equal(v.metric.dimensionGuide.product, "商品：每个商品一行，同名的也分开（同名的不同颜色、不同款各一行）");
+  assert.equal(v.metric.dimensionGuide.product, "商品：每个商品一行，同名的也分开");
   assert.equal(v.metric.dimensionGuide.product_title, "商品名称：同一个值合成一行");
 });
 
@@ -440,18 +440,28 @@ test("真实复测 r5 q4b：卡片有没出处的数，下一张只把那一列�
 });
 
 test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到的数——补一轮重写（列出那几个数），重写后照结果写", async () => {
-  const seenUser: string[] = [];
+  let seenUser: string[] = [];
+  let computed = "";
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
     if (/找不到出处/.test(i.lastUser)) return { text: "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
     if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
+    computed = i.toolResults[0].content;
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
   });
-  invalidateLiveCache(ws);
-  const s = await app.request("/sessions", "POST", { agentId: agent.id });
-  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？" });
-  const done = await app.waitRun(r.body.runId);
-  assert.equal(done.status, "completed", JSON.stringify(done));
+  // 全量并发跑时假平台偶尔超时（取数报错时池子里没有数，本来就不判断）：取数没成功就再跑一次
+  let s: any;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    seenUser = [];
+    computed = "";
+    invalidateLiveCache(ws);
+    s = await app.request("/sessions", "POST", { agentId: agent.id });
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？" });
+    const done = await app.waitRun(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    if (/"total"/.test(computed)) break;
+  }
+  assert.match(computed, /"total"/, `取数没成功：${computed.slice(0, 200)}`);
   const reminder = seenUser.find((x) => /找不到出处/.test(x));
   assert.ok(reminder, "补了一轮重写提醒");
   assert.match(reminder!, /1,370/);

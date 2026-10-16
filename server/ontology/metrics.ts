@@ -344,7 +344,10 @@ export function objectDimensionOf(rt: OntologyRuntime, typeName: string, declare
     if (!r || r.kind !== "path" || r.prop || r.hops.length !== 1) return false;
     const target = r.target;
     const link = r.hops[0].link;
-    const ident = (p: PropertyDef) => !p.retired && ((target.primaryKey ?? []).includes(p.name) || p.type === "identifier");
+    // 一个就能认出对象的属性：单独作主键的，或不在联合主键里的编号类属性（「platform + campaign_id」这种联合主键的一段单看认不出是哪个，
+    // 「campaign.platform」照旧按平台分）
+    const pk = target.primaryKey ?? [];
+    const ident = (p: PropertyDef) => !p.retired && ((pk.length === 1 && pk[0] === p.name) || (p.type === "identifier" && !pk.includes(p.name)));
     const cut = dim.lastIndexOf(".");
     if (cut > 0) {
       const head = normalizeText(dim.slice(0, cut));

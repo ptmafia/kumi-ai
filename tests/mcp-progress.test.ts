@@ -54,7 +54,7 @@ test("进度文字与界面同一套（三语）", () => {
 });
 
 test("kumi_compute_metric 分段取数：推 notifications/progress（递增、人话）；结果与不带进度时相同；没给 progressToken 不发", async () => {
-  invalidateLiveCache();
+  invalidateLiveCache(ws);
   const c = await sdkClient(srv.base, tok.access_token, { mode: "auto" });
   const seen: { progress: number; message?: string }[] = [];
   const r: any = await c.callTool({ name: "kumi_compute_metric", arguments: { metric: "spend", period: SEP, groupBy: ["date"], grain: "day" } }, { onprogress: (p: any) => seen.push(p) } as never);
@@ -63,7 +63,7 @@ test("kumi_compute_metric 分段取数：推 notifications/progress（递增、�
   assert.ok(seen.length >= 1, "有进度");
   assert.ok(seen.some((p) => /正在从 .+ 取数/.test(String(p.message))), JSON.stringify(seen));
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i].progress > seen[i - 1].progress, "progress 递增");
-  invalidateLiveCache();
+  invalidateLiveCache(ws);
   const plain = await rawModern(srv.base, tok.access_token, "tools/call", { name: "kumi_compute_metric", arguments: { metric: "spend", period: SEP, groupBy: ["date"], grain: "day" } });
   assert.ok(!(plain.json.__events ?? []).some((e: { method?: string }) => e.method === "notifications/progress"));
   assert.deepEqual(plain.json.result.structuredContent.data.rows, r.structuredContent.data.rows);

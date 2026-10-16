@@ -9,7 +9,7 @@ import { ProtocolError, ProtocolErrorCode, Server, type ServerContext } from "@m
 import type { Context } from "../store.ts";
 import { ApiError, audit } from "../store.ts";
 import { log } from "../log.ts";
-import type { Locale } from "../../shared/i18n/index.ts";
+import { msg, type Locale } from "../../shared/i18n/index.ts";
 import type { McpSettings } from "../oauth-server/grants.ts";
 import { errorResult, type ToolResult } from "./format.ts";
 import { takeData, takeRequest } from "./rate.ts";
@@ -93,7 +93,7 @@ const passthrough = { "~standard": { version: 1 as const, vendor: "kumi", valida
 
 /** 限流超了：人话（按用户的语言） */
 function limitedResult(lang: Locale, limit: number): ToolResult {
-  return errorResult(lang, new ApiError(429, "这个连接每分钟最多取 {n} 次数，请稍后再试", { params: { n: limit } }));
+  return errorResult(lang, new ApiError(429, msg("这个连接每分钟最多取 {n} 次数，请稍后再试"), { params: { n: limit } }));
 }
 
 export function buildServer(era: "modern" | "legacy"): Server {
@@ -114,7 +114,7 @@ export function buildServer(era: "modern" | "legacy"): Server {
 
   server.setRequestHandler("tools/call", async (req, sctx) => {
     const info = infoOf(sctx, { tolerateLimit: true });
-    if (info.limited) return errorResult(info.lang, new ApiError(429, "这个连接每分钟最多 {n} 次请求，请稍后再试", { params: { n: info.limited.limit } })) as never;
+    if (info.limited) return errorResult(info.lang, new ApiError(429, msg("这个连接每分钟最多 {n} 次请求，请稍后再试"), { params: { n: info.limited.limit } })) as never;
     const client = clientOf(server, sctx, era);
     const name = String(req.params.name ?? "");
     const tool = visibleTools(info, client).find((t) => t.name === name);

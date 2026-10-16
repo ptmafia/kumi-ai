@@ -208,7 +208,7 @@ export type ApprovalRunInfo = {
   previewFor?: (toolName: string, args: unknown, context?: ChordContext) => Promise<PreviewView | undefined>;
   /**
    * 这次调用必须由人确认（本体动作的 approval.when、团队记忆）：返回说明时 Solo 与 autoApprove 免确认名单都不放行，
-   * 说明写进确认卡（approval_required.forced）。返回 null = 照常。
+   * 确认卡不给「以后自动执行」（approval_required.alwaysAsk）。排在所有自动放行之前（「这个工具平时不用确认」也不越过它）。返回 null = 照常。
    */
   forcedFor?: (toolName: string, args: unknown) => Promise<string | null>;
   /** 确认卡上一句「为什么要你确认」的代码（approval_required.notice；记忆写入：团队记忆 / 读到过外部内容）。有说明时 autoApprove 免确认名单不放行（Solo 照常） */
@@ -267,11 +267,20 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         ? await unacknowledgedInterruptions(ctx, retryGuard.sessionId, name, event.args)
         : [];
     const isRetry = retryOf.length > 0;
+    // 强制确认（本体动作的 approval.when 为真、团队记忆、沙箱里的系统级安装）：排在**所有**自动放行之前——
+    // 「这个工具平时不用确认」（沙箱内自动、Solo 下的沙箱工具）、Solo、免确认名单都不能越过它（安全审计 AI-4：
+    // 以前先判断 needsApproval 为否就直接放行，读 forcedFor 的代码根本走不到，apt-get / sudo 在沙箱内自动下不出卡）
+    let forced: string | null = null;
+    try {
+      forced = (await info.forcedFor?.(name, event.args)) ?? null;
+    } catch {
+      forced = null;
+    }
     // 完全放行分支必须排在权限复核之前：这类工具（目前是
     // load_skill/read_skill_file/四个记忆工具）在旧架构里根本不经过 perform()，
     // 它们自己的 execute() 里有独立的权限检查（server/engine/tools.ts 的 check()
     // 及其变体），这里不重复做一次，也不产生任何 actions/事件副作用。
-    if (!isRetry && !(await needsApproval(name, event.args))) return undefined;
+    if (!isRetry && !forced && !(await needsApproval(name, event.args))) return undefined;
 
     // 与 server/engine/tools.ts 的 check() 用同一个模式（也与 server/api.ts:126-128
     // 的 SSE 长连接循环一致）：API Key 上下文没有 memberships 行，访问权在 key 解析
@@ -331,13 +340,6 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       recordEditNote(rid, event.toolCallId, editChanges(args, edited, liveRedactor(ctx.workspaceId)));
       return { args: edited as Record<string, any> };
     };
-    // 强制确认（本体动作的 approval.when 为真、团队记忆）：Solo、免确认名单都不放行
-    let forced: string | null = null;
-    try {
-      forced = (await info.forcedFor?.(name, args)) ?? null;
-    } catch {
-      forced = null;
-    }
     const old = await repo(Actions).findOneBy({ id: aid });
     if (old) {
       // 崩溃重放：已批准且改过参数的，必须用改后的参数执行（返回 undefined 会退回原参数）

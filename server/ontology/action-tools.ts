@@ -162,9 +162,15 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
     (tc.forced ??= new Map()).set(tool, async (args: unknown) => {
       try {
         const { rt: fresh, action } = await freshAction(tc, name);
+        // 交给别的评审人（与上面的 approvalPolicy 同一判定，为 false）：执行时提交评审、由评审人把关，不出本人确认卡。
+        // 审批钩子先看 forced 再看 approvalPolicy（安全审计 AI-4），这里返回说明的话评审流程会多出一张本人确认卡
+        const plan = action.review?.when || (action.kind !== "integration" && action.approval?.when) ? await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs) : undefined;
+        if (plan && action.review?.when) {
+          const route = await reviewRoute(asUser(tc.ctx), action, plan);
+          if (route && "reviewers" in route) return null;
+        }
         if (action.kind === "integration") return PLATFORM_WRITE;
-        if (!action.approval?.when && !action.review?.when) return null;
-        const plan = await planAction(asUser(tc.ctx), fresh, action, (args ?? {}) as ActionArgs);
+        if (!plan) return null;
         // 要评审却没有别的评审人：改为本人确认，同样不许自动通过
         if (plan.review) return plan.forcedNote ?? NO_REVIEWER;
         return plan.forcedNote ?? null;

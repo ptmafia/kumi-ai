@@ -29,6 +29,7 @@ const dict: Record<string, string> = {
   "应用令牌只能用于调用应用能力": "App tokens can only be used to invoke app capabilities",
   "应用令牌无效或已过期": "App token is invalid or has expired",
   "接口不存在": "Endpoint not found",
+  "线上付款还没有开通，请联系平台管理员": "Online payment isn't available yet. Contact your platform administrator.",
   "授权状态无效或已过期，请重新发起授权": "Authorization state is invalid or has expired. Start the authorization again",
   "授权服务器未返回 code": "The authorization server did not return a code",
   "授权完成": "Authorization complete",

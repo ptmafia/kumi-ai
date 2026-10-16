@@ -26,7 +26,7 @@ import {
 } from "./payments.ts";
 import { loadCatalog } from "./catalog.ts";
 import { packPriceSpecs, planPriceSpecs } from "./stripe-keys.ts";
-import { stripeMode } from "./stripe-config.ts";
+import { fakeBillingAllowed, stripeMode } from "./stripe-config.ts";
 import { handleStripeWebhook } from "./webhooks.ts";
 import type { CatalogEntry } from "../../shared/billing/catalog.ts";
 import { PLAN_LABEL } from "../../shared/billing/plans.ts";
@@ -58,6 +58,8 @@ async function rawBody(req: IncomingMessage, max: number): Promise<Buffer> {
  */
 export async function handleStripeWebhookRequest(req: IncomingMessage, res: ServerResponse, parts: string[], method: string, send: Helpers["send"]): Promise<boolean> {
   if (!(method === "POST" && parts[0] === "billing" && parts[1] === "stripe" && parts[2] === "webhook" && parts.length === 3)) return false;
+  // 生产环境没配 Stripe（打桩不开放）时没有这个接口：打桩渠道在进程内直接交给 handleStripeWebhook，不经过这里
+  if (stripeMode() === "fake" && !fakeBillingAllowed()) fail(404, "接口不存在");
   const body = await rawBody(req, 1024 * 1024);
   const r = await handleStripeWebhook(body, String(req.headers["stripe-signature"] ?? ""));
   send(res, { received: true, duplicate: !r.handled });
@@ -78,7 +80,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 /** 打桩模式的假结账页（GET 渲染两个按钮，POST 提交结果）：只有这次结账所属工作空间的所有者能用 */
 async function fakeCheckout(req: IncomingMessage, res: ServerResponse, ctx: Context, id: string, method: string, h: Helpers): Promise<void> {
-  if (stripeMode() !== "fake") fail(404, "接口不存在");
+  if (stripeMode() !== "fake" || !fakeBillingAllowed()) fail(404, "接口不存在");
   if (ctx.apiKeyId) fail(403, "这个接口只对登录用户开放");
   const s = fakeCheckoutSession(id);
   if (!s) fail(404, "结账会话不存在或已过期");

@@ -12,7 +12,8 @@
 //      （启动迁移失败留下的，durable/migrate-sessions.ts；DurableDbStorage.create 前会再补迁一次）。
 import { cjkLanguage } from "../../../shared/cjk-language.ts";
 import { isFetchTool } from "../../../shared/final-answer.ts";
-import { isNudgeText, isRewriteNudgeText } from "./run-state.ts";
+import { isClaimRewriteText, isNudgeText, isRewriteNudgeText } from "./run-state.ts";
+import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, isProcessNarration, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ROOT_CONVERSATION_ID, UsageDoc, type ConversationId, type Cursor, type EntryId, type EntryRecord, type Page, type Storage, type UsageState } from "@earendil-works/pi-durable";
@@ -213,15 +214,26 @@ const entryText = (m: any): string => (typeof m?.content === "string" ? m.conten
  * （中间出卡片 show_card 不算取数）。没有调用的整条不显示（"all"）；带调用的（例如先写结论再出卡片）只去掉文字、卡片照旧（"text"）。
  * 门槛 H01：重写后的回答和被重写的同时显示，界面上出现两段一样的结论。会话详情按它藏；给模型的上下文照旧（模型要知道自己重写了什么）。
  */
-export function supersededEntries(entries: readonly EntryRecord[]): Map<string, "all" | "text"> {
-  const out = new Map<string, "all" | "text">();
+export function supersededEntries(entries: readonly EntryRecord[]): Map<string, "all" | "text" | "strip"> {
+  const out = new Map<string, "all" | "text" | "strip">();
   let segment: { id: string; calls: boolean; text: string }[] = [];
+  // 「声称有确认卡」的重写提醒之前的那段回答：重写稿带元叙述（「我上一条说」）时不用重写稿，改为保留它、只删那一句（真实复测 2026-10-16）
+  let claimOrig: { id: string; calls: boolean; text: string }[] | null = null;
   let resend = false;
   let lang: string | null = null;
   for (const e of entries) {
     const m = displayMessage(e);
     if (e.kind === "pi.assistant") {
       const text = entryText(m);
+      if (claimOrig) {
+        if (metaNarration(text)) {
+          out.set(String(e.id), Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall") ? "text" : "all");
+          for (const x of claimOrig) out.set(x.id, "strip");
+          claimOrig = null;
+          continue;
+        }
+        claimOrig = null;
+      }
       // 同一段回答里结论又原样写了一遍：前一遍的文字不显示（shared/run-guard.ts repeatsAnswer；带调用的只去掉文字）
       for (const x of segment) if (!out.has(x.id) && repeatsAnswer(x.text, text)) out.set(x.id, x.calls ? "text" : "all");
       segment.push({ id: String(e.id), calls: Array.isArray(m?.content) && m.content.some((b: any) => b?.type === "toolCall"), text });
@@ -231,6 +243,7 @@ export function supersededEntries(entries: readonly EntryRecord[]): Map<string, 
       if (!m?.toolName || isFetchTool(m.toolName)) segment = [];
       resend = cardResendRequested(m);
     } else if (e.kind === "pi.user") {
+      claimOrig = isClaimRewriteText(entryText(m)) ? [...segment] : null;
       if (isRewriteNudgeText(entryText(m))) for (const x of segment) out.set(x.id, x.calls ? "text" : "all");
       else if (!isNudgeText(entryText(m))) lang = utteranceLanguage(entryText(m)) ?? lang;
       segment = [];
@@ -278,6 +291,12 @@ export function utteranceLanguage(text: string): "zh" | "en" | "ja" | null {
   const latin = (text.match(/[A-Za-z]/g) ?? []).length;
   if (han > 0 && (han >= 2 || latin < 20)) return "zh";
   return latin > 0 ? "en" : null;
+}
+
+/** 删掉一条助手消息里声称有确认卡的那句（重写稿带元叙述、不用它时，原回答这样显示） */
+export function withoutCardClaims(message: any): any {
+  if (typeof message?.content === "string") return { ...message, content: stripCardClaims(message.content) };
+  return Array.isArray(message?.content) ? { ...message, content: message.content.map((b: any) => (b?.type === "text" && typeof b.text === "string" ? { ...b, text: stripCardClaims(b.text) } : b)) } : message;
 }
 
 /** 去掉一条助手消息里的文字块（被重写替换、但带调用的那条：卡片照旧显示） */

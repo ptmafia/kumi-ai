@@ -117,6 +117,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `KUMI_BILLING_DEFAULT_PLAN` | 新建工作空间默认进哪一档：`internal`（内部：不计费、不设限）/ `trial`（专业版试用，不满足试用条件时免费版）/ `free`。不设时生产环境 `trial`，其他环境 `internal` |
 | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | 海外（`KUMI_REGION=global`）的银行卡付款。**不设 = 打桩**：「去付款」打开 Kumi 自己的测试付款页，不发生任何收款（本地开发、测试、走查的默认）。`sk_test_…` = Stripe test mode；`sk_live_…` 只有 `NODE_ENV=production` 且 `BILLING_LIVE=1` 时接受，否则启动报错。配了密钥必须同时配 webhook 签名密钥（`whsec_…`）。见下文「Stripe」 |
 | `BILLING_LIVE` | 设为 `1` 才允许 live 密钥（只在生产）。上线收款前的最后一个开关 |
+| `BILLING_FAKE_ALLOWED` | 生产环境（`NODE_ENV=production`）没配 Stripe 时默认**不开放打桩**：发起付款提示「线上付款还没有开通」，`/api/billing/stripe/webhook` 与模拟付款页返回 404。只有预发环境要演示付款流程时设为 `1`。打桩的 webhook 签名密钥是进程内随机值，外部无法伪造事件 |
 | `STRIPE_PORTAL_CONFIGURATION` | 可选：Customer Portal 的配置 id（`bpc_…`）；不设用 Stripe 后台的默认配置 |
 | `BILLING_BANK_ACCOUNT_CN` / `BILLING_BANK_ACCOUNT_JP` | 线下收款账户（JSON：`{"name":"户名","bank":"开户行","account":"账号","branch":"支行 / 支店（可选）","type":"普通 / 当座（可选）"}`），印在付款通知书上；没配时通知书写「请联系我们获取收款账户」 |
 | `JP_INVOICE_REGISTRATION_NO` | 日本適格請求書発行事業者の登録番号（`T` + 13 位），印在日元账单上 |
@@ -221,6 +222,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` | 60000 | 日期范围含今天时缓存多久（今天的数还在变；不超过上一项） |
 | `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一工作空间对同一个集成同时在途的实时取数调用上限（1–32；缓存没命中、几个问题同时来时不一起打爆平台）。平台限流（429、Meta 的 code 4/17/32/613/80000–80014）后这个集成退避 1/2/4/8 秒再发，成功一次清零 |
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` | 1 | 字段按需：指标计算只请求用得到的字段（只要花费时 Meta insights 不带 actions / action_values）。`0` = 关掉，回到请求全部字段 |
+| `ONTOLOGY_LIVE_DAY_CACHE` | 1 | 逐日取数取完的日期按天进短期缓存，同样的查询再问一次只取还没有的日期（截断后接着取）。`0` = 关掉 |
 | `ONTOLOGY_LIVE_DIRECT_INVENTORY` | 1 | 按商品直接读库存：Shopify 集成里有 `get_product_inventory` 时，按商品问库存一次调用读这几件商品连同款式。`0` = 关掉，回到按商品编号下推款式（多一次查商品编号的调用） |
 | `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 | 逐日取数按页数切块：Meta insights 一块尽量一页（500 行）取完，按这个来源上次每天多少行估块数。`0` = 关掉，回到按天 / 按并发切块 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 请求带重字段（Meta insights 的 actions / action_values 等，见 `shared/ontology/standard-actions.ts` 的 `heavyFields`）时页大小上限：100 = 不放大，照旧按并发切块。Meta 回 400 未知错误 / 让减少数据量 / 临时不可用，或放大的页超时，都自动退回小页、拆日期、页减半（最小 25 条）再取；权限、凭据、无效字段直接失败。失败时平台的 code / subcode / message 摘要记进日志与来源报告的 `error.detail`（不给用户看） |

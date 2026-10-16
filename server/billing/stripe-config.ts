@@ -3,10 +3,23 @@
 //   sk_test_… / rk_test_…      → Stripe test mode（真实请求，不发生真实收款）；
 //   sk_live_… / rk_live_…      → 只有 NODE_ENV=production 且 BILLING_LIVE=1 时接受，否则启动报错。
 // 本期任何任务、走查都不配置 live 密钥。
+import { randomBytes } from "node:crypto";
+
 type Env = Record<string, string | undefined>;
 
-/** 打桩模式的 webhook 签名密钥（STRIPE_WEBHOOK_SECRET 没设时） */
-export const FAKE_WEBHOOK_SECRET = "whsec_fake";
+/**
+ * 打桩模式的 webhook 签名密钥（STRIPE_WEBHOOK_SECRET 没设时）：进程内随机值。打桩渠道在进程内自签（channels/stripe-fake.ts），
+ * 不需要外部知道它；以前是公开常量 whsec_fake，任何人都能自签事件给任意工作空间加积分、开套餐（安全审计 2026-10-16）。
+ */
+const FAKE_WEBHOOK_SECRET = `whsec_fake_${randomBytes(32).toString("hex")}`;
+
+/**
+ * 能不能用打桩付款（模拟付款页 + 进程内自签 webhook）：生产环境（NODE_ENV=production）默认不能——没配 Stripe 时付款不开通，
+ * webhook 接口与模拟付款页都 404；预发环境要演示时设 BILLING_FAKE_ALLOWED=1 显式打开。非生产（开发、测试、走查）照旧可用。
+ */
+export function fakeBillingAllowed(env: Env = process.env): boolean {
+  return env.NODE_ENV !== "production" || env.BILLING_FAKE_ALLOWED === "1";
+}
 
 export const stripeSecretKey = (env: Env = process.env): string => (env.STRIPE_SECRET_KEY ?? "").trim();
 

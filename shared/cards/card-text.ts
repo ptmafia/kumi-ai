@@ -619,7 +619,21 @@ export function periodLabelRefusal(ps: PeriodLabelProblem[]): string {
 export type TotalRowProblem = { row: number; label: string; column: string; stepId: string; pointer: string; suggest: number | null };
 
 /** 合计 / 小计 / 全部这类行名：这些行可以引用 total */
-const TOTAL_LABEL = /合计|總計|总计|小计|小計|共计|全部|全店|总数|總數|合計|全体|全體|\b(total|sum|all|overall|subtotal)\b/i;
+const TOTAL_LABEL = /合计|總計|总计|小计|小計|共计|合計|汇总|彙總|匯總|整周|全周|整週|全週|整段|整月|全月|整体|整體|全期|平均|均值|全部|全店|总数|總數|全体|全體|\b(total|totals|sum|all|overall|subtotal|avg|average|mean|whole (week|month|period)|full (week|month|period))\b/i;
+
+/** 一个值（含 $calc 参数）里所有 $ref 的 (stepId, pointer) */
+function refsIn(v: unknown, out: { stepId: string; pointer: string }[] = [], depth = 0): { stepId: string; pointer: string }[] {
+  if (depth > 8) return out;
+  if (isRef(v)) out.push(splitRef(v.$ref));
+  else if (isCalc(v)) for (const a of Array.isArray(v.$calc.args) ? v.$calc.args : []) refsIn(a, out, depth + 1);
+  return out;
+}
+const TOTAL_PTR = /^\/(total|topTotal|totals|completeTotal)(\/|$)/;
+/** 只按日期（时间桶）分组的结果：「整周」「整段」这种汇总行引用它的合计是正常的 */
+const byTimeOnly = (v: unknown): boolean => {
+  if (!isObj(v) || !Array.isArray(v.groupBy)) return false;
+  return v.groupBy.length > 0 && v.groupBy.every((g) => g === "date");
+};
 
 /**
  * 表格逐行核对：某个对象（分组）那一行的格子引用了分组结果的合计（#/total、#/topTotal），数会挂成合计（真实复测 r7 q4b：
@@ -635,6 +649,10 @@ export function totalRowProblems(spec: { type: string; data: unknown }, lookup: 
     if (!isObj(r)) return;
     const labels = Object.values(r).filter((x): x is string => typeof x === "string" && /[^\d\s.,%$¥￥€+-]/.test(x));
     if (!labels.length || labels.some((l) => TOTAL_LABEL.test(l))) return;
+    // 汇总行的另一种认法：这一行的数全都引用合计、引用的结果都只按日期分组（真实复测 r8 q8：「整周」那一行的两周 ROAS 都引用 total，
+    // 被当成对象行退回了两次）。按对象分组的结果不这样放过——对象那一行引用合计正是 r7 q4b 的错法
+    const refs = cols.flatMap((c) => (typeof c.key === "string" ? refsIn(r[c.key]) : []));
+    if (refs.length && refs.every((x) => TOTAL_PTR.test(x.pointer)) && refs.every((x) => byTimeOnly(lookup(x.stepId)?.value))) return;
     for (const c of cols) {
       if (typeof c.key !== "string") continue;
       const cell = r[c.key];
@@ -656,5 +674,5 @@ export function totalRowRefusal(ps: TotalRowProblem[]): string {
   // i18n-ignore：给模型看的工具错误
   const lines = ps.slice(0, 8).map((p) => `第 ${p.row} 行「${p.label}」的「${p.column}」引用的是 ${p.stepId}#${p.pointer}（这次结果的合计）` + (p.suggest !== null ? `，这一行该引用它自己那一行 rows/${p.suggest}` : "，这次结果里没有这一行：它在这次计算的范围里没有记录，写「—」或照结果说明，不要用合计"));
   // i18n-ignore：同上
-  return `卡片里有对象那一行引用了合计，数会挂成全部加起来的数：\n${lines.join("\n")}\n改法：每一行只引用这个对象自己那一行（rows/行号按结果里的名字认）；只有「合计」那一行才引用 total。再用同一个标题重新调用 show_card。`;
+  return `卡片里有对象那一行引用了合计，数会挂成全部加起来的数：\n${lines.join("\n")}\n改法：每一行只引用这个对象自己那一行（rows/行号按结果里的名字认）；只有汇总行才引用 total——要放汇总行，就把行名写成「合计」，这一行照旧引用 total、不要把数挪进说明文字。再用同一个标题重新调用 show_card。`;
 }

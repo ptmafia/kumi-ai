@@ -134,6 +134,11 @@ export type MetricResult = {
   coverage?: LiveCoverage;
   rows: MetricRow[];
   total: MetricTotal;
+  /**
+   * 按日期分组、有的日子只取到一部分 / 没取到时：只算取全的那几天的合计（days 是取全的天数）。total 含只取到一部分的日子
+   * （真实复测 r8 q3b：「6 天合计 ROAS 2.73」用的是整段的 total，只算取全的 6 天应该是 2.64）
+   */
+  completeTotal?: MetricTotal & { days: number };
   /** 多个币种时：每个币种的合计（total.value 为 null） */
   totals?: MetricTotal[];
   currency?: string;
@@ -1364,6 +1369,26 @@ function withGapDays(c: LiveCoverage | undefined, all: (LiveCoverage | undefined
  * 截断时按天（按周 / 月）的结果里，含「只取到一部分」或「没取到」日期的行不给数（value、分子、分母为 null）、标 incomplete——
  * 真实复测 2026-10-16：9/18 只取到一部分，花费 8,566（实际 12,179）、ROAS 1.84（实际 2.02）当成了完整的一天
  */
+/**
+ * 只算取全的日子的合计（见 MetricResult.completeTotal）：按日期分组、有行标了 incomplete 时才给。求和、计数类把取全那几行的值加起来；
+ * 比率把取全那几行的分子、分母各自加起来再相除（乘数照旧）；别的（平均、派生、多币种）不给
+ */
+export function completeTotalOf(rt: OntologyRuntime, m: RuntimeMetric, rows: MetricRow[], groupBy: string[], multiCurrency: boolean): (MetricTotal & { days: number }) | undefined {
+  if (!groupBy.includes("date") || multiCurrency || !rows.some((r) => r.incomplete)) return undefined;
+  const ok = rows.filter((r) => !r.incomplete);
+  if (!ok.length) return undefined;
+  const days = new Set(ok.map((r) => String(typeof r.group.date === "object" && r.group.date ? (r.group.date as { id?: unknown }).id : r.group.date))).size;
+  if (m.def.type === "ratio") {
+    if (ok.some((r) => typeof r.numerator !== "number" || typeof r.denominator !== "number")) return undefined;
+    const num = tidy(ok.reduce((a, r) => a + (r.numerator as number), 0));
+    const den = tidy(ok.reduce((a, r) => a + (r.denominator as number), 0));
+    const v = den ? num / den : null;
+    return { value: v !== null && m.def.multiplier ? tidy(v * m.def.multiplier) : v === null ? null : tidy(v), numerator: num, denominator: den, days };
+  }
+  if (m.def.type !== "simple" || !["sum", "count"].includes(String(measureOf(rt, m, m.def.measure ?? "")?.agg ?? "")) || ok.some((r) => typeof r.value !== "number")) return undefined;
+  return { value: tidy(ok.reduce((a, r) => a + (r.value as number), 0)), days };
+}
+
 function markIncompleteRows(rows: MetricRow[], groupBy: string[], grain: Grain | undefined, c: LiveCoverage | undefined): void {
   if (!c || !groupBy.includes("date") || (!c.partialDays?.length && !c.missingDays?.length)) return;
   const g = grain ?? "day";
@@ -1442,6 +1467,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const args = { filters, groupBy, grain, range, tz, signal: input.signal, locale, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   const now = await computeAny(ctx, rt, m, args);
   if (now.fetched.truncated) markIncompleteRows(now.rows, groupBy, grain, now.fetched.coverage);
+  const completeTotal = completeTotalOf(rt, m, now.rows, groupBy, !!now.totals);
   const f = now.fetched;
   const provenance: MetricProvenance = {
     title: def.title,
@@ -1490,6 +1516,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.coverage && f.truncated ? { coverage: f.coverage } : {}),
     rows: now.rows,
     total: now.total,
+    ...(completeTotal ? { completeTotal } : {}),
     ...(now.totals ? { totals: now.totals } : {}),
     ...(now.currency ? { currency: now.currency } : {}),
     ...(now.currencyWarning ? { currencyWarning: now.currencyWarning } : {}),

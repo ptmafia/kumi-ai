@@ -13,7 +13,7 @@ import { ApiError, fail, resource, type Context } from "../store";
 import { pickName } from "./rt-names.ts";
 import { interpolate, translate, type Locale, type Params } from "../../shared/i18n/index.ts";
 import { metricSourceLabel, perspectiveLabel, platformLabel } from "../../shared/ontology/labels.ts";
-import { addDays, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
+import { addDays, relativePhrasesOf, resolvePeriod, weekWordOf, type DateRange, type Period } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { ExprError } from "../../shared/ontology/expr.ts";
 import type { AgentConfig } from "../../shared/types.ts";
@@ -776,6 +776,20 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
+/** 用户说的相对期间里，和这次的具体日期前后差不超过 2 天的那个（预设名）；都对不上返回 null */
+export function saidAsOf(userText: string, range: DateRange, tz: string, weekStart?: "monday" | "sunday"): string | null {
+  const day = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
+  for (const p of relativePhrasesOf(userText)) {
+    try {
+      const r = resolvePeriod(p as Period, tz, Date.now(), weekStart ? { weekStart } : {});
+      if (Math.abs(day(r.from) - day(range.from)) <= 2 && Math.abs(day(r.to) - day(range.to)) <= 2) return p;
+    } catch {
+      // 不认识的说法：跳过
+    }
+  }
+  return null;
+}
+
 /**
  * 本周 / 本月只算到今天：自然周（月）后面那几天还没到，不是没取到（真实复测 r7 q7：卡片和回答写「本周六、周日这次没取到数据」）。
  * 结果里没有这几天的行，卡片对位时那几格是空的——让模型写「还没到」。
@@ -806,6 +820,11 @@ function incompleteDayNotes(res: MetricResult): string[] {
       zh(byDate ? "{days} 只取到一部分（平台没在时限内返回完）：这几天的行没给数（incomplete: partial），不是 0，也不能当完整的一天；回答里不要写这几天的数，写明这几天不完整" : "{days} 只取到一部分（平台没在时限内返回完）：合计偏小，回答里写明", { days: list(c.partialDays) }),
     );
   if (c.missingDays?.length) out.push(zh(byDate ? "{days} 没取到：这几天没有数（incomplete: missing），不是 0；回答里写明" : "{days} 没取到：合计不含这几天，回答里写明", { days: list(c.missingDays) }));
+  // 只算取全的日子的合计（真实复测 r8 q3b：「6 天合计 ROAS 2.73」用的是含只取到一部分的日子的 total）
+  if (res.completeTotal)
+    out.push(
+      zh("total 是整段的合计，含只取到一部分的日子；要说取全的那 {days} 天的合计，用 completeTotal（卡片 $ref 写 #/completeTotal/value），不要把 total 说成这几天的", { days: res.completeTotal.days }),
+    );
   return out;
 }
 
@@ -978,7 +997,20 @@ export function scenarioNamed(rt: OntologyRuntime, text: string): { slug: string
  * 要找的文字本身说的是「主推」（主推商品、本月主推、今月の推し…）、类型没限定或限定的是主推记录 / 它关联的类型：
  * 取今天还在生效的主推记录，返回记录关联的对象（商品）作候选。没有主推记录、也没对上任何对象时返回 null（照常按名称找）
  */
-async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, signal?: AbortSignal) {
+/**
+ * 用户这一轮问的是「同名的几件合起来 / 逐个看」（每个颜色、所有颜色、每一件、各款、加起来、合计；中英日）：主推那件只是其中一件，
+ * 要把同名的几件都算上（真实复测 r6 / r8 q9：「主推那款每个颜色的库存加起来」只算了黑色一件）。「一共 / 总共」单独出现不算（「主推那款一共多少件」只问主推）
+ */
+export function wantsAllVariants(text: string): boolean {
+  const t = text.normalize("NFKC");
+  return (
+    /(每|各)(一)?(个|种|款)?(颜色|顏色|配色|色|款|件|尺码)|(所有|全部)(的)?(颜色|顏色|配色|款|件)|几个(颜色|配色)|加起来|加在一起|合起来|合计|合計|总计|總計/.test(t) ||
+    /\b(each|every|all)\s+(colou?rs?|variants?|versions?|styles?|colorways?)\b|\b(in total|combined|altogether|added up|add up|sum of)\b/i.test(t) ||
+    /各色|全色|色ごと|色別|全カラー|各カラー|すべての色|全部の色|全部で|合わせて/.test(t)
+  );
+}
+
+async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, signal?: AbortSignal, userText?: string) {
   const { featuredObjects, featuredTypes, saysFeatured } = await import("./context/retrieve.ts");
   if (!saysFeatured(params.text)) return null;
   const fts = featuredTypes(rt);
@@ -998,8 +1030,45 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
     return { _oid: String(x.row._oid), type: t.name, typeTitle: t.title, title: String(x.row[t.titleProperty] ?? x.row._key ?? ""), score: 1, matchedBy: "context" as const, mode: (t.origin === "native" ? "stored" : "live") as "stored" | "live", exact: true, detail: detailOf(t, x.row) };
   });
   const one = candidates.length === 1;
-  const res: ResolveResult = { candidates, confident: one, coverage: one ? "full" : "partial", ambiguous: !one, warnings: [] };
   const first = list[0];
+  // 用户问的是同名几件合起来 / 逐个：直接把同名的几件都作为范围给出（不靠说明文字让模型自己去找）。按名称找时已经看到同名几件就用它们，
+  // 记录里写了链接名、按主键直接取的（没看到）按名称找一次——只在用户这样问时才找
+  if (one && wantsAllVariants(`${userText ?? ""} ${params.context ?? ""}`)) {
+    let others = (first.sameName ?? []).map((o) => ({ ...o, type: candidates[0].type }));
+    if (!others.length && candidates[0].title) {
+      const found = await resolveEntity(asUser(ctx), rt, { text: candidates[0].title, type: candidates[0].type, limit: 30, signal }).catch(() => null);
+      others = (found?.candidates ?? []).filter((c) => c.exact && c._oid !== candidates[0]._oid && c.type === candidates[0].type && c.title === candidates[0].title).map((c) => ({ _oid: c._oid, title: c.title, type: c.type, ...(c.detail ? { detail: c.detail } : {}) }));
+    }
+    if (others.length) {
+      const t = rt.types.get(candidates[0].type);
+      const all = [candidates[0], ...others.map((o) => ({ _oid: o._oid, type: o.type, typeTitle: t?.title ?? o.type, title: o.title, score: 1, matchedBy: "name" as const, mode: candidates[0].mode, exact: true, detail: o.detail ?? {} }))];
+      const label = (d?: Record<string, unknown>) => Object.values(d ?? {}).slice(0, 3).join(" · ");
+      const res: ResolveResult = { candidates: all, confident: true, coverage: "full", ambiguous: false, warnings: [] };
+      return {
+        res,
+        scenario: null,
+        trust: resolveTrustOf(rt, "record", first.parts, candidates),
+        out: {
+          text: params.text,
+          candidates: all,
+          coverage: res.coverage,
+          ambiguous: false,
+          confident: true,
+          featured: { record: first.record, cite: first.cite },
+          scope: "same_name",
+          note: zh("用户问的是同名的几件合起来 / 逐个看：范围是同名的全部 {n} 件（candidates 里都列了），不是只算主推那件。按「{dim}」分组算（filters 写这 {n} 件的 _oid：{oids}），合计用 total，逐件的数引用各自那一行；颜色、款式照 candidates 的 detail 写，不要自己起名。回答里写明主推是哪件（按{cite}：{title}（{detail}）），合计含这 {n} 件", {
+            n: all.length,
+            dim: candidates[0].type,
+            oids: all.slice(0, 30).map((c) => c._oid).join("、"),
+            cite: first.cite,
+            title: candidates[0].title,
+            detail: label(candidates[0].detail),
+          }),
+        },
+      };
+    }
+  }
+  const res: ResolveResult = { candidates, confident: one, coverage: one ? "full" : "partial", ambiguous: !one, warnings: [] };
   return {
     res,
     scenario: null,
@@ -1045,9 +1114,9 @@ function sameNameNote(rt: OntologyRuntime, picked: { type: string; title: string
 }
 
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
-export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal } = {}) {
+export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: ResolveArgs, o: { signal?: AbortSignal; userText?: string } = {}) {
   // 「主推商品」「本月主推」「这个月主推的那款」：按团队记下的主推记录直接给出它关联的对象（带链接名、状态、库存），不按名称满库找
-  const direct = await featuredResolve(ctx, rt, params, o.signal).catch((e) => {
+  const direct = await featuredResolve(ctx, rt, params, o.signal, o.userText).catch((e) => {
     if (o.signal?.aborted) throw e;
     return null;
   });
@@ -1065,6 +1134,8 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
   }
   const scenario = res.coverage === "none" && !params.type ? scenarioNamed(rt, params.text) : null;
   const trust: ResolveTrustDetails | null = featured ? resolveTrustOf(rt, "pick", featured.parts, res.candidates) : null;
+  // 同名几件里按主推记录选了一件、用户这一轮问的却是几件合起来 / 逐个：范围是同名的全部几件（见 wantsAllVariants）
+  const sameAll = featured && wantsAllVariants(`${o.userText ?? ""} ${params.context ?? ""}`) ? res.candidates.filter((c) => c.exact && c.type === res.candidates[0].type) : [];
   return {
     res,
     scenario,
@@ -1078,11 +1149,20 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
       ...(scenario ? { scenario } : {}),
       note: scenario
         ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
-        : featured
+        : featured && sameAll.length > 1
+          ? zh("用户问的是同名的几件合起来 / 逐个看：范围是同名的全部 {n} 件（candidates 里都列了），不是只算主推那件。按「{dim}」分组算（filters 写这 {n} 件的 _oid：{oids}），合计用 total，逐件的数引用各自那一行；颜色、款式照 candidates 的 detail 写，不要自己起名。回答里写明主推是哪件（按{cite}：{detail}），合计含这 {n} 件", {
+              n: sameAll.length,
+              dim: res.candidates[0].type,
+              oids: sameAll.slice(0, 30).map((c) => c._oid).join("、"),
+              cite: featured.cite,
+              detail: Object.values(res.candidates[0].detail ?? {}).join(" · "),
+            })
+          : featured
           ? zh("用户说的是主推的那件：按{cite}选了第一个候选（{detail}），只问主推时直接用它的 _oid 算，回答里写明是按这条记录选的", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") }) +
             "；" +
             sameNameNote(rt, res.candidates[0], res.candidates.slice(1).filter((c) => c.exact && c.type === res.candidates[0].type))
           : resolveNote(res),
+      ...(featured && sameAll.length > 1 ? { scope: "same_name" } : {}),
       ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
     },
   };
@@ -1246,7 +1326,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         let scenario: Awaited<ReturnType<typeof resolveResult>>["scenario"] = null;
         let trust: ResolveTrustDetails | null = null;
         try {
-          ({ res, out, scenario, trust } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal }));
+          ({ res, out, scenario, trust } = await resolveResult(toolContext.ctx, r, params, { signal: context.abortSignal, userText: toolContext.userText }));
         } catch (e) {
           explain(e);
         }
@@ -1421,6 +1501,13 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         let trust: ReturnType<typeof metricTrustOf> = null;
         try {
           trust = metricTrustOf(r, out!.metric.name, trace.weekFixed ? "last_week" : (params.period as never), params.filters as Record<string, unknown> | undefined, trace, basisTrust);
+          // 模型传了具体日期：是不是按用户这句话里的相对说法（「最近 30 天」「上周」）换算的——日期和那个预设前后差不超过 2 天才算（真实复测 r8 q3b）
+          // （模型有时把 { from, to } 写成 JSON 字符串传进来：不是预设名就算具体日期）
+          const preset = typeof params.period === "string" && /^(today|yesterday|this_week|last_week|this_month|last_month|last_\d+_days)$/.test(params.period);
+          if (trust && !preset && toolContext.userText) {
+            const said = saidAsOf(toolContext.userText, out!.period, out!.timezone ?? "UTC", r.settings.weekStart);
+            if (said) trust.period.saidAs = said;
+          }
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }

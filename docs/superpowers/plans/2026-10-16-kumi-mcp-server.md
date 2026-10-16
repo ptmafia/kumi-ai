@@ -205,3 +205,11 @@ T2–T7 完成 → T8（真实客户端实测、稳定性对照、文档）
 | R23 | 会话新增的 `source` 列对外 | 只有 `source = "mcp"` 的会话在接口里带 `source`；其余会话的对外形状与以前逐字一致（不多出 `source: null`） | 旧会话迁移的固定样本与前端都按原形状比对；不改现有接口 |
 | R24 | 删除工作空间时的新表 | `oauth_grants` / `oauth_codes` 按 workspaceId 删；`oauth_tokens`、`mcp_confirmations` 经 grant 删；`oauth_clients`、`oauth_requests` 是平台级（不属于工作空间） | 删工作空间不留下能用的令牌；客户端登记跨工作空间共用 |
 
+| R25 | 确认页的语言 | 提交时按三种语言各计划一次，标题 / 说明 / 预览存进 `actions.result.mcp.texts`；确认页按打开的人的语言取 | 提交和确认常是不同语言的界面；计划只读、不执行 |
+| R26 | 确认链接不带工作空间 | 前端在当前工作空间 404 时逐个试自己的其他工作空间；服务端不跨工作空间查 | 不放宽按工作空间隔离的读法 |
+
+## 实测记录（2026-10-16，worktree 生产构建、随机端口、门槛种子 + 假平台）
+
+- `scripts/mcp-conformance.mjs`：16 / 16 通过（SDK 自己走 OAuth；2026-07-28 与 2025-11-25 两种握手；tools / resources / prompts / Skills 扩展；form elicitation 往返；进度；HTTP 错误码）。
+- 真实 Claude Code CLI 2.1.296（隔离的 `CLAUDE_CONFIG_DIR`，测完 logout 并删除）：`claude mcp add --transport http` → `claude mcp login --no-browser` → 客户端元数据地址（CIMD）识别为「Claude Code · 已验证 · 由 claude.ai 提供」→ Playwright 在同意页选工作空间、点「允许」→ 回跳带 iss → CLI「Authenticated」，`claude mcp list` 显示 Connected。
+- `claude -p`（本机已登录的 Claude Code，`--strict-mcp-config` + 临时 MCP 配置与 Elicitation 钩子，不改全局配置）：工具列表里没有 `kumi_confirm_view` / `kumi_confirm_decide`（只给界面的工具对模型不可见）；查数（guide → describe_ontology → compute_metric）正常；中风险写操作走 form elicitation，钩子选「允许」后执行，审计 channel = elicitation_form；高风险写操作走 URL elicitation，钩子「接受」后仍是 awaiting_confirmation，模型被要求绕过确认时没有任何路径能执行；随后在「在 Kumi 里确认」页勾核对、点允许后执行，审计 channel = kumi_page；ask_kumi 一次调用返回结论。

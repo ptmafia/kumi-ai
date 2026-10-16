@@ -83,6 +83,9 @@ test("认平台的规则：问数且点名一个平台才算；标准 Meta 集�
   assert.equal(recognizePlatformNeed("Meta 是什么"), null, "不是问数");
   assert.equal(recognizePlatformNeed("Meta 和 Shopify 上周各花了多少"), null, "两个平台交给模型");
   assert.equal(recognizePlatformNeed("metadata 是什么意思，花了多少"), null, "整词才算");
+  assert.equal(recognizePlatformNeed("分别处理 Meta 和 Google 上 ROAS 低于 1 的广告"), null, "还提到别的平台");
+  assert.equal(recognizePlatformNeed("Meta 和抖音各花了多少"), null);
+  assert.equal(recognizePlatformNeed("上周 Google Ads 花了多少"), "google_ads");
   const def = standardIntegration("meta")!;
   assert.equal(def.slug, "meta-ads");
   assert.deepEqual(def.auth, { type: "bearer" });

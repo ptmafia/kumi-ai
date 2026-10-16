@@ -15,6 +15,10 @@ const PLATFORM_TERMS: [StandardPlatform, RegExp][] = [
   ["ptengine", /ptengine/i],
 ];
 
+/** 别的平台 / 渠道的叫法：同一句里还提到它们时不算「只要一个平台」 */
+// i18n-ignore：按用户的话认平台
+const OTHER_BRANDS = /google|谷歌|グーグル|tiktok|抖音|小红书|快手|微信|淘宝|天猫|京东|拼多多|amazon|亚马逊|bing|yahoo|twitter|(^|[^a-z])x(?![a-z])|linkedin|pinterest|snapchat|youtube|line(?![a-z])|ga4|shopify|ptengine|meta|facebook|instagram/i;
+
 /** 问数的说法：花了多少、ROAS、订单、访问……（只点名平台、不问数的不算） */
 // i18n-ignore：按用户的话认问数
 const DATA_CUE = /花|消耗|费用|成本|多少|几个|几单|几次|ROAS|CPA|CPC|CTR|转化|点击|曝光|展示|预算|订单|销售|卖了|营收|收入|访问|流量|访客|跳出|数据|报表|表现|效果|趋势|对比|排名|最差|最好|spend|cost|how\s+(much|many)|clicks?|impressions?|conversions?|revenue|sales|orders?|traffic|sessions?|visits?|performance|report|いくら|何件|費用|広告費|売上|注文|クリック|表示|訪問|効果|レポート/i;
@@ -24,7 +28,12 @@ export function recognizePlatformNeed(text: string): StandardPlatform | null {
   const t = text.trim();
   if (!t || t.length > 400 || !DATA_CUE.test(t)) return null;
   const hits = PLATFORM_TERMS.filter(([, re]) => re.test(t)).map(([p]) => p);
-  return hits.length === 1 ? hits[0] : null;
+  if (hits.length !== 1) return null;
+  // 还提到了别的平台（「Meta 和 Google」「Meta、抖音」）：不止一个平台的事交给模型
+  const own = PLATFORM_TERMS.find(([p]) => p === hits[0])![1];
+  const rest = t.replace(new RegExp(own.source, "gi"), " ");
+  if (OTHER_BRANDS.test(rest)) return null;
+  return hits[0];
 }
 
 /** 标准动作的显示名与说明（建集成时写进动作；与 integration-creator 参考文件 meta.md 一致） */

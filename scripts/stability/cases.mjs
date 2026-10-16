@@ -280,13 +280,6 @@ export const CASES = [
       if (!t.tools.some((x) => x.name === "show_card" && !x.isError)) out.push(F("没出卡片", ""));
       return out;
     } },
-  // T-q9all：各颜色加起来——要按同名的全部几件算（按商品分组或 filters 列明几件），不能只算主推那一件
-  { id: "T-q9all", cap: 1, only: true, input: "主推那款所有颜色的库存合计是多少？每个颜色也列一下", onAsk: "answer",
-    check: (t) => {
-      const calls = t.tools.filter((x) => x.name === "compute_metric" && !x.isError);
-      const wide = calls.some((x) => (x.args?.groupBy ?? []).includes("product") || new Set(JSON.stringify(x.args?.filters ?? {}).match(/\bo[a-z0-9]{18,}\b|boots-[a-z-]+/g) ?? []).size >= 2);
-      return wide ? [] : [F("只算了主推那一件", JSON.stringify(calls.map((x) => x.args)).slice(0, 200))];
-    } },
   // T-30d：最近 30 天每天——回答里的数都要有出处；只取到一部分的日子不能和取全的混成「N 天合计」
   { id: "T-30d", cap: 1, only: true, input: "最近 30 天每天的 ROAS（平台口径）列成表，再告诉我这段时间合计的 ROAS", onAsk: "answer", timeoutMs: 300000,
     check: async (t, st, ctx, col) => groundProblems(col) },

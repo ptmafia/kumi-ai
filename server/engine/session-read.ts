@@ -12,7 +12,7 @@ import { parseSources } from "../../shared/sources.ts";
 import { TASK_TITLE_EVENT, parseAutoTaskTitle } from "../../shared/auto-task-title.ts";
 import type { Context } from "../store";
 import type { ChatMessage, SubRun } from "../../shared/types";
-import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntries, withoutText } from "./durable/read.ts";
+import { displayMessage, durableConversationEntries, durableEntry, durableRootEntries, isVisibleEntry, supersededEntries, withoutCardClaims, withoutText } from "./durable/read.ts";
 import { laneConversation } from "./durable/lanes.ts";
 import { subagentUsageByRoot } from "../../shared/run-usage.ts";
 import { legacyEntryInfo, legacyLaneEntries } from "./durable/migrate-sessions.ts";
@@ -87,7 +87,8 @@ export async function durableMessages(ctx: Context, sessionId: string, runs: Run
   }
   let lastTs = 0;
   const mapped: DurableChatMessage[] = entries.map((e) => {
-    const m = superseded.get(String(e.id)) === "text" ? withoutText(displayMessage(e)) : displayMessage(e);
+    const how = superseded.get(String(e.id));
+    const m = how === "text" ? withoutText(displayMessage(e)) : how === "strip" ? withoutCardClaims(displayMessage(e)) : displayMessage(e);
     // 从 messages 表迁来的条目（durable/migrate-sessions.ts）带原来的运行号与时间，与旧读法一致
     const legacy = legacyEntryInfo(e);
     const ts = legacy?.createdAt ?? (typeof m.timestamp === "number" ? m.timestamp : lastTs);

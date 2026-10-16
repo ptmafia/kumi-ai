@@ -97,14 +97,15 @@ import {
   type TurnPrelude,
 } from "./extensions.ts";
 import type { KumiRunEvent } from "./events-map.ts";
-import { activeRunId, awaitRun, currentRun, isNudgeText, isRewriteNudgeText, setActiveRun, setConversationRun, signalOf } from "./run-state.ts";
+import { activeRunId, awaitRun, currentRun, isClaimRewriteText, isNudgeText, isRewriteNudgeText, setActiveRun, setConversationRun, signalOf } from "./run-state.ts";
 export { isNudgeText };
 import type { RunMeter } from "../../billing/meter.ts";
 import { kumiSystemPromptExtension } from "./prompt.ts";
 import { subagentTasksExtension } from "./subagent-tasks.ts";
 import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
-import { resendNarration, wrongLanguageNarration } from "./read.ts";
+import { resendNarration, withoutCardClaims, wrongLanguageNarration } from "./read.ts";
+import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
@@ -396,7 +397,9 @@ const toolTasks = new Map<string, TaskId>();
 /** 每个运行最近一次 inbox 的排队项（与本进程 nextRun 队列合在一起发 queue_updated） */
 const lastInbox = new Map<string, { entryId: string; kind: string; text: string }[]>();
 /** 每个运行这一段回答的助手消息（上一次取数之后起，出卡片不算取数）：要求重写的提醒到来时，界面去掉它们的文字 */
-const answerOf = new Map<string, { id: string; calls: boolean; text?: string; hidden?: boolean }[]>();
+const answerOf = new Map<string, { id: string; calls: boolean; text?: string; hidden?: boolean; saved?: Record<string, unknown> }[]>();
+/** 「声称有确认卡」的重写提醒之前的那段回答（运行号 → 条目）：重写稿带元叙述时不用重写稿，重新显示它（删掉声称出卡的那句） */
+const claimOrigOf = new Map<string, { id: string; calls: boolean; text?: string; saved?: Record<string, unknown> }[]>();
 /** 上一条工具结果是要求重发的 show_card 的运行（重发前只有过程话的文字当场去掉） */
 const cardResendOf = new Set<string>();
 /** 已经有任务标题（模型调了 set_task_title，或已发过兜底标题）的运行 */
@@ -472,6 +475,8 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
       if (ev.data.role === "user" && isNudgeText(String(ev.data.content ?? ""))) {
         // 「重写整段回答」的提醒：重写后的回答替换前面的整段，界面当场去掉（带调用的只去掉文字、卡片照旧；门槛 H01；会话详情由 supersededEntries 同样处理）
         if (isRewriteNudgeText(String(ev.data.content ?? ""))) for (const x of answerOf.get(runId) ?? []) emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
+        if (isClaimRewriteText(String(ev.data.content ?? ""))) claimOrigOf.set(runId, answerOf.get(runId) ?? []);
+        else claimOrigOf.delete(runId);
         answerOf.delete(runId);
         cardResendOf.delete(runId);
         continue;
@@ -489,7 +494,17 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
             emit(ctx, runId, "message_hidden", x.calls ? { id: x.id, textOnly: true } : { id: x.id });
           }
         noteTaskTitle(ctx, runId, msg?.content);
-        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls: Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall"), text }]);
+        const calls = Array.isArray(msg?.content) && msg.content.some((b) => b?.type === "toolCall");
+        // 「声称有确认卡」的重写稿还带元叙述（「我上一条说」）：不用它——去掉它，重新显示原回答（只删声称出卡的那句；会话详情由 supersededEntries 同样处理）
+        const orig = claimOrigOf.get(runId);
+        claimOrigOf.delete(runId);
+        if (orig && metaNarration(text)) {
+          emit(ctx, runId, ev.type, ev.data);
+          emit(ctx, runId, "message_hidden", calls ? { id: String(ev.data.id), textOnly: true } : { id: String(ev.data.id) });
+          for (const x of orig) if (x.saved) emit(ctx, runId, "message_saved", { ...x.saved, content: stripCardClaims(String(x.saved.content ?? "")), data: withoutCardClaims(x.saved.data) });
+          continue;
+        }
+        answerOf.set(runId, [...(answerOf.get(runId) ?? []), { id: String(ev.data.id), calls, text, saved: ev.data as Record<string, unknown> }]);
         // 运行保护要求重发卡片后，重发前只有过程话的那段文字当场去掉（卡片照旧；会话详情由 supersededEntries 同样处理，门槛 H01）
         if ((cardResendOf.has(runId) && resendNarration(msg)) || wrongLanguageNarration(msg, runOf(runId)?.guard?.lang)) emit(ctx, runId, "message_hidden", { id: String(ev.data.id), textOnly: true });
       } else {

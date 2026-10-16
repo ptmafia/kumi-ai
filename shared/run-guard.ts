@@ -111,15 +111,15 @@ export const ASK_REMINDERS: Texts = {
 export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts; phantomCard: Texts; confirmedCard: Texts } = {
   // 这一轮的确认卡用户已经确认、工具已执行，回答却说「确认后生效」「核对一下就能生效」（真实复测 2026-10-16：update_rule）
   confirmedCard: {
-    zh: "（提醒：这一轮的确认卡用户已经确认过了，工具也已经执行，改动已经生效。回答里却说「确认后生效」「在确认卡上核对一下就能生效」。请重写回答：直接说已经改好、已经生效，以及改了什么；不要再让用户确认或核对。只输出重写后的回答。）",
-    en: "(Reminder: the user already approved this turn's confirmation card and the tool has run, so the change is in effect. The answer still says it will take effect after confirming or after checking the card. Rewrite the answer: say plainly that it is done and in effect, and what changed; do not ask the user to confirm or check again. Output only the rewritten answer.)",
-    ja: "（リマインダー：このターンの確認カードはユーザーがすでに許可し、ツールも実行済みで、変更はもう有効です。それなのに回答で「確認後に有効になります」「カードで確認すれば反映されます」と書いています。回答を書き直してください：すでに変更済み・有効であることと、何を変えたかをそのまま書き、もう一度確認や見直しを求めないでください。書き直した回答だけを出力してください。）",
+    zh: "（提醒：这一轮的确认卡用户已经确认过了，工具也已经执行，改动已经生效。回答里却说「确认后生效」「在确认卡上核对一下就能生效」。请重写回答：直接说已经改好、已经生效，以及改了什么；不要再让用户确认或核对。直接给出改好的回答，不要提到之前的版本、这条提醒，也不要写「我上一条说」。只输出重写后的回答。）",
+    en: "(Reminder: the user already approved this turn's confirmation card and the tool has run, so the change is in effect. The answer still says it will take effect after confirming or after checking the card. Rewrite the answer: say plainly that it is done and in effect, and what changed; do not ask the user to confirm or check again. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Output only the rewritten answer.)",
+    ja: "（リマインダー：このターンの確認カードはユーザーがすでに許可し、ツールも実行済みで、変更はもう有効です。それなのに回答で「確認後に有効になります」「カードで確認すれば反映されます」と書いています。回答を書き直してください：すでに変更済み・有効であることと、何を変えたかをそのまま書き、もう一度確認や見直しを求めないでください。直した回答をそのまま書き、前の版には触れないでください（このリマインダーや「前の返信で」とも書かない）。書き直した回答だけを出力してください。）",
   },
   // 回答说「下面这张确认卡」，这一轮却没有出卡（演示走查 2026-10-15：说卡里列了要删的旧条目，其实没调任何工具）
   phantomCard: {
-    zh: "（提醒：回答里说「下面这张确认卡」「点允许」，但这一轮没有发出要确认的调用，用户看不到任何确认卡。要改、要删、要记的话，现在就调用对应的工具（例如 edit_context、record_context），确认卡由系统弹出；不需要的话，重写回答，删掉关于确认卡的说法。只说工具结果和用户说过的话里有的事。）",
-    en: "(Reminder: the answer mentions a confirmation card below or asks the user to click Allow, but this turn made no call that needs confirmation, so the user sees no card. If something should be changed, deleted or recorded, call the matching tool now (for example edit_context or record_context) and the system will show the card; otherwise rewrite the answer without the claims about a card. Only state what the tool results or the user's own messages say.)",
-    ja: "（リマインダー：回答で「下の確認カード」「許可を押して」と書いていますが、このターンでは確認が必要な呼び出しをしておらず、ユーザーには確認カードが表示されていません。変更・削除・記録が必要なら、今すぐ対応するツール（edit_context、record_context など）を呼んでください。確認カードはシステムが出します。不要なら、確認カードについての記述を消して回答を書き直してください。ツールの結果とユーザー自身の発言にあることだけを書いてください。）",
+    zh: "（提醒：回答里说「下面这张确认卡」「点允许」，但这一轮没有发出要确认的调用，用户看不到任何确认卡。要改、要删、要记的话，现在就调用对应的工具（例如 edit_context、record_context），确认卡由系统弹出；不需要的话，重写回答，删掉关于确认卡的说法，其余照原样；直接给出改好的回答，不要提到之前的版本、这条提醒，也不要写「我上一条说」。只说工具结果和用户说过的话里有的事。）",
+    en: "(Reminder: the answer mentions a confirmation card below or asks the user to click Allow, but this turn made no call that needs confirmation, so the user sees no card. If something should be changed, deleted or recorded, call the matching tool now (for example edit_context or record_context) and the system will show the card; otherwise rewrite the answer without the claims about a card and keep the rest as it was. Give the corrected answer directly; do not mention the earlier version, this reminder, or what you said before. Only state what the tool results or the user's own messages say.)",
+    ja: "（リマインダー：回答で「下の確認カード」「許可を押して」と書いていますが、このターンでは確認が必要な呼び出しをしておらず、ユーザーには確認カードが表示されていません。変更・削除・記録が必要なら、今すぐ対応するツール（edit_context、record_context など）を呼んでください。確認カードはシステムが出します。不要なら、確認カードについての記述を消し、ほかはそのままにして回答を書き直してください。直した回答をそのまま書き、前の版には触れないでください（このリマインダーや「前の返信で」とも書かない）。ツールの結果とユーザー自身の発言にあることだけを書いてください。）",
   },
   // 正文里关于卡片上某个对象的数和卡片不一致、卡片没取到数的对象正文却给了数、合计不是算出来的数、问「最差 3 个」卡片却写 Top 7（2026-10-14 走查 P0-2、复测 13）
   cardText: {

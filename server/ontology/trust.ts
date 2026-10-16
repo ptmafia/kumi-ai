@@ -1,7 +1,7 @@
 // 「怎么算的」「我替你做了这些选择」的服务端一半（feat/trust-explain）：从 compute_metric / resolve_entity 的参数、
 // 本体定义与这次实际做的替换（主推记录、自然周、口径）确定地写出工具结果的 details（只给界面，不进模型上下文）。
 // 模型看到的结果文字不变：tests/trust-model-visible.test.ts 锁住改动前后逐字一致。
-import { baseMeasures, depsOf, dimensionTitle, type MetricTrace } from "./metrics.ts";
+import { baseMeasures, depsOf, dimensionTitle, dimensionValueLabel, type MetricTrace } from "./metrics.ts";
 import { measureOf, type OntologyRuntime, type RuntimeMetric, type RuntimeType } from "./runtime.ts";
 import { filterValueList, type MetricTrustDetails, type ResolveTrustDetails, type TrustBasis, type TrustFeatured, type TrustFormula, type TrustObject, type TrustRecord, type TrustSample } from "../../shared/ontology/trust.ts";
 import type { DateRange } from "../../shared/ontology/time.ts";
@@ -66,7 +66,9 @@ export function metricTrustOf(
   if (!m) return null;
   const onType = baseMeasures(rt, m)[0]?.onType;
   const filters = trace.compute.filters ?? given ?? {};
-  const list = Object.entries(filters).map(([key, v]) => ({ key, title: key === "segment" || !onType ? key : dimensionTitle(rt, onType, key), values: filterValues(v) }));
+  // 维度值写业务名（选项的 label：平台「meta」→「Meta」）；对象编号在出处里另换成名字
+  const label = (key: string, x: string) => (key === "segment" || !onType ? x : dimensionValueLabel(rt, onType, key, x));
+  const list = Object.entries(filters).map(([key, v]) => ({ key, title: key === "segment" || !onType ? key : dimensionTitle(rt, onType, key), values: filterValues(v).map((x) => label(key, x)) }));
   const formula = formulaOf(rt, m);
   return {
     kind: "metric_trust",

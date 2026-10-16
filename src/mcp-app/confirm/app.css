@@ -1,0 +1,22 @@
+/* MCP Apps 确认卡的样式：与应用本体同一套 tokens 与基础样式，构建时内联进单文件 HTML。只扫 src 下的源码生成用到的类。 */
+@import "tailwindcss" source("../..");
+@import "tw-animate-css";
+@import "../../styles/tokens.css";
+@import "../../styles/tokens-dark.css";
+@import "../../styles/base.css";
+
+/* 卡片嵌在宿主的对话里：高度跟内容走（宿主按 size-changed 调 iframe 高度），底色透明融进宿主 */
+html,
+body,
+#root {
+  height: auto;
+}
+body {
+  background: transparent;
+}
+/* 外链图片不显示：卡片不连任何外部地址（CSP 全空），Kumi 的图片代理要登录 Cookie，在宿主里拿不到 */
+img[src^="http:"],
+img[src^="https:"],
+img[src^="//"] {
+  display: none;
+}

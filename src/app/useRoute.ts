@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { isLeaveBlocked, requestLeave } from "./leaveGuard";
-import { parseHash, toHash, type Route } from "./routes";
+import { parseLocation, toHash, type Route } from "./routes";
 
 /** 读取当前路由；如果地址不是规范形式（旧链接、多余的斜杠等），用 replaceState 就地改写，不留下历史记录。 */
 function readRoute(): Route {
-  const route = parseHash(location.hash);
+  const route = parseLocation(location.pathname, location.search, location.hash);
   const canonical = toHash(route);
-  if (location.hash !== canonical) history.replaceState(null, "", canonical);
+  // 按路径的页面（同意页、确认页）没有 hash：不改写地址（replaceState("") 会把路径上的查询串也带走）
+  if (canonical && location.hash !== canonical) history.replaceState(null, "", canonical);
   return route;
 }
 

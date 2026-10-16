@@ -4,6 +4,8 @@ import { Toaster, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthPage } from "@/features/auth/AuthPage";
 import { InvitePage } from "@/features/auth/InvitePage";
+import { ConsentPage } from "@/features/oauth/ConsentPage";
+import { ConfirmPage } from "@/features/mcp-confirm/ConfirmPage";
 import { emitAppEvent, onAppEvent } from "@/lib/appEvents";
 import { UPDATE_TEXT } from "@/lib/appVersion";
 import { ReauthDialog } from "./ReauthDialog";
@@ -81,6 +83,16 @@ function Kumi({ route }: { route: Route }) {
         />
         <Toaster />
       </>
+    );
+
+  // 外部 AI 客户端连接 Kumi 的同意页、「在 Kumi 里确认」页（MCP 服务端设计 §4.6、§7.4）：要登录（没登录时上面先显示登录页，
+  // 登录后地址不变、回到这一页），但在外壳外面整页显示——不让侧栏、通知分散注意力，也不经过离开拦截
+  if (route.name === "oauthConsent" || route.name === "mcpConfirm")
+    return (
+      <TooltipProvider>
+        {route.name === "oauthConsent" ? <ConsentPage key={route.req} req={route.req} /> : <ConfirmPage key={route.actionId} actionId={route.actionId} data={state.data} />}
+        <Toaster />
+      </TooltipProvider>
     );
 
   return (

@@ -11,7 +11,8 @@
 export const CONNECTION_TABS = ["integrations", "skills", "mcp", "agents"] as const;
 export type ConnectionTab = (typeof CONNECTION_TABS)[number];
 // 顺序即设置页左侧导航的顺序（计费设计 7.2：套餐与账单、用量排在成员后面；单一主助手效果图 10：Kumi 助手在最前）
-export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "publish", "sharing", "audit", "data", "personalization"] as const;
+// connected-apps：外部 AI 客户端（Claude、ChatGPT、Cursor……）经 MCP 连接 Kumi 的授权，所有角色都有（MCP 服务端设计 §4.7）
+export const SETTINGS_TABS = ["assistant", "models", "members", "billing", "usage", "api-keys", "connected-apps", "publish", "sharing", "audit", "data", "personalization"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 export const APP_TABS = ["discover", "mine", "installed"] as const;
 export const EVAL_TABS = ["overview", "runs", "sets"] as const;
@@ -88,7 +89,13 @@ export type Route =
   /** 空间内分享链接（登录后打开，获得查看权限后跳到资产） */
   | { name: "link"; token: string }
   /** 公开分享链接（无需登录、只读） */
-  | { name: "publicLink"; token: string };
+  | { name: "publicLink"; token: string }
+  /**
+   * 外部 AI 客户端连接 Kumi 的同意页（MCP 服务端设计 §4.6）与「在 Kumi 里确认」页（§7.4）：服务端在路径 /oauth/consent?req=… 与
+   * /confirm/<actionId> 上返回 SPA（带防嵌入头），不在 hash 里——parseLocation 在 hash 为空时按路径解析，toHash 给空串（规范化不冲掉它们）
+   */
+  | { name: "oauthConsent"; req: string }
+  | { name: "mcpConfirm"; actionId: string };
 
 const HOME: Route = { name: "home" };
 
@@ -170,7 +177,29 @@ export function toHash(r: Route): string {
       return `#/l/${e(r.token)}`;
     case "publicLink":
       return `#/s/${e(r.token)}`;
+    // 按路径的页面：地址在路径上，hash 留空
+    case "oauthConsent":
+    case "mcpConfirm":
+      return "";
   }
+}
+
+/**
+ * 当前地址 → 路由：hash 有内容时按 hash（应用里的全部页面）；hash 为空时看路径——同意页 /oauth/consent?req=… 与确认页 /confirm/<id>
+ * 是服务端在这两个路径上返回的 SPA。其余路径一律按 hash（通常是首页）。
+ */
+export function parseLocation(pathname: string, search: string, hash: string): Route {
+  const h = hash.replace(/^#/, "");
+  if (h === "" || h === "/") {
+    const path = pathname.replace(/\/+$/, "");
+    if (path === "/oauth/consent") {
+      const req = new URLSearchParams(search).get("req")?.trim();
+      if (req && /^[A-Za-z0-9_-]{1,100}$/.test(req)) return { name: "oauthConsent", req };
+    }
+    const m = /^\/confirm\/([A-Za-z0-9_-]{1,100})$/.exec(path);
+    if (m) return { name: "mcpConfirm", actionId: m[1] };
+  }
+  return parseHash(hash);
 }
 
 /** 旧版 navigate(view, id) 与旧 hash "#view/id" → 新路由。 */

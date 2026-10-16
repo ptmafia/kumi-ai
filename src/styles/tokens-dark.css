@@ -1,0 +1,42 @@
+/*
+ * 暗色取值（docs/design-system.md §10 的方向：暖炭底 + 米白文字，品牌蓝提亮一档，状态色低明度底、高明度字）。
+ * 应用本体还没有暗色；目前只有 MCP Apps 确认卡（src/mcp-app/confirm/app.css 引入）跟随宿主的暗色主题时用它。
+ * 单独一个文件、不放进 tokens.css：标志素材（scripts/brand/gen-brand.mjs）与应用模板主题（scripts/gen-builtin-skills.mjs）
+ * 都从 tokens.css 里按变量名取色，混进暗色取值会把浅色覆盖掉。色值字面量只允许出现在 tokens.css 与这里（design-lint 规则 1）。
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1d1c1a;
+  --surface: #252421;
+  --surface-2: #2d2b27;
+  --selected: #3b3832;
+  --hover: #312f2a;
+  --border-strong: #4a463e;
+  --border-soft: #3b3832;
+  --divider: #322f2a;
+  --ink: #ede9e2;
+  --ink-2: #cdc6bb;
+  --ink-3: #a9a195;
+  --ink-4: #8e867a;
+  --ink-inverse: #1d1c1a;
+  --accent-ink: #93a6f2;
+  --accent-soft: #2b3254;
+  --accent-ring: rgb(147 166 242 / 0.3);
+  --user-bubble: #34312c;
+  --overlay: rgb(0 0 0 / 0.5);
+  --ok-bg: #20352a;
+  --ok-fg: #93cca2;
+  --ok-mark: #84b391;
+  --warn-bg: #3b2f1b;
+  --warn-fg: #e6bb72;
+  --warn-border: #5b4827;
+  --warn-surface: #2a241a;
+  --err-bg: #3e2521;
+  --err-fg: #f1a397;
+  --err-border: #5d342c;
+  --err-surface: #2e201d;
+  --neutral-bg: #35322d;
+  --neutral-fg: #c1b9ad;
+  --info-bg: #2b3254;
+  --info-fg: #adbcf6;
+}

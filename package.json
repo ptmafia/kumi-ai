@@ -15,6 +15,7 @@
     "test:pg": "TEST_DB=pg DB_SMOKE=1 node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:all": "npm test && npm run test:pg",
     "check": "tsc --noEmit",
+    "build:mcp-app": "node --import tsx scripts/build-mcp-app.mjs",
     "gen:skills": "node scripts/gen-builtin-skills.mjs",
     "gen:brand": "node scripts/brand/gen-brand.mjs",
     "gen:notices": "node scripts/gen-third-party-notices.mjs",

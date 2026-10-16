@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { readableKey } from "../../../shared/human-text.ts";
 import { AlertTriangle, ChevronDown, ChevronRight, Pencil, Plus } from "lucide-react";
 import { PreviewPanel } from "../cards/PreviewPanel";
@@ -57,6 +57,9 @@ export function approvalNoticeText(notice: NonNullable<PendingApproval["notice"]
     : t("这次对话读到了外部内容（连接的服务、上传的文件或代码执行的结果）。为防止里面夹带的指令悄悄改动记忆，保存前请看一眼内容。");
 }
 
+/** 自定义按钮区（renderDecision）拿到的东西：决定、进行中的是哪个、主按钮该写什么、是否被拦下 */
+export type ApprovalDecisionApi = { decide: (approved: boolean) => Promise<void>; busy: null | "allow" | "deny"; allowLabel: string; blocked: boolean };
+
 function timeoutText(seconds: number) {
   return seconds < 120 ? t("{n} 秒内未处理将自动拒绝", { n: seconds }) : t("{n} 分钟内未处理将自动拒绝", { n: Math.round(seconds / 60) });
 }
@@ -77,6 +80,8 @@ export function ApprovalCard({
   autoApproveNote,
   answerer = "Kumi",
   onDecide,
+  renderDecision,
+  footer,
 }: {
   approval: PendingApproval;
   /** 子 Agent 转发来的审批：子 Agent 的名字；本会话 Agent 自己的调用为 null */
@@ -95,7 +100,14 @@ export function ApprovalCard({
   autoApproveNote?: string;
   /** 回答者名：理由「会一并告诉 Kumi」（UX 审查 #24） */
   answerer?: string;
-  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean }) => Promise<void>;
+  onDecide: (d: { approved: boolean; reason: string; alwaysAllow: boolean; buildScope?: boolean; args?: Record<string, unknown> }) => Promise<void>;
+  /**
+   * 可选：换掉右下角的「拒绝 / 允许」按钮（在 Kumi 里确认页的高风险两步、MCP Apps 确认卡）。不传时外观与行为不变。
+   * 理由、修改、过期说明仍由卡片自己画。
+   */
+  renderDecision?: (api: ApprovalDecisionApi) => ReactNode;
+  /** 可选：换掉整块处理区（理由、选项与按钮），例如确认卡上没有确认权限时只给「在 Kumi 里确认」。不传时不变 */
+  footer?: ReactNode;
 }) {
   // 认不出的工具（MCP、自定义工具，稳定性反馈 I10）：标题是人话（标识符转成可读文字），参数收进「查看详情」，不默认摊开原始参数
   const name = readableKey(rawName);
@@ -126,6 +138,7 @@ export function ApprovalCard({
   const summaryTitle = !!summary && summary.title !== name;
   const summaryBox = !!summary && (summaryTitle || (!panel && (summary.facts.length > 0 || summary.code.length > 0)));
 
+  const allowLabel = retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"));
   const decide = async (approved: boolean) => {
     setBusy(approved ? "allow" : "deny");
     try {
@@ -247,7 +260,9 @@ export function ApprovalCard({
       ) : (
         paramsView
       )}
-      {waitingFor ? (
+      {footer !== undefined ? (
+        footer
+      ) : waitingFor ? (
         <p data-approval-waiting className="m-0 text-caption text-ink-3">
           {t("等待 {name} 确认", { name: waitingFor })}
         </p>
@@ -309,16 +324,20 @@ export function ApprovalCard({
                 <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
               )}
             </div>
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
-                {busy === "deny" && <Spinner label={t("处理中…")} />}
-                {t("拒绝")}
-              </Button>
-              <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
-                {busy === "allow" && <Spinner label={t("处理中…")} />}
-                {retry ? t("确认再执行一次") : changed ? (summary?.confirmEdited ?? t("修改后执行")) : buildOffer && buildAll ? t("允许构建命令") : (summary?.confirm ?? t("允许执行"))}
-              </Button>
-            </div>
+            {renderDecision ? (
+              renderDecision({ decide, busy, allowLabel, blocked: !!summary?.blocked && !retry })
+            ) : (
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => void decide(false)}>
+                  {busy === "deny" && <Spinner label={t("处理中…")} />}
+                  {t("拒绝")}
+                </Button>
+                <Button size="sm" disabled={!!busy || (!!summary?.blocked && !retry)} onClick={() => void decide(true)} data-approval-allow>
+                  {busy === "allow" && <Spinner label={t("处理中…")} />}
+                  {allowLabel}
+                </Button>
+              </div>
+            )}
           </div>
         </>
       ) : (

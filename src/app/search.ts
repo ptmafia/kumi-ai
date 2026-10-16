@@ -42,6 +42,7 @@ const SETTING_KEYWORDS: Record<SettingsTab, () => string> = {
   billing: () => t("search::套餐 升级 付款 发票 账单 积分 席位"),
   usage: () => t("search::用量 积分 消耗 tokens"),
   "api-keys": () => t("search::密钥 令牌 外部系统 调用"),
+  "connected-apps": () => t("search::MCP Claude ChatGPT Cursor Codex 外部客户端 授权 断开连接"),
   publish: () => t("search::应用 发布"),
   sharing: () => t("search::公开链接 分享链接"),
   audit: () => t("search::日志 记录 导出"),

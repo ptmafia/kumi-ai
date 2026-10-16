@@ -45,6 +45,8 @@ export type MetricTrustDetails = {
     weekStart: "monday" | "sunday";
     /** 用户说「上周」、模型传了最近 7 天：已改成上一个自然周 */
     weekFixed?: true;
+    /** 模型传的是具体日期、是按用户这句话里的相对说法换算的（预设名，例如 last_30_days；日期和那个预设前后差不超过 2 天） */
+    saidAs?: string;
     /** 时区从哪来：指标定义 / 本体设置 / 没设置（UTC） */
     tzSource: "metric" | "ontology" | "default";
   };
@@ -323,6 +325,8 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     // 照最终的日期写，说法按前面那个预设。日期不重叠的是另一次计算（真实复测 r7 q10：「上上周」写成 9/28–10/4，前面「上周」10/5–10/11
     // 那次的「按「上周（自然周）」」不能挪过来）——具体日期本来就不算替用户做的选择
     let arg = trust.period.arg;
+    // 模型按用户说的相对期间（「最近 30 天」）自己换算成了具体日期：照这次的日期写，说法按用户那种叫法（真实复测 r8 q3b）
+    if (!periodIsChoice(arg) && periodIsChoice(trust.period.saidAs)) arg = trust.period.saidAs;
     if (!periodIsChoice(arg) && !trust.period.weekFixed && isObj(value.period)) {
       const name = value.metric?.name;
       const from = String(value.period.from ?? "");

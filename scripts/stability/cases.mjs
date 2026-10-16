@@ -270,6 +270,19 @@ export const CASES = [
       if (/(本周|这周)[^。\n]{0,12}(周六|周日|周末)[^。\n]{0,8}没取到/.test(s)) out.push(F("未来的日子说成没取到", s.slice(0, 160)));
       return out;
     } },
+  // 真实复测 r8 的触发用例（only）
+  // T-weektotal：两周每天对比再加一行整周——汇总行（行名不叫「合计」）不该被当对象行退回；最后要出一张表
+  { id: "T-weektotal", cap: 1, only: true, input: "用一张表对比上周和上上周每天的 ROAS，最后一行写整周的 ROAS", onAsk: "answer", timeoutMs: 240000,
+    check: (t) => {
+      const out = [];
+      const refused = t.tools.filter((x) => x.name === "show_card" && x.isError && /只有汇总行才引用 total|引用了分组结果的合计/.test(String(x.resultText ?? "")));
+      if (refused.length) out.push(F("汇总行被当对象行退回", String(refused[0].resultText ?? "").slice(0, 160)));
+      if (!t.tools.some((x) => x.name === "show_card" && !x.isError)) out.push(F("没出卡片", ""));
+      return out;
+    } },
+  // T-30d：最近 30 天每天——回答里的数都要有出处；只取到一部分的日子不能和取全的混成「N 天合计」
+  { id: "T-30d", cap: 1, only: true, input: "最近 30 天每天的 ROAS（平台口径）列成表，再告诉我这段时间合计的 ROAS", onAsk: "answer", timeoutMs: 300000,
+    check: async (t, st, ctx, col) => groundProblems(col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

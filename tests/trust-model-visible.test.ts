@@ -472,15 +472,16 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
 });
 
 // ---------------------------------------------------------------- 真实复测 r6 q9：「主推那款每个颜色的库存加起来」
+// 用户这句话没说「每个颜色 / 加起来」时（说了的见下面 r8）：照旧只给主推那件，说明里提醒同名可能还有别的几件
 test("真实复测 r6 q9：resolve_entity 按主推记录（写了链接名）认出一件：说明里写同名可能还有其他颜色，问各颜色 / 加起来时先按名称找全、按商品分组", async () => {
-  const { seen } = await runScript("主推那款每个颜色的库存加起来一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款每个颜色的库存加起来一共多少件？" } })]);
+  const { seen } = await runScript("主推那款的库存一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款的库存一共多少件？" } })]);
   const note = jsonOf(seen[0].content).note as string;
   assert.match(note, /直接用它的 _oid 算/);
   assert.match(note, /同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 \/ 所有颜色 \/ 每一件 \/ 加起来」时，先用 resolve_entity 按名称「\[Regina Pro\][^」]*」把同名的几件找全，再按「product」分组算/);
 });
 
 test("真实复测 r6 q9：同名几件里按主推记录选了一件（这时同名的几件都在手上）：说明里列出其余几件和它们的 _oid，问各颜色时按商品分组算合计", async () => {
-  const { seen } = await runScript(`主推的「${REGINA}」每个颜色加起来多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推的「${REGINA}」每个颜色加起来多少件？` } })]);
+  const { seen } = await runScript(`主推的「${REGINA}」还有多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推的「${REGINA}」还有多少件？` } })]);
   const v = jsonOf(seen[0].content);
   const others = (v.candidates as any[]).slice(1).filter((c) => c.exact);
   assert.ok(others.length >= 2, JSON.stringify(v.candidates.map((c: any) => c.detail)));
@@ -552,4 +553,51 @@ test("真实复测 r7 q7：本周只算到今天——说明里写后面几天�
   const sevenDays = Math.round((Date.parse(v.period.to) - Date.parse(v.period.from)) / 86_400_000) + 1 === 7;
   if (sevenDays) assert.doesNotMatch(notes, /还没到/);
   else assert.match(notes, /本周还没过完：只算到 \d+\/\d+，\d+\/\d+–\d+\/\d+ 还没到（不是没取到）/);
+});
+
+// ---------------------------------------------------------------- 真实复测 r8
+const sameNameOids = async () => {
+  const { objectId } = await import("../shared/ontology/ids.ts");
+  return ["boots-reginapro-black", "boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"].map((h) => objectId(ws, "product", h));
+};
+
+test("真实复测 r8 q9：用户问「每个颜色的库存加起来」、resolve_entity 按主推记录认出一件——这一轮的范围直接给同名的全部几件，说明写按商品分组、filters 写这几件", async () => {
+  const q = "主推那款每个颜色的库存加起来一共多少件？";
+  const { seen, details } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: "主推商品", context: q } })]);
+  const v = jsonOf(seen[0].content);
+  const oids = await sameNameOids();
+  assert.deepEqual(new Set((v.candidates as any[]).map((c) => c._oid)), new Set(oids));
+  assert.equal(v.scope, "same_name");
+  assert.match(v.note, /范围是同名的全部 4 件/);
+  assert.match(v.note, /按「product」分组算/);
+  for (const o of oids) assert.ok(v.note.includes(o), `说明里有 ${o}`);
+  assert.match(v.note, /不要自己起名/);
+  assert.ok(details.c0, "details 照旧记了按哪条记录认的");
+});
+
+test("真实复测 r8 q9：按名称找同名几件、用户问各颜色合计——范围同样是全部几件；只问主推那件（「一共多少件」）时不变", async () => {
+  const q = `主推的「${REGINA}」每个颜色加起来多少件？`;
+  const { seen } = await runScript(q, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: q } })]);
+  const v = jsonOf(seen[0].content);
+  assert.equal(v.scope, "same_name");
+  assert.match(v.note, /范围是同名的全部 4 件/);
+  const plain = await runScript("主推那款一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款一共多少件？" } })]);
+  const pv = jsonOf(plain.seen[0].content);
+  assert.equal(pv.scope, undefined);
+  assert.equal(pv.candidates.length, 1);
+});
+
+test("真实复测 r8 q3b：用户说「最近 30 天」、模型传了换算好的具体日期——details 记下按「最近 30 天」换算的，「我替你做了这些选择」里列出来", async () => {
+  const { resolvePeriod } = await import("../shared/ontology/time.ts");
+  const p = resolvePeriod("last_30_days", "Asia/Shanghai");
+  const q = "最近 30 天每天的 ROAS 是多少？";
+  const { seen, details } = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: { from: p.from, to: p.to }, groupBy: ["date"], grain: "day" } })]);
+  const d = details.c0;
+  assert.equal(d?.period?.saidAs, "last_30_days", JSON.stringify(d?.period));
+  const periods = assumptionsOf([{ id: "c0", tool: "compute_metric", args: { metric: "platform_roas", period: { from: p.from, to: p.to } }, result: seen[0].content, details: d, ok: true }] as never).filter((a: any) => a.kind === "period") as any[];
+  assert.equal(periods.length, 1);
+  assert.equal(periods[0].arg, "last_30_days");
+  // 用户没说相对期间：不记
+  const plain = await runScript("9 月每天的 ROAS 是多少？", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: SEP, groupBy: ["date"], grain: "day" } })]);
+  assert.equal(plain.details.c0?.period?.saidAs, undefined);
 });

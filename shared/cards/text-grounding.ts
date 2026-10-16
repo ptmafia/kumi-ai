@@ -133,6 +133,7 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
   };
   one(v.total);
   if (obj(v.topTotal)) one(v.topTotal);
+  if (obj(v.completeTotal)) one(v.completeTotal);
   if (Array.isArray(v.rows)) for (const r of v.rows) one(r);
   if (Array.isArray(v.totals)) for (const r of v.totals) one(r);
   return out;

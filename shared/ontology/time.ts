@@ -97,6 +97,24 @@ export function weekWordOf(text: string): "last_week" | "this_week" | null {
 }
 
 /**
+ * 用户这句话里说到的相对期间（最近 N 天、上周、本周、本月；中英日），按出现的先后。模型传了具体日期时，用来认出它是按用户的哪种说法换算的
+ *（真实复测 r8 q3b：用户说「最近 30 天」，模型传了 9/17–10/16，「我替你做的选择」里没列出来）
+ */
+export function relativePhrasesOf(text: string): string[] {
+  const t = String(text ?? "").normalize("NFKC");
+  const out: { at: number; p: string }[] = [];
+  for (const m of t.matchAll(/(?:最近|过去|過去|近|直近)\s*(\d{1,3})\s*(?:天|日)|\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/gi)) out.push({ at: m.index ?? 0, p: `last_${m[1] ?? m[2]}_days` });
+  const add = (re: RegExp, p: string) => {
+    const m = re.exec(t);
+    if (m) out.push({ at: m.index, p });
+  };
+  add(/上一?(个)?(周|星期|礼拜)|上週|\blast week\b|\bprevious week\b|先週/i, "last_week");
+  add(/本周|这周|這週|本星期|这个星期|这礼拜|\bthis week\b|今週/i, "this_week");
+  add(/本月|这个月|這個月|\bthis month\b|今月/i, "this_month");
+  return [...new Set(out.sort((a, b) => a.at - b.at).map((x) => x.p))];
+}
+
+/**
  * 期间 → 具体日期范围。预设按 tz 的「今天」算：last_N_days 不含今天；this_week / this_month 到今天为止。
  * 不合法（日期写错、开始晚于结束、超过 MAX_PERIOD_DAYS 天、不认识的预设）抛 ExprError（调用方转 400）。
  */

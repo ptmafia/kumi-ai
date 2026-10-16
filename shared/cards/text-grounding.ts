@@ -71,6 +71,8 @@ function matches(q: Quantity, n: number): boolean {
   // 整百、整千的数（「约 2,600」「1,300 件左右」）按它自己的精度比：末尾几个 0 就是取整到哪一位
   const zeros = q.decimals ? 0 : (/(0+)$/.exec(q.raw.replace(/[^\d]/g, ""))?.[1].length ?? 0);
   const step = unit * 10 ** -q.decimals * (zeros >= 2 ? 10 ** zeros : 1);
+  // 出处里也写成「120 万」时，取到的数是 120：按单位前的那个数比
+  if (unit > 1 && Math.abs(n - q.value / unit) <= (10 ** -q.decimals / 2) * 1.0001) return true;
   const cands = q.percent ? [n, n * 100] : [n, Math.abs(n)];
   return cands.some((c) => {
     if (Math.abs(c - q.value) <= (step / 2) * 1.0001) return true;
@@ -100,7 +102,9 @@ function derived(q: Quantity, pool: readonly number[]): boolean {
 export function ungroundedNumbers(text: string, pool: readonly number[], headline: readonly number[] = pool): UngroundedNumber[] {
   if (!pool.length) return [];
   const uniq = [...new Set(pool.filter((x) => Number.isFinite(x)))];
-  const heads = [...new Set(headline.filter((x) => Number.isFinite(x)))];
+  // 换算用的数：headline；出处池本身不大（≤ 80 个数）时全部都算——几个取到的数相除、相减是正常的简单换算（转化价值 ÷ 花费）。
+  // 池子大（几百个款式明细）时两两组合几乎能凑出任何数，只用 headline，不然自己加总的错数也会被「凑」过去（真实复测 r5 q4b）
+  const heads = uniq.length <= 80 ? uniq : [...new Set(headline.filter((x) => Number.isFinite(x)))];
   const out: UngroundedNumber[] = [];
   for (const sentence of sentences(text)) {
     // 写明是之前对话里的数（「10/15 那次对话里查到的」）：按出处说清楚了，不算
@@ -134,10 +138,11 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
 export type PoolEntry = { role: "user" | "tool"; tool?: string; text?: string; value?: unknown; details?: unknown };
 const NOT_SOURCES = new Set(["show_card", "set_task_title"]);
 
-/** 出处池：所有数（直接对照用）与 headline 数（换算用：算出来的值、合计、分子分母，用户说的数） */
-export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; heads: number[] } {
+/** 出处池：所有数（直接对照用）、headline 数（换算用：算出来的值、合计、分子分母，用户说的数）、有几个工具结果收了进来（0 = 没取过数，不判断） */
+export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; heads: number[]; tools: number } {
   const pool: number[] = [];
   const heads: number[] = [];
+  let tools = 0;
   for (const e of entries) {
     if (e.role === "user") {
       const before = pool.length;
@@ -146,6 +151,7 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
       continue;
     }
     if (e.tool && NOT_SOURCES.has(e.tool)) continue;
+    tools++;
     let v = e.value;
     if (v === undefined && typeof e.text === "string") {
       const t = e.text.replace(/^\[step:[^\]]+\]\s*/, "");
@@ -160,5 +166,5 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
     headlineNumbers(v, heads);
     if (e.details !== undefined) collectNumbers(e.details, pool);
   }
-  return { pool, heads };
+  return { pool, heads, tools };
 }

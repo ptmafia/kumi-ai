@@ -142,7 +142,7 @@ export type LoopGuardState = {
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
   /** 出处池（这次请求的上下文里全部工具结果与用户说的话里的数；transform_context 时算好，核对正文数字用） */
-  numbers?: { pool: number[]; heads: number[] };
+  numbers?: { pool: number[]; heads: number[]; tools: number };
   /** 正文数字找不到出处，补过一轮重写（单独一次，不占 toolNudged 的那一次） */
   groundNudged?: boolean;
   /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
@@ -644,10 +644,11 @@ export function saysWillUseTool(text: string, available: ReadonlySet<string>): b
 
 /** 这次运行里模型可用的工具名（交互卡片按可用性，其余按登记的标签） */
 /** 每条消息收进出处池的数（按消息对象缓存：每次请求只算新加的消息） */
-const poolCache = new WeakMap<object, { pool: number[]; heads: number[] }>();
-function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[] } {
+const poolCache = new WeakMap<object, { pool: number[]; heads: number[]; tools: number }>();
+function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; tools: number } {
   const pool: number[] = [];
   const heads: number[] = [];
+  let tools = 0;
   for (const m of messages) {
     if (!m || typeof m !== "object" || (m.role !== "user" && m.role !== "toolResult")) continue;
     let got = poolCache.get(m);
@@ -656,19 +657,21 @@ function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[] } {
       // 运行保护自己的提醒、往期对话参考不算出处
       const entry: PoolEntry | null =
         m.role === "user" ? (/^<(chat_history|asset_hints|ontology_hint)>/.test(text.trim()) || REMINDER_TEXTS.has(text.trim()) || isCountReminder(text) ? null : { role: "user", text }) : { role: "tool", tool: (m as { toolName?: string }).toolName, text, details: (m as { details?: unknown }).details };
-      got = entry ? numberPool([entry]) : { pool: [], heads: [] };
+      got = entry ? numberPool([entry]) : { pool: [], heads: [], tools: 0 };
       poolCache.set(m, got);
     }
     pool.push(...got.pool);
     heads.push(...got.heads);
+    tools += got.tools;
   }
-  return { pool, heads };
+  return { pool, heads, tools };
 }
 
 /** 正文里明显没有出处的数（shared/cards/text-grounding.ts）；这次没取过数时不判断 */
 export function ungroundedOfRun(rec: RunRecord, answer: string): string[] {
   const n = guardOf(rec).numbers;
-  if (!n?.pool.length) return [];
+  // 没取过数（上下文里没有一个工具结果）：回答的数来自别处（用户贴的、前面说过的），不判断
+  if (!n?.tools || !n.pool.length) return [];
   return ungroundedNumbers(humanText(answer), n.pool, n.heads).map((x) => x.raw);
 }
 

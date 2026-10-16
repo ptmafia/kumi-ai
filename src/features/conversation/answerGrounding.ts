@@ -5,7 +5,7 @@ import { humanText } from "../../../shared/human-text.ts";
 import { turnStepsInOrder } from "./workLayout";
 import type { Turn } from "./types";
 
-export type NumberPool = { pool: number[]; heads: number[] };
+export type NumberPool = { pool: number[]; heads: number[]; tools: number };
 
 /** 每一步收进出处池的数：按步骤编号 + 状态 + 结果长度缓存（流式更新时每次重建 turns，不重新解析每个工具结果） */
 const cache = new Map<string, NumberPool>();
@@ -23,9 +23,11 @@ export function poolsByTurn(turns: readonly Turn[]): Map<string, NumberPool> {
   const out = new Map<string, NumberPool>();
   const pool: number[] = [];
   const heads: number[] = [];
+  let tools = 0;
   const add = (n: NumberPool) => {
     for (const x of n.pool) pool.push(x);
     for (const x of n.heads) heads.push(x);
+    tools += n.tools;
   };
   for (const t of turns) {
     if (t.user?.text) add(stepPool({ role: "user", text: t.user.text }, `u:${t.user.id}:${t.user.text.length}`));
@@ -34,13 +36,13 @@ export function poolsByTurn(turns: readonly Turn[]): Map<string, NumberPool> {
       const text = typeof s.result === "string" ? s.result : undefined;
       add(stepPool({ role: "tool", tool: s.toolName, text, ...(text === undefined ? { value: s.result } : {}), details: s.details }, `s:${s.id}:${text?.length ?? JSON.stringify(s.result ?? null).length}`));
     }
-    out.set(t.id, { pool: [...pool], heads: [...heads] });
+    out.set(t.id, { pool: [...pool], heads: [...heads], tools });
   }
   return out;
 }
 
 /** 回答里找不到出处的数（原样的写法，去重）；没取过数时空数组 */
 export function answerUngrounded(markdown: string, n: NumberPool | undefined): string[] {
-  if (!n?.pool.length || !markdown.trim()) return [];
+  if (!n?.tools || !n.pool.length || !markdown.trim()) return [];
   return ungroundedNumbers(humanText(markdown), n.pool, n.heads).map((x) => x.raw);
 }

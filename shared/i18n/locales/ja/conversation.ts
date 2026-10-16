@@ -786,5 +786,16 @@ const dict: Record<string, string> = {
   "「{name}」接好了，请接着把刚才的问题答完。": "「{name}」の接続が完了しました。さっきの質問の続きに答えてください。",
   "确认过期了：请用刚才的内容重新提交「{name}」，我来确认。": "確認の期限が切れました。同じ内容で「{name}」をもう一度送ってください。確認します。",
   "这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交": "この確認カードは期限切れか処理済みのため、今の選択は反映されていません。必要なら会話で Kumi にもう一度送ってもらってください。",
+        "比哪些{dimension}": "比べる{dimension}",
+    "排名要比哪些{dimension}？": "どの{dimension}で順位を付けますか？",
+  "只比有{numerator}的": "{numerator}があるものだけ",
+  "包括没有{numerator}的": "{numerator}がないものも含める",
+  "排名时包括没有{numerator}的{dimension}，按这个重算": "{numerator}がない{dimension}も順位に含めて再計算してください",
+  "看 {n} 个没有{numerator}的{dimension}": "{numerator}がない{dimension} {n} 件を見る",
+  "把刚才排名时没比的、没有{numerator}的 {n} 个{dimension}列出来": "さっきの順位で比べなかった、{numerator}がない{dimension} {n} 件を一覧にして",
+  "{denominator} ≥ {threshold} 且有{numerator}的 {kept} 个": "{denominator} ≥ {threshold} で{numerator}がある {kept} 件",
+  "{n} 个没有{numerator}的": "{numerator}がない {n} 件",
+  "{n} 个{denominator}不到门槛的": "{denominator}が基準に届かない {n} 件",
+  "另外 {list}单独列，不混进排名": "{list}は別に表示し、順位には入れません",
 };
 export default dict;

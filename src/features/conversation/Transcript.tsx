@@ -46,7 +46,7 @@ import { WorkCard, WorkThinking, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
 import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
-import { turnAssumptions, turnSteps } from "./assumptionView";
+import { sampleNextSteps, turnAssumptions, turnSteps } from "./assumptionView";
 import type { PendingApproval, Step, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
@@ -350,6 +350,12 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 运行中只挂在卡片上；没有卡片时照旧等回答写完再挂在回答上面
   const assumeAt = assumptions.length ? layout.body.find((i) => i.type === "card" || (!t.running && layout.answerIds.includes(i.id)))?.id : undefined;
   const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
+  // 下一步：快速通道给的，加上排名只比了有意义的样本时「看 N 个没有转化的」（UX 北极星 ⑤：排除之后不静默，给出看它们的那一步）
+  const nextSteps = useMemo(() => {
+    const extra = sampleNextSteps(assumptions);
+    const base = v.nextSteps ?? [];
+    return [...base, ...extra.filter((x) => !base.some((b) => b.label === x.label))].slice(0, 4);
+  }, [assumptions, v.nextSteps]);
   // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
   const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
@@ -642,7 +648,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
       {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 顺手的下一步（快速通道）：最后一轮、运行结束、能发消息时，挂在回答下面；点一下就是一句普通消息 */}
-      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!v.nextSteps?.length && <NextSteps steps={v.nextSteps} onAsk={cb.ask} />}
+      {v.isLast && !t.running && !v.running && v.canAsk && !v.ended && !!nextSteps.length && <NextSteps steps={nextSteps} onAsk={cb.ask} />}
       {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
       {layout.unresolved.slice(-1).map((s) => (
         <PublishFailedCard

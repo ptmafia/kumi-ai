@@ -648,3 +648,40 @@ test("真实复测 r9 q8 / q10：用户说「上周和上上周」、模型传�
   const both = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: wbl.from, to: lw.to }, groupBy: ["date"], grain: "day" } })]);
   assert.equal(both.details.c0?.period?.saidAs, "week_before_last+last_week");
 });
+
+// ---------------------------------------------------------------- 懂你：排名默认排除没意义的样本（feat/ux-sensible-defaults）
+test("懂你：ROAS 最差的 3 个——没有转化的活动不比，结果写明排除了什么、details 记下（「我替你做了这些选择」用）；sample: \"all\" 时照旧全比", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    const add = (id: string, name: string, spend: number, value: number) => {
+      fake.meta.campaigns.push({ id, name, status: "ACTIVE" } as never);
+      fake.meta.insights.push({ campaign_id: id, campaign_name: name, date_start: "2026-11-03", spend: String(spend), account_currency: "CNY", action_values: value ? [{ action_type: "omni_purchase", value: String(value) }] : [] } as never);
+    };
+    add("23850000000991", "有转化 甲", 500, 1000);
+    add("23850000000992", "有转化 乙", 400, 400);
+    add("23850000000993", "有转化 丙", 300, 900);
+    add("23850000000994", "没转化 丁", 600, 0);
+    invalidateLiveCache(ws);
+    const { seen, details } = await runScript("双 11 ROAS 最差的 3 个活动", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3 } })]);
+    const v = jsonOf(seen[0].content);
+    const names = (v.rows as any[]).map((r) => String(r.group.campaign?.title ?? r.group.campaign));
+    assert.deepEqual(names, ["有转化 乙", "有转化 甲", "有转化 丙"]);
+    assert.ok(v.sample.zeroNumerator >= 1, JSON.stringify(v.sample));
+    assert.ok((v.answerNotes as string[]).some((n) => /只比较了有意义的广告活动/.test(n) && /看这 \d+ 个没有/.test(n)), JSON.stringify(v.answerNotes));
+    assert.deepEqual(details.c0?.sample, v.sample);
+    // 用户要看全部
+    invalidateLiveCache(ws);
+    const all = await runScript("把没有转化的也算进来", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"], order: "asc", limit: 3, sample: "all" } })]);
+    const va = jsonOf(all.seen[0].content);
+    assert.equal(va.sample, undefined);
+    assert.equal(va.rows[0].value, 0);
+    // 普通合计（不排名）：不受影响
+    invalidateLiveCache(ws);
+    const plain = await runScript("双 11 各活动的 ROAS", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: NOV, groupBy: ["campaign"] } })]);
+    assert.equal(jsonOf(plain.seen[0].content).sample, undefined);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

@@ -14,7 +14,8 @@ const conc = Number(arg("--concurrency", 3));
 const maxInput = Number(arg("--max-input", 1e12));
 const tag = arg("--tag", "");
 
-const cases = CASES.filter((k) => (!only || only.includes(k.id)) && (!caps || caps.includes(k.cap)));
+// only：触发场景的用例（要先打开假平台的场景），只在 --cases 点名时跑
+const cases = CASES.filter((k) => (!only || only.includes(k.id)) && (!caps || caps.includes(k.cap)) && (!k.only || only?.includes(k.id)));
 log(`模型 ${model}，${cases.length} 个用例 × ${repeats} 次`);
 
 const srv = new Server();

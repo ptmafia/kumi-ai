@@ -311,3 +311,34 @@ test("同名几件里按记录选了黑色、按它算库存出卡：「怎么�
   assert.equal(seen.length, 3);
   assert.deepEqual(details.c2.card.sources[0].metric.explain.filters, [{ title: "商品", values: [`${REGINA}（boots-reginapro-black）`] }]);
 });
+
+test("真实复测 r2：同名的 3 个 Meta 活动按活动分组——状态、日预算单看分不开时用两者合起来区分，不露平台编号、不写「第 N 个」", async () => {
+  const { loadRuntime } = await import("../server/ontology/runtime.ts");
+  const { computeMetric } = await import("../server/ontology/metrics.ts");
+  const dup = [
+    { id: "23850000000901", status: "ACTIVE", daily_budget: "300000" },
+    { id: "23850000000902", status: "PAUSED", daily_budget: "300000" },
+    { id: "23850000000903", status: "PAUSED", daily_budget: "500000" },
+  ];
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    for (const c of dup) {
+      fake.meta.campaigns.push({ id: c.id, name: "品牌词 · 同名", status: c.status, daily_budget: c.daily_budget } as never);
+      fake.meta.insights.push({ campaign_id: c.id, campaign_name: "品牌词 · 同名", date_start: "2026-11-03", spend: "100", account_currency: "CNY", action_values: [{ action_type: "omni_purchase", value: "150" }] } as never);
+    }
+    invalidateLiveCache(ws);
+    const rt = await loadRuntime(ctx, { ids: [coreId] });
+    const r = await computeMetric(ctx, rt, { metric: "spend", period: NOV, groupBy: ["campaign"] });
+    const titles = r.rows.map((x) => (x.group.campaign as { title: string }).title).filter((t) => t.startsWith("品牌词 · 同名"));
+    assert.equal(titles.length, 3, JSON.stringify(r.rows.map((x) => x.group)));
+    assert.equal(new Set(titles).size, 3);
+    for (const t of titles) {
+      assert.doesNotMatch(t, /\d{6,}|第 \d+ 个/, t);
+      assert.match(t, /·/, t);
+    }
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

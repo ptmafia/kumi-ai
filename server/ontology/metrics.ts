@@ -402,7 +402,7 @@ export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<s
     return out;
   }
   // 状态、日期、预算这类属性：先找一个就能分开的；不行就两个合起来（「已暂停 · 日预算 3,000」，真实复测 r2：同名 5 个只写「第 5 个」分不清）
-  const props = t.properties.filter((p) => !p.retired && !t.primaryKey.includes(p.name) && p.name !== t.titleProperty && (p.type === "single_select" || p.type === "date" || p.type === "datetime" || p.type === "currency" || p.type === "number") && (!p.pii || p.pii === "none"));
+  const props = t.properties.filter((p) => !p.retired && !t.primaryKey.includes(p.name) && p.name !== t.titleProperty && (p.type === "single_select" || p.type === "date" || p.type === "datetime" || p.type === "currency" || p.type === "number" || p.type === "text") && (!p.pii || p.pii === "none"));
   const shownOf = (p: (typeof props)[number]) =>
     items.map((x) => {
       const v = x.obj?.[p.name];
@@ -412,12 +412,15 @@ export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<s
         const n = Number(v);
         return Number.isFinite(n) ? `${p.title || p.name} ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "";
       }
+      // 短的文字属性（状态写成文字的本体：「ACTIVE」「PAUSED」）照原样；长的（说明、名字）不拿来区分
+      if (p.type === "text") return String(v).length <= 16 ? String(v) : "";
       return String(v).slice(0, 10);
     });
   const cols = props.map(shownOf);
   const distinct = (vals: string[]) => vals.every(Boolean) && new Set(vals).size === items.length;
   // 单个属性：状态、日期优先于金额
-  const order = props.map((p, k) => k).sort((a, b) => Number(props[a].type === "currency" || props[a].type === "number") - Number(props[b].type === "currency" || props[b].type === "number"));
+  const rank = (p: (typeof props)[number]) => (p.type === "currency" || p.type === "number" ? 2 : p.type === "text" ? 1 : 0);
+  const order = props.map((p, k) => k).sort((a, b) => rank(props[a]) - rank(props[b]));
   for (const k of order)
     if (distinct(cols[k])) {
       items.forEach((x, i) => out.set(x.id, cols[k][i]));

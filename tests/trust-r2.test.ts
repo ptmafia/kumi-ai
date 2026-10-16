@@ -58,6 +58,14 @@ test("3 / 4. q8：引用到没取全的日子（value 为 null、incomplete）�
   assert.deepEqual(a.card.gaps, { "data/rows/5/d1": "partial", "data/rows/6/d1": "partial" });
 });
 
+test("4. 稳定性对照 T-slow：模型在数字列写「不完整」「未取到」这类说明（不带数字）——不算没有出处，照原样显示说明", () => {
+  const p = parseCardSpec({ type: "table", title: "上周每天的 ROAS", data: { columns: [{ key: "date", label: "日期", type: "text" }, { key: "roas", label: "ROAS", type: "number" }], rows: [{ date: "10/5（周一）", roas: "不完整" }, { date: "10/6（周二）", roas: { $ref: "call_01a142b4fd1772cb870975b5#/rows/1/value" } }] } });
+  if (!p.ok) throw new Error(p.error);
+  const r = resolveCard(p.spec, lookupOf("q8"));
+  assert.deepEqual(r.verification.unverified, []);
+  assert.equal((r.card.data as any).rows[0].roas, "不完整");
+});
+
 test("5. q3b：重算了一次（9/17–10/16，含今天），卡片引用的是第二次——「我替你做了这些选择」按卡片引用的那次写", () => {
   const calls: TrustCall[] = R2.q3b.steps.map((s) => ({ id: s.id, tool: s.name, args: s.args, result: s.text, details: s.details, ok: !s.isError }));
   const [a, ...rest] = assumptionsOf(calls);

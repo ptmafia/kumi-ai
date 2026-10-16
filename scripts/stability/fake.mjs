@@ -1,5 +1,8 @@
 // 稳定性测试用假平台：固定端口的代理，转发到门槛假平台（scripts/gate/fake-platforms.ts）；
 // /__ctl/writes?platform=meta、/__ctl/reset、/__ctl/refresh（按当前「今天」重建假数据，跨零点用）、/__ctl/info
+// /__ctl/scenario?name=dup|slow（真实复测 r2 的触发场景，只在单独跑 T-* 用例时打开，跑完 /__ctl/refresh 复原）：
+//   dup：加 3 个同名的 Meta 活动「品牌词 · 同名」（状态、日预算单看都分不开，两个合起来才分得开）；
+//   slow：再加 560 个长尾活动（每天一页放不下）、Meta 的 insights 每次慢 4 秒——配合服务的 ONTOLOGY_LIVE_SLOW_TIMEOUT_MS 截断出「只取到一部分」的日子
 import http from "node:http";
 const W = process.env.WT;
 const { startGateFakePlatforms } = await import(W + "/scripts/gate/fake-platforms.ts");
@@ -14,6 +17,7 @@ const srv = http.createServer(async (req, res) => {
     if (k === "reset") { fake.restore(); return send(res, 200, { ok: true }); }
     if (k === "refresh") { const old = fake; fake = await startGateFakePlatforms(); await old.close?.(); return send(res, 200, { today: fake.today }); }
     if (k === "info") return send(res, 200, { today: fake.today, last30: fake.last30, inner: fake.url });
+    if (k === "scenario") return send(res, 200, scenario(u.searchParams.get("name")));
     return send(res, 404, {});
   }
   const chunks = [];
@@ -23,5 +27,28 @@ const srv = http.createServer(async (req, res) => {
   p.on("error", (e) => send(res, 502, { error: String(e) }));
   p.end(Buffer.concat(chunks));
 });
+function scenario(name) {
+  const days = [];
+  for (let i = 30; i >= 0; i--) days.push(new Date(Date.parse(fake.today + "T00:00:00Z") - i * 86_400_000).toISOString().slice(0, 10));
+  const row = (id, name, d, spend, roas) => ({ campaign_id: id, campaign_name: name, date_start: d, date_stop: d, spend: spend.toFixed(2), impressions: "1000", clicks: "40", account_currency: "CNY", actions: [{ action_type: "omni_purchase", value: "1" }], action_values: [{ action_type: "omni_purchase", value: (spend * roas).toFixed(2) }] });
+  const add = (list) => {
+    for (const c of list) {
+      fake.meta.campaigns.push({ id: c.id, name: c.name, status: c.status, account_id: fake.meta.campaigns[0]?.account_id, daily_budget: String(c.budget * 100) });
+      for (const d of days) fake.meta.insights.push(row(c.id, c.name, d, c.spend, c.roas));
+    }
+  };
+  if (name === "dup" || name === "slow")
+    add([
+      { id: "120200000000901", name: "品牌词 · 同名", status: "ACTIVE", budget: 3000, spend: 900, roas: 2.2 },
+      { id: "120200000000902", name: "品牌词 · 同名", status: "PAUSED", budget: 3000, spend: 300, roas: 1.1 },
+      { id: "120200000000903", name: "品牌词 · 同名", status: "PAUSED", budget: 5000, spend: 600, roas: 1.6 },
+    ]);
+  if (name === "slow") {
+    add(Array.from({ length: 560 }, (_, i) => ({ id: String(120200000001000 + i), name: `长尾 ${i + 1}`, status: "ACTIVE", budget: 10, spend: 5 + (i % 7), roas: 1.5 })));
+    fake.delayFn.meta = (c) => (/insights/.test(String(c.path ?? "")) ? 4000 : 0);
+  }
+  return { ok: true, campaigns: fake.meta.campaigns.length, insights: fake.meta.insights.length };
+}
+
 await new Promise((r) => srv.listen(port, "127.0.0.1", r));
 console.log(JSON.stringify({ url: `http://127.0.0.1:${srv.address().port}`, inner: fake.url, today: fake.today }));

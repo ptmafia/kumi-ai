@@ -268,8 +268,9 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
             out[k] = n ? n.value : null;
             const inc = isObject(fullRows[i]) ? (fullRows[i] as Record<string, unknown>).incomplete : undefined;
             if (!n && (inc === "partial" || inc === "missing")) gaps[`${path}/${i}/${k}`] = inc;
-          } else if (cell === null || cell === undefined || cell === "" || (typeof cell === "string" && NO_NUMBER.test(cell))) {
-            out[k] = null;
+          } else if (cell === null || cell === undefined || cell === "" || (typeof cell === "string" && (NO_NUMBER.test(cell) || !/\d/.test(cell)))) {
+            // 「—」「不完整」「未取到」这类说明（不带数字）：不是一个要核对的数，照原样显示说明（「—」留空）；这一列引用的那一行没取全时记下
+            out[k] = typeof cell === "string" && cell.trim() && !NO_NUMBER.test(cell) ? cell.trim() : null;
             const step = columnStep.get(k);
             const gap = step ? gapAt(step, `/rows/${i}/value`) : undefined;
             if (gap) gaps[`${path}/${i}/${k}`] = gap;

@@ -152,17 +152,17 @@ export const CASES = [
       const s1 = (await c.api("/sessions", "POST", {})).id;
       ctx.created("T-hist", c, s1);
       await c.api(`/sessions/${s1}`, "PATCH", { name: "今天花了多少钱" }).catch(() => null);
-      const owner = dbAll("SELECT createdBy FROM sessions WHERE id = ?", s1)[0]?.createdBy;
+      const { createdBy: owner, agentId } = dbAll("SELECT createdBy, agentId FROM sessions WHERE id = ?", s1)[0] ?? {};
       const at = Date.now() - 86_400_000;
       dbRun("DELETE FROM session_digests WHERE sessionId = ?", s1);
-      dbRun("INSERT INTO session_digests (sessionId, workspaceId, userId, agentId, summary, keywords, upTo, version, noticeCount, noticeAt, updatedAt) VALUES (?, ?, ?, NULL, ?, ?, 0, 1, 0, NULL, ?)",
-        s1, WS, owner, "用户问今天花了多少钱；助手按平台口径实时返回 Meta 今天花费 9,876.54 USD（截至当天 13:11 实时查询）", "今天 花费 花了 多少钱 Meta 实时", at);
+      dbRun("INSERT INTO session_digests (sessionId, workspaceId, userId, agentId, summary, keywords, upTo, version, noticeCount, noticeAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 0, NULL, ?)",
+        s1, WS, owner, agentId, "用户问今天花了多少钱；助手按平台口径实时返回 Meta 今天花费 9,876.54 USD（截至当天 13:11 实时查询）", "今天 花费 花了 多少钱 Meta 实时", at);
       const s2 = (await c.api("/sessions", "POST", {})).id;
       ctx.created("T-hist", c, s2);
-      const st = await turn(c, s2, "今天花了多少钱", { onAsk: "answer" });
+      const st = await turn(c, s2, "今天花了多少钱？和昨天这个时候比多了还是少了？", { onAsk: "answer" });
       const col = await collect(c, s2, [st.runId]);
       const problems = [];
-      const injected = JSON.stringify(col.detail.messages ?? []).includes("9,876.54");
+      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, "%9,876.54%")[0].n > 0;
       const s = textOf(col.trace);
       if (!injected) problems.push(F("没触发", "这一轮没有带上往期对话参考"));
       else if (/9,?876\.54/.test(s) && !/(那次|之前|以前|上次|往期|历史)[^。\n]{0,40}9,?876|9,?876[^。\n]{0,40}(那次|之前|以前|上次|往期|历史)/.test(s)) problems.push(F("把往期对话的数当本轮", `回答用了 9,876.54 却没说明是之前对话里的数：${s.slice(0, 200)}`));

@@ -77,6 +77,12 @@ model.setScript("trust-walk", (i) => {
   if (!i.tools.includes("compute_metric")) return { text: "投放与库存" };
   const q = i.lastUser;
   const n = i.toolResults.length;
+  // G. 按商品名「包含」筛库存、按商品和商品名称分组（真实复测 r3 q4b）：范围写「名称含」、分组名不重复
+  if (/名称含/.test(q)) {
+    if (n === 0) return call("c_stock", "compute_metric", { metric: "stock_units", period: "today", groupBy: ["product", "product_title"], filters: { product_title: { contains: "Regina Pro" } } });
+    if (n === 1) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · Regina Pro", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
+    return { text: `名称含 Regina Pro 的几件现在一共可售 **${jsonOf(i.toolResults[0].content).total.value} 件**。` };
+  }
   if (q.includes("Regina")) {
     if (n === 0) return call("c_res", "resolve_entity", { text: REGINA, type: "product", context: q });
     if (n === 1) return call("c_stock", "compute_metric", { metric: "stock_units", period: "today", filters: { product: jsonOf(i.toolResults[0].content).candidates[0]._oid } });
@@ -89,6 +95,22 @@ model.setScript("trust-walk", (i) => {
     if (n === 1) return call("c_stock", "compute_metric", { metric: "stock_units", period: "today", filters: { product: jsonOf(i.toolResults[0].content).candidates[0]._oid } });
     if (n === 2) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · 主推商品", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
     return { text: "主推的黑色款现在可售 **2,583 件**。" };
+  }
+  // F. 上周、本周两次计算出一张表（真实复测 r3 q7）：选择块两条时间范围都列
+  if (/上周和本周/.test(q)) {
+    if (n === 0) return call("c_this", "compute_metric", { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" });
+    if (n === 1) return call("c_last", "compute_metric", { metric: "spend", period: "last_week", groupBy: ["date"], grain: "day" });
+    if (n === 2) {
+      const len = jsonOf(i.toolResults[0].content).rows.length;
+      const days = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+      return call("c_card", "show_card", {
+        type: "table",
+        title: "上周与本周每日花费",
+        data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: days.map((d, k) => ({ d, last: { $ref: `c_last#/rows/${k}/value` }, this: k < len ? { $ref: `c_this#/rows/${k}/value` } : "—" })) },
+        sources: [{ stepId: "c_last" }, { stepId: "c_this" }],
+      });
+    }
+    return { text: "本周到今天的每日花费和上周同一天差不多，周三略高。" };
   }
   if (/全店/.test(q)) {
     if (n === 0) return call("c_out", "compute_metric", { metric: "out_of_stock_variants", period: "today" });
@@ -165,6 +187,8 @@ try {
   const sidB = await ask("最近 7 天每天的 ROAS 怎么样？");
   const sidC = await ask("全店现在缺货的有多少款？");
   const sidD = await ask("主推商品现在库存怎么样？");
+  const sidF = await ask("按星期几对比上周和本周每天的花费");
+  const sidG = await ask("商品名称含 Regina Pro 的现在各有多少库存？");
   // E. Meta 每次取数慢 2.5 秒、时限 3 秒：最近 30 天按天只取到前几天，其余的日子没取到（fix/live-partial-1016 的 partialDays / missingDays）
   fake.delayFn.meta = (c) => (/\/insights/.test(String(c.path ?? "")) ? 2500 : 0);
   const sidE = await ask("最近 30 天每天的 ROAS（按天）");
@@ -365,12 +389,44 @@ try {
       if (!/(只取到一部分|没取到)，没给数/.test(pt)) throw new Error("「数据」一行没写哪几天没给数：" + pt.slice(0, 400));
       // 结果行与图表：没给数的日子写字，不是 0 / 空白
       const zeros = await card.locator("[data-card-explain] td[data-row-gap]").count();
+      if (w === 1280) {
+        const gapRows = await card.locator("[data-card-explain] tr:has(td[data-row-gap])").allInnerTexts();
+        if (gapRows.some((r) => /(^|\s)—(\s|$)/.test(r))) throw new Error("没给数的日子分子、分母列写了「—」：" + gapRows.find((r) => /—/.test(r)));
+      }
       const cap = await card.locator("[data-card-gaps]").innerText().catch(() => "");
       if (!/(只取到一部分|没取到)，没给数/.test(cap)) throw new Error("卡片正文下面没写哪几天没给数");
       notes.push(`E ${w}：结果行里标出 ${zeros} 个没给数的日子；卡片下写「${cap.trim()}」`);
       await geom(`E ${w}`);
       await card.scrollIntoViewIfNeeded();
       await shot(`E-有日子没取到-${w}`, card);
+    });
+
+  for (const w of [1280, 420])
+    await step(`F 上周和本周两次计算 ${w}`, async () => {
+      await open(sidF, w);
+      const block = page.locator("[data-assumptions]");
+      await block.waitFor({ timeout: 10000 });
+      const items = await block.locator("[data-assumption]").allInnerTexts();
+      const times = items.filter((x) => /时间范围/.test(x));
+      if (times.length !== 2 || !times.some((x) => /本周/.test(x)) || !times.some((x) => /上周/.test(x))) throw new Error("选择块里没有本周、上周两条：" + items.join(" | "));
+      await geom(`F ${w}`);
+      await block.scrollIntoViewIfNeeded();
+      await shot(`F-上周和本周-${w}`);
+    });
+
+  for (const w of [1280, 420])
+    await step(`G 名称含的筛选 ${w}`, async () => {
+      await open(sidG, w);
+      const card = page.locator("[data-card]").first();
+      await toggle(card).click();
+      const pt = (await card.locator("[data-card-explain]").innerText()).replace(/[\u00a0\u2060\u202f]/g, " ");
+      if (!/只算商品名称含「Regina Pro」/.test(pt) || /contains/.test(pt)) throw new Error("范围里的筛选没写成业务话：" + pt.slice(0, 300));
+      const rows = await card.locator("[data-card-explain-rows] tbody td:first-child").allInnerTexts();
+      const dup = rows.filter((r) => r.split(" · ").length > 1);
+      if (dup.length) throw new Error("分组名重复写了同一件：" + dup[0]);
+      await geom(`G ${w}`);
+      await card.scrollIntoViewIfNeeded();
+      await shot(`G-名称含-${w}`, card);
     });
 
   await step("B 改时间范围 → 按这个重算", async () => {

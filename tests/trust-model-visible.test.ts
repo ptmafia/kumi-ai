@@ -342,3 +342,25 @@ test("真实复测 r2：同名的 3 个 Meta 活动按活动分组——状态�
     invalidateLiveCache(ws);
   }
 });
+
+test("真实复测 r3 q7：上周、本周两列引用挂反——show_card 当场退回，写明每一列该引用哪次计算；改对后重发通过核对", async () => {
+  const table = (last: string, cur: string) => ({
+    name: "show_card",
+    args: {
+      type: "table",
+      title: "上周与本周每日花费",
+      data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: [{ d: "周一", last: { $ref: `${last}#/rows/0/value` }, this: { $ref: `${cur}#/rows/0/value` } }] },
+      sources: [{ stepId: "c0" }, { stepId: "c1" }],
+    },
+  });
+  const { seen } = await runScript("按星期几对比上周和本周每天的花费", [
+    () => ({ name: "compute_metric", args: { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" } }),
+    () => ({ name: "compute_metric", args: { metric: "spend", period: "last_week", groupBy: ["date"], grain: "day" } }),
+    () => table("c0", "c1"),
+    () => table("c1", "c0"),
+  ]);
+  assert.match(seen[2].content, /列名写的时间和引用的那次计算的期间对不上/);
+  assert.match(seen[2].content, /「上周」这一列引用的是 c0（期间 [\d/–]+），应该引用 c1/);
+  assert.match(seen[2].content, /「本周」这一列引用的是 c1（期间 [\d/–]+），应该引用 c0/);
+  assert.match(seen[3].content, /已展示卡片「上周与本周每日花费」/);
+});

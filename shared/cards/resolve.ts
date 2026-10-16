@@ -102,6 +102,20 @@ function withMetricUnit(c: TableColumn, cells: unknown[], step: (id: string) => 
   return c;
 }
 
+/** 每个步骤被卡片引用到的行号（rows/N）；引用了别的位置（合计、整个 rows）时是 "all" */
+function refRowsOf(v: unknown, out: Map<string, Set<number> | "all">, depth = 0): Map<string, Set<number> | "all"> {
+  if (depth > 40) return out;
+  if (isRef(v)) {
+    const { stepId, pointer } = splitRef(v.$ref);
+    const m = /^\/rows\/(\d+)(?:\/|$)/.exec(pointer);
+    const cur = out.get(stepId);
+    if (!m) out.set(stepId, "all");
+    else if (cur !== "all") out.set(stepId, (cur ?? new Set<number>()).add(Number(m[1])));
+  } else if (Array.isArray(v)) for (const x of v) refRowsOf(x, out, depth + 1);
+  else if (isObject(v)) for (const x of Object.values(v)) refRowsOf(x, out, depth + 1);
+  return out;
+}
+
 /** 卡片里所有 $ref 引用到的 stepId */
 function refStepIds(v: unknown, out: Set<string>, depth = 0): Set<string> {
   if (depth > 40) return out;
@@ -337,13 +351,17 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
   const labels = new Map((spec.sources ?? []).map((s) => [sourceId(s.stepId), s.label]));
   // 数字全是 $ref（没有直接写的数）：出处只留真正引用到的步骤（真实复测 r2 q5：写进 sources 却没用到的那次计算也挂在「来源」里）
   const referenced = refStepIds(spec.data, new Set());
+  const rowRefs = refRowsOf(spec.data, new Map());
   const shownSources = direct === 0 && referenced.size ? [...used.values()].filter((s) => referenced.has(s.stepId)) : [...used.values()];
   const card: ResolvedCard = {
     type: spec.type,
     title: spec.title,
     ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
     data,
-    sources: shownSources.map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label, ...(s.metric ? { metric: s.metric } : {}) })),
+    sources: shownSources.map((s) => {
+      const rows = rowRefs.get(s.stepId);
+      return { stepId: s.stepId, label: labels.get(s.stepId) || s.label, ...(s.metric ? { metric: s.metric } : {}), ...(rows instanceof Set && rows.size ? { refRows: [...rows].sort((a, b) => a - b) } : {}) };
+    }),
     actions: spec.actions ?? [],
     ...(spec.note ? { note: spec.note } : {}),
     warnings: channelWarnings(spec.type, data as Record<string, unknown>),

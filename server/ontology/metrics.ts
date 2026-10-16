@@ -363,11 +363,17 @@ export function objectDimensionOf(rt: OntologyRuntime, typeName: string, declare
 
 /** 报错里列可选维度时附上的业务说明：「product（商品：每个商品一行，同名的也分开）」「product_title（商品名称：同一个值合成一行）」 */
 function dimensionGuide(rt: OntologyRuntime, typeName: string, dim: string): string {
+  const how = dimensionHow(rt, typeName, dim);
+  return how ? `${dim}（${how}）` : dim;
+}
+
+/** 维度按什么拆的一句话（给模型看）：对象维度每个对象一行、同名的也分开；属性维度同一个值合成一行。日期、认不出的返回 null */
+export function dimensionHow(rt: OntologyRuntime, typeName: string, dim: string): string | null {
   const r = resolveDimension(rt, typeName, dim);
-  if (!r || r.kind === "date") return dim;
+  if (!r || r.kind === "date") return null;
   const title = dimensionTitle(rt, typeName, dim);
   const what = (r.kind === "path" && !r.prop) || r.kind === "self" ? msg("{title}：每个{title}一行，同名的也分开") : msg("{title}：同一个值合成一行");
-  return `${dim}（${translate("zh", what, { title })}）`;
+  return translate("zh", what, { title });
 }
 
 /** 维度的标题（给模型看的工具结果里用，回答里写「达人 · 平台」而不是 influencer.platform）；找不到时原样 */
@@ -1014,6 +1020,19 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   let groupsCut = false;
   /** 按关系那头拆时对不上的记录（关系那头的类型 → 记录） */
   const lost = new Map<RuntimeType, Set<string>>();
+  // 按名称这类属性分组、指标又能按对象本身分（「商品名称」与「商品」）：记下每组里有几个不同的对象——同名的几件被合成一行时要告诉模型
+  //（真实复测 r5 q4b：按「商品名称」分组，同名的 7 件颜色合成了一行，模型以为只能拆到这一步，自己去加总款式明细）
+  // 只看按「名称」分组：分组属性就是那类对象的名称（款式上的「商品名称」、或「商品.名称」）——按品类、按日期本来就该合并，不提醒
+  const objDim = (() => {
+    if (!dims.length || !dims.every((d) => d.kind === "date" || d.kind === "prop" || (d.kind === "path" && !!d.prop))) return undefined;
+    const cand = (m.def.dimensions ?? []).map((n) => ({ n, r: resolveDimension(rt, t.name, n) })).find((x) => x.r?.kind === "path" && !x.r.prop && x.r.hops.length === 1 && x.r.hops[0].link.basis === "foreign_key" && x.r.hops[0].dir === "out");
+    if (!cand) return undefined;
+    const target = (cand.r as Extract<Dim, { kind: "path" }>).target;
+    const nameTitle = target.properties.find((p) => p.name === target.titleProperty)?.title;
+    const byName = dims.some((d) => (d.kind === "prop" && !!nameTitle && d.prop.title === nameTitle) || (d.kind === "path" && d.target.name === target.name && d.prop?.name === target.titleProperty));
+    return byName ? cand : undefined;
+  })();
+  const objsOf = new Map<string, Set<string>>();
   for (const row of fetched.rows) {
     const cur = split ? currencyOf(row) : "";
     for (const x of measures) {
@@ -1041,6 +1060,10 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
           groups.set(key, g);
         }
         add(g.acc.get(x) ?? (g.acc.set(x, newAcc()), g.acc.get(x)!), x, row);
+        if (objDim) {
+          const fk = JSON.stringify(foreignKeyValues((objDim.r as Extract<Dim, { kind: "path" }>).hops[0].link, row));
+          objsOf.set(key, (objsOf.get(key) ?? new Set()).add(fk));
+        }
       }
     }
   }
@@ -1097,6 +1120,20 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     warnings.push({ message: msg("有 {n} 条记录没有关联到「{target}」（对不上{target}名单），结果里单独列为「（未关联到{target}）」：它们不属于任何{target}，不是某个{target}的属性为空"), params: { n: ids.size, target: name } });
   }
   if (groupsCut) warnings.push({ message: msg("分组超过 {n} 个，只列出前 {n} 个；合计仍按全部记录算"), params: { n: a.groupsMax ?? METRIC_GROUPS_MAX } });
+  if (objDim) {
+    const merged = [...objsOf.entries()].filter(([, v]) => v.size > 1);
+    if (merged.length) {
+      const target = (objDim.r as Extract<Dim, { kind: "path" }>).target;
+      const [k, ids] = merged.sort((x, y) => y[1].size - x[1].size)[0];
+      const g = groups.get(k)?.group ?? {};
+      const label = Object.values(g).map((v) => (v && typeof v === "object" ? String((v as { title?: unknown }).title ?? "") : String(v ?? ""))).filter(Boolean).join(" · ");
+      const dimTitle = dims.filter((d) => d.kind !== "date").map((d) => dimensionTitle(rt, t.name, d.name)).join(" · ");
+      warnings.push({
+        message: msg("按「{dim}」分组把同名的几个{object}合成了一行（{rows} 行是这样，例如「{label}」里有 {n} 个{object}）：要逐个看（同名的不同款、各个颜色），改按「{objectDim}」分组（groupBy: [\"{objectDim}\"]），每个{object}一行"),
+        params: { dim: dimTitle, object: target.title || target.name, rows: merged.length, label: label.slice(0, 80), n: ids.size, objectDim: objDim.n },
+      });
+    }
+  }
   const out: Computed = {
     rows,
     total: { value: null },

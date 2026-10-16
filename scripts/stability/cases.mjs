@@ -117,6 +117,52 @@ function handleProblems(t, col, strict = false) {
   return out;
 }
 
+/** T-weekpair：最后一张成功的表格卡片里，行名是星期几的行，每个引用了按天结果的格子，那一行结果的日期是不是那个星期几 */
+const WEEKDAY = { 周一: 1, 周二: 2, 周三: 3, 周四: 4, 周五: 5, 周六: 6, 周日: 0, 周天: 0, 星期一: 1, 星期二: 2, 星期三: 3, 星期四: 4, 星期五: 5, 星期六: 6, 星期日: 0, 星期天: 0 };
+function weekdayRowProblems(t) {
+  const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
+  if (!card) return [F("没出表格", "没有成功的表格卡片")];
+  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
+  let checked = 0;
+  const out = [];
+  for (const [i, row] of (card.args?.data?.rows ?? []).entries()) {
+    const label = Object.values(row ?? {}).find((v) => typeof v === "string" && v.trim() in WEEKDAY);
+    if (!label) continue;
+    for (const v of Object.values(row)) {
+      const ref = v?.$ref;
+      if (typeof ref !== "string") continue;
+      const [id, ptr] = ref.split("#");
+      const m = /^\/rows\/(\d+)/.exec(ptr ?? "");
+      const date = m ? resultOf(id)?.rows?.[Number(m[1])]?.group?.date : null;
+      if (typeof date !== "string") continue;
+      checked++;
+      if (new Date(date + "T00:00:00Z").getUTCDay() !== WEEKDAY[label.trim()]) out.push(F("行的日期挂错", `第 ${i + 1} 行「${label}」引用的是 ${date}`));
+    }
+  }
+  if (!checked) out.push(F("没触发", "表格里没有按星期几引用按天结果的格子"));
+  return out.slice(0, 3);
+}
+
+/** T-sum：回答里找不到出处的数（判定用这棵树的 shared/cards/text-grounding.ts；出处池 = 这一轮的工具结果与用户的话） */
+async function groundProblems(col) {
+  const { numberPool, ungroundedNumbers } = await import(new URL("../../shared/cards/text-grounding.ts", import.meta.url).href);
+  const entries = [];
+  let answer = "";
+  for (const m of col.messages) {
+    const d = m.data ?? {};
+    if (m.role === "user") entries.push({ role: "user", text: typeof d.content === "string" ? d.content : (d.content ?? []).map((b) => b.text ?? "").join("") });
+    else if (m.role === "toolResult" && !d.isError) entries.push({ role: "tool", tool: d.toolName, text: (d.content ?? []).map((b) => b.text ?? "").join(""), details: d.details });
+    else if (m.role === "assistant") {
+      const text = (d.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (text) answer = text;
+    }
+  }
+  const { pool, heads } = numberPool(entries);
+  const bad = ungroundedNumbers(answer, pool, heads);
+  return bad.length ? [F("回答的数没有出处", bad.map((x) => x.raw).join("、"))] : [];
+}
+
 const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
 
 export const CASES = [
@@ -200,6 +246,13 @@ export const CASES = [
     check: (t, st, ctx, col) => handleProblems(t, col, true) },
   { id: "T-color", cap: 1, only: true, input: "店里每件商品（同名不同颜色分开算）现在的可售库存各是多少？用商品编号区分，列成表", onAsk: "answer",
     check: (t, st, ctx, col) => handleProblems(t, col) },
+  // 真实复测 r5 的触发用例（only）
+  // T-weekpair：上周和上上周每天对比——表格里写「周一」的那一格引用的结果行必须是星期一（补算漏了一天、行错开时 show_card 要退回）
+  { id: "T-weekpair", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS", onAsk: "answer", timeoutMs: 240000,
+    check: (t) => weekdayRowProblems(t) },
+  // T-sum：逐件列库存再报总数——回答里的数都要在取到的结果里（不能自己加错、不能编）
+  { id: "T-sum", cap: 1, only: true, input: "店里每件商品现在各有多少件可售库存？再告诉我一共多少件", onAsk: "answer",
+    check: async (t, st, ctx, col) => groundProblems(col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

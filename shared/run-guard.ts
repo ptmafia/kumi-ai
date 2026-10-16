@@ -246,10 +246,33 @@ export function totalReminder(lang: "zh" | "en" | "ja", facts: TableFactLike[]):
     .join("");
   return TOTAL_REMINDERS[lang].head + body + TOTAL_REMINDERS[lang].tail;
 }
-/** 这段文字是不是计数 / 合计重写提醒 */
+/**
+ * 正文里的数在这次（含之前几轮）的工具结果里找不到出处时的重写提醒（真实复测 r5 q4b：自己把款式明细加总成「黑红 1,370 件」，
+ * 实际 1,329；shared/cards/text-grounding.ts）。中间是那几个数，外形与计数提醒相同（按开头 + 结尾认，isCountReminder 一并认）。
+ */
+export const GROUND_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: {
+    head: "（提醒：回答里这些数在这次取到的结果里都找不到出处：",
+    tail: "不要自己加总、估算或沿用以前的数：要逐个对象的数就再用 compute_metric 算（按对象本身分组，例如按「商品」每件一行），然后照结果重写；算不了就删掉这些数并说明没取到。只输出重写后的回答。）",
+  },
+  en: {
+    head: "(Reminder: these numbers in the answer cannot be found in any result fetched in this run: ",
+    tail: "Do not add things up, estimate, or reuse earlier numbers yourself: if you need per-object numbers, compute them with compute_metric (group by the object itself, for example one row per product), then rewrite from the results; if that is not possible, remove these numbers and say they were not fetched. Output only the rewritten answer.)",
+  },
+  ja: {
+    head: "（リマインダー：回答のこれらの数は、今回取得したどの結果にも出所がありません：",
+    tail: "自分で合計・推計したり以前の数を使ったりしないでください。対象ごとの数が必要なら compute_metric で計算し（対象そのものでグループ化、例えば商品ごとに 1 行）、その結果で書き直してください。計算できなければこれらの数を消し、取得できなかったと書いてください。書き直した回答だけを出力してください。）",
+  },
+};
+/** 找不到出处的数 → 提醒（「1,370、376、122。」） */
+export function groundReminder(lang: "zh" | "en" | "ja", raws: string[]): string {
+  const list = raws.slice(0, 10).join(lang === "en" ? ", " : "、");
+  return GROUND_REMINDERS[lang].head + list + (lang === "en" ? ". " : "。") + GROUND_REMINDERS[lang].tail;
+}
+/** 这段文字是不是计数 / 合计 / 出处重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

@@ -26,7 +26,7 @@ import { NameDialog } from "@/components/NameDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
-import { anyIncomplete } from "./explain";
+import { anyIncomplete, narrowSources } from "./explain";
 import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
 import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
@@ -136,13 +136,15 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       setBusy(null);
     }
   };
-  const showSources = !degraded && card.sources.length > 0;
+  // 出处按卡片实际引用的行收窄：没取全的提示、「怎么算的」按格子引用的那几行写（真实复测 r5 q8）
+  const sources = useMemo(() => narrowSources(card.sources), [card.sources]);
+  const showSources = !degraded && sources.length > 0;
   // 「怎么算的」（feat/trust-explain）：出处里有本体指标时，出处那一行加开关，默认收起，展开在卡片底部
-  const canExplain = showSources && card.sources.some((s) => !!s.metric);
+  const canExplain = showSources && sources.some((s) => !!s.metric);
   const [explaining, setExplaining] = useState(false);
   const explainId = useId();
   // 没取全、没给数的日子：表格、图表里写「只取到一部分 / 没取到」，不显示成 0 或空白
-  const gaps = useMemo(() => gapsOf(card.sources), [card.sources]);
+  const gaps = useMemo(() => gapsOf(sources), [sources]);
   // 正文下面一行写是哪几天没给数（没取到的日子在结果里没有行，表格、图表上看不到，所以一定要写出来）
   const gapNote = degraded ? null : gapLine([...gaps.keys()], gaps);
   // 要先选择才能点的按钮：不可点的原因写成一行字（docs/ui-patterns.md「状态」），不只放在 title 里
@@ -228,7 +230,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       )}
       {(showSources || actions.length > 0) && (
         <footer data-sticky-actions={sticky ? "" : undefined} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-divider px-4 py-2.5", sticky && "sticky bottom-0 rounded-b-lg bg-surface")}>
-          {showSources && <Sources sources={card.sources} onOpen={env.onOpenStep} explain={canExplain ? { open: explaining, toggle: () => setExplaining((x) => !x), controls: explainId } : undefined} />}
+          {showSources && <Sources sources={sources} onOpen={env.onOpenStep} explain={canExplain ? { open: explaining, toggle: () => setExplaining((x) => !x), controls: explainId } : undefined} />}
           {pickHint && <p className="m-0 min-w-0 flex-1 basis-40 text-caption text-ink-3">{pickHint}</p>}
           {actions.length > 0 && (
             <div className={cn("flex flex-wrap items-center gap-2", !showSources && "ml-auto")}>
@@ -261,7 +263,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           )}
         </footer>
       )}
-      {canExplain && explaining && <ExplainPanel id={explainId} sources={card.sources} onOpenStep={env.onOpenStep} />}
+      {canExplain && explaining && <ExplainPanel id={explainId} sources={sources} onOpenStep={env.onOpenStep} />}
       {naming && (
         <NameDialog
           title={t("存到资产库")}

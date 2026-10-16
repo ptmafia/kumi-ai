@@ -40,6 +40,8 @@ export function gapsOf(sources: CardSourceInfo[]): Gaps {
   const out = new Map<string, GapKind>();
   for (const s of sources) {
     const e = s.metric?.explain;
+    // 取全了（或卡片只引用了其中取全的行，narrowSources）：没有要标的日子
+    if (e?.complete) continue;
     for (const r of e?.rows ?? []) if (r.incomplete && r.label) out.set(r.label, out.get(r.label) === "partial" ? "partial" : r.incomplete);
     // 按天的结果只带了前 30 行：其余的日子按 coverage 补上（按结果行重新分过：见 gapDays）
     if (e?.byDate) {

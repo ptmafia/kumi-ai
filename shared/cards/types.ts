@@ -219,7 +219,14 @@ export type CardSourceMetric = {
   explain?: import("../ontology/trust.ts").MetricExplain;
 };
 /** 卡片的一个出处。platformReported：卡片上标了自有口径指标名的数字，引用的却是平台自报的字段（不是 compute_metric）——底部加「平台口径」 */
-export type CardSourceInfo = { stepId: string; label: string; metric?: CardSourceMetric; platformReported?: true };
+export type CardSourceInfo = {
+  stepId: string;
+  label: string;
+  metric?: CardSourceMetric;
+  platformReported?: true;
+  /** 卡片只引用了这次结果的这几行（rows/N）：没取全的提示、「怎么算的」按这几行写（真实复测 r5 q8）。引用了合计 / 整个 rows 时没有 */
+  refRows?: number[];
+};
 
 export type CardVerification = {
   status: "verified" | "degraded" | "no_numbers";

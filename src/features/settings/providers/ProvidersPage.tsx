@@ -236,7 +236,8 @@ export function ProvidersPage({ data, refresh, openAdd }: { data: Bootstrap; ref
           onClose={closeDrawer}
           onSaved={(id) => setDrawer((d) => (d ? { ...d, id } : d))}
           // 从首页「添加模型连接」来、这是工作空间的第一个模型连接（Kumi 默认就用它）：测试通过就回首页接着问
-          onTestedNew={fromHome.current && firstProvider.current ? () => go({ name: "home" }) : undefined}
+          // 等抽屉按保存后的状态重新渲染（不再算「有未保存的更改」）再走，免得离开前又问一次「放弃未保存的更改？」
+          onTestedNew={fromHome.current && firstProvider.current ? () => window.setTimeout(() => go({ name: "home" }), 50) : undefined}
           copyTargets={targets}
         />
       )}

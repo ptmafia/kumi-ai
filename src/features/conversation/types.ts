@@ -1,6 +1,7 @@
 import type { MentionRef } from "../../../shared/mention";
 import type { ReferenceRef } from "../../../shared/references";
 import type { TextMsg } from "../../../shared/ontology/readable";
+import type { LiveProgressItem } from "../../../shared/live-progress";
 
 export type StepKind = "skill" | "tool" | "mcp" | "subagent" | "memory" | "artifact" | "script" | "reference" | "ontology";
 /** running 进行中 · done 完成 · error 失败 · awaiting 等待人工确认 · stopped 运行已结束但这一步没有结果（被停止或中断） */
@@ -43,7 +44,12 @@ export type Step = {
   retried?: boolean;
   /** 临时子任务还在排队（同时做的件数到了上限，轮到它才开始）：右侧写「排队中」 */
   queued?: boolean;
+  /** 进行中这一步最近一次的取数进度（运行事件 tool_progress，只在运行中、这一步没结束时有；结束后换成结果） */
+  progress?: StepProgress;
 };
+
+/** 一步的取数进度：items 各平台最新的状态，at 推送时刻，since 这一步开始的时刻（都是服务端时间） */
+export type StepProgress = { items: LiveProgressItem[]; at: number; since: number };
 
 /** 集成卡片要的信息：只取结果里的公开字段（不含凭据——工具本来也不返回） */
 export type IntegrationRef = {
@@ -112,6 +118,8 @@ export type LiveTool = {
   finishedAt?: number;
   /** 工具执行耗时（毫秒，tool_finished.durationMs）：有就用它，不再用事件时间相减 */
   durationMs?: number;
+  /** 最近一次取数进度（tool_progress 事件；at 是事件时刻）：只在 running 时有，tool_finished 整条替换后就没了 */
+  progress?: { items: LiveProgressItem[]; at: number };
 };
 
 /** 临时子任务（run_subtasks）的实时状态：subagent_started / subagent_finished 带的 subtask，按子运行号 */

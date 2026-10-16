@@ -428,6 +428,8 @@ export function buildTurns(input: BuildInput): Turn[] {
         if (tool.durationMs !== undefined) meta.step.durationMs = tool.durationMs;
         else if (tool.finishedAt) meta.step.durationMs = tool.finishedAt - meta.startedAt;
       }
+      // 还在跑的这一步：最近一次取数进度（结束后 tool 整条换成结果，不再带）
+      if (tool.status === "running" && tool.progress && meta.step.result === undefined) meta.step.progress = { ...tool.progress, since: tool.startedAt };
       continue;
     }
     if (!lastTurn) continue;

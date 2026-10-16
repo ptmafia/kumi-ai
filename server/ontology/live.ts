@@ -47,6 +47,7 @@ import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, PushDown, SourceBinding } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime } from "./runtime.ts";
 import { acquirePlatform, cacheGet, cacheKeyOf, cachePut, liveCacheTodayTtlMs, liveCacheTtlMs, liveGeneration, notePlatformOk, notePlatformThrottled, singleFlight } from "./live-cache.ts";
+import { progressSink, type LiveProgressSink } from "./live-progress.ts";
 
 /** 每次查询最多这么多条 */
 export const LIVE_MAX_ROWS = 1000;
@@ -225,6 +226,11 @@ export type LiveQuery = {
    * 这次用得到的属性（指标计算按度量、筛选、分组给）：标准动作声明了字段列表参数时只请求用得到的字段。不给 = 全部字段
    */
   fields?: string[];
+  /**
+   * 分步进度（只给界面，live-progress.ts）：分段取完、限流等待、拆小再取、按商品读库存时通知。不给时用当前工具调用挂上的；
+   * 只是旁路通知，不改取数（回调出错吞掉），也不进缓存键
+   */
+  onProgress?: LiveProgressSink;
 };
 
 /** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状） */
@@ -562,7 +568,7 @@ async function directInventory(
   s: SourceBinding,
   integ: Resource<IntegrationConfig>,
   report: LiveSourceReport,
-  o: { conds: Condition[]; deadlineAt: number; deadline: AbortSignal; engine?: boolean; signal?: AbortSignal; share: number },
+  o: { conds: Condition[]; deadlineAt: number; deadline: AbortSignal; engine?: boolean; signal?: AbortSignal; share: number; progress?: LiveProgressSink },
   /** 按商品名先查出来的商品编号（lookup）：没有链接名 / 编号条件时按它们读 */
   lookedUp?: string[],
 ): Promise<LiveRow[] | null> {
@@ -590,6 +596,7 @@ async function directInventory(
   const rows: LiveRow[] = [];
   const seen = new Set<string>();
   let calls = 0;
+  o.progress?.({ platform: report.label, kind: "read", count: keys.length });
   for (let i = 0; i < keys.length; i += INVENTORY_BATCH) {
     const part = keys.slice(i, i + INVENTORY_BATCH);
     const query = handles ? `handle:${part.map((h) => searchValue(h, /[\s,:()"]/.test(h))).join(",")}` : `(${part.map((x) => `id:${x}`).join(" OR ")})`;
@@ -678,6 +685,8 @@ async function runSource(
     params?: Record<string, unknown>;
     aggregate?: boolean;
     fields?: string[];
+    /** 分步进度（只给界面）：progressSink 包过，出错不影响取数 */
+    progress?: LiveProgressSink;
   },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
@@ -835,7 +844,10 @@ async function runSource(
         // 重试的这次不占预算；稍等一下，不超过剩下时限的四分之一。限流时这个集成进入退避（1、2、4、8 秒），
         // 同一工作空间对它的其余调用也等退避结束（下一次调用前在 acquirePlatform 里等）
         budget = Math.min(o.maxCalls, budget + 1);
-        if (err.code === "rate_limited") notePlatformThrottled(gateKey);
+        if (err.code === "rate_limited") {
+          const waitMs = notePlatformThrottled(gateKey);
+          o.progress?.({ platform: report.label, kind: "wait", seconds: Math.max(1, Math.ceil(waitMs / 1000)) });
+        }
         else await new Promise((r) => setTimeout(r, Math.min(200, left / 4)));
         return !o.deadline.aborted;
       }
@@ -926,6 +938,7 @@ async function runSource(
           size = pageSize;
           curSize = Math.min(curSize ?? size, size);
           adjusted.retries++;
+          o.progress?.({ platform: report.label, kind: "split", attempt: adjusted.retries });
           adjusted.pageSize = curSize;
           input = setPointer(input, sizeParam, size);
           if (style === "page") input = setPointer(input, s.page!.param, (pageNo = firstPage));
@@ -938,6 +951,7 @@ async function runSource(
           const span = Math.ceil(days / 2);
           spanCap = Math.min(spanCap, span);
           adjusted.retries++;
+          o.progress?.({ platform: report.label, kind: "split", attempt: adjusted.retries });
           adjusted.rangeDays = spanCap;
           // 失败的这次不占预算；多出来的块按原计划给调用次数（仍不超过上限，超出照实算覆盖率）
           let extra = split(job, span) - 1;
@@ -952,6 +966,7 @@ async function runSource(
           size = Math.max(floor, Math.floor(size / 2));
           curSize = Math.min(curSize ?? size, size);
           adjusted.retries++;
+          o.progress?.({ platform: report.label, kind: "split", attempt: adjusted.retries });
           adjusted.pageSize = curSize;
           input = setPointer(input, sizeParam, size);
           if (style === "page") input = setPointer(input, s.page!.param, (pageNo = firstPage));
@@ -1027,12 +1042,14 @@ async function runSource(
       } else break; // none / link_header（引擎不给响应头，只取第一页）
     }
     job.done = true;
+    o.progress?.({ platform: report.label, kind: "fetch", done: jobs.filter((j) => j.done).length, total: jobs.length });
   };
 
   const lane = async () => {
     for (let job = queue.shift(); job && !halted(); job = queue.shift()) await runJob(job);
   };
   // 一路先空闲退出、另一路后来又拆出新块时，再开一轮把队列跑完
+  o.progress?.({ platform: report.label, kind: "fetch", done: 0, total: jobs.length });
   while (queue.length && !halted()) await Promise.all(Array.from({ length: Math.min(lanes, queue.length) }, lane));
 
   // 记下每天多少行（按页数切块用）：取完的块里最密的那块；有筛选下推、汇总取数的不记
@@ -1249,7 +1266,7 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
     bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate, fields: q.fields }),
+      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate, fields: q.fields, progress: progressSink(q.onProgress) }),
     ),
   );
   const fetchedAt = Date.now();

@@ -763,5 +763,14 @@ const dict: Record<string, string> = {
   "要不要改成按全店算？": "Calculate for the whole store instead?",
   "不按主推，算全店": "Whole store, not just featured",
   "不按主推的那件，按全店重新算": "Recalculate for the whole store instead of just the featured item",
+  // 长时间取数的分步进度（toolProgress.ts）
+  "正在从 {platform} 取数…": "Fetching data from {platform}…",
+  "正在从 {platform} 取数 · 已取 {done}/{total} 段": "Fetching data from {platform} · {done} of {total} parts done",
+  "{platform} 限流，等 {seconds} 秒后继续": "{platform} is rate-limiting requests. Continuing in {seconds}s",
+  "数据量大，拆小了再取（第 {n} 次）": "Too much data at once. Fetching in smaller parts (attempt {n})",
+  "从 {platform} 读 1 件商品的库存": "Reading stock for 1 product from {platform}",
+  "从 {platform} 读 {count} 件商品的库存": "Reading stock for {count} products from {platform}",
+  "{platform} 限流，稍后继续": "{platform} is rate-limiting requests. Continuing shortly",
+  "数据量大，拆小了再取": "Too much data at once. Fetching in smaller parts",
 };
 export default dict;

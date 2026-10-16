@@ -15,7 +15,7 @@ import type { PreviewView } from "../../shared/cards/types.ts";
 import { ruleConditionText, ruleSentence, type RuleDraft, type RulePreviewData, type RuleThen, type RuleWhen } from "../../shared/ontology/rules.ts";
 import type { TextMsg } from "../../shared/ontology/readable.ts";
 import { repo } from "../db/data-source.ts";
-import { Sessions } from "../db/entities.ts";
+import { Sessions, Users } from "../db/entities.ts";
 import { runOf } from "../engine/run-context";
 import { schedulerNow } from "../engine/scheduler.ts";
 import { CallRefused } from "../engine/approval";
@@ -23,7 +23,7 @@ import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
 import { boundAgents, getOntology, ontologyData, resolveOntologyId } from "./defs.ts";
 import { emptyDef, type OntologyDef } from "../../shared/ontology/types.ts";
 import { unitOf, type OntologyRuntime } from "./runtime.ts";
-import { canNotifyOthers, checkRuleDraft, computeHits, createRule, getRule, rulesOf, setRuleStatus, updateRule, type RuleRecord } from "./rules.ts";
+import { canNotifyOthers, checkRuleDraft, computeHits, createRule, getRule, ruleExecChanges, rulesOf, setRuleStatus, updateRule, type RuleRecord } from "./rules.ts";
 import { previewBaseline, rulePreview } from "./rule-preview.ts";
 import type { OntologyToolKit } from "./tools.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -38,6 +38,10 @@ export const RULE_TOOLS = Object.keys(RULE_TOOL_LABELS) as (keyof typeof RULE_TO
 
 
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const userName = async (id: string) => {
+  const u = await repo(Users).findOne({ where: { id }, select: { id: true, name: true, email: true } });
+  return u?.name || u?.email || "";
+};
 const localeOf = (t: ToolContext): Locale => runOf(t.runId)?.locale ?? "zh";
 const isBuilder = (cfg: AgentConfig) => cfg.ontologyCreator === true;
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.message, e.params) : e instanceof Error ? e.message : String(e));
@@ -272,7 +276,10 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
       throw new CallRefused(`找不到这条规则：${zh(e)}。先用 list_rules 查 id。`);
     });
     const p = await prepare(tc, { ...a, when: a.when ?? rule.when }, { existing: rule });
-    return rulePreview(tc.ctx, { op: "update", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, before: rule, createdBy: rule.createdBy, level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal, onFixable: refuseFixable });
+    // 改别人的规则、改了要做的事：确认后以你的身份运行（与 updateRule 同一口径）；试跑也按你算
+    const switches = tc.ctx.userId !== rule.createdBy && ruleExecChanges(rule, { when: p.draft.when, then: p.draft.then, limits: a.limits }).length > 0;
+    const runAs = tc.ctx.userId !== rule.createdBy ? { fromName: await userName(rule.createdBy), switches } : null;
+    return rulePreview(tc.ctx, { op: "update", ruleId: rule.id, ontologyId: p.ontologyId, ontologyName: p.ontologyName, draft: p.draft, before: rule, createdBy: switches ? tc.ctx.userId : rule.createdBy, ...(runAs ? { runAs } : {}), level: p.checked.level, tz: p.checked.tz, rt: p.checked.rt, locale: localeOf(tc), agentName: p.agentName, ...(p.agent ? { agentOption: p.agent } : {}), sessionId: tc.sessionId, signal: context?.abortSignal, onFixable: refuseFixable });
   });
   previews.set("pause_rule", async (raw: unknown): Promise<PreviewView> => {
     const a = (raw ?? {}) as Static<typeof pauseParams>;
@@ -330,6 +337,9 @@ export async function compileOntologyRuleTools(tc: ToolContext, kit: OntologyToo
         const rule = await getRule(asUser(t.ctx), p.id);
         const prep = await prepare(t, { ...p, when: p.when ?? rule.when }, { existing: rule });
         const r = await updateRule(asUser(t.ctx), rule.id, { title: p.title, when: prep.draft.when, check: prep.draft.check, then: prep.draft.then, ...(p.limits ? { limits: p.limits } : {}) });
+        // 改了别人的规则要做的事：运行身份换成了用户，如实告诉用户
+        if (r.createdBy !== rule.createdBy && r.createdBy === t.ctx.userId)
+          return done(r, { runsAs: "you", next: "用户已在确认卡上确认，规则已改好并已生效（不要再说「确认后生效」「核对一下就能生效」）。之后它以用户的身份、按用户的权限检查和提醒，原创建者已收到通知。用一句话告诉用户改了什么，并说明这一点。" });
         return done(r, { next: "用户已在确认卡上确认，规则已改好并已生效（不要再说「确认后生效」「核对一下就能生效」）。用一句话告诉用户改了什么。" });
       },
     } as unknown as KumiTool<ToolContext>,

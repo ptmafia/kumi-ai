@@ -196,6 +196,11 @@ export type AutomationListItem = {
   createdByName: string;
   mine: boolean;
   canManage: boolean;
+  /**
+   * 「立刻运行一次 / 立刻检查一次」：self = 运行身份本人；takeover = 工作空间所有者，要先确认「之后以你的身份运行，原创建者会收到通知」；
+   * none = 不能（不能用别人的身份立刻跑一次）
+   */
+  runNow: "self" | "takeover" | "none";
   /** 发给谁（按时间：人数；按条件：null） */
   recipients?: number;
 };
@@ -270,4 +275,9 @@ export type AutomationCardData = {
   endsAt: number | null;
   /** 改的时候：改了哪些 */
   changed?: string[];
+  /**
+   * 改别人的自动化（看卡的人不是运行身份）时才有：fromName = 现在的运行身份；switches = 按卡上的参数，确认后会改为以你的身份运行
+   * （改了每次做什么或结果去哪；原运行身份会收到通知）。在卡上「修改」时界面按改动提醒。
+   */
+  runAs?: { fromName: string; switches: boolean };
 };

@@ -9,11 +9,11 @@ import { translate } from "../../shared/i18n/index.ts";
 import type { PreviewView } from "../../shared/cards/types.ts";
 import type { AutomationCardData } from "../../shared/automations.ts";
 import { repo } from "../db/data-source.ts";
-import { Sessions } from "../db/entities.ts";
+import { Sessions, Users } from "../db/entities.ts";
 import { CallRefused } from "../engine/approval";
 import { listAssets } from "../assets/repo";
 import { atLeast } from "../assets/acl";
-import { checkDraft, createAutomation, recordOf, updateAutomation, type AutomationDraft } from "./service.ts";
+import { checkDraft, createAutomation, recordOf, runAsChangeOf, updateAutomation, type AutomationDraft, type AutomationRecord } from "./service.ts";
 import { Automations } from "../db/entities.ts";
 import { isKumiConfig } from "../../shared/assistant.ts";
 import { automationRefusedInBuild } from "../../shared/automation-intent.ts";
@@ -24,6 +24,10 @@ import type { ToolContext } from "../engine/tools.ts";
 export const AUTOMATION_TOOL_LABELS = { create_automation: "新建自动化", update_automation: "修改自动化" } as const;
 const ALWAYS_CONFIRM = "自动化会按时间在后台一直运行，建和改都要人确认";
 const asUser = (ctx: Context): Context => ({ ...ctx, trusted: false });
+const runnerName = async (id: string) => {
+  const u = await repo(Users).findOne({ where: { id }, select: { id: true, name: true, email: true } });
+  return u?.name || u?.email || "";
+};
 const zh = (e: unknown) => (e instanceof ApiError ? translate("zh", e.source, e.params as never) : e instanceof Error ? e.message : String(e));
 
 const scheduleSchema = Type.Object(
@@ -79,7 +83,7 @@ async function target(ctx: Context, ref: string): Promise<{ id: string; name: st
   return { id: hit.id, name: hit.name };
 }
 
-async function card(ctx: Context, op: "create" | "update", d: AutomationDraft, changed?: string[]): Promise<PreviewView> {
+async function card(ctx: Context, op: "create" | "update", d: AutomationDraft, changed?: string[], before?: AutomationRecord): Promise<PreviewView> {
   let c;
   try {
     c = await checkDraft(asUser(ctx), d);
@@ -100,6 +104,11 @@ async function card(ctx: Context, op: "create" | "update", d: AutomationDraft, c
     endsAt: c.endsAt,
     ...(changed ? { changed } : {}),
   };
+  // 改的人不是运行身份、改了要做的事或结果去哪：卡上写明保存后改为以你的身份运行（服务端 updateAutomation 同一口径强制）
+  if (before && before.createdBy !== ctx.userId) {
+    const runAs = await runAsChangeOf(asUser(ctx), before, c);
+    data.runAs = { fromName: runAs?.fromName ?? (await runnerName(before.createdBy)), switches: !!runAs };
+  }
   return { component: "automation", data: data as unknown as Record<string, unknown>, impact: [], editable: ["/title", "/instruction", "/schedule/time", "/save_to_library"], schema: createParams as unknown as Record<string, unknown>, fields: {}, warnings: [] };
 }
 
@@ -136,7 +145,7 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
       saveToLibrary: a.save_to_library ?? rec.saveToLibrary,
       writes: a.writes ?? rec.writes,
       endsAt: a.ends_on === undefined ? rec.endsAt : a.ends_on,
-    }, changed);
+    }, changed, rec);
   });
 
   return [
@@ -167,6 +176,7 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
       async execute(_id: string, p: UpdateArgs, _u: unknown, t: ToolContext, _inv: unknown, context: ChordContext) {
         await kit.check(t, context);
         const tg = await target(t.ctx, p.automation);
+        const before = await repo(Automations).findOne({ where: { id: tg.id, workspaceId: t.ctx.workspaceId }, select: { id: true, createdBy: true } });
         const r = await updateAutomation(asUser(t.ctx), tg.id, {
           ...(p.title !== undefined ? { title: p.title } : {}),
           ...(p.instruction !== undefined ? { instruction: p.instruction } : {}),
@@ -176,7 +186,15 @@ export async function compileAutomationTools(tc: ToolContext, kit: OntologyToolK
           ...(p.writes !== undefined ? { writes: p.writes } : {}),
           ...(p.ends_on !== undefined ? { endsAt: p.ends_on } : {}),
         });
-        return kit.textResult({ id: r.id, status: r.status, nextRunAt: r.nextRunAt ? new Date(r.nextRunAt).toISOString() : null, next: "已改好。用一句话告诉用户改了什么。" });
+        // 运行身份换成了用户（改了别人的自动化要做的事）：如实告诉用户
+        const runAs = before && before.createdBy !== r.createdBy && r.createdBy === t.ctx.userId;
+        return kit.textResult({
+          id: r.id,
+          status: r.status,
+          nextRunAt: r.nextRunAt ? new Date(r.nextRunAt).toISOString() : null,
+          ...(runAs ? { runsAs: "you" } : {}),
+          next: runAs ? "已改好。之后它以用户的身份、按用户的权限运行，原创建者已收到通知。用一句话告诉用户改了什么，并说明这一点。" : "已改好。用一句话告诉用户改了什么。",
+        });
       },
     } as unknown as KumiTool<ToolContext>,
   ];

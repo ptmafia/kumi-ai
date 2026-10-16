@@ -108,7 +108,9 @@ test("到点：以创建者身份跑一次 Kumi（automation 会话、确认方�
   assert.equal(s.approvalMode, "ask");
   assert.equal(s.createdBy, me);
   assert.equal(await runIsAutomation(ws, run.runId!), true);
-  assert.match(prompts.at(-1)!, /定时自动化「周一投放复盘」/);
+  assert.match(prompts.at(-1)!, /这是一次定时自动化的运行/);
+  // 名字不进给模型的要求（谁能改名字都不换运行身份）
+  assert.doesNotMatch(prompts.at(-1)!, /周一投放复盘/);
   assert.match(prompts.at(-1)!, /算上周各渠道花费与 ROAS/);
   // 资产库：消息，创建者所有，收件人能看
   const report = (await repo(Assets).findOne({ where: { id: run.assetId! } }))!;

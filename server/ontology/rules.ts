@@ -478,19 +478,58 @@ const newId = (p: string) => `${p}_${randomUUID().replaceAll("-", "")}`;
 
 export type RulePatch = { title?: string; when?: RuleWhen; check?: RuleCheck; then?: RuleThen[]; limits?: Partial<RuleLimits> };
 
+/** 键排好序的 JSON（比较两份条件 / 响应是否相同：键的顺序不同不算改了） */
+const stableJson = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
+
+/**
+ * 运行身份（安全修复：本体编辑者借规则创建者身份读数据、发给自己）：会影响「读什么数据、做什么、发给谁」的改动——
+ * 条件（when，读哪些数据、阈值）、响应（then：通知谁、请 Agent 分析什么、执行什么动作）、调高动作 / 分析次数上限。
+ * 不是运行身份本人的人做了这些改动，运行身份就换成他（之后按他当时的权限检查与响应）。只改标题、检查时间不换。
+ */
+export function ruleExecChanges(rule: Pick<RuleRecord, "when" | "then" | "limits">, next: { when: RuleWhen; then: RuleThen[]; limits?: Partial<RuleLimits> }): string[] {
+  const out: string[] = [];
+  if (stableJson(next.when) !== stableJson(rule.when)) out.push("when");
+  if (stableJson(next.then) !== stableJson(rule.then)) out.push("then");
+  const l = clampLimits({ ...rule.limits, ...(next.limits ?? {}) });
+  if ((Object.keys(l) as (keyof RuleLimits)[]).some((k) => l[k] > rule.limits[k])) out.push("limits");
+  return out;
+}
+
+/** 运行身份换成 ctx：写 createdBy（调用方的事务里）、审计 ontology.rule.run_as、通知原运行身份「之后以 Y 的身份运行」 */
+async function switchRuleRunner(ctx: Context, rule: RuleRecord, ontologyName: string, o: { via: "edit" | "run" | "takeover"; fields?: string[] }): Promise<void> {
+  await repo(OntoRules).update({ id: rule.id }, { createdBy: ctx.userId });
+  await audit(ctx, "ontology.rule.run_as", rule.id, { ontologyId: rule.ontologyId, from: rule.createdBy, to: ctx.userId, via: o.via, ...(o.fields ? { fields: o.fields } : {}) });
+  if (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: rule.createdBy }))
+    await notify({ workspaceId: ctx.workspaceId, userId: rule.createdBy, actorId: ctx.userId, kind: "run_as_changed", assetId: rule.ontologyId, data: { name: ontologyName, assetKind: "ontology", ruleId: rule.id, title: rule.title, via: o.via } });
+}
+
 /** 改规则（创建者或本体编辑者）。改了条件就清掉状态，下一次检查重新记基线（不把已经在里面的当成新进入） */
 export async function updateRule(ctx: Context, id: string, patch: RulePatch, o: { now?: number } = {}): Promise<RuleRecord> {
   const now = o.now ?? schedulerNow();
   const { rule, asset } = await ruleOrFail(ctx, id);
   await assertManage(ctx, rule, asset);
   const draft: RuleDraft = { title: patch.title ?? rule.title, when: patch.when ?? rule.when, check: patch.check ?? rule.check, then: patch.then ?? rule.then, limits: { ...rule.limits, ...(patch.limits ?? {}) } };
-  const creatorCtx = ctx.userId === rule.createdBy ? ctx : await authorize(rule.createdBy, ctx.workspaceId).catch(() => ctx);
-  if (needOf(draft, rule.createdBy) === "edit" && !ctx.system && !atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "通知别人、请 Agent 分析或执行动作需要这个本体的编辑权限；只提醒自己的规则谁都可以建");
-  const v = await validateDraft(creatorCtx, rule.ontologyId, draft);
+  // 不是运行身份本人：按自己的权限校验（看不到的分群、指标在这里就拒绝）；改了要做的事就换成自己的身份运行
+  const other = !ctx.system && ctx.userId !== rule.createdBy;
+  const v = await validateDraft(ctx, rule.ontologyId, draft);
+  const changes = other ? ruleExecChanges(rule, { when: v.when, then: v.then, limits: patch.limits }) : [];
+  const runner = changes.length ? ctx.userId : rule.createdBy;
+  if (needOf(draft, runner) === "edit" && !ctx.system && !atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "通知别人、请 Agent 分析或执行动作需要这个本体的编辑权限；只提醒自己的规则谁都可以建");
+  if (changes.length) {
+    // 换成自己运行：自己是查看者不行；自动执行的动作要标了 automatable（与建规则同一套）
+    if (ctx.role === "viewer" || ctx.apiKeyId) fail(403, "查看者不能改别人的自动规则要做的事");
+    for (const t of v.then)
+      if ("action" in t && t.mode === "auto") {
+        const a = [...v.rt.actions.values()].find((x) => x.name === t.action || x.name.endsWith(`.${t.action}`));
+        if (!a?.automatable) fail(400, "动作「{action}」没有标「可在自动规则里自动执行」，只能准备好等人确认", { action: String(t.action).slice(0, 80) }, { code: "not_automatable" });
+      }
+  }
   // 套餐（计费 B12）：只拦新加的「请 Agent 分析」；降级前就有的照常能改别的
   if (hasAgent(v.then) && !hasAgent(rule.then)) await requireEntitlement(ctx, "ruleAgent");
   if (autoWritesPlatform(v.rt, v.then) && !autoWritesPlatform(v.rt, rule.then)) await requireEntitlement(ctx, "writeActions");
-  const whenChanged = JSON.stringify(v.when) !== JSON.stringify(rule.when);
+  // 换了运行身份也重新记基线：命中按新身份算，不把「换人后才看得到的」当成新进入
+  const whenChanged = JSON.stringify(v.when) !== JSON.stringify(rule.when) || changes.length > 0;
   const set: Partial<OntoRuleRow> = {
     title: (patch.title?.trim() || rule.title).slice(0, 200),
     when: JSON.stringify(v.when),
@@ -506,6 +545,7 @@ export async function updateRule(ctx: Context, id: string, patch: RulePatch, o: 
     await repo(OntoRules).update({ id }, set);
     if (whenChanged) await repo(OntoRuleStates).delete({ workspaceId: ctx.workspaceId, ruleId: id });
     await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, set.nextCheckAt!);
+    if (changes.length) await switchRuleRunner(ctx, { ...rule, title: set.title! }, asset.name, { via: "edit", fields: changes });
   });
   await audit(ctx, "ontology.rule.update", id, { ontologyId: rule.ontologyId, fields: Object.keys(patch) });
   return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
@@ -529,12 +569,19 @@ export async function setRuleStatus(ctx: Context, id: string, status: "active" |
  * 立刻检查一次（自动化页「立刻检查一次」；创建者或本体编辑者）：只把这条规则的下一次检查挪到现在，交给定时任务照常检查——
  * 同一套边沿、防抖、额度、通知与失败处理，不另走一条路。暂停 / 静默 / 到期的不检查（先恢复）。
  */
-export async function checkRuleNow(ctx: Context, id: string, o: { now?: number } = {}): Promise<RuleRecord> {
+export async function checkRuleNow(ctx: Context, id: string, o: { now?: number; takeover?: boolean } = {}): Promise<RuleRecord> {
   const now = o.now ?? schedulerNow();
   const { rule, asset } = await ruleOrFail(ctx, id);
   await assertManage(ctx, rule, asset);
   if (rule.status !== "active") fail(409, "规则没有在运行：先恢复再检查");
-  await repo(OntoRules).update({ id, status: "active" }, { nextCheckAt: now, updatedAt: now });
+  // 只有运行身份本人或工作空间所有者（先接管：之后以他的身份运行、通知原创建者）能立刻检查——不能用别人的身份立刻跑一次
+  const other = !ctx.system && ctx.userId !== rule.createdBy;
+  if (other && (ctx.role !== "owner" || ctx.apiKeyId)) fail(403, "只有运行身份本人或工作空间所有者可以立刻检查；改过它要做的事之后就由你的身份运行", undefined, { code: "not_runner" });
+  if (other && !o.takeover) fail(409, "立刻检查会改为以你的身份运行，原创建者会收到通知：确认后再检查", undefined, { code: "run_as_required" });
+  await tx(async () => {
+    if (other) await switchRuleRunner(ctx, rule, asset.name, { via: "run" });
+    await repo(OntoRules).update({ id, status: "active" }, { nextCheckAt: now, updatedAt: now });
+  });
   await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, now);
   await audit(ctx, "ontology.rule.check", id, { ontologyId: rule.ontologyId });
   return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
@@ -609,7 +656,14 @@ export async function takeoverRule(ctx: Context, id: string, o: { now?: number }
   const { rule, asset } = await ruleOrFail(ctx, id);
   if (!atLeast(await levelOf(ctx.workspaceId, ctx.userId, asset), "edit")) fail(403, "只有能编辑这个本体的人可以接管自动规则");
   const next = nextCheckAt(rule.check, tzOf(asset), now);
-  await repo(OntoRules).update({ id }, { createdBy: ctx.userId, status: rule.status === "expired" ? "expired" : "active", failures: 0, pausedReason: null, nextCheckAt: next, updatedAt: now });
+  await tx(async () => {
+    await repo(OntoRules).update({ id }, { createdBy: ctx.userId, status: rule.status === "expired" ? "expired" : "active", failures: 0, pausedReason: null, nextCheckAt: next, updatedAt: now });
+    // 换了运行身份：通知原创建者（还在工作空间时）
+    if (rule.createdBy !== ctx.userId) {
+      if (await repo(Memberships).existsBy({ workspaceId: ctx.workspaceId, userId: rule.createdBy }))
+        await notify({ workspaceId: ctx.workspaceId, userId: rule.createdBy, actorId: ctx.userId, kind: "run_as_changed", assetId: rule.ontologyId, data: { name: asset.name, assetKind: "ontology", ruleId: rule.id, title: rule.title, via: "takeover" } });
+    }
+  });
   await ensureJob(ctx.workspaceId, RULES_JOB, rule.ontologyId, next);
   await audit(ctx, "ontology.rule.takeover", id, { ontologyId: rule.ontologyId, from: rule.createdBy });
   return ruleRecordOf((await repo(OntoRules).findOne({ where: { id } }))!);
@@ -1250,14 +1304,18 @@ export async function runDailySteps(ctx: Context, ontologyId: string, now: numbe
   return { ran, failed, nextAt: dailyAt(tzOf(a), now) };
 }
 
-/** 检查变化（M2-7）挂到公共本体的每日任务上：以公共本体的所有者身份跑（读集成要有人的凭据） */
+/**
+ * 检查变化（M2-7）挂到公共本体的每日任务上：以最近一次发布公共本体的人的身份跑（读集成要有人的凭据；他确认了现在的来源绑定）。
+ * 不用本体所有者：来源绑定（调哪个集成的哪个动作、带什么参数）编辑者就能改并发布，用所有者的凭据跑就成了借身份（安全修复）。
+ */
 registerDailyStep("drift", async (ctx, ontologyId) => {
   const a = await ontologyAsset(ctx.workspaceId, ontologyId);
   if (!a || ontologyData(a).layer !== "core") return;
-  const owner = await authorize(a.ownerId, ctx.workspaceId).catch(() => null);
-  if (!owner) return;
+  const { publisherCtx } = await import("./defs.ts");
+  const runner = await publisherCtx(ctx.workspaceId, ontologyId);
+  if (!runner) return;
   const { checkDrift } = await import("./drift.ts");
-  await checkDrift(owner);
+  await checkDrift(runner);
 });
 
 // ---------------------------------------------------------------- 定时任务登记

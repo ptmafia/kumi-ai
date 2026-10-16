@@ -15,6 +15,7 @@ import { t } from "@/lib/i18n";
 import type { RuleListItem, RuleRunView, RulesOverview } from "../../../shared/ontology/rules";
 import { deleteRule, loadRuleRuns, loadRules, openRuleEditor, patchRule, ruleCommand, type RulePatch } from "./api";
 import { LoadFailed, ManageRow } from "./parts";
+import { RunAsNotice } from "@/features/automations/RunAsNotice";
 import { groupRules, monthText, ruleStatus, rulesRowStatus, RULES_TITLE, runActionText, runLine } from "./rulesModel";
 
 const SNOOZE_DAYS = 7;
@@ -186,6 +187,8 @@ function RuleDetail({ rule: r, busy, onSave }: { rule: RuleListItem; busy: boole
   }, [r.id, r.lastRunAt]);
   return (
     <div className="flex min-w-0 flex-col gap-2.5 border-t border-divider pt-2.5 pl-6">
+      {/* 改别人的规则的阈值：保存后以你的身份运行（服务端强制；只改检查时间不换） */}
+      {r.knobs.length > 0 && r.group !== "mine" && r.canManage && <RunAsNotice fromName={r.createdByName ?? ""} mode="editing" kind="rule" />}
       {r.knobs.length > 0 && (
         <div data-rule-knobs className="flex min-w-0 flex-wrap items-end gap-2">
           {r.knobs.map((k) => (

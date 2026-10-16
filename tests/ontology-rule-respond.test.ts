@@ -162,7 +162,9 @@ test("请 Agent 分析：automation 会话（创建者名下、始终询问）�
   assert.equal(w.status, "awaiting_approval", "Agent 提的写操作停在确认卡上（Solo、免确认名单都不放行）");
   assert.equal(posts().length, 0);
   const u = first!.lastUser;
-  assert.match(u, /自动规则「ROAS 走低」/);
+  assert.match(u, /一条自动规则触发了/);
+  // 规则名不进给模型的要求（运行身份的安全修复：名字谁能改都不换身份）
+  assert.doesNotMatch(u, /ROAS 走低/);
   assert.match(u, /> - 双11 Meta m1/);
   assert.match(u, /> - 双11 Meta m2/);
   assert.match(u, /看看原因，给出建议/);

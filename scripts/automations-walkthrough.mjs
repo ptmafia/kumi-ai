@@ -112,7 +112,8 @@ model.setScript("kumi-walk", (i) => {
   const n = i.toolResults.length;
   const u = i.lastUser;
   const all = JSON.stringify(i.messages);
-  if (/定时自动化「周一投放复盘」|scheduled run of the automation|オートメーション「周一投放复盘」の定期実行/.test(u)) return { text: REPORT };
+  // 定时运行的首条消息不带自动化的名字（运行身份的安全修复：名字谁能改都不换身份，不进给模型的要求）
+  if (/这是一次定时自动化的运行|This is a scheduled automation run|オートメーションの定期実行です/.test(u)) return { text: REPORT };
   if (/每周一 10 点把上周投放复盘发给我|Every Monday at 10, send me last week|毎週月曜 10 時に先週の広告/.test(u)) {
     if (n === 0) seen.hint[/Every Monday/.test(u) ? "en" : /毎週/.test(u) ? "ja" : "zh"] = /第一步就调用 create_automation/.test(all);
     if (n === 0) return { text: "好，我建一个每周一 10:00 运行的自动化。每次会用公共本体算上周（周一到周日）各渠道的花费、ROAS 和变化，给出下周预算建议，发给你，同时存到资产库。", calls: [{ id: "a1", name: "create_automation", args: WEEKLY }] };

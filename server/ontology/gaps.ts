@@ -26,7 +26,7 @@ import { randomUUID } from "node:crypto";
 import { In, MoreThanOrEqual } from "typeorm";
 import { repo, isUniqueViolation } from "../db/data-source.ts";
 import { OntoAliases, OntoGaps, Sessions, Workspaces } from "../db/entities.ts";
-import { ApiError, audit, authorize, fail, type Context } from "../store";
+import { ApiError, audit, fail, type Context } from "../store";
 import { log } from "../log";
 import { onRunFinished, type RunCompleted } from "../engine/run-hooks";
 import type { ToolContext } from "../engine/tools.ts";
@@ -65,7 +65,7 @@ import { sha256Hex } from "../../shared/ontology/hash.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { templateVars } from "../../shared/ontology/template.ts";
 import { TRIGGER_LEN_MAX, emptyDef, isMetricReuse, type ChangeOp, type OntologyDef } from "../../shared/ontology/types.ts";
-import { getOntology, ontologyData } from "./defs.ts";
+import { getOntology, ontologyData, publisherCtx } from "./defs.ts";
 
 const DAY = 86_400_000;
 /** 一次处理最多几条 */
@@ -402,10 +402,13 @@ async function collides(actor: Context, rt: OntologyRuntime | null, term: string
 export type ProcessResult = { processed: number; applied: number; pending: number; dismissed: number; items: DriftItem[] };
 export type ProcessOptions = { completer?: Completer | null };
 
-/** 发起处理的身份：定时任务（系统身份）换成本体所有者（读集成要有人的凭据）；拿不到就用系统身份 */
-async function actorOf(ctx: Context, ownerId: string): Promise<Context> {
+/**
+ * 发起处理的身份：定时任务（系统身份）换成最近一次发布这个本体的人（读集成要有人的凭据；来源与标题属性是他确认发布的）；
+ * 拿不到就用系统身份。不用本体所有者：编辑者改了来源绑定再发布，就会借所有者的凭据取对象（安全修复，与检查变化同一口径）。
+ */
+async function actorOf(ctx: Context, ontologyId: string): Promise<Context> {
   if (!ctx.system) return ctx;
-  return (await authorize(ownerId, ctx.workspaceId).catch(() => null)) ?? sys(ctx);
+  return (await publisherCtx(ctx.workspaceId, ontologyId)) ?? sys(ctx);
 }
 
 /**
@@ -453,7 +456,7 @@ export async function processGaps(ctx: Context, ontologyId: string, now = Date.n
 
   const evidence: GapEvidenceMap = {};
   if (due.length) {
-    const actor = await actorOf(ctx, a.ownerId);
+    const actor = await actorOf(ctx, id);
     const completer = o.completer !== undefined ? o.completer : await (await import("../evals/service.ts")).judgeCompleter(sys(ctx), { source: "gap" });
     const built = completer ? await buildCatalog(actor, id, pub) : null;
     const rt = built?.rt ?? null;

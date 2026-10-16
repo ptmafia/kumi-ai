@@ -9,7 +9,7 @@
 import { In, IsNull } from "typeorm";
 import { getDataSource, isUniqueViolation, repo } from "../db/data-source.ts";
 import { AssetAgents, AssetOntologies, Assets, OntoExtensions, OntoLinks, OntoObjects, OntoObjectVersions, OntoVersions, OntoViolations } from "../db/entities.ts";
-import { ApiError, audit, fail, now, requireEdit, transaction, type Context } from "../store";
+import { ApiError, audit, authorize, fail, now, requireEdit, transaction, type Context } from "../store";
 import { createAsset, getAsset, listAssets, metaOf, patchAsset, trashAsset, updateAsset, workspaceOwner, type AssetMeta, type LoadedAsset } from "../assets/repo";
 import { atLeast, permissionsOf, type Level } from "../assets/acl";
 import { lockTree } from "../assets/paths";
@@ -657,4 +657,17 @@ export async function onPurgeOntology(ctx: Context, a: AssetMeta): Promise<void>
     await repo(OntoObjects).delete({ workspaceId: ws, ontologyId: a.id });
     await repo(OntoVersions).delete({ workspaceId: ws, ontologyId: a.id });
   });
+}
+
+/**
+ * 定时任务替本体做事（每天检查变化、处理改进建议：读集成要有人的凭据）用谁的身份：最近一次发布它的人——是他确认了现在的来源与定义
+ * （安全修复：以前用本体所有者，编辑者改来源绑定、发布后，到点就借所有者的凭据去调；与自动化 / 自动规则「运行身份跟着改了要做的事的人走」同一口径）。
+ * 系统自动发布的版本往前找；这个人不在工作空间或只能查看了返回 null（这次不跑，不换成别人）。
+ */
+export async function publisherCtx(workspaceId: string, ontologyId: string): Promise<Context | null> {
+  const rows = await repo(OntoVersions).find({ where: { workspaceId, ontologyId }, order: { v: "DESC" }, select: { id: true, v: true, publishedBy: true }, take: 50 });
+  const by = rows.find((r) => r.publishedBy && r.publishedBy !== "system")?.publishedBy;
+  if (!by) return null;
+  const c = await authorize(by, workspaceId).catch(() => null);
+  return c && c.role !== "viewer" ? c : null;
 }

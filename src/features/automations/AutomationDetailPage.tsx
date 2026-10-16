@@ -20,7 +20,7 @@ import { joinList, t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AutomationDetail, AutomationRestricted, AutomationRunNowResult } from "../../../shared/automations";
 import type { RuleRunView } from "../../../shared/ontology/rules";
-import { checkText, editPrompt, noteText, orphanDeleteText, runView, scheduleText, statusOf, takeoverText, whenText } from "./model";
+import { checkText, editPrompt, noteText, orphanDeleteText, runAsTakeoverText, runView, scheduleText, statusOf, takeoverText, whenText } from "./model";
 import { TriggerTile } from "./AutomationsPage";
 
 type State = { status: "loading" } | { status: "error"; message: string; notFound: boolean } | { status: "ready"; d: AutomationDetail | AutomationRestricted };
@@ -112,10 +112,10 @@ export function AutomationDetailPage({ id, refresh }: { id: string; refresh?: ()
   }
   const it = d as AutomationDetail;
   const cond = it.trigger === "condition";
-  const act = async (kind: "run" | "toggle", path: string, ok: string) => {
+  const act = async (kind: "run" | "toggle", path: string, ok: string, body: Record<string, unknown> = {}) => {
     setBusy(kind);
     try {
-      const res = await post<Partial<AutomationRunNowResult>>(`/automations/${enc(it.id)}/${path}`, {});
+      const res = await post<Partial<AutomationRunNowResult>>(`/automations/${enc(it.id)}/${path}`, body);
       // 立刻运行没跑成（今天的次数用完、积分不足…）：如实说原因，不说「已开始运行」
       if (kind === "run" && res?.status === "skipped") toast.warning(res.message ? t("这次没有运行：{reason}", { reason: res.message }) : t("这次没有运行"));
       else if (kind === "run" && res?.status === "failed") toast.error(res.message || t("没能开始运行"));
@@ -141,7 +141,24 @@ export function AutomationDetailPage({ id, refresh }: { id: string; refresh?: ()
       },
     });
   return (
-    <AutomationDetailView d={it} busy={busy} onAct={(kind, path, ok) => void act(kind, path, ok)} onDelete={remove} onShare={() => setSharing(true)}>
+    <AutomationDetailView
+      d={it}
+      busy={busy}
+      onAct={(kind, path, ok) => {
+        // 工作空间所有者立刻运行别人的：先确认「之后以你的身份运行」（服务端不允许用别人的身份立刻跑一次）
+        if (kind === "run" && it.runNow === "takeover")
+          return ask({
+            title: cond ? t("以你的身份立刻检查「{name}」？", { name: it.title }) : t("以你的身份立刻运行「{name}」？", { name: it.title }),
+            description: runAsTakeoverText(it.createdByName, cond),
+            confirmLabel: cond ? t("接管并检查") : t("接管并运行"),
+            tone: "primary",
+            onConfirm: () => act(kind, path, ok, { takeover: true }),
+          });
+        void act(kind, path, ok);
+      }}
+      onDelete={remove}
+      onShare={() => setSharing(true)}
+    >
       {sharing && <ShareDialog assetId={it.id} name={it.title} kind="automation" onClose={() => setSharing(false)} onSaved={() => void load()} />}
       {confirmEl}
     </AutomationDetailView>
@@ -173,10 +190,12 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
         </StatusPill>
         {it.canManage && (
           <>
-            <Button variant="secondary" size="sm" disabled={!live || busy !== null} title={live ? undefined : t("已暂停：先恢复再运行")} onClick={() => onAct("run", "run", cond ? t("已开始检查，结果稍后写进最近运行") : t("已开始运行，完成后通知收件人"))}>
-              <Play />
-              {busy === "run" ? t("正在开始…") : runLabel}
-            </Button>
+            {it.runNow !== "none" && (
+              <Button variant="secondary" size="sm" disabled={!live || busy !== null} title={live ? undefined : t("已暂停：先恢复再运行")} onClick={() => onAct("run", "run", cond ? t("已开始检查，结果稍后写进最近运行") : t("已开始运行，完成后通知收件人"))}>
+                <Play />
+                {busy === "run" ? t("正在开始…") : runLabel}
+              </Button>
+            )}
             {it.status !== "expired" && (
               <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => onAct("toggle", live ? "pause" : "resume", live ? t("已暂停：到点不再运行") : t("已恢复，下次到点照常运行"))}>
                 {live ? <Pause /> : <Play />}
@@ -264,7 +283,7 @@ export function AutomationDetailView({ d: it, busy, onAct, onDelete, onShare, ch
           <Card title={t("谁能看")}>
             <KV
               rows={[
-                [t("创建人"), <span data-user-content>{it.createdByName || "—"}</span>],
+                [t("运行身份"), <span data-user-content>{it.createdByName || "—"}</span>],
                 [t("可见"), cond ? t("能看到「{name}」的人", { name: it.ontologyName ?? "" }) : it.visibility === "private" ? (it.sharedWith ? t("你和分享给的 {n} 人", { n: it.sharedWith }) : t("只有你")) : t("工作空间所有人")],
               ]}
             />

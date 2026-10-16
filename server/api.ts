@@ -329,8 +329,11 @@ function streamRunEvents(
  * shared/types.ts 的 Session.archived 也声明为 number。这里转回 0/1。
  */
 function wireSession<T extends Partial<SessionRow>>(s: T) {
+  // 会话来源（迁移 1758000070000）：只有外部 AI 客户端发起的会话带 source = "mcp"；其余会话对外形状与以前一致（不多出 source: null）
+  const { source, ...rest } = s;
   return {
-    ...s,
+    ...rest,
+    ...(source ? { source } : {}),
     // 搭建模式标记（server/engine/build-modes.ts）：列里是 JSON 文本，对外是对象（没有 = null）
     ...(s.build !== undefined ? { build: parseSessionBuild(s.build) } : {}),
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),

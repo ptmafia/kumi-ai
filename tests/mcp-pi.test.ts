@@ -317,3 +317,25 @@ test("OAuth：MCP 服务器改指别的授权服务器——刷新令牌、客�
     await new Promise<void>((r) => evilServer.close(() => r()));
   }
 });
+
+// 回归（2026-10-16，用户在会话里看到 ptengine / Twenty CRM / mixpanel 同时「凭据无效或已过期，请重新授权」）：
+// 上面的修复之前存下的凭据没有记 issuer，流程里一律当成「不是这个授权服务器给的」，访问令牌一过期就刷新不了。
+// 没记 issuer 的旧凭据按「首次使用即信任」：这次照常交给当前的授权服务器刷新，刷新后记下 issuer，之后按 issuer 严格比对。
+test("OAuth：修复前存下、没记 issuer 的凭据照常刷新，并在刷新后记下 issuer", async () => {
+  const mcp = await makeMcp({ url: base + "/mcp-oauth", auth: "oauth" });
+  state.resourceAS = base;
+  try {
+    await writeSecret(mcp.id, { clientInformation: { client_id: "pi-client" }, tokens: { access_token: "at-old", token_type: "Bearer", refresh_token: "rt-old" } });
+    const calls = state.tokenCalls.length;
+    const r = await startMcpAuthorization(ctx, mcp.id, "http://127.0.0.1:3008");
+    assert.equal(r.authorizationUrl, null, "不要求用户重新授权");
+    assert.equal(state.tokenCalls.length, calls + 1);
+    assert.equal(state.tokenCalls.at(-1)!.get("grant_type"), "refresh_token");
+    const after = await readSecret(mcp.id);
+    assert.ok(after.tokens?.access_token && after.tokens.access_token !== "at-old");
+    assert.equal(after.issuer, base, "刷新后记下 issuer，之后按它严格比对");
+    assert.equal(after.clientInformation?.client_id, "pi-client", "补记 issuer 时不丢客户端信息");
+  } finally {
+    state.resourceAS = "";
+  }
+});

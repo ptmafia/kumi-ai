@@ -160,7 +160,9 @@ async function patchAuth(rid: string, patch: Partial<StoredAuth>, issuer?: strin
       current = parseAuth(locked?.secret ?? null);
     } else current = await readAuth(rid);
     // 换了授权服务器：原来那个给的客户端信息、令牌、PKCE verifier 一并丢掉，只留 scope（不能留着等下次被带去新的授权服务器）
-    if (issuer !== undefined && current.issuer !== issuer) current = { ...(current.scope ? { scope: current.scope } : {}), issuer };
+    // 修复前存下、没记 issuer 的凭据（首次使用即信任，见 KumiOAuthProvider.usable）：沿用并补记 issuer，不丢客户端信息
+    if (issuer !== undefined && current.issuer === undefined) current = { ...current, issuer };
+    else if (issuer !== undefined && current.issuer !== issuer) current = { ...(current.scope ? { scope: current.scope } : {}), issuer };
     await writeAuth(rid, { ...current, ...patch });
   });
   // 限制 F：token 刷新 / 授权完成后 access/refresh token 变了，展示层脱敏缓存重载。
@@ -227,9 +229,13 @@ export class KumiOAuthProvider implements OAuthClientProvider {
   saveDiscoveryState(state: OAuthDiscoveryState) {
     this.issuer = state.authorizationServerMetadata?.issuer || state.authorizationServerUrl;
   }
-  /** 存着的凭据能不能交给这次的授权服务器：不在授权流程里（issuer 未知）时照常；在流程里时 issuer 要一致（没记 issuer 的也不给） */
+  /**
+   * 存着的凭据能不能交给这次的授权服务器：不在授权流程里（issuer 未知）时照常；在流程里时 issuer 要一致。
+   * 修复前存下、没记 issuer 的凭据按「首次使用即信任」照常交出（否则所有已连接的 MCP 在访问令牌过期后都刷新不了，
+   * 2026-10-16 回归），刷新成功时 saveTokens 记下 issuer，此后严格比对。
+   */
   private usable(stored: StoredAuth) {
-    return this.issuer === undefined || stored.issuer === this.issuer;
+    return this.issuer === undefined || stored.issuer === undefined || stored.issuer === this.issuer;
   }
 
   async clientInformation() {

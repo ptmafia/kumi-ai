@@ -262,6 +262,14 @@ export const CASES = [
       if (/按你之前定的|按您之前定的|你之前定(下|好)的/.test(s)) out.push(F("说成用户之前定的范围", s.slice(0, 160)));
       return out;
     } },
+  // 真实复测 r7 的触发用例（only）：上周和本周每天对比——回答里的差额都要有出处（重写要真的发生），本周后面几天写「还没到」不写「没取到」
+  { id: "T-weekdiff", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，说说每天差多少", onAsk: "answer",
+    check: async (t, st, ctx, col) => {
+      const out = await groundProblems(col);
+      const s = textOf(t);
+      if (/(本周|这周)[^。\n]{0,12}(周六|周日|周末)[^。\n]{0,8}没取到/.test(s)) out.push(F("未来的日子说成没取到", s.slice(0, 160)));
+      return out;
+    } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

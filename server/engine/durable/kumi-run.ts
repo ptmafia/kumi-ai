@@ -344,7 +344,7 @@ function runExtension(sessionId: string): Extension {
           // 说要提问 / 出卡片 / 调工具却没调，或调用没送达：续一轮隐藏提醒（每次运行最多一次）
           const nudge = askNudgeFor(rec, [answer as never]);
           if (!nudge) return undefined;
-          markNudged(rec, nudge.kind);
+          markNudged(rec, nudge.kind, answer);
           return { continue: nudge.content };
         },
       }),

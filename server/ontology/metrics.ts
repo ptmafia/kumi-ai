@@ -938,11 +938,22 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const dims = a.groupBy.map((g) => resolveDimension(rt, t.name, g)!);
   const pathDims = [...new Map([...dims, ...dimFilters.map((f) => f.dim)].filter((d): d is Extract<Dim, { kind: "path" }> => d.kind === "path").map((d) => [d.name, d])).values()];
   const pathVals = new Map<string, Map<string, DimValue[]>>();
+  // 按对象分组、筛选里又列明了是哪几个对象（filters 写了 _oid，或按主推记录 / 同名候选换成的）：范围内一条记录都没有的对象也给一行 0
+  //（真实复测 r7 q4b：黑色、黑红没有缺货款，结果里没有它们的行，卡片只能写「—」，模型还把草稿那件的库存引用成了合计）。
+  // 只在计数、求和这类「没有记录就是 0」的指标上补（比率、平均没有记录时没有值）；全店分组时不补
+  const zeroFill = (() => {
+    if (dims.length !== 1 || dims[0].kind !== "path" || dims[0].prop) return null;
+    if (m.def.type !== "simple" || !measures.every((x) => x.agg === "sum" || x.agg === "count" || x.agg === "count_distinct")) return null;
+    const f = dimFilters.find((x) => x.dim.name === dims[0].name);
+    const ids = f ? [...f.values] : [];
+    return ids.length && ids.length <= 200 && ids.every(isOid) ? { dim: dims[0].name, ids } : null;
+  })();
+  const zeroVals = new Map<string, DimValue>();
   let dimTruncated = false;
   for (const d of pathDims) {
     const { targets, truncated } = await pathTargets(ctx, rt, fetched.rows, d.hops, a.signal);
     dimTruncated ||= truncated;
-    const ids = [...new Set([...targets.values()].flat())];
+    const ids = [...new Set([...[...targets.values()].flat(), ...(zeroFill?.dim === d.name ? zeroFill.ids : [])])];
     const keysById = new Map<string, Record<string, unknown>>();
     if (d.hops.length === 1 && d.hops[0].link.basis === "foreign_key") {
       const fk = d.hops[0].link;
@@ -962,6 +973,7 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
       perRow.set(rowId, vals.length ? [...new Map(vals.map((v) => [v.key, v])).values()] : [unlinkedOf(d.target)]);
     }
     pathVals.set(d.name, perRow);
+    if (zeroFill?.dim === d.name) for (const id of zeroFill.ids) if (tv.values.get(id)) zeroVals.set(id, tv.values.get(id)!);
   }
 
   const timeOf = (x: RuntimeMeasure) => x.time ?? (a.crossSide ? null : (t.timeProperty ?? null));
@@ -1108,6 +1120,13 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
     // 每千次这类乘数（multiplier）：分子、分母照原样给，值乘上去
     return { value: r !== null && m.def.multiplier ? tidy(r * m.def.multiplier) : r, numerator: num, denominator: den };
   };
+  // 列明的对象里一条记录都没有的：补一行 0（见 zeroFill）
+  if (zeroFill && !split && !groupsCut)
+    for (const dv of zeroVals.values()) {
+      if (dv.value && typeof dv.value === "object" && dv.value.unlinked) continue;
+      const key = `\u0002\u0001${dv.key}`;
+      if (!groups.has(key)) groups.set(key, { group: { [zeroFill.dim]: dv.value }, acc: new Map() });
+    }
   const rows: MetricRow[] = [...groups.entries()]
     .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
     .map(([, g]) => ({ group: g.group, ...valueOf(g.acc), ...(g.currency !== undefined ? { currency: g.currency } : {}) }));

@@ -1,0 +1,68 @@
+// 第七轮真实复测（main 3ddbb0d4，/tmp/kumi-trust-real/r7）：对象那一行引用了合计、$calc 写常数算出处、按对象分组时 0 的对象没有行、
+// 正文数字的重写名额被藏起来的那段用掉、未来的日子说成没取到、具体日期沿用别的计算的「按上周」、卡片说明里的 tool total（fix/trust-real-r7）。
+// 夹具 tests/fixtures/trust/r7-sessions.json：q4b、q7、q9、q10 的真实工具调用与结果（describe_ontology 的长结果截短）。
+// 补 0 行、重写两次、本周没过完的说明在 tests/trust-model-visible.test.ts 末尾（要本体与假平台）。
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { parseCardSpec } from "../shared/cards/schema.ts";
+import { resolveCard, type StepSource } from "../shared/cards/resolve.ts";
+import { totalRowProblems, totalRowRefusal } from "../shared/cards/card-text.ts";
+import { assumptionsOf, type TrustCall } from "../shared/ontology/trust.ts";
+import { implementationLeaks } from "../shared/implementation-leak.ts";
+
+type Step = { id: string; name: string; args: any; text?: string; isError?: boolean; details?: any };
+const R7 = JSON.parse(readFileSync(new URL("./fixtures/trust/r7-sessions.json", import.meta.url), "utf8")) as Record<string, { user: string; steps: Step[]; flow: ({ text: string } | { call: string })[] }>;
+const json = (t = "") => {
+  const s = t.replace(/^\[step:[^\]]+\]\s*/, "");
+  return s.includes("{") ? JSON.parse(s.slice(s.indexOf("{"))) : undefined;
+};
+const lookupOf = (q: string) => (id: string): StepSource | undefined => {
+  const s = R7[q].steps.find((x) => x.id === id);
+  if (!s) return undefined;
+  return { stepId: id, label: s.name, tool: s.name, ok: !s.isError && s.name !== "show_card", value: json(s.text), text: s.text ?? "" };
+};
+const spec = (args: unknown) => {
+  const p = parseCardSpec(args);
+  if (!p.ok) throw new Error(p.error);
+  return p.spec;
+};
+const STOCK = "call_01a1446fa30572e8aeee0095";
+const cards = (q: string) => R7[q].steps.filter((s) => s.name === "show_card" && !s.isError);
+
+test("1. q4b：「灰绿 · 草稿」那一行的可售库存引用了 #/total/value（全店合计 4,688）——退回，写明这一行该引用它自己那一行、不是合计", () => {
+  const ps = totalRowProblems(spec(cards("q4b").at(-1)!.args), lookupOf("q4b"));
+  assert.equal(ps.length, 1);
+  assert.equal(ps[0].label, "灰绿（richgreygreen）");
+  assert.equal(ps[0].stepId, STOCK);
+  assert.equal(ps[0].pointer, "/total/value");
+  assert.equal(ps[0].suggest, null, "这次结果里没有灰绿那一行");
+  assert.match(totalRowRefusal(ps), /第 7 行「灰绿（richgreygreen）」的「可售库存（件）」引用的是 .*#\/total\/value（这次结果的合计）/);
+  // 合计行引用 total 照常
+  const ok = spec({ type: "table", title: "x", data: { columns: [{ key: "c", label: "配色", type: "text" }, { key: "n", label: "库存", type: "number" }], rows: [{ c: "合计", n: { $ref: `${STOCK}#/total/value` } }] } });
+  assert.deepEqual(totalRowProblems(ok, lookupOf("q4b")), []);
+});
+
+test("1. q4b：缺货 / 低库存款数写成 { $calc: sum(0) }（参数里没有 $ref）不算有出处", () => {
+  const r = resolveCard(spec(cards("q4b")[0].args), lookupOf("q4b"));
+  assert.equal(r.verification.status, "degraded");
+  for (const p of ["data/rows/0/oos", "data/rows/0/low", "data/rows/1/oos", "data/rows/6/stock"]) assert.ok(r.verification.unverified.includes(p), p);
+  // 引用出处的格子照常
+  assert.ok(!r.verification.unverified.includes("data/rows/0/stock"));
+});
+
+test("4. q10：「上上周」写成具体日期 9/28–10/4，不能沿用前面「上周」那次的「按上周（自然周）」——只列真正按预设算的那次", () => {
+  const calls: TrustCall[] = R7.q10.steps.map((s) => ({ id: s.id, tool: s.name, args: s.args, result: s.text, details: s.details, ok: !s.isError }));
+  const periods = assumptionsOf(calls).filter((a) => a.kind === "period") as any[];
+  assert.deepEqual(
+    periods.map((p) => [p.arg, p.from, p.to]),
+    [["last_week", "2026-10-05", "2026-10-11"]],
+  );
+});
+
+test("5. q9：卡片说明里的「（tool total）」算露了实现细节（show_card 当场退回改写）", () => {
+  const note = cards("q9").at(-1)!.args.note as string;
+  assert.match(note, /tool total/);
+  assert.ok(implementationLeaks(note, {}).length > 0);
+  assert.equal(implementationLeaks("6 个在售配色加起来一共 4,688 件", {}).length, 0);
+});

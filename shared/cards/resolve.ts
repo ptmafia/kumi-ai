@@ -116,6 +116,15 @@ function refRowsOf(v: unknown, out: Map<string, Set<number> | "all">, depth = 0)
   return out;
 }
 
+/** 值里（含嵌套的 $calc 参数）有没有 $ref */
+function hasRef(v: unknown, depth = 0): boolean {
+  if (depth > 20) return false;
+  if (isRef(v)) return true;
+  if (isCalc(v)) return hasRef(v.$calc.args, depth + 1);
+  if (Array.isArray(v)) return v.some((x) => hasRef(x, depth + 1));
+  return false;
+}
+
 /** 卡片里所有 $ref 引用到的 stepId */
 function refStepIds(v: unknown, out: Set<string>, depth = 0): Set<string> {
   if (depth > 40) return out;
@@ -189,6 +198,8 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
       const args = (v.$calc.args ?? []).map(resolveArg);
       if (args.some((a) => a === null)) return { value: null, ok: false };
       const value = calc(v.$calc.op, args.map((a) => a!.values));
+      // 参数里一个 $ref 都没有（{ op: "sum", args: [0] } 这种写常数）：等于直接写的数，不算有出处（真实复测 r7 q4b：缺货款数写成 sum(0)）
+      if (!hasRef(v.$calc.args)) return { value, ok: false };
       return { value, ok: value !== null && args.every((a) => a!.ok) };
     }
     if (isRef(v)) {

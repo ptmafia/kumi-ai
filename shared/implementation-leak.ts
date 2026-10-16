@@ -19,6 +19,8 @@ const FIXED: RegExp[] = [
   /\bkumi\.[a-z]+(\.[a-zA-Z]+)*\s*\(/,
   // 卡片的内部语法与步骤标记（稳定性反馈 I6）：$ref / $calc、[step:调用号]
   /\$(?:ref|calc)\b|\[step:[^\]\s]{0,200}\]?/,
+  // 工具结果的字段说法（真实复测 r7 q9：卡片说明写「合计 4,688 件为 6 个在售配色之和（tool total）」）
+  /\btool\s+(?:totals?|results?|outputs?)\b|\btopTotal\b|#\/(?:rows|total|topTotal)\b/i,
   // 内部 id（I8）：前缀 + 十六进制，十六进制可以数字开头（ontology_13317d52…、artifact_8c34…）
   //（至少带一个 a–f：Meta 广告账户 act_245270797688710 这类纯数字编号是用户认得的业务编号，不算）
   /\b(?:artifact|integration|skill|ontology|session|run|act|asset|agent|app|resource|scenario|folder)_(?=[0-9]*[a-f])[0-9a-f]{12,}\b|\b[a-z]{1,12}_(?=[0-9]*[a-f])[0-9a-f]{32}\b/,

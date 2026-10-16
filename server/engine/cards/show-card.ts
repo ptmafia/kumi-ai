@@ -19,7 +19,7 @@ import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, dateRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, dateRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -171,6 +171,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const misperiod = periodLabelProblems(parsed.spec, stepSources.lookup);
       // 行名写的星期几 / 第几天 / 日期和引用行的日期对不上（真实复测 r5 q8：「周一」引用的是补算结果的 10/6），与列的期间一起退回
       const misdate = rowDateProblems(parsed.spec, stepSources.lookup);
+      // 对象那一行引用了合计（真实复测 r7 q4b：草稿那件的库存引用成了 #/total/value）
+      const mistotal = totalRowProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (mistotal.length) throw new Error(totalRowRefusal(mistotal));
       // i18n-ignore：给模型看的工具错误
       if (misdate.length) throw new Error(dateRefusal(misperiod, misdate));
       // i18n-ignore：给模型看的工具错误

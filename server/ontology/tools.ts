@@ -776,6 +776,23 @@ const HAVING: Record<string, (a: number, b: number) => boolean> = { ">": (a, b) 
  * compute_metric 的结果：数字、口径、出处（source = metricSourceLabel(provenance, locale)）与回答说明。
  * Agent 的 compute_metric 与应用的 kumi.ontology.metric 都调它：同参数的数字与出处逐字相同。错误原样抛（Agent 工具再换成给模型的说明）。
  */
+/**
+ * 本周 / 本月只算到今天：自然周（月）后面那几天还没到，不是没取到（真实复测 r7 q7：卡片和回答写「本周六、周日这次没取到数据」）。
+ * 结果里没有这几天的行，卡片对位时那几格是空的——让模型写「还没到」。
+ */
+function futureDaysNote(period: unknown, range: DateRange): string[] {
+  if (period !== "this_week" && period !== "this_month") return [];
+  const natural = period === "this_week" ? addDays(range.from, 6) : lastDayOfMonth(range.from);
+  if (natural <= range.to) return [];
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const next = addDays(range.to, 1);
+  return [zh("{word}还没过完：只算到 {to}，{from}–{end} 还没到（不是没取到）。卡片里这几天的格子写「还没到」，回答里也这样说，不要说成没取到或缺数据", { word: period === "this_week" ? "本周" : "本月", to: md(range.to), from: md(next), end: md(natural) })];
+}
+const lastDayOfMonth = (ymd: string): string => {
+  const [y, m] = ymd.split("-").map(Number);
+  return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`, -1);
+};
+
 /** 截断时只取到一部分 / 没取到的日期（coverage.partialDays / missingDays）：给模型写明，这几天不给数、不能拿来说事 */
 function incompleteDayNotes(res: MetricResult): string[] {
   const c = res.truncated ? res.coverage : undefined;
@@ -883,6 +900,7 @@ export async function metricResult(ctx: Context, rt: OntologyRuntime, params: Me
             }),
           ]
         : []),
+      ...futureDaysNote(params.period, res.period),
       ...[unscopedOptionNote(rt, res.metric.name, params, o.userText), used ? periodMismatchNote(rt, used, res, o.userText) : null].filter((x): x is string => !!x),
       ...(valueRanks ? [zh("要说「几个在 X 以上 / 以下」、谁最高谁最低时，照 byValue（已按值从高到低排）和 thresholdCounts 数，不要自己估")] : []),
       ...(having

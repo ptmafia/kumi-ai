@@ -22,7 +22,9 @@ import { listAssets } from "../assets/repo";
 import { addDays } from "../../shared/ontology/time.ts";
 import { dateInZone } from "../../shared/ontology/expr.ts";
 import { isContextType } from "../../shared/ontology/context.ts";
-import type { TodayData, TodayFormat } from "../../shared/today.ts";
+import { mergeTodayGaps, todayGapOf, type TodayData, type TodayFormat, type TodayGap, type TodayKind } from "../../shared/today.ts";
+import { sourcePlatform } from "../../shared/ontology/standard-actions.ts";
+import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { AgentConfig, IntegrationConfig, Resource } from "../../shared/types.ts";
 import type { OntologyRuntime } from "../ontology/runtime.ts";
 
@@ -48,7 +50,29 @@ export const HEADLINE_METRICS = ["platform_roas", "roas", "spend", "order_total"
 /** 指标高了好还是低了好（不认识的不判断，句子不写好坏） */
 const BETTER: Record<string, "up" | "down"> = { platform_roas: "up", roas: "up", net_sales: "up", order_total: "up", orders: "up", aov: "up", new_customers: "up", platform_conversions: "up", platform_conversion_value: "up", platform_cpa: "down", cpc: "down" };
 
-export type Detected = { items: TodayData[]; partial: boolean; errors: string[] };
+export type Detected = { items: TodayData[]; partial: boolean; errors: string[]; /** 没取到的：哪一类、哪个平台、为什么（fix/today-partial） */ gaps: TodayGap[] };
+
+/** 检测过程中记下的问题：errors 只进日志，gaps 给界面写「哪一类、哪个平台没取到」 */
+type Sink = { errors: string[]; gaps: TodayGap[] };
+const note = (sink: Sink, check: TodayKind, e: unknown, o: { whole?: boolean; platform?: string | null } = {}) => {
+  sink.errors.push(`${check}: ${typeof e === "object" && e && !(e instanceof Error) ? JSON.stringify(e).slice(0, 300) : errText(e)}`);
+  sink.gaps.push(todayGapOf(check, e, o));
+};
+
+/** 一个类型的数据来自哪个平台（只有一个平台时给显示名，否则 null） */
+function platformOfType(rt: OntologyRuntime, typeName: string): string | null {
+  const t = rt.types.get(typeName);
+  const ps = [...new Set((t?.sources ?? []).map((s) => sourcePlatform(s)).filter((p) => p !== "unknown"))];
+  return ps.length === 1 ? platformLabel(ps[0], ps[0]) : null;
+}
+/** 一个指标的数据来自哪个平台（用到的度量所在类型只有一个平台时） */
+async function platformOfMetric(rt: OntologyRuntime, name: string | null): Promise<string | null> {
+  const m = name ? rt.metrics.get(name) : undefined;
+  if (!m) return null;
+  const { baseMeasures } = await import("../ontology/metrics.ts");
+  const ps = [...new Set(baseMeasures(rt, m).map((x) => (x ? platformOfType(rt, x.onType) : null)))];
+  return ps.length === 1 ? ps[0] : null;
+}
 const errText = (e: unknown) => String(e instanceof Error ? e.message : e).slice(0, 300);
 const json = <T>(s: string | null | undefined, fallback: T): T => {
   try {
@@ -231,7 +255,12 @@ export function anomalyOf(base: (number | null)[], y: number | null): { mean: nu
 
 type GoalRow = { metricName: string | null; direction: "at_least" | "at_most" };
 
-async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: { signal?: AbortSignal; now: number }, out: TodayData[], errors: string[]): Promise<GoalRow[]> {
+async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink): Promise<GoalRow[]> {
+  const failed: { e: unknown; metric: string | null }[] = [];
+  let tried = 0;
+  const finish = async () => {
+    for (const f of failed) note(sink, "goal", f.e, { whole: tried > 0 && failed.length === tried, platform: await platformOfMetric(rt, f.metric) });
+  };
   const { goalProgress, rowsOf } = await import("../ontology/context/retrieve.ts");
   const { findMetric } = await import("../ontology/metrics.ts");
   const found: GoalRow[] = [];
@@ -239,9 +268,9 @@ async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: 
   for (const t of rt.types.values()) {
     const c = t.context;
     if (!isContextType(t) || c?.kind !== "goal" || !c.goal) continue;
-    const { rows } = await rowsOf(ctx, rt, t).catch((e) => (errors.push(errText(e)), { rows: [] as Record<string, unknown>[] }));
+    const { rows } = await rowsOf(ctx, rt, t).catch((e) => (note(sink, "goal", e, { whole: true }), { rows: [] as Record<string, unknown>[] }));
     for (const r of rows) {
-      if (n >= GOALS_MAX) return found;
+      if (n >= GOALS_MAX) return (await finish(), found);
       const from = typeof r[c.time?.from ?? ""] === "string" ? String(r[c.time!.from]).slice(0, 10) : null;
       const to = c.time?.to && typeof r[c.time.to] === "string" ? String(r[c.time.to]).slice(0, 10) : null;
       if ((from && from > today) || (to && to < today)) continue;
@@ -255,8 +284,9 @@ async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: 
         /* 目标写的指标找不到：只算目标进度时 goalProgress 已经记了错 */
       }
       found.push({ metricName, direction: gp.direction });
+      tried++;
       if (gp.error || gp.actual === null) {
-        if (gp.error) errors.push(gp.error);
+        if (gp.error) failed.push({ e: gp.error, metric: metricName });
         continue;
       }
       const m = metricName ? rt.metrics.get(metricName) : undefined;
@@ -271,10 +301,11 @@ async function detectGoals(ctx: Context, rt: OntologyRuntime, today: string, o: 
       }
     }
   }
+  await finish();
   return found;
 }
 
-async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], errors: string[]): Promise<void> {
+async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: string, goals: GoalRow[], o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink): Promise<void> {
   const { computeMetric, rankOptions } = await import("../ontology/metrics.ts");
   const daily = (name: string) => {
     const m = rt.metrics.get(name);
@@ -284,14 +315,26 @@ async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: str
   for (const g of goals) if (g.metricName && daily(g.metricName) && !picked.some((p) => p.name === g.metricName)) picked.push({ name: g.metricName, better: g.direction === "at_least" ? "up" : "down" });
   for (const name of HEADLINE_METRICS) if (daily(name) && !picked.some((p) => p.name === name)) picked.push({ name, better: BETTER[name] ?? null });
   const from = addDays(yesterday, -ANOMALY_BASE_DAYS);
-  for (const p of picked.slice(0, ANOMALY_METRICS_MAX)) {
+  const metrics = picked.slice(0, ANOMALY_METRICS_MAX);
+  // 没取到的（来源报错、没取全、出错）先记下，看完再判断是不是整类都没取到
+  const missed: { e: unknown; metric: string }[] = [];
+  let computed = 0;
+  for (const p of metrics) {
     try {
       const res = await computeMetric(ctx, rt, { metric: p.name, period: { from, to: yesterday }, groupBy: ["date"], grain: "day", signal: o.signal });
       // 取得不全、有来源出错、多个币种：不下结论
-      if (res.truncated || res.sourceErrors?.length || res.totals?.length) {
-        if (res.sourceErrors?.length) errors.push(res.sourceErrors.map((e) => e.source).join(", "));
+      if (res.sourceErrors?.length) {
+        for (const e of res.sourceErrors) missed.push({ e, metric: p.name });
         continue;
       }
+      if (res.truncated) {
+        const failed = res.coverage?.failed ?? [];
+        if (failed.length) for (const f of failed) missed.push({ e: { source: f.source, code: f.timeout ? "timeout" : "platform_error" }, metric: p.name });
+        else missed.push({ e: { code: "truncated" }, metric: p.name });
+        continue;
+      }
+      computed++;
+      if (res.totals?.length) continue;
       const additive = rankOptions(rt, p.name).additive;
       const byDay = new Map<string, number | null>();
       for (const r of res.rows) {
@@ -325,51 +368,77 @@ async function detectAnomalies(ctx: Context, rt: OntologyRuntime, yesterday: str
       });
     } catch (e) {
       if (o.signal?.aborted) throw e;
-      errors.push(errText(e));
+      missed.push({ e, metric: p.name });
     }
   }
+  for (const m of missed) note(sink, "anomaly", m.e, { whole: computed === 0, platform: await platformOfMetric(rt, m.metric) });
 }
 
-async function detectStock(ctx: Context, rt: OntologyRuntime, o: { signal?: AbortSignal; now: number }, out: TodayData[], errors: string[]): Promise<void> {
-  const { featuredObjects } = await import("../ontology/context/retrieve.ts");
+async function detectStock(ctx: Context, rt: OntologyRuntime, o: { signal?: AbortSignal; now: number }, out: TodayData[], sink: Sink): Promise<void> {
+  const { featuredObjects, featuredTypes, rowsOf } = await import("../ontology/context/retrieve.ts");
   const { productStocks, stockReady } = await import("../ontology/context/stock.ts");
   if (!stockReady(rt) || !rt.types.has("product")) return;
-  const featured = (await featuredObjects(ctx, rt, { targetType: "product", signal: o.signal, now: o.now })).slice(0, STOCK_PRODUCTS_MAX);
-  const handles = featured.map((f) => String(f.row.handle ?? "")).filter(Boolean);
-  if (!handles.length) return;
-  const { stocks, threshold, errors: errs } = await productStocks(ctx, rt, handles, { signal: o.signal });
-  errors.push(...errs);
-  for (const f of featured) {
-    const s = stocks.get(String(f.row.handle ?? "").toLowerCase());
+  const platform = platformOfType(rt, "product_variant") ?? platformOfType(rt, "product");
+  /** 要看的商品：链接名 → 按哪类记录（「本月主推」）、属于哪个本体 */
+  const want = new Map<string, { record: string; ontologyId: string }>();
+  for (const f of (await featuredObjects(ctx, rt, { targetType: "product", signal: o.signal, now: o.now })).slice(0, STOCK_PRODUCTS_MAX)) {
+    const h = String(f.row.handle ?? "").toLowerCase();
+    if (h && !want.has(h)) want.set(h, { record: f.parts.type, ontologyId: rt.types.get(f.record.type)?.ontologyId ?? "" });
+  }
+  if (!want.size) {
+    // 一件都没对上：可能是平台没回（featuredObjects 不报错，只是没有结果）。今天生效的主推记录里写了链接名的，按链接名直接读一次库存
+    const today = dateInZone(o.now, rt.settings.timezone || "UTC");
+    for (const t of featuredTypes(rt)) {
+      const c = t.context!;
+      const rel = (c.relates ?? []).filter((x) => x.type === "product");
+      if (!rel.length) continue;
+      for (const r of (await rowsOf(ctx, rt, t).catch(() => ({ rows: [] as Record<string, unknown>[] }))).rows) {
+        const from = c.time ? String(r[c.time.from] ?? "").slice(0, 10) : "";
+        const to = c.time?.to ? String(r[c.time.to] ?? "").slice(0, 10) : "";
+        if ((from && from > today) || (to && to < today)) continue;
+        for (const x of rel)
+          for (const m of String(r[x.property] ?? "").match(/[A-Za-z0-9][A-Za-z0-9_\-.]{2,}/g) ?? [])
+            if (/[-_\d]/.test(m) && want.size < STOCK_PRODUCTS_MAX && !want.has(m.toLowerCase())) want.set(m.toLowerCase(), { record: t.title || t.name, ontologyId: t.ontologyId });
+      }
+    }
+    if (!want.size) return;
+  }
+  const { stocks, threshold, errors } = await productStocks(ctx, rt, [...want.keys()], { signal: o.signal });
+  // 一件都没读到就是整类没取到（主推库存这次没法提醒）
+  for (const e of errors) note(sink, "stock", e, { whole: !stocks.size, platform });
+  for (const [h, w] of want) {
+    const s = stocks.get(h);
     if (!s || (s.level !== "out" && s.level !== "low")) continue;
-    out.push({ kind: "stock", ontologyId: rt.types.get(f.record.type)?.ontologyId ?? "", product: s.title, handle: s.handle, level: s.level, available: s.available, variants: s.variants, outVariants: s.outVariants, threshold, record: f.parts.type, at: o.now });
+    out.push({ kind: "stock", ontologyId: w.ontologyId, product: s.title, handle: s.handle, level: s.level, available: s.available, variants: s.variants, outVariants: s.outVariants, threshold, record: w.record, at: o.now });
   }
 }
 
 /** 要取平台数据的三种检测（本体逐个，同一个人的实时缓存共用）；没有本体时 items 为空 */
 export async function detectData(ctx: Context, now: number, o: { signal?: AbortSignal } = {}): Promise<Detected & { ontologies: number }> {
   const items: TodayData[] = [];
-  const errors: string[] = [];
+  const sink: Sink = { errors: [], gaps: [] };
+  const errors = sink.errors;
   const ids = await kumiOntologyIds(ctx);
-  if (!ids.length) return { items, partial: false, errors, ontologies: 0 };
+  if (!ids.length) return { items, partial: false, errors, gaps: [], ontologies: 0 };
   const { loadRuntime } = await import("../ontology/runtime.ts");
   const rt = await loadRuntime(ctx, { ids });
   const tz = rt.settings.timezone || "UTC";
   const today = dateInZone(now, tz);
   const yesterday = addDays(today, -1);
   // 一个运行时里装着 Kumi 用的全部本体（公共本体 + 场景）：每种检测跑一次，各条记下属于哪个本体
-  const run = async (name: string, fn: () => Promise<unknown>) => {
-    if (o.signal?.aborted) return;
+  // 一类整个出错（或这个人的检测时限到了还没轮到）：整类没取到
+  const run = async (name: TodayKind, fn: () => Promise<unknown>) => {
+    if (o.signal?.aborted) return note(sink, name, new Error("今天的检测超时"), { whole: true });
     try {
       await fn();
     } catch (e) {
-      if (o.signal?.aborted) return;
-      errors.push(`${name}: ${errText(e)}`);
+      note(sink, name, o.signal?.aborted ? new Error("今天的检测超时") : e, { whole: true });
     }
   };
   let goals: GoalRow[] = [];
-  await run("goal", async () => (goals = await detectGoals(ctx, rt, today, { signal: o.signal, now }, items, errors)));
-  await run("anomaly", () => detectAnomalies(ctx, rt, yesterday, goals, { signal: o.signal, now }, items, errors));
-  await run("stock", () => detectStock(ctx, rt, { signal: o.signal, now }, items, errors));
-  return { items, partial: errors.length > 0 || !!o.signal?.aborted, errors, ontologies: ids.length };
+  await run("goal", async () => (goals = await detectGoals(ctx, rt, today, { signal: o.signal, now }, items, sink)));
+  await run("anomaly", () => detectAnomalies(ctx, rt, yesterday, goals, { signal: o.signal, now }, items, sink));
+  await run("stock", () => detectStock(ctx, rt, { signal: o.signal, now }, items, sink));
+  const gaps = mergeTodayGaps(sink.gaps);
+  return { items, partial: gaps.length > 0 || !!o.signal?.aborted, errors, gaps, ontologies: ids.length };
 }

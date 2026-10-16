@@ -23,6 +23,8 @@ import { listAssets } from "../assets/repo";
 import { translate, LOCALES, type Locale } from "../../shared/i18n/index.ts";
 import { zonedTime, ymdInZone } from "../../shared/automations.ts";
 import {
+  mergeTodayGaps,
+  todayGapOf,
   emptyTodayPrefs,
   isTodayKind,
   pickToday,
@@ -34,6 +36,7 @@ import {
   todayUnbacked,
   type TodayData,
   type TodayFeedback,
+  type TodayGap,
   type TodayItem,
   type TodayKind,
   type TodayPrefs,
@@ -73,6 +76,7 @@ const json = <T>(s: string | null | undefined, fallback: T): T => {
   }
 };
 const prefsOf = (row: Pick<HomeTodayRow, "prefs"> | null): TodayPrefs => ({ ...emptyTodayPrefs(), ...json<Partial<TodayPrefs>>(row?.prefs, {}) });
+const gapsOf = (row: Pick<HomeTodayRow, "gaps"> | null): TodayGap[] => json<TodayGap[]>(row?.gaps, []).filter((x) => x && isTodayKind(x.check));
 const itemsOf = (row: Pick<HomeTodayRow, "items"> | null): TodayItem[] => json<TodayItem[]>(row?.items, []).filter((x) => x && isTodayKind(x.kind));
 
 /** 工作空间的整点错开（0–9 分钟，按 id 定） */
@@ -125,9 +129,10 @@ function dedupe(data: TodayData[]): TodayData[] {
  * 算一个人：增量只重算只读库的三类，上一次全量的结果（异常、目标、库存）照留；全量全部重算。
  * 返回写进表里的东西（测试直接调）
  */
-export async function refreshUser(ctx: Context, o: { now: number; full: boolean; signal?: AbortSignal }): Promise<{ items: TodayItem[]; partial: boolean }> {
+export async function refreshUser(ctx: Context, o: { now: number; full: boolean; signal?: AbortSignal }): Promise<{ items: TodayItem[]; partial: boolean; gaps: TodayGap[] }> {
   const row = await repo(HomeToday).findOneBy({ workspaceId: ctx.workspaceId, userId: ctx.userId });
   const errors: string[] = [];
+  let gaps: TodayGap[] = [];
   const cheap: TodayData[] = [];
   for (const [name, fn] of [
     ["rule", detectRules],
@@ -138,6 +143,8 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
       cheap.push(...(await fn(ctx, o.now)));
     } catch (e) {
       errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      // 只读库的一类出错：这一类整个没有
+      gaps.push(todayGapOf(name, e, { whole: true }));
     }
   let data: TodayData[];
   let partial = errors.length > 0;
@@ -150,11 +157,13 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
       const got = await detectData(ctx, o.now, { signal: ac.signal });
       data = [...cheap, ...got.items];
       partial ||= got.partial;
+      gaps.push(...got.gaps);
       if (got.errors.length) log.info("[today] 部分检测没取到数据", { workspaceId: ctx.workspaceId, errors: got.errors.slice(0, 5) });
     } catch (e) {
       // 运行时都装不起来（本体被删、定义坏了）：只保留只读库的
       data = cheap;
       partial = true;
+      for (const k of ["goal", "anomaly", "stock"] as const) gaps.push(todayGapOf(k, e, { whole: true }));
       log.warn("[today] 全量检测失败", { workspaceId: ctx.workspaceId, err: e });
     } finally {
       clearTimeout(timer);
@@ -163,13 +172,16 @@ export async function refreshUser(ctx: Context, o: { now: number; full: boolean;
   } else {
     // 增量：上一次全量的那几类照留
     data = [...cheap, ...itemsOf(row).filter((x) => !DB_KINDS.includes(x.kind)).map((x) => x.data)];
-    partial ||= !!row?.partial && !!row.fullAt;
+    // 全量那几类没取到的照留（下一次全量再重新算）
+    gaps.push(...gapsOf(row).filter((x) => !DB_KINDS.includes(x.check)));
   }
+  gaps = mergeTodayGaps(gaps);
+  partial ||= gaps.length > 0;
   const items = rankToday(verifiedItems(dedupe(data), o.now));
-  const patch = { items: JSON.stringify(items), partial: partial ? 1 : 0, computedAt: o.now, ...(o.full ? { fullAt: o.now } : {}) };
+  const patch = { items: JSON.stringify(items), partial: partial ? 1 : 0, gaps: gaps.length ? JSON.stringify(gaps) : null, computedAt: o.now, ...(o.full ? { fullAt: o.now } : {}) };
   if (row) await repo(HomeToday).update({ workspaceId: ctx.workspaceId, userId: ctx.userId }, patch);
   else await repo(HomeToday).insert({ workspaceId: ctx.workspaceId, userId: ctx.userId, prefs: "{}", seenAt: o.now, createdAt: o.now, fullAt: null, ...patch });
-  return { items, partial };
+  return { items, partial, gaps };
 }
 
 /** 一次任务：最近 14 天打开过首页的人，这个整点还没算过的（按上次算的时间先后），最多 25 人 */
@@ -238,7 +250,7 @@ const ontologyOf = (d: TodayData): string | null => ("ontologyId" in d && d.onto
 export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<TodayResponse> {
   requireUser(ctx);
   const now = o.now ?? schedulerNow();
-  if (ctx.role === "viewer") return { status: "ready", items: [], computedAt: null, partial: false, hasData: false };
+  if (ctx.role === "viewer") return { status: "ready", items: [], computedAt: null, partial: false, gaps: [], hasData: false };
   let row = await repo(HomeToday).findOneBy({ workspaceId: ctx.workspaceId, userId: ctx.userId });
   if (!row) {
     await repo(HomeToday)
@@ -254,14 +266,14 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   else await ensureJob(ctx.workspaceId, TODAY_JOB, JOB_KEY, nextTick(ctx.workspaceId, now));
   const vis = await visibleOntologies(ctx);
   // 还没算过，或上次算是一天多以前（很久没打开首页、不在检测名单里）：旧结果不给，按「正在看」等这次的
-  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, hasData: vis.published > 0 };
+  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, gaps: [], hasData: vis.published > 0 };
   const { workspaceTimezone } = await import("../workspace-timezone.ts");
   const day = ymdInZone(now, await workspaceTimezone(ctx.workspaceId));
   const items = itemsOf(row).filter((x) => {
     const id = ontologyOf(x.data);
     return !id || vis.all.has(id);
   });
-  return { status: "ready", items: pickToday(items, prefsOf(row), day), computedAt: Number(row.computedAt), partial: !!row.partial, hasData: vis.published > 0 || items.length > 0 };
+  return { status: "ready", items: pickToday(items, prefsOf(row), day), computedAt: Number(row.computedAt), partial: !!row.partial, gaps: gapsOf(row), hasData: vis.published > 0 || items.length > 0 };
 }
 
 async function updatePrefs(ctx: Context, fn: (p: TodayPrefs, day: string, items: TodayItem[]) => TodayPrefs): Promise<TodayPrefs> {

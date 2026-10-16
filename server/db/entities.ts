@@ -353,7 +353,7 @@ export type SystemMetaRow = { key: string; value: string; updatedAt: number };
  * prefs 是降频与关掉的类（TodayPrefs）；computedAt 最近一次检测（整点增量也算）、fullAt 最近一次全量（含取平台数据的检测）；
  * seenAt 最近一次打开首页（14 天没打开就不再检测）；partial = 1 表示有的检测这次没取到数据。
  */
-export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
+export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; /** 没取到的数据（JSON，shared/today.ts TodayGap[]；迁移 1758000072500-HomeTodayGaps） */ gaps?: string | null; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
@@ -2022,6 +2022,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
       items: text({ nullable: false }),
       prefs: text({ nullable: false }),
       partial: int({ nullable: false, default: 0 }),
+      gaps: text({ nullable: true }),
       computedAt: ms({ nullable: true }),
       fullAt: ms({ nullable: true }),
       seenAt: ms({ nullable: false }),

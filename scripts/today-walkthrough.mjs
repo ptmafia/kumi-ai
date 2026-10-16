@@ -193,6 +193,48 @@ try {
     await sleep(300);
   };
 
+  // 0. TODAY_WALK_GAPS=1：第一次检测时 Shopify 网关超时（504）、Meta 的按天花费限流（429）——「今天」下面写明哪一类、哪个平台没取到，点开看完整列表
+  if (process.env.TODAY_WALK_GAPS === "1") {
+    where = "没取到的数据";
+    fake.fail.shopify = { status: 504 };
+    fake.fail.meta = { status: 429, match: (c) => /insights/.test(String(c.path ?? "")) };
+    await home(1280);
+    await page.locator('[data-home-today="items"], [data-home-today="clear"]').first().waitFor({ timeout: 70000 });
+    await page.locator("[data-today-gaps]").waitFor({ timeout: 5000 });
+    const line = await page.locator("[data-today-gaps] summary").textContent();
+    notes.push(`没取到的那一行：${line}`);
+    if (!/Shopify/.test(line ?? "") || !/Meta/.test(line ?? "")) errors.push(`那一行没写明平台：${line}`);
+    await shot("gaps-zh-1280");
+    await geom("gaps zh 1280");
+    await page.locator("[data-today-gaps] summary").click();
+    await sleep(200);
+    notes.push(...(await page.$$eval("[data-today-gaps] li", (els) => els.map((e) => `  · ${e.textContent}`))));
+    await shot("gaps-zh-1280-open");
+    for (const l of ["zh", "en", "ja"]) {
+      if (l !== "zh") await setLang(l);
+      await home(420);
+      await page.locator("[data-today-gaps]").waitFor({ timeout: 20000 });
+      await page.locator("[data-today-gaps]").scrollIntoViewIfNeeded();
+      await shot(`gaps-${l}-420`);
+      await geom(`gaps ${l} 420`);
+      // 键盘：Tab 到这一行，回车展开
+      await page.locator("[data-today-gaps] summary").focus();
+      await page.keyboard.press("Enter");
+      await sleep(200);
+      if (!(await page.locator("[data-today-gaps][open]").count())) errors.push(`${l}：回车没有展开完整列表`);
+      await page.locator("[data-today-gaps]").scrollIntoViewIfNeeded();
+      await shot(`gaps-${l}-420-open`);
+      if (l !== "zh") {
+        await home(1280);
+        await page.locator("[data-today-gaps]").waitFor({ timeout: 20000 });
+        await shot(`gaps-${l}-1280`);
+        await geom(`gaps ${l} 1280`);
+      }
+    }
+    await setLang("zh");
+    throw Object.assign(new Error("done"), { done: true });
+  }
+
   // 1. 第一次打开：正在看 → 自动刷新出结果
   where = "第一次打开";
   await home(1280);
@@ -318,19 +360,7 @@ try {
   }
   await page.unroute("**/api/home/today");
 
-  where = "有的数据没取到";
-  await page.route("**/api/home/today", async (r) => {
-    const res = await r.fetch();
-    const body = await res.json();
-    await r.fulfill({ response: res, body: JSON.stringify({ ...body, partial: true }) });
-  });
-  await home(420);
-  await waitState("items");
-  await page.locator("[data-home-today]").scrollIntoViewIfNeeded();
-  await shot("zh-420-partial");
-  await geom("zh 420 部分");
-  await page.unroute("**/api/home/today");
-
+  // 有的数据没取到：TODAY_WALK_GAPS=1 单独走（平台真的报错，见脚本开头），这里不注入
   // 5. 个性化里的设置（从首页设置按钮进来：滚到这一段并聚焦）
   where = "设置";
   for (const w of [1280, 420]) {
@@ -384,7 +414,7 @@ try {
   }
   await setLang("zh");
 } catch (e) {
-  errors.push(`[走查中断] ${e?.stack || e}`);
+  if (!e?.done) errors.push(`[走查中断] ${e?.stack || e}`);
 } finally {
   await browser?.close();
   server.kill();

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CircleCheck, Inbox, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
+import { AlertCircle, ChevronDown, CircleCheck, CircleDashed, Inbox, Package, PlugZap, Settings2, Target, TrendingDown, TrendingUp, WifiOff, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, post } from "@/api";
 import { go } from "@/app/useRoute";
@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { TODAY_KIND_LABEL, type TodayActionView, type TodayItem, type TodayKind, type TodayResponse, type TodayTone } from "../../../shared/today.ts";
+import { TODAY_KIND_LABEL, todayGapsView, type TodayActionView, type TodayGap, type TodayItem, type TodayKind, type TodayResponse, type TodayTone } from "../../../shared/today.ts";
 import { checkedText, isOffline, requestTodaySettingsFocus, todayRoute, todayState, todayViewOf, TODAY_POLL_MAX, TODAY_POLL_MS } from "./todayModel";
 
 const TONE: Record<TodayTone, string> = {
@@ -186,12 +186,7 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
         </p>
       )}
 
-      {state === "clear" && (
-        <p role="status" className="m-0 flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-3 text-ui text-ink-2">
-          <CircleCheck className="size-4 shrink-0 text-ok-fg" aria-hidden />
-          {t("today::今天一切正常，没有需要你看的变化")}
-        </p>
-      )}
+      {state === "clear" && <ClearNote gaps={!!data?.gaps?.length || !!data?.partial} />}
 
       {state === "error" && (
         <p role="alert" className="m-0 flex flex-wrap items-center gap-x-2 px-1 text-caption text-ink-3">
@@ -217,8 +212,40 @@ export function TodaySection({ onAsk, busy }: { onAsk: (text: string) => void; b
         </ul>
       )}
 
-      {state === "items" && data?.partial && <p className="m-0 px-1 text-caption text-ink-3">{t("today::有的数据这次没取到，下一个整点会再试")}</p>}
+      {(state === "items" || state === "clear") && <GapsNote gaps={data?.gaps ?? []} partial={!!data?.partial} />}
     </section>
+  );
+}
+
+/** 没有要看的：什么都取到了才说「一切正常」；有没取到的数据时只说取到的里面没有（下面一行写明哪些没取到） */
+export function ClearNote({ gaps }: { gaps: boolean }) {
+  return (
+    <p role="status" data-today-clear={gaps ? "partial" : "all"} className="m-0 flex items-center gap-2 rounded-lg border border-border-soft bg-surface px-3 py-3 text-ui text-ink-2">
+      {gaps ? <CircleDashed className="size-4 shrink-0 text-ink-3" aria-hidden /> : <CircleCheck className="size-4 shrink-0 text-ok-fg" aria-hidden />}
+      {gaps ? t("today::取到的数据里没有需要你看的变化") : t("today::今天一切正常，没有需要你看的变化")}
+    </p>
+  );
+}
+
+/**
+ * 没取到的数据（fix/today-partial）：一行写明哪一类、哪个平台、为什么（最多点名 2 项，其余「等 N 项」；整类没取到写哪几类这次没法提醒），
+ * 点开（或悬停）是完整列表。旧结果没有 gaps、只有 partial 时照旧写一句笼统的
+ */
+export function GapsNote({ gaps, partial }: { gaps: TodayGap[]; partial: boolean }) {
+  const v = todayGapsView(gaps, t);
+  if (!v.line) return partial ? <p className="m-0 px-1 text-caption text-ink-3">{t("today::有的数据这次没取到，下一个整点会再试")}</p> : null;
+  return (
+    <details data-today-gaps className="group px-1 text-caption text-ink-3">
+      <summary title={v.full.join("\n")} className="cursor-pointer list-none rounded-xs outline-none select-none focus-visible:shadow-focus [&::-webkit-details-marker]:hidden">
+        {v.line}
+        <ChevronDown className="ml-1 inline size-3 align-[-1px] transition-transform duration-fast group-open:rotate-180" aria-hidden />
+      </summary>
+      <ul aria-label={t("today::没取到的数据")} className="m-0 mt-1 flex list-disc flex-col gap-0.5 pl-5">
+        {v.full.map((x) => (
+          <li key={x}>{x}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

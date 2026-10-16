@@ -56,6 +56,8 @@ export const TODAY_FULL_HOUR = 8;
 export const TODAY_USERS_PER_RUN = 25;
 /** 每个人一次全量最多多久 */
 export const TODAY_USER_BUDGET_MS = 45_000;
+/** 结果多旧就不给（当作还没看过）：超过一天多，说的已经不是「今天」 */
+export const TODAY_STALE_MS = 26 * HOUR;
 /** 打开首页时 seenAt 最多多久写一次 */
 const SEEN_WRITE_MS = 10 * MIN;
 /** 每个工作空间每天最多几人次全量（平台调用的上限） */
@@ -251,7 +253,8 @@ export async function todayFor(ctx: Context, o: { now?: number } = {}): Promise<
   if (stale) await ensureJob(ctx.workspaceId, TODAY_JOB, JOB_KEY, now);
   else await ensureJob(ctx.workspaceId, TODAY_JOB, JOB_KEY, nextTick(ctx.workspaceId, now));
   const vis = await visibleOntologies(ctx);
-  if (!row?.computedAt) return { status: "pending", items: [], computedAt: null, partial: false, hasData: vis.published > 0 };
+  // 还没算过，或上次算是一天多以前（很久没打开首页、不在检测名单里）：旧结果不给，按「正在看」等这次的
+  if (!row?.computedAt || now - Number(row.computedAt) > TODAY_STALE_MS) return { status: "pending", items: [], computedAt: null, partial: false, hasData: vis.published > 0 };
   const { workspaceTimezone } = await import("../workspace-timezone.ts");
   const day = ymdInZone(now, await workspaceTimezone(ctx.workspaceId));
   const items = itemsOf(row).filter((x) => {

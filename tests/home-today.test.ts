@@ -279,7 +279,7 @@ test("连接需要重新授权：全空间凭据的授权被拒只给所有者�
 
 // ---------------------------------------------------------------- 排序、最多 3 条、出处
 
-test("排序与最多 3 条：所有者今天看到主推缺货（90）、带准备好的动作的规则（88）、目标超出（83）；同一类最多 2 条", async () => {
+test("排序与最多 3 条：所有者今天看到主推缺货（90）、带准备好的动作的规则（88）、目标超出（85）；同一类最多 2 条", async () => {
   await T.refreshUser(owner, { now: clock, full: true });
   const r = await T.todayFor(owner, { now: clock });
   assert.equal(r.status, "ready");
@@ -305,6 +305,8 @@ test("降频：一类连续 3 天出现却没点，之后每 3 天出现一次�
   const at = (n: number) => day0 + n * DAY;
   const show = async (n: number) => {
     clock = at(n);
+    // 每天的检测照常（这里用增量：全量那几类沿用）
+    await T.refreshUser(owner, { now: clock, full: false });
     const r = await T.todayFor(owner, { now: clock });
     await T.todayShown(owner, r.items.map((x) => x.key));
     return r.items;
@@ -388,6 +390,14 @@ test("节奏：同一个整点不重算；下一个整点只做增量（不调�
     // 没人在用：任务删掉自己（有人打开首页时再建）
     await repo(HomeToday).update({ workspaceId: ws }, { seenAt: clock - 15 * DAY });
     assert.equal(await T.activeTodayUsers(ws, clock), 0);
+    await sched.ensureJob(ws, T.TODAY_JOB, "ws", clock);
+    await sched._tickSchedulerOnce(clock);
+    assert.equal(await sched.getJob(ws, T.TODAY_JOB, "ws"), null, "没人在用，任务删掉了");
+    // 15 天后回来：上次的结果已经过时，不给旧的，按「正在看」等这次的，并把检测排到现在
+    clock += 15 * DAY;
+    const back = await T.todayFor(owner, { now: clock });
+    assert.equal(back.status, "pending");
+    assert.ok((await sched.getJob(ws, T.TODAY_JOB, "ws"))!.nextRunAt <= clock);
   } finally {
     delete process.env.HOME_TODAY_FULL_PER_DAY;
     clock = Date.parse("2026-10-17T01:30:00Z");

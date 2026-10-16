@@ -589,6 +589,25 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 - **统一列表 / 详情**（`server/automations/routes.ts`）：按时间的 = 看得到的 `automation` 资产；按条件的 = 能看到本体、并且是自己建的 / 提醒自己的 / 自己能编辑本体的规则（与规则抽屉的分组同一口径）。规则的句子去掉开头的检查时间（时间单独一列；`ruleConditionText`，「09:00」里的冒号不算前缀结尾）。按条件的暂停 / 恢复 / 删除调 `setRuleStatus` / `deleteRule`，「立刻检查一次」调新加的 `checkRuleNow`（只把这条规则的 `nextCheckAt` 挪到现在并 `ensureJob`，同一套边沿、防抖、额度、通知）。侧栏数量在 bootstrap 的 `automations`（`automationsTotal`，与列表「全部」同一口径）。
 - **对话里新建**：`shared/automation-intent.ts` 认意图（中英日：时间在前 + 要做的事 → 按时间；条件 + 提醒 → 按条件；问问题、问数不进），`server/engine/intent-hints.ts` 在这次运行有 `create_automation` 时给这条消息加一句提示（命中时不再给搭建提示；但明确说了新建 Agent / 智能体 / 助手时以新建 Agent 为准——搭建的强提示照常给，自动化只补一句「Agent 建好后要定时运行再建自动化」或不给，`automationHintPlan`；搭本体 / 场景、做应用这类明确搭建也以搭建为准——「建一个每天盯…的场景」里的「每天盯」是说它要看什么：用户没明确要发给谁 / 提醒时自动化只补一句「不要建自动化或规则，搭完结尾提一句需要的话可以让它每天自动检查」，明确要了就搭完再建）；三类提示的先后是明确搭建 > 自动化 > 子任务（`intentHintsByPriority`：前两类给了就不给 run_subtasks 的提示）；`KUMI_PROMPT`、`create_automation` 的工具说明、ontology-builder 技能同写「用户没要求定时或提醒时不要主动建自动化或规则」。`server/automations/tools.ts`：`create_automation` / `update_automation` 一律确认（`tc.forced`），预览 `component: "automation"`（`AutomationCardData`：时间与下次、每次做、收件人、存资产库、会不会改投放、有效期），参数不对抛 `CallRefused`（不出卡，原因交给模型）。
 - **界面**：`src/features/automations/`（列表、详情、纯函数 `model.ts`），确认卡 `src/features/cards/bodies/AutomationCard.tsx`，通知文字与去处（`src/app/notifications.ts`：automation / automation_paused → 自动化详情），⌘K（打开时取一次列表、本地按名字与「做什么」匹配），资产库类型「自动化」（点开去详情），会话列表标记「自动化」。
+### 首页「今天」（2026-10-17，feat/ux-today）
+
+体验北极星 ④「主动」：首页输入框下最多 3 条值得看的事。代码：`shared/today.ts`（排序、降频、三语句子、出处核对，纯函数）、`server/today/detect.ts`（检测）、`server/today/service.ts`（定时任务、缓存、接口）、`src/features/home/Today.tsx` / `todayModel.ts` / `TodaySettings.tsx`（界面）。
+
+- **只来自确定的检测**（不让模型找话题，也不让模型写句子）。每个检测都以**这个人自己的身份**（`authorize` 出的 ctx）读数据，只存给他自己：
+  - `rule`：最近 24 小时给他的 `ontology_rule` 通知（每条规则取最新一条；本体还看得到、规则还在）；规则条件写了类型（或分群的类型）是广告活动时给「准备暂停」，通知里带了准备好的动作时给「去确认」（去那个会话）；
+  - `pending`：等他评审（`review_reviewers` 没提交、评审单开着且没过截止）、他最近 7 天会话里等他确认的操作（自动规则准备好的挂起确认 `detached = 1` 没过期，以及停在确认卡上的运行）、他建的最近 14 天里停了的自动化 / 自动规则；规则提醒里已经「去确认」的会话不再重复；
+  - `connection`：他看得到的系统集成授权被平台拒绝（`needsReauth`；全空间凭据只给所有者），所有者另看 OAuth MCP 连接出错；
+  - `anomaly`：Kumi 回答用的本体（与运行时同一份 `resolveKumiConfig`）里的关键指标——「目标与 KPI」里的指标优先，再按固定顺序取 `platform_roas`、`roas`、`spend`、`order_total`、`net_sales`、`orders` 里有的、能按天算、实时可用的，最多 3 个。`compute_metric` 同一套计算按天分组取昨天（本体时区）与前 7 天：可加总的指标某天没有记录记 0，比率没有就是没有；取得不全、有来源出错、多个币种不下结论。阈值（`anomalyOf`）：前 7 天至少 5 天有值、均值不为 0，|变化| ≥ 15%，且 |z| ≥ 2（样本标准差；标准差为 0 时只看变化）。好坏：目标里的指标按目标方向，其余按固定表（ROAS、销售额、订单高了好，CPA 低了好，花费不判断）；
+  - `goal`：今天生效的目标（最多 3 条）用 `context/retrieve.ts` 的 `goalProgress`（与 `find_context` 同一套）：不低于的已达成 / 落后（时间过了 20% 以后才说）、不高于的已超出 / 按节奏会超出；按进度推到期末只对可加总的指标；
+  - `stock`：今天生效的「主推」类记录（`featuredObjects`，最多 5 件）对上的商品，`productStocks` 一次直接读库存：缺货、有款式缺货、低于低库存阈值。
+- **排序**（`todayScore`，确定）：连接 95；主推缺货 90 / 库存低 70；自动规则带准备好的动作 88 / 只提醒 72；等你处理（评审、待确认）80 / 只有停了的自动化 60；目标超出、落后、按节奏会超出 75 + 偏离（最多 +10）/ 已达成 35；指标异常 55 + |z| × 3（最多 +20），变差的再 +5。打平按类的顺序（connection、stock、rule、pending、goal、anomaly）再按键。显示时（`pickToday`）去掉关掉的类、没到间隔的类、今天先不看的，同一类最多 2 条（别的类不够时再补），最多 3 条。
+- **降频**（`TodayPrefs`，存在 `home_today.prefs`）：首页显示时 `POST /home/today/seen`；每类每天第一次显示时结算上一次——出现了却没点 → 连续忽略 + 1；连续 3 次起每 3 天最多出现一次，6 次起每 7 天；点任何一个按钮（`open`）清零；「今天先不看」只藏这一条到今天结束、算一次忽略；「不再提醒这类」（`mute`）之后不出现，提示里「撤回」或在「个性化 → 首页「今天」」里打开（`unmute`），降了频的可以「恢复每天」（`reset`）。日子按工作空间时区。
+- **句子与出处**：`todayView(item, { tr, locale })` 按固定模板写成一句话（标题）+ 一行出处（来自自动规则 · 时间 / 按「记录」记录 · 实时库存 · 时间 / 指标口径 `metricSourceLabel` · 与前 7 天比 / 来自「目标与 KPI」· 还剩 N 天）+ 一两个按钮（`prompt`：发给 Kumi 的那句话；`route`：去哪）。数字按格式与语言写（`todayNumber`）。存之前 `verifiedItems` 按中英日各写一遍，用 `todayUnbacked`（`shared/ontology/build/number-provenance.ts` 的 `unbackedNumbers`，与确认卡、选择题选项同一套核对）核对标题、出处、发给 Kumi 的那句话里的每个数都在检测结果里（名字里本来就有的数也算有出处），对不上的那一条不存、记日志。没有模型润色：句子是确定的，不影响稳定性、不花模型费用；改写只在需要时再评估。
+- **后台、缓存与成本**：通用定时任务 kind `home_today`（每个工作空间一个，key `ws`，超时 20 分钟）。每次只算最近 14 天打开过首页、这个整点还没算过（或今天还没全量）的人，按上次算的先后，最多 25 人（其余 30 秒后接着算）。**全量**（三类只读库的 + 异常、目标、库存）每人每天一次：工作空间时区 08:00 之后的第一次（`lastFullSlot`），每个工作空间每天最多 `HOME_TODAY_FULL_PER_DAY`（默认 100）人次（`consumeDailyQuota`），用完了只做增量；每人最多 45 秒，超时或平台出错这次标「部分」（`partial`）。**增量**（每个整点，按工作空间错开 0–9 分钟）只重算只读库的三类，异常 / 目标 / 库存沿用当天全量的结果。取数走 `compute_metric` 与实时缓存、同查询合并、按平台限流与退避（`live-cache.ts`），一个人的几项检测共用一次 Meta / Shopify 取数。没人在用时任务删掉自己。`GET /home/today` 只读这一行：第一次打开（没有行）建行并 `ensureJob(…, now)`，结果超过 2 小时没更新（任务停过）也排到现在，否则确保任务在下一个整点；`seenAt` 最多 10 分钟写一次。
+- **权限**：读的时候再按调用者现在看得到的本体滤一遍（本体删了、收回了分享的不给）；查看者（首页没有输入框）不检测、不建行；API Key 403；成员离开时 `registerMemberRemoved` 删他的行，不是成员了的行在任务里也删掉。
+- **界面**：`TodaySection` 在输入框下一行（scope 行）与「试试」之间。状态：加载中（两行占位，和有结果时同样高）/ 正在看（后台第一次在看，每 4 秒再取、最多 1 分钟）/ 有 / 今天一切正常 / 出错（重试）/ 断网（`navigator` 的 online / offline 事件；没有结果时一行提示，有上次的结果照常显示另加一行，恢复后自动再取）/ 有的数据没取到（一行说明）。每条：图标按类与好坏着色、标题最多两行、出处一行（窄屏两行）、按钮在宽处排在右边、窄于 34rem 时换到文字下面；× 是菜单（今天先不看 / 不再提醒「…」这类），拿掉后焦点回到「今天」标题；按钮 `aria-describedby` 指向这一条的标题。点「看原因」「准备暂停」这类直接在 Kumi 名下开一个新会话发出那句话（`HomePage.askNow`，不动输入框里的草稿），其余按 `todayRoute` 打开评审、会话、自动化、本体的自动规则抽屉、连接页。设置按钮去「个性化」并滚到「首页「今天」」那一段（`TodaySettings`）。
+- **首页布局里的位置**：「今天」只占输入框与「试试」之间这一块（`data-home-today`）；「先答后建」在首次接入后往首页放第一个答案时放在它自己的位置，两块互不改对方。
+
 ### 运行身份（自动化、自动规则、本体的定时任务；2026-10-16 安全修复）
 
 后台一直跑的东西都以一个**运行身份**执行（按这个人当时的权限读数据、调集成、建会话、计费）。规则：**谁最后改了「做什么、结果去哪」，就以谁的身份运行**——不能出现「别人改了内容、仍借原创建者的身份跑」（复现过：编辑者把成员的自动化改成读成员的私有页面、把自己加进收件人，立刻运行后读到了私有内容）。
@@ -598,7 +617,7 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 - **自动规则**（`server/ontology/rules.ts`）：运行身份是 `onto_rules.createdBy`（检查用他的凭据算命中、`me()` 是他、请 Agent 分析与准备动作以他运行）。`updateRule`（`update_rule` 工具、本体抽屉里改数字都走它）里改的人不是运行身份、并且改了条件 `when`、响应 `then`（通知谁、请 Agent 分析什么、执行什么动作）或调高了次数上限（`ruleExecChanges`，键顺序不同不算改）→ 同一事务里换 `createdBy`、审计 `ontology.rule.run_as`、通知原运行身份（`run_as_changed`，`data.ruleId`）、清掉基线（第一次检查只记下、不把换人后才看得到的当成新进入）；按改的人校验（看不到的分群 / 指标拒绝；查看者 403；自动执行要 `automatable`）。只改标题、检查时间不换；请 Agent 分析的首条消息里不再写规则名（条件句子由服务端按定义生成）。「立刻检查一次」（`checkRuleNow`）与按时间的同一套：运行身份本人或工作空间所有者（`takeover: true` 先换身份）。本体编辑者「接管」也通知原创建者。
 - **确认卡**：`update_automation` / `update_rule` 的预览在看卡的人不是运行身份时带 `runAs: { fromName, switches }`，`switches` 为真（按卡上的参数会换）时卡上写「保存后将改为以你的身份运行，原创建者会收到通知」；在卡上「修改」时写「改了…的话，保存后将改为以你的身份运行」。工具结果在真的换了身份时多 `runsAs: "you"`，并让模型告诉用户。本体抽屉里改别人规则的数字前也写这一句（`src/features/automations/RunAsNotice.tsx`）。
 - **本体的定时任务**：每天的「检查变化」（drift，按公共本体的来源绑定调集成）与「处理改进建议」（gaps，取对象标题）以**最近一次（人）发布这个本体的人**的身份跑（`publisherCtx`，系统自动发布的版本往前找；他不在 / 只能查看了就不跑，不换成别人），不再用本体所有者——来源绑定（调哪个集成的哪个动作、带什么参数）编辑者就能改并发布。「变更前后对比」（`server/ontology/compare.ts`）跑的过程中别人改了草稿：重来的那次记在改的人名下、以他的身份跑（`scheduleCompare` 把在跑记录的 `by` 换成改的人）；基准题被别人改了按改题的人重排。
-- **查过、没有同类问题的**：自动评估抽样策略（`eval_policies.updatedBy` 每次保存都是保存的人）、评估集运行（用例在建运行时快照，发起人 = 运行者）、动作评审（`planFingerprint` 覆盖集成 / 动作 / 入参，评审期间变了就不执行）、续跑的 `nextRun`、子 Agent、应用工具令牌（每次调用签发、身份是调用者）、记忆整理（只读会话主人自己的轮次，提示词固定）、规则汇总邮件（系统身份，每人只收自己的）、计费任务。没有应用定时任务或 Agent 触发器这类东西（`registerJobKind` 只有 automation、ontology_rules、ontology_daily、ontology_compare、规则邮件汇总、memory、billing）。外部信号采集是一个按时间的自动化，要求由服务端固定生成，换身份规则同上。
+- **查过、没有同类问题的**：自动评估抽样策略（`eval_policies.updatedBy` 每次保存都是保存的人）、评估集运行（用例在建运行时快照，发起人 = 运行者）、动作评审（`planFingerprint` 覆盖集成 / 动作 / 入参，评审期间变了就不执行）、续跑的 `nextRun`、子 Agent、应用工具令牌（每次调用签发、身份是调用者）、记忆整理（只读会话主人自己的轮次，提示词固定）、规则汇总邮件（系统身份，每人只收自己的）、计费任务。没有应用定时任务或 Agent 触发器这类东西（`registerJobKind` 只有 automation、ontology_rules、ontology_daily、ontology_compare、规则邮件汇总、memory、billing、home_today；home_today 以每个人自己的身份检测，见「首页「今天」」）。外部信号采集是一个按时间的自动化，要求由服务端固定生成，换身份规则同上。
 
 ### 外部信号与背景信息（2026-10-15）
 
@@ -716,6 +735,7 @@ gettext 式：中文源文案就是键——前端 `t("删除「{name}」？", {
 | billing_subscriptions / credit_balances / credit_grants / credit_ledger / usage_events / model_prices / billing_invoices / trial_claims / billing_catalog | 计费：每个工作空间一行订阅与余额、积分发放与流水、用量明细、模型目录价、账单、试用判定键、平台管理员配置的价目版本；单位全是整数（毫积分 / 微美元 / 最小货币单位），见「计费」与 [DATABASE.md](DATABASE.md) §5「计费的表」 |
 | sessions                 | 会话元数据（归属、类型、会话锁 `activeRun`、确认方式等）；正文在 `session_commits` |
 | messages                 | 迁移前旧格式的消息，只供启动时迁移老会话读取，上线前删除（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md) 第 23 节） |
+| home_today | 首页「今天」：每人每个工作空间一行，后台检测出的候选、降频与关掉的类、最近一次检测 / 全量 / 打开首页的时间，见「首页「今天」」 |
 | user_memories / session_digests | 个人记忆「关于你」（一人一个工作空间一组，只给本人）与对话摘要、整理进度（一段对话一行）；memberships 上的 `memoryOn` / `chatRefOn` 是个人的两个开关，见「个人记忆」 |
 | runs / events            | 运行状态、配置快照和可重放事件             |
 | actions                  | 工具参数、确认状态、执行结果；预览快照、修改后执行的参数（交互卡片） |

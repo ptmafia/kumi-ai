@@ -73,6 +73,7 @@ test("首页：成员也能发起会话（只读只给查看者），搭建入�
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/features/home/HomePage.tsx", import.meta.url), "utf8");
   assert.match(src, /const canEdit = canRun\(data\.workspace\.role\)/);
-  assert.match(src, /const onboarding = !!home && !home.hasPublishedOntology && canBuild;/);
+  // 先答后建：首页上方在显示「接上就答」（第一个数或选账户）时不再叠新用户卡
+  assert.match(src, /const onboarding = !!home && !home.hasPublishedOntology && canBuild && !answerFirstShown;/);
   assert.match(src, /onboarding && <OnboardingCard/);
 });

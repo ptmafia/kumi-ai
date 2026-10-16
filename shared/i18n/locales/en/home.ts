@@ -103,7 +103,7 @@ const dict: Record<string, string> = {
   "修改 Agent「{name}」": "Change agent “{name}”",
   "正在加载「试试」": "Loading suggestions",
   "口径已确认：全团队都按这个算": "Definitions confirmed — the whole team now uses them",
-  "{platform} 接好了：用哪个{setting}？": "{platform} is connected — which {setting}?",
+  "{platform} 接好了：用哪个 {setting}？": "{platform} is connected — which {setting}?",
   "这个账号能看到 {n} 个。选一个，马上就能问；之后可以在本体设置里换。": "This login can see {n}. Pick one and you can ask right away; you can change it later in the ontology settings.",
   "正在生成…": "Setting up…",
   "{platforms} 接好了，现在就能问": "{platforms} connected — ask away",

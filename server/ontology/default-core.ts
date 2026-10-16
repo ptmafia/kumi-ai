@@ -154,7 +154,7 @@ export function basisDecisions(platforms: StandardPlatform[], values: Record<str
     }
   if (platforms.includes("shopify")) out.push({ id: "sales", text: tr(msg("销售额按 Shopify 有效订单的实付金额（含运费和税，不含测试单和已取消的单）")) });
   if (platforms.includes("ptengine")) out.push({ id: "visits", text: tr(msg("网站访问按 Ptengine 统计的访问次数")) });
-  out.push({ id: "timezone", text: tr(msg("日期按 {timezone} 划分"), { timezone: timezoneName(o.timezone, locale) }) });
+  out.push({ id: "timezone", text: tr(msg("日期按{timezone}划分"), { timezone: timezoneName(o.timezone, locale) }) });
   out.push({ id: "currency", text: tr(msg("金额按 {currency} 记"), { currency: o.currency }) });
   out.push({ id: "week", text: tr(o.weekStart === "sunday" ? msg("一周从周日开始") : msg("一周从周一开始")) });
   return out;
@@ -194,11 +194,14 @@ export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answe
     if (!name) return { answer: null };
     const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale });
     const value = r.total.value ?? null;
+    // 指标名按看的人的语言写（本体按生成时的语言存；英文、日文用术语词典的译名，和对话里卡片的出处一致）
+    const { displayName } = await import("../../shared/ontology/term-dictionary.ts");
+    const title = displayName(r.metric.title, locale);
     const previous = r.previous?.total.value ?? null;
     return {
       answer: {
         metric: name,
-        title: r.metric.title,
+        title,
         format: r.metric.format,
         value,
         ...(r.currency || r.total.currency ? { currency: r.currency ?? r.total.currency } : {}),
@@ -206,7 +209,7 @@ export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answe
         change: value !== null && previous ? (value - previous) / previous : null,
         period: r.period,
         periodLabel: translate(locale, msg("昨天")),
-        provenance: r.provenance,
+        provenance: { ...r.provenance, title },
         ontologyId: rt.core.id,
       },
     };

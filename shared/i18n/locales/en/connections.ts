@@ -540,5 +540,6 @@ const dict: Record<string, string> = {
   "按服务声明": "As declared by server",
   "{name} 的确认方式": "Approval for {name}",
   "默认打开：调用前先在会话里给你看工具名和参数，你确认后才执行。标「只读」的工具不用确认；关掉后，除了在「工具」页设为「每次确认」的，都直接调用。": "On by default: before a call, the conversation shows you the tool name and parameters, and it runs only after you approve. Tools marked “Read-only” don't need approval. If off, everything runs directly except tools set to “Always ask” on the Tools tab.",
+  "「{name}」接好了，回到对话接着答": "“{name}” is connected — back to the chat to finish the answer",
 };
 export default dict;

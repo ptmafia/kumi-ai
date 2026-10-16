@@ -208,7 +208,8 @@ test("decideApproval：写白名单失败 → 不提交决策、不刷新，提�
 test("decideApproval：409（已处理或已超时）→ 移除卡片并提示", async () => {
   const h = decideHarness({ path: "decision", err: httpError(409, "这条审批已经处理或已过期") });
   await decideApproval(h.deps, approval, { approved: false, reason: "", alwaysAllow: false });
-  assert.deepEqual(h.log.slice(1), ["dismiss:act1", "toast:这条审批已经处理或已过期"]);
+  // 照实说「你刚才的选择没有生效」，并告诉用户可以让 Kumi 重新提交（调研 ③：不静默丢掉确认）
+  assert.deepEqual(h.log.slice(1), ["dismiss:act1", "toast:这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交"]);
 });
 
 const run = (o: any = {}) => ({ id: "r1", status: "completed", mode: "live", error: null, ...o });

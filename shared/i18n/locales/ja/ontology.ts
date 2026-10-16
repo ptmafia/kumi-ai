@@ -2931,7 +2931,7 @@ const dict: Record<string, string> = {
   "{setting}：{value}": "{setting}：{value}",
   "销售额按 Shopify 有效订单的实付金额（含运费和税，不含测试单和已取消的单）": "売上は Shopify の有効な注文の支払額（送料・税込み、テスト注文とキャンセルを除く）",
   "网站访问按 Ptengine 统计的访问次数": "サイト訪問数は Ptengine が計測した訪問数",
-  "日期按 {timezone} 划分": "日付は {timezone} で区切ります",
+  "日期按{timezone}划分": "日付は{timezone}で区切ります",
   "金额按 {currency} 记": "金額は {currency} で記録します",
   "一周从周日开始": "週の始まりは日曜日",
   "一周从周一开始": "週の始まりは月曜日",

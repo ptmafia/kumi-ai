@@ -491,8 +491,15 @@ function ruleNoteId(messages: any[]): string | undefined {
  * 接好一个平台（OAuth 回调、填好凭据、发布集成、MCP 授权）之后：公共本体还是空的，就在后台按数据包的默认口径生成并发布（先答后建，
  * server/ontology/default-core.ts）。不等它、不影响这次请求；首页打开时也会再检查一次
  */
-function platformConnected(ctx: Context, locale: Locale): void {
-  void import("./ontology/default-core.ts").then((m) => m.ensureDefaultQuietly(ctx, locale)).catch(() => {});
+function platformConnected(ctx: Context, locale: Locale, integrationId?: string): void {
+  void (async () => {
+    // 这次接入做完了（集成已发布、已连上）：还在接它的会话退出搭建模式（server/integrations/finish-builds.ts）
+    if (integrationId)
+      await import("./integrations/finish-builds.ts")
+        .then((m) => m.finishIntegrationBuilds(ctx, integrationId))
+        .catch((e) => console.warn("[integrations] 接入收尾失败：" + (e instanceof Error ? e.message : String(e))));
+    await import("./ontology/default-core.ts").then((m) => m.ensureDefaultQuietly(ctx, locale));
+  })().catch(() => {});
 }
 
 export async function handleApi(req: IncomingMessage, res: ServerResponse) {
@@ -698,7 +705,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const { completeIntegrationAuth, integrationCapabilitiesOf } = await import("./integrations/oauth");
         const done = await completeIntegrationAuth(entry, code);
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
-        platformConnected(done.ctx, lang);
+        platformConnected(done.ctx, lang, done.integration.id);
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
           ...page,
@@ -1376,7 +1383,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const status = parts[2] === "publish" ? "ready" : "draft";
         if (r.data.status === status) return send(res, r);
         const updated = await updateResource(ctx, r.id, r.name, { ...r.data, status });
-        if (status === "ready") platformConnected(ctx, requestLocale(req));
+        if (status === "ready") platformConnected(ctx, requestLocale(req), r.id);
         return send(res, updated);
       }
       // 复制到调用者管理的另一个工作空间（server/integrations/copy.ts）：两边都要是所有者；凭据服务端重新加密，不进响应、日志、审计
@@ -1405,7 +1412,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ scope: scopeSchema, credentials: z.unknown() }), await json(req, 100_000));
         const out = await setCredential(ctx, parts[1], b.scope, b.credentials as any);
         await audit(ctx, "integration.credentials.set", parts[1], { scope: b.scope });
-        platformConnected(ctx, requestLocale(req));
+        platformConnected(ctx, requestLocale(req), parts[1]);
         return send(res, out);
       }
       if (parts[2] === "credentials" && method === "DELETE") {

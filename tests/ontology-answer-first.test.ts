@@ -230,3 +230,23 @@ test("确认提示的口径说法：英文、日文按语言写", () => {
   assert.ok(ja.some((d) => d.id === "currency" && d.text.includes("JPY")));
   void patchOntology;
 });
+
+test("第一个数的指标名按看的人的语言写；接入收尾：集成已发布、已连接时，还在接它的会话退出搭建模式", async () => {
+  const G = await seedWorkspace({ workspaceId: "ws_af_g", userId: "u_af_g", name: "AF G" });
+  await setStoredWorkspaceTimezone(G.workspaceId, "Asia/Shanghai");
+  const ids = await addFakeIntegrations(G.ctx, fake, ["meta"]);
+  const en = await answerFirst(G.ctx, "en", { ensure: true });
+  assert.equal(en.state, "default");
+  assert.equal(en.answer?.title, "Spend");
+  assert.equal(en.answer?.provenance.title, "Spend");
+  assert.match(metricSourceLabel(en.answer!.provenance, "en"), /Default definition/);
+  // 会话在接这个集成（kind integration、target 是它）
+  const { insertRow } = await import("./helpers/db.ts");
+  await insertRow("sessions", { id: "sess_af_g", workspaceId: G.workspaceId, agentId: "agent_x", name: "接 Meta", createdAt: Date.now(), updatedAt: Date.now(), build: JSON.stringify({ kind: "integration", target: { id: ids.meta, name: "Meta Ads" }, active: true, startedAt: Date.now() }) });
+  const { finishIntegrationBuilds } = await import("../server/integrations/finish-builds.ts");
+  assert.deepEqual(await finishIntegrationBuilds(G.ctx, ids.meta), ["sess_af_g"]);
+  const { readSessionBuild } = await import("../server/engine/build-modes.ts");
+  const b = await readSessionBuild(G.workspaceId, "sess_af_g");
+  assert.equal(b?.active, false);
+  assert.equal(b?.outcome, "published");
+});

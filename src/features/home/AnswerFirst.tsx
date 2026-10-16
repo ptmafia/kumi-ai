@@ -109,7 +109,7 @@ export function ChoicePicker({ choices, busy, onPick }: { choices: AnswerFirstCh
       {choices.map((c) => (
         <div key={c.key} role="group" aria-labelledby={`answer-first-choose-${c.key}`} className="flex flex-col gap-2">
           <h2 id={`answer-first-choose-${c.key}`} className="m-0 text-ui font-medium text-ink">
-            {t("{platform} 接好了：用哪个{setting}？", { platform: c.label, setting: c.title })}
+            {t("{platform} 接好了：用哪个 {setting}？", { platform: c.label, setting: c.title })}
           </h2>
           <p className="m-0 text-caption text-ink-3">{t("这个账号能看到 {n} 个。选一个，马上就能问；之后可以在本体设置里换。", { n: c.options.length })}</p>
           <ul role="list" className="m-0 flex max-h-72 list-none flex-col gap-1.5 overflow-y-auto p-0">
@@ -120,7 +120,7 @@ export function ChoicePicker({ choices, busy, onPick }: { choices: AnswerFirstCh
                   data-answer-first-option={o.value}
                   disabled={!!busy}
                   onClick={() => onPick(c, o.value)}
-                  className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
+                  className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2 text-left hover:bg-surface-2 outline-none focus-visible:shadow-focus disabled:opacity-60"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-ui text-ink">{o.label}</span>
@@ -166,7 +166,7 @@ function FirstAnswerPanel({
   return (
     <section data-answer-first="answer" aria-labelledby="answer-first-title" className="flex flex-col gap-3">
       <h2 id="answer-first-title" className="m-0 flex items-center gap-1.5 px-1 text-ui font-medium text-ink">
-        <Sparkles aria-hidden className="size-4 text-accent" />
+        <Sparkles aria-hidden className="size-4 text-accent-ink" />
         {t("{platforms} 接好了，现在就能问", { platforms })}
       </h2>
       {answer ? (
@@ -182,7 +182,7 @@ function FirstAnswerPanel({
           </p>
           <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
             <span data-first-answer-source className="min-w-0">
-              {metricSourceLabel(answer.provenance, locale())}
+              {metricSourceLabel({ ...answer.provenance, ...(showBasis ? {} : { defaultBasis: undefined }) }, locale())}
             </span>
             <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExplain(true)}>
               {t("怎么算的")}

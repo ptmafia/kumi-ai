@@ -113,9 +113,10 @@ export function turnStepsInOrder(turn: Pick<Turn, "items">): Step[] {
 
 /**
  * 失败的步骤后来怎样了（steps 按先后）。规则：
- * - 后面又做了同一件事（同一个工具、同一个人话标签；目标类工具只看同一个工具）→ retried；
- * - 运行还在继续：目标类工具、或后面还没有别的步骤 → pending（Kumi 正在处理）；否则 worked_around；
- * - 运行结束了：目标类工具 → final（它没做成，要交付的就没交付）；后面还有别的步骤 → worked_around；最后一步就失败 → final。
+ * - 后面又做了同一件事、而且没再失败（同一个工具、同一个人话标签；目标类工具只看同一个工具）→ retried；
+ * - 运行还在继续：目标类工具、或后面还没有没失败的步骤 → pending（Kumi 正在处理）；否则 worked_around；
+ * - 运行结束了：目标类工具 → final（它没做成，要交付的就没交付）；后面还有没失败的别的步骤 → worked_around；否则 → final
+ *   （后面几次也都失败了，每一次都算失败）。
  */
 export function failureOutcomes(steps: readonly Step[], running: boolean): Map<string, FailureOutcome> {
   const out = new Map<string, FailureOutcome>();
@@ -123,9 +124,14 @@ export function failureOutcomes(steps: readonly Step[], running: boolean): Map<s
     if (s.status !== "error") return;
     const later = steps.slice(k + 1);
     const goal = GOAL_TOOLS.has(s.toolName);
-    if (later.some((x) => x.toolName === s.toolName && (RETRY_BY_TOOL.has(s.toolName) || x.name === s.name))) out.set(s.id, "retried");
-    else if (running) out.set(s.id, goal || !later.length ? "pending" : "worked_around");
-    else out.set(s.id, !goal && later.length ? "worked_around" : "final");
+    // 目标类工具（发布这类要交付的东西）、提问、卡片：后面又做了一次就是重试，结果看最后那次。别的工具：后面失败的步骤不算「重试过 /
+    // 换了做法」，重试或换的做法做成了（或还在做）才算；后面几次也都失败了，每一次都如实算失败
+    //（真实复测 r4 q4b：换参数试了 6 次都报错、之后没有做成的步骤，卡片只写「1 个失败」）
+    const whole = RETRY_BY_TOOL.has(s.toolName);
+    const after = whole ? later : later.filter((x) => x.status !== "error");
+    if (after.some((x) => x.toolName === s.toolName && (whole || x.name === s.name))) out.set(s.id, "retried");
+    else if (running) out.set(s.id, goal || !after.length ? "pending" : "worked_around");
+    else out.set(s.id, !goal && after.length ? "worked_around" : "final");
   });
   return out;
 }

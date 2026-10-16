@@ -19,7 +19,8 @@
 //      - 提醒之后有了进展（一整轮没有重复、没有失败），或人做了决定（拒绝 / 批准确认、回答提问），回到正常、重复计数清零：
 //        之后偶尔一次重复不再直接进收尾轮（真实模型走查 10：提醒过一次后隔了好几轮的一次复用，把用户要求改名后的重建也拦了）。
 //      - 同一个工具反复出错（turn_end 看全部工具结果，含被拦下的、参数校验没过的）：同样的错误累计 FAIL_REPEAT_THRESHOLD 次，
-//        或同一个工具连续失败 FAIL_STREAK_THRESHOLD 次（中间没成功过、没有人做决定），提醒换做法；提醒后这个工具又失败 → 收尾轮。
+//        或同一个工具连续失败 FAIL_STREAK_THRESHOLD 次（中间没成功过、没有人做决定；这次运行里头一回见到的错误只算半次——
+//        参数换了、报的也是新错，是在换做法试），提醒换做法；提醒后这个工具又失败 → 收尾轮。
 //        参数每次都改、键对不上「重复」的退回循环也拦得住（走查 10：一个校验错误退回 147 次）。人拒绝的不算失败。
 //   2. 收尾轮（turn_end 计数 / 运行时间计时器 → 这里的 enterFinal）
 //      达到最大轮数或运行时间上限时不直接停：再给模型一轮，不提供工具（provider 层的生成参数登记 wrapUp → toolChoice none，server/engine/durable/generation-params.ts；
@@ -459,7 +460,9 @@ export function loopGuardTurnEnd(
     const sig = tool + "\0" + text;
     const n = (st.fails.get(sig) ?? 0) + 1;
     st.fails.set(sig, n);
-    const streak = (st.toolFails.get(tool) ?? 0) + 1;
+    // 这次运行里头一回见到的错误（参数换了、报的也是新的错）是在换做法试，只算半次连续失败：同一个工具 6 次各不相同的报错不收尾，
+    // 8 次才提醒（真实复测 r4 q4b：按 handle、product_id 换着试了 6 次，第 5 次就被当成重复收掉了）；同样的错误照旧按次数算
+    const streak = (st.toolFails.get(tool) ?? 0) + (n === 1 ? 0.5 : 1);
     st.toolFails.set(tool, streak);
     if (n >= FAIL_REPEAT_THRESHOLD || streak >= FAIL_STREAK_THRESHOLD) failHit = true;
   }

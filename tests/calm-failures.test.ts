@@ -135,10 +135,12 @@ test("非目标工具：后面换了做法 → worked_around；最后一步就�
   const live = failureOutcomes(steps, true);
   assert.equal(live.get("a"), "worked_around");
   assert.equal(live.get("c"), "pending");
-  // 同一件事又做了一次：已重试（同工具同标签）；同工具不同事不算重试
-  const r = failureOutcomes([{ id: "x", toolName: "bash", name: "构建应用", status: "error", children: [] }, { id: "y", toolName: "bash", name: "构建应用", status: "error", children: [] }] as any[], false);
+  // 同一件事又做了一次、做成了：已重试（同工具同标签）；又做了一次也失败：两次都算失败（真实复测 r4 q4b，如实计数）
+  const r = failureOutcomes([{ id: "x", toolName: "bash", name: "构建应用", status: "error", children: [] }, { id: "y", toolName: "bash", name: "构建应用", status: "done", children: [] }] as any[], false);
   assert.equal(r.get("x"), "retried");
-  assert.equal(r.get("y"), "final");
+  const both = failureOutcomes([{ id: "x", toolName: "bash", name: "构建应用", status: "error", children: [] }, { id: "y", toolName: "bash", name: "构建应用", status: "error", children: [] }] as any[], false);
+  assert.equal(both.get("x"), "final");
+  assert.equal(both.get("y"), "final");
 });
 
 test("turnStepsInOrder：子步骤跟在父步骤后面", () => {

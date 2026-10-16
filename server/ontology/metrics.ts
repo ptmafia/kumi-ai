@@ -328,6 +328,45 @@ export function declaredDimension(rt: OntologyRuntime, typeName: string, declare
   return null;
 }
 
+/**
+ * 按对象的标识分组 = 按这个对象分组（每个对象一行）：维度名写的是声明过的对象维度（「product」）那一类对象的主键 / 标识属性
+ * （「handle」「product_id」「商品链接名」「product.handle」），或度量所在类型上指向它的外键、抄过来的同名标识（款式上的「product_handle」）。
+ * 真实复测 r4 q4b：模型按 handle、product_id 换着试了 6 次都被拒，没看出 product 就是「每件商品一行」，回答成「不支持按商品拆开」。
+ * 对上唯一一个对象维度时返回那个维度名，否则 null。
+ */
+export function objectDimensionOf(rt: OntologyRuntime, typeName: string, declared: string[], dim: string): string | null {
+  const t = rt.types.get(typeName);
+  if (!t) return null;
+  const n = normalizeText(dim);
+  const named = (p: PropertyDef, want = n) => [p.name, p.title, ...(p.synonyms ?? [])].some((x) => !!x && normalizeText(x) === want);
+  const hits = declared.filter((d) => {
+    const r = resolveDimension(rt, typeName, d);
+    if (!r || r.kind !== "path" || r.prop || r.hops.length !== 1) return false;
+    const target = r.target;
+    const link = r.hops[0].link;
+    const ident = (p: PropertyDef) => !p.retired && ((target.primaryKey ?? []).includes(p.name) || p.type === "identifier");
+    const cut = dim.lastIndexOf(".");
+    if (cut > 0) {
+      const head = normalizeText(dim.slice(0, cut));
+      const isTarget = [target.name, local(target.name), target.title, link.name].some((x) => !!x && normalizeText(x) === head);
+      return isTarget && target.properties.some((p) => ident(p) && named(p, normalizeText(dim.slice(cut + 1))));
+    }
+    if (target.properties.some((p) => ident(p) && named(p))) return true;
+    const fk = new Set(r.hops[0].dir === "out" ? (link.foreignKey?.from ?? []) : []);
+    return t.properties.some((p) => !p.retired && named(p) && (fk.has(p.name) || (p.type === "identifier" && !!p.title && target.properties.some((q) => ident(q) && q.title === p.title))));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** 报错里列可选维度时附上的业务说明：「product（商品：每个商品一行，同名的也分开）」「product_title（商品名称：同一个值合成一行）」 */
+function dimensionGuide(rt: OntologyRuntime, typeName: string, dim: string): string {
+  const r = resolveDimension(rt, typeName, dim);
+  if (!r || r.kind === "date") return dim;
+  const title = dimensionTitle(rt, typeName, dim);
+  const what = (r.kind === "path" && !r.prop) || r.kind === "self" ? msg("{title}：每个{title}一行，同名的也分开") : msg("{title}：同一个值合成一行");
+  return `${dim}（${translate("zh", what, { title })}）`;
+}
+
 /** 维度的标题（给模型看的工具结果里用，回答里写「达人 · 平台」而不是 influencer.platform）；找不到时原样 */
 export function dimensionTitle(rt: OntologyRuntime, typeName: string, dim: string): string {
   const d = resolveDimension(rt, typeName, dim);
@@ -789,7 +828,11 @@ async function computeBase(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, 
   const dimFilters: { dim: Extract<Dim, { kind: "path" }> | Extract<Dim, { kind: "prop" }>; values: Set<string> }[] = [];
   /** 用户写的筛选（键 → 原值），一条都没对上时提示取值用 */
   const asked: { key: string; given: unknown; prop: PropertyDef | null; dim?: Extract<Dim, { kind: "path" }> | Extract<Dim, { kind: "prop" }> }[] = [];
-  for (const [k, v] of Object.entries(a.filters)) {
+  // 筛选键写成了属性的标题或同义词（「handle」→ 款式上的「商品链接名」product_handle）：认成那个属性，和实时取数的 where 一样（真实复测 r4 q4b）
+  const alias = new Map<string, string>();
+  for (const p of props.values()) for (const w of [p.title, ...(p.synonyms ?? [])]) if (w && !props.has(w) && !alias.has(w.toLowerCase())) alias.set(w.toLowerCase(), p.name);
+  for (const [k0, v] of Object.entries(a.filters)) {
+    const k = props.has(k0) || k0 === "_oid" || resolveDimension(rt, t.name, k0) ? k0 : (alias.get(k0.toLowerCase()) ?? k0);
     if (props.has(k) || k === "_oid") {
       where[k] = k === "_oid" ? v : optionWhere(props.get(k), v);
       if (k !== "_oid") asked.push({ key: k, given: v, prop: props.get(k) ?? null });
@@ -1305,7 +1348,13 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     });
     return hits.length === 1 ? hits[0] : null;
   };
-  const groupBy = [...new Set((input.groupBy ?? []).map((g) => declaredDimension(rt, base.onType, declaredDims, g) ?? byTitle(g) ?? g))];
+  // 声明过的维度本身（含同一个东西的别的写法）优先；写的是对象的标识（链接名、编号）时按那个对象分组（「product.handle」也是），见 objectDimensionOf
+  const dimOf = (g: string) => {
+    const d = declaredDimension(rt, base.onType, declaredDims, g);
+    if (d && declaredDims.includes(d)) return d;
+    return objectDimensionOf(rt, base.onType, def.dimensions ?? [], g) ?? d ?? byTitle(g) ?? g;
+  };
+  const groupBy = [...new Set((input.groupBy ?? []).map(dimOf))];
   if (input.grain && !groupBy.includes("date")) groupBy.push("date");
   const grain = groupBy.includes("date") ? (input.grain ?? "day") : undefined;
   if (grain && def.grains?.length && !def.grains.includes(grain)) throw new ApiError(400, msg("「{metric}」不能按「{grain}」分桶（可以按：{grains}）"), { params: { metric: def.title, grain, grains: def.grains.join(", ") }, code: "bad_grain" });
@@ -1317,7 +1366,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     const dimsOk = def.dimensions ?? [];
     const declared = dimsOk.includes(g) || (g.includes(".") && dimsOk.includes(g.slice(0, g.lastIndexOf("."))));
     if (!declared || !resolveDimension(rt, base.onType, g))
-      throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).join(", ") }, code: "bad_group_by" });
+      throw new ApiError(400, msg("「{metric}」不能按「{dim}」分组（可以按：{dims}）"), { params: { metric: def.title, dim: g.slice(0, 60), dims: (def.dimensions ?? []).map((d) => dimensionGuide(rt, base.onType, d)).join(", ") }, code: "bad_group_by" });
     if (!aligned(g)) throw crossDimError(rt, m, cross!, g, "group");
   }
   // 筛选写的是主推记录：换成按它关联的商品筛

@@ -191,7 +191,10 @@ function guardExtension(sessionId: string): Extension {
           } catch (e) {
             warn("运行保护记录失败", e);
           }
-          rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: result.content ?? [] });
+          // 工具抛的错在这里还只是诊断（diagnostics），落盘时才渲染进结果文字：一并带上，运行保护才分得清是不是同样的错误
+          //（真实复测 r4 q4b：错误文字全是空的，按 handle、product_id 换着试的 6 次不同报错被当成「同样的错误」，第 5 次就收尾了）
+          const diags = (result.diagnostics ?? []).map((d) => ({ type: "text" as const, text: `[${d.severity}] ${d.message}` }));
+          rec.durable?.turnResults.push({ toolCallId: call.id, toolName: call.name, isError: !!result.isError, content: [...(result.content ?? []), ...diags] });
           return undefined;
         },
       }),

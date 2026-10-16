@@ -364,3 +364,46 @@ test("真实复测 r3 q7：上周、本周两列引用挂反——show_card 当�
   assert.match(seen[2].content, /「本周」这一列引用的是 c1（期间 [\d/–]+），应该引用 c0/);
   assert.match(seen[3].content, /已展示卡片「上周与本周每日花费」/);
 });
+
+// ---------------------------------------------------------------- 真实复测 r4 q4b：按颜色（每件商品）拆库存
+const { loadRuntime } = await import("../server/ontology/runtime.ts");
+const { computeMetric } = await import("../server/ontology/metrics.ts");
+const ACTIVE_REGINA = ["boots-reginapro-black", "boots-reginapro-blackrubyred", "boots-reginapro-brown"];
+
+test("真实复测 r4 q4b：按商品的链接名 / 商品编号分组（handle、product_id、「商品链接名」）——就是按「商品」分组，每件一行，同名不同色分开，不报错", async () => {
+  const rt = await loadRuntime(ctx, { ids: [coreId] });
+  for (const dim of ["handle", "product_id", "商品链接名", "product_handle", "product.handle"]) {
+    invalidateLiveCache(ws);
+    const r = await computeMetric(ctx, rt, { metric: "stock_units", period: "today", groupBy: [dim], filters: { handle: { in: [...ACTIVE_REGINA, "boots-reginapro-richgreygreen"] } } });
+    assert.deepEqual(r.groupBy, ["product"], dim);
+    const titles = r.rows.map((x) => String((x.group.product as { title?: string }).title));
+    assert.equal(titles.length, 3, `${dim}：${titles.join(" | ")}`);
+    for (const h of ACTIVE_REGINA) assert.ok(titles.some((t) => t.includes(h)), `${dim} 少了 ${h}`);
+    assert.equal(r.total.value, 2583 + 1341 + 53);
+  }
+});
+
+test("真实复测 r4 q4b：真不能分的维度报错时，可选维度附上业务说明（「product（商品：每个商品一行，同名的也分开）」）", async () => {
+  const rt = await loadRuntime(ctx, { ids: [coreId] });
+  await assert.rejects(
+    () => computeMetric(ctx, rt, { metric: "stock_units", period: "today", groupBy: ["color"] }),
+    (e: { message: string; params?: Record<string, string> }) => {
+      const dims = String(e.params?.dims ?? "");
+      assert.match(dims, /product（商品：每个商品一行，同名的也分开）/);
+      assert.match(dims, /product_title（商品名称：同一个值合成一行）/);
+      return true;
+    },
+  );
+});
+
+test("真实复测 r4 q4b：模型连续换参数试、每次都是新的报错——不算重复、不收尾，后面照常算数出卡", async () => {
+  const bad = ["color", "colour", "size", "material", "style", "season"];
+  const { seen } = await runScript("主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？", [
+    ...bad.map((g) => () => ({ name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: [g] } })),
+    () => ({ name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ACTIVE_REGINA } } } }),
+    () => ({ name: "show_card", args: { type: "kpi", title: "Regina Pro 各配色可售库存", data: { items: [{ label: "可售库存", value: { $ref: "c6#/total/value" } }] }, sources: [{ stepId: "c6" }] } }),
+  ]);
+  assert.equal(seen.length, 8, seen.map((s) => s.content.slice(0, 60)).join("\n"));
+  assert.match(seen[6].content, /"total"/);
+  assert.match(seen[7].content, /已展示卡片/);
+});

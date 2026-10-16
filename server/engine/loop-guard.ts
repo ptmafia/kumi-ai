@@ -50,7 +50,8 @@ import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
 import { humanText } from "../../shared/human-text.ts";
-import { numberPool, ungroundedNumbers, type PoolEntry } from "../../shared/cards/text-grounding.ts";
+import { numberPool, ungroundedNumbers, type NumberPool, type PoolEntry, type UngroundedNumber } from "../../shared/cards/text-grounding.ts";
+import { labelHint } from "../../shared/cards/label-pairing.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -142,7 +143,7 @@ export type LoopGuardState = {
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
   /** 出处池（这次请求的上下文里全部工具结果与用户说的话里的数；transform_context 时算好，核对正文数字用） */
-  numbers?: { pool: number[]; heads: number[]; tools: number };
+  numbers?: NumberPool;
   /** 正文数字找不到出处，补过一轮重写（单独一次，不占 toolNudged 的那一次） */
   groundNudged?: 1 | 2;
   /** 正文数字的重写已经提醒过的那几个数（重写稿里又冒出别的找不到出处的数时，再给一次） */
@@ -648,10 +649,12 @@ export function saysWillUseTool(text: string, available: ReadonlySet<string>): b
 
 /** 这次运行里模型可用的工具名（交互卡片按可用性，其余按登记的标签） */
 /** 每条消息收进出处池的数（按消息对象缓存：每次请求只算新加的消息） */
-const poolCache = new WeakMap<object, { pool: number[]; heads: number[]; tools: number }>();
-function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; tools: number } {
+const poolCache = new WeakMap<object, NumberPool>();
+function poolOfMessages(messages: Msg[]): NumberPool {
   const pool: number[] = [];
   const heads: number[] = [];
+  const rows: NonNullable<NumberPool["rows"]> = [];
+  const free: number[] = [];
   let tools = 0;
   for (const m of messages) {
     if (!m || typeof m !== "object" || (m.role !== "user" && m.role !== "toolResult")) continue;
@@ -666,9 +669,11 @@ function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; too
     }
     for (const x of got.pool) pool.push(x);
     for (const x of got.heads) heads.push(x);
+    for (const x of got.rows ?? []) rows.push(x);
+    for (const x of got.free ?? []) free.push(x);
     tools += got.tools;
   }
-  return { pool, heads, tools };
+  return { pool, heads, tools, rows, free };
 }
 
 /** 正文数字的重写最多两次：第二次只在重写稿里冒出了上次没提醒过的数时（重写时又算错了一个差额，真实复测 r7 q7） */
@@ -680,10 +685,20 @@ function groundAllowed(st: LoopGuardState, raws: string[]): boolean {
 
 /** 正文里明显没有出处的数（shared/cards/text-grounding.ts）；这次没取过数时不判断 */
 export function ungroundedOfRun(rec: RunRecord, answer: string): string[] {
+  return ungroundedItemsOfRun(rec, answer).map((x) => x.raw);
+}
+
+/** 同上，带每个数的详情（配错了标签的写明那一行该是多少：真实复测 r9 q8「周五 … 1.97」而 1.97 是周二的数） */
+export function ungroundedItemsOfRun(rec: RunRecord, answer: string): UngroundedNumber[] {
   const n = guardOf(rec).numbers;
   // 没取过数（上下文里没有一个工具结果）：回答的数来自别处（用户贴的、前面说过的），不判断
   if (!n?.tools || !n.pool.length) return [];
-  return ungroundedNumbers(humanText(answer), n.pool, n.heads).map((x) => x.raw);
+  return ungroundedNumbers(humanText(answer), n.pool, n.heads, { rows: n.rows ?? [], free: n.free ?? [] });
+}
+
+/** 正文数字的重写提醒：配错了标签的另写一句那一行该是多少 */
+function groundReminderOf(lang: "zh" | "en" | "ja", items: UngroundedNumber[]): string {
+  return groundReminder(lang, items.map((x) => x.raw), items.flatMap((x) => (x.label ? [labelHint(x.label, lang)] : [])));
 }
 
 function availableTools(rec: RunRecord): Set<string> {
@@ -777,16 +792,18 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 重写的回答里仍是自己加总的数）
   if (st.askNudged || st.toolNudged) {
     if (!canWrapUp(rec) || hasToolMarkup(text)) return null;
-    const raws = ungroundedOfRun(rec, [...(st.answerTexts ?? []), text].join("\n"));
+    const items = ungroundedItemsOfRun(rec, [...(st.answerTexts ?? []), text].join("\n"));
+    const raws = items.map((x) => x.raw);
     if (!groundAllowed(st, raws)) return null;
     st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...raws])];
     const lang0 = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-    return { kind: "ungrounded", content: groundReminder(lang0, raws) };
+    return { kind: "ungrounded", content: groundReminderOf(lang0, items) };
   }
   let kind: AskNudge["kind"] | null = null;
   let money: { data: string[]; wrong: string[] } | null = null;
   let kpiBad: { label: string; card: string; text: string }[] = [];
   let ungrounded: string[] = [];
+  let groundItems: UngroundedNumber[] = [];
   // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
   const answer = [...(st.answerTexts ?? []), text].join("\n");
   const question = rec.tc.userText ?? st.question;
@@ -808,7 +825,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, st.lang)).length) kind = "cardText";
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
   // 正文里的数在这次（含之前几轮）的工具结果里找不到出处，也不是简单换算得到的（自己加总明细、估算、沿用往期对话里的数）
-  else if (groundAllowed(st, (ungrounded = ungroundedOfRun(rec, answer)))) {
+  else if (groundAllowed(st, (ungrounded = (groundItems = ungroundedItemsOfRun(rec, answer)).map((x) => x.raw)))) {
     kind = "ungrounded";
     st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...ungrounded])];
   }
@@ -826,7 +843,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminder(lang, ungrounded) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）

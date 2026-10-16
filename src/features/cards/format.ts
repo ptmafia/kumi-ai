@@ -54,12 +54,30 @@ export function columnDigits(values: unknown[], type: string, unit?: string): nu
     return pct.some((p) => p !== 0 && Math.abs(p) < 1) ? 2 : 1;
   }
   if (type === "currency" || currencyOf(unit)) {
-    if (nums.every((v) => Number.isInteger(v) || Math.abs(v) >= 1000)) return 0;
+    // 都是整数才取整；有一个带分的就整列两位（真实复测 r9 q7：上千的取整、392.51 带两位，同一列一半有小数一半没有，和正文的 10,953.06 也对不上）
+    if (nums.every((v) => Number.isInteger(v))) return 0;
     // 不到 1 元的单价（每千次阅读成本 ¥0.104）：两位会丢掉和正文对不上的那一位，按需要最多 3 位（走查 10）
     if (nums.some((v) => v !== 0 && Math.abs(v) < 1)) return Math.max(2, ...nums.map((v) => Math.min(3, (String(Math.round(v * 1000) / 1000).split(".")[1] ?? "").length)));
     return 2;
   }
   return Math.max(...nums.map(decimalsOf));
+}
+
+/**
+ * 一张表里各数字列的小数位：先按列算，再让类型和单位相同的几列取最多的那个（「上周」「本周」两列对比，一列取整、一列两位读起来像两种数）
+ */
+export function tableDigits(columns: readonly { key: string; type: string; unit?: string }[], rows: readonly Record<string, unknown>[], numeric: (type: string) => boolean): Map<string, number | undefined> {
+  const own = new Map(columns.filter((c) => numeric(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)] as const));
+  const group = (c: { type: string; unit?: string }) => `${c.type}|${c.unit ?? ""}`;
+  const most = new Map<string, number>();
+  for (const c of columns) {
+    const d = own.get(c.key);
+    if (d !== undefined) most.set(group(c), Math.max(most.get(group(c)) ?? 0, d));
+  }
+  return new Map([...own].map(([k, d]) => {
+    const c = columns.find((x) => x.key === k)!;
+    return [k, d === undefined ? undefined : most.get(group(c))];
+  }));
 }
 
 /** 变化率（(a − b) / b）的显示：+12.3% / −4.0% */

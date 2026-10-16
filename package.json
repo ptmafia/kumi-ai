@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "node --watch-path=./server --watch-path=./shared --import tsx server/index.ts",
-    "build": "tsc --noEmit && vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js && esbuild server/migrate.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/migrate.js",
+    "build": "npm run build:mcp-app && tsc --noEmit && vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js && esbuild server/migrate.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/migrate.js",
     "migrate": "node --import tsx server/migrate.ts",
     "start": "node dist/server.js --production",
     "test": "node --import tsx --test tests/*.test.ts",

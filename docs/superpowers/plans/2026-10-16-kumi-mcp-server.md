@@ -202,4 +202,6 @@ T2–T7 完成 → T8（真实客户端实测、稳定性对照、文档）
 | R20 | 内部结果里写给 Kumi 模型的说明 | 对外时换成对外的工具名，去掉讲卡片（show_card、$ref）的句子（`externalNotes`） | 内部约定对外部模型不成立；不改内部任何文字 |
 | R21 | `/mcp` 的 Origin 校验 | 允许 Kumi 自己、回环地址、已知客户端域名、`KUMI_MCP_ALLOWED_ORIGINS`；其余带 Origin 的 403 | 规范要求防 DNS rebinding；回环与已知宿主（MCP Inspector、claude.ai 网页端）要能用 |
 | R22 | DCR 客户端的保留期清理 | 记进上线清单，不现做 | 注册记录很小，量大了以后再加定时任务 |
+| R23 | 会话新增的 `source` 列对外 | 只有 `source = "mcp"` 的会话在接口里带 `source`；其余会话的对外形状与以前逐字一致（不多出 `source: null`） | 旧会话迁移的固定样本与前端都按原形状比对；不改现有接口 |
+| R24 | 删除工作空间时的新表 | `oauth_grants` / `oauth_codes` 按 workspaceId 删；`oauth_tokens`、`mcp_confirmations` 经 grant 删；`oauth_clients`、`oauth_requests` 是平台级（不属于工作空间） | 删工作空间不留下能用的令牌；客户端登记跨工作空间共用 |
 

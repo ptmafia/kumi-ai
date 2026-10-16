@@ -440,18 +440,28 @@ test("真实复测 r5 q4b：卡片有没出处的数，下一张只把那一列�
 });
 
 test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到的数——补一轮重写（列出那几个数），重写后照结果写", async () => {
-  const seenUser: string[] = [];
+  let seenUser: string[] = [];
+  let computed = "";
   model.setScript("trust-model", (i: ScriptInput) => {
     seenUser.push(i.lastUser);
     if (/找不到出处/.test(i.lastUser)) return { text: "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
     if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
+    computed = i.toolResults[0].content;
     return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
   });
-  invalidateLiveCache(ws);
-  const s = await app.request("/sessions", "POST", { agentId: agent.id });
-  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？" });
-  const done = await app.waitRun(r.body.runId);
-  assert.equal(done.status, "completed", JSON.stringify(done));
+  // 全量并发跑时假平台偶尔超时（取数报错时池子里没有数，本来就不判断）：取数没成功就再跑一次
+  let s: any;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    seenUser = [];
+    computed = "";
+    invalidateLiveCache(ws);
+    s = await app.request("/sessions", "POST", { agentId: agent.id });
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推的那款 Regina Pro 短靴，各个颜色里现在库存怎么样？" });
+    const done = await app.waitRun(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    if (/"total"/.test(computed)) break;
+  }
+  assert.match(computed, /"total"/, `取数没成功：${computed.slice(0, 200)}`);
   const reminder = seenUser.find((x) => /找不到出处/.test(x));
   assert.ok(reminder, "补了一轮重写提醒");
   assert.match(reminder!, /1,370/);
@@ -459,4 +469,35 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
   const messages = (await app.request(`/sessions/${s.body.id}`)).body.messages as any[];
   const answer = messages.filter((m) => m.role === "assistant").map((m) => (m.data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("")).filter(Boolean).at(-1);
   assert.match(answer, /1,341/);
+});
+
+// ---------------------------------------------------------------- 真实复测 r6 q9：「主推那款每个颜色的库存加起来」
+test("真实复测 r6 q9：resolve_entity 按主推记录（写了链接名）认出一件：说明里写同名可能还有其他颜色，问各颜色 / 加起来时先按名称找全、按商品分组", async () => {
+  const { seen } = await runScript("主推那款每个颜色的库存加起来一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款每个颜色的库存加起来一共多少件？" } })]);
+  const note = jsonOf(seen[0].content).note as string;
+  assert.match(note, /直接用它的 _oid 算/);
+  assert.match(note, /同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 \/ 所有颜色 \/ 每一件 \/ 加起来」时，先用 resolve_entity 按名称「\[Regina Pro\][^」]*」把同名的几件找全，再按「product」分组算/);
+});
+
+test("真实复测 r6 q9：同名几件里按主推记录选了一件（这时同名的几件都在手上）：说明里列出其余几件和它们的 _oid，问各颜色时按商品分组算合计", async () => {
+  const { seen } = await runScript(`主推的「${REGINA}」每个颜色加起来多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推的「${REGINA}」每个颜色加起来多少件？` } })]);
+  const v = jsonOf(seen[0].content);
+  const others = (v.candidates as any[]).slice(1).filter((c) => c.exact);
+  assert.ok(others.length >= 2, JSON.stringify(v.candidates.map((c: any) => c.detail)));
+  assert.doesNotMatch(v.note, /同名的其他几件不算/);
+  assert.match(v.note, new RegExp(`同名的还有 ${others.length} 件（`));
+  for (const o of others) assert.ok(v.note.includes(o._oid), `说明里有 ${o._oid}`);
+  assert.match(v.note, /按「product」分组算/);
+});
+
+test("真实复测 r6 q9：compute_metric 的说明写明按对象维度分组就是逐个颜色看，不要说本体不能按颜色拆", async () => {
+  let desc = "";
+  model.setScript("trust-model", (i: ScriptInput) => {
+    desc = String(i.toolDefs.find((d: any) => d.function?.name === "compute_metric")?.function?.description ?? "");
+    return { text: "好的" };
+  });
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "看看库存" });
+  await app.waitRun(r.body.runId);
+  assert.match(desc, /同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆/);
 });

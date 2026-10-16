@@ -1000,10 +1000,30 @@ async function featuredResolve(ctx: Context, rt: OntologyRuntime, params: Resolv
             type: candidates[0].type,
             title: candidates[0].title,
             detail: Object.values(candidates[0].detail ?? {}).join(" · "),
-          })
+          }) + "；" + sameNameNote(rt, candidates[0], first.sameName)
         : zh("「{text}」按团队记下的主推记录对上了 {n} 件：用 ask_user 让用户选（选项照写 detail），选了以后用那件的 _oid 算；不要先算全店", { text: params.text, n: candidates.length }),
     },
   };
+}
+
+/**
+ * 主推只是同名几件里的一件：用户问「每个颜色 / 所有颜色 / 加起来」时不能只算主推那件（真实复测 r6 q9：「主推那款每个颜色的库存加起来」
+ * 只算了黑色 2,576 件，7 个颜色实际 4,688）。按名称找时看到了同名的其他几件就列出来；按链接名直接取的（没看到）写「可能还有」，请模型先找全。
+ */
+function sameNameNote(rt: OntologyRuntime, picked: { type: string; title: string; detail?: Record<string, unknown> }, others: { _oid: string; title: string; detail?: Record<string, unknown> }[] | undefined): string {
+  const t = rt.types.get(picked.type);
+  const objDim = t?.name ?? picked.type;
+  if (others?.length) {
+    const label = (d?: Record<string, unknown>) => Object.values(d ?? {}).slice(0, 3).join(" · ");
+    return zh("同名的还有 {n} 件（{list}）。用户问「每个颜色 / 所有颜色 / 每一件 / 加起来」时，按「{dim}」分组算（filters 写这 {all} 件的 _oid：{oids}），合计用 total；只问主推那件时才只算它", {
+      n: others.length,
+      list: others.slice(0, 12).map((o) => label(o.detail) || o.title).join("；"),
+      dim: objDim,
+      all: others.length + 1,
+      oids: others.slice(0, 20).map((o) => o._oid).join("、"),
+    });
+  }
+  return zh("同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 / 所有颜色 / 每一件 / 加起来」时，先用 resolve_entity 按名称「{title}」把同名的几件找全，再按「{dim}」分组算、合计用 total；只问主推那件时才只算它", { title: picked.title.slice(0, 80), dim: objDim });
 }
 
 /** resolve_entity 的解析（不含记缺口）：候选、三档与给模型的 note */
@@ -1041,7 +1061,9 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
       note: scenario
         ? zh("「{text}」说的是场景本体「{title}」本身，不是其中的某个对象：不用再找对象，也不用问用户，直接在这个场景本体（ontology: {slug}）里取数（不加对象筛选），回答里写明用的是它", { text: params.text, title: scenario.title, slug: scenario.slug })
         : featured
-          ? zh("用户说的是主推的那件：按{cite}选了第一个候选（{detail}），直接用它的 _oid 算，回答里写明是按这条记录选的；同名的其他几件不算", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") })
+          ? zh("用户说的是主推的那件：按{cite}选了第一个候选（{detail}），只问主推时直接用它的 _oid 算，回答里写明是按这条记录选的", { cite: featured.cite, detail: Object.values(res.candidates[0].detail ?? {}).join(" · ") }) +
+            "；" +
+            sameNameNote(rt, res.candidates[0], res.candidates.slice(1).filter((c) => c.exact && c.type === res.candidates[0].type))
           : resolveNote(res),
       ...(res.warnings.length ? { warnings: res.warnings.map((w) => zh(w.message, w.params)) } : {}),
     },
@@ -1277,7 +1299,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     label: ONTOLOGY_TOOL_LABELS.compute_metric,
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
-      "选维度：对象维度（例如「商品」）每个对象一行、同名的也分开；名称这类属性维度（例如「商品名称」）把同名的合成一行。问「各个颜色 / 每一件 / 同名的几款」时按对象维度分组，不要自己把明细加起来。" +
+      "选维度：对象维度（例如「商品」）每个对象一行、同名的也分开；名称这类属性维度（例如「商品名称」）把同名的合成一行。问「各个颜色 / 每一件 / 同名的几款」时按对象维度分组，不要自己把明细加起来：同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆。" +
       "问某件商品（或主推商品）的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）时自动换成按它关联的商品算。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +

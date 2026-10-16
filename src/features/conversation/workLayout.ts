@@ -215,6 +215,15 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const running = turn.running;
   // 运行中、最后一个取数之后还在写的短句：下一步之前的那句话，先放进卡片当作当前一行
   const trailingRow = (k: number, i: TurnItem) => running && k > lastFetch && i.type === "text" && isProcessText(i.markdown) && !items.slice(k + 1).some((x) => x.type === "text" || x.type === "card" || x.type === "app");
+  // 取数之后、出卡片之前的一句引子（「数据齐了，出一张对照表。」，真实复测 r6 q4b）：短、没有数字、后面先是卡片再是回答——是过程话，收进卡片
+  const cardLead = (k: number, i: TurnItem) => {
+    if (k <= lastFetch || i.type !== "text" || i.streaming) return false;
+    const s = i.markdown.trim();
+    if (!s || s.length > 40 || /\d/.test(s) || !isProcessText(s)) return false;
+    const rest = items.slice(k + 1);
+    const card = rest.findIndex((x) => x.type === "card" || x.type === "app");
+    return card >= 0 && rest.slice(card + 1).some((x) => x.type === "text");
+  };
   const rows: WorkRow[] = [];
   let body: BodyItem[] = [];
   let placed = false;
@@ -229,7 +238,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
 
   items.forEach((i, k) => {
     const inProcess = k <= lastFetch;
-    if (i.type === "text" && ((inProcess && isProcessText(i.markdown)) || trailingRow(k, i))) {
+    if (i.type === "text" && ((inProcess && isProcessText(i.markdown)) || trailingRow(k, i) || cardLead(k, i))) {
       place();
       // 过程话一行是纯文字（卡片里不渲染 Markdown）：去掉 **粗体**、`代码`、[链接](…) 这类标记，免得露出星号（用户截图 2026-10-14）
       // 多行、调用标记、步骤标记也一并处理：shared/human-text.ts plainHumanText（稳定性反馈 I5）

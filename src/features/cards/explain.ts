@@ -8,6 +8,7 @@ import type { MetricExplain, TrustFormula } from "../../../shared/ontology/trust
 import { perspectiveLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
+import { gapLine } from "./gaps";
 
 type Metric = NonNullable<CardSourceInfo["metric"]>;
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
@@ -81,7 +82,8 @@ export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
   if (e.timezone && !e.current) out.push(timeZoneName(e.timezone, loc));
   if (e.groupBy?.length) out.push(translate(loc, msg("按「{dims}」分组"), { dims: list(e.groupBy, loc) }));
   const featured = e.featured?.picked.length ? e.featured : null;
-  if (featured) out.push(translate(loc, msg("按「{record}」记录只算「{title}」"), { record: featured.record?.type ?? "", title: list(featured.picked.map((p) => p.title), loc) }));
+  // 商品名后面带链接名：同名的几件看得出是哪件
+  if (featured) out.push(translate(loc, msg("按「{record}」记录只算「{title}」"), { record: featured.record?.type ?? "", title: list(featured.picked.map((p) => (p.handle ? translate(loc, msg("{title}（{handle}）"), { title: p.title, handle: p.handle }) : p.title)), loc) }));
   for (const f of e.filters ?? []) {
     if (featured && f.values.every((v) => featured.picked.some((p) => p.oid === v || p.title === v))) continue;
     out.push(translate(loc, msg("只算{title}「{values}」"), { title: f.title === "segment" ? translate(loc, msg("分群")) : f.title, values: list(f.values, loc) }));
@@ -101,20 +103,29 @@ export function clock(ms: number, loc: Locale = locale(), now = Date.now()): str
   }
 }
 
-/** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null */
+/** 没取全时写取到多少（出处那一行的提醒与「数据」这一行共用）；取全了返回 null。合计类写「数字偏小」，比率、平均这类写「只算了取到的部分，可能和全量有出入」 */
 export function incompleteText(m: Metric, loc: Locale = locale()): string | null {
   const e = m.explain;
   if (!e) return m.truncated ? translate(loc, msg("没取全，数字偏小")) : null;
   if (e.complete) return null;
+  const effect = translate(loc, e.summable === false ? msg("只算了取到的部分，可能和全量有出入") : msg("数字偏小"));
   const parts: string[] = [];
   const c = e.coverage;
   if (c) {
     const rows = c.rows.toLocaleString(LOCALE_TAG[loc]);
-    if (c.reason === "partial") parts.push(translate(loc, msg("没取全：有一部分数据这次没取到，数字偏小")));
-    else if (c.reason === "deadline" && c.ratio) parts.push(translate(loc, msg("没取全：时限内只取到约 {percent}（{rows} 条），数字偏小"), { percent: `${Math.round(c.ratio * 100)}%`, rows }));
-    else if (c.through) parts.push(translate(loc, msg("没取全：只覆盖到 {through}，数字偏小"), { through: shortDate(c.through, loc) }));
-    else parts.push(translate(loc, msg("没取全：只取到 {rows} 条，数字偏小"), { rows }));
-  } else if (m.truncated) parts.push(translate(loc, msg("没取全，数字偏小")));
+    const reason =
+      c.reason === "partial"
+        ? translate(loc, msg("有一部分数据这次没取到"))
+        : c.reason === "deadline" && c.ratio
+          ? translate(loc, msg("时限内只取到约 {percent}（{rows} 条）"), { percent: `${Math.round(c.ratio * 100)}%`, rows })
+          : c.through
+            ? translate(loc, msg("只覆盖到 {through}"), { through: shortDate(c.through, loc) })
+            : translate(loc, msg("只取到 {rows} 条"), { rows });
+    parts.push(translate(loc, msg("没取全：{reason}，{effect}"), { reason, effect }));
+  } else if (m.truncated) parts.push(translate(loc, msg("没取全，{effect}"), { effect }));
+  // 只取到一部分 / 完全没取到的日子不给数（fix/live-partial-1016）：写明是哪几天
+  const days = gapLine([...(c?.partialDays ?? []), ...(c?.missingDays ?? [])], new Map([...(c?.missingDays ?? []).map((d) => [d, "missing"] as const), ...(c?.partialDays ?? []).map((d) => [d, "partial"] as const)]), loc);
+  if (days) parts.push(days);
   if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
   return parts.length ? parts.join(translate(loc, msg("；"))) : null;
 }
@@ -124,14 +135,16 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
   const parts: string[] = [];
   if (m.mode === "live") {
     parts.push(m.platforms.length ? translate(loc, msg("实时从 {platforms} 取"), { platforms: list(m.platforms, loc) }) : translate(loc, msg("实时取")));
-    if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
+    // 复用了短期缓存时只说「N 秒前取的」，不再同时写取数时刻（一种说法）
+    const age = m.explain?.cacheAgeSeconds;
+    if (age !== undefined && age > 0) parts.push(translate(loc, msg("{n} 秒前取的，2 分钟内同样的问题直接复用"), { n: age }));
+    else if (m.fetchedAt) parts.push(translate(loc, msg("{time} 取的"), { time: clock(m.fetchedAt, loc, now) }));
   } else {
     parts.push(translate(loc, msg("团队维护的数据")));
     if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
   }
   const warn = incompleteText(m, loc);
   if (!warn && m.explain?.complete) parts.push(translate(loc, msg("取全了")));
-  if (m.explain?.cacheAgeSeconds !== undefined) parts.push(translate(loc, msg("{n} 秒前取的，2 分钟内同样的问题直接复用"), { n: m.explain.cacheAgeSeconds }));
   return { text: parts.join(" · "), warn };
 }
 
@@ -147,3 +160,36 @@ export function techLine(m: Metric, loc: Locale = locale()): string {
 
 /** 出处那一行要不要变成提醒色：有指标没取全 */
 export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.some((s) => !!s.metric && incompleteText(s.metric) !== null);
+
+/** 筛选里的对象说法（商品名带链接名），用来区分同一指标的几次计算 */
+function filterText(e: MetricExplain | undefined, loc: Locale): string {
+  if (!e) return "";
+  const picked = e.featured?.picked.map((p) => (p.handle ? translate(loc, msg("{title}（{handle}）"), { title: p.title, handle: p.handle }) : p.title)) ?? [];
+  return list([...picked, ...(e.filters ?? []).flatMap((f) => f.values)].filter((v, i, a) => a.indexOf(v) === i), loc);
+}
+
+/**
+ * 「怎么算的」里分几块（真实模型走查 10-16：30 天卡引用了 30 天与 7 天两次计算、黑色与黑红两件的可售库存，原来按出处文字去重只剩一块）：
+ * 每次计算（步骤）一块；同一指标算了几次时，标题后面写这一块的日期或对象。范围完全一样的重复计算只留一块。
+ */
+export function explainBlocks(sources: CardSourceInfo[], loc: Locale = locale()): { source: CardSourceInfo; heading: string | null }[] {
+  const seen = new Set<string>();
+  const ms = sources.filter((s) => {
+    if (!s.metric) return false;
+    const k = JSON.stringify([s.metric.name, s.metric.version, s.metric.explain ? scopeParts(s.metric.explain, loc) : s.stepId]);
+    if (seen.has(s.stepId) || seen.has(k)) return false;
+    seen.add(s.stepId);
+    seen.add(k);
+    return true;
+  });
+  if (ms.length < 2) return ms.map((source) => ({ source, heading: null }));
+  const titleOf = (s: CardSourceInfo) => (s.metric!.display && s.metric!.display.lang === loc ? s.metric!.display.title : s.metric!.title);
+  const periodOf = (s: CardSourceInfo) => (s.metric!.explain?.period ? periodRange(s.metric!.explain.period, loc) : "");
+  return ms.map((source) => {
+    const title = titleOf(source);
+    const same = ms.filter((x) => titleOf(x) === title);
+    if (same.length < 2) return { source, heading: title };
+    const extra = new Set(same.map(periodOf)).size > 1 ? periodOf(source) : new Set(same.map((x) => filterText(x.metric!.explain, loc))).size > 1 ? filterText(source.metric!.explain, loc) : "";
+    return { source, heading: extra ? `${title} · ${extra}` : title };
+  });
+}

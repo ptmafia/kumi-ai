@@ -3,9 +3,9 @@ import type { CardSourceInfo } from "../../../shared/cards/types";
 import type { ExplainRow } from "../../../shared/ontology/trust.ts";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { basisSentence, dataText, formulaText, scopeParts, techLine } from "./explain";
+import { basisSentence, dataText, explainBlocks, formulaText, scopeParts, shortDate, techLine } from "./explain";
 import { formatNumber } from "./format";
-import { uniqueSources } from "./sources";
+import { gapText } from "./gaps";
 
 /** 展开前只列这么多行结果，「看全部」再列其余的 */
 const ROWS_SHOWN = 5;
@@ -15,17 +15,18 @@ const ROWS_SHOWN = 5;
  * 下面是参与计算的结果行（按天 / 按分组，前几行，「看全部」在原地展开），最底下一行灰字放技术标识，「查看步骤」滚到那次计算。
  */
 export function ExplainPanel({ id, sources, onOpenStep }: { id: string; sources: CardSourceInfo[]; onOpenStep?: (stepId: string) => void }) {
-  const metrics = uniqueSources(sources).filter((s) => s.metric);
+  // 每次计算一块（同一指标算了几次——不同日期、不同商品——各自成块，标题写明是哪段日期或哪件）
+  const blocks = explainBlocks(sources);
   return (
     <div id={id} role="region" aria-label={t("怎么算的")} data-card-explain className="@container/explain flex flex-col gap-4 rounded-b-lg border-t border-divider bg-canvas px-4 pt-3 pb-3.5">
-      {metrics.map((s) => (
-        <MetricExplainView key={s.stepId} source={s} heading={metrics.length > 1} onOpenStep={onOpenStep} />
+      {blocks.map((b) => (
+        <MetricExplainView key={b.source.stepId} source={b.source} heading={b.heading} onOpenStep={onOpenStep} />
       ))}
     </div>
   );
 }
 
-function MetricExplainView({ source, heading, onOpenStep }: { source: CardSourceInfo; heading: boolean; onOpenStep?: (stepId: string) => void }) {
+function MetricExplainView({ source, heading, onOpenStep }: { source: CardSourceInfo; heading: string | null; onOpenStep?: (stepId: string) => void }) {
   const m = source.metric!;
   const e = m.explain;
   const title = m.display?.title ?? m.title;
@@ -35,8 +36,8 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
   const shown = allRows ? rows : rows.slice(0, ROWS_SHOWN);
   const more = (e?.rowCount ?? rows.length) - shown.length;
   return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-2">
-      {heading && <h4 className="m-0 text-caption font-semibold text-ink-2">{title}</h4>}
+    <section aria-label={heading ?? title} data-card-explain-block className="flex min-w-0 flex-col gap-2">
+      {heading && <h4 className="m-0 text-caption font-semibold break-words text-ink-2">{heading}</h4>}
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-ui">
         <dt className="text-ink-3">{t("口径")}</dt>
         <dd className="m-0 min-w-0 break-words text-ink-2">
@@ -55,7 +56,7 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
           {data.warn && <span className="block text-warn-fg">{data.warn}</span>}
         </dd>
       </dl>
-      {rows.length > 0 && <RowsTable rows={shown} parts={e?.parts} format={e?.format} currency={e?.currency} groupLabel={e?.groupBy?.join(" · ")} valueLabel={title} />}
+      {rows.length > 0 && <RowsTable rows={shown} parts={e?.parts} format={e?.format} currency={e?.currency} byDate={!!e?.byDate} groupLabel={e?.groupBy?.join(" · ")} valueLabel={title} />}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-caption">
         <span className="min-w-0 break-all text-ink-4">{techLine(m)}</span>
         <span className="flex flex-wrap items-center gap-x-3">
@@ -76,36 +77,53 @@ function MetricExplainView({ source, heading, onOpenStep }: { source: CardSource
   );
 }
 
-/** 参与计算的结果行：分组 · 值（比率另列分子、分母；展开区窄于 28rem 时只列分组与值，不横向滚动） */
-function RowsTable({ rows, parts, format, currency, groupLabel, valueLabel }: { rows: ExplainRow[]; parts?: { numerator: string; denominator: string }; format?: string; currency?: string; groupLabel?: string; valueLabel: string }) {
-  const unitOf = (r: ExplainRow, f?: string) => (f === "currency" ? `currency:${r.currency ?? currency ?? ""}` : f === "percent" ? "percent" : undefined);
+/**
+ * 参与计算的结果行：分组 · 值（比率另列分子、分母，金额带币种）。分组那一格可以换行，值那一列始终在可视区里，不横向滚动；
+ * 展开区窄于 28rem 时只列分组与值。按日期分组时日期写成和「范围」一样的「10/9」。
+ */
+function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLabel }: { rows: ExplainRow[]; parts?: { numerator: string; denominator: string; money?: { numerator?: true; denominator?: true } }; format?: string; currency?: string; byDate: boolean; groupLabel?: string; valueLabel: string }) {
+  const cur = (r: ExplainRow) => r.currency ?? currency;
+  const money = (r: ExplainRow) => (cur(r) ? `currency:${cur(r)}` : undefined);
+  const unitOf = (r: ExplainRow, f?: string) => (f === "currency" ? money(r) : f === "percent" ? "percent" : undefined);
   const value = (r: ExplainRow) => formatNumber(r.value, unitOf(r, format), format === "ratio" ? { digits: 2 } : {});
-  const plain = (v: number | null | undefined) => formatNumber(v ?? null);
+  const part = (r: ExplainRow, v: number | null | undefined, isMoney?: true) => formatNumber(v ?? null, isMoney ? money(r) : undefined);
+  const label = (r: ExplainRow) => (byDate && /^\d{4}-\d{2}-\d{2}$/.test(r.label) ? shortDate(r.label) : r.label || "—");
   const ratio = !!parts && rows.some((r) => r.numerator !== undefined || r.denominator !== undefined);
+  const side = "hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell";
   return (
-    <div className="scroll-fade-x overflow-x-auto rounded-md border border-border-soft bg-surface">
+    <div data-card-explain-rows className="rounded-md border border-border-soft bg-surface">
       <table className="w-full border-collapse text-caption">
         <thead>
           <tr className="bg-canvas text-ink-3">
-            <th scope="col" className="px-2 py-1 text-left font-semibold whitespace-nowrap">{groupLabel || t("分组")}</th>
-            <th scope="col" className="px-2 py-1 text-right font-semibold whitespace-nowrap">{valueLabel}</th>
+            <th scope="col" className="px-2 py-1 text-left font-semibold break-words">
+              {groupLabel || t("分组")}
+            </th>
+            <th scope="col" className="w-1/3 @md/explain:w-auto px-2 py-1 text-right font-semibold break-words">
+              {valueLabel}
+            </th>
             {ratio && (
               <>
-                <th scope="col" className="hidden px-2 py-1 text-right font-semibold whitespace-nowrap @md/explain:table-cell">{parts!.numerator}</th>
-                <th scope="col" className="hidden px-2 py-1 text-right font-semibold whitespace-nowrap @md/explain:table-cell">{parts!.denominator}</th>
+                <th scope="col" className={cn(side, "font-semibold")}>
+                  {parts!.numerator}
+                </th>
+                <th scope="col" className={cn(side, "font-semibold")}>
+                  {parts!.denominator}
+                </th>
               </>
             )}
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i} className={cn("border-t border-divider text-ink-2")}>
-              <td className="px-2 py-1 whitespace-nowrap">{r.label || "—"}</td>
-              <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{value(r)}</td>
+            <tr key={i} className="border-t border-divider text-ink-2">
+              <td className="min-w-0 px-2 py-1 break-words">{label(r)}</td>
+              <td data-row-gap={r.incomplete} className={cn("px-2 py-1 text-right whitespace-nowrap tabular-nums", r.incomplete && "text-warn-fg")}>
+                {r.incomplete ? gapText(r.incomplete) : value(r)}
+              </td>
               {ratio && (
                 <>
-                  <td className="hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell">{plain(r.numerator)}</td>
-                  <td className="hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell">{plain(r.denominator)}</td>
+                  <td className={side}>{part(r, r.numerator, parts!.money?.numerator)}</td>
+                  <td className={side}>{part(r, r.denominator, parts!.money?.denominator)}</td>
                 </>
               )}
             </tr>

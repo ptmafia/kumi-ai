@@ -727,6 +727,7 @@ const dict: Record<string, string> = {
   "改": "Change",
   "选一个别的再重算": "Pick a different one to recalculate",
   "{n} 件": "{n} in stock",
+  "正在找同名的其他几件…": "Looking for others with the same name…",
   "按这个重算": "Recalculate with this",
   "最近 14 天": "Last 14 days",
   "最近 90 天": "Last 90 days",

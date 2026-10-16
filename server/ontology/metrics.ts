@@ -385,6 +385,39 @@ function unnamedTitle(t: RuntimeType, key: Record<string, unknown> | undefined, 
   return translate(locale, UNNAMED_TITLE, { type: t.title || t.name, tail: String(last ?? id).slice(-6) });
 }
 
+const SAME_NAME_ORDINAL = msg("同名 · 第 {n} 个");
+/** 平台编号这类长串数字：放进名称里没有意义，不拿来区分同名对象 */
+const RAW_ID = /^\d{6,}$/;
+/**
+ * 同名的几个对象各自后面带什么（真实模型走查 10-16：「【xn】【大组】（meta · 120247406914880009）」露出平台编号）：
+ * 1. 主键是有意义的标识（商品链接名，不是长串数字）：写主键；
+ * 2. 否则找一个在这几个之间各不相同的单选属性（活动状态：投放中 / 已暂停）或日期属性；
+ * 3. 都分不出：「同名 · 第 N 个」（按主键排序，稳定）。编号仍在分组值的 id 里。
+ */
+export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<string, unknown> | null; obj?: Record<string, unknown> }[], locale: Locale): Map<string, string> {
+  const out = new Map<string, string>();
+  const keyText = (k: Record<string, unknown> | null) => (k ? Object.values(k).filter((x) => x !== null && x !== undefined && x !== "").map(String) : []);
+  if (items.every((x) => keyText(x.key).length && keyText(x.key).every((v) => !RAW_ID.test(v))) && new Set(items.map((x) => keyText(x.key).join(" · "))).size === items.length) {
+    for (const x of items) out.set(x.id, keyText(x.key).join(" · "));
+    return out;
+  }
+  const props = t.properties.filter((p) => !p.retired && !t.primaryKey.includes(p.name) && p.name !== t.titleProperty && (p.type === "single_select" || p.type === "date" || p.type === "datetime") && (!p.pii || p.pii === "none"));
+  for (const p of props) {
+    const shown = items.map((x) => {
+      const v = x.obj?.[p.name];
+      if (v === null || v === undefined || v === "") return "";
+      if (p.type === "single_select") return String(p.options?.find((o) => o.value === v)?.label ?? v);
+      return String(v).slice(0, 10);
+    });
+    if (shown.every(Boolean) && new Set(shown).size === items.length) {
+      items.forEach((x, i) => out.set(x.id, shown[i]));
+      return out;
+    }
+  }
+  [...items].sort((a, b) => keyText(a.key).join("|").localeCompare(keyText(b.key).join("|")) || a.id.localeCompare(b.id)).forEach((x, i) => out.set(x.id, translate(locale, SAME_NAME_ORDINAL, { n: i + 1 })));
+  return out;
+}
+
 /** 对端对象的标题 / 属性值（取不到时用「类型（编号尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
 async function targetValues(
   ctx: Context,
@@ -422,14 +455,18 @@ async function targetValues(
       values.set(id, { key: `o:${id}`, value: { id, title } });
     }
   }
-  // 同名的对象（同一款鞋不同颜色的几件商品）：名称后面带上主键（链接名），分组结果里分得出谁是谁
-  const count = new Map<string, number>();
-  for (const v of values.values()) if (v.value && typeof v.value === "object" && !v.value.unlinked) count.set(v.value.title, (count.get(v.value.title) ?? 0) + 1);
-  for (const [id, v] of values) {
-    if (!v.value || typeof v.value !== "object" || v.value.unlinked || (count.get(v.value.title) ?? 0) < 2) continue;
-    const k = keysById.get(id) ?? (got.objects.get(id) ? Object.fromEntries(t.primaryKey.map((p) => [p, got.objects.get(id)![p]])) : null);
-    const tail = k ? Object.values(k).filter((x) => x !== null && x !== undefined && x !== "").join(" · ") : "";
-    if (tail) values.set(id, { ...v, value: { ...v.value, title: `${v.value.title}（${tail}）` } });
+  // 同名的对象（同一款鞋不同颜色的几件商品、同名的广告活动）：名称后面带上能分出谁是谁的说法（sameNameTails）
+  const groups = new Map<string, string[]>();
+  for (const [id, v] of values) if (v.value && typeof v.value === "object" && !v.value.unlinked) groups.set(v.value.title, [...(groups.get(v.value.title) ?? []), id]);
+  for (const ids of groups.values()) {
+    if (ids.length < 2) continue;
+    const keyOf = (id: string) => keysById.get(id) ?? (got.objects.get(id) ? Object.fromEntries(t.primaryKey.map((p) => [p, got.objects.get(id)![p]])) : null);
+    const tails = sameNameTails(t, ids.map((id) => ({ id, key: keyOf(id), obj: got.objects.get(id) })), locale);
+    for (const id of ids) {
+      const v = values.get(id)!;
+      const tail = tails.get(id);
+      if (tail && v.value && typeof v.value === "object") values.set(id, { ...v, value: { ...v.value, title: `${v.value.title}（${tail}）` } });
+    }
   }
   return { values, truncated: got.truncated, failed };
 }

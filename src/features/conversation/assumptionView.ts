@@ -24,6 +24,13 @@ export type AssumptionView = {
   /** 改的时候问什么 */
   question: string;
   options: AssumptionOption[];
+  /**
+   * 按记录认出一件、这一轮的结果里没有同名的其他几件：点「改」时再按名字去取（GET /ontology/same-name，只读、限时），
+   * 取到后用 withAlternatives 换成带同名几件的选项
+   */
+  lazy?: { type: string; title: string; oid: string };
+  /** 生成这一条的选择（取到同名几件后重新生成选项用） */
+  source: Assumption;
 };
 
 const PERIOD_LABEL: Record<string, string> = {
@@ -76,6 +83,16 @@ function objectLabel(o: TrustObject, distinct: string, loc: Locale): string {
 }
 
 function view(a: Assumption, loc: Locale): AssumptionView {
+  return { ...viewOf(a, loc), source: a };
+}
+
+/** 点「改」后取到的同名几件 → 换成带它们的选项（「改」里能换成哪件） */
+export function withAlternatives(v: AssumptionView, alternatives: TrustObject[], loc: Locale = locale()): AssumptionView {
+  if (v.source.kind !== "featured" || !alternatives.length) return { ...v, lazy: undefined };
+  return { ...view({ ...v.source, options: alternatives }, loc), lazy: undefined };
+}
+
+function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
   const tr = (s: string, p?: Record<string, string | number>) => translate(loc, s, p);
   if (a.kind === "basis") {
     const term = displayName(a.term, loc);
@@ -130,6 +147,7 @@ function view(a: Assumption, loc: Locale): AssumptionView {
     ...(a.picked.length === 1 && handleOf(picked) ? { extra: ` · ${handleOf(picked)}` } : {}),
     why: [r ? tr(msg("按「{type}」记录"), { type: r.type }) : tr(msg("按团队记下的主推记录")), ...(when ? [when] : []), ...(r?.source ? [tr(msg("来源：{source}"), { source: r.source })] : [])].join(" · "),
     question: a.options.length ? (sameName ? tr(msg("同名的还有 {n} 件，要换成哪件？"), { n: a.options.length }) : tr(msg("要换成哪件？"))) : tr(msg("要不要改成按全店算？")),
+    ...(!a.options.length && a.picked.length === 1 && picked.title.trim() ? { lazy: { type: picked.type, title: picked.title, oid: picked.oid } } : {}),
     options: [
       { id: "current", label: a.picked.length === 1 ? label(picked) : a.picked.map((p) => p.title).join(loc === "en" ? ", " : "、"), current: true },
       ...a.options.map((o) => ({ id: o.oid, label: label(o), message: named(o) })),

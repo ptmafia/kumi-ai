@@ -197,7 +197,7 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
   if ((parts[1] === "imports" || parts[1] === "consents") && (await handleOntologyImportApi(req, res, ctx, parts, method, url, h))) return true;
 
   // ── M1-10：指标试算、实时查询、对象的关系与违反、验证规则的违反数（在 M1-5 之前：它们的路径更具体） ──
-  if (["metrics", "live", "objects"].includes(parts[1]) || isOntologyRef(parts[1])) {
+  if (["metrics", "live", "objects", "same-name"].includes(parts[1]) || isOntologyRef(parts[1])) {
     if (await handleOntologyUiApi(req, res, ctx, parts, method, url, h)) return true;
   }
 

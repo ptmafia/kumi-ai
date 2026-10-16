@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
+import { gapOfRow, gapText, useCardGaps, type GapKind } from "../gaps";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import type { TableColumn, TableRow } from "../../../../shared/cards/types";
 import { cardItems } from "../../../../shared/card-action";
@@ -101,7 +102,8 @@ function Unverified() {
   );
 }
 
-function Cell({ v, col, digits }: { v: TableRow[string]; col: TableColumn; digits?: number }) {
+function Cell({ v, col, digits, gap }: { v: TableRow[string]; col: TableColumn; digits?: number; /** 这一行落在没取全、没给数的日子上 */ gap?: GapKind }) {
+  if (gap && (v === null || v === undefined) && (col.type === "number" || col.type === "currency" || col.type === "percent")) return <span data-cell-gap={gap} className="text-warn-fg">{gapText(gap)}</span>;
   if (col.type === "link" && typeof v === "string" && /^https?:\/\//.test(v))
     return (
       <a href={v} target="_blank" rel="noopener noreferrer" className="relative hit-area inline-flex max-w-full items-center gap-1 break-all text-accent-ink underline-offset-2 hover:underline">
@@ -116,6 +118,7 @@ function Cell({ v, col, digits }: { v: TableRow[string]; col: TableColumn; digit
 export function TableBody({ card, state, setState, readOnly, columnsOverride, unverified }: BodyProps<"table"> & { columnsOverride?: TableColumn[] }) {
   const bad = (i: number, key: string) => !!unverified?.has(`data/rows/${i}/${key}`);
   const rows = card.data.rows;
+  const gaps = useCardGaps();
   const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
   // 一列数字统一小数位（12.50 / 51.65，18.9% / 16.0%）
   const digits = useMemo(() => new Map(columns.filter((c) => NUMERIC.has(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)])), [columns, rows]);
@@ -213,7 +216,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                   {shown.map((c) => (
                     <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums", short.has(c.key) && "whitespace-nowrap")}>
                       {bad(i, c.key) && <Unverified />}
-                      <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} />
+                      <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOfRow(rows[i], gaps)} />
                     </td>
                   ))}
                   {hidden.length > 0 && (
@@ -234,7 +237,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                             <dt className="break-words text-ink-3">{c.label}</dt>
                             <dd className="m-0 break-words text-ink">
                               {bad(i, c.key) && <Unverified />}
-                              <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} />
+                              <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOfRow(rows[i], gaps)} />
                             </dd>
                           </div>
                         ))}

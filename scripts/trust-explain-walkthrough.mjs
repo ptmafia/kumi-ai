@@ -83,6 +83,13 @@ model.setScript("trust-walk", (i) => {
     if (n === 2) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · 主推的黑色款", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
     return { text: "主推的黑色款（boots-reginapro-black）现在可售 **2,583 件**，3 个尺码都没缺货（按本月主推记录选的这件，同名的其他几件没算）。" };
   }
+  // D. 只说「主推商品」：按本月主推记录直接认出黑色那件（这一轮结果里没有同名几件，「改」点开时再取）
+  if (/^主推商品现在/.test(q)) {
+    if (n === 0) return call("c_res", "resolve_entity", { text: "主推商品", context: q });
+    if (n === 1) return call("c_stock", "compute_metric", { metric: "stock_units", period: "today", filters: { product: jsonOf(i.toolResults[0].content).candidates[0]._oid } });
+    if (n === 2) return call("c_card", "show_card", { type: "kpi", title: "可售库存 · 主推商品", data: { items: [{ label: "可售库存", value: { $ref: "c_stock#/total/value" } }] }, sources: [{ stepId: "c_stock" }] });
+    return { text: "主推的黑色款现在可售 **2,583 件**。" };
+  }
   if (/全店/.test(q)) {
     if (n === 0) return call("c_out", "compute_metric", { metric: "out_of_stock_variants", period: "today" });
     if (n === 1) return call("c_card", "show_card", { type: "kpi", title: "缺货款数 · 全店", data: { items: [{ label: "缺货款数", value: { $ref: "c_out#/total/value" } }] }, sources: [{ stepId: "c_out" }] });
@@ -102,7 +109,7 @@ const dataDir = mkdtempSync(join(tmpdir(), "kumi-trustwalk-"));
 const EMAIL = "owner@example.com";
 const PASSWORD = "trust-walk-pass-1";
 // 实时取数上限压小（500 条）：问全店缺货时取不全，演示「没取全」
-const env = walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", ONTOLOGY_LIVE_ENGINE_MAX_ROWS: "500" });
+const env = walkthroughEnv({ HOST: "127.0.0.1", PORT: String(port), DATA_DIR: dataDir, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0", KUMI_PUBLIC_URL: base, ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", ONTOLOGY_LIVE_ENGINE_MAX_ROWS: "500", ONTOLOGY_LIVE_SLOW_TIMEOUT_MS: "3000", ONTOLOGY_LIVE_CACHE_TTL_MS: "0" });
 const prep = await new Promise((resolve) => {
   const c = spawn(process.execPath, ["--import", "tsx", "scripts/trust-explain-setup.ts"], { env: { ...env, WALK_EMAIL: EMAIL, WALK_PASSWORD: PASSWORD, WALK_MODEL_BASE: model.base, WALK_INTEGRATIONS: JSON.stringify(fake.integrations()), WALK_META_ACCOUNT: FAKE_IDS.metaAccount, WALK_REGINA: REGINA } });
   let stdout = "";
@@ -138,7 +145,13 @@ const waitIdle = async (sid, ms = 90000) => {
 };
 const ask = async (input) => {
   const s = await api("POST", "/sessions", { agentId: setup.agentId });
-  await api("POST", `/sessions/${s.id}/runs`, { input });
+  const r = await api("POST", `/sessions/${s.id}/runs`, { input });
+  // 等这次运行结束（不只看会话上有没有进行中的运行：刚发起时可能还没登记上）
+  for (let k = 0; k < 360; k++) {
+    const run = await api("GET", `/runs/${r.runId}`);
+    if (!["queued", "running", "awaiting_approval"].includes(run.status)) break;
+    await sleep(250);
+  }
   await waitIdle(s.id);
   return s.id;
 };
@@ -151,6 +164,18 @@ try {
   const sidA = await ask(`主推商品「${REGINA}」现在库存怎么样？`);
   const sidB = await ask("最近 7 天每天的 ROAS 怎么样？");
   const sidC = await ask("全店现在缺货的有多少款？");
+  const sidD = await ask("主推商品现在库存怎么样？");
+  // E. Meta 每次取数慢 2.5 秒、时限 3 秒：最近 30 天按天只取到前几天，其余的日子没取到（fix/live-partial-1016 的 partialDays / missingDays）
+  fake.delayFn.meta = (c) => (/\/insights/.test(String(c.path ?? "")) ? 2500 : 0);
+  const sidE = await ask("最近 30 天每天的 ROAS（按天）");
+  fake.delayFn.meta = () => 0;
+  {
+    const msgs = (await api("GET", `/sessions/${sidE}`)).messages ?? [];
+    const res = msgs.find((m) => m.role === "toolResult" && m.data?.toolCallId === "c_roas");
+    const text = (res?.data?.content ?? []).map((b) => b.text ?? "").join("");
+    const v = text.includes("{") ? JSON.parse(text.slice(text.indexOf("{"))) : null;
+    notes.push(`E 取数：truncated=${v?.truncated} coverage=${JSON.stringify(v?.coverage ?? null)} 行数=${v?.rows?.length} insights 调用=${fake.callsOf("meta").filter((c) => /insights/.test(String(c.path))).length}`);
+  }
   browser = await chromium.launch({ executablePath: CHROME, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "zh-CN", deviceScaleFactor: 2 });
   await ctx.addCookies([{ name: cookieName, value: cookieValue, url: base }]);
@@ -310,6 +335,43 @@ try {
       await shot(`C-没取全-展开-${w}`, card);
     });
   }
+
+  for (const w of [1280, 420])
+    await step(`D 按记录认出 · 改里取同名几件 ${w}`, async () => {
+      await open(sidD, w);
+      const block = page.locator("[data-assumptions]");
+      await block.waitFor({ timeout: 10000 });
+      await block.locator("[data-assumption]", { hasText: "主推的是" }).locator("button[aria-expanded]").click();
+      await block.getByRole("radio", { name: /boots-reginapro-blackrubyred · 在售 · 1,341 件/ }).waitFor({ timeout: 15000 });
+      const opts = await block.getByRole("radio").allInnerTexts();
+      if (opts.some((o) => /\b9\d{3}\b|现在/.test(o))) throw new Error("选项露了编号或残词：" + opts.join(" | "));
+      const card = page.locator("[data-card]").first();
+      await toggle(card).click();
+      const pt = await card.locator("[data-card-explain]").innerText();
+      if (!pt.includes("boots-reginapro-black")) throw new Error("范围里看不出是哪件：" + pt.slice(0, 300));
+      await geom(`D ${w}`);
+      await block.scrollIntoViewIfNeeded();
+      await shot(`D-按记录认出-改里同名几件-${w}`);
+    });
+
+  for (const w of [1280, 420])
+    await step(`E 有日子没取到 ${w}`, async () => {
+      await open(sidE, w);
+      const card = page.locator("[data-card]").first();
+      const cls = await card.locator("[data-card-sources]").getAttribute("class");
+      if (!/text-warn-fg/.test(cls)) throw new Error("有日子没取到时出处行没变提醒色");
+      await toggle(card).click();
+      const pt = (await card.locator("[data-card-explain]").innerText()).replace(/[\u00a0\u2060\u202f]/g, " ");
+      if (!/(只取到一部分|没取到)，没给数/.test(pt)) throw new Error("「数据」一行没写哪几天没给数：" + pt.slice(0, 400));
+      // 结果行与图表：没给数的日子写字，不是 0 / 空白
+      const zeros = await card.locator("[data-card-explain] td[data-row-gap]").count();
+      const cap = await card.locator("[data-card-gaps]").innerText().catch(() => "");
+      if (!/(只取到一部分|没取到)，没给数/.test(cap)) throw new Error("卡片正文下面没写哪几天没给数");
+      notes.push(`E ${w}：结果行里标出 ${zeros} 个没给数的日子；卡片下写「${cap.trim()}」`);
+      await geom(`E ${w}`);
+      await card.scrollIntoViewIfNeeded();
+      await shot(`E-有日子没取到-${w}`, card);
+    });
 
   await step("B 改时间范围 → 按这个重算", async () => {
     await open(sidB, 1280);

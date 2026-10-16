@@ -162,6 +162,21 @@ export async function handleOntologyUiApi(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
+  // GET /ontology/same-name/:type?title=&oid=：同名的其他几件（回答里「我替你做了这些选择」点「改」时才取，feat/trust-explain）。
+  // 查看权限；只读、限时（server/ontology/trust.ts sameNameAlternatives），取不到就是空列表，不报错
+  if (parts[1] === "same-name" && parts.length === 3 && method === "GET") {
+    const type = decodeURIComponent(parts[2]);
+    const { cat } = await instanceCatalog(ctx);
+    const ct = typeOrFail(cat, type);
+    await getOntology(ctx, ct.ontologyId, { need: "view" });
+    const title = (url.searchParams.get("title") ?? "").trim().slice(0, 300);
+    const oid = (url.searchParams.get("oid") ?? "").slice(0, 80);
+    const rt = await loadRuntime(ctx, { ids: [ct.ontologyId] });
+    const { sameNameAlternatives } = await import("./trust.ts");
+    h.send(res, { alternatives: title ? await sameNameAlternatives(ctx, rt, { oid, title, type: ct.name }) : [] });
+    return true;
+  }
+
   // GET /ontology/objects/:type/:oid/related：按关系分组的关联对象（带对端标题；对端是来源类型时实时取标题）
   if (parts[1] === "objects" && parts.length === 5 && parts[4] === "related" && method === "GET") {
     const type = decodeURIComponent(parts[2]);

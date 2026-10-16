@@ -37,6 +37,8 @@ function env(port) {
   return {
     ...e, KUMI_SKIP_DOTENV: "1", KUMI_MEMORY_CONSOLIDATION: "off", HOST: "127.0.0.1", PORT: String(port), DATA_DIR: DATA, COOKIE_SECURE: "false", KUMI_PUBLIC_TUNNEL: "0",
     ALLOW_PRIVATE_INTEGRATIONS: "true", PRIVATE_INTEGRATION_HOSTS: "127.0.0.1", MAX_CONCURRENT_RUNS: "50", MAX_RUNS_PER_WORKSPACE: "50", RATE_LIMIT_DISABLED: "1",
+    // 触发场景要的服务设置（例如截断时限），JSON：STAB_SERVER_ENV='{"ONTOLOGY_LIVE_SLOW_TIMEOUT_MS":"6000"}'
+    ...(process.env.STAB_SERVER_ENV ? JSON.parse(process.env.STAB_SERVER_ENV) : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from "react";
-import { gapOfRow, gapText, useCardGaps, type GapKind } from "../gaps";
+import { gapOfRow, gapText, useCardCellGaps, useCardGaps, type GapKind } from "../gaps";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import type { TableColumn, TableRow } from "../../../../shared/cards/types";
 import { cardItems } from "../../../../shared/card-action";
@@ -119,6 +119,8 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
   const bad = (i: number, key: string) => !!unverified?.has(`data/rows/${i}/${key}`);
   const rows = card.data.rows;
   const gaps = useCardGaps();
+  const cellGaps = useCardCellGaps();
+  const gapOf = (i: number, key: string) => cellGaps[`data/rows/${i}/${key}`] ?? gapOfRow(rows[i], gaps);
   const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
   // 一列数字统一小数位（12.50 / 51.65，18.9% / 16.0%）
   const digits = useMemo(() => new Map(columns.filter((c) => NUMERIC.has(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)])), [columns, rows]);
@@ -216,7 +218,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                   {shown.map((c) => (
                     <td key={c.key} className={cn("px-2 py-1.5 break-words text-ink", NUMERIC.has(c.type) && "text-right tabular-nums", short.has(c.key) && "whitespace-nowrap")}>
                       {bad(i, c.key) && <Unverified />}
-                      <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOfRow(rows[i], gaps)} />
+                      <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOf(i, c.key)} />
                     </td>
                   ))}
                   {hidden.length > 0 && (
@@ -237,7 +239,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
                             <dt className="break-words text-ink-3">{c.label}</dt>
                             <dd className="m-0 break-words text-ink">
                               {bad(i, c.key) && <Unverified />}
-                              <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOfRow(rows[i], gaps)} />
+                              <Cell v={rows[i][c.key]} col={c} digits={digits.get(c.key)} gap={gapOf(i, c.key)} />
                             </dd>
                           </div>
                         ))}

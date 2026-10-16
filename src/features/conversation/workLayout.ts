@@ -210,7 +210,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   // 运行中、最后一个取数之后还在写的短句：下一步之前的那句话，先放进卡片当作当前一行
   const trailingRow = (k: number, i: TurnItem) => running && k > lastFetch && i.type === "text" && isProcessText(i.markdown) && !items.slice(k + 1).some((x) => x.type === "text" || x.type === "card" || x.type === "app");
   const rows: WorkRow[] = [];
-  const body: BodyItem[] = [];
+  let body: BodyItem[] = [];
   let placed = false;
   const place = () => {
     if (placed) return;
@@ -300,7 +300,15 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   const bodyTexts = body.filter((i): i is Extract<TurnItem, { type: "text" }> => i.type === "text" && !i.streaming);
   const afterIdx = new Set(items.slice(lastFetch + 1).map((i) => i.id));
   const after = bodyTexts.filter((i) => afterIdx.has(i.id));
-  const answer = after.length ? after : bodyTexts.slice(-1);
+  let answer = after.length ? after : bodyTexts.slice(-1);
+  // 卡片前面那句和后面最终回答的第一段几乎一样（真实复测 r2 q5：同一句结论在卡片上下各写了一遍）：只留后面那段
+  if (!running && answer.length > 1) {
+    const drop = new Set(answer.filter((a, k) => !a.markdown.trim().includes("\n\n") && answer.slice(k + 1).some((b) => duplicateLead(a.markdown, b.markdown))).map((a) => a.id));
+    if (drop.size) {
+      answer = answer.filter((a) => !drop.has(a.id));
+      body = body.filter((i) => !drop.has(i.id));
+    }
+  }
   return {
     card: { rows, current, state, reason: state === "failed" || state === "stopped" || state === "unmet" ? reason : null, outcomes, failed: rows.reduce((n, r) => n + finalCount(r.steps, outcomes), 0) },
     body,
@@ -313,3 +321,24 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
 
 /** 卡片上的第几步：当前那一步；两步之间按已有的步数算 */
 export const workStepNumber = (c: WorkCardModel): number => (c.current >= 0 ? c.current + 1 : c.rows.length);
+
+/** 去掉空白与标点后的字对（中文按字、英文按字母） */
+function bigrams(s: string): Map<string, number> {
+  const t = s.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]/gu, "");
+  const out = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) out.set(t.slice(i, i + 2), (out.get(t.slice(i, i + 2)) ?? 0) + 1);
+  return out;
+}
+
+/** a 和 b 的第一段说的是同一句（字对重合度 ≥ 0.7，长短相差不到一倍）：a 是重复的那句 */
+export function duplicateLead(a: string, b: string): boolean {
+  const lead = b.trim().split(/\n\s*\n/)[0] ?? "";
+  const x = bigrams(a);
+  const y = bigrams(lead);
+  const nx = [...x.values()].reduce((s, v) => s + v, 0);
+  const ny = [...y.values()].reduce((s, v) => s + v, 0);
+  if (nx < 8 || ny < 8 || nx > ny * 2 || ny > nx * 2) return false;
+  let common = 0;
+  for (const [k, v] of x) common += Math.min(v, y.get(k) ?? 0);
+  return (2 * common) / (nx + ny) >= 0.7;
+}

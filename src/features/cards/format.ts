@@ -88,3 +88,14 @@ export function hostOf(url: string): string {
     return url;
   }
 }
+
+/**
+ * 文字里没取整的长小数（「2.67549760208」，模型从结果里照抄的）取两位：小数点后 5 位以上、前后不是版本号那样的点号串。
+ * 卡片的说明、副标题用（真实复测 r2 q3b）。
+ */
+export function tidyLongDecimals(text: string): string {
+  return text.replace(/(?<![\d.])(-?\d+)\.(\d{5,})(?![\d.])/g, (_, i: string, d: string) => {
+    const v = Number(`${i}.${d}`);
+    return Number.isFinite(v) ? (Math.round(v * 100) / 100).toFixed(2) : `${i}.${d}`;
+  });
+}

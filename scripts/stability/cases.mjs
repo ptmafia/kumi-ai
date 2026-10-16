@@ -95,6 +95,18 @@ export const CASES = [
     expect: { expectedMetrics: [{ metric: "d11_spend", group: "meta", value: 194400 }, { metric: "d11_spend", group: "google_ads", value: 97200 }] },
     check: (t) => { const s = textOf(t); return hasNum(s, 194400) && hasNum(s, 97200) ? [] : [F("数字不对", "正文 / 卡片没有 194,400 与 97,200")]; } },
   { id: "Q5-ambiguous", cap: 1, input: "双 11 的 ROAS 是多少", gateId: "A01", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
+  // 真实复测 r2 的触发用例（only：先 /__ctl/scenario 打开场景，单独 --cases 跑）
+  // T-dup：同名的 3 个活动——分组名要分得开（状态 + 日预算），卡片出处核对通过；不能露平台编号、不能只写「同名 · 第 N 个」
+  { id: "T-dup", cap: 1, only: true, input: "上周每个 Meta 广告活动各花了多少钱？列成表", onAsk: "answer",
+    check: (t) => {
+      const s = textOf(t);
+      const out = [];
+      if (!/品牌词 · 同名/.test(s)) out.push(F("没列出同名活动", "回答 / 卡片里没有「品牌词 · 同名」"));
+      if (/1202000000009\d\d/.test(s)) out.push(F("实现细节外露", "露出了平台编号"));
+      return out;
+    } },
+  // T-slow：Meta 慢、时限短——上周有日子只取到一部分；卡片引用到这几天时不能算「没有出处」，也不能当成完整的一天
+  { id: "T-slow", cap: 1, only: true, input: "上周每天的 ROAS（平台口径），列成表", onAsk: "answer", timeoutMs: 240000 },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

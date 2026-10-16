@@ -27,8 +27,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete } from "./explain";
+import { tidyLongDecimals } from "./format";
 import { ExplainPanel } from "./ExplainPanel";
-import { CardGapsContext, gapLine, gapsOf } from "./gaps";
+import { CardCellGapsContext, CardGapsContext, gapLine, gapsOf } from "./gaps";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -61,6 +62,25 @@ export function localizeServerCard(card: CardDetails["card"]): CardDetails["card
   if (card.type !== "ontology_changes") return card;
   const d = card.data as { ontologyName?: string };
   return { ...card, title: t("本体变更 · {name}", { name: d.ontologyName ?? "" }), actions: card.actions.map((a) => (a.kind === "review" ? { ...a, label: t("发起评审") } : a)) };
+}
+
+const NO_CELL_GAPS: Readonly<Record<string, "partial" | "missing">> = {};
+
+/**
+ * 表格有没核对上的格子时卡片顶上那句：整列都没有出处的列界面上藏起来了（全是空），要照实说「这一列没显示」，
+ * 不能说「已在格子上标出」（真实复测 r2 q7：整列被去掉，顶上却写已在格子上标出）
+ */
+export function partialNote(card: CardDetails["card"], unverified: readonly string[]): string {
+  const d = card.data as { columns?: { key: string; label: string }[]; rows?: unknown[] };
+  const n = Array.isArray(d.rows) ? d.rows.length : 0;
+  const bad = new Set(unverified);
+  const whole = n ? (d.columns ?? []).filter((c) => d.rows!.every((_, i) => bad.has(`data/rows/${i}/${c.key}`))) : [];
+  const rest = unverified.filter((p) => !whole.some((c) => p.endsWith(`/${c.key}`)));
+  const parts = [
+    ...(whole.length ? [t("「{columns}」这一列的数字都没有找到出处，没有显示", { columns: joinList(whole.map((c) => c.label)) })] : []),
+    ...(rest.length ? [t("有 {n} 个数字没有找到出处，已在格子上标出", { n: rest.length })] : []),
+  ];
+  return parts.join(t("；"));
 }
 
 export function warnLookup(warnings: ChannelWarning[]) {
@@ -137,7 +157,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
           <h3 className="m-0 text-ui font-semibold break-words text-ink">{card.title}</h3>
           {card.subtitle && (
             <p data-user-content className="m-0 text-caption break-words text-ink-3">
-              {card.subtitle}
+              {tidyLongDecimals(card.subtitle)}
             </p>
           )}
         </div>
@@ -168,7 +188,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       {partial && (
         <p role="note" className="mx-4 mt-2 mb-0 flex items-start gap-1.5 text-caption text-warn-fg">
           <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          {t("有 {n} 个数字没有找到出处，已在格子上标出", { n: verification.unverified.length })}
+          {partialNote(card, verification.unverified)}
         </p>
       )}
       {degraded && (
@@ -180,7 +200,9 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       {/* data-content：卡片的标题、正文、备注是模型写的内容，不套日文界面的词组断行（设计走查 C-06） */}
       <div data-content className="min-w-0 px-4 py-3">
         <CardGapsContext.Provider value={gaps}>
-          <Body card={card} degraded={degraded} unverified={unverified} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+          <CardCellGapsContext.Provider value={card.gaps ?? NO_CELL_GAPS}>
+            <Body card={card} degraded={degraded} unverified={unverified} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+          </CardCellGapsContext.Provider>
         </CardGapsContext.Provider>
         {gapNote && (
           <p data-card-gaps className="m-0 mt-2 flex items-start gap-1.5 text-caption break-words text-warn-fg">
@@ -201,7 +223,7 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       )}
       {card.note && (
         <p data-content className="m-0 px-4 pb-2 text-caption break-words text-ink-2">
-          {card.note}
+          {tidyLongDecimals(card.note)}
         </p>
       )}
       {(showSources || actions.length > 0) && (

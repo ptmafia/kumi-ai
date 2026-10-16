@@ -96,11 +96,14 @@ test("compute_metric 自动按主推那件算（auto）与 resolve 认的是同�
   assert.equal(out[0].kind, "featured");
 });
 
-test("最多 4 条", () => {
-  const calls = ["last_7_days", "last_14_days", "last_30_days", "this_week", "this_month"].map((p, i) =>
-    metricCall(trust({ arg: p }), { metric: "spend", period: p }, result({ period: { from: `2026-09-0${i + 1}`, to: "2026-10-14" } })),
-  );
+test("最多 4 条（5 个指标各算一次）；同一个指标算了几次、没出卡片时按最后一次", () => {
+  const periods = ["last_7_days", "last_14_days", "last_30_days", "this_week", "this_month"];
+  const calls = periods.map((p, i) => metricCall(trust({ arg: p }), { metric: `m${i}`, period: p }, result({ metric: { name: `m${i}`, title: `指标 ${i}`, format: "number" }, period: { from: `2026-09-0${i + 1}`, to: "2026-10-14" } })));
   assert.equal(assumptionsOf(calls).length, 4);
+  const same = periods.map((p, i) => metricCall(trust({ arg: p }), { metric: "spend", period: p }, result({ period: { from: `2026-09-0${i + 1}`, to: "2026-10-14" } })));
+  const only = assumptionsOf(same);
+  assert.equal(only.length, 1);
+  assert.equal(only[0].kind === "period" && only[0].arg, "this_month");
 });
 
 test("怎么算的：口径算法、期间与时区、筛选值换成对象名、取全了；按天的结果行带分子分母", () => {

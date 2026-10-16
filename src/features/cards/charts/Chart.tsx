@@ -1,9 +1,9 @@
 import { useMemo, useState, type PointerEvent } from "react";
-import { gapText, useCardGaps } from "../gaps";
+import { gapText, useCardCellGaps, useCardGaps, type GapKind } from "../gaps";
 import type { CardData } from "../../../../shared/cards/types";
 import { formatDateText, formatNumber } from "../format";
 import { useWidth } from "../useWidth";
-import { arcPath, barPath, labelEvery, linear, niceTicks } from "./scale";
+import { arcPath, axisLabels, barPath, labelEveryFor, linear, niceTicks } from "./scale";
 import { extentOf, rightAxisKeys } from "./axes";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -124,6 +124,9 @@ export function Cartesian({
 }) {
   const rows = data.rows;
   const gaps = useCardGaps();
+  const cellGaps = useCardCellGaps();
+  /** 第 i 个点没给数：按格子（核对时认出的）或按横轴的值（出处里没取全的日子） */
+  const gapAt = (i: number): GapKind | undefined => visible.map((s) => cellGaps[`data/rows/${i}/${s.key}`]).find(Boolean) ?? gaps.get(String(rows[i]?.[data.x.key] ?? ""));
   const stacked = data.kind === "stacked_bar";
   const { min, max } = useMemo(() => {
     let lo = 0;
@@ -175,7 +178,9 @@ export function Cartesian({
   const band = n ? plotW / n : plotW;
   const isBar = data.kind !== "line";
   const cx = (i: number) => left + (isBar ? band * i + band / 2 : n <= 1 ? plotW / 2 : (plotW * i) / (n - 1));
-  const every = labelEvery(n, plotW, 64);
+  // 横轴标签：同一年的日期写「10/2」；按标签实际的长度隔几个标一个，不重叠
+  const xLabels = axisLabels(rows.map((r) => r[data.x.key]), data.x.type);
+  const every = labelEveryFor(xLabels, plotW);
   const onMove = (e: PointerEvent<SVGRectElement>) => {
     if (!n) return;
     const box = (e.currentTarget.ownerSVGElement ?? e.currentTarget).getBoundingClientRect();
@@ -202,12 +207,12 @@ export function Cartesian({
         {rows.map((r, i) =>
           i % every === 0 ? (
             <text key={i} x={cx(i)} y={CHART_HEIGHT - 6} textAnchor={isBar ? "middle" : i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className="fill-ink-3 text-micro">
-              {clip(label(r[data.x.key], data.x.type), Math.max(4, Math.floor((band * every) / 7)))}
+              {xLabels[i]}
             </text>
           ) : null,
         )}
         {rows.map((r, i) => {
-          const g = gaps.get(String(r[data.x.key] ?? ""));
+          const g = gapAt(i);
           if (!g) return null;
           const w = isBar ? Math.max(2, band * 0.72) : Math.max(6, Math.min(16, n > 1 ? plotW / (n - 1) : 16));
           return (
@@ -276,7 +281,7 @@ export function Cartesian({
           width={width}
           title={label(rows[hover][data.x.key], data.x.type)}
           rows={visible.map((s) => {
-            const g = num(rows[hover][s.key]) === null ? gaps.get(String(rows[hover][data.x.key] ?? "")) : undefined;
+            const g = num(rows[hover][s.key]) === null ? (cellGaps[`data/rows/${hover}/${s.key}`] ?? gapAt(hover)) : undefined;
             return { label: s.label, value: g ? gapText(g) : formatNumber(num(rows[hover][s.key]), unitOf(s)), color: seriesColor(s.i) };
           })}
         />
@@ -285,9 +290,6 @@ export function Cartesian({
   );
 }
 
-function clip(s: string, max: number) {
-  return s.length > max ? s.slice(0, Math.max(1, max - 1)) + "…" : s;
-}
 
 function Donut({ data, width, hidden, hover, setHover, title }: { data: ChartData; width: number; hidden: Set<string>; hover: number | null; setHover: (i: number | null) => void; title: string }) {
   const key = data.series[0]?.key;

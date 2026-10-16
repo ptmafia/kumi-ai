@@ -71,6 +71,10 @@ export function rowLabelProblems(spec: { type: string; data: unknown }, lookup: 
       else rowRefsOf(v, refs);
     }
     if (!refs.length || !labels.length) return;
+    // 名字里写了链接名 / 编号（「黑红（boots-reginapro-blackrubyred）」）：逐个引用比对那一行的分组值里有没有它（真实复测 r2 q4b：
+    // 一行的几个数引用了不同的结果，库存那一格引用了另一件商品的行，只看「整行引用同一行」时漏掉了）
+    const handled = handleProblem(i, labels, refs, lookup);
+    if (handled) return void out.push(handled);
     const first = refs[0];
     if (!refs.every((x) => x.stepId === first.stepId && x.row === first.row)) return;
     const s = lookup(first.stepId);
@@ -88,6 +92,78 @@ export function rowLabelProblems(spec: { type: string; data: unknown }, lookup: 
       break;
     }
   });
+  return out;
+}
+
+/** 链接名、编号这类标识（带连字符 / 下划线的英数串）：比对对象时最可靠 */
+const handleTokens = (s: string): string[] => [...new Set((s.normalize("NFKC").toLowerCase().match(/[a-z0-9][a-z0-9._-]{3,}/g) ?? []).filter((x) => /[-_]/.test(x)).map((x) => x.replace(/[._-]+$/, "")))];
+
+/** 一行的名字里有标识、引用的结果行也有标识、却对不上：指出来，并在同一个结果里找带这个标识的那一行 */
+function handleProblem(i: number, labels: string[], refs: { stepId: string; row: number }[], lookup: Lookup): RowLabelProblem | null {
+  const wanted = labels.flatMap(handleTokens);
+  if (!wanted.length) return null;
+  for (const ref of refs) {
+    const s = lookup(ref.stepId);
+    if (!s?.ok) continue;
+    const list = getPointer(s.value, "/rows");
+    if (!Array.isArray(list) || !list[ref.row]) continue;
+    const titles = rowTitles(list[ref.row]);
+    const have = titles.flatMap(handleTokens);
+    if (!have.length || wanted.some((w) => have.includes(w))) continue;
+    const suggest = list.findIndex((x) => rowTitles(x).flatMap(handleTokens).some((t) => wanted.includes(t)));
+    const label = labels.find((l) => handleTokens(l).length) ?? labels[0];
+    return { row: i + 1, label, stepId: ref.stepId, refRow: ref.row, refTitle: titles[0], suggest: suggest >= 0 ? suggest : null };
+  }
+  return null;
+}
+
+/**
+ * 引用的步骤不是数据（「设置任务标题」这类），编号只差最后一两位的相邻步骤才是取数结果：多半是抄错了编号（真实复测 r2 q7：
+ * …96dbc370 与 …96dbc371 只差末位，三次都引用成 370，整列被去掉）。返回每个抄错的步骤和它可能想引用的那个。
+ */
+export function refNearMisses(spec: { data: unknown }, lookup: (stepId: string) => { ok: boolean; value: unknown; tool?: string } | undefined): { stepId: string; tool: string; suggest: string }[] {
+  const refs: { stepId: string; pointer: string }[] = [];
+  const walk = (v: unknown, depth = 0): void => {
+    if (depth > 8) return;
+    if (isRef(v)) return void refs.push(splitRef(v.$ref));
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    if (isObj(v)) for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  walk(spec.data);
+  const out: { stepId: string; tool: string; suggest: string }[] = [];
+  for (const { stepId, pointer } of refs) {
+    if (out.some((x) => x.stepId === stepId)) continue;
+    const s = lookup(stepId);
+    if (!s?.ok || getPointer(s.value, pointer) !== undefined) continue;
+    // 引用的本来就是数据结果（只是行号越界之类）：不猜
+    if (isObj(s.value) && ("rows" in s.value || "total" in s.value)) continue;
+    for (const near of neighbourIds(stepId)) {
+      const n = lookup(near);
+      const v = n?.ok ? getPointer(n.value, pointer) : undefined;
+      if (typeof v === "number" || (v === null && n)) {
+        out.push({ stepId, tool: s.tool ?? "", suggest: near });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** 编号末尾的十六进制 / 数字部分 ±1…±3 */
+function neighbourIds(id: string): string[] {
+  const m = /^(.*?)([0-9a-f]{1,12})$/i.exec(id);
+  if (!m) return [];
+  const [, head, tail] = m;
+  const n = parseInt(tail, 16);
+  if (!Number.isFinite(n)) return [];
+  const out: string[] = [];
+  for (const d of [1, -1, 2, -2, 3, -3]) {
+    const x = n + d;
+    if (x < 0) continue;
+    const t = x.toString(16).padStart(tail.length, "0");
+    if (t.length !== tail.length) continue;
+    out.push(head + (tail === tail.toUpperCase() && /[A-F]/.test(tail) ? t.toUpperCase() : t));
+  }
   return out;
 }
 

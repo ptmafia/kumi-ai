@@ -13,6 +13,12 @@ export type Gaps = ReadonlyMap<string, GapKind>;
 
 export const CardGapsContext = createContext<Gaps>(new Map());
 export const useCardGaps = () => useContext(CardGapsContext);
+/**
+ * 按格子记的不全日子（show_card 核对时按每个格子引用的那一行认出来，card.gaps：data/rows/i/key → 种类）：
+ * 模型在日期列写「10/2」「周六」也认得出（真实复测 r2 q8）
+ */
+export const CardCellGapsContext = createContext<Readonly<Record<string, GapKind>>>({});
+export const useCardCellGaps = () => useContext(CardCellGapsContext);
 
 /** 卡片出处里没给数的那几行（同一个值两个出处说法不一时按「只取到一部分」） */
 export function gapsOf(sources: CardSourceInfo[]): Gaps {

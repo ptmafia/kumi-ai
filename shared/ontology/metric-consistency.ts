@@ -199,6 +199,8 @@ export function cardMetricConsistency(spec: CardSpec, lookup: SourceLookup, voca
   for (const c of cells) {
     const ms = matchMetrics(c.label, vocab);
     if (!ms.length || fromTableData(c.value, lookup)) continue;
+    // 「—」「不完整」「未取到」这类不带数字的说明不是一个数（没取全的日子，真实复测 r2 稳定性对照 T-slow）
+    if (typeof c.value === "string" && !/\d/.test(c.value)) continue;
     labeled++;
     const refs: string[] = [];
     if (check(c.value, familyOf(ms, vocab), refs, 0, c.label)) consistent++;

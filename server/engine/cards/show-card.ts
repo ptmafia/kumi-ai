@@ -16,6 +16,7 @@ import { cardTexts, refuseLeaks } from "../text-guard.ts";
 import { plainHumanText } from "../../../shared/human-text.ts";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
+import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 import { cardFactsOf, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
@@ -112,6 +113,11 @@ const DESCRIPTION = [
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
+/** 工具的显示名（给模型的说明里用，写不出时用工具名） */
+function tc_label(tc: ToolContext, tool: string): string {
+  return tc.labels.get(tool) ?? tool;
+}
+
 export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails> {
   return {
     name: SHOW_CARD,
@@ -193,6 +199,14 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
         for (const c of t.columns.filter((x) => empty.has(x.key))) parts.push(`列「${c.label}」没有任何值，界面不显示这一列：补上数据（派生指标用 $calc）重新调用 show_card，或者去掉这一列`);
       }
       if (v.invalidSources.length) parts.push(`这些出处无效（找不到，或是出错的结果、卡片本身）：${v.invalidSources.join("、")}`);
+      // 引用的不是取数结果、编号只差末位的相邻步骤才是（真实复测 r2 q7：…370 是设置任务标题，…371 才是计算结果）
+      const near = refNearMisses(spec, stepSources.lookup);
+      // i18n-ignore：给模型看的说明
+      if (near.length) parts.push(`这些 $ref 引用的不是取数结果：${near.map((x) => `${x.stepId}（${tc_label(toolContext, x.tool)}）——是不是 ${x.suggest}？`).join("；")}。核对编号后用同一个标题重新调用 show_card`);
+      // 引用到没取全的日子：界面上写「只取到一部分 / 没取到」，不算没有出处（真实复测 r2 q8）
+      const gapCount = Object.keys(card.gaps ?? {}).length;
+      // i18n-ignore：给模型看的说明
+      if (gapCount) parts.push(`有 ${gapCount} 个格子引用的是没取全的日子（只取到一部分 / 没取到），界面上已照实标出、不显示成 0；回答里也照这样说，不要补数`);
       if (card.warnings.length) parts.push(`渠道提示：${card.warnings.map(warningText).join("；")}`);
       return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
     },

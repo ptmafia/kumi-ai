@@ -8,7 +8,7 @@ import { rootRunOf } from "../run-tree";
 import type { ToolContext } from "../tools";
 import type { StepSource } from "../../../shared/cards/resolve.ts";
 import type { CardSourceMetric } from "../../../shared/cards/types.ts";
-import { metricExplainOf, type MetricExplain } from "../../../shared/ontology/trust.ts";
+import { metricExplainOf, objectTitles, type MetricExplain } from "../../../shared/ontology/trust.ts";
 import { objectFacts } from "../../ontology/trust.ts";
 import type { OntologyRuntime } from "../../ontology/runtime.ts";
 import { resultText } from "../../../shared/step-marker.ts";
@@ -95,27 +95,17 @@ function explainOf(value: unknown, details: unknown, titleOf?: (oid: string) => 
   }
 }
 
-/** 本会话 resolve_entity 结果里的对象编号 → 名字（「怎么算的」的筛选写名字，不写编号） */
+/**
+ * 本会话结果里的对象编号 → 名字（「怎么算的」的筛选写名字，不写编号）：resolve_entity 的候选（有链接名的商品带上链接名，
+ * 同一款的几个颜色同名）、compute_metric 的分组值、query_objects 的行（真实复测 r2：按商品分组算出来的那几件原来认不出）
+ */
 function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime | null): (oid: string) => string | undefined {
   let map: Map<string, string> | null = null;
   return (oid) => {
-    if (!map) {
-      map = new Map();
-      const seen = new Map<string, { title: string; type: string; detail?: Record<string, unknown> }>();
-      for (const r of results.values()) {
-        if (r.isError || r.toolName !== "resolve_entity") continue;
-        const v = parse(resultText(r.content)) as { candidates?: { _oid?: unknown; title?: unknown; type?: unknown; detail?: unknown }[] } | undefined;
-        for (const c of Array.isArray(v?.candidates) ? v!.candidates : [])
-          if (typeof c?._oid === "string" && typeof c.title === "string" && !seen.has(c._oid))
-            seen.set(c._oid, { title: c.title, type: String(c.type ?? ""), ...(c.detail && typeof c.detail === "object" ? { detail: c.detail as Record<string, unknown> } : {}) });
-      }
-      // 商品这类有链接名的：名字后面带链接名，「范围」里看得出是哪件（同一款鞋的几个颜色同名；真实模型走查 10-16）。编号是长串数字的不带
-      for (const [id, c] of seen) {
-        const h = rt ? objectFacts(rt.types.get(c.type), c.detail).handle : undefined;
-        const handle = h && !/^\d{6,}$/.test(h) && h !== c.title ? h : undefined;
-        map.set(id, handle ? `${c.title}（${handle}）` : c.title);
-      }
-    }
+    map ??= objectTitles(
+      [...results.values()].filter((r) => !r.isError && (r.toolName === "resolve_entity" || r.toolName === "compute_metric" || r.toolName === "query_objects")).map((r) => ({ tool: r.toolName, value: parse(resultText(r.content)) })),
+      (type, detail) => (rt ? objectFacts(rt.types.get(type), detail).handle : undefined),
+    );
     return map.get(oid);
   };
 }

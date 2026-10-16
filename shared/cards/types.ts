@@ -181,6 +181,8 @@ export type ResolvedCard<T extends CardType = CardType> = {
   actions: CardAction[];
   note?: string;
   warnings: ChannelWarning[];
+  /** 引用到没取全的日子的格子（路径 data/rows/i/key → 只取到一部分 / 没取到）：不是「没有出处」，界面写字不写数 */
+  gaps?: Record<string, "partial" | "missing">;
 };
 
 /**

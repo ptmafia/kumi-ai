@@ -401,19 +401,36 @@ export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<s
     for (const x of items) out.set(x.id, keyText(x.key).join(" · "));
     return out;
   }
-  const props = t.properties.filter((p) => !p.retired && !t.primaryKey.includes(p.name) && p.name !== t.titleProperty && (p.type === "single_select" || p.type === "date" || p.type === "datetime") && (!p.pii || p.pii === "none"));
-  for (const p of props) {
-    const shown = items.map((x) => {
+  // 状态、日期、预算这类属性：先找一个就能分开的；不行就两个合起来（「已暂停 · 日预算 3,000」，真实复测 r2：同名 5 个只写「第 5 个」分不清）
+  const props = t.properties.filter((p) => !p.retired && !t.primaryKey.includes(p.name) && p.name !== t.titleProperty && (p.type === "single_select" || p.type === "date" || p.type === "datetime" || p.type === "currency" || p.type === "number") && (!p.pii || p.pii === "none"));
+  const shownOf = (p: (typeof props)[number]) =>
+    items.map((x) => {
       const v = x.obj?.[p.name];
       if (v === null || v === undefined || v === "") return "";
       if (p.type === "single_select") return String(p.options?.find((o) => o.value === v)?.label ?? v);
+      if (p.type === "currency" || p.type === "number") {
+        const n = Number(v);
+        return Number.isFinite(n) ? `${p.title || p.name} ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : "";
+      }
       return String(v).slice(0, 10);
     });
-    if (shown.every(Boolean) && new Set(shown).size === items.length) {
-      items.forEach((x, i) => out.set(x.id, shown[i]));
+  const cols = props.map(shownOf);
+  const distinct = (vals: string[]) => vals.every(Boolean) && new Set(vals).size === items.length;
+  // 单个属性：状态、日期优先于金额
+  const order = props.map((p, k) => k).sort((a, b) => Number(props[a].type === "currency" || props[a].type === "number") - Number(props[b].type === "currency" || props[b].type === "number"));
+  for (const k of order)
+    if (distinct(cols[k])) {
+      items.forEach((x, i) => out.set(x.id, cols[k][i]));
       return out;
     }
-  }
+  for (let a = 0; a < order.length; a++)
+    for (let b = a + 1; b < order.length; b++) {
+      const pair = items.map((_, i) => (cols[order[a]][i] && cols[order[b]][i] ? `${cols[order[a]][i]} · ${cols[order[b]][i]}` : ""));
+      if (distinct(pair)) {
+        items.forEach((x, i) => out.set(x.id, pair[i]));
+        return out;
+      }
+    }
   [...items].sort((a, b) => keyText(a.key).join("|").localeCompare(keyText(b.key).join("|")) || a.id.localeCompare(b.id)).forEach((x, i) => out.set(x.id, translate(locale, SAME_NAME_ORDINAL, { n: i + 1 })));
   return out;
 }

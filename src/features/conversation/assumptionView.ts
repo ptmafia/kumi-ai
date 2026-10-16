@@ -110,7 +110,7 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
     };
   }
   if (a.kind === "period") {
-    const today = periodIncludesToday(a.arg);
+    const today = a.includesToday ?? periodIncludesToday(a.arg);
     const why = [
       a.weekFixed ? tr(msg("你说的是「上周」，按上一个自然周算")) : tr(msg("按「{period}」"), { period: periodLabel(a.arg, loc) }),
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
@@ -158,6 +158,6 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
 
 /** 这一轮的步骤 → 「我替你做了这些选择」的几行（没有选择时空数组） */
 export function turnAssumptions(steps: Step[], loc: Locale = locale()): AssumptionView[] {
-  const calls: TrustCall[] = steps.map((s) => ({ tool: s.toolName, args: s.args ?? {}, result: s.result, details: s.details, ok: s.status === "done" }));
+  const calls: TrustCall[] = steps.map((s) => ({ id: s.id, tool: s.toolName, args: s.args ?? {}, result: s.result, details: s.details, ok: s.status === "done" }));
   return assumptionsOf(calls).map((a) => view(a, loc));
 }

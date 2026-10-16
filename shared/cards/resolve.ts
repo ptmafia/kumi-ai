@@ -30,7 +30,13 @@ import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, 
 export type StepSource = { stepId: string; label: string; ok: boolean; value: unknown; text: string; card?: boolean; metric?: CardSourceMetric; tool?: string };
 export type SourceLookup = (stepId: string) => StepSource | undefined;
 
-type Resolved = { value: number | null; ok: boolean };
+/** gap：引用到没取全的那一天（结果行 value 为 null、带 incomplete）——不是「没有出处」，界面写「只取到一部分 / 没取到」 */
+type Resolved = { value: number | null; ok: boolean; gap?: "partial" | "missing" };
+
+/** 「—」「-」「N/A」这类表示「没有数」的写法：不是数字，也不算一个要核对的数 */
+const NO_NUMBER = /^\s*(?:[—–\-－~～]+|n\/?a|无|暂无|未出数)\s*$/i;
+/** 指针指向结果的第 N 行（/rows/N/...） */
+const ROW_PTR = /^\/rows\/(\d+)(?:\/|$)/;
 
 const NUMERIC_COLUMNS = new Set(["number", "currency", "percent"]);
 
@@ -126,11 +132,23 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
   const pool = () => (poolCache ??= [...used.values()].flatMap((s) => collectNumbers(docOf(s))));
 
   const unverified: string[] = [];
+  const gaps: Record<string, "partial" | "missing"> = {};
+  /** 直接写的数字（不是 $ref）有几个：一个都没有时，出处只留 $ref 真正引用到的步骤 */
+  let direct = 0;
   let numbers = 0;
   const mark = (path: string, r: Resolved) => {
     numbers++;
-    if (!r.ok) unverified.push(path);
+    if (r.gap) gaps[path] = r.gap;
+    else if (!r.ok) unverified.push(path);
     return r.value;
+  };
+  /** 结果第 N 行没取全（incomplete）：返回是哪种 */
+  const gapAt = (stepId: string, pointer: string): "partial" | "missing" | undefined => {
+    const m = ROW_PTR.exec(pointer);
+    const s = m ? used.get(stepId) : undefined;
+    const row = s ? getPointer(docOf(s), `/rows/${m![1]}`) : undefined;
+    const inc = isObject(row) ? row.incomplete : undefined;
+    return inc === "partial" || inc === "missing" ? inc : undefined;
   };
 
   /** 一个参数可能引用数组（sum / avg 展开）：返回数值列表 */
@@ -160,10 +178,14 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     }
     if (isRef(v)) {
       const a = resolveArg(v);
-      return a && a.values.length === 1 ? { value: a.values[0], ok: true } : { value: null, ok: false };
+      if (a && a.values.length === 1) return { value: a.values[0], ok: true };
+      const { stepId, pointer } = splitRef(v.$ref);
+      const gap = gapAt(stepId, pointer);
+      return gap ? { value: null, ok: true, gap } : { value: null, ok: false };
     }
     const n = parseNumberLike(v);
     if (!n) return { value: null, ok: false };
+    direct++;
     return { value: n.value, ok: matchesAny(n.value, n.decimals, pool()) };
   };
 
@@ -211,17 +233,47 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
       rows = x.map((row) => (map ? Object.fromEntries(Object.entries(map).map(([k, p]) => [k, getPointer(row, p)])) : isObject(row) ? row : { value: row }));
       fromRef = true;
     } else rows = Array.isArray(raw) ? (raw as Record<string, unknown>[]) : [];
+    // 逐格写的表：一列的数字都引用同一个结果的「同号行」（第 i 行引用 rows/i）时，这一列空着 /「—」的格子按那个结果的第 i 行认：没取全就是「只取到一部分 / 没取到」
+    const columnStep = new Map<string, string>();
+    if (!fromRef)
+      for (const k of numericKeys) {
+        const steps = new Set<string>();
+        let aligned = true;
+        rows.forEach((row, i) => {
+          const c = isObject(row) ? row[k] : undefined;
+          if (!isRef(c)) return;
+          const { stepId, pointer } = splitRef(c.$ref);
+          const m = ROW_PTR.exec(pointer);
+          // 合计行引用 total 之类的不算；引用了别的行号才算对不齐
+          if (!m) return;
+          if (Number(m[1]) !== i) aligned = false;
+          steps.add(stepId);
+        });
+        if (aligned && steps.size === 1) columnStep.set(k, [...steps][0]);
+      }
+    const fullRows = fromRef && isObject(raw) ? (() => {
+      const { stepId, pointer } = splitRef(String(raw.$ref));
+      const s = used.get(stepId);
+      const x = s ? getPointer(docOf(s), pointer) : undefined;
+      return Array.isArray(x) ? x : [];
+    })() : [];
     return rows.map((row, i) => {
       const out: TableRow = {};
       for (const [k, cell] of Object.entries(row)) {
         if (numericKeys.has(k)) {
           if (fromRef) {
-            // 整行引用：数字来自出处，算通过；不是数字的格子留空
+            // 整行引用：数字来自出处，算通过；不是数字的格子留空（那一行没取全时记下是哪种）
             const n = parseNumberLike(cell);
             numbers++;
             out[k] = n ? n.value : null;
-          } else if (cell === null || cell === undefined || cell === "") out[k] = null;
-          else out[k] = mark(`${path}/${i}/${k}`, resolveValue(cell));
+            const inc = isObject(fullRows[i]) ? (fullRows[i] as Record<string, unknown>).incomplete : undefined;
+            if (!n && (inc === "partial" || inc === "missing")) gaps[`${path}/${i}/${k}`] = inc;
+          } else if (cell === null || cell === undefined || cell === "" || (typeof cell === "string" && NO_NUMBER.test(cell))) {
+            out[k] = null;
+            const step = columnStep.get(k);
+            const gap = step ? gapAt(step, `/rows/${i}/value`) : undefined;
+            if (gap) gaps[`${path}/${i}/${k}`] = gap;
+          } else out[k] = mark(`${path}/${i}/${k}`, resolveValue(cell));
         } else if (isRef(cell)) out[k] = textCell(cell);
         else if (isCalc(cell)) out[k] = resolveValue(cell).value;
         else out[k] = plainCell(cell);
@@ -281,15 +333,19 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
   }
 
   const labels = new Map((spec.sources ?? []).map((s) => [s.stepId, s.label]));
+  // 数字全是 $ref（没有直接写的数）：出处只留真正引用到的步骤（真实复测 r2 q5：写进 sources 却没用到的那次计算也挂在「来源」里）
+  const referenced = refStepIds(spec.data, new Set());
+  const shownSources = direct === 0 && referenced.size ? [...used.values()].filter((s) => referenced.has(s.stepId)) : [...used.values()];
   const card: ResolvedCard = {
     type: spec.type,
     title: spec.title,
     ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
     data,
-    sources: [...used.values()].map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label, ...(s.metric ? { metric: s.metric } : {}) })),
+    sources: shownSources.map((s) => ({ stepId: s.stepId, label: labels.get(s.stepId) || s.label, ...(s.metric ? { metric: s.metric } : {}) })),
     actions: spec.actions ?? [],
     ...(spec.note ? { note: spec.note } : {}),
     warnings: channelWarnings(spec.type, data as Record<string, unknown>),
+    ...(Object.keys(gaps).length ? { gaps } : {}),
   };
   const status: CardVerification["status"] = numbers === 0 ? "no_numbers" : unverified.length ? "degraded" : "verified";
   return { card, verification: { status, checked: numbers, unverified, invalidSources: invalid } };

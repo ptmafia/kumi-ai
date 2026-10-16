@@ -44,3 +44,26 @@ export function labelEvery(n: number, plotWidth: number, labelWidth: number): nu
   if (n <= 1 || plotWidth <= 0) return 1;
   return Math.max(1, Math.ceil((n * labelWidth) / plotWidth));
 }
+
+/**
+ * 横轴标签的文字：时间轴的日期都在同一年时写「10/2」（真实复测 r2：「2026/10/10」这样的标签在 30 天的图上挤成一团），跨年时带年份；
+ * 不是 ISO 日期的原样。
+ */
+export function axisLabels(values: unknown[], type: "category" | "time"): string[] {
+  const iso = (v: unknown) => (typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null);
+  if (type !== "time") return values.map((v) => (v === null || v === undefined ? "" : String(v)));
+  const years = new Set(values.map((v) => iso(v)?.[1]).filter(Boolean));
+  return values.map((v) => {
+    const m = iso(v);
+    if (!m) return v === null || v === undefined ? "" : String(v);
+    const md = `${Number(m[2])}/${Number(m[3])}`;
+    return years.size > 1 ? `${m[1]}/${md}` : md;
+  });
+}
+
+/** 按标签实际的长度（约 6.5px / 半角字，全角算两个）加间隔，算每隔几个标一个 */
+export function labelEveryFor(labels: string[], plotWidth: number): number {
+  const width = (s: string) => [...s].reduce((a, ch) => a + (ch.charCodeAt(0) > 0xff ? 2 : 1), 0) * 6.5;
+  const widest = Math.max(0, ...labels.map(width));
+  return labelEvery(labels.length, plotWidth, widest + 12);
+}

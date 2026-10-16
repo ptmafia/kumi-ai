@@ -108,6 +108,40 @@ export type MetricExplain = {
 
 export const EXPLAIN_ROWS_MAX = 30;
 
+/** 本体对象编号（o + 20 位） */
+const OID = /^o[a-z2-7]{20}$/;
+
+/**
+ * 本会话结果里能认出的对象名（编号 → 名字）：resolve_entity 的候选、compute_metric 的分组值（{ id, title }）、query_objects 的行
+ * （_oid + 名字列）。handleOf 给 resolve 候选补链接名（同一款的几个颜色同名）。先出现的说法优先。
+ */
+export function objectTitles(results: { tool: string; value: unknown }[], handleOf?: (type: string, detail: Record<string, unknown> | undefined) => string | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  const put = (oid: unknown, title: unknown) => {
+    if (typeof oid !== "string" || !OID.test(oid) || typeof title !== "string" || !title.trim()) return;
+    // 先出现的说法优先；后来的更具体（「名字（链接名）」包含了原来的名字）时换成后来的
+    const had = out.get(oid);
+    if (!had || (title !== had && title.includes(had))) out.set(oid, title);
+  };
+  for (const r of results) {
+    const v = r.value;
+    if (!isObj(v)) continue;
+    if (r.tool === "resolve_entity" && Array.isArray(v.candidates))
+      for (const c of v.candidates) {
+        if (!isObj(c) || typeof c.title !== "string") continue;
+        const h = handleOf?.(String(c.type ?? ""), isObj(c.detail) ? c.detail : undefined);
+        put(c._oid, h && !/^\d{6,}$/.test(h) && h !== c.title && !c.title.includes(h) ? `${c.title}（${h}）` : c.title);
+      }
+    if (Array.isArray(v.rows))
+      for (const row of v.rows) {
+        if (!isObj(row)) continue;
+        if (isObj(row.group)) for (const g of Object.values(row.group)) if (isObj(g)) put(g.id, g.title);
+        put(row._oid, row.title ?? row.name ?? row.display_name);
+      }
+  }
+  return out;
+}
+
 /** 结果行的分组值 → 一段文字（对象写标题，日期原样，多个维度用 · 连） */
 function groupLabel(g: unknown): string {
   if (!isObj(g)) return "";
@@ -142,7 +176,8 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
       ? {
           filters: t.filters.map((x) => ({
             title: x.title,
-            values: x.values.map((v) => titleOf(v) ?? t.featured?.picked.find((p) => p.oid === v)?.title ?? v),
+            // 认不出名字的对象编号写空串（界面写「某个商品」），不露编号
+            values: x.values.map((v) => titleOf(v) ?? t.featured?.picked.find((p) => p.oid === v)?.title ?? (OID.test(v) ? "" : v)),
           })),
         }
       : {}),
@@ -185,11 +220,11 @@ export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_
 
 export type Assumption =
   | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
-  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; options: string[] }
+  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; options: string[] }
   | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] };
 
 /** 一次工具调用（界面上的步骤）：结果是模型看到的那段文字（开头可能有 [step:…]），details 只给界面 */
-export type TrustCall = { tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
+export type TrustCall = { /** 工具调用编号（卡片 $ref 引用它） */ id?: string; tool: string; args: Record<string, unknown>; result?: string; details?: unknown; ok: boolean };
 
 export const ASSUMPTIONS_MAX = 4;
 
@@ -198,6 +233,34 @@ function parseResult(text: string | undefined): Record<string, any> | null {
   try {
     const v = JSON.parse(text.replace(/^\[step:[^\]]+\]\s*/, ""));
     return isObj(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 这一轮卡片（show_card）引用到的步骤：$ref 与 sources 里写的 */
+function cardRefs(calls: TrustCall[]): Set<string> {
+  const out = new Set<string>();
+  const walk = (v: unknown, depth = 0): void => {
+    if (depth > 10) return;
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
+    if (!isObj(v)) return;
+    if (typeof v.$ref === "string") out.add(v.$ref.split("#")[0]);
+    for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  for (const c of calls)
+    if (c.tool === "show_card") {
+      walk(c.args.data);
+      for (const s of Array.isArray(c.args.sources) ? c.args.sources : []) if (isObj(s) && typeof s.stepId === "string") out.add(s.stepId);
+    }
+  return out;
+}
+
+/** 某个时刻在时区里是哪一天（YYYY-MM-DD） */
+function dayIn(ms: number, tz: string): string | null {
+  try {
+    const p = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+    return /^\d{4}-\d{2}-\d{2}$/.test(p) ? p : null;
   } catch {
     return null;
   }
@@ -221,7 +284,13 @@ function oidsUsed(c: TrustCall): Set<string> {
  */
 export function assumptionsOf(calls: TrustCall[]): Assumption[] {
   const ok = calls.filter((c) => c.ok);
-  const metrics = ok.filter((c) => c.tool === "compute_metric").map((c) => ({ c, trust: isMetricTrust(c.details) ? c.details : null, value: parseResult(c.result) }));
+  const all = ok.filter((c) => c.tool === "compute_metric").map((c) => ({ c, trust: isMetricTrust(c.details) ? c.details : null, value: parseResult(c.result) }));
+  // 以卡片最终引用的那几次计算为准（真实复测 r2 q3b：重算了一次，卡片用第二次，选择却写第一次）；这一轮没出卡片时，每个指标按最后一次
+  const referenced = cardRefs(ok);
+  const byRef = all.filter((m) => m.c.id && referenced.has(m.c.id));
+  const lastOf = new Map<string, (typeof all)[number]>();
+  for (const m of all) lastOf.set(String(m.value?.metric?.name ?? m.c.args.metric ?? ""), m);
+  const metrics = byRef.length ? byRef : [...lastOf.values()];
   const used = new Set(ok.flatMap((c) => (c.tool === "compute_metric" || c.tool === "query_objects" ? [...oidsUsed(c)] : [])));
   const basis: Assumption[] = [];
   const featured: Assumption[] = [];
@@ -232,15 +301,22 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
     seen.add(a.key);
     list.push(a);
   };
-  for (const { trust, value } of metrics) {
+  for (const { c, trust, value } of metrics) {
     if (!trust || !value) continue;
     if (trust.basis) add(basis, { kind: "basis", key: `basis:${trust.basis.term}:${trust.basis.chosen.name}`, term: trust.basis.term, chosen: trust.basis.chosen.label, why: trust.basis.why, options: trust.basis.alternatives.map((a) => a.label) });
     if (trust.featured?.picked.length) {
       const f = trust.featured;
       add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
     }
-    const arg = trust.period.arg;
-    if (trust.period.applies && (periodIsChoice(arg) || trust.period.weekFixed) && typeof arg === "string" && isObj(value.period))
+    // 这次写的是具体日期、同一轮前面同一个指标按预设算过（「最近 30 天」重算成 9/17–10/16）：照最终的日期写，说法按前面那个预设
+    let arg = trust.period.arg;
+    if (!periodIsChoice(arg) && !trust.period.weekFixed) {
+      const name = value.metric?.name;
+      const before = all.slice(0, all.findIndex((m) => m.c === c)).reverse().find((m) => m.value?.metric?.name === name && m.trust && periodIsChoice(m.trust.period.arg));
+      if (before) arg = before.trust!.period.arg;
+    }
+    if (trust.period.applies && (periodIsChoice(arg) || trust.period.weekFixed) && typeof arg === "string" && isObj(value.period)) {
+      const today = typeof value.fetchedAt === "number" && typeof value.timezone === "string" ? dayIn(value.fetchedAt, value.timezone) : null;
       add(period, {
         kind: "period",
         key: `period:${arg}:${value.period.from}:${value.period.to}`,
@@ -251,8 +327,10 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
         tzSource: trust.period.tzSource,
         weekStart: trust.period.weekStart,
         ...(trust.period.weekFixed ? { weekFixed: true as const } : {}),
+        ...(today ? { includesToday: String(value.period.to) >= today } : {}),
         options: PERIOD_OPTIONS.filter((p) => p !== arg),
       });
+    }
   }
   for (const c of ok) {
     if (c.tool !== "resolve_entity" || !isResolveTrust(c.details)) continue;

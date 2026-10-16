@@ -86,7 +86,11 @@ export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
   if (featured) out.push(translate(loc, msg("按「{record}」记录只算「{title}」"), { record: featured.record?.type ?? "", title: list(featured.picked.map((p) => (p.handle ? translate(loc, msg("{title}（{handle}）"), { title: p.title, handle: p.handle }) : p.title)), loc) }));
   for (const f of e.filters ?? []) {
     if (featured && f.values.every((v) => featured.picked.some((p) => p.oid === v || p.title === v))) continue;
-    out.push(translate(loc, msg("只算{title}「{values}」"), { title: f.title === "segment" ? translate(loc, msg("分群")) : f.title, values: list(f.values, loc) }));
+    const title = f.title === "segment" ? translate(loc, msg("分群")) : f.title;
+    // 认不出名字的对象（编号）写「某个商品」，不露编号
+    const named = f.values.filter(Boolean);
+    if (!named.length) out.push(translate(loc, msg("只算某个{title}"), { title }));
+    else out.push(translate(loc, msg("只算{title}「{values}」"), { title, values: list(named, loc) }));
   }
   if (!featured && !e.filters?.length) out.push(translate(loc, msg("没有别的筛选")));
   return out;
@@ -165,7 +169,7 @@ export const anyIncomplete = (sources: CardSourceInfo[]): boolean => sources.som
 function filterText(e: MetricExplain | undefined, loc: Locale): string {
   if (!e) return "";
   const picked = e.featured?.picked.map((p) => (p.handle ? translate(loc, msg("{title}（{handle}）"), { title: p.title, handle: p.handle }) : p.title)) ?? [];
-  return list([...picked, ...(e.filters ?? []).flatMap((f) => f.values)].filter((v, i, a) => a.indexOf(v) === i), loc);
+  return list([...picked, ...(e.filters ?? []).flatMap((f) => f.values.map((v) => v || translate(loc, msg("某个{title}"), { title: f.title })))].filter((v, i, a) => a.indexOf(v) === i), loc);
 }
 
 /**

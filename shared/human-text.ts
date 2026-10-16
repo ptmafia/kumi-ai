@@ -27,7 +27,7 @@ export function plainMarkdown(text: string): string {
 /** 给人看的文字：去残缺调用标记 / 思考过程 / 步骤标记；plain 时再去行内 Markdown */
 export function humanText(text: unknown, o: HumanTextOptions = {}): string {
   const raw = typeof text === "string" ? text : text == null ? "" : String(text);
-  const t = stripToolMarkup(raw, o);
+  const t = dropStrayEnglishLead(stripToolMarkup(raw, o));
   return o.plain ? plainMarkdown(t) : t;
 }
 
@@ -66,4 +66,12 @@ export function offLanguage(text: string, lang: "zh" | "en" | "ja"): boolean {
   if (!han && !kana) return words.length >= 2 && words.join("").length >= 8;
   if (lang === "zh") return kana >= 2;
   return kana === 0 && han >= 6;
+}
+
+/**
+ * 中文 / 日文回答开头漏出的英文半句（真实复测 r2 q8：「I'll先把两周每天的 ROAS 分别算出来。」）：语言提醒照常加在了请求末尾
+ * （按用户的话判成中文），模型第一个词仍偶尔是英文。只认这几个英文开头词、后面紧跟汉字 / 假名的，去掉这个词；「ROAS 下降」「Meta 花费」这类照留。
+ */
+export function dropStrayEnglishLead(text: string): string {
+  return text.replace(/^(\s*)(?:I['’]ll|I['’]m|I will|I am|Let me|Let['’]s|Sure|First|Now)\s*(?=[\u3040-\u30ff\u4e00-\u9fff])/i, "$1");
 }

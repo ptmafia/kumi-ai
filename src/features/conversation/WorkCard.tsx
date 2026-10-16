@@ -11,6 +11,9 @@
  * - 相邻的同一种步骤合成一行「构建应用 ×3」，右侧「共 N 秒」，点开是每一次（workLayout.mergeRows / groupSteps）。
  * - 长时间取数（指标、明细）：进行中这一步下面一行小字实时写它在做什么（「正在从 Meta 取数 · 已取 3/8 段 · 12 秒」「Meta 限流，等 5 秒后继续」，
  *   toolProgress.ts）；读屏只在「在做什么」变了时播一句（aria-live polite）。这一步结束后这一行消失，照常显示结果。
+ * - 按先后分段（workLayout「分段」）：卡片 / 确认卡 / 提问 / 应用界面之后的新过程另起一张，排在那个块下面；多段时做完的一段
+ *   收成一行「✓ <这段做了什么> · N 步 · 这段的用时 ›」（summary），「第 N 步」「N 个失败」按段各自数；在做的那一段标题照旧是任务标题。
+ * - 当前这一步滚出视野时，输入框上方的「正在做」细条（LiveStrip.tsx）接过取数进度的读屏播报（LiveAnnounceContext），这里不再重复播。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
@@ -80,6 +83,12 @@ function HeadMark({ state }: { state: WorkCardModel["state"] }) {
     </span>
   );
 }
+
+/**
+ * 取数进度的读屏播报由谁播：false（默认）在进行中这一步下面播；true 时当前这一步不在视野里、底部「正在做」细条在播（LiveStrip），
+ * 这里不再重复（会话页按细条显不显示给出）
+ */
+export const LiveAnnounceContext = createContext(false);
 
 /** 失败的步骤后来怎样了（按步骤 id，workLayout.failureOutcomes）：卡片里每一步、展开后的子步骤都从这里读 */
 const OutcomeContext = createContext<ReadonlyMap<string, FailureOutcome>>(new Map());
@@ -155,6 +164,7 @@ function Line({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const id = useId();
+  const stripAnnounces = useContext(LiveAnnounceContext);
   const body = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
@@ -198,7 +208,7 @@ function Line({
       ) : (
         <div className={cls}>{body}</div>
       )}
-      {progress && <ProgressAnnounce progress={progress} />}
+      {progress && !stripAnnounces && <ProgressAnnounce progress={progress} />}
       {detail && open && (
         <div id={id} data-work-detail className="mb-1 mt-1 flex min-w-0 flex-col gap-1.5 pl-3">
           {detail()}
@@ -425,8 +435,11 @@ export const WorkCard = memo(function WorkCard({
   liveWaitingSince = null,
   notes,
   defaultExpanded,
+  summary,
 }: {
   card: WorkCardModel;
+  /** 多段时这一段做了什么：做完了（done）时用它当标题；在做、没做完时照旧按状态写 */
+  summary?: string;
   task?: TaskTitle;
   who?: string;
   /** 运行结束后的总用时（不算等你的时间） */
@@ -447,7 +460,7 @@ export const WorkCard = memo(function WorkCard({
   // 用户自己点开的才是「运行详情」：模型思考的耗时、平台记录只在这里出现（与原来的步骤组一致）
   const details = expanded === true;
   const listId = useId();
-  const title = workTitle(card, task, who);
+  const title = summary && card.state === "done" ? summary : workTitle(card, task, who);
   const n = workStepNumber(card);
   // 只数最终没做成的（中途失败、Kumi 已经重试 / 换了做法的不算，workLayout.failureOutcomes）
   const failed = card.failed;
@@ -520,10 +533,22 @@ export const WorkCard = memo(function WorkCard({
   );
 });
 
-/** 输入框下的状态行（RunStatusBar）用的当前任务：最后一轮正在运行、有工作卡片时的标题与第几步；否则 null */
+/**
+ * 卡片刚出来、下一段工作卡片还没开始时的「正在思考…」（workLayout 的 pending）：写在卡片下面，样子同工作卡片的标题行（静态小点 + 浅色小字）
+ */
+export function WorkThinking({ activity }: { activity: RunActivity }) {
+  return (
+    <p data-work-thinking data-run-activity={activity.kind} className="m-0 flex min-w-0 items-center gap-2 text-body text-ink-3">
+      <HeadMark state="running" />
+      <span className="min-w-0 truncate">{activity.text}</span>
+    </p>
+  );
+}
+
+/** 输入框下的状态行（RunStatusBar）用的当前任务：最后一轮正在运行、有工作卡片时的标题与第几步（最后一段的，与它的标题行一致）；否则 null */
 export function liveWorkStatus(turns: readonly import("./types").Turn[]): { title: string; step: number } | null {
   const last = turns.at(-1);
   if (!last?.running) return null;
-  const card = workLayout(last).card;
+  const card = workLayout(last).segments.at(-1);
   return card ? { title: workTitle(card, last.task), step: workStepNumber(card) } : null;
 }

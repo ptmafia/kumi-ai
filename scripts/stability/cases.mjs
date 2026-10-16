@@ -163,6 +163,58 @@ async function groundProblems(col) {
   return bad.length ? [F("回答的数没有出处", bad.map((x) => x.raw).join("、"))] : [];
 }
 
+/**
+ * 数字一致（UX 北极星 ②，feat/ux-number-consistency）：走 MCP（不经过本体）出的卡片——列名 / 指标名和引用的字段是同一个量
+ * （shared/cards/field-semantics.ts）、正文写到指标卡上的某项时数值和写法与卡片一致（kpiTextMismatches）
+ */
+async function numberProblems(col) {
+  const { parseCardSpec } = await import(new URL("../../shared/cards/schema.ts", import.meta.url).href);
+  const { fieldProblems, idNamesOf } = await import(new URL("../../shared/cards/field-semantics.ts", import.meta.url).href);
+  const { cardFactsOf, kpiTextMismatches } = await import(new URL("../../shared/cards/card-text.ts", import.meta.url).href);
+  const parse = (t) => {
+    const s = String(t ?? "").replace(/^\[step:[^\]]+\]\s*/, "");
+    try {
+      return JSON.parse(s.slice(s.indexOf("{"), s.lastIndexOf("}") + 1));
+    } catch {
+      return s;
+    }
+  };
+  const results = new Map();
+  const calls = [];
+  const facts = [];
+  let answer = "";
+  for (const m of col.messages) {
+    const d = m.data ?? {};
+    if (m.role === "assistant") {
+      for (const b of d.content ?? []) if (b.type === "toolCall") calls.push(b);
+      const text = (d.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+      if (text) answer = text;
+    } else if (m.role === "toolResult") {
+      const text = (d.content ?? []).map((b) => b.text ?? "").join("");
+      results.set(d.toolCallId, { tool: d.toolName, text, value: parse(text), isError: !!d.isError, details: d.details });
+      if (d.toolName === "show_card" && !d.isError && d.details?.card) {
+        const f = cardFactsOf(d.details.card, d.details.verification?.unverified ?? []);
+        if (f) facts.push(f);
+      }
+    }
+  }
+  const out = [];
+  const lookup = (id) => {
+    const r = results.get(id);
+    return r ? { ok: !r.isError && r.tool !== "show_card", value: r.value, text: r.text, ...(r.tool === "compute_metric" ? { metric: {} } : {}) } : undefined;
+  };
+  const names = idNamesOf([...results.values()].map((r) => r.value));
+  for (const c of calls) {
+    if (c.name !== "show_card" || results.get(c.id)?.isError) continue;
+    const p = parseCardSpec(c.arguments);
+    if (!p.ok) continue;
+    for (const x of fieldProblems(p.spec, lookup, names)) out.push(F("卡片字段对不上", `${x.where}：${x.reason}`.slice(0, 160)));
+  }
+  for (const x of kpiTextMismatches(answer, facts)) out.push(F("正文和指标卡不一致", `${x.label}：卡片 ${x.card}，正文 ${x.text}`));
+  if (!calls.some((c) => c.name === "show_card" && !results.get(c.id)?.isError)) out.push(F("没出卡片", ""));
+  return out;
+}
+
 const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
 
 export const CASES = [
@@ -283,6 +335,11 @@ export const CASES = [
   // T-30d：最近 30 天每天——回答里的数都要有出处；只取到一部分的日子不能和取全的混成「N 天合计」
   { id: "T-30d", cap: 1, only: true, input: "最近 30 天每天的 ROAS（平台口径）列成表，再告诉我这段时间合计的 ROAS", onAsk: "answer", timeoutMs: 300000,
     check: async (t, st, ctx, col) => groundProblems(col) },
+  // 数字一致（UX 北极星 ②，only）：走网站分析的 MCP（不经过本体）出指标卡与逐日表——列名和引用的字段是同一个量、正文与卡片同一个数同一种写法
+  { id: "T-site-kpi", cap: 1, only: true, input: "今天网站表现怎么样？用一张指标卡列出会话数、独立用户、跳出率、平均会话时长和下单转化率", onAsk: "answer", timeoutMs: 300000,
+    check: async (t, st, ctx, col) => numberProblems(col) },
+  { id: "T-site-7d", cap: 1, only: true, input: "网站最近 7 天每天的会话数、独立用户、浏览量、跳出率列成一张表，再说说今天怎么样", onAsk: "answer", timeoutMs: 300000,
+    check: async (t, st, ctx, col) => numberProblems(col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

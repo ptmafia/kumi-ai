@@ -269,10 +269,35 @@ export function groundReminder(lang: "zh" | "en" | "ja", raws: string[]): string
   const list = raws.slice(0, 10).join(lang === "en" ? ", " : "、");
   return GROUND_REMINDERS[lang].head + list + (lang === "en" ? ". " : "。") + GROUND_REMINDERS[lang].tail;
 }
-/** 这段文字是不是计数 / 合计 / 出处重写提醒 */
+/**
+ * 正文里写到指标卡上的某项、数值或写法和卡片不一样时的重写提醒（UX 北极星 ②：卡片「完成下单率 0.98%」、正文「0.0098」；
+ * 卡片「跳出率 67.6%」、正文「0.6763」）。中间逐项写「卡片上是…，正文写的是…」，外形与计数提醒相同（isCountReminder 一并认）。
+ */
+export const CARD_VALUE_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: {
+    head: "（提醒：回答正文里这些指标和卡片上的不一致：",
+    tail: "同一个量在正文和卡片上只能有一个值、一种写法：照卡片上的数和写法重写（比率写百分比，时长写几分几秒）；卡片本身引用错了就先用同一个标题重新调用 show_card。只输出重写后的回答。）",
+  },
+  en: {
+    head: "(Reminder: these metrics in the answer differ from the card: ",
+    tail: "The same quantity must have one value and one way of writing it in both the text and the card: rewrite using the card's number and format (rates as percentages, durations as minutes and seconds); if the card itself references the wrong field, call show_card again with the same title first. Output only the rewritten answer.)",
+  },
+  ja: {
+    head: "（リマインダー：回答本文の次の指標がカードと一致していません：",
+    tail: "同じ量は本文とカードで値も書き方も一つだけにしてください。カードの数と書き方で書き直してください（比率はパーセント、時間は分と秒）。カード自体の参照が間違っていれば、先に同じタイトルで show_card を呼び直してください。書き直した回答だけを出力してください。）",
+  },
+};
+/** 一项：「「完成下单率」卡片上是 0.98%，正文写的是 0.0098」 */
+export function cardValueReminder(lang: "zh" | "en" | "ja", items: { label: string; card: string; text: string }[]): string {
+  const sep = lang === "en" ? "; " : "；";
+  const one = (x: { label: string; card: string; text: string }) =>
+    lang === "en" ? `"${x.label}" is ${x.card} on the card, but the text says ${x.text}` : lang === "ja" ? `「${x.label}」はカードでは ${x.card}、本文では ${x.text}` : `「${x.label}」卡片上是 ${x.card}，正文写的是 ${x.text}`;
+  return CARD_VALUE_REMINDERS[lang].head + items.slice(0, 6).map(one).join(sep) + (lang === "en" ? ". " : "。") + CARD_VALUE_REMINDERS[lang].tail;
+}
+/** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

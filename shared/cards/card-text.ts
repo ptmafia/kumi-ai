@@ -8,6 +8,7 @@
 // 纯函数：show_card（server/engine/cards/show-card.ts）与运行保护（server/engine/loop-guard.ts）共用，测试直接加载。
 import { dateInZone } from "../ontology/expr.ts";
 import { getPointer, isCalc, isRef, splitRef } from "./values.ts";
+import { durationUnitOf, formatDuration } from "./duration.ts";
 
 type Lookup = (stepId: string) => { ok: boolean; value: unknown } | undefined;
 
@@ -179,13 +180,22 @@ export function rowLabelRefusal(ps: RowLabelProblem[]): string {
 // ---------------------------------------------------------------- 卡片上的对象与它们的数
 
 export type CardRowFacts = { label: string; numbers: number[]; missing: boolean };
-export type CardFacts = { title: string; rows: CardRowFacts[]; columnSums: number[]; numbers: number[] };
+/** kpis：指标卡上的每一项（名字、数、单位），正文里同名指标的写法与数值要和它一致（UX 北极星 ②） */
+export type CardKpiFacts = { label: string; value: number; unit?: string };
+export type CardFacts = { title: string; rows: CardRowFacts[]; columnSums: number[]; numbers: number[]; kpis?: CardKpiFacts[] };
 
 const NUMERIC = new Set(["number", "currency", "percent"]);
 const cellText = (v: unknown): string => (typeof v === "string" ? v : isObj(v) && typeof v.title === "string" ? v.title : "");
 
 /** 解析后的表格卡片 → 每一行的对象名（第一列文字列）与这一行的数；没核对上（unverified）或空的数字格算「缺数」 */
 export function cardFactsOf(card: { type: string; title: string; data: unknown }, unverified: readonly string[]): CardFacts | null {
+  if (card.type === "kpi" && isObj(card.data) && Array.isArray(card.data.items)) {
+    const bad = new Set(unverified);
+    const kpis = (card.data.items as { label?: unknown; value?: unknown; unit?: unknown }[]).flatMap((it, i) =>
+      typeof it?.label === "string" && typeof it.value === "number" && Number.isFinite(it.value) && !bad.has(`data/items/${i}/value`) ? [{ label: it.label, value: it.value, ...(typeof it.unit === "string" ? { unit: it.unit } : {}) }] : [],
+    );
+    return kpis.length ? { title: card.title, rows: [], columnSums: [], numbers: kpis.map((k) => k.value), kpis } : null;
+  }
   if (card.type !== "table" || !isObj(card.data)) return null;
   const cols = Array.isArray(card.data.columns) ? (card.data.columns as { key: string; type?: string }[]) : [];
   const rows = Array.isArray(card.data.rows) ? (card.data.rows as Record<string, unknown>[]) : [];
@@ -275,6 +285,85 @@ export function textCardMismatch(text: string, cards: readonly CardFacts[]): { s
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- 正文里的指标和指标卡（UX 北极星 ②：卡片「完成下单率 72%」、正文「0.0098」）
+
+export type KpiTextMismatch = { label: string; text: string; card: number; unit?: string; kind: "value" | "format" };
+
+// i18n-ignore：按回答文字认比较的说法
+const COMPARE_WORDS = /下降|上升|增长|增加|减少|变化|高于|低于|相比|比上|比昨|提升|回落|差了|多了|少了|\bvs\.?\b|\bup\b|\bdown\b|than|change|増|減|比べ/i;
+
+/**
+ * 正文写到指标卡上的某项（名字一样）、名字后面紧跟着一个数（中间只隔冒号、括号或「今天 / 整体」这类词）时：
+ * - 写法（kind format）：这个数就是卡片上的数、写法却不一样（卡片是百分比、正文写 0.6763；卡片是时长、正文写 102,871）——总是看；
+ * - 数值（kind value）：这个数和卡片上的不一样。只在这一分句说的就是卡片那个范围时看：名字前面没有渠道、活动、页面、上一期、
+ *   英文名这类限定（「Meta 渠道跳出率 88.8%」说的是 Meta），数后面不是「→ / 升到」这类对比。
+ * 名字是更长说法的一部分（「平均 PV」里的「PV」）的不看。宁可漏报，不要误报。
+ */
+export function kpiTextMismatches(text: string, cards: readonly CardFacts[]): KpiTextMismatch[] {
+  const kpis = cards.flatMap((c) => c.kpis ?? []).filter((k) => norm(k.label).length >= 2);
+  if (!kpis.length) return [];
+  const out: KpiTextMismatch[] = [];
+  for (const para of text.split(/\n+/)) {
+    let from = 0;
+    for (const s of sentences(para)) {
+      const start = para.indexOf(s, from);
+      from = start < 0 ? from : start + s.length;
+      for (const k of kpis) {
+        if (out.some((x) => x.label === k.label)) continue;
+        for (let at = s.indexOf(k.label); at >= 0; at = s.indexOf(k.label, at + 1)) {
+          const head = s.slice(Math.max(0, at - 4), at);
+          if (/(平均|人均|均|每|新|日均|avg|average|per)\s*$/i.test(head) && !/^(平均|人均|日均|avg|average)/i.test(k.label)) continue;
+          const rest = s.slice(at + k.label.length);
+          const m = /^[\s：:（(]*(?:(?:今天|今日|当前|目前|整体|全站|总体)\s*)?(?<![A-Za-z\d.\-_])(-?\d[\d,]*(?:\.\d+)?)(?![A-Za-z\d_.,])\s*(%|％)?/.exec(rest);
+          if (!m) continue;
+          const after = rest.slice(m[0].length, m[0].length + 6);
+          if (/^\s*(个百分点|百分点|pp|倍|ポイント|x\b)/i.test(after)) continue;
+          // 日期、时间（「10/15」「00:25」）不是指标值
+          if (/^[/:月]\d/.test(rest.slice(m[0].length))) continue;
+          const q = Number(m[1].replace(/,/g, ""));
+          if (!Number.isFinite(q)) continue;
+          const pct = !!m[2];
+          const dec = /\.(\d+)/.exec(m[1])?.[1].length ?? 0;
+          const same = (a: number, b: number) => Math.abs(Number(a.toFixed(dec)) - b) < 1e-9 || (Math.max(Math.abs(a), Math.abs(b)) > 0 && Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)) <= 0.005);
+          // 这句话说的是不是卡片那个范围：名字前面（这一段里）没有限定——渠道、活动、上一期、日期、英文名（「Meta」「Direct」「10/8」）；数后面不是对比
+          // 限定常写在同一段的前一句（「看 Facebook 投放：…？跳出率 78% 说明…」）：从这一段开头看起
+          const sentenceHead = (start > 0 ? para.slice(0, start) : "") + s.slice(0, at);
+          const scoped = !SCOPE_WORDS.test(sentenceHead) && !/[A-Za-z]{2,}/.test(sentenceHead.replace(/\b(ROAS|CTR|CVR|PV|UV|GMV|CPA|CPC|CPM)\b/g, "")) && !/\d{1,2}[/月]\d{1,2}/.test(sentenceHead) && !/^\s*(→|->|～|~|–|到|升到|降到|涨到|跌到|变成|vs)/i.test(after);
+          const push = (kind: "value" | "format") => out.push({ label: k.label, text: m[0].replace(/^[\s：:（(]*(?:(?:今天|今日|当前|目前|整体|全站|总体)\s*)?/, "").trim(), card: k.value, ...(k.unit ? { unit: k.unit } : {}), kind });
+          if (k.unit === "percent") {
+            const r = Math.abs(k.value) > 1.5 ? k.value / 100 : k.value;
+            if (!pct && (same(r, q) || same(r * 100, q))) push("format");
+            else if (scoped && !(pct ? same(r * 100, q) : false)) push("value");
+          } else if (durationUnitOf(k.unit)) {
+            // 正文写了「分 / 秒 / 小时」就算写成了时长
+            if (/^\s*(分|秒|小时|時間|min|m\b|s\b|sec)/i.test(after)) break;
+            if (same(k.value, q)) push("format");
+            else if (scoped) push("value");
+          } else if (scoped && (pct || !same(k.value, q))) push("value");
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// i18n-ignore：按回答文字认限定的说法（渠道、活动、页面、上一期…）
+const SCOPE_WORDS = /渠道|来源|活动|广告|页面|落地页|设备|地区|国家|城市|人群|新客|老客|从|由|上一|前一|上周|上上|昨天|昨日|前天|去年|之前|以前|对比|环比|同比|相比|其中|分别|各|每个|最高|最低/;
+
+/** 提醒里写卡片上的数：百分比（0.0098 → 0.98%）、时长（102871 毫秒 → 1 分 43 秒）、金额与普通数字（千分位，最多两位小数） */
+export function kpiDisplay(value: number, unit: string | undefined, lang: "zh" | "en" | "ja"): string {
+  if (unit === "percent") {
+    const p = (Math.abs(value) > 1.5 ? value : value * 100);
+    return `${p.toFixed(Math.abs(p) < 10 ? 2 : 1)}%`;
+  }
+  const dur = durationUnitOf(unit);
+  if (dur) return formatDuration(value, dur, lang) ?? String(value);
+  const n = value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (unit?.startsWith("currency:")) return `${n} ${unit.slice(9).toUpperCase()}`;
+  return unit ? `${n} ${unit}` : n;
 }
 
 // i18n-ignore：按回答文字认合计

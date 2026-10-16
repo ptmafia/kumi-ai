@@ -5,7 +5,7 @@
  *   - List-Catalog(kind=goals) → { goals: [{ goal_id, name, … }] }
  *   - Run-Query(traffic_insight) → { title, columns, rows: [[…]], row_count, time_range: { start, endExclusive }, metadata, sql }
  *     按 params.dimension 分组（只能一个）、customStart / customEnd（含两端）或 timeRange；conversions 给目标时多出
- *     conversion_base、goal_<id>_count、goal_<id>_rate 三列。
+ *     conversion_base、goal_<id>_count、goal_<id>_rate 三列。metadata.column_meta 照真实返回：比率列 fieldType ratio、平均会话时长 unit ms。
  * 数据由 rows（最细的一行：日期 × 来源渠道 × 活动参数 × 落地页）合计出来，比例按访问次数加权。
  * 可选：token（要求 Authorization: Bearer <token>，不对回 401）、writeTools（多出一个写类工具，模拟 Ptengine 以后开放的 Action）、
  * fail（Run-Query 回 isError）、delayMs。calls 记下每次 tools/call。
@@ -153,7 +153,7 @@ export async function startFakePtengine(o: { token?: string | null; today?: stri
       sql: "SELECT …",
       sql_description: "Visit/user/page metrics (traffic_insight no-window dedup SQL)",
       time_range: { start: `${from} 00:00:00`, endExclusive: `${addDays(to, 1)} 00:00:00` },
-      metadata: { scenario: "traffic_insight", dimension: dim || "none", limit: Number(p.limit ?? 10000), column_meta: Object.fromEntries(columns.map((c) => [c, { fieldType: "number", unit: "count", label: c }])) },
+      metadata: { scenario: "traffic_insight", dimension: dim || "none", limit: Number(p.limit ?? 10000), column_meta: Object.fromEntries(columns.map((c) => [c, /_rate$/.test(c) ? { fieldType: "ratio", unit: "ratio", label: c } : c === "avg_session_duration" ? { fieldType: "number", unit: "ms", label: c } : { fieldType: "number", unit: "count", label: c }])) },
     };
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body };
   };

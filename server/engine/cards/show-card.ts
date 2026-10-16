@@ -21,6 +21,7 @@ import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
 import { cardFactsOf, dateRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
+import { fieldProblems, fieldRefusal, idNamesOf } from "../../../shared/cards/field-semantics.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
 
@@ -179,6 +180,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (misdate.length) throw new Error(dateRefusal(misperiod, misdate));
       // i18n-ignore：给模型看的工具错误
       if (misperiod.length) throw new Error(periodLabelRefusal(misperiod));
+      // 列名 / 指标名和引用的字段不是同一个量（MCP / 集成结果按下标引用时数错了列：「独立用户」引用了人均会话数、「完成下单率」引用了人数；UX 北极星 ②）
+      const misfield = fieldProblems(parsed.spec, stepSources.lookup, idNamesOf(stepSources.values()));
+      // i18n-ignore：给模型看的工具错误
+      if (misfield.length) throw new Error(fieldRefusal(misfield));
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
       refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
       // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）

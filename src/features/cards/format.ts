@@ -1,13 +1,20 @@
 // 卡片里的数字、货币、百分比、日期按界面语言格式化（spec §11）：币种来自数据（currency:USD），不按界面语言换币种。
 // 百分比的约定：值是比例（0.025 → 2.5%），$calc 的 ratio / pct_change / share 算出来就是比例；
 // 绝对值大于 1.5 的按「已经是百分数」处理（模型直接写了 12.3）。
-import { localeTag } from "@/lib/i18n";
+import { locale, localeTag } from "@/lib/i18n";
+import { durationUnitOf, formatDuration } from "../../../shared/cards/duration.ts";
 
 const currencyOf = (unit?: string) => (unit?.startsWith("currency:") ? unit.slice(9).toUpperCase() : null);
 
 /** digits：固定的小数位（一列数字统一用，见 columnDigits）；不给时按大小定 */
 export function formatNumber(v: number | null | undefined, unit?: string, o: { compact?: boolean; digits?: number } = {}): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "—";
+  // 时长（毫秒 / 秒，或解析时按字段语义补的 duration:ms）：写成「1 分 43 秒」，不写「102,871 毫秒」
+  const dur = durationUnitOf(unit);
+  if (dur) {
+    const text = formatDuration(v, dur, locale());
+    if (text) return text;
+  }
   const tag = localeTag();
   const fixed = o.digits !== undefined && !o.compact ? { minimumFractionDigits: o.digits, maximumFractionDigits: o.digits } : null;
   if (unit === "percent") {

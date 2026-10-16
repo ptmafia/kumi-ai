@@ -22,6 +22,7 @@ import type {
 } from "./types.ts";
 import { MAX_CHART_POINTS, MAX_TABLE_ROWS } from "./schema.ts";
 import { calc, collectNumbers, getPointer, isCalc, isObject, isRef, matchesAny, parseNumberLike, splitRef } from "./values.ts";
+import { displayHint } from "./field-semantics.ts";
 
 /** 一个可以当出处的步骤：value 是结果文本按 JSON 解析后的值（解析不了为 undefined），text 是原文 */
 /** card：这一步是 show_card（卡片本身不是数据；写进 sources 时由调用方忽略） */
@@ -99,6 +100,15 @@ function withMetricUnit(c: TableColumn, cells: unknown[], step: (id: string) => 
   const hint = cells.map((x) => unitHint(x, step, docOf)).find(Boolean);
   if (hint?.currency && (c.type === "number" || c.type === "currency")) return { ...c, type: "currency", unit: `currency:${hint.currency}` };
   if (hint?.percent && c.type === "number") return { ...c, type: "percent" };
+  return c;
+}
+
+/** 列没写单位、引用的不是本体指标：按引用的字段名补显示方式（MCP / 集成结果里的 bounce_rate → 百分比，duration_ms → 时长） */
+function withFieldUnit(c: TableColumn, cells: unknown[], lookup: SourceLookup): TableColumn {
+  if (c.type !== "number" || c.unit) return c;
+  const hint = cells.map((x) => displayHint(x, lookup, c.unit)).find(Boolean);
+  if (hint?.percent) return { ...c, type: "percent" };
+  if (hint?.duration) return { ...c, unit: `duration:${hint.duration}` };
   return c;
 }
 
@@ -329,18 +339,23 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
   switch (spec.type) {
     case "kpi":
       data = {
-        items: (d.items as any[]).map((it, i) => ({
+        items: (d.items as any[]).map((it, i) => {
+          // 没写单位、引用的是 MCP / 集成结果里的比率 / 时长字段：按字段语义补（完成下单率 0.0098 → 0.98%）
+          const hint = it.unit ? null : displayHint(it.value, lookup, undefined);
+          const unit = it.unit ?? (hint?.percent ? "percent" : hint?.duration ? `duration:${hint.duration}` : undefined);
+          return {
           label: it.label,
           value: mark(`data/items/${i}/value`, resolveValue(it.value)),
-          ...(it.unit ? { unit: it.unit } : {}),
+          ...(unit ? { unit } : {}),
           ...(it.compare ? { compare: { value: mark(`data/items/${i}/compare/value`, resolveValue(it.compare.value)), label: it.compare.label } } : {}),
           ...(it.goodWhen ? { goodWhen: it.goodWhen } : {}),
-        })),
+          };
+        }),
       };
       break;
     case "table": {
       const numeric = new Set<string>((d.columns as any[]).filter((c) => NUMERIC_COLUMNS.has(c.type)).map((c) => c.key));
-      const columns = (d.columns as TableColumn[]).map((c) => (NUMERIC_COLUMNS.has(c.type) && !c.unit ? withMetricUnit(c, cellsOf(d.rows, c.key), (id) => used.get(id), docOf) : c));
+      const columns = (d.columns as TableColumn[]).map((c) => (NUMERIC_COLUMNS.has(c.type) && !c.unit ? withFieldUnit(withMetricUnit(c, cellsOf(d.rows, c.key), (id) => used.get(id), docOf), cellsOf(d.rows, c.key), lookup) : c));
       data = { columns, rows: resolveRows(d.rows, numeric, MAX_TABLE_ROWS, "data/rows"), ...(d.select ? { select: d.select } : {}) };
       break;
     }

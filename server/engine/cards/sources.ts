@@ -114,7 +114,7 @@ function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime |
 export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
-): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string> }> {
+): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string>; values: () => unknown[] }> {
   const { results, knownUrls } = await gather(tc);
   // 子 Agent 的工具名只登记在它自己的工具集里
   const titleOf = oidTitles(results, tc.ontology);
@@ -139,7 +139,9 @@ export async function stepSourcesFor(
       text,
     };
   };
-  return { lookup, knownUrls };
+  // 这次运行全部结果解析后的值（找「编号 → 名字」这类跨结果的说明用）
+  const values = () => [...results.values()].filter((r) => !r.isError && r.toolName !== SHOW_CARD).map((r) => parse(resultText(r.content)));
+  return { lookup, knownUrls, values };
 }
 
 /**

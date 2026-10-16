@@ -34,7 +34,7 @@
 import { isFetchTool } from "../../shared/final-answer.ts";
 import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../ontology/grounding.ts";
 import { metricMentioned } from "../ontology/basis.ts";
-import { textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
+import { kpiDisplay, kpiTextMismatches, textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
 import { implementationLeaks } from "../../shared/implementation-leak.ts";
 import { cardFactsOfRun } from "./cards/card-facts.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
@@ -45,7 +45,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, cardValueReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
@@ -730,6 +730,13 @@ export function userQuestion(messages: { role?: string; content?: unknown }[]): 
 }
 
 /** 正文和这次运行的卡片对不上（对象的数、缺数的行、合计、问几个给几个）：shared/cards/card-text.ts */
+/** 正文写到指标卡上的某项、数值或写法和卡片不一样（UX 北极星 ②）：逐项「卡片上是…，正文写的是…」 */
+export function kpiProblemsOfRun(runId: string, text: string, lang: "zh" | "en" | "ja"): { label: string; card: string; text: string }[] {
+  const cards = cardFactsOfRun(runId);
+  if (!cards.some((c) => c.kpis?.length)) return [];
+  return kpiTextMismatches(humanText(text), cards).map((x) => ({ label: x.label, card: kpiDisplay(x.card, x.unit, lang), text: x.text }));
+}
+
 export function cardTextProblem(runId: string, text: string, question?: string): boolean {
   const cards = cardFactsOfRun(runId);
   if (!cards.length) return false;
@@ -794,6 +801,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   }
   let kind: AskNudge["kind"] | null = null;
   let money: { data: string[]; wrong: string[] } | null = null;
+  let kpiBad: { label: string; card: string; text: string }[] = [];
   let ungrounded: string[] = [];
   let groundItems: UngroundedNumber[] = [];
   // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
@@ -813,6 +821,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 金额写法和这次取到的数据币种对不上（账户是 USD，回答写 ¥；演示主线缺陷 6）：和 grounding 同一种重写提醒，正文写明数据的币种
   else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
   // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
+  // 指标卡上的某项在正文里写成了另一个数或另一种写法（卡片 0.98%、正文 0.0098）：与卡片核对同一种重写，提醒里逐项写明
+  else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, st.lang)).length) kind = "cardText";
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
   // 正文里的数在这次（含之前几轮）的工具结果里找不到出处，也不是简单换算得到的（自己加总明细、估算、沿用往期对话里的数）
   else if (groundAllowed(st, (ungrounded = (groundItems = ungroundedItemsOfRun(rec, answer)).map((x) => x.raw)))) {
@@ -833,7 +843,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminderOf(lang, groundItems) : kind === "cardText" && kpiBad.length ? cardValueReminder(lang, kpiProblemsOfRun(rec.runId, answer, lang)) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）

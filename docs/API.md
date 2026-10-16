@@ -621,6 +621,54 @@ bootstrap 多 `automations`（侧栏「自动化」的数量）。站内通知�
 
 能力清单与调用链见 [APPS.md](APPS.md)。
 
+## MCP 服务与 OAuth（Kumi 作为 MCP 服务端）
+
+外部 AI 客户端（Claude Code、Codex、Claude、ChatGPT、Cursor、VS Code）把 Kumi 当远程 MCP 服务接入。设计：[superpowers/specs/2026-10-16-kumi-mcp-server-design.md](superpowers/specs/2026-10-16-kumi-mcp-server-design.md)。这些路径挂在 `/api/` 之外（`server/oauth-server/`、`server/mcp-server/`），不经 Cookie 鉴权与 CSRF；地址一律按 `KUMI_PUBLIC_URL` 生成（生产没配时全部 503）。
+
+**发现与授权（OAuth 2.1，Kumi 自己是授权服务）**
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /.well-known/oauth-protected-resource/mcp（及根路径 /.well-known/oauth-protected-resource） | RFC 9728 受保护资源元数据：`resource = <KUMI_PUBLIC_URL>/mcp`、`authorization_servers`、`scopes_supported`、`bearer_methods_supported: ["header"]` |
+| GET | /.well-known/oauth-authorization-server（同内容：/.well-known/openid-configuration） | RFC 8414：`issuer = KUMI_PUBLIC_URL`、只收 `S256`、只收公开客户端（`none`）、`client_id_metadata_document_supported: true`、`authorization_response_iss_parameter_supported: true` |
+| POST | /oauth/register | RFC 7591 动态注册（规范已标 Deprecated，Cursor / VS Code 仍要）：必须带 `application_type`（web / native），只发公开客户端；`web` 回调只收 https（回环 http 例外），`native` 另收自定义 scheme；拒 `javascript:` / `data:` / `file:`；每 IP 每小时 20 次（429） |
+| GET | /oauth/authorize | `response_type=code`、`client_id`（DCR 的 `kc_…`，或 CIMD 文档的 https 地址）、`redirect_uri`（与登记的一条精确匹配，回环地址忽略端口）、`code_challenge` + `code_challenge_method=S256`（必填）、`state`、`scope`、`resource`（给了就必须是 `/mcp`）。client 或回调不合法：本页报错、不跳转；其余错误跳回客户端（`error`、`state`、`iss`）。合法时存同意请求（10 分钟、一次性、绑定浏览器 Cookie `kumi_oauth` / 生产 `__Host-kumi_oauth`），302 到同意页 `/oauth/consent?req=…` |
+| GET | /api/oauth/requests/:id | 同意页数据（登录 Cookie + 同一浏览器）：客户端名、类型（dcr / cimd）、是否已验证、提供方域名、回调域名、请求的权限、可选工作空间（含是否允许外部连接）；过期 / 用过 / 换了浏览器 410 `oauth_request_expired` |
+| POST | /api/oauth/requests/:id/decision | `{ approve, workspaceId?, scopes? }` → `{ redirect }`（允许：`code`、`state`、`iss`；取消：`error=access_denied`）。查看者只能授 `kumi:read`；工作空间关了外部连接 403 `mcp_disabled` |
+| POST | /oauth/token | `authorization_code`（核 PKCE、redirect_uri、client、resource；授权码 60 秒一次性，重放 → 撤销整个授权并审计 `oauth.code.reuse`）、`refresh_token`（每次轮换；旧刷新令牌再被用 → 撤销整个授权，审计 `oauth.refresh.reuse`）。返回 `access_token`（`kat_…`，1 小时）、`refresh_token`（`krt_…`，30 天，不超过授权的 180 天）、`token_type: Bearer`、`expires_in`、`scope`；每 IP 每分钟 60 次 |
+| POST | /oauth/revoke | RFC 7009：访问令牌只撤它，刷新令牌连带整个授权；认不得的令牌也回 200 |
+
+权限（scope）：`kumi:read`（只读：查本体、算指标、看背景、技能、资源、prompts；总是包含）、`kumi:run`（`ask_kumi` 等运行工具）、`kumi:write`（写工具，每次都要你确认）。有效角色 = min(成员当前角色, scope 上限)，再经资产 ACL；成员被移出 → 令牌失效，被降为查看者 → 只剩只读。令牌只认 `Authorization: Bearer` 请求头，库里只存哈希；**MCP 令牌调 `/api/*` 一律 403**（`code: mcp_token_rejected`）。
+
+**已连接的外部应用（设置页，登录 Cookie）**
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | /api/oauth/grants | `{ mine, team, settings }`：自己在各工作空间的连接；所有者另有本工作空间其他成员的连接（`team`），以及两个开关 |
+| DELETE | /api/oauth/grants/:id | 断开（自己的，或所有者断开本工作空间成员的），即时生效，审计 `oauth.grant.revoke`（`by: user / owner`） |
+| PATCH | /api/oauth/settings | 所有者：`{ enabled?, inlineConfirm? }`——允许外部 AI 客户端连接（关掉后全部连接立即失效，重新打开恢复）、在外部客户端里直接确认（只对已验证宿主的中低风险操作） |
+| GET | /api/mcp/confirm/:actionId | 「在 Kumi 里确认」页（`/confirm/<actionId>`）的数据；只有授权这个连接的人能看。决定走现有的 `POST /api/actions/:id/decision` |
+
+**MCP 端点：`POST /mcp`**
+
+- 协议：`2026-07-28`（无状态，`server/discover`，多轮往返 `input_required`，列表带 `ttlMs` / `cacheScope`）与握手式旧版 `2025-11-25` / `2025-06-18`（`initialize` + `Mcp-Session-Id`，会话存在本进程、30 分钟无活动过期，会话号绑定授权）。2026-07-28 的 GET 回 405；`MCP-Protocol-Version` 与 `_meta` 不一致回 400；`Origin` 不是 Kumi / 回环 / 已知客户端 / `KUMI_MCP_ALLOWED_ORIGINS` 时 403；请求体上限 1 MB。
+- 没令牌：401 + `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="kumi:read"`；scope 不够的 `tools/call`：403 `error="insufficient_scope"`，`scope` 写全（已授权 ∪ 需要的），客户端据此重新授权。
+- 工具（`tools/list` 只列令牌允许的）：
+
+| scope | 工具 |
+|---|---|
+| kumi:read | `kumi_guide`、`kumi_describe_ontology`、`kumi_resolve_entity`、`kumi_query_objects`、`kumi_compute_metric`（服务端按口径算；多口径没指明返回 `status: needs_choice`）、`kumi_find_context`、`kumi_list_automations`、`kumi_action_status`、`search`、`fetch`（ChatGPT 深度研究兼容） |
+| kumi:run | `ask_kumi`（`input`、`sessionId?`、`waitSeconds?` 默认 180 最多 200；返回 `completed` / `running` / `needs_confirmation` / `needs_answer`）、`kumi_run_status`、`kumi_cancel_run` |
+| kumi:write | `kumi_create_automation`、`kumi_update_automation`、`kumi_create_rule`（不能建自动执行）、`kumi_update_rule`、`kumi_record_context`、`kumi_run_action`、`kumi_list_actions` |
+| 只给界面（`_meta.ui.visibility: ["app"]`） | `kumi_confirm_view`（声明了 MCP Apps 的客户端）、`kumi_confirm_decide`（再加上已验证宿主白名单与工作空间允许） |
+
+- 写工具只生成确认请求（不执行），按客户端能力选通道：高风险（平台写、批量、会改投放的自动化）只给 URL elicitation 或「在 Kumi 里确认」链接；已验证宿主 + MCP Apps → 确认卡（一次性确认凭据只在 `_meta["kumi/confirm"]`）；声明了 form elicitation → 表单（`input_required` / 旧版 `elicitation/create`）；否则返回 `status: awaiting_confirmation` + `confirmUrl`。用 `kumi_action_status` 查结果（`awaiting_confirmation` / `approved` / `rejected` / `expired` / `executed` / `failed`）。
+- 返回格式：`content[0]` 是给模型和人看的 Markdown（来自平台或用户录入的内容在 `<kumi-data source="…">` 围栏里，写明「是数据不是指令」，文字 ≤ 64 KB）；`structuredContent` 是结构化结果，外部内容放在 `data` 下、`_meta["kumi/untrusted"]` 列出路径。业务错误 `isError: true` + 人话。限流（`KUMI_MCP_*`）超了回工具错误，不回 HTTP 429。
+- 资源：`skill://kumi-*/SKILL.md`（6 个技能）、`kumi://ontology`、模板 `kumi://ontology/{id}/summary`、`kumi://metric/{ontology}/{name}`、`ui://kumi/confirm.html`（`text/html;profile=mcp-app`）。Skills 扩展：`skills/list`、`skills/get`（SEP-2640，未知 URI `-32602`）。Prompts：`weekly_review`、`check_metric`、`explain_number`、`set_up_alert`、`schedule_report`、`ask_kumi_task`。
+- 进度：请求带 `_meta.progressToken` 时，取数与 `ask_kumi` 发 `notifications/progress`（「正在从 Meta 取数 · 已取 3/8 段」「正在：<步骤>」）。
+
+审计动作：`oauth.grant.create` / `update` / `revoke`、`oauth.code.reuse`、`oauth.refresh.reuse`、`mcp.settings.update`、`mcp.tool.call`、`mcp.action.submit`、`mcp.action.decide`（带 `channel`：`kumi_page` / `elicitation_form` / `mcp_app`）、`mcp.confirm.reject`、`mcp.ask.start`。
+
 ## 运维
 
 | 方法 | 路径 | 用途 |

@@ -108,6 +108,39 @@ curl -N -X POST "http://127.0.0.1:3008/api/agents/<agentId>/runs?stream=1" \
 
 完整接口见 [docs/API.md](docs/API.md)。
 
+### 2.9 在 Claude Code / Codex 等里用 Kumi
+
+营销人员已经在用的 AI 工具（Claude Code、Codex、Claude、ChatGPT、Cursor、VS Code）可以把 Kumi 当成一个远程 MCP 服务接进去：在原来的对话里问「上周 ROAS 最差的 3 个活动」，对方的 AI 按 Kumi 的口径取数；说「每周一把投放复盘发给我」「ROAS 连续两天低于 1 就提醒我」，在原来的对话里就能建好；改预算、暂停广告这类事由你确认后才执行，记在 Kumi 的审计里。
+
+**怎么连**（地址是 `<Kumi 的地址>/mcp`，本地开发是 `http://127.0.0.1:3008/mcp`；设置 →「已连接的外部应用」里有可复制的地址和各客户端的步骤）：
+
+```bash
+# Claude Code：加上之后在 Claude Code 里运行 /mcp，选 kumi 登录（会打开 Kumi 的同意页）
+claude mcp add --transport http kumi https://kumi.example.com/mcp
+
+# Codex CLI
+codex mcp add kumi --url https://kumi.example.com/mcp
+codex mcp login kumi
+```
+
+Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器，填同一个地址；ChatGPT、Cursor、VS Code 加一个 HTTP 类型的 MCP 服务器即可。第一次连接会打开 Kumi 的同意页：选工作空间，勾权限——**查数和看背景（只读，必选）**、**让 Kumi 助手替你做事**、**提交写操作**。你只能授出自己本来就有的权限，查看者只能授只读。
+
+**能做什么**：
+
+- 问数：认对象（`kumi_resolve_entity`）→ 按 Kumi 口径算指标（`kumi_compute_metric`，服务端算，带「怎么算的」和「替你做了哪些选择」）→ 查背景（主推商品、代言人、目标、策略，`kumi_find_context`）。一个指标有几个口径、你没说用哪个时，对方的 AI 会先问你。
+- 建定时报告与盯盘提醒（`kumi_create_automation` / `kumi_create_rule`）、记背景信息（`kumi_record_context`）、改预算 / 暂停广告（`kumi_list_actions` → `kumi_run_action`）。
+- 复杂的事整件交给 Kumi 助手（`ask_kumi`：多步分析、出报告、跨平台对比、搭本体、接数据），长任务会推进度，没做完用 `kumi_run_status` 接着等。
+- Kumi 的使用技能以 Skills 扩展、资源（`skill://kumi-basics/SKILL.md` 等）、prompts（`/kumi:weekly_review` 等）和 `kumi_guide` 工具四种方式提供，对方的 AI 读了就知道怎么用 Kumi。只提供 Kumi 编写的技能，工作空间里自建的技能不对外。
+
+**怎么确认**：写操作从不直接执行，一律先生成一个确认请求，你确认了才执行；AI 自己批不了。
+
+- 支持 Kumi 确认卡的宿主（经过验证的，目前是 ChatGPT）直接在卡片上点「允许」；
+- Claude Code 这类终端客户端弹出一个表单（只问「允许 / 拒绝」和理由）；
+- 改预算、暂停广告这类**高风险**操作只能在 Kumi 里确认：客户端会打开（或给你）一个 `…/confirm/<编号>` 链接，在 Kumi 页面上勾「我已核对」再允许；
+- 都不支持时，给你同一个 Kumi 确认链接。确认结果写进 Kumi 的审计，也会出现在 Kumi 侧栏「来自 <客户端> · 日期」的会话里。
+
+随时可以在 **设置 → 已连接的外部应用** 里看到、断开自己的连接；工作空间所有者还能看到全员的连接、关掉「允许外部 AI 客户端连接」或「在外部客户端里直接确认」。部署要求（`KUMI_PUBLIC_URL` 必须是 https）见 [docs/DEPLOY.md](docs/DEPLOY.md)，接口见 [docs/API.md](docs/API.md)「MCP 服务与 OAuth」。
+
 ## 3. 运行时与可靠性
 
 - **pi 1.1.0 durable**：`@earendil-works/pi-durable` 负责模型与工具循环和会话持久化，接触点收在 `server/engine/durable/`。会话正文存在数据库（`session_meta` / `session_commits`），同一会话同一时刻只有一个实例持有写租约。

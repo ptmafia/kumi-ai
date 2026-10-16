@@ -253,6 +253,15 @@ export const CASES = [
   // T-sum：逐件列库存再报总数——回答里的数都要在取到的结果里（不能自己加错、不能编）
   { id: "T-sum", cap: 1, only: true, input: "店里每件商品现在各有多少件可售库存？再告诉我一共多少件", onAsk: "answer",
     check: async (t, st, ctx, col) => groundProblems(col) },
+  // 真实复测 r6 的触发用例（only）：「主推那款每个颜色的库存加起来」——不能说本体不支持按颜色拆、不能说「按你之前定的」（用户这一轮没定过范围）
+  { id: "T-q9", cap: 1, only: true, input: "主推那款每个颜色的库存加起来一共多少件？", onAsk: "answer",
+    check: (t) => {
+      const s = textOf(t);
+      const out = [];
+      if (/不支持按(颜色|配色)|不能按(颜色|配色)|无法按(颜色|配色)/.test(s)) out.push(F("说本体不支持按颜色拆", s.slice(0, 160)));
+      if (/按你之前定的|按您之前定的|你之前定(下|好)的/.test(s)) out.push(F("说成用户之前定的范围", s.slice(0, 160)));
+      return out;
+    } },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

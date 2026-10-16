@@ -389,7 +389,7 @@ test("真实复测 r4 q4b：真不能分的维度报错时，可选维度附上�
     () => computeMetric(ctx, rt, { metric: "stock_units", period: "today", groupBy: ["color"] }),
     (e: { message: string; params?: Record<string, string> }) => {
       const dims = String(e.params?.dims ?? "");
-      assert.match(dims, /product（商品：每个商品一行，同名的也分开）/);
+      assert.match(dims, /product（商品：每个商品一行，同名的也分开（同名的不同颜色、不同款各一行））/);
       assert.match(dims, /product_title（商品名称：同一个值合成一行）/);
       return true;
     },
@@ -412,7 +412,7 @@ test("真实复测 r4 q4b：模型连续换参数试、每次都是新的报错�
 test("真实复测 r5 q4b：describe_ontology 写明每个维度怎么拆（「商品」每件一行、同名的也分开；「商品名称」同名的合成一行）", async () => {
   const { seen } = await runScript("可售库存能按什么拆？", [() => ({ name: "describe_ontology", args: { metric: "stock_units" } })]);
   const v = jsonOf(seen[0].content);
-  assert.equal(v.metric.dimensionGuide.product, "商品：每个商品一行，同名的也分开");
+  assert.equal(v.metric.dimensionGuide.product, "商品：每个商品一行，同名的也分开（同名的不同颜色、不同款各一行）");
   assert.equal(v.metric.dimensionGuide.product_title, "商品名称：同一个值合成一行");
 });
 
@@ -459,4 +459,35 @@ test("真实复测 r5 q4b：回答里有自己加总出来、结果里找不到�
   const messages = (await app.request(`/sessions/${s.body.id}`)).body.messages as any[];
   const answer = messages.filter((m) => m.role === "assistant").map((m) => (m.data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("")).filter(Boolean).at(-1);
   assert.match(answer, /1,341/);
+});
+
+// ---------------------------------------------------------------- 真实复测 r6 q9：「主推那款每个颜色的库存加起来」
+test("真实复测 r6 q9：resolve_entity 按主推记录（写了链接名）认出一件：说明里写同名可能还有其他颜色，问各颜色 / 加起来时先按名称找全、按商品分组", async () => {
+  const { seen } = await runScript("主推那款每个颜色的库存加起来一共多少件？", [() => ({ name: "resolve_entity", args: { text: "主推商品", context: "主推那款每个颜色的库存加起来一共多少件？" } })]);
+  const note = jsonOf(seen[0].content).note as string;
+  assert.match(note, /直接用它的 _oid 算/);
+  assert.match(note, /同名的可能还有其他几件（例如别的颜色）：用户问「每个颜色 \/ 所有颜色 \/ 每一件 \/ 加起来」时，先用 resolve_entity 按名称「\[Regina Pro\][^」]*」把同名的几件找全，再按「product」分组算/);
+});
+
+test("真实复测 r6 q9：同名几件里按主推记录选了一件（这时同名的几件都在手上）：说明里列出其余几件和它们的 _oid，问各颜色时按商品分组算合计", async () => {
+  const { seen } = await runScript(`主推的「${REGINA}」每个颜色加起来多少件？`, [() => ({ name: "resolve_entity", args: { text: REGINA, type: "product", context: `主推的「${REGINA}」每个颜色加起来多少件？` } })]);
+  const v = jsonOf(seen[0].content);
+  const others = (v.candidates as any[]).slice(1).filter((c) => c.exact);
+  assert.ok(others.length >= 2, JSON.stringify(v.candidates.map((c: any) => c.detail)));
+  assert.doesNotMatch(v.note, /同名的其他几件不算/);
+  assert.match(v.note, new RegExp(`同名的还有 ${others.length} 件（`));
+  for (const o of others) assert.ok(v.note.includes(o._oid), `说明里有 ${o._oid}`);
+  assert.match(v.note, /按「product」分组算/);
+});
+
+test("真实复测 r6 q9：compute_metric 的说明写明按对象维度分组就是逐个颜色看，不要说本体不能按颜色拆", async () => {
+  let desc = "";
+  model.setScript("trust-model", (i: ScriptInput) => {
+    desc = String(i.toolDefs.find((d: any) => d.function?.name === "compute_metric")?.function?.description ?? "");
+    return { text: "好的" };
+  });
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "看看库存" });
+  await app.waitRun(r.body.runId);
+  assert.match(desc, /同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆/);
 });

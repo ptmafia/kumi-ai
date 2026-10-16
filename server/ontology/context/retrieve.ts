@@ -446,7 +446,8 @@ export const saysFeatured = (s: string) => FEATURED.test(s);
 
 /** 一条主推记录指向的对象 */
 /** parts：记录的业务字段（给界面写「按「本月主推」记录」，feat/trust-explain；不进给模型的结果） */
-export type FeaturedObject = { type: string; row: Record<string, unknown>; cite: string; record: { type: string; oid: string }; parts: TrustRecord };
+/** sameName：按名称找时顺带看到的同名其他几件（记录里写了链接名、按主键直接取时没有——不为它另翻一遍商品列表） */
+export type FeaturedObject = { type: string; row: Record<string, unknown>; cite: string; record: { type: string; oid: string }; parts: TrustRecord; sameName?: { _oid: string; title: string; detail?: Record<string, unknown> }[] };
 
 /** 记录里写的编号 / 链接名（带连字符、下划线或数字的英数串，例如 boots-reginapro-black） */
 const handleTokens = (s: string) => [...new Set((s.match(/[A-Za-z0-9][A-Za-z0-9_\-.]{2,}/g) ?? []).filter((x) => /[-_\d]/.test(x)).map((x) => x.replace(/[.]+$/, "")))];
@@ -493,11 +494,11 @@ export async function featuredObjects(
         const raw = r[x.property];
         const texts = (Array.isArray(raw) ? raw : [raw]).map((v) => String(v ?? "").trim()).filter(Boolean);
         for (const text of texts) {
-          const add = (row: Record<string, unknown>) => {
+          const add = (row: Record<string, unknown>, sameName?: FeaturedObject["sameName"]) => {
             const k = `${target.name}|${row._oid}`;
             if (seen.has(k)) return;
             seen.add(k);
-            out.push({ type: target.name, row, cite, record: { type: t.name, oid: String(r._oid) }, parts });
+            out.push({ type: target.name, row, cite, record: { type: t.name, oid: String(r._oid) }, parts, ...(sameName?.length ? { sameName } : {}) });
           };
           const pk = target.primaryKey.length === 1 && target.primaryKey[0] !== "_auto" ? target.primaryKey[0] : null;
           const tokens = handleTokens(text);
@@ -523,9 +524,11 @@ export async function featuredObjects(
             const exact = res.candidates.filter((cand) => cand.exact);
             const pickByToken = exact.filter((cand) => tokens.some((tk) => Object.values(cand.detail ?? {}).some((v) => String(v) === tk)));
             const chosen = pickByToken.length === 1 ? pickByToken : exact.length ? exact : res.coverage === "full" ? res.candidates.slice(0, 1) : [];
+            // 按记录里的编号从同名几件里选了一件：其余同名的几件一并带上（用户问「每个颜色 / 加起来」时要算它们）
+            const others = chosen.length === 1 ? exact.filter((cand) => cand !== chosen[0]).map((cand) => ({ _oid: cand._oid, title: cand.title, ...(cand.detail ? { detail: cand.detail } : {}) })) : [];
             for (const cand of chosen) {
               const row = target.origin === "native" ? null : (await fetchLive(ctx, rt, target.name, { where: { _oid: cand._oid }, signal: o.signal }).catch(() => null))?.rows[0];
-              add(row ?? { _oid: cand._oid, [target.titleProperty]: cand.title, ...(cand.detail ?? {}) });
+              add(row ?? { _oid: cand._oid, [target.titleProperty]: cand.title, ...(cand.detail ?? {}) }, others);
             }
           } catch (e) {
             if (o.signal?.aborted) throw e;

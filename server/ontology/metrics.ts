@@ -372,7 +372,7 @@ export function dimensionHow(rt: OntologyRuntime, typeName: string, dim: string)
   const r = resolveDimension(rt, typeName, dim);
   if (!r || r.kind === "date") return null;
   const title = dimensionTitle(rt, typeName, dim);
-  const what = (r.kind === "path" && !r.prop) || r.kind === "self" ? msg("{title}：每个{title}一行，同名的也分开") : msg("{title}：同一个值合成一行");
+  const what = (r.kind === "path" && !r.prop) || r.kind === "self" ? msg("{title}：每个{title}一行，同名的也分开（同名的不同颜色、不同款各一行）") : msg("{title}：同一个值合成一行");
   return translate("zh", what, { title });
 }
 

@@ -112,10 +112,33 @@ export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
     const conds = named.map(conditionOf);
     if (!named.length) out.push(translate(loc, msg("只算某个{title}"), { title }));
     else if (conds.every(Boolean)) out.push(list(conds.map((c) => translate(loc, CONDITION[c!.op], { title, value: c!.value })), loc));
-    else out.push(translate(loc, msg("只算{title}「{values}」"), { title, values: list(named, loc) }));
+    else out.push(translate(loc, msg("只算{title}「{values}」"), { title, values: list(sameTitleOnce(named, loc), loc) }));
   }
   if (!featured && !e.filters?.length) out.push(translate(loc, msg("没有别的筛选")));
   return out;
+}
+
+/**
+ * 同名的几件只写一次名称、后面跟各自的链接名（真实复测 r6 q4b：6 件同名商品的全名加链接名逐一列出，太长）：
+ * 「[Regina Pro] …ショートブーツ（boots-reginapro-black）」×6 → 「[Regina Pro] …ショートブーツ（boots-reginapro-black、boots-reginapro-silvergrey…）」
+ */
+export function sameTitleOnce(values: string[], loc: Locale = locale()): string[] {
+  const parse = (v: string) => /^(.*\S)\s*[（(]([^（）()]+)[)）]$/.exec(v);
+  const groups = new Map<string, string[]>();
+  const order: string[] = [];
+  for (const v of values) {
+    const m = parse(v);
+    const key = m ? m[1] : v;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      order.push(key);
+    }
+    if (m) groups.get(key)!.push(m[2]);
+  }
+  return order.map((k) => {
+    const tails = groups.get(k)!;
+    return tails.length ? translate(loc, msg("{title}（{handle}）"), { title: k, handle: list(tails, loc) }) : k;
+  });
 }
 
 /** 时间 → 11:58（不是今天的带日期） */

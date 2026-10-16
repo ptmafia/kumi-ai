@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Cable, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/api";
+import { api, post } from "@/api";
+import { ChoicePicker } from "@/features/home/AnswerFirst";
+import type { AnswerFirstChoice, AnswerFirstState } from "../../../shared/ontology/answer-first.ts";
 import { go } from "@/app/useRoute";
 import {
   requestIntegrationSetup,
@@ -58,20 +60,31 @@ const openIntegration = (id: string) =>
 export function IntegrationCard({
   integration,
   canPublish = false,
+  onContinue,
 }: {
   integration: IntegrationRef;
   /** 能改配置的人才有「发布…」（发布后 Kumi 就能用，不再「绑定到 Agent」，单一主助手 S1-4） */
   canPublish?: boolean;
+  /**
+   * 先答后建：这张卡在最后一轮、能发消息时给。看着它从「没接好」变成「已发布 + 已连接」后，替用户发一句「接好了，接着答」——
+   * 不用回到对话里再说一遍；连接的账号能看到多个广告账户时先在卡片上选一个（卡点）
+   */
+  onContinue?: (text: string) => void;
 }) {
   const open = () => openIntegration(integration.id);
   // 发布由人来点（Kumi 接入数据时只保存草稿）：这里发布后按本地状态显示，卡片上的状态是工具结果的快照
   const [published, setPublished] = useState(integration.status === "ready");
+  const [pubLoaded, setPubLoaded] = useState(false);
   // 状态以集成当前的为准（K-36）：工具结果只是当时的快照，之后可能已经发布或改回草稿
   useEffect(() => {
     let live = true;
     const load = () =>
       api<{ data?: { status?: string } }>(`/resources/${integration.id}`)
-        .then((r) => live && setPublished(r.data?.status === "ready"))
+        .then((r) => {
+          if (!live) return;
+          setPublished(r.data?.status === "ready");
+          setPubLoaded(true);
+        })
         .catch(() => {});
     load();
     const onVisible = () => document.visibilityState === "visible" && load();
@@ -93,6 +106,7 @@ export function IntegrationCard({
       : integration.connected === false
         ? "disconnected"
         : "unknown";
+  const continued = useAnswerFirstContinue(integration, { loaded: pubLoaded && !!live, ready: published && status === "connected", onContinue });
   const connection =
     status === "connected"
       ? t("已连接")
@@ -158,8 +172,70 @@ export function IntegrationCard({
           onDone={() => setPublished(true)}
         />
       )}
+      {continued.choices && (
+        <div className="w-full">
+          <ChoicePicker choices={continued.choices} busy={continued.busy} onPick={continued.pick} />
+        </div>
+      )}
     </div>
   );
+}
+
+/** 卡片看到「没接好」的记号（离开对话去连接、回来后卡片重新挂载也认得出是刚接好的） */
+const waitingKey = (id: string) => `kumi.answerFirst.waiting.${id}`;
+
+/**
+ * 先答后建在对话里的一半：集成刚接好（看到过没接好，现在已发布 + 已连接）→ 请服务端按默认口径生成公共本体（POST /ontology/answer-first），
+ * 要选账户就把候选交给卡片；生成好了（或这个人不能生成）就替用户发一句接着答。只触发一次
+ */
+function useAnswerFirstContinue(integration: IntegrationRef, o: { loaded: boolean; ready: boolean; onContinue?: (text: string) => void }) {
+  const [choices, setChoices] = useState<AnswerFirstChoice[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const fired = useRef(false);
+  const cont = useRef(o.onContinue);
+  cont.current = o.onContinue;
+  const say = () => cont.current?.(t("「{name}」接好了，请接着把刚才的问题答完。", { name: integration.name }));
+  useEffect(() => {
+    if (!o.loaded) return;
+    if (!o.ready) {
+      try {
+        sessionStorage.setItem(waitingKey(integration.id), "1");
+      } catch {
+        /* 存不了就只认这次挂载里看到的变化 */
+      }
+      return;
+    }
+    let waited = false;
+    try {
+      waited = sessionStorage.getItem(waitingKey(integration.id)) === "1";
+    } catch {
+      waited = false;
+    }
+    if (!waited || fired.current || !cont.current) return;
+    fired.current = true;
+    try {
+      sessionStorage.removeItem(waitingKey(integration.id));
+    } catch {
+      /* 同上 */
+    }
+    void post<AnswerFirstState>("/ontology/answer-first", {})
+      .then((s) => {
+        if (s.state === "choose" && s.choices?.length) setChoices(s.choices);
+        else say();
+      })
+      .catch(() => say());
+  }, [o.loaded, o.ready, integration.id]);
+  const pick = (c: AnswerFirstChoice, value: string) => {
+    setBusy(value);
+    void post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value } })
+      .then(() => {
+        setChoices(null);
+        say();
+      })
+      .catch((e) => toast.error((e as Error).message))
+      .finally(() => setBusy(null));
+  };
+  return { choices, busy, pick };
 }
 
 /**

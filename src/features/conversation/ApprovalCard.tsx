@@ -65,6 +65,26 @@ function timeoutText(seconds: number) {
 }
 
 /**
+ * 过期的确认卡（调研 ③「确认卡不静默超时」）：等到时限没人点，服务端发 approval_decided（expired）。原位置换成一行说明——
+ * 这一步没有执行、内容还没保存（不显示成通过），给「重新发起」（替用户发一句，Kumi 用同样的内容再提交一次，出新的确认卡）。
+ */
+export function ExpiredApprovalCard({ label, onResubmit }: { label: string; onResubmit?: () => void }) {
+  return (
+    <div data-approval-expired role="status" className="flex max-w-2xl flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warn-border bg-warn-surface px-3 py-2.5">
+      <AlertTriangle aria-hidden className="size-4 shrink-0 text-warn-fg" />
+      <p className="m-0 min-w-48 flex-1 text-ui text-ink">
+        {t("确认已过期：「{name}」没有执行，内容还没保存", { name: label })}
+      </p>
+      {onResubmit && (
+        <Button size="sm" variant="secondary" className="ml-auto" onClick={onResubmit} data-approval-resubmit>
+          {t("重新发起")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/**
  * 审批卡（spec §7.4）：参数键值表 / 原始 JSON 切换，理由默认收起，标明子 Agent 来源；retry_after_interrupt 是结果未知的重试确认。
  * source / label 由调用方用 approvalOrigin 算好传进来（I1）：卡片自己不从名字里猜来源。
  */
@@ -321,7 +341,7 @@ export function ApprovalCard({
                   {summary.blocked}
                 </span>
               ) : (
-                <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : timeoutText(timeoutSeconds)}</span>
+                <span className="text-caption text-ink-3 @[36rem]/approval:ml-auto">{approval.expiresAt ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.expiresAt) }) : approval.createdAt && timeoutSeconds ? t("{time} 前没处理会过期，不执行", { time: formatTime(approval.createdAt + timeoutSeconds * 1000) }) : timeoutText(timeoutSeconds)}</span>
               )}
             </div>
             {renderDecision ? (

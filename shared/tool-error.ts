@@ -136,6 +136,7 @@ export type ToolFailure =
   | { kind: "truncated" }
   | { kind: "aborted" }
   | { kind: "denied" }
+  | { kind: "expired" }
   | { kind: "http"; status: number; platformMessage: string | null }
   | { kind: "timeout" }
   | { kind: "message"; text: string }
@@ -153,6 +154,8 @@ export function toolFailure(result: string | undefined): ToolFailure {
   if (/hit the output token limit|arguments may be truncated/i.test(r)) return { kind: "truncated" };
   if (/^Tool "?[\w.-]+"? was aborted\b|AgentHarness was closed/.test(r)) return { kind: "aborted" };
   if (/^用户拒绝了本次工具调用/.test(r)) return { kind: "denied" };
+  // 确认卡等到时限没人点（server/engine/approval.ts APPROVAL_TIMEOUT_TOOL_TEXT）：不是拒绝，也没执行
+  if (/^审批超时未处理/.test(r)) return { kind: "expired" };
   const http = parseHttpFailure(result);
   if (http) return { kind: "http", ...http };
   if (!r) return { kind: "unknown" };
@@ -176,6 +179,8 @@ export function toolFailureView(f: ToolFailure): ErrorView {
       return { key: msg("运行停止时还没执行完") };
     case "denied":
       return { key: msg("你拒绝了这一步") };
+    case "expired":
+      return { key: msg("确认已过期，这一步没有执行") };
     case "http": {
       const v = httpReasonView(f.status);
       return { key: msg("{reason}（{status}）"), params: { reason: v.key, status: f.status } };

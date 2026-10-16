@@ -518,7 +518,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
       runId: rid,
       ...(durable.abortSignal ? { signal: durable.abortSignal } : {}),
       timeoutMs: windowMs,
-      onTimeout: () => ({ approved: false, reason: "审批超时未处理" }),
+      onTimeout: () => ({ approved: false, reason: APPROVAL_TIMEOUT_REASON }),
       remind,
       poll: async () => {
         const row = await repo(Actions).findOneBy({ id: aid });
@@ -531,7 +531,7 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
 
     // 等确认的提醒处理过了（确认、拒绝、超时、运行终止）：标已读（走查 11 G7）
     // 结果写进提醒（走查 12 G7）：铃铛里改成「已同意 / 已拒绝 / 已过期」
-    const noticeOutcome = verdict.approved ? "approved" : verdict.human ? "rejected" : verdict.reason === "审批超时未处理" ? "expired" : "cancelled";
+    const noticeOutcome = verdict.approved ? "approved" : verdict.human ? "rejected" : verdict.reason === APPROVAL_TIMEOUT_REASON ? "expired" : "cancelled";
     await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid, outcome: noticeOutcome }));
 
     // 人做过决定（批准或拒绝）才算确认过这条中断记录；超时、运行终止的强制拒绝
@@ -544,6 +544,26 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
 
     // 人做了决定：运行保护算进展；拒绝后改了参数再调是正常的重试，不算重复或反复出错（真实模型走查 10）
     if (verdict.human) noteHumanDecision(rid, event.toolCallId, verdict.approved);
+    if (!verdict.approved && !verdict.human) {
+      // 超时 / 运行终止（不是人的决定）：只改还在等的那一行。超时那一刻人刚好点了（本进程的计时器先到、或别的实例刚写库），
+      // 行已经是人的决定——按人的来，不覆盖成拒绝（调研 ③：用户已经确认的内容不能丢）
+      const changed = await repo(Actions).update({ id: aid, status: "awaiting_approval" }, { status: "rejected", reason: verdict.reason || null, updatedAt: now() });
+      if (!changed.affected) {
+        const row = await repo(Actions).findOneBy({ id: aid });
+        if (row?.status === "approved") {
+          noteHumanDecision(rid, event.toolCallId, true);
+          return row.editedArgs ? runEdited(JSON.parse(row.editedArgs)) : undefined;
+        }
+        if (row?.status === "rejected" && row.decidedBy) return { block: { reason: row.reason || "用户拒绝了本次工具调用" } };
+      }
+      // 告诉界面这张卡已经不等了：超时的卡片换成「已过期、没有执行」，不再挂着能点的按钮、也不显示成通过（approval_decided 原来只在人决定时发）
+      const expired = verdict.reason === APPROVAL_TIMEOUT_REASON;
+      const decided = { actionId: aid, approved: false, reason: verdict.reason || "", ...(expired ? { expired: true } : { cancelled: true }) };
+      emit(ctx, rid, "approval_decided", decided);
+      const root = rootRunOf(rid);
+      if (root !== rid) emit(ctx, root, "approval_decided", decided);
+      return { block: { reason: expired ? APPROVAL_TIMEOUT_TOOL_TEXT : verdict.reason || "运行已终止，这一步没有执行" } };
+    }
     if (!verdict.approved) {
       await repo(Actions).update(
         { id: aid },
@@ -558,6 +578,13 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
   };
   return { handler };
 }
+
+/** 超时没人处理时记在确认行上的原因（界面按 serverText 翻译） */
+export const APPROVAL_TIMEOUT_REASON = "审批超时未处理";
+/** 超时后给模型的工具结果：照实说没执行、没保存，并让用户可以重新发起（不要说成已保存 / 已通过） */
+// i18n-ignore：给模型看的工具结果
+export const APPROVAL_TIMEOUT_TOOL_TEXT =
+  "审批超时未处理：确认卡等到时限也没有人点，这一步没有执行，要保存的内容也没有保存（不是被拒绝，也没有通过评审）。告诉用户「确认已过期，刚才的内容还没保存」，并说明重新提交就会再出一张确认卡；用户说要（或点了「重新发起」）时用同样的参数再调用一次。";
 
 /**
  * 参数规范化（键排序、字符串去首尾空白、去掉值为空的键——null、{}、[]）：同参数的判断不受键顺序、多余空白、

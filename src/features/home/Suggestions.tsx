@@ -47,8 +47,9 @@ export function Suggestions({ items, personalized, onPick }: { items: Suggestion
 }
 
 /**
- * 新用户（还没有已发布的本体）：「先让 Kumi 认识你的业务」卡（效果图 01）。两个按钮（openKumiBuild）把一句意图预填进输入框并记下搭建意图，
- * 发出后会话直接在搭建模式里，由 Kumi 一步步问。
+ * 新用户（还没有已发布的本体、也还没接平台）：「接上平台，马上就能问」卡（先答后建，server/ontology/default-core.ts）。
+ * 主按钮「接入数据」：在对话里让 Kumi 接平台，接好后按数据包的默认口径直接答，第一个数出现在首页；「定制本体」是原来的 5 步搭建入口。
+ * 两个按钮（openKumiBuild）把一句意图预填进输入框并记下搭建意图，发出后会话直接在搭建模式里。
  */
 export function OnboardingCard({ onOntology, onConnect }: { onOntology: () => void; onConnect: () => void }) {
   return (
@@ -58,20 +59,19 @@ export function OnboardingCard({ onOntology, onConnect }: { onOntology: () => vo
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h2 id="home-onboarding-title" className="m-0 text-ui font-medium text-ink">
-          {t("先让 Kumi 认识你的业务")}
+          {t("接上平台，马上就能问")}
         </h2>
-        <p className="m-0 text-caption text-ink-2">{t("建一套本体：有哪些对象、指标怎么算。建好后 Kumi 按你的口径回答，每个数字都写明出处。")}</p>
+        <p className="m-0 text-caption text-ink-2">{t("接好 Meta、Shopify 或 Ptengine，Kumi 先按平台的默认口径回答，第一个数就出现在这里；要按你们自己的口径算，再定制本体。")}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={onOntology}>
-            <Plus />
-            {t("新建本体")}
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onConnect}>
+          <Button variant="secondary" size="sm" onClick={onConnect}>
             <ArrowLeftRight />
             {t("接入数据")}
           </Button>
+          <Button variant="ghost" size="sm" onClick={onOntology}>
+            <Plus />
+            {t("定制本体")}
+          </Button>
         </div>
-        <p className="m-0 mt-1 text-caption text-ink-3">{t("告诉 Kumi 你要分析什么，它会一步步问你。")}</p>
       </div>
     </section>
   );

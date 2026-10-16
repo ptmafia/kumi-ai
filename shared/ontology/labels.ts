@@ -47,6 +47,8 @@ export type MetricProvenance = {
   platforms: string[];
   /** 只算了某个分群（P1 N1）：v 是分群所在本体的版本 */
   segment?: { name: string; title: string; v: number };
+  /** 公共本体还是数据包的默认口径、没人确认过（先答后建，OntologySettings.defaultBasis）：出处写「默认口径」 */
+  defaultBasis?: true;
 };
 
 /** 口径：平台口径 / 自有口径 / 「{场景}口径」（场景自己声明的自有口径）；带变体标签时加在后面 */
@@ -60,11 +62,15 @@ export function perspectiveLabel(p: Pick<MetricProvenance, "perspective" | "scop
   return p.variantLabel ? `${base}（${p.variantLabel}）` : base;
 }
 
-/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动 v2」 */
+/** 出处里「还没确认的默认口径」的标记（先答后建） */
+export const DEFAULT_BASIS_TAG = msg("默认口径");
+
+/** 「ROAS · 平台口径 v1 · 实时 · 只含 Meta」；默认本体还没确认时在口径后加「默认口径」；团队维护的数据写「团队维护」；只算某个分群时加「分群：高潜活动 v2」 */
 export function metricSourceLabel(p: MetricProvenance, locale: Locale = "zh"): string {
   const mode = p.mode === "live" ? liveSourceLabel(p.platforms, locale) : translate(locale, msg("团队维护"));
   const segment = p.segment ? [translate(locale, msg("分群：{title} v{v}"), { title: p.segment.title, v: p.segment.v })] : [];
-  return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, ...segment, mode].join(" · ");
+  const basis = p.defaultBasis ? [translate(locale, DEFAULT_BASIS_TAG)] : [];
+  return [p.title, `${perspectiveLabel(p, locale)} v${p.version}`, ...basis, ...segment, mode].join(" · ");
 }
 
 // ---------------------------------------------------------------- 会话里的步骤名（计划 M1-7）

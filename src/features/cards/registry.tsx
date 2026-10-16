@@ -90,13 +90,17 @@ function artifactCard(s: Step, env: StepCardEnv): ReactNode {
 function integrationCard(s: Step, env: StepCardEnv): ReactNode {
   const c = env.integrations.find((x) => x.stepId === s.id);
   // 「发布…」改的是配置：成员能运行会话但不能改配置，不显示
-  return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canPublish={env.canEdit && env.canConfigure} /> : null;
+  // 最后一轮、能发消息：接好后替用户接着问（先答后建，「需要啥很自然接通啥」）
+  const onContinue = env.isLast && !env.turnRunning && env.ask ? env.ask : undefined;
+  return c ? <IntegrationCard key={`${s.id}-integration`} integration={c.integration} canPublish={env.canEdit && env.canConfigure} onContinue={onContinue} /> : null;
 }
 
-function mcpAccessCard(s: Step): ReactNode {
+function mcpAccessCard(s: Step, env: StepCardEnv): ReactNode {
   if (s.status !== "done") return null;
   const need = parseMcpAccessNeed(s.result);
-  return need ? <McpAuthorizeCard key={`${s.id}-mcp-auth`} need={need} /> : null;
+  // 授权完成就替用户说「好了」、接着做（不用回到对话里再说一遍）：只在最后一轮、能发消息时
+  const onAuthorized = env.isLast && !env.turnRunning && env.ask ? env.ask : undefined;
+  return need ? <McpAuthorizeCard key={`${s.id}-mcp-auth`} need={need} onAuthorized={onAuthorized} /> : null;
 }
 
 /** 工具名 → 卡片 */

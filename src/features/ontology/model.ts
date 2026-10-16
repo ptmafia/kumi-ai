@@ -497,7 +497,7 @@ export const PROPERTY_TYPE_LABEL: Record<string, string> = { ...TYPE_LABEL, phon
 export const ACTION_OP_LABEL: Record<string, string> = { create: t("action-op::新建"), update: t("action-op::修改"), delete: t("action-op::删除"), link: t("action-op::关联"), unlink: t("action-op::解除关联") };
 
 /** 版本是怎么来的 */
-export const VERSION_KIND_LABEL: Record<"publish" | "auto_apply" | "rollback", string> = { publish: t("version-kind::发布"), auto_apply: t("version-kind::自动应用"), rollback: t("version-kind::回滚") };
+export const VERSION_KIND_LABEL: Record<"publish" | "auto_apply" | "rollback" | "default", string> = { publish: t("version-kind::发布"), auto_apply: t("version-kind::自动应用"), rollback: t("version-kind::回滚"), default: t("version-kind::默认口径") };
 
 export const CARDINALITY_LABEL: Record<string, string> = { one_to_one: t("cardinality::一对一"), one_to_many: t("cardinality::一对多"), many_to_one: t("cardinality::多对一"), many_to_many: t("cardinality::多对多") };
 export const BASIS_LABEL: Record<string, string> = { foreign_key: t("按外键"), id_rule: t("按 ID 映射"), manual: t("人工关联") };

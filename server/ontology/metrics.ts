@@ -1480,6 +1480,8 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
     ...(f.mode === "stored" ? { asOf: f.asOf } : { fetchedAt: f.fetchedAt }),
     platforms: f.platforms,
     ...(seg ? { segment: seg.provenance } : {}),
+    // 先答后建：公共本体的指标、口径还是没确认的默认口径
+    ...(m.scope === "core" && rt.core && rt.settings.defaultBasis?.state === "default" ? { defaultBasis: true as const } : {}),
   };
   // 时限导致的截断、有块没取到换成下面带覆盖率的说法（多个取数各报一次的也只留一条）
   const reason = f.truncated ? f.coverage?.reason : undefined;

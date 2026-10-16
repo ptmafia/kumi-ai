@@ -8,6 +8,7 @@ import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 import { incompleteText } from "./explain";
+import { basisConfirmed } from "./basisState";
 
 /** 出处标「平台口径」 */
 const PLATFORM_TAG = msg("平台口径");
@@ -18,7 +19,8 @@ const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : 
 const metricTitle = (m: NonNullable<CardSourceInfo["metric"]>, loc: Locale) => (m.display && m.display.lang === loc ? m.display.title : m.title);
 
 export function sourceLabel(s: CardSourceInfo, loc: Locale = locale()): string {
-  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc) }, loc);
+  // 默认口径确认过了：确认前算的卡片也不再写「默认口径」（确认不改定义，数是一样的）
+  if (s.metric) return metricSourceLabel({ ...s.metric, title: metricTitle(s.metric, loc), ...(s.metric.defaultBasis && basisConfirmed() ? { defaultBasis: undefined } : {}) }, loc);
   // 工具步骤名是服务端存的中文（「查询对象」）：按界面语言翻，字典里没有的原样
   // 本体动作的标签是「本体动作 · 动作名」（server/ontology/action-tools.ts）：框架文字按界面语言，动作名原样
   const action = s.label.startsWith(ACTION_PREFIX) ? s.label.slice(ACTION_PREFIX.length) : null;

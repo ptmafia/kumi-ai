@@ -207,6 +207,8 @@ export type CardSourceMetric = {
   fetchedAt?: number;
   /** 实际取到数据的来源（显示名） */
   platforms: string[];
+  /** 算的时候公共本体还是没确认的默认口径（先答后建）：出处写「默认口径」；确认后界面不再写 */
+  defaultBasis?: true;
   /** 口径一句话 */
   summary?: string;
   /** 实时查询有上限，数据不全 */

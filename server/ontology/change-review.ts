@@ -282,7 +282,8 @@ registerReviewCloseHook("ontology_changes", onReviewClosed);
 // ── 发布检查：Agent 提出、必须评审的条目要通过 ──
 
 registerPublishCheck(async (input) => {
-  if (input.kind !== "publish") return;
+  // 默认本体（kind = default）同样要过：自动发布不能捎带助手提出、还没评审的口径改动
+  if (input.kind !== "publish" && input.kind !== "default") return;
   // 要发布的定义去掉了构建元数据：「谁提出的」从草稿里读
   const a = await getAsset({ ...input.ctx, system: true }, input.ontology.id, { kinds: ["ontology"] });
   const build = ontologyData(a).draft?.build;

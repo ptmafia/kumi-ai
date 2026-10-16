@@ -1,0 +1,324 @@
+/**
+ * 先答后建（docs/ARCHITECTURE.md「默认本体」）：公共本体还是空的时候，接好有数据包的平台（Meta、Shopify、Ptengine……）后，
+ * 按数据包的默认口径直接生成一份公共本体并发布（PublishKind = default），马上就能问数；口径状态记在公共本体设置的 defaultBasis。
+ *
+ * 人只出现在两种地方：
+ *   - 卡点：连接的账号能看到几个广告账户 / 站点时选一个（只有一个时直接用）；
+ *   - 确认：能发布公共本体的人点「确认」（或之后正常发布一版），口径从「默认口径」变成「已确认」。
+ * 其余都自动：认平台、套数据包、取设置（时区取创建者的，币种取平台返回的）、发布、算第一个数。
+ *
+ * 评审规则不绕过：
+ *   - 默认发布只用在「还没发布过、草稿也是空的」或「仍是没确认的默认本体、草稿没有未发布的改动」；确认过 / 人搭过的公共本体一律不碰；
+ *   - 发布的定义只有数据包片段（Kumi 维护的确定性规格），不带助手提出的改动；change-review 的「助手提出、必须评审」检查对 default 照跑；
+ *   - 只有能发布公共本体的人（manage）触发时才发，确认也一样；之后任何口径改动走原来的草稿 → 评审 → 发布。
+ */
+import { audit, fail, transaction, type Context } from "../store";
+import { log } from "../log";
+import { msg, translate, type Locale } from "../../shared/i18n/index.ts";
+import { platformLabel } from "../../shared/ontology/labels.ts";
+import { mergeDefs } from "../../shared/ontology/merge.ts";
+import { applyMap, getPointer } from "../../shared/ontology/map-expr.ts";
+import type { StandardPlatform } from "../../shared/ontology/standard-actions.ts";
+import { emptyDef, type DefaultBasis, type OntologyDef } from "../../shared/ontology/types.ts";
+import type { AnswerFirstChoice, AnswerFirstState, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
+import { canPublishOf, getOntology, lockOntology, ontologyData, patchOntology, writeOntology } from "./defs.ts";
+import { PACKS, packOf } from "./packs/index.ts";
+import { applyPackFor, platformCandidates, platformSources, type PlatformSource } from "./packs/sources.ts";
+import { platformUsable, settingOptions, type SettingOption } from "./templates/apply.ts";
+import { withSiteLinks } from "./templates/index.ts";
+import { callSource } from "./mcp-source.ts";
+import { engineMaxResponseBytes } from "../integrations/engine.ts";
+
+export type { AnswerFirstChoice, AnswerFirstState, AnswerFirstStateName, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
+
+type CoreSnapshot = { id: string; v: number; draftEmpty: boolean; synced: boolean; basis: DefaultBasis | null; values: Record<string, string>; timezone: string; currency: string; weekStart?: string; canPublish: boolean };
+
+async function snapshot(ctx: Context): Promise<CoreSnapshot | null> {
+  let a;
+  try {
+    a = await getOntology(ctx, "core", { need: "view" });
+  } catch {
+    return null;
+  }
+  const d = ontologyData(a);
+  return {
+    id: a.id,
+    v: d.v ?? 0,
+    draftEmpty: !(d.draft?.types?.length ?? 0),
+    synced: !!d.publishedHash && d.draftHash === d.publishedHash,
+    basis: d.settings?.defaultBasis ?? null,
+    values: { ...(d.settings?.values ?? {}) },
+    timezone: d.settings?.timezone || "UTC",
+    currency: d.settings?.currency || "USD",
+    ...(d.settings?.weekStart ? { weekStart: d.settings.weekStart } : {}),
+    canPublish: !ctx.apiKeyId && canPublishOf("core", a.permission),
+  };
+}
+
+/** 可以按默认口径（重新）生成：从没发布过、草稿是空的；或仍是没确认的默认本体、草稿没有未发布的改动 */
+const eligible = (c: CoreSnapshot) => (c.v === 0 && c.draftEmpty) || (c.basis?.state === "default" && c.synced);
+
+/** 接好了、能直接取数的平台：数据包能用（集成存在、已发布、动作齐）而且连上了 */
+const connectedUsable = (s: PlatformSource) => platformUsable(s) && !s.problems.some((p) => p.code === "not_connected");
+
+/** 一个平台必填、还没值的设置：能从平台里选的列出候选（只有一个就直接用）；选不了的（没有候选、取不到）让这个平台先不进默认本体 */
+async function resolveSettings(
+  ctx: Context,
+  platform: StandardPlatform,
+  values: Record<string, string>,
+  picks: Record<string, string>,
+  locale: Locale,
+): Promise<{ ok: true } | { ok: false; choice?: AnswerFirstChoice; reason?: string }> {
+  const pack = packOf(platform);
+  for (const s of pack.settings) {
+    if (values[s.key]?.trim()) continue;
+    if (!s.required && !s.from) continue;
+    if (!s.from) {
+      if (s.default !== undefined) values[s.key] = s.default;
+      else if (s.required) return { ok: false, reason: "setting" };
+      continue;
+    }
+    // 可选、能选的设置（例如 Meta 账户币种）通常跟着必填的那一项一起带上（also），这里不单独问
+    if (!s.required) continue;
+    let opts: SettingOption[];
+    try {
+      opts = (await settingOptions(ctx, s.key, values, locale)).options;
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+    const take = (o: SettingOption) => {
+      values[s.key] = o.value;
+      for (const [k, v] of Object.entries(o.also ?? {})) if (!values[k]?.trim()) values[k] = v;
+    };
+    const picked = picks[s.key] ? opts.find((o) => o.value === picks[s.key]) : undefined;
+    if (picked) take(picked);
+    else if (opts.length === 1) take(opts[0]);
+    else if (!opts.length) return { ok: false, reason: "no_options" };
+    else return { ok: false, choice: { key: s.key, platform, label: platformLabel(platform, platform), title: translate(locale, s.title), options: opts } };
+  }
+  return { ok: true };
+}
+
+/** Shopify 店铺的币种（只接了 Shopify、没有广告账户币种时用）：按数据包的店铺来源取一次；取不到 null */
+async function shopCurrency(ctx: Context, fragment: OntologyDef): Promise<string | null> {
+  const shop = fragment.types.find((t) => t.name === "shop");
+  const src = shop?.sources?.[0];
+  if (!src) return null;
+  try {
+    const { integrations } = await platformCandidates(ctx);
+    const integ = [...integrations.values()].find((i) => i.data?.slug === src.integration);
+    if (!integ) return null;
+    const res = await callSource(ctx, integ, src.action, (src.input ?? {}) as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
+    if (!res.ok) return null;
+    const raw = getPointer(res.data, src.items);
+    const rec = Array.isArray(raw) ? raw[0] : raw;
+    const cur = rec ? applyMap(rec, src.map).value.currency : null;
+    return typeof cur === "string" && /^[A-Z]{3}$/.test(cur) ? cur : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 默认本体的定义：各平台数据包片段合并（缺了可选动作的类型不带），加上平台之间的关系（两边都接了才有） */
+async function defaultDefinition(ctx: Context, platforms: StandardPlatform[], values: Record<string, string>, locale: Locale, timezone: string, currency: string): Promise<OntologyDef> {
+  let def = emptyDef();
+  for (const p of platforms) {
+    const r = await applyPackFor(ctx, p, { settings: values, locale, timezone, currency });
+    def = mergeDefs(def, r.fragment);
+  }
+  def = withSiteLinks(def, locale);
+  def.description = translate(locale, msg("按 {platforms} 数据包的默认口径自动生成，接上就能问；确认口径后全团队都按这个算，要定制就在这里接着搭。"), {
+    platforms: platforms.map((p) => platformLabel(p, p)).join(locale === "en" ? ", " : "、"),
+  });
+  return def;
+}
+
+/** 平台按数据包顺序排（Meta → Google Ads → Shopify → GA4 → Ptengine） */
+const ordered = (xs: StandardPlatform[]) => PACKS.map((p) => p.platform).filter((p) => xs.includes(p));
+
+/**
+ * 需要人定的口径（确认提示上列出，按语言写）：平台口径、改口径的数据包设置（Meta 购买转化按哪种）、时区、币种、一周从哪天开始。
+ * 纯函数（测试与界面共用同一份说法）
+ */
+export function basisDecisions(platforms: StandardPlatform[], values: Record<string, string>, o: { timezone: string; currency: string; weekStart?: string }, locale: Locale): BasisDecision[] {
+  const tr = (s: string, p?: Record<string, string>) => translate(locale, s, p);
+  const out: BasisDecision[] = [];
+  const ads = platforms.filter((p) => p === "meta" || p === "google_ads");
+  if (ads.length) out.push({ id: "roas", text: tr(msg("ROAS、转化、花费用平台口径（{platforms} 自己报告的数）"), { platforms: ads.map((p) => platformLabel(p, p)).join(locale === "en" ? ", " : "、") }) });
+  for (const p of platforms)
+    for (const s of packOf(p).settings) {
+      if (!s.metric) continue;
+      const v = values[s.key] ?? s.default;
+      if (!v) continue;
+      out.push({ id: `setting:${s.key}`, text: tr(msg("{setting}：{value}"), { setting: tr(s.title), value: s.words?.[v] ? tr(s.words[v]) : v }) });
+    }
+  if (platforms.includes("shopify")) out.push({ id: "sales", text: tr(msg("销售额按 Shopify 有效订单的实付金额（含运费和税，不含测试单和已取消的单）")) });
+  if (platforms.includes("ptengine")) out.push({ id: "visits", text: tr(msg("网站访问按 Ptengine 统计的访问次数")) });
+  out.push({ id: "timezone", text: tr(msg("日期按 {timezone} 划分"), { timezone: timezoneName(o.timezone, locale) }) });
+  out.push({ id: "currency", text: tr(msg("金额按 {currency} 记"), { currency: o.currency }) });
+  out.push({ id: "week", text: tr(o.weekStart === "sunday" ? msg("一周从周日开始") : msg("一周从周一开始")) });
+  return out;
+}
+
+/** 时区的叫法：Asia/Shanghai →「中国标准时间（Asia/Shanghai）」；取不到时原样 */
+export function timezoneName(tz: string, locale: Locale): string {
+  try {
+    const lang = locale === "en" ? "en-US" : locale === "ja" ? "ja-JP" : "zh-CN";
+    const part = new Intl.DateTimeFormat(lang, { timeZone: tz, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value;
+    return part && part !== tz ? `${part}（${tz}）`.replace("（", locale === "en" ? " (" : "（").replace("）", locale === "en" ? ")" : "）") : tz;
+  } catch {
+    return tz;
+  }
+}
+
+/** 接着问的问题（按接好的平台；点一下就是一句话） */
+export function followUps(platforms: StandardPlatform[], locale: Locale): string[] {
+  const q: string[] = [];
+  if (platforms.some((p) => p === "meta" || p === "google_ads")) q.push(msg("上周哪些活动在亏？"), msg("最近 7 天每天花了多少？"));
+  if (platforms.includes("shopify")) q.push(msg("上周卖了多少，客单价多少？"));
+  if (platforms.includes("ptengine")) q.push(msg("上周网站的访问从哪些来源来？"));
+  return q.slice(0, 3).map((s) => translate(locale, s));
+}
+
+/** 第一个数用哪个指标：广告花费 → 订单金额 → 网站访问次数（默认本体里有的第一个） */
+const FIRST_METRICS = ["spend", "order_total", "site_visits"];
+
+/** 第一个真实的数：昨天，对比前一天。取不到（平台出错、没连上）返回错误说明，不挡别的 */
+export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answer: FirstAnswer | null; error?: string }> {
+  const { loadRuntime } = await import("./runtime.ts");
+  const { computeMetric } = await import("./metrics.ts");
+  try {
+    const rt = await loadRuntime(ctx, { ids: ["core"] });
+    if (!rt.core) return { answer: null };
+    const name = FIRST_METRICS.find((n) => rt.metrics.has(n));
+    if (!name) return { answer: null };
+    const r = await computeMetric(ctx, rt, { metric: name, period: "yesterday", compare: "previous_period", locale });
+    const value = r.total.value ?? null;
+    const previous = r.previous?.total.value ?? null;
+    return {
+      answer: {
+        metric: name,
+        title: r.metric.title,
+        format: r.metric.format,
+        value,
+        ...(r.currency || r.total.currency ? { currency: r.currency ?? r.total.currency } : {}),
+        previous,
+        change: value !== null && previous ? (value - previous) / previous : null,
+        period: r.period,
+        periodLabel: translate(locale, msg("昨天")),
+        provenance: r.provenance,
+        ontologyId: rt.core.id,
+      },
+    };
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    log.warn("先答后建：第一个数没算出来", { err: m });
+    return { answer: null, error: translate(locale, msg("这次没取到数：平台暂时没有响应，稍后刷新，或直接在下面问 Kumi")) };
+  }
+}
+
+/**
+ * 首页「接上就答」的状态；ensure = true 时（能发布公共本体的人打开首页、接好平台之后）该生成就生成。
+ * picks：用户在首屏选的设置（多个广告账户时选的那个）。
+ */
+export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean } = {}): Promise<AnswerFirstState> {
+  const c = await snapshot(ctx);
+  if (!c) return { state: "unavailable", canConfirm: false, platforms: [] };
+  const labelled = (xs: string[]) => ordered(xs as StandardPlatform[]).map((p) => ({ platform: p, label: platformLabel(p, p) }));
+  const withAnswer = async (s: AnswerFirstState, platforms: StandardPlatform[], snap: CoreSnapshot): Promise<AnswerFirstState> => {
+    const decisions = basisDecisions(platforms, { ...snap.values }, { timezone: snap.timezone, currency: snap.currency, weekStart: snap.weekStart }, locale);
+    if (o.answer === false) return { ...s, decisions, questions: followUps(platforms, locale) };
+    const a = await firstAnswer(ctx, locale);
+    return { ...s, decisions, answer: a.answer, ...(a.error ? { answerError: a.error } : {}), questions: followUps(platforms, locale) };
+  };
+  if (c.basis?.state === "confirmed") return { state: "confirmed", canConfirm: c.canPublish, platforms: labelled(c.basis.platforms), ontologyId: c.id };
+  if (c.v > 0 && !c.basis) return { state: "custom", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
+  if (c.v === 0 && !c.draftEmpty) return { state: "building", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
+
+  let created: AnswerFirstState["published"];
+  let choices: AnswerFirstChoice[] = [];
+  let snap = c;
+  if (o.ensure && c.canPublish && eligible(c)) {
+    const r = await ensureDefault(ctx, c, o.picks ?? {}, locale);
+    choices = r.choices;
+    if (r.published) {
+      created = r.published;
+      snap = (await snapshot(ctx)) ?? c;
+    }
+  }
+  if (snap.basis?.state === "default") {
+    const platforms = ordered(snap.basis.platforms as StandardPlatform[]);
+    return withAnswer({ state: "default", canConfirm: snap.canPublish, platforms: labelled(platforms), ...(choices.length ? { choices } : {}), ...(created ? { published: created } : {}), ontologyId: snap.id }, platforms, snap);
+  }
+  if (choices.length) return { state: "choose", canConfirm: c.canPublish, platforms: [], choices, ontologyId: c.id };
+  // 还没生成：有没有接好的平台
+  const sources = await platformSources(ctx, { settings: c.values, locale });
+  const usable = sources.filter(connectedUsable);
+  if (!usable.length) return { state: "no_platform", canConfirm: c.canPublish, platforms: [], ontologyId: c.id };
+  return { state: c.canPublish ? "ready" : "waiting", canConfirm: c.canPublish, platforms: labelled(usable.map((s) => s.platform)), ontologyId: c.id };
+}
+
+/** 生成并发布默认本体（调用方已判断 eligible、能发布）。要人选的设置先返回候选，选好的平台照样先发 */
+async function ensureDefault(ctx: Context, c: CoreSnapshot, picks: Record<string, string>, locale: Locale): Promise<{ choices: AnswerFirstChoice[]; published?: { v: number; created: boolean } }> {
+  const values = { ...c.values };
+  const sources = await platformSources(ctx, { settings: values, locale });
+  const choices: AnswerFirstChoice[] = [];
+  const ready: StandardPlatform[] = [];
+  for (const s of sources.filter(connectedUsable)) {
+    const r = await resolveSettings(ctx, s.platform, values, picks, locale);
+    if (r.ok) ready.push(s.platform);
+    else if (r.choice) choices.push(r.choice);
+    else log.warn("先答后建：平台先不进默认本体", { platform: s.platform, reason: r.reason });
+  }
+  if (!ready.length) return { choices };
+  const platforms = ordered(ready);
+  // 已经是默认本体、平台和设置都没变：不用再发一版
+  if (c.basis?.state === "default" && platforms.join() === ordered(c.basis.platforms as StandardPlatform[]).join() && JSON.stringify(values) === JSON.stringify(c.values)) return { choices };
+  const { storedWorkspaceTimezone, validTimeZone } = await import("../workspace-timezone.ts");
+  // 时区取创建者的（建工作空间时记下的浏览器时区）；公共本体已经改过时区就用它
+  const tz0 = c.timezone !== "UTC" ? c.timezone : ((await storedWorkspaceTimezone(ctx.workspaceId)) ?? "UTC");
+  const timezone = validTimeZone(tz0) ? tz0 : "UTC";
+  let def = await defaultDefinition(ctx, platforms, values, locale, timezone, c.currency);
+  // 币种取平台返回的：广告账户的币种 → Shopify 店铺的币种 → 原来的
+  const currency = values.meta_account_currency?.trim().toUpperCase() || (platforms.includes("shopify") ? await shopCurrency(ctx, def) : null) || c.currency;
+  if (currency !== c.currency) def = await defaultDefinition(ctx, platforms, values, locale, timezone, currency);
+  const settingsChanged = JSON.stringify(values) !== JSON.stringify(c.values) || timezone !== c.timezone || currency !== c.currency;
+  try {
+    if (settingsChanged) await patchOntology(ctx, "core", { settings: { values, timezone, currency } });
+    const { publishDefault } = await import("./publish.ts");
+    const r = await publishDefault(ctx, def, { platforms, expectV: c.v });
+    return { choices, published: { v: r.v, created: c.v === 0 } };
+  } catch (e) {
+    // 并发的另一次已经发了（conflict）、发布检查拦下：照实记日志，状态按库里的给
+    log.warn("先答后建：默认本体没有发布", { err: e instanceof Error ? e.message : String(e), code: (e as { code?: string }).code });
+    return { choices };
+  }
+}
+
+/** 确认默认口径：能发布公共本体的人；只改口径状态（定义不变，版本不变），记审计 */
+export async function confirmDefaultBasis(ctx: Context, locale: Locale): Promise<AnswerFirstState> {
+  await transaction(async () => {
+    const a0 = await getOntology(ctx, "core", { need: "view" });
+    await lockOntology(ctx, a0.id);
+    const a = await getOntology(ctx, "core", { need: "view" });
+    if (ctx.apiKeyId || !canPublishOf("core", a.permission)) fail(403, "只有能发布公共本体的人可以确认口径");
+    const d = ontologyData(a);
+    const basis = d.settings?.defaultBasis;
+    if (!basis || basis.state !== "default") fail(409, "公共本体的口径已经确认过了", undefined, { code: "basis_not_default" });
+    const t = Date.now();
+    await writeOntology(ctx, a, { settings: { ...d.settings, defaultBasis: { ...basis!, state: "confirmed", confirmedAt: t, confirmedBy: ctx.userId, confirmedVia: "confirm" } } }, "edit");
+    await audit(ctx, "ontology.basis.confirm", a.id, { name: a.name, v: d.v, platforms: basis!.platforms });
+  });
+  return answerFirst(ctx, locale, { answer: false });
+}
+
+/** 接好平台之后（OAuth 回调、填好凭据、MCP 授权、Kumi 运行开始前）：该生成就在后台生成，失败只记日志 */
+export async function ensureDefaultQuietly(ctx: Context, locale: Locale = "zh"): Promise<void> {
+  try {
+    const c = await snapshot(ctx);
+    if (!c || !c.canPublish || !eligible(c)) return;
+    await answerFirst(ctx, locale, { ensure: true, answer: false });
+  } catch (e) {
+    log.warn("先答后建：后台生成默认本体失败", { err: e instanceof Error ? e.message : String(e) });
+  }
+}

@@ -121,7 +121,7 @@ export type ApprovalDecision = { approved: boolean; reason: string; alwaysAllow:
 /**
  * 提交审批决策。"以后自动允许"要先调 auto-approve 再调 decision（基线 §1）；auto-approve 成功后安静刷新
  * 一次 bootstrap（M3）：否则前端的 Agent 配置里 autoApprove 还是旧值，之后在编辑器里整份保存会把它覆盖掉。
- * 409：这条审批已经处理或已过期（例如等待超时后被自动拒绝，超时不会发 approval_decided）——移除卡片。
+ * 409：这条审批已经处理或已过期（超时现在会发 approval_decided expired，卡片先换成「已过期」；多个标签页、晚到的点击仍可能 409）——移除卡片并说清没有生效。
  */
 export async function decideApproval(
   deps: {
@@ -141,7 +141,12 @@ export async function decideApproval(
     await deps.post(`/actions/${a.actionId}/decision`, { approved: d.approved, reason: d.reason, ...(d.approved && d.args ? { args: d.args } : {}), ...(d.approved && d.buildScope && a.buildScope ? { scope: "build" } : {}) });
     deps.dismiss(a.actionId);
   } catch (e) {
-    if (statusOf(e) === 409) deps.dismiss(a.actionId);
+    // 409：确认已经过期（或在别处处理过）——你这次的选择没有生效，照实说清，并告诉用户可以重新发起（调研 ③：不静默丢掉）
+    if (statusOf(e) === 409) {
+      deps.dismiss(a.actionId);
+      deps.toastError(t("这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交"));
+      return;
+    }
     deps.toastError(errorMessage(e));
   }
 }

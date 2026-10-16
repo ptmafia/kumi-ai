@@ -795,7 +795,7 @@ try {
     const onboarding = page.locator("[data-home-onboarding]");
     await onboarding.waitFor({ timeout: 15000 });
     const ot = await onboarding.innerText();
-    if (!/先让 Kumi 认识你的业务/.test(ot) || !/新建本体/.test(ot) || !/接入数据/.test(ot)) errors.push(`[N1] 新用户卡不对：${ot.replace(/\s+/g, " ")}`);
+    if (!/接上平台，马上就能问/.test(ot) || !/定制本体/.test(ot) || !/接入数据/.test(ot)) errors.push(`[N1] 新用户卡不对：${ot.replace(/\s+/g, " ")}`);
     await box.fill("帮我搭一个分析投放的本体");
     await allViewports("N01-首页-问Kumi");
     await uenter();

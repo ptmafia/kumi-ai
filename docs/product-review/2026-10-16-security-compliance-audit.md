@@ -485,6 +485,12 @@ API Key ──Bearer──▶ /api/*（Key 角色与成员当前角色取低者�
 9. **什么时候把 Meta / Shopify 转成 Kumi 托管的 OAuth 应用**。一旦转，Meta 的 App Review、Business Verification、数据删除回调、Data Use Checkup，以及 Shopify 三个强制 webhook 和受保护客户数据 Level 2 都要在上架前完成。
 10. **项目许可证**：闭源商业 SaaS 用 MIT（「Kumi contributors」）是否有意；`deepeval` 没声明许可证，需要确认。
 
+**已决定（2026-10-16，用户）**
+- 第 1 条：运行身份换成修改人（复用「接管」），修复进行中。
+- 第 2 条：沙箱出网**先不加白名单**，生产环境再做——记入 [LAUNCH-CHECKLIST §25](../LAUNCH-CHECKLIST.md)。
+- 第 3 条：读到外部内容后**先不让 Solo / 自动执行失效**，生产前再评估——记入 LAUNCH-CHECKLIST §25。
+- 第 4 条：海外区**保留** DeepSeek 等中国上游模型。
+
 ---
 
 ### 附：本轮验证用的临时文件

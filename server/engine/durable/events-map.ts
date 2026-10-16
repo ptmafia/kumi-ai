@@ -33,7 +33,7 @@
 // | message_end（可见条目）      | message_saved { id, role, content, data, runId, createdAt } + 新增 durationMs | 可见条目：pi.user / pi.assistant / pi.tool-result（visibleKinds 可改）；pi.system、pi.reset、kumi.hidden 等不发 |
 // | message_end（pi.compaction） | context_compacted { reason, message }                   | 摘要条目产出 = 压缩完成；reason 取最近一次 compaction_start |
 // | tool_execution_start         | tool_started { callId, name, args }                      | name 经 labelFor 换成可读标签 |
-// | tool_execution_update        | —                                                        | 旧运行时也不转发工具进度 |
+// | tool_execution_update        | —                                                        | 旧运行时也不转发工具进度；取数进度另走 tool_progress（server/ontology/live-progress.ts） |
 // | tool_execution_end           | tool_finished { callId, name, isError, result } + 新增 durationMs | result = 工具结果消息的 { content, details }；没有结果条目（故障 / 孤儿）时 isError=true、content 为空 |
 // | auto_retry_start / _end      | —                                                        | 冲缓冲、停推理；重试的新回答会再来一次 message_start |
 // | deferred_poll                | —                                                        | |
@@ -48,7 +48,7 @@
 //
 // 不在本映射里、仍由各自模块发的事件：run_started / run_finished / run_phase / run_notice（wiring、loop-guard）、
 // approval_required / approval_decided（approval.ts，beforeTool 里）、run_wait（human-wait.ts）、input_required /
-// input_answered（ask_user）、sources_used（[D-3]）、steered（commands.ts）、memory_* / artifact_created / skill_* /
+// input_answered（ask_user）、tool_progress（取数进度，只给界面，server/ontology/live-progress.ts）、sources_used（[D-3]）、steered（commands.ts）、memory_* / artifact_created / skill_* /
 // preview_ready / interrupted_effects / subagent_*（各自工具）。tool_end 时把 actions 行从 approved 推进到终态
 // （旧 events.ts 的副作用）改在 afterTool 钩子做，不在这里。子 Agent 工具事件转发到顶层运行（旧 forward 参数）由 wiring
 // 对子会话的映射结果加前缀后另写一份。

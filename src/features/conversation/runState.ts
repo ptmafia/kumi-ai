@@ -14,6 +14,7 @@ import { TASK_TITLE_EVENT, parseAutoTaskTitle, type AutoTaskTitle } from "../../
 import type { ErrorKind, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
+import { TOOL_PROGRESS_EVENT, parseToolProgress } from "../../../shared/live-progress";
 
 export type RunEvent = { id: number; type: string; data: any; createdAt: number };
 
@@ -274,6 +275,13 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         ...s,
         tools: { ...s.tools, [d.callId]: { callId: d.callId, name: d.name, args: d.args, status: "running", startedAt: e.createdAt || Date.now() } },
       };
+    case TOOL_PROGRESS_EVENT: {
+      // 取数进度（只给界面）：记在还在跑的那一步上；已经结束的（事件晚到、重放）不再改
+      const p = parseToolProgress(d);
+      const tool = p ? s.tools[p.callId] : undefined;
+      if (!p || !tool || tool.status !== "running") return s;
+      return { ...s, tools: { ...s.tools, [p.callId]: { ...tool, progress: { items: p.items, at: e.createdAt || Date.now() } } } };
+    }
     case "tool_finished": {
       const prev = s.tools[d.callId];
       return {

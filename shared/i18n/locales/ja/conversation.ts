@@ -763,5 +763,14 @@ const dict: Record<string, string> = {
   "要不要改成按全店算？": "ストア全体で計算し直しますか？",
   "不按主推，算全店": "注力商品ではなくストア全体",
   "不按主推的那件，按全店重新算": "注力商品だけでなく、ストア全体で計算し直して",
+  // 长时间取数的分步进度（toolProgress.ts）
+  "正在从 {platform} 取数…": "{platform} からデータを取得中…",
+  "正在从 {platform} 取数 · 已取 {done}/{total} 段": "{platform} からデータを取得中 · {done}/{total} 区間取得済み",
+  "{platform} 限流，等 {seconds} 秒后继续": "{platform} のレート制限中。{seconds} 秒後に再開します",
+  "数据量大，拆小了再取（第 {n} 次）": "データ量が多いため、分割して取得し直しています（{n} 回目）",
+  "从 {platform} 读 1 件商品的库存": "{platform} から 1 件の商品の在庫を読み込み中",
+  "从 {platform} 读 {count} 件商品的库存": "{platform} から {count} 件の商品の在庫を読み込み中",
+  "{platform} 限流，稍后继续": "{platform} のレート制限中。まもなく再開します",
+  "数据量大，拆小了再取": "データ量が多いため、分割して取得し直しています",
 };
 export default dict;

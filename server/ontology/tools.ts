@@ -30,6 +30,8 @@ import { computeMetric, contextFilters, declaredDimension, dimensionTitle, findM
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
+import { withLiveProgress } from "./live-progress.ts";
+import { TOOL_PROGRESS_EVENT, type LiveProgressItem } from "../../shared/live-progress.ts";
 import { fetchLive, LIVE_MAX_ROWS, partialWarning, type LiveFailed, type LiveNext, type LiveSourceReport, type LiveStop } from "./live.ts";
 import { attachOwners, memberNames, ownerNameText, ownerWhereByName } from "./owners.ts";
 import { countObjects, queryObjects } from "./objects.ts";
@@ -193,6 +195,16 @@ function typeOrFail(rt: OntologyRuntime, name: string) {
   const t = k ? rt.types.get(k) : undefined;
   if (!t) fail(400, "没有对象类型「{type}」（可以用：{types}）", { type: String(name).slice(0, 80), types: [...rt.types.keys()].join(", ") }, { code: "unknown_type" });
   return t!;
+}
+
+/**
+ * 这次工具调用的分步进度往哪推：运行事件 tool_progress { callId, items }（只给界面，不进模型上下文、不进工具结果）。
+ * 没有运行号（基准评估、单测直接调）时不推
+ */
+async function progressSend(tc: ToolContext, callId: string): Promise<((items: LiveProgressItem[]) => void) | null> {
+  if (!tc.runId || !tc.ctx?.workspaceId || !callId) return null;
+  const { emit } = await import("../runtime.ts");
+  return (items) => emit(tc.ctx, tc.runId, TOOL_PROGRESS_EVENT, { callId, items });
 }
 
 const modeOf = (t: ObjectTypeDef) => (t.origin === "source" ? "live" : "stored");
@@ -1221,7 +1233,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "notes 是这个口径的注意事项，回答时照做。",
     parameters: withOntology(queryParams),
     executionMode: "sequential",
-    async execute(_id, params, _u, toolContext, _inv, context) {
+    async execute(callId, params, _u, toolContext, _inv, context) {
       const picked = await pickedScope(toolContext, context, (params as { ontology?: string }).ontology, params.type);
       const scoped = picked?.rt;
       const base = scoped ?? toolContext.ontology;
@@ -1233,7 +1245,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const scene = sceneGate(toolContext, picked.entry.id, inputs.questions, inputs.lang);
         if (scene) return kit.textResult(scene);
       }
-      return span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
+      // 实时取数的分步进度只给界面（运行事件 tool_progress，live-progress.ts）：结果文字不变
+      return withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "query_objects", type: t!.name, mode: modeOf(t!) }, async (s) => {
         const started = Date.now();
         let out;
         try {
@@ -1244,7 +1257,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         s.setAttributes({ rows: (out!.rows as unknown[]).length, ms: Date.now() - started });
         noteUse(toolContext, r, picked, t!.ontologyId, [`type:${t!.title}`]);
         return kit.textResult(out);
-      });
+      }));
     },
   } as KumiTool<ToolContext, typeof queryParams, Record<string, never>> as never);
 
@@ -1261,7 +1274,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
       "排名问题（「上周 ROAS 最差的 3 个活动」）用 order + limit（{ order: \"asc\", limit: 3 }）：rows 是排好序的前 N 个（带 rank），卡片 $ref 引用这些行，这 N 个的合计用 topTotal（#/topTotal/value），不要自己加。",
     parameters: withOntology(metricParams),
     executionMode: "sequential",
-    async execute(_id, params, _u, toolContext, _inv, context) {
+    async execute(callId, params, _u, toolContext, _inv, context) {
       const picked = await pickedScope(toolContext, context, (params as { ontology?: string }).ontology, params.metric);
       const scoped = picked?.rt;
       const base = scoped ?? toolContext.ontology;
@@ -1306,7 +1319,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           basisTrust = gate && "trust" in gate ? gate.trust : undefined;
         }
       }
-      return span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
+      // 实时取数的分步进度只给界面（运行事件 tool_progress，live-progress.ts）：结果文字、details 都不变
+      return withLiveProgress(await progressSend(toolContext, callId), () => span(context, { tool: "compute_metric", metric: params.metric }, async (s) => {
         const started = Date.now();
         let out: Awaited<ReturnType<typeof metricResult>>;
         const trace = newMetricTrace();
@@ -1358,7 +1372,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }
         return trust ? ({ ...result, details: trust } as unknown as typeof result) : result;
-      });
+      }));
     },
   } as KumiTool<ToolContext, typeof metricParams, Record<string, never>> as never);
 

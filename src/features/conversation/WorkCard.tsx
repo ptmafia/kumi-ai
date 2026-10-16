@@ -9,6 +9,8 @@
  * - 失败分轻重（workLayout.failureOutcomes）：中途失败、Kumi 已经重试 / 换了做法 / 还在处理的，右侧写「没成功，已重试」这类中性小字，
  *   详情里的原因也不用错误色；只有运行结束时仍没做成的才用错误色、计入「N 个失败」。
  * - 相邻的同一种步骤合成一行「构建应用 ×3」，右侧「共 N 秒」，点开是每一次（workLayout.mergeRows / groupSteps）。
+ * - 长时间取数（指标、明细）：进行中这一步下面一行小字实时写它在做什么（「正在从 Meta 取数 · 已取 3/8 段 · 12 秒」「Meta 限流，等 5 秒后继续」，
+ *   toolProgress.ts）；读屏只在「在做什么」变了时播一句（aria-live polite）。这一步结束后这一行消失，照常显示结果。
  * 不加新的动效：高度直接切换、内容淡入（Collapse，减少动态效果时直接切换）；运行中唯一在动的仍是署名头像的呼吸。
  */
 import { createContext, memo, useContext, useId, useState, type ReactNode } from "react";
@@ -23,7 +25,8 @@ import { formatElapsed, workingMs, type RunActivity } from "./runActivity";
 import { useNow } from "./RunStatus";
 import { groupSteps, workLayout, workStepNumber, type FailureOutcome, type WorkCardModel, type WorkRow } from "./workLayout";
 import { formatDuration, formatTokens } from "@/lib/format";
-import type { Step, StepStatus } from "./types";
+import type { Step, StepProgress, StepStatus } from "./types";
+import { announceText, progressText } from "./toolProgress";
 import { isSubtaskStep, subtaskDegradedText, type SubtaskStepDetails } from "./subtaskSteps";
 import { isSubtaskDetails, SUBTASK_TOOL } from "../../../shared/subtasks";
 import { totalTokens } from "../../../shared/billing/credits";
@@ -131,6 +134,7 @@ function Line({
   detail,
   attrs,
   queued,
+  progress,
   defaultOpen = false,
 }: {
   text: ReactNode;
@@ -144,6 +148,8 @@ function Line({
   detail: (() => ReactNode) | null;
   attrs: Record<string, string | undefined>;
   queued?: boolean;
+  /** 进行中这一步的取数进度：文字下面一行小字，每秒走 */
+  progress?: StepProgress;
   /** 一开始就展开（「同时做 N 件事」在做的时候直接看到每件的进度） */
   defaultOpen?: boolean;
 }) {
@@ -161,6 +167,7 @@ function Line({
             </span>
           )}
         </span>
+        {progress && <ProgressText progress={progress} />}
         {notes?.map((n) => (
           <span key={n} data-work-note className="text-caption text-ink-4">
             {serverText(n)}
@@ -191,6 +198,7 @@ function Line({
       ) : (
         <div className={cls}>{body}</div>
       )}
+      {progress && <ProgressAnnounce progress={progress} />}
       {detail && open && (
         <div id={id} data-work-detail className="mb-1 mt-1 flex min-w-0 flex-col gap-1.5 pl-3">
           {detail()}
@@ -199,6 +207,29 @@ function Line({
     </li>
   );
 }
+
+/** 进行中这一步的取数进度（看得见的一行，每秒走：等待是否已过、这一步已用的时间） */
+function ProgressText({ progress }: { progress: StepProgress }) {
+  const now = useNow(true, progress.since);
+  return (
+    <span data-work-progress className="min-w-0 break-words text-caption tabular-nums text-ink-4">
+      {progressText(progress, now)}
+    </span>
+  );
+}
+
+/** 读屏：只在「在做什么」变了时播一句（段数、秒数变化不播），不打断正在读的内容 */
+function ProgressAnnounce({ progress }: { progress: StepProgress }) {
+  const now = useNow(true, progress.since);
+  return (
+    <span data-work-progress-live className="sr-only" aria-live="polite" aria-atomic="true">
+      {announceText(progress, now)}
+    </span>
+  );
+}
+
+/** 一组步骤里还在跑、带取数进度的那一步的进度 */
+const runningProgress = (steps: readonly Step[]): StepProgress | undefined => steps.find((s) => s.status === "running" && s.progress)?.progress;
 
 /** 一个工具步骤（没有过程话的那一行，或过程话下面的某一步）：步骤的人话标签；点开是原来的步骤详情，子步骤（子 Agent）接着串在下面 */
 function ToolLine({ step, current = false, notes, showModel }: { step: Step; current?: boolean; notes?: readonly string[]; showModel: boolean }) {
@@ -223,6 +254,7 @@ function ToolLine({ step, current = false, notes, showModel }: { step: Step; cur
         durationMs={step.durationMs}
         notes={notes}
         queued={step.queued}
+        progress={step.status === "running" ? step.progress : undefined}
         defaultOpen={step.toolName === SUBTASK_TOOL && (step.status === "running" || step.status === "awaiting")}
         attrs={{ "data-work-step": step.id, ...(step.toolName === SUBTASK_TOOL ? { "data-work-subtasks": String(step.children.length) } : isSubtaskStep(step) ? { "data-work-subtask": step.name } : {}) }}
         detail={() =>
@@ -317,6 +349,7 @@ function MergedLine({ id, steps, current = false, notes, raw, showModel, status 
       durationMs={d.length ? d.reduce((a, b) => a + b, 0) : undefined}
       total
       notes={notes}
+      progress={runningProgress(steps)}
       attrs={{ "data-work-row": id, "data-work-merged": String(steps.length), "data-step-group-ids": steps.map((s) => s.id).join(" ") }}
       detail={() => (
         <>
@@ -350,6 +383,7 @@ function SentenceLine({ row, current, showModel }: { row: WorkRow; current: bool
       current={current}
       durationMs={row.durationMs}
       notes={row.notes}
+      progress={runningProgress(row.steps)}
       attrs={{ "data-work-row": row.id, "data-step-group-ids": row.steps.map((s) => s.id).join(" ") || undefined }}
       detail={
         row.steps.length

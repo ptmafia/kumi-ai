@@ -11,7 +11,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { SessionActionItems, useSessionActions } from "@/app/sessionActions";
 import { go } from "@/app/useRoute";
 import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
-import { liveWorkStatus } from "@/features/conversation/WorkCard";
+import { LiveAnnounceContext, liveWorkStatus } from "@/features/conversation/WorkCard";
+import { LiveStripSlot } from "./LiveStrip";
 import { HistorySkeleton } from "./HistorySkeleton";
 import { useMarkRead } from "@/app/unread";
 import { ArtifactSplit, type OpenArtifact } from "./ArtifactSplit";
@@ -55,6 +56,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
   /** 会话也是资产：分享给成员查看或一起继续 */
   const [sharing, setSharing] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  // 底部「正在做」细条在显示：取数进度由它播，工作卡片里不重复播（LiveStrip.tsx）
+  const [stripShown, setStripShown] = useState(false);
   const actions = useSessionActions({ data, refresh, currentSessionId: sessionId, onChanged: (id, p) => id === sessionId && c.patchSession(p) });
   // M9：稳定引用，资产分栏的 Esc 监听不随每个流式 token 重新注册
   // 关掉分栏后焦点回到打开它的那个按钮（「打开预览」、资产卡片），不落到 <body>（docs/ui-patterns.md「焦点」）
@@ -189,6 +192,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
           <OlderMessages root={scrollEl} history={c.history} onLoad={c.loadOlder} firstId={c.live.messages[0]?.id ?? null} />
           <AppViewEnvContext.Provider value={appEnv}>
           <StepWaitingForContext.Provider value={c.approvalWaitingFor}>
+          <LiveAnnounceContext.Provider value={stripShown}>
           <Transcript
             variant="page"
             {...c.transcript}
@@ -200,6 +204,7 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             starters={emptySessionStarters(c.agent, { canEdit, archived: !!session.archived })}
             onStarter={c.setDraft}
           />
+          </LiveAnnounceContext.Provider>
           </StepWaitingForContext.Provider>
           </AppViewEnvContext.Provider>
         </div>
@@ -208,6 +213,8 @@ export function ConversationPage({ data, sessionId, refresh }: { data: Bootstrap
             <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={responder ?? c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
             {canEdit && <QueuePanel items={live.queue} onCancel={c.cancelQueued} waitingOnYou={c.myAwaiting > 0} />}
             <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
+            {/* 正在跑的那一步滚出视野时：输入框正上方一条「正在做」，点了跳过去（「回到最新」在输入框底栏里，不重叠） */}
+            <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
             {creditsOut && canEdit && !live.running && <CreditsBar owner={data.workspace.role === "owner"} />}
             {/* Kumi 的会话、Kumi 会落到演示模型：输入框上方说清楚（与首页同一条） */}
             {canEdit && !!c.agent && c.agent.id === data.assistant?.agentId && <NoModelBanner data={data} refresh={refresh} className="mb-2" />}

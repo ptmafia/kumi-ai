@@ -61,6 +61,7 @@ import type { Turn as TurnT } from "./types";
 import type { SourceRef } from "../../../shared/sources";
 import { withSubagentUsage } from "../../../shared/run-usage.ts";
 import { parseAutoTaskTitle } from "../../../shared/auto-task-title";
+import type { FastAnswerInfo } from "../../../shared/fast-answer";
 import type { TaskTitle } from "../../../shared/final-answer";
 import { autoTaskText } from "./autoTask";
 
@@ -650,6 +651,7 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     if (!ls?.items.length) return undefined;
     return (turn.runId ? turn.runId === ls.runId : turn === turns.at(-1)) ? ls.items : undefined;
   };
+  const liveFastOf = (runId: string) => live.liveFast[runId] ?? null;
   const runInfo = (turn: TurnT): TurnRunInfo | undefined => {
     const r = turn.runId ? runAgents.get(turn.runId) : undefined;
     // 运行行还没回来（刚发出）：只带出处
@@ -661,7 +663,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
     // 出处（「用到：」）：正在跑的这次用事件里的，跑完的用会话详情里的 runs[].sources
     const live = liveSourcesFor(turn);
     const sources = live ?? (r as { sources?: SourceRef[] }).sources;
-    return { status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
+    // 快速通道（shared/fast-answer.ts）：跑完的从会话详情 runs[].fast，正在跑 / 刚跑完的从 fast_answer 事件
+    // （服务端已按 parseFastAnswer 整理过；原样用，同一份对象，TurnView 的 memo 不被打破）
+    const fast = (r as { fast?: FastAnswerInfo }).fast ?? liveFastOf(r.id);
+    return { ...(fast ? { fast } : {}), status: r.status, durationMs: r.finishedAt ? Math.max(0, r.finishedAt - r.createdAt - (r.waitedMs ?? 0)) : null, reasoningMs: r.reasoningMs ?? 0, waitedMs: r.waitedMs ?? 0, ...(r.guard ? { guard: r.guard } : {}), ...((c) => (c > 0 ? { credits: c } : {}))(withSubagentUsage(r).credits), ...(sources?.length ? { sources } : {}) };
   };
   const bylineOf = (turn: TurnT) => {
     const run = turn.runId ? runAgents.get(turn.runId) : undefined;

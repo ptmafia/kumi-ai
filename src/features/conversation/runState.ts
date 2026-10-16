@@ -11,6 +11,7 @@ import { splitUserContent, type ReferenceRef } from "../../../shared/references"
 import type { ChatMessage } from "../../../shared/types";
 import { parseSources, type SourceRef } from "../../../shared/sources";
 import { TASK_TITLE_EVENT, parseAutoTaskTitle, type AutoTaskTitle } from "../../../shared/auto-task-title";
+import { FAST_ANSWER_EVENT, parseFastAnswer, type FastAnswerInfo } from "../../../shared/fast-answer";
 import type { ErrorKind, LiveNotice, LiveSubtask, LiveTool, PendingApproval, PendingQuestion, QueuedItem } from "./types";
 import { joinList, locale, t } from "@/lib/i18n";
 import { isHiddenMessage } from "./messageMeta";
@@ -91,6 +92,8 @@ export type LiveState = {
   liveSources: { runId: string | null; items: SourceRef[] } | null;
   /** 本页面实时收到的任务标题兜底（task_title 事件，模型没调 set_task_title 时服务端按用户请求给的）：runId → 标题结构 */
   liveTasks: Record<string, AutoTaskTitle>;
+  /** 本页面实时收到的快速通道记录（fast_answer 事件：首张卡片的时间、回答下面的下一步）：runId → 记录 */
+  liveFast: Record<string, FastAnswerInfo>;
   /** 这次运行里临时子任务（run_subtasks）的开始 / 结束：子运行号 → 状态（model.ts 画「同时做 N 件事」下面的每一行） */
   subtasks: Record<string, LiveSubtask>;
   /** 排队中（名额满了，server/engine/run-queue.ts）：前面还有几个、从什么时候开始排；开始（run_started）或结束后为 null */
@@ -151,6 +154,7 @@ export const initialLive = (messages: ChatMessage[], runId: string | null): Live
   replay: !!runId,
   liveSources: null,
   liveTasks: {},
+  liveFast: {},
   subtasks: {},
   queued: null,
 });
@@ -346,6 +350,10 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
     case TASK_TITLE_EVENT: {
       const auto = parseAutoTaskTitle(d);
       return auto && s.runId ? { ...s, liveTasks: { ...s.liveTasks, [s.runId]: auto } } : s;
+    }
+    case FAST_ANSWER_EVENT: {
+      const fast = parseFastAnswer(d);
+      return fast && s.runId ? { ...s, liveFast: { ...s.liveFast, [s.runId]: fast } } : s;
     }
     case "queue_updated":
       return { ...s, queue: Array.isArray(d.items) ? (d.items as QueuedItem[]) : [] };

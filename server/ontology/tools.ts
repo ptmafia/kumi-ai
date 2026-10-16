@@ -40,6 +40,7 @@ import { metricNotes, periodMismatchNote, queryNotes } from "./notes.ts";
 import { basisGate, basisInputs, basisLang } from "./basis.ts";
 import { sceneGate } from "./scene-ask.ts";
 import { noteComputed } from "./grounding.ts";
+import { noteFastResult } from "../engine/fast-answer.ts";
 import { questionThresholds, valueRanking } from "../../shared/ontology/count-claims.ts";
 import { displayName, glossaryFor, translateTerms, type TermLang } from "../../shared/ontology/term-dictionary.ts";
 import type { ToolContext } from "../engine/tools.ts";
@@ -1465,6 +1466,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         if (basisNote) out!.answerNotes.unshift(basisNote);
         // 记下这次运行算出的数：回答结束时核对多口径数字（server/ontology/grounding.ts，门槛 B08）
         noteComputed(toolContext.runId, out!);
+        // 单指标问数的快速通道按这次结果出卡片（server/engine/fast-answer.ts；只认它自己给出的那次调用）
+        noteFastResult(toolContext.runId, callId, out!);
         // 实时查询：回答与卡片写明取数时间（门槛 B07，按用户的时区）
         const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
         if (fetched) {

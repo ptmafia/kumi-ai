@@ -109,6 +109,7 @@ import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
 import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
+import { fastPrefill, noteRunOutput, planFastAnswer } from "../fast-answer.ts";
 
 const cc = BACKGROUND_CONTEXT;
 const warn = (what: string, e: unknown) => console.warn(`[durable-run] ${what}：` + (e instanceof Error ? e.message : String(e)));
@@ -535,6 +536,8 @@ async function deliver(sessionId: string, runId: string, events: KumiRunEvent[])
       void toolSpan({ workspaceId, runId }, ev.data, sessionId, taskLookup).catch((e) => warn("记工具调用失败", e));
     }
     if (ev.type === "context_compacted") void compactionSpan(sessionId, taskLookup).catch((e) => warn("记压缩失败", e));
+    // 首张卡片 / 首段文字的时刻（运行速度 span）；快速通道的卡片显示出来时发 fast_answer
+    noteRunOutput(workspaceId, runId, ev as never);
     if (ev.type === "queue_updated") {
       lastInbox.set(runId, (ev.data.items as { entryId: string; kind: string; text: string }[]) ?? []);
       emitQueue(workspaceId, runId);
@@ -1120,6 +1123,9 @@ async function driveOnSession(o: DurableRunInput, s: HostedSession, provider: Re
       }
     } else {
       await beforeMainSubmit?.(runId);
+      // 单指标问数的快速通道（server/engine/fast-answer.ts）：认出来就让 provider 层代答头两轮（compute_metric → show_card），之后照常交给模型
+      const fast = await startupStep("fastAnswer", () => planFastAnswer(rec, o.content, new Set(initial.map((t) => t.name))));
+      if (fast) wm.params.patch(providerSid, { prefill: fastPrefill(fast) });
       const sub = await startupStep("submit", () => s.submit({ content: o.content as never, runId, requestId }, prelude)).catch((e) => {
         markPlaced(false);
         throw e;

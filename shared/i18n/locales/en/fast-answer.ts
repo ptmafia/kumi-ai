@@ -1,0 +1,27 @@
+// 英文：单指标问数快速通道（shared/fast-answer.ts、server/engine/fast-answer.ts、回答下面的下一步）的译文。
+const dict: Record<string, string> = {
+  "fast-period::最近 {n} 天": "the last {n} days",
+  "fast-period::今天": "today",
+  "fast-period::昨天": "yesterday",
+  "fast-period::本周": "this week",
+  "fast-period::上周": "last week",
+  "fast-period::本月": "this month",
+  "fast-period::上个月": "last month",
+  "fast-period::前天": "the day before",
+  "fast-period::上上周": "the week before",
+  "fast-period::上上个月": "the month before",
+  "fast-period::再往前 {n} 天": "the {n} days before",
+  "{filter} {metric}": "{filter} {metric}",
+  "按{dim}拆开": "Break down by {dim}",
+  "把{period}的{metric}按{dim}拆开看看": "Break down {metric} for {period} by {dim}",
+  "最近 7 天的走势": "Last 7 days trend",
+  "最近 7 天每天的{metric}": "Daily {metric} for the last 7 days",
+  "每天的走势": "Daily trend",
+  "{period}每天的{metric}": "Daily {metric} for {period}",
+  "和目标比": "Compare with target",
+  "{period}的{metric}和目标比怎么样": "How does {metric} for {period} compare with the target?",
+  "和{prev}比": "Compare with {prev}",
+  "{period}的{metric}和{prev}比怎么样": "How does {metric} for {period} compare with {prev}?",
+  "接着可以问": "Ask next",
+};
+export default dict;

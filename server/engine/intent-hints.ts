@@ -16,6 +16,7 @@ import { splitUserContent } from "../../shared/references.ts";
 import { assetHints } from "./workspace-assets.ts";
 import { automationHintPlan } from "../../shared/automation-intent.ts";
 import { SUBTASK_TOOL, subtaskIntent, subtaskIntentHint } from "../../shared/subtasks.ts";
+import { fastHint, fastPlanOf } from "./fast-answer.ts";
 
 const ASK_TITLE: Record<TermLang, string> = { zh: "先确认一下", en: "A quick check first", ja: "先に確認させてください" };
 
@@ -129,6 +130,9 @@ export async function kumiTurnHintBody(runId: string, text: string): Promise<str
   // 几件相互独立、每件都要多步做的事（「分别分析 Meta、Google、Shopify 上周表现再出总复盘」，shared/subtasks.ts）：提示用 run_subtasks 同时做
   const sub = kumi && tc.labels.has(SUBTASK_TOOL) ? subtaskIntent(userText) : null;
   parts.push(...intentHintsByPriority({ build, automation: plan.automation, subtask: sub ? subtaskIntentHint(sub) : null }));
+  // 单指标问数的快速通道：头两轮由系统代答（server/engine/fast-answer.ts），说明一下、接着直接写简短说明
+  const fast = fastPlanOf(runId);
+  if (fast) parts.push(fastHint(fast));
   return parts.length ? parts.join("\n") : null;
 }
 

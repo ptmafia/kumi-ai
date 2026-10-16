@@ -144,7 +144,11 @@ export type LoopGuardState = {
   /** 出处池（这次请求的上下文里全部工具结果与用户说的话里的数；transform_context 时算好，核对正文数字用） */
   numbers?: { pool: number[]; heads: number[]; tools: number };
   /** 正文数字找不到出处，补过一轮重写（单独一次，不占 toolNudged 的那一次） */
-  groundNudged?: boolean;
+  groundNudged?: 1 | 2;
+  /** 正文数字的重写已经提醒过的那几个数（重写稿里又冒出别的找不到出处的数时，再给一次） */
+  groundRaws?: string[];
+  /** 刚补了一轮重写：被重写替换掉的那段（它的 message_saved 晚到时不再算进回答） */
+  rewriteOf?: string;
   /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
   answerTexts?: string[];
 };
@@ -660,11 +664,18 @@ function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; too
       got = entry ? numberPool([entry]) : { pool: [], heads: [], tools: 0 };
       poolCache.set(m, got);
     }
-    pool.push(...got.pool);
-    heads.push(...got.heads);
+    for (const x of got.pool) pool.push(x);
+    for (const x of got.heads) heads.push(x);
     tools += got.tools;
   }
   return { pool, heads, tools };
+}
+
+/** 正文数字的重写最多两次：第二次只在重写稿里冒出了上次没提醒过的数时（重写时又算错了一个差额，真实复测 r7 q7） */
+function groundAllowed(st: LoopGuardState, raws: string[]): boolean {
+  if (!raws.length) return false;
+  if (!st.groundNudged) return true;
+  return st.groundNudged === 1 && raws.some((r) => !st.groundRaws?.includes(r));
 }
 
 /** 正文里明显没有出处的数（shared/cards/text-grounding.ts）；这次没取过数时不判断 */
@@ -758,9 +769,10 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 别的重写提醒已经用过（每次运行一次）：正文数字的出处还能单独再提醒一次——这是最后一道核对（真实复测 r5 q4b：卡片核对的提醒用掉之后，
   // 重写的回答里仍是自己加总的数）
   if (st.askNudged || st.toolNudged) {
-    if (st.groundNudged || !canWrapUp(rec) || hasToolMarkup(text)) return null;
+    if (!canWrapUp(rec) || hasToolMarkup(text)) return null;
     const raws = ungroundedOfRun(rec, [...(st.answerTexts ?? []), text].join("\n"));
-    if (!raws.length) return null;
+    if (!groundAllowed(st, raws)) return null;
+    st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...raws])];
     const lang0 = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
     return { kind: "ungrounded", content: groundReminder(lang0, raws) };
   }
@@ -786,7 +798,10 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
   // 正文里的数在这次（含之前几轮）的工具结果里找不到出处，也不是简单换算得到的（自己加总明细、估算、沿用往期对话里的数）
-  else if ((ungrounded = ungroundedOfRun(rec, answer)).length) kind = "ungrounded";
+  else if (groundAllowed(st, (ungrounded = ungroundedOfRun(rec, answer)))) {
+    kind = "ungrounded";
+    st.groundRaws = [...new Set([...(st.groundRaws ?? []), ...ungrounded])];
+  }
   // 核对的是用户看得到的文字（shared/human-text.ts：步骤标记、思考、调用标记界面本来就不显示，不为它们重写整段）
   else if (implementationLeaks(humanText(answer), { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
@@ -833,16 +848,28 @@ export function noteAnswerMessage(rec: RunRecord, role: string | undefined, m: {
   const st = guardOf(rec);
   if (role === "assistant") {
     const text = assistantText(m);
+    // 被重写替换掉的那段（隐藏了）不算回答
+    if (st.rewriteOf && text.trim() === st.rewriteOf) return;
     if (text.trim()) st.answerTexts = [...(st.answerTexts ?? []), text];
   // 展示 / 提问 / 收尾 / 任务标题（PRESENT_TOOLS）的结果不打断：与界面的工作卡片、记忆整理的「最终回答」同一口径（shared/final-answer.ts）
   } else if (!(role === "toolResult" && m?.toolName && !isFetchTool(m.toolName))) st.answerTexts = [];
 }
 
-/** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice */
-export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
+/** 重写整段回答的提醒（重写稿替换被提醒的那段） */
+const REWRITE_KINDS = new Set<AskNudge["kind"]>(["grounding", "copyRule", "cardText", "leak", "count", "total", "phantomCard", "confirmedCard", "ungrounded"]);
+
+/** 提醒已经排上：记进运行保护状态（每次运行合计最多一次）、计数、发 run_notice。answer：被提醒的那条回答（重写类提醒用来认出被替换的那段） */
+export function markNudged(rec: RunRecord, kind: AskNudge["kind"], answer?: unknown): void {
   const st = guardOf(rec);
+  // 重写整段回答：从上次取数之后写的几段都被替换（会话里藏起来，durable/read.ts supersededEntries）。提醒本身不作为消息保存、不经过
+  // noteAnswerMessage，在这里清掉——不然藏起来的那几段还算在回答里（真实复测 r7 q7：正文数字的重写名额用在了已经被藏起来的
+  // 「上周同期 58,152.71」上，重写稿里新写错的差额 694.77 就没人再管了）
+  if (REWRITE_KINDS.has(kind)) {
+    st.answerTexts = [];
+    st.rewriteOf = assistantText(answer as never).trim() || undefined;
+  }
   if (kind === "ask") st.askNudged = true;
-  else if (kind === "ungrounded") st.groundNudged = true;
+  else if (kind === "ungrounded") st.groundNudged = st.groundNudged ? 2 : 1;
   else st.toolNudged = kind;
   inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? "tool_nudge" : "swallowed_nudge" });
   notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);

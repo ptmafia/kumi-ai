@@ -501,3 +501,55 @@ test("真实复测 r6 q9：compute_metric 的说明写明按对象维度分组�
   await app.waitRun(r.body.runId);
   assert.match(desc, /同名的不同颜色、不同款在本体里是不同的对象，按对象维度分组就是逐个颜色、逐件看，不要说本体不能按颜色拆/);
 });
+
+// ---------------------------------------------------------------- 真实复测 r7
+test("真实复测 r7 q4b：计数类指标按商品分组、筛选里列明了是哪几件——范围内没有记录的那几件也给一行 0；全店分组时不补", async () => {
+  const { objectId } = await import("../shared/ontology/ids.ts");
+  const rt = await loadRuntime(ctx, { ids: [coreId] });
+  const oids = ["boots-reginapro-black", "boots-reginapro-blackrubyred", "boots-reginapro-brown", "boots-reginapro-richgreygreen"].map((h) => objectId(ws, "product", h));
+  invalidateLiveCache(ws);
+  const out = await computeMetric(ctx, rt, { metric: "out_of_stock_variants", period: "today", groupBy: ["product"], filters: { product: { in: oids } } });
+  const byHandle = Object.fromEntries(out.rows.map((x) => [String((x.group.product as { title: string }).title).match(/boots-[a-z-]+/)?.[0], x.value]));
+  // 黑色、黑红、棕色都没有缺货款：照样各有一行 0；草稿那件的款式不算（指标只算在售的），也是 0
+  assert.deepEqual(byHandle, { "boots-reginapro-black": 0, "boots-reginapro-blackrubyred": 0, "boots-reginapro-brown": 0, "boots-reginapro-richgreygreen": 0 });
+  invalidateLiveCache(ws);
+  const stock = await computeMetric(ctx, rt, { metric: "stock_units", period: "today", groupBy: ["product"], filters: { product: { in: oids } } });
+  assert.equal(stock.rows.length, 4, "求和类同样补：草稿那件 0");
+  assert.equal(stock.rows.find((x) => /richgreygreen/.test(String((x.group.product as { title: string }).title)))?.value, 0);
+  // 全店分组（没有列明对象）：不给每件商品补 0 行
+  invalidateLiveCache(ws);
+  const all = await computeMetric(ctx, rt, { metric: "out_of_stock_variants", period: "today", groupBy: ["product"] });
+  assert.ok(all.rows.every((x) => (x.value ?? 0) > 0), JSON.stringify(all.rows.map((x) => x.value)));
+});
+
+test("真实复测 r7 q7：正文数字的重写后又冒出新的找不到出处的数——再给一次重写；同样的数不再提醒", async () => {
+  const seenUser: string[] = [];
+  let n = 0;
+  model.setScript("trust-model", (i: ScriptInput) => {
+    seenUser.push(i.lastUser);
+    if (/找不到出处/.test(i.lastUser)) return { text: ++n === 1 ? "黑色 2,583 件，黑红 1,350 件（可售库存 · 自有口径 v1）。" : "黑色 2,583 件，黑红 1,341 件（可售库存 · 自有口径 v1）。" };
+    if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "stock_units", period: "today", groupBy: ["product"], filters: { handle: { in: ["boots-reginapro-black", "boots-reginapro-blackrubyred"] } } } }] };
+    return { text: "黑色 2,583 件，黑红 1,370 件（可售库存 · 自有口径 v1）。" };
+  });
+  invalidateLiveCache(ws);
+  const s = await app.request("/sessions", "POST", { agentId: agent.id });
+  const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "主推那款 Regina Pro 各个颜色现在库存多少？" });
+  const done = await app.waitRun(r.body.runId);
+  assert.equal(done.status, "completed", JSON.stringify(done));
+  const reminders = seenUser.filter((x) => /找不到出处/.test(x));
+  assert.equal(reminders.length, 2, "两次重写");
+  assert.match(reminders[0], /1,370/);
+  assert.match(reminders[1], /1,350/);
+  const messages = (await app.request(`/sessions/${s.body.id}`)).body.messages as any[];
+  const answer = messages.filter((m) => m.role === "assistant").map((m) => (m.data.content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("")).filter(Boolean).at(-1);
+  assert.match(answer, /1,341/);
+});
+
+test("真实复测 r7 q7：本周只算到今天——说明里写后面几天「还没到」，不是没取到", async () => {
+  const { seen } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: "this_week", groupBy: ["date"], grain: "day" } })]);
+  const v = jsonOf(seen[0].content);
+  const notes = (v.answerNotes as string[]).join("\n");
+  const sevenDays = Math.round((Date.parse(v.period.to) - Date.parse(v.period.from)) / 86_400_000) + 1 === 7;
+  if (sevenDays) assert.doesNotMatch(notes, /还没到/);
+  else assert.match(notes, /本周还没过完：只算到 \d+\/\d+，\d+\/\d+–\d+\/\d+ 还没到（不是没取到）/);
+});

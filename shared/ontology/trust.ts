@@ -319,11 +319,16 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
       const f = trust.featured;
       add(featured, { kind: "featured", key: `featured:${f.picked.map((p) => p.oid).join(",")}`, picked: f.picked, ...(f.record ? { record: f.record } : {}), via: f.via, options: f.alternatives });
     }
-    // 这次写的是具体日期、同一轮前面同一个指标按预设算过（「最近 30 天」重算成 9/17–10/16）：照最终的日期写，说法按前面那个预设
+    // 这次写的是具体日期、同一轮前面同一个指标按预设算过、而且两段日期有重叠（「最近 30 天」9/16–10/15 重算成 9/17–10/16）：是同一次的重算，
+    // 照最终的日期写，说法按前面那个预设。日期不重叠的是另一次计算（真实复测 r7 q10：「上上周」写成 9/28–10/4，前面「上周」10/5–10/11
+    // 那次的「按「上周（自然周）」」不能挪过来）——具体日期本来就不算替用户做的选择
     let arg = trust.period.arg;
-    if (!periodIsChoice(arg) && !trust.period.weekFixed) {
+    if (!periodIsChoice(arg) && !trust.period.weekFixed && isObj(value.period)) {
       const name = value.metric?.name;
-      const before = all.slice(0, all.findIndex((m) => m.c === c)).reverse().find((m) => m.value?.metric?.name === name && m.trust && periodIsChoice(m.trust.period.arg));
+      const from = String(value.period.from ?? "");
+      const to = String(value.period.to ?? "");
+      const overlaps = (p: unknown) => isObj(p) && String(p.from ?? "") <= to && String(p.to ?? "") >= from;
+      const before = all.slice(0, all.findIndex((m) => m.c === c)).reverse().find((m) => m.value?.metric?.name === name && m.trust && periodIsChoice(m.trust.period.arg) && overlaps(m.value?.period));
       if (before) arg = before.trust!.period.arg;
     }
     if (trust.period.applies && (periodIsChoice(arg) || trust.period.weekFixed) && typeof arg === "string" && isObj(value.period)) {

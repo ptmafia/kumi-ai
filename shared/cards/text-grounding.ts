@@ -2,7 +2,7 @@
 // 最终回答里出现的业务数字和这一轮（含之前几轮）的工具结果对照，明显不在任何结果里、也不是由结果简单换算得到的，挑出来。
 // 宁可漏报，不要误报：只看「像业务数」的数（带小数、≥ 100、百分比、万 / 千），跳过日期、时间、年份、版本、编号（JP-22.5、v13）；
 // 按显示精度四舍五入、写成约数的差 ≤ 0.5%、×100（百分比）、算出来的数（headline）里两个数的和 / 差 / 比 / 变化率都算对得上。
-// 误报率（真实复测 r1–r5 的全部 110 段回答）：标出 4 个数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44）。
+// 误报率（真实复测 r1–r7 的全部 156 段回答）：标出 5 个不同的数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44，r7 q7 的差额 694.77）。
 // 纯函数：服务端运行保护（一次重写）与界面（回答下面的提醒行）共用。
 import { collectNumbers } from "./values.ts";
 
@@ -26,8 +26,12 @@ function scrub(s: string): string {
       .replace(/\d{1,2}月\d{1,2}[日号]?/g, " ")
       .replace(/\b\d{1,2}[/:]\d{1,2}(?:[/:]\d{1,2})?\b/g, " ")
       // 带字母、连字符、下划线的编号与版本（JP-22.5、EU-35.5、v13、boots-reginapro-black、#/rows/3）
-      .replace(/[A-Za-z_#/][A-Za-z0-9_.#/-]*\d[A-Za-z0-9_.#/-]*/g, " ")
+      // 先整段取出由字母、数字和 _ . # / - 组成的串，带数字的才抹掉：一次扫过去（不写成「…*\d…*」——长串上会回溯到卡死，
+      // 出处池要扫工具结果里很长的命令输出、路径）
+      .replace(/[A-Za-z_#/][A-Za-z0-9_.#/-]*/g, (tok) => (/\d/.test(tok) ? " " : tok))
       .replace(/\d+[A-Za-z_][A-Za-z0-9_-]*/g, " ")
+      // 抹掉的地方连成一大片空白：收成一个空格
+      .replace(/\s{2,}/g, " ")
   );
 }
 
@@ -134,6 +138,18 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
   return out;
 }
 
+/**
+ * 出处里的文字也先抹掉日期、时间、编号再收数：说明文字里的「取数时间 10/16 20:09」拆成 10、16、20、9 进了出处池，
+ * 池子小的时候「1,341 + 9 = 1,350」这种巧合就能把错数「换算」过去（结果随取数的分钟变）。结构化的数字照收
+ */
+function scrubDeep(v: unknown, depth = 0): unknown {
+  if (depth > 40) return v;
+  if (typeof v === "string") return scrub(cap(v));
+  if (Array.isArray(v)) return v.map((x) => scrubDeep(x, depth + 1));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, scrubDeep(x, depth + 1)]));
+  return v;
+}
+
 /** 一条要收进出处池的内容：用户说的话，或一个工具结果（模型自己写进卡片的数不算出处：出卡片、任务标题不收） */
 export type PoolEntry = { role: "user" | "tool"; tool?: string; text?: string; value?: unknown; details?: unknown };
 const NOT_SOURCES = new Set(["show_card", "set_task_title"]);
@@ -143,11 +159,15 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
   const pool: number[] = [];
   const heads: number[] = [];
   let tools = 0;
+  // 很大的工具结果（几 MB 的命令输出）：每条最多收这么多数——不用「...展开」往数组里塞（几十万个数会把调用栈撑爆、运行卡住）
+  const take = (from: number[], into: number[]) => {
+    for (let i = 0; i < from.length && i < POOL_PER_ENTRY; i++) into.push(from[i]);
+  };
   for (const e of entries) {
     if (e.role === "user") {
-      const before = pool.length;
-      collectNumbers(e.text ?? "", pool);
-      heads.push(...pool.slice(before));
+      const got = collectNumbers(scrub(cap(e.text ?? "")));
+      take(got, pool);
+      take(got, heads);
       continue;
     }
     if (e.tool && NOT_SOURCES.has(e.tool)) continue;
@@ -162,9 +182,14 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
         v = t;
       }
     }
-    collectNumbers(v, pool);
-    headlineNumbers(v, heads);
-    if (e.details !== undefined) collectNumbers(e.details, pool);
+    take(collectNumbers(scrubDeep(v)), pool);
+    take(headlineNumbers(v), heads);
+    if (e.details !== undefined) take(collectNumbers(scrubDeep(e.details)), pool);
   }
   return { pool, heads, tools };
 }
+
+/** 每条出处最多收多少个数、每段文字最多看多长（真实业务结果远小于此；超大的命令输出只看开头） */
+const POOL_PER_ENTRY = 20_000;
+const TEXT_MAX = 400_000;
+const cap = (s: string) => (s.length > TEXT_MAX ? s.slice(0, TEXT_MAX) : s);

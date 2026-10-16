@@ -122,8 +122,9 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
               </td>
               {ratio && (
                 <>
-                  <td className={side}>{part(r, r.numerator, parts!.money?.numerator)}</td>
-                  <td className={side}>{part(r, r.denominator, parts!.money?.denominator)}</td>
+                  {/* 没给数的日子：分子、分母两列也写「只取到一部分 / 没取到」，不显示成「—」（真实复测 r3 q3b） */}
+                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.numerator == null ? gapText(r.incomplete) : part(r, r.numerator, parts!.money?.numerator)}</td>
+                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.denominator == null ? gapText(r.incomplete) : part(r, r.denominator, parts!.money?.denominator)}</td>
                 </>
               )}
             </tr>

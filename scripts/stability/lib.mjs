@@ -92,6 +92,12 @@ export function dbAll(sql, ...args) {
   try { return db.prepare(sql).all(...args); } finally { db.close(); }
 }
 
+/** 往稳定性库里写（触发用例造数据用：往期对话摘要之类）；库是 setup 复制出来的副本 */
+export function dbRun(sql, ...args) {
+  const db = new DatabaseSync(DB);
+  try { return db.prepare(sql).run(...args); } finally { db.close(); }
+}
+
 export function seedInfo() {
   return JSON.parse(readFileSync(join(ROOT, "seed.out"), "utf8").trim().split("\n").at(-1));
 }

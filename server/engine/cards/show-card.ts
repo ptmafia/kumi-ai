@@ -19,7 +19,7 @@ import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, periodLabelProblems, periodLabelRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -140,6 +140,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
       if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
+      // 列名写的时间（上周 / 本周 / 10/5–10/11）和这一列引用的那次计算的期间对不上、另一次计算才对得上：两列挂反了，当场退回（真实复测 r3 q7）
+      const misperiod = periodLabelProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (misperiod.length) throw new Error(periodLabelRefusal(misperiod));
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
       refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
       // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）

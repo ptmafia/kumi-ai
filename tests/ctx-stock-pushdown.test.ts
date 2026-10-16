@@ -143,6 +143,20 @@ test("同名商品三件：按名称算只算在售的两件（2583 + 1335）、
   assert.equal(inventoryCalls().length, 1);
 });
 
+test("真实复测 r3 q4b：按商品名「包含」算库存（按商品、商品名称分组）——先在商品里找到这几件再直接读，不翻全店款式、不判成没取全", async () => {
+  fresh();
+  const r = await computeMetric(ctx, rt, { metric: "stock_units", period: PERIOD, filters: { product_title: { contains: "Regina Pro" } }, groupBy: ["product", "product_title"] });
+  assert.equal(r.total.value, 3918);
+  assert.equal(r.truncated, false);
+  assert.equal(r.rows.length, 2, "草稿那件不算");
+  assert.deepEqual(inventoryCalls(), ["(id:9101 OR id:9102 OR id:9103)"]);
+  assert.equal(variantCalls().length, 0, "没有翻全店款式");
+  // 名称里只差大小写也认（包含不分大小写）；一个字的「包含」不先查（太宽）
+  fresh();
+  assert.equal((await computeMetric(ctx, rt, { metric: "stock_units", period: PERIOD, filters: { product_title: { contains: "regina pro" } } })).total.value, 3918);
+  assert.equal(variantCalls().length, 0);
+});
+
 test("筛选属性写成标题或同义词（product_name、商品名）也认；写错了报错里列出能用的属性", async () => {
   fresh();
   const r = await fetchLive(ctx, rt, "product_variant", { where: { product_name: REGINA } });

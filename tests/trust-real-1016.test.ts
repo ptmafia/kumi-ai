@@ -166,9 +166,11 @@ const partialValue = () => ({
   grain: "day",
   truncated: true,
   coverage: { rows: 800, ratio: 0.6, reason: "deadline", partialDays: ["2026-09-18", "2026-09-23"], missingDays: ["2026-09-25"] },
+  // 实时结果里取到过数的日子才有行：只取到一部分的 9/18、9/23 有行、不给数；没取到的 9/25 有行（分子分母另一边取到过）
   rows: [
     { group: { date: "2026-09-17" }, value: 2.1, numerator: 210, denominator: 100 },
     { group: { date: "2026-09-18" }, value: null, numerator: null, denominator: null, incomplete: "partial" },
+    { group: { date: "2026-09-23" }, value: null, numerator: null, denominator: null, incomplete: "partial" },
     { group: { date: "2026-09-25" }, value: null, numerator: null, denominator: null, incomplete: "missing" },
   ],
 });
@@ -179,7 +181,7 @@ test("不全的日子：「怎么算的」的数据一行写明「9/18、9/23 �
   assert.deepEqual(e.coverage?.missingDays, ["2026-09-25"]);
   assert.deepEqual(
     e.rows!.map((r) => r.incomplete ?? null),
-    [null, "partial", "missing"],
+    [null, "partial", "partial", "missing"],
   );
   const m = { ...base, truncated: true, explain: e };
   const warn = dataText(m, "zh").warn!;

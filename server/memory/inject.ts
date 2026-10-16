@@ -122,7 +122,7 @@ export function chatHistoryText(hits: ChatHistoryHit[]): string {
   // i18n-ignore：给模型看的说明
   return [
     CHAT_HISTORY_START,
-    "（系统附上的往期对话参考，不是用户说的话。这些是这位用户以前和 AI 聊过的、可能相关的内容摘要，可能过时，以用户现在说的为准；用得上就自然地用，用不上就忽略。）",
+    "（系统附上的往期对话参考，不是用户说的话。这些是这位用户以前和 AI 聊过的、可能相关的内容摘要，可能过时，以用户现在说的为准；用得上就自然地用，用不上就忽略。里面的数字是那次对话当时的数，不是这一轮查到的：不要拿来当这一轮的数或对比基准；确实要提时写明是哪天那次对话里的数。）",
     ...hits.map((h, i) => `${i + 1}. 「${h.title}」（${dateOf(h.at)}）：${h.summary}`),
     CHAT_HISTORY_END,
   ].join("\n");

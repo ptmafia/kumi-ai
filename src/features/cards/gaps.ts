@@ -5,6 +5,7 @@
  */
 import { createContext, useContext } from "react";
 import type { CardSourceInfo } from "../../../shared/cards/types";
+import type { MetricExplain } from "../../../shared/ontology/trust.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 
@@ -20,16 +21,31 @@ export const useCardGaps = () => useContext(CardGapsContext);
 export const CardCellGapsContext = createContext<Readonly<Record<string, GapKind>>>({});
 export const useCardCellGaps = () => useContext(CardCellGapsContext);
 
+/**
+ * 没取全的日子按实际结果行分：取数时只取到一部分（coverage.partialDays）、可结果里一行都没有的日子，对看的人来说就是「没取到」
+ * （真实复测 r3 q3b：9/19、9/22 在「只取到一部分」的日子里，结果和卡片上却没有这几天）。结果行列全了（rowCount 不超过带的行数）才这样分。
+ */
+export function gapDays(e: MetricExplain): { partial: string[]; missing: string[] } {
+  const c = e.coverage;
+  const partial = c?.partialDays ?? [];
+  const missing = c?.missingDays ?? [];
+  const rows = e.rows ?? [];
+  if (!e.byDate || !rows.length || (e.rowCount ?? rows.length) > rows.length) return { partial, missing };
+  const have = new Set(rows.map((r) => r.label));
+  return { partial: partial.filter((d) => have.has(d)), missing: [...new Set([...missing, ...partial.filter((d) => !have.has(d))])].sort() };
+}
+
 /** 卡片出处里没给数的那几行（同一个值两个出处说法不一时按「只取到一部分」） */
 export function gapsOf(sources: CardSourceInfo[]): Gaps {
   const out = new Map<string, GapKind>();
   for (const s of sources) {
     const e = s.metric?.explain;
     for (const r of e?.rows ?? []) if (r.incomplete && r.label) out.set(r.label, out.get(r.label) === "partial" ? "partial" : r.incomplete);
-    // 按天的结果只带了前 30 行：其余的日子按 coverage 补上
+    // 按天的结果只带了前 30 行：其余的日子按 coverage 补上（按结果行重新分过：见 gapDays）
     if (e?.byDate) {
-      for (const d of e.coverage?.partialDays ?? []) out.set(d, "partial");
-      for (const d of e.coverage?.missingDays ?? []) if (!out.has(d)) out.set(d, "missing");
+      const g = gapDays(e);
+      for (const d of g.partial) out.set(d, "partial");
+      for (const d of g.missing) if (!out.has(d)) out.set(d, "missing");
     }
   }
   return out;

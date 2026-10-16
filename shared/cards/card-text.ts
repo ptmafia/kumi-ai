@@ -6,6 +6,7 @@
 //   3. totalMismatch：正文里「合计 / 一共 / total」后面的数必须是算出来的某个数，或卡片某一列的合计（「6 个活动合计约 528」实际 561）。
 //   4. topNMismatch：用户问「最差的 3 个」，卡片标题写「Top 7」。
 // 纯函数：show_card（server/engine/cards/show-card.ts）与运行保护（server/engine/loop-guard.ts）共用，测试直接加载。
+import { dateInZone } from "../ontology/expr.ts";
 import { getPointer, isCalc, isRef, splitRef } from "./values.ts";
 
 type Lookup = (stepId: string) => { ok: boolean; value: unknown } | undefined;
@@ -312,4 +313,150 @@ export function topNMismatch(question: string, cards: readonly { title: string }
     if (m && Number(m[1]) !== asked) return { asked, shown: Number(m[1]) };
   }
   return null;
+}
+
+// ---------------------------------------------------------------- 列名里的时间和引用的期间对不上
+
+export type PeriodLabelProblem = { label: string; stepId: string; period: string; suggest: string; suggestPeriod: string };
+
+type Period = { from: string; to: string };
+const DAY = 86_400_000;
+const dayNum = (ymd: string) => Math.round(Date.parse(`${ymd}T00:00:00Z`) / DAY);
+const ymdOf = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+const periodText = (p: Period) => (p.from === p.to ? md(p.from) : `${md(p.from)}–${md(p.to)}`);
+
+type LabelWord = "week0" | "week1" | "week2" | "month0" | "month1" | "day0" | "day1";
+type LabelTime = { kind: "words"; word: LabelWord } | { kind: "dates"; from: string; to: string };
+
+const WORDS: [RegExp, LabelWord][] = [
+  [/上上周|上上週|前前週|two weeks ago/i, "week2"],
+  [/上周|上週|上星期|先週|last week/i, "week1"],
+  [/本周|本週|这周|這週|这星期|今週|this week/i, "week0"],
+  [/上个月|上個月|上月|先月|last month/i, "month1"],
+  [/本月|这个月|這個月|今月|this month/i, "month0"],
+  [/昨天|昨日|yesterday/i, "day1"],
+  [/今天|今日|today/i, "day0"],
+];
+
+/** 列名 / 系列名里写的时间：具体日期段（10/5–10/11、10月5日-11日）优先，否则唯一一个相对说法（上周 / 本周…）；写了两种以上的不认 */
+function labelTime(label: string): LabelTime | null {
+  const s = label.normalize("NFKC");
+  const m = /(\d{1,2})\s*[/月.]\s*(\d{1,2})\s*日?\s*[–—~〜\-至到]\s*(?:(\d{1,2})\s*[/月.]\s*)?(\d{1,2})\s*日?/.exec(s);
+  if (m) {
+    const pad = (n: string) => n.padStart(2, "0");
+    return { kind: "dates", from: `${pad(m[1])}-${pad(m[2])}`, to: `${pad(m[3] ?? m[1])}-${pad(m[4])}` };
+  }
+  let found: LabelTime | null = null;
+  let rest = s;
+  for (const [re, word] of WORDS) {
+    if (!re.test(rest)) continue;
+    if (found) return null;
+    found = { kind: "words", word };
+    rest = rest.replace(new RegExp(re.source, "gi"), " ");
+  }
+  return found;
+}
+
+/** 这次结果的期间和时间说法对得上吗；结果没有期间 / 取数时间时不判断（null） */
+function periodMatches(t: LabelTime, v: unknown): boolean | null {
+  if (!isObj(v) || !isObj(v.period)) return null;
+  const p = v.period as Partial<Period>;
+  const ok = (x: unknown): x is string => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  if (!ok(p.from) || !ok(p.to)) return null;
+  if (t.kind === "dates") return p.from.slice(5) === t.from && p.to.slice(5) === t.to;
+  if (typeof v.fetchedAt !== "number") return null;
+  let today: string;
+  try {
+    today = dateInZone(v.fetchedAt, typeof v.timezone === "string" && v.timezone ? v.timezone : "UTC");
+  } catch {
+    return null;
+  }
+  const n = dayNum(today);
+  const w = t.word;
+  if (w === "day0" || w === "day1") {
+    const d = ymdOf(n - (w === "day1" ? 1 : 0));
+    return p.from === d && p.to === d;
+  }
+  if (w === "month0" || w === "month1") {
+    const [y, mo] = today.split("-").map(Number);
+    const first = w === "month0" ? `${y}-${String(mo).padStart(2, "0")}-01` : mo === 1 ? `${y - 1}-12-01` : `${y}-${String(mo - 1).padStart(2, "0")}-01`;
+    return p.from === first;
+  }
+  const back = w === "week0" ? 0 : w === "week1" ? 7 : 14;
+  const dow = new Date(n * DAY).getUTCDay(); // 0 = 周日
+  // 周一开始与周日开始都认（周起始日跟着工作空间设置走）
+  const starts = [n - ((dow + 6) % 7) - back, n - dow - back].map(ymdOf);
+  return starts.includes(p.from);
+}
+
+/** 一个值（含 $calc 参数）里引用到的步骤 */
+function stepIdsIn(v: unknown, out: Set<string>, depth = 0): void {
+  if (depth > 8) return;
+  if (isRef(v)) return void out.add(splitRef(v.$ref).stepId);
+  if (isCalc(v)) for (const a of Array.isArray(v.$calc.args) ? v.$calc.args : []) stepIdsIn(a, out, depth + 1);
+}
+
+/**
+ * 卡片逐列核对时间：列名（表格列、图表系列、指标卡 / 对比卡的标签）写了「上周 / 本周 / 10/5–10/11」，这一列引用的那次计算却是别的期间，
+ * 而卡片引用的另一次计算正好是这个期间 → 两列引用换了（真实复测 r3 q7：「上周」列引用的是本周 10/12–10/16，「本周」列引用的是上周）。
+ * 找不到对得上的另一次计算时不报（不误拦只写了一个时间段的卡片）。
+ */
+export function periodLabelProblems(spec: { type: string; data: unknown; sources?: { stepId: string }[] }, lookup: Lookup): PeriodLabelProblem[] {
+  if (!isObj(spec.data)) return [];
+  const d = spec.data;
+  const groups: { label: string; ids: Set<string> }[] = [];
+  const rows = Array.isArray(d.rows) ? d.rows.filter(isObj) : [];
+  const cols = spec.type === "table" ? d.columns : spec.type === "chart" ? d.series : null;
+  if (Array.isArray(cols))
+    for (const c of cols) {
+      if (!isObj(c) || typeof c.key !== "string" || typeof c.label !== "string") continue;
+      const ids = new Set<string>();
+      for (const r of rows) stepIdsIn(r[c.key], ids);
+      groups.push({ label: c.label, ids });
+    }
+  if (Array.isArray(d.items))
+    for (const it of d.items) {
+      if (!isObj(it)) continue;
+      if (typeof it.label === "string") {
+        const ids = new Set<string>();
+        stepIdsIn(it.value, ids);
+        groups.push({ label: it.label, ids });
+      }
+      if (isObj(it.compare) && typeof it.compare.label === "string") {
+        const ids = new Set<string>();
+        stepIdsIn(it.compare.value, ids);
+        groups.push({ label: it.compare.label, ids });
+      }
+    }
+  const all = new Set<string>(spec.sources?.map((s) => s.stepId) ?? []);
+  for (const g of groups) for (const id of g.ids) all.add(id);
+  const value = (id: string) => {
+    const s = lookup(id);
+    return s?.ok ? s.value : undefined;
+  };
+  const out: PeriodLabelProblem[] = [];
+  for (const g of groups) {
+    const t = labelTime(g.label);
+    if (!t) continue;
+    for (const id of g.ids) {
+      const v = value(id);
+      if (periodMatches(t, v) !== false) continue;
+      const suggest = [...all].find((x) => x !== id && periodMatches(t, value(x)) === true);
+      if (!suggest) continue;
+      const pv = (v as { period: Period }).period;
+      const ps = (value(suggest) as { period: Period }).period;
+      out.push({ label: g.label, stepId: id, period: periodText(pv), suggest, suggestPeriod: periodText(ps) });
+      break;
+    }
+  }
+  return out;
+}
+
+/** 给模型看的退回说明（show_card 抛错用） */
+export function periodLabelRefusal(ps: PeriodLabelProblem[]): string {
+  // i18n-ignore：给模型看的工具错误
+  const lines = ps.slice(0, 8).map((p) => `「${p.label}」这一列引用的是 ${p.stepId}（期间 ${p.period}），应该引用 ${p.suggest}（期间 ${p.suggestPeriod}）`);
+  // i18n-ignore：同上
+  return `卡片里列名写的时间和引用的那次计算的期间对不上，两段时间的数挂反了：\n${lines.join("\n")}\n改法：每一列的 $ref 都指向和列名同一段时间的那次计算，再用同一个标题重新调用 show_card。正文里两段时间的数也以各自那次计算为准。`;
 }

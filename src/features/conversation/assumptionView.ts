@@ -8,7 +8,7 @@ import { displayName } from "../../../shared/ontology/term-dictionary.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
 import { periodRange, shortDate, timeZoneName } from "../cards/explain";
-import type { Step } from "./types";
+import type { Step, TurnItem } from "./types";
 
 export type AssumptionOption = { id: string; label: string; /** 选了以后替用户发的话；当前这个没有 */ message?: string; current?: true };
 export type AssumptionView = {
@@ -154,6 +154,14 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
       { id: "store", label: tr(msg("不按主推，算全店")), message: tr(msg("不按主推的那件，按全店重新算")) },
     ],
   };
+}
+
+/**
+ * 这一轮里要交给「选择」块的步骤：步骤列表里的取数，加上卡片那一步（show_card 单独成块、不在步骤列表里）——
+ * 没有卡片那一步就不知道卡片引用了哪几次计算，同一个指标算了两次（本周、上周）时只剩最后一次（真实复测 r3 q7）。被后来的卡片换掉的不算。
+ */
+export function turnSteps(items: readonly TurnItem[]): Step[] {
+  return items.flatMap((i) => (i.type === "steps" ? i.steps : i.type === "card" && !i.superseded ? [i.step] : []));
 }
 
 /** 这一轮的步骤 → 「我替你做了这些选择」的几行（没有选择时空数组） */

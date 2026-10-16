@@ -8,7 +8,9 @@ import type { MetricExplain, TrustFormula } from "../../../shared/ontology/trust
 import { perspectiveLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
-import { gapLine } from "./gaps";
+import { gapDays, gapLine } from "./gaps";
+
+export { gapDays };
 
 type Metric = NonNullable<CardSourceInfo["metric"]>;
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
@@ -73,6 +75,24 @@ export function basisSentence(m: Metric, loc: Locale = locale()): string {
 
 const GRAIN: Record<string, string> = { day: msg("每天一行"), week: msg("每周一行"), month: msg("每月一行") };
 
+/** 条件筛选（服务端写成「contains Regina Pro」「gt 100」）→ 业务话；不是条件的（维度值）返回 null */
+const CONDITION: Record<string, string> = {
+  contains: msg("只算{title}含「{value}」"),
+  startsWith: msg("只算{title}以「{value}」开头"),
+  ne: msg("不算{title}是「{value}」的"),
+  nin: msg("不算{title}是「{value}」的"),
+  gt: msg("只算{title}大于 {value}"),
+  gte: msg("只算{title}不低于 {value}"),
+  lt: msg("只算{title}小于 {value}"),
+  lte: msg("只算{title}不高于 {value}"),
+};
+const OP_ALIAS: Record<string, string> = { ">": "gt", ">=": "gte", "<": "lt", "<=": "lte", "!=": "ne" };
+function conditionOf(v: string): { op: string; value: string } | null {
+  const m = /^(contains|startsWith|ne|nin|gt|gte|lt|lte|>=|<=|!=|>|<) (.+)$/s.exec(v);
+  if (!m) return null;
+  return { op: OP_ALIAS[m[1]] ?? m[1], value: m[2] };
+}
+
 /** 范围这一行：期间（或「现在的数」）、时区、分组、筛选 */
 export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
   const out: string[] = [];
@@ -89,7 +109,9 @@ export function scopeParts(e: MetricExplain, loc: Locale = locale()): string[] {
     const title = f.title === "segment" ? translate(loc, msg("分群")) : f.title;
     // 认不出名字的对象（编号）写「某个商品」，不露编号
     const named = f.values.filter(Boolean);
+    const conds = named.map(conditionOf);
     if (!named.length) out.push(translate(loc, msg("只算某个{title}"), { title }));
+    else if (conds.every(Boolean)) out.push(list(conds.map((c) => translate(loc, CONDITION[c!.op], { title, value: c!.value })), loc));
     else out.push(translate(loc, msg("只算{title}「{values}」"), { title, values: list(named, loc) }));
   }
   if (!featured && !e.filters?.length) out.push(translate(loc, msg("没有别的筛选")));
@@ -128,7 +150,8 @@ export function incompleteText(m: Metric, loc: Locale = locale()): string | null
     parts.push(translate(loc, msg("没取全：{reason}，{effect}"), { reason, effect }));
   } else if (m.truncated) parts.push(translate(loc, msg("没取全，{effect}"), { effect }));
   // 只取到一部分 / 完全没取到的日子不给数（fix/live-partial-1016）：写明是哪几天
-  const days = gapLine([...(c?.partialDays ?? []), ...(c?.missingDays ?? [])], new Map([...(c?.missingDays ?? []).map((d) => [d, "missing"] as const), ...(c?.partialDays ?? []).map((d) => [d, "partial"] as const)]), loc);
+  const g = gapDays(e);
+  const days = gapLine([...g.partial, ...g.missing], new Map([...g.missing.map((d) => [d, "missing"] as const), ...g.partial.map((d) => [d, "partial"] as const)]), loc);
   if (days) parts.push(days);
   if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
   return parts.length ? parts.join(translate(loc, msg("；"))) : null;

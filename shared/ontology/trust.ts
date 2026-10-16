@@ -142,11 +142,20 @@ export function objectTitles(results: { tool: string; value: unknown }[], handle
   return out;
 }
 
-/** 结果行的分组值 → 一段文字（对象写标题，日期原样，多个维度用 · 连） */
+/**
+ * 结果行的分组值 → 一段文字（对象写标题，日期原样，多个维度用 · 连）。同一件东西按两个维度分组（「商品」和「商品名称」）时，
+ * 被另一段包含的那段不重复写（真实复测 r3 q4b：「…ショートブーツ（boots-reginapro-almondblack） · …ショートブーツ」）
+ */
 function groupLabel(g: unknown): string {
   if (!isObj(g)) return "";
-  return Object.values(g)
-    .map((v) => (isObj(v) ? String(v.title ?? v.id ?? "") : v === null || v === undefined ? "—" : String(v)))
+  const parts = Object.values(g).map((v) => (isObj(v) ? String(v.title ?? v.id ?? "") : v === null || v === undefined ? "—" : String(v)));
+  const key = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
+  return parts
+    .filter((p, i) => {
+      const k = key(p);
+      if (k.length < 2) return true;
+      return !parts.some((q, j) => j !== i && (key(q) === k ? j < i : key(q).includes(k)));
+    })
     .join(" · ");
 }
 

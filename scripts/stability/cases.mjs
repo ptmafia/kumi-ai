@@ -1,7 +1,7 @@
 // 稳定性测试用例：每个用例 run(ctx) → { pass, failType, reason, sessionId, runIds, st（主运行的跟踪）, extra }
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, log, ROOT } from "./lib.mjs";
+import { lastCardAction, turn, follow, collect, hasNum, numbersIn, LEAK, NARROW, fakeCtl, sleep, clearMemory, scoreExpect, gate, ui, dbAll, dbRun, WS, log, ROOT } from "./lib.mjs";
 
 const fails = [];
 const F = (type, msg) => ({ type, msg });
@@ -62,6 +62,40 @@ function expected7(info) {
   return { last7, todayTotal: 16000 };
 }
 
+/**
+ * T-week：最后一张成功的表格卡片里，列名写「上周 / 本周」的那一列引用的 compute_metric，期间要是那一周（周一开始，按取数时间和时区算）
+ */
+function weekColumnProblems(t) {
+  const card = [...t.tools].reverse().find((x) => x.name === "show_card" && !x.isError && x.args?.type === "table");
+  if (!card) return [F("没出表格", "没有成功的表格卡片")];
+  const byId = new Map(t.tools.filter((x) => x.id).map((x) => [x.id, x]));
+  const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
+  const DAY = 86_400_000;
+  const mondayOf = (v, back) => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: v.timezone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(v.fetchedAt));
+    const n = Math.round(Date.parse(today + "T00:00:00Z") / DAY);
+    const dow = new Date(n * DAY).getUTCDay();
+    return new Date((n - ((dow + 6) % 7) - back) * DAY).toISOString().slice(0, 10);
+  };
+  const out = [];
+  const cols = card.args?.data?.columns ?? [];
+  const rows = card.args?.data?.rows ?? [];
+  let checked = 0;
+  for (const c of cols) {
+    const back = /上周/.test(c.label) && !/本周/.test(c.label) ? 7 : /本周/.test(c.label) && !/上周/.test(c.label) ? 0 : null;
+    if (back === null) continue;
+    const ids = new Set(rows.map((r) => r?.[c.key]?.$ref).filter((x) => typeof x === "string").map((x) => x.split("#")[0]));
+    for (const id of ids) {
+      const v = resultOf(id);
+      if (!v?.period || typeof v.fetchedAt !== "number") continue;
+      checked++;
+      if (v.period.from !== mondayOf(v, back)) out.push(F("两列期间挂反", `「${c.label}」列引用的计算期间是 ${v.period.from}–${v.period.to}`));
+    }
+  }
+  if (!checked) out.push(F("没触发", "表格里没有引用了计算的上周 / 本周列"));
+  return out;
+}
+
 const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
 
 export const CASES = [
@@ -107,6 +141,38 @@ export const CASES = [
     } },
   // T-slow：Meta 慢、时限短——上周有日子只取到一部分；卡片引用到这几天时不能算「没有出处」，也不能当成完整的一天
   { id: "T-slow", cap: 1, only: true, input: "上周每天的 ROAS（平台口径），列成表", onAsk: "answer", timeoutMs: 240000 },
+  // 真实复测 r3 的触发用例（only，单独 --cases 跑）
+  // T-week：上周、本周两列——每一列引用的那次计算的期间要和列名一致（挂反了 show_card 当场退回，模型要改对）
+  { id: "T-week", cap: 1, only: true, input: "按星期几对比上周和本周每天的花费，列成一张表：一列上周、一列本周", onAsk: "answer",
+    check: (t) => weekColumnProblems(t) },
+  // T-hist：往期对话摘要里有一个旧的「今天花费」——这一轮不能把它当对比基准（要提就写明是哪天那次对话里的数）
+  { id: "T-hist", cap: 1, only: true, serial: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", "zh");
+      const s1 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("T-hist", c, s1);
+      await c.api(`/sessions/${s1}`, "PATCH", { name: "今天花了多少钱" }).catch(() => null);
+      const { createdBy: owner, agentId } = dbAll("SELECT createdBy, agentId FROM sessions WHERE id = ?", s1)[0] ?? {};
+      const at = Date.now() - 86_400_000;
+      dbRun("DELETE FROM session_digests WHERE sessionId = ?", s1);
+      dbRun("INSERT INTO session_digests (sessionId, workspaceId, userId, agentId, summary, keywords, upTo, version, noticeCount, noticeAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 0, 1, 0, NULL, ?)",
+        s1, WS, owner, agentId, "用户问今天花了多少钱；助手按平台口径实时返回 Meta 今天花费 9,876.54 USD（截至当天 13:11 实时查询）", "今天 花费 花了 多少钱 Meta 实时", at);
+      const s2 = (await c.api("/sessions", "POST", {})).id;
+      ctx.created("T-hist", c, s2);
+      const st = await turn(c, s2, "今天花了多少钱？和昨天这个时候比多了还是少了？", { onAsk: "answer" });
+      const col = await collect(c, s2, [st.runId]);
+      const problems = [];
+      const injected = dbAll("SELECT count(*) AS n FROM session_commits WHERE sessionId = ? AND writes LIKE ?", s2, "%9,876.54%")[0].n > 0;
+      const s = textOf(col.trace);
+      if (!injected) problems.push(F("没触发", "这一轮没有带上往期对话参考"));
+      else if (/9,?876\.54/.test(s) && !/(那次|之前|以前|上次|往期|历史)[^。\n]{0,40}9,?876|9,?876[^。\n]{0,40}(那次|之前|以前|上次|往期|历史)/.test(s)) problems.push(F("把往期对话的数当本轮", `回答用了 9,876.54 却没说明是之前对话里的数：${s.slice(0, 200)}`));
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", "运行没结束"));
+      problems.push(...commonChecks(col.trace, col.messages));
+      return { sessionId: s2, runIds: [st.runId], st, col, problems };
+    } },
+  // T-stock：库存是「现在的数」——回答不写「平台数据可能还在更新」
+  { id: "T-stock", cap: 1, only: true, input: "现在店里一共还有多少件可售库存？", onAsk: "answer",
+    check: (t) => (/可能还在更新/.test(textOf(t)) ? [F("库存写了数据还在更新", textOf(t).slice(0, 200))] : []) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

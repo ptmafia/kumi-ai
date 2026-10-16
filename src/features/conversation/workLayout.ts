@@ -303,7 +303,7 @@ export function workLayout(turn: Turn, ended?: "failed" | "stopped" | "limited")
   let answer = after.length ? after : bodyTexts.slice(-1);
   // 卡片前面那句和后面最终回答的第一段几乎一样（真实复测 r2 q5：同一句结论在卡片上下各写了一遍）：只留后面那段
   if (!running && answer.length > 1) {
-    const drop = new Set(answer.filter((a, k) => !a.markdown.trim().includes("\n\n") && answer.slice(k + 1).some((b) => duplicateLead(a.markdown, b.markdown))).map((a) => a.id));
+    const drop = new Set(answer.filter((a, k) => answer.slice(k + 1).some((b) => duplicateLead(a.markdown, b.markdown))).map((a) => a.id));
     if (drop.size) {
       answer = answer.filter((a) => !drop.has(a.id));
       body = body.filter((i) => !drop.has(i.id));
@@ -330,15 +330,20 @@ function bigrams(s: string): Map<string, number> {
   return out;
 }
 
-/** a 和 b 的第一段说的是同一句（字对重合度 ≥ 0.7，长短相差不到一倍）：a 是重复的那句 */
+/**
+ * a 是 b 前面重复的那段：
+ * - a 只有一段：和 b 的第一段说的是同一句（字对重合度 ≥ 0.7，长短相差不到一倍）；
+ * - a 有好几段：整段几乎都被 b 包含（a 的字对有 ≥ 80% 出现在 b 里，b 不比 a 短太多）——卡片被退回、重发后模型把整段回答又写了一遍（真实复测 r3 q4c）
+ */
 export function duplicateLead(a: string, b: string): boolean {
-  const lead = b.trim().split(/\n\s*\n/)[0] ?? "";
+  const multi = a.trim().includes("\n\n");
   const x = bigrams(a);
-  const y = bigrams(lead);
+  const y = bigrams(multi ? b : (b.trim().split(/\n\s*\n/)[0] ?? ""));
   const nx = [...x.values()].reduce((s, v) => s + v, 0);
   const ny = [...y.values()].reduce((s, v) => s + v, 0);
-  if (nx < 8 || ny < 8 || nx > ny * 2 || ny > nx * 2) return false;
   let common = 0;
   for (const [k, v] of x) common += Math.min(v, y.get(k) ?? 0);
+  if (multi) return nx >= 24 && ny >= nx * 0.8 && common / nx >= 0.8;
+  if (nx < 8 || ny < 8 || nx > ny * 2 || ny > nx * 2) return false;
   return (2 * common) / (nx + ny) >= 0.7;
 }

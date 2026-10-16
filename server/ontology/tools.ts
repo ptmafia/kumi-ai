@@ -24,7 +24,7 @@ import { firstSentence } from "./summary.ts";
 import { normalizeText } from "../../shared/ontology/normalize-text.ts";
 import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ontology/readable.ts";
 import { catalogOf } from "./catalog.ts";
-import { metricTrustOf, newMetricTrace, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
+import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
 import { computeMetric, contextFilters, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
@@ -1050,9 +1050,10 @@ export async function resolveResult(ctx: Context, rt: OntologyRuntime, params: R
  * 实时查询结果的回答说明（门槛 B07：写明取数时间，按用户的时区）。期间含今天或昨天（用户时区）时再要一句「平台数据可能还在更新」：
  * 平台当天与前一天的数据还会回填，几分钟后再问可能差几分钱（走查 2026-10-15 P3-5）。只加一句，不啰嗦。
  */
-export function liveAnswerNote(fetchedAt: number, period: DateRange | undefined, tz?: string): string {
+/** current：库存这类「现在的数」（期间对它没用），不写「期间含今天、平台数据可能还在更新」（真实复测 r3 q4） */
+export function liveAnswerNote(fetchedAt: number, period: DateRange | undefined, tz?: string, opts: { current?: boolean } = {}): string {
   const at = new Intl.DateTimeFormat("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(tz ? { timeZone: tz } : {}) }).format(new Date(fetchedAt)).replace(", ", " ");
-  const recent = !!period?.to && period.to >= addDays(dateInZone(fetchedAt, tz || "UTC"), -1);
+  const recent = !opts.current && !!period?.to && period.to >= addDays(dateInZone(fetchedAt, tz || "UTC"), -1);
   return (
     `这是实时查询的数（取数时间 ${at}）：回答写明「截至 ${at} 实时查询」（结论仍在第一句，这句放进括注或紧跟的第二句），出数字时用 show_card 出一张卡（$ref 引用这次结果、来源写 source）` +
     (recent ? "；期间含今天或昨天，紧跟着加半句「平台数据可能还在更新」（只这一句，不展开）" : "")
@@ -1345,7 +1346,8 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
         const fetched = (out as { mode?: string; fetchedAt?: number }).mode === "live" ? (out as { fetchedAt?: number }).fetchedAt : undefined;
         if (fetched) {
           const { runOf } = await import("../engine/run-context.ts");
-          out!.answerNotes.push(liveAnswerNote(fetched, (out as { period?: DateRange }).period, runOf(toolContext.runId)?.timeZone || undefined));
+          const rm = r.metrics.get(out!.metric.name);
+          out!.answerNotes.push(liveAnswerNote(fetched, (out as { period?: DateRange }).period, runOf(toolContext.runId)?.timeZone || undefined, { current: !!rm && !periodApplies(r, rm) }));
           // 短期缓存命中（server/ontology/live-cache.ts）：取数时间就是当初那次，如实说「数据取于 N 秒前」，不说成刚刚现取
           const age = (out as { dataAgeSeconds?: number }).dataAgeSeconds;
           if (age !== undefined) out!.answerNotes.push(`这次的数是 ${age} 秒前取的（同样的问题 2 分钟内直接复用，含今天的 1 分钟内），用户要最新的数可以过一会儿再问`);

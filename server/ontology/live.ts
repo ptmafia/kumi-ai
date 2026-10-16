@@ -507,13 +507,15 @@ async function lookupValues(ctx: Context, rt: OntologyRuntime, s: SourceBinding,
   const out = new Map<number, unknown[]>();
   for (const [i, f] of (s.filters ?? []).entries()) {
     if (!f.lookup) continue;
-    const c = conds.find((x) => x.property === f.property && (x.op === "eq" || x.op === "in") && f.ops.includes(x.op));
+    // 名称「包含」也先查出关联对象的编号（真实复测 r3 q4b：按「商品名称 contains Regina Pro」算库存时翻了全店款式、到时限被判成没取全，
+    // 其实只有 7 件商品；查商品那一步一页 250 件、几页就完，再按编号直接读）
+    const c = conds.find((x) => x.property === f.property && (((x.op === "eq" || x.op === "in") && f.ops.includes(x.op)) || (x.op === "contains" && typeof x.value === "string" && x.value.trim().length >= 2)));
     if (!c) continue;
     const values = (Array.isArray(c.value) ? c.value : [c.value]).filter((x) => x !== null && x !== undefined && x !== "");
     if (!values.length || values.length > PUSHDOWN_VALUES_MAX || !rt.types.has(f.lookup.type)) continue;
     try {
       // 关联对象按名称找时（商品名不下推）要把关联类型整个看一遍：按引擎的条数上限取（商品一页 250 件，几页就完），不止交互式的 1,000 条
-      const r = await fetchLive(ctx, rt, f.lookup.type, { where: { [f.lookup.by]: { in: values } }, signal, engine: true });
+      const r = await fetchLive(ctx, rt, f.lookup.type, { where: { [f.lookup.by]: c.op === "contains" ? { contains: values[0] } : { in: values } }, signal, engine: true });
       if (r.sources.some((x) => x.error) && !r.rows.length) continue;
       const took = [...new Set(r.rows.map((x) => x[f.lookup!.take]).filter((x) => x !== null && x !== undefined && x !== "").map(String))];
       if (took.length > PUSHDOWN_VALUES_MAX || (r.truncated && !took.length)) continue;

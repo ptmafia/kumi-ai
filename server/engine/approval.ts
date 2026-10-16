@@ -552,6 +552,8 @@ export function createApprovalHook(resolve: ApprovalInfoResolver): HookRegistrat
         const row = await repo(Actions).findOneBy({ id: aid });
         if (row?.status === "approved") {
           noteHumanDecision(rid, event.toolCallId, true);
+          // 铃铛里那条等确认的提醒刚按超时写成「已过期」：改回「已同意」
+          await import("../assets/notifications").then((m) => m.settlePendingNotice({ workspaceId: ctx.workspaceId, userId: ctx.userId, kind: "approval_pending", ref: aid, outcome: "approved" }));
           return row.editedArgs ? runEdited(JSON.parse(row.editedArgs)) : undefined;
         }
         if (row?.status === "rejected" && row.decidedBy) return { block: { reason: row.reason || "用户拒绝了本次工具调用" } };

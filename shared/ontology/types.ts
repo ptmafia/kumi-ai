@@ -143,6 +143,8 @@ export type MapExpr =
       regex?: string;
       /** where 的值可以是 {{setting.x}} */
       find?: { where: Record<string, string>; path: string };
+      /** 再乘以同一条记录里另一个字段的数（JSON Pointer），例如「跳出率 × 访问次数 = 跳出的访问」，比例按访问加权才能合计 */
+      times?: string;
       default?: unknown;
     };
 
@@ -178,7 +180,7 @@ export type PushDown = {
   lookup?: { type: string; by: string; take: string };
 };
 
-export const PLATFORMS = ["meta", "google_ads", "shopify", "ga4", "hubspot", "unknown"] as const;
+export const PLATFORMS = ["meta", "google_ads", "shopify", "ga4", "ptengine", "hubspot", "unknown"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export type SourceBinding = {
@@ -310,7 +312,10 @@ export const REVIEWER_ROLES = ["role:owner", "role:core_maintainer", "role:scena
 export type IntegrationBinding = {
   /** 表达式，按对象选平台，例如 "platform == 'meta'" */
   when?: string;
-  /** 标准写动作 "<platform>.<action>"（standard-actions.ts 的 STANDARD_WRITE_ACTIONS） */
+  /**
+   * 标准写动作 "<platform>.<action>"（standard-actions.ts 的 STANDARD_WRITE_ACTIONS）；
+   * 走 MCP 的平台（Ptengine）写 "<platform>.<MCP 工具名>"（mcpWriteRef：平台在 MCP 里开放的写类工具，发现后才能执行）
+   */
   standard: string;
   /** 绑定的集成资产 id（数据包套用时写；空 = 按平台找已发布的集成） */
   integration?: string;

@@ -7,6 +7,8 @@ import { joinList, localeTag, t } from "@/lib/i18n";
 import { isMetricReuse, metricKey, type Grain, type MeasureDef, type MetricDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import type { PeriodPreset } from "../../../shared/ontology/time.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
+import { STANDARD_PLATFORMS, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { platformLabel } from "../../../shared/ontology/labels.ts";
 import type { VersionEntry } from "./types";
 import { integrationPrefill } from "./model";
 
@@ -269,17 +271,26 @@ export function nextLabel(n: LiveNext): string {
   switch (n.kind) {
     case "build_integration":
       return t("接入数据");
+    case "build_mcp":
+      return t("交给 Kumi 接入");
     case "add_actions":
       return t("让 Kumi 补上");
     case "connect":
-      return t("去连接");
+      return n.integrationId.startsWith("mcp_") ? t("去授权") : t("去连接");
     case "fix_integration":
-      return t("去检查集成");
+      return n.integrationId.startsWith("mcp_") ? t("去检查连接") : t("去检查集成");
     case "settings":
       return t("去填写");
     case "retry":
       return t("重试");
   }
+}
+
+/** 走 MCP 的平台（Ptengine）还没接：交给 Kumi 接入它官方的 MCP 服务的预填（地址照官方的写，授权方式 OAuth） */
+export function mcpPrefill(n: Extract<LiveNext, { kind: "build_mcp" }>): string {
+  const p = STANDARD_PLATFORMS[n.platform as StandardPlatform];
+  const name = platformLabel(n.platform, n.integration);
+  return p?.transport === "mcp" ? t("接上 {platform}：用它官方的 MCP 服务（{url}），登录授权（OAuth）一次，读取的工具都打开", { platform: name, url: p.baseUrl }) : t("接上 {platform} 的 MCP 服务", { platform: name });
 }
 
 /** 缺集成时交给 Kumi 接入的预填（平台标识 + 本体要用的标准读动作；下一步里带了 actions 时直接用） */

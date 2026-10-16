@@ -256,7 +256,7 @@ export function linkBasisSentence(l: Pick<LinkDef, "basis" | "foreignKey" | "to"
 export const DATA_GROUPS = ["team", "ads", "store", "analytics", "other"] as const;
 export type DataGroup = (typeof DATA_GROUPS)[number];
 
-const PLATFORM_GROUP: Record<Platform, DataGroup> = { meta: "ads", google_ads: "ads", shopify: "store", ga4: "analytics", hubspot: "other", unknown: "other" };
+const PLATFORM_GROUP: Record<Platform, DataGroup> = { meta: "ads", google_ads: "ads", shopify: "store", ga4: "analytics", ptengine: "analytics", hubspot: "other", unknown: "other" };
 
 /** 用到时才翻译（语言由界面启动时设定，模块加载时还不知道） */
 export const DATA_GROUP_LABEL: Record<DataGroup, string> = {

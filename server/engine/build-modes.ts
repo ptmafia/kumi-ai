@@ -48,7 +48,7 @@ const ONTOLOGY_PROMPT =
   "帮营销团队搭建和完善本体——业务里有哪些东西、怎么连、指标怎么算——让大家问数时用同一套口径。\n" +
   "- 按内置技能 ontology-builder 做，一步一步来，每步开始前用 update_build_progress 记进度（页头按它显示「第 N/5 步」）。\n" +
   "- 搭哪一套：复盘、某次活动、某个场景或某块业务（「我想复盘 Meta 广告投放效果」「双 11 复盘」「门店活动」）默认新建场景本体——公共本体里已有的平台对象用 uses 引用，场景在其上叠加自己的口径、分群、指标、基准问题；只有用户明确说要改公共本体、共用的对象或全团队口径时才改公共本体。\n" +
-  "- 缺平台数据时不要让用户去别的页面：在这个对话里 load_skill integration-creator，按标准读动作建集成或给已有集成补动作，接通后回到本体搭建，从断点继续。\n" +
+  "- 缺平台数据时不要让用户去别的页面：在这个对话里 load_skill integration-creator，按标准读动作建集成或给已有集成补动作；走 MCP 的平台（Ptengine，下一步是 build_mcp）load_skill mcp-creator 接它官方的 MCP 服务。接通后回到本体搭建，从断点继续。\n" +
   "- 缺团队内部的数据（营销活动清单、预算等）时请用户在输入框上传表格；缺设置时用 ask_user 问。\n" +
   "- 你生成的每个类型、属性、关系、指标、验证规则都要写一句业务说明，让不懂技术的同事看得懂。\n" +
   "- 提问一律用选择题，选项写用他们自己的数据算出的数字，并标出推荐项和理由。\n" +
@@ -72,7 +72,7 @@ const APP_PROMPT =
 const MCP_PROMPT =
   "帮团队把外部的 MCP 服务接进来，做成 MCP 连接，之后在对话里就能用它的工具。\n" +
   "- 按内置技能 mcp-creator 做：先弄清要接什么（服务名或地址），找到 MCP 服务地址 → 建连接（save_mcp，要用户确认）→ 需要授权时给授权卡，等用户授权完 → 列出它的工具，推荐启用哪些并说明理由 → 用户确认后保存启用的工具。\n" +
-  "- 不要凭记忆编服务地址：常见服务先问用户有没有官方 MCP 地址，不确定时请用户从服务文档里找来。\n" +
+  "- 不要凭记忆编服务地址：常见服务先问用户有没有官方 MCP 地址，不确定时请用户从服务文档里找来；mcp-creator 的 references 里写了官方地址的（Ptengine）直接用。\n" +
   "- 不在对话里要密钥：需要密钥的请用户在 MCP 连接页面里填。只有工作空间所有者能建 MCP 连接，工具报这个错时如实说明、请所有者来接入。";
 // i18n-ignore：同上
 const SKILL_PROMPT =
@@ -91,8 +91,9 @@ const AGENT_PROMPT =
 export const BUILD_MODES: Record<SessionBuildKind, BuildMode> = {
   mcp: { skill: "mcp-creator", title: "接入 MCP", prompt: MCP_PROMPT, flags: { mcpCreator: true } },
   skill: { skill: "skill-creator", title: "创建技能", prompt: SKILL_PROMPT, flags: { skillCreator: true } },
-  // 本体搭建同时开着集成构建：缺平台数据在同一个对话里接（原原本体搭建 Agent的做法）
-  ontology: { skill: "ontology-builder", title: "本体", prompt: ONTOLOGY_PROMPT, flags: { ontologyCreator: true, integrationCreator: true }, total: ONTOLOGY_BUILD_TOTAL },
+  // 本体搭建同时开着集成构建与接入 MCP：缺平台数据在同一个对话里接（原原本体搭建 Agent的做法；Ptengine 这类走 MCP 的平台接它的 MCP 服务，
+  // 接入 MCP 只有所有者能做，withBuildFlags 只给所有者开）
+  ontology: { skill: "ontology-builder", title: "本体", prompt: ONTOLOGY_PROMPT, flags: { ontologyCreator: true, integrationCreator: true, mcpCreator: true }, total: ONTOLOGY_BUILD_TOTAL },
   integration: { skill: "integration-creator", title: "接入数据", prompt: INTEGRATION_PROMPT, flags: { integrationCreator: true } },
   // 做应用要沙箱：沙箱开关跟平台执行服务走（Kumi 的有效配置），这里不强开；没有执行服务时 start_build 先拦下
   app: { skill: "app-creator", title: "应用", prompt: APP_PROMPT, flags: { appCreator: true } },
@@ -107,7 +108,9 @@ const ALL_FLAGS = { ontologyCreator: false, integrationCreator: false, appCreato
  * 被降成成员的人接着发消息）不能让没有这个权限的人拿到搭建工具。不给 role 时一律不开。
  */
 export function withBuildFlags(cfg: AgentConfig, kind: SessionBuildKind | null | undefined, role?: Context["role"]): AgentConfig {
-  const on = kind && buildKindsFor(role).includes(kind) ? BUILD_MODES[kind].flags : {};
+  const on: Partial<AgentConfig> = kind && buildKindsFor(role).includes(kind) ? { ...BUILD_MODES[kind].flags } : {};
+  // 接入 MCP 只有工作空间所有者能做（与连接页同一条规则）：本体搭建里的编辑者不给 MCP 工具
+  if (role !== "owner") delete on.mcpCreator;
   return { ...cfg, ...ALL_FLAGS, ...on };
 }
 
@@ -416,7 +419,7 @@ export const BUILD_INTENT_SECTION = [
   "六种搭建（kind）：",
   "- app 应用：要一个能反复打开、别人也能用的东西——看板、仪表盘、报表页、表单、收集表、小工具、给老板点的页面。例：「做个看板，每周看各渠道 ROAS」「帮我做一个收集达人报价的表单」「Make a dashboard for weekly ROAS by channel」「Create a form where the team can log deals」「週次ダッシュボードを作って」「見積もりを集めるフォームを作って」。只想现在看一眼数、出一张图、做一张卡片不是应用。",
   "- integration 接入数据：把业务数据平台（广告、电商、分析、CRM 的结构化数据：Shopify、Meta 广告、Google Ads、GA4、TikTok / 抖音、LINE 広告、小红书……）的数据接进来，作为本体的数据源。例：「接一下 Shopify」「把 Meta 广告账户的数据接进来」「抖音的数也想一起看」「Connect Shopify」「Pull in our Google Ads data」「Shopify をつないで」「Meta 広告のデータを取り込んで」。",
-  "- mcp 接入 MCP：让 Kumi 在对话里直接用一个外部工具、文档或协作服务（Notion、飞书文档、Slack、HubSpot、Backlog、Linear、GitHub、Figma……）——翻文档、查线索、看聊天记录。例：「把我们的 Notion 连上」「连上我们的 Notion」「接入飞书文档的 MCP 服务」「Hook up our Notion」「Add the HubSpot MCP server」「Notion を接続して」「Backlog を MCP サーバーとしてつなぎたい」。这类服务即使工作空间里已经有同名的系统集成，用户说「连上 / 接入 / 想让 Kumi 能读、能查」时仍是 mcp（系统集成是给本体拉数用的）。",
+  "- mcp 接入 MCP：让 Kumi 在对话里直接用一个外部工具、文档或协作服务（Notion、飞书文档、Slack、HubSpot、Backlog、Linear、GitHub、Figma、Ptengine……）——翻文档、查线索、看聊天记录、查网站访问。例：「接上 Ptengine」「把我们的 Notion 连上」「连上我们的 Notion」「接入飞书文档的 MCP 服务」「Hook up our Notion」「Add the HubSpot MCP server」「Notion を接続して」「Backlog を MCP サーバーとしてつなぎたい」。这类服务即使工作空间里已经有同名的系统集成，用户说「连上 / 接入 / 想让 Kumi 能读、能查」时仍是 mcp（系统集成是给本体拉数用的）。",
   "- ontology 本体：让 Kumi 懂业务——新建或完善本体、场景本体、对象类型、分组方式、口径、关系。复盘、某次活动、某个场景 / 业务默认是新建场景本体（start_build 带 layer: \"scenario\"），只有明确要改公共本体、共用对象、全团队口径时才是 core。例：「帮我搭一个分析投放的本体」「给会员运营建一个场景本体」「让 Kumi 懂我们的活动是怎么分组的」「Kumi 老是分不清 SKU 和商品系列」「Build me an ontology for ad spend」「商品とブランドの関係を Kumi がわかってくれない」。",
   "- skill 技能：把一套做法、步骤、套路、检查清单存下来，以后照着做。例：「把刚才的复盘做法存成技能」「把我们写周报的套路写成一个技能」「每次复盘都要重新跟你讲一遍步骤」「以后做归因都照今天这个思路来」「Save this review method as a skill」「From now on, always do attribution the way we just did」「今日のやり方をこれからの標準にしたい」。技能存的是步骤；只是一句偏好（「先给结论」）用记忆。",
   "- agent 新建 Agent：要一个能反复用的专用助手（Agent / 智能体 / 助手），有固定的指令、能力范围和确认方式，以后在对话里 @ 它、让 Kumi 交给它、或在应用里选它。例：「帮我建一个 Agent，专门分析 ptengine 的客户行为」「创建一个智能体，每天盯投放预算」「做一个写小红书文案的助手」「把这套做法存成 Agent」「改一下「投放日报」这个 Agent 的指令」「Create an agent that analyzes our Ptengine customer behavior」「Build an assistant for weekly ad reports」「顧客行動を分析するエージェントを作って」。用户说的是 Agent / 智能体 / 助手，就是 agent，不要改成应用或技能，也不要说做不了；用户说「做一个能 xx 的应用 / 页面 / 看板」才是应用。只问「Agent 是什么」「怎么用 Agent」不是搭建。",
@@ -467,7 +470,8 @@ const AGENT_CUE = new RegExp(
 const BUILD_CUES: [SessionBuildKind, RegExp][] = [
   ["app", /(做|建|搭|弄|生成|创建|新建)(一?个|一?张|一?份)?[^，。？?！!]{0,14}(看板|仪表盘|报表页|表单|收集表|小工具|应用|页面)|\b(make|build|create|set up)\b[^.?!]{0,30}\b(dashboard|form|app|tracker|portal)\b|(ダッシュボード|フォーム|アプリ)[^。？]{0,10}(を)?(作|つく)/i],
   ["integration", /(接一下|接入|接进来|接上|对接|导入)[^，。？?]{0,10}(shopify|meta|google ?ads|ga4|tiktok|抖音|小红书|line|广告账户|店铺)|(shopify|meta|google ?ads|ga4|tiktok|抖音)[^，。？?]{0,12}(的数据|数据)?[^，。？?]{0,4}(接进来|接入|接一下|导进来)|\b(connect|pull in|hook up|integrate)\b[^.?!]{0,30}\b(shopify|google ads|meta|ga4|tiktok)\b|(shopify|meta|google ?広告|ga4|tiktok)[^。？]{0,16}(つないで|接続|取り込)/i],
-  ["mcp", /\bmcp\b|(连上|接入|连接|接上|接一下)[^，。？?]{0,8}(notion|飞书|slack|hubspot|backlog|linear|github|figma)|(notion|飞书|slack|hubspot|backlog|linear|github|figma)[^，。？?]{0,8}(连上|接入|接上)|\b(hook up|connect|add)\b[^.?!]{0,20}\b(notion|slack|hubspot|backlog|linear|github|figma)\b|(notion|slack|hubspot|backlog)[^。？]{0,8}(を)?(接続|つない)/i],
+  // Ptengine 只有 MCP 接入（官方 MCP 服务 + OAuth），「接上 Ptengine」按 MCP
+  ["mcp", /\bmcp\b|(连上|接入|连接|接上|接一下)[^，。？?]{0,8}(notion|飞书|slack|hubspot|backlog|linear|github|figma|ptengine)|(notion|飞书|slack|hubspot|backlog|linear|github|figma|ptengine)[^，。？?]{0,8}(连上|接入|接上)|\b(hook up|connect|add)\b[^.?!]{0,20}\b(notion|slack|hubspot|backlog|linear|github|figma|ptengine)\b|(notion|slack|hubspot|backlog|ptengine)[^。？]{0,8}(を)?(接続|つない)/i],
   // 「建一个每天盯各活动花费和 ROAS 的场景」：场景（= 场景本体）在分句末尾时也是搭本体（stab-a 复测：没认出来时「每天盯」被当成定时自动化）；
   // 「做一个场景分析」「618 场景里…」不算
   ["ontology", /(搭|建|做|新建|创建)(一?个|一?套)?[^，。？?]{0,12}本体|(搭|建|新建|创建)(一?个|一?套)[^，。？?！!]{0,40}?场景(本体)?(?=\s*($|[，。？?！!,.；;]|吧|呗|出来))|\b(build|create|set up)\b[^.?!]{0,30}\bontology\b|\b(build|create|set up)\b[^.?!]{0,10}\b(an?|new)\s+(\w+\s+){0,3}?scenario\b(?!\s+(analysis|planning|plan|test))|オントロジー[^。？]{0,10}(を)?(作|つく)/i],
@@ -503,7 +507,7 @@ const KIND_TITLES: Record<SessionBuildKind, string> = { ontology: "本体", app:
 // i18n-ignore：按用户的话认意图（三语）
 const WISH = /想让\s*kumi|要是\s*kumi|让\s*kumi\s*(懂|理解|知道|学会|记住|也能)|kumi\s*(看不到|看不见|查不到|分不清|不懂|老是|总是)|也想一起看|不用(再)?手动|能自己点|每次[^，。]{0,10}(都要|重新|讲一遍)|以后[^，。]{0,6}(都照|都按|照着)|太累了|\bi'?d love kumi\b|\bcould kumi\b|\bkumi (can'?t|cannot|doesn'?t|keeps)\b|\bi want kumi to\b|\bi'?m tired of\b|\bfrom now on\b|\bevery single time\b|\bclick around\b|\bin here too\b|kumi\s*(に|が|から|にも)[^。]{0,24}(たい|ない|いいのに|ほしい)|見られたらいい|説明するのが面倒|標準にしたい|やめたい|触れるページ|一緒に見たい/i;
 const GUESS: [SessionBuildKind, RegExp][] = [
-  ["mcp", /notion|slack|hubspot|飞书|lark|backlog|linear|github|figma|confluence/i],
+  ["mcp", /notion|slack|hubspot|飞书|lark|backlog|linear|github|figma|confluence|ptengine/i],
   ["integration", /订单|抖音|tiktok|line ?広告|line ads|小红书|shopify|google ads|ga4|注文|\borders?\b|numbers in here|数据\s*kumi\s*看不到/i],
   ["app", /页面|看板|仪表盘|报表|拉数|能自己点|ページ|ダッシュボード|click|dashboard|pulling numbers|数字を集め/i],
   ["skill", /步骤|思路|做法|复盘|每次|标准|steps|post-mortem|the way we|always do|手順|やり方|標準/i],

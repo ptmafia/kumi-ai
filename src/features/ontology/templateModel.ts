@@ -10,7 +10,7 @@ import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import type { OntologyDetail } from "./types";
 
 export type TemplateId = "dtc" | "b2b";
-export type PlatformKey = "meta" | "google_ads" | "shopify" | "ga4";
+export type PlatformKey = "meta" | "google_ads" | "shopify" | "ga4" | "ptengine";
 export type PackProblem = { code: "integration_missing" | "integration_draft" | "actions_missing" | "actions_mismatch" | "not_connected" | "setting_missing"; message: string; params?: Record<string, string | number>; next?: StepNext };
 export type SourceView = {
   platform: PlatformKey;
@@ -42,11 +42,19 @@ export type DataAccessItem = {
 const enc = encodeURIComponent;
 export const loadTemplates = () => api<TemplatesOverview>("/ontology/templates");
 export const applyTemplate = (id: TemplateId, b: { timezone?: string; currency?: string; settings?: Record<string, string>; expectedDraftHash?: string }) => post<ApplyResult>(`/ontology/templates/${enc(id)}/apply`, b, { timeoutMs: 70_000 });
-export const loadSettingOptions = (key: string) => api<SettingOptions>(`/ontology/setting-options/${enc(key)}`, { timeoutMs: 40_000 });
+/** context：列候选要用到的别的设置（对话框 / 抽屉里还没保存的值，例如 Ptengine 的目标列表要先有站点），按 with.<键> 带上 */
+export const loadSettingOptions = (key: string, context: Record<string, string> = {}) => {
+  const q = Object.entries(context)
+    .filter(([k, v]) => k !== key && v.trim() && v.length <= 200)
+    .slice(0, 10)
+    .map(([k, v]) => `with.${enc(k)}=${enc(v.trim())}`)
+    .join("&");
+  return api<SettingOptions>(`/ontology/setting-options/${enc(key)}${q ? `?${q}` : ""}`, { timeoutMs: 40_000 });
+};
 export const loadDataAccess = () => api<{ items: DataAccessItem[]; questions: number }>("/ontology/data-access");
 
 /** 能从连接的账号里点选的本体设置（与服务端数据包设置的 from 一致，tests/ontology-template-ui.test.ts 核对） */
-export const PICKABLE_SETTINGS = ["meta_account_id", "meta_account_currency", "google_customer_id"];
+export const PICKABLE_SETTINGS = ["meta_account_id", "meta_account_currency", "google_customer_id", "ptengine_profile_id", "ptengine_goal_id"];
 
 // ---------------------------------------------------------------- 平台一行的状态
 

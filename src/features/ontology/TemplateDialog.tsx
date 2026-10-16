@@ -229,7 +229,7 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
   return (
     <li className="flex flex-col gap-2 border-b border-divider px-3 py-2.5 last:border-b-0" data-ontology-template-platform={s.platform} data-ontology-template-status={row.status}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 flex-1 basis-48 flex-col">
           <span className="text-ui font-medium text-ink">{s.label}</span>
           <span className="text-caption text-ink-3">{brings}</span>
         </span>
@@ -242,7 +242,7 @@ function PlatformRow({ source: s, brings, values, onValue }: { source: SourceVie
         <div key={f.key} className="flex flex-col gap-1 rounded-md bg-surface-2 p-2">
           <span className="text-caption font-medium text-ink-2">{f.title}</span>
           {f.from && s.integration?.connected ? (
-            <SettingPicker settingKey={f.key} value={values[f.key] ?? ""} label={f.title} onPick={(v, also) => {
+            <SettingPicker settingKey={f.key} value={values[f.key] ?? ""} label={f.title} context={values} onPick={(v, also) => {
               onValue(f.key, v);
               for (const [k, x] of Object.entries(also)) onValue(k, x);
             }} />

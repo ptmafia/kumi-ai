@@ -58,7 +58,42 @@ export function templateCore(t: MarketingTemplate, b: TemplateBuild): OntologyDe
   const base = t.base(b, rolesOf(t, platforms));
   def = mergeDefs(def, base);
   def.description = base.description;
-  return withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale);
+  return withSiteLinks(withLandingProduct(withCampaignOwner(withInitiativeDimension(def)), b.locale), b.locale);
+}
+
+/**
+ * 网站分析（Ptengine）和别的平台之间的关系（两边都接了才有）：
+ * - 落地页访问 → Shopify 商品：落地页是商品页时按商品链接名对上（哪个商品页接住了流量、有没有货）；
+ * - 广告活动的落地页 → 活动参数（UTM）：Meta 活动落地页带的 utm_campaign 对上网站上的活动参数，从广告活动就能查到它带来的访问和留资。
+ */
+export function withSiteLinks(def: OntologyDef, locale?: Locale): OntologyDef {
+  const has = (n: string) => def.types.some((t) => t.name === n);
+  const tx = txOf(locale);
+  if (has("landing_page_visit_daily") && has("product") && !def.links.some((l) => l.name === "landing_visit_product"))
+    def.links.push({
+      name: "landing_visit_product",
+      from: "landing_page_visit_daily",
+      to: "product",
+      title: tx(msg("link-verb::推的是")),
+      inverseTitle: tx(msg("link-verb::被推广于")),
+      cardinality: "many_to_one",
+      basis: "foreign_key",
+      foreignKey: { from: ["product_handle"], to: ["handle"] },
+      description: tx(msg("落地页是商品页时，按网址里的商品链接名自动对应到 Shopify 商品；这样就知道哪个商品页接住了流量、现在有没有货。")),
+    });
+  if (has("campaign_landing") && has("campaign_param") && !def.links.some((l) => l.name === "landing_campaign_param"))
+    def.links.push({
+      name: "landing_campaign_param",
+      from: "campaign_landing",
+      to: "campaign_param",
+      title: tx(msg("link-verb::属于")),
+      inverseTitle: tx(msg("link-verb::有")),
+      cardinality: "many_to_one",
+      basis: "foreign_key",
+      foreignKey: { from: ["utm_campaign"], to: ["utm_campaign"] },
+      description: tx(msg("广告活动的落地页带的活动参数（utm_campaign）自动对应到网站上的活动参数；从广告活动就能查到它带来的访问和留资。")),
+    });
+  return def;
 }
 
 /** 广告落地页 → Shopify 商品（两个平台都接了才有）：落地页是商品页时按商品链接名对上，活动推的是哪件商品、有没有货就看得到 */

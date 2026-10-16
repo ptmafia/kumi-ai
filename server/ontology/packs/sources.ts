@@ -5,6 +5,7 @@
  */
 import { resources, type Context } from "../../store";
 import { connectionsOf } from "../../integrations/credentials.ts";
+import { mcpSourceIntegrations } from "../mcp-source.ts";
 import { translate, type Locale } from "../../../shared/i18n/index.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { checkStandardActions, hasStandardWriteAction, STANDARD_WRITE_ACTIONS, writeScopeGranted, type StandardMismatch, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
@@ -67,10 +68,16 @@ const better = (a: PlatformCandidate, b: PlatformCandidate) => {
   return a.name.localeCompare(b.name);
 };
 
-/** 每个平台的候选集成：调用者看得到、像这个平台（分数够）的，按「已发布 → 缺得少 → 已连接 → 更像」排 */
+/**
+ * 每个平台的候选集成：调用者看得到、像这个平台（分数够）的，按「已发布 → 缺得少 → 已连接 → 更像」排。
+ * 走 MCP 的平台（Ptengine）的候选是地址对得上的 MCP 连接（mcp-source.ts 当成集成；已连接 = 授权过）
+ */
 export async function platformCandidates(ctx: Context): Promise<{ byPlatform: Record<StandardPlatform, PlatformCandidate[]>; integrations: Map<string, Integ> }> {
-  const list = (await resources(ctx, "integration")) as Integ[];
-  const conns = list.length ? await connectionsOf(ctx, list) : {};
+  const integs = (await resources(ctx, "integration")) as Integ[];
+  const conns: Record<string, { connected?: boolean }> = integs.length ? await connectionsOf(ctx, integs) : {};
+  const mcps = await mcpSourceIntegrations(ctx);
+  for (const m of mcps) conns[m.id] = { connected: m.connected };
+  const list: Integ[] = [...integs, ...mcps];
   const byPlatform = Object.fromEntries(PACKS.map((p) => [p.platform, [] as PlatformCandidate[]])) as Record<StandardPlatform, PlatformCandidate[]>;
   for (const r of list) {
     const cfg = r.data;
@@ -89,7 +96,11 @@ export async function platformCandidates(ctx: Context): Promise<{ byPlatform: Re
       connected: conns[r.id]?.connected !== false,
       missing: chk.missing.filter((a) => pack.requiredActions.includes(a)).sort(),
       mismatched: chk.mismatched.filter((m) => pack.requiredActions.includes(m.name)),
-      writes: STANDARD_WRITE_ACTIONS.filter((w) => w.platform === pack.platform && hasStandardWriteAction(w, cfg.actions ?? []) && writeScopeGranted(w, cfg.auth)).map((w) => `${w.platform}.${w.name}`),
+      // MCP 连接：写类工具（服务没声明只读、又不是数据包的读工具）就是能绑成本体动作的写能力（ptengine.<工具名>）
+      writes:
+        cfg.transport === "mcp"
+          ? (cfg.actions ?? []).filter((a) => a.effect === "write").map((a) => `${pack.platform}.${a.name}`)
+          : STANDARD_WRITE_ACTIONS.filter((w) => w.platform === pack.platform && hasStandardWriteAction(w, cfg.actions ?? []) && writeScopeGranted(w, cfg.auth)).map((w) => `${w.platform}.${w.name}`),
       writeActions: (cfg.actions ?? []).filter((a) => a.effect === "write").map((a) => a.name),
     });
   }

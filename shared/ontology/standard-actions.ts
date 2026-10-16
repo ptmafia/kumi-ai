@@ -10,8 +10,9 @@ export type StandardPlatform = Exclude<Platform, "unknown" | "hubspot">;
 export type StandardActionSpec = {
   platform: StandardPlatform;
   name: string;
-  method: "GET" | "POST";
-  /** 相对 baseUrl；{x} 是路径参数 */
+  /** MCP：平台走 MCP 服务（Ptengine），name 就是 MCP 工具名，没有路径（path 为空） */
+  method: "GET" | "POST" | "MCP";
+  /** 相对 baseUrl；{x} 是路径参数（MCP 工具为空） */
   path: string;
   /** 关键入参（? 结尾 = 可选） */
   inputs: string[];
@@ -41,6 +42,10 @@ export type StandardActionSpec = {
    * limit=250 正常；只取花费等轻字段时 500 没问题。实时取数按实际请求的字段（字段按需之后）判断，见 pageMaxFor
    */
   heavyFields?: { fields: string[]; pageMax: number };
+  /**
+   * 一次调用就能取完整段日期（不翻页、每块最多一页）：不为了并行把日期切细（切细只会多出调用）。按天分组的来源照样按 rangeChunkDays 切块
+   */
+  wholeRange?: true;
   note?: string;
   /** 参数 JSON Schema 片段（与 integration-creator 参考文件里的示例定义一致，去掉 description）；模块加载时从 STANDARD_INPUTS 填上 */
   input?: JsonSchemaFragment;
@@ -49,12 +54,41 @@ export type StandardActionSpec = {
 /** 参数 JSON Schema 的片段（只用到 type / properties / required / const / default / enum / pattern / 上下限 / items） */
 export type JsonSchemaFragment = { type?: string; properties?: Record<string, JsonSchemaFragment>; required?: string[]; items?: JsonSchemaFragment; [k: string]: unknown };
 
-export const STANDARD_PLATFORMS: Record<StandardPlatform, { slug: string; baseUrl: string }> = {
+/**
+ * 标准平台：建议标识与地址。transport = "mcp" 的平台（Ptengine）不建系统集成，接的是平台官方的 MCP 服务（OAuth 授权）：
+ * baseUrl 是 MCP 地址，工作空间里地址的主机对得上的 MCP 连接就是这个平台的来源（server/ontology/mcp-source.ts），标识按 slug 认。
+ */
+export const STANDARD_PLATFORMS: Record<StandardPlatform, { slug: string; baseUrl: string; transport?: "mcp"; auth?: "oauth"; docsUrl?: string }> = {
   meta: { slug: "meta-ads", baseUrl: "https://graph.facebook.com/v{N}" },
   google_ads: { slug: "google-ads", baseUrl: "https://googleads.googleapis.com/v{N}" },
   shopify: { slug: "shopify", baseUrl: "https://{shop}.myshopify.com/admin/api/{YYYY-MM}" },
   ga4: { slug: "ga4", baseUrl: "https://analyticsdata.googleapis.com/v1beta" },
+  ptengine: { slug: "ptengine", baseUrl: "https://mcp.ptengine.com/open-api/v1/mcp", transport: "mcp", auth: "oauth", docsUrl: "https://helps.ptengine.com/en/ai/mcp" },
 };
+
+/** 走 MCP 的标准平台 */
+export const isMcpPlatform = (p: string | undefined): boolean => !!p && STANDARD_PLATFORMS[p as StandardPlatform]?.transport === "mcp";
+
+/**
+ * MCP 连接是哪个标准平台的（不看连接名）：地址的主机对得上；或者工具清单里带齐这个平台数据包的全部读工具（工具指纹，
+ * 与系统集成按动作指纹认平台同一个思路：本地假服务、平台换了域名也认得出）。认不出 null
+ */
+export function mcpPlatformOf(cfg: { url?: unknown; tools?: unknown }): StandardPlatform | null {
+  let host = "";
+  try {
+    host = new URL(String(cfg.url ?? "")).hostname.toLowerCase();
+  } catch {
+    host = "";
+  }
+  const names = new Set((Array.isArray(cfg.tools) ? cfg.tools : []).map((t) => String((t as { name?: unknown })?.name ?? "")));
+  for (const [p, v] of Object.entries(STANDARD_PLATFORMS) as [StandardPlatform, (typeof STANDARD_PLATFORMS)[StandardPlatform]][]) {
+    if (v.transport !== "mcp") continue;
+    if (host && new URL(v.baseUrl).hostname.toLowerCase() === host) return p;
+    const reads = STANDARD_ACTIONS.filter((a) => a.platform === p && a.method === "MCP").map((a) => a.name);
+    if (reads.length && reads.every((n) => names.has(n))) return p;
+  }
+  return null;
+}
 
 const NONE: PageSpec = { style: "none", param: "" };
 const metaCursor: PageSpec = { style: "cursor", param: "/after", next: "/paging/cursors/after", hasNext: "/paging/next", size: { param: "/limit", value: 100 } };
@@ -121,6 +155,24 @@ export const STANDARD_ACTIONS: StandardActionSpec[] = [
   { ...shopify("get_product_inventory", null), inputs: ["query (const)", "variables"], note: "variables: { first（≤ 5）, query（handle:a,b 或 (id:1 OR id:2)）}；每件商品最多 100 个款式" },
   shopify("get_shop", null),
   shopify("count_orders", null),
+  // Ptengine（MCP，只读，scope query:read；https://helps.ptengine.com/en/ai/mcp）：Run-Query 按 queryType 分派，一次只能按一个维度分组；
+  // 返回 { title, columns, rows: [[…]], time_range, metadata }，取数时由 server/ontology/mcp-source.ts 把 rows 摊成 records（按列名取值）。
+  // 不翻页（一次最多 limit 行，默认 10,000）；按一个维度分组又要按天时，来源按单日切块（rangeChunkDays: 1，每块一天），日期取自 time_range
+  {
+    platform: "ptengine",
+    name: "Run-Query",
+    method: "MCP",
+    path: "",
+    inputs: ["queryType", "params", "profileId"],
+    page: NONE,
+    rangeChunkDays: 31,
+    wholeRange: true,
+    // 平台限流没有公开：同一来源最多同时 2 块
+    concurrency: 2,
+    note: "params.customStart / customEnd（YYYY-MM-DD，含两端）覆盖 timeRange；dimension 只能一个",
+  },
+  { platform: "ptengine", name: "List-Profiles", method: "MCP", path: "", inputs: [], page: NONE, note: "返回 { profiles: [{ id, name, domain }] }" },
+  { platform: "ptengine", name: "List-Catalog", method: "MCP", path: "", inputs: ["kind", "profileId", "params?"], page: NONE, note: "kind: pages / events / goals / experiences …；返回形状随 kind 不同（goals → { goals: [{ goal_id, name, … }] }）" },
   {
     platform: "ga4",
     name: "run_report",
@@ -280,6 +332,18 @@ export const STANDARD_INPUTS: Record<string, JsonSchemaFragment> = {
       returnPropertyQuota: { type: "boolean" },
     },
     required: ["property_id", "dateRanges", "metrics"],
+  },
+  // Ptengine MCP 的工具参数（与 mcp.ptengine.com tools/list 的 inputSchema 一致，只列本体要用的）
+  "ptengine.Run-Query": {
+    type: "object",
+    properties: { queryType: { type: "string" }, params: { type: "object" }, profileId: { type: "string" } },
+    required: ["queryType", "params"],
+  },
+  "ptengine.List-Profiles": { type: "object", properties: {} },
+  "ptengine.List-Catalog": {
+    type: "object",
+    properties: { kind: { type: "string" }, profileId: { type: "string" }, params: { type: "object" } },
+    required: ["kind"],
   },
 };
 
@@ -471,6 +535,20 @@ export function standardWriteAction(ref: string): StandardWriteSpec | undefined 
   const platform = ref.slice(0, dot);
   const name = ref.slice(dot + 1);
   return STANDARD_WRITE_ACTIONS.find((a) => a.platform === platform && a.name === name);
+}
+
+/**
+ * 走 MCP 的平台（Ptengine）的写类能力：绑定写成 "<platform>.<MCP 工具名>"（例如 ptengine.Pause-Experience），不预先约定——
+ * 平台在 MCP 里新加了写类工具，连接「连接测试」刷新出工具清单后就能绑（数据包里的读工具不算写动作）。不是 MCP 平台、名字不像工具名时 null。
+ */
+export function mcpWriteRef(ref: string): { platform: StandardPlatform; tool: string } | null {
+  const dot = ref.indexOf(".");
+  if (dot < 0) return null;
+  const platform = ref.slice(0, dot) as StandardPlatform;
+  const tool = ref.slice(dot + 1);
+  if (!isMcpPlatform(platform) || !/^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,79}$/.test(tool)) return null;
+  if (STANDARD_ACTIONS.some((a) => a.platform === platform && a.name === tool)) return null;
+  return { platform, tool };
 }
 
 /**

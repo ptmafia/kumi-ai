@@ -3,10 +3,13 @@
 import templates from "./ontology-templates.ts";
 import context from "./ontology-context.ts";
 import signals from "./ontology-signals.ts";
+import ptengine from "./ontology-ptengine.ts";
 
 const dict: Record<string, string> = {
   // M2-8：营销起步模板与一键起步（单独一个文件，减少并行追加的冲突）
   ...templates,
+  // Ptengine 数据包（走 MCP）与模板改用 Ptengine（单独一个文件）
+  ...ptengine,
   // 背景信息与库存（feat/ctx-inventory，单独一个文件）
   ...context,
   // 外部信号与背景信息（单独一个文件）

@@ -12,6 +12,7 @@ export const PLATFORM_LABELS: Record<Platform, string> = {
   google_ads: "Google Ads",
   shopify: "Shopify",
   ga4: "GA4",
+  ptengine: "Ptengine",
   hubspot: "HubSpot",
   unknown: "",
 };

@@ -5,8 +5,9 @@ import { go } from "@/app/useRoute";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { buildIntegration } from "@/features/connections/integrations/api";
+import { openKumiBuild } from "@/features/home/openKumi";
 import type { OntologyDef } from "../../../shared/ontology/types.ts";
-import { buildPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
+import { buildPrefill, mcpPrefill, nextLabel, type LiveNext, type Problem } from "./metricsModel";
 import { addActionsPrefill } from "./model";
 import { currentHash } from "@/features/conversation/inAppLink";
 import { t } from "@/lib/i18n";
@@ -17,6 +18,14 @@ export function NextButton({ next, def, core, onRetry, back }: { next: LiveNext;
     case "build_integration":
       return (
         <Button size="sm" variant="secondary" data-ontology-next="build_integration" onClick={() => buildIntegration(buildPrefill(next, def, core))}>
+          <Sparkles />
+          {nextLabel(next)}
+        </Button>
+      );
+    case "build_mcp":
+      // 走 MCP 的平台（Ptengine）：交给 Kumi 接入平台官方的 MCP 服务（所有者登录授权一次）
+      return (
+        <Button size="sm" variant="secondary" data-ontology-next="build_mcp" onClick={() => openKumiBuild("mcp", { prefill: mcpPrefill(next) })}>
           <Sparkles />
           {nextLabel(next)}
         </Button>
@@ -38,7 +47,8 @@ export function NextButton({ next, def, core, onRetry, back }: { next: LiveNext;
           onClick={() =>
             go({
               name: "connections",
-              tab: "integrations",
+              // MCP 连接（Ptengine 这类走 MCP 的来源）去 MCP 页签
+              tab: next.integrationId.startsWith("mcp_") ? "mcp" : "integrations",
               id: next.integrationId,
               ...((back ?? currentHash()).startsWith("#/") ? { back: back ?? currentHash() } : {}),
             })

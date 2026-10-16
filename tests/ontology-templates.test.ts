@@ -26,8 +26,8 @@ const metricNames = (d: OntologyDef) => d.metrics.map((m) => (isMetricReuse(m) ?
 const HAN = /[㐀-鿿]/;
 
 const COMBOS: Record<string, StandardPlatform[][]> = {
-  dtc: [["meta", "google_ads", "shopify", "ga4"], ["meta", "shopify"], ["meta"], ["shopify"], ["google_ads", "ga4"]],
-  b2b: [["meta", "google_ads", "ga4"], ["google_ads"], ["ga4"], []],
+  dtc: [["meta", "google_ads", "shopify", "ptengine"], ["meta", "shopify"], ["meta"], ["shopify"], ["google_ads", "ptengine"]],
+  b2b: [["meta", "google_ads", "ptengine"], ["google_ads"], ["ptengine"], []],
 };
 
 for (const t of TEMPLATES)
@@ -57,12 +57,17 @@ for (const t of TEMPLATES)
 
 test("DTC：全部平台就绪时，类型和指标名包含 M1 手写夹具 dtc-core 的全部（防止漂移），也有计划列的全部指标", () => {
   const fixture = JSON.parse(readFileSync(join(import.meta.dirname, "fixtures/ontology/dtc-core.json"), "utf8")) as OntologyDef;
-  const d = build("dtc", ["meta", "google_ads", "shopify", "ga4"]);
+  const d = build("dtc", ["meta", "google_ads", "shopify", "ptengine"]);
   const types = d.types.map((x) => x.name);
-  for (const ty of fixture.types) assert.ok(types.includes(ty.name), `少了类型 ${ty.name}`);
+  // 夹具的网站分析还是 GA4（session_daily）；模板的网站分析换成了 Ptengine（2026-10-16）：GA4 那部分不比
+  const ga4Types = new Set(fixture.types.filter((t) => (t.sources ?? []).some((x) => x.pack?.platform === "ga4")).map((t) => t.name));
+  const ga4Measures = new Set(fixture.measures.filter((m) => ga4Types.has(m.on)).map((m) => m.name));
+  for (const ty of fixture.types) if (!ga4Types.has(ty.name)) assert.ok(types.includes(ty.name), `少了类型 ${ty.name}`);
   const metrics = metricNames(d);
-  for (const m of metricNames(fixture)) assert.ok(metrics.includes(m), `少了指标 ${m}`);
-  for (const m of ["spend", "impressions", "clicks", "ctr", "cpc", "platform_conversions", "platform_conversion_value", "platform_roas", "orders", "net_sales", "aov", "new_customers", "returning_customers", "sessions", "key_events", "roas"]) assert.ok(metrics.includes(m), `少了计划列的指标 ${m}`);
+  const fixtureMetrics = fixture.metrics.filter((m) => isMetricReuse(m) || ![m.measure, m.numerator, m.denominator].some((x) => x && ga4Measures.has(x)));
+  for (const m of metricNames({ ...fixture, metrics: fixtureMetrics })) assert.ok(metrics.includes(m), `少了指标 ${m}`);
+  for (const m of ["spend", "impressions", "clicks", "ctr", "cpc", "platform_conversions", "platform_conversion_value", "platform_roas", "orders", "net_sales", "aov", "new_customers", "returning_customers", "site_visits", "site_bounce_rate", "channel_visits", "campaign_visits", "landing_page_bounce_rate", "goal_conversions", "roas"]) assert.ok(metrics.includes(m), `少了计划列的指标 ${m}`);
+  assert.ok(!types.includes("session_daily"), "模板不再带 GA4 的类型");
   assert.ok(d.links.some((l) => l.name === "initiative_campaigns" && l.basis === "manual"));
   assert.ok(d.constraints.some((c) => c.check === "count(link.initiative_campaigns) <= 200"));
   assert.ok(d.actions.some((a) => a.name === "set_budget"));
@@ -95,7 +100,7 @@ test("只接 Meta：能拼出来（没有店铺、GA4 的类型，也没有自�
   const d = build("dtc", ["meta"]);
   const types = d.types.map((x) => x.name);
   assert.ok(types.includes("campaign") && types.includes("marketing_initiative"));
-  assert.ok(!types.includes("order") && !types.includes("session_daily"));
+  assert.ok(!types.includes("order") && !types.includes("site_visit_daily"));
   assert.ok(!metricNames(d).includes("roas"));
   assert.ok(d.types.find((x) => x.name === "campaign")!.sources!.every((s) => s.integration === "meta-ads"));
 });
@@ -125,7 +130,7 @@ test("DTC 必有「双 11 各渠道 ROAS（平台口径）」「这批新客的�
     const avail = Object.fromEntries((d.metrics.filter((m) => !isMetricReuse(m)) as MetricDef[]).map((m) => [m.name, m.attribution ? { live: false, needsStorage: true } : { live: true }]));
     return answerability(d, { layer: "core", slug: "core", core: null }, templateQuestions(t, "zh"), avail);
   };
-  const all = rate(["meta", "google_ads", "shopify", "ga4"]);
+  const all = rate(["meta", "google_ads", "shopify", "ptengine"]);
   assert.equal(all.rate, 1);
   assert.equal(all.excluded, 1);
   assert.ok(rate(["meta", "shopify"]).rate! >= BENCHMARK_GATE);
@@ -157,7 +162,7 @@ test("DTC 的动作题按工作空间里真实的广告活动生成；没有对�
 });
 
 test("内置模板的说明都挂在类型或指标上、带触发词（P1 E3）：不进系统提示词，取数时按需给；各种平台组合都成立", () => {
-  const combos: StandardPlatform[][] = [["meta", "google_ads", "shopify", "ga4"], ["meta", "shopify"], ["google_ads"], ["shopify"], ["ga4"]];
+  const combos: StandardPlatform[][] = [["meta", "google_ads", "shopify", "ptengine"], ["meta", "shopify"], ["google_ads"], ["shopify"], ["ptengine"]];
   for (const t of TEMPLATES)
     for (const platforms of combos) {
       const d = build(t.id, platforms.filter((p) => t.platforms.some((x) => x.platform === p)));
@@ -174,9 +179,9 @@ test("内置模板的说明都挂在类型或指标上、带触发词（P1 E3）
 
 test("一道题要用哪些平台：按类型的数据包来源判断（数据接入清单用）", () => {
   const t = templateOf("dtc");
-  const full = build("dtc", ["meta", "google_ads", "shopify", "ga4"]);
+  const full = build("dtc", ["meta", "google_ads", "shopify", "ptengine"]);
   assert.deepEqual(questionPlatforms(t, ["customer"], ["repeat_rate"], full), ["shopify"]);
-  assert.deepEqual(questionPlatforms(t, ["session_daily"], [], full), ["ga4"]);
+  assert.deepEqual(questionPlatforms(t, ["channel_visit_daily"], [], full), ["ptengine"]);
   assert.deepEqual(questionPlatforms(t, ["marketing_initiative"], [], full), []);
   assert.deepEqual(questionPlatforms(t, [], ["platform_roas"], full).sort(), ["google_ads", "meta"]);
 });
@@ -195,7 +200,7 @@ test("起步分群（P1 N1）：接了广告平台时带「ROAS 连续走低」�
 
 test("负责人（P1 N2）：营销活动看「负责人」这一项（成员，默认建它的人）；广告活动跟着所属营销活动；没接广告平台时广告活动不存在", () => {
   for (const id of ["dtc", "b2b"]) {
-    const def = build(id, ["meta", "google_ads", "shopify", "ga4", "hubspot"].filter((p) => templateOf(id).platforms.some((x) => x.platform === p)) as StandardPlatform[]);
+    const def = build(id, ["meta", "google_ads", "shopify", "ptengine", "hubspot"].filter((p) => templateOf(id).platforms.some((x) => x.platform === p)) as StandardPlatform[]);
     const ini = def.types.find((t) => t.name === "marketing_initiative")!;
     assert.deepEqual(ini.owner, { property: "owner" }, id);
     assert.equal(ini.properties.find((p) => p.name === "owner")?.type, "user");

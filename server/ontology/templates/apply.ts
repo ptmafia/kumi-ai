@@ -14,6 +14,7 @@ import { Assets, OntoObjects, OntoRules } from "../../db/entities.ts";
 import { ApiError, audit, fail, type Context } from "../../store";
 import { getAsset } from "../../assets/repo";
 import { callIntegration, engineMaxResponseBytes } from "../../integrations/engine.ts";
+import { callSource } from "../mcp-source.ts";
 import { msg, translate, type Locale } from "../../../shared/i18n/index.ts";
 import { answerability, type BenchmarkCase } from "../../../shared/ontology/answerability.ts";
 import { applyMap, applyMapExpr, getPointer } from "../../../shared/ontology/map-expr.ts";
@@ -21,7 +22,7 @@ import { log } from "../../log";
 import { mergeDefs, mergeIntoExisting } from "../../../shared/ontology/merge.ts";
 import { platformLabel } from "../../../shared/ontology/labels.ts";
 import { renderInput } from "../../../shared/ontology/template.ts";
-import { STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
+import { isMcpPlatform, STANDARD_PLATFORMS, standardAction, type StandardPlatform } from "../../../shared/ontology/standard-actions.ts";
 import type { StepNext } from "../../../shared/ontology/step-next.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { boundAgents, createScenario, getOntology, listOntologies, ontologyData, patchOntology, presentOntology, saveDraft, type OntologyDetail } from "../defs.ts";
@@ -200,7 +201,8 @@ export function pickableSettings(): { key: string; platform: StandardPlatform; a
 const notConnected = (id: string, name: string): never =>
   fail(409, "你还没有连接「{name}」的账号：连接后才能列出可选的账户", { name }, { code: "integration_not_connected", details: { next: { kind: "connect", integrationId: id, connectUrl: connectUrlOf(id) } satisfies StepNext } }) as never;
 
-export async function settingOptions(ctx: Context, key: string): Promise<SettingOptions> {
+/** values：列候选要用到的别的设置（对话框里还没保存的值），盖在本体设置上 */
+export async function settingOptions(ctx: Context, key: string, values: Record<string, string> = {}, locale: Locale = "zh"): Promise<SettingOptions> {
   const pack = PACKS.find((p) => p.settings.some((s) => s.key === key && s.from));
   if (!pack) fail(404, "设置「{key}」不能从平台里选，请直接填写", { key }, { code: "not_pickable" });
   const setting = pack!.settings.find((s) => s.key === key)!;
@@ -210,7 +212,11 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   if (!cand)
     fail(409, "还没有能用的 {platform} 集成：先让 Kumi 接入，再回来选", { platform: platformLabel(pack!.platform, pack!.platform) }, {
       code: "integration_missing",
-      details: { next: { kind: "build_integration", integration: STANDARD_PLATFORMS[pack!.platform].slug, platform: pack!.platform, actions: [...pack!.requiredActions] } satisfies StepNext },
+      details: {
+        next: (isMcpPlatform(pack!.platform)
+          ? { kind: "build_mcp", integration: STANDARD_PLATFORMS[pack!.platform].slug, platform: pack!.platform }
+          : { kind: "build_integration", integration: STANDARD_PLATFORMS[pack!.platform].slug, platform: pack!.platform, actions: [...pack!.requiredActions] }) satisfies StepNext,
+      },
     });
   if (!cand!.connected) notConnected(cand!.id, cand!.name);
   const integ = integrations.get(cand!.id)!;
@@ -218,10 +224,20 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   const frag = pack!.fragment({ integration: integ.data.slug, settings: {} });
   const src = frag.types.flatMap((x) => x.sources ?? []).find((s) => s.action === from.action);
   const size = standardAction(pack!.platform, from.action)?.page.size?.value ?? 100;
-  const input = src ? renderInput(structuredClone(src.input), { setting: {}, page: { size: Math.min(size, 100) } }) : {};
+  // 参数可以引用别的设置（Ptengine 的目标列表要站点）：本体设置 + 对话框里还没保存的值；缺了就先请用户填那一项
+  const base = from.input ?? src?.input;
+  const known: Record<string, string> = { ...(await coreState(ctx, locale).then((c) => c.values).catch(() => ({}) as Record<string, string>)), ...values };
+  let input: Record<string, unknown> = {};
+  try {
+    input = base ? (renderInput(structuredClone(base), { setting: known, page: { size: Math.min(size, 100) } }) as Record<string, unknown>) : {};
+  } catch {
+    const need = [...JSON.stringify(base ?? {}).matchAll(/\{\{\s*setting\.([\w.-]+)\s*\}\}/g)].map((m) => m[1]).find((k) => !known[k]?.trim()) ?? "";
+    const title = packSettingTitle(need);
+    fail(409, "先选好「{setting}」，再从列表里选这一项", { setting: title ? translate(locale, title) : need }, { code: "setting_missing", details: { next: { kind: "settings", setting: need } satisfies StepNext } });
+  }
   let res;
   try {
-    res = await callIntegration(ctx, integ, from.action, input as Record<string, unknown>, { maxBytes: engineMaxResponseBytes() });
+    res = await callSource(ctx, integ, from.action, input, { maxBytes: engineMaxResponseBytes() });
   } catch (e) {
     if (e instanceof ApiError && e.code === "integration_not_connected") notConnected(integ.id, integ.name);
     throw e;
@@ -245,6 +261,8 @@ export async function settingOptions(ctx: Context, key: string): Promise<Setting
   }
   return { key, platform: pack!.platform, integration: { id: integ.id, name: integ.name }, options, truncated: items.length > options.length && options.length >= OPTIONS_MAX };
 }
+
+const packSettingTitle = (key: string) => PACKS.flatMap((p) => p.settings).find((s) => s.key === key)?.title;
 
 // ---------------------------------------------------------------- 数据接入清单
 
@@ -316,6 +334,8 @@ function readOnlyOf(def: OntologyDef, p: StandardPlatform, s: PlatformSource, en
   const names = lacking.map((w) => w.slice(p.length + 1));
   const titles = used.filter((a) => (a.integration ?? []).some((b) => lacking.includes(b.standard))).map((a) => a.title);
   const built = names.every((n) => cand.writeActions.includes(n));
+  // 走 MCP 的平台（Ptengine）：写类工具由平台开放，开放后在 MCP 连接页连接测试刷新工具清单就有（不让集成构建去补）
+  if (cand.id.startsWith("mcp_")) return { next: { kind: "fix_integration", integrationId: cand.id, integration: cand.slug, action: names[0] }, titles };
   return {
     next: built ? { kind: "connect", integrationId: cand.id, connectUrl: connectUrlOf(cand.id) } : { kind: "add_actions", integrationId: cand.id, integration: cand.slug, name: cand.name, platform: p, actions: names, write: true },
     titles,

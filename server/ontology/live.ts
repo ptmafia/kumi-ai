@@ -46,6 +46,8 @@ import { platformLabel } from "../../shared/ontology/labels.ts";
 import type { IntegrationConfig, Resource } from "../../shared/types";
 import type { ObjectTypeDef, Platform, PropertyDef, PushDown, SourceBinding } from "../../shared/ontology/types.ts";
 import type { OntologyRuntime } from "./runtime.ts";
+import { isMcpId, mcpConnectUrl, mcpSourceIntegrations, sourceCaller, type SourceCaller } from "./mcp-source.ts";
+import { isMcpPlatform } from "../../shared/ontology/standard-actions.ts";
 import { acquirePlatform, cacheGet, cacheKeyOf, cachePut, liveCacheTodayTtlMs, liveCacheTtlMs, liveGeneration, notePlatformOk, notePlatformThrottled, singleFlight } from "./live-cache.ts";
 import { progressSink, type LiveProgressSink } from "./live-progress.ts";
 
@@ -98,6 +100,8 @@ export type LiveRow = Record<string, unknown> & { _oid: string; _key: string; _t
 /** 下一步该做什么（界面与 Agent 照着引导） */
 export type LiveNext =
   | { kind: "build_integration"; integration: string; platform: Platform; actions?: string[]; write?: boolean }
+  /** 走 MCP 的平台（Ptengine）还没接：交给 Kumi 接入平台官方的 MCP 服务（OAuth 授权一次） */
+  | { kind: "build_mcp"; integration: string; platform: Platform }
   | { kind: "add_actions"; integrationId: string; integration: string; name?: string; platform?: string; actions: string[]; write?: boolean }
   | { kind: "fix_integration"; integrationId: string; integration: string; action: string }
   | { kind: "connect"; integrationId: string; connectUrl: string }
@@ -255,8 +259,8 @@ export type LiveQuery = {
   onProgress?: LiveProgressSink;
 };
 
-/** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状） */
-export const connectUrlOf = (id: string) => `#/connections/integrations?id=${encodeURIComponent(id)}`;
+/** 集成的「去连接」地址（与 server/engine/tools.ts 的 integrationConnectUrl 同一个形状）；MCP 连接（Ptengine 这类走 MCP 的来源）去 MCP 连接页 */
+export const connectUrlOf = (id: string) => (isMcpId(id) ? mcpConnectUrl(id) : `#/connections/integrations?id=${encodeURIComponent(id)}`);
 
 export const platformOf = (s: SourceBinding): Platform => sourcePlatform(s);
 
@@ -332,12 +336,14 @@ function idValue(v: unknown): unknown {
 
 type Integrations = Map<string, Resource<IntegrationConfig>>;
 
+/** 来源标识 → 集成；走 MCP 的平台（Ptengine）是地址对得上的 MCP 连接（mcp-source.ts，当成集成用）。同一个标识系统集成优先 */
 async function integrationsBySlug(ctx: Context): Promise<Integrations> {
   const out: Integrations = new Map();
   for (const r of await resources(ctx, "integration")) {
     const slug = (r.data as IntegrationConfig | undefined)?.slug;
     if (slug && !out.has(slug)) out.set(slug, r as Resource<IntegrationConfig>);
   }
+  for (const r of await mcpSourceIntegrations(ctx)) if (!out.has(r.data.slug)) out.set(r.data.slug, r);
   return out;
 }
 
@@ -709,20 +715,39 @@ async function runSource(
     fields?: string[];
     /** 分步进度（只给界面）：progressSink 包过，出错不影响取数 */
     progress?: LiveProgressSink;
+    /** 调用方（MCP 连接的来源一次取数共用一个连接）；不给 = 直接调集成 */
+    caller?: SourceCaller;
   },
 ): Promise<SourceRun> {
   const platform = platformOf(s);
   const report: LiveSourceReport = { id: s.id, integration: s.integration, platform, label: platformLabel(platform, integ?.name || s.integration), calls: 0, rows: 0, truncated: false };
   if (!integ) {
-    report.error = {
-      code: "integration_missing",
-      message: msg("还没有集成「{integration}」：先在「集成构建」里建好（{platform}），连接账号后再查"),
-      params: { integration: s.integration, platform: report.label || s.integration },
-      next: { kind: "build_integration", integration: s.integration, platform },
-    };
+    report.error = isMcpPlatform(platform)
+      ? {
+          code: "integration_missing",
+          message: msg("还没有接入 {platform}：让 Kumi 接入它的 MCP 服务（登录授权一次就行），再查"),
+          params: { platform: report.label || s.integration },
+          next: { kind: "build_mcp", integration: s.integration, platform },
+        }
+      : {
+          code: "integration_missing",
+          message: msg("还没有集成「{integration}」：先在「集成构建」里建好（{platform}），连接账号后再查"),
+          params: { integration: s.integration, platform: report.label || s.integration },
+          next: { kind: "build_integration", integration: s.integration, platform },
+        };
     return { report, rows: [] };
   }
   report.integrationId = integ.id;
+  // MCP 连接的工具清单里没有这个工具：去 MCP 连接页「连接测试」刷新工具（平台新开放的工具也这样拿到）
+  if (integ.data.transport === "mcp" && !integ.data.actions?.some((a) => a.name === s.action)) {
+    report.error = {
+      code: "action_missing",
+      message: msg("MCP 连接「{name}」的工具清单里还没有「{action}」：在 MCP 连接页点「连接测试」刷新工具后再查"),
+      params: { name: integ.name, action: s.action },
+      next: { kind: "fix_integration", integrationId: integ.id, integration: s.integration, action: s.action },
+    };
+    return { report, rows: [] };
+  }
   if (!integ.data.actions?.some((a) => a.name === s.action)) {
     report.error = {
       code: "action_missing",
@@ -815,7 +840,7 @@ async function runSource(
       // 一页装得下几天；再把块分匀（11 天、一页装 10 天 → 6 + 5，不是 10 + 1）
       const fit = Math.min(span, Math.max(1, Math.floor(curSize! / (rowsPerDay.get(densityKey) ?? ROWS_PER_DAY_GUESS))));
       span = Math.ceil(days / Math.ceil(days / fit));
-    } else if (!agg && lanes > 1 && o.share > unit) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
+    } else if (!agg && lanes > 1 && o.share > unit && !spec?.wholeRange) span = Math.min(span, Math.max(1, Math.ceil(days / (lanes * 2))));
     if (span < days) initial = chunkRange(pushRange, span);
     // 有按天缓存的日期：只取其余几段（每段照同样的跨度切块）
     if (cachedDays.size) initial = uncachedRuns(pushRange, cachedDays).flatMap((r) => (span < rangeDays(r) ? chunkRange(r, span) : [r]));
@@ -941,7 +966,8 @@ async function runSource(
         // 只进引擎的取数单次时限按剩下的时限给；但页是放大过的时不超过 INTEGRATION_TIMEOUT_MS，超时了退回约定页大小再取，
         // 不把整次时限耗在一个太重的请求上（3008 真实 Meta：limit=500 带 actions 30 秒不回、limit=250 正常）
         const callMs = !o.engine || enlarged() ? Math.min(integrationTimeoutMs(), leftNow) : leftNow;
-        res = await callIntegration(ctx, integ, s.action, input, { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: callMs });
+        const callOpts = { signal, maxBytes: engineMaxResponseBytes(), timeoutMs: callMs };
+        res = o.caller ? await o.caller.call(s.action, input, callOpts) : await callIntegration(ctx, integ, s.action, input, callOpts);
       } catch (e) {
         if (o.signal?.aborted) throw e;
         // 单次时限就是剩下的时限：超时 = 到时限
@@ -1368,9 +1394,16 @@ async function fetchLiveRaw(ctx: Context, rt: OntologyRuntime, t: ObjectTypeDef,
   const share = Math.max(1, Math.ceil(limit / bindings.length));
   const maxCalls = q.engine ? LIVE_ENGINE_MAX_CALLS : LIVE_MAX_CALLS;
   const runs = await Promise.all(
-    bindings.map((s) =>
-      runSource(ctx, rt, t, s, integrations.get(s.integration), { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate, fields: q.fields, progress: progressSink(q.onProgress) }),
-    ),
+    bindings.map(async (s) => {
+      const integ = integrations.get(s.integration);
+      // MCP 连接的来源：这一次取数里各块共用一个连接，取完关掉
+      const caller = integ?.data.transport === "mcp" ? sourceCaller(ctx, integ) : undefined;
+      try {
+        return await runSource(ctx, rt, t, s, integ, { conds, range, explicitRange: !!q.range, tz, share, maxCalls, deadline, deadlineAt, engine: q.engine, signal: q.signal, object: q.object, params: q.params, aggregate: q.aggregate, fields: q.fields, progress: progressSink(q.onProgress), caller });
+      } finally {
+        await caller?.close();
+      }
+    }),
   );
   const fetchedAt = Date.now();
   const ok = runs.filter((r) => !r.report.error || r.rows.length > 0);

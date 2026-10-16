@@ -7,7 +7,7 @@ import { msg } from "../i18n/index.ts";
 import { checkContextSpec } from "./context.ts";
 import { checkRegex } from "./expr.ts";
 import { checkTemplate, isTemplateVar } from "./template.ts";
-import { standardWriteAction } from "./standard-actions.ts";
+import { mcpWriteRef, standardWriteAction } from "./standard-actions.ts";
 import { issue, type Issue } from "./issues.ts";
 import { findType, isValidName, isValidSlug, parseName, resolveName, resolveRef, scopedName, type NameScope } from "./names.ts";
 import { SLOT_LIMITS, slotDemand, slotKindOf } from "./slots.ts";
@@ -431,7 +431,7 @@ export function validateDef(def: OntologyDef, opts: ValidateOptions): Issue[] {
       if (!a.integration?.length) add("action_integration", `${p0}.integration`, msg("集成动作「{name}」至少要绑定一个标准写动作"), { name: a.name });
       for (const [i, b] of (a.integration ?? []).entries()) {
         const bp = `${p0}.integration.${i}`;
-        if (!standardWriteAction(b.standard)) add("action_standard", `${bp}.standard`, msg("集成动作「{name}」绑定的「{standard}」不是标准写动作"), { name: a.name, standard: b.standard });
+        if (!standardWriteAction(b.standard) && !mcpWriteRef(b.standard)) add("action_standard", `${bp}.standard`, msg("集成动作「{name}」绑定的「{standard}」不是标准写动作"), { name: a.name, standard: b.standard });
         for (const e of checkTemplate(b.input, (n) => isTemplateVar(n) && /^(object|params|setting)\./.test(n)))
           out.push({ code: "template_var", severity: "error", path: `${bp}.input`, message: e.message, ...(e.params ? { params: stringParams(e.params) } : {}) });
         if (t) checkExpr(b.when, `${bp}.when`, { props: propTypes(t), params: "any", object: propTypes(t) }, "boolean");

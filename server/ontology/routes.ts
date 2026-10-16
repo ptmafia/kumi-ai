@@ -87,7 +87,10 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
     return true;
   }
   if (parts[1] === "setting-options" && parts.length === 3 && method === "GET") {
-    h.send(res, await settingOptions(ctx, parts[2]));
+    // 列候选要用到别的设置（Ptengine 的目标列表要先选站点）：对话框里还没保存的值按 with.<设置键> 带来
+    const values: Record<string, string> = {};
+    for (const [k, v] of url.searchParams) if (k.startsWith("with.") && Object.keys(values).length < 10 && v.length <= 200) values[k.slice(5)] = v;
+    h.send(res, await settingOptions(ctx, parts[2], values, locale));
     return true;
   }
   if (parts[1] === "data-access" && parts.length === 2 && method === "GET") {

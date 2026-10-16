@@ -9,12 +9,41 @@ import type { Layer, OntologyDef } from "../../../shared/ontology/types.ts";
 import { api } from "@/api";
 import { queryObjects } from "./api";
 import type { IntegrationLite, StatusEnv } from "./dataStatus";
-import { STANDARD_WRITE_ACTIONS, hasStandardWriteAction, writeScopeGranted } from "../../../shared/ontology/standard-actions.ts";
+import { STANDARD_ACTIONS, STANDARD_PLATFORMS, STANDARD_WRITE_ACTIONS, hasStandardWriteAction, mcpPlatformOf, writeScopeGranted } from "../../../shared/ontology/standard-actions.ts";
+import { mcpDeclaredReadOnly } from "../../../shared/mcp-tools.ts";
+import { mcpAuthState } from "@/app/mcpStatus";
 import { fullTypeName } from "./objectsModel";
 import { ONTOLOGY_DATA_EVENT } from "./importModel";
 
+/**
+ * 走 MCP 的平台（Ptengine）：地址对得上的 MCP 连接当成这个平台的集成（与服务端 server/ontology/mcp-source.ts 同一条规则）——
+ * 工具清单就是动作，没声明只读、又不是数据包读工具的算写能力；已连接 = 授权过（OAuth 拿到过令牌并连接测试成功）
+ */
+export function mcpIntegrationsOf(resources: Resource[]): (IntegrationLite & { connected: boolean })[] {
+  return resources.flatMap((r) => {
+    if (r.kind !== "mcp") return [];
+    const d = (r.data ?? {}) as { url?: string; tools?: { name: string; annotations?: { readOnlyHint?: unknown; destructiveHint?: unknown } }[] };
+    const p = mcpPlatformOf(d);
+    if (!p) return [];
+    const reads = new Set(STANDARD_ACTIONS.filter((a) => a.platform === p && a.method === "MCP").map((a) => a.name));
+    const tools = Array.isArray(d.tools) ? d.tools : [];
+    const auth = mcpAuthState(r);
+    return [
+      {
+        id: r.id,
+        slug: STANDARD_PLATFORMS[p].slug,
+        ready: r.data?.status !== "error",
+        actions: tools.map((x) => x.name),
+        writes: tools.filter((x) => !reads.has(x.name) && !mcpDeclaredReadOnly(x.annotations)).map((x) => `${p}.${x.name}`),
+        mcp: true,
+        connected: auth !== "pending",
+      },
+    ];
+  });
+}
+
 export function integrationsOf(resources: Resource[]): IntegrationLite[] {
-  return resources
+  const integs = resources
     .filter((r) => r.kind === "integration")
     .map((r) => {
       const c = (r.data ?? {}) as Partial<IntegrationConfig>;
@@ -26,6 +55,9 @@ export function integrationsOf(resources: Resource[]): IntegrationLite[] {
       return { id: r.id, slug: c.slug ?? "", ready: c.status === "ready", actions: (c.actions ?? []).map((a) => a.name), writes };
     })
     .filter((x) => x.slug);
+  // 同一个标识系统集成优先
+  const seen = new Set(integs.map((x) => x.slug));
+  return [...integs, ...mcpIntegrationsOf(resources).filter((x) => !seen.has(x.slug)).map(({ connected: _c, ...x }) => x)];
 }
 
 export function useDataStatus(o: {
@@ -45,7 +77,7 @@ export function useDataStatus(o: {
     let live = true;
     const load = () =>
       api<Resource[]>("/resources").then(
-        (r) => live && setFresh(r.filter((x) => x.kind === "integration")),
+        (r) => live && setFresh(r.filter((x) => x.kind === "integration" || x.kind === "mcp")),
         () => {},
       );
     void load();
@@ -61,7 +93,9 @@ export function useDataStatus(o: {
     };
   }, []);
   const integrations = useMemo(() => integrationsOf(fresh ?? o.resources), [fresh, o.resources]);
-  const conns = useIntegrationConnections(integrations.map((x) => x.id));
+  // 连接状态按 id 批量取的只有系统集成；MCP 连接（Ptengine）的授权状态就在资源上
+  const conns = useIntegrationConnections(integrations.filter((x) => !x.mcp).map((x) => x.id));
+  const mcpConns = useMemo(() => Object.fromEntries(mcpIntegrationsOf(fresh ?? o.resources).map((x) => [x.id, { connected: x.connected }])), [fresh, o.resources]);
   const natives = useMemo(() => {
     const own = (o.published?.types ?? []).filter((x) => x.origin === "native" && !x.retired).map((x) => fullTypeName(o.layer, o.slug, x.name));
     const uses = new Set(o.layer === "scenario" ? (o.published?.uses ?? []) : []);
@@ -91,13 +125,13 @@ export function useDataStatus(o: {
   return useMemo<StatusEnv>(
     () => ({
       integrations: fresh && (conns.loaded || !integrations.length) ? integrations : null,
-      connections: conns.map,
+      connections: { ...conns.map, ...mcpConns },
       settings: o.settings,
       actions: o.published?.actions ?? [],
       inUse: o.actionsInUse ?? [],
       // 没发布过的类型还没有对象
       hasData: (type) => (natives.includes(type) ? has[type] : false),
     }),
-    [integrations, conns.loaded, conns.map, o.settings, has, natives, o.published, o.actionsInUse],
+    [integrations, conns.loaded, conns.map, mcpConns, o.settings, has, natives, o.published, o.actionsInUse],
   );
 }

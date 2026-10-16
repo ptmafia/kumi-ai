@@ -1,5 +1,5 @@
 // DTC 电商模板（计划 M2-8；构建调研 §5）：花费 → 访问 → 订单。
-// 平台：Meta 广告 / Google Ads（有一个就行）、Shopify、GA4；团队维护营销活动。场景「大促复盘」。
+// 平台：Meta 广告 / Google Ads（有一个就行）、Shopify、Ptengine（网站分析，走 MCP）；团队维护营销活动。场景「大促复盘」。
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type MetricDef, type MetricReuse, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
@@ -18,7 +18,7 @@ export const dtcTemplate: MarketingTemplate = {
     { platform: "meta", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
     { platform: "google_ads", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
     { platform: "shopify", role: "shop", brings: msg("订单、销售额、新客和复购") },
-    { platform: "ga4", role: "analytics", brings: msg("网站访问、来源和落地页") },
+    { platform: "ptengine", role: "analytics", brings: msg("网站访问、来源、广告活动带来的访问（UTM）和落地页") },
   ],
   base(b, has) {
     const tx = txOf(b.locale);
@@ -26,7 +26,7 @@ export const dtcTemplate: MarketingTemplate = {
     const parts = initiativeParts(tx, has);
     const def: OntologyDef = {
       ...emptyDef(),
-      description: tx(msg("DTC 电商的营销本体：广告花费从广告平台来，订单从店铺来，访问从 GA4 来；营销活动由团队维护。")),
+      description: tx(msg("DTC 电商的营销本体：广告花费从广告平台来，订单从店铺来，网站访问从 Ptengine 来；营销活动由团队维护。")),
       types: [initiativeType(tx, b)],
       links: parts.links,
       constraints: parts.constraints,
@@ -147,8 +147,8 @@ export const dtcTemplate: MarketingTemplate = {
     { id: "dtc_net_sales", input: msg("上个月净销售额是多少？"), types: ["order"], metrics: ["net_sales"] },
     { id: "dtc_new_customers", input: msg("上个月来了多少新客？"), types: ["customer"], metrics: ["new_customers"] },
     { id: "dtc_platform_vs_orders", input: msg("平台自报的转化数和店铺实际订单数差多少？"), types: ["ad_spend_daily", "order"], metrics: ["platform_conversions", "orders"] },
-    { id: "dtc_sessions_by_source", input: msg("上周网站的访问从哪些来源来？"), types: ["session_daily"], metrics: ["sessions"] },
-    { id: "dtc_best_landing_page", input: msg("哪个落地页的转化最好？"), types: ["landing_page_daily"], metrics: ["landing_page_key_event_rate"] },
+    { id: "dtc_sessions_by_source", input: msg("上周网站的访问从哪些来源来？"), types: ["channel_visit_daily"], metrics: ["channel_visits"] },
+    { id: "dtc_campaign_visits", input: msg("上周各广告活动带来了多少访问？"), types: ["campaign_visit_daily"], metrics: ["campaign_visits"] },
     { id: "dtc_double11_roas_ours", input: msg("双 11 的 ROAS 按店铺订单算是多少？"), types: ["marketing_initiative", "order"], metrics: ["roas"], needsStored: true },
     // 动作题（P1 E2）：评估里动作只记录不执行；改动作（新动作、前置条件、评审、自动执行）时变更前后靠它们回归
     // 对象按起步时工作空间里真实的广告活动挑（templateQuestions 的 objects），挑不到就不放

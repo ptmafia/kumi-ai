@@ -254,15 +254,16 @@ test("答不了的原因写业务名称（类型标题 + 一句说明），不�
   def.types = def.types.filter((t) => t.name !== "session_daily" && t.name !== "marketing_initiative");
   def.links = def.links.filter((l) => l.from !== "marketing_initiative" && l.to !== "marketing_initiative");
   const cases = [
-    { id: "a", input: "上周的访问从哪来", ontologyRefs: { types: ["session_daily"], metrics: [] } },
+    { id: "a", input: "上周的访问从哪来", ontologyRefs: { types: ["channel_visit_daily"], metrics: [] } },
     { id: "b", input: "双 11 各渠道 ROAS", ontologyRefs: { types: ["marketing_initiative"], metrics: ["platform_roas"] } },
     { id: "c", input: "上周花了多少钱", ontologyRefs: { types: [], metrics: ["spend"] } },
   ];
   const r = checkAnswerability(def, { layer: "core", slug: "core", core: null }, cases);
   const a = r.cases.find((c) => c.caseId === "a")!;
   assert.equal(a.status, "needs_platform");
-  assert.deepEqual(a.platforms, ["GA4"]);
-  assert.deepEqual(r.byPlatform, [{ platform: "GA4", n: 1 }]);
+  // 模板的网站分析是 Ptengine（2026-10-16 起取代 GA4）
+  assert.deepEqual(a.platforms, ["Ptengine"]);
+  assert.deepEqual(r.byPlatform, [{ platform: "Ptengine", n: 1 }]);
   assert.equal(r.awaitingPlatform, 1);
   assert.equal(r.total, 2);
   const b = r.cases.find((c) => c.caseId === "b")!;
@@ -271,10 +272,10 @@ test("答不了的原因写业务名称（类型标题 + 一句说明），不�
   assert.notEqual(p.name, "marketing_initiative");
   assert.match(String(p.name), /营销活动/);
   assert.ok(String(p.description ?? "").length > 0);
-  assert.doesNotMatch(JSON.stringify(r.cases.flatMap((c) => c.reasons)), /session_daily|marketing_initiative/);
+  assert.doesNotMatch(JSON.stringify(r.cases.flatMap((c) => c.reasons)), /channel_visit_daily|marketing_initiative/);
   // 纯函数：不给提示时退回名字
   const plain = answerability(def, { layer: "core", slug: "core" }, [cases[0]], {});
-  assert.deepEqual(plain.cases[0].reasons[0].params, { question: "上周的访问从哪来", name: "session_daily" });
+  assert.deepEqual(plain.cases[0].reasons[0].params, { question: "上周的访问从哪来", name: "channel_visit_daily" });
 });
 
 test("保存基准问题（P1 E5）：同键去重并报「去掉了几道重复的」；没写来源的按调用方记（构建助手 generated），同 id 的题保留原来源；评估集里改了题目或期望值记 user", async () => {

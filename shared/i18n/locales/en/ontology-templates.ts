@@ -16,12 +16,6 @@ const dict: Record<string, string> = {
     "For marketing teams selling to businesses: how much you spent on ads, how many leads the site brought, what's in the pipeline, and what you won. Your team maintains companies and deals for now; the HubSpot mapping pack comes later.",
   "广告花费、点击、平台自报的转化和 ROAS": "Ad spend, clicks, platform-reported conversions and ROAS",
   "订单、销售额、新客和复购": "Orders, sales, new customers and repeat purchases",
-  "网站访问、来源和落地页": "Site visits, sources and landing pages",
-  "网站访问、来源、落地页和留资": "Site visits, sources, landing pages and sign-ups",
-  "DTC 电商的营销本体：广告花费从广告平台来，订单从店铺来，访问从 GA4 来；营销活动由团队维护。":
-    "Marketing ontology for DTC e-commerce: ad spend comes from the ad platforms, orders from the store, visits from GA4; your team maintains marketing initiatives.",
-  "B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 数据包随后提供）。":
-    "Marketing ontology for B2B: ad spend comes from the ad platforms, site visits and sign-ups from GA4; your team maintains companies, deals and marketing initiatives (the HubSpot mapping pack comes later).",
   "团队自己定的一次大促或主题投放，例如「双 11」「春季新品」。把各平台的广告活动归到它下面，就能按营销活动看花费和 ROAS。":
     "A promotion or themed push your team defines, such as \"Singles' Day\" or \"Spring launch\". Put campaigns from every platform under it to see spend and ROAS by initiative.",
   "团队给营销活动起的简短编号，例如 2611 表示 2026 年双 11；广告活动名称常以它开头。":
@@ -43,11 +37,7 @@ const dict: Record<string, string> = {
   "改预算": "Change budget",
   "修改营销活动的预算。Agent 调用前会先给你确认。": "Changes an initiative's budget. The agent asks you to confirm first.",
   "新预算": "New budget",
-  "报表按本体设置里的时区切日期。广告账户、店铺、GA4 的时区和它不一样时，同一天的数字会有出入，回答按天的数字时说明用的是哪个时区。":
-    "Reports split days by the ontology's time zone. When ad accounts, the store or GA4 use a different time zone, the same day's numbers can differ; say which time zone you used when answering with daily numbers.",
   "金额不换算币种：不同币种的金额分开列，不加在一起。": "Amounts aren't converted: amounts in different currencies are listed separately, never added together.",
-  "最近几天的数字之后还会变：广告平台自报的转化按归因窗口回补（Meta 最多 28 天，Google Ads 到转化窗口，最长 90 天），GA4 最近两天的数据还在处理。回答最近几天的数时提醒「之后还会变」。":
-    "Figures for the last few days can still change later: platform-reported conversions are backfilled within the attribution window (up to 28 days for Meta, up to the conversion window of at most 90 days for Google Ads), and GA4 is still processing the last two days. When answering about recent days, mention that the numbers may change later.",
   "平台口径和自有口径并列看、不相加：各广告平台自报的转化加起来会比店铺的实际订单多。问 ROAS 时没说口径就用平台口径，并写明「平台口径」。":
     "Show platform-reported and our-definition figures side by side, never added: conversions reported by each ad platform add up to more than the store's actual orders. When someone asks for ROAS without a definition, use platform-reported and say so.",
   "净销售额": "Net sales",
@@ -84,7 +74,6 @@ const dict: Record<string, string> = {
   "上个月来了多少新客？": "How many new customers did we get last month?",
   "平台自报的转化数和店铺实际订单数差多少？": "How far apart are platform-reported conversions and actual store orders?",
   "上周网站的访问从哪些来源来？": "Where did last week's site visits come from?",
-  "哪个落地页的转化最好？": "Which landing page converts best?",
   "双 11 的 ROAS 按店铺订单算是多少？": "What was Singles' Day ROAS based on store orders?",
   "净销售额的基数：含不含运费和税、要不要扣退款": "Net sales basis: with or without shipping and tax, and whether to deduct refunds",
   "测试单、取消单是否排除（默认都排除）": "Whether to exclude test and canceled orders (both excluded by default)",
@@ -147,7 +136,6 @@ const dict: Record<string, string> = {
   "各平台自报的一次转化要花多少钱？": "What does a conversion cost on each platform, as reported by the platform?",
   "春季发布会各渠道花了多少钱？": "How much did the spring launch spend on each channel?",
   "上周网站来了多少访问，从哪些来源来？": "How many site visits did we get last week, and from where?",
-  "哪个落地页留资最多？": "Which landing page gets the most sign-ups?",
   "本月新增了几个交易？": "How many new deals this month?",
   "现在管道里还有多少金额在谈？": "How much is still open in the pipeline?",
   "本季度赢单金额是多少？": "How much did we win this quarter?",
@@ -176,7 +164,6 @@ const dict: Record<string, string> = {
   "正在读取账户…": "Loading accounts…",
   "重新读取": "Load again",
   "从账号里选": "Choose from your account",
-  "选一个账户": "Choose an account",
   "起步失败：{error}": "Couldn't start: {error}",
   "模板按营销团队常用的口径，预先放好对象类型、关系、指标和基准问题，再按你接入的平台补齐数据来源。起步后是草稿，检查后再发布。": "Templates come with the object types, relationships, metrics and benchmark questions marketing teams usually use, then fill in data sources from the platforms you've connected. You get a draft to check before publishing.",
   "公共本体里已有的内容不会被改动，只补上缺的。": "Existing items in the shared ontology stay as they are; only missing ones are added.",

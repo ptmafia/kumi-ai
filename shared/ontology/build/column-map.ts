@@ -203,6 +203,7 @@ const OPTION_ALIASES: Record<string, string[]> = {
   google_ads: ["googleads", "google", "adwords", "谷歌", "グーグル", "googleadwords"],
   shopify: ["shopify"],
   ga4: ["ga4", "googleanalytics", "analytics"],
+  ptengine: ["ptengine", "ptmind"],
   tiktok: ["tiktok", "抖音", "ティックトック"],
 };
 

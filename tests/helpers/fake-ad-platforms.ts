@@ -9,7 +9,8 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { STANDARD_ACTIONS, STANDARD_PLATFORMS, type StandardPlatform } from "../../shared/ontology/standard-actions.ts";
 
-export type FakePlatform = StandardPlatform;
+/** 假平台只模拟走 HTTP 的四个（Ptengine 走 MCP，假服务见 tests/helpers/fake-ptengine-mcp.ts） */
+export type FakePlatform = Exclude<StandardPlatform, "ptengine">;
 export type FakeCall = { platform: FakePlatform | "token"; method: string; path: string; query: Record<string, string>; body: any };
 
 /** ads：活动下的广告与创意（落地页链接、网址参数；Graph API 的字段展开 ads{creative{…}} 按原样回） */

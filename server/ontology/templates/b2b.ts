@@ -1,5 +1,5 @@
 // B2B 模板（计划 M2-8；构建调研 §5）：花费 → 线索 → 交易。
-// 平台：Meta 广告 / Google Ads、GA4；公司与交易先由团队维护（上传表格或在 Kumi 里新建），HubSpot 数据包随后提供。
+// 平台：Meta 广告 / Google Ads、Ptengine（网站分析，走 MCP）；公司与交易先由团队维护（上传表格或在 Kumi 里新建），HubSpot 数据包随后提供。
 import { msg } from "../../../shared/i18n/index.ts";
 import { emptyDef, type OntologyDef } from "../../../shared/ontology/types.ts";
 import { metric, prop, txOf } from "../packs/build.ts";
@@ -16,7 +16,7 @@ export const b2bTemplate: MarketingTemplate = {
   platforms: [
     { platform: "meta", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
     { platform: "google_ads", role: "ads", brings: msg("广告花费、点击、平台自报的转化和 ROAS") },
-    { platform: "ga4", role: "analytics", brings: msg("网站访问、来源、落地页和留资") },
+    { platform: "ptengine", role: "analytics", brings: msg("网站访问、来源、落地页，以及各广告活动带来的留资") },
   ],
   base(b, has) {
     const tx = txOf(b.locale);
@@ -32,7 +32,7 @@ export const b2bTemplate: MarketingTemplate = {
     const dealDims = ["date", "stage", "source", "company"];
     const def: OntologyDef = {
       ...emptyDef(),
-      description: tx(msg("B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 GA4 来；公司、交易和营销活动由团队维护（HubSpot 数据包随后提供）。")),
+      description: tx(msg("B2B 的营销本体：广告花费从广告平台来，网站访问和留资从 Ptengine 来；公司、交易和营销活动由团队维护（HubSpot 数据包随后提供）。")),
       types: [
         initiativeType(tx, b),
         {
@@ -137,8 +137,9 @@ export const b2bTemplate: MarketingTemplate = {
     { id: "b2b_cpc_campaigns", input: msg("哪些广告活动一次点击最贵？"), types: ["campaign", "ad_spend_daily"], metrics: ["cpc"] },
     { id: "b2b_platform_cpa", input: msg("各平台自报的一次转化要花多少钱？"), types: ["ad_spend_daily"], metrics: ["platform_cpa"] },
     { id: "b2b_initiative_spend", input: msg("春季发布会各渠道花了多少钱？"), types: ["marketing_initiative", "ad_spend_daily"], metrics: ["spend"] },
-    { id: "b2b_sessions", input: msg("上周网站来了多少访问，从哪些来源来？"), types: ["session_daily"], metrics: ["sessions"] },
-    { id: "b2b_landing_page", input: msg("哪个落地页留资最多？"), types: ["landing_page_daily"], metrics: ["landing_page_key_event_rate"] },
+    { id: "b2b_sessions", input: msg("上周网站来了多少访问，从哪些来源来？"), types: ["channel_visit_daily"], metrics: ["channel_visits"] },
+    { id: "b2b_leads_by_campaign", input: msg("哪个广告活动带来的留资最多？"), types: ["goal_conversion_daily"], metrics: ["goal_conversions"] },
+    { id: "b2b_landing_bounce", input: msg("哪个落地页的跳出率最高？"), types: ["landing_page_visit_daily"], metrics: ["landing_page_bounce_rate"] },
     { id: "b2b_new_deals", input: msg("本月新增了几个交易？"), types: ["deal"], metrics: ["deals"] },
     { id: "b2b_pipeline", input: msg("现在管道里还有多少金额在谈？"), types: ["deal"], metrics: ["pipeline_value"] },
     { id: "b2b_won", input: msg("本季度赢单金额是多少？"), types: ["deal"], metrics: ["won_revenue"] },
@@ -147,6 +148,7 @@ export const b2bTemplate: MarketingTemplate = {
   ],
   decisions: [
     msg("交易阶段怎么划分（新线索、已确认需求、方案报价、赢单、输单）"),
+    msg("留资按 Ptengine 里的哪个目标算（例如提交表单）"),
     msg("赢单金额按创建日期还是成交日期算"),
     msg("报表时区"),
     msg("报表币种"),

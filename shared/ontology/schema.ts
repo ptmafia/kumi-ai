@@ -55,6 +55,7 @@ const mapPath = z.object({
   parseDate: z.enum(["iso", "ymd", "unix_s", "unix_ms"]).optional(),
   regex: str.optional(),
   find: z.object({ where: z.record(z.string(), str), path: str }).optional(),
+  times: str.optional(),
   default: z.unknown().optional(),
 });
 const mapConst = z.object({ const: z.unknown() }).refine((o) => "const" in o);

@@ -317,7 +317,8 @@ export function topNMismatch(question: string, cards: readonly { title: string }
 
 // ---------------------------------------------------------------- 列名里的时间和引用的期间对不上
 
-export type PeriodLabelProblem = { label: string; stepId: string; period: string; suggest: string; suggestPeriod: string };
+/** suggest：卡片引用的另一次计算正好是列名的期间（两列挂反）；missing：这一列引用的计算没覆盖列名期间里的这几天（补算漏了开头 / 结尾） */
+export type PeriodLabelProblem = { label: string; stepId: string; period: string; suggest?: string; suggestPeriod?: string; missing?: string[] };
 
 type Period = { from: string; to: string };
 const DAY = 86_400_000;
@@ -390,6 +391,50 @@ function periodMatches(t: LabelTime, v: unknown): boolean | null {
   return starts.includes(p.from);
 }
 
+/** 列名的时间说法在这次结果的年份 / 取数时间下是哪一段（具体日期段按结果期间的年份；上周、本周按取数时间，周起始日按结果的期间认） */
+function expectedRange(t: LabelTime, v: unknown): Period | null {
+  if (!isObj(v) || !isObj(v.period)) return null;
+  const p = v.period as Partial<Period>;
+  if (typeof p.from !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(p.from)) return null;
+  if (t.kind === "dates") {
+    const y = Number(p.from.slice(0, 4));
+    const from = `${y}-${t.from}`;
+    const to = `${t.to < t.from ? y + 1 : y}-${t.to}`;
+    return dayNum(from) > 0 && dayNum(to) >= dayNum(from) ? { from, to } : null;
+  }
+  if (typeof v.fetchedAt !== "number") return null;
+  let today: string;
+  try {
+    today = dateInZone(v.fetchedAt, typeof v.timezone === "string" && v.timezone ? v.timezone : "UTC");
+  } catch {
+    return null;
+  }
+  const n = dayNum(today);
+  const w = t.word;
+  if (w === "day0" || w === "day1") {
+    const d = ymdOf(n - (w === "day1" ? 1 : 0));
+    return { from: d, to: d };
+  }
+  if (w === "month0" || w === "month1") {
+    const [y, mo] = today.split("-").map(Number);
+    const [fy, fm] = w === "month0" ? [y, mo] : mo === 1 ? [y - 1, 12] : [y, mo - 1];
+    const from = `${fy}-${String(fm).padStart(2, "0")}-01`;
+    const last = ymdOf(dayNum(fm === 12 ? `${fy + 1}-01-01` : `${fy}-${String(fm + 1).padStart(2, "0")}-01`) - 1);
+    return { from, to: w === "month0" ? today : last };
+  }
+  const back = w === "week0" ? 0 : w === "week1" ? 7 : 14;
+  const dow = new Date(n * DAY).getUTCDay();
+  const starts = [n - ((dow + 6) % 7) - back, n - dow - back];
+  const start = starts.find((x) => ymdOf(x) === p.from) ?? starts[0];
+  return { from: ymdOf(start), to: ymdOf(w === "week0" ? Math.min(start + 6, n) : start + 6) };
+}
+
+const daysOf = (r: Period): string[] => {
+  const out: string[] = [];
+  for (let d = dayNum(r.from); d <= dayNum(r.to) && out.length < 400; d++) out.push(ymdOf(d));
+  return out;
+};
+
 /** 一个值（含 $calc 参数）里引用到的步骤 */
 function stepIdsIn(v: unknown, out: Set<string>, depth = 0): void {
   if (depth > 8) return;
@@ -443,18 +488,126 @@ export function periodLabelProblems(spec: { type: string; data: unknown; sources
       const v = value(id);
       if (periodMatches(t, v) !== false) continue;
       const suggest = [...all].find((x) => x !== id && periodMatches(t, value(x)) === true);
-      if (!suggest) continue;
       const pv = (v as { period: Period }).period;
-      const ps = (value(suggest) as { period: Period }).period;
-      out.push({ label: g.label, stepId: id, period: periodText(pv), suggest, suggestPeriod: periodText(ps) });
+      if (suggest) {
+        const ps = (value(suggest) as { period: Period }).period;
+        out.push({ label: g.label, stepId: id, period: periodText(pv), suggest, suggestPeriod: periodText(ps) });
+        break;
+      }
+      // 没有对得上的另一次：看这一列引用的几次计算有没有覆盖列名的整段——补算漏了开头 / 结尾时写明缺了哪几天
+      //（真实复测 r5 q8：「上周（10/5–10/11）」这一列引用的补算从 10/6 开始，10/5 没算，「周一」挂成了 10/6）。和列名毫不相干的不报
+      const exp = expectedRange(t, v);
+      if (!exp) continue;
+      const covered = new Set<string>();
+      for (const x of g.ids) {
+        const pp = (value(x) as { period?: Partial<Period> } | undefined)?.period;
+        if (typeof pp?.from === "string" && typeof pp?.to === "string") for (const day of daysOf({ from: pp.from, to: pp.to })) covered.add(day);
+      }
+      const want = daysOf(exp);
+      const missing = want.filter((day) => !covered.has(day));
+      if (missing.length && missing.length < want.length) out.push({ label: g.label, stepId: id, period: periodText(pv), missing });
       break;
     }
   }
   return out;
 }
 
+// ---------------------------------------------------------------- 行名写的星期几 / 第几天 / 日期和引用行的日期对不上
+
+export type RowDateProblem = { row: number; label: string; column: string; stepId: string; refRow: number; refDate: string; expected?: string; suggest?: number };
+
+const WEEKDAYS: [RegExp, number][] = [
+  [/^(周|星期|週|禮拜|礼拜)(一)$|^mon(day)?\.?$|^月(曜日?)?$/i, 1],
+  [/^(周|星期|週|禮拜|礼拜)(二)$|^tue(s|sday)?\.?$|^火(曜日?)?$/i, 2],
+  [/^(周|星期|週|禮拜|礼拜)(三)$|^wed(nesday)?\.?$|^水(曜日?)?$/i, 3],
+  [/^(周|星期|週|禮拜|礼拜)(四)$|^thu(rs|rsday)?\.?$|^木(曜日?)?$/i, 4],
+  [/^(周|星期|週|禮拜|礼拜)(五)$|^fri(day)?\.?$|^金(曜日?)?$/i, 5],
+  [/^(周|星期|週|禮拜|礼拜)(六)$|^sat(urday)?\.?$|^土(曜日?)?$/i, 6],
+  [/^(周|星期|週|禮拜|礼拜)(日|天)$|^sun(day)?\.?$|^日(曜日?)?$/i, 0],
+];
+
+type RowWhen = { kind: "weekday"; dow: number } | { kind: "date"; md: string } | { kind: "nth"; n: number };
+
+/** 行名里写的时间：日期（10/6、2026-10-06）、星期几（周一）、第几天（第 1 天）；都不是返回 null */
+function rowWhen(label: string): RowWhen | null {
+  const s = label.normalize("NFKC").trim();
+  const full = /(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (full) return { kind: "date", md: `${full[2]}-${full[3]}` };
+  const m = /^(\d{1,2})\s*[/月]\s*(\d{1,2})\s*日?(?:\s*[（(].*[)）])?$/.exec(s);
+  if (m) return { kind: "date", md: `${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}` };
+  const nth = /^第\s*(\d{1,3})\s*天$|^day\s*(\d{1,3})$|^(\d{1,3})\s*日目$/i.exec(s);
+  if (nth) return { kind: "nth", n: Number(nth[1] ?? nth[2] ?? nth[3]) };
+  for (const [re, dow] of WEEKDAYS) if (re.test(s)) return { kind: "weekday", dow };
+  return null;
+}
+
+const dowOf = (ymd: string) => new Date(dayNum(ymd) * DAY).getUTCDay();
+const WEEKDAY_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+/**
+ * 表格逐行核对时间：行名写的是星期几（「周一」）、第几天（「第 1 天」）或日期（「10/6」）时，这一行每个格子引用的结果行（rows/N）的日期
+ * 要和它对得上——按列名的期间推出这一行该是哪一天（真实复测 r5 q8：「周一」引用的是补算结果的第 0 行 10/6（周二），之后每天错开一天，核对却通过了）。
+ * 结果行没有日期（不是按天分组）、行名不是时间说法时不判断。
+ */
+export function rowDateProblems(spec: { type: string; data: unknown }, lookup: Lookup): RowDateProblem[] {
+  if (spec.type !== "table" || !isObj(spec.data)) return [];
+  const cols = Array.isArray(spec.data.columns) ? spec.data.columns.filter(isObj) : [];
+  const rows = Array.isArray(spec.data.rows) ? spec.data.rows : [];
+  const out: RowDateProblem[] = [];
+  const value = (id: string) => {
+    const s = lookup(id);
+    return s?.ok ? s.value : undefined;
+  };
+  rows.forEach((r, i) => {
+    if (!isObj(r)) return;
+    const label = Object.values(r).find((x): x is string => typeof x === "string" && rowWhen(x) !== null);
+    if (!label) return;
+    const when = rowWhen(label)!;
+    for (const c of cols) {
+      if (typeof c.key !== "string") continue;
+      const cell = r[c.key];
+      if (!isRef(cell)) continue;
+      const { stepId, pointer } = splitRef(cell.$ref);
+      const m = ROW_REF.exec(pointer);
+      if (!m) continue;
+      const v = value(stepId);
+      const list = isObj(v) && Array.isArray(v.rows) ? v.rows : null;
+      const at = Number(m[1]);
+      const refDate = list && isObj(list[at]) && isObj(list[at].group) ? list[at].group.date : undefined;
+      if (typeof refDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(refDate)) continue;
+      if (isObj(v) && typeof v.grain === "string" && v.grain !== "day") continue;
+      // 这一列该是哪段日期：列名写了时间就按列名，否则按这次计算的期间
+      const t = typeof c.label === "string" ? labelTime(c.label) : null;
+      const span = (t && expectedRange(t, v)) ?? (isObj(v) && isObj(v.period) && typeof v.period.from === "string" && typeof v.period.to === "string" ? { from: v.period.from, to: v.period.to } : null);
+      if (!span) continue;
+      const days = daysOf(span as Period);
+      const fits = (d: string) => (when.kind === "weekday" ? dowOf(d) === when.dow : when.kind === "date" ? d.slice(5) === when.md : d === days[when.n - 1]);
+      if (fits(refDate)) continue;
+      const expected = days.find(fits);
+      const suggest = expected ? list!.findIndex((x) => isObj(x) && isObj(x.group) && x.group.date === expected) : -1;
+      out.push({ row: i + 1, label, column: String(c.label ?? c.key), stepId, refRow: at, refDate, ...(expected ? { expected } : {}), ...(suggest >= 0 ? { suggest } : {}) });
+    }
+  });
+  return out;
+}
+
+/** 给模型看的退回说明（show_card 抛错用）：列的期间没覆盖整段、行的日期挂错 */
+export function dateRefusal(periods: PeriodLabelProblem[], rows: RowDateProblem[]): string {
+  const lines: string[] = [];
+  // i18n-ignore：给模型看的工具错误
+  for (const p of periods.slice(0, 6)) lines.push(p.suggest ? `「${p.label}」这一列引用的是 ${p.stepId}（期间 ${p.period}），应该引用 ${p.suggest}（期间 ${p.suggestPeriod}）` : `「${p.label}」这一列引用的 ${p.stepId} 期间是 ${p.period}，缺了 ${p.missing!.map(md).join("、")}：要覆盖整段就重新算（期间从 ${md(p.missing![0])} 起，或直接算列名的整段），再引用那次结果`);
+  for (const r of rows.slice(0, 8)) {
+    const was = `${md(r.refDate)}，${WEEKDAY_ZH[dowOf(r.refDate)]}`;
+    // i18n-ignore：同上
+    lines.push(`第 ${r.row} 行「${r.label}」在「${r.column}」这一列引用的是 ${r.stepId}#/rows/${r.refRow}（${was}）` + (r.expected ? (r.suggest !== undefined ? `，应该引用 rows/${r.suggest}（${md(r.expected)}）` : `，应该是 ${md(r.expected)}，这次计算里没有这一天`) : ""));
+  }
+  // i18n-ignore：同上
+  return `卡片里的日期和引用的计算对不上，数会挂到错的那天：\n${lines.join("\n")}\n改法：每一格的 $ref 都指向这一行那一天的结果行（rows/行号按结果里的日期认，不按顺序数），缺的日子先补算，再用同一个标题重新调用 show_card。正文里的数也以对上日期的那一行为准。`;
+}
+
 /** 给模型看的退回说明（show_card 抛错用） */
 export function periodLabelRefusal(ps: PeriodLabelProblem[]): string {
+  if (ps.some((p) => !p.suggest)) return dateRefusal(ps, []);
   // i18n-ignore：给模型看的工具错误
   const lines = ps.slice(0, 8).map((p) => `「${p.label}」这一列引用的是 ${p.stepId}（期间 ${p.period}），应该引用 ${p.suggest}（期间 ${p.suggestPeriod}）`);
   // i18n-ignore：同上

@@ -19,7 +19,7 @@ import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, periodLabelProblems, periodLabelRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, dateRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -28,10 +28,37 @@ export const MAX_CARDS_PER_RUN = 8;
 const shown = new Map<string, number>();
 /** 这次运行里已经给用户看过本体变更清单卡片（save_ontology / propose_ontology_changes / show_ontology_changes）的运行 */
 const changesShown = new Set<string>();
+/** 这次运行里上一张没核对上的卡片：哪几列 / 哪几项的数没有出处（下一张把它们删掉、不是改成引用时提醒模型） */
+const flagged = new Map<string, { title: string; labels: string[] }>();
 onRunFinished((e) => {
   shown.delete(e.runId);
   changesShown.delete(e.runId);
+  flagged.delete(e.runId);
 });
+
+/** 没有出处的格子（data/rows/3/stock、data/items/0/value）→ 所在的列名 / 项名 */
+export function unverifiedLabels(card: { type: string; data: unknown }, unverified: readonly string[]): string[] {
+  const d = (card.data ?? {}) as { columns?: { key: string; label: string }[]; items?: { label?: string }[]; series?: { key: string; label: string }[] };
+  const out = new Set<string>();
+  for (const path of unverified) {
+    const row = /^data\/rows\/\d+\/([^/]+)$/.exec(path);
+    const item = /^data\/items\/(\d+)\//.exec(path);
+    if (row) {
+      const col = (d.columns ?? d.series ?? []).find((c) => c.key === row[1]);
+      if (col?.label) out.add(col.label);
+    } else if (item) {
+      const it = d.items?.[Number(item[1])];
+      if (it?.label) out.add(it.label);
+    }
+  }
+  return [...out];
+}
+
+/** 卡片上现有的列名 / 项名 */
+function labelsOf(card: { data: unknown }): Set<string> {
+  const d = (card.data ?? {}) as { columns?: { label?: string }[]; items?: { label?: string }[]; series?: { label?: string }[] };
+  return new Set([...(d.columns ?? []), ...(d.items ?? []), ...(d.series ?? [])].map((x) => x?.label ?? "").filter(Boolean));
+}
 /** 本体变更清单卡片展示过了：之后同一次运行里不再接受 checklist 卡片（模型常把同一批变更再做成「采纳 / 忽略」清单，真实模型走查 8） */
 export const markChangesCardShown = (runId: string) => {
   if (runId) changesShown.add(runId);
@@ -142,6 +169,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
       // 列名写的时间（上周 / 本周 / 10/5–10/11）和这一列引用的那次计算的期间对不上、另一次计算才对得上：两列挂反了，当场退回（真实复测 r3 q7）
       const misperiod = periodLabelProblems(parsed.spec, stepSources.lookup);
+      // 行名写的星期几 / 第几天 / 日期和引用行的日期对不上（真实复测 r5 q8：「周一」引用的是补算结果的 10/6），与列的期间一起退回
+      const misdate = rowDateProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (misdate.length) throw new Error(dateRefusal(misperiod, misdate));
       // i18n-ignore：给模型看的工具错误
       if (misperiod.length) throw new Error(periodLabelRefusal(misperiod));
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
@@ -212,6 +243,18 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // i18n-ignore：给模型看的说明
       if (gapCount) parts.push(`有 ${gapCount} 个格子引用的是没取全的日子（只取到一部分 / 没取到），界面上已照实标出、不显示成 0；回答里也照这样说，不要补数`);
       if (card.warnings.length) parts.push(`渠道提示：${card.warnings.map(warningText).join("；")}`);
+      // 上一张卡片有没有出处的数，这一张只是把那几列 / 那几项删掉了：问题没有解决（真实复测 r5 q4b：换个标题重发一张没有数字列的卡）
+      const prev = flagged.get(toolContext.runId);
+      if (prev) {
+        const now = labelsOf(card);
+        const dropped = prev.labels.filter((l) => !now.has(l));
+        // i18n-ignore：给模型看的说明
+        if (dropped.length) parts.push(`上一张卡片「${prev.title}」里没有出处的「${dropped.join("」「")}」这次被删掉了，数字问题没有解决：那些数不能当这一轮的数写进回答；要这些数就用 compute_metric 算（按对象本身分组，例如每件商品一行），再用 $ref 引用重新出卡`);
+      }
+      if (v.status === "degraded") {
+        const labels = unverifiedLabels(card, v.unverified);
+        if (labels.length) flagged.set(toolContext.runId, { title: card.title, labels });
+      } else if (prev) flagged.delete(toolContext.runId);
       return { content: [{ type: "text", text: parts.join("；") }], details: { kind: "card", v: 1, card, verification } };
     },
   };

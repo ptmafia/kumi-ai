@@ -658,13 +658,34 @@ function splitCardSteps(turns: Turn[]) {
 }
 
 type CardLike = { status: string; details?: unknown };
+
+/** 卡片上的对象：表格每行第一个文字格、图表的横轴值、指标卡 / 对比卡的项名 */
+function cardObjects(card: unknown): Set<string> {
+  const d = ((card as { data?: unknown })?.data ?? {}) as { rows?: unknown[]; items?: { label?: unknown }[]; columns?: { key: string; type?: string }[]; x?: { key?: string } };
+  const out = new Set<string>();
+  const textKey = d.columns?.find((c) => c.type === "text")?.key ?? d.x?.key;
+  for (const r of Array.isArray(d.rows) ? d.rows : []) {
+    const v = r && typeof r === "object" && textKey ? (r as Record<string, unknown>)[textKey] : undefined;
+    if (typeof v === "string" && v.trim()) out.add(v.trim());
+  }
+  for (const it of Array.isArray(d.items) ? d.items : []) if (typeof it?.label === "string" && it.label.trim()) out.add(it.label.trim());
+  return out;
+}
+/** 两张卡片讲的是同一批对象：对象名有一半以上（按少的那张算）相同 */
+function sameObjects(a: unknown, b: unknown): boolean {
+  const x = cardObjects(a);
+  const y = cardObjects(b);
+  if (!x.size || !y.size) return false;
+  const common = [...x].filter((v) => y.has(v)).length;
+  return common >= 1 && common * 2 >= Math.min(x.size, y.size);
+}
 const cardOf = (s: CardLike) => {
   const d = s.details as { kind?: string; card?: { title?: string; type?: string }; verification?: { status?: string } } | undefined;
   return s.status === "done" && d?.kind === "card" && d.card ? d : null;
 };
 
 /**
- * 同一轮里，后面又有一张同标题的卡片（不论核对结果），或数字没核对上的卡片后面有同类型、核对通过的卡片时，前一张就是被它取代的：
+ * 同一轮里，后面又有一张同标题的卡片（不论核对结果），或数字没核对上的卡片后面有讲同一批对象的卡片（不论标题、类型）时，前一张就是被它取代的：
  * 收起成一行「已被下面的卡片取代」（可以展开，不删除——审计要看得到）。
  */
 function markSupersededCards(turns: Turn[]) {
@@ -678,8 +699,10 @@ function markSupersededCards(turns: Turn[]) {
         const o = cardOf(x.step);
         // 同标题的重新展示（模型按核对结果改了再出一张、补了一列再出一张）不论核对结果都算替换——包括数字都有出处、只是口径核对没过的
         // （2026-10-14 走查：英文回答同一张卡片出现 3 次；复测：同一卡片发两次，第一张缺 ROAS 列）；
-        // 不同标题的要前一张没核对上、后一张核对通过且同类型才算（走查 8：同一张卡出现两次）
-        return o?.card!.title === d.card!.title || (degraded && o?.verification?.status === "verified" && o.card!.type === d.card!.type);
+        // 前一张没核对上（有没出处的数）：同一轮后面讲同一批对象的卡片（行名 / 项名有一半以上相同）不论标题、类型都替换它——
+        // 不能留着带错数的旧卡（真实复测 r5 q4b：换了个标题重发一张删掉数字列的卡，带警示的错数旧卡仍然显示）；讲别的东西的卡片不收
+        // 不同标题、同类型、后一张核对通过的照旧也算（走查 8：同一张卡出现两次）
+        return !!o && (o.card!.title === d.card!.title || (degraded && (sameObjects(d.card, o.card) || (o.verification?.status === "verified" && o.card!.type === d.card!.type))));
       });
       if (later) item.superseded = true;
     });

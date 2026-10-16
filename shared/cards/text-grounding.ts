@@ -1,0 +1,170 @@
+// 正文数字的出处（真实复测 r5 q4b：模型把 query_objects 的款式明细自己加总，「黑红 1,370 件」写进正文，实际是 1,329）：
+// 最终回答里出现的业务数字和这一轮（含之前几轮）的工具结果对照，明显不在任何结果里、也不是由结果简单换算得到的，挑出来。
+// 宁可漏报，不要误报：只看「像业务数」的数（带小数、≥ 100、百分比、万 / 千），跳过日期、时间、年份、版本、编号（JP-22.5、v13）；
+// 按显示精度四舍五入、写成约数的差 ≤ 0.5%、×100（百分比）、算出来的数（headline）里两个数的和 / 差 / 比 / 变化率都算对得上。
+// 误报率（真实复测 r1–r5 的全部 110 段回答）：标出 4 个数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44）。
+// 纯函数：服务端运行保护（一次重写）与界面（回答下面的提醒行）共用。
+import { collectNumbers } from "./values.ts";
+
+export type UngroundedNumber = { raw: string; value: number; sentence: string };
+
+type Quantity = { raw: string; value: number; percent: boolean; decimals: number; approx: boolean };
+
+/** 正文切成句（换行、句号、分号；列表项各算一句） */
+const sentences = (text: string) => text.split(/\n+|(?<=[。！？!?；;])/u).map((s) => s.trim()).filter(Boolean);
+
+/** 时间、日期、编号这类不是业务数的写法，先抹掉 */
+function scrub(s: string): string {
+  return (
+    s
+      // Markdown 记号、链接地址
+      .replace(/\]\([^)]*\)/g, "]")
+      .replace(/https?:\/\/\S+/g, " ")
+      .replace(/`[^`]*`/g, " ")
+      // 日期与时间：2026-10-05、2026/10/05、10/5、10月5日、16:28、9/28–10/4
+      .replace(/\d{4}[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?/g, " ")
+      .replace(/\d{1,2}月\d{1,2}[日号]?/g, " ")
+      .replace(/\b\d{1,2}[/:]\d{1,2}(?:[/:]\d{1,2})?\b/g, " ")
+      // 带字母、连字符、下划线的编号与版本（JP-22.5、EU-35.5、v13、boots-reginapro-black、#/rows/3）
+      .replace(/[A-Za-z_#/][A-Za-z0-9_.#/-]*\d[A-Za-z0-9_.#/-]*/g, " ")
+      .replace(/\d+[A-Za-z_][A-Za-z0-9_-]*/g, " ")
+  );
+}
+
+// 时间、序数、频次单位：「30 天」「第 2 周」「3 次」——不是业务数
+const TIME_UNIT = /^\s*(天|日|周|週|月|年|号|點|点|时|時|小时|分钟|分|秒|岁|次|倍|位|名|行|列|页|条记录|个月|days?|weeks?|months?|years?|hours?|minutes?|times?)/i;
+
+export function quantities(text: string): Quantity[] {
+  const t = scrub(text);
+  const out: Quantity[] = [];
+  const re = /(?<![\d.,])(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)(\s*(?:万|千|[kK](?![a-zA-Z])|%|％))?/g;
+  for (let m: RegExpExecArray | null; (m = re.exec(t)); ) {
+    const [raw, num, unitRaw] = m;
+    const unit = unitRaw?.trim();
+    const after = t.slice(m.index + raw.length, m.index + raw.length + 6);
+    if (!unit && TIME_UNIT.test(after)) continue;
+    // 「第 3」「Top 10」「No.2」这类序号
+    const before = t.slice(Math.max(0, m.index - 4), m.index);
+    if (/(第|前|后|Top|top|TOP|No\.?)\s*$/.test(before)) continue;
+    let value = Number(num.replace(/,/g, ""));
+    if (!Number.isFinite(value)) continue;
+    const decimals = /\.(\d+)/.exec(num)?.[1].length ?? 0;
+    const percent = unit === "%" || unit === "％";
+    if (unit === "万") value *= 10_000;
+    else if (unit === "千" || unit === "k" || unit === "K") value *= 1000;
+    // 像业务数的才看：带小数、百分比、万 / 千、或 ≥ 100；四位数的年份（1900–2100，不带千分位）不算
+    const big = Math.abs(value) >= 100;
+    if (!decimals && !percent && !unit && !big) continue;
+    if (!decimals && !unit && !num.includes(",") && value >= 1900 && value <= 2100) continue;
+    // 「约 560」「近 3 万」「1,200 左右」：按约数比
+    const approx = /(约|大约|大概|近|将近|超过|逾|~|～|≈)\s*$/.test(before) || /^\s*(左右|上下|多|余)/.test(after);
+    out.push({ raw: raw.trim(), value, percent, decimals, approx });
+  }
+  return out;
+}
+
+/** 按正文写的精度对得上：四舍五入后相等（差不超过末位的一半）；写成约数的相对差 ≤ 0.5%（「约 560」对 561.2） */
+function matches(q: Quantity, n: number): boolean {
+  if (!Number.isFinite(n)) return false;
+  // 末位的大小：写的小数位 × 单位（「1.3 万」末位是 1,000，「29 万」是 10,000）
+  const unit = q.raw.includes("万") ? 10_000 : q.raw.includes("千") || /k$/i.test(q.raw) ? 1000 : 1;
+  // 整百、整千的数（「约 2,600」「1,300 件左右」）按它自己的精度比：末尾几个 0 就是取整到哪一位
+  const zeros = q.decimals ? 0 : (/(0+)$/.exec(q.raw.replace(/[^\d]/g, ""))?.[1].length ?? 0);
+  const step = unit * 10 ** -q.decimals * (zeros >= 2 ? 10 ** zeros : 1);
+  // 出处里也写成「120 万」时，取到的数是 120：按单位前的那个数比
+  if (unit > 1 && Math.abs(n - q.value / unit) <= (10 ** -q.decimals / 2) * 1.0001) return true;
+  const cands = q.percent ? [n, n * 100] : [n, Math.abs(n)];
+  return cands.some((c) => {
+    if (Math.abs(c - q.value) <= (step / 2) * 1.0001) return true;
+    if (!q.approx) return false;
+    const scale = Math.max(Math.abs(c), Math.abs(q.value));
+    return scale > 0 && Math.abs(c - q.value) / scale <= 0.005;
+  });
+}
+
+/** 两个结果数简单换算得到的：和、差、比、变化率（%） */
+function derived(q: Quantity, pool: readonly number[]): boolean {
+  const ps = pool.filter((x) => Number.isFinite(x) && x !== 0).slice(0, 600);
+  for (let i = 0; i < ps.length; i++)
+    for (let j = 0; j < ps.length; j++) {
+      if (i === j) continue;
+      const a = ps[i];
+      const b = ps[j];
+      if (matches(q, a - b) || (i < j && matches(q, a + b)) || matches(q, a / b) || (q.percent && matches(q, ((a - b) / b) * 100))) return true;
+    }
+  return false;
+}
+
+/**
+ * 正文里明显没有出处的数：不在 pool（这一轮及之前的工具结果、用户说的话里的数）里，也不是由 headline（算出来的值、合计、分子分母、
+ * 用户说的数——不含查询的明细行）里两个数简单换算得到。写明是往期对话里的数的句子不算。pool 为空（没取过数）时不判断。
+ */
+export function ungroundedNumbers(text: string, pool: readonly number[], headline: readonly number[] = pool): UngroundedNumber[] {
+  if (!pool.length) return [];
+  const uniq = [...new Set(pool.filter((x) => Number.isFinite(x)))];
+  // 换算用的数：headline；出处池本身不大（≤ 80 个数）时全部都算——几个取到的数相除、相减是正常的简单换算（转化价值 ÷ 花费）。
+  // 池子大（几百个款式明细）时两两组合几乎能凑出任何数，只用 headline，不然自己加总的错数也会被「凑」过去（真实复测 r5 q4b）
+  const heads = uniq.length <= 80 ? uniq : [...new Set(headline.filter((x) => Number.isFinite(x)))];
+  const out: UngroundedNumber[] = [];
+  for (const sentence of sentences(text)) {
+    // 写明是之前对话里的数（「10/15 那次对话里查到的」）：按出处说清楚了，不算
+    if (/(那次|之前的?|以前的?|上次|往期)(对话|聊天|会话|查询)/.test(sentence)) continue;
+    for (const q of quantities(sentence)) {
+      if (uniq.some((n) => matches(q, n))) continue;
+      if (derived(q, heads)) continue;
+      if (!out.some((x) => x.raw === q.raw)) out.push({ raw: q.raw, value: q.value, sentence });
+    }
+  }
+  return out;
+}
+
+/** compute_metric 结果里的 headline 数：每行与合计的值、分子分母、上一期与变化 */
+export function headlineNumbers(v: unknown, out: number[] = []): number[] {
+  const take = (x: unknown) => typeof x === "number" && Number.isFinite(x) && out.push(x);
+  const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
+  if (!obj(v)) return out;
+  const one = (r: unknown) => {
+    if (!obj(r)) return;
+    for (const k of ["value", "numerator", "denominator", "previous", "change"]) take(r[k]);
+  };
+  one(v.total);
+  if (obj(v.topTotal)) one(v.topTotal);
+  if (Array.isArray(v.rows)) for (const r of v.rows) one(r);
+  if (Array.isArray(v.totals)) for (const r of v.totals) one(r);
+  return out;
+}
+
+/** 一条要收进出处池的内容：用户说的话，或一个工具结果（模型自己写进卡片的数不算出处：出卡片、任务标题不收） */
+export type PoolEntry = { role: "user" | "tool"; tool?: string; text?: string; value?: unknown; details?: unknown };
+const NOT_SOURCES = new Set(["show_card", "set_task_title"]);
+
+/** 出处池：所有数（直接对照用）、headline 数（换算用：算出来的值、合计、分子分母，用户说的数）、有几个工具结果收了进来（0 = 没取过数，不判断） */
+export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; heads: number[]; tools: number } {
+  const pool: number[] = [];
+  const heads: number[] = [];
+  let tools = 0;
+  for (const e of entries) {
+    if (e.role === "user") {
+      const before = pool.length;
+      collectNumbers(e.text ?? "", pool);
+      heads.push(...pool.slice(before));
+      continue;
+    }
+    if (e.tool && NOT_SOURCES.has(e.tool)) continue;
+    tools++;
+    let v = e.value;
+    if (v === undefined && typeof e.text === "string") {
+      const t = e.text.replace(/^\[step:[^\]]+\]\s*/, "");
+      const j = t.indexOf("{");
+      try {
+        v = j >= 0 ? JSON.parse(t.slice(j)) : t;
+      } catch {
+        v = t;
+      }
+    }
+    collectNumbers(v, pool);
+    headlineNumbers(v, heads);
+    if (e.details !== undefined) collectNumbers(e.details, pool);
+  }
+  return { pool, heads, tools };
+}

@@ -98,6 +98,8 @@ export type MetricExplain = {
   /** 参与计算的结果行（按天 / 按分组；最多 EXPLAIN_ROWS_MAX 行） */
   rows?: ExplainRow[];
   rowCount?: number;
+  /** 界面算的（不在工具结果里）：这次取数没取全，但卡片只引用了其中取全的这几行（真实复测 r5 q8） */
+  usedOnly?: string[];
   format?: string;
   currency?: string;
   /** 分子、分母的叫法（结果行表格的列名）与是不是金额 */

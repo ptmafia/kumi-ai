@@ -44,12 +44,13 @@ import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
 import { WorkCard, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
+import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
 import { turnAssumptions, turnSteps } from "./assumptionView";
 import type { PendingApproval, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
-import { t as tr } from "@/lib/i18n";
+import { joinList, t as tr } from "@/lib/i18n";
 import { guardNotices as noticesOfGuard, limitedSummary } from "../../../shared/run-guard";
 import type { RunGuard } from "../../../shared/types";
 import { scrollMotion } from "@/lib/motion";
@@ -256,6 +257,8 @@ type TurnCallbacks = {
 type TurnViewProps = {
   turn: Turn;
   isLast: boolean;
+  /** 到这一轮为止的出处池（回答里的数有没有出处，answerGrounding.ts） */
+  numbers?: NumberPool;
   agent?: Resource<AgentConfig>;
   /** 这一轮的署名（基本类型，保持 memo 有效） */
   bylineName?: string;
@@ -338,6 +341,8 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   const assumptions = useMemo(() => turnAssumptions(turnSteps(t.items)), [t.items]);
   const assumeAt = assumptions.length && !t.running ? layout.body.find((i) => i.type === "card" || layout.answerIds.includes(i.id))?.id : undefined;
   const assumeAsk = v.isLast && !t.running && !v.running && v.canAsk ? cb.ask : undefined;
+  // 回答里在取到的结果里找不到出处的数（自己加总、估算、沿用往期对话的数；真实复测 r5 q4b）：回答下面一行提醒
+  const ungrounded = useMemo(() => (t.running ? [] : answerUngrounded(layout.answerMarkdown, v.numbers)), [t.running, layout.answerMarkdown, v.numbers]);
   // 这一轮的回答者：运行保护提示的主语（UX 审查 #7）
   const who = v.bylineName ?? agent?.name ?? "Kumi";
   // 运行保护的提示（重新打开会话时按 runs.guard 补上；事件流里已经有同一句时不重复）。
@@ -487,6 +492,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
               // 只给每轮的最终回答（运行结束后）；评估的是整次运行（输入、回答、工具调用）
               onAddToEvalSet={cb.evalRun && i.runId && isAnswer && !(t.running) ? () => cb.evalRun!(i.runId!, layout.answerMarkdown, "addToSet") : undefined}
             />
+            {isAnswer && ungrounded.length > 0 && (
+              <p data-ungrounded className="m-0 text-caption text-warn-fg">
+                {tr("回答里的 {numbers} 在取到的结果里找不到出处，以卡片和「怎么算的」里的数为准", { numbers: joinList(ungrounded) })}
+              </p>
+            )}
             {art && card(art.title, art.content, `${i.id}-art`)}
           </Fragment>
         );
@@ -647,12 +657,14 @@ export function Transcript(p: TranscriptProps) {
   const isSaved = (content: string) => !!artifacts.loading || artifacts.sessionArtifacts.some((r) => contentOf(r) === content);
   const branchOps = canEdit && !p.running && !p.archived;
 
+  const pools = useMemo(() => poolsByTurn(turns), [turns]);
   const cardEnv = useMemo<CardEnv>(() => ({ sessionId: p.sessionId, readOnly: !canEdit || !!p.archived, onOpenStep: openStep }), [p.sessionId, canEdit, p.archived]);
   return (
     <CardEnvContext.Provider value={cardEnv}>
     <div className={cn("flex flex-col", LAYOUT[p.variant])} data-transcript={p.variant}>
       {turns.map((t) => {
         const by = p.bylineOf?.(t);
+        const numbers = pools.get(t.id);
         const isLast = t === last;
         const info = p.runInfo?.(t);
         const live = isLast ? p.liveRun : null;
@@ -662,6 +674,7 @@ export function Transcript(p: TranscriptProps) {
         <TurnView
           key={t.id}
           turn={t}
+          numbers={numbers}
           isLast={isLast}
           activity={live?.activity ?? null}
           reasoningMs={Math.max(live?.reasoningMs ?? 0, info?.reasoningMs ?? 0)}

@@ -171,7 +171,12 @@ export function dataText(m: Metric, loc: Locale = locale(), now = Date.now()): {
     if (m.asOf) parts.push(translate(loc, msg("截至 {time}"), { time: clock(m.asOf, loc, now) }));
   }
   const warn = incompleteText(m, loc);
-  if (!warn && m.explain?.complete) parts.push(translate(loc, msg("取全了")));
+  const used = m.explain?.usedOnly;
+  if (used?.length) {
+    const days = m.explain?.byDate && used.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) ? [...used].sort() : null;
+    const span = days ? (days.length > 1 ? `${shortDate(days[0], loc)}–${shortDate(days.at(-1)!, loc)}` : shortDate(days[0], loc)) : null;
+    parts.push(span ? translate(loc, msg("这次取数没取全，卡片只用了其中取全的 {days}"), { days: span }) : translate(loc, msg("这次取数没取全，卡片只用了其中取全的那几行")));
+  } else if (!warn && m.explain?.complete) parts.push(translate(loc, msg("取全了")));
   return { text: parts.join(" · "), warn };
 }
 
@@ -183,6 +188,27 @@ export function techLine(m: Metric, loc: Locale = locale()): string {
     ...(m.ontologyV ? [translate(loc, msg("本体 v{v}"), { v: m.ontologyV })] : []),
     ...(m.explain?.timezone ? [m.explain.timezone] : []),
   ].join(" · ");
+}
+
+/**
+ * 卡片只引用了结果里的几行（出处的 refRows）：没取全的提示按这几行写（真实复测 r5 q8：第一次算的 9/28–10/11 没取全，卡片只用了
+ * 其中取全的 9/28–10/4，另一列用的是补算结果，提示行却按第一次写「10/7、10/9、10/11 没取到」）。
+ * 引用的行都取全了：这个出处不再提醒，「数据」一行写明卡片只用了取全的日子；引用到了没取全的行：只列引用到的那几天。
+ */
+export function narrowSources(sources: CardSourceInfo[]): CardSourceInfo[] {
+  return sources.map((s) => {
+    const e = s.metric?.explain;
+    if (!s.metric || !e || e.complete || !s.refRows?.length || !e.rows?.length || e.failedSources?.length) return s;
+    const used = s.refRows.map((i) => e.rows![i]);
+    if (used.some((r) => !r)) return s;
+    const labels = new Set(used.map((r) => r.label));
+    const g = gapDays(e);
+    const partial = g.partial.filter((d) => labels.has(d));
+    const missing = g.missing.filter((d) => labels.has(d));
+    if (used.some((r) => r.incomplete) || partial.length || missing.length)
+      return { ...s, metric: { ...s.metric, explain: { ...e, ...(e.coverage ? { coverage: { ...e.coverage, partialDays: partial, missingDays: missing } } : {}) } } };
+    return { ...s, metric: { ...s.metric, truncated: false, explain: { ...e, complete: true, usedOnly: used.map((r) => r.label) } } };
+  });
 }
 
 /** 出处那一行要不要变成提醒色：有指标没取全 */

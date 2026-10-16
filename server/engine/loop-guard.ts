@@ -45,11 +45,12 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
 import { humanText } from "../../shared/human-text.ts";
+import { numberPool, ungroundedNumbers, type PoolEntry } from "../../shared/cards/text-grounding.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;
@@ -140,6 +141,10 @@ export type LoopGuardState = {
   toolNudged?: "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "total" | "fetch" | "markup" | "cardText" | "leak" | "phantomCard" | "confirmedCard";
   /** 用户这次的问题（最后一条用户说的话；运行保护核对「最差 3 个」与卡片、实现细节时用） */
   question?: string;
+  /** 出处池（这次请求的上下文里全部工具结果与用户说的话里的数；transform_context 时算好，核对正文数字用） */
+  numbers?: { pool: number[]; heads: number[]; tools: number };
+  /** 正文数字找不到出处，补过一轮重写（单独一次，不占 toolNudged 的那一次） */
+  groundNudged?: boolean;
   /** 这次回答已经写出的文字：最后一次取数之后、夹着出卡片（show_card）的助手文字（核对计数说法用，门槛 H01-2；与 supersededEntries 的「整段回答」同口径） */
   answerTexts?: string[];
 };
@@ -375,6 +380,7 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
     creditsOutReached(rec);
     st.lang = messagesLanguage(event.messages as { role?: string; content?: unknown }[], rec.locale ?? null) ?? st.lang;
     st.question = userQuestion(event.messages as { role?: string; content?: unknown }[]) ?? st.question;
+    st.numbers = poolOfMessages(event.messages as Msg[]);
     if (st.phase === "normal") return undefined;
     let note: string;
     if (st.phase === "final") {
@@ -637,6 +643,38 @@ export function saysWillUseTool(text: string, available: ReadonlySet<string>): b
 }
 
 /** 这次运行里模型可用的工具名（交互卡片按可用性，其余按登记的标签） */
+/** 每条消息收进出处池的数（按消息对象缓存：每次请求只算新加的消息） */
+const poolCache = new WeakMap<object, { pool: number[]; heads: number[]; tools: number }>();
+function poolOfMessages(messages: Msg[]): { pool: number[]; heads: number[]; tools: number } {
+  const pool: number[] = [];
+  const heads: number[] = [];
+  let tools = 0;
+  for (const m of messages) {
+    if (!m || typeof m !== "object" || (m.role !== "user" && m.role !== "toolResult")) continue;
+    let got = poolCache.get(m);
+    if (!got) {
+      const text = plain(m.content);
+      // 运行保护自己的提醒、往期对话参考不算出处
+      const entry: PoolEntry | null =
+        m.role === "user" ? (/^<(chat_history|asset_hints|ontology_hint)>/.test(text.trim()) || REMINDER_TEXTS.has(text.trim()) || isCountReminder(text) ? null : { role: "user", text }) : { role: "tool", tool: (m as { toolName?: string }).toolName, text, details: (m as { details?: unknown }).details };
+      got = entry ? numberPool([entry]) : { pool: [], heads: [], tools: 0 };
+      poolCache.set(m, got);
+    }
+    pool.push(...got.pool);
+    heads.push(...got.heads);
+    tools += got.tools;
+  }
+  return { pool, heads, tools };
+}
+
+/** 正文里明显没有出处的数（shared/cards/text-grounding.ts）；这次没取过数时不判断 */
+export function ungroundedOfRun(rec: RunRecord, answer: string): string[] {
+  const n = guardOf(rec).numbers;
+  // 没取过数（上下文里没有一个工具结果）：回答的数来自别处（用户贴的、前面说过的），不判断
+  if (!n?.tools || !n.pool.length) return [];
+  return ungroundedNumbers(humanText(answer), n.pool, n.heads).map((x) => x.raw);
+}
+
 function availableTools(rec: RunRecord): Set<string> {
   const names = new Set<string>(rec.tc.labels?.keys?.() ?? []);
   if (rec.tc.showCard) names.add("show_card");
@@ -649,7 +687,7 @@ export const ASK_NUDGE_TYPE = "kumi.ask_nudge";
 
 type Msg = { role?: string; content?: unknown; stopReason?: string; usage?: UsageLike };
 
-export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard" | "confirmedCard"; content: string };
+export type AskNudge = { kind: "ask" | "intent" | "swallowed" | "confirm" | "grounding" | "copyRule" | "count" | "fetch" | "markup" | "cardText" | "leak" | "total" | "phantomCard" | "confirmedCard" | "ungrounded"; content: string };
 
 const plain = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("\n") : "");
 const REMINDER_TEXTS = new Set<string>([...Object.values(ASK_REMINDERS), ...Object.values(TOOL_REMINDERS).flatMap((x) => Object.values(x))].map((x) => String(x).trim()));
@@ -710,15 +748,25 @@ function hasWriteTool(rec: RunRecord, tools: Set<string>): boolean {
 export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (harnessCancelReasons.has(rec.runId)) return null;
   const st = guardOf(rec);
-  if (st.askNudged || st.toolNudged || st.phase === "final") return null;
+  if (st.phase === "final") return null;
   const last = messages.at(-1);
   if (last?.role !== "assistant" || (last.stopReason && last.stopReason !== "stop")) return null;
   if (Array.isArray(last.content) && (last.content as { type?: string }[]).some((b) => b?.type === "toolCall")) return null;
   const tools = availableTools(rec);
   if (!tools.size) return null;
   const text = assistantText(last);
+  // 别的重写提醒已经用过（每次运行一次）：正文数字的出处还能单独再提醒一次——这是最后一道核对（真实复测 r5 q4b：卡片核对的提醒用掉之后，
+  // 重写的回答里仍是自己加总的数）
+  if (st.askNudged || st.toolNudged) {
+    if (st.groundNudged || !canWrapUp(rec) || hasToolMarkup(text)) return null;
+    const raws = ungroundedOfRun(rec, [...(st.answerTexts ?? []), text].join("\n"));
+    if (!raws.length) return null;
+    const lang0 = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
+    return { kind: "ungrounded", content: groundReminder(lang0, raws) };
+  }
   let kind: AskNudge["kind"] | null = null;
   let money: { data: string[]; wrong: string[] } | null = null;
+  let ungrounded: string[] = [];
   // 把工具调用标记当文字写了出来（DeepSeek 类模型，3008 走查 2026-10-14）：没有真正调用，请它用工具调用重发一次（正文里的标记界面不显示）
   const answer = [...(st.answerTexts ?? []), text].join("\n");
   const question = rec.tc.userText ?? st.question;
@@ -737,6 +785,8 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
   // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
   else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
+  // 正文里的数在这次（含之前几轮）的工具结果里找不到出处，也不是简单换算得到的（自己加总明细、估算、沿用往期对话里的数）
+  else if ((ungrounded = ungroundedOfRun(rec, answer)).length) kind = "ungrounded";
   // 核对的是用户看得到的文字（shared/human-text.ts：步骤标记、思考、调用标记界面本来就不显示，不为它们重写整段）
   else if (implementationLeaks(humanText(answer), { tools, names: ontologyNames(rec), question, technical: !!rec.tc.build?.active && rec.tc.build.kind !== "ontology" }).length) kind = "leak";
   else if (ABSOLUTE_WORDS.test(text)) kind = "copyRule";
@@ -751,7 +801,7 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   if (!kind) return null;
   // durable 的 onYield 只给到助手回答（没有用户消息）：按请求时记下的 st.lang，不退回界面语言
   const lang = messages.some((m) => m?.role === "user") ? (messagesLanguage(messages, rec.locale ?? null) ?? st.lang) : st.lang;
-  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
+  return { kind, content: kind === "ask" ? ASK_REMINDERS[lang] : kind === "count" ? countReminder(lang, counted!) : kind === "total" ? totalReminder(lang, totals!) : kind === "ungrounded" ? groundReminder(lang, ungrounded) : money ? currencyReminder(lang, money) : TOOL_REMINDERS[kind][lang] };
 }
 
 // ---------------------------------------------------------------- 问的是数，却只说明了口径（门槛 A02-4）
@@ -792,8 +842,9 @@ export function noteAnswerMessage(rec: RunRecord, role: string | undefined, m: {
 export function markNudged(rec: RunRecord, kind: AskNudge["kind"]): void {
   const st = guardOf(rec);
   if (kind === "ask") st.askNudged = true;
+  else if (kind === "ungrounded") st.groundNudged = true;
   else st.toolNudged = kind;
-  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" || kind === "confirmedCard" ? "tool_nudge" : "swallowed_nudge" });
-  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" || kind === "confirmedCard" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
+  inc("run_guard_total", { action: kind === "ask" ? "ask_nudge" : kind === "intent" || kind === "confirm" || kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "fetch" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? "tool_nudge" : "swallowed_nudge" });
+  notice(rec, kind === "ask" ? NOTICE_ASK : kind === "grounding" || kind === "copyRule" || kind === "cardText" || kind === "leak" || kind === "count" || kind === "total" || kind === "phantomCard" || kind === "confirmedCard" || kind === "ungrounded" ? NOTICE_REWRITE : kind === "intent" || kind === "confirm" || kind === "fetch" ? NOTICE_TOOL : NOTICE_SWALLOWED);
 }
 

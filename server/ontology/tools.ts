@@ -26,7 +26,7 @@ import { inLocale, ownerSentences, say, segmentSentence } from "../../shared/ont
 import { catalogOf } from "./catalog.ts";
 import { metricTrustOf, newMetricTrace, periodApplies, resolveTrustOf, type MetricResultTrace } from "./trust.ts";
 import type { ResolveTrustDetails } from "../../shared/ontology/trust.ts";
-import { computeMetric, contextFilters, declaredDimension, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
+import { computeMetric, contextFilters, declaredDimension, dimensionHow, dimensionTitle, findMetric, rankOptions, rankRows, resolveDimension, type MetricResult, type MetricTotal, type RankTies } from "./metrics.ts";
 import { findSegment, segmentMembers } from "./segments.ts";
 import { resolveEntity, RESOLVE_CONTEXT_MAX, type ResolveResult } from "./resolve.ts";
 import { noteMetricComputed, recordGap } from "./gaps.ts";
@@ -514,6 +514,8 @@ async function describe(ctx: Context, rt: OntologyRuntime, p: DescribeArgs) {
         ...(d.availability?.reason ? { reason: zh(d.availability.reason) } : {}),
         // 维度的标题：回答里写标题，不写英文名（走查 8：回答里出现 publish_date）
         ...(d.dimensions?.length && base ? { dimensionTitles: Object.fromEntries(d.dimensions.map((x) => [x, dimensionTitle(rt, base.onType, x)])) } : {}),
+        // 每个维度按什么拆（「商品」每件一行、同名的也分开；「商品名称」同名的合成一行）：问「各颜色 / 每件」时选对维度（真实复测 r5 q4b）
+        ...(d.dimensions?.length && base ? { dimensionGuide: Object.fromEntries(d.dimensions.flatMap((x) => { const how = dimensionHow(rt, base.onType, x); return how ? [[x, how]] : []; })) } : {}),
       },
       measures: ms.map(withTitles),
     };
@@ -1275,6 +1277,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
     label: ONTOLOGY_TOOL_LABELS.compute_metric,
     description:
       "按本体里的定义算指标（服务端算，不要自己加减乘除）：metric 写指标名，period 必填，groupBy 按维度分组，filters 筛选（营销活动等对象用 resolve_entity 给的 _oid）。" +
+      "选维度：对象维度（例如「商品」）每个对象一行、同名的也分开；名称这类属性维度（例如「商品名称」）把同名的合成一行。问「各个颜色 / 每一件 / 同名的几款」时按对象维度分组，不要自己把明细加起来。" +
       "问某件商品（或主推商品）的库存、销量：先用 resolve_entity 定位那件商品，再按它的 _oid 筛（{ product: _oid }），不要先不加筛选算全店；filters 写主推记录（{ monthly_featured: <记录 _oid> }）时自动换成按它关联的商品算。" +
       "返回 { metric（名称、版本、口径）, rows: [{ group, value, numerator, denominator }], total, source（卡片「来源」写这个）, answerNotes（回答时必须照做的说明）, notes, … }。" +
       "notes 是这个口径的注意事项，回答时照做。" +

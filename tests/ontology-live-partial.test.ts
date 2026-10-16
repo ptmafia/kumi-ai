@@ -1,5 +1,5 @@
 // 演示路径（新建本体 → 接数据 → 提问）的实时取数与指标结果：
-// - 按活动分组时活动标题一次最多取 500 个（不再第 50 个以后显示「meta · 1202…」）；取不到名字时写「广告活动（编号尾号 090009）」；
+// - 按活动分组时活动标题一次最多取 500 个（不再第 50 个以后显示「meta · 1202…」）；取不到名字时写「未命名广告活动（尾号 090009）」；
 // - 单次集成调用的时限跟着这次查询剩下的时限走（指标计算不再被 30 秒的单次上限卡住）；某块失败在剩余时限内重试一次；
 // - 有日期块最终没取到：truncated、coverage.reason = "partial"、按取到的天数算覆盖率，提醒与 answerNotes 写人话、不叫用户缩小范围；
 // - 排名问题（ROAS 最差的 3 个活动）：order + limit 由服务端排好、给 rank 与前 N 行的合计 topTotal。
@@ -73,14 +73,14 @@ const firstDay = (c: { path: string; query: Record<string, string> }) => c.path.
 const titleOf = (row: any) => (row.group.campaign as { title: string }).title;
 
 test(
-  "按活动分组：超过 50 个活动也都拿到名字；取不到名字的写「广告活动（编号尾号 …）」，不露原始组合主键",
+  "按活动分组：超过 50 个活动也都拿到名字；取不到名字的写「未命名广告活动（尾号 …）」，不露原始组合主键",
   withEnv({}, async () => {
     const out: any = await metricResult(ctx, rt, { metric: "platform_roas", period: RANGE, groupBy: ["campaign"] });
     assert.equal(out.rows.length, CAMPAIGNS);
     const titles = out.rows.map(titleOf);
     for (let i = 0; i < CAMPAIGNS - 1; i++) assert.ok(titles.includes(`活动 ${i}`), `活动 ${i} 有名字`);
     assert.ok(!titles.some((t: string) => t.includes(" · ")), "不再露「meta · 1202…」");
-    assert.ok(titles.includes(`广告活动（编号尾号 ${cid(CAMPAIGNS - 1).slice(-6)}）`));
+    assert.ok(titles.includes(`未命名广告活动（尾号 ${cid(CAMPAIGNS - 1).slice(-6)}）`));
   }),
 );
 

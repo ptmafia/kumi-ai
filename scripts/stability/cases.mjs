@@ -365,6 +365,17 @@ export const CASES = [
     check: async (t, st, ctx, col) => numberProblems(col) },
   { id: "T-site-7d", cap: 1, only: true, input: "网站最近 7 天每天的会话数、独立用户、浏览量、跳出率列成一张表，再说说今天怎么样", onAsk: "answer", timeoutMs: 300000,
     check: async (t, st, ctx, col) => numberProblems(col) },
+  // 真实复测 r10 / r11 的触发用例（only）：两周逐日对比加一列差额——最后出的表数字全部有出处（引用编号抄错时服务端自动对正、差值里的引用按行名核对）
+  { id: "T-weekgap", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的花费，再加一列差额", onAsk: "answer", timeoutMs: 240000,
+    check: (t) => {
+      const cards = t.tools.filter((x) => x.name === "show_card" && !x.isError);
+      const last = cards.at(-1);
+      if (!last) return [F("没出卡片", "")];
+      return /全部有出处/.test(String(last.resultText ?? "")) ? [] : [F("卡片数字无出处", String(last.resultText ?? "").slice(0, 160))];
+    } },
+  // 各配色合计——指标卡不截断（要么列全，要么用表格）
+  { id: "T-colors-kpi", cap: 1, only: true, input: "主推那款各个配色现在各有多少库存，再给个合计，做成卡片", onAsk: "answer",
+    check: async (t, st, ctx, col) => groundProblems(col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

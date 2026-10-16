@@ -174,6 +174,8 @@ export type OntologyActionCardData = {
 export type ResolvedCard<T extends CardType = CardType> = {
   type: T;
   title: string;
+  /** 引用的编号抄错了、服务端按期间自动对正过（真实复测 r10 q10；审计用：from → to） */
+  realigned?: { from: string; to: string; label?: string; why: "period" | "only" }[];
   subtitle?: string;
   data: CardData[T];
   /** 出处：模型写的 sources 加上 $ref 引用到的步骤，带上工具的显示名 */

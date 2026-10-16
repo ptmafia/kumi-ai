@@ -2881,7 +2881,7 @@ const dict: Record<string, string> = {
   "结果不完整：{platform} 有一部分数据这次没取到（平台超时），数字偏小": "Incomplete results: part of the {platform} data couldn't be retrieved this time (the platform timed out), so the numbers are too low",
   "结果不完整：{platform} 有一部分数据这次没取到（平台报错），数字偏小": "Incomplete results: part of the {platform} data couldn't be retrieved this time (the platform returned an error), so the numbers are too low",
   "「{name}」暂时出错了（HTTP {status}），是平台那边的问题，稍后再试": "\"{name}\" is having a temporary problem on the platform's side (HTTP {status}). Try again later",
-  "{type}（编号尾号 {tail}）": "{type} (ID ending in {tail})",
+  "未命名{type}（尾号 {tail}）": "Unnamed {type} (ID ending in {tail})",
   "结果不完整：有一部分数据这次没取到，数字偏小": "Incomplete results: part of the data couldn't be retrieved this time, so the numbers are too low",
   "会一起发布公共本体：这次搭的类型、指标都在公共本体里，场景「{name}」发布后引用其中的{types}。": "This also publishes the shared ontology: the types and metrics built this time live there, and the scenario \"{name}\" will reference {types} once published.",
   "等 {n} 个类型": " and more ({n} types)",

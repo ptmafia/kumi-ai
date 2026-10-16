@@ -449,6 +449,18 @@ function labelTime(label: string): LabelTime | null {
 }
 
 /** 这次结果的期间和时间说法对得上吗；结果没有期间 / 取数时间时不判断（null） */
+/** 列名 / 指标名写的期间和这次计算的期间对不对得上；列名没写期间、结果没有期间时 null（自动对正用，shared/cards/ref-align.ts） */
+export function columnPeriodFits(label: string, v: unknown): boolean | null {
+  const t = labelTime(label);
+  return t ? periodMatches(t, v) : null;
+}
+
+/** 这次计算的期间（「10/5–10/11」）；没有期间时 null */
+export function periodTextOf(v: unknown): string | null {
+  const p = isObj(v) && isObj(v.period) ? v.period : null;
+  return p && typeof p.from === "string" && typeof p.to === "string" ? periodText({ from: p.from, to: p.to }) : null;
+}
+
 function periodMatches(t: LabelTime, v: unknown): boolean | null {
   if (!isObj(v) || !isObj(v.period)) return null;
   const p = v.period as Partial<Period>;
@@ -603,7 +615,7 @@ export function periodLabelProblems(spec: { type: string; data: unknown; sources
 
 // ---------------------------------------------------------------- 行名写的星期几 / 第几天 / 日期和引用行的日期对不上
 
-export type RowDateProblem = { row: number; label: string; column: string; stepId: string; refRow: number; refDate: string; expected?: string; suggest?: number };
+export type RowDateProblem = { row: number; label: string; column: string; stepId: string; refRow: number; refDate: string; expected?: string; suggest?: number; /** 引用写在 $calc 里（差值、比值的一个参数） */ inCalc?: true };
 
 const WEEKDAYS: [RegExp, number][] = [
   [/^(周|星期|週|禮拜|礼拜)(一)$|^mon(day)?\.?$|^月(曜日?)?$/i, 1],
@@ -655,8 +667,10 @@ export function rowDateProblems(spec: { type: string; data: unknown }, lookup: L
     for (const c of cols) {
       if (typeof c.key !== "string") continue;
       const cell = r[c.key];
-      if (!isRef(cell)) continue;
-      const { stepId, pointer } = splitRef(cell.$ref);
+      // 格子直接写的引用，和 $calc 里的每个引用（真实复测 r10 q8：差值把上上周那一项引用成了 rows/6 周日，周六那一行算成 −0.90）一视同仁
+      const inCalc = isCalc(cell);
+      const cellRefs = isRef(cell) ? [splitRef(cell.$ref)] : inCalc ? refsIn(cell) : [];
+      for (const { stepId, pointer } of cellRefs) {
       const m = ROW_REF.exec(pointer);
       if (!m) continue;
       const v = value(stepId);
@@ -665,16 +679,21 @@ export function rowDateProblems(spec: { type: string; data: unknown }, lookup: L
       const refDate = list && isObj(list[at]) && isObj(list[at].group) ? list[at].group.date : undefined;
       if (typeof refDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(refDate)) continue;
       if (isObj(v) && typeof v.grain === "string" && v.grain !== "day") continue;
-      // 这一列该是哪段日期：列名写了时间就按列名，否则按这次计算的期间
-      const t = typeof c.label === "string" ? labelTime(c.label) : null;
+      // 这一列该是哪段日期：列名写了时间就按列名，否则按这次计算的期间（$calc 的参数可能来自两段时间：按各自那次计算的期间）
+      const t = !inCalc && typeof c.label === "string" ? labelTime(c.label) : null;
       const span = (t && expectedRange(t, v)) ?? (isObj(v) && isObj(v.period) && typeof v.period.from === "string" && typeof v.period.to === "string" ? { from: v.period.from, to: v.period.to } : null);
       if (!span) continue;
       const days = daysOf(span as Period);
-      const fits = (d: string) => (when.kind === "weekday" ? dowOf(d) === when.dow : when.kind === "date" ? d.slice(5) === when.md : d === days[when.n - 1]);
+      // 行名是另一段时间里的日期（「10/10」这一行的「上上周」列放 10/3）：这一列的期间里没有这一天时按星期对位核对
+      // （稳定性 T-weekgap：两周逐日对比、行名写上周的日期，上上周那一列被当成挂错日期退回）
+      // $calc 里的引用（差值、环比）常跨两段时间取同一个星期几（「10/10」这一行的差值 = 10/10 − 10/3，两项可以来自同一次计算）：也按星期对位
+      const byDow = when.kind === "date" && (inCalc || !days.some((d) => d.slice(5) === when.md)) ? dowOf(`${days[0]?.slice(0, 4) ?? "2000"}-${when.md}`) : null;
+      const fits = (d: string) => (byDow !== null ? dowOf(d) === byDow : when.kind === "weekday" ? dowOf(d) === when.dow : when.kind === "date" ? d.slice(5) === when.md : d === days[when.n - 1]);
       if (fits(refDate)) continue;
       const expected = days.find(fits);
       const suggest = expected ? list!.findIndex((x) => isObj(x) && isObj(x.group) && x.group.date === expected) : -1;
-      out.push({ row: i + 1, label, column: String(c.label ?? c.key), stepId, refRow: at, refDate, ...(expected ? { expected } : {}), ...(suggest >= 0 ? { suggest } : {}) });
+      out.push({ row: i + 1, label, column: String(c.label ?? c.key), stepId, refRow: at, refDate, ...(expected ? { expected } : {}), ...(suggest >= 0 ? { suggest } : {}), ...(inCalc ? { inCalc: true as const } : {}) });
+      }
     }
   });
   return out;
@@ -688,7 +707,7 @@ export function dateRefusal(periods: PeriodLabelProblem[], rows: RowDateProblem[
   for (const r of rows.slice(0, 8)) {
     const was = `${md(r.refDate)}，${WEEKDAY_ZH[dowOf(r.refDate)]}`;
     // i18n-ignore：同上
-    lines.push(`第 ${r.row} 行「${r.label}」在「${r.column}」这一列引用的是 ${r.stepId}#/rows/${r.refRow}（${was}）` + (r.expected ? (r.suggest !== undefined ? `，应该引用 rows/${r.suggest}（${md(r.expected)}）` : `，应该是 ${md(r.expected)}，这次计算里没有这一天`) : ""));
+    lines.push(`第 ${r.row} 行「${r.label}」在「${r.column}」这一列${r.inCalc ? "的 $calc 里" : ""}引用的是 ${r.stepId}#/rows/${r.refRow}（${was}）` + (r.expected ? (r.suggest !== undefined ? `，应该引用 rows/${r.suggest}（${md(r.expected)}）` : `，应该是 ${md(r.expected)}，这次计算里没有这一天`) : ""));
   }
   // i18n-ignore：同上
   return `卡片里的日期和引用的计算对不上，数会挂到错的那天：\n${lines.join("\n")}\n改法：每一格的 $ref 都指向这一行那一天的结果行（rows/行号按结果里的日期认，不按顺序数），缺的日子先补算，再用同一个标题重新调用 show_card。正文里的数也以对上日期的那一行为准。`;
@@ -764,4 +783,48 @@ export function totalRowRefusal(ps: TotalRowProblem[]): string {
   const lines = ps.slice(0, 8).map((p) => `第 ${p.row} 行「${p.label}」的「${p.column}」引用的是 ${p.stepId}#${p.pointer}（这次结果的合计）` + (p.suggest !== null ? `，这一行该引用它自己那一行 rows/${p.suggest}` : "，这次结果里没有这一行：它在这次计算的范围里没有记录，写「—」或照结果说明，不要用合计"));
   // i18n-ignore：同上
   return `卡片里有对象那一行引用了合计，数会挂成全部加起来的数：\n${lines.join("\n")}\n改法：每一行只引用这个对象自己那一行（rows/行号按结果里的名字认）；只有汇总行才引用 total——要放汇总行，就把行名写成「合计」，这一行照旧引用 total、不要把数挪进说明文字。再用同一个标题重新调用 show_card。`;
+}
+
+// ---------------------------------------------------------------- 指标卡只列了分组结果的一部分
+
+export type KpiBreakdownProblem = { stepId: string; listed: number; rows: number; missing: string[] };
+
+/**
+ * 指标卡逐个列分组结果的几行、又引用了合计，却没把这次结果的行列全（真实复测 r11 q9：7 个配色只列了 5 个——指标卡最多 6 项，
+ * 模型截断后在说明里补「另有银灰 108 件…」）：当场退回，逐个列全改用表格卡。只看行数不多（≤ 30）的结果；Top N 这类只引用几行、不引用合计的不判
+ */
+export function kpiBreakdownProblems(spec: { type: string; data: unknown }, lookup: Lookup): KpiBreakdownProblem[] {
+  if (spec.type !== "kpi" || !isObj(spec.data) || !Array.isArray(spec.data.items)) return [];
+  const rowsBy = new Map<string, Set<number>>();
+  const totals = new Set<string>();
+  for (const it of spec.data.items) {
+    if (!isObj(it)) continue;
+    for (const r of refsIn(it.value)) {
+      const m = ROW_REF.exec(r.pointer);
+      if (m) rowsBy.set(r.stepId, (rowsBy.get(r.stepId) ?? new Set<number>()).add(Number(m[1])));
+      else if (/^\/total(\/|$)/.test(r.pointer)) totals.add(r.stepId);
+    }
+  }
+  const out: KpiBreakdownProblem[] = [];
+  for (const [stepId, listed] of rowsBy) {
+    if (listed.size < 2 || !totals.has(stepId)) continue;
+    const s = lookup(stepId);
+    const rows = s?.ok && isObj(s.value) && Array.isArray(s.value.rows) ? s.value.rows : null;
+    if (!rows || rows.length > 30 || listed.size >= rows.length) continue;
+    const name = (r: unknown) => {
+      const g = isObj(r) && isObj(r.group) ? Object.values(r.group)[0] : undefined;
+      return typeof g === "string" ? g : isObj(g) && typeof g.title === "string" ? g.title : "";
+    };
+    const missing = rows.map((r, i) => (listed.has(i) ? "" : name(r) || `rows/${i}`)).filter(Boolean);
+    out.push({ stepId, listed: listed.size, rows: rows.length, missing });
+  }
+  return out;
+}
+
+/** 给模型看的退回说明 */
+export function kpiBreakdownRefusal(ps: KpiBreakdownProblem[]): string {
+  // i18n-ignore：给模型看的工具错误
+  const lines = ps.map((p) => `${p.stepId} 有 ${p.rows} 行，指标卡只列了 ${p.listed} 行，缺：${p.missing.slice(0, 8).join("、")}`);
+  // i18n-ignore：同上
+  return `指标卡逐个列了分组结果、又放了合计，但没有列全，看的人会以为合计就是这几项加起来：\n${lines.join("\n")}\n改法：逐个列全就用表格卡（type: table，每行一个，可以加一行「合计」引用 total）；指标卡最多 6 项，只适合放合计和一两个关键数。不要截断后在说明或正文里补剩下的。`;
 }

@@ -737,6 +737,7 @@ const dict: Record<string, string> = {
   "最近 90 天": "Last 90 days",
   "本周": "This week",
   "上周（自然周）": "Last week (calendar week)",
+  "原本写到 {date}，后面几天还没到，算到今天": "Asked through {date}; the later days haven't happened yet, so it runs to today",
   "上个月": "Last month",
   "上上周（自然周）": "The week before last (calendar week)",
   "上上个月": "The month before last",

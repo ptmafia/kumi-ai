@@ -156,7 +156,7 @@ const matches = (values: string[], names: Set<string>) =>
   });
 
 /** 目标：按目标期间（截到今天）算实际值，和目标比 */
-async function goalProgress(ctx: Context, rt: OntologyRuntime, t: RuntimeType, r: Record<string, unknown>, today: string, o: { signal?: AbortSignal }): Promise<GoalProgress | null> {
+export async function goalProgress(ctx: Context, rt: OntologyRuntime, t: RuntimeType, r: Record<string, unknown>, today: string, o: { signal?: AbortSignal }): Promise<GoalProgress | null> {
   const g = t.context?.goal;
   const time = t.context?.time;
   if (!g) return null;

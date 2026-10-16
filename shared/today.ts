@@ -1,0 +1,457 @@
+/**
+ * 首页「今天」（体验北极星 ④「主动」，静态稿 ux-north-star §4）：输入框下最多 3 条值得看的事。前后端共用、纯函数。
+ *
+ * 边界（已定）：
+ *   - 只来自确定的检测（server/today/detect.ts），不让模型找话题；这里只把检测结果按固定模板写成一句话（三语），
+ *     写进句子的每个数字都要在检测结果里找得到（todayUnbacked，复用 shared/ontology/build/number-provenance.ts 的出处核对）；
+ *   - 最多 3 条，按 todayScore 的确定规则排序，同一类最多 2 条；没有就不凑；
+ *   - 自适应降频：某一类连续被忽略 3 天起改为每 3 天一次、6 天起每 7 天一次；点「不再提醒这类」就不再出现（可在「个性化」里恢复）。
+ */
+import { LOCALE_TAG, msg, type Locale, type Params } from "./i18n/index.ts";
+import { collectNumbers, shownNumbers, unbackedNumbers } from "./ontology/build/number-provenance.ts";
+import { metricSourceLabel, type MetricProvenance } from "./ontology/labels.ts";
+
+/** 排序打平时按这个顺序（越靠前越先）；也是设置里的顺序 */
+export const TODAY_KINDS = ["connection", "stock", "rule", "pending", "goal", "anomaly"] as const;
+export type TodayKind = (typeof TODAY_KINDS)[number];
+export const isTodayKind = (x: unknown): x is TodayKind => typeof x === "string" && (TODAY_KINDS as readonly string[]).includes(x);
+
+/** 一次最多显示几条 */
+export const TODAY_MAX = 3;
+/** 同一类最多几条（3 条里至少留一个位置给别的类；别的类不够时再补） */
+export const TODAY_SAME_KIND_MAX = 2;
+/** 每次检测最多存几条候选（排序后截断；显示时再按偏好挑 3 条） */
+export const TODAY_CANDIDATES_MAX = 12;
+
+/** 设置里每一类的名字与说明（源文案，渲染时 t(x)） */
+export const TODAY_KIND_LABEL: Record<TodayKind, string> = {
+  connection: msg("today::连接需要重新授权"),
+  stock: msg("today::主推商品库存"),
+  rule: msg("today::自动规则提醒"),
+  pending: msg("today::等你处理的事"),
+  goal: msg("today::目标进度"),
+  anomaly: msg("today::指标异常"),
+};
+export const TODAY_KIND_HELP: Record<TodayKind, string> = {
+  connection: msg("today::平台授权过期、数据取不到时提醒你重新连接。"),
+  stock: msg("today::团队记下的主推商品缺货或库存低时提醒。"),
+  rule: msg("today::你建的或提醒你的自动规则最近 24 小时触发了。"),
+  pending: msg("today::有评审、准备好的动作在等你，或你的自动化停了。"),
+  goal: msg("today::目标与 KPI 落后、超出或已达成。"),
+  anomaly: msg("today::昨天的关键指标和前 7 天均值比，差得明显时提醒。"),
+};
+
+export type TodayFormat = "number" | "currency" | "percent" | "ratio";
+export type TodayTone = "bad" | "warn" | "good" | "info";
+
+/** 点了去哪（前端换成路由） */
+export type TodayRoute =
+  | { name: "chat"; sessionId: string }
+  | { name: "review"; reviewId: string }
+  | { name: "automation"; id: string }
+  | { name: "automations"; tab: "paused" }
+  | { name: "rules"; ontologyId: string; ruleId: string }
+  | { name: "connection"; id: string; mcp: boolean };
+
+/** 检测结果（只放写句子、点按钮要用的，都是检测时确定算出来的） */
+export type TodayData =
+  /** 自动规则命中：来自最近 24 小时给你的提醒（server/ontology/rules.ts 发的 ontology_rule 通知） */
+  | { kind: "rule"; ruleId: string; ontologyId: string; title: string; typeName?: string; typeTitle?: string; count: number; names: string[]; prepared?: number; action?: string; sessionId?: string; at: number }
+  /** 主推商品缺货 / 库存低：按「本月主推」类记录找到商品，直接读库存（server/ontology/context/stock.ts） */
+  | { kind: "stock"; ontologyId: string; product: string; handle: string; level: "out" | "low"; available: number | null; variants: number; outVariants: number; threshold: number; record: string; at: number }
+  /** 指标异常：昨天与前 7 天均值比（compute_metric 同一套计算，按天分组） */
+  | {
+      kind: "anomaly";
+      ontologyId: string;
+      metric: string;
+      metricTitle: string;
+      /** 昨天（本体时区） */
+      day: string;
+      value: number;
+      mean: number;
+      /** (昨天 − 均值) ÷ 均值 */
+      change: number;
+      /** |change| × 100（句子里写的百分比） */
+      changePct: number;
+      /** (昨天 − 均值) ÷ 标准差；标准差为 0 时 null */
+      z: number | null;
+      baseDays: number;
+      format: TodayFormat;
+      currency?: string;
+      /** 这个指标高了好（up）还是低了好（down）；不知道 null */
+      better: "up" | "down" | null;
+      /** 指标的来源与口径（出处行按界面语言写成「ROAS（平台口径） · 平台口径 v1 · 实时 · 含 Meta」） */
+      provenance: MetricProvenance;
+      at: number;
+    }
+  /** 目标进度（背景信息里的「目标与 KPI」，server/ontology/context/retrieve.ts goalProgress） */
+  | {
+      kind: "goal";
+      ontologyId: string;
+      goal: string;
+      metric: string;
+      status: "behind" | "exceeded" | "at_risk" | "met";
+      direction: "at_least" | "at_most";
+      target: number;
+      actual: number;
+      projected: number | null;
+      daysLeft: number;
+      format: TodayFormat;
+      currency?: string;
+      at: number;
+    }
+  /** 等你处理：评审、准备好等你确认的动作、你的自动化 / 自动规则停了 */
+  | { kind: "pending"; reviews: { id: string; name: string }[]; prepared: { sessionId: string; title: string; count: number }[]; paused: { kind: "automation" | "rule"; id: string; title: string; ontologyId?: string }[]; at: number }
+  /** 连接需要重新授权（系统集成的授权被平台拒绝 / MCP 连接出错） */
+  | { kind: "connection"; items: { id: string; name: string; mcp: boolean }[]; at: number };
+
+export type TodayItem = { key: string; kind: TodayKind; score: number; tone: TodayTone; data: TodayData };
+
+// ---------------------------------------------------------------- 排序（确定规则）
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * 重要性（0–100，越大越靠前）：
+ *   连接要重新授权 95（不修就什么都取不到）；主推缺货 90 / 库存低 70；自动规则带准备好的动作 88 / 只提醒 72；
+ *   等你处理（评审、待确认）80 / 只有停了的自动化 60；目标超出 / 落后 75 + 偏离程度（最多 +10）/ 已达成 35；
+ *   指标异常 55 + |z| × 3（最多 +20），变差的再 +5。
+ */
+export function todayScore(d: TodayData): number {
+  switch (d.kind) {
+    case "connection":
+      return 95;
+    case "stock":
+      return d.level === "out" ? 90 : 70;
+    case "rule":
+      return d.prepared ? 88 : 72;
+    case "pending":
+      return d.reviews.length || d.prepared.length ? 80 : 60;
+    case "goal": {
+      if (d.status === "met") return 35;
+      const off = d.target ? Math.abs((d.status === "at_risk" && d.projected !== null ? d.projected : d.actual) / d.target - 1) : 0;
+      return 75 + clamp(Math.round(off * 20), 0, 10);
+    }
+    case "anomaly": {
+      const z = d.z === null ? 4 : Math.abs(d.z);
+      return 55 + clamp(Math.round(z * 3), 0, 20) + (anomalyTone(d) === "bad" ? 5 : 0);
+    }
+  }
+}
+
+function anomalyTone(d: Extract<TodayData, { kind: "anomaly" }>): TodayTone {
+  if (!d.better) return "info";
+  return (d.change > 0) === (d.better === "up") ? "good" : "bad";
+}
+
+export function todayTone(d: TodayData): TodayTone {
+  switch (d.kind) {
+    case "connection":
+      return "bad";
+    case "stock":
+      return d.level === "out" ? "bad" : "warn";
+    case "rule":
+      return "warn";
+    case "pending":
+      return "info";
+    case "goal":
+      return d.status === "met" ? "good" : d.status === "at_risk" ? "warn" : "bad";
+    case "anomaly":
+      return anomalyTone(d);
+  }
+}
+
+/** 一条的稳定键：同一件事同一天是同一条（「今天先不看」按它记） */
+export function todayKey(d: TodayData): string {
+  switch (d.kind) {
+    case "connection":
+      return "connection:" + d.items.map((x) => x.id).sort().join(",");
+    case "stock":
+      return `stock:${d.ontologyId}:${d.handle}:${d.level}`;
+    case "rule":
+      return `rule:${d.ruleId}:${d.at}`;
+    case "pending":
+      return "pending:" + [...d.reviews.map((x) => x.id), ...d.prepared.map((x) => x.sessionId), ...d.paused.map((x) => x.id)].sort().join(",");
+    case "goal":
+      return `goal:${d.ontologyId}:${d.goal}:${d.status}`;
+    case "anomaly":
+      return `anomaly:${d.ontologyId}:${d.metric}:${d.day}`;
+  }
+}
+
+export const todayItem = (d: TodayData): TodayItem => ({ key: todayKey(d), kind: d.kind, score: todayScore(d), tone: todayTone(d), data: d });
+
+/** 候选按重要性排好（打平按类的顺序、再按键），截到 TODAY_CANDIDATES_MAX */
+export function rankToday(items: TodayItem[]): TodayItem[] {
+  const order = (k: TodayKind) => TODAY_KINDS.indexOf(k);
+  return [...items].sort((a, b) => b.score - a.score || order(a.kind) - order(b.kind) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).slice(0, TODAY_CANDIDATES_MAX);
+}
+
+// ---------------------------------------------------------------- 自适应降频
+
+/** 一类的使用情况：ignored = 连续几次出现了却没人点（换天时结算）；lastShown = 最近一次出现在首页的日子；waiting = 那次出现之后还没点过 */
+export type TodayKindState = { ignored: number; lastShown: string | null; waiting: boolean };
+export type TodayPrefs = { muted: TodayKind[]; kinds: Partial<Record<TodayKind, TodayKindState>>; dismissed: Record<string, string> };
+export const emptyTodayPrefs = (): TodayPrefs => ({ muted: [], kinds: {}, dismissed: {} });
+
+/** 连续忽略几次起降频 */
+export const TODAY_SLOW_AFTER = 3;
+export const TODAY_SLOWER_AFTER = 6;
+
+/** 一类现在多少天出现一次：1（每天）/ 3 / 7 */
+export function todayCadence(s: TodayKindState | undefined): 1 | 3 | 7 {
+  const n = s?.ignored ?? 0;
+  return n >= TODAY_SLOWER_AFTER ? 7 : n >= TODAY_SLOW_AFTER ? 3 : 1;
+}
+
+const dayNumber = (ymd: string) => Math.round(Date.parse(ymd + "T00:00:00Z") / 86_400_000);
+
+/** 这一类今天能不能出现：没关掉，且距上次出现够了间隔（今天已经出现过的照常出现，同一天里不忽隐忽现） */
+export function todayAllowed(p: TodayPrefs, kind: TodayKind, day: string): boolean {
+  if (p.muted.includes(kind)) return false;
+  const s = p.kinds[kind];
+  const gap = todayCadence(s);
+  if (gap === 1 || !s?.lastShown || s.lastShown === day) return true;
+  return dayNumber(day) - dayNumber(s.lastShown) >= gap;
+}
+
+const state = (p: TodayPrefs, kind: TodayKind): TodayKindState => ({ ignored: 0, lastShown: null, waiting: false, ...p.kinds[kind] });
+
+/** 首页显示了这几类（每天第一次显示时结算上一次：出现了却没点 → 连续忽略 +1） */
+export function todaySeen(p: TodayPrefs, kinds: TodayKind[], day: string): TodayPrefs {
+  const next: TodayPrefs = { ...p, kinds: { ...p.kinds } };
+  for (const k of new Set(kinds)) {
+    const s = state(p, k);
+    if (s.lastShown === day) continue;
+    next.kinds[k] = { ignored: s.waiting ? s.ignored + 1 : s.ignored, lastShown: day, waiting: true };
+  }
+  return next;
+}
+
+export type TodayFeedback = "open" | "dismiss" | "mute" | "unmute" | "reset";
+
+/**
+ * 用户的反馈：open（点了「看看」之类）→ 连续忽略清零；dismiss（今天先不看）→ 这一条今天不再出现、算一次忽略；
+ * mute（不再提醒这类）→ 这一类不再出现；unmute / reset（在「个性化」里恢复）→ 重新出现、恢复每天。
+ * 只留最近 7 天的「今天先不看」。
+ */
+export function todayFeedback(p: TodayPrefs, action: TodayFeedback, kind: TodayKind, o: { key?: string; day: string }): TodayPrefs {
+  const next: TodayPrefs = { muted: [...p.muted], kinds: { ...p.kinds }, dismissed: {} };
+  for (const [k, d] of Object.entries(p.dismissed)) if (dayNumber(o.day) - dayNumber(d) < 7) next.dismissed[k] = d;
+  const s = state(p, kind);
+  if (action === "open") next.kinds[kind] = { ...s, ignored: 0, waiting: false };
+  if (action === "dismiss") {
+    if (o.key) next.dismissed[o.key] = o.day;
+    next.kinds[kind] = { ...s, ignored: s.ignored + 1, waiting: false };
+  }
+  if (action === "mute" && !next.muted.includes(kind)) next.muted.push(kind);
+  if (action === "unmute" || action === "reset") {
+    next.muted = next.muted.filter((k) => k !== kind);
+    next.kinds[kind] = { ignored: 0, lastShown: s.lastShown, waiting: false };
+  }
+  return next;
+}
+
+/** 从排好的候选里挑今天要显示的：关掉的类、没到间隔的类、今天先不看的不要；同一类最多 2 条（别的类不够再补）；最多 3 条 */
+export function pickToday(items: TodayItem[], p: TodayPrefs, day: string, max = TODAY_MAX): TodayItem[] {
+  const ok = rankToday(items).filter((x) => todayAllowed(p, x.kind, day) && p.dismissed[x.key] !== day);
+  const out: TodayItem[] = [];
+  const per = new Map<TodayKind, number>();
+  const rest: TodayItem[] = [];
+  for (const x of ok) {
+    if (out.length >= max) break;
+    if ((per.get(x.kind) ?? 0) >= TODAY_SAME_KIND_MAX) {
+      rest.push(x);
+      continue;
+    }
+    out.push(x);
+    per.set(x.kind, (per.get(x.kind) ?? 0) + 1);
+  }
+  for (const x of rest) if (out.length < max) out.push(x);
+  return rankToday(out);
+}
+
+// ---------------------------------------------------------------- 写成一句话（固定模板，三语）
+
+export type Tr = (source: string, params?: Params) => string;
+
+/** 数字按格式与语言写：金额带币种、百分比、比值两位小数 */
+export function todayNumber(v: number, format: TodayFormat, locale: Locale, currency?: string): string {
+  const tag = LOCALE_TAG[locale];
+  try {
+    if (format === "currency" && currency) return new Intl.NumberFormat(tag, { style: "currency", currency, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
+    if (format === "percent") return new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }).format(v);
+    if (format === "ratio") return new Intl.NumberFormat(tag, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+  } catch {
+    /* 不认识的币种：按数字写 */
+  }
+  return new Intl.NumberFormat(tag, { maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 }).format(v);
+}
+/** 百分比（句子里的变化幅度，0.183 → 18.3%） */
+const pct = (v: number, locale: Locale) => new Intl.NumberFormat(LOCALE_TAG[locale], { style: "percent", maximumFractionDigits: 1 }).format(Math.abs(v));
+
+export type TodayActionId = "look" | "why" | "prepare_pause" | "confirm" | "review" | "reconnect" | "open" | "adjust";
+export type TodayActionView = { id: TodayActionId; label: string; primary: boolean } & ({ prompt: string } | { route: TodayRoute });
+export type TodayView = { title: string; detail: string; actions: TodayActionView[] };
+
+/** 「09:00」/「10/16 09:00」：同一天只写时间 */
+function whenText(at: number, now: number, locale: Locale, timeZone?: string): string {
+  const tag = LOCALE_TAG[locale];
+  const day = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+  const time = new Intl.DateTimeFormat(tag, { timeZone, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(at));
+  if (day(at) === day(now)) return time;
+  const md = new Intl.DateTimeFormat(tag, { timeZone, month: "numeric", day: "numeric" }).format(new Date(at));
+  return `${md} ${time}`;
+}
+
+/** 「10/16」这样的日期（YYYY-MM-DD） */
+const mdText = (ymd: string, locale: Locale) => new Intl.DateTimeFormat(LOCALE_TAG[locale], { timeZone: "UTC", month: "numeric", day: "numeric" }).format(new Date(ymd + "T00:00:00Z"));
+
+/** 几个名字：「A、B 等 5 个」 */
+function namesText(names: string[], count: number, tr: Tr): string {
+  const shown = names.slice(0, 2).join(tr("、"));
+  return count > names.length || count > 2 ? tr("today::{names} 等 {n} 个", { names: shown, n: count }) : shown;
+}
+
+/**
+ * 一条怎么写、按钮做什么。tr 是翻译函数（界面传 t，服务端传 translate 绑定语言）；now / timeZone 只用来写时间。
+ * 每条一句话（title）+ 一行出处（detail：来自哪条规则 / 哪条记录 / 哪个口径、什么时候），一两个按钮。
+ */
+export function todayView(item: TodayItem, o: { tr: Tr; locale: Locale; now: number; timeZone?: string }): TodayView {
+  const { tr, locale } = o;
+  const d = item.data;
+  const when = (at: number) => whenText(at, o.now, locale, o.timeZone);
+  switch (d.kind) {
+    case "rule": {
+      const names = d.names.length ? namesText(d.names, d.count, tr) : "";
+      const title = names
+        ? d.typeTitle
+          ? tr("today::「{title}」提醒了 {n} 个{type}：{names}", { title: d.title, n: d.count, type: d.typeTitle, names })
+          : tr("today::「{title}」提醒了：{names}", { title: d.title, names })
+        : tr("today::「{title}」有新的提醒", { title: d.title });
+      const detail = tr("today::来自自动规则 · {when}", { when: when(d.at) });
+      const actions: TodayActionView[] = [];
+      if (d.prepared && d.sessionId) actions.push({ id: "confirm", label: tr("today::去确认"), primary: true, route: { name: "chat", sessionId: d.sessionId } });
+      else if (d.typeName === "campaign" && d.names.length)
+        actions.push({ id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: tr("today::准备暂停这 {n} 个广告活动：{names}（自动规则「{title}」提醒的），先给我确认", { n: d.count, names: d.names.slice(0, 20).join(tr("、")), title: d.title }) });
+      actions.unshift({ id: "look", label: tr("today::看看"), primary: false, route: d.sessionId ? { name: "chat", sessionId: d.sessionId } : { name: "rules", ontologyId: d.ontologyId, ruleId: d.ruleId } });
+      return { title, detail, actions };
+    }
+    case "stock": {
+      const title =
+        d.level === "out"
+          ? tr("today::主推商品「{product}」缺货了", { product: d.product })
+          : d.outVariants > 0
+            ? tr("today::主推商品「{product}」有 {n} 个款式缺货", { product: d.product, n: d.outVariants })
+            : tr("today::主推商品「{product}」库存低：可售 {n} 件", { product: d.product, n: d.available ?? 0 });
+      const detail = tr("today::按「{record}」记录 · 实时库存 · {when}", { record: d.record, when: when(d.at) });
+      return {
+        title,
+        detail,
+        actions: [
+          { id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::主推商品「{product}」现在库存怎么样？哪些在投的广告活动还在推它？", { product: d.product }) },
+          { id: "prepare_pause", label: tr("today::准备暂停"), primary: true, prompt: tr("today::把还在推主推商品「{product}」的在投广告活动准备暂停，先给我确认", { product: d.product }) },
+        ],
+      };
+    }
+    case "anomaly": {
+      const value = todayNumber(d.value, d.format, locale, d.currency);
+      const mean = todayNumber(d.mean, d.format, locale, d.currency);
+      const p = pct(d.change, locale);
+      // 中日文里指标名以英数开头时（「ROAS」）前面空一格：「昨天 ROAS 2.10」「昨天花费 ¥12,850」
+      const metric = locale !== "en" && /^[A-Za-z0-9]/.test(d.metricTitle) ? " " + d.metricTitle : d.metricTitle;
+      const title = d.change < 0 ? tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 低 {pct}", { metric, value, mean, pct: p }) : tr("today::昨天{metric} {value}，比前 7 天均值 {mean} 高 {pct}", { metric, value, mean, pct: p });
+      const detail = tr("today::{source} · {day} 与前 7 天比", { source: metricSourceLabel(d.provenance, locale), day: mdText(d.day, locale) });
+      const ask = d.change < 0 ? tr("today::昨天（{day}）{metric}为什么比前 7 天均值低了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p }) : tr("today::昨天（{day}）{metric}为什么比前 7 天均值高了 {pct}？", { day: d.day, metric: d.metricTitle, pct: p });
+      return { title, detail, actions: [{ id: "why", label: tr("today::看原因"), primary: true, prompt: ask }] };
+    }
+    case "goal": {
+      const actual = todayNumber(d.actual, d.format, locale, d.currency);
+      const target = todayNumber(d.target, d.format, locale, d.currency);
+      const projected = d.projected !== null ? todayNumber(d.projected, d.format, locale, d.currency) : "";
+      const title =
+        d.status === "met"
+          ? tr("today::「{goal}」已达成：{metric} {actual}，目标 {target}", { goal: d.goal, metric: d.metric, actual, target })
+          : d.status === "exceeded"
+            ? tr("today::「{goal}」已超出：{metric} {actual}，上限 {target}", { goal: d.goal, metric: d.metric, actual, target })
+            : d.status === "at_risk"
+              ? tr("today::「{goal}」按现在的节奏会超出：期末约 {projected}，上限 {target}", { goal: d.goal, projected, target })
+              : tr("today::「{goal}」进度落后：{metric} 现在 {actual}，目标 {target}", { goal: d.goal, metric: d.metric, actual, target });
+      const left = d.daysLeft > 0 ? tr("today::还剩 {n} 天", { n: d.daysLeft }) : tr("today::已到期");
+      const pace = d.projected !== null && d.status !== "at_risk" && d.daysLeft > 0 ? tr("today::按现在的节奏期末约 {projected}", { projected }) : "";
+      const detail = [tr("today::来自「目标与 KPI」"), left, pace].filter(Boolean).join(" · ");
+      const actions: TodayActionView[] =
+        d.status === "met"
+          ? [{ id: "look", label: tr("today::看看"), primary: false, prompt: tr("today::「{goal}」现在进度怎么样？", { goal: d.goal }) }]
+          : [{ id: "adjust", label: tr("today::看怎么调"), primary: true, prompt: tr("today::「{goal}」现在进度怎么样？离目标还差多少、该怎么调？", { goal: d.goal }) }];
+      return { title, detail, actions };
+    }
+    case "pending": {
+      const parts: string[] = [];
+      if (d.reviews.length) parts.push(d.reviews.length === 1 ? tr("today::「{name}」在等你评审", { name: d.reviews[0].name }) : tr("today::{n} 个评审在等你", { n: d.reviews.length }));
+      const preparedN = d.prepared.reduce((a, x) => a + x.count, 0);
+      if (preparedN) parts.push(d.prepared.length === 1 && preparedN === 1 ? tr("today::「{name}」准备好的动作在等你确认", { name: d.prepared[0].title }) : tr("today::{n} 个准备好的动作在等你确认", { n: preparedN }));
+      if (d.paused.length) parts.push(d.paused.length === 1 ? tr("today::「{name}」停了", { name: d.paused[0].title }) : tr("today::{n} 个自动化停了", { n: d.paused.length }));
+      const title = parts.join(tr("today::；"));
+      const detail = d.paused.length && !d.reviews.length && !preparedN ? tr("today::停了的自动化不会再运行，看看原因后可以恢复") : tr("today::处理完这一条会自动消失");
+      const actions: TodayActionView[] = [];
+      if (d.reviews.length) actions.push({ id: "review", label: tr("today::去评审"), primary: true, route: { name: "review", reviewId: d.reviews[0].id } });
+      else if (d.prepared.length) actions.push({ id: "confirm", label: tr("today::去确认"), primary: true, route: { name: "chat", sessionId: d.prepared[0].sessionId } });
+      if (d.paused.length) {
+        const p = d.paused[0];
+        actions.push({ id: "open", label: tr("today::看看"), primary: !actions.length, route: d.paused.length > 1 ? { name: "automations", tab: "paused" } : p.kind === "rule" ? { name: "rules", ontologyId: p.ontologyId ?? "", ruleId: p.id } : { name: "automation", id: p.id } });
+      }
+      return { title, detail, actions };
+    }
+    case "connection": {
+      const title = d.items.length === 1 ? tr("today::「{name}」的连接需要重新授权", { name: d.items[0].name }) : tr("today::{n} 个连接需要重新授权", { n: d.items.length });
+      return {
+        title,
+        detail: tr("today::授权过期后，用到它的指标、自动规则都取不到数据"),
+        actions: [{ id: "reconnect", label: tr("today::重新授权"), primary: true, route: { name: "connection", id: d.items[0].id, mcp: d.items[0].mcp } }],
+      };
+    }
+  }
+}
+
+/**
+ * 一条里能核对的数：检测结果里的全部数值（不含时间），加上名字里本来就有的数（目标「Q4 GMV 1,000 万」、商品「T 恤 2.0」、
+ * 口径名）——名字是照抄的，不是算出来的；要核的是模板按格式写出来的数（值、均值、变化幅度、目标值）。
+ */
+export function todayFacts(item: TodayItem): number[] {
+  const out = collectNumbers(item.data);
+  const walk = (v: unknown, depth = 0): void => {
+    if (depth > 6) return;
+    if (typeof v === "string") for (const n of shownNumbers(v)) out.push(n.percent ? n.value / 100 : n.value);
+    else if (Array.isArray(v)) for (const x of v) walk(x, depth + 1);
+    else if (v && typeof v === "object") for (const x of Object.values(v)) walk(x, depth + 1);
+  };
+  walk(item.data);
+  return out;
+}
+
+/**
+ * 句子里找不到出处的数字（标题、出处行、点按钮时发给 Kumi 的那句话）：服务端存之前按三种语言各写一遍再核，有就不存这一条。
+ * 与确认卡、选择题选项同一套核对（number-provenance.ts：带币种、百分比、带小数或 ≥ 1000 的数要能在结果里找到）。
+ */
+export function todayUnbacked(item: TodayItem, o: { tr: Tr; locale: Locale; now: number; timeZone?: string }): string[] {
+  const v = todayView(item, o);
+  return unbackedNumbers([v.title, v.detail, ...v.actions.map((a) => ("prompt" in a ? a.prompt : ""))], todayFacts(item));
+}
+
+/** GET /home/today */
+export type TodayResponse = {
+  /** pending：第一次打开，后台正在看（几秒后再取）；ready：已经看过 */
+  status: "pending" | "ready";
+  items: TodayItem[];
+  /** 这份结果什么时候看的（整点增量也算） */
+  computedAt: number | null;
+  /** 有的数据这次没取到（平台限流、超时），下一次整点会再试 */
+  partial: boolean;
+  /** 有没有可看的东西（有已发布的本体，或有过检测结果）；没有时首页不显示这一块 */
+  hasData: boolean;
+};
+
+/** GET /home/today/prefs：每一类关没关、现在多久出现一次 */
+export type TodayPrefsView = { kinds: { kind: TodayKind; muted: boolean; cadence: 1 | 3 | 7 }[] };
+export const todayPrefsView = (p: TodayPrefs): TodayPrefsView => ({ kinds: TODAY_KINDS.map((kind) => ({ kind, muted: p.muted.includes(kind), cadence: todayCadence(p.kinds[kind]) })) });

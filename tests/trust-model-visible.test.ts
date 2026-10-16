@@ -601,3 +601,50 @@ test("真实复测 r8 q3b：用户说「最近 30 天」、模型传了换算好
   const plain = await runScript("9 月每天的 ROAS 是多少？", [() => ({ name: "compute_metric", args: { metric: "platform_roas", period: SEP, groupBy: ["date"], grain: "day" } })]);
   assert.equal(plain.details.c0?.period?.saidAs, undefined);
 });
+
+// ---------------------------------------------------------------- 真实复测 r9
+test("真实复测 r9 q8：正文「周五 X」而 X 是周六的数——补一轮重写，提醒里写明 X 是哪天的数、周五那一行是多少", async () => {
+  // 每天的花费各不相同（假平台默认每天一样）：给 11/1–11/8 每天另加一笔
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    fake.meta.campaigns.push({ id: "23850000000977", name: "按天变化", status: "ACTIVE" } as never);
+    for (let d = 1; d <= 8; d++) fake.meta.insights.push({ campaign_id: "23850000000977", campaign_name: "按天变化", date_start: `2026-11-0${d}`, spend: String(100 * d + 0.25), account_currency: "CNY" } as never);
+    const seenUser: string[] = [];
+    let wrong = "";
+    model.setScript("trust-model", (i: ScriptInput) => {
+      seenUser.push(i.lastUser);
+      if (/找不到出处/.test(i.lastUser)) return { text: "好的，已按每天的结果重写。" };
+      if (!i.toolResults.length) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: NOV, groupBy: ["date"], grain: "day" } }] };
+      const rows = jsonOf(i.toolResults[0].content).rows as { group: { date: string }; value: number }[];
+      const of = (date: string) => rows.find((r) => r.group.date === date)!;
+      const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      // 11/6 是周五、11/7 是周六
+      wrong = fmt(of("2026-11-07").value);
+      return { text: `逐日看：周五花了 ${wrong} 元，比周四的 ${fmt(of("2026-11-05").value)} 元多。` };
+    });
+    invalidateLiveCache(ws);
+    const s = await app.request("/sessions", "POST", { agentId: agent.id });
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "双 11 前后每天的花费" });
+    const done = await app.waitRun(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    const reminder = seenUser.find((x) => /找不到出处/.test(x));
+    assert.ok(reminder, "补了一轮重写");
+    assert.ok(reminder!.includes(wrong), reminder);
+    assert.match(reminder!, /其中这些数配错了行：[\d,.]+ 是 11\/7（周六）的数，不是这句话说的那一行：11\/6（周五） 是 [\d,.]+/);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});
+
+test("真实复测 r9 q8 / q10：用户说「上周和上上周」、模型传了上上周的日期，或两周合成一段——details 记下按哪种说法换算的", async () => {
+  const { relativeRangeOf } = await import("../shared/ontology/time.ts");
+  const q = "用一张表对比：上周和上上周每天的花费";
+  const wbl = relativeRangeOf("week_before_last", "Asia/Shanghai", Date.now(), { weekStart: "monday" })!;
+  const lw = relativeRangeOf("last_week", "Asia/Shanghai", Date.now(), { weekStart: "monday" })!;
+  const one = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: wbl, groupBy: ["date"], grain: "day" } })]);
+  assert.equal(one.details.c0?.period?.saidAs, "week_before_last", JSON.stringify(one.details.c0?.period));
+  const both = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: wbl.from, to: lw.to }, groupBy: ["date"], grain: "day" } })]);
+  assert.equal(both.details.c0?.period?.saidAs, "week_before_last+last_week");
+});

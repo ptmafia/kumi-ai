@@ -4,7 +4,7 @@ import type { ExplainRow } from "../../../shared/ontology/trust.ts";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { basisSentence, dataText, explainBlocks, formulaText, scopeParts, shortDate, techLine } from "./explain";
-import { formatNumber } from "./format";
+import { columnDigits, formatNumber } from "./format";
 import { gapText } from "./gaps";
 
 /** 展开前只列这么多行结果，「看全部」再列其余的 */
@@ -85,8 +85,13 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
   const cur = (r: ExplainRow) => r.currency ?? currency;
   const money = (r: ExplainRow) => (cur(r) ? `currency:${cur(r)}` : undefined);
   const unitOf = (r: ExplainRow, f?: string) => (f === "currency" ? money(r) : f === "percent" ? "percent" : undefined);
-  const value = (r: ExplainRow) => formatNumber(r.value, unitOf(r, format), format === "ratio" ? { digits: 2 } : {});
-  const part = (r: ExplainRow, v: number | null | undefined, isMoney?: true) => formatNumber(v ?? null, isMoney ? money(r) : undefined);
+  // 同一列统一小数位（真实复测 r9 q7：上千的取整、392.51 带两位）：比率两位，其余按这一列最需要的
+  const colType = format === "currency" ? "currency" : format === "percent" ? "percent" : "number";
+  const valueDigits = format === "ratio" ? 2 : columnDigits(rows.map((r) => r.value), colType, rows[0] ? unitOf(rows[0], format) : undefined);
+  const numDigits = columnDigits(rows.map((r) => r.numerator), parts?.money?.numerator ? "currency" : "number");
+  const denDigits = columnDigits(rows.map((r) => r.denominator), parts?.money?.denominator ? "currency" : "number");
+  const value = (r: ExplainRow) => formatNumber(r.value, unitOf(r, format), valueDigits === undefined ? {} : { digits: valueDigits });
+  const part = (r: ExplainRow, v: number | null | undefined, isMoney?: true, d?: number) => formatNumber(v ?? null, isMoney ? money(r) : undefined, d === undefined ? {} : { digits: d });
   const label = (r: ExplainRow) => (byDate && /^\d{4}-\d{2}-\d{2}$/.test(r.label) ? shortDate(r.label) : r.label || "—");
   const ratio = !!parts && rows.some((r) => r.numerator !== undefined || r.denominator !== undefined);
   const side = "hidden px-2 py-1 text-right whitespace-nowrap tabular-nums @md/explain:table-cell";
@@ -123,8 +128,8 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
               {ratio && (
                 <>
                   {/* 没给数的日子：分子、分母两列也写「只取到一部分 / 没取到」，不显示成「—」（真实复测 r3 q3b） */}
-                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.numerator == null ? gapText(r.incomplete) : part(r, r.numerator, parts!.money?.numerator)}</td>
-                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.denominator == null ? gapText(r.incomplete) : part(r, r.denominator, parts!.money?.denominator)}</td>
+                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.numerator == null ? gapText(r.incomplete) : part(r, r.numerator, parts!.money?.numerator, numDigits)}</td>
+                  <td className={cn(side, r.incomplete && "text-warn-fg")}>{r.incomplete && r.denominator == null ? gapText(r.incomplete) : part(r, r.denominator, parts!.money?.denominator, denDigits)}</td>
                 </>
               )}
             </tr>

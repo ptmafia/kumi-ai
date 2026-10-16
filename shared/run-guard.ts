@@ -264,10 +264,22 @@ export const GROUND_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: 
     tail: "自分で合計・推計したり以前の数を使ったりしないでください。対象ごとの数が必要なら compute_metric で計算し（対象そのものでグループ化、例えば商品ごとに 1 行）、その結果で書き直してください。計算できなければこれらの数を消し、取得できなかったと書いてください。書き直した回答だけを出力してください。）",
   },
 };
-/** 找不到出处的数 → 提醒（「1,370、376、122。」） */
-export function groundReminder(lang: "zh" | "en" | "ja", raws: string[]): string {
+/** 数在结果里有、但配错了这句话说的那一行时，提醒里另写的一句（真实复测 r9：「周五 … 1.97」而 1.97 是周二的数） */
+const LABEL_LEAD: Record<"zh" | "en" | "ja", string> = {
+  zh: "其中这些数配错了行：",
+  en: "Some of these are paired with the wrong row: ",
+  ja: "このうち次の数は別の行の数です：",
+};
+const LABEL_TAIL: Record<"zh" | "en" | "ja", string> = {
+  zh: "。每个数照它所说的那一行写。",
+  en: ". Write each number from the row the sentence talks about. ",
+  ja: "。それぞれ文が指す行の数で書いてください。",
+};
+/** 找不到出处的数 → 提醒（「1,370、376、122。」）；hints：配错了行的那几个数各一句（那一行该是多少） */
+export function groundReminder(lang: "zh" | "en" | "ja", raws: string[], hints: string[] = []): string {
   const list = raws.slice(0, 10).join(lang === "en" ? ", " : "、");
-  return GROUND_REMINDERS[lang].head + list + (lang === "en" ? ". " : "。") + GROUND_REMINDERS[lang].tail;
+  const label = hints.length ? LABEL_LEAD[lang] + hints.slice(0, 5).join(lang === "en" ? "; " : "；") + LABEL_TAIL[lang] : "";
+  return GROUND_REMINDERS[lang].head + list + (lang === "en" ? ". " : "。") + label + GROUND_REMINDERS[lang].tail;
 }
 /** 这段文字是不是计数 / 合计 / 出处重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {

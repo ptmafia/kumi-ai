@@ -348,6 +348,12 @@ export type UserMemoryRow = { id: string; workspaceId: string; userId: string; c
  */
 export type SessionDigestRow = { sessionId: string; workspaceId: string; userId: string; agentId: string; summary: string; keywords: string; upTo: number; version: number; noticeCount: number; noticeAt: number | null; updatedAt: number };
 export type SystemMetaRow = { key: string; value: string; updatedAt: number };
+/**
+ * 首页「今天」（迁移 1758000071500-HomeToday，server/today/service.ts）：一人一个工作空间一行。items 是后台检测出的候选（JSON，shared/today.ts TodayItem[]），
+ * prefs 是降频与关掉的类（TodayPrefs）；computedAt 最近一次检测（整点增量也算）、fullAt 最近一次全量（含取平台数据的检测）；
+ * seenAt 最近一次打开首页（14 天没打开就不再检测）；partial = 1 表示有的检测这次没取到数据。
+ */
+export type HomeTodayRow = { workspaceId: string; userId: string; items: string; prefs: string; partial: number; computedAt: number | null; fullAt: number | null; seenAt: number; createdAt: number };
 export type IdempotencyRow = { key: string; workspaceId: string; runId: string | null; sessionId: string | null; createdAt: number };
 /** 崩溃中断、外部结果未知的工具调用（限制 A 的 A-2）。announcedRunId：已在哪次新运行
  * 上向前端补发过提示；acknowledgedAt：人已就"要不要再执行一次"做过决定。 */
@@ -506,6 +512,7 @@ export let Invites: EntitySchema<InviteRow>;
 export let EmailVerifications: EntitySchema<EmailVerificationRow>;
 export let UserMemories: EntitySchema<UserMemoryRow>;
 export let SessionDigests: EntitySchema<SessionDigestRow>;
+export let HomeToday: EntitySchema<HomeTodayRow>;
 export let SystemMeta: EntitySchema<SystemMetaRow>;
 
 /**
@@ -2007,6 +2014,21 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
     },
     indices: [{ name: "idx_session_digests_owner", columns: ["workspaceId", "userId", "updatedAt"] }],
   });
+  HomeToday = new EntitySchema<HomeTodayRow>({
+    name: "home_today",
+    columns: {
+      workspaceId: key({ primary: true, length: 64 }),
+      userId: key({ primary: true, length: 64 }),
+      items: text({ nullable: false }),
+      prefs: text({ nullable: false }),
+      partial: int({ nullable: false, default: 0 }),
+      computedAt: ms({ nullable: true }),
+      fullAt: ms({ nullable: true }),
+      seenAt: ms({ nullable: false }),
+      createdAt: ms({ nullable: false }),
+    },
+    indices: [{ name: "idx_home_today_seen", columns: ["workspaceId", "seenAt"] }],
+  });
 
   // 计费（迁移 1758000050000-Billing）。I64 = ms()（bigint + 转回 number 的 transformer）：毫积分、微美元、最小货币单位与毫秒时间戳都是整数
   const vc = (length: number, nullable = false) => key({ nullable, length });
@@ -2223,7 +2245,7 @@ export function buildEntities(dialect: DbConfig["type"]): EntitySchema<any>[] {
 
   return [Users, AuthSessions, Workspaces, Memberships, Sessions, Runs,
     Messages, Events, Actions, ApiKeys, OAuthStates, Audit, Idempotency,
-    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests,
+    InterruptedEffects, Spans, RunCommands, SessionMeta, SessionCommits, SessionOwners, AppInstalls, StoreListings, AppTokens, SessionReferences, SessionUiContext, McpUiResources, PublishLocks, Invites, EmailVerifications, SystemMeta, UserMemories, SessionDigests, HomeToday,
     Assets, AssetGrants, AssetPaths, AssetLinks, Notifications, AssetVersions, BlobHolders, AssetAgents, AssetSkills, AssetTools, AssetMcps, AssetProviders, AssetMemories,
     AssetPages, AssetFiles, AssetApps, AssetMessages, AssetTables, TableRows, AssetTemplates, AppBuilds, AssetEvalsets, EvalRuns, EvalResults, EvalPolicies, AssetIntegrations, IntegrationCredentials, AssetReviews, ReviewReviewers, ReviewResponses, SessionReads,
     AssetOntologies, OntoVersions, OntoObjects, OntoLinks, OntoExtensions, OntoObjectVersions, OntoViolations,

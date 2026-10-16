@@ -132,7 +132,7 @@ function weekdayRowProblems(t) {
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];
-  for (const [i, row] of (card.args?.data?.rows ?? []).entries()) {
+  for (const [i, row] of (Array.isArray(card.args?.data?.rows) ? card.args.data.rows : []).entries()) {
     const label = Object.values(row ?? {}).find((v) => typeof v === "string" && v.trim() in WEEKDAY);
     if (!label) continue;
     for (const v of Object.values(row)) {
@@ -164,8 +164,9 @@ async function groundProblems(col) {
       if (text) answer = text;
     }
   }
-  const { pool, heads } = numberPool(entries);
-  const bad = ungroundedNumbers(answer, pool, heads);
+  const { pool, heads, rows, free } = numberPool(entries);
+  // 数配错了行（「周五 … 1.97」而 1.97 是周二的数，真实复测 r9）也算没有出处
+  const bad = ungroundedNumbers(answer, pool, heads, { rows: rows ?? [], free: free ?? [] });
   return bad.length ? [F("回答的数没有出处", bad.map((x) => x.raw).join("、"))] : [];
 }
 
@@ -302,6 +303,11 @@ export const CASES = [
   { id: "S-week-ja", cap: 1, only: true, locale: "ja", input: "先週の Meta の広告費は？", onAsk: "answer",
     check: (t, st, ctx) => { const v = expected7(ctx.fakeInfo).lastWeekMeta; return hasNum(textOf(t), v, 0.002) ? [] : [F("数字不对", `回答に先週 Meta の ${Math.round(v)} がない：${textOf(t).slice(0, 160)}`)]; } },
   { id: "S-roas-month", cap: 1, only: true, input: "本月 ROAS", expect: { askFirst: ["平台口径", "归因口径"] }, failMap: { ask_first: "该问没问" } },
+  // 真实复测 r9 的触发用例（only）：逐日对比后点评几天——正文里「周五 …」的数要是周五那一行的（配错行算没有出处，走重写）
+  { id: "T-daypair", cap: 1, only: true, input: "用一张表对比：上周和上上周每天的 ROAS，再点评一下哪几天差别最大", onAsk: "answer", timeoutMs: 240000,
+    check: async (t, st, ctx, col) => groundProblems(col) },
+  { id: "T-daypair-spend", cap: 1, only: true, input: "把上周和这周每天的花费放在一张表里对比，逐日说说哪几天差得多", onAsk: "answer", timeoutMs: 240000,
+    check: async (t, st, ctx, col) => groundProblems(col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

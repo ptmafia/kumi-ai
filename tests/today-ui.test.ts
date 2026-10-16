@@ -11,7 +11,7 @@ import { cadenceText } from "../src/features/home/TodaySettings.tsx";
 import { TodaySection } from "../src/features/home/Today.tsx";
 import { todayItem, type TodayResponse } from "../shared/today.ts";
 
-const ready = (_shown: number, o: Partial<TodayResponse> = {}): TodayResponse => ({ status: "ready", items: [], computedAt: 1, partial: false, hasData: true, ...o });
+const ready = (_shown: number, o: Partial<TodayResponse> = {}): TodayResponse => ({ status: "ready", items: [], computedAt: 1, partial: false, gaps: [], hasData: true, ...o });
 
 test("状态：取到之前加载中 / 断网 / 出错；后台第一次在看是「正在看」（没有本体时不显示）；有就列出，没有写「一切正常」（没有本体时不显示）", () => {
   assert.equal(todayState({ data: null, error: "", offline: false, shown: 0 }), "loading");
@@ -63,4 +63,29 @@ test("静态渲染：加载中有两行占位（不跳动）、标题「今天�
   assert.match(html, />今天</);
   assert.match(html, /aria-label="「今天」的提醒设置"/);
   assert.equal((html.match(/data-slot="skeleton"/g) ?? []).length, 2);
+});
+
+test("没取到的数据：一行写明平台与原因、整类没取到写哪类没法提醒；点开是完整列表（悬停 title 同样）；没有缺口时不渲染，旧结果只有 partial 时写笼统的一句", async () => {
+  const { GapsNote } = await import("../src/features/home/Today.tsx");
+  const gaps = [
+    { check: "stock" as const, platform: "Shopify", reason: "timeout" as const, whole: true },
+    { check: "anomaly" as const, platform: "Meta", reason: "rate_limited" as const, whole: false },
+    { check: "goal" as const, platform: null, reason: "error" as const, whole: false },
+  ];
+  const html = renderToStaticMarkup(h(GapsNote, { gaps, partial: true }));
+  assert.match(html, /<details data-today-gaps/);
+  assert.match(html, /Shopify 库存（平台超时）、目标进度（出错）等 3 项这次没取到，「主推商品库存」这次没法提醒；下一个整点会再试/);
+  assert.equal((html.match(/<li>/g) ?? []).length, 3);
+  assert.match(html, /<li>目标进度：出错<\/li>/);
+  assert.match(html, /title="Shopify 库存：平台超时 · 「主推商品库存」这次没法提醒\n目标进度：出错\nMeta 指标数据：平台限流"/);
+  assert.equal(renderToStaticMarkup(h(GapsNote, { gaps: [], partial: false })), "");
+  assert.match(renderToStaticMarkup(h(GapsNote, { gaps: [], partial: true })), /有的数据这次没取到/);
+});
+
+test("「一切正常」只在什么都取到了时说；有没取到的数据时改说「取到的数据里没有需要你看的变化」，图标不用绿色对勾", async () => {
+  const { ClearNote } = await import("../src/features/home/Today.tsx");
+  assert.match(renderToStaticMarkup(h(ClearNote, { gaps: false })), /今天一切正常，没有需要你看的变化/);
+  const partial = renderToStaticMarkup(h(ClearNote, { gaps: true }));
+  assert.match(partial, /取到的数据里没有需要你看的变化/);
+  assert.doesNotMatch(partial, /一切正常|text-ok-fg/);
 });

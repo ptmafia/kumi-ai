@@ -185,6 +185,9 @@ export function readableParams(rt: OntologyRuntime, params: Record<string, strin
   };
   const one = (raw: string): string => {
     const v = raw.trim();
+    // 可选维度带了给模型看的说明（「product（商品：每个商品一行，同名的也分开）」，metrics.ts 的 dimensionGuide）：给人看只写标题
+    const guided = /^([a-z][a-z0-9_.]*)（[^（）]*）$/.exec(v);
+    if (guided) return one(guided[1]);
     if (!/^[a-z][a-z0-9_.]*$/.test(v)) return raw;
     if (v === "date") return msg("日期");
     const ty = typeOf(v);

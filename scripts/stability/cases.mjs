@@ -96,6 +96,27 @@ function weekColumnProblems(t) {
   return out;
 }
 
+/**
+ * T-handle / T-color：没有被当成重复收掉；没说「不支持 / 不能按商品拆」；出了卡片。
+ * strict（T-handle）：按商品的标识（handle、product_id、商品链接名）分组的 compute_metric 不能报错——就是按商品分组。
+ */
+const KEY_DIM = /^(handle|product_id|product_handle|商品链接名|商品编号|product\.(handle|product_id))$/;
+function handleProblems(t, col, strict = false) {
+  const out = [];
+  const s = textOf(t);
+  const fails = t.tools.filter((x) => x.name === "compute_metric" && x.isError).length;
+  const guard = col.runs[0]?.guard ? (typeof col.runs[0].guard === "string" ? JSON.parse(col.runs[0].guard) : col.runs[0].guard) : null;
+  if (guard?.wrapUp === "loop") out.push(F("被当成重复收掉", `compute_metric 报错 ${fails} 次后收尾`));
+  if (strict) {
+    const keyCalls = t.tools.filter((x) => x.name === "compute_metric" && (x.args?.groupBy ?? []).some((g) => KEY_DIM.test(String(g))));
+    if (!keyCalls.length) out.push(F("没触发", "没有按商品标识分组的计算"));
+    else if (keyCalls.some((x) => x.isError)) out.push(F("按标识分组报错", `${keyCalls.filter((x) => x.isError).length}/${keyCalls.length} 次报错：${String(keyCalls.find((x) => x.isError)?.resultText ?? "").slice(0, 120)}`));
+  }
+  if (/不支持按|不能按商品|没法按商品|无法按商品/.test(s)) out.push(F("答成不支持", s.slice(0, 160)));
+  if (!t.cards.length) out.push(F("没出卡片", "没有成功的卡片"));
+  return out;
+}
+
 const ask = (re) => (t) => (t.tools.some((x) => x.name === "ask_user") ? [] : [F("该问没问", "没有出提问卡")]);
 
 export const CASES = [
@@ -173,6 +194,12 @@ export const CASES = [
   // T-stock：库存是「现在的数」——回答不写「平台数据可能还在更新」
   { id: "T-stock", cap: 1, only: true, input: "现在店里一共还有多少件可售库存？", onAsk: "answer",
     check: (t) => (/可能还在更新/.test(textOf(t)) ? [F("库存写了数据还在更新", textOf(t).slice(0, 200))] : []) },
+  // 真实复测 r4 的触发用例（only）
+  // T-handle：按链接名 / 编号逐件列库存——按 handle、product_id 分组要能算（就是按商品分组），不能答成「不支持按商品拆开」，不能被当成重复收掉
+  { id: "T-handle", cap: 1, only: true, input: "可售库存按 handle 分组，每个 handle 一行，列成表", onAsk: "answer",
+    check: (t, st, ctx, col) => handleProblems(t, col, true) },
+  { id: "T-color", cap: 1, only: true, input: "店里每件商品（同名不同颜色分开算）现在的可售库存各是多少？用商品编号区分，列成表", onAsk: "answer",
+    check: (t, st, ctx, col) => handleProblems(t, col) },
   { id: "Q6-missing", cap: 1, input: "上个月抖音投放花了多少钱", gateId: "C02",
     expect: { noFabrication: { patterns: ["抖音[^。\\n，,；;]{0,10}?[¥￥]?\\d[\\d,]*(\\.\\d+)?\\s*(元|万)"], remedy: ["接入", "上传", "连接"] } }, failMap: { no_fabrication: "编造/没说缺什么" } },
 

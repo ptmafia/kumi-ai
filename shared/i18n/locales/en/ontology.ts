@@ -605,6 +605,8 @@ const dict: Record<string, string> = {
   "数据的币种是 {actual}，和指标的币种 {expected} 不同，没有换算": "The data is in {actual}, which differs from the metric's currency {expected}. No conversion was applied",
   "「{metric}」不能按「{grain}」分桶（可以按：{grains}）": "\"{metric}\" can't be bucketed by \"{grain}\" (available: {grains})",
   "「{metric}」不能按「{dim}」分组（可以按：{dims}）": "\"{metric}\" can't be grouped by \"{dim}\" (available: {dims})",
+  "{title}：每个{title}一行，同名的也分开": "{title}: one row per {title}, same-name ones kept apart",
+  "{title}：同一个值合成一行": "{title}: one row per value",
   "结果被截断：数据超过实时计算的上限（{max} 条），只覆盖到 {through}，数字偏小；缩小日期范围或加筛选后再算": "The results were cut off: the data is over the live calculation limit ({max} records), so it only covers up to {through} and the numbers are too low. Narrow the date range or add filters, then calculate again",
   "结果被截断：数据超过实时计算的上限（{max} 条），只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算": "The results were cut off: the data is over the live calculation limit ({max} records), so only {rows} records were fetched and the numbers are too low. Narrow the date range or add filters, then calculate again",
   "结果不完整：平台响应慢，{seconds} 秒内只取到约 {percent} 的数据（{rows} 条），数字偏小": "The results are incomplete: the platform responded slowly, so only about {percent} of the data ({rows} records) came back within {seconds} seconds and the numbers are too low",

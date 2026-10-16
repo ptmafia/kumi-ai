@@ -124,8 +124,9 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     used.set(stepId, s);
     return s;
   };
-  // 出处的顺序：sources 里写的在前，$ref 引用到的随后
-  for (const s of spec.sources ?? []) source(s.stepId);
+  // 出处的顺序：sources 里写的在前，$ref 引用到的随后。sources 的 stepId 写成了引用（「call_…#/rows」）时按那一步认（真实复测 r4 q2）
+  const sourceId = (id: string) => (id.includes("#") ? splitRef(id).stepId : id);
+  for (const s of spec.sources ?? []) source(sourceId(s.stepId));
   for (const id of refStepIds(spec.data, new Set())) source(id);
   const docOf = (s: StepSource) => (s.value !== undefined ? s.value : s.text);
   let poolCache: number[] | null = null;
@@ -333,7 +334,7 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
       data = d as CardData[keyof CardData];
   }
 
-  const labels = new Map((spec.sources ?? []).map((s) => [s.stepId, s.label]));
+  const labels = new Map((spec.sources ?? []).map((s) => [sourceId(s.stepId), s.label]));
   // 数字全是 $ref（没有直接写的数）：出处只留真正引用到的步骤（真实复测 r2 q5：写进 sources 却没用到的那次计算也挂在「来源」里）
   const referenced = refStepIds(spec.data, new Set());
   const shownSources = direct === 0 && referenced.size ? [...used.values()].filter((s) => referenced.has(s.stepId)) : [...used.values()];

@@ -781,5 +781,10 @@ const dict: Record<string, string> = {
   "从 {platform} 读 {count} 件商品的库存": "Reading stock for {count} products from {platform}",
   "{platform} 限流，稍后继续": "{platform} is rate-limiting requests. Continuing shortly",
   "数据量大，拆小了再取": "Too much data at once. Fetching in smaller parts",
+  "确认已过期：「{name}」没有执行，内容还没保存": "Confirmation expired: “{name}” didn't run, and nothing was saved",
+  "重新发起": "Submit again",
+  "「{name}」接好了，请接着把刚才的问题答完。": "“{name}” is connected. Please go on and finish answering my question.",
+  "确认过期了：请用刚才的内容重新提交「{name}」，我来确认。": "The confirmation expired. Please submit “{name}” again with the same content and I'll confirm it.",
+  "这张确认卡已经过期或处理过了，你刚才的选择没有生效；需要的话在对话里让 Kumi 重新提交": "This confirmation has already expired or been handled, so your choice didn't take effect. Ask Kumi in the chat to submit it again if you still need it.",
 };
 export default dict;

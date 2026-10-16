@@ -714,5 +714,6 @@ const dict: Record<string, string> = {
   "这个工作空间还有在线付款的订阅，请先在「工作空间设置 → 套餐与账单」里取消订阅，再删除工作空间": "This workspace still has an online subscription. Cancel it in \"Workspace settings → Plans & billing\" first, then delete the workspace.",
   "应用「{name}」没能下线：{error}，请稍后重试": "Couldn't take app \"{name}\" offline: {error}. Try again later.",
   "输入的名称和工作空间名称不一致": "The name you entered doesn't match the workspace name",
+  "确认已过期，这一步没有执行": "The confirmation expired, so this step didn't run",
 };
 export default dict;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { post } from "@/api";
@@ -34,13 +34,19 @@ const openMcpPage = () => go({ name: "connections", tab: "mcp" });
  *   在新窗口打开授权页；noopener 的 window.open 看不出有没有被拦下，所以打开后再给一个可点的链接。用户授权完回到会话说「好了」。
  * - 要密钥：密钥只在 MCP 连接页面里填，卡片只给「去填写」。
  */
-export function McpAuthorizeCard({ need }: { need: McpAccessNeed }) {
+export function McpAuthorizeCard({ need, onAuthorized }: { need: McpAccessNeed; /** 授权完成时替用户接着说（最后一轮、能发消息时给） */ onAuthorized?: (text: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
-  // 回调页通知这个连接授权成功：卡片直接变成「已经授权过了」，不用等用户回来说
+  const told = useRef(false);
+  // 回调页通知这个连接授权成功：卡片直接变成「已经授权过了」，并替用户接着做（先答后建：人只做授权这一步，不用回来说「好了」）
   useOAuthDone((m) => {
-    if (m.kind === "mcp" && m.id === need.id) setAuthorized(true);
+    if (m.kind !== "mcp" || m.id !== need.id) return;
+    setAuthorized(true);
+    if (onAuthorized && !told.current) {
+      told.current = true;
+      onAuthorized(t("「{name}」授权好了，请接着做完刚才的事。", { name: need.name }));
+    }
   });
   const authorize = async () => {
     setBusy(true);
@@ -71,7 +77,9 @@ export function McpAuthorizeCard({ need }: { need: McpAccessNeed }) {
       ? t("「{name}」需要密钥", { name: need.name })
       : t("「{name}」需要授权", { name: need.name });
   const description = authorized
-    ? t("回到对话里说「好了」，继续接入。")
+    ? told.current
+      ? t("已经告诉 Kumi 接着做。")
+      : t("回到对话里说「好了」，继续接入。")
     : secret
       ? t("密钥只在 MCP 连接页面里填，不要发在对话里。填好后回到这里说「好了」。")
       : opened

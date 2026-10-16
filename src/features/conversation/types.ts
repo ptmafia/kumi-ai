@@ -87,6 +87,10 @@ export type PendingApproval = {
   requestedBy?: { id: string; name: string };
   /** 多久没人处理会自动拒绝（服务端这次等待用的时限；老事件没有） */
   timeoutSeconds?: number;
+  /** 卡片出现的时间（approval_required 事件的时间）：和 timeoutSeconds 一起算出几点过期 */
+  createdAt?: number;
+  /** 等到时限也没人点（approval_decided 带 expired）：卡片换成「已过期、没有执行」，可以重新发起 */
+  expired?: true;
 };
 
 /** Agent 用表单在等你回答（ask_user 的 input_required 事件；子 Agent 的提问转发到顶层时 name 带前缀、带 source） */

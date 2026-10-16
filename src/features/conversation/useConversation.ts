@@ -534,8 +534,10 @@ export function useConversation({ sessionId, data, refresh }: { sessionId: strin
   }, [live.running]);
   // 等确认的写操作只有运行发起人能处理（服务端 decideApproval，安全复审 K）：「等你处理」只数我的；别人的写成「等待 <名字> 确认」
   const mineApproval = (a: PendingApproval) => !a.requestedBy || a.requestedBy.id === data.user.id;
-  const myApprovals = live.approvals.filter(mineApproval).length;
-  const approvalWaitingFor = myApprovals === 0 ? (live.approvals.find((a) => !mineApproval(a))?.requestedBy?.name || (live.approvals.length ? t("发起人") : null)) : null;
+  // 已过期的确认卡（留着一行说明）不算在等确认
+  const waitingApprovals = live.approvals.filter((a) => !a.expired);
+  const myApprovals = waitingApprovals.filter(mineApproval).length;
+  const approvalWaitingFor = myApprovals === 0 ? (waitingApprovals.find((a) => !mineApproval(a))?.requestedBy?.name || (waitingApprovals.length ? t("发起人") : null)) : null;
   // 提问同样只有运行发起人能回答：「等你回答」只数我的；别人的写成「等待 <名字> 回答」
   const mineQuestion = (q: PendingQuestion) => !q.requestedBy || q.requestedBy.id === data.user.id;
   const myQuestions = live.questions.filter(mineQuestion).length;

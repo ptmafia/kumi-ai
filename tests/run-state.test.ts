@@ -31,6 +31,22 @@ test("审批：按 actionId 去重加入，approval_decided 后移除（重新�
   assert.equal(s2.approvals.length, 0);
 });
 
+test("确认卡超时（approval_decided expired）：卡片留在原位、标成已过期（不能再点、不显示成通过），运行结束后照样留着（重放也一样），下一次运行开始才收起；超时时间按卡片出现的时间算", () => {
+  const req = { actionId: "a9", name: "保存本体变更", tool: "save_ontology", agentId: "ag", args: {}, timeoutSeconds: 1800 };
+  const s = run([ev("run_started"), ev("approval_required", req)]);
+  assert.equal(typeof s.approvals[0].createdAt, "number");
+  const s2 = run([ev("approval_decided", { actionId: "a9", approved: false, expired: true, reason: "审批超时未处理" })], s);
+  assert.equal(s2.approvals.length, 1);
+  assert.equal(s2.approvals[0].expired, true);
+  const s3 = run([ev("run_finished", { status: "completed" })], s2);
+  assert.equal(s3.approvals.length, 1, "运行结束后过期提示还在");
+  const s4 = run([ev("run_started")], s3);
+  assert.equal(s4.approvals.length, 0);
+  // 运行终止（cancelled）不是过期：照旧移除
+  const s5 = run([ev("approval_decided", { actionId: "a9", approved: false, cancelled: true })], s);
+  assert.equal(s5.approvals.length, 0);
+});
+
 test("上下文压缩与服务中断会变成提示", () => {
   const s = run([ev("context_compacted", { message: "x" }), ev("interrupted_effects", { interrupted: [{ label: "修改出价" }] })]);
   assert.deepEqual(s.notices.map((n) => n.tone), ["info", "warn"]);

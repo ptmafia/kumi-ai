@@ -11,7 +11,7 @@ import type { AgentConfig, Resource, ArtifactConfig } from "../../../shared/type
 import { EmptyState } from "@/components/EmptyState";
 import type { DetectedArtifact } from "@/lib/artifact";
 import { cn } from "@/lib/utils";
-import { ApprovalCard } from "./ApprovalCard";
+import { ApprovalCard, ExpiredApprovalCard } from "./ApprovalCard";
 import { connectionNeeds, integrationCards } from "./model";
 import type { ApprovalSummary } from "./approvalSummary";
 import { ArtifactCard } from "./ArtifactCard";
@@ -533,6 +533,14 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           <Fragment key={i.id}>
             {i.approvals.map((a) => {
               const view = cb.approvalView(a);
+              if (a.expired)
+                return (
+                  <ExpiredApprovalCard
+                    key={a.actionId}
+                    label={view.label}
+                    onResubmit={v.canAsk && !v.running ? () => cb.ask(tr("确认过期了：请用刚才的内容重新提交「{name}」，我来确认。", { name: view.label })) : undefined}
+                  />
+                );
               return (
                 <ApprovalCard
                   key={a.actionId}

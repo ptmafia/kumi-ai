@@ -75,7 +75,7 @@ export type PublishCheck = { ok: boolean; problems: Issue[]; warnings: Issue[]; 
 
 export type VersionEntry = {
   v: number;
-  kind: "publish" | "auto_apply" | "rollback";
+  kind: "publish" | "auto_apply" | "rollback" | "default";
   definitionHash: string;
   publishedBy: string;
   publishedAt: number;

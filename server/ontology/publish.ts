@@ -40,7 +40,11 @@ import { publishedReviews, versionReviews } from "./review-log.ts";
 import type { VersionReview } from "../../shared/ontology/review-log.ts";
 import { boundAgents, canPublishOf, coreRow, lockOntology, ontologyData, resolveOntologyId, writeOntology } from "./defs.ts";
 
-export type PublishKind = "publish" | "auto_apply" | "rollback";
+/**
+ * default：先答后建——空的公共本体按数据包的默认口径自动生成后发布（server/ontology/default-core.ts）。只用于还没发布过、
+ * 或仍是没确认的默认本体（补上新接的平台）；评审检查照跑（change-review.ts），发布门槛（基准问题、变更前后）只提醒
+ */
+export type PublishKind = "publish" | "auto_apply" | "rollback" | "default";
 
 export type PublishCheckInput = {
   ctx: Context;
@@ -506,13 +510,17 @@ function assertCanPublish(l: Loaded) {
   if (!canPublishOf(l.layer, l.a.permission)) fail(403, "只有公共本体的管理者可以发布公共本体变更");
 }
 
-async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef }) {
+async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: string; kind: PublishKind; draft?: OntologyDef; fromV?: number; keepDraft?: OntologyDef; expectV?: number; platforms?: string[] }) {
   await lockOntology(ctx, id);
   const l = await loadFor(ctx, id, "edit", o.draft);
   assertCanPublish(l);
   const data = ontologyData(l.a);
+  if (o.expectV !== undefined && (data.v ?? 0) !== o.expectV) fail(409, "已发布的版本变了，请刷新后再试", undefined, { code: "conflict" });
   if (o.expectedDraftHash !== undefined && o.expectedDraftHash !== data.draftHash)
     fail(409, "草稿已被别人改过，请刷新后再改", undefined, { code: "conflict", details: { draftHash: data.draftHash } });
+  // 默认本体只能落在公共本体上，而且只在还没发布过、或仍是没确认的默认本体时（确认过之后改口径走正常的草稿 → 评审 → 发布）
+  if (o.kind === "default" && (l.layer !== "core" || (l.published && data.settings?.defaultBasis?.state !== "default")))
+    fail(409, "公共本体已经有人确认或发布过，不能再按默认口径自动发布", undefined, { code: "default_not_allowed" });
   if (o.kind === "publish" && l.published && data.draftHash === data.publishedHash) fail(400, "已经是最新版本：草稿和已发布的一样，没有要发布的改动（基准问题、导入的数据保存后就生效，不用发布）", undefined, { code: "nothing_to_publish" });
   const { check, next } = await runChecks(ctx, l, o.kind);
   if (!check.ok) fail(409, "还不能发布：有 {n} 个问题要先解决", { n: check.problems.length }, { code: "publish_blocked", details: { problems: check.problems, warnings: check.warnings } });
@@ -538,11 +546,19 @@ async function publishLocked(ctx: Context, id: string, o: { expectedDraftHash?: 
   // keepDraft（自动应用、撤销自动应用）：发布的不是草稿，草稿里别的未发布修改要留着；和发布的定义没差别时照常对齐
   const draft: OntologyDef =
     o.keepDraft && diffDefs(next, o.keepDraft).length ? o.keepDraft : { ...next, ...((o.keepDraft ?? data.draft)?.build !== undefined ? { build: (o.keepDraft ?? data.draft)!.build } : {}) };
-  const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t }, "edit");
+  // 默认本体正常发布了一版（能发布公共本体的人过了发布检查与评审）：口径算确认过了，卡片不再写「默认口径」
+  const basis = data.settings?.defaultBasis;
+  const confirmBasis = o.kind === "publish" && l.layer === "core" && basis?.state === "default";
+  const settings = confirmBasis
+    ? { settings: { ...data.settings, defaultBasis: { ...basis!, state: "confirmed" as const, confirmedAt: t, confirmedBy: ctx.userId || "system", confirmedVia: "publish" as const } } }
+    : o.kind === "default"
+      ? { settings: { ...data.settings, defaultBasis: { state: "default" as const, platforms: o.platforms ?? [], at: t, v } } }
+      : {};
+  const asset = await writeOntology(ctx, l.a, { draft, draftHash: definitionHash(draft), published: publishedDef, publishedHash: hash, v, publishedAt: t, ...settings }, "edit");
   const input: PublishCheckInput & { v: number } = { ctx, ontology: { id, name: l.a.name, layer: l.layer, slug: l.slug }, published: l.published, next: publishedDef, changes: check.plan.changes, core: l.core?.def ?? null, kind: o.kind, v };
   for (const fn of afterPublish) await fn(input);
   const bumped = Object.fromEntries(Object.entries(check.plan.metricVersions).filter(([, x]) => x.from !== null && x.from !== x.to).map(([k, x]) => [k, `${x.from} → ${x.to}`]));
-  await audit(ctx, o.kind === "rollback" ? "ontology.rollback" : o.kind === "auto_apply" ? "ontology.auto_apply" : "ontology.publish", id, {
+  await audit(ctx, o.kind === "rollback" ? "ontology.rollback" : o.kind === "auto_apply" ? "ontology.auto_apply" : o.kind === "default" ? "ontology.default" : "ontology.publish", id, {
     name: l.a.name,
     layer: l.layer,
     v,
@@ -572,6 +588,15 @@ export async function publish(ctx: Context, ref: string, o: { expectedDraftHash?
     console.warn("[ontology] 发布后退出搭建模式失败：" + (e instanceof Error ? e.message : String(e)));
   }
   return r;
+}
+
+/**
+ * 发布默认本体（先答后建，server/ontology/default-core.ts）：定义由服务端按数据包生成，草稿跟着对齐；同一事务里把口径状态记成 default。
+ * expectV：调用方判断「可以按默认口径发」时看到的版本（并发的两次只有一次落库）
+ */
+export async function publishDefault(ctx: Context, definition: OntologyDef, o: { platforms: string[]; expectV: number }) {
+  const id = await resolveOntologyId(ctx, "core");
+  return transaction(() => publishLocked(ctx, id, { kind: "default", draft: definition, expectV: o.expectV, platforms: o.platforms }));
 }
 
 /** 按公共本体已发布的分组规则归类（drift.ts 检查变化时也跑同一个）；归不了（来源没连上、没有编辑权限）只记日志，不影响发布、导入 */

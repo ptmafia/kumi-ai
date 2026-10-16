@@ -46,6 +46,7 @@ export function ProviderDrawer({
   refresh,
   onClose,
   onSaved,
+  onTestedNew,
   copyTargets = [],
 }: {
   /** 能复制过去的工作空间（调用者是所有者、当前以外；copyModel.ts copyTargets）：空就不显示「⋯ → 复制到其他工作空间」 */
@@ -58,6 +59,8 @@ export function ProviderDrawer({
   refresh: () => Promise<void>;
   onClose: () => void;
   onSaved: (id: string) => void;
+  /** 新建的连接测试通过、已保存（先答后建：从首页来的第一个模型，接好就回首页，不用自己点「完成」再找回去） */
+  onTestedNew?: (id: string) => void;
 }) {
   // 新建默认用常用服务商（内置列表），只要选服务商、模型、填 API Key（走查 K-29）
   const [base, setBase] = useState(() => (provider ? providerDraftFrom(provider) : newProviderDraft()));
@@ -211,6 +214,7 @@ export function ProviderDrawer({
       if (outcome.ok) {
         setResult({ ok: true, text: testSuccessText(outcome.reply), reply: outcome.reply });
         toast.success(testSuccessText(outcome.reply));
+        if (testSaves && !target && outcome.saved && onTestedNew) onTestedNew(outcome.saved.id);
       } else if (outcome.error !== null) {
         const text = testFailureText(outcome.error);
         setResult({ ok: false, text, unsaved: testSaves, ...(outcome.detail ? { detail: outcome.detail } : {}) });

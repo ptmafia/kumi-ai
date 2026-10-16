@@ -492,7 +492,7 @@ async function startRun(
   let resolved = loadedAgent;
   if (!mentioned && isKumi(loadedAgent)) {
     if (ctx.apiKeyId && !ctx.agentScope?.includes(loadedAgent.id)) fail(403, "这个 API Key 没有勾选 Kumi");
-    resolved = { ...loadedAgent, data: await startupStep("resolveKumiConfig", () => resolveKumiConfig(ctx, loadedAgent)) };
+    resolved = { ...loadedAgent, data: await startupStep("resolveKumiConfig", () => resolveKumiConfig(ctx, loadedAgent, { ensureDefaultOntology: true })) };
     // 搭建模式（server/engine/build-modes.ts）：空闲 24 小时的先退出；进行中的按模式打开有效配置里的搭建开关（首轮就有搭建工具）
     let build = parseSessionBuild((session as { build?: string | null }).build ?? null);
     const idle = expireIdleBuild(build, Number(session.updatedAt) || 0, Date.now());
@@ -731,7 +731,7 @@ async function refreshKumiAgent(ctx: Context, session: { id: string; agentId: st
   if (!isKumi(fresh)) return agent;
   if (ctx.apiKeyId && !ctx.agentScope?.includes(fresh.id)) throw new Error("这个 API Key 没有勾选 Kumi");
   const build = await readSessionBuild(ctx.workspaceId, session.id);
-  const out = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh), activeBuild(build)?.kind, ctx.role) };
+  const out = { ...fresh, data: withBuildFlags(await resolveKumiConfig(ctx, fresh, { ensureDefaultOntology: true }), activeBuild(build)?.kind, ctx.role) };
   return session.kind === "automation" ? automationCapped(out) : out;
 }
 

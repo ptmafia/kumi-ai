@@ -268,6 +268,17 @@ export const settingsSchema = z.object({
   benchmarkSetId: str.optional(),
   piiAccess: strList.optional(),
   access: z.object({ mode: z.literal("all") }).optional(),
+  defaultBasis: z
+    .object({
+      state: z.enum(["default", "confirmed"]),
+      platforms: strList.default([]),
+      at: z.number(),
+      v: z.number(),
+      confirmedAt: z.number().optional(),
+      confirmedBy: str.optional(),
+      confirmedVia: z.enum(["confirm", "publish"]).optional(),
+    })
+    .optional(),
 });
 
 export const changeOpSchema = z.object({

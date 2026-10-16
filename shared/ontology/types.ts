@@ -425,6 +425,26 @@ export type OntologySettings = {
   piiAccess?: string[];
   /** 可见范围：P1 只有 all（不按负责人限定，只留钩子），P2 才有别的值 */
   access?: { mode: "all" };
+  /**
+   * 先答后建（docs/ARCHITECTURE.md「默认本体」）：公共本体是按数据包的默认口径自动生成并发布的（kind = default）。
+   * state = default：已生效、能直接问，但口径还没人确认（卡片出处写「默认口径」）；confirmed：能发布公共本体的人确认过，或之后正常发布过一次。
+   * 只由服务端写（设置接口不收这个字段）
+   */
+  defaultBasis?: DefaultBasis;
+};
+
+/** 默认本体的口径状态（OntologySettings.defaultBasis） */
+export type DefaultBasis = {
+  state: "default" | "confirmed";
+  /** 默认本体里的平台（按数据包） */
+  platforms: string[];
+  /** 生成（或最近一次按新接的平台补上）的时间、版本 */
+  at: number;
+  v: number;
+  confirmedAt?: number;
+  confirmedBy?: string;
+  /** 怎么确认的：在提示上点「确认」，或正常发布了一版公共本体 */
+  confirmedVia?: "confirm" | "publish";
 };
 
 /** 资产库里看到的 data（decodeDetail 产出） */

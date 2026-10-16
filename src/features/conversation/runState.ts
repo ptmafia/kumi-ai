@@ -238,6 +238,8 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
         runStartedAt: e.createdAt || Date.now(),
         waitedMs: 0,
         waitingSince: null,
+        // 上一次运行留下的「确认已过期」卡片：新的运行开始就收起（新运行里重新提交会再出一张）
+        approvals: s.approvals.filter((x) => !x.expired),
         runAgent: { runId: s.runId, ...(typeof d.agentId === "string" ? { agentId: d.agentId } : {}), ...(typeof d.agentName === "string" ? { agentName: d.agentName } : {}), mentioned: !!d.mentioned },
       };
     case "assistant_started":
@@ -322,8 +324,10 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return { ...s, subtasks: { ...s.subtasks, [d.runId]: next } };
     }
     case "approval_required":
-      return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, d as PendingApproval], waitingSince: s.waitingSince ?? (e.createdAt || Date.now()) };
+      return s.approvals.some((x) => x.actionId === d.actionId) ? s : { ...s, approvals: [...s.approvals, { ...(d as PendingApproval), createdAt: (d as PendingApproval).createdAt ?? (e.createdAt || Date.now()) }], waitingSince: s.waitingSince ?? (e.createdAt || Date.now()) };
     case "approval_decided":
+      // 超时：卡片留在原位、换成「确认已过期，没有执行」（不再能点，也不显示成通过）；人做了决定、运行终止时移除
+      if (d.expired) return { ...s, approvals: s.approvals.map((x) => (x.actionId === d.actionId ? { ...x, expired: true as const } : x)) };
       return { ...s, approvals: s.approvals.filter((x) => x.actionId !== d.actionId) };
     case "input_required":
       return s.questions.some((x) => x.actionId === d.actionId) ? s : { ...s, questions: [...s.questions, d as PendingQuestion], waitingSince: s.waitingSince ?? (e.createdAt || Date.now()) };
@@ -361,7 +365,8 @@ function reduceEvent(s: LiveState, e: RunEvent): LiveState {
       return addNotice(s, `notice-${e.id}`, "warn", text);
     }
     case "run_finished": {
-      const base = { ...s, queued: null, running: false, waitingSince: null, partial: "", approvals: [] as PendingApproval[], questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
+      // 过期的确认卡运行结束后照样留着（重新打开会话、重放事件也一样），直到下一次运行开始
+      const base = { ...s, queued: null, running: false, waitingSince: null, partial: "", approvals: s.approvals.filter((x) => x.expired), questions: [] as PendingQuestion[], pendingUser: null, pendingAttachments: null, pendingReferences: null, pendingMention: null, phase: null, reasoning: null, finishedStatus: typeof d.status === "string" ? d.status : null, finishedGuard: d.guard && typeof d.guard === "object" ? d.guard : null, queue: [] as QueuedItem[], reconnecting: false };
       if (d.status === "cancelled") return addNotice(base, `notice-${e.id}`, "info", d.error || t("已停止运行"));
       if (d.status === "interrupted") return { ...base, interrupted: interruptedText(d.error) };
       return { ...base, error: d.error || null, errorKind: d.error ? "run" : null };

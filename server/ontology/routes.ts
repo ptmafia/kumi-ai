@@ -71,6 +71,25 @@ export async function handleOntologyApi(req: IncomingMessage, res: ServerRespons
   // ── P1 N7：自动规则的抽屉、开关、静默、改数字、删除、复制、接管、续期、运行记录（server/ontology/rule-routes.ts） ──
   if ((parts[1] === "rules" || parts[2] === "rules") && (await (await import("./rule-routes.ts")).handleRulesApi(req, res, ctx, parts, method, locale, h))) return true;
 
+  // ── 先答后建：接好平台就按数据包的默认口径生成公共本体并给第一个数（server/ontology/default-core.ts） ──
+  if (parts[1] === "answer-first" && parts.length === 2 && (method === "GET" || method === "POST")) {
+    const { answerFirst } = await import("./default-core.ts");
+    if (method === "GET") {
+      h.send(res, await answerFirst(ctx, locale, { ensure: false }));
+      return true;
+    }
+    requireInteractive(ctx);
+    const b = parse(z.object({ picks: z.record(z.string().max(64), z.string().max(200)).optional() }).strict(), await h.json(req, 5000));
+    h.send(res, await answerFirst(ctx, locale, { ensure: true, picks: b.picks ?? {} }));
+    return true;
+  }
+  if (parts[1] === "answer-first" && parts[2] === "confirm" && parts.length === 3 && method === "POST") {
+    requireInteractive(ctx);
+    const { confirmDefaultBasis } = await import("./default-core.ts");
+    h.send(res, await confirmDefaultBasis(ctx, locale));
+    return true;
+  }
+
   // ── M2-8：营销起步模板与一键起步、从标准动作结果里选设置、数据接入清单（server/ontology/templates/apply.ts） ──
   if (parts[1] === "templates" && parts.length === 2 && method === "GET") {
     h.send(res, await templatesOverview(ctx, locale));

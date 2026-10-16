@@ -201,6 +201,50 @@ test("超时未处理按拒绝处理", async () => {
   assert.equal(row.status, "rejected");
 });
 
+test("超时不静默（调研 ③）：发 approval_decided（expired）让界面把卡片换成「已过期、没有执行」；给模型的结果写明没保存、可以重新发起", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 0.05 });
+  const r = await hookWith(ctx, agent).handler({ lane: "main", runId, toolCallId: "tc3x", toolName: "risky_tool", args: {} }, chordContext);
+  assert.match(r!.block!.reason, /^审批超时未处理/);
+  assert.match(r!.block!.reason, /没有保存/);
+  assert.match(r!.block!.reason, /重新提交/);
+  const row = (await actionsOfRun(runId))[0] as any;
+  assert.equal(row.status, "rejected");
+  assert.equal(row.reason, "审批超时未处理");
+  const ev = await lastEventOfType(runId, "approval_decided");
+  assert.ok(ev, "超时也要发 approval_decided");
+  const d = JSON.parse(ev!.data);
+  assert.equal(d.actionId, row.id);
+  assert.equal(d.approved, false);
+  assert.equal(d.expired, true);
+});
+
+test("超时那一刻人刚好点了允许（别的实例刚写库、轮询还没看到）：按人的决定执行，不覆盖成拒绝", async () => {
+  const runId = id("run");
+  await makeRun(runId);
+  const agent = await makeAgent({ approvalTimeoutSeconds: 0.3 });
+  _setApprovalPollMsForTests(60_000);
+  try {
+    const p = hookWith(ctx, agent).handler({ lane: "main", runId, toolCallId: "tc3y", toolName: "risky_tool", args: { a: 1 } }, chordContext);
+    // 等确认行出现，再像另一个实例那样直接写成「已批准」（本进程没被唤醒）
+    let row: any;
+    for (let i = 0; i < 50 && !row; i++) {
+      row = (await actionsOfRun(runId))[0];
+      if (!row) await new Promise((res) => setTimeout(res, 10));
+    }
+    assert.ok(row);
+    await updateRows("actions", { id: row.id, status: "awaiting_approval" }, { status: "approved", decidedBy: "u_fixture", updatedAt: now() });
+    const r = await p;
+    assert.equal(r?.block, undefined, "人已经允许：照常执行");
+    const after = (await actionsOfRun(runId))[0] as any;
+    assert.equal(after.status, "approved");
+    assert.equal((await eventsOfRun(runId, "approval_decided")).filter((e) => JSON.parse(e.data).expired).length, 0, "不发过期");
+  } finally {
+    _setApprovalPollMsForTests(undefined);
+  }
+});
+
 test("崩溃重启后钩子重跑，已有决策直接采用，不重复询问", async () => {
   const runId = id("run");
   await makeRun(runId);
@@ -992,7 +1036,7 @@ test("稳定性 S4 不该拦：参数改了、换了工具、别的运行、超�
   const tr = id("run");
   await makeRun(tr);
   const t1 = await hook.handler({ lane: "main", runId: tr, toolCallId: "t-1", toolName: "pause_campaign", args: { campaign: "X" } }, chordContext);
-  assert.equal(t1?.block?.reason, "审批超时未处理");
+  assert.match(t1?.block?.reason ?? "", /^审批超时未处理/);
   const p5 = hook.handler({ lane: "main", runId: tr, toolCallId: "t-2", toolName: "pause_campaign", args: { campaign: "X" } }, chordContext);
   const fifth = await waitForAwaitingApproval(tr);
   await decideApproval(ctx, fifth.id, true, "");

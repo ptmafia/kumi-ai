@@ -1,0 +1,263 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ArrowRight, Check, ChevronDown, ChevronUp, PencilLine, Sparkles } from "lucide-react";
+import { toast } from "sonner";
+import { api, post } from "@/api";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { go } from "@/app/useRoute";
+import { locale, t } from "@/lib/i18n";
+import { formatChange, formatNumber } from "@/features/cards/format";
+import { metricSourceLabel } from "../../../shared/ontology/labels.ts";
+import type { AnswerFirstChoice, AnswerFirstState, FirstAnswer } from "../../../shared/ontology/answer-first.ts";
+import { setBasisConfirmed } from "@/features/cards/basisState";
+import { answerFirstView, choiceOptionLine, periodText } from "./answerFirstModel";
+
+const SourceMetricDrawer = lazy(() => import("@/features/ontology/SourceMetricDrawer").then((m) => ({ default: m.SourceMetricDrawer })));
+
+/**
+ * 先答后建（server/ontology/default-core.ts）：接好有数据包的平台后，首页直接给第一个真实的数，旁边是接着问的问题与一条口径确认提示。
+ * 人只出现在两处：卡点（多个广告账户 / 站点时选一个，一次点选就生成）与确认（「确认」口径，能发布公共本体的人）。
+ * 打开首页时 POST /ontology/answer-first：该生成就生成（能发布公共本体的人），不能的人只读（GET）。
+ * 不涉及首页「今天」那块；状态变了（生成了默认本体）通知首页重新取「试试」。
+ */
+export function AnswerFirst({
+  canBuild,
+  onAsk,
+  onChanged,
+  onCustomize,
+  onShown,
+}: {
+  canBuild: boolean;
+  onAsk: (text: string) => void;
+  onChanged: () => void;
+  onCustomize: () => void;
+  onShown?: (shown: boolean) => void;
+}) {
+  const [state, setState] = useState<AnswerFirstState | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  useEffect(() => {
+    let alive = true;
+    const load = canBuild ? post<AnswerFirstState>("/ontology/answer-first", {}) : api<AnswerFirstState>("/ontology/answer-first");
+    void load
+      .then((s) => {
+        if (!alive) return;
+        setState(s);
+        if (s.state === "confirmed") setBasisConfirmed(true);
+        if (s.published) changed.current();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [canBuild]);
+
+  const choose = async (c: AnswerFirstChoice, value: string) => {
+    setBusy(value);
+    try {
+      const s = await post<AnswerFirstState>("/ontology/answer-first", { picks: { [c.key]: value } });
+      setState(s);
+      if (s.published) changed.current();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const confirm = async () => {
+    setBusy("confirm");
+    try {
+      const s = await post<AnswerFirstState>("/ontology/answer-first/confirm", {});
+      // 确认后数字卡留着（这次打开），口径提示收起；之后算的数出处不再写「默认口径」
+      setState((cur) => (cur ? { ...cur, state: s.state } : s));
+      setBasisConfirmed(true);
+      toast.success(t("口径已确认：全团队都按这个算"));
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const view = answerFirstView(state);
+  const shown = useRef(onShown);
+  shown.current = onShown;
+  useEffect(() => shown.current?.(!!view), [!!view]);
+  if (!view) return null;
+  if (view.kind === "choose") return <ChoicePicker choices={view.choices} busy={busy} onPick={(c, v) => void choose(c, v)} />;
+  return (
+    <FirstAnswerPanel
+      state={state!}
+      answer={view.answer}
+      showBasis={view.kind === "default"}
+      busy={busy === "confirm"}
+      onConfirm={() => void confirm()}
+      onAsk={onAsk}
+      onCustomize={onCustomize}
+      canBuild={canBuild}
+    />
+  );
+}
+
+/**
+ * 卡点：连接的账号能看到几个广告账户 / 站点时选一个（一次点选就生成，不另设「确定」）。首页与对话里的集成卡片共用
+ */
+export function ChoicePicker({ choices, busy, onPick }: { choices: AnswerFirstChoice[]; busy: string | null; onPick: (c: AnswerFirstChoice, value: string) => void }) {
+  return (
+    <section data-answer-first="choose" className="flex flex-col gap-3 rounded-xl border border-border-soft bg-surface px-4 py-4">
+      {choices.map((c) => (
+        <div key={c.key} role="group" aria-labelledby={`answer-first-choose-${c.key}`} className="flex flex-col gap-2">
+          <h2 id={`answer-first-choose-${c.key}`} className="m-0 text-ui font-medium text-ink">
+            {t("{platform} 接好了：用哪个 {setting}？", { platform: c.label, setting: c.title })}
+          </h2>
+          <p className="m-0 text-caption text-ink-3">{t("这个账号能看到 {n} 个。选一个，马上就能问；之后可以在本体设置里换。", { n: c.options.length })}</p>
+          <ul role="list" className="m-0 flex max-h-72 list-none flex-col gap-1.5 overflow-y-auto p-0">
+            {c.options.map((o) => (
+              <li key={o.value}>
+                <button
+                  type="button"
+                  data-answer-first-option={o.value}
+                  disabled={!!busy}
+                  onClick={() => onPick(c, o.value)}
+                  className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border-soft bg-surface px-3 py-2 text-left hover:bg-surface-2 outline-none focus-visible:shadow-focus disabled:opacity-60"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-ui text-ink">{o.label}</span>
+                    <span className="block truncate text-caption text-ink-3">{choiceOptionLine(o)}</span>
+                  </span>
+                  {busy === o.value ? <Spinner label={t("正在生成…")} /> : <ArrowRight aria-hidden className="size-4 shrink-0 text-ink-3" />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function FirstAnswerPanel({
+  state,
+  answer,
+  showBasis,
+  busy,
+  onConfirm,
+  onAsk,
+  onCustomize,
+  canBuild,
+}: {
+  state: AnswerFirstState;
+  answer: FirstAnswer | null;
+  showBasis: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onAsk: (text: string) => void;
+  onCustomize: () => void;
+  canBuild: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [explain, setExplain] = useState(false);
+  const platforms = state.platforms.map((p) => p.label).join(locale() === "en" ? ", " : "、");
+  const decisions = state.decisions ?? [];
+  // 提示行只写前两条要定的口径（「ROAS 用平台口径、日期按中国标准时间划分」），全部放进「看看」
+  const short = decisions.filter((d) => d.id === "roas" || d.id === "timezone" || d.id === "sales" || d.id === "visits").slice(0, 2);
+  const unit = answer ? (answer.format === "currency" && answer.currency ? `currency:${answer.currency}` : answer.format === "percent" ? "percent" : undefined) : undefined;
+  return (
+    <section data-answer-first="answer" aria-labelledby="answer-first-title" className="flex flex-col gap-3">
+      <h2 id="answer-first-title" className="m-0 flex items-center gap-1.5 px-1 text-ui font-medium text-ink">
+        <Sparkles aria-hidden className="size-4 text-accent-ink" />
+        {t("{platforms} 接好了，现在就能问", { platforms })}
+      </h2>
+      {answer ? (
+        <div data-first-answer className="flex flex-col gap-1 rounded-xl border border-border-soft bg-surface px-4 py-3.5">
+          <p className="m-0 text-caption text-ink-3">{[answer.title, periodText(answer), answer.provenance.platforms.join(locale() === "en" ? ", " : "、")].filter(Boolean).join(" · ")}</p>
+          <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <span data-first-answer-value className="font-serif text-display font-medium text-ink tabular-nums">
+              {formatNumber(answer.value, unit)}
+            </span>
+            {answer.change !== null && (
+              <span className="text-caption text-ink-2">{t("比前一天 {change}", { change: formatChange(answer.change) })}</span>
+            )}
+          </p>
+          <p className="m-0 flex flex-wrap items-center gap-x-2 text-caption text-ink-3">
+            <span data-first-answer-source className="min-w-0">
+              {metricSourceLabel({ ...answer.provenance, ...(showBasis ? {} : { defaultBasis: undefined }) }, locale())}
+            </span>
+            <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => setExplain(true)}>
+              {t("怎么算的")}
+            </Button>
+          </p>
+        </div>
+      ) : (
+        state.answerError && (
+          <p data-first-answer-error className="m-0 rounded-xl border border-border-soft bg-surface px-4 py-3 text-caption text-ink-2">
+            {state.answerError}
+          </p>
+        )
+      )}
+      {!!state.questions?.length && (
+        <div className="flex flex-wrap gap-2 px-1" aria-label={t("接着问")}>
+          {state.questions.map((q) => (
+            <Button key={q} variant="secondary" size="sm" data-first-answer-ask onClick={() => onAsk(q)}>
+              {q}
+            </Button>
+          ))}
+        </div>
+      )}
+      {showBasis && (
+        <div data-basis-hint className="flex flex-col gap-2 rounded-xl border border-border-soft bg-surface-2 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <PencilLine aria-hidden className="size-4 shrink-0 text-ink-3" />
+            <p className="m-0 min-w-48 flex-1 text-caption text-ink-2">
+              <span className="font-medium text-ink">{t("口径已按数据包的默认用法起好")}</span>{" "}
+              {t("{items}——确认后全团队都按这个算", { items: short.map((d) => d.text).join(locale() === "en" ? "; " : "、") })}
+            </p>
+            <div className="ml-auto flex items-center gap-2">
+              <Button variant="ghost" size="sm" aria-expanded={open} aria-controls="basis-hint-list" onClick={() => setOpen((v) => !v)} data-basis-look>
+                {open ? <ChevronUp /> : <ChevronDown />}
+                {t("看看")}
+              </Button>
+              {state.canConfirm && (
+                <Button size="sm" disabled={busy} onClick={onConfirm} data-basis-confirm>
+                  {busy ? <Spinner label={t("处理中…")} /> : <Check />}
+                  {t("确认")}
+                </Button>
+              )}
+            </div>
+          </div>
+          {open && (
+            <div id="basis-hint-list" className="flex flex-col gap-2 border-t border-border-soft pt-2">
+              <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-caption text-ink-2">
+                {decisions.map((d) => (
+                  <li key={d.id}>{d.text}</li>
+                ))}
+              </ul>
+              <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-3">
+                {state.canConfirm ? t("哪一条不对，改了再确认：") : t("确认要能发布公共本体的人来点；你也可以先照这个问。")}
+                {state.canConfirm && (
+                  <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={() => go({ name: "ontologyCore", settings: "" })}>
+                    {t("改设置")}
+                  </Button>
+                )}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      {canBuild && (
+        <p className="m-0 px-1 text-caption text-ink-3">
+          {t("要按你们自己的口径算、或者加上团队的数据？")}{" "}
+          <Button variant="link" size="sm" className="h-auto p-0 text-caption" onClick={onCustomize} data-answer-first-customize>
+            {t("让 Kumi 帮你完善本体")}
+          </Button>
+        </p>
+      )}
+      {explain && answer && (
+        <Suspense fallback={null}>
+          <SourceMetricDrawer target={{ ontology: answer.ontologyId, name: answer.metric, version: answer.provenance.version }} onClose={() => setExplain(false)} />
+        </Suspense>
+      )}
+    </section>
+  );
+}

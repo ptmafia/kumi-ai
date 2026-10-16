@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Copy, MessagesSquare, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { api, put } from "@/api";
@@ -24,7 +24,7 @@ import { IntegrationActionList, IntegrationTestPanel } from "./IntegrationAction
 import { IntegrationCredentials } from "./IntegrationCredentials";
 import { CopyIntegrationDialog } from "./CopyIntegrationDialog";
 import { IntegrationPublishDialog, IntegrationStatusBar } from "./IntegrationPublish";
-import { basicsDirty, basicsError, basicsOf, configOf, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
+import { basicsDirty, basicsError, basicsOf, configOf, connectionState, integrationAbilities, refinePrompt, type BasicsDraft, type Connection } from "./model";
 
 /** 抽屉顶上「回到…」：会话 / 本体 / 刚才的页面 */
 const BACK_LABEL = { chat: () => t("回到对话"), ontology: () => t("回到本体"), page: () => t("回到刚才的页面") } as const;
@@ -118,6 +118,23 @@ export function IntegrationDrawer({
       live = false;
     };
   }, [resource.id, d.auth?.type]);
+
+  // 先答后建（「需要啥很自然接通啥」）：从对话里点「去连接」来的，这次在抽屉里接好了（已发布 + 已连接）就自动回到对话，
+  // 对话里的集成卡片接着替用户把刚才的问题答完——不用再点「回到对话」。打开时就已经接好的不跳
+  const readyNow = !!connection && connectionState(connection) === "connected" && d.status === "ready";
+  const wasReady = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!connection || !open) return;
+    if (wasReady.current === null) {
+      wasReady.current = readyNow;
+      return;
+    }
+    if (!wasReady.current && readyNow && back && backLabelKey(back) === "chat") {
+      toast.success(t("「{name}」接好了，回到对话接着答", { name: resource.name }));
+      go(parseHash(back));
+    }
+    wasReady.current = readyNow;
+  }, [readyNow, !!connection, open]);
 
   const saveBasics = async () => {
     if (!dirty || error || saving) return;

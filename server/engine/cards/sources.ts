@@ -78,6 +78,7 @@ export function metricSourceOf(value: unknown, details?: unknown, titleOf?: (oid
     ...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),
     ...(typeof p.fetchedAt === "number" ? { fetchedAt: p.fetchedAt } : {}),
     platforms: Array.isArray(p.platforms) ? p.platforms.map(String) : [],
+    ...(p.defaultBasis === true ? { defaultBasis: true as const } : {}),
     ...(typeof m.summary === "string" && m.summary ? { summary: m.summary } : {}),
     ...(v.truncated === true ? { truncated: true } : {}),
     ...(currencies.length > 1 ? { currencies } : {}),

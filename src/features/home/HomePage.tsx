@@ -31,6 +31,7 @@ import { openKumiBuild } from "./openKumi";
 import { isBillingErrorCode } from "../../../shared/billing/errors.ts";
 import { OnboardingCard, Suggestions } from "./Suggestions";
 import { TodaySection } from "./Today";
+import { AnswerFirst } from "./AnswerFirst";
 import { Skeleton } from "@/components/ui/skeleton";
 import { preloadConversationPage, whenIdle } from "@/app/preload";
 import { KumiMark } from "@/components/brand/KumiLogo";
@@ -114,6 +115,8 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
   // 取不到时就地说明原因并给「重试」（门槛 M01：错误 / 无权限两态不能只是少了一块）
   const [homeError, setHomeError] = useState("");
   const [homeTry, setHomeTry] = useState(0);
+  // 首页上方在显示「接上就答」（第一个数或选账户）：新用户卡就不再叠一张
+  const [answerFirstShown, setAnswerFirstShown] = useState(false);
   useEffect(() => {
     if (!canEdit) return;
     let alive = true;
@@ -228,8 +231,9 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
     }
   };
 
-  const send = async () => {
-    const input = draft.trim();
+  /** text：首页「接上就答」里点的接着问（点一下就发出，不先放进输入框） */
+  const send = async (text?: string) => {
+    const input = (text ?? draft).trim();
     if (!input || busy) return;
     // 没开启的内置技能：输入框里已经写明原因、发送键不可用；键盘等路径再兜一次，不当普通消息发出去
     if (lockedCommandOf(input, commands)) return;
@@ -247,9 +251,10 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
         ...(kumiId ? { agentId: kumiId } : {}),
         ...(approval ? { approvalMode: approval } : {}),
         ...(sent.length ? { attachments: sent.map((a) => a.uploadId!) } : {}),
-        ...sessionBuildBody(sendIntent),
+        // 点的接着问是问数，不进搭建
+        ...sessionBuildBody(text === undefined ? sendIntent : null),
       });
-      if (intent) cancelIntent();
+      if (intent && text === undefined) cancelIntent();
       // 首页 @ 了 Agent：第一条以它回答（会话页发送时带上点名，服务端按 assertMentionable 再核一次）
       const mention = mentioned ? { id: mentioned.id, name: mentioned.name } : null;
       setOutbox(s.id, input, references, { ...(command ? { command } : {}), reasoningLevel: reasoning, ...(mention ? { mention } : {}), ...(sent.length ? { attachments: sent } : {}) });
@@ -257,7 +262,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
       // 交给会话页：从首页输入框拿掉，本地预览由会话页继续用
       handOffAttachments(new Set(sent.map((a) => a.id)));
       setReasoning(null);
-      setDraft("");
+      if (text === undefined) setDraft("");
       setReferences([]);
       setMentionId(null);
       go({ name: "chat", sessionId: s.id });
@@ -275,7 +280,7 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
 
   const scope = scopeLine(home?.scope);
   // 新工作空间：「先让 Kumi 认识你的业务」卡是新建本体 / 接入数据的唯一主入口，「试试」只放问题（附录 A-5）
-  const onboarding = !!home && !home.hasPublishedOntology && canBuild;
+  const onboarding = !!home && !home.hasPublishedOntology && canBuild && !answerFirstShown;
   const suggestions = homeSuggestionsFor(home?.suggestions ?? [], { onboarding }).map(suggestionView);
   return (
     // data-home-agent：新会话建在谁名下（Kumi），走查用
@@ -289,6 +294,16 @@ export function HomePage({ data, agentId, refresh }: { data: Bootstrap; agentId?
           </h1>
           <p className="mt-2 mb-0 text-body text-ink-3">{t("有什么想弄清的，直接问 Kumi。")}</p>
         </div>
+        {/* 先答后建：接好平台后的第一个数、接着问、口径确认（server/ontology/default-core.ts）；不涉及「今天」 */}
+        {canEdit && (
+          <AnswerFirst
+            canBuild={canBuild}
+            onAsk={(q) => void send(q)}
+            onChanged={() => setHomeTry((n) => n + 1)}
+            onCustomize={() => openKumiBuild("ontology")}
+            onShown={setAnswerFirstShown}
+          />
+        )}
         <div className="flex flex-col gap-2">
           {/* Kumi 会落到演示模型时（还没有能用的模型）：输入框上方说清楚，所有者可以就地添加或从其他工作空间复制；@ 了别的 Agent 时这一条不由 Kumi 回答 */}
           {!mentioned && <NoModelBanner data={data} refresh={refresh} />}

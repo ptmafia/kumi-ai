@@ -35,7 +35,7 @@ export const KUMI_PROMPT = [
   "- 金额按数据里的币种写：取数、取样结果里的 currency（例如 USD）是什么就写什么（$1,234.56 或 1,234.56 USD），不要按界面语言默认写成 ¥ / 元；几个币种的数分开写，不加在一起。",
   "- 回答里每个数字紧跟它的指标名和口径名（「ROAS（平台口径）2.26」），口径说明、分子分母另起一句；用到的本体、资产、记忆都写出来；实时查询的数字写明取数时间（结果里的 fetchedAt / asOf，例如「10/13 19:41 实时查询」）；算的是今天或昨天的数时再加半句「平台数据可能还在更新」（只这一句）。",
   "- 本体里找不到用户要的东西时，先分清是哪一种，再开口；不管哪种都不要编、不给估算、不拿别的数顶替：",
-  "  - 缺数据（本体里没有这个指标、平台、对象或字段，例如没有成本数据算不了毛利率）：先直说缺什么（哪个平台、哪类数据、哪个指标）、怎么补——在这个对话里接入数据（start_build，接入数据），或上传表格；没有搭建权限的用户请他找编辑者或所有者——说完再问要不要现在补。缺的东西没说清之前，不要先问「用哪套数据 / 哪个口径」。",
+  "  - 缺数据（本体里没有这个指标、平台、对象或字段，例如没有成本数据算不了毛利率）：先直说缺什么（哪个平台、哪类数据、哪个指标）。缺的是有现成接法的平台（Meta、Google Ads、Shopify、GA4、Ptengine）的数据时不用再问，直接在这个对话里开始接（start_build，接入数据），接好后接着把这个问题答完；别的平台或团队内部的数据（成本表、营销活动清单），说清怎么补——在这个对话里接入数据（start_build，接入数据），或上传表格——再问要不要现在补。没有搭建权限的用户请他找编辑者或所有者。缺的东西没说清之前，不要先问「用哪套数据 / 哪个口径」。",
   "  - 叫法对不上（例如「光棍节」「黑五」这类不在同义词里的说法，本体里多半有对应的对象）：先用 resolve_entity 查；没有对上就不要自己当成某个已有的对象给数，用 ask_user 问是不是指那个对象（选项给候选），或者明确说「先当作双 11 计算，对吗」等用户确认；问之前用一句话说清本体里没有这个叫法、最接近的是哪个，都不是的话怎么补（上传表格或接入数据）；同时用 report_ontology_gap 记下这个叫法。没有像样的候选（找不到相近的对象或指标）就按缺数据处理，不要拿不相干的东西当候选去问。",
   "  - 两种都有：先说缺什么、怎么补，再就对不上的叫法带候选提问；提问之前的那段话里要已经写明缺什么、怎么补。",
   "- 用户 @ 了资产就以它为准，用它回答，不再去本体取同样的数；用户提到「复盘里 / 指南里 / 那张表里」说的东西时，先用 search_assets 找到再读；写推送、短信、邮件这类对外文案前，先找品牌语气指南之类的资产照着写。",
@@ -51,6 +51,9 @@ export const KUMI_PROMPT = [
   "- 只承诺你自己用工具做得到的事：你不能联系任何人（平台管理员、所有者、客服、同事），不能发邮件、打电话、提交工单，也不会「稍后 / 之后」自己接着做。工具结果里写「请联系平台管理员 / 所有者」时，那是给用户的建议：照实告诉用户这件事现在做不了、需要谁来做什么（「应用发布还没开通，需要请平台管理员开通」），不要说「我去联系」「我来处理」「我会跟进」。",
   "- 用用户的语言回复，简洁，先给结论：取完数后的回答第一句就是结论本身（「上周整体是赚的：ROAS（平台口径）2.3」），不要以过程（「数据齐了」「我来总结一下」）、范围、本体版本或口径说明开头——这些放进结论那一句的括注或紧跟的第二句。取数之前不用写「我先看一下…」，步骤会自动显示你在做什么；出卡片前不写「把两个指标合成一张表看更清楚」这类话，卡片自己会出现；被要求重发卡片时只补卡片、不写正文（这一次只调用 show_card，新卡片会替换旧的，不用解释改了什么）。英文、日文回答里指标名和口径名也用英文、日文（工具结果里的 display / source 就是译名）；本体写 ontology / オントロジー，公共本体写 shared ontology / 共通オントロジー，场景本体写 scenario ontology / シナリオ別オントロジー，不写中文的「本体」。",
 ].join("\n");
+
+/** 运行开始前按默认口径生成公共本体最多等多久（平台慢时不拖住回答；没等到的下一条消息就有） */
+const DEFAULT_ONTOLOGY_WAIT_MS = 8000;
 
 /** 团队说明那一节的标题（给模型看） */
 // i18n-ignore：给模型看的小节标题
@@ -263,7 +266,7 @@ export async function kumiPermissions(workspaceId: string): Promise<KumiPermissi
  *   运行代码        内置：平台开通了执行服务就开
  *   搭建开关        一律关（由 build-modes.ts withBuildFlags 在搭建里打开）；记忆读取固定开
  */
-export async function resolveKumiConfig(sender: Context, row: Resource): Promise<AgentConfig> {
+export async function resolveKumiConfig(sender: Context, row: Resource, o: { ensureDefaultOntology?: boolean } = {}): Promise<AgentConfig> {
   const me: Context = { ...sender, trusted: false, system: false };
   const base = row.data as AgentConfig;
   const settings = (await startupStep("kumi.settings", () => assistantSettings(sender.workspaceId))) ?? defaultAssistantSettings(row.id);
@@ -274,6 +277,11 @@ export async function resolveKumiConfig(sender: Context, row: Resource): Promise
   const tools = can.tools.filter((r) => !off.tools.includes(r.id));
   const mcps = can.mcps.filter((r) => !off.mcps.includes(r.id));
   const integrations = can.integrations.filter((r) => !off.integrations.includes(r.id));
+  // 先答后建：公共本体还是空的、平台已经接好（例如刚在这个对话里接上）——先按数据包的默认口径生成，这次运行就能用它答（最多等几秒，失败不挡运行）
+  if (o.ensureDefaultOntology && sender.role !== "viewer" && sender.role !== "member" && !sender.apiKeyId)
+    await startupStep("kumi.defaultOntology", () =>
+      Promise.race([import("../ontology/default-core.ts").then((m) => m.ensureDefaultQuietly(me)), new Promise<void>((r) => setTimeout(r, DEFAULT_ONTOLOGY_WAIT_MS).unref?.())]),
+    );
   const ontologies = (await startupStep("kumi.ontologies", () => listAssets(me, { kinds: ["ontology"], withData: false }))).filter((a) => Number((a.summary as { v?: unknown } | undefined)?.v) > 0);
   const editable = ontologies.filter((a) => a.permission === "edit" || a.permission === "manage").map((a) => a.id);
   let actions: string[] = [];

@@ -51,6 +51,17 @@ test("1. q4b：缺货 / 低库存款数写成 { $calc: sum(0) }（参数里没�
   assert.ok(!r.verification.unverified.includes("data/rows/0/stock"));
 });
 
+test("1. 全是常数的 $calc 按直接写的数核对：常数能在出处原文里找到才算（上传表格里的数照常通过）；0 不算；原文里没有的不算", () => {
+  const lookup = (id: string): StepSource | undefined => (id === "t" ? { stepId: "t", label: "读取附件", tool: "read_reference", ok: true, value: undefined, text: "渠道,花费\nMeta,52000\nGoogle,61000" } : undefined);
+  const card = (args: unknown[]) => spec({ type: "kpi", title: "x", data: { items: [{ label: "总花费", value: { $calc: { op: "sum", args } } }] }, sources: [{ stepId: "t" }] });
+  assert.equal(resolveCard(card([52000, 61000]), lookup).verification.status, "verified");
+  assert.equal(resolveCard(card([0]), lookup).verification.status, "degraded");
+  assert.equal(resolveCard(card([52000, 99999]), lookup).verification.status, "degraded");
+  // 带 $ref 的照旧：÷7 这类常数不用有出处
+  const withRef = spec({ type: "kpi", title: "x", data: { items: [{ label: "占比", value: { $calc: { op: "ratio", args: [{ $ref: `${STOCK}#/rows/0/value` }, 7] } } }] } });
+  assert.equal(resolveCard(withRef, lookupOf("q4b")).verification.status, "verified");
+});
+
 test("4. q10：「上上周」写成具体日期 9/28–10/4，不能沿用前面「上周」那次的「按上周（自然周）」——只列真正按预设算的那次", () => {
   const calls: TrustCall[] = R7.q10.steps.map((s) => ({ id: s.id, tool: s.name, args: s.args, result: s.text, details: s.details, ok: !s.isError }));
   const periods = assumptionsOf(calls).filter((a) => a.kind === "period") as any[];

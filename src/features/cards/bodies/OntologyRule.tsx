@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { getPointer, setPointer } from "../../../../shared/cards/values";
 import { readKnobs, writeKnobs } from "../../../../shared/ontology/readable";
 import { SayMsg } from "@/features/ontology/parts";
+import { RunAsNotice } from "@/features/automations/RunAsNotice";
 import { msgSay } from "@/features/ontology/readable";
 import type { RuleBacktest, RulePreviewData } from "../../../../shared/ontology/rules";
 import { agentOn, autoWarning, backtestLine, costLine, currentLine, fireLine, quotaLine, recipientsOf, setAgent, setRecipients, sourcesLine, watchingLine } from "./ontologyRuleModel";
@@ -90,6 +91,7 @@ export function OntologyRuleView({ data, args, editing, onArgs }: { data: RulePr
         </p>
       )}
       {editing && !pauseOnly && <RuleEditor data={data} args={args} onArgs={onArgs} />}
+      {data.runAs && !pauseOnly && (data.runAs.switches || editing) && <RunAsNotice fromName={data.runAs.fromName} mode={data.runAs.switches ? "switches" : "editing"} kind="rule" />}
     </div>
   );
 }

@@ -258,3 +258,35 @@ test("没有受影响的题：只提醒，不拦", async () => {
   const api = await app.request("/ontology/core/compare");
   assert.equal(api.body.line, "前后对比：没有基准题用到这次改动");
 });
+
+test("运行身份：别人在比较进行中改了草稿——作废重来的那次记在改的人名下、以他的身份跑，不借原发起人的身份跑别人改的定义", async () => {
+  const edAs = await app.addMember("editor", "cmp-ed" as "editor");
+  const edId = (await app.request("/bootstrap", "GET", undefined, edAs)).body.user.id as string;
+  T += 600_000;
+  await changeDraft("budget > 4");
+  assert.equal((await app.request("/ontology/core/compare", "POST", {})).status, 200);
+  const t1 = T;
+  await tick(t1);
+  assert.equal((await record()).status, "running");
+  assert.equal((await record()).by, ctx.userId);
+  // 编辑者改草稿
+  T = t1 + 5_000;
+  const cur = await getOntology(ctx, "core");
+  const def = structuredClone(cur.data.draft);
+  def.actions[0].preconditions = ["budget != null", "budget > 5"];
+  const r = await app.request("/ontology/core/draft", "PUT", { definition: def, expectedDraftHash: cur.data.draftHash }, edAs);
+  assert.equal(r.status, 200, r.text);
+  assert.equal((await record()).status, "running", "在跑的那次不动");
+  assert.equal((await record()).by, edId, "重来的那次记在改的人名下");
+  const before = (await runsOf()).length;
+  await evals._drainEvals(120_000);
+  await tick(t1 + 20_000);
+  const rec = await record();
+  assert.equal(rec.status, "waiting");
+  assert.equal(rec.by, edId);
+  await tick(rec.startAt);
+  const fresh = (await runsOf()).slice(before);
+  assert.ok(fresh.length >= 2, "重来的两个评估任务");
+  for (const x of fresh) assert.equal(x.createdBy, edId, "以改草稿的人的身份跑");
+  await evals._drainEvals(120_000);
+});

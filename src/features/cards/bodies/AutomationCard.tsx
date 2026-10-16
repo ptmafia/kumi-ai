@@ -4,6 +4,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatFullTime, formatTime } from "@/lib/format";
 import { joinList, t } from "@/lib/i18n";
 import { scheduleText } from "@/features/automations/model";
+import { RunAsNotice } from "@/features/automations/RunAsNotice";
 import { normalizeSchedule, type AutomationCardData } from "../../../../shared/automations";
 
 /**
@@ -55,6 +56,7 @@ export function AutomationCardView({ data, args, editing, onArgs }: { data: Auto
           ))}
         </dl>
       )}
+      {data.runAs && (data.runAs.switches || editing) && <RunAsNotice fromName={data.runAs.fromName} mode={data.runAs.switches ? "switches" : "editing"} kind="automation" />}
     </div>
   );
 }

@@ -230,6 +230,8 @@ export type RulePreviewInput = {
   onFixable?: (e: ApiError, readable: string) => never;
   signal?: AbortSignal;
   now?: number;
+  /** 改别人的规则：原运行身份的名字；switches = 改了要做的事、确认后改为以看卡的人的身份运行（这时 createdBy 已经是看卡的人） */
+  runAs?: { fromName: string; switches: boolean };
 };
 
 /** 条件按主键钉住的对象（「handle == 'boots-reginapro-black'」→ 商品「[Regina Pro] …」）：最多 5 件；商品带现在的可售库存 */
@@ -356,6 +358,7 @@ export async function rulePreview(ctx: Context, p: RulePreviewInput): Promise<Pr
   const data: RulePreviewData = {
     op: p.op,
     ...(p.ruleId ? { ruleId: p.ruleId } : {}),
+    ...(p.runAs ? { runAs: p.runAs } : {}),
     ontology: { id: p.ontologyId, name: p.ontologyName },
     title: p.draft.title,
     sentence,

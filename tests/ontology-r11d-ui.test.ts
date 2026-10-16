@@ -60,3 +60,12 @@ test("负责人确认卡：会归给谁（每位成员几个、没有负责人�
   assert.equal(ownerUnmatchedLine({ unmatched: [{ value: "张伟", count: 2 }, { value: "李娜", count: 1 }] }), "这些对不上工作空间里的成员（没有这个人或重名），确认后先没有负责人，可以逐个手动指定：张伟（2 个）、李娜");
   assert.equal(ownerUnmatchedLine({ unmatched: [] }), "");
 });
+
+test("运行身份：改别人的规则时确认卡写「保存后将改为以你的身份运行」；在卡上修改时写条件句；自己的、只改时间的不写", () => {
+  const upd = { ...preview, op: "update" as const };
+  assert.match(plain({ ...upd, runAs: { fromName: "林夏", switches: true } }), /保存后将改为以你的身份运行，原创建者会收到通知（现在以「林夏」的身份运行）/);
+  assert.doesNotMatch(plain({ ...upd, runAs: { fromName: "林夏", switches: false } }), /以你的身份运行/);
+  const editing = renderToStaticMarkup(h(OntologyRuleView, { data: { ...upd, runAs: { fromName: "林夏", switches: false } }, args: {}, editing: true, onArgs: () => {} })).replace(/<[^>]+>/g, "");
+  assert.match(editing, /改了条件、提醒谁或分析的话，保存后将改为以你的身份运行/);
+  assert.doesNotMatch(plain(upd), /以你的身份运行/);
+});

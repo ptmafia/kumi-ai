@@ -3,7 +3,8 @@
 // 不改规则的语义。
 //   GET    /api/automations                 列表 + 计数（全部 / 我建的 / 运行中 / 已暂停）+ 工作空间所有者的「需要处理」（attention）
 //   GET    /api/automations/:id             详情（按时间：定义 + 最近运行；按条件：规则 + 运行记录）；「需要处理」里的给所有者只有元信息（restricted）
-//   POST   /api/automations/:id/pause | resume | run   暂停 / 恢复 / 立刻运行一次（按条件：立刻检查一次）；run 被跳过时如实返回 skipped + 原因
+//   POST   /api/automations/:id/pause | resume | run   暂停 / 恢复 / 立刻运行一次（按条件：立刻检查一次）；run 被跳过时如实返回 skipped + 原因；
+//                                                     run 只有运行身份本人或工作空间所有者（带 { takeover: true }：先接管再运行）
 //   POST   /api/automations/:id/takeover    接管（按时间的：改由自己的身份运行）
 //   PATCH  /api/automations/:id             改按时间的（名字、要求、计划、收件人、存资产库、有效期）
 //   DELETE /api/automations/:id
@@ -47,6 +48,7 @@ const j = <T>(s: string | null | undefined, d: T): T => {
   }
 };
 const isRule = (id: string) => id.startsWith("rule_");
+const isOwner = (ctx: Context) => ctx.role === "owner" && !ctx.apiKeyId;
 
 async function names(ids: string[]): Promise<Map<string, string>> {
   const list = [...new Set(ids.filter(Boolean))];
@@ -91,6 +93,7 @@ function timeItem(ctx: Context, rec: AutomationRecord, title: string, permission
     createdByName,
     mine: rec.createdBy === ctx.userId,
     canManage: atLeast(permission, "edit"),
+    runNow: !atLeast(permission, "edit") ? "none" : rec.createdBy === ctx.userId ? "self" : isOwner(ctx) ? "takeover" : "none",
     recipients: rec.recipients.length,
   };
 }
@@ -162,6 +165,8 @@ async function conditionItems(ctx: Context, locale: Locale, only?: string): Prom
       createdByName: people.get(r.createdBy) ?? "",
       mine,
       canManage: mine || editor,
+      // 立刻检查：运行身份本人；工作空间所有者（能编辑这个本体）先接管再检查
+      runNow: mine ? "self" : editor && isOwner(ctx) ? "takeover" : "none",
     });
   }
   return { items, rules };
@@ -258,6 +263,8 @@ async function restricted(ctx: Context, id: string): Promise<AutomationRestricte
   return { ...item!, trigger: "time", status: "paused", restricted: true };
 }
 
+const runBody = z.object({ takeover: z.boolean().optional() }).strict();
+
 const patchBody = z
   .object({
     title: z.string().trim().min(1).max(120).optional(),
@@ -289,14 +296,16 @@ export async function handleAutomationsApi(req: IncomingMessage, res: ServerResp
   }
   if (parts.length === 3 && method === "POST" && ["pause", "resume", "run"].includes(parts[2])) {
     requireInteractive(ctx);
+    // 立刻运行 / 检查：工作空间所有者不是运行身份时带 { takeover: true }（界面先确认「之后以你的身份运行」）
+    const takeover = parts[2] === "run" ? parse(runBody, (await h.json(req, 2_000).catch(() => null)) ?? {}).takeover === true : false;
     if (isRule(id)) {
       const R = await import("../ontology/rules.ts");
-      const r = parts[2] === "run" ? await R.checkRuleNow(asUser(ctx), id) : await R.setRuleStatus(asUser(ctx), id, parts[2] === "pause" ? "paused" : "active");
+      const r = parts[2] === "run" ? await R.checkRuleNow(asUser(ctx), id, { takeover }) : await R.setRuleStatus(asUser(ctx), id, parts[2] === "pause" ? "paused" : "active");
       h.send(res, { id: r.id, status: r.status, nextAt: r.status === "active" ? r.nextCheckAt : null });
       return true;
     }
     if (parts[2] === "run") {
-      const run = await runAutomationNow(ctx, id);
+      const run = await runAutomationNow(ctx, id, { takeover });
       // 没跑成（额度用完、积分不足、没能开始…）如实返回原因码与一句人话（稳定性审查 M10）
       const note = j<BuildNote | null>(run.note, null);
       const off = run.status === "skipped" || run.status === "failed";

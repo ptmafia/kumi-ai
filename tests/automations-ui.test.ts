@@ -37,6 +37,7 @@ const item = (o: Partial<AutomationListItem> = {}): AutomationListItem => ({
   createdByName: "Nathan",
   mine: true,
   canManage: true,
+  runNow: "self",
   recipients: 1,
   ...o,
 });
@@ -209,6 +210,32 @@ test("通知：完成写摘要、没跑成写原因（不露实现细节）、�
   assert.equal(notificationText(n("automation_paused", { reason: "expired" })), "自动化「周一投放复盘」已过有效期，不再运行");
   assert.deepEqual(notificationTarget(n("automation", { status: "done" })), { name: "automation", id: "automation_1" });
   assert.equal(notificationTarget({ ...n("automation", {}), assetAvailable: false }), null, "删掉了就不能点开");
+});
+
+test("运行身份：改别人的自动化时确认卡写「保存后将改为以你的身份运行」；在卡上修改时写条件句；自己的不写；通知写谁改的、去哪；不能立刻运行的人没有按钮", () => {
+  const args = { title: "周一投放复盘", instruction: "x", schedule: { freq: "weekly", days: [1], time: "10:00" } };
+  const sw = renderToStaticMarkup(h(AutomationCardView, { data: card({ op: "update", runAs: { fromName: "林夏", switches: true } }), args, editing: false, onArgs: () => {} }));
+  assert.match(sw, /data-run-as-notice="switches"/);
+  assert.match(sw, /保存后将改为以你的身份运行，原创建者会收到通知/);
+  assert.match(sw, /现在以「林夏」的身份运行/);
+  const ed = renderToStaticMarkup(h(AutomationCardView, { data: card({ op: "update", runAs: { fromName: "林夏", switches: false } }), args, editing: true, onArgs: () => {} }));
+  assert.match(ed, /改了每次做什么或结果发给谁的话，保存后将改为以你的身份运行/);
+  assert.doesNotMatch(renderToStaticMarkup(h(AutomationCardView, { data: card({ op: "update", runAs: { fromName: "林夏", switches: false } }), args, editing: false, onArgs: () => {} })), /data-run-as-notice/, "只改名字：不写");
+  assert.doesNotMatch(renderToStaticMarkup(h(AutomationCardView, { data: card({ op: "update" }), args, editing: true, onArgs: () => {} })), /data-run-as-notice/, "自己的：不写");
+  const n = (data: any) => ({ kind: "run_as_changed" as any, actorName: "王磊", assetId: "automation_1", assetAvailable: true, data: { name: "周一投放复盘", assetKind: "automation", ...data } });
+  assert.equal(notificationText(n({ via: "edit" })), "你的自动化「周一投放复盘」已被 王磊 修改，之后以 王磊 的身份运行");
+  assert.equal(notificationText(n({ via: "run" })), "王磊 接管了你的自动化「周一投放复盘」，之后以 王磊 的身份运行");
+  assert.deepEqual(notificationTarget(n({ via: "edit" })), { name: "automation", id: "automation_1" });
+  const rule = { ...n({ via: "edit", ruleId: "rule_1", title: "ROAS 预警", assetKind: "ontology" }), assetId: "onto_1" };
+  assert.equal(notificationText(rule), "你的自动规则「ROAS 预警」已被 王磊 修改，之后以 王磊 的身份运行");
+  assert.deepEqual(notificationTarget(rule), { name: "ontologyScene", id: "onto_1", rules: "rule_1" });
+  // 立刻运行：运行身份本人、所有者（先确认）有按钮；别的编辑者没有；详情写「运行身份」
+  assert.match(view({ ...item(), runNow: "self" } as AutomationDetail), /立刻运行一次/);
+  assert.match(view({ ...item({ mine: false }), runNow: "takeover" } as AutomationDetail), /立刻运行一次/);
+  const none = view({ ...item({ mine: false }), runNow: "none" } as AutomationDetail);
+  assert.doesNotMatch(none, /立刻运行一次/);
+  assert.match(none, /运行身份/);
+  assert.match(M.runAsTakeoverText("林夏", false), /立刻运行会改为以你的身份运行.*林夏会收到通知/);
 });
 
 test("⌘K：「自动化」页面能直达；有搜索词时按名字 / 做什么搜到自动化（按条件的用雷达图标的那一类）", () => {

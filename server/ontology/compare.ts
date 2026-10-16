@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { In } from "typeorm";
 import { repo } from "../db/data-source.ts";
-import { EvalResults, EvalRuns, ScheduledJobs, type EvalResultRow } from "../db/entities.ts";
+import { Assets, EvalResults, EvalRuns, ScheduledJobs, type EvalResultRow } from "../db/entities.ts";
 import { audit, authorize, requireInteractive, transaction, type Context } from "../store";
 import { getAsset } from "../assets/repo";
 import { requestLocale } from "../locale";
@@ -116,9 +116,10 @@ export async function scheduleCompare(ctx: Context, ref: string, o: { now?: bool
   const t = schedulerNow();
   let startAt: number | null = null;
   const rec = await writeRecord(sys, id, (cur, h) => {
-    // 已经在跑：不动（跑完发现草稿变了会再来一次）
-    if (cur?.status === "running" && !o.replaceRunning) return undefined;
     const fresh = compareFresh(cur, { ...h, casesHash });
+    // 已经在跑：不动（跑完发现草稿变了会再来一次）。别人在这次之后改了草稿：重来的那次记在改的人名下、以他的身份跑——
+    // 不借原发起人的身份跑别人改的定义（安全修复，与自动化 / 自动规则的运行身份同一口径）
+    if (cur?.status === "running" && !o.replaceRunning) return !fresh && cur.by !== ctx.userId ? { ...cur, by: ctx.userId } : undefined;
     if (fresh && cur!.status !== "waiting") return undefined;
     const base = { draftHash: h.draftHash, baseV: h.v, caseIds: affected.map((c) => c.id), casesHash, runs: null, startedAt: null, by: ctx.userId };
     if (!affected.length) return { ...base, status: "none", startAt: t, finishedAt: t, result: null };
@@ -233,9 +234,18 @@ async function finish(sys: Context, s: State, rec: CompareRecord): Promise<{ out
   return { outcomes };
 }
 
-/** 按新草稿重排（发起人不变）；排不了（人不在了）就记错 */
-async function reschedule(sys: Context, id: string, rec: CompareRecord): Promise<void> {
-  const user = rec.by ? await authorize(rec.by, sys.workspaceId).catch(() => null) : null;
+/**
+ * 按新草稿重排（以记录上的发起人——最后一个改了草稿的人）；基准题在这次之后被别人改了，按改题的人重排（不借发起人的身份跑别人写的题）。
+ * 排不了（人不在了 / 只能查看）就记错。
+ */
+async function reschedule(sys: Context, id: string, rec: CompareRecord, s?: State): Promise<void> {
+  let by = rec.by;
+  if (s?.setId && rec.casesHash && casesFingerprint(await affectedOf(sys, s)) !== rec.casesHash) {
+    const set = await repo(Assets).findOne({ where: { id: s.setId, workspaceId: sys.workspaceId }, select: { id: true, updatedBy: true, updatedAt: true } });
+    if (set?.updatedBy && set.updatedBy !== by && Number(set.updatedAt) >= (rec.startedAt ?? rec.startAt)) by = set.updatedBy;
+  }
+  const found = by ? await authorize(by, sys.workspaceId).catch(() => null) : null;
+  const user = found && found.role !== "viewer" ? found : null;
   const ok = user ? await scheduleCompare(user, id, { replaceRunning: true }).then(() => true, () => false) : false;
   if (!ok) await writeRecord(sys, id, (cur) => (cur && (cur.status === "running" || cur.status === "waiting") ? { ...cur, status: "error", finishedAt: schedulerNow(), error: errorNote(ERR_ACTOR) } : undefined));
 }
@@ -257,7 +267,7 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
     if (rec.startAt > now) return;
     if (!fresh) {
       // 草稿在等待期间又变了（排期没跟上）：按新草稿重排
-      await reschedule(sys, id, rec);
+      await reschedule(sys, id, rec, s);
       return;
     }
     const user = rec.by ? await authorize(rec.by, sys.workspaceId).catch(() => null) : null;
@@ -293,7 +303,7 @@ async function handle(sys: Context, id: string, now: number): Promise<void> {
   }
   if (!fresh) {
     // 跑的过程中草稿又变了：结果作废，按新草稿再来一次
-    await reschedule(sys, id, rec);
+    await reschedule(sys, id, rec, s);
     return;
   }
   const { outcomes } = await finish(sys, s, rec);

@@ -116,7 +116,7 @@ const T = {
   sessionName: msg("{title} · {date}"),
   reportName: msg("{title} {date}"),
   prompt: msg(
-    "这是定时自动化「{title}」这一次的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的定时运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。",
+    "这是一次定时自动化的运行（{when}）。请按下面的要求完成，结果写成给收件人看的简报：先写结论，再写依据的数字。\n\n要求：{instruction}\n\n这是无人值守的定时运行：不要问问题，信息不全时按最合理的理解做并在结果里写明；需要改平台里的设置时照常调用动作，会停下等创建者确认，不要反复尝试。",
   ),
   mailSubject: msg("Kumi · 自动化「{title}」的结果"),
   mailBody: msg("自动化「{title}」这次运行完成了：\n\n{summary}\n\n在 Kumi 里查看：{link}"),
@@ -335,12 +335,54 @@ export async function createAutomation(ctx: Context, d: AutomationDraft, o: { no
 
 export type AutomationPatch = Partial<Pick<AutomationDraft, "title" | "instruction" | "schedule" | "recipients" | "saveToLibrary" | "writes" | "endsAt">>;
 
+/**
+ * 运行身份（安全修复：编辑者借创建者身份读私有内容）：会影响「每次做什么、结果去哪」的字段。别人（不是运行身份本人）改了其中任何一个，
+ * 运行身份就换成改的人——之后按改的人当时的权限运行。名字、时间、有效期不影响执行内容与去向，不换（名字不进给模型的要求，见 T.prompt）。
+ */
+export const AUTOMATION_EXEC_FIELDS = ["instruction", "recipients", "saveToLibrary", "writes"] as const;
+type ExecField = (typeof AUTOMATION_EXEC_FIELDS)[number];
+const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+/** 改完后执行内容或去向变了的字段 */
+export function execChanges(rec: Pick<AutomationRecord, ExecField>, next: Pick<AutomationRecord, ExecField>): ExecField[] {
+  const out: ExecField[] = [];
+  if (next.instruction !== rec.instruction) out.push("instruction");
+  if (!sameSet(next.recipients, rec.recipients)) out.push("recipients");
+  if (next.saveToLibrary !== rec.saveToLibrary) out.push("saveToLibrary");
+  if (next.writes !== rec.writes) out.push("writes");
+  return out;
+}
+
+/**
+ * 运行身份换成 ctx（改了执行内容 / 所有者确认后立刻运行）：在调用方的事务里写 createdBy、审计 automation.run_as，
+ * 通知原运行身份「你的『X』已被 Y 修改，之后以 Y 的身份运行」。资产所有者与分享不变（原创建者还能看、能改回来——改回来就换回他）。
+ */
+async function switchRunner(ctx: Context, rec: AutomationRecord, name: string, o: { via: "edit" | "run"; fields?: string[]; now: number }): Promise<void> {
+  await repo(Automations).update(
+    { id: rec.id, workspaceId: ctx.workspaceId },
+    { createdBy: ctx.userId, updatedAt: o.now, ...(rec.pausedReason && ORPHAN_CODES.has(rec.pausedReason.code) ? { pausedReason: null } : {}) },
+  );
+  await audit(ctx, "automation.run_as", rec.id, { from: rec.createdBy, to: ctx.userId, via: o.via, ...(o.fields ? { fields: o.fields } : {}) });
+  if ((await members(ctx.workspaceId, [rec.createdBy])).length)
+    await notify({ workspaceId: ctx.workspaceId, userId: rec.createdBy, actorId: ctx.userId, kind: "run_as_changed", assetId: rec.id, data: { name, assetKind: "automation", via: o.via } });
+}
+
+/**
+ * 确认卡用：这次修改会不会把运行身份换成 ctx（不是运行身份本人、改了执行内容或去向）。会换时返回原运行身份的名字。
+ */
+export async function runAsChangeOf(ctx: Context, rec: AutomationRecord, next: Pick<AutomationRecord, ExecField>): Promise<{ from: string; fromName: string } | null> {
+  if (ctx.system || ctx.userId === rec.createdBy || !execChanges(rec, next).length) return null;
+  return { from: rec.createdBy, fromName: (await userNames([rec.createdBy])).get(rec.createdBy) ?? "" };
+}
+
 /** 改（需要编辑权限）。改了计划就按新计划排下一次 */
 export async function updateAutomation(ctx: Context, id: string, p: AutomationPatch, o: { now?: number } = {}): Promise<AutomationRecord> {
   const now = o.now ?? schedulerNow();
   const { rec, asset } = await automationOrFail(ctx, id, "edit");
-  // 收件人按创建者解析（「我」= 创建者）
-  const creator = ctx.userId === rec.createdBy ? ctx : await authorize(rec.createdBy, ctx.workspaceId).catch(() => ctx);
+  // 不是运行身份本人、改了执行内容或去向：运行身份换成自己（服务端强制，不靠界面）。这时按自己解析与校验（「我」= 自己；
+  // 自己是查看者 / 用 API Key 在这里就拒绝）；否则收件人按运行身份解析（「我」= 运行身份）
+  const other = !ctx.system && ctx.userId !== rec.createdBy;
+  const touchesExec = AUTOMATION_EXEC_FIELDS.some((k) => p[k] !== undefined);
+  const creator = !other || touchesExec ? ctx : await authorize(rec.createdBy, ctx.workspaceId).catch(() => ctx);
   // 已过有效期、这次没改有效期（只改名字、要求…）：不按「有效期已经过了」拦，有效期原样保留、不排下一次
   const keepPastEnd = rec.status === "expired" && p.endsAt === undefined;
   const checked = await checkDraft(creator, {
@@ -358,6 +400,7 @@ export async function updateAutomation(ctx: Context, id: string, p: AutomationPa
   const next = scheduleChanged ? c.next : rec.nextRunAt;
   // 过了有效期的延长了有效期（稳定性审查 I9）：回到运行中，按计划排下一次
   const revive = rec.status === "expired" && scheduleChanged && next !== null;
+  const changes = other ? execChanges(rec, c) : [];
   await tx(async () => {
     await repo(Automations).update(
       { id, workspaceId: ctx.workspaceId },
@@ -375,6 +418,7 @@ export async function updateAutomation(ctx: Context, id: string, p: AutomationPa
       await removeJob(ctx.workspaceId, AUTOMATION_JOB, id);
       await ensureJob(ctx.workspaceId, AUTOMATION_JOB, id, next, { slot: next });
     }
+    if (changes.length) await switchRunner(ctx, rec, c.title, { via: "edit", fields: changes, now });
   });
   await grantRecipients(creator, id, asset.ownerId, c.recipients);
   await audit(ctx, "automation.update", id, { fields: Object.keys(p), ...(revive ? { revived: true } : {}) });
@@ -664,7 +708,8 @@ export async function fireSlot(rec: AutomationRecord, slotAt: number, o: { manua
     const name = translate(locale, T.sessionName, { title: title.slice(0, 60), date: localDate(slotAt, rec.timezone) }).slice(0, 120);
     const s = await createSession(asUser(creator), agentId, name, { kind: "automation", approvalMode: "ask" });
     await repo(AutomationRuns).update({ id: row.id }, { sessionId: s.id });
-    const text = translate(locale, T.prompt, { title: title.slice(0, 80), when: whenText(rec, slotAt, locale), instruction: rec.instruction });
+    // 名字不进给模型的要求：名字谁能改都不换运行身份，进了要求就成了能借运行身份做事的口子
+    const text = translate(locale, T.prompt, { when: whenText(rec, slotAt, locale), instruction: rec.instruction });
     const { runWithHarness } = await import("../engine/wiring.ts");
     // 名额满了排队（server/engine/run-queue.ts），不因为同一时刻别的运行多就失败；有空位时自动开始
     const r = await runWithHarness(asUser(creator), agentId, s.id, { kind: "prompt", text, locale }, { queue: true });
@@ -849,16 +894,28 @@ onRunFinished(async (e) => {
   await settleRun(row);
 });
 
-/** 立刻运行一次（需要编辑权限；以创建者身份运行，计入每天的额度） */
-export async function runAutomationNow(ctx: Context, id: string, o: { now?: number } = {}): Promise<AutomationRunRow> {
+/**
+ * 立刻运行一次（需要编辑权限，计入每天的额度）。只有运行身份本人或工作空间所有者能触发——不能「用别人的身份立刻跑一次」：
+ * 所有者不是运行身份时先接管（takeover: true，界面上先确认「之后以你的身份运行，原创建者会收到通知」）再运行。
+ * 选接管而不是「这一次用所有者身份跑」：要求和收件人是别人写的，用所有者的数据跑一次就会发给别人选的收件人；
+ * 接管让这件事是显式的、写审计、通知原创建者，之后到点运行与这一次是同一个身份。
+ */
+export async function runAutomationNow(ctx: Context, id: string, o: { now?: number; takeover?: boolean } = {}): Promise<AutomationRunRow> {
   const now = o.now ?? schedulerNow();
-  const { rec } = await automationOrFail(ctx, id, "edit");
+  const { rec, asset } = await automationOrFail(ctx, id, "edit");
   if (rec.status !== "active") fail(409, "自动化已暂停：先恢复再运行");
+  const other = ctx.userId !== rec.createdBy;
+  if (other && (ctx.role !== "owner" || ctx.apiKeyId)) fail(403, "只有运行身份本人或工作空间所有者可以立刻运行；改过它要做的事之后就由你的身份运行", undefined, { code: "not_runner" });
+  if (other && !o.takeover) fail(409, "立刻运行会改为以你的身份运行，原创建者会收到通知：确认后再运行", undefined, { code: "run_as_required" });
   // 上一次还在跑（15 分钟内开始的；更早的「排队中」是被打断没开起来的，不挡）
   const busy = await repo(AutomationRuns).findOne({ where: { workspaceId: ctx.workspaceId, automationId: id, status: In(["queued", "running"]), createdAt: MoreThan(now - 15 * 60_000) } });
   if (busy) fail(409, "上一次还在运行：等它结束再试");
+  if (other) {
+    if (!(await canRun(ctx.workspaceId, ctx.userId))) fail(403, "查看者不能运行自动化");
+    await tx(() => switchRunner(ctx, rec, asset.name, { via: "run", now }));
+  }
   await audit(ctx, "automation.run", id, {});
-  return fireSlot(rec, now, { manual: true, now });
+  return fireSlot(other ? { ...rec, createdBy: ctx.userId } : rec, now, { manual: true, now });
 }
 
 // ---------------------------------------------------------------- 定时任务
@@ -906,7 +963,9 @@ export async function runViews(ctx: Context, rec: AutomationRecord, limit = 30):
   const people = await userNames(rows.flatMap((r) => j<string[]>(r.recipients, [])));
   const assetIds = rows.map((r) => r.assetId).filter((x): x is string => !!x);
   const assets = new Map(assetIds.length ? (await repo(Assets).find({ where: { id: In(assetIds), workspaceId: ctx.workspaceId, deletedAt: IsNull() }, select: { id: true, name: true } })).map((a) => [a.id, a.name]) : []);
-  const sessionsVisible = ctx.userId === rec.createdBy;
+  // 会话链接只给会话的主人（运行身份换过人时，之前的会话还是原运行身份的）
+  const sessionIds = rows.map((r) => r.sessionId).filter((x): x is string => !!x);
+  const ownSessions = new Set(sessionIds.length ? (await repo(Sessions).find({ where: { id: In(sessionIds), workspaceId: ctx.workspaceId, createdBy: ctx.userId }, select: { id: true } })).map((x) => x.id) : []);
   return rows.map((r) => ({
     id: r.id,
     slotAt: Number(r.slotAt),
@@ -918,7 +977,7 @@ export async function runViews(ctx: Context, rec: AutomationRecord, limit = 30):
     recipients: j<string[]>(r.recipients, []).map((id) => ({ id, name: people.get(id) ?? "" })),
     assetId: r.assetId && assets.has(r.assetId) ? r.assetId : null,
     assetName: r.assetId ? (assets.get(r.assetId) ?? null) : null,
-    sessionId: sessionsVisible ? r.sessionId : null,
+    sessionId: r.sessionId && ownSessions.has(r.sessionId) ? r.sessionId : null,
     note: j<BuildNote | null>(r.note, null),
     waiting: !!r.runId && waiting.has(r.runId),
   }));

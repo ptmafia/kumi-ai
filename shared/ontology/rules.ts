@@ -378,6 +378,8 @@ export type RuleBacktest = {
 export type RulePreviewData = {
   op: "create" | "update" | "pause" | "resume";
   ruleId?: string;
+  /** 改别人的规则（看卡的人不是运行身份）时才有：fromName = 现在的运行身份；switches = 确认后改为以你的身份运行（改了条件、提醒谁、分析或动作；原运行身份会收到通知） */
+  runAs?: { fromName: string; switches: boolean };
   ontology: { id: string; name: string };
   title: string;
   /** 句子（结构，N9a-2：确认卡按界面语言显示，切换语言跟着变） */

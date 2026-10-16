@@ -68,7 +68,8 @@ test("3. q3b：有的日子只取到一部分时，另给只算取全的日子�
 
 test("3. q3b：用户说「最近 30 天」、模型传了具体日期——认出是按「最近 30 天」换算的；「我替你做了这些选择」里列出来；日期对不上的（上上周）不认", async () => {
   assert.deepEqual(relativePhrasesOf(R8.q3b.user), ["last_30_days"]);
-  assert.deepEqual(relativePhrasesOf("用一张表对比：上周和上上周每天的 ROAS"), ["last_week"]);
+  // 「上上周」不再认成上周（r9 起另认成 week_before_last，见 trust-r9）
+  assert.deepEqual(relativePhrasesOf("用一张表对比：上周和上上周每天的 ROAS"), ["last_week", "week_before_last"]);
   assert.deepEqual(relativePhrasesOf("過去7日と今週"), ["last_7_days", "this_week"]);
   const { saidAsOf } = await import("../server/ontology/tools.ts");
   const tz = "Asia/Shanghai";
@@ -77,7 +78,7 @@ test("3. q3b：用户说「最近 30 天」、模型传了具体日期——认�
   assert.equal(saidAsOf(R8.q3b.user, shifted, tz), "last_30_days", "前后差一天（含今天）也认");
   const lw = resolvePeriod("last_week", tz, Date.now(), { weekStart: "monday" });
   const before = { from: new Date(Date.parse(lw.from) - 7 * 86_400_000).toISOString().slice(0, 10), to: new Date(Date.parse(lw.to) - 7 * 86_400_000).toISOString().slice(0, 10) };
-  assert.equal(saidAsOf("上周和上上周每天的花费", before, tz, "monday"), null, "上上周不认成上周");
+  assert.notEqual(saidAsOf("上周和上上周每天的花费", before, tz, "monday"), "last_week", "上上周不认成上周");
   // 选择块：details 记了 saidAs 的具体日期按那个说法列出来
   const step = R8.q3b.steps.find((s) => s.name === "compute_metric")!;
   const details = { ...step.details, period: { ...step.details.period, saidAs: "last_30_days" } };

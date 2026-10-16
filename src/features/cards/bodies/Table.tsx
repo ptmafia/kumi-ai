@@ -6,7 +6,7 @@ import { cardItems } from "../../../../shared/card-action";
 import { emptyColumnKeys } from "../../../../shared/cards/resolve";
 import type { BodyProps } from "./props";
 import { toggleSelected } from "./props";
-import { columnDigits, formatCell } from "../format";
+import { formatCell, tableDigits } from "../format";
 import { useWidth } from "../useWidth";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/SearchInput";
@@ -50,9 +50,10 @@ const textWidth = (v: unknown): number => {
  */
 export function columnNeeds(columns: TableColumn[], rows: TableRow[]): number[] {
   const sample = rows.slice(0, 50);
+  const all = tableDigits(columns, rows, (t) => NUMERIC.has(t));
   return columns.map((c) => {
     // 按显示出来的样子量（0.633702 显示成 0.63、137.2 显示成 ¥137.20）
-    const digits = NUMERIC.has(c.type) ? columnDigits(sample.map((r) => r[c.key]), c.type, c.unit) : undefined;
+    const digits = all.get(c.key);
     const cells = sample.map((r) => textWidth(NUMERIC.has(c.type) ? formatCell(r[c.key], c.type, c.unit, digits) : r[c.key])).sort((a, b) => b - a);
     const body = cells[1] ?? cells[0] ?? 0;
     const head = textWidth(c.label);
@@ -123,7 +124,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
   const gapOf = (i: number, key: string) => cellGaps[`data/rows/${i}/${key}`] ?? gapOfRow(rows[i], gaps);
   const columns = useMemo(() => shownColumns(columnsOverride ?? card.data.columns, rows), [columnsOverride, card.data.columns, rows]);
   // 一列数字统一小数位（12.50 / 51.65，18.9% / 16.0%）
-  const digits = useMemo(() => new Map(columns.filter((c) => NUMERIC.has(c.type)).map((c) => [c.key, columnDigits(rows.map((r) => r[c.key]), c.type, c.unit)])), [columns, rows]);
+  const digits = useMemo(() => tableDigits(columns, rows, (t) => NUMERIC.has(t)), [columns, rows]);
   const select = readOnly ? "none" : (card.data.select ?? "none");
   const ids = useMemo(() => cardItems({ ...card, type: "table" } as typeof card).map((i) => i.id), [card]);
   const [ref, width] = useWidth<HTMLDivElement>();

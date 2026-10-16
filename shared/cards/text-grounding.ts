@@ -5,8 +5,12 @@
 // 误报率（真实复测 r1–r7 的全部 156 段回答）：标出 5 个不同的数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44，r7 q7 的差额 694.77）。
 // 纯函数：服务端运行保护（一次重写）与界面（回答下面的提醒行）共用。
 import { collectNumbers } from "./values.ts";
+import { clauses, labelMismatch, rowsOfCard, rowsOfResult, type LabelledRow, type LabelMismatch } from "./label-pairing.ts";
 
-export type UngroundedNumber = { raw: string; value: number; sentence: string };
+/** label：数在结果里有，但配错了这句话说的标签（星期几 / 日期 / 对象；真实复测 r9，shared/cards/label-pairing.ts） */
+export type UngroundedNumber = { raw: string; value: number; sentence: string; label?: LabelMismatch };
+/** 标签配对用：带标签的行（结果与卡片）与不分行的数（合计、分子分母、用户说的数、别的工具结果里的数） */
+export type LabelPool = { rows: readonly LabelledRow[]; free: readonly number[] };
 
 type Quantity = { raw: string; value: number; percent: boolean; decimals: number; approx: boolean };
 
@@ -103,7 +107,7 @@ function derived(q: Quantity, pool: readonly number[]): boolean {
  * 正文里明显没有出处的数：不在 pool（这一轮及之前的工具结果、用户说的话里的数）里，也不是由 headline（算出来的值、合计、分子分母、
  * 用户说的数——不含查询的明细行）里两个数简单换算得到。写明是往期对话里的数的句子不算。pool 为空（没取过数）时不判断。
  */
-export function ungroundedNumbers(text: string, pool: readonly number[], headline: readonly number[] = pool): UngroundedNumber[] {
+export function ungroundedNumbers(text: string, pool: readonly number[], headline: readonly number[] = pool, labels?: LabelPool): UngroundedNumber[] {
   if (!pool.length) return [];
   const uniq = [...new Set(pool.filter((x) => Number.isFinite(x)))];
   // 换算用的数：headline；出处池本身不大（≤ 80 个数）时全部都算——几个取到的数相除、相减是正常的简单换算（转化价值 ÷ 花费）。
@@ -114,7 +118,14 @@ export function ungroundedNumbers(text: string, pool: readonly number[], headlin
     // 写明是之前对话里的数（「10/15 那次对话里查到的」）：按出处说清楚了，不算
     if (/(那次|之前的?|以前的?|上次|往期)(对话|聊天|会话|查询)/.test(sentence)) continue;
     for (const q of quantities(sentence)) {
-      if (uniq.some((n) => matches(q, n))) continue;
+      if (uniq.some((n) => matches(q, n))) {
+        // 结果里有这个数：再看它和这句话提到的标签是不是同一行（「周五 … 1.97」而 1.97 是周二的数）
+        if (!labels?.rows.length || q.percent) continue;
+        const clause = clauses(sentence).find((c) => c.includes(q.raw)) ?? sentence;
+        const label = labelMismatch(q, sentence, clause, labels.rows, labels.free, (n) => matches(q, n));
+        if (label && !out.some((x) => x.raw === q.raw)) out.push({ raw: q.raw, value: q.value, sentence, label });
+        continue;
+      }
       if (derived(q, heads)) continue;
       if (!out.some((x) => x.raw === q.raw)) out.push({ raw: q.raw, value: q.value, sentence });
     }
@@ -156,9 +167,11 @@ export type PoolEntry = { role: "user" | "tool"; tool?: string; text?: string; v
 const NOT_SOURCES = new Set(["show_card", "set_task_title"]);
 
 /** 出处池：所有数（直接对照用）、headline 数（换算用：算出来的值、合计、分子分母，用户说的数）、有几个工具结果收了进来（0 = 没取过数，不判断） */
-export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; heads: number[]; tools: number } {
+export function numberPool(entries: readonly PoolEntry[]): NumberPool {
   const pool: number[] = [];
   const heads: number[] = [];
+  const rows: LabelledRow[] = [];
+  const free: number[] = [];
   let tools = 0;
   // 很大的工具结果（几 MB 的命令输出）：每条最多收这么多数——不用「...展开」往数组里塞（几十万个数会把调用栈撑爆、运行卡住）
   const take = (from: number[], into: number[]) => {
@@ -169,6 +182,12 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
       const got = collectNumbers(scrub(cap(e.text ?? "")));
       take(got, pool);
       take(got, heads);
+      take(got, free);
+      continue;
+    }
+    // 卡片的行只用来放行标签配对（卡片同一行有这个数就算对得上），不进出处池
+    if (e.tool === "show_card") {
+      for (const r of rowsOfCard(e.details).slice(0, POOL_ROWS)) rows.push(r);
       continue;
     }
     if (e.tool && NOT_SOURCES.has(e.tool)) continue;
@@ -178,19 +197,35 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
       const t = e.text.replace(/^\[step:[^\]]+\]\s*/, "");
       const j = t.indexOf("{");
       try {
-        v = j >= 0 ? JSON.parse(t.slice(j)) : t;
+        // 结果后面可能还接着运行保护补的一句（「（提醒：用户在用中文…）」）：只取到最后一个「}」为止，不然整段解析失败、各行的数收不进来
+        v = j >= 0 ? JSON.parse(t.slice(j, t.lastIndexOf("}") + 1)) : t;
       } catch {
         v = t;
       }
     }
-    take(collectNumbers(scrubDeep(v)), pool);
+    const all = collectNumbers(scrubDeep(v));
+    take(all, pool);
     take(headlineNumbers(v), heads);
+    // 带标签的行；不分行的数 = 这个结果里的数去掉各行的值（按个数去：别处碰巧也有同一个数时留着，宁可不判）
+    const rs = rowsOfResult(v).slice(0, POOL_ROWS);
+    for (const r of rs) rows.push(r);
+    const left = new Map<number, number>();
+    for (const r of rs) for (const x of r.values) left.set(x, (left.get(x) ?? 0) + 1);
+    for (let i = 0; i < all.length && i < POOL_PER_ENTRY; i++) {
+      const c = left.get(all[i]);
+      if (c) left.set(all[i], c - 1);
+      else free.push(all[i]);
+    }
     if (e.details !== undefined) take(collectNumbers(scrubDeep(e.details)), pool);
   }
-  return { pool, heads, tools };
+  return { pool, heads, tools, rows, free };
 }
+
+export type NumberPool = { pool: number[]; heads: number[]; tools: number; rows?: LabelledRow[]; free?: number[] };
 
 /** 每条出处最多收多少个数、每段文字最多看多长（真实业务结果远小于此；超大的命令输出只看开头） */
 const POOL_PER_ENTRY = 20_000;
+/** 每条出处最多收多少行带标签的行 */
+const POOL_ROWS = 2_000;
 const TEXT_MAX = 400_000;
 const cap = (s: string) => (s.length > TEXT_MAX ? s.slice(0, TEXT_MAX) : s);

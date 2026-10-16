@@ -104,14 +104,43 @@ export function relativePhrasesOf(text: string): string[] {
   const t = String(text ?? "").normalize("NFKC");
   const out: { at: number; p: string }[] = [];
   for (const m of t.matchAll(/(?:最近|过去|過去|近|直近)\s*(\d{1,3})\s*(?:天|日)|\b(?:last|past|previous)\s+(\d{1,3})\s+days?\b/gi)) out.push({ at: m.index ?? 0, p: `last_${m[1] ?? m[2]}_days` });
-  const add = (re: RegExp, p: string) => {
-    const m = re.exec(t);
-    if (m) out.push({ at: m.index, p });
+  // 上上周、上上个月先认（「上上周」里也有「上周」，认过的那段从文字里抹掉，免得再认成上周）
+  let rest = t;
+  const add = (re: RegExp, p: string, ...more: string[]) => {
+    const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+    for (const m of rest.matchAll(g)) {
+      for (const x of [p, ...more]) out.push({ at: m.index ?? 0, p: x });
+      rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice((m.index ?? 0) + m[0].length);
+    }
   };
+  add(/上上(个|一)?(周|星期|礼拜)|上上週|前一?周之前|\bweek before last\b|\btwo weeks ago\b|\b2 weeks ago\b|先々週|先先週|2週(間)?前/i, "week_before_last");
+  add(/上上(个)?月|\bmonth before last\b|\btwo months ago\b|\b2 months ago\b|先々月|先先月|2[かヶか]月前/i, "month_before_last");
+  // 「前两周 / 最近两周 / 两周」：可能是两个自然周（上上周 + 上周），也可能是滚动的 14 天，两种都试
+  add(/(?<![第每\d])(前|最近|过去|過去|近|上)?(两|2)\s*(个)?(周|星期|礼拜|週)(間)?(?!前)|\b(last|past|previous)\s+(two|2)\s+weeks\b|直近\s*2\s*週間?/i, "last_2_weeks", "last_14_days");
   add(/上一?(个)?(周|星期|礼拜)|上週|\blast week\b|\bprevious week\b|先週/i, "last_week");
   add(/本周|这周|這週|本星期|这个星期|这礼拜|\bthis week\b|今週/i, "this_week");
+  add(/上(个)?月|\blast month\b|\bprevious month\b|先月/i, "last_month");
   add(/本月|这个月|這個月|\bthis month\b|今月/i, "this_month");
   return [...new Set(out.sort((a, b) => a.at - b.at).map((x) => x.p))];
+}
+
+/** 用户说法 → 日期范围：预设之外还有上上周、上上个月、两个自然周（上上周 + 上周）；认不出返回 null */
+export function relativeRangeOf(p: string, tz: string, now = Date.now(), o: { weekStart?: WeekStart } = {}): DateRange | null {
+  try {
+    if (p === "week_before_last" || p === "last_2_weeks") {
+      const lw = resolvePeriod("last_week", tz, now, o);
+      const from = addDays(lw.from, -7);
+      return p === "week_before_last" ? { from, to: addDays(lw.to, -7) } : { from, to: lw.to };
+    }
+    if (p === "month_before_last") {
+      const lm = resolvePeriod("last_month", tz, now, o);
+      const end = addDays(lm.from, -1);
+      return { from: end.slice(0, 8) + "01", to: end };
+    }
+    return resolvePeriod(p as Period, tz, now, o);
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -41,8 +41,14 @@ const PERIOD_LABEL: Record<string, string> = {
   this_week: msg("本周"),
   last_week: msg("上周（自然周）"),
   this_month: msg("本月"),
+  last_month: msg("上个月"),
+  week_before_last: msg("上上周（自然周）"),
+  month_before_last: msg("上上个月"),
+  last_2_weeks: msg("最近两个自然周"),
 };
 export function periodLabel(arg: string, loc: Locale = locale()): string {
+  // 两段拼起来的（「上上周 + 上周」）：各自的说法用「 + 」连起来
+  if (arg.includes("+")) return arg.split("+").map((x) => periodLabel(x, loc)).join(" + ");
   if (PERIOD_LABEL[arg]) return translate(loc, PERIOD_LABEL[arg]);
   const n = /^last_(\d+)_days$/.exec(arg);
   return n ? translate(loc, msg("最近 {n} 天"), { n: n[1] }) : arg;

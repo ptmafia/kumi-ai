@@ -42,12 +42,12 @@ import { isInternalNotice, serverText } from "./serverText";
 import { InterruptedItem, NoticeLine, PublishFailedCard, ReconnectingLine, RuleNoteItem, RunErrorItem, SubagentReportItem } from "./Notices";
 import { publishFailureReason } from "./publishFailure";
 import { StepGroup } from "./Steps";
-import { WorkCard, workTitle } from "./WorkCard";
+import { WorkCard, WorkThinking, workTitle } from "./WorkCard";
 import { workLayout, type BodyItem } from "./workLayout";
 import { answerUngrounded, poolsByTurn, type NumberPool } from "./answerGrounding";
 import { Assumptions } from "./Assumptions";
 import { turnAssumptions, turnSteps } from "./assumptionView";
-import type { PendingApproval, Turn, TurnItem } from "./types";
+import type { PendingApproval, Step, Turn, TurnItem } from "./types";
 import { MessageBoundary } from "@/components/Boundary";
 // Turn 变量在这里惯用名 t，翻译函数改名 tr（静态检查同样认 tr）
 import { joinList, t as tr } from "@/lib/i18n";
@@ -334,6 +334,9 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
   // 工作卡片（workLayout.ts）：最终回答之前的过程话与工具步骤合成一张卡片；正文按 layout.body 的顺序渲染
   const layout = useMemo(() => workLayout(t, v.ended), [t, v.ended]);
   const work = layout.card;
+  // 按先后分的段（workLayout「分段」）：多段时每段的标题是这段做了什么、用时是这段的；活动、计时、运行详情只给最后一段
+  const segments = layout.segments;
+  const multi = segments.length > 1 || !!layout.pending;
   // 最终回答的最后一段：操作行（时间、复制、存到资产库、重新生成、加入评估集）只挂在它上面，一轮一次
   const lastTextId = layout.answerIds.at(-1);
   // 「我替你做了这些选择」（feat/trust-explain）：这一轮 compute_metric / resolve_entity 替用户做的选择，放在最终回答（没有文字时第一张卡片）上面；
@@ -382,25 +385,57 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
     ...(v.canAsk ? { ask: cb.ask } : {}),
     ...(v.askBlocked ? { askBlocked: v.askBlocked } : {}),
   };
+  const cardView = (s: Step, details: CardDetails) => {
+    const review = v.reviews?.get(s.id);
+    return (
+      <CardView
+        details={details}
+        onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
+        onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
+        saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
+        // 同一张卡片同时只有一张进行中的评审单
+        onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
+      />
+    );
+  };
   // 步骤组在这一轮结束、或者后面已经有内容（开始出文字、卡片）时收起
   const settledAt = (id: string) => !t.running || t.items.findIndex((x) => x.id === id) < t.items.length - 1;
   const renderItem = (i: BodyItem) => {
     switch (i.type) {
-      case "work":
+      case "work": {
+        const seg = segments[i.segment];
+        const last = i.segment === segments.length - 1;
         return (
           <WorkCard
             key={i.id}
-            card={work!}
+            card={seg}
             task={t.task}
             who={who}
-            durationMs={v.durationMs}
-            activity={v.activity}
-            liveStartedAt={v.liveStartedAt}
-            liveWaitedMs={v.liveWaitedMs}
-            liveWaitingSince={v.liveWaitingSince}
-            notes={internalNotes.length ? internalNotes : undefined}
+            summary={multi ? seg.summary : undefined}
+            durationMs={multi ? (seg.durationMs ?? null) : v.durationMs}
+            activity={last ? v.activity : null}
+            liveStartedAt={last ? v.liveStartedAt : null}
+            liveWaitedMs={last ? v.liveWaitedMs : 0}
+            liveWaitingSince={last ? v.liveWaitingSince : null}
+            notes={last && internalNotes.length ? internalNotes : undefined}
           />
         );
+      }
+      case "superseded": {
+        // 被同一张卡片替换掉的几张：一条「已被下面的卡片取代」，点开是每一张（不删除，审计要看得到）
+        const titles = [...new Set(i.cards.map((c) => cardDetailsOf(c.step)?.card.title ?? ""))];
+        return (
+          <div key={i.id} data-step-ids={i.cards.map((c) => c.step.id).join(" ")}>
+            <SupersededCard title={titles.length === 1 ? titles[0] : ""} count={i.cards.length}>
+              {i.cards.map((c) => (
+                <div key={c.id} data-step-id={c.step.id}>
+                  {cardView(c.step, cardDetailsOf(c.step)!)}
+                </div>
+              ))}
+            </SupersededCard>
+          </div>
+        );
+      }
       case "step_outputs":
         // 收进卡片的步骤产出的资产、预览、集成卡片：留在正文原来的位置
         return <Fragment key={i.id}>{stepCards(i.steps, stepEnv)}</Fragment>;
@@ -431,16 +466,7 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
         // 出错或被停止：按普通步骤显示（失败原因在步骤里）
         if (!details) return <StepGroup key={i.id} steps={[s]} settled={settledAt(i.id)} />;
         const review = v.reviews?.get(s.id);
-        const view = (
-          <CardView
-            details={details}
-            onAction={canEdit && cb.cardAction ? (actionId, state) => cb.cardAction!(s.id, actionId, state) : undefined}
-            onSave={cb.saveMessage && s.resultEntryId ? (name) => cb.saveMessage!(s.resultEntryId!, name) : undefined}
-            saved={!!(s.resultEntryId && v.savedMessages?.has(s.resultEntryId))}
-            // 同一张卡片同时只有一张进行中的评审单
-            onRequestReview={canEdit && cb.requestReview && review?.status !== "open" ? () => cb.requestReview!(s.id, details.card.title) : undefined}
-          />
-        );
+        const view = cardView(s, details);
         return (
           <div key={i.id} data-step-id={s.id}>
             {i.superseded ? <SupersededCard title={details.card.title}>{view}</SupersededCard> : view}
@@ -595,9 +621,11 @@ const TurnView = memo(function TurnView(v: TurnViewProps) {
           {/* 运行保护的提示排在停止原因前面（发生的先后），没有停止原因时排在最后 */}
           {i.id === "last-run-notice" && guardLines}
           {i.id === assumeAt && <Assumptions items={assumptions} onAsk={assumeAsk} />}
-          <MessageBoundary raw={i.type === "work" ? workTitle(work!, t.task, who) : i.type === "step_outputs" ? "" : rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
+          <MessageBoundary raw={i.type === "work" ? workTitle(segments[i.segment], t.task, who) : i.type === "step_outputs" || i.type === "superseded" ? "" : rawTextOf(i)}>{renderItem(i)}</MessageBoundary>
         </Fragment>
       ))}
+      {/* 卡片刚出来、下一段还没开始：在想下一步写在卡片下面（不回到上面那段里） */}
+      {layout.pending && v.activity && (v.activity.kind === "think" || v.activity.kind === "reason" || v.activity.kind === "prepare") && <WorkThinking activity={v.activity} />}
       {!layout.body.some((i) => i.id === "last-run-notice") && guardLines}
       {/* 运行结束时仍没发布成功（最后一次发布失败）：最终回答后面一条轻量说明 + 让 Kumi 再试一次；中途失败不出现 */}
       {layout.unresolved.slice(-1).map((s) => (

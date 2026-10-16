@@ -625,6 +625,9 @@ const dict: Record<string, string> = {
   "允许构建命令": "Allow build commands",
   // 工作卡片（WorkCard.tsx）
   "第 {n} 步": "Step {n}",
+  "跳到这一步": "Jump to this step",
+  "正在做：{what}。跳到这一步": "Working on: {what}. Jump to this step",
+  "{items} 等": "{items}, and more",
   "正在处理": "Working on it",
   // 任务标题的兜底（autoTask.ts）
   "正在修「{name}」": "Fixing \"{name}\"",

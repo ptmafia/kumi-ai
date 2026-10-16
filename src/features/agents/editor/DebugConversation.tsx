@@ -6,7 +6,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LiveHint, RunAnnouncer, RunStatusBar, lastTurnSteps, runStatusCounts } from "@/features/conversation/RunStatus";
-import { liveWorkStatus } from "@/features/conversation/WorkCard";
+import { LiveAnnounceContext, liveWorkStatus } from "@/features/conversation/WorkCard";
+import { LiveStripSlot } from "@/features/conversation/LiveStrip";
 import { ArtifactSplit, type OpenArtifact } from "@/features/conversation/ArtifactSplit";
 import { Composer } from "@/features/conversation/Composer";
 import { SaveArtifactDialog } from "@/features/conversation/SaveArtifactDialog";
@@ -58,6 +59,8 @@ export function DebugConversation({
   const [savingArtifact, setSavingArtifact] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+  // 底部「正在做」细条在显示：取数进度由它播，工作卡片里不重复播（LiveStrip.tsx）
+  const [stripShown, setStripShown] = useState(false);
   // 稳定引用：资产浮层的 Esc 监听不随每个流式 token 重新注册（与 ConversationPage 的 M9 相同）
   const closeArtifact = useCallback(() => setOpen(null), []);
   const { atBottom, scrollToBottom } = useStickToBottom(scrollEl);
@@ -128,13 +131,16 @@ export function DebugConversation({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div ref={setScrollEl} className="relative min-h-0 flex-1 overflow-y-auto">
+        <LiveAnnounceContext.Provider value={stripShown}>
         <Transcript variant="panel" {...c.transcript}
             // 调试窄栏不发起评审（评审单要写回真实会话）
             onRequestReview={undefined} activeArtifact={open?.url ?? open?.content} onOpenArtifact={setOpen} />
+        </LiveAnnounceContext.Provider>
       </div>
       <div className="relative shrink-0 px-4 pb-3">
         <RunAnnouncer activity={c.transcript.liveRun?.activity ?? null} agentName={c.agent?.name ?? ""} finished={c.finishedAnnouncement} />
         <LiveHint activity={c.transcript.liveRun?.activity ?? null} />
+        <LiveStripSlot turns={c.transcript.turns} scrollRoot={scrollEl} since={c.transcript.liveRun?.activity?.since ?? null} onShown={setStripShown} />
         <Composer
           {...c.composer}
           // 运行状态在输入框底栏（运行中 · 总时长 · N 个失败 · N 项等你处理；查看者处理不了确认，不显示）

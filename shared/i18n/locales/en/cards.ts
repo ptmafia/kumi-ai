@@ -154,6 +154,8 @@ const dict: Record<string, string> = {
   "多版文案怎么让你挑、什么时候请同事评审、评审意见回来后怎么改。": "How to let you choose between versions, when to ask colleagues for a review, and how to revise after feedback.",
   "chart::其他": "Other",
   "「{title}」已被下面的卡片取代": "\"{title}\" was replaced by the card below",
+  "「{title}」之前的 {n} 张已被下面的卡片取代": "\"{title}\": {n} earlier versions were replaced by the card below",
+  "之前的 {n} 张卡片已被下面的卡片取代": "{n} earlier cards were replaced by the card below",
   "来自 MCP 服务「{name}」": "From MCP server \"{name}\"",
   "这次必须由你确认：{note}": "You must confirm this one: {note}",
   "关联（{link}）1 个对象：{list}": "Link ({link}) 1 object: {list}",

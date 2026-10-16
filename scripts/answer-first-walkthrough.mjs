@@ -110,6 +110,16 @@ function decide(j) {
     const n = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
     return say(`昨天（${r.period?.from}）Meta 广告花了 ${n} CNY（花费 · 平台口径 v1，默认口径；平台数据可能还在更新）。`);
   }
+  // A7：确认卡过期——再建一个集成（出确认卡，不点，等它过期）；「重新提交」时再出一张
+  if (/再建一个测试集成|重新提交/.test(user)) {
+    if (!tools.includes("save_integration") && !has("start_build")) return call("start_build", { kind: "integration" });
+    if (!has("save_integration")) {
+      const { status: _s, ...def } = META.data;
+      return call("save_integration", { name: "Meta 测试", ...def, slug: "meta-ads-test" });
+    }
+    const r = String(resultOf("save_integration") ?? "");
+    return say(/审批超时未处理/.test(r) ? "确认已过期，刚才的内容还没保存。要的话说一声，我重新提交，会再出一张确认卡。" : "建好了。");
+  }
   return say("好的。");
 }
 const model = createHttp((req, res) => {
@@ -308,7 +318,9 @@ try {
       },
       { method, path, body, ws },
     );
+  let firstWs = null;
   await step("A6 多个广告账户：首屏让人选一次（一次点选就生成），三语截图", async () => {
+    firstWs = await page.evaluate(() => localStorage.getItem("kumi-workspace"));
     fake.meta.accounts = [
       { id: FAKE_IDS.metaAccount, account_id: FAKE_IDS.metaAccount.slice(4), name: "国内投放", currency: "CNY", timezone_name: TZ, account_status: 1 },
       { id: "act_2002", account_id: "2002", name: "日本投放", currency: "JPY", timezone_name: "Asia/Tokyo", account_status: 1 },
@@ -349,6 +361,34 @@ try {
       }
     }
     await api("PATCH", "/auth/locale", { locale: "zh" });
+  });
+  // ---------------------------------------------------------------- A7 确认卡过期：卡片当场换成「已过期、没有执行」+「重新发起」
+  await step("A7 确认卡过期不静默：卡片换成已过期、可重新发起", async () => {
+    await page.evaluate((ws) => (ws ? localStorage.setItem("kumi-workspace", ws) : localStorage.removeItem("kumi-workspace")), firstWs);
+    await page.goto(base + "/#/");
+    await page.reload();
+    await page.locator("[data-composer-root]").waitFor({ timeout: 20000 });
+    await page.waitForLoadState("networkidle").catch(() => {});
+    const view = await api("GET", "/settings/assistant");
+    const put = await api("PUT", "/settings/assistant", { permissions: { limits: { approvalTimeoutSeconds: 30 } }, baseVersion: view.body?.settings?.version });
+    if (put.status >= 300) throw new Error("改确认时限失败：" + JSON.stringify(put.body).slice(0, 200));
+    await page.reload();
+    await page.locator("[data-composer-root]").waitFor({ timeout: 20000 });
+    await composer().fill("再建一个测试集成");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/#\/c\//, { timeout: 20000 });
+    await page.locator("[data-approval-allow]").first().waitFor({ timeout: 30000 });
+    await shot("A7-确认卡-带过期时间");
+    await page.locator("[data-approval-expired]").first().waitFor({ timeout: 60000 });
+    check((await page.locator("[data-approval-allow]").count()) === 0, "过期后不再有能点的「允许」");
+    const txt = await page.locator("[data-approval-expired]").first().innerText();
+    check(/确认已过期/.test(txt) && !/评审通过/.test(txt), `过期卡片：${txt.replace(/\s+/g, " ")}`);
+    await page.getByText(/确认已过期，刚才的内容还没保存/).first().waitFor({ timeout: 30000 });
+    await shot("A7-确认卡已过期");
+    await page.locator("[data-approval-resubmit]").first().click();
+    await page.locator("[data-approval-allow]").first().waitFor({ timeout: 30000 });
+    check(true, "「重新发起」后又出了一张确认卡");
+    await shot("A7-重新发起后");
   });
 } finally {
   const firstAt = timing.firstNumberChat ?? timing.firstNumberHome;

@@ -56,6 +56,7 @@ try {
   const row = page.locator('[data-ontology-template-platform="ptengine"]');
 
   const open = async (lang, template) => {
+    if (!page.url().startsWith(base)) await page.goto(base + "/");
     await page.evaluate(async (l) => {
       await fetch("/api/auth/locale", { method: "PATCH", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ locale: l }) });
       localStorage.setItem("kumi-locale", l);
@@ -101,6 +102,7 @@ try {
 
   // S1：没有 MCP 连接
   for (const lang of ["zh", "en", "ja"]) await capture(lang, "S1-没有集成");
+  await page.setViewportSize({ width: 1280, height: 800 });
   await open("zh", "b2b");
   if ((await status()) !== "missing_integration") errors.push(`[S1] 状态 ${await status()}`);
   if (!(await row.locator('[data-ontology-next="build_mcp"]').count())) errors.push("[S1] 没有「交给 Kumi 接入」");
@@ -114,6 +116,7 @@ try {
   const mcp = await api("POST", "/resources", { kind: "mcp", name: "Ptengine", data: { url: pt.url, transport: "streamable-http", auth: "none", headers: {}, enabledTools: [], approval: false } });
   await api("POST", `/mcp/${mcp.id}/discover`);
   for (const lang of ["zh", "en", "ja"]) await capture(lang, "S2-缺设置");
+  await page.setViewportSize({ width: 1280, height: 800 });
   await open("zh", "b2b");
   if ((await status()) !== "missing_settings") errors.push(`[S2] 状态 ${await status()}`);
   await row.locator('[data-ontology-setting-pick="ptengine_profile_id"]').click();

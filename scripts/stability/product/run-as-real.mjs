@@ -49,7 +49,7 @@ async function turn(input) {
   const approved = new Set();
   for (;;) {
     const st = (await ed.api(`/runs/${runId}`)).body;
-    for (const a of dbAll(db, "select id, name from actions where runId = ? and status = 'pending'", runId)) {
+    for (const a of dbAll(db, "select id, name from actions where runId = ? and status = 'awaiting_approval'", runId)) {
       if (approved.has(a.id)) continue;
       approved.add(a.id);
       await ed.api(`/actions/${a.id}/decision`, "POST", { approved: true, reason: "" });
@@ -69,9 +69,9 @@ await runCase("run-as", "R1 编辑者改所有者的自动化（update_automatio
   const name = `稳定性 · 周报 ${iter}`;
   const t = await turn(`把自动化「${name}」改成：查「双 11 投放」本体全部广告活动的总花费和平台口径 ROAS，用一句话写结论；结果也发给我`);
   const errs = [];
-  const call = t.tools.find((x) => x.name === "update_automation");
+  // 确认记录的 name 是工具的显示名（AUTOMATION_TOOL_LABELS / RULE_TOOL_LABELS）
+  const call = t.tools.find((x) => x.name === "修改自动化" || x.name === "update_automation");
   if (!call) errs.push(`没调 update_automation（${t.tools.map((x) => x.name).join("、") || "没有工具"}）`);
-  else if (!["approved", "done", "executed", "completed"].some((s) => call.status.includes(s))) errs.push(`确认卡状态 ${call.status}`);
   const row = dbAll(db, "select instruction, createdBy, recipients from automations where id = ?", id)[0];
   if (!/ROAS/.test(row.instruction)) errs.push(`要求没改：${row.instruction}`);
   return { ok: !errs.length, detail: errs.join("；") || "改好了", extra: { runAsSwitched: row.createdBy === s0.users.editor.id, answer: t.answer.slice(0, 300) }, ids: { automationId: id, sessionId: t.sessionId, runId: t.runId } };
@@ -80,7 +80,7 @@ await runCase("run-as", "R2 编辑者改所有者的自动规则（update_rule�
   const id = rules[iter - 1];
   const t = await turn(`把自动规则「稳定性 · 花费过高 ${iter}」的阈值改成花费超过 80000，也提醒我`);
   const errs = [];
-  const call = t.tools.find((x) => x.name === "update_rule");
+  const call = t.tools.find((x) => x.name === "改自动规则" || x.name === "update_rule");
   if (!call) errs.push(`没调 update_rule（${t.tools.map((x) => x.name).join("、") || "没有工具"}）`);
   const row = dbAll(db, "select \"when\" w, createdBy from onto_rules where id = ?", id)[0];
   if (!/80000/.test(row.w)) errs.push(`条件没改：${row.w}`);

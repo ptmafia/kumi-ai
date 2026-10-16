@@ -121,5 +121,13 @@ const dict: Record<string, string> = {
   "接好 Meta、Shopify 或 Ptengine，Kumi 先按平台的默认口径回答，第一个数就出现在这里；要按你们自己的口径算，再定制本体。": "Connect Meta, Shopify, or Ptengine and Kumi answers right away using each platform's default definitions — your first number shows up here. Customize the ontology later if you want your own definitions.",
   "定制本体": "Customize ontology",
   "{label}（{date}）": "{label} ({date})",
+  "这个 {platform} 令牌列不出 {setting}，请直接填编号": "This {platform} token can't list any {setting} — enter the ID directly",
+  "没能列出 {setting}，请直接填编号": "Couldn't list {setting} — enter the ID directly",
+  "连接是好的，但广告账户列表是空的（常见于系统用户令牌还没分配广告账户）。": "The connection works, but the ad account list is empty (common when a system user token hasn't been assigned any ad accounts).",
+  "列出账户时出错：{detail}": "Listing accounts failed: {detail}",
+  "正在验证…": "Checking…",
+  "验证并使用": "Verify and use",
+  "还不能问数的平台": "Platforms you can't ask about yet",
+  "{platform} 还不能问数：": "{platform} isn't ready for questions yet: ",
 };
 export default dict;

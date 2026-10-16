@@ -8,7 +8,20 @@ import type { DateRange } from "./time.ts";
 /** 从平台里选设置的一个候选（同 server/ontology/templates/apply.ts SettingOption） */
 export type AnswerFirstOption = { value: string; label: string; also?: Record<string, string> };
 
-export type AnswerFirstChoice = { key: string; platform: StandardPlatform; label: string; title: string; options: AnswerFirstOption[] };
+/**
+ * 要人定的一项设置：options 有多个时点一个；列不出候选时（manual）直接填，填好后服务端先只读试调用验证再用。
+ * manual.reason：empty = 列表是空的（令牌没分配账户），unavailable = 列表取不到（error 是原因）；manual.error：上次填的没通过（格式 / 试调用）
+ */
+export type AnswerFirstChoice = {
+  key: string;
+  platform: StandardPlatform;
+  label: string;
+  title: string;
+  options: AnswerFirstOption[];
+  manual?: { reason: "empty" | "unavailable"; example: string; pattern: string; help: string; detail?: string; error?: string; value?: string };
+};
+/** 生成不了的原因（不悄悄吞掉）：哪个平台、卡在哪里、下一步（去连接 / 去集成页 / 去填设置） */
+export type AnswerFirstBlock = { platform: StandardPlatform; label: string; message: string; next?: { kind: "connect" | "integration" | "settings"; integrationId?: string; setting?: string } };
 export type BasisDecision = { id: string; text: string };
 export type FirstAnswer = {
   metric: string;
@@ -31,9 +44,10 @@ export type FirstAnswer = {
  * - no_platform：还没有接好的、有数据包的平台；ready：有接好的平台、还没生成（带 ensure 再调一次就生成）；
  * - choose：要先选一个（多个广告账户 / 站点）；
  * - waiting：能用但调用者不能发布公共本体（等能发布的人来打开一次）；
+ * - blocked：有平台接了、但生成不了（没连上、集成还是草稿、缺设置、发布检查没过……），blocked 写明卡在哪里、要做什么；
  * - default：默认本体已生效、口径还没确认；confirmed：确认过。
  */
-export type AnswerFirstStateName = "unavailable" | "custom" | "building" | "no_platform" | "ready" | "choose" | "waiting" | "default" | "confirmed";
+export type AnswerFirstStateName = "unavailable" | "custom" | "building" | "no_platform" | "ready" | "choose" | "waiting" | "blocked" | "default" | "confirmed";
 export type AnswerFirstState = {
   state: AnswerFirstStateName;
   /** 能发布公共本体（能确认口径、能触发生成） */
@@ -41,6 +55,8 @@ export type AnswerFirstState = {
   /** 默认本体里的平台（显示名） */
   platforms: { platform: StandardPlatform; label: string }[];
   choices?: AnswerFirstChoice[];
+  /** 生成不了的平台与原因（choose / blocked / default 时都可能有：别的平台已经生成了，这个还卡着） */
+  blocked?: AnswerFirstBlock[];
   /** 需要人定的口径（确认提示上列出） */
   decisions?: BasisDecision[];
   answer?: FirstAnswer | null;

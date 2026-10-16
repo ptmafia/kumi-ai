@@ -1,11 +1,13 @@
 // 先答后建的真实首次旅程（feat/ux-answer-first；docs/ARCHITECTURE.md「默认本体」）：生产构建 + 随机端口 + 全新数据目录 + KUMI_SKIP_DOTENV=1
 // （不碰 3008、不读 .env）+ 按 Kumi 工具回话的假模型 + 假 Meta（tests/helpers/fake-ad-platforms.ts）。从注册开始，全程走界面：
 //   A1 注册（第一个账号）；A2 接模型（设置 → 模型连接，填地址、模型 ID、API Key）；
-//   A3 首页直接问「昨天 Meta 广告花了多少？」——还没接 Meta：Kumi 不先问要不要接，直接在对话里开始接（start_build 接入数据）→ 集成确认卡「允许」；
-//   A4 卡片「去连接」→ 抽屉里填访问令牌、保存 → 发布 → 接好后自动回到对话 → 卡片替用户说「接好了」→ 服务端已按 Meta 数据包的默认口径
-//      生成并发布公共本体 → Kumi 用它把「昨天花了多少」答完（出处「默认口径」）；
+//   A3 首页直接问「昨天 Meta 广告花了多少？」——还没接 Meta（真实复测 r11 B）：服务端确定地发起接入（不问模型，不会反问「走哪条」）→
+//      集成确认卡「允许」→ 一段固定说明（去连接填令牌；上传表格只是次要的一句）；
+//   A4 卡片「去连接」→ 抽屉里填访问令牌、保存 → 发布 → 接好后自动回到对话 → 令牌列不出广告账户（r11 A）：卡片上出卡点填编号 →
+//      试调用验证通过 → 按 Meta 数据包的默认口径生成公共本体 → 卡片替用户说「接好了」→ Kumi 把「昨天花了多少」答完（出处「默认口径」）；
 //   A5 回首页：第一个数卡（昨天花费）+ 接着问 + 口径提示（看看 / 确认）→ 点「确认」→ 提示收起；
-//   A6 多个广告账户：另一个工作空间里首屏让人选一次（一次点选就生成）。
+//   A6 多个广告账户：另一个工作空间里首屏让人选一次（一次点选就生成）；
+//   A8 复制来的 Meta 集成、令牌列不出广告账户（r11 A 的空间）：首页出卡点 → 填错的编号试调用没通过、写明原因 → 填对的 → 马上出第一个数。
 // 记录：从打开注册页到第一个真实的数出现的用时、每一次「人要动手」（卡点 / 确认 / 多余），420 与 1280 两种宽度截图，中英日三语看首页那一屏。
 // 用法：npm run build && node --import tsx scripts/answer-first-walkthrough.mjs（环境变量：CHROME_PATH、WALK_OUT；WALK_FAIL_FAST=1 第一个失败就停）
 import { spawn } from "node:child_process";
@@ -51,6 +53,8 @@ for (let d = 10; d >= 0; d--) {
 const yesterday = ymd(Date.now() - 86_400_000);
 const yesterdaySpend = fake.meta.insights.filter((r) => r.date_start === yesterday).reduce((a, r) => a + Number(r.spend), 0);
 const META = fake.integrations().meta;
+// 真实复测 r11：这个令牌列不出广告账户（/me/adaccounts 返回空列表）
+fake.meta.accounts = [];
 
 // ---------------------------------------------------------------- 假模型（OpenAI 兼容，按 Kumi 的工具回话）
 const textOf = (m) => stripReminder(typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((b) => b?.text ?? "").join("") : "");
@@ -203,6 +207,14 @@ try {
     }
   };
   const composer = () => page.locator("[data-composer-root] textarea").first();
+  const papi = (method, path, body) =>
+    page.evaluate(
+      async ({ method, path, body }) => {
+        const r = await fetch("/api" + path, { method, credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": localStorage.getItem("kumi-workspace") || "" }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      },
+      { method, path, body },
+    );
 
   // ---------------------------------------------------------------- A1 注册
   timing.start = Date.now();
@@ -257,7 +269,18 @@ try {
     act("确认", "集成确认卡「允许」（建集成是写操作）");
     await allow.click();
     await page.getByRole("button", { name: "去连接" }).first().waitFor({ timeout: 30000 });
+    await page.getByText(/建好了，只差你来做一步/).first().waitFor({ timeout: 30000 });
+    const body = await page.locator("main").innerText();
+    check(!/哪条|二选一|要不要/.test(body), "没有反问「走哪条」");
+    check(/上传表格/.test(body), "上传表格只作为次要的一句");
+    check(trace.filter((x) => /昨天 Meta 广告花了多少/.test(x)).length === 0 || !modelTexts.some((x) => /两条路|哪条/.test(x)), "这一轮没问模型");
     await shot("A3-去连接");
+    // 测试环境：标准集成的地址是 graph.facebook.com，换到假平台（不算人动手，等同真实网络）
+    const list = await papi("GET", "/resources?kind=integration");
+    const integ = (list.body ?? []).find((x) => x.name === "Meta 广告");
+    const full = (await papi("GET", `/resources/${integ.id}`)).body;
+    const put = await papi("PUT", `/resources/${integ.id}`, { kind: "integration", name: full.name, data: { ...full.data, baseUrl: META.data.baseUrl } });
+    if (put.status >= 300) throw new Error("换假平台地址失败：" + JSON.stringify(put.body).slice(0, 200));
   });
 
   // ---------------------------------------------------------------- A4 连接 → 发布 → 自动回到对话 → 接着答
@@ -274,9 +297,16 @@ try {
     act("确认", "发布集成（让 Kumi 能用它）");
     await page.getByRole("button", { name: "发布", exact: true }).first().click();
     await page.locator('[role="alertdialog"], [role="dialog"]').last().getByRole("button", { name: "发布", exact: true }).click();
-    // 接好后自动回到对话（不用点「回到对话」），卡片替用户说「接好了」
+    // 接好后自动回到对话（不用点「回到对话」）；令牌列不出广告账户：卡片上出卡点填编号
     await page.waitForURL((u) => u.hash === chatHash, { timeout: 20000 });
-    await page.getByText(/接好了，请接着把刚才的问题答完/).first().waitFor({ timeout: 20000 });
+    const manual = page.locator("[data-answer-first-manual-input]").first();
+    await manual.waitFor({ timeout: 30000 });
+    check(/列不出/.test(await page.locator("[data-answer-first-manual]").first().innerText()), "卡点写明令牌列不出广告账户");
+    await shot("A4-对话里填账户编号");
+    await manual.fill(FAKE_IDS.metaAccount);
+    act("卡点", "填广告账户编号（令牌列不出账户，只有人知道用哪个）");
+    await page.locator("[data-answer-first-manual-submit]").first().click();
+    await page.getByText(/接好了，请接着把刚才的问题答完/).first().waitFor({ timeout: 30000 });
     await page.getByText(/昨天（.*）Meta 广告花了/).first().waitFor({ timeout: 60000 });
     timing.firstNumberChat = Date.now();
     const body = await page.locator("main").innerText();
@@ -389,6 +419,41 @@ try {
     await page.locator("[data-approval-allow]").first().waitFor({ timeout: 30000 });
     check(true, "「重新发起」后又出了一张确认卡");
     await shot("A7-重新发起后");
+  });
+  // ---------------------------------------------------------------- A8 复制来的 Meta 集成、列不出广告账户（r11 A）
+  await step("A8 复制来的集成列不出账户：首页卡点填编号，错的写明原因，对的马上出数", async () => {
+    fake.meta.accounts = [];
+    const w = await papi("POST", "/workspaces", { name: "[走查] 先答后建 r11" });
+    const ws = w.body?.id ?? w.body?.workspace?.id;
+    const r = await page.evaluate(
+      async ({ ws, data, secret }) => (await fetch("/api/resources", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-workspace-id": ws }, body: JSON.stringify({ kind: "integration", name: "Meta", data, secret }) })).status,
+      { ws, data: { ...META.data, slug: "meta-ads-walkthrough8" }, secret: META.secret },
+    );
+    if (r >= 300) throw new Error("建集成失败 " + r);
+    await page.evaluate((ws) => localStorage.setItem("kumi-workspace", ws), ws);
+    await page.goto(base + "/#/");
+    await page.reload();
+    const manual = page.locator("[data-answer-first-manual-input]").first();
+    await manual.waitFor({ timeout: 30000 });
+    check((await page.locator("[data-home-onboarding]").count()) === 0, "不再停在「接上平台，马上就能问」");
+    await shot("A8-首页卡点填编号");
+    await manual.fill("act_99999");
+    act("卡点", "填广告账户编号（填错了一次）");
+    await page.locator("[data-answer-first-manual-submit]").first().click();
+    await page.getByText(/试调用没通过/).first().waitFor({ timeout: 30000 });
+    await shot("A8-编号没通过验证");
+    await manual.fill(FAKE_IDS.metaAccount.slice(4));
+    act("卡点", "改成正确的编号（只写数字）");
+    await page.locator("[data-answer-first-manual-submit]").first().click();
+    await page.locator("[data-first-answer]").first().waitFor({ timeout: 30000 });
+    await shot("A8-马上出第一个数");
+    for (const lang of ["en", "ja"]) {
+      await papi("PATCH", "/auth/locale", { locale: lang });
+      await page.reload();
+      await page.locator("[data-answer-first]").first().waitFor({ timeout: 30000 });
+      await shot(`A8-${lang}-第一个数`);
+    }
+    await papi("PATCH", "/auth/locale", { locale: "zh" });
   });
 } finally {
   const firstAt = timing.firstNumberChat ?? timing.firstNumberHome;

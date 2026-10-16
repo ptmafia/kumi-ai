@@ -2947,5 +2947,13 @@ const dict: Record<string, string> = {
   "audit::按数据包的默认口径生成本体": "Generated the ontology from data pack defaults",
   "audit::确认默认口径": "Confirmed the default definitions",
   "默认口径": "Default definition",
+  "格式不对：要写成 {example} 这样": "Wrong format: it should look like {example}",
+  "还没有能用的 {platform} 集成": "There's no usable {platform} integration yet",
+  "用「{value}」试调用没通过（平台返回 {status}{detail}）：请核对编号，并确认这个令牌能访问这个账户": "The test call with “{value}” failed (the platform returned {status}{detail}). Check the ID and make sure this token can access that account.",
+  "用「{value}」试调用没通过：{error}": "The test call with “{value}” failed: {error}",
+  "{platform} 还要填「{setting}」：{help}": "{platform} still needs “{setting}”: {help}",
+  "{platform} 列不出可选的「{setting}」，请在本体设置里填写": "{platform} couldn't list any “{setting}” to choose from. Fill it in under ontology settings.",
+  "按默认口径生成本体没通过检查：{why}": "Setting up the ontology from the defaults didn't pass the checks: {why}",
+  "在 Meta 广告管理工具（Ads Manager）左上角的账户名下面，或网址里的 act= 后面；只写数字也行，会自动补上 act_。用系统用户令牌时，要先在 Business Manager 里把这个广告账户分配给系统用户。": "Find it under the account name at the top left of Meta Ads Manager, or after act= in the URL. Digits only are fine — act_ is added for you. With a system user token, first assign this ad account to the system user in Business Manager.",
 };
 export default dict;

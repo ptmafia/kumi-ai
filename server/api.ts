@@ -705,6 +705,7 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const { completeIntegrationAuth, integrationCapabilitiesOf } = await import("./integrations/oauth");
         const done = await completeIntegrationAuth(entry, code);
         await audit(done.ctx, "integration.authorize.complete", done.integration.id, { scope: done.scope });
+        await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(done.ctx, done.integration.id, lang)).catch(() => null);
         platformConnected(done.ctx, lang, done.integration.id);
         const capabilities = integrationCapabilitiesOf(lang, done.integration);
         return sendOAuthPage(res, 200, {
@@ -1420,8 +1421,10 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
         const b = parse(z.object({ scope: scopeSchema, credentials: z.unknown() }), await json(req, 100_000));
         const out = await setCredential(ctx, parts[1], b.scope, b.credentials as any);
         await audit(ctx, "integration.credentials.set", parts[1], { scope: b.scope });
+        // 对话里按标准接入的只读集成：填好凭据、试调用通过就自动发布（server/integrations/auto-publish.ts；r12 不再多点一次「发布」）
+        const auto = await import("./integrations/auto-publish").then((m) => m.autoPublishConnected(ctx, parts[1], requestLocale(req))).catch(() => null);
         platformConnected(ctx, requestLocale(req), parts[1]);
-        return send(res, out);
+        return send(res, { ...out, ...(auto && "published" in auto ? { autoPublished: true } : auto && "note" in auto ? { autoPublishNote: auto.note } : {}) });
       }
       if (parts[2] === "credentials" && method === "DELETE") {
         const scope = parse(scopeSchema, url.searchParams.get("scope"));

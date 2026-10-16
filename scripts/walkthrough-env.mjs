@@ -7,7 +7,8 @@ export function walkthroughEnv(extra = {}, from = process.env) {
   /** @type {Record<string, string>} */
   const env = {};
   for (const [k, v] of Object.entries(from)) if (v !== undefined && (SYSTEM.includes(k) || k.startsWith("LC_"))) env[k] = v;
-  return { ...env, KUMI_SKIP_DOTENV: "1", ...extra };
+  // KUMI_ANSWER_FIRST=off：这些走查写的是「先搭后答」的老路径（空公共本体上从零搭）；先答后建自己的走查（answer-first-walkthrough.mjs）传 on
+  return { ...env, KUMI_SKIP_DOTENV: "1", KUMI_ANSWER_FIRST: "off", ...extra };
 }
 
 /**

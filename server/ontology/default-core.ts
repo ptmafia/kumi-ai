@@ -31,6 +31,9 @@ import { engineMaxResponseBytes } from "../integrations/engine.ts";
 
 export type { AnswerFirstChoice, AnswerFirstState, AnswerFirstStateName, BasisDecision, FirstAnswer } from "../../shared/ontology/answer-first.ts";
 
+/** KUMI_ANSWER_FIRST=off：关掉先答后建（只在老的「先搭后答」走查、演示里用；默认开） */
+export const answerFirstEnabled = (): boolean => (process.env.KUMI_ANSWER_FIRST ?? "").trim().toLowerCase() !== "off";
+
 type CoreSnapshot = { id: string; v: number; draftEmpty: boolean; synced: boolean; basis: DefaultBasis | null; values: Record<string, string>; timezone: string; currency: string; weekStart?: string; canPublish: boolean };
 
 async function snapshot(ctx: Context): Promise<CoreSnapshot | null> {
@@ -225,6 +228,7 @@ export async function firstAnswer(ctx: Context, locale: Locale): Promise<{ answe
  * picks：用户在首屏选的设置（多个广告账户时选的那个）。
  */
 export async function answerFirst(ctx: Context, locale: Locale, o: { ensure?: boolean; picks?: Record<string, string>; answer?: boolean } = {}): Promise<AnswerFirstState> {
+  if (!answerFirstEnabled()) return { state: "unavailable", canConfirm: false, platforms: [] };
   const c = await snapshot(ctx);
   if (!c) return { state: "unavailable", canConfirm: false, platforms: [] };
   const labelled = (xs: string[]) => ordered(xs as StandardPlatform[]).map((p) => ({ platform: p, label: platformLabel(p, p) }));
@@ -318,6 +322,7 @@ export async function confirmDefaultBasis(ctx: Context, locale: Locale): Promise
 /** 接好平台之后（OAuth 回调、填好凭据、MCP 授权、Kumi 运行开始前）：该生成就在后台生成，失败只记日志 */
 export async function ensureDefaultQuietly(ctx: Context, locale: Locale = "zh"): Promise<void> {
   try {
+    if (!answerFirstEnabled()) return;
     const c = await snapshot(ctx);
     if (!c || !c.canPublish || !eligible(c)) return;
     await answerFirst(ctx, locale, { ensure: true, answer: false });

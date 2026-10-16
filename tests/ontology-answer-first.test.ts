@@ -231,6 +231,20 @@ test("确认提示的口径说法：英文、日文按语言写", () => {
   void patchOntology;
 });
 
+test("KUMI_ANSWER_FIRST=off：接好平台也不自动生成（老的「先搭后答」走查与演示用）", async () => {
+  const H = await seedWorkspace({ workspaceId: "ws_af_h", userId: "u_af_h", name: "AF H" });
+  await addFakeIntegrations(H.ctx, fake, ["meta"]);
+  process.env.KUMI_ANSWER_FIRST = "off";
+  try {
+    assert.equal((await answerFirst(H.ctx, "zh", { ensure: true })).state, "unavailable");
+    await ensureDefaultQuietly(H.ctx);
+    assert.equal((await getOntology(H.ctx, "core")).data.v, 0);
+  } finally {
+    delete process.env.KUMI_ANSWER_FIRST;
+  }
+  assert.equal((await answerFirst(H.ctx, "zh", { ensure: true, answer: false })).state, "default");
+});
+
 test("第一个数的指标名按看的人的语言写；接入收尾：集成已发布、已连接时，还在接它的会话退出搭建模式", async () => {
   const G = await seedWorkspace({ workspaceId: "ws_af_g", userId: "u_af_g", name: "AF G" });
   await setStoredWorkspaceTimezone(G.workspaceId, "Asia/Shanghai");

@@ -660,6 +660,8 @@ Agent 开启「允许创建技能」（`skillCreator`）时，运行带上内置
 
 **什么时候生成**：公共本体还没发布过、草稿也是空的（或仍是没确认的默认本体、草稿没有未发布的改动——这时只在接好的平台变了时补一版），调用者能发布公共本体（`manage`），工作空间里有「数据包能用（集成存在、已发布、动作齐）且已连接」的平台。触发点：首页打开时 `POST /api/ontology/answer-first`、接好平台的几个入口（集成 OAuth 回调、填凭据、发布集成、MCP 授权，`server/api.ts platformConnected`，后台跑不等）、Kumi 运行开始前（`resolveKumiConfig({ ensureDefaultOntology })`，最多等 8 秒）。人搭到一半（草稿有东西、没发布）、人搭过并发布的（没有 `defaultBasis`）都不碰。
 
+开关：`KUMI_ANSWER_FIRST=off` 整个关掉（`answerFirstEnabled`，只给老的「先搭后答」走查与演示用；`scripts/walkthrough-env.mjs` 默认关、`scripts/answer-first-walkthrough.mjs` 打开）。
+
 **怎么生成**：各平台数据包片段合并（`applyPackFor`，缺可选动作的类型不带）+ 平台之间的关系（`withSiteLinks`）。设置自动取：必填、能从平台里选的（Meta 广告账户、Ptengine 站点）只有一个候选就直接用（同一条记录上的币种一起带上），有多个就返回候选（`state: choose`），首屏或对话里的集成卡片上点一下选好再生成，后台不替人挑；有默认值的（Meta 购买转化 = 全渠道购买）用默认；时区取创建者的（建工作空间时记下的浏览器时区）；币种取平台返回的（广告账户币种 → Shopify 店铺币种）。不建基准问题、不建场景（那是一键起步 / 搭建的事）。
 
 **状态：为什么要一个「默认已生效」**。原来公共本体只有「草稿 / 已发布」，已发布就意味着有人走过发布检查和评审、口径就是团队的。默认本体需要**马上能答**（运行时只读已发布版本，`loadRuntime` 跳过 v = 0），又不能假装口径已经有人认可。所以：

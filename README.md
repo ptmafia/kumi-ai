@@ -188,6 +188,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` / `ONTOLOGY_LIVE_PAGE_CHUNKS` / `ONTOLOGY_LIVE_DIRECT_INVENTORY` / `ONTOLOGY_LIVE_DAY_CACHE` | 1 / 1 / 1 / 1 | 字段按需、按页数切块、按商品直接读库存、逐日取数按天复用的开关 |
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
+| `KUMI_ANSWER_FIRST` | 开 | 设 `off` 关掉先答后建（接好平台不自动生成默认本体、首页不出第一个数）；只给老的「先搭后答」走查与演示用 |
 | `SIGNALS_*`（见 .env.example） | 官方地址 | 外部信号来源（天气、地名、节假日、新闻）的接口地址，测试或代理时改 |
 | `AUTOMATION_RUNS_PER_DAY` / `AUTOMATIONS_PER_WORKSPACE` | 50 / 100 | 按时间的自动化：每天运行次数、个数上限 |
 | `KUMI_SUBTASK_MAX_TASKS` / `_MAX_TURNS` / `_TIMEOUT_SECONDS` / `_TOKEN_BUDGET` | 6 / 16 / 300 / 1200000 | 临时子任务上限 |

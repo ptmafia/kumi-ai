@@ -2,7 +2,7 @@
 // 最终回答里出现的业务数字和这一轮（含之前几轮）的工具结果对照，明显不在任何结果里、也不是由结果简单换算得到的，挑出来。
 // 宁可漏报，不要误报：只看「像业务数」的数（带小数、≥ 100、百分比、万 / 千），跳过日期、时间、年份、版本、编号（JP-22.5、v13）；
 // 按显示精度四舍五入、写成约数的差 ≤ 0.5%、×100（百分比）、算出来的数（headline）里两个数的和 / 差 / 比 / 变化率都算对得上。
-// 误报率（真实复测 r1–r5 的全部 110 段回答）：标出 4 个数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44）。
+// 误报率（真实复测 r1–r7 的全部 156 段回答）：标出 5 个不同的数，都是真错（r5 q4b 自己加总的 1,370 / 376 / 122，r3 q1 往期对话里的 3,540.44，r7 q7 的差额 694.77）。
 // 纯函数：服务端运行保护（一次重写）与界面（回答下面的提醒行）共用。
 import { collectNumbers } from "./values.ts";
 
@@ -134,6 +134,18 @@ export function headlineNumbers(v: unknown, out: number[] = []): number[] {
   return out;
 }
 
+/**
+ * 出处里的文字也先抹掉日期、时间、编号再收数：说明文字里的「取数时间 10/16 20:09」拆成 10、16、20、9 进了出处池，
+ * 池子小的时候「1,341 + 9 = 1,350」这种巧合就能把错数「换算」过去（结果随取数的分钟变）。结构化的数字照收
+ */
+function scrubDeep(v: unknown, depth = 0): unknown {
+  if (depth > 40) return v;
+  if (typeof v === "string") return scrub(v);
+  if (Array.isArray(v)) return v.map((x) => scrubDeep(x, depth + 1));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, scrubDeep(x, depth + 1)]));
+  return v;
+}
+
 /** 一条要收进出处池的内容：用户说的话，或一个工具结果（模型自己写进卡片的数不算出处：出卡片、任务标题不收） */
 export type PoolEntry = { role: "user" | "tool"; tool?: string; text?: string; value?: unknown; details?: unknown };
 const NOT_SOURCES = new Set(["show_card", "set_task_title"]);
@@ -146,7 +158,7 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
   for (const e of entries) {
     if (e.role === "user") {
       const before = pool.length;
-      collectNumbers(e.text ?? "", pool);
+      collectNumbers(scrub(e.text ?? ""), pool);
       heads.push(...pool.slice(before));
       continue;
     }
@@ -162,9 +174,9 @@ export function numberPool(entries: readonly PoolEntry[]): { pool: number[]; hea
         v = t;
       }
     }
-    collectNumbers(v, pool);
+    collectNumbers(scrubDeep(v), pool);
     headlineNumbers(v, heads);
-    if (e.details !== undefined) collectNumbers(e.details, pool);
+    if (e.details !== undefined) collectNumbers(scrubDeep(e.details), pool);
   }
   return { pool, heads, tools };
 }

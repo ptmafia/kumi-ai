@@ -21,7 +21,7 @@ import type { TrustObject, TrustRecord } from "../../shared/ontology/trust.ts";
 import { SYSTEM_PROPS, type Grain, type MetricDef, type PropertyDef } from "../../shared/ontology/types.ts";
 import { scanRaw } from "../engine/tables/query.ts";
 import { assertPiiQuery, storedQuery } from "./objects.ts";
-import { fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
+import { fetchLive, keysOfOids, liveEngineMaxRows, liveSlowTimeoutMs, partialWarning, ratioPartialWarning, LIVE_PARTIAL_WARNINGS, LIVE_SLOW_WARNING, type LiveCoverage, type LiveSourceError } from "./live.ts";
 import { followIds, foreignKeyValues, objectsByIds, peerRecords, LIVE_LOOKUP_MAX, LIVE_STEP_MAX } from "./traverse.ts";
 import { linkedIds } from "./links.ts";
 import { CROSS_TYPE_REASON, MISSING_MEASURE_REASON, STORAGE_REASON, UNMAPPED_REASON } from "./publish.ts";
@@ -478,18 +478,35 @@ async function targetValues(
  * 有块没取到（partial）是平台超时 / 报错——说少了哪个平台几天，同样不叫缩小范围；
  * 条数 / 调用次数到上限才建议缩小日期范围或加筛选。
  */
-export function truncationWarning(c: LiveCoverage | undefined): Note {
+export function truncationWarning(c: LiveCoverage | undefined, o: { summable?: boolean } = {}): Note {
   const rows = c?.rows ?? 0;
+  // 比率、平均这类取不全时不一定偏小，只是按取到的部分算的（真实复测 2026-10-16：ROAS 部分取数 2.65、全量 2.654，模型照着说「偏小」）；
+  // 合计类（求和、计数）才是偏小。与 answerNotes（tools.ts metricAnswerNotes）、界面「怎么算的」同一说法
+  const ratio = o.summable === false;
   // 有日期块重试后仍没取到（平台超时 / 报错）：说哪个平台少了几天，不叫用户缩小范围
-  if (c?.reason === "partial") return c.failed?.length ? partialWarning(c.failed) : { message: msg("结果不完整：有一部分数据这次没取到，数字偏小") };
+  if (c?.reason === "partial") {
+    if (ratio) return c.failed?.length ? ratioPartialWarning(partialWarning(c.failed)) : { message: msg("结果不完整：有一部分数据这次没取到，比率只按取到的部分算，可能和全量有出入（不一定偏小）") };
+    return c.failed?.length ? partialWarning(c.failed) : { message: msg("结果不完整：有一部分数据这次没取到，数字偏小") };
+  }
   if (c?.reason === "deadline") {
     const seconds = Math.round(liveSlowTimeoutMs() / 1000);
+    if (ratio)
+      return c.ratio
+        ? { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到约 {percent} 的数据（{rows} 条），比率只按取到的部分算，可能和全量有出入（不一定偏小）"), params: { seconds, percent: `${Math.round(c.ratio * 100)}%`, rows } }
+        : { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到 {rows} 条，比率只按取到的部分算，可能和全量有出入（不一定偏小）"), params: { seconds, rows } };
     return c.ratio
       ? { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到约 {percent} 的数据（{rows} 条），数字偏小"), params: { seconds, percent: `${Math.round(c.ratio * 100)}%`, rows } }
       : { message: msg("结果不完整：平台响应慢，{seconds} 秒内只取到 {rows} 条，数字偏小"), params: { seconds, rows } };
   }
-  if (c?.reason === "budget") return { message: msg("结果被截断：要翻的页数超过实时计算的上限，只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { rows } };
+  if (c?.reason === "budget")
+    return ratio
+      ? { message: msg("结果被截断：要翻的页数超过实时计算的上限，只取到 {rows} 条，比率只按取到的部分算，可能和全量有出入（不一定偏小）；缩小日期范围或加筛选后再算"), params: { rows } }
+      : { message: msg("结果被截断：要翻的页数超过实时计算的上限，只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { rows } };
   const max = liveEngineMaxRows().toLocaleString("en-US");
+  if (ratio)
+    return c?.through
+      ? { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只覆盖到 {through}，比率只按取到的部分算，可能和全量有出入（不一定偏小）；缩小日期范围或加筛选后再算"), params: { max, through: c.through } }
+      : { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只取到 {rows} 条，比率只按取到的部分算，可能和全量有出入（不一定偏小）；缩小日期范围或加筛选后再算"), params: { max, rows } };
   return c?.through
     ? { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只覆盖到 {through}，数字偏小；缩小日期范围或加筛选后再算"), params: { max, through: c.through } }
     : { message: msg("结果被截断：数据超过实时计算的上限（{max} 条），只取到 {rows} 条，数字偏小；缩小日期范围或加筛选后再算"), params: { max, rows } };
@@ -1313,9 +1330,20 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   // 时限导致的截断、有块没取到换成下面带覆盖率的说法（多个取数各报一次的也只留一条）
   const reason = f.truncated ? f.coverage?.reason : undefined;
   const warnings = f.warnings.filter((w) => !(reason === "deadline" && w.message === LIVE_SLOW_WARNING) && !(reason === "partial" && LIVE_PARTIAL_WARNINGS.includes(w.message)));
-  if (seg?.truncated) warnings.push({ message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } });
+  // 合计类（求和、计数）取不全是偏小；比率、平均不一定
+  const summableMetric = def.type === "simple" && ["sum", "count"].includes(String(measureOf(rt, m, def.measure ?? "")?.agg ?? "sum"));
+  if (seg?.truncated)
+    warnings.push(
+      summableMetric
+        ? { message: msg("分群「{segment}」只看了花费最高的 500 个对象，结果可能偏小"), params: { segment: seg.provenance.title } }
+        : { message: msg("分群「{segment}」只看了花费最高的 500 个对象，比率只按看了的这些算，可能和全量有出入"), params: { segment: seg.provenance.title } },
+    );
   if (ctxSwap) warnings.push(...ctxSwap.notes);
-  if (f.truncated) warnings.unshift(truncationWarning(f.coverage));
+  // 比率：平台报的「有几天没取到，数字偏小」也换成比率的说法（平台名照旧）
+  if (!summableMetric)
+    for (const [i, w] of warnings.entries())
+      if (LIVE_PARTIAL_WARNINGS.includes(w.message)) warnings[i] = ratioPartialWarning(w);
+  if (f.truncated) warnings.unshift(truncationWarning(f.coverage, { summable: summableMetric }));
   const out: MetricResult = {
     metric: { name: m.name, version: def.version ?? 1, title: def.title, summary: def.description, perspective: def.perspective, scope: m.scope, ...(m.scenarioTitle ? { scenarioTitle: m.scenarioTitle } : {}), ...(def.variantLabel ? { variantLabel: def.variantLabel } : {}), format: def.format, type: def.type },
     ontology: { id: m.ontologyId, v: m.v },

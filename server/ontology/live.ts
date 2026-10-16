@@ -134,8 +134,18 @@ const PARTIAL_DAYS_TIMEOUT = msg("结果不完整：{platform} 有 {days} 天的
 const PARTIAL_DAYS_ERROR = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），数字偏小");
 const PARTIAL_SOME_TIMEOUT = msg("结果不完整：{platform} 有一部分数据这次没取到（平台超时），数字偏小");
 const PARTIAL_SOME_ERROR = msg("结果不完整：{platform} 有一部分数据这次没取到（平台报错），数字偏小");
+// 比率、平均这类：取不全时不一定偏小，只是按取到的部分算的（真实复测 2026-10-16）
+const RATIO_DAYS_TIMEOUT = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台超时），比率只按取到的部分算，可能和全量有出入（不一定偏小）");
+const RATIO_DAYS_ERROR = msg("结果不完整：{platform} 有 {days} 天的数据这次没取到（平台报错），比率只按取到的部分算，可能和全量有出入（不一定偏小）");
+const RATIO_SOME_TIMEOUT = msg("结果不完整：{platform} 有一部分数据这次没取到（平台超时），比率只按取到的部分算，可能和全量有出入（不一定偏小）");
+const RATIO_SOME_ERROR = msg("结果不完整：{platform} 有一部分数据这次没取到（平台报错），比率只按取到的部分算，可能和全量有出入（不一定偏小）");
 /** 有块没取到时的提醒（指标结果按这几句认出来去重） */
-export const LIVE_PARTIAL_WARNINGS: readonly string[] = [PARTIAL_DAYS_TIMEOUT, PARTIAL_DAYS_ERROR, PARTIAL_SOME_TIMEOUT, PARTIAL_SOME_ERROR];
+export const LIVE_PARTIAL_WARNINGS: readonly string[] = [PARTIAL_DAYS_TIMEOUT, PARTIAL_DAYS_ERROR, PARTIAL_SOME_TIMEOUT, PARTIAL_SOME_ERROR, RATIO_DAYS_TIMEOUT, RATIO_DAYS_ERROR, RATIO_SOME_TIMEOUT, RATIO_SOME_ERROR];
+/** 合计类的「有块没取到，数字偏小」→ 比率的说法（参数不变） */
+export function ratioPartialWarning<T extends { message: string; params?: Params }>(w: T): T {
+  const i = ([PARTIAL_DAYS_TIMEOUT, PARTIAL_DAYS_ERROR, PARTIAL_SOME_TIMEOUT, PARTIAL_SOME_ERROR] as string[]).indexOf(w.message);
+  return i < 0 ? w : { ...w, message: [RATIO_DAYS_TIMEOUT, RATIO_DAYS_ERROR, RATIO_SOME_TIMEOUT, RATIO_SOME_ERROR][i] };
+}
 
 /** 有块没取到：说哪个平台少了几天、是超时还是报错、数字偏小（平台的问题，不叫用户缩小范围） */
 export function partialWarning(failed: LiveFailed[]): { message: string; params: Params } {

@@ -689,3 +689,53 @@ test("真实复测 r11：「范围」里的筛选值写业务名——平台选�
   assert.ok(platform, JSON.stringify(f));
   assert.deepEqual(platform!.values, ["Meta"]);
 });
+
+// ---------------------------------------------------------------- 两期逐行对比的事实（feat/trust-period-facts）
+test("两期逐行对比：出表格卡片时结果里写逐行对比的事实；正文「周一、周二、周三都低于上周」其实本周二更高——补一轮重写，提醒写明", async () => {
+  const saved = { campaigns: [...fake.meta.campaigns], insights: [...fake.meta.insights] };
+  try {
+    fake.meta.campaigns.push({ id: "23850000000981", name: "按天变化", status: "ACTIVE" } as never);
+    // 11/2–11/4（周一到周三）与 11/9–11/11：第二段周二多花不少
+    const extra: Record<string, number> = { "2026-11-02": 900, "2026-11-03": 300, "2026-11-04": 900, "2026-11-09": 100, "2026-11-10": 2000, "2026-11-11": 100 };
+    for (const [d, v] of Object.entries(extra)) fake.meta.insights.push({ campaign_id: "23850000000981", campaign_name: "按天变化", date_start: d, spend: String(v), account_currency: "CNY" } as never);
+    invalidateLiveCache(ws);
+    const seenUser: string[] = [];
+    let cardResult = "";
+    model.setScript("trust-model", (i: ScriptInput) => {
+      seenUser.push(i.lastUser);
+      if (/逐行对比对不上/.test(i.lastUser)) return { text: "本周一、周三比上周低，周二比上周高。" };
+      const n = i.toolResults.length;
+      if (n === 0) return { calls: [{ id: "c0", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-02", to: "2026-11-04" }, groupBy: ["date"], grain: "day" } }] };
+      if (n === 1) return { calls: [{ id: "c1", name: "compute_metric", args: { metric: "spend", period: { from: "2026-11-09", to: "2026-11-11" }, groupBy: ["date"], grain: "day" } }] };
+      if (n === 2)
+        return {
+          calls: [
+            {
+              id: "c2",
+              name: "show_card",
+              args: {
+                type: "table",
+                title: "上周与本周每天花费",
+                data: { columns: [{ key: "d", label: "星期", type: "text" }, { key: "last", label: "上周", type: "currency" }, { key: "this", label: "本周", type: "currency" }], rows: ["周一", "周二", "周三"].map((d, k) => ({ d, last: { $ref: `c0#/rows/${k}/value` }, this: { $ref: `c1#/rows/${k}/value` } })) },
+                sources: [{ stepId: "c0" }, { stepId: "c1" }],
+              },
+            },
+          ],
+        };
+      cardResult = i.toolResults[2].content;
+      return { text: "周一、周二、周三都低于上周。" };
+    });
+    const s = await app.request("/sessions", "POST", { agentId: agent.id });
+    const r = await app.request(`/sessions/${s.body.id}/runs`, "POST", { input: "上周和本周前三天每天的花费对比" });
+    const done = await app.waitRun(r.body.runId);
+    assert.equal(done.status, "completed", JSON.stringify(done));
+    assert.match(cardResult, /逐行对比（「上周」对「本周」，相差 5% 以内算持平）：高于的有 周一、周三；低于的有 周二/);
+    const reminder = seenUser.find((x) => /逐行对比对不上/.test(x));
+    assert.ok(reminder, "补了一轮重写");
+    assert.match(reminder!, /「周一、周二、周三都低于上周」——实际：周二 实际更高/);
+  } finally {
+    fake.meta.campaigns.splice(0, Infinity, ...saved.campaigns);
+    fake.meta.insights.splice(0, Infinity, ...saved.insights);
+    invalidateLiveCache(ws);
+  }
+});

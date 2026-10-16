@@ -120,7 +120,8 @@ export function mentionedKeys(text: string, o: { allowRanges?: boolean; ranged?:
     }
     out.add(dates[i].key);
   }
-  for (const m of t.matchAll(/(?:周|星期|礼拜|週)([日天一二三四五六])/g)) out.add(`wd:${WD_ZH[m[1]]}`);
+  // 「本周一路走低」「这周一样」里的「周一」不是星期一
+  for (const m of t.matchAll(/(?:周|星期|礼拜|週)([日天一二三四五六])(?<!(?:周|週)一(?=[路样直定般共半次]))/g)) out.add(`wd:${WD_ZH[m[1]]}`);
   for (const m of t.matchAll(/([日月火水木金土])曜/g)) out.add(`wd:${WD_JA[m[1]]}`);
   for (const m of t.matchAll(/\b(sun|mon|tue|wed|thu|fri|sat)(?:day|sday|nesday|urday|rsday)?\b\.?/gi)) out.add(`wd:${WD_EN.indexOf(m[1].toLowerCase())}`);
   if (/周末|週末|weekend/i.test(t)) {

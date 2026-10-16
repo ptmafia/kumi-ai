@@ -306,10 +306,32 @@ export function cardValueReminder(lang: "zh" | "en" | "ja", items: { label: stri
     lang === "en" ? `"${x.label}" is ${x.card} on the card, but the text says ${x.text}` : lang === "ja" ? `「${x.label}」はカードでは ${x.card}、本文では ${x.text}` : `「${x.label}」卡片上是 ${x.card}，正文写的是 ${x.text}`;
   return CARD_VALUE_REMINDERS[lang].head + items.slice(0, 6).map(one).join(sep) + (lang === "en" ? ". " : "。") + CARD_VALUE_REMINDERS[lang].tail;
 }
+/**
+ * 正文里写法明确的高低 / 持平说法和卡片的逐行对比对不上时的重写提醒（feat/trust-period-facts：「周三、周四、周五都低于上周」其实本周五更高）。
+ * 中间逐条写「「…」——实际：…」，外形与计数提醒相同（isCountReminder 一并认）
+ */
+export const CLAIM_REMINDERS: Record<"zh" | "en" | "ja", { head: string; tail: string }> = {
+  zh: {
+    head: "（提醒：回答里这几句对哪几天高、低、持平的说法和卡片的逐行对比对不上：",
+    tail: "照卡片结果里的「逐行对比」重写这几句（高于、低于、持平、「只有 / 都」都照它写，相差 5% 以内才算持平），别的内容不变。只输出重写后的回答。）",
+  },
+  en: {
+    head: "(Reminder: these statements about which days were higher, lower, or flat contradict the card's row-by-row comparison: ",
+    tail: "Rewrite these sentences from the row-by-row comparison in the card result (higher, lower, flat, \"only\" / \"all\" exactly as listed; flat means within 5%), keeping everything else. Output only the rewritten answer.)",
+  },
+  ja: {
+    head: "（リマインダー：回答の次の文の「どの日が高い・低い・横ばいか」がカードの行ごとの比較と合っていません：",
+    tail: "カード結果の「行ごとの比較」どおりにこれらの文を書き直してください（高い・低い・横ばい・「だけ / すべて」もそのとおりに。差が 5% 以内のときだけ横ばい）。ほかはそのままにして、書き直した回答だけを出力してください。）",
+  },
+};
+export function claimReminder(lang: "zh" | "en" | "ja", items: { claim: string; fact: string }[]): string {
+  const one = (x: { claim: string; fact: string }) => (lang === "en" ? `"${x.claim}" — actually: ${x.fact}` : lang === "ja" ? `「${x.claim}」——実際：${x.fact}` : `「${x.claim}」——实际：${x.fact}`);
+  return CLAIM_REMINDERS[lang].head + items.slice(0, 5).map(one).join(lang === "en" ? "; " : "；") + (lang === "en" ? ". " : "。") + CLAIM_REMINDERS[lang].tail;
+}
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = (text ?? "").trim();
-  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
+  return !!t && [...Object.values(COUNT_REMINDERS), ...Object.values(TOTAL_REMINDERS), ...Object.values(GROUND_REMINDERS), ...Object.values(CARD_VALUE_REMINDERS), ...Object.values(CLAIM_REMINDERS)].some((r) => t.startsWith(r.head) && t.endsWith(r.tail));
 }
 
 /**

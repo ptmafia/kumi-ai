@@ -120,6 +120,8 @@ function viewOf(a: Assumption, loc: Locale): Omit<AssumptionView, "source"> {
     const why = [
       a.weekFixed ? tr(msg("你说的是「上周」，按上一个自然周算")) : tr(msg("按「{period}」"), { period: periodLabel(a.arg, loc) }),
       ...(a.timezone ? [tr(msg("{zone}（{source}）"), { zone: timeZoneName(a.timezone, loc), source: tr(TZ_SOURCE[a.tzSource ?? "default"]) })] : []),
+      // 模型传的结束日还没到、截到了今天（真实复测 r11 q7）
+      ...(a.clippedFrom ? [tr(msg("原本写到 {date}，后面几天还没到，算到今天"), { date: shortDate(a.clippedFrom, loc) })] : []),
     ];
     return {
       key: a.key,

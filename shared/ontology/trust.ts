@@ -47,6 +47,8 @@ export type MetricTrustDetails = {
     weekFixed?: true;
     /** 模型传的是具体日期、是按用户这句话里的相对说法换算的（预设名，例如 last_30_days；日期和那个预设前后差不超过 2 天） */
     saidAs?: string;
+    /** 模型传的结束日在今天之后、截到了今天：原本写到哪天（真实复测 r11 q7） */
+    clippedFrom?: string;
     /** 时区从哪来：指标定义 / 本体设置 / 没设置（UTC） */
     tzSource: "metric" | "ontology" | "default";
   };
@@ -238,7 +240,7 @@ export const periodIncludesToday = (arg: string): boolean | null => (/^last_\d+_
 
 export type Assumption =
   | { kind: "basis"; key: string; term: string; chosen: string; why: TrustBasis["why"]; options: string[] }
-  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; options: string[] }
+  | { kind: "period"; key: string; arg: string; from: string; to: string; timezone?: string; tzSource?: MetricTrustDetails["period"]["tzSource"]; weekStart?: "monday" | "sunday"; weekFixed?: true; /** 含不含今天（按取数时间在时区里的「今天」算；算不出时界面按预设推） */ includesToday?: boolean; /** 原本写到哪天、截到了今天 */ clippedFrom?: string; options: string[] }
   | { kind: "featured"; key: string; picked: TrustObject[]; record?: TrustRecord; via: TrustFeatured["via"]; options: TrustObject[] };
 
 /** 一次工具调用（界面上的步骤）：结果是模型看到的那段文字（开头可能有 [step:…]），details 只给界面 */
@@ -270,6 +272,9 @@ function cardRefs(calls: TrustCall[]): Set<string> {
     if (c.tool === "show_card") {
       walk(c.args.data);
       for (const s of Array.isArray(c.args.sources) ? c.args.sources : []) if (isObj(s) && typeof s.stepId === "string") out.add(s.stepId);
+      // 解析后的卡片实际用到的出处（服务端按期间把抄错的编号自动对正后，参数里还是抄错的那个：真实复测 r10 q10）
+      const card = isObj(c.details) && isObj(c.details.card) ? c.details.card : null;
+      for (const s of card && Array.isArray(card.sources) ? card.sources : []) if (isObj(s) && typeof s.stepId === "string") out.add(s.stepId);
     }
   return out;
 }
@@ -353,6 +358,7 @@ export function assumptionsOf(calls: TrustCall[]): Assumption[] {
         weekStart: trust.period.weekStart,
         ...(trust.period.weekFixed ? { weekFixed: true as const } : {}),
         ...(today ? { includesToday: String(value.period.to) >= today } : {}),
+        ...(trust.period.clippedFrom ? { clippedFrom: trust.period.clippedFrom } : {}),
         options: PERIOD_OPTIONS.filter((p) => p !== arg),
       });
     }

@@ -648,3 +648,44 @@ test("真实复测 r9 q8 / q10：用户说「上周和上上周」、模型传�
   const both = await runScript(q, [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: wbl.from, to: lw.to }, groupBy: ["date"], grain: "day" } })]);
   assert.equal(both.details.c0?.period?.saidAs, "week_before_last+last_week");
 });
+
+// ---------------------------------------------------------------- 真实复测 r10
+test("真实复测 r10 q10：卡片引用的编号抄成了设置任务标题那一步——这一轮只有一次计算和列名的期间对得上，服务端自动对正，卡片核对通过、结果里写明", async () => {
+  const { seen, details } = await runScript("双 11 每天花了多少，列成表", [
+    () => ({ name: "set_task_title", args: { doing: "正在查每天花费", done: "查好了每天花费" } }),
+    () => ({ name: "compute_metric", args: { metric: "spend", period: NOV, groupBy: ["date"], grain: "day" } }),
+    () => ({
+      name: "show_card",
+      args: {
+        type: "table",
+        title: "双 11 每天花费",
+        data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "v", label: "花费 11/1–11/11", type: "currency" }], rows: [0, 1, 2].map((i) => ({ d: `11/${i + 1}`, v: { $ref: `c0#/rows/${i}/value` } })) },
+        sources: [{ stepId: "c0" }],
+      },
+    }),
+  ]);
+  assert.match(seen[2].content, /已按列名的期间自动对正：c0 → c1（「花费 11\/1–11\/11」）/);
+  assert.match(seen[2].content, /数字核对：\d+ 个全部有出处/);
+  const card = details.c2?.card;
+  assert.deepEqual(card?.realigned?.map((r: any) => [r.from, r.to]), [["c0", "c1"]]);
+  assert.ok(card.sources.some((s: any) => s.stepId === "c1"));
+});
+
+// ---------------------------------------------------------------- 真实复测 r11
+test("真实复测 r11 q7：具体日期的结束日在今天之后——截到今天，结果说明写明，details 记下原本写到哪天", async () => {
+  const { resolvePeriod, addDays } = await import("../shared/ontology/time.ts");
+  const today = resolvePeriod("today", "Asia/Shanghai").to;
+  const { seen, details } = await runScript("本周每天花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: { from: addDays(today, -2), to: addDays(today, 3) }, groupBy: ["date"], grain: "day" } })]);
+  const v = jsonOf(seen[0].content);
+  assert.equal(v.period.to, today);
+  assert.equal(details.c0?.period?.clippedFrom, addDays(today, 3));
+  assert.ok((v.answerNotes as string[]).some((n) => /后面的日子还没到、没有数：只算到今天/.test(n)), JSON.stringify(v.answerNotes));
+});
+
+test("真实复测 r11：「范围」里的筛选值写业务名——平台选项 meta 写成 Meta", async () => {
+  const { details } = await runScript("9 月 Meta 花了多少？", [() => ({ name: "compute_metric", args: { metric: "spend", period: SEP, filters: { platform: "meta" } } })]);
+  const f = (details.c0?.filters ?? []) as { key: string; values: string[] }[];
+  const platform = f.find((x) => x.key === "platform");
+  assert.ok(platform, JSON.stringify(f));
+  assert.deepEqual(platform!.values, ["Meta"]);
+});

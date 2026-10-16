@@ -114,7 +114,7 @@ function oidTitles(results: Map<string, ToolResultEntry>, rt?: OntologyRuntime |
 export async function stepSourcesFor(
   tc: ToolContext,
   context: ChordContext,
-): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string> }> {
+): Promise<{ lookup: (stepId: string) => StepSource | undefined; knownUrls: Set<string>; steps: () => { stepId: string; tool?: string; ok: boolean; value: unknown }[] }> {
   const { results, knownUrls } = await gather(tc);
   // 子 Agent 的工具名只登记在它自己的工具集里
   const titleOf = oidTitles(results, tc.ontology);
@@ -139,7 +139,9 @@ export async function stepSourcesFor(
       text,
     };
   };
-  return { lookup, knownUrls };
+  // 这一轮的全部步骤（卡片引用的编号抄错时自动对正用：shared/cards/ref-align.ts）
+  const steps = () => [...results.entries()].filter(([, r]) => r.toolName !== SHOW_CARD).map(([stepId, r]) => ({ stepId, tool: r.toolName, ok: !r.isError, value: parse(resultText(r.content)) }));
+  return { lookup, knownUrls, steps };
 }
 
 /**

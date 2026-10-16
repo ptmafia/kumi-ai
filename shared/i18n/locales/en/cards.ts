@@ -274,6 +274,7 @@ const dict: Record<string, string> = {
   "{days} 没取到": "{days} not fetched",
   "{parts}，没给数": "{parts}, so no number is shown",
   "「{columns}」这一列的数字都没有找到出处，没有显示": "No source was found for any number in \"{columns}\", so that column isn't shown",
+  "「{columns}」这一列的数字都没有找到出处，已在格子上标出": "No source was found for any number in \"{columns}\"; each cell is marked",
   "只算某个{title}": "only one {title}",
   "只算{title}含「{value}」": "only where {title} contains \"{value}\"",
   "只算{title}以「{value}」开头": "only where {title} starts with \"{value}\"",

@@ -75,9 +75,14 @@ export function partialNote(card: CardDetails["card"], unverified: readonly stri
   const n = Array.isArray(d.rows) ? d.rows.length : 0;
   const bad = new Set(unverified);
   const whole = n ? (d.columns ?? []).filter((c) => d.rows!.every((_, i) => bad.has(`data/rows/${i}/${c.key}`))) : [];
+  // 整列没有出处：格子全空时这一列界面上不显示；格子里有数（直接写的、算出来的）时照样显示、带标记——说法要和实际显示一致（真实复测 r10 q10）
+  const empty = (v: unknown) => v === null || v === undefined || v === "";
+  const hidden = whole.filter((c) => (d.rows as Record<string, unknown>[]).every((r) => empty(r?.[c.key])));
+  const marked = whole.filter((c) => !hidden.includes(c));
   const rest = unverified.filter((p) => !whole.some((c) => p.endsWith(`/${c.key}`)));
   const parts = [
-    ...(whole.length ? [t("「{columns}」这一列的数字都没有找到出处，没有显示", { columns: joinList(whole.map((c) => c.label)) })] : []),
+    ...(hidden.length ? [t("「{columns}」这一列的数字都没有找到出处，没有显示", { columns: joinList(hidden.map((c) => c.label)) })] : []),
+    ...(marked.length ? [t("「{columns}」这一列的数字都没有找到出处，已在格子上标出", { columns: joinList(marked.map((c) => c.label)) })] : []),
     ...(rest.length ? [t("有 {n} 个数字没有找到出处，已在格子上标出", { n: rest.length })] : []),
   ];
   return parts.join(t("；"));

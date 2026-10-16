@@ -15,11 +15,12 @@ import { onRunFinished } from "../run-hooks";
 import { cardTexts, refuseLeaks } from "../text-guard.ts";
 import { plainHumanText } from "../../../shared/human-text.ts";
 import { stepSourcesFor, SHOW_CARD } from "./sources";
+import { alignNote, alignRefs, alignRefusal } from "../../../shared/cards/ref-align.ts";
 import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "../../../shared/ontology/metric-consistency.ts";
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, dateRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, dateRefusal, kpiBreakdownProblems, kpiBreakdownRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
 import { noteCardFacts } from "./card-facts.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
@@ -163,6 +164,12 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // i18n-ignore：给模型看的工具错误
       if (confirmsWrite(parsed.spec)) throw new Error(WRITE_BUTTON_REFUSAL);
       const stepSources = await stepSourcesFor(toolContext, context);
+      // 引用的编号抄成了相邻的另一次调用（不是取数结果）：这一轮只有一次取数能和列名的期间、指标对上时自动对正，有歧义就退回、
+      // 写明每次计算的完整编号（真实复测 r10 q10：上周那一列引用了 set_task_title，退回 7 次没改对）
+      const aligned = alignRefs(parsed.spec, stepSources.steps());
+      // i18n-ignore：给模型看的工具错误
+      if (aligned.ambiguous.length) throw new Error(alignRefusal(aligned.ambiguous));
+      if (aligned.realigned.length) parsed.spec = aligned.spec;
       // 一行的对象名和它引用的结果行对不上（数字挂到了别的对象名下）：当场退回，写明该引用哪一行（2026-10-14 走查 P0-2）
       const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
@@ -171,6 +178,10 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const misperiod = periodLabelProblems(parsed.spec, stepSources.lookup);
       // 行名写的星期几 / 第几天 / 日期和引用行的日期对不上（真实复测 r5 q8：「周一」引用的是补算结果的 10/6），与列的期间一起退回
       const misdate = rowDateProblems(parsed.spec, stepSources.lookup);
+      // 指标卡逐个列了分组结果、又放了合计，却没列全（真实复测 r11 q9：7 个配色只列了 5 个，剩下的写进说明）
+      const kpiPartial = kpiBreakdownProblems(parsed.spec, stepSources.lookup);
+      // i18n-ignore：给模型看的工具错误
+      if (kpiPartial.length) throw new Error(kpiBreakdownRefusal(kpiPartial));
       // 对象那一行引用了合计（真实复测 r7 q4b：草稿那件的库存引用成了 #/total/value）
       const mistotal = totalRowProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
@@ -219,7 +230,9 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       // review（发起评审）只在能评审的卡片上有意义：compare、checklist、渠道预览；别的卡片上写了也不显示
       if (!isReviewableCard(card.type)) card.actions = card.actions.filter((a) => a.kind !== "review");
       const v = verification;
+      if (aligned.realigned.length) card.realigned = aligned.realigned;
       const parts = [`已展示卡片「${card.title}」（${card.type}）${stepMarker(toolCallId)}`];
+      if (aligned.realigned.length) parts.push(alignNote(aligned.realigned));
       if (v.status === "verified") parts.push(`数字核对：${v.checked} 个全部有出处`);
       else if (v.status === "degraded")
         parts.push(

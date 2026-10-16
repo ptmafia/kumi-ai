@@ -1428,6 +1428,26 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           /* 原样交给期间解析报错 */
         }
       }
+      // 具体日期的结束日在今天之后（真实复测 r11 q7：「本周」传成 10/12–10/18，选择写「10/12–10/18（7 天），含今天」）：还没到的日子没有数，
+      // 截到今天，结果说明与「我替你做了这些选择」都写明
+      let clippedFrom: string | undefined;
+      {
+        const p = params.period as unknown;
+        if (p && typeof p === "object" && typeof (p as DateRange).from === "string" && typeof (p as DateRange).to === "string") {
+          let tz = r.settings.timezone || "UTC";
+          try {
+            tz = r.metrics.get(findMetric(r, params.metric).name)?.def.timezone || tz;
+          } catch {
+            /* 指标名认不出：后面照常报错 */
+          }
+          const today = resolvePeriod("today", tz).to;
+          const { from, to } = p as DateRange;
+          if (/^\d{4}-\d{2}-\d{2}$/.test(to) && to > today && from <= today) {
+            clippedFrom = to;
+            params.period = { from, to: today } as never;
+          }
+        }
+      }
       // 口径闸（发布门槛 A 类）：这个指标有多个口径、用户没指明时不算，先问（server/ontology/basis.ts）
       let basisNote = "";
       let basisTrust: import("../../shared/ontology/trust.ts").TrustBasis | undefined;
@@ -1466,6 +1486,10 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
           explain(e);
         }
         if (basisNote) out!.answerNotes.unshift(basisNote);
+        if (clippedFrom) {
+          const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+          out!.answerNotes.push(zh("期间写到了 {asked}，后面的日子还没到、没有数：只算到今天 {today}；回答和卡片里按算到今天写，不要说成整段", { asked: md(clippedFrom), today: md(String((out as { period?: DateRange }).period?.to ?? "")) }));
+        }
         // 记下这次运行算出的数：回答结束时核对多口径数字（server/ontology/grounding.ts，门槛 B08）
         noteComputed(toolContext.runId, out!);
         // 单指标问数的快速通道按这次结果出卡片（server/engine/fast-answer.ts；只认它自己给出的那次调用）
@@ -1513,6 +1537,7 @@ export function compileOntologyTools(tc: ToolContext, kit: OntologyToolKit): Kum
             const said = saidAsOf(toolContext.userText, out!.period, out!.timezone ?? "UTC", r.settings.weekStart);
             if (said) trust.period.saidAs = said;
           }
+          if (trust && clippedFrom) trust.period.clippedFrom = clippedFrom;
         } catch (e) {
           console.warn("[ontology] 怎么算的说明没写出来：" + (e instanceof Error ? e.message : String(e)));
         }

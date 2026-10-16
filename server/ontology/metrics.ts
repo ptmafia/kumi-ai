@@ -391,6 +391,14 @@ export function dimensionTitle(rt: OntologyRuntime, typeName: string, dim: strin
   return d.prop ? `${d.target.title} · ${d.prop.title || d.prop.name}` : d.target.title;
 }
 
+/** 维度的取值写成业务名：单选 / 多选属性的选项有 label 时用 label（平台「meta」→「Meta」，真实复测 r11）；认不出原样 */
+export function dimensionValueLabel(rt: OntologyRuntime, typeName: string, dim: string, value: string): string {
+  const d = resolveDimension(rt, typeName, dim);
+  const prop = d && (d.kind === "prop" || d.kind === "path") ? (d as { prop?: { options?: { value?: unknown; label?: unknown }[] } }).prop : undefined;
+  const hit = prop?.options?.find((o) => String(o.value) === value);
+  return typeof hit?.label === "string" && hit.label ? hit.label : value;
+}
+
 type DimValue = { key: string; value: GroupValue };
 const UNLINKED_TITLE = msg("（未关联到{target}）");
 /**
@@ -430,8 +438,11 @@ async function pathTargets(ctx: Context, rt: OntologyRuntime, rows: Record<strin
   return { targets: current, truncated };
 }
 
-/** 取不到名字的对象：「广告活动（编号尾号 090009）」——不露「meta · 120247432258090009」这类原始组合主键 */
-const UNNAMED_TITLE = msg("{type}（编号尾号 {tail}）");
+/**
+ * 取不到名字的对象：「未命名广告活动（尾号 090009）」——先说没有名字，再给尾号区分几个（真实复测 r11 q1n：「广告活动（编号尾号 260009）」
+ * 读着像活动名本身）；不露「meta · 120247432258090009」这类原始组合主键
+ */
+const UNNAMED_TITLE = msg("未命名{type}（尾号 {tail}）");
 /** 编号尾号：主键里最后一个有值的部分（组合主键的平台、账户这类前缀不要）的后 6 位 */
 function unnamedTitle(t: RuntimeType, key: Record<string, unknown> | undefined, id: string, locale: Locale): string {
   const last = key ? [...t.primaryKey].reverse().map((p) => key[p]).find((v) => v !== undefined && v !== null && v !== "") : undefined;
@@ -491,7 +502,7 @@ export function sameNameTails(t: RuntimeType, items: { id: string; key: Record<s
   return out;
 }
 
-/** 对端对象的标题 / 属性值（取不到时用「类型（编号尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
+/** 对端对象的标题 / 属性值（取不到时用「未命名类型（尾号 …）」兜底）。live 一次最多取 LIVE_LOOKUP_MAX 个（与分组上限一致） */
 async function targetValues(
   ctx: Context,
   rt: OntologyRuntime,

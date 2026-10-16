@@ -141,3 +141,35 @@ test("r11 q7：「本周」传成了 10/12–10/18（结束日在今天之后）
   const v = turnAssumptions([{ id: step.id, toolName: "compute_metric", args: step.args, result: JSON.stringify(clipped), details, status: "done" } as never], "zh");
   assert.match(v[0].why, /原本写到 10\/18，后面几天还没到，算到今天/);
 });
+
+test("行名写的是上周的日期（「10/10」）、上上周那一列放同一个星期几的那天：按星期对位，不当成挂错日期退回；真挂错了照样退回", () => {
+  const card = structuredClone(R10.q8.steps.find((s) => s.name === "show_card")!.args);
+  const lastWeek = ["10/5", "10/6", "10/7", "10/8", "10/9", "10/10", "10/11"];
+  card.data.columns = card.data.columns.filter((c: any) => !["weekday", "last_week_day", "prev_week_day"].includes(c.key));
+  card.data.columns.unshift({ key: "day", label: "日期", type: "text" });
+  card.data.rows = card.data.rows.slice(0, 7).map((r: any, i: number) => {
+    const { weekday, last_week_day, prev_week_day, ...rest } = r;
+    void weekday;
+    void last_week_day;
+    void prev_week_day;
+    return { day: lastWeek[i], ...rest };
+  });
+  const ps = rowDateProblems(spec(card), lookupOf("q8"));
+  // 只剩周六那一行差值里的 rows/6（10/4 周日），按星期对位应该是 rows/5（10/3 周六）
+  assert.deepEqual(ps.map((p) => [p.label, p.refRow, p.suggest, !!p.inCalc]), [["10/10", 6, 5, true]]);
+});
+
+test("差值的两项来自同一次计算、跨两周取同一个星期几（「10/10」= 10/10 − 10/3）：不退回；星期对不上的照样退回", () => {
+  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2026, 9, 3 + i)).toISOString().slice(0, 10));
+  const value = { period: { from: days[0], to: days[13] }, grain: "day", rows: days.map((d, i) => ({ group: { date: d }, value: 100 + i })) };
+  const lookup = (id: string) => (id === "c1" ? { ok: true, value } : undefined);
+  const card = (prevRow: number) => ({
+    type: "table",
+    title: "差额",
+    data: { columns: [{ key: "d", label: "日期", type: "text" }, { key: "diff", label: "差额", type: "number" }], rows: [{ d: "10/10", diff: { $calc: { op: "diff", args: [{ $ref: "c1#/rows/7/value" }, { $ref: `c1#/rows/${prevRow}/value` }] } } }] },
+  });
+  assert.deepEqual(rowDateProblems(spec(card(0)), lookup as never), []);
+  const bad = rowDateProblems(spec(card(1)), lookup as never);
+  assert.equal(bad.length, 1);
+  assert.equal(bad[0].refRow, 1);
+});

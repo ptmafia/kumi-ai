@@ -595,7 +595,11 @@ export function rowDateProblems(spec: { type: string; data: unknown }, lookup: L
       const span = (t && expectedRange(t, v)) ?? (isObj(v) && isObj(v.period) && typeof v.period.from === "string" && typeof v.period.to === "string" ? { from: v.period.from, to: v.period.to } : null);
       if (!span) continue;
       const days = daysOf(span as Period);
-      const fits = (d: string) => (when.kind === "weekday" ? dowOf(d) === when.dow : when.kind === "date" ? d.slice(5) === when.md : d === days[when.n - 1]);
+      // 行名是另一段时间里的日期（「10/10」这一行的「上上周」列放 10/3）：这一列的期间里没有这一天时按星期对位核对
+      // （稳定性 T-weekgap：两周逐日对比、行名写上周的日期，上上周那一列被当成挂错日期退回）
+      // $calc 里的引用（差值、环比）常跨两段时间取同一个星期几（「10/10」这一行的差值 = 10/10 − 10/3，两项可以来自同一次计算）：也按星期对位
+      const byDow = when.kind === "date" && (inCalc || !days.some((d) => d.slice(5) === when.md)) ? dowOf(`${days[0]?.slice(0, 4) ?? "2000"}-${when.md}`) : null;
+      const fits = (d: string) => (byDow !== null ? dowOf(d) === byDow : when.kind === "weekday" ? dowOf(d) === when.dow : when.kind === "date" ? d.slice(5) === when.md : d === days[when.n - 1]);
       if (fits(refDate)) continue;
       const expected = days.find(fits);
       const suggest = expected ? list!.findIndex((x) => isObj(x) && isObj(x.group) && x.group.date === expected) : -1;

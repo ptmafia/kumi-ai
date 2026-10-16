@@ -40,7 +40,7 @@ test("候选的第二行：编号 + 同一条记录带上的币种；期间：�
 });
 
 test("出处：默认口径没确认时写「默认口径」；确认过后（确认不改定义）旧卡片也不再写", () => {
-  const src = { stepId: "s1", metric: { name: "spend", title: "花费", perspective: "platform" as const, version: 1, scope: "core", mode: "live" as const, platforms: ["Meta"], defaultBasis: true as const } };
+  const src = { stepId: "s1", label: "", metric: { name: "spend", title: "花费", perspective: "platform" as const, version: 1, scope: "core", mode: "live" as const, platforms: ["Meta"], defaultBasis: true as const } };
   setBasisConfirmed(false);
   assert.equal(sourceLabel(src, "zh"), "花费 · 平台口径 v1 · 默认口径 · 实时 · 只含 Meta");
   assert.equal(sourceLabel(src, "en"), "花费 · Platform-reported v1 · Default definition · Live · Meta only");

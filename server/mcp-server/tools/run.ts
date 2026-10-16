@@ -1,5 +1,5 @@
 // 运行（kumi:run，设计 §5.3、§7.7、§8）：ask_kumi 把整件事交给 Kumi 主助手，复用 Kumi 自己的运行入口（runWithHarness，与 POST /agents/:id/runs 同一个）。
-// - 会话：这个 grant 当天的「外部 Agent」会话（source = mcp：确认方式固定「始终询问」，Solo 与免确认名单不放行），或带来的 sessionId（必须是自己的 Kumi 会话）；
+// - 会话：每件新任务开一个新会话（source = mcp：确认方式固定「始终询问」，Solo 与免确认名单不放行；几件任务可以同时跑），或带来的 sessionId（必须是自己的 Kumi 会话）；
 // - 运行以 grant 用户的身份（角色按 scope 收紧）跑；外部模型给的 input 当用户输入对待，写操作仍逐次要人确认；用量来源记 mcp；
 // - 一次调用最多等 waitSeconds（默认 180，最多 200，留出 claude.ai 240 秒超时的余量）；没完返回 running，用 kumi_run_status 接着等；
 //   关流（调用方断开）不停 Kumi 的运行；停止用 kumi_cancel_run；
@@ -15,7 +15,7 @@ import { followRunEvents } from "../../engine/run-follow.ts";
 import { runFamily } from "../../engine/approval.ts";
 import { confirmUrl, fence, kumiLink, result, type ToolResult } from "../format.ts";
 import { giveRun, LIMITS, takeRun } from "../rate.ts";
-import { consumeConfirmToken, decideAs, decisionForm, mcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, type Risk } from "../confirm.ts";
+import { consumeConfirmToken, decideAs, decisionForm, newMcpSession, mintConfirmToken, CONFIRM_META_KEY, CONFIRM_RESOURCE, type Risk } from "../confirm.ts";
 import { hashArgs, mintState } from "../state.ts";
 import { progressText } from "./read.ts";
 import type { InputRequiredOut, McpState, McpTool, ToolCall } from "../types.ts";
@@ -108,14 +108,18 @@ async function waitRun(c: ToolCall, runId: string, sessionId: string, waitSecond
         if (e.type === "run_started" || e.type === "run_phase") c.progress(T(c.lang, msg("Kumi 开始处理")));
         else if (e.type === "tool_started" && typeof d.name === "string") c.progress(T(c.lang, msg("正在：{step}"), { step: d.name.slice(0, 80) }));
         else if (e.type === "tool_progress" && Array.isArray(d.items)) c.progress(progressText(c.lang, d.items as never));
-        else if (e.type === "approval_required") {
-          c.progress(T(c.lang, msg("等你确认：{step}"), { step: String(d.name ?? "").slice(0, 80) }));
-          stop = "pending";
-          ac.abort();
-        } else if (e.type === "input_required") {
-          c.progress(T(c.lang, msg("Kumi 有个问题要你回答")));
-          stop = "pending";
-          ac.abort();
+        else if (e.type === "approval_required" || e.type === "input_required") {
+          // 事件从头重放：已经处理过的确认 / 提问不算，只有还在等的才停下来交给人
+          const actionId = String(d.actionId ?? "");
+          void repo(Actions)
+            .findOne({ where: { id: actionId, workspaceId: c.ctx.workspaceId }, select: { id: true, status: true } })
+            .then((row) => {
+              if (row?.status !== "awaiting_approval" && row?.status !== "awaiting_input") return;
+              c.progress(e.type === "approval_required" ? T(c.lang, msg("等你确认：{step}"), { step: String(d.name ?? "").slice(0, 80) }) : T(c.lang, msg("Kumi 有个问题要你回答")));
+              stop = "pending";
+              ac.abort();
+            })
+            .catch(() => undefined);
         }
       },
       { after: startedAfter, signal: ac.signal },
@@ -244,7 +248,7 @@ const askKumi: McpTool = {
       const s = await ownSession(runCtx(c.ctx), String(c.args.sessionId), "edit");
       if (s.agentId !== agentId || s.createdBy !== c.ctx.userId) fail(403, "只能接着你自己和 Kumi 的会话");
       sessionId = s.id;
-    } else sessionId = await mcpSession(c.ctx, c.lang);
+    } else sessionId = await newMcpSession(c.ctx, c.lang, String(c.args.input ?? ""));
     const { runWithHarness } = await import("../../engine/wiring.ts");
     let runId: string;
     try {

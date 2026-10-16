@@ -283,7 +283,7 @@ test("官方 SDK 客户端（v2）：2026-07-28 与 2025-11-25 两种版本都�
     const tools = await c.listTools();
     assert.ok(tools.tools.some((t: { name: string }) => t.name === "kumi_compute_metric"));
     const progress: string[] = [];
-    const r: any = await c.callTool({ name: "kumi_compute_metric", arguments: { metric: "spend", period: NOV, ontology: "core" } }, undefined as never, { onprogress: (p: { message?: string }) => progress.push(String(p.message ?? "")) } as never);
+    const r: any = await c.callTool({ name: "kumi_compute_metric", arguments: { metric: "spend", period: NOV, ontology: "core" } }, { onprogress: (p: { message?: string }) => progress.push(String(p.message ?? "")) } as never);
     assert.equal(r.structuredContent.status, "ok", JSON.stringify(r).slice(0, 400));
     const res = await c.readResource({ uri: "skill://kumi-basics/SKILL.md" });
     assert.match(String((res.contents[0] as { text: string }).text), /name: kumi-basics/);

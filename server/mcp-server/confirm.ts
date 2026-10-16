@@ -82,6 +82,18 @@ async function dayStart(workspaceId: string, now = Date.now()): Promise<{ at: nu
  * 这个 grant 今天的会话（「来自 Claude Code · 10-16」）：kind conversation、source mcp、确认方式「始终询问」，主 Agent 是 Kumi。
  * 没有就建一个（按名字认：同一个人、同一个客户端名、同一天一个）。
  */
+/** ask_kumi 每次交一件新任务就开一个新会话（与在 Kumi 里新开对话一样；几件任务可以同时跑），来源同样是 mcp */
+export async function newMcpSession(ctx: Context, lang: Locale, input: string): Promise<string> {
+  const agentId = ctx.agentScope?.[0] ?? "";
+  if (!ctx.mcp?.grantId || !agentId) fail(403, "这个连接没有可用的 Kumi 助手");
+  const title = input.replace(/\s+/g, " ").trim().slice(0, 40);
+  const name = T(lang, msg("来自 {client} · {title}"), { client: ctx.mcp!.clientName || "MCP", title });
+  const { createSession } = await import("../engine/sessions.ts");
+  const s = await createSession({ ...ctx, trusted: true }, agentId, name, { kind: "conversation", approvalMode: "ask" });
+  await repo(Sessions).update({ id: s.id, workspaceId: ctx.workspaceId }, { source: "mcp" });
+  return s.id;
+}
+
 export async function mcpSession(ctx: Context, lang: Locale): Promise<string> {
   const grantId = ctx.mcp?.grantId ?? "";
   const agentId = ctx.agentScope?.[0] ?? "";

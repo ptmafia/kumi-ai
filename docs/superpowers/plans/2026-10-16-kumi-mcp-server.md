@@ -173,3 +173,43 @@ T2–T7 完成 → T8（真实客户端实测、稳定性对照、文档）
 每片提交前在提交说明里写清：
 - 覆盖的协议版本（`2026-07-28` / 旧版）、客户端、风险级别、确认通道；
 - 没验到的（例如「claude.ai 的 elicitation 未实测」）原样写出，不写「已验证」。
+
+---
+
+## 决定记录（实现时遇到设计没覆盖到的事，按「最稳、最不影响现有系统」定）
+
+| # | 事项 | 决定 | 理由 |
+|---|---|---|---|
+| R1 | 服务端 SDK（T0.2） | v2 `@modelcontextprotocol/server` 2.3.1；v2 client 2.3.1 只作开发依赖；v1 sdk 1.32.1 与 ext-apps 1.3.2 不动 | 唯一同时实现 2026-07-28 与旧版握手的官方实现；zod 4 嵌套在它自己下面，Kumi 代码不碰；客户端侧不动就没有回归面 |
+| R2 | 本地开发没配 `KUMI_PUBLIC_URL` | 按请求的 Host 头；`NODE_ENV=production` 没配时 503 | 生产防 Host 伪造（设计 D15），开发零配置能连 |
+| R3 | 同意页 / 确认页的地址 | 服务端路径 `/oauth/consent?req=…`、`/confirm/<actionId>` 返回 SPA（`X-Frame-Options: DENY`、`frame-ancestors 'none'`），SPA 按 pathname 显示；链接不带凭据 | hash 路由的 SPA 拿不到每页的响应头；按路径给页面才能对这两页单独防嵌入 |
+| R4 | 同意页提交 | `POST /api/oauth/requests/:id/decision` 返回 `{ redirect }`，前端整页跳转（设计写的是 `POST /oauth/consent`） | 走 `handleApi` 现成的登录 Cookie + 同源检查，不另写一套 CSRF |
+| R5 | 授权请求没带 `resource` | 按 `/mcp` 处理；带了就必须是 `/mcp` | 规范把 MUST 放在客户端；服务端宽松一点不影响安全（受众照样绑定），少一类连不上 |
+| R6 | `web` 类型的回环 http 回调 | 也收（`http://127.0.0.1/localhost/[::1]`，忽略端口） | 本机客户端常按 web 注册；回环地址只回到用户自己的电脑，配合 PKCE 没有开放重定向风险 |
+| R7 | DCR 注册的审计 | 注册时没有工作空间，只记服务端日志；创建授权时审计 `oauth.grant.create` 带客户端类型、名称、是否已验证、回调域名 | 审计表按工作空间存；注册本身不触达任何工作空间的数据 |
+| R8 | 「已验证」标记 | CIMD 文档或 DCR 回调都在已知客户端域名上才算；回环地址不算（同意页写「这台电脑上的应用」） | 任何本机程序都能用回环地址，算已验证会误导（威胁 T3） |
+| R9 | 「外部 Agent」会话 | 写操作的确认挂在「来自 <客户端> · MM-DD」（每人每客户端每天一个）；`ask_kumi` 每件新任务开一个「来自 <客户端> · <任务>」会话（带 `sessionId` 时接着那个） | 同一个会话同一时刻只能跑一个运行，几件任务要能同时跑；与在 Kumi 里新开对话的习惯一致 |
+| R10 | 写操作计划与执行用的身份 | grant 用户本人（角色已按 scope 收紧），不带凭据标记（`writerCtx`） | 自动化、规则、背景信息的服务层对凭据调用一律「需要登录」；这里每一步都要人确认后才执行，按本人身份才能复用同一套服务 |
+| R11 | `ask_kumi` 的运行身份 | 同上（不带凭据标记），会话 `source = mcp` 视为无人值守（确认方式固定「始终询问」） | 带凭据标记的运行没有提问、建自动化等能力（API 运行的语义）；按本人身份才能转发 needs_answer，确认一律要人 |
+| R12 | 确认卡组件 | `ApprovalCard` 本来就是纯展示组件（数据由调用方传入），不拆 `ApprovalCardView`；加一个可选的按钮区 prop，不传时外观行为不变 | 少改会话页，零回归 |
+| R13 | 会话链接 | `#/c/<sessionId>`（设计写的 `#/s/` 是公开分享链接） | 与现有路由一致 |
+| R14 | 取数进度 | 不改 `server/ontology/live-progress.ts`，直接用它的 `withLiveProgress(send, fn)` 挂 MCP 的发送函数 | 零改动就能复用；`tests/live-progress-model-visible.test.ts` 不受影响 |
+| R15 | 用量来源 | 新增 `mcp`（`shared/billing/types.ts`、`server/billing/meter.ts` 按会话 `source = mcp` 记；sourceRef 是 grant） | 设计 D12；用量页能单独看到外部客户端用了多少 |
+| R16 | 非 tools/call 方法超了每分钟上限 | 回 JSON-RPC 错误（tools/call 回工具错误） | 列表类请求没有「工具错误」这种形状 |
+| R17 | 确认卡的两个只给界面的工具的 scope | `kumi:read`（`kumi_confirm_decide` 另要一次性凭据，且只在白名单宿主 + UI 扩展 + 工作空间允许时登记） | 凭据是第一道锁；只读令牌的客户端也能显示「在 Kumi 里确认」 |
+| R18 | 对外的口径闸 | 「指明了」只认 `basis` 参数与本人个人记忆里的偏好（没有会话提问卡这一路） | 外部没有 Kumi 的提问卡；与内部 `resolveBasis` 同一判断，外部模型拿到 `needs_choice` 后问用户 |
+| R19 | 外部写操作决定后的会话说明 | 不往「外部 Agent」会话里追加说明消息；结果写在确认行（`actions.result.outcome`）、确认卡与审计里 | 会话说明消息是自动规则专用的消息类型，借用会让界面显示成「自动规则」；结果在确认卡上已经看得到 |
+| R20 | 内部结果里写给 Kumi 模型的说明 | 对外时换成对外的工具名，去掉讲卡片（show_card、$ref）的句子（`externalNotes`） | 内部约定对外部模型不成立；不改内部任何文字 |
+| R21 | `/mcp` 的 Origin 校验 | 允许 Kumi 自己、回环地址、已知客户端域名、`KUMI_MCP_ALLOWED_ORIGINS`；其余带 Origin 的 403 | 规范要求防 DNS rebinding；回环与已知宿主（MCP Inspector、claude.ai 网页端）要能用 |
+| R22 | DCR 客户端的保留期清理 | 记进上线清单，不现做 | 注册记录很小，量大了以后再加定时任务 |
+| R23 | 会话新增的 `source` 列对外 | 只有 `source = "mcp"` 的会话在接口里带 `source`；其余会话的对外形状与以前逐字一致（不多出 `source: null`） | 旧会话迁移的固定样本与前端都按原形状比对；不改现有接口 |
+| R24 | 删除工作空间时的新表 | `oauth_grants` / `oauth_codes` 按 workspaceId 删；`oauth_tokens`、`mcp_confirmations` 经 grant 删；`oauth_clients`、`oauth_requests` 是平台级（不属于工作空间） | 删工作空间不留下能用的令牌；客户端登记跨工作空间共用 |
+
+| R25 | 确认页的语言 | 提交时按三种语言各计划一次，标题 / 说明 / 预览存进 `actions.result.mcp.texts`；确认页按打开的人的语言取 | 提交和确认常是不同语言的界面；计划只读、不执行 |
+| R26 | 确认链接不带工作空间 | 前端在当前工作空间 404 时逐个试自己的其他工作空间；服务端不跨工作空间查 | 不放宽按工作空间隔离的读法 |
+
+## 实测记录（2026-10-16，worktree 生产构建、随机端口、门槛种子 + 假平台）
+
+- `scripts/mcp-conformance.mjs`：16 / 16 通过（SDK 自己走 OAuth；2026-07-28 与 2025-11-25 两种握手；tools / resources / prompts / Skills 扩展；form elicitation 往返；进度；HTTP 错误码）。
+- 真实 Claude Code CLI 2.1.296（隔离的 `CLAUDE_CONFIG_DIR`，测完 logout 并删除）：`claude mcp add --transport http` → `claude mcp login --no-browser` → 客户端元数据地址（CIMD）识别为「Claude Code · 已验证 · 由 claude.ai 提供」→ Playwright 在同意页选工作空间、点「允许」→ 回跳带 iss → CLI「Authenticated」，`claude mcp list` 显示 Connected。
+- `claude -p`（本机已登录的 Claude Code，`--strict-mcp-config` + 临时 MCP 配置与 Elicitation 钩子，不改全局配置）：工具列表里没有 `kumi_confirm_view` / `kumi_confirm_decide`（只给界面的工具对模型不可见）；查数（guide → describe_ontology → compute_metric）正常；中风险写操作走 form elicitation，钩子选「允许」后执行，审计 channel = elicitation_form；高风险写操作走 URL elicitation，钩子「接受」后仍是 awaiting_confirmation，模型被要求绕过确认时没有任何路径能执行；随后在「在 Kumi 里确认」页勾核对、点允许后执行，审计 channel = kumi_page；ask_kumi 一次调用返回结论。

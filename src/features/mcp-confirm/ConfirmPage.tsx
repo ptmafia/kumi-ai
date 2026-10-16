@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, CircleCheck, CircleSlash, Clock, Lock, SearchX } from "lucide-react";
+import type { PreviewView } from "../../../shared/cards/types";
+import type { Bootstrap } from "../../../shared/types";
+import { api, post, setWorkspace, workspaceId as currentWorkspaceId } from "@/api";
+import { documentTitle } from "@/app/pageTitle";
+import { KumiLogo } from "@/components/brand/KumiLogo";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Spinner } from "@/components/ui/spinner";
+import { ApprovalCard, type ApprovalDecisionApi } from "@/features/conversation/ApprovalCard";
+import type { PendingApproval } from "@/features/conversation/types";
+import { formatDay } from "@/lib/format";
+import { t } from "@/lib/i18n";
+
+/** GET /api/mcp/confirm/:id（server/mcp-server/confirm.ts ConfirmPageView） */
+export type ConfirmStatus = "awaiting_confirmation" | "approved" | "rejected" | "expired" | "executed" | "failed";
+export type McpConfirmView = {
+  actionId: string;
+  status: ConfirmStatus;
+  name: string;
+  tool: string;
+  agentId: string;
+  args: unknown;
+  preview?: unknown;
+  risk: "low" | "medium" | "high";
+  summary: string;
+  expiresAt: number | null;
+  outcome: { status: string; message: string; data?: unknown } | null;
+  source: { clientName: string; grantedAt: number | null };
+  sessionId: string;
+};
+
+export type ConfirmPageState =
+  | { status: "loading" }
+  | { status: "ready"; view: McpConfirmView }
+  /** 不是授权这个连接的人 / 没有权限（403） */
+  | { status: "forbidden"; message: string }
+  | { status: "notFound" }
+  | { status: "signedOut" }
+  | { status: "error"; message: string };
+
+const isPreview = (v: unknown): v is PreviewView => !!v && typeof v === "object" && typeof (v as { component?: unknown }).component === "string" && Array.isArray((v as { editable?: unknown }).editable);
+
+/** 确认页的数据 → 确认卡的数据（与会话里同一张 ApprovalCard）：外部提交的写操作每次都要人确认，不给「以后自动执行」 */
+export function confirmApproval(v: McpConfirmView): PendingApproval {
+  return {
+    actionId: v.actionId,
+    name: v.name,
+    ...(v.tool ? { tool: v.tool } : {}),
+    agentId: v.agentId,
+    args: v.args,
+    ...(isPreview(v.preview) ? { preview: v.preview } : {}),
+    ...(v.expiresAt ? { expiresAt: v.expiresAt } : {}),
+    alwaysAsk: true,
+  };
+}
+
+/** 来源说明：「来自 Claude Code · 你在 10/16 授权的连接」 */
+export function confirmSourceText(source: McpConfirmView["source"]): string {
+  return source.grantedAt ? t("来自 {client} · 你在 {date} 授权的连接", { client: source.clientName, date: formatDay(source.grantedAt) }) : t("来自 {client}", { client: source.clientName });
+}
+
+/** 高风险（D7）：先勾「我已核对要改的内容」才能点「允许」——防能操作浏览器的 Agent 一键代点 */
+export function HighRiskDecision({ api: d, checked, onCheck }: { api: ApprovalDecisionApi; checked: boolean; onCheck: (v: boolean) => void }) {
+  return (
+    <div className="flex flex-col items-stretch gap-2 @[36rem]/approval:flex-row @[36rem]/approval:items-center @[36rem]/approval:justify-end" data-high-risk-gate>
+      <label className="flex items-center gap-2 text-caption text-ink">
+        <Checkbox checked={checked} disabled={!!d.busy} onCheckedChange={(v) => onCheck(!!v)} data-confirm-checked />
+        {t("我已核对要改的内容")}
+      </label>
+      <div className="flex items-center justify-end gap-2">
+        <Button variant="secondary" size="sm" disabled={!!d.busy} onClick={() => void d.decide(false)}>
+          {d.busy === "deny" && <Spinner label={t("处理中…")} />}
+          {t("拒绝")}
+        </Button>
+        <Button size="sm" disabled={!!d.busy || !checked || d.blocked} onClick={() => void d.decide(true)} data-approval-allow>
+          {d.busy === "allow" && <Spinner label={t("处理中…")} />}
+          {d.allowLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** 已处理之后的结果（已执行 / 已拒绝 / 已过期 / 失败 / 已允许正在执行） */
+function Outcome({ view, onOpenSession }: { view: McpConfirmView; onOpenSession: () => void }) {
+  const s = view.status;
+  const icon = s === "executed" ? <CircleCheck className="size-5 text-ok-fg" /> : s === "failed" ? <CircleAlert className="size-5 text-err-fg" /> : s === "approved" ? <Spinner className="size-5" label={t("正在执行…")} /> : s === "expired" ? <Clock className="size-5 text-ink-3" /> : <CircleSlash className="size-5 text-ink-3" />;
+  const title =
+    s === "executed" ? t("已执行") : s === "failed" ? t("执行失败") : s === "approved" ? t("已允许，正在执行…") : s === "expired" ? t("已过期，没有执行") : t("已拒绝，没有执行");
+  const fallback =
+    s === "executed" ? t("结果已经告诉 {client}。", { client: view.source.clientName }) : s === "failed" ? t("没有重试。可以回到 {client} 重新提交。", { client: view.source.clientName }) : s === "approved" ? t("执行完会在这里显示结果。") : s === "expired" ? t("24 小时内没有处理，这个请求已失效。需要的话回到 {client} 重新提交。", { client: view.source.clientName }) : t("{client} 会知道你拒绝了。", { client: view.source.clientName });
+  return (
+    <section aria-live="polite" data-confirm-outcome={s} className="flex flex-col gap-3 rounded-lg border border-border-soft bg-surface px-4 py-4">
+      <div className="flex items-start gap-2.5">
+        <span className="mt-0.5 shrink-0">{icon}</span>
+        <div className="min-w-0">
+          <h2 className="m-0 text-ui font-semibold text-ink">{title}</h2>
+          <p className="m-0 text-ui break-words text-ink-2">{view.summary || view.name}</p>
+        </div>
+      </div>
+      <p className={s === "failed" ? "m-0 text-ui break-words text-err-fg" : "m-0 text-ui break-words text-ink-2"} data-confirm-message>
+        {view.outcome?.message || fallback}
+      </p>
+      {view.sessionId && (
+        <div className="flex justify-end">
+          <Button variant="secondary" size="sm" asChild>
+            <a href={`/#/c/${encodeURIComponent(view.sessionId)}`} onClick={onOpenSession}>
+              {t("打开会话")}
+            </a>
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 「在 Kumi 里确认」页的展示（纯组件，可静态渲染测试） */
+export function ConfirmPageView({
+  state,
+  checked,
+  onCheck,
+  onDecide,
+  onRetry,
+  onSignIn,
+  onOpenSession,
+}: {
+  state: ConfirmPageState;
+  checked: boolean;
+  onCheck: (v: boolean) => void;
+  onDecide: (d: { approved: boolean; reason: string; args?: Record<string, unknown> }) => Promise<void>;
+  onRetry: () => void;
+  onSignIn: () => void;
+  onOpenSession: () => void;
+}) {
+  let body: ReactNode;
+  if (state.status === "loading")
+    body = (
+      <div className="flex justify-center py-10">
+        <Spinner label={t("正在读取确认请求")} className="size-5" />
+      </div>
+    );
+  else if (state.status === "forbidden") body = <Notice icon={<Lock className="size-5 text-ink-3" />} title={t("这一步只有授权这个连接的人能确认")} body={t("当前登录的账号不是授权这个连接的人。请用授权时的账号登录 Kumi 再打开这个链接。")} />;
+  else if (state.status === "notFound") body = <Notice icon={<SearchX className="size-5 text-ink-3" />} title={t("找不到这个确认请求")} body={t("链接可能不完整，或者这个请求所在的工作空间你已经不在了。")} />;
+  else if (state.status === "signedOut")
+    body = (
+      <Notice title={t("请先登录")} body={t("登录已过期。登录后会回到这一页。")}>
+        <Button onClick={onSignIn}>{t("登录")}</Button>
+      </Notice>
+    );
+  else if (state.status === "error")
+    body = (
+      <Notice icon={<CircleAlert className="size-5 text-err-fg" />} title={t("没能读取确认请求")} body={state.message}>
+        <Button variant="secondary" onClick={onRetry}>
+          {t("重试")}
+        </Button>
+      </Notice>
+    );
+  else {
+    const v = state.view;
+    const high = v.risk === "high";
+    body = (
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{t("确认外部应用提交的操作")}</h1>
+          <p className="m-0 text-caption break-words text-ink-3" data-confirm-source>
+            {confirmSourceText(v.source)}
+          </p>
+        </div>
+        {v.status === "awaiting_confirmation" ? (
+          <>
+            {high && <p className="m-0 rounded-md bg-warn-bg px-3 py-2 text-caption break-words text-warn-fg">{t("这一步会改动外部平台上的设置，只能在 Kumi 里由你本人确认。请先核对要改的内容。")}</p>}
+            <ApprovalCard
+              approval={confirmApproval(v)}
+              source={null}
+              label={v.name}
+              summary={{ title: v.summary || v.name, facts: [], code: [] }}
+              timeoutSeconds={0}
+              canEdit
+              canAutoApprove={false}
+              answerer={v.source.clientName}
+              onDecide={(d) => onDecide({ approved: d.approved, reason: d.reason, ...(d.args ? { args: d.args } : {}) })}
+              renderDecision={high ? (d) => <HighRiskDecision api={d} checked={checked} onCheck={onCheck} /> : undefined}
+            />
+          </>
+        ) : (
+          <Outcome view={v} onOpenSession={onOpenSession} />
+        )}
+      </div>
+    );
+  }
+  return (
+    <main className="flex min-h-dvh flex-col bg-canvas">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-divider px-5">
+        <a href="/#/" className="rounded-md outline-none focus-visible:shadow-focus" aria-label={t("打开 Kumi")}>
+          <KumiLogo height={20} />
+        </a>
+      </header>
+      <div className="mx-auto flex w-full max-w-[680px] min-w-0 flex-col px-5 py-8">{body}</div>
+    </main>
+  );
+}
+
+function Notice({ icon, title, body, children }: { icon?: ReactNode; title: string; body: string; children?: ReactNode }) {
+  return (
+    <div role="status" className="flex flex-col items-center gap-3 py-8 text-center">
+      {icon}
+      <h1 className="m-0 font-serif text-title-sm font-semibold text-ink">{title}</h1>
+      <p className="m-0 max-w-md text-ui break-words text-ink-2">{body}</p>
+      {children}
+    </div>
+  );
+}
+
+/** 读确认页数据：先用当前工作空间，找不到再试自己的其他工作空间（链接里没有工作空间） */
+async function loadView(actionId: string, workspaces: string[]): Promise<{ view: McpConfirmView; workspaceId: string }> {
+  const path = `/mcp/confirm/${encodeURIComponent(actionId)}`;
+  let notFound: unknown = null;
+  for (const ws of workspaces) {
+    try {
+      return { view: await api<McpConfirmView>(path, { headers: { "x-workspace-id": ws } }), workspaceId: ws };
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+      notFound = e;
+    }
+  }
+  throw notFound ?? Object.assign(new Error(""), { status: 404 });
+}
+
+/** 「在 Kumi 里确认」页（/confirm/<actionId>，外壳外面的整页；没登录时 App 先显示登录页） */
+export function ConfirmPage({ actionId, data }: { actionId: string; data: Bootstrap }) {
+  const [state, setState] = useState<ConfirmPageState>({ status: "loading" });
+  const [checked, setChecked] = useState(false);
+  const ws = useRef("");
+  const order = [data.workspace.id || currentWorkspaceId, ...data.workspaces.map((w) => w.id)].filter((x, i, a) => !!x && a.indexOf(x) === i);
+  const orderKey = order.join(",");
+  useEffect(() => {
+    document.title = documentTitle(t("确认操作"));
+  }, []);
+  const fail = (e: unknown): ConfirmPageState => {
+    const err = e as { status?: number; message: string };
+    if (err.status === 401) return { status: "signedOut" };
+    if (err.status === 403) return { status: "forbidden", message: err.message };
+    if (err.status === 404) return { status: "notFound" };
+    return { status: "error", message: err.message };
+  };
+  const load = useCallback(
+    async (quiet = false) => {
+      if (!quiet) setState({ status: "loading" });
+      try {
+        const r = await loadView(actionId, ws.current ? [ws.current] : orderKey.split(","));
+        ws.current = r.workspaceId;
+        setState({ status: "ready", view: r.view });
+        return r.view;
+      } catch (e) {
+        if (!quiet) setState(fail(e));
+        return null;
+      }
+    },
+    [actionId, orderKey],
+  );
+  useEffect(() => void load(), [load]);
+  // 已允许、还在执行（Kumi 运行里的确认会接着跑）：每 2 秒看一次，最多 1 分钟
+  const polls = useRef(0);
+  const status = state.status === "ready" ? state.view.status : null;
+  useEffect(() => {
+    if (status !== "approved" || polls.current >= 30) return;
+    const h = setTimeout(() => {
+      polls.current += 1;
+      void load(true);
+    }, 2000);
+    return () => clearTimeout(h);
+  }, [status, state, load]);
+
+  const onDecide = async (d: { approved: boolean; reason: string; args?: Record<string, unknown> }) => {
+    try {
+      await post(`/actions/${encodeURIComponent(actionId)}/decision`, d, { headers: { "x-workspace-id": ws.current } });
+    } catch (e) {
+      // 别处（卡片、外部客户端）已经处理过：重新读，显示最新状态
+      const fresh = await load(true);
+      if (!fresh || fresh.status === "awaiting_confirmation") {
+        const { toast } = await import("sonner");
+        toast.error(t("没能处理这个确认：{error}", { error: (e as Error).message }));
+      }
+      return;
+    }
+    await load(true);
+  };
+  return (
+    <ConfirmPageView
+      state={state}
+      checked={checked}
+      onCheck={setChecked}
+      onDecide={onDecide}
+      onRetry={() => void load()}
+      onSignIn={() => window.location.reload()}
+      onOpenSession={() => {
+        if (ws.current) setWorkspace(ws.current);
+      }}
+    />
+  );
+}

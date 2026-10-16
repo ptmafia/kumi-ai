@@ -277,10 +277,11 @@ export async function runMeterFor(ctx: Context, agent: Resource<AgentConfig>, se
   const model = String(cfg.model || provider.data.model || "");
   const managed = provider.data.protocol === "kumi";
   if (o.parent) return { ...o.parent, agentId: agent.id, providerId: provider.id, model, managed };
-  const session = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true, appRef: true, appUserId: true, build: true } as never })) as { kind?: string; appRef?: string | null; appUserId?: string | null; build?: string | null } | null;
+  const session = (await repo(Sessions).findOne({ where: { id: sessionId, workspaceId: ctx.workspaceId }, select: { id: true, kind: true, appRef: true, appUserId: true, build: true, source: true } as never })) as { kind?: string; appRef?: string | null; appUserId?: string | null; build?: string | null; source?: string | null } | null;
   const ws = await repo(Workspaces).findOne({ where: { id: ctx.workspaceId }, select: { id: true, settings: true } });
-  let source = sourceOfRun(session?.kind, session?.build);
-  let sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" ? (ctx.apiKeyId ?? null) : null;
+  // 外部 AI 客户端经 Kumi 的 MCP 服务发起的会话（source = mcp）：用量来源记 mcp，sourceRef 是这次连接（grant）
+  let source: UsageSource = session?.source === "mcp" ? "mcp" : sourceOfRun(session?.kind, session?.build);
+  let sourceRef = source === "app" ? (session?.appRef ?? null) : source === "api" || source === "mcp" ? (ctx.apiKeyId ?? null) : null;
   // 评估会话：记评估任务 id；变更前后对比发起的评估任务（config.meterSource = compare）记成 compare（计费 B12）
   if (session?.kind === "eval") {
     const evalRunId = (await repo(EvalResults).findOne({ where: { workspaceId: ctx.workspaceId, sessionId }, select: { id: true, evalRunId: true } }))?.evalRunId ?? null;

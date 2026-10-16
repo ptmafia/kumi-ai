@@ -23,4 +23,6 @@ import billing from "../../shared/i18n/locales/en/billing.ts";
 import memory from "../../shared/i18n/locales/en/memory.ts";
 import assistant from "../../shared/i18n/locales/en/assistant.ts";
 import automations from "../../shared/i18n/locales/en/automations.ts";
-export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations) as Record<string, string>;
+import mcp from "../../shared/i18n/locales/en/mcp.ts";
+import mcpUi from "../../shared/i18n/locales/en/mcpUi.ts";
+export default Object.assign({}, common, app, components, auth, home, sessions, conversation, agents, connections, assets, apps, settings, server, evals, cards, reviews, mention, agentCreate, tables, ontology, billing, memory, assistant, automations, mcp, mcpUi) as Record<string, string>;

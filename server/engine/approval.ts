@@ -700,11 +700,12 @@ export async function decideApproval(
   }
   // 挂起的确认（detached，本体 P1 N6 自动规则准备好的动作）：没有运行在等，不唤醒运行；由服务端以点按钮的人的身份重新检查并执行
   if (a!.detached) {
-    if (a!.status !== "awaiting_approval" || deciding.has(actionId) || !preparedDecider) fail(409, "这条审批已经处理或已过期");
+    const decider = preparedDeciders.get(preparedKindOf(a!));
+    if (a!.status !== "awaiting_approval" || deciding.has(actionId) || !decider) fail(409, "这条审批已经处理或已过期");
     const edit = approved && submittedArgs ? editedArgsFor(ctx, a!, submittedArgs) : null;
     deciding.add(actionId);
     try {
-      const out = await preparedDecider!(ctx, a!, { approved, reason, args: edit?.args ?? null });
+      const out = await decider!(ctx, a!, { approved, reason, args: edit?.args ?? null });
       if (edit) {
         const { audit } = await import("../store");
         await audit(ctx, "action.edit", actionId, { actionId, tool: a!.name, changes: edit.changes });
@@ -775,11 +776,28 @@ export function addApprovalGuard(fn: ApprovalGuard): void {
   if (!approvalGuards.includes(fn)) approvalGuards.push(fn);
 }
 
-/** 挂起的确认的处理函数（server/ontology/rule-respond.ts 登记；engine 不直接依赖本体模块） */
+/**
+ * 挂起的确认的处理函数，按种类登记（engine 不直接依赖本体与 MCP 模块）：
+ *   rule  自动规则准备好的动作（server/ontology/rule-respond.ts）——actions.result 里是 { rule }；
+ *   mcp   外部 AI 客户端经 Kumi 的 MCP 服务提交的写操作（server/mcp-server/confirm.ts）——actions.result 里是 { mcp }。
+ * decideApproval 判出 detached 后按行上的标记分派；认不出种类的按「已处理或已过期」拒绝。
+ */
 export type PreparedDecider = (ctx: Context, row: import("../db/entities.ts").ActionRow, d: { approved: boolean; reason: string; args: Record<string, unknown> | null }) => Promise<{ ok: true; resumed: false; executed: boolean; status: string; message?: undefined }>;
-let preparedDecider: PreparedDecider | null = null;
-export function setPreparedDecider(fn: PreparedDecider | null): void {
-  preparedDecider = fn;
+export type PreparedKind = "rule" | "mcp";
+const preparedDeciders = new Map<PreparedKind, PreparedDecider>();
+export function registerPreparedDecider(kind: PreparedKind, fn: PreparedDecider | null): void {
+  if (fn) preparedDeciders.set(kind, fn);
+  else preparedDeciders.delete(kind);
+}
+/** 挂起确认行的种类：result 里有 mcp 标记的是 MCP，其余（自动规则）是 rule */
+export function preparedKindOf(row: Pick<import("../db/entities.ts").ActionRow, "result">): PreparedKind {
+  try {
+    const r = JSON.parse(row.result || "null") as Record<string, unknown> | null;
+    if (r && typeof r === "object" && r.mcp && typeof r.mcp === "object") return "mcp";
+  } catch {
+    /* 解析不了按自动规则处理（它自己会按「已处理或已过期」拒绝） */
+  }
+  return "rule";
 }
 
 /**

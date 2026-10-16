@@ -6,6 +6,7 @@ import { PermissionNote } from "@/components/PermissionNote";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ApiKeysPage } from "./apiKeys/ApiKeysPage";
+import { ConnectedAppsPage } from "./ConnectedApps";
 import { AssistantPage } from "./assistant/AssistantPage";
 import { AuditPage } from "./audit/AuditPage";
 import { DataPage } from "./DataPage";
@@ -102,7 +103,7 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
             </span>
           </p>
         )}
-        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && shown !== "assistant" && (
+        {!isOwner(role) && shown !== "store" && shown !== "subscriptions" && shown !== "personalization" && shown !== "assistant" && shown !== "connected-apps" && (
           <PermissionNote className="mx-4 mt-6 md:mx-8">
             {/* 编辑者在「用量」里看整个工作空间，成员与查看者只看自己的（计费 B8） */}
             {role === "editor"
@@ -126,6 +127,8 @@ export function SettingsPage({ tab, add, quality, data, refresh, focusWorkspace 
           <UsagePage data={data} />
         ) : shown === "api-keys" ? (
           <ApiKeysPage data={data} />
+        ) : shown === "connected-apps" ? (
+          <ConnectedAppsPage data={data} />
         ) : shown === "publish" ? (
           <PublishPage data={data} refresh={refresh} />
         ) : shown === "sharing" ? (

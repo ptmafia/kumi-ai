@@ -176,6 +176,7 @@ server/index.ts ──► /.well-known/*、/oauth/*  → server/oauth-server/（
   - 首选 **v2 `@modelcontextprotocol/server` ≥ 2.3.1**（新协议、按请求建实例）；它依赖 zod 4，Kumi 现在是 zod 3：服务端模块单独用它自带的 zod，Kumi 共享 schema 不迁移。
   - v2 不满足时用 v1 ≥ 1.32.1 的服务端 + 自写 `2026-07-28` 适配层（无状态协议只是 JSON-RPC 上加 `_meta` 和 MRTR，量不大）。
   - 不论哪种：客户端侧 SDK 同时升到 ≥ 1.32.1（顺带完成审计 #5），跑 MCP 客户端与 OAuth 回归。
+- **S0 结论（2026-10-16，实现时验证）**：选 **v2 `@modelcontextprotocol/server` 2.3.1**。最小服务用 v2 client（`versionNegotiation: auto` → 2026-07-28，含 `server/discover`、MRTR `input_required` 往返）与 v2 / v1 client（2025-11-25 握手）各连通；进度、form elicitation 在两种版本下都通。旧版用 `isLegacyRequest` 分流到有会话的 `WebStandardStreamableHTTPServerTransport`（SDK 的 legacy shim 把 `input_required` 转成 SSE 流上的 `elicitation/create`，一套工具代码两种版本）。zod 4 只作为 v2 包自己的依赖装在下面（pnpm 嵌套），Kumi 代码不引用它，工具参数用 JSON Schema；构建通过。客户端侧 `@modelcontextprotocol/sdk` 维持 1.32.1（安全升级已在 main 完成），v2 client 只作开发依赖给一致性测试用。`@modelcontextprotocol/ext-apps` 维持 1.3.2（确认卡与宿主之间是 postMessage 协议，与服务端 SDK 版本无关）。
 - SDK 漏洞要求的**配置**（只升级不够）：`requireBearerAuth` 传 `expectedResource`、`verifyAccessToken` 返回 `AuthInfo.resource`（GHSA-rvq5）；`maxRequestBodySize`、`maxToolInputElements`（GHSA-46jr）；每请求新建 server / transport 实例（GHSA-jm63）。我们的鉴权自己写（§4），但仍按这三条配。
 
 ---

@@ -43,7 +43,7 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | 变量 | 缺了 | 说明 |
 |---|---|---|
 | `NODE_ENV=production` | — | 生产模式：默认监听 `0.0.0.0`、JSON 日志、Cookie Secure、检查下面几项 |
-| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`，客户端信息与令牌绑定发给它们的授权服务器，MCP 服务器改指别的授权服务器时不发出去、要用户重新授权；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |
+| `KUMI_PUBLIC_URL` | 拒绝启动（也必须是 https） | 用户访问的 https 地址。OAuth 回调（MCP：`<KUMI_PUBLIC_URL>/api/mcp/oauth/callback`，动态注册时按 `application_type: web` 登记、回调核对授权服务器的 `iss`，客户端信息与令牌绑定发给它们的授权服务器，MCP 服务器改指别的授权服务器时不发出去、要用户重新授权；系统集成：`/api/integrations/oauth/callback`）、应用工具回调、邀请链接、Cookie 安全属性都依赖它 |；**外部 AI 客户端经 MCP 连 Kumi** 时它就是 OAuth 授权服务的 `issuer` 和 MCP 地址 `<KUMI_PUBLIC_URL>/mcp` 的来源（不信任请求的 Host 头），没配时 `/mcp`、`/oauth/*`、`/.well-known/*` 一律 503 |
 | `INSTANCE_ID` | 多实例形态（配了 `DATABASE_URL`）下拒绝启动 | 每个进程稳定且唯一的名字（StatefulSet 的 pod 名）。会话所有权租约、运行心跳都按它认实例；同机多进程 / 共享 `DATA_DIR` 卷时缺省值会相同，必须逐个设。同 id 另有活进程时日志告警并计入 `kumi_instance_id_conflicts_total`，新进程也不接管它在跑的运行、不抢它的会话租约 |
 | `SETUP_TOKEN` | 警告 | 首次初始化口令：新部署的空库只有带上它才能创建第一个所有者（防止谁先访问谁成为所有者） |
 | `DATABASE_URL` | 警告（不是多实例形态） | `postgres://…`（只支持 sqlite 与 postgres，配成 `mysql://` 启动报错） |
@@ -65,6 +65,10 @@ docker run -d --name kumi -p 3008:3008 -v kumi-data:/data \
 | `MCP_CONNECT_DEADLINE_MS` / `MCP_IDLE_TIMEOUT_MS` | 30000 / 300000 | MCP 连接截止时间（没有缓存工具清单的在运行开始时连，有的按需连）/ 长连接空闲时限 |
 | `MCP_APPS_SANDBOX_DOMAIN` | 不设（外部 MCP 界面不可开） | 外部 MCP 界面的沙箱代理域名：用一个与 Kumi、应用子域名都不同的注册域名，泛域名 `*.<域名>` 的 DNS 指向 Kumi、配好 https 证书；Kumi 在 `https://<h>.<域名>/proxy.html` 提供代理页（不带 Cookie，只认 `KUMI_PUBLIC_URL` 的父窗口） |
 | `MCP_UI_RESOURCE_MAX_BYTES` | 2097152 | 外部 MCP 界面 HTML 的大小上限 |
+| `KUMI_MCP_RPM` / `KUMI_MCP_USER_RPM` / `KUMI_MCP_DATA_RPM` | 120 / 240 / 60 | Kumi 作为 MCP 服务端：每个连接（授权）每分钟请求数、每个用户（跨所有连接）每分钟请求数、每个连接每分钟取数类工具（算指标、查对象、search / fetch）次数。超了 MCP 返回工具错误（不回 429）；进程内计数，多实例各算各的 |
+| `KUMI_MCP_RUNS_CONCURRENT` / `KUMI_MCP_RUNS_PER_HOUR` / `KUMI_MCP_WRITES_PER_HOUR` | 2 / 30 / 20 | 每个连接同时进行的 `ask_kumi` 运行、每小时 `ask_kumi` 次数、每小时提交的写操作 |
+| `KUMI_MCP_TRUSTED_HOSTS` | — | 追加已验证的 MCP Apps 宿主（`clientInfo.name`，逗号分隔）：只有白名单宿主能在卡片里直接确认中低风险操作。内置只有 ChatGPT；只加实测确认「只给界面的工具不进模型工具列表、结果 `_meta` 不进模型上下文」的宿主（[LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)） |
+| `KUMI_MCP_ALLOWED_ORIGINS` | — | `/mcp` 额外允许的浏览器 `Origin`（逗号分隔，完整源）；Kumi 自己、回环地址与已知客户端（claude.ai、chatgpt.com、cursor.com、vscode.dev 等）总是允许，其余带 `Origin` 的请求 403（防 DNS rebinding） |
 | `SANDBOX_EXEC_DEFAULT_TIMEOUT_MS` / `SANDBOX_EXEC_MAX_TIMEOUT_MS` | 600000 / 900000 | 沙箱命令默认 / 最长时限 |
 
 ### 容量与防护

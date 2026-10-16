@@ -329,8 +329,11 @@ function streamRunEvents(
  * shared/types.ts 的 Session.archived 也声明为 number。这里转回 0/1。
  */
 function wireSession<T extends Partial<SessionRow>>(s: T) {
+  // 会话来源（迁移 1758000070000）：只有外部 AI 客户端发起的会话带 source = "mcp"；其余会话对外形状与以前一致（不多出 source: null）
+  const { source, ...rest } = s;
   return {
-    ...s,
+    ...rest,
+    ...(source ? { source } : {}),
     // 搭建模式标记（server/engine/build-modes.ts）：列里是 JSON 文本，对外是对象（没有 = null）
     ...(s.build !== undefined ? { build: parseSessionBuild(s.build) } : {}),
     ...(s.archived !== undefined ? { archived: s.archived ? 1 : 0 } : {}),
@@ -501,6 +504,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       await handleAppsApi(req, res, t!.ctx, parts, method, { send, json }, { tokenRef: t!.ref, tokenScopes: t!.scopes, readOnly: t!.readOnly });
       return;
     }
+    // Kumi 的 MCP 令牌（kat_ / krt_）只能用于 /mcp：带着它调 Kumi 的其他接口一律 403——外部 AI 客户端不能经 REST 自己批准写操作（MCP 服务端设计 §7.4）
+    if (/^Bearer\s+(kat_|krt_)/i.test(String(req.headers.authorization ?? ""))) fail(403, "外部 AI 客户端的令牌只能用于 Kumi 的 MCP 服务，不能调用其他接口", undefined, { code: "mcp_token_rejected" });
     // Stripe webhook（计费 B5）：不登录、读原始请求体验签，必须在鉴权与 CSRF 检查之前（server/billing/payment-routes.ts）
     if (parts[0] === "billing" && parts[1] === "stripe" && (await handleStripeWebhookRequest(req, res, parts, method, send))) return;
     const viaApiKey = !!bearerToken(req);
@@ -738,6 +743,20 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       }
     }
     const user = viaApiKey ? { id: "", email: "", name: "" } : (await requireUser(req));
+    // 外部 AI 客户端连接 Kumi 的同意页（MCP 服务端设计 §4.6，server/oauth-server/authorize.ts）：只接受登录（Cookie），必须是发起授权的那个浏览器
+    if (parts[0] === "oauth" && parts[1] === "requests" && parts[2]) {
+      if (viaApiKey) fail(403, "这个接口只对登录用户开放");
+      const { consentView, consentDecision } = await import("./oauth-server/authorize.ts");
+      const { mcpBase } = await import("./oauth-server/common.ts");
+      if (method === "GET" && parts.length === 3) return send(res, await consentView(req, user.id, parts[2], String(req.headers["x-workspace-id"] || "") || null));
+      if (method === "POST" && parts[3] === "decision" && parts.length === 4) {
+        const b = parse(z.object({ approve: z.boolean(), workspaceId: z.string().max(80).optional(), scopes: z.array(z.string().max(40)).max(10).optional() }).strict(), await json(req, 5000));
+        const base = mcpBase(req);
+        if (!base) fail(503, "Kumi 的外部 AI 客户端连接还没开放：部署时需要配置 KUMI_PUBLIC_URL（https 地址）");
+        return send(res, await consentDecision(req, user.id, parts[2], b, base!));
+      }
+      fail(404, "接口不存在");
+    }
     // 空间内分享链接：登录用户打开，本空间成员获得查看权限，返回去哪个空间、哪个资产
     if (parts[0] === "links" && parts[1] && parts[2] === "open" && parts.length === 3 && method === "POST") {
       if (viaApiKey) fail(403, "这个接口只对登录用户开放");
@@ -763,6 +782,23 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
     const ctx = await requestContext(req);
     // 计费 402 时通知所有者要知道是谁发的请求（计费 B7，server/billing/upgrade-requests.ts）
     rememberRequestContext(req, ctx);
+    // 设置 → 已连接的外部应用（MCP 服务端设计 §4.7）：我的连接、所有者看全员的连接与两个开关、断开
+    if (parts[0] === "oauth" && parts[1] === "grants") {
+      const { connectedApps, disconnectGrant } = await import("./oauth-server/grants.ts");
+      if (method === "GET" && parts.length === 2) return send(res, await connectedApps(ctx));
+      if (method === "DELETE" && parts.length === 3) return send(res, await disconnectGrant(ctx, parts[2]));
+      fail(404, "接口不存在");
+    }
+    if (parts[0] === "oauth" && parts[1] === "settings" && parts.length === 2 && method === "PATCH") {
+      const { setWorkspaceMcpSettings } = await import("./oauth-server/grants.ts");
+      const b = parse(z.object({ enabled: z.boolean().optional(), inlineConfirm: z.boolean().optional() }).strict(), await json(req, 2000));
+      return send(res, await setWorkspaceMcpSettings(ctx, b));
+    }
+    // 「在 Kumi 里确认」页的数据（MCP 服务端设计 §7.4）：登录 Cookie，必须是授权这个连接的人；决定走现有的 POST /actions/:id/decision
+    if (parts[0] === "mcp" && parts[1] === "confirm" && parts[2] && parts.length === 3 && method === "GET") {
+      const { confirmPageView } = await import("./mcp-server/confirm.ts");
+      return send(res, await confirmPageView(ctx, parts[2], requestLocale(req)));
+    }
     if (parts[0] === "apps" || parts[0] === "store") {
       // 应用是给登录用户用的界面：API Key 会以创建者身份调用应用能力，并绕开应用栏里的人工审批
       if (ctx.apiKeyId) fail(403, "应用与商店接口需要登录使用，不接受 API Key");
@@ -2249,6 +2285,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
       parts[2] === "decision" &&
       method === "POST"
     ) {
+      // 外部 AI 客户端（MCP 令牌）不能经这个接口自己批准（第二道；MCP 令牌本来就进不了 handleApi，见上面的 kat_ 检查）
+      if (ctx.mcp) fail(403, "外部 AI 客户端不能在这里确认，请在 Kumi 里由你本人确认", undefined, { code: "mcp_token_rejected" });
       // 审批要能编辑这个动作所在的会话（动作 → 运行 → 会话）；限定了 Agent 的 Key 同时受 Agent 范围约束
       {
         const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
@@ -2276,11 +2314,14 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse) {
           if ((await runInitiator(ctx.workspaceId, run.id)) === ctx.userId) await grantBuildSandbox(ctx, run.sessionId);
         }
       }
+      // 外部 AI 客户端提交的写操作（挂起的确认，种类 mcp）由 server/mcp-server/confirm.ts 登记的处理函数执行：先确保已加载
+      await import("./mcp-server/confirm.ts");
       const decided = await decideKumiAction(ctx, parts[1], b.approved, b.reason, b.args);
       return send(res, decided.message ? { ...decided, message: translate(requestLocale(req), decided.message) } : decided);
     }
     if (parts[0] === "actions" && parts[2] === "answer" && method === "POST") {
       // 回答 Agent 的提问（交互卡片 §3.3.2）：要能编辑这次运行所在的会话；只接受登录（API Key 发起的运行没有提问）
+      if (ctx.mcp) fail(403, "外部 AI 客户端不能在这里确认，请在 Kumi 里由你本人确认", undefined, { code: "mcp_token_rejected" });
       const act = await repo(Actions).findOne({ where: { id: parts[1], workspaceId: ctx.workspaceId }, select: { id: true, runId: true } });
       if (!act) fail(404, "这个问题不存在");
       await ownRun(ctx, act!.runId, "edit");

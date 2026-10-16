@@ -217,6 +217,8 @@ Agent 标识色 `agent-{blue,violet,teal}-{bg,fg}` 只给 AgentAvatar 与应用�
 
 **现状**：没有。没有任何 `dark:` 类与 `prefers-color-scheme`；2026-10-08 起 `html { color-scheme: light }`，系统暗色时表单控件与滚动条也保持浅色，不会出现浅色页面里夹着深色控件。
 
+**例外**（2026-10-16）：MCP Apps 确认卡（`src/mcp-app/confirm/`，嵌在外部 AI 客户端的对话里）跟随宿主的亮 / 暗主题。暗色取值在 `src/styles/tokens-dark.css`（`:root[data-theme="dark"]`，按下面第 3 条的方向），只有确认卡引入；不放进 tokens.css，因为标志素材与应用模板主题的生成脚本从 tokens.css 按变量名取色。应用本体仍只有浅色。
+
 **建议**（2026-10-09 用户决定：上线前不做，记在 [LAUNCH-CHECKLIST.md](LAUNCH-CHECKLIST.md)「上线后」）：
 
 1. 颜色已经全部走 CSS 变量，做暗色的主要工作是在 tokens.css 加一组 `:root[data-theme="dark"]` 取值，业务代码基本不用动。

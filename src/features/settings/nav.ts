@@ -31,6 +31,8 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
   billing: t("套餐与账单"),
   usage: t("用量"),
   "api-keys": t("API Key"),
+  // 行业叫法 Connected apps（ChatGPT、Slack、Notion、GitHub 都把「授权给第三方的应用」放在这一名下）；中文加「外部」与 Kumi 自己的「应用」区分
+  "connected-apps": t("已连接的外部应用"),
   publish: t("应用发布"),
   sharing: t("nav::分享"),
   audit: t("操作审计"),
@@ -39,14 +41,15 @@ export const SETTINGS_LABEL: Record<SettingsTab, string> = {
 };
 
 /**
- * 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）、"数据与存储"和"个性化"（自己的记忆，所有人都有）；
+ * 非所有者只看得到"模型连接"、"用量"（只看自己的，计费设计 7.2）、"已连接的外部应用"（自己授权的外部 AI 客户端）、"数据与存储"和"个性化"（自己的记忆，所有人都有）；
  * 编辑者另有"Kumi 助手"（能看能改，单一主助手 S1-5）。成员、查看者不显示这个分区（billing-ux-count：成员分区数不增加），
  * 团队说明在会话页头 Kumi 的小卡片里只读可见。
  * 下面的 return 一行保持「isOwner(role) ? [...SETTINGS_TABS] : [成员的分区]」的写法：scripts/billing-ux-count.mjs 按这个形状数成员分区。
  */
 export function visibleSettingsTabs(role: Role): SettingsTab[] {
-  if (role === "editor") return ["assistant", "models", "usage", "data", "personalization"];
-  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "data", "personalization"];
+  // 已连接的外部应用：每个人管自己授权的外部 AI 客户端，所有角色都有（MCP 服务端设计 §4.7）
+  if (role === "editor") return ["assistant", "models", "usage", "connected-apps", "data", "personalization"];
+  return isOwner(role) ? [...SETTINGS_TABS] : ["models", "usage", "connected-apps", "data", "personalization"];
 }
 
 /** 非所有者直接访问其他子页时，重定向到"模型连接"（spec §12.1）。 */

@@ -32,6 +32,10 @@ export function routeTitleName(route: Route, data: Pick<Bootstrap, "recentSessio
     case "link":
     case "publicLink":
       return null;
+    // 同意页、确认页在外壳外面，标题由页面自己设
+    case "oauthConsent":
+    case "mcpConfirm":
+      return null;
     case "chat": {
       const s = data.activeSessions.find((x) => x.id === route.sessionId) ?? data.recentSessions.find((x) => x.id === route.sessionId);
       return s ? sessionDisplayName(s) : t("会话");

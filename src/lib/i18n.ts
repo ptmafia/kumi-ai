@@ -56,5 +56,14 @@ export function applyLocale(l: Locale, o: { explicit?: boolean } = {}): void {
   if (typeof window !== "undefined") window.location.reload();
 }
 
+/**
+ * 不整页刷新地换语言：只给 MCP Apps 确认卡用（src/mcp-app/confirm/）——语言由宿主在握手后才告诉，卡片自己重新渲染；
+ * 应用本体仍是「记下再整页刷新」（applyLocale），因为模块顶层有已求值的文案常量。
+ */
+export function setLocaleInPlace(l: Locale): void {
+  current = l;
+  if (typeof document !== "undefined") document.documentElement.lang = LOCALE_TAG[l];
+}
+
 /** 并列项的分隔：中文、日文用顿号，英文用逗号 */
 export const joinList = (items: string[]): string => items.join(current === "en" ? ", " : "、");

@@ -44,7 +44,7 @@ import {
   type RuleThen,
 } from "../../shared/ontology/rules.ts";
 import { consumeDailyQuota, schedulerNow } from "../engine/scheduler.ts";
-import { addApprovalGuard, setPreparedDecider } from "../engine/approval.ts";
+import { addApprovalGuard, registerPreparedDecider } from "../engine/approval.ts";
 import { onRunFinished } from "../engine/run-hooks.ts";
 import { getOntology } from "./defs.ts";
 import { canStartWithProvider, isCreditsExhausted } from "../billing/credits.ts";
@@ -753,7 +753,7 @@ export async function decidePrepared(ctx: Context, row: ActionRow, d: PreparedDe
   }
 }
 
-setPreparedDecider(decidePrepared);
+registerPreparedDecider("rule", decidePrepared);
 
 /** 工具参数里的 then 中「自动执行」的动作名 */
 const autoActions = (then: unknown): string[] =>

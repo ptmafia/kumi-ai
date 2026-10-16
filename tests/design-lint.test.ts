@@ -33,7 +33,8 @@ const read = (p: string) => ({ p: relative(ROOT, p), s: readFileSync(p, "utf8") 
 const files = walk(SRC).map(read);
 const code = files.filter((f) => /\.tsx?$/.test(f.p));
 
-const COLOR_EXEMPT = new Set(["src/styles/tokens.css"]);
+// tokens-dark.css：暗色取值（目前只给 MCP Apps 确认卡），单独放是因为标志与应用模板的生成脚本从 tokens.css 按变量名取色
+const COLOR_EXEMPT = new Set(["src/styles/tokens.css", "src/styles/tokens-dark.css"]);
 // # 后跟 3/4/6/8 位十六进制，并且前面不是 & 或字母数字（避免误伤 HTML 实体 &#123; 与 URL 片段）
 const HEX = /(^|[^&\w])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const FUNC = /\b(?:rgba?|hsla?)\(/;
@@ -512,7 +513,7 @@ test("圆角刻度：sm 与 md 合并成 md = 8px，tokens 与应用模板主题
  *   - PageHeader（列表页与长页面：大标题滚走、工具条吸顶）；
  *   - StickyPageBar 里（详情页的一行页头，吸顶）；
  *   - data-slot="page-bar" 的固定页头里（编辑页 / 详情页：页头在滚动容器外面，本来就不滚）；
- *   - 下面这些不在应用框架里的整屏页面（登录、邀请、离线、出错、公开链接、首页的欢迎语、应用授权确认）——它们没有要吸顶的工具条。
+ *   - 下面这些不在应用框架里的整屏页面（登录、邀请、离线、出错、公开链接、首页的欢迎语、应用授权确认、外部应用的同意页与确认页）——它们没有要吸顶的工具条。
  */
 const H1_FULLSCREEN = new Set([
   "src/app/PublicLinkPage.tsx",
@@ -523,6 +524,9 @@ const H1_FULLSCREEN = new Set([
   "src/features/home/HomePage.tsx",
   "src/features/home/SharedHome.tsx",
   "src/features/apps/AppConsentView.tsx",
+  // 外部 AI 客户端连接 Kumi 的同意页、「在 Kumi 里确认」页：外壳外面的整页（MCP 服务端设计 §4.6、§7.4）
+  "src/features/oauth/ConsentPage.tsx",
+  "src/features/mcp-confirm/ConfirmPage.tsx",
 ]);
 function h1Violations(f: { p: string; s: string }): boolean {
   if (!/<h1[\s>]/.test(f.s) || f.p === "src/components/PageHeader.tsx" || H1_FULLSCREEN.has(f.p)) return false;

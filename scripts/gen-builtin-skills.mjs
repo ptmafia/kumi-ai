@@ -2,6 +2,8 @@
 // 把 server/engine/builtin-skills/<name>/ 下的文件内嵌成 TS 模块（服务端由 esbuild 打包，运行时不读仓库路径）。
 // 同时从 Kumi 的设计 tokens 生成 app-creator 模板的 kumi-theme.css。
 // 改了内置技能的任何文件（或 src/styles/tokens.css、scripts/app-theme/）后运行：npm run gen:skills（tests/engine-skill-creator.test.ts 会检查是否同步）。
+// 另外把 server/mcp-server/skills/<name>/ 内嵌成 server/mcp-server/skills.generated.ts（Kumi 作为 MCP 服务端对外提供的技能，带每个文件的 sha256 与字节数）。
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -51,8 +53,35 @@ export function render(s) {
   return `// 由 scripts/gen-builtin-skills.mjs 生成，不要手改。源文件在 server/engine/builtin-skills/。\nexport const BUILTIN_SKILL_FILES: Record<string, Record<string, string>> = ${JSON.stringify(s, null, 2)};\n`;
 }
 
+// MCP 服务端对外的技能（Skills over MCP，设计 docs/superpowers/specs/2026-10-16-kumi-mcp-server-design.md §6）
+const mcpRoot = new URL("../server/mcp-server/skills/", import.meta.url).pathname;
+const mcpOut = new URL("../server/mcp-server/skills.generated.ts", import.meta.url).pathname;
+const mcpSkills = {};
+for (const name of readdirSync(mcpRoot).sort()) {
+  const dir = join(mcpRoot, name);
+  if (!statSync(dir).isDirectory()) continue;
+  mcpSkills[name] = {};
+  for (const f of walk(dir)) {
+    const bytes = readFileSync(f);
+    mcpSkills[name][relative(dir, f)] = { text: bytes.toString("utf8"), sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
+  }
+}
+export function renderMcp(s) {
+  return `// 由 scripts/gen-builtin-skills.mjs 生成，不要手改。源文件在 server/mcp-server/skills/。\nexport const MCP_SKILL_FILES: Record<string, Record<string, { text: string; sha256: string; size: number }>> = ${JSON.stringify(s, null, 2)};\n`;
+}
+
 if (process.argv.includes("--check")) {
   const current = readFileSync(out, "utf8");
+  let mcpCurrent = "";
+  try {
+    mcpCurrent = readFileSync(mcpOut, "utf8");
+  } catch {
+    mcpCurrent = "";
+  }
+  if (mcpCurrent !== renderMcp(mcpSkills)) {
+    console.error("server/mcp-server/skills.generated.ts 与源文件不一致，请运行 npm run gen:skills");
+    process.exit(1);
+  }
   if (current !== render(skills) || readFileSync(themeOut, "utf8") !== theme) {
     console.error("builtin-skills.generated.ts 与源文件不一致，请运行 npm run gen:skills");
     process.exit(1);
@@ -60,4 +89,6 @@ if (process.argv.includes("--check")) {
 } else {
   writeFileSync(out, render(skills));
   console.log(`已生成 ${relative(process.cwd(), out)}（${Object.keys(skills).join(", ")}）`);
+  writeFileSync(mcpOut, renderMcp(mcpSkills));
+  console.log(`已生成 ${relative(process.cwd(), mcpOut)}（${Object.keys(mcpSkills).join(", ")}）`);
 }

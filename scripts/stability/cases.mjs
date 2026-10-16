@@ -126,7 +126,7 @@ function weekdayRowProblems(t) {
   const resultOf = (id) => { const r = byId.get(id)?.resultText ?? ""; try { return JSON.parse(r.slice(r.indexOf("{"))); } catch { return null; } };
   let checked = 0;
   const out = [];
-  for (const [i, row] of (card.args?.data?.rows ?? []).entries()) {
+  for (const [i, row] of (Array.isArray(card.args?.data?.rows) ? card.args.data.rows : []).entries()) {
     const label = Object.values(row ?? {}).find((v) => typeof v === "string" && v.trim() in WEEKDAY);
     if (!label) continue;
     for (const v of Object.values(row)) {

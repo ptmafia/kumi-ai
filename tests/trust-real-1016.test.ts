@@ -157,3 +157,74 @@ test("6. 取数时间与缓存只留一种说法：复用了缓存写「N 秒前
   assert.doesNotMatch(zero.text, /秒前/);
   assert.match(zero.text, /取的/);
 });
+
+// ---------------------------------------------------------------- fix/live-partial-1016 的不全日子：界面写「只取到一部分 / 没取到」
+const partialValue = () => ({
+  metric: { name: "platform_roas", type: "ratio", format: "ratio", title: "ROAS（平台口径）" },
+  period: { from: "2026-09-16", to: "2026-09-25" },
+  groupBy: ["date"],
+  grain: "day",
+  truncated: true,
+  coverage: { rows: 800, ratio: 0.6, reason: "deadline", partialDays: ["2026-09-18", "2026-09-23"], missingDays: ["2026-09-25"] },
+  rows: [
+    { group: { date: "2026-09-17" }, value: 2.1, numerator: 210, denominator: 100 },
+    { group: { date: "2026-09-18" }, value: null, numerator: null, denominator: null, incomplete: "partial" },
+    { group: { date: "2026-09-25" }, value: null, numerator: null, denominator: null, incomplete: "missing" },
+  ],
+});
+
+test("不全的日子：「怎么算的」的数据一行写明「9/18、9/23 只取到一部分；9/25 没取到，没给数」；结果行写「只取到一部分 / 没取到」，不是 0 或空白；出处行照旧提醒色", async () => {
+  const e = metricExplainOf(partialValue(), undefined)!;
+  assert.deepEqual(e.coverage?.partialDays, ["2026-09-18", "2026-09-23"]);
+  assert.deepEqual(e.coverage?.missingDays, ["2026-09-25"]);
+  assert.deepEqual(
+    e.rows!.map((r) => r.incomplete ?? null),
+    [null, "partial", "missing"],
+  );
+  const m = { ...base, truncated: true, explain: e };
+  const warn = dataText(m, "zh").warn!;
+  assert.match(warn, /9\/18、9\/23 只取到一部分；9\/25 没取到，没给数/);
+  assert.match(dataText(m, "en").warn!, /9\/18, 9\/23 only partly fetched; 9\/25 not fetched, so no number is shown/);
+  const html = renderToStaticMarkup(h(ExplainPanel, { id: "x", sources: [{ stepId: "c", label: "ROAS", metric: m }] }));
+  assert.match(html, /data-row-gap="partial"[^>]*>只取到一部分</);
+  assert.match(html, /data-row-gap="missing"[^>]*>没取到</);
+  const { anyIncomplete } = await import("../src/features/cards/explain.ts");
+  assert.equal(anyIncomplete([{ stepId: "c", label: "ROAS", metric: m }]), true);
+});
+
+test("不全的日子：卡片的表格格子写「只取到一部分」，图表下面写是哪几天（不画成 0、不留空白）", async () => {
+  const { gapsOf, gapLine } = await import("../src/features/cards/gaps.ts");
+  const { CardView } = await import("../src/features/cards/CardView.tsx");
+  const { CardEnvContext } = await import("../src/features/cards/CardImage.tsx");
+  const m = { ...base, truncated: true, explain: metricExplainOf(partialValue(), undefined)! };
+  const sources = [{ stepId: "c", label: "ROAS", metric: m }];
+  const gaps = gapsOf(sources);
+  assert.equal(gaps.get("2026-09-18"), "partial");
+  assert.equal(gaps.get("2026-09-23"), "partial", "按天的结果只带了前几行：其余的日子按 coverage 补");
+  assert.equal(gaps.get("2026-09-25"), "missing");
+  assert.equal(gapLine(["2026-09-17", "2026-09-18", "2026-09-25"], gaps, "zh"), "9/18 只取到一部分；9/25 没取到，没给数");
+  const card = (type: "table" | "chart") =>
+    ({
+      kind: "card",
+      v: 1,
+      verification: { status: "verified", checked: 1, unverified: [], invalidSources: [] },
+      card: {
+        type,
+        title: "每天 ROAS",
+        actions: [],
+        warnings: [],
+        sources,
+        data:
+          type === "table"
+            ? { columns: [{ key: "date", label: "日期", type: "date" }, { key: "roas", label: "ROAS", type: "number" }], rows: [{ date: "2026-09-17", roas: 2.1 }, { date: "2026-09-18", roas: null }] }
+            : { kind: "bar", x: { key: "date", label: "日期", type: "time" }, series: [{ key: "roas", label: "ROAS" }], rows: [{ date: "2026-09-17", roas: 2.1 }, { date: "2026-09-18", roas: null }] },
+      },
+    }) as never;
+  const render = (d: never) => renderToStaticMarkup(h(CardEnvContext.Provider, { value: { sessionId: "s1" } }, h(CardView, { details: d })));
+  const table = render(card("table"));
+  assert.match(table, /data-cell-gap="partial"[^>]*>只取到一部分</);
+  const chart = render(card("chart"));
+  assert.match(chart, /data-card-gaps[^>]*>.*9\/18、9\/23 只取到一部分；9\/25 没取到，没给数/);
+  assert.equal(gapLine(["2026-10-02", "2026-10-03", "2026-10-04", "2026-10-06", "2026-10-07"], new Map([["2026-10-02", "missing"], ["2026-10-03", "missing"], ["2026-10-04", "missing"], ["2026-10-06", "missing"], ["2026-10-07", "missing"]]), "zh"), "10/2–10/4、10/6、10/7 没取到，没给数");
+  assert.match(chart, /data-card-sources="true" class="[^"]*text-warn-fg/);
+});

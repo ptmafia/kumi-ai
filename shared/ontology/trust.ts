@@ -72,7 +72,8 @@ export function filterValueList(v: unknown): string[] {
 
 // ---------------------------------------------------------------- 「怎么算的」（show_card 出处里）
 
-export type ExplainRow = { label: string; value: number | null; numerator?: number | null; denominator?: number | null; currency?: string };
+/** incomplete：这一天（周、月）只取到一部分 / 完全没取到，不给数（value 是 null；fix/live-partial-1016） */
+export type ExplainRow = { label: string; value: number | null; numerator?: number | null; denominator?: number | null; currency?: string; incomplete?: "partial" | "missing" };
 export type MetricExplain = {
   formula?: TrustFormula;
   /** 期间（对这个指标有用时） */
@@ -89,7 +90,7 @@ export type MetricExplain = {
   complete: boolean;
   /** 合计类（求和、计数）：取不全时数字偏小；比率、平均这类只是按取到的部分算，不一定偏小（旧卡片没有，按合计类说） */
   summable?: boolean;
-  coverage?: { rows: number; ratio: number | null; through?: string; reason?: string };
+  coverage?: { rows: number; ratio: number | null; through?: string; reason?: string; /** 只取到一部分 / 完全没取到的日子（YYYY-MM-DD） */ partialDays?: string[]; missingDays?: string[] };
   /** 这次失败、结果里不含的来源 */
   failedSources?: string[];
   /** 短期缓存：数据是多少秒前取的 */
@@ -129,6 +130,7 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
   const groupTitles = isObj(value.groupByTitles) ? value.groupByTitles : {};
   const groupBy = Array.isArray(value.groupBy) ? (value.groupBy as unknown[]).map((g) => String(groupTitles[String(g)] ?? g)) : [];
   const f = t?.formula;
+  const days = (x: unknown): string[] => (Array.isArray(x) ? x.filter((d): d is string => typeof d === "string") : []);
   const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : x === null ? null : undefined);
   const out: MetricExplain = {
     ...(f ? { formula: f } : {}),
@@ -147,7 +149,7 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
     ...(t?.featured ? { featured: t.featured } : {}),
     complete: value.truncated !== true && !failed.length,
     summable: value.metric.type === "simple" && (!f || (f.kind === "agg" && (f.agg === "sum" || f.agg === "count"))),
-    ...(value.truncated === true && coverage ? { coverage: { rows: Number(coverage.rows) || 0, ratio: typeof coverage.ratio === "number" ? coverage.ratio : null, ...(typeof coverage.through === "string" ? { through: coverage.through } : {}), ...(typeof coverage.reason === "string" ? { reason: coverage.reason } : {}) } } : {}),
+    ...(value.truncated === true && coverage ? { coverage: { rows: Number(coverage.rows) || 0, ratio: typeof coverage.ratio === "number" ? coverage.ratio : null, ...(typeof coverage.through === "string" ? { through: coverage.through } : {}), ...(typeof coverage.reason === "string" ? { reason: coverage.reason } : {}), ...(days(coverage.partialDays).length ? { partialDays: days(coverage.partialDays) } : {}), ...(days(coverage.missingDays).length ? { missingDays: days(coverage.missingDays) } : {}) } } : {}),
     ...(failed.length ? { failedSources: failed } : {}),
     ...(typeof value.dataAgeSeconds === "number" ? { cacheAgeSeconds: value.dataAgeSeconds } : {}),
     ...(typeof value.metric.format === "string" ? { format: value.metric.format } : {}),
@@ -161,7 +163,7 @@ export function metricExplainOf(value: unknown, trust: unknown, titleOf: (oid: s
     out.rows = rows.slice(0, EXPLAIN_ROWS_MAX).map((r) => {
       const n = num(r.numerator);
       const d = num(r.denominator);
-      return { label: groupLabel(r.group), value: num(r.value) ?? null, ...(n !== undefined ? { numerator: n } : {}), ...(d !== undefined ? { denominator: d } : {}), ...(typeof r.currency === "string" ? { currency: r.currency } : {}) };
+      return { label: groupLabel(r.group), value: num(r.value) ?? null, ...(n !== undefined ? { numerator: n } : {}), ...(d !== undefined ? { denominator: d } : {}), ...(typeof r.currency === "string" ? { currency: r.currency } : {}), ...(r.incomplete === "partial" || r.incomplete === "missing" ? { incomplete: r.incomplete } : {}) };
     });
   }
   return out;

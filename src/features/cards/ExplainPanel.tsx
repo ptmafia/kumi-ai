@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { basisSentence, dataText, explainBlocks, formulaText, scopeParts, shortDate, techLine } from "./explain";
 import { formatNumber } from "./format";
+import { gapText } from "./gaps";
 
 /** 展开前只列这么多行结果，「看全部」再列其余的 */
 const ROWS_SHOWN = 5;
@@ -116,7 +117,9 @@ function RowsTable({ rows, parts, format, currency, byDate, groupLabel, valueLab
           {rows.map((r, i) => (
             <tr key={i} className="border-t border-divider text-ink-2">
               <td className="min-w-0 px-2 py-1 break-words">{label(r)}</td>
-              <td className="px-2 py-1 text-right whitespace-nowrap tabular-nums">{value(r)}</td>
+              <td data-row-gap={r.incomplete} className={cn("px-2 py-1 text-right whitespace-nowrap tabular-nums", r.incomplete && "text-warn-fg")}>
+                {r.incomplete ? gapText(r.incomplete) : value(r)}
+              </td>
               {ratio && (
                 <>
                   <td className={side}>{part(r, r.numerator, parts!.money?.numerator)}</td>

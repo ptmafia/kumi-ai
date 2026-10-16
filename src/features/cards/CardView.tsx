@@ -28,6 +28,7 @@ import { joinList, t } from "@/lib/i18n";
 import { metricDrawerTarget, sourceLabel, sourceNotes, uniqueSources, type MetricDrawerTarget } from "./sources";
 import { anyIncomplete } from "./explain";
 import { ExplainPanel } from "./ExplainPanel";
+import { CardGapsContext, gapLine, gapsOf } from "./gaps";
 import { cn } from "@/lib/utils";
 
 /** 「来源：」里的本体指标出处点开只读的指标抽屉（按需加载本体界面） */
@@ -120,6 +121,10 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
   const canExplain = showSources && card.sources.some((s) => !!s.metric);
   const [explaining, setExplaining] = useState(false);
   const explainId = useId();
+  // 没取全、没给数的日子：表格、图表里写「只取到一部分 / 没取到」，不显示成 0 或空白
+  const gaps = useMemo(() => gapsOf(card.sources), [card.sources]);
+  // 正文下面一行写是哪几天没给数（没取到的日子在结果里没有行，表格、图表上看不到，所以一定要写出来）
+  const gapNote = degraded ? null : gapLine([...gaps.keys()], gaps);
   // 要先选择才能点的按钮：不可点的原因写成一行字（docs/ui-patterns.md「状态」），不只放在 title 里
   const pickFirst = actions.find((a) => a.requires === "selection" && !state.selected?.length);
   const pickHint = pickFirst ? t("先在卡片上选择，再点「{label}」", { label: pickFirst.label }) : null;
@@ -174,7 +179,15 @@ export function CardView({ details, onAction, onSave, saved, onRequestReview }: 
       )}
       {/* data-content：卡片的标题、正文、备注是模型写的内容，不套日文界面的词组断行（设计走查 C-06） */}
       <div data-content className="min-w-0 px-4 py-3">
-        <Body card={card} degraded={degraded} unverified={unverified} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+        <CardGapsContext.Provider value={gaps}>
+          <Body card={card} degraded={degraded} unverified={unverified} state={state} setState={setState} readOnly={readOnly} warnAt={warnAt} />
+        </CardGapsContext.Provider>
+        {gapNote && (
+          <p data-card-gaps className="m-0 mt-2 flex items-start gap-1.5 text-caption break-words text-warn-fg">
+            <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            {gapNote}
+          </p>
+        )}
       </div>
       {card.warnings.length > 0 && (
         <ul aria-label={t("渠道提示")} className="m-0 mx-4 mb-2 flex list-none flex-col gap-0.5 p-0">

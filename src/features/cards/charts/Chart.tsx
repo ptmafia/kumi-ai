@@ -1,4 +1,5 @@
 import { useMemo, useState, type PointerEvent } from "react";
+import { gapText, useCardGaps } from "../gaps";
 import type { CardData } from "../../../../shared/cards/types";
 import { formatDateText, formatNumber } from "../format";
 import { useWidth } from "../useWidth";
@@ -122,6 +123,7 @@ export function Cartesian({
   title: string;
 }) {
   const rows = data.rows;
+  const gaps = useCardGaps();
   const stacked = data.kind === "stacked_bar";
   const { min, max } = useMemo(() => {
     let lo = 0;
@@ -204,6 +206,16 @@ export function Cartesian({
             </text>
           ) : null,
         )}
+        {rows.map((r, i) => {
+          const g = gaps.get(String(r[data.x.key] ?? ""));
+          if (!g) return null;
+          const w = isBar ? Math.max(2, band * 0.72) : Math.max(6, Math.min(16, n > 1 ? plotW / (n - 1) : 16));
+          return (
+            <rect key={`gap${i}`} data-chart-gap={g} x={cx(i) - w / 2} y={top} width={w} height={plotH} strokeDasharray="3 3" strokeWidth={1} style={{ fill: "var(--warn-surface)", stroke: "var(--warn-border)" }}>
+              <title>{gapText(g)}</title>
+            </rect>
+          );
+        })}
         {hover !== null && <rect x={isBar ? left + band * hover : cx(hover) - 0.5} y={top} width={isBar ? band : 1} height={plotH} style={{ fill: isBar ? "var(--hover)" : "var(--border-strong)" }} />}
         {data.kind === "line" &&
           visible.map((s) => {
@@ -263,7 +275,10 @@ export function Cartesian({
           x={cx(hover)}
           width={width}
           title={label(rows[hover][data.x.key], data.x.type)}
-          rows={visible.map((s) => ({ label: s.label, value: formatNumber(num(rows[hover][s.key]), unitOf(s)), color: seriesColor(s.i) }))}
+          rows={visible.map((s) => {
+            const g = num(rows[hover][s.key]) === null ? gaps.get(String(rows[hover][data.x.key] ?? "")) : undefined;
+            return { label: s.label, value: g ? gapText(g) : formatNumber(num(rows[hover][s.key]), unitOf(s)), color: seriesColor(s.i) };
+          })}
         />
       )}
     </>

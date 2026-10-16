@@ -8,6 +8,7 @@ import type { MetricExplain, TrustFormula } from "../../../shared/ontology/trust
 import { perspectiveLabel } from "../../../shared/ontology/labels.ts";
 import { msg, translate, LOCALE_TAG, type Locale } from "../../../shared/i18n/index.ts";
 import { locale } from "@/lib/i18n";
+import { gapLine } from "./gaps";
 
 type Metric = NonNullable<CardSourceInfo["metric"]>;
 const list = (items: string[], loc: Locale) => items.join(loc === "en" ? ", " : "、");
@@ -122,6 +123,9 @@ export function incompleteText(m: Metric, loc: Locale = locale()): string | null
             : translate(loc, msg("只取到 {rows} 条"), { rows });
     parts.push(translate(loc, msg("没取全：{reason}，{effect}"), { reason, effect }));
   } else if (m.truncated) parts.push(translate(loc, msg("没取全，{effect}"), { effect }));
+  // 只取到一部分 / 完全没取到的日子不给数（fix/live-partial-1016）：写明是哪几天
+  const days = gapLine([...(c?.partialDays ?? []), ...(c?.missingDays ?? [])], new Map([...(c?.missingDays ?? []).map((d) => [d, "missing"] as const), ...(c?.partialDays ?? []).map((d) => [d, "partial"] as const)]), loc);
+  if (days) parts.push(days);
   if (e.failedSources?.length) parts.push(translate(loc, msg("{sources} 这次没取到，结果里不含它"), { sources: list(e.failedSources, loc) }));
   return parts.length ? parts.join(translate(loc, msg("；"))) : null;
 }

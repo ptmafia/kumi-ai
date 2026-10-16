@@ -64,6 +64,8 @@ export type MetricRow = {
   change?: number | null;
   /** 排名问题（order）里的名次（1 起；值为 null 的行没有名次） */
   rank?: number;
+  /** 截断时这一行的日期只取到一部分（partial）或没取到（missing）：不给数（value 为 null），不能当完整数据 */
+  incomplete?: "partial" | "missing";
 };
 /** 排名截断处的并列：第 firstRank 名起值都是 value，一共 total 个，前 N 里列了 shown 个 */
 export type RankTies = { value: number; total: number; shown: number; firstRank: number };
@@ -1059,7 +1061,7 @@ async function computeCross(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric,
       ...oldestCache([num.fetched, den.fetched]),
       asOf: num.fetched.asOf ?? den.fetched.asOf,
       truncated: num.fetched.truncated || den.fetched.truncated,
-      coverage: (num.fetched.truncated ? num.fetched.coverage : den.fetched.truncated ? den.fetched.coverage : undefined) ?? num.fetched.coverage ?? den.fetched.coverage,
+      coverage: withGapDays((num.fetched.truncated ? num.fetched.coverage : den.fetched.truncated ? den.fetched.coverage : undefined) ?? num.fetched.coverage ?? den.fetched.coverage, [num.fetched.coverage, den.fetched.coverage]),
       platforms: [...new Set([...num.fetched.platforms, ...den.fetched.platforms])],
       warnings: [...num.fetched.warnings, ...den.fetched.warnings],
       errors: [...num.fetched.errors, ...den.fetched.errors],
@@ -1104,7 +1106,7 @@ async function computeAny(ctx: Context, rt: OntologyRuntime, m: RuntimeMetric, a
     ...oldestCache(parts.map((p) => p.fetched)),
     asOf: parts.map((p) => p.fetched.asOf).find(Boolean),
     truncated: parts.some((p) => p.fetched.truncated),
-    coverage: parts.map((p) => p.fetched.coverage).find((c) => c && c.ratio !== 1),
+    coverage: withGapDays(parts.map((p) => p.fetched.coverage).find((c) => c && c.ratio !== 1), parts.map((p) => p.fetched.coverage)),
     platforms: [...new Set(parts.flatMap((p) => p.fetched.platforms))],
     warnings: parts.flatMap((p) => p.fetched.warnings),
     errors: parts.flatMap((p) => p.fetched.errors),
@@ -1173,6 +1175,37 @@ export async function contextFilters(
   return out ? { filters: out, notes, ...(featured ? { featured } : {}) } : null;
 }
 
+/** 几次取数的按天缺口合起来（分子、分母分开取时任一边只取到一部分，那一天就不完整） */
+function withGapDays(c: LiveCoverage | undefined, all: (LiveCoverage | undefined)[]): LiveCoverage | undefined {
+  if (!c) return c;
+  const partial = [...new Set(all.flatMap((x) => x?.partialDays ?? []))].sort();
+  const missing = [...new Set(all.flatMap((x) => x?.missingDays ?? []))].filter((d) => !partial.includes(d)).sort();
+  if (!partial.length && !missing.length) return c;
+  return { ...c, ...(partial.length ? { partialDays: partial } : {}), ...(missing.length ? { missingDays: missing } : {}) };
+}
+
+/**
+ * 截断时按天（按周 / 月）的结果里，含「只取到一部分」或「没取到」日期的行不给数（value、分子、分母为 null）、标 incomplete——
+ * 真实复测 2026-10-16：9/18 只取到一部分，花费 8,566（实际 12,179）、ROAS 1.84（实际 2.02）当成了完整的一天
+ */
+function markIncompleteRows(rows: MetricRow[], groupBy: string[], grain: Grain | undefined, c: LiveCoverage | undefined): void {
+  if (!c || !groupBy.includes("date") || (!c.partialDays?.length && !c.missingDays?.length)) return;
+  const g = grain ?? "day";
+  const partial = new Set((c.partialDays ?? []).map((d) => bucketOf(d, g)));
+  const missing = new Set((c.missingDays ?? []).map((d) => bucketOf(d, g)));
+  for (const r of rows) {
+    const v = r.group.date;
+    const b = typeof v === "string" ? v : v && typeof v === "object" ? String((v as { id?: string }).id ?? "") : "";
+    const kind = partial.has(b) ? "partial" : missing.has(b) ? "missing" : null;
+    if (!kind) continue;
+    r.incomplete = kind;
+    r.value = null;
+    if (r.numerator !== undefined) r.numerator = null;
+    if (r.denominator !== undefined) r.denominator = null;
+    if (r.change !== undefined) r.change = null;
+  }
+}
+
 export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: MetricInput): Promise<MetricResult> {
   const m = findMetric(rt, input.metric);
   assertAvailable(rt, m);
@@ -1226,6 +1259,7 @@ export async function computeMetric(ctx: Context, rt: OntologyRuntime, input: Me
   const locale = input.locale ?? "zh";
   const args = { filters, groupBy, grain, range, tz, signal: input.signal, locale, ...(input.groupsMax ? { groupsMax: input.groupsMax } : {}) };
   const now = await computeAny(ctx, rt, m, args);
+  if (now.fetched.truncated) markIncompleteRows(now.rows, groupBy, grain, now.fetched.coverage);
   const f = now.fetched;
   const provenance: MetricProvenance = {
     title: def.title,

@@ -222,6 +222,7 @@ Kumi 只用 Stripe Checkout（收卡）与 Customer Portal（换卡、看 Stripe
 | `ONTOLOGY_LIVE_CACHE_TODAY_TTL_MS` | 60000 | 日期范围含今天时缓存多久（今天的数还在变；不超过上一项） |
 | `ONTOLOGY_LIVE_PLATFORM_CONCURRENCY` | 6 | 同一工作空间对同一个集成同时在途的实时取数调用上限（1–32；缓存没命中、几个问题同时来时不一起打爆平台）。平台限流（429、Meta 的 code 4/17/32/613/80000–80014）后这个集成退避 1/2/4/8 秒再发，成功一次清零 |
 | `ONTOLOGY_LIVE_PRUNE_FIELDS` | 1 | 字段按需：指标计算只请求用得到的字段（只要花费时 Meta insights 不带 actions / action_values）。`0` = 关掉，回到请求全部字段 |
+| `ONTOLOGY_LIVE_DAY_CACHE` | 1 | 逐日取数取完的日期按天进短期缓存，同样的查询再问一次只取还没有的日期（截断后接着取）。`0` = 关掉 |
 | `ONTOLOGY_LIVE_DIRECT_INVENTORY` | 1 | 按商品直接读库存：Shopify 集成里有 `get_product_inventory` 时，按商品问库存一次调用读这几件商品连同款式。`0` = 关掉，回到按商品编号下推款式（多一次查商品编号的调用） |
 | `ONTOLOGY_LIVE_PAGE_CHUNKS` | 1 | 逐日取数按页数切块：Meta insights 一块尽量一页（500 行）取完，按这个来源上次每天多少行估块数。`0` = 关掉，回到按天 / 按并发切块 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 请求带重字段（Meta insights 的 actions / action_values 等，见 `shared/ontology/standard-actions.ts` 的 `heavyFields`）时页大小上限：100 = 不放大，照旧按并发切块。Meta 回 400 未知错误 / 让减少数据量 / 临时不可用，或放大的页超时，都自动退回小页、拆日期、页减半（最小 25 条）再取；权限、凭据、无效字段直接失败。失败时平台的 code / subcode / message 摘要记进日志与来源报告的 `error.detail`（不给用户看） |

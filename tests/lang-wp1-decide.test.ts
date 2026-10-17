@@ -5,7 +5,7 @@
  *   - 合问：同一份 state 的题合成一次请求、按题拆回；state 不同 / 键重名 → 各自请求；提交时按评估结论 ontology_pick + intent 合问、route 单独一个请求同时发；
  *   - 失败交给主模型：超时（每道题按自己的预算）、出错、拿不准、没有分类器、off、skipped；shadow 照常问、actionable 为假；
  *   - 端到端：Kumi 的一条新消息 → 两个请求（ontology_pick+intent、route）；每个请求一行计量（sourceRef = 合问的题）；三个 span（mode、request、材料长度与哈希，不含用户原文）；
- *     同一运行里单独问两次 leak → 两行计量（不被 meterKey 去重吞掉）；Key 不进日志。
+ *     同一运行里单独问两次 leak → 两行计量（不被 meterKey 去重吞掉）；平台托管时两个请求都带平台 Key，上游回显 Key 时 Key 不进 span / 计量 / 日志。
  */
 process.env.ALLOW_PRIVATE_INTEGRATIONS = "true";
 process.env.PRIVATE_INTEGRATION_HOSTS = "127.0.0.1";
@@ -15,23 +15,75 @@ delete process.env.KUMI_JEV_PICK;
 delete process.env.KUMI_JEV_MODEL;
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { setupTestDb, teardownTestDb, stopInflightRuns } from "./helpers/db.ts";
 import { startApp, startScriptedModel, type ScriptInput } from "./helpers/scripted-model.ts";
 import { startFakePlatforms } from "./helpers/fake-ad-platforms.ts";
 import { addFakeIntegrations, publishDtcCore, publishPromo, promoScenario } from "./helpers/ontology-live.ts";
 import type { ClassifierContext, ClassifierResult } from "@earendil-works/pi-ai";
 
+const PLATFORM_KEY = "sk-or-platform-wp1-8d2e4f6a1c3b";
+// 控制台与 log.* 全程截下来：都不能出现 Key
+const printed: string[] = [];
+for (const level of ["log", "info", "warn", "error"] as const) {
+  const orig = console[level].bind(console);
+  console[level] = (...a: unknown[]) => {
+    printed.push(a.map((x) => (x instanceof Error ? x.stack : typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+    orig(...a);
+  };
+}
+
 await setupTestDb("lang-wp1-decide");
 await import("../server/assets/hooks");
+const { log } = await import("../server/log.ts");
+for (const level of ["debug", "info", "warn", "error"] as const) {
+  const orig = log[level];
+  (log as Record<string, unknown>)[level] = (m: string, f?: Record<string, unknown>) => {
+    printed.push(m + " " + JSON.stringify(f ?? {}, (_k, v) => (v instanceof Error ? { message: v.message, stack: v.stack } : v)));
+    return orig(m, f);
+  };
+}
 const model = await startScriptedModel();
 const app = await startApp();
 const fake = await startFakePlatforms();
+
+// 假 OpenRouter /systemone：每道题都答（ontology 选 d11、intent ask_data、route deep），或回显 Key 的 401
+const seenUpstream: { url: string; authorization: string; body: any }[] = [];
+let upstreamMode: "ok" | "echo401" = "ok";
+const upstream = createServer(async (req, res) => {
+  if (req.method === "HEAD") return void (res.writeHead(404), res.end());
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+  seenUpstream.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? ""), body });
+  if (upstreamMode === "echo401") {
+    res.writeHead(401, { "content-type": "application/json" });
+    return void res.end(JSON.stringify({ error: { message: `invalid key: ${req.headers.authorization}` } }));
+  }
+  const pick: Record<string, string> = { ontology: "d11", intent: "ask_data", route: "deep" };
+  const answers: Record<string, unknown> = {};
+  for (const [k, q] of Object.entries(body.questions ?? {}) as [string, { criteria: Record<string, string> }][]) {
+    const crit = Object.keys(q.criteria);
+    const probabilities = Object.fromEntries(crit.map((c) => [c, c === pick[k] ? 0.93 : 0.07 / (crit.length - 1)]));
+    answers[k] = { type: "choice", choice: pick[k], probabilities, confidence: 0.9 };
+  }
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ model: body.model, answers, usage: { input_tokens: 1500, output_tokens: 0 } }));
+});
+await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
+const upstreamBase = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/api/v1`;
+
 after(async () => {
   await stopInflightRuns();
   await app.close();
   await model.close();
   await fake.close();
+  await new Promise<void>((r) => {
+    upstream.closeAllConnections();
+    upstream.close(() => r());
+  });
   await teardownTestDb();
+  for (const l of printed) assert.ok(!l.includes(PLATFORM_KEY), "日志 / 控制台里不能有 Key：" + l.slice(0, 300));
 });
 
 const decide = await import("../server/engine/decide/index.ts");
@@ -471,4 +523,43 @@ test("没有目录（只有一套场景）的消息也问 intent / route（各�
   const b = { ctx: owner, runId: "", agentId: "a", userText: "加一个指标", pickOntology: true, build: { kind: "ontology", active: true } } as any;
   startSubmitDecisions(b);
   assert.deepEqual(b.decisions.kinds, ["route"]);
+  assert.equal((await b.decisions.get("route")).status, "decided");
+});
+
+test("平台托管：两个请求都带平台 Key 发到 /systemone；上游回显 Key 的错误三道题都标 error，Key 不进 span / 计量 / 日志 / 控制台", async () => {
+  ic._setIntentClassifierForTests(null);
+  const { _setUpstreamBaseUrlForTests } = await import("../server/billing/kumi-catalog.ts");
+  _setUpstreamBaseUrlForTests("openrouter", upstreamBase);
+  process.env.KUMI_MODEL_KEY_OPENROUTER = PLATFORM_KEY;
+  try {
+    upstreamMode = "ok";
+    seenUpstream.length = 0;
+    const runId = await ask("去年光棍节那波的情况");
+    assert.equal(seenUpstream.length, 2);
+    for (const u of seenUpstream) {
+      assert.equal(u.url, "/api/v1/systemone");
+      assert.equal(u.authorization, `Bearer ${PLATFORM_KEY}`);
+      assert.equal(u.body.model, "typesafe/jev-1.14");
+    }
+    assert.deepEqual(seenUpstream.map((u) => Object.keys(u.body.questions)).sort(), [["ontology", "intent"], ["route"]]);
+    const spans = await spansOf(runId, "kumi.decide.", 3);
+    for (const sp of spans) {
+      const a = JSON.parse(sp.attributes);
+      assert.equal(a.via, "platform");
+      assert.equal(a.status, "decided", sp.name);
+    }
+    upstreamMode = "echo401";
+    const runId2 = await ask("那次大促各渠道的效果");
+    const spans2 = await spansOf(runId2, "kumi.decide.", 3);
+    assert.equal(spans2.length, 3);
+    for (const sp of spans2) assert.equal(JSON.parse(sp.attributes).status, "error", sp.name);
+    const all = JSON.stringify([await repo(Spans).find({ where: { runId: runId2 } }), await repo(UsageEvents).find({ where: { runId: runId2 } })]);
+    assert.ok(!all.includes(PLATFORM_KEY), "span / 计量里没有 Key");
+  } finally {
+    delete process.env.KUMI_MODEL_KEY_OPENROUTER;
+    _setUpstreamBaseUrlForTests("openrouter", undefined);
+    upstreamMode = "ok";
+    useFake();
+  }
+  assert.ok(!printed.some((l) => l.includes(PLATFORM_KEY)), "日志 / 控制台里没有 Key");
 });

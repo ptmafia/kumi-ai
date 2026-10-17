@@ -299,10 +299,12 @@ export type ToolContext = {
    */
   userText?: string;
   /**
-   * Kumi 自己回答的一条新消息（wiring 打开；续跑、子运行、被 @ 的 Agent 没有）：目录模式下可以请意图判断选场景本体
-   * （server/ontology/ontology-pick.ts，结果只改隐藏提示用的 relevant）
+   * Kumi 自己回答的一条新消息（wiring 打开；续跑、子运行、被 @ 的 Agent 没有）：提交时问决策服务（server/engine/decide/submit.ts）——
+   * 目录模式下选场景本体（server/ontology/ontology-pick.ts，结果只改隐藏提示用的 relevant）、意图、想多深（后两道默认 shadow）
    */
   pickOntology?: boolean;
+  /** 提交时那一批判断（server/engine/decide/submit.ts 发起；ontology_pick / intent / route，get(k) 取结果） */
+  decisions?: import("./decide/index.ts").SubmitDecisions;
   /**
    * 工具名 -> 这次调用是否必须由人确认（本体动作的 approval.when，server/ontology/action-tools.ts）：返回说明（非空）时，
    * 自动运行（Solo）与 autoApprove 免确认名单都不放行（server/engine/approval.ts 的 forcedFor）。未登记 = 不强制。
@@ -1871,6 +1873,14 @@ export async function compileTools(
       await (await import("../ontology/kumi-scope.ts")).prepareKumiCatalog(tc, memoryCfg as AgentConfig);
     } catch (e) {
       console.warn(`[tools] 本体目录准备失败，这次运行按完整摘要：` + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+  // 提交时的判断（server/engine/decide/submit.ts：多场景选哪个、意图、想多深，前两道合成一次请求）：目录算出来就发，和其余启动步骤并行，提交前才等
+  if (tc.pickOntology) {
+    try {
+      (await import("./decide/submit.ts")).startSubmitDecisions(tc);
+    } catch (e) {
+      console.warn(`[tools] 提交时的判断没发起，交给主模型：` + (e instanceof Error ? e.message : String(e)));
     }
   }
   tools.push(...compileOntologyTools(tc, { check, markReadOnly, markIdempotent, textResult }));

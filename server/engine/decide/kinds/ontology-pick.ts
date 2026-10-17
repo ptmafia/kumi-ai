@@ -49,6 +49,8 @@ const showPick = (d: OntologyPick) => (d.kind === "one" ? `one:${d.slug}` : d.ki
 export const ontologyPickKind: DecisionKindSpec<PickInput, OntologyPick> = {
   id: "ontology_pick",
   budgetMs: PICK_BUDGET_MS,
+  thresholds: PICK_THRESHOLDS,
+  evalSet: "server/evals/multilingual/pick",
   prompt: (i) => ontologyPickPrompt(i.message, i.candidates),
   read(result: ClassifierResult) {
     const v = readOntologyPick(result, PICK_THRESHOLDS);

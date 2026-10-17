@@ -250,6 +250,14 @@ fix/mcp-notice-on-use → fix/reply-language → fix/locale-numbers → fix/jobs
 - **模型可见**：是（show_card 的 schema 和说明）。
 - **稳定性**：T-daypair、T-daypair-spend、T-weekpair、T-weekdiff、T-weektotal、T-sum、Q3-rank、Q4-group、T-site-kpi；ML-card（es、de、ko）。
 - **依赖**：fix/jobs-answer-text（show-card.ts、metric-consistency）。
+- **交付时的补充与裁定**（lang/wp5-card-fields，细节见 `docs/CARDS.md` §3「结构声明」）：
+  - 行的声明写成行对象里的保留键 `_date` / `_role`（不叫 `date` / `role`：常见的列 key 就叫 `date`，会撞）；列 key 不能用这两个名字。日期列（`type: "date"`）里写的 YYYY-MM-DD 也算这一行的日期。
+  - 接口：核对都在新文件 `shared/cards/declared.ts`（`periodProblems` / `rowDateProblems` / `totalRowProblems` / `limitProblems` / `compareProblems` / `cardDeclaredRefusal`，以及 WP6 / WP7 可复用的 `cardGroups`、`stepPeriod`），字段对齐在 `field-semantics.ts` 的 `fieldProblems`；问题统一是 WP0 的 `DeclaredError`（加 `detail`），show_card 一次退回全部（英文，`declaredRefusalText` 同一格式）。取值常量 `CARD_ROW_ROLES`、`HIGHLIGHT_RELATIONS` 加在 `shared/declared/types.ts`。`highlights[]` 的结构：`{ rows, column?, relation, against?: { rows?, column?, value? } }`，随 `ResolvedCard.highlights` 保存，WP7 核对。
+  - fail-closed 的三处「必须声明」：卡片引用两段以上不同时间的计算时每个只引用一段时间的数字列 / 指标项要有 `period`；几次计算的按天结果放进同一张卡片时每行要有 `_date`；按下标引用「columns + 行」结果时要有 `field`。其余声明是可选的，没写就不核对、不当成任何取值。
+  - `_date` 对位：列声明了期间、这一天不在里面时按在期间里的位置对位（月对月也对），列没声明期间时按星期几对位（和原来行名是日期时的做法一致）。
+  - `compare` 是对比期间 `{from,to}`；副标题的「对比 …」由界面按它写（zh / en / ja），副标题文字不再删改。`unsubscribeUrl` 只加在邮件卡片上（社媒帖子没有退订）。
+  - 运行保护里的 Top N 重写（`topNMismatch`）删掉，不在 WP5 的热点文件里，但只是去掉一个条件，和 WP15 拆管线不冲突。
+  - 字段形态（`fieldSemantic`）保留：它看的是接口字段名（`bounce_rate`），属于结构；列名那一套（`labelSemantic` 与中英日词表）删掉。
 
 ### WP8 取数参数声明（P0，G2）
 

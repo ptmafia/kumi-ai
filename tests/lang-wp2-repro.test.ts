@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { gateTraceOf, replyLanguage, REPLY_LANGS, type ReplyLang } from "../shared/eval-gate.ts";
+import { WP5_CHECKERS } from "./lang-wp5-checkers.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
 const LANGS = new Set(["zh", "en", "ja", "ko", "es", "de", "fr", "pt-BR", "th", "vi", "id", "zh-en", "ja-en", "ko-en", "es-en", "multi"]);
@@ -29,6 +30,8 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
     const s = replyLanguage(t, lang)!;
     return s.pass === c.pass ? [] : [`期望 ${c.pass ? "通过" : "不通过"}，实际 ${s.pass ? "通过" : "不通过"}（${s.reason}）`];
   },
+  // WP5 · #2 #3 #27 #31 #35 #92 #105 #109：卡片结构字段（period / _date / _role / field / limit / compare / 退订按结构）
+  ...WP5_CHECKERS,
 };
 
 test("E-repro 例句格式：字段齐全、id 唯一、状态合法、must_pass 都有判法", () => {

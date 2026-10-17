@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseCardSpec } from "../shared/cards/schema.ts";
 import { resolveCard, type StepSource } from "../shared/cards/resolve.ts";
-import { fieldMismatch, fieldProblems, fieldRefusal, fieldSemantic, idNamesOf, labelSemantic } from "../shared/cards/field-semantics.ts";
+import { fieldProblems, fieldSemantic, idNamesOf } from "../shared/cards/field-semantics.ts";
 import { formatDuration } from "../shared/cards/duration.ts";
 import { cardFactsOf, kpiDisplay, kpiTextMismatches } from "../shared/cards/card-text.ts";
 import { cardValueReminder, isCountReminder } from "../shared/run-guard.ts";
@@ -36,53 +36,62 @@ const cards = S.steps.filter((s) => s.name === "show_card");
 const kpiCard = cards[0];
 const tableCard = cards[1];
 
-test("字段语义：从字段名认出量和形态（会话 / 用户 / 浏览 / 跳出 / 时长 / 转化；比率 / 平均 / 计数 / 时长）", () => {
-  const f = (n: string) => {
-    const x = fieldSemantic(n)!;
-    return [[...x.concepts].sort(), [...x.kinds].sort()];
-  };
-  assert.deepEqual(f("avg_sessions_per_user"), [["session", "user"], ["avg"]]);
-  assert.deepEqual(f("user_count"), [["user"], ["count"]]);
-  assert.deepEqual(f("bounce_rate"), [["bounce"], ["rate"]]);
-  assert.deepEqual(f("avg_session_duration"), [["duration", "session"], ["avg", "duration"]]);
-  assert.deepEqual(f("goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count"), [["conversion"], ["count"]]);
-  assert.deepEqual(f("bounceRate"), [["bounce"], ["rate"]]);
+test("字段形态：从接口字段名认出形态（比率 / 平均 / 计数 / 时长）；列名不再参与判断", () => {
+  const f = (n: string) => [...fieldSemantic(n)!.kinds].sort();
+  assert.deepEqual(f("avg_sessions_per_user"), ["avg"]);
+  assert.deepEqual(f("user_count"), ["count"]);
+  assert.deepEqual(f("bounce_rate"), ["rate"]);
+  assert.deepEqual(f("avg_session_duration"), ["avg", "duration"]);
+  assert.deepEqual(f("goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count"), ["count"]);
+  assert.deepEqual(f("bounceRate"), ["rate"]);
   assert.equal(fieldSemantic("date"), null);
   assert.equal(fieldSemantic("value"), null);
-  // 列名
-  assert.equal(fieldMismatch(labelSemantic("独立用户")!, fieldSemantic("avg_sessions_per_user")!), "「独立用户」是人数 / 次数，引用的字段 avg_sessions_per_user 是平均值");
-  assert.match(fieldMismatch(labelSemantic("跳出率")!, fieldSemantic("new_user_rate")!)!, /说的是跳出/);
-  assert.match(fieldMismatch(labelSemantic("平均会话 PV")!, fieldSemantic("avg_session_duration")!)!, /说的是浏览量/);
-  assert.match(fieldMismatch(labelSemantic("完成下单率")!, fieldSemantic("goal_x_count")!)!, /是比率，引用的字段 goal_x_count 是人数/);
-  // 对得上的
-  for (const [l, f2] of [["会话数", "sessions"], ["独立用户", "user_count"], ["页面浏览量 PV", "page_view_count"], ["跳出率", "bounce_rate"], ["平均会话时长", "avg_session_duration"], ["平均会话 PV", "avg_session_pageview"], ["新访客占比", "new_user_rate"], ["点击率", "ctr"], ["花费", "spend"], ["Sessions", "visits"], ["セッション数", "sessions"]])
-    assert.equal(fieldMismatch(labelSemantic(l)!, fieldSemantic(f2)!), null, `${l} ↔ ${f2}`);
-  // 认不出的列名不判
-  assert.equal(labelSemantic("ROAS"), null);
 });
 
-test("表头和单元格对齐：10b 的指标卡「完成下单率」引用了人数（goal_…_count）——当场退回，建议改引用同一目标的 rate 字段", () => {
+const KPI_FIELDS = ["sessions", "user_count", "page_view_count", "bounce_rate", "avg_session_duration", "goal_3941887a-ec17-4dc5-919e-777a2dd2ad0b_rate"];
+const withFields = (args: any, fields: string[]) => {
+  const a = structuredClone(args);
+  a.data.items.forEach((it: any, i: number) => (it.field = fields[i]));
+  return a;
+};
+
+test("指标卡按下标引用接口结果却没声明 field：每一项都退回，列出结果里的字段与下标（语言无关设计 WP5 #27）", () => {
   const ps = fieldProblems(spec(kpiCard.args), lookup);
-  assert.deepEqual(ps.map((p) => p.label), ["完成下单率"]);
-  assert.match(ps[0].reason, /是比率，引用的字段 goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count 是人数 \/ 次数/);
-  // 不知道目标名字时：列出这次结果里所有比率形态的转化字段，让模型按名字挑
-  assert.equal(ps[0].candidates.length, 4);
-  assert.ok(ps[0].candidates.every((c) => /_rate）$/.test(c)));
-  // 知道目标名字（同一轮取过转化目标列表）：字段名后标上名字
-  const names = idNamesOf([{ goals: [{ goal_id: "7ccdba04-0ca2-4711-92a2-4b9272aea1b9", name: "checkout_started" }, { goal_id: "8300327a-6244-4462-8335-c0abcebce448", name: "Checkout_completed_GMV" }, { goal_id: "3941887a-ec17-4dc5-919e-777a2dd2ad0b", name: "checkout_completed" }] }]);
-  const pn = fieldProblems(spec(kpiCard.args), lookup, names);
-  assert.match(pn[0].reason, /goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count（checkout_started） 是人数/);
-  assert.ok(pn[0].candidates.some((c) => /#\/rows\/0\/14（goal_3941887a-ec17-4dc5-919e-777a2dd2ad0b_rate（checkout_completed））/.test(c)), pn[0].candidates.join(' | '));
-  assert.match(fieldRefusal(ps), /按结果里 columns 的顺序重新数下标/);
+  assert.equal(ps.length, 6);
+  assert.ok(ps.every((p) => p.code === "missing" && /\.field$/.test(p.field)));
+  assert.match(ps[5].hint, /17 goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count/);
 });
 
-test("表头和单元格对齐：10b 的近 7 天表格按日期分组、下标全错一位——独立用户 / PV / 跳出率 / 平均会话 PV 四列都退回，会话数那列对得上", () => {
-  const ps = fieldProblems(spec(tableCard.args), lookup);
-  assert.deepEqual(ps.map((p) => p.label).sort(), ["PV", "独立用户", "平均会话 PV", "跳出率"].sort());
-  // 改对下标后通过
-  const fixed = structuredClone(tableCard.args);
-  fixed.data.rows.map = { date: "/0", sessions: "/1", bounce: "/3", pv_per_session: "/5", user_count: "/7", pv: "/8" };
+test("表头和单元格对齐：10b 的指标卡「完成下单率」声明了 checkout_completed 的 rate、引用的却是另一个目标的人数（下标 17）——当场退回，写明声明的字段在哪个下标", () => {
+  const ps = fieldProblems(spec(withFields(kpiCard.args, KPI_FIELDS)), lookup);
+  assert.deepEqual(ps.map((p) => p.detail!.label), ["完成下单率"]);
+  assert.equal(ps[0].code, "mismatch");
+  assert.equal(ps[0].detail!.fix, "call_01a13e969a0a754da0872e6b#/rows/0/14");
+  // 知道目标名字（同一轮取过转化目标列表）：字段名后标上名字
+  const names = idNamesOf([{ goals: [{ goal_id: "7ccdba04-0ca2-4711-92a2-4b9272aea1b9", name: "checkout_started" }, { goal_id: "3941887a-ec17-4dc5-919e-777a2dd2ad0b", name: "checkout_completed" }] }]);
+  const pn = fieldProblems(spec(withFields(kpiCard.args, KPI_FIELDS)), lookup, names);
+  assert.match(pn[0].hint, /goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count \(checkout_started\)/);
+  // 声明的就是它引用的人数字段、却按百分比显示：形态对不上，列出同一结果里的比率字段
+  const asCount = withFields(kpiCard.args, [...KPI_FIELDS.slice(0, 5), "goal_7ccdba04-0ca2-4711-92a2-4b9272aea1b9_count"]);
+  const pc = fieldProblems(spec(asCount), lookup);
+  assert.equal(pc.length, 1);
+  assert.match(pc[0].hint, /shown as a percentage .* a count/);
+  assert.ok((pc[0].detail!.candidates as string[]).some((c) => /#\/rows\/0\/14 /.test(c)));
+  // 改对后通过
+  const fixed = withFields(kpiCard.args, KPI_FIELDS);
+  fixed.data.items[5].value = { $ref: fixed.data.items[5].value.$ref.replace(/\/17$/, "/14") };
   assert.deepEqual(fieldProblems(spec(fixed), lookup), []);
+});
+
+test("表头和单元格对齐：10b 的近 7 天表格按日期分组、下标全错一位——按声明的 field 核对，独立用户 / PV / 跳出率 / 平均会话 PV 四列都退回，会话数那列对得上", () => {
+  const t = structuredClone(tableCard.args);
+  const decl: Record<string, string> = { sessions: "sessions", user_count: "user_count", pv: "page_view_count", bounce: "bounce_rate", pv_per_session: "avg_session_pageview" };
+  for (const c of t.data.columns) if (decl[c.key]) c.field = decl[c.key];
+  const ps = fieldProblems(spec(t), lookup);
+  assert.deepEqual(ps.map((p) => p.detail!.label).sort(), ["PV", "独立用户", "平均会话 PV", "跳出率"].sort());
+  // 改对下标后通过
+  t.data.rows.map = { date: "/0", sessions: "/1", bounce: "/3", pv_per_session: "/5", user_count: "/7", pv: "/8" };
+  assert.deepEqual(fieldProblems(spec(t), lookup), []);
 });
 
 test("按字段语义格式化：比率字段没写单位 → 百分比；单位写了毫秒 → 显示「1 分 43 秒」", () => {

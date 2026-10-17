@@ -350,8 +350,10 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
           label: it.label,
           value: mark(`data/items/${i}/value`, resolveValue(it.value)),
           ...(unit ? { unit } : {}),
-          ...(it.compare ? { compare: { value: mark(`data/items/${i}/compare/value`, resolveValue(it.compare.value)), label: it.compare.label } } : {}),
+          ...(it.compare ? { compare: { value: mark(`data/items/${i}/compare/value`, resolveValue(it.compare.value)), label: it.compare.label, ...(it.compare.period ? { period: it.compare.period } : {}) } } : {}),
           ...(it.goodWhen ? { goodWhen: it.goodWhen } : {}),
+          ...(it.period ? { period: it.period } : {}),
+          ...(it.field ? { field: it.field } : {}),
           };
         }),
       };
@@ -401,6 +403,10 @@ export function resolveCard(spec: CardSpec, lookup: SourceLookup, opts: { knownU
     type: spec.type,
     title: spec.title,
     ...(spec.subtitle ? { subtitle: spec.subtitle } : {}),
+    // 结构声明（WP5）：对比期间（界面写「对比 …」）、Top N、强调的说法（WP7 核对）
+    ...(spec.compare ? { compare: { from: spec.compare.from, to: spec.compare.to } } : {}),
+    ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
+    ...(spec.highlights?.length ? { highlights: spec.highlights } : {}),
     data,
     sources: shownSources.map((s) => {
       const rows = rowRefs.get(s.stepId);

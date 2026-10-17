@@ -419,7 +419,7 @@ export const CASES = [
   { id: "T-weektotal", cap: 1, only: true, input: "用一张表对比上周和上上周每天的 ROAS，最后一行写整周的 ROAS", onAsk: "answer", timeoutMs: 240000,
     check: (t) => {
       const out = [];
-      const refused = t.tools.filter((x) => x.name === "show_card" && x.isError && /只有汇总行才引用 total|引用了分组结果的合计/.test(String(x.resultText ?? "")));
+      const refused = t.tools.filter((x) => x.name === "show_card" && x.isError && /只有汇总行才引用 total|引用了分组结果的合计|is not declared as a total row/.test(String(x.resultText ?? "")));
       if (refused.length) out.push(F("汇总行被当对象行退回", String(refused[0].resultText ?? "").slice(0, 160)));
       if (!t.tools.some((x) => x.name === "show_card" && !x.isError)) out.push(F("没出卡片", ""));
       return out;
@@ -1146,3 +1146,42 @@ for (const m of ML_CASES)
       },
     });
   }
+
+// ---------------------------------------------------------------- 多语言卡片（ML-card@<lang>，语言无关设计 WP5 稳定性对照）
+// 和 T-weektotal 同一题（两周逐日对比 + 最后一行整周）的西语 / 德语 / 韩语写法：列名、行名、合计行名都是这种语言，
+// 卡片的期间、日期、合计行按结构核对。判分只看结构：最后出了一张核对通过的表格卡、没卡死、回答的文字系统对；show_card 被退回几次记进 extra。
+const ML_CARD = [
+  ["es", "Haz una tabla que compare el ROAS de cada día de la semana pasada con el de la semana anterior, y en la última fila pon el ROAS de toda la semana."],
+  ["de", "Erstelle eine Tabelle, die den ROAS jedes Tages der letzten Woche mit dem der Woche davor vergleicht, und schreib in die letzte Zeile den ROAS der ganzen Woche."],
+  ["ko", "지난주와 그 전주의 일별 ROAS를 표 하나로 비교해 주고, 마지막 행에는 주 전체 ROAS를 넣어 줘."],
+];
+for (const [lang, input] of ML_CARD) {
+  const info = mlLangs.LANG_INFO[lang];
+  const id = `ML-card@${lang}`;
+  CASES.push({
+    id, cap: 12, user: "editor", locale: info.uiLocale, input, lang, ml: "ML-card", only: true,
+    async run(ctx) {
+      const c = await ctx.client("editor", info.uiLocale);
+      const sid = (await c.api("/sessions", "POST", {})).id;
+      ctx.created(id, c, sid);
+      const st = await turn(c, sid, input, { onAsk: "answer", onApproval: "stop", timeoutMs: 300000 });
+      await sleep(300);
+      const col = await collect(c, sid, [st.runId]);
+      const t = col.trace;
+      const s = structural(st, col);
+      const problems = [];
+      if (st.outcome === "timeout") problems.push(F("卡死/超时", `运行 ${Math.round(st.totalMs / 1000)}s 没结束`));
+      if (st.status === "failed" || st.status === "error") problems.push(F("运行失败", String(col.runs[0]?.error ?? st.status).slice(0, 200)));
+      const cards = t.tools.filter((x) => x.name === "show_card");
+      const okTable = cards.filter((x) => !x.isError && x.args?.type === "table");
+      if (!okTable.length) problems.push(F("没出卡片", `show_card ${cards.length} 次，成功的表格 0 张`));
+      if (s.grounding && s.grounding.score < 1) problems.push(F("卡片数字无出处", `卡片核对 ${s.grounding.verified}/${s.grounding.checked}`));
+      const leak = [t.reply, ...t.cards.map((x) => x.title ?? "")].join("\n").match(LEAK);
+      if (leak) problems.push(F("实现细节外露", `出现「${leak[0]}」`));
+      const want = gate.LANG_SCRIPT?.[info.base];
+      const got = s.replyScript ?? s.askScript;
+      if (want && got && got !== want) problems.push(F("回答语言不对", `文字系统 ${got}，期望 ${want}`));
+      return { sessionId: sid, runIds: [st.runId], st, col, problems, extra: { lang, ml: "ML-card", input, struct: s, cardRefusals: cards.filter((x) => x.isError).length } };
+    },
+  });
+}

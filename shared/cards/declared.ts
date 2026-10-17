@@ -1,0 +1,369 @@
+// 卡片的结构声明核对（语言无关设计 3.1，WP5；审计 #2 #3 #31 #35 #92 #105）：模型在 show_card 里声明
+//   列 / 系列 / 指标项的 `period`（这一列是哪段时间）、行的 `_date`（这一行是哪一天）与 `_role: "total"`（合计行）、
+//   卡片的 `compare`（对比的是哪段时间）与 `limit`（Top N，可带用户原话 `limitQuote`），
+// 服务端只拿声明和引用的计算结果做确定性比对，不再从列名 / 行名 / 副标题 / 用户的话里按中英日词表猜（原 card-text 的 labelTime、
+// rowWhen / WEEKDAYS、TOTAL_LABEL、topNMismatch，comparison-claim 的 claimsComparison / hasComparisonData）。
+// 「没声明」不当成「对」：卡片引用了几段不同时间的计算时，每个数字列都要声明 period；几次计算的按天结果放进同一张表时，每行都要声明 _date。
+// 问题一律写成 DeclaredError（原因码 + 英文修正说明，shared/declared），show_card 一次退回全部。纯函数。
+import { checkQuote, declaredError, declaredRefusalText, type DeclaredError, type IsoRange } from "../declared/index.ts";
+import { getPointer, isCalc, isObject, isRef, splitRef } from "./values.ts";
+import { ROW_DATE_KEY, ROW_ROLE_KEY } from "./types.ts";
+
+type Lookup = (stepId: string) => { ok: boolean; value: unknown } | undefined;
+type Spec = { type: string; data: unknown; sources?: { stepId: string }[]; compare?: unknown; limit?: unknown; limitQuote?: unknown };
+/** 一处问题：DeclaredError 加上测试 / 记录用的结构化细节 */
+export type CardDeclaredProblem = DeclaredError & { detail?: Record<string, unknown> };
+
+const DAY = 86_400_000;
+const dayNum = (ymd: string) => Math.round(Date.parse(`${ymd}T00:00:00Z`) / DAY);
+const ymdOf = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const isIso = (v: unknown): v is string => typeof v === "string" && ISO.test(v) && Number.isFinite(dayNum(v));
+const rangeOf = (v: unknown): IsoRange | null => (isObject(v) && isIso(v.from) && isIso(v.to) && v.from <= v.to ? { from: v.from, to: v.to } : null);
+const key = (r: IsoRange) => `${r.from}..${r.to}`;
+const same = (a: IsoRange, b: IsoRange) => a.from === b.from && a.to === b.to;
+const within = (d: string, r: IsoRange) => d >= r.from && d <= r.to;
+const daysOf = (r: IsoRange): string[] => {
+  const out: string[] = [];
+  for (let d = dayNum(r.from); d <= dayNum(r.to) && out.length < 400; d++) out.push(ymdOf(d));
+  return out;
+};
+const dowOf = (ymd: string) => new Date(dayNum(ymd) * DAY).getUTCDay();
+
+/** 一次计算结果的期间（compute_metric 的 period { from, to }）；没有或不是数据时 null */
+export function stepPeriod(lookup: Lookup, stepId: string): IsoRange | null {
+  const s = lookup(stepId);
+  return s?.ok && isObject(s.value) ? rangeOf(s.value.period) : null;
+}
+
+type Ref = { stepId: string; pointer: string; inCalc: boolean };
+/** 一个值（含 $calc 参数）里的全部 $ref */
+function refsIn(v: unknown, out: Ref[] = [], inCalc = false, depth = 0): Ref[] {
+  if (depth > 8) return out;
+  if (isRef(v)) out.push({ ...splitRef(v.$ref), inCalc });
+  else if (isCalc(v)) for (const a of Array.isArray(v.$calc.args) ? v.$calc.args : []) refsIn(a, out, true, depth + 1);
+  return out;
+}
+
+const NUMERIC = new Set(["number", "currency", "percent"]);
+
+/** 卡片里的「列」：表格的数字列、图表的系列、指标卡的一项与它的对比值。kind=compare 是指标项的 compare.value（对比期，不算主期间） */
+export type CardGroup = { path: string; key?: string; label: string; period?: IsoRange; field?: string; kind: "column" | "series" | "item" | "compare"; refs: Ref[] };
+
+export function cardGroups(spec: { type: string; data: unknown }): CardGroup[] {
+  const d = isObject(spec.data) ? spec.data : {};
+  const out: CardGroup[] = [];
+  const rows = d.rows;
+  const cellsOf = (k: string): Ref[] => {
+    if (isObject(rows) && typeof rows.$ref === "string") {
+      const map = isObject(rows.map) ? (rows.map as Record<string, unknown>) : null;
+      const inner = map ? map[k] : `/${k}`;
+      return typeof inner === "string" ? [{ ...splitRef(`${rows.$ref}/0${inner}`), inCalc: false }] : [];
+    }
+    return (Array.isArray(rows) ? rows : []).flatMap((r) => (isObject(r) ? refsIn(r[k]) : []));
+  };
+  const decl = (c: Record<string, unknown>) => ({ ...(rangeOf(c.period) ? { period: rangeOf(c.period)! } : {}), ...(typeof c.field === "string" && c.field ? { field: c.field } : {}) });
+  if (spec.type === "table" && Array.isArray(d.columns))
+    d.columns.forEach((c, i) => {
+      if (!isObject(c) || typeof c.key !== "string" || !NUMERIC.has(String(c.type))) return;
+      out.push({ path: `data.columns[${i}]`, key: c.key, label: String(c.label ?? c.key), kind: "column", ...decl(c), refs: cellsOf(c.key) });
+    });
+  if (spec.type === "chart" && Array.isArray(d.series))
+    d.series.forEach((c, i) => {
+      if (!isObject(c) || typeof c.key !== "string") return;
+      out.push({ path: `data.series[${i}]`, key: c.key, label: String(c.label ?? c.key), kind: "series", ...decl(c), refs: cellsOf(c.key) });
+    });
+  if (spec.type === "kpi" && Array.isArray(d.items))
+    d.items.forEach((it, i) => {
+      if (!isObject(it)) return;
+      out.push({ path: `data.items[${i}]`, label: String(it.label ?? ""), kind: "item", ...decl(it), refs: refsIn(it.value) });
+      if (isObject(it.compare)) out.push({ path: `data.items[${i}].compare`, label: String(it.compare.label ?? ""), kind: "compare", ...decl(it.compare), refs: refsIn(it.compare.value) });
+    });
+  return out;
+}
+
+/** 卡片里（数字列 / 系列 / 指标项）引用到的每段时间与是哪次计算 */
+function periodsOfCard(groups: CardGroup[], lookup: Lookup, kinds: CardGroup["kind"][]): Map<string, { period: IsoRange; steps: Set<string> }> {
+  const out = new Map<string, { period: IsoRange; steps: Set<string> }>();
+  for (const g of groups) {
+    if (!kinds.includes(g.kind)) continue;
+    for (const r of g.refs) {
+      const p = stepPeriod(lookup, r.stepId);
+      if (!p) continue;
+      const e = out.get(key(p)) ?? { period: p, steps: new Set<string>() };
+      e.steps.add(r.stepId);
+      out.set(key(p), e);
+    }
+  }
+  return out;
+}
+const periodList = (m: Map<string, { period: IsoRange; steps: Set<string> }>) => [...m.values()].map((e) => `${key(e.period)} (${[...e.steps].join(", ")})`).join("; ");
+
+/** 结果第 N 行的日期（按天分组的 group.date）；不是按天的结果、没有日期时 null */
+function rowDateAt(lookup: Lookup, stepId: string, pointer: string): { row: number; date: string; list: unknown[] } | null {
+  const m = /^\/rows\/(\d+)(?:\/|$)/.exec(pointer);
+  if (!m) return null;
+  const s = lookup(stepId);
+  const v = s?.ok ? s.value : undefined;
+  if (!isObject(v) || !Array.isArray(v.rows)) return null;
+  if (typeof v.grain === "string" && v.grain !== "day") return null;
+  const row = v.rows[Number(m[1])];
+  const date = isObject(row) && isObject(row.group) ? row.group.date : undefined;
+  return isIso(date) ? { row: Number(m[1]), date, list: v.rows } : null;
+}
+
+// ---------------------------------------------------------------- 列的期间（#2）
+
+/**
+ * 每个数字列 / 系列 / 指标项声明的 period 和它引用的计算对得上：
+ * - 卡片引用了两段以上不同时间的计算时，只引用一段时间的列都要声明 period（missing）；
+ * - 引用的计算期间不是声明的这段、卡片里另一次计算正好是：两列挂反了（mismatch，指出该用哪次）；
+ * - 引用的几次计算合起来没覆盖声明的整段：写明缺哪几天（补算漏了开头 / 结尾）；
+ * - 引用的计算比声明的长：引用合计不行（那是整段的合计），引用按天的行时这一天要在声明的期间里；
+ * - 指标项的对比值（compare.value）比主值的时间还晚：两个挂反了。
+ * otherSteps：这一轮别的取数结果的编号（找「正好是这段时间」的那次计算用）
+ */
+export function periodProblems(spec: Spec, lookup: Lookup, otherSteps: readonly string[] = []): CardDeclaredProblem[] {
+  const groups = cardGroups(spec);
+  const main = periodsOfCard(groups, lookup, ["column", "series", "item"]);
+  const multi = main.size >= 2;
+  const all = new Set<string>([...(spec.sources ?? []).map((s) => s.stepId), ...groups.flatMap((g) => g.refs.map((r) => r.stepId)), ...otherSteps]);
+  const out: CardDeclaredProblem[] = [];
+  for (const g of groups) {
+    const ids = [...new Set(g.refs.map((r) => r.stepId))].filter((id) => stepPeriod(lookup, id));
+    if (!ids.length) continue;
+    const own = new Set(ids.map((id) => key(stepPeriod(lookup, id)!)));
+    if (!g.period) {
+      if (multi && own.size === 1 && g.kind !== "compare")
+        out.push({
+          ...declaredError(
+            "missing",
+            `${g.path}.period`,
+            `This card shows numbers from computations with different periods: ${periodList(main)}. Declare ${g.path}.period ("${g.label}") as the period this ${g.kind === "item" ? "item" : "column"} is meant to show, e.g. {"from":"YYYY-MM-DD","to":"YYYY-MM-DD"} copied from that computation's period.`,
+          ),
+          detail: { label: g.label },
+        });
+      continue;
+    }
+    const P = g.period;
+    if (ids.every((id) => same(stepPeriod(lookup, id)!, P))) continue;
+    // 差值 / 环比列（$calc 里取两段时间）：期间不是单独一段，不按声明核对（行的日期另核）
+    if (own.size > 1 && g.refs.every((r) => r.inCalc)) continue;
+    // 每个引用对不对：期间就是声明的这段；或引用的是按天结果里落在这段里的那一天；差值 / 环比里跨期间取数交给行的日期核对
+    const bad = g.refs.filter((r) => {
+      const q = stepPeriod(lookup, r.stepId);
+      if (!q || same(q, P)) return false;
+      const dated = rowDateAt(lookup, r.stepId, r.pointer);
+      return !(dated && (within(dated.date, P) || r.inCalc));
+    });
+    if (bad.length) {
+      const r = bad[0];
+      const q = stepPeriod(lookup, r.stepId)!;
+      const dated = rowDateAt(lookup, r.stepId, r.pointer);
+      const suggest = [...all].find((x) => x !== r.stepId && (() => { const p = stepPeriod(lookup, x); return !!p && same(p, P); })());
+      out.push({
+        ...declaredError(
+          "mismatch",
+          `${g.path}`,
+          `"${g.label}" declares period ${key(P)} but its $ref ${r.stepId}#${r.pointer} is ${dated ? dated.date : `a value for ${key(q)}`}.` + (suggest ? ` ${suggest} is ${key(P)} — reference that computation.` : ` Reference a computation of ${key(P)} (compute it first if there is none), or fix the declared period.`),
+        ),
+        detail: { label: g.label, stepId: r.stepId, ...(suggest ? { suggest } : {}) },
+      });
+      continue;
+    }
+    // 引用都在这段里：几次计算合起来要覆盖整段（补算漏了开头 / 结尾）
+    const covered = new Set<string>();
+    for (const id of ids) for (const d of daysOf(stepPeriod(lookup, id)!)) covered.add(d);
+    const missing = daysOf(P).filter((d) => !covered.has(d));
+    if (missing.length)
+      out.push({
+        ...declaredError("mismatch", `${g.path}`, `"${g.label}" declares period ${key(P)} but the computations it references don't cover ${missing.join(", ")}. Compute the missing days (or the whole ${key(P)}) and reference that result.`),
+        detail: { label: g.label, stepId: ids.find((id) => !same(stepPeriod(lookup, id)!, P)) ?? ids[0], missing },
+      });
+  }
+  // 指标项：对比值的时间比主值还晚（两个挂反了）
+  for (const g of groups.filter((x) => x.kind === "compare")) {
+    const item = groups.find((x) => x.kind === "item" && g.path.startsWith(x.path + "."));
+    const pv = item ? onlyPeriod(item, lookup) : null;
+    const pc = onlyPeriod(g, lookup);
+    if (pv && pc && pc.from > pv.to)
+      out.push({ ...declaredError("mismatch", `${g.path}`, `${g.path}.value is the comparison (earlier) value, but it references ${key(pc)}, later than the item's value (${key(pv)}). Swap value and compare.value.`), detail: { label: g.label } });
+  }
+  return out;
+}
+const onlyPeriod = (g: CardGroup, lookup: Lookup): IsoRange | null => {
+  const ps = [...new Map(g.refs.map((r) => stepPeriod(lookup, r.stepId)).filter((p): p is IsoRange => !!p).map((p) => [key(p), p])).values()];
+  return ps.length === 1 ? ps[0] : null;
+};
+
+// ---------------------------------------------------------------- 行的日期（#3）
+
+/**
+ * 表格 / 图表的行声明了 `_date`（或日期列写的是 YYYY-MM-DD）时，这一行每个格子引用的按天结果行要是这一天：
+ * - 格子所在的列声明了期间、这一天在里面：就是这一天；不在里面（「10/10」这一行的「上上周」列）：按在期间里的位置对位
+ *   （声明的期间里有一段包含这一天时），否则按星期几对位；
+ * - $calc 里的引用（差值、环比）可以是这一天，或按上面的办法对位的那一天。
+ * 几次计算的按天结果放进同一张卡片时（两周逐日对比、补算），引用按天结果的每一行都要声明 `_date`（missing）。
+ */
+export function rowDateProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
+  if ((spec.type !== "table" && spec.type !== "chart") || !isObject(spec.data)) return [];
+  const d = spec.data;
+  const rows = Array.isArray(d.rows) ? d.rows : [];
+  const groups = cardGroups(spec).filter((g) => g.key);
+  const declared = groups.map((g) => g.period).filter((p): p is IsoRange => !!p);
+  const dateCols = spec.type === "table" && Array.isArray(d.columns) ? d.columns.filter((c) => isObject(c) && c.type === "date" && typeof c.key === "string").map((c) => String((c as { key: string }).key)) : [];
+  // 引用按天结果的步骤：两个以上时每行都要声明日期
+  const datedSteps = new Set<string>();
+  rows.forEach((r) => {
+    if (!isObject(r)) return;
+    for (const g of groups) for (const ref of refsIn(r[g.key!])) if (rowDateAt(lookup, ref.stepId, ref.pointer)) datedSteps.add(ref.stepId);
+  });
+  const out: CardDeclaredProblem[] = [];
+  rows.forEach((r, i) => {
+    if (!isObject(r)) return;
+    if (r[ROW_ROLE_KEY] === "total") return;
+    const D = isIso(r[ROW_DATE_KEY]) ? (r[ROW_DATE_KEY] as string) : (dateCols.map((k) => r[k]).find(isIso) as string | undefined);
+    const cells = groups.flatMap((g) => refsIn(r[g.key!]).map((ref) => ({ g, ref, at: rowDateAt(lookup, ref.stepId, ref.pointer) }))).filter((x) => x.at);
+    if (!cells.length) return;
+    if (!D) {
+      if (datedSteps.size >= 2) out.push({ ...declaredError("missing", `data.rows[${i}].${ROW_DATE_KEY}`, `Rows here show daily results from several computations (${[...datedSteps].join(", ")}). Declare data.rows[${i}].${ROW_DATE_KEY} as the date this row is about (YYYY-MM-DD; for a same-weekday comparison use the date in the first period).`), detail: { row: i } });
+      return;
+    }
+    for (const { g, ref, at } of cells) {
+      const q = stepPeriod(lookup, ref.stepId);
+      const span = !ref.inCalc && g.period ? g.period : q;
+      if (!span || !at) continue;
+      const p0 = declared.find((p) => within(D, p)) ?? null;
+      const shifted = p0 ? ymdOf(dayNum(span.from) + (dayNum(D) - dayNum(p0.from))) : null;
+      const aligned = shifted && within(shifted, span) ? shifted : null;
+      const sameDow = (x: string) => dowOf(x) === dowOf(D);
+      const fits = ref.inCalc ? at.date === D || (aligned ? at.date === aligned : sameDow(at.date)) : within(D, span) ? at.date === D : aligned ? at.date === aligned : sameDow(at.date);
+      if (fits) continue;
+      const expected = !ref.inCalc && within(D, span) ? D : aligned ?? daysOf(span).find(sameDow);
+      const suggest = expected ? at.list.findIndex((x) => isObject(x) && isObject(x.group) && x.group.date === expected) : -1;
+      out.push({
+        ...declaredError(
+          "mismatch",
+          `data.rows[${i}].${g.key}`,
+          `Row ${i} is ${D}, but in "${g.label}"${ref.inCalc ? " (inside $calc)" : ""} its $ref points to ${ref.stepId}#/rows/${at.row} (${at.date}).` +
+            (expected ? (suggest >= 0 ? ` Use rows/${suggest} (${expected}).` : ` It should be ${expected}, which ${ref.stepId} doesn't have — compute that day first.`) : ""),
+        ),
+        detail: { row: i, date: D, column: g.label, stepId: ref.stepId, refRow: at.row, refDate: at.date, ...(expected ? { expected } : {}), ...(suggest >= 0 ? { suggest } : {}), ...(ref.inCalc ? { inCalc: true } : {}) },
+      });
+    }
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- 合计行（#31）
+
+// i18n-ignore：JSON 指针里结果的合计字段名（结构：没命中就不当合计引用）
+const TOTAL_PTR = /^\/(total|topTotal|totals|completeTotal)(\/|$)/;
+/** 只按日期（时间桶）分组的结果：汇总行引用它的合计是正常的 */
+const byTimeOnly = (v: unknown): boolean => isObject(v) && Array.isArray(v.groupBy) && v.groupBy.length > 0 && v.groupBy.every((g) => g === "date");
+
+/**
+ * 对象那一行引用了分组结果的合计（真实复测 r7 q4b：「灰绿 · 草稿」的可售库存引用了 #/total/value，显示成全店合计）：只有声明了
+ * `_role: "total"` 的行能引用合计。一行的数全都引用合计、引用的结果都只按日期分组时也是汇总行（结构，不用声明）。引用的结果只有一行时不算。
+ */
+export function totalRowProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
+  if (spec.type !== "table" || !isObject(spec.data)) return [];
+  const cols = Array.isArray(spec.data.columns) ? spec.data.columns.filter(isObject) : [];
+  const rows = Array.isArray(spec.data.rows) ? spec.data.rows : [];
+  const out: CardDeclaredProblem[] = [];
+  rows.forEach((r, i) => {
+    if (!isObject(r) || r[ROW_ROLE_KEY] === "total") return;
+    const refs = cols.flatMap((c) => (typeof c.key === "string" ? refsIn(r[c.key]) : []));
+    if (refs.length && refs.every((x) => TOTAL_PTR.test(x.pointer)) && refs.every((x) => byTimeOnly(lookup(x.stepId)?.value))) return;
+    for (const c of cols) {
+      if (typeof c.key !== "string") continue;
+      const cell = r[c.key];
+      if (!isRef(cell)) continue;
+      const { stepId, pointer } = splitRef(cell.$ref);
+      // i18n-ignore：JSON 指针里结果的合计字段名（结构：没命中就不当合计引用）
+      if (!/^\/(total|topTotal|totals)(\/|$)/.test(pointer)) continue;
+      const s = lookup(stepId);
+      const list = s?.ok && isObject(s.value) && Array.isArray(s.value.rows) ? s.value.rows : null;
+      if (!list || list.length < 2) continue;
+      out.push({
+        ...declaredError(
+          "mismatch",
+          `data.rows[${i}].${c.key}`,
+          `Row ${i} references ${stepId}#${pointer} (the total of all rows) but is not declared as a total row. If it is the total / summary row, add "${ROW_ROLE_KEY}": "total" to it; otherwise reference this row's own result row (rows/N) — or write "—" if it has none.`,
+        ),
+        detail: { row: i, column: String(c.label ?? c.key), stepId, pointer },
+      });
+    }
+  });
+  return out;
+}
+
+// ---------------------------------------------------------------- Top N（#35）
+
+/** 卡片列出的个数：表格 / 图表的行（不含合计行；整行引用按引用的数组）、指标卡的项；别的卡片 null */
+function shownCount(spec: Spec, lookup: Lookup): { count: number; refRows?: number } | null {
+  const d = isObject(spec.data) ? spec.data : {};
+  if (spec.type === "kpi") return Array.isArray(d.items) ? { count: d.items.length } : null;
+  if (spec.type !== "table" && spec.type !== "chart") return null;
+  if (isObject(d.rows) && typeof d.rows.$ref === "string") {
+    const { stepId, pointer } = splitRef(d.rows.$ref);
+    const s = lookup(stepId);
+    const x = s?.ok ? getPointer(s.value, pointer) : undefined;
+    return Array.isArray(x) ? { count: x.length, refRows: x.length } : null;
+  }
+  const rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => !(isObject(r) && r[ROW_ROLE_KEY] === "total"));
+  // 引用的排名结果本来就不到 N 行（只有 2 个活动有花费）：按结果的行数认
+  const steps = new Set(rows.flatMap((r) => (isObject(r) ? Object.values(r).flatMap((v) => refsIn(v)) : [])).filter((x) => /^\/rows\//.test(x.pointer)).map((x) => x.stepId));
+  let refRows: number | undefined;
+  if (steps.size === 1) {
+    const s = lookup([...steps][0]);
+    if (s?.ok && isObject(s.value) && Array.isArray(s.value.rows)) refRows = s.value.rows.length;
+  }
+  return { count: rows.length, ...(refRows !== undefined ? { refRows } : {}) };
+}
+
+/**
+ * 声明了 limit：卡片列出的个数要等于它（引用的排名结果不到 N 行时等于结果的行数）；limitQuote 要是用户这轮说过的话，
+ * 话里写了阿拉伯数字时其中要有 N（「최악 3개」「worst 3」；写成文字的「three」不核对数）。
+ */
+export function limitProblems(spec: Spec, lookup: Lookup, userTexts: readonly string[] | null): CardDeclaredProblem[] {
+  const out: CardDeclaredProblem[] = [];
+  const limit = typeof spec.limit === "number" ? spec.limit : null;
+  if (limit === null) {
+    if (typeof spec.limitQuote === "string") out.push(declaredError("missing", "limit", "limitQuote is set but limit is not: declare limit as the number of rows the user asked for."));
+    return out;
+  }
+  const shown = shownCount(spec, lookup);
+  if (shown && shown.count !== limit && !(shown.refRows !== undefined && shown.refRows < limit && shown.count === shown.refRows))
+    out.push({ ...declaredError("mismatch", "limit", `The card declares limit ${limit} but shows ${shown.count}. Show exactly ${limit} (compute with limit ${limit} if needed), or fix limit if the user asked for a different number.`), detail: { limit, shown: shown.count } });
+  if (typeof spec.limitQuote === "string") {
+    if (userTexts) {
+      const q = checkQuote("limitQuote", spec.limitQuote, [...userTexts]);
+      if (q) out.push(q);
+    }
+    const nums = (spec.limitQuote.normalize("NFKC").match(/\d+/g) ?? []).map(Number);
+    if (nums.length && !nums.includes(limit)) out.push(declaredError("mismatch", "limitQuote", `limitQuote "${spec.limitQuote}" says ${nums.join(" / ")}, but limit is ${limit}.`));
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 对比（#92 #105）
+
+/**
+ * 声明了 compare（对比的是哪段时间）：卡片里要真有这段时间的数——引用了期间正好是它的计算。副标题的「对比 …」由界面按声明写，
+ * 不再从副标题文字里认「对比 / vs」、从列名里认「上周 / change」。
+ */
+export function compareProblems(spec: Spec, lookup: Lookup): CardDeclaredProblem[] {
+  const c = rangeOf(spec.compare);
+  if (!c) return [];
+  const groups = cardGroups(spec);
+  const periods = periodsOfCard(groups, lookup, ["column", "series", "item", "compare"]);
+  if (periods.has(key(c))) return [];
+  return [declaredError("mismatch", "compare", `compare declares ${key(c)} but no number on this card comes from a computation of that period${periods.size ? ` (the card references ${periodList(periods)})` : ""}. Compute ${key(c)} and reference it, or drop compare.`)];
+}
+
+/** 一次退回全部（给模型看，英文）：「Declared fields need fixing: …」+ 怎么重发 */
+export function cardDeclaredRefusal(ps: readonly CardDeclaredProblem[]): string {
+  return `${declaredRefusalText(ps.slice(0, 12).map(({ code, field, hint }) => ({ code, field, hint })))}\nFix these and call show_card again with the same title (only re-send the card; numbers in your reply follow the corrected references).`;
+}
+

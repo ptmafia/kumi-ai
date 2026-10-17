@@ -34,7 +34,7 @@
 import { isFetchTool } from "../../shared/final-answer.ts";
 import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../ontology/grounding.ts";
 import { metricMentioned } from "../ontology/basis.ts";
-import { kpiDisplay, kpiTextMismatches, textCardMismatch, topNMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
+import { kpiDisplay, kpiTextMismatches, textCardMismatch, totalMismatch } from "../../shared/cards/card-text.ts";
 import { implementationLeaks } from "../../shared/implementation-leak.ts";
 import { cardFactsOfRun } from "./cards/card-facts.ts";
 import { type KumiTool, type HookHandler } from "./agent-types.ts";
@@ -755,10 +755,11 @@ export function claimProblemsOfRun(runId: string, text: string): { claim: string
   return pairs.length ? claimProblems(humanText(text), pairs) : [];
 }
 
-export function cardTextProblem(runId: string, text: string, question?: string): boolean {
+export function cardTextProblem(runId: string, text: string): boolean {
   const cards = cardFactsOfRun(runId);
   if (!cards.length) return false;
-  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)) || (question && topNMismatch(question, cards)));
+  // Top N（用户问几个、卡片列了几个）改由卡片声明的 limit 在 show_card 里核对（语言无关设计 WP5 #35），这里不再按问题的文字认
+  return !!(textCardMismatch(text, cards) || totalMismatch(text, cards, computedPool(runId)));
 }
 
 /** 本体里的英文名（类型、属性、指标、度量）：中文 / 日文回答里紧贴汉字出现就是露了字段名 */
@@ -841,10 +842,10 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   else if (rec.tc.ontology && (multiBasisMismatch(rec.tc.ontology, text, computedOfRun(rec.runId)) || measureMismatch(rec.tc.ontology, text, rec.runId))) kind = "grounding";
   // 金额写法和这次取到的数据币种对不上（账户是 USD，回答写 ¥；演示主线缺陷 6）：和 grounding 同一种重写提醒，正文写明数据的币种
   else if ((money = currencyMismatch(humanText(answer), rec.runId))) kind = "grounding";
-  // 卡片对象的数、合计、问几个给几个（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
+  // 卡片对象的数、合计（cardText）与外露的实现细节（leak）都看这次回答的整段文字（结论常写在出卡片之前），与计数核对同一口径
   // 指标卡上的某项在正文里写成了另一个数或另一种写法（卡片 0.98%、正文 0.0098）：与卡片核对同一种重写，提醒里逐项写明
   else if ((kpiBad = kpiProblemsOfRun(rec.runId, answer, st.lang)).length) kind = "cardText";
-  else if (cardTextProblem(rec.runId, answer, question)) kind = "cardText";
+  else if (cardTextProblem(rec.runId, answer)) kind = "cardText";
   // 排名只比了有意义的样本、回答却没说排除了什么（懂你：排除之后不能静默）
   else if ((sampleBad = silentSampleOfRun(rec.runId, answer))) kind = "cardText";
   // 写法明确的高低 / 持平说法和卡片的逐行对比对不上（「周三、周四、周五都低于上周」其实本周五更高；feat/trust-period-facts）

@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { gapOfRow, gapText, useCardCellGaps, useCardGaps, type GapKind } from "../gaps";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
-import type { TableColumn, TableRow } from "../../../../shared/cards/types";
+import { ROW_ROLE_KEY, type TableColumn, type TableRow } from "../../../../shared/cards/types";
 import { cardItems } from "../../../../shared/card-action";
 import { emptyColumnKeys } from "../../../../shared/cards/resolve";
 import type { BodyProps } from "./props";
@@ -13,6 +13,9 @@ import { SearchInput } from "@/components/SearchInput";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { t } from "@/lib/i18n";
+
+/** 模型声明的合计 / 汇总行（show_card 行里的 _role: "total"） */
+const isTotalRow = (r: TableRow | undefined) => r?.[ROW_ROLE_KEY] === "total";
 
 const MIN_COL = 100;
 const MAX_COLS = 6;
@@ -163,6 +166,8 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
         if (y === null || y === undefined) return -1;
         return (numeric ? Number(x) - Number(y) : String(x).localeCompare(String(y))) * sort.dir;
       });
+      // 声明为合计的行（_role: "total"）排序后仍在最后
+      idx = [...idx.filter((i) => !isTotalRow(rows[i])), ...idx.filter((i) => isTotalRow(rows[i]))];
     }
     return idx;
   }, [rows, columns, q, sort]);
@@ -216,7 +221,7 @@ export function TableBody({ card, state, setState, readOnly, columnsOverride, un
             const expanded = open.has(i);
             return (
               <Fragment key={i}>
-                <tr className={cn("border-b border-divider align-top", on && "bg-selected/50")}>
+                <tr className={cn("border-b border-divider align-top", on && "bg-selected/50", isTotalRow(rows[i]) && "font-medium")}>
                   {select !== "none" && (
                     <td className="py-1.5 pl-1">
                       <Checkbox

@@ -1,7 +1,6 @@
 // show_card：声明式卡片（docs/superpowers/specs/2026-10-08-interactive-ui-design.md §3.4）。
 // 卡片规格与核对结果放在工具结果的 details（只给界面、随 toolResult 持久化进会话）；模型只拿到一句摘要——
 // 展示了什么、数字核对的结果、没核对上时怎么改。纯展示、没有副作用：replay safe、不需要确认。
-import { dropUnbackedComparison } from "../../../shared/cards/comparison-claim.ts";
 import { type KumiTool } from "../agent-types.ts";
 import { Type } from "typebox";
 import { childSpan } from "../telemetry";
@@ -20,10 +19,11 @@ import { cardMetricConsistency, platformFieldsOf, platformReportedSteps } from "
 import { refNearMisses } from "../../../shared/cards/card-text.ts";
 import { metricVocab } from "../../ontology/tools.ts";
 import type { ToolContext } from "../tools";
-import { cardFactsOf, dateRefusal, kpiBreakdownProblems, kpiBreakdownRefusal, totalRowProblems, totalRowRefusal, periodLabelProblems, periodLabelRefusal, rowDateProblems, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardFactsOf, kpiBreakdownProblems, kpiBreakdownRefusal, rowLabelProblems, rowLabelRefusal } from "../../../shared/cards/card-text.ts";
+import { cardDeclaredRefusal, compareProblems, limitProblems, periodProblems, rowDateProblems, totalRowProblems } from "../../../shared/cards/declared.ts";
 import { noteCardFacts } from "./card-facts.ts";
 import { factsText, pairFacts } from "../../../shared/cards/compare-facts.ts";
-import { fieldProblems, fieldRefusal, idNamesOf } from "../../../shared/cards/field-semantics.ts";
+import { fieldProblems, idNamesOf } from "../../../shared/cards/field-semantics.ts";
 
 export const MAX_CARDS_PER_RUN = 8;
 
@@ -98,7 +98,7 @@ export const DUPLICATE_CHANGES_CARD = "本体变更清单卡片已经给用户�
 const params = Type.Object({
   type: Type.Union(SHOW_CARD_TYPES.map((t) => Type.Literal(t)), { description: "卡片类型，见工具说明" }),
   title: Type.String({ maxLength: 80, description: "卡片标题" }),
-  subtitle: Type.Optional(Type.String({ maxLength: 160, description: "副标题，例如时间范围「10/1–10/7 · 平台口径」。只写卡片里真有的东西：没算对比就不写「对比上周」这类话" })),
+  subtitle: Type.Optional(Type.String({ maxLength: 160, description: "Subtitle, e.g. the date range. Don't write comparisons here: declare compare and the card shows it" })),
   data: Type.Record(Type.String(), Type.Unknown(), { description: "按 type 的结构，见工具说明" }),
   sources: Type.Optional(
     Type.Array(Type.Object({ stepId: Type.String({ description: "工具结果开头 [step:…] 里的 id" }), label: Type.Optional(Type.String()) }), { maxItems: 10 }),
@@ -117,6 +117,10 @@ const params = Type.Object({
     ),
   ),
   note: Type.Optional(Type.String({ maxLength: 300, description: "卡片下方的一句说明" })),
+  compare: Type.Optional(Type.Object({ from: Type.String(), to: Type.String() }, { description: "The period this card compares against (YYYY-MM-DD), copied from that computation's period. The card writes \"vs …\" itself" })),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200, description: "How many items the user asked for (top / worst N): the card must show exactly this many rows (total rows excluded)" })),
+  limitQuote: Type.Optional(Type.String({ maxLength: 200, description: "The user's exact words for N, copied in their language" })),
+  highlights: Type.Optional(Type.Array(Type.Unknown(), { maxItems: 8, description: "Optional: { rows: [row indexes], column?, relation: highest|lowest|above|below|equal|increase|decrease|only, against?: { rows?, column?, value? } }" })),
 });
 
 // i18n-ignore：以下是给模型看的工具说明（中文，与其他内置工具一致）
@@ -127,19 +131,24 @@ const DESCRIPTION = [
   "页面、正文这类纯文本结果没法用 $ref 指进去：把原文里的数字直接写进 $calc 的参数，例如 { \"$calc\": { \"op\": \"sum\", \"args\": [52000, 61000] } }，并在 sources 里写上那次结果的 id；每个数字都要在原文里出现过。",
   "data 直接传对象，不要先转成 JSON 字符串。",
   "type 与 data：",
-  "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label }, goodWhen?: up|down } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；不要猜币种：不知道单位（例如数据里没写币种）就不设 unit，unit 里也不要写说明文字（如「（币种未标注）」），要说明就写在 subtitle 或 note。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
-  "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示） }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
-  "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label, unit? }, rows（≤366，可整行 $ref + map）, unit? }。系列单位不同（花费是金额、ROAS 是倍数）时各写 series[].unit；量级差 10 倍以上的系列界面会自动画在右轴上",
+  "kpi：{ items[1..6]: { label, value, unit?, compare?: { value, label, period? }, goodWhen?: up|down, period?, field? } }。unit 写 currency:<币种代码>、percent，或计量单位文字，例如「次」「人」；不要猜币种：不知道单位（例如数据里没写币种）就不设 unit，unit 里也不要写说明文字（如「（币种未标注）」），要说明就写在 subtitle 或 note。compare.value 是对比期的原值（不是变化率，界面会自己算变化）",
+  "table：{ columns[1..12]: { key, label, type: text|number|currency|percent|date|link, priority?: 1..3（用户问到的指标列标 1；放不下的列收进每行的「更多」，数字列优先显示）, period?, field? }, rows: 行数组（≤200）或 { $ref: \"<id>#/rows\", map: { 列 key: \"/行内字段\" } }, select?: none|single|multi }",
+  "chart：{ kind: line|bar|stacked_bar|donut, x: { key, label, type: category|time }, series[1..8]: { key, label, unit?, period?, field? }, rows（≤366，可整行 $ref + map）, unit? }。系列单位不同（花费是金额、ROAS 是倍数）时各写 series[].unit；量级差 10 倍以上的系列界面会自动画在右轴上",
   "compare：{ items[2..12]: { id, title, body（Markdown ≤2000）, image?, meta?: [{ label, value }], tags? }, select?: single|multi, score?: none|stars }——多版本文案 / 素材选稿。让用户挑版本用 select: single（可多选时用 multi），要打分用 score: stars",
   "checklist：{ items[1..50]: { id, text, detail?, severity?: high|medium|low|ok } }——问题清单，用户逐条采纳 / 忽略；已经通过、不用处理的项写 severity: ok（显示「通过」，不带采纳 / 忽略）",
   "timeline：{ items[1..60]: { id, start, end?, title, channel?, status? } }",
   "diff：{ rows[1..30]: { label, before, after, unit? } }——预算 / 出价 / 配置变更",
   "meta_ad：{ pageName, placement: feed|story, primaryText, headline?, description?, media[1..10]: 图片, cta, linkUrl, displayUrl? }",
   "google_ad：{ type: responsive_search, headlines[3..15], descriptions[2..4], finalUrl, path1?, path2?, sitelinks? }",
-  "email：{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?, sendAt? }",
+  "email：{ fromName, fromAddress, subject, preheader?, html?, text?, recipients?, sendAt?, unsubscribeUrl?（退订链接或发送平台的占位符） }",
   "channel_post：{ platform, account, text, media?, link?, scheduledAt? }",
   "图片写 { assetId } 或 { url }（https，且出现在本会话的工具结果或引用里）。",
   "actions（≤4）：{ id, label（≤20，写动作本身）, kind: reply（把用户在卡片上的选择发回给你）| save（存进资产库）| review（请同事评审这张卡片，只对 compare / checklist / 渠道预览卡片有效，点了由用户选评审人）| open（target: { assetId } 或 { url }）, style?: primary, requires?: selection }。按钮不会直接执行任何操作。requires: selection 的按钮要等用户选了才能点，所以卡片必须设 select（table / compare 的 select: single 或 multi）。",
+  "Declared fields (the server checks them against the data instead of reading labels):",
+  "- period {from,to} on a table column / chart series / kpi item (and kpi compare): the period that column shows, copied from its computation's period. Required on every numeric column / item when the card shows computations of different periods.",
+  "- field on a column / item: the result field it shows. Required when you $ref a \"columns + rows\" result by column index.",
+  "- In table / chart rows: \"_date\": \"YYYY-MM-DD\" = the day the row is about (required when rows show daily results from several computations; for same-weekday comparisons use the date in the first period); \"_role\": \"total\" = a total / summary row (only total rows may reference a result's total).",
+  "- On the card: compare {from,to} = the period compared against; limit = how many items the user asked for (top / worst N), limitQuote = the user's words for it.",
   `一次运行最多 ${MAX_CARDS_PER_RUN} 张卡片；同一份数据不要既出表又出图再复述。卡片里已经有的数字，回复里不要再列成表，只写结论和下一步。`,
 ].join("\n");
 
@@ -176,26 +185,23 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const mislabeled = rowLabelProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
       if (mislabeled.length) throw new Error(rowLabelRefusal(mislabeled));
-      // 列名写的时间（上周 / 本周 / 10/5–10/11）和这一列引用的那次计算的期间对不上、另一次计算才对得上：两列挂反了，当场退回（真实复测 r3 q7）
-      const misperiod = periodLabelProblems(parsed.spec, stepSources.lookup);
-      // 行名写的星期几 / 第几天 / 日期和引用行的日期对不上（真实复测 r5 q8：「周一」引用的是补算结果的 10/6），与列的期间一起退回
-      const misdate = rowDateProblems(parsed.spec, stepSources.lookup);
       // 指标卡逐个列了分组结果、又放了合计，却没列全（真实复测 r11 q9：7 个配色只列了 5 个，剩下的写进说明）
       const kpiPartial = kpiBreakdownProblems(parsed.spec, stepSources.lookup);
       // i18n-ignore：给模型看的工具错误
       if (kpiPartial.length) throw new Error(kpiBreakdownRefusal(kpiPartial));
-      // 对象那一行引用了合计（真实复测 r7 q4b：草稿那件的库存引用成了 #/total/value）
-      const mistotal = totalRowProblems(parsed.spec, stepSources.lookup);
-      // i18n-ignore：给模型看的工具错误
-      if (mistotal.length) throw new Error(totalRowRefusal(mistotal));
-      // i18n-ignore：给模型看的工具错误
-      if (misdate.length) throw new Error(dateRefusal(misperiod, misdate));
-      // i18n-ignore：给模型看的工具错误
-      if (misperiod.length) throw new Error(periodLabelRefusal(misperiod));
-      // 列名 / 指标名和引用的字段不是同一个量（MCP / 集成结果按下标引用时数错了列：「独立用户」引用了人均会话数、「完成下单率」引用了人数；UX 北极星 ②）
-      const misfield = fieldProblems(parsed.spec, stepSources.lookup, idNamesOf(stepSources.values()));
-      // i18n-ignore：给模型看的工具错误
-      if (misfield.length) throw new Error(fieldRefusal(misfield));
+      // 结构声明和引用的计算对不上（语言无关设计 WP5，shared/cards/declared.ts），一次退回全部：列声明的 period 和引用的计算期间不同
+      // （两列挂反，真实复测 r3 q7）、行的 _date 和引用的结果行日期不同（r5 q8、r10 q8）、对象行引用合计（r7 q4b）、列声明的 field 和
+      // 按下标引用的字段不同（10b）、行数不等于 limit、compare 的期间卡片里没有；缺了必要的声明也在这里退回
+      const steps = stepSources.steps().filter((x) => x.ok).map((x) => x.stepId);
+      const declared = [
+        ...periodProblems(parsed.spec, stepSources.lookup, steps),
+        ...rowDateProblems(parsed.spec, stepSources.lookup),
+        ...totalRowProblems(parsed.spec, stepSources.lookup),
+        ...fieldProblems(parsed.spec, stepSources.lookup, idNamesOf(stepSources.values())),
+        ...limitProblems(parsed.spec, stepSources.lookup, parsed.spec.limitQuote !== undefined ? stepSources.userTexts() : null),
+        ...compareProblems(parsed.spec, stepSources.lookup),
+      ];
+      if (declared.length) throw new Error(cardDeclaredRefusal(declared));
       // 卡片上给人看的文字（标题、副标题、列名、文字格）露了实现细节：当场退回改写（工具层，不占运行保护的提醒名额；稳定性反馈 I1）
       refuseLeaks(toolContext, SHOW_CARD, "卡片", cardTexts(parsed.spec));
       // 标题、副标题、列名、系列名是纯文字：去掉 Markdown 记号与当文字写出的标记（「**ROAS** 走势」→「ROAS 走势」）
@@ -203,8 +209,7 @@ export function showCardTool(): KumiTool<ToolContext, typeof params, CardDetails
       const count = (shown.get(toolContext.runId) ?? 0) + 1;
       if (count > MAX_CARDS_PER_RUN) throw new Error(`这次已经展示了 ${MAX_CARDS_PER_RUN} 张卡片，把内容合并进已有卡片，或用文字说明`);
       shown.set(toolContext.runId, count);
-      // 副标题说了「对比上周」、卡片里却没有对比数据：去掉那一段（复测 P1-5）
-      const spec = dropUnbackedComparison(parsed.spec);
+      const spec = parsed.spec;
       const { card, verification } = await childSpan(
         context,
         { name: "kumi.card.verify", attributes: { toolCallId, type: spec.type } },

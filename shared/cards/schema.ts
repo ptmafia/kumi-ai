@@ -2,7 +2,9 @@
 // 结构之外的数据核对（数字有没有出处）在 resolve.ts。
 import { parseJsonString } from "../tool-args.ts";
 import { z } from "zod";
-import { CALC_OPS, SHOW_CARD_TYPES, META_CTAS, type CardSpec } from "./types.ts";
+import { CALC_OPS, SHOW_CARD_TYPES, META_CTAS, ROW_DATE_KEY, ROW_ROLE_KEY, type CardSpec } from "./types.ts";
+import { CARD_ROW_ROLES, HIGHLIGHT_RELATIONS, verifyIsoRange } from "../declared/index.ts";
+import { isYmd } from "../ontology/time.ts";
 import { CALC_ARITY, MAX_CALC_DEPTH, REF_PATTERN, calcDepth, isCalc, isObject, isPointer, parseNumberLike } from "./values.ts";
 
 export const MAX_CARD_DATA_BYTES = 64 * 1024;
@@ -71,6 +73,47 @@ const cell = z.unknown().superRefine((v, ctx) => {
   const e = valueError(v);
   if (e) ctx.addIssue({ code: "custom", message: e });
 });
+// ---- 声明字段（语言无关设计 3.1，WP5）：期间、字段、行的日期与角色、对比、Top N。说明写英文（给模型看，不随用户语言变）
+/** ISO 区间 { from, to }（YYYY-MM-DD，含两端） */
+const isoRange = z
+  .object({ from: z.string(), to: z.string() })
+  .strict()
+  .superRefine((r, ctx) => {
+    const e = verifyIsoRange(r);
+    if (e) ctx.addIssue({ code: "custom", message: e.hint });
+  });
+/** 列 / 系列 / 指标项显示的是结果里的哪个字段（字段名照抄结果里的写法） */
+const fieldName = z.string().min(1).max(120);
+/** 行里的保留键：`_date` 是 YYYY-MM-DD，`_role` 只能是 total */
+function rowMetaError(k: string, v: unknown): string | null {
+  if (k === ROW_DATE_KEY) return typeof v === "string" && isYmd(v) ? null : `${ROW_DATE_KEY} must be the row's date written YYYY-MM-DD`;
+  if (k === ROW_ROLE_KEY) return typeof v === "string" && (CARD_ROW_ROLES as readonly string[]).includes(v) ? null : `${ROW_ROLE_KEY} can only be ${CARD_ROW_ROLES.map((x) => JSON.stringify(x)).join(" / ")}`;
+  return null;
+}
+const notRowMeta = (k: string) => k !== ROW_DATE_KEY && k !== ROW_ROLE_KEY;
+/** 发送平台的退订占位符（{{unsubscribe_url}}、*|UNSUB|*、<%asm_group_unsubscribe_raw_url%>、[unsubscribe]）：结构，不看文字 */
+export const UNSUBSCRIBE_PLACEHOLDER = /\{\{\s*[^}]+\}\}|\*\|[A-Z_:]+\|\*|<%\s*[a-z_]+\s*%>|\[[a-z_]+\]/i;
+const unsubscribeUrl = z
+  .string()
+  .min(1)
+  .max(2048)
+  .refine((u) => {
+    if (UNSUBSCRIBE_PLACEHOLDER.test(u)) return true;
+    try {
+      return ["https:", "http:", "mailto:"].includes(new URL(u).protocol);
+    } catch {
+      return false;
+    }
+  }, "unsubscribeUrl must be a link (https / mailto) or the sending platform's placeholder, e.g. {{unsubscribe_url}}");
+const highlight = z
+  .object({
+    rows: z.array(z.number().int().min(0).max(MAX_TABLE_ROWS)).min(1).max(20),
+    column: s(40).optional(),
+    relation: z.enum(HIGHLIGHT_RELATIONS),
+    against: z.object({ rows: z.array(z.number().int().min(0).max(MAX_TABLE_ROWS)).max(20).optional(), column: s(40).optional(), value: valueSchema.optional() }).strict().optional(),
+  })
+  .strict();
+
 const rowsRef = z.object({ $ref: z.string().regex(REF_PATTERN, "$ref 要写成 <toolCallId>#<JSON Pointer>"), map: z.record(z.string().refine(isPointer, "map 的值要是 JSON Pointer（以 / 开头）")).optional() }).strict();
 const rows = (max: number) =>
   z.unknown().superRefine((v, ctx) => {
@@ -79,6 +122,9 @@ const rows = (max: number) =>
       v.forEach((row, i) => {
         if (!isObject(row)) return void ctx.addIssue({ code: "custom", path: [i], message: "每一行要是对象" });
         for (const [k, x] of Object.entries(row)) {
+          const meta = rowMetaError(k, x);
+          if (meta) return void ctx.addIssue({ code: "custom", path: [i, k], message: meta });
+          if (!notRowMeta(k)) continue;
           const r = cell.safeParse(x);
           if (!r.success) ctx.addIssue({ code: "custom", path: [i, k], message: r.error.issues[0].message });
         }
@@ -124,8 +170,10 @@ export const CARD_DATA_SCHEMAS = {
               label: s(40),
               value: valueSchema,
               unit,
-              compare: z.object({ value: valueSchema, label: s(40) }).strict().optional(),
+              compare: z.object({ value: valueSchema, label: s(40), period: isoRange.optional() }).strict().optional(),
               goodWhen: z.enum(["up", "down"]).optional(),
+              period: isoRange.optional(),
+              field: fieldName.optional(),
             })
             .strict(),
         )
@@ -139,11 +187,13 @@ export const CARD_DATA_SCHEMAS = {
         .array(
           z
             .object({
-              key: s(40).min(1),
+              key: s(40).min(1).refine(notRowMeta, `${ROW_DATE_KEY} / ${ROW_ROLE_KEY} are reserved row keys, not column keys`),
               label: s(40),
               type: z.enum(["text", "number", "currency", "percent", "date", "link"]),
               priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
               unit,
+              period: isoRange.optional(),
+              field: fieldName.optional(),
             })
             .strict(),
         )
@@ -159,7 +209,7 @@ export const CARD_DATA_SCHEMAS = {
       kind: z.enum(["line", "bar", "stacked_bar", "donut"]),
       x: z.object({ key: s(40).min(1), label: s(40), type: z.enum(["category", "time"]) }).strict(),
       series: z
-        .array(z.object({ key: s(40).min(1), label: s(40), unit: unit }).strict())
+        .array(z.object({ key: s(40).min(1).refine(notRowMeta, `${ROW_DATE_KEY} / ${ROW_ROLE_KEY} are reserved row keys, not series keys`), label: s(40), unit: unit, period: isoRange.optional(), field: fieldName.optional() }).strict())
         .min(1)
         .max(8)
         .superRefine(unique((c) => c.key, "系列 key")),
@@ -243,6 +293,7 @@ export const CARD_DATA_SCHEMAS = {
       text: s(100_000).optional(),
       recipients: valueSchema.optional(),
       sendAt: s(40).optional(),
+      unsubscribeUrl: unsubscribeUrl.optional(),
     })
     .strict(),
   channel_post: z
@@ -279,6 +330,10 @@ const cardSpecSchema = z
     sources: z.array(z.object({ stepId: z.string().min(1).max(200), label: s(80).optional() }).strict()).max(10).optional(),
     actions: z.array(action).max(4).superRefine(unique((a) => a.id, "动作 id")).optional(),
     note: s(300).optional(),
+    compare: isoRange.optional(),
+    limit: z.number().int().min(1).max(MAX_TABLE_ROWS).optional(),
+    limitQuote: s(200).min(1).optional(),
+    highlights: z.array(highlight).max(8).optional(),
   })
   .strict();
 

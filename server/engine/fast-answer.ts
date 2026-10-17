@@ -343,7 +343,7 @@ export function fastCard(plan: FastPlan): Record<string, unknown> | null {
 export function fastHint(plan: FastPlan): string {
   const f = plan.filter ? `、只算「${plan.filter.label}」` : "";
   // i18n-ignore：给模型看的提示
-  return `这一条是单指标问数，系统会先替你做两步（下面紧跟着的 compute_metric 和 show_card 两次调用是系统按这句话做的，结果照常有效）：用 compute_metric 算「${plan.metric.title}」（${plan.period}${f}），算成了就用 show_card 把数字卡片先展示给用户。卡片出来以后：直接用一两句话写回答——第一句给结论（「昨天 Meta 花了 US$10,968」：期间 + 数，金额照结果里的 text 写、和卡片一字不差；口径、来源、取数时间卡片上有，不写），有值得注意的再补一句（answerNotes 要求写的照做）；回答下面已经有下一步按钮，正文不再列下一步；不要再调 describe_ontology，不要用同样的参数再算一遍，也不要再出同样的卡片。用户的话里还有别的要求、或者结果有问题（没算成、没出卡片、数据不全）时照常处理，该追问、该深入就继续调工具。`;
+  return `这一条是单指标问数，系统会先替你做两步（下面紧跟着的 compute_metric 和 show_card 两次调用是系统按这句话做的，结果照常有效）：用 compute_metric 算「${plan.metric.title}」（${plan.period}${f}），算成了就用 show_card 把数字卡片先展示给用户。卡片出来以后：直接用一两句话写回答——第一句给结论（「昨天 Meta 花了 US$10,968」：期间 + 数，金额照结果里的 text 写、和卡片一字不差；口径、来源、本体名和版本号、取数时间卡片上都有，不写），有值得注意的再补一句（answerNotes 要求写的照做）；回答下面已经有下一步按钮，正文不再列下一步；不要再调 describe_ontology，不要用同样的参数再算一遍，也不要再出同样的卡片。用户的话里还有别的要求、或者结果有问题（没算成、没出卡片、数据不全）时照常处理，该追问、该深入就继续调工具。`;
 }
 
 // ---------------------------------------------------------------- 首个有用内容与完成时间

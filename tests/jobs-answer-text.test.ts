@@ -220,7 +220,7 @@ test("照抄指令的重写提醒：逐句写明，会话里能认出来、藏�
 
 test("系统提示词：结尾不列选项清单、不问「要走哪条」，有表格时不逐条重复；不写系统用语；免责与毛利（P1-7 / 该砍掉的 / P2-6 / P2-7）", () => {
   assert.match(KUMI_PROMPT, /不列「你挑一个/);
-  assert.match(KUMI_PROMPT, /数字全部有出处时，正文不再逐条列一遍（卡片没显示出数字或有数字没核对上时例外/);
+  assert.match(KUMI_PROMPT, /卡片数字全部有出处时正文不再逐条列（卡片没显示出数或没核对上时，正文要写出这些数）/);
   assert.match(KUMI_PROMPT, /不写系统用语/);
   assert.match(KUMI_PROMPT, /和店铺订单口径不同/);
   assert.match(KUMI_PROMPT, /不知道毛利时不下/);

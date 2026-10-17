@@ -87,6 +87,7 @@
 |---|---|---|
 | POST | /admin/billing/invoices/:id/paid | `{ paidAt?, channelRef?（银行流水号）, note? }` 确认到账：账单 `open → paid`（已处理过 409），按账单生效——套餐转为正常并发本期积分、积分包发放加购积分；审计 `billing.invoice.paid` 记在客户工作空间，所有者收到通知 |
 | POST | /admin/billing/workspaces/:id/invoices | 登记线下账单（日本請求書 / 合同账单）：`{ currency, subtotal, tax, externalNumber?, description?, dueAt?, applies: { type: "subscription", plan, interval, seats? } \| { type: "credits", pack } \| { type: "none" }, reason }` → 201。不立即改订阅，「确认到账」时按 `applies` 生效 |
+| GET | /admin/quality?days=7 | 平台管理「回答质量」：质量把关每项检查按天（UTC，含今天，1–31 天）的次数 → `{ days: ["YYYY-MM-DD"…], rows: [{ checkId, action, counts: number[] }] }`；`checkId "*"` 的 `checked` 是这天查过的回答数，`action` = hit / log / shadow / miss / failed（server/engine/quality/telemetry.ts）。只读，不含任何原文 |
 | POST | /admin/billing/stripe/catalog | 按 lookup_key 给当前上架的套餐与积分包建 Stripe 产品与价格（幂等；打桩直接返回）→ `{ lookupKeys, mode }` |
 | GET | /admin/billing/workspaces?q=&filter= | 平台管理「订阅」的列表（最近新建的 50 个）：`q` 搜工作空间名称（包含、不区分大小写）、ID 或所有者邮箱；`filter` = `all` \| `awaiting`（有未确认到账的线下账单）\| `past_due` \| `paused`（Kumi 模型被暂停）。每行 `{ id, name, ownerEmail, plan, status, used（本周期已用积分）, total（本周期套餐积分；null = 不限）, awaiting, pastDue, paused, createdAt }`。实现 `server/billing/admin.ts` |
 | GET | /admin/billing/workspaces/:id | 抽屉：`{ workspace, owners, subscription（SubscriptionView）, planEntitlements（套餐本身）, overrides（权益覆盖）, balance（BalanceView）, grantedThisPeriod, ledger（最近 20 条积分变动，不含每次使用）, invoices }` |

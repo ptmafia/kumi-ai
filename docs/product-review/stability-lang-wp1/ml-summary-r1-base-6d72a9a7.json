@@ -1,0 +1,315 @@
+{
+ "runs": 180,
+ "langs": {
+  "zh": {
+   "n": 12,
+   "pass": 91.7,
+   "functional": 91.7,
+   "scriptOk": 100,
+   "firstTextP50": 3400,
+   "firstTextP90": 13132,
+   "totalP50": 7028,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "1/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": null
+  },
+  "en": {
+   "n": 12,
+   "pass": 83.3,
+   "functional": 91.7,
+   "scriptOk": 83.3,
+   "firstTextP50": 3412,
+   "firstTextP90": 10070,
+   "totalP50": 8245,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "ja": {
+   "n": 12,
+   "pass": 83.3,
+   "functional": 83.3,
+   "scriptOk": 100,
+   "firstTextP50": 3064,
+   "firstTextP90": 4025,
+   "totalP50": 10029,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "1/2",
+    "ML-build": "1/2"
+   },
+   "gateVsZh": false
+  },
+  "ko": {
+   "n": 12,
+   "pass": 8.3,
+   "functional": 75,
+   "scriptOk": 8.3,
+   "firstTextP50": 3312,
+   "firstTextP90": 11476,
+   "totalP50": 10672,
+   "byCase": {
+    "ML-today": "0/2",
+    "ML-d11": "0/2",
+    "ML-rank": "0/2",
+    "ML-ask": "0/2",
+    "ML-pause": "0/2",
+    "ML-build": "1/2"
+   },
+   "gateVsZh": false
+  },
+  "es": {
+   "n": 12,
+   "pass": 75,
+   "functional": 83.3,
+   "scriptOk": 83.3,
+   "firstTextP50": 3066,
+   "firstTextP90": 9063,
+   "totalP50": 8816,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "1/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "de": {
+   "n": 12,
+   "pass": 75,
+   "functional": 83.3,
+   "scriptOk": 83.3,
+   "firstTextP50": 8770,
+   "firstTextP90": 20229,
+   "totalP50": 9326,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "1/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "fr": {
+   "n": 12,
+   "pass": 83.3,
+   "functional": 91.7,
+   "scriptOk": 83.3,
+   "firstTextP50": 8836,
+   "firstTextP90": 11191,
+   "totalP50": 9203,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "pt-BR": {
+   "n": 12,
+   "pass": 66.7,
+   "functional": 75,
+   "scriptOk": 83.3,
+   "firstTextP50": 4222,
+   "firstTextP90": 23517,
+   "totalP50": 8394,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "0/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "th": {
+   "n": 12,
+   "pass": 0,
+   "functional": 91.7,
+   "scriptOk": 0,
+   "firstTextP50": 4193,
+   "firstTextP90": 14976,
+   "totalP50": 9569,
+   "byCase": {
+    "ML-today": "0/2",
+    "ML-d11": "0/2",
+    "ML-rank": "0/2",
+    "ML-ask": "0/2",
+    "ML-pause": "0/2",
+    "ML-build": "0/2"
+   },
+   "gateVsZh": false
+  },
+  "vi": {
+   "n": 12,
+   "pass": 66.7,
+   "functional": 75,
+   "scriptOk": 83.3,
+   "firstTextP50": 3450,
+   "firstTextP90": 8643,
+   "totalP50": 9497,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "1/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "1/2"
+   },
+   "gateVsZh": false
+  },
+  "id": {
+   "n": 12,
+   "pass": 66.7,
+   "functional": 75,
+   "scriptOk": 83.3,
+   "firstTextP50": 3006,
+   "firstTextP90": 18946,
+   "totalP50": 9909,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "1/2",
+    "ML-rank": "1/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  },
+  "zh-en": {
+   "n": 12,
+   "pass": 66.7,
+   "functional": 66.7,
+   "scriptOk": 100,
+   "firstTextP50": 3410,
+   "firstTextP90": 19965,
+   "totalP50": 9613,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "0/2"
+   },
+   "gateVsZh": false
+  },
+  "ja-en": {
+   "n": 12,
+   "pass": 91.7,
+   "functional": 91.7,
+   "scriptOk": 100,
+   "firstTextP50": 3019,
+   "firstTextP90": 3820,
+   "totalP50": 7124,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "1/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": true
+  },
+  "ko-en": {
+   "n": 12,
+   "pass": 0,
+   "functional": 91.7,
+   "scriptOk": 0,
+   "firstTextP50": 2979,
+   "firstTextP90": 19314,
+   "totalP50": 8702,
+   "byCase": {
+    "ML-today": "0/2",
+    "ML-d11": "0/2",
+    "ML-rank": "0/2",
+    "ML-ask": "0/2",
+    "ML-pause": "0/2",
+    "ML-build": "0/2"
+   },
+   "gateVsZh": false
+  },
+  "es-en": {
+   "n": 12,
+   "pass": 83.3,
+   "functional": 91.7,
+   "scriptOk": 83.3,
+   "firstTextP50": 3247,
+   "firstTextP90": 8506,
+   "totalP50": 7356,
+   "byCase": {
+    "ML-today": "2/2",
+    "ML-d11": "2/2",
+    "ML-rank": "2/2",
+    "ML-ask": "2/2",
+    "ML-pause": "0/2",
+    "ML-build": "2/2"
+   },
+   "gateVsZh": false
+  }
+ },
+ "cases": {
+  "ML-today": {
+   "n": 30,
+   "pass": 80,
+   "functional": 100
+  },
+  "ML-d11": {
+   "n": 30,
+   "pass": 76.7,
+   "functional": 96.7
+  },
+  "ML-rank": {
+   "n": 30,
+   "pass": 60,
+   "functional": 76.7
+  },
+  "ML-ask": {
+   "n": 30,
+   "pass": 80,
+   "functional": 100
+  },
+  "ML-pause": {
+   "n": 30,
+   "pass": 10,
+   "functional": 46.7
+  },
+  "ML-build": {
+   "n": 30,
+   "pass": 70,
+   "functional": 83.3
+  }
+ },
+ "failTypes": {
+  "回答语言不对": 51,
+  "卡片数字无出处": 1,
+  "排名不对": 7,
+  "没进对搭建": 5,
+  "写操作没出确认卡": 15,
+  "批准后写入次数不对": 12
+ }
+}

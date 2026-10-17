@@ -132,7 +132,8 @@ before(async () => {
       const b = JSON.parse(raw);
       const messages = b.messages || [];
       const lastUser = messages.map((m: any) => m.role).lastIndexOf("user");
-      const userText = JSON.stringify(messages[lastUser]?.content ?? "");
+      // 续轮提醒后面附的用户原文（shared/run-guard.ts withLanguageAnchor）不是新的要求
+      const userText = JSON.stringify(messages[lastUser]?.content ?? "").replace(/The user's own latest message[^»]*»/g, "");
       const recent = messages.slice(lastUser + 1);
       const toolResult = recent.find((m: any) => m.role === "tool");
       const tools = (b.tools || []).map((t: any) => t.function.name);

@@ -45,7 +45,7 @@ import { rootRunOf } from "./run-tree";
 import { emit } from "../runtime";
 import { inc } from "../metrics";
 import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
-import { ASK_REMINDERS, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
+import { ASK_REMINDERS, cardValueReminder, claimReminder, sampleReminder, countReminder, CREDITS_REMINDERS, currencyReminder, isCountReminder, isCurrencyReminder, totalReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, groundReminder, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, approvedResultNote, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 import { hasToolMarkup } from "../../shared/tool-markup.ts";
 import { claimsConfirmCard, claimsPendingConfirm } from "../../shared/claim-text.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
@@ -385,7 +385,14 @@ export function createLoopGuardTransform(): HookHandler<"transform_context"> {
     creditsOutReached(rec);
     st.question = userQuestion(event.messages as { role?: string; content?: unknown }[]) ?? st.question;
     st.numbers = poolOfMessages(event.messages as Msg[]);
-    if (st.phase === "normal") return undefined;
+    if (st.phase === "normal") {
+      // 人在确认卡上允许过的调用刚执行完（最后一条是它的结果）：这次请求末尾加一句「按用户的语言告诉他结果」并附用户原文
+      // （fix/reply-language，WP2：批准后的回答跟着中文的执行结果切成中文）。只改这次请求，不入记录
+      const last = (event.messages as { role?: string; toolCallId?: string; isError?: boolean }[]).at(-1);
+      if (last?.role === "toolResult" && !last.isError && last.toolCallId && st.approved.has(last.toolCallId))
+        return { messages: appendToLastMessage(event.messages as { role?: string; content?: unknown }[], approvedResultNote(st.question)) as typeof event.messages };
+      return undefined;
+    }
     let note: string;
     if (st.phase === "final") {
       st.finalRequested = true;

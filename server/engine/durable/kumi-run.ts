@@ -107,7 +107,7 @@ import { kumiExternalContentExtension } from "./external.ts";
 import { compactionSpan, kumiTelemetryExtension, toolSpan, traceApproval, type TaskLookup } from "./telemetry.ts";
 import { resendNarration, withoutCardClaims } from "./read.ts";
 import { metaNarration, stripCardClaims } from "../../../shared/claim-text.ts";
-import { approvedResultNote, cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
+import { cardResendRequested, repeatsAnswer } from "../../../shared/run-guard.ts";
 import { explainUnavailableTools } from "../tool-unavailable.ts";
 import { startupDone, startupStep } from "../run-startup.ts";
 import { fastPrefill, noteRunOutput, planFastAnswer } from "../fast-answer.ts";
@@ -243,14 +243,9 @@ function editNoteExtension(sessionId: string): Extension {
     hooks: [
       hook(ToolTask, {
         afterTool(call: ToolCall, result: ToolExecutionResult, api: HookApi) {
-          const runId = runIdFor(sessionId, api.conversationId);
-          const note = takeEditNote(runId, call.id);
-          // 人在确认卡上允许过、执行成功：结果前加一句「按用户的语言告诉他结果」并附用户原文（shared/run-guard.ts approvedResultNote）
-          const g = runOf(runId)?.guard;
-          const approved = !result.isError && g?.approved.has(call.id) ? approvedResultNote(g.question) : null;
-          if (!note && !approved) return undefined;
-          const head = [note, approved].filter((x): x is string => !!x).map((text) => ({ type: "text" as const, text }));
-          return { ...result, content: [...head, ...(result.content ?? [])] };
+          const note = takeEditNote(runIdFor(sessionId, api.conversationId), call.id);
+          if (!note) return undefined;
+          return { ...result, content: [{ type: "text" as const, text: note }, ...(result.content ?? [])] };
         },
       }),
     ],

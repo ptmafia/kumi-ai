@@ -364,8 +364,8 @@ test("真实复测 r3 q7：上周、本周两列引用挂反——show_card 当�
     table("c1", "c0"),
   ]);
   assert.match(seen[2].content, /Declared fields need fixing/);
-  assert.match(seen[2].content, /data\.columns\[1\] \(mismatch\): "上周" declares period [\d-]+\.\.[\d-]+ but its \$ref c0#\/rows\/0\/value is (a value for )?[\d.-]+\. c1 is [\d.-]+ — reference that computation/);
-  assert.match(seen[2].content, /data\.columns\[2\] \(mismatch\): "本周" declares period [\d-]+\.\.[\d-]+ but its \$ref c1#\/rows\/0\/value is (a value for )?[\d.-]+\. c0 is [\d.-]+ — reference that computation/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.last \(mismatch\): "上周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c0#\/rows\/0\/value is (a value for )?[\d.-]+\. c1 is [\d.-]+ — reference that computation/);
+  assert.match(seen[2].content, /data\.rows\[0\]\.this \(mismatch\): "本周" declares period [\d-]+\.\.[\d-]+ but row 0's \$ref c1#\/rows\/0\/value is (a value for )?[\d.-]+\. c0 is [\d.-]+ — reference that computation/);
   assert.match(seen[3].content, /已展示卡片「上周与本周每日花费」/);
 });
 

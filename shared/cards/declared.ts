@@ -36,7 +36,8 @@ export function stepPeriod(lookup: Lookup, stepId: string): IsoRange | null {
   return s?.ok && isObject(s.value) ? rangeOf(s.value.period) : null;
 }
 
-type Ref = { stepId: string; pointer: string; inCalc: boolean };
+/** row：这个引用在表格 / 图表的第几行（退回文字写明是哪一格） */
+type Ref = { stepId: string; pointer: string; inCalc: boolean; row?: number };
 /** 一个值（含 $calc 参数）里的全部 $ref */
 function refsIn(v: unknown, out: Ref[] = [], inCalc = false, depth = 0): Ref[] {
   if (depth > 8) return out;
@@ -60,7 +61,7 @@ export function cardGroups(spec: { type: string; data: unknown }): CardGroup[] {
       const inner = map ? map[k] : `/${k}`;
       return typeof inner === "string" ? [{ ...splitRef(`${rows.$ref}/0${inner}`), inCalc: false }] : [];
     }
-    return (Array.isArray(rows) ? rows : []).flatMap((r) => (isObject(r) ? refsIn(r[k]) : []));
+    return (Array.isArray(rows) ? rows : []).flatMap((r, row) => (isObject(r) ? refsIn(r[k]).map((x) => ({ ...x, row })) : []));
   };
   const decl = (c: Record<string, unknown>) => ({ ...(rangeOf(c.period) ? { period: rangeOf(c.period)! } : {}), ...(typeof c.field === "string" && c.field ? { field: c.field } : {}) });
   if (spec.type === "table" && Array.isArray(d.columns))
@@ -161,11 +162,13 @@ export function periodProblems(spec: Spec, lookup: Lookup, otherSteps: readonly 
       const q = stepPeriod(lookup, r.stepId)!;
       const dated = rowDateAt(lookup, r.stepId, r.pointer);
       const suggest = [...all].find((x) => x !== r.stepId && (() => { const p = stepPeriod(lookup, x); return !!p && same(p, P); })());
+      // 表格 / 图表的格子：字段路径写到那一格（data.rows[8].cur），模型知道改哪里
+      const where = r.row !== undefined && g.key ? `data.rows[${r.row}].${g.key}` : g.path;
       out.push({
         ...declaredError(
           "mismatch",
-          `${g.path}`,
-          `"${g.label}" declares period ${key(P)} but its $ref ${r.stepId}#${r.pointer} is ${dated ? dated.date : `a value for ${key(q)}`}.` + (suggest ? ` ${suggest} is ${key(P)} — reference that computation.` : ` Reference a computation of ${key(P)} (compute it first if there is none), or fix the declared period.`),
+          where,
+          `"${g.label}" declares period ${key(P)} but ${r.row !== undefined ? `row ${r.row}'s` : "its"} $ref ${r.stepId}#${r.pointer} is ${dated ? dated.date : `a value for ${key(q)}`}.` + (suggest ? ` ${suggest} is ${key(P)} — reference that computation.` : ` Reference a computation of ${key(P)} (compute it first if there is none), or fix the declared period.`),
         ),
         detail: { label: g.label, stepId: r.stepId, ...(suggest ? { suggest } : {}) },
       });

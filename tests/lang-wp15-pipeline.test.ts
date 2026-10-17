@@ -12,7 +12,7 @@ const say = (text: string, extra: Record<string, unknown> = {}) => [{ role: "use
 test("确定性检查的顺序与拆分前的 askNudgeFor 一致（WP6 / WP7 / WP14 / WP19 在这串上逐项改）", () => {
   assert.deepEqual(
     q.RULE_CHECKS.map((c) => c.id),
-    ["markup", "swallowed", "ask", "intent", "confirmed_card", "phantom_card", "confirm", "basis", "currency", "card_value", "card_text", "sample", "claims", "ungrounded", "leak", "copy_rule", "count", "total", "fetch"],
+    ["markup", "swallowed", "ask", "intent", "confirmed_card", "phantom_card", "confirm", "basis", "currency", "card_value", "card_text", "claims", "ungrounded", "leak", "copy_rule", "count", "total", "fetch"],
   );
   assert.deepEqual(q.RETRY_CHECKS.map((c) => c.id), ["ungrounded_retry"]);
   // 结构类（重发调用）不受「能不能再补一轮」限制，其余都要能补
@@ -46,4 +46,14 @@ test("还在调工具、没正常结束、没有可用工具时不查", () => {
   assert.equal(lg.askNudgeFor(rec("p7"), [{ role: "assistant", content: [{ type: "text", text: "全网最低价" }, { type: "toolCall", name: "x" }], stopReason: "stop" }] as never), null);
   assert.equal(lg.askNudgeFor(rec("p8"), [{ role: "assistant", content: [{ type: "text", text: "全网最低价" }], stopReason: "length" }] as never), null);
   assert.equal(lg.askNudgeFor({ runId: "p9", tc: { labels: new Map(), approvalPolicy: new Map() } } as never, say("全网最低价")), null);
+});
+
+test("排除了没转化的分组时，不按字眼查「回答说没说」：西语、韩语、中文都不强制重写（排除说明在「我替你做了这些选择」里常显）", async () => {
+  const g = await import("../server/ontology/grounding.ts");
+  const sample = { threshold: 40, zeroNumerator: 6, belowThreshold: 0, kept: 10, numerator: "转化价值", denominator: "花费", dimension: "广告活动" };
+  for (const [id, text] of [["s-es", "Las 3 campañas con peor ROAS fueron Otoño F, Novedad D y Similar H."], ["s-ko", "ROAS가 가장 낮은 3개 캠페인은 가을 F, 신상품 D, 유사 H입니다."], ["s-zh", "上周 ROAS 最差的 3 个是秋季清仓 F、新品种草 D、相似人群 H。"]] as const) {
+    g.noteComputed(id, { metric: { name: "platform_roas" }, sample });
+    assert.equal(lg.askNudgeFor(rec(id), say(text)), null, id);
+  }
+  assert.ok(!("silentSampleOfRun" in lg), "按字眼认「说了排除」的旧规则已删");
 });

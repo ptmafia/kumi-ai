@@ -378,15 +378,6 @@ export function leakReminder(lang: "zh" | "en" | "ja", words: string[]): string 
   if (!said.length) return TOOL_REMINDERS.leak[lang];
   return LEAK_REMINDERS[lang].head + words.slice(0, 6).map((w) => (lang === "en" ? `"${w}"` : `「${w}」`)).join(lang === "en" ? ", " : "、") + (lang === "en" ? ". " : "。") + LEAK_REMINDERS[lang].tail;
 }
-export function sampleReminder(lang: "zh" | "en" | "ja", x: { zeroNumerator: number; belowThreshold: number; kept: number; numerator: string; denominator: string; dimension: string }): string {
-  const body =
-    lang === "en"
-      ? `${x.dimension} (${x.kept}); ${x.zeroNumerator} with ${x.denominator} but no ${x.numerator} were left out${x.belowThreshold ? `, and ${x.belowThreshold} below the ${x.denominator} threshold` : ""}, but the answer does not say so. `
-      : lang === "ja"
-        ? `${x.dimension}（${x.kept} 件）だけを比べ、${x.denominator}があって${x.numerator}がない ${x.zeroNumerator} 件${x.belowThreshold ? `と${x.denominator}が基準に届かない ${x.belowThreshold} 件` : ""}を外しましたが、回答に書かれていません。`
-        : `${x.dimension}（${x.kept} 个），另有 ${x.zeroNumerator} 个有${x.denominator}、没有${x.numerator}${x.belowThreshold ? `，${x.belowThreshold} 个${x.denominator}不到门槛` : ""}，没放进比较，回答里没说。`;
-  return SAMPLE_REMINDERS[lang].head + body + SAMPLE_REMINDERS[lang].tail;
-}
 /** 这段文字是不是计数 / 合计 / 出处 / 指标卡重写提醒 */
 export function isCountReminder(text: string | undefined | null): boolean {
   const t = stripLanguageAnchor(text ?? "").trim();

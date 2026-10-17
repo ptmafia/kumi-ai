@@ -50,7 +50,7 @@ import type { AskNudge, Msg } from "./quality/types.ts";
 export type { AskNudge } from "./quality/types.ts";
 export { saysWillAsk, saysWillUseTool } from "./quality/checks/follow-through.ts";
 export { swallowedToolCall } from "./quality/checks/delivery.ts";
-export { cardTextProblem, claimProblemsOfRun, kpiProblemsOfRun, silentSampleOfRun } from "./quality/checks/facts.ts";
+export { cardTextProblem, claimProblemsOfRun, kpiProblemsOfRun } from "./quality/checks/facts.ts";
 
 /** 累计重复几次就提醒：3——一次重复可能是模型核对，两次可能是巧合，三次基本是在打转 */
 export const REPEAT_THRESHOLD = 3;

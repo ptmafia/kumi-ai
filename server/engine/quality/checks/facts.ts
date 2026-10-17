@@ -1,7 +1,7 @@
 // 质量把关第 3、4 组：正文和事实对不上（确定性核对）。口径 / 度量的数、金额币种、指标卡、卡片对象与合计、高低说法、
 // 正文数字的出处、计数、合计。都只认确定写出来的数和说法：对不上才重写，认不出就不判断（不会因为用户的语言被强制重写）。
 // WP7 把这里的正则核对器换成内联引用（{{ref:…}}），只在骨架不覆盖的自由文本上保留。
-import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, samplesOfRun, totalMismatchOfRun, type RunSample } from "../../../ontology/grounding.ts";
+import { computedOfRun, computedPool, countMismatchOfRun, currencyMismatch, measureMismatch, multiBasisMismatch, totalMismatchOfRun } from "../../../ontology/grounding.ts";
 import { kpiDisplay, kpiTextMismatches, textCardMismatch, topNMismatch, totalMismatch } from "../../../../shared/cards/card-text.ts";
 import { cardFactsOfRun } from "../../cards/card-facts.ts";
 import { humanText } from "../../../../shared/human-text.ts";
@@ -9,7 +9,7 @@ import { ungroundedNumbers, type UngroundedNumber } from "../../../../shared/car
 import { labelHint } from "../../../../shared/cards/label-pairing.ts";
 import { claimProblems } from "../../../../shared/cards/compare-facts.ts";
 import { hasToolMarkup } from "../../../../shared/tool-markup.ts";
-import { cardValueReminder, claimReminder, countReminder, currencyReminder, groundReminder, sampleReminder, TOOL_REMINDERS, totalReminder } from "../../../../shared/run-guard.ts";
+import { cardValueReminder, claimReminder, countReminder, currencyReminder, groundReminder, TOOL_REMINDERS, totalReminder } from "../../../../shared/run-guard.ts";
 import type { LoopGuardState } from "../../loop-guard.ts";
 import type { QualityCheck } from "../types.ts";
 import { NOTE_LANG } from "./lang.ts";
@@ -98,29 +98,6 @@ export const cardTextCheck: QualityCheck = {
   via: "rule",
   needsWrapUp: true,
   run: (x) => (cardTextProblem(x.rec.runId, x.answer, x.question) ? { kind: "cardText", content: TOOL_REMINDERS.cardText[NOTE_LANG] } : null),
-};
-
-/** 这次排名排除了没有转化的分组、回答里却一句没提：要补说明的那一次；说了或没有排除时 null */
-export function silentSampleOfRun(runId: string, text: string): RunSample | null {
-  const s = samplesOfRun(runId).find((x) => x.zeroNumerator > 0);
-  if (!s) return null;
-  const t = humanText(text);
-  // 写了排除的个数，或写了「没有 / 零 / 0 + 转化 / 分子名」「没放进 / 排除 / 没比 / 单独列」这类说法，算说了
-  // i18n-ignore：认「没放进比较」（不是快路：没命中会强制重写，中英日以外的回答必被重写——WP15 删掉，排除说明由服务端渲染）
-  const said = new RegExp(`(没有|没|零|0 ?个?)\\s*(${s.numerator.replace(/（.*?）|\(.*?\)/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|转化|成交)|没放进|没算进|排除|没比|未比|不比|单独列|excluded|left out|no (conversions?|revenue)|除外|含めて|比べていない`, "i").test(t) || new RegExp(`(^|[^\\d])${s.zeroNumerator}\\s*(个|件|个活动|items?)`).test(t);
-  return said ? null : s;
-}
-
-/** 排名只比了有意义的样本、回答却没说排除了什么（懂你：排除之后不能静默） */
-export const sampleCheck: QualityCheck = {
-  id: "sample",
-  severity: "rewrite",
-  via: "rule",
-  needsWrapUp: true,
-  run: (x) => {
-    const s = silentSampleOfRun(x.rec.runId, x.answer);
-    return s ? { kind: "cardText", content: sampleReminder(NOTE_LANG, s) } : null;
-  },
 };
 
 /** 写法明确的高低 / 持平说法和卡片的逐行对比对不上（「周三、周四、周五都低于上周」其实本周五更高；feat/trust-period-facts） */

@@ -4,7 +4,9 @@
 // 约束：
 //   - 有序：排在前面的先用掉补轮机会；每次运行合计一次（askNudged / toolNudged），正文数字的出处另有一次（RETRY_CHECKS）。
 //   - 规则只做「命中即确定」：没命中只是不提醒、回答照常给出。不按用户语言判断「回答有没有说明 X」——认不出就当说了，
-//     能由服务端渲染的说明（排除了什么、替你做的选择、缺平台的那一行）由界面渲染，不靠检查模型的文字。
+//     能由服务端渲染的说明（排除了什么、替你做的选择、缺平台的那一行）由界面渲染，不靠检查模型的文字
+//     （原来的 sample 检查按中英日的字眼认「回答说了排除了几个」，别的语言的回答必被重写；排除说明在「我替你做了这些选择」里
+//     常显（assumptionView 的 keepWhy），WP15 删掉了这项检查）。
 //   - 纯同步、无副作用（除 ungrounded 记下提醒过的数）：askNudgeFor 与测试直接调；记录（span、按天计数）在 ./telemetry.ts，由 onYield 调。
 import { harnessCancelReasons } from "../concurrency";
 import { withLanguageAnchor } from "../../../shared/run-guard.ts";
@@ -13,7 +15,7 @@ import type { LoopGuardState } from "../loop-guard.ts";
 import type { AskNudge, Finding, Msg, QualityCheck, QualityInput } from "./types.ts";
 import { markupCheck, swallowedCheck } from "./checks/delivery.ts";
 import { askCheck, confirmCheck, confirmedCardCheck, fetchCheck, intentCheck, phantomCardCheck } from "./checks/follow-through.ts";
-import { basisCheck, cardTextCheck, cardValueCheck, claimsCheck, countCheck, currencyCheck, sampleCheck, totalCheck, ungroundedCheck, ungroundedRetryCheck } from "./checks/facts.ts";
+import { basisCheck, cardTextCheck, cardValueCheck, claimsCheck, countCheck, currencyCheck, totalCheck, ungroundedCheck, ungroundedRetryCheck } from "./checks/facts.ts";
 import { leakCheck } from "./checks/leak.ts";
 import { copyRuleCheck } from "./checks/copy.ts";
 
@@ -34,7 +36,6 @@ export const RULE_CHECKS: readonly QualityCheck[] = [
   currencyCheck,
   cardValueCheck,
   cardTextCheck,
-  sampleCheck,
   claimsCheck,
   ungroundedCheck,
   leakCheck,

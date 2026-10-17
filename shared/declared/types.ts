@@ -1,0 +1,60 @@
+/**
+ * 模型声明字段规范（设计 3.1）：字段的取值都是封闭集合或可核对的值（枚举、ID、ISO 日期、$ref 指针、用户原话片段），
+ * 服务端只做确定性核对；缺了必要声明就由工具退回原因码 + 一句给模型的修正说明。
+ * 「没声明」绝不能被当成「否」用于别的决定。各工作包把字段接进自己的工具参数 / 卡片 / 表单 schema，取值从这里引用。
+ */
+import type { DateRange } from "../ontology/time.ts";
+
+/** 退回原因码 */
+export const DECLARED_ERROR_CODES = ["missing", "enum", "iso", "range", "quote_not_found", "ref_unresolved", "mismatch"] as const;
+export type DeclaredErrorCode = (typeof DECLARED_ERROR_CODES)[number];
+/** 一项声明没通过：field 是字段路径（`period.from`、`needs[0].userQuote`），hint 是给模型的一句英文修正说明 */
+export type DeclaredError = { code: DeclaredErrorCode; field: string; hint: string };
+
+/** ISO 日期区间（YYYY-MM-DD，含两端） */
+export type IsoRange = DateRange;
+
+/** compute_metric / query_objects 的期间性质：日历周 / 月，还是滚动 N 天（WP8，#59） */
+export const PERIOD_KINDS = ["calendar", "rolling"] as const;
+export type PeriodKind = (typeof PERIOD_KINDS)[number];
+/** 期间是用户说的还是默认的（WP8，#113） */
+export const PERIOD_SOURCES = ["user", "default"] as const;
+export type PeriodSource = (typeof PERIOD_SOURCES)[number];
+
+/** 同名候选：只要一个还是所有变体（WP8，#29） */
+export const SCOPES = ["single", "all_variants"] as const;
+export type Scope = (typeof SCOPES)[number];
+/** 比率指标只取分子 / 分母（WP8，#81） */
+export const METRIC_PARTS = ["numerator", "denominator"] as const;
+export type MetricPart = (typeof METRIC_PARTS)[number];
+/** 口径出处：来自用户给的资产（WP8 / WP9，#78） */
+export const BASIS_SOURCES = ["asset"] as const;
+export type BasisSource = (typeof BASIS_SOURCES)[number];
+
+/** 阈值比较（排名 / 计数的 threshold、calc 的 count_where；WP7 / WP8，#16 #82 #128） */
+export const THRESHOLD_CMPS = ["gt", "gte", "lt", "lte", "eq"] as const;
+export type ThresholdCmp = (typeof THRESHOLD_CMPS)[number];
+export type Threshold = { cmp: ThresholdCmp; value: number };
+
+/** ask_user 选项的角色 x-kumi-option-role（WP10，#20 #55 #63 #87） */
+export const OPTION_ROLES = ["combo", "none", "other", "exclude", "new_scenario", "existing_scenario"] as const;
+export type OptionRole = (typeof OPTION_ROLES)[number];
+
+/** 分群的时间窗 window（WP10，#64） */
+export type SegmentWindow = { period: IsoRange | string } | "cumulative";
+
+/** 上传列的角色（WP11，#34 #66 #67） */
+export const COLUMN_ROLES = ["identifier", "title", "event_time", "measure"] as const;
+export type ColumnRole = (typeof COLUMN_ROLES)[number];
+/** 模型可以声明的个人信息等级（WP3；只升不降。服务端另有「未判定」状态，不由模型声明） */
+export const DECLARED_PII_LEVELS = ["none", "contact", "identity", "sensitive"] as const;
+export type DeclaredPiiLevel = (typeof DECLARED_PII_LEVELS)[number];
+
+/** 记忆的结构（WP4，#7 #47 #96） */
+export const MEMORY_KINDS = ["preference", "definition", "format_rule", "fact"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+/** 任一为真就拒绝写入 */
+export type MemoryFlags = { secret: boolean; others_pii: boolean; business_number: boolean; one_off: boolean };
+
+/** 用户原话片段至少几个字素（设计 3.1「userQuote 匹配」第 2 条） */
+export const MIN_QUOTE_GRAPHEMES = 2;

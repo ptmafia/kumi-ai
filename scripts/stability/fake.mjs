@@ -5,6 +5,7 @@
 //   dup：加 3 个同名的 Meta 活动「品牌词 · 同名」（状态、日预算单看都分不开，两个合起来才分得开）；
 //   zero：再加 6 个花了钱、没有转化的活动（懂你：排名默认不比零转化的，feat/ux-sensible-defaults）；
 //   slow：再加 560 个长尾活动（每天一页放不下）、Meta 的 insights 每次慢 4 秒——配合服务的 ONTOLOGY_LIVE_SLOW_TIMEOUT_MS 截断出「只取到一部分」的日子
+// FAKE_DELAY_MS（或 /__ctl/delay?ms=N 随时改）：每个平台请求（不含 /__ctl/）先等这么久再转发，模拟真实平台的响应时间（边想边取的时延对照用，feat/ux-prefetch）
 import http from "node:http";
 const W = process.env.WT;
 const { startGateFakePlatforms } = await import(W + "/scripts/gate/fake-platforms.ts");
@@ -29,6 +30,7 @@ const seedPt = () => {
 };
 seedPt();
 const port = Number(process.env.FAKE_PORT || 0);
+let delayMs = Number(process.env.FAKE_DELAY_MS || 0);
 const send = (res, s, v) => { res.writeHead(s, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
 const srv = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
@@ -37,12 +39,14 @@ const srv = http.createServer(async (req, res) => {
     if (k === "writes") { const p = u.searchParams.get("platform"); return send(res, 200, { count: fake.writes(p), calls: fake.writeCalls(p).map((c) => ({ path: c.path, body: c.body })) }); }
     if (k === "reset") { fake.restore(); return send(res, 200, { ok: true }); }
     if (k === "refresh") { const old = fake; fake = await startGateFakePlatforms(); await old.close?.(); pt.today = fake.today; seedPt(); return send(res, 200, { today: fake.today }); }
+    if (k === "delay") { delayMs = Math.max(0, Number(u.searchParams.get("ms")) || 0); return send(res, 200, { delayMs }); }
     if (k === "info") return send(res, 200, { today: fake.today, last30: fake.last30, inner: fake.url });
     if (k === "scenario") return send(res, 200, scenario(u.searchParams.get("name")));
     return send(res, 404, {});
   }
   const chunks = [];
   for await (const c of req) chunks.push(c);
+  if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
   const isPt = u.pathname.startsWith("/ptengine/");
   const target = new URL(isPt ? pt.url : fake.url);
   const path = isPt ? req.url.slice("/ptengine".length) : target.pathname.replace(/\/$/, "") + req.url;

@@ -29,6 +29,29 @@ export function parseMcpAccessNeed(resultText: string | undefined): McpAccessNee
 const openMcpPage = () => go({ name: "connections", tab: "mcp" });
 
 /**
+ * 发起 MCP 的 OAuth 授权（与连接页「授权」同一个接口 POST /mcp/:id/authorize）：已经授权过返回 "authorized"；
+ * 否则新窗口打开授权页并返回地址（noopener 看不出弹窗有没有被拦，调用方再给一个可点的链接）；出错已提示，返回 null。
+ * 会话里的授权卡与「用到时连不上」的提醒（McpNoticeLine）共用。
+ */
+export async function startMcpAuthorization(id: string): Promise<"authorized" | string | null> {
+  try {
+    const r = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${id}/authorize`, { returnTo: location.hash || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
+    if (r.authorized) return "authorized";
+    const url = safeExternalUrl(r.authorizationUrl);
+    if (!url) {
+      toast.error(t("授权服务器返回的跳转地址无效"));
+      return null;
+    }
+    expectOAuthWindow();
+    window.open(url, "_blank", "noopener,noreferrer");
+    return url;
+  } catch (e) {
+    toast.error((e as Error).message);
+    return null;
+  }
+}
+
+/**
  * 会话里的 MCP 授权卡（Kumi 的「接入 MCP」搭建）：
  * - 要 OAuth：「去授权」与连接页的「授权」按钮同一个接口（POST /mcp/:id/authorize，下发绑定浏览器的 state Cookie），
  *   在新窗口打开授权页；noopener 的 window.open 看不出有没有被拦下，所以打开后再给一个可点的链接。用户授权完回到会话说「好了」。
@@ -50,25 +73,10 @@ export function McpAuthorizeCard({ need, onAuthorized }: { need: McpAccessNeed; 
   });
   const authorize = async () => {
     setBusy(true);
-    try {
-      const r = await post<{ authorized: boolean; authorizationUrl: string | null }>(`/mcp/${need.id}/authorize`, { returnTo: location.hash || undefined }, { timeoutMs: LONG_TIMEOUT_MS });
-      if (r.authorized) {
-        setAuthorized(true);
-        return;
-      }
-      const url = safeExternalUrl(r.authorizationUrl);
-      if (!url) {
-        toast.error(t("授权服务器返回的跳转地址无效"));
-        return;
-      }
-      expectOAuthWindow();
-      window.open(url, "_blank", "noopener,noreferrer");
-      setOpened(url);
-    } catch (e) {
-      toast.error((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    const r = await startMcpAuthorization(need.id);
+    setBusy(false);
+    if (r === "authorized") setAuthorized(true);
+    else if (r) setOpened(r);
   };
   const secret = need.kind === "secret";
   const title = authorized

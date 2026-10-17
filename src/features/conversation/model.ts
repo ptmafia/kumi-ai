@@ -556,7 +556,7 @@ export function buildTurns(input: BuildInput): Turn[] {
       if (lastSteps >= 0) t.items.splice(lastSteps + 1, 0, item);
       else t.items.push(item);
     }
-    for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text });
+    for (const nt of notices) t.items.push({ type: "notice", id: nt.id, tone: nt.tone, text: nt.text, ...(nt.mcp ? { mcp: nt.mcp } : {}) });
     // 实时 run_finished 已经加过同一条提示（runState 的 cancelled 分支）时不重复
     if (runNotice && !t.items.some((i) => i.type === "notice" && i.text === runNotice))
       t.items.push({ type: "notice", id: "last-run-notice", tone: "info", text: runNotice });

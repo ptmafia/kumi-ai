@@ -241,7 +241,10 @@ function sandboxUnavailable(tc: Pick<ToolContext, "sandboxError">, name: string)
 /** 这次调用要用的沙箱：后台打开的沙箱先等它就绪（含附件同步）；没开起来返回给模型的错误文字 */
 async function sandboxFor(tc: ToolContext, name: string): Promise<ExecutionEnv | { error: string }> {
   if (tc.sandboxReady) await tc.sandboxReady;
-  return tc.env ?? { error: sandboxUnavailable(tc, name) };
+  if (tc.env) return tc.env;
+  // 模型真的要用沙箱、它没打开：会话里提醒一次（打开失败本身不提醒，server/engine/wiring.ts）
+  tc.onSandboxMissing?.();
+  return { error: sandboxUnavailable(tc, name) };
 }
 
 /**

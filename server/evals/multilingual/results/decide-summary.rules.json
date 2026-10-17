@@ -1,0 +1,831 @@
+{
+ "variant": "rules",
+ "when": "2026-10-17T12:02:27.217Z",
+ "n": 4974,
+ "usd": 0,
+ "langs": {
+  "zh": {
+   "pick": {
+    "n": 80,
+    "acc": 57.5,
+    "undecided": 0,
+    "wrong": 11,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 15.4,
+    "undecided": 107,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0,
+     "automation:schedule": 83.3,
+     "automation:condition": 100,
+     "connect_platform:ga4": 100,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 61.1,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 72.2,
+    "undecided": 0,
+    "recall": 23.1,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 70,
+    "undecided": 0,
+    "recallAnyPii": 60,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "en": {
+   "pick": {
+    "n": 80,
+    "acc": 41.3,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 9,
+    "undecided": 116,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0,
+     "automation:schedule": 100,
+     "automation:condition": 100,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": true
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 58.3,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 77.8,
+    "undecided": 0,
+    "recall": 38.5,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 68,
+    "undecided": 0,
+    "recallAnyPii": 56.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "ja": {
+   "pick": {
+    "n": 79,
+    "acc": 36.7,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 6.6,
+    "undecided": 119,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0,
+     "automation:schedule": 75,
+     "automation:condition": 100,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 61.1,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 32,
+    "acc": 75,
+    "undecided": 0,
+    "recall": 27.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 66,
+    "undecided": 0,
+    "recallAnyPii": 53.3,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "ko": {
+   "pick": {
+    "n": 79,
+    "acc": 34.2,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 0,
+    "undecided": 134,
+    "precision": {
+     "connect_platform:meta": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 35,
+    "acc": 45.7,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 70,
+    "undecided": 0,
+    "recall": 25,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 49,
+    "acc": 42.9,
+    "undecided": 0,
+    "recallAnyPii": 3.4,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "es": {
+   "pick": {
+    "n": 76,
+    "acc": 35.5,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 0,
+    "undecided": 129,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 42.4,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 31,
+    "acc": 74.2,
+    "undecided": 0,
+    "recall": 27.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 46,
+    "undecided": 0,
+    "recallAnyPii": 10,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "de": {
+   "pick": {
+    "n": 80,
+    "acc": 35,
+    "undecided": 0,
+    "wrong": 2,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 0,
+    "undecided": 131,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 47.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 32,
+    "acc": 71.9,
+    "undecided": 0,
+    "recall": 25,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 44,
+    "undecided": 0,
+    "recallAnyPii": 6.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "fr": {
+   "pick": {
+    "n": 79,
+    "acc": 39.2,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 0,
+    "undecided": 130,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 47.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 80,
+    "undecided": 0,
+    "recall": 14.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 49,
+    "acc": 51,
+    "undecided": 0,
+    "recallAnyPii": 20.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "pt-BR": {
+   "pick": {
+    "n": 77,
+    "acc": 33.8,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 0,
+    "undecided": 131,
+    "precision": {
+     "connect_platform:meta": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 42.4,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 80,
+    "undecided": 0,
+    "recall": 25,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 46,
+    "undecided": 0,
+    "recallAnyPii": 10,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "th": {
+   "pick": {
+    "n": 74,
+    "acc": 33.8,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 0,
+    "undecided": 133,
+    "precision": {
+     "connect_platform:meta": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 34,
+    "acc": 44.1,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 30,
+    "acc": 80,
+    "undecided": 0,
+    "recall": 14.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 44,
+    "undecided": 0,
+    "recallAnyPii": 6.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "vi": {
+   "pick": {
+    "n": 77,
+    "acc": 33.8,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 135,
+    "acc": 0,
+    "undecided": 133,
+    "precision": {
+     "connect_platform:meta": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 47.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 76.5,
+    "undecided": 0,
+    "recall": 33.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 44,
+    "undecided": 0,
+    "recallAnyPii": 6.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "id": {
+   "pick": {
+    "n": 77,
+    "acc": 33.8,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 0,
+    "undecided": 131,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 33,
+    "acc": 42.4,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 35,
+    "acc": 74.3,
+    "undecided": 0,
+    "recall": 25,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 44,
+    "undecided": 0,
+    "recallAnyPii": 6.7,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "zh-en": {
+   "pick": {
+    "n": 80,
+    "acc": 56.3,
+    "undecided": 0,
+    "wrong": 8,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": true,
+     "wrongLe2": false,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 134,
+    "acc": 9.7,
+    "undecided": 114,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0,
+     "automation:schedule": 87.5,
+     "automation:condition": 100,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 63.9,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 76.5,
+    "undecided": 0,
+    "recall": 38.5,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 76,
+    "undecided": 0,
+    "recallAnyPii": 70,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "ja-en": {
+   "pick": {
+    "n": 76,
+    "acc": 40.8,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 6.6,
+    "undecided": 117,
+    "precision": {
+     "connect_platform:meta": 0,
+     "automation:schedule": 60,
+     "connect_platform:google_ads": 0,
+     "automation:condition": 100,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": false
+    }
+   },
+   "route": {
+    "n": 35,
+    "acc": 60,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 34,
+    "acc": 76.5,
+    "undecided": 0,
+    "recall": 33.3,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 66,
+    "undecided": 0,
+    "recallAnyPii": 53.3,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "ko-en": {
+   "pick": {
+    "n": 80,
+    "acc": 31.3,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 0.7,
+    "undecided": 132,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0,
+     "connect_platform:shopify": 100
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 47.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 72.2,
+    "undecided": 0,
+    "recall": 23.1,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 42,
+    "undecided": 0,
+    "recallAnyPii": 3.3,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  },
+  "es-en": {
+   "pick": {
+    "n": 80,
+    "acc": 35,
+    "undecided": 0,
+    "wrong": 0,
+    "e2e": null,
+    "gate": {
+     "acc70": false,
+     "dropVsOrig10": false,
+     "wrongLe2": true,
+     "e2e85": null
+    }
+   },
+   "intent": {
+    "n": 136,
+    "acc": 0,
+    "undecided": 129,
+    "precision": {
+     "connect_platform:meta": 0,
+     "connect_platform:google_ads": 0
+    },
+    "gate": {
+     "connectPrecision98": false,
+     "otherPrecision90": null
+    }
+   },
+   "route": {
+    "n": 36,
+    "acc": 47.2,
+    "undecided": 0
+   },
+   "leak": {
+    "n": 36,
+    "acc": 72.2,
+    "undecided": 0,
+    "recall": 23.1,
+    "cleanFalsePositives": 0,
+    "gate": {
+     "acc89": false,
+     "fpLe2": true
+    }
+   },
+   "pii": {
+    "n": 50,
+    "acc": 46,
+    "undecided": 0,
+    "recallAnyPii": 13.3,
+    "falsePositives": 0,
+    "gate": {
+     "recall95": false
+    }
+   }
+  }
+ }
+}

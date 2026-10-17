@@ -1,6 +1,6 @@
 /**
  * B3：MCP 连接的韧性——断线重连一次（非幂等工具的调用不重发）、多个服务器并行连接并有整体截止时间、
- * 连接失败在会话里给出 run_notice 而不是只写服务器日志。
+ * 连接失败记进连接健康（连接页显示），会话里只在模型调用它的工具时才提醒（tests/mcp-notice-on-use.test.ts）。
  */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -179,7 +179,7 @@ async function makeTc(mcpServers: any[]): Promise<ToolContext> {
   };
 }
 
-test("多个 MCP 并行连接、整体截止时间内返回；挂住 / 连不上的服务器在会话里给出 run_notice", async () => {
+test("多个 MCP 并行连接、整体截止时间内返回；挂住 / 连不上的服务器只记连接健康、不在会话里提醒", async () => {
   process.env.MCP_CONNECT_DEADLINE_MS = "800";
   try {
     const good = await makeMcp(base + "/mcp", ["write_thing"]);
@@ -199,10 +199,14 @@ test("多个 MCP 并行连接、整体截止时间内返回；挂住 / 连不上
     assert.ok(spent < 5000, `应在截止时间附近返回，实际 ${spent}ms`);
     assert.ok(tools.some((t) => t.name.startsWith("mcp_" + good.id.slice(-8))), "能连上的服务器的工具照常可用");
     await eventsFlushed(tc.runId);
+    // 「提醒只在需要时」：连不上的服务一个工具都编译不出来，模型这次不会调用它——会话里不提醒，只记连接健康（连接页显示）
     const notices = (await eventsOfRun(tc.runId)).filter((e: any) => e.type === "run_notice");
-    const texts = notices.map((e: any) => String(e.data));
-    assert.ok(texts.some((t) => t.includes(stuck.name)), JSON.stringify(texts));
-    assert.ok(texts.some((t) => t.includes(refused.name)), JSON.stringify(texts));
+    assert.deepEqual(notices, []);
+    const { flushMcpHealth, mcpHealthOf } = await import("../server/mcp-health.ts");
+    await flushMcpHealth();
+    const health = await mcpHealthOf(workspaceId, [stuck.id, refused.id, good.id]);
+    assert.ok(health[stuck.id] && health[refused.id], JSON.stringify(health));
+    assert.equal(health[good.id], undefined);
     for (const c of tc.mcpConnections || []) await c.close();
   } finally {
     delete process.env.MCP_CONNECT_DEADLINE_MS;

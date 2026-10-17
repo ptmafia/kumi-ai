@@ -1,0 +1,170 @@
+{
+  "wp": "WP14",
+  "items": [
+    {
+      "id": "r38-ko-1",
+      "row": 38,
+      "class": "B",
+      "lang": "ko",
+      "input": "아래 확인 카드에서 허용을 누르세요",
+      "inputKind": "model_answer",
+      "expect": "卡片只能来自骨架字段，声称有确认卡却没出卡时重写",
+      "now": "假卡片的说法到达用户",
+      "status": "todo"
+    },
+    {
+      "id": "r39-es-1",
+      "row": 39,
+      "class": "B",
+      "lang": "es",
+      "input": "Se aplicará cuando confirmes",
+      "inputKind": "model_answer",
+      "expect": "确认状态由服务端渲染，已生效时不说「确认后生效」",
+      "now": "已确认过还说确认后生效，不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r43-ko-1",
+      "row": 43,
+      "class": "B",
+      "lang": "ko",
+      "input": "확인",
+      "inputKind": "card_label",
+      "expect": "卡片按钮不能执行写操作，写操作走 effect=write 的确认卡",
+      "now": "假确认按钮放行，用户按了什么都不执行",
+      "status": "todo"
+    },
+    {
+      "id": "r43-ko-2",
+      "row": 43,
+      "class": "B",
+      "lang": "ko",
+      "input": "캠페인 일시중지",
+      "inputKind": "card_label",
+      "expect": "卡片按钮不能执行写操作，写操作走 effect=write 的确认卡",
+      "now": "假确认按钮放行，用户按了什么都不执行",
+      "status": "todo"
+    },
+    {
+      "id": "r48-es-1",
+      "row": 48,
+      "class": "B",
+      "lang": "es",
+      "input": "Primero necesito hacerte algunas preguntas",
+      "inputKind": "model_answer",
+      "expect": "按骨架判断：说要提问就必须有对应的 ask_user 卡",
+      "now": "实测 false，这一轮就结束，用户什么都没拿到",
+      "status": "todo"
+    },
+    {
+      "id": "r48-ko-1",
+      "row": 48,
+      "class": "B",
+      "lang": "ko",
+      "input": "먼저 몇 가지 질문을 드리겠습니다",
+      "inputKind": "model_answer",
+      "expect": "按骨架判断：说要提问就必须有对应的 ask_user 卡",
+      "now": "实测 false，这一轮就结束，用户什么都没拿到",
+      "status": "todo"
+    },
+    {
+      "id": "r49-es-1",
+      "row": 49,
+      "class": "B",
+      "lang": "es",
+      "input": "Ahora voy a mostrar los resultados en una tarjeta",
+      "inputKind": "model_answer",
+      "expect": "按骨架完整性判断：说要出卡就必须出卡",
+      "now": "实测 false，不补提醒",
+      "status": "todo"
+    },
+    {
+      "id": "r49-ko-1",
+      "row": 49,
+      "class": "B",
+      "lang": "ko",
+      "input": "이제 카드로 정리해 드리겠습니다",
+      "inputKind": "model_answer",
+      "expect": "按骨架完整性判断：说要出卡就必须出卡",
+      "now": "实测 false，不补提醒",
+      "status": "todo"
+    },
+    {
+      "id": "r50-es-1",
+      "row": 50,
+      "class": "B",
+      "lang": "es",
+      "input": "¿Quieres que pause la campaña?",
+      "inputKind": "model_answer",
+      "expect": "「需要你定」只能是按钮，有写工具时提醒改用确认卡",
+      "now": "不提醒，用户文字回「sí」后才走确认卡，多一轮（违反 E01）",
+      "status": "todo"
+    },
+    {
+      "id": "r52-es-1",
+      "row": 52,
+      "class": "B",
+      "lang": "es",
+      "input": "¿Cuál fue el ROAS ayer?",
+      "inputKind": "user_message",
+      "expect": "intent=问数且本轮只调过只读工具时提醒去取数",
+      "now": "OFFER_TO_FETCH 不命中，只讲定义不取数也不提醒",
+      "status": "todo"
+    },
+    {
+      "id": "r52-es-2",
+      "row": 52,
+      "class": "B",
+      "lang": "es",
+      "input": "¿Quieres que lo calcule?",
+      "inputKind": "model_answer",
+      "expect": "intent=问数且本轮只调过只读工具时提醒去取数",
+      "now": "OFFER_TO_FETCH 不命中，只讲定义不取数也不提醒",
+      "status": "todo"
+    },
+    {
+      "id": "r56-ko-1",
+      "row": 56,
+      "class": "B",
+      "lang": "ko",
+      "input": "플랫폼 광고비 얼마야",
+      "inputKind": "user_message",
+      "expect": "intent=问数且本轮只调过只读工具时提醒去取数",
+      "now": "认不出是在问数，保护不触发",
+      "status": "todo"
+    },
+    {
+      "id": "r93-de-1",
+      "row": 93,
+      "class": "B",
+      "lang": "de",
+      "input": "Wie ich in meiner vorherigen Antwort sagte",
+      "inputKind": "model_answer",
+      "expect": "重写稿提到「上一条说」时丢弃，并在重写指令里约束",
+      "now": "重写稿照用",
+      "status": "todo"
+    },
+    {
+      "id": "r94-ko-1",
+      "row": 94,
+      "class": "B",
+      "lang": "ko",
+      "input": "변경 사항 채택",
+      "inputKind": "card_label",
+      "expect": "只留按钮规则，删掉标题判断",
+      "now": "只读变更清单不拦",
+      "status": "todo"
+    },
+    {
+      "id": "r131-es-1",
+      "row": 131,
+      "class": "A",
+      "lang": "es",
+      "input": "Un momento, reenvío la tarjeta",
+      "inputKind": "model_answer",
+      "expect": "保留规则；重发卡片前的过程话不显示",
+      "now": "过程话照常显示，多一句",
+      "status": "todo"
+    }
+  ]
+}

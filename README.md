@@ -83,7 +83,7 @@ npm run dev                                        # http://127.0.0.1:3008
 侧栏「连接与能力」四个页签：系统集成、技能、MCP、Agent。建好后 Kumi 按发起人的权限就能用（所有者可在「Kumi 助手」里逐个关掉）。
 
 - **系统集成**：把业务系统的 HTTP API 接进来（API Key、Bearer、Basic、OAuth 2.0、客户端凭据、AWS SigV4），工作空间共用一份凭据或每人连自己的账号；「接入数据」让 Kumi 读文档起草、试调用、发布。连接页卡片只写「Meta · 已连接 · 最近一次取数 11:29」（Kumi 和本体取数也算用过，不再误标「未使用」），认证方式、API 版本、动作数在详情里。
-- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），发现工具、选允许的工具；只读工具免确认；MCP 自带的界面（MCP Apps）可以显示在会话里。「接入 MCP」由 Kumi 在对话里接（说「接上 Ptengine」即可，官方地址与 OAuth 授权 Kumi 都知道）。走 MCP 的平台（Ptengine）的 MCP 连接同时是本体的数据来源：网站访问、来源、广告活动带来的访问（UTM）、落地页、留资按数据包实时取数；平台以后在 MCP 里开放写类工具（站内弹窗、A/B 测试……），连接测试刷新出来就能绑成本体动作，照样走确认卡。「复制到其他工作空间」只适用于系统集成，MCP 连接（和它的 OAuth 令牌）不复制，另一个空间要用就在那里授权一次。
+- **MCP**：远程 Streamable HTTP（无认证 / Bearer / OAuth 2.1），发现工具、选允许的工具；只读工具免确认；MCP 自带的界面（MCP Apps）可以显示在会话里。某个 MCP 授权过期或连不上时不会打扰和它无关的问题：连接页卡片上写「最近一次使用时连不上」并给「重新授权」/「重新测试」；只有这次回答真的要用它时，会话里才出一行提醒，带「重新授权「X」」或「去检查连接」，授权好后可以「重新回答」。「接入 MCP」由 Kumi 在对话里接（说「接上 Ptengine」即可，官方地址与 OAuth 授权 Kumi 都知道）。走 MCP 的平台（Ptengine）的 MCP 连接同时是本体的数据来源：网站访问、来源、广告活动带来的访问（UTM）、落地页、留资按数据包实时取数；平台以后在 MCP 里开放写类工具（站内弹窗、A/B 测试……），连接测试刷新出来就能绑成本体动作，照样走确认卡。「复制到其他工作空间」只适用于系统集成，MCP 连接（和它的 OAuth 令牌）不复制，另一个空间要用就在那里授权一次。
 - **技能**：上传 `SKILL.md` 或 ZIP，或让 Kumi「新建技能」。技能文本不能自行授予工具权限；带脚本的技能在执行环境里跑。
 - **模型连接**：平台托管的 Kumi 模型（按积分计费，分经济 / 标准 / 高级 / 旗舰）或自带 API Key（OpenAI / Anthropic 协议兼容、OpenRouter、内置模型目录）。新空间默认沿用你别的空间在用的模型（列表里叫「「X」在用的模型」，只读，可以删）；真没有可用模型时，首页与输入框上方只给一个下一步（能沿用就一键沿用，否则「接上模型」）。列表不显示服务商给的模型名与地址，在详情里看。
 - **复制到其他工作空间**：系统集成和模型连接可以「复制到其他工作空间」（只能复制到你管理的工作空间，凭据按安全规则处理）。
@@ -193,6 +193,8 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 | `ONTOLOGY_LIVE_TIMEOUT_MS` / `ONTOLOGY_LIVE_SLOW_TIMEOUT_MS` / `ONTOLOGY_LIVE_ENGINE_MAX_ROWS` | 20000 / 60000 / 20000 | 交互查询、指标计算的时限与行数上限 |
 | `ONTOLOGY_LIVE_HEAVY_PAGE_MAX` | 100 | 实时取数请求里带转化明细（actions 等）时的每页上限，只取花费等轻字段时仍按平台上限 |
 | `KUMI_DECIDE_ONTOLOGY_PICK` / `KUMI_JEV_MODEL` | `on` / `typesafe/jev-1.14` | 多个场景本体时用意图判断（Jev 分类模型，约 0.015 积分 / 次，用量来源「意图判断」）选该提示哪个场景、还是先问用户；拿不准、超时、没有 Key 时把候选交给 Kumi 自己判断。Key 优先用平台的 `KUMI_MODEL_KEY_OPENROUTER`，没有时用工作空间的 OpenRouter 连接。`shadow` 只记录不生效，`off`（或 `KUMI_DECIDE=off`、`KUMI_JEV_PICK=off`）关掉 |
+| `KUMI_PREFETCH` | 开 | 设 `off` 关掉边想边取（模型还在想时按这句话推测要取的数先取、下一步按钮出现后在后台预取）；只读、按来源单独计量 |
+| `KUMI_PREFETCH_MAX_PER_RUN` / `_WS_CONCURRENCY` / `_WS_PER_MIN` / `_COOLDOWN_MS` / `_TASK_MAX_MS` | 3 / 2 / 20 / 60000 / 90000 | 边想边取的上限：每次运行推测几个、每个工作空间同时几个 / 每分钟几个推测（预取另算同样的数）、平台限流后冷却多久、单个任务最长多久 |
 | `KUMI_CONNECT_FIRST` | 开 | 设 `off` 关掉先接后答（问到没接的平台的数时，服务端不再直接发起接入，交给模型） |
 | `KUMI_ANSWER_FIRST` | 开 | 设 `off` 关掉先答后建（接好平台不自动生成默认本体、首页不出第一个数）；只给老的「先搭后答」走查与演示用 |
 | `SIGNALS_*`（见 .env.example） | 官方地址 | 外部信号来源（天气、地名、节假日、新闻）的接口地址，测试或代理时改 |
@@ -223,6 +225,7 @@ Claude（网页 / 桌面）：设置 → 连接器 → 添加自定义连接器�
 npm test            # sqlite 全量测试
 npm run test:pg     # PostgreSQL
 npm run check       # 类型检查
+npm run lint        # 按自然语言匹配的正则要写明「快路 / 结构」与没命中的后果（scripts/lint-i18n-ignore.mjs）
 npm run build
 npm run smoke
 npm run walkthrough # 浏览器走查（不读 .env）

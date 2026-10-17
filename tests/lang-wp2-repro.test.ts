@@ -24,6 +24,7 @@ import { normalizeFormSchema, reasonWithoutOptionEcho } from "../shared/schema-f
 import { decisionFormProblems, excludePicks, jargonIn, newScenarioChoiceProblem, questionJargon, repairDecisionForm } from "../shared/ontology/decisions.ts";
 import { optionNumberIssues } from "../shared/ontology/build/number-provenance.ts";
 import { choiceMismatches } from "../shared/ontology/build/choice-check.ts";
+import { implementationLeaks } from "../shared/implementation-leak.ts";
 import { segmentPeriodRefusal } from "../server/ontology/build/segment-period.ts";
 
 const DIR = new URL("./fixtures/lang-repro/", import.meta.url).pathname;
@@ -39,7 +40,7 @@ const all = files.flatMap((f) => {
 
 /** 各 WP 的判法：返回问题（空数组 = 通过） */
 const msg = (role: "user" | "assistant", text: string) => ({ role, runId: "r", data: { role, content: [{ type: "text", text }] } });
-const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
+const CHECKERS: Record<string, (c: Record<string, unknown>) => string[] | Promise<string[]>> = {
   // WP2 · #54：评测的回答语言按文字系统判；拉丁字母语言之间交给离线评委
   reply_script: (c) => {
     const lang = c.lang as ReplyLang;
@@ -160,6 +161,25 @@ const CHECKERS: Record<string, (c: Record<string, unknown>) => string[]> = {
     if (questionJargon(c.withId as string) !== c.snake) out.push(`snake_case 期望 ${String(c.snake)}，实际 ${String(questionJargon(c.withId as string))}`);
     return out;
   },
+  // WP15 · #32 #95：内部标识外露只认已知的名字（缩写不当字段名）；紧贴谚文按文字系统认
+  wp15_leak: (c) => {
+    const got = implementationLeaks(String(c.text), { answer: true });
+    return JSON.stringify(got) === JSON.stringify(c.leaks) ? [] : [`期望 ${JSON.stringify(c.leaks)}，实际 ${JSON.stringify(got)}`];
+  },
+  // WP15 · #51 #95：规则没认出时交给决策服务（这里用给定的判定代替 Jev；真实 Jev 的多语言准确率见 E-decide-leak / copy），on 时重写一次
+  wp15_judged: async (c) => {
+    const lg = await import("../server/engine/loop-guard.ts");
+    const answers = c.decide as Record<string, { value: unknown; p: number }>;
+    const tc = { labels: new Map([["search_assets", "x"]]), approvalPolicy: new Map(), showCard: true, askUser: "on", ...(c.intent ? { decisions: { handle: (k: string) => (k === "intent" ? { result: { status: "decided", mode: "shadow", value: c.intent, ms: 1 } } : undefined) } } : {}) };
+    const rec = { runId: `repro-${String(c.checkId)}-${Math.random()}`, tc } as never;
+    const decide = (async (_s: unknown, k: string) => (answers[k] ? { status: "decided", mode: "on", ms: 1, ...answers[k] } : { status: "skipped", mode: "on", ms: 0 })) as never;
+    const msgs = [{ role: "user", content: c.question }, { role: "assistant", content: [{ type: "text", text: c.answer }], stopReason: "stop" }] as never;
+    const out: string[] = [];
+    if (lg.askNudgeFor(rec, msgs)) out.push("规则就命中了（例句该由决策服务兜）");
+    const n = await lg.qualityNudgeFor({ runId: `${String(c.checkId)}-b-${Math.random()}`, tc } as never, msgs, { decide, mode: () => "on" });
+    if (n?.kind !== c.nudge || n?.check !== c.checkId) out.push(`期望 ${String(c.nudge)}（${String(c.checkId)}），实际 ${n ? `${n.kind}（${n.check}）` : "不重写"}`);
+    return out;
+  },
   // WP10 · #111：推荐理由只留「为什么」
   wp10_reason: (c) => {
     const r = reasonWithoutOptionEcho(c.reason as string, c.option as never);
@@ -199,6 +219,6 @@ test("E-repro 例句挂在设计 §4 指定的负责方名下", () => {
 });
 
 for (const it of all.filter((x) => x.status === "must_pass"))
-  test(`E-repro ${it.wp} #${it.row} ${it.id}（${it.lang}）：${it.expect}`, () => {
-    assert.deepEqual(CHECKERS[it.check!.kind](it.check!), []);
+  test(`E-repro ${it.wp} #${it.row} ${it.id}（${it.lang}）：${it.expect}`, async () => {
+    assert.deepEqual(await CHECKERS[it.check!.kind](it.check!), []);
   });

@@ -18,6 +18,9 @@ import { askCheck, confirmCheck, confirmedCardCheck, fetchCheck, intentCheck, ph
 import { basisCheck, cardTextCheck, cardValueCheck, claimsCheck, countCheck, currencyCheck, totalCheck, ungroundedCheck, ungroundedRetryCheck } from "./checks/facts.ts";
 import { leakCheck } from "./checks/leak.ts";
 import { copyRuleCheck } from "./checks/copy.ts";
+import { JUDGED_CHECKS } from "./checks/judged.ts";
+import { recordChecked, recordQuality, type QualityAction } from "./telemetry.ts";
+import type { DecideMode, DecideScope, Decision, DecisionInput, DecisionKind, DecisionValue } from "../decide/index.ts";
 
 /**
  * 确定性检查的顺序（与拆分前的 askNudgeFor 逐项相同；tests/lang-wp15-pipeline.test.ts 核对）。
@@ -103,4 +106,61 @@ export function runRuleChecks(r: QualityRound): { check: QualityCheck; finding: 
 /** 命中 → 要补的那一轮（提醒正文附上用户原话：按用户的语言写，不按提醒的语言） */
 export function nudgeOf(hit: { check: QualityCheck; finding: Finding }, st: LoopGuardState): AskNudge {
   return { kind: hit.finding.kind, content: withLanguageAnchor(hit.finding.content, st.question), check: hit.check.id };
+}
+
+// ---------------------------------------------------------------- 决策服务那一段 + 记录（durable 的 onYield 调）
+
+export type Decider = <K extends DecisionKind>(scope: DecideScope, k: K, input: DecisionInput[K]) => Promise<Decision<DecisionValue[K]>>;
+export type QualityOptions = {
+  /** 问决策服务（测试换成假的）；默认 decideOnce */
+  decide?: Decider;
+  /** 这道题的开关（测试指定）；默认 decideMode */
+  mode?: (k: DecisionKind) => DecideMode;
+};
+
+/**
+ * 回答写完以后的整条管线：确定性检查 → 都没命中、补轮机会还在时，再问决策服务（JUDGED_CHECKS，同时发出）。
+ * on 的题等结果（各自的预算，600ms），shadow 的不等、只记录；决策服务拿不准 / 超时 / 出错当作没问题。
+ * 每条查过的回答、每项命中都写记录（./telemetry.ts）。
+ */
+export async function qualityNudge(rec: RunRecord, st: LoopGuardState, messages: Msg[], o: QualityOptions = {}): Promise<AskNudge | null> {
+  const r = qualityRound(rec, st, messages);
+  if (!r) return null;
+  const hit = runRuleChecks(r);
+  if (hit) {
+    recordChecked(rec, hit.check.id, r.retry);
+    recordQuality(rec, { check: hit.check.id, action: "hit", via: hit.check.via, severity: hit.check.severity, ...(hit.finding.detail ? { detail: hit.finding.detail } : {}) });
+    return nudgeOf(hit, st);
+  }
+  if (r.retry) {
+    recordChecked(rec, null, true);
+    return null;
+  }
+  const d = o.decide && o.mode ? null : await import("../decide/index.ts");
+  const decide: Decider = o.decide ?? (d!.decideOnce as Decider);
+  const modeOf = o.mode ?? d!.decideMode;
+  const scope: DecideScope = { ctx: rec.ctx, runId: rec.runId, agentId: rec.agent?.id ?? null, providerId: (rec.tc.effectiveCfg as { providerId?: string } | undefined)?.providerId ?? null, ...(rec.tc.abortSignal ? { signal: rec.tc.abortSignal } : {}) };
+  const asked = JUDGED_CHECKS.flatMap((check) => {
+    const mode = modeOf(check.kind);
+    if (mode === "off" || !check.applies(r.input)) return [];
+    const t0 = performance.now();
+    const done = decide(scope, check.kind, check.input(r.input) as never).then((dec) => {
+      const f = check.finding(dec as never, r.input);
+      const action: QualityAction = f ? (mode === "on" ? "hit" : "shadow") : check.logOnly?.(dec as never) ? "log" : dec.status === "decided" ? "miss" : "failed";
+      recordQuality(rec, { check: check.id, action, via: "decide", severity: check.severity, mode, status: dec.status, ...(dec.p !== undefined ? { p: dec.p } : {}), ms: performance.now() - t0 });
+      return mode === "on" ? f : null;
+    });
+    return [{ check, mode, done }];
+  });
+  // shadow 的不等（不改回答、不拖慢收尾）；on 的按顺序取第一项命中的
+  for (const a of asked) {
+    if (a.mode !== "on") continue;
+    const f = await a.done.catch(() => null);
+    if (f) {
+      recordChecked(rec, a.check.id, false);
+      return { kind: f.kind, content: withLanguageAnchor(f.content, st.question), check: a.check.id };
+    }
+  }
+  recordChecked(rec, null, false);
+  return null;
 }

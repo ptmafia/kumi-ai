@@ -133,7 +133,14 @@ export const ASK_REMINDERS: Texts = {
  * （server/engine/loop-guard.ts 的 createAskNudgeHook，第七轮真实模型走查）。与 ASK_REMINDERS 同一种外形；括号里不再套括号，
  * 走查的假模型按「（提醒：…）」整段剥掉。
  */
-export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts; phantomCard: Texts; confirmedCard: Texts } = {
+export const TOOL_REMINDERS: { intent: Texts; swallowed: Texts; confirm: Texts; grounding: Texts; copyRule: Texts; fetch: Texts; markup: Texts; cardText: Texts; leak: Texts; leakJudged: Texts; phantomCard: Texts; confirmedCard: Texts } = {
+  // 质量把关 d2（设计 §3.7 第 6 项）：规则没认出、决策服务判定回答里有写给助手 / 系统的话（指令、隐藏提示的说法、把读者叫作「用户」）。
+  // 判断只给出「有没有」，不知道是哪几句，所以提醒只说是哪一类话、请整段对读者重写
+  leakJudged: {
+    zh: "（提醒：回答里有些话像是写给助手或系统的，不是写给读者的：怎么回答的说明、隐藏提示里的说法、工具或参数名，或者把读者称作「用户」。请直接对读者重写整段回答，用业务上的说法；事实和数字照原样保留，不提工具、参数和系统机制。只输出重写后的回答。）",
+    en: "(Reminder: part of the answer reads as if it were written for the assistant or the system rather than for the reader: instructions about how to answer, hidden-prompt wording, tool or parameter names, or talking about the reader as \"the user\". Rewrite the whole answer addressed directly to the reader, in plain business language; keep every fact and number as it is and do not mention tools, parameters or system mechanics. Output only the rewritten answer. Write in the user's language, which is the language of their own messages and of your earlier answer, not the language of this reminder or of the data.)",
+    ja: "（リマインダー：回答の一部が、読み手ではなくアシスタントやシステムに向けて書かれているようです：答え方の指示、隠しプロンプトの言い回し、ツールやパラメーターの名前、読み手を「ユーザー」と呼ぶ書き方など。読み手に直接語りかける形で、業務の言葉で回答全体を書き直してください。事実と数字はそのままにし、ツール・パラメーター・システムの仕組みには触れないでください。書き直した回答だけを出力してください。）",
+  },
   // 这一轮的确认卡用户已经确认、工具已执行，回答却说「确认后生效」「核对一下就能生效」（真实复测 2026-10-16：update_rule）
   confirmedCard: {
     zh: "（提醒：这一轮的确认卡用户已经确认过了，工具也已经执行，改动已经生效。回答里却说「确认后生效」「在确认卡上核对一下就能生效」。请重写回答：直接说已经改好、已经生效，以及改了什么；不要再让用户确认或核对。直接给出改好的回答，不要提到之前的版本、这条提醒，也不要写「我上一条说」。只输出重写后的回答。）",

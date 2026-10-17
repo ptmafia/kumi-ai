@@ -43,7 +43,7 @@ import { defaultAgent, RUN_LIMITS, type RunGuard } from "../../shared/types";
 import { ASK_REMINDERS, CREDITS_REMINDERS, isCountReminder, isCurrencyReminder, CREDITS_STOP_REASON, FAIL_REMINDERS, FINAL_BLOCK_TEXT, isFinalBlockText, LOOP_REMINDERS, LOOP_STOP_REASON, stripLanguageAnchor, withLanguageAnchor, approvedResultNote, MAX_TURNS_REASON, NOTICE_ASK, NOTICE_FINAL_CREDITS, NOTICE_FINAL_LOOP, NOTICE_FINAL_TIME, NOTICE_FINAL_TURNS, NOTICE_REMIND, NOTICE_REMIND_FAIL, NOTICE_REWRITE, NOTICE_SWALLOWED, NOTICE_TOOL, REUSED_DETAILS_KEY, TIME_LIMIT_REASON, TOOL_REMINDERS } from "../../shared/run-guard.ts";
 export { claimsConfirmCard, claimsPendingConfirm, metaNarration, stripCardClaims } from "../../shared/claim-text.ts";
 import { numberPool, type NumberPool, type PoolEntry, type UngroundedNumber } from "../../shared/cards/text-grounding.ts";
-import { assistantText, nudgeOf, qualityRound, runRuleChecks } from "./quality/pipeline.ts";
+import { assistantText, nudgeOf, qualityNudge, qualityRound, runRuleChecks, type QualityOptions } from "./quality/pipeline.ts";
 import { ungroundedItems } from "./quality/checks/facts.ts";
 import type { AskNudge, Msg } from "./quality/types.ts";
 // 回答写完以后的检查搬进了 server/engine/quality/（有序管线，设计 §3.7）；这里照旧导出，调用方与测试不用改
@@ -611,6 +611,11 @@ export function askNudgeFor(rec: RunRecord, messages: Msg[]): AskNudge | null {
   const r = qualityRound(rec, guardOf(rec), messages);
   const hit = r && runRuleChecks(r);
   return hit ? nudgeOf(hit, guardOf(rec)) : null;
+}
+
+/** 整条质量把关（确定性检查 + 决策服务 + 记录）：durable 的 onYield 调；结论与 askNudgeFor 相同，规则全部没命中时多问决策服务 */
+export function qualityNudgeFor(rec: RunRecord, messages: Msg[], o?: QualityOptions): Promise<AskNudge | null> {
+  return qualityNudge(rec, guardOf(rec), messages, o);
 }
 
 /**

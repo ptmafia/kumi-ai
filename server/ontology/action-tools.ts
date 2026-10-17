@@ -428,7 +428,9 @@ async function compileActionTool(tc: ToolContext, kit: OntologyToolKit, rt: Onto
           title: action.title,
           objectTitle: plan.object?.title ?? (out.object ? String(out.object[actionType(fresh, action).def.titleProperty] ?? "") : ""),
           warnings: out.warnings.map(issueText),
-          note: plan.forcedNote ? interpolate("已按用户确认执行（这次必须确认：{note}）。在回答里说明改了什么", { note: plan.forcedNote }) : "已执行。在回答里说明改了什么",
+          // 中性英文、写明按用户的语言（fix/reply-language，WP2：中文的「已执行。在回答里说明改了什么」让外语用户的回答切成中文）
+          // i18n-ignore：给模型看的说明
+          note: plan.forcedNote ? interpolate("Done, after the user confirmed it (confirmation was required this time: {note}). Tell the user what changed, in the user's language.", { note: plan.forcedNote }) : "Done. Tell the user what changed, in the user's language.",
         });
       },
     } as KumiTool<ToolContext, typeof schema, Record<string, never>> as never;

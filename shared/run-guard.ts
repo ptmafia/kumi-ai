@@ -34,6 +34,14 @@ export function stripLanguageAnchor(text: string): string {
   return i >= 0 ? text.slice(0, i) : text;
 }
 
+/**
+ * 人在确认卡上允许、调用执行完之后，结果前面的一句（fix/reply-language，WP2：批准后的回答切成中文——工具结果里的说明都是中文，
+ * 例如「已执行。在回答里说明改了什么」）：写明按用户的语言告诉他结果，并附上他自己最近一条话的原文。不判断是什么语言。
+ */
+// i18n-ignore：给模型看的说明
+export const APPROVED_RESULT_NOTE = "(Note: the user approved this on the confirmation card and it has been carried out. Tell the user the outcome in the user's language, which is the language of their own messages, not the language of this tool result.)";
+export const approvedResultNote = (question: string | undefined | null): string => withLanguageAnchor(APPROVED_RESULT_NOTE, String(question ?? "").replace(/[{}]/g, " "));
+
 // 停止文案（runs.error，前端 serverText 翻译）：达到最大轮数 / 运行时间上限；收尾轮里仍在重复调用
 export const MAX_TURNS_REASON = "已达到最大轮数";
 export const TIME_LIMIT_REASON = "已达到运行时间上限";

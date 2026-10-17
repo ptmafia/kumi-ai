@@ -152,3 +152,12 @@ test("确认卡批准后的续轮提醒（WP2）：提醒后附上用户自己�
   assert.match(n!.content, /«¿Cuánto gasté ayer en Meta\?»\)$/);
   assert.ok(RS.isNudgeText(n!.content));
 });
+
+test("确认卡允许、执行成功后的结果前加一句：按用户的语言告诉他结果，附他自己最近一条话（WP2：批准后回答切成中文）", async () => {
+  const { approvedResultNote, APPROVED_RESULT_NOTE } = await import("../shared/run-guard.ts");
+  const n = approvedResultNote("Pause the campaign 春季拉新 A {x}");
+  assert.ok(n.startsWith(APPROVED_RESULT_NOTE));
+  assert.match(n, /«Pause the campaign 春季拉新 A x»\)$/, "附原文（去掉花括号，不干扰后面 JSON 的解析）");
+  for (const re of NAMES_A_LANGUAGE) assert.doesNotMatch(n, re);
+  assert.equal(approvedResultNote(undefined), APPROVED_RESULT_NOTE);
+});

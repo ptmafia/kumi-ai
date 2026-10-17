@@ -157,10 +157,13 @@ async function offerConnect(rec: RunRecord, content: unknown): Promise<void> {
   const lang = await basisLang({ ...tc, userText: text });
   const locale: Locale = lang === "en" ? "en" : lang === "ja" ? "ja" : "zh";
   const canConnect = buildKindsFor(rec.ctx.role).includes("integration");
-  const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label }), canConnect })) };
+  const info: ConnectOfferInfo = { v: 1, offers: missing.slice(0, 3).map((m) => ({ key: m.key, label: m.label, prompt: cjkTight(translate(locale, msg("帮我接入 {platform} 的数据"), { platform: m.label })), canConnect })) };
   const { emit } = await import("../runtime.ts");
   emit(rec.ctx, rec.runId, CONNECT_OFFER_EVENT, info);
 }
+
+/** 中日文平台名两边不留空格（「帮我接入 抖音 的数据」→「帮我接入抖音的数据」；TikTok 这类拉丁字母名照留） */
+export const cjkTight = (t: string) => t.replace(/(?<=[\u3040-\u30ff\u4e00-\u9fff]) (?=[\u3040-\u30ff\u4e00-\u9fff])/g, "");
 
 type Msg = { role?: string; content?: unknown; toolCallId?: string; isError?: boolean };
 const msgText = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === "text" ? (b.text ?? "") : "")).join("") : "");

@@ -137,8 +137,12 @@ test("P1-3 问到没接的平台：回答下面给「连接 TikTok」「上传�
   assert.equal(om.offers[0].canConnect, false);
 });
 
-test("P1-3 认平台与解析：只在问数时认；最多三个；坏数据丢掉", () => {
+test("P1-3 认平台与解析：只在问数时认；最多三个；坏数据丢掉", async () => {
+  const { cjkTight } = await import("../server/engine/connect-first.ts");
   assert.deepEqual(mentionedPlatforms("上周 TikTok 花了多少").map((x) => x.key), ["tiktok"]);
+  // 稳定性矩阵里真实模型那轮（Q6 问抖音）：替你说的话里中文平台名两边不留空格
+  assert.equal(cjkTight("帮我接入 抖音 的数据"), "帮我接入抖音的数据");
+  assert.equal(cjkTight("帮我接入 TikTok 的数据"), "帮我接入 TikTok 的数据");
   assert.deepEqual(mentionedPlatforms("TikTok 是什么"), []);
   assert.deepEqual(mentionedPlatforms("小红书和 Meta 的转化对比").map((x) => x.key), ["meta", "xiaohongshu"]);
   assert.equal(parseConnectOffer({ v: 1, offers: [{ key: "a", label: "A", prompt: "p" }, { bad: 1 }] })?.offers.length, 1);
